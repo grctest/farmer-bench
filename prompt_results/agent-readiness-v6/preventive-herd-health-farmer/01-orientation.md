@@ -1,36 +1,53 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-Persona question: can the agent ground itself in scheduled tasks, due/overdue work, results, programme coverage, care ages, fridge state, disease/quarantine and enabling tools through the public read surface?
+**Stage status: Partially functional.** The three read paths exist and are
+reachable, but the preventive-health status read is incomplete and can be
+misleading: it publishes farm-wide coverage (100 when nothing is scheduled) and
+omits the per-herd coverage, fridge state, care ages and disease/quarantine
+state the agent needs to plan the season.
 
-**Stage verdict:** fully functional as a *combined* read (`get_herd_health_status` + `get_herd_status` + `get_observation`); the dedicated health-status tool alone is thin (see PHH-18). All claims **source-verified** unless noted.
+Evidence snapshot: 2026-12-29, source-only. No runtime probe.
+
+## Tools traced
+
+| Public tool / action | Registration & availability | Handler → engine | Persisted state / invariants | Observation / alert | Ledger / NAV | Evidence |
+|---|---|---|---|---|---|---|
+| `get_herd_health_status` (`readOnly: true`, phase `*`, order 94.3, `prerequisite: 'livestock'`, `available: state.livestock.length > 0`) | `herdHealthToolEntries` in `src/farmbench/tools/registry/herd-health.ts#herdHealthToolEntries`; in `LIVESTOCK_ONLY_TOOLS` (`registry.ts#availableToolsForState`); generated read schema keeps `herd_id`/`herdId` | inline handler reads `herdId`/`herd_id`; defaults to `state.livestock[0]`; returns `tasks`, `due`, `coveragePct` | reads `herd.healthProgramme.tasks`; `assertStateInvariants` → `invariants-extra.ts` caps tasks at 12, validates `dueDay` 1..365, `dueYearIndex >= 0`, `result` 0..1 | returns raw `HealthTaskRecord[]` plus `dueHealthTasks` filtered to the herd; no fridge/care/disease fields | none (read-only) | `source-verified` |
+| `get_herd_status` (`readOnly`, phase `*`) | `foundation.ts:148`; `available: livestock`; reaches `herdStatus` at `foundation.ts:315` | `herdStatus` in `src/farmbench/tools/registry/foundation.ts#herdStatus` | reads live herd state, no mutation | includes `fridge: { tempC, excursions }` (`herd-work.ts#herdWorkFor`), `saleEligibility`, `drench` resistance, `care`-derived fields elsewhere in the observation, `procedure` | none | `source-verified` |
+| `get_observation` (`readOnly`, phase `*`) | `observe.ts#observeToolEntries` order 0 | `buildObservation` in `src/farmbench/engine/observe.ts#buildObservation` via `observe-views.ts#buildObservationTail` | read-only; caches by state identity | merges `herdHealthAlerts(state)` (severity `high` past 30 days overdue, `enablingTool: 'run_herd_diagnostic'`) and `herdWorkAlerts(state)` (`enablingTool: 'manage_herd_work'`); publishes `herdWork` view (sessions, fridgeTempC, fridgeExcursions, vaccineEfficacy) | none | `source-verified` |
+
+### Exact schema (generated, read-tool narrowing)
+
+`get_herd_health_status` provider schema properties (from
+`fallbackArgKeysFor` + `readToolArgKeys`, generated in `registry.ts`):
+`cursor, days, from_day, guardianHerdId, guardian_herd_id, herd_id, limit, mode, programmeId, to_day, work_order_id, year_index, zone_id`.
+`herdId` is accepted at the validation boundary through
+`aliasExpandedSchema` / `normalizeToolArgKeys`, even though only `herd_id` is
+exposed to the provider.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| `get_herd_health_status` is registered exactly once at order 94.3, phase `'*'`, `readOnly: true`, domain/action `livestock`/`get_herd_health_status` | `herdHealthToolEntries` in `src/farmbench/tools/registry/herd-health.ts` (third entry, lines 134–165); unique-name guard `TOOL_BY_NAME` throws on duplicates in `registry.ts` (lines 907–917) | source-verified |
-| Provider-visible and gated on livestock existence | `providerVisibleTools()` filters only `placeholder`/`agentSafe` (`registry.ts` 959–969); entry has no `placeholder`; `available: state.livestock.length > 0`, `prerequisite: 'livestock'` (herd-health.ts 144–145); `availableToolsForState` enforces `hasDomain(state,'livestock')` via `LIVESTOCK_ONLY_TOOLS` (`registry.ts` 1041–1088) | source-verified |
-| Provider schema admits `herdId`/`herd_id` (and defaults to the first owned herd) | `get_herd_health_status` is a read tool → `validationInputSchema = aliasExpandedSchema(inputSchema)` (`registry.ts` 882–884); `herd_id→herdId` alias in `TOOL_ARG_ALIASES` (`registry-types.ts` 272); handler reads `stringArgAny(input,'herdId','herd_id')` (herd-health.ts 148–151) | source-verified |
-| Returns task schedules, due list, programme coverage | handler returns `{herdId, tasks: herd?.healthProgramme?.tasks ?? [], due: dueHealthTasks(state).filter(h=>h.herdId===herdId), coveragePct: healthProgrammeCoverage(state)}` (herd-health.ts 153–161) | source-verified |
-| Due list is capped at 20 and alerts escalate past 30 days overdue | `dueHealthTasks` slices to 20 (`herd-health-programme.ts` 463); `herdHealthAlerts` sets severity `high` when `daysOverdue > 30` (479) | source-verified |
-| Care ages, fridge state, disease/quarantine are exposed by `get_herd_status` | `get_herd_status` registers `herd_id/detail/cursor/limit` (`foundation.ts` 137–170); `herdStatus` publishes `fridge: {tempC, excursions}` (410–413), `care: careStatus(herd, state.clock)` (488), sale eligibility (415–419), neighbour/disease posture (420–432); `detail='herd|cohort|individual'` paged at 25 rows (1078–1104) | source-verified |
-| Alerts reach `get_observation` | `herdHealthAlerts(state)` and `herdWorkAlerts(state)` are fanned into the alert list in `observe-views.ts` (5047 and 5073), consumed by `buildObservation` (`observe.ts`) | source-verified |
-| Fridge readout for a programme-only farm is synthetic | `get_herd_status` derives `work = herdWorkFor(state)` (`foundation.ts` 315), and `herdWorkFor` returns a synthetic `{fridgeTempC: 4, fridgeExcursions: 0}` when no seam exists (`herd-work.ts` 107–118) | source-verified |
+| Check | Symbol / file | Evidence | Outcome |
+|---|---|---|---|
+| Task schedule & results readable per herd | `herd-health-programme.ts#HEALTH_TASKS`; `registry/herd-health.ts` | `source-verified` | Yes — raw `HealthTaskRecord[]` (kind, status, due, lastDone, result) |
+| Due / overdue work visible | `herd-health-programme.ts#dueHealthTasks` | `source-verified` | Yes — capped at 20 farm-wide, then filtered per herd |
+| Programme coverage is per-herd | `registry/herd-health.ts` line 166 returns `healthProgrammeCoverage(state)` | `source-verified` | **No** — farm-wide number; returns 100 when nothing is scheduled (PHH-3) |
+| Care ages visible | `care.ts#careStatus` via `get_herd_status`/observation | `source-verified` | Partially — `get_herd_health_status` omits; care ages live elsewhere |
+| Fridge state visible | `get_herd_status` `fridge: { tempC, excursions }`; `get_observation` `herdWork` | `source-verified` | Yes, but the default is the synthetic 4 °C / 0 excursion shape even when no fridge exists (PHH-8) |
+| Disease / quarantine visible | `get_herd_status` `saleEligibility`; observation infection notices | `source-verified` | Partial — no explicit quarantine field on the health-status read |
+| Enabling tools named | `herdHealthAlerts` `enablingTool: 'run_herd_diagnostic'`; `herdWorkAlerts` `'manage_herd_work'` | `source-verified` | Yes on alerts; the status tool returns no enabling tool on task rows |
+| Rejection paths specific | `run_herd_diagnostic` returns `TASK_NOT_DUE` / `CERT_REQUIRED` | `source-verified` | **No** — both codes are unregistered and become `HARNESS_ERROR` (PHH-1) |
 
-## Complete trace
+## Notes
 
-- **Public tool/action + schema:** `get_herd_health_status()` (no required args; optional `herd_id`/`herdId`), phase `*`, read-only, order 94.3. Companion `get_herd_status(herd_id, detail, cursor, limit)` and `get_observation()`.
-- **Registration & availability predicate:** `herdHealthToolEntries` spread into the ordered catalog (`registry.ts` 201), sorted in `TOOL_REGISTRY` (844–905); duplicate names throw at module load (907–917); provider visibility via `providerVisibleTools` (968–969); state availability as above.
-- **Handler:** `get_herd_health_status.invoke` (herd-health.ts 146–162); `get_herd_status.invoke`/`herdStatus` (foundation.ts).
-- **Engine mutation:** none — all three are reads. `dueHealthTasks`/`healthProgrammeCoverage` are pure (`herd-health-programme.ts` 447–497).
-- **Scheduler/Night caller:** none for the read itself; due/overdue values are recomputed from `state.clock` via `absoluteDay` (102–105).
-- **Persisted state & invariants:** reads `herd.healthProgramme?.tasks` (shape pinned by `HealthTaskRecord` in `state/herd-state.ts` and invariants `invariants-extra.ts` 612–631) and `state.extendedSystems.herdWork` (validated by `invariants-extra.ts` 1081).
-- **Observation/alert:** `herdHealthAlerts` + `herdWorkAlerts` → `observe-views.ts` → `buildObservation`.
-- **Ledger/NAV settlement:** none.
-- **Exact source symbols:** `herdHealthToolEntries`, `dueHealthTasks`, `healthProgrammeCoverage`, `herdStatus`, `herdWorkFor`, `herdHealthAlerts`, `herdWorkAlerts`, `buildObservation`.
-- **Evidence class:** source-verified (no runtime probe).
+- Opening farm already owns `H-001` (60 layers), so `activeDomains` includes
+  `livestock` and all three tools are available in phases M/A/E (`*` for the
+  reads) from day 1.
+- `get_herd_health_status` defaults to the first herd and discloses
+  `defaultedToFirstHerd` + `herdIds` when multiple herds exist — good
+  orientation behaviour.
 
-## Notes / gaps
+## Findings
 
-- PHH-18 (Low): `get_herd_health_status` returns only `tasks`, `due`, `coveragePct`; it does **not** include fridge temperature/excursions, disease/quarantine, care ages or `enablingTool` hints. Those live in `get_herd_status` and `get_observation`. The persona is explicitly told to use all three, so the combined surface is adequate, but the tool name is misleading and an agent that calls only the health-status tool cannot see cold-chain or disease state.
-- PHH-12 (High): `coveragePct` is the **farm-wide** `healthProgrammeCoverage`, which returns `100` when nothing is scheduled. It is not the per-herd value that drives disease risk. See `06-coverage.md`.
+PHH-1 (High), PHH-3 (Medium), PHH-8 (Low).
+

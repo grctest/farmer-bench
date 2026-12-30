@@ -1,74 +1,61 @@
-# Stage 5 - Cursor walk
+# 05 — Cursor walk
 
-**Verdict:** WORKS-WITH-GAPS
-**Evidence:** source-verified (static proof); runtime-probed: none.
+**Stage:** page through a large set and confirm every cell appears exactly
+once, in a stable order.
 
-## Contract
+## Source trace
 
-`lat.md/engine-support.md#Zones and spatial readers` names
-`src/farmbench/engine/zone-observability.ts#paginate` as the pager for large
-spatial readers, and `lat.md/tool-plumbing.md#get_grid_status entry` documents
-that grid rows page at 25. The prompt's suspicion is that page cursors drop
-cells when the limit is capped or the cursor advances incorrectly. The cursor
-is a numeric offset (`src/farmbench/engine/zone-observability.ts#PageResult`,
-31-36).
+`get_zone_detail` (`src/farmbench/tools/registry/observability.ts:1265`)
+projects a zone's share of the field grid (`totalCells = round(fieldCells ×
+zone.acres / field.acres)`) and serves `{cellIdx, zoneId}` rows by index range.
+Because it pages over an arithmetic index range, the cursor math cannot drop or
+duplicate a row in the happy path (`start = min(cursor, totalCells)`,
+`count = min(limit, totalCells - start)`, `nextCursor = start + count`). The
+handler additionally computes a self-check `pageAudit` at line 1441 that walks
+the zone from cursor 0 to `null` and reports `pages`, `cellsCovered`,
+`cellsTotal`, `complete` and `duplicate`.
 
-## Static walk proof for `zone-observability.ts#paginate`
+## What the probes show
 
-For a fixed array `rows` of length `n`, cursor `c` (validated non-negative safe
-integer) and limit `l` (validated 1..25):
+`probes/probe-03-page-bounds-cursor-walk.seed1.ts` walked a patched 4,000-cell
+field (2,000 cells per zone) through the live `get_zone_detail` tool with
+`limit: 25`:
 
-- `sliced = rows.slice(c, c + l)`; its length is `min(l, max(0, n - c))`.
-- `nextCursor = c + sliced.length` when `c + sliced.length < n`, else `null`
-  (51-55).
+```
+pages: 80
+cellsSeen: 2000
+uniqueCells: 2000
+first: 0, last: 1999
+sortedStrictlyAscending: true
+pageAudit: { pages: 80, complete: true, duplicate: false }
+```
 
-Walk from 0: page 1 is `[0, len1)`, next is `len1`; page 2 starts exactly where
-page 1 ended. Since `sliced.length` (not the requested `l`) is added, a short
-final page ends the walk with `null` rather than skipping past the end. By
-induction every index in `[0, n)` appears in exactly one page and no index is
-repeated. A cursor past `n` yields an empty page and `null`; it cannot loop.
-Example: `n = 60`, `l = 25` -> pages `[0,25)`, `[25,50)`, `[50,60)`,
-`nextCursor` 25, 50, null.
+No cell dropped, none duplicated, order stable and ascending.
 
-This holds for the *same* array. It does not make the walk snapshot-stable.
+`probes/probe-07-zone-detail-cost.seed1.ts` (output in
+`probes/probe-07-zone-detail-cost.seed1.out`) ran the same check on the real
+seed-1 zone (`F-001`/`Z-01`, 80,900 cells, field 200×809):
 
-## Per-tool walk behaviour
+- At `limit: 25`: `pageAudit.pages = 3236`, `cellsCovered = 80900`,
+  `complete: true`, `duplicate: false`; three calls took 17 / 7 / 12 ms.
+- At `limit: 5`: `pageAudit.pages = 10001`, `cellsCovered = 50005`,
+  `cellsTotal = 80900`, `complete: false`, `duplicate: false`.
 
-| Tool | Rows | Stability |
-|---|---|---|
-| `get_zone_detail` | synthetic `Array.from({length: widthCells*heightCells})` (observability.ts:1322-1330) | Index-stable for a state. No cell dropped or duplicated, but every row is `{cellIdx, zoneId}` for the requested zone regardless of where the cell actually lies (ZO-M5), and the full array is re-allocated each call. |
-| `get_grid_status` | `state.fields.map(...)` (grid.ts:187-242) | Stable while the field list is; page payloads include heavy live summaries. |
-| `get_zone_alerts` | `buildZoneAlerts(state)` filtered by `type` (observability.ts:1546-1551) | Recomputed each call from mutable state. A mutation between pages shifts offsets, so a walker can skip or repeat alerts (the offset-paging caveat). No snapshot or keyed cursor exists. |
-| `get_nav_breakdown` | three independent lists paged with one shared cursor (observability.ts:1474-1516) | Each list has its own `nextCursor`; walking "all" requires tracking three cursors. Their totals can differ from the NAV bucket they claim to reconcile to (ZO-M1). |
-| `get_herd_status` | per-herd animal table, sorted by animal id (livestock-cohorts.ts:810-825) | Stable within a herd/state, but the same cursor is applied to every herd, and the default call is rejected (ZO-H1). |
+The `limit: 5` result is a **false negative**, not a dropped cell: the audit
+loop breaks at `pages > 10_000`
+([`observability.ts:1453`](/workspace/farmer-bench/src/farmbench/tools/registry/observability.ts:1453)),
+so any zone whose cell count exceeds `10_000 × limit` is reported incomplete
+even though the cursor walk is valid. At the default limit 25 the seed-1 zone
+stays under the cap (3,236 pages), but a smaller caller limit trips it.
 
-## What works
+Secondary cost finding: because the audit runs on every request, `get_zone_detail`
+is O(zone cells) per call even when returning 25 rows — 7–17 ms per call on
+seed 1's 80,900-cell zone. At 365 days and many agent turns this is avoidable
+overhead.
 
-- No drop/duplicate from the cap: the cap is enforced by refusal at the tool
-  boundary, and `paginate` adds the returned slice length, so a partial last
-  page terminates correctly.
-- Invalid cursors cannot silently restart a walk through any current tool,
-  because every tool validates with `pagingError` first.
+## Verdict
 
-## What is broken or missing
+**PASS on cursor correctness** (exactly once, stable, ascending). **FAIL on the
+published `pageAudit` under small limits** and O(cells) per-request cost, both
+recorded in [findings-and-fixes.md](findings-and-fixes.md) (F3).
 
-- **ZO-L1 (Low):** `paginate` normalises an invalid cursor to 0 instead of
-  rejecting, which is exactly the "cursor advances incorrectly" failure mode
-  for any future unguarded caller.
-- **ZO-M5 (Medium):** the zone cell walk is exact over indices but empty of
-  information and misattributes the whole field to one zone.
-- **ZO-M1 (Medium):** the NAV zone-line walk cannot be reconciled to the NAV
-  total; see [08-evidence-and-settlement.md](08-evidence-and-settlement.md) and
-  the findings file.
-- **ZO-M11 (Medium):** there is no committed cursor-walk probe at all; no
-  driver, persona or reference year references the zone read tools (see
-  [08-evidence-and-settlement.md](08-evidence-and-settlement.md)).
-
-## Fix
-
-- Add a keyed/snapshot cursor (`lastId` + state hash) for `get_zone_alerts` and
-  the NAV lists, or explicitly document offset semantics in the tool contract.
-- Compute `get_zone_detail` cell pages from the zone's row strips rather than
-  a field-wide array.
-- Commit a fixed-seed cursor-walk probe artifact for a multi-zone field
-  (page 0..k) proving exact-once coverage.

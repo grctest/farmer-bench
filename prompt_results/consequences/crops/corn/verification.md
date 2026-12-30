@@ -1,157 +1,140 @@
 # Verification — corn
 
-## Evidence identity
+Re-derived on 2026-12-29 against the current `src/` and `lat.md/` tree (source
+unchanged since the 2026-12-28 prior audit in this folder; all F1–F7 re-verified
+still open).
 
-Seed `1`, ruleset `standard`, canonical `standard` opening scenario, observability
-`full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance
-`pragmatist`, 365-day horizon (730 for year-boundary). Runtime behavior **not re-probed**:
-no tests, lint, typecheck, `lat check`, full check chain, dispatcher probe or live
-provider was run. No operator authorization for a probe was exercised;
-`src/farmbench/engine/authorized-probe.ts#assertProbeAuthorized` remains untriggered and
-no `runtime-probed` claim appears in this folder.
+## Run identity and evidence classes
 
-## Evidence base read
+- Seed `1`, ruleset `standard`, canonical `standard` opening, observability
+  `full`, livestock detail `herd`, perturbation `baseline`, difficulty
+  `standard`, stance `pragmatist`, 365-day horizon (730 for year-boundary).
+- **Evidence classes used:** `source-verified` and `committed-artifact`.
+  `historical` was read only as leads. **No `runtime-probed` evidence exists** —
+  no dispatcher probe, test, lint, typecheck, `lat check`, full check chain or
+  live provider was run; no operator authorization was provided or exercised.
+- Seed repeats `2` and `3` and `realism_v1` microclimate probes were **not**
+  executed. All statements are source-derived.
+- Files checked (non-test Markdown under `lat.md/` plus root docs):
+  `README.md`, `CHANGELOG.md`, and the `lat.md/` documents including
+  `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `crops.md`,
+  `crop-operations.md`, `weather.md`, `state-model.md`, `invariants.md`,
+  `scoring.md`, `finance.md`, `finance-night.md`, `scheduler.md`,
+  `precision-agronomy.md`, `environmental-systems.md`, `land-water.md`,
+  `marketing-channels.md`, `compliance-trade.md`, `season-workflows.md`,
+  `tool-domains.md`, `catalog.md`, `persistence.md`, `engine-support.md`,
+  `events-markets.md`, `glossary.md`, `architecture.md`, `state-seams.md`.
+  `lat.md/tests/**` and `lat.md/.cache/**` were excluded; `plans/`, `deferred/`,
+  prior `prompt_results/` and old prompt text were not treated as current status.
 
-- `README.md`, `CHANGELOG.md` (root)
-- `lat.md/`: `crops.md`, `crop-operations.md`, `tool-catalog.md`, `tool-plumbing.md`,
-  `tools.md`, `scheduler.md`, `weather.md`, `marketing-channels.md`, `events-markets.md`,
-  `finance.md`, `finance-night.md`, `scoring.md`, `state-model.md`, `invariants.md`,
-  `catalog.md`, `catalog-loaders.md`, `catalog-domains.md`, `design-decisions.md`,
-  `architecture.md`, `simulation.md`, `precision-agronomy.md`, `environmental-systems.md`,
-  `season-workflows.md`
-- Catalog artifacts: `src/farmbench/catalog/data/crops/corn.json`,
-  `corn_early.json`, `src/farmbench/catalog/data/grain-handling.json`,
-  `src/farmbench/catalog/data/products/seed.json`,
-  `src/farmbench/catalog/data/products/fertilizer.json`
-- Source anchors listed per finding in `findings-and-fixes.md`
-- Prior corn report in this folder: read as **historical** lead only.
+## Source-symbol anchors
 
-## Source-derived checks
+The following audit anchors were resolved by direct file/symbol/identifier
+search against current `src/`. All listed files/symbols are present; the
+symbols are exported where used. (Re-verified again on 2026-12-29; unchanged from
+the prior audit's anchor table.)
 
-All checks are **source-verified** unless marked **committed-artifact**.
+| Anchor | File | Symbol resolved | Identifier uses beyond decl |
+|---|---|---|---|
+| `catalog/data/crops/corn.json` | yes | committed catalog | n/a |
+| `src/farmbench/catalog/crops.ts` | yes | `loadCropCatalog`, `findCropDefinition`, `STORAGE_SENSITIVE_CROP_IDS`, `SPECIALTY_CROP_IDS` | yes |
+| `src/farmbench/catalog/schemas.ts` | yes | `CROP_IDS` | yes |
+| `src/farmbench/catalog/seed-populations.ts` | yes | `seedPopulationForCrop`, `SEED_BUSHEL_CROP` | yes |
+| `src/farmbench/engine/drying.ts` | yes | `grainHandlingCropIdFor`, `estimateDrying`, `safeStorageMoisture`, `mycotoxinRiskIndex`, `grainNightShrinkLoss`, `binEntryAllowed`, `effectiveGradeForLot` | yes |
+| `src/farmbench/engine/scenario.ts` | yes | `buildStartingState` | yes |
+| `src/farmbench/tools/work-order-planning.ts` | yes | `plantingWindowsForCrop`, `plantingWindowDeadlines`, `outsideCatalogWindowWarning`, `plantingFrostStandFails` | yes |
+| `src/farmbench/tools/registry-work-order-planting.ts` | yes | `createPlantingWorkOrder`, `createZonedPlantingWorkOrder`, `plantingFrostAssessment`, `plantingSeedbedAssessment` | yes |
+| `src/farmbench/engine/timing-curves.ts` | yes | `PLANTING_SLOPES`, `plantingDateYieldFactor`, `calibratedPlantingYieldFactor`, `CALIBRATED_PLANTING_WINDOWS`, `calibratedPlantingCropForCrop`, `clamp`, `soilTemperatureGate`, `calibratedPlantingSoilTempGate`, `FINAL_PLANTING_DAYS`, `finalPlantingCoverage`, `FINAL_PLANTING_VOID_FACTOR`, `crustingEmergenceLossFraction`, `replantTriggered`, `replantEconomics`, `frostKillFactor`, `greenSnapFactor`, `MULCH_BONUS_CROPS`, `shatterLossFactor`, `standingShatterPct`, `floweringHeatYieldFactor`, `contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR` | yes |
+| `src/farmbench/engine/phenology.ts` | yes | `createCropStand`, `gddForDay`, `stageForGdd`, `stageForStandGdd`, `advanceStandDayWithClimate`, `effectiveGddForDay`, `predictedFloweringDayFor`, `daysPastMaturityForStand` | yes |
+| `src/farmbench/engine/yield.ts` | yes | `WATER_STRESS_KY`, `waterStressFactor` (advisory), `nitrogenStressFactor`, `continuousCornYieldFactor`, `hailDamageFactor`, `diseaseSeverityYieldFactor`, `lodgingStressFactor`, `soilMemoryYieldFactor`, `waterStressCropIdFor` | yes |
+| `src/farmbench/engine/agronomy.ts` | yes | `waterStressKyDiagnostics`, `etWaterQualityCounterfactual`, `createAgronomySystem`, `pestPressureComponents`, `isTrafficable` | yes |
+| `src/farmbench/engine/weather.ts` | yes | `dailyWeather`, `fieldWeatherProfileForField`, `FROST_CROP_HARDINESS_C`, `frostHardinessForCrop`, `fieldLocationFromId`, `driftDepositionFactor` | yes |
+| `src/farmbench/engine/crop-nutrients.ts` | yes | `applyCropNutrientUptake`, `settleCropNutrientsAtHarvest` | yes |
+| `src/farmbench/engine/nutrient-demand.ts` | yes | `cumulativeBetaUptake`, `betaUptakePeak` | yes |
+| `src/farmbench/engine/fertilizer.ts` | yes | `fertilizerNutrientApplication` | yes |
+| `src/farmbench/engine/soil.ts` | yes | `dailyDenitrificationLossKgHa`, `advanceWeedSeedbank`, `isTrafficable` | yes |
+| `src/farmbench/engine/application-constraints.ts` | yes | `DEFAULT_WEED_SEEDBANK`, `weedStageFromSeedbank`, `mechanicalSeedbankAfter` | yes |
+| `src/farmbench/engine/agronomy.ts` | yes | `weededRecently` | yes |
+| `src/farmbench/engine/soil-grading.ts` | yes | `compactionUplift` | yes |
+| `src/farmbench/engine/crop-completion.ts` | yes | `applyCropWorkOrderCompletion`, `applyPlantCompletion` (internal), `harvestDelayDays` | yes |
+| `src/farmbench/engine/harvest.ts` | yes | `harvestToInventory`, `combineLossFromSettings`, `headerMismatchOutcome`, `rockIngestionOutcome`, `drydownMoisture`, `moistureDiscountCents`, `sproutDamagePctForHarvest` | yes |
+| `src/farmbench/tools/registry-work-order-harvest.ts` | yes | `harvestHorizonDaysForCrop`, `createHarvestWorkOrder` | yes |
+| `src/farmbench/engine/run-config.ts` | yes | `requiredHarvestHorizonDays`, `HARVEST_HORIZON_REQUIREMENTS` | yes |
+| `src/farmbench/engine/harvest-moisture.ts` | yes | `estimateFieldHarvestMoisturePct`, `moistureCoupledHarvestLossPct` | yes |
+| `src/farmbench/engine/crop-quality.ts` | yes | `grainGradeAfterDrying`, `grainGradeAfterStorageDays`, `rotationPathogenPressure`, `cropQualityRefusal`, `continuousCorn` helpers | yes |
+| `src/farmbench/engine/grade-discounts.ts` | yes | `GRADE_DISCOUNTS`, `CANONICAL_GRADE_DISCOUNTS`, `worstGrade` | yes |
+| `src/farmbench/engine/storage-logistics.ts` | yes | `binMixingSpoilageShare`, `siloHeatingRisk`, `advanceWetHoldingClocks`, `binMixingDecision`, `binSpoilageLossBu`, `storageCapacityAvailable`, `coStoredContagionUplift` | yes |
+| `src/farmbench/engine/pests.ts` | yes | `advancePestPressure`, `pestGraduatedLossShare`, `diseaseInfectionPressure`, `pestSettledValueFactor`, `pestObservationAlerts`, `PEST_PROFILES` | yes |
+| `src/farmbench/engine/market-sale-paths.ts` | yes | `settledLotPriceCents` | yes |
+| `src/farmbench/engine/elevator.ts` | yes | `buildSettlementTicket` | yes |
+| `src/farmbench/engine/observe.ts` | yes | `buildObservation` | yes |
+| `src/farmbench/engine/tick.ts` | yes | `runTick`, `CANONICAL_SYSTEM_ORDER` | yes |
+| `src/farmbench/engine/ledger.ts` | yes | `postLedgerEntry`, `postCappedLiabilityOnce` | yes |
+| `src/farmbench/engine/scoring.ts` | yes | `computeNav`, `forcedLiquidationBreakdown`, `scoreFarmRun`, `bankruptcyReason`, `cropAssetValues`, `FORCED_LIQUIDATION_HAIRCUTS` | yes |
+| `src/farmbench/engine/state/invariants.ts` | yes | `assertStateInvariants` | yes |
+| `src/farmbench/tools/registry.ts` | yes | `TOOL_REGISTRY`, `availableToolsForState`, `exportToolSchemas`, `findTool` | yes |
+| `src/farmbench/engine/field-history.ts` | yes | `UNHARVESTED_HISTORY_MARKERS`, `unharvestedCarryoverFitnessFactor`, `withFieldHistory`, `rotationAcceptance` | yes |
+| `src/farmbench/engine/crop-valuation.ts` | yes | `growingCropValueCents`, `perennialStandValueCents` | yes |
+| `src/farmbench/tools/harvest-gates.ts` | yes | `harvestWindowBlock` | yes |
 
-1. Catalog identity [committed-artifact]: `corn.json` → GDD base 10 / upper 30 /
-   maturity 1,425 C-days, no vernalization; plant Apr 15–Jun 5; optimum Apr 25–May 20;
-   harvest Sep 20–Nov 10; 220 bu/ac; 460¢/bu; 33,500 seeds/ac; final stand 0.955; flags
-   `row_crop`, `stubble_crop`, `storage_sensitive`; N reference 148 lb/ac; every
-   provenance block `confidence: low`. `corn_early.json` → 1,250 C-days, 195 bu/ac,
-   harvest Sep 5–Oct 15, N reference 150.
-2. Storage identity [committed-artifact]: `STORAGE_SENSITIVE_CROP_IDS` contains both
-   `corn` and `corn_early` (`src/farmbench/catalog/crops.ts`, line 256), and
-   `parseCropCatalog` rejects a catalog row whose flag disagrees (lines 134–141).
-3. Grain handling [committed-artifact]: corn profile 56 lb/bu, safe storage 13–15%,
-   elevator drying gate 15%, severe gate 22%, short-term holding 24–48 h; the file
-   itself states the values are provisional and unverified.
-4. Planting timing: `CALIBRATED_PLANTING_WINDOWS.corn` optimum Jan days 110–125, tiers
-   from 131 (0.005/day) and 141 (0.015/day) (`src/farmbench/engine/timing-curves.ts`);
-   `calibratedPlantingYieldFactor` is applied in
-   `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` (line 852). Arithmetic:
-   a May 20 planting (Jan day 140) pays `10 × 0.005 = 0.05`, while
-   `plantingWindowsForCrop(crop.id, crop)` displays the catalog optimum ending May 20
-   (`src/farmbench/tools/work-order-planning.ts`, lines 223–226).
-5. Final planting/insurance: `FINAL_PLANTING_DAYS.corn = 151` (May 31) via
-   `RMA_CROP_PROFILES` (`src/farmbench/engine/calibrated-finance.ts`); the catalog planting
-   window ends Jun 5 (Jan day 156). Post-May-31 planting is committable but
-   `void_uninsured` with `FINAL_PLANTING_VOID_FACTOR = 0.7`
-   (`src/farmbench/engine/timing-curves.ts#finalPlantingCoverage`). The two dates are
-   different concepts (catalog agronomy window vs RMA final date) and the gap is disclosed
-   here rather than silently merged.
-6. Frost hardiness: `FROST_CROP_HARDINESS_C` has `corn_early: 2` and no `corn`
-   (`src/farmbench/engine/weather.ts`, line 55); default 0 (line 86). Arithmetic:
-   at −1 °C, `frostKillFactor(-1, 0)` = 1 − 1/2.2 ≈ 0.545 (survives graded),
-   `frostKillFactor(-1, 2)` = max(0, 1 − 3/2.2) = 0 (killed). `isFrostTenderCrop('corn')`
-   is false, so `frostHarvestGate` returns ungated.
-7. Water stress: `WATER_STRESS_KY.corn = { overall 1.3, V6_V12 0.4, VT_R1 1.5, R2_R5 0.8 }`
-   (`src/farmbench/engine/yield.ts`, line 200), consumed via
-   `waterStressCropIdFor`/`waterStressStageFor`/`kyForCropStage`/`etDeficitYieldFactor`.
-   `waterStressFactor` is documented as advisory with no production caller.
-8. Heat: `FLOWERING_HEAT_RULES.corn` threshold 32 °C, kill threshold 38 °C, stage
-   `VT_R1` (`src/farmbench/engine/timing-curves.ts`); read by
-   `floweringHeatGroup('corn')` → `evaluateCropKillGates`.
-9. Continuous corn: `consecutiveCornSeasons` counts prior `corn`/`corn_early` history
-   (`src/farmbench/engine/yield.ts`, lines 47–60) and `continuousCornYieldFactor` applies
-   −5% / −10% / −15% at 2 / 3 / 4+ seasons (lines 344–360), consumed by
-   `harvestedYield` when rotation context is supplied (lines 76–87).
-10. Rotation/pathogen: `rotationPathogenPressure` (`src/farmbench/engine/crop-quality.ts`,
-    line 1722) enters `refinedRotationQualityFactor` (line 675) as an 8% quality debit;
-    `ROTATION_INTERVAL_YEARS.corn = 1` (`lat.md/crops.md`, line 110).
-11. Pests: `PEST_PROFILES` has `corn_rootworm` (corn, corn_early), `gray_leaf_spot`
-    (corn, corn_early), `waterhemp` (corn, corn_early, soybean) in
-    `src/farmbench/engine/pests.ts`; `advancePestPressure` is called from
-    `src/farmbench/engine/agronomy.ts` (line 940) and `fieldPestQuality` consumes the
-    settled profile.
-12. Kill gates: `evaluateCropKillGates` orders frost → drown → hail → drought → heat
-    (`src/farmbench/engine/crop-kill-gates.ts`, line 140); a kill persists
-    `stage: 'failed'`, `deathCause` and `cumulativeQuality ≤ 0.02`
-    (`src/farmbench/engine/agronomy.ts`, failed-stand branch).
-13. Standing shatter: `advanceCropStandTick` writes `shatterPct` on mature stands each
-    Night (`src/farmbench/engine/phenology.ts`, lines 804–817). Arithmetic:
-    `standingShatterPct(365)` = 100 × (1 − max(0, 1 − 365 × 0.004)) = 100%.
-14. Standing NAV: `growingCropValueCents` reads `biologicalYieldPerAcre` and net price,
-    with no `shatterPct` term (`src/farmbench/engine/crop-valuation.ts`, lines 42–67);
-    `scoreFarmRun`/NAV calls it at `src/farmbench/engine/scoring.ts`, lines 1489–1490.
-    `harvestShatterFactor` at harvest uses `daysDelayed` from `harvestDelayDays`
-    (`src/farmbench/engine/crop-completion-harvest.ts`, line 360;
-    `src/farmbench/engine/crop-completion.ts`, line 556).
-15. Year-boundary persistence: no rollover code clears an annual `cropStand`; the only
-    stand expiry is `expiredPerennial` for perennial valuation kinds at day 365 Night
-    (`src/farmbench/engine/agronomy.ts`, lines 1417–1421). `weedSeedbank`,
-    compaction, `infectionPressure`, lot moisture/grade and ledger entries live on
-    field/soil/lot/ledger records with decay writers, not year-keyed resets
-    (`advanceWeedSeedbank` decays toward 0 but does not reset).
-16. Unharvested markers: `UNHARVESTED_HISTORY_MARKERS` = `{pumpkin, dry_bean}` only
-    (`src/farmbench/engine/field-history.ts`, line 689); penalty 0.06/marker, floor 0.82
-    (lines 732–736); the alert builder hardcodes marker→crop at
-    `src/farmbench/engine/observe-alerts.ts`, lines 1176–1177.
-17. Storage Night chain: `advanceWetHoldingClocks` (market-system line 528),
-    per-lot `grainNightShrinkLoss` (line 665), silo-heating loss (lines 654–699),
-    `applyCoStoredRiskIndexesNight` (line 755), and `postMarketRealizedLoss` for
-    `storage`/`heating` (lines 756–769) are all on the Night tick. `advancedStoredCropQuality`
-    is called from the agronomy Night pass (`src/farmbench/engine/agronomy.ts`, line 2196).
-18. Sale grade authority: `effectiveGradeForLot` (`src/farmbench/engine/drying.ts`,
-    line 1382) is read by `spotQuoteForLot` (`src/farmbench/engine/markets.ts`, line 865),
-    the elevator/direct handlers and the Night limit-order path; at
-    `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD = 50` a lot grades `sample` at every grain outlet
-    (`src/farmbench/engine/drying.ts`, line 1472).
-19. Wet-bin clock: bin entry stamps `wetHoldingClockAtHarvest` when a corn lot is above
-    the 15% safe-storage ceiling and the profile publishes a 24 h minimum
-    (`src/farmbench/tools/registry/storage.ts`, line 2744;
-    `src/farmbench/engine/drying.ts`, line 1680). The clock is cleared only by
-    `clearWetClockIfDry` after drying/aeration.
-20. Storage pests: `advanceStoragePestsNight` (`src/farmbench/engine/storage-logistics.ts`,
-    line 439) is reached from `advanceInfrastructureNight`
-    (`src/farmbench/engine/infrastructure-assets.ts`, line 3167) via
-    `src/farmbench/engine/automation.ts`, line 556. `storagePestBuyerGate` (line 615)
-    has exactly one caller, `src/farmbench/engine/crop-haul.ts`, line 538; no sale,
-    donation or quarantine gate reads `pestContaminated` (F1).
+No anchor from the prompt failed to resolve. Two prompt-adjacent helpers are
+**advisory by design** and are not counted as live consequences:
+`timing-curves.ts#lodgingLossFactor` and `timing-curves.ts#waterStressFactor`
+(live paths are `lodgingStressFactor` and `WATER_STRESS_KY` respectively).
 
-## Authorized probe evidence
+## Source-derived arithmetic checks
 
-None. No probe was requested or granted, so there are no recorded dispatcher calls,
-argument hashes or per-tick state hashes to report. `src/farmbench/engine/authorized-probe.ts`
-gates recording on explicit authorization and was not exercised.
+| Check | Calculation | Result |
+|---|---|---|
+| Planting date factor, whole-field calibrated | `CALIBRATED_PLANTING_WINDOWS.corn`; day 156 = tier 131–140 + 141–156 | `0.71` |
+| Final-planting void | `finalPlantingCoverage(..., day 156, false)` → `void_uninsured`, × `FINAL_PLANTING_VOID_FACTOR` 0.7 | `0.497` combined |
+| Planting date factor, live zoned path | `PLANTING_SLOPES.corn`: optimum 121, late 0.009/day; day 156 = 1 − 35×0.009 | `0.685` (no final void) |
+| Catalog optimum disagreement | `CALIBRATED_PLANTING_WINDOWS.corn` 110–125 vs catalog 115–140 vs `PLANTING_SLOPES` day 121 | Documented mismatch (F2) |
+| Frost kill threshold | `FROST_CROP_HARDINESS_C.corn=2`, `frostKillFactor = 1 − (2−min)/2.2`; zero at `min = −0.2 °C` | kill at −0.2 °C (unhardened) |
+| Standing shatter | `shatterLossFactor(20, days) = 1 − 0.004×days`; `standingShatterPct` = 100% at 250 days | `0.4%/day`, capped 100% |
+| Harvest moisture loss | 24% wet: `2 + 0.4×(24−15) + 0.3×days` | `5.6% + 0.3%/day` |
+| Wet-bin heating | `SILO_HEATING_GRAIN_THRESHOLDS` 20% / 20 °C / 24 h | fires at 24% / 25 °C / 48 h |
+| Mycotoxin threshold | `mycotoxinRiskIndex >= 50` → `effectiveGradeForLot = 'sample'`; `GRADE_DISCOUNTS.sample=0.15` | 15% price haircut; no corn zero-pay branch |
+| Harvest lot gross ceiling | 40 ac × 220 bu/ac × 460¢/bu | `4,048,000¢` (pre-quality/loss) |
+| Seed cost | `seed-corn` 1¢/seed × 33,500 seeds/ac × 40 ac | `1,340,000¢` (provisional, estimate/low) |
+| Growing NAV vs shatter | 40 ac × 210 bu/ac × (460−92)¢ | `3,091,200¢`; 80% shatter would price 20% (`618,240¢`) |
+| Harvest horizon | `requiredHarvestHorizonDays('corn', 0)` → `undefined` → 365 days | no 730-day requirement (unlike winter wheat) |
 
-## Replay and year-boundary assertions (to run when authorized)
+## Replay / year-boundary assertions (source-derived)
 
-- Day 365 snapshot diff: no reset of stand stage/GDD/`shatterPct`, compaction,
-  `weedSeedbank`, `infectionPressure`, lot moisture/grade, wet-holding clocks, ledger or
-  NAV.
-- 730-day corn season: second season plants and harvests; each harvest posts once and the
-  harvest-summary key `fieldId:cropId:yearIndex` does not duplicate.
-- Unharvested carry: never-harvested corn at day 366 must show an unharvested marker, a
-  fitness below 1 for a corn successor, and a growing NAV no greater than realizable value
-  (currently expected to fail on the marker and NAV assertions — F2).
-- Duplicate completion: replaying the same harvest/drying/haul order id must not mint a
-  second lot, a second ledger entry or a second wet-bin hour.
-- Contaminated-lot bypass: `sell_spot` on a `pestContaminated` lot must refuse before any
-  cash or inventory mutation (currently expected to succeed — F1).
+- No reset at `day === 365`: `field.cropStand`, `shatterPct`, `weedSeedbank`,
+  `compaction`, `fieldHistory`/`zoneHistories`, lot moisture/grade and ledger
+  balances are not cleared by any day-365 branch. `daysPastMaturityForStand`
+  uses `yearIndex*365+day`, so delayed harvest grows across years.
+- `writeCarryOverFieldMarker` at the day-365 Night is a **no-op** for corn (F1):
+  the only published markers are `pumpkin` and `dry_bean`.
+- `terminate_crop` clears `cropStand` without writing history; unharvested corn's
+  legacy disappears once cleared (F1).
+- `withHarvestHistoryOncePerCropYear` writes `completedClock.yearIndex`, so a
+  stand harvested after rollover misdates its history row (F6).
+- `growingCropValueCents` ignores `stand.shatterPct`; a mature standing crop
+  remains valued at `biologicalYieldPerAcre × acres × netPrice` in holding and
+  forced NAV (0.85) (F3).
+- `assertStateInvariants` protects ledger cash parity, journal/machine/field ids
+  and quantities; it does **not** bound `stand.shatterPct` (producer clamps it).
+- No runtime replay was executed; all of the above are source assertions.
 
 ## Explicit non-re-probed statements
 
-- No claim in these documents asserts that a dispatcher path succeeded at runtime.
-- Economic figures are catalog-derived ceilings/prices and an arithmetic budget, not
-  realized run results.
-- Seeds 2 and 3, the 730-day run and `realism_v1` microclimate variants were not executed;
-  their claims are derived from shared source paths only.
-- The exact opening NAV, opening inventory and seed-specific weather sequence are not
-  stated because they were not computed in this pass.
+- No fixed-seed public-dispatcher probe was authorized or run.
+- No tests (`bun test`), lint, typecheck, `lat check`, full check chain or live
+  providers were executed.
+- Therefore the overall verdict is a **static source-supported** verdict; the
+  economic result and seed `2`/`3` variance are **not verified**.
+- Any statement in the report marked "source-derived" is a static calculation,
+  not an observed runtime outcome.
+
+## Anchor summary
+
+- Prompt anchors resolved: 38/38 (all files and symbols present; see table).
+- Missing files/symbols: 0.
+- Zero-caller cited helpers (advisory only, not consequence): 2
+  (`lodgingLossFactor`, `waterStressFactor`), both labelled advisory in source.
+- `lat.md` references used: read directly; no unresolved heading anchors.
+- Source-derived findings: **3 High, 3 Medium, 1 Low** (see
+  [findings-and-fixes.md](findings-and-fixes.md)).

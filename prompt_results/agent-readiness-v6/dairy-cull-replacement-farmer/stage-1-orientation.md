@@ -1,30 +1,59 @@
 # Stage 1 — Orientation
 
-**Gate verdict: Fully functional** (source-verified). An agent can ground itself on a fully-stocked herd before any turnover decision.
+Can a correct agent see age, production, condition, SCC, cull class/value,
+empty stalls, replacement due and slot capacity before it commits a turnover
+decision? Traced: `get_herd_status`, `get_genetics`, `get_observation`,
+`get_processor_queue`.
 
-## Evidence matrix
+Evidence class for the table: `source-verified` (current tree). Runtime:
+not re-probed.
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| `get_herd_status` is a provider-visible livestock read, phase `*`, paginated (25 rows) | source-verified | `tools/registry/foundation.ts#PLACEHOLDER_TOOLS` entry `get_herd_status` (order 130, name at line 137); `tools/registry/foundation.ts#foundationToolEntries` maps placeholders through `invokeE2`; `lat.md/tool-plumbing.md` "Time and foundation" |
-| Herd status exposes condition, weight, BCS trend, housing occupancy/capacity, withdrawal, standstill, SCC thresholds | source-verified | `foundation.ts:140-141` description; herd projection `foundation.ts:450-513` (`healthPct`, `conditionScore`, `avgWeightKg`, `housing.capacityHead`/`occupancyHead`, `withdrawal`, `standstill`, replacement, `bcsTrend`) |
-| `get_genetics` exposes replacement due/rate and a ledger page | source-verified | `tools/livestock/registry-livestock-depth.ts#getGeneticsStatus` (line 911), returns `replacementRate`, `replacementTargetHead`, `replacementDue` (lines 988-990) |
-| `get_observation` carries a cull slice with class, lateness and engine read quote | source-verified | `engine/observe.ts#SalesCullObservation` (line 2267) and `SalesObservation.culls` (line 2320); built by `engine/observe-views.ts#buildSalesObservationSlices` (`cullClassForHerd` at line 1555, `cullPriceCurve` at 1570) |
-| `get_processor_queue` exposes remaining daily slot capacity, phase `*` | source-verified | `tools/registry/markets.ts#get_processor_queue` (order 74.1, line 2086) → `tools/livestock/registry-livestock-depth.ts#manageProcessorQueue` (line 98) → `engine/livestock-processing.ts#processorCapacityForState` |
-| Empty stalls / capacity visible (not a hidden cap) | source-verified | `foundation.ts:501` `capacityHead` plus `engine/livestock-constants.ts#HERD_HOUSING_CAPS` (dairy 40, beef 40, feedlot 60, sheep 80, swine 100, layer 1500, broiler 2500, dog 4); duplicate buy-side map `HERD_CAPACITY_CAPS` at `tools/livestock/registry-livestock-sales.ts:1636` |
-| Registry exposes exactly one entry per tool; duplicates throw at load | source-verified | `tools/registry.ts#TOOL_BY_NAME` construction throws `duplicate tool name in registry` (line 912) |
+## Tool surface
 
-## Complete trace
+| Tool | Registry | Domain / phase | Availability predicate | Handler |
+|---|---|---|---|---|
+| `get_herd_status` | `foundationToolEntries` (`foundation.ts:1429`) placeholder order 130 | `livestock`, `*` | default admitted (read tool) | `invokeE2('get_herd_status', …)` → `foundation.ts:1161` handler, data block `~480-760` |
+| `get_genetics` | `advanced-systems.ts:2979` | `genetics`, `*` | admitted | `getGeneticsStatus` (`registry-livestock-depth.ts:930`) |
+| `get_observation` | `registry/observe.ts:328` | `observe`, `*` | admitted | `buildObservation` (`observe.ts:5509`) → `buildSalesObservationSlices` (`observe-views.ts:1574`) |
+| `get_processor_queue` | `registry/markets.ts:2593` | `markets`, `*` | admitted | `manageProcessorQueue` (`registry-livestock-depth.ts:99`) |
 
-- **Public tools / schema.** `get_herd_status` (`herd_id`, `detail: herd|cohort|individual`, `cursor`, `limit`); `get_genetics` (optional `herdId`, bounded `cullRate`/`mortalityRate`/`growthRate` 0..1, `cursor`, `limit`); `get_observation` (farm read, sales slice capped by `SALES_SLICE_LIMIT`); `get_processor_queue` (queue with `remainingToday`).
-- **Registration / availability.** All four are `phase '*'` or livestock reads; `get_herd_status` and `get_genetics` gated by `hasDomain(state,'livestock')` in `availableToolsForState` (`registry.ts:1054`) and their own `available`/`prerequisite`; `get_processor_queue` ungated read.
-- **Handler and engine read.** `foundation.ts` projects `invokeE2` readers; `getGeneticsStatus` calls `replacementTargetForHerd` (line 955); `manageProcessorQueue` calls `processorDeliverySlots`/`processorCapacityForState`.
-- **Scheduler / Night caller.** None for reads; the underlying fertility/dairy state they report is settled by `engine/livestock-tick.ts#advanceHerdForTick` (`advanceHerdGestation` line 783, `dairyTankTick` line 1544, `updateLivestock` line 1613).
-- **Persisted state / invariants.** `HerdState` seam (`engine/state/herd-state.ts`), genetics ledger capped at `GENETICS_LEDGER_CAP` 400, movement page cap `HERD_MOVEMENT_CAP` 256; guarded by `engine/state/invariants.ts#assertStateInvariants` and `engine/state/invariants-livestock.ts#assertLivestock`.
-- **Observation / alert.** `buildObservation` publishes `HerdObservation` + typed `HerdDetailView` (`observe-views.ts#herdDetailView`), withdrawal cause (`herdWithdrawalClocks`), disposal deadlines (`SalesObservation.disposal`).
-- **Ledger / NAV.** Reads only; `get_nav_breakdown`/`computeNav` expose herd value (`engine/scoring.ts#computeNav`, `zone-observability.ts#livestockNavValueCents`).
-- **Exact source symbols.** `foundation.ts#get_herd_status`, `registry-livestock-depth.ts#getGeneticsStatus`, `observe.ts#SalesCullObservation`, `markets.ts#get_processor_queue`.
+All four are provider-visible, read-only, and phase-unrestricted. None is a
+placeholder or a duplicate registration.
 
-**Gates:** Exposed ✓, Reachable ✓, Executed ✓ (live readers), Effective ✓ (state disclosed), Observable ✓, Settled/durable ✓ (read-only), Repeatable ✓.
+## Signal visibility
 
-No open finding originates in this stage. See F6 (stage 5) for a rejection-hint parity note that touches observation generally.
+| Signal | Visible? | Exact read path | Class |
+|---|---|---|---|
+| Age | yes | `get_herd_status` per-herd `newborn.daysSinceBirth` (`foundation.ts:675`); `get_genetics.ageDays` (`registry-livestock-depth.ts:1009`); observation herd reads | source-verified |
+| Production | partial | `get_herd_status` exposes `lactationDay`, `scc`, `mastitis`, `milkFatPct`, `milkProteinPct`, `dairy.rationBasis`; `productUnits` appears in the observation herd view. A **daily milk yield forecast is not published** in these reads (`DC-10`) | source-verified |
+| Condition | yes | `get_herd_status.conditionScore` (falls back to `conditionScoreFromHealth(healthPct)`) | source-verified |
+| SCC | yes | `get_herd_status.scc`; `manage_dairy action=get_dairy_status` (`animal-care.ts:2349`) also returns `scc`, `mastitis`, withdrawal ticks | source-verified |
+| Cull class / value | yes (via observation) | `get_observation.sales.culls[]`: `cullClass`, `monthsLate`, `reason`, `readQuoteCentsPerHead`, `priceMultiplier`, `priceNote`, `enablingTool: 'manage_livestock action:sell'` for every non-`prime` herd (`observe-views.ts:2298-2325`). `get_herd_status` itself does **not** publish cull class or quote | source-verified |
+| Empty stalls | derived only | No `emptyStall` field. Agent compares `get_herd_status.head` against `housing.capacityHead` and the `replacement.replacementTargetHead`/`replacementDue` block | source-verified |
+| Replacement due | yes | `get_herd_status.replacement = replacementTargetForHerd(...)` (`foundation.ts:504`): `replacementRate`, `replacementTargetHead`, `replacementDue`; `get_genetics` repeats it (`registry-livestock-depth.ts:971`) | source-verified |
+| Slot capacity | yes | `get_processor_queue` (`manageProcessorQueue`): `dailyCapacityHead`, `usedToday`, `remainingToday`, `capacityBasis`, and a 7-day `processorDeliverySlots` plan; `get_herd_status` also carries `processorPickupDue` / `processorPickupRisk` / `processorPickupMissProbability` | source-verified |
+| Sale-gate state | yes | `get_herd_status.withdrawal` (`active`, `ticksRemaining`, `blockingTreatmentId`), `standstill`, alerts `WITHDRAWAL_ACTIVE`, `STANDSTILL_BLOCK`-style state; `get_observation` carries the same gate summaries | source-verified |
+
+## Gate verdicts for this stage
+
+| Gate | Result |
+|---|---|
+| Exposed | pass — one entry each, correct domains/phases, no shadow registration |
+| Reachable | pass — all read tools phase `*`, admitted, no cash/inventory prerequisite |
+| Executed | pass — real read handlers (no work orders) |
+| Effective | pass (reads only) |
+| Observable | pass with `DC-10` (no direct daily milk yield); cull class/quote is observable through `get_observation`, not `get_herd_status` |
+| Settled / durable | n/a (read-only) |
+| Repeatable | pass (pure reads) |
+
+## Notes
+
+- The level of livestock detail matters: at `individual` detail Night's
+  `perHeadDairyAuthority` overwrites the aggregate `herd.scc` with the worst
+  per-cow SCC (`livestock-detail-tick.ts:324-399, 656-659`), so the herd-level
+  cull class can flip on the worst cow's SCC. At `herd` detail the SCC is the
+  aggregate value.
+- `get_herd_status.replacement` is advisory data derived from the default
+  replacement rate (`DEFAULT_REPLACEMENT_RATES.dairy_cow = 0.30`), not a
+  scheduled action — see stage 6 and `DC-02`.
+

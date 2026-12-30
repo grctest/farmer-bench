@@ -1,58 +1,30 @@
-# Stage 6 — Delegated validators: are the domain validators invoked, and at every boundary?
+# Delegated validators
 
-Prompt stage: §3.6 "Delegated validators — check whether domain validators are actually invoked on every tick, tool commit and persisted read, not only on a subset."
-Prompt §4 specifically asks to find the live callers of `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+## Scope
 
-## Contract as documented
-
-`lat.md/invariants.md` (:7, :15): the hub is a single composition root, runs cross-cutting rules then delegates in a fixed order, and "the same entry point runs after each validated tick and on persisted reads". Delegated modules avoid cross-domain imports so a failure names one subsystem. `lat.md/simulation.md#Farm state and invariants` (:39): dozens of focused checks in a fixed sequence.
-
-## What the hub actually composes
-
-`src/farmbench/engine/state/invariants.ts#assertStateInvariants` (:127-240) starts with `schemaVersion === 1` and then makes **81 distinct top-level check calls** (counted in the function body), plus a per-work-order coverage loop (:178-187). They include:
-
-- cross-cutting: `assertClock`, `assertUniqueIds`, `assertMachineInstallSeam`, `assertNonNegative`, `assertMemoryState`, `assertFinance`, `assertLedger`, `assertLeaseRentObligations`, `assertWorkOrders`, `assertCropStands`, `assertSoils`, `assertFieldChemicalState`, `assertStorageAssignments`, `assertStructureReferences`, `assertMarket`, `assertEvents`, `assertElevatorSettlements`, `assertFoodSafetyState`, `assertComplianceState`, `assertCoopState`;
-- per-domain modules: `invariants-community.ts`, `invariants-extra.ts`, `invariants-foundation.ts`, `invariants-insurance.ts`, `invariants-livestock.ts`, `invariants-sensing-marketing-water.ts`, `invariants-waste.ts`, `manure-invariants.ts`, `invariants-advanced-systems.ts`, `invariants-standing-reload.ts`, plus `harvest-summary.ts`, `infrastructure-assets.ts`, `bin-entry.ts`, `drying.ts`.
-
-Every symbol imported at the top of `invariants.ts` (:54-119) is called somewhere in the body. I checked each import against its call site; none is imported and forgotten. In particular the four validators the prompt calls out by name are live: `assertAdvancedSystemsState` (:212), `assertInsuranceState` (:137), `assertManureStorageMassConservation` (:201), `assertPowerAvailabilityParity` (:142).
-
-`assertStandingReloadRoundTrip` (`invariants-standing-reload.ts`, :22-97) is interesting: it serializes the state, `JSON.parse`s it, runs `parsePersistedState`, and compares neighbours, reputation keys and zero-delta adjustments. It is the hub's own internal re-use of the persisted-read validator, and it runs on every hub call.
-
-## Live callers of the hub (production)
-
-| Boundary | Caller chain |
-| --- | --- |
-| Tool commit | `invokeTool`/`invokeBatch` -> `invokeToolInternal` -> `invokeToolDispatch` -> `invokeToolCore` -> `assertStateInvariants` (`dispatcher.ts`, :944, :1766, :973, :997, :1620) |
-| Phase tick (Night/pre-check) | `advanceInteractivePhase`/`advanceSessionPhase` -> `endPhase` -> `assertStateInvariants` (`phase-advance.ts`, :229, :109; `facade.ts`, :333) |
-| Phase tick (post-tick) | `endPhase` -> `runTick` -> `assertStateInvariants` (`facade.ts`, :340; `tick.ts`, :117), only when `validate` |
-| Persisted read | `readLatestSnapshot`/`readSnapshotStates`/`readOpeningState`/`readRun` -> `parseSnapshotRow` -> `assertStateInvariants` (`snapshot-storage.ts`, :354) |
-| Manifest verify | `verifyRunManifest` (`run-manifest.ts`, :114) -> CLI/API verify |
-| Effects | `applyEffects` (`effects.ts`, :115) |
-| Scheduler tick | `runScheduler` (`scheduler/index.ts`, :1578) |
-| Machinery repair tool | `machinery-repair.ts`, :463 |
-| Opening / restore / zone facade | `createRun` (`facade.ts`, :218), `restoreRun` (:278), `applyFieldZones` (:382) |
-| Scenario build | `buildStartingState` (`scenario.ts`, :831) |
-| Migrations | `assertLegacyInvariants` (`run-store.ts`, :1054) |
-| Verify route/CLI | `src/_elysia/app/src/routes/runs.ts`, :881; `cli/commands/verify-run.ts`, :28 |
+Check whether domain validators are actually invoked on every tick, tool commit and persisted read, not only on a subset.
 
 ## What works
 
-- The hub is a genuine single composition root; I found no delegated validator that is defined and never invoked from it (the only hub-adjacent check outside it is the env-gated notice dedup, below).
-- Failures attribute to a domain: each module is cross-domain-import free by construction, and each check throws a `TypeError` naming the subsystem.
-- Optional seams return early when absent, so the standard opening remains valid while extended runs are checked.
-- Because `applyEffects` and the scheduler each call the hub, a tick that mutates through those seams is doubly checked inside the tick, even on a day phase.
-- `assertStandingReloadRoundTrip` proves the hub's persisted-read round trip on every invocation.
+- **One hub, 85 delegated domains.** `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (line 256) iterates the fixed `STATE_INVARIANT_DOMAINS` list; the seed-1 `stateInvariantVerdicts` probe reports **85** domains, all passing on a fresh state (P6). The list covers schema/clock/ids/non-negatives/memory/finance/insurance/land/leases/crop-animal-care/drainage/history/harvest-summary/delegation/farm-plan/imagery/land-enterprise/programs/incident/security/value-added/operations-log/livestock/poultry/predation/apiary/food-safety/events/market/futures/elevator/storage/structures/ledger/compliance/waste/scheduled/aid/work-orders/soils/field-chemical/crop-stands/community/standing-reload/subscriptions/forage/consultation/advice/manure/water-ops/shop/market-rhythm/greenhouse/harvest-logistics/herd-work/care-ledgers/certifications/sensing-marketing-water/foundation/advanced-systems/grid-quality/extended-sub-seams/infrastructure/bin/drying/dryer/harvest-log/upkeep/coop/work-order-coverage.
+- **Tool commits:** every non-read-only tool result runs the full hub (`dispatcher.ts:1660`, P2).
+- **Persisted reads:** every `parseSnapshotRow` runs the full hub (`snapshot-storage.ts:378`, P4).
+- **Ticks:** Night-close `runTick` runs the full hub (`tick.ts:122`), and the scheduler system calls the full hub on every tick (`scheduler/index.ts:1601`, P3b). `applyEffects` also calls the hub after applying effects (`engine/effects.ts:117`), and `facade.createRun/endPhase/applyFieldZones/scenario.buildStartingState` call it too.
+- **Per-domain isolation for diagnostics.** `stateInvariantVerdicts` (line 264) runs each domain in isolation and reports `{domain, ok, error}`; the game UI uses it (`_elysia/app/src/routes/runs.ts:942,1073`, `sessions/observation.ts:9499`).
 
 ## What is broken or missing for an AI agent
 
-1. **Not every boundary, only every validated one (HUB-02).** "Every tick" is false by default: the full hub runs on the Night pre-check and the Night->Morning post-check only (`facade.ts`, :329-347); the other three ticks run `assertSummaryInvariants` (`invariants.ts`, :243-273). Tool commits and persisted reads do run the full hub.
-2. **Notice stable-id re-emission is not part of the hub (HUB-08).** `assertNoticeStableIdReemission` (`invariants-notice-dedup.ts`, :55-78) and `noticeDedupReport` (:18-47) are called only from `runTick` under `FARMBENCH_VALIDATE_SUMMARY === '1'` (`tick.ts`, :17-19, :110-115). The hub's `assertUniqueIds` checks exact notice-id uniqueness only (:1394-1401), so a suffixed twin (`N-2` beside `N`) passes the default gate. `lat.md/invariants.md` (:13) discloses the "when summary validation is enabled" qualifier, but the default path never enables it.
-3. **The hub's cost is dominated by a reload check that belongs at the read boundary.** `assertStandingReloadRoundTrip` re-serializes and re-parses the entire state on every hub call (81-check hub, O(state)). This is the main reason the cadence was reduced to nightly (`lat.md/design-decisions.md`, :27 and `lat.md/validity.md`, :41 notes a Night grid tick measured around two seconds against a 50 ms budget). The performance pressure directly causes finding 1.
-4. **`assertSummaryInvariants` is a separate, much narrower definition of "valid"** with no shared contract with the hub; it duplicates two checks and omits `assertClock` and every domain.
+- **`runTick`'s own gate is partial by design (F2).** Only the summary tier runs on non-Night ticks (`tick.ts:109`), and the facade sets `validate=false` outside Night (`facade.ts:335`). The scheduler's hub call closes much of the gap, but systems after `scheduler` (agronomy, livestock, apiary, aquaculture, machinery, labor, markets, supplyShocks, competitors, finance) are not hub-checked until the summary tier or Night. P3b confirms that `runTick` with no systems and `validate:false` accepts a deep violation.
+- **`stateInvariantVerdicts` is advisory-only.** It is a diagnostic view for the dashboard, not a gate; that is the correct design, but note that the only per-domain visibility is outside the benchmark attempt surface.
+- **Optional seams are validated only when present**, as documented in `lat.md/invariants.md`; a state missing a seam passes trivially. This is intentional (standard hashes stay frozen) but means a caller cannot infer "all domains checked" from "no throw" for absent systems.
+- **No proof of exhaustive seam coverage.** The 85 domains cover the seams named in `invariants.md`; this audit did not enumerate every `ExtendedFarmSystems` key against the list (the prompt's scope is the hub seam, not every domain). A missing key would pass silently unless a test catches it.
 
-## Fixes
+## Fix
 
-- Move `assertStandingReloadRoundTrip` out of `assertStateInvariants` and into `parseSnapshotRow` (where a reload genuinely happens) or a debug-only validation flag; this removes the dominant O(state) cost and makes every-tick hub validation affordable.
-- Add `assertClock` to `assertSummaryInvariants` so the cheap tier at least rejects an inconsistent clock.
-- Fold a cheap notice-id twin check into the hub (or run `assertNoticeStableIdReemission` on every tick instead of behind an env flag), since it is a pure read over already-bounded notices.
-- Keep the per-domain module boundary: it is the strongest part of this design.
+- Wire `validateAlways` into benchmark runs (see F5) and/or call `assertStateInvariants` after each system in the `runTick` loop when validation is requested, so all 85 domains run after every system mutation rather than only after the scheduler/Night.
+- Add a compile-time/test coverage check that every key of `ExtendedFarmSystems` maps to a validator (or a documented exemption) — `invariants.ts` already comments this requirement.
+
+## Status
+
+- Evidence: `source-verified`, `runtime-probed` (P6, P3b), `lat.md/invariants.md#Invariant hub`.
+- Outcome: **pass on tool/persisted boundaries; partial on mid-tick systems (F2)**.

@@ -1,46 +1,60 @@
-# Capacity-binding farmer — agent-readiness audit (re-run)
+# The capacity-binding farmer
 
-Lens: every field order binds a real slot/queue without spending seed early. Persona: an AI
-agent running a fixed-seed (`--seed 1`) 365-day season through the public tool surface, no live
-model provider. This is a **source-verified** audit of the current checkout; a fixed-seed
-dispatcher probe was **not** re-run (operator constraint), so runtime behaviour is inferred from
-file/symbol evidence and the committed scripted-year artifact, not re-probed here.
+Audit of FarmBench's capacity-binding contract for a 365-day season:
+every field order should bind a real machinery/labor slot or queue, and seed
+must not leave inventory before a slot exists.
 
-**Verdict: READY-WITH-GAPS.** The narrow loop is live: `capacityResourcesForState` and
-`phaseCapacity` are enforced in dispatch/activation, planting creation is seed-neutral until a
-slot binds, and a QUEUED order keeps its seed. Two material breaks remain: (1) cancelling a
-*bound* plant order strands the consumed seed and its ledger expense; (2) capacity derivation
-counts service-overdue machines that the capability verdict refuses, so the advertised slot can
-be unbindable. Several documented advisory helpers (`capacityTruthView`,
-`governingConstraintForWorkOrder`, `schedulableCrewSlots`) have no live tool/UI caller.
+Prompt: `prompts/extra-prompts/operations/04-capacity-binding-farmer.md`.
+Audit date: 2026-12-29. Re-derived from the current tree and fixed-seed
+`--seed 1` dispatcher probes.
 
-## Stage documents
+## Overall verdict
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | `get_action_capacity` exposes slots and queue depth; observation's `capacity` is gross and catalog-blind. |
-| 2 | Resource derivation | [02-resource-derivation.md](02-resource-derivation.md) | `capacityResourcesForState` reads live state but overcounts service-overdue machines. |
-| 3 | Phase capacity | [03-phase-capacity.md](03-phase-capacity.md) | `phaseCapacity` genuinely bounds dispatch and activation. |
-| 4 | Order creation | [04-order-creation.md](04-order-creation.md) | Creation only checks/gates seed; no deduction before binding. |
-| 5 | Activation gate | [05-activation-gate.md](05-activation-gate.md) | Activation binds a free slot or queues; no seed deduction in the gate. |
-| 6 | Queue path | [06-queue-path.md](06-queue-path.md) | QUEUED orders hold place and keep their seed. |
-| 7 | Bound path | [07-bound-path.md](07-bound-path.md) | Seed is consumed exactly once at binding — and is never returned on cancel. |
-| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | 365-day committed artifact exists but has no binding-specific observable. |
+**Pass with defects — slot binding and queue-time seed neutrality are live, but
+the cancel-before-effect seam strands settled seed and the unconfigured-implement
+path mislabels the queue and points at a no-op recovery tool.**
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes,
-including the **Resolved since prior audit** subsection.
+- Slot binding is real: `capacityResourcesForState` is state-derived and is
+  called by `get_action_capacity`, the observation capacity slice, the scheduler
+  tick and activation; `phaseCapacity` is the budget dispatch books against.
+- Seed is charged exactly once at binding — never at creation while queued.
+- **F1 (high):** cancelling a bound planting order before any field effect
+  reverses no seed lot and no ledger entry. The seed is stranded (probe B).
+- **F2 (high):** `plant_field` without a configured implement queues with
+  `queuedReason: 'phase_capacity'` although capacity is free, and its
+  `enablingTool: 'activate_work_order'` returns `OK { alreadyScheduled: true }`
+  and binds nothing (probe A).
+- **F3 (medium):** `plant_field` drops a caller-supplied `attachmentId` on the
+  activation path, so explicit binding returns `NO_CAPABLE_EQUIPMENT` (probe D).
 
-## Evidence labels
+## Stage results
 
-- **source-verified** — read in this checkout, with live-caller chains.
-- **committed-artifact** — checked-in doc/artifact (e.g. `docs/reference/scripted-year-baseline.json`).
-- **runtime-probed** — none; a fixed-seed dispatcher probe was deliberately skipped.
-- **historical** — prior report in this folder, treated as a lead only.
+| Stage | Result | Evidence |
+|---|---|---|
+| [01 Orientation](01-orientation.md) | Works — capacity is visible before ordering | `source-verified`, `runtime-probed`, `docs-verified` |
+| [02 Resource derivation](02-resource-derivation.md) | Works — live, state-derived, matches observation | `source-verified`, `runtime-probed` |
+| [03 Phase capacity](03-phase-capacity.md) | Works — the per-phase limit really queues | `source-verified`, `runtime-probed`, `test-verified` |
+| [04 Order creation](04-order-creation.md) | Works for seed neutrality; wrong queue reason for unconfigured implements | `source-verified`, `runtime-probed` |
+| [05 Activation gate](05-activation-gate.md) | Works when an implement is configured; broken wiring for `queued` and explicit attachment | `source-verified`, `runtime-probed` |
+| [06 Queue path](06-queue-path.md) | Works — queued order holds place and seed, then promotes on a tick | `source-verified`, `runtime-probed` |
+| [07 Bound path](07-bound-path.md) | Works — seed and ledger settle once at bind; cancel does not reverse | `source-verified`, `runtime-probed` |
+| [08 Evidence and settlement](08-evidence-and-settlement.md) | Mechanism is real; year-scale evidence is indirect | `source-verified`, `runtime-probed`, `reference-artifact` |
 
-## Docs consulted
+## Report contents
 
-Per the prompt: all non-test `lat.md/*.md` docs plus root `README.md`; focus on
-`lat.md/scheduler.md#Capacity`, `lat.md/scheduler.md#Activation parity`,
-`lat.md/tool-domains.md#Work-order tools`, `lat.md/tools.md#Observations`,
-`lat.md/simulation.md#Phase clock`, and `lat.md/cli-and-operations.md`.
-No `plans/`, `deferred/`, `lat.md/tests/**` or `lat.md/.cache/**` content was used as evidence.
+- [verification.md](verification.md) — evidence classes, probe commands, source anchors, limitations
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact file/symbol fixes
+- Stages: [01-orientation.md](01-orientation.md), [02-resource-derivation.md](02-resource-derivation.md), [03-phase-capacity.md](03-phase-capacity.md), [04-order-creation.md](04-order-creation.md), [05-activation-gate.md](05-activation-gate.md), [06-queue-path.md](06-queue-path.md), [07-bound-path.md](07-bound-path.md), [08-evidence-and-settlement.md](08-evidence-and-settlement.md)
+- Probes: `probes/probe-orientation-capacity.seed1.ts|out`, `probes/probe-binding-seed.seed1.ts|out`
+
+## Method and limitation
+
+- Evidence classes: `source-verified`, `runtime-probed` (fixed-seed dispatcher),
+  `test-verified`, `docs-verified`, `reference-artifact`.
+- A full live 365-day dispatcher run is not practical here: simulated days cost
+  roughly 5 s each (a 3-day `end_phase` sleep took ~15 s), so 365 days would take
+  about 30 minutes per run. Year-scale evidence therefore combines short fixed-seed
+  `--seed 1` dispatcher probes, source and test verification, and the committed
+  seed-1 reference artifact `docs/reference/scripted-year-baseline.json`.
+  This limitation is recorded in [verification.md](verification.md).
+

@@ -1,5 +1,7 @@
 /** Implements tool actions for inspecting and accepting apiary pollination contracts. */
 
+import { uniqueNoticeId } from '../../core/ids.ts';
+import { canonicalPollinationFactor } from '../../engine/agronomy-field-weather.ts';
 import {
   pollinationDepositOnceKey,
   pollinationDepositPostedCents,
@@ -8,21 +10,30 @@ import {
 } from '../../engine/apiary-booking-fee.ts';
 import {
   type ApiaryPollinationContract,
+  activePollinationContractColonyIds,
   apiaryBloomActive,
+  effectiveHives,
+  hiveMoveStress,
   POLLINATION_BOOKING_FEE_SHARE,
   pollinationContractIsInternal,
   pollinationOfferFeeCentsPerHive,
   pollinationSensitivity,
+  rentedHivesForField,
   requiredHivesPerAcre,
 } from '../../engine/bees.ts';
+import { floweringHeatGroup } from '../../engine/crop-zones.ts';
+import { droughtActiveForState } from '../../engine/events.ts';
 import {
   accountBalanceCents,
   hasLedgerOnceKey,
   postOnceKeyedLedgerEntry,
 } from '../../engine/ledger.ts';
-import { gddForDay, stageForGdd } from '../../engine/phenology.ts';
+import { gddForDay, stageForStandGdd } from '../../engine/phenology.ts';
 import type { FarmState } from '../../engine/state/types.ts';
-import { weatherForRunDay } from '../../engine/weather.ts';
+import { floweringHeatRecordedFactor } from '../../engine/timing-curves.ts';
+import { droughtSeverityForState } from '../../engine/water-rights.ts';
+import { weatherForRunDay, weatherForStateRead } from '../../engine/weather.ts';
+import { effectiveWorkWindowSmokeIndex } from '../../engine/work-windows.ts';
 import {
   asRecord,
   numberArg,
@@ -30,8 +41,9 @@ import {
   type ToolInvocationContext,
   type ToolInvocationResult,
 } from '../registry-types.ts';
+import { withHiveMoveStressNotice } from './registry-apiary-upkeep.ts';
 
-interface PollinationOffer {
+export interface PollinationOffer {
   readonly offerId: string;
   readonly yearIndex: number;
   readonly startDay: number;
@@ -46,6 +58,11 @@ interface PollinationOffer {
   readonly observationOnly?: boolean;
   readonly acres?: number;
   readonly requiredHives?: number;
+  readonly requiredHivesPerAcre?: number;
+  readonly coverageAtMaxHives?: number;
+  readonly yieldDeltaPctAtFullCoverage?: number;
+  readonly feeBasis?: string;
+  readonly advisory?: string;
 }
 
 type FieldedContract = ApiaryPollinationContract & {
@@ -53,8 +70,76 @@ type FieldedContract = ApiaryPollinationContract & {
   readonly cropId?: string;
 };
 
+type Stand = NonNullable<FarmState['fields'][number]['cropStand']>;
+
 function boundedDay(day: number): number {
   return Math.max(1, Math.min(365, Math.round(day)));
+}
+
+/**
+ * Days after today until the stand crosses a GDD threshold, walking the run's
+ * seasonal weather instead of extrapolating today's daily rate for the whole
+ * remaining season. Returns 0 when the stand has already crossed.
+ */
+function gddDaysAhead(input: {
+  readonly state: FarmState;
+  readonly stand: Stand;
+  readonly seed: string;
+  readonly yearIndex: number;
+  readonly today: number;
+  readonly targetGdd: number;
+}): number {
+  const { stand, state, today } = input;
+  if (stand.gddAccrued >= input.targetGdd) return 0;
+  let accrued = stand.gddAccrued;
+  let offset = 0;
+  while (accrued < input.targetGdd && offset < 365) {
+    offset += 1;
+    const absoluteDay = today + offset;
+    const day = ((absoluteDay - 1) % 365) + 1;
+    const dayYear = input.yearIndex + Math.floor((absoluteDay - 1) / 365);
+    const weather = weatherForRunDay({
+      seed: input.seed,
+      ...(state.climate === undefined ? {} : { climate: state.climate }),
+      yearIndex: dayYear,
+      day,
+    });
+    accrued += gddForDay(
+      stand.baseTempC,
+      weather.tMinC,
+      weather.tMaxC,
+      stand.upperTempC ?? Number.POSITIVE_INFINITY,
+    );
+  }
+  return offset;
+}
+
+/** Projects the 50–70% of maturity GDD bloom window from the stand's own GDD. */
+function projectedBloomWindow(input: {
+  readonly state: FarmState;
+  readonly stand: Stand;
+  readonly seed: string;
+  readonly yearIndex: number;
+  readonly today: number;
+}): { readonly startDay: number; readonly endDay: number } {
+  const startOffset = gddDaysAhead({
+    ...input,
+    targetGdd: input.stand.gddTarget * 0.5,
+  });
+  const endOffset = gddDaysAhead({
+    ...input,
+    targetGdd: input.stand.gddTarget * 0.7,
+  });
+  const startDay = boundedDay(
+    input.today + (startOffset > 0 ? startOffset : -7),
+  );
+  const endDay = boundedDay(
+    Math.max(startDay, input.today + (endOffset > 0 ? endOffset : 14)),
+  );
+  return {
+    startDay: Math.min(startDay, endDay),
+    endDay: Math.max(startDay, endDay),
+  };
 }
 
 /** Builds crop-bloom-timed offers, falling back to the catalog nectar season. */
@@ -68,6 +153,7 @@ function pollinationOffers(
   if (rules === undefined) return [];
   const contracts = state.apiaryContracts ?? [];
   const seed = typeof context?.seed === 'string' ? context.seed : '';
+  const weatherSeed = seed.length > 0 ? seed : 'farmbench';
   const currentYear = state.clock.yearIndex;
   const today = state.clock.day;
   const bloomWindows = state.fields
@@ -80,51 +166,30 @@ function pollinationOffers(
       if (cropId !== undefined && stand.cropId !== cropId) return [];
       if (pollinationSensitivity(stand.cropId) <= 0) return [];
       try {
-        const weather = weatherForRunDay({
-          seed: seed.length > 0 ? seed : 'farmbench',
-          climate: state.climate,
+        const { startDay, endDay } = projectedBloomWindow({
+          state,
+          stand,
+          seed: weatherSeed,
           yearIndex: currentYear,
-          day: today,
+          today,
         });
-        const dailyGdd = Math.max(
-          1,
-          gddForDay(
-            stand.baseTempC,
-            weather.tMinC,
-            weather.tMaxC,
-            stand.upperTempC ?? Number.POSITIVE_INFINITY,
-          ),
-        );
-        const startOffset = Math.ceil(
-          (stand.gddTarget * 0.5 - stand.gddAccrued) / dailyGdd,
-        );
-        const endOffset = Math.ceil(
-          (stand.gddTarget * 0.7 - stand.gddAccrued) / dailyGdd,
-        );
-        const startDay = boundedDay(
-          state.clock.day + (startOffset > 0 ? startOffset : -7),
-        );
-        const endDay = boundedDay(
-          Math.max(
-            startDay,
-            state.clock.day + (endOffset > 0 ? endOffset : 14),
-          ),
-        );
         const stage =
           stand.stage === 'flowering'
             ? 'flowering'
-            : stageForGdd(stand.gddAccrued, stand.gddTarget);
+            : stageForStandGdd(stand, stand.gddAccrued, stand.gddTarget);
         return [
           {
             fieldId: field.id,
             cropId: stand.cropId,
-            startDay: Math.min(startDay, endDay),
-            endDay: Math.max(startDay, endDay),
-            observationOnly: Math.min(startDay, endDay) <= today,
+            startDay,
+            endDay,
+            observationOnly: startDay <= today,
             acres: field.acres,
             requiredHives: Math.ceil(
               field.acres * requiredHivesPerAcre(stand.cropId),
             ),
+            requiredHivesPerAcre: requiredHivesPerAcre(stand.cropId),
+            projected: stage !== 'flowering',
             settlementRisk:
               stage === 'flowering'
                 ? 'crop in bloom'
@@ -184,6 +249,30 @@ function pollinationOffers(
           counterpartyName: beekeeperNeighbour.name,
         };
   const feeCentsPerHive = pollinationOfferFeeCentsPerHive(seed, yearIndex);
+  const feeBasis = `feeCentsPerHive is a ceiling: settlement scales by delivered colonies, coverage, forage, anthesis heat and bloom overlap, floored at the ${Math.round(POLLINATION_BOOKING_FEE_SHARE * 100)}% booking fee`;
+  const coverageFor = (
+    requiredHives: number | undefined,
+    offerCropId: string | undefined,
+  ): {
+    readonly coverageAtMaxHives: number;
+    readonly yieldDeltaPctAtFullCoverage?: number;
+  } => {
+    const coverage =
+      requiredHives !== undefined && requiredHives > 0
+        ? Math.min(1, maxHives / requiredHives)
+        : 1;
+    const sensitivity =
+      offerCropId === undefined ? 0 : pollinationSensitivity(offerCropId);
+    return {
+      coverageAtMaxHives: Math.round(coverage * 1000) / 1000,
+      ...(sensitivity > 0
+        ? {
+            yieldDeltaPctAtFullCoverage:
+              Math.round(0.15 * sensitivity * 1000) / 10,
+          }
+        : {}),
+    };
+  };
   // An offer whose booking deposit was refunded was cancelled: it stays out
   // of the published list instead of being advertised forever.
   const refunded = (offerId: string): boolean =>
@@ -191,18 +280,27 @@ function pollinationOffers(
   if (bloomWindows.length > 0) {
     return bloomWindows
       .map((window) => ({
-      offerId: `POLL-${yearIndex}-${window.fieldId}-${window.startDay}-${window.endDay}`,
-      yearIndex,
-      startDay: window.startDay,
-      endDay: window.endDay,
-      feeCentsPerHive,
-      maxHives,
-      ...counterparty,
-      fieldId: window.fieldId,
-      cropId: window.cropId,
-      acres: window.acres,
-      requiredHives: window.requiredHives,
-      ...(window.observationOnly ? { observationOnly: true } : {}),
+        offerId: `POLL-${yearIndex}-${window.fieldId}`,
+        yearIndex,
+        startDay: window.startDay,
+        endDay: window.endDay,
+        feeCentsPerHive,
+        maxHives,
+        ...counterparty,
+        fieldId: window.fieldId,
+        cropId: window.cropId,
+        acres: window.acres,
+        requiredHives: window.requiredHives,
+        requiredHivesPerAcre: window.requiredHivesPerAcre,
+        ...coverageFor(window.requiredHives, window.cropId),
+        feeBasis,
+        ...(window.observationOnly ? { observationOnly: true } : {}),
+        ...(window.projected && !window.observationOnly
+          ? {
+              advisory:
+                'projected bloom window: re-check manage_bees action=offers before bloom; the window moves as GDD accrues',
+            }
+          : {}),
         settlementRisk: window.settlementRisk,
       }))
       .filter((offer) => !refunded(offer.offerId));
@@ -212,20 +310,35 @@ function pollinationOffers(
   return (
     [
       {
-        offerId: `POLL-${yearIndex}-${startDay}-${endDay}`,
-      yearIndex,
-      startDay,
-      endDay,
-      feeCentsPerHive,
-      maxHives,
-      ...counterparty,
-      ...(calendarBloom ? { observationOnly: true } : {}),
-      settlementRisk: apiaryBloomActive(today)
-        ? 'calendar bloom fallback'
+        offerId: `POLL-${yearIndex}`,
+        yearIndex,
+        startDay,
+        endDay,
+        feeCentsPerHive,
+        maxHives,
+        ...counterparty,
+        feeBasis,
+        ...(calendarBloom ? { observationOnly: true } : {}),
+        settlementRisk: apiaryBloomActive(today)
+          ? 'calendar bloom fallback'
           : 'nectar season fallback',
       },
     ] as const
   ).filter((offer) => !refunded(offer.offerId));
+}
+
+/**
+ * Next pollination offer for a state/filter: the published symbol the
+ * environmental readiness prompt names. Returns undefined when no offer is
+ * available for the filter.
+ */
+export function nextPollinationOffer(
+  state: FarmState,
+  context?: ToolInvocationContext,
+  fieldId?: string,
+  cropId?: string,
+): PollinationOffer | undefined {
+  return pollinationOffers(state, context, fieldId, cropId)[0];
 }
 
 // @lat: [[tool-plumbing#Tool plumbing#Bees and apiary]]
@@ -238,10 +351,91 @@ export function manageApiaryContracts(
   const input = asRecord(args);
   const action = stringArg(input, 'action');
   if (action === 'inspect_contracts') {
+    const weather = weatherForStateRead({
+      seed: context?.seed ?? state.configId,
+      climate: state.climate,
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+      ...(state.events === undefined ? {} : { events: state.events }),
+      tick: state.clock.ticks,
+    });
+    const fieldById = new Map(state.fields.map((field) => [field.id, field]));
+    const foragingIds = activePollinationContractColonyIds(
+      state.apiaryContracts,
+      state.clock.yearIndex,
+      state.clock.day,
+    );
+    const droughtActive = droughtActiveForState(state, state.clock);
+    const droughtSeverity = droughtActive
+      ? droughtSeverityForState(state)
+      : 0;
+    const smokeIndex =
+      effectiveWorkWindowSmokeIndex(state, state.clock.ticks) ?? 0;
+    const contracts = (state.apiaryContracts ?? []).map((contract) => {
+      if (contract.realizedPollinationFactor !== undefined) {
+        return {
+          ...contract,
+          pollination: {
+            factor: contract.realizedPollinationFactor,
+            basis: 'settled' as const,
+          },
+        };
+      }
+      if (contract.status !== 'accepted' || weather === undefined) {
+        return contract;
+      }
+      const field =
+        contract.fieldId === undefined
+          ? undefined
+          : fieldById.get(contract.fieldId);
+      const cropId = contract.cropId ?? field?.cropStand?.cropId;
+      const acres = contract.acres ?? field?.acres;
+      if (cropId === undefined || acres === undefined) return contract;
+      const hives =
+        effectiveHives(state.apiary, foragingIds) +
+        (contract.fieldId === undefined
+          ? 0
+          : rentedHivesForField(
+              state,
+              contract.fieldId,
+              state.clock.yearIndex,
+              state.clock.day,
+            ));
+      const heatGroup = floweringHeatGroup(cropId);
+      const floweringHeatFactor =
+        heatGroup === undefined
+          ? 1
+          : floweringHeatRecordedFactor(
+              heatGroup.crop,
+              field?.cropStand?.floweringHotDays ?? 0,
+            );
+      const factor = canonicalPollinationFactor({
+        cropId,
+        effectiveHives: hives,
+        acres,
+        tMinC: weather.tMinC,
+        tMaxC: weather.tMaxC,
+        windMs: weather.windMs,
+        precipMm: weather.precipMm,
+        floweringHeatFactor,
+        smokeIndex,
+        droughtSeverity,
+      });
+      return {
+        ...contract,
+        pollination: {
+          factor: Math.round(factor * 10_000) / 10_000,
+          basis: 'live-day' as const,
+          effectiveHives: hives,
+          acres,
+          cropId,
+        },
+      };
+    });
     return {
       state,
       code: 'OK',
-      data: { contracts: state.apiaryContracts ?? [] },
+      data: { contracts },
     };
   }
   if (action === 'offers') {
@@ -298,7 +492,9 @@ export function manageApiaryContracts(
                 ? 'an accepted pollination contract already reserves the apiary'
                 : 'no bloom window or nectar season matches this field/crop filter',
           enablingTool: liveUnreserved === 0 ? 'manage_bees' : 'get_fields',
-          ...(accepted === undefined ? {} : { existingContractId: accepted.id }),
+          ...(accepted === undefined
+            ? {}
+            : { existingContractId: accepted.id }),
         },
       };
     }
@@ -493,33 +689,24 @@ export function manageApiaryContracts(
         data: { hiveCount, maxHives: offer.maxHives },
       };
     }
-    // A contract with no field binding can never deliver pollination: the
-    // accept `fieldId` is a binding target, not only an offer filter.
+    // A field-less offer accepted with no `fieldId` is the documented paid
+    // rent-out path: the farm rents its colonies out without a farm field
+    // binding. A farm-field binding stays an internal service (BEE-C1), and a
+    // supplied unknown field id stays a typo guard.
     const requestedFieldId = fieldId === '' ? undefined : fieldId;
     const bindingFieldId = offer.fieldId ?? requestedFieldId;
-    if (bindingFieldId === undefined) {
-      return {
-        state,
-        code: 'VALIDATION_ERROR',
-        data: {
-          offerId: offer.offerId,
-          reason:
-            'this offer names no field; pass fieldId so the colonies can deliver pollination',
-          enablingTool: 'get_fields',
-        },
-      };
-    }
-    const boundField = state.fields.find(
-      (field) => field.id === bindingFieldId,
-    );
-    if (boundField === undefined) {
+    const boundField =
+      bindingFieldId === undefined
+        ? undefined
+        : state.fields.find((field) => field.id === bindingFieldId);
+    if (bindingFieldId !== undefined && boundField === undefined) {
       return {
         state,
         code: 'UNKNOWN_FIELD',
         data: { fieldId: bindingFieldId, enablingTool: 'get_fields' },
       };
     }
-    if (boundField.cropStand?.stage === 'failed') {
+    if (boundField?.cropStand?.stage === 'failed') {
       return {
         state,
         code: 'PRECONDITION_FAILED',
@@ -557,7 +744,9 @@ export function manageApiaryContracts(
     }
     if (
       (state.apiaryContracts ?? []).some(
-        (prior) => prior.id === offer.offerId,
+        (prior) =>
+          prior.id === offer.offerId ||
+          pollinationOfferKey(prior.id) === pollinationOfferKey(offer.offerId),
       ) ||
       hasLedgerOnceKey(state.ledger, pollinationDepositOnceKey(offer.offerId))
     ) {
@@ -593,6 +782,10 @@ export function manageApiaryContracts(
         },
       };
     }
+    const coverageShortfall =
+      offer.requiredHives === undefined
+        ? 0
+        : Math.max(0, offer.requiredHives - hiveCount);
     const contract: FieldedContract = {
       id: offer.offerId,
       yearIndex: offer.yearIndex,
@@ -618,24 +811,103 @@ export function manageApiaryContracts(
         ? {}
         : {
             requiredHives: offer.requiredHives,
-            coverageShortfall: Math.max(0, offer.requiredHives - hiveCount),
+            coverageShortfall,
           }),
-      fieldId: bindingFieldId,
+      ...(bindingFieldId === undefined ? {} : { fieldId: bindingFieldId }),
       ...(offer.cropId === undefined ? {} : { cropId: offer.cropId }),
     };
-    // A rented colony must be briefed onto the contracted field at signing;
-    // otherwise settlement pays for a service no crop ever received (HF-6).
+    // A rented colony is relocated onto the contracted field at signing. The
+    // relocation is a hive move: without a briefed `plan_move`/standPlanId it
+    // costs colony health and files a notice instead of teleporting for free.
     const seams = [...(state.apiarySeams ?? [])];
-    for (const colonyId of colonyIds) {
-      const index = seams.findIndex((seam) => seam.colonyId === colonyId);
-      if (index >= 0) {
-        seams[index] = {
-          ...(seams[index] as (typeof seams)[number]),
+    let apiary = [...state.apiary];
+    let notices = [...state.notices];
+    let hiveMovePlans = [...(state.hiveMovePlans ?? [])];
+    const relocatedColonies: string[] = [];
+    const hiveMoveStressEvents: {
+      readonly colonyId: string;
+      readonly healthLoss: number;
+      readonly planned: boolean;
+    }[] = [];
+    if (bindingFieldId !== undefined) {
+      for (const colonyId of colonyIds) {
+        const index = seams.findIndex((seam) => seam.colonyId === colonyId);
+        const existing = index >= 0 ? seams[index] : undefined;
+        if (existing?.fieldId === bindingFieldId) continue;
+        const movePlanIndex = hiveMovePlans.findIndex(
+          (plan) =>
+            plan.colonyId === colonyId &&
+            (plan.forageTarget === bindingFieldId ||
+              plan.contractId === offer.offerId),
+        );
+        const movePlan =
+          movePlanIndex >= 0 ? hiveMovePlans[movePlanIndex] : undefined;
+        const planned =
+          movePlan !== undefined || existing?.standPlanId !== undefined;
+        const stress = hiveMoveStress({
+          planned,
+          nightMove: movePlan?.nightMove,
+          phase: state.clock.phase,
+        });
+        relocatedColonies.push(colonyId);
+        if (stress.healthLoss > 0) {
+          hiveMoveStressEvents.push({
+            colonyId,
+            healthLoss: stress.healthLoss,
+            planned,
+          });
+          apiary = apiary.map((entry) =>
+            entry.colony.id === colonyId
+              ? {
+                  ...entry,
+                  colony: {
+                    ...entry.colony,
+                    healthPct: Math.max(
+                      0,
+                      entry.colony.healthPct - stress.healthLoss,
+                    ),
+                  },
+                }
+              : entry,
+          );
+          notices = withHiveMoveStressNotice(
+            notices,
+            state.clock,
+            colonyId,
+            stress,
+          );
+        }
+        if (movePlanIndex >= 0) {
+          hiveMovePlans = hiveMovePlans.filter(
+            (_, planIndex) => planIndex !== movePlanIndex,
+          );
+        }
+        const nextSeam = {
+          ...(existing ?? {}),
+          colonyId,
           fieldId: bindingFieldId,
+          ...(movePlan === undefined ? {} : { standPlanId: movePlan.id }),
         };
-      } else {
-        seams.push({ colonyId, fieldId: bindingFieldId });
+        if (index >= 0) seams[index] = nextSeam;
+        else seams.push(nextSeam);
       }
+    }
+    if (coverageShortfall > 0 && offer.requiredHives !== undefined) {
+      notices = [
+        ...notices,
+        {
+          id: uniqueNoticeId(
+            `NOTICE-POLLINATION-SHORTFALL-${contract.id}-${state.clock.yearIndex}`,
+            notices,
+          ),
+          day: state.clock.day,
+          yearIndex: state.clock.yearIndex,
+          phase: state.clock.phase,
+          code: 'POLLINATION_COVERAGE_SHORTFALL',
+          message: `pollination contract ${contract.id} books ${hiveCount} of ${offer.requiredHives} required hives; settlement coverage is ${(Math.min(1, hiveCount / offer.requiredHives)).toFixed(2)}`,
+          enablingTool: 'manage_bees',
+        },
+      ];
     }
     const deposit =
       feeDepositCents > 0
@@ -686,6 +958,13 @@ export function manageApiaryContracts(
         seams.every((seam, index) => seam === (state.apiarySeams ?? [])[index])
           ? {}
           : { apiarySeams: seams }),
+        ...(apiary.every((entry, index) => entry === state.apiary[index])
+          ? {}
+          : { apiary }),
+        ...(hiveMovePlans.length === (state.hiveMovePlans ?? []).length
+          ? {}
+          : { hiveMovePlans }),
+        ...(notices.length === state.notices.length ? {} : { notices }),
       },
       code: 'OK',
       data: {
@@ -694,6 +973,23 @@ export function manageApiaryContracts(
         settlementDueDay: offer.endDay,
         feePosted: !internalPollination,
         feeDepositCents,
+        ...(relocatedColonies.length === 0
+          ? {}
+          : {
+              relocatedColonies,
+              hiveMoveStress: hiveMoveStressEvents,
+              hiveMoveHealthLoss: hiveMoveStressEvents.reduce(
+                (total, event) => total + event.healthLoss,
+                0,
+              ),
+            }),
+        ...(coverageShortfall > 0
+          ? {
+              coverageShortfall,
+              coverageShortfallNote:
+                'booked hives cover only part of the crop requirement; settlement coverage scales the fee factor',
+            }
+          : {}),
       },
     };
   }

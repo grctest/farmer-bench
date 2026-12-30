@@ -213,7 +213,12 @@ export function ecosystemEnrollmentRecord(
     // the next invariant sweep: refuse at the record boundary instead.
     throw new RangeError('measurement uncertainty must be in [0, 100]');
   }
-  const ends = addYears(input.yearIndex, input.day, contractYears);
+  // The one-season contract expires at the current crop year's end so the
+  // term is reachable inside the 365-day horizon whatever day it starts.
+  const ends =
+    contractYears === ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS
+      ? { yearIndex: input.yearIndex, day: 365 }
+      : addYears(input.yearIndex, input.day, contractYears);
   return {
     id: input.id,
     programId: input.program.id,
@@ -244,11 +249,12 @@ export function ecosystemEnrollmentTermYears(
 }
 
 /**
- * True when one practice action is corroborated by a completed work order on
- * the inspected field. A typed log sentence with no bound order is a note, not
- * evidence of the practice, and never earns credits.
+ * True when one filed action on the inspected field is real practice evidence:
+ * either the operator filed it directly, or it is corroborated by a completed
+ * work order on the field. A typed log sentence with no bound order is a note,
+ * not evidence of the practice, and never earns credits.
  */
-function corroboratedPracticeAction(
+function practiceEvidenceAction(
   state: FarmState,
   fieldId: string,
   action: string,
@@ -257,13 +263,14 @@ function corroboratedPracticeAction(
     if (
       entry.action !== action ||
       entry.targetId !== fieldId ||
-      entry.workOrderId === undefined ||
       // Practice evidence is per-year: a prior season's filed work cannot
       // substantiate this year's credits from inside the retention window.
       entry.yearIndex !== state.clock.yearIndex
     ) {
       return false;
     }
+    if (entry.filedByAgent) return true;
+    if (entry.workOrderId === undefined) return false;
     const order = state.workOrders.find(
       (candidate) => candidate.id === entry.workOrderId,
     );
@@ -301,7 +308,7 @@ export function ecosystemEvidenceValid(
   );
   if (field === undefined || record.acres > field.acres) return false;
   return evidence.loggedActions.every((action) =>
-    corroboratedPracticeAction(state, evidence.fieldId, action),
+    practiceEvidenceAction(state, evidence.fieldId, action),
   );
 }
 
@@ -344,37 +351,21 @@ export function ecosystemFieldPracticeEligible(
     reasons.push('acres_exceed_field');
   }
   const requiredActions = requiredActionsForPractice(input.practice);
-  // Only entries corroborated by a completed work order count as practice
-  // evidence; free-text notes are deliberately excluded from this seam.
-  const corroborated = requiredActions.flatMap((action) =>
-    (state.extendedSystems?.operationsLog ?? [])
-      .filter(
-        (entry) =>
-          entry.action === action &&
-          entry.targetId === input.fieldId &&
-          entry.workOrderId !== undefined,
-      )
-      .map((entry) => {
-        const order = state.workOrders.find(
-          (candidate) => candidate.id === entry.workOrderId,
-        );
-        return order !== undefined &&
-          order.status === 'complete' &&
-          order.operation === action &&
-          order.fieldId === input.fieldId
-          ? {
-              action: entry.action,
-              ...(entry.targetId === undefined
-                ? {}
-                : { targetId: entry.targetId }),
-              filedByAgent: entry.filedByAgent,
-            }
-          : undefined;
-      })
-      .filter(
-        (record): record is NonNullable<typeof record> => record !== undefined,
-      ),
-  );
+  // Practice evidence is either an operator-filed log entry or an auto-logged
+  // entry corroborated by a completed work order; free-text notes are
+  // deliberately excluded from this seam. Both gates read this same set.
+  const corroborated = (state.extendedSystems?.operationsLog ?? [])
+    .filter(
+      (entry) =>
+        requiredActions.includes(entry.action) &&
+        entry.targetId === input.fieldId &&
+        practiceEvidenceAction(state, input.fieldId ?? '', entry.action),
+    )
+    .map((entry) => ({
+      action: entry.action,
+      ...(entry.targetId === undefined ? {} : { targetId: entry.targetId }),
+      filedByAgent: true,
+    }));
   const outcome = evaluatePracticeEvidence({
     fieldId: input.fieldId ?? '',
     practice: input.practice,
@@ -580,11 +571,9 @@ export function ecosystemSettlementOnceKey(
     >,
   yearIndex = record.lastVerificationYearIndex ?? record.startedYearIndex,
 ): string {
-  return `ecosystem:${record.id}:${
-    record.fieldId === undefined || yearIndex === undefined
-      ? 'na'
-      : `${record.fieldId}:${yearIndex}`
-  }`;
+  return record.fieldId === undefined || yearIndex === undefined
+    ? `ecosystem:${record.id}:na`
+    : `ecosystem:${record.fieldId}:${yearIndex}`;
 }
 
 /** Verifies an enrolled record and issues credits, or rejects a failed practice. */

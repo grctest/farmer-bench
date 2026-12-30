@@ -1,63 +1,31 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-Verdict: **PARTIAL.** Head removal, lot provenance, cash, price and NAV post once through the single
-head/value writer and balanced ledger entries, and they survive snapshots and replay. Two settlement
-seams leak: a missed processor pickup never writes down the receivable, and a pledged livestock-product
-lot can be sold without a lien release.
+## Verdict
 
-## Trace tuple - `beef_cow_calf`
+**Partially functional.** Head removal, movement provenance, inventory lots, cash, receivables, disposal compounding, and NAV write-downs are posted through bounded ledger helpers and the sale path is once-only under replay. Disposal-clear durability can be lost after 20 care records (F-02), and per-animal withdrawal is one day late (F-08).
 
-| Element | Evidence |
+## Trace tuple
+
+| Required element | Current evidence |
 |---|---|
-| Public tool/action and schema | `manage_livestock action=sell`, `cull_livestock`, `manage_livestock action=auction`, `send_to_processing`, `process_livestock`, `sell_product`, `husbandry_task dispose`, `manage_predation dispose` [source-verified] |
-| Registration/availability predicate | Livestock domain active [source-verified] |
-| Handler | `sellLivestock`, `cull_livestock`, `manageLivestockDepth` auction branch, `send_to_processing`, `process_livestock`, `sellLivestockProduct` [source-verified] |
-| Engine mutation | `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`; `#livestockSaleBookValueEntries`; `#livestockWriteOffEntries`; `#processedLotProvenance`; `#weanedPremiumCentsFromLot` [source-verified] |
-| Scheduler/Night caller | Processor pickup items settle in `src/farmbench/engine/market-system.ts#settleDueProcessing`; missed pickups are rescheduled in `src/farmbench/engine/livestock.ts#createLivestockSystem` [source-verified] |
-| Persisted state | Herd `valueCents`/`head`/`weanedHead`; inventory lots with `sourceHerdId`/`headAlreadyRemoved`/`weanedPremiumCents`; `scheduled` processing items; ledger postings with `onceKey`; `processorSlotLedger`/`processorDeliveryUsage` [source-verified] |
-| Observation/alert | `PROCESSOR_PICKUP_MISSED`, sale result `bookValueCents`/`revenueCents`/`navCents`, `get_nav_breakdown` [source-verified] |
-| Recovery action | Rebook pickup, sell remaining lots, dispose refused lots [source-verified] |
-| Buyer/disposal gate | Sale gate before head removal; `lotGradeHoldQuarantineBlock` before product sale [source-verified] |
-| Ledger/NAV settlement | `postLedgerEntry` balanced entries; NAV `computeNav` sums cash + inventory + livestock + weaned premium + signed environmental quality (`scoring.ts#collectRawSums`, `#environmentalQualityBreakdown`) [source-verified] |
-| Evidence class | Source-verified; no runtime probe |
+| Public tool/action and schema | `buy_livestock`, `manage_livestock` `sell`, `treat`, `call_vet`, `dispose`, `clean_incident`, `remove_manure`, `process_livestock`, `sell_product`, `send_to_processing`, and `get_livestock_movements`. |
+| Registration / availability | All live-settlement actions require a live herd; `sell`/`process` require the shared gate and sufficient head; `sell_product` requires matching inventory and lot provenance. |
+| Handler | `removeHeadAndValue`, `livestockSaleBookValueEntries`, `postLedgerEntry`, `postOnceKeyedLedgerEntry`, `settleHerdBookValue`, `appendHerdMovement`, `advanceDisposalCompounding`, and `computeNav`/`forcedLiquidationNav`. |
+| Engine mutation | Sale removes live head, appends a `sale` movement with premises/counterparty/animal ids, writes inventory/grade/origin on processing, records transport mortality as a death movement, and calls `recordCareTask` for disposal when transport mortality occurs. Disposal compounding writes a ledger fine, neighbour complaint, possible enteric disease, and a bounded high-water/settlement-key set. |
+| Scheduler / Night caller | `advanceDisposalCompounding` is called by the Night finance close; the key is `${disposalSettlementKey(herd.id, movement.id)}@${clockOrdinal}` plus a per-herd high-water key, so a Night re-run does not post twice. `settleHerdBookValue` runs after every livestock tick. |
+| Persisted state | `movements` (purchase, birth, death, sale), `valueCents`, `inventory` lots with product/origin/grade/processingQuality, `ledger` entries with once keys, `finance.cashCents`, `extendedSystems.disposalCompoundedMovementIds`, and `notices` `DISPOSAL_COMPOUND`. |
+| Observation / alert | `disposalCompoundingPreview` reports the due charge/pathogen pressure without posting; `get_herd_status`/`get_herd_health_status`/`buildObservation` consume the resulting cash/head/NAV. |
+| Recovery action | The only lawful disposal recovery is the paid `dispose` care task; it writes a care record that `staleDisposalClock` pairs with a death ordinal. The missing durable pointer is F-02. |
+| Buyer / disposal gate | `livestockSaleGate` refuses deadstock (`DEADSTOCK_NOT_SALEABLE`), quarantine, withdrawal, and clinical states before cash/head removal; `sell_product` uses `lotFoodSafetyBlock`; processing uses `processorDeliveryAcceptance` and a slot ledger. |
+| Ledger / NAV settlement | `postLedgerEntry` settles cash/accounts; `livestockSaleBookValueEntries` separates proceeds, commission, shrink, and write-off; `settleHerdBookValue` prevents the tick from overstating NAV; `computeNav` and `forcedLiquidationNav` are read-only projections. |
+| Exact source symbols | `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`, `#applyMortalityWriteDown`, `#livestockSaleBookValueEntries`; `src/farmbench/engine/livestock-husbandry.ts#disposalCompoundingPreview`, `#advanceDisposalCompounding`, `#disposalSettlementKey`; `src/farmbench/engine/finance/lifecycle-night.ts` (Night caller); `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`; `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`. |
+| Evidence class | `source-verified`; no runtime probe. |
 
-## Invariants
+## Settlement invariants
 
-- **One head/value writer.** `removeHeadAndValue` caps the write-down at book value, forces zero at
-  zero head, apportions cohorts/batches deterministically and throws unless
-  `valueRemoved + remaining == startingValue` (`livestock-value.ts`). All audited outlets call it
-  (live sale, cull, auction, processor delivery, processing, mortality, orphan, depopulation,
-  rehome/euthanize paths through `removeHead`).
-- **Balanced, single-account postings.** `livestockSaleBookValueEntries` emits each account at most
-  once and throws if debits != credits; `postLedgerEntry` re-validates balance.
-- **Provenance prevents double removal.** A processed lot carries `sourceHerdId` and
-  `headAlreadyRemoved`; `sell_product` refuses to remove live head again when the flag is present
-  (`headAlreadyRemovedFromLot`).
-- **Weaned premium moves once.** Tagged head raises `weanedHead`; processing moves it to the lot as
-  `weanedPremiumCents`; sale consumes it proportionally.
-- **Replay.** Ledger `onceKey` guards the evasion fine, residue fine and incident cleanup; the
-  disposal compounding key is `DISP-<herd>-<movement>@<night ordinal>`.
-
-## Leaks
-
-1. **Missed pickup receivable.** `send_to_processing` and processor-channel `sell_product` post the
-   full proceeds to `receivables`. On a missed pickup the Night pass reduces the scheduled
-   `amountCents` and reschedules, but `settleProcessingItems` later credits `receivables` only by
-   the reduced amount. No bad-debt write-off exists in the engine (`grep bad_debt` finds none), so
-   the difference stays in NAV as an uncollectible asset (FB-04).
-2. **Lien bypass on livestock-product lots.** `pledge_collateral` can pledge a stored lot once a
-   warehouse receipt is filed (any lot product), but `sellLivestockProduct` never calls
-   `lienSaleGuard`/`lienSaleStatusForLot`, unlike spot grain, structures, machinery and pond sales.
-   The pledged cull-cow lot can therefore be sold without payoff or release (FB-05).
-3. **Processing inventory mark.** `process_livestock` books the lot at full catalog value while
-   stamping a possibly lower grade; NAV counts the lot at that book value until sale (FB-07).
-4. **Disposal evidence eviction.** Disposal pairing reads the bounded 20-entry care ledger, so old
-   deaths can resurface and be charged again (FB-29, see gate 5).
-
-## NAV effect of a neglected beef herd
-
-`collectRawSums` adds `herd.valueCents` (written down only on head removal) and
-`environmentalQualityBreakdown` adds `livestockNavValueCents(herd, openingHerd) - herd.valueCents`.
-For a herd bought after opening there is no opening record by id, so `livestockNavValueCents`
-returns `valueCents` and the adjustment is zero: health and condition loss do not reduce holding NAV
-until death or sale (FB-02). Forced liquidation applies the 0.85 livestock haircut to book value.
+- The sale path removes `head` and its proportional book value through `removeHeadAndValue`; a second call cannot sell already-removed head because the persisted `head` is reduced.
+- Disposal compounding has one charge per death-movement/night and a high-water key. The care-ring eviction in F-02 can resurrect a **previously disposed** death, however, because the only record that the death was disposed is a care task that can be dropped after 20 subsequent care actions.
+- `disposalCompoundingPreview` is read-only and uses the same `staleDisposalClock` as the writer, so a preview and Night writer agree before the care ring evicts the history.
+- `settleHerdBookValue` uses `Math.min(advanced.valueCents, herdValueAfterMortality(...).valueCents)`, preventing an upward overwrite after a loss.
+- `cleanIncidentLivestock` posts under a per-herd/kind/phase once key, and `remediatePenLivestock` under `pen-remediation:<herd>:<year>:<day>:<phase>`; a replay of the same phase returns `PRECONDITION_FAILED` without a second ledger entry.
+- No runtime replay was performed; the source assertions above are the full verification basis.

@@ -1,70 +1,54 @@
-# Stage 3 — Priority sort
+# 03 — Priority sort
 
-**Question:** is `sortWorkOrders` truly ordering by priority, is it the one the
-live scheduler calls, and does it break ties fairly?
+## Scope
 
-## Comparator (source-verified)
+Trace `sortWorkOrders`; is the comparator truly ordering by priority, and is it the one the live scheduler calls?
 
-`src/farmbench/engine/scheduler/work-orders.ts#compareWorkOrderUrgency`
-(lines 1541–1557) orders by:
-1. priority descending (`right.priority - left.priority`),
-2. absolute due day ascending (`absoluteDueDay`, missing = +∞),
-3. `createdTick` ascending (older first),
-4. `id` ascending (stable tie-break).
+## Contract
 
-`src/farmbench/engine/scheduler/work-orders.ts#sortWorkOrders` (lines 1559–1603)
-then re-buckets by priority and, **inside each priority bucket**, round-robins
-across enterprises: it groups on `order.enterpriseId ?? order.fieldId`
-(lines 1575–1586), builds cursors in first-seen order, and deals one order per
-enterprise per pass (1587–1600). So equal-priority orders from different
-enterprises interleave; a single enterprise cannot fill the whole bucket.
+`lat.md/scheduler.md#Scheduling loop`: "Dispatch order comes from deterministic `sortWorkOrders` priority." `lat.md/scheduler.md#Work orders` says `sortWorkOrders` "fixes deterministic priority order".
 
-## Live callers (all confirmed, `src/` only)
+## Source trace
 
-| Caller | Site | Purpose |
-|---|---|---|
-| `index.ts#runScheduler` | `src/farmbench/engine/scheduler/index.ts:738–740` | Sorts active orders for the binding loop |
-| `index.ts#runScheduler` → `resumeWeatherPausedOrders` | `index.ts:1734,1769,1871` | Sorts stale/weather/breakdown resumes |
-| `index.ts#runScheduler` | `index.ts:1744` (via `selectNextQueuedOrder`) | Sorts queued orders for dispatch |
-| `carry-over.ts#sortPausedOrdersForResume` | `src/farmbench/engine/scheduler/carry-over.ts:494–498` | Night paused-resume order (uses `sortWorkOrders` at 497) |
-| `work-orders.ts#selectNextQueuedOrder` | `work-orders.ts:1744` | Same comparator by construction |
+`src/farmbench/engine/scheduler/work-orders.ts#sortWorkOrders` (line 1595):
 
-`lat.md/scheduler.md#Scheduling loop` says "Dispatch order comes from
-deterministic `sortWorkOrders` priority" (line 63) — this is accurate for the
-active loop and for selection, with the caveat in stage 5.
+1. Sorts the input by `compareWorkOrderUrgency`: `priority` descending, then absolute `dueDay` ascending (`null` = +∞), then `createdTick` ascending, then `id` lexicographic.
+2. Groups the sorted list into priority buckets and emits them from highest to lowest priority.
+3. Inside each priority bucket, round-robins across enterprises (`order.enterpriseId ?? order.fieldId`), preserving the urgency order within each enterprise's sub-queue.
+
+Live caller chain (all current):
+
+- `selectNextQueuedOrder` (work-orders.ts:1780) → `runScheduler` queued loop (`src/farmbench/engine/scheduler/index.ts:1256`)
+- `runScheduler` active-order ordering (index.ts:745) and pause-resume loops (index.ts:1757, 1792, 1894)
+- `sortPausedOrdersForResume` (`src/farmbench/engine/scheduler/carry-over.ts:517`) → `reorder_work_order` response and the night resume plan (`get_night_resume_plan`)
+
+No zero-caller comparator was found.
+
+## Evidence (`probe-verified`, seed 1)
+
+Input: priority-9 `WO-HI` (F-001), plus priority-0 `WO-A1/A2` (F-001) and `WO-B1/B2` (H-001).
+
+```
+sort: WO-HI(p9,F-001) WO-A1(p0,F-001) WO-B1(p0,H-001) WO-A2(p0,F-001) WO-B2(p0,H-001)
+```
+
+Higher priority first; within priority 0 the two enterprises interleave.
 
 ## What works
 
-- The suspected seam in the prompt — "a strict priority comparator that
-  ignores enterprise identity may starve late domains" — is **not present**.
-  The comparator is enterprise-aware within a priority bucket and has a
-  deterministic tie-break.
-- Priority, due day, age and id are all engine-derived; the comparator does no
-  I/O and cannot be nudged by tool arguments.
-- Ties are broken fairly (due date, then age, then id).
+- The comparator really orders by priority, deterministically, with stable tie-breaks.
+- The live scheduler calls the same comparator through `selectNextQueuedOrder`, and the active loop uses it too.
+- Equal-priority work is enterprise-round-robin, so an enterprise with a deep same-priority backlog cannot monopolise the head of its priority class.
 
-## What is broken / missing
+## What is broken or missing
 
-1. Priority buckets are still strictly ordered high-to-low, so enterprise
-   round-robin only applies *within* a priority. A higher-priority class always
-   takes the queue head; a lower-priority enterprise relies entirely on the
-   starvation escape (stage 5).
-2. The "enterprise" key is `enterpriseId ?? fieldId`, and no public tool sets
-   `enterpriseId` (stage 1, F1), so in agent runs the fairness unit is the
-   field, not a business enterprise.
-3. `reorder_work_order` can set any safe-integer priority with no published
-   clamp (`registry/scheduler.ts:562–580`, `carry-over.ts#reorderWorkOrder`),
-   so a caller can place an order arbitrarily far above every other. Mitigated
-   only by the starvation escape and by `recordPriorityOverride` telemetry
-   (`carry-over.ts:856–863`), which counts overrides but does not surface them
-   in the observation. See finding F3.
+- **The round-robin bucket is `enterpriseId ?? fieldId`, not a real enterprise.** Because crop orders never receive an `enterpriseId` (`createWorkOrder`, work-orders.ts:639), each field is its own "enterprise" bucket. Cross-enterprise fairness between crop, livestock and apiary therefore works only when those producers stamp real ids (only `herd_work` does today).
+- Priority has no aging inside `sortWorkOrders` itself: age only matters in `selectNextQueuedOrder` after the 40-tick starvation threshold. A pure-bucket sort with a continuous higher-priority feed would be strict priority (see [07-starvation-check.md](07-starvation-check.md)).
+- Undated generic work orders (no `dueDay`) fall through to `createdTick`/`id`; there is no tool input to set `dueDay` on `start_work_order` (see findings F5).
 
 ## Fix
 
-- Clamp `reorderWorkOrder` to a published integer band (for example −10..10)
-  and reject outside it, or derive effective priority from due day and keep
-  overrides explicit and bounded.
-- Publish `resumeTelemetry.priorityOverrides` in `WorkOrderObservation` so the
-  agent can see that arbitration was manually skewed.
-- If per-enterprise arbitration is intended, thread `enterpriseId` from tools
-  (F1); otherwise rename the round-robin concept to "field" in the docs.
+- Keep `sortWorkOrders` as the single comparator; make the enterprise bucket explicit by stamping `enterpriseId` at creation (see F3), or bucket by `domain` when `enterpriseId === fieldId`.
+- Add a unit test that asserts the enterprise round-robin at different priorities (the existing `tests/unit/engine/p1-enterprise-arbitration.test.ts:87` asserts equal-priority interleaving; add a mixed-priority case if the intended contract changes).
+
+Evidence class: `source-verified` + `probe-verified (seed 1)`.

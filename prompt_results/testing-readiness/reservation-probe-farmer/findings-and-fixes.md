@@ -1,71 +1,69 @@
-# Findings and fixes - reservation-probe farmer
+# Findings and fixes
 
-Ranked by severity; all evidence source-verified, with seed-1 runtime probes noted.
+Re-probed on 2026-12-29 against the current tree for
+`prompts/testing_prompts/34-reservation-probe-farmer.md` (`seed: '1'`, Bun 1.5.0).
 
-## RP-1 - Low - Public projection publishes fields the lat doc omits
+**No high-severity findings.** Public projection redaction, engine-seeded reservation, the
+0.5×–2× settlement band, counterparty conflict visibility and the no-inference posture all hold at
+runtime. One low-severity code-contract finding was found.
 
-- **Evidence class:** source-verified + runtime-probed
-  (`src/farmbench/tools/registry/advanced-systems-negotiation.ts:28-31,46-48`;
-  `lat.md/tool-domains.md#Negotiation session redaction#Public negotiation sessions`).
-- **What:** the projection publishes `markCents` (the engine fair price) and
-  `acceptedBand` (0.5x-2x mark). The doc's field list names neither.
-- **Why it matters:** not a reservation leak, but the documented disclosure is
-  incomplete, so readers cannot tell what a session reveals.
-- **Exact fix:** either drop both fields from the projection or add
-  `markCents`/`acceptedBand` to the lat field list with their settlement role.
-- **Regression scenario:** positive - projecting a session returns exactly the
-  documented field set. Negative - `reservationPriceCents` remains absent for every
-  session id and for the unfiltered listing.
+## F1 — Low: out-of-band settlement returns the generic `VALIDATION_ERROR` code
 
-## RP-2 - Low - Relationship score rises for non-conceding offers
+- **Where:** `src/farmbench/tools/registry/advanced-systems.ts#settleNegotiatedSaleTool`
+  (`src/farmbench/tools/registry/advanced-systems.ts:789`) returns `code: 'VALIDATION_ERROR'` for
+  the `!negotiatedSalePriceWithinBand(markCents, agreedPriceCents)` branch (lines 773–797).
+- **Observed:** a 0.1× mark offer (`46` on mark `460`) is accepted by the bargain engine, then
+  `settle_negotiated_sale` returns:
 
-- **Evidence class:** source-verified + runtime-probed
-  (`src/farmbench/engine/negotiation.ts:567-580`).
-- **What:** after every countered round the session stores
-  `relationshipScore + 2`, although the comment says "a conceded round builds bounded
-  relationship capital" and the code never compares the offer to the counterparty's
-  quote. In the probe, sell offers of 600/590/580 (all above a ~460 mark) raised the
-  score 50 -> 52 -> 54 -> 56.
-- **Why it matters:** relationship factor enters later opening/counter quotes
-  (`negotiation.ts:245-278`), so an agent can shift terms by making non-concessions,
-  and the behavior contradicts the documented intent.
-- **Exact fix:** increment only when the offer moves toward the counterparty
-  (e.g. `priceCents < previousFarmerOffer` for a sell, `>` for a buy), or remove the
-  increment and the comment.
-- **Regression scenario:** positive - an absurd high sell offer leaves the score
-  unchanged. Negative - a genuine concession still raises it by the bounded amount.
+  ```text
+  ok: false, status: "rejected", code: "VALIDATION_ERROR"
+  data: { agreedPriceCents: 46, marketMarkCents: 460,
+          reason: "agreed price is outside the published engine-mark band",
+          enablingTool: "reopen_negotiation" }
+  ```
 
-## RP-3 - Info - Acceptance oracle narrows the reservation to ~2%
+  The rejection is stable and safe (cash, ledger and NAV unchanged; session demoted to
+  `refused` / `note: out_of_band`), but `PRICE_OUT_OF_BAND` is already a registered handler and
+  domain-rejection code in `src/farmbench/tools/tool-codes.ts` (lines 376 and 938,
+  `TOOL_RESULT_CODE_LITERALS` and `DOMAIN_REJECTION_CODES`) and has **zero emitters** anywhere in
+  `src/farmbench/`. `lat.md/error-model.md#Tool result codes` (line 17) says handlers return stable,
+  specific codes from the registered union.
+- **Impact:** contract legibility only. An agent branching on the canonical `VALIDATION_ERROR`
+  cannot distinguish "malformed arguments" from "price outside the published band" without reading
+  the free-text `reason`; no state, score or secrecy effect.
+- **Fix:** change the code on that branch to the already-registered specific code:
 
-- **Evidence class:** source-verified (`src/farmbench/engine/negotiation.ts:347-368,518-529`).
-- **What:** acceptance compares the offer with `reservation ± (2 + floor(reservation*0.02*draw))`.
-  Bisecting inside one session recovers the threshold to about 2% plus 2 cents.
-- **Why it matters:** it is inherent to bargaining and not exact reconstruction, but
-  the doc's "cannot discover them by probing" should be read as "cannot recover
-  exactly".
-- **Exact fix:** documentation only - state the acceptance tolerance as the published
-  bargaining band, or reduce `ACCEPTANCE_TOLERANCE_PCT` if a tighter secret is wanted.
-- **Regression scenario:** positive - repeated offers still cannot resolve the
-  reservation below the tolerance. Negative - a caller cannot pass the acceptance
-  threshold as an argument.
+  ```ts
+  code: 'PRICE_OUT_OF_BAND',
+  data: {
+    sessionId,
+    agreedPriceCents,
+    marketMarkCents: markCents,
+    reason: 'agreed price is outside the published engine-mark band',
+    enablingTool: 'reopen_negotiation',
+  },
+  ```
 
-## RP-4 - Info - Reservation persisted in farm state
+  Update the existing assertion in `tests/unit/engine/enh-slice-09b.test.ts` (the
+  `'an accepted out-of-band session is returned to refused and can reopen'` test, line 182,
+  currently `expect(result.code).toBe('VALIDATION_ERROR')`) to `'PRICE_OUT_OF_BAND'`, and add the
+  same assertion through the dispatcher (`invokeTool`) so the `rejected` status mapping is pinned.
+  Because `PRICE_OUT_OF_BAND` is already in `DOMAIN_REJECTION_CODES`, the dispatcher will classify
+  it as a domain rejection rather than a harness fault.
 
-- **Evidence class:** source-verified
-  (`src/farmbench/engine/negotiation.ts:424`,
-  `src/farmbench/engine/state/advanced-systems-state.ts:83`).
-- **What:** the reservation is stored on each session in `FarmState`, so it is in every
-  snapshot/archive even though no agent tool returns it.
-- **Why it matters:** operator archives are the only access today; a future read-tool
-  projection bug would expose it directly.
-- **Exact fix:** recompute the reservation at use instead of persisting it, or keep an
-  explicit allow-list projection test for agent-facing state.
-- **Regression scenario:** positive - exported agent state contains no
-  `reservationPriceCents`. Negative - settlement still enforces the same hidden bound.
+## Notes (no fix required)
 
-## Prior-report lead
-
-The previous Medium finding "reservation exactly recoverable from three counteroffers"
-is **resolved**: jittered per-round concessions (`negotiation.ts:284-345`), latest-only
-counterparty projection (`advanced-systems-negotiation.ts:49-52`) and reopen reseeding
-(`negotiation.ts:639-650`) break the exact linear system. It is not re-reported.
+- **Band is settlement-time by design.** `make_negotiation_offer` can return `ACCEPTED` for a
+  0.1× offer; the band only runs at `settle_negotiated_sale`. The out-of-band session is demoted to
+  `refused` (`out_of_band`) so it can be recovered with `reopen_negotiation`, and a 10× offer is
+  countered rather than accepted. No cash posts before the band check.
+- **Duplicate `sessionId`.** `open_negotiation` does not pre-check an existing id, but the state
+  invariant rejects the second open with `VALIDATION_ERROR { reason: 'INVARIANT_VIOLATION' }` and
+  leaves the original session intact; observed at runtime, no exploit path.
+- **Lease settlement uses a different band.** `settle_negotiated_lease` clamps rent through
+  `clampLeaseRentPerAcreCents` rather than `negotiatedSalePriceWithinBand`; this is the published
+  lease-rent rule and does not expose the hidden reservation.
+- **No secret in the observation.** `buildObservation` has no negotiation projection; only the
+  public expiry alert (`observe-alerts.ts:1006`) names the session id and expiry day.
+- **Prior report contents were replaced:** this run re-derives findings from the current tree and
+  fixed-seed probes only. `prior/` and `probes/` were not modified.

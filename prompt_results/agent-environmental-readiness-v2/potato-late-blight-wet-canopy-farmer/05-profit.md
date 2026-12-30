@@ -1,68 +1,84 @@
-# Stage 5 — Profit
+# 5. Profit
 
-**Question.** Does a blight year settle a worse price once, with a fixed-seed counterfactual
+## Scope
+
+Does a blight year settle a worse price once, with a fixed-seed counterfactual
 showing the protected field earns more?
 
-## What works (source-verified)
+## Design intent (source-verified)
 
-- A blight year reaches the lot and the ledger exactly once through canonical paths:
-  blight pressure → `potatoBlightQuality` → `cumulativeQuality`/biological yield →
-  `harvestQualityOverlay` value factor and grade → `settledValueFactor`
-  (`crop-completion-harvest.ts:1367-1372`) → `valueCentsPerUnit` and lot `valueCents`
-  (`:1465-1469`) → sale at `src/farmbench/engine/market-system.ts#createMarketSystem` /
-  `markets.ts#sellSpotLot` with grade discounts from `src/farmbench/engine/grade-discounts.ts`.
-  Potato-specific outlet refusal/discount is published in
-  `crop-quality.ts#POTATO_GRADE_OUTLET_ROWS` / `#potatoOutletGradeDecision` (`:2413-2429`) and
-  read by sale overlays (`:2453-2530`).
-- `market-system.ts` does not re-derive a blight price: it advances prices, stores lots and posts
-  realized losses; root-weight lots are explicitly skipped there because
-  `advanceStoredCropQuality` is the single Night shrink writer (`market-system.ts:602-614, 718-746`).
-  So there is no second, competing price settlement for the blight loss.
-- The protectant is a genuine cost: a fungicide work order charges cash, machine hours and
-  operator time, and its efficacy is bounded by the `potato_late_blight` profile
-  (`treatmentCostCentsPerAcre: 4200`, `treatmentEfficacy: 0.7`, `pests.ts:427-441`). The economic
-  comparison (`pests.ts#pestTreatmentDecision`, `#pestLossBand`, `#pestSettlementEconomics`) is a
-  real, published calculation, not a notice — it is surfaced through
-  `field-work-advisory.ts#pestEpidemiologyAdvice`.
-- **design-intent:** `lat.md/scoring.md` and root `README.md` define one NAV score with holding and
-  liquidation marks; `lat.md/validity-evidence.md#Counterfactual lens harness` defines the
-  fixed-seed paired-lens contract.
+- Harvest sets `valueCentsPerUnit = max(0, round(base_price * settledValueFactor) - dockage)`
+  at `crop-completion-harvest.ts:1552-1554`, where `settledValueFactor` folds
+  `quality.valueFactor * ... * diseaseFactor` (line 1452-1465).
+- Sale paths settle through `settledLotPriceCents` (`market-sale-paths.ts`) and
+  post one ledger entry per sale.
+- Potato is a **strict contract crop**: `CONTRACT_SALE_STRICT_CROPS` includes
+  `potato` and `pumpkin` (`timing-curves.ts:1069-1071`), so `contractSaleMode`
+  returns `'no_contract'` without a signed open buyer contract.
+- `sign_marketing_contract` (`markets.ts:862`) is the registered tool that creates an
+  open buyer contract; `sell_direct` (`market-channels.ts:499`) and `sell_spot`
+  both go through the contract gate.
 
-## Gaps (source-verified / committed-artifact)
+## Runtime verification (seed 1)
 
-- **No paired blight counterfactual.** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`
-  (`:1613-1624`) and the persona/fixed-seed lens tables contain no `potato`, `blight`,
-  `sprayed` or `unsprayed` lens (searched the file: only a `coordinated`/`sprayed` pair at `:972`
-  in an unrelated family). There is therefore no committed-artifact demonstrating, at a fixed
-  seed, that a protected potato field out-earns an unprotected one in NAV. This confirms the
-  prompt's `[Medium-High]` caveat that "no paired lens exists".
-- Because sprays do not lower persisted pressure (Stage 3), even if a lens were added it would
-  only capture the harvest timing/value-factor benefit plus the separate general-disease channel;
-  it would not demonstrate a pressure-driven yield recovery. The economic story is therefore
-  incomplete rather than merely unmeasured.
-- A single seed's weather decides pressure (`agronomy.ts:1541-1553`); a paired lens must hold the
-  wet window fixed across arms or the comparison is weather noise.
+`probes/probe-quality-profit.seed1.ts` / `.out` (whole-field, 40 ac, 10,560 cwt lot,
+harvest day 240, sold via `sign_marketing_contract` then `sell_direct` to
+`direct_local`):
+
+| Arm | Lot grade | Lot value / cwt | Sale revenue | Cash delta |
+|---|---|---|---|---|
+| blight 0.8, no spray | `sample` | 460 c | 4,857,600 c | 4,857,600 c |
+| blight 0.8, in-window spray | `sample` | 705 c | 7,444,800 c | 7,444,800 c |
+| blight 0.1, no spray | `US No. 1` | 811 c | 8,564,160 c | 8,564,160 c |
+
+- Cash delta equals `revenueCents` exactly in every arm — the sale settles once.
+- Protected minus unprotected: **+2,587,200 c ($25,872)**.
+- Low-blight minus unprotected: **+3,706,560 c ($37,065.60)**.
+
+## What works
+
+- A blight year settles a lower per-unit price once at sale (460 vs 811 c/cwt).
+- The protected counterfactual earns more at the same seed and same weather
+  (+25,872 dollars-cents on the probe lot).
+- Potato has working direct (`direct_local`, `direct_csa`) and contract outlets
+  after a marketing contract is signed.
+
+## What is broken (for an AI agent)
+
+1. **Potato cannot be sold without a signed contract, and the refusal is misreported.**
+   Calling `sell_spot` or `sell_direct` on a potato lot without an open contract
+   returns `NO_CONTRACT_CODE`, which is not a registered tool code; the dispatcher
+   maps it to `HARNESS_ERROR` ("tool sell_spot returned unregistered result code
+   NO_CONTRACT"). The refusal also carries
+   `enablingTool: 'sign_forward_contract'`, which is not a registered tool — the
+   registered tool is `sign_marketing_contract` (`markets.ts:862`).
+2. **The zoned default farm loses the protected premium.** Because the zoned harvest
+   path has no timing adjustment and no persisted pressure, a timely spray on the
+   default `F-001` does not lift the lot value (probe: `valueFactor` identical with
+   and without spray).
+3. **Unit label on direct root sales.** `sell_direct` to `direct_local` reports
+   `channelUnit: "bu"` / `saleUnit: "bu"` for a `cwt` potato lot (the price is
+   actually per cwt because the lot unit is cwt); the readout is mislabeled.
+4. The harvest report sets `contractSettlementMode: "spot_fallback"` even when a
+   contract is signed after harvest; this is informational but can confuse an agent
+   about whether the lot will be refused.
 
 ## Fix
 
-- `src/farmbench/runner/lifecycle-drivers-environmental.ts`: add a
-  `LensCounterfactualSpec` pair `potato_sprayed` / `potato_unsprayed` that patches the same
-  fixed-seed field to a forced mild-wet flowering window, applies a completed in-window fungicide
-  work order to the protected arm only, and reports a `nav` metric plus pressure,
-  `cumulativeQuality`, grade and `valueCents` deltas. Register it in `COUNTERFACTUAL_LENSES` and
-  regenerate the reference artifact referenced by `lat.md/validity-evidence.md`.
-- After the Stage 2/3 fixes make pressure intervention-responsive, extend the lens to assert the
-  protected arm's persisted `blightPressure` is strictly lower and that the NAV delta exceeds the
-  spray cost — otherwise the lens proves only a timing rebate.
-- **Operator note:** this audit did not re-probe the dispatcher or run the lens harness; the fix
-  must be validated by a fixed-seed run before publication.
+- Register `NO_CONTRACT` (and `UNSELLABLE_CROP`, `CROP_QUALITY_REFUSED`) in
+  `src/farmbench/tools/tool-codes.ts` so the dispatcher returns a rejected envelope
+  rather than `HARNESS_ERROR`.
+- Change the `noContractRefusal` `enablingTool` from `sign_forward_contract` to the
+  registered `sign_marketing_contract` (`market-sale-paths.ts:111-118`).
+- For zoned potato harvests, persist blight pressure and apply the protectant timing
+  adjustment so the protected counterfactual earns more on the default field too.
+- Fix `channelSaleUnit` fallback for root crops (`direct_local`) so a `cwt` lot is
+  reported as `cwt`.
+- Update the harvest report's `contractSettlementMode` at sale time, or clarify the
+  readout as harvest-time state.
 
-## Evidence
+## Status
 
-`crop-completion-harvest.ts:1367-1372, 1448-1469` ·
-`market-system.ts#createMarketSystem :433-990` (root-lot skip at `:602-614`) ·
-`crop-quality.ts#POTATO_GRADE_OUTLET_ROWS :2413-2429`, `#cropQualitySaleOverlay :2453-2530` ·
-`pests.ts#pestTreatmentDecision :1065-1121`, `#pestLossBand :1234-1286`,
-`#potato_late_blight profile :427-441` · `field-work-advisory.ts#pestEpidemiologyAdvice :116-288` ·
-`lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES :1613-1624` (committed-artifact) ·
-`lat.md/validity-evidence.md#Counterfactual lens harness`, `lat.md/scoring.md`, root `README.md`.
+- Evidence class: `source-verified` + `runtime-probed` (seed 1)
+- Outcome: **price chain settles correctly on whole-field; the default zoned field
+  loses the protectant profit and the contract refusal is misreported**

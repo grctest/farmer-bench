@@ -1,0 +1,131 @@
+{
+  "seed": "1",
+  "thresholdSamples": {
+    "atOrBelow0": {
+      "day": 1,
+      "nightMinC": -1.3,
+      "factor": 0.9
+    },
+    "between0and5": {
+      "day": 2,
+      "nightMinC": 0.4,
+      "factor": 0.95
+    },
+    "above5": {
+      "day": 32,
+      "nightMinC": 5.2,
+      "factor": 1
+    }
+  },
+  "factorDistribution": {
+    "1": 201,
+    "0.9": 123,
+    "0.95": 41
+  },
+  "previewMatchesExportedFactorDays": 365,
+  "climate": {
+    "seedDerivedYear0Regime": "drought",
+    "persistedYear0Regime": "neutral",
+    "persistedTemperatureDeltaC": 0,
+    "persistedSeverity": 0.775
+  },
+  "factorMismatches": {
+    "previewVsPersistedClimateDays": 18,
+    "previewVsFieldMicroclimateDays": 19,
+    "previewVsRawDailyWeatherDays": 18,
+    "persistedVsRawDailyWeatherDays": 0,
+    "samples": [
+      {
+        "source": "persisted-climate",
+        "day": 2,
+        "previewNightMinC": 0.4,
+        "previewFactor": 0.95,
+        "compareNightMinC": -0.1,
+        "compareFactor": 0.9
+      },
+      {
+        "source": "persisted-climate",
+        "day": 15,
+        "previewNightMinC": 0.1,
+        "previewFactor": 0.95,
+        "compareNightMinC": -0.4,
+        "compareFactor": 0.9
+      },
+      {
+        "source": "persisted-climate",
+        "day": 16,
+        "previewNightMinC": 0.1,
+        "previewFactor": 0.95,
+        "compareNightMinC": -0.4,
+        "compareFactor": 0.9
+      },
+      {
+        "source": "persisted-climate",
+        "day": 32,
+        "previewNightMinC": 5.2,
+        "previewFactor": 1,
+        "compareNightMinC": 4.7,
+        "compareFactor": 0.95
+      },
+      {
+        "source": "persisted-climate",
+        "day": 38,
+        "previewNightMinC": 5.4,
+        "previewFactor": 1,
+        "compareNightMinC": 4.9,
+        "compareFactor": 0.95
+      },
+      {
+        "source": "persisted-climate",
+        "day": 39,
+        "previewNightMinC": 5.1,
+        "previewFactor": 1,
+        "compareNightMinC": 4.6,
+        "compareFactor": 0.95
+      },
+      {
+        "source": "persisted-climate",
+        "day": 48,
+        "previewNightMinC": 5.4,
+        "previewFactor": 1,
+        "compareNightMinC": 4.9,
+        "compareFactor": 0.95
+      },
+      {
+        "source": "persisted-climate",
+        "day": 53,
+        "previewNightMinC": 5.2,
+        "previewFactor": 1,
+        "compareNightMinC": 4.7,
+        "compareFactor": 0.95
+      },
+      {
+        "source": "persisted-climate",
+        "day": 54,
+        "previewNightMinC": 5.2,
+        "previewFactor": 1,
+        "compareNightMinC": 4.7,
+        "compareFactor": 0.95
+      },
+      {
+        "source": "persisted-climate",
+        "day": 58,
+        "previewNightMinC": 5.2,
+        "previewFactor": 1,
+        "compareNightMinC": 4.7,
+        "compareFactor": 0.95
+      }
+    ]
+  },
+  "day1Comparison": {
+    "preview": {
+      "healthFactor": 1,
+      "weatherFactor": 0.9,
+      "effectiveFactor": 0.9,
+      "nightMinC": -1.3
+    },
+    "weatherForRunDayTMinC": -1.3,
+    "weatherForStateReadTMinC": -1.8,
+    "rawDailyWeatherTMinC": -1.8
+  }
+}

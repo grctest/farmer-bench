@@ -526,9 +526,15 @@ export function advanceTransplantNight(
     const climate = field?.greenhouseClimate;
     const health = batch.healthPct ?? 100;
     if (climate === undefined || health <= 0) return batch;
+    const weather = weatherForRunDay({
+      seed,
+      climate: state.climate,
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+    });
     const diseasePressure = Math.max(
       0,
-      greenhouseDiseaseFactorForDay(seed, clock.day, climate) - 1,
+      greenhouseDiseaseFactorForDay(seed, clock.day, climate, weather) - 1,
     );
     const delta =
       diseasePressure > 0

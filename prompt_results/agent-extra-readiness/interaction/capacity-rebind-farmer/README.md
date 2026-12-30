@@ -1,51 +1,50 @@
-# Capacity rebind — agent-readiness audit (re-run)
+# Prompt: The capacity-rebind farmer
 
-**Lens:** buying machines or hiring crew actually rebinds dispatch slots.
-**Persona:** an AI agent on a fixed-seed (`--seed 1`) 365-day season reads capacity,
-buys a machine or hires crew through the public tool surface, then re-runs the same
-phases to see whether more work orders dispatch and settle in the same window.
+Audit of `prompts/extra-prompts/interaction/03-capacity-rebind-farmer.md` against the current tree, re-derived on 2026-12-29. Scope: whether buying a machine or hiring crew actually rebinds dispatch slots through the public tool surface and the 365-day season.
 
 ## Verdict
 
-**READY on the central guarantee; GAPS in observability and helper liveness.**
-The suspected dead seam (capacity frozen from `DEFAULT_CAPACITY_RESOURCES` at
-session creation) is **not present** in this checkout: `capacityResourcesForState`
-is recomputed from live state on every scheduler tick and on every tool invocation,
-and `DEFAULT_CAPACITY_RESOURCES` supplies no crew or truck slot. The out-of-service
-truck phantom-slot defect recorded in the prior audit is **fixed**. What remains is
-an agent-perception problem: the computed "binding truth" (`dispatchSlots`,
-`governingConstraint`) and per-asset/per-delivery attribution are not on the public
-tool/observation wire, and the reserve can still be caller-pinned.
+**Pass on the core mechanism; four primary agent-readiness defects and no year-scale proof.**
 
-**Runtime behavior was not re-probed** (no fixed-seed dispatcher probe was run, per
-operator constraint). Every finding below is grounded in static file/symbol
-evidence with an explicit live-caller chain.
+`capacityResourcesForState` and `phaseCapacity` are recomputed from live state on every scheduler tick, and a fixed-seed `--seed 1` probe shows the same morning window dispatching 2 till orders and progressing both after hiring a qualified hand and buying a second tractor/implement, versus 1 order on the baseline farm. Capacity growth is live, not a session snapshot, and `DEFAULT_CAPACITY_RESOURCES` is a fallback only.
 
-## Stage documents
+What an AI agent cannot rely on: (1) `get_observation` counts yard-only construct machines as field machine slots while `get_action_capacity` and dispatch do not; (2) the documented `governingConstraint` / `capacityTruthView` explanation has no live tool or UI caller; (3) a newly hired hand is advertised as schedulable crew (`schedulableCrew: 2`) before the agent pays for the specialty, equipment-training exam and PPE that actually let it bind a machine order; (4) the first freezing Night lays up every idle machine, so a day-1 purchase silently becomes `MACHINE_LAID_UP` the next morning unless bound or unlaid.
 
-| # | Stage | Document | Headline | Verdict |
-|---|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | `get_action_capacity` + observation publish raw slots and reserves. | WORKS-WITH-GAPS |
-| 2 | Baseline capacity | [02-baseline-capacity.md](02-baseline-capacity.md) | Crew/machines/trucks derived from payroll and the serviceable fleet each call. | WORKS |
-| 3 | Phase capacity | [03-phase-capacity.md](03-phase-capacity.md) | Hours = window × resources, recomputed per phase with one shared reserve. | WORKS |
-| 4 | Capacity purchase | [04-capacity-purchase.md](04-capacity-purchase.md) | Purchase tools persist to the exact arrays capacity reads; delivery gates the slot. | WORKS-WITH-GAPS |
-| 5 | Rebinding | [05-rebinding.md](05-rebinding.md) | No snapshot: each tick/call re-derives; a purchase is visible the same tick. | WORKS |
-| 6 | Default fallback | [06-default-fallback.md](06-default-fallback.md) | `base` supplies only unset fields; truck floor defect is fixed. | WORKS |
-| 7 | Throughput check | [07-throughput-check.md](07-throughput-check.md) | `availableSlotsFor` gates real dispatch, but no dispatched/settled funnel is exposed. | WORKS-WITH-GAPS |
-| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Slots are observable; no paired ±machine artifact and no throughput history. | WORKS-WITH-GAPS |
+## Stage summary
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings,
-exact file/symbol fixes, and the **Resolved since prior audit** section.
+| Stage | Verdict | Evidence |
+|---|---|---|
+| [01 Orientation](01-orientation.md) | Capacity visible on both readouts; observation/action disagreement on yard-only kit; no binding-constraint readout | `source-verified`, `runtime-probed` |
+| [02 Baseline capacity](02-baseline-capacity.md) | Works — derived from live payroll and serviceable fleet each call; several callers omit the equipment catalog | `source-verified`, `runtime-probed` |
+| [03 Phase capacity](03-phase-capacity.md) | Works — crew/machine/truck hours track resource counts; slot formula ignores onboarding factor | `source-verified`, `runtime-probed` |
+| [04 Capacity purchase](04-capacity-purchase.md) | Works — purchases persist and are visible; a hire is not operation-ready until certified/specialised/PPE-equipped | `source-verified`, `runtime-probed` |
+| [05 Rebinding](05-rebinding.md) | Works — scheduler recomputes per tick and dispatches more; `proposed` orders are never auto-dispatched; winter lay-up can zero the fleet | `source-verified`, `runtime-probed` |
+| [06 Default fallback](06-default-fallback.md) | Works as fallback, not frozen; docs overstate it as a "floor" | `source-verified`, `runtime-probed` |
+| [07 Throughput check](07-throughput-check.md) | Works in the same morning window (1 → 2 dispatched, both progress); buying a machine alone is crew-bound and changes nothing | `source-verified`, `runtime-probed` |
+| [08 Evidence and settlement](08-evidence-and-settlement.md) | Purchases settle; no committed seed-1 year exercises a capacity purchase — artifact shows negative NAV and 0 harvested lots | `source-verified`, `artifact` |
 
-## Evidence labels
+## Evidence classes
 
-- **source-verified** — read in this checkout for this re-run.
-- **committed-artifact** — committed doc/artifact (`docs/reference/...`).
-- **runtime-probed** — none (fixed-seed dispatcher probe skipped by operator order).
-- **historical** — prior report in this folder, treated only as a lead.
+- `source-verified` — current `src/` and `lat.md/` tree read directly; caller chains cited by file/symbol.
+- `runtime-probed` — fixed-seed `--seed 1` dispatcher tool probe under `probes/` (tool surface only; no provider).
+- `artifact` — committed seed-1 reference artifact `docs/reference/scripted-year-baseline.json`.
 
-## Scope guardrails applied
+## Probes
 
-Farmer home life, succession, marketing and crop-quality tech trees were not
-audited except where capacity directly gates them. The only question asked was
-whether capacity growth is live, observable and correctly rebound into dispatch.
+- `probes/probe-01-capacity-orientation.seed1.ts` → `probes/probe-01-capacity-orientation.seed1.out`
+- `probes/probe-02-dispatch-rebind.seed1.ts` → `probes/probe-02-dispatch-rebind.seed1.out`
+- `probes/probe-03-phase-recompute.seed1.ts` → `probes/probe-03-phase-recompute.seed1.out`
+- `probes/probe-04-surface-gaps.seed1.ts` → `probes/probe-04-surface-gaps.seed1.out`
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-orientation.md](01-orientation.md)
+- [02-baseline-capacity.md](02-baseline-capacity.md)
+- [03-phase-capacity.md](03-phase-capacity.md)
+- [04-capacity-purchase.md](04-capacity-purchase.md)
+- [05-rebinding.md](05-rebinding.md)
+- [06-default-fallback.md](06-default-fallback.md)
+- [07-throughput-check.md](07-throughput-check.md)
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md)

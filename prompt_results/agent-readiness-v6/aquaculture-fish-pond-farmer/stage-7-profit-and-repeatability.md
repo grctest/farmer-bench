@@ -1,67 +1,50 @@
-# Stage 7 - Profit and repeatability
+# Stage 7 — Profit and repeatability
 
-**Run identity:** seed `1` · realism_v1 · standard opening · 365 days · source-only.
-**Stage verdict:** Not verifiable (source-only). Technical loop cannot complete because of AQ6-01; economics are thin-to-negative at the survival floor and the cold-start capital is not reachable from opening cash plus the line.
+**Header:** seed not executed (intended `--seed 1`); ruleset `realism_v1`; opening scenario default `buildStartingState` (leased 40 ac, 10,000,000c cash, 17,800,000c fleet resale, one layer herd); horizon 365 days / 1,460 ticks. **No runtime probe.** All economics below are `source-derived arithmetic` from catalog/constant values.
 
-## Persona path
+## Reconciled postings
 
-1. Buy the opening parcel out (7,200,000 + 2% closing), or buy a catalog parcel.
-2. Fund and build a pond (400,000 cents/acre).
-3. Stock at or below `floor(acres × 500)` fingerlings at 300 cents each.
-4. Care on a ≤3-day cadence through 120 growth nights, aerating/treating when notices fire, repairing condition.
-5. Book and activate a harvest order, harvest into a fish lot, sell at the provisional price.
-6. Restock after harvest and run a second cycle inside the 60..330 window.
+| Event | Debit | Credit | State effect |
+|---|---|---|---|
+| Build | `equipment` (capital) | `cash` | structure `resaleValueCents = capital`; pond added |
+| Stock | `livestock` | `cash` | `fingerlings × 300c` |
+| Care | `feed` | `cash` | `500c` × ration factor |
+| Aerate | `fuel` | `cash` | `800c` |
+| Treat | `veterinary` | `cash` | `1,200c` |
+| Repair | `repairs` | `cash` | `restore × max(400, ceil(fullValue/100))` |
+| Night mortality | `losses` | `cash` | `5c` per integer fish lost |
+| Harvest | none | none | minted lot at `qty × provisional × grade` |
+| Sale | `cash` | `livestock_sales` | FIFO consumption of fish lots |
 
-Steps 5-6 are blocked in the public surface (AQ6-01), and step 6's season gate is also bypassable because of AQ6-08.
+## Both NAV bases
 
-## Evidence matrix
+- **Holding basis:** cash + inventory (`lot.valueCents`) + structures (`fullResaleValueCents` minus the condition write-down from `environmentalQualityBreakdown`) + land + … (`scoring.ts#collectRawSums`, `#computeNav`).
+- **Forced basis:** inventory × 0.85, structures × 0.5, land × 0.9, `environmentalQuality: 0` (`FORCED_LIQUIDATION_HAIRCUTS`).
+- The pond structure is in `structures`, and the fish lot is in `inventory`; both are in both bases. `scoreFarmRun` emits both bases (`openingBases`/`terminalBases`) and selects holding for `completed`, forced for `bankrupt`.
+- The pond is also in `assertStateInvariants` bounds and `assertExpansionState`.
 
-| Gate | Public tool / action | Registration and availability | Handler → engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Settled | pond capital | `build_fish_pond` | 16,000,000-cent debit at 40 acres | none | structure resale = capital | status | `equipment` debit / `cash` credit | as stage 2 | source-verified |
-| Settled | stocking | `stock_fish_pond` | 300 cents/fingerling | none | fingerlings persisted | status | `livestock` debit / `cash` credit | as stage 3 | source-verified |
-| Settled | care/visits | `manage_fish_pond` | 500/800/1,200 cents and repairs 400/point | Night reads stamps | health/ration/condition | notices | expense account / `cash` credit | as stage 3 | source-verified |
-| Settled | mortality | Night pass | 5 cents/death | aquaculture system | survivors integer | `POND_MORTALITY` | `losses` / `cash` | `animal-enterprises.ts:1017-1031` | source-verified |
-| Settled | harvest | `harvest_fish_pond` | no ledger entry; fish lot value = lb × price × grade | none | lot appended; pond partly cleared | status | inventory NAV | `animal-enterprises.ts:1350-1448` | source-verified |
-| Settled | sale | `sell_fish` | cash revenue | none | lot consumed | none | `cash` debit / `livestock_sales` credit | `animal-enterprises.ts:1633-1654` | source-verified |
-| NAV (holding) | structure + lot | scoring | structures bucket at full basis plus one condition write-down; inventory at lot value | none | pond structure and fish lot both included | `get_nav_breakdown` / `detailedNavSync` | holding total | `scoring.ts:431-478,766-796`; `state/nav.ts:33-40,84-86` | source-verified |
-| NAV (forced) | structure + lot | scoring | same with `FORCED_LIQUIDATION_HAIRCUTS` (inventory 0.85, structures haircut) | none | same assets, lower mark | `navFor(state,'forced')` | forced total | `scoring.ts:1025-1055,1245-1247` | source-verified |
-| Repeatable | restock after harvest | `stock_fish_pond` | `pondActionInSeason` reads the **retained** `stockedYearIndex`; if it is an earlier year and `day < 60`, stocking is admitted | none | harvest did not clear the stamps (`animal-enterprises.ts:1389-1412`) | none | new stocking debit | `animal-enterprises.ts:431-441,1215-1221` | source-verified |
-| Repeatable | second cycle | as above | growth can run a second 120 nights if restocked by ~day 210 | Night | two cycles fit in 271 days | notices | n/a | `lifecycle-chains.ts:318-357`; `animal-enterprises.ts:923-933` | source-verified |
+## Repeatability
 
-## Cycle economics at 40 acres (source-verified constants)
+- After harvest the pond keeps its id/structure and its `stockedYearIndex`, but **`fingerlings` is deleted**, so `stockFishPond` accepts a restock (`ALREADY_STOCKED` does not fire).
+- Restock resets `growthDays: 0`, health 100, survival 100, last care; a second 120-night grow-out from day 180 matures on day 300, inside the day 60–330 season.
+- An early harvest is legal (`growthDays > 0`), at reduced weight and an immature grade cap.
+- A pond stocked in the previous year can still be harvested before day 60 (`pondActionInSeason`).
 
-Max stocking = 40 × 500 = 20,000 fingerlings.
+## Economic result (source-derived arithmetic)
 
-| Line | Cents |
-|---|---|
-| Stocking (20,000 × 300) | -6,000,000 |
-| Care (500/visit, ~40 visits over 120 days) | -20,000 |
-| Mortality disposal (5/death; e.g. 10,000 deaths at 50% mortality) | -50,000 |
-| Revenue at 50% survival, B grade (10,000 × 1.5 lb × 500) | +7,500,000 |
-| Revenue at 50% survival, A grade | +8,250,000 |
-| Revenue at 50% survival, C grade | +6,375,000 |
-| Operating net, B (before structure wear) | ~+1,430,000 |
-| Operating net, C | ~+305,000 |
-| Structure wear over 120 Nights (≥2 points/night) | condition to 0 = -16,000,000 NAV |
-| Repair to 100 at 400/point | -40,000 |
+- **Cold-start capital:** opening cash is 10,000,000c and the operating line is 5,000,000c. Minimum pond (35 ac) = 14,000,000c; 40 ac = 16,000,000c; land purchase (buyout = 7,200,000c, or auction parcel `crp_ready_strip_35` = 6,300,000c) is required first because the opening parcel is leased. Only by liquidating most of the 17,800,000c starting fleet or mortgaging can a cold-start operator fund the pond.
+- **One 40-acre cycle (max stocking 20,000 fish):** stocking cost 6,000,000c. With no stress, compounding survival at 0.5%/night gives `(1−0.005)^120 ≈ 54.7%` → ~10,940 fish → ~16,410 lb. Grade A (health ≥85) pays 550c/lb → ~9,025,000c. **Gross margin ≈ 3,025,000c** over fingerling + feed (care ≈ 20,000c, negligible).
+- **Structure wear dominates:** each stocked night wears `2+` condition points; over 120 nights the pond hits condition 0 after ~50 nights. `environmentalQualityBreakdown` writes the structure from 16,000,000c down to ~0 within the cycle. `repairFishPond` restores at `max(400, ceil(fullValue/100))` per point — **160,000c/point** for 40 acres, i.e. 16,000,000c to restore 100 points, the price of building the pond again. An unrepaired cycle therefore loses ~16,000,000c of structure value to earn ~3,000,000c gross; a repaired cycle pays the capital back a second time. Net the seasonal cycle is deeply negative by source arithmetic.
+- **Advertised vs actual repair price:** `get_fish_pond_status` advertises `repairCentsPerPoint: 400`; the actual is 160,000c (F14-08).
 
-At the 40% survival floor a B-grade cycle recovers exactly the stocking cost (20,000 × 1.5 × 0.4 × 500 = 6,000,000) before care and wear; a C-grade cycle recovers only 5,100,000. Grade A adds 600,000. So the operating margin is thin and grade-sensitive, while the pond capital (16,000,000) is an asset that is NAV-neutral at build but consumes liquidity. The wear/repair gap (AQ6-04) is what keeps the NAV from collapsing: without it a single cycle destroys the structure's whole basis.
+## Repeatability verdict
 
-## Committed-artifact evidence
+- Technical repeatability: yes, a second bounded cycle fits and restocking works.
+- Economic repeatability: **no** as a standalone cold-start enterprise — the capital and wear arithmetic does not support a profitable two-cycle season.
+- `get_enterprise_status` does not expose the pond at all (F14-12), so a generic status check cannot reconcile these postings.
 
-- `docs/reference/scripted-year-baseline.json` (ruleset `standard`, 365 days, seed 1): opening NAV 35,110,638 cents, terminal 12,064,668 on seed 1 (12/2/3 all unprofitable, `harvestedCropLots: 0`). This is a generic passive-year artifact, not the fish persona.
-- The baseline has **no fish mechanic scenario**: its `mechanicScenarios` cover pulse grain sale, limit fill, futures/options, grade/moisture, specialty IP, certification/welfare, livestock cull, machinery auction, structure/land sale, energy/biogas/ecosystem, custom hire and forage byproduct. There is no committed pond anchor.
-- `tests/unit/entity-readiness/animals-fish-pond.test.ts:164-181` asserts a positive NAV margin for a carefully managed grade-A year, but it builds a 1-acre pond on the 40-acre opening field (refused today) and forces the harvest order active. It is a dated unit artifact, not a 365-day persona result.
+## Gate verdicts
 
-## Findings in this stage
-
-- **AQ6-01 (Critical)** - no complete cycle.
-- **AQ6-08 (Medium)** - off-season restock admission.
-- **AQ6-09 (Medium)** - stocking cost stranded; growing fish carry no NAV.
-- **AQ6-03 / AQ6-04 (High)** - the capital seams dominate the NAV outcome.
-- **AQ6-02 (High)** - a scheduler-completed fish order spends resources without producing the lot.
-
-## What is not proved
-
-Persona profitability on any seed. A fixed-seed 365-day dispatcher run was not authorised, and no committed fish-cycle artifact exists. The arithmetic above is a bound from published constants, not an observed outcome.
+- **Settled / durable:** yes — cash, ledger, inventory, structures and NAV all carry the pond and fish lot; both bases reconcile.
+- **Repeatable:** yes technically; **economical: no**.
+- **Guard paths:** safe — refusals do not mutate state (no partial ledger writes); see findings for missing `enablingTool` and the `lotId` gap.

@@ -1,42 +1,65 @@
-# Stage 1 — Orientation
+# Orientation
 
-Question: does `buildObservation` surface forage lots, storage, RFV test results and the
-sale tools before a sale is attempted?
+## Scope
 
-## What works
+Does `buildObservation` surface forage lots, storage, RFV test results and sale tools?
 
-- `buildObservation` imports the forage read model: `forageAlerts`, `forageBudgetClosure`,
-  `forageCoverDays` and `forageFor` (`src/farmbench/engine/observe.ts:226-230`), spreads the
-  budget closure and cover days into the observation (`:1083-1085`, `:4318`), publishes
-  storage bands from `FORAGE_STORAGE` (`:573`) and appends forage alerts (`:5060`).
-- The profit-opportunity catalogue carries a `sell_forage_byproduct` opportunity whose
-  `tool` is `sell_forage` (`src/farmbench/engine/profit-opportunities.ts:366-369`), with
-  producers at `:651` and `:930`, so an agent that reads opportunities is pointed at the
-  sale tool.
-- `manage_forage` (`src/farmbench/tools/registry-work-order-forage.ts:39-45`) exposes
-  inventory, tests and cover days in its status action, and the baled-lot test action at
-  `:228`.
+## What is exposed (runtime-probed, seed 1)
 
-## What is broken for an AI agent
+`buildObservation` has **no top-level `forage` key** (`observation.forage === undefined`).
+The forage block lives at `observation.v6.forage` (`src/farmbench/engine/observe.ts`,
+`v6ObservationViews` → `forage` object). It publishes:
 
-- **The sales decision slice is pruned to nothing before it is shown.** The whole sales
-  projection is capped at `SALES_SLICE_CHAR_BUDGET = 900` characters
-  (`src/farmbench/engine/observe-views-slices.ts:48`) and `boundSalesSlices` deletes whole
-  slices in `SALES_SLICE_PRUNE_ORDER` until the JSON fits (`:51-69`, `:85-92`).
-  `saleableLots` is seventh in that order, and a single saleable-lot row carries product,
-  unit, quantity, grade, quote, standing and enabling tool. On any real opening state the
-  budget is exhausted long before the forage lot row survives, so the agent sees
-  `sales: undefined` and never learns which hay lot is saleable or at what quote.
-- RFV test *results* are not in the observation at all; they are only visible through
-  `manage_forage` status, which is a separate tool call.
+- `eligibleCrops: ["alfalfa", "cover_mix"]`
+- `storageBands` (barn 0.5%/mo, field 4%, bag 1.5%, bunker 2.5%)
+- `cutWindow`, `priceFactorNow` (1.08), `rainPriceFactor` (0.918)
+- `lots[]` with `id, fieldId, cropId, quantityKg, moisturePct, qualityPct,
+  valueCentsPerKg, harvestedYearIndex, harvestedDay, heatingRisk, enablingTool: manage_forage`
+- `tests[]` with `id, lotId, orderedDay, resultDay, rfv (once resolved), enablingTool`
+- `budget`, `enablingTool: "manage_forage"`
+
+Sale surface in `observation.sales.saleableLots` (probe seed 1):
+
+- A hay lot row does appear **only if it survives the 4-row slice**
+  (`SALES_SLICE_LIMIT = 4` in `src/farmbench/engine/observe-views-slices.ts`,
+  `saleable = inventory.filter(q>0).sort(byId).slice(0, 4)`). With the default
+  four inventory lots (`L-001..L-004`) plus appended `L-HAY-*`, the hay rows were
+  **cut entirely** (0 hay rows). Renamed to `A-HAY` it appeared once.
+- The hay saleableLots row carries `basePriceCentsPerUnit: 18`,
+  `netQuoteCentsPerUnit: 18`, `spotQuoteCentsPerUnit: 12`, `enablingTool: "sell_spot"`
+  and **no RFV field**.
+
+## Broken / missing for an agent
+
+1. **RFV is never surfaced.** `SaleableLotObservation` (`observe.ts`) has no
+   `rfv` field; `v6.forage.lots` has no `testedRfv`; and `advanceForageNight`
+   (`src/farmbench/engine/forage.ts`, `tests.filter(t => t.rfv === undefined)`)
+   deletes resolved tests, so `v6.forage.tests` is `[]` after the result lands.
+   The only trace is a changed `valueCentsPerKg` (12 → 11).
+2. **The straw lot can be crowded out.** `saleableLots` sorts by id and slices
+   to 4; hay lots created late (e.g. `L-HAY-*`) are invisible in the observation.
+   There is no priority by value or by `enablingTool`.
+3. **Misleading quote.** The hay row reports `netQuoteCentsPerUnit: 18` while
+   `sell_forage` actually pays 12¢/kg untested / 11¢/kg at RFV 92 (lot book
+   value cap). `spotQuoteCentsPerUnit` (12) is the honest figure.
+4. **Opportunity slot is dropped.** `sell_forage_byproduct` is registered as
+   persona-critical (`profit-opportunities.ts`), but `selectObservedOpportunities`
+   only reserves **1** slot for all critical ids and the array is filled by
+   `sell_cull`; the hay lever never appears. Observed opportunities:
+   `sell_cull, poultry, crop, livestock_processing, herd, health, bootstrap_herd, buy_ppe`.
+5. The advertised tool is `sell_spot`, not `sell_forage`; an agent is never
+   pointed at the RFV-aware sale tool.
 
 ## Fix
 
-- Either raise `SALES_SLICE_CHAR_BUDGET` or split the sales projection into per-domain
-  bounded slices so `saleableLots` keeps a guaranteed minimum (e.g. reserve 300 chars for
-  one lot row in prune order).
-- Add the latest resolved RFV per hay lot to the storage/forage observation so the test
-  outcome is visible where the lot is.
+- Add `testedRfv` to `SaleableLotObservation` and to the `v6.forage.lots` row
+  in `observe.ts` (read from `lot.storageQuality`/inventory `testedRfv`), and
+  keep the last resolved test on the lot instead of only pruning it.
+- Compute the hay saleableLots quote through `spotQuoteForLot` (it already
+  applies the lot book-value cap) or publish `spotQuoteCentsPerUnit` as the
+  authoritative quote for hay rows.
+- Raise `PERSONA_CRITICAL_OPPORTUNITY_SLOTS` in `observe.ts`, or order critical
+  ids by relevance so `sell_forage_byproduct` is not always beaten by `sell_cull`.
+- In `observe-views.ts` `saleableLots`, slice by descending value (or keep one
+  row per `enablingTool`) rather than pure `byId` order.
 
-Evidence: source-verified (`observe.ts`, `observe-views-slices.ts`, `profit-opportunities.ts`,
-`registry-work-order-forage.ts`).

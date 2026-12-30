@@ -1,0 +1,100 @@
+{
+  "seed": "1",
+  "chunking": {
+    "chunkCells": 8,
+    "dirtyChunks": [
+      0,
+      2,
+      4
+    ],
+    "sortedAscending": true,
+    "complete": true,
+    "reverseDirection": [
+      0,
+      2,
+      4
+    ],
+    "lengthMismatchError": "prev/curr length mismatch"
+  },
+  "delta": {
+    "kind": "grid-delta-v1",
+    "dirtyChunksSortedOnEncode": [
+      0,
+      2,
+      4
+    ],
+    "payloadBytes": 96,
+    "checksum": "c56c0925",
+    "checksumV2": "972ab801",
+    "deterministicForSameInput": true,
+    "decodeBitIdentical": true,
+    "rejects": {
+      "unsortedChunkIds": "delta chunk ids must be sorted ascending",
+      "tamperedChecksumV2": "delta checksumV2 mismatch",
+      "missingChecksumV2": "delta checksumV2 is required",
+      "badPayloadLength": "delta payload length does not match its chunks"
+    }
+  },
+  "liveFieldDelta": {
+    "kind": "grid-chunk-delta-v1",
+    "layer": "moistureMm",
+    "gridChunks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51
+    ],
+    "totalChunks": 52,
+    "chunkLensAligned": true,
+    "decodeMatchesLiveLayer": true,
+    "layersEncodable": 18
+  }
+}

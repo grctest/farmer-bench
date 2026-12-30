@@ -85,6 +85,7 @@ export const WORK_ORDER_OPERATIONS = [
   'haul',
   'transport_machine',
   'construct',
+  'repair_tile',
   'custom_hire',
   'winterise_irrigation',
   'verify_field',

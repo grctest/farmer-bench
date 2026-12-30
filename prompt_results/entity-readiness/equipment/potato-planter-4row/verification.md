@@ -1,53 +1,89 @@
-# Verification — The potato planter (4-row) (`potato_planter_4row`)
+# Verification ledger — potato planter (4-row)
 
-## Scope and method
+Re-verified on 2026-12-29 against the current `src/` and `lat.md/` tree.
+**No runtime probe was run**; every row is `source-verified` only.
 
-Source-first audit of the current codebase at `/workspace/farmer-bench`. Design docs read first (non-test Markdown directly under `lat.md/`, plus `README.md` and `CHANGELOG.md`), with `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` treated as the implementation map. `plans/` and `deferred/` were not used to establish status. Reality was then re-derived from `TOOL_REGISTRY` → visibility/availability → dispatch → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants, following every named symbol in prompt section 4 and searching for live callers of every helper.
+## Method
 
-## Evidence classes used
+- `rg`/direct reads of each cited file and symbol in the current tree.
+- Verified each prompt-named anchor exists in the named file and is reachable by a
+  live caller (or is intentionally module-internal and called on the tick).
+- Names that are module-internal helpers were checked for a live caller rather
+  than for an `export` keyword.
 
-| Class | Used for |
-|---|---|
-| **source-verified** | All findings and stage verdicts; derived by reading current source/docs in this session. |
-| **committed-artifact** | `tests/unit/entity-readiness/equipment-potato-planter-4row.test.ts` (fix IDs PP4-01..13, seed literal `pp4-acceptance`), `catalog/data/equipment.json`, `catalog/data/crops/potato.json`. Dated evidence only, not proof of current runtime behavior. |
-| **runtime-probed** | **None.** No dispatcher probe, seed run, test or CI command was executed. |
-| **historical** | Prior report in this folder (read as a lead only) and prompt "post-remediation" notes. |
+## Anchor check
 
-## Inspected sources (non-exhaustive, by area)
+| Anchor | File present | Symbol present | Live caller / note |
+|---|---|---|---|
+| `catalog/equipment.ts#parseEquipmentCatalog` | yes | yes | catalog loaders |
+| `catalog/equipment.ts#EQUIPMENT_OPERATIONS` | yes | yes | includes `plant` |
+| `tools/registry/machinery.ts#machineryToolEntries` | yes | yes | registry |
+| `engine/equipment-acquisition.ts#buyMachine` | yes | yes | `buy_machine` handler |
+| `engine/equipment-acquisition.ts#leaseMachineCostCents` | yes | yes | `lease_machine` handler |
+| `engine/machinery.ts#checkMachineConfigure` | yes | yes | `configure_machine`, verdict |
+| `engine/machinery.ts#headerCoversCrop` | yes | yes | planter crop-scope verdict |
+| `engine/machinery.ts#applyMachineWear` | yes | yes | Night wear pass |
+| `engine/machinery.ts#weatherWearMultiplier` | yes | yes | wear pass |
+| `engine/machinery.ts#breakdownHazard` | yes | yes | breakdown roll |
+| `engine/machinery.ts#machineWorkRateFactor` | yes | yes | dispatch `productiveHours` |
+| `engine/machinery.ts#machineGrounded` | yes | yes | verdict, observe |
+| `engine/machinery.ts#machineFuelBurnL` | yes | yes | fuel draw |
+| `engine/machinery.ts#machineHoursUntilService` | yes | yes | service clocks |
+| `engine/machinery.ts#repairDowntimeDays` | yes | yes | repair quote |
+| `engine/machinery.ts#repairQuoteCents` | yes | yes | repair quote |
+| `tools/registry/machinery-repair.ts#repairToolEntries` | yes | yes | `repair_machine` |
+| `engine/machinery.ts#resaleValueAtCondition` | yes | yes | NAV / resale |
+| `engine/machinery.ts#auctionRealisedGrossCents` | yes | yes | auction settles |
+| `engine/machinery.ts#coldStartFailureRisk` | yes | yes | cold gate / exposure |
+| `engine/machinery.ts#machineColdExposureLossPct` | yes | yes | Night exposure |
+| `engine/machinery-system.ts#applyMachineLayUp` | yes | yes | called on Night (internal, not exported — intended) |
+| `engine/machinery-system.ts#createMachinerySystem` | yes | yes | tick system |
+| `engine/machinery-system.ts#runScheduledMaintenance` | yes | yes | called on Night (internal — intended) |
+| `engine/machinery-system.ts#applyCalibrationConsequences` | yes | yes | called every tick (internal — intended) |
+| `engine/machinery-system.ts#applyMachineOdometer` | yes | yes | called every phase (internal — intended) |
+| `engine/calibration.ts#CALIBRATION_KINDS` | yes | yes | includes `planter` |
+| `engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` | yes | yes | `planter: 365` |
+| `engine/calibration.ts#planterSeedErrorPct` | yes | yes | completion + notice |
+| `engine/crop-completion.ts#applyCropWorkOrderCompletion` | yes | yes | stand settlement |
+| `engine/crop-operations.ts#applyFieldOperationCompletion` | yes | yes | completion seam |
+| `engine/crop-quality.ts#potatoBlightQuality` | yes | yes | potato grade |
+| `tools/registry/machinery-configure.ts#configureMachineToolEntry` | yes | yes | `configure_machine` |
+| `tools/registry.ts#exportToolSchemas` | yes | yes | provider schema export |
+| `engine/observe.ts#buildObservation` | yes | yes | observation |
+| `engine/tick.ts#runTick` | yes | yes | tick loop |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | balanced ledger |
+| `engine/scoring.ts#scoreFarmRun` | yes | yes | NAV |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | post-invoke + tick |
+| `engine/machinery.ts#COLD_START_UPSET_PCT` | yes | yes | `0.25` |
+| `engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | yes | `4` |
+| `tools/registry/machinery-logistics.ts#lay_up_machine` | yes | yes | tool name (entry is `layUpToolEntry`) |
+| `engine/crop-zones.ts#zoneStandPlanterParity` | yes | yes | **1 occurrence, declaration only — no caller (F-03)** |
+| `tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | admits `recommendationId` |
+| `engine/machinery-system.ts#applyMachineOdometer` | yes | yes | called every phase (internal — intended) |
 
-**Design docs.** `lat.md/machinery-labor.md`, `scheduler.md`, `crops.md`, `crop-operations.md`, `catalog-domains.md`, `nutrient-herd-detail.md`, `land-water.md`, `weather.md`, `finance.md`, `events-markets.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, root `README.md`, `CHANGELOG.md`. (Other `lat.md/*.md` files were listed but not material to this machine.)
+## Additional spot checks
 
-**Catalog.** `catalog/equipment.ts#parseEquipmentCatalog`, `#EQUIPMENT_OPERATIONS`, `#MachineSchema`, `#assertOperationCoverage`; `catalog/data/equipment.json` (entry 837–861, `starting_fleet` 1001–1063); `catalog/data/crops/potato.json`; `catalog/seed-populations.ts#seedRateSeedsPerAcre`, `#seedPopulationForCrop`, `#assertSeedPopulations`.
+- `src/farmbench/catalog/data/equipment.json`: one `potato_planter_4row` row;
+  `potato_harvester_2row` is the only other potato-scoped machine.
+- `src/farmbench/catalog/data/crops/potato.json`: `seed_rates` 2200 lb/ac,
+  `typical_final_stand_fraction: null`, `nitrogen_reference_lb_ac: 200`.
+- `src/farmbench/catalog/data/products/seed.json`: `seed-potato` at 28 c/lb.
+- `MACHINE_BREAKDOWN`: 2 occurrences, both inside `observe-alerts.ts`; no producer
+  (`rg -l` confirms it appears in that file only) — F-04.
+- `zoneStandPlanterParity`: 1 occurrence total, in `crop-zones.ts` — F-03.
+- `lease_machine` machine object: no `calibrationDays` property; `buy_machine` writes
+  `calibrationDays` via `deliveredCalibrationDays`/`kitCalibrationDays` — F-01.
+- `scheduler/index.ts#conditionScalingAttachment`: predicate is
+  `order.operation === 'till' || order.operation === 'weed'` — F-02.
 
-**Acquisition / registry.** `tools/registry/machinery.ts#machineryToolEntries`, `#buy_machine`, `#sell_machine`, `#lease_machine`, `#latePlantingWindowVerdict`, `#deliveredCalibrationDays`, `#duplicateEquipmentAcquisition`; `engine/equipment-acquisition.ts#buyMachine`, `#sellMachine`, `#leaseMachineCostCents`, `#machineTierAllowedFor`; `tools/registry.ts#TOOL_BY_NAME`, `#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`; `tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS`.
+## lat.md references read
 
-**Engine machinery.** `engine/machinery.ts#weatherWearMultiplier`, `#terrainFuelUplift`, `#applyMachineWear`, `#breakdownHazard`, `#machineBreakdownProbability`, `#machineWorkRateFactor`, `#resaleValueAtCondition`, `#realisticResaleValueCents`, `#withRecomputedResale`, `#machineGrounded`, `#machineLaidUpForYear`, `#machineServiceOverdue`, `#machineHoursUntilService`, `#machineMaintenanceCostCents`, `#checkMachineConfigure`, `#headerCoversCrop`, `#repairPartsDelayDays`, `#repairDowntimeDays`, `#repairQuoteCents`, `#machineRepairQuote`, `#dieselQuoteCentsPerL`, `#machineFuelBurnL`, `#fuelBurnAgainstReserve`, `#refuelTank`, `#coldStartFailureRisk`, `#COLD_START_UPSET_PCT`, `#COLD_WEAR_MULTIPLIER`, `#machineColdExposureLossPct`, `#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`, `#auctionRealisedGrossCents`, `#auctionSettlement`, `#machineBookValueCents`.
+`machinery-labor.md`, `scheduler.md`, `crops.md`, `crop-operations.md`,
+`catalog-domains.md`, `nutrient-herd-detail.md`, `land-water.md`, `weather.md`,
+`finance.md`, `events-markets.md`, `tool-catalog.md`, `tool-domains.md`,
+`tool-plumbing.md`, `tools.md`, plus root `README.md` and `CHANGELOG.md`.
 
-**Night system.** `engine/machinery-system.ts#createMachinerySystem`, `#workWeatherContext`, `#applyCalibrationConsequences`, `#completeReadyRepairs`, `#deliverDueFuel`, `#applyDeliveryNotices`, `#applyMachineOdometer`, `#runScheduledMaintenance`, `#applyMachineLayUp`, `#applyMachineColdExposure`, `#MACHINE_LAY_UP_COST_CENTS`, `#publishCalibrationReadinessAdvisories`.
+## Not performed
 
-**Work orders / scheduler / crops.** `engine/scheduler/machine-capability.ts#machineCapabilityVerdict`; `engine/scheduler/work-orders.ts#activateWorkOrder`, `#coverageGridForOrder`, `#commitZone`; `engine/scheduler/index.ts#runScheduler`, `#postWorkOrderCosts`, zone-commit call sites (1167, 2661, 2689); `tools/registry-work-orders.ts#createOperationWorkOrder`; `tools/registry-work-order-planting.ts`; `tools/registry-work-order-activation.ts#activateOperationWorkOrder`; `engine/crop-completion.ts#applyPlantCompletion`, `#applyCropWorkOrderCompletion`; `engine/crop-zone-commit.ts#applyZoneDECommit`; `engine/crop-zones.ts#zoneStandPlanterParity`; `engine/calibration.ts#planterSeedErrorPct`, `#calibrationOverdue`, `#CALIBRATION_INTERVAL_DAYS`; `engine/crop-quality.ts#potatoBlightQuality`, `#potatoExcessNitrogenGradeFactor`; `engine/input-market.ts#requireSeedInventoryForPlantOrder`, `#consumeSeedInventoryForPlantOrder`; `engine/fuel-pricing.ts#fuelBulkDiscountRate`, `#DIESEL_PRICE_CENTS_PER_L`, `#FUEL_DELIVERY_FEE_CENTS_PER_L`.
-
-**Repair / logistics / auction.** `tools/registry/machinery-repair.ts#repairToolEntries`; `tools/registry/machinery-logistics.ts#calibrateToolEntry`, `#layUpToolEntry`, `#unLayUpToolEntry`, `#drawMachineFromLayUp`, `#refuel`; `tools/registry/machinery-auction.ts#list_machine_auction`, `#settle_machine_auction`, `#relist_machine_auction`.
-
-**Observation / settlement / guards.** `engine/observe.ts#buildObservation`, `#FieldObservation`; `engine/observe-alerts.ts#fieldDecisionProjection`; `tools/registry/observability.ts#get_nutrient_status`; `runner/dispatcher.ts#invokeToolCore`; `runner/tool-validation.ts#validateToolArgs`; `engine/state/invariants.ts#assertStateInvariants`; `engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`; `engine/scoring.ts#scoreFarmRun`; `engine/tick.ts#runTick`.
-
-## Probes / commands explicitly not run
-
-- No `bun test`, `npm test`, `bun run reference:*`, CI, `tsc`, or lint command.
-- No fixed-seed dispatcher probe (operator forbade runtime probes; stage 12 remains Not verifiable).
-- No live model provider / LLM API invocation.
-- No source, test, catalog, config or `lat.md/` file was modified by this audit.
-
-## Verification of the required symbol list (section 4)
-
-Every symbol named in prompt section 4 was located and read. Live callers were confirmed for: `parseEquipmentCatalog`, `EQUIPMENT_OPERATIONS`, `machineryToolEntries`, `buyMachine`, `leaseMachineCostCents`, `checkMachineConfigure`, `headerCoversCrop`, `applyMachineWear`, `weatherWearMultiplier`, `breakdownHazard`, `machineWorkRateFactor`, `machineGrounded`, `machineFuelBurnL`, `machineHoursUntilService`, `repairDowntimeDays`, `repairQuoteCents`, `repairToolEntries`, `resaleValueAtCondition`, `auctionRealisedGrossCents`, `coldStartFailureRisk`, `machineColdExposureLossPct`, `applyMachineLayUp`, `createMachinerySystem`, `runScheduledMaintenance`, `applyCalibrationConsequences`, `CALIBRATION_KINDS`, `CALIBRATION_INTERVAL_DAYS`, `planterSeedErrorPct`, `applyCropWorkOrderCompletion`, `applyFieldOperationCompletion`, `potatoBlightQuality`, `configureMachineToolEntry`, `exportToolSchemas`, `buildObservation`, `runTick`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`, `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`, `lay_up_machine`, `fallbackArgKeysFor`, and `zoneStandPlanterParity`.
-
-**Exception:** `zoneStandPlanterParity` is exported but has no production caller (single match in `src/` — its own definition). That is recorded inside finding PP4-ZONE-CAL; its absence does not itself block the loop, but it means the advertised parity authority is not live.
-
-## Limits
-
-- A source-only audit can establish a defect, a dead branch, a schema drift or an impossibility such as a 28-day lead pushing a new order past the potato final-planting day. It **cannot** establish that a dispatcher path succeeds, that a 365-day run is profitable, or that a guard behaves identically under a real seed. No such claim is made here.
-- Committed regression tests are treated as dated evidence of intent; they do not prove today's source still behaves identically, and one of them (`standFor`) exercises only the whole-field plant path, not the default zoned path.
-- The `automatic = true` lay-up finding and the zoned-calibration finding are static conclusions; their economic magnitude per seed was not measured.
-
-Back to [index](README.md).
+- No `bun test`, no full check chain, no live provider, no fixed-seed dispatcher
+  probe. No source, test, catalog, config or `lat.md/` file was modified.

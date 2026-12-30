@@ -1,42 +1,73 @@
-# Stage 6: Condition decay and service
+# 6. Condition decay and service
 
-**Stage verdict: Fully functional** (mechanics) with an economic Medium finding — evidence class **source-verified** (no runtime probe was performed).
+## Scope
 
-Condition wears by one point per executed Night, a worn-out asset stops executing, and `service_automation` restores it to 100 at a pro-rated price. The earlier "condition never decays" finding is resolved. The open issue is that annual maintenance and pro-rated repair are charged from the same profile, so continuous use costs far more than the published 180,000¢/yr.
+Condition wear per executed Night, worn-out stop, pro-rated service pricing,
+the service-due threshold and the alert path.
+
+## Source trace
+
+- `useAutomationAsset(state, assetId)` in `automation-assets.ts`: returns
+  `undefined` if the asset is missing or `conditionPct <= 0`; otherwise writes
+  `conditionPct - 1` and returns the updated asset. `executeAutomationAsset`
+  calls it once per asset per Night, only when `didWork` is true.
+- `assetsForRuleKind` / `assetForRule` filter `conditionPct > 0`, so a worn-out
+  (0%) asset is never returned to `runNightAutomations`. The rule then falls
+  into the advisory branch with the worn-out message `service it with
+  service_automation`.
+- `serviceAutomationAsset(state, assetId, clock)` (`automation-assets.ts`):
+  - missing asset → `UNKNOWN_ID`; already at 100 → `NO_REPAIR_NEEDED` (tool maps
+    to `PRECONDITION_FAILED` with `reason: NO_REPAIR_NEEDED`);
+  - cost = `automationRepairCostCents(profile, condition)` =
+    `round(annualMaintenanceCents × (100 − condition) / 100)`, i.e. 180,000¢ for a
+    0→100 restoration of an `auto_feeder`; 90→100 costs 162,000¢;
+  - requires cash, posts debit `equipment` / credit `cash`, sets condition to
+    100.
+- `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10` is used by
+  `automationServiceObservation` (sets `serviceDue`, `wornOut`,
+  `serviceCostCents`, `enablingTool: 'service_automation'`, `serviceDueDay`)
+  and `automationAssetConditionAlerts` (`AUTOMATION_SERVICE_DUE` /
+  `AUTOMATION_ASSET_WORN_OUT`).
+
+## Finding AF-M2 (High) — wear-cycle service re-billing
+
+The mapping "1 condition point per working Night" plus "restore 100 points for
+one annual fee" means a continuously working `auto_feeder` (365 Nights/year)
+accumulates 365 condition points of wear, which is 3.65 full 180,000¢ repair
+cycles = **~657,000¢/yr** in repairs (servicing at the 10% threshold costs
+4 × 162,000 = 648,000¢ and leaves 60% condition). That is charged in addition to
+the 180,000¢/yr `chargeAutomationAnnualMaintenance` bill, so the realised
+upkeep is ~828,000–837,000¢/yr — roughly 4.6× the 180,000¢/yr profile figure
+the audit brief uses. See [findings-and-fixes.md](findings-and-fixes.md#af-m2).
+
+## Finding AF-L1 (Low) — repair posted to the capital ledger account
+
+The repair debit goes to `equipment` while the annual maintenance debit goes to
+`utilities`. `computeNav` does not read the ledger `equipment` balance (it
+re-values automation from `conditionPct`), so score NAV is unaffected, but the
+ledger balance sheet (`balanceSheetCents`) carries the service costs and the
+unrecovered purchase basis after a sale as a residual equipment asset.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Evidence | Anchor |
 |---|---|---|
-| Exposed | PASS | `service_automation` (order 77, phase M/A/E) and `get_automation_status` expose service, condition and due state. |
-| Reachable | PASS | `serviceAutomationAsset` needs an installed id and condition < 100; cash must cover the pro-rated cost. |
-| Executed | PASS | `useAutomationAsset` decrements condition by 1; `serviceAutomationAsset` sets it to 100 and posts the repair ledger pair. |
-| Effective | PASS | `assetsForRuleKind` filters `conditionPct > 0`, so a worn asset is invisible to `assetForRule` and stops executing until serviced. |
-| Observable and recoverable | PASS | `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10` drives `automationServiceObservation`, `automationAssetConditionAlerts` and asset-level `enablingTool: 'service_automation'`; the worn-out alert names the tool (resolved finding). |
-| Settled and durable | PASS | Condition is part of persisted asset state and validated 0–100 by `assertLeverageState`; repair debits `equipment`, credits `cash` and recomputes cash from the ledger. |
-| Repeatable and economical | PARTIAL | Wear repeats every Night; upkeep economics are negative (below and stage 12). |
+| One condition point per executed Night | source-verified | `automation-assets.ts#useAutomationAsset`; `automation.ts#executeAutomationAsset` |
+| Worn-out asset cannot execute until serviced | source-verified | `automation-assets.ts#assetsForRuleKind`; `automation.ts` advisory branch |
+| Service restores 100 at pro-rated annual fee (180,000¢ at 0%) | source-verified | `automation-assets.ts#serviceAutomationAsset`; `automation-profiles.ts#automationRepairCostCents` |
+| 10% service-due threshold drives an alert naming `service_automation` | source-verified | `automation-assets.ts#AUTOMATION_SERVICE_DUE_CONDITION_PCT`, `#automationAssetConditionAlerts` |
+| Worn-out asset stops executing in the same Night | source-verified | `useAutomationAsset` + filtered `assetForRule` |
+| Full-year repair cost is ~3.65 annual fees (AF-M2) | source-derived arithmetic | 1 point/Night × 365; `automationRepairCostCents` |
 
-## Trace
+## Judgement
 
-- `src/farmbench/engine/automation-assets.ts#useAutomationAsset` (247–270): returns `undefined` when no assets or `conditionPct <= 0`; otherwise copies the list and writes `conditionPct - 1`. Called only when `didWork` (`automation.ts` lines 257–260), once per asset per Night (`wornAssets`).
-- `src/farmbench/engine/automation-assets.ts#serviceAutomationAsset` (499–549): `UNKNOWN_ID`; `NO_REPAIR_NEEDED` at clamped 100; price `automationRepairCostCents(profile, condition)`; `INSUFFICIENT_FUNDS` gate; ledger debit `equipment` / credit `cash` only when cost > 0; condition set to 100.
-- `src/farmbench/engine/automation-profiles.ts#automationRepairCostCents` (170–180): `round(annualMaintenanceCents × (100 − condition) / 100)`. One wear point is therefore exactly 1,800¢.
-- `src/farmbench/engine/automation-assets.ts#AUTOMATION_SERVICE_DUE_CONDITION_PCT` (622) = 10.
-- `#automationServiceObservation` (647–689): per-asset `serviceDue`, `wornOut`, `serviceCostCents`, `enablingTool: 'service_automation'`, optimistic `serviceDueDay = day + max(0, condition − 10)`; aggregate due/worn counts and the cheapest due cost.
-- `#automationAssetConditionAlerts` (766–793): `AUTOMATION_ASSET_WORN_OUT` / `AUTOMATION_SERVICE_DUE` with unique dated ids and the resolving tool.
-- `src/farmbench/engine/automation-assets.ts#chargeAutomationAnnualMaintenance` (435–493): on day 1 only, charges every asset whose `lastMaintenanceYearIndex` differs from the current year, stamps the year and emits `AUTOMATION_MAINTENANCE`. This is a second, separate charge from repair.
-- `src/farmbench/engine/automation.ts#chargeAutomationLabourNight` (271–314): every Night, charges `hoursStillRequiredPerDay × DIRECT_LABOUR_CENTS_PER_HOUR` (0.5 h × 1,800¢ = 900¢/Night for one feeder) regardless of whether the asset is bound, powered or worn.
+**Partially functional.** The decay/stop/service loop is live and the alert is
+specific, but the economic model re-bills the annual fee each ~100 operating
+nights while also charging the annual fee at the year boundary (AF-M2). The
+service path also misclassifies the repair debit (AF-L1).
 
-## Entity-specific checks from the prompt
+## Validation status
 
-- `useAutomationAsset` decrements by 1 per executed Night and returns undefined when worn out: yes.
-- `serviceAutomationAsset` restores to 100: yes. The prompt's "at 180,000¢" is only true at condition 0; the price is pro-rated (e.g. 162,000¢ at condition 10, 1,800¢ at condition 99). This is a prompt-premise correction, not a defect.
-- `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10` drives an alert: yes.
-- Worn-out asset stops executing until serviced: yes, through `assetsForRuleKind`/`assetForRule`.
-
-## Findings
-
-- **AF-M2 (Medium)** — dual upkeep. The profile's `annualMaintenanceCents` is charged annually *and* is the basis of pro-rated repairs. At continuous nightly use (365 wear points) the repair line is 657,000¢/yr on top of 180,000¢ maintenance: 4.65× the published annual figure, before the 328,500¢ labour upkeep. The checked-in `automation-maintenance` test confirms the pro-rated repair is intended, so this is an economic-surface/documentation inconsistency rather than a math error; the readiness question is whether the published profile is an honest operating-cost authority.
-- **AF-L8 (Low)** — the annual maintenance and labour upkeep post unconditionally (cash may go negative), unlike repairs which are cash-gated, and no pre-charge alert exists before day 1.
-
-Back to the [pack index](README.md).
+- Evidence class: `source-verified` (+ source-derived arithmetic)
+- Runtime probe: not performed
+- Stage verdict: functional mechanics; High pricing defect (AF-M2)

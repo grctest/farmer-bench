@@ -1,135 +1,232 @@
-# Findings and fixes — bin-and-silo steward farmer
+# Findings and fixes
 
-All findings are **source-verified** against current code. No runtime dispatcher probe was performed, so no finding is `runtime-probed`. Severity per prompt §6: Critical = core-loop blocker / state corruption / harness crash / money mint; High = advertised capability dead / materially misleading / economically exploitable / major compliance gap; Medium = partial mechanic / hidden state / material agent friction; Low = localized schema/document/helper drift.
+Re-derived source-first on 2026-12-29 for
+`prompts/scenario-prompts/42-bin-silo-steward-farmer.md`. All findings are
+`source-verified`; no runtime probe was run.
 
-## C-42-1 — Critical: provider-facing `manage_storage` schema cannot name the bin, lot, or airflow
-
-**Claim label:** source-verified (current source + a static inspection of `exportToolSchemas()`; **not** a runtime dispatcher probe).
-
-**Evidence.**
-- `src/farmbench/tools/registry.ts#exportToolSchemas` emits each tool's `inputSchema`; `src/farmbench/providers/prompt.ts#providerToolsForSession` sends that exact schema to providers.
-- `src/farmbench/tools/registry.ts#mutationToolArgKeys` keeps only generated keys whose words appear in the tool description/name/action. The `manage_storage` description (`storage.ts:2352-2353`) mentions "estimate grain drying and storage … standby observer" — no `structure`, `lot`, `aerate`, `baited`, or `move`.
-- Static inspection of `exportToolSchemas()` for `manage_storage` returned properties:
-  `action, availableHours, bin_id, crop, cropLoadPct, crop_id, crops, crustedGrain, dryingTempC, extraStorageKg, grainKg, grainLotId, grainTemperatureC, neighbouringCrop, payForSandbags, standbyObserver, storageBookedLb, troughSpaces, verb, worker_id, dry_run`.
-  **Missing:** `structureId`/`structure_id`, `lotId`/`lot_id`, `airflowHours`, `baited`, `toStructureId`, `destinationStructureId`.
-- Handlers read exactly the missing keys: `prepBin` reads `stringArg(input,'structureId')` and `input['baited']` (`storage.ts:827,895-902`); `aerateStorage` reads `stringArg(input,'lotId')` and `numberArg(input,'airflowHours',24)` (`storage.ts:1715-1717`); `moveStorageLot` reads `structureId||toStructureId||destinationStructureId` and `lotId` (`storage.ts:1874-1878`).
-- `normalizeToolArgKeys` only mirrors snake↔camel of the same base; `bin_id`→`binId` and `grainLotId` have no alias to `structureId`/`lotId` (`registry-types.ts#TOOL_ARG_ALIASES`, `#normalizeToolArgKeys`). `stringArg` reads a single key, not a semantic alias (`registry-types.ts#stringArg`).
-- Native raw-key callers still work: `src/farmbench/runner/scripted-day-loop.ts:526` calls `manage_storage` with `{action:'dry_batch', lotId, targetMoisturePct}`, and dispatcher validation uses the broad domain-wide `validationSchemaFor` that includes `ALL_TOOL_ARG_KEYS`. So this is a **public/provider-surface blocker**, not an engine blocker.
-
-**Impact.** The persona's three core actions — `prep_bin`, `aerate`, `move` — cannot be expressed by a provider-driven agent through the advertised schemas. This is a core-loop blocker for the audited strategy.
-
-**Exact fix.**
-- In `src/farmbench/tools/registry.ts#mutationToolArgKeys`, keep any key in `handlerArgSurfaceFor(name)` (non-strict surface) for mutation tools, so recorded handler keys are never dropped by the description-word filter. Alternatively, give `manage_storage` a hand-written `inputSchema` in `src/farmbench/tools/registry/storage.ts#storageToolEntries` with typed `action`, `structureId`/`structure_id`, `lotId`/`lot_id`, `airflowHours` (number, >0, ≤24), `baited` (boolean), `toStructureId`/`destinationStructureId`, `targetMoisturePct`, and `dry_run`; then `withDeclaredRequiredArgs` keeps it verbatim.
-- Add the semantic aliases `binId`/`bin_id` → `structureId` and `grainLotId` → `lotId` to `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES` **only if** intended (prefer exposing the real handler keys over inventing aliases).
-- Regenerate `src/farmbench/tools/input-schema-fallbacks.json` and any tool manifest in the same change so the JSON artifact and the TS-derived provider schema agree (the JSON already lists the full `manage_storage` key set; the TS-derived provider schema does not — a drift).
-- Bump `TOOL_SCHEMA_VERSION` per `src/farmbench/tools/registry.ts#TOOL_SCHEMA_VERSION`.
-
-**Positive regression scenario.** With seed 3, standard ruleset, 365-day horizon: `exportToolSchemas()` for `manage_storage` includes `structureId`, `lotId`, `airflowHours`, `baited`; a provider-style call `{action:'prep_bin', structureId:'grain_bin_hopper'}` returns `OK` with a 2,500c `storage`/`cash` posting; `{action:'aerate', lotId:<wet lot>, airflowHours:24}` returns `OK` with reduced moisture and a fan ledger post.
-
-**Negative regression scenario.** Unknown keys (`priceCents`, `moisturePct` claim, `airTemperatureC`) remain rejected/echoed as ignored; a `manage_storage` call without a valid `structureId`/`lotId` still returns `VALIDATION_ERROR`; the duplicate-name construction guard still throws on a second `manage_storage` registration.
+| Id | Severity | Finding | Fix | Evidence |
+|---|---|---|---|---|
+| F-01 | High | Pest-contamination buyer gate enforced on haul only | Route `storagePestBuyerGate` through every sale outlet | source-verified |
+| F-02 | Critical | Storage-assignment invariant rejects pounds oilseed lots and wet lb clocks | Exempt oilseed weight lots / test-weight basis in invariant | source-verified |
+| F-03 | Medium | `prep_bin` idempotency keys on year only — no in-year re-prep or bait upgrade | Key idempotency on full year+day and allow re-prep when stale or `baited` changes | source-verified |
+| F-04 | Medium | `binPrepStampMatchesYear` discards 180-day freshness at the year boundary (M-42-3 residue) | Compare absolute run-day elapsed only | source-verified |
+| F-05 | Medium | `manage_storage action=move` capacity math is unit-blind for lb oilseed | Convert with `oilseedLbPerBushel` as `store_grain` does | source-verified |
+| F-06 | Low | `get_bin_safety_status` uses raw weather + air-temperature grain fallback | Use `weatherForRead` and the provisional warm-grain assumption | source-verified |
+| F-07 | Medium | Wet non-malting/feed barley is shrunk twice in one Night | Exclude storability-bearing grain from one of the two shrink passes | source-verified |
 
 ---
 
-## H-42-2 — High: `manage_storage` advertised description and prompt cheat-sheet omit the conditioning actions
+## F-01 — High — Pest-contamination gate is wired to hauling only
 
-**Claim label:** source-verified.
+**Where.** `src/farmbench/engine/storage-logistics.ts#storagePestBuyerGate`
+(defined ~L778) has exactly one caller: `src/farmbench/engine/crop-haul.ts`
+(L542, `applyHaulWorkOrder`). No reference exists in
+`src/farmbench/tools/registry/markets-tool-sell-spot.ts`,
+`src/farmbench/tools/registry/logistics.ts` (`settle_elevator`),
+`src/farmbench/engine/direct-channels.ts`, or
+`src/farmbench/engine/market-system.ts#settleLimitOrdersNight`.
 
-**Evidence.** `storage.ts:2352-2353` describes `manage_storage` only as estimating drying, reporting crop profiles, and assigning a bin-entry standby observer. The dispatch table (`storage.ts:2354-2404`) actually supports `prep_bin`, `bait`, `bin_prep_status`, `enter_bin`, `dry_batch`/`dry`, `aerate`, `assign_bin_observer`, `hold_flowers`, `protect_clamp`, `refuel_dryer`, `move`, and `estimate`. The prompt cheat-sheet `src/farmbench/providers/prompt.ts#CORE_TOOL_ARGUMENTS` has `store_grain: ['lotId','structureId']` but no `manage_storage` entry; the only storage guidance (`prompt.ts:659`) says "check manage_storage status … before aerating" without an action or argument name. Generated provider schemas carry no `action` enum (only `type: string`), so the agent has no discoverable list of actions.
+**Impact.** A lot stamped `pestContaminated` by
+`storage-logistics.ts#advanceStoragePestsNight` sells cleanly through
+`sell_spot`, `sell_direct`, `settle_elevator` and resting limit orders. The
+documented contract ("refuses a contaminated lot at sale or haul") and the paid
+`bait` recovery both lose their bite: only hauling forces the recovery.
 
-**Impact.** Advertised capability is dead for this persona: even a schema that admitted `structureId` would not tell the agent that `prep_bin`/`aerate`/`move` exist. Materially misleading about what the tool does.
+**Fix.** Move the pest check into the shared sale gate
+(`src/farmbench/engine/market-sale-paths.ts` — the same place
+`settledLotPriceCents` builds its verdict) or into the shared
+`lotSettlementGuard` in `src/farmbench/tools/settlement-guard.ts`, and remove
+the haul-only duplicate. Every outlet that calls `settledLotPriceCents`/
+`lotSettlementGuard` then refuses with `PEST_CONTAMINATED_LOT` and
+`enablingTool: 'manage_storage'`.
 
-**Exact fix.**
-- Rewrite the `manage_storage` description in `src/farmbench/tools/registry/storage.ts#storageToolEntries` to enumerate the actions with their arguments, e.g. `Actions: prep_bin (structureId, baited), bin_prep_status (structureId), aerate (lotId, airflowHours), move (lotId, structureId), bait (structureId), dry_batch (lotId, targetMoisturePct), enter_bin, assign_bin_observer, protect_clamp, refuel_dryer, estimate`.
-- Add a generated `action` enum to the provider schema for tools whose description lists `Actions:` (extend `src/farmbench/tools/registry.ts#mutationToolArgKeys`/`canonicalizeProviderSchema`), derived from the same action list so it cannot drift.
-- Add `manage_storage: ['action','structureId','lotId','airflowHours','baited']` to `src/farmbench/providers/prompt.ts#CORE_TOOL_ARGUMENTS`.
+**Regression scenarios.**
 
-**Positive regression scenario.** Provider prompt/schema for `manage_storage` lists `prep_bin`, `aerate`, `move` as selectable actions with their arguments; an agent following only the advertised surface can complete a prep→aerate→move cycle.
-
-**Negative regression scenario.** An unsupported action string still returns `estimateStorage` fallback / `VALIDATION_ERROR` rather than reaching a handler; the action enum cannot include a tool name not in the dispatch table.
-
----
-
-## M-42-3 — Medium: `prepBin` refuses to renew a stale same-year prep
-
-**Claim label:** source-verified.
-
-**Evidence.** `src/farmbench/tools/registry/storage.ts#prepBin:851-874` short-circuits when `lastBinPrepYearIndex === state.clock.yearIndex && lastBinPrepDay !== undefined`, returning `alreadyPrepped:true`, `costCents:0`, `ownerHours:0` — with no freshness check. `binPrepStampMatchesYear` (`src/farmbench/engine/storage-logistics.ts#binPrepStampMatchesYear`) requires elapsed ≤ `BIN_PREP_FRESH_DAYS = 180` and the same year; `binPrepSpoilageMultiplier` therefore returns the unprepped multiplier for a prep older than 180 days. `binPrepStatus` reports `stampMatchesYear:false` truthfully, but the agent has no recovery action. The empty-bin fraction *is* now enforced at Night: `createMarketSystem` passes `binQuantities` into `binPrepSpoilageMultiplier` (`market-system.ts:622-629`), resolving the older "one tool path only" half of M-42-3.
-
-**Impact.** Hidden state and material agent friction: a spring-prepped bin filled in late autumn silently loses the prep benefit and cannot be re-prepped in that year.
-
-**Exact fix.** In `src/farmbench/tools/registry/storage.ts#prepBin`, change the already-prepped guard to `if (binPrepStampMatchesYear(structure, state.clock))` so a stale or future-dated stamp falls through to the normal paid re-prep path (still gated by the empty-bin threshold, cash and owner hours). Keep `bin_prep_status` reporting `stampMatchesYear` so the agent can see expiry. Optionally emit a `BIN_PREP_EXPIRED` alert from `storage.ts#binPrepStatus`.
-
-**Positive regression scenario.** Prep a bin on day 40, advance to day 250 (elapsed 210 > 180) with the bin empty-ish and cash ≥ 2,500c: `prep_bin` charges once, stamps the new day, and Night shrink uses the baited multiplier.
-
-**Negative regression scenario.** Prep on day 200 and call `prep_bin` again on day 210: returns `alreadyPrepped:true`, `costCents:0`, no second stamp; a stale stamp on a non-empty bin still fails `VALIDATION_ERROR`.
-
----
-
-## M-42-4 — Medium: `get_storage_status` reads non-regime weather and omits prep/capacity/failed-storage flags
-
-**Claim label:** source-verified.
-
-**Evidence.** `src/farmbench/tools/registry/observability.ts#getStorageStatus:257-262` calls `dailyWeather(seed, day)` directly (no `climate`/`climateCatalog`), so its `airTemperatureC`, `relativeHumidityPct` and `equilibriumMoisturePct` ignore the persisted climate regime. Aeration (`storage.ts#storageWeather` → `weatherForRunDay` → `weatherForStateRead`) and Night shrink use the regime-aware resolver, so the displayed equilibrium can disagree with the applied one. The same tool's `data` has no prep stamp, bin capacity, or failed-bin flag; those live on `manage_storage action=bin_prep_status` and `get_infrastructure_status`.
-
-**Impact.** Observation fidelity gap: under a non-neutral regime the agent plans aeration against the wrong equilibrium, and the "orientation" tool does not fully disclose the storage state the persona needs.
-
-**Exact fix.** In `src/farmbench/tools/registry/observability.ts#getStorageStatus`, replace the `dailyWeather` call with `weatherForRunDay({ seed, climate: state.climate, yearIndex: state.clock.yearIndex, day: state.clock.day, climateCatalog })`, matching `storage.ts#storageWeather`, and label the equilibrium basis. Add a bounded `bins` slice to the same result: `structureId`, `capacityBu`, `occupiedBu`, `binPrepStamp`, `stampMatchesYear`, `binBaited`, and `failedStorage` from `failedStorageSpoilageFactor(state, structureId) > 1`, with `enablingTool: manage_storage`/`repair_infrastructure_asset`.
-
-**Positive regression scenario.** With a persisted drought regime, `get_storage_status.equilibriumMoisturePct` equals the value `storageAirForDay` computes for the same day; the `bins` slice shows a failed bin with `failedStorage:true` and the repair enabling tool.
-
-**Negative regression scenario.** A caller-supplied `grainTemperatureC` remains in `ignoredArgs` and never changes the readout; an unknown lot still returns `UNKNOWN_LOT`; no new field mutates state.
+- Positive: a lot whose structure pest population reached 40
+  (`pestContaminated: true`) is refused by `sell_spot`, `sell_direct` and
+  `settle_elevator` with `PEST_CONTAMINATED_LOT` naming `bait`; after
+  `manage_storage action=bait`, all three outlets succeed.
+- Negative: a clean lot (`pestContaminated` undefined) is never refused by the
+  new gate; and a contaminated lot still settles through a legacy path only if
+  the gate is explicitly bypassed in a fixture (no such bypass in production).
 
 ---
 
-## L-42-5 — Low: `get_bin_safety_status` uses air temperature as a grain-temperature fallback
+## F-02 — Critical — Storage invariant rejects pounds oilseed lots
 
-**Claim label:** source-verified.
+**Where.** `src/farmbench/engine/state/invariants.ts#assertStorageAssignments`
+(~L919):
+- L946 requires `lot.unit === 'bu'` for any lot carrying a wet-holding clock;
+- L985 throws when `structure.capacityUnit !== lot.unit`.
 
-**Evidence.** `src/farmbench/tools/registry/infrastructure.ts#get_bin_safety_status:572-576` passes `lot.grainTemperatureC ?? air.airTemperatureC` into `binSafetyStatus`. `src/farmbench/tools/registry/observability.ts#getStorageStatus:278-288` instead falls back to `PROVISIONAL_WARM_GRAIN_TEMP_C = 25` and explicitly states "never air temperature". The two safety readouts therefore disagree on the same lot.
+Both contradict the oilseed bridge: `isoilseed` harvest stamps a wet-holding
+clock onto `unit:'lb'` sunflower lots (`crop-completion-harvest.ts` →
+`withWetHoldingClockAtHarvest`), and `store_grain`/`moveStorageLot` accept a
+`lb` oilseed lot into a `bu` bin (`isOilseedWeightLot`).
 
-**Impact.** Localized misleading readout; a cool day can make bin-safety risk look benign while storage status prices warm-grain risk.
+**Impact.** `dispatcher.ts#invokeTool` (L1660) and
+`scheduler/index.ts` (L1601) both call `assertStateInvariants` after a commit.
+Harvesting a wet sunflower lot (or `store_grain`ing a dry one into the starter
+`grain_bin_hopper`) throws and the tool/scheduler path fails with
+`INVARIANT_VIOLATION` — a harness-level abort for the pound-denominated
+oilseed branch. The direct-handler test
+(`tests/unit/entity-readiness/crops-sunflower.test.ts` "SF-01") never calls
+the invariant, so it passes while the real dispatcher path fails.
 
-**Exact fix.** Import `PROVISIONAL_WARM_GRAIN_TEMP_C` from `observability.ts` into `src/farmbench/tools/registry/infrastructure.ts` and use `lot.grainTemperatureC ?? PROVISIONAL_WARM_GRAIN_TEMP_C` in `get_bin_safety_status`, with a `grainTemperatureSource` field matching `get_storage_status`.
+**Fix.** Teach `assertStorageAssignments` the same oilseed basis `store_grain`
+uses: accept a `lb` oilseed lot (`isOilseedWeightLot`) in a `bu` structure and
+allow its wet-holding clock; compute any occupancy equality on the
+`oilseedLbPerBushel` basis. Alternatively normalise an oilseed lot to bushels
+at bin entry and convert back on removal.
 
-**Positive regression scenario.** A lot with no recorded temperature shows the same 25 °C basis and `provisional_assumption` source on both status tools.
+**Regression scenarios.**
 
-**Negative regression scenario.** A lot with a recorded `grainTemperatureC` still uses that reading on both tools; the bin-entry confined-space gate is unchanged.
+- Positive: `store_grain` a 3,000 lb sunflower lot into `grain_bin_hopper`
+  through the dispatcher (`assertStateInvariants` on the returned state passes).
+- Negative: a non-oilseed `lb` lot (e.g. a produce lot) is still refused, and a
+  `bu` lot with a negative or non-finite wet clock is still rejected.
 
 ---
 
-## L-42-6 — Low: aeration failure paths return empty `data`
+## F-03 — Medium — `prep_bin` cannot re-arm within a year
 
-**Claim label:** source-verified.
+**Where.** `src/farmbench/tools/registry/storage.ts#prepBin` (~L856–877): the
+early return tests only `structure.lastBinPrepYearIndex ===
+state.clock.yearIndex` (day is ignored) and returns `alreadyPrepped: true,
+costCents: 0`.
 
-**Evidence.** `src/farmbench/tools/registry/storage.ts#aerateStorage:1748` returns `{ state, code: result.code, data: {} }` for every failure (`VALIDATION_ERROR`, `INSUFFICIENT_FUNDS`, bushel-only block), unlike the success branch which returns moisture, fan cost and air source.
+**Impact.** After the first prep of a year:
+- `baited:false → baited:true` cannot be applied (0.6 → 0.45 multiplier lost);
+- a prep older than `BIN_PREP_FRESH_DAYS` (180) cannot be refreshed, and
+  `binPrepSpoilageMultiplier` charges the stale stamp at 1.0 for the rest of the
+  year with no recovery path;
+- an agent cannot prepare a bin again after emptying and refilling it.
 
-**Impact.** Agent cannot learn why aeration failed without guessing; minor recoverability friction.
+**Fix.** Key idempotency on the full `(yearIndex, day)`; allow a fresh `prep_bin`
+when the existing stamp is stale (`!binPrepStampMatchesYear`), when `baited`
+differs, or when the bin is empty again (i.e. drop the year-only short-circuit).
 
-**Exact fix.** Extend `aerateGrainLot`'s failure union to include a `reason`/`data` payload (e.g. required vs available cash, invalid airflow bounds, lot unit), and forward it in `aerateStorage`'s failure branch with an `enablingTool` where applicable.
+**Regression scenarios.**
 
-**Positive regression scenario.** An aeration call with insufficient cash returns `INSUFFICIENT_FUNDS` with `requiredCents`, `availableCents` and `enablingTool: borrow_operating_line`.
-
-**Negative regression scenario.** State is unchanged on any failure; no ledger or moisture write occurs.
+- Positive: prep day 100 `baited:false`, then `prep_bin baited:true` day 101
+  succeeds (second 2,500c debit) and Night uses 0.45.
+- Negative: two identical `prep_bin` calls on the same day still return
+  `alreadyPrepped` with no second debit; a full bin still refuses.
 
 ---
 
-## Resolved since prior audit
+## F-04 — Medium — 180-day prep freshness collapses at the year boundary (M-42-3 residue)
 
-No prior `bin-silo-steward-farmer` report existed in the target folder at audit time (folder was absent). The following are taken from the prompt's implementation notes and re-verified against current source; they are **source-verified**, not `runtime-probed`.
+**Where.** `src/farmbench/engine/storage-logistics.ts#binPrepStampMatchesYear`
+(~L804): `if (lastBinPrepYearIndex !== clock.yearIndex) return false;`
+despite `BIN_PREP_FRESH_DAYS = 180` and the absolute-day `elapsed` arithmetic
+below it.
 
-- **H-42-1 (caller-controlled aeration cost) — fixed and re-verified.** `src/farmbench/tools/registry/storage.ts#aerateStorage` supplies engine constants `AERATION_FAN_COST_CENTS_PER_HOUR = 120` and `AERATION_EXCHANGE_RATE_PER_HOUR` (via `drying.ts`); `drying.ts#aerateGrainLot` caps airflow at `AERATION_MAX_AIRFLOW_HOURS_PER_CALL = 24` and min's the exchange rate against the engine ceiling. Caller air temperature/humidity/exchange-rate keys are ignored and echoed (`storage-logistics.ts#storageAirForDay`). Fan cost is posted `utilities`/`cash`. See [04-holding.md](04-holding.md).
-- **M-42-2 (heating shrink) — fixed and re-verified.** Night `createMarketSystem` computes `siloHeatingRisk` from the lot's recorded grain temperature (fallback `PROVISIONAL_GRAIN_TEMPERATURE_C`, never air temperature) and prices heating as a real bushel loss via `siloHeatingLossBu`, posting a `heating` loss and a `SILO_HEATING` notice with realized cents. See [04-holding.md](04-holding.md).
-- **M-42-3 (empty-bin fraction on one tool path only) — partially resolved; residual tracked above.** `binPrepSpoilageMultiplier` now accepts `storedQuantity`, and `createMarketSystem` passes per-bin quantities, so the empty-bin fraction is enforced at Night. The remaining freshness-renewal friction is re-filed as current finding **M-42-3** in this report (same label retained per prompt guidance that prior reports may preserve finding IDs).
+**Impact.** A bin prepped in Nov/Dec loses its multiplier on 1 Jan even though
+it is only a few days old; grain carried across the year boundary cannot be
+re-prepped (occupied), so the steward loses the conditioning edge for the whole
+carry-over period.
 
-## Finding-ID map
+**Fix.** Drop the yearIndex equality and rely on the absolute-run-day `elapsed`
+window (`elapsed >= 0 && elapsed <= BIN_PREP_FRESH_DAYS`), retaining the
+future-date guard and the existing empty-bin threshold.
 
-| ID | Severity | Stage(s) | Status |
-|---|---|---|---|
-| C-42-1 | Critical | 1,2,3,4,7 | Open |
-| H-42-2 | High | 1,2,3,7 | Open |
-| M-42-3 | Medium | 2 | Open (residual; original empty-bin half resolved) |
-| M-42-4 | Medium | 1,4 | Open |
-| L-42-5 | Low | 1 | Open |
-| L-42-6 | Low | 4 | Open |
-| H-42-1 | — | 4 | Resolved since prior audit |
-| M-42-2 | — | 4 | Resolved since prior audit |
+**Regression scenarios.**
+
+- Positive: prep year 0 day 300; at year 1 day 10 (`elapsed == 75 ≤ 180`) the
+  Night multiplier is still 0.6/0.45.
+- Negative: prep year 0 day 300; at year 1 day 200 (`elapsed > 180`) the
+  multiplier is 1.0; a future-dated stamp is still 1.0.
+
+---
+
+## F-05 — Medium — `manage_storage action=move` capacity math ignores lb↔bu conversion
+
+**Where.** `src/farmbench/tools/registry/storage.ts#moveStorageLot` (~L2200):
+`if (moveLot.quantity > availableBu)` compares pounds to bushels, and
+`storedQuantityInStructure` sums raw quantities without a test-weight basis
+(contrast `store_grain`, which converts with `oilseedLbPerBushel`).
+
+**Impact.** An oilseed `lb` lot needs 30× the real bin capacity to move; a
+legal move is refused as `UNSAFE_STORAGE` and an over-capacity bin can be
+accepted if a cavity exists. Also applied on the same `grainStorageView`
+occupancy slice (`lot.unit === structure.capacityUnit` filter hides lb oilseed).
+
+**Fix.** Add a shared `binOccupancyBu(inventory, structureId, oilseedLbPerBushel)`
+helper used by `store_grain`, `moveStorageLot`, `storageIntakeRuleReadout` and
+`grainStorageView`, converting lb oilseeds on `oilseedLbPerBushel`.
+
+**Regression scenarios.**
+
+- Positive: move a 60,000 lb sunflower lot into a 1,000 bu bin (2,000 bu
+  equivalent exceeds capacity → `UNSAFE_STORAGE`), and move 3,000 lb (100 bu)
+  → `OK` with `remainingCapacityBu: 900`.
+- Negative: a 1,000 bu corn lot still needs full 1,000 bu and does not move
+  into a 900 bu free bin.
+
+---
+
+## F-06 — Low — `get_bin_safety_status` uses a stale air authority
+
+**Where.** `src/farmbench/tools/registry/infrastructure.ts` (`get_bin_safety_status`,
+~L539): `weatherForRunDay(...)` and
+`lot.grainTemperatureC ?? air.airTemperatureC`.
+
+**Impact.** The bin-safety read can disagree with `get_storage_status` and the
+aeration engine (which use `weatherForStateRead` and treat air temperature
+never as grain temperature); mycotoxin/dust risk can be under- or over-stated.
+
+**Fix.** Reuse `weatherForRead(state, context)` (engine weather resolver) and
+the `PROVISIONAL_WARM_GRAIN_TEMP_C` fallback with a source label, as
+`get_storage_status` does.
+
+**Regression scenarios.**
+
+- Positive: an unmeasured lot reports `grainTemperatureSource:
+  'provisional_assumption'` and a heating flag consistent with
+  `get_storage_status`.
+- Negative: a recorded `grainTemperatureC` still wins over the assumption.
+
+---
+
+## F-07 — Medium — Wet non-malting/feed barley shrinks twice in one Night
+
+**Where.** `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`
+(generic `storability` branch) runs at Night
+(`src/farmbench/engine/agronomy.ts` ~L2401) on any lot with a `storability`
+record; `market-system.ts` Night shrink also runs on the same grain lot.
+Harvest stamps `storability` onto wet barley
+(`crop-completion-harvest.ts` `grainStorageQuality`). Only the
+`malting`/`feed` early-return branch skips the quantity shrink.
+
+**Impact.** Double decrement of quantity/value in one Night for a wet barley
+lot settled as `US No. 1`/`US No. 2`, so the "one writer per quality path"
+invariant is broken.
+
+**Fix.** Skip quantity shrink in `advanceStoredCropQuality` for any
+`unit === 'bu'` grain/oilseed lot (let the Night grain pass own quantity and
+`storageQuality.storageLossPct` for those) or exclude storability-bearing grain
+from one pass explicitly; keep agronomy owning roots/forage/produce.
+
+**Regression scenarios.**
+
+- Positive: a wet barley lot (grade `US No. 1`, `storability: 0.4`) run through
+  one Night loses quantity only by `grainNightShrinkLoss`, and
+  `storageLossPct` is written once.
+- Negative: a root lot (potato) still loses quantity through
+  `advanceStoredCropQuality` only.
+
+---
+
+## Resolved since the prior audit (re-verified)
+
+- **H-42-1 (caller-controlled aeration cost)** — `source-verified`: both
+  `aerateGrainLot` and `aerateStorage` use the engine constants
+  (`AERATION_FAN_COST_CENTS_PER_HOUR`, `AERATION_EXCHANGE_RATE_PER_HOUR`),
+  ignoring and echoing caller values.
+- **M-42-2 (heating shrink)** — `source-verified`: `market-system.ts` prices
+  `siloHeatingLossBu` and emits `SILO_HEATING` with `realizedLossCents` and
+  `enablingTool: 'manage_storage'`.
+- **M-42-3 (partial)** — `source-verified`: empty-bin fraction now enforced both
+  in `prepBin` and at Night (via `storedQuantity`); the year-keyed stamp remains
+  open as F-03/F-04.

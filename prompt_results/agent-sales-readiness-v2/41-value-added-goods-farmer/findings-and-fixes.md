@@ -1,161 +1,36 @@
-# Findings and fixes — value-added goods farmer
+# Findings and fixes
 
-**Verdict: READY-WITH-GAPS.** Finished goods have a real engine price and real spoilage rejection:
-`build_processing_line` → `process_value_added_batch` → `sell_product` posts cash and moves buyer
-standing, and an expired lot is refused with `EXPIRED_PRODUCT` before cash. The gaps below are
-ordered by how much they can mislead or cost an AI agent in one 365-day run.
+Executed on 2026-12-29 against the current tree, fixed seed `--seed 1`. Evidence is `source-verified` (file/symbol + live caller) or `runtime-probed` (seed-1 dispatcher probe). The executed probe and transcript are [probes-current/probe-value-added.seed1.ts](probes-current/probe-value-added.seed1.ts) and [probes-current/probe-value-added.seed1.out](probes-current/probe-value-added.seed1.out); summaries are in [verification.md](verification.md).
 
-## F1 [High] A quarantined raw lot can be processed and the finished good sold
+| Id | Severity | Finding | Evidence | Fix |
+|---|---|---|---|---|
+| F-01 | High | `PROCESSING_LINES.butter` is structurally unprofitable: yield 0.045 × 9,500 c/kg = 427.5 c revenue per input kg against 485 c variable cost (9 min × 25 c/min + 260 c energy), a −57.5 c/kg loss before the raw milk. No agent can make the butter line profitable at published numbers. | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES` (`butter` profile, lines 69-82); `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE` (line 403); seed-1 probe `PROBE line-economics` (`marginBeforeRawInput: -57.5`) | Recalibrate `butter.salePriceCentsPerKg` to at least 10,778 (485 / 0.045) or adjust yield/labour/energy so revenue > variable cost + a positive margin over catalog milk (41.9 c/kg). Add a calibration test asserting `yieldRatio * salePriceCentsPerKg > labourMinutesPerKg * 25 + energyCentsPerKg` and a positive raw-input margin for every line. |
+| F-02 | Medium | Spoilage refusals misdirect the recovery tool. `sell_direct` returns `enablingTool: "get_food_safety_status"` for `EXPIRED_PRODUCT`, and `sell_product` returns only `{ product, quantity }` with no reason or enabling tool, so an agent is not told to call `dispose_expired_finished_good`. | `src/farmbench/tools/registry/market-channels.ts:916-929`; `src/farmbench/tools/registry/markets.ts:1400-1402`; seed-1 probe `PROBE expired-path` (`expiredSellDirectCode: "EXPIRED_PRODUCT"`, `enablingTool: "get_food_safety_status"`, `expiredSellProductCode: "EXPIRED_PRODUCT"`) | Map `EXPIRED_PRODUCT`/`WITHDRAWAL_ACTIVE`/`TRACEABILITY_INCOMPLETE` to a shared block→enabling-tool table (`dispose_expired_finished_good` / `get_food_safety_status` / `record_chain_audit`) and return the same shape from both `sell_product` and `sell_direct`: `{ code, reason, enablingTool }`. |
+| F-03 | Medium | Finished lots are dropped from `observation.sales.saleableLots` on the default seed-1 farm because `buildSalesObservationSlices` sorts inventory by id and slices to 4 before pricing; `VAL-LOT-*` sorts after `L-001..L-004`. The finished lot is only visible in the separate `valueAdded.finishedLots` block, and no dropped-lot counter exists. | `src/farmbench/engine/observe-views.ts:1596-1609`; `src/farmbench/engine/observe-alerts.ts:2619-2795`; seed-1 probe `PROBE readouts` (`observationSaleableLotIds: ["L-001"]`, `unboundedSaleableIds: ["L-001","L-002","L-003","L-004"]`, `observationFinishedLotVisible: false`; `finishedOnlyRow.basePriceCentsPerUnit: 8500`) | Rank `processed_*` and saleable crop lots ahead of consumables before slicing (or add a dedicated finished-goods slice), publish a `saleableLotsDropped` counter, and keep the register quote visible even when the slice is trimmed. |
+| F-04 | Medium | `sell_product` silently ignores a caller `lotId` on the finished-good path. `sellFinishedGoodLot` filters by `product` and picks the first lot with enough quantity; the `ignoredArgs` filter excludes `lotId`, so a request to sell a specific finished batch is neither honored nor reported. | `src/farmbench/tools/registry/markets.ts:195-210` and `:1387-1415`; `FINISHED_GOOD_PRICE_ARGS` at `:151-159` | Resolve `lotId` for finished goods (as `sell_direct` does at `market-channels.ts:626-695`); when no lotId is supplied document the FIFO choice and include `lotId` in `ignoredArgs` if it cannot be honored. |
+| F-05 | Medium | `TRACEABILITY_INCOMPLETE` is misreported. `sellFinishedGoodLot` maps every non-withdrawal/non-expired gate result to `RESIDUE_REJECTED`; `sell_direct` maps it to `enablingTool: process_value_added_batch` rather than `record_chain_audit`. | `src/farmbench/tools/registry/markets.ts:255-264`; `src/farmbench/tools/registry/market-channels.ts:922-928` | Preserve the gate code (`TRACEABILITY_INCOMPLETE`) and map only `WITHDRAWAL_ACTIVE`/`EXPIRED_PRODUCT` to their own codes; attach `enablingTool: record_chain_audit` for missing lineage. |
+| F-06 | Low | A saleable finished lot has no `enablingTool` in `observation.valueAdded.finishedLots` (only spoiled lots get one), and `get_profit_levers`/`observation.opportunities` publish the processing lever but no finished-good sale lever. | `src/farmbench/engine/observe-alerts.ts:2720-2760`; `src/farmbench/engine/profit-opportunities.ts:34-42`; seed-1 probe `PROBE readouts` (`observation.opportunities` contains `value_added_batch` only) | Add `enablingTool: "sell_product"` (or `sell_direct` for produce/flowers) to every in-date finished-lot row and a `value_added_sale` opportunity lever when a sellable finished lot exists. |
+| F-07 | Low | At the expiry boundary, the sale gate reports `EXPIRED_PRODUCT` while `dispose_expired_finished_good` returns `PRECONDITION_FAILED` because disposal requires `batch.spoiled === true`, which only the Night pass sets. | `src/farmbench/engine/value-added-processing.ts:667-700` vs `:1413-1440`; seed-1 probe `PROBE expired-path` (`disposeBeforeNightCode: "PRECONDITION_FAILED"`, `batchSpoiledBeforeNight: false`, `afterNight.batchSpoiled: true`) | Share one expiry predicate between the sale gate and disposal so an expired lot is disposable as soon as the sale gate refuses it, or state `enablingTool: end_day` in the precondition failure. |
+| F-08 | Low | `assertValueAddedState` does not verify that `batch.lineId` references an owned line (it only checks length and `isProcessingLineId(batch.kind)`), so a malformed batch with an unknown line id passes invariants. The repository test "invariants reject malformed batches" fails on this. | `src/farmbench/engine/state/invariants-extra.ts:1034-1112`; `tests/unit/engine/value-added-processing.test.ts:222-240` (failing in the current tree) | Add `lineIds.has(batch.lineId)` to the batch validation and re-run the test. |
+| F-09 | Low | The documented finished-good sale path is missing from `lat.md/marketing-channels.md` and `lat.md/crops.md` (the prompt's two named references); the implemented documentation lives in `lat.md/crop-operations.md#Value-added processing` and `lat.md/tool-catalog.md`. | `lat.md/crop-operations.md:117-123`; `lat.md/tool-catalog.md:80`; no `finished`/`processed_` match in `lat.md/marketing-channels.md` or `lat.md/crops.md` | Add a "Finished goods" subsection to `marketing-channels.md` naming `sell_product`/`sell_direct`, the `PROCESSING_LINES` register price and the `EXPIRED_PRODUCT` gate; cross-link it from `crops.md` and `crop-operations.md`. |
+| F-10 | Low | Non-flower finished goods are priced flat from the register regardless of the persisted `grade`; a `sample` raw milk lot produced a `sample` cheese lot that still sold at the full 8,500 c/kg register through both outlets. The code comment says this is intentional, but it removes the grade incentive from the value-added chain and differs from the grade-discounted grain paths. | `src/farmbench/tools/registry/markets.ts:214-220`; seed-1 grade probe (`probes-current/probe-grade.seed1.out`: finished lot grade `sample`, `sell_product` price 8,500, `sell_direct` 9,435 = register × direct premium) | Either apply a bounded grade factor to the finished-good register price (for non-flower lots with a downgraded source grade) or document explicitly in `lat.md/crop-operations.md` that finished goods ignore source grade and stop stamping a source grade on the output lot. |
+| F-11 | Low | Three value-added tests in the current tree fail: a stale direct-sale expectation (`priceCentsPerUnit` cost-basis 8,270 vs register 8,500), a missing `DUPLICATE_BATCH` guard expectation (the current docs allow remainder processing), and a stale tool-order list that predates `dispose_expired_finished_good`/`decommission_processing_line`. | `tests/unit/tools/wave-a-value-added.test.ts:168-173`; `tests/unit/engine/value-added-processing.test.ts:170-185`; `tests/unit/processing-fixes-gates.test.ts:319-324` | Align the tests with the documented register-price and remainder-processing behavior, or restore the intended guards; add a positive and negative seed-1 regression for each fix above. |
 
-- **Where:** `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` (`:887-1190`)
-  never calls `lotGradeHoldQuarantineBlock`; `#finishedGoodSaleGate` (`:625-666`) checks expiry,
-  traceability and withdrawal but not hold/quarantine. The quarantine writer is
-  `src/farmbench/engine/dairy-operations.ts#createDairyProductSpill` (`:1641-1698`, stamp at `:1687`).
-- **Live-caller chain:** `createDairyProductSpill` → milk lot `quarantined: true` →
-  `process_value_added_batch` (`tools/registry/value-added-processing.ts:108-176`) →
-  `processValueAddedBatch` → output lot without the stamp → `sell_product` →
-  `sellFinishedGoodLot` (`tools/registry/markets.ts:154-288`) → `sellSpotLot` → cash.
-- **Why:** the lawful cure (`clean_dairy_product_spill`) is bypassed and the condemned milk becomes
-  cash.
-- **Evidence (runtime-probed):** `PROBE quarantine-laundering` — processing `OK`, output
-  `quarantined: false`, sale `OK`, `cashDelta 112,200c`.
-- **Fix:** at intake, call `lotGradeHoldQuarantineBlock(source, clock)` and refuse with its code;
-  carry `quarantined`/`refusalReason` onto the finished lot and add the same check to
-  `finishedGoodSaleGate` and `sellFinishedGoodLot`.
+## Non-finding operating prerequisite
 
-## F2 [High] The butter line is structurally loss-making at its published values
+Seed 1 opens with 10,000,000 c cash, only the layer flock `H-001`, and `L-001..L-004` consumables. The cheese line costs 9,000,000 c, leaving 1,000,000 c, and there is no dairy herd or parlor to supply raw milk. This is a valid planning constraint (the agent can buy a dairy herd/parlor or run a produce/meat line), but a value-added persona must plan for it before building the line.
 
-- **Where:** `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES.butter` (`:70-82`).
-- **Why:** revenue per input kg is `0.045 × 9,500 = 427.5c`; variable cost is
-  `9 min × 25c/min + 260c = 485c`. The line loses 57.5c per input kg even with free milk, and at
-  180 kg/day it loses 10,350c/day before raw input. The table's own comment (`:49-54`) claims each
-  price recovers raw + labour/energy with a modest margin.
-- **Evidence (runtime-probed):** `PROBE line-economics` butter row
-  (`revenuePerInputKg 427.5`, `variableCostPerInputKg 485`, `marginBeforeRawInput -57.5`).
-- **Fix:** recalibrate `salePriceCentsPerKg`, `yieldRatio` or costs so the line breaks even at the
-  catalog raw-milk value; add a calibration band so the invariant is enforced.
+## Blocker (not a code finding)
 
-## F3 [Medium] The finished-good sale opportunity is pruned out of the observation and misroutes to `sell_spot`
+A full 1,460-tick fixed-seed 365-day dispatcher season was not completed. Measured cost was 1,472.6 ms/tick (20 ticks = 29,452 ms), i.e. ≈35.8 minutes for the year. Staged seed-1 states at day 1 and day 2→63 were used instead; see [08-settlement-and-evidence.md](08-settlement-and-evidence.md).
 
-- **Where:** `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` sets
-  `enablingTool: 'sell_spot'` for every saleable lot (`:1363`); `observe-views-slices.ts` caps rows at
-  `SALES_SLICE_LIMIT = 4` (`:41`) and prunes to `SALES_SLICE_CHAR_BUDGET = 900` (`:48`, order
-  `:51-69`); `markets-tool-sell-spot.ts#sellSpotToolEntries` has no finished-good branch and
-  refuses at `:280-286`.
-- **Why:** an agent cannot see that a finished lot is saleable, and if it does see the row it is
-  pointed at a tool that always refuses finished goods.
-- **Evidence (runtime-probed):** `PROBE sale-opportunity` (bounded sales keys `["credentials"]`;
-  unbounded ids `L-001..L-004`; isolated row `enablingTool sell_spot`, `netQuote 8500`,
-  `spotQuote 0`) and `PROBE sell-spot-finished-good` (`INVALID_SALE: no current spot quote`).
-- **Fix:** add a dedicated finished-good slice with `enablingTool: 'sell_product'` (alternate
-  `sell_direct`), exclude `processed_*` lots from the spot slice, and add a `value_added_sale`
-  profit opportunity.
+## Regression coverage required
 
-## F4 [Medium] Processing-line capital is a one-way door; the refusal names a tool that does not exist
+1. A seed-1 cheese run: in-date sale pays `quantity × finishedGoodPriceCentsPerKg`, cash and ledger agree, and standing moves (F-04, F-10).
+2. An expired cheese lot: both `sell_product` and `sell_direct` return `EXPIRED_PRODUCT`, zero cash, a `reason`, and `enablingTool: dispose_expired_finished_good` (F-02, F-05, F-07).
+3. A default seed-1 observation after processing: the finished lot appears in the saleable quote or its dedicated slice, with an enabling sale tool (F-03, F-06).
+4. `sell_product` with a caller `lotId` either sells that lot or echoes `lotId` in `ignoredArgs` (F-04).
+5. A line-economics test over all eight `PROCESSING_LINES` profiles: positive margin before raw input, and a documented raw-input target (F-01).
+6. `assertValueAddedState` rejects a batch whose `lineId` is not owned (F-08).
 
-- **Where:** `src/farmbench/tools/registry/structures.ts#structureInUse` (`:51-83`) refuses with
-  `enablingTool: 'decommission_processing_line'` (`:82`), but no such tool is registered.
-  `src/farmbench/engine/value-added-processing.ts#decommissionProcessingLine` (`:836-883`) has no
-  live caller in `src/`. The post-harvest twin (`structures.ts:90`,
-  `postharvest.ts#decommissionPostharvestLine:464`) has the same hole.
-- **Why:** once a line is built its structure can never be sold, the six-line cap is permanent, and
-  the agent follows a phantom hint.
-- **Evidence (runtime-probed):** `PROBE line-exit` — `sell_structure` `PRECONDITION_FAILED` with
-  `enablingTool decommission_processing_line`; invoking that tool returns `NOT_FOUND` (canonical
-  alias of `UNKNOWN_TOOL`, `tool-codes.ts:65`).
-- **Latent bug:** `buildProcessingLine` allocates `VAL-${kind}-${year}-${day}-${lines.length + 1}`
-  (`:758`); if a removal tool were added, a rebuild after removal could duplicate a live structure
-  id.
-- **Fix:** register the decommission tools (or decommission inside `sell_structure`), and allocate
-  line ids from a persisted high-water mark.
-
-## F5 [Medium] Expired goods cannot be disposed of until the Night pass, and outlets name different recovery tools
-
-- **Where:** `value-added-processing.ts#disposeExpiredFinishedGood` requires `batch.spoiled`
-  (`:1324`); only `#advanceProcessingNight` (`:1196-1305`) sets it. Recovery hints:
-  `sell_product` names none (`markets.ts:239-250`); `sell_direct` names `get_food_safety_status`
-  (`market-channels.ts:876-894`); specialty and the Night limit path name
-  `process_value_added_batch` (`markets-specialty.ts:962-979`, `market-system.ts:1611-1623`);
-  the community outlet names `dispose_expired_finished_good` (`community.ts:414-439`).
-- **Why:** between expiry and Night the lot is unsaleable but not disposable; the status readout
-  shows `spoilageSharePct 60` without an enabling tool in that window.
-- **Evidence (runtime-probed):** `PROBE expired-and-dispose` — sale `EXPIRED_PRODUCT` (cash 0),
-  dispose `PRECONDITION_FAILED`, `batchSpoiledBeforeNight false`; after Night dispose `OK`,
-  `−2,500c`.
-- **Fix:** accept `expired || spoiled` at disposal (posting the write-down when Night has not run),
-  and standardise `enablingTool: 'dispose_expired_finished_good'`.
-
-## F6 [Medium] `sell_direct` pays book value, not the published finished-good price
-
-- **Where:** `src/farmbench/tools/registry/market-channels.ts` passes `valueCents` into
-  `settledLotPriceCents` for non-flower finished goods (`:1204-1222`);
-  `market-sale-paths.ts#settledLotPriceCents` returns
-  `min(book value per unit, grade-adjusted market)` (`:681-708`). `sellFinishedGoodLot` pays the
-  register price (`markets.ts:251-267`).
-- **Why:** the channel premium is capped by book value, so `sell_direct` pays **less** than the flat
-  `sell_product` outlet for the same lot. The tool description still promises a premium
-  (`market-channels.ts:471`).
-- **Evidence:** probe book value 110,400c / 13.2 kg = 8,363.6c/kg < 8,500c register; the direct
-  quote at a 22% premium is capped to 8,364c/kg (source-verified, `settledLotPriceCents` cap).
-- **Fix:** pass `bookValueIsCostBasisOnly: true` for finished goods, or cap against the register
-  instead of the booked cost.
-
-## F7 [Medium] The finished-good price register has no provenance or calibration
-
-- **Where:** `value-added-processing.ts#PROCESSING_LINES` (`:56-196`). No matching rows exist in
-  `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER`,
-  `src/farmbench/catalog/source-register.ts#SOURCE_REGISTER` or
-  `src/farmbench/validity/calibration.ts#CALIBRATION_BANDS`.
-- **Why:** the prices are engine literals with no source, tolerance or band; the code comment says
-  they are provisional but nothing tracks them as such, unlike fish/honey/grain values. The line
-  spread (F2, [02-lines.md](02-lines.md)) cannot be checked against a guardrail.
-- **Evidence (source-verified):** grep of all three registers returns no value-added line id.
-- **Fix:** move the register into catalog data or `PROVISIONAL_REGISTER` with `sourceId`s, and add a
-  `CALIBRATION_BANDS` entry per line.
-
-## F8 [Low] `sell_product` silently ignores advertised `unit`/`lotId` arguments
-
-- **Where:** `markets.ts:918-960`; `unit` and `lotId` come from `COMMON_TOOL_ARG_KEYS`
-  (`input-schema-fallbacks.ts:1215-1217`, `:1273`) but are neither read nor echoed in the
-  finished-good branch.
-- **Why:** an agent that asks for `lb` is settled in the lot's kg, and an agent that names a lot may
-  receive another lot of the same product, with no `ignoredArgs` entry — contrary to the
-  ignored-argument policy (`lat.md/tool-domains.md` § *Ignored argument policy*).
-- **Fix:** echo both keys in `ignoredArgs`, or honour `lotId` (select that lot) and accept `unit`
-  only when it equals `lot.unit`.
-
-## F9 [Low] Non-flower finished-good grades are stamped but never priced
-
-- **Where:** the output lot gets `profile.grade` (`value-added-processing.ts:1120-1125`), but
-  `sellFinishedGoodLot` applies a grade haircut only to flower goods (`markets.ts:199-207`).
-- **Why:** `artisan`, `preserved`, `cured`, `frozen` look like quality signals but have no cash effect.
-- **Fix:** either apply a bounded grade multiplier on those outlets or stop writing a grade that
-  implies quality.
-
-## F10 [Low] `TRACEABILITY_INCOMPLETE` is reported as `RESIDUE_REJECTED`
-
-- **Where:** `markets.ts:239-250` maps every non-withdrawal, non-expiry block to `RESIDUE_REJECTED`.
-- **Why:** an agent fixing the wrong thing (residue) wastes rounds when the real issue is a missing
-  batch/origin chain.
-- **Fix:** pass the block code through.
-
-## F11 [Low] Collateral valuation ignores finished-good spoilage
-
-- **Where:** `src/farmbench/engine/lender.ts#collateralOutletLotDecision` (`:205-235`) checks only
-  `lotGradeHoldQuarantineBlock`, not `finishedGoodSaleGate`.
-- **Why:** an expired finished good can still be pledged at book value and support borrowing, even
-  though it can never be sold.
-- **Fix:** consult the finished-good gate in collateral valuation.
-
-## Verified working
-
-- `PROCESSING_LINES` is the live table for yields, costs, capacity, shelf life and prices; every
-  field has a consumer ([02-lines.md](02-lines.md)).
-- `finishedGoodPriceCentsPerKg` has live callers in five modules and settles the `sell_product`
-  price ([03-price-helper.md](03-price-helper.md)).
-- `sell_product` is registered, admitted without livestock when value-added stock/lines exist,
-  consumes a real lot and posts cash; buyer standing moves (probe: 50 → 52).
-- `EXPIRED_PRODUCT` refuses an expired lot before cash at every cash outlet (probe: cash delta 0).
-- Caller price and grade never reach settlement (probe: `ignoredArgs ["priceCentsPerKg","grade"]`,
-  settled at 8,500c/kg).
-- The Night write-down and paid disposal post balanced entries and remove the lot and batch.
+No tests, source files, catalogs, config or `lat.md/` documents were modified by this audit.

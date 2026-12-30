@@ -1,39 +1,97 @@
-# Verification and limits — `hill_quarter_160`
+# Verification — source-only re-derivation
 
-## Persona record
+Audit date: 2026-12-29. Evidence class: **source-verified** only.
 
-Seed `1`, default `standard` ruleset, `standard` opening scenario, 365-day horizon. The persona is an agent weighing a 160-acre soil-class-C quarter at 340,000¢/acre against lime, amendments, cover crops, tile drainage, rent and sale paths. No fixed-seed dispatcher probe was authorized; **runtime behavior was not re-probed**. Claims derived from source arithmetic (e.g. reserve ≈ 8,922¢/ac, tile ≈ 15,200,000¢) prove cost/reachability structure only, not runtime success.
+## What was run / not run
 
-## Checked (source-first)
+- **Run (allowed, read-only):** `rg`, `sed`, `cat`, `wc`, and small read-only greps over `src/` and `lat.md/`; no source, test, catalog, config, or `lat.md/` file was modified.
+- **Not run:** `bun test`, the full check chain, a live model provider, and any fixed-seed dispatcher/engine probe (no explicit operator authorization). No runtime success is claimed.
+- **Run identity used for reasoning/arithmetic:** `seed = "1"`, `rulesetId = "realism_v1"`, opening scenario `standard`, horizon = 365 days (1,460 ticks).
+- **Existing report state:** the previous `README.md`/stage/`findings-and-fixes.md`/`verification.md` files were replaced in place. No `prior/` or `probes/` folder exists in this entity directory, so nothing there was touched.
 
-- Design docs: all non-test Markdown directly under `lat.md/` read or grepped for land/lease/soil/zone/score intent, with `land-water.md`, `scoring.md`, `finance.md`, `finance-night.md`, `crops.md`, `engine-support.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `core-primitives.md`, `state-model.md`, `invariants.md` and `simulation.md` as the primary intent sources; root `README.md` and `CHANGELOG.md` surveyed. `plans/` and `deferred/` were not used for status.
-- Registry path: `tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`, `#isAgentAdmitted`, `#toolViewFor`; `runner/dispatcher.ts#invokeTool`, `#invokeToolCore`; `runner/tool-validation.ts#validateToolArgs`; `tools/registry-types.ts#normalizeToolArgKeys`. Duplicate registry names throw at construction; no placeholder/shadow registration for the audited tools.
-- Data/state: `catalog/data/parcels.json`, `catalog/data/land-auctions/auctions.json`, `catalog/parcels.ts#parseParcelCatalog`, `engine/state/land-state.ts`, `engine/state/field-state.ts`.
-- Engine: `parcel-transfers.ts`, `lease-engine.ts`, `lease-shared.ts`, `leases.ts`, `soil.ts`, `soil-grading.ts`, `field-history.ts`, `field-zones.ts`, `tile-drainage.ts`, `scoring.ts`, `yield.ts`, `crop-completion-harvest.ts`, `state/invariants.ts`, `active-domains.ts`, `scenario.ts`, `observe.ts`, `observe-alerts.ts`, `observe-views.ts`, `realism/zone-observation.ts`, `finance-system.ts`, `financial-lifecycle.ts`, `finance/lending-night.ts`, `finance/obligations-night.ts`, `finance/transfers-night.ts`.
-- Tool handlers: `tools/registry/leases.ts`, `tools/registry/land-auctions.ts`, `tools/registry/observability.ts`, `tools/registry/field-work.ts`, `tools/registry/infrastructure.ts`, `tools/registry/advanced-systems.ts`, `tools/registry-work-order-planting.ts`, `tools/registry-work-order-lime.ts`.
-- Caller search: repository-wide grep for every named helper in the prompt; advisory-vs-live status resolved from callers, not from doc claims alone.
-- No repository file outside `prompt_results/entity-readiness/land/hill-quarter-160/` was written. No source, test, catalog, config or `lat.md/` file was modified.
+## Design docs read first (non-test Markdown)
 
-## Not run
+- `lat.md/land-water.md`, `lat.md/crops.md`, `lat.md/engine-support.md`
+- `lat.md/scoring.md`, `lat.md/finance.md`, `lat.md/finance-night.md`
+- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`
+- `lat.md/core-primitives.md`, `lat.md/state-model.md`, `lat.md/invariants.md`, `lat.md/simulation.md`
+- `README.md`, `CHANGELOG.md`
+- `plans/` and `deferred/` were not read.
 
-- No `bun test`, check chain, CI, or test harness of any kind (operator prohibition).
-- No live model provider / LLM API call.
-- No fixed-seed dispatcher probe (no operator authorization); runtime **not re-probed**.
-- No state snapshot/replay execution; persistence claims are from code structure and committed artifacts only.
+## Verified source anchors (current tree)
 
-## Evidence classes
+| Anchor | File | Exported | Live caller observed | Evidence |
+|---|---|---|---|---|
+| `catalog/data/parcels.json` (`hill_quarter_160`) | yes | — | `get_land_auctions`, `buy_land`, `create_lease` | source-verified |
+| `catalog/parcels.ts#parseParcelCatalog` | yes | yes | `loadParcelCatalog`, public catalog | source-verified |
+| `state/land-state.ts#LandParcelState` | yes | yes | writes in `leases.ts`, `land-auctions.ts`; reads in scoring | source-verified |
+| `state/field-state.ts#FieldState` | yes | yes | all field tools | source-verified |
+| `engine/parcel-transfers.ts#parcelClosingCostsCents` | yes | yes | `buy_land`, `sell_land`, `bid_on_land_auction` | source-verified |
+| `engine/parcel-transfers.ts#parcelCostBasisCents` | yes | yes | `sell_land`, `observe-views.ts` | source-verified |
+| `engine/parcel-transfers.ts#parcelCapitalGainCents` | yes | yes | `sell_land` | source-verified |
+| `engine/parcel-transfers.ts#parcelSaleQuoteCents` | yes | yes | `sell_land`, auction | source-verified |
+| `engine/parcel-transfers.ts#parcelSaleNetCashCents` | yes | yes | `sell_land`, `observe-views.ts` | source-verified |
+| `engine/lease-engine.ts#createLeaseAgreement` | yes | yes | `create_lease`, `bid_on_land_auction` | source-verified |
+| `engine/lease-engine.ts#LEASE_NOTICE_DAY` | yes | yes | `renewLeasesOnNoticeDay`, `createLeaseAgreement` | source-verified |
+| `engine/lease-engine.ts#LEASE_INSTALLMENT_DAYS` | yes | yes | `leaseRentDueToday`, `obligations-night.ts` | source-verified |
+| `engine/lease-engine.ts#flexLeaseRentCents` | yes | yes | `leaseStructureSettlement` | source-verified |
+| `engine/lease-engine.ts#renewLeasesOnNoticeDay` | yes | yes | `finance/lending-night.ts:178` | source-verified |
+| `engine/lease-engine.ts#settleLeaseAuction` | yes | yes | `bid_on_land_auction` | source-verified |
+| `engine/lease-engine.ts#leaseAuctionReserveCentsPerAcre` | yes | yes | `get_land_auctions`, `bid_on_land_auction`, `catalogLeaseRentPerAcreCents` | source-verified |
+| `engine/lease-engine.ts#neighbourAuctionBids` | yes | yes | `get_land_auctions`, `bid_on_land_auction` | source-verified |
+| `engine/lease-engine.ts#settleDueCropShare` | yes | yes | `lending-night.ts:177` | source-verified |
+| `engine/lease-engine.ts#leaseStructureSettlement` | yes | yes | `settle_crop_share`, `leaseSettlementForAgreement` | source-verified |
+| `engine/leases.ts#cropShareSettlementCents` | yes | yes | `settle_crop_share` (`leases.ts:2178`) | source-verified |
+| `engine/lease-shared.ts#leaseNoticeRequiredDay` / `#missedNoticeRecurrenceDay` | yes | yes | `renewLeasesOnNoticeDay` | source-verified |
+| `engine/soil.ts#createSoil` | yes | yes | `buy_land`, `create_lease`, auction, scenario | source-verified |
+| `engine/soil.ts#SOIL_NITROGEN_BASELINES` | yes | yes | `createSoil`, migration | source-verified |
+| `engine/soil.ts#SOIL_TEXTURES` | yes | yes | `createSoil`, validation | source-verified |
+| `engine/soil.ts#fieldCapacityMmForTexture` / `#wiltingPointMmForTexture` | yes | yes | `createSoil` | source-verified |
+| `engine/soil.ts#phQualityFactor` | yes | yes | `agronomy.ts:2052` | source-verified |
+| `engine/soil.ts#nutrientSufficiency` | yes | yes | `crop-nutrients.ts`, `nutrient-demand.ts` | source-verified |
+| `engine/soil.ts#applyLime` | yes | yes | `crop-operations.ts#applyLimeWorkOrder`, `soil-test` | source-verified |
+| `engine/soil.ts#nutrientMassBalance` | yes | yes | `assertNutrientMassBalance` per flux | source-verified |
+| `engine/soil.ts#isTrafficable` / `#soilTrafficabilityReason` | yes | yes | work-order gates, machinery, observation | source-verified |
+| `engine/soil.ts#waterStress` | yes | yes | `automation.ts`, agronomy, observation | source-verified |
+| `engine/soil.ts#updateSoilWithFlux` | yes | yes | `agronomy-field-weather.ts` | source-verified |
+| `engine/soil.ts#erosionLossKgHaPerYear` / `#phosphorusPotassiumRunoffKgHa` | yes | yes | `agronomy.ts`, `observability.ts` | source-verified |
+| `engine/soil.ts#slopePctForField` / `#coverFractionForField` / `#runoffForField` | yes | yes | `agronomy-field-weather.ts`, `observability.ts` | source-verified |
+| `engine/field-history.ts#withFieldHistory` | yes | yes | `crop-completion.ts`, `crop-completion-harvest.ts`, `crop-operations.ts` | source-verified |
+| `engine/field-history.ts#rotationAcceptance` | yes | yes | `crop-zones.ts`, `registry-work-order-planting.ts` | source-verified |
+| `engine/field-history.ts#rotationDiversityIndex` | yes | yes | `rotationDiversityAdvisory` | source-verified |
+| `engine/field-history.ts#plantingRotationQuality` | yes | yes | `registry-work-order-planting.ts:1598,2173` | source-verified |
+| `engine/field-history.ts#zonedRotationPenaltyFactor` | yes | yes | `plantingRotationQuality` | source-verified |
+| `engine/crop-quality.ts#ROTATION_INTERVAL_YEARS` | yes | yes | `field-history.ts`, `registry-work-order-planting.ts` | source-verified |
+| `engine/field-zones.ts#assertFieldZones` | yes | yes | `createFieldZones`, scenario (not the invariant hub; see F6) | source-verified |
+| `engine/field-zones.ts#fieldZonesYieldFactor` / `#rollupZoneScalars` | yes | yes | `createFieldZones`, `describeFieldZones` | source-verified |
+| `engine/field-zones.ts#buildFieldZonesFromSamples` / `#buildFieldZonesFromPlan` | yes | yes | `createFieldZones` | source-verified |
+| `engine/realism/zone-nav.ts#zoneCropValues` | yes | yes | `scoring.ts:1586` | source-verified |
+| `engine/realism/zone-observation.ts#zoneBriefingAlerts` | yes | yes | `observe-views.ts:7597` | source-verified |
+| `engine/tile-drainage.ts#tileDrainageForSoilWater` | yes | yes | `drainageNightEffects`, `agronomy-field-weather.ts` | source-verified |
+| `engine/tile-drainage.ts#drainedWaterloggingFactor` | yes | yes | `agronomy.ts:1858`, `spatial-nutrients` | source-verified |
+| `engine/tile-drainage.ts#drainageNightEffects` | yes | yes | `automation.ts:363` | source-verified |
+| `engine/tile-drainage.ts#installTile` | yes | yes | `field-work.ts:1574`, `coop-system.ts` | source-verified |
+| `engine/tile-drainage.ts#applyTileBlowout` / `#repairTileBlowout` | yes | yes | `agronomy-field-weather.ts`, `crop-interventions.ts`, `infrastructure.ts` | source-verified |
+| `engine/scoring.ts#computeNav` / `#computeDetailedNav` | yes | yes | runner, observation, get_nav_breakdown | source-verified |
+| `engine/scoring.ts#SOIL_QUALITY_CENTS_PER_ACRE` | yes | yes | `environmentalQualityBreakdown` | source-verified |
+| `engine/scoring.ts#forcedLiquidationBreakdown` | yes | yes | `scoring-nav`, `get_insolvency_status` | source-verified |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | `facade.ts#endPhase`, persistence read | source-verified |
 
-| Class | Used for |
-|---|---|
-| source-verified | All stage traces, all five findings, all "Resolved since prior audit" re-checks. |
-| committed-artifact | Catalog prices, provenance (`estimate`/`low`), auction window, scripted-reference note; dated evidence, not proof of today's runtime. |
-| runtime-probed | none |
-| historical | Prior report (`04d291f4c`) finding IDs LAND-A..E and prompt caveats L-01..L-07; used only as leads and cross-checks. |
+## Registry / schema checks
 
-## Severity tally
+- Each of the following was found exactly once across `src/farmbench/tools/registry/*.ts` with `rg`:
+  `buy_land`, `sell_land`, `create_lease`, `get_lease_status`, `give_lease_notice`, `terminate_lease`, `settle_crop_share`, `lease_pasture`, `get_land_auctions`, `bid_on_land_auction`, `request_rent_renegotiation`, `decide_rent_renegotiation`, `get_field_status`, `get_drainage_status`, `repair_tile`, `install_tile`, `apply_lime`, `get_management_zones`, `get_erosion_status`.
+- `define_management_zones` is registered through the `DEFINE_MANAGEMENT_ZONES` constant (single definition).
+- Phase availability: reads (`get_*`) are `phase: '*'`; mutations are `M/A/E` (`buy_land`, `sell_land`, `create_lease`, `bid_on_land_auction`, `install_tile`, `apply_lime`, renegotiation tools).
+- No duplicate registration, placeholder, or shadow entry was found for the audited land tools.
 
-Critical 0 · High 0 · Medium 3 (HQ-01, HQ-02, HQ-03) · Low 2 (HQ-04, HQ-05). Overall **Partially functional**; technical support **Partially functional**; economic viability **Not verifiable**.
+## Unresolved / not verifiable in this pass
 
-## Confidence
+- Runtime behaviour of every handler (state mutation, snapshot hash stability, Night sweep results, terminal NAV) was not executed; see the prompt's authorization constraint.
+- `hill_quarter_160` crop revenue, input cost and terminal profitability require a fixed-seed run.
+- No `agent-readiness*/`, `code-quality*/`, sales or environmental audit was consulted for current status.
 
-High on structural presence/absence, caller wiring and arithmetic derived from current source. Low on economic outcome and on any claim that a dispatcher path succeeds at runtime. HQ-05 is explicitly out of scope for this parcel and is retained only for cross-audit consistency.
+## Reference resolution spot-check
+
+All `lat.md/...md#Symbol` anchors cited by the prompt resolve against the current tree (the same `src/` files and exports were located). The previously reported "Not verifiable" shell report was replaced with this source-verified audit.
+

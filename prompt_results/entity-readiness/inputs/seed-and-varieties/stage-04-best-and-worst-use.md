@@ -1,52 +1,47 @@
-# Stage 4 — Best and worst use (`seed-*` / variety ids)
+# Stage 4 — Best and worst use
 
-Persona: seed `1`, `realism_v1`, canonical opening `standard`, 365-day horizon.
-Evidence class: **source-verified**; runtime not re-probed.
+## Scope
 
-**Stage result: Partially functional.** A correct rate/window and a viable variety
-improve stand and yield; thin stands, stale/saved seed, out-of-window planting and
-over-application produce distinct, observable penalties. The intended "best rate"
-for the two flower crops is not persisted because FLW-02, so their optimum stand
-cannot be selected from the catalog band alone.
+Verify good and bad use produce different outcomes: correct rate/timing/variety improves the intended variable, while over-application, stale or out-of-window use produces a documented penalty and is observable.
 
-## Gate summary
+## Verdict
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `plant_field`, `get_seed_population_guide`, `get_crop_guide`, `get_variety_ranking`, `get_replant_advice`, `get_planting_thermal_advice`. |
-| Reachable | Pass | Rate and window advice are read-only phase `'*'` tools; planting needs seed inventory and a bound order. |
-| Executed | Pass | Rate/window penalties are applied at work-order booking and at `applyPlantCompletion`. |
-| Effective | **Partial** | Population factor, seed lot quality, planting date slope, frost/cold gate and variety yield factor all move yield; flower stand target missing (FLW-02). |
-| Observable/recoverable | Pass | `population_out_of_band` warning, `COLD_SEEDBED_ZERO_YIELD` with enabling tool, `untested_saved_seed`, replant advice. |
-| Settled/durable | Pass | Penalties settle in the same `applyPlantCompletion` path; no second charge. |
-| Repeatable/economical | Pass (support) | Guard paths refuse without posting; economics unproven (Stage 8). |
-
-## Complete trace
-
-| Lane | Source-verified detail | Evidence class |
-|---|---|---|
-| Public tool/action + schema | `plant_field` (`field_work`, `'*'`) with `seedUnits`, `variety`, `seedLotId`, `finalPlantingOverride`, `trafficOverride`, `replant`; read tools `get_seed_population_guide`, `get_variety_ranking`, `get_replant_advice`, `get_planting_thermal_advice`. | source-verified |
-| Registration + availability | `field-work.ts#fieldWorkToolEntries`, `w3-read-tools.ts#w3ReadToolEntries`, `observe.ts#observeToolEntries`, `observability.ts#observabilityToolEntries`; each spread once into `registry.ts#TOOL_REGISTRY`. | source-verified |
-| Handler | `registry-work-order-planting.ts#seedPopulationOutcome`: `popFactor = seedUnits / targetUnits`, capped at 1, refuses below 0.2 with `minimumSeedUnits`; `populationWarning` when effective seeds/acre outside `SEED_POPULATION_BANDS`; `plantingFrostAssessment` and cold seedbed gate; `clampVarietyGddTarget` for variety maturity. | source-verified |
-| Engine mutation | `crop-completion.ts#applyPlantCompletion`: date fitness via `plantingDateYieldFactor` and `finalPlantingCoverage` (`void_uninsured` × 0.7); `seedLotEstablishmentFactor` and `germinationFactor` for saved/untested seed; `yieldPopulationFactor = planterPopulationFactor × typical_final_stand_fraction`; `varietyYieldFactor`; `plantingSeedbedFactor`; `seedbedFactor`; frost stand failure risk. Excess seed is cash waste (no minted yield bonus because `popFactor` is capped at 1). | source-verified |
-| Scheduler/Night caller | `engine/tick.ts#runTick` canonical order `scheduler` → `agronomy`; `crop-completion.ts#applyCropWorkOrderCompletion` settles completed plant orders; Night freezes final-stand/quality state. | source-verified |
-| Persisted state + invariants | `FieldState.cropStand` carries `populationFactor`, `seedQuality`, `gddTarget`, `varietyId`, `frostRiskFlag`; `assertStateInvariants#assertCropStands`, `#assertFieldChemicalState`, `#assertLedger`. | source-verified |
-| Observation/alert | `observability.ts#getCropGuide` and `w3-read-tools.ts#getSeedPopulationGuide` publish accepted bands; `engine/varieties.ts#rankVarietiesCanonical` discounts late maturity/frost; `engine/observe-alerts.ts` replant/crust alerts; `get_replant_advice` uses `remainingSeasonGddForDay`. | source-verified |
-| Ledger/NAV settlement | Seed expense posted once at order activation; growing-crop NAV via `crop-valuation.ts#growingCropValueCents` priced by potential × cumulative quality × GDD progress; forced-liquidation haircut from `scoring.ts#FORCED_LIQUIDATION_HAIRCUTS`. | source-verified |
+**Partially functional.** The rate, timing, frost, rotation, plow and maturity penalties are live and observable. The seed-lot staleness/quality penalty is not effective in the normal purchase-and-plant loop because of F-S1, and the out-of-band population warning does not resolve for multi-component seed rates (`cover_mix`).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / file | Evidence class | Verdict |
-|---|---|---|---|
-| Correct population improves the intended variable | `registry-work-order-planting.ts#seedPopulationOutcome`; `crop-completion.ts` lines 1025–1065 (`yieldPopulationFactor`) | source-verified | Pass |
-| Under-application is penalised and refused below 20% | `seedPopulationOutcome` refusal `VALIDATION_ERROR`/`minimumSeedUnits` | source-verified | Pass |
-| Over-application wastes cash without minting yield | `seedPopulationOutcome` cap at 1; `postPlantingSeedExpense` charges consumed lot value | source-verified | Pass |
-| Stale/untested saved seed reduces establishment | `input-market.ts#mintOrderedSeedLot` (certified false defaults), `crop-completion.ts` `seedLotEstablishmentFactor`, `registry-work-order-planting.ts` 1210–1223 warning | source-verified | Pass |
-| Out-of-window planting is penalised and visible | `timing-curves.ts#plantingDateYieldFactor`, `#finalPlantingCoverage`, `FINAL_PLANTING_VOID_FACTOR`; `crop-completion.ts` 861–868 | source-verified | Pass |
-| Cold seedbed refusal is specific and non-destructive | `registry-work-order-planting.ts` `COLD_SEEDBED_ZERO_YIELD` with `enablingTool: plant_field` (line 1899–1911) | source-verified | Pass |
-| Flower crops have no catalog-derived persisted stand target | `crop-completion.ts` 1134–1138, `crop-zones.ts` 558–560 | source-verified | **FLW-02 (Medium)** |
+| Use | Intended outcome | Source symbol | Evidence class | Result |
+|---|---|---|---|---|
+| Correct rate (seedUnits = target) | `populationFactor = 1`; full yield potential | `seedPopulationOutcome` (`registry-work-order-planting.ts:120`); `yieldPotential` (`yield.ts:19`) | source-verified | Pass |
+| Under-seeding (< 100%, ≥ 20%) | Linearly reduces `populationFactor`/yield | `seedPopulationOutcome`; `yieldPotential` | source-verified | Pass |
+| Under-seeding (< 20%) | Hard refusal `VALIDATION_ERROR`, no state change | `seedPopulationOutcome` refusal; `seedUnits must provide at least 20% of the target seed rate` | source-verified | Pass |
+| Over-seeding (> 100%) | `populationFactor` capped at 1 (no yield gain); full seed cost paid; band warning | `Math.min(1, seedUnits/targetUnits)`; `populationWarning` | source-verified | Pass (waste is real; warning misses `cover_mix`) |
+| Wrong variety for season/frost | Lower `expectedYieldFactor` in ranking; lower `yieldPotentialPerAcre`; GDD target changes | `rankVarieties`/`rankCatalogVarieties`; `varietyYieldFactor`; `clampVarietyGddTarget` | source-verified | Pass |
+| Cold seedbed | `predictedSeedQuality` falls; zero quality refuses with `COLD_SEEDBED_ZERO_YIELD` | `plantingSeedbedAssessment`; `germinationFactor` | source-verified | Pass |
+| Out-of-window planting | Warning `outside_catalog_window`; slope-based `plantingFitness`; late planting `void_uninsured` ×0.7 | `outsideCatalogWindowWarning`; `plantingDateYieldFactor`/`calibratedPlantingYieldFactor`; `FINAL_PLANTING_VOID_FACTOR` | source-verified | Pass |
+| Frost-risk planting | `FROST_RISK` requires override; override can fail the stand | `plantingFrostAssessment`; `plantingFrostStandFails` | source-verified | Pass |
+| Stale / low-germination / untested farm-saved seed | `seedLotEstablishmentFactor` (germination, vigor, purity, storage, age, 0.8× untested saved) | `crop-completion.ts:226`; called at `:873` / `crop-zone-commit.ts:1182` | source-verified | **Fail** in the live path (F-S1) |
+| Post-root-crop without till | Hard refusal `PLOW_REQUIRED` | `registry-work-order-planting.ts:1524` | source-verified | Pass |
+| Rotation violation (strict policy) | `ROTATION_REJECTED` with alternative crop / wait year | `rotationAcceptance`; `:1560` | source-verified | Pass |
+| Continuous corn | `continuousCornYieldFactor` 5–15% ceiling | `yield.ts#continuousCornFactorForHistory` | source-verified | Pass |
+| Wrong plate/meter/setup | Establishment penalty (and `PLATE_MISMATCH`/`METER_MISMATCH` for base name mismatch) | `plateMeterEstablishmentFactor`; `registry-work-order-planting.ts:1310-1350` | source-verified | Pass |
+| Observable | Warnings returned in `plant_field` data; factors in `get_field_status` | `registry-work-order-planting.ts` result `warnings`; `establishmentBlockFor` (`w3-read-tools.ts:85`) | source-verified | Pass |
+
+## Trace
+
+- The correct-use yield chain is `seedUnits` → `populationFactor` → `yieldPotential` → `cropStand.yieldPotentialPerAcre` → biological yield → harvest settlement. `varietyYieldFactor` multiplies the same potential; `varietyGddTarget` changes thermal time to maturity; `resolveVarietyTraits` reweights water/pest sensitivities.
+- The worst-use penalties are explicit and observable:
+  - below 20% of the catalog rate → refusal (`VALIDATION_ERROR`, field `seedUnits`), no order created;
+  - over-seed → `populationFactor` is capped at 1 and `populationWarning` is emitted when `effectiveSeedsPerAcre` (via `seedRateSeedsPerAcre`) is outside `seedPopulationBandFor(crop.id)`; extra seed is still consumed and expensed;
+  - late planting → `plantingFitness` from the calibrated date slope plus `FINAL_PLANTING_VOID_FACTOR` (0.7) after the published final date; the tool rejects a caller `finalPlantingOverride`;
+  - cold seedbed → `predictedSeedQuality` degrades; a zero value refuses the booking;
+  - frost → `FROST_RISK` gate; a caller `forecastMinC` cannot clear it (ignored and reported).
+- **Seed-lot staleness** is the one documented quality penalty that does not land in the live path: `seedLotEstablishmentFactor` is read at completion from `state.inventory`, but the lot has already been reduced/filtered by `consumeSeedInventoryForPlantOrder` (or is never referenced at all if the caller did not name `seedLotId`). See F-S1.
+- `populationWarning` is computed even when the caller over-seeds, but `effectiveSeedsPerAcre` uses `seedRateSeedsPerAcre(crop.id, {...seedRate, quantity: seedUnits/acres})` without a component; for `cover_mix` (three component rates) the seed-count metadata lookup is `undefined`, so no warning is produced even at 2× the blend target.
 
 ## Findings touching this stage
 
-FLW-02 (Medium). S-5 also distorts "best variety" choice but is traced in Stage 3/5.
-Exact fixes and regressions in [findings-and-fixes.md](findings-and-fixes.md).
+- F-S1 (High) — seed-lot quality/staleness penalty is dead in the live purchase-and-plant path.
+- F-S3 (Medium) — zoned target population is not persisted, so the emerged baseline and thin-stand comparison start null until the first agronomy tick.
+- (Observation only) multi-component `cover_mix` out-of-band population warning returns `null`.
+

@@ -1,52 +1,65 @@
-# Stage 3 - Crew configuration
+# Stage 3 — Crew configuration
 
-Persona: large-crew owner-manager with multiple foremen. Seed `1`, ruleset `realism_v1`, standard opening, 365-day horizon (no run executed).
-Verdict: **Partially functional** (specialties, exams, spend limits, duties and PPE are real engine effects; the autonomy grant's `autoVerify` flag and parts of the roster actions are not expressible through the advertised schema, and a reviewed-bad ticket can never retire).
+Scope: `manage_workforce` (`roster` / `spend_limit` / `specialty` / `certify` / `gaps` / `run_round` / `hire` /
+`status` / `spray_duty`), `train_worker`, `set_autonomy_policy`, `coach_worker`, `warn_worker`,
+`get_worker_performance`, `buy_ppe`; skill floors, seeded exams, spend authority, standing-duty execution,
+safety coverage and observable roster gaps.
 
-## Scope
-
-`manage_workforce` actions `roster`/`spend_limit`/`specialty`/`certify`/`gaps`/`run_round`, `train_worker`, `set_autonomy_policy`, `coach_worker`, `warn_worker`, `get_worker_performance`, `buy_ppe`. Check skill floors, seeded exams, spend authority, standing-duty execution, safety coverage and observable roster gaps.
+Evidence class for the whole stage: **source-verified**.
 
 ## Evidence matrix
 
-| Gate | Public tool/action | Registration and availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV | Source symbol | Evidence class |
+| Gate | Tool / action | Schema (provider, generated) | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Symbol |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `manage_workforce` | `src/farmbench/tools/registry/workforce.ts:33`, order 98.1, phase `M/A/E` | action switch: hire, roster, spray_duty, run_round, gaps, spend_limit, specialty, status, certify | varies per action | Night duty pass | `src/farmbench/engine/state/invariants-extra.ts#assertStandingDutiesState` | result data | exam fee / hire cost | `src/farmbench/tools/registry/workforce.ts#workforceToolEntries` | source-verified |
-| Exposed | `train_worker` | `src/farmbench/tools/registry/labor-training.ts:24`, order 95, phase `M/A/E` | plain training +0.1 skill for 12,500c, or routes a named certification to the seeded exam | worker skill/training; ledger | - | skill <= 2 (`MAX_WORKER_SKILL`) | new skill, certifications | `professional_fees`/`cash` | `src/farmbench/engine/labour-management.ts#trainWorker` | source-verified |
-| Exposed | `set_autonomy_policy` | `src/farmbench/tools/registry/labor-performance.ts:66`, order 49.53, phase `M/A/E` | `src/farmbench/engine/worker-performance.ts#setAutonomyPolicy`: foreman only, must be available, threshold 0..1 | `workerSeams[].reviewThreshold/autoVerify` | `advanceDelegationNight` consults it via `nightAutoVerify` | seam bounded 0..1 by the invariant | score/tier | none | `src/farmbench/engine/worker-performance.ts#setAutonomyPolicy` | source-verified |
-| Exposed | `coach_worker` / `warn_worker` / `get_worker_performance` | `src/farmbench/tools/registry/labor-performance.ts:19-151`, orders 49.51/49.52/49.54 | bounded coaching (4) and warnings (6), +0.05/-0.10 rolling score; report reads score, morale band, resignation risk, reliability, withheld cents | worker seam counters/score | performance Night pass | seam counters non-negative | `failedReviewTaskIds`, `reviewWithheldCents`, `enablingTool` | none | `src/farmbench/engine/worker-performance.ts` | source-verified |
-| Exposed | `buy_ppe` | `src/farmbench/tools/registry/compliance.ts:961`, order 97, phase `M/A/E` | `src/farmbench/engine/labour-compliance.ts#buyPPE`; capped 12 distinct lines | `labourCompliance.ppe` | Night injury roll, machinery hazard, spray/flower gates | PPE lines bounded | `costCents`, `usefulQuantity`, `ppeAllocation` | `equipment`/`cash` | `src/farmbench/engine/labour-compliance.ts#buyPPE` | source-verified |
-| Reachable | skill floors | `setWorkerSpecialty` requires employed and `skill >= WORKER_SPECIALTIES[specialty].minSkill`; care tasks use `SKILL_REQUIRED_FOR_CARE_TASK`/general 0.3 | `SKILL_TOO_LOW` | no state change | - | - | code | - | `src/farmbench/engine/workforce.ts:990-1011,277-305` | source-verified |
-| Executed | seeded exam | `attemptCertification` charges 6,000c, rolls `bernoulli(passProbability, seed, 'labour.cert', day, '<cert>:<worker>', attempts)`; failure persists fee, cooldown and attempt count | skill +0.1 and certification on pass | - | `certAttempts`/`nextAttemptDay` seam | `CERT_RETRY_COOLDOWN` before any fee | fee, probability, attempts, next day | `professional_fees`/`cash` | `src/farmbench/engine/workforce.ts#attemptCertification` | source-verified |
-| Executed | standing duty | `setStandingDuty` books a care roster; `advanceStandingDuties` materializes due duties inside the Night pass, rotates assignees on the duty's own completion history, checks skill/specialty/availability, records care, rolls attendance and pays duty hours | `standingDuties` completions; care ledger; morale/reliability on miss | `src/farmbench/engine/delegation.ts#advanceDelegationNight` -> `advanceStandingDuties` | `extendedSystems.standingDuties` + `assertStandingDutiesState` | overdue alerts (`standingDutyAlerts`) and `DUTY_UNAVAILABLE` notices | wages for completed duty hours | `src/farmbench/engine/workforce.ts#advanceStandingDuties` | source-verified |
-| Executed | spend authority | `setSpendLimit` writes `spendLimitCents`; `withinSpendAuthority` is checked by `delegateWorkOrder` and dispatch qualification | `APPROVAL_REQUIRED` over limit | - | scheduler | limit >= 0, <= 10,000,000 | - | - | `src/farmbench/engine/workforce.ts#setSpendLimit`, `#withinSpendAuthority` | source-verified |
-| Effective | PPE | `ppeHazardFactor` scales machinery breakdown and injury rate by allocated units over employed heads; `sprayPPEStocked` gates spray activation; `flowerCutPPEStocked` gates flower cuts | hazard multipliers and gates | Night rolls | - | - | `factor`, `lines[].allocated` | purchase cost | `src/farmbench/engine/labour-compliance.ts#ppeHazardFactor` | source-verified |
-| Not exposed | `set_autonomy_policy.autoVerify` | declared in the generated per-tool key table (`input-schema-fallbacks.json`) | handler reads `input['autoVerify'] === true` | - | - | - | - | - | `src/farmbench/tools/registry/labor-performance.ts:79` | source-verified |
-| Not admissible | autonomy grant | `mutationToolArgKeys` drops `autoVerify` because the description never names "auto" or "verify" | `autoVerify` defaults false, so `nightAutoVerify` and foreman `verifyTask` always refuse (`AUTONOMY_POLICY_BLOCKED`) | - | - | - | - | - | `src/farmbench/tools/registry.ts:391-413`; `src/farmbench/engine/delegation.ts:370-387,474-492` | source-verified |
-| Partial | `manage_workforce roster`/`spray_duty` | `intervalDays` and `assignees` dropped by the same description filter; handler still accepts `duty`/`worker_id` | roster books a 1-day, single-assignee duty at best | - | Night pass | duty bounds | - | - | `src/farmbench/tools/registry/workforce.ts:92-160` | source-verified |
-| Reachable | reviewed-bad ticket | `src/farmbench/engine/task-assignments.ts#taskAssignmentRetirable` keeps a reviewed-bad ticket while the worker carries withheld pay or a reviewed-bad stamp | - | - | Night retirement pass | task ledger capped at 120 (`FOUNDATION_BOUNDS.maxTaskAssignments`) | - | - | `src/farmbench/engine/task-assignments.ts:731-744` | source-verified |
-| Reachable | exam cooldown day | `nextAttemptDay = clock.day + 7` without wrapping | near day 359 the stored day exceeds 365 | - | - | no invariant bounds `nextAttemptDay` (`src/farmbench/engine/state/foundation-seams.ts:431`) | published `nextAttemptDay` can be 366-372 | - | `src/farmbench/engine/workforce.ts:1123-1132` | source-verified |
+| Exposed | `manage_workforce` | generated: `action`, `assignees`, `cert`, `certification`, `chore`, `duty`, `duty_id`, `field_id`, `herd_id`, `intervalDays`, `limit_cents`, `specialty`, `task`, `worker_id`, … (`additionalProperties: false`) | `order 98.1`, `phase M/A/E`, always available | switch on `action` | see rows below | `advanceStandingDuties` on the Night labour pass | `extendedSystems.standingDuties`, `extendedSystems.sprayStandingDuties`, `workerSeams` | `{ duties, completions, overdue }` for `gaps`; `standingDutyAlerts` | none | `src/farmbench/tools/registry/workforce.ts:37` |
+| ↳ `specialty` | `setWorkerSpecialty` | — | `specialty` arg | `workforce.ts:1139` | `workerSeams[].specialty` | — | `assertStandingDutiesState` (specialty must be a `WORKER_SPECIALTIES` key) | — | none | `src/farmbench/engine/workforce.ts:1139` |
+| ↳ `spend_limit` | `setSpendLimit` | — | `worker_id`, `limit_cents` | `workforce.ts:1029` | `workerSeams[].spendLimitCents` | read by `withinSpendAuthority` in `delegateWorkOrder` | invariant: `spendLimitCents >= 0`; `MAX_SPEND_AUTHORITY_CENTS = 10_000_000` → `AUTHORITY_EXCEEDED` | `CrewReadinessObservation.spendLimitCents` | none | `src/farmbench/engine/workforce.ts:1029`, `:1125` |
+| ↳ `certify` | `attemptCertification` | — | `worker_id`, `certification` | `workforce.ts:1180` | charges 6,000c, rolls `bern.labour.cert`; pass → `skill + 0.1` and appends certification; fail → `nextAttemptDay` cooldown 7d | — | `workerSeams[].certAttempts`, `nextAttemptDay`, `nextAttemptYearIndex`; cap 12 | `CERT_EXAM_FAILED` / `OK`; `crewReadiness.certAttempts`, `nextAttemptDay` | `postLedgerEntry` debit `professional_fees` / credit `cash` 6,000 | `src/farmbench/engine/workforce.ts:1180` |
+| ↳ `roster` / `spray_duty` | `setStandingDuty` / `setSprayStandingDuty` | — | `task` (`isCareTask`), `assignees`, `intervalDays`, `herd_id`, `field_id` | `workforce.ts:412`, `:491` | appends duty with `lastDoneDay = clock.day` | `advanceStandingDuties` materialises due duties with seeded attendance | `assertStandingDutiesState`: max 16 duties / 64 completions, interval 1..30, unique ids, `lastDoneDay` 1..365 | `standingDutyAlerts`; crew `dutyCount`, `overdueDutyIds`, `standingDuties`, `dutyStatus` | none directly (completed duty hours become payable via `dutyHoursForWorkerOnDay`) | `src/farmbench/engine/workforce.ts:412`, `:491`, `:820` |
+| ↳ `run_round` | `runDutyRound` | — | `duty_id`, `worker_id` | `workforce.ts:645` | records a completion with seeded attendance | — | `standingDuties.completions` | completion record | hours accrue pay at Night | `src/farmbench/engine/workforce.ts:645` |
+| ↳ `gaps` | reads roster | — | — | `workforce.ts:220`, `:1003` | none | — | reads | `{ duties, completions, overdue }` | — | `src/farmbench/engine/workforce.ts:220` |
+| ↳ `hire` | reuses `hire_worker` | — | — | `registry/workforce.ts:56` | delegates to `laborToolEntries.hire_worker`, then optionally `setWorkerSpecialty`; on specialty failure returns the **pre-hire** state | — | as stage 1 | — | as stage 1 | `registry/workforce.ts:56` |
+| Exposed | `set_autonomy_policy` | generated: `worker_id`, `reviewThreshold`, `autoVerify` | `order 49.51` (`labor-performance.ts:70`), `M/A/E` | `setAutonomyPolicy` | writes `workerSeams[].reviewThreshold`/`autoVerify` | `advanceDelegationNight` → `nightAutoVerify` | requires employed **foreman** user and `workerAvailable(foreman)` → `MANAGER_EXHAUSTED`; threshold in `[0,1]` | `delegationPolicies` observation (policy + Night projection) | none | `src/farmbench/engine/worker-performance.ts#setAutonomyPolicy` |
+| Exposed | `coach_worker` / `warn_worker` | generated (`worker_id`) | `labor-performance.ts:24`, `:52`, `M/A/E` | `coachWorker` / `warnWorker` | EWMA step ±0.05 (±0.10 for a warning), caps 4 / 6 | `advanceWorkerPerformanceNight` folds task outcomes | `performanceScore` bounded `[0,1]` | `get_worker_performance` | none | `src/farmbench/engine/worker-performance.ts` |
+| Exposed | `get_worker_performance` | generated: `worker_id`, `cursor`, `days`, … | `labor-performance.ts:112`, `phase '*'`, `readOnly` | report + `delegationQuality(state)` | none | — | reads | performance tier, morale band, resignation risk, reliability, reviewThreshold, autoVerify, failedReviewTaskIds | none | `src/farmbench/engine/worker-performance.ts#workerPerformanceReport` |
+| Exposed | `buy_ppe` | generated: `ppe_id`, `quantity`, `ppe` … | `registry/compliance.ts:972`, `M/A/E` | `buyPPE` | appends/merges `labourCompliance.ppe` line | `ppeHazardFactor` is read by `safetyIncidentRate` and `safety-system.ts` Night injury roll | max 12 PPE lines → `RECORD_CAP_EXCEEDED`; cost `costCents * quantity` | `ppeStatus` (eligible, factor, per-line allocated); `crewReadiness[].ppeEligible/ppeStocked/ppeFactor` | debit `equipment` / credit `cash` | `src/farmbench/engine/labour-compliance.ts#buyPPE` |
+| Exposed | `train_worker` | generated | `laborTrainingToolEntries` (order 95) | `trainWorker` | +0.1 skill (cap 2), 12,500c | — | `WorkerState.skill` | — | ledger `professional_fees`/`cash` | `src/farmbench/engine/labour-management.ts#trainWorker` |
 
-## Full trace
+## Trace — does configuration change behaviour?
 
-1. **Specialty.** `manage_workforce action=specialty` calls `setWorkerSpecialty`: the hand must be employed, the specialty must be one of the five closed ids, and skill must clear its floor. A successful write lands on the worker seam. The same specialty later gates care tasks (`SPECIALTY_FOR_CARE_TASK`), chores (`SPECIALTY_TASK_REQUIREMENTS`), field operations (`SPECIALTY_FOR_OPERATION`) and the work-quality multiplier (`specialtySkillFactor`).
-2. **Exam.** `action=certify` calls `attemptCertification`. It refuses an unknown certification, an already-held one, a capped attempt count, a live cooldown, or insufficient cash. It posts the 6,000c fee to `professional_fees`/`cash`, increments attempts, draws a pass on the `labour.cert` stream, and on a pass raises skill by 0.1 and appends the credential; on a failure it stamps the retry day/year and returns `CERT_EXAM_FAILED`.
-3. **Roster.** `action=roster` validates the care task, books `setStandingDuty` after checking every assignee's skill, specialty and availability. At Night, `advanceDelegationNight` calls `advanceStandingDuties`: each due duty picks the next assignee by that duty's own completion count, records a care task for the herd when present, rolls attendance, and on a miss docks morale/reliability and (for the care roster) unpaid cents. Completed duty hours are later paid in the same Night labour pass through `dutyHoursForWorkerOnDay`.
-4. **Gaps.** `action=gaps` returns the roster, completion count and overdue ids from `standingDutyAlerts`; the observation repeats overdue duties per crew member with the `manage_workforce` enabling tool.
-5. **Authority.** `action=spend_limit` writes a bound on the worker seam (0..10,000,000c). `delegateWorkOrder` checks both the manager's and the worker's limit against `delegatedJobCostCents`; dispatch qualification checks the bound operator's limit.
-6. **Autonomy.** `set_autonomy_policy` requires an employed foreman who is currently available, and a 0..1 threshold. It writes `reviewThreshold` and `autoVerify`. `nightAutoVerify` and `verifyTask` both require `autoVerify === true`; the advertised schema never exposes that flag, so it stays false.
-7. **Coaching.** `coach_worker` requires at least one completed task and caps at 4 events; `warn_worker` caps at 6. Both move the rolling score that `gradeTaskWork`, `taskReviewScore` and `workerSkillFactor` read.
-8. **PPE.** `buy_ppe` prices the catalog profile, posts to `equipment`/`cash`, and merges into an existing line. `ppeHazardFactor` allocates at most one unit per employed head, keeps only the strongest hazard line, and scales it by coverage; the Night injury roll and machinery breakdown both read it, and spray/flower bookings read their specific SKUs.
-9. **Night.** `advanceDelegationNight` runs standing duties and task closure; `rollWorkerReliabilityNight` folds duty attendance into reliability; `advanceWorkerPerformanceNight` folds finished tickets into the rolling score once per task.
+- **Skill floors gate binding, not labels.** `operatorQualifiedForOperation`
+  (`scheduler/index.ts:275`) requires the mapped `SPECIALTY_FOR_OPERATION` specialty and the
+  `WORKER_SPECIALTIES[required].minSkill` before a hand can bind an order; `assign_task` →
+  `planChore` applies `SKILL_REQUIRED_FOR_CARE_TASK` / `GENERAL_CARE_MIN_SKILL` and
+  `SPECIALTY_FOR_CARE_TASK` on the duty path.
+- **Paid exams are real.** `attemptCertification` charges the fee (permanent even on a failed roll — the
+  tool must be invoked alone because a failed exam commits its fee, `machinery-labor.md`), rolls a seeded
+  `labour.cert` draw, raises skill on pass and appends the certification to `WorkerState.certifications`
+  (the same list `operatorQualifiedForOperation` and the spray gate read).
+- **Spend authority.** `withinSpendAuthority` is consulted in `delegateWorkOrder` for both the manager and
+  the worker: `delegatedJobCostCents(acres)` = `max(5,000, acres * 1,800)`; over → `APPROVAL_REQUIRED`.
+  `MAX_SPEND_AUTHORITY_CENTS = 10_000_000` bounds the cap itself.
+- **Standing duties execute.** `advanceDelegationNight` calls `advanceStandingDuties(state, seed)`
+  (`delegation.ts:606`); due duties are materialised with seeded attendance, recorded in
+  `standingDuties.completions`, and `dutyHoursForWorkerOnDay` converts same-day completions into payable
+  hours in `createLaborSystem` (`labor-system.ts:700`). `dutyHoursReservedForState` holds the roster's
+  capacity claim out of the scheduler budget via `overheadReserveHoursForState`.
+- **Authority**. `setAutonomyPolicy` is a foreman-only write (non-foreman → `FOREMAN_NOT_AUTHORISED`) and
+  refuses an unavailable foreman (`MANAGER_EXHAUSTED`), matching `verify_task`'s rule. The policy is
+  consumed by `nightAutoVerify` (`delegation.ts:496`) and by `verifyTask`.
+- **PPE**. `ppeHazardFactor` = `1 - coverage * (1 - bestFactor)` where coverage is `allocated/heads`
+  (one respirator cannot protect a whole crew). It is read by `safetyIncidentRate` on the Night injury roll
+  (`safety-system.ts`) and by the spray/flow cut gates (`sprayPPEStocked`, `flowerCutPPEStocked`).
+- **Coverage observation**. `workerPerformanceReport` returns `performanceScore`, tier, morale band,
+  resignation risk, `tasksCompleted`, `coachingCount`, `warningCount`, `reworkCount`, `incidentCount`,
+  `reliabilityScore`; `CrewReadinessObservation` adds `specialty`, `stockChoresQualified`, `dutyCount`,
+  `overdueDutyIds`, `certAttempts`, `nextAttemptDay`.
 
-## Defects and notes
+## Stage verdict
 
-- **LCF-03 (High): the foreman autonomy grant cannot be enabled through the advertised schema.** `autoVerify` is filtered out of `set_autonomy_policy`'s provider schema. With it false, `nightAutoVerify` returns false and `verifyTask` refuses a foreman reviewer with `AUTONOMY_POLICY_BLOCKED`, so the advertised "foreman may self-review critical tasks" capability is dead by default.
-- **LCF-14 (Medium): a reviewed-bad ticket is permanently unretirable.** `taskAssignmentRetirable` refuses to retire it while withheld pay or the worker's reviewed-bad stamp remains, and no path clears either. The bounded 120-ticket ledger can fill, after which `appendTaskAssignment` raises a validation error and new chores cannot be booked.
-- **LCF-17 (Low): the certification cooldown can store an invalid crop-year day.** `nextAttemptDay = day + 7` is not wrapped at day 365; the absolute comparison still behaves correctly, but the published day (366-372) is outside 1..365 and no invariant rejects it.
-- **LCF-21 (Low): the spray duty roster never checks employment or availability.** `advanceSprayStandingDuties` rotates whoever is listed, rolls attendance, and docks reliability/morale even for a fired or injured assignee; a fired hand stays on the roster until rebooked.
-- **Positive:** every specialty has a published floor; a failed exam commits its fee and cooldown; duty hours are paid once from the day-scoped completion ledger; PPE has real settlement consequences rather than a status flag.
+**Partially functional (source-verified).** Every configuration primitive is exposed and has a live
+consumer. Defect: CRE6-05 — `set_worker_schedule` (`registry/labor.ts:971`) defaults `timeOffDays` to `0`,
+so a scheduling call silently cancels an active `rest_worker` booking.
 
-## Residual evidence
-
-No exam, duty round or PPE purchase was executed. The `autoVerify` drop follows from the description-word filter in `src/farmbench/tools/registry.ts#mutationToolArgKeys`; dispatch validation would still accept the key because it appears in the generated per-tool table.
+Confirmed-resolved notes from the prompt's "current implementation notes": `MAX_SPEND_AUTHORITY_CENTS` exists
+(`workforce.ts:71`) and `spanLimit`/`foremanAllowlist` are published (stage 2/7).

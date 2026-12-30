@@ -1,58 +1,46 @@
-# Stage 2 — Allocation
+# 02 — Allocation
 
-**Question:** does grid allocation create a typed array for every name in the layer list,
-not just moisture?
+## Question
 
-## Contract (docs)
+Does grid allocation create a typed array for every name in the layer list, not just moisture?
 
-- `lat.md/spatial-realism.md#Grid truth` (line 21): `LAYER_NAMES` and `QUALITY_CHANNELS`
-  name the tracked fields; `allocFieldGrid` allocates storage.
-- `lat.md/spatial-internals.md#Grid IO` (line 75): `GridSnapshot` holds every raster from
-  `LAYER_NAMES`, both weight arrays, six `runningDayQ` accumulators and `qDay`.
-- `lat.md/spatial-internals.md#Level of detail` (line 41): `GRID_ESTIMATE_LAYERS` is the
-  pre-allocation estimate count, distinct from the persisted inventory.
+## Answer
 
-## What works (source-verified)
+**Yes.** Allocation covers the complete declared inventory.
 
-`src/farmbench/engine/spatial/layers.ts#allocFieldGrid` (161–193):
+## Source verification
 
-```ts
-for (const name of LAYER_NAMES) layers[name] = new Float32Array(grid.cells);   // 18
-for (const channel of QUALITY_CHANNELS) runningDayQ[channel] = new Float32Array(grid.cells); // 6
-tickWeight / tickWeightThermal / qDay  // 3 more cell arrays
-```
+- `src/farmbench/engine/spatial/layers.ts#allocFieldGrid` creates a `Record<LayerName, Float32Array>` and loops `for (const name of LAYER_NAMES)` before creating one `Float32Array(grid.cells)` per layer.
+- `src/farmbench/engine/spatial/layers.ts#LAYER_NAMES` has 18 names: N/P/K, pH, OM, moisture, compaction, emergence, GDD, spray deposit, weed seedbank, damage, and six `q*` layers (`qWater`, `qNutrient`, `qThermal`, `qPest`, `qPhysical`, `qManagement`).
+- `allocFieldGrid` also allocates `runningDayQ` for every `QUALITY_CHANNELS` entry, `tickWeight`, `tickWeightThermal`, and `qDay` (filled with 1). `src/farmbench/engine/spatial/grid-tick.ts#ensureFieldGrid` adds the two entry-local thermal fallback arrays (`thermalUnweighted`, `thermalCount`) and seeds soils via `seedSoils`.
+- Caller chain: `applyGridTickToState` → `ensureFieldGrid` → `allocFieldGrid` (`src/farmbench/engine/spatial/grid-tick.ts:1596`, `:761`).
 
-- Every one of the 18 `LAYER_NAMES` gets its own `Float32Array`; no name is skipped and no
-  aggregate "moisture-only" buffer substitutes for the list.
-- The six quality accumulators are separate arrays, not a scalar. `qDay` is filled with
-  neutral 1 (line 189). `fieldCapacityMm`/`wiltingPointMm` scalars are stored beside them.
-- `seedSoils` (201–223) draws per-cell noise on `grid.soil` using `cellRngIndex` salts
-  (+1 nitrogen, +2 moisture) so iteration order cannot change the stream — the canonical
-  address contract in `spatial-internals.md#Cell addressing and hashing:21–23`.
-- Every named layer is reachable through `readCell` (226–238) and `gridMemoryBytes`
-  (419–430); `resampleFieldGridToCellM` (344–413) also averages all arrays when invoked.
+## Runtime probe (`--seed 1`)
 
-**Live-caller chain:**
-`facade.createRun` / `applyGridTickToState` → `ensureFieldGrid`
-(`grid-tick.ts#ensureFieldGrid:729–801`, calls `allocFieldGrid` at 768) →
-`allocFieldGrid` (`layers.ts:161`). For snapshots:
-`io.ts#restoreGrid:134` → `allocFieldGrid`. For tests only:
-`resampleFieldGridToCellM` has no production caller (see stage 7).
+On a 64×64 m realism field (`4,096` cells):
 
-## What is broken or missing
+| Check | Result |
+|---|---|
+| All 18 `LAYER_NAMES` are `Float32Array(cells)` | yes, 18/18 |
+| All 6 `runningDayQ` channels are `Float32Array(cells)` | yes, 6/6 |
+| `tickWeight` / `tickWeightThermal` / `qDay` sized | yes |
+| Entry-local `thermalUnweighted` / `thermalCount` sized | yes |
+| `gridMemoryBytes` on allocated entry | `475136` = `4096 × 29 × 4` |
+| Memory estimate | `GRID_ESTIMATE_LAYERS = 29`, `gridMemoryMBForEstimate = 0.453125` MB |
 
-None for the allocation stage itself. Two adjacent caveats are recorded elsewhere:
+No declared layer lacks a buffer.
 
-- 8 of the 18 allocated arrays stay at their allocation seed value in a default run
-  (see stage 3 / finding H2). Allocation is correct; advancement is not.
-- The estimate count (29) is a memory projection, not the allocation list; see stage 6.
+## What works
+
+- Allocation is complete and uniform; there is no moisture-only special case.
+- `seedSoils` seeds nitrogen and moisture noise deterministically by cell-keyed RNG; the other layers start at their soil defaults or zero.
+
+## What is broken or missing for an agent
+
+- The allocation is invisible to the agent: `get_grid_status` reports geometry and moisture only (see [01-orientation.md](01-orientation.md)).
+- No tool reports the allocated layer names/units, so an agent cannot distinguish "the layer exists and stayed at seed value" from "the layer was never allocated".
 
 ## How to fix
 
-No change required for `allocFieldGrid`. If H2 is fixed by removing dormant rasters,
-keep `LAYER_NAMES` as the single authoritative list so allocation, hashing, snapshot and
-tool inventory stay in lockstep; do not special-case a moisture buffer.
-
-## Evidence
-
-source-verified; static file/symbol chain only. No runtime probe.
+- Expose the allocation inventory in `get_grid_status` (layer name, unit, length, allocated=true, mean, extent).
+- Keep `LAYER_NAMES` as the authoritative list and reuse `src/farmbench/engine/spatial/layers.ts#LAYER_UNITS` in the tool response rather than duplicating a list.

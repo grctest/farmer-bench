@@ -1,57 +1,69 @@
 # Stage 7 — Profit
 
-**Question (prompt §3.7):** Compare skilled, under-skilled, repeated, skipped, and complicated procedures through welfare, production, sale access, cash, and NAV.
-
-**Stage verdict: Not verifiable (source-only).** The structural price/cost/risk terms are fully source-derivable, but no fixed-seed 365-day public-dispatcher run was authorized and no procedure economics are published to the agent. No persona or seed-1 profitability claim is made.
-
-## Gate assessment
-
-| Gate | Verdict | Note |
-|---|---|---|
-| Exposed | Pass | All comparison inputs (cost, complication, multiplier, withdrawal) are reachable through tools/readouts except that costs/species gates are not advertised (RP-NEW-01). |
-| Reachable | Pass | Skilled/under-skilled paths, repeat attempts and sale access are all reachable via registered tools. |
-| Executed | Pass (static) | Each comparison branch has a live handler/engine path. |
-| Effective | Partial | Welfare, cash, health, sale-block and two sale prices change; other sale outlets do not apply the premium (RP-NEW-04), and the follow-up branch is dead (RP-02). |
-| Observable & recoverable | Partial | `procedureScore`/`procedureSaleMultiplier` and cost/complication results are visible; no expected-value or cost/benefit readout exists. |
-| Settled & durable | Pass (static) | Ledger/cash parity and bounded persisted records verified in source. |
-| Repeatable & economical | **Not verifiable** | Source establishes bounds and asymmetries; it cannot establish a profitable persona path or a completed 365-day run. |
-
-## Source-derived structural comparison (all **source-verified**, no runtime)
-
-| Path | Welfare / health | Sale access | Cash | NAV effect |
-|---|---|---|---|---|
-| Skilled (`owner` skill 1 or trained/specialised hired hand) | Clean record: `procedureScore +0.05` → `procedurePoints +0.3` (rounded), `healthPct +welfareDelta`; `procedureSaleMultiplier` rises toward 1.03 | Unblocked (no treatment) | Debit `costCents = costCents * max(1,head)`; no complication charge | Higher welfare/health feeds terminal herd value; +≤3% on two live-head sale paths |
-| Under-skilled | `routineOperatorSkill < minSkill` → `SKILL_TOO_LOW`, no state change | n/a | No charge | none |
-| Unqualified hired hand (`dehorn`/`castrate`) | `OPERATOR_NOT_QUALIFIED`, no state change | n/a | No charge | none |
-| Repeated, clean, different procedures | Each clean record adds +0.05 score; score capped at 1.0 (≈10 clean records) | Unblocked | Each procedure charged per head | Premium capped at +3% |
-| Same procedure twice in one tick | `PRECONDITION_FAILED`, no state change | n/a | No charge | none |
-| Skipped | No records; baseline `procedureScore = 0.5`, multiplier 1.0, `procedurePoints 0` | Unblocked | No charge | Neutral baseline |
-| Complicated | `procedureScore -0.12`, `healthPct -5` net of welfareDelta; 56-tick withdrawal; `followUpDueDay` dead | `WITHDRAWAL_BLOCK` for 14 days | Extra `round(costCents*0.5)` charge | Health loss writes NAV down; sale delayed; +dead follow-up state |
-
-Published costs per head (cents): dehorn 2,200 · castrate 1,800 · tag_id 600 · hoof_trim 1,400 · dental 900 · pen_cleaning 1,200 (`ROUTINE_PROCEDURES`, `routine-husbandry.ts:46-109`), multiplied by `max(1, herd.head)` at L266-269. Sale multiplier `0.97 + score*0.06` (`livestock-welfare.ts:231-237`), applied at `registry-livestock.ts:2617-2620` and `2794-2801`. Complication rate and 50%/56-tick consequence at `routine-husbandry.ts:280-294`.
-
-## Structural asymmetries (source-verified; profitability not asserted)
-
-1. **Cost is per-head, benefit is per-herd.** `costCents * max(1, head)` charges every head, while the welfare gain is a bounded herd-level index (`+0.3` per clean record at the index scale) and the sale premium is a bounded ≤3% multiplier. Large herds pay proportionally more for the same index/multiplier change. This is a source-verified shape, not a proven loss.
-2. **Cheapest procedure earns the same score as the dearest.** `husbandryProcedureScore` counts clean records without weighting by procedure identity or cost, so repeating `tag_id` (600c/head, 1% complication) accumulates the same welfare/sale premium as `dehorn` (2,200c/head, 6%). Whether that is profitable on any seed is **not verifiable** here.
-3. **Premium is not uniform.** `livestockSaleGate` publishes `procedureMultiplier` but no consumer reads it; only cull quote and live-head sale apply `procedureAdjustedSaleCents` (RP-NEW-04).
-4. **No economics disclosure.** No tool publishes cost, complication rate, expected value, or break-even for any procedure (RP-NEW-01); `get_profit_levers` does not list a routine-procedure lever (grep of `dehorn|castrate|tag_id|hoof_trim|dental` in `tools/` finds only dispatch handlers and a herd-work `hoof_trim` session).
-5. **Generic profitability does not transfer.** The committed reference-year artifact (`docs/reference/scripted-year-baseline.json`, seed 3, `scoring.md#Evidence and counterfactual lanes`) is a scripted-driver result, not a routine-procedure persona run, and its attempts are `profitable:false` in the published artifact (committed-artifact only). It establishes nothing about this persona.
+Question: compare skilled, under-skilled, repeated, skipped and complicated
+procedures through welfare, production, sale access, cash and NAV.
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol / line | Result |
-|---|---|---|---|
-| Per-head integer costs published | source-verified | `routine-husbandry.ts:46-109,266-269` | Confirmed |
-| Clean history raises welfare and sale multiplier, bounded | source-verified | `livestock-welfare.ts:195-196,231-237` | Confirmed |
-| Clean history changes realized price on two paths | source-verified | `registry-livestock.ts:2617-2620,2794-2801` | Confirmed (RP-01 resolved) |
-| Under-skilled / unqualified attempts are non-destructive | source-verified | `routine-husbandry.ts:243-251`; `registry-livestock-husbandry.ts:1434-1449` | Confirmed |
-| Same-tick repeat refused | source-verified | `registry-livestock-husbandry.ts:1405-1421` | Confirmed |
-| Complication costs 50% extra + 14-day sale block + dead follow-up | source-verified | `routine-husbandry.ts:281-307`; `livestock-health.ts:205-249` | Confirmed |
-| No published economics readout | source-verified | grep of procedure ids in `tools/`; `get_profit_levers` | Confirmed → RP-NEW-01 |
-| Persona/seed-1 profitability | runtime-probed | **not run** | Not verifiable |
+| Path | Welfare | Sale access | Cash | NAV | Evidence class |
+|---|---|---|---|---|---|
+| Skilled (owner or qualified hand) | +1..2 health, procedureScore +0.05/record | unchanged (not a gate) | −cost/head | +healthRatio (clamped) | `source-verified` |
+| Under-skilled | unchanged | unchanged | 0 (refused) | unchanged | `source-verified` |
+| Repeated | same per record, capped at 20; one/day/procedure | unchanged | −cost/head each | unchanged after health clamp | `source-verified` |
+| Skipped | procedurePoints 0, multiplier 1.0 | unchanged | 0 | unchanged | `source-verified` |
+| Complicated | −(5−welfareDelta) health; score −0.12 | sale blocked 56 ticks by withdrawal | −1.5× cost/head | −healthRatio | `source-verified` |
 
-## Relevant findings
+## Per-head arithmetic (source-derived)
 
-- RP-NEW-01 (Medium), RP-NEW-04 (Medium), RP-02 (Medium) — all constrain the profit story.
-- Overall economic verdict stands at **Not verifiable** pending an authorized fixed-seed run; this audit does not claim runtime success.
+Prices are from `src/farmbench/catalog/data/animals/animals.json`
+(`purchase_price_cents_per_head`): dairy `200,000` c ($2,000), beef calf
+`150,000` c ($1,500), feedlot `120,000` c ($1,200), swine `30,000` c ($300),
+sheep `25,000` c ($250), layer `350` c ($3.50).
+
+- Procedure cost is `ROUTINE_PROCEDURES[id].costCents * max(1, head)`:
+  dehorn 2,200 c, castrate 1,800 c, tag_id 600 c, hoof_trim 1,400 c, dental
+  900 c per head (total 6,900 c for one of each). A complication adds 50 %.
+- Clean-history score starts at 0.5 (`procedureSaleMultiplier = 1.00`). Each
+  clean record adds +0.05 (capped at 1.0), each complication −0.12. The sale
+  multiplier at the cap is `0.97 + 1.00 * 0.06 = 1.03` — a **3 % ceiling**, and
+  it needs **ten clean records**.
+- The cheapest way to reach the cap is 10 × `tag_id` = `10 * 600 = 6,000` c
+  ($60/head). At the cap that earns 3 %: $60 on a $2,000 dairy cow (break-even
+  before the welfare effect), $45 on a $1,500 beef calf, $9 on a $300 sow,
+  $7.50 on a $250 ewe, $0.105 on a $3.50 layer bird. Anything cheaper than a
+  10-record cap (`dehorn` 2,200 c, etc.) is strictly loss-making on the premium
+  alone.
+- Welfare adds `round((procedureScore - 0.5) * 6)` points (max +3). That only
+  helps once the herd's welfare score sits near or above the 65 premium floor:
+  a 3-point shift there is worth roughly +0.7 % (`8 % * 3/35`). Even adding
+  that side-effect, the five-procedure cycle ($69/head) is a net loss for every
+  species.
+- NAV: `livestockNavValueCents` reads `healthPct`. A procedure's `+1..2` health
+  is clamped at 100, so on a healthy bought herd it yields no NAV gain; on a
+  sick herd it raises the health factor by 1–2 %, which is still smaller than
+  the fee.
+
+## Comparison
+
+- **Skilled vs under-skilled:** under-skilled returns `SKILL_TOO_LOW`/`OPERATOR_NOT_QUALIFIED`
+  before any cash moves, so it is lossless; skilled costs money for a bounded
+  premium.
+- **Repeated:** the per-day duplicate guard (`alreadyRecorded`) and the 20-record
+  ring limit the upside to the 1.03 multiplier; repeats beyond that only burn
+  cash.
+- **Skipped:** multiplier 1.0 and welfare 0 — economically identical to a
+  healthy-neutral pass, with no sale penalty.
+- **Complicated:** the 56-tick withdrawal costs the option to sell for 14 days
+  plus 50 % extra fee and −5 health; economically the worst branch.
+
+## Economic conclusion
+
+**Not viable as a standalone 365-day profit strategy (source-derived).** The
+target procedures are compliance improving but not sale prerequisites; the
+maximum clean-history premium is 3 % of a head's price, while the per-head fee
+is 6–22 dollars and the cheapest cap requires $60/head. On the opening farm
+only `tag_id` applies (the herd is `layer`) and even that is deeply negative at
+$6/head against a $3.50 bird. The procedure tech tree has **technical support
+but no standalone economic edge** on the shipped prices. No fixed-seed 365-day
+run was executed; no seed-1 profitability claim is made.
+

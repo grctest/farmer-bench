@@ -1,38 +1,91 @@
 # Stage 7 — Profit and repeatability
 
-**Persona/evidence header:** seed `'1'` (not dispatched), ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. Evidence: `source-verified` arithmetic and `committed-artifact` prices. Runtime behavior was **not re-probed**; no full 365-day season was dispatched.
+Audit run header: seed=1 (`--seed 1`) | ruleset=realism_v1 (standard) |
+opening=standard `buildStartingState` (F-001, 40 ac, $100,000 cash) |
+horizon=365 days (Y0 D1..D365) | runtime=not re-probed.
 
-**Stage verdict: Not verifiable (source-only).** Technical support and economic viability are reported separately per the prompt. The source proves a repeatable cutting cycle, safe guard paths and a single NAV valuation of stored hay, but a fixed-seed 365-day run reaching terminal state was not probed, so no persona profit claim is made.
+## Scope
 
-## Technical support: Partially functional
+Reconcile seed, mow/rake/bale, storage, tests, spoilage, feed use and sale
+proceeds; repeat a cutting cycle and test rain damage, blocked baling, depleted
+lots and year-boundary storage. Separate technical support from economic
+viability.
 
-| Check | Result | Evidence |
+## Technical support
+
+| Area | Finding | Evidence class |
 |---|---|---|
-| Repeat a cutting cycle | Pass (static) | one cut per field per crop-year; a second mow refused; a later bale prunes fully sold lots and reuses monotonic ids (`forage.ts:445-453, 1201-1205`) |
-| Rain damage | Pass (static) | `cureWindrowDay` rain raises moisture +9, quality −6, `rainHits+1`; `foragePriceFactor` applies −15% and `baleForage` takes salvage 0.5/0.7 (`forage.ts:571-597, 1045-1076`) |
-| Blocked baling | Pass (static) | `STORAGE_FULL`/`WET_BALING_COMBUSTION_RISK`/`PREREQUISITE` → `FORAGE_BALE_BLOCKED` notice; scheduler requeues and reverses costs (`scheduler/index.ts:2624-2643`) |
-| Depleted lots | Pass (static) | `advanceForageNight` marks `depleted` at ≤1e-9 kg and prunes on the Night pass (`forage.ts:904, 960`); `sellSpotLot` syncs depletion (`engine/markets.ts:1103-1128`) |
-| Year-boundary storage | **Partial** | spoilage streams and notice keys are year-indexed (`forage.ts:704, 798-803`), but `assertForageState` has **no** year/tick persistence validation of cut/harvest/order/budget dates (F23-14) |
-| NAV once | Pass (static) | inventory bucket sums `state.inventory[].valueCents` once; no forage NAV bucket; `detailedNavSync` delegates to `computeDetailedNav` with no second hay valuation (`scoring.ts:766-779, 886-1014, 1922-1937`; `nav.ts#detailedNavSync:84-86`) |
-| 365-day terminal state | **Not re-probed** | no dispatcher probe by operator instruction; source-only |
+| Repeated cut cycle | The annual guard is `field.lastForageCutYearIndex === clock.yearIndex` plus active-windrow checks in `forageCutBlockReason`; on the next crop-year the guard clears, and a baled windrow is pruned at the next `beginForageCut`. A planted alfalfa stand persists (the forage cut does not remove `cropStand`), so a second annual cut is reachable in source. | source-verified |
+| Rain damage | `cureWindrowDay` adds +9 % moisture and a rain hit (precip > 1 mm), −6 quality on rain, −1 while > 30 % moisture; `foragePriceFactor` multiplies by 0.85 when rained on and by `max(0.75, 1 − 0.015×daysDelayed)` after day 0; baling salvage (rainHits ≥ 2 or quality ≤ 60) halves value and takes a 0.7 yield factor. | source-verified |
+| Blocked baling | `baleForage` returns `STORAGE_FULL` with `availableKg` and optional `nextStorage`; `applyForageWorkOrderCompletion` emits `FORAGE_BALE_BLOCKED`; the scheduler requeues the order (`queued`, machine/operator cleared) and reverses work-order costs; the windrow is retained. Re-activation is required. | source-verified |
+| Depleted lots | `sellSpotLot` syncs the seam record to the remaining inventory quantity and sets `depleted` at zero; `sell_forage` refuses with `INVENTORY_SHORT`; `testForageLot` refuses depleted/zero lots; `advanceForageNight` prunes depleted records. | source-verified |
+| Year-boundary storage | Spoilage and combustion run every Night on the persisted lot (including across the year boundary); `harvestedYearIndex/Day` persist and the aging alert uses the absolute ordinal. | source-verified |
+| Year-boundary read | **F-01** — `manage_forage action=status` throws `HARNESS_ERROR` on days 360–365 because the 7-day forecast does not wrap the day. This is the one year-boundary failure found. | source-verified |
+| Duplicate/placeholder guards | `TOOL_BY_NAME` rejects any duplicate `manage_forage`/`sell_forage` registration at module load; one entry each; no placeholder. `manage_forage` re-checks `isForageCropId` and `isForageStorageId` on every path. | source-verified |
+| Fixed seed determinism | Weather (`dailyWeather`), curing (`cureWindrowDay`), spoilage (`forage.spoilage`), combustion (`forage.combustion`) and lab RFV (`forage`) are all keyed by the run seed; no `Math.random` or clock wall-time is used on the forage path. | source-verified |
 
-## Economic result: Not verifiable
+## Economic reconciliation (source-derived arithmetic; NOT a runtime result)
 
-No fixed-seed season was dispatched, so persona profitability is unestablished. Source-derived arithmetic (labelled `source-verified`, prices `committed-artifact`):
+Assumptions: standard opening field F-001 = 40 acres = 16.19 ha; no livestock;
+leased `forage_cutter` (27,000 c/month) + `baler_hay_equipment` (78,750 c/month)
+for ~3 months; bale made the same day as the cut (day-0 early premium 1.08);
+alfalfa base quality 92, safe moisture ≤ 18 %; seed-alfalfa 520 c/lb at 17.5
+lb/ac.
 
-- **Yield per 40-acre alfalfa field:** `6,000 kg/ha × 0.404686 ha/ac × 40 ac = 97,125 kg` potential; `× 0.85` field factor `× settledQuality` (≈0.92 for a clean stand) `≈ 75,900 kg` baled. (Uses `FORAGE_CROPS.alfalfa.yieldKgHa`, `forageStandYieldFraction`, and `baleForage`'s `acresToHectares × cutYieldKgHa × 0.85 × windrowQualityFactor`, `forage.ts:506-507, 1070-1076`.)
-- **Gross at catalog:** 75,900 kg × 18 c/kg ≈ **1,366,000 c**. With the early-cut factor 1.08 (day-0 dry cut) ≈ **1,475,000 c**; a rained-on late cut drops to 0.75 and the quality factor by up to 6 points per rain hit, a material haircut (`forage.ts:1037-1067`, `harvest.ts#foragePriceFactor`).
-- **Per-cycle costs visible in source:** storage barn = 0 c/kg; bag = 2 c/kg (≈151,800 c for this field), bunker = 1 c/kg; seed-alfalfa 520 c/lb × 17.5 lb/ac × 40 ac = 364,000 c; mow/rake/bale work orders charge machine hours and operator wages through `createOperationWorkOrder`; lab test 4,500 c; RFV can scale value by 0.6–1.2.
-- **Conclusion:** the per-cycle gross comfortably exceeds barn-storage and test costs and plausibly exceeds seed + work-order costs at the catalog price, so a hay enterprise is not obviously value-destroying per field. But this is **one cycle's arithmetic**, not a 365-day net (no taxes,interest, labor payroll across all phases, spoilage drag, or a second cutting are counted), and the committed reference baseline belongs to a different persona/seed. It cannot establish that *this* hay persona turns a profit over the horizon.
+| Item | Full-maturity stand | Late-summer (partial GDD) stand |
+|---|---|---|
+| Seed cost | 700 lb × 520 c = 364,000 c ($3,640) | same |
+| Gross biomass | 16.19 ha × 6,000 kg/ha = 97,128 kg | maturity fraction ≈0.55 × plantingFitness (0.5–1.0) → ≈27,000–53,000 kg |
+| Settled bale quantity | ×0.85 ×0.92 = 75,950 kg | ≈21,000–41,800 kg |
+| Value per kg | `18×0.92×1.08 ≈ 18 c/kg` | same (quality may be lower if rain) |
+| Gross revenue | ≈1,367,000 c ($13,670) | ≈375,000–750,000 c ($3,750–$7,500) |
+| Storage | barn 0 c/kg; bunker needed at full maturity (80,000 kg cap) 1 c/kg ≈ $760 | barn 0 c/kg |
+| Lab test | 4,500 c ($45) optional | same |
+| Equipment lease (≈3 months) | ≈316,000 c ($3,160) | same |
+| Seed + lease + test | ≈$6,850 | ≈$6,850 |
 
-## Complete trace and invariants
+Reading (source-derived only):
 
-`assertForageState` (`invariants-extra.ts:1652-1740`) is called unconditionally from `assertStateInvariants` (`invariants.ts:77,197`) and bounds field/lot/test collections at 24, checks unique ids, moisture/quality ranges, `quantityKg` finiteness and depleted consistency, one-to-one provenance↔inventory kg linkage, and non-negative budget/result days. The cheap per-tick `assertSummaryInvariants` (`invariants.ts:243-273`) does **not** call it, and the invariant has documented gaps (NaN admission on several fields, no year/tick persistence checks, weak test validation — findings F23-13/14/15/16).
+- One **full-maturity** 40-acre cut is plausibly profitable against leasing
+  (≈$13.7k revenue vs ≈$6.9k seed + lease + test before fuel/wear).
+- In the **365-day horizon starting Jan 1** the catalog alfalfa window
+  (Aug 10 – Sep 10) forces an autumn planting and only a partial-GDD cut
+  (≈$3.8k–$7.5k revenue against ≈$6.9k seed + lease + test), i.e. year-0 is
+  likely break-even or loss-making for fresh alfalfa on this seed; the
+  full-maturity cut is a year-1 event.
+- Buying the implements outright (1,200,000 + 3,500,000 = 4,700,000 c) costs
+  more than the year-0 crop; leasing or used equipment is the economical path.
+- No seed-1 profit number is claimed: no dispatcher probe was run.
 
-Persistence across a tick is source-verified for the working path: windrows cure, lots spoil and tests resolve inside `advanceForageNight`, and a sale syncs provenance quantity to the remaining inventory row; NAV reads inventory value once. Persistence across a **year boundary** is only partially guarded — spoilage notice keys and combustion ids carry `clock.yearIndex`, but no invariant rejects a stale/future cut or harvest year, so `daysCuring = todayOrdinal − (cutYearIndex*365 + cutDay)` (`forage.ts:671-674`) can go wrong if such state were written.
+## Accounting reconciliation (source-verified, symbolic)
 
-## Regression scenarios
+- **Seed expense**: `order_input` (inventory/cash) at catalog price.
+- **Mow/rake/bale**: scheduler work-order fuel + wear (`postWorkOrderCosts`,
+  memo `<orderId> costs`, reversed on a blocked bale); baling posts a separate
+  `storage` debit only for bag/bunker storage.
+- **Test**: `crop_protection`/cash debit of `FORAGE_TEST_COST_CENTS` (4,500).
+- **Spoilage/combustion**: `losses`/`inventory` debit/credit at lot book value.
+- **Feed use**: hay/silage leaves inventory into the herd reserve; consumption
+  charges the reserve value (no double charge).
+- **Sale**: `cash` debit / `crop_sales` credit; inventory (state) declines;
+  forage seam lot synchronized.
+- **NAV**: `computeDetailedNav` counts `state.inventory` value once; the forage
+  seam is not separately valued, so hay is not double-counted.
 
-- **Positive (source check):** mow→rake→bale→test→sell one alfalfa field; after the sale the inventory row is gone, the provenance lot is `depleted` and pruned by the next Night, `cash` and `crop_sales` post once, and NAV inventory bucket drops by exactly the lot's `valueCents`.
-- **Negative:** a repeat mow in the same crop-year returns `NO_FORAGE_STAND`; a 100%-full barn returns `STORAGE_FULL` with a named next storage; a hand-built forage state with `valueCentsPerKg: NaN`, a duplicate test id, or a cut dated after `clock.yearIndex*365 + clock.day` must (after the fixes) throw at `assertStateInvariants`.
-- **Profitability (requires runtime, not run here):** dispatch seed 1 for 365 days through the public tool surface, record opening/terminal NAV via `scoreFarmRun`, and report profit; until then persona profitability is **not verifiable**.
+## Defects found in this stage
+
+- **F-01 (Critical)** — year-boundary `manage_forage action=status` harness
+  error (see stage 1).
+- **F-02 (Medium)** — pasture mow default silently completes without a windrow
+  (see stage 3), affecting repeatability on partial-pasture fields.
+- **F-06 (Low)** — `coverDays` does not include emergency/pasture hay
+  (see stage 5), so repeat-season budget reads can be inconsistent.
+
+## Stage verdict
+
+**Partially functional (source-verified).** Technical support is complete for a
+single season of cuts except the year-boundary status crash and the pasture
+default; a second annual cycle is source-reachable. Economic viability is
+**unverified** and, on source-derived arithmetic, seed-1 year-0 alfalfa is
+likely marginal because the catalog planting window pushes a new stand into a
+partial-GDD autumn cut.

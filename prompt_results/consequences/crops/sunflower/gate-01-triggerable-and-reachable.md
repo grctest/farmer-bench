@@ -1,37 +1,66 @@
-# Gate 1 — Triggerable and reachable (sunflower)
+# Gate 1 — Triggerable and reachable
 
-Run identity: seed `1`, ruleset `standard`, opening `baseline`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon (730 for year-boundary rows), `realism_v1` for the pollination/head-rot weather seams.
+Re-verified against the current checkout on the audit date. **Verdict: Partially functional (source-verified).**
 
-Required proof: *a public plant/harvest/spray/store/hive order or Night path reaches each omission, including pollination and head-rot cases.*
+The public surface reaches every sunflower omission named by the prompt
+(out-of-window planting, frost, no harvest, no hives, missed head-rot spray,
+bird exposure, damp bin, skip N). One reachability gap: sunflower has no
+published population replant trigger, so a thinned (not failed) stand never
+sets `replantRecommended`.
 
-**Verdict: PASS (source-verified).** Every omission named by the prompt has a public entry point or a Night path, and each path has a handler.
+## Trace tuple
 
-| Trace field | Record |
+| Link | Evidence |
 |---|---|
-| Public tool/action and schema | `plant_field` (`field-work.ts:291`, phase `*`), `harvest_field` (`field-work.ts:646`, phase `*`), `spray_field` (`field-work.ts:370`, phase `M/A/E`), `store_grain` / `manage_storage` (`storage.ts`), `sell_spot` (`markets-tool-sell-spot.ts:128`), `sell_direct` (`market-channels.ts:466`), `sign_specialty_contract` / `file_specialty_document` / `sample_lot` / `record_isolation` / settle (`markets-specialty.ts`), `manage_bees` (`apiary.ts`), `install_wildlife_control` (`wildlife.ts`), `get_field_status` / `get_crop_guide` / `get_replant_advice` (`observability.ts`), `scout_field`. |
-| Registration and availability predicate | `tools/registry.ts#TOOL_REGISTRY` is the immutable superset; `#availableToolsForState` filters by phase and farm state; `#providerVisibleTools` hides gated placeholders. Crop-work verbs are phase-gated (`plant_field`/`harvest_field` `*`, `spray_field` `M/A/E`), reads are `*`. |
-| Handler | `tools/registry-work-order-planting.ts#createPlantingWorkOrder`; `tools/registry-work-order-harvest.ts#createHarvestWorkOrder`; `tools/registry/storage.ts#storageToolEntries`; `tools/registry/markets-specialty.ts#specialtyMarketToolEntries`. |
-| Engine mutation | `engine/crop-completion.ts#applyCropWorkOrderCompletion` → `#applyPlantCompletion` / `engine/crop-completion-harvest.ts#applyHarvestCompletion`; Night growth in `engine/agronomy.ts#createAgronomySystem`; storage in `engine/market-system.ts#createMarketSystem`. |
-| Scheduler/Night caller | `engine/scheduler/index.ts#runScheduler` dispatches work orders and gates crop completion; the agronomy system runs per tick; the market system runs the Night storage/heating/grade pass. |
-| Persisted state | `fields[].cropStand` (`stage`, `gddAccrued`, `qualityHistory`, `infectionPressure`, `leafWetnessHours`, `shatterPct`), `fields[].fieldHistory`, `inventory[]` lot (`unit: 'lb'`, `moisturePct`, `grade`, `birdDamagePct`, `storageQuality`, `wetHoldingHours`), `ledger`, `finance`. |
-| Observation/alert | `engine/observe.ts#buildObservation`; `engine/observe-alerts.ts` head-rot, bird, shatter, infection, flowering-heat and replant alerts; `NOTICE-WET-LIMIT`, `NOTICE-SILO-HEATING` from `engine/market-system.ts`. |
-| Recovery action | Replant (`plant_field` with `replant: true` after `get_replant_advice`), protectant spray, aeration (`manage_storage action=aerate`), netting (`install_wildlife_control`), donation/crush/direct disposal. Drying is *not* reachable for an `lb` lot (see Gate 7 / F1). |
-| Buyer/disposal gate | `sell_spot`, `sell_direct` (channels `spot_elevator`, `direct_local`, `direct_csa`, `food_hub`, `oil_crush`), specialty `sunflower_oil` settlement, `donate`, refused-lot disposal. |
-| Ledger/NAV settlement | `engine/crop-completion-harvest.ts#postHarvestLedger`; `engine/markets.ts#sellSpotLot` (cash/crop_sales, inventory consumption); `engine/scoring.ts#computeNav` (inventory `lot.valueCents`, growing crop, debt). |
-| Exact source symbols | `catalog/data/crops/sunflower.json`; `catalog/crops.ts#SPECIALTY_CROP_IDS`, `#STORAGE_SENSITIVE_CROP_IDS`; `catalog/schemas.ts#CROP_IDS`; `engine/timing-curves.ts#PLANTING_SLOPES`; `engine/bees.ts#CROP_POLLINATION`; `engine/pests.ts#PEST_PROFILES.dry_bean_sclerotinia`; `engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS`, `#ROTATION_INTERVAL_YEARS`. |
-| Evidence class | source-verified; catalog values committed-artifact. |
+| Public tool/action & schema | `field_work` (`plant_field`, `harvest_field`, `spray_field`, `fertilise_field`), `manage_storage` (`store`, `dry_batch`, `aerate`, `set_drying_temp`), `manage_bees` (`establish`, `plan_move`, `harvest`), `sell_spot`, `sell_direct`, `settle_specialty_contract`, `get_field_status`, `get_replant_advice`, `get_upcoming_obligations`. Schemas in `src/farmbench/tools/registry/field-work.ts`, `storage.ts`, `markets.ts`, `markets-tool-sell-spot.ts`, `markets-specialty.ts`, `observability.ts`, `finance.ts`. |
+| Registration & availability predicate | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`; `availableToolsForState` hides livestock-only mutations until `hasDomain(state,'livestock')`; most field-work tools are phase-gated (`M/A/E` or `E`) or `'*'`. |
+| Handler | `src/farmbench/tools/registry-work-order-planting.ts` (whole-field + zoned), `registry-work-order-harvest.ts`, `registry-work-order-spray.ts`/field-work, `registry/storage.ts#storageToolEntries`, `tools/livestock/registry-livestock-bees.ts`, `registry/market-channels.ts`. |
+| Engine mutation | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` → `applyPlantCompletion` / `crop-completion-harvest.ts#applyHarvestCompletion`; `engine/agronomy.ts#createAgronomySystem` for stand/tick mutations; `engine/market-system.ts` Night pass for storage shrink/heating. |
+| Scheduler / Night caller | `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder` + activation; `engine/tick.ts#runTick` → `createAgronomySystem`, `createMarketSystem`. |
+| Persisted state | `field.cropStand` (`stage`, `gddAccrued`, `cumulativeQuality`, `pollinationFactor` daily record, `infectionPressure`, `leafWetnessHours`, `shatterPct`), `field.fieldHistory`, `field.weedSeedbank`, `inventory[]` lot (`unit`, `quantity`, `moisturePct`, `grade`, `valueCents`, `storageQuality`, `wetHoldingHours`, `birdDamagePct`), `market-apiary`/`apiaryContracts`. |
+| Observation / alert | `engine/observe.ts#buildObservation`; `engine/observe-alerts.ts` (head-rot, bird, frost, flowering heat, standing shatter, silo heating notices); `observe-views.ts` field `harvestWindow`, `pollinationPlan`, `wildlifeObservation.birdExposure`. |
+| Recovery action | replant (`plant_field` with `replant:true` for a `failed` stand), `spray_field`, `manage_storage` dry/aerate, `terminate_crop`, disposal. |
+| Buyer / disposal gate | `engine/market-sale-paths.ts#settledLotPriceCents`; `markets.ts#sellSpotLot`; `market-channels.ts` direct channels incl. `oil_crush`; `markets-specialty.ts` `sunflower_oil`; `engine/elevator.ts#buildSettlementTicket`; `food-safety.ts#disposeRefusedLot`. |
+| Ledger / NAV | `engine/crop-completion-harvest.ts#postHarvestLedger` (repairs, not revenue); `markets.ts#sellSpotLot` posts `cash`/`receivables`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#computeNav` with forced-liquidation haircut `inventory: 0.85`; `engine/state/invariants.ts#assertStateInvariants`. |
+| Source symbols | `work-order-planning.ts#plantingWindowsForCrop`, `#outsideCatalogWindowWarning`, `#plantingWindowDeadlines`, `#plantingFrostStandFails`; `crop-kill-gates.ts#evaluateCropKillGates`; `timing-curves.ts#frostKillFactor`, `#PLANTING_SLOPES`, `#REPLANT_TRIGGERS`; `pests.ts#sclerotiniaDiseasePressure`; `wildlife.ts#birdDamagePctForExposure`. |
+| Evidence class | source-verified (catalog values committed-artifact) |
 
-Reachability by omission:
+## Reachability checks
 
-| Omission | Reached through | Blocking gate? |
-|---|---|---|
-| Late planting | `plant_field` with `outside_catalog_window` warning (non-blocking) and `finalPlantingCoverage` void | No — warning + 0.7 fitness |
-| Frost at flowering/seed fill | Night agronomy `evaluateCropKillGates` (no order needed) and `harvest_field` `FROST_RISK` override | Harvest override required; Night kill automatic |
-| No harvest | Omission of `harvest_field`; Night shatter accrues | No |
-| Head rot | Night wet-canopy `infectionPressure`; `spray_field` protectant | Spray label/window gates |
-| No hives | Omission of `manage_bees`/pollination contract | No |
-| Damp bin | `store_grain` accepts an oilseed `lb` lot into a `bu` bin | No |
-| Bird exposure | Omission of `install_wildlife_control` / harvest | No |
-| `dry_bean` predecessor | `plant_field` in season 1, sunflower season 2 | Rotation is penalised, not refused, unless `rotationPolicy: strict` |
+- **Out-of-window plant.** `outsideCatalogWindowWarning` emits a non-blocking
+  `outside_catalog_window:plant:sunflower...` warning on `plant_field`
+  (`registry-work-order-planting.ts:1486`); the catalog window (May 1–Jun 15)
+  is a warning, not a rejected booking.
+- **Frost at flowering/seed fill.** `evaluateCropKillGates` runs on every
+  agronomy tick with `FROST_CROP_HARDINESS_C.sunflower = 0`
+  (`weather.ts:72`); a hard frost (≤ −2.2 °C) kills non-mature stages, a
+  milder frost grades them; mature stands skip the kill gate.
+- **No harvest / late harvest.** `harvestWindowBlock` does **not** include
+  sunflower (`harvest-gates.ts:53-77` — only dry_bean/sugar_beet/year-offset);
+  harvesting after Nov 10 is allowed with the catalog-window warning, and
+  `phenology.ts` accrues standing shatter past maturity.
+- **No hives.** `pollinationFactor` is always called for a pollination-sensitive
+  crop; with `effectiveHives = 0` it returns 0.925. The hive decision is
+  observable through `pollinationPlan` before flowering and `pollination` during
+  flowering.
+- **Missed head-rot spray.** `sclerotiniaHarvestSettlement` is reached for
+  `sunflower` in `applyHarvestCompletion`; `sclerotiniaDiseasePressure` uses
+  `stand.infectionPressure`/`leafWetnessHours`.
+- **Bird exposure.** `birdDamagePctForExposure` is called at harvest and by the
+  observation alert when the stand is mature.
+- **Damp bin.** `store_grain` accepts a lb oilseed lot into a bu bin
+  (`storage.ts:2661`); `wetHoldingHours`/`wetHoldingLimitHours` are stamped at
+  harvest above the 10% safe ceiling.
+- **Skip N.** `applyCropNutrientUptake` runs each agronomy tick against the
+  soil pool; no sunflower-specific oilseed default masks the 50 lb/ac reference
+  (`nutrient-demand.ts` has a sunflower baseline at 2,500 lb/ac).
 
-No required omission is unreachable. The only reachability caveat is documented design: `haul_load` refuses non-`bu` lots (`tools/registry/logistics.ts:970`), so the elevator *structure* path is closed to sunflower; `marketing-channels.md` explicitly routes weight-unit lots to spot/direct channels instead.
+## Reachability gap
+
+- `REPLANT_TRIGGERS` (`timing-curves.ts:484`) lists corn, soybean, oats,
+  barley, pumpkin, canola, potato, sugar_beet only. `hasReplantTriggerForCrop('sunflower')`
+  is false, so `cropWeatherStress` never sets `replantRecommended` for a
+  thinned sunflower stand, and `get_replant_advice` returns
+  `replantRecommended: stand?.replantRecommended ?? (trigger && feasible)`
+  → false. A `stage: 'failed'` sunflower stand is still replantable through
+  the `replant:true` request path (`registry-work-order-planting.ts:873-922`).

@@ -1,98 +1,85 @@
-# Stage 13 - Profit, invariants and repeatability
-
-Fixed audit parameters: seed `farmbench-audit-nutritionist-01` · ruleset `realism_v1` ·
-canonical `standard` opening · 365-day horizon · time budget 1,460 ticks · livestock detail
-`individual` · runtime **not re-probed** (no operator authorization for a dispatcher probe).
+# 13. Profit, invariants and repeatability
 
 ## Scope
 
-Reconcile a fixed-seed 365-day season through consult fee, reply, ration change,
-FCR/production outcome and NAV; repeat to prove the budget limits, conflict flag and
-standing persist; prove guard paths fail safely; report technical support and economic
-viability separately.
+Reconcile a fixed-seed 365-day season through consult fee, reply, ration
+changes, FCR/production outcome and NAV; repeat to prove budget limits, conflict
+flag and standing persist. Prove guard paths fail safely (out-of-scope brief,
+exhausted budget, conflict without second opinion, unsafe copper advice, 0%
+cash). Report technical support and economic viability separately; neither the
+12,000¢ fee nor one seed establishes this specialist's profitability.
+
+## Fixed frame
+
+- Seed `contractors-nutritionist`; ruleset `realism_v1`; opening
+  `buildStartingState(loadCatalogBundle())` + dairy herd `H-NA` (20 head) +
+  four TMR feed lots (100 kg each: hay, silage, cattle-grain, mineral-mix);
+  horizon 365 days (1,460 ticks).
 
 ## Evidence matrix
 
-| Gate | Evidence | Result | Class |
-|---|---|---|---|
-| Exposed/reachable | `manage_consultation` from the opening in `M/A/E`; no state predicate (stage 1) | Pass | source-verified |
-| Executed | Booking posts the fee; Night resolves the reply; apply mutates the herd (stages 4, 9) | Pass | source-verified |
-| Effective | Ration multiplier and copper gate are real (stage 12); the dairy multiplier is capped at 0.75 (NUT-H2) | Partial | source-verified |
-| Observable/recoverable | Alerts, notice and status exist (stage 11); enabling tool is wrong (NUT-H1); guard codes are harness errors (NUT-C1) | Partial | source-verified |
-| Settled/durable | Fee once, reply free, feed transfer NAV-neutral, record durable (stage 9) | Pass | source-verified |
-| Repeatable | Annual caps reset by `requestedYearIndex` (`consultation.ts:449-462`); 6/specialist/year; retention prunes resolved records (`:322-364`) | Pass | source-verified |
-| Economical | See the source-derived reconciliation below | Not established | source-verified arithmetic |
+| Check | Mechanism | Mutation | Persistence / invariant | Symbol | Evidence |
+|---|---|---|---|---|---|
+| Fee budget | 12,000¢ × ≤ 6 nutritionist/year (≤ 24 all specialists) | debit `professional_fees` / credit `cash` | `assertConsultationState` caps; per-year counting | `requestConsultation` | source-verified |
+| Fee range | 11,400..12,600 (standing 100..0) | — | invariant ±10% | `requestConsultation` | source-verified |
+| Reply resolution | Night arrival only | `confidence`, `suggestion` | `consult.reliability` deterministic per seed/day/id | `advanceConsultationNight` | source-verified |
+| Conflict → second opinion | conflicted `treat`/`change_plan` → `seek_second_opinion` | — | `conflictNoted` | `advanceConsultationNight` | source-verified |
+| Apply idempotency | `adviceApplied` guard | herd/inventory once | `PRECONDITION_FAILED` on repeat | `applyNutritionistAdvice` | source-verified |
+| Ration change outcome | `evaluateRation` → `herdDiscipline` | gain/yield multiplier | persisted `feedLot.components` | `livestock-husbandry.ts` | source-verified |
+| NAV | `scoreFarmRun` / `computeNav` | fee = cash drop; feed transfer value-neutral | no double count | `scoring.ts` | source-verified |
+| Invariants | `assertStateInvariants` | — | consultation cap/ids/cost/brief/conflict/expiry checked | `invariants-extra.ts#assertConsultationState` | source-verified |
+| Guard: out-of-scope | `VALIDATION_ERROR` | none | cash unchanged | `requestConsultation` | source-verified |
+| Guard: budget | `RECORD_CAP_EXCEEDED` | none | cash unchanged | `requestConsultation` | source-verified |
+| Guard: conflict hold | `SECOND_OPINION_REQUIRED` | none | herd unchanged | `applyNutritionistAdvice` | source-verified |
+| Guard: copper | `COPPER_RISK` (unreachable; NUTR-04) | none | herd unchanged | `applyNutritionistAdvice` | source-verified |
+| Guard: 0% cash | `INSUFFICIENT_FUNDS` | none | cash/reputation unchanged | `requestConsultation` | source-verified |
 
-## Source-derived season reconciliation
+## Season reconciliation (source-derived, not probed)
 
-No attempt was run. The following is arithmetic from current source and catalog constants,
-not a measured outcome. It uses the fixed parameters above and the canonical opening.
+- **Maximum fee spend:** 6 nutritionist consults in year 0 = 72,000¢ at neutral
+  standing; the shared cap would allow 24 total across specialists. No cash is
+  recovered by the reply.
+- **Expected economics at neutral standing:** a long brief (≥80 chars; quality
+  capped at 1) yields confidence `0.82 - 0.10 + noise`; the recorded seed's
+  day-3 draw is `0.635` (source arithmetic), giving `treat` → conflict rewrite
+  → `seek_second_opinion`, so the first 12,000¢ consult is advisory-only,
+  standing nets zero (book +1, reply −1), and no ration changes. Repeating the
+  same fixed seed reproduces this identically.
+- **Only measurable production effect** would be on a `change_plan`/`treat`
+  path (NUTR-01 blocks it from real state); therefore the 12,000¢ fee alone has
+  no positive production effect and the entity cannot be shown profitable from
+  source or one seed.
+- **NAV:** the fee reduces cash by 12,000¢ (expense), no asset is created; a
+  hypothetical ration apply is value-neutral (inventory → herd feed reserve).
+- **Persisted state:** consultation record, reply, expiry, `conflictNoted`,
+  `secondOpinion` and the fee posting all survive ticks and a year boundary
+  (absolute-date expiry, monotonic ledger ids, invariant validation).
 
-| Item | Derivation | Amount |
-|---|---|---|
-| Consult fee | `SPECIALISTS.nutritionist.costCents` | -12,000 c cash / +12,000 c `professional_fees` expense |
-| Reply | `advanceConsultationNight`, no posting | 0 c |
-| Direct feed transfer | <= 3 lots x <= 8 kg x catalog base price; highest eligible prices are sheep-mineral 240, broiler-starter 55, broiler-grower 50 c/kg (`src/farmbench/catalog/data/products/feed.json`) | <= 2,760 c of asset value moved inventory -> herd reserve (NAV-neutral) |
-| Direct feed transfer at max confidence 0.82 | `takeKg = round(0.82*8) = 7` per lot | <= 2,415 c |
-| Ration output multiplier | `evaluateRation` returns <= 1; dairy with <= 3 of 4 TMR components returns 0.5 or 0.75 (`src/farmbench/engine/livestock-ration.ts:240-280`) | <= 1, and <= 0.75 for dairy |
-| Acidosis | `lastRationChange` stamped today; `rationSwitchPenalty` 0.6 health/day for 7 days (`livestock-ration.ts:437-456`) | negative health effect |
-| Standing | +1 book, +/-1 reply, -1 cancel; never priced (NUT-M6) | 0 c economic |
+## Repeatability and guard paths
 
-If the herd already had a complete ration, the production delta from the apply is
-non-positive (the multiplier can only fall) and the fee is a pure loss plus health cost.
-If the herd had an incomplete ration, the multiplier can rise by at most 0.25 (0.5 -> 0.75
-for dairy), whose cash value is not derivable from source without yield and price
-assumptions. Therefore **one consult cannot be shown to repay 12,000 c from source alone**,
-and a single fixed-seed run could not establish profitability in either direction.
+- **Repeat:** budget caps are counted per `requestedYearIndex`; retained
+  cross-year records do not consume the new year's 24/6 allowance. The same
+  seed + opening reproduces the same `consult.reliability` draws and conflict
+  flag.
+- **Conflicting/unsafe advice:** out-of-scope and short-brief requests reject
+  before charge; 0% cash rejects; a conflicted reply cannot be applied without a
+  cleared second opinion; a copper-unsafe mineral is never selected by the
+  ration card.
+- **No harness fault:** all emitted codes are registered in `TOOL_RESULT_CODES`.
 
-## Repeatability
+## Technical vs economic result
 
-- The shared cap is annual (`yearRequests` filters `requestedYearIndex`), and the
-  per-specialist cap is annual by the same filter; the invariant groups by
-  `requestedYearIndex:specialistId` (`invariants-extra.ts:1575-1578`). A second year starts
-  with six nutritionist slots and up to twenty-four shared slots, provided the retained
-  collection can be pruned.
-- The conflict flag is re-derived from `SPECIALISTS` at booking, so it persists across
-  replies and years; standing persists in `state.reputation`.
-- A repeat consult with an identical brief within 90 days is refused (`DUPLICATE_CONSULT`),
-  so a second cycle needs a different brief.
+- **Technical support:** Partially functional. Booking, fee, lag, reply,
+  observation, standing, invariants and ledger are wired; the ration-change
+  half of the loop is blocked (NUTR-01) and mineral/copper substance is partial
+  (NUTR-02/04/05).
+- **Economic viability:** Not probed and not established. With the current
+  conflict path, a paid nutritionist consult produces no ration change, so the
+  12,000¢ fee is a net cost; no claim of entity profitability is made.
 
-## Guard-path matrix
+## Stage outcome
 
-| Guard | Expected | Observed in source |
-|---|---|---|
-| Out-of-scope brief | clean rejection, no charge | `VALIDATION_ERROR` (pass) |
-| Exhausted budget | clean rejection, no charge | `RECORD_CAP_EXCEEDED` (pass) |
-| Short brief | clean rejection, no charge | `VALIDATION_ERROR` (pass) |
-| 0% cash | clean rejection, no charge | `INSUFFICIENT_FUNDS` (pass) |
-| Conflict without second opinion | clean rejection | unregistered code -> `HARNESS_ERROR` (fail, NUT-C1) |
-| Unsafe copper advice | clean rejection | unregistered code -> `HARNESS_ERROR` (fail, NUT-C1) |
-
-## Invariants
-
-`assertConsultationState` is in the hub (`invariants.ts:198`) and checks the collection cap,
-unique ids, the per-specialist annual cap, catalog fee, brief quality bounds, conflict
-equality, dates, confidence range and suggestion vocabulary. It does not validate
-`adviceApplied`/`conflictNoted` types, the `secondOpinion` shape, or same-year expiry
-ordering (NUT-L5). The apply result passes the full hub (asserted by the committed
-NUT-001 test, a committed artifact - not runtime evidence from this audit).
-
-## Planned probe (not executed)
-
-If a dispatcher probe is authorized later: fixed seed, canonical opening, add one dairy
-herd and one sheep herd plus feed lots, book at day 10, advance to arrival, read the alert,
-attempt `apply_advice` before and after `resolve_second_opinion`, and repeat with cattle
-mineral in a sheep herd; assert codes, `harnessErrors`, state hashes and NAV. Recorded here
-only as a design.
-
-## Findings
-
-- **NUT-C1** (Critical), **NUT-H2** (High), **NUT-M6** (Medium), **NUT-L5** (Low).
-
-## Stage result
-
-**Technical: Partial.** The loop is implemented and persists, but two guard paths are
-harness-error classified and the advice's next step is misadvertised.
-**Economic: Not verifiable / not established.** The source arithmetic puts the direct
-transfer below a quarter of the fee and caps the dairy multiplier at 0.75; no fixed-seed
-365-day run was executed to measure the production response.
+**Repeatable: functional on the consult/admin loop; Effective/profitable
+path not demonstrated.** Fixed-seed 365-day season remains technically
+completable but the specialist's economic effect is not reachable from real
+state.

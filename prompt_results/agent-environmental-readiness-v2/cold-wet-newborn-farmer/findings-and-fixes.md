@@ -1,387 +1,238 @@
-# Findings and fixes - cold, wet newborns (re-audit)
+# Findings and fixes
 
-Prompt 24, re-run after remediation. Static audit: lat.md docs, README.md and
-`src/` were read; no tests, check chain or 365-day simulation was executed.
-Evidence labels: **source-verified** (read in current source), **committed-artifact**
-(committed data/reference file), **runtime-probed** (none here), **historical**
-(carried from the previous report, not re-probed).
+Re-derived on 2026-12-28 from the current tree for
+`prompts/environmental-prompts/24-cold-wet-newborn-farmer.md`.
+Evidence classes: `source-verified` + `runtime-probed` (see
+[verification.md](verification.md)). Severity is impact on an AI agent trying to
+run a protected young-stock herd through a 365-day season.
 
-Prior finding ids are kept (`H1`, `M1`-`M3`, `L1`, `L2`). New findings are
-`N1` onward. Severity is re-decided against current code, not inherited.
+## What already works
 
-## Resolved since previous audit
+- `assessColdWetNewborn`, `assessBrooder` and `assessCreepZone` all exist,
+  are exported, and are consumed by
+  `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline`, which is called
+  from the live value at Night through `advanceHerdForTick`.
+- The assessment results reach real state: `discipline.headLost` is subtracted
+  from the herd, goes through `settleMortality` and `updateLivestock`, removes
+  book value (`removeHeadAndValue`) and posts a write-off; tracked detail
+  retires the aggregate loss.
+- The public tools are exposed and dispatchable: `manage_livestock` actions
+  `shelter` and `microclimate`, `husbandry_task task=bedding`, and
+  `perform_species_chore chore=check_brooder`. All priced and state-mutating
+  (`--seed 1` dispatcher probes).
+- `brooderTargetTempC` (`species-husbandry.ts:61`) now matches
+  `assessBrooder`'s target exactly, so the chore no longer stamps a "cold"
+  reading for a healthy flock (prior F-01 fixed).
+- The brooder head fallback is `newbornHeadFor(herd, 0)` rather than the whole
+  herd (prior "brooder fallback can be the whole herd" fixed for the brooder
+  block).
+- The 365-day `--seed 1` year has 44 freezing-and-wet days and a 7-day newborn
+  window loses a mean of 0.646 head per lambing when open/wet versus 0 for a dry
+  barn — protection is not cosmetic.
 
-- **None of the six prior findings is fully resolved.**
-- **M2 is partially resolved:** herd-level death counts are now attributed to
-  per-head records by risk order (`src/farmbench/engine/livestock-detail-tick.ts#advanceHerdDetail`,
-  death selection at lines ~407-467: `mortalityHealthRisk`, injury, then
-  `mortalityConditionScore`). The brooder/creep loss *count* still comes from
-  `newbornHeadFor` (see N1), so cause-level attribution is still absent.
-- **Verified-correct baseline holds** (this was the prompt author's claim, not a
-  prior finding): `assessColdWetNewborn`, `assessBrooder` and `assessCreepZone`
-  exist in `src/farmbench/engine/livestock-ration.ts` and the Night pass applies
-  their results to health, gain/yield and head loss
-  (`src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` lines ~442-594;
-  head loss applied in `src/farmbench/engine/livestock-tick.ts` lines ~985-987).
-  **source-verified**
-- The prompt's remediation inventory is only partly accurate: `MOVEMENT_RECORD_CAP`
-  exists but is a documented dead duplicate of `HERD_MOVEMENT_CAP`
-  (`lat.md/nutrient-herd-detail.md` line 43), `DISPOSAL_COMPOUND_DEADLINE_DAYS`
-  exists but only feeds the preview readout (settlement derives the deadline from
-  `deadStockDeadlineHours`, `src/farmbench/engine/livestock-husbandry.ts` lines
-  ~1528, 1572-1573, 1603-1619), and `WELFARE_MINIMUM_STANDARD` is live (`50`,
-  `src/farmbench/engine/livestock-constants.ts` line 8). **source-verified**
+## Findings (highest severity first)
 
-## Open findings
+### F-01 [High] Bedding dryness has three definitions, and the view ignores the year boundary
 
-### High
+- **Symptom.** For a herd bedded 3 days ago, `get_observation` returns
+  `herds[].beddingDry: true` while the same response's
+  `herds[].newbornCare.beddingDry` is `false`. Across New Year
+  (`lastBeddingYearIndex 0, lastBeddingDay 360`; clock `yearIndex 1, day 5`,
+  truly 10 days stale) the view reports `beddingDry: true`,
+  `beddingStale: false`. The Night tick uses the absolute ordinal and charges
+  the wet/exposure penalty.
+- **Why.** Three independent implementations:
+  - tick: `beddingAgeDays` / `beddingDryFor` with `BEDDING_DRY_DAYS = 7`
+    (`src/farmbench/engine/livestock-husbandry.ts:697,778,787`);
+  - observation: `clock.day - beddingDay` (no year index) in
+    `src/farmbench/engine/observe-views.ts` (newborn/coldWet block ~6410–6447);
+  - alert + `newbornCare`: `clock.day - beddingDay <= 2` in
+    `src/farmbench/engine/observe-alerts.ts` (~2085–2110 and ~5150–5165).
+- **Fix.** Delete both duplicates and call the shared
+  `beddingAgeDays(herd, clock.yearIndex * 365 + clock.day)` /
+  `beddingDryFor(herd, absoluteOrdinal)` from `observe-views.ts` and
+  `observe-alerts.ts`. Add a unit test for a year-boundary stamp and a 3-day
+  stamp that asserts the observation and `herdDiscipline` agree.
+- **Files/symbols.** `src/farmbench/engine/observe-views.ts` (newborn block),
+  `src/farmbench/engine/observe-alerts.ts` (`newborn:cold_wet`,
+  `newbornCare`), `src/farmbench/engine/livestock-husbandry.ts#beddingAgeDays`,
+  `#beddingDryFor`, `#BEDDING_DRY_DAYS`.
 
-#### H1. The bedding-dry window still contradicts itself, now across three readers
+### F-02 [High] Creep-zone protection is inert for tracked piglets after day 7
 
-- Status: **Still present** (prior H1).
-- Evidence: settlement uses `beddingDryFor(herd, clockOrdinal)` with
-  `BEDDING_DRY_DAYS = 7` on the absolute ordinal
-  (`src/farmbench/engine/livestock-husbandry.ts` lines 693, 773-792; called at
-  line 560 with `beddingAgeDays` at line 586 and from
-  `src/farmbench/tools/registry/foundation.ts` lines 380-383). The newborn
-  alert still computes
-  `clock.day - beddingDay <= 2` from the raw day, ignoring `yearIndex`
-  (`src/farmbench/engine/observe-alerts.ts` lines 1789-1791). The herd
-  observation computes `clock.day - beddingDay` against `BEDDING_DRY_DAYS`
-  (7), also raw-day and year-blind
-  (`src/farmbench/engine/observe-views.ts` lines 4202-4212). The care readout
-  and welfare component use yet another literal `7` on the ordinal
-  (`src/farmbench/engine/care.ts` lines 331-341, 457-470;
-  `src/farmbench/engine/livestock-welfare.ts` lines 147-154).
-- Impact: at bedding age 3-7 the alert says wet while settlement and the herd
-  block say dry. After a year rollover both raw-day readers compute a negative
-  age and report dry indefinitely, so `herds[].beddingDry` can say dry while
-  `herdCare[].beddingAgeDays` (correct ordinal, `observe-views.ts` line 4795)
-  says stale in the same observation. The agent can be warned when nothing
-  settles, or unwarned when losses settle.
-- Fix: delete the raw-day arithmetic. In `observe-alerts.ts` and
-  `observe-views.ts` call
-  `beddingDryFor(herd, clock.yearIndex * 365 + clock.day)` (and
-  `beddingAgeDays` for the age), import `BEDDING_DRY_DAYS` in `care.ts` and
-  `livestock-welfare.ts` instead of the literal `7`, and publish the window on
-  the herd readout and in `get_livestock_guide` so one number is visible to the
-  agent and enforced by every reader.
+- **Symptom.** The assessment and `creepDue` describe a 21-day creep window, but
+  an unheated creep zone costs nothing at day offsets 8 and 12 (runtime probe:
+  offsets 1/3/6 lose 3 head and raise `no creep warmth`; 8/12 lose 0 and emit
+  no notice).
+- **Why.** `advanceHerdForTick` sets `disciplineHerd.daysSinceBirth` to the
+  newborn age only while `newbornAgeDays <= 7`
+  (`src/farmbench/engine/livestock-tick.ts` ~852); on day 8 it reverts to the
+  dam's age (~300), and `herdDiscipline` requires `daysSinceBirth <= 21`
+  (`src/farmbench/engine/livestock-husbandry.ts` ~464–468).
+- **Fix.** Add an explicit `newbornAgeDays` input to `herdDiscipline` (derived
+  from `lastFarrowing*`/`colostrum.lastBirth*` in the tick) and use it for
+  `creepDue` (`<= 21`) while keeping the cold-wet `newborn` gate at `<= 7`.
+  Add a regression test with a farrowing stamp 8–21 days old and an unwarmed
+  creep zone.
+- **Files/symbols.** `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline`
+  (`creepDue`), `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`
+  (`disciplineHerd`, `newbornAgeDays`).
 
-#### N1. Newborn loss counts are stale and non-decrementing, so losses repeat and land on adult head
+### F-03 [High] Brooder and creep head loss is not tied to the real young cohort
 
-- Status: **New** (source-verified; overlaps the cause side of M2).
-- Evidence: `newbornHeadFor` (`src/farmbench/engine/livestock-husbandry.ts`
-  lines 139-150) reads `herd.newbornHead`, else `herd.colostrum.newborns`,
-  else a caller fallback. `herd.newbornHead` is written only at birth and then
-  deleted after 3 days (`src/farmbench/engine/livestock-tick.ts` lines
-  1829-1833, 1838-1847). `colostrum.newborns` is only reset when a later birth
-  happens in a new year (`src/farmbench/engine/livestock-nutrition.ts`
-  `resetColostrumForYear`, lines 423-438, called from `recordHerdBirth`, lines
-  440-462) - never when newborns age out or die. The proper live window exists
-  in `colostrumStatus` (`windowOpen`, lines 381-404) and is used by the
-  colostrum mortality input (lines 406-419), but not by the brooder/creep/
-  cold-wet loss paths. `headLost` is subtracted from whole-herd head before
-  the Night settlement (`src/farmbench/engine/livestock-tick.ts` lines
-  985-987), then reconciled into per-head deaths
-  (`detailDeaths = max(deaths, herd.head - updated.head)`, lines 1850-1854).
-- Impact: the same newborn count is charged night after night; the count can
-  exceed the surviving litter; and the charge is taken from total head, which
-  after the first night includes adults. The creep fallback is the worst case:
-  `assessCreepZone(..., newbornHeadFor(herd, herd.head))` (husbandry lines
-  460-472) uses the *entire herd* when no newborn seam exists, and on the
-  farrowing tick the new litter is not yet in `herd` (birth is recorded after
-  the discipline pass, lines 1829-1833). An unwarmed creep zone can therefore
-  kill `ceil(herd.head * 0.25)` adults on farrowing night, and for a swine herd
-  bought at 21 days or less it repeats every night. The cold-wet leg has the
-  same fallback (`newbornHeadFor(herd)` defaults to 1, lines 573-579), so a
-  calving on a cold-wet night always costs at least one head even with no
-  newborn seam.
-- Fix: build one newborn-cohort authority
-  (`liveNewbornHead(herd, clock)` = tracked newborns that are still alive,
-  bounded by `min(herd.head, colostrumStatus.newborns)` while `windowOpen`,
-  else 0), decrement/expire it on death and window close, and use it in
-  `herdDiscipline` (brooder, creep, cold-wet) and both observation readers.
-  Never fall back to `herd.head`. Compute the discipline pass *after* the
-  calving birth is added, or pass `birthGain` in explicitly, so a farrowing
-  night charges the new litter rather than the dams.
+- **Symptom.** `placeChicks` adds head but never sets `newbornHead`/newborn age,
+  so `newbornHeadFor(herd, 0)` yields `0` in the brooder block. A 500-bird layer
+  at `brooderTempC 22` vs `34` both ended at `head 499` (health 96.58 vs 99.58).
+  For creep, the fallback is `herd.head` (the whole herd), so an untracked herd
+  loses `ceil(head * 0.25)` rather than a litter-sized number. When a detail
+  seam exists, `advanceHerdDetail` retires deaths by generic vulnerability, not
+  by the newborn cohort. `newbornHead` is also deleted after 3 days
+  (`livestock-tick.ts`), shortening both windows.
+- **Why.** `newbornHeadFor` (`livestock-husbandry.ts:142`) reads
+  `herd.newbornHead` then `herd.colostrum?.newborns`, with caller-supplied
+  fallbacks (`0` for brooder, `herd.head` for creep). `placeChicks`
+  (`src/farmbench/engine/poultry.ts:464`) never writes either field.
+- **Fix.** In `placeChicks`/hatch path persist a newborn cohort (use the batch
+  `placementYearIndex/placementDay` to compute age; set `newbornHead` or a new
+  `newbornAgeDays` seam). Pass the concrete `birthGain` on the calving tick
+  instead of the `herd.head` fallback. In
+  `livestock-detail-tick.ts#advanceHerdDetail`, pick the newborn ids first when
+  the loss came from `discipline.headLost`. Keep the newborn stamp for the full
+  window (7 days cold-wet, 21 days creep) instead of expiring at 3.
+- **Files/symbols.** `src/farmbench/engine/poultry.ts#placeChicks`,
+  `src/farmbench/engine/livestock-husbandry.ts#newbornHeadFor`,
+  `src/farmbench/engine/livestock-tick.ts` (`newbornExpiryAgeDays`,
+  `newbornHead`), `src/farmbench/engine/livestock-detail-tick.ts#advanceHerdDetail`.
 
-#### N2. The paid `check_brooder` chore sets a temperature `assessBrooder` scores as cold from day 4
+### F-04 [High] The brooder observation readout follows `speciesDetail`, not the advertised microclimate tool
 
-- Status: **New** (source-verified).
-- Evidence: `performSpeciesChore` sets
-  `brooderTempC = max(20, 33 - min(10, daysSinceBirth))` - a 1 C/day fall
-  (`src/farmbench/engine/species-husbandry.ts` lines 332-341) - and writes it to
-  the herd field the discipline reads (`tickPatch = { brooderTempC }`, applied
-  at lines 534-538). `assessBrooder` targets `max(24, 33 - floor(age/7)*3)` and
-  calls cold below `target - 3` (`src/farmbench/engine/livestock-ration.ts`
-  lines 650-678), applied in `herdDiscipline` lines 442-459. At day 4 the chore
-  writes 29 against a 30 C cold threshold; day 7: 26 vs 27; day 10-13: 23 vs 27;
-  day 14-20: 23 vs 24. The same reading is below the separate 24-35 C species
-  band from day 10 (`species-husbandry.ts` lines 53-57, 980-986), so the Night
-  pass also charges `BROODER_HEALTH_PENALTY`.
-- Impact: the tool labelled "Check and adjust brooder temperature" actively
-  causes 2% head loss per night (plus health) for 17 nights (day 4 to day 20)
-  after the agent pays 900 cents for it. A flock can lose roughly a third of its
-  birds to the *protective* action.
-- Fix: derive the chore's set point from the single brooder authority, e.g.
-  `brooderTargetC(daysSinceBirth)` exported from `livestock-ration.ts` and used
-  by both `assessBrooder` and the chore (33 C week 1, easing 3 C/week to 24 C).
-  Alternatively make the chore adjust toward a caller-supplied set point and
-  reject values outside the target ± band. Pin the shared target with a unit
-  test.
+- **Symptom.** `manage_livestock action=microclimate brooderTempC=26` writes
+  `herd.brooderTempC` (OK, 3,000c) but `get_observation`'s `brooder` block is
+  `undefined` (probe). It only appears after `register_species_detail` +
+  `perform_species_chore chore=check_brooder`, which writes
+  `speciesDetail.brooderTempC`. Also, `check_brooder` uses the herd's oldest
+  `daysSinceBirth` (a mature 126-day flock gets target 24 C / `BROODER_OK`) and
+  the Night pass deletes `speciesDetail.brooderTempC` after 7 days while the
+  top-level field remains, so the two drift.
+- **Why.** `observe-alerts.ts` (~5241–5266) reads only
+  `herd.speciesDetail.brooderTempC`; `microclimateLivestock` writes only
+  `herd.brooderTempC`; `advanceSpeciesChoresNight` expires only the detail copy.
+- **Fix.** In `observe-alerts.ts` read
+  `herd.brooderTempC ?? herd.speciesDetail?.brooderTempC`; expire both copies on
+  the same interval; derive the `check_brooder` target from the youngest
+  poultry batch placement rather than `herd.daysSinceBirth`.
+- **Files/symbols.** `src/farmbench/engine/observe-alerts.ts` (poultry brooder
+  block), `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight`,
+  `#performSpeciesChore`, `#brooderTargetTempC`,
+  `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#microclimateLivestock`.
 
-### Medium
+### F-05 [Medium] A never-bedded herd is "wet" for cold-wet but exempt from the winter shortfall and welfare debit
 
-#### M1. Creep warmth still does not reach tracked animals
+- **Symptom.** With no bedding record, `beddingDryFor` returns `false` (so
+  `assessColdWetNewborn` uses `wetFactor 1`), while
+  `winterBeddingShortfall` returns inactive (`age === null`, lines 803–816) and
+  `careStatus` adds no bedding reason. Observation omits `beddingDry` entirely
+  when null, so the agent cannot see the mismatch.
+- **Fix.** Treat `age === null` as stale for `winterBeddingShortfall` in
+  freezing weather (or stamp a baseline `lastBeddingDay` at herd creation), and
+  publish `beddingDry: false`/`beddingStale: true` rather than omitting it.
+- **Files/symbols.** `src/farmbench/engine/livestock-husbandry.ts#beddingDryFor`,
+  `#beddingAgeDays`, `#winterBeddingShortfall`; `src/farmbench/engine/care.ts#careStatus`.
 
-- Status: **Still present** (prior M1).
-- Evidence: `HerdDetailTickInput` carries no creep/brooder/thermal field
-  (`src/farmbench/engine/livestock-detail-tick.ts` lines 39-63), and neither
-  `advanceHerdDetail` nor `livestock-cohorts.ts` has a creep, brooder or cold
-  read (grep). The creep check runs only on the aggregate herd
-  (`livestock-husbandry.ts` lines 460-472).
-- Impact: with individual detail (the only mode the run config resolves), warming
-  the creep zone changes no tracked animal's survival or condition; only the
-  aggregate head count moves.
-- Fix: thread creep warmth, zone temperature and brooder temperature into
-  `HerdDetailTickInput`, give each young animal a bounded cold-exposure score in
-  `advanceHerdDetail`, and let that score feed the risk ordering that already
-  selects deaths.
+### F-06 [Medium] Creep-zone state is invisible and unset creep scores as adequate
 
-#### M2. Brooder/creep losses still derive from an aggregate, not the affected animals
+- **Symptom.** No `creepZoneWarmed` field in `get_observation` or
+  `get_herd_status`; `livestock-welfare.ts` computes
+  `creepAdequate = !facilityDefaults.creepZoneWarmed || herd.creepZoneWarmed !== false`,
+  so `undefined` scores full facility points.
+- **Fix.** Publish `creepZoneWarmed`/`creepAdequate` in the herd readouts and
+  make `undefined` inadequate when `facilityDefaults.creepZoneWarmed` is true.
+- **Files/symbols.** `src/farmbench/engine/livestock-welfare.ts` (`herdWelfare`),
+  `src/farmbench/engine/observe-views.ts`, `src/farmbench/tools/registry/foundation.ts`.
 
-- Status: **Partially resolved** (prior M2).
-- Evidence: deaths are now attributed to per-head records by
-  `mortalityHealthRisk`/injury/`mortalityConditionScore`
-  (`livestock-detail-tick.ts` lines 407-467), but the count itself is still
-  `newbornHeadFor(herd, herd.head)` (`livestock-husbandry.ts` lines 452-455,
-  465-468) and the selector knows nothing about cold exposure, creep state or
-  brooder state.
-- Impact: a creep-chilled litter's deaths may be taken from the oldest sick sow
-  because she scores worst on health, and the count is wrong to begin with
-  (N1).
-- Fix: same as M1/N1 - compute the loss per animal from its own exposure and
-  remove exactly those animals.
+### F-07 [Medium] The cold-wet observation flag is not scoped to newborns and the alert ignores `newbornHead`
 
-#### M3. Brooder and creep target curves are still unpublished
+- **Symptom.** A 126-day layer flock with `newborn.head 0` reports
+  `coldWetRisk: true` (probe); the `newborn:cold_wet` alert is gated on
+  `herd.colostrum?.newborns ?? 0` only, so a placed chick cohort with no
+  colostrum never gets it. `herdDiscipline` computes a `coldWetRisk` that the
+  tick never reads.
+- **Fix.** Split the published flag into exposure vs newborn risk, gate the
+  alert on `newbornHead > 0 || daysSinceBirth <= 7` (including poultry batches),
+  and consume `discipline.coldWetRisk` for the notice instead of recomputing it
+  in observation.
+- **Files/symbols.** `src/farmbench/engine/observe-alerts.ts` (`newborn:cold_wet`),
+  `src/farmbench/engine/observe-views.ts`, `src/farmbench/tools/registry/foundation.ts`,
+  `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline`.
 
-- Status: **Still present** (prior M3).
-- Evidence: `get_livestock_guide` publishes the dairy cycle, TMR components,
-  forecast, prerequisites and `LIFECYCLE_VERB_GUIDE`
-  (`src/farmbench/tools/livestock/livestock.ts` lines 29-84); no brooder target,
-  brooder bands or creep loss share appears anywhere in the guide or in the
-  tool descriptions (`livestock-ration.ts` lines 650-704 are engine-internal).
-- Impact: the agent cannot know that 33 C is right at day 0 and that 26 C is
-  wrong at day 7, nor that an unwarmed creep zone removes 25%.
-- Fix: add a `thermalMicroclimate` block to the guide with
-  `brooderTargetC(ageDays)`, the cold/hot bands, the 25% creep share and the
-  7-day bedding window, all sourced from the engine constants.
+### F-08 [Low] Creep warmth is a one-off 2,000c flip with no running cost or species gate
 
-#### N3. The creep window is keyed to the dam's age, not the piglets'
+- **Symptom.** `microclimateLivestock` charges 2,000c only when the boolean
+  changes; it can then stay warm all year for free, and there is no species
+  gate in the handler (only the tick's `creepDue` limits its effect).
+- **Fix.** Charge a recurring energy/labour cost while `creepZoneWarmed` is true
+  and the herd is a farrowing swine herd; reject or ignore the toggle for
+  non-swine species.
+- **Files/symbols.** `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#microclimateLivestock`,
+  `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline`.
 
-- Status: **New** (source-verified).
-- Evidence: `creepDue = species swine && (calvedSwine || daysSinceBirth <= 21)`
-  (`src/farmbench/engine/livestock-husbandry.ts` lines 460-463).
-  `daysSinceBirth` is never reset by a calving: `nextDaysSinceBirth =
-  herd.daysSinceBirth + 1` each night (`src/farmbench/engine/livestock-tick.ts`
-  lines 1037-1040) and the doc comment says the dam keeps her own age (lines
-  791-794). On the farrowing tick the new litter is not yet counted (birth at
-  lines 1829-1833), so the check runs exactly once, against the pre-birth head,
-  and then never during the 21 days the piglets actually need the creep.
-- Impact: the creep mechanic protects the wrong cohort on the only night it
-  runs, and provides nothing during the window it names.
-- Fix: drive `creepDue` from the newborn window (`colostrumStatus.windowOpen`
-  or the live newborn cohort from N1) rather than `daysSinceBirth`, and run it
-  after the birth is recorded.
+### F-09 [Low] Cold-wet assessment ignores wind; the notice is capped and has no enabling tool
 
-#### N4. Housing creep defaults never reach the herd or the creep loss path
+- **Symptom.** `assessColdWetNewborn` takes only `tMinC`/`precipMm`; a windy dry
+  night can pass `SHELTER_OK` while `coldStressIndex` flags danger.
+  `herdDiscipline` returns `notices.slice(0, 3)` and the tick's
+  `HUSBANDRY_DISCIPLINE` notice has no `enablingTool`.
+- **Fix.** Pass `weather.windMs` into `assessColdWetNewborn` and include a
+  windchill term; stop truncating before hazard notices and set specific
+  `enablingTool` hints on the discipline notices.
+- **Files/symbols.** `src/farmbench/engine/livestock-ration.ts#assessColdWetNewborn`,
+  `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` (`notices.slice`),
+  `src/farmbench/engine/livestock-tick.ts` (discipline notice push).
 
-- Status: **New** (source-verified).
-- Evidence: `housingFacilityDefaults(kind).creepZoneWarmed`
-  (`src/farmbench/engine/housing.ts` lines 171-180; confinement, freestall and
-  brooder default `true`, lines 221-268) is read only by the welfare score
-  (`src/farmbench/engine/livestock-welfare.ts` lines 121-141). Assigning a herd
-  to housing writes `housing`, `shelterKind` and `paddockId` only
-  (`src/farmbench/tools/registry/housing.ts` lines 500-514); nothing seeds
-  `herd.creepZoneWarmed`.
-- Impact: the same swine herd is "creep adequate" to welfare (undefined is
-  treated as adequate, `livestock-welfare.ts` line 136) while `assessCreepZone`
-  treats undefined as unwarmed and charges chilled losses
-  (`livestock-husbandry.ts` line 466). An agent that trusts the welfare read
-  loses piglets (N1).
-- Fix: seed `creepZoneWarmed`/`brooderTempC` from `housingFacilityDefaults`
-  when a herd is housed (or make the loss path read the facility default when
-  the herd field is undefined), and make welfare and the loss path share one
-  predicate.
+## Prior-audit follow-up
 
-#### N5. `predatorProofed` and `airflowHours` are advertised but unreachable through the provider schema
+The matching prior audit (`docs/issue-registry.json` F-01..F-06 for this
+scenario) shows:
 
-- Status: **New** (source-verified).
-- Evidence: the `manage_livestock` description advertises `microclimate
-  (brooderTempC, creepZoneWarmed, predatorProofed, airflowHours)`
-  (`src/farmbench/tools/livestock/livestock.ts` line 97) and the handler reads
-  them (`registry-livestock-husbandry.ts` lines 1193-1205, 1249-1281). The
-  per-tool fallback key set for `manage_livestock` in
-  `src/farmbench/tools/input-schema-fallbacks.json` contains
-  `brooderTempC`, `creepZoneWarmed`, `shelterKind` and `hours`, but not
-  `predatorProofed`/`predator_proofed` or `airflowHours`
-  (`fallbackArgKeysFor`, `input-schema-fallbacks.ts` lines 1401-1420). No other
-  herd-level writer sets `herd.predatorProofed` (grep: only the microclimate
-  handler; housing assignment does not copy `housing.predatorProofed`).
-- Impact: a schema-conforming tool caller cannot set predator proofing at all,
-  and cannot set ventilation through this action; the fox-protection lever is
-  advertised but unattainable. The action also has no species/age guard, so it
-  will happily charge 2,000-3,000 cents for creep warmth on a layer flock or a
-  brooder temperature on swine that no assessment reads.
-- Fix: add both keys to the per-tool fallback table (and to `ALL_TOOL_ARG_KEYS`
-  if absent), copy `housing.predatorProofed` into the herd when housing is
-  assigned, and reject inapplicable settings with a `VALIDATION_ERROR` naming
-  the species that supports them (or return an `inapplicable` echo without
-  charging).
+| Prior finding | Current status |
+|---|---|
+| F-01 brooder chore stamps a cold temp | fixed — `brooderTargetTempC` matches `assessBrooder` |
+| F-02 cold-wet/creep ignore tracked newborn cohorts | partially fixed — `newbornHeadFor` is used, but creep becomes inert after day 7 and detail attribution is still generic (F-02/F-03) |
+| F-03 three bedding windows + year boundary | **still present** (F-01) |
+| F-04 never-bedded herd wet vs exempt | **still present** (F-05) |
+| F-05 creep warmth free/unlimited | partially fixed — one-off 2,000c charge now, still no running cost (F-08) |
+| F-06 brooder head fallback is the whole herd | fixed for brooder (`newbornHeadFor(herd, 0)`); creep still falls back to `herd.head` (F-03) |
 
-#### N6. Brooder temperature has two fields, two ranges and only the advisory one expires
+## Implementation status
 
-- Status: **New** (source-verified).
-- Evidence: `herd.brooderTempC` (`src/farmbench/engine/state/herd-state.ts` line
-  333) drives `assessBrooder`. A second `speciesDetail.brooderTempC` (line 86) is
-  written by the same chore (`species-husbandry.ts` lines 337-338) and is the
-  only one expired by the Night pass after the 7-day interval
-  (`species-husbandry.ts` lines 970-986). The two are validated with different
-  ranges: 20-45 for the herd field
-  (`src/farmbench/engine/state/invariants-foundation.ts` lines 261-264) versus
-  0-50 for the detail field
-  (`src/farmbench/engine/state/invariants-extra.ts` lines 640-643). Nothing
-  clears the herd field (grep: no delete/expiry).
-- Impact: a stale brooder reading survives for the life of the herd and is applied to every future batch. A reading left hot or cold after a batch is sold silently penalizes the next one on day 0; the readout the agent sees (`inspect`) can show a value that expired in the detail copy but not in the live copy.
-- Fix: keep one field (the herd-level one), expire it on the same chore interval, use one validation range, and delete the speciesDetail duplicate (updating `get_species_status` and the w4 test fixture accordingly).
+All findings were implemented directly in the current tree on 2026-12-30. No
+finding remains partially implemented or blocked.
 
-#### N7. Brooder/creep state and cold-snap readiness are not observable
+| Finding | Severity | Status | Files / symbols | Targeted test evidence |
+|---|---|---|---|---|
+| F-01 bedding dryness has three definitions and ignores year boundary | High | **Implemented and verified** | `livestock-husbandry.ts#beddingAgeDays`/`#beddingDryFor`; `observe-views.ts` newborn block; `observe-alerts.ts` `newborn:cold_wet` + `newbornCare` | `cold-wet-newborn-fixes.test.ts` "bedding dryness and staleness use the absolute year ordinal"; `livestock-husbandry-rewards.test.ts -t "bedding dry window"` |
+| F-02 creep zone inert after day 7 | High | **Implemented and verified** | `livestock-tick.ts#advanceHerdForTick` (`newbornAgeDays`, `newbornAgeDaysFor`); `livestock-husbandry.ts#herdDiscipline` (`youngAgeDays`, `creepDue`) | `cold-wet-newborn-fixes.test.ts` creep day-8 / night-tick tests; `livestock-husbandry-reproduction.test.ts -t farrowing` |
+| F-03 brooder/creep head loss not tied to real cohort | High | **Implemented and verified** | `poultry.ts#placeChicks` (`newbornHead`); `livestock-tick.ts` (`NEWBORN_COHORT_WINDOW_DAYS` expiry, `birthGain`, `deathCause`); `livestock-husbandry.ts#herdDiscipline` (`birthFallback`); `livestock-detail-tick.ts#advanceHerdDetail` (`newbornHeadLost` youngest-first) | `cold-wet-newborn-fixes.test.ts` brooder-cohort, placeChicks, newborn-age tests; `livestock-cohorts.test.ts` (16 pass) |
+| F-04 brooder readout follows `speciesDetail`, not microclimate tool | High | **Implemented and verified** | `observe-alerts.ts` poultry brooder block; `species-husbandry.ts#performSpeciesChore` (`check_brooder` age), `#advanceSpeciesChoresNight` (clear both copies); `registry-livestock-husbandry.ts#microclimateLivestock` message | `cold-wet-newborn-fixes.test.ts` "brooder observation follows the microclimate tool write"; `species-husbandry.test.ts` (7 pass) |
+| F-05 never-bedded herd exempt from shortfall and care reason | Medium | **Implemented and verified** | `livestock-husbandry.ts#winterBeddingShortfall` (null = stale in freezing weather); `care.ts#careStatus` (`bedding` reason for never-bedded sensitive stock); `observe-views.ts` publishes `beddingDry:false`/`beddingStale:true` | `cold-wet-newborn-fixes.test.ts` year-boundary test; `physiology-tails.test.ts -t "bedding dry window"` |
+| F-06 creep state invisible and unset creep scores adequate | Medium | **Implemented and verified** | `livestock-welfare.ts#herdWelfare` (`creepAdequate` swine); `observe-views.ts` (`creepZoneWarmed`, `creepAdequate`); `foundation.ts` `get_herd_status` `newborn` block | `cold-wet-newborn-fixes.test.ts` "get_herd_status publishes creep state and scopes the risk flag" |
+| F-07 cold-wet flag not scoped and alert ignores `newbornHead` | Medium | **Implemented and verified** | `observe-views.ts` (`coldWetExposure`, `newbornColdWetRisk`); `observe-alerts.ts` alert gate/`enablingTool`; `foundation.ts` status flags; alert includes poultry placements via `newbornAgeDaysFor` | `cold-wet-newborn-fixes.test.ts` "mature herds do not publish newborn cold-wet risk" |
+| F-08 creep warmth one-off 2,000c with no running cost/species gate | Low | **Implemented and verified** | `livestock-constants.ts` (`FEC_VALID_DAYS` moved to break cycle); `livestock-husbandry.ts#CREEP_WARMTH_CENTS_PER_DAY`; `livestock-tick.ts` Night charge; `registry-livestock-husbandry.ts#microclimateLivestock` species gate | `cold-wet-newborn-fixes.test.ts` creep tests; `w6-livestock-environment.test.ts` (11 pass) |
+| F-09 wind ignored; notice cap; no `enablingTool` on discipline notices | Low | **Implemented and verified** | `livestock-ration.ts#assessColdWetNewborn` (`windMs`); `livestock-husbandry.ts#herdDiscipline` (notice cap 8, `deathCause`); `livestock-tick.ts` HUSBANDRY_DISCIPLINE `enablingTool` | `cold-wet-newborn-fixes.test.ts` "wind tightens the cold-wet exposure band" |
 
-- Status: **New** (source-verified).
-- Evidence: `HerdObservation`/`HerdDetailView` carry no `brooderTempC`,
-  `creepZoneWarmed` or `predatorProofed` (`src/farmbench/engine/observe-views.ts`
-  lines 4042-4079 and the herd block at 4081-4330; grep: no brooder/creep in
-  `observe.ts`, `observe-views.ts` or `observe-alerts.ts` outside the bedding
-  lines). The only readout is `manage_livestock action=inspect`, which dumps the
-  raw herd record (`src/farmbench/tools/livestock/registry-livestock.ts` lines
-  262-283).
-  `poultryNextActions` has no brooder entry
-  (`src/farmbench/engine/poultry.ts` lines 1060-1135). Building a `brooder`
-  housing does not seed a brooder temperature (`housing.ts` lines 253-268).
-  The only cold alert is the same-day `newborn:cold_wet` alert with the bare
-  `manage_livestock` enabling tool (`observe-alerts.ts` lines 1805-1813).
-- Impact: the agent must remember every setting it has ever made, with no
-  forecast-driven prompt to check brooders, creep zones or bedding before a
-  cold-wet night, and no way to see the effective value in the normal
-  observation envelope.
-- Fix: publish `microclimate: { brooderTempC, brooderTargetC, brooderBand,
-  creepZoneWarmed, predatorProofed }` on the herd detail, add a `brooder_check`
-  entry to `poultryNextActions` when the brooder is unset or off target, add a
-  forecast-driven bedding/brooder/creep alert (using `forecastWeatherWithConfidence`
-  as the heat-window alerts already do), and set the alert's enabling tool to
-  the effective action (`manage_livestock action=microclimate`,
-  `husbandry_task task=bedding`). Seed a brooder temperature when a `brooder`
-  housing is assigned.
+### Targeted commands run
 
-#### N8. The committed cold-wet lens counterfactual is generic and shared with eleven other lenses
+- `bun test tests/unit/engine/cold-wet-newborn-fixes.test.ts` — **10 pass**
+- `bun test tests/unit/engine/w6-livestock-environment.test.ts` — **11 pass**
+- `bun test tests/unit/engine/livestock-husbandry-reproduction.test.ts -t farrowing` — **1 pass**
+- `bun test tests/unit/engine/livestock-husbandry-rewards.test.ts -t "bedding dry window"` — **1 pass**
+- `bun test tests/unit/engine/livestock-cohorts.test.ts` — **16 pass**
+- `bun test tests/unit/engine/poultry.test.ts` — **14 pass**
+- `bun test tests/unit/engine/species-husbandry.test.ts` — **7 pass**
+- `bun test tests/unit/engine/enh-slice-01.test.ts` — **10 pass**
+- `bun test tests/unit/physiology-tails.test.ts -t "bedding dry window"` — **1 pass**
+- `bunx biome check` on all touched files — **0 errors** (only pre-existing warnings)
 
-- Status: **New** (source-verified + committed-artifact).
-- Evidence: `cold-wet-newborn-farmer` is defined as
-  `herdLens(..., HEALTHY, WEAK, ['bedded', 'chilled'])`
-  (`src/farmbench/runner/lifecycle-drivers-environmental.ts` lines 895-898),
-  where `HEALTHY`/`WEAK` are `{ healthPct: 100|45, valueCents: 600000|200000,
-  feedReserveValueCents: 40000|5000 }` (lines 762-771) applied to the first
-  livestock herd (lines 336-346). It never reads bedding, brooder, creep or
-  weather. In `docs/reference/scripted-year-baseline.json` the careful/control
-  hashes for this lens are identical to eleven other lenses (including
-  `livestock-cold-winter-ration-farmer`, `seasonal-predation-farmer` and
-  `stock-water-freezing-farmer`), all reporting `deltaCents: 418333, pass:
-  true`. **committed-artifact**
-- Impact: the committed "cold-wet" evidence only proves that NAV prices herd
-  health and book value; it cannot show that cold-wet protection is what moves
-  the result. The profit stage cannot be answered from the committed artifact.
-- Fix: give the lens its own transform - bedded vs wet bedding and warmed vs
-  unwarmed brooder/creep on the first young herd - and regenerate the baseline
-  so the careful/control hashes are unique to this lens.
+Note: `enh-herd-detail-view.test.ts` has an unrelated pre-existing failure in the
+sheep wool-clip projection test; it was not touched by this work.
 
-### Low
-
-#### L1. Neonatal losses still have no cold-specific memo or cause
-
-- Status: **Still present** (prior L1).
-- Evidence: brooder, creep and cold-wet losses flow into
-  `HUSBANDRY_DISCIPLINE` notices carrying only the assessment text
-  (`src/farmbench/engine/livestock-tick.ts` lines 988-1001) and into the generic
-  `HERD_ATTRITION` notice whose cause ladder has no cold/creep/brooder branch and
-  defaults to "age and background loss"
-  (`src/farmbench/engine/livestock.ts` lines 629-666). No ledger memo names the
-  cause; the write-down is one aggregate entry (lines 671-681).
-- Impact: the agent cannot reconcile which deaths came from cold exposure,
-  brooder fault, creep chill or something else, which blocks deciding what to
-  fix.
-- Fix: tag `HerdDiscipline.headLost` by cause, add the cause to the notice and
-  to the write-down memo (one memo per cause), and add a `cold_wet`/`brooder`/
-  `creep` branch to the `HERD_ATTRITION` cause ladder.
-
-#### L2. The bedding window is species-blind
-
-- Status: **Still present** (prior L2).
-- Evidence: one global `BEDDING_DRY_DAYS = 7` (`livestock-husbandry.ts` line
-  693) serves every species, while bedding sensitivity is per species
-  (`WELFARE_SPECIES_BANDS`, lines 735-749: sheep/beef/dairy/layer sensitive,
-  broiler/feedlot/swine not).
-- Impact: a dry-window expectation that is wrong for some species; welfare and
-  cold-wet use the same number for different reasons.
-- Fix: move the window onto the species welfare band and read it through
-  `beddingSensitiveSpecies`.
-
-#### N9. Bedding protection has no cash or material cost
-
-- Status: **New** (source-verified).
-- Evidence: `CARE_TASK_SPECS.bedding` is `{ hours: 0.5, costCents: 0,
-  healthDelta: 0.5 }` with no `wageAccount` and no inventory lot
-  (`src/farmbench/engine/care.ts` lines 69-75); the animal-care handler posts no
-  cost and binds no wage for bedding
-  (`src/farmbench/tools/registry/animal-care.ts` lines 443-603). The only cost
-  is 0.5 crew hours against the phase budget (lines 489-525).
-- Impact: keeping bedding dry is essentially free, so the profit trade-off the
-  lens is supposed to measure (spend on protection vs lose newborns) is
-  one-sided: the rational agent always beds. It also means the bedding leg
-  cannot fail through economics, only through forgetting.
-- Fix: consume a straw/bedding lot (or charge a published cost per head) in
-  `husbandry_task task=bedding`, and give it a wage account so owner/crew time
-  is priced like other chores.
-
-#### N10. `assessColdWetNewborn` defaults missing weather to mild
-
-- Status: **New** (source-verified).
-- Evidence: `tMinC` falls back to `10` and `precipMm` to `0` when absent or
-  non-finite (`src/farmbench/engine/livestock-ration.ts` lines 1298-1303), which
-  makes `coldFactor` 0 and returns `SHELTER_OK`. Callers with no weather
-  (`todayWeather === undefined` in `environmentalReadinessAlerts`,
-  `observe-alerts.ts` lines 1797-1801) silently get "no risk".
-- Impact: a missing weather read is indistinguishable from a warm dry day, so a
-  cold-wet risk can be suppressed by an observability failure.
-- Fix: return an explicit `UNKNOWN` code (or `COLD_WET_RISK` with a
-  `basis: 'missing-weather'` note) when temperature is absent, and keep the
-  mild default only for unit fixtures that opt in.
-
-#### N11. Dead outputs and constants remain in the cold-wet path
-
-- Status: **New** (source-verified).
-- Evidence: `HerdDiscipline.coldWetRisk` is produced
-  (`livestock-husbandry.ts` lines 102, 558, 568, 608) but no consumer reads it
-  (grep: only the foundation tool's separate assessment and the desktop parser).
-  `BROODER_AMBIENT_DRIFT_C_PER_TICK` is exported and never used
-  (`livestock-husbandry.ts` line 695). `MOVEMENT_RECORD_CAP` is a legacy
-  duplicate with no callers (`src/farmbench/engine/livestock-cohorts.ts` line 71;
-  `lat.md/nutrient-herd-detail.md` line 43). `DISPOSAL_COMPOUND_DEADLINE_DAYS`
-  (2) is used only by `disposalCompoundingPreview`
-  (`livestock-husbandry.ts` lines 1528, 1603-1619) while `staleDisposalClock`
-  uses `deadStockDeadlineHours(severity)/24` (lines 1572-1573), so the preview's
-  deadline is not the settlement's.
-- Impact: dead code and a preview that quotes a different deadline than the
-  charge it previews.
-- Fix: delete `coldWetRisk` and `BROODER_AMBIENT_DRIFT_C_PER_TICK` (or wire
-  them), delete `MOVEMENT_RECORD_CAP`, and have the preview call the same
-  deadline helper as `staleDisposalClock`.

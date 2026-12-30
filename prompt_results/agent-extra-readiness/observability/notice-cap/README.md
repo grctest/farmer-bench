@@ -1,56 +1,43 @@
-# Notice cap and id-sort semantics - agent-readiness audit
+# Prompt: The notice-cap farmer
 
-Lens: notice truncation and id-sort semantics keep the agent's view stable and honest.
+Audit of `prompts/extra-prompts/observability/02-notice-cap-farmer.md` against the 2026-12-29 tree. Lens: notice truncation, id sorting and counting are live, observable and honest for an AI agent playing a seed-1 farm through the public dispatcher.
 
-Persona: an AI agent playing a full 365-day season through the public tool
-surface on a fixed seed (`--seed 1` in a normal run; this audit ran no season or
-test because the operator brief limits compute). The question is whether notice
-capping, sorting and counting are live, observable and honest - not whether the
-farm is profitable.
+## Verdict
 
-**Verdict: READY-WITH-GAPS.** The engine-side slice is exactly 100, sorted by
-UTF-16 code units, and reconciles `noticeCount = notices.length + noticesDropped`.
-The provider prompt then re-trims that id-sorted list to its last 25 entries
-without recording ids, enabling tools or updated counts, so the agent can see
-`noticeCount: 100` beside 25 notices and no `noticesDropped` - and the 25 kept
-are chosen by lexicographic id, not recency or actionability. Notices also carry
-no severity, and advisory cold-exposure notices are preferentially kept over
-persisted actionable ones.
+**Conditionally ready** — the engine-side notice cap (`MAX_OBSERVED_NOTICES = 100`), id sort and merged `noticeCount` are live, deterministic and reconciled in a seed-1 dispatcher probe (natural notices reached 103 by day 23 and the observation showed 100 sorted ids with `noticesDropped: 3`). The provider prompt layer then re-trims the list to the last 25 id-sorted notices **without recomputing** `noticesDropped`, `actionableNotices` or `noticesShown`, so the agent-facing prompt can claim `noticesDropped: 30` while 105 notices are actually missing. Notices still carry no severity field, so once actionable notices exceed the cap the dropped ones are arbitrary (they do carry enabling tools).
 
-## Stage documents
+- Technical support: 3/3 cited source anchors resolved, and the cap/sort/count path was exercised with fixed-seed `--seed 1` dispatcher probes.
+- Economic result: not re-probed for a full 365-day year; the mechanic is view-only and does not settle, so profit impact is purely information loss.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Tool exposure | [01-tool-exposure.md](01-tool-exposure.md) | `get_observation` is registered at order 0, phase `*`, routed through the dispatcher; `mode:'delta'` is expressible. |
-| 2 | Notice production | [02-notice-production.md](02-notice-production.md) | Notices are append-only state with no severity; three id strategies coexist and `stableNoticeId` has no production caller. |
-| 3 | Cap mechanics | [03-cap-mechanics.md](03-cap-mechanics.md) | `MAX_OBSERVED_NOTICES = 100`, actionable-first with pond-only priority, passive fill, then id sort. |
-| 4 | Id-sort semantics | [04-id-sort-semantics.md](04-id-sort-semantics.md) | Engine sort is stable and code-unit based; the prompt's `slice(-25)` turns it into an arbitrary, non-chronological cut. |
-| 5 | Count integrity | [05-count-integrity.md](05-count-integrity.md) | Honest at the engine seam; broken by the prompt trim and by observability transforms. |
-| 6 | Enabling-tool loss | [06-enabling-tool-loss.md](06-enabling-tool-loss.md) | No severity field; a dropped notice can carry the only next tool, and no cap preserves enabling tools. |
-| 7 | Dedup | [07-dedup.md](07-dedup.md) | Recurring events fan out into suffixed twins; the twin check is opt-in and cannot see real events. |
-| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | The mechanic is live and the cap is guaranteed to bind in a season, but the prompt-side cap has no test or artifact. |
+## Evidence summary
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked set:
-**2 High, 5 Medium, 7 Low, 0 Critical.**
+| Check | Result |
+|---|---|
+| `get_observation` registered, routed, callable (seed 1) | Pass — code `OK` |
+| Cap is a 100-notice slice | Pass — 130 → 100 shown, 30 dropped |
+| Truncated slice is id-sorted | Pass — sorted at every probe and in the prompt |
+| `noticeCount` = shown + dropped | Pass at observation level (130 = 100 + 30) |
+| Count honesty in provider prompt | **Fail** — 25 shown, `noticesDropped` still 30 (true 105), `noticesShown` absent |
+| Notices have no severity field | Confirmed by type and probe |
+| Dropped notice can carry an enabling tool | Confirmed when actionable > 100 (30/30 dropped actionable in burst) |
+| Dedup: unique ids, no collision | Pass for `uniqueNoticeId`; latent false-positive in `assertNoticeStableIdReemission` |
+| Year-scale evidence | Natural day-23 probe (103 notices, ~4.1/day); committed seed-1 reference artifact has no notice telemetry |
 
-## Evidence labels
+## Report contents
 
-- **source-verified** - symbol read in this checkout with its live-caller chain.
-- **committed-artifact** - a checked-in doc, test source or reference artifact.
-- **runtime-probed** - none. The operator brief forbids running tests or season
-  simulations, so no `--seed 1` dispatcher probe was run; every finding below is
-  backed by a file/symbol pair plus its live-caller chain instead.
+- [verification.md](verification.md) — evidence classes, probes, anchors, limitations
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact fixes
+- [01-tool-exposure.md](01-tool-exposure.md)
+- [02-notice-production.md](02-notice-production.md)
+- [03-cap-mechanics.md](03-cap-mechanics.md)
+- [04-id-sort-semantics.md](04-id-sort-semantics.md)
+- [05-count-integrity.md](05-count-integrity.md)
+- [06-enabling-tool-loss.md](06-enabling-tool-loss.md)
+- [07-dedup.md](07-dedup.md)
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md)
 
-## How the static trace was done
+## Method
 
-1. Read the three named `lat.md` sections (`core-primitives#Identifiers`,
-   `tools#Observations`, `runner-internals#Observation and result caching`) plus
-   the rest of the non-test knowledge graph and root README.
-2. Followed `buildObservation` -> `buildObservationTail` in
-   `src/farmbench/engine/observe-views.ts`.
-3. Followed the provider prompt path `buildDayPrompt` in
-   `src/farmbench/providers/prompt.ts` and the dispatcher projection in
-   `src/farmbench/runner/dispatcher.ts`.
-4. Cross-checked id producers in `src/farmbench/core/ids.ts` against every
-   `uniqueNoticeId`/`stableNoticeId` call site, and the enabling-tool map against
-   the registry surface.
+- Evidence classes: `source-verified` (code/doc trace), `runtime-probed` (fixed-seed `--seed 1` dispatcher runs), `injected-state-probe` (seed-1 run with a synthetic notice burst injected into `state.notices`), `committed-artifact` (committed seed-1 reference files).
+- Full 365-day live runs were not feasible in this environment; the natural probe ran the seed-1 dispatcher to day 23 (103 notices) and the year-scale extrapolation is labelled as such.
+- No files in `src/`, `tests/`, catalogs, config or `lat.md/` were modified.

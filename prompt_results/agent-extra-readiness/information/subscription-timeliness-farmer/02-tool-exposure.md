@@ -1,27 +1,74 @@
-# Stage 2 — Tool exposure
+# 02 — Tool exposure
 
-**Question:** is the `subscribe` action registered, routed and callable from a fixed-seed `--seed 1` run?
+Question: is the `subscribe` action registered, routed and callable from a fixed-seed `--seed 1` run?
 
-## Documented contract
+## Contract
 
-`lat.md/tools.md#Tool registry`: `TOOL_REGISTRY` is the immutable superset; `availableToolsForState` narrows by phase/state; `providerVisibleTools` hides gated placeholders. `lat.md/simulation.md#Phase clock`: `*` tools are callable in all interactive phases; night rejects mutations with `PHASE_NOT_ALLOWED`.
+`lat.md/information-programs.md#Sensors and subscriptions` names
+`[[src/farmbench/engine/info-subscriptions.ts#SUBSCRIPTION_CATALOG]]`,
+`subscriptionDefinition` and `createActiveSubscription` as the closed catalog
+and purchase constructor. `lat.md/tool-catalog.md` documents the public
+information-economy tool family; `lat.md/tool-plumbing.md` documents the
+registry routing.
 
-## Traced live chain (static — runtime probe skipped)
+## What the source does
 
-- **Registered:** `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries` defines a tool with `name: 'subscribe'`, `domain: 'observe'`, `action: 'subscribe'`, `phase: '*'` (lines 466–475). `src/farmbench/tools/registry.ts`#orderedTools spreads `...infoEconomyToolEntries` (line 145), so it is in `TOOL_REGISTRY`.
-- **Provider-visible:** the entry has no `placeholder: true` / `agentSafe: false`, so `providerVisibleTools()` (registry.ts ~968) includes it. `registry.ts#INFORMATION_DOMAIN_TOOL_NAMES` also folds in every `infoEconomyToolEntries` name (line 223), so the 200-name prompt slice front-loads it.
-- **Schema-advertised:** `src/farmbench/tools/input-schema-fallbacks.json` includes `"subscribe": [..., "subscription", "subscriptionId", "subscription_id", ...]`, so `fallbackArgKeysFor` / `toolArgSchema` can express the call. `src/farmbench/tools/registry/info-economy.ts#subscribe` handler accepts all three aliases via `stringArgAny(input, 'subscriptionId', 'subscription', 'subscription_id')` (lines 490–495).
-- **Routed:** `src/farmbench/runner/dispatcher.ts#invokeTool` resolves names through `findTool` and admits closed-schema args via `validateToolArgs`; the handler is the live `invoke` (no `NOT_IMPLEMENTED` branch). `TOOL_BY_NAME` throws on duplicate names at module load, so there is exactly one `subscribe`.
-- **Fixed seed:** the handler reads `context.seed` only for downstream reads; subscription creation itself is deterministic from `infoDate(state.clock...)`. Per operator instruction, a `--seed 1` dispatcher probe was **not** run; the static registration/route/schema chain above is the evidence.
+- `src/farmbench/tools/registry/info-economy.ts` defines the `subscribe` tool
+  at order 80 (`name: 'subscribe'`, `phase: '*'`), with an explicit input
+  schema accepting `subscriptionId` / `subscription` / `subscription_id` and
+  `action`, rejecting caller-supplied `noiseMultiplier`
+  (`info-economy.ts:469–505`), and an `invoke` that:
+  - parses the id with `stringArgAny`,
+  - handles `action=cancel_subscription`/`cancel` with no refund,
+  - resolves the offer via `subscriptionDefinition` (unknown → `UNKNOWN_ID`),
+  - refuses duplicates via `hasActiveSubscription` (`ALREADY_ACTIVE`),
+  - checks `MAX_SUBSCRIPTIONS` (`LIMIT_REACHED`),
+  - checks cash (`INSUFFICIENT_FUNDS`) and owner hours (`NO_OPERATOR`),
+  - builds the record via `createActiveSubscription`,
+  - debits cash through `payCash` and adds setup hours via `addOwnerHours`,
+  - writes `extendedSystems.infoNetwork.subscriptionRecords` and
+    `subscriptions`.
+- The registry aggregates `infoEconomyToolEntries` into the tool table
+  (`src/farmbench/tools/registry.ts`); `availableToolsForState` filters by
+  phase.
+- Alias keys are in the shared fallback table
+  (`src/farmbench/tools/input-schema-fallbacks.json`, `tools.subscribe` includes
+  `subscription`, `subscriptionId`, `subscription_id`).
+- The read-side `get_subscriptions` (order 80.5) is registered beside it.
 
-## What works
+## Runtime probe (seed 1)
 
-`subscribe` is registered once, provider-visible, schema-advertised with the right argument aliases, phase-`*`, and dispatched to a live handler that mutates state.
+`probes/probe-subscription-loop.seed1.out`:
 
-## What is broken / missing
+- `availableToolsForState` contains `subscribe` in **all four phases**
+  (`subscribeInAllPhases: [true, true, true, true]`), plus
+  `get_subscriptions` and `get_value_of_information`.
+- `invokeTool(session, 'subscribe', { subscriptionId: 'market_news' })` →
+  `code: OK`, `costCents: 24000`, `ownerHours: 0.25`,
+  `expiresAt: { yearIndex: 0, day: 365 }`.
+- Cash: `10,000,000 → 9,976,000` (`cashDeltaCents: -24000`); NAV drops by the
+  same `24,000` (the prepayment is expensed, not capitalized).
+- The record is persisted at `extendedSystems.infoNetwork.subscriptionRecords`
+  with `noiseMultiplier: 0.65`, `costCents: 24000`, `coveredSourceIds:
+  ['market_analyst']`, `lagReductionDays: 1`.
+- A duplicate `subscribe` for the same id returns `ALREADY_ACTIVE`.
+- After the purchase `get_observation` shows `subscriptionIds: ['market_news']`
+  and `noiseMultiplier: 0.65`.
 
-None at the exposure layer. The handler's guards are correctly fail-closed: unknown id → `UNKNOWN_ID` with the catalog list (lines 499–507); duplicate active → `ALREADY_ACTIVE` (515–527); cap → `LIMIT_REACHED`; insufficient cash → `INSUFFICIENT_FUNDS` with `borrow_operating_line` (535–545); caller-supplied `noiseMultiplier` is rejected as `VALIDATION_ERROR` (477–489); a forged record would fail `src/farmbench/engine/state/invariants-community.ts#assertSubscriptions` (lines 300–341), which re-checks every record field against `SUBSCRIPTION_CATALOG`.
+## Verdict
 
-## How to fix
+**Works.**
 
-No fix required. (Note for completeness: `lat.md/tool-catalog.md#Information, advice, and read-only diagnostics` names `info-advice` and `info-value` but not `info-economy` where `subscribe` lives; add a one-line catalog reference for discoverability — documentation-only.)
+`subscribe` is registered, phase-open, schema-routed with aliases, reachable
+from a fixed seed-1 run, writes the state record, debits cash, charges owner
+time and expires at the documented 365-day boundary. No finding at this stage.
+
+## Evidence class
+
+- `doc-verified` — `lat.md/information-programs.md#Sensors and subscriptions`.
+- `source-verified` — `info-economy.ts#subscribe`,
+  `info-subscriptions.ts#createActiveSubscription`,
+  `info-subscriptions.ts#hasActiveSubscription`,
+  `info-subscriptions.ts#subscriptionDefinition`.
+- `runtime-probed` — `probes/probe-subscription-loop.seed1.ts` (seed 1).
+

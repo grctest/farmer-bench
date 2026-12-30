@@ -1,87 +1,66 @@
-# Stock-water freezing farmer - environmental readiness audit (re-audit)
+# Prompt: The stock-water-freezing farmer
 
-Lens: hard freezes lock stock water, cut the drinkable share and block pasture
-rotation, with heated troughs and reserve planning as the rescue. Fixed seed,
-365 days, public tools.
-
-This is a **post-remediation re-audit**: the previous report's findings were
-re-checked against current `src/`, and the same lens was searched for new
-issues. It is a **static** audit - no tests, no check chain, no 365-day
-simulation was run (compute limit). No runtime probe was executed.
-
-Evidence labels: **source-verified** (read in `src/`/`lat.md`),
-**committed-artifact** (checked-in generated output), **runtime-probed** (none
-in this report), **historical** (git metadata / previous report).
-
-## Documents
-
-| Stage | Document |
-|---|---|
-| 1 | [01-orientation.md](01-orientation.md) |
-| 2 | [02-freeze-fraction.md](02-freeze-fraction.md) |
-| 3 | [03-quality-reserves.md](03-quality-reserves.md) |
-| 4 | [04-trough-heaters.md](04-trough-heaters.md) |
-| 5 | [05-rotation.md](05-rotation.md) |
-| 6 | [06-alerts.md](06-alerts.md) |
-| 7 | [07-profit.md](07-profit.md) |
-| - | [findings-and-fixes.md](findings-and-fixes.md) |
+Audit report for `prompts/environmental-prompts/25-stock-water-freezing-farmer.md`.
+Re-derived on 2026-12-28 from the current `src/` and `lat.md/` tree, with
+fixed-seed dispatcher probes (seed `1`).
 
 ## Verdict
 
-The freeze mechanic is real and settles: `waterFreezeFraction` is one bounded
-curve, frozen water stays in the physical reserve while only the drinkable share
-is consumed, and the shortfall reaches production, condition drift, mortality
-and rotation blocking. The trough heater is a real, priced, persisted action and
-rotation in normal AI tool calls uses state-derived weather.
+**Ready — the stock-water freeze loop is coherent end to end.** Every finding
+in `findings-and-fixes.md` is implemented at the root cause and covered by a
+targeted test or fixed-seed probe (see the implementation status table there):
 
-But the lens is not decision-clean. One 1,800-cent thaw (or a free
-`heated: true` fill flag) grants **permanent** freeze immunity that dominates
-the 3,500-cent heater (SW-1); every freeze alert is post-loss with no forecast
-counterpart (SW-2); heating is computed three different ways with a paddock
-heater counted globally in one path and ignored in another (SW-3); stock-water
-tools read raw `dailyWeather` while the tick reads regime-aware weather (SW-4);
-and the published nutrition projection and reserve alerts run at a constant
-10 C with generic per-head needs (SW-5).
+- Rotation refusals (`WATER_FROZEN`, `PASTURE_REST_REQUIRED`) are registered
+  domain rejections and return `rejected`, never `HARNESS_ERROR`.
+- The observation nutrition block and `reserveAlerts` use the seeded day's
+  `tMinC` and the shared heater authority, so `frozenWaterFraction`,
+  `waterDaysRemaining` and `thirstTier` agree with `drinkableSharePct`.
+- An empty reserve can be refilled from a working water source, direct fills
+  hold up to a published 7-day reserve, `thaw` is a same-day service, and the
+  3,500-cent trough heater is the durable option.
+- A forecast-driven pre-night freeze alert fires before the first cold night.
+- Rotation and grazing gates honour the herd's own trough heater, publish
+  `drinkableWaterShare`, and no longer advertise an ignored `tMinC`.
 
-Counts: **0 fully resolved, 2 partially resolved, 3 still present, 15 new**
-findings from the previous audit. Open total: 21 - 2 High, 9 Medium, 10 Low.
+## Overall evidence summary
 
-## Prompt implementation notes checked
+| Check | Result |
+|---|---|
+| Source symbol anchors cited by the prompt | 8 checked, 0 missing |
+| Cited source files | 10 checked, 0 missing |
+| `lat.md` references | 5 checked, 0 unresolved |
+| Fixed-seed dispatcher probes | 9 probes run, seed `1` |
+| Zero-caller symbol anchors | 0 (`weatherYearFor` no longer present after F-13) |
+| Full 365-day standard-system economic run | not run (cost); minimal system run only |
 
-- `livestock-constants.ts#WELFARE_MINIMUM_STANDARD` - **verified**: `50` at
-  `src/farmbench/engine/livestock-constants.ts` line 8, re-exported by
-  `livestock-welfare.ts` line 21 and consumed by health/processing/depth gates.
-- `calibrated-livestock.ts#normalizeCalibratedSpeciesId` - **verified**:
-  `src/farmbench/engine/calibrated-livestock.ts` line 173, used at lines 205 and 227.
-- `weather.ts#weatherYearFor` - **exists but unreachable**: `weather.ts` lines
-  1707-1726 with no callers anywhere (SW-18).
-- Changed files - **partially verified**: in the working tree,
-  `water-operations.ts`, `livestock-husbandry.ts`, `livestock-reserves.ts`,
-  `livestock-tick-helpers.ts` and `observe-views.ts` carry remediation edits;
-  `grazing.ts` and `livestock-tick.ts` match their last commit (Dec 16 01:33,
-  before the previous audit), so no remediation touched them afterwards.
-- "No prior finding is fully resolved" - **verified**: 0 resolved, H1 and L2
-  partially, M1/L1/L3 still present.
-- "Remaining high-priority caveat: rotation defaults `tMinC` to 10 and no
-  proactive frozen-water alert" - **verified with nuance**: the proactive alert
-  is still missing (SW-2, High); the rotation `?? 10` fallback remains but is
-  not normally reached in AI-mode tool calls because the dispatcher supplies the
-  run seed, so it is ranked Medium (SW-9).
+## Report contents
 
-## Key sources
+- [verification.md](verification.md) — anchors, paths and probe log
+- [01-orientation.md](01-orientation.md) — freeze forecast, stock-water status, drinkable share, reserve cover, paddock water share
+- [02-freeze-fraction.md](02-freeze-fraction.md) — `waterFreezeFraction` and how the agent learns the cut
+- [03-quality-reserves.md](03-quality-reserves.md) — `reserveQualityReport`, thirst tiers, freeze-driven mortality
+- [04-trough-heaters.md](04-trough-heaters.md) — `checkStockWater`, `installTroughHeater`, water-state mutation
+- [05-rotation.md](05-rotation.md) — `checkRotation`, `paddockWaterShare`, frozen-paddock rest
+- [06-alerts.md](06-alerts.md) — `waterOpsAlerts`, `thermalReserveForHerd`, warning lead time
+- [07-profit.md](07-profit.md) — fixed-seed reward/punish for heater and reserve planning
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
 
-`src/farmbench/engine/livestock-reserves.ts#waterFreezeFraction`,
-`#reserveQualityReport`, `#reserveAlerts`; `src/farmbench/engine/water-operations.ts#waterSystemStatus`,
-`#stockWaterHeated`, `#installTroughHeater`, `#checkStockWater`, `#waterOpsAlerts`;
-`src/farmbench/engine/grazing.ts#rotationGate`, `#checkRotation`,
-`#paddockWaterShare`, `#winterRationForHousing`;
-`src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd`,
-`#herdHasTickReserves`; `src/farmbench/engine/livestock-tick-helpers.ts#drinkableWaterShare`,
-`#waterAvailabilityForHerd`; `src/farmbench/engine/livestock-husbandry.ts#effectiveWaterHeated`,
-`#stockWaterOutage`; `src/farmbench/tools/registry/housing.ts#paddockTMinC`,
-`#invokeHeatPaddockWater`; `src/farmbench/tools/registry/water-operations.ts`;
-`src/farmbench/tools/livestock/registry-livestock.ts#waterLivestock`;
-`src/farmbench/engine/observe-alerts.ts#herdDecisionProjection`,
-`#environmentalReadinessAlerts`; `src/farmbench/runner/lifecycle-drivers-environmental.ts`
-(stock-water lens); `lat.md/land-water.md#Water operations`,
-`lat.md/nutrient-herd-detail.md#Reserves and mortality`, `lat.md/weather.md#Forecasts`.
+## Evidence classes used
+
+- `source-verified` — read from current `src/` and/or `lat.md/` on this date.
+- `runtime-probed` — exercised through the real dispatcher with seed `1` on
+  the current tree (minimal `climate` + `livestock` + `finance` system set,
+  `gridEnabled: false`, `livestockDetail: 'herd'`).
+- `doc-verified` — checked against the required `lat.md` docs.
+
+## Method and limits
+
+- Probes ran with seed `1`, which produces 132 sub-zero days and 78 days at or
+  below −5 °C in year 0; day 279 is −7.3 °C.
+- The full standard system set costs ≈1.4 s per tick (≈35 min per year), so
+  365-day runs used the minimal livestock/water system subset. The single
+  `climate` + `livestock` + `finance` loop settles the freeze path, but it is
+  not a complete standard-mode profit run.
+- `prior/` and `probes/` were not present in this folder and were not created
+  or modified; only the report files were overwritten.
+

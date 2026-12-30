@@ -1,37 +1,54 @@
-# Stage 7 — NAV, decommission and resale (`solar`)
+# 07 — NAV, decommission and resale
 
-**Verdict: Partially functional** (source-verified). Decommission books once, reads once in NAV and discharges once at retirement; converted fields shed crop NAV without double-counting the structure. NAV prices condition-adjusted resale rather than `energyCapacityFactor`.
+## Scope
 
-## Evidence matrix
-
-| Claim | Source symbol | Evidence class | Gate |
-|---|---|---|---|
-| `DIVERSIFIED_RESALE_SHARE = 0.6` | `diversified-enterprises.ts#convertFieldToEnergy` structure `resaleValueCents` | source-verified | Settled |
-| `DIVERSIFIED_DECOMMISSION_SHARE = 0.1` booked once | `#decommissionBookingOnceKey` in `#convertFieldToEnergy` | source-verified | Settled |
-| Liability read once by NAV | `scoring.ts#outstandingObligationsCents` reads pooled `accounts_payable` | source-verified | Settled |
-| Discharge once at retirement, clears seam | `diversified-enterprises.ts#retireDiversifiedEnterprise` lines 1407–1547 | source-verified | Settled / durable |
-| No crop NAV double count | `agronomy.ts#createAgronomySystem` skips `energyUse` fields; structure is the NAV asset | source-verified | Effective |
-| Resale priced once, no second capacity-factor haircut | `diversified-enterprises.ts#diversifiedDisposalProceedsCents`; `scoring.ts#structureNavBasisCents` | source-verified | Effective |
-| `energyCapacityFactor` not a NAV bucket | `scoring.ts` uses it only for registered infrastructure assets (line 1202), not energy sites | source-verified | Gap (SO-NAV-CAPACITY) |
+Verify `DIVERSIFIED_RESALE_SHARE = 0.6`, the decommission liability and
+`energyCapacityFactor` reach `computeNav`/`computeDetailedNav` once, and that a
+converted field removes its crop NAV without double-counting the structure.
 
 ## Complete trace
 
-- **Public tool/action and schema.** `retire_enterprise` (order 137, domain `markets`, phase `M/A/E`) with a hand-written closed schema (`target`, `enterpriseId`, `enterprise`, `id`, `dry_run`); `accepts target='energy'`. `get_nav_breakdown` and `get_enterprise_status` expose the valuation inputs and `decommissionLiabilityCents`.
-- **Registration / availability predicate.** `retire_enterprise` registered once; no availability predicate. Enabling hints `retire_enterprise` from `structures.ts` resolve to this name.
-- **Handler.** `retire_enterprise` calls `retireDiversifiedEnterprise(state, state.clock, target)`; a failed retirement returns the original state with a specific code.
-- **Engine mutation.** Conversion posts capital and decommission (stage 2). NAV: `computeNav`/`computeDetailedNav` price every structure via `structureNavBasisCents` (`fullResaleValueCents` or `resaleValueCents`, then one condition write-down); decommission liability is already in `accounts_payable` and is read once by `outstandingObligationsCents` into `obligations`. Retirement computes disposal proceeds from `diversifiedDisposalProceedsCents` (condition-adjusted resale, no second haircut), pays each asset's own liability behind `decommission-discharge:<asset-key>` once key, refuses `INSUFFICIENT_FUNDS` when payable exceeds cash + proceeds, removes the site, structure and `field.energyUse`, and leaves no unattributed payable.
-- **Scheduler/Night caller.** `structuresWearNight` and `applyStructureWeatherDamage` (storm events) lower structure condition and resale through the canonical write; `computeNav` then prices that single write-down. No Night settlement of decommission occurs — discharge is the retirement tool only.
-- **Persisted state and invariants.** Sites, structures, ledger once keys and `accounts_payable` persist; `assertStateInvariants`/`assertDiversifiedState` bound the records; `assertNavBreakdownReconciles` keeps asset/liability sums equal to NAV.
-- **Observation/alert.** `get_enterprise_status.energySiteStatus` discloses `condition`, `conditionFactor`, `decommissionLiabilityCents` and the pooled `decommissionLiabilityCents`; `get_nav_breakdown` shows the structures and obligations buckets.
-- **Ledger/NAV settlement.** Capital debits `equipment`, credits `cash`; decommission debits `losses`, credits `accounts_payable`; disposal credits `other_income`, debits `cash`; discharge debits `accounts_payable`, credits `cash`. Each is balanced and once-keyed where replay matters.
-- **Exact source symbols.** `src/farmbench/engine/diversified-enterprises.ts#diversifiedDisposalProceedsCents`, `#decommissionDischargeOnceKey`, `#retireDiversifiedEnterprise`, `#DIVERSIFIED_RESALE_SHARE`, `#DIVERSIFIED_DECOMMISSION_SHARE`; `src/farmbench/engine/scoring.ts#computeNav`, `#computeDetailedNav`, `#structureNavBasisCents`, `#structureWriteDownCents`, `#outstandingObligationsCents`, `#navAssetTotalCents`, `#reconcileNavBreakdown`; `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`; `src/farmbench/engine/power-system.ts#applyPowerAvailabilityBucket`; `src/farmbench/tools/registry/diversification.ts` order 137.
+| Link | Symbol / location | Evidence |
+|---|---|---|
+| Resale share | `DIVERSIFIED_RESALE_SHARE = 0.6` (`diversified-enterprises.ts:295`) | source-verified |
+| Decommission share | `DIVERSIFIED_DECOMMISSION_SHARE = 0.1` (`:297`) | source-verified |
+| Structure write | conversion creates `structures[]` row `{ id: site.id, condition: 100, resaleValueCents: round(capital × 0.6) }` (`:960-970`) | source-verified |
+| Liability post | debit `losses`, credit `accounts_payable` = `round(capital × 0.1)` (`:936-948`) | source-verified |
+| NAV structures bucket | `computeNav` → `rawNavSums` → `structureNavBasisCents` returns stamped `fullResaleValueCents` (or `resaleValueCents`) (`scoring.ts:884-891`, `:454-480`) | source-verified |
+| Condition write-down | `structureWriteDownCents` subtracts `resaleValueCents − fullResaleValueCents` so the net equals the conditioned resale (`scoring.ts:470-485`, `:522` `structureConditionCents`) | source-verified |
+| Condition mutation | `applyStructureWeatherDamage` / `structuresWearNight` update `condition` + `resaleValueCents` via `applyStructureConditionWrite` (`infrastructure-assets.ts:1495`, `finance/structure-wear-night.ts`, `machinery.ts:527`) | source-verified |
+| Liability in NAV | `outstandingObligationsCents` sums `accountBalanceCents(ledger,'accounts_payable')`, so the 10% payable is inside `obligations` exactly once; `diversifiedDecommissionLiabilityCents` is reported for observation only and is not added again | source-verified |
+| Crop NAV removal | growing-crop NAV reads `cropStand`; conversion refuses a live crop and sets `energyUse`, so the field contributes 0 crop NAV and the structure is counted once in `structures` | source-verified |
+| `energyCapacityFactor` in NAV | **not** called by `computeNav`; the structure's resale/condition write-down uses the same `condition/100` factor. Coupling is indirect (**SO-02**, Low) | source-verified |
+| Forced liquidation | `FORCED_LIQUIDATION_HAIRCUTS.structures = 0.5` applied to the structures bucket in `forcedLiquidationNav` (`scoring.ts:1166`, `:1000`) | source-verified |
+| Power-continuity bucket | `powerContinuityCents` prices `automationCapitalCents` against `power.availabilityFactor` only when `enablePowerAvailabilityBucket` is set (`scoring.ts:710-716`); it does not touch energy-site structures, so no double credit | source-verified |
+| Invariant | `assertDiversifiedState` rejects a negative `decommissionLiabilityCents`; `assertNavBreakdownReconciles` keeps parts summing to the whole | source-verified |
 
-## Power-availability bucket (scope guardrail)
+## Reconciliation of the first-year NAV delta (source arithmetic, 1 acre)
 
-`applyPowerAvailabilityBucket` writes `extendedSystems.power.availabilityFactor` only when `runConfig.enablePowerAvailabilityBucket` is set; `scoring.ts#environmentalQualityBreakdown` reads that single field into `powerContinuityCents` and `NAV_BUCKET_PRODUCERS` records it as the opt-in producer. No second NAV credit for power continuity was found, and `assertPowerAvailabilityParity` bounds it when enabled.
+`energyNavDeltaCentsPerAcre(solar)` =
+`resale(0.6 × 900,000 = 540,000) + annualRevenue(120,000) − capital(900,000) −
+decommission(90,000)` = **−330,000¢/acre**.
 
-## Findings
+The liabilities/receivables are counted once: structure resale (+540,000 in
+structures), cash outflow (−900,000), payable (−90,000 in obligations), and
+first-year metered revenue (+≈119,136) reconcile to roughly −330,000¢ at the
+Ames anchor after year one.
 
-- **SO-NAV-CAPACITY (Low)** — see `findings-and-fixes.md`: the metered `energyCapacityFactor` is not a NAV bucket; NAV uses the already condition-adjusted resale basis. Storm damage still reaches NAV through condition→resale exactly once, so this is a valuation-authority caveat rather than a dead loop.
+## Evidence matrix
 
-[Back to index](README.md).
+| Claim | Evidence class | Source |
+|---|---|---|
+| Resale basis is 60% of capital and lands in structures NAV | source-verified | `diversified-enterprises.ts:295`, `scoring.ts:884-891` |
+| Decommission liability (10%) reaches obligations exactly once | source-verified | `diversified-enterprises.ts:936-948`, `scoring.ts:1666-1700` |
+| Condition reduces structure NAV once through the canonical write | source-verified | `scoring.ts:454-485`, `:522` |
+| Converted field carries no crop NAV and no double-counted structure | source-verified | `convertFieldToEnergy` crop guard; `scoring.ts:904-905` |
+| `energyCapacityFactor` is not directly used by NAV | source-verified | `scoring.ts` search (only `uptimeConditionAdjustment` uses it) → **SO-02** |
+| Power continuity bucket is priced separately (no double credit) | source-verified | `scoring.ts:710-716` |
+
+## Outcome
+
+- Evidence class: `source-verified` only
+- Runtime probe: not performed
+- Outcome: **NAV, resale, decommission and crop removal implemented once**;
+  one Low open finding (SO-02)

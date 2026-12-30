@@ -1,92 +1,120 @@
-# Consequence audit - feedlot cattle (`feedlot`)
+# Consequence audit — feedlot cattle (`feedlot`)
 
-Source-first audit of the feedlot enterprise: ration, water, thermal load, pen condition, manure,
-respiratory disease and spread, treatment and withdrawal, carcass grade, processor queue and
-refusal, settlement and next-batch carry-over. The catalog id is `feedlot`; the audit alias
-`beef_feedlot` is normalized to it (`src/farmbench/tools/livestock/registry-livestock-sales.ts#canonicalSpeciesId`).
-The opening `LIVESTOCK` holds only `H-001` (layer), so a feedlot herd must be bought with
-`buy_livestock` and its generated `herd.id` recorded from state - no id is invented here.
-
-## Scope
-
-- Enterprise: `feedlot` - 0-60 head, `pen` housing, 10 kg feed / 40 L water per head per day,
-  4-6 month cycle, products `graded-carcass` and `manure`
-  (`src/farmbench/catalog/data/animals/animals.json`).
-- Manure facility anchors: `facility_beef_confinement_barn` (CFO) and `facility_beef_open_lot`
-  (non-CFO), both species `feedlot`.
-- Shared systems only as coupling paths: ration/reserves, thermal bands, housing/density, manure
-  storage/application, disease/SEIR, health programme, sale gate, processor slots, ledger, NAV,
-  observation.
-
-## Run identity
-
-| Field | Value |
-|---|---|
-| Seed | `1`; repeats `2`/`3` specified by the prompt, **not executed** (no runtime authorized) |
-| Ruleset | `standard` per the audit prompt. Source note: `src/farmbench/engine/run-config.ts#resolveRunConfig` hard-resolves `realism_v1` |
-| Opening scenario | canonical opening; only layer `H-001` seeded (`src/farmbench/engine/scenario.ts#LIVESTOCK`), so the feedlot is bought and its `herd.id` read from persisted state |
-| Observability / detail | `full` / `herd` per the prompt default. Source note: `#resolveLivestockDetail` defaults to `individual` when no override; the `individual` lens (full feedlot animal table) is covered as a secondary read |
-| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365 days; 730 for carry-over |
-
-## Evidence classes
-
-- **source-verified** - read from `src/farmbench/**` in this session (every behavioural claim).
-- **committed-artifact** - catalog JSON, `lat.md/**`, `README.md`, `CHANGELOG.md`.
-- **runtime-probed** - **none**: no dispatcher probe, test, lint, typecheck, `lat check`, full
-  check or live provider was run.
-- **historical** - prior `prompt_results/` text, used only as a lead and corrected where the
-  current source disagrees.
-
-Advisory projections (`survivorsAfterDays`, `sireEpdHerdProjection`, growth projections) are never
-counted as settlement.
+Re-derived from current source on 2026-12-29 for
+`prompts/consequences/animals/02-feedlot-cattle.md`.
+Enterprise audited: the `feedlot` animal catalog id (audit alias `beef_feedlot`).
 
 ## Overall verdict
 
-**Partially functional.** The core feedlot loop is real and wired: buy with a 3-day starter
-reserve, daily ration/water upkeep, thermal bands with paid shelter, pen-condition gain factor,
-manure accrual with paid removal/field application, seeded BRD with quarantine and pen SEIR,
-paid treatment with withdrawal, a unified sale gate, state-derived beef carcass grading, a
-persisted processor slot ledger, and double-entry settlement into cash/receivables.
+**Partially functional.**
 
-**Technical support: partial.** Immediate, progressive, propagating and persistent consequences
-are implemented. Weak links are the processor slot key (booking day instead of pickup day), the
-permanent clinical-sick lock after one imprecise treatment, unconsumed incident grade write-down,
-and observation gaps (generic reserve-alert needs, disease notices without an enabling tool).
+- **Technical support: functional with gaps.** Every public feedlot path required by the
+  prompt exists and is wired to a handler: `buy_livestock`, `manage_livestock`
+  (feed, water, treat, remove_manure, remediate_pen, pen_cleaning, processor_queue,
+  clean_incident, shelter, microclimate), `process_livestock`, `send_to_processing`,
+  `cull_livestock`, `manage_predation`, `manage_water_ops`, `manage_herd_work`,
+  `get_herd_status` / `buildObservation`, `call_vet`, `schedule_health_programme`,
+  `run_herd_diagnostic` and the Night tick.
+- **Economic result: partially functional.** Feed, water, density, thermal, ration-switch,
+  withdrawal, quarantine and carcass-grade consequences all reach persisted state, the
+  sale gate and the ledger. Four medium-severity gaps remain: `rehome_livestock` exits head
+  without consuming the sale gate (F-01); the late-sale feed-waste haircut is never armed
+  for feedlot (F-02); pen condition / ammonia / bedding decay is opt-in via
+  `manage_predation` rather than driven by manure buildup (F-03); and no cross-pen shared
+  bunk/water/crew coupling exists (F-04). Three low-severity gaps also remain: an unweighed
+  feedlot defaults to 500 kg in `process_livestock` (F-05); the `not_ready` feedlot
+  readiness gate is enforced only on the processing outlets (F-06); and
+  `withProcessorSlotBooking` is additive rather than a coded refusal (F-07).
 
-**Economic support: partial.** The carcass outlets disagree on dressing basis (live-weight 1.0 in
-`process_livestock`, 0.74 at auction/`processor_delivery`, 0.62 at `send_to_processing`), the
-feedlot late-sale haircut is unreachable, `remove_manure` is priced from head x storage days
-rather than mass, and the nightly manure wage is swine-only. Purchase price (120,000 c/head),
-feed cost, welfare multipliers and processor standing are state-derived; no seeded outcome or
-NAV figure is claimed without runtime.
+## Run identity
 
-## Gate summary
+| Field | Audit identity | Code authority in current tree |
+|---|---|---|
+| Seed | `1` (repeats `2`, `3`) | `ctx.seed` / runSeed, passed into `uniform`/`headDraw` streams |
+| Ruleset | `standard` | fixed `realism_v1` (`resolveRunConfig` returns `rulesetId: 'realism_v1'`) |
+| Observability | `full` | `FALLBACK_OBSERVABILITY` / `applyObservability` |
+| Livestock detail | `herd` (baseline); `individual` for extra seam | `resolveLivestockDetail` defaults to `individual` |
+| Perturbation | `baseline` | `perturbationProfile` in `RunConfigState` |
+| Difficulty | `standard` | `FALLBACK_SHOCK_MULTIPLIER.standard = 1` |
+| Stance | `pragmatist` | audit stance only |
+| Horizon | 365 days; 730 for carry-over | 4 phases/day = 1,460 ticks |
 
-| Gate | Verdict |
+Note: the audit baseline is run at livestock detail `herd` as requested. The current
+engine's realism default is `individual`; the one real source seam that differs for feedlot
+is the per-head animal table (`advanceHerdDetail` → `ensureIndividuals` →
+`advanceAnimalsSeir`). `feedlot` is on the full-table path
+(`livestock-cohorts.ts:86`, `speciesId === 'feedlot'`), so every finding holds under both,
+and the individual-detail note is called out explicitly.
+
+No fixed-seed public-dispatcher probe was authorised for this pass. All claims are
+**source-verified**; no `runtime-probed` or `committed-artifact` claim is made.
+
+## Evidence classes used
+
+| Class | Definition | Use in this report |
+|---|---|---|
+| `source-verified` | Read directly from the current `src/` and `lat.md/` tree | Every material claim |
+| `committed-artifact` | Read from a committed report/fixture only | none |
+| `runtime-probed` | Re-run through the public dispatcher with a fixed seed | none (not authorised) |
+| `historical` | Prior `prompt_results/` audit text | "Resolved since prior audit" only |
+
+## Enterprise anchors verified
+
+| Anchor | Current value |
 |---|---|
-| 1 Triggerable and reachable | Pass (source-verified) |
-| 2 Immediate and stateful | Pass |
-| 3 Progressive and bounded | Pass with caveats |
-| 4 Propagating | Pass |
-| 5 Persistent | Pass with one disposal-clock gap |
-| 6 Observable and actionable | Partial |
-| 7 Recoverable at real cost | Pass |
-| 8 Valued and refused correctly | Partial |
-| 9 Settled and durable | Partial |
-| 10 Repeatable and economical | Not verifiable (no runtime); source paths present |
+| Catalog id | `feedlot` (units `0-60`, housing `pen`, cycle `4-6 mo`) |
+| Feed / water / manure per head-day | 10 kg / 40 L / 20 kg |
+| Purchase price | 120,000 c/head; `FEEDLOT_PURCHASE_WEIGHT_KG = 380` |
+| Products | `graded-carcass`, `manure` |
+| Housing cap | `HERD_HOUSING_CAPS.feedlot = 60`; `HERD_CAPACITY_CAPS.feedlot = 60` |
+| Manure facilities | `facility_beef_confinement_barn` (CFO, 600 head), `facility_beef_open_lot` (1000 head) |
+| Opening state | `LIVESTOCK` contains only `H-001` layer; feedlot must be bought via `buy_livestock` |
+| Planted products | `CULL_PRODUCT_BY_SPECIES.feedlot = 'graded-carcass'` |
+| Grade ladder | `prime` / `choice` / `select` / `standard` (`beefCarcassGrade`) |
+| `beef_feedlot` alias | Not accepted by `buy_livestock`: `SPECIES_ID_ALIASES` maps `feeder`, `feeder_cattle`, `feedlot_cattle` → `feedlot`, but not `beef_feedlot` |
+
+## Gate verdicts
+
+| Gate | Verdict | One-line reason |
+|---|---|---|
+| 1. Triggerable and reachable | Pass | All feedlot failure inputs reach a handler and mutate state |
+| 2. Immediate and stateful | Pass | First mutation is persisted intake/health/pen/disease/treatment state |
+| 3. Progressive and bounded | Pass | Gain, condition, prevalence, withdrawal and mortality accrue under clamps |
+| 4. Propagating | Partial | Pen-wide spread yes; cross-pen coupling only an introduction multiplier (F-04) |
+| 5. Persistent | Pass | State survives tick/phase/year rollover; no silent reset |
+| 6. Observable and actionable | Pass | Reserves, care, health programme, heat window, ammonia, close days, slot plan |
+| 7. Recoverable at real cost | Pass | Paid ration/water/thin/manure/treat/disposal bounded and charged once |
+| 8. Valued and refused correctly | Partial | Withdrawal/quarantine/grade honoured; `rehome_livestock` bypass (F-01), late-sale (F-02) |
+| 9. Settled and durable | Pass | Head removal, lot provenance, receivable, ledger and NAV post once |
+| 10. Repeatable and economical | Pass with caveat | Second batch reachable; pen/manure hygiene opt-in (F-03) |
+
+## Report contents
+
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
 ## Coverage caveats
 
-- No runtime evidence: all behavioural and economic claims are caller-chain derivations from
-  source. Seeded draws, exact cash and NAV are not asserted.
-- `penManureZoneSpread` / `applyPenManureZoneSpread` have no live caller; the live manure-to-field
-  path is `apply_manure` (`src/farmbench/tools/registry/manure.ts#manureToolEntries`).
-  `allocateSequentialShares` is a deprecated alias; the live allocator is
-  `allocateProportionalShares` through `rollupCohortsHungerThirst`.
-- "Condemned" carcass is not reachable as a producer outcome: the engine emits only
-  prime/choice/select/standard (and refuses sick/withdrawn animals before processing). The
-  `UNSOUND_LOT_GRADES` refusal exists for externally stamped lots but no feedlot writer stamps
-  them.
-- Feedlot is not a breeding or weaning enterprise; those chains are out of scope and correctly
-  reject it.
+- No runtime probe: reachability is established from handler registration, availability
+  predicates and the Night tick callers, not from a live dispatcher run.
+- `feedlot` has no dedicated "mortality ledger" beyond `settleMortality`; the prompt's
+  "condemned carcass" is expressed as grade downgrade (`standard` ceiling), the
+  `CLINICAL_SICK` sale hold and quarantine refusal, not a separate condemned-carcass state.
+- Horse-power/equipment capacity and crew sharing are audited only as they covary with
+  the shared request budget and `herdChoreOvertimeCostCents`; there is no feedlot-specific
+  truck or scale capacity model.
+- `manureHandlingEconomics` is documented as explicitly unposted; the only posted manure
+  costs are the Night `MANURE_HANDLING_CENTS_PER_HEAD_DAY` labour debit and the paid
+  `remove_manure` handling debit.
+- `beef_feedlot` is an audit alias only; the catalog and buy tool use `feedlot`.

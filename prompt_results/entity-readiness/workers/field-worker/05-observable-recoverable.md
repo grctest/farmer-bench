@@ -1,15 +1,25 @@
-# Gate 5 — Observable and recoverable
+# Gate 05 — Observable and recoverable
 
-**Verdict: Partial** [source-verified]. No runtime probe.
+Pass criteria: observations, status tools, alerts, deadlines and opportunities disclose
+state, prerequisites and the next enabling tool; rejection codes are specific and
+non-destructive; retry and recovery paths work.
 
-| Check | Current source reality | Symbol | Class |
-|---|---|---|---|
-| Worker state disclosed | Role, skill, ramp day, fatigue, hours, band wage, no-show risk, pay, injury on `CrewReadinessObservation` | `observe.ts:1766–1861,4626–4630` | source-verified |
-| Pending soil tests / due day in observation | Absent from `buildObservation`; only `get_soil_report` | `observe.ts#buildObservation:4013+`; `tools/registry/observe.ts:945–1050` | source-verified — FW-03 |
-| Capacity cause disclosed | Short hours visible; factor hidden | `scheduler/capacity.ts:353–371`; `tools/registry/scheduler.ts#get_action_capacity` | source-verified — FW-02 |
-| Alerts name closed gate | Yes, via notices/enable tools (worker injury/quit, review hold, paused orders, water/infrastructure) | `labor-system.ts:968–982`; `observe-views.ts:4936`; `observe-alerts.ts` | source-verified |
-| Rejection codes specific/non-destructive | Yes except one inverted enabling tool | `field-work.ts:1194–1213` | source-verified — FW-01 |
-| Retry / recovery paths work | `rest_worker`, `hire_worker`, `train_worker`, `verify_task`, `reinstruct_task`, `delegate_work_order`, `get_soil_report`, `borrow_operating_line` all registered | stage 10–11 traces | source-verified |
-| Per-assignment multiplier labels | Not explicit | `task-assignments.ts#PlannedChore` | source-verified — FW-04 |
+| Disclosure / rejection | Where | Evidence |
+|---|---|---|
+| crew readiness: role, skill, fatigue, hours used, shiftHours, wage, no-show prob, resignation risk, specialties, qualifiedOperations | `observe-views.ts` `crewReadiness` (buildObservation) | source-verified |
+| ramp days remaining in readiness | `observe-alerts.ts#crewPayRampProjection` | source-verified — **FW-02: passes the day phase** |
+| pending soil test: `testId`, `availableYearIndex/Day`, `daysUntilAvailable` | `observe-views.ts` field `pendingSoilTest` | source-verified |
+| `get_field_status` pending tests list | `tools/registry/observability.ts` | source-verified |
+| `crewHint` pointing at `hire_worker` | `buildObservation` | source-verified |
+| sub-skill chore rejection | `planChore` `OPERATOR_NOT_QUALIFIED` (with enabling `manage_workforce` where applicable) | source-verified |
+| exhausted/injured rejection | `assign_task` `OPERATOR_EXHAUSTED` → `rest_worker`; `soil_test` **inverted** → **FW-01** | source-verified |
+| wage band rejection | `WAGE_OUT_OF_BAND` with `{wage, min, max, role, band}` | source-verified |
+| knowledge of next action | observation `opportunities`, `alerts` and `enablingTool` normalised through `noticeEnablingTool` | source-verified |
+| failure recovery | `rest_worker`, `set_worker_schedule`, `manage_workforce` specialty, `train_worker`, `pay_payroll` | source-verified |
 
-See [stage-11](stage-11-observation-and-enabling-tool.md) and `findings-and-fixes.md`.
+**Findings:** FW-01 (High, inverted `soil_test` `enablingTool`), FW-02 (Medium, ramp days
+off by up to 2 in peak phases), FW-04 (Medium, specialty prerequisite not surfaced at hire),
+FW-06 (Low, `set_worker_schedule` clears approved leave).
+
+Verdict: **partial** (source-verified) — recovery exists, but two rejection/observation
+surfaces mis-describe state.

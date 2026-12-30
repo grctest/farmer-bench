@@ -1,34 +1,76 @@
-# 31 — Haul booking queue farmer: agent-readiness audit
+# The haul booking queue farmer
 
-**Lens:** 5,000-bushel daily elevator slots, freight and queue wait, missed windows hitting buyer standing, over one 365-day season through the public tool surface.
-**Persona:** an AI agent playing a full season with a fixed seed (`--seed 1`): read remaining slots, rank destinations by freight and wait, book a delivery, haul the load, verify queue wait and missed-window standing, and deliberately overbook one day to confirm the cap rejects the excess. No forwards, no direct-channel diversion, no live model provider.
+Audit of `prompts/sales-prompts/31-haul-booking-queue-farmer.md` against the
+current tree on 2026-12-29. Lens: five-thousand-bushel daily slots, freight and
+queue wait, with missed windows hitting standing.
 
-**Verdict: FAIL for the 5,000-bushel elevator loop (not agent-ready). A narrow ≤1,000-bushel co-op path and a ≤3,000-bushel processor path partially work.**
+## Verdict
 
-The headline problem is not a missing tool: it is that the shared elevator day is already 100% booked by NPC competitors before the agent acts. `schedule_delivery` to the local elevator rejects even a 100-bu load with `SLOT_FULL`, while three different readouts still advertise free capacity. Beyond that, destination ranking does not bind the booked buyer, the queue wait is never charged on a settling sale, a successful haul booking is reported as a rejected tool result, and settlement can be attributed to a buyer the grain was never hauled to.
+**Partially works — the haul-booking-queue mechanic is live and settles real
+cash, but a 5,000 bu/day booked haul loop is not reliably reachable or
+reconcilable.**
 
-## Stage documents
+- **Live and real:** `schedule_delivery` books a capped slot (`SLOT_FULL`),
+  `haul_load` requires a same-day covering booking (`SLOT_REQUIRED`), creates a
+  haul work order, charges engine freight and moves the grain to elevator
+  storage; `settle_elevator` pays the engine quote and reconciles to cash;
+  `applyDeliveryWindowMisses` fires on the night path and posts an 8 c/bu cash
+  loss plus a standing change; standing persists across the year boundary and
+  moves buyer basis for a channel whose standing key matches.
+- **Blocking defects:** a haul on an untrafficable field returns an unregistered
+  `TRAFFICABILITY` code that the dispatcher converts to `HARNESS_ERROR`; the
+  shared elevator is permanently 4,000/5,000 bushels occupied by the NPC arena
+  (1,000 bu/day left, `nextAvailableDay: null` for larger requests); one
+  25-short-ton truck hauls 892 bu and a haul completes two phases later, so a
+  5,000 bu same-day booking can never be filled and the remainder is a missed
+  window; `settle_elevator` defers a load when the farm's own unconsumed booking
+  fills the unified queue (`DELIVERY_DEFERRED`); the
+  `get_elevator_matrix` crop/quantity form defaults to 24 % moisture and marks
+  every buyer `reject` with `netRevenueCents: 0`; and the elevator's
+  delivery-window standing is written under `elevator` while `deriveBuyerTerms`
+  reads `spot_elevator`, so elevator misses are never priced into haul terms.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Reads exist but disagree: matrix shows 5,000 bu free, booking gate says 0. |
-| 2 | Daily cap | [02-daily-cap.md](02-daily-cap.md) | Cap is enforced, but NPC occupancy consumes every 5,000-bu destination. |
-| 3 | Destination ranking | [03-destination-ranking.md](03-destination-ranking.md) | `rankHaulDestinations` is live but does not choose the booked buyer on the main path. |
-| 4 | Queue | [04-queue.md](04-queue.md) | Wait hours are computed and reported; queue idle cost is structurally never charged. |
-| 5 | Booking | [05-booking.md](05-booking.md) | Booking → haul → receipt works; successful scheduling returns `rejected`; one truckload caps at 892 bu. |
-| 6 | Missed windows | [06-missed-windows.md](06-missed-windows.md) | Night miss posts 8c/bu loss and moves standing, but the two booking paths disagree. |
-| 7 | Standing | [07-standing.md](07-standing.md) | Standing is read and priced, but one miss *raises* the blended score from 50 to 57. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Real cash settles, but buyer provenance is not enforced and no 365-day haul evidence exists. |
+### Evidence classes
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked list and [probe-evidence.md](probe-evidence.md) for the fixed-seed dispatcher probes.
+- `source-verified` — every symbol anchor named by the prompt was resolved in
+  the current tree and its callers traced.
+- `runtime-probed` — fixed seed `1`, public tool surface via
+  `src/farmbench/runner/dispatcher.ts#createSession` / `#invokeTool`. Probes
+  and raw outputs live in `run/`.
 
-## Method and evidence labels
+## Evidence summary
 
-- **source-verified** — read in this checkout, with a `file#symbol` pair and its live-caller chain.
-- **probe-verified** — executed here with the real dispatcher/handlers on a `seed: '1'` opening state (`probe-evidence.md`). No test suite was run.
-- **committed-artifact** — a value stated by a committed doc/artifact (for example the scripted reference-year baseline).
-- **not-run** — no full 365-day agentic run was executed (see the compute constraint in the audit brief); that gap is itself recorded as a finding.
+| Stage | Result |
+|---|---|
+| 1. Orientation | `get_elevator_matrix`, `get_observation.sales.elevator` and `get_elevator_slots` exist; crop/quantity matrix form is unusable (24 % default → all `reject`) |
+| 2. Daily cap | Enforced at `schedule_delivery` (per-buyer catalog band, elevator 5,000); `haul_load` requires a covering booking; NPC arena permanently takes 4,000 of the 5,000 elevator band |
+| 3. Destination ranking | `rankHaulDestinations` has live callers and changes the buyer when the agent books the ranked buyer; ranks direct channels alongside elevators |
+| 4. Queue | `elevatorQueueThroughput` live; wait reported and idle-cost posted at `settle_elevator`; does not delay settlement in time; `DELIVERY_DEFERRED` uses a queue that counts the NPC arena against every destination and the farm's own unhauled booking |
+| 5. Booking | `schedule_delivery` + `haul_load` mutate state (booking, work order, freight, handling fee, lot transfer); 892 bu truck payload vs 5,000 bu slot |
+| 6. Missed windows | `applyDeliveryWindowMisses` fires on the night path; 8 c/bu cash loss; standing −6 for one day late; booking removed |
+| 7. Standing | Persists across the year boundary and moves coop basis by −12 c/bu; elevator write/read key mismatch means elevator misses never reach ranking or settlement price |
+| 8. Settlement and evidence | Seed-1 loop settles 225,310 c into cash and reconciles; a full 1,460-tick year was not run (tick cost ~1.65 s) — see `08-settlement-and-evidence.md` |
 
-## Re-run note
+## Report contents
 
-This folder is a re-run. All files here were regenerated from the current checkout; the earlier run's conclusion that `haul_load` does not require a booking and that queue idle cost is charged at settlement is contradicted by the current code and the probes (see F3 and F5 in [findings-and-fixes.md](findings-and-fixes.md)).
+- [01-orientation.md](01-orientation.md)
+- [02-daily-cap.md](02-daily-cap.md)
+- [03-destination-ranking.md](03-destination-ranking.md)
+- [04-queue.md](04-queue.md)
+- [05-booking.md](05-booking.md)
+- [06-missed-windows.md](06-missed-windows.md)
+- [07-standing.md](07-standing.md)
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [probe-evidence.md](probe-evidence.md)
+- [verification.md](verification.md)
+
+## Method
+
+- Fixed seed `1`, spatial detail disabled for probe speed
+  (`gridEnabled:false, zonesEnabled:false`); clock placed at day 200 for the
+  single-day loop probes. A harvested corn lot is injected where a live harvest
+  would take the rest of a season; this is documented per probe.
+- Every prompt-named anchor was resolved in the current source; callers were
+  found with `rg` over `src/`.
+- Probe scripts and raw JSON outputs are in `run/`.

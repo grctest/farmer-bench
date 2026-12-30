@@ -1,76 +1,70 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-**Question (prompt §3.1, §4):** do observation tools surface the active-domain
-set, each domain's opportunity entries and enabling tools before the agent acts?
+_Stage 1 of the operational loop: do observation tools surface the active-domain set, each
+domain's opportunity entries and enabling tools before the agent acts?_
 
-**Verdict:** WORKS-WITH-GAPS
-**Evidence:** source-verified; runtime-probed: none.
+## What the docs promise
 
-## What works
+- `lat.md/state-model.md#Active domains`: optional enterprises activate from state presence;
+  `activeDomains` / `hasDomain` resolve what is live and `domainCapabilityMap` reports
+  capabilities.
+- `lat.md/tools.md#Observations`: `buildObservation` publishes a bounded `opportunities` list
+  "so newly active domains rotate into view"; each entry carries `tool`, `label` and `requires`;
+  the full lever list is served by `get_profit_levers`.
 
-- `src/farmbench/engine/observe.ts#buildObservation` publishes
-  `domains: activeDomains(state)` and `capabilities: domainCapabilityMap(state)`
-  (observe.ts:4367–4368), plus a bounded `opportunities` list (observe.ts:131
-  `MAX_OBSERVED_OPPORTUNITIES = 8`, observe.ts:4338, 726–746). Live caller chain:
-  `src/farmbench/tools/registry/observe.ts#...` invokes `buildObservation` at
-  :338; `src/farmbench/providers/prompt.ts#render` at :614–679 serialises the
-  `Observation` into the prompt body (`JSON.stringify(displayAreaFields(view,
-  perturbation))`, :627, :670). The whole `Observation` body — including
-  `domains` and `capabilities` — reaches the agent unless a later trim step
-  removes it; neither trim step removes `domains`/`capabilities`.
-- Each observed opportunity carries `tool`, `label`, `requires` and optional
-  `enablingTool` (`src/farmbench/engine/observe.ts#FullOpportunityRow`, :748–754;
-  `src/farmbench/engine/profit-opportunities.ts#ProfitOpportunity`, :14–21), so
-  a text-only agent can act on a published lever.
-- `src/farmbench/tools/registry/profit-levers.ts#get_profit_levers` (:17–81)
-  publishes the full validated lever list, optionally narrowed by `focus`, and
-  is provider-visible (`src/farmbench/tools/registry.ts#providerVisibleTools`
-  → `isAgentAdmitted`, :962–969; the tool has no `placeholder`/`agentSafe:false`).
-  Live caller: provider tool discovery through `TOOL_REGISTRY`.
-- Night-rule and asset tools are registered and provider-visible:
-  `set_automation` (`src/farmbench/tools/registry/operations.ts:420`),
-  `get_automation_status` (:878), `buy_automation`/`service_automation`
-  (`lat.md/tool-catalog.md`), and the Evening prompt names them
-  (`src/farmbench/providers/prompt.ts:639–643`).
+## What the code does (source-verified)
 
-## What is broken or missing
+- `get_observation` → `buildObservation` puts `domains: activeDomains(state)` and
+  `capabilities: domainCapabilityMap(state)` on the payload
+  (`src/farmbench/engine/observe.ts:6029-6030`).
+- `activeDomains` (`src/farmbench/engine/active-domains.ts:11`) is a pure fold over state:
+  `farm` always; `livestock` on herd; `apiary`+`bees` on colonies; `machinery` on machines;
+  `storage` on structures; `manure` on `extendedSystems.compliance.manureManagementPlan.initialFiledAt`;
+  `aquaculture` on pond count.
+- The same `activeDomains` gates the tool surface at two live points:
+  `src/farmbench/tools/registry.ts:1105` (`availableToolsForState`, `tool.prerequisite`) and
+  `src/farmbench/runner/dispatcher.ts:1306` (per-call prerequisite rejection), and the
+  rejection payload discloses the live set (`dispatcher.ts:1314`).
+- Domain-specific tools are registered and offered unconditionally (`manage_bees`,
+  `build_fish_pond`, `stock_fish_pond`, `manage_manure`, `file_report` all sit in
+  `availableTools` at 520 count before and after activation — probe 01).
 
-- **No per-domain grouping.** `Observation.opportunities` is a flat relevance
-  list; there is no domain→opportunity map on the agent surface. The dashboard
-  readiness view (the only caller of
-  `src/farmbench/engine/active-domains.ts#enterpriseCapabilityReport`, at
-  `src/_elysia/app/src/sessions/observation.ts:3216`) does build per-domain
-  tool/opportunity counts (:3209–3227), but that view is not an agent tool.
-- **Capability rows omit `farm` and `bees`.** `domainCapabilityMap`
-  (active-domains.ts:49–107) has rows for livestock, apiary, machinery, storage,
-  manure, aquaculture and `extendedSystems` — no `farm` or `bees`. So
-  `Observation.capabilities` under-reports the very set published in
-  `Observation.domains`. See finding **F4**.
-- **Opportunity slice is not guaranteed to include a newly active domain.**
-  Eight slots with one persona-critical sell-side reservation
-  (observe.ts:134–150, 726–746); the reservation set contains only sell levers,
-  no domain-coverage slot. See findings **F5** and **F6**.
-- **No Night-effect status on the agent surface.**
-  `buildObservation` has no `lastAutomationNight` field (grep of observe.ts
-  finds none), and `get_automation_status` returns rules/assets/service but no
-  execution log (`src/farmbench/tools/registry/operations.ts#...` data block
-  :888–926). The execution log exists in state
-  (`extendedSystems.lastAutomationNight`, written by
-  `src/farmbench/engine/automation.ts#runNightAutomations` :862–874) and is
-  projected only by the dashboard helper
-  `src/farmbench/engine/observe-views.ts#projectAutomationView` :2711–2767.
-  See finding **F3**.
-- The Evening prompt line `prompt.ts:641` says "standing drying/manure rules
-  resolve on the Night tick", but `AUTOMATION_RULE_KINDS` has no drying or
-  manure kind (see stage 5); the real effect is asset-bound via a generic
-  `overnight_work_continuation` rule. The hint can send an agent to set a rule
-  that does not exist.
+## What actually happens (runtime-probed, seed 1)
 
-## Fix pointers
+| Surface | Initial | After apiary | After manure | After aquaculture |
+|---|---|---|---|---|
+| `activeDomains` | farm, livestock, machinery, storage | + apiary, bees | + manure | + aquaculture |
+| `get_observation.domains` | same | same | same | same |
+| `get_observation` opportunity slice (8) | sell_cull, poultry, crop, livestock_processing, herd, health, bootstrap_herd, buy_ppe | sell_cull, **bees**, poultry, crop, … | unchanged | sell_structure, bees, poultry, crop, livestock_processing, herd, health, bootstrap_herd |
+| `availableTools` | 520 | 520 | 520 | 520 |
 
-- Add a `domainOpportunities` map keyed by `activeDomains` to `Observation`, and
-  add `farm`/`bees` capability rows with concrete evidence (F4).
-- Expose `lastAutomationNight.executions` through `get_automation_status` or a
-  dedicated observation slice (F3).
-- Reserve one opportunity slot per newly active domain and correct the Evening
-  prompt hint (F5, F2).
+- The active-domain set is surfaced faithfully and refreshes after every activation.
+- `get_observation` also carries per-domain detail views (`apiary`, `ponds`,
+  `manureReadiness`) once the domain has state, so a domain is not wholly invisible.
+- `bees` (relevance 35) rotated straight to the top of the observation slice.
+- **`pond` did not** — see [04-opportunity-coverage.md](04-opportunity-coverage.md).
+
+## Broken or missing for an agent
+
+1. **No per-domain coverage readout.** `get_observation` exposes `domains` and a bounded
+   `opportunities` slice, but never says which domains have a validator, a lever or a Night
+   effect. The richer `domainCoverageView` (with `active`/`state`/`tools`/`opportunities` per
+   enterprise) exists only in the dashboard session layer
+   (`src/_elysia/app/src/sessions/observation.ts:5152`), not in the provider observation.
+   An agent cannot detect an invisible domain from the status view.
+2. **`capabilities` omits `farm` and `bees`** even though `domains` includes them, because
+   `domainCapabilityMap` only enumerates seams with their own state predicates
+   (`src/farmbench/engine/active-domains.ts:49`).
+3. **Manure has no lever to surface** at all — see findings F1.
+
+## How to fix
+
+- Add a compact per-domain coverage summary to `buildObservation` (or to `get_observation`
+  from the session layer) that joins `activeDomains`, the per-domain opportunity count from
+  `PROFIT_OPPORTUNITIES`, and the owning validator labels from `stateInvariantVerdicts`.
+- Either include `farm`/`bees` rows in `domainCapabilityMap` or label `capabilities` as
+  "optional seams only" in the observation contract.
+- Add the missing `manure` lever (F1) so every active domain has at least one opportunity entry.
+
+Evidence: `probes/probe-01-domain-activation-orientation.seed1.ts` (+ `.out`), section
+`initialObservation` / `establishApiary` / `manureActivation` / `aquacultureActivation`.

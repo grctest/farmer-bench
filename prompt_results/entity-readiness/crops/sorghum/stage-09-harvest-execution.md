@@ -1,54 +1,42 @@
 # Stage 9 — Harvest execution and quality grading
 
-**Result: partially functional** (F gate partial: fixed test weight).
-Gates E/R/X/F/O/S pass.
+**Outcome:** fully functional (source-verified). A sorghum harvest needs a compatible
+header, calibrated combine settings and passes the 18% severe gate; grade, dockage,
+test weight and nutrient export are persisted, and the 110 bu/ac ceiling bounds the lot.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class |
-|---|---|---|
-| Header scope covers sorghum | `equipment.json:828` corn header `crop_scope` includes `sorghum`; `machinery.ts#headerCoversCrop`; `scheduler/machine-capability.ts:545/946` accept it | source-verified |
-| Combine setting windows | `machinery.ts#COMBINE_SETTING_WINDOWS`; `registry-work-orders.ts:680` | source-verified |
-| Combine loss / cracked dock | `harvest.ts#combineLossFromSettings`, `#crackedGrainDockPct` (machinery alias), `#headerMismatchOutcome`, `#rockIngestionOutcome`; live at `crop-completion-harvest.ts:1370-1380` | source-verified |
-| Single lot-mint choke point, integer bushels | `harvest.ts#harvestToInventory` (Math.round at :843), `HEADER_MISMATCH_LOSS_PCT 18`, severe guard | source-verified |
-| 56 lb/bu test weight persisted | `crop-completion-harvest.ts:1383-1385` (`grainTestWeightBand`, `harvestTestWeightLbPerBu`), `core/units.ts#BUSHEL_WEIGHT_POUNDS.sorghum` | source-verified |
-| 110 bu/ac ceiling bounds lot | `yield.ts#yieldPotential(catalogMaxYield = 110)` at `crop-completion.ts:1051-1059`; all multipliers ≤1 except the bounded +5% establishment bonus | source-verified |
-| Grade persists on lot; rejected work rolls back | `harvestToInventory` throws on invalid input; `crop-completion-harvest.ts` returns unchanged state on booking refusal; `state/invariants.ts#assertStateInvariants` | source-verified |
-| **Test-weight quality channel dead for sorghum** | `crop-quality.ts#grainTestWeightBand` special-case at `:2793-2799` returns `published.max` (56) regardless of `cumulativeQuality`; `topGradeFloorForCrop = min(58, 56) = 56` → "light test weight" unreachable | **defect SG-05** |
+| Check | Evidence class | Source symbol / path | Status |
+|---|---|---|---|
+| Corn header covers sorghum | source-verified | `catalog/data/equipment.json` `corn_header_8row.crop_scope` includes `sorghum`; `machinery.ts#headerCoversCrop` | pass |
+| `checkMachineConfigure` gates combine | source-verified | `machinery.ts#checkMachineConfigure`; `registry-work-order-activation.ts` | pass |
+| Concave/fan/speed windows | source-verified | `machinery.ts#COMBINE_SETTING_WINDOWS`, `#crackedGrainDockPct` | pass |
+| `combineLossFromSettings` wired into completion | source-verified | `harvest.ts#combineLossFromSettings`; `crop-completion-harvest.ts` line ~1113 | pass |
+| `headerMismatchOutcome` / `rockIngestionOutcome` wired | source-verified | `harvest.ts#headerMismatchOutcome`, `#rockIngestionOutcome`; activation/completion | pass |
+| `applyCombineLoss` (Night machinery loss) | source-verified | `engine/machinery-system.ts` (local `applyCombineLoss`) | pass |
+| Integer bushel quantities | source-verified | `harvest.ts#harvestToInventory`, `storage.ts` rounding | pass |
+| 56 lb/bu test weight | source-verified | `units.ts`, `grain-handling.json`; `crop-quality.ts` (sorghum canonical test weight guard) | pass |
+| 18% severe-moisture gate | source-verified | `elevator.ts` `elevatorMoistureDisposition`; `market-sale-paths.ts` severe gate; `markets-tool-sell-spot.ts` | pass |
+| Grade and dockage persisted on the lot | source-verified | `harvest.ts#harvestGrade`; `harvestToInventory` (grade, testWeight, dockage) | pass |
+| Nutrient export reconciled to soil pool | source-verified | `crop-nutrients.ts#settleCropNutrientsAtHarvest`; capped by available pool | pass |
+| Rejected work rolls back (no minted lot) | source-verified | work-order activation refusal before completion; effect key idempotency | pass |
+| 110 bu/ac ceiling bounds the lot | source-verified | `yield.ts#yieldPotential` (catalog yield ceiling) | pass |
+| Header documented for sorghum accepted, not penalised | source-verified | `headerCoversCrop` accepts `sorghum` | pass |
 
-## Full trace
+## End-to-end trace
 
-- **Public tools.** `harvest_field` (field_work; `headerId`, `machineId`, `operatorId`,
-  `concaveClearanceMm`, `fanSpeedRpm`, `groundSpeedKph`, `zoneId`/`zones[]`),
-  `configure_machine` (`headerId`), `activate_work_order`, `inspect_lot`,
-  `manage_storage`.
-- **Registration/availability.** `tools/registry.ts#TOOL_REGISTRY`; harvest booking
-  via `registry-work-order-harvest.ts#createHarvestWorkOrder`; activation gate shared
-  with `machineCapabilityVerdict`.
-- **Handlers.** `crop-completion-harvest.ts#applyHarvestCompletion` →
-  `harvest.ts#harvestToInventory`.
-- **Engine mutation.** One lot per field/zone with integer `quantity`, persisted
-  `grade`, `moisturePct`, `testWeight`, `bruisePct`, `varietyId`, `programmeId`,
-  `harvestReport`, `combineLossApplied: true`; `applyCombineLoss` stamp prevents
-  double charging at Night (`harvest.ts#hasCombineLossApplied`); nutrient export
-  reconciled by `settleCropNutrientsAtHarvest`.
-- **Scheduler/Night caller.** `engine/scheduler/index.ts#createSchedulerSystem`;
-  harvest settlement via work-order completion hooks; Night storage/grain-shrink in
-  `market-system.ts` and `agronomy.ts`.
-- **Persisted state/invariants.** `InventoryLot`, `WorkOrderEffectData`,
-  `HarvestSummaryRecord` (`harvest-summary.ts#upsertHarvestSummary` keyed
-  `fieldId:cropId:yearIndex`), `assertHarvestSummaryState`; `assertStateInvariants`.
-- **Observation/alert.** `observe-views.ts#harvestExplainView` publishes
-  `qualitySplit`, `yieldLimiters`, `pollinationPct`; `inspect_lot` shows grade, dock,
-  test weight and provenance.
-- **Ledger/NAV.** Harvest cost/repair post to ledger; lot book value enters NAV at
-  `scoring.ts`; sale cash posts once via `settledLotPriceCents` + `sellSpotLot`.
+- **Tools**: `harvest_field`, `configure_machine`, `manage_harvest`.
+- **Handler**: `registry-work-order-harvest.ts`, `crop-completion-harvest.ts`.
+- **Engine mutation**: `combineLossFromSettings`, `harvestGrade`, `harvestToInventory`,
+  nutrient export.
+- **Scheduler/Night**: work order activation binds header/machine; `hasCombineLossApplied`
+  prevents double charging.
+- **Persisted state**: `InventoryLotState` (`quantity`, `moisturePct`, `grade`,
+  `testWeightLbPerBu`, `dockageCents`, `storageQuality`), `FieldState.soil` nutrient pool.
+- **Observation**: `manage_harvest` status; `get_field_status` explain block.
+- **Ledger/NAV**: harvest costs; lot value into inventory/NAV.
+- **Invariants**: `assertStateInvariants`, harvest summary reconcile.
 
-## Defect
+## Findings
 
-SG-05 (Medium): the explicit sorghum clamp in `cropQuality.ts#grainTestWeightBand`
-pins realized test weight to 56 lb/bu for every stand. The `minTestWeightLbPerBu`
-floor is also 56, so `harvestGrade` can never emit `light test weight` for sorghum —
-a poor-quality stand cannot be docked through the test-weight channel. Other quality
-channels (moisture, disease, sprout, cracked grain, DON) still downgrade, so this is
-a partial mechanic rather than a core-loop failure.
+- No sorghum-specific harvest execution defect.

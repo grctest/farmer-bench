@@ -1,63 +1,48 @@
-# Stage 1 — Identity and profile (`white_mould`)
+# Stage 1 — Identity and profile
 
-**Verdict: Fully functional.** Gate legend: E=Exposed, R=Reachable, X=Executed,
-F=Effective, O=Observable/recoverable, S=Settled/durable, P=Repeatable/economical.
+## Scope
 
-| Gate | Result | Basis (source-verified) |
-|------|--------|-------------------------|
-| E | pass | Exactly one `PEST_PROFILES.white_mould` entry; no `placeholder`/shadow registration. |
-| R | pass | `profileForCropState` is reachable from scouting, crop weather, harvest and advisory call sites; no hidden state. |
-| X | pass | Profile is a pure registry constant loaded at module init; handlers read it directly. |
-| F | pass | Host crop `soybean` and stages `flowering`/`grain_fill` gate pressure and settlement. |
-| O | pass | `pestEpidemiologyAdvice` and `get_field_status` publish id, name, DD, threshold. |
-| S | pass | `settledPestProfileId` persisted on `field.cropQuality` at Night. |
-| P | n/a (static profile) | No second cycle required for a constant. |
+The pest/disease is `white_mould` (disease, host `soybean`, 5/28 °C band, 380 degree-days, 16 h leaf wetness, 2,800¢/acre control, 0.55 efficacy, 0.22 max loss). Verify `PEST_PROFILES` loads `white_mould`, `cropIds` contains the host crop, `susceptibleStages` gate the pressure to the right growth stages, and `scout_field`/scouting expose the profile with state-derived numbers.
 
 ## Evidence matrix
 
-| Layer | Exact source symbol | Evidence class | Note |
-|-------|---------------------|----------------|------|
-| Registry constant | `pests.ts#PEST_PROFILES` 339–507; `white_mould` 397–411 | source-verified | `kind:'disease'`, `cropIds:['soybean']`, `baseTempC:5`, `upperTempC:28`, `degreeDayThreshold:380`, `leafWetnessThresholdHours:16`, `actionThreshold:0.2`, `treatmentCostCentsPerAcre:2800`, `treatmentEfficacy:0.55`, `maxYieldLossPct:0.22`, `susceptibleStages:['flowering','grain_fill']` |
-| Selection authority | `pests.ts#profileForCropState` 517–564 | source-verified | One authority; excludes provisional profiles, honours `susceptibleStages`, `persistedProfileId` override, insertion-order tie-break. |
-| Advisory alias | `field-work-advisory.ts#pestProfileForCrop` 97–113 | source-verified | Delegates to `profileForCropState` with `includeProvisional:true`. |
-| Provider reads | `field-work.ts#scout_field` 699+; `observability.ts#get_field_status` 498+; `field-work-advisory.ts#pestEpidemiologyAdvice` 116–288 | source-verified | Expose profile name/id, published DD band, wetness and stage gating. |
-| Scouting numbers | `info-economy.ts` 729–757 | source-verified | `pestTreatmentDecision` + `pestCropValueCentsPerAcre` produce `profileId`, `economicThreshold`, `currentPressure`. |
-| Settlement stamp | `agronomy.ts` 2066–2079; `crop-completion.ts#cropQuality.settledPestProfileId` 116 | source-verified | Night persist of the chosen profile id. |
+| Gate | Detail | Source | Evidence |
+|---|---|---|---|
+| Registry identity | Exactly one `white_mould` key in `PEST_PROFILES`, at order between `gray_leaf_spot` and `fusarium_head_blight` | `src/farmbench/engine/pests.ts:339-510` (`#PEST_PROFILES`), entry at `397-410` | source-verified |
+| Published fields | `kind:'disease'`, `cropIds:['soybean']`, `baseTempC:5`, `upperTempC:28`, `degreeDayThreshold:380`, `leafWetnessThresholdHours:16`, `actionThreshold:0.2`, `treatmentCostCentsPerAcre:2800`, `treatmentEfficacy:0.55`, `maxYieldLossPct:0.22`, `susceptibleStages:['flowering','grain_fill']` | `pests.ts:397-410` | source-verified |
+| Host crop | `cropIds` contains `soybean`; no other crop carries a non-provisional disease on soybean | `pests.ts:401`; `profileForCropState` filter `pests.ts:530` | source-verified |
+| Stage gate | `profileForCropState` filters by `susceptibleStages` when `options.stage` is given; `pestPressureComponents` zeroes out-of-stage pressure; `pestTreatmentDecision` takes `stageSusceptible` | `pests.ts:532-555`, `agronomy.ts:1010-1028`, `pests.ts:1116`, `field-work-advisory.ts:178-181` | source-verified |
+| Authority | `profileForCropState` is the single selection authority; scouting delegates through `pestProfileForCrop` (`includeProvisional:true`) | `pests.ts:517`, `field-work-advisory.ts:97-113` | source-verified |
+| Scouting exposure | `scout_field` returns `epidemiology.profileId`, `profileName`, `accumulatedDegreeDays`, `degreeDayThreshold`, `degreeDayShare`, `leafWetnessHours`, `actionThreshold`, `economicThreshold`, `treatment` | `field-work.ts:708-1060`; `field-work-advisory.ts:116-296` | source-verified |
+| Tool visibility | `scout_field` domain `field_work`, phase `'*'`, `order:17.5`; `spray_field` domain `field_work`, phase `'M/A/E'`, `order:15`; both provider-visible (`placeholder` not set, schema generated via `schemaWithExtraArgs`) | `field-work.ts:348-360`, `708-720`; `tools/registry.ts:1006`, `1092`, `1208` | source-verified |
+| Schema parity | `scout_field` schema admits `fieldId/field_id`, `zoneId/zone_id` (via fallback arg keys); `spray_field` schema admits `productId/product_id`, `rateLPerAcre/rate_l_ac`, `fieldId`, setup/ticket keys | `input-schema-fallbacks.json` `tools.scout_field`, `tools.spray_field`; `schema-extras.ts:17-43` | source-verified |
+| No shadow registration | exactly one `name: 'scout_field'` and one `name: 'spray_field'` in `src/farmbench/tools/` | `field-work.ts:708`, `field-work.ts:348` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Exposed:** `PEST_PROFILES` is a frozen `Record<string, PestProfile>` with a single
-  `white_mould` key. `PestProfile` (312–336) marks `provisional?: true`; `white_mould`
-  is **not** provisional, so it is a settlement authority, unlike `potato_pvy` /
-  `potato_blackleg` (445–475).
-- **Reachable/executed:** `profileForCropState('soybean', ...)` is called by
-  `crop-zones.ts#cropWeatherStress` (1918), `agronomy.ts` (1666), `crop-completion-harvest.ts`
-  (1198, 1348), `pests.ts#pestObservationAlerts` (768), `field-work.ts#scout_field` and
-  `info-economy.ts` (729). No caller supplies the profile magnitudes.
-- **Effective:** `susceptibleStages` is enforced in `profileForCropState` (550–556) and
-  again in `agronomy.ts#pestPressureComponents` (974–984), so a vegetative stand gets
-  zero disease pressure.
-- **Observable:** `pestEpidemiologyAdvice` publishes `profileId`, `profileName`,
-  `degreeDayThreshold`, `degreeDayShare`, `advisoryOnly:true`, `actionThreshold`,
-  `economicThreshold`, `pressureSource` and a forecast or `forecastUnavailableReason`
-  (257–287); `get_field_status` calls it with the catalog (824–840).
-- **Settled/durable:** the Night pass stamps `settledPestProfileId` on `cropQuality`
-  from the stage-derived `settledProfile` (`agronomy.ts:2066–2079`), which harvest reuses
-  via `persistedProfileId`.
+1. `PEST_PROFILES` is a frozen module constant (`pests.ts:339`); `white_mould` is loaded at module init and imported by `agronomy.ts`, `crop-zones.ts`, `crop-completion-harvest.ts`, `observe-alerts.ts`, `observe-views.ts`, `beneficials.ts`.
+2. `profileForCropState('soybean', components, {stage})` returns `white_mould` when the stage is `flowering` or `grain_fill`; it returns `undefined` at `vegetative`/`emergence` because of `susceptibleStages` (`pests.ts:532-555`). Because `white_mould` is the only non-provisional disease for soybean, disease-specific callers (`crop-zones.ts#cropWeatherStress`, `crop-completion-harvest.ts`, `observe-views.ts`) resolve to it deterministically.
+3. `scout_field` (`field-work.ts:708`) reads `field.cropStand`, computes seeded pressure through `pestPressureComponents` (`agronomy.ts:915`), selects `pestProfileForCrop` (`field-work-advisory.ts:97`), and returns the `epidemiology` block with state-derived GDD (`stand.gddAccrued`), leaf wetness (from `fieldWeather`), and economic threshold (`pestTreatmentDecision` using the catalog crop value).
+4. `spray_field` (`field-work.ts:348`) is phase-locked to `M/A/E`; `availableToolsForState` admits it for any state in those phases (no state gate beyond `isAgentAdmitted`).
 
-## Findings
+## Verdict
 
-- **WM-04 (Low), shared across stages 1/3:** profile magnitudes and the degree-day
-  band are provisional extension estimates; `PestProfile` carries a `provisional`
-  flag but `white_mould` is unflagged even though the comment at 338 calls the table
-  "plan-derived estimates". Keep the advisory label; do not treat as calibrated.
-  Fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
+**Fully functional (source-verified).** The profile identity is complete and matches the prompt's published numbers, the host crop is gated, and the stage gate is enforced in both the advisory and settlement paths. Scouting exposes the profile with state-derived numbers.
 
-## Resolved since prior audit
+Caveat carried into stage 9: `scout_field` selects the profile by highest guild pressure; on soybean weeds always outrank disease, so the returned `epidemiology.profileId` is `waterhemp`, not `white_mould` (F-01/F-02). The identity data is correct; the profile *choice* in the walk is the defect.
 
-No prior identity finding is open. The prior "identity fully functional" verdict is
-confirmed, with the stronger note that `white_mould` is non-provisional and therefore
-a settlement authority (not merely advisory).
+## Loop trace (required fields)
 
-**Evidence class:** all material claims in this stage are **source-verified**; no
-runtime probe was performed.
+| Element | Value | Source | Evidence |
+|---|---|---|---|
+| Public tool/action | `scout_field` (`field_work`/`scout`, phase `*`); `spray_field` (`field_work`/`spray`, phase `M/A/E`) | `field-work.ts:708`, `348` | source-verified |
+| Exact schema | `schemaWithExtraArgs` — `scout_field` admits `fieldId`/`field_id`/`zoneId`/`zone_id`; `spray_field` admits `productId`/`product_id`, `rateLPerAcre`/`rate_l_ac`, `fieldId`, setup/ticket keys; `additionalProperties: false` | `schema-extras.ts:17-43`; `input-schema-fallbacks.json` `tools.*` | source-verified |
+| Registration / availability predicate | `TOOL_REGISTRY` order 17.5 / 15; `availableToolsForState` filters by phase and `isAgentAdmitted`; no state prerequisite; not a placeholder | `registry.ts:882`, `1092` | source-verified |
+| Handler | `scout_field` invoke; `spray_field` invoke | `field-work.ts:708`, `348` | source-verified |
+| Engine mutation | profile constant only at this stage (no mutation) | `pests.ts:339-510` | source-verified |
+| Scheduler / Night caller | `PEST_PROFILES` read by agronomy system at Night (`runTick`) | `tick.ts:88`; `agronomy.ts:1688` | source-verified |
+| Persisted state & invariants | `PEST_PROFILES` is a frozen constant; no state field | `pests.ts:339` | source-verified |
+| Observation / alert | `epidemiology.profileId` in scout payload; `pestPressure` advisory block | `field-work-advisory.ts:275-296`; `observe-views.ts:4598-4665` | source-verified |
+| Ledger / NAV settlement | none at identity stage | — | source-verified |
+| Exact source symbol | `PEST_PROFILES.white_mould`; `profileForCropState`; `pestProfileForCrop` | `pests.ts:397`, `517`; `field-work-advisory.ts:97` | source-verified |
+| Evidence class | source-verified | — | — |

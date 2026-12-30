@@ -1,59 +1,75 @@
-# Stage 8 — Evidence and settlement
+# 08 — Evidence and settlement
 
-**Verdict: WORKS-WITH-GAP.**
-**Evidence: source-verified; runtime-probed: none** (fixed-seed dispatcher probe skipped).
+**Stage goal:** a fixed-seed year shows fuel state changing decisions and cash,
+or it is cosmetic.
 
-## Design contract (committed-artifact)
+## What the seed-1 dispatcher can show
 
-`lat.md/finance.md#Ledger` / `#Idempotent settlement and observation parity`:
-balances are ledger projections, postings balance, and once-key guards dedupe
-settlement. `lat.md/finance.md` also notes probe recording is gated by
-`assertProbeAuthorized` and "no probe has been run". `lat.md/simulation.md#Determinism`
-makes seeded draws byte-replayable.
+Full-day evidence through the public tool surface (probes 01–06, all seed 1):
 
-## What works — observable, deterministic, deduped
+1. **Fuel state changes a decision.** `probe-03`:
+   - 0 L → `activate_work_order` = `FUEL_EMPTY` → refuel 100 L → `activate` = `OK`.
+   - 6 L → `activate_work_order` = `FUEL_RESERVE_INSUFFICIENT`
+     (`requiredL: 15.54`).
+   - 25 L → order runs, clamps to 5 L, pauses `"machine refuel — tank dry"`.
+   - `probe-06`: the dry tick emits `FUEL_RESERVE_LOW` (`v6.fuel.lowReserveCount: 1`,
+     `notices` entry with `enablingTool: refuel`), refuel restores usable fuel
+     and re-activation succeeds.
+2. **Fuel state changes cash and the books.** `probe-04`:
+   - cash −40500 for a 300 L yard order,
+   - inventory +40500 on arrival, `fuel_expense` +12000 when 100 L is drawn
+     into the tractor,
+   - the subsequent 77.66 L burn posts only 422 c of wear (no second fuel debit).
+   `probe-06`: cash moved only by the 500 c wear while a 100 L draw reclassed
+   12000 c from inventory.
+3. **The reserve is consumed by all three decision paths** — burn clamp, tick
+   pause, and activation/pre-flight refusal (see 04/05).
+4. **Delivery timing is deterministic and observable** — `dueDay = day + 1`,
+   `FUEL_DELIVERED` notice, lot `valueCents = amountCents` (`probe-02`).
 
-- Every fact in the persona's chain is exposed without hidden state:
-  `get_machinery_status` (`registry/machinery.ts:638` + fuel fields :727–747),
-  `get_inventory` (`registry/observe.ts:421`), `buildObservation.fuel`
-  (`observe.ts:266–302`), `get_work_orders` / `get_work_order_resume`
-  (`registry/scheduler.ts:1176`, `registry/observe.ts:450`),
-  `get_financial_report(category='fuel'|'fuel_expense')`
-  (`registry/observe.ts#financialReportTool`, :194–303), and the
-  `FUEL_RESERVE_LOW` / `FUEL_EMPTY` / `FUEL_DELIVERED` notices
-  (`machinery-system.ts:2320–2340`, :1193–1203;
-  `scheduler/index.ts:1064–1068`).
-- Determinism: tank arithmetic is hundredth-litre/integer-cent rounded
-  (`machinery.ts#fuelBurnAgainstReserve:1506`, `#fuelConsumptionPosting:1360–1367`);
-  all draws are on named streams (`lat.md/simulation.md#Determinism`). The same
-  seed reproduces the farm byte for byte (README).
-- Once-only guards exist where settlement is keyed:
-  `engine/fuel-pricing.ts#postFuelTankLeakCostOnce` (:262–308) uses
-  `hasLedgerOnceKey`/`postOnceKeyedLedgerEntry` (`engine/ledger.ts`) with a
-  tank/year/day key; `deliverDueFuel` (`machinery-system.ts:1149–1155`) skips
-  a delivery whose `inventoryLotId` already exists.
+## Year-scale evidence: not available in this pass
 
-## What is broken or missing for the agent
+- A full 365-day live dispatcher year was not run (≈10 s+ per simulated day; a
+  full year is >1 h in this container, as the task brief notes).
+- The committed seed-1 reference artifact
+  `docs/reference/scripted-year-baseline.json` was inspected by `probe-06`:
+  three attempts (`seeds 1,2,3`), each with only
+  `{seed, outcome, openingNavCents, terminalNavCents, profitCents, profitable,
+  harvestedCropLots, finalHash}` — **no fuel fields at all** (`fuelMentions: 0`).
+- No other committed reference artifact names fuel or diesel
+  (`docs/reference/` contains the scripted-year baseline and a wheat 730-day
+  baseline; grep for `fuel` returns nothing).
+- Therefore the following remain **unverified at year scale**:
+  - total annual fuel spend and its share of operating cost,
+  - whether bulk buying stays optimal across a year of shocks (the diesel quote
+    path reads active fuel supply shocks and the macro coupling —
+    `dieselQuoteCentsPerL`, `machinery.ts:1499` — so price moves are source-real,
+    but no year probe exists),
+  - whether the reserve gate ever blocks a season-critical pass in practice.
 
-- **No tank-to-ledger reconciliation evidence.** There is no committed probe that
-  asserts the identity `(opening tank + refuels − applied burn = closing tank)` and
-  `('fuel' + 'fuel_expense' debits = burned litres × one delivered price)` for one
-  machine over a fixed-seed week. The H1 double posting is deterministic and
-  individually balanced, so it passes every existing hash/parity check and is
-  invisible in a NAV-only year-end aggregate. This is an **evidence gap**, not a
-  claim that a probe was run: the fixed-seed dispatcher probe described in the
-  prompt was **not re-probed** in this audit (operator constraint), so runtime
-  behaviour rests on the prior report as a historical lead only.
-- The ledger legs are split across two expense accounts (`fuel`, `fuel_expense`),
-  so a report filtered to one account understates fuel cost; the agent must sum
-  both manually, and no tool publishes the sum.
-- Prior report's stage 8 claimed the chain "is auditable" via those tools; that
-  remains true for individual facts, but no artifact proves the *settlement
-  identity*, which is the lens of this audit.
+## What is cosmetic vs real (verdict on the lens)
 
-## Fix (summary; full fix in findings-and-fixes.md)
+- **Real**: burn draws the physical tank (`probe-03`), the reserve floor gates
+  activation and pauses work (`probe-03`), delivery prices and posts to the
+  ledger (`probe-02`, `probe-04`), and bulk tiers change what is paid
+  (`probe-05`). None of the fuel mechanics is display-only.
+- **Cosmetic / dead**:
+  - the tillage `fuelMultiplier` on on-board tank machines (F4),
+  - the `fuel` expense account on the standard tank path (always 0, F3),
+  - any "burn forecast" the agent might hope for (F5 — it does not exist).
 
-After H1 is fixed, add a fixed-seed dispatcher probe (operator-authorized) that
-replays `createRun({seed:'1'}) → createSession → invokeTool(refuel/end_phase)`
-and asserts the two identities above, failing on any `inventory` credit without a
-matching debit. Publish the reconciled fuel cost as a single observation field.
+## Year-scale evidence gaps to close
+
+If a full year is possible, the minimal evidence still missing is: a 365-day
+seed-1 run that records the `fuel_expense` total, the count of
+`FUEL_RESERVE_LOW` / `FUEL_EMPTY` / `FUEL_RESERVE_INSUFFICIENT` refusals, the
+number of pump vs yard litres, and the number of dry-tank work-order pauses.
+
+## Evidence
+
+- `probes/probe-06-settlement-evidence.seed1.out` (`referenceArtifact` block:
+  `attemptKeys`, `fuelMentions: 0`).
+- `probes/probe-03-burn-reserve-gating.seed1.out`,
+  `probes/probe-04-cost-posting.seed1.out`,
+  `probes/probe-05-economy.seed1.out`.
+- `docs/reference/scripted-year-baseline.json`.

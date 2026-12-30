@@ -1,26 +1,83 @@
 # Stage 4 — Dormant pruning and annual work
 
-**Result: fully functional.** Evidence: **source-verified** (no runtime probe). Persona: seed `1`, ruleset `realism_v1`, canonical opening, 365-day horizon (declared only).
+## Scope
 
-## Complete trace
+Verify `pruneBlock` enforces the dormant window 340–60 and the once-per-season
+`lastPruneSeasonStartYear` guard, charges `acres × pruneCostCentsPerAcre`
+through `applyBlockWork`, and that an unpruned block actually suffers the
+`perennialBlockFactor × 0.85` penalty at harvest rather than only emitting a
+notice.
 
-- **Public tool / action / schema.** `prune_perennial_block`, order 146.7, domain `field_work`, phase `M/A/E` (`tools/registry/perennial-blocks.ts:240–295`). Closed schema `fieldId`/`field_id` + `dry_run`; `REQUIRED_TOOL_ARGS.prune_perennial_block = [['fieldId','field_id']]` (registry.ts:594). Owner-hour gate 2 h (31–33).
-- **Registration / availability.** Single entry, no state prerequisite beyond the handler checks; `careWindowData(state, fieldId, 'prune')` (109–134) echoes `{startDay:340, endDay:60}`, `windowOpen`, `nextOpenDay` on success and refusal.
-- **Handler → engine.** `pruneBlock` (`perennial-blocks.ts:512–563`): unknown field/block/profile → `UNKNOWN_FIELD`/`NO_PERENNIAL_BLOCK`/`UNKNOWN_PRODUCT`; `inWindow(clock.day, 340, 60)` with wrap-around (354–357, 524–526); once-per-season guard via `careSeasonStartYear` (366–374) and `lastPruneSeasonStartYear(block, profile)` (377–395, 533–535), persisted as `lastPruneSeasonStartYear` so a day-355 prune and a day-10 prune are the same care season; cash ≥ `max(1, round(acres × 12_000))` (536–542); success patches `{lastPruneYearIndex, lastPruneDay, lastPruneSeasonStartYear}` and clears a persisted frost-injury stamp (545–562), then `applyBlockWork` posts one `labor` debit / `cash` credit (612–645).
-- **Unpruned penalty is effective.** `perennialBlockFactor` computes `pruneSeason` with the same `careSeasonStartYear` and multiplies `factor *= 0.85` when the last paid prune season does not match (1477–1483). `harvestBlock` consumes that factor in quantity and grade (1004–1024), so an unpruned block suffers a real production haircut, not only a notice. Clearing frost injury on paid prune restores bearing (`perennial-blocks.ts:543–559`, `perennialBlockFactor` 1490–1493).
-- **Persistence / invariants.** `lastPruneSeasonStartYear` is a declared seam (field-state module augmentation 62–70), survives the year boundary, and is read by `perennialBlockView.nextTool` (1582–1595) and `perennialBlockAlerts` (1678–1701).
-- **Observation.** Alert `perennial:prune:<fieldId>` with severity `late > 30 ? high : medium`, `expectedWindow {340,60}`, `nextOpenDay`/`nextOpenYearIndex`, `enablingTool: 'prune_perennial_block'` (1691–1700); wired into `buildObservation` via `observe-views.ts:5049`.
+## Design intent (docs)
+
+`lat.md/crops.md` L146–148: `pruneBlock` is windowed, annual and paid;
+`perennialBlockFactor` applies pruning effects to quality. Strawberry dormant
+window is 340–60 (wrap).
+
+## Trace
+
+- **Tool surface:** `prune_perennial_block` (order 146.7, phase `M/A/E`,
+  domain `field_work`), registry `perennial-blocks.ts` L242–297.
+- **Availability / schema:** no predicate; closed schema requires
+  `fieldId`/`field_id`; `dry_run` accepted (registry L261–291).
+- **Handler → engine:** calls `pruneBlock(state, fieldId, state.clock)`
+  (`engine/perennial-blocks.ts` L511–563).
+- **Window:** `inWindow(clock.day, profile.dormantStartDay,
+  profile.dormantEndDay)` → wrap-around `day >= 340 || day <= 60` for
+  strawberry (L354–356, L521–523). Outside → `PRECONDITION_FAILED`, with
+  `careWindowData` disclosure (registry L150–192).
+- **Once-per-season guard:** `careSeasonStartYear(day, 340, 60, yearIndex)`
+  returns `yearIndex` for days 340–365 and `yearIndex − 1` for days 1–60;
+  `lastPruneSeasonStartYear` (legacy-fallback to `lastPruneYearIndex`/`Day`)
+  is compared and a repeat in the same dormant season returns
+  `PRECONDITION_FAILED` (L365–394, L524–536).
+- **Cost:** `costCents = max(1, round(acres × pruneCostCentsPerAcre))`
+  (strawberry 12,000¢/acre → 480,000¢ on 40 acres, L537–540);
+  `INSUFFICIENT_FUNDS` if cash < cost.
+- **Posting / state:** `applyBlockWork` (L611–645) sets
+  `lastPruneYearIndex`, `lastPruneDay`, `lastPruneSeasonStartYear` and clears
+  `frostInjuryPct` (a priced recovery); debits `labor`, credits `cash` once.
+- **Effective penalty:** `perennialBlockFactor` computes
+  `pruneSeason = careSeasonStartYear(day, 340, 60, yearIndex)`; if
+  `lastPruneSeasonStartYear(block, profile) !== pruneSeason`, multiplies the
+  factor by 0.85 (L1476–1483). `harvestBlock` uses that factor for grade and
+  quantity (L1003, L1017–1043).
+- **Scheduler / Night:** pruning is a synchronous paid action (no work order);
+  owner hours are charged via `perennialCapacityGate`/`chargePerennialHours`
+  (registry L44–113). `winterInjuryStampedField` is the separate Night caller
+  (`agronomy.ts` L1402), and a paid prune clears the injury stamp.
+- **Persisted state / invariants:** persisted on `PerennialBlockState`;
+  block validated in `invariants-extra.ts` L582–598.
+- **Alert / observation:** `perennial:prune:<fieldId>` alert with
+  `enablingTool: 'prune_perennial_block'`, severity high if `late > 30`
+  (L1905–1925). `perennialBlockView` reports `pruneDue`, `pruneWindowOpen`,
+  `pruneNextOpenDay`, `nextTool` (L1680–1730).
 
 ## Evidence matrix
 
-| Gate | Verdict | Source evidence |
+| Claim | Source | Evidence |
 |---|---|---|
-| Exposed | ✓ | Single registration, correct phase/domain, closed schema with required field alias. |
-| Reachable | ✓ | Only an established block, in-window day, cash and 2 owner hours; no hidden state. |
-| Executed | ✓ | `pruneBlock` → `applyBlockWork`; dispatcher validates aliases before invoke. |
-| Effective | ✓ | ×0.85 unpruned penalty reaches harvested quantity and grade; frost recovery is paid. |
-| Observable / recoverable | ✓ | Specific codes + care-window disclosure + actionable alert with next tool. |
-| Settled / durable | ✓ | One balanced posting; season identity persists across New Year. |
-| Repeatable / economical | ✓ | Once per care season; next season reopens with `nextOpenDay`. |
+| Prune tool registered once, phase M/A/E | registry L244 | source-verified |
+| Dormant wrap window 340–60 enforced | `perennial-blocks.ts` L521–523; `inWindow` L354–356 | source-verified |
+| Once-per-season guard survives year boundary | L365–394, L524–536 | source-verified |
+| Cost `acres × 12,000¢` via `applyBlockWork` | L537–540, L611–645 | source-verified |
+| Ledger posts `labor`/`cash` once | L620–642 | source-verified |
+| Unpruned ×0.85 reaches harvest | L1476–1483, L1003 | source-verified |
+| Frost injury recovery on paid prune | L541–558 | source-verified |
+| Alert id + enabling tool | L1905–1925 | source-verified |
 
-**Guard-path evidence.** Out-of-window call returns `PRECONDITION_FAILED` without a ledger posting; repeated call in the same care season returns `PRECONDITION_FAILED`; insufficient cash returns `INSUFFICIENT_FUNDS`; over-cap returns `OWNER_HOURS_EXCEEDED` with `end_day` guidance. None mints a lot or cash.
+## Gate checklist
+
+- Exposed: PASS.
+- Reachable: PASS in-window; out-of-window gives specific `PRECONDITION_FAILED`.
+- Executed: PASS — persists prune stamp and ledger post.
+- Effective: PASS — unpruned block lowers quality factor/grade at harvest.
+- Observable: PASS — alert + view fields.
+- Failure modes: repeated/out-of-window prune rejected without mutation.
+
+## Outcome
+
+**Functional** for pruning. No dedicated finding; F-04 (skipped thinning) is
+the parallel care gap for thinning. Evidence class: `source-verified`. Runtime:
+not re-probed.
+

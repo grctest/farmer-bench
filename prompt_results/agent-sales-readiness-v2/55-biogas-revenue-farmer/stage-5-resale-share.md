@@ -1,47 +1,41 @@
-# Stage 5 - Resale share
+# Stage 5 — Resale share
 
-Is `DIVERSIFIED_RESALE_SHARE` applied to digester disposal in a real sale?
+Question: is `DIVERSIFIED_RESALE_SHARE` applied to digester disposal in a real
+sale?
 
-## Design intent
+## Source trace (`source-verified`)
 
-- `lat.md/enterprise-economics.md#Energy lifecycle` - retirement books each asset's decommission liability once and discharges it once; disposal proceeds price the structure's already condition-adjusted resale once. A pledged asset cannot be sold before lien release (`lat.md/finance.md#Lender covenants and collateral`).
+- `DIVERSIFIED_RESALE_SHARE = 0.6` (`src/farmbench/engine/diversified-enterprises.ts`,
+  line 295).
+- `buildDigester` writes the structure with
+  `resaleValueCents: Math.round(capitalCents * DIVERSIFIED_RESALE_SHARE)` (line
+  1441) — 1,200,000 for the 2,000,000 digester.
+- Disposal proceeds come from `diversifiedDisposalProceedsCents` (line 497),
+  which reads the structure's `resaleValueCents` once (no second haircut).
+- `sell_structure` (`src/farmbench/tools/registry/structures.ts`, line 219)
+  refuses a digester-backed structure through the in-use guard (lines 165–172)
+  with `reason: 'structure backs a digester'` and
+  `enablingTool: 'retire_enterprise'`.
+- `retireDiversifiedEnterprise` (line 1640; tool `retire_enterprise` at
+  `src/farmbench/tools/registry/diversification.ts`, line 701) credits cash with
+  the proceeds, credits `equipment` with the capital basis, books the
+  gain/loss, and pays the 10% decommission liability once behind a
+  `decommission-discharge:` key.
 
-## Live trace
+## Probe (`runtime-probed`, seed 1)
 
-- `DIVERSIFIED_RESALE_SHARE = 0.6` (`src/farmbench/engine/diversified-enterprises.ts:266`), read at `:432` (energy NAV delta), `:808` (energy conversion), `:1092` (`digesterNavDeltaCents`) and `:1233` (digester structure `resaleValueCents`).
-- Tool `retire_enterprise` (`src/farmbench/tools/registry/diversification.ts:641-726`) -> `src/farmbench/engine/diversified-enterprises.ts#retireDiversifiedEnterprise` (`:1407-1548`):
-  - `diversifiedDisposalProceedsCents` (`:468-475`) reads `structure.resaleValueCents`;
-  - decommission payable discharged once per asset (`:1429-1435`, `:1473-1502`);
-  - disposal proceeds posted as debit `cash` / credit `other_income` (`:1451-1472`);
-  - structures, digester records and (for energy) field seams removed together (`:1503-1535`).
-- `src/farmbench/tools/registry/structures.ts#structureInUse` refuses `sell_structure` when a structure backs a digester (`structures.ts:144-150`, reason `structure backs a digester`), so retirement is the only disposal path. This closes the earlier NEW-01 finding.
-
-## Probe (seed 1)
-
-After build (structure resale 1,200,000c) and settlement:
-
-```
-{"tool":"retire_enterprise","args":{"target":"digester"},"ok":true,"code":"OK",
- "cashCents":9982604,
- "data":{"target":"digester","retired":1,"realizedProceedsCents":1200000,
-         "releasedDecommissionLiabilityCents":200000,
-         "decommissionCashPaidCents":200000,"unpaidDecommissionCents":0}}
-```
-
-NAV was unchanged by retirement (22,512,952 before and after): +1,200,000 cash proceeds -1,200,000 structure -200,000 payable +200,000 cash paid nets to zero. The 60% share reached cash.
+| Call | Result |
+|---|---|
+| `build_digester` structure | `resaleValueCents: 1200000` (= 2,000,000 × 0.6) |
+| `sell_structure {structureId: 'DIGESTER-0-1'}` | `PRECONDITION_FAILED` `{"reason":"structure backs a digester","enablingTool":"retire_enterprise"}` |
+| `retire_enterprise {target: 'digester'}` | `OK` `{retired:1, realizedProceedsCents:1200000, releasedDecommissionLiabilityCents:200000, decommissionCashPaidCents:200000, unpaidDecommissionCents:0}` |
+| cash delta on retire | `+1,000,000` (1,200,000 proceeds − 200,000 decommission) |
+| NAV delta on retire | `0` (structure −1,200,000, cash +1,000,000, AP −200,000) |
 
 ## Verdict
 
-**Works** as a real sale: the 60% resale is realised in cash, and the decommission liability is discharged once.
-
-## What is broken or missing
-
-1. **Lien bypass** (BR-02): `retire_enterprise` never calls `lienSaleGuard`, while `sell_structure` (`structures.ts:230`) and every other collateral sale do. `pledge_collateral` accepts a structure id (`src/farmbench/tools/registry/finance-credit.ts:781-893` -> `src/farmbench/engine/lender.ts#resolveCollateralValueCents` `:706-741`), so a pledged digester can be retired and its proceeds taken without a lien release.
-2. **Stranded digestate** (BR-12): retirement leaves digestate inventory behind (probe: lot `DIGESTATE-DIGESTER-0-1-0`, 1 kg, 2c) with no sale path and `apply_digestate` refused until a rebuild.
-
-The condition basis itself is sound: `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight` (`:21-31`) writes through `src/farmbench/engine/machinery.ts#applyStructureConditionWrite` (`:540-552`), so the stored resale stays condition-adjusted and retirement pays it once without a second haircut.
-
-## Fix
-
-- Call `lienSaleGuard(state.programsState?.applications ?? [], asset.id)` for every removed structure before paying proceeds; return `SALE_REQUIRES_LIEN_RELEASE` with `pay_off_lien`/`release_lien`.
-- Clear or convert digestate lots on retirement (or let `apply_digestate` consume remaining lots without a live digester).
+**Works.** `DIVERSIFIED_RESALE_SHARE` is applied on build, the share is the
+actual disposal price, the direct `sell_structure` path is correctly refused and
+points at the right enabling tool, and the decommission liability is discharged
+once. The 40% resale haircut plus the 10% decommission charge is exactly why
+the one-season economics are negative (see stage 8).

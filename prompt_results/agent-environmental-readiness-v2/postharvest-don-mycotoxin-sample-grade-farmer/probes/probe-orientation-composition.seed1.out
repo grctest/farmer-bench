@@ -1,0 +1,137 @@
+{
+  "seed": "1",
+  "readouts": {
+    "hotWetDon": {
+      "salesReadout": {
+        "moisturePct": 22,
+        "grainTemperatureC": null,
+        "wetHoldingHours": 24,
+        "wetHoldingLimitHours": 72,
+        "donRiskPct": 60,
+        "mycotoxinRiskIndex": 60,
+        "sampleGradeSuspected": true,
+        "grade": "US No. 1"
+      },
+      "storageReadout": {
+        "moisturePct": 22,
+        "grainTemperatureC": 30,
+        "grainTemperatureSource": "lot_reading",
+        "wetHoldingHours": 24,
+        "donRiskPct": null,
+        "mycotoxinRiskIndex": 85.33333333333334,
+        "sampleGradeSuspected": true,
+        "status": "wet_holding"
+      },
+      "gateEffectiveGrade": "sample",
+      "rawLotDonRiskPct": 60
+    },
+    "unrecordedTempBorderline": {
+      "salesReadout": {
+        "moisturePct": 19,
+        "grainTemperatureC": null,
+        "wetHoldingHours": 48,
+        "wetHoldingLimitHours": 72,
+        "donRiskPct": null,
+        "mycotoxinRiskIndex": 72,
+        "sampleGradeSuspected": true,
+        "grade": "US No. 1"
+      },
+      "storageReadout": {
+        "moisturePct": 19,
+        "grainTemperatureC": 25,
+        "grainTemperatureSource": "provisional_assumption",
+        "wetHoldingHours": 48,
+        "donRiskPct": null,
+        "mycotoxinRiskIndex": 80,
+        "sampleGradeSuspected": true,
+        "status": "wet_holding"
+      },
+      "gateEffectiveGrade": "sample",
+      "rawLotDonRiskPct": null
+    },
+    "hotUnrecordedReadoutLag": {
+      "salesReadout": {
+        "moisturePct": 18,
+        "grainTemperatureC": null,
+        "wetHoldingHours": 24,
+        "wetHoldingLimitHours": 72,
+        "donRiskPct": null,
+        "mycotoxinRiskIndex": 29,
+        "sampleGradeSuspected": false,
+        "grade": "US No. 1"
+      },
+      "storageReadout": {
+        "moisturePct": 18,
+        "grainTemperatureC": 40,
+        "grainTemperatureSource": "lot_reading",
+        "wetHoldingHours": 24,
+        "donRiskPct": null,
+        "mycotoxinRiskIndex": 64,
+        "sampleGradeSuspected": true,
+        "status": "wet_holding"
+      },
+      "gateEffectiveGrade": "sample",
+      "rawLotDonRiskPct": null
+    },
+    "coolDry": {
+      "salesReadout": {
+        "moisturePct": 12,
+        "grainTemperatureC": null,
+        "wetHoldingHours": 0,
+        "wetHoldingLimitHours": 0,
+        "donRiskPct": null,
+        "mycotoxinRiskIndex": 0,
+        "sampleGradeSuspected": false,
+        "grade": "US No. 1"
+      },
+      "storageReadout": {
+        "moisturePct": 12,
+        "grainTemperatureC": 15,
+        "grainTemperatureSource": "lot_reading",
+        "wetHoldingHours": 0,
+        "donRiskPct": null,
+        "mycotoxinRiskIndex": 0,
+        "sampleGradeSuspected": false,
+        "status": "wet_limit_exceeded"
+      },
+      "gateEffectiveGrade": "US No. 1",
+      "rawLotDonRiskPct": null
+    }
+  },
+  "composition": {
+    "coolingZeroRisk": 0,
+    "moistureMonotonic": [
+      0,
+      28.8,
+      57.6,
+      100
+    ],
+    "temperatureMonotonic": [
+      0,
+      0,
+      57.6,
+      100,
+      100
+    ],
+    "hoursMonotonic": [
+      0,
+      14.4,
+      28.8,
+      57.6,
+      86.4
+    ],
+    "boundedAtExtreme": 100,
+    "zeroBelowSafeMoisture": 0,
+    "donFloorOnCoolDry": 75,
+    "donComposition": {
+      "floor": 80,
+      "neverInflatesClean": 20,
+      "clampsHigh": 100
+    },
+    "profileContext": {
+      "wheatNoContext": 48,
+      "wheatWithCatalogProfile": 53.333333333333336,
+      "aerationEquilibriumCap": 0
+    }
+  }
+}

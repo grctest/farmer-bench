@@ -1,33 +1,58 @@
 # Stage 8 — Winter lay-up and cold start
 
-**Stage verdict: Fully functional**
+**Status: pass (lay-up/off-season/cold exposure are live) with a recovery note.**
+Evidence class: `source-verified`.
 
-Seed/ruleset/opening/horizon: `audit-bulk-tank-2026` / `realism_v1` / `standard` / day 1–365. Runtime not re-probed.
+## Lay-up
 
-## End-to-end trace
+- Provider-visible `lay_up_machine` (`src/farmbench/tools/registry/machinery-logistics.ts:1529`,
+  `domain: 'machinery'`, `phase: 'M/A/E'`) requires an intact `machine_shed`
+  with free floor at `SHED_SQ_FT_PER_IMPLEMENT` (200 sq ft) per machine; returns `NO_COVERED_STORAGE`, `SHED_FAILED`,
+  `SHED_FULL`, `ALREADY_LAID_UP`, `MACHINE_BUSY`, `INSUFFICIENT_FUNDS`, and
+  posts one 8,500¢ `repairs`/`cash` ledger entry on success.
+- It persists `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex = year+1`,
+  `layUpStructureId`, `layUpDay`.
+- The Night pass `applyMachineLayUp` (`src/farmbench/engine/machinery-system.ts:2599`)
+  also lays up idle machines automatically in the freezing season, charging
+  `MACHINE_LAY_UP_COST_CENTS` (8,500¢) once per year and emitting the
+  `MACHINE_LAID_UP` notice.
+- Recovery tools: `unlay_machine` (paid 8,500¢) and
+  `draw_machine_from_layup` (free, clears stamps). Both exist and are
+  provider-visible (`machinery-logistics.ts:1763`, `1896`).
+- An explicit lay-up carries through the year boundary (`layUpThroughYearIndex`)
+  and suppresses cold soak via `layUpProtectionActive`.
 
-| Gate | Evidence class | Exact source / reality |
-|---|---|---|
-| Exposed — lay-up tool | source-verified | `tools/registry/machinery-logistics.ts#lay_up_machine` (1520) is provider-visible with explicit `NO_COVERED_STORAGE` (1571) and `SHED_FAILED` (1578) codes and posts one `MACHINE_LAY_UP_COST_CENTS = 8,500` balanced ledger line (1611–1655). A companion draw/return path is at 1789+. |
-| Reachable — covered shed / cash | source-verified | `machinery-system.ts#coveredShedForNightLayUp` (2427) and `#layUpCoverActive` (2408) require a covered, intact shed with free floor; `lay_up_machine` checks cash before posting. |
-| Executed — lay-up persists across year boundary | source-verified | `engine/machinery-system.ts#applyMachineLayUp` (2442) stamps `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex = yearIndex + 1`, `layUpDay`; `engine/machinery.ts#machineLaidUpForYear` (733) reads `layUpYearIndex`/`layUpThroughYearIndex` so a prior-year lay-up never leaves a phantom work slot. Night pass calls it unconditionally in freezing season (machinery-system.ts:677). |
-| Executed — cold-start risk | source-verified | `engine/machinery.ts#coldStartFailureRisk` (1589) = 0 when not freezing, 0 when winter diesel, `COLD_START_UPSET_PCT = 0.25` when summer diesel/coolant in a freeze (1585); `sprayerWaterFreezeRisk` shares the 0.25 band; `applyMachineColdExposure` stamps `coldStartRiskPct` on the machine and clears it when the freeze ends (2590–2610). |
-| Executed — exposure loss is bounded | source-verified | `engine/machinery.ts#machineColdExposureLossPct` (1615) = `min(8, severity × (4 + risk × 16))`, severity from degrees below 2 °C; `machinery-system.ts#applyMachineColdExposure` (2572) decays by `max(0.1, 1/(1+exposureCount×0.25))` and stops at `exposureCount >= MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` (2643) — 8%/night and 6 nights/year caps both live. Laid-up/covered machines take zero exposure (2622–2628). |
-| Effective — recovery path | source-verified | `applyMachineColdExposure` emits `MACHINE_COLD_EXPOSURE` with `enablingTool: lay_up_machine` (2665–2674); the cold-start risk feeds `machineBreakdownProbability` (machinery.ts:317) and the breakdown/repair recovery (stage 7). A failed restart is therefore a repair/lay-up action, not a notice alone. |
-| Effective — winter ambient does not freeze milk into a silent saleable asset | source-verified | The bulk-tank cooler uses weather `tMaxC` for passive conduction; a warm or failed cooler drives `dairyTankTick` toward 4/9 °C and the sale/collect gates (`milkAndBlock` TEMPERATURE, `milkOutletBlock` DUMPED) refuse a warm load regardless of season. There is no "frozen milk stays saleable" path. |
-| Settled / durable | source-verified | Lay-up 8,500¢ posts once per machine-night with unique notice ids; cold exposure condition writes use `#withRecomputedResale`; invariants at tick.ts:117 and dispatcher.ts:1620. |
+## Cold exposure and cold start
+
+- `applyMachineColdExposure` (`machinery-system.ts:2722`) runs at Night in the
+  freezing season for machines with a fuel tank or `winterExposureEligible` (the
+  tank is stamped `winterExposureEligible: true` at acquisition).
+- `machineColdExposureLossPct` (`machinery.ts:1690`) caps at 8% per night;
+  `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` caps charged nights per
+  machine-year; a covered lay-up takes zero.
+- The tank has no fuel tank, so its risk is `sprayerWaterFreezeRisk(true)` =
+  `COLD_START_UPSET_PCT` 0.25; `coldStartFailureRisk` gives the published 0.25
+  for summer diesel and 0 for winter-grade diesel. The tank's condition loss
+  feeds `machineWorkRateFactor` into cooling.
+- A laid-up tank fails `bulkTankServiceable`, so its bound herd fails closed
+  on collect (`COOLER_UNAVAILABLE`); the tank's own temperature still follows
+  `nextTankTempC` with 0 capacity and winter ambient.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
+| Gate | Result | Evidence |
 |---|---|---|
-| Lay-up charges 8,500¢ and persists across year boundary | source-verified | `machinery-logistics.ts#lay_up_machine`; `machinery-system.ts#applyMachineLayUp`; `machinery.ts#machineLaidUpForYear` |
-| Cold start = 0.25 in a freeze with summer fuel | source-verified | `machinery.ts#coldStartFailureRisk`, `COLD_START_UPSET_PCT` |
-| Exposure capped at 8%/night and 6 nights/year | source-verified | `machinery.ts#machineColdExposureLossPct`, `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`; `machinery-system.ts#applyMachineColdExposure` |
-| Failed restart has actionable recovery | source-verified | `MACHINE_COLD_EXPOSURE` notice + breakdown/repair path |
+| Exposed | Pass | `lay_up_machine`, `unlay_machine`, `draw_machine_from_layup`; 3 explicit refusal codes. |
+| Reachable | Pass | Needs a machine shed with free floor; the opening farm has one. |
+| Executed | Pass | Handler posts and stamps; Night auto-lay-up also runs. |
+| Effective | Pass | Laid-up tanks skip cold soak and are blocked from collection. |
+| Observable | Pass | `get_machinery_status` publishes `laidUp`, `layUpYearIndex`, `layUpDay`; notices emitted. |
+| Recoverable | Pass | Paid unlay + free draw-out + `repair_machine` after cold damage. |
+| Settled | Pass | 8,500¢ posted once per lay-up; cold-exposure writes recompute resale. |
 
-## Findings and notes
+## Note
 
-No open finding in this stage. The prior **BT-COLD-CAP** ("no annual cap on cold-exposure condition loss") is **resolved** in current source by the 6-night cap at `machinery-system.ts:2643` and the 8%/night cap in `machinery.ts#machineColdExposureLossPct`; do not re-report as open. COMMON-08 (silent Night lay-up no-op) is likewise resolved by the provider-visible `lay_up_machine` with explicit codes and a single 8,500¢ posting.
-
-Back to [pack index](README.md).
+- The "failed restart" path is a *cold-exposure condition loss* with a
+  `MACHINE_COLD_EXPOSURE` notice and `coldStartRiskPct` on the machine, not a
+  separate `START_FAILED` event; there is no "failed start" handler to retry.
+  The mitigation is laying up or repairing.

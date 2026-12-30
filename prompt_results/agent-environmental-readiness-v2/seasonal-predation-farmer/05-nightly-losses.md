@@ -1,103 +1,39 @@
-# Stage 5 - Nightly losses
+# 05 — Nightly losses
 
-Predation plus disease mortality settlement by calendar day.
+Stage 5: predation and disease mortality settlement by calendar day.
 
-## What works (source-verified)
+## What exists and works
 
-- Every Night the livestock tick settles fox-raid head loss, disease mortality,
-  parasites, heat and other causes through `settleMortality`, and the herd
-  book value is written down for gross head loss (with births added back before
-  pricing the loss) in `settleHerdBookValue`
-  (`src/farmbench/engine/livestock-tick.ts` at ~978-987, ~1555-1581;
-  `src/farmbench/engine/livestock.ts` at ~352-391, ~577-590). The write-down
-  posts a balanced `losses`/`livestock` ledger entry
-  (`src/farmbench/engine/livestock.ts` at ~671-681).
-- The opt-in predation Night pass now removes **head and value together** for a
-  kill through `removeHeadAndValue`, appends a `death` movement (so the disposal
-  clock sees it), and posts the matching `livestockWriteOffEntries`
-  (`src/farmbench/engine/predation.ts` at ~956-984;
-  `src/farmbench/engine/livestock-value.ts` at ~140-271, ~448-463). This was
-  the main remediation claim and it is real: the write-off is balanced and the
-  herd's `valueCents` is reduced by the same amount.
-- Individual and poultry-batch counts are re-apportioned by
-  `withUpdatedBatchCounts`, and the removed individual is retired `dead`
-  (`src/farmbench/engine/livestock-value.ts` at ~89-133, ~243-250).
-- Injured animals take a 5-point health hit
-  (`src/farmbench/engine/predation.ts` at ~985-990).
-- Dead-stock pressure has a real consequence: `advanceDisposalCompounding`
-  charges undisposed dead stock past its deadline, adds enteric outbreak
-  pressure and records a neighbour complaint
-  (`src/farmbench/engine/livestock-husbandry.ts` at ~1653-1765). The Night-scoped
-  settlement key makes a Night re-run idempotent while the next night can charge
-  again (uncommitted change, ~1685-1690).
-- Carcass attractance feeds predation risk and disease introduction
-  (`src/farmbench/engine/predation.ts` at ~424-431, ~1062-1071).
+- **The Night pass runs every night.** `createLaborSystem` calls `runNightDomainPasses` whenever the completed phase is `night`; it is invoked on both the hired-crew and the owner-only paths (`src/farmbench/engine/labor-system.ts` lines ~550–580 and ~660–675). `runNightDomainPasses` runs `advancePredationNight(next, seed)` (line 571).
+- **Settlement is real, not notice-only.** `advancePredationNight` (`src/farmbench/engine/predation.ts`):
+  - draws `bernoulli(predationRisk...)`; a hit is `injury` with probability `injuryP / killP`, else `kill` (1 head);
+  - on kill: `removeHeadAndValue` (drops head and book value), appends a `death` movement via `appendHerdMovement`, and posts `livestockWriteOffEntries` to the ledger;
+  - on injury: `healthPct -= 5`;
+  - raises a `PREDATION_EVENT` notice.
+  Probe P2 (isolated 365-night loop, seed 1): unguarded → 6 kills, 7 injuries, head 60→54, death movements 6; guarded (electric fence + night penning + 14-day hygiene) → 1 kill, 1 injury, head 60→59.
+- **Carcasses feed the disposal clock.** Kills write `death` movements; `uncollectedCarcassCount` pairs them with `dispose` care tasks. `deadStockDisposalGate` raises a `DEAD_STOCK_OVERDUE` notice with `enablingTool: manage_predation`, and `chooseDisposalMethod` records the task and charges the method fee.
+- **Predation and disease settle independently.** Disease runs in `advanceHerdDisease` inside `advanceHerdForTick`; active disease adds health penalty and within-herd mortality, and `predationIntroductionMultiplier` raises its introduction hazard (see 03-introductions). The `livestock_disease` event adds confined outbreak mortality.
+- **Herd attrition notice.** The livestock tick raises `HERD_ATTRITION` with a `predation X, heat Y, parasites Z` breakdown from `predationLossCents`/`realizedLossCents` (`src/farmbench/engine/livestock-tick.ts` ~line 952).
 
-## What is broken or missing for an AI agent
+## What is broken or missing
 
-- **Event cap permanently disables predation (High, `PF-2`).**
-  `MAX_PREDATION_EVENTS` is 24 (`src/farmbench/engine/predation.ts` at ~118).
-  `advancePredationNight` skips the herd outright once
-  `current.events.length >= MAX_PREDATION_EVENTS` (~910-912). Events are only
-  ever appended (~954); no tool action clears them
-  (`src/farmbench/tools/registry/predation.ts` at ~42-167), and the invariant
-  only rejects more than 24 (`src/farmbench/engine/state/invariants-livestock.ts`
-  at ~401). A head-independent risk is rolled even for an empty herd, which can
-  log `injury`/`stress` events and burn the cap before restock
-  (`src/farmbench/engine/predation.ts` at ~938-950). After the cap the herd is
-  immune forever, while `predationRiskView` still reports live risk.
-- **Realized loss is still not structured, and the notice lags (Medium,
-  `PF-3`, prior H1).** `HerdObservation` carries `predationRiskBand`,
-  `predationProtectionPct`, `predationRecoverySteps`, `daysToPeak` and
-  `historicalEvents` but no loss field
-  (`src/farmbench/engine/observe.ts` at ~1402-1446). The tick computes
-  `predationLossCents` and `realizedLossCents` into a notice only
-  (`src/farmbench/engine/livestock-tick.ts` at ~879-892, ~950-964) and persists
-  them as undeclared herd fields (`~149-150`, `~1784-1785`) that no other module
-  reads (grep). `recordedKillHead` matches events by `completedClock` day
-  (`~880-889`), but `advancePredationNight` stamps events with `state.clock`,
-  the post-advance morning (`src/farmbench/engine/predation.ts` at ~890,
-  ~941-951), so the notice reports the previous night's kill, never the night it
-  accompanies. Fixing the clock (`PF-5`) would make the day match fail
-  entirely, so attribution must come from the settlement itself.
-- **Disposal compounding clocks off the newest death (Medium, `PF-11`).**
-  `staleDisposalClock` takes `Math.max(...outstandingOrdinals)` and measures
-  lateness from it (`src/farmbench/engine/livestock-husbandry.ts` at
-  ~1561-1577). A fresh death can push the herd back inside the deadline and stop
-  the charge on an old carcass. Also `enableDisposalCompounding` is declared
-  (`~48`; `src/farmbench/engine/state/invariants-extra.ts` at ~2738-2741) but is
-  never written or read, and `disposalCompoundingNight` always calls the
-  advance (`src/farmbench/engine/finance/lifecycle-night.ts` at ~41-47),
-  contradicting `lat.md/livestock-systems.md` ("gated by the
-  enableDisposalCompounding run flag").
-- **Kill/injury are not distinguished in the persisted loss (Low, `PF-14`,
-  prior L2).** Events carry `kind` and `head`
-  (`src/farmbench/engine/state/herd-state.ts` at ~380-387), but the movement
-  note is only `predation:<predator>` and the write-off is head-proportional;
-  no animal ids are attached even though an individual was retired
-  (`src/farmbench/engine/predation.ts` at ~956-975).
-- **Injuries have no treatable state (Low, `PF-17`).** The recovery path
-  advertises `manage_livestock action=treat` for injuries
-  (`src/farmbench/engine/predation.ts` at ~603-614), but an injury only lowers
-  health; nothing records a case for treatment to resolve.
-- **Movement cap is a dead duplicate (Low, `PF-19`).**
-  `MOVEMENT_RECORD_CAP = 256` in `src/farmbench/engine/livestock-cohorts.ts` at
-  ~64-71 has no callers; `lat.md/nutrient-herd-detail.md` itself calls it a
-  legacy constant, and the live cap is `HERD_MOVEMENT_CAP` in
-  `src/farmbench/engine/livestock-movements.ts`.
+1. **The 24-event history cap freezes predation permanently.** `advancePredationNight` skips the roll once `herd.predation.events.length >= MAX_PREDATION_EVENTS` (24) (`src/farmbench/engine/predation.ts` line ~925). Events are never trimmed or aged out.
+   - Probe P7 (seed 1, 3 years): year 0 = 13 events / 6 kills; year 1 = 24 events / 11 kills; year 2 = **no new events**, head frozen at 49. A long-lived herd becomes permanently immune.
+   - **Fix:** retain only the latest `MAX_PREDATION_EVENTS` records (shift/slice) while still rolling risk, or cap only the retained history and feed the 24-event invariant the trimmed array.
 
-## Fix
+2. **The kill is always exactly 1 head regardless of herd size.** `const head = kill ? 1 : 0;` (`predation.ts` ~line 947). Nightly risk is per-herd, not per-head: a 60-head flock and a 1,000-head flock face the same probability and lose the same 1 head.
+   - **Fix:** scale head lost with herd size (or publish that the seam is a per-herd categorical risk), and read herd size when computing expected impact. At minimum document it so the model does not scale the flock expecting proportional risk.
 
-Keep the event cap as retention rather than a switch (append then
-`slice(-MAX_PREDATION_EVENTS)`, or prune before the draw), skip empty herds, and
-add a bounded clear action. Source the realized-loss projection from
-`removeHeadAndValue`/`settleMortality` settlement and publish it in
-`HerdObservation`. Measure disposal lateness from the oldest outstanding death
-and either read the compounding flag or delete it and the doc claim. Attach
-kill/injury kind and animal ids to the movement. Retire the unused movement-cap
-constant.
+3. **The night draw is evaluated on the next morning's clock.** Because `runTick` advances the clock before running systems and `advancePredationNight` reads `state.clock` (not `completedClock`), a kill recorded on the night→morning tick is stamped with the *new* day. This is the same one-day/phase offset that breaks the observed risk prediction (see 02-seasonal-risk).
+   - **Fix:** pass the night `completedClock` into `advancePredationNight` explicitly (or take the day from `completedClock`) so event day and draw coordinate match the night being simulated.
 
-## Verdict
+4. **`predationLossCents` / `realizedLossCents` are not surfaced in observation.** They live on `HerdState` but no observation/`get_herd_status` field exposes them; the only place an agent sees attribution is inside the `HERD_ATTRITION` notice message. The alert mapping also points `HERD_ATTRITION` at `manage_livestock` (`src/farmbench/engine/observe-alerts.ts` line ~5698), not `manage_predation`.
+   - **Fix:** publish `lastNightPredationLossCents`, `realizedLossCents` and the attributed event rows in the herd observation block and `get_herd_status`, and map `HERD_ATTRITION` to `manage_predation` when predation is the driver.
 
-**Losses are real and now settle value and ledger together, but the attribution
-surface and several clocks are wrong.**
+5. **`predationRisk` only drinks `herd.predation.events`, never expiring old events for alert text.** `predationAlerts` slices the last 3 events and keeps reporting kills/injuries indefinitely; a kill from day 10 still emits a high-severity alert on day 365.
+   - **Fix:** age-bind event alerts (e.g. only emit for events within the last N days) alongside the day fields already stored on each event.
+
+## Evidence
+
+- `source-verified`: `advancePredationNight`, `runNightDomainPasses`, `removeHeadAndValue`, `appendHerdMovement`, `deadStockDisposalGate`, `predationAlerts`, `livestock-tick.ts` `HERD_ATTRITION`.
+- `runtime-probed`: P2 (year kill/injury settlement vs guarded), P7 (24-event cap freezes year 3), P5b (night pass runs on the night→morning tick and stamps the next day).

@@ -1,36 +1,77 @@
 # Stage 8 — Observation and the enabling tool
 
-**Result: fully functional** (seed-shortage disclosure lives in `get_input_market`
-and plant-order rejection codes; core `buildObservation` carries `pendingInputs`).
-Gates: **E/R/X/F/O/S/P pass.**
+## Scope
+
+Verify `buildObservation` and `availableToolsForState` disclose on-order and in-inventory
+seed, lead time, crop identity, and the next enabling tool (plant order); verify
+`REFUGE_ENABLING_TOOL`-style gates require the seed lot before planting.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| `buildObservation` publishes `pendingInputs` as scheduled `input_delivery` items with `productId`, `quantity`, `dueDay`, `dueYearIndex`, sorted by due date | `engine/observe.ts#buildObservation` (4054–4070); `engine/observe-views.ts#buildObservationViews` pendingInputs projection (4537–4555) | source-verified |
-| A compact/logistics view counts pending `input_order`/`fuel_delivery` items — legacy keys; the authoritative Observation uses the `input_delivery` projection above | `engine/observe.ts` (341–344) | source-verified |
-| `get_input_market` exposes `inputOrdersInTransitCents`, `scheduledInputOrders` and `SEED_INVENTORY_SHORTAGE` alerts with `workOrderId`, `productId`, required/available quantities and `enablingTool: order_input` | `engine/input-market.ts#inputMarketObservation` (1574–1621); `tools/registry/market-input-read.ts#inputMarketExtras` (33–43); `tools/registry/markets.ts` (2077) | source-verified |
-| Published refuge terms (`requiredRefugePct = 20`, `enablingTool = order_input`) are disclosed by the same read path | `input-market.ts#REFUGE_ENABLING_TOOL` (1159), `#REQUIRED_REFUGE_PCT` (1158); `market-input-read.ts` | source-verified |
-| Lead time/Eta are disclosed by `scheduledInputEta`/`inputMarketQuote` using `inputDeliveryEtaTick` | `tools/registry/market-input-quote.ts#scheduledInputEta`, `#inputMarketQuote`; `lat.md/marketing-channels.md#Input market quote derivation#Scheduled input ETA` | source-verified |
-| Plant-order gate returns `INSUFFICIENT_INVENTORY` with `enablingTool: order_input`, and scheduler emits `SEED_INVENTORY_SHORTFALL` with the same enabling tool | `input-market.ts#requireSeedInventoryForPlantOrder` (1458–1470); `engine/scheduler/index.ts` (1465–1475) | source-verified |
-| `availableToolsForState` applies phase, `available`, prerequisite, external-labor and livestock gates; it does not hide `order_input` or plant tools once their phase/domain gates pass | `tools/registry.ts#availableToolsForState` (1054–1088) | source-verified |
-| Enabling-tool hints are validated against the live registry so a text-only agent never follows a phantom id | `engine/enabling-tool-integrity.ts#validateRegisteredToolReference`; `tools.md#Tool contracts and perception` | source-verified |
+| `availableToolsForState` exposes `order_input` | PASS | no `available` predicate; permissive in every phase the tool admits (`M/A/E`) |
+| `availableToolsForState` exposes `plant_field` | PASS | `src/farmbench/tools/registry/field-work.ts:255`; no seed predicate, so the plant tool is listed and then the handler gates on seed |
+| Seed gate before planting | PASS | `registry-work-order-planting.ts` calls `requireSeedInventoryForPlantOrder` (line 1676 / 2241); shortfall → `INSUFFICIENT_INVENTORY` + `enablingTool: 'order_input'` |
+| Queued-order recheck | PASS | scheduler `SEED_INVENTORY_SHORTFALL` + `enablingTool: order_input` |
+| On-order seed disclosed in Observation | **FAIL** | `buildObservation` (`observe.ts:5509`) `pendingInputs` only counts `input_order` / `fuel_delivery` (`observe.ts:467`), not `input_delivery`; no seed-order delivery, ETA or `inputOrdersInTransitCents` field reaches the main Observation |
+| Seed-shortage alerts in Observation | **FAIL** | `seedShortageAlerts` exist only in `inputMarketObservation` via `get_input_market` (`market-input-read.ts`) and are not merged into `buildObservation` |
+| In-inventory seed disclosed | PARTIAL | `get_inventory` / `get_input_market` show seed lots; the main Observation does not specifically surface seed lots/quantities |
+| Lead time in order response | PASS | `order_input` returns `dueDay`, `dueYearIndex`, `etaTick`; `delivery` text warns not to plant before |
+| Crop identity on lot | PARTIAL | productId carries the crop (e.g. `seed-cut_flowers`), visible via inventory read, but no explicit crop identity field |
+| Enabling tool naming | PARTIAL | `inputMarketObservation` uses `REFUGE_ENABLING_TOOL` ('order_input') for seed shortage — correct value, misleading constant |
+| Next enabling tool after shortage | PASS | `INSUFFICIENT_INVENTORY` payload has `enablingTool: 'order_input'` |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and schema.** `get_observation`, `get_input_market`, `get_fields`, `get_inventory`, `get_work_orders`, `get_seed_population_guide`; plant tool `create_planting_work_order`.
-- **Registration and availability.** Reads are phase `*` in `observe`/`observability`/`markets` groups; `get_input_market` is the `markets` read entry that spreads `inputMarketExtras`.
-- **Handler → engine mutation.** Reads project state without mutation. The enabling chain is: shortage alert / rejection code → `order_input` → delivery → plant order → `activate_work_order` if queued.
-- **Scheduler/Night caller.** Observation is rebuilt per provider round; scheduler emits the shortage code at dispatch when seed is missing.
-- **Persisted state and invariants.** `state.scheduled`, `state.inventory`, `state.workOrders[].effectData`, `state.notices`; enabling-tool names validated against registry.
-- **Observation/alert.** On-order seed with due day in `pendingInputs`; in-transit cash and shortage alerts in `get_input_market`; lead time in quote ETA; crop identity in alert `productId` (`seed-<cropId>`).
-- **Ledger/NAV settlement.** No settlement in observation; advisory labels (`settlementInput: false`) keep it distinct from posting values (`tools.md#Observations`).
-- **Exact source symbols.** As in the evidence matrix.
+1. `src/farmbench/tools/registry.ts#availableToolsForState` (line 1092) filters
+   `toolsForPhase(phase)` by `isAgentAdmitted`, optional `available` predicate, optional
+   `prerequisite` domain, and livestock/contractor special cases. `order_input` and
+   `plant_field` have no seed condition.
+2. `plant_field` → `createPlantingWorkOrder` → `requireSeedInventoryForPlantOrder`
+   → `INSUFFICIENT_INVENTORY` with `enablingTool: 'order_input'`.
+3. `get_input_market` handler (`src/farmbench/tools/registry/markets.ts:2530`) spreads
+   `inputMarketExtras(state)` → `inputMarketObservation` → `inputOrdersInTransitCents`,
+   `scheduledInputOrders`, `seedShortageAlerts` (one per active plant order).
+4. `src/farmbench/engine/observe.ts#buildObservation` builds pending inputs only from
+   `kind: 'input_order' | 'fuel_delivery'` — seed deliveries (`input_delivery`) are omitted.
+5. Notices on the order/plant path (`SEED_INVENTORY_SHORTAGE`, `INPUT_ETA_REVISED`,
+   `INPUT_DELIVERY_LATE`) persist on `state.notices` and are surfaced through the generic
+   notices channel, but not as a seed-specific observation slice.
 
-## Note
+## Findings
 
-The seed-shortage/identity/lead-time disclosure is concentrated in the
-dedicated `get_input_market` tool rather than in the compact core observation,
-but it is provider-visible and every alert names `order_input`, so the seed
-order → plant enabling loop is discoverable and recoverable.
+- **FLW-06 (Medium)** — the main Observation does not disclose seed deliveries in transit,
+  their ETA, or `seedShortageAlerts`; the agent only sees them if it calls
+  `get_input_market`. A seed order can be paid for and the planting prerequisite is enforced
+  at the handler, but the primary read never tells the agent that it is waiting on seed.
+- **FLW-15 (Low)** — seed shortfall alerts use the `REFUGE_ENABLING_TOOL` constant
+  (`'order_input'`) for a dedicated seed-shortage alert; use a seed-specific name.
+
+## Fixes
+
+- In `src/farmbench/engine/observe.ts#buildObservation` (context around line 467 and the
+  returned object): add an `inputMarket` slice (or extend `pendingInputs`) built from
+  `inputMarketObservation(state)` so `inputOrdersInTransitCents`, `scheduledInputOrders`
+  and `seedShortageAlerts` appear in every Observation, and add a per-crop seed inventory
+  summary (productId → quantity, unit).
+- Add a `SEED_ENABLING_TOOL = 'order_input'` constant in
+  `src/farmbench/engine/input-market.ts` and use it in `inputMarketObservation`.
+- In `src/farmbench/tools/registry.ts#availableToolsForState`, when a plant work order is
+  active and short seed, keep `plant_field` visible but surface `seedShortageAlerts` in the
+  tool listing (or document the ordering prerequisite explicitly).
+
+## Regression scenarios
+
+- Positive: after ordering 45,000 `seed-cut_flowers` and advancing a day, an Observation
+  shows the in-transit/late status until delivery and a seed-shortage alert resolves when
+  the lot lands.
+- Negative: with an active `cut_flowers` plant order and no seed, the observation must name
+  `SEED_INVENTORY_SHORTAGE` and `enablingTool: order_input` rather than silently omitting
+  the dependency.
+
+## Status
+
+- Evidence class: **source-verified**
+- Runtime probe: not performed
+- Outcome: **Partially functional** (gate works; main Observation does not disclose it)

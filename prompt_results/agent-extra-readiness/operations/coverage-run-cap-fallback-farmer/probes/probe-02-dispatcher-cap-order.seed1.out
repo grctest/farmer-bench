@@ -1,0 +1,53 @@
+{
+  "orientation": {
+    "fieldZones": [
+      {
+        "id": "Z-01",
+        "acres": 20
+      },
+      {
+        "id": "Z-02",
+        "acres": 20
+      }
+    ],
+    "coverageKeysInField": [],
+    "workOrdersBefore": 0
+  },
+  "booking": {
+    "code": "OK",
+    "id": "WO-001",
+    "coverage": {
+      "cellM": 1,
+      "doneRuns": [],
+      "doneAcres": 0
+    },
+    "zones": [
+      {
+        "id": "Z-01",
+        "acres": 20
+      },
+      {
+        "id": "Z-02",
+        "acres": 20
+      }
+    ]
+  },
+  "activation": "OK",
+  "final": {
+    "status": "complete",
+    "progressPct": 100,
+    "doneAcres": 40,
+    "doneRuns": 2,
+    "maskDetail": "cell-cap",
+    "committedZones": [
+      "Z-01",
+      "Z-02"
+    ],
+    "capNoticeCount": 2,
+    "capNoticeMessages": [
+      "[work-orders] mask cap exceeded; falling back to permille bands: WO-001 (161874 cells over cap)",
+      "[work-orders] mask cap exceeded; falling back to permille bands: WO-001 (161874 cells over cap)"
+    ],
+    "rawMaskDetail": "cell-cap"
+  }
+}

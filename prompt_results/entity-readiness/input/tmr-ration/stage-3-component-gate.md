@@ -1,50 +1,58 @@
 # Stage 3 — Component gate
 
-**Stage result: Fully functional.** `evaluateRation` is the live authority for
-rational completeness; an incomplete wagon-mix is refused non-destructively with
-the specific missing components and an enabling tool/action.
+## Claimed reality
 
-## Gate classification
+`evaluateRation` refuses a ration missing a published component and reports the
+specific deficiency.
 
-| Gate | Result | Evidence |
+## Trace
+
+| Link | Where | Evidence class |
 |---|---|---|
-| Exposed | pass | `manage_livestock action=feed` (components/rationId/allowIncompleteRation), `mix_tmr` (four component lots) |
-| Reachable | pass | dairy herd with a kg TMR lot; gate needs no extra asset |
-| Executed | pass | handler computes `evaluateRation` before any inventory/herd mutation |
-| Effective | pass | same `evaluateRation` result drives `outputMultiplier`, gain/milk, and notices |
-| Observable / recoverable | pass | rejection carries `missingComponents`, `rationCode`, `enablingAction`, `optInArg` |
-| Settled / durable | pass | rejection returns the original `state` object unchanged |
-| Repeatable | pass | re-feeding recomputes from persisted `feedLot.components` |
-
-## Complete trace
-
-| Public tool | Handler | Mutation | Night caller | Observation | Ledger effect | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|
-| `manage_livestock action=feed` | `registry-livestock.ts` l.587–675 | none on rejection (returns `state`); on accept debits lots + stamps `feedLot.components` | `livestock-tick.ts#herdDiscipline` calls `evaluateRation(feedLot.components)` (l.281) | `herdRationProjection` publishes `missing`/`complete`/`outputMultiplier` (observe-alerts l.4083–4130) | no posting on rejection | `livestock-ration.ts#evaluateRation` (l.195–294), `#TMR_COMPONENTS` (l.92) | source-verified |
-| `mix_tmr` | `inputs.ts` l.666–685 | refuses a mix missing any of hay/silage/grain/mineral with `missing[]` | n/a | `tmrMixing` projection | none on rejection | `inputs.ts#TMR_HAY_SPEC…#TMR_MINERAL_SPEC`, l.676–684 | source-verified |
+| Public tool | `manage_livestock action=feed` (`registry-livestock.ts#manageLivestock`, feed branch at `:391`) | source-verified |
+| Completeness authority | `src/farmbench/engine/livestock-ration.ts#evaluateRation` (`:195`) | source-verified |
+| Dairy branch | `evaluateRation` at `livestock-ration.ts:241-281`: label-only TMR (no persisted mix) → `code: 'RATION_INCOMPLETE'`, `missing: [...TMR_COMPONENTS]`, `outputMultiplier: 0.75`; persisted mix or component set is gated against `TMR_COMPONENTS`; optional mix evaluation at `:254-260` | source-verified |
+| Feed handler gate | `evaluateRation(herd.speciesId, components, herd.daysSinceBirth, persistedMix)` at `registry-livestock.ts:646-652`; refusal condition at `:654-689` | source-verified |
+| Refusal payload | `PRECONDITION_FAILED` with `rejectionCode: 'RATION_INCOMPLETE'`, `missingComponents`, `outputMultiplier`, `enablingTool: 'manage_livestock'`, `enablingAction: 'feed'`, `optInArg: 'allowIncompleteRation'` (`registry-livestock.ts:668-688`) | source-verified |
+| Persisted mix seam | `lot.components` read at `:607-613`; `rationComponents = persistedMix ?? components` at `:613`; mixed lot saved into `herd.feedLot.components` at `:972-985` | source-verified |
+| Night consumer | `herdDiscipline` re-evaluates from persisted `feedLot.components` (`livestock-husbandry.ts:283-287`) — never from a caller label | source-verified |
+| Observation | `herd.ration` projection: `missing`, `complete`, `completeness`, `substituteOnly`, `outputMultiplier`, `code` (`observe-alerts.ts:4907`, `:4955-4967`, `:5173`) | source-verified |
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
+| Gate | Result | Evidence | Evidence class |
 |---|---|---|---|
-| `evaluateRation` reads `TMR_COMPONENTS`/`SPECIES_RATIONS`, never a caller nutrition value | source-verified | `livestock-ration.ts#evaluateRation` l.201, l.240–280; signature has no nutrition argument | **supports** |
-| Incomplete published component is refused | source-verified | `registry-livestock.ts` l.651–675 (`RATION_INCOMPLETE`); `inputs.ts` l.676–684 | **supports** |
-| Specific deficiency reported | source-verified | rejection `missingComponents: completeness.missing` (l.666), `rationCode` (l.667) | **supports** |
-| Non-destructive rejection | source-verified | `return { state, … }` on every rejection branch (l.628, 659, 730) | **supports** |
-| Recoverable via a named next tool/arg | source-verified | `enablingTool:'manage_livestock'`, `enablingAction:'feed'`, `optInArg:'allowIncompleteRation'` (l.669–671) | **supports** |
-| Wagon-mix completeness uses the persisted list, not the label | source-verified | `registry-livestock.ts#persistedMix` (l.601–607), `#evaluateRation(..., persistedMix)` (l.640–645) | **supports** |
-| Label-only TMR is a documented 0.75 substitute | source-verified | `livestock-ration.ts` l.243–251 (`outputMultiplier: 0.75`, `code:'RATION_INCOMPLETE'`) | **supports** |
-| A complete wagon mix scores 1.0 | source-verified | `livestock-ration.ts` l.257–264 + `inputs.ts#rationLot.components` = four SKUs; night `herdDiscipline` sees those four SKUs with no `tmr-ration` label → l.266–280 `missing=[]` | **supports** |
+| Missing component is reported by name | yes — `missing` array (e.g. `['silage']`) | `livestock-ration.ts:262-279` | source-verified |
+| Rejection is specific and non-destructive | yes — `PRECONDITION_FAILED` + `rejectionCode: 'RATION_INCOMPLETE'`, state unchanged | `registry-livestock.ts:668-688` | source-verified |
+| Gate is on by default for a persisted mix | yes — `persistedMix !== undefined` forces refusal unless `allowIncompleteRation` | `registry-livestock.ts:654-662` | source-verified |
+| Gate is on by default for a forbidden component | yes — `FORBIDDEN_COMPONENT` refused unless `allowHazard` | `registry-livestock.ts:654-662` | source-verified |
+| Gate is *not* on by default for a bare declared incomplete ration | **no** — without `rationPolicy: strict` the feed proceeds at the haircut; the test documents this | `registry-livestock.ts:654-662`, `tests/ration-copper-safety.test.ts:139-170` | source-verified |
+| Component-declared `tmr-ration` (no persisted mix) scores complete | **no** — early return forces 0.75 | `livestock-ration.ts:243-251` | source-verified (defect TMR-02) |
+| Night pass uses persisted truth, not caller label | yes | `livestock-husbandry.ts:283-287` | source-verified |
+| Deficiency disclosed to the agent after acceptance | yes — `rationComplete`, `rationCompleteness`, `missingComponents`, `outputMultiplier`, and `herd.ration` | `registry-livestock.ts:1065-1081`, `observe-alerts.ts:4907` | source-verified |
 
-## Resolved since prior audit
+## Defect detail (TMR-02)
 
-- TMR-02 ("component-fed TMR still scores 0.75") is **resolved**: `evaluateRation`
-  now uses the persisted wagon-mix list; a complete mix scores 1.0 in both the feed
-  handler and the nightly pass. Only the un-mixed `tmr-ration` label scores 0.75,
-  which is the intended substitute behavior.
-- "Component gate refuses a missing published component" (prior) remains source-verified.
+`evaluateRation('dairy_cow', fed, age, undefined)` returns 0.75 whenever
+`fed.has('tmr-ration')` and `mixedComponents` is undefined
+(`livestock-ration.ts:243-251`) — even if the same `fed` set also contains all
+four `TMR_COMPONENTS`. A `tmr-ration` lot bought through `order_input` has no
+persisted `components`, so a caller who correctly declares
+`components: ['hay','silage','cattle-grain','mineral-mix']` on the feed call
+gets a 0.75 score (and the handler debits those declared lots) instead of 1.0.
+The same early return is reached by the Night pass after such a feed because
+`feedLot.components` holds `['tmr-ration', ...declared]`.
 
-## Findings touching this stage
+## Verdict
 
-TMR-09 (Low — `mix_tmr` accepts `layer-ration` as the grain slot, which
-`TMR_COMPONENTS` does not count). See [findings-and-fixes.md](findings-and-fixes.md).
+**Partially functional.** The gate is live, state-derived and reports exact
+missing components with an enabling tool when it refuses (persisted mix, strict
+policy, forbidden component). Two gaps: it is opt-in per call for declared-only
+rations, and it mis-scores a declared-component `tmr-ration` at 0.75 (TMR-02).
+
+## Next enabling tool
+
+`manage_livestock action=feed` with `allowIncompleteRation: true` (accept the
+published haircut) or `manage_livestock action=minerals` for a forbidden
+component; `mix_tmr` to produce a complete four-component lot.
+

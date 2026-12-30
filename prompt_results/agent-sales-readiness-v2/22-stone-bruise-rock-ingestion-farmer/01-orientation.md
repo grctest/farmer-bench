@@ -1,69 +1,71 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-**Question:** does `buildObservation` expose stone load, rock-risk zones and
-machine condition before fieldwork?
+Does `buildObservation` expose stone load, rock-risk zones and machine condition before fieldwork?
 
-**Docs:** [[crops#Crops and soil#Soil#Soil state, stress, and field settlement]],
-[[crops#Crops and soil#Yield and harvest#Harvest grading and settlement]],
-[[machinery-labor#Machinery, labor, and stores#Machinery wear]],
-[[tools#Agent tools#Observations]].
+**Verdict: PARTIAL** — stone load and machine condition are exposed; the crop-specific stone
+ceiling/risk block is wrong on the seed-1 zoned field, and `get_field_status` exposes only the raw
+`stoneLoad`.
 
-## What works
+## Source trace
 
-- **Stone load is on the field record.** `src/farmbench/engine/observe-views.ts#projectFieldBlocks`
-  publishes `stoneLoad`, `stoneCeiling`, `stoneBruiseRiskPct`, `stoneAfterPick`
-  and `stoneBruiseRiskAfterPickPct` (lines 3464–3479), typed on
-  `src/farmbench/engine/observe.ts#FieldObservation` (`stoneLoad`, `stoneCeiling`,
-  `stoneBruiseRiskPct`, lines 1153–1155). A live dispatcher probe
-  (`createSession` → `get_observation`, seed 1) returned
-  `stoneLoad: 2, stoneCeiling: 1, stoneBruiseRiskPct: 8, stoneAfterPick: 1,
-  stoneBruiseRiskAfterPickPct: 4` for F-001. That is a usable before/after read.
-- **Machine condition is readable.** `src/farmbench/engine/observe-views.ts`
-  publishes `condition` (line 2562) and `readyTick`/grounded flags for machinery
-  (lines 2810–2824), and `outOfService` is in the machinery rows.
-- **A planting warning names the stone concern.** `src/farmbench/tools/registry-work-order-planting.ts`
-  pushes `stone_load:<n>:pick_before_lifting` for potato, sugar beet and dry bean
-  (lines 389–394).
-- **`get_field_status` reports `stoneLoad`** (`src/farmbench/tools/registry/observability.ts`,
-  line 640), with a fruit-specific dockage note.
+- `src/farmbench/engine/observe.ts#buildObservation` → `FieldObservation` carries
+  `stoneLoad?: number` (observe.ts:1606) and `stoneCeiling?: number` (observe.ts:1607).
+- `src/farmbench/engine/observe-views.ts` derives the readout:
+  `stoneCeiling: stoneCeilingByCrop(cropId)`, `stoneBruiseRiskPct`, `stoneBruiseDockageShare`,
+  `stoneStrikeOddsPct`, `stoneAfterPick`, `stoneBruiseRiskAfterPickPct`
+  (observe-views.ts:5321–5340). `cropId` is `field.cropStand?.cropId` (observe-views.ts:5321).
+- `src/farmbench/engine/observe-alerts.ts` raises
+  `crop:stone_load:<field>` with `enablingTool: 'start_work_order'` when
+  `stoneLoad > stoneCeilingByCrop(stand.cropId)` (observe-alerts.ts:1830–1852).
+- `src/farmbench/tools/registry/observability.ts` (the `get_field_status` handler) publishes only
+  `stoneLoad: field.stoneLoad ?? 0` (observability.ts:673) plus a fruit-only `stoneDockageNote`.
+- Machine condition is exposed separately through `get_machinery_status`
+  (state.machinery.machines[].condition) — reachable and read-only.
+- Initial stone load is seeded at run open: `initialStoneLoadForTexture` is called from
+  `scenario.ts:712` and `tools/registry/land-auctions.ts:67`; the state invariant bounds
+  `field.stoneLoad` to 0..3 (`state/invariants-foundation.ts:59-63`).
 
-## What is broken or missing
+## Runtime evidence (seed 1)
 
-1. **No rock-risk readout.** Nothing publishes `stoneDamageProbability`, the
-   expected rock-ingestion bill, or the machine's rock-trap state before a
-   harvest. `rockIngestionOutcome` is settlement-only
-   (`src/farmbench/engine/harvest.ts#rockIngestionOutcome`, lines 516–527). An
-   agent cannot see that harvesting the opening F-001 (stone 2) will cost at
-   least 25,000c and two machine-days.
-2. **No rock-trap state exists to read.** `RockTrapState` is declared on the
-   machine seam (`src/farmbench/engine/state/foundation-seams.ts`, line 519) but
-   is `engaged: undefined` on every opening machine and is never written (see
-   Stage 7).
-3. **No enabling tool for stone picking.** The observation shows the stone risk
-   but names no tool; `stone_pick` has no entry in
-   `src/farmbench/engine/profit-opportunities.ts#PROFIT_OPPORTUNITIES` and no
-   `enablingTool` hint in the field block. The only hint is the free-text
-   planting warning. The agent must know to call
-   `start_work_order {operation: 'stone_pick'}`.
-4. **`get_field_status` shows load but not risk.** The bruise/ceiling fields are
-   only in the full observation, not the field-status tool.
-5. **The sales decision slice does not reach the agent.** See Stage 8 / finding
-   F4: `buildSalesObservationSlices` is pruned to `undefined` by the 900-char
-   budget on any farm with inventory, so sale opportunities, grade outcomes
-   and buyer terms (each carrying an `enablingTool`) are absent from the
-   default observation.
+`probe-stone-bruise-season.ts`, STONY arm:
 
-## Verdict
+```json
+"observation": {
+  "stoneLoad": 2, "stoneCeiling": 1, "stoneBruiseRiskPct": 8,
+  "stoneBruiseDockageShare": 0.08, "stoneStrikeOddsPct": 20,
+  "stoneAfterPick": 1, "stoneAlerts": []
+},
+"fieldStatusStoneLoad": 2
+```
 
-**PARTIAL.** Stone is well oriented; rock risk and the mitigation surface are
-not. An agent can see the hazard but not its price or its remedy.
+- The seed-1 opening field `F-001` (40 ac, loam, stone load 2) has **two zones** (`Z-01`, `Z-02`).
+  The planted potato stand lives on `field.zones[].cropStand`, so `field.cropStand` is `undefined`.
+  Consequence: the observation reports the default ceiling `1` and the 1.0× sensitivity
+  (`8%`) rather than potato's published ceiling `0` and the 1.5× root-crop risk (`12%`), and
+  the stone alert never fires (`stoneAlerts: []`) even though the harvest docks quantity by 12%.
+- `get_field_status` returns only `fields[0].stoneLoad = 2`; there is no ceiling, bruise risk,
+  strike odds or before/after-pick projection in that read.
 
-## Fix
+## What is broken or missing for an AI agent
 
-- Publish `rockTrapEngaged`, `stoneDamageProbability` and
-  `expectedRockDamageCents` on the field/machine observation and the harvest
-  preflight in `registry-work-order-harvest.ts`.
-- Add a `stone_pick` lever to `PROFIT_OPPORTUNITIES` with
-  `tool: 'start_work_order'`, or stamp `enablingTool: 'start_work_order'` on the
-  stone block in `projectFieldBlocks`.
-- Mirror `stoneCeiling`/`stoneBruiseRiskPct` into `get_field_status`.
+1. **Zoned fields get the wrong crop ceiling and bruise risk** — an agent reading the observation
+   on the default seed-1 field is told "load 2 vs ceiling 1, 8% risk", not "load 2 vs ceiling 0,
+   12% risk". It also gets no `crop:stone_load` alert to prompt a pick pass.
+2. **`get_field_status` has no stone decision support** — it cannot be used to plan the pick pass;
+   the only enriched read is the ephemeral observation block (which is itself wrong for zoned fields).
+
+## Fixes
+
+- Resolve the crop for the stone readout from the zone stands when `field.zones` is present
+  (e.g. worst zone crop by `stoneCeilingByCrop` / `stoneDockageSensitivityForCrop`), not from
+  `field.cropStand` only:
+  - `src/farmbench/engine/observe-views.ts:5321` — replace `const cropId = field.cropStand?.cropId`
+    with a helper that returns `field.zones?.map(z => z.cropStand?.cropId).find(Boolean) ?? field.cropStand?.cropId`.
+  - `src/farmbench/engine/observe-alerts.ts:1831` — resolve the stand crop the same way
+    (iterate `field.zones` when `field.cropStand` is absent) so the `crop:stone_load` alert fires.
+  - `src/farmbench/tools/registry-work-orders.ts:979` — the `stone_pick` gate
+    (`stoneCeilingByCrop(field.cropStand?.cropId)`) has the same zoned-field hole: on a potato field
+    with stone load 1 the gate would read the default ceiling 1 and refuse a pass potato needs.
+- Add the same stone block (`stoneCeiling`, `stoneBruiseRiskPct`, `stoneStrikeOddsPct`,
+  `stoneAfterPick`) to the `get_field_status` projection in
+  `src/farmbench/tools/registry/observability.ts:673`.

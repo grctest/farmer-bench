@@ -1,34 +1,29 @@
-# Gate 02 - Immediate and stateful
+# Gate 02 — Immediate and stateful
 
-**Verdict: Pass** (source-verified)
+## Verdict
 
-Every trigger stamps real, persisted entities - not a notice or advisory projection.
+**Pass** (source-verified) — every trigger that actually writes disease, quarantine, withdrawal, hold or residue does so on a persisted entity; no caller-supplied verdict clears it.
 
 ## Trace tuple
 
 | Element | Evidence |
 |---|---|
-| Public tool/action and schema | `manage_livestock action=report_disease`; `buy_livestock`; `manage_livestock action=feed`; `quarantine_herd`; `manage_bees action=treat` |
-| Registration and availability predicate | Livestock domain prerequisite; `report_disease` is in `MANAGE_LIVESTOCK_ACTIONS`; `quarantine_herd` requires at least one herd |
-| Handler | `src/farmbench/tools/livestock/registry-livestock-followups.ts#reportDiseaseFollowup`; `src/farmbench/tools/livestock/registry-livestock.ts#feedLivestock`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#quarantineHerd`; `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesTreat` |
-| Engine mutation | `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` writes `HerdState.disease`; `src/farmbench/engine/livestock-reportable.ts#orderStandstill` writes `disease` plus `controlZoneMiles`/`standstillRadiusMiles`; `#applyDairyHpaiMilkHold` writes `milkHoldUntilTick`; `src/farmbench/engine/livestock-movements.ts#migrateHerdHealthStamps`, `#appendMaterialVectorEpisode`; `src/farmbench/engine/livestock-health.ts#recordTreatment`; `src/farmbench/engine/bees.ts` treatment writer writes `honeyWithdrawalUntilTick` |
-| Scheduler/Night caller | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/labor-system.ts#runNightDomainPasses` |
-| Persisted state | `HerdState.disease = { pathogen, severity, daysRemaining, quarantined, controlZoneMiles?, standstillRadiusMiles?, withinHerdPrevalencePct? }`; `HerdState.treatments[]`; `HerdState.milkHoldUntilTick`; `HerdState.quarantineUntilDay`; `FarmState.healthEpisodes[]`; apiary `honeyWithdrawalUntilTick` |
-| Observation/alert | `HERD_INFECTION`, `STANDSTILL_ORDER`, `MATERIAL_VECTOR_EXPOSURE` notices; `standstillStatus`; `get_herd_status`; `get_food_safety_status` |
-| Recovery action | Vet, treat, vaccine, quarantine, depopulate, disposal |
-| Buyer/disposal gate | `livestockSaleGate` reads `disease.quarantined`, `disease.controlZoneMiles`, `disease.standstillRadiusMiles`, `quarantineUntilDay`, material episodes; milk outlets read `milkHoldUntilTick` |
-| Ledger/NAV settlement | State is carried in `FarmState` and hashed; NAV reads herd health/condition via `livestockNavValueCents`; treatments and vet post to ledger |
-| Exact source symbol | `src/farmbench/engine/state/herd-care-state.ts#HerdDiseaseState`; `src/farmbench/engine/state/foundation-seams.ts#HealthEpisodeState` |
-| Evidence class | source-verified |
+| Public tool / action and schema | `manage_livestock` (`report_disease`, `movement`, `treat`, `feed`); `quarantine_herd`; `buy_livestock`; `manage_bees` (`treat`, `harvest`); `run_residue_test`; `husbandry_task` (`dispose`); `consume`/`dairy` spill tools. Schemas as registered in `src/farmbench/tools/registry/*.ts` and `src/farmbench/tools/livestock/*.ts`. |
+| Registration and availability predicate | `available: (state) => state.livestock.length > 0` for livestock actions; `manage_bees` requires apiary state; `run_residue_test` read/paid lab tool; phases `M/A/E` for writes. |
+| Handler | `reportDiseaseFollowup` (`src/farmbench/tools/livestock/registry-livestock-followups.ts:397`); `movementFollowup` (`:145`); `treatLivestock` (`src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1004`); `quarantineHerd` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:1819`); `harvestApiaryHoney` (`src/farmbench/tools/livestock/registry-apiary-harvest.ts:55`). |
+| Engine mutation | `advanceHerdDisease` writes `{pathogen, severity, daysRemaining, quarantined, controlZoneMiles?, standstillRadiusMiles?, withinHerdPrevalencePct?}` (`src/farmbench/engine/livestock-disease.ts:389`); `orderStandstill` writes `HerdDiseaseState` (`src/farmbench/engine/livestock-reportable.ts:319`); `recordDiseaseControlZone` writes `extendedSystems.diseaseControlZones` (`:163`); `recordTreatment` writes `treatments` (`src/farmbench/engine/livestock-health.ts:154`); `recordHerdDiagnostic` writes `care.diagnostics` (`src/farmbench/engine/care.ts:230`); `appendMaterialVectorEpisode` writes `healthEpisodes` (`src/farmbench/engine/livestock-movements.ts:607`). |
+| Scheduler / Night caller | `advanceHerdForTick` (`src/farmbench/engine/livestock-tick.ts:731`) → `advanceHerdDisease`; `advanceDiseaseControlZonesNight` in `createLivestockSystem` (`src/farmbench/engine/livestock.ts:811`); `advanceWasteNightTick` (`src/farmbench/engine/waste-system.ts:487`) for disposal duty. |
+| Persisted state | `HerdState.disease`; `quarantineUntilDay`; `treatments`; `treatmentPrecision`; `clinicalSick`; `materialVectorEpisodeIds`; `healthEpisodes`; `diseaseControlZones`; `InventoryLotState.lotHoldUntilTick`; `residueTestResult`; `apiary[].honeyWithdrawalUntilTick`; `apiary[].colony.chemicalResidueViolation`. |
+| Observation / alert | `herdDecisionProjection` (`src/farmbench/engine/observe-alerts.ts:4979`) `saleGate`, `withdrawal`, `standstill`, `outbreak`; `enterpriseAlerts` (`:2139`) disease/HPAI alerts. |
+| Recovery action | `manage_livestock action:treat`; `manage_bees` treatment; `clear_honey_residue`; `run_residue_test`; `husbandry_task action:dispose`; `manage_livestock action:depopulate`. |
+| Buyer / disposal gate | `livestockSaleGate` (`src/farmbench/engine/livestock-sale-gate.ts:494`); `lotGradeHoldQuarantineBlock` (`src/farmbench/engine/food-safety.ts:625`); `apiarySaleBlocked` (`:1060`). |
+| Ledger / NAV settlement | `recordTreatment` itself has no ledger; `treatLivestock` has no direct charge; vet scripts charge via `issue_vet_script` (`src/farmbench/tools/registry/animal-care.ts:1578`). NAV via `computeNav` (`src/farmbench/engine/scoring.ts`). |
+| Exact source symbols | `HerdDiseaseState`, `HerdState`, `recordTreatment`, `recordHerdDiagnostic`, `orderStandstill`, `recordDiseaseControlZone`, `appendMaterialVectorEpisode`, `healthEpisodes`. |
+| Evidence class | `source-verified` |
 
-## Proof
+## State-truth assertions
 
-- A natural infection writes `disease` with severity `0.3`, `daysRemaining: 14`, `quarantined: true` and a seeded initial `withinHerdPrevalencePct` (`100 / max(1, head)`).
-- A reportable order persists the calibrated standstill (`REPORTABLE_STANDSTILL_DAYS` 30; ASF/PRRS use `asfSwine.traceBackLockDays` 30), the ASF/PRRS 3-mile radius, the HPAI 6.2-mile poultry control zone, and a 14-day dairy HPAI milk hold.
-- Bought-in quarantine is a persisted absolute day (`quarantineUntilDay`) that cannot be shortened by a second call (`Math.max`).
-- The material-vector writer persists both a herd marker list and a farm-level `HealthEpisodeState` with a lot id and start date; the sale gate reads the farm-level episode.
+- A caller cannot set a grade, health label or clear flag to bypass the gate: `IGNORED_MOVEMENT_CLEAR_FLAGS` are echoed as `ignoredArgs` and never honoured (`src/farmbench/engine/livestock-movements.ts`), `livestockSaleGate` reads `herd.clinicalSick === true` only (`isClinicallySick`, `src/farmbench/engine/livestock-health.ts:48`), and withdrawal comes only from `herd.treatments`.
+- A purchased herd has no disease stamp immediately after `buy_livestock` (see Gate 01 gap); infection is stateful only once `advanceHerdDisease` or an exposure writer runs.
+- The `livestock_disease` event does **not** write `HerdDiseaseState`; it only reports in `diseasePenalties`.
 
-## Caveats
-
-- No runtime state dump was produced (no probe). The persisted shapes are read from the TypeScript declarations and writers.
-- Whether a state is *correctly bounded* is gate 3, not this gate; F-04-04 and F-04-05 concern persistence of the stamped state, not the stamp itself.

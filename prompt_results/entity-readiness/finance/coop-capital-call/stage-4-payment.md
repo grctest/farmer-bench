@@ -1,41 +1,52 @@
 # Stage 4 — Payment
 
-**Gate verdict: Fully functional** (Exposed, Executed, Effective, Observable-and-recoverable, Settled-and-durable, Repeatable pass for the live call).
-Persona: seed `1`, `realism_v1`/standard/baseline, one share before day 30, 365-day horizon. All claims **source-verified**.
+## Claim under audit
 
-## Trace
+Paying the call posts one cash expense and closes the call once; a duplicate payment posts nothing.
 
-| Field | Value |
-|---|---|
-| Public tool | `coop_capital_call` without `defer` (`registry/finance.ts`, order 36.2); duplicate payment has no tool of its own |
-| Handler | `registry/finance.ts#coop_capital_call` pay branch (lines 2318–2377) |
-| Mutation | posts one ledger entry; removes the call from `state.scheduled`; `coop.equityCents += callCents`, `coop.capitalCallCents += callCents`; refreshes `finance.cashCents` from the ledger; appends `NOTICE-COOP-CAPITAL-<id>` |
-| Night caller | `settlementSweepsNight` → `coop-system.ts#settleDueCoopCapitalCalls` (line 116) posts the identical `coop_equity` debit / `cash` credit on the call's due day when cash covers it |
-| Observation | success result reports `callId`, `callCents`, `dueDay`, `dueYearIndex`, `deferrals`, `deferralCap`, `capitalCallCents`, `ignoredArgs`; payable wall removes the item; `get_coop_equity` shows the raised equity |
-| Ledger effect | `coop_equity` **debit** `callCents`, `cash` **credit** `callCents` (one posting, balanced) |
-| Exact source symbol | `registry/finance.ts#coop_capital_call` lines 2333–2377; `coop-system.ts#settleDueCoopCapitalCalls` lines 578–624 |
-| Evidence class | source-verified |
+## Verdict
 
-## Complete trace
+**Functional** (evidence class: `source-verified`).
 
-1. Handler finds an outstanding call (`dueYearIndex <= current year`, `amountCents > 0`) or returns `NO_OUTSTANDING_CALL` (registry/finance.ts lines 2249–2266). It refuses with `INSUFFICIENT_FUNDS` and `enablingTool: borrow_operating_line` when `cashCents < callCents` (lines 2319–2331), so no partial payment is posted.
-2. `postLedgerEntry` records exactly one posting: `coop_equity` debit / `cash` credit, memo `Co-op capital call <id>` (lines 2333–2345). Cash is re-derived with `accountBalanceCents(ledger, 'cash')`, not decremented by a separate counter.
-3. The scheduled item is filtered out (`scheduled.filter(candidate => candidate.id !== item.id)`), which is the duplicate-payment guard: a second `coop_capital_call` finds no item and returns `NO_OUTSTANDING_CALL` with no mutation. The Night payer applies the same filter (coop-system.ts lines 602–604).
-4. Co-op equity is raised by the same `callCents` that hits the ledger, preserving the invariant `coop.equityCents === accountBalanceCents(ledger, 'coop_equity')` (`state/invariants.ts` coop block, lines 283–292). The Night loop re-reads co-op state each iteration before posting (comment at coop-system.ts lines 574–577), so multiple calls in one pass cannot lose an increment.
-5. No standing change is associated with payment; the default standing hit belongs to stage 5.
-6. Durable across tick/year: the ledger posting is monotonic (`POST-` sequence) and equity is persisted; a paid call never reappears in the next season because the year-keyed id and guard key are distinct and the item was removed.
-7. Caller-supplied `callPct`/`call`/`dueDay`/`dueYearIndex` are echoed in `ignoredArgs` and never influence the amount.
+Both settlement paths (agent tool and Night auto-pay) post the same two-line ledger entry and remove the scheduled item, so the second attempt finds no outstanding call and returns `NO_OUTSTANDING_CALL` without posting.
 
-## Evidence matrix
+## Gate check
 
-| Claim | Class | Source |
+| Gate | Result | Evidence |
 |---|---|---|
-| One cash expense per payment | source-verified | `registry/finance.ts` lines 2333–2345; `coop-system.ts` lines 578–594 |
-| Duplicate payment posts nothing | source-verified | both handlers filter the item; `NO_OUTSTANDING_CALL` at line 2259 |
-| Equity/ledger parity maintained | source-verified | `state/invariants.ts` lines 283–292; increments at registry line 2361 and coop-system line 609 |
-| Insufficient cash is a typed refusal | source-verified | `registry/finance.ts` lines 2319–2331 |
-| Caller amount inputs ignored | source-verified | `registry/finance.ts` lines 2235–2240, 2375 |
+| One ledger path | Pass | Both `coop_capital_call` (`src/farmbench/tools/registry/finance.ts:2458-2467`) and `settleDueCoopCapitalCalls` (`src/farmbench/engine/coop-system.ts:628-645`) post `debit coop_equity / credit cash` for `amountCents`, then add to `coop.equityCents` and `coop.capitalCallCents`. |
+| Cash expense | Pass | `finance.cashCents` re-read from the ledger (`accountBalanceCents(ledger, 'cash')`). |
+| Closes the call once | Pass | Scheduled item filtered out (`finance.ts:2478-2480`; `coop-system.ts:651-653`). |
+| Duplicate payment posts nothing | Pass | Second invocation selects no matching item → `NO_OUTSTANDING_CALL` with `enablingTool: 'schedule_coop_capital_call'` (`finance.ts:2379-2394`); returns input state. |
+| Insufficient funds rejected | Pass | `INSUFFICIENT_FUNDS` with `requiredCents`/`shortfallCents` and `enablingTool: 'borrow_operating_line'` (`finance.ts:2456-2473`). |
+| Invariant parity | Pass | `coop.equityCents` increment equals the `coop_equity` ledger debit; `assertCoopState` enforces equality (`src/farmbench/engine/state/invariants.ts:322-333`). |
+| Notice emitted | Pass | `COOP_CAPITAL_CALL` notice (`coop-system.ts:655-661`); agent-paid calls return data only (no notice). |
 
-## Notes
+## End-to-end trace
 
-Payment and default both write `coop_equity` through `postLedgerEntry`, but their economics differ: payment builds equity with cash, default impairs it with a loss and a payable (stage 5).
+| Field | Detail |
+|---|---|
+| Public tool | `coop_capital_call` (no `defer`) (`finance.ts:2354`) |
+| Handler | `coop_capital_call` invoke (`finance.ts:2368`), pay branch `2456-2515` |
+| Mutation | Posts ledger entry; sets `finance.cashCents`; removes scheduled item; increments `extendedSystems.coop.equityCents` and `capitalCallCents` |
+| Night caller | `settlementSweepsNight` → `settleDueCoopCapitalCalls` (`lending-night.ts:163`) runs when cash ≥ `amountCents` on the due day |
+| Observation | `get_coop_status` publishes equity, haircut value and cumulative `capitalCallCents` (`registry/observe.ts:1641-1675`); `buildObservation` coop block (`observe.ts:6346-6358`); payable wall drops the item on the next read |
+| Ledger effect | Debit `coop_equity` $X; credit `cash` $X; NAV-neutral (asset swap) except for the cash outflow |
+| Exact source symbols | `settleDueCoopCapitalCalls` (`coop-system.ts:536`), `coop_capital_call` (`finance.ts:2354`), `accountBalanceCents` (`src/farmbench/engine/ledger.ts`) |
+| Evidence class | `source-verified` |
+
+## Duplicate-payment trace
+
+1. First call: item found (`finance.ts:2381-2391`), ledger posted, item removed.
+2. Second call, same state: `scheduled.find(...)` returns `undefined` → `NO_OUTSTANDING_CALL`, state returned unchanged (`finance.ts:2385-2394`). No ledger postings, no cash change.
+
+## Night auto-pay
+
+- On the due day, if `cashCents >= amountCents`, `settleDueCoopCapitalCalls` posts the same ledger lines and removes the call (`coop-system.ts:617-661`).
+- That payment is idempotent because the item is removed; a re-run of the same Night finds no matching due item (`coop-system.ts:540-548`).
+- The item is matched on `dueYearIndex === clock.yearIndex && dueDay === clock.day`, so a call deferred into the next crop year is still settled on its shifted date.
+
+## Caveat
+
+- `coop_capital_call` accepts any scheduled call with `dueYearIndex <= clock.yearIndex` (`finance.ts:2381-2384`), so paying before the due date is allowed. Combined with the missing issue-year guard in `schedule_coop_capital_call`, this enables the double-charge in COOP-04. This stage was not runtime-probed.
+

@@ -1,128 +1,52 @@
-# Stage 7 - Solvency
+# 07 — Solvency and the 365-day season
 
-Determine whether the recorded 365-day year lets disciplined borrowing and repayment stay solvent and
-profitable without harness faults or forced terminal failure. Technical support and persona economics are
-reported separately.
+## Scope
 
-## Metadata
+Whether the recorded 365-day year lets disciplined borrowing and repayment stay solvent and profitable without harness faults or forced terminal failure; separate technical support from persona economics; repeat a second tight-window cycle; verify terminal ledger, both NAV bases, liabilities, bankruptcy classification, and invariants.
 
-| Item | Value |
-| --- | --- |
-| `rulesetId` | `realism_v1` |
-| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
-| Horizon | 365 days / 1,460 ticks |
-| Seed | None - no run executed. Committed-artifact numbers below keep their own seeds (scripted driver, seeds 1/2/3) |
+> Evidence provenance — audit date 2026-12-29; runtime **not re-probed**. Committed artifact: `docs/reference/scripted-year-baseline.json` — seed `1`/`2`/`3`, rulesetId `realism_v1` (artifact `ruleset: standard`), opening scenario `farm-year-1y`, driver `scripted_farm_year`, horizon 365 days. Claims below are `source-verified` except where marked `committed-artifact`.
 
-## The solvency machine
+## Stage verdict
 
-| Element | Source | Behavior |
-| --- | --- | --- |
-| Bankruptcy authority | `scoring.ts#bankruptcyReason` 1788-1806 | First of: `loan_default` (`defaultedLoanId`), `payment_failure_cascade` (`mandatoryPaymentFailure`), `insolvent` (`insolventDays >= 3`), `persistent_negative_cash` (cash < -200,000, debt >= line, `negativeCashDays >= 5`) |
-| Counters | `lending-night.ts#covenantsNight` 149-195 | `negativeCashDays` increments only while cash < -200,000; `insolventDays` while NAV < 0; `mandatoryPaymentFailure` is promoted when a payment candidate exists, cash < -200,000 and debt >= line |
-| Dispatcher gate | `runner/invoke-guards.ts` 17-23, `runner/dispatcher.ts` 1285-1295 | After a terminal reason, only `reflect` and read-only tools stay callable |
-| NAV | `scoring.ts#computeNav` 1032-1038 | Holding mark; `forcedLiquidationBreakdown` applies `FORCED_LIQUIDATION_HAIRCUTS` |
-| Debt in NAV | `scoring.ts` 825-837, 949-971 | `finance.debtCents + term-loan balances` (land mortgages via obligations) subtracted once; lease rent and land-enterprise memo buckets excluded from the total |
-| Terminal settlement | `scoring.ts#terminalSettlementPayout` 1702-1759; `season/attempt.ts#terminalSettlementPosting` 197-229 | Forced-basis payout after clawback and accrued liabilities, gated by a 14-day liquidation window |
-| Invariants | `state/invariants.ts#assertStateInvariants` | Cash equals ledger cash; term-loan ledger equals loan balances; non-negative bounded collections |
+- **Technical support: yes (source-verified).** A 365-day season can run the full treasury loop: Night finance is registered in the tick systems, both interactive and Night callers exist for every stage, the ledger invariants and terminal gate are wired, and no finance tool emits an unregistered result code.
+- **Persona economics: not established.** No fixed-seed dispatcher probe was authorised. The generic committed baseline completed all three seeds but was **not** profitable (`profitCents` negative, `profitable:false`), and it is not the liquidity persona. It must not be read as proof of persona profitability.
 
-## Source-derived arithmetic (opening year)
+## Evidence matrix
 
-Opening state (`standard`, day 1): cash 10,000,000c, operating line 5,000,000c, debt 0, one 40-acre lease,
-nine machines, six structures. The committed reference artifact records `openingNavCents: 35,110,638`
-(`docs/reference/scripted-year-baseline.json`, committed-artifact).
+| Check | Source | Evidence |
+|---|---|---|
+| Night finance wired into the season | `engine/systems.ts` builds `createFinanceSystem(...)`; `createFinanceSystem` returns no-op unless `clock.phase === 'night'`, then runs the fixed hash order ending in `covenantsNight` | source-verified |
+| 365-day phase clock | `PHASE_CODES` M/A/E/N/R; `isToolAvailableInPhase`; `advanceInteractivePhase`/`advanceSleepDays`; `ANCILLARY...` irrelevant here; 365 days is `DAYS_PER_CROP_YEAR` | source-verified |
+| Terminal ledger | `assertLedger` (cash==finance.cash, term loans==ledger.term_loan, debt==operating_loan+accrued_interest, unique posting ids, monotonic sequence) runs in `assertStateInvariants` after every handler and tick | source-verified |
+| Both NAV bases | `scoreFarmRun` always computes `openingBases {holding, forced}` and `terminalBases {holding, forced}`; bankruptcy forces the forced basis | source-verified |
+| Liabilities | `computeNav`/`assembleNav` subtract liabilities; `covenantInputsFromState` includes `debtCents`+term loans+accrued interest+accounts payable+taxes payable; `get_nav_breakdown` reconciles components to total | source-verified |
+| Bankruptcy classification | `bankruptcyReason` fixed order: `loan_default` → `payment_failure_cascade` → `insolvent` (insolventDays ≥ 3) → `persistent_negative_cash` (cash < −200,000¢, debt ≥ line, negativeCashDays ≥ 5) | source-verified |
+| Harness faults | `invokeToolCore` classifies thrown errors (`classifyToolError`; harness only for unexpected); unknown handler codes become `HARNESS_ERROR` with a recorded fault; `isKnownToolCode` gate over every emitted code | source-verified |
+| Second tight-window cycle | year-stamped keys: `credit_request:<product>:<year>`, `lender_line_limit:<year>:cents`, `lender_filed_day:<year>`, `lender_repaid_full:<year>`, `credit_rating_recovery:<year>`; `rolloverOperatingLine` restores `operating_line_pre_freeze:<year>` on a clean rollover; `refinance_seq` and `emergency_micro_seq` are monotonic; `upcomingObligationItems` scans next-year lease installments and term loans | source-verified |
+| Committed baseline | `docs/reference/scripted-year-baseline.json`: seeds 1/2/3, 365 days, all `outcome:'completed'`, `profitable:false`; seed 1 opening NAV 35,110,638¢ → terminal 12,064,668¢ | committed-artifact |
 
-Certain or near-certain outflows, before any input purchase or repair:
+## Source-derived economics (not a runtime claim)
 
-| Item | Arithmetic | Cents / year | Evidence |
-| --- | --- | --- | --- |
-| Lease rent | 40 ac x 22,500 x 0.12 | 108,000 | source-verified (`scenario.ts` 558-574) |
-| Upkeep reserve | round(25,300,000 x 0.05/365) x 365 | <= 1,265,090 | source-verified (`finance-system.ts` 180, `upkeep.ts` 12-31, `scenario.ts` structures + `equipment.json` starting fleet) |
-| Crop insurance, 80% corn, 40 ac | 1,285 x 40 | 51,400 | source-verified (`calibrated-finance.ts` 134-147, `insurance-engine.ts` 340-349) |
-| Operating-line interest | prime 8% + rating spread, x standing factor, on any drawn balance | depends on debt | source-verified (`lending-night.ts` 63-103) |
+- **Rate stack.** Operating line = `min(8.75%, max(7.75%, 8% + (ratingSpread + stepUp + packageSpread) × standingFactor))` (`operatingLineRateBps` + `CALIBRATED_LENDERS.commercialOperating`). Drawn debt compounds nightly at that rate (`accrueInterest`). A clean full payoff grants +3 lender standing once per year (once per year via `lender_repaid_full:<year>`), and a clean day-306 covenant check with zero line debt restores one rating step for C/D.
+- **Caps.** Emergency micro draws are capped at 500,000¢ and cost 8% per 10 days (≈292%/yr), so they are a stop-gap, not working capital. Commercial term products cap at `CREDIT_PRODUCT_CAPS_CENTS` (equipment 100,000,000¢, storage 60,000,000¢…), net of state-derived down payment (15%/20%), with a 150-bps guarantee fee for `government_guaranteed`.
+- **Failure exposure.** `serviceDueTermLoans` auto-draws from the operating line before defaulting; a term default sets `defaultedLoanId` and is terminal (`bankruptcyReason`). An uncured covenant breach defaults after day 313. The operating line is due on day 275 and freezes at current debt if the package is incomplete or a breach is open — so the days 275–306 window is the persona's true liquidity stress point.
+- **Inconsistency affecting solvency planning.** `project_cash_flow` and the Night term-loan auto-draw use the nominal line rather than the persisted package ceiling / collateral headroom (LM-01, LM-02), so a "covered by line credit" plan can fail at the day-275 rollover or at draw time.
+- **Reference baseline.** The generic scripted year (not the liquidity persona) completes without bankruptcy on seeds 1/2/3 but loses NAV. That proves the harness can finish a year; it does not prove this persona can stay solvent and profitable.
 
-The upkeep reserve alone is about 12.7% of opening cash per year and is a pure expense (repairs debit,
-cash credit). It is not on the payable wall (LM-06), so neither `project_cash_flow` nor the every-round
-`cashFlow` view shows it.
+## Second-cycle / tight-window checks
 
-## Committed economic evidence
+- **No duplicate credit per year.** `request_credit`'s `credit_request:<product>:<year>` marker is year-scoped, so a second crop-year application is allowed; the per-product pending-disbursement guard prevents a same-year duplicate.
+- **Line rollover restores capacity.** `rolloverOperatingLine` freezes at `min(line, debt)` on a failed rollover and stores `operating_line_pre_freeze:<year>`; a later year with a complete package filed inside a review window and no open breaches restores the pre-freeze line and emits `OPERATING_LINE_RESTORED`.
+- **Cross-year dates.** Emergency micro rows roll the crop year and emit `MICRO_LOAN_CROSS_YEAR`; `creditSettlementDay`/`creditYearAndDay` roll correctly; `request_credit` refuses a disbursement beyond the current crop-year cutoff (`LEAD_TIME_EXCEEDS_HORIZON`); `serviceDueTermLoans` compares year+day, not day alone.
+- **Named deadlines across the year boundary (gap).** `upcomingNamedDeadlines` (`finance.ts`) filters `dueDay >= state.clock.day && dueDay - state.clock.day <= horizonDays` and does not use `dueYearIndex`; a term loan or contract due in early January of the next crop year is not listed by `get_upcoming_obligations.deadlines` (it is still listed in `items` with its `dueYearIndex`). No separate finding id is assigned; recorded here as a second-cycle observation.
 
-`docs/reference/scripted-year-baseline.json` is the only committed 365-day economic artifact
-(committed-artifact, dated):
+## Findings surfaced
 
-| Seed | Opening NAV | Terminal NAV | Profit | Harvested crop lots |
-| --- | --- | --- | --- | --- |
-| 1 | 35,110,638 | 12,064,668 | -23,045,970 | 0 |
-| 2 | 35,110,638 | 7,602,436 | -27,508,202 | 0 |
-| 3 | 35,110,638 | 18,512,657 | -16,597,981 | 0 |
+- **LM-01 / LM-02** — projection and Night auto-draw overstate usable line capacity.
+- **LM-05 (V34-03)** — payables-only projection cannot model scheduled income across the 365-day season.
+- **LM-07** — overdraft distress may never fire for smaller overdrafts.
 
-All three attempts are `completed` but unprofitable, and the artifact records **zero harvested crop lots** -
-the scripted driver produced no crop revenue. The artifact also labels its ruleset `standard`, while current
-`resolveRunConfig` forces `realism_v1`; it is dated evidence from a different ruleset label and cannot be read
-as today's persona result. What it does establish is narrow: there is no committed artifact showing a
-solvent-and-profitable 365-day path, and the only published anchor is deeply negative.
+## Verification limits
 
-## Technical support versus persona economics
+No fixed-seed public-dispatcher probe was run (not authorised). Seed 1 is not assumed profitable, and no generic reference-profitability claim is made for this persona. Runtime success is explicitly **not** claimed.
 
-**Technical support - Partially functional.** The borrowing, accrual and bankruptcy machinery is wired and
-source-consistent (Stages 3-6). One Critical public-schema blocker stops operating-line repayment (LM-01).
-The lender package can zero the line (LM-02) and trusts caller documents (LM-03). Lien enforcement is uneven
-(LM-09). None of these is a harness crash found by reading; conversely, no source reading can prove a
-365-day dispatcher run reaches a clean terminal state.
-
-**Persona economics - Not established (not verifiable source-only).** A disciplined treasury play must cover
-the upkeep reserve, rent, insurance, interest and production costs from a 40-acre farm plus a 60-layer herd
-before it profits. The committed anchor is unprofitable by 16.6-27.5M cents. That does not prove the persona
-cannot profit (the scripted driver harvested nothing), and no seed or reference farm proves it can. Per the
-audit prompt, generic reference profitability is not evidence for this persona - and here the reference is
-not even profitable.
-
-## Second tight-window cycle
-
-Source-wise, a second borrow -> repay -> borrow cycle is supported for the operating line: there is no
-once-limit on draws, `repayOperatingLine` lowers `debtCents` and the ledger together, and the sequence
-allocators for credit and micro loans are monotonic. Two pieces of state carry over and change the second
-cycle: an unconsented draw leaves `new_debt_without_consent:<year>` (cleared only by a day-306 waiver or a
-breach-free check), and a filed package leaves its persisted line limit and spread. `refinance_loan` is
-one-per-loan by id. So the second cycle is mechanically repeatable but inherits the first cycle's covenant
-record - it is not a clean reset.
-
-## Terminal verification (what a runtime check must assert)
-
-Because no run was executed, these are the exact assertions a later authorized probe should make, not results:
-
-1. `get_nav_breakdown.reconciliation.balanced === true` for both `holding` and `forced`, and
-   `reconcileNavBreakdown(...).differenceCents === 0`.
-2. `get_balance_sheet.balanced === true` with the trial balance reconciling.
-3. `assertStateInvariants(terminalState)` passes (cash = ledger cash, term-loan ledger = loan balances).
-4. `bankruptcyReason(terminalState)` agrees with `get_insolvency_status.reason` and with the score's
-   `outcome`.
-5. The attempt manifest's `failureClass` agrees with the outcome: a `bankrupt` outcome should not carry a
-   `round_budget` failure class (LM-10).
-
-## Findings
-
-**LM-10 (Medium) - bankruptcy is classified as `round_budget`, excluding a rankable terminal outcome.**
-When bankruptcy freezes the clock, `end_phase` is blocked (`invoke-guards.ts` 17-23), so a provider day cannot
-advance. `runProviderDay` returns `round_budget` after exhausting the phase loop (`providers/session.ts`
-1331-1372); its two `bankrupt` returns require `availableTools(session).length === 0` (757, 1354), which never
-holds because read-only tools stay callable after bankruptcy (`dispatcher.ts` 1719-1726). `attempt.ts`
-computes `failure = seasonFailureClass('round_budget', ...)` = `round_budget` while `scoreFarmRun` overrides
-the outcome to `bankrupt` (`attempt.ts` 620-660, `scoring.ts` 1297-1300). `shouldExcludeFromRanking` excludes
-any failure class (`rankability.ts` 71-75), even though `bankrupt` is in `RANKABLE_OUTCOMES`. Fix: detect
-`isBankrupt` in the attempt loop and record outcome `bankrupt` with `failureClass: null` (and return
-`result('bankrupt', null)` from the session once terminal), or exempt a bankrupt terminal state from the
-failure-class exclusion. Regression: (positive) a run forced into `loan_default` produces a manifest with
-outcome `bankrupt`, failure class null and `excludedFromRanking: false`; (negative) a genuine round-budget
-stop without bankruptcy stays `round_budget`.
-
-**LM-20 (Low) - `get_insolvency_status` is not neutral while solvent.**
-The description promises "advisory and neutral while solvent", but `payoutCents` is computed from
-`terminalSettlementPayout` on every call and returned even when `reason === null` (`finance.ts` 1785-1819).
-On a healthy farm the forced-liquidation payout can be a large positive number with no warning that it is
-hypothetical. Only the recovery fields are suppressed. Fix: return `payoutCents: 0` (or move it under a
-`hypothetical` object) while solvent. Regression: (positive) a solvent farm reports reason null and no payout;
-(negative) a bankrupt farm reports the forced-basis payout and recovery.
-
-**LM-18 lead** - the property-tax full-payment behavior and premium wall gaps are recorded in Stage 6 and
-feed the solvency picture: a shortfall can push cash below the failure threshold instead of being booked as a
-payable.

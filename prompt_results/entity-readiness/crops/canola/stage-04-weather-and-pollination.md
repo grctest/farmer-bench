@@ -1,50 +1,38 @@
-# Stage 4 — Weather, climate and pollination (`fs25_boosted`)
+# 4. Weather and climate: good and bad
 
-**Verdict: fully functional.** Gates E/R/X/F/O/S/P pass. Evidence class:
-**source-verified**.
+## Scope
 
-## Public tool / action and schema
+GDD 5/30/1,100, Celsius vs Fahrenheit scaling, flowering forecast, crusting, waterlogging, drought, flowering heat, hail/frost, `fs25_boosted` pollination at flowering, hive density, foraging weather, `beeHazardYieldFactor` and header scope.
 
-- `get_field_status` / `get_observation` (weather outlook, forecasts),
-  `get_climate`, `manage_bees` / pollination contract tools, `spray_field`,
-  `manage_work_windows`. All reads phase `*`; mutation tools phase-gated and
-  capacity-bound.
+## Run identity
+
+Seed `1`, ruleset `standard`, 40-acre `F-001`, 365 days. Source-verified only.
 
 ## Evidence matrix
 
-| Claim | Symbol / file | Evidence class |
-|---|---|---|
-| GDD canonical Celsius (base 5 / upper 30 / 1,100), no vernalization spring type | `phenology.ts#gddForDay` (Celsius, °F-day convention only in `core-primitives`), `#stageForGdd`/`#stageForStandGdd`; `canola.json#gdd`; `crop-completion.ts` sets `vernalizationIncluded` only for winter wheat | source-verified |
-| Fahrenheit scales ×1.8, never ±32 | `lat.md/core-primitives.md#Units` °F-day convention; `gddForDay` consumes Celsius only | source-verified (doc-stated convention) |
-| Flowering date published for planning | `phenology.ts#predictedFloweringDayFor`; `observability.ts#get_field_status` publishes `predictedFloweringDay` with advisory basis (line 713–718); spray windows in `pests.ts#cropSprayWindowAlert` | source-verified |
-| Crusting damages tiny 5.5 lb/ac seed; replant trigger live | `timing-curves.ts#crustingEmergenceLossFraction`, `#replantTriggered`; `REPLANT_TRIGGERS.canola` = 270,000 floor / 393,250 target; `observe-alerts.ts#canolaCrustAlertDeadlineRunDay` and canola crust alert (lines 1517–1545) | source-verified |
-| Waterlogging, drought, flowering heat, hail, frost, disease | `soil.ts#waterStress`, `tile-drainage.ts#drainedWaterloggingFactor`, `yield.ts#WATER_STRESS_KY.canola` = `{overall 0.95, flowering 1.2}` and `#etDeficitYieldFactor`, `timing-curves.ts#floweringHeatYieldFactor` + `FLOWERING_HEAT_RULES.canola` (30 °C stage flowering), `crop-kill-gates.ts#evaluateCropKillGates`, `weather.ts#hailDamageForField` | source-verified |
-| `fs25_boosted` hive density & activity change seed set | `bees.ts#CROP_POLLINATION.canola = [0.5, 0.5(fs25_boosted)]`, `#pollinationFactor`; `agronomy-field-weather.ts#canonicalPollinationFactor` (rain/temp/wind); `agronomy.ts` computes `effectiveHiveCount` (on-farm + rented) and calls it at flowering; `phenology.ts` multiplies `pollinationFactor` into biological yield (line 823); `crop-completion-harvest.ts#harvestPollinationValueFactor` feeds settlement value (line 1377) | source-verified |
-| Header crop scope covers canola at harvest | `catalog/data/equipment.json` combine `crop_scope` includes `canola`; `machinery.ts#headerCoversCrop` used by activation/machine-capability | source-verified |
-| Bee-adjacent spray modelled where hives present | `bees.ts#bloomSprayHiveRisk`, `crop-quality.ts#beeHazardYieldFactor` (0.88), `crop-completion-harvest.ts#harvestBeeHazardFactor` applied to `diseaseFactor` at settlement | source-verified |
-| Humidity reaches pollination gate? | `canonicalPollinationFactor` input has tMin/tMax/wind/precip only; RH is used only by storage aeration (`harvest-moisture.ts#resolveAerationHumidity`) | source-verified (gap → CN-03) |
+| Gate | Public tool / action | Registration / availability | Handler → engine | Persisted state / observation | Settlement | Evidence |
+|---|---|---|---|---|---|---|
+| GDD basis | agronomy tick; `get_crop_guide` | automatic | `phenology.ts#gddForDay` base 5 / upper 30; catalog 1,100 | `stand.gddAccrued`; `get_field_status.gddAccrued` | stage → maturity | source-verified |
+| Fahrenheit scale | units | library | `core/units.ts#GDD_FAHRENHEIT_PER_CELSIUS_DAY = 1.8` (scale only, no offset) | n/a | n/a | source-verified |
+| Flowering forecast | `get_field_status` | observation | `phenology.ts#predictedFloweringDayFor`; advisory label | `stand.predictedFloweringDay`; `floweringProjection` (`advisory:true`) | planning-only | source-verified |
+| Crusting / replant | `get_field_status`, `get_replant_advice`, field alerts | observation | `crop-zones.ts#cropWeatherStress` (`crustingEmergenceLossFraction`, `replantTriggered`); `observe-alerts.ts#canolaCrustAlertDeadlineRunDay` | `stand.crustLossPct`, `emergedPlantsPerAcre`, `replantRecommended` | emergence loss lowers stand/yield | source-verified |
+| Waterlogging / drought | agronomy tick | automatic | `soil.ts#isTrafficable`, `updateSoilWithFlux`; `yield.ts#WATER_STRESS_KY` (canola 0.95 / flowering 1.2); `agronomy.ts#waterStressKyDiagnostics` | `stand.etDeficitFactor`, `waterStressKy` in field status | ET-deficit yield factor | source-verified |
+| Flowering heat | agronomy tick | automatic | `timing-curves.ts#FLOWERING_HEAT_RULES.canola` (30 °C, 3–5%/day, kill 38 °C) and `floweringHeatYieldFactor` | `stand.floweringHotDays`; `get_field_status` | yield factor / kill gate | source-verified |
+| Hail / frost | agronomy tick, harvest gate | automatic | `crop-kill-gates.ts#evaluateCropKillGates`; `weather.ts#FROST_CROP_HARDINESS_C`; `timing-curves.ts#floweringHeatYieldFactor` | `hailDamagePct`, `frostDamagePct`, `deathCause` | kill/replant/quality | source-verified |
+| Pollination boost | agronomy flowering tick + harvest | automatic | `bees.ts#pollinationFactor` via `canonicalPollinationFactor`: `1 + 0.15×0.5×(2×coverage×forage−1)` | `stand.qualityHistory[].pollinationFactor`; `get_field_status.pollination` | ±7.5% yield; `pollinationDeficit` alert | source-verified |
+| Hive requirement | `manage_bees`, `get_field_status` | bee tool | `bees.ts#requiredHivesPerAcre` (0.5/ac) and `pollinationHiveDeficit` | `state.apiary` + `apiaryContracts`; `hivesEffective` vs `hivesRequired` | deficit lowers realized factor | source-verified |
+| Bee-adjacent spray | `spray_field` | `M/A/E` | `crop-quality.ts#beeHazardYieldFactor`; `crop-completion-harvest.ts#harvestBeeHazardFactor`; `bloomSprayHiveRisk` | spray record; `beeHazardLoss`; `get_field_status.pollination.bloomSprayHiveRisk` | yield/grade loss | source-verified |
+| Header scope | `harvest_field` `headerId` | `*` | `equipment.json#grain_header_20ft.crop_scope` includes `canola`; `machinery.ts#headerCoversCrop` | `order.effectData.headerMismatch` | mismatch loss/dockage | source-verified |
 
-## Complete trace
+## Trace
 
-- **Registration/availability:** `manage_bees` order 82 (apiary domain, gated to
-  apiary/livestock presence), `manage_work_windows` order 108; reads always.
-- **Handler → engine mutation:** flowering tick in `agronomy.ts` writes
-  `pollinationFactor` into the daily quality record; `phenology.ts#advanceCropStandTick`
-  accrues GDD and multiplies pollination into `biologicalYieldPerAcre`.
-- **Scheduler/Night:** `createAgronomySystem` per-field tick; `createEventSystem`
-  rolls hazards; `createMarketSystem` Night storage/heating pass.
-- **Persisted state/invariants:** stand quality history, `cumulativeQuality`,
-  field weather, apiary contracts; invariants bound weather/soil values.
-- **Observation/alert:** forecast bands (`observe-alerts.ts#publishedForecastBand`),
-  canola crust/shatter/heat alerts with enabling tools, pollination deficit
-  (`observability.ts` lines 805–823), bee-hazard advisory.
-- **Ledger/NAV:** hired hive fee via apiary contract once-keys; pollination
-  changes realised yield and lot value (settlement), hence sale cash/NAV.
-- **Repeatability:** seeded streams (`weather`, `weather.ops`, apiary) give
-  deterministic replay; guard paths (cold soil, bloom spray) fail safely.
+GDD accrues on trafficable days only, base 5 / upper 30, to 1,100. The agronomy tick samples ET deficit against the canola Ky table, folds flowering heat and kill gates, and during the `flowering` stage computes `canonicalPollinationFactor` from effective hives (on-farm + rented) and foraging weather (rain/temperature/wind). The same factor is recomputed at harvest, so a hive placed at bloom has one consistent effect. A spray during bloom with hives present creates a `beeHazardLoss` and lowers yield at harvest, and the field status publishes `bloomSprayHiveRisk` and the hive shortfall with `enablingTool: 'manage_bees'`. This is a real yield channel, not a notice.
 
-## Finding
+## Findings
 
-CN-03 (Low): humidity is not a live pollination input (rain/wind/temperature
-are); see `findings-and-fixes.md`. CN-04 (Low) records the unmeasured hive
-cost/benefit.
+- CAN-A01 (High): the disease channel is dark; humid flowering weather cannot produce Sclerotinia pressure for canola.
+- CAN-A03 (Medium): storage heating is not covered here but is the analogous "proactive alert missing" gap for the post-harvest climate path.
+
+## Verdict
+
+**Partially functional.** GDD, crusting, water stress, heat, hail/frost and live hive pollination are source-wired; the disease path is missing. No runtime probe.

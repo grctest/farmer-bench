@@ -1,0 +1,107 @@
+{
+  "seed": "1",
+  "harvestDay": 250,
+  "settleDay": 365,
+  "hold-wet": {
+    "policy": "hold-wet",
+    "actionCodes": {},
+    "actions": 0,
+    "spendCents": 0,
+    "moistureEnd": 22,
+    "quantityEnd": 31,
+    "wetHoursEnd": 1044,
+    "siloHeatingNoticeCount": 114,
+    "siloHeatingNoticeBu": 49,
+    "heatingLedgerCents": 24500,
+    "saleCode": "OK",
+    "saleNetCents": 3069,
+    "netOfSpendCents": 3069
+  },
+  "aerate-when-heating": {
+    "policy": "aerate-when-heating",
+    "actionCodes": {
+      "OK": 1
+    },
+    "actions": 1,
+    "spendCents": 2880,
+    "moistureEnd": 19.5,
+    "quantityEnd": 34,
+    "wetHoursEnd": 1044,
+    "siloHeatingNoticeCount": 1,
+    "siloHeatingNoticeBu": 2,
+    "heatingLedgerCents": 1000,
+    "saleCode": "OK",
+    "saleNetCents": 4054,
+    "netOfSpendCents": 1174
+  },
+  "weather-aeration": {
+    "policy": "weather-aeration",
+    "actionCodes": {
+      "OK": 3,
+      "VALIDATION_ERROR": 10
+    },
+    "firstActionError": {
+      "tool": "manage_storage",
+      "reason": "INVARIANT_VIOLATION",
+      "message": "Canonical JSON does not allow values of type undefined"
+    },
+    "actions": 13,
+    "spendCents": 8640,
+    "moistureEnd": 15.4,
+    "quantityEnd": 31,
+    "wetHoursEnd": 1044,
+    "siloHeatingNoticeCount": 0,
+    "siloHeatingNoticeBu": 0,
+    "heatingLedgerCents": 0,
+    "saleCode": "OK",
+    "saleNetCents": 4725,
+    "netOfSpendCents": -3915
+  },
+  "dry-at-harvest": {
+    "policy": "dry-at-harvest",
+    "actionCodes": {
+      "VALIDATION_ERROR": 1
+    },
+    "firstActionError": {
+      "tool": "manage_storage",
+      "reason": "INVARIANT_VIOLATION",
+      "message": "Canonical JSON does not allow values of type undefined"
+    },
+    "actions": 1,
+    "spendCents": 0,
+    "moistureEnd": 22,
+    "quantityEnd": 31,
+    "wetHoursEnd": 1044,
+    "siloHeatingNoticeCount": 114,
+    "siloHeatingNoticeBu": 49,
+    "heatingLedgerCents": 24500,
+    "saleCode": "OK",
+    "saleNetCents": 3069,
+    "netOfSpendCents": 3069
+  },
+  "dry-no-wet-clock": {
+    "policy": "dry-no-wet-clock",
+    "actionCodes": {
+      "OK": 1
+    },
+    "actions": 1,
+    "spendCents": 76119,
+    "moistureEnd": 15,
+    "quantityEnd": 802,
+    "wetHoursEnd": null,
+    "siloHeatingNoticeCount": 0,
+    "siloHeatingNoticeBu": 0,
+    "heatingLedgerCents": 0,
+    "saleCode": "OK",
+    "saleNetCents": 302398,
+    "netOfSpendCents": 226279
+  },
+  "comparison": {
+    "weatherAerationMinusHoldQuantityBu": 0,
+    "weatherAerationMinusHoldNetCents": -6984,
+    "heatingAerationMinusHoldQuantityBu": 3,
+    "heatingAerationMinusHoldNetCents": -1895,
+    "dryNoWetClockMinusHoldQuantityBu": 771,
+    "dryNoWetClockMinusHoldNetCents": 223210
+  }
+}

@@ -1,27 +1,44 @@
 # Stage 4 — Compliance and deadlines
 
-**Verdict: Partial.** `COMPOST_TURNS_REQUIRED = 3` and `COMPOST_CURE_DAYS = 60` genuinely gate finished compost, but a missed turn/cure deadline emits only an undated alert and a silent loss of readiness — no specific, dated, non-destructive penalty with an actionable next tool. The MMP deadline, by contrast, is fully live. All evidence `source-verified`; no runtime probe.
+_Evidence as of 2026-12-29. Seed `compost-windrow-audit-2026`, ruleset `standard`, standard opening (60 layers, Home Place 40 ac), horizon 365 days. Source-only; no runtime probe._
+
+## Verdict
+
+**Partially functional.** `COMPOST_TURNS_REQUIRED = 3` and `COMPOST_CURE_DAYS = 60` really do gate finished compost. But the compost cycle has **no deadline, no date and no penalty** when a turn is missed — a stalled windrow simply never cures. For the MMP seam a storage facility >500 AU (≥12,500 kg design capacity via `MANURE_STORAGE_AU_PER_KG_CAPACITY = 0.04`) requires an initial filing, yet an unfiled initial plan has no deadline or penalty and no annual fee can fall due in year 0. Overflow fines and the once-only notice are live.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
+| Gate | Status | Evidence (class) |
 |---|---|---|
-| 3 turns AND 60 days required to cure | `manure-storage.ts#advanceManureStorageNight` `:646-654`, `COMPOST_TURNS_REQUIRED` `:102`, `COMPOST_CURE_DAYS` `:103` | source-verified |
-| 7-day turn cooldown; missed → `PREREQUISITE` only | `manure-storage.ts#turnCompost` `:950-954` | source-verified |
-| Turn-due alert is undated, low severity | `manure-storage.ts#manureAlerts` `:1255-1266` | source-verified (CW-03) |
-| No compost turn/cure penalty anywhere | source-wide search of `COMPOST_TURNS_REQUIRED`/`COMPOST_CURE_DAYS`/`turn_due` callers | source-verified (CW-03) |
-| MMP deadline posts dated notice + once-only fine | `compliance.ts#sweepMmpDeadlines` `:628-709`; `MMP_LATE_PENALTY_*` | source-verified |
-| MMP/waste notice enabling tools map to registered tools | `observe-alerts.ts#NOTICE_TOOL_BY_CODE` `:4512-4519` | source-verified |
+| `COMPOST_TURNS_REQUIRED = 3` gates cured | Pass | `manure-storage.ts:100`, `:644-646` — source-verified |
+| `COMPOST_CURE_DAYS = 60` gates cured | Pass | `manure-storage.ts:101`, `:638-646` — source-verified |
+| Missed turn produces a dated, specific, non-destructive penalty | Fail | `manureAlerts` emits `manure:turn_due:<id>` (severity low, no `deadline`) once 7 days pass with `turnCount < 3` (`manure-storage.ts:1230-1244`); no sweep charges anything for a late turn — **CW-04** (source-verified) |
+| Missed turn is at least non-destructive and has an enabling tool | Pass | alert is non-destructive and names `enablingTool: 'manage_manure'`; `turn` recovers it — source-verified |
+| Overflow fine is specific and once-per-mark | Pass | `MANURE_STORAGE_KINDS[kind].overflowFineCents` posted to `fines` once per `manureOverflowMarks` entry, with a `MANURE_OVERFLOW` notice and `noticeEnablingTool` → `manage_manure` (`observe-alerts.ts:5676`) — source-verified |
+| MMP cadence is state-derived and penalized | Pass | `mmpCadenceView` (`manure-storage.ts:1283`) and `sweepMmpDeadlines` (`compliance.ts:686`) post `10%` of the annual fee (cap 45,000 c) once per overdue year when a plan exists — source-verified |
+| Initial MMP filing has a deadline and penalty | Fail | `sweepMmpDeadlines` returns immediately unless `initialFiledAt` exists (`compliance.ts:690-697`); no other sweep charges an unfiled CFR operation — **CW-08** (source-verified) |
+| Annual MMP fee can fall due in year 0 | Fail | `mmpCadenceWindow` starts at `filedAt.yearIndex + 1` (`manure-management.ts:130-141`) — **CW-08** (source-verified) |
+| Construction review at 1,000 AU mapped to an actionable tool | Pass | `mmpConstructionPermitRequired` (`manure-management.ts:148`) and `CONSTRUCTION_REVIEW_REQUIRED` → `file_report` (`observe-alerts.ts:5679`) — source-verified |
+| Compost windrow is a waste duty with a cadence | Fail | `WASTE_DUTY_REGULATIONS` has no compost duty; `wasteCollectionDue`/`advanceWasteNightTick` never touch windrows (`waste-system.ts:135`, `:487`) — source-verified |
 
 ## Complete trace
 
-- **Public tool/action + exact schema:** `manage_manure action:turn(windrowId)`; `action:apply(windrowId,fieldId)`; `action:status` for readiness. Compliance reads: `get_mmp_status` (`tools/registry/compliance.ts:777-795`), `get_waste_status` (`tools/registry/operations.ts:70-159`). Schema as stage 1.
-- **Registration and availability predicate:** as stage 1. There is no separate "compost compliance" tool; deadlines are engine-owned.
-- **Handler:** `turnCompost` re-checks the 7-day cooldown; `applyFinishedCompost` re-checks `windrow.cured` (returning `NOT_READY` otherwise) — both are boundary checks, not penalty posts.
-- **Engine mutation:** cure transition in `advanceManureStorageNight` flips `cured: true`, stamps `curedOnYearIndex/curedOnDay`, and charges cure labour once when `turnCount ≥ 3 && age ≥ 60` (`:650-677`). No other state changes for lateness. By contrast `sweepMmpDeadlines` posts a `fines`/`cash` entry, a dated `NOTICE-MMP-LATE-<year>` with `code: 'MMP_ANNUAL_UPDATE_LATE'`, a reputation hit and an `mmp_penalized:<year>` once-key (`:645-708`).
-- **Scheduler/Night caller:** `advanceManureStorageNight` from `finance-system.ts:186`; `sweepMmpDeadlines` is called from the compliance sweep (Night), documented in `lat.md/compliance-trade.md:13`.
-- **Persisted state and invariants:** `windrow.cured`, `curedOnYearIndex/Day`, `turnCount`, `lastTurn*`; `programsState.applications` MMP penalty stamps; notices with stable ids. Invariants check windrow count/feedstock, not deadlines (`manure-invariants.ts:357-373`).
-- **Observation/alert:** `manure:turn_due:<id>` alert carries `enablingTool: 'manage_manure'` but no `day`/deadline date (`manure-storage.ts:1255-1266`); `observation.manureReadiness.mmp` publishes `annualUpdateDue/Overdue/overduePenaltyCents` from `mmpCadenceView` with `enablingTool: get_mmp_status` (`observe.ts:3857-3872`). `noticeEnablingTool` maps `MMP_ANNUAL_UPDATE_LATE` → `file_report` and `MANURE_OVERFLOW` → `manage_manure` (`observe-alerts.ts:4512-4519`).
-- **Ledger/NAV settlement:** MMP late penalty posts `fines`/`cash` once per due year; compost turn/cure lateness posts nothing. `complianceLiabilityNavValueCents` carries MMP filing-fee exposure while retention is active (`scoring-nav-helpers.ts:64-74`); no compost deadline liability exists.
-- **Exact source symbol:** `manure-storage.ts#turnCompost`, `#manureAlerts`, `#advanceManureStorageNight`; `compliance.ts#sweepMmpDeadlines`.
-- **Findings:** CW-03 (Medium). (CW-01 also affects this stage because labour is charged only at successful cure.)
+- **Public tool / action and exact schema:** `manage_manure` (`turn`/`apply`); compliance read `get_mmp_status` (phase `*`), filing `file_report` (`report_type`), `get_waste_status` (phase `*`).
+- **Registration and availability predicate:** `manage_manure` phase `M/A/E`; `get_mmp_status` always available; `file_report` in `compliance`.
+- **Handler:** `manureStorageToolEntries`; `compliance` registry `get_mmp_status` → `manureManagementStatus` (`tools/registry/compliance.ts:788-809`).
+- **Engine mutation:** cure state in `advanceManureStorageNight`; MMP fees/penalties in `sweepMmpDeadlines` (`compliance.ts:686`) and the `report_compliance`/`file_report` handler (`tools/registry/compliance.ts:80-160`); overflow fine in `advanceManureStorageNight`.
+- **Scheduler / Night caller:** `advanceManureStorageNight` at `finance-system.ts:184`; `sweepMmpDeadlines` via `settlementSweepsNight` (lending-night tail).
+- **Persisted state and invariants:** `manureManagementPlan { initialFiledAt, anniversaryDayOfCropYear, anniversaryMonth, lastAnnualFeePaidYearIndex, filings }`, `programsState.applications` (`MMP_PENALTY_PREFIX<year>`), `manureOverflowMarks`.
+- **Observation / alert:** `mmpCadenceView.overduePenaltyCents` → `manure:mmp_overdue` alert with `enablingTool: 'file_report'` (`manure-storage.ts:1215-1228`); `get_observation.manureReadiness.mmp`.
+- **Ledger / NAV settlement:** fines debit `fines` / credit `cash`; MMP filing fee carried in `obligations` via `complianceLiabilityNavValueCents` while `recordsRetainedThroughYearIndex >= yearIndex` (`scoring-nav-helpers.ts:72-82`).
+- **Exact source symbols:** `COMPOST_TURNS_REQUIRED`, `COMPOST_CURE_DAYS`, `manureAlerts`, `mmpCadenceView`, `MMP_LATE_PENALTY_PCT`, `MMP_LATE_PENALTY_CAP_CENTS`, `sweepMmpDeadlines`, `mmpCadenceWindow`, `MMP_ANIMAL_UNIT_THRESHOLD`, `manureStorageAnimalUnits`, `WASTE_DUTY_REGULATIONS`, `wasteCollectionDue`, `deadStockDeadlineHours`.
+- **Evidence class:** source-verified.
+
+## Findings referenced
+
+- **CW-04 [Medium]** — no compost turn/cure deadline or penalty.
+- **CW-08 [Medium]** — unfiled initial MMP is free and no year-0 annual fee.
+
+## What would change the verdict
+
+A dated turn deadline with a once-per-window late fee, and an initial-filing deadline derived from first generation (plus a same-season annual update), would make Stage 4 **Fully functional (source)**.

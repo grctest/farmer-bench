@@ -1,46 +1,70 @@
 # Stage 3 — Nutrition: good and bad
 
-Verdict: **fully functional**. Evidence: source-verified.
+**Stage verdict:** Fully functional for the nitrogen-fixing contract. Alfalfa fixes its own N,
+still draws and exports P/K, and pays the pH/lime/timing penalties. No N-credit inflation.
 
-## Gates
+## Public tool/action and schema
 
-| Gate | Result | Basis |
+| Tool | Action | Notes |
 |---|---|---|
-| Exposed | pass | `fertilise_field`, `apply_lime`, `apply_manure`, `manage_input`/`order_input`, `get_nutrient_status`. |
-| Reachable | pass | rates validated against catalog profiles; seed/lime/manure lots from inventory. |
-| Executed | pass | `applyFertilizerWorkOrder`/`applyLimeWorkOrder` settle effects; uptake runs each tick in `createAgronomySystem`. |
-| Effective | pass | P/K into the stand, N demand zero via fixation; harvest export debits removal. |
-| Observable | pass | `get_nutrient_status`, field status sufficiency, `recommend_lime`. |
-| Settled/durable | pass | soil pools and uptake ledger validated by invariants. |
-| Repeatable | pass | uptake curve and removal profile are pure and replay-stable. |
+| `fertilise_field` | `fertilise_field` | books N/P/K/lime orders (`field-work.ts:598`) |
+| `get_nitrogen_balance` | read | field nutrient readout |
+| `get_field_status` | read | publishes nutrient sufficiency and pH |
+| `get_fertilizer_plan` / `get_crop_guide` | read | rate guidance / catalog N fields |
+
+Alfalfa's catalog `nitrogen_credit_lb_ac` and `nitrogen_reference_lb_ac` are both `null`, so no
+automatic N bill or credit is fabricated. The N guidance that exists
+(`ALFALFA_NITROGEN_CREDIT_BANDS` in `nutrient-recommendations.ts`) is for the **following** crop,
+not for an alfalfa stand.
+
+## Closed loop trace
+
+| Step | Symbol | Evidence |
+|---|---|---|
+| Uptake shape | `cropUptakeShapes` (`nutrient-demand.ts:104`) has alpha/beta for N, P, K | source-verified |
+| Beta CDF distribution | `cumulativeBetaUptake` (`:613`), `betaUptakePeak` (`:679`) | source-verified |
+| In-season uptake | `applyCropNutrientUptake` called from `agronomy.ts` tick; N credit at `crop-nutrients.ts:344` yields `cropNitrogenFixationFraction('alfalfa') = 1`, so N demand is zero while P/K still draw | source-verified |
+| Fixation fraction | `cropNitrogenFixationFraction` (`nutrient-demand.ts:521`) reads `biologicalNitrogenFixationFraction: 1` and is suppressed by abundant soil N | source-verified |
+| Harvest export | `settleCropNutrientsAtHarvest` (`crop-nutrients.ts:333`) multiplies N removal by `(1 - fixation)` = 0; P/K removal exported | source-verified |
+| P/K removal per ton | `NUTRIENT_REMOVALS.alfalfa`: 40 lb N, 12 lb P2O5, 45 lb K2O per short ton (`nutrient-demand.ts:374`) | source-verified |
+| Lime staleness | `limeStaleStatus` / `LIME_STALE_DAYS_WITHIN_HORIZON` in `soil-grading.ts`; 3% yield drag via `limeStalenessYieldFactor` | source-verified |
+| pH factor | `phQualityFactor` folded into `nutrientQuality` (`agronomy.ts:2052`) | source-verified |
+| Denitrification | `dailyDenitrificationLossKgHa` and `nutrientMassBalance` in `soil.ts`; wet ground + high N costs N | source-verified |
+| Manure setbacks | `manureSetbackCheck` in `spatial-nutrients-spray-health.ts:1055` / `manure-storage.ts:1007` | source-verified |
+
+## Persistence and invariants
+
+Soil pools persist on `field.soil` (nitrate/ammonium/P/K) and are reconciled by
+`nutrientMassBalance`; nutrient settlement is order-keyed so replay does not double-debit.
+`assertStateInvariants` runs each tick (via `runTick`) over the field/soil hub.
+
+## Observation
+
+`get_field_status` / `get_nitrogen_balance` publish nutrient sufficiency rows, and the
+field-decision projection raises lime-staleness and pH advice. No N-budget is invented for
+alfalfa because both N catalog fields are null.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Class |
+| Requirement | Result | Evidence class |
 |---|---|---|
-| No N credit/reference invented | `alfalfa.json#nitrogen_credit_lb_ac/#nitrogen_reference_lb_ac` null; `crop-completion.ts:840-843` credits only soybean; `settleCropNutrientsAtHarvest` applies fixation not a soil credit | source-verified + committed-artifact |
-| N fixation fraction 1 for alfalfa | `nutrient-demand.ts#cropUptakeBaseline.alfalfa.biologicalNitrogenFixationFraction:1`; `crop-nutrients.ts#applyCropNutrientUptake` (fixation = potential × fraction); `#settleCropNutrientsAtHarvest:343-348` | source-verified |
-| P/K beta uptake live | `nutrient-demand.ts#cropUptakeShapes.alfalfa`, `#cumulativeBetaUptake`, `#betaUptakePeak`; `crop-nutrients.ts#applyCropNutrientUptake` | source-verified |
-| Removal debits at each cut | `crop-completion-harvest.ts:830-836` calls `settleCropNutrientsAtHarvest` on every harvest; per-cut yield re-enters the pool via regrowth (whole-field branch) | source-verified |
-| Lime to correct pH | `soil.ts#applyLime`, `soil-grading.ts#limeStaleStatus` | source-verified |
-| Manure setbacks respected | `src/farmbench/tools/registry/manure.ts#manureToolEntries` (apply_manure validates setback/winter rules, records violation rather than silent accept) | source-verified |
-| Fall/wet-N denitrification & mass balance | `soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance`, `nutrient-timing.ts#fallAnhydrousAllowed`, `#wetSpringRetention` | source-verified |
-| Alfalfa N credit bands (successor crop) | `nutrient-recommendations.ts#ALFALFA_NITROGEN_CREDIT_BANDS`, `#cornNitrogenRecommendation` nets alfalfa credit (not applied to alfalfa itself) | source-verified |
+| No invented N bill or auto-credit for alfalfa | pass | source-verified |
+| `applyCropNutrientUptake` moves P/K with N fixed | pass | source-verified |
+| `cumulativeBetaUptake`/`betaUptakePeak` live | pass | source-verified |
+| `settleCropNutrientsAtHarvest` debits P/K per cut, N=0 | pass | source-verified |
+| Lime pH correction + stale-lime drag live | pass | source-verified |
+| Wet-ground N loss (`dailyDenitrificationLossKgHa`) | pass | source-verified |
+| Manure setbacks respected | pass | source-verified |
+| N fixation suppressed only by soil N (state-derived) | pass | source-verified |
 
-## Complete trace
+## Bad practice priced
 
-- **Exposed/schema**: fertilizer product id and rate validated by
-  `fertilizer.ts#isFertilizerProductId` / `nutrient-timing.ts#fertilizerMaxRateLbPerAc`;
-  caller nutrient-analysis labels are rejected at the boundary.
-- **Reachable/executed**: work orders bind machine/operator or queue; completion
-  handlers write soil pools once per order id (`crop-operations.ts#applyFertilizerWorkOrder`).
-- **Effective**: daily uptake is drawn with Liebig `min` sufficiency and capped
-  by the actual soil pool, so an early single application cannot bank late demand
-  and cannot overdraw; excess N burn is bounded.
-- **Observable/recoverable**: sufficiency, stale-lime and nitrate alerts name
-  enabling tools; a refused nutrient order leaves state intact.
-- **Settlement/NAV**: soil N/P/K feed `scoring.ts#environmentalQualityBreakdown`;
-  harvest export is capped by the available pool.
-- **Repeatability**: AF-26-01 limits the number of cuts (and therefore removal
-  events) in the default path, but the nutrition mechanics per cut are live.
-- **Findings**: none specific to nutrition.
+- Assuming a large N application helps: fixation already supplies N, and excess soil N only
+  raises burn/leaching (and N is not credited in the alfalfa N balance).
+- Stale lime on an acidic stand: `limeStalenessYieldFactor` 3% drag plus `phQualityFactor`.
+- Fall nutrient application on wet ground: denitrification loss / nitrate decay.
+
+## Gaps
+
+None specific to nutrition. The double-count case is handled: `settleCropNutrientsAtHarvest`
+reuses `soilNutrientUptakeKgHa`, so only the net removal above in-season uptake is exported.

@@ -1,38 +1,35 @@
-# Stage 7 - Profit
+# 07 — Profit
 
-## Assessment (static; no season run)
+Does a fixed-seed 365-day year reward wind-smart timing and punish drift damage to standing, or is drift cosmetic?
 
-This re-audit does not run a fixed-seed 365-day year, so it cannot claim a
-profit number. What the code shows about the drift edge:
+## The economics that exist
 
-- Drift cost reaches the score: a complaint docks 6-18 standing, worth about
-  $24-$72 NAV at 400 cents/point, plus neighbour trade multipliers of
-  0.95-1.05 and an optional spray-bill multiplier (scoring.ts 411-414,
-  629-652; registry/community.ts 177-186; run-config.ts 336-339).
-- The agent's edge is wind timing. The machinery is now largely present -
-  continuous deposition, a pre-spray hold, `get_drift_risk`, a per-field
-  `driftGeometry` row - but the decision layer is not trustworthy:
-  - the continuous hold is inverted relative to the documented wind
-    convention (WD-H1);
-  - the caller can shrink the hard setback and the settlement buffer
-    (WD-H2);
-  - the wind-widened buffer erases exposure for the closest neighbours
-    (WD-H3);
-  - two tolerances and two wind authorities disagree (WD-M1, WD-M6);
-  - the hold is booking-only and skippable via activation or a contractor
-    (WD-M7).
-- The reward is thin: a complaint is a small book hit unless the agent trades
-  with that neighbour, and spray standing pricing is opt-in (WD-M9). A
-  wind-smart agent gains little over a spray-anyway agent; a drift-causing
-  agent loses little.
-- The prompt's note that the "profit lens is a soil proxy" is consistent with
-  `environmentalQualityBreakdown`, where the standing bucket is one small
-  component beside soil quality and structure condition (scoring.ts
-  569-760). No fixed-seed run was executed to quantify it.
+- **Cost of a complaint (probed, seed `wind-drift`):** one drift complaint = −6 standing = `-2,400 cents` of NAV (`-$24`), plus ~1.2 % worse local terms. At 3–4 complaints in a season the total is on the order of `$70–$100`, against a farm whose opening NAV is already negative on this seed.
+- **Cost of avoiding it:** the gate blocks `214/365` days at tolerance 0.35 (seed `wind-drift`); the agent simply waits for a calm day. Spray passes are few, so waiting is nearly free. The one true economic cost of waiting is delayed weed/pest control — which is not drift-specific and is outside this lens.
+- **No penalty for spraying on a *moderate* day:** risk between 0.25 and 0.35 is still proceedable, and the pre-spray forecast is speed-only, so a wind-smart policy can only be "spray on the lowest-wind days", not "spray when the wind points away". The exposure roll still exists inside that band.
+- **Lens:** the committed counterfactual is `soilLens('wind-drift-downwind-exposure-farmer', 'soil.organicMatterPct + N', FERTILE, DEPLETED, ['sheltered', 'wind-drifted'])` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:864`). Its `carefulHash`/`controlHash` (`0f6958855…` / `f76b4b0f…`) are shared by **11** environmental lenses in `docs/reference/scripted-year-baseline.json`; the "sheltered vs wind-drifted" arms are labels over a soil organic-matter/N patch, not over wind.
 
-## Assessment of the edge
+## Verdict on the profit stage
 
-Wind timing is live but under-priced and partly mis-signalled. Making the
-direction convention single (WD-H1), flooring the setback (WD-H2, WD-H3) and
-pricing complaints by default (WD-M9) would make the persona's trade-off
-legible in a scored year.
+**Not a wind-drift profit lens.**
+
+- Drift is **not cosmetic** — standing, NAV and terms really move — but the magnitude is small and the published counterfactual that is supposed to price the lens does not vary wind or distance at all.
+- The 365-day fixed-seed differential was not recomputed here (running the reference year for all lenses is out of scope for this audit); the committed baseline artifact is the evidence for the lens itself.
+
+## What works
+
+- The complaint chain is real state (see §06), and `standingCents` is part of `environmentalQualityBreakdown`, so NAV does carry a drift penalty.
+- The wind gate does constrain the spray calendar deterministically for a fixed seed.
+
+## What is broken or missing
+
+1. **The published profit lens is a soil proxy (High).** No wind-drift-specific counterfactual exists in the baseline; the delta of `+142,479c` on seed 3 is the same as `rainfall-regime`, `soil-erosion-runoff`, `flood-waterlogging` and seven others.
+2. **The drift penalty is too small to shape an optimal policy** (~`$24` per complaint; ~1 % terms).
+3. **No "wind-smart" lever that pays more than the alternative.** Because direction is not forecast and the gate is a binary hold with two disagreeing tolerances, the measurable reward for timing is just "spray on a low-wind day", which any naive agent does anyway.
+
+## Fixes
+
+- Add a real wind-drift counterfactual: patch a wind/geometry seam on identical soil — e.g. a `fieldLens` that raises `windMs` and/or places a sensitive neighbour downwind on the careful arm vs upwind/sheltered on the control arm — and regenerate `docs/reference/scripted-year-baseline.json` so the hash is unique to this lens.
+- Raise the complaint economics (see §06) so a season of bad timing shows up as a material NAV difference, and expose a forecast wind-direction band so the agent can actually choose a downwind-away day.
+- Consider a compliance/insurance consequence for repeated drift (e.g. a restricted-use drift record) to make the penalty nonlinear.
+

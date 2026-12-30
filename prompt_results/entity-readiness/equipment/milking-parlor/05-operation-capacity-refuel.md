@@ -1,30 +1,50 @@
-# Stage 5 — Operation, capacity, buffers and scheduling
+# Operation, capacity, buffers and scheduling
 
-**Stage verdict: Fully functional**
+## Scope
+
+Verify throughput is bounded by 6 stalls, 2–3 h/day per 40 cows and 2–3
+milkings/day; that a work order consumes operator-hours and cow-time; that 40+
+cow herds pay the published time rather than a free instant action; that a
+bulk-tank buffer blocks milking when full; and that per-cow `dailyMilkKg`,
+`milkLbDay`, SCC and components reach persisted cow state and `dairyTankTick`.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| One collect charges one session's operator hours; a 40-cow herd at 2–3× consumes published time | `engine/machinery.ts#PARLOR_HOURS_PER_40_COWS = 2.5`, `#milkingSessionHours`, `#parlorMilkingHours`; `collectLivestock` lines 1320–1325 | source-verified | Pass |
-| Six stalls cap a session | `collectLivestock` lines 1326–1339 | source-verified | Pass |
-| A full bulk tank blocks milking; capacity is derived from unsold inventory + herd buckets in litres | `collectLivestock` lines 1559–1583; `dairy-operations.ts#bulkTankOccupancyLitres`, `#BULK_TANK_CAPACITY_L`, `#milkUnitsToLitres` | source-verified | Pass |
-| Per-cow `dailyMilkKg`, `milkLbDay`, SCC and components are written to persisted cow state | `dairy-operations.ts#dailyMilkKg`, `#lactationCurveFraction`; `livestock-tick-helpers.ts#productUnitsPerHead` (lines 536–564); `collectLivestock` lines 1893–1924 | source-verified | Pass |
-| `dairyTankTick` receives the milk/temperature truth | `livestock-tick.ts` lines 1532–1554; `dairy-operations.ts#dairyTankTick`, `#nextTankTempC`, `#headWeightedTankTempC` | source-verified | Pass |
-| Condition 60 vs 90 changes saleable milk | `productUnitsPerHead` multiplies by `machineWorkRateFactor(parlorCondition)` (0.867 at 60 vs 1.0 at 90) | source-verified arithmetic | Pass |
-| Refuel is a parlor capacity input | Parlor has `fuel_capacity_l: null`, so `catalogFuelStamp` stamps no tank and `refuel` refuses it with `POWER_UNIT_REQUIRED`; parlor does not burn diesel | committed-artifact + source-verified | Not applicable (parlor is electric/fixed) |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | `manage_livestock action=collect`; observation publishes `parlourCrew` (milkings due/done/missed, tank temp, SCC, mastitis, withdrawal, qualified crew, parlor condition) and bulk-tank occupancy. Evidence: source-verified. |
+| Reachable | Pass | `parlorMilkingHours(head, sessions)` = `cows * 2.5 * sessions / 40` (rounded up 0.01); `PARLOR_HOURS_PER_40_COWS = 2.5`; `milkingSessionHours(head)` for one round. Scheduler `parlorHoursForState` reserves the day's parlor crew hours in `crewHoursAfterReserves`, and `get_action_capacity` publishes it. Evidence: source-verified. |
+| Executed | Partial | Collect charges `milkingHours = milkingSessionHours(herd.head)` to the machine (`parlorOperatorHoursToday`) and, when a hired `milker` is bound, records `updateWorkerDay` + `recordOperatorHoursWorked`. A herd of 40 cows therefore consumes 2.5 h per round. It is **not** a work order, so no work-order operator-hours/cow-time settlement occurs; owner hours are only reflected through the parlor reserve. Evidence: source-verified. |
+| Effective | Pass | One collect draws the herd's accrued `productUnits` (milk in lb, `productUnitsPerHead` = `dailyMilkKg * 2.20462 / 4` per tick). Tank check: `bulkTankOccupancyLitres` vs `tank.milkCapacityL` → `TANK_FULL` with `enablingTool: 'sell_product'`. Evidence: source-verified. |
+| Observable & recoverable | Partial | `TANK_FULL` names the enabling sell; `MACHINE_OUT_OF_SERVICE`, `PARLOR_OVER_CAPACITY`, `PARLOR_BUSY`, `COOLER_UNAVAILABLE`, `MILK_HOLD`, `WITHDRAWAL_BLOCKED`, `SCC_DUMPED` all return specific non-destructive codes. No consolidated per-cow yield readout exists beyond `milkLbDay`. Evidence: source-verified. |
+| Settled & durable | Pass | `dairyTankTick` runs each tick in `livestock-tick.ts` on `nextTankTempC` and drives `tankDumpShare`; per-cow `milkLbDay`, `scc`, `milkFatPct`, `milkProteinPct`, `lastMilkedDay` are persisted; lot carries `milkFatPct`, `milkProteinPct`, `scc`, `grade`, `netPriceMultiplier`. Evidence: source-verified. |
+| Repeatable | Partial | Multiple rounds per day work; cadence is not capped; per-cow milk is a flat average. Evidence: source-verified. |
 
-## Complete trace
+## Trace
 
-- **Tool/action/schema.** `manage_livestock action:'collect'` with `product:'milk'`, optional `animalIds`, `force`, `workerId`; `get_dairy_status`, `get_machinery_status`, `get_observation` as reads. No caller-supplied hours, stall count or cadence is read.
-- **Registration/availability.** `livestockToolEntries` (collect) and `machineryToolEntries` (status); dairy domain + herd + delivered parlor + serviceable tank prerequisites (stages 1–2).
-- **Handler/mutation.** Hours: `milkingHours = milkingSessionHours(herd.head)` (one session), `milkingWageHours = parlorMilkingHours(herd.head, herd.milkingsPerDay ?? 2)` charged once per herd-day via `milkingWagePaidOrdinal`. Worker `updateWorkerDay`/`recordOperatorHoursWorked`. Wear and breakdown (stage 6). Per-cow write: `perCowLb = stockUnits*4 / ids.size`, then `milkLbDay`, `scc`, `milkFatPct`, `milkProteinPct`, `saleBlocked: false`, `lastMilked*` on each milked cow. Inventory lot is created with a persisted grade/components/SCC and origin.
-- **Scheduler/Night.** `scheduler/capacity.ts#capacityResourcesForState` reserves `parlorMilkingHours` per dairy herd with a live parlor (or robot) — the advertised hours are a real capacity charge, not a free instant action. Night: `advanceHerdForTick` computes `productUnits` from `dailyMilkKg(...) × missedMilkingFactor × (1-tankDumpShare) × mastitis/TMR/wildlife × machineWorkRateFactor(parlorCondition) / 4`; `dairyTankTick` updates temperature/dump share from cooler capacity.
-- **Persisted state/invariants.** `HerdState.productUnits`, `tankTempC`, `bulkTankUsedL`, `milkingsToday`, `lastMilkingOrdinal`, `milkingParlorMachineId`, `milkingWagePaidOrdinal`; `MachineState.milkUsedL`, `parlorOperatorHoursToday` (written, not otherwise consumed — see MP-BUSY-DEAD); `AnimalState.milkLbDay`/`scc`/components.
-- **Observation/alert.** Tank occupancy, `TANK_FULL` with `enablingTool: sell_product`, `get_dairy_status` cooler/tank/dump, `Observation.parlourCrew`.
-- **Ledger/NAV.** Collect posts inventory debit / livestock_sales credit at `milkCollectValueCents`; sale later prices components/SCC through `milkOutletBlock`; parlor resale in NAV via `scoring.ts:780`.
-- **Repeat/economical.** Second collect same day increments `milkingsToday` and is charged one session's hours; missed sessions reduce Night yield via `missedMilkingFactor`; full tank or warm tank refuse without minting. No runtime year executed; no economic claim.
+Night: `livestock-tick.ts` → `productUnitsPerHead` → `dailyMilkKg` (Wood curve,
+frequency factor) × 2.20462 × missed factor × tank dump share × mastitis factor
+× `machineWorkRateFactor(parlorCondition)` → `/4` per tick → `updateLivestock`
+adds `head * unitsPerHead * productionSufficiency` to `herd.productUnits`.
 
-**Interpretation note (not a finding):** `PARLOR_HOURS_PER_40_COWS = 2.5` is documented in `machinery.ts:385` as hours *per milking session* per 40 cows, so a 2× day for 40 cows consumes 5 h. The prompt's "2–3 h/day" phrasing is read against the source's own published per-session basis; the per-session charge is applied consistently in collect and capacity.
+Day: `manage_livestock action=collect` → `resolveProductUnitDraw` →
+`TANK_FULL` check → `milkAndBlock` → `deriveMilkComponents` →
+`milkComponentPricing` → `milkCollectValueCents` → `postLedgerEntry`
+(`inventory` / `livestock_sales`) → inventory lot (`milkFatPct`, `scc`,
+`grade`, `netPriceMultiplier`) → `state.livestock` (buckets, `milkingsToday`,
+per-cow `milkLbDay`, `scc`, components) → machine wear.
 
-Back to [pack index](README.md).
+## Verdict
+
+**Partially functional** (source-verified): the throughput, tank and milk-state
+loop is real; the missing work-order/cow-time binding, the flat per-cow
+allocation and the uncapped cadence keep it from fully passing.
+
+## Findings
+
+- **MP-F03 (High)**: no work order binds the parlor; the live path is
+  synchronous collect.
+- **MP-F07 (Medium)**: per-cow `milkLbDay` is `stockUnits * 4 / ids.size`, not
+  per-cow `dailyMilkKg`.
+- **MP-F04 (Medium)**: cadence not capped.
+

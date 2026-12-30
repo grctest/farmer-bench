@@ -1,37 +1,52 @@
-# Stage 6 - Observation and persistence
+# Stage 6 — Observation and persistence
 
-Configuration: seed `1`, ruleset `realism_v1`, opening scenario `standard`, 365 days / 1,460 ticks. No runtime probe.
+Scope: verify `AdviceRead` persists source id, day and bounded advice, and
+`buildObservation` discloses the lag, cost and next enabling tool.
 
-## Question
+Evidence class: **source-verified**. Runtime probe: not performed.
 
-Is `AdviceRead` persisted with the source id, day and bounded advice, and does `buildObservation` disclose the lag, cost and next enabling tool?
+## Persistence
 
-## Evidence matrix
+`AdviceRead` (`info-state.ts` line 178) stores: `id`, `sourceId`, `topic`,
+optional `subjectId`, `value`, `errorBand`, `observedAt`, `expiresAt`, optional
+`minTempC`, optional `recommendation`.
 
-| Claim | Evidence class | Evidence | Status |
-|---|---|---|---|
-| A read carries a source-derived id, source id, topic, value, band, observed day and expiry | source-verified | `src/farmbench/engine/info-state.ts#AdviceRead` lines 174-190; `src/farmbench/tools/registry/info-advice.ts` lines 615-627 | Pass |
-| The id never discloses the seed | source-verified | `src/farmbench/engine/info-state.ts#adviceReadId` lines 220-235 hashes a one-way seed token | Pass |
-| Reads are retained in bounded state | source-verified | `#recordAdviceRead` lines 238-245; `MAX_ADVICE_READS = 16` line 206 | Pass, with cross-source eviction (EXT-11) |
-| Reads are persisted with the run | source-verified | they live on `ExtendedSystemsState.infoNetwork` inside `FarmState`, which is canonicalised and snapshotted by `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` | Pass |
-| `buildObservation` publishes the source lag/cost and read age | source-verified | `src/farmbench/engine/observe.ts` info slice lines 4112-4220: `adviceSources` (lag, cost, hours), `adviceReads` (age, terms, confidence), `pendingAdvice` (dueAt), `enablingTool: 'get_advice'` | Pass once the seam exists |
-| The observation discloses the info slice at opening | source-verified | `infoView` is `undefined` when `state.extendedSystems?.infoNetwork` is undefined; the canonical opening has no `infoNetwork` (`scenario.ts` writes none) | Gap: no disclosure until the first read creates the seam |
-| Alerts name the enabling tool | source-verified | `adviceAlerts` sets `enablingTool: 'get_advice'`; `observe-alerts.ts` lines 3057-3088 publish stale and pre-expiry rows | Pass |
-| Expiry is inclusive and shared | source-verified | `infoNotExpired` lines 337-345 | Pass |
-| Retained reads are validated by the invariant hub | source-verified | `assertAdviceState` validates pending requests and counters but not `adviceReads`, `deliveredSignals` or `weatherSignalRequests` | Gap (integrity, not currently reachable without tampering) |
+- `get_advice` writes the read via `recordAdviceRead(info.adviceReads, read)`
+  (line 776). `recordAdviceRead` dedupes by id and keeps at most
+  `MAX_ADVICE_READS = 16` (`info-state.ts` line 208).
+- `observedAt = current` (day), `expiresAt = addInfoDays(current,
+  ADVICE_FRESHNESS_DAYS)`.
+- `AdviceRead` does **not** persist `lagDays`; the observation recomputes
+  `deliveredLagDays` from the catalog and active subscriptions at read time
+  (`observe.ts` line 5792).
+- `activeAdviceReads` filters expired reads; `adviceAlerts` warns within
+  `ADVICE_FRESHNESS_WARNING_DAYS = 2` and names `get_advice`.
 
-## Full trace
+## Observation
 
-- **Public tool/action and exact schema**: `get_advice`; read-side `get_observation`.
-- **Registration and availability predicate**: one entry, phase `*`.
-- **Handler**: `infoAdviceToolEntries`; `recordAdviceRead`; `activeAdviceReads`; `adviceAlerts`.
-- **Engine mutation**: `infoNetwork.adviceReads` append/replace with cap 16.
-- **Scheduler/Night caller**: `advanceAdviceNight` writes delivered signals; the observation is rebuilt per round.
-- **Persisted state and invariants**: `adviceReads`, `pendingAdviceRequests`, `weatherSignalRequests`, `deliveredSignals`, `lastPriceSignal`, `adviceRequestKeys`, `adviceOwnerHoursToday`, `adviceVisits`, `lastAdviceYearIndex`.
-- **Observation/alert**: `observe.ts` info slice; `observe-alerts.ts` advice alerts; `adviceConfidenceLabel`.
-- **Ledger/NAV settlement**: reads are not NAV assets; nothing posts for extension.
-- **Exact source symbols**: `AdviceRead`, `recordAdviceRead`, `activeAdviceReads`, `adviceAlerts`, `ADVICE_FRESHNESS_WARNING_DAYS`, `MAX_ADVICE_READS`, `adviceReadId`, `buildObservation`, `publishedAdviceTerms`.
+`buildObservation`'s `info` slice (`observe.ts` lines 5632–5842) discloses:
 
-## Verdict
+- `adviceSources[]` with `id`, `kind`, `accuracy`, `bias`, `biasScore`,
+  `qualityMultiplier`, `costCents`, `lagDays`, `ownerHours`,
+  `sellsRecommendation`;
+- `adviceReads[]` with `sourceId`, `topic`, `value`, `errorBand`, `unit`,
+  `observedAt`, `ageDays`, `expiresAt`, `deliveredLagDays`,
+  `chargedCostCents`, `confidence`, `questionFit`, optional `outcomeToDate`;
+- `pendingAdvice[]` with `signalRef`, `requestedAt`, `dueAt`, `expiresAt`,
+  `costCents`, `ownerHours`;
+- `enablingTool: 'get_advice'`.
 
-**Partially functional**: persistence and observation are real and bounded, and the enabling tool is named. The read identity omits the subject (EXT-01), the read cap is shared across sources (EXT-11), and the observation hides the info slice until the seam exists.
+The write path also persists `adviceRequestKeys`, `pendingAdviceRequests`,
+`weatherSignalRequests`, `adviceVisits`, `adviceOwnerHoursToday`; all are
+validated by `assertAdviceState` (`invariants-extra.ts` line 1682) and survive
+the tick.
+
+## Gaps
+
+- `EB-04` (High): `adviceOwnerHoursToday` is never reset between days.
+- `EB-08` (Low): before the first read, `infoNetwork` is undefined, so the
+  opening observation has no `info` slice and no advice profiles.
+- `EB-10` (Low): per-read state does not retain the lag at which it was bought
+  (`deliveredLagDays` is recomputed).
+
+## Gate: settled and durable — PASS (persistence), PASS (observation)

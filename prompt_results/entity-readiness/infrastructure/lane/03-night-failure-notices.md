@@ -1,49 +1,38 @@
-# Stage 3: Night failure and notices
+# 03 — Night failure and notices
 
-**Stage verdict: Fully functional (source-verified).** `advanceInfrastructureNight` is live on every Night tick, applies the published risk to uninspected overdue assets, mutates state on failure and emits kind-specific notices with enabling tools. No runtime probe was performed.
+## Scope
 
-## Persona / frame
-
-Seed `lane-audit-1`, ruleset `standard`, opening `standard`, horizon 365 days. The 150-day lane, left uninspected past its due day, is exposed to the seeded Night failure roll.
+Verify `advanceInfrastructureNight` (called from `automation.ts`) applies the 0.2 risk formula to uninspected overdue assets, applies the −15 loss, and emits `INFRASTRUCTURE_FAILED` / `INFRASTRUCTURE_INSPECTION_DUE` notices with the failed id and repair tool.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (source-verified) |
-|---|---|---|
-| Exposed | PASS | Engine export `advanceInfrastructureNight`; no direct tool, reached via Night systems. |
-| Reachable | PASS | Called unconditionally on Night by `runNightAutomations` via the scheduler when `completedClock.phase === 'night'`; a run seed is threaded from context. |
-| Executed | PASS | Loops only non-failed, uninspected-this-year, past-due assets; rolls `uniform(seed,'machinery',day,'infrastructure-night:<year>:<id>',0)` against the published risk. |
-| Effective | PASS | Failed draw writes `failed`/`failedYearIndex`/`failedDay` and `conditionPct−15`, and refreshes field service derates. |
-| Observable and recoverable | PASS | Emits `INFRASTRUCTURE_FAILED`, `INFRASTRUCTURE_INSPECTION_DUE` and `INFRASTRUCTURE_FAILED_LANE` notices with `failedAssetIds` and `enablingTool: repair_infrastructure_asset` / `inspect_infrastructure_asset`. |
-| Settled and durable | PASS | Notice stamps `lastDueNoticeYearIndex`/`lastFailureNoticeYearIndex` suppress repeats and are cleared by repair; invariants validate failure dates. |
-| Repeatable and economical | Not re-probed | No fixed-seed dispatcher run executed. |
+| Gate | Public tool / engine caller | Mutation | Persisted state + invariants | Observation / alert | Ledger | Status | Evidence |
+|---|---|---|---|---|---|---|---|
+| Exposed | Night caller `automation.ts#runNightAutomations` line 574 → `advanceInfrastructureNight(state, clock, seed)` | — | — | — | — | **pass** | source-verified |
+| Executed (risk) | risk `min(0.9, ((100 − condition)/100)×0.2 + overdueDays×0.002)` | line 3400 | `failed`, `failedYearIndex`, `failedDay`, `conditionPct − 15` (line 3415) | — | — | **pass** | source-verified |
+| Executed (guard) | skips already-failed, already-inspected-this-year, and `clock.day < dueDay` | lines 3391–3394 | — | — | — | **pass** | source-verified |
+| Notice — failure | `INFRASTRUCTURE_FAILED` + `INFRASTRUCTURE_FAILED_<KIND>` | `notices[]` at lines 3505–3536 | `lastFailureNoticeYearIndex` prevents repeat same-year | `failedAssetIds: [id]`, `enablingTool: 'repair_infrastructure_asset'` | — | **pass** | source-verified |
+| Notice — due | `INFRASTRUCTURE_INSPECTION_DUE` | same block | `lastDueNoticeYearIndex` prevents repeat same-year | `enablingTool: 'inspect_infrastructure_asset'` | — | **pass** | source-verified |
+| Notice → state | due notice writes `lastDueNoticeYearIndex`; failure writes `lastFailureNoticeYearIndex` | lines 3424–3455 | state changes with the notice (not notice-only) | — | — | **pass** | source-verified |
+| Downstream | `applyStorageNightTail` gets `newlyFailedDrainageFieldIds` for runoff stamps | lines 3547–3549 | runoff stamps bounded | — | no cash | **pass** | source-verified |
+| Cross-year clock | same `infrastructureOverdueDays` | — | — | `overdueDays` inflated at year boundary | — | **FAIL** — LANE-01 | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool / action + schema.** No standalone tool; the Night systems path is the caller. Status/read tools (`get_infrastructure_status`) expose the resulting state.
-- **Registration / availability predicate.** `runNightAutomations` is invoked from `scheduler/index.ts:2307–2314` with `completedClock.phase === 'night'`; `advanceInfrastructureNight` is its first call (`automation.ts:556`), guarded by `seed !== undefined && seed.length > 0` for the risk roll (`infrastructure-assets.ts:3180`).
-- **Handler / engine mutation.** `infrastructure-assets.ts#advanceInfrastructureNight` (3167–3324): for each asset skips if `failed`, inspected this year, or `clock.day < asset.dueDay` (3182–3184); `risk = min(0.9, ((100−condition)/100)*0.2 + overdueDays*0.002)` (3186–3189); `draw = uniform(seed,'machinery',clock.day,'infrastructure-night:<year>:<id>',0)` (3190–3196); on `draw < risk` writes failed stamps and `conditionPct = max(0, condition−15)` (3197–3205). Due candidates (3208–3220) and failure-notice candidates (3224–3237) get once-per-year stamps. Notices are emitted at 3281–3319 with `code` `INFRASTRUCTURE_FAILED` (failed) or `INFRASTRUCTURE_INSPECTION_DUE` (due), plus a kind-specific `infrastructureFailureCode(kind)` → `INFRASTRUCTURE_FAILED_LANE` notice (3303–3317). A silent state change is impossible: `flagged` includes every newly failed asset and every due asset.
-- **Scheduler / Night caller.** `automation.ts#runNightAutomations` (547–557) → `advanceInfrastructureNight` → `advanceDrainageNight` → storage tails; the whole chain runs inside the scheduler's Night pass so the same state is committed once per tick.
-- **Persisted state and invariants.** Asset `failed`/`failedDay`/`failedYearIndex`; notice stamps on the asset; `assertInfrastructureState` requires failure dates when `failed` (3082–3089), and the invariant hub rejects duplicate notice ids.
-- **Observation / alert.** `observe-alerts.ts:4446` maps `INFRASTRUCTURE_FAILED → repair_infrastructure_asset`; `noticeEnablingTool` (4562–4581) honors `notice.enablingTool` first, so the notice's explicit hint wins.
-- **Ledger / NAV settlement.** No cash post on failure; the condition/failed write changes the NAV write-down (`scoring-nav-helpers.ts:32`).
-- **Exact source symbols.** `advanceInfrastructureNight` (3167), `infrastructureFailureCode` (`infrastructure-service.ts:274`), `runNightAutomations` (`automation.ts:547`), `notices` emit block (3281–3319).
-- **Evidence class.** source-verified.
-
-## Entity-specific checks
-
-- Risk formula `min(0.9, ((100−condition)/100)×0.2 + overdueDays×0.002)` — PASS (3186–3189).
-- Applies the same `max(0, conditionPct−15)` as inspection — PASS (3203).
-- Emits both `INFRASTRUCTURE_FAILED` and `INFRASTRUCTURE_INSPECTION_DUE` — PASS (3291–3295); a notice always accompanies the state change for newly failed/due assets.
-- Repeat suppression via `lastDueNoticeYearIndex`/`lastFailureNoticeYearIndex`, cleared on repair (`withoutNoticeStamps`, 295–306) — PASS.
-- Note: the risk roll uses the current-year due window (`clock.day < dueDay` skips, 3184) while `overdueDays` itself is cross-year (`infrastructure-service.ts:87–99`); a lane registered in a prior year and never inspected is still inspected-eligible at any time and Night-failure-eligible from its due day onward. No contradiction with the prompt's clock requirement.
-
-## Resolved since prior audit
-
-- Confirmed current: `lastDueNoticeYearIndex` suppresses repeat due notices (3213); `observe-views.ts` honours `notice.enablingTool` via `noticeEnablingTool` (see stage 8). Failure notices are once per asset per year (3224–3237).
+1. `runNightAutomations` (automation system, Night phase) calls `advanceInfrastructureNight(state, clock, seed)` first, before drainage/waste/power night steps.
+2. For every non-failed, not-already-inspected-this-year asset with `clock.day >= dueDay`, the Night pass computes `risk = min(0.9, ((100−condition)/100)*0.2 + overdue*0.002)` and draws `uniform(seed,'machinery',clock.day,\`infrastructure-night:${yearIndex}:${assetId}\`,0)` (this draw *is* year-scoped, unlike the inspection draw).
+3. On failure it stamps `failed/failedYearIndex/failedDay` and applies `conditionPct = max(0, condition − 15)`.
+4. It selects due-notice candidates (not failed, `lastInspectedYearIndex !== clock.yearIndex`, day ≥ dueDay, no due stamp this year), stamps `lastDueNoticeYearIndex`, and selects failure-notice candidates (failed, no failure stamp this year), stamping `lastFailureNoticeYearIndex`.
+5. It emits one notice per flagged asset: `INFRASTRUCTURE_INSPECTION_DUE` (enabling tool `inspect_infrastructure_asset`) or `INFRASTRUCTURE_FAILED` (enabling tool `repair_infrastructure_asset`, `failedAssetIds: [id]`), plus a kind-specific `INFRASTRUCTURE_FAILED_LANE` notice for a lane.
+6. Downstream: `applyStorageNightTail` receives the newly failed drainage field ids (lane is a `DRAINAGE_ASSET_KINDS` member), `applyPumpDependentOrderExposure` runs after.
+7. Observe: the notices flow into `buildObservation` (`notices`/`allAlerts`) and `observe-alerts.ts#noticeEnablingTool` maps `INFRASTRUCTURE_FAILED` → `repair_infrastructure_asset`; `INFRASTRUCTURE_FAILED` is in `HIGH_SEVERITY_NOTICE_CODES`.
 
 ## Findings
 
-- No stage-specific finding; see the pack-wide findings in `findings-and-fixes.md`.
+- **LANE-01 (High):** the Night failure risk inherits the 365-day-inflated overdue value, so on the due day after a previous-year inspection a pristine lane rolls at ~0.73.
+- Notices are live, non-duplicated per year, and always accompanied by a state change (no finding).
 
-Back to the [pack index](README.md).
+## Verdict
+
+- **Partially functional** — the Night pass and notices are complete; the shared overdue clock makes the risk materially wrong after the first year.
+- Evidence class: `source-verified`; `runtime-probed`: none.

@@ -1,37 +1,41 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-**Verdict: Partially functional.** Real spread paths reach paired equipment,
-trucks, bins/dryer, lots, crops, workers, contractors and shared capacity, but
-the machine-spill spread path has no trigger, and zoned harvest removes the
-rock/stone spread into machine condition and downtime.
+**Verdict: Partially functional (source-verified).** Propagation to paired headers,
+trucks, bins, lots, workers and shared capacity is wired; the configured-header wear
+gap (F-04) means a harvest that relies on the combine's stamped header propagates to
+the combine but not to the header record.
 
-## Gate record
+## Required proof
 
-| Field | Entry |
+| Field | Evidence (source-verified) |
 |---|---|
-| Public tool/action and schema | Harvest, haul/delivery (`schedule_delivery`, `haul_load`, `settle_elevator`), storage (`manage_storage`), drying (`dry_batch`), contractor tools, workforce tools, incident tools (`respond_to_incident`). |
-| Registration/availability predicate | `availableToolsForState` phase/domain filter; hauling requires truck fleet; `hire_contractor` additionally gated by the run external-labor policy. |
-| Handler | `createHarvestWorkOrder`; `logisticsToolEntries`; `storageToolEntries`; `hireContractorToolEntry`; `operationsToolEntries`/`emergencyResponseToolEntries`. |
-| Engine mutation | Header and combine wear from the same progressed hours; truck binding on orders; lot storage fields; co-storage risk stamps; contractor bookings; worker fatigue; pivot fire field/structure/labour writes. |
-| Scheduler/Night caller | `runScheduler` (truck slots from `capacityResourcesForState`), `market-system.ts#createMarketSystem`, `storage-logistics.ts#advanceWetHoldingClocks`, `machinery-system.ts#settlePivotFireExposure`, `coop-system.ts#settleDueContractorBookings`. |
-| Persisted state | Machine wear on both header and combine, order truck binding, `storedDay`/`handlingClass`/wet hours, `coStoredMateRiskIndexes`, contractor booked crew days, worker fatigue, structure condition. |
-| Observation/alert | Truck double-booking refusal `TRUCK_DOUBLE_BOOKED`; storage heating/pest alerts; pivot fire exposure notice; co-storage grade at sale. |
-| Recovery action | Isolate wet lot (`CO_STORAGE_ISOLATION_COST_CENTS`), bait pests, dry, book second truck, repair, incident playbook. |
-| Buyer/disposal result | `effectiveGradeForLot` applies co-storage uplift at every outlet; `storagePestBuyerGate`; contractor standing. |
-| Ledger/NAV settlement | Drying/commercial fees once-keyed; contractor expense/cash; fire liability once-keyed; NAV reads structure/machine/inventory state. |
-| Exact source symbol | `machinery-system.ts#workingHeaderMachineId`; `scheduler/capacity.ts#truckDoubleBookingRefusal`; `drying.ts#coStoredMycotoxinRisk`; `storage-logistics.ts#advanceWetHoldingClocks`; `contractor-capacity.ts#contractorPoolCrewDays`; `emergency-response.ts#applyPlaybookAssetEffect`. |
-| Evidence class | source-verified; capacity/contagion constants also committed-artifact in `lat.md/machinery-labor.md` and `lat.md/crop-operations.md`. No runtime probe. |
+| Public tool/action and schema | `harvest_field`, `unload_grain`, `haul_load` (logistics), `sell_spot`/`settle_elevator`, `manage_storage` (`store_grain`), `configure_machine`, `hire_contractor`, `assign_task`. |
+| Handler | `registry-work-order-harvest.ts` sets `effectData.headerId`; `unloadGrainToolEntry` binds onboard lots to the destination bin; `crop-haul.ts#applyHaulWorkOrder`; `storage.ts` intake; `machinery.ts#configureMachineToolEntry` stamps `headerId` on the combine. |
+| Engine mutation | `workingHeaderMachineId` makes a bound header accrue the same progressed hours; `applyHarvestDowntime` sets `readyTick`/`outOfService` on the combine; `machineCapabilityVerdict` blocks a harvest if the header is grounded/out-of-service; `applyHarvestCompletion` writes `grainTankBu` capped at capacity; `BIN_FULL` requeues the order if no bushel capacity remains; scheduler's `truckSlots`/`boundTruckSlots` gates truck operations. |
+| Scheduler / Night caller | `createSchedulerSystem` derives `CapacityResources` (crew, machines, trucks), re-validates the verdict each tick and pauses on `MACHINE_OUT_OF_SERVICE`/`GRAIN_TANK_FULL`; `createMachinerySystem` iterates machines matched by `workingHeaderMachineId`. |
+| Persisted state | Combined machine state, header machine state, `field.cropStand`, lot `storageStructureId`, `harvestLog`/`harvestSummaries`, `workOrders[].status/pausedReason`, `grainTankBu`, `truck` resource usage. |
+| Observation / alert | `GRAIN_TANK_FULL` notice names `unload_grain`; `BIN_FULL` notice names `sell_grain`/`build_structure`; `MACHINE_BREAKDOWN`/`MACHINE_GROUNDED` name `repair_machine`; stated header `MACHINE_OUT_OF_SERVICE` pause message is emitted (`verdict.code`); harvest lodging/stone alerts on the field. |
+| Recovery action | `unload_grain`, `sell_spot`/`settle_elevator` to free bin, `build_structure` (`grain_bin_hopper`), `repair_machine` (combine or header), `configure_machine` to swap header, `hire_contractor` for custom combine capacity. |
+| Buyer / disposal gate | Lot quality truth travels with the lot to the elevator/spot settlement; header/combine resale and lien gates (`sell_machine`) consume the same condition/resale basis. |
+| Ledger / NAV settlement | Repair/rock/stone/fire/spill postings; grain tank/unload does not post cash; selling grain posts `cash`/`crop_sales`; `computeNav` sums all machine `resaleValueCents` including headers. |
+| Exact source symbol(s) | `src/farmbench/engine/machinery-system.ts#workingHeaderMachineId`, `#createMachinerySystem`; `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`; `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`; `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion`; `src/farmbench/engine/harvest.ts#applyHarvestDowntime`; `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`, `#storedQuantityInStructure`. |
+| Evidence class | `source-verified`. |
 
-## Required spread checks
+## Propagation paths proved
 
-| Spread target | Result |
-|---|---|
-| Other header/combine | Header shares the order's progressed hours for wear; a header break pauses the shared order. Header configured through `machine.headerId` without being named in the order takes no wear (F-04-16). |
-| Trucks | One truck cannot hold two live truck orders (`truckDoubleBookingRefusal`); truck slots derive only from serviceable `grain_truck` units. |
-| Bins/dryer | Wet holding, bin capacity (`storageCapacityAvailable`) and co-stored risk propagate; drying batches derate and post once-keyed fuel/fee. |
-| Lots | Co-stored mates inherit a capped risk share; isolation removes the uplift. |
-| Crops | Pivot fire reduces standing crop; wet grain from harvest carries DON/sprout into later crops' sale grades. |
-| Workers | Pivot fire adds operator fatigue; PPE discounts breakdown/injury hazard; crew hours bound dispatch. |
-| Contractors | Custom combine is a per-service physical crew-day pool with a ceiling rate; a booking cannot conjure crews. |
-| Shared capacity | Machine, crew and truck slots are single-sourced from fleet/payroll; a broken combine's slot is not converted into a phantom slot. |
-| Machine spill to soil/water/worker | **No trigger**: `recordMachineSpill` has no caller (F-04-15). |
+- **Paired header** — a bound header takes the same `lastProgressHours` wear, uses its own
+  `headerBreakageHazard`, and its `outOfService`/`grounded` state blocks the combine through
+  `machineCapabilityVerdict`. **Gap (F-04):** only when `order.effectData.headerId` or
+  `order.configuredHeaderId` is present; the capability gate also consults
+  `machine.headerId`/`machine.configure?.headerId`, so the wear path can be skipped while the
+  scope check is satisfied.
+- **Trucks / shared hauling** — truck operations require a free `truckSlots` slot and a
+  truck-bound order cannot double-book (`TRUCK_DOUBLE_BOOKING_CODE`); when haul capacity is
+  consumed, bin headroom drops and harvest eventually queues on `BIN_FULL`.
+- **Bins / dryer** — `storageCapacityAvailable` bounds every bin intake; a full bin pauses
+  harvest with `BIN_FULL`; wet lots carry a wet-holding clock; co-stored mycotoxin risk is
+  stamped Nightly by `applyCoStoredRiskIndexesNight`.
+- **Crew / shared capacity** — `capacityResourcesForState` derives crew slots; `repair_machine`
+  consumes 4 crew hours at the yard; operator qualification/fatigue gates haul/harvest.
+- **Fields / other crops** — lodgement and stone alerts feed the same `field.stoneLoad` and
+  weather state used by other crops in rotation; `stone_pick` lowers the load for later crops.

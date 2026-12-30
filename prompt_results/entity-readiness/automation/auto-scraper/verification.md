@@ -1,48 +1,124 @@
-# Verification - auto scraper (auto_scraper)
+# Verification — `auto_scraper`
+
+Re-verification on 2026-12-28 against the current `src/` and `lat.md/` tree.
+No runtime probe was run.
 
 ## Evidence classes
 
-Every material claim in this pack carries one class:
-
-| Class | Meaning | Used for |
+| Class | Used | Note |
 |---|---|---|
-| source-verified | Read from current `src/` or current design docs | Registry entries, handlers, engine mutations, constants, gates, Night callers, NAV reads |
-| committed-artifact | Read from a checked-in artifact or catalog | Exported tool schemas under `docs/reference/tools/`, the automation tests cited as committed expectations |
-| runtime-probed | Produced by an executed run in this audit | **Nothing in this pack** |
-| historical | An earlier audit or changelog statement, not current proof | The prior audit pack in this folder; the prompt's "current implementation notes" |
+| `source-verified` | Yes — all section-3 stage claims | Read current files and traced callers |
+| `committed-artifact` | Optional cross-check only | The cited unit tests were read, not executed |
+| `runtime-probed` | No | Explicitly not performed |
+| `historical` | Only for stale-finding re-checks | Prior findings checked against current source |
 
-## Audit context (declared, not executed)
+## Source symbol anchors
 
-| Knob | Value |
+| Anchor | File present | Symbol present | Exported | Live caller | Occurrences |
+|---|---|---:|---:|---|---:|
+| `automation-profiles.ts#AUTOMATION_ASSET_KINDS` | yes | yes | yes | automation-assets, status, docs | 7 |
+| `automation-profiles.ts#AUTOMATION_ASSET_PROFILES` | yes | yes | yes | buy/status/night | 35 |
+| `automation-profiles.ts#automationRepairCostCents` | yes | yes | yes | serviceAutomationAsset, service observation | 4 |
+| `automation-assets.ts#MAX_AUTOMATION_ASSETS` | yes | yes | yes | invariants, buy | 6 |
+| `automation-assets.ts#scaleFor` | yes | yes | yes | scaleForAsset | 2 |
+| `automation-assets.ts#scaleForAsset` | yes | yes | yes | buyAutomationAsset, buy_automation refusal | 6 |
+| `automation-assets.ts#buyAutomationAsset` | yes | yes | yes | `buy_automation` handler | 3 |
+| `automation-assets.ts#useAutomationAsset` | yes | yes | yes | `executeAutomationAsset` Night loop | 3 |
+| `automation-assets.ts#serviceAutomationAsset` | yes | yes | yes | `service_automation` handler | 3 |
+| `automation-assets.ts#sellAutomationAsset` | yes | yes | yes | `sell_automation` handler | 3 |
+| `automation-assets.ts#automationLoadKw` | yes | yes | yes | status, observation, tests | 10 |
+| `automation-assets.ts#automationLoadWithinBackup` | yes | yes | yes | Night gate, status, paused list | 12 |
+| `automation-assets.ts#assetForRule` | yes | yes | yes | runNightAutomations, boundAssetIdsForRules | 11 |
+| `automation-assets.ts#boundAssetIdsForRules` | yes | yes | yes | Night loop, observation | 5 |
+| `automation-assets.ts#automationLabourHoursForState` | yes | yes | yes | capacity, Night labour charge, status | 10 |
+| `automation-assets.ts#chargeAutomationAnnualMaintenance` | yes | yes | yes | runNightAutomations | 3 |
+| `automation-assets.ts#AUTOMATION_SERVICE_DUE_CONDITION_PCT` | yes | yes | yes | status, service observation, tests | 7 |
+| `automation-assets.ts#automationServiceObservation` | yes | yes | yes | `get_automation_status`, `projectAutomationView` | 6 |
+| `automation-assets.ts#automationAssetConditionAlerts` | yes | yes | yes | `get_automation_status`, observation alert fan-in | 5 |
+| `automation-assets.ts#pausedAutomationAssetsForState` | yes | yes | yes | `projectInfrastructureView` | 3 |
+| `automation.ts#runNightAutomations` | yes | yes | yes | `createSchedulerSystem` (Night) | 4 |
+| `automation-effects.ts#applyAutomationEffect` | yes | yes | yes | `executeAutomationAsset` | 5 |
+| `automation-effects.ts#AUTO_SCRAPER_CLEARED_SHARE` | yes | yes | no (const) | `autoScraping` | 3 |
+| `power-system.ts#powerAvailable` | yes | yes | yes | many callers, Night gate, status | 42 |
+| `power-system.ts#generatorUsable` | yes | yes | yes | `powerAvailable`, `generatorReserveHoursForState` | 5 |
+| `power-system.ts#advancePowerNight` | yes | yes | yes | runNightAutomations, finance | 3 |
+| `power-system.ts#installGenerator` | yes | yes | yes | buyAutomationAsset (generator only) | 5 |
+| `power-system.ts#lowGeneratorReserveAlert` | yes | yes | yes | `get_power_status`, observation alert fan-in | 5 |
+| `operations.ts` `buy_automation` handler | yes | yes | n/a (tool entry) | registry | 1 |
+| `operations.ts` `set_automation` handler | yes | yes | n/a (tool entry) | registry | 1 |
+| `operations.ts` `sell_automation` handler | yes | yes | n/a (tool entry) | registry | 1 |
+| `operations.ts` `service_automation` handler | yes | yes | n/a (tool entry) | registry | 1 |
+| `operations.ts` `get_automation_status` handler | yes | yes | n/a (tool entry) | registry | 1 |
+| `operations.ts` `report_grid_outage` handler | yes | yes | n/a (tool entry) | registry | 1 |
+| `operations.ts` `get_power_status` handler | yes | yes | n/a (tool entry) | registry | 1 |
+| `observe.ts#buildObservation` | yes | yes | yes | runner | 16 |
+| `ledger.ts#postLedgerEntry` | yes | yes | yes | many | 516 |
+| `state/invariants.ts#assertStateInvariants` | yes | yes | yes | tick/snapshots | 28 |
+| `state/invariants-extra.ts#assertLeverageState` | yes | yes | yes | invariants hub `leverage` domain | 3 |
+| `state/manure-invariants.ts#assertManureStorageMassConservation` | yes | yes | yes | invariants hub `manure storage` | 4 |
+
+`operations.ts` exports tool entries, not engine functions; the engine
+`buyAutomationAsset` symbol is imported and exported from
+`automation-assets.ts` (the earlier "not exported" stub finding is incorrect).
+
+## Tool registrations
+
+Each tool name is registered exactly once in `src/farmbench/tools/` (no shadow
+or placeholder duplicate):
+
+| Tool | Registry entry | Domain | Phase | Schema |
+|---|---|---|---|---|
+| `set_automation` | `operations.ts` order 59.5 | operations | M/A/E | generated closed + `assetId` fallback |
+| `buy_automation` | `operations.ts` order 76 | operations | M/A/E | generated closed (`assetKind`/`kind`/`linkedId`) |
+| `sell_automation` | `operations.ts` order 76.5 | operations | M/A/E | `schemaWithExtraArgs` (`assetId`) |
+| `service_automation` | `operations.ts` order 77 | operations | M/A/E | generated closed (`assetId`) |
+| `get_automation_status` | `operations.ts` order 78 | operations | `*` | generated closed |
+| `report_grid_outage` | `operations.ts` order 79 | operations | `*` | `schemaWithExtraArgs` (`days` 1–30, `cause`, `extend`) |
+| `get_power_status` | `operations.ts` order 80 | operations | `*` | `schemaWithExtraArgs` (`generatedKwh`) |
+
+`TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
+`availableToolsForState` → `invokeTool`/`invokeToolCore`
+(`normalizeToolArgKeys`, `validateToolArgs`, handler) was traced in source.
+All seven tools have no `available`/`prerequisite` predicate; `get_*` and
+phase-`*` tools are reachable in every phase.
+
+## lat.md references
+
+| Reference | Resolved |
 |---|---|
-| Seed | `auto-scraper-audit-01` |
-| Ruleset | `realism_v1` (the only ruleset, `advanced-systems-state.ts` 18) |
-| Opening scenario | `standard` (canonical opening) |
-| Horizon | 365 days / 1,460 ticks |
-| Persona | An AI agent running one season with one `auto_scraper` in a 60+ head herd |
+| `lat.md/scheduler.md` (Standing night automations, Capital automation, Crew capacity caveat) | yes |
+| `lat.md/land-water.md` (Farm utilities, Infrastructure inventory and power) | yes |
+| `lat.md/weather.md` | yes |
+| `lat.md/community-welfare.md` | yes |
+| `lat.md/enterprise-economics.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/environmental-systems.md` | yes |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/machinery-labor.md` (`automation-assets.ts#scaleForAsset`, maintenance) | yes |
+| `lat.md/providers.md` (`NOTICE_TOOL_BY_CODE`) | yes — stale worn-out mapping recorded as AS-L5 |
 
-No run was executed with this context. It is recorded so a future probe is reproducible. The Night loop's own default seed is `'farmbench'` when the scheduler threads no seed (`automation.ts` 550).
+## Document drift found
 
-## What was done
+`lat.md/providers.md:100` says `NOTICE_TOOL_BY_CODE` sends
+`AUTOMATION_ASSET_WORN_OUT` to `buy_automation`. Current source
+(`src/farmbench/engine/observe-alerts.ts:5577`) maps it to
+`service_automation`. Recorded as AS-L5.
 
-- Read the non-test design docs under `lat.md/` (the module map, scheduler, finance-night, enterprise economics, scoring, land-water, weather, community-welfare, environmental systems, tool catalog/domains/plumbing, machinery-labor, invariants, state model/seams, simulation, tools, finance, precision agronomy, nutrient/herd detail, livestock systems, and the surrounding pages), plus root `README.md` and `CHANGELOG.md`.
-- Re-derived the `auto_scraper` loop from current source: `automation-profiles.ts`, `automation-assets.ts`, `automation.ts`, `automation-effects.ts`, `power-system.ts`, `tools/registry/operations.ts`, `tools/registry.ts`, `runner/tool-validation.ts`, `tools/registry-types.ts`, `engine/scoring.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `engine/observe-alerts.ts`, `engine/manure-storage.ts`, `engine/state/invariants*.ts`, `engine/tick.ts`, `engine/scheduler/index.ts`, `engine/scheduler/capacity.ts`, `engine/livestock-tick.ts`, `engine/livestock-husbandry.ts`, `engine/scenario.ts`.
-- Compared the current provider schemas with handler reads using the reference artifacts under `docs/reference/tools/`.
-- Consulted the prior pack in this folder only after forming current findings; it is historical and its "no findings" conclusion is superseded by current-source findings AS-F01..AS-F16.
+## Method
 
-## What was not done
-
-- No `bun test`, no full check chain, no typecheck/lint rerun.
-- No live model provider.
-- No public-dispatcher probe (not authorized) and no fixed-seed 365-day run.
-- No source, test, catalog, configuration or `lat.md/` file was modified.
-
-## Limits
-
-- Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds or that a 365-day run reaches a terminal state without harness faults. No runtime success is claimed.
-- Exported-schema findings rest on the registry's schema-generation logic plus the committed reference artifacts. A post-audit regeneration could change the artifact, but the generator logic (description-word filtering) is the authority and was read directly.
-- Economic figures in stage 12 are arithmetic on published constants, not a measured season. They do not establish entity profitability; they bound the cash case under the published labour rate.
-- The reference artifacts under `docs/reference/tools/` were read from the working tree; the tree carries uncommitted regenerations, so they are dated evidence rather than proof of today's exact export. Where they agree with the source logic, both are cited.
-- Object-identity no-ops (a Night pass that rebuilds equal-valued arrays) were judged by value/canonical-hash reasoning, not by executing a hash comparison.
-
-Back to the [pack index](README.md).
+- Read the required non-test `lat.md` docs (`scheduler`, `land-water`,
+  `weather`, `community-welfare`, `enterprise-economics`, `scoring`,
+  `finance-night`, `environmental-systems`, `tool-catalog`, `tool-domains`,
+  `tool-plumbing`, `tools`), plus `README.md` and `CHANGELOG.md`; no `plans/` or
+  `deferred/` status was used.
+- Traced every section-3 stage from `TOOL_REGISTRY` through handler, engine
+  mutation, Night caller, observation, ledger/NAV and invariants.
+- Checked schema parity, aliases, duplicate registrations, rejections, units,
+  phase gates, year-boundary persistence and exact profile constants.
+- No source, tests, catalogs, configuration or `lat.md/` files were modified.
+- No `bun test`, full check chain or model provider was run; the runtime path
+  was not re-probed.

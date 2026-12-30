@@ -1,69 +1,36 @@
-# Stage 2 — Tool commit boundary: does every mutating tool commit through the hub, and does the agent see a rejection?
+# Tool commit boundary
 
-Prompt stage: §3.2 "Tool commit boundary — does each mutating tool commit through a path that invokes the hub, and does the agent observe rejection on invalid input?"
+## Scope
 
-## Contract as documented
-
-- `lat.md/tools.md#Dispatcher sessions` (:21-23): a handler never writes the live run; it returns a replacement `FarmState` that the dispatcher commits only after validation and idempotency checks.
-- `lat.md/error-model.md#Tool result codes` (:19-23): the dispatcher returns a structured envelope; agent input is `VALIDATION_ERROR`, engine refusal keeps a domain code, and a true programming fault is `HARNESS_ERROR`.
-- `lat.md/error-model.md#Error taxonomy` (:15): `TypeError` means wrong shape/type, `RangeError` an out-of-domain value, `FarmBenchError` a valid call the farm refuses; `HarnessError` "marks programming faults that must fail the attempt".
-- `lat.md/invariants.md` (:7): every check is structural and never repairs state.
-
-## The actual commit path
-
-`invokeTool` (`src/farmbench/runner/dispatcher.ts`, :944-966)
--> `invokeToolInternal` (:973-994)
--> `invokeToolDispatch` (:997-1071), which calls
--> `invokeToolCore` (:1084)
-
-Inside `invokeToolCore`:
-
-1. Guards before the handler: call-id length, fingerprint conflict, idempotency cache, unknown/non-admitted tool (:1146-1176), phase (:1178-1192), external-labour policy (:1195-1207), dry-run admission (:1208-1225), undefined args (:1226-1240), non-interactive night gate (:1242-1262), prerequisite domain (:1264-1283), bankruptcy (:1285-1295), session availability (:1297-1326), three-strike lock (:1328-1344), arg shape (:1346-1360), and `validateToolArgs` (:1362-1379).
-2. The handler runs in a `try` (:1555-1556); a throw is classified by `classifyToolError` and returned as an envelope (:1557-1574), with `pushHarnessError` only for harness-classified faults (:1559-1561).
-3. After the handler, if the tool is not read-only **or** the state object changed:
-
-   ```ts
-   if (!isReadOnlyTool(tool) || nextState !== session.run.state) {
-     try {
-       assertStateInvariants(nextState);
-       assertNoCatalogReferences(nextState, session.run.catalog);
-     } catch (error) {
-       const rejected = rejectedToolEnvelope(session, 'VALIDATION_ERROR', {
-         tool: name,
-         reason: 'INVARIANT_VIOLATION',
-         message: errorMessage(error),
-       }, { chargeRound: countRound });
-       ...
-       return rejected;   // dispatcher.ts:1638
-     }
-   }
-   ```
-
-   (`src/farmbench/runner/dispatcher.ts`, :1618-1640.)
-4. Only then is `nextRun` assigned (:1641) and `session.run = nextRun` (:1695); the transcript entry is recorded by the outer dispatch wrapper (:1062-1068) and the final envelope is cached for idempotency (:1069).
-
-`isReadOnlyTool` (`src/farmbench/tools/registry-types.ts`, :131-134) is `readOnly === true` or a `get_*` name, with an explicit `readOnly: false` winning over the prefix. The single paid `get_` mutation, `get_advice`, declares `readOnly: false` (`src/farmbench/tools/registry/info-advice.ts`, :244), so it is hub-checked.
-
-Dry runs never commit: `invokeDryRun` (`src/farmbench/tools/dry-run.ts`, :27-57) clones state, runs the handler on the clone and returns the **original** state with a preview digest, so the dispatcher's check sees an unchanged state.
+Does each mutating tool commit through a path that invokes the hub, and does the agent observe rejection on invalid input?
 
 ## What works
 
-- Every mutating tool result is hub-checked before commit; the only skip is a read-only tool that returned the identical state object. A read-only tool that mutates by returning a new object is still checked (the `||` condition).
-- A failed hub check aborts the commit: `nextState` is not assigned, so the session keeps its previous state. The rejection is a normal `ToolEnvelope` with `ok: false`, `status: 'rejected'`, code `VALIDATION_ERROR`, a `reason` and a `message`, which the provider sees in the tool result.
-- The catalog-reference guard runs only after the hub passes, so a handler cannot smuggle catalog identity into state even when the structural check passes.
-- Handler-thrown faults are classified: an unexpected `TypeError`/`RangeError` escaping a handler becomes `HARNESS_ERROR` with `harness: true` (`src/farmbench/tools/tool-codes.ts#classifyToolError`, :1017-1031) and is recorded in `session.harnessErrors` (`dispatcher.ts#pushHarnessError`, :1073-1080), which later fails the attempt (`src/farmbench/providers/session.ts`, :1358-1360).
-- The same gate is applied by `invokeBatch` per call (`src/farmbench/runner/dispatcher.ts`, :1812-1821), so there is no batch-level bypass.
-- Rejections are retained in the transcript with their error code by the outer wrapper (:1062-1068).
+- **One commit choke point.** `src/farmbench/runner/dispatcher.ts#invokeToolCore` runs the handler, then at lines 1658-1677 calls
+  - `assertStateInvariants(nextState)` (`src/farmbench/engine/state/invariants.ts#assertStateInvariants`) whenever the tool is mutating or the returned state differs, and
+  - `assertNoCatalogReferences(nextState, session.run.catalog)`.
+  A failure produces a rejected envelope with `code: 'VALIDATION_ERROR'`, `data.reason: 'INVARIANT_VIOLATION'` and the hub message, and returns **before** assigning `session.run` — the previous committed state stays live.
+- **Invalid input is rejected before the handler runs.** `validateToolArgs` (`runner/tool-validation.ts`) rejects bad shapes with a structured issue list; `invokeToolCore` also guards phase, bankruptcy, round budgets, dry-run and duplicate/locked calls (see `lat.md/tools.md#Dispatcher sessions`).
+- **Probe evidence (seed 1, P2):**
+  - `fertilise_field` with missing/invalid arguments -> `VALIDATION_ERROR`, `stateHashBefore === stateHashAfter` (`unchanged: true`).
+  - Corrupted `finance.cashCents` + `end_phase` -> `VALIDATION_ERROR`, `reason: "INVARIANT_VIOLATION"`, `message: "ledger cash must equal the finance cash balance"`, state not committed.
+  - Corrupted `field.weedSeedbank = 7` + `end_phase` -> `VALIDATION_ERROR`, `reason: "INVARIANT_VIOLATION"`, `message: "weed seedbank on F-001 is out of bounds"`, state not committed.
+- **Independent double check exists in one tool.** `tools/registry/machinery-repair.ts:463` calls `assertStateInvariants` itself on its returned state in addition to the dispatcher gate.
+- **Dry-run previews never commit.** `src/farmbench/tools/dry-run.ts#invokeDryRun` clones state and returns the original; the dispatcher still runs the hub on the returned (unchanged) state because the tool is non-read-only.
 
 ## What is broken or missing for an AI agent
 
-1. **Hub failures are attributed to the agent, not the harness (HUB-03).** The post-handler hub check hardcodes `VALIDATION_ERROR` with no `harness` flag (:1626-1635), while the same kind of unexpected `TypeError` thrown one frame earlier inside the handler becomes `HARNESS_ERROR`. Consequences: the rejection charges a round (`chargeRound: countRound`), the attempt continues, and `session.harnessErrors` stays empty, so a systematic engine defect that produces invalid state is scored as agent misbehaviour rather than failing the attempt. This contradicts `lat.md/error-model.md` (:15) and `lat.md/tool-domains.md#Result codes` (:39).
-2. **`end_phase` is itself hub-checked before it can advance (HUB-03).** `end_phase` is not read-only (`src/farmbench/tools/registry/clock.ts`, :15-108), so if the current state is invalid the no-op handler result fails the check at :1620 and the dispatcher returns at :1638 before the `isEndPhase` branch at :1651-1691. The agent cannot end the phase; the only alternatives are the round-limit auto-close (:776-829) or `advance_one_day` (:1453-1523), both of which then surface the invalid state as an uncaught throw classified as a harness fault. At night `advance_one_day` is phase-blocked (`src/farmbench/tools/registry/labor.ts`, :867-877, phase `M/A/E`), so the agent may be left with no advancing call at all and the attempt can be labelled `round_budget`.
-3. **The phase-advance mutations bypass the post-handler check.** `end_phase`, `end_day` and `advance_one_day` return early (:1400-1523) before the hub check at :1618; their state transitions are validated only by `endPhase` (`src/farmbench/engine/facade.ts`, :329-347), i.e. at Night only. See stage 3 and HUB-02.
-4. **The hub is a post-condition only.** The incoming `session.run.state` is never validated before the handler runs; an invalid input state is only detected by whatever the handler leaves behind. Combined with (2), the failure is discovered at the least convenient point.
+- **Read-only calls skip the hub when state is unchanged (F3).** `dispatcher.ts:1658` is `if (!isReadOnlyTool(tool) || nextState !== session.run.state)`. P2 shows `get_observation` returning `OK` against a corrupted in-memory state. Normally a corrupt state cannot enter a session because `parseSnapshotRow` validates on read, but a buggy read-only handler or in-memory mutation would be served unchecked.
+- **Invariant rejection is flattened into `VALIDATION_ERROR`.** The agent sees only a free-text `message`, not the failing domain from `stateInvariantVerdicts`; an agent might misread a harness/data fault as a bad argument. The error taxonomy (`lat.md/error-model.md`) describes harness faults separately, so this is a classification gap.
+- **Handler errors are classified after the fact.** Exceptions thrown inside a tool handler become `VALIDATION_ERROR` or `HARNESS_ERROR` via `classifyToolError`, while the hub check only covers the returned state; a handler that mutates its input object in place before throwing is not reverted (the dispatcher never assigns `session.run`, but the object reference could be shared). This is an edge risk, not observed in the seed-1 probes.
 
-## Fixes
+## Fix
 
-- In `invokeToolCore` (:1626-1635), classify a hub failure as a harness fault: call `pushHarnessError(session, error, 'invariant:' + name)` and return `HARNESS_ERROR` with `harness: true` (or throw a `HarnessError` so `classifyToolError` owns the mapping). Keep `VALIDATION_ERROR` only for failures proven to originate in agent arguments, e.g. by validating the pre-call state first and attributing the delta.
-- Validate `session.run.state` once when it enters a new tick/phase (or cache the last validated state identity), and skip the redundant post-handler check when the handler returned the same validated state. That removes the `end_phase` lock without weakening the gate.
-- Exempt `end_phase`/`end_day`/`advance_one_day` from the post-handler hub and rely on a hub check inside the phase transition (which should then run on every tick, see HUB-02), or wrap the phase transition in the same try/classify path as handlers.
+- Replace the skip condition in `src/farmbench/runner/dispatcher.ts:1658` with a hub check on every tool result, or at minimum validate on the first read after any phase change / whenever the session enters from a persisted state (`createSession`).
+- In the rejection branch at `dispatcher.ts:1666-1677`, add `domain` and `verdicts` from `stateInvariantVerdicts(state)` and consider a dedicated code (e.g. `INVARIANT_VIOLATION`) so the agent can distinguish data/hub failure from argument error.
+- Call `assertStateInvariants` on a deep-cloned snapshot of the returned state if handlers are allowed to mutate inputs.
+
+## Status
+
+- Evidence: `source-verified`, `runtime-probed` (P2), `lat.md/invariants.md#Invariant hub`, `lat.md/error-model.md`.
+- Outcome: **pass for mutating commits; skip-risk for read-only calls (F3)**.

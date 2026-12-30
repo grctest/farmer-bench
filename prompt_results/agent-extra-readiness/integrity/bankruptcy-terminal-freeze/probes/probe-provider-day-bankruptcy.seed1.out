@@ -1,0 +1,19 @@
+{
+  "seed": "1",
+  "bankruptcyReason": "insolvent",
+  "availableToolsAfterBankruptcy": 182,
+  "providerDayOutcome": "round_budget",
+  "providerDayFailureClass": "round_budget",
+  "providerInvocations": 2,
+  "clockAfterDay": {
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 0
+  },
+  "seasonFailureClass": "round_budget",
+  "scoredOutcome": "bankrupt",
+  "excludedFromRanking": true,
+  "rankableWithDayFailureClass": false,
+  "rankableWithNullFailureClass": true
+}

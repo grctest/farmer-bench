@@ -1,32 +1,29 @@
-# Stage 6 — Wear, service and breakdown
+# 6. Wear, service and breakdown.
 
-**Verdict: Fully functional**
-Seed `barn-shed-audit-2026` (recorded, not executed) · ruleset `realism_v1` · horizon 365 days · evidence class: **source-verified** unless noted.
+## Scope
 
-## Claim → symbol → evidence matrix
+Both structures age. Verify condition decays from use and weather, that `applyMachineWear` applies to machinery in use while a stored machine's condition is governed by its shelter, and that a structure reaching failure changes the services it provides. Check that `breakdownHazard` and `machineGrounded` still operate for equipment drawn out of a failed shed.
 
-| Claim | Exact source symbol | Evidence class | Result |
+## Evidence matrix
+
+| Claim | Source | Evidence class | Result |
 |---|---|---|---|
-| Structure condition decays from use/weather | `applyStructureWeatherDamage` (`infrastructure-assets.ts` 1307–1447); `applyFloodAssetExposure` (1742–1948) | source-verified | pass |
-| Machines in use wear; stored machine condition governed by shelter | `machinery.ts#applyMachineWear` (265–295); `machinery-system.ts#layUpCoverActive` / `applyMachineColdExposure` (2408–2419, 2572–2649) | source-verified | pass |
-| `COLD_WEAR_MULTIPLIER` is a live cold-work authority | `machinery.ts#COLD_WEAR_MULTIPLIER = 4` (167), used at `machinery-system.ts` 439 and tool callers (`registry/inputs.ts` 997, `registry-livestock.ts` 1840) | source-verified | pass |
-| Failing structure changes services provided | `structureProvidesService` (`infrastructure-assets.ts` 1181–1185); `layUpCoverActive`; `barnCapacityLossHead` | source-verified | pass |
-| `breakdownHazard` and `machineGrounded` still operate for equipment drawn from a failed shed | `machinery.ts#breakdownHazard` (301–311), `#machineGrounded` (722); `machine-capability.ts` 185, 220; `registry-work-order-activation.ts` 206, 1319 | source-verified | pass |
-| Service actions reachable with cost and time | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`, `src/farmbench/engine/shop.ts#openRepairJob`/`#completeRepairJob`, `repairMachine` | source-verified | pass |
-| Failed structure observable with a specific code | `HOUSING_FULL` (with `failedBarns`), `SHED_FAILED`, `NO_COVERED_STORAGE`, `STRUCTURE_STORM_DAMAGE` notice | source-verified | pass |
+| Structures age on a live Night path | `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight` (0.5 points on `clock.day % 30 === 0`), called from `src/farmbench/engine/finance-system.ts:159` | source-verified + committed-artifact (BMS-12) | Passes; ~6 points per 365-day year; resale re-priced via `applyStructureConditionWrite` |
+| Machinery in use wears | `src/farmbench/engine/machinery.ts#applyMachineWear` (line 252) consumed by the machinery Night pass; `applyMachineOdometer` runs unconditionally every phase (`machinery-system.ts:723`) | source-verified | Passes |
+| Stored machine is governed by its shelter | `layUpCoverActive` (`machinery-system.ts:2565`) re-reads the shed from `state.structures` and requires `condition > STRUCTURE_FAILED_CONDITION_PCT`; `applyMachineColdExposure` skips covered machines | source-verified | Passes for the `fuelTankL` / `winterExposureEligible` subset |
+| Failed structure changes its services | `structureProvidesService` (`infrastructure-assets.ts:1365`, threshold `STRUCTURE_FAILED_CONDITION_PCT = 20` in `infrastructure-service.ts:27`) gates housing creation, housing moves (20-head loss), lay-up (`SHED_FAILED`), machine storm shelter and cold cover | source-verified | Passes |
+| Equipment drawn from a failed shed keeps wear/breakdown rules | `breakdownHazard` (`machinery.ts:288`) and `machineGrounded` (`machinery.ts:767`) are independent of structure state; `draw_machine_from_layup` clears only lay-up stamps | source-verified + committed-artifact (BMS-05) | Passes |
+| Service actions reachable with cost and time | `repair_machine` (dealer/yard, `readyTick`), `repair_structure` (see stage 7), `repair_infrastructure_asset` | source-verified | Passes |
+| Failed structure observable with a specific code | `STRUCTURE_STORM_DAMAGE` / `FLOOD_ASSET_DAMAGE` notices, `get_structure_status.enablingTool`, infra watch `serviceState: 'blocked'` | source-verified | Passes |
+| Storm damage on machines respects cover | `machineStormSheltered` (`infrastructure-assets.ts:1638`) requires `laidUp === true`, a current cover year, and the shed still > 20 | source-verified | Passes; a bare `laidUp` with no `layUpStructureId` is still spared (BS-01) |
 
-## Complete end-to-end trace
+## BS-01 (carried caveat)
 
-- **Public tool / action and schema.** `repair_machine`, `manage_shop` (`shopToolEntries`), `draw_machine_from_layup`, `get_structure_status`, `get_machinery_status`; all provider-visible.
-- **Registration and availability predicate.** Registered via `machineryToolEntries`/`shopToolEntries`; no hidden availability gate for repair.
-- **Handler.** Wear handlers compute `baseWear = hours * wearFactor * 0.1` scaled by `weatherWearMultiplier` and overload uplift, capped at 5 points, and route every condition write through `withRecomputedResale` so resale never goes stale. Cold exposure charges one loss per machine per day with an annual cap (`MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`).
-- **Engine mutation.** `applyMachineOdometer` runs unconditionally (`machinery-system.ts` 671, resolved F-EQ-02); `coldStartFailureRisk` and `COLD_START_UPSET_PCT = 0.25` (`machinery.ts` 1585) feed the cold-start alert; `machineGrounded` returns false work rate below `GROUNDED_CONDITION`.
-- **Scheduler / Night caller.** `createMachinerySystem` runs the fleet wear/breakdown/odometer passes; `runScheduler` rechecks `machineGrounded` and machine capability before dispatch.
-- **Persisted state and invariants.** `machine.condition`, `engineHours`, `laidUp`, `layUpStructureId` persist; `assertConditions` bounds condition; `assertStructureReferences` guards shed identity.
-- **Observation / alert.** Work-order paused notices name `repair_machine`; `get_structure_status` names `repair_structure` when condition ≤ 20; `get_action_capacity` reflects grounded/laid-up units.
-- **Ledger / NAV settlement.** Wear itself is a NAV haircut via resale recomputation; repair and shop jobs post `repairs`/`cash` once through the ledger once-key guards (`ledger.ts#repairLedgerOnceKey`, `postOnceKeyedLedgerEntry`).
-- **Evidence class.** **source-verified**; constants are **committed-artifact**.
+`machineStormSheltered` returns `true` immediately when `machine.layUpStructureId === undefined` (legacy or caller-stamped lay-up), so a machine with a bare `laidUp` stamp and no shed reference is spared storm and cold loss without a live shed-condition check. The tool path (`lay_up_machine`) always stamps a shed id, so this is only reachable through hand-edited/legacy state. Confirmed in current source: **still open**, Low/Medium. No runtime probe.
 
-## Notes
+## Status
 
-A machine drawn out of a failed shed is not protected: `layUpCoverActive` and `machineStormSheltered` recheck the referenced shed's condition. The only residual gap is the bare-`laidUp`-with-no-shed-id stamp described in BS-SHELTER-CREDIT; no public tool creates that stamp today. Wear, breakdown, grounding and service reachability are all live and single-sourced.
+- Evidence class: `source-verified` + committed-artifact
+- Runtime probe: not performed
+- Outcome: **functional**; BS-01 caveat persists
+

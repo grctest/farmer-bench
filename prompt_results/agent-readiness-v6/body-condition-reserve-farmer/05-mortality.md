@@ -1,43 +1,45 @@
-# Stage 5 — Mortality (`dailyMortality`, `settleMortality`, `advanceHerdForTick`, head/value removal, sale eligibility)
+# Mortality
 
-**Stage verdict: Fully functional (source-verified).** Shortage mortality is derived on Night from sufficiency and condition, settled as integer head loss with a bounded fractional debt, written to `HerdState`, recorded as death movements, and written down in book value through the shared `removeHeadAndValue` authority. Sale eligibility is gated by the authoritative livestock sale gate. Timely top-ups raise sufficiency before the Night settlement, so they avert the loss in the same source path.
+## Scope
+
+Trace shortage mortality from Night sufficiency through head loss, movement records, cash/asset value, and sale eligibility; verify timely top-ups avert it.
+
+## Status
+
+- Evidence class: `source-verified` only
+- Runtime probe: not performed
+- Stage gates: **Exposed** ✓, **Reachable** ✓, **Executed** ✓, **Effective** ✓, **Observable** ✓, **Settled** ✓, **Repeatable** ✓
+- Outcome: **functional (source-verified)** — the Night shortage-to-death path, book-value write-off, movement record, and cull eligibility are wired. No runtime probe was run.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence (source-verified) |
-|---|---|---|
-| Exposed | Pass | No dedicated "mortality" tool is needed: `get_herd_status` publishes head, care/withdrawal, `reserves`, and notices; `get_livestock_movements` (`foundation.ts:1108-1140`) publishes death movement pages; `get_observation` publishes alerts. |
-| Reachable | Pass | Mortality is a system effect, not a player action; the persona reaches it through feed/water top-ups (stage 3) before Night. |
-| Executed | Pass | `settleMortality` (`livestock-tick-helpers.ts:387-494`) called at `livestock-tick.ts:1560-1581`; `dailyMortality` (`livestock-reserves.ts:194-269`) called inside it at `:448-454`; `updateLivestock` applies `mortalityHeadLost` (`livestock.ts:278-284`). |
-| Effective | Pass | `head` decreases; `valueCents` reduced via `removeHeadAndValue` (`livestock.ts:322-326`); death movements appended; `finance.cashCents` unaffected directly; NAV herd bucket rescaled by surviving head/health/condition. |
-| Observable / recoverable | Pass | Death movements with `kind:'death'`, year/day stamps; care/neglect notices; `reserveAlerts` warn before the loss; `recordCareTask` water/feed credits are once-per-day/tick. |
-| Settled / durable | Pass | `assertLivestock` bounds head/reserves; `assertStateInvariants` checks id uniqueness and ledger balance; `removeHeadAndValue` throws unless `valueRemoved + remaining == startingValue`; `livestockWriteOffEntries` posts the mortality write-off. |
-| Repeatable / economical | Pass | `tickMortalityDebt` carried and clamped to [-0.999, 0.999] (`:470,487`), so fractional risk accumulates across ticks instead of rounding to zero; repeated shortage/recovery cycles are deterministic. |
+| Gate | Surface | Source symbol | Evidence | Result |
+|---|---|---|---|---|
+| Exposed | shortage inputs | `livestock-tick-helpers.ts#herdSufficiency`; `livestock-reserves.ts#dailyMortality` | `source-verified` | exported and called |
+| Reachable | Night tick | `systems.ts#createStandardSystems` → `livestock.ts#createLivestockSystem`; `livestock-tick.ts#advanceHerdForTick` | `source-verified` | livestock system is in `CANONICAL_SYSTEM_ORDER` |
+| Executed | sufficiency → rate | `livestock-tick-helpers.ts#settleMortality` calls `dailyMortality` on Night | `source-verified` | feed shortfall adds 0.02×(1−share), water 0.035×(1−share); condition <3 adds 0.004×(3−score) |
+| Executed | integer head loss | `dailyMortality` floors unless rate ≥ 0.5 (then ceiling); `settleMortality` carries `tickMortalityDebt` | `source-verified` | bounded, no phantom head |
+| Executed | head removal | `livestock.ts#updateLivestock` subtracts mortality; `settleHerdBookValue`; `livestock-value.ts#removeHeadAndValue` | `source-verified` | proportional value write-down capped at book value |
+| Executed | movement record | `livestock-tick.ts#advanceHerdForTick` appends `kind: 'death'` movement on Night when `deaths > 0` | `source-verified` | one bounded movement row |
+| Effective | sale eligibility | `livestock-sale-gate.ts#livestockSaleGate`; cull uses `defaultCullPriceCentsPerHead` with persisted `conditionScore` | `source-verified` | dead head not saleable; cull value reflects condition |
+| Effective | top-up averts loss | `herdSufficiency` returns `feedSufficiency = min(usableReserve, need)/need`; a full reserve makes the shortage terms zero | `source-verified` | timely top-up removes the shortage rate (baseline 0.0002 remains) |
+| Observable | notice | `HERD_ATTRITION` notice with cause (feed shortage / water shortage / poor health) | `source-verified` | emitted per herd-night with loss count |
+| Settled | ledger | `livestockWriteOffEntries` + `postLedgerEntry` in `createLivestockSystem` | `source-verified` | one write-down posting per tick key |
+| Settled | NAV | `scoring.ts#computeNav` / `livestockNavValueCents` | `source-verified` | herd value moves once |
+| Repeatable | second cycle | `tickMortalityDebt` clamped to ±0.999 and carried; repeatable | `source-verified` | no monotonic latch |
 
 ## Complete trace
 
-- **Public tool / action and exact schema (source-verified).** `get_herd_status` (closed schema) for head/reserve/condition state; `get_livestock_movements(herd_id?, cursor?, limit?)` for death records; `get_observation` for alerts. `manage_water`/`manage_livestock action=water|feed` are the top-up routes (schema exposure gap BC-04).
-- **Registration / availability predicate.** `foundationToolEntries` includes both reads and is phase `*`; mutation tools are phase M/A/E with livestock prerequisite.
-- **Handler.** `herdStatus` and movement handler (`foundation.ts:1108-1140`); `manageLivestock`/`feedLivestock`/`waterLivestock`.
-- **Engine mutation (source-verified).**
-  - `dailyMortality(input)` (`livestock-reserves.ts:194-269`): baseline 0.0002/day; feed shortfall +(1-feed)*0.02, water +(1-water)*0.035, condition<3 +(3-condition)*0.004, low health, thermal, crowding, disease, young/old, missed colostrum and mineral deficiency terms; rate clamped to 1; `headLost = ceil(head*rate)` only when rate ≥ 0.5, else `floor`.
-  - `settleMortality(input)` (`livestock-tick-helpers.ts:387-494`): `dailyMortality` uses only head/condition/health/feed/water; other causes enter through `extraMortalityRate` (cover, thermal, disease, mastitis, deficiency, neonatal, grazing, overstock, hazard, within-herd prevalence, cohort/health, `dMortality`). Debt = `head*dailyLoss.rate - dailyLoss.headLost + head*extraRate + priorDebt`; integer losses drawn while debt ≥ 1, bounded by `headAfterFox`.
-  - `updateLivestock` (`livestock.ts:186-342`) applies `mortalityHeadLost` (capped at head), reduces `valueCents` through `removeHeadAndValue`, and keeps feed/water reserves and health consistent.
-  - `advanceHerdForTick` (`livestock-tick.ts:727`) orchestrates fox raid → gestation → thermal reserve → disease → `herdSufficiency` → `settleMortality` → `updateLivestock` → `finalizeHerdTick`.
-  - Death movement recording: `livestock.ts:629-640` counts this-tick `kind:'death'` movements; `appendHerdMovement` (`livestock-movements.ts`) keeps the earliest purchase proof under `HERD_MOVEMENT_CAP=256`.
-  - Book write-down: `settleHerdBookValue` (`livestock.ts:580-589`), `livestock-value.ts#removeHeadAndValue`, `#applyMortalityWriteDown`, `#livestockWriteOffEntries`.
-  - Sale gates: `livestock-sale-gate.ts#LIVESTOCK_SALE_GATE_CODES`, `#livestockSaleGate`, `#livestockSaleEnablingTool`; `checkLivestockSaleAllowed` in `get_herd_status` withdrawal block; `saleGateForHerd` in `herdDecisionProjection`.
-- **Scheduler / Night caller.** `createLivestockSystem` → `advanceHerdForTick`; `dailyLoss` is non-null only when `night` (`livestock-tick-helpers.ts:447-455`) — shortage mortality settles on Night, matching the four-phase clock.
-- **Persisted state / invariants.** `HerdState.head`, `valueCents`, `tickMortalityDebt`, `movements[]`, `clinicalSick`; `assertLivestock` (health 0–100, non-negative reserves, sow cap), `assertStateInvariants`, `assertHerdMilkingAndStamps`.
-- **Observation / alert.** `reserveAlerts` high severity when cover <1 day; `nutritionShareAlerts` (dead helper); death movement history via `get_livestock_movements`; `clinicalSick` refusal with `CLINICAL_SICK_CODE` shared by sale/delivery paths.
-- **Ledger / NAV settlement.** Mortality write-off via `livestockWriteOffEntries`; no cash mint; `scoreFarmRun` herd bucket prices surviving head × health × condition (`zone-observability.ts#livestockNavValueCents`); `terminalSettlementPayout` on forced basis only.
-- **Exact source symbols (source-verified).** `livestock-reserves.ts#dailyMortality`; `livestock-tick-helpers.ts#settleMortality`; `livestock-tick.ts#advanceHerdForTick`; `livestock.ts#updateLivestock|#createLivestockSystem|#settleHerdBookValue`; `livestock-value.ts#removeHeadAndValue|#applyMortalityWriteDown|#livestockWriteOffEntries`; `livestock-movements.ts#appendHerdMovement|#HERD_MOVEMENT_CAP`; `livestock-sale-gate.ts#LIVESTOCK_SALE_GATE_CODES|#livestockSaleGate`; `livestock-health.ts#checkLivestockSaleAllowed`.
+- **Public surface:** no direct mortality tool; the path runs from the Night tick. `get_herd_status` exposes `healthPct`, `conditionScore`, `reserves` and `alerts`; `get_observation` exposes `herd.healthPct` / `conditionScore`.
+- **Registration / availability:** livestock system is registered by `createStandardSystems` when the animals catalog option is present.
+- **Handler / engine mutation:** `advanceHerdForTick` computes `herdSufficiency`, calls `settleMortality` (which calls `dailyMortality`), then `updateLivestock` removes the head and applies `conditionDrift`.
+- **Night caller:** `createLivestockSystem.run` inside `runTick` on the Night phase (`context.completedClock.phase === 'night'` gates all mortality terms).
+- **Persisted state and invariants:** `head` never below 0; `tickMortalityDebt` bounded; `valueCents` written down proportionally; `assertLivestock` and `assertStateInvariants` enforce.
+- **Observation/alert:** `HERD_ATTRITION` notice; `reserveAlerts` fire below feed cover thresholds (`feed under one day` at high severity).
+- **Ledger/NAV settlement:** `livestockWriteOffEntries` writes down herd book value against mortality; `settleHerdBookValue` bounds the write-down; NAV recomputed from persisted `valueCents`.
+- **Repeatability and economy:** the same sufficiency on the next tick after a top-up yields no shortage mortality; the monthly earn-back and price effects remain.
 
-## Timely top-ups avert loss — source argument
+## Findings referenced
 
-Full feed/water reserves → `feedSufficiency = waterSufficiency = 1` (`livestock-tick-helpers.ts:344-368`) → `dailyMortality` feed/water terms vanish and `conditionDrift` keeps +0.02/day (`livestock-reserves.ts:153-180`) → no shortage head loss on the next Night. Frozen water lowers `waterAvailabilityForHerd`, so a fill alone does not restore sufficiency unless thawed/heated or the water is drinkable (`livestock.ts:240-246`). This is a mechanism proof, **not** a runtime-probed guarantee (a specific seed/weather realization was not executed).
+- None new. BC-02/BC-04 are observability/reading issues, not in the mortality chain.
 
-## Notes / limitations
-
-- Cause-specific inputs supported by `dailyMortality` (thermal, crowding, disease, age, colostrum, deficiency) are not passed by `settleMortality`; those causes are applied through `extraMortalityRate` instead. Both are state-derived; no double-credit of feed/water causes was found.
-- No runtime probe; head-loss arithmetic was verified by reading the formulas, not by running a mortality scenario.

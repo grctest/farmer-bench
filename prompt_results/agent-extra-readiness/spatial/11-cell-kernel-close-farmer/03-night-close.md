@@ -1,51 +1,40 @@
 # Stage 3 — Night close
 
-**Question:** tracing a real `end_phase`, does the kernel write `q_day` for every dirty cropped cell
-exactly once?
+**Question:** trace a real `end_phase`; does the kernel write `q_day` for every dirty cropped cell exactly once?
 
-Design anchors: `lat.md/simulation.md#Tick ordering` (`endPhase` → `runTick` → agronomy slot);
-`lat.md/spatial-internals.md#Cell kernels` (`closeDayCell` closes the day); `lat.md/spatial-realism.md#Grid truth`
-(per-cell Night close).
+## What the docs promise
 
-## What works (source-verified)
+- `lat.md/spatial-internals.md#Cell kernels`: at Night the grid tick closes the day as `q_day = prod Q_c^s_c`, with a zero-GDD fallback and neutral 1 for a cell with no samples.
+- `lat.md/simulation.md#Phase clock`: Night is non-interactive (0 rounds) and is the settlement close.
 
-- Live caller chain: `facade.ts#endPhase` → `tick.ts#runTick` → agronomy system →
-  `src/farmbench/engine/agronomy.ts:2261-2265` →
-  `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState` → Night branch `:1692-1787` →
-  `closeNightChunks` (`:1326-1514`) → `src/farmbench/engine/spatial/kernels.ts#closeDayCell`
-  (`:290-321`).
-- On Night, zone-commit deltas land first with `markDirty: false` (`:1697-1707`), the fourth kernel
-  slice runs (`:1711`), then a cropped field is closed (`:1712-1726`). `lastNightClosed` is stamped
-  (`:1727-1730`), `lastDayClose` stored (`:1731`), checksum refreshed only when cells closed
-  (`:1732`), and canonical `state.gridQuality.fields[field.id]` is written with `qDay`,
-  `qDayByZone`, year/day, checksum and burn receipt (`:1733-1740`).
-- `closeNightChunks` walks `entry.dirty.dirtyList()` **once** per chunk (`:1348,1417-1472`), builds
-  the kernel input from the per-cell arrays (`:1419-1429`), calls `closeDayCell(...,
-  DEFAULT_SENSITIVITIES)` (`:1433-1437`) and writes `entry.field.qDay[cellIndex]` exactly once
-  (`:1438`). Dirty chunks are cleared after the walk (`:1471`), so a second close cannot revisit the
-  same cells until re-dirtied.
-- **No-sample guard is now explicit** (`:1430-1432`): a dirty chunk with no accumulated weight
-  keeps its previous `q_day` instead of collapsing to 0. This resolves the prior audit's F3.
-- Fallow/uncropped Night clears all running arrays, weights and dirty bits (`:1755-1766`) — resolves
-  the e2e spec's historical HIGH-2 ("non-cropped Night clears dirty bits without zeroing
-  accumulators").
+## What the code does (source-verified)
 
-## What is broken or missing
+1. **Reachability.** `end_phase` → `advanceInteractivePhase` (`src/farmbench/runner/phase-advance.ts:229`) runs an evening tick, then (because Night has no interactive rounds) a second `advanceSessionPhase` for the Night tick. `runTick` → `createAgronomySystem().run` → `applyGridTickToState(withInventory, seed, context.completedClock, {world})` (`agronomy.ts:2467`).
+2. **Night branch.** `applyGridTickToState` (`grid-tick.ts:1577`) enters `if (clock.phase === 'night')` at `grid-tick.ts:1700`:
+   - drains zone-commit deltas, then runs the Night kernel slice (`runCellKernels()` at `grid-tick.ts:1719`) so all four slices apply;
+   - if `isCroppedField(field)` (`grid-tick.ts:1720`), calls `closeNightChunks(...)` (`grid-tick.ts:1722`);
+   - sets `entry.lastNightClosed = { yearIndex, day }` (`1735`), `entry.lastDayClose` (`1736`), refreshes the archive checksum, and writes `qualityFields[field.id]` (`1741`) into `state.gridQuality`.
+   - For a fallow field (`else` branch `1750+`): zeroes accumulators, `clearAll()`s dirty bits, deletes `qualityFields[field.id]`, and does **not** set `lastNightClosed`.
+3. **The kernel close.** `closeNightChunks` (`grid-tick.ts:1333`) iterates `entry.dirty.dirtyList()`; for each cell in each dirty chunk:
+   - pulls `runningDayQ.*`, `tickWeight`, `tickWeightThermal` and `thermalCount` (`1426-1436`),
+   - skips cells with no samples (`1439`: keeps the last `q_day`),
+   - computes `qDay = closeDayCell(runningWater, runningWeight, DEFAULT_SENSITIVITIES)` (`1440-1444`),
+   - writes `entry.field.qDay[cellIndex] = qDay` (`1445`),
+   - zeroes all six accumulators + tick weights + thermal fallback arrays (`1467-1476`),
+   - clears the chunk's dirty bit (`1478`).
+   - Then rolls the closed `q_day` raster into `qDayByZone` via `qDayRollup` (`1489`) and acres-weights the field mean.
+4. **Exactly once.** Each dirty chunk id appears once in `dirtyList()`, the close iterates each chunk's cells once, and `entry.dirty.clear(chunkId)` runs at the end of the chunk. Zone-commit chunks re-marked after the close (`touchedChunks`) are intentionally left for the next day.
 
-- **F8 [Low] — `lastNightClosed` is stamped even when `closed === 0`.** `entry.lastNightClosed` is set
-  unconditionally for a cropped field (`:1727-1730`) while `closed` (dirty-chunk count, `:1510`) may
-  be 0 and `dayClose` is then `null` (`:1488-1490`). To the agent "last closed day" then claims a
-  close that wrote no cells. Fix: stamp only when `closed > 0`, or publish `closed`/`cellsClosed`
-  alongside `lastNightClosed` in `get_grid_status`.
-- `GridFieldStats.dirtyClosed` is set from `closed.closed`, which is **dirty-chunk count**
-  (`:1510,1747`), not closed-cell count; the receipt has the cell count (`cellsClosed`, `:1492`).
-  The field name invites a wrong reading. Fix: rename to `dirtyChunksClosed` or document it.
-- **not-re-probed:** no live `end_phase` trace was executed; the chain above is static.
+## Runtime evidence
 
-## Fix
+- Probe P2 (frozen March, 64×64, cropped field): `lastNightClosed = {0, 75}`, `dayClose.cellsClosed = 4096`, `statsNight.dirtyBefore = 1`, `dirtyClosed = 1`, `qDayByZone = {Z-01: 1}`, `gridQuality.fields['F-ZGDD']` written, `dirtyAfterClose = 0`.
+- Probe P3 (`--seed 1` public loop, fallow day 1): after the cascaded night tick, `lod.phase = "night"`, `dirtyClosed = 0`, `lastNightClosed = null` — the fallow branch ran as designed (no close, dirty cleared).
+- Probe P4: `§B/B2 Night close: dirty chunks only, equals full close` passes; `fallow fields skip the close and age out dirty bits` passes.
 
-Exact fixes are F8 and the `dirtyClosed` naming note above; otherwise the close path is correct.
+## Status
 
-**Evidence:** source-verified with live-caller chain; committed-artifact cross-check
-`tests/unit/engine/grid-tick-wiring.test.ts:315-385` (Night close: dirty chunks only, equals full
-close; fallow fields skip close) — read, not executed.
+- Evidence class: `source-verified` + `runtime-probed`.
+- **Works:** the live Night close writes `q_day` for every sampled cell of every dirty chunk on a cropped field, exactly once per chunk, and records `lastNightClosed` plus the `gridQuality` rollup.
+- **Gaps (observability):** `lastNightClosed` is never set for a fallow field, and the day-close receipt is not exposed by any tool (F-03). The wiring suite's 1-zone assertion fails on a stale fixture (F-05), not on the close itself.
+
+**Fix:** none required in the close arithmetic; expose `lastDayClose` in `get_grid_status` and repair the stale fixtures.

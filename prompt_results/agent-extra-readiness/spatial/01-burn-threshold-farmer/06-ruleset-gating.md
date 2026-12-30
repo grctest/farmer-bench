@@ -1,39 +1,35 @@
 # Stage 6 — Ruleset gating
 
-**Question:** confirm zone/cell overloads are gated on a field carrying both a grid ref and zones,
-and that this requirement is stated in agent-facing docs, not only internals docs.
+Question: are zone/cell overloads gated on a field carrying both a grid ref and zones, and is the requirement stated in agent-facing docs, not only the internals docs?
 
-**Verdict:** gating is correct and, on seed 1, always satisfied. The requirement is documented in
-`lat.md` but not in the tool descriptions the agent actually sees.
+## The gate
 
-## What works
+`gridTickEnabled(state)` (`src/farmbench/engine/spatial/grid-tick.ts:612`):
 
-- `src/farmbench/engine/spatial/grid-tick.ts#gridTickEnabled` (lines 606-610) returns true only when
-  some field has both `gridRef !== undefined` and `zones !== undefined`. `applyGridTickToState`
-  skips fields lacking either (line 1600).
-- `src/farmbench/engine/run-config.ts#SPATIAL_DEFAULTS` keeps zones + grid at `cellM: 1`, and
-  `scenario.ts#createScenario` (lines 729-750) attaches realistic two-strip zones + gridRef to every
-  opening field. So under `--seed 1` the agent never hits a field where the cell path is missing.
-- Zone ids are discoverable: `field-work.ts#ZONE_WORK_HINT` (lines 280-281) and the `zoneId`/`zones[]`
-  schema (lines 240-278) tell the agent to get ids from `get_zone_detail`.
-- `lat.md/spatial-realism.md:5` states the gate explicitly; `lat.md/spatial-internals.md:5` describes
-  the live wiring; `lat.md/crops.md:21` and `lat.md/state-seams.md:13,33,35` state the same seam.
-  Those are the design docs the prompt directed us to read.
+```ts
+return state.fields.some(
+  (field) => field.gridRef !== undefined && field.zones !== undefined,
+);
+```
 
-## What is broken or missing
+`applyGridTickToState` exits early when this is false. All per-cell nutrient/moisture kernels, the burn receipt and `qDayRollup` only run on fields that carry **both** a `gridRef` and `zones`.
 
-- The agent-facing `spray_field` and `fertilise_field` descriptions
-  (`tools/registry/field-work.ts:374-376`, `593-595`) mention zone scoping and label gates but never
-  mention that per-cell burn thresholds apply only when a field carries a grid ref + zones, nor that
-  cellM/LOD can be downgraded. **Finding L3.**
-- `get_grid_status` (`tools/registry/grid.ts#gridToolEntries`) exposes `cellM` and `lod.degraded`, so
-  the information exists — it just is not linked from the action tools as an enabling condition.
-- No `standard` ruleset branch is reachable through the default scenario, so the "gate returns false
-  for standard" case is a comparability/hash contract rather than an agent-visible choice; the
-  prior report's suggestion to drop it is not warranted.
+- `SPATIAL_DEFAULTS` (`src/farmbench/engine/run-config.ts`) keeps zones and grid on at `cellM: 1` for `realism_v1`; the seed-1 field `F-001` has both (probe 1: `gridRef.cellM = 1`, zones `Z-01`/`Z-02`).
+- `standard` state omits `zones`/`gridRef` (`lat.md/state-seams.md`), so the gate is effectively false there too.
 
-## Fix
+## Is the requirement visible to the agent?
 
-- Append to `ZONE_WORK_HINT` (field-work.ts): "Per-cell burn/spray thresholds apply to fields with a
-  grid ref + zones (default on seed 1); check `get_grid_status` for `cellM`/LOD before comparing a
-  partial high-rate pass." Add the same sentence to the `get_zone_detail` description.
+**No.**
+
+- No tool description states that per-cell/zone burn needs a grid ref and zones. Probe 1: across 526 tools, there is no tool mentioning the threshold table, and the word "burn" appears in only one unrelated tool (`get_supply_shocks`, fuel burn).
+- `get_field_status` rows include `zoneCount`/`zones` but not `gridRef`; `get_zone_detail` reveals `grid.cellM` only after the agent already knows to ask for a zone.
+- The requirement is documented only in developer docs: `lat.md/spatial-realism.md` ("gridTickEnabled ... requires a field carrying both a grid ref and zones"), `lat.md/spatial-internals.md#Level of detail`, `lat.md/spatial-internals.md#Cell nutrient and spray health`.
+- There is no agent-facing prompt text about grid/zone gating (no mention of `grid`/`zone` in `src/farmbench/season/attempt.ts` or the runner prompt builders).
+
+## Consequence for a farmer
+
+In `realism_v1` every seeded field already carries both, so the gate is never observed by an agent in the benchmark. The gap matters for any run where a field lacks a zone plan (e.g. a management-only zone field) — the agent would get no per-cell burn and no warning, because nothing in the tool surface says the mechanic is off. The tool description for `get_field_status` says "per-zone soil/stand/prescription summary", but its zone rows do not even carry soil (`01-orientation.md`), which reinforces the misleading impression.
+
+## Verdict for this stage
+
+The gate is **correct in code** but **undocumented agent-side**. Fix: surface `grid`/`zones` state and the gating condition in `get_field_status`/`get_zone_detail`, and publish the threshold table (finding **F1**, **F6**).

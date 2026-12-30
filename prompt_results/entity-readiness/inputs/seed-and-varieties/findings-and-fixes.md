@@ -1,212 +1,241 @@
-# Findings and fixes — `seed-*` / variety ids
+# Findings and fixes — seed and varieties (`seed-* / variety ids`)
 
-Scope: current source at `/workspace/farmer-bench`. No source, test, catalog, config
-or `lat.md/` file was modified. Persona seed `1`, `realism_v1`, canonical opening,
-365-day horizon. Every finding is **source-verified**; none was runtime-probed.
+Re-derived from current source on 2026-12-29. Evidence class: **source-verified** for every finding. No runtime probe was executed. Prior finding IDs (S-1..S-4, FLW-02) are cross-checked against today's source and not re-reported when the code no longer matches.
 
-## Severity summary
+Ranking: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
 
-| Severity | Count | IDs |
-|---|---|---|
-| Critical | 0 | — |
-| High | 1 | S-5 |
-| Medium | 2 | S-1, FLW-02 |
-| Low | 4 | S-2, S-3, S-4, S-6 |
+---
 
-## Findings
+## F-S1 (High) — Seed-lot quality is dropped when a lot is fully consumed or unnamed
 
-### S-5 — High — Wrong-crop **catalog** variety is accepted at planting and changes yield
+**Claim.** The seed-lot establishment factor (germination, vigor, purity, storage, age, untested farm-saved 0.8×, contamination) never reaches the stand in the normal purchase-and-plant path. At completion the engine re-reads the lot from live inventory using `effectData.seedLotId`, but the order has already drawn the lot down, and an emptied lot is filtered out of `state.inventory`. When the caller did not name a `seedLotId` the work order carries no id at all, so the factor is always 1.
 
-- **Finding (source-verified).** `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`
-  resolves `catalogVariety` by id alone (lines 779–784: `context?.catalog?.varieties.varieties.find(c => c.id === varietyId)`).
-  Unlike the order path (`tools/registry/inputs.ts` lines 215–231, which compares
-  `catalogVariety.crop_id` to the seed crop), there is no crop check here. The
-  resulting `varietyEffect` (lines 817–824) carries `varietyYieldFactor = catalogVariety.yield_potential_pct / 100`
-  and a variety GDD target derived from that row, and is stamped into `effectData`
-  at line 1411. `engine/crop-completion.ts#applyPlantCompletion` multiplies
-  `annualYieldPotentialPerAcre` by `effectData.varietyYieldFactor` (line 1065)
-  regardless of `resolveVarietyTraits`'s later crop check (lines 421–428). An agent
-  can therefore attach e.g. `sunflower_flowers_ornamental_tall` (106%) or
-  `cut_flowers_mixed_full` (104%) to a corn stand by passing `variety` with a
-  matching `seed-corn` lot; the order path alone does not prevent it because a
-  plain `seed-<crop>` lot satisfies `input-market.ts#seedLotsForPlantOrder` even
-  when a variety id is requested (line 1388). This is economically exploitable and
-  materially misleading: the paid variety premium (line 1130–1133) and the yield
-  effect are taken from a SKU that is not valid for the crop.
-- **Exact fix.** In `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`,
-  restrict the `catalogVariety` lookup to varieties valid for the requested crop:
-  `c.id === varietyId && (c.crop_id === crop.id || (crop.id === 'corn_early' && c.crop_id === 'corn' && c.id.startsWith('corn_early_')))`.
-  If the id is found only in `VARIETIES` of another crop or in the catalog with a
-  different `crop_id`, fall through to the existing `UNKNOWN_VARIETY` rejection
-  (lines 794–807) with the correctly filtered `available` list. The single
-  pre-branch fix covers both the whole-field and zoned paths (varietyEffect is
-  computed before the zoned dispatch at line 829). Optionally mirror the guard in
-  `input-market.ts#seedLotsForPlantOrder` so a named variety id can never match a
-  plain `seed-<crop>` lot with a foreign SKU.
-- **Positive regression.** Plant corn with `variety: 'corn_full_110rm'` and a
-  `seed-corn` lot: `OK`, the effect carries `varietyYieldFactor 1.05`, and
-  completion yield increases accordingly.
-- **Negative regression.** Plant corn with `variety: 'sunflower_flowers_ornamental_tall'`
-  and a valid `seed-corn` lot: `UNKNOWN_VARIETY` listing only corn varieties, no
-  work order, no seed consumption, no cash/ledger change; a zoned field returns the
-  same code.
+**Evidence (source-verified).**
+- `src/farmbench/engine/input-market.ts#consumeSeedInventoryForPlantOrder` (line ~1530): after subtraction the lot list is `.filter((lot) => lot.quantity > 1e-9)` — a lot bought exactly to size is removed.
+- `src/farmbench/tools/registry-work-order-planting.ts`: `effectData` carries only `seedLotId` (`...(seedLotId === undefined ? {} : { seedLotId })`, line ~1470); `seedQuality` on the effect is the seedbed/rotation product only (`plantingSeedbedAssessment`, line ~215), computed before any lot lookup.
+- `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` lines 873–877: `const seedLot = effectData.seedLotId === undefined ? undefined : state.inventory.find((lot) => lot.id === effectData.seedLotId)?.seedLot; const seedLotFactor = seedLotEstablishmentFactor(seedLot, completedClock);`
+- `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` lines 1182–1185: same live-inventory lookup.
+- Result: a 92% germination lot bought to the exact seed count, an older or shed-stored lot, an untested farm-saved lot (`certified === false`), or a contaminated lot is priced as factor 1 at completion. The `seedLotEstablishmentFactor` tests only exercise the pure helper; no integration path covers the consumed-lot case.
 
-### S-1 — Medium — Five crops have no variety row in either source
+**Fix.**
+- Snapshot the factor on the work-order effect at booking (or at dispatch, before consumption): add `seedLotFactor?: number` or `seedLotQuality?: SeedLotState` to the `plant_crop` effect in `src/farmbench/engine/scheduler/work-orders.ts#WorkOrderEffectData`.
+- In `createPlantingWorkOrder` / `createZonedPlantingWorkOrder`, resolve the effective lot(s) (the named lot, or the first/blended consumed lot when no `seedLotId` is given) and persist `seedLotEstablishmentFactor(lot.seedLot, state.clock)` into the effect. Keep the existing completion lookup as a fallback for legacy states.
+- Do not read the lot back from `state.inventory` in `applyPlantCompletion` / `applyZoneDECommit` when the snapshotted factor is present.
 
-- **Finding (source-verified).** `catalog/schemas.ts#CROP_IDS` has 17 crops, but
-  `engine/varieties.ts#VARIETIES` covers only 8 (`canola, corn, corn_early, oats,
-  sorghum, soybean, sunflower, winter_wheat`) and `catalog/data/varieties/varieties.json`
-  covers 9 (`alfalfa, canola, corn, cut_flowers, oats, potato, sorghum, soybean,
-  sunflower_flowers`). The union leaves **barley, cover_mix, dry_bean, pumpkin and
-  sugar_beet** with no variety row. `observe.ts#get_variety_ranking` returns
-  `UNKNOWN_CROP`/`no registered varieties` for those ids (lines 1651–1656), so the
-  advertised variety-choice capability is dead for five catalog crops. The prior
-  audit recorded the same five (historical lead, re-verified current).
-- **Exact fix.** Add at least one source-tagged variety row per missing crop to
-  `catalog/data/varieties/varieties.json` (and, for engine parity, to
-  `engine/varieties.ts#VARIETIES`) with `maturity_offset_days`, `yield_potential_pct`,
-  `disease_resistance_pct` and `seed_cost_premium_pct`; if a crop is intentionally
-  default-only (e.g. `cover_mix`), have `get_variety_ranking` return a single
-  explicit `default` row with a `defaultOnly: true` label instead of `UNKNOWN_CROP`.
-  Keep `engine/varieties.ts#varietiesForCrop` and the catalog inid-indexed parity.
-- **Positive regression.** `get_variety_ranking` for each of the five crops returns
-  ≥1 ranked choice and `plant_field` with that variety changes the stand effect.
-- **Negative regression.** An unknown crop id (e.g. `apple`) still returns
-  `UNKNOWN_CROP` and cannot enter a planting path.
+**Regression scenarios.**
+- *Positive:* fixed seed 1, buy a certified low-germination lot (e.g. 80%), name it in `plant_field`, complete the planting; assert `stand.seedQuality ≈ seedbedQuality × 0.8` and `yieldPotentialPerAcre` lowered accordingly. Without naming the lot, the same consumed lot must still apply its factor.
+- *Negative:* a healthy lot (germination 95, climate-controlled, current year) yields factor ≈ 1; a partially consumed lot and a fully consumed lot must produce the same factor for the same seed lot; an untested farm-saved lot must carry the 0.8 factor, not 1.
 
-### FLW-02 — Medium — Flower population bands never set the persisted stand target
+---
 
-- **Finding (source-verified).** `catalog/seed-populations.ts#SEED_POPULATION_BANDS`
-  publishes bands for `cut_flowers` (30,000–80,000 seeds/ac) and
-  `sunflower_flowers` (12,000–35,000), and `get_seed_population_guide` publishes
-  them. But `engine/crop-completion.ts#applyPlantCompletion` stamps
-  `targetPlantsPerAcre` only when `effectData.targetPopulationPerAcre` is present,
-  or for canola (lines 1134–1138); `engine/crop-zones.ts#createZoneStand` does the
-  same from caller input only (lines 558–560). `registry-work-order-planting.ts`
-  lines 1407–1409 stamps `targetPopulationPerAcre` only when the caller supplied
-  `targetPopulation*`. A flower stand therefore has no catalog-derived persisted
-  emergence/replant baseline, while canola does. Guide and stand disagree.
-- **Exact fix.** In `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`,
-  replace the `targetPopulationValue === undefined` branch at lines 1407–1409 with
-  a default derived from `catalog/seed-populations.ts#seedPopulationForCrop(crop)`:
-  choose `finalStandSeedsPerAcre ?? plantedSeedsPerAcre` when
-  `band.basis === 'final_stand'`, otherwise `plantedSeedsPerAcre`, rounded; for
-  unresolved populations leave the field absent. This flows through both the
-  whole-field (`crop-completion.ts`) and zoned (`crop-zones.ts`) paths without
-  trusting a caller label. Keep the existing canola special case as a no-op when
-  the effect now carries the value, or remove it to avoid two authorities.
-- **Positive regression.** `plant_field` on `cut_flowers` with no `targetPopulation`
-  produces a stand whose `targetPlantsPerAcre` is within 30,000–80,000 and matches
-  `get_seed_population_guide`; crust/replant advice has a live baseline.
-- **Negative regression.** `plant_field` on a non-flower crop with no supplied
-  target keeps its current behaviour (or gains the same catalog-derived target if
-  applied generically); an implausible caller target is still refused by the
-  band-midpoint guard at lines 1032–1058.
+## F-S2 (High) — Live seed cost exceeds gross revenue for four crops
 
-### S-2 — Low — `catalog/data/realism/seed_skus.json` is a stub
+**Claim.** The catalog economics indicator substitutes 10% of gross revenue for 1-cent-per-seed SKUs, but the live purchase charges the raw 1c/seed price. For four crops the live seed line exceeds gross revenue by 1.41×–28.1×.
 
-- **Finding (source-verified).** The file contains a single placeholder rule
-  (`seed_skus_rule_1`, `value: true`, estimate/low) and no SKU rows. No source
-  symbol consumes a `seed_skus` domain (only the realism README and loader file
-  scan reference it). The prompt's scope guardrail names SKU coverage as an audit
-  target, so realism-mode SKU coverage is unproven.
-- **Exact fix.** Either populate `seed_skus.json` with the 17 `seed-*` ids + 2
-  `plug-*` ids and per-SKU units/provenance and add a validating consumer in
-  `src/farmbench/catalog/realism.ts#loadRealismCatalogs` (or in
-  `catalog/seed-populations.ts#assertSeedPopulations`), or delete the file and its
-  README row so the loader does not advertise a stub domain.
-- **Positive regression.** A realism run resolves every purchasable seed/plug SKU
-  through a validated realism row with matching units.
-- **Negative regression.** A misspelled or missing SKU fails catalog load with a
-  `FarmBenchValidationError` naming the id.
+**Evidence (source-verified).**
+- `src/farmbench/catalog/economics.ts#seedCostCentsPerAcre` returns `gross × FLOOR_PRICED_SEED_COST_SHARE` (0.1) when `base_price.unit === 'seeds' && amount_cents <= 1`.
+- `src/farmbench/engine/input-market.ts#placeInputOrder` charges `product.base_price.amount_cents * fulfillable` (line ~770) with no 10%-of-gross path.
+- `src/farmbench/catalog/data/products/seed.json`: `seed-corn`, `seed-corn_early`, `seed-soybean`, `seed-winter_wheat`, `seed-sorghum`, `seed-dry_bean`, `seed-sugar_beet`, `seed-sunflower` are all `amount_cents: 1, unit: "seeds"`.
+- Source arithmetic (yield ceiling × base price vs seed rate × 1c):
+  - soybean: gross 80,500c/ac vs seed 140,000c/ac → 1.74×
+  - dry bean: gross 70,000c/ac vs seed 105,000c/ac → 1.50×
+  - sorghum: gross 49,500c/ac vs seed 70,000c/ac → 1.41×
+  - winter wheat: gross 48,000c/ac vs seed 1,350,000c/ac → 28.1×
+- Starting cash is 10,000,000c (`STARTING_CASH_CENTS` in `scenario.ts:80`), so 40 ac of winter wheat seed alone costs 54,000,000c.
 
-### S-3 — Low — Duplicate variety ids in `rankVarietiesCanonical`
+**Fix.** One authority for the seed quote. Preferred: give each seed SKU a calibrated per-unit price (e.g. dollars per 50-lb bag or per 1,000 seeds) and remove the 1-cent floor, so the catalog price and the economics indicator agree. If the floor must remain for `seed_*` unit consistency, then in `placeInputOrder` price from the same `seedCostCentsPerAcre` basis (per acre) rather than 1c/seed, and store unit `acre` or a derived per-seed cost — but the first option is cleaner and matches `lat.md/catalog-loaders.md`'s promise that "the same provisional share is used by both the catalog lint and the live planting estimate".
 
-- **Finding (source-verified).** `engine/varieties.ts#VARIETIES` and
-  `catalog/data/varieties/varieties.json` share three exact ids:
-  `canola-early-1000gdd`, `canola-full-1100gdd`, `corn_early_95rm` (the last with
-  different crop ids: `corn_early` in engine, `corn` in catalog).
-  `rankVarietiesCanonical` concatenates engine and catalog arrays and sorts
-  (lines 293–326) with no deduplication, so `get_variety_ranking` publishes two
-  rows with the same id for canola and `corn_early`. Catalog ids are unique inside
-  `parseVarietyCatalog`; the merge is the gap.
-- **Exact fix.** In `engine/varieties.ts#rankVarietiesCanonical`, deduplicate the
-  merged list by `id` before sorting: prefer the catalog row when `input.catalog`
-  is present (it is the purchasable SKU), otherwise the engine row; for
-  `corn_early_95rm` keep exactly one crop assignment consistent with
-  `catalog/varieties.ts#varietiesForCropFromCatalog`'s `corn_early` exception.
-- **Positive regression.** `get_variety_ranking` for canola and `corn_early` returns
-  one row per id; ids unique within each crop response.
-- **Negative regression.** Distinct ids (e.g. `corn-95rm` vs `corn-105rm`) remain
-  and ordering by `expectedYieldFactor` is unchanged.
+**Regression scenarios.**
+- *Positive:* for every crop, `seedCostCentsPerAcre(crop, products)` equals `order_input` cost for `seedRate.quantity × 1 acre`; soybean seed cost per acre is below gross revenue.
+- *Negative:* buying the winter-wheat SKU for 40 ac must not cost 28× gross revenue; the 10% indicator must never be lower than the ledger debit for the same area.
 
-### S-4 — Low — No paired economic evidence for seed/variety choice
+---
 
-- **Finding (committed-artifact + source-verified).** Neither
-  `runner/lifecycle-drivers-environmental.ts#V6_PERSONA_LENSES` nor
-  `docs/reference/scripted-year-baseline.json#lensCounterfactuals` contains a
-  seed- or variety-choice careful/control pair. Source shows the *mechanism*
-  (premium cost and yield factor) but not that the higher-yield variety pays over
-  365 days. The prior audit's "not evidenced" note is a historical lead,
-  re-verified current.
-- **Exact fix.** Add a `LensCounterfactualSpec` (e.g. `seed-variety-high-vs-default`)
-  to `src/farmbench/runner/lifecycle-drivers-environmental.ts#V6_PERSONA_LENSES`
-  using an opening-state transform that buys the high-yield catalog variety and a
-  control that buys the default, with `metric: 'nav'`; publish the paired delta via
-  `runner/scenario-library.ts#runLensCounterfactual`/`#publishLensCounterfactual`
-  and regenerate `docs/reference/scripted-year-baseline.json` through the
-  sanctioned script.
-- **Positive regression.** The careful arm's terminal NAV exceeds the control's on
-  the published seed and the delta appears in the committed artifact.
-- **Negative regression.** A low-yield, high-premium variety does not show a
-  positive delta, and a failing/absent lens blocks the reference check.
+## F-S3 (Medium) — Zoned planting never persists `targetPopulationPerAcre` (FLW-02)
 
-### S-6 — Low — `plant_field` description names a phantom `buy_input` tool
+**Claim.** The legacy path sets `targetPopulationPerAcre` for flower crops (and canola via `createCropStand`), but the zoned path — the default for `buildStartingState`'s `F-001` — never adds `targetPopulationPerAcre` to `effectData`, and `applyZoneDECommit` never passes one to `plantZone`. `get_field_status` immediately after planting therefore reports `targetPlantsPerAcre: null` and no `emergedPlantsPerAcre`; the thin-stand alert (`observe-alerts.ts:1576`) cannot fire until the first agronomy tick backfills from `replantTargetForCrop`.
 
-- **Finding (source-verified).** `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`
-  line 296 tells the agent a seed shortage leaves the order queued with
-  "`buy_input`/`order_input` recovery". No `buy_input` tool is registered anywhere
-  under `src/farmbench/tools`, and `engine/enabling-tool-aliases.ts#ENABLING_TOOL_NAME_ALIASES`
-  does not map it. The engine's actual hint is `order_input`
-  (`input-market.ts#requireSeedInventoryForPlantOrder` line 1468). A text-only
-  agent may follow a phantom id into `UNKNOWN_TOOL`.
-- **Exact fix.** In `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`,
-  change the `plant_field` description to name only `order_input` (and optionally
-  `activate_work_order` for the queue), and add a registry-derived check over tool
-  descriptions alongside `registry.ts#enablingToolCoverageReport` so future hints
-  cannot drift.
-- **Positive regression.** Every tool name embedded in the `plant_field`
-  description resolves via `findTool`/`providerVisibleTools`.
-- **Negative regression.** A seeded description with `buy_input` fails the
-  coverage report with `unresolved: ['buy_input']`.
+**Evidence (source-verified).**
+- `src/farmbench/tools/registry-work-order-planting.ts#createZonedPlantingWorkOrder` effectData (`:2178-2210`) has no `targetPopulationPerAcre` key.
+- `src/farmbench/engine/crop-zone-commit.ts` calls `plantZone(zones, { ... })` (`:1281`) without `targetPopulationPerAcre`.
+- `src/farmbench/engine/crop-zones.ts#plantZone` already accepts `targetPopulationPerAcre` and passes it into `createCropStand` (`:580`).
+- The legacy path computes `flowerTargetPopulation` (`:1090-1120`) and writes it; `plantZone`'s default leaves it undefined.
 
-## Resolved since prior audit (source-verified current state, not open findings)
+**Fix.** In `createZonedPlantingWorkOrder`, compute the same `effectiveTargetPopulation` (flower band baseline, caller value) and include it in `effectData`; in `applyZoneDECommit`, pass `targetPopulationPerAcre` into `plantZone` (both `plantZone` and `replantZone`), so each zone's stand persists it.
 
-The prior report in this folder (dated lead, **historical**) is treated only as a
-lead. The following items it and the prompt's "post-remediation" notes list as
-fixed were re-derived from current source and are **not** re-reported as open:
+**Regression scenarios.**
+- *Positive:* plant `cut_flowers` on the zoned `F-001` at 45,000 seeds/ac; both zone stands must show `targetPlantsPerAcre = 45000` and `emergedPlantsPerAcre = 45000 × populationFactor`, without waiting a tick.
+- *Negative:* the same planting on an unzoned legacy field must produce the same two values; an explicit `targetPopulationPerAcre` override must win on both paths.
 
-- Flower variety rows exist in `catalog/data/varieties/varieties.json`
-  (`cut_flowers_mixed_early/full`, `sunflower_flowers_ornamental_early/tall`).
-- Purchase ordering: `order_input` integer quantity (`Number.isSafeInteger`),
-  supplier lead (`leadDays` 1/7/3), 10% seed deposit (`SEED_ORDER_DEPOSIT_PCT`),
-  next-morning delivery (`deliverDueInputOrders`), named lot creation
-  (`mintOrderedSeedLot`), variety crop-identity gate at order
-  (`inputs.ts` 215–231), and at-most-once seed consumption
-  (`consumeSeedInventoryForPlantOrder` work-order ids) are live.
-- Catalog price authority and closed provider schemas: `ProductCatalogSchema`,
-  `loadProductCatalog`, `schemaWithExtraArgs`, `validateToolArgs`,
-  `normalizeToolArgKeys`; no caller price reaches seed settlement.
-- Non-destructive rejections and observation/invariant coverage: Stages 6–7 traces;
-  `assertStateInvariants` and `assertLedger` reconcile cash.
-- Current stand-development authorities `phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`
-  (600) and `#stageForStandGdd` are present and called (`phenology.ts` 761,
-  `crop-zones.ts` 790, `agronomy.ts` 279).
+---
 
-Issues explicitly carried forward as **still open** (this audit): S-1, S-2, S-3,
-S-4, FLW-02, plus new high-severity S-5 and Low S-6.
+## F-S4 (Medium) — `get_crop_guide.varieties` omits catalog varieties for four crops
 
-## Not claimed
+**Claim.** `get_crop_guide` builds `varieties` from the engine-only `varietiesForCrop`; catalog-only crops (`alfalfa`, `cut_flowers`, `potato`, `sunflower_flowers`) show `varieties: []` even though `varieties.json` lists choices and `get_variety_ranking` returns them.
 
-No runtime behavior was re-probed; no fixed-seed dispatcher probe was run (no
-operator authorization); no tests, check chain or live model provider were used.
+**Evidence (source-verified).**
+- `src/farmbench/tools/registry/observability.ts:1958`: `varieties: varietiesForCrop(catalogCrop.id).map(...)`.
+- `src/farmbench/engine/varieties.ts#VARIETIES` has no `alfalfa`, `cut_flowers`, `potato`, `sunflower_flowers` rows (verified by scanning `cropId:` values).
+- `src/farmbench/catalog/data/varieties/varieties.json` has `alfalfa_high_quality`, two `cut_flowers_*`, `potato_russet_standard`, two `sunflower_flowers_*`.
+- `rankVarietiesCanonical` merges catalog + engine, so ranking is correct; only the guide is incomplete.
+
+**Fix.** Use `varietiesForCropFromCatalog(context.catalog.varieties, catalogCrop.id)` merged with `varietiesForCrop(catalogCrop.id)`, or call `rankVarietiesCanonical` and map the ids/traits for the guide. Pass the catalog in as the observation already does for other views.
+
+**Regression scenarios.**
+- *Positive:* `get_crop_guide` for `potato` (and `alfalfa`, `cut_flowers`, `sunflower_flowers`) returns their catalog variety ids.
+- *Negative:* `corn_early` still shows only the `corn_early_95rm` exception; no duplicate variety ids (S-3 stays fixed).
+
+---
+
+## F-S5 (Medium) — `relicense_seed` schema omits `seedLotId`
+
+**Claim.** `relicense_seed` uses `inputActionSchema('relicense_seed')`, which builds from `fallbackArgKeysFor('relicense_seed')`. The generated fallback table has no `relicense_seed` entry and `COMMON_TOOL_ARG_KEYS` has no `seedLotId`/`seed_lot_id`, so the closed provider schema does not admit the only argument the handler reads. A schema-following provider gets `VALIDATION_ERROR` on the required call.
+
+**Evidence (source-verified).**
+- `src/farmbench/tools/registry/inputs.ts:516-560` (`relicense_seed`, handler reads `seedLotId`/`seed_lot_id`).
+- `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`: `TOOL_ARG_KEYS_BY_NAME['relicense_seed']` is absent (`input-schema-fallbacks.json` has no `relicense_seed` key); `COMMON_TOOL_ARG_KEYS` lacks `seedLotId`/`seed_lot_id`; `READ_ONLY_IGNORED_ARG_KEYS` lacks it too.
+- `src/farmbench/tools/registry.ts#fallbackInputSchema` closes the schema with `additionalProperties: false`.
+
+**Fix.** Add `relicense_seed: ['seedLotId', 'seed_lot_id']` to `TOOL_ARG_KEYS_BY_NAME` (regenerate the JSON) or give `relicense_seed` a hand-written closed `inputSchema` declaring `seedLotId`/`seed_lot_id`.
+
+**Regression scenarios.**
+- *Positive:* the exported provider schema for `relicense_seed` contains `seedLotId` and `seed_lot_id`; a dispatcher call with either key reaches the handler and clears `seedLot.traitLicensed`.
+- *Negative:* the schema still rejects unknown keys; a missing id returns `VALIDATION_ERROR` with a named field.
+
+---
+
+## F-S6 (Medium) — `realism/seed_skus.json` is a stub (S-2)
+
+**Claim.** The audit target is a stub: its 19 rows carry only the unit string (`"value": "seeds"|"lb"|"bu"|"cell"`) and a prose description with the price. No engine code reads the rows beyond the id-coverage check; they supply no seed count, germination, vigor, maturity or price calibration.
+
+**Evidence (source-verified).**
+- `src/farmbench/catalog/data/realism/seed_skus.json` — each row `value` is a unit string.
+- `src/farmbench/catalog/realism.ts#assertSeedSkuCoverage` is the only consumer (`rg seed_skus` finds `loader.ts:433` and `realism.ts`).
+- `src/farmbench/catalog/seed-populations.ts#SEED_COUNT_ROWS` is a separate hard-coded provisional table; `SEED_POPULATION_BANDS` is another.
+
+**Fix.** Either populate `seed_skus.json` with real per-SKU facts (seeds/lb, germination, maturity, price basis) and bind them in `catalog/seed-populations.ts` and the product loader, or delete the domain and its coverage check so the catalog does not advertise calibration it does not have. Document the chosen authority in `lat.md/catalog-domains.md`.
+
+**Regression scenarios.**
+- *Positive:* `assertSeedSkuCoverage` fails if a seed row is removed or a phantom id is added (already true); after population, changing a seeds/lb value changes `seedRateSeedsPerAcre` for that crop.
+- *Negative:* the SKU table must not silently re-introduce the shipped 1c price independently of `seed.json`; the loader must reject a row with a missing required field.
+
+---
+
+## F-S7 (Low) — Unzoned `plant_field` silently ignores `populationFactor`
+
+**Claim.** `populationFactor` and `population_factor` are in the `plant_field` provider schema, and the zoned handler echoes them in `ignoredArgs`. The legacy handler neither reads nor echoes them.
+
+**Evidence (source-verified).**
+- `src/farmbench/tools/input-schema-fallbacks.json` `plant_field` includes `populationFactor`/`population_factor`.
+- `createZonedPlantingWorkOrder` lines 1926–1927 and 2307 add `populationFactor` to `ignoredArgs`.
+- `createPlantingWorkOrder` has no `populationFactor` read or `ignoredArgs` echo (grep shows only the zoned references).
+
+**Fix.** Mirror the zoned behaviour in `createPlantingWorkOrder`: detect `Object.hasOwn(input, 'populationFactor')` / `population_factor`, apply the same `ignoredArgs` echo, and add `populationFactor` to the result data.
+
+**Regression scenarios.**
+- *Positive:* on an unzoned field, `plant_field({..., populationFactor: 0.5})` returns `ignoredArgs: ['populationFactor']` and books the computed `seedUnits` population unchanged.
+- *Negative:* the caller cannot force `populationFactor` on either path; `seedUnits` remains the only rate control.
+
+---
+
+## F-S8 (Low) — `plug-*` SKUs are not treated as seed by `cancel_input_order`
+
+**Claim.** `order_input` treats `plug-*` as category `seed` and reports a `depositCents`; `cancel_input_order` uses `isSeedProductId`, which only matches `seed-*`, `seed`, or `*_seed`, so `plug-cut_flowers`/`plug-sunflower_flowers` are refunded in full. Also, no engine path consumes a `plug-*` inventory lot.
+
+**Evidence (source-verified).**
+- `src/farmbench/engine/input-market.ts#isSeedProductId` (`:516`) — checks `startsWith('seed-') || === 'seed' || endsWith('_seed')`.
+- `placeInputOrder` reports `depositCents: seedOrderDepositCents(costCents, product.category)` (`:1010`), where `product.category === 'seed'`.
+- `cancelInputOrder` line 420 uses `isSeedProductId(order.productId)`.
+- `rg "plug-"` finds only `realism.ts` (coverage) in `src/`; no buyer/planting path consumes them.
+
+**Fix.** Either include `plugin` (no — plugs): change `isSeedProductId` to also return true for `plug-` products (or derive the seed test from the catalog category), and document plugs as an input-only/sale-only SKU, or implement the real plug→transplant consumer.
+
+**Regression scenarios.**
+- *Positive:* cancelling a `plug-cut_flowers` order forfeits the reported deposit exactly like `seed-cut_flowers`.
+- *Negative:* cancelling a non-seed order (e.g. `fertilizer-n`) still refunds in full.
+
+---
+
+## F-S9 (Low) — `resolveVarietyTraits` reads the shipped JSON, not the run bundle
+
+**Claim.** The planting completion resolves catalog variety traits from a static JSON import rather than the run's loaded `VarietyCatalog`, so a different catalog bundle cannot change the yield/disease traits that settle a stand.
+
+**Evidence (source-verified).**
+- `src/farmbench/engine/crop-completion.ts:5`: `import varietyCatalogData from '../catalog/data/varieties/varieties.json' with { type: 'json' }`.
+- `resolveVarietyTraits` (`:415`) reads `varietyCatalogData.varieties`.
+- `createPlantingWorkOrder` already normalizes `varietyYieldFactor` and `varietyGddTarget` from the loaded catalog into `effectData`, so the settlement still gets those two; but cold/drought/disease resistance come from the static import.
+
+**Fix.** Persist the trait tuple (`coldTolerance`, `droughtTolerance`, `diseaseResistance`) on the plant effect from the loaded variety definition, or pass the run's `VarietyCatalog` into the completion handler.
+
+**Regression scenarios.**
+- *Positive:* a run bundle with a modified `disease_resistance_pct` settles the stand's `sensitivities` from the modified value.
+- *Negative:* with the shipped bundle the resulting stand is byte-identical to today's for the same seed.
+
+---
+
+## F-S10 (Low) — Variety premium/discount is inert on 1c-per-seed SKUs
+
+**Claim.** `applyPremiumMultiplier` gives 1c × ±6% → `Math.max(1, 1) = 1`, so a variety's `seed_cost_premium_pct` and the early-order discount cannot change the price for the eight 1-cent-per-seed SKUs.
+
+**Evidence (source-verified).**
+- `src/farmbench/tools/registry/inputs.ts:252-257`: `Math.max(1, applyPremiumMultiplier(product.base_price.amount_cents, premiumPct - availability.discountPct))`.
+- `seed.json`: all eight `seeds`-unit SKUs are 1 cent.
+- `varieties.json`: `corn_full_110rm` +6, `corn_early_95rm` −4, etc.
+
+**Fix.** Price per-seed SKUs at a finer basis (cents per 1,000 seeds) or apply the premium to the per-acre cost (`seedRateSeedsPerAcre × price`) rather than to the rounded unit price.
+
+**Regression scenarios.**
+- *Positive:* ordering `seed-corn::corn_full_110rm` costs 6% more than `seed-corn::corn_early_95rm` for the same quantity.
+- *Negative:* the base SKU price is unchanged when no variety is supplied.
+
+---
+
+## F-S11 (Low) — `get_input_market` does not quote variety-adjusted prices
+
+**Claim.** The market board quotes base SKUs only; the variety premium or discount and the early-order discount are returned only after calling `order_input` (`varietyAvailability`), so an agent cannot compare variety cost before committing.
+
+**Evidence (source-verified).**
+- `src/farmbench/tools/registry/markets.ts:2556` iterates `products` (base SKUs) through `inputMarketQuote`.
+- `varietyOrderAvailability` is only called in `inputs.ts:232` and `:480`.
+- `order_input` returns `varietyAvailability` only on success.
+
+**Fix.** Add an optional `variety` filter to `get_input_market` that applies `applyPremiumMultiplier`/`varietyOrderAvailability` to the matching seed product, or publish a read-only `get_variety_price` quote.
+
+**Regression scenarios.**
+- *Positive:* `get_input_market` for `seed-corn` with `variety: corn_full_110rm` shows the same `unitPriceCents` that `order_input` charges.
+- *Negative:* without the filter the board quotes base prices unchanged.
+
+---
+
+## F-S12 (Medium) — Licence refusal posts a fine, then `relicense_seed` posts it again
+
+**Claim.** A failed `plant_field` on an unlicensed farm-saved trait-seed lot posts a stewardship fine and returns `LICENSE_REQUIRED`; the handler does not mark the lot licensed, so a retry posts another fine, and `relicense_seed` then posts the fine a third time. A rejection is supposed to be non-destructive.
+
+**Evidence (source-verified).**
+- `src/farmbench/tools/registry-work-order-planting.ts:1219-1230`: `const fined = postStewardshipFine(state, state.clock, true); return { state: fined.state, code: 'LICENSE_REQUIRED', ... }`.
+- `src/farmbench/engine/specialty-contracts.ts#postStewardshipFine` posts `fines`/`cash` on every call; no idempotency key.
+- `src/farmbench/tools/registry/inputs.ts#relicense_seed` posts `losses`/`cash` for `stewardshipAudit(true).fineCents`.
+- `placeInputOrder` seed lot fields: `seedLot.traitLicensed` is set at mint (`mintOrderedSeedLot`), and no code updates it until `relicense_seed`.
+
+**Fix.** Either make the fine idempotent (key it by `seedLotId`, e.g. check for an existing `seed_receipt:<seedLotId>` / ledger memo before posting) or do not post the fine in the `plant_field` refusal at all — refuse before charging and let `relicense_seed` be the one charge. Keep the rejection state-preserving.
+
+**Regression scenarios.**
+- *Positive:* one `plant_field` refusal on an unlicensed saved-trait lot leaves cash unchanged; one `relicense_seed` charges the published fine once and sets `traitLicensed: true`; a second `relicense_seed` is a no-op or returns `ALREADY_LICENSED`.
+- *Negative:* a certified dealer lot is never charged; a clean farm-saved lot with `traitLicensed: true` is never charged.
+
+---
+
+## Prioritized fix order
+
+1. F-S1 (seed lot quality snapshot) — restores the main seed-quality mechanic.
+2. F-S2 (seed price vs economics indicator) — removes the source-proven impossibility.
+3. F-S3 / F-S4 / F-S5 / F-S6 / F-S12 — close the population, guide, recovery and realism gaps.
+4. F-S7 / F-S8 / F-S9 / F-S10 / F-S11 — schema/helper drift.
+
+## Notes
+
+- The prompt's post-remediation note that "flower variety rows exist in the catalog; ordering, integer quantity, supplier lead, deposit, delivery, lot creation, crop-identity gate and at-most-once seed consumption are live" is re-confirmed in this pass (source-verified).
+- S-1 (variety gaps) is resolved in the union: all 17 crops now have at least one variety across engine+catalog; only the engine-only list (and `get_crop_guide`) still has gaps (see F-S4).
+- S-3 (duplicate variety ids in canonical ranking) is resolved by the Map merge in `rankVarietiesCanonical`.
+- FLW-02 is only partially resolved: the legacy path sets the flower target; the default zoned path does not (F-S3).
+

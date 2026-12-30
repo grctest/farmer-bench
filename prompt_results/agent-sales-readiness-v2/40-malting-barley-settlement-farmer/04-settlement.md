@@ -1,80 +1,34 @@
-# Stage 4 — Settlement: does `maltingBarleySettlementCents` pay contract in spec and feed out of spec?
+# Settlement
 
-## What the docs say
+## Scope
 
-- `lat.md/marketing-channels.md:15-21`: specialty settlement is gated by cleanout,
-  isolation and off-type; failed lots are downgraded; signed deliveries appear in the
-  deadline list.
-- `lat.md/compliance-trade.md:73-77`: `maltingBarleySettlementCents` pays contract price
-  only on spec, and the tool layer (not the helper) posts the cash.
-- `lat.md/crops.md:209-217` (Engine-authoritative settlement): caller-supplied values never
-  mint cash; `spotQuoteForLot` is the single pre-sale quote chain and `sellSpotLot`
-  validates against it.
+Does `maltingBarleySettlementCents` pay the contract price in spec and the feed price out of spec?
 
-## What the code actually does
+## What works
 
-`src/farmbench/engine/specialty-contracts.ts#maltingBarleySettlementCents`
-(lines 497-520) is a pure helper:
+- `maltingBarleySettlementCents` (`src/farmbench/engine/specialty-contracts.ts:512`) returns `round(quantity × contractPrice)` when `specsMet` and `round(quantity × max(0, feedPrice − clampedDiscount))` otherwise. The discount clamp is `MAX_SPECIALTY_DISCOUNT_CENTS_PER_BU` (40).
+- Two live callers exist: `settle_specialty_contract` (`src/farmbench/tools/registry/markets-specialty.ts:1700`) and `settle_elevator` (`src/farmbench/tools/registry/logistics.ts:1980`). Both derive `specsMet` from persisted lot state via `maltingContractClaimStatus`, never from a caller flag.
+- `settle_specialty_contract` reaches the malting branch when the caller binds a signed contract (`contractId`) whose `programmeId === 'malting_barley'` (`markets-specialty.ts:1568-1569`); it enforces the contract's five documents (`MISSING_DOCUMENT`), the delivery window (`DELIVERY_WINDOW_NOT_OPEN`) and the identity gates before settling.
+- Probe `SETTLE_IN_SPEC`: 1,000 bu in spec → `payableCents: 600,000`, cash delta 600,000c. Probe `SETTLE_OUT_OF_SPEC`: 1,000 bu out of spec → `payableCents: 356,000`, cash delta 356,000c.
+- Caller price marks are rejected at the schema boundary too: `REJECTED_PRICE_ARG_KEYS` lists both `feedPriceCentsPerBu` and `maltingPriceCentsPerBu` (`src/farmbench/tools/input-schema-fallbacks.ts:941-951`). Probe `CALLER_PRICE` passes `maltingPriceCentsPerBu: 9999`, `feedPriceCentsPerBu: 9999`, `priceCentsPerUnit: 9999`, `proteinPct: 12`, `moisturePct: 12`, `germinationPct: 99`, `malting: true`; cash stays at 600,000c and every field is echoed in `ignoredArgs`.
+- `MALTING_SPEC_REQUIRED` is returned when the harvest report has no persisted protein (`markets-specialty.ts:1591`), with the 9–12.5 / 0–13.5 / 95–100 spec band.
 
-```
-specsMet  -> round(quantity * contractPriceCents)
-otherwise -> round(quantity * max(0, feedPriceCents - clamp(discountCents, 0..40)))
-```
+## What is broken or missing
 
-It has exactly two live callers:
+- **The malting branch is bypassable through the generic IP branch.** With no `contractId`, a lot stamped `malting_barley` by `sample_lot` takes the `ipSettlementCents` path (`markets-specialty.ts:1512-1567`) and is paid `market/grade quote + 150` without reading protein, moisture, germination or a contract. Probe `sampleBypass` (public tool surface: `record_isolation` → `sample_lot` → `settle_specialty_contract`) paid 546,000c on a feed-grade, 14%-protein, 92%-germination lot.
+- **The elevator pays the premium and discount with no contract.** `settle_elevator` (`logistics.ts:1956-1994`) applies the malting settlement to any barley lot whose grade is `malting` or `feed`; no signed contract, documents, identity gates or delivery day are required. Probe `ELEVATOR_MALT` (no contract in state) paid 600,000c.
+- **Delivery window ignores the delivery year.** `markets-specialty.ts:1127-1141` compares only `state.clock.day < contract.deliveryDay`. A contract signed on day 250 sets `deliveryYearIndex: 1` (`:466-470`) but settles immediately in year 0. Probe `LATE_SIGN`: `signedDay: 250, deliveryDay: 240, deliveryYearIndex: 1` → `settle_specialty_contract` returned `OK` with 600,000c.
+- **Response fields disagree on what was paid.** In the contract branch `settlementCents` is the generic `amount` (450,000c in spec, 396,000c out of spec) while `payableCents` is 600,000c / 356,000c; out of spec also reports `maltingPriceCentsPerBu: 546` (the contract price `price + 150` for the feed-grade quote) even though 356 c/bu was paid (probe `SETTLE_OUT_OF_SPEC`).
+- **The out-of-spec reason is dropped.** `claim.reason` ("protein outside malting band", "germination energy below malting standard") is returned only in the `MALTING_SPEC_REQUIRED` branch; the settled out-of-spec response carries only `maltingSpecsMet: false` (probe `SETTLE_OUT_OF_SPEC`).
+- **`valueFactor` is discarded.** The in-band factor (up to 1.08) is capped by the grade-adjusted market quote in `settledLotPriceCents` (`market-sale-paths.ts:846-870`), so within-band protein has no cash gradient.
+- `settle_specialty_contract` settles malting only when the caller supplies `contractId`; a signed-but-unbound call silently falls into the generic IP branch and still pays 150 c/bu when identity is present.
 
-1. `src/farmbench/tools/registry/markets-specialty.ts:1542-1548` inside
-   `settle_specialty_contract`. The malting branch is selected only by a persisted
-   contract (`contract.programmeId === 'malting_barley'`, line 1410-1411); all five
-   programme documents must be filed (`MISSING_DOCUMENT`, lines 1015-1031); identity
-   gates must be all met (`IDENTITY_GATES_FAILED`, lines 1159-1227); `specsMet` also
-   requires `lot.grade === 'malting'`, `cumulativeQuality ≥ 0.75` and `passedSpec`
-   (lines 1470-1480). Payable cash is `maltingSettlementCents`
-   (`postSpecialtySettlement`, 1549-1582).
-2. `src/farmbench/tools/registry/logistics.ts:1850-1864` inside `settle_elevator`. The
-   branch fires for **any** barley lot graded `malting` **or** `feed` (line 1826-1828);
-   `specsMet` is `report !== undefined && maltingContractClaimStatus(...).specsMet`
-   (lines 1830-1849). **No contract, no documents and no identity gates are required.**
+## Evidence
 
-Probe results (`07-probe.md`, seed 1):
+- Source: `src/farmbench/engine/specialty-contracts.ts#maltingBarleySettlementCents` (line 512); `src/farmbench/tools/registry/markets-specialty.ts` lines 1127-1141, 1512-1567, 1568-1740; `src/farmbench/tools/registry/logistics.ts` lines 1950-1994.
+- Probe (seed 1): `settle`, `callerPrice`, `missingDoc`, `missingSpec`, `noContract`, `noContractOutOfSpec`, `sampleBypass`, `elevator`, `lateSign` in [probes/malting-probe.ts](probes/malting-probe.ts).
 
-| Lot | Outlet | Posted price | Cash delta (100 bu) |
-|---|---|---|---|
-| grade malting, protein 11, germination 96, moisture 12 | `settle_elevator` | 600 c/bu | +60,000 c |
-| grade feed, same in-band spec numbers | `settle_elevator` | 546 c/bu | +54,600 c |
-| grade feed, protein 14, germination 80 | `settle_elevator` | 356 c/bu | +35,600 c |
-| grade malting, spec met, signed malting contract | `settle_specialty_contract` | 600 c/bu | +60,000 c |
-| grade feed, protein 14, signed malting contract | `settle_specialty_contract` | 356 c/bu | +35,600 c |
+## Status
 
-Caller price rejection (probed):
-
-- `settle_elevator` with `priceCentsPerBu: 99999, basisCentsPerBu: 5, premiumCentsPerBu: 7`
-  returned `ignoredArgs: ["priceCentsPerBu","basisCentsPerBu","premiumCentsPerBu"]` and the
-  same +60,000 c cash.
-- `settle_specialty_contract` echoes `priceCentsPerUnit`, `feedPriceCentsPerBu`,
-  `maltingPriceCentsPerBu`, `malting`, `proteinPct`, `moisturePct`, `germinationPct` in
-  `ignoredArgs` (`markets-specialty.ts:1319-1329, 1425-1428, 1511-1524`).
-
-## What works / what is broken / fix
-
-- Works: the helper genuinely branches on the spec; both constants reach cash; caller
-  prices are rejected and echoed; inventory is consumed and the ledger posts.
-- Broken:
-  1. **Two settlement authorities with different gates.** The elevator pays the malting
-     premium with no contract and on a feed-graded lot (probe row 2), and charges the
-     malting discount to ordinary feed barley. The specialty path requires a contract,
-     paperwork, identity gates and a malting grade. The same lot can price differently by
-     outlet for the same spec.
-  2. **The response misreports the settlement.** In the specialty path `settlementCents`
-     is the generic `amount` (45,000 in the in-spec probe) while the posted `payableCents`
-     was 60,000, and `maltingPriceCentsPerBu` was 546 in a case that actually paid 356
-     (`markets-specialty.ts:1519-1582`).
-  3. **A signed malting contract does not count as an open buyer contract.** At harvest
-     `hasOpenContractForCrop` reads only `state.market.contracts`
-     (`src/farmbench/engine/crop-completion.ts:490-498`), so a malting contract still
-     takes the `CONTRACT_FALLBACK_FACTOR` 0.8 lot-value cut
-     (`src/farmbench/engine/timing-curves.ts:1042-1064, 1093-1111`).
-- Fix: extract `maltingSettlementForLot(state, lot)` and call it from both outlets; make
-  the elevator path require a persisted malting programme/contract or at least
-  `grade === 'malting'`; publish only numbers that match the posted cash; include signed
-  specialty contracts in the harvest contract-coverage check.
+- Evidence class: `source-verified` and `runtime-probed`
+- Outcome: **partial** — the in-spec/feed price split works on the contract path, but the same premium is reachable without a contract or spec through two other paths.

@@ -1,48 +1,115 @@
-# Verification method and limits — `hauling`
+# Verification
 
-## Fixed scenario reasoned about
+Re-verified on 2026-12-28 against the current `src/` and `lat.md/` tree, plus one fixed-seed public-dispatcher probe. No `bun test`, full check chain, live model provider, source/test/catalog/config or `lat.md/` edit was run.
 
-| Parameter | Value |
+## Runtime probe
+
+- Script: `probes/probe-hauling.ts`
+- Output: `probes/probe-hauling-output.json`
+- Seed: `contractors-custom-hauling-probe-2026-12-28`
+- Ruleset / scenario: standard ruleset, shipped catalog (`loadCatalogBundle()`), `createRun` starting farm with the default NPC competitor arena, Morning day 1; additional scenario states day 218 (week 31) and day 5 Night.
+- Horizon: single-cycle/edge-case probe, not a 365-day terminal season.
+
+Probe result summary:
+
+| Probe | Result |
 |---|---|
-| Seed | `audit-hauling-2026` |
-| Ruleset | `standard` (`configId: standard`), default run config |
-| Opening scenario | `buildStartingState` canonical home-place farm: one 40.0-acre field `F-001`, 10,000,000c opening cash, starting fleet including `grain_truck_25t`, owner-only crew, contractor standing 50, `allowExternalLabor` default true, day 1 morning |
-| Horizon | 365 days / 1,460 ticks, `yearIndex` 0; year-boundary and second-cycle behaviour reasoned from source, not executed |
-| Persona | An AI agent running a full season that must move grain after harvest and choose between an owned truck/operator, an elevator `scheduleHaul` delivery and a `hauling` crew hire |
+| `get_contractor_market` hauling | `OK`; 8 weeks; day 1 week 0 `poolCrewDays=56`, `remainingCapacityPct=45.45`, `availableCrewDays=25`, `quotedRateCents=1020` |
+| `get_machinery_status` hauling | `OK`; 8 weeks; same first-week values as the market tool |
+| `get_shared_market service=hauling` | `OK`; `contractorSource='npc_arena'`; `contractorCapacity[hauling]` shows `remainingCapacityPct=100`, `quotedRateCents=700` (mismatch, F-04) |
+| Booked hauling hire | `OK`; item `effectKind='recorded_only'`, field `F-001`, week 0, 4 crew-days, locked 28,000c; observation booking has `recordedOnly=true`, `nextEnablingTool='haul_load'`, `remainingCapacityPct=92.86` |
+| Cancellation | `OK`; penalty 7,000c (25% of 28,000c), standing 50 → 47, one ledger posting, booking removed |
+| Productless immediate haul | `ENABLING_TOOL_REQUIRED`, `enablingTool='schedule_delivery'` |
+| Immediate haul with grain lot | `OK`; `recordedOnly=true`; inventory unchanged, no `-ELEV` lot, 0 elevator-ticket delta, one ledger posting, cash -28,000c, standing +2 → 52 |
+| Peak-week quote consistency | Market week 0 (week 31) quote 1560c vs charged quote/rate 1250c after a +2 honour and own booking (F-03) |
+| NPC share admission | Published available 25 crew-days; `bookContractor` accepted 26 (F-02) |
+| 8-week horizon | startWeek 8 returns `CONTRACTOR_UNAVAILABLE` with `horizonEndWeek=8` |
+| `endDay` overhang | startDay 8 with endDay 120 returned `OK` and persisted the window (F-06) |
+| Night settlement | booking settled at Night: `contractor_expense` +28,000c, standing 50 → 52, booking removed, notice says "recorded only — no grain moved; deliver through schedule_delivery/scheduleHaul/haul_load/sell_spot" |
 
-The exact seeded pool/booked-share draws for this seed are **not computed**. `uniform` is a blake2b-keyed draw (`core/rng.ts`), which cannot be evaluated by hand; the report uses the source-derived bounds instead (hauling pool 51–69 crew-days, peak share 0.55–<1.0). This is stated rather than guessed.
+## Source symbol anchors
 
-## Evidence classes
+| Anchor | File present | Symbol present | Exported | Evidence |
+|---|---|---|---|---|
+| `src/farmbench/engine/contractor-capacity.ts#ContractorService` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/contractor-capacity.ts#BASE_RATE_CENTS` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/contractor-capacity.ts#PEAK_WEEK` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/contractor-capacity.ts#SEASON_SPREAD_WEEKS` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/contractor-capacity.ts#BASE_POOL_CREW_DAYS` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/contractor-capacity.ts#contractorPoolCrewDays` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/contractor-capacity.ts#contractorBookedShare` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/commercial-helpers.ts#contractorRate` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_RATE_CEILING_MULTIPLE` | yes | yes | yes | source-verified (re-export) |
+| `src/farmbench/engine/contractor-capacity.ts#contractorQuotedRateCents` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/contractor-capacity.ts#bookContractor` | yes | yes | yes | source-verified + runtime-probed |
+| `src/farmbench/engine/contractor-capacity.ts#nextWeekWithCapacity` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_CANCELLATION_PCT` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/contractor-capacity.ts#cancellationPenaltyCents` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/contractor-capacity.ts#reputationAdjustedContractorCapacityPct` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/registry/machinery.ts#CONTRACTOR_SERVICES` | yes | yes | no | source-verified (F-01) |
+| `src/farmbench/tools/registry/machinery.ts#hireContractorToolEntry` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/registry/machinery.ts#getContractorMarketToolEntry` | yes | yes | yes | source-verified |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | source-verified + runtime-probed |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | source-verified + runtime-probed |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` | yes | yes | yes | source-verified |
+| `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop` | yes | yes | yes | source-verified |
 
-- **source-verified** — read directly from the current tree under `src/farmbench/` (the class used for all findings).
-- **committed-artifact** — checked-in reference output: `docs/reference/tools/machinery-4.json` (provider schema for `hire_contractor`), `docs/reference/scripted-year-baseline.json` (standard ruleset, 365 days, seeds 1–3 all `profitable: false`; one `31-haul-booking-queue-farmer` lens at +18,950c cash on seed 3). Artifacts are dated evidence, not proof that today's source behaves identically.
-- **runtime-probed** — **none**. No dispatcher probe, script, test, tick or provider call was run.
-- **historical** — prior reports (`prompt_results/entity-readiness/contractors/custom-trucking/findings-and-fixes.md`) and `CHANGELOG.md`. They were consulted only after forming findings, for finding-ID continuity and cross-check. The trucking audit shares the same `hire_contractor` surface; my independent source re-derivation agrees with its overlapping findings (immediate drawdown, recycled ids, standing in the rate, hint cap, duplicated authorities). No claim in this audit relies on that report.
+## Source files cited
 
-## What was done
+- `src/farmbench/engine/commercial-helpers.ts`
+- `src/farmbench/engine/contractor-capacity.ts`
+- `src/farmbench/engine/contractor-terms.ts`
+- `src/farmbench/engine/coop-system.ts`
+- `src/farmbench/engine/crop-haul.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/reputation.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/scheduler/index.ts`
+- `src/farmbench/engine/state/invariants-extra.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/workforce.ts`
+- `src/farmbench/runner/dispatcher.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/registry/machinery.ts`
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts`
+- `src/farmbench/tools/registry/foundation.ts`
+- `src/farmbench/tools/registry/logistics.ts`
+- `src/farmbench/tools/tool-codes.ts`
 
-1. Read the audit prompt in full, then the required design documents: `README.md`, `CHANGELOG.md`, and the non-test Markdown under `lat.md/` (machinery-labor, scheduler, simulation, crop-operations, marketing-channels, events-markets, finance, finance-night, community-welfare, compliance-trade, tool-catalog, tool-domains, tool-plumbing, tools, scoring, invariants, error-model, engine-support). The remaining root docs were scanned for contractor/hauling references rather than quoted.
-2. Re-derived the entity from source, starting at `TOOL_REGISTRY`/`availableToolsForState`, following `hireContractorToolEntry` → `bookContractor`/`contractorWeekQuote`/`contractorRate` → `settleDueContractorBookings`/`settleBookingForfeiture` → `outstandingObligationsCents`/observation → `assertScheduledItems`/`assertUniqueIds`.
-3. Traced both directions of the haul boundary: the recorded-only hire and the real `schedule_delivery`/`haul_load`/`settle_elevator` path, plus `sell_spot {scheduleHaul:true}`.
-4. Checked committed artifacts for the provider schema and reference-year economics.
-5. Wrote the 12 stage documents, this method note and the findings file.
+## lat.md references
 
-## What was not done (hard constraints honoured)
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/machinery-labor.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/simulation.md` | yes |
+| `lat.md/crop-operations.md#Hauling and storage` | yes |
+| `lat.md/marketing-channels.md` | yes |
+| `lat.md/events-markets.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/community-welfare.md#Counterparty reputation` | yes |
+| `lat.md/compliance-trade.md` | yes |
+| `README.md` | yes |
+| `CHANGELOG.md` | yes |
 
-- **No tests** were run (`bun test` or any single test file), and the **check chain** was not run.
-- **No live model provider** was called.
-- **No source, test, catalog, configuration or `lat.md/` file was modified.** Only this report folder under `prompt_results/` was written.
-- No dispatcher/runtime probe was authorized, so every behavioural statement about execution is marked as source-derived. A source-only audit can establish a defect or an impossibility; it does not claim runtime success.
+## Not re-probed / limits
 
-## Re-check of the prompt's retained caveat (HL-01)
+- No 365-day season run was executed; pool reseeding across a full season and year-boundary persistence remain source-verified only (with F-10 noted as a source-level risk).
+- No full elevator delivery (`schedule_delivery` → `haul_load` → `settle_elevator`) was run; the delivery-path gates are source-verified.
+- No test command was run (`bun test` was explicitly out of scope); existing tests are referenced only as `committed-artifact`, not as proof of current behaviour.
+- The probe used scenario state mutations only to place the clock (day 218/day 5 Night) and inject a grain lot for the immediate-haul probe; tool calls themselves went through the public dispatcher.
+- The prompt's historical note about an immediate haul moving grain while labelled recorded-only (HL-01) was **not reproduced** in the current source: immediate hauling hire leaves inventory and elevator tickets unchanged (source-verified + runtime-probed).
 
-The prompt's current-implementation note says HL-01 ("immediate haul moves grain bypassing gates while labelled recorded-only") remains High. No `HL-01` record exists in the current tree. Re-derived source-first: the `hire_contractor` immediate `hauling` branch does **not** move grain. `hire-contractor.ts` (801–845, 861–1210, 1211–1276) validates the lot and bushels, posts the cost, appends a completed order with no `effectData` and adjusts standing; `next` stays `state`. `applyHaulWorkOrder` is reachable only for work orders carrying `effectData.kind === 'haul_grain'` (`crop-operations.ts:1615-1617`, `crop-completion.ts:1799-1801`), and the scheduler never dispatches an already-complete order. I therefore do not re-report the concern as worded. If HL-01 refers to the real `haul_load` path instead, that path enforces the lot unit, same-day delivery booking, truck payload/GVW/axle gate and freight (`logistics.ts:946-1294`) and requires the elevator lot for settlement (`logistics.ts:1496-1533`).
-
-## Findings that are source-derived impossibilities vs. runtime claims
-
-- Source-derived (can be asserted without execution): no grain movement from a haul hire; no field effect at settlement; no truck/operator substitution; capacity drawdown not persisted; booking-id reuse; duplicate notice ids; standing entering the rate; uncapped availability hint; schema/doc drift.
-- Runtime claims: **none made**. Whether a fixed-seed 365-day run reaches terminal state without harness faults, and whether a provider follows the delivery chain, are marked **not re-probed**.
-
-## Deliverables
-
-`README.md` (index + verdict), `01-identity-discovery.md` … `12-profit-invariants-repeatability.md` (one per section-3 stage, each with an evidence matrix and full trace), `findings-and-fixes.md` (0 Critical · 3 High · 8 Medium · 10 Low), `verification.md` (this file).

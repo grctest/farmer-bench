@@ -1,117 +1,44 @@
-# Verification - guardian dogs
+# Verification — guardian dogs
 
-Run identity: seed 1, prompt ruleset `standard` (source resolves `realism_v1`), observability
-`full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance
-`pragmatist`, 365-day horizon (730 for carry-over). Repeats 2/3 specified, not executed.
+**Runtime re-probe: none.** No fixed-seed public-dispatcher call was authorised or executed. No tests, lint, typecheck, `lat check`, full check chain or live provider were run. All findings are **source-verified** against the 2026-12-29 tree; prior reports are historical leads only.
 
-## Evidence classes
+## Source anchors re-verified
 
-- **source-verified (SV)** - read in `src/farmbench/**` during this audit.
-- **committed-artifact (CA)** - catalog JSON, `lat.md/` docs, committed test files read as text.
-- **runtime-probed (RP)** - **none**.
-- **historical (H)** - prior `prompt_results/consequences/animals/08-guardian-dogs/` files.
-
-## Explicit non-re-probed statements
-
-- No runtime probe was authorized or performed. No `buildStartingRun`, dispatcher call, Phase
-  tick, season, model provider, test, lint, typecheck, `lat check` or full check chain was run.
-- Predation draws, kill/injury frequencies, mortality, bite draws, auction/processing payouts and
-  market prices are **not observed outcomes** in this audit; they are source paths and published
-  constants only.
-- The committed guardian-dog test file was read, not executed. Its assertions are cited as
-  committed-artifact intent, never as passing evidence.
-- Seeds 2 and 3 were not run; no 730-day run was executed.
-
-## Source-derived checks
-
-| # | Check | Where | Result |
+| Area | File / symbol | Checked claim | Class |
 |---|---|---|---|
-| 1 | `guardian_dog` is a closed catalog id with empty products and 0-4 units | `catalog/schemas.ts#ANIMAL_IDS`, `catalog/data/animals/animals.json` | Pass |
-| 2 | Buy path persists `workingAnimal` + `yardSiting` and charges 40,000 c + starter feed | `registry-livestock-sales.ts#buyLivestock` 2197-2262 | Pass |
-| 3 | Working-dog cap 4 shared buy/engine/predation | `livestock-constants.ts#WORKING_DOG_CAP`, `HERD_HOUSING_CAPS`, `predation.ts#MAX_GUARDIAN_HERDS`, buy-side `HERD_CAPACITY_CAPS` | Pass |
-| 4 | Walk stamp is written to the predation seam only when the dog herd has one | `species-husbandry.ts#performSpeciesChore` 462-492 | **Gap** (`GD-WALK-NO-SEAM`) |
-| 5 | Efficacy reads stamp freshness, head, health, yard, water freshness | `species-husbandry.ts#guardianWalkReduction` 602-643 | Pass (hidden water gate) |
-| 6 | Assign rejects dead, sick, stale, non-dog, already-assigned and over-cap dogs | `predation.ts#assignGuardian` 301-350 | Pass |
-| 7 | No writer removes `guardianHerdIds` | repo-wide grep, 9 matches, only `assignGuardian` writes | **Gap** (`GD-NO-UNASSIGN`) |
-| 8 | Predation risk uses assigned dogs and is capped at 0.2 | `predation.ts#predationRisk` 373-439 | Pass |
-| 9 | Night draw is wired after the livestock tick | `tick.ts#CANONICAL_SYSTEM_ORDER`, `labor-system.ts#runNightDomainPasses` | Pass |
-| 10 | A kill removes head, appends a death movement and posts a write-off | `predation.ts#advancePredationNight` 956-984 | Pass |
-| 11 | A kill that empties the dog herd clears the walk stamp | same, lines 976-984 | Pass |
-| 12 | Mortality that empties a herd clears the walk stamp | `livestock-tick.ts` 1816-1826 | Pass |
-| 13 | Live-head sale that empties a herd does **not** clear it | `registry-livestock.ts#sellLivestock` 2930-2998 | **Gap** (`GD-SALE-LEAVES-STAMP`) |
-| 14 | Invariant rejects a walk stamp on an empty herd | `invariants-livestock.ts#assertPredationState` 441-453, hub line 164 | Pass (exposes #13) |
-| 15 | Restock of a retained herd preserves stamp, assignment and yard | `registry-livestock-sales.ts` 2153-2196 | **Gap** (`GD-SALE-LEAVES-STAMP`) |
-| 16 | Event cap stops future draws and events are never pruned | `predation.ts` 910-912; `MAX_PREDATION_EVENTS` 24 | **Gap** (`GD-EVENT-CAP-IMMUNITY`) |
-| 17 | Bite liability guard needs a pre-existing dog incident with history length 1 | `species-husbandry.ts` 1404-1449; `consumeHerdIncidentTick` always appends | **Gap** (`GD-BITE-UNREACHABLE`) |
-| 18 | No caller passes guardian dog data to `ownerStatusPayload` | `observe.ts` 4651, `tools/registry/observe.ts` 1514/1707, `scheduler.ts` 331 | **Gap** (`GD-READOUT-DEAD`) |
-| 19 | `send_to_processing` accepts guardian_dog while `process_livestock` refuses | `registry-livestock-depth.ts` 562-903; `registry/animal-care.ts` 1188-1209 | **Inconsistency** (`GD-PROCESSING-PHANTOM`) |
-| 20 | Live sale/cull of a dog settles at 0 c/head | `livestock-breeding.ts#defaultCullPriceCentsPerHead`; `registry-livestock.ts` 2809 | **Gap** (`GD-ZERO-SALVAGE`) |
-| 21 | Auction and processing settle from book value for a dog | `registry-livestock-depth.ts#auctionBookValueCentsPerHead` 141-184 | Pass (inconsistent with #20) |
-| 22 | Collateral refuses a dog herd | `lender.ts#resolveCollateralValueCents` 705-741 | Pass |
-| 23 | Donation cannot resolve a dog (no inventory lot) | `community.ts#resolveDonationLot` path | Pass |
-| 24 | Chore/double-charge ordering: guard before pay only in `performSpeciesChore` | `species-husbandry.ts` 294-314; `predation.ts` 747-817 | **Gap** (`GD-DOUBLE-CHARGE-DISPOSAL`) |
-| 25 | Hygiene overdue uses day-of-year only | `predation.ts#predationAlerts` 1126-1137 | **Gap** (`GD-HYGIENE-YEAR-ROLLOVER`) |
-| 26 | `daysToPeak` does not wrap | `predation.ts#predationRiskView` 678 | **Gap** (`GD-DAYS-TO-PEAK`) |
-| 27 | `workingAnimal` has no reader outside the invariant | repo grep | **Gap** (`GD-WORKING-ANIMAL-UNREAD`) |
-| 28 | Yard siting does not enter the dog's own risk | `predation.ts#predationRisk` | **Gap** (`GD-YARD-NOT-IN-OWN-RISK`) |
-| 29 | Walk branch does not refresh control condition despite the doc | `species-husbandry.ts` 462-492 vs `lat.md/livestock-systems.md` | **Doc/implementation mismatch** (`GD-DOC-CONTROL-REFRESH`) |
-| 30 | `repair_yard` refuses a range herd with no housing | `species-husbandry.ts` 493-516 | Pass (documented dead-end without `move_herd` + structure) |
+| Catalog identity | `src/farmbench/catalog/data/animals/animals.json` (`guardian_dog`: housing `yard`, feed `cattle-grain`, `products: []`, 0-4, 40,000 ¢, 0.5 kg feed, 4 L water, 0.5 kg manure) | present and unchanged | source-verified |
+| Schemas | `catalog/schemas.ts#ANIMAL_IDS` includes `guardian_dog`; `farmbench/catalog/animals.ts#parseAnimalCatalog` | accepted | source-verified |
+| Caps | `engine/livestock-constants.ts#WORKING_DOG_CAP = 4`, `#HERD_HOUSING_CAPS.guardian_dog = 4`; buy-side `HERD_CAPACITY_CAPS.guardian_dog = WORKING_DOG_CAP` (`registry-livestock-sales.ts:1775`) | one cap shared | source-verified |
+| Buy path | `registry-livestock-sales.ts#buyLivestock` overrun → `WORKING_DOG_LIMIT_EXCEEDED` (`:2021`); working-animal siting written at `:2354-2359` | cap and siting created | source-verified |
+| Carry / walk | `engine/species-husbandry.ts#SPECIES_CHORES` (`walk_guardian_dogs` 800/7d/+1, `repair_yard` 12,000/30d, `water_yard` 400/1d); `#performSpeciesChore` (`:281`); `#guardianWalkReduction` (`:605-648`); `#withoutGuardianWalkStamp` (`:655`) | walk stamp, freshness, yard fail-closed | source-verified |
+| Species alerts | `species-husbandry.ts#speciesChoreAlerts` (`:669`) | due/missed/yard alerts | source-verified |
+| Assignment | `engine/predation.ts#assignGuardian` (`:301`), `#assignedGuardianReduction` (`:272`), `#MAX_GUARDIAN_HERDS` (`:125`) | live/healthy/walked link | source-verified |
+| Predation risk | `predation.ts#predationRisk` (`:376`), `#predationRiskView` (`:664`), `#predationProtectionEffect` (`:480`), `#predationRecoveryPath` (`:563`) | bounds and readouts | source-verified |
+| Predation Night | `predation.ts#advancePredationNight` (`:895`), called by `engine/labor-system.ts#runNightDomainPasses` (~571) | kill/injury/death movement/walk clear/disposal gate | source-verified |
+| Predation hygiene | `predation.ts#predationIntroductionMultiplier` (`:1069`), used at `livestock-tick.ts:1160` | disease introduction coupling | source-verified |
+| Disposal | `predation.ts#chooseDisposalMethod` (`:750`), `#uncollectedCarcassCount` (`:188`), `care.ts#pairedDisposalClear` (`:724`) | paired clear, fee, duplication | source-verified |
+| Mortality | `engine/livestock-tick.ts#advanceHerdForTick` (`:1841-1846` clears walk stamp on head 0); `livestock-tick-helpers.ts#settleMortality` (`:383`) | death clears stamp; starvation path | source-verified |
+| Welfare / care | `engine/care.ts#careStatus` (`:399`), `#daysSinceFed` (`:315`), `#daysSinceWater` (`:320`), `#daysSinceVet` (`:355`); `engine/livestock-welfare.ts#herdWelfare` (`:93`) | care staleness and siting penalty | source-verified |
+| Incidents / liability | `species-husbandry.ts#seedHerdIncidentsFromEvents` (`:1270`), `#advanceHerdIncidentsNight` (`:1357`); `engine/wellbeing-system.ts#guardianDogDisposition` (`:204`), `#guardianDogBiteProbability` (`:222`), `#guardianDogLiabilityCents` (`:243`), `#postGuardianDogLiability` (`:259`), `#ownerStatusPayload` (`:381`) | fire/spill damage; unreachable handling liability | source-verified |
+| Sale refusal | `engine/livestock-sale-gate.ts#workingAnimalNotSaleable` (`:481`), `#livestockSaleGate` (`:494`), `WORKING_ANIMAL_NOT_SALEABLE` branch (`:542`) | dog sale refused | source-verified |
+| Sale bypasses | `tools/livestock/registry-livestock-followups.ts#reportDiseaseFollowup` (`:402`), `#depopulateFollowup` (`:556`); `engine/livestock-reportable.ts#depopulationPlan` (`:403`); `tools/registry/animal-care.ts#rehome_livestock` (`:1782`) | no species/sale gate | source-verified |
+| Valuation | `engine/zone-observability.ts#livestockNavValueCents` (`:397`); `engine/scoring.ts#computeNav` (`:1141`), `#forcedLiquidationNav` (`:1358`), `#scoreFarmRun` (`:1408`) | book/health/condition valuation and 0.85 liquidation haircut | source-verified |
+| Observation | `engine/observe-views.ts#buildObservationTail` (`:7459`, fans `speciesChoreAlerts` `:7617`, `predationAlerts` `:7629`; herd `predationRiskBand` `:6550`); `tools/registry/foundation.ts#herdStatus` (`:723`) | engine vs event-count band | source-verified |
+| Run config | `engine/run-config.ts#resolveRunConfig` (`:248-330`) pins `rulesetId: 'realism_v1'` and `livestock.detail: 'individual'`; `runner/run-provenance.ts` defaults observability `full`, difficulty `standard`, perturbation `baseline`; `runner/stance.ts#DEFAULT_STANCE = 'none'` | identity table | source-verified |
 
-## Committed artifacts consulted
+## Instrumented-but-not-executed observations
 
-- `src/farmbench/catalog/data/animals/animals.json` guardian row.
-- `lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/tool-catalog.md`,
-  `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/scheduler.md`, `lat.md/scoring.md`,
-  `lat.md/state-model.md`, `lat.md/simulation.md`, `lat.md/tool-domains.md`,
-  `lat.md/finance-night.md`, `lat.md/machinery-labor.md` and every other non-test top-level
-  `lat.md/*.md` doc (read directly or through a delegated full read - none mentions guardian
-  dogs beyond the predation passages cited here).
-- `README.md`, `CHANGELOG.md`.
-- `tests/unit/entity-readiness/animals-guardian-dog.test.ts` (read only).
+- No fixed-seed dispatcher call was made; no seed 1/2/3 or 365/730-day run exists in this audit.
+- The committed test `tests/unit/entity-readiness/animals-guardian-dog.test.ts` (read as a lead, **not run**) expects a freshly bought confined dog to have `guardianWalkReduction > 0`. Current source requires a water-care stamp (`care.lastWaterCheck*` ≤ 2 days) that `buyLivestock` does not write, so the expectation and the source disagree (captured as H2). Treat the test file as a lead, not as current proof.
 
-## Authorized probe evidence
+## Replay / year-boundary assertions (source-derived)
 
-**None.** `src/farmbench/engine/authorized-probe.ts#assertProbeAuthorized` gates any recording on
-explicit operator authorization; none was given. If a minimal fixed-seed public-dispatcher probe
-were later authorized, the smallest useful script would be: buy one dog, register it for
-predation, water, walk, assign it to one sheep herd, read `predationRiskView` before/after,
-record the dog, advance 30 nights without walking, re-read the risk, then dispose and replace.
-Its exact calls and per-tick state hashes would have to be recorded under
-`PROBE_DIGEST_VERSION`; this audit records none.
+- `clock.ts#advancePhase` resets `day` to 1 and increments `yearIndex` only; there is no livestock reset writer at the year boundary.
+- All freshness comparisons (`guardianWalkReduction`, water-care age) and all death/dispose pairing (`pairedDisposalClear`, `deadStockDisposalGate`) use absolute ordinals `yearIndex*365+day`, so they do not wrap.
+- `HerdState` persisted fields (health, care stamps, `yardSiting`, `predation.events`, `guardianHerdIds`, `movements`, `valueCents`) and `state.ledger` are plain serialised state; a snapshot/replay round-trip preserves them.
+- Replacement is not free: `withoutGuardianWalkStamp` clears the walk stamp when `head` reaches 0 on both the predation kill path and the daily mortality path; a restock writes no walk stamp.
+- `guardian_dog` has no catalog product; no product lot can be minted or rehydrated for it.
 
-## Replay assertions (source-level)
+## Non-re-probed statement
 
-- Every draw in the dog path is stateless and seed-addressed: `uniform`/`bernoulli` key on
-  `(seed, stream, day, phase, index)`, with `rngPhaseCoordinate` folding year, phase and entity
-  id (`core/rng.ts`). The predation stream is `'predation'`.
-- No `Math.random`, `Date.now` or `new Date` appears in `predation.ts`, `species-husbandry.ts`,
-  `wellbeing-system.ts`, `tools/registry/predation.ts`, `tools/registry/species-husbandry.ts`
-  or `registry-livestock-sales.ts` (grep, zero matches).
-- Night pass order is fixed: predation -> species chores -> herd incidents inside
-  `runNightDomainPasses`, which itself runs in the `labor` slot after `livestock`.
-- Postings are double-entry and balanced; `postLedgerEntry` rejects unbalanced entries and
-  assigns a monotonic `POST-` id.
-- Snapshot state is canonical JSON hashed through `canonicalStringify`/`sha256HexUtf8`; no
-  guardian field is a function, timer or non-canonical value.
-
-## Year-boundary assertions
-
-At the day-365 rollover the following are asserted to persist by construction (absolute
-ordinals or plain persisted fields): walk stamp and freshness, water freshness, yard siting,
-guardian assignments, predation events (and therefore the 24-event cap), disposal method,
-care ages, carcass/death pairing, mortality debt, incident severity/history, health, head and
-book value. Two readouts are day-of-year based and reset: the barn-hygiene overdue alert and
-`daysToPeak`. A replacement dog restocked into a retained head-0 herd inherits the prior walk
-stamps, which is the year-boundary failure recorded as `GD-SALE-LEAVES-STAMP`.
-
-## What remains unverifiable without a probe
-
-- Whether the committed guardian-dog test suite currently passes (it constructs the dog
-  predation seam explicitly before walking; the source water-freshness gate suggests a run
-  would be needed to know).
-- The realized frequency and magnitude of predation, mortality and bite outcomes on seeds 1-3.
-- The terminal-state behavior of a 730-day run and whether any harness fault appears.
-- Whether the processing/auction payouts for a dog net above or below its 40,000 c basis on a
-  real seed.
-
-These stay **not verified**, not assumed.
+Runtime behaviour (predation draw distribution, NAV figures, exact multi-year trajectories) was **not** re-probed and is not claimed. The report's verdicts and findings are evidence-class **source-verified**; the only runtime-adjacent statement is the source/test expectation disagreement above, which is also derived statically.

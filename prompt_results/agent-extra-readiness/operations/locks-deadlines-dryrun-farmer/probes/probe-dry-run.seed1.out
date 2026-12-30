@@ -1,0 +1,171 @@
+{
+  "seed": "1",
+  "admission": {
+    "toolCount": 526,
+    "domainAdmittedCount": 352,
+    "schemaAdvertisedCount": 352,
+    "mismatches": []
+  },
+  "successfulPreview": {
+    "stateHashBefore": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+    "stateHashAfterDry": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+    "liveStateUnchanged": true,
+    "dryResult": {
+      "ok": true,
+      "code": "OK",
+      "data": {
+        "dryRun": true,
+        "tool": "hire_worker",
+        "code": "OK",
+        "data": {
+          "id": "W-1",
+          "role": "field",
+          "skill": 1.12,
+          "hourlyWageCents": 2000,
+          "shiftHours": 8,
+          "fatigue": 0,
+          "payAccruedCents": 0,
+          "employed": true,
+          "certifications": [],
+          "hiredDay": 1,
+          "hiredYearIndex": 0,
+          "morale": 75,
+          "hiringCostCents": 6250,
+          "urgencyPremiumCents": 1250,
+          "hiringBaseCents": 5000,
+          "seasonPhase": "calving",
+          "clockDerivedSeasonPhase": "calving",
+          "surgeMultiplier": 1.25,
+          "marketPoolSize": 9,
+          "wageBasis": "caller",
+          "onboardingDays": 0,
+          "rampDaysRemaining": 0,
+          "reliabilityScore": 0.85,
+          "noShowProb": 0.15000000000000002,
+          "workersCompCovered": true
+        },
+        "stateChanged": true,
+        "previewDigest": "0efa7da7bcace93f0f78d63db029bf0ed327b2ba8dfa0e6b7818ea9b87a4197d",
+        "previewChanges": [
+          "extendedSystems",
+          "finance",
+          "ledger"
+        ]
+      }
+    },
+    "realStateChanged": true,
+    "realResult": {
+      "ok": true,
+      "code": "OK",
+      "data": {
+        "id": "W-1",
+        "role": "field",
+        "skill": 1.12,
+        "hourlyWageCents": 2000,
+        "shiftHours": 8,
+        "fatigue": 0,
+        "payAccruedCents": 0,
+        "employed": true,
+        "certifications": [],
+        "hiredDay": 1,
+        "hiredYearIndex": 0,
+        "morale": 75,
+        "hiringCostCents": 6250,
+        "urgencyPremiumCents": 1250,
+        "hiringBaseCents": 5000,
+        "seasonPhase": "calving",
+        "clockDerivedSeasonPhase": "calving",
+        "surgeMultiplier": 1.25,
+        "marketPoolSize": 9,
+        "wageBasis": "caller",
+        "onboardingDays": 0,
+        "rampDaysRemaining": 0,
+        "reliabilityScore": 0.85,
+        "noShowProb": 0.15000000000000002,
+        "workersCompCovered": true
+      }
+    }
+  },
+  "refusals": {
+    "getObservation": {
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "issues": [
+        {
+          "path": "/dry_run",
+          "message": "dry_run is not supported for this tool"
+        }
+      ]
+    },
+    "deliverToCoop": {
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "issues": [
+        {
+          "path": "/dry_run",
+          "message": "dry_run is not supported for this tool"
+        }
+      ]
+    },
+    "deliverToCoopRegistryAcceptsDryRun": false
+  },
+  "handlerCompetingDryRun": {
+    "layUpMachine": {
+      "dry": {
+        "ok": false,
+        "code": "PREVIEW_ONLY",
+        "data": {
+          "dryRun": true,
+          "tool": "lay_up_machine",
+          "code": "PREVIEW_ONLY",
+          "data": {
+            "machineId": "utility_tractor_75",
+            "costCents": 8500,
+            "layUpDay": 1,
+            "daysUntilFreeze": 0,
+            "dryRun": true
+          },
+          "stateChanged": false,
+          "previewDigest": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+          "previewChanges": []
+        }
+      },
+      "liveStateUnchanged": true,
+      "real": {
+        "ok": true,
+        "code": "OK",
+        "cashBefore": 10000000,
+        "cashAfter": 9991500
+      },
+      "realStateChanged": true
+    },
+    "advanceOneDay": {
+      "dry": {
+        "ok": true,
+        "code": "OK",
+        "data": {
+          "dryRun": true,
+          "tool": "advance_one_day",
+          "code": "OK",
+          "data": {
+            "phase": "morning"
+          },
+          "stateChanged": false,
+          "previewDigest": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+          "previewChanges": []
+        }
+      },
+      "real": {
+        "ok": true,
+        "code": "OK",
+        "clockAfter": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "morning",
+          "ticks": 4
+        }
+      }
+    }
+  },
+  "restUntilFitPresent": false
+}

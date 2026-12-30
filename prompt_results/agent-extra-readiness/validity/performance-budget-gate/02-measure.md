@@ -1,50 +1,69 @@
-# Stage 2 - Measure
+# 02 — Measure
 
-**Question:** run the performance suite on a fixed-seed season; are `PERFORMANCE_BUDGETS` labels exercised?
+## Scope
 
-Operator constraint: no test suite or season simulation was run. Evidence below is a static trace; the suite's structure is fully readable in `src/farmbench/validity/performance.ts`.
+Run the performance suite on a fixed-seed season; are `PERFORMANCE_BUDGETS`
+labels exercised?
 
-## What the docs promise
+## Source trace
 
-`lat.md/validity.md` § *Calibration and performance*:
+`runPerformanceSuite` (`src/farmbench/validity/performance.ts:172`) exercises all
+six `PERFORMANCE_BUDGETS` labels:
 
-> `runPerformanceSuite` and `summarizeBudgetChecks` run and report the budget suite.
+| Label | Budget | Measurement |
+|---|---:|---|
+| `catalog_load` | 2,000 ms | `loadCatalogBundle()` |
+| `tick` | 50 ms (provisional) | `endPhase(baseRun)` |
+| `observation` | 25 ms | `buildObservation(run.state)` |
+| `scoring` | 50 ms | `scoreFarmRun(run.state, run.state)` |
+| `dispatch_round` | 100 ms | one `invokeTool(session, 'get_observation')` |
+| `provider_day` | 120,000 ms | `runProviderDay(...)` with `ScriptedProvider([])` |
 
-and it lists six concrete limits: 50 ms for a 12-system tick, 25 ms for an observation, 100 ms per dispatcher round, 2,000 ms for a catalog load, 50 ms to score a run, 120,000 ms for a full provider day.
+The suite uses internal seeds (`'performance'` for `createRun` and
+`'performance-profile'` for the profile), and takes no seed option; it cannot be
+attached to an operator's `--seed 1` season. It is deterministic but not
+operator-seedable.
 
-## Trace
+## Runtime probe
 
-`src/farmbench/validity/performance.ts#runPerformanceSuite` (lines 160-198):
+`runPerformanceSuite()` on Bun 1.5.0:
 
-| Label | Measurement | Seed |
-| --- | --- | --- |
-| `catalog_load` | `measureBudgetAsync('catalog_load', () => loadCatalogBundle())` | process catalog cache |
-| `tick` | `measureBudgetAsync('tick', async () => endPhase(baseRun))` | `'performance'` |
-| `observation` | `measureBudget('observation', () => buildObservation(run.state))` | `'performance'` |
-| `scoring` | `measureBudget('scoring', () => scoreFarmRun(run.state, run.state))` | `'performance'` |
-| `dispatch_round` | `measureBudgetAsync('dispatch_round', ...)` with `createSession(baseRun)` + `invokeTool(session, 'get_observation')` | `'performance'` |
-| `provider_day` | `measureBudgetAsync('provider_day', ...)` with `runProviderDay(session, new ScriptedProvider([]), ...)` | `'performance'` |
+```json
+{
+  "suitePass": false,
+  "checks": [
+    { "label": "catalog_load",  "elapsedMs": 306,   "maxMs": 2000,  "pass": true,  "provisional": null },
+    { "label": "tick",          "elapsedMs": 3505,  "maxMs": 50,    "pass": false, "provisional": true },
+    { "label": "observation",   "elapsedMs": 8,     "maxMs": 25,    "pass": true,  "provisional": null },
+    { "label": "scoring",       "elapsedMs": 1,     "maxMs": 50,    "pass": true,  "provisional": null },
+    { "label": "dispatch_round","elapsedMs": 17,    "maxMs": 100,   "pass": true,  "provisional": null },
+    { "label": "provider_day",  "elapsedMs": 17261, "maxMs": 120000,"pass": true,  "provisional": null }
+  ],
+  "failures": ["tick: 3505ms > 50ms"]
+}
+```
 
-All six `PERFORMANCE_BUDGETS` labels are exercised exactly once. The run is a fresh opening farm, not a season: the `tick` label ticks the same opening run object once per sample (`baseRun` is never reassigned), so it measures a single opening `endPhase`, not 1,460 ticks.
+All six labels are genuinely exercised. The `tick` label is 67–70× over its
+published 50 ms budget and marks the whole suite failed. The full
+`bun run validity:gates -- --self-check` completed with exit 1 (`pass:false`,
+`harnessPass:false`, `releasePublishable:false`) solely because of the budget
+suite's `tick: 3360ms > 50ms`; the committed-baseline parity check passed. Because
+`runCollection` folds `performance.pass` into `publishable`
+(`scripts/validity-gates.ts:708–712`), this single provisional budget makes the
+collection/release path report `publishable: false` on this environment.
 
-Live caller chain: `runPerformanceSuite` -> `scripts/validity-gates.ts#runSelfCheck` (line 371) -> `scripts/validity-gates.ts#main` (`--self-check`, line 109). There is no other production caller (`rg` finds only the script and `tests/unit/validity/recompute.test.ts`).
+## Live callers
 
-## What works
+- `scripts/validity-gates.ts#runSelfCheck` (`:382`) — `--self-check`.
+- `scripts/validity-gates.ts#runCollection` (`:699`) — `--collect`, which is the
+  `validity-gates` step in `RELEASE_COMMANDS` (`scripts/release.ts:144–160`).
+- Tests: `tests/unit/validity/recompute.test.ts:274`.
 
-- Every budget label has a real measurement function; none is a hard-coded boolean.
-- `summarizeBudgetChecks` aggregates `pass` and human-readable `failures` (`"<label>: <elapsed>ms > <max>ms"`).
-- The suite uses a fixed seed, so its numbers are reproducible on the same machine.
+`--self-check` is **not** in `RELEASE_COMMANDS`, but the same budget suite is
+also run by `--collect`, contrary to the stale "only under `--self-check`"
+assumption.
 
-## What is broken/missing
+## Status
 
-**M-1 (Medium): the `catalog_load` budget is vacuous.** `measureBudgetAsync` performs one warmup call and one extra untimed call before the timed samples (`performance.ts#measureBudgetAsync`, lines 113-121). `loadCatalogBundle` is process-cached (`src/farmbench/catalog/loader.ts#loadCatalogBundle`, cache documented in `lat.md/catalog.md` § *Catalog cache*), so the warmup populates the cache and all four timed samples measure a cache hit. The 2,000 ms budget therefore cannot fail unless the cache itself is broken; it does not measure a full catalog load.
-
-**M-4 (Medium): no season-scale measurement.** The `tick` sample is one opening phase, `provider_day` uses an empty `ScriptedProvider([])` (no tool calls, no model), and `dispatch_round` times one `get_observation` read plus session creation. The agent's real 365-day workload - 1,460 grid ticks, thousands of tool calls - is never measured by the validity suite. The only full-year measurement is `scripts/bench/tick-bench.ts --year`, which is a separate bench and is not in the release path.
-
-**L-8 (Low): budget and baseline use different statistics.** `checkBudget` sees the median of four samples (`medianElapsed`), while `comparePerformanceProfile` sees p95. A heavy-tailed tick can pass the 50 ms median budget while its p95 is thousands of milliseconds; the two verdicts are not comparable.
-
-## Fix
-
-- M-1: measure a cold load, e.g. `loadCatalogBundle({ fresh: true })`, or drop the `catalog_load` label from the suite and keep it in the loader's own bench.
-- M-4: add a bounded fixed-seed multi-day (or full-year) driver sample to the profile, and use a scripted provider that issues at least one tool round for `provider_day`.
-- L-8: budget on p95 (or publish both median and p95) so the budget check uses the same statistic as the baseline.
+- Evidence class: `runtime-probed` + `source-verified`
+- Outcome: **labels exercised; suite currently fails on `tick`; no seed knob.**

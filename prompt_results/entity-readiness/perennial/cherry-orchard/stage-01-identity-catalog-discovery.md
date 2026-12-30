@@ -1,65 +1,58 @@
-# Stage 1 — Identity, catalog exclusion and discovery
+# Stage 01 — Identity, catalog exclusion and discovery
 
-**Result: fully functional. Gates:** Exposed ✓ · Reachable ✓ · Executed ✓ ·
-Effective ✓ · Observable ✓ · Settled/durable ✓ · Repeatable ✓ (identity/disclosure
-has no economic cycle; the settlement stages it enables are audited separately).
+**Stage verdict:** complete (source-verified; runtime not probed).
 
-**Evidence class:** source-verified throughout (no runtime probe).
+## What was checked
+
+1. **Profile present.** `PERENNIAL_PROFILES.cherry`
+   (`src/farmbench/engine/perennial-blocks.ts`) is: label `Cherry orchard`,
+   `chillHours: 1000`, `dormantStartDay: 355`, `dormantEndDay: 65`,
+   `thinStartDay: 105`, `thinEndDay: 165`, `bearingAgeYears: 5`,
+   `biennialStrength: 0.1`, `targetCropLoadPct: 68`,
+   `establishmentCostCentsPerAcre: 2_000_000`,
+   `pruneCostCentsPerAcre: 26_000`, `thinCostCentsPerAcre: 28_000`,
+   `yieldLbPerAcreAtBearing: 10_000`, `priceCentsPerLb: 90`.
+2. **Guards admit it.** `PerennialCropId = keyof typeof PERENNIAL_PROFILES`;
+   `isPerennialCropId('cherry')` is `Object.hasOwn(PERENNIAL_PROFILES, value)`;
+   `TRAINING_SYSTEMS` holds `open_center`, `vertical_shoot`, `pergola`,
+   `spur_pruned` and `isTrainingSystem` is a membership test.
+3. **Discovery tool.** `get_perennial_profiles` (`perennialBlockToolEntries`,
+   order 150.85, domain `field_work`, phase `*`, `readOnly: true`) maps every
+   `PERENNIAL_PROFILES` entry, including `cherry`, with
+   `bearingAgeYears`, `careWindows.dormantPrune` / `fruitThin`,
+   `establishmentCostCentsPerAcre`, `yieldLbPerAcreAtBearing`,
+   `priceCentsPerLb`, `realizableValueCentsPerAcre`,
+   `noMonetizationPath: true` (`bearingAgeYears > 1`), `inHorizonSaleOutlet: null`,
+   `yearsToBearing`, and the full `trainingSystems` factor table.
+4. **No annual-catalog leak.** `src/farmbench/catalog/schemas.ts#CROP_IDS` is
+   the closed 17-id tuple (`corn` … `sunflower_flowers`); `cherry` and the other
+   orchard ids are absent. No `catalog/data/crops/*.json` row names an orchard
+   crop. `isCatalogCropId('cherry')` is false, and the planting path
+   (`src/farmbench/tools/registry-work-order-planting.ts`) resolves crops from
+   `context.catalog.crops.crops` and returns `UNKNOWN_CROP` for a non-catalog id.
+5. **Catalog/state-derived facts.** The display facts come from the
+   code-level profile and persisted block — never from caller args. The
+   establish handler validates `cropId`/`trainingSystem` against the published
+   sets before accepting them, and `get_perennial_profiles` takes no economic
+   argument.
 
 ## Evidence matrix
 
-| Material claim | Source symbol / evidence | Class | Result |
+| Aspect | Source symbol | Detail | Evidence |
 |---|---|---|---|
-| `cherry` loads with the documented facts | `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES.cherry` (chill 1000, dormant 355–65, thin 105–165, bearing 5, biennial 0.1, target load 68, 2,000,000¢/ac, prune 26,000¢/ac, thin 28,000¢/ac, 10,000 lb/ac, 90¢/lb) | source-verified | pass |
-| `cherry` is a `PerennialCropId`; guards admit it | `#PerennialCropId = keyof typeof PERENNIAL_PROFILES`; `#isPerennialCropId` (`Object.hasOwn`); `#isTrainingSystem` (4 systems) | source-verified | pass |
-| `get_perennial_profiles` exposes cherry honestly | `tools/registry/perennial-blocks.ts#perennialBlockToolEntries` order 150.85, phase `'*'`, `readOnly`, invoke maps all profiles with `noMonetizationPath: bearingAgeYears > 1`, `inHorizonSaleOutlet: null`, `yearsToBearing: 5` for cherry | source-verified | pass |
-| Orchard ids absent from annual catalog | `src/farmbench/catalog/schemas.ts#CROP_IDS` (17 ids, no `cherry`/orchard id); `grep -r cherry src/farmbench/catalog/` empty; `#isCatalogCropId` pure membership | source-verified | pass |
-| No `plant_crop` path accepts a block id | `tools/registry/field-work.ts:309-319` refuses a field with `perennialBlock` (`BLOCK_FIELD_OCCUPIED`, enabling `remove_perennial_block`); catalog guard above | source-verified | pass |
-| Display facts are catalog/state-derived | profile read maps static profile fields plus `TRAINING_SYSTEM_FACTORS`; no caller-supplied label reaches the projected facts | source-verified | pass |
-| Exactly one registration, provider-visible | `perennialBlockToolEntries` spread once at `tools/registry.ts#TOOL_REGISTRY` (line 159); `#TOOL_BY_NAME` throws on duplicates (908–917); `#isAgentAdmitted`/`#providerVisibleTools`/`#exportToolSchemas` admit these entries (none flagged `placeholder`) | source-verified | pass |
-| State survives validation | `state/invariants-extra.ts:530-546` checks published crop id, training system, day 1–365, crop load 0–100, history ≤4 | source-verified | pass |
-
-## Complete trace
-
-- **Public tool / exact schema:** `get_perennial_profiles` — domain `field_work`,
-  action `get_perennial_profiles`, phase `'*'`, `readOnly: true`, no hand-written
-  `inputSchema` (provider schema from `fallbackInputSchema` with common identity
-  keys only). `get_perennial_status` (150.8) lists live blocks. The establish
-  tool's crop aliases `cropId`/`crop`/`crop_id` admit `cherry` through the
-  `allOf`/`anyOf` required alternatives and `TOOL_ARG_ALIASES_BY_NAME`.
-- **Registration and availability:** single ordered entry at
-  `tools/registry/perennial-blocks.ts#perennialBlockToolEntries` (order 150.85);
-  no `available` or `prerequisite` predicate, so the read is phase-unrestricted.
-  `TOOL_REGISTRY` is immutable after load; `TOOL_BY_NAME` rejects a second name.
-- **Handler:** the `get_perennial_profiles` invoke builds `profiles` from
-  `Object.entries(PERENNIAL_PROFILES)` and appends
-  `ownerHourGateDisclosure(state)`; cherry's row includes both care windows,
-  2,000,000¢/acre, 10,000 lb/ac, 90¢/lb, `noMonetizationPath: true`,
-  `inHorizonSaleOutlet: null`, `yearsToBearing: 5`, and all four training systems
-  with their yield/cost factors.
-- **Engine mutation:** none — read-only.
-- **Scheduler / Night caller:** none.
-- **Persisted state and invariants:** identity fields (`cropId`,
-  `trainingSystem`) are validated by `invariants-extra.ts#assertCropAnimalCareState`
-  on every validated tick and persisted read; the profile table itself is a
-  code-level constant.
-- **Observation / alert:** `tools/registry/observability.ts:1985` attaches a
-  `perennial` block to the crop guide for a perennial crop with
-  `enablingTool: get_perennial_profiles`; `observe-alerts.ts#perennialPaybackAlerts`
-  publishes the cherry payback warning.
-- **Ledger / NAV settlement:** none at discovery; the NAV-bearing structure is
-  created in stage 2 and priced in stage 9.
-- **Exact source symbols:** `perennial-blocks.ts#PERENNIAL_PROFILES`,
-  `#PerennialCropId`, `#isPerennialCropId`, `#isTrainingSystem`;
-  `catalog/schemas.ts#CROP_IDS`, `#isCatalogCropId`;
-  `tools/registry/perennial-blocks.ts#perennialBlockToolEntries`;
-  `tools/registry.ts#TOOL_REGISTRY`, `#TOOL_BY_NAME`, `#providerVisibleTools`,
-  `#exportToolSchemas`.
+| Profile table | `PERENNIAL_PROFILES` | cherry = 1000 chill, 355–65, 105–165, 5 yr, 2,000,000¢/ac, 10,000 lb/ac @ 90¢ | source-verified |
+| Identity predicate | `isPerennialCropId` | `Object.hasOwn(PERENNIAL_PROFILES, value)` | source-verified |
+| Training predicate | `isTrainingSystem` | membership over `TRAINING_SYSTEMS` | source-verified |
+| Catalog identity | `catalog/schemas.ts#CROP_IDS` | closed tuple; `cherry` absent; `isCatalogCropId` false | source-verified |
+| Planting guard | `registry-work-order-planting.ts` | catalog lookup → `UNKNOWN_CROP` | source-verified |
+| Discovery tool | `get_perennial_profiles` | order 150.85, `field_work`, `*`, readOnly; returns `noMonetizationPath`, `inHorizonSaleOutlet`, `yearsToBearing` | source-verified |
+| Registry registration | `perennialBlockToolEntries` | one entry per name; registry asserts name uniqueness | source-verified |
 
 ## Notes
 
-No finding. The "committed-artifact" CHANGELOG entries describing orchard
-catalog exclusion are consistent with current source, but the exclusion is
-established here from current `CROP_IDS` and the plant-field guard, not from
-those entries. The five-year horizon consequence of this identity is tracked as
-PC-01 (stage 5), not as an identity defect.
+- `get_perennial_profiles` reports `yearsToBearing: profile.bearingAgeYears`
+  (5) at establishment, and `noMonetizationPath: true` because
+  `bearingAgeYears > 1`; this is honest for cherry.
+- `perennial:cherry:payback` hint is separately emitted by
+  `perennialPaybackAlerts` (see stage 10).
+- No finding on this stage.

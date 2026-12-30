@@ -1,48 +1,26 @@
-# Gate 6 — Observable and actionable (sugar_beet)
+# Gate 6 — Observable and actionable
 
-Verdict: **Partial.** Quality and clamp age are visible with resolvable tool names, but the hard
-harvest window, standing-crop frost, clamp frost and lift-quality risks are not disclosed before the
-irreversible loss.
+## Scope
+
+The earliest alert/status that discloses cause, severity, ids, deadline and enabling tool for planting, soil temperature, frost, harvest window, defoliation, lift quality and clamp days/temperature.
 
 ## Trace tuple
 
-| Element | Sugar-beet trace | Evidence class |
-|---|---|---|
-| Public tool/action and schema | `get_observation`, `get_field_status`, `get_storage_status` (read-only `observe` domain, phase `*`) | source-verified |
-| Registration/availability predicate | `observabilityToolEntries` order 1.5 (`get_field_status`), 7.5 (`get_crop_guide`); `observeToolEntries` order 0 | source-verified |
-| Handler | `getFieldStatus`, `buildObservation` | source-verified |
-| Engine mutation | None (read-only) | source-verified |
-| Scheduler/Night caller | Observation is rebuilt per round and after each tick | source-verified |
-| Persisted state | Reads stand, `storageQuality`, `fieldHistory`, contracts | source-verified |
-| Observation/alert | Sugar-beet note with 11–21% sugar / 4–20% tare / US No. 1–2 thresholds and 0.75–1.2 value factor; root-lot row (sugar, tare, grade, clamp days, planned hold, frost protected, storage loss); `rootHoldingAlerts` at the 20-day catalog window; `CLAMP_HOLD_EXCEEDED` at >30 days; `CONTRACT_FALLBACK_APPLIED`; plow alert | source-verified |
-| Recovery action | Named tools: `sell_spot` (holding alert), `deliver_to_coop` (clamp overrun), `sign_marketing_contract` (fallback), `start_work_order` (plow) | source-verified |
-| Buyer/disposal gate | Advisory only; the alert names the enabling tool, the gate stays in the handler | source-verified |
-| Ledger/NAV settlement | None (advisory, `settlementInput: false` for deadline rows) | source-verified |
-| Exact source symbol | `plantingWindowDeadlines`, `observe.ts#rootHoldingAlerts` row builder, `rootHoldingWindowStatus`, `observe-alerts.ts#carryOverFieldMarkers`, `frostHarvestGate` | source-verified |
+| Subject | Observation surface | Discloses | Enabling tool / result | Timing | Evidence |
+|---|---|---|---|---|---|
+| Planting window / deadline | `plant_field` warnings (`outside_catalog_window`, `past_final_planting`), `get_crop_guide` (`plantingWindow`, `optimalWindow`, `finalPlantingDay`), `get_field_status.harvestWindowRunDays` | Catalogue window, final planting day, void/uninsured status | `plant_field` (warning only); `finalPlantingOverride` | At booking and on guide read | `registry-work-order-planting.ts:1465`; `observability.ts:1979` |
+| Soil temperature / cold seedbed | `plant_field` `cold_seedbed` warning / `COLD_SEEDBED_ZERO_YIELD` refusal; `get_replant_advice` | Soil temp, cold germination minimum, predicted seed quality | `plant_field` | At booking and on replant advice | `registry-work-order-planting.ts:1508` |
+| Crusting | **No sugar-beet alert.** `observe-alerts.ts:1782` emits a canola crusting alert only; sugar-beet crust loss is visible through `get_field_status` stand telemetry (`crustLossPct`/emerged plants) | Emerged plants, crust loss % | `get_field_status` | Night after crusting rain | `observe-alerts.ts:1782` (canola only); `agronomy.ts` `cropWeatherStress` |
+| Frost / harvest gate | `harvest_field` `FROST_RISK` refusal with `notice.code:'FROST_BEFORE_COMPLETION'`, `forecastMinC`, `qualityRisk`, `requiresOverride`, `enablingTool:'harvest_field'`; `get_field_status.frostRisk`/`frostEscapeMarginDays` | 5-day forward forecast min, frost risk, quality risk (0.15 or 0.40), override requirement | `harvest_field` with `frostOverride` | At harvest booking; `get_field_status` any phase | `harvest-gates.ts#harvestFrostOutcome`, `#harvestFrostRefusal`; `observability.ts:936` |
+| Harvest window (Sep 20–Nov 15) | `harvest_field` `OUTSIDE_HARVEST_WINDOW` (`day`, `window`, `enablingTool:'end_day'`); `get_field_status.harvestWindowRunDays` | Window, current day, year offset | `end_day` (move to window) | At booking; field status any phase | `harvest-gates.ts#harvestWindowBlock`; `observability.ts:1087` |
+| Defoliation | **No alert, no status field** (F-03) | nothing | none | n/a | absence in `WORK_ORDER_OPERATIONS`, `observability.ts` |
+| Lift quality / machine scope | `start_work_order`/`harvest_field` `IMPLEMENT_INCOMPATIBLE` with `cropScope`/`cropId`/`machineId` and `enablingTool:'configure_machine'`; `get_machinery_status` | Wrong scope, scoped lifter requirement, catalog machine list | `configure_machine`, `buy_machine` | At order creation and activation | `registry-work-order-harvest.ts:350-392`; `machine-capability.ts` |
+| Clamp days / holding window | `rootHoldingAlerts` → `get_observation` alert `root-holding:<lotId>` (`elapsedDays`, `windowDays`, `enablingTool:'sell_spot'`); `get_observation.rootLotQuality` (`clampDays`, `clampHoldDays`, `frostProtected`, `storageLossPct`, `sugarPct`, `tarePct`, `enablingTool:'deliver_to_coop'`) | Days held, 20-day catalog window, clamp hold plan, loss %, sugar/tare | `sell_spot` (rootHolding), **`deliver_to_coop` (rootLotQuality — refuses roots, F-02)** | Every observation; alert after 20 days | `crop-quality.ts#rootHoldingAlerts`; `observe.ts:646-707` |
+| Clamp overrun | `CLAMP_HOLD_EXCEEDED` (`clampDays`, `clampHoldDays ?? 30`, `enablingTool:'deliver_to_coop'`) | Days vs planned hold | **`deliver_to_coop` is unusable for roots (F-02)**; also duplicates `rootHoldingAlerts` (F-10) | After hold plan | `observe.ts:688-707` |
+| Clamp temperature / frost | `configure_root_store` stores temp/RH; `ROOT_FROST_EXPOSURE` notice (`lossPct`, `tMinC`) with `enablingTool:'configure_root_store'` — **wrong, cannot protect (F-07)**; event-gated (F-07) | Loss %, tMinC | should be `manage_storage` action `protect_clamp` | Night | `crop-quality.ts:505-575`; `observe-alerts.ts:5607` |
+| Contract settlement | `get_field_status.contractSettlement` (`mode`, `fallbackFactor`, `note`, `enablingTool:'sign_forward_contract'` — **unregistered, F-09**); `CONTRACT_FALLBACK_APPLIED` lot alert (`sign_marketing_contract`) | Contract mode, 0.8 fallback, enabling tool | `sign_marketing_contract` (correct on the alert, wrong on field status) | At harvest and field status | `observability.ts:896`; `observe.ts:709` |
+| Plow obligation | `crop:plow_obligation:<fieldId>` (`severity:'high'`, `blocksFollowerPlanting:true`, `enablingTool:'start_work_order'`); `get_field_status.plowRequiredAlert` | Marker, source crop/year, enabling till | `start_work_order` operation `till` | After harvest; across year boundary | `observe-alerts.ts:1426`; `observability.ts:901` |
 
-## Disclosed before loss
+## Verdict
 
-- Planting deadline: `planting_window:<field>:<crop>` deadline at the final planting run day with
-  `enablingTool: plant_field`, `replantTool: get_replant_advice` and the late tiers.
-- Crust/replant: sugar beet has a replant trigger and a `crustLossPct` telemetry field; the generic
-  crust alert is emitted at ≥10% loss (`observe-alerts.ts`).
-- Clamp age/quality: sugar, tare, grade, days, planned hold, frost-protected flag and storage loss
-  are on the observation, with a 20-day alert and a >30-day alert.
-- Contract fallback: an alert explains the 0.8× booking and names `sign_marketing_contract`.
-
-## Not disclosed before loss
-
-- **Harvest window deadline.** No `harvest_window` deadline row exists anywhere in
-  `observe*.ts`; a beet stand maturing into a closing Nov 15 window is only told at booking time
-  (`OUTSIDE_HARVEST_WINDOW`).
-- **Standing-crop frost forecast.** No sugar-beet frost alert exists; the frost gate runs only when
-  a harvest is booked, and the pumpkin frost alert is pumpkin-only.
-- **Clamp frost forecast.** No alert reads the coming minimum against an unprotected clamp; frost
-  loss appears only after the fact as `ROOT_FROST_EXPOSURE`.
-- **Lift-quality risk.** The stony-ground handling alert is limited to potato and pumpkin; sugar beet
-  gets no warning before a 6% unscoped-lifter breakage.
-- **Actionable target defect.** The 30-day clamp alert names `deliver_to_coop`, which refuses root
-  lots (`lot.unit !== 'bu'`). `validateRegisteredToolReference` proves the tool is registered, not
-  that it can act on this lot.
-
-Gate 6 is **Partial**.
+Partially observable and actionable. Frost, harvest window, planting date, soil temperature, machine scope, holding window and plow obligation have working, actionable alerts. Defoliation has no observation at all; the crusting alert covers only canola; `ROOT_FROST_EXPOSURE` and `CLAMP_HOLD_EXCEEDED` route to tools that cannot fix the situation; `get_field_status.contractSettlement` names an unregistered tool; the unharvested marker alert cannot fire for sugar beet because the marker is not registered. Evidence: `source-verified`; no probe.

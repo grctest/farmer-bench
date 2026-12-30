@@ -1,49 +1,86 @@
-# Consequence audit 04 - contagion, biosecurity and quarantine
+# Consequence audit — contagion, biosecurity and quarantine
 
-## Scope
+Static, source-first audit for `prompts/consequences/cross-system/04-contagion-biosecurity-and-quarantine.md`. Re-derived from the current `src/` and `lat.md/` tree on 2026-12-28.
 
-How infection pressure and vector/material transfer become a herd- or flock-wide event, and how movement control, isolation, treatment, withdrawal, veterinary and food-safety gates, culling and disposal bound it. Caller attestations must not replace persisted disease truth. Apiary/honey, processors and waste are coupling paths, not separate subjects.
+## 1. Scope and run identity
 
-## Run identity
-
-| Knob | Value |
+| Item | Recorded value |
 |---|---|
-| Seed | `1` primary; `2` and `3` for repeat reasoning |
-| Ruleset | Prompt default `standard`; this repository resolves the sole ruleset `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | `standard` canonical opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`) |
-| Observability / detail | `full`; prompt default livestock detail `herd`, while the repository defaults to `individual` (`#resolveLivestockDetail`). Both the herd aggregate path and the cohort/individual path were reasoned from source. |
-| Perturbation | `baseline` |
+| Prompt | `prompts/consequences/cross-system/04-contagion-biosecurity-and-quarantine.md` |
+| Ruleset | current tree (no `plans/`, `deferred/` or old prompt text used) |
+| Seed | `1` (repeat seeds `2`, `3` prescribed; not executed) |
 | Difficulty | `standard` |
+| Observability / detail | observability `full`, livestock detail `herd` |
+| Perturbation | `baseline` |
 | Stance | `pragmatist` |
-| Horizon | 365 days; 730-day next-season carryover reasoned from absolute-tick arithmetic |
+| Horizon | 365 days (730-day and `individual`/`cohort` detail prescribed; not executed) |
+| Runtime probe | **not performed** — no fixed-seed public-dispatcher probe was authorized |
+| Evidence classes | `source-verified` for every claim below; no `runtime-probed` claims |
 
-Runtime was **not re-probed**: no fixed-seed dispatcher probe was authorized, and no tests, lint, typecheck, `lat check`, full check or live provider was run. All statements below are static reasoning or committed artifacts.
+The engine exposes the same deterministic simulation through `src/farmbench/runner/dispatcher.ts#invokeTool`. Prior `prompt_results/` files for this path were placeholder static-anchor checks and are treated as historical only.
 
-## Evidence classes
+## 2. Overall verdict
 
-- **source-verified** - read in `src/farmbench/**` during this audit.
-- **committed-artifact** - `lat.md/**`, root `README.md` or `CHANGELOG.md`.
-- **historical** - prior `prompt_results/**` reports, leads only.
-- **runtime-probed** - none. No probe is authorized, so no runtime claim is made.
+**Partially functional** (source-verified; not runtime-probed).
 
-## Overall verdict: Partially functional
+- **Technical support — partial.** The authoritative sale gate, withdrawal clocks, lot food-safety block, apiary hold, processor capacity ledger, depot settlement keys and observation projections exist and are wired. Several coupling gaps remain: an unscreened `rehome_livestock` outlet, a material-vector episode with no ending/clearance, an event outbreak that never becomes persisted disease, and an oldest-death masking bug in the dead-stock clock.
+- **Economic result — not re-probed.** Source-verified costs exist for treatment, vet scripts, diagnostics, disposal, depopulation, residue lab fees/fines, evasion fines and waste duties; no live NAV, replay or 730-day run was executed in this pass.
 
-The biosecurity spine is real and source-verified: one authoritative livestock sale gate enforces clinical sickness, arrival standstill, herd quarantine, bought-in quarantine day, material-vector episodes, ASF/PRRS standstill radius, HPAI control zone, treatment withdrawal, deadstock, movement certificates and broiler maturity in a deliberate order (`src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`); the Night tick stamps persisted disease (`src/farmbench/engine/livestock-disease.ts#advanceHerdDisease`); pen SEIR is pen-local (`src/farmbench/engine/livestock-cohorts.ts#advanceAnimalsSeir`); evasion fines post once through a ledger once-key (`#postEvasionFine`, `#livestockEvasionFineOnceKey`); processor capacity is a persisted slot ledger (`src/farmbench/engine/livestock-processing.ts#processorSlotLedgerKey`); and the shared consumption gate refuses held/unsound lots at donation, neighbour sale, insurance, collateral and feed diversion (`src/farmbench/engine/food-safety.ts#sharedOutletLotBlock`).
+## 3. Evidence classes used
 
-It is **not fully functional** because the persisted disease episode does not expire. `advanceHerdForTick` spreads the stale `herd` into `updateLivestock` when `activeDisease` is undefined, so the cleared disease returned by `advanceHerdDisease` is discarded and `HerdState.disease.daysRemaining` sticks (`src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`). A farm-level material-vector `HealthEpisodeState` similarly has no end writer, so a contaminated-feed exposure blocks the herd forever. Those two defects alone break bounded progression, durable settlement and recoverability; several narrower laundering and observation gaps are listed in `findings-and-fixes.md`.
+- **source-verified** — read from the named current file/symbol and its callers in `src/`.
+- **committed-artifact** — catalog/code artifact present in the tree (used only where explicitly named).
+- **runtime-probed** — none; no public-dispatcher probe was authorized.
+- **historical** — prior `prompt_results/` content, used only as a pointer.
 
-## Technical-support result: Partially functional
+A disease label, notice or advisory projection without a persisted gate and settlement effect is not treated as an implemented consequence.
 
-The mechanism exists end to end - trigger, persisted state, Night progression, per-pen spread, sale refusal, priced recovery, ledger settlement and observation - and no crash, double-post or unbounded integer was found in the traced paths. But the bounded-episode contract fails (F-04-04 Critical, F-04-05 High) and the clinical-sickness latch has no lawful release without an unnecessary treatment (F-04-07 High). Gate 3 fails; gates 4, 5, 6, 7, 8 and 9 are partial; gate 10 is not verifiable without a runtime.
+## 4. Gate verdicts
 
-## Economic result: Partially functional
+| Gate | Verdict |
+|---|---|
+| 1. Triggerable and reachable | Partial — natural disease, material vector and reportable standstill are reachable; no sick-animal purchase path and event outbreak is not persisted |
+| 2. Immediate and stateful | Pass — disease, quarantine, treatment, lot hold and residue result are persisted |
+| 3. Progressive and bounded | Partial — prevalence/mortality/withdrawal bounded; material-vector episode has no bounded end |
+| 4. Propagating | Partial — pen SEIR stays inside a pen; neighbour spread is risk uplift only; event outbreak not propagated |
+| 5. Persistent | Partial — disease/quarantine/withdrawal/lot holds survive rollover; episode start/end incomplete |
+| 6. Observable and actionable | Partial — alerts and decision projection name ids and tools; deadlines weak and event outbreak has no gate alert |
+| 7. Recoverable at real cost | Partial — treatment/vet/diagnostic/disposal/depopulation priced; material-vector clearance missing |
+| 8. Valued and refused correctly | Partial — one sale gate and one food-safety block across most outlets; `rehome_livestock` bypass and alternate-outlet withdrawal gap |
+| 9. Settled and durable | Partial — once-keyed fines/duties/slots; dead-stock clock masks older deaths |
+| 10. Repeatable and economical | Not verifiable — deterministic source structure but no 365/730-day runtime probe authorized |
 
-Real costs and recoveries are posted: vet fee 8,000c, treatment and vaccine costs, renderer 5,000c / compost 1,500c disposal, 15,000c late-disposal fine, 25,000c evasion fine, 30,000c residue fine, 50% depopulation indemnity. But a permanent quarantine destroys the herd's remaining NAV with no settlement to an end, a contaminated-feed episode can be shed by herd replacement, egg lots produced under withdrawal can be sold after the withdrawal clock expires, and a passing honey lot can clear another colony's residue hold. Losses and recoveries are therefore not correctly bounded or attributed.
+## 5. Highest-severity findings
 
-## Coverage caveats
+1. **High** — `rehome_livestock` removes animals with no biosecurity gate (`src/farmbench/tools/registry/animal-care.ts:1782`).
+2. **High** — material-vector episode never ends or clears, permanently blocking sale (`src/farmbench/engine/livestock-movements.ts:607`, `:704`).
+3. **High** — `livestock_disease` event applies health/mortality without a persisted disease or quarantine (`src/farmbench/engine/livestock-tick-helpers.ts:82`).
+4. **High** — dead-stock clock selects the newest outstanding death with `Math.max`, masking stale deaths (`src/farmbench/engine/livestock-husbandry.ts:1520`, `:1604`).
+5. **Medium** — `HealthEpisodeState` start/end is written only for material-vector episodes; no herd-disease start stamp.
+6. **Medium** — alternate consumption outlets do not resolve source-herd withdrawal/residue from state; `lotConsumptionBlock` only tests residues when a seed is supplied and defaults `withdrawalActive` false.
 
-- No runtime execution: no seeded run, no 730-day run, no dispatcher probe. Determinism and terminal state at seeds 2/3 and 730 days are reasoned, not observed.
-- The natural infection draw is probabilistic; reachability is established from the Night caller and the public `report_disease`/`buy_livestock`/feed paths, not from an observed outbreak.
-- Pen-level SEIR, inheritance and next-season carryover are reasoned from source; no `individual`/`cohort` run was executed.
-- Processor and apiary paths were sampled at their gate and settlement seams, not exhaustively.
-- Prior reports in this folder are historical leads; the current source was re-read for every retained finding.
+Full evidence, exact fixes and paired regressions are in [findings-and-fixes.md](findings-and-fixes.md).
+
+## 6. Coverage caveats
+
+- No runtime probe, test, lint, typecheck, `lat check`, full check or provider was run (respecting the prompt's no-re-probe rule).
+- Repeat seeds `2`/`3`, `individual`/`cohort` detail and 730-day carryover were not executed; conclusions about determinism and year-boundary persistence are source-derived.
+- `lat.md` documentation was cross-checked against source; one mismatch is recorded (`poultryHpaiDrawEnabled: true` vs the doc's "no natural poultry HPAI draw under `standard`").
+- No source, test, catalog, config, `lat.md/` or other prompt folder was modified.
+
+## 7. Report contents
+
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+

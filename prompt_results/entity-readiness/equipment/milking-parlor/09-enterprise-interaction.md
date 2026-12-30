@@ -1,30 +1,51 @@
-# Stage 9 — Interaction with the dairy enterprise it serves
+# Interaction with the dairy enterprise it serves
 
-**Stage verdict: Fully functional** (the parlor-to-milk loop is live and per-cow; no runtime probe).
+## Scope
+
+Prove the parlor-to-milk loop exists: a timed milking through work order →
+`dailyMilkKg` → per-cow `milkLbDay`/SCC/components → `dairyTankTick` → saleable
+milk. Verify mastitis accrues at .004/day at 2× and .008/day at 3×, an affected
+cow's SCC and components change, withdrawal/`saleBlocked` exclude her milk from
+sale, and a parlor at condition 60 produces materially less saleable milk than
+one at 90.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| Timed collect flows work-order-equivalent hours → `dailyMilkKg` → per-cow `milkLbDay`/SCC/components → inventory lot → saleable milk | `collectLivestock` lines 1320–1325, 1792–1804, 1865–1924, 1985–2035; `livestock-tick-helpers.ts#productUnitsPerHead`; `dairy-operations.ts#dailyMilkKg` | source-verified | Pass |
-| Mastitis accrues .004/day at 2×, .008/day at 3×; SCC and components shift | `livestock-tick.ts:1099`; `livestock-cohorts.ts#advanceDairyCows` line 1209, `#dairyPerCow`; `dairy-operations.ts#mastitisSccUplift`, `#deriveMilkComponents` | source-verified | Pass |
-| Withdrawal and `saleBlocked` exclude treated cows' milk | `collectLivestock` lines 1274–1281, 1624–1665, 1916; `livestock-cohorts.ts#dairyPerCow` line 1127; `livestock-health.ts#checkLivestockSaleAllowed` | source-verified | Pass |
-| Condition 60 produces materially less saleable milk than 90 | `livestock-tick-helpers.ts#productUnitsPerHead` line 560–562 with `machineWorkRateFactor` | source-verified arithmetic | Pass (~13% less) |
-| `dairyTankTick` receives persisted milk state | `livestock-tick.ts` lines 1532–1554; `dairy-operations.ts#dairyTankTick`, `#headWeightedTankTempC`, `#bulkTankObservation` | source-verified | Pass |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | `manage_livestock action=collect`, `manage_livestock action=treat_mastitis`, `manage_livestock action=set_milking`, `sell_product` are provider-visible. `parlourCrew` detail is in observation. Evidence: source-verified. |
+| Reachable | Pass | A dairy herd with a delivered parlor reaches collect; tank bound via `tankMachineId`. Evidence: source-verified. |
+| Executed | Pass | The loop is real: collect draws `herd.productUnits`, mints one milk lot, persists per-cow state, and `dairyTankTick` runs every tick. `milkingsPerDay` (2|3) drives the `.004`/`.008` mastitis draw. Evidence: source-verified. |
+| Effective | Partial | Mastitis `+= 1` and `scc = mastitisSccUplift(scc, 1)` (+300) change `deriveMilkComponents` (`fatPct`/`proteinPct` drop with mastitis and SCC drag) and `milkComponentPricing`. Withdrawal blocks via `saleGateForHerd` / `checkLivestockSaleAllowed`. Condition 60 gives `machineWorkRateFactor = 0.8667`, so ~13% less milk than condition 90. However per-cow `milkLbDay` is a flat herd average and the persisted `saleBlocked` boolean is never set true (withdrawal uses `withdrawalUntilYearIndex/Day`). Evidence: source-verified. |
+| Observable & recoverable | Pass | `get_herd_status`/observation show SCC, mastitis, withdrawal cause and remaining ticks; `CALIBRATION_STATUS` and `tankDumpNotice` are emitted. Evidence: source-verified. |
+| Settled & durable | Pass | Milk lot records fat/protein/SCC/grade/net multiplier; `sellLivestockProduct` re-applies `milkOutletBlock` (grade/SCC/temperature); `postLedgerEntry` settles once. Evidence: source-verified. |
+| Repeatable | Pass (source) | Each tick accrues; multiple days/milkings reconcile. Evidence: source-verified. |
 
-## Complete trace
+## Trace
 
-- **Tool/action/schema.** `manage_livestock action:'collect'` (`product:'milk'`), `treat`, `milk_screen`, `get_dairy_status`, `sell_product`; caller `tankTempC` is echoed as `ignoredArgs` and cannot clear a persisted warm tank.
-- **Registration/availability.** `livestockToolEntries`, `animalCareToolEntries`; dairy domain, herd, delivered parlor and serviceable tank required.
-- **Handler/mutation.** Per-cow ids filtered by `checkAnimalSaleAllowed` and a second `saleGateForHerd` scoped to explicit ids. Herd-level `checkLivestockSaleAllowed(herd.id, herd.treatments, ticks)` blocks collection with `WITHDRAWAL_BLOCKED` incl. `withdrawalCause`. `milkAndBlock` derives `saleBlocked` from withdrawal/temperature/SCC at identical thresholds; `milkComponentPricing` settles fat/protein/SCC/screen once; `milkGrade` labels the lot and `netPriceMultiplier` is persisted on the lot. `decProductUnits` books the collected units; `bulkTankUsedL` updated from `bulkTankOccupancyLitres`.
-- **Scheduler/Night.** Night dairy tick advances lactation, SCC decay, mastitis draw (0.004/0.008 × bedding pressure), missed-session pressure, dry-off at 305 d, and accrues `productUnits` from `dailyMilkKg` × factors × `machineWorkRateFactor(parlorCondition)`; `dairyTankTick` warms/cools the tank from cooler capacity and weather; `milkSpoilageShare`/`tankDumpNotice` drive dumps.
-- **Persisted state/invariants.** `HerdState.productUnits`, `scc`, `mastitis`, `tankTempC`, `lactationDay`, `missedMilkings`, `treatments`; `AnimalState.scc`, `milkLbDay`, `milkFatPct`, `milkProteinPct`, `saleBlocked`, `lastMilked*`; `InventoryLotState` with grade/components/SCC/origin. Dispatcher invariants post-invoke.
-- **Observation/alert.** `WITHDRAWAL_BLOCKED`, `SCC_DUMPED`, `COOLER_FAILURE`, `ANTIBIOTIC_SCREEN_POSITIVE`, `MILK_HOLD`, `TANK_FULL` codes; `get_dairy_status`, `Observation.parlourCrew`, `herdWithdrawalClocks`.
-- **Ledger/NAV.** Collect posts inventory/livestock_sales at catalog value; sale applies `milkOutletBlock` grade/SCC/dump truth at every outlet (processor + six alternates), caller overrides ignored. Parlor resale contributes to NAV; saleable milk contributes receivables/cash.
-- **Repeat/economical.** A second collect re-reads persisted cow/tank truth; dumped milk decrements units and never becomes a saleable lot; a rejected collect changes no inventory. No runtime probe; no profitability claim.
+Night: `livestock-tick.ts` → `mastitisRiskFromMissedMilking` and bedding
+pressure → seeded draw `< (milkings === 3 ? 0.008 : 0.004)` → `mastitis + 1` /
+`scc += 300` → `productUnitsPerHead` (dailyMilkKg × 2.20462 × missed × tank
+dump × mastitis × parlor work rate / 4) → `updateLivestock` adds product units.
 
-## Resolved since prior audit
+Day: `manage_livestock action=collect` → withdrawal/SCC/tank gates →
+`milkAndBlock` → `deriveMilkComponents` + `milkComponentPricing` →
+`milkCollectValueCents` → ledger → inventory lot → per-cow state → machine wear.
 
-- The "record-only milking" concern is not present in current source: collect mutates per-cow state, herd state, machine state, inventory and the ledger, and the Night tick consumes the produced units.
+Sale: `sell_product` → `milkOutletBlock` → `milkSettlementValueCents`.
 
-Back to [pack index](README.md).
+## Verdict
+
+**Partially functional** (source-verified): the core parlor→milk loop and the
+mastitis/SCC/withdrawal/condition coupling are real; per-cow milk allocation
+and the persisted `saleBlocked` field are partial.
+
+## Findings
+
+- **MP-F07 (Medium)**: per-cow `milkLbDay`/SCC/components are a flat allocation,
+  not per-cow `dailyMilkKg`.
+- **MP-F15 (Low)**: the per-cow `saleBlocked` field is declared but the engine
+  never writes it true; the live exclusion is the withdrawal stamp +
+  `saleGateForHerd`.
+- **MP-F01/MP-F02**: winter conditions do not gate the loop.
+

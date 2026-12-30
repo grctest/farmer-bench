@@ -1,29 +1,98 @@
-# Stage 6 — Quality aging
+# 06 — Quality aging
 
-**Goal:** trace `advanceStoredCropQuality`, grain aging, mixing dockage and elevator moisture disposition into settled grade/value, with one writer per quality path and correct root-weight conversions.
-**Stage verdict:** **Fully functional.** Grain lots and root/forage/produce/flower lots have disjoint single writers; the Night pass resolves grade, shrink, mycotoxin and co-storage risk from persisted lot truth; the elevator applies moisture disposition and inspection dockage at settlement.
+Persona step: let stored grain age honestly — bushel and grade decay through one
+writer, mixing dockage applied once, and every outlet reading the same persisted
+quality.
+
+## Symbols in this stage
+
+| Symbol | Owner | Role | Evidence |
+|---|---|---|---|
+| `crop-quality.ts#advanceStoredCropQuality` | agronomy Night (`agronomy.ts` ~L2401) | storability-based decay for lots with a storage record (root, forage, produce, wet barley), flower vase-life | source-verified |
+| `market-system.ts#ageStoredGrainGradesNight` | market Night | grade aging for grain/oilseed lots | source-verified |
+| `markets.ts#grainGradeAfterAging` | market Night | grades a lot from loss share / grade ladder | source-verified |
+| `elevator.ts#settlementGradeAfterStorage` | settlement (`settle_elevator`, `sell_spot`) | `binGradeAfterMixing(grade, spread)` | source-verified |
+| `drying.ts#effectiveGradeForLot` | every outlet | one lot-quality grade authority (refusal, bruise, chilling, mycotoxin) | source-verified |
+| `storage-logistics.ts#binMixingSpoilageShare` | Night | extra loss on spread > 2 pts | source-verified |
+| `elevator.ts#binMixingDockageCents` | settlement | extra dockage on spread > 2 pts | source-verified |
+| `storage-logistics.ts#binMixingDecision` | intake/move | refuse wet-into-dry > 2 pts | source-verified |
+
+## Trace
+
+1. **Grain path (`market-system.ts` Night)**
+   - builds `binMoistures`, `binHandlingClasses`, `binQuantities` from pre-shrink
+     inventory;
+   - skips root-weight units (`if (rootLot) return lot`) so the agronomy Night
+     pass is the single root writer;
+   - computes `prepMultiplier` (bin prep × failed-asset factor), the bin-mixing
+     `spreadPct`, and `grainNightShrinkLoss({lot, prepMultiplier,
+     moistureSpreadPct, stagedOutdoor, storageSensitive})`;
+   - adds `siloHeatingLossBu` when the warm-wet predicate fires;
+   - writes the new quantity/value; sets `storageQuality.storageLossPct` only
+     for lots **without** a `storability` record ("the crop-quality sweep stays
+     the single writer");
+   - calls `grainGradeAfterAging` then `settlementGradeAfterStorage` and sets
+     `lastMarketGradeAgeOrdinal` when it changes;
+   - then `ageStoredGrainGradesNight` and `applyCoStoredRiskIndexesNight`.
+2. **Crop-quality path (`agronomy.ts` Night)**
+   - `advanceStoredCropQuality` handles flower, forage, produce, sugar-beet,
+     potato and generic `storability` lots; for grain lots whose grade is
+     `malting`/`feed` it regrades in place without shrinking quantity (the
+     bushel shrink is already charged by the Night grain pass).
+3. **One grade authority at sale** — every outlet reads
+   `effectiveGradeForLot(lot)` (persisted refusal → sample; bruise/chilling;
+   mycotoxin from `ownMycotoxinRiskIndexForCoStorage` +
+   `coStoredMycotoxinRisk` of co-stored mates). Caller grade labels are
+   ignored/echoed.
+4. **Mixing dockage** — `binMixingSpoilageShare(spread)` = `min(0.25,
+   (spread − 2) × 0.04)`; `binMixingDockageCents` prices the same share at
+   settlement. `binMixingDecision` blocks wet-into-dry > 2 pts at intake/move.
+5. **Observation** — `get_storage_status` lot rows expose `mycotoxinRiskIndex`,
+   `sampleGradeSuspected`, `siloHeatingRisk`, `storageLossPct` (root) and the
+   co-storage risk indexes are refreshed nightly by
+   `applyCoStoredRiskIndexesNight`.
+
+## Findings on this stage
+
+- **F-07 (Medium, source-verified): duplicate shrink for a wet non-malting/feed
+  barley lot.** Harvest stamps a `storability` record onto wet barley
+  (`crop-completion-harvest.ts` `grainStorageQuality`). At Night both
+  `advanceStoredCropQuality` (generic `storability` branch) and
+  `grainNightShrinkLoss` shrink that same lot's quantity/value unless its grade
+  is `malting`/`feed` (which early-returns from the crop-quality branch). A
+  wet barley lot whose settled grade is `US No. 1`/`US No. 2` is decremented by
+  both passes in one Night.
+- **Root-weight conversions** — `rootQuantityCwt` / `rootQuantityFromCwt`
+  convert cwt/t/short_ton for both capacity and spoilage; `binSpoilageLossByUnit`
+  evaluates the shared decay math on hundredweight and converts back.
+- **Storage-age thresholds** — `AERATION_EQUILIBRIUM_VALID_DAYS = 14` retires the
+  aeration cap; `BIN_PREP_FRESH_DAYS = 180` (but see F-04 for the year gate).
 
 ## Evidence matrix
 
-| Gate | Public tool / action + schema | Registration / availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | no direct tool; exposed through `get_storage_status` and `get_elevator_matrix`/settlement previews | — | Night + settlement helpers | grade/quantity/value writes | `createMarketSystem` night branch | lot `grade`, `valueCents`, `storageQuality.storageLossPct`, `lastMarketGradeAgeOrdinal` | `get_storage_status` risk readout; grade shown in sale tickets | `storage` / `heating` loss posts | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`; `src/farmbench/engine/market-system.ts#ageStoredGrainGradesNight` | source-verified |
-| Reachable | grain lots with a stored record and stored day age nightly; root lots age only via `advanceStoredCropQuality` | — | — | — | Night after grades age | storage record required | — | — | `crop-quality.ts:1264-1433`; `market-system.ts:215-262` | source-verified |
-| Executed | `grainGradeAfterAging` is a no-op when `storageQuality.storageLossPct` is set; `ageStoredGrainGradesNight` is the single writer keyed by `lastMarketGradeAgeOrdinal` | — | one write per tick per lot | — | `createMarketSystem:703-751` | no double grade write | — | loss posted once | `markets.ts#grainGradeAfterAging`; `market-system.ts#ageStoredGrainGradesNight` | source-verified |
-| Effective | mixing dockage via `binMixingDecision`/`binMixingSpreadPct` → `settlementGradeAfterStorage`→`binGradeAfterMixing`; moisture disposition accept/dry/reject; inspection reveal can only downgrade | — | — | — | Night + settlement | persisted grade consumed by all outlets | `INSPECTION_DEFECT` notice | dockage posted to `marketing` | `elevator.ts#elevatorMoistureDisposition`, `#inspectionDefectReveal`, `#settlementGradeAfterStorage`; `market-sale-paths.ts#settledLotPriceCents` | source-verified |
-| Observable / recoverable | `publishedTestWeightBandForCrop` + `settlementGradeCapForLot` cap sample grade from catalog bands and DON; `get_storage_status` discloses sample suspicion | — | — | — | — | — | enabling tool on wet lots (`manage_storage`) | — | `crop-quality.ts#publishedTestWeightBandForCrop`, `#settlementGradeCapForLot` | source-verified |
-| Settled / durable | storage loss percent persisted on lot; NAV includes lot value | — | — | — | — | survives tick | — | — | `scoring.ts:771-779` | source-verified |
-| Repeatable / economical | `lastMarketGradeAgeOrdinal` idempotency; root quantities quantized on shrink; `rootQuantityCwt` handles cwt/short tons | — | — | — | — | — | — | — | `crop-quality.ts:1264+`; `storage-logistics.ts#rootQuantityCwt` | source-verified |
+| Check | Result | Evidence |
+|---|---|---|
+| One grade reader at outlets | `effectiveGradeForLot` | source-verified |
+| Night grain grade aging | `grainGradeAfterAging` + `settlementGradeAfterStorage` | source-verified |
+| Root lots single writer | market-system skips roots; agronomy writes roots | source-verified |
+| Wet barley double shrink | **yes** for non-malting/feed grades (F-07) | source-verified |
+| Mixing share shrinks quantity | yes | source-verified |
+| Mixing share docks at settlement | yes (`binMixingDockageCents`) | source-verified |
+| Wet-into-dry blocked | yes (>2 pts) | source-verified |
+| Root unit conversion | yes (cwt/t/short_ton) | source-verified |
+| Co-storage mycotoxin contagion | yes, stamped nightly | source-verified |
+| Caller grade label ignored | yes | source-verified |
 
-## Full trace
+## Gate verdict for this stage
 
-- **Single-writer rule.** `crop-quality.ts#advanceStoredCropQuality` returns immediately for lots lacking `storability`/stored day (grain), and handles flower/forage/produce/root lots with disjoint decay curves and `last*DecayOrdinal`/`storageLossPct` stamps. Grain lots are handled by `market-system.ts#ageStoredGrainGradesNight`, keyed by `lastMarketGradeAgeOrdinal`; `grainGradeAfterAging` deliberately returns the grade unchanged when a storage record already carries `storageLossPct`, preventing a second nightly haircut. **source-verified.**
-- **Night sequence** (`createMarketSystem`, `market-system.ts:518-775`): wet clocks advance every phase; at night the pass computes per-bin moisture/handling/quantity maps, resolves `prepMultiplier × failedStorageSpoilageFactor`, spreads mixing, computes one `grainNightShrinkLoss` plus an explicit heating loss, regrades with `grainGradeAfterAging`/`settlementGradeAfterStorage`, persists `storageLossPct`, stamps co-storage risk via `applyCoStoredRiskIndexesNight`, and posts `storage`/`heating` losses against `inventory`. **source-verified.**
-- **Mixing dockage** is derived from persisted resident moisture/handling classes, not caller labels: `binMixingDecision` governs intake refusal and `binMixingSpreadPct`/`settlementGradeAfterStorage` govern settlement grade. **source-verified.**
-- **Elevator moisture disposition** (`elevator.ts#elevatorMoistureDisposition`) returns accept/dry/reject from catalog gates; `inspectionDefectReveal` is a seeded draw whose only effect is a grade step down and dockage — never an upgrade. **source-verified.**
-- **Test weight / sample grade** authority is `publishedTestWeightBandForCrop` (catalog band) and `settlementGradeCapForLot`; grade discounts come from the single `grade-discounts.ts` table aliased by `market-sale-paths.ts#GRADE_DISCOUNTS`. **source-verified.**
-- No finding raised. No runtime probe was performed; the single-writer conclusion is derived from reading callers and stamps.
+| Gate | Verdict |
+|---|---|
+| Exposed | pass |
+| Reachable | pass |
+| Executed | pass |
+| Effective | partial (F-07 duplicate shrink edge) |
+| Observable/recoverable | pass |
+| Settled/durable | pass |
+| Repeatable | pass |
 
-## Findings touched
-
-None. See [findings-and-fixes.md](findings-and-fixes.md).
+**Stage verdict: mostly functional** with the F-07 edge.

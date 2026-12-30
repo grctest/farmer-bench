@@ -1,85 +1,92 @@
-# Stage 3 — Ordering
+# 3. Ordering
 
-**Public tool/action:** `order_input` (`inputs` domain, phase `M/A/E`), plus recovery
-`cancel_input_order` (51.2) and `relicense_seed` (51.15).
+**Scope:** `order_input` (`M/A/E`) seed ordering by `product`/`item`, `quantity`/`qty`, optional
+`variety`/`varietyId`/`variety_id` and refuge args; verify next-morning delivery, deposit, refuge gate,
+variety stock window, supplier shock/strike, stock caps, COD and `pendingInputs` before planting.
 
-**Verdict:** **partially functional.** Seed SKU variety encoding, crop compatibility, deposit,
-refuge gate, supplier shocks/strike, stock caps, COD, partial fill, next-morning delivery and
-cancellation are all wired. Two defects: the variety premium/discount is rounded away for
-1-cent-per-unit seeds (VS-03), and the late-season variety sell-out window is unreachable
-(VS-04).
+**Evidence baseline:** `source-verified`; seed none; ruleset `realism_v1`; horizon 365 days; no
+dispatcher probe.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol / location |
-|---|---|---|
-| `order_input` registered once, phase M/A/E, provider schema admits product/item, quantity/qty, variety aliases, refuge args | source-verified | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` L154-487; `input-schema-fallbacks.json#order_input` |
-| Variety id is encoded into the ordered product id | source-verified | `src/farmbench/catalog/varieties.ts#seedProductIdForVariety` L73-81; `inputs.ts` L248-262 |
-| Catalog/engine variety union + crop compatibility enforced | source-verified | `inputs.ts` L206-231; `catalog/varieties.ts#varietiesForCropFromCatalog` L41-52 |
-| Early-order discount / late sell-out helper | source-verified | `catalog/varieties.ts#varietyOrderAvailability` L188-221 |
-| Handler calls availability **without** `demandIndex` | source-verified | `inputs.ts` L232-235, L480-483 |
-| Premium applied **per unit** with integer-cent rounding | source-verified | `inputs.ts` L243-262; `catalog/varieties.ts#applyPremiumMultiplier` L162-170 |
-| Deposit, stock caps, shock/strike probabilities, COD, partial fill | source-verified | `engine/input-market.ts#seedOrderDepositCents` L314-321, `#INPUT_STOCK_CAPS` L274-285, `#SUPPLIER_PRICE_SHOCK_PROBABILITY` L85, `#SUPPLIER_STRIKE_PROBABILITY` L91, `#supplierOrderFill` L144-172, `#placeInputOrder` L596-1024; `inputs.ts` L376-428 |
-| Next-morning delivery / ETA / morning delivery tick | source-verified | `input-market.ts#placeInputOrder` L655-660, L996-997; `#deliverDueInputOrders` L1050-1135; `#inputDeliveryEtaTick` L1028-1043 |
-| Refuge gate at ordering; pre-paid order posted once; cancellation refunds less fee | source-verified | `input-market.ts#refugeOrderGate` L1253-1333, `#cancelInputOrder` L396-511; `specialty-contracts.ts#seedOrderCancellationFeeCents` L436-445 |
-| `pendingInputs`/shortage alerts expose undelivered seed | source-verified | `input-market.ts#inputMarketObservation` L1574-1590; `tools.md#Observations` (committed-artifact) |
+| Check | Exact symbol | Evidence class | Result |
+|---|---|---|---|
+| `order_input` registry once, phase `M/A/E`, provider-visible | `registry/inputs.ts#inputsToolEntries` (154), `providerVisibleTools` | source-verified | Pass |
+| Provider schema admits product/qty/variety/refuge aliases | `inputActionSchema('order_input')` → `fallbackArgKeysFor` (`input-schema-fallbacks.ts`) | runtime-probed (pure boundary read) | Pass (`product`/`product_id`/`item`, `quantity`/`qty`, `variety`/`variety_id`, `refuge`/`refuge_acres`/`refuge_total_acres`/`total_acres`) |
+| Seed product lookup + supplier | `placeInputOrder`, catalog `products`/`supplier_policies` | source-verified | Pass (unknown → `UNKNOWN_ID`) |
+| Variety is validated for crop and catalog/engine membership | `inputs.ts` 205–250; `UNKNOWN_ID`/`VALIDATION_ERROR` | source-verified | Pass |
+| Variety-encoded product id | `catalog/varieties.ts#seedProductIdForVariety` → `seed-<crop>::<variety>` | source-verified | Pass |
+| Variety stock window | `varietyOrderAvailability` called at 226; **only** `varietyId`, `orderDay` passed | source-verified | Partial — sell-out branch unreachable (F-VS-08) |
+| Variety pricing (premium/early discount) | `applyPremiumMultiplier(base, premiumPct - availability.discountPct)` | source-verified | Pass |
+| Next-morning delivery ETA | `supplier.delivery === 'next_morning'` → `leadDays = 1`; `etaTick = inputDeliveryEtaTick` | source-verified | Pass |
+| Delivery applied on morning tick | `engine/input-market.ts#deliverDueInputOrders` ← `engine/market-system.ts:1008` | source-verified | Pass |
+| Deposit (seed only) | `seedOrderDepositCents` (10%, returned in `data.depositCents`) | source-verified | Pass |
+| Refuge gate | `refugeOrderGate` at `inputs.ts:328` and `placeInputOrder:635`; `REFUGE_REQUIRED`/`REFUGE_SHORTFALL` | source-verified | Pass for signed programmes; readout issue F-VS-05 |
+| Refuge readout reflects state | `placeInputOrder` calls `seedOrderRefugeCheck` without state/policy/productId | source-verified | **Fail** — `refugeChecked:false` after a state gate pass (F-VS-05) |
+| Supplier strike (seeded, 15%) | `SUPPLIER_STRIKE_PROBABILITY`; `uniform(seed,'markets',day,key)` → `STOCK_OUT {strike:true}` | source-verified | Pass |
+| Supplier price shock (seeded, 20%, +25%) | `SUPPLIER_PRICE_SHOCK_PROBABILITY`, `SUPPLIER_PRICE_SHOCK_PCT`, `supplierQuotedUnitPriceCents` | source-verified | Pass |
+| Stock caps / partial fill | `INPUT_STOCK_CAPS` 274; `inputAvailability` + `supplyShockRationingPct` → `PARTIAL_FILL` | source-verified | Pass |
+| `supplierOrderFill` helper is live | only tests reference it (F-VS-06) | source-verified | **Fail** — dead helper |
+| COD gate for low credit rating | `supplierRequiresCashOnDelivery`; handler remaps `INSUFFICIENT_FUNDS` → `COD_REQUIRED` | source-verified | Pass |
+| Partial-fill ETA-revision notice | handler emits `INPUT_ETA_REVISED` + `activeRationingShock` | source-verified | Pass |
+| `pendingInputs` on observation | `observe-views.ts:7011` filters `input_delivery` | source-verified | Pass (top-level); `v6.logistics.pendingInputs` wrong kind (F-VS-10) |
+| `pendingInputs` visible before planting | `get_input_market` returns `scheduledInputOrders` + `inputOrdersInTransitCents` | source-verified | Pass |
+| Cancel/refund | `cancel_input_order` → `cancelInputOrder`; seed fee = 10% `seedOrderCancellationFeeCents(amount,true)`, others full refund | source-verified | Pass |
+| Cancel is idempotent / supplier standing once | `input_supplier_cancelled:<orderId>` marker | source-verified | Pass |
+| Ledger settlement | prepaid debit/cash credit on order; inventory/prepaid on delivery; cash/expense on cancel | source-verified | Pass |
+| Invariant on scheduled deliveries | `invariants-extra.ts#assertScheduledInputDeliveries` (858–890) | source-verified | Pass |
 
 ## Complete trace
 
-- **Exposed.** One `order_input` entry (inputs.ts L158). Provider schema comes from
-  `inputActionSchema` → `schemaWithExtraArgs('order_input','inputs',...)` which merges
-  `fallbackArgKeysFor('order_input')` (read-only ignored keys) with handler aliases. The JSON
-  fallback table lists `product`, `item`, `quantity`, `qty`, `variety`, `varietyId`,
-  `variety_id`, `refuge*`, `savedSeed`, `traitLicensed`, etc. (source-verified). No shadow
-  registration found (grep count = 1).
-- **Reachable.** Phase `M/A/E`; no domain prerequisite; cash is required at
-  `placeInputOrder` L840-849 (`INSUFFICIENT_FUNDS`), and a C/D-rated supplier with COD policy
-  returns `COD_REQUIRED` (inputs.ts L419-428). `pendingInputs` and `SEED_INVENTORY_SHORTAGE`
-  alerts name `order_input` as enabling tool (source-verified).
-- **Executed.** Handler resolves product and supplier by catalog id; validates variety
-  crop compatibility (`seedCropId = product.id.replace(/^seed-/,'')`); applies premium and
-  availability; runs `refugeOrderGate` for seed; calls `placeInputOrder`; converts
-  `INSUFFICIENT_FUNDS` to `COD_REQUIRED` when applicable; emits `INPUT_ETA_REVISED` on short
-  fill (inputs.ts L165-486) (source-verified).
-- **Engine mutation.** `placeInputOrder` debits `prepaid_expenses`, credits `cash` by
-  `costCents`; mints a named seed lot (`mintOrderedSeedLot`, L539-593) with
-  germination/vigor/purity/storage/harvestYear/traitLicensed and a `specialtyIdentity`;
-  schedules an `input_delivery` with `dueDay/etaTick` (L881-933). `deliverDueInputOrders`
-  runs at morning ticks, debits inventory and credits prepaid, creating the inventory lot
-  with the seed lot and identity (L1050-1135) (source-verified).
-- **Scheduler/Night caller.** `deliverDueInputOrders` is the morning delivery caller; the
-  dispatcher's night gate blocks new mutations (`dispatcher.ts#invokeToolCore` L1242-1262)
-  (source-verified). No other Night settlement touches this order.
-- **Persisted state / invariants.** `scheduled[]` item with `inventoryLotId`; cash from
-  `accountBalanceCents(ledger,'cash')`; seed lot on the delivered inventory lot; consumed
-  work-order ids on `extendedSystems.inputMarketSeedConsumption` (stage 4). Ledger helpers
-  `postLedgerEntry`/`hasLedgerOnceKey` are the once-key authority (source-verified).
-- **Observable and recoverable.** `etaTick`, `depositCents`, `refugeChecked/refugeCompliant`,
-  `fulfilledQuantity`, `priceShockApplied`, `rationingPct`, `ignoredArgs` are returned.
-  `STOCK_OUT` (strike/rationing), `REFUGE_REQUIRED/SHORTFALL`, `PARTIAL_FILL`,
-  `INSUFFICIENT_FUNDS`/`COD_REQUIRED` are specific, non-destructive codes. `cancel_input_order`
-  refunds `amount − 10%` for seed, clears the schedule item and docks supplier standing once.
-  `relicense_seed` charges the 50,000c fine and sets `traitLicensed: true` (source-verified).
-- **Settled and durable.** Cash moves once at order; inventory value is created at delivery;
-  seed cost is debited to the `seed` account at planting (stage 4), not again in cash
-  (source-verified; see stage 7 for the cash/ledger reconciliation).
-- **Repeatable and economical.** Re-running with an identical call is caught by dispatcher
-  idempotency; duplicate scheduled order ids derive from `ledger.postings.length + 1`
-  (source-verified). A second order-to-harvest cycle is structurally supported; no runtime
-  repetition was probed.
+### Public tool surface
 
-## Finding pointers
+| Tool | Order / domain / phase | Schema | Handler | Availability |
+|---|---|---|---|---|
+| `order_input` | 51 / inputs / `M/A/E` | `inputActionSchema('order_input')`: closed, includes `product`/`product_id`/`item`, `quantity`/`qty`, `supplier`, `supplierStockUnits`, `variety`/`variety_id`, `refuge`/`refuge_acres`, `refuge_total_acres`/`total_acres`, `savedSeed`/`saved_seed`, `traitLicensed`, `germTested`, `germinationPct`, `storageCondition`, `harvestYear` | `registry/inputs.ts` (154–430) | `isAgentAdmitted`; phase `M/A/E`; no `available`/`prerequisite` |
+| `cancel_input_order` | 51.2 / inputs / `M/A/E` | generated: `orderId`/`order_id` | `inputs.ts` (503) → `cancelInputOrder` | always (phase) |
+| `get_input_market` | read / inputs / `*` | read schema | `markets.ts:2584` → `inputMarketExtras` | always |
 
-- **VS-03 (High)** — per-unit rounding of premium/discount drops the entire variety premium on
-  1-cent-per-unit seed SKUs (corn, soybean, sorghum, sunflower, dry bean, sugar beet at 1c/unit).
-- **VS-04 (Medium)** — `varietyOrderAvailability` is called without `demandIndex`, so the
-  `demand ≥ 0.95 && day > 120` sell-out branch is unreachable through `order_input`.
+### Engine + observation
 
-## Notes / limitations
+- `order_input` resolves product/supplier from the loaded catalog, validates a named variety
+  (`catalogVariety ?? engineVariety`, crop-compatible), re-encodes the product id, computes a
+  premium-adjusted unit price, and calls `placeInputOrder`.
+- `placeInputOrder` enforces category/supplier, seed refuge gate, integer quantity, stock cap +
+  availability, seeded strike, supply-shock rationing/substitutes, seeded price shock, macro
+  adjustment, supplier-standing multiplier, bulk discount, saved-seed 0.3× price and cash, then
+  posts `prepaid_expenses`/`cash` and appends a `scheduled` `input_delivery` item carrying the minted
+  `SeedLotState` and `specialtyIdentity` (including attestation).
+- `deliverDueInputOrders` (morning only) converts due `input_delivery` items into real inventory lots
+  and posts `inventory`/`prepaid_expenses`, stamping an `INPUT_DELIVERY_LATE` notice when late.
+- `cancelInputOrder` refunds the prepaid total less the seed restocking fee, posts the ledger entry,
+  removes the schedule item, files `INPUT_ORDER_CANCELLED`, and docks supplier standing once.
 
-- The 20% refuge obligation only activates for a **signed** refuge-requiring specialty contract
-  (`refugeRequirementForSeedProduct`, input-market.ts L1167-1206). Outside such a programme,
-  refuge is not required; this is program-scoped by design, not a defect (source-verified).
-- `savedSeed` defaults `traitLicensed: false`; the saved-trait block fires at planting
-  (stage 5), not at ordering (source-verified).
-- No runtime probe: delivery, strike and partial-fill behavior are static traces only.
+### Persisted state / invariants
+
+- `FarmState.scheduled` (`kind:'input_delivery'`), `inventory`, `ledger`, `finance.cashCents`,
+  `programsState.applications` (cancel marker), `notices`.
+- `invariants-extra.ts` validates input-delivery shape (positive integer quantity/amount, non-empty
+  product/lot/supplier/unit, valid due day/year).
+
+### Observation / alert
+
+- `get_input_market` spreads `inputMarketObservation` (`inputOrdersInTransitCents`,
+  `scheduledInputOrders`, `seedShortageAlerts` with `enablingTool: 'order_input'`) and
+  `refugeTerms {requiredRefugePct: 0.2, enablingTool: 'order_input'}`.
+- `Observation.pendingInputs` lists `input_delivery` orders by due day. `SEED_REFUGE_SHORTFALL` is
+  appended as a notice when a caller-attested shortfall is recorded.
+
+### Ledger / NAV
+
+- Order: debit `prepaid_expenses`, credit `cash` (cost = unitPrice × fulfilable − discount; or saved
+  seed share). Delivery: debit `inventory`, credit `prepaid_expenses`. Cancel: debit `cash` (refund)
+  + `marketing` (fee), credit `prepaid_expenses`. Prepaid and inventory are NAV buckets.
+
+## Stage verdict
+
+**Functional in source** for the ordering path: pricing, seeded supplier risk, stock caps, partial
+fills, next-morning delivery, COD, deposit/refund and cancellation all have live handlers and ledger
+postings. Open issues are the misleading `refugeChecked` readout (**F-VS-05**, Medium), the dead
+`supplierOrderFill` helper (**F-VS-06**, Low), the unreachable variety sell-out branch
+(**F-VS-08**, Low) and the `v6.logistics.pendingInputs` kind mismatch (**F-VS-10**, Low). No runtime
+probe was performed.

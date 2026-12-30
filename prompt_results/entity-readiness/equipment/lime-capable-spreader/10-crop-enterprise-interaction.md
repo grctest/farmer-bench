@@ -1,38 +1,77 @@
 # Stage 10 — Interaction with the crop and enterprise served
 
-**Stage verdict: Partially functional.** Evidence: source-verified. No runtime probe.
+**Status: Partially functional (source-verified).** The lime application really
+moves persisted soil pH and consumes inventory once; pH feeds `phQualityFactor`
+into crop nutrient uptake/quality; stale-lime drag is persisted and published.
+The "already sufficient" and "stale lime" cases are advisory only; they change
+nothing until the yield settlement reads stale-lime drag or is bypassed by a
+fresh retest.
 
-Spreading really moves persisted soil pH and lime freshness: work-order completion dispatches to `applyLimeWorkOrder`, which writes `field.soil.ph` through `applyLime` and stamps `field.lime`; `phQualityFactor` then changes the crop decision path; `buildObservation` reports pH, `limeStale` and an advisory `limeAdvice` at the engine's recommendation curve. The pH effect survives `runTick` into the next season because it is persisted soil state. Partial: stale lime and pH sufficiency are warnings rather than hard booking gates (LIME-02).
+## What actually happens
+
+- Completion seam: `applyCropWorkOrderCompletion`
+  (`src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, line
+  1768) dispatches `lime_soil` to `applyLimeWorkOrder`
+  (`src/farmbench/engine/crop-operations.ts#applyLimeWorkOrder`).
+- `applyLimeWorkOrder`:
+  - consumes `tonsPerAcre × order.acres` from `t`-unit `lime` lots (throws if
+    reserved inventory is short, so no half-application persists);
+  - computes `treatedShare = order.acres / field.acres` and
+    `appliedRate = tonsPerAcre × treatedShare`;
+  - for `incorporationPlanned === false` applies only `appliedRate × 0.3` (surface
+    pass) via `applyLime`; otherwise full credit;
+  - posts `fertilizer` debit / `inventory` credit for the consumed value once;
+  - writes `field.soil.ph` and `field.lime` (`status` =
+    `applied_pending_incorporation` or `incorporated`, `appliedYearIndex`,
+    `appliedDay`, optional `spreaderId`).
+- `applyLime` (`src/farmbench/engine/soil.ts#applyLime`) moves pH toward
+  `LIME_NEUTRAL_PH = 6.8` by `shift = min(1, tonsPerAcre / 2)`.
+- `phQualityFactor` (`src/farmbench/engine/soil.ts#phQualityFactor`) is 1 inside
+  `PH_OPTIMAL_BAND = [6, 7]`, falling to 0.7 at pH 5 or 8; it is consumed by
+  `nutrient-demand.ts` (`nutrientUptakeProfile`) and `agronomy.ts` for
+  `phQuality`, so it changes the crop's uptake/quality decision path.
+- Staleness: `limeStaleStatus` (`src/farmbench/engine/soil-grading.ts#limeStaleStatus`)
+  marks a record stale past `LIME_STALE_DAYS_WITHIN_HORIZON` with no later soil
+  test; `limeStalenessYieldFactor` (0.97) feeds
+  `soilGradingQualityFactor` at harvest (`crop-completion-harvest.ts` reads
+  `limeStaleStatus`). A fresh retest clears the drag. So stale lime is
+  consequential, but a new application is not required to clear it.
+- Observation: `buildObservation` → `fieldDecisionProjection` publishes `ph`,
+  `limeStale`, `limeAdvice` (status, rate, expected pH step) and nutrient
+  sufficiency with `phQuality`.
+
+## What is not consequential
+
+- Spreading on an already-sufficient field (pH in `[6, 7)`) books and spends
+  lime with only a warning; the pH may even move toward 6.8. Only pH ≥ 7 is
+  refused (`LIME_AGRONOMIC_WINDOW_CLOSED`). `LIME_SUFFICIENCY_PH_MIN` is used
+  only as a warning threshold (F03/F06).
+- Stale lime is disclosed in the booking warnings but does not block or price
+  the pass; clearing it costs nothing beyond the delivery (`limeStaleStatus`
+  already reports stale on the observation).
+- The lime order does not require `trafficable` at booking; it is a field
+  operation subject to the work-window/trafficability gate at dispatch when
+  activated (see Stage 4).
 
 ## Evidence matrix
 
-| Gate | Verdict | Primary source symbol | Evidence class | Note |
-|---|---|---|---|---|
-| Exposed | Pass | `tools/registry/field-work.ts#apply_lime`; `get_observation`, `recommend_lime` | source-verified | Booking and advisory reads both public. |
-| Reachable | Pass | `createLimeWorkOrder` pH ceiling (173–179); `observe-alerts.ts#fieldDecisionProjection` | source-verified | Recommendation and sufficiency status visible before booking. |
-| Executed | Pass | `engine/scheduler/index.ts` completion (2689–2705), `crop-completion.ts#applyCropWorkOrderCompletion` (1763–1765) | source-verified | Completion handler called on real ticks; errors fail settlement safely. |
-| Effective | Pass | `soil.ts#applyLime`, `#phQualityFactor`, `soil-grading.ts#soilGradingQualityFactor`, `#limeStalenessYieldFactor` | source-verified | pH → sufficiency factor → crop quality; stale lime keeps a 3% drag. |
-| Observable/recoverable | Pass | `FieldObservation.ph`/`limeStale`/`limeAdvice` (1270–1289) | source-verified | `settlementInput: false`, `enablingTool: 'apply_lime'`. |
-| Settled/durable | Pass | `applyLimeWorkOrder` soil + `field.lime` write; `runTick` carries state | source-verified | pH memory persists across days/years; re-test clears staleness stamp. |
-| Repeatable/economical | Partial | LIME-02 | source-verified | Sufficient/stale fields remain bookable with warnings only. |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `apply_lime`; `get_soil_status`/`get_field_status`; `get_observation` | source-verified |
+| Reachable | completion via scheduler; lime-lot inventory prerequisite; `ph < 7` | source-verified |
+| Executed | `applyCropWorkOrderCompletion` → `applyLimeWorkOrder` → `applyLime` | source-verified |
+| Effective | persisted `field.soil.ph`; `phQualityFactor` reaches `nutrientUptakeProfile` and `agronomy`; stale drag reaches `soilGradingQualityFactor` | source-verified |
+| Observable | `limeAdvice`, `limeStale`, `expectedPhDelta`, `warnings` | source-verified |
+| Settled | pH and `field.lime` persist; chemical ledger post once | source-verified |
+| Repeatable | pH is stored state read by the next season | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + exact schema.** `apply_lime` (field_work, `lime`, `M/A/E`) books a priced `fertilize`/`lime_soil` order; `get_observation`/`get_field_status`/`recommend_lime` expose pH and the recommendation. `variable_rate_apply` with exact `lime` entries routes to `createLimeVraWorkOrders` (`enablingTool: 'apply_lime'`).
-- **Registration and availability.** As Stage 1; `observability-variable-rate.ts#variableRateApply` order 16.6; `recommend_lime` in `w3-read-tools.ts#w3ReadToolEntries`.
-- **Handler.** `createLimeWorkOrder` constructs `lime_soil` effect with `tonsPerAcre`, `hopperLoads`, `spreaderId`, `incorporationPlanned`, then binds/queues; `createOperationWorkOrder` pairs `fertilize` with `fertilize_soil`/`lime_soil` only (1151–1166).
-- **Engine mutation.** `crop-operations.ts#applyLimeWorkOrder` (684–792) consumes inventory and writes `field.soil = applyLime(soil, appliedRate)` with `appliedRate = tonsPerAcre × (order.acres/field.acres)` and surface ×0.3, stamps `field.lime` (`applied_pending_incorporation`|`incorporated`), and posts the `fertilizer`/`inventory` ledger pair. `soil.ts#applyLime` (733–745) moves pH toward 6.8 by `min(1, rate/2)`; `#phQualityFactor` (754–763) returns 1 in [6,7] and falls to 0.7 at pH 5/8; `soil-grading.ts#limeStaleStatus` (432–494) with 274-day within-horizon window, `#limeStalenessYieldFactor` (497–499) 0.97 when stale, `#soilGradingQualityFactor` (523–548).
-- **Scheduler/Night caller.** `scheduler/index.ts` calls `applyFieldOperationCompletion` (2616) and `applyCropWorkOrderCompletion` (2689) for completed orders; zoned D/E lime commits apply per zone via `crop-zone-commit.ts` (1369–1388); agronomy tick consumes persisted soil pH for crop development.
-- **Persisted state and invariants.** `field.soil.ph`, `field.lime.status`, `field.lime.appliedYearIndex/Day`, `field.lime.spreaderId`, `field.soilTests[].availableAt`, `workOrders[].effectData`; `assertStateInvariants` post-invoke.
-- **Observation/alert.** `observe.ts#FieldObservation` (1270–1289) publishes `ph`, `limeStale`, `limeAdvice` (status acidic/in-band/at-ceiling, `tonsPerAcre`, `totalTons`, `expectedPhDelta`, `basis: 'advisory-projection'`, `settlementInput: false`, `enablingTool: 'apply_lime'`); `observe-alerts.ts#fieldDecisionProjection` (3506–3539) derives the numbers from the same `limeRecommendationTonsPerAcre` and `applyLime` authorities.
-- **Ledger/NAV settlement.** `fertilizer`/`inventory` posting at completion; pH gain is a soil-state effect consumed by settlement/quality, not a ledger account.
-- **Exact source symbols.** `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` (1738–1765); `src/farmbench/engine/crop-operations.ts#applyLimeWorkOrder`; `src/farmbench/engine/soil.ts#applyLime`, `#phQualityFactor`; `src/farmbench/engine/soil-grading.ts#limeStaleStatus`, `#soilGradingQualityFactor`, `#LIME_STALE_DAYS_WITHIN_HORIZON`; `src/farmbench/engine/observe.ts#FieldObservation`; `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`; `src/farmbench/engine/scheduler/index.ts` (2644–2706).
-- **Evidence class.** source-verified.
-
-## Findings / resolved
-
-- **LIME-02** (Medium, open): sufficiency and stale lime are advisory warnings, not hard gates — see `findings-and-fixes.md`.
-- **LM-DOC-STALE** (Low, open): doc/source stale-window mismatch — see `findings-and-fixes.md`.
-- Resolved: pre-consumption pH disclosure and kit refusal — do not re-report.
-
-Back to the [pack index](README.md).
+- Scheduler complete → `applyCropWorkOrderCompletion` → `applyLimeWorkOrder`
+  (`crop-operations.ts`) → `applyLime` (`soil.ts`) → `phQualityFactor`
+  (`soil.ts`) → `nutrientUptakeProfile` (`nutrient-demand.ts`) → agronomy /
+  harvest settlement.
+- `limeStaleStatus` read by `observe-views.ts`, `observe-alerts.ts`
+  (`fieldDecisionProjection`) and `crop-completion-harvest.ts`.
+- Persistence: `state.fields[*].soil.ph`, `state.fields[*].lime`,
+  `state.inventory`, `state.ledger`.

@@ -1,30 +1,68 @@
-# Stage 5 — Sale gate and price authority (`sell_direct`, `sell_product`)
+# Stage 5 — Sale gate and price authority
 
-Verdict: **Partially functional** (F-03, F-07, F-08). All claims **source-verified**.
+## Question
+
+Are `finishedGoodPriceCentsPerKg` (9,500¢/kg) and `finishedGoodSaleGate` the only
+authority, do `sell_direct` and `sell_product` accept `processed_*` lots while
+ignoring caller prices, and does every outlet enforce the same gate?
 
 ## Evidence matrix
 
-| Gate | Status | Evidence | Class |
+| Gate | Tool / source symbol | Evidence class | Result |
 |---|---|---|---|
-| Exposed | Pass | `sell_direct` (`market-channels.ts#sell_direct`, order 78, `markets`, `M/A/E`, `:463-...`) and `sell_product` (`markets.ts#sell_product`, order 52, `markets`, `M/A/E`, `:909-961`) are single registered entries; `sell_product` is also exposed to value-added farms without livestock via `availableToolsForState` (`tools/registry.ts:1058-1078`) | source-verified |
-| Price authority | Pass | `finishedGoodPriceCentsPerKg` maps `processed_butter` → `PROCESSING_LINES.butter.salePriceCentsPerKg = 9_500` (`value-added-processing.ts:206-214`, `:81`); both handlers derive price from that function (`market-channels.ts:515`, `:1152`; `markets.ts:169`) | source-verified |
-| Caller-proof | Pass | `FINISHED_GOOD_PRICE_ARGS` price keys are echoed in `ignoredArgs` / filtered from the provider schema (`markets.ts:139-147`, `market-channels.ts:922-932`, `input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS`); `sellSpotLot` uses the engine quote when `priceIsStateDerived` is false (`markets.ts:1032-1039`) | source-verified |
-| Lot acceptance | Pass | `sell_product` routes `processed_*` products through `sellFinishedGoodLot` (`markets.ts:927-933`); `sell_direct` accepts a finished price on a direct channel even when `crop_ids` omits the product (`market-channels.ts:539-545`) | source-verified |
-| Gate at every outlet | Partial | `finishedGoodSaleGate` (`value-added-processing.ts:625-666`) is called by `sell_product` (`:185`, `:239`), `sell_direct` (`:877`), specialty (`:963`), community (`community.ts:429`) and market-system limit fills (`:1612`); but the shared `lotConsumptionBlock` residue hold is skipped for finished goods at both live sale outlets — F-07 | source-verified |
-| Expired / withdrawal refusal | Pass | Spoiled or date-expired batches return `EXPIRED_PRODUCT`; inherited withdrawal returns `WITHDRAWAL_ACTIVE`; incomplete lineage returns `TRACEABILITY_INCOMPLETE`; all specific and non-destructive | source-verified |
-| Lien parity | Pass | `sell_product` uses `lienSaleGuard(..., lot.id)` (`markets.ts:208-211`); `sell_direct` uses `lienSaleStatusForLot(lot.id)` (`:818-825`) — **CF2 resolved** | source-verified |
-| Lot selector | **Fail** | `sell_product`'s finished-good branch never reads `lotId`; it auto-selects `saleableLots.find(...) ?? saleableLots[0]` (`markets.ts:180-191`) — F-03 | source-verified |
-| Recovery hint | **Fail** | `sell_direct` expired hint is `get_food_safety_status` (`:886-889`); `sell_product` omits an enabling tool; the real recovery is `dispose_expired_finished_good` — F-08 | source-verified |
-| NAV / ledger | Pass | `sellSpotLot` debits cash, credits `crop_sales`, decrements the lot (`markets.ts:1053-1093`); `bookValueIsCostBasisOnly` prevents book capping (`market-sale-paths.ts:556-559`, `:694-695`) — **CL-01/CL-02 resolved** | source-verified |
+| Price register | `finishedGoodPriceCentsPerKg` (`value-added-processing.ts:211`) | source-verified | `processed_butter` → 9,500; unknown `processed_*` suffix → `undefined` |
+| Sale gate | `finishedGoodSaleGate` (`:667`) | source-verified | `EXPIRED_PRODUCT` (spoiled or past `produced + effectiveShelfLifeDays`), `TRACEABILITY_INCOMPLETE` (no `sourceLotId` or incomplete lineage), `WITHDRAWAL_ACTIVE` (inherited or current) |
+| Gate is state-only | `finishedGoodSaleGate` signature takes `state, lot, clock` | source-verified | no caller argument can clear a hold |
+| `sell_direct` accepts | `market-channels.ts:499`, finished branch at `:548` and `:916` | source-verified | also bypasses the channel `crop_ids` check for a direct channel when `finishedPrice !== undefined` |
+| `sell_direct` gate | `finishedGoodSaleGate` at `:916` | source-verified | returns the block code with `settlementCents: 0`; nothing is sold |
+| `sell_direct` pricing | `channelPrice = directSalePriceCents(9500, premium, standing)` + `settledLotPriceCents` (`market-sale-paths.ts:645`) | source-verified | engine-owned base + engine-owned channel premium + delivery penalty; caller price keys only echoed in `ignoredArgs` |
+| `sell_direct` grade parity | `finishedFlowerGrade` only for flower goods; non-flower finished goods pass no `grade` to `settledLotPriceCents` | source-verified | a finished butter lot prices at the register/channel quote (resolved grade defaults to `US No. 1` = ×1) |
+| `sell_direct` labour | `directLabourCostCents` (`direct-channels.ts:129`, 1,800¢/h) | source-verified | direct_csa charges 1.5 min/kg = 45¢/kg |
+| `sell_product` accepts | `markets.ts:1372`; `finishedGoodPriceCentsPerKg(product) !== undefined` at `:1387` | source-verified | routes to `sellFinishedGoodLot` |
+| `sell_product` price | `sellFinishedGoodLot` (`markets.ts:176-330`) | source-verified | flat `finishedGoodPriceCentsPerKg`; a caller `price*` key is echoed in `ignoredArgs` |
+| `sell_product` gate | `finishedGoodSaleGate` at `markets.ts:255` | source-verified | refuses `EXPIRED_PRODUCT` / `WITHDRAWAL_ACTIVE` before `sellSpotLot` |
+| `sell_product` lien | `lienSaleGuard(state.programsState.applications, lot.id)` | source-verified | `SALE_REQUIRES_LIEN_RELEASE` on the resolved lot id |
+| `sell_product` availability | `availableToolsForState` `LIVESTOCK_ONLY_TOOLS` exception (`registry.ts:1092-1122`) | source-verified | exposed when processed inventory or value-added lines/batches exist, even with no livestock |
+| Specialty contract outlet | `markets-specialty.ts:1007` | source-verified | `finishedGoodSaleGate` applied before settlement |
+| Community donor/trade outlet | `engine/community.ts:432` | source-verified | `finishedGoodSaleGate` applied before any transfer |
+| Night contract/delivery settlement | `engine/market-system.ts:1793` | source-verified | `finishedGoodSaleGate` blocks committed delivery of a spoiled lot |
+| `sell_spot` | `markets-tool-sell-spot.ts:266-277` | source-verified | no market quote for `processed_butter` → `INVALID_SALE` ("no current spot quote is available"); cannot be used to bypass the gate |
+| Anti-mint clamp | `sellSpotLot(..., priceIsStateDerived = true, authoritativePriceCentsPerUnit = price)` | source-verified | caller marks never enter either outlet |
+| Observation price | `get_value_added_status.finishedLots[].salePriceCentsPerKg` | source-verified | calls the same `finishedGoodPriceCentsPerKg` |
 
-## Complete trace
+## Trace
 
-- **Public tools / schemas:** `sell_direct` args `channel`/`buyer`/`buyerId`, `crop`/`cropId`, `quantity`/`qty`, optional `lotId`; `sell_product` args `product`/`productId`/`crop`, `quantity`/`qty` (lotId present in the generic schema but unused in this branch). Caller price and grade keys are filtered or echoed.
-- **Registration / availability:** one entry each; `sell_product` additionally uncovered for value-added-only farms by `hasValueAddedInventory` (`registry.ts:1058-1061`, `:1077`).
-- **Handler:** `sell_direct` resolves the lot and channel, applies gates, standing, capacity, certification, and settles at `channelPrice` derived from the register (`market-channels.ts:1192-1244`); `sell_product` builds the lot via `sellFinishedGoodLot` at the flat register (`markets.ts:154-288`, `:927-960`).
-- **Engine mutation:** `sellSpotLot` consumes lot quantity, posts cash/crop-sales ledger, updates buyer standing and direct-sale counters.
-- **Scheduler / Night:** none; these are synchronous mutation tools.
-- **Persisted state / invariants:** inventory lot removed, cash recomputed from ledger, `marketSalePaths.directSales` counters; summary invariants run on the next tick.
-- **Observation / alert:** `get_value_added_status` publishes `salePriceCentsPerKg` and `expectedRevenueCents` per finished lot; `valueAddedAlerts` names `sell_direct`; deadline notices name `sell_direct` (stage 7).
-- **Ledger / NAV:** register price is the sole price authority; for butter the realised price is below book value (F-06).
-- **Repeatability:** repeated sales consume distinct quantity from the chosen lot; no sale is idempotent by call id (the lot quantity is the governor). No runtime dispatch was performed.
+- **`sell_direct`**: reads `channel` + `crop='processed_butter'`; resolves a
+  `processed_butter` lot; `finishedPrice = 9,500`; computes `channelPrice` from the
+  register and the channel's engine-owned premium; runs `finishedGoodSaleGate`;
+  `settledLotPriceCents` resolves the payable; `sellSpotLot` posts cash/crop-sales and
+  removes the lot's quantity; direct channel labour and standing update follow.
+- **`sell_product`**: same register and gate; `sellFinishedGoodLot` picks a saleable
+  lot (there is no `lotId` selector — CL-06), refuses the gate, then calls
+  `sellSpotLot` with the register price as the authoritative reference.
+- **Caller price**: both outlets echo any `price`/`priceCents`/`priceCentsPerKg`/
+  `pricePerKg`/`unitPriceCents` in `ignoredArgs`; nothing reads them.
+- **Settlement / ledger**: revenue = `quantity × engine price`; the finished lot is
+  reduced or removed; `cash` debited and `crop_sales` credited inside `sellSpotLot`.
+- **Recovery**: a refusal through the gate leaves state untouched and returns the
+  block code (`EXPIRED_PRODUCT` / `WITHDRAWAL_ACTIVE` /
+  `TRACEABILITY_INCOMPLETE`).
+
+## Status
+
+- **Outcome: functional with caveats (source-verified)**.
+- Evidence class: `source-verified` only; runtime unprobed.
+- **Finding M-02**: expiry recovery hints disagree. `sell_direct` maps
+  `EXPIRED_PRODUCT` to `get_food_safety_status` (`market-channels.ts:922-925`),
+  the specialty contract and Night settlement map it to `process_value_added_batch`
+  (`markets-specialty.ts:1016`, `market-system.ts:1791`), and `sell_product` returns
+  no `enablingTool` at all (`markets.ts:256`). The only working recovery is
+  `dispose_expired_finished_good`.
+- **Finding M-04 (CL-06)**: `sell_product` has no lot selector; `sellFinishedGoodLot`
+  ignores a caller `lotId` and picks any saleable lot, then the first lot.
+- **Finding L-05**: `sell_product` maps `TRACEABILITY_INCOMPLETE` to
+  `RESIDUE_REJECTED` (`markets.ts:258-262`).
+- The sale price is **not** literally 9,500 in every channel: an engine-owned direct
+  channel premium and standing multiplier scale it (e.g. direct_csa 22% at standing
+  50 → 10,545¢/kg, less 45¢/kg channel labour). This is still engine-controlled and
+  caller-proof; it does not fix the negative margin (H-01).

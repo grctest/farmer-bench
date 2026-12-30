@@ -1,48 +1,60 @@
-# Nightly harness gate - agentic readiness audit
+# Prompt: The nightly-harness-gate farmer
 
-Audit of one narrow systems lens: **is the seeded nightly validity artifact actually reviewed, and can it block a release on regression?** Every documented guarantee was treated as suspect until a live caller and an observable effect were traced.
+Audit report for `prompts/extra-prompts/validity/11-nightly-harness-gate-farmer.md`, re-derived from the current tree on 2026-12-30.
 
-- Prompt: `prompts/extra-prompts/validity/11-nightly-harness-gate-farmer.md`
-- Repo: `farmer-bench` (read-only audit)
-- Evidence basis: **static only** - source, docs and caller chains were read; no test suite, benchmark, nightly sweep or season simulation was executed. Each finding cites a file/symbol pair with its live-caller chain, which the prompt accepts in place of a fixed-seed probe.
+Lens: **the seeded nightly validity artifact is actually reviewed and can block a release on regression.**
 
-## Design docs consulted (reading scope)
+## Verdict
 
-| Doc | Section used |
-| --- | --- |
-| `README.md` (root) | whole file |
-| `lat.md/validity.md` | `#Publication gates` (lines 9-11), `#Nightly harness` (13-17), `#Publication and validity` (71-77), `##Default and strict publication profiles` (91-95) |
-| `lat.md/validity-evidence.md` | `#Baselines` (7-13), `##Automated evidence assembly` (90-94) |
-| `lat.md/scripts-and-tooling.md` | line 63 (release workflow description) |
+**Not ready — the nightly gate is live and blocks on hard failures, but it is not a regression detector: there is no committed-baseline comparison, V11's `baselinePass` is self-declared on the release path, the 365-day horizon is never sampled, and the release runs the sweep twice with an observability gap on the blocked path.**
 
-`plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were not read.
+- `bun run scripts/validity-gates.ts --nightly --master-seed 1` really ran 20,000 examples and 20 driver samples (10 day-drivers × 2 seeds) in 12m43s and exited 0 with `blocked: false`, `reportHash: ff304cc9…`, `seedSetHash: 792c4e6b…`, `horizonsSampled: [1]`, `yearDriversIncluded: false`.
+- `RELEASE_COMMANDS` includes a real `nightly-gate` step (`--nightly --require-minimums --out dist/nightly-report.json`), and `runReleaseWorkflow` stops on its nonzero exit (`blockedBy: "nightly-gate"`). A below-minimum probe with `--require-minimums` returned `blocked: true` and exit 1.
+- `buildNightlyArtifact` is live (called by `scripts/validity-gates.ts:207`) and produces a `schemaVersion: 1` content-hashed artifact; `--check` rejects a mismatched artifact (probed, exit 1). But **no committed nightly baseline exists** (`dist/` is gitignored) and the release step never passes `--check`; the artifact is write-only across runs.
+- V11 (`evaluateNightly`) is emitted via the collection verifier and is required by the strict publication profile, but `collectVerifiedNightlyEvidence` sets `baselinePass` from the nightly report itself and `runCollection` does not pass its recomputed `--baseline committed` verdict into `createProductionVerifiers`.
+- The nightly gate only samples day-granularity drivers for 1 day (`includeYearDrivers` has zero live callers), so the 365-day scored season is not covered.
+- The release path executes the full nightly twice: inside `validity-gates --collect` (`collectHarnessEvidence: true`) and again in the dedicated `nightly-gate` step. If the embedded run blocks, the dedicated artifact is never written and `dist/release.json` is not written.
 
-## Report index
+## Evidence classes
 
-| Stage | Document | Focus |
-| --- | --- | --- |
-| 1 | [`01-orientation.md`](01-orientation.md) | What an agent can learn about the nightly gate and what blocks a release |
-| 2 | [`02-harness-invocation.md`](02-harness-invocation.md) | `validity-gates --nightly`: sample counts, seeds, horizons, drivers |
-| 3 | [`03-blocking-report.md`](03-blocking-report.md) | `blocked`, failure groups, exploit samples, seed-set hash, artifact JSON |
-| 4 | [`04-regression-probe.md`](04-regression-probe.md) | `--check`, `--require-minimums`, whether `blocked` flips and the script exits nonzero |
-| 5 | [`05-artifact-wrapping.md`](05-artifact-wrapping.md) | `buildNightlyArtifact`, `reportHash`, consumers of the artifact |
-| 6 | [`06-baseline-gate.md`](06-baseline-gate.md) | Baseline regression evidence and whether it feeds V11 via `evaluateValidityGates` |
-| 7 | [`07-release-wiring.md`](07-release-wiring.md) | `RELEASE_COMMANDS`, `runReleaseWorkflow`, `dist/release.json` |
-| 8 | [`08-evidence-and-settlement.md`](08-evidence-and-settlement.md) | Does a fixed-seed regression produce an observable release block? |
-| - | [`findings-and-fixes.md`](findings-and-fixes.md) | All 16 findings ranked by severity with exact fixes |
+| Class | Meaning |
+|---|---|
+| `source-verified` | Read in the current tree with a file/symbol and live-caller chain cited. |
+| `runtime-probed` | Executed here with Bun on a fixed seed/seeds through the real script or driver path; observed output quoted. |
+| `not-observed` | Explicitly not run, with the reason. |
 
-## Verdict in one paragraph
+No provider/model was invoked; no `src/`, test, catalog, config or `lat.md/` file was modified.
 
-The nightly harness itself is real: `runNightlyHarness` executes 20,000 randomized examples, two driver seeds across the ten day-granularity drivers (each run twice), exploit samples, the metamorphic suite and an engine end-to-end sample, and folds them into a structured `BlockingReport`; `buildNightlyArtifact` wraps it with a canonical `reportHash`. But the artifact is never compared with a committed baseline: `--check` exists and has no caller on the release path, no committed nightly artifact exists, `nightlyEvidenceFrom` drops the report and seed-set hashes before V11 sees them, and V11's `baselinePass` is computed from the very report it is supposed to judge. Worse, the release workflow cannot reach its own `nightly-gate` step: `validity-gates --collect` force-fails V11 and V13 because harness collection is off there, and the later `validity-publish` step cannot pass V10 without a board. On the current code the nightly gate is therefore advisory at best and unreachable in practice.
+## Fixed-seed probes executed (all seed 1)
 
-## Finding counts
+| Probe | Observed |
+|---|---|
+| `scripts/validity-gates.ts --nightly --master-seed 1` (full) | exit 0, 12m43s, `examples 20000`, `driverSamples 20`, `blocked false`, `reportHash ff304cc9…`, `seedSetHash 792c4e6b…`, `horizons [1]` |
+| `--nightly --master-seed 1 --examples 8 --driver-samples 1` | exit 0, `blocked false` (below-minimum accepted without flag) |
+| `--nightly --master-seed 1 --examples 4 --driver-samples 1 --require-minimums` | exit 1, `blocked true` |
+| `runNightlyHarness` 4/1 `requireMinimums` true vs omitted | `blocked true` vs `blocked false` |
+| `--nightly --examples 0 --driver-samples 0 --check /tmp/bogus.json` | exit 1, `artifactCheck.matched false` |
+| `buildNightlyArtifact` on original vs `blocked`-flipped report | `reportHash` differs (`436af6c7…` vs `b5caf051…`), `schemaVersion 1` |
+| `evaluateValidityGates` V11 matrix | pass on valid; fail on blocked/baselineFail/small/no-verifier/recompute-mismatch |
+| `bun run farmbench smoke --seed 1` | exit 0, 4 phases advanced, `stateHash e4f7b0d0…` |
+| `bun test tests/unit/scripts/security-release.test.ts -t "release workflow includes"` | 1 pass |
 
-| Severity | Count |
-| --- | --- |
-| Critical | 1 |
-| High | 3 |
-| Medium | 7 |
-| Low | 5 |
-| **Total** | **16** |
+## Report contents
 
-See [`findings-and-fixes.md`](findings-and-fixes.md) for ids, caller chains and fixes.
+- [verification.md](verification.md) — anchor/live-caller inventory and probe log
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and symbol-level fixes
+- [01-orientation.md](01-orientation.md)
+- [02-harness-invocation.md](02-harness-invocation.md)
+- [03-blocking-report.md](03-blocking-report.md)
+- [04-regression-probe.md](04-regression-probe.md)
+- [05-artifact-wrapping.md](05-artifact-wrapping.md)
+- [06-baseline-gate.md](06-baseline-gate.md)
+- [07-release-wiring.md](07-release-wiring.md)
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md)
+
+## Method notes
+
+- Full nightly defaults were used once on `--master-seed 1`; the smaller probes use the same master seed.
+- A model-driven 365-day season was not run (no provider authorization); the public CLI smoke `bun run farmbench smoke --seed 1` was run and passed (4 phases, exit 0).
+- The 365-day operator-baseline recompute and a full `release.ts` dry run were not executed (each is tens of minutes to hours in this environment); that is recorded as `not-observed` rather than guessed.
+- Prior report files were overwritten; no `prior/` or `probes/` folder existed in this directory.

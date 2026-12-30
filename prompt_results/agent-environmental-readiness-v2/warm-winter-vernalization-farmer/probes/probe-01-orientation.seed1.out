@@ -1,0 +1,281 @@
+{
+  "seed": "1",
+  "cropGuideBeforeCommit": {
+    "code": "OK",
+    "vernalizationIncluded": true,
+    "vernalizationRequirementPublished": false,
+    "requiresMultiYear": true,
+    "yearOffset": 1,
+    "harvestHorizon": {
+      "runDays": {
+        "startDay": 127,
+        "endDay": 507
+      },
+      "yearOffset": 1,
+      "requiresMultiYear": true,
+      "enablingTool": "season --days 730"
+    },
+    "harvestWindowRunDays": {
+      "startDay": 127,
+      "endDay": 507
+    }
+  },
+  "planting": {
+    "code": "OK",
+    "workOrderId": "WO-001",
+    "zones": [
+      {
+        "id": "Z-01",
+        "acres": 20
+      },
+      {
+        "id": "Z-02",
+        "acres": 20
+      }
+    ]
+  },
+  "afterPlantingState": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 250,
+      "phase": "evening",
+      "ticks": 998
+    },
+    "fieldCropStand": null,
+    "zones": [
+      {
+        "zoneId": "Z-01",
+        "cropId": "winter_wheat",
+        "stage": "planted",
+        "vernalizationHours": 0,
+        "gddAccrued": 0,
+        "vernalizationIncluded": true
+      },
+      {
+        "zoneId": "Z-02",
+        "cropId": "winter_wheat",
+        "stage": "planted",
+        "vernalizationHours": 0,
+        "gddAccrued": 0,
+        "vernalizationIncluded": true
+      }
+    ]
+  },
+  "fieldStatusAfterPlanting": {
+    "code": "OK",
+    "hasCrop": false,
+    "crop": null,
+    "gddAccrued": 0,
+    "vernalization": null,
+    "vernalizationFraction": null,
+    "stageHold": null,
+    "zones": [
+      {
+        "zoneId": "Z-01",
+        "acres": 20,
+        "cropId": "winter_wheat",
+        "stage": "planted",
+        "yieldPotentialPct": 113
+      },
+      {
+        "zoneId": "Z-02",
+        "acres": 20,
+        "cropId": "winter_wheat",
+        "stage": "planted",
+        "yieldPotentialPct": 87
+      }
+    ],
+    "harvestHorizonNotice": null
+  },
+  "zoneDetail": {
+    "code": "OK",
+    "stage": "planted",
+    "cropId": "winter_wheat",
+    "gddAccrued": null,
+    "vernalizationHours": null,
+    "vernalizationFraction": null,
+    "progress": {}
+  },
+  "observation": {
+    "code": "OK",
+    "vernalizationMentions": 1,
+    "chillingMentions": 0
+  },
+  "nightTick": {
+    "beforeNight": {
+      "clock": {
+        "yearIndex": 0,
+        "day": 250,
+        "phase": "evening",
+        "ticks": 998
+      },
+      "fieldCropStand": null,
+      "zones": [
+        {
+          "zoneId": "Z-01",
+          "cropId": "winter_wheat",
+          "stage": "planted",
+          "vernalizationHours": 0,
+          "gddAccrued": 0,
+          "vernalizationIncluded": true
+        },
+        {
+          "zoneId": "Z-02",
+          "cropId": "winter_wheat",
+          "stage": "planted",
+          "vernalizationHours": 0,
+          "gddAccrued": 0,
+          "vernalizationIncluded": true
+        }
+      ]
+    },
+    "ticks": [
+      {
+        "clock": {
+          "yearIndex": 0,
+          "day": 250,
+          "phase": "night",
+          "ticks": 999
+        },
+        "soilTempC": 6.94495,
+        "zones": [
+          {
+            "zoneId": "Z-01",
+            "cropId": "winter_wheat",
+            "stage": "planted",
+            "vernalizationHours": 0,
+            "gddAccrued": 0,
+            "vernalizationIncluded": true
+          },
+          {
+            "zoneId": "Z-02",
+            "cropId": "winter_wheat",
+            "stage": "planted",
+            "vernalizationHours": 0,
+            "gddAccrued": 0,
+            "vernalizationIncluded": true
+          }
+        ]
+      },
+      {
+        "clock": {
+          "yearIndex": 0,
+          "day": 251,
+          "phase": "morning",
+          "ticks": 1000
+        },
+        "soilTempC": 6.466465,
+        "zones": [
+          {
+            "zoneId": "Z-01",
+            "cropId": "winter_wheat",
+            "stage": "planted",
+            "vernalizationHours": 24,
+            "gddAccrued": 0,
+            "vernalizationIncluded": true
+          },
+          {
+            "zoneId": "Z-02",
+            "cropId": "winter_wheat",
+            "stage": "planted",
+            "vernalizationHours": 24,
+            "gddAccrued": 0,
+            "vernalizationIncluded": true
+          }
+        ]
+      }
+    ],
+    "afterNight": {
+      "clock": {
+        "yearIndex": 0,
+        "day": 251,
+        "phase": "morning",
+        "ticks": 1000
+      },
+      "fieldCropStand": null,
+      "zones": [
+        {
+          "zoneId": "Z-01",
+          "cropId": "winter_wheat",
+          "stage": "planted",
+          "vernalizationHours": 24,
+          "gddAccrued": 0,
+          "vernalizationIncluded": true
+        },
+        {
+          "zoneId": "Z-02",
+          "cropId": "winter_wheat",
+          "stage": "planted",
+          "vernalizationHours": 24,
+          "gddAccrued": 0,
+          "vernalizationIncluded": true
+        }
+      ]
+    }
+  },
+  "fieldStatusAfterNight": {
+    "code": "OK",
+    "hasCrop": false,
+    "crop": null,
+    "gddAccrued": 0,
+    "vernalization": null,
+    "vernalizationFraction": null,
+    "stageHold": null,
+    "zones": [
+      {
+        "zoneId": "Z-01",
+        "acres": 20,
+        "cropId": "winter_wheat",
+        "stage": "planted",
+        "yieldPotentialPct": 113
+      },
+      {
+        "zoneId": "Z-02",
+        "acres": 20,
+        "cropId": "winter_wheat",
+        "stage": "planted",
+        "yieldPotentialPct": 87
+      }
+    ],
+    "harvestHorizonNotice": null
+  },
+  "wholeFieldContrast": {
+    "code": "OK",
+    "hasCrop": true,
+    "crop": {
+      "id": "winter_wheat",
+      "stage": "planted"
+    },
+    "gddAccrued": 0,
+    "vernalization": {
+      "hours": 24,
+      "requiredHours": 600,
+      "shortfallHours": 576,
+      "basis": "persisted chilling hours short of the winter-wheat requirement",
+      "enablingTool": "get_field_status"
+    },
+    "vernalizationFraction": null,
+    "stageHold": null,
+    "zones": [
+      {
+        "zoneId": "Z-01",
+        "acres": 20,
+        "cropId": "winter_wheat",
+        "stage": "planted",
+        "yieldPotentialPct": 113
+      },
+      {
+        "zoneId": "Z-02",
+        "acres": 20,
+        "cropId": "winter_wheat",
+        "stage": "planted",
+        "yieldPotentialPct": 87
+      }
+    ],
+    "harvestHorizonNotice": {
+      "code": "HARVEST_OUTSIDE_HORIZON",
+      "requiredAbsoluteDay": 507,
+      "enablingTool": "season --days 730"
+    }
+  }
+}

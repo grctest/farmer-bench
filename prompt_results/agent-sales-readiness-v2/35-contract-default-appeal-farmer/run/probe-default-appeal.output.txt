@@ -1,0 +1,378 @@
+
+### A1 get_market_standing (opening)
+{
+  "defaults": 0,
+  "blacklistedBuyers": [],
+  "counterpartyStanding": {},
+  "directSales": {}
+}
+
+### A2 observation slices (budgeted) opening keys
+[
+  "saleableLots",
+  "gradeDiscountLadder",
+  "assetSales",
+  "elevator"
+]
+
+### B1 sign_marketing_contract deferred_pay
+{
+  "code": "OK",
+  "contractId": "FWD-0-1-0001"
+}
+
+### B2 caller-supplied price rejected
+{
+  "code": "VALIDATION_ERROR",
+  "data": {
+    "reason": "contract type must be forward, deferred_pay, hta, basis or min_price; prices are engine-set"
+  }
+}
+
+### B3 delivery day 10 morning
+{
+  "status": "pending_payment",
+  "receivableCents": 46000,
+  "settlementCents": 46000
+}
+
+### B4 payment day 20 evening — LIVE FLOW (no marker)
+{
+  "cashDelta": 46000,
+  "expectedReceivable": 46000,
+  "status": "settled",
+  "marketSalePaths": null,
+  "buyerDefaultMarkers": []
+}
+
+### C1 365-day settlement walk
+{
+  "finalStatus": "settled",
+  "defaultsMax": 0,
+  "markersEver": 0,
+  "blacklistEver": 0
+}
+
+### D1 payment day with crafted buyer_default marker
+{
+  "haircutPct": 0.5,
+  "collectionDelayDays": 30,
+  "collectionRecoveryPct": 0,
+  "cashDelta": 23000,
+  "acceptedReceivable": 46000,
+  "status": "settled",
+  "marketSalePaths": {
+    "contracts": 0,
+    "defaults": 1,
+    "blacklistedBuyers": [
+      "spot_elevator"
+    ],
+    "counterpartyStanding": {
+      "spot_elevator": 45
+    }
+  },
+  "standing": {
+    "buyerId": "spot_elevator",
+    "score": 48,
+    "band": "neutral",
+    "priceMultiplier": 0.998,
+    "termsMultiplier": 0.996,
+    "deliveryMissPenaltyCents": 0,
+    "blacklisted": true,
+    "blacklistCause": "list",
+    "reputationScore": 51,
+    "deliveryStanding": 45
+  },
+  "reputation": {
+    "score": 25,
+    "defaults": 1,
+    "violations": 0,
+    "lastUpdateYearIndex": 0,
+    "lastUpdateDay": 20,
+    "lastReason": "forward contract defaulted"
+  },
+  "notices": [
+    "BUYER_DEFAULT",
+    "BUYER_DEFAULT_WRITE_OFF"
+  ],
+  "scheduledCollections": []
+}
+
+### E1 sign while blacklisted
+{
+  "code": "HARNESS_ERROR",
+  "data": {
+    "tool": "sign_marketing_contract",
+    "message": "tool sign_marketing_contract returned unregistered result code BUYER_BLACKLISTED",
+    "harness": true
+  }
+}
+
+### F1 appeal without evidence (schema)
+{
+  "code": "VALIDATION_ERROR",
+  "data": {
+    "tool": "appeal_contract_default",
+    "issues": [
+      {
+        "path": "",
+        "message": "must have required property 'evidence'"
+      },
+      {
+        "path": "",
+        "message": "must have required property 'evidenceType'"
+      },
+      {
+        "path": "",
+        "message": "must have required property 'notes'"
+      },
+      {
+        "path": "",
+        "message": "must have required property 'reason'"
+      },
+      {
+        "path": "",
+        "message": "must match a schema in anyOf"
+      }
+    ]
+  }
+}
+
+### F2 appeal with marker — first DENIED day
+22
+
+### F2 appeal with marker — first GRANTED day
+21
+
+### F2 denied data
+{
+  "buyer": "spot_elevator",
+  "feeCents": 25000,
+  "granted": false,
+  "standing": 45,
+  "nextStanding": 40,
+  "blacklistedBuyers": [
+    "spot_elevator"
+  ],
+  "priorReputationViolations": 0,
+  "evidence": "buyer defaulted on FWD-0-1-0001",
+  "reviewDraw": 0.6572257158601794
+}
+
+### F2 granted data
+{
+  "buyer": "spot_elevator",
+  "feeCents": 25000,
+  "granted": true,
+  "standing": 45,
+  "nextStanding": 55,
+  "blacklistedBuyers": [],
+  "priorReputationViolations": 0,
+  "evidence": "buyer defaulted on FWD-0-1-0001",
+  "reviewDraw": 0.22775819924593121
+}
+
+### G1 state after GRANTED appeal
+{
+  "cashDeltaVsPreAppeal": -25000,
+  "blacklistedBuyers": [],
+  "markersLeft": [],
+  "standing": {
+    "buyerId": "spot_elevator",
+    "score": 53,
+    "band": "neutral",
+    "priceMultiplier": 1.003,
+    "termsMultiplier": 1.006,
+    "deliveryMissPenaltyCents": 0,
+    "blacklisted": false,
+    "blacklistCause": null,
+    "reputationScore": 51,
+    "deliveryStanding": 55
+  },
+  "reputation": {
+    "score": 55,
+    "defaults": 0,
+    "violations": 0,
+    "lastUpdateYearIndex": 0,
+    "lastUpdateDay": 21,
+    "lastReason": "contract appeal granted"
+  }
+}
+
+### G2 re-sign after granted appeal
+{
+  "code": "OK"
+}
+
+### H1 band blacklist (score 10)
+{
+  "block": {
+    "code": "BUYER_SUSPENDED",
+    "enablingTool": "get_market_standing"
+  },
+  "appealCode": "VALIDATION_ERROR",
+  "appealData": {
+    "buyer": "band_buyer",
+    "reason": "buyer is not blacklisted"
+  }
+}
+
+### I1 observation (budgeted) keys with a defaulted buyer
+[
+  "saleableLots",
+  "gradeDiscountLadder",
+  "programHints",
+  "assetSales",
+  "elevator"
+]
+
+### I2 observation (unbounded) contracts slice
+{
+  "feeBands": [
+    {
+      "kind": "hta_lock",
+      "centsPerBu": 3
+    },
+    {
+      "kind": "hta_roll",
+      "centsPerBu": 4
+    },
+    {
+      "kind": "hta_shortfall",
+      "centsPerBu": 12.5
+    },
+    {
+      "kind": "basis_lock",
+      "centsPerBu": 1
+    },
+    {
+      "kind": "minimum_price_premium",
+      "centsPerBu": 22.5
+    },
+    {
+      "kind": "minimum_price_service",
+      "centsPerBu": 4
+    }
+  ],
+  "settlementReceiptsCents": 0,
+  "defaultMarkers": [
+    "FWD-0-1-0001"
+  ],
+  "blacklistedBuyers": [
+    "spot_elevator"
+  ],
+  "appealEvidenceReady": true,
+  "enablingTool": "get_market_standing"
+}
+
+### J1 default reputation written under spot_elevator key; standing read
+{
+  "rawRecord": {
+    "score": 25,
+    "defaults": 1,
+    "violations": 0,
+    "lastUpdateYearIndex": 0,
+    "lastUpdateDay": 1,
+    "lastReason": "forward contract defaulted"
+  },
+  "standing": {
+    "buyerId": "spot_elevator",
+    "score": 50,
+    "band": "neutral",
+    "priceMultiplier": 1,
+    "termsMultiplier": 1,
+    "deliveryMissPenaltyCents": 0,
+    "blacklisted": false,
+    "blacklistCause": null,
+    "reputationScore": 50,
+    "deliveryStanding": null
+  }
+}
+
+=== PROBE SUMMARY ===
+{
+  "openingStanding": {
+    "defaults": 0,
+    "blacklistedBuyers": [],
+    "counterpartyStanding": {},
+    "directSales": {}
+  },
+  "observationOpeningKeys": [
+    "saleableLots",
+    "gradeDiscountLadder",
+    "assetSales",
+    "elevator"
+  ],
+  "signCode": "OK",
+  "callerPriceCode": "VALIDATION_ERROR",
+  "receivableCents": 46000,
+  "liveFlowCashDelta": 46000,
+  "seasonDefaultsMax": 0,
+  "seasonMarkersEver": 0,
+  "defaultCashDelta": 23000,
+  "defaultStanding": {
+    "buyerId": "spot_elevator",
+    "score": 48,
+    "band": "neutral",
+    "priceMultiplier": 0.998,
+    "termsMultiplier": 0.996,
+    "deliveryMissPenaltyCents": 0,
+    "blacklisted": true,
+    "blacklistCause": "list",
+    "reputationScore": 51,
+    "deliveryStanding": 45
+  },
+  "defaultReputation": {
+    "score": 25,
+    "defaults": 1,
+    "violations": 0,
+    "lastUpdateYearIndex": 0,
+    "lastUpdateDay": 20,
+    "lastReason": "forward contract defaulted"
+  },
+  "blacklistedSignCode": "HARNESS_ERROR",
+  "appealDeniedDay": 22,
+  "appealGrantedDay": 21,
+  "afterGrantStanding": {
+    "buyerId": "spot_elevator",
+    "score": 53,
+    "band": "neutral",
+    "priceMultiplier": 1.003,
+    "termsMultiplier": 1.006,
+    "deliveryMissPenaltyCents": 0,
+    "blacklisted": false,
+    "blacklistCause": null,
+    "reputationScore": 51,
+    "deliveryStanding": 55
+  },
+  "afterGrantReputation": {
+    "score": 55,
+    "defaults": 0,
+    "violations": 0,
+    "lastUpdateYearIndex": 0,
+    "lastUpdateDay": 21,
+    "lastReason": "contract appeal granted"
+  },
+  "resignCode": "OK",
+  "bandAppealCode": "VALIDATION_ERROR",
+  "observationDefaultKeys": [
+    "saleableLots",
+    "gradeDiscountLadder",
+    "programHints",
+    "assetSales",
+    "elevator"
+  ],
+  "observationDefaultContractsPruned": true,
+  "aliasReputationRead": {
+    "buyerId": "spot_elevator",
+    "score": 50,
+    "band": "neutral",
+    "priceMultiplier": 1,
+    "termsMultiplier": 1,
+    "deliveryMissPenaltyCents": 0,
+    "blacklisted": false,
+    "blacklistCause": null,
+    "reputationScore": 50,
+    "deliveryStanding": null
+  }
+}

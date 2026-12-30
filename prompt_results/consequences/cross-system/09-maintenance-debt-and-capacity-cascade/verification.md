@@ -1,63 +1,129 @@
-# Verification - maintenance debt and capacity cascade
+# Verification
 
-## Evidence base read
+Source-first verification of `prompts/consequences/cross-system/09-maintenance-debt-and-capacity-cascade.md` against the current tree at commit `412ab859d65ce51726a7d079937577f6f7ede4d6` (2026-12-28).
 
-- `lat.md/` top-level non-test docs, with the implementation map taken from `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `machinery-labor.md`, `finance.md`, `finance-night.md`, `scheduler.md`, `scoring.md`, `invariants.md`, `state-model.md` and `persistence.md`.
-- Root `README.md` and `CHANGELOG.md`.
-- Source (read in full or at the cited symbols): `src/farmbench/engine/machinery.ts`, `machinery-system.ts`, `shop.ts`, `scheduler/capacity.ts`, `scheduler/index.ts`, `scheduler/work-orders.ts`, `scheduler/carry-over.ts`, `scheduler/machine-capability.ts`, `finance-upkeep.ts`, `upkeep.ts`, `finance-system.ts`, `finance/obligations-night.ts`, `ledger.ts`, `scoring.ts`, `effects.ts`, `observe.ts`, `observe-alerts.ts`, `observe-views.ts`, `lender.ts`, `facade.ts`, `persistence/snapshot-storage.ts`, `tools/registry.ts`, `tools/registry/machinery.ts`, `tools/registry/machinery-repair.ts`, `tools/registry/machinery-logistics.ts`, `tools/registry/machinery-auction.ts`, `tools/registry/shop.ts`, `tools/registry/finance.ts`, `tools/registry/finance-credit.ts`, `tools/registry/scheduler.ts`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, `engine/systems.ts`, `engine/clock.ts`, `engine/scenario.ts`, `catalog/data/equipment.json`.
+## What was and was not run
 
-## Authorized probe evidence
+- Read: every non-test Markdown file directly under `lat.md/` (including `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `machinery-labor.md`, `scheduler.md`, `finance.md`, `finance-night.md`, `scoring.md`, `state-model.md`, `persistence.md`, `simulation.md`, `invariants.md`, `engine-support.md`), root `README.md`, `CHANGELOG.md`, and the relevant current source files listed below.
+- Ran: no tests, no lint, no typecheck, no `lat check`, no full checks, no live providers.
+- Runtime probes: **not performed**. No fixed-seed public-dispatcher probe was authorized for this prompt, so no `runtime-probed` claim exists.
+- Prior `prompt_results/` reports were consulted as historical leads only.
 
-**None.** No minimal fixed-seed public-dispatcher probe was authorized for this audit. No probe was run, and no call transcript or hash is recorded here. Every claim below is source-derived or committed-artifact.
+## Exact source anchors verified
 
-## Explicitly not run
+| Anchor | File present | Symbol present | Exported | Live caller |
+|---|---|---|---|---|
+| `src/farmbench/engine/machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS` | yes | yes | yes | `machineHoursUntilService`, `runScheduledMaintenance` |
+| `src/farmbench/engine/machinery.ts#machineHoursUntilService` | yes | yes | yes | `machinery-system`, `shop`, registry |
+| `src/farmbench/engine/machinery.ts#applyMachineWear` | yes | yes | yes | `createMachinerySystem` |
+| `src/farmbench/engine/machinery.ts#breakdownHazard` | yes | yes | yes | `createMachinerySystem` |
+| `src/farmbench/engine/machinery.ts#rollBreakdown` | yes | yes | yes | `createMachinerySystem` |
+| `src/farmbench/engine/machinery.ts#repairMachine` | yes | yes | yes | `repair_machine`, `completeRepairJob`, `runScheduledMaintenance` |
+| `src/farmbench/engine/machinery.ts#GROUNDED_CONDITION` | yes | yes | yes | `machineGrounded`, `machineWorkRateFactor` |
+| `src/farmbench/engine/machinery.ts#machineGrounded` | yes | yes | yes | `machine-system`, `capacity`, `observe-views`, `machine-capability` |
+| `src/farmbench/engine/machinery.ts#machineWorkRateFactor` | yes | yes | yes | `observe-views` |
+| `src/farmbench/engine/machinery.ts#MACHINE_SERVICE_DISTANCE_KM` | yes | yes | yes | `machineServiceOverdue`, registry, shop |
+| `src/farmbench/engine/machinery.ts#machineServiceOverdue` | yes | yes | yes | `runScheduledMaintenance`, `schedule_maintenance` |
+| `src/farmbench/engine/machinery.ts#implementFoulingPct` | yes | yes | yes | `createMachinerySystem` |
+| `src/farmbench/engine/machinery.ts#foulingWearUpliftPct` | yes | yes | yes | `createMachinerySystem` |
+| `src/farmbench/engine/machinery.ts#repairPartsDelayDays` | yes | yes | yes | `repairDowntimeDays` |
+| `src/farmbench/engine/machinery.ts#repairDowntimeDays` | yes | yes | yes | `machineRepairQuote`, `openRepairJob` |
+| `src/farmbench/engine/machinery.ts#repairQuoteCents` | yes | yes | yes | `dealerRepairQuoteCents`, `repair_machine`, `openRepairJob` |
+| `src/farmbench/engine/machinery.ts#dealerRepairQuoteCents` | yes | yes | yes | `machineRepairQuote`, `machineMaintenanceCostCents`, `emergency-response`, `quote` |
+| `src/farmbench/engine/machinery.ts#repairValueGainCents` | yes | yes | yes | `machineRepairQuote`, `repair_machine` |
+| `src/farmbench/engine/machinery.ts#repairNetNavCents` | yes | yes | yes | `machineRepairQuote`, `repair_machine` |
+| `src/farmbench/engine/machinery.ts#machineRepairQuote` | yes | yes | yes | `repair_machine`, `createMachinerySystem` |
+| `src/farmbench/engine/machinery.ts#pausedWorkOrderIdsForMachine` | yes | yes | yes | `repair_machine` |
+| `src/farmbench/engine/machinery.ts#FUEL_TANK_RESERVE_L` | yes | yes | yes | `fuelBurnAgainstReserve`, `lowFuelReserveObservation`, `applyFuelReserveNotices` |
+| `src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve` | yes | yes | yes | `createMachinerySystem` |
+| `src/farmbench/engine/machinery.ts#coldStartFailureRisk` | yes | yes | yes | `createMachinerySystem`, `applyMachineColdExposure` |
+| `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` | yes | yes | yes | `applyMachineColdExposure` |
+| `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` | yes | yes | yes | `sell_machine`, `get_machinery_status` |
+| `src/farmbench/engine/machinery.ts#auctionSettlement` | yes | yes | yes | `sell_machine`, auction tools, dryer |
+| `src/farmbench/engine/machinery-system.ts#createMachinerySystem` | yes | yes | yes | `createStandardSystems` |
+| `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | yes | yes | no | internal to `createMachinerySystem` (F10) |
+| `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` | yes | yes | no | internal to `createMachinerySystem` (F10) |
+| `src/farmbench/engine/machinery-system.ts#completeReadyRepairs` | yes | yes | no | internal to `createMachinerySystem` |
+| `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` | yes | yes | no | internal to `createMachinerySystem` |
+| `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` | yes | yes | no | internal to `createMachinerySystem` |
+| `src/farmbench/engine/shop.ts#orderParts` | yes | yes | yes | `manage_shop action=order` |
+| `src/farmbench/engine/shop.ts#openRepairJob` | yes | yes | yes | `manage_shop action=open` |
+| `src/farmbench/engine/shop.ts#completeRepairJob` | yes | yes | yes | `manage_shop action=complete` |
+| `src/farmbench/engine/shop.ts#maintenanceDue` | yes | yes | yes | `manage_shop action=due` |
+| `src/farmbench/engine/scheduler/capacity.ts#DEFAULT_CAPACITY_RESOURCES` | yes | yes | yes | fallback in `capacityResourcesForState` |
+| `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` | yes | yes | yes | `runScheduler`, `createSchedulerSystem`, `capacityTruthView` |
+| `src/farmbench/engine/scheduler/capacity.ts#availableSlotsFor` | yes | yes | yes | `runScheduler`, `governingConstraintForWorkOrder` |
+| `src/farmbench/engine/scheduler/capacity.ts#phaseCapacity` | yes | yes | yes | `createSchedulerSystem`, `capacityTruthView` |
+| `src/farmbench/engine/scheduler/capacity.ts#fatigueCapacityMultiplier` | yes | yes | yes | `capacityResourcesForState` |
+| `src/farmbench/engine/scheduler/capacity.ts#truckDoubleBookingRefusal` | yes | yes | yes | `machineCapabilityVerdict` |
+| `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` | yes | yes | yes | `createStandardSystems` |
+| `src/farmbench/engine/scheduler/index.ts#runScheduler` | yes | yes | yes | `createSchedulerSystem` |
+| `src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder` | yes | yes | yes | `runScheduler` |
+| `src/farmbench/engine/scheduler/work-orders.ts#completeWorkOrder` | yes | yes | yes | `advanceWorkOrder` |
+| `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` | yes | yes | yes | `runScheduler` resume, scheduler tools |
+| `src/farmbench/engine/scheduler/carry-over.ts#cancelParityKindForOrder` | yes | yes | yes | `autoResumeDecision` |
+| `src/farmbench/engine/scheduler/carry-over.ts#isPastAutoCancelThreshold` | yes | yes | yes | night carry-over, `autoResumeDecision`, `automation` |
+| `src/farmbench/engine/finance-upkeep.ts#applyUpkeepDeferredAccrual` | yes | yes | yes | `obligations-night.ts#upkeepReserveNight` |
+| `src/farmbench/engine/finance-upkeep.ts#UPKEEP_DEFERRED_ACCRUAL_WEEKS_PER_YEAR_CAP` | yes | yes | yes | `upkeepDeferredAccrualAnnualCapCents` |
+| `src/farmbench/engine/finance-upkeep.ts#upkeepDeferredAccrualAnnualCapCents` | yes | yes | yes | `applyUpkeepDeferredAccrual`, `observe.ts` |
+| `src/farmbench/engine/upkeep.ts#postUpkeepTimeWeightedAccrual` | yes | yes | yes | `obligations-night.ts#upkeepReserveNight` |
+| `src/farmbench/engine/finance.ts#customWorkCompletionKey` | yes | yes | yes | `recordCustomWorkSale`, `finance` tool |
+| `src/farmbench/engine/finance.ts#isCustomWorkSettled` | yes | yes | yes | `recordCustomWorkSale`, `finance` tool |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | many |
+| `src/farmbench/engine/ledger.ts#postOnceKeyedLedgerEntry` | yes | yes | yes | `repair_machine`, others |
+| `src/farmbench/engine/ledger.ts#repairLedgerOnceKey` | yes | yes | yes | `repair_machine` |
+| `src/farmbench/engine/ledger.ts#assertLedgerBalanced` | yes | yes | yes | invariant gate |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | scoring/reporting |
+| `src/farmbench/engine/scoring.ts#forcedLiquidationNav` | yes | yes | yes | `scoreFarmRun`, terminal settlement |
+| `src/farmbench/engine/lender.ts#lienSaleGuard` | yes | yes | yes | `sell_machine`, auction, markets, structures |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | provider loop |
+| `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | yes | yes | yes | observe-views, foundation |
+| `src/farmbench/engine/facade.ts#stateHash` | yes | yes | yes | snapshot write / manifests |
+| `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` | yes | yes | yes | snapshot commit |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes | yes | dispatcher |
+| `src/farmbench/runner/tool-validation.ts#CALLER_ATTESTATION_ARG_KEYS` | yes | yes | yes | `callerAttestationIgnoredArgs` |
+| `src/farmbench/runner/tool-validation.ts#callerAttestationIgnoredArgs` | yes | yes | yes | tool validation |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | yes | runner |
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes | yes | registry |
+| `src/farmbench/tools/registry.ts#providerVisibleTools` | yes | yes | yes | `installRegisteredToolNames`, schemas |
+| `src/farmbench/tools/registry.ts#availableToolsForState` | yes | yes | yes | runner |
+| `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` | yes | yes | yes | `machineryToolEntries` |
+| `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | yes | yes | yes | `TOOL_REGISTRY` |
+| `src/farmbench/tools/registry/shop.ts#shopToolEntries` | yes | yes | yes | `TOOL_REGISTRY` |
 
-No tests, no lint, no typecheck, no `lat check`, no full checks, no live model provider, no runtime simulation, and no snapshot/replay execution. The repository was not modified outside this result folder.
+## `lat.md` documentation read
 
-## Source-derived checks
+Read in full: `agent-memory.md`, `api-barrels.md`, `architecture.md`, `catalog-domains.md`, `catalog-loaders.md`, `catalog.md`, `cli-and-operations.md`, `cli-commands.md`, `community-welfare.md`, `compliance-trade.md`, `core-primitives.md`, `crop-operations.md`, `crops.md`, `design-decisions.md`, `engine-support.md`, `enterprise-economics.md`, `environmental-systems.md`, `error-model.md`, `events-markets.md`, `finance-night.md`, `finance.md`, `flowers.md`, `glossary.md`, `information-programs.md`, `invariants.md`, `land-water.md`, `lat.md`, `livestock-systems.md`, `livestock.md`, `machinery-labor.md`, `marketing-channels.md`, `nutrient-herd-detail.md`, `operator-dashboard.md`, `persistence-formats.md`, `persistence.md`, `precision-agronomy.md`, `provenance-integrity.md`, `providers.md`, `public-api.md`, `runner-internals.md`, `runner-scripts.md`, `scheduler.md`, `scoring.md`, `scripts-and-tooling.md`, `season-workflows.md`, `simulation.md`, `spatial-internals.md`, `spatial-realism.md`, `state-model.md`, `state-seams.md`, `testing.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `validity-evidence.md`, `validity.md`, `weather.md`, `web-client.md`; plus root `README.md` and `CHANGELOG.md`.
 
-| # | Check | Method | Result |
-|---|---|---|---|
-| V-01 | Every in-scope tool is registered and provider-visible | `TOOL_REGISTRY` assembly in `tools/registry.ts:133-213`, `:844-905`, `#providerVisibleTools` `:968-970` | PASS - `repair_machine`, `schedule_maintenance`, `manage_shop`, `defer_upkeep`, `complete_upkeep`, `get_upkeep`, `lay_up_machine`, `unlay_machine`, `draw_machine_from_layup`, `calibrate_equipment`, `refuel`, `sell_machine`, the auction trio and the scheduler tools are all present |
-| V-02 | No in-scope handler is gated by an unavailable predicate | No `available`/`prerequisite` on the machinery, shop, finance or scheduler entries; only `hire_contractor` is externally gated | PASS |
-| V-03 | Wear per pass is bounded | `Math.min(5, ...)` at `machinery.ts:276-279` | PASS |
-| V-04 | Breakdown probability is bounded | 0.25 standalone (`machinery.ts:310`), 0.6 after uplift (`:328`, `:332`) | PASS |
-| V-05 | Header breakage is bounded | `Math.min(0.25, ...)` at `machinery.ts:368` | PASS |
-| V-06 | Condition writes are clamped | `withRecomputedResale` clamps 0..100 (`machinery.ts:566`) | PASS |
-| V-07 | Fuel cannot draw below the 5 L reserve | `fuelBurnAgainstReserve` (`machinery.ts:1493-1513`) | PASS |
-| V-08 | Cold exposure is bounded | 6 nights/year (`machinery.ts:1609`), <= 8 points (`:1627-1631`), decay (`machinery-system.ts:2645-2648`) | PASS |
-| V-09 | Shop jobs and parts are bounded | 12 jobs / 12 lines (`shop.ts:34-38`), oldest completed dropped (`:107-119`) | PASS |
-| V-10 | Repair cash is once-keyed | `hasLedgerOnceKey` before write (`machinery-repair.ts:328`), `postOnceKeyedLedgerEntry` (`:415-441`), `repairLedgerOnceKey` (`ledger.ts:301-306`) | PASS |
-| V-11 | Fire cash loss is once-keyed | `machine-fire-loss:<fireEventId>` (`machinery-system.ts:1777-1789`) | PASS |
-| V-12 | Auction failed-sale fee is once per listing | `relistCostCents` stamp (`machinery-auction.ts:234-290`) | PASS |
-| V-13 | Flat upkeep accrual is capped and marked | `finance-upkeep.ts:81-105`, cap 53 weeks (`:28`) | PASS |
-| V-14 | Time-weighted upkeep leg has no marker or cap | `upkeep.ts:375-433` - no `funds` read, no `onceKey`, no clamp | **FAIL** (F-09-04) |
-| V-15 | Time-weighted yearly arithmetic | `sum_{d=1..365} D*(ceil(d/7)-1)*100/7 = 9282*100/7*D = 132,600*D` cents; flat cap `= 5,300*D` cents | **FAIL** - 25.02x the cap (F-09-04) |
-| V-16 | Upkeep deferral age survives the year boundary | `max(0, clock.day - deferredFromDay)` with day-of-year only (`upkeep.ts:354-369`) | **FAIL** - resets (F-09-09) |
-| V-17 | Debt haircuts any valuation | `assetDebtHaircutPct` callers outside its definition/public re-exports: none | **FAIL** (F-09-06) |
-| V-18 | Observation upkeep summary reads real fields | `V6UpkeepRow` cast at `observe.ts:231-242` versus `UpkeepItem` at `upkeep.ts:133-145` | **FAIL** - always 0 (F-09-07) |
-| V-19 | Capacity slot count equals the bindable fleet | `capacity.ts:372-398` does not exclude `machineServiceOverdue` or lease-expired; `machine-capability.ts:154-256` refuses both | **FAIL** (F-09-08) |
-| V-20 | `completeRepairJob` preserves a newer downtime owner | `shop.ts:442-457` writes `outOfService:false, readyTick:0` unconditionally | **FAIL** (F-09-05) |
-| V-21 | Replacement cover is bookable | `bookCustomHireReplacement` callers in `src/farmbench`: none | **FAIL** - helper-only (F-09-15) |
-| V-22 | Night lay-up respects cash | `machinery-system.ts:2495-2512` has no cash check; `machinery-logistics.ts:1611` does | **FAIL** (F-09-10) |
-| V-23 | `defer_upkeep` debt is state-derived | `finance.ts:923-978` accepts caller `debtPoints`/`hours`/`materialsCostCents` | **FAIL** (F-09-11) |
-| V-24 | Tank fuel is expensed once | `fuel_expense`/`inventory` at refuel (`machinery-logistics.ts:1079-1098`) plus `fuel`/`inventory` at burn (`scheduler/index.ts:2146-2203`) | **FAIL** (F-09-12) |
-| V-25 | Cold exposure uses overnight temperature | `(tMinC+tMaxC)/2` (`machinery-system.ts:2586`) | **FAIL** (F-09-13) |
-| V-26 | Lay-up year authority is single | `machineLaidUpForYear` (`machinery.ts:733-738`) vs `layUpProtectionActive` (`machinery-system.ts:2389-2399`) | **FAIL** (F-09-14) |
-| V-27 | Repair completion re-validates resume gates | `completeReadyRepairs` (`machinery-system.ts:1049-1122`) does not call `autoResumeDecision` | **FAIL** (F-09-16) |
-| V-28 | Resume observed weather matches dispatch | `observedConditionsForOrder` uses `dailyWeather(seed, day)` (`scheduler/index.ts:543-565`); dispatch uses `weatherForRunDay` | **FAIL** (F-09-17) |
-| V-29 | No machinery reset at the year boundary | `clock.ts:99-131` only increments `yearIndex`; no machinery/shop/upkeep/lien reset found | PASS |
-| V-30 | Snapshot replay does not duplicate rows | `writeSnapshotImpl` reuses `(run_id, tick, state_hash)` (`snapshot-storage.ts:74-82`) | PASS |
-| V-31 | Ledger invariants reject unbalanced or duplicate once-key postings | `assertLedgerBalanced` (`ledger.ts:438-479`) | PASS |
+Documented claims that current source contradicts or narrows (all handled as findings):
+
+1. `lat.md` / `finance-night.md` describe a flat, bounded upkeep accrual; `postUpkeepTimeWeightedAccrual` adds an uncapped, unkeyed second posting every Night (F1).
+2. `lat.md/media` describe deferred upkeep debt lowering asset value (`assetDebtHaircutPct`); only `observe.ts` publishes it — no NAV/resale consumer (F7).
+3. `lat.md/` describes the shop as quoting from the resale basis; `openRepairJob` quotes on `fullConditionValueCents` while `repair_machine` quotes on `realisticResaleValueCents` (F8).
+4. `lat.md` describes a parts-delay repair path; the shop `open` refuses missing parts, so the only live delay is the dealer repair path (F6).
+5. The prompt asks for a `realism_v1`-gated upkeep observer; current source does not inspect `runConfig`/ruleset in `upkeepReserveNight` or `applyUpkeepDeferredAccrual`.
 
 ## Replay and year-boundary assertions (source-derived)
 
-- **Replay from snapshot:** all systems are deterministic functions of `FarmState` plus seeded streams (`systemSeed`), and `stateHash` is a canonical hash of the whole state (`facade.ts:443-445`). Replaying a recorded tick from its snapshot reproduces the same postings, including once-keyed repairs.
-- **Repeated Night over an already-posted state:** the flat upkeep leg is skipped by `upkeep_accrual_tick:<year>:<day>:<phase>`, but the time-weighted leg recomputes the same increment from unchanged items and posts again. This is the only in-scope posting that is not replay-safe.
-- **Day 365 -> year 1 rollover:** condition, engine hours, odometer, service clocks, `readyTick`, shop jobs, parts, liens, machine auctions, upkeep rows and debt points are preserved; `layUpYearIndex`/`coldExposureCount`/accrual markers re-base by year comparison; the time-weighted upkeep age resets incorrectly.
+| Assertion | Source basis | Status |
+|---|---|---|
+| Repair cash posts once per `(machineId, jobId)` | `repairLedgerOnceKey` + `hasLedgerOnceKey` + `REPAIR_ALREADY_PENDING` | holds |
+| Shop `complete` twice is refused | `ALREADY_CONTAINED` guard in `completeRepairJob` | holds |
+| Flat accrual once per `(year, day, phase)` | `upkeepDeferredAccrualTickKey` marker in `programsState.funds` | holds |
+| Flat accrual cumulative bounded by `53 × weekly` | `upkeepDeferredAccrualAnnualCapCents`; cap key is a non-shrinking high-water mark | holds at a constant load; the cap scales with the caller's debt points (F2) |
+| Time-weighted accrual posts once per tick | none — no marker, no once-key | **fails (F1)** |
+| Year-boundary debt clock persists | `deferredFromDay` has no year index; `max(0, day - fromDay)` resets | **fails (F3)** |
+| Snapshot write dedupes identical `(run_id, tick, state_hash)` | `writeSnapshotImpl` SELECT before INSERT; row hashes re-verified on read | holds |
+| State hash covers changed machinery/ledger | `stateHash = canonicalHash(state)`; `canonicalStringify` is key-order independent | holds |
+| Year rollover does not reset condition/hours/odometer/repair jobs/capacity loss | machine fields and `readyTick` persist; `capacityResourcesForState` recomputes from state; `machineLaidUpForYear` is year-specific | holds |
+| `computeNav`, `autoResumeDecision`, `assertStateInvariants` read the same persisted state after rollover | all pure readers of `FarmState` | holds |
 
-## Non-re-probed statements
+## Authorized probe evidence
 
-- No runtime was re-probed. The exact breakdown draws, fuel/cash trajectories, NAV figures and second-season outcomes stated anywhere in this folder are **source-derived projections**, not observed results.
-- The opening-fleet sum quoted in `lat.md/scoring.md:23` is a committed-artifact figure and was not re-derived at runtime.
-- Prior reports in this folder are historical and were not treated as current truth.
+None. The prompt authorizes a "minimal fixed-seed public-dispatcher probe" only if explicitly authorized; this run was not authorized, so no probe was executed and no probe hashes are recorded. Everything above is source-derived.
+
+## Explicit non-re-probed statement
+
+- Runtime behaviour (exact hashes, tick closure, capacity slot counts at a specific seed, 365/730-day terminal states) was **not** re-probed.
+- No test, lint, typecheck, `lat check`, full check or live provider was run.
+- Committed tests referenced (e.g. `tests/unit/upkeep-accrual-cap.test.ts`, `tests/unit/engine/upkeep.test.ts`) are cited as committed-artifact context only; they were not re-executed.

@@ -1,43 +1,69 @@
-# Gate 1 — Triggerable and reachable (corn)
+# Gate 1 — Triggerable and reachable
 
-Run identity: seed `1`, ruleset `standard`, canonical opening, observability `full`,
-livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance
-`pragmatist`, 365-day horizon (730 for year-boundary). No runtime probe was authorized.
+Re-verified 2026-12-29 against current source (unchanged since the 2026-12-28 prior audit).
 
-**Gate verdict: PASS (source-verified).** Every corn failure class in the prompt scope is
-reachable through a registered public tool, a work order the scheduler dispatches, or a
-Night system that runs without agent input. Helpers with no caller were not counted.
+Verdict: **Partially functional.** Every public omission and exposure named by
+the prompt is reachable through a registered tool and a live scheduler/Night
+caller. Two gaps remain: the default zoned planting path does not apply the
+calibrated late-planting curve/coverage void (F2), and unharvested corn never
+gets a carryover marker (F1).
+
+Run identity for every row below: seed `1`, ruleset `standard`, canonical
+`standard` opening (`F-001`, 40 ac, two zones), observability `full`, livestock
+detail `herd`, perturbation `baseline`, difficulty `standard`, stance
+`pragmatist`, horizon 365 days (730 for rollover). Evidence class is
+`source-verified` unless marked otherwise.
 
 ## Trace tuple
 
-| Element | Corn evidence |
+| Field | Public path, registration and live chain |
 |---|---|
-| Public tool/action and schema | `plant_field` (field_work order 11), `harvest_field` (18–19), `spray_field`/`fertilise_field` (15–16.5), `irrigate_field`, `activate_work_order`/`pause_work_order`/`resume_work_order`/`cancel_work_order`, `store_grain`, `manage_storage` (`prep_bin`, `dry`, `dry_batch`, `aerate`, `bait`, `move`, `enter_bin`, `assign_bin_observer`), `scout_field`, `get_field_status`, `get_replant_advice`, `get_storage_status`, `sell_spot`, `settle_elevator`, `haul_load`, `schedule_delivery`, `sign_marketing_contract`, `price_hta`, `manage_work_windows`, `donate`. Schemas are generated from handler reads (`src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`). |
-| Registration and availability predicate | `TOOL_REGISTRY` assembled from per-domain entries; `availableToolsForState` filters by phase and domain. Field work is available in `M/A/E` (night has zero agent rounds, `src/farmbench/engine/clock.ts#PHASE_WINDOWS`). Corn needs no enterprise domain beyond `farm`. Harvest requires a mature stand, trafficable field and a capable machine/operator (`src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder`, line 233). |
-| Handler | `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` (line 661); `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder`; `src/farmbench/tools/registry/storage.ts` storage actions. |
-| Engine mutation | Planting: `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` (line 784) creates the `CropStand`. Harvest: `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` (line 589). Storage: shrink/grade/wet-clock writers in `src/farmbench/engine/market-system.ts` (Night) and `src/farmbench/tools/registry/storage.ts`. |
-| Scheduler/Night caller | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` dispatches work orders; `createMarketSystem` runs wet-holding, shrink, heating, co-storage stamps; `createAgronomySystem` runs stand growth and kill gates; `advanceInfrastructureNight` (from `automation.ts#runNightAutomations`) runs storage pests. |
-| Persisted state | `field.cropStand` (stage, `gddAccrued`, `cumulativeQuality`, `qualityHistory`, `shatterPct`, `infectionPressure`, `replantRecommended`), field soil (`weedSeedbank`, compaction, nutrients), `fieldHistory`, inventory lots (moisture, grade, `wetHoldingHours`, `pestContaminated`), work orders, ledger, notices. |
-| Observation/alert | `get_field_status`, `get_observation`, `get_storage_status`, `get_work_orders`, `get_notices`, planting-window deadlines, standing-shatter alert, silo-heating and wet-holding-limit notices. |
-| Recovery action | `plant_field` with `replant: true` (stand failed or `replantRecommended`), label-compliant `spray_field`, `manage_storage` `dry`/`dry_batch`/`aerate`/`prep_bin`/`bait`, `haul_load`, `donate`/paid disposal. |
-| Buyer/disposal gate | `src/farmbench/engine/drying.ts#effectiveGradeForLot` at every grain outlet; `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock`; `#disposeRefusedLot` for zero-value disposal; lien guard. |
-| Ledger/NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`; harvest lot value through `src/farmbench/engine/harvest.ts#harvestToInventory`. |
-| Exact source symbol | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#availableToolsForState`; `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`; `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder`. |
-| Evidence class | source-verified (catalog windows from committed-artifact). |
+| Public tool/action and schema | `plant_field` (`fieldWorkToolEntries`, order 11, phase `*`); `harvest_field` (order 17, phase `*`); `spray_field` (order 15, `M/A/E`); `irrigate_field` (order 15.1, `M/A/E`); `terminate_crop` (order 15.2, `M/A/E`); `fertilise_field` (order 16, `M/A/E`); `scout_field` (order 17.5, phase `*`); `manage_storage` (order 25, `M/A/E`); `store_grain` (order 26, `M/A/E`); `sell_spot`; `haul_load`; `settle_elevator`; `sell_direct`; `donate`; `get_field_status`; `get_crop_guide`; `get_replant_advice`; `get_corn_mrtn_n_rate_band`. Schemas are built by `schemaWithExtraArgs` and validated by `validateToolArgs`. |
+| Registration and availability predicate | `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts`) is the immutable superset; `availableToolsForState` filters by phase and domain; `providerVisibleTools` hides placeholders; `toolsForPhase` uses `'*'`/`M/A/E` gating. `plant_field`/`harvest_field` are `'*'`; `spray_field`/`fertilise_field`/`store_grain`/`manage_storage` are morning/afternoon/evening; `manage_storage` also advertises read actions. |
+| Handler | `fieldWorkToolEntries` (`src/farmbench/tools/registry/field-work.ts`) → `createPlantingWorkOrder`/`createZonedPlantingWorkOrder` (`registry-work-order-planting.ts`), `createHarvestWorkOrder`/`createZonedHarvestWorkOrder` (`registry-work-order-harvest.ts`), `createSprayWorkOrder`/`createFertilizerWorkOrder`/`createTerminateWorkOrder`; `storageToolEntries` (`registry/storage.ts#store_grain`/`manage_storage`); `harvestLogisticsToolEntries`; `sell_spot` in `markets-tool-sell-spot.ts`; `settle_elevator`/`haul_load` in `registry/logistics.ts`; `donate` in `registry/community.ts`. |
+| Engine mutation | Planting: `applyPlantCompletion` (whole-field) and `plantZone`/`applyZoneDECommit` (zoned) create the stand, write `plantingFitness`, `yieldPotentialPerAcre`, `initialQuality`, `cropStand`; `plantingFrostStandFails`/`frostStandFailed` can fail the stand. Standing: `createAgronomySystem` → `advanceFieldCrop` → `advanceCropStandTick` writes GDD/stage/quality and `shatterPct`; `evaluateCropKillGates` writes `stage:'failed'` and death cause. Harvest: `harvestToInventory`/`applyHarvestCompletion` writes the lot, marks history, clears the stand. Night: `createMarketSystem` applies `grainNightShrinkLoss`, `siloHeatingRisk`, `grainGradeAfterAging`, `advanceWetHoldingClocks`; `pest`, `storage`, `soil` updates run in `agronomy`/`market-system`. |
+| Scheduler / Night caller | `runSchedulerTick`/`scheduler/index.ts` completes active orders and posts seed expense on dispatch; `runTick` (`engine/tick.ts`) runs the canonical 16-system order; agronomy is called each phase (`createAgronomySystem`), market `createMarketSystem` runs the Night storage pass; `runNightAutomations` handles standing automation; `applyCropWorkOrderCompletion` is the completion dispatcher. |
+| Persisted state | `field.cropStand` (`stage`, `gddAccrued`, `cumulativeQuality`, `biologicalYieldPerAcre`, `shatterPct`, `plantingYear`, `plantingDay`, `yieldPotentialPerAcre`), `field.fieldHistory`/`zoneHistories`, `field.weedSeedbank`, `field.compaction`, `field.soil`, `workOrders[].effectData`, inventory lots (`productId:'corn'`, `moisturePct`, `grade`, `storageStructureId`, `storageQuality`, `wetHoldingHours`, `grainTemperatureC`, `coStoredMateRiskIndexes`), `ledger`, `finance.cashCents`. |
+| Observation / alert | `get_field_status` (`observability.ts`) publishes stage, `crustLossPct`, `emergedPlantsPerAcre`, `replantRecommended`, `infectionPressure`, `rotationPathogenPressure`, `frostDamagePct`, `floweringHotDays`, `waterStressKyDiagnostics`, `frostEscape`; `buildObservation` merges `allAlerts` from `observe-alerts.ts`; `get_upcoming_obligations` returns `plantingWindowDeadlines`. |
+| Recovery action | `plant_field` with `replant:true`; `spray_field` after `scout_field`; `fertilise_field`; `irrigate_field`; `terminate_crop`; `manage_storage` `dry`/`dry_batch`/`aerate`/`bait`/`prep_bin`/`clean_bin`; `store_grain`; `get_replant_advice`; `get_corn_mrtn_n_rate_band`. |
+| Buyer / disposal gate | `sell_spot`, `sell_direct`, `settle_elevator`/`haul_load`, `donate`; every lot path calls `effectiveGradeForLot`, `settledLotPriceCents`, `cropQualityRefusal`, `storagePestBuyerGate`, `lotSettlementGuard`/`lienSaleGuard`. `sell_product` redirects raw crop lots to `sell_spot`/`settle_elevator`. |
+| Ledger / NAV settlement | `postLedgerEntry` (seed on dispatch, fuel/labour/repair, drying fee, storage fee, `crop_sales` on sale, `inventory` credit), `computeNav`/`forcedLiquidationBreakdown` (growing crop mark via `growingCropValueCents`), `assertStateInvariants` after each tick and on persisted reads. |
+| Exact source symbol | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#availableToolsForState`, `#providerVisibleTools`, `#exportToolSchemas`; `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`; `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`, `#createZonedPlantingWorkOrder`, `#plantingFrostAssessment`; `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder`; `src/farmbench/tools/registry/storage.ts#storageToolEntries`; `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/agronomy.ts#createAgronomySystem`; `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`; `src/farmbench/engine/plant`-zone path in `crop-zone-commit.ts`; `src/farmbench/engine/market-system.ts#createMarketSystem`. |
+| Evidence class | `source-verified` (catalog values `committed-artifact`). |
 
-## Failure-class reachability
+## Reachability checks per prompt failure class
 
-| Failure class | Public trigger | Reachable? |
-|---|---|---|
-| Frost after late planting | `plant_field` after the optimum (even after the catalog window; `outsideCatalogWindowWarning` is non-blocking), then a seeded frost night at V6/VT/R1 | Yes — kill gate `evaluateCropKillGates` is on the agronomy tick; `plantingFrostStandFails` prices the booking-time override |
-| Snow / cold wet seedbed | Plant into cold saturated soil; `soilTemperatureGate` reduces germination and `crustingEmergenceLossFraction` applies after heavy rain | Yes |
-| Drought / water at tassel | `irrigate_field` omitted through VT–R1 | Yes — ET deficit enters `etWaterQualityFactor` in the daily quality product |
-| Heat at flowering | Seeded heat spike on a late stand | Yes — `FLOWERING_HEAT_RULES.corn` |
-| Waterlogging | Saturate a compacted field; `isTrafficable` gate and denitrification | Yes |
-| Nutrient neglect | Skip/mistime `fertilise_field` | Yes — uptake and N stress in agronomy |
-| Insect/disease neglect | Skip `scout_field`/`spray_field`; `gray_leaf_spot`, `corn_rootworm`, `waterhemp` profiles | Yes |
-| Harvest timing | `harvest_field` early/wet, or never | Yes — harvest is agent-driven; a mature stand persists |
-| Storage/moisture/mycotoxin | `store_grain` a wet lot, skip aeration/drying | Yes — wet clock stamped at bin entry above 15% |
-| Volunteer/seedbank/soil legacy | Leave weeds and residue, plant corn again | Yes — `weedSeedbank` and continuous-corn factor |
+- **Late planting → frost/hail/heat kill at V6/VT/R1**: reachable. `plant_field`
+  can be called on any day (outside catalog window is warned, not refused);
+  `plantingFrostGate` only blocks on the *current* day's forecast. Later the
+  agronomy tick calls `evaluateCropKillGates` with the field's frost minimum and
+  `stageForStandGdd`, and `frostKillFactor` kills corn (hardiness +2 °C).
+- **Crusting / cold seedbed / snow**: reachable; `plantingSeedbedAssessment`
+  and `crustingEmergenceLossFraction` are live in `agronomy.ts` and
+  `crop-zones.ts`; `soilTemperatureGate` is the published gate (corn 10 °C).
+- **Drought/waterlogging**: reachable; `etWaterQualityFactor` reads the
+  calibrated `WATER_STRESS_KY.corn` (overall 1.3, V6 0.4, VT_R1 1.5, R2_R5 0.8);
+  `isTrafficable` and `dailyDenitrificationLossKgHa` consume wet soil state.
+- **Nutrient neglect**: reachable; `fertilise_field` and `get_corn_mrtn_n_rate_band`
+  (N reference 148 lb/ac) exist; `applyCropNutrientUptake` draws `nitrogenQuality`.
+- **Insect/disease neglect**: reachable; `scout_field` is a real tool, and
+  `PEST_PROFILES.corn_rootworm` and `gray_leaf_spot` have corn crop ids. Without
+  scouting, `spray_field` may be refused on a first spray (`SCOUT_REQUIRED`).
+- **Harvest timing/never harvest**: reachable; `harvest_field` needs a mature
+  stand; there is no corn catalog-window gate (`harvestWindowBlock` covers only
+  `dry_bean`, `sugar_beet` and year-offset windows), so late/early harvest and
+  never-harvest are reachable.
+- **Storage/moisture/mycotoxin**: reachable; `store_grain` accepts a wet lot into
+  a compatible bin; Night prices shrink, heating and grade aging; `manage_storage`
+  exposes all recovery actions.
+- **Second season/rotation**: reachable; `plant_field` accepts a new crop after
+  `terminate_crop` frees the field, and `plantingRotationQuality` reads history.
 
-No failure class in the prompt scope depends on a helper without a live caller.
+## Coverage caveats
+
+- No dispatcher path was executed; reachability is proven by static source
+  chaining only.
+- `manage_storage` and `store_grain` are phase `M/A/E`; a Night-only caller
+  cannot store grain, which is consistent with the phase clock.
+- The default opening field has two zones, so the live planting path is the
+  zoned fan-out; this is why F2 is a live-path finding, not a legacy edge case.

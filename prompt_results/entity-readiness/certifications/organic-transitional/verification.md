@@ -1,89 +1,87 @@
-# Verification — `organic_transitional`
+# Verification
 
-Audit date 2026-12-18. Prompt:
-`prompts/plan-prompt/certification-02-organic-transitional.md`.
+Static re-verification on 2026-12-28 against the current `src/` and `lat.md/` tree. **No runtime probe was executed; no `bun test`, check chain, or model provider was run.** Every claim in this report is `source-verified` unless explicitly marked otherwise.
 
-## Fixed context recorded
+## Scenario recorded (not executed)
 
-| Knob | Value |
+- Seed: `scenario-crops-only`
+- Ruleset: `realism_v1`
+- Opening scenario: `crops-only-year` (`buildStartingState`: baseAcres corn 20 / soybean 16 / winter_wheat 4, cash 10,000,000¢)
+- Horizon: 365 days / 1,460 ticks / 4 phases per day
+
+## Source symbol anchors
+
+Occurrence counts are non-test identifier matches from `rg` over `src/farmbench`; "uses" = total occurrences including declaration.
+
+| Anchor | File present | Exported | Uses | Live caller present |
+|---|---|---|---|---|
+| `src/farmbench/engine/certifications.ts#certificationStatus` | yes | yes | 18 | yes (`apply_certification`, `get_certifications`, `activeCertifications`) |
+| `src/farmbench/engine/certifications.ts#certificationUnreachableThisRun` | yes | yes | 11 | yes (`apply_certification`, `get_certifications`, observation) |
+| `src/farmbench/engine/certifications.ts#certificationCoversCrop` | yes | yes | 11 | yes (premium, resolver, readouts) |
+| `src/farmbench/engine/certifications.ts#certificationPremiumPct` | yes | yes | 26 | yes (`resolveCertificationSale`) |
+| `src/farmbench/engine/certifications.ts#certificationRecordsComplete` | yes | yes | 21 | yes (sale, night, packet, views) |
+| `src/farmbench/engine/certifications.ts#resolveCertificationSale` | yes | yes | 19 | yes (6 sale tools) |
+| `src/farmbench/engine/certifications.ts#ORGANIC_TRANSITIONAL_DEFINITION` | yes | yes | 2 | yes (`certificationsWithTransitional`) |
+| `src/farmbench/engine/certifications.ts#auditCertificationsNight` | yes | yes | 3 | yes (`settlementSweepsNight`) |
+| `src/farmbench/engine/certifications.ts#recordCertificationPractice` | yes | yes | 8 | yes (`log_certification_record`, `assign_task`) |
+| `src/farmbench/engine/certifications.ts#certificationAuditFires` | yes | yes | 5 | yes (audit decision) |
+| `src/farmbench/engine/certifications.ts#suspendCertification` | yes | yes | 8 | yes (night, sale, packet) |
+| `src/farmbench/engine/certifications.ts#certificationLowDriftTicketRecorded` | yes | yes | 2 | yes (practice gate, pollinator) |
+| `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded` | yes | yes | 2 | yes (practice gate, pollinator) |
+| `src/farmbench/engine/certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M` | yes | yes | 2 | yes (predicate) |
+| `src/farmbench/engine/programs.ts#fsaEligibility` | yes | yes | 8 | yes (`programs` tool, `fsaEligibilityForState`) |
+| `src/farmbench/engine/programs.ts#arcPaymentCents` | yes | yes | 7 | yes (`fsa.ts`, `postFsaArcPlc`) |
+| `src/farmbench/engine/programs.ts#crpEnrollmentEffects` | yes | yes | 6 | yes (`enroll_crp` readout) |
+| `src/farmbench/engine/programs.ts#allocateExtendedPrograms` | yes | yes | 4 | yes (program allocation) |
+| `src/farmbench/engine/programs.ts#postFsaArcPlc` | yes | yes | 3 | yes (`settlementSweepsNight`) |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | 17 | yes (observation producer) |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | 29 | yes (dispatcher, persistence, verify-run) |
+| `src/farmbench/engine/reputation.ts#regulatorStandingView` | yes | yes | 3 | yes (`observe-views.ts`) |
+
+No zero-caller anchors were found among the cited symbols.
+
+## Source files cited
+
+- `src/farmbench/catalog/data/certifications/certifications.json` — present, contains one `organic_transitional` row
+- `src/farmbench/engine/certifications.ts` — present
+- `src/farmbench/engine/programs.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/observe-views.ts` — present (`buildSalesObservationSlices` exported; `salesView` is a local binding, not an export — prior F-01 was a naming confusion)
+- `src/farmbench/engine/observe-alerts.ts` — present
+- `src/farmbench/engine/reputation.ts` — present
+- `src/farmbench/engine/state/invariants.ts` / `invariants-extra.ts` — present
+- `src/farmbench/engine/finance/lending-night.ts` — present (`auditCertificationsNight` caller)
+- `src/farmbench/engine/finance-system.ts` — present
+- `src/farmbench/engine/systems.ts` — present (`certificationDefinitions` wired)
+- `src/farmbench/tools/registry/certification.ts` — present
+- `src/farmbench/tools/registry/compliance.ts` — present (`reinstate_certification`)
+- `src/farmbench/tools/registry/programs.ts` — present
+- `src/farmbench/tools/registry/markets.ts`, `markets-tool-sell-spot.ts`, `market-channels.ts`, `logistics.ts`, `markets-specialty.ts`, `registry-livestock-sales.ts`, `community.ts`, `advanced-systems.ts`, `labor.ts` — present
+
+## lat.md references (read for intent)
+
+Files read directly under `lat.md/` (non-test): `compliance-trade.md`, `information-programs.md`, `marketing-channels.md`, `events-markets.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, plus root `README.md` and `CHANGELOG.md`. Specific anchors resolved:
+
+| Reference | Resolved |
 |---|---|
-| Seed (recorded; not evaluated) | `organic-transitional-audit-2026` |
-| Ruleset | `realism_v1` |
-| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
-| Horizon | 365 days / 1,460 ticks |
-| Spatial / livestock | 1 m cells, zones + grid; `individual` detail |
+| `lat.md/compliance-trade.md#Certifications` | yes |
+| `lat.md/compliance-trade.md#Finance, certification and program authority` | yes |
+| `lat.md/information-programs.md#Programs` | yes |
+| `lat.md/finance-night.md` (settlementSweepsNight chain) | yes |
+| `lat.md/scoring.md` (NAV buckets) | yes |
+| `lat.md/marketing-channels.md`, `lat.md/events-markets.md` | yes |
+| `lat.md/tool-catalog.md#Compliance, certification, and documents` | yes |
+| `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` | yes |
 
-## Checked (source-first)
+## Verification counts
 
-- Design docs: all non-test Markdown directly under `lat.md/` that bear on this entity,
-  including `compliance-trade.md`, `information-programs.md`, `marketing-channels.md`,
-  `events-markets.md`, `finance-night.md`, `finance.md`, `scoring.md`, `tool-catalog.md`,
-  `tool-domains.md`, `tool-plumbing.md`, `catalog.md`, `catalog-domains.md`,
-  `catalog-loaders.md`, `architecture.md`, `simulation.md`, `scheduler.md`, `crops.md`,
-  `crop-operations.md`, `enterprise-economics.md`, `tools.md`, `error-model.md`,
-  `season-workflows.md`, `design-decisions.md`, `invariants.md`, `state-model.md`,
-  `state-seams.md`, `persistence.md`, `persistence-formats.md`, `provenance-integrity.md`,
-  `validity.md`, `validity-evidence.md`, `glossary.md`, `agent-memory.md`, `testing.md`,
-  `public-api.md`, `api-barrels.md`, `cli-and-operations.md`, `cli-commands.md`,
-  `core-primitives.md`, `environmental-systems.md`, plus root `README.md` and `CHANGELOG.md`.
-- Catalog: `src/farmbench/catalog/data/certifications/certifications.json`,
-  `src/farmbench/catalog/data/crops/corn.json`.
-- Engine: `src/farmbench/engine/certifications.ts` (all 1,223 lines),
-  `src/farmbench/engine/state/compliance-state.ts`,
-  `src/farmbench/engine/state/invariants-extra.ts#assertCertifications`,
-  `src/farmbench/engine/observe-views.ts#salesView`,
-  `src/farmbench/engine/observe-alerts.ts#namedDeadlines`,
-  `src/farmbench/engine/compliance.ts#complianceRequirements` + `#recordViolation`,
-  `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight`,
-  `src/farmbench/engine/finance-system.ts`, `src/farmbench/engine/systems.ts`,
-  `src/farmbench/engine/scoring.ts` NAV bucket, `src/farmbench/engine/markets.ts#marketCrop`
-  and `#sellSpotLot`, `src/farmbench/engine/market-system.ts#settleLimitOrdersNight`,
-  `src/farmbench/engine/marketing-contracts.ts` forward delivery,
-  `src/farmbench/engine/lease-engine.ts#settleDueCropShare`,
-  `src/farmbench/engine/labour-management.ts#applyCertificationInspection`,
-  `src/farmbench/engine/programs.ts#programStackingConflict`.
-- Tools: `src/farmbench/tools/registry/certification.ts` (all 508 lines),
-  `src/farmbench/tools/registry/compliance.ts#reinstate_certification`,
-  `src/farmbench/tools/registry/labor.ts` (records-filing and audit packet),
-  `src/farmbench/tools/registry/markets.ts`,
-  `src/farmbench/tools/registry/markets-tool-sell-spot.ts`,
-  `src/farmbench/tools/registry/markets-specialty.ts`,
-  `src/farmbench/tools/registry/market-channels.ts`,
-  `src/farmbench/tools/registry/logistics.ts`,
-  `src/farmbench/tools/livestock/registry-livestock-sales.ts`,
-  `src/farmbench/tools/registry/community.ts`,
-  `src/farmbench/tools/registry/advanced-systems.ts`,
-  `src/farmbench/tools/registry/finance.ts#upcomingNamedDeadlines`,
-  `src/farmbench/tools/input-schema-fallbacks.ts`.
-- Committed artifacts: `docs/reference/tools/certification.json`,
-  `docs/reference/tools/compliance.json` (`reinstate_certification` entry).
-- Tests were **read** for intent only (not run):
-  `tests/unit/entity-readiness/contractors-certification-auditor.test.ts`,
-  `tests/unit/admin-fixes-certification.test.ts`.
-- Prior report ids in the target folder were read only to preserve ids; no prior report was
-  used to establish current status.
+- Source anchors checked: 22
+- Missing anchors: 0
+- Zero-caller anchors: 0
+- lat.md files checked: 10 + root README/CHANGELOG
+- Runtime probes: 0 (none permitted in this pass)
 
-## Not checked / not run
+## What this pass can and cannot claim
 
-- **No tests, no `bun test`, no check chain, no lint/typecheck.**
-- **No live model provider** and no dispatcher/engine probe; no fixed-seed 365-day run.
-- Runtime behavior is therefore **not re-probed**: seeded audit draws, actual premium cash
-  deltas, persistence across a second season and farm-level profitability are unproven.
-- The 730-day second-season path was not executed (the scored horizon is 365 days).
-- Web/operator UI surfaces were not audited beyond their documented read paths.
-
-## Evidence classes
-
-- **source-verified** — read from current source in this pass (most findings).
-- **committed-artifact** — `docs/reference/tools/certification.json`,
-  `docs/reference/tools/compliance.json`; dated evidence, not proof of today's runtime.
-- **runtime-probed** — none.
-- **historical** — carried finding ids (CER-01..09); never used as current status.
-
-## What a source-only audit can and cannot establish
-
-It can establish defects and impossibilities: a missing call site, a per-sale cap with no
-cumulative state, a marker prefix misclassified as a program, a duplicate record satisfying
-a count, or the arithmetic showing one sale cannot recover the fee. It cannot establish
-that a dispatcher path succeeds or that the seeded draws behave as expected; no such claim is
-made here.
+- **Can claim:** existence, registration, export, caller wiring, source-level logic, arithmetic constants, and defects that are provable from source (e.g. a discarding rebuild in `reinstateCertification`, uncalled resolver paths).
+- **Cannot claim:** that a fixed-seed dispatcher run succeeds, that the audit draw produces a given outcome for a seed, or that the projected economics realize in a season.

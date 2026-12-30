@@ -1,105 +1,83 @@
-# Consequence audit - farm structures, fuel and energy
+# Consequence audit — farm structures, fuel and energy
 
-Source-first audit of decayed, storm-damaged, flooded, leaking, unfueled or
-powerless fixed farm assets: barn, machine shed, hopper bin, fuel tank, water
-system, perimeter fence, protected cultivation and the solar/wind/digester/
-generator energy seams, followed from public action through shelter loss,
-spoiled contents, contamination, outage, repair, refusal, ledger and NAV.
-
-## Scope
-
-Opening `src/farmbench/engine/scenario.ts#STRUCTURES` (source-verified):
-`barn` (2,000 sq_ft, condition 70, 2,500,000c), `machine_shed` (3,000 sq_ft, 70,
-2,000,000c), `grain_bin_hopper` (1,000 bu, 70, 800,000c), `fuel_tank`
-(2,000 L, 80, 300,000c), `water_system` (1 farmstead, 70, 500,000c),
-`perimeter_fence` (40 ac, 60, 400,000c). Opening infrastructure assets
-`src/farmbench/engine/scenario.ts#OPENING_INFRASTRUCTURE`: `grain_bin`,
-`silo` (condition 70). Opening diesel lot `L-001`: 1,000 L, summer grade,
-0% contamination, `clean` (`scenario.ts#OPENING_DIESEL_LOT`). Protected
-cultivation kinds `greenhouse`/`high_tunnel`/`nursery`/`cold_frame`
-(`src/farmbench/engine/protected-cultivation.ts#PROTECTED_STRUCTURES`); energy
-sites `solar`/`wind` (`#ENERGY_TECHNOLOGIES`), digester and generator.
+Prompt: `prompts/consequences/equipment/12-farm-structures-fuel-and-energy.md`.
+Re-derived directly from current `src/` and `lat.md/` on 2026-12-28. Source-first; no runtime
+probe was authorized.
 
 ## Run identity
 
-| Field | Value |
+| Knob | Value |
 |---|---|
-| Seed | `1`; repeat seeds `2`, `3` specified by the prompt, not executed (no probe authorized) |
-| Ruleset | `standard` difficulty label; `resolveRunConfig` returns `rulesetId: 'realism_v1'` (`src/farmbench/engine/run-config.ts#resolveRunConfig`, source-verified) |
-| Opening scenario | canonical `standard` via `scenario.ts#buildStartingState`, clock `yearIndex 0, day 1, morning, ticks 0` (`clock.ts#initialClock`) |
-| Observability / detail | observability `full`; livestock detail declared default `herd`, resolved `individual` by `realism_v1` (`run-config.ts#resolveRunConfig`) |
+| Seed | `1` (repeat `2`, `3`) |
+| Ruleset | `standard` |
+| Opening scenario | `standard` (canonical) |
+| Observability / detail | `full` / livestock detail `herd` |
 | Perturbation | `baseline` |
-| Difficulty | `standard` |
-| Stance | `pragmatist` |
-| Horizon | 365 days; 730 days for year-boundary claims |
-| Opening NAV | Not recomputed: full NAV needs live appraisal/land/inventory pricing and no runtime probe is authorized. Source-derived floor from opening cash (10,000,000c) plus structure resale (6,500,000c) = 16,500,000c before inventory, machinery, land, receivables and obligations. |
+| Difficulty / stance | `standard` / `pragmatist` |
+| Horizon | 365 days (730 days used for year-boundary claims) |
+| Realism | `realism_v1` only where its extra seams matter (not required here) |
+| Runtime probe | **not performed** (no operator authorization) |
 
 ## Evidence classes
 
-- **source-verified** - read directly in current `src/farmbench/**` (all
-  technical claims below unless marked otherwise).
-- **committed-artifact** - catalog data or committed docs (`catalog/data/
-  equipment.json`, `lat.md/*`).
-- **runtime-probed** - none. Runtime behaviour was NOT re-probed; no probe was
-  authorized. No tests, lint, typecheck, `lat check`, full checks or providers
-  were run.
-- **historical** - prior `prompt_results/` text, used only as leads.
+- **source-verified** — every claim in this report was traced to a live symbol, caller and
+  persisted-state write in current `src/`.
+- **committed-artifact** — not used as proof.
+- **runtime-probed** — none. No fixed-seed dispatcher probe, test, lint, typecheck or provider was run.
+- **historical** — the prior report in this folder (shallow `src` symbol-presence check) is treated
+  as a historical lead only; see `findings-and-fixes.md#resolved-since-prior-audit`.
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+**Partially functional** (source-verified).
 
-- **Technical support: partially functional.** All six opening structures
-  persist with condition/resale and weather/flood stamps; storm and flood
-  damage are capped and once per event; monthly wear, barn capacity loss,
-  machine-shed lay-up cover, water/pump gating, grid outage with generator
-  backup and load shedding, greenhouse fault/residual/service and metered
-  energy settlement are live. But the opening hopper bin is not linked to the
-  opening `grain_bin` asset, the opening `perimeter_fence` structure has no
-  live consumer at all, and protected-cultivation yield/frost/climate
-  benefits survive destruction of the structure.
-- **Economic result: partially functional.** Repair/sale/insurance/energy
-  paths are engine-priced and once-keyed, but yard-tank leak cash is settled
-  from a different litre formula than the physical draw and the documented
-  cleanup restore is never applied, so cash leaves without fuel returning.
+- **Technical:** the core chains are implemented and wired: opening structures and condition/resale
+  basis, monthly wear, storm and flood damage with protection, structure repair via the construct
+  work-order gate, grain-bin spoilage factor and store refusal, yard-tank leak settlement, generator
+  and grid-outage gating, protected-cultivation climate/disease loop, digester/solar/wind contracts.
+  Specific chains are broken or partial: the opening `perimeter_fence` structure is never read by
+  any caller; no live writer ever creates a contaminated fuel lot (only the opening clean lot), so
+  the `FUEL_CONTAMINATED` exit gate is unreachable; the `water_system` structure only gates supply at
+  condition 0 instead of derating progressively; and a `fire` event both burns one structure (25 pts)
+  and re-applies it through the storm-damage path, double-charging that structure.
+- **Economic:** not re-probed. Source pricing paths (condition-scaled resale, repair cost, sandbag
+  cost, leak containment/cleanup, generator fuel, greenhouse energy/service/residual, energy
+  contracts) reconcile to single ledger/money authorities on inspection, but no NAV was recomputed
+  at runtime.
 
-## Highest-severity findings
+## Scope and per-asset coverage
 
-1. **High** - `machinery.ts#fuelTankLeakLitres` (draw) and
-   `fuel-pricing.ts#tankLeakLossLitres` (bill) disagree; `restoredLitres` has
-   no consumer. Condition 20 draws ~2 L but bills 82,000c for 40 L.
-2. **High** - opening `grain_bin_hopper` has no `infrastructureAssetId`, so
-   `failedStorageSpoilageFactor` never prices the opening `grain_bin` failure
-   and `store_grain` accepts into the hopper while that asset is failed.
-3. **High** - `perimeter_fence` is written only by `scenario.ts`; no escape,
-   predation, theft or compliance path reads it.
-4. **High** - `protectedYieldFactor`/`frostBufferC`/greenhouse climate read
-   only the structure kind, never the `structures[]` condition, so a destroyed
-   greenhouse still yields 1.35x with a +4 C frost buffer.
-5. **Medium** - incident playbook asset effects are farm-wide and largely
-   permanent: `sandbag` protects every structure, `move_machinery` protects
-   every machine, and `check_cold_chain` stamps `coldStore: true` on every
-   structure forever, halving all future flood damage.
-6. **Medium** - fuel contamination is not reachable: no writer stamps a
-   contaminated diesel lot or machine fuel quality (`stampMachineFuelQuality`
-   has no caller), and `refuel`/`consumeDiesel` never consults
-   `fuelLotExitGate` for the burn outlet.
-7. **Medium** - a grid outage does not reach bulk-tank or flower-cooler
-   cooling; `coolerFailure` is driven only by the `cooler_failure` event.
+The six opening `scenario.ts#STRUCTURES` rows (`barn`, `machine_shed`, `grain_bin_hopper`,
+`fuel_tank`, `water_system`, `perimeter_fence`), the four `PROTECTED_STRUCTURES` kinds
+(`greenhouse`, `high_tunnel`, `nursery`, `cold_frame`), the energy assets (`solar`, `wind`,
+`ENERGY_TECHNOLOGIES`, digester, generator) and the power seam are covered. Crops, livestock,
+finance and weather appear only as coupling paths.
 
-## Coverage caveats
-
-- No runtime probe: every verdict is source-derived; reachable probabilities,
-  exact opening NAV and second-season hashes are not re-measured.
-- The fuel contamination and winter-grade lot paths are helper-only in
-  current source, so N3/N8 are verified as gates but not as live-producing
-  chains.
-- `repair_structure` needs a completed construct work order bound to a
-  construct-capable loader; the opening fleet has no loader
-  (`catalog/data/equipment.json#starting_fleet`, committed-artifact), so
-  recovery first requires a capital purchase.
+Per-asset condition decay, weather/fire/flood damage, shelter loss, repair cost, insurance/refusal
+and year-boundary persistence are covered in `causal-chain-matrix.md`.
 
 ## Files
 
-`gate-01` ... `gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`,
-`verification.md`.
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Caveats
+
+- No runtime probe was authorized, so ordering/eq/idempotency claims are read from source, not
+  measured. Replay and year-boundary claims are inferred from the clock/rollover code paths.
+- `solar`/`wind` and the grid-export meter were traced at the settlement seam only; they are not
+  shower/damage assets.
+- The contract for the yard fuel tank is `capacity 2,000 L` in `scenario.ts` and
+  `YARD_TANK_CAPACITY_L = 2000` in `machinery.ts`; they agree today, but the tool reads the constant,
+  not the structure row (`findings-and-fixes.md#F-09`).

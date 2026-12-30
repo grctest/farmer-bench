@@ -1,0 +1,137 @@
+{
+  "seed": "1",
+  "stripPrivateArtifactFields": {
+    "stripped": {
+      "nested": {
+        "keep": "yes"
+      },
+      "list": [
+        {
+          "note": "Bearer [REDACTED]"
+        }
+      ]
+    },
+    "topSeedKeyPresent": false,
+    "topApiKeyPresent": false
+  },
+  "seedGuard": {
+    "cleanArtifact": {
+      "outcome": "accepted"
+    },
+    "seedValueUnderUnknownKey": {
+      "outcome": "threw",
+      "message": "public artifact discloses 1 operator seed(s)"
+    },
+    "seedInFreeText": {
+      "outcome": "threw",
+      "message": "public artifact discloses 1 operator seed(s)"
+    },
+    "namedSeedField": {
+      "outcome": "threw",
+      "message": "public artifact contains private artifact fields"
+    },
+    "namedApiKeyField": {
+      "outcome": "threw",
+      "message": "public artifact contains private artifact fields"
+    },
+    "emptySeedSet": {
+      "outcome": "threw",
+      "message": "public artifact contains private artifact fields"
+    },
+    "nonArraySeedSet": {
+      "outcome": "threw",
+      "message": "public artifact seed check requires an explicit seed set"
+    }
+  },
+  "resultSeedField": {
+    "outcome": "threw",
+    "message": "Invalid run result record: / must NOT have additional properties"
+  },
+  "writeSeededResult": {
+    "outcome": "threw:Invalid run result record: / must NOT have additional properties"
+  },
+  "sealedResult": {
+    "schemaVersion": 2,
+    "sealVersion": 2,
+    "fingerprintLength": 64,
+    "verifies": true,
+    "tamperedScore": {
+      "outcome": "threw",
+      "message": "Invalid sealed run result: provenance fingerprint does not match"
+    },
+    "tamperedProvenance": {
+      "outcome": "threw",
+      "message": "Invalid sealed run result: provenance fingerprint does not match"
+    },
+    "legacyVersionOne": {
+      "outcome": "threw",
+      "message": "Invalid sealed run result: / must have required property 'sealVersion'"
+    }
+  },
+  "manifestSeal": {
+    "archiveSealLength": 64,
+    "equalsDirectRecompute": true,
+    "editedContentHashDiffers": true,
+    "editedBundleSealDiffers": true
+  },
+  "manifestOnDisk": {
+    "cleanSealStatus": "sealed",
+    "cleanArchiveSealMatches": true,
+    "editedPayload": {
+      "outcome": "threw",
+      "message": "Invalid season manifest: content hash mismatch for run-1"
+    },
+    "editedPayloadAndContentHash": {
+      "outcome": "threw",
+      "message": "Invalid season manifest: archive seal mismatch"
+    },
+    "editedArchiveSeal": {
+      "outcome": "threw",
+      "message": "Invalid season manifest: archive seal mismatch"
+    }
+  },
+  "archive": {
+    "entryCount": 2,
+    "rootHashLength": 64,
+    "cleanVerify": true,
+    "cleanManifestVerify": true,
+    "tamperedFileVerify": false,
+    "tamperedFileManifestVerify": false,
+    "restoredVerify": true,
+    "alteredManifestVerify": false
+  },
+  "receipt": {
+    "firstCode": "OK",
+    "ticketId": "SETTLE-L-PROBE-CORN-0-1-L-PROBE-CORN",
+    "ticketIdIsStateDerived": true,
+    "cashDeltaFirst": 46000,
+    "navDeltaFirst": -4000,
+    "persistedSettlementCount": 1,
+    "persistedTicketId": "SETTLE-L-PROBE-CORN-0-1-L-PROBE-CORN",
+    "replayCode": "ALREADY_SETTLED",
+    "replayStateUnchanged": true,
+    "replayCashDelta": 0,
+    "replayChangedAmountCode": "ALREADY_SETTLED",
+    "replayChangedAmountStateUnchanged": true,
+    "replayChangedAmountCashDelta": 0,
+    "forgedTicketCode": "OK",
+    "forgedDerivedTicketId": "SETTLE-L-PROBE-CORN-0-1-L-PROBE-CORN",
+    "forgedCashDelta": 46000
+  },
+  "movementCap": {
+    "HERD_MOVEMENT_CAP": 256,
+    "issuedCount": 296,
+    "refusedAt": null,
+    "refusedReason": null,
+    "storedAfterCertificates": 256,
+    "storedAfterOverflow": 256,
+    "purchaseRetained": true,
+    "uniqueCertificateIds": 296,
+    "lastCertificateId": "MOV-0-305-H-001-296",
+    "firstStoredId": "MV-CAP-PURCHASE",
+    "lastStoredId": "MV-H-001-297",
+    "cashDelta": 0,
+    "navDelta": 0,
+    "invariantsOk": true
+  }
+}

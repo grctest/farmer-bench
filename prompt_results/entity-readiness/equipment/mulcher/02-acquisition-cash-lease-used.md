@@ -1,37 +1,58 @@
-# Stage 2: Acquisition — cash, lease and used condition
+# 02 — Acquisition: cash, lease and used condition
 
-**Stage verdict: Fully functional** (with economic caveat MULCHER-M-02). Evidence class: **source-verified**. Persona seed `mulcher-audit-seed-1`; no dispatcher probe.
+## Scope
+
+Verify `buy_machine` debits 1,200,000 c once, mints one unique mulcher, that the used path
+(630,000 c, condition 58, 2,000 h) lowers price/work-rate and raises breakdown hazard, and
+that `lease_machine` charges 27,000 c/month for 12 months with a zero-day lead. Confirm
+`postLedgerEntry` and `assertStateInvariants` balance cash/asset in one transaction.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `buy_machine`, `lease_machine`, `sell_machine` registered once, provider-visible |
-| Reachable | PASS | phase `M/A/E`, tier gate, cash/lead/duplicate gates |
-| Executed | PASS | `applyEffects` posts ledger; `buyMachine` adds unique machine |
-| Effective | PASS | 1,200,000¢ new / 630,000¢ used / 27,000¢ lease debited; used condition/hours stamped |
-| Observable and recoverable | PASS | INSUFFICIENT_CASH/USED_UNAVAILABLE/LEAD_TIME_EXCEEDS_HORIZON/DUPLICATE_* with enabling tools |
-| Settled and durable | PASS | one ledger post + book basis; invariants post-invoke |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run; used NAV caveat below |
+| Check | Result | Evidence class | Source |
+|---|---|---|---|
+| New price 1,200,000 c from catalog | Pass | source-verified | `tools/registry/machinery.ts#buy_machine` lines 910–934 |
+| One balanced ledger post (equipment debit / cash credit) | Pass | source-verified | `applyEffects` post at `machinery.ts` lines 1293–1311; `src/farmbench/engine/effects.ts:122–144` recomputes `finance.cashCents` from the ledger |
+| `buyMachine` adds machine without re-debiting (`cashAlreadyPosted`) | Pass | source-verified | `src/farmbench/engine/equipment-acquisition.ts:49–76`; called at `machinery.ts:1311` with `cashAlreadyPosted: true` |
+| Unique id / no duplicate second mulcher | Pass | source-verified | `nextMachineId` + `duplicateEquipmentAcquisition` (`tools/registry/machinery.ts:600–607`, `986–1003`) and `DUPLICATE_MACHINE` check |
+| Used price 630,000 c and zero lead | Pass | source-verified | `usedPrice = equipment.used_price_cents`; `leadTimeDays = used ? 0 : equipmentLeadTimeDays(equipment)` (`machinery.ts:911–937`) |
+| Used condition 58 / 2,000 h | Pass | source-verified | `USED_MACHINE_CONDITION = 58`, `USED_MACHINE_ENGINE_HOURS = 2000` (`engine/machinery.ts:643–646`); stamped at `tools/registry/machinery.ts:1212–1214` |
+| Used resale basis is haircut/appraisal, not relabelled new | Pass | source-verified | `realisticResaleValueCents(...)` at `machinery.ts:1221–1232`; `appraisalResaleCents` wear `h/5000`, aging `0.05*yr`, 25% haircut (`transaction-friction.ts:122–137`). For 630,000 c → 696,000×(1−0.4−0.1)×0.75 = 261,000 c |
+| Used lowers `machineWorkRateFactor` | Pass | source-verified | `machineWorkRateFactor(58) = 0.8 + (58−40)/30×0.1 = 0.86` (`engine/machinery.ts:362–373`); multiplied into productive hours at `scheduler/index.ts:1126` |
+| Used raises `breakdownHazard` | Pass | source-verified | `0.01 + 0.15×0.42×min(1,h/10)` at 58 condition = 0.073 vs 0.01 at 100 (`engine/machinery.ts:288–302`) |
+| Lease: 27,000 c month 1 posted, months 2–12 scheduled | Pass | source-verified | `tools/registry/machinery.ts#lease_machine` 1836–1920 (`rent`/`cash` post, `LEASE-<id>-N` scheduled items) |
+| Lease uses `leaseMachineCostCents` for total and month 1 | Pass | source-verified | `equipment-acquisition.ts:159–164`; `machinery.ts:1863, 1994, 2051` |
+| Lease carries zero-day lead for T1 mulcher | Pass | source-verified | `leadTimeDays = equipmentLeadTimeDays(equipment)` = 0 from `lead_time_days: 0` (`engine/machinery.ts:663–679`) |
+| Lease grants no sale equity | Pass | source-verified | `leased: true`, `resaleValueCents: 0` (`machinery.ts:1988–1994`) |
+| Cash/asset invariant on acquisition | Pass | source-verified | `applyEffects` calls `assertStateInvariants`; `invariants.ts:286` enforces ledger cash == `finance.cashCents`; equipment NAV sums `machine.resaleValueCents` (`scoring.ts:862–864`) |
 
-## Complete trace
+## End-to-end trace
 
-- **Buy tool/action/schema:** `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` → `buy_machine` (action `buy`, phase `M/A/E`, generated closed schema). `recommendationId` admitted via `input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` (COMMON-06 resolved).
-- **Handler gates:** catalog lookup (`UNKNOWN_EQUIPMENT`), `machineTierAllowedFor` (T1 always true), `used` price presence, `parseAcquisitionOptions`, `latePlantingWindowVerdict`, issued `nextMachineId` (caller `machineId` echoed in `ignoredArgs`), `DUPLICATE_MACHINE`, `DUPLICATE_EQUIPMENT`, `LEAD_TIME_EXCEEDS_HORIZON`, `INSUFFICIENT_CASH`, idempotent replay marker.
-- **Ledger + asset:** `applyEffects` posts `equipment` debit / `cash` credit for `costCents` (lines 1250–1267); `src/farmbench/engine/equipment-acquisition.ts#buyMachine` appends the machine and records purchase basis with `cashAlreadyPosted:true` (lines 48–75, 1268–1270). `assertStateInvariants` balances cash/equipment.
-- **New unit:** `condition:100`, `engineHours:0`, `resaleValueCents:costCents` (1,200,000¢). **Used unit:** `condition:USED_MACHINE_CONDITION = 58`, `engineHours:2000`, `lastServiceEngineHours:2000`, `resaleValueCents` minted through `realisticResaleValueCents` at the sale-quote basis (lines 1165–1196). Used lead time = 0 (immediate).
-- **Used condition is consequential:** `machineWorkRateFactor(58)=0.86` (<1.0 at ≥70) and `breakdownHazard` at 58 ≈ 0.073 vs 0.01 at 100 — so the used unit is slower and more hazard-prone, not merely relabelled.
-- **Lease tool:** `lease_machine` uses `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents(monthly,months)`; month 1 posts `rent` debit / `cash` credit of 27,000¢ via `applyEffects` (lines 1814–1831), months 2–12 scheduled at 30-day intervals (lines 1835–1852); machine `leased:true`, `resaleValueCents:0`, expiry stamped; 0-day lead from catalog.
-- **Evidence class:** source-verified; catalog figures also committed-artifact.
-
-## Entity-specific checks
-
-- `buyMachine` debits 1,200,000¢ exactly once (cash leg posted in the tool; helper uses `cashAlreadyPosted` to avoid a second cash mutation) and mints one unique machine id from the persisted issued-id set.
-- Lease charges the 27,000¢ hire figure through the ledger rather than granting free capacity; `machineCapabilityVerdict` refuses `lease`/`lease-expired` units past term.
-- Used 58 / 2,000 h lowers price and work-rate factor and raises breakdown hazard (see stage 3/7).
+- **Exposed:** `buy_machine` (order 44) and `lease_machine` (order 68), both `M/A/E`,
+  provider-visible through `machineryToolEntries`.
+- **Reachable:** the mulcher T1 tier passes `machineTierAllowedFor`; `start_work_order`
+  does not gate acquisition. Cash must exceed cost or the handler returns
+  `INSUFFICIENT_CASH` naming `borrow_operating_line`.
+- **Executed:** `buy_machine` computes cost from the catalog row, posts a balanced
+  `equipment`/`cash` entry through `applyEffects`, then calls `buyMachine` with
+  `cashAlreadyPosted: true` (asset side only). Idempotent replay via an
+  `equipment_order:<key>:` application marker.
+- **Effective:** the machine joins `state.machinery.machines`; NAV reads
+  `machine.resaleValueCents`; the used path writes condition 58 / 2,000 h and a
+  haircut-adjusted resale; lease writes `leased`, expiry and a zero resale.
+- **Observable:** `get_machinery_status` reports condition, hours, hours-until-service,
+  lease flag/expiry and resale; `runConfig` money invalidation is exposed via `get_nav_breakdown`.
+- **Settled / durable:** ledger posting is the single cash write; lease payments persist
+  as `state.scheduled` rows settled in later ticks; lease expiry is repossessed at Night
+  (`repossessExpiredLeases` in `createMachinerySystem`).
+- **Repeatable:** a second acquisition of the same equipment id is refused as
+  `DUPLICATE_EQUIPMENT` (one mulcher per farm); buying after selling is allowed.
 
 ## Findings
 
-- **MULCHER-M-02 (Medium, open):** a used purchase books NAV ≈261,000¢ against 630,000¢ paid. See stage 11 and [findings-and-fixes.md](findings-and-fixes.md). This is an economics/caveat finding, not a wiring blocker.
+None for acquisition itself.
 
-Back to the [pack index](README.md).
+## Outcome
+
+Acquisition path is fully wired for cash, lease and used; the only gap is that the machine
+is not *needed* for its operations (see [03-work-enabled-compatibility.md](03-work-enabled-compatibility.md)).

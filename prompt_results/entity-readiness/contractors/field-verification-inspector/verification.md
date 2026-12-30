@@ -1,38 +1,92 @@
 # Verification — field verification inspector
 
-## Audit context
+Re-verification on 2026-12-28 against the current `src/` and `lat.md/` tree. Evidence classes used: **source-verified** (all current claims), plus one static schema export inspection (recorded as source-verified, not runtime-probed). No dispatcher or live-model probe was run.
 
-- Fixed seed recorded for evidence: `farmbench-audit-field-verification-inspector-01` (label only).
-- Ruleset: `standard` · Opening scenario: `standard` canonical opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`, `buildStartingState` in `src/farmbench/engine/scenario.ts`; one layer herd `H-001`, `apiary: []`). · Horizon: 365 days / 1,460 ticks.
-- **Runtime behavior was not re-probed.** No fixed-seed dispatcher probe, no test command, no live model provider. All conclusions are **source-verified** static readings of the current tree; committed artifacts are not treated as proof of today's behavior.
+## Fixed coordinates for any future probe
 
-## Prompt citation resolution (current tree)
-
-| Prompt anchor | Resolved symbol (source-verified) |
+| Item | Value |
 |---|---|
-| `engine/verification.ts#evaluateVerificationCheck` | Present, exported, `verification.ts:259-583`; all eight kinds handled by `ts-pattern` match at `:313-577`. |
-| `tools/registry.ts#exportToolSchemas` | Present, exported, `registry.ts:1157+`; projects `providerVisibleTools()` (`:968-970`). |
-| `engine/verification.ts#cleanAuditCreditCents` | Present, exported, `verification.ts:911-913`; returns `CLEAN_AUDIT_CREDIT_CENTS` (5,000, `:686`) only when `verificationFieldsFor(...).auditReady`. |
-| `engine/observe.ts#buildObservation` | Present; grep confirms **no** verification slice (basis for VER-M2). |
-| `engine/tick.ts#runTick` | Present; no verification-specific write — outcomes persist by immutable state spread. |
-| `engine/ledger.ts#postLedgerEntry` | Called by `recordVerificationOutcome` (`verification.ts:805-817`) and the downstream correction paths (`scheduler.ts:1031-1047, 1082-1098`). |
-| `engine/scoring.ts#scoreFarmRun` | Present; credit reaches NAV through cash; `environmentalQualityBreakdown` zeroes the book bucket once settled (`scoring.ts:689-707`); `stewardshipSignals` exposes the gate (`scoring.ts:1210-1239`). |
-| `engine/state/invariants.ts#assertStateInvariants` | Calls `assertVerificationState` (`invariants.ts:160`), defined at `invariants-extra.ts:2185-2224`. |
+| Seed | `audit-fvi-2026-12-28` (fixed string; not executed) |
+| Ruleset | `realism_v1` |
+| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
+| Horizon | 365 days / 4 phases / 1,460 ticks |
+| Difficulty / observability | `standard` / `full` |
+| Probe authorization | not given → **no runtime probe** |
 
-## Registration and schema evidence
+## Source symbol anchors
 
-- `TOOL_REGISTRY` built once from ordered domain entries and sorted (`registry.ts:844-905`); `TOOL_BY_NAME` throws on a duplicate name at module load (`registry.ts:908-917`). `verify_field` appears once (`tools/registry/scheduler.ts:620`) and `verify_ecosystem_credits` once (`tools/registry/advanced-systems.ts:2198`, included via `advancedSystemsToolEntries` at `:3098`). No shadow registration found.
-- `verify_field` hand-written schema admits all eight `VERIFY_CHECK_KINDS` (`foundation-seams.ts:60-69`) through three aliases `checkKind`/`check_kind`/`check` (`scheduler.ts:631-641`). Phase `M/A/E`, domain `scheduler`, no `available`/`prerequisite` gate, so `availableToolsForState` exposes it in each interactive phase (`registry.ts:1054-1088`). `verify_ecosystem_credits` is phase `*`, domain `ecosystem_markets`, required `recordId` (`advanced-systems.ts:2204-2215`).
-- `exportToolSchemas` exports both via `providerVisibleTools()`; neither is a placeholder.
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` | Evidence |
+|---|---|---|---|---|---|
+| `src/farmbench/engine/verification.ts#evaluateVerificationCheck` | yes | yes | yes | 5 | source-verified |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | 13 | source-verified |
+| `src/farmbench/engine/verification.ts#cleanAuditCreditCents` | yes | yes | yes | 13 | source-verified |
+| `src/farmbench/engine/verification.ts#verificationFieldsFor` | yes | yes | yes | 8 | source-verified |
+| `src/farmbench/engine/verification.ts#verificationResourcesForOrder` | yes | yes | yes | 1 (handler) | source-verified |
+| `src/farmbench/engine/verification.ts#verificationReadingsForOrder` | yes | yes | yes | 2 | source-verified |
+| `src/farmbench/engine/verification.ts#recordVerificationOutcome` | yes | yes | yes | 6 | source-verified |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 34 | source-verified |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 8 | source-verified |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 | source-verified |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 26 | source-verified |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 30 | source-verified |
+| `src/farmbench/engine/chain-audit.ts#chainAuditReport` | yes | yes | yes | 5 | source-verified |
+| `src/farmbench/engine/chain-audit.ts#recordChainAudit` | yes | yes | yes | 10 | source-verified |
+| `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` | yes | yes | yes | 2 | source-verified |
 
-## End-to-end trace actually established
+## Static schema verification
 
-`verify_field` → requires an existing `complete` prior work order (`scheduler.ts:669-683`) → idempotency key `(workOrderId, checkKind, yearIndex, day)` via `verificationOutcomeFor` (`scheduler.ts:723-740`; `verification.ts:689-713`) → `verificationResourcesForOrder` + `verificationEvidenceForState` persist state-derived machine, skill, calibration and readings (`verification.ts:166-251`) → `evaluateVerificationCheck` compares effect data to `COMBINE_BOUNDS`/`SPRAYER_BOUNDS`, planter setup/skill, ration and moisture (`verification.ts:259-583`) → priced downstream effects and notices (`scheduler.ts:956-1135`) → `recordVerificationOutcome` persists the outcome and attempts the once-only credit posting (`scheduler.ts:1137-1143`; `verification.ts:752-838`) → `verificationFieldsFor`/`cleanAuditCreditCents` gate reads (`verification.ts:841-913`) → `get_verification_status` read tool (`records.ts:79-116`) → invariant (`invariants-extra.ts:2185-2224`) → scoring (`scoring.ts:689-707, 1210-1239`).
+`bun -e` invoked `exportToolSchemas()` against the current registry (read-only; not a dispatcher probe).
 
-`verify_ecosystem_credits` → enrolled/pending/verified record + catalog program → `verifyEcosystemCreditsFromState` → `ecosystemEvidenceValid` requires each supplied action to match a real `filedByAgent` operations-log row on the same field (`ecosystem-markets.ts:237-263`), and `ecosystemFieldPracticeEligible` re-derives required practice actions from persisted log state (`ecosystem-markets.ts:279-312`, using `evaluatePracticeEvidence` in `verification.ts:599-626`) → one-year settlement once key (`ecosystem-markets.ts:704-715`). A claim with no filed evidence is rejected with `invalid_evidence` / `no_filed_practice`.
+- `verify_field` exported exactly once, `phase: "M/A/E"`, `domain: "scheduler"`.
+  - `properties.check_kind` and `properties.check` are string enums listing all eight:
+    `dig_check`, `coverage_check`, `loss_check`, `stand_count`, `spray_card`, `feed_audit`, `bin_probe`, `calibration_check`.
+  - `anyOf` requires one of `id`, `work_order_id`, `orderId`; it also carries a dead branch requiring `workOrderId`, which is absent from `properties` after canonicalization (FVI-14).
+  - `ration_components_fed`, `ration_components_expected`, `grain_moisture_pct` are declared but the handler derives readings from state; the description says caller readings are ignored.
+- `verify_ecosystem_credits` exported exactly once, `phase: "*"`, `domain: "ecosystem_markets"`, `required: ["recordId"]`; `field_id`, `loggedActions`, `practice` are present.
+- `providerVisibleTools()` count: 1 for `verify_field`, 1 for `verify_ecosystem_credits` (no shadow/alias duplicate).
 
-## Not run / not proven
+## Source files cited
 
-- No `bun test`, full check chain, CI check, live model provider, or dispatcher probe.
-- No claim of a successful runtime dispatch, a reachable 5,000¢ cash posting in a played season, or entity profitability. The credit is shown by source arithmetic to be unreachable (VER-C1); that is a source-derived impossibility, not a runtime observation.
-- Committed golden/reference artifacts were not consulted as behavioral proof.
+- `src/farmbench/engine/verification.ts`
+- `src/farmbench/engine/chain-audit.ts`
+- `src/farmbench/engine/lifecycle-chains.ts`
+- `src/farmbench/engine/operations-log.ts`
+- `src/farmbench/engine/ecosystem-markets.ts`
+- `src/farmbench/engine/state/foundation-seams.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/state/invariants-extra.ts`
+- `src/farmbench/engine/state/invariants-foundation.ts`
+- `src/farmbench/engine/scheduler/work-orders.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/registry/scheduler.ts`
+- `src/farmbench/tools/registry/scheduler-verification.ts`
+- `src/farmbench/tools/registry/records.ts`
+- `src/farmbench/tools/registry/advanced-systems.ts`
+- `src/farmbench/tools/registry/foundation.ts`
+- `src/farmbench/tools/registry-work-order-activation.ts`
+- `src/farmbench/runner/dispatcher.ts`
+
+## `lat.md` references checked
+
+`lat.md/compliance-trade.md` (verification/chain audit, records), `lat.md/provenance-integrity.md`, `lat.md/precision-agronomy.md`, `lat.md/crop-operations.md`, `lat.md/state-seams.md`, `lat.md/information-programs.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/scheduler.md`, `lat.md/scoring.md`, `lat.md/invariants.md`, plus `README.md` and `CHANGELOG.md`.
+
+Documentation drift found: `lat.md/compliance-trade.md` says six check kinds; current source exposes eight (FVI-13).
+
+## Static verification of the three key gates
+
+1. **Check-kind admission.** `VERIFY_CHECK_KINDS` has eight ids; `verify_field` schema exposes all eight; `evaluateVerificationCheck` has a `match` arm for each (`dig_check`, `coverage_check`, `loss_check`, `stand_count`, `spray_card`, `feed_audit`, `bin_probe`, `calibration_check`).
+2. **Clean-audit credit.** Constant is 5,000¢; `cleanAuditCreditCents` requires `verificationFieldsFor(state).auditReady`; `auditReady` requires `chainAuditReport(state).traceable`. `chainAuditReport` reports 31 duties; `chainAuditTraceable` requires `complete === total`; `dutyEvidenceFor` only accepts matching completed work-order operations, so at least `soil-test`/`sell` duties can never be complete → gate structurally unreachable (FVI-01).
+3. **Clearable issues.** `verificationFieldsFor` has the H-1 `reworkComplete` predicate, but no source writer sets `reworkComplete`; a later PASS does not satisfy `later.reworkComplete === true` (FVI-06). `yearMissingRecords` scans raw history, so a re-filed record does not clear the current-year flag.
+
+## Repro / evidence notes
+
+- No `bun test`, full check chain or live model run was executed.
+- No source/tests/catalog/config/`lat.md/` was modified.
+- `prior/` and `probes/` are absent in this folder and were not touched.
+- All findings are reproducible from the cited scripts by static inspection; runtime confirmation of dispatcher success/failure was not claimed.
+

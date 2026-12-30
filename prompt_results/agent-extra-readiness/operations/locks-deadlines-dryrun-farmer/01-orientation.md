@@ -1,61 +1,46 @@
-# Stage 1 — Orientation (before the agent acts)
+# 1. Orientation — deadlines and locks before the agent acts
 
 **Question:** do observations surface deadlines and any active three-strike locks before the agent acts?
 
-**Answer: deadlines yes, locks only on an explicit tool call — not in the round prompt.**
+**Verdict:** deadlines **yes**; active three-strike locks **yes via `get_observation`**, but not through the engine's `buildObservation` itself.
 
-## How the agent actually sees the world
+## Documented contract
 
-The provider round prompt is built in `src/farmbench/providers/prompt.ts#buildProviderPrompt`
-(lines ~515–566). It calls `cachedObservation(session.run.state, {...})` (`:523`) with seed,
-system names, NAV and a `rounds` slice (`used/left/max/phase`, `:533–538`), then
-`applyObservability(rawObservation, {...})` (`:540–543`). The resolved world therefore contains
-`deadlines` (from `buildObservation`) and `rounds`, but **no `phaseLocks` field**. Verified:
-`cachedObservation`/`buildObservation` in `src/farmbench/engine/observe.ts` contain no lock field
-(grep for `phaseLocks|lockedUntilPhase` in `observe.ts` returns none), and `prompt.ts` never calls
-`withObservationRounds`.
+- `lat.md/tools.md#Observations` (line 25) — the observation projects "deadlines" and says "Phase-lock rejections report `lockedUntilPhase` so an agent knows a 3-strike call lock clears at the next phase. Deadlines also include state-backed contract, insurance, certification, lease and compliance dates on a 60-day horizon, while obligations and scheduled items stay within three days."
+- `lat.md/tool-domains.md#Dry run` (line 19) — dry-run previews are the documented way to validate a plan without mutating state.
 
-Locks are attached only to the `get_observation` **tool result** at the dispatcher boundary:
-`src/farmbench/runner/dispatcher.ts:1644–1649` wraps `get_observation` OK data with
-`withObservationRounds(data, sessionOperatorTelemetry(session), phase)`; `src/farmbench/tools/tool-codes.ts#withObservationRounds`
-(`:110–132`) adds `rounds` plus `phaseLocks` from the telemetry (`PhaseLockView` at `:102–108`:
-`tool`, `failureCount`, `clearingPhase`, `expectedRecoveryTick`). The view is assembled in
-`sessionOperatorTelemetry` (`dispatcher.ts:611–663`) from `session.lockedCalls` and
-`session.failureCounts`, sorted by tool name.
+## Source trace (live callers)
 
-`applyObservability` spreads the whole observation in every branch
-(`src/farmbench/runner/observability.ts:185–275`), so the tool-result `phaseLocks` survive
-projection; `observationWithSessionContext` (`dispatcher-transcript.ts:63–98`) likewise spreads
-`...observation`. So the tool result is faithful — it is the **prompt** that omits them.
+| Element | Where | Live caller chain |
+|---|---|---|
+| `deadlines` projection | `src/farmbench/engine/observe-views.ts:7683` (`buildObservationTail`), published at `src/farmbench/engine/observe.ts:6563` | `buildObservation` (`src/farmbench/engine/observe.ts:5509`) ← `get_observation` handler (`src/farmbench/tools/registry/observe.ts:350`) ← dispatcher `invokeTool` (`src/farmbench/runner/dispatcher.ts:961`) |
+| Near-term obligation/scheduled filter | `NEAR_TERM_DEADLINE_DAYS = 3` (`observe-views.ts:141`), named horizon `NAMED_DEADLINE_HORIZON_DAYS = 60` (`observe-alerts.ts:362`) | both consumed inside `buildObservationTail` |
+| Lock injection | `withObservationRounds` (`src/farmbench/tools/tool-codes.ts:113`) | `invokeToolCore` (`dispatcher.ts:1685`) wraps only `get_observation` results; `sessionOperatorTelemetry` (`dispatcher.ts:624`) builds `phaseLocks` from `session.failureCounts`/`lockedCalls` (`dispatcher.ts:643-653`) |
 
-## Deadlines are genuinely visible before acting
+## Runtime evidence (`seed: "1"`)
 
-- `src/farmbench/engine/observe.ts#DeadlineObservation` (`:2071–2093`) types each deadline with
-  `id`, `kind`, `dueYearIndex`, `dueDay`, `daysUntil`, `amountCents`, a validated `enablingTool`,
-  forced-window `severity` and bounded `affectedIds`.
-- `buildObservation` publishes `deadlines: publishedDeadlines` (`:4688`) where
-  `publishedDeadlines = [...deadlines, ...forcedDeadline]` (`:4287–4310`). The forced-window
-  enabling tool is passed through `validateRegisteredToolReference` (`:4292–4302`) so the agent
-  is not pointed at a phantom tool.
-- Deadlines are labelled persisted settlement inputs: `settlementBasis.persistedIds` includes
-  every deadline id (`:4308–4310`, `:4693–4696`), so a deadline can change a decision rather than
-  being advisory noise. `observationDelta` also reports deadline changes (`:4776`).
-- Docs agree: `lat.md/tools.md#Observations` (`:27–33`) describes deadlines on a 60-day horizon,
-  advice-expiry alerts naming `get_advice`, and enabling-tool validation.
+From `probes/probe-observation.seed1.out`:
 
-## Live caller chain (source-verified)
+- Opening `get_observation` (`code: "OK"`) returned **7 deadline rows**, including `insurance:rma:dec10_cutoff`, `lease_rent:...`, `filing:...`, `lender:review:0` and `labour_filing:...`.
+- Every deadline carried an `enablingTool`, and every enabling tool is registered (`enablingToolsRegistered[*].registered === true`).
+- `get_observation` always includes `phaseLocks` (`hasPhaseLocks: true`, empty array while no lock is active) and `rounds` (`{used:0,left:10,max:10,phase:"morning"}`).
+- After two identical failures and the third (locked) call, `get_observation` returned `phaseLocks: [{tool:"unlay_machine", failureCount:2, clearingPhase:"afternoon", expectedRecoveryTick:1}]` matching `sessionOperatorTelemetry(session).phaseLocks`.
+- Direct call to `buildObservation(state)` (engine seam) returned `hasDeadlines: true`, `hasPhaseLocks: false`, `hasRounds: false`.
 
-`providers/prompt.ts#buildProviderPrompt` → `engine/observe.ts#cachedObservation` →
-`buildObservation` → provider prompt (deadlines, rounds). Separately,
-`providers/session.ts`/`play.ts`/`scripted.ts` → `invokeTool` → `invokeToolCore` →
-`get_observation` handler (`tools/registry/observe.ts:321–359`) → dispatcher
-`withObservationRounds` (`:1644–1649`) → agent-visible `phaseLocks`.
+## What works
 
-## Finding for this stage
+- Deadlines are concrete, state-backed, sorted and bounded, and every row names a registered enabling tool, so an agent can convert a deadline into an action.
+- The lock state reaches the agent through `get_observation` after a strike sequence.
 
-- **F1 [Medium]** Active/impending locks are absent from the always-present provider prompt; the
-  agent learns of them only if it spends a tool call on `get_observation`. This weakens
-  "orientation before acting" for the lock lens. See `findings-and-fixes.md#F1`.
+## What is broken or missing
 
-**Evidence:** source-verified (`prompt.ts:523–543`, `dispatcher.ts:1644–1649`,
-`tool-codes.ts:102–132`, `observe.ts:2071–2093,4287–4310,4688`). No runtime probe run.
+- **Locks are not part of `buildObservation`** (finding **F4**). Any surface that projects `buildObservation` directly (`src/farmbench/runner/play.ts:176`, `src/farmbench/runner/delegation.ts:123`, `src/farmbench/validity/performance.ts:188`) has no lock visibility. The agent only sees `phaseLocks` after a dispatcher-decorated `get_observation` call.
+- `get_observation` only exposes locks *after* the agent has already been locked; there is no proactive pre-lock signal until the `phaseLocks` array contains the tool with `failureCount` 1–2. That is acceptable (the array lists impending locks too), but it depends on the agent calling `get_observation`.
+
+## Fixes
+
+- Add an optional `phaseLocks` input to `ObservationOptions` and pass it from `buildObservation` (`observe.ts:5509`) so every observation surface is lock-aware; keep `withObservationRounds` as the dispatcher-side default. See [findings-and-fixes.md](findings-and-fixes.md) (F4).
+
+## Evidence classes
+
+- `docs-verified` for the `lat.md` claims; `source-verified` for callers; `runtime-probed` from `probes/probe-observation.seed1.out` and `probes/probe-locks.seed1.out`.

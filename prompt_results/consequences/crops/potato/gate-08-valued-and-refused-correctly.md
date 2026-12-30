@@ -1,48 +1,59 @@
-# Gate 8 — Valued and refused correctly (potato)
+# Gate 8 — Valued and refused correctly
 
-Verdict: **Partial** [source-verified; no runtime probe].
+**Verdict: Partially functional (source-verified).** Lot grade, blight, bruise
+and storability reach `GRADE_DISCOUNTS` → `settledLotPriceCents` →
+`buildSettlementTicket` on every sale path. The specialty outlet refusal matrix
+runs only on `settle_specialty_contract` (F7), and post-harvest grading can
+upgrade a sample lot to `A` (F2).
 
 ## Trace tuple
 
-| Field | Record |
+| Element | Value |
 |---|---|
-| Public tool/action and schema | `sell_spot`, `sell_direct`, `settle_specialty_contract`, `sign_marketing_contract`, `sign_specialty_contract`, `file_specialty_document`, `sample_lot`, `process_harvest_lot`, `donate` |
-| Registration / availability predicate | phase-gated |
-| Handler | `marketsToolEntries`, `marketChannelsToolEntries`, `specialtyMarketToolEntries`, `cropAnimalExpansionToolEntries` |
-| Engine mutation | lot consumption, cash/receivable, specialty premium, graded lot, donation receipt |
-| Scheduler/Night caller | market-system Night fills; settlement tools |
-| Persisted state | lot grade/bruise/storage quality, contracts, ledger |
-| Observation/alert | `cropQualityOutlook` (advisory), `potatoGradeAdvisory`, settlement lines |
-| Recovery action | contract, sample, process, donate |
-| Buyer/disposal gate | `settledLotPriceCents` + `contractSaleMode`; `potatoOutletGradeDecision` advisory; `specialtyIdentityGates` |
-| Ledger/NAV settlement | `postSpecialtySettlement`, `sellSpotLot` |
-| Exact source symbol | `market-sale-paths.ts#settledLotPriceCents` (476), `#contractSaleRefusal` (118), `grade-discounts.ts#GRADE_DISCOUNTS` (15), `crop-quality.ts#POTATO_GRADE_OUTLET_ROWS` (2413), `#potatoOutletGradeDecision` (2422), `specialty-contracts.ts#ware_potato` terms (943), `postharvest.ts#postharvestProduceGrade` (107) |
-| Evidence class | source-verified |
+| Public tool/action + schema | `sell_spot` · `sell_direct` · `settle_specialty_contract` · `process_harvest_lot` · `donate_produce` · `force_sale_livestock` |
+| Registration/availability predicate | `TOOL_REGISTRY`; `sell_direct` requires channel supporting crop; `settle_specialty_contract` phase `M/A/E` |
+| Handler | `sellSpot`, `sellDirect`, `settleSpecialtyContract`, `processHarvestLot`, `disposeRefusedLot` |
+| Engine mutation | `lotQualityPricingInputs`, `settledLotPriceCents`, `potatoOutletGradeDecision`, `rootStorageSettlementDock`, `postharvestProduceGrade` |
+| Scheduler/Night caller | `scheduler/index.ts`; `tick.ts#runTick` |
+| Persisted state | `lot.grade`, `lot.bruisePct`, `lot.storageQuality`, `state.finance.cashCents`, `state.market.receivables`, `state.ledger` |
+| Observation/alert | `contractFallback`; `rootHoldingAlerts`; `get_market_status` |
+| Recovery action | `process_harvest_lot`, `configure_root_store`, `donate_produce` |
+| Buyer/disposal gate | `potatoOutletGradeDecision` (`processor`: US1 pay / US2 discount / sample refuse; `food_hub` & `direct_csa`: US1/US2 pay, sample discount), `CONTRACT_SALE_STRICT_CROPS`, `CONTRACT_FALLBACK_FACTOR` (0.8) |
+| Ledger/NAV settlement | `postLedgerEntry`, `computeNav`, `forcedLiquidationNav` |
+| Exact source symbol + evidence class | `engine/market-sale-paths.ts#GRADE_DISCOUNTS`, `#settledLotPriceCents`, `#potatoOutletGradeDecision`, `#rootStorageSettlementDock`, `engine/elevator.ts#buildSettlementTicket`, `engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR`, `#CONTRACT_GATED_CROPS`, `#contractSettlementMode` — **source-verified** |
 
-## What is correct
+## Evidence
 
-- One persisted truth reaches every outlet: `settledLotPriceCents` reads lot grade, `bruisePct` (caps at 10 → US No. 2, 25 → sample), `donRiskPct`, germination, moisture and the persisted refusal reason. A caller grade/price label cannot upgrade it. [source-verified]
-- `GRADE_DISCOUNTS`: US No. 1 = 0, US No. 2 = 2%, sample = 15%. So a bruised/blighted lot earns less everywhere. [source-verified]
-- Without an open marketing contract (`market.contracts`, crop potato, status open) the strict gate refuses every outlet with `NO_CONTRACT`; with one, the full band applies. [source-verified `timing-curves.ts#CONTRACT_SALE_STRICT_CROPS`, `market-sale-paths.ts`]
-- Caller price marks are ignored at spot, direct and specialty outlets; the engine quote is authoritative. [source-verified]
+- **Discounts** — `GRADE_DISCOUNTS` = US No. 1 0, US No. 2 0.02, sample 0.15,
+  `A` 0, feed 0.12. **source-verified.**
+- **Bruise / storage dock** — `settledLotPriceCents`: bruise ≥ 25 downgrades
+  US No. 1/No. 2 → sample; bruise ≥ 10 downgrades US No. 1 → US No. 2;
+  `rootStorageSettlementDock = max(storageLossPct, conditionDock + cellarRotPct/100)`
+  capped at 0.6; payable is the minimum of book value and the grade-adjusted
+  quote. **source-verified.**
+- **Outlet matrix** — `potatoOutletGradeDecision`:
+  - `processor`: US No. 1 pay, US No. 2 discount, sample refuse;
+  - `food_hub` / `direct_csa`: US No. 1 & No. 2 pay, sample discount;
+  - unknown outlet: refuse.
+  It is enforced in `settle_specialty_contract` (refusal `UNACCEPTED_GRADE`);
+  `cropQualitySaleOverlay` is advisory only. **source-verified.**
+- **Contract gating** — `CONTRACT_GATED_CROPS` includes potato;
+  `contractSettlementMode('potato', hasOpenContract)` returns `spot_fallback`
+  0.8 without a contract. `CONTRACT_SALE_STRICT_CROPS` = {potato, pumpkin} makes
+  `sell_spot` refuse `NO_CONTRACT` for potato without a forward contract.
+  **source-verified.**
+- **Settlement ticket** — `buildSettlementTicket` is grain-bushel oriented and
+  is not a potato path; potato settles through market-sale-paths and
+  `postLedgerEntry`. **source-verified.**
 
-## Where refusal is wrong or missing
+## Gaps
 
-- **Potato outlet matrix is advisory only.** `POTATO_GRADE_OUTLET_ROWS` says `processor` refuses `sample` and discounts US No. 2, but `potatoOutletGradeDecision` is only attached as `potatoGradeAdvisory` data in `settle_specialty_contract`; no sale path refuses on it. A sample potato settles at a processor for 85% of quote instead of zero. [source-verified; lat.md line 217 states these are disclosure fields only]
-- **`ware_potato` has no crop scope and no grade gate.** `specialtyProgrammeAcceptsCrop('ware_potato', <any crop>)` returns true because `allowedCropIds` is absent, and the unit/crop gate at settlement only runs for florist/flower lots. `passedSpec` comes from cleanout/off-type/refuge/audit gates, never from lot grade, so a US No. 2/sample potato with the four documents filed earns the US No. 1 premium (25¢ per unit). [source-verified]
-- **Post-harvest grading ignores the source grade.** `postharvestProduceGrade` reads only storage loss, bruise and chilling; a sample potato lot with low storage loss becomes grade `A` and books an 18–22% premium (`processHarvestLot`). [source-verified]
-- **`processor` is not a catalog market channel for potato.** The potato channels are `spot_elevator`, `direct_local`, `direct_csa`, `food_hub`; `processor` exists as a receiving key and can be named in specialty `outlet`, so the matrix's processor row is reached only by caller text. [source-verified `markets.json`, `grain-handling/receiving.json`]
-
-## Bypass attempts
-
-| Attempt | Result |
-|---|---|
-| Caller grade/price relabel | ignored; persisted grade wins |
-| Lot split | no split path; partial sale keeps grade on the remainder |
-| Another buyer | every outlet shares `settledLotPriceCents` |
-| Donation | accepted only as a gift; NAV standing credit is neutralised; no cash |
-| Cull/feed diversion | no potato outlet |
-| Insurance | `enroll_insurance` rejects potato (`UNSUPPORTED_CROP`; potato is absent from `RMA_CROP_PROFILES`) |
-| Forced sale | terminal NAV basis only, not a sale tool |
-| Post-harvest grading | **upgrades a sample lot to A** (F5) |
-| `ware_potato` on another crop / sample lot | **accepted** (F6) |
+- **F7:** the outlet refusal matrix is not consulted on generic channels
+  (`sell_direct` to `food_hub`/`direct_csa` does not apply the potato outlet
+  matrix), so a sample lot can be sold on a generic channel at only the 15 %
+  `GRADE_DISCOUNTS` haircut.
+- **F2:** `process_harvest_lot` sets `grade: 'A'` and `GRADE_DISCOUNTS['A'] = 0`,
+  which can erase the sample/US No. 2 discount on generic channels.
+- **F4:** a signed `ware_potato` specialty contract lives in
+  `signedSpecialtyContracts`, not `state.market.contracts`, so
+  `hasOpenContractForCrop` does not see it and the 0.8 harvest fallback stands.

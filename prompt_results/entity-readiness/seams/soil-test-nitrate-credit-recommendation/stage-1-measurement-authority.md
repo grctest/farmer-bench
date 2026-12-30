@@ -1,32 +1,71 @@
 # Stage 1 — Measurement authority
 
-**Stage verdict: Pass (with caveat).** The composite result comes from state, not a caller-declared nitrate value, and `soilTestNitrateCredit` genuinely weights freshness. The caveat is that the measured value is a *read* of an existing pool, which the settlement later re-applies (see stage 2 / F-01).
+**Gate under test.** The composite result comes from state and
+`soilTestNitrateCredit` weights freshness, not a caller-declared nitrate
+value.
 
-## Complete trace
+**Result: Partially functional (source-verified).**
 
-| Element | Source-verified detail |
-|---|---|
-| Public tool | `soil_test` (`src/farmbench/tools/registry/field-work.ts:1033`, order 18, phase `'*'`, `schemaWithExtraArgs`). Provider-visible via `providerVisibleTools()` → `isAgentAdmitted` (`tools/registry.ts:962-970`); no `placeholder`/`agentSafe:false` flag. |
-| Handler | `fieldWorkToolEntries` `soil_test.invoke` (`field-work.ts:1068-1376`). |
-| Mutation | `createSoilTestRecord` → one new `SoilTestRecord` appended to `field.soilTests` (`field-work.ts:1155-1166`, `:1313`). Caller-supplied `samplingConditions` are validated then ignored and echoed (`ignoredArgs`, `:1131-1147`, `:1355-1357`); authoritative conditions come from `soilTestSamplingConditions(state, ...)` (`:1148-1153`). |
-| Night caller | None needed for measurement; the record is written at submission. Settlement Night caller is `finance-system.ts:189` → `settleStripTrialsNight` → `settleSoilTestNitrateCredits` (`strip-trials.ts:333`). |
-| Observation | `get_soil_report` (`observe.ts:905`, handler `:928-...`) projects `status: resultAvailable ? 'complete' : 'pending'`, `ageDays`, `decisionValidity`, and `nitrateCredit` only when `soilTestResultAvailable` (`:947-958`). |
-| Ledger effect | `postLedgerEntry` debit `professional_fees` / credit `cash` of `test.costCents` (`field-work.ts:1243-1259`); `finance.cashCents` mirrors the credit (`:1283-1286`). Invariant `accountBalanceCents(ledger,'cash') === finance.cashCents` (`state/invariants.ts:247`, `:1235`) holds — the cash update is **not** ledger-bypassing. |
-| Exact authority symbols | `src/farmbench/engine/soil-test.ts#createSoilTestRecord` (`:353-437`), `#measureComposite` (`:777-891`), `#soilTestNitrateCredit` (`:485-526`), `#soilTestCompositeCount` (`:227-246`), `#SOIL_TEST_NITRATE_HALF_LIFE_DAYS` (`:29`, =30). |
-| Evidence class | **source-verified**; prior claim "createSoilTestRecord derives composites from field.soil with no caller nitrate input" is **historical** and confirmed still true. |
+- Exposed — partial: the test request is provider-visible with a closed
+  schema and no nitrate field, but the documented result-read filter
+  (`get_soil_report` `fieldId`/`field_id`) is dropped by the generated read
+  schema (STN-06).
+- Reachable — yes: an opening field (`F-001`), cash and a seeded 1–3
+  business-day turnaround exist.
+- Executed — yes: one state-bound `SoilTestRecord` is written per request
+  with composite analytes measured from `field.soil`.
+- Effective — yes: `soilTestNitrateCredit` converts the mean composite
+  nitrate to kg/ha and applies the 30-day half-life under active growth.
+- Observable — yes: `get_soil_report` and `get_corn_mrtn_n_rate_band` both
+  publish the credit.
+- Settled and durable — yes: the record persists on `field.soilTests` and
+  is settled by the Night pass (stage 2).
+- Repeatable and economical — n/a for this stage (covered in stage 2/4).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol | Finding | Gate |
-|---|---|---|---|---|
-| No caller-declared nitrate enters the record | source-verified | `createSoilTestRecord` has no nitrate input; `measureComposite` reads `input.soil.nitrateNitrogenKgHa` (`:791-794`) | none | Measurement authority |
-| Composite count/acres are state-derived | source-verified | `soilTestCompositeCount(acres, mode)` (`:227-246`), `costCents = count × 1500` (`:427`) | none | Measurement authority |
-| Sampling conditions derive from farm state | source-verified | `soilTestSamplingConditions(state, field.id, field.soil, seed)` (`:1148-1153`); caller values echoed in `ignoredArgs` | none | Measurement authority |
-| Bad sampling fails closed | source-verified | `assessSoilTestSamplingConditions` (`:258-315`) → `invalidatedAnalytes`; `soilTestNitrateCredit` returns `null` when invalidated (`:490-496`) | none | Effective |
-| Result gated by business-day turnaround | source-verified | `soilTestTurnaroundDays` (`:318-323`, 25/60/15 → 1/2/3), `addSoilTestBusinessDays` (`:326-350`, weekends skipped) | none | Reachable |
-| Freshness weighting is live | source-verified | `freshnessFactor = activeGrowingConditions ? 0.5^(age/30) : 1` (`:516-518`) | F-02 applies to *which* consumers use it | Effective |
-| Provisional evidence honesty | source-verified | `SOIL_TEST_ERROR_MODEL.status = 'provisional'` (`:93-112`) | none | Observable |
+| Check | Evidence class | Source |
+|---|---|---|
+| `soil_test` schema is closed and has no nitrate input | source-verified | `src/farmbench/tools/registry/field-work.ts:1072-1110` (`schemaWithExtraArgs` + handler) |
+| Composite analytes are measured from `field.soil` pools, not caller args | source-verified | `src/farmbench/engine/soil-test.ts:355` (`createSoilTestRecord`), `:783` (`measureComposite`) |
+| ppm → kg/ha uses sample depth and bulk density | source-verified | `src/farmbench/engine/soil.ts:831` (`soilTestPpmToKgHa`) |
+| Sampling conditions are derived from state; caller copy is only echoed | source-verified | `src/farmbench/tools/registry/field-work-advisory.ts:297` (`soilTestSamplingConditions`); `field-work.ts:1190` |
+| Invalidated nitrate fails closed (`null` credit) | source-verified | `src/farmbench/engine/soil-test.ts:490` (`soilTestNitrateCredit`) |
+| Freshness = `0.5 ** (ageDays / 30)` under active growth | source-verified | `src/farmbench/engine/soil-test.ts:29`, `:517-522` |
+| Turnaround is seeded 1/2/3 business days and skips weekends | source-verified | `soil-test.ts:320` (`soilTestTurnaroundDays`), `:328` (`addSoilTestBusinessDays`) |
+| `get_soil_report` publishes per-test `nitrateCredit` | source-verified | `src/farmbench/tools/registry/observe.ts:1023`, `:1112-1134` |
+| `get_soil_report` read schema drops `fieldId`/`field_id` | source-verified | `observe.ts:976-982` description; `src/farmbench/tools/registry.ts:331-390` (`readToolArgKeys`) |
+| Only writer of `field.soilTests` is the `soil_test` handler | source-verified | `src/farmbench/tools/registry/field-work.ts:1353` |
+| Night settlement of the credit (next stage) | source-verified | `src/farmbench/engine/soil-test.ts:533`; `src/farmbench/engine/finance-system.ts:187` |
 
-## Assessment
+## End-to-end trace
 
-The measurement authority is sound: `field.soil` is the only nitrate source, composite count and cost are derived from field acres and sampling mode, and `soilTestNitrateCredit` applies a real 30-day half-life only under active growth. The seam-level caveat is informational: because the measurement is a read of the pool it does not constitute *new* nitrogen, so any later mutation that writes this measured amount back into the pool (stage 2, F-01) is a double count rather than a credit.
+| Leg | Detail |
+|---|---|
+| Public tool | `soil_test` (`src/farmbench/tools/registry/field-work.ts:1072`, order 18, domain `field_work`, phase `*`) |
+| Handler | `fieldWorkToolEntries` → `soil_test` `invoke` (`field-work.ts:1106`) |
+| Mutation | `createSoilTestRecord` (`soil-test.ts:355`) appends a `SoilTestRecord` to `field.soilTests`; `measureComposite` (`soil-test.ts:783`) reads `soil.{phosphorusKgHa,potassiumKgHa,nitrateNitrogenKgHa,ammoniumNitrogenKgHa,organicMatterPct,ph}` and applies seeded log-normal error |
+| Night caller | `finance-system.ts:187` → `settleStripTrialsNight` (`strip-trials.ts:329`) → `settleSoilTestNitrateCredits` (`soil-test.ts:533`) |
+| Observation | `get_soil_report` (`observe.ts:976`, order 20) per-test `nitrateCredit`; `get_corn_mrtn_n_rate_band` (`observe.ts:761`, order 18) `nitrateCredit`; `get_field_status` (indirect) |
+| Ledger effect | `professional_fees` debit / `cash` credit for `compositeCount × 1500¢` (`field-work.ts:1283`); `finance.cashCents` is also decremented by hand (`field-work.ts:1325`) |
+| Exact source symbols | `soilTestNitrateCredit` (`soil-test.ts:490`), `createSoilTestRecord` (`:355`), `soilTestCompositeCount` (`:229`), `soilTestTurnaroundDays` (`:320`), `addSoilTestBusinessDays` (`:328`), `assessSoilTestSamplingConditions` (`:260`), `soilTestSamplingConditions` (`field-work-advisory.ts:297`) |
+| Evidence class | source-verified (all rows) |
+
+## Gate notes
+
+- A `zoneId`-scoped request still measures the whole-field soil pool,
+  sizes composites from `field.acres` (`field-work.ts:1195`) and produces a
+  field-wide credit; `zoneId` is persisted only for observability
+  (`soil-test.ts:171` comment; no consumer in `soilTestNitrateCredit`).
+  This is STN-05 below.
+- Reading a single field's report is documented in the handler (it reads
+  `fieldId`/`field_id`) but the generated schema removes the key because the
+  description never mentions a field (STN-06).
+- No runtime probe was performed; the readout is inferred from source and
+  the committed `readToolArgKeys` filter.
+
+## Findings surfaced in this stage
+
+- STN-05 (Medium) — zone-scoped test measures and credits the whole field.
+- STN-06 (Medium) — `get_soil_report` schema drops `fieldId`/`field_id`.
+- STN-04 (Medium) — `soil_test` updates `finance.cashCents` directly.

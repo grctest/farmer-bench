@@ -1,39 +1,53 @@
-# Stage 8: Winter lay-up and cold start
+# 08 — Winter lay-up and cold start
 
-**Stage verdict: Partially functional** — evidence class **source-verified**. No runtime probe was performed.
+## Scope
+
+Winterisation deadline, `lay_up_machine`/`winterise_irrigation`, `applyMachineLayUp` at Night, missed-winterisation burst, cold-start risk with summer diesel, and cold exposure caps.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Trace element | Exact source | Evidence |
 |---|---|---|
-| Exposed | PASS | `lay_up_machine`, `winterise_irrigation`, `repair_burst_pipe`, `get_water_status` each registered once |
-| Reachable | PARTIAL | lay-up needs a covered shed/cash but not a delivered installed pivot (PV-03) |
-| Executed | PASS | `lay_up_machine` posts 8,500¢; Night `applyMachineLayUp` runs; `winterise_irrigation` stamps field |
-| Effective | PARTIAL | lay-up protects machine condition; only the separate field winterisation stands down burst (PV-03, PV-07) |
-| Observable and recoverable | PASS | deadline day 280, `winterisationStatus`, `BURST_PIPE`, `NO_COVERED_STORAGE`/`SHED_FAILED`, `PIPE_BURST_ACTIVE`→`repair_burst_pipe` |
-| Settled and durable | PASS | once-keyed lay-up and burst ledger postings; year-stamped lay-up/winterised fields |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed freeze/deadline run executed |
+| Winterisation deadline | `src/farmbench/engine/water-rights.ts#WINTERISATION_DEADLINE_DAY = 280`; `winterisationStatus` returns `{winterised, overdue, dueDay}`; overdue when `day > 280` and not winterised | source-verified |
+| Winterisation fee | `WINTERISATION_COST_CENTS = 6_000` posted to `utilities`/`cash` by `createWinteriseIrrigationWorkOrder`; `winterise_irrigation` (phase `M/A/E`) stamps `field.winterisedYearIndex/Day` (direct or via completion); repeat call returns `ALREADY_CONTAINED` with no second debit | source-verified |
+| Burst consequence | `src/farmbench/engine/water-rights.ts#burstPipeOutcome` (deterministic: not winterised + overdue + cold snap) → `failed`, `burstUntilDay = day + BURST_REPAIR_WINDOW_DAYS (21)`, `repairCostCents = BURST_PIPE_REPAIR_COST_CENTS (65_000)` | source-verified |
+| Burst Night writer | `src/farmbench/engine/agronomy-field-weather.ts` Night branch calls `winterisationStatus` + `burstPipeOutcome`, pushes `BurstRepairRecord` + `BURST_PIPE` notice; `src/farmbench/engine/agronomy.ts` stamps `applyBurstToField(...)`, `burstCostPosted: true`, and settles the charge once | source-verified |
+| Burst repair | `repair_burst_pipe` (infrastructure, phase `M/A/E`): clears the stamp, does not double-charge when `burstCostPosted`; `pipeBurstIrrigationGate` refuses irrigation with `PIPE_BURST_ACTIVE` | source-verified |
+| Lay-up at Night | `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` runs in the Night pass (`if (clock.phase === 'night')`), lays up every idle machine during the freezing season (`isFreezingSeason(day)` = day ≤45 or ≥330) at `MACHINE_LAY_UP_COST_CENTS = 8_500` (`repairs`/`cash`), requires a covered intact `machine_shed` with free `SHED_SQ_FT_PER_IMPLEMENT = 200`; otherwise `NO_COVERED_SHED` notice | source-verified |
+| Lay-up tool | `lay_up_machine` (order 72.8, phase `M/A/E`): `NO_COVERED_STORAGE` / `SHED_FAILED` / `SHED_FULL` / `MACHINE_BUSY` / `INSUFFICIENT_FUNDS` / `ALREADY_LAID_UP`, one 8,500¢ debit, stamps `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex`, `layUpStructureId` | source-verified |
+| Unlay | `unlay_machine` clears the stamp at the storage cost; `draw_machine_from_layup` is the companion | source-verified |
+| Cold-start risk | `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT = 0.25`; `coldStartFailureRisk(winterDiesel, freezing)` = 0 if not freezing, 0 if winter diesel, else 0.25; `sprayerWaterFreezeRisk` reuses 0.25 | source-verified |
+| Cold exposure | `machineColdExposureLossPct(temp, risk) = min(8, clamp((2 − temp)/10) * (4 + risk*16))`; Night `applyMachineColdExposure` charges a decaying share `max(0.1, 1/(1 + count*0.25))`, capped at `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` exposures/year, skipped when `layUpCoverActive` | source-verified |
+| Cold wear | `COLD_WEAR_MULTIPLIER = 4` (see stage 3); work in freezing ground wears 4× | source-verified |
+| Observation | `MACHINE_LAID_UP`, `NO_COVERED_SHED`, `MACHINE_COLD_EXPOSURE`, `BURST_PIPE`, `SERVICE_DUE` notices; `get_machinery_status` publishes `coldStartRiskPct`, `laidUp`, `layUpYearIndex/Day`, `coldExposureApplicable`; field water observation names `nextRejectionCode: PIPE_BURST_ACTIVE` | source-verified |
+| Persisted state | `field.winterisedYearIndex/Day`, `field.burstUntilDay`, `field.burstCostPosted`; `machine.laidUp`, `layUpStructureId`, `layUpYearIndex`, `layUpThroughYearIndex`, `coldStartRiskPct`, `coldExposureCount`, `lastColdExposureYearIndex/Day` | source-verified |
+| Invariants | `invariants-foundation.ts` validates `winterisedYearIndex/Day` and `pivotUniformityPct`; `assertMachineInstallSeam` validates install; state is structurally valid | source-verified |
 
-## Complete trace
+## Gate results
 
-- **Public tool/action and schema.** `lay_up_machine {machineId, structureId?, dry_run?}` (machinery, phase M/A/E) with explicit `NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL`, `INSUFFICIENT_FUNDS`, `ALREADY_LAID_UP`, `PREVIEW_ONLY` codes; `winterise_irrigation {fieldId, machineId?, operatorId?}` (field_work); `repair_burst_pipe {fieldId}` (operations); `get_water_status`/infrastructure status expose winterisation.
-- **Registration/availability.** `layUpToolEntry` is in `machineryToolEntries` (once), provider-visible (prior COMMON-08 resolved). `winterise_irrigation` in `fieldWorkToolEntries` (once). `repair_burst_pipe` in `infrastructureToolEntries` (once).
-- **Handler/mutation.** `lay_up_machine` validates shed/cash/busy/catalog and posts one `repairs`/`cash` 8,500¢ line (`MACHINE_LAY_UP_COST_CENTS`), stamps `laidUp`, `layUpStructureId`, `layUpYearIndex`, `layUpThroughYearIndex`, `layUpDay`. `winterise_irrigation` posts one `utilities`/`cash` 6,000¢ line (`WINTERISATION_COST_CENTS`) and stamps `field.winterisedYearIndex`/`winterisedDay` via `applyWinteriseCompletion`. `repair_burst_pipe` posts 65,000¢ once and clears the stamp.
-- **Scheduler/Night caller.** `machinery-system.ts#createMachinerySystem` calls `applyMachineLayUp` unconditionally at Night (`automatic=true`) in freezing season when a covered shed exists, charges 8,500¢ per machine and emits `MACHINE_LAY_UP_NOTICE`; `applyMachineColdExposure` charges up to 8%/night for at most 6 nights/year unless laid up. The burst is stamped by `agronomy-field-weather.ts#settleFieldWeatherAndSoil` → `winterisationStatus`/`burstPipeOutcome` and posted by `agronomy-charges.ts#settleAgronomyCharges` with `burstIrrigationRepairOnceKey`.
-- **Persisted state/invariants.** `machine.laidUp`, `layUpYearIndex`, `layUpThroughYearIndex`, `layUpStructureId`, `coldExposureCount`, `lastColdExposureDay`; `field.winterisedYearIndex`, `winterisedDay`, `burstUntilDay`, `burstCostPosted`; ledger entries and `notice[]`. Invariants bound years/days and field stamps.
-- **Observation/alert.** `observe-alerts.ts` (~1290) publishes the day-280 winterisation alert naming `winterise_irrigation`; `get_water_status` publishes `winterisationStatus`, `burstRepairCostCents`, enabling tool. `get_machinery_status` publishes `laidUp`, `layUpDay`, `coldStartRiskPct`, `winterDiesel`, `coldExposureApplicable`.
-- **Ledger/NAV settlement.** Lay-up 8,500¢, field winterisation 6,000¢ and burst repair 65,000¢ post through the single ledger with once-keys; no NAV mint.
+| Gate | Result |
+|---|---|
+| Exposed | Pass — `winterise_irrigation`, `lay_up_machine`, `unlay_machine`, `repair_burst_pipe`, `get_machinery_status` |
+| Reachable | Pass — the machine shed (3,000 sq ft = 15 slots) exists in the opening scenario; winterisation is reachable for any field with a water right/pivot |
+| Executed | Pass — the Night machinery pass runs `applyMachineLayUp`; the agronomy Night pass writes the burst |
+| Effective | Pass — missed winterisation bursts pipes and blocks irrigation for 21 days; lay-up suppresses cold exposure; cold start is 0.25 risk |
+| Observable / recoverable | Pass — `BURST_PIPE` names `repair_burst_pipe`; `NO_COVERED_SHED` names `lay_up_machine`; `MACHINE_COLD_EXPOSURE` names `lay_up_machine` |
+| Settled / durable | Pass — 6,000¢ winterisation and 65,000¢ burst repair post once; stamps persist across the year boundary (a new year re-arms winterisation) |
+| Repeatable | Pass — second freeze season re-runs; `layUpThroughYearIndex` protects through spring |
 
-## Entity-specific checks
+## Findings in this stage
 
-- `coldStartFailureRisk(winterDiesel, freezing)` = 0.25 (`COLD_START_UPSET_PCT`) with summer fuel in a freeze, 0 with winter diesel; `machineColdExposureLossPct` ≤8%/night, capped at 6 exposures/year; all consume persisted stamps.
-- `applyMachineLayUp` is invoked by the machinery system at Night (`machinery-system.ts` ~676–678) and a missed winterisation bursts as a real state consequence (`PIPE_BURST_ACTIVE` blocks irrigation until `repair_burst_pipe`).
-- Deadline is observable before it closes (`WINTERISATION_DEADLINE_DAY=280`, `winterisationStatus`, status tools, notices).
-- **PV-03:** neither `lay_up_machine` nor the automatic Night lay-up checks `machineDelivered`/`installedFieldId`, so an undelivered pivot can be charged 8,500¢ and take cold exposure; lay-up does not stamp `field.winterisedYearIndex`, so it does not stand down the burst. Fixed-installation pivots being stored in a shed is also a conceptual mismatch.
-- **PV-07:** `winterise_irrigation` force-completes its work order in the handler when no machine/operator is supplied.
+- **F-04 (Medium)** — `winterise_irrigation` is not bound to a delivered/installed pivot (winter-fee caveat). See [findings-and-fixes.md](findings-and-fixes.md).
+- **F-03 (Medium)** — 500 km odometer fires at 50 h, so a pivot parked after winter lay-up hits service earlier than 100 h. See [findings-and-fixes.md](findings-and-fixes.md).
+- **F-07 (Low)** — winterisation (6,000¢ utilities) and lay-up (8,500¢ repairs) are two distinct authorities; the prompt conflates them. See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Findings
+## Notes
 
-- PV-03 (Medium), PV-07 (Low) — see `findings-and-fixes.md`. No Critical/High finding at this stage.
+- `applyMachineLayUp` lays up **every idle machine** at the first freezing-season Night, charging 8,500¢ each, limited by shed free capacity. A farm with a full shed will see `NO_COVERED_SHED` and exposed machines (correct, but a cost/space planning burden).
+- `machineColdExposureLossPct` is exposed to observability via `machineColdExposureComparator` (`settlementInput: false`), which is advisory only.
 
-Back to the [pack index](README.md).
+## Stage outcome
+
+**Partially functional** — the winterisation/burst/cold loop is real and consequential; the asset-binding gap and the odometer interaction remain.
+
+**Evidence class:** source-verified. **Runtime:** not probed.

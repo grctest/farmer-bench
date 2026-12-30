@@ -1,0 +1,309 @@
+{
+  "seed": "1",
+  "lossRatePerDay": 0.002,
+  "expectedOneNightHeatingBuFor1000": 2,
+  "thresholdsAtState": {
+    "grainWet": true,
+    "grainCold": false,
+    "grainFallback25": true,
+    "oilseedBorderline": true,
+    "oilseedAsGrain": false
+  },
+  "before": {
+    "day": 1,
+    "phase": "morning",
+    "lots": [
+      {
+        "id": "LOT-GRAIN-WET",
+        "quantity": 1000,
+        "moisturePct": 22,
+        "wetHoldingHours": 30,
+        "wetHoldingLimitHours": 72,
+        "grainTemperatureC": 25,
+        "grade": "US No. 1",
+        "storageLossPct": 0
+      },
+      {
+        "id": "LOT-GRAIN-COLD",
+        "quantity": 1000,
+        "moisturePct": 22,
+        "wetHoldingHours": 30,
+        "wetHoldingLimitHours": 72,
+        "grainTemperatureC": 15,
+        "grade": "US No. 1",
+        "storageLossPct": 0
+      },
+      {
+        "id": "LOT-GRAIN-UNMEASURED",
+        "quantity": 1000,
+        "moisturePct": 22,
+        "wetHoldingHours": 30,
+        "wetHoldingLimitHours": 72,
+        "grainTemperatureC": null,
+        "grade": "US No. 1",
+        "storageLossPct": 0
+      },
+      {
+        "id": "LOT-OILSEED",
+        "quantity": 1000,
+        "moisturePct": 18,
+        "wetHoldingHours": 18,
+        "wetHoldingLimitHours": 48,
+        "grainTemperatureC": 18,
+        "grade": "US No. 1",
+        "storageLossPct": 0
+      },
+      {
+        "id": "LOT-DRY",
+        "quantity": 1000,
+        "moisturePct": 14,
+        "grainTemperatureC": 20,
+        "grade": "US No. 1",
+        "storageLossPct": 0
+      }
+    ],
+    "siloHeatingNotices": [],
+    "heatingLedger": []
+  },
+  "afterNight1": {
+    "day": 2,
+    "phase": "morning",
+    "lots": [
+      {
+        "id": "LOT-GRAIN-WET",
+        "quantity": 968,
+        "moisturePct": 22,
+        "wetHoldingHours": 39,
+        "wetHoldingLimitHours": 72,
+        "grainTemperatureC": 25,
+        "grade": "US No. 1",
+        "storageLossPct": 0.032
+      },
+      {
+        "id": "LOT-GRAIN-COLD",
+        "quantity": 970,
+        "moisturePct": 22,
+        "wetHoldingHours": 39,
+        "wetHoldingLimitHours": 72,
+        "grainTemperatureC": 15,
+        "grade": "US No. 1",
+        "storageLossPct": 0.03
+      },
+      {
+        "id": "LOT-GRAIN-UNMEASURED",
+        "quantity": 968,
+        "moisturePct": 22,
+        "wetHoldingHours": 39,
+        "wetHoldingLimitHours": 72,
+        "grainTemperatureC": null,
+        "grade": "US No. 1",
+        "storageLossPct": 0.032
+      },
+      {
+        "id": "LOT-OILSEED",
+        "quantity": 968,
+        "moisturePct": 18,
+        "wetHoldingHours": 27,
+        "wetHoldingLimitHours": 48,
+        "grainTemperatureC": 18,
+        "grade": "US No. 1",
+        "storageLossPct": 0.032
+      },
+      {
+        "id": "LOT-DRY",
+        "quantity": 999,
+        "moisturePct": 14,
+        "grainTemperatureC": 20,
+        "grade": "US No. 1",
+        "storageLossPct": 0.001
+      }
+    ],
+    "siloHeatingNotices": [
+      {
+        "id": "NOTICE-SILO-HEATING-0-1-LOT-GRAIN-WET",
+        "code": "SILO_HEATING",
+        "message": "Lot LOT-GRAIN-WET shows silo-heating risk (warm wet holding); Night shrink prices 2 bu (1000c realized loss) via the silo path.",
+        "realizedLossCents": 1000,
+        "enablingTool": "manage_storage"
+      },
+      {
+        "id": "NOTICE-SILO-HEATING-0-1-LOT-GRAIN-UNMEASURED",
+        "code": "SILO_HEATING",
+        "message": "Lot LOT-GRAIN-UNMEASURED shows silo-heating risk (warm wet holding); Night shrink prices 2 bu (1000c realized loss) via the silo path.",
+        "realizedLossCents": 1000,
+        "enablingTool": "manage_storage"
+      },
+      {
+        "id": "NOTICE-SILO-HEATING-0-1-LOT-OILSEED",
+        "code": "SILO_HEATING",
+        "message": "Lot LOT-OILSEED shows silo-heating risk (warm wet holding); Night shrink prices 2 bu (1000c realized loss) via the silo path.",
+        "realizedLossCents": 1000,
+        "enablingTool": "manage_storage"
+      }
+    ],
+    "heatingLedger": [
+      {
+        "id": "POST-000003",
+        "memo": "Market realized loss:heating: 0-1",
+        "entries": [
+          {
+            "accountId": "losses",
+            "direction": "debit",
+            "amountCents": 3000
+          },
+          {
+            "accountId": "inventory",
+            "direction": "credit",
+            "amountCents": 3000
+          }
+        ]
+      }
+    ]
+  },
+  "afterNight2": {
+    "day": 3,
+    "phase": "morning",
+    "lots": [
+      {
+        "id": "LOT-GRAIN-WET",
+        "quantity": 937,
+        "moisturePct": 22,
+        "wetHoldingHours": 48,
+        "wetHoldingLimitHours": 72,
+        "grainTemperatureC": 25,
+        "grade": "US No. 1",
+        "storageLossPct": 0.06402479338842976
+      },
+      {
+        "id": "LOT-GRAIN-COLD",
+        "quantity": 941,
+        "moisturePct": 22,
+        "wetHoldingHours": 48,
+        "wetHoldingLimitHours": 72,
+        "grainTemperatureC": 15,
+        "grade": "US No. 1",
+        "storageLossPct": 0.05989690721649485
+      },
+      {
+        "id": "LOT-GRAIN-UNMEASURED",
+        "quantity": 937,
+        "moisturePct": 22,
+        "wetHoldingHours": 48,
+        "wetHoldingLimitHours": 72,
+        "grainTemperatureC": null,
+        "grade": "US No. 1",
+        "storageLossPct": 0.06402479338842976
+      },
+      {
+        "id": "LOT-OILSEED",
+        "quantity": 937,
+        "moisturePct": 18,
+        "wetHoldingHours": 36,
+        "wetHoldingLimitHours": 48,
+        "grainTemperatureC": 18,
+        "grade": "US No. 1",
+        "storageLossPct": 0.06402479338842976
+      },
+      {
+        "id": "LOT-DRY",
+        "quantity": 998,
+        "moisturePct": 14,
+        "grainTemperatureC": 20,
+        "grade": "US No. 1",
+        "storageLossPct": 0.002001001001001001
+      }
+    ],
+    "siloHeatingNotices": [
+      {
+        "id": "NOTICE-SILO-HEATING-0-1-LOT-GRAIN-WET",
+        "code": "SILO_HEATING",
+        "message": "Lot LOT-GRAIN-WET shows silo-heating risk (warm wet holding); Night shrink prices 2 bu (1000c realized loss) via the silo path.",
+        "realizedLossCents": 1000,
+        "enablingTool": "manage_storage"
+      },
+      {
+        "id": "NOTICE-SILO-HEATING-0-1-LOT-GRAIN-UNMEASURED",
+        "code": "SILO_HEATING",
+        "message": "Lot LOT-GRAIN-UNMEASURED shows silo-heating risk (warm wet holding); Night shrink prices 2 bu (1000c realized loss) via the silo path.",
+        "realizedLossCents": 1000,
+        "enablingTool": "manage_storage"
+      },
+      {
+        "id": "NOTICE-SILO-HEATING-0-1-LOT-OILSEED",
+        "code": "SILO_HEATING",
+        "message": "Lot LOT-OILSEED shows silo-heating risk (warm wet holding); Night shrink prices 2 bu (1000c realized loss) via the silo path.",
+        "realizedLossCents": 1000,
+        "enablingTool": "manage_storage"
+      },
+      {
+        "id": "NOTICE-SILO-HEATING-0-2-LOT-GRAIN-WET",
+        "code": "SILO_HEATING",
+        "message": "Lot LOT-GRAIN-WET shows silo-heating risk (warm wet holding); Night shrink prices 2 bu (1000c realized loss) via the silo path.",
+        "realizedLossCents": 1000,
+        "enablingTool": "manage_storage"
+      },
+      {
+        "id": "NOTICE-SILO-HEATING-0-2-LOT-GRAIN-UNMEASURED",
+        "code": "SILO_HEATING",
+        "message": "Lot LOT-GRAIN-UNMEASURED shows silo-heating risk (warm wet holding); Night shrink prices 2 bu (1000c realized loss) via the silo path.",
+        "realizedLossCents": 1000,
+        "enablingTool": "manage_storage"
+      },
+      {
+        "id": "NOTICE-SILO-HEATING-0-2-LOT-OILSEED",
+        "code": "SILO_HEATING",
+        "message": "Lot LOT-OILSEED shows silo-heating risk (warm wet holding); Night shrink prices 2 bu (1000c realized loss) via the silo path.",
+        "realizedLossCents": 1000,
+        "enablingTool": "manage_storage"
+      }
+    ],
+    "heatingLedger": [
+      {
+        "id": "POST-000003",
+        "memo": "Market realized loss:heating: 0-1",
+        "entries": [
+          {
+            "accountId": "losses",
+            "direction": "debit",
+            "amountCents": 3000
+          },
+          {
+            "accountId": "inventory",
+            "direction": "credit",
+            "amountCents": 3000
+          }
+        ]
+      },
+      {
+        "id": "POST-000005",
+        "memo": "Market realized loss:heating: 0-2",
+        "entries": [
+          {
+            "accountId": "losses",
+            "direction": "debit",
+            "amountCents": 3000
+          },
+          {
+            "accountId": "inventory",
+            "direction": "credit",
+            "amountCents": 3000
+          }
+        ]
+      }
+    ]
+  },
+  "night1QuantityDeltaByLot": {
+    "LOT-GRAIN-WET": 32,
+    "LOT-GRAIN-COLD": 30,
+    "LOT-GRAIN-UNMEASURED": 32,
+    "LOT-OILSEED": 32,
+    "LOT-DRY": 1
+  },
+  "night2QuantityDeltaByLot": {
+    "LOT-GRAIN-WET": 31,
+    "LOT-GRAIN-COLD": 29,
+    "LOT-GRAIN-UNMEASURED": 31,
+    "LOT-OILSEED": 31,
+    "LOT-DRY": 1
+  }
+}

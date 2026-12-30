@@ -1,68 +1,79 @@
-# Stage 4 — Best and worst use (`lime`)
+# Stage 04 — Best and worst use
 
-**Result: partially functional.** Evidence class: **source-verified**. No runtime probe.
+## Scope
 
-Scope guardrail checked: stale or over-applied lime must not receive an *immediate*
-sufficiency credit. Findings: a booking-disclosure floor mismatch (L-9) and an
-alkaline-side pH inversion (L-11). Staleness's 3% drag is source-live and matches the
-documented design; over-application is bounded by the pH ceiling and an advisory
-sufficiency warning rather than a waste penalty, which is the current documented intent.
+Verify good and bad use produce different outcomes: correct rate/timing/window
+improves the intended variable, while over-application, stale or out-of-window
+use produces a documented penalty that is observable.
 
-## Gate table
+## State variables and thresholds (`source-verified`)
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | pass | Same single `apply_lime` entry; `LIME_PH_CEILING`/`LIME_SUFFICIENCY_PH_MIN` published constants. |
-| Reachable | pass | Booking gates on `field.soil.ph >= LIME_PH_CEILING` (7) with a registered, specific code; in-band and stale conditions are advisory warnings. |
-| Executed | pass | `applyLime` raises pH toward 6.8 with `shift = min(1, rate/2)`; over-rate is capped by `shift=1` and inventory; till incorporates pending passes. |
-| Effective | partial | Correct rate/timing improves pH sufficiency; stale field keeps a 0.97 grading drag; but the booking's disclosed pH step uses a 0.05 floor the handler does not apply (L-9), and a pH 6.8–7.0 application moves pH down (L-11). |
-| Observable/recoverable | pass | Sufficiency band, stale, pending incorporation, and expected pH step are returned as warnings; `limeStaleStatus` is published on the field observation. |
-| Settled/durable | pass | `field.lime` persists status and applied clock across ticks; harvest settlement consumes the same staleness (`crop-completion-harvest.ts:918-946`). |
-| Repeatable/economical | pass (technical) | Ceiling refusal is non-destructive; a soil re-test clears staleness; no economic claim probed. |
+- `src/farmbench/engine/soil.ts#LIME_NEUTRAL_PH = 6.8`.
+- `src/farmbench/engine/soil.ts#PH_OPTIMAL_BAND = {min: 6, max: 7}`; the yield
+  quality factor `phQualityFactor(ph)` is 1 inside that band and falls linearly
+  to 0.7 at pH 5.0 or 8.0.
+- `src/farmbench/engine/soil.ts#applyLime`: `shift = min(1, t/ac ÷ 2)`; pH moves
+  toward 6.8. The pH response saturates at **2 t/ac**.
+- `src/farmbench/engine/soil-variable-rate.ts#limeRecommendationTonsPerAcre`:
+  `round((targetPh − ph) × (1 + buffer/8) × 2, 2)` with default buffer 6.8
+  (1.85 multiplier). This is not the inverse of `applyLime`.
+- `src/farmbench/tools/registry-work-order-lime.ts#LIME_PH_CEILING = 7.0`,
+  `#LIME_SUFFICIENCY_PH_MIN = 6.0`, `#LIME_HOPPER_CAPACITY_KG = 400`.
+- `src/farmbench/engine/soil-grading.ts#LIME_STALE_DAYS_WITHIN_HORIZON = 274`;
+  stale lime retains a 0.97 yield factor (`#limeStalenessYieldFactor`) in
+  `#soilGradingQualityFactor` at harvest.
 
-## Evidence matrix
+## Best use (source-derived arithmetic)
 
-| Material claim | Source symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Correct rate moves pH into the optimal band | `soil.ts#applyLime:733-745`, `#phQualityFactor:754-763` (`[6,7]` → 1) | source-verified | confirmed |
-| Over-application is rate-capped | `applyLime` `shift = min(1, t/2)` and `ph = min(8.5, …)`; booking rate ≤10 t/ac (`registry-work-order-lime.ts:66-80`) | source-verified | confirmed |
-| Out-of-window (pH ≥ 7) is refused specifically | `registry-work-order-lime.ts:173-179` returns `LIME_AGRONOMIC_WINDOW_CLOSED`; now registered in `tool-codes.ts:670,909` | source-verified | confirmed (L-8 resolved) |
-| In-band use is advisory, not a promised refusal | `registry-work-order-lime.ts:214-219` warning; `lat.md/machinery-labor.md:67` | source-verified (doc) | consistent |
-| Staleness is reachable in a 365-day run and observable | `soil-grading.ts#LIME_STALE_DAYS_WITHIN_HORIZON:397-399` = 274; `crop-operations.ts:220-244` booking warning; `observe.ts:1110-1124` | source-verified | confirmed |
-| Stale lime keeps a 3% drag; retest clears it | `soil-grading.ts#limeStalenessYieldFactor:497-499`, `#limeStaleStatus:458-484`; `soilGradingQualityFactor:547`; `lat.md/crops.md:19` | source-verified | confirmed |
-| Booking vs settlement pH-step floor differ | `registry-work-order-lime.ts:205-211` vs `crop-operations.ts:745-752` | source-verified | finding L-9 |
-| Liming pH 6.8–7.0 lowers pH | gate `< 7` (`registry-work-order-lime.ts:173`) + `applyLime` moves toward 6.8 (`soil.ts:743`) | source-verified | finding L-11 |
-| No lime over-application waste penalty | `AMENDMENT_OVER_APPLICATION_PENALTY_CENTS_PER_ACRE` applies to `soil-amendments.ts` records, not `lime_soil` effect; docs call lime sufficiency/staleness advisory only | source-verified | by design (not a defect) |
-| Doc drift on the horizon window | `lat.md/crops.md:19` says `round(1.5×365)`; source `soil-grading.ts:397-399` is `round(365×0.75)` | source-verified | finding L-10 |
+For an acidic field at pH 5.5 (e.g. after N acidification from the pH 6.5
+opening; `acidificationPhDelta` = `min(0.5, lb N/ac × 0.0015)`):
 
-## Complete trace
+- Full `phQualityFactor` is reached at pH 6.0. Required shift = 0.5 / 1.3 =
+  0.385 → incorporated rate = 0.77 t/ac. Cost at catalog price 3,500¢/t:
+  **$26.92/ac**.
+- Neutral target (pH 6.8) is reached at the `applyLime` saturation rate of
+  2 t/ac → **$70.00/ac**.
+- 1 t/ac incorporated → shift 0.5 → pH 6.15 (already inside the optimal band).
+- The default observation/VRA advisory (`LIME_VRA_TARGET_PH = 6.8`) recommends
+  **4.81 t/ac** → **$168.35/ac**, which is 2.4× the saturation rate and 6.2× the
+  rate needed for the full quality factor.
 
-- **Public tool/action & schema:** `apply_lime` (Stage 3 schema); `recommend_lime`
-  (`order 1.98`, observe domain, `phase '*'`, read-only) publishes the engine rate.
-  Advisory `limeAdvice` on `buildObservation` (basis `advisory-projection`).
-- **Registration / availability:** one `apply_lime`; `recommend_lime` is a distinct
-  read-only entry in `w3-read-tools.ts`; no shadow/duplicate.
-- **Handler:** `createLimeWorkOrder` gates pH ceiling, emits sufficiency/staleness
-  warnings, computes `expectedPhDelta` from `applyLime(field.soil, effectiveRate)`.
-- **Engine mutation:** `applyLimeWorkOrder` changes `field.soil.ph` and `field.lime.status`;
-  `applyFieldOperationCompletion` flips pending → incorporated on till.
-- **Scheduler/Night caller:** `crop-completion.ts:1763`; zoned `crop-zone-commit.ts:1369`;
-  harvest `crop-completion-harvest.ts:918-946` consumes persisted lime status.
-- **Persisted state & invariants:** `LimeIncorporationState` validated in
-  `invariants-foundation.ts:68-72`; `LIME_STATUSES` set at `:21`.
-- **Observation/alert:** `observe.ts#limeAdvice:3512-3538` gives status `acidic|in-band|
-  at-ceiling`, engine rate, expected step, `enablingTool: apply_lime`;
-  `recommend_lime` basis `'completed soil-test composites'` or `'field soil pH'`.
-- **Ledger/NAV settlement:** over-application still consumes charged tons; the only
-  economic penalty is the purchase already posted and the stale 0.97 grading drag.
-- **Evidence class:** source-verified; committed-artifact advisory schema for
-  `recommend_lime` (`docs/reference/tools/observe-2.json`); no runtime probe.
+## Worst use (source-derived arithmetic)
 
-## Notes / open items
+- **Over-application**: rates above 2 t/ac (up to the schema cap 10 t/ac) produce
+  no extra pH response. There is no refusal and no over-rate warning for rates
+  above saturation; only the existing sufficiency advisory (`pH >= 6.0`) is
+  emitted. Money is silently wasted — see L-02.
+- **Surface without incorporation**: default `incorporationPlanned = false`
+  applies 30% of the rate. At pH 5.0, 2 t/ac surface → pH 5.54
+  (`phQualityFactor` 0.862); subsequent tillage adds only 20% of the remaining
+  gap → pH 5.79 (`0.937`), never full — see L-03.
+- **Applying in the 6.8–6.999 band**: `applyLime` moves pH *down* toward 6.8
+  (e.g. pH 6.9 with 1 t/ac → 6.85), contrary to the documented response — see
+  L-01.
+- **Stale lime**: after 274 days without a soil re-test, `limeStaleStatus`
+  reports stale and `limeStalenessYieldFactor` drags harvest quality to 0.97.
+  A soil test inside the window clears the stamp (`hasRetest`).
+- **Out-of-window**: pH ≥ 7.0 is refused (`LIME_AGRONOMIC_WINDOW_CLOSED`);
+  weather/trafficability gates fire through `workWindowGateForOrder` (outdoor
+  window). There is no crop-stage window for lime (unlike the organic/biogical
+  amendments' `amendmentApplicationInWindow`).
 
-- **L-9 (Low):** for rates below ~0.167 t/ac the booking overstates the pH step because
-  it floors the surface rate at 0.05 while settlement does not.
-- **L-11 (Low):** fields at pH 6.8–7.0 pass the ceiling gate and are told "already in
-  band", yet `applyLime` nudges pH *down* to 6.8. `phQualityFactor` stays 1, so no yield
-  harm, but the tool output is agronomically misleading.
-- **L-10 (Low):** documentation/constant drift for the within-horizon staleness window.
+## Observability of good vs bad use
+
+- Observation exposes `ph`, `limeStatus`, `limeStale` and `limeAdvice`
+  (`src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`).
+- `limeAdvice` currently reports `expectedPhDelta` from the full rate, not the
+  surface 30% rate, so the observed expectation diverges from a default surface
+  booking (L-04).
+- Over-application above saturation has no dedicated alert or code.
+
+## Status
+
+- Good vs bad use differs (pH and `phQualityFactor` respond; stale has a yield
+  drag; pH ceiling and weather gates refuse).
+- **But** the recommended rate is inconsistent with the response curve, the
+  response reverses direction in 6.8–7.0, and over-application is not
+  observable as a warning.
+- Outcome: **partially functional** (`source-verified`).
+- Runtime probe: not performed.

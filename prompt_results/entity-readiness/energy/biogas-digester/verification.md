@@ -1,36 +1,45 @@
-# Verification - biogas digester (digester)
+# Verification — biogas digester
 
-## What was verified
+## Method
 
-Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
+- Date: 2026-12-29. Current worktree source read directly; no `bun test`, no check chain, no model provider, no dispatcher probe.
+- Every claim in the stage documents is evidence-classed: **source-verified**, **committed-artifact**, **runtime-probed** (none), or **historical** (none relied on).
+- Docs read: all non-test Markdown directly under `lat.md/` (including `enterprise-economics.md`, `weather.md`, `land-water.md`, `scoring.md`, `finance-night.md`, `environmental-systems.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `invariants.md`, `state-model.md`, `error-model.md`, `scheduler.md`, `simulation.md`, `season-workflows.md`), plus root `README.md` and `CHANGELOG.md`.
+- No `plans/` or `deferred/` content was used to establish current status.
 
-This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
+## Symbol trace (source-verified)
 
-## Source and corpus inspected
-
-Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
-
-Pack-specific source inspected:
-
-- `src/farmbench/engine/diversified-enterprises.ts (buildDigester, settleBiogasRevenue, digesterNavDeltaCents, applyDigestate, DIGESTATE constants)`
-- `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries`
-- `src/farmbench/engine/scoring.ts#computeNav`
-
-## Probes
-
-None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
-
-## Limits
-
-Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
-
-## Evidence classes used
-
-| Class | Used for |
+| Area | Symbols resolved |
 |---|---|
-| source-verified | registry entries, handlers, engine mutations, constants, gates |
-| committed-artifact | catalog rows and checked-in reference artifacts |
-| runtime-probed | nothing in this pack |
-| historical | earlier audit IDs cited by the prompt notes |
+| Digester engine | `diversified-enterprises.ts#DIGESTER_MIN_HEAD`, `#DIGESTER_CAPITAL_CENTS`, `#DIGESTER_ANNUAL_REVENUE_CENTS`, `#BIOGAS_REVENUE_IS_FLAT`, `#DIGESTATE_PRODUCT_ID`, `#DIGESTATE_KG_PER_HEAD_PER_SEASON`, `#DIGESTATE_VALUE_CENTS_PER_KG`, `#DIGESTATE_HANDLING_COST_CENTS_PER_KG`, `#DigesterState`, `#byproductSaleGate`, `#digesterNavDeltaCents`, `#buildDigester`, `#settleBiogasRevenue`, `#retireDiversifiedEnterprise`, `#applyDigestate`, `#diversifiedDecommissionLiabilityCents`, `#diversifiedDisposalProceedsCents`, `#biogasSettlementOnceKey`, `#nextDiversifiedAssetId`, `#diversifiedLifecycleKey` |
+| Tools | `registry/diversification.ts#diversificationToolEntries` (`build_digester` 133, `settle_biogas_revenue` 134, `apply_digestate` 135, `get_enterprise_status` 136, `retire_enterprise` 137), `registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`, `#REQUIRED_TOOL_ARGS`, `#validationSchemaFor` |
+| Dispatcher / boundary | `tools/registry-types.ts#isToolAvailableInPhase`, `#normalizeToolArgKeys`, `#toolStatusForCode`; `runner/tool-validation.ts#validateToolArgs`, `#unsupportedToolArgs`; `runner/dispatcher.ts#invokeToolCore` |
+| State / ledger | `engine/ledger.ts#postLedgerEntry`, `#hasLedgerOnceKey`, `#accountBalanceCents`; `engine/state/invariants-extra.ts#assertDiversifiedState`; `engine/state/invariants.ts#assertStateInvariants` |
+| NAV / scoring | `engine/scoring.ts#collectRawSums`, `#structureNavBasisCents`, `#computeNav`, `#computeDetailedNav`, `#outstandingObligationsCents`, `#environmentalQualityBreakdown` (`powerContinuityCents`) |
+| Power | `engine/power-system.ts#powerAvailable`, `#derivePowerAvailabilityFactor`, `#applyPowerAvailabilityBucket` |
+| Weather | `engine/weather.ts#dailyWeather`, `engine/calibrated-weather.ts#AMES_ANCHOR`, `engine/observe-views.ts#solarMjToday` |
+| Observation | `engine/observe-views.ts` `energyExport` block, `engine/observe.ts#buildObservation` (`diversified`), `engine/observe-alerts.ts` (no digester alert), `engine/profit-opportunities.ts` (`digester` lever) |
+| Opening | `engine/scenario.ts` (`LIVESTOCK` 60 layer head, `STARTING_CASH_CENTS` 10,000,000, standard opening) |
+| Existing committed tests (not run) | `tests/unit/engine/enh-energy-lifecycle.test.ts`, `tests/unit/engine/p0-energy-ecosystem-integrity.test.ts`, `tests/energy-settlement.test.ts`, `tests/unit/engine/diversified-enterprises.test.ts` |
 
-Back to the [pack index](README.md).
+## End-to-end loop verdicts
+
+| Stage | Verdict | Main evidence |
+|---|---|---|
+| 1. Identity and profile | Fully functional | constants + `digesterStatus` |
+| 2. Build and head gate | Fully functional | `buildDigester` gates, ledger, structure |
+| 3. Flat revenue and settlement | Fully functional | `settleBiogasRevenue` once key + state amount |
+| 4. Digestate byproduct | Partially functional | real lot + soil path; F-BG-02, F-BG-07 |
+| 5. NAV and decommission | Partially functional | structure/liability priced once; F-BG-01 |
+| 6. Observation and alerts | Partially functional | status/obs slice; F-BG-03, F-BG-04 |
+| 7. Failure modes and recovery | Fully functional | all codes + non-destructive |
+| 8. Profit, invariants, repeatability | Partially functional | two-year payback; F-BG-01; no probe |
+
+## What is **not** verified
+
+- No runtime execution of any digester tool through the public dispatcher.
+- No fixed-seed 365-day reconciliation; the NAV/economic numbers are source arithmetic.
+- No confirmation that a real provider/agent reaches the loop within the round budget.
+- No VM/tick-level durability test (year rollover, snapshot/parse round-trip) was executed.
+
+These gaps are why the overall verdict carries the "source-verified; runtime not re-probed" caveat and no runtime success is claimed.

@@ -1,48 +1,29 @@
-# Gate 5 - Persistent
+# Gate 5 — Persistent
 
-Field water, moisture, burst/overdue debt, right expiry, condition and damaged
-output must survive their documented boundaries. All rows are **source-verified**
-unless marked.
+**Gate status: Partially functional (source-verified; not runtime-probed).**
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | Any water mutation, then reads (`get_water_status`, `get_winterisation_status`, `get_infrastructure_status`, `get_field_status`, `get_observation`); `end_day`/year rollover |
-| Registration/availability predicate | Phase-gated reads; rollover via the clock system |
-| Handler | `water.ts#waterToolEntries`, `infrastructure.ts#infrastructureToolEntries`, `observability.ts` |
-| Engine mutation | `water-rights.ts#normalizeWater`, `#ensureFieldWater`, `#burstActive`; `scoring.ts#waterRightCapitalCents` |
-| Scheduler/Night caller | `tick.ts#runTick`; finance Night; year rollover |
-| Persisted state | `water.rights[].usedMl/expiresYearIndex`, `irrigationEvents[]`, `field.soil.waterMm`, `zones[].soilWaterMm`, `burstUntilDay/burstCostPosted`, `winterisedYearIndex/Day`, `pivotUniformityPct`, `frostGuardOrdinal`, `vriSettlement`, `extendedSystems.waterOps`, `extendedSystems.infrastructure.assets[].failed`, `runoffStamps`, `sensors[].drift`, structures/machines condition |
-| Observation/alert | `get_water_status` fields, `get_winterisation_status`, infrastructure status, field water-service projection |
-| Recovery action | Repair, winterise, renew right, recalibrate |
-| Buyer/disposal gate | NAV waterRights/structure/machine buckets read the persisted condition/expiry |
-| Ledger/NAV settlement | `scoring.ts#computeNav` prices rights, structures, machines, infrastructure |
-| Exact source symbol | `src/farmbench/engine/water-rights.ts#burstActive` |
-| Evidence class | source-verified |
+## Persisted water state and boundary behavior
 
-**Verdict: PASS with documented boundaries.** No silent reset of condition or
-failed assets was found; the annual water allocation reset is explicit.
+| State | Owner | Persistence / cap | Cross-tick / cross-year behavior | Evidence |
+|---|---|---|---|---|
+| Water right | `FarmState.water.rights[]` | `usedMl`, `annualLimitMl`, `expiresYearIndex`, source type, priority year; `assertWater` enforces `usedMl ≤ annualLimitMl` and finite non-negative values | `normalizeWater` resets `usedMl` once per new crop year; `ensureFieldWater` blocks a right once `expiresYearIndex < yearIndex`; `waterRightCapitalCents` drops expired rights from NAV (holding 1,000c/ac, forced 700c/ac) | `src/farmbench/engine/water-rights.ts#normalizeWater`, `#ensureFieldWater`, `src/farmbench/engine/scoring.ts#waterRightCapitalCents`, `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertWater` — **source-verified** |
+| Field well | `water.wells[]` | capacity, efficiency, energy per ML, condition 0–100, last test date; invariant requires positive capacity and valid condition | No field-water well condition decay path found; `test_well` raises condition by 5 for 25,000c; new right purchase creates a new well at condition 100 | `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertWater`, `src/farmbench/tools/registry/water.ts#test_well` — **source-verified** |
+| Irrigation events | `water.irrigationEvents[]` | bounded by `MAX_IRRIGATION_EVENTS` (400) for settlement; `recordWateringRound` uses a 24-record slice; event ids unique | Stored with year/day, volume, energy, cost; invariant validates field exists and non-negative values; **zoned completion skips event creation** (F-01) | `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion`, `#recordWateringRound`, `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertWater` — **source-verified** |
+| Field soil / zone soil | `field.soil`, `field.zoneSoils`, `field.zones[].soilWaterMm` | `assertSoilState(field.soil)` checks `waterMm` ≤ field capacity; **no equivalent walk over `zoneSoils` found in `assertSoils`** | Zoned `applyZoneDECommit` adds `mm` to `zoneSoils` with no cap (F-01); unzoned settlement writes field water and optional zone water with cap | `src/farmbench/engine/state/invariants.ts#assertSoils`, `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` — **source-verified** |
+| Winterisation stamp | `field.winterisedYearIndex`, `winterisedDay` | one stamp per field; current-year + day must be ≤ current day for `winterisationStatus` | Stale prior-year stamps cannot satisfy current year; `applyWinteriseCompletion` writes the completed clock | `src/farmbench/engine/water-rights.ts#winterisationStatus`, `#applyWinteriseCompletion` — **source-verified** |
+| Burst stamp | `field.burstUntilDay`, `burstCostPosted` | absolute day (`yearIndex*365+day`) + 21; `repair_burst_pipe`/`clearBurstFromField` removes both | Burst disables irrigation only while absolute day < until; cost once-key `settlement:burst-irrigation-repair:<field>:<year>` prevents duplicate; `burstUntilDay` can survive a year boundary | `src/farmbench/engine/water-rights.ts#burstActive`, `#clearBurstFromField`, `src/farmbench/engine/agronomy-charges.ts#burstIrrigationRepairOnceKey` — **source-verified** |
+| Pivot uniformity and calibration | `field.pivotUniformityPct`; sensor drift on `sensors[]` | bounded 0–100; `pivotUniformityFactor` clamps 0.5; sensor drift 0–1 and recalibration retains 25% | Night calibration reduces by 10 to floor 60; sensor drift accrues once/night and recalibration persists; **free caller write exists** (F-02) | `src/farmbench/engine/water-rights.ts#pivotUniformityFactor`, `src/farmbench/engine/sensor-irrigation.ts#advanceSensorDriftNight` — **source-verified** |
+| Stock-water records | `extendedSystems.waterOps.troughChecks[]` / `frostArms[]` / `heatedTroughs[]`; `herd.stockWaterClearDay` | `troughChecks` retained to 24; frost arms 24; heated troughs 16 | **F-11:** `StockWaterRecord` has `day` only, no `yearIndex`; `stockWaterClearDay` has no year. `waterOpsAlerts` emits the latest frozen check indefinitely and `stockWaterOutage` filters by day only, so a prior-year frozen record can block a new-year fill and a prior-year thaw can suppress a new-year freeze. | `src/farmbench/engine/water-operations.ts#StockWaterRecord`, `#checkStockWater`, `#waterOpsAlerts`; `src/farmbench/engine/livestock-husbandry.ts#stockWaterOutage` — **source-verified** |
+| Water-system structure | `structures[]` condition/resale/storm stamps | monthly -0.5 on day % 30; storm damage clamps; `applyStructureConditionWrite` updates condition and resale | Condition/resale/storm fields persist across years; `water_system` is removed on sale and has no rebuild path (F-14) | `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight`, `src/farmbench/tools/registry/structures.ts#sell_structure` — **source-verified** |
+| Infrastructure pump/well | `extendedSystems.infrastructure.assets[]` | unique ids, condition 0–100, failed flag, inspection dates; repair costs | Failure and inspection history persist; `advanceInfrastructureNight` skips failed assets and preserves notice stamps; refresh/repair clears failed only on paid repair | `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight`, `#repairInfrastructureAsset`, invariants — **source-verified** |
 
-## Boundary behaviour
+## Year-boundary evidence
 
-| State | Boundary | Behaviour |
-|---|---|---|
-| `rights[].usedMl` | Crop-year change | Reset to 0 on the first water use of the new year by `normalizeWater` when `lastIrrigationYearIndex !== yearIndex`; a purchase mid-year carries prior use clamped to the new limit (`acquireWaterRight`). This is an explicit annual allocation, not a hidden reset. |
-| `expiresYearIndex` | Year index | `ensureFieldWater` refuses only when `expiresYearIndex < yearIndex`; the expiry year itself remains usable. `scoring.ts#waterRightCapitalCents` uses the same comparison, so NAV and the gate agree. |
-| `winterisedYearIndex` | Crop-year change | A prior-year stamp no longer counts (`winterisationStatus` requires equality with the current year), so the burst exposure returns each year after day 280. |
-| `burstUntilDay` | Absolute day, crosses year | `absoluteDay(yearIndex, day)` makes the 21-day window continuous across rollover; `burstCostPosted` keeps the Night bill from reposting. After the window, `burstActive` returns false even if the stamp remains, so irrigation resumes 21 days after the break; a repair clears the stamp earlier. |
-| `burstCostPosted` | Repair | `clearBurstFromField` removes both stamp and marker; a second repair cannot charge. |
-| Water-system/structure condition | Months and years | `structuresWearNight` decrements 0.5 every 30th day and persists; `applyStructureWeatherDamage` writes storm damage; NAV prices condition.
-| Machine condition/hours/fuel | Ticks and years | `applyMachineWear`, `recordMachineDistanceKm`, fuel tank draw and `outOfService/readyTick` persist on the machine row. |
-| Infrastructure `failed` | Until repair | Persisted with `failedYearIndex/Day`; the once-per-year notice stamp suppresses repeats; `repairInfrastructureAsset` clears it and sets condition 100. |
-| Sensor drift | Days and years | `advanceSensorDriftNight` accrues from the last drift (or install) date and stamps the day; only `recalibrateSensor` writes it down. |
-| Runoff stamps | Capped history | `stampDrainageRunoff` appends and slices to `MAX_DRAINAGE_RUNOFF_STAMPS`; `floodRunoffExposureBonusPct` reads them later. |
-| Irrigation event history | 400-record cap | `applyIrrigateCompletion` slices the newest 400, so very old events are intentionally lost while rights carry the cumulative `usedMl`. |
-| Damaged output | Harvest lot | The harvested lot carries the stand's grade/quality; nothing in the water layer resets it at rollover. |
+- Right usage resets once per new year; right expiry is enforced by year index and removed from NAV after expiry. This is the required carryover for `usedMl`/`expiresYearIndex`.
+- Burst debt is absolute-day state, so it can remain active across a year boundary; repair clears it and the once-key prevents duplicate posting.
+- Winterisation is current-year scoped; an old stamp does not stand down the burst check in a later year.
+- `water_system` and pump/well condition and failure state are persisted in structures/infrastructure and survive replay and year rollover.
+- The stock-water day-only fields are a year-boundary bug (F-11). The zoned `zoneSoils` path also has no field-capacity assertion (F-01), so persistence of an overfull zone is not safely bounded.
 
-## Persistence defect
+No snapshot/replay, 730-day replay or invariant sweep was executed in this pass. The above is source-level persistence reasoning only.
 
-`water-operations.ts#waterSystemStatus`, `#advanceWaterOpsNight` and
-`#checkStockWater` resolve weather with `dailyWeather(seed, day)` - no climate
-regime and no year index. On year 2 the same seed/day returns year-0 weather, so
-the persisted freeze/frost state of a later year is judged against the wrong
-weather (prior finding F-11-01, still open; see `findings-and-fixes.md`).

@@ -1,42 +1,61 @@
-# Stage 6 — Pricing and reputation
+# 06 — Pricing and reputation
 
-**Entity:** `accountant` · **Evidence:** source-verified only; runtime not re-probed.
-**Fixed context:** seed `contractors-accountant`, ruleset `realism_v1`, canonical opening, horizon 365 days.
+## Scope
+
+Verify the 20,000¢ fee is debited once and only on a valid request, that
+accuracy 0.88 and bias 0.02 shape returned advice through the published
+information-source math, that the no-conflict flag is honest, that the fee is
+not caller-adjustable, and that failed/cancelled engagements cannot mint cash
+or leave a phantom debit.
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Source |
-|---|---|---|---|
-| 6.1 | The accountant fee is the catalog constant 20,000¢; only the vet gets a reputation fee multiplier | source-verified | `consultation.ts#requestConsultation` (463–474); `SPECIALISTS.accountant` (61–68) |
-| 6.2 | The fee is debited once per accepted request: `professional_fees` debit / `cash` credit | source-verified | `#requestConsultation` (523–547) |
-| 6.3 | The fee is not caller-adjustable: the closed schema has no fee/cost property and unknown keys are rejected | source-verified | `registry/consultation.ts` inputSchema (67–163); `tool-validation.ts#validateToolArgs` (252–327) |
-| 6.4 | A refusal (unknown specialist, wrong topic, short brief, duplicate, cap, insufficient cash, year horizon) returns the same state with no posting | source-verified | `#requestConsultation` (375–502) |
-| 6.5 | Cancelling before arrival reverses the fee exactly; cancelling once the reply is due forfeits it (`losses` debit / `professional_fees` credit) | source-verified | `#cancelConsultation` (1529–1645), refund/forfeit branches (1546–1577) |
-| 6.6 | Confidence applies accuracy and bias: `skill = accuracy × briefQuality`, `confidence = clamp(0.3, 1, (skill − bias + (draw − 0.5) × 0.2) × terms)`; accountant `terms = 1` | source-verified | `#advanceConsultationNight` (613–631) |
-| 6.7 | A no-conflict specialist gets `biasShift = 0`, so the published bias lowers confidence but does not tilt the suggestion | source-verified | `#advanceConsultationNight` (632–641) |
-| 6.8 | Accountant has no reputation counterparty and no `adjustReputation` call on booking, settlement or cancellation | source-verified | `reputation.ts#COUNTERPARTY` (16–40); `consultation.ts` (548–580, 764–786, 1605–1639) |
-| 6.9 | With a full brief (≥ 80 chars → briefQuality 1) confidence is always in [0.76, 0.96], so the 0.5 projection gate always passes when grounding ≥ 0.66 | source-verified | formula 6.6; `briefQuality` (495–497); `MIN_PROJECTION_QUALITY` (141); grounding (647–653) |
+| Gate | Source | Outcome | Check | Evidence |
+|---|---|---|---|---|
+| Fee 20,000¢ | `SPECIALISTS.accountant.costCents` | `requestConsultation` computes `feeCents` (accountant multiplier = 1) | pass | source-verified |
+| Debited once | `postLedgerEntry(state.ledger, clock, 'Consultation: Accountant', [...])` | debit `professional_fees`, credit `cash`; `finance.cashCents` re-read from ledger | pass | source-verified |
+| Caller cannot adjust fee | schema has no fee field; `requestConsultation` reads `SPECIALISTS` | no caller path | pass | source-verified |
+| Invariant enforces fee | `assertConsultationState`: accountant `costCents === specialist.costCents` | a forged 19999/20001 record throws | pass | source-verified |
+| Accuracy 0.88 / bias 0.02 shape advice | `advanceConsultationNight`: `skill = accuracy * briefQuality`, `confidence = clamp(skill - bias + (draw-0.5)*0.2, 0.3, 1)` | biases confidence and threshold for `no_action`/`change_plan` | pass | source-verified |
+| Conflict honesty | `conflict: false`; no `conflictNoted`; `biasShift` only applied when `conflict` true | no conflict sale | pass | source-verified |
+| Failed request does not charge | validations return before `postLedgerEntry`; state returned unchanged | unknown specialist/topic/brief/cash/cap/duplicate | pass | source-verified |
+| Cancel before arrival refunds | `cancelConsultation` credits `professional_fees`, debits `cash` | cash restored (tests assert) | pass | source-verified |
+| Cancel after arrival does not refund | `losses` debit / `professional_fees` credit, request removed | no cash back | pass (per doc) | source-verified |
+| No phantom debit | one post per request, one cancel post; `suggestion` already set refuses cancel | — | pass | source-verified |
 
-## Full trace
+## Detail
 
-- **Public tool/action and schema.** `manage_consultation action=request`; `action=status` publishes `costCents`, `lagDays`, `accuracy`, `bias`, `conflict`, `topics` for the accountant.
-- **Registration and availability predicate.** `observe` / `M/A/E`.
-- **Handler.** `registry/consultation.ts` (174–210), `(295–315)` for cancel.
-- **Engine mutation.** Fee posting + record (507–547); refund/forfeit posting on cancel.
-- **Scheduler/Night caller.** Confidence and deliverables at Night (`finance-system.ts` 184).
-- **Persisted state and invariants.** `costCents` must equal the catalog fee exactly for non-vet specialists (`assertConsultationState` 1587–1592).
-- **Observation/alert.** Fee and cost published on the pending/ready card (`consultationAlerts` shared fields 1432–1462).
-- **Ledger/NAV settlement.** Stage 10.
-- **Exact source symbols.** `SPECIALISTS`, `requestConsultation`, `cancelConsultation`, `advanceConsultationNight`, `reputationServiceFeeMultiplier`.
-- **Evidence class.** Source-verified.
+The accountant is one of the specialists without a reputation-scaled fee
+(`vet` and `nutritionist` use `reputationServiceFeeMultiplier`). The
+accountant fee is exactly 20,000¢; the invariant forbids any other value for a
+persisted accountant record. No caller-supplied cost field exists in either
+`manage_consultation` or `request_consultation`.
 
-## Gate verdict
+The advice math is the generic specialist formula:
 
-- **Effective: pass for the priced service.** The fee is real, fixed, state-derived and settled once; the accuracy/bias fields really enter the confidence draw.
-- **Caveat:** with a normal brief the worst roll (0.76) is still far above the 0.5 gate, so the published accuracy band does not produce a meaningful failure mode (ACC-M2). The specialist's accuracy/bias formula is also separate from the shared information-source math (ACC-L6).
+```
+skill       = specialist.accuracy * briefQuality     // 0.88 * [0.5..1]
+confidence  = clamp(skill - specialist.bias + (draw - 0.5) * 0.2, 0.3, 1)
+```
+
+with `draw` from the isolated `consult.reliability` stream
+(`uniform(seed, 'consult.reliability', clock.day, 'reply:' + id, 0)`).
+`briefQuality = min(1, max(0.5, 0.6 + storedBrief.length / 200))`. The
+`bias: 0.02` reduces the accountant's effective confidence; because
+`conflict` is false, the `biasShift`/`conflictNoted` product-tilt path does
+not apply. The no-conflict flag is therefore honest: the accountant does not
+sell the loan or any product it recommends.
+
+Failed validation and cap/duplicate rejections return the original state and
+never call `postLedgerEntry`. Cancellation before arrival posts the exact
+reverse of the fee (no net cash, no net NAV); at/after arrival the fee is
+forfeited to `losses` (cash remains debited, expense reclassified).
+
+## Status
+
+**Fully functional** (source-verified; not runtime-probed).
 
 ## Findings
 
-- [ACC-M2](findings-and-fixes.md#acc-m2) (gate threshold below the reply's own verification threshold).
-- [ACC-L4](findings-and-fixes.md#acc-l4) (standing-neutrality undocumented).
-- [ACC-L6](findings-and-fixes.md#acc-l6) (specialist accuracy/bias not on the shared advice math).
+- ACC-09 (Low): the insufficient-funds rejection lacks an enabling tool, but
+  pricing itself is correct.

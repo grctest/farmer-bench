@@ -1,75 +1,59 @@
-# Stage 3 - Advice generation and error band
+# Stage 3 — Advice generation and error band
 
-**Question:** do `adviceObservation` and `adviceQualityMultiplier` draw a seeded, bounded, noisy
-recommendation with the published accuracy and bias, and is `MIN_ADVICE_ERROR_BAND_MULTIPLIER`
-respected?
+Verify `adviceObservation` / `adviceQualityMultiplier` draw a seeded, bounded
+noisy recommendation with the published accuracy and bias, and that
+`MIN_ADVICE_ERROR_BAND_MULTIPLIER` is respected.
 
-**Run record:** seed `farmbench-audit-neighbour-coffee-2026`, ruleset `realism_v1`, opening scenario
-`standard`, horizon 365 days / 1,460 ticks. **Runtime not re-probed** - all arithmetic below is
-source-derived, not a dispatcher probe.
+Evidence class for every claim on this page: **source-verified**. No runtime
+probe.
+
+## Result
+
+**Partially functional.** The read is seeded, bounded, and the error band
+respects the 0.15 floor and is derived from published parameters only (no truth
+leak). However the published **accuracy is not a directional probability** — it
+enters only as the noise spread `1 - accuracy`, so the realized direction is
+bias-dominated (`NC-07`).
 
 ## Evidence matrix
 
-| # | Gate / check | Expected | Observed in current source | Class | Verdict |
-|---|---|---|---|---|---|
-| 1 | Executed: seeded draw | registered stream, replayable | noise = `(uniform(seed,'advice',day,rngPhaseCoordinate(year,phase,'advice',source.id),0)*2-1) * fidelity * staleness`; `'advice'` is in `src/farmbench/core/rng.ts#RNG_STREAMS` | source-verified | Pass |
-| 2 | Executed: bounded noise | finite bound | `uniform` in [0,1), fidelity clamped to [0.15,1] twice, staleness `1 + lag*0.15`; so `|noise| <= 1.15` on the live path | source-verified | Pass |
-| 3 | Effective: bias applied | published 0.08 enters the value | `value = truth*(1+bias) + noise*spread*|truth|`, `spread = 1-accuracy`; `src/farmbench/engine/info-network.ts#adviceObservation` | source-verified | Pass |
-| 4 | Effective: accuracy is the published hit probability | 0.55 = P(direction right) | accuracy is used only as `spread = 1 - accuracy`; no direction draw exists. For `neighbour_coffee`: fidelity 0.47, staleness 1.15, so the truth multiplier `1.08 + 0.45*noise` lies in **[0.8368, 1.3232]** - the sign can never flip for any non-zero truth. The same bound holds for all eight sources (`max |noise|*spread` is 0.2432 or less, always below `1 + bias`) | source-verified | **Fail - NC-07** |
-| 5 | Effective: error band from published parameters only | no realized-noise term | `errorBand = ceil((|bias|+spread)*max(1,|rounded|)*1.5*fidelity*4)/4` - uses bias, accuracy, rounded value and fidelity, never `|rounded-truth|` | source-verified | Pass |
-| 6 | Effective: band floor | cannot narrow below 0.15x | `fidelity = max(MIN_ADVICE_ERROR_BAND_MULTIPLIER, min(1, fidelityMultiplier))` with `MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15` | source-verified | Pass |
-| 7 | Effective: band covers the realized error for this source | band >= error | For `neighbour_coffee` at fidelity 0.47: band = `0.37365*|value|`. At the noise extremes, error = 0.1632 / 0.3232 truth versus band = 0.3126 / 0.4944 truth, so the band covers here. The interface is honest that this is not guaranteed in general | source-verified | Pass for this source |
-| 8 | Effective: quality multiplier direction | better source tightens precision | `adviceQualityMultiplier` returns a *quality* (higher is better: `accuracy-bias`, conflict x0.9) but the handler multiplies it into a chain where lower means *less noise* and `adviceObservation` multiplies the band by the same number. At truth 100 the 0.72-accuracy `farm_lender` publishes band 42.5 versus `neighbour_coffee` 40.5 | source-verified | **Fail - NC-11** |
-| 9 | Effective: noise independent per read | topic/subject addressed | the draw coordinate contains year, phase, source id, day - **not topic or subject**, so two topics read from `neighbour_coffee` in one phase share the exact same draw | source-verified | **Fail - NC-21** |
-| 10 | Effective: delivered signal keeps request-time noise/fidelity | no caller values | `advanceAdviceNight` calls `adviceObservation(request.sourceId, grounded.truth, request.noise, request.fidelity)` from the persisted request | source-verified | Pass |
+| Gate | Result | Evidence |
+|---|---|---|
+| Seeded draw | pass | handler noise: `uniform(seed, 'advice', state.clock.day, rngPhaseCoordinate(yearIndex, phase, 'advice', sourceId), 0) * 2 - 1`, scaled by `fidelityMultiplier * stalenessMultiplier` (`info-advice.ts` lines 618-635); the per-day phase coordinate makes the draw phase-independent for the same day |
+| Bounded noise | pass | raw uniform in [-1,1]; fidelity clamped to `[0.15, 1]` (`info-advice.ts` ~line 604); `MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15` applied again inside `adviceObservation` |
+| Published accuracy/bias shape the read | pass | `adviceObservation` (`info-network.ts` line 432): `value = truth*(1+bias) + noise*(1-accuracy)*|truth|` (zero truth uses scale 1) |
+| Coarse band from published parameters | pass | `bound = (|bias| + (1-accuracy)) * max(1,|value|) * 1.5 * fidelity`; `errorBand = ceil(bound*4)/4`; never the realized `|value - truth|` |
+| No truth / noise leak | pass | `AdviceObservation` has no `truth`/`error`; committed-artifact `tests/unit/tools/info-observation-honesty.test.ts` asserts `value ± errorBand` cannot reconstruct truth |
+| Quality multiplier | pass | `adviceQualityMultiplier('neighbour_coffee')` = round((0.55-0.08)*1*1000)/1000 = **0.47**; conflict discount 1 because `sellsRecommendation=false` |
+| `MIN_ADVICE_ERROR_BAND_MULTIPLIER` respected | pass | floor applied in both `adviceObservation` and the handler's `fidelityMultiplier` clamp; `MIN_ADVICE_ERROR_BAND_MULTIPLIER` is exported and referenced only by `info-network.ts` |
+| Accuracy bounds realized direction | **fail** | `accuracy` never selects a truthful/falseful direction; a continuous draw sets the sign. For `neighbour_coffee` base fidelity 0.47 and staleness 1.15: `noise = raw*0.47*1.15`, so `value/truth = 1.08 + raw*0.2432`. Since noise amplitude 0.2432 > bias 0.08, `value > truth` for ~66% of draws, not 55% (**NC-07**) |
+| Bounded band inflation | pass | for `truth=100` the band is ≈ 40.5 (≈37.5% of value), i.e. deliberately coarse; `adviceQualityMultiplier` cannot widen it past the raw accuracy spread |
 
-## Derived arithmetic (noise, band, direction)
+## Worked arithmetic (source-derived)
 
-For `neighbour_coffee` on the canonical opening with no sensors, subscriptions or knowledge flags:
+`truth = 100`, `neighbour_coffee`, no sensors/subs/knowledge flags, 1-day lag:
 
-```
-adviceQualityMultiplier = clamp(0.55 - 0.08) = 0.47
-sensorMultiplier = 1 (no weather station / market terminal)
-subscriptionMultiplier = 1 (no catalog subscription covers neighbour_coffee)
-knowledge multiplier = 1 (no flags)
-fidelity = 0.47
-staleness = 1 + 1*0.15 = 1.15
-noise in 0.47 * 1.15 * [-1, 1] = [-0.5405, 0.5405]
-value  = truth * 1.08 + noise * 0.45 * |truth|
-       = truth * (1.08 + 0.45*noise)  in  [0.8368, 1.3232] * truth
-errorBand = ceil(0.53 * max(1,|value|) * 1.5 * 0.47 * 4) / 4 = ceil(1.4946 * |value|) / 4
-```
+- `fidelity = 0.47`; `staleness = 1.15`; `noise = raw * 0.5405`.
+- `value = 108 + raw * 24.32` → range `[83.68, 132.32]`.
+- `errorBand = ceil(0.53 * |value| * 1.5 * 0.47 * 4)/4 = ceil(0.374 * |value|)`,
+  e.g. 40.5 at value 108.
+- Sign of `(value - truth)` is negative only when `raw < -0.329`; P(above truth)
+  ≈ 66%.
 
-Paying for a sensor or subscription would lower the multiplier and therefore both the noise and the
-band; a better *source* would raise it - that is the polarity defect (NC-11), not a sensor defect.
+## Call trace (source-verified)
 
-## Full trace
+1. `get_advice` → `adviceQualityMultiplier(source.id)` = 0.47.
+2. `fidelityMultiplier = max(0.15, min(1, sensor * subscription * quality * adjustedRiskRate(1, flags)))`.
+3. noise computed from the `advice` RNG stream.
+4. `adviceObservation(source.id, truth, noise, fidelityMultiplier)` returns
+   `{sourceId, kind, value, errorBand, accuracy: 0.55, bias: 0.08, conflictOfInterest: false}`.
+5. `AdviceRead` persists the same `value`/`errorBand`.
+6. On delivery (`advanceAdviceNight`) `adviceObservation` is re-run with the
+   captured `noise` and `fidelity` against the snapshot truth.
 
-- **Public tool / action and exact schema:** `get_advice` (`info-advice.ts`).
-- **Registration and availability predicate:** one entry, phase `'*'`, no state predicate.
-- **Handler:** `info-advice.ts` - computes fidelity from sensors, subscriptions, quality and knowledge
-  flags; draws noise; calls `adviceObservation`; stores an `AdviceRead`; stages a pending request.
-- **Engine mutation:** `src/farmbench/engine/info-network.ts#adviceObservation`,
-  `#adviceBiasScore`, `#adviceConflictDiscount`, `#adviceQualityMultiplier`,
-  `#MIN_ADVICE_ERROR_BAND_MULTIPLIER`; `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier`;
-  `src/farmbench/engine/info-subscriptions.ts#adviceSubscriptionMultiplier`.
-- **Scheduler / Night caller:** `src/farmbench/engine/market-advice.ts#advanceAdviceNight` re-derives
-  the delivered observation from the persisted request.
-- **Persisted state and invariants:** `AdviceRead.value/errorBand` on
-  `extendedSystems.infoNetwork.adviceReads` (bounded 16), validated by `assertInfoNetworkExtendedState`
-  (finite value, non-negative finite band); `PendingAdviceRequest.noise/fidelity` validated finite by
-  `assertAdviceState`.
-- **Observation / alert:** reads publish accuracy/bias as a confidence label only
-  (`src/farmbench/engine/observe-alerts.ts#adviceConfidenceLabel`, bands 0.8/0.65); no surface recomputes
-  accuracy from outcomes.
-- **Ledger / NAV settlement:** none.
-- **Exact source symbols:** as listed above plus `src/farmbench/core/rng.ts#uniform`, `#RNG_STREAMS`.
-- **Evidence class:** source-verified.
+## Findings
 
-## Assessment
+- `NC-07` (High) — published accuracy does not bound realized direction.
+- `NC-06` (resolved) — hidden-truth band floor / `value ± errorBand` leak: now
+  resolved (documented in findings-and-fixes.md).
 
-**Partial.** The read is genuinely seeded, bounded and noisy, the bias enters, and the 0.15 band floor is
-respected. Two things are not what the published profile says: `accuracy` is a noise scale rather than
-the directional hit probability it is documented as (NC-07), and the quality term is applied with
-inverted polarity so a better source gets a wider band (NC-11). A third defect - one draw shared by all
-topics of a source in a phase - weakens the independence of repeated reads (NC-21).

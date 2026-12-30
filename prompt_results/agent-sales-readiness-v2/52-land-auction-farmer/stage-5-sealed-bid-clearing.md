@@ -1,68 +1,107 @@
-# Stage 5 - Sealed-bid clearing and settlement
+# Stage 5 — Sealed-bid clearing
 
-Question: does `settleLeaseAuction` clear the winning bid, post it to cash and change the lease/parcel state?
+## Scope
 
-Status: **sale works; rent mutates state but posts no cash in-horizon.**
+`settleLeaseAuction`: is the winning bid posted to cash and the lease/parcel
+state changed?
 
-## What the docs say
+## Source chain
 
-- `lat.md/land-water.md` (Parcels and ownership): buys close at market value plus closing through `buy_land`/`sell_land`; ownership changes flow through land auctions.
-- `lat.md/land-water.md` (Leases): the public `bid_on_land_auction` replaces the internal `settleLeaseAuction` helper.
-- `lat.md/finance.md` (Night settlement): lease rent settles in the Night chain.
+- `settleLeaseAuction` (`src/farmbench/engine/lease-engine.ts`, line 928) is
+  called only from `bid_on_land_auction` (`registry/land-auctions.ts` line 497).
+  It validates the bid is a safe integer, recomputes neighbour bids, and returns
+  `WON` only when `agentBid >= reserve` and `agentBid >= topNeighbourBid`.
+- Rent win path (`land-auctions.ts` lines ~520–700): `createLeaseAgreement`
+  (source `auction`), pushes the lease/parcel/field, and posts the **first**
+  installment (`lease.installments[0]`) with a `onceKey`
+  `settlement:lease-auction-first:<leaseId>:<year>`, splitting cash vs
+  `accounts_payable` when cash is short.
+- Sale win path (`land-auctions.ts` lines ~714–830): `parcelClosingCostsCents`
+  (2%), cash check, ledger debit `land` / credit `cash`, new parcel
+  `tenure: 'owned'` with `marketValueCents = min(catalogQuote, totalCents)`,
+  new field.
+- The lot record is appended to `state.landAuctions.lots` with status `won` and
+  `currentBidder: 'farmer'`; a repeat bid returns `AUCTION_CLOSED`.
 
-## What the code does
+## Runtime evidence (seed 1)
 
-`settleLeaseAuction` (`lease-engine.ts:909-974`) is a **first-price sealed bid**:
+Probe: `probes/probe-clearing-settlement.seed1.ts` (rent at day 255, sale at
+day 125) and `probes/probe-postwin.seed1.ts` (3-day persistence).
 
-- `won` iff `agentBid >= reserve` and `agentBid >= topNeighbourBid`.
-- `clearingBidCentsPerAcre = max(agentBid, topNeighbourBid)` is a display value. When the agent wins, it equals the agent's bid, so the settled price is exactly the agent's bid - there is no second-price or flat-price clearing. (This refutes the "flat price" suspicion in the prompt.)
-- The tool performs its own reserve precheck (`land-auctions.ts:404-422`), so the helper's `BELOW_RESERVE` branch is unreachable through the tool.
+### Rent win — `auction_hill_quarter_rent`, bid 27,000 c/ac
 
-### Sale branch (`land-auctions.ts:575-668`)
+| Field | Before | After |
+|---|---|---|
+| Cash | 10,000,000 | 7,840,000 |
+| Parcels | 1 | 2 (`hill_quarter_160`, `tenure: "leased"`) |
+| Fields | 1 | 2 (`F-002`) |
+| Leases | 1 | 2 (`LEASE-1`, `source: "auction"`) |
+| NAV total | 22,245,700 | 19,568,367 |
+| `rent` ledger balance | 0 | 2,160,000 |
+| `accounts_payable` | 0 | 0 (cash covered it) |
 
-1. `priceCents = round(bidCents)`; `closingCostsCents = parcelClosingCostsCents(priceCents)`; total checked against `state.finance.cashCents` (`:575-588`).
-2. `marketValueCents = min(parcelSaleQuoteCents, totalCents)`, so a discounted reserve cannot mint NAV (`:589-600`).
-3. `postLedgerEntry` debits `land`, credits `cash`; `finance.cashCents` is recomputed from the ledger (`:601-613`).
-4. Adds an owned `LandParcelState` with `marketValueCents`, adds a field, records the lot `won` (`:615-646`).
+Response: `firstInstallmentCents 2160000`, `annualRentCents 4320000`,
+`installmentDays [1, 215]`, `clearingBidCentsPerAcre 27000`,
+`topNeighbourBidCentsPerAcre 26563`, `bidSource "first_price_sealed_bid"`.
 
-This is a real cash + NAV settlement.
+Cash-starved variant (ledger cash drained to 1,000,000): `cashPortionCents
+1000000`, `payablePortionCents 1160000`, cash after 0, `accounts_payable
+1,160,000`. The payable branch is real.
 
-### Rent/renewal branch (`land-auctions.ts:494-572`)
+3 days later (probe `probe-postwin`): lease and field persist, `rent` balance
+is still 2,160,000 (first installment charged once), the lot stays `won`.
+Cash moves 7,840,000 → 7,749,050 over 3 days from ordinary daily costs, not
+from a duplicate rent posting.
 
-1. `nextLeaseSequenceId`, `leaseIdentityConflict`, then `createLeaseAgreement({ annualRentCentsPerAcre: bidCents, structure: 'fixed', parcelId, source: 'auction' })`.
-2. Adds a `leased` parcel carrying `annualRentCents`, adds a field, records the lot `won`.
-3. **No ledger posting, no cash check, no `clampLeaseRentPerAcreCents`, no integer rounding of the bid.**
-4. The lease carries no `landlordId`, unlike every lease made by `create_lease` (`leases.ts:471-479`), so landlord standing resolves to the generic `COUNTERPARTY.landlord` key (`reputation.ts:161-178`).
+### Sale win — `auction_crp_ready_sale`, bid 6,963,040
 
-## Value flow over 365 days
-
-- Rent charges only on days 1 and 215 (`lease-engine.ts:41`; `obligations-night.ts:393-499`). The rent auctions open day 250 and close day 265. A win therefore owes no rent before the run ends.
-- NAV's rent liability counts only installments whose due day is still ahead (`scoring.ts:1523-1546`, folded into obligations at `:1582`). On day 250 both days are past, so the liability is zero. Probe 2: `remainingContractedLeaseRentCents(agreement, 250, [true, true]) = 0` (vs. `713,760` at day 214 with the second unpaid).
-- `terminate_lease` (`leases.ts:2028-2115`) sets `terminated: true` but keeps both the parcel and the field, and stops future rent. So a rent win followed by termination leaves a free field with no rent obligation.
-
-### Probe (seed 1, day 1)
-
-`create_lease hill_quarter_160` posted `annualRentCents: 3,920,000` at `24,500 c/ac` (band-clamped). The auction path for the same lot gates at `8,922 c/ac` with no clamp.
+| Field | Value |
+|---|---|
+| Top neighbour bid (total) | 6,963,037 |
+| Price | 6,963,040 |
+| Closing costs (2%) | 139,261 |
+| Total cash paid | 7,102,301 |
+| Cash after | 2,897,699 |
+| `marketValueCents` booked | 6,426,000 (= min(catalog quote, total)) |
+| Parcel | `crp_ready_strip_35`, `owned`, 35 ac |
+| NAV `land` delta | +6,426,000; NAV total 22,191,700 → 21,393,452 |
 
 ## What works
 
-- Sale wins: real balanced ledger posting, real parcel and field, NAV capped at market.
-- Rent wins: real lease/parcel/field records and a persisted `won` lot; the lease is visible to `get_lease_status` and the Night rent sweep.
+- Clearing is live, deterministic and reaches cash/ledger/NAV: the rent path
+  posts the first installment once, creates lease/parcel/field, and carries an
+  `accounts_payable` balance when cash is short. The sale path pays cash +
+  closing costs and books an owned parcel with a capped mark (no NAV mint).
+- A repeat bid is refused (`AUCTION_CLOSED`, status `won`).
+- `get_lease_status` shows the new auction lease after the win.
 
 ## What is broken or missing for an AI agent
 
-- **No in-year settlement for rent wins** (High): no cash, no receivable, no NAV, no standing. The mechanic is cosmetic in a 365-day run except through unrelated seams.
-- **Unbounded, unrounded rent bid** (Medium): a fractional `bidCentsPerAcre` can make `acres * bid` non-integer, throwing `RangeError` from `createLeaseAgreement` (`lease-engine.ts:256-260`), classified `HARNESS_ERROR` (`tool-codes.ts:1017-1030`). A fractional bid that still yields an integer annual rent persists `currentBidCents: auction.clearingBidCentsPerAcre` (`land-auctions.ts:442`), which the invariant requires to be a safe integer (`invariants-sensing-marketing-water.ts:473-476`) and can fail the next Night close.
-- **Rent band bypass** (Medium): the auction can clear below the published Story County cash-rent floor because it never calls `clampLeaseRentPerAcreCents`.
-- **`auction_home_place_rent` is permanently blocked** (Medium): `home_place_40` is the starting lease parcel in `state.land.parcels` (`scenario.ts:576-584`), and the handler rejects any held parcel with `ALREADY_HELD` (`land-auctions.ts:352-358`).
-- **No purchase basis on sale wins** (Low): `buy_land` calls `recordPurchaseBasis` (`leases.ts:921-925`); the auction does not, so `parcelCostBasisCents` falls back to the capped market value (`parcel-transfers.ts:110-133`).
-- **Sale auctions are dominated by `buy_land`** (Low): the same parcel is available in the same phase at exactly `purchase_price x acres + closing` with financing (`leases.ts:767-925`), while the auction requires beating the deterministic neighbour ladder (probe 3: ~10.5% above catalog) and is cash-only.
+- **Medium — the sale lot cannot be won at its reserve.** The top neighbour bid
+  (6,963,037) exceeds the catalog reserve (6,300,000) by ~10.5%, so the winning
+  bid is 10.5% above reserve and 8.4% above the booked market value
+  (6,963,040 vs 6,426,000). Every sale-lot win destroys ~676k of NAV on the
+  day. The agent can see this only by comparing the catalog quote by hand.
+- **Low — the rent-win NAV drops immediately** (22,245,700 → 19,568,367): cash
+  −2,160,000, plus −517,333 in `environmentalQuality` from the new field's soil
+  sufficiency factors. The lease obligations and the new parcel's value are not
+  separately shown in the observation, so the trade-off is opaque.
+- **Low — `clearingBidCentsPerAcre`/`reserveCentsPerAcre` are totals for sale
+  lots.** `settleLeaseAuction` is called with total cents (`agentBidCentsPerAcre:
+  bidCents`), so the response's `clearingBidCentsPerAcre: 6963040` is not a
+  per-acre number, and the `currentBidCents` stored on the lot is also a total.
+- **Low — `leaseRentLiability` NAV stays 0 after the rent win** even though the
+  second installment (2,160,000) is still owed; the liability is not accrued in
+  the NAV breakdown.
 
-## Fix
+## How to fix
 
-1. Give a rent/renewal win a settlement that lands this year: charge the rent for the remaining term at the win (or book the full term's rent as an obligation), so cash and NAV move.
-2. Round and bound the rent bid (`Math.round`, `Number.isSafeInteger`, `1..LEASE_RENT_PER_ACRE_BAND_CENTS.max`) and reject with `VALIDATION_ERROR` before any state write.
-3. Call `clampLeaseRentPerAcreCents` on the rent reserve/bid so direct and auction rent agree.
-4. Stamp `landlordId` on the lease from the parcel or named landlord.
-5. Skip or repurpose the `home_place_40` rent lot; it can never be bid.
-6. Record purchase basis on the sale path and consider financing parity with `buy_land`.
+- Cap neighbour bids on sale lots at the catalog market value (or at least
+  surface `winAtCentsPerAcre` and `bookCents` side by side on the listing) so a
+  sale win is not a guaranteed NAV write-down.
+- Rename the unit-bearing response fields (add `bidUnit`/`clearingBidCents`
+  and keep `clearingBidCentsPerAcre` only for rent) or pass the unit into
+  `settleLeaseAuction`.
+- Accrue the unpaid lease installment (`leaseRentLiability`) at win time so NAV
+  reflects the obligation.
+

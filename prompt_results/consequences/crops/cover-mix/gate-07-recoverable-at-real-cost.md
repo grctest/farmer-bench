@@ -1,34 +1,61 @@
-# Gate 7 — Recoverable at real cost (`cover_mix`)
+# Gate 07 — Recoverable at real cost
 
-Verdict: **Partially pass** [source-verified]. Late termination, grazing and re-seeding are reachable and persist a bounded recovery, but `terminate_intercrop` charges nothing, residue management has no action, and the grazing-then-terminate sequence stacks benefits instead of trading them off.
+**Verdict: Partially functional.**
+
+Termination and grazing are reachable and cost cash, and the early-graze
+preconditions refuse a herdless or sub-floor graze. But the recovery is not
+bounded in effect: grazing depletion is erased nightly, so grazing does not
+forfeit the N credit; residue removal is not reachable; and the 5,000¢/ac
+service credit is not reduced by a late or failed stand.
 
 ## Trace tuple
 
-- **Public tool/action and schema**: `terminate_intercrop` (free), `terminate_crop` (work order: crew, fuel, wear), `graze_cover_crop` (labour cents), `plant_intercrop` / `plant_field` (re-seed, seed cost).
-- **Registration/availability predicate**: as Gate 1; `graze_cover_crop` needs a herd.
-- **Handler**: `terminateIntercrop`, `applyCoverTermination`, `grazeCoverCrop`, `plantIntercrop`.
-- **Engine mutation**: termination stamps `terminatedYearIndex/Day`; re-seed replaces `intercrop` with a fresh record and `grazing: []`; grazing appends a record and lowers forage.
-- **Scheduler/Night caller**: scheduler completion for the work-order route; direct tool invocation for the others.
-- **Persisted state**: `intercrop`, `forageKgHa`, `fieldHistory`, soil N, `weedSeedbank`, `serviceCreditPostedYearIndex`.
-- **Observation/alert**: `get_intercrop_status` `terminationEligible`; `cover_ready` alert.
-- **Recovery action**: late termination, grazing, re-seed; mowing only as a forage cut (no cover-specific residue action).
-- **Buyer/disposal gate**: none.
-- **Ledger/NAV settlement**: termination posts N; work-order route may post the service credit; re-seed posts `seed`/`cash`.
-- **Exact source symbols**: `terminateIntercrop`, `coverTerminationReady`, `applyCoverTermination`, `grazeCoverCrop`, `plantIntercrop`.
-- **Evidence class**: source-verified.
+| Element | Evidence |
+|---|---|
+| Public tool / action | `terminate_crop` (`field_work` 15.2, machine + operator via `activate_work_order`), `graze_cover_crop` (`field_work` 152, livestock-gated), `terminate_intercrop` (153), `plant_field` re-seed after failure |
+| Handler | `applyCoverTermination`; `grazeCoverCrop`; `terminateIntercrop`; `applyPlantCompletion` (replant after failed stand) |
+| Engine mutation | termination: soil N, residue, seedbank ×0.85, history, service credit; grazing: `forageKgHa` down, feed up, manure N; replant: new `cropStand` |
+| Scheduler / Night caller | work-order progress + completion in `scheduler/index.ts`; `agronomy.ts` nightly biomass overwrite; machinery wear/fuel on `terminate_cover` |
+| Persisted state | `field.soil`, `field.residueKgHa`, `field.weedSeedbank`, `field.forageKgHa`, `field.cropStand`, `field.coverGrazingPaddock` / `field.intercrop.grazing`, `feedReserveKg`, `ledger` |
+| Observation | `coverMix` readout; `intercropAlerts` (floor/no-herd) |
+| Recovery action | late `terminate_crop`; `graze_cover_crop`; re-seed a failed stand via `plant_field` (`replant`/failed stand path) |
+| Buyer / disposal gate | none (no sale) |
+| Ledger / NAV | `terminate_cover` order pays machine/operator costs; `graze_cover_crop` debits `labor` `max(1, round(consumed × 0.4))` cents; `plant_field` seed expense; service credit +5,000¢/ac once |
+| Evidence class | `source-verified` |
 
-## Assessment
+## Recovery paths and their bounds
 
-| Recovery | Reachable | Cost | Bounded once | Residual damage |
-|---|---|---|---|---|
-| Late termination (tool) | yes, ≥30 days after planting [`intercropping.ts` 441-447] | **zero** — no cash, hours, fuel or machine; `costCents: 0` [470-474] | stand is stamped terminated; re-termination refused [438-440] | none; N credit is still full 43 kg/ha |
-| Late termination (work order) | yes | crew/fuel/wear; can post service credit | stand cleared | weed seedbank only ×0.85 |
-| Grazing | yes | `round(consumedKgHa × 0.4)` cents labour [`intercropping.ts` 340-343] | 8 records, 21-day rest | N credit still full on the tool route |
-| Re-seed | yes | seed cost again (4,600¢/ac flat, or 93 lb/ac × 95¢/lb on `plant_field`) | 30-day age gate before the next termination | history/credit interplay |
-| Residue management | **no caller** | n/a | n/a | N/mineralisation and weed-suppression effects cannot be traded |
+- **Premature graze (no biomass)**: `grazeCoverCrop` refuses when
+  `forageKgHa <= 800` with `PRECONDITION_FAILED` and reason "early graze banks no
+  N credit"; refuses with `UNKNOWN_HERD` / `PRECONDITION_FAILED` when no herd;
+  refuses `UNSUPPORTED_SPECIES`. There is **no** N credit granted by the graze
+  itself — only `applyNutrients(soil, { nitrogenKgHa: round(manureKgHa × 0.02) })`.
+  (For the whole-field cover path, `forageKgHa` starts at 0 until GDD grows it,
+  so the floor check is live.)
+  - **Gap (F2)**: via `plant_intercrop`, the stand starts at 6,178 kg/ha, so the
+    floor check passes on day 1 — premature grazing is not denied on that path.
+- **Late termination (after seed set)**: termination is still allowed (no stage
+  gate), banks N scaled by `biomassFraction` and posts the flat 5,000¢/ac credit.
+  It does **not** penalise seed set in `weedSeedbank`: kill/termination seedbank
+  factor is a fixed `0.85` regardless of stage (F4).
+- **Grazing as recovery**: bounded per call (`consumedKgHa` capped by floor and
+  head-days; cost `0.4¢/kg`; rest 21 days; max 8 records) — but the biomass
+  deduction is overwritten by the next agronomy tick because
+  `agronomy.ts` sets `forageKgHa = coverMixBiomassKgHa(stand)` every tick (F3).
+  So grazing does not reduce the eventual N credit and can be repeated.
+- **Residue removal**: `applyFieldOperationCompletion` accepts an optional
+  `residueFate` (`'returned' | 'removed'`) and `residueFateCreditForBiomass`
+  changes N and the weed factor; **no live caller passes it** (scheduler, coop,
+  custom-job, hire-contractor all omit it), and no public tool exposes residue
+  fate for cover biomass. `residueFate` is also ignored for the `cover_mix` N
+  amount in `applyCoverTermination` (only used for the weed factor). (F6)
+- **Re-seed**: a `stage: 'failed'` stand allows `plant_field` with `replant: true`;
+  a non-failed standing cover blocks with `FIELD_OCCUPIED`. Re-seeding does not
+  refund the 5,000¢/ac credit if it was already claimed this field-year (history
+  key). This is a real paid recovery but not a free full-credit reset.
 
-## Failures
+## Verdict rationale
 
-- **F-06 (Medium): residue removal is not a recoverable action.** `residueFate` is never supplied by a caller [source-verified: `crop-operations.ts` 1602, 1627; four call sites].
-- **F-01/F-04 (Critical/High): recovery is profitable and stacking.** Graze mints feed reserve, then `terminate_intercrop` pays the full 43 kg/ha N at zero cost, and the post-graze service credit is still the full 5,000¢/ac on the work-order route [`intercropping.ts` 448-461; `crop-operations.ts` 1527-1572].
-- **F-03 (High): no single authority for what a recovery banks**, because the four termination routes pay different N.
+- Recovery actions exist and are charged.
+- Cost/benefit is not bounded for grazing (nightly reset) and the flat service
+  credit defeats the "no free full credit" expectation after a failed stand.

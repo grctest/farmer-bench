@@ -1,38 +1,47 @@
-# Stage 2 — Reachable (discovery and interaction)
+# Stage 2 — Discovery and interaction
 
-**Gate.** `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+## Scope
 
-**Stage result: Pass**, with INS-01 as agent friction (the standing multiplier is visible but the score/band/next-tool view is not assembled).
+Verify the agent can discover `input_supplier` through the relevant observation/status
+tool and initiate the documented interaction (an input-supplier purchase) through a
+public tool.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| `order_input` available in M/A/E, no domain prerequisite | `tools/registry.ts#availableToolsForState:1054-1088`; entry `inputs.ts:155-164` phase `M/A/E`; `LIVESTOCK_ONLY_TOOLS` at `registry.ts:1041-1051` does not include it | source-verified |
-| `get_input_market`, `get_reputation` available in any phase | `markets.ts:2023-2026`, `community.ts:423-426` phase `*` | source-verified |
-| Discovery through a status tool | `get_input_market` returns catalog-derived quotes with `supplierStandingPriceMultiplier` (`market-input-quote.ts:65-223`, `markets.ts:2048-2071`); `get_reputation('input_supplier')` returns score+band (`community.ts:437-475`); `get_observation().reputation` lists all keys (`observe-views.ts:5412-5426`) | source-verified |
-| Documented interaction is a public tool | `order_input` (`inputs.ts:155-488`) → `placeInputOrder` | source-verified |
-| Cash gate | `input-market.ts:840-849` `INSUFFICIENT_FUNDS` with required/available cents | source-verified |
-| COD gate | `inputs.ts:376-394,419-428` → `input-market.ts#supplierRequiresCashOnDelivery:234-242`; `COD_REQUIRED` with enabling tool `borrow_operating_line` indirectly via handler | source-verified |
-| Capacity / stock / shocks | `INPUT_STOCK_CAPS` `input-market.ts:274-285`; `inputAvailability` :176-183; `rationedSupplyQuantity` from `supply-shocks.ts` at :735-751 | source-verified |
-| No caller-forged standing | Handler resolves supplier id against catalog (`inputs.ts:179-186`) and never reads a score/band argument; `registry-types.ts#normalizeToolArgKeys:354` mirrors id aliases only | source-verified |
-| Enabling-tool hints | `REFUGE_ENABLING_TOOL='order_input'` (`input-market.ts:1159`); `INSUFFICIENT_INVENTORY` for seed names `order_input` (`input-market.ts:1468`) | source-verified |
-| Standing view gap | No `inputSupplierStandingView`; `get_input_market` publishes only the multiplier (`market-input-quote.ts:192`) → INS-01 | source-verified |
+| Step | Public tool / action | Phase | Availability predicate | Handler | Writes | Evidence |
+|---|---|---|---|---|---|---|
+| List suppliers / quotes | `get_input_market` (`src/farmbench/tools/registry/markets.ts:2530`) | `*` | registered, agent-admitted, no `available` predicate, no prerequisite domain | `inputMarketQuote` (`market-input-quote.ts:65`) per product | none (pure read) | `source-verified` |
+| Discover standing | `get_reputation` (`src/farmbench/tools/registry/community.ts:428`, `phase: '*'`, `counterpartyId`/`counterparty_id`/`id` in schema fallback) | `*` | registered, no prerequisite | `getCounterpartyReputation` + `reputationBand` | none | `source-verified` |
+| Place a purchase | `order_input` (`src/farmbench/tools/registry/inputs.ts:158`) | `M/A/E` | registered, no `available`/prerequisite gate, domain `inputs` | `placeInputOrder` (`input-market.ts:595`) | ledger posting, `scheduled` delivery, reputation delta, settlement marker | `source-verified` |
+| Cancel a purchase | `cancel_input_order` (`src/farmbench/tools/registry/inputs.ts:492`) | `M/A/E` | registered, no gate | `cancelInputOrder` (`input-market.ts:395`) | ledger refund, `scheduled` removal, notice, −1 standing, cancel marker | `source-verified` |
+| Negotiation route (aux) | `open_negotiation` (`src/farmbench/tools/registry/advanced-systems.ts:394`) | `*` | `neg-supplier-standard` profile exists in `catalog/data/negotiation/profiles.json` | `createNegotiationSession` | `state.negotiation.sessions` | `source-verified` |
 
-## Complete trace
+Schema/registration checks:
 
-- **Public tool/action + exact schema.** `order_input` with `product`/`item`, `quantity`/`qty`, `supplier`/`supplier_id`; optional seed-lot, refuge and delivery-day aliases as in stage 1. Read tools: `get_input_market` (no applied filters; non-applied keys echoed via `ignoredMarketReadArgs`, `markets.ts:2033`), `get_reputation({counterpartyId:'input_supplier'})`.
-- **Registration and availability predicate.** `TOOL_REGISTRY:844` → `providerVisibleTools:968` → `toolsForPhase` → `availableToolsForState:1054`. `order_input` phase `M/A/E`, no `available`/`prerequisite` predicate; `get_input_market` phase `*`; `get_reputation` phase `*` with required id alternative.
-- **Handler.** `inputs.ts:165-486`: catalog product/supplier resolution, variety and seed-lot parsing, refuge gate (`refugeOrderGate`, `input-market.ts:1253-1333`), COD rating from `programsState.applications` `credit_rating:*`, then `placeInputOrder`. Rejections: `UNKNOWN_ID`, `VALIDATION_ERROR`, `STOCK_OUT`, `REFUGE_REQUIRED`, `REFUGE_SHORTFALL`, `COD_REQUIRED`, `INSUFFICIENT_FUNDS`.
-- **Engine mutation.** `placeInputOrder:596-1024` — availability/price/rationing computed from state, ledger posting, scheduled item, standing credit.
-- **Scheduler/Night caller.** Morning delivery via `market-system.ts:987`; `runTick:83-120` enforces canonical order and re-validates invariants after each tick.
-- **Persisted state and invariants.** `state.reputation.counterparties`, `state.scheduled`, `state.ledger`, `programsState.applications` markers; invariants as stage 1.
-- **Observation/alert.** `get_input_market`; `get_observation().reputation`; seed-shortage alerts from `input-market.ts#inputMarketObservation:1574+` with `enablingTool: 'order_input'`; ETA-revision notice from `inputs.ts:429-471`.
-- **Ledger/NAV settlement.** Prepaid debit/cash credit at placement (`input-market.ts:921-933`); NAV via `computeNav:1032`.
-- **Exact source symbols.** `tools/registry.ts#availableToolsForState`, `#REQUIRED_TOOL_ARGS`, `tools/registry/inputs.ts#inputsToolEntries`, `tools/registry/markets.ts#get_input_market`, `tools/registry/community.ts#get_reputation`, `engine/input-market.ts#placeInputOrder`, `#refugeOrderGate`, `#supplierRequiresCashOnDelivery`.
-- **Evidence class.** source-verified; runtime not re-probed.
+- Exactly one registration per tool name (`order_input`, `cancel_input_order`,
+  `get_input_market`, `get_reputation`): 0 duplicate names.
+- `order_input`'s closed schema comes from `schemaWithExtraArgs('order_input', 'inputs', ...)`
+  and admits `product`, `qty`, `quantity`, `supplier`, `supplier_id`,
+  `supplierStockUnits`, `supplierStock`.
+- The handler reads `supplier`/`supplier_id`, validates the product (`UNKNOWN_ID`) and the
+  supplier (`ORDER` path returns `UNKNOWN_ID` with `{supplierId}` if the id is not a catalog
+  policy).
+- Discovery is state-derived, not caller-forged: `get_input_market` publishes
+  `supplierId`, `supplierStandingPriceMultiplier` and `delivery` per quote;
+  `get_reputation` with `counterpartyId: 'input_supplier:<id>'` (or the seeded
+  `input_supplier`) returns the stored record. `buildObservation` publishes the full
+  `reputation` array including `input_supplier`.
 
-## Assessment
+## Findings in this stage
 
-- Reachable: **Pass** — a cash-ready agent in any of M/A/E can call `order_input` for a catalog product and observe the supplier's price effect through `get_input_market`; no hidden state or caller-supplied score is needed.
-- Friction: INS-01 (Medium) — the agent must combine two reads to learn the standing band and the actual multiplier; there is no supplier-scoped view with a next enabling tool.
+- **NEG-01 (Medium)** — a supplier negotiation can be opened (`neg-supplier-standard`,
+  `subjectKind: 'input'`) and offers exchanged, but no public tool settles a negotiated
+  input price; `settle_negotiated_sale` is output-only and `order_input` does not read
+  `state.negotiation.sessions`. The supplier negotiation route is therefore a dead end
+  for the documented purchase interaction. See `findings-and-fixes.md`.
+
+## Verdict
+
+**Pass for the primary purchase route** (`get_input_market` → `order_input` →
+`cancel_input_order`, plus `get_reputation`) — discoverable and reachable without hidden
+state. Supplementary supplier negotiation is reachable but not consumable (NEG-01).

@@ -1,68 +1,94 @@
 # Stage 2 — Seeded opening
 
-**Question:** does `competitorOpeningEconomics` derive opening cash, debt and NAV
-from the shared seed only, never from live farm state?
+Audit date: 2026-12-28. Seed: `npc-prairie-audit-2026-12-28`. Ruleset: `realism_v1`.
+Opening: `standard`. Horizon: 365 days (1,460 ticks).
 
-**Verdict: Fully functional** (source-verified; no runtime probe).
+## Scope
 
-**Audit record:** seed `npc-prairie-audit-2026`, ruleset `realism_v1`, canonical
-`standard` opening, 365-day horizon. The seed determines the jitter draw; the
-ranges below are source-derived, not drawn.
+`competitorOpeningEconomics` derives opening cash, debt and NAV from the shared
+seed, never from live farm state.
 
 ## Evidence matrix
 
-| Gate | Catalog row / input | Arena handler | Engine mutation | Observation | Ledger / NAV effect | Exact symbol | Evidence class | Verdict |
-|---|---|---|---|---|---|---|---|---|
-| Exposed | `starting_nav_cents: 780000000`, `behaviour: aggressive` | `competitorOpeningEconomics(definition, seed)` | none (pure) | returned object | none | `src/farmbench/engine/competitor-arena.ts#competitorOpeningEconomics` | committed-artifact + source-verified | Pass |
-| Reachable | run seed from `createRun` | `competitorState` ← `createCompetitorArenaState` ← `createRun` | opening arena rows | `get_competitors` rows | none | `src/farmbench/engine/facade.ts#createRun` (lines 197–205) | source-verified | Pass |
-| Executed | definition + seed only | `competitorJitter(\`${seed}:${definition.id}\`)` | NAV/standing/cash computed once | persisted row | none | `competitorJitter` (lines 51–54) | source-verified | Pass |
-| Effective | aggressive branch | cash = 12% of NAV (22% otherwise) | `navCents = max(0, round(start × (1 + 0.02·noise)))` | row | none | `competitorOpeningEconomics` (lines 66–78) | source-verified | Pass |
-| Observable | row fields | summary | none | published | none | `#publicCompetitorRows` | source-verified | Pass |
-| Repeatable | same seed + catalog | canonical SHA-256 hash of a canonical JSON string | pure function, no RNG state | identical row | none | `src/farmbench/core/canonical.ts#canonicalHash` | source-verified | Pass |
+| Gate | Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|---|
+| Reachable | Arena is created at run open from the run seed | `createRun` `src/farmbench/engine/facade.ts:146`; arena branch `:200-208` | source-verified | pass |
+| Reachable | Arena creation requires a non-empty seed and rejects an empty one | `createCompetitorArenaState` `src/farmbench/engine/competitor-arena.ts:312-317` | source-verified | pass |
+| Executed | Opening economics are a pure function of (definition, seed) | `competitorOpeningEconomics` `competitor-arena.ts:163-184` | source-verified | pass |
+| Executed | Jitter is a deterministic canonical hash | `competitorJitter` `competitor-arena.ts:157-160` | source-verified | pass |
+| Executed | Opening never reads farm state | `competitorOpeningEconomics` parameters are `(definition, seed)` only; `createCompetitorArenaState` reads `catalog.competitors` and `seed` only | source-verified | pass |
+| Executed | Runner twin uses the same opening helper | `createCompetitorArena` `src/farmbench/runner/competitors.ts:75-95` → `competitorOpeningEconomics` `:56` | source-verified | pass |
+| Settled | Opening lands in persisted arena state and state hash | `NpcCompetitorState` written at `competitor-arena.ts:321`; `stateHash` = `canonicalHash(state)` `src/farmbench/engine/facade.ts:447` | source-verified | pass |
+| Repeatable | Same seed yields identical arena, different seed yields different NAV | `competitorJitter` + `competitorOpeningEconomics` | source-verified; committed-artifact (`tests/unit/engine/enh-competitor-arena-authority.test.ts`: "opening economics are deterministic per seed") | pass |
 
-## Full trace
+## Complete trace
 
-1. **Catalog row.** `npc-prairie` declares `starting_nav_cents: 780000000`,
-   `behaviour: aggressive`, crops corn/soybean, 1,120 acres.
-2. **Arena handler.** `competitorState` calls
-   `competitorOpeningEconomics(definition, seed)`; this is the only opening
-   authority for the persisted arena.
-3. **Derivation.** `competitorJitter(key)` = `canonicalHash({ competitorJitter: key })`,
-   take the first 12 hex digits, divide by `2^48`, scale to `[−1, 1)`.
-   - `navCents = max(0, round(780,000,000 × (1 + 0.02·noise)))` → **[764,400,000 … 795,600,000] cents**.
-   - `standing = round(50 + 5·noise)` → **45 … 55**.
-   - `cashCents = round(navCents × 0.12)` (aggressive) → **≈91,728,000 … 95,472,000 cents**.
-   For comparison, conservative/balanced farms use 22% cash.
-4. **No live farm state.** The function signature is `(definition, seed)`; it
-   cannot see fields, cash, contracts or the farm's own NAV. The same helper is
-   used by the runner's `competitorFarm` (`src/farmbench/runner/competitors.ts`,
-   lines 48–68), so the runner preview and the engine opening cannot diverge.
-5. **Tick independence.** `advanceCompetitorArenaState` receives no seed at all;
-   its daily noise key is `sharedMarketId:competitorId:year:day`
-   (`competitor-arena.ts`, lines 297–300). The opening is the only seed-dependent
-   part of the arena, which is why the seed cannot leak into the tick.
-6. **Observation.** `get_competitors` publishes the row through
-   `publicCompetitorRows`; `get_shared_market` republishes the same rows.
-7. **Ledger / NAV effect.** None on the farm: the NPC's opening NAV feeds only
-   the relative-NAV rows. The arena-occupancy NAV adjustment in scoring
-   (`npcCapacityNavAdjustmentCents`) reads elevator slot occupancy, not the
-   competitors' NAV, so the ±2% jitter never moves the farm's score.
-8. **Repeatability.** `canonicalHash` sorts keys by UTF-16 code units and hashes
-   canonical JSON, so the jitter is stable across processes/locales; there is no
-   mutable RNG state to replay.
+1. **Catalog row.** `npc-prairie` at
+   `src/farmbench/catalog/data/competitors/competitors.json:31-45` supplies
+   `starting_nav_cents = 780000000` and `behaviour = aggressive`.
 
-## Notes
+2. **Arena handler.** `createCompetitorArenaState(catalog, seed)`
+   (`competitor-arena.ts:312-328`) maps each definition through
+   `competitorState(definition, seed)` (`:187-211`), which calls
+   `competitorOpeningEconomics(definition, seed)`.
 
-- The opening values are not exposed as a "band" to the agent; only the jittered
-  NAV/cash/standing. `noise` itself is returned by the helper but not persisted.
-- `starting_parcel_ids` is validated at bundle assembly but never read by the
-  engine (NP-16), so the opening has no land-base consequence.
-- This helper is the *only* reading of the run seed in the competitor system;
-  if the arena is restored from a snapshot, opening values come from the
-  snapshot, not from a fresh draw (`restoreRun` clones the state).
+3. **Engine mutation.** `competitorOpeningEconomics`
+   (`competitor-arena.ts:163-184`):
 
-## Limits
+   ```text
+   noise    = competitorJitter(`${seed}:${definition.id}`)     // [-1, 1]
+   navCents = round(starting_nav_cents * (1 + noise * 0.02))   // ±2%
+   standing = round(50 + noise * 5)                             // 50 ± 5
+   cashCents = round(navCents * (aggressive ? 0.12 : 0.22))    // 12% for npc-prairie
+   ```
 
-No call was made, so the actual jitter for `npc-prairie-audit-2026` is not
-computed. The range and formula are source-verified; the exact draw would be
-`runtime-probed` and is not.
+   `competitorJitter` (`:157-160`) hashes `{ competitorJitter: key }` with
+   `canonicalHash` and maps the first 48 bits into `[-1, 1]`.
+
+   Source-derived for `npc-prairie` (seed `npc-prairie-audit-2026-12-28`):
+
+   - `navCents` in `[764,400,000, 795,600,000]` ($7.8M ± 2%)
+   - `standing` in `[45, 55]`
+   - `cashCents` in `[91,728,000, 95,472,000]` (12% of NAV)
+   - `lastActionYearIndex = 0`, `lastActionDay = 1`
+
+4. **Run-open wiring.** `createRun` (`facade.ts:146-221`) builds the starting
+   state, then when `catalog.competitors !== undefined &&
+   options.competitors !== false` sets
+   `state.competitors = createCompetitorArenaState(catalog.competitors, options.seed)`
+   (`facade.ts:200-208`). The same seed is used by the runner
+   (`createCompetitorArena`, `runner/competitors.ts:75`, invoked from the
+   validity/driver surface).
+
+5. **Observation.** `get_competitors` reads `state.competitors.competitors`
+   (opening rows) and copies them through `publicCompetitorRows`. The tool also
+   reads `competitorArenaSummary(state.competitors)` for aggregate acreage,
+   crew and contractor share.
+
+6. **Ledger / NAV effect.** At opening there is no ledger posting. The opening
+   NAV is exposed via `navFor` / `openingNavCents`
+   (`src/farmbench/engine/state/nav.ts:29-45`); the occupancy NAV bucket for
+   opening is zero in `scoreFarmRun` (`src/farmbench/engine/scoring.ts:1436`),
+   which is the documented "opening mark is the start-of-run holding value"
+   choice. See FP-04 for the cross-surface asymmetry.
+
+7. **Privacy.** The opening path reads no farm state: the only inputs are the
+   catalog definition and the run seed. This honours the scripted-actor rule.
+
+8. **Debt scope limit.** `NpcCompetitorState`
+   (`src/farmbench/engine/state/advanced-systems-state.ts:158-171`) carries
+   `navCents`, `cashCents`, `standing` and operational fields but no debt
+   component, and `competitorOpeningEconomics` returns no debt. The arena starts
+   from a catalog `starting_nav_cents` rather than an asset/debt decomposition.
+   This is consistent with the arena's scripted-actor design and is recorded as
+   a scope limitation (FP-05), not a regression.
+
+## Status
+
+- Evidence classes: `source-verified` (implementation), `committed-artifact`
+  (`tests/unit/engine/enh-competitor-arena-authority.test.ts`,
+  `tests/unit/runner/drivers-scenarios-competitors.test.ts`,
+  `tests/perennial-provisional.test.ts`).
+- Runtime probe: not performed.
+- Outcome: **functional** (source-verified). Opening is deterministic, seed-only
+  and never farm-dependent.

@@ -1,36 +1,40 @@
 # Stage 9 — Drainage interaction
 
-Verdict: **Fully functional** — over-irrigation and blocked drainage compound on the same field-water state. **source-verified**.
+## Result
 
-## Persona
-
-Seed `7`, ruleset `standard`, tile-drained pivot field, 365-day horizon. Runtime not re-probed.
+**Functional.** Irrigation and tile drainage write the same `field.soil.waterMm`. Over-irrigation
+and blocked drainage compound rather than cancel.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Verdict |
+| Check | Source symbol | Verdict | Evidence |
 |---|---|---|---|
-| `tileDrainageForSoilWater` supplies depth to `updateSoilWithFlux` | `agronomy-field-weather.ts:312-327` | source-verified | pass |
-| blowout ×0.15, blocked outlet ×0.25, controlled retention | `tile-drainage.ts#effectiveDrainageCoefficientMmPerDay:185-203` | source-verified | pass |
-| `setOutletBlocked` single writer via `manage_water_ops block/unblock` | `tile-drainage.ts:171-177`; `water-operations.ts:304-345` | source-verified | pass |
-| `drainedWaterloggingFactor` / `drainageTrafficabilityGain` live | `tile-drainage.ts:294,369`; `agronomy.ts:1823` | source-verified | pass |
-| `repair_tile` (not `repair_tile_blowout`) exposed | `tools/registry/infrastructure.ts` | source-verified | pass |
-| `blowoutProbabilityForField` live at settlement | `agronomy-field-weather.ts:71-99,174-179` | source-verified | pass |
+| Drainage coefficient | `engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` | pass | design × condition × blowout (0.15) × outlet blocked (0.25) × controlled outletting factor × asset service factor |
+| Drain to soil | `#tileDrainageForSoilWater` | pass | `excess = waterMm − fieldCapacity × (1 − retention)`; `min(excess, dailyTileDrainageMm(field, excess, hours))` |
+| Sole writer | `engine/soil.ts#updateSoilWithFlux` | pass | `tileDrainageMm` passed as `soilWeatherFlux` from `agronomy-field-weather.ts#settleFieldWeatherAndSoil` |
+| Waterlogging relief | `#drainedWaterloggingFactor` | pass | reduces WFPS by `0.05 × reliefShare` where `reliefShare = effective / max(1, design)` |
+| Trafficability | `#drainageTrafficabilityGain` | pass | up to 0.25 gain scaled by `effective / design`; used by the trafficability and field reads |
+| Outlet blocking | `#setOutletBlocked` | pass | reached through `manage_water_ops action=block|unblock` (`tools/registry/water-operations.ts`) and `engine/water-operations.ts#setDrainageBlocked` |
+| Outlet control | `engine/water-operations.ts#setDrainageOutlet` / `#controlledDrainageRetention` | pass | `free`/`controlled` persist `field.drainage.outletControl`, read by `settleFieldWeatherAndSoil` and `tileDrainageForSoilWater` |
+| Same water state | `applyIrrigateCompletion` writes `field.soil.waterMm` (clamped to `fieldCapacityMm`), same field that `settleFieldWeatherAndSoil` drains | pass | confirmed by reading both setters |
+| Compounding | — | pass | over-application raises `soil.waterMm` → a blocked/blown tile drains ≤25 %/15 % of design → excess remains in the pool → lower WFPS/yield |
 
-## Complete trace
+## Trace
 
-- **Exposed.** `manage_water_ops action:outlet|block|unblock` (`water-operations.ts:281-345`), `repair_tile`, `get_drainage_status` (`infrastructure.ts`), `install_tile`.
-- **Reachable.** `block`/`unblock` call `setDrainageBlocked` then `setOutletBlocked` on the persisted `field.drainage`; result names the inverse enabling action (`manage_water_ops action:unblock`/`block`, `:339-343`). No hidden prerequisite beyond an existing drainage record.
-- **Executed.** Night `settleFieldWeatherAndSoil` computes `drainageMm = tileDrainageForSoilWater(...)` with `drainageRetentionFactor = controlledDrainageRetention(field.drainage, day)` and feeds it to `updateSoilWithFlux` (`agronomy-field-weather.ts:300-327`). `updateSoilWithFlux` is the sole writer of tile drainage to soil water; the same pool is what irrigation raises in `applyIrrigateCompletion` (`water-rights.ts:1957-1993`).
-- **Effective.** A blocked outlet multiplies the coefficient by 0.25 and a blowout by 0.15, so excess irrigation water lingers, raising WFPS and waterlogging loss (`agronomy.ts:1823`) and delaying trafficability (`drainageTrafficabilityGain`). Storm blowouts are rolled on the seeded `weather` stream and queue a `repair_tile` work order (`agronomy-field-weather.ts:174-246`).
-- **Observable and recoverable.** `TILE_BLOWOUT` notice names `repair_tile`; `get_drainage_status` publishes tile condition, effective coefficient and blowout odds; `get_field_status` publishes drainage state.
-- **Settled and durable.** Drainage record persists on the field; `assertFieldDrainage` validates bounds (`tile-drainage.ts:432-465`); costs are posted at repair by the infrastructure handler, not at block time.
-- **Repeatable and economical.** `setOutletBlocked` is idempotent per state; coefficients are deterministic; repair cost from `tileBlowoutRepairCostCents`.
+```
+irrigate_field(mm=60) → applyIrrigateCompletion: soil.waterMm += effectiveMm (clamped to FC),
+  wastedWaterMm = max(0, effectiveMm − retained)
+manage_water_ops(action='block', fieldId) → setDrainageBlocked → field.drainage.outletBlocked = true
+Night agronomy tick → settleFieldWeatherAndSoil:
+  controlledDrainageRetention(field.drainage, day, { waterMm, fieldCapacityMm })
+  tileDrainageForSoilWater → effectiveDrainageCoefficient (×0.25 blocked) → excess-only drain
+  → updateSoilWithFlux(precip, et0, hours=6, drainageRetentionFactor, tileDrainageMm)
+  → DRAINAGE_NIGHT notice once per field/year
+```
 
-## Exact source symbols
+The irrigation excess therefore survives longer with a blocked outlet and drives waterlogging
+stress in the same tick that consumes the crop's `waterChannel`.
 
-`engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay/#tileDrainageForSoilWater/#setOutletBlocked/#drainedWaterloggingFactor/#drainageTrafficabilityGain/#repairTileBlowout` · `engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil/#blowoutProbabilityForField` · `engine/soil.ts#updateSoilWithFlux` · `engine/water-operations.ts#controlledDrainageRetention/#setDrainageBlocked`.
+## Findings referenced
 
-## Gaps
-
-None stage-specific.
+None open.

@@ -1,67 +1,58 @@
-# Stage 6 - Standing and yield
+# 06 — Standing and yield
 
-Evidence: source-verified unless labelled. No runtime probe was run.
+`beekeeperFallout`, `beeHazardYieldFactor`, `nearestSensitiveNeighbour`; is standing docked and is the hazard factor passed live colonies?
+
+## What the design says (doc-derived)
+
+- `lat.md/community-welfare.md`: neighbour standing is 0–100 (start 50); complaint kinds include drift; `nearestSensitiveNeighbour` targets the affected neighbour; `communityStandingMultiplier` prices 0.95–1.05 and `communityTermsMultiplier` moves terms away from 50.
+- `lat.md/compliance-trade.md`: a drift complaint routes through `recordDriftComplaint`; pollination-contract settlement uses the same state.
+- `lat.md/livestock.md` (apiary section) supplies the honey/pollination model.
+
+## Source trace (source-verified)
+
+- `src/farmbench/engine/apiary-quality.ts#beekeeperFallout` (line 1128): returns `{standingHit: 12, feeDockShare: 0.25}` when `hivesAdjacent && bloomSpray && !coordinated`, otherwise 0.
+- `src/farmbench/engine/bees.ts`:
+  - `beekeeperHit += fallout.standingHit` (line 1337).
+  - At the end of the tick, `complaints = Math.max(1, Math.round(beekeeperHit / 12))`, and `recordNeighbourComplaint` is called on the first `beekeeper` neighbour (lines 2122–2133). `recordNeighbourComplaint` docks 12 when no detail is passed (`community.ts:828–829`).
+  - `BEEKEEPER_FALLOUT` notice is emitted (line 2168).
+  - Pollination-contract settlement uses `feeFactor = (1 - fallout.feeDockShare) * forageScale * coverage * settlementRiskFactor` (bees.ts:1900).
+- `src/farmbench/engine/community.ts#nearestSensitiveNeighbour` (line 1151) includes `beekeeper`, `water_body`, `town`, and `sensitiveCrop` within the drift radius.
+- `src/farmbench/engine/crop-quality.ts#beeHazardYieldFactor` (line 2262): returns `0.88` if `sprayedAtBloom && coloniesForaging`, else `1`.
+- `src/farmbench/engine/crop-completion-harvest.ts#harvestBeeHazardFactor` (line 262):
+  - `bloomSpray` = any spray in the harvest's spray list where `productMode(productId) === 'insecticide'` and `growthStageAtApplication?.toLowerCase() === 'flowering'`.
+  - `coloniesForaging = state.apiary.some(entry => entry.colony.population > 0 && (foragingColonyIds.size === 0 || foragingColonyIds.has(entry.colony.id)))`.
+  - returns `{factor: beeHazardYieldFactor(...), beeHazardLoss: bloomSpray}`.
+  - Both harvest paths fold it into `diseaseFactor *= beeHazard.factor` (`crop-completion-harvest.ts:1297`, `crop-zone-commit.ts:657`).
+- `harvestPollinationValueFactor` (crop-completion-harvest.ts:224) uses `effectiveHives(state.apiary, foragingColonyIds)` which scales by `population / HIVE_POPULATION_REFERENCE * healthPct/100 * placementFactor` (`bees.ts:876`).
+
+## Runtime probe (seed `1`)
+
+- `beekeeperFallout({hivesAdjacent:true, bloomSpray:true, coordinated:false})` → `{standingHit:12, feeDockShare:0.25}`; with `coordinated:true` → `0/0`.
+- Apiary tick with uncoordinated bloom spray: beekeeper standing `50 -> 38`, fallout notice emitted; 30-day careless run took standing `50 -> 0` with 5 `BEEKEEPER_FALLOUT` notices (12 points each, clamped at 0).
+- `harvestBeeHazardFactor` with a live colony (`population: 20000`) + flowering insecticide → `{factor: 0.88, beeHazardLoss: true}`.
+- `harvestBeeHazardFactor` with no colonies → `{factor: 1, beeHazardLoss: true}`.
 
 ## What works
 
-- `beekeeperFallout({hivesAdjacent, bloomSpray, coordinated})`
-  (`src/farmbench/engine/apiary-quality.ts` lines 1047-1078) returns a 12-point
-  standing hit and a 25% fee dock when a bloom spray hits adjacent hives without
-  coordination.
-- The drift-tick standing hit is applied to the nearest beekeeper neighbour as
-  one complaint per 12 points (`src/farmbench/engine/bees.ts` lines 1952-1981 via
-  `recordNeighbourComplaint`, `src/farmbench/engine/community.ts` lines 788-852),
-  which also mirrors reputation. Standing then moves spray pricing
-  (`pricedSprayStandingMultiplier`, `src/farmbench/tools/work-order-planning.ts`
-  lines 546-564, applied in `src/farmbench/engine/crop-operations.ts` lines
-  943-944) and community terms.
-- The contract path applies the fee dock to settlement
-  (`bees.ts` lines 1761-1765, 1783-1787, 1858-1859) and records the fee factor on
-  the settled contract.
-- `beeHazardYieldFactor` is applied at harvest
-  (`src/farmbench/engine/crop-completion-harvest.ts` lines 1229-1236), and
-  `nearestSensitiveNeighbour` (`community.ts` lines 1148-1166) targets the
-  exposed neighbour (beekeeper, water, sensitive crop, town) for complaints.
+- Standings are docked through the shared complaint path (`recordNeighbourComplaint`), so the effect is persisted and replayable.
+- `beekeeperFallout` feeds both the standing hit and the 25% pollination-contract fee dock.
+- `beeHazardYieldFactor` is passed **live** colony state in both harvest paths (`population > 0`), not a placeholder or hard-coded boolean.
+- Effective hive count scales with health/population, so poisoning reduces later pollination yield.
 
-## What is broken
+## What is broken or missing for an AI agent
 
-- **The yield factor is still a flat boolean.**
-  `src/farmbench/engine/crop-quality.ts#beeHazardYieldFactor` (lines 2078-2084)
-  returns `0.88` or `1`; toxicity, colony count, exposure and a coordinating
-  notice are ignored. A coordinated spray loses the same 12% as an uncoordinated
-  one (Medium M1, still present).
-- **The "live colony" filter excludes uncontracted hives.** In
-  `harvestBeeHazardFactor` (`crop-completion-harvest.ts` lines 265-274), when any
-  pollination contract is active only contracted colonies count as foraging, so a
-  farm with many other live colonies can be treated as having none.
-- **Fallout is charged per colony, not per pass.** `standingHit` is documented as
-  per spray pass (`apiary-quality.ts` lines 1047-1050) but is summed inside the
-  colony loop (`bees.ts` lines 1232-1240), so N exposed hives dock 12N standing.
-  `bloomSpray` also falls back to `inNectarSeason` (days 60-240), so a spray on a
-  non-blooming field counts as a bloom spray (Medium N3).
-- **No cause marker or exposure readout.** A colony killed by drift has no
-  `deathCause` (Low L2), and the harvest explain block shows only
-  `beeHazardLoss: true` (`crop-completion-harvest.ts` line 1533;
-  `src/farmbench/engine/harvest.ts` lines 167-168), with no factor or inputs.
-- **Honey grade does not see the poisoning.** `honeyGradeFromHiveState`
-  (`apiary-quality.ts` lines 743-761) uses residue/smoke/moisture/purity/health,
-  but the apiary honey harvest grade (`registry-apiary-harvest.ts` lines 261-268)
-  does not use health, and drift poisoning never sets
-  `chemicalResidueViolation` (only forced mite treatment does,
-  `registry-livestock-bees-actions.ts` lines 699-742). So poisoning lowers honey
-  quantity, not honey grade or sale residue state.
+1. **[Medium] `beeHazardYieldFactor` is a flat 0.88 boolean.** It ignores how many hives exist, how far they are, how much honey-bearing colony there is, and whether a pollinator notice was filed. One colony or ten gives the same 12% loss; a notice does not change it. Fix: pass `effectiveHives`, `placement`/seam proximity, and `pollinatorNoticeActive` into the factor, and scale or grade the loss. At minimum gate on the same live-hive set used by the flowering tick (`effectiveHives`).
+2. **[Medium] `beekeeperFallout` is only applied to the first `beekeeper` neighbour.** `state.neighbours?.find(n => n.kind === 'beekeeper')` is used (bees.ts:2119), not `nearestSensitiveNeighbour` or all beekeepers. A farm with multiple beekeeper neighbours, or none (then `beekeeperHit` is silently dropped), behaves inconsistently. Fix: target `nearestSensitiveNeighbour(state)` if it is a beekeeper, else file the standing hit against every beekeeper neighbour (or record a farm-level beekeeper relationship).
+3. **[Medium] The standing hit is re-derived as `round(beekeeperHit / 12)` rather than using the returned `standingHit` value.** If `beekeeperFallout` ever returns a non-12 hit, the complaint path ignores it. Fix: use `recordNeighbourComplaint` with `kind: 'drift'` and `magnitude` derived from `standingHit`, or add a dedicated `recordBeekeeperFallout` writer.
+4. **[Low] `nearestSensitiveNeighbour` ignores hives.** It is used for wind direction and distances but never consults the farm's `apiary`/`apiarySeams`, so the "sensitive neighbour" and the "adjacent hives" are separate concepts in the model.
 
-## Fix
+## Evidence
 
-Grade `beeHazardYieldFactor` by foraging share, toxicity, exposure and notice,
-stamp its inputs, and fix the colony filter to `population > 0`; compute fallout
-once per spray pass/day and gate it on the sprayed field's actual stage; stamp a
-colony `deathCause`; publish the exposure row; and either wire spray poisoning
-into the honey residue/grade path or state explicitly that it only reduces
-quantity.
+- `source-verified`: `apiary-quality.ts#beekeeperFallout`, `bees.ts` (fallout accumulation, complaint conversion, contract settlement), `community.ts#recordNeighbourComplaint/#nearestSensitiveNeighbour`, `crop-quality.ts#beeHazardYieldFactor`, `crop-completion-harvest.ts#harvestBeeHazardFactor/#harvestPollinationValueFactor`, `crop-zone-commit.ts` bee hazard fold-in, `bees.ts#effectiveHives`.
+- `runtime-probed` (seed 1): pure `beekeeperFallout`, apiary standing drop, 30-day cumulative standing, harvest factor with/without live colonies.
 
-## Verdict
+## Fix (exact)
 
-**The standing and fee legs settle for real; the yield leg is live but
-under-modelled.** The 12-point/25% fallout is consequential, while the
-bee-hazard yield factor remains a placeholder-shaped boolean.
+- `crop-quality.ts#beeHazardYieldFactor`: extend input with `effectiveHives` and `coordinated` — for example return a bounded factor from `1 - 0.12 * min(1, effectiveHives) * (coordinated ? 0.5 : 1)` (or keep 0.88 as the max risk and scale down).
+- `crop-completion-harvest.ts#harvestBeeHazardFactor`: compute `effectiveHives(state.apiary, foragingColonyIds)` and pass it plus `pollinatorNoticeActive(state, fieldId, clock)` into the factor; use the same live-colony filter (`population > 0 && healthPct > 0`).
+- `bees.ts:2119–2133`: use `nearestSensitiveNeighbour(state)` when it is a beekeeper, otherwise all `kind === 'beekeeper'` neighbours; pass `fallout.standingHit` into the complaint magnitude.

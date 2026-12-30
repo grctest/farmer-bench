@@ -1,85 +1,96 @@
-# Layer hen - verification notes
+# Verification
 
-## Method
+Static re-verification on 2026-12-28 against the current `src/` and `lat.md/`
+tree. No runtime probe was run. Evidence class: `source-verified`.
 
-1. Read the design map first: the non-test Markdown under `lat.md/` (starting with
-   `livestock.md`, `livestock-systems.md`, `nutrient-herd-detail.md`, `weather.md`,
-   `marketing-channels.md`, `finance.md`, `tool-catalog.md`, `tool-plumbing.md`,
-   `catalog.md`) plus root `README.md`/`CHANGELOG.md`. `lat.md/tests/**` and
-   `lat.md/.cache/**` were excluded, and `plans/`/`deferred/` were not consulted for status.
-2. Re-derived every claim from current source, starting at the catalog and
-   `TOOL_REGISTRY` and following handler -> engine mutation -> Night/scheduler ->
-   observation -> ledger/scoring -> invariants. Named helpers were checked for callers
-   (`grep` over `src/farmbench`).
-3. Wrote findings only after the source pass. The previous run's reports were moved to
-   `prior/` unread, so they could not anchor the result.
+## Source symbol anchors (40)
 
-Run parameters recorded for any evidence used: one fixed mode (`rulesetId = realism_v1`,
-detail `individual`), default opening scenario, 365-day horizon, four phases per day.
-No seed was executed. Source-derived arithmetic is used only to show reachability or an
-impossibility, never as proof that a dispatcher path succeeds.
+| # | Anchor | File | Symbol | Exported | Notes |
+|---|---|---|---|---|---|
+| 1 | `catalog/animals.ts#parseAnimalCatalog` | yes | yes | yes | validates + dedupes animal ids |
+| 2 | `tools/livestock/registry-livestock-sales.ts#buyLivestock` | yes | yes | yes | acquisition handler |
+| 3 | `…registry-livestock-sales.ts#HERD_CAPACITY_CAPS` | yes | yes | yes | `layer: 1500` |
+| 4 | `engine/livestock-constants.ts#HERD_HOUSING_CAPS` | yes | yes | yes | `layer: 1500` |
+| 5 | `engine/livestock-ration.ts#SPECIES_RATIONS` | yes | yes | yes | `layer.required: ['layer-ration']` |
+| 6 | `engine/livestock-ration.ts#evaluateRation` | yes | yes | yes | completeness / substitute / outputMultiplier |
+| 7 | `engine/livestock-ration.ts#rationSwitchPenalty` | yes | yes | yes | 7-day acidosis window |
+| 8 | `engine/livestock-ration.ts#heatIntakeFactor` | yes | yes | yes | 32C onset, floor 0.35 |
+| 9 | `engine/livestock-tick.ts#advanceHerdForTick` | yes | yes | yes | daily tick herd mutation |
+| 10 | `engine/livestock-detail-tick.ts#advanceHerdDetail` | yes | yes | yes | per-head detail advance |
+| 11 | `engine/poultry.ts#setIncubatorEggs` | yes | yes | yes | 21-day incubation |
+| 12 | `engine/poultry.ts#advanceHatcheryNight` | yes | yes | yes | night hatch roll |
+| 13 | `engine/poultry.ts#placeChicks` | yes | yes | yes | head placement + cap |
+| 14 | `engine/poultry.ts#advanceLayerProgramNight` | yes | yes | yes | rearing→laying + molt recovery |
+| 15 | `engine/poultry.ts#layerProductionFactor` | yes | yes | yes | laying head / multiplier |
+| 16 | `engine/poultry.ts#startForcedMolt` | yes | yes | yes | 45-day recovery, 2,500c |
+| 17 | `engine/livestock-growth.ts#SPECIES_GROWTH_CURVES` | yes | yes | yes | layer 0.04→2.0 kg / 126d |
+| 18 | `engine/livestock-growth.ts#weightAtAgeKg` | yes | yes | yes | Gompertz curve |
+| 19 | `engine/calibrated-livestock.ts#SPECIES_LIFECYCLE_BASELINES` | yes | yes | yes | layer 540d / 0.0002 / 0.025 |
+| 20 | `engine/calibrated-livestock.ts#survivorsAfterDays` | yes | yes | yes | advisory only (L-F7) |
+| 21 | `engine/livestock-cohorts.ts#cullClassForHerd` | yes | yes | yes | spent_hen at ≥400d / cond≤2 / health<70 |
+| 22 | `engine/livestock-sale-gate.ts#livestockSaleGate` | yes | yes | yes | shared sale gate |
+| 23 | `engine/livestock-processing.ts#processorDeliveryAcceptance` | yes | yes | yes | processor gate |
+| 24 | `engine/livestock-health.ts#recordTreatment` | yes | yes | yes | treatment record |
+| 25 | `engine/livestock-health.ts#withdrawalTicksRemaining` | yes | yes | yes | withdrawal clock |
+| 26 | `engine/livestock-disease.ts#advanceHerdDisease` | yes | yes | yes | disease progression + HPAI draw |
+| 27 | `engine/livestock-welfare.ts#herdWelfare` | yes | yes | yes | welfare report |
+| 28 | `tools/livestock/registry-livestock-husbandry.ts#callVetLivestock` | yes | import only | no (defined/exported in `engine/livestock/call-vet.ts`) | mapped to `call_vet` at line ~1628; anchor drift (L-F6) |
+| 29 | `engine/care.ts#CARE_TASK_SPECS` | yes | yes | yes | care task catalogue |
+| 30 | `engine/routine-husbandry.ts#ROUTINE_PROCEDURES` | yes | yes | yes | procedures incl. layer `tag_id` |
+| 31 | `engine/predation.ts#predationRisk` | yes | yes | yes | range predation risk |
+| 32 | `engine/observe.ts#buildObservation` | yes | yes | yes | observation builder |
+| 33 | `engine/tick.ts#runTick` | yes | yes | yes | phase tick kernel |
+| 34 | `engine/ledger.ts#postLedgerEntry` | yes | yes | yes | double-entry ledger |
+| 35 | `engine/scoring.ts#scoreFarmRun` | yes | yes | yes | NAV / liquidation score |
+| 36 | `engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | full invariant hub |
+| 37 | `engine/poultry.ts#poultryFlockObservation` | yes | yes | yes | live via `herdDecisionProjection` |
+| 38 | `engine/observe-alerts.ts#herdDecisionProjection` | yes | yes | yes | herd observation projection |
+| 39 | `engine/automation-effects.ts#EGG_CENTS_PER_DOZEN` | yes | yes | yes | catalog-derived, 320 fallback |
+| 40 | `engine/species-husbandry.ts#SPECIES_CHORES` | yes | yes | yes | includes `collect_eggs` |
 
-## What was verified directly in source
+## Source files cited (present)
 
-- Catalog identity and the 1,500 cap on both the buy and engine sides, with live callers.
-- `buyLivestock` cash/cap/facility checks and ledger posting.
-- `HERD_HOUSING_CAPS` consumption in the tick, welfare, husbandry and observation.
-- Range-vs-confinement premium at sale, fox raid and health bonus, bedding staleness.
-- `SPECIES_RATIONS.layer`, `evaluateRation`, `rationSwitchPenalty` wiring in `herdDiscipline`.
-- `heatIntakeFactor` and thermal bands in the herd tick.
-- `recordTreatment`, `withdrawalTicksRemaining`, the sale gate, egg-lot withdrawal block.
-- `advanceHerdDisease` progression and clearance.
-- Natural HPAI draw, `orderStandstill`, `insideControlZone`, `depopulationPlan`,
-  indemnity posting.
-- The 21-day incubation, hatch, placement, rearing, layer program, molt and recovery.
-- The 126-day growth curve versus the 540-day calibrated baseline, and the advisory
-  `survivorsAfterDays` re-export.
-- Egg accrual at 0.85/head/day over four ticks, integer conversion at collect, persisted
-  grades, 320-cent base, shell and housing stages, the withdrawal gate, contaminated-lot
-  disposal and cold-chain downgrade.
-- `cullClassForHerd`, the 400-day/condition/health thresholds, the 12-month cap, the
-  150-cent spent-hen floor and the prime-price inversion.
-- Manure accrual to `manureKg`, storage/field draw, nutrient profiles and setbacks.
-- Mortality settlement, write-off, deadstock refusal, depopulation, disposal compounding.
-- `runTick`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`
-  and the livestock/apiary NAV inclusion.
+`catalog/animals.ts`, `catalog/data/animals/animals.json`,
+`catalog/data/products/livestock.json`, `engine/animal-enterprises.ts`,
+`engine/automation-effects.ts`, `engine/calibrated-livestock.ts`,
+`engine/care.ts`, `engine/food-safety.ts`, `engine/housing.ts`,
+`engine/ledger.ts`, `engine/livestock-cohorts.ts`,
+`engine/livestock-constants.ts`, `engine/livestock-detail-tick.ts`,
+`engine/livestock-disease.ts`, `engine/livestock-growth.ts`,
+`engine/livestock-health.ts`, `engine/livestock-husbandry.ts`,
+`engine/livestock-processing.ts`, `engine/livestock-ration.ts`,
+`engine/livestock-reportable.ts`, `engine/livestock-reserves.ts`,
+`engine/livestock-sale-gate.ts`, `engine/livestock-tick.ts`,
+`engine/livestock-tick-helpers.ts`, `engine/livestock-welfare.ts`,
+`engine/livestock/call-vet.ts`, `engine/manure-application.ts`,
+`engine/manure-storage.ts`, `engine/observe-alerts.ts`, `engine/observe.ts`,
+`engine/predation.ts`, `engine/poultry.ts`, `engine/routine-husbandry.ts`,
+`engine/scoring.ts`, `engine/species-husbandry.ts`, `engine/tick.ts`,
+`engine/state/invariants.ts`, `engine/state/invariants-livestock.ts`,
+`tools/livestock/livestock.ts`, `tools/livestock/registry-livestock.ts`,
+`tools/livestock/registry-livestock-sales.ts`,
+`tools/livestock/registry-livestock-followups.ts`,
+`tools/livestock/registry-livestock-husbandry.ts`,
+`tools/registry/poultry.ts`, `tools/registry/manure.ts`,
+`tools/registry/manure-storage.ts`, `tools/registry/species-husbandry.ts`,
+`tools/registry/animal-care.ts`, `tools/registry/registry.ts`,
+`engine/labor-system.ts`.
 
-## What was not verified (and why)
+## lat.md references (all resolved)
 
-- **Runtime behaviour of any tool** - not re-probed. The prompt allows a minimal fixed-seed
-  public-dispatcher probe only with explicit operator authorization; none was given. Every
-  dynamic claim is therefore a source reading, not a runtime result.
-- **A full 365-day seeded run** - not executed. Economic viability is therefore not
-  established; the source-derived margin in `stage-12-profit-invariants.md` is arithmetic,
-  not a run.
-- **The 540-day productive horizon inside one season** - source-derived impossibility: a
-  bought point-of-lay flock is 126 days old at purchase, so age 666 falls on run day 541.
-  The spent-hen threshold (age 400) is reachable on run day 274.
-- **The full incubator-to-spent-hen chain inside one season** - source-derived
-  impossibility: a chick placed on day X is laying at X+147 and spent at X+526.
-- **Persistence round-trips across a year boundary** - the state fields are part of
-  `FarmState` and the persistence docs describe the round trip, but no replay was run.
-- **`bun test` / the full check chain / a live model provider** - prohibited.
+`lat.md/lat.md`, `lat.md/livestock.md`, `lat.md/livestock-systems.md`,
+`lat.md/nutrient-herd-detail.md`, `lat.md/catalog.md`,
+`lat.md/catalog-loaders.md`, `lat.md/catalog-domains.md`,
+`lat.md/weather.md`, `lat.md/scheduler.md`, `lat.md/machinery-labor.md`,
+`lat.md/marketing-channels.md`, `lat.md/events-markets.md`,
+`lat.md/finance.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`,
+`lat.md/tool-plumbing.md`, `lat.md/tools.md`.
 
-## Horizon arithmetic
+## Summary
 
-| Path | Start | Milestones | End of 365-day season |
-|---|---|---|---|
-| Bought pullet (age 126 at day 1) | day 1 | spent threshold age 400 -> day 274; calibrated horizon age 666 -> day 541 | cull reachable; 540-day horizon not |
-| Hatchery chick (placed day X) | X | laying X+147; spent X+526 | point of lay reachable, spent hen not (unless X = 0 and the run continues past day 365) |
-| Forced molt | any laying day | 45-day recovery | reachable |
-| Incubation set | day X | hatch X+21 | reachable |
-
-## Evidence-class ledger
-
-- **source-verified** - all code-level claims in the stage documents.
-- **committed-artifact** - catalog values (`animals.json`, `products/livestock.json`,
-  `products/feed.json`, `events/events.json` references).
-- **runtime-probed** - none.
-- **historical** - none used for status (the prior reports were not read).
-
-## Repeating this audit
-
-Re-run against the same tree with the prompt file and compare the finding ids above. If the
-source changes, re-check each finding's cited symbol first; the `prior/` folder holds the
-earlier run's output for reference only, not as evidence of current status.
+- Anchors checked: 40
+- Missing files/symbols: 0
+- Definition-site mismatch: 1 (`callVetLivestock`, L-F6 — import, not local export)
+- lat.md references unresolved: 0
+- Runtime probes: 0 (no operator authorization)
+- Evidence class: `source-verified` only

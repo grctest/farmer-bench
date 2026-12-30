@@ -1,63 +1,81 @@
-# Stage 2 - Schedule
+# 02 — Schedule
 
-Lens: is the wind->hail->flood->replant-squeeze campaign actually scheduled and
-active on the seeded year, at a price the agent can reason about? Evidence
-**source-verified**; no runtime probe.
+> Prompt stage: is the wind→hail→flood→replant-squeeze campaign actually scheduled and active on the seeded year?
 
-## What works
+## Design intent (from lat.md)
 
-- `src/farmbench/engine/weather-compound-disasters.ts#COMPOUND_DISASTER_CAMPAIGNS`
-  (lines ~37-197) catalogues five named campaigns (`derecho_recovery`,
-  `wet_spring_chain`, `hail_replant_squeeze`, `wind_hail_flood_replant`,
-  `wind_derecho_chain`) with ordered steps carrying `kind`, `offsetDays`,
-  `durationDays`, `severity` and optional notes. `weather.ts` re-exports them
-  (`weather.ts` line ~2195).
-- `#compoundDisasterSchedule` (lines ~205-235) expands steps to absolute
-  start/end days, clamps severity to 0..1 and sorts by start day then kind;
-  `#activeCompoundDisasters` filters by day.
-- `events.ts#armDisasterCampaign` (lines ~687-735) validates the campaign id,
-  refuses an exact duplicate, checks cash and posts the retainer through the
-  ledger; `#startDisasterCampaign` (lines ~665-679) is the free scenario-driver
-  variant (used by `lifecycle-drivers.ts#environmentalEventDriverState` lines
-  ~839-864 for the `compound_disaster_year` driver, and by the
-  `compound-disaster-year` scenario in `scenario-library.ts` lines ~174-181).
-- The `arm_disaster_campaign` tool supports both a whole campaign and a single
-  catalog event; the `eventId` path rejects a past start day
-  (`tools/registry/events.ts` lines ~266-273).
+- `lat.md/weather.md#Climate regimes` — `COMPOUND_DISASTER_CAMPAIGNS`, `compoundDisasterSchedule` and
+  `activeCompoundDisasters` schedule multi-hazard campaigns.
+- `lat.md/events-markets.md#Events` — compound campaigns can be armed at cost through
+  `armDisasterCampaign` / the `disasterCampaign` run-config selection, whose retainer is charged to
+  professional fees.
 
-## Re-audit status
+## Shipped schedule — `source-verified`
 
-- Previous High H1 (arming with a past start day charges and silently skips) -
-  **still present**: `armDisasterCampaign` validates only
-  `1 <= startDay <= 365` (lines ~695-697) and `createEventSystem` fires only on
-  `step.startDay === clock.day` (lines ~874-881); the tool's campaign path has
-  no past-day check. The `eventId` path is protected, the campaign path is not.
-- Previous Low L2 (flat retainer) - **still present**:
-  `DISASTER_CAMPAIGN_ARMING_COST_CENTS = 250_000` for every campaign
-  (line ~681).
-- New High N1: `createRun({ disasterCampaign })` throws
-  `CAMPAIGN_ALREADY_ARMED` because `applyRunConfigToState` persists the campaign
-  before `facade.ts#createRun` calls `armDisasterCampaign`
-  (`facade.ts` lines ~196-216, `run-config.ts` lines ~282-284 and ~466,
-  `events.ts` lines ~698-701; `lat.md/architecture.md` line 29 states
-  `createRun` arms "any disaster campaign").
-- New Medium N2: schedules are not bounded to day 365. `startDay 365` plus the
-  longest offset/duration reaches end day 373; those steps can never fire, and
-  the arm tool's `stillRunning` test uses `day` without a year, so it stays true
-  in every later year (`tools/registry/events.ts` lines ~305-336).
+`wind_hail_flood_replant` (`src/farmbench/engine/weather-compound-disasters.ts#COMPOUND_DISASTER_CAMPAIGNS`):
 
-## Gaps for an agent
+| step | offsetDays | durationDays | severity | startDay→endDay (start=4 probe) |
+|---|---|---|---|---|
+| wind | 0 | 1 | 0.65 | 4→4 |
+| hail | 1 | 1 | 0.80 | 5→5 |
+| flood | 2 | 2 | 0.70 | 6→7 |
+| replant_squeeze | 4 | 3 | 0.75 | 8→10 |
 
-- No way to know, at arming time, which steps are already lost or will fall
-  beyond the season.
-- The retainer is charged before any of this is reported, and the arming result
-  carries no next-step or span information.
-- The run-config selection is documented but currently unusable (throws).
+The schedule is real; `compoundDisasterSchedule` validates `startDay` ∈ [1,365] and throws on unknown
+campaign ids.
 
-## Fix
+## Is it scheduled on a seeded year? — `runtime-probed`
 
-Reject `startDay < clock.day` with `CAMPAIGN_START_IN_PAST` and reject/clamp
-schedules ending past day 365; compare absolute days in the still-running
-guard; return the resolved span and next unelapsed step from the arming result;
-fix the `createRun` double-arm by stripping `activeDisasterCampaign` before
-`applyRunConfigToState`; derive the retainer from step count/severity.
+**No, not by default.** With `createRun({ seed: '1' })` and no `disasterCampaign` option:
+
+```
+get_disaster_campaign -> { "active": false, "availableCampaigns": [...] }
+```
+
+`runConfig.activeDisasterCampaign` is `undefined` after `createRun` (`facade.ts` only calls
+`armDisasterCampaign` when `config.activeDisasterCampaign` is present, and `resolveRunConfig` only copies
+`selection.disasterCampaign`). The only in-repo ways to schedule one are:
+
+1. `createRun({ seed, disasterCampaign: { campaignId, startDay } })` — charges the 250,000c retainer at
+   run creation (`facade.ts`).
+2. The `compound_disaster_year` lifecycle driver — uses `startDisasterCampaign(state, 'hail_replant_squeeze', 90)`
+   (`src/farmbench/runner/lifecycle-drivers.ts:846`), **not** the prompt's `wind_hail_flood_replant` and
+   without charging the retainer.
+3. The agent calls `arm_disaster_campaign` (phase `M/A/E`) — charges 250,000c from `professional_fees`
+   to cash.
+
+`arm_disaster_campaign` works and persists state (`runtime-probed`):
+
+```
+arm_disaster_campaign {campaignId:'wind_hail_flood_replant', startDay:4} -> OK {costCents:250000}
+cash 10,000,000 -> 9,750,000
+get_disaster_campaign -> active:true, startDay:4, schedule:[wind 4, hail 5, flood 6-7, replant 8-10]
+```
+
+Re-arming while a campaign is still running is refused with `ALREADY_ACTIVE` without re-charging
+(`tools/registry/events.ts` "only one campaign may be active" guard), and an expired campaign no longer
+blocks a new arm. However, after the last step ends, `get_disaster_campaign` still reports
+`active: true` with empty `activeStages` (probe day 14) — there is no "finished" flag.
+
+### Defect: past `startDay` is accepted — `runtime-probed`
+
+`arm_disaster_campaign` validates `startDay > clock.day` **only in the `eventId` branch** (line 267).
+The campaign branch has no such check, and `armDisasterCampaign` only checks the 1–365 range. Probe:
+advance to day 3, then arm `hail_replant_squeeze` with `startDay: 1`:
+
+```
+arm_disaster_campaign -> OK {costCents:250000}   cashDelta -250000
+events that fired: day-3 power_outage and replant_squeeze only
+hail (day 1) and wind (day 2) were silently skipped
+```
+
+The retainer is charged in full for a campaign whose first two hazards can never fire.
+See `findings-and-fixes.md` F1.
+
+## Verdict — Partial
+
+- The schedule/read/arm mechanics are real and settle cash into the ledger.
+- But the prompt's "wind→hail→flood→replant-squeeze campaign actually scheduled and active on the seeded
+  year" is **false by default**: the shipped year starts with no campaign, and the only seeded driver
+  arms a different campaign (`hail_replant_squeeze`).
+- A past `startDay` charges and silently drops elapsed steps (F1).

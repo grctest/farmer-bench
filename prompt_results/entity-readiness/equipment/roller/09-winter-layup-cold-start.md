@@ -1,40 +1,55 @@
-# Stage 9 — Winter lay-up and cold start
+# 09 — Winter lay-up and cold start
 
-**Stage verdict: Fully functional**
-**Evidence class: source-verified** (static). No runtime probe was performed; no dispatcher success is claimed.
-
-## Scenario / provenance
-Seed / ruleset / opening scenario / horizon: **none used** (source-only). Annual exposure-night arithmetic capped by a published constant; no fixed-seed winter run executed.
-
-## Requirement
-`applyMachineLayUp` charges 8500 c and changes stored state blocking mid-winter hitching; `machineColdExposureLossPct` caps 8%/night decaying with exposure; `coldStartFailureRisk` applies 0.25 summer-diesel-in-freeze penalty; lay-up reversal and cold-start retry are real non-destructive transitions.
+**Verdict: Fully functional (source-verified)**
 
 ## Evidence matrix
 
-| Gate | Verdict | Source symbol | Evidence |
-|---|---|---|---|
-| Lay-up tool + 8500 c | Pass | `machinery-logistics.ts#layUpToolEntry` (1517-1700), `machinery-system.ts#MACHINE_LAY_UP_COST_CENTS=8500` | Explicit codes `NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL`, `INSUFFICIENT_FUNDS`, `MACHINE_BUSY`, `ALREADY_LAID_UP`; one `repairs debit / cash credit` of 8500 c via `postLedgerEntry`. |
-| Lay-up blocks hitching | Pass | `machine-capability.ts:173-183` (`MACHINE_LAID_UP` / `unlay_machine`), `machineLaidUpForYear` (machinery.ts:733-738) | Laid-up machine refused at binding with enabling tool `unlay_machine`; persisted `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex`. |
-| Cold exposure ≤8%/night, decay, annual cap | Pass | `machinery.ts#machineColdExposureLossPct` (1615-1632), `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP=6` (1609), `machinery-system.ts#applyMachineColdExposure` (2572-2677) | `min(8, severity×(4+risk×16))`; decay `max(0.1,1/(1+0.25n))`; `exposureCount >= 6` → no further charge; `coldExposureCount` resets per year; notice `MACHINE_COLD_EXPOSURE`. |
-| Cold start 0.25 summer-diesel penalty | Pass | `machinery.ts#COLD_START_UPSET_PCT=0.25` (1585), `#coldStartFailureRisk` (1589-1595), `machinery-system.ts:519-523` | `winterDiesel ? 0 : 0.25` when freezing; stamped `coldStartRiskPct`; feeds `machineBreakdownProbability` coldRisk uplift (cap 0.6). |
-| Reverse + retry non-destructive | Pass | `machinery-logistics.ts#unLayUpToolEntry` (1751-1850), refuel winter-diesel path (955-1070,1151-1160) | `unlay_machine` clears laid-up stamps after a second 8500 c charge; refuel with `winter` grade clears `coldStartRiskPct`; both validate before writing and return original state on refusal. |
+| # | Check | Source symbol | Evidence class | Result |
+|---|---|---|---|---|
+| 1 | Lay-up charges 8500¢ | `MACHINE_LAY_UP_COST_CENTS = 8_500`, `layUpToolEntry` (`machinery-logistics.ts`) | source-verified | PASS — one `repairs`/`cash` ledger line |
+| 2 | Lay-up blocks binding mid-winter | `machineCapabilityVerdict` → `MACHINE_LAID_UP` (`enablingTool: 'unlay_machine'`); `resolveMachineBinding` attachment laidUp | source-verified | PASS |
+| 3 | Lay-up requires covered, intact, uncrowded storage | `coveredShedForLayUp` → `NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL` | source-verified | PASS — explicit non-destructive codes |
+| 4 | Night lay-up pass runs | `applyMachineLayUp` (night, freezing season auto, or `layUpRequested`) | source-verified | PASS |
+| 5 | Cold exposure capped at 8% per night, decaying | `machineColdExposureLossPct` (`Math.min(8, severity × (4 + risk × 16))`); `applyMachineColdExposure` multiplies by `max(0.1, 1/(1+count×0.25))` | source-verified | PASS — and `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` caps the nights per machine-year |
+| 6 | Summer diesel in a freeze = 0.25 risk | `coldStartFailureRisk(winterDiesel, freezing)` → `COLD_START_UPSET_PCT = 0.25` | source-verified | PASS |
+| 7 | Cold-start refusal at activation | `machineCapabilityVerdict` → `COLD_START_REFUSED` (`enablingTool: 'refuel'`) — only for a tank-bearing unit; the roller has no tank and its cold soak is the water-exposure path | source-verified | PASS |
+| 8 | Lay-up reversal is a real priced transition | `unLayUpToolEntry` → `unlay_machine`, clears `laidUp`/year, posts the same storage-prep cost; refuses an unlaid machine with no charge | source-verified | PASS |
+| 9 | Cold-start retry is non-destructive | `refuel` winter-grade path sets `winterDiesel` (lot-stamped grade) and the `COLD_START_REFUSED` gate clears | source-verified | PASS |
+| 10 | Cold-season wear factor | `COLD_WEAR_MULTIPLIER = 4` vs 0.5 in season in `createMachinerySystem` | source-verified | PASS |
 
-## Complete trace
-- **Public tool/action + schema:** `lay_up_machine` (machineId/machine_id, structureId/structure_id, daysUntilFreeze, dry_run), `unlay_machine`, `refuel` with pump grade; read `get_machinery_status` (`coldExposureApplicable`, `winterDiesel`, `coldExposureCount`-derived fields).
-- **Registration / availability predicate:** `layUpToolEntry` and `unLayUpToolEntry` in `machinery-logistics.ts` → registry; phase M/A/E; Night `applyMachineLayUp`/`applyMachineColdExposure` gated on `isFreezingSeason`.
-- **Handler:** lay-up checks shed coverage/failure/full/cash/busy/catalog then posts and stamps; unlay validates and charges; refuel stamps `winterDiesel` and clears risk.
-- **Engine mutation:** `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex`, `layUpStructureId`, `coldExposureCount`, `coldStartRiskPct`, `condition` via `withRecomputedResale`.
-- **Scheduler/Night caller:** `createMachinerySystem` Night branch (machinery-system.ts:676-683) runs lay-up, cold exposure, lease repossession; wear pass stamps cold risk on freezing work.
-- **Persisted state / invariants:** machine stamps above; ledger once-key on 8500 c posts; invariants post-invoke/tick.
-- **Observation / alert:** explicit lay-up codes; `MACHINE_COLD_EXPOSURE` notice; `unlay_machine` enabling tool from `MACHINE_LAID_UP`; status `setupHint` tells tractor-drawn kit to lay up before freeze.
-- **Ledger / NAV settlement:** 8500 c lay-up and 8500 c reversal each post once; cold exposure lowers `resaleValueCents` via `withRecomputedResale`, counted in NAV.
-- **Exact source symbols:** `engine/machinery.ts#machineColdExposureLossPct`, `#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`, `#coldStartFailureRisk`, `#COLD_START_UPSET_PCT`; `engine/machinery-system.ts#applyMachineLayUp`, `#applyMachineColdExposure`, `#applyMachineColdExposure` annual cap, `#createMachinerySystem`; `tools/registry/machinery-logistics.ts#layUpToolEntry`, `#unLayUpToolEntry`; `engine/scheduler/machine-capability.ts#machineCapabilityVerdict`.
+## Trace
 
-## Resolved since prior audit
-- **COMMON-08 (lay-up a silent Night no-op):** resolved — `lay_up_machine` returns explicit `NO_COVERED_STORAGE`/`SHED_FAILED` codes and posts one 8,500 c ledger line; Night `applyMachineLayUp` now actively stamps and posts.
-- **ROLL-COLD-CAP (no annual cap on cold-exposure loss):** resolved — `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` is enforced at `machinery-system.ts:2643`; `coldExposureCount` resets each year and decays loss per exposure.
+- **Public tools / actions / schemas.** `lay_up_machine` (order 72.8, phase `M/A/E`, explicit schema
+  `machineId`/`machine_id`/`structureId`/`structure_id`/`daysUntilFreeze`/`fuelLitres`/`dry_run`),
+  `unlay_machine` (order 72.85), `draw_machine_from_layup` (order 72.86), `refuel` (order 73).
+- **Registration and availability predicate.** `machineryToolEntries` → `TOOL_REGISTRY`; phase gate
+  only.
+- **Handlers.** `layUpToolEntry`, `unLayUpToolEntry` (`machinery-logistics.ts`).
+- **Engine mutation.** `machinery.machines[i].laidUp`, `layUpYearIndex`, `layUpThroughYearIndex`,
+  `layUpStructureId`, `layUpDay`; ledger post; Night `applyMachineLayUp` and
+  `applyMachineColdExposure` write `condition`, `coldExposureCount`, `coldStartRiskPct`.
+- **Scheduler / Night caller.** `createMachinerySystem` runs `applyMachineLayUp` and
+  `applyMachineColdExposure` at `clock.phase === 'night'`.
+- **Persisted state and invariants.** `machine.laidUp`, `layUpYearIndex`, `layUpThroughYearIndex`,
+  `coldExposureCount`, `lastColdExposureYearIndex/Day`, `coldStartRiskPct`, `winterDiesel`;
+  `assertStateInvariants` bounds them.
+- **Observation / alert.** `get_machinery_status` (`laidUp`, `layUpYearIndex`, `layUpDay`,
+  `coldStartRiskPct`, `coldExposureApplicable`, `winterDiesel`, `setupHint`); `MACHINE_LAID_UP`,
+  `MACHINE_COLD_EXPOSURE`, `NO_COVERED_SHED`, and the advisory
+  `machineColdExposureComparator` (settlementInput: false).
+- **Ledger / NAV settlement.** `repairs` debit / `cash` credit 8500¢ at lay-up and at unlay;
+  cold exposure reduces `condition` → lower `resaleValueCents` (NAV).
+- **Exact source symbols.** `src/farmbench/engine/machinery.ts#coldStartFailureRisk`,
+  `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`,
+  `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT`,
+  `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`,
+  `src/farmbench/engine/machinery-system.ts#applyMachineLayUp`,
+  `src/farmbench/engine/machinery-system.ts#createMachinerySystem`,
+  `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry`,
+  `src/farmbench/tools/registry/machinery-logistics.ts#unLayUpToolEntry`.
+- **Evidence class:** `source-verified`; `tests/unit/entity-readiness/equipment-roller.test.ts`
+  (R-05/R-06) covers laid-up refusal and priced unlay (`committed-artifact`).
 
-## Findings
-None at this stage.
+## Findings raised
 
-Back to the [pack index](README.md).
+None.

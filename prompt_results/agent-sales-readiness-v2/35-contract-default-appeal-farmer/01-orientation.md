@@ -1,75 +1,48 @@
-# Stage 1 - Orientation
+# Orientation
 
-Status: **PARTIAL**. Reads exist; the one bounded sales view that carries default markers, the
-blacklist and buyer terms is pruned away by its own character budget in a normal run.
+## Scope
 
-## What the docs say
+Do observation and market reads expose due collections, buyer reputation and default markers before the agent commits?
 
-- `lat.md/marketing-channels.md` - "The marketing observation keeps the latest delivered signal
-  visible..."; `lat.md/tools.md` - sales and storage slices are bounded by
-  `SALES_SLICE_LIMIT` and `SALES_SLICE_CHAR_BUDGET`.
-- `lat.md/community-welfare.md#Counterparty reputation` - reputation is banded and priced;
-  `lat.md/compliance-trade.md` - defaults persist a rating band and lender standing.
+## What the design says
 
-## What the code does (live path)
+- [[lat.md/marketing-channels]] — "Forward offers lock price with premiums, shortfall penalties, and buyer-default risk"; `BUYER_DEFAULT_HAIRCUT_PCT` prices a permanent default loss at `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT` recovery; `buyerDefaultKey` is "read by deferred-pay settlement when a buyer-default marker is present".
+- [[lat.md/compliance-trade]] — the integrity markers a default creates and an appeal must clear.
+- [[lat.md/community-welfare#Counterparty reputation]] — `recordDefaultReputation` moves buyer standing and future terms.
 
-- `src/farmbench/engine/observe.ts#buildObservation` calls
-  `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` at `observe-views.ts:5338`.
-- That builder fills `contracts` (`defaultMarkers` decoded from `buyer_default:`,
-  `blacklistedBuyers`, `appealEvidenceReady`, enabling tool `get_market_standing`) at
-  `observe-views.ts:1902-1939`, plus `buyerStanding` (`:1747-1788`) and `buyerTerms`
-  (`:2015-2035`).
-- `src/farmbench/engine/observe-views-slices.ts#boundSalesSlices` then prunes whole slices in
-  `SALES_SLICE_PRUNE_ORDER` (`observe-views-slices.ts:51-69`) until the JSON is under
-  `SALES_SLICE_CHAR_BUDGET = 900` (`:48`). `buyerTerms`, `contracts` and `buyerStanding` sit at
-  the front of that prune order.
-- A blacklist alert is raised separately by
-  `src/farmbench/engine/observe-alerts.ts#...` (`observe-alerts.ts:3253-3267`, capped at
-  `MAX_BLACKLIST_BUYER_ALERTS = 5`, `:4636`), so the blacklist itself is still visible.
-- `src/farmbench/engine/observe.ts` also publishes a top-level `reputation` list
-  (`counterpartyId`, `score`, `band`) from `buildObservationTail` (`observe.ts:4583`), so raw
-  buyer reputation - but not the blacklist or multipliers - is visible.
+## What is exposed (source truth)
 
-## Runtime evidence (seed 1)
+| Read | What it surfaces | Evidence |
+|---|---|---|
+| `get_market_standing` (`src/farmbench/tools/registry/market-channels.ts:475`) | `defaults` count, `blacklistedBuyers`, `counterpartyStanding` (delivery standing), `directSales` | `runtime-probed` |
+| `get_observation` → `buildSalesObservationSlices` (`src/farmbench/engine/observe-views.ts:2808`) | `contracts.defaultMarkers`, `contracts.blacklistedBuyers`, `contracts.appealEvidenceReady` (when the slice survives budget) | `source-verified` + `runtime-probed` |
+| `buyerStanding` slice (`observe-views.ts:2608`) | per-buyer `band`, `priceMultiplier`, `blacklistCause`, `enablingTool: get_market_standing` | `source-verified`, budget-pruned |
+| `buyerTerms` slice (`observe-views.ts:2970`) | elevator band, blacklist list, processor multipliers | `source-verified`, budget-pruned |
 
-Probe `/tmp/opencode/probe-default-appeal-4.ts`:
+`get_market_standing` does **not** return per-buyer reputation scores, bands or the `buyer_default:<contractId>` marker ids. The only read that names default contract ids and `appealEvidenceReady` is the observation `contracts` slice.
 
-```
-== opening ==
-raw keys [ saleableLots, buyerStanding, assetSales, elevator, buyerTerms ]
-raw JSON length 6674 budget 900
-bounded keys undefined
+## Probe evidence (`--seed 1`)
 
-== pressured (blacklist + default marker) ==
-raw keys [ saleableLots, programHints, buyerStanding, assetSales, contracts, elevator, buyerTerms ]
-raw JSON length 7224 budget 900
-bounded keys [ programHints ]
-```
+- `get_market_standing` at opening: `{ defaults: 0, blacklistedBuyers: [], counterpartyStanding: {}, directSales: {} }` (probe `A1`).
+- Observation slices at opening (budgeted): keys `["saleableLots","gradeDiscountLadder","assetSales","elevator"]` — no `contracts`, no `buyerStanding`, no `buyerTerms` (probe `A2`).
+- Observation with an injected defaulted buyer (budgeted): keys `["saleableLots","gradeDiscountLadder","programHints","assetSales","elevator"]` — `contracts` is still gone even though it carries `defaultMarkers: ["FWD-0-1-0001"]` and `appealEvidenceReady: true` in the unbudgeted object (probe `I1`/`I2`).
+- `buyerStanding` is budget-pruned too, so the only way to read a buyer's band/multiplier is `get_market_standing` (which does not return them).
 
-So with a blacklisted buyer *and* a recorded default marker, the agent's sales observation is
-`{ programHints }` only - the `contracts` slice carrying `defaultMarkers`, `blacklistedBuyers`
-and `appealEvidenceReady` never reaches the prompt. `buildObservation` on the pressured state
-confirms `contracts slice undefined`, `buyerTerms present false`.
+## Findings
 
-## What works
+### F-03 (High) — default markers are pruned out of the budgeted observation
 
-- Blacklist alerts and the raw reputation list surface in the observation.
-- `get_market_standing`, `get_contract_terms` and `get_contract_settlement` are registered
-  read-only tools (`src/farmbench/tools/registry/market-channels.ts:439-460`,
-  `src/farmbench/tools/registry/quotes.ts:722-813`) that expose the same state on demand.
+`buildSalesObservationSlices` (`observe-views.ts:2822`) emits `slices.contracts` when `marketPaths.contracts > 0 || defaultMarkers.length > 0 || appealEvidenceReady`, and the slice carries `defaultMarkers`, `blacklistedBuyers`, `appealEvidenceReady` and `enablingTool: get_market_standing`. `boundSalesSlices` (`observe-views-slices.ts:118`) lists `contracts` third in `SALES_SLICE_PRUNE_ORDER` and prunes it as soon as the 900-char budget is exceeded — which happens on any normal farm. Probe `A2`/`I1` confirm the slice never survives; probe `I2` confirms the payload it would have carried.
 
-## What is broken or missing
+**Fix:** put `contracts` in `SALES_SLICE_FLOOR` when `defaultMarkers.length > 0 || blacklistedBuyers.length > 0` (a default is a decision surface, like `parkedOrders`), or move `contracts` ahead of `buyerTerms`/`marketing` in the prune order.
 
-- The bounded sales projection is not just bounded, it is empty: every slice is larger on its
-  own than the shared 900-char budget once the opening farm has lots. Buyer terms and default
-  markers are pruned before the agent ever reads them.
-- `contracts` and `buyerTerms` are the two slices a default-aware farmer most needs, yet they
-  are ranked first and third for pruning.
+### F-11 (Low) — `get_market_standing` omits buyer score/band and marker ids
 
-## Fix
+The tool returns only the raw `counterpartyStanding` map and the `blacklistedBuyers` list (`market-channels.ts:482-492`). It never returns `getBuyerStanding()`'s derived `score`/`band`/`priceMultiplier`/`termsMultiplier`/`blacklistCause`, nor the `buyer_default:<id>` markers. The `buyerStanding` slice that does carry those fields is budget-pruned (above).
 
-- Give each slice its own budget (or a much larger shared one) and make `contracts` /
-  `buyerTerms` the *last* pruned, not the first: a blacklist or an appeal-ready marker should
-  outrank the elevator queue.
-- Alternatively expose a dedicated `contractDefaults` slice that is never pruned while a
-  blacklist or marker exists.
+**Fix:** extend the `get_market_standing` payload with per-buyer `getBuyerStanding(state, buyer)` snapshots plus `defaultMarkers` and `appealEvidenceReady` (both already computed in `buildSalesObservationSlices`), so the read tool the block messages point at can actually answer the question.
+
+## Status
+
+- Evidence class: `runtime-probed` + `source-verified`.
+- Outcome: **partial** — `defaults` count and `blacklistedBuyers` are readable via `get_market_standing`; contract-id default markers, `appealEvidenceReady` and per-buyer band/multipliers are not readable through the budgeted observation.

@@ -1,80 +1,252 @@
-# Findings and fixes
+# Findings and fixes (severity-ranked)
 
-Severity-ranked. All findings are **source-verified** in the current checkout; each cites a file/symbol pair with its live caller chain. The fixed-seed dispatcher/script probe was **skipped** by operator instruction — no tests, harnesses, CLI runs or live model provider were invoked, and **runtime behavior was not re-probed**.
+Evidence classes:
+- `source-verified` — read from current `src/` and `lat.md` on 2026-12-29.
+- `dispatcher-probed` — fixed-seed `--seed 1` run through
+  `createSession` / `invokeTool`; script + output in `probes/`.
+- `engine-probed` — direct `soil-test.ts` calls with seed 1 state.
 
-Counts: **0 HIGH · 4 MEDIUM · 6 LOW**.
+| Rank | Finding | Severity | Evidence |
+|---|---|---|---|
+| F-01 | Pending precision-grid zones/rates leak before availability | High | probe-04 + source |
+| F-02 | `get_soil_report` rejects `fieldId`/`field_id` | Medium | probe-01 + manifest |
+| F-03 | Bare-ground soil tests never decay; MRTN vs fertilizer WO disagree | Medium | probe-03 + source |
+| F-04 | Nitrate credit is advisory-only; never changes booked `fertilise_field` N rate | Medium (design gap) | probe-03 + source |
+| F-05 | Waterlogging sampling-condition branch is unreachable from state | Medium/Low | probe-02 + source |
+| F-06 | Settlement stamps `creditedKgHa` with no applied kg/ha disclosure | Low/Medium | probe-03 + source |
+| F-07 | Heavy-rain invalidation unreachable at seed 1 | Low | probe-02 + year scan |
+| F-08 | `scout_field_visit` does not vary sampling conditions | Low | probe-04 + source |
+| F-09 | Dead immediate-credit branch in `soil_test`; `fertilise_field` camelCase rate alias rejected | Low | source + probe |
 
-## F1 — MEDIUM: documented waterlogging trigger is unreachable through the only public soil-test tool
+---
 
-- **Where:** `src/farmbench/engine/soil-test.ts#assessSoilTestSamplingConditions` (lines 286–299) requires `waterFilledPoreSpace > 0.9` to void `nitrateNitrogenPpm`. Its live callers are `createSoilTestRecord` (line 378, called from `src/farmbench/tools/registry/field-work.ts#soil_test` line 1155) and `soilTestWarningsMatchConditions` (line 1029, called from `assertSoilTestRecord` line 725). The only live producer of the value is `src/farmbench/tools/registry/field-work-advisory.ts#soilTestSamplingConditions` (lines 291–360, called by `soil_test` at line 1148), which sets `waterContentFraction = soil.waterMm / 1000` and `saturationFraction = soil.saturation` (lines 355–356) so `assessSoilTestSamplingConditions` derives WFPS as `waterMm / (1000 * saturation)` (lines 280–289).
-- **Why it matters:** `field.soil.waterMm` is clamped to `fieldCapacityMm` (`soil.ts#applySoilWaterFlux` lines 566–569; `soil.ts#assertSoilState` line 258 forbids exceeding it) and `saturation > fieldCapacityMm/1000` (`soil.ts` line 1166). Catalog maxima (`#SOIL_NITROGEN_BASELINES` lines 103–146, `#CAPACITY` lines 159–166) give WFPS ceilings of 0.46–0.58 for every texture, all below 0.9. Pre-drain/ponding WFPS (`soil.ts#preDrainWaterFilledPoreSpace`, lines 374–383) is not passed to the derivation, and caller-supplied `waterFilledPoreSpace` is validated then ignored by `soil_test` (field-work.ts lines 1131–1147, 1355–1357). So one of the three documented sampling-condition checks — and its doubled uncertainty plus nitrate invalidation — can never fire.
-- **Fix:** either feed the same transient WFPS that settlement uses (pass `preDrainWaterFilledPoreSpace` or a persisted ponding seam into `soilTestSamplingConditions`), or lower the threshold into the reachable band with a documented calibration, or let a validated caller-supplied `waterFilledPoreSpace` override the derived value when a sampling context is supplied. Keep `SOIL_TEST_CONDITION_UNCERTAINTY_MULTIPLIER` and the preserved invariant check in `assertSoilTestRecord`.
+## F-01 — Pending precision-grid zones/rates leak before availability (High)
 
-## F2 — MEDIUM: `scout_field_visit` cannot vary sampling conditions; the specified probe is not executable
+**What happens.** A precision-grid `soil_test` returns
+`prescriptionsPending: true` and the `soil_test` response withholds zones.
+`get_field_status` and `get_zone_detail` also withhold them. But
+`get_management_zones` immediately returns three zones and P/K prescription
+rates on the sampling day (`probes/probe-04-pending-and-scout.seed1.out`,
+`pendingLeak.getManagementZones`). The negotiated latency guarantee is
+bypassed for the derived variable-rate data.
 
-- **Where:** `src/farmbench/tools/registry/info-economy.ts#scout_field_visit` (lines 625–786) posts cash/owner hours and appends a record via `src/farmbench/tools/registry/info-records.ts#appendFieldScoutingObservation` (lines 92–104). It never mutates `field.soil`, completed work orders or manure records — the inputs read by `field-work-advisory.ts#soilTestSamplingConditions` (lines 318–359), which is the sole producer consumed by `soil_test` (field-work.ts line 1148). Its `focus` argument is not a sampling-condition input.
-- **Why it matters:** the prompt requires that at `--seed 1` differing `scout_field_visit` sampling conditions visibly change the reported reading. They cannot: scouting is observation-only, and `soil_test` discards caller-supplied `samplingConditions` (field-work.ts lines 1131–1147, 1355–1357). A reading is changed only by consequential state levers (a completed fertilize order within 28 days, manure within 28 days, or >50 mm rain in 7 days), not by scouting.
-- **Fix:** either document explicitly that scouting is not a sampling-condition lever and provide a reachable, state-changing sampling-context action (e.g., a `sample_after_rain`/`sampling_context` flag that books time and derives conditions), or — if caller conditions are meant to be authoritative — stop ignoring `samplingConditions` and persist them with a provenance label plus a `assertSoilTestRecord` consistency check. Do not simply echo caller values while ignoring them.
+**Live-caller chain.** `get_management_zones` handler
+(`src/farmbench/tools/registry/advanced-systems.ts:2878`, calls
+`describeManagementZoneSeam` at `:2941`) →
+`describeManagementZoneSeam` (`src/farmbench/engine/crop-zones.ts:1762`) reads
+`field.managementZones` and `field.prescriptions` directly with no
+`soilTestResultAvailable` check. Those are written at sampling time by
+`fieldWorkToolEntries`' `soil_test` handler
+(`src/farmbench/tools/registry/field-work.ts:1354-1364`).
 
-## F3 — MEDIUM: heavy-rain nitrate invalidation silently skipped for run days 1–7
+**Fix.** In the `get_management_zones` handler, before calling
+`describeManagementZoneSeam`, detect a pending grid test:
+```ts
+const pendingGrid = field.soilTests?.some(
+  (t) => t.samplingMode === 'precision_grid' && !soilTestResultAvailable(t, state.clock),
+);
+```
+and either skip that field's zones/prescriptions or replace them with
+`{ prescriptionsPending: true }`, matching `getZoneDetail`'s pending gate
+(`src/farmbench/tools/registry/observability.ts:1335-1375`). Add a regression
+test: order `precision_grid`, call `get_management_zones`, assert no
+`ratePerAcre`; advance to `availableAt`, assert rates appear.
 
-- **Where:** `src/farmbench/tools/registry/field-work-advisory.ts#soilTestSamplingConditions` (live caller `field-work.ts#soil_test` line 1148) sets `firstHistoryDay = Math.max(0, currentAbsoluteDay - 7)` (line 298), returns `precipitationHistoryDays: currentAbsoluteDay - firstHistoryDay` (line 358), and sums rainfall over that window (lines 299–317). `src/farmbench/engine/soil-test.ts#assessSoilTestSamplingConditions` (live caller `createSoilTestRecord` line 378) applies the >50 mm check only when `precipitationHistoryDays === 7` (lines 301–313).
-- **Why it matters:** on days 1–7 the history length is 0–6, so rainfall is accumulated but the nitrate-voiding warning is silently skipped. A test taken in the opening week after heavy rain reports a usable nitrate credit.
-- **Fix:** change the guard to `>= 7` (with an explicit `precipitationHistoryDays` contract) or pass a sentinel `precipitationHistoryDays: 7` with the clamped sum so the check is never silently disabled; keep the current `validateSamplingConditions` bound of 0..7 (`soil-test.ts` lines 1005–1012).
+---
 
-## F4 — MEDIUM: nitrate credit never changes the actual `fertilise_field` nitrogen rate
+## F-02 — `get_soil_report` rejects its documented `fieldId` argument (Medium)
 
-- **Where:** `src/farmbench/tools/registry/field-work.ts#fertilise_field` (lines 586–603) delegates to `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder`. That function derives `rateValue` solely from caller input or a planned prescription (lines 1416–1450) and enforces only `fertilizerMaxRateLbPerAcre` (lines 1472–1488). The available-test credit (lines 1608–1632) is fed to `authoritativeCreditedNRecommendation` (`nutrient-recommendations.ts` lines 463–483) at lines 1652–1660, but the only consequence is the warning string at lines 1662–1666 (surfaced at line 1845) plus `creditedNRecommendation` / `decayedNitrateCreditLbPerAcre` result data (lines 1906–1916). The separate advisory `observe.ts#get_corn_mrtn_n_rate_band` subtracts the credit (lines 759–811, 813) but is a read.
-- **Why it matters:** an agent that takes a soil test but never reads the advisory or the warning applies the same N as if no test existed. This is the advisory-only seam the prompt flags as a finding even though `lat.md/precision-agronomy.md#Soil testing` documents it as intentional. The credit does change real soil N via `settleSoilTestNitrateCredits` (`soil-test.ts` lines 557–563), so it is not value-free — but the specific "real fertilise_field nitrogen rate" stage fails.
-- **Fix:** default `rateValue` to `creditedNRecommendation.rateLbNPerAcre` when neither an explicit rate nor a planned prescription is supplied (an explicit caller rate still wins), and publish `nitrateCreditAppliedLbPerAcre` in the result as the amount actually deducted. Retain the `RATE_ABOVE_MAX` guard and the existing warning for caller rates below the credited recommendation.
+**What happens.** `get_soil_report` with `{ fieldId: 'F-001' }` returns
+`VALIDATION_ERROR` (`must NOT have additional properties`), while
+`get_soil_status` accepts the same argument and `get_soil_report`'s handler
+reads it. The committed manifest confirms the schema omits the key
+(`docs/reference/tools/observe-5.json` has only `cursor, days, from_day, limit,
+mode, to_day, year_index, zone_id`; `observe.json` for the alias has
+`field_id`).
 
-## F5 — LOW: `soilTestNitrateCredit` does not enforce availability itself
+**Live-caller chain.** Dispatcher validation → `fallbackInputSchema` →
+`readToolArgKeys` (`src/farmbench/tools/registry.ts:350-390`) keeps id keys
+only when their words appear in the description; `get_soil_report`'s
+description (`src/farmbench/tools/registry/observe.ts:976-982`) does not
+mention a field. Handler reads `input['fieldId'] ?? input['field_id']`
+(`observe.ts:994-996`).
 
-- **Where:** `src/farmbench/engine/soil-test.ts#soilTestNitrateCredit` (lines 485–526) never calls `soilTestResultAvailable`. Its five live callers all gate: `settleSoilTestNitrateCredits` (line 542), `field-work.ts#soil_test` (line 1267), `observe.ts#get_corn_mrtn_n_rate_band` (line 760 filter), `observe.ts#get_soil_report` (line 952) and `registry-work-orders.ts#createFertilizerWorkOrder` (line 1609 filter).
-- **Why it matters:** the availability guarantee rests entirely on caller discipline; a future caller can credit an unavailable result. No current early credit was found.
-- **Fix:** add `if (!soilTestResultAvailable(record, clock)) return null;` at the top of the helper, or split it into a private raw helper plus a public `availableSoilTestNitrateCredit` wrapper that gates.
+**Fix.** Declare the schema explicitly (observe.ts near `:983`):
+```ts
+inputSchema: schemaWithExtraArgs('get_soil_report', 'observe', {
+  fieldId: { type: 'string' },
+  field_id: { type: 'string' },
+}),
+```
+or add `fieldId` to the description so the fallback keeps it. Add an explicit
+schema for `get_soil_status` in `observability.ts:2448` too, so the alias cannot
+drift from its documented surface. Regression test: call both reads with
+`fieldId` and expect `OK`.
 
-## F6 — LOW: soil-credit settlement is owned by the strip-trial night pass
+---
 
-- **Where:** `src/farmbench/engine/strip-trials.ts#settleStripTrialsNight` calls `settleSoilTestNitrateCredits(state)` at line 333; the live night caller is `src/farmbench/engine/finance-system.ts#financeSystem` line 189 (import at line 52). The helper itself is `soil-test.ts#settleSoilTestNitrateCredits` (lines 528–578).
-- **Why it matters:** the credit's liveness is coupled to a function named and documented for a different domain; reordering or gating strip-trial settlement would silently stop nitrate credits.
-- **Fix:** call `settleSoilTestNitrateCredits` from its own Night slot in `finance-system.ts` (or from the agronomy night chain) and remove the call from `settleStripTrialsNight`, leaving strip-trial settlement self-contained.
+## F-03 — Bare-ground tests never decay; the two decision consumers disagree (Medium)
 
-## F7 — LOW: dead submission-time credit branch in `soil_test`
+**What happens.**
+- `get_corn_mrtn_n_rate_band` computes the credit with
+  `soilTestNitrateCredit(test, clock, field.cropStand !== undefined)`
+  (`src/farmbench/tools/registry/observe.ts:842`). On bare ground this is
+  `activeGrowingConditions = false`, so `freshnessFactor = 1` forever,
+  regardless of `ageDays`.
+- `createFertilizerWorkOrder` calls
+  `soilTestNitrateCredit(test, clock, false)` and *then* applies
+  `nitrateCreditDecay(measuredLb, ageDays, halfLifeDays)` unconditionally
+  (`src/farmbench/tools/registry-work-orders.ts:1666-1680`).
+- The same test therefore produces a full credit in the MRTN readout and a
+  decayed credit in the fertilizer work-order warning.
+- In addition, `validityWindowDays` reports 730–1,460 days as "provisional
+  guidance; age is reported without expiry enforcement" — a 2-year-old test
+  stays usable and undecayed in the MRTN band.
 
-- **Where:** `src/farmbench/tools/registry/field-work.ts#soil_test` computes `resultsAvailable = soilTestResultAvailable(test, state.clock)` at line 1267 against a record just built by `createSoilTestRecord` (line 1155). `createSoilTestRecord` sets `availableAt = addSoilTestBusinessDays(sampledAt, turnaroundBusinessDays)` with 1–3 business days (soil-test.ts lines 398–402, 326–350), so `availableAt` is always later than `sampledAt` and `soilTestResultAvailable` (lines 441–449) is always `false` at submission. Consequently `soilTestNitrateCredit(...)` at lines 1271–1275 and the `applyNutrientFlux` at lines 1305–1312 are unreachable.
-- **Why it matters:** the code implies an immediate credit path that cannot run; it is harmless today (the gate works) but misleading for maintenance and for any future attempt to move credit application earlier.
-- **Fix:** remove the dead branch and always return `appliedNitrateCreditKgHa: 0, resultAvailable: false` at submission, with a comment pointing to `settleSoilTestNitrateCredits` as the only credit applier; keep `replay` handling explicit if resubmission semantics matter.
+**Probe.** `probes/probe-03-credit-decision.seed1.out` shows the band credit
+at day 3 (`ageDays: 2`, `freshnessFactor: 1`) and the source chain above shows
+the divergence on any older record.
 
-## F8 — LOW: no committed counterfactual prices the soil-test nitrate credit
+**Fix.** Introduce one shared decision helper in `soil-test.ts`, e.g.
+`soilTestNitrateCreditForDecision(record, clock)` that always applies the
+30-day half-life by `soilTestAgeDays`, and have both `observe.ts:842` and
+`registry-work-orders.ts:1666` call it (delete the duplicate decay in
+`registry-work-orders.ts`). Publish a `stale` boolean when
+`ageDays > validityWindowDays.maximum` (or after
+`SOIL_TEST_NITRATE_HALF_LIFE_DAYS` multiples), and add a `staleAfterDays` field
+to `get_soil_report`.
 
-- **Where:** committed artifact `docs/reference/scripted-year-baseline.json` holds 120 `lensCounterfactuals`; soil-related ids include `soil-erosion-runoff-farmer`, `wet-soil-nitrogen-loss-farmer`, `flood-waterlogging-farmer`, `soil-texture-water-physics-farmer`, `soil-class-ceiling-stones-farmer`, `nutrient-sufficiency-uptake-farmer`, but none for soil-test nitrate credit/turnaround/sampling conditions. The declared registry is `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENS_IDS` (documented at `lat.md/scoring.md#NAV and counterfactual evidence`).
-- **Why it matters:** the delayed, noisy value chain is code-verified but not measured as a priced careful-versus-control delta, so a regression in the credit's economic value would not be caught by the published evidence lane.
-- **Fix:** add a declarative lens whose careful arm submits `soil_test` (and uses its credit in the N rate) while the control arm does not, run through `runLensCounterfactual` on a shared seed, and publish the paired NAV/cash delta in the reference artifact.
+---
 
-## F9 — LOW: field-level status can read `pending` while an earlier test is complete
+## F-04 — Credit is advisory-only for the booked nitrogen rate (Medium, design gap)
 
-- **Where:** `src/farmbench/tools/registry/observe.ts#get_soil_report` sets `hasCompletedTest` via `tests.some(status === 'complete')` (lines 1076–1078) but sets the field `status` from `tests[tests.length - 1]?.status` (lines 1084–1087). `get_soil_status` delegates to this exact tool (`observability.ts#getSoilStatus`, lines 2292–2309), so it inherits the mismatch.
-- **Why it matters:** after a newer test is submitted while an older one is still pending, the field reads `pending` even though a completed result is available; a text-only agent may skip decision-relevant completed data. Per-test `status` values remain correct.
-- **Fix:** derive the field status as `'complete' | 'pending' | 'untested'` from `hasCompletedTest` first (e.g., `tests.length === 0 ? 'untested' : hasCompletedTest ? 'complete' : 'pending'`), and keep per-test statuses unchanged.
+**What happens.** The prompt asks: does the credit change a real
+`fertilise_field` nitrogen rate? No. The credit changes:
+- the advisory `get_corn_mrtn_n_rate_band` output
+  (`observe.ts:831-940`), and
+- a `corn_underfed:rate_<x>_below_credited_rate_<y>` warning for a planted corn
+  crop with a known previous crop (`registry-work-orders.ts:1694-1714`).
 
-## F10 — LOW: the settlement stamp is never surfaced to the agent
+`rateValue` in `createFertilizerWorkOrder` is always the caller-supplied
+`rate_lb_ac` or a planned prescription; the credit never changes it and is not
+included in the `fertilise_field` response (`registry-work-orders.ts:1830-1970`).
+Most pre-plant decisions never trigger the warning. This matches the `lat.md`
+contract ("decision use remains advisory ... the agent remains responsible for
+general rate selection") but leaves the credit without a binding decision
+effect.
 
-- **Where:** `src/farmbench/engine/soil-test.ts#SoilTestRecord.nitrateCreditSettlement` (type lines 171–174) is written by `settleSoilTestNitrateCredits` (lines 565–571) and validated by `assertSoilTestRecord` (lines 661–668). A repository-wide search shows **no** consumer outside `soil-test.ts`: `observe.ts#get_soil_report` (lines 946–1074) maps test metadata, warnings, credit and IDW but omits `nitrateCreditSettlement`, and `get_soil_status` delegates to the same tool (`observability.ts` lines 2292–2309).
-- **Why it matters:** the agent can see a recomputed `nitrateCredit` and `soilTestAgeDays`, but cannot observe **whether or when** the once-only credit actually settled into soil N. The "observable and correct" part of the lens is only half satisfied; the agent cannot distinguish "credit pending settlement" from "credit already stamped and applied".
-- **Fix:** include `nitrateCreditSettlement: test.nitrateCreditSettlement === undefined ? null : { ...test.nitrateCreditSettlement }` in the `get_soil_report` per-test payload (gated like the other completed-test fields at lines 1031–1064), and expose `settlementApplied: boolean` in `get_soil_status`'s field view. Keep the stamp immutable — read-only publication only.
+**Fix (if binding behavior is wanted).** In `createFertilizerWorkOrder`:
+- when `productId === 'fertilizer-n'` and no rate is supplied, default to the
+  credited recommendation;
+- always echo `creditedRateLbNPerAcre` and `nitrateCreditLbNPerAcre` on the
+  response for `fertilizer-n`;
+- emit the under-application warning for pre-plant orders too (use field
+  history for the previous crop);
+- optionally return `RATE_BELOW_CREDITED` when the requested rate is below
+  the credited minimum for corn-after-corn/soybean/alfalfa.
+If advisory-only is intentional, at minimum embed the band/credit in the
+`fertilise_field` result so the agent sees the credit before booking.
 
-## Resolved since prior audit
+---
 
-The earlier report in this folder was used only as a lead. Verified against current source:
+## F-05 — Waterlogging condition is unreachable from state (Medium/Low)
 
-- **Prior F5 (freshness mode not explicit) — resolved.** `SoilTestNitrateCredit` readouts now publish `activeGrowingConditions` beside `freshnessFactor` in both `observe.ts#get_corn_mrtn_n_rate_band` (line 860) and `observe.ts#get_soil_report` (lines 1058–1059), so the agent can tell whether decay was applied.
-- **Prior F1 (helper does not self-gate) — still present** as F5 above; all live callers gate, so no early credit observed.
-- **Prior F2 (strip-trial ownership) — still present** as F6 above.
-- **Prior F3 (opening-week rain skip) — still present** as F3 above.
-- **Prior F4 (advisory-only rate) — still present** as F4 above.
-- **New since prior audit:** F1 (waterlogging trigger unreachable), F2 (scouting cannot vary conditions), F7 (dead submission branch), F9 (field status mismatch), F10 (settlement stamp never published).
+**What happens.** `soilTestSamplingConditions`
+(`src/farmbench/tools/registry/field-work-advisory.ts:297-368`) sets
+`waterContentFraction = soil.waterMm / 1000` and
+`saturationFraction = soil.saturation`. The soil invariant caps
+`soil.waterMm <= fieldCapacityMm` (`src/farmbench/engine/soil.ts:257-258`).
+For seed 1 loam: `fieldCapacityMm = 200`, `saturation = 0.4` → max WFPS
+`0.5`, below the `0.9` threshold in `assessSoilTestSamplingConditions`
+(`src/farmbench/engine/soil-test.ts:286`). The `waterlogging` branch can only
+be hit by direct engine callers passing synthetic `waterFilledPoreSpace`
+(`probe-02...out` shows the engines branch works with 0.95 but reports
+`waterloggingReachableAtSeed1: false`).
 
-## Suspected seam verdict
+**Fix.** Make WFPS normalization physically consistent and reachable, e.g.
+compute `waterFilledPoreSpace = soil.waterMm / (soil.saturation * 1000)` (same
+cap) → instead compare against a realistic saturation state: allow waterMm to
+exceed field capacity temporarily when rain/irrigation saturates the soil, or
+lower the threshold to a value reachable at field capacity, or provide a paid
+sampling-condition input path. Whichever is chosen, add a live-path test that
+reaches the branch through `soil_test`.
 
-The prompt's suspected dead/advisory seam is **not confirmed in its early-credit form**: no live caller applies a nitrate credit before `soilTestResultAvailable`, and the night settlement is additionally protected by `assertSoilTestRecord`. It is **partially confirmed in the advisory form**: sampling-condition coverage is incomplete (F1, F2, F3) and the settled credit does not bind the applied N rate (F4). Runtime behavior was not re-probed; this verdict rests on the file/symbol chains cited above.
+---
+
+## F-06 — Settlement does not disclose actually applied kg/ha (Low/Medium)
+
+**What happens.** `settleSoilTestNitrateCredits` (`soil-test.ts:533-575`) tops
+the soil nitrate pool up to `measuredKgHa` and stamps
+`nitrateCreditSettlement = { creditedKgHa, settledAt }`. At seed 1 the pool is
+55 kg/ha and the measurement is 47.5875 kg/ha, so `appliedKgHa = 0` and
+`soil.nitrateNitrogenKgHa` stays 55, yet `creditedKgHa` is reported as 47.5875
+(`probe-03...out`). The agent cannot tell whether state changed.
+
+**Fix.** Add `appliedKgHa` (computed as the existing local `appliedKgHa`),
+`poolBeforeKgHa` and `poolAfterKgHa` to `nitrateCreditSettlement`, and surface
+them in `get_soil_report` (`observe.ts:1017-1130`). No digit change needed;
+this matches the existing unit test intent.
+
+---
+
+## F-07 — Heavy-rain invalidation unreachable at seed 1 (Low)
+
+**What happens.** `assessSoilTestSamplingConditions` requires
+`precipitationPastSevenDaysMm > 50` with `precipitationHistoryDays === 7`.
+At seed 1 the max 7-day precipitation in year 1 is 23.8 mm
+(`probe-02...out` + year scan), so the branch cannot fire at the prompt's
+fixed seed. Other seeds do reach it (seed 2: 116.9 mm, seed 5: 103.5 mm, seed
+42: 178.2 mm).
+
+**Fix.** Document the seed-1 coverage gap, or lower the threshold to a value
+reachable under seed 1 (e.g. 25 mm), or add a seed-1 weather fixture that
+produces a >50 mm week.
+
+---
+
+## F-08 — `scout_field_visit` does not vary sampling conditions (Low)
+
+**What happens.** The prompt's persona says to vary sampling conditions with
+`scout_field_visit`. `soilTestSamplingConditions` reads only completed
+`fertilize` work orders, manure application records, `soil.waterMm` and weather;
+scouting history is never read. A day-1 `scout_field_visit` leaves the stored
+conditions and `soil.waterMm` identical (`probe-04...out`).
+
+**Fix.** No code change if the state-derived contract is intended; document
+that only fertilizer/manure timing and weather alter conditions, and optionally
+expose a read-only `get_soil_sampling_conditions` preview so an agent can time
+sampling without guessing.
+
+---
+
+## F-09 — Minor wiring issues (Low)
+
+- **Dead immediate-credit branch** in the `soil_test` handler
+  (`src/farmbench/tools/registry/field-work.ts:1307-1360`):
+  `resultsAvailable` is always false immediately after
+  `createSoilTestRecord`, so the sampling-time `soilTestNitrateCredit` /
+  `applyNutrientFlux` branch is unreachable. Remove it or gate it explicitly.
+- **`fertilise_field` camelCase rate alias rejected** (`probe`: passing
+  `rateLbPerAcre` gave `VALIDATION_ERROR` requiring `rate_lb_ac`). The handler
+  reads `rateLbPerAcre`/`rate_lb_ac`/`rateLbPerAc`, but the schema only exposes
+  `rate_lb_ac`. Add `rateLbPerAcre` to the `fertilise_field` input schema
+  (`src/farmbench/tools/registry/field-work.ts:596-620`).
+
+---
+
+## Verified-working contracts (no finding)
+
+- `SOIL_TEST_COST_CENTS_PER_COMPOSITE` = 1,500 and
+  `soilTestCompositeCount` = 2 for 40 acres / 16 for precision grid; cash and
+  `professional_fees` ledger posting match (`probe-01`).
+- `soilTestTurnaroundDays` 25/60/15 split and `addSoilTestBusinessDays`
+  weekend skip; `availableAt` persisted and validated by
+  `assertSoilTestRecord` (`probe-01`).
+- `soilTestResultAvailable` gates the report, the alias, the MRTN band, the
+  fertilizer work order, ecosystem evidence and all pending-zone reads except
+  F-01 (`probe-01`, `probe-03`, source chains).
+- Sampling-condition uncertainty visibly changes the reading and nulls the
+  nitrate credit (`probe-02`).
+- IDW raster is withheld while pending and matches the engine after
+  availability (`probe-02`).
+- Night settlement is once-per-record and idempotent (`probe-03`).

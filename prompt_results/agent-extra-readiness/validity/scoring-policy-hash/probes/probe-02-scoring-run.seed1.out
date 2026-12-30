@@ -1,0 +1,46 @@
+{
+  "seed": "1",
+  "steps": 12,
+  "lastWake": {
+    "code": "BANKRUPT",
+    "message": null
+  },
+  "clock": {
+    "yearIndex": 0,
+    "day": 327,
+    "phase": "morning",
+    "ticks": 1304
+  },
+  "policy": {
+    "version": "farmbench-scoring-v4",
+    "hash": "17d63881635abad436da1bcf93ed4fb09615028eb666ee7e26e0062a97b88ecb"
+  },
+  "outcome": "bankrupt",
+  "profitable": false,
+  "profitCents": -17935803,
+  "openingTotalCents": 22178500,
+  "terminalTotalCents": 4242697,
+  "openingBases": {
+    "holding": 22178500,
+    "forced": 17426350
+  },
+  "terminalBases": {
+    "holding": 6669447,
+    "forced": 4242697
+  },
+  "policySelectedBasis": {
+    "expected": "forced",
+    "matches": true
+  },
+  "navTool": {
+    "code": "OK",
+    "basis": "holding",
+    "hasForcedSection": true,
+    "hasHoldingSection": true,
+    "hasScoringPolicy": false,
+    "hasHaircuts": true
+  },
+  "openingBasesPresent": true,
+  "terminalBasesPresent": true,
+  "navReconciles": false
+}

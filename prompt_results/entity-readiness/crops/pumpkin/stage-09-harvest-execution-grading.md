@@ -1,33 +1,28 @@
 # Stage 9 — Harvest execution and quality grading
 
-**Verdict: fully functional.** All claims source-verified.
+Verdict: **Partially functional (source-verified).** Hand-harvest execution is real; the produce moisture preview dock is wrong (M-03).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class |
+| Gate | Result | Evidence (source-verified) |
 |---|---|---|
-| Hand-pick/high-labour work order binds crew, hours, cash | `capacity.ts#HAND_HARVEST_LABOUR.pumpkin` (3/8/12,000¢:172-178); `registry-work-order-harvest.ts:577-601`; `crop-completion.ts:1645-1704` | source-verified |
-| Cannot complete without required labour capacity | `handHarvestCrewCovers` gate → `QUEUED` `HAND_HARVEST_CREW_REQUIRED` with enabling tools | source-verified |
-| Cutting/bruising damage graded | `harvestQualityOverlay` `handHarvestHandling` (`crop-quality.ts:884-919`); `harvestToInventory` `handlingBruise` (`harvest.ts:865-879`); `bruisePct` on lot; `GRADE_DISCOUNTS` | source-verified |
-| 25,000 lb/ac persisted as integer pounds | `pumpkin.json:59-62`; `harvest.ts#harvestToInventory:843-849` (`Math.round`, `Number.isSafeInteger`); `stand.yieldUnit` from catalog (`crop-completion-harvest.ts:1440`) | source-verified |
-| Grade and dockage stored on lot | `crop-completion-harvest.ts:1440-1469` (`grade`, `valueCentsPerUnit`, dockage in report); `harvest.ts:912-926` lot fields | source-verified |
-| Rejected work rolls back, no minted lot | `harvestToInventory` throws on cover/no-price/invalid quantity; `maybeActivateCropWorkOrder` proposal semantics; `scheduler` once-keys | source-verified |
-| No combine header / `applyCombineLoss` required for pumpkins | `headerMismatchOutcome` only when `headerMismatch === true` (`harvest.ts:839-846`); hand-harvest path does not set it; `combineLossApplied` only on grain path | source-verified |
-| Nutrient export reconciles against soil pool | `crop-nutrients.ts#settleCropNutrientsAtHarvest` capped by available pool; `soil.ts#nutrientMassBalance` | source-verified |
+| Exposed | PASS | `harvest_field`, `manage_harvest` (custom crew), `process_harvest_lot` (post-harvest) |
+| Reachable | PASS | hand-harvest crew booking (crewSize ≥ 3, bookedAcres ≥ field acres, active day) |
+| Executed | PASS | `harvestGateOutcome` + `applyHarvestCompletion`; `HAND_HARVEST_LABOUR.pumpkin` adds crew size, hours, $120/ac cost; `handHarvestCrewCovers` gates |
+| Effective | PASS | grade, bruise, frost injury, dockage and integer lb quantity stored on lot; nutrient export reconciled |
+| Observable | PASS | queue reason `HAND_HARVEST_CREW_REQUIRED`, `crewEnablingTool: manage_harvest`; grade and dockage on lot |
+| Settled | PASS | rejected completion throws before mutating; lot value/cash settle once |
+| Repeatable | PASS | zoned whole-field paths share the same gates |
 
-## End-to-end trace
+## Complete trace
 
-| Gate | Trace |
-|---|---|
-| **Exposed** | `harvest_field` / `start_work_order` / `activate_work_order` / `manage_harvest` (crew), `get_action_capacity`, `get_field_status`. Provider schemas from `TOOL_REGISTRY`/fallback arg keys. |
-| **Reachable** | Crew gate (`handHarvestCrewCovers`) and frost gate must pass; otherwise order is `QUEUED` with an enabling tool. Seed/labour/machine bind before completion. |
-| **Executed** | `applyHarvestCompletion` computes biological yield from `yieldPotentialPerAcre × cumulativeQuality`, applies pollination/bee-hazard/frost/bruise/quality factors, then `harvestToInventory` mints one integer-pound lot per order id with grade, value, bruise, storageQuality and programme identity. |
-| **Effective** | Rough picking stamps 18% bruise (`harvest.ts:866-869`), which caps grade (`settledLotPriceCents` bruise rules: bruise ≥25 → `sample`, ≥10 → `US No. 2`) and raises holding rot. Careful picking preserves sound grade. |
-| **Observable / recoverable** | Harvest summary `manage_harvest status` returns `harvestSummaries`; observation explains limiters/qualitySplit; a rejected order stays a proposal/queue, not a paid no-op. |
-| **Settled / durable** | Ledger posts hand-labour debit once per order; inventory and harvest summary persist; `assertHarvestSummaryState` and `assertStateInvariants` validate. |
-| **Repeatable** | One lot per order id with deterministic `id`; replay cannot mint a second lot or double-charge labour. |
+- Hand-harvest: `harvest-gates.ts#handHarvestCrewCovers`; `capacity.ts#HAND_HARVEST_LABOUR.pumpkin`; `registry-work-order-harvest.ts` returns `QUEUED` with `HAND_HARVEST_CREW_REQUIRED`; `hire-contractor.ts` also refuses with the same code. Crew cost is posted by `manage_harvest` `book_custom_crew` (`harvest-logistics.ts#bookCustomCrew`).
+- No combine header requirement: `machine-capability.ts#SPECIALTY_HAND_HARVEST_CROPS` includes `pumpkin`, so the header `crop_scope` gate is not required (and no catalog header scopes pumpkin). `applyCombineLoss` is not used for produce; `isProduceHarvest` disables the moisture/shatter combine curve.
+- Grading: `harvestQualityOverlay` produce branch (`crop-quality.ts:1151-1207`) — immature (0.85 value, `immature` grade), frosted (`pumpkinFrostInjuryPct`, grade ceiling), rough hand-harvest bruise (18% when `handHarvestHandling: 'rough'`) → grade `B`/`C`; `GRADE_DISCOUNTS` carries `immature 0.2`, `chilled 0.25`, `rotted 0.4`, `B 0.1`, `C 0.28`.
+- Quantity: integer pounds (`floor`/round on lot quantity); default yield ~25,000 lb/ac ceiling × soil/planting/quality.
+- Nutrients: `settleCropNutrientsAtHarvest` (`crop-nutrients.ts:328`) caps export against the soil pool.
+- **M-03:** the post-harvest observation preview `src/farmbench/engine/observe-views.ts:1662-1668` calls `moistureSettlementPreview(basePriceCentsPerUnit, quality.moisturePct)` with the default 15.5% standard for a lot whose `moisturePct` is 85–90 (fruit water). For a 4¢/lb lot it reports `moistureDiscountCents = round(4 × (85 − 15.5) × 0.02) ≈ 6¢` — larger than the unit price. The harvest settlement correctly skips grain moisture for produce, so this is observation-only but misleading.
 
-## Finding
+## Outstanding
 
-- **PU-08 (Low)** — ledger memo says "Flower cut labour" for a pumpkin harvest;
-  accounting is correct, label is wrong. See `findings-and-fixes.md`.
+- **M-03**.

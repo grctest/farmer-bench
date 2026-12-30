@@ -1,0 +1,55 @@
+{
+  "tick": 4,
+  "snapshots": [
+    {
+      "tick": 0,
+      "hash": "b5d9a0e5cf4523c0"
+    },
+    {
+      "tick": 1,
+      "hash": "c328fa5a3865dae4"
+    },
+    {
+      "tick": 2,
+      "hash": "12deb7352b0ec43b"
+    },
+    {
+      "tick": 3,
+      "hash": "3da08b19aef360df"
+    },
+    {
+      "tick": 4,
+      "hash": "738fb18e4bc65caf"
+    }
+  ],
+  "gridRecords": 1,
+  "restoreReplay": {
+    "checksum": "c0730ab2",
+    "liveGridChecksum": "c0730ab2",
+    "restoredChecksumMatchesLive": true,
+    "verifiedChecksums": {
+      "F-001": "c716e28d"
+    }
+  },
+  "scenarioA_fromOpeningWithLatestGrid": {
+    "stateHash": "23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05",
+    "liveStateHash": "23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05",
+    "stateHashMatches": true,
+    "gridChecksum": "2cf6d3d8",
+    "liveGridChecksum": "c0730ab2",
+    "gridChecksumMatches": false
+  },
+  "scenarioB_noGridRestore": {
+    "stateHash": "23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05",
+    "stateHashMatchesLive": true,
+    "gridChecksum": "c0730ab2",
+    "gridChecksumMatchesLive": true,
+    "gridChecksumEqualsScenarioA": false
+  },
+  "scenarioC_resumeNewestZeroAdvance": {
+    "stateHashMatchesLive": true,
+    "gridChecksum": "c0730ab2",
+    "gridChecksumMatchesLive": true,
+    "advanceCount": 0
+  }
+}

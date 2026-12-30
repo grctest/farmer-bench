@@ -1,41 +1,60 @@
-# Stage 9: NAV, write-down and scoring
+# 9. NAV, write-down and scoring
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe was performed).
+## Scope
+
+Verify `computeNav`/`computeDetailedNav` apply the single-authority structure
+write-down owned by `applyStructureWeatherDamage`, that
+`FAILED_BIN_SPOILAGE_STEP = 0.25` and `failedStorageSpoilageFactor` reach the
+sale side, and that a failed pump reduces NAV once and is restored on repair.
+
+## Verdict
+
+**Functional.** Registered infrastructure is priced once per asset by the
+single pricer `infrastructureAssetNavValueCents` (cost basis × condition/100
+minus one `repairCostCents` write-down when failed) and counted in the
+`structures` bucket of both NAV bases; `infrastructureAssetNavCents` is a
+reconcilable sub-bucket, not a double count. A pump write-down reduces NAV once
+and repair restores it. `FAILED_BIN_SPOILAGE_STEP`/`failedStorageSpoilageFactor`
+are storage-only (bin/silo/cooler) and do not apply to a pump.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `computeNav`/`computeDetailedNav` and status readouts are public; single NAV pricer |
-| Reachable | PASS | NAV called by scoring system, finance tools and replay/human-baseline callers |
-| Executed | PASS | `computeNav` includes the infrastructure sub-bucket via the shared pricer |
-| Effective | PASS | failed pump is written down once (condition scaling + one repair-cost step); repair restores |
-| Observable and recoverable | PASS | status shows condition/failed; `repair_infrastructure_asset` restores NAV |
-| Settled and durable | PASS | NAV is a pure function of persisted state; no double posting |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Single NAV pricer | pass | source-verified | `infrastructureAssetNavValueCents` (`scoring-nav-helpers.ts` 27–48): `basis = registrationCostCents ?? infrastructureRegistrationCostCents(kind)`; `basis × condition/100 − (failed ? repairCostCents : 0)` |
+| `computeNav` includes it | pass | source-verified | `collectRawSums` adds unlinked infrastructure assets to `structures` (`scoring.ts` 866–890); `computeNav` at 1141 and `computeDetailedNav` at 2045 reconcile via `reconcileNavBreakdown` |
+| Sub-bucket reconciliation | pass | source-verified | `infrastructureAssetNavCents` exposed as an audit bucket; linked assets excluded from the structure bucket to avoid double counting (`scoring.ts` 872–884, 963, 1101) |
+| Failed pump reduces NAV once | pass | source-verified | failed asset gets one `repairCostCents` (15,000c) write-down plus its condition loss; no second write-down path (weather writes condition only) |
+| Repair restores | pass | source-verified | `repairInfrastructureAsset` sets condition 100 and `failed:false`, so the pricer returns the full basis again |
+| `applyStructureWeatherDamage` write-down authority | pass | source-verified | storm/flood write condition and `failed` on the same asset; NAV sees the change through the single pricer (`scoring.ts` 866–890) |
+| `FAILED_BIN_SPOILAGE_STEP` | pass (storage only) | source-verified | `FAILED_BIN_SPOILAGE_STEP = 0.25` (`infrastructure-assets.ts` 1372); `failedStorageSpoilageFactor` returns 1.5× for failed grain_bin/silo/cooler (1387–1422) |
+| Sale-side spoilage | pass (storage only) | source-verified | `crop-quality.ts` 1401 and `market-system.ts` 652 apply the factor to stored lots; a pump is not a storage structure |
+| Power availability bucket | opt-in | source-verified | `extendedSystems.power.availabilityFactor` is written only by `applyPowerAvailabilityBucket` when `runConfig.enablePowerAvailabilityBucket` is set (`power-system.ts` 228–262); `environmentalQualityBreakdown` consumes it with neutral default (`scoring.ts` 711–780). Not credited for pump |
+| Registered pump basis | pass | source-verified | `register_infrastructure_asset` does not stamp `registrationCostCents`, so the pricer uses the 100,000c published rate (a registered pump's basis equals cash spent) |
 
 ## Complete trace
 
-- **Public tool / action + schema:** `computeNav` in `src/farmbench/engine/scoring.ts#1032`, `computeDetailedNav` at #1922; `get_detailed_nav`/`get_nav` tool in `src/farmbench/tools/registry/observability.ts#...` (line 1472) and finance tools (`registry/finance.ts` lines 1320, 1524, 1800).
-- **Availability predicate:** pure functions of `FarmState`; no gating.
-- **Handler:** NAV composers call raw sums once.
-- **Engine mutation:** none (NAV is a read).
-- **Scheduler/Night caller:** `scoring` slot in `tick.ts#CANONICAL_SYSTEM_ORDER` (line 41); Night asset damage (Stage 7) changes the condition the pricer reads.
-- **Persisted state and invariants:** `computeNav`'s raw sums (`scoring.ts#788`) add `infrastructureAssetNavValueCents(state)` into the `structures` bucket; `infrastructureAssetNavCents` is repeated as a named sub-bucket for readers (lines 784–796). `computeDetailedNav` reconciles to `computeNav` (lines 1926+).
-- **Single authority:** `src/farmbench/engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents` (lines 27–40): basis `infrastructureRegistrationCostCents(kind)`, times bounded `conditionPct/100`, minus `repairCostCents` once when `failed`. `src/farmbench/engine/infrastructure-service.ts#infrastructureAssetNavCents` (lines 336–342) delegates to it; no divergent second pricer.
-- **Observation/alert:** `STRUCTURE_STORM_DAMAGE` notice reports the write-down; `get_detailed_nav` exposes reconciled buckets.
-- **Ledger/NAV settlement:** registration and repair post ledger entries once (Stages 1/5); NAV itself is not a posting.
-- **Exact source symbols:** `computeNav`, `computeDetailedNav`, `infrastructureAssetNavValueCents`, `infrastructureAssetNavCents`, `applyStructureWeatherDamage`, `FAILED_BIN_SPOILAGE_STEP`, `failedStorageSpoilageFactor`.
-- **Evidence class:** source-verified.
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tool/action | `get_nav_breakdown` / scoring reads; registration/repair mutate the asset that NAV prices | source-verified |
+| Exact schema | n/a (NAV read tools generated) | source-verified |
+| Availability predicate | NAV computed at scoring tick and by detail reads | source-verified |
+| Dispatcher | `computeNav`/`computeDetailedNav` invoked by score/settlement tools and `scoreFarmRun` | source-verified |
+| Handler | n/a | source-verified |
+| Engine mutation | registration post + condition/failed writes; no second pricing write | source-verified |
+| Scheduler/Night caller | `scoring` tick system recomputes NAV; `structuresWearNight` does not touch infrastructure (PUMP-04) | source-verified |
+| Persisted state & invariants | `extendedSystems.infrastructure.assets`; `registrationCostCents`, `conditionPct`, `failed`, `repairCostCents`; `assertInfrastructureState`; `assertNavBreakdownReconciles` | source-verified |
+| Observation/alert | `get_infrastructure_status` shows condition/failed; NAV breakdown shows `structures` + `infrastructureAssetNavCents` | source-verified |
+| Ledger/NAV settlement | registration: `structures` debit / `cash` credit; repair: `repairs` debit / `cash` credit; NAV write-down is condition-driven | source-verified |
+| Exact source symbols | `infrastructureAssetNavValueCents`, `infrastructureAssetNavCents`, `computeNav`, `computeDetailedNav`, `failedStorageSpoilageFactor`, `FAILED_BIN_SPOILAGE_STEP` | source-verified |
 
-## Entity-specific checks
+## Notes
 
-- The structure write-down is owned by `applyStructureWeatherDamage` (condition/resale write), which the single pricer consumes via persisted `conditionPct`; a failed pump reduces NAV once (100,000×0.85 − 15,000 = 70,000c from a 100,000c basis) and repair restores 100,000c.
-- `FAILED_BIN_SPOILAGE_STEP = 0.25` and `failedStorageSpoilageFactor` reach the sale side via `src/farmbench/engine/market-system.ts#...` (line 631) and `src/farmbench/tools/registry/storage.ts#...` (line 2435) — confirmed, though this is the bin/silo/cooler path, not the pump.
-- Power-continuity bucket consumer confirmed (`scoring.ts#681–683` reads `extendedSystems.power.availabilityFactor` produced by `applyPowerAvailabilityBucket`), but it is grid/generator-derived and **not** credited to the pump (scope guardrail honored).
+- Because registration costs and immediately prices the same basis, NAV is
+  unchanged by registration; the pump is a fair-value asset with no
+  appreciation.
+- `infrastructureAssetNavCents` (`infrastructure-service.ts` 356–362) delegates
+  to `infrastructureAssetNavValueCents` with a one-asset synthetic state; it is
+  a convenience wrapper and not a second pricer.
+- No runtime NAV probe was executed; these are source-derived.
 
-## Findings
-
-- No stage-specific finding. See [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](../README.md).

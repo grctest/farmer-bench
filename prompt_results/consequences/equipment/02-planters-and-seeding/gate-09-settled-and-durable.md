@@ -1,50 +1,35 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-Do seed, fuel, repair, labor, crop inventory, receivables, liabilities and NAV post once and
-survive snapshots/replay/year rollover?
+Requirement: seed, fuel, repair, labor, crop inventory, receivables, liabilities and NAV post once and survive snapshots/replay/year rollover.
 
-## Trace record
+## Trace tuple
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `plant_field`, `calibrate_equipment`, `clean_implement`, `repair_machine`, `sell_machine`, `settle_machine_auction`, `relist_machine_auction` **[source-verified]** |
-| Registration/availability predicate | phase and tool gates; replay markers on `programsState.applications` for purchases |
-| Handler | planting/work-order, machinery logistics, repair, auction handlers |
-| Engine mutation | ledger postings, inventory draw, machine removal, listing status, seed-consumption marker |
-| Scheduler/Night caller | `engine/scheduler/index.ts#createSchedulerSystem`; `engine/machinery-system.ts`; `engine/finance-system.ts#createFinanceSystem` |
-| Persisted state | ledger postings, `finance.cashCents`, inventory, `inputMarketSeedConsumption.workOrderIds`, repair once keys, listing status/realised price/relist cost |
-| Observation/alert | postings, receipts, `ALREADY_SETTLED`/`AUCTION_CLOSED`/`NEEDS_RELIST` refusals |
-| Recovery action | re-read journal; relist; repair; recalibrate |
-| Buyer/disposal gate | sale/auction settlement |
-| Ledger/NAV settlement | `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#computeNav`; snapshots through `persistence/snapshot-storage.ts#writeSnapshotImpl` |
-| Exact source symbol | `engine/input-market.ts#consumeSeedInventoryForPlantOrder`; `engine/machinery.ts#repairLedgerOnceKey`; `tools/registry/machinery-auction.ts#auctionToolEntries` |
-| Evidence class | source-verified |
+| Settlement | Posting | Replay / duplicate guard | Evidence |
+|---|---|---|---|
+| Seed at planting | `postPlantingSeedExpense`: `seed` debit / `inventory` credit (or `seed` debit / `cash` credit on provisional path) with value taken from consumed lots; `seedInventoryConsumed` computed once | `seedSettlementRequired` + `markPlantingSeedSettled` flag; inventory lots decremented before posting | source-verified |
+| Planter fuel | tank-loaded fuel expensed at refuel; Night tank draw consumes litres (`fuelBurnAgainstReserve`, 5 L floor); `postWorkOrderCosts` skips fuel posting when `fuelTankL` defined | tank draw is derived from `lastProgressHours`; no separate fuel re-bill on tank machines | source-verified |
+| Planter wear | Night `applyMachineWear` updates condition/engineHours; `lastServiceEngineHours` at service | wear drawn once per progressed tick | source-verified |
+| Repair | `repair_machine` posts `repairs` debit, `cash` credit, optional `inventory` credit with `repairLedgerOnceKey`; shop `openRepairJob` posts quote and `completeRepairJob` heals with 0 cost | `hasLedgerOnceKey` pre-check → `ALREADY_SETTLED`; `ALREADY_CONTAINED` for shop completion | source-verified |
+| Routine service | `runScheduledMaintenance` posts `repairs`/`cash` with cost floored at NAV gain | `maintenanceScheduled` cleared; single Night pass | source-verified |
+| Cleaning | `clean_implement` posts `repairs`/`cash` 2500c | stamp overwrite; no double-post on repeat because fouling is 0 | source-verified |
+| Calibration | worker hours/pay posted once; no cash ledger entry | dayOrdinal stamp | source-verified |
+| Fire cleanup | `settleMachineFireCleanup` posts `losses`/`cash` with `machineFireCleanupOnceKey(fireEventId)` | `hasLedgerOnceKey` short-circuits; `PRECONDITION_FAILED` if `lastFireEventId` mismatch | source-verified |
+| Spill | `settleMachineSpills` posts containment + cleanup `losses`/`cash` with per-onset once keys | posting presence guard; `cleanMachineSpill` stamp | source-verified |
+| Crop inventory / NAV | harvest lot creation uses cropStand/yield; `computeNav`, `forcedLiquidationNav`, `scoreFarmRun` | snapshot canonical hash + `assertStateInvariants`; scenarios persist full state | source-verified |
+| Receivables / liabilities | `sell_machine` posts sale; lease finance tracked in finance/programs; no planter-specific receivable | ledger accounts | source-verified |
 
-## Once-only ledger
+## Replay and year-boundary assertions (source-derived)
 
-| Settlement | Guard | Repeat behavior |
-|---|---|---|
-| Seed expense | `inputMarketSeedConsumption.workOrderIds` per work order | `ALREADY_CONSUMED`, no second draw |
-| Repair cash/parts | `repairLedgerOnceKey(machineId, job:condition:gain)` checked before writes | `ALREADY_SETTLED` |
-| Auction sale | listing status `sold` | `AUCTION_CLOSED`; asset removed |
-| Failed auction fee | `relistCostCents` stamp on the `not_sold` listing | relist charges nothing |
-| Fire loss / cleanup | per-fire once keys | one posting per fire |
-| Machine-spill cleanup | `spill-cleanup:<machine>:<onsetTick>` once key | once - but no producer creates a spill |
-| Calibration labour | no ledger once key; hired hand hours accrued per call | repeating the same-day calibration accrues hours again |
-| Implement cleaning | **no once key** | repeating the same-day clean posts another 2,500c and rewrites the same stamps |
+- Duplicate `repair_machine` with same key returns `ALREADY_SETTLED` before any write (no double condition gain, no double cash).
+- Duplicate `completeRepairJob` returns `ALREADY_CONTAINED`; a pre-guard second open job keeps `outOfService=true` until the last job completes.
+- Duplicate fire cleanup is keyed by `fireEventId`; replay returns `ok:true` without a second posting.
+- `lay_up_machine` is `ALREADY_LAID_UP` on repeat within the year; `layUpThroughYearIndex` survives into spring.
+- At 730 days: `field.compaction`, `calibrationDays`, `engineHours`, `cropStand`, `fieldHistory` have no reset path; `deepCompactionCarryover` is alert-only.
 
-## Gate-specific proof
+## Per asset
 
-- Every ledger posting is balanced through `postLedgerEntry`; the dispatcher commits the
-  handler's replacement state only after validation, and snapshots re-verify the state hash
-  on read.
-- Seed is drawn exactly once per work order even under duplicate activation, because the
-  gate is checked before the draw and the marker is written with it.
-- Auction settlement is one-way (`open/relisted -> sold` or `not_sold`), so a replay cannot
-  post the sale twice.
-- The durable defects are `clean_implement` (repeatable charge with no state change beyond
-  re-stamping an already-clean machine) and calibration owner hours (not recorded at all) or
-  hired hours (accrued on every repeat).
+All three planters share the same settlement seams. Purchased instances have generated `machineId`s that flow into every once-key and ledger memo, so replay guards cover them identically.
 
-**Verdict: Partially functional.** Core money paths are once-keyed and snapshot-durable;
-cleaning and repeat calibration are not.
+## Gate result
+
+**Fully functional.** Postings are integer cents, once-keyed, and survive snapshot/replay/year rollover. The unimplemented contamination chain has no settlement to verify (see gate 8).

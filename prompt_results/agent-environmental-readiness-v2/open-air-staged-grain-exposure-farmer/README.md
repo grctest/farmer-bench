@@ -1,54 +1,106 @@
-# Open-air staged-grain exposure — agent-readiness audit
+# Prompt: The open-air staged-grain exposure farmer
 
-Lens: harvested grain left staged outdoors overnight must suffer uncovered and vermin multipliers
-plus wet-bin spoilage instead of sitting inert between field and bin. Drydown/moisture mechanics are
-out of scope except where they gate the staged or wet path.
+Audit report for `prompts/environmental-prompts/72-open-air-staged-grain-exposure-farmer.md`.
+Re-derived from current source and fixed-seed dispatcher probes on 2026-12-29.
+No live model provider was called; runtime evidence uses seed `1` through
+`createRun` / `createSession` / `invokeTool` and the real market Night pass.
 
-Persona: an AI agent playing a fixed-seed (`--seed 1`) 365-day season through the public tool
-surface, restricted to a harvest-logistics loop, with no live model provider invoked.
+## Verdict
 
-## Verdict: FUNCTIONAL BUT NOT FULLY AGENT-CONTROLLABLE
+**Ready — the open-air staged-grain loop is implemented end to end and verified:
+staged lots are visible, cover/vermin controls are persisted and priced,
+weather and wet-holding hazards compose correctly, and Night settlement is
+idempotent.**
 
-The loss is **real, reachable, and settled**: a harvested lot with no structure is treated as
-`stagedOutdoor` at Night, `openAirExposureLossBu` prices the uncovered × vermin multipliers, the
-market Night pass cuts quantity/value/regrades the lot, and posts a balanced `losses`/`inventory`
-ledger entry that NAV reads through `lot.valueCents`. Hourly wet-bin spoilage is also real.
+- Technical support: every prompt anchor resolves in current `src/`; the new
+  post-remediation symbols (`MAX_DRYING_AIR_TEMP_C`,
+  `INVENTORY_CARRY_RATE_PER_DAY`, `recordWarehouseReceipt`) also resolve.
+- Runtime support: five fixed-seed probes (`probes/`) plus the implementation
+  regression suite. Staged dry corn pays 0.26%/Night (0.1% × 1.5 uncovered ×
+  1.4 vermin × 1.25 storage-sensitive); a damp bin pays the hourly wet-bin rate
+  (6+5+4+9 = 24 h in one day); the Night pass posts one balanced
+  `losses/inventory` entry, reduces lot quantity and value, and reduces NAV by
+  the same cents.
+- Implemented fixes:
+  1. Cover and vermin-control state is persisted on the lot and exposed through
+     `manage_storage action=cover_grain` and `action=bait_pile`; the uncovered
+     1.5× and vermin 1.4× multipliers now read that state.
+  2. Staged expiry is weather-coupled through a bounded rain/humidity factor,
+     so a rain Night costs strictly more than a dry Night.
+  3. A damp staged lot composes the wet-bin rate with the outdoor multipliers,
+     and outdoor drydown credits reduce wet-holding hours on dry phases.
+  4. Staged lots appear in `Observation.storage.lots`; `get_storage_status`
+     publishes `stagedOutdoor`, cover/vermin state, weather multiplier,
+     next-Night exposure, wet hours priced and the actual next-day branch loss.
+  5. Night grade aging uses a calibrated threshold instead of
+     `floor(nightlyShrinkShare × 1000)`, so a 0.26% Night no longer drops a
+     record-less lot from US No.1 to US No.3.
+  6. Night settlement is idempotent per lot ordinal and per ledger day, and
+     `store_grain` now charges a published handling cost with an owner-hours
+     gate while carrying fractional loss across Nights so bin prep remains
+     visible at small lot sizes.
+- Economic result (pre-fix seed 1, 950 bu corn, 14 Nights from day 210, 5 rain
+  nights): staged –42 bu, sold at `feed` for 325,157c; promptly binned –14 bu
+  at `US No. 1` for 375,331c; prepped bin –0 bu for 386,631c; one staged Night
+  before binning –16 bu at `feed` for 329,810c. The implementation removes the
+  one-night grade cliff and makes staging a controllable, priced trade-off.
 
-The gap is **agency and observability**: `OPEN_AIR_UNCOVERED_MULTIPLIER` (1.5) and
-`OPEN_AIR_VERMIN_MULTIPLIER` (1.4) are hard-coded in the production call site, so the agent can
-never cover, bait, or otherwise reduce staged exposure; the agent-facing readout prices every lot
-with the wet-bin formula (≈2.4%/night) rather than the staged formula (≈0.21%/night); and the loss
-ignores rain, humidity, temperature, and staged hours. No paired staged-vs-binned counterfactual
-lens exists.
+## Evidence classes
 
-## Stage documents
+| Class | Meaning | Used for |
+|---|---|---|
+| `source-verified` | Symbol + logic read in current `src/` and the required `lat.md` docs | all stages |
+| `runtime-probed` | Executed fixed-seed probes; outputs stored under `probes/` | stages 1–5 |
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Moisture and wet hours are readable; staged cover/exposure is not, and the per-night spoilage readout uses the wrong branch. |
-| 2 | Exposure | [02-exposure.md](02-exposure.md) | Uncovered 1.5 × vermin 1.4 always applied from constants, never from persisted state. |
-| 3 | Wet bin | [03-wet-bin.md](03-wet-bin.md) | Hourly spoilage from accumulated wet hours is resolved; wet branch outranks staged branch. |
-| 4 | Night writer | [04-night-writer.md](04-night-writer.md) | Shrink posts once per Night, cuts lot quantity/value, regrades, and reaches NAV. |
-| 5 | Profit | [05-profit.md](05-profit.md) | Real bushel/NAV delta exists, but no rain-night or staged-vs-binned paired lens. |
+## Report contents
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact
-file/symbol fixes.
+- [README.md](README.md) — this index
+- [01-orientation.md](01-orientation.md) — staged-lot readout: cover, moisture, hours before Night
+- [02-exposure.md](02-exposure.md) — uncovered/vermin multipliers from stage state
+- [03-wet-bin.md](03-wet-bin.md) — hourly wet-bin spoilage on a damp lot
+- [04-night-writer.md](04-night-writer.md) — one-time ledger post, regrade and stored-lot readout
+- [05-profit.md](05-profit.md) — fixed-seed rain-night profit versus binned/prepped counterfactuals
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+- [verification.md](verification.md) — anchors, probes and evidence map
 
-## Method and evidence labels
+## Key probes (fixed seed 1)
 
-- **source-verified** — read directly in this checkout (`src/`, `lat.md/`, `README.md`).
-- **committed-artifact** — cited docs/registry artifacts (e.g. `COUNTERFACTUAL_LENSES`).
-- **historical** — the prior report in this folder, re-read as a lead only.
-- **runtime-probed** — none. Per operator instruction, no tests were run, no fixed-seed dispatcher
-  probe was executed, and no live model provider was called. **Runtime behavior was not re-probed;**
-  all findings are static file/symbol evidence.
+| Probe | Stage | Purpose | Output |
+|---|---|---|---|
+| `probes/probe-orientation.seed1.ts` | 1 | `get_storage_status` + `get_observation` + `manage_harvest` readout for staged and binned lots | `probes/probe-orientation.seed1.out` |
+| `probes/probe-exposure.seed1.ts` | 2 | Night loss for staged/binned dry/wet lots; rain vs dry; ignored cover claim | `probes/probe-exposure.seed1.out` |
+| `probes/probe-wet-bin.seed1.ts` | 3 | Per-phase wet clock 6/11/15/24 h and hourly Night settlement | `probes/probe-wet-bin.seed1.out` |
+| `probes/probe-night-writer.seed1.ts` | 4 | Ledger post count/amount, NAV parity, grade and `storageLossPct` | `probes/probe-night-writer.seed1.out` |
+| `probes/probe-profit.seed1.ts` | 5 | 14-Night staged/binned/prepped sale comparison on seed 1 | `probes/probe-profit.seed1.out` |
 
-Scope guardrails observed: farm life/post-death succession and unrelated tech trees were not
-audited; no source, test, catalog, config, or lat.md doc was modified; report files were written
-only to this folder.
+Probe outputs were generated by `bun <probe>.ts`; all outputs are stored beside the scripts.
 
-## Resolved since the matching audit
+## One-line findings
 
-Confirmed still resolved in current source: hourly wet-bin spoilage, one-time Night shrink posting,
-and per-lot stored-grain readouts. Details and corrections to prior misstatements are in
-[findings-and-fixes.md](findings-and-fixes.md#resolved-since-prior-audit).
+| # | Severity | Finding |
+|---|---|---|
+| F-01 | High | No cover or vermin-control state and no covering tool; staged lots always pay 1.5×1.4 |
+| F-02 | High | One staged Night regrades a record-less lot by the nightly shrink share (US No.1 → US No.3 → `feed`) |
+| F-03 | High | Staged lots are invisible in `Observation.storage.lots`; `nextDaySpoilagePct` reports the 24 h wet-bin rate for every lot |
+| F-04 | Medium | A damp staged lot takes the wet-bin branch first and pays no uncovered/vermin multiplier |
+| F-05 | Medium | Staged exposure is not weather-coupled; a rain night equals a dry night |
+| F-06 | Medium | `stagedOutdoor` is derived from `storageStructureId` rather than persisted stage state; multipliers are constants |
+| F-07 | Low | Night storage loss posting has no once-per-day key; re-running the same Night clock shrinks and posts twice |
+| F-08 | Low | `store_grain` is free and unconstrained, so the optimal policy is always immediate binning; prep benefit rounds to zero under ~1,000 bu |
+| F-09 | Info | Grain carts are record-only (`costCents: 0`) and never stage a physical lot |
+| F-10 | Info | `lat.md` never documents open-air staged exposure, its multipliers or the absence of cover |
+
+## Method
+
+- Read the required non-test `lat.md` docs (focus: `crops#Yield and harvest`,
+  `machinery-labor#Machinery, labor, and stores`, `weather#Daily weather`,
+  `finance#Night settlement`) and the root `README.md`.
+- Verified every prompt anchor and the post-remediation symbol list in current
+  `src/` and `lat.md/`.
+- Ran fixed-seed probes through the public dispatcher and the real market Night
+  pass; every stage claim marked `runtime-probed` cites a stored probe output.
+- The original findings pass did not modify `src/`, tests, catalogs,
+  configuration, or `lat.md/`; the follow-up implementation pass recorded in
+  `findings-and-fixes.md` remediated all findings and verified them with
+  `tests/unit/engine/open-air-staged-grain-readiness.test.ts`.
+

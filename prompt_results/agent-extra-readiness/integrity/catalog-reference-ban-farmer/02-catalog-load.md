@@ -1,28 +1,70 @@
-# Stage 2 - Catalog load
+# 02 — Catalog load
 
 **Question:** trace `hashCatalogBundle` to confirm a bundle has a stable identity independent of state.
 
+**Evidence class:** `runtime-probed` (`seed 1`) + `source-verified`.
+
+## Live-caller chain
+
+- `src/farmbench/catalog/loader.ts#hashCatalogBundle` is defined at
+  `loader.ts:510` and called from:
+  - `src/farmbench/catalog/loader.ts#buildCatalogBundle` (`loader.ts:505`) — every
+    assembled bundle gets `hash = hashCatalogBundle(bundle)`;
+  - `src/farmbench/catalog/loader.ts#loadCatalogBundle` (`loader.ts:236`) — the
+    process cache is re-validated against the stored hash before reuse;
+  - `src/farmbench/runner/difficulty.ts:187` — the difficulty slice is re-hashed;
+  - exported through `src/farmbench/public/catalog.ts:72` and
+    `src/farmbench/api-manifest.json:617`.
+- `catalogFingerprint` (`loader.ts`) hashes sorted path, mtime, size and content,
+  so an edited catalog file invalidates the cache and produces a new bundle
+  (`lat.md/design-decisions.md` records the same contract).
+- The hash covers all 32 `CatalogBundle` tables listed in
+  `src/farmbench/catalog/loader.ts#CatalogBundle` (`loader.ts:97-132`) — calendar,
+  crops, products, equipment, parcels, animals, markets, certifications,
+  community, labour, apiary, finance, lender, grainHandling, events, documents,
+  realism, sensors, varieties, water, landAuctions, plus the optional
+  runModes/negotiation/options/competitors/humanBaselines/climate/
+  managementZones/genetics/ecosystemMarkets/supplyShocks/chains. Register
+  provenance is deliberately excluded and published as a separate
+  `catalogProvenanceHash` (`loader.ts:136-147`) so a citation edit does not
+  invalidate a run's catalog hash.
+- The bundle is deep-frozen at load (`freezeCatalogBundle`, `loader.ts:197-213`),
+  so no engine path can mutate a loaded catalog in place.
+
+## Seed-1 probe
+
+```
+bun /tmp/catprobe/probe1.ts
+```
+
+| Check | Observed |
+|---|---|
+| `loadCatalogBundle()` hash | `052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822` |
+| same hash after `clearCatalogCache()` + reload | equal (`hashStableAcrossReload: true`) |
+| `hashCatalogBundle(bundle) === bundle.hash` | true |
+| `createRun({seed:'1'}).catalogHash === bundle.hash` | true |
+
+Content-binding check (probe 6): editing `crops.crops[0].base_price.amount_cents`
+(15000 → 20000) and a market channel premium (2 → 32) and recomputing yields
+`dd428f57a96be29d18a87a64ee05b23ad39bbb621474aa95400a5498b4d9d083`
+— different from the recorded hash.
+
 ## What works
 
-- `src/farmbench/catalog/loader.ts#hashCatalogBundle` (lines 422-470) builds one `canonicalHash` over every table of `CatalogBundle`: calendar, crops, products, equipment, parcels, animals, markets, certifications, community, labour, apiary, finance, lender, grainHandling, events, documents, realism, sensors, varieties, water, landAuctions, and the optional runModes, negotiation, options, competitors, humanBaselines, climate, managementZones, genetics, ecosystemMarkets, supplyShocks and chains, plus `provenance`.
-- That field list matches the `CatalogBundle` interface (lines 88-123) exactly, so no loaded table escapes the hash.
-- `buildCatalogBundle` (lines 357-419) validates cross-references first and then attaches `provenance: hashCatalogProvenance()` and `hash: hashCatalogBundle(bundle)`. `hashCatalogProvenance` (lines 336-342) hashes the source register, provisional register and required-constant list.
-- `loadCatalogBundle` (lines 209-223) fingerprints every JSON file under `catalog/data/` by sorted path, mtime, size and SHA-256 content (`catalogFingerprint`, lines 169-183), reconciles a cached bundle against its recorded hash, and deep-freezes the returned bundle (line 329). A same-size edit with an unchanged mtime still invalidates.
-- The hash input contains no `FarmState`, no run id and no clock, so bundle identity is independent of state. Live callers: `facade.ts#createRun` (line 147) and `#restoreRun` (line 261), `catalog/loader.ts#loadCatalogBundle` cache check (line 220) and `buildCatalogBundle` (line 417), and the public catalog barrel (`public/catalog.ts` line 72). `runner/difficulty.ts#applyDifficultyToCatalog` also calls it (line 187), but that helper itself has no live caller (F8).
+- The catalog has a stable, content-derived identity that is independent of
+  state and of object key insertion order (`canonicalHash` sorts keys).
+- The hash is bound to a run at creation (`src/farmbench/engine/facade.ts`
+  `createRun` sets `catalogHash: catalog.hash`) and persisted in run metadata
+  (`src/farmbench/persistence/run-manifest.ts:31`, `run-store.ts:395`).
 
-## What is broken or missing for an AI agent
+## What is missing / notes
 
-- **Hash-only identity, no retained catalog (F4).** The hash is stable, but nothing stores the catalog itself with a run; see stage 8.
-- **A synthetic hash exists in a dead helper (F8).** `difficulty.ts#applyDifficultyToCatalog` (lines 167-190) reweights events and recomputes the hash. It has no live caller and would produce a hash `loadCatalogBundle` cannot reproduce.
-- The hash is not purely a function of the bundle argument: `provenance` comes from module-level registers rather than the bundle's own `provenance` field. That is deliberate (register content is part of catalog identity), but it means `hashCatalogBundle(bundle)` should be read as "bundle content plus this build's provenance registers", not "bundle content alone". Documenting that would avoid a future caller assuming purity.
+- The bundle hash does not cover the catalog **provenance register**
+  (`catalogProvenanceHash` is additive and optional). This is documented intent,
+  not a leak; grep of the reference artifact shows it is also not recorded on the
+  published year artifact — see `07-long-season-check.md`.
 
-## How to fix
+## Status
 
-- Keep `hashCatalogBundle` as the single identity authority; add a short comment that provenance is process-level register content.
-- Delete `applyDifficultyToCatalog` or make it return a bundle that is persisted with the run.
-- Archive the catalog with the run (stage 8, F4).
-
-## Evidence
-
-- Source-verified: `catalog/loader.ts` lines 88-123, 169-183, 209-223, 329, 336-342, 357-419, 422-470; `public/catalog.ts` line 72; `difficulty.ts` line 187.
-- Docs-verified: `lat.md/catalog.md#Catalog bundle` and `#Catalog cache`; `lat.md/catalog-loaders.md`.
+- Runtime probe: performed (seed 1, 1.4 s + 26 s edit probe)
+- Outcome: **works** — stable, content-bound, frozen bundle identity

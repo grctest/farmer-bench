@@ -1,90 +1,83 @@
-# Stage 3 — Application mechanics
+# 3. Application mechanics
 
-**Stage verdict: fully functional** for the advertised numbers: the single
-registered `apply_soil_amendment` handler mutates a real field record and feeds a
-live uptake multiplier of **1.12 (120 d)** for `mycorrhizal_inoculant` and
-**1.05 (60 d)** for `seed_treatment`, with per-acre units and a state-derived
-price. The treated-seed prepaid path is a secondary, currently unreachable seam
-(BIO-5); its previous double charge is resolved.
+## Scope
 
-## Gate result
+Verify `applySoilAmendment` gives uptake 1.12 (120 d) and 1.05 (60 d)
+respectively; the application must change real field state with the published
+rate and units, not just a notice.
 
-| Gate | Result | Basis |
-|------|--------|-------|
-| Exposed | pass | Exactly one `apply_soil_amendment` registration, no placeholder/shadow entry. |
-| Reachable | pass | `field_work`, phases `M/A/E`, no domain prerequisite; reachable on the opening farm. |
-| Executed | pass | Dispatcher validates/normalizes and calls the real handler; one balanced ledger posting. |
-| Effective | pass | Dated `AmendmentRecord` on the field; uptake factor consumed in agronomy quality product. |
-| Observable and recoverable | pass | Same-day idempotency; `get_amendment_status` and field observation show the record. |
-| Settled and durable | pass | `fertilizer` debit with `cash` or `inventory` credit; cash recomputed; record survives ticks and year rollover. |
-| Repeatable and economical | pass | Repeat on a new day/field works; guard paths refuse without posting. |
+## Reality
+
+`apply_soil_amendment` (`src/farmbench/tools/registry/soil-amendments.ts:46`)
+validates `amendmentId` with `isAmendmentId`, then calls `applySoilAmendment`
+(`src/farmbench/engine/soil-amendments.ts:222`) with the field id and
+`state.clock`.
+
+`applySoilAmendment`:
+
+1. Resolves the field (`UNKNOWN_FIELD`), checks the stage window via
+   `amendmentApplicationInWindow` (`soil-amendments.ts:108`), resolves the
+   catalog price (`UNKNOWN_PRODUCT`), and enforces the 6-record cap
+   (`MAX_AMENDMENTS_PER_FIELD`, `RECORD_CAP_EXCEEDED`).
+2. Is idempotent for the same `(amendmentId, yearIndex, day)` — returns
+   `{ok: true, costCents: 0}` with unchanged state.
+3. Charges `field.acres * catalogPriceCentsPerAcre`, plus a 900¢/acre waste
+   penalty when two same-id records are already active
+   (`MAX_ACTIVE_AMENDMENTS_PER_ID = 2`,
+   `AMENDMENT_OVER_APPLICATION_PENALTY_CENTS_PER_ACRE = 900`).
+4. If the farm holds enough `acre`-unit inventory for that amendment, consumes
+   `field.acres` units and credits `inventory` instead of `cash`; otherwise
+   debits `fertilizer` against `cash`.
+5. Persists a dated record on `field.amendments` with `durationDays: 120` (or
+   `60`), `untilDay = min(730, day + persistenceDays)`, and
+   `untilYearIndex = floor((startOrdinal + durationDays - 1) / 365)`.
+6. Returns the updated state (fields, ledger, inventory, finance.cashCents).
+
+`amendmentUptakeFactor` (`soil-amendments.ts:479`) multiplies the active
+profile `uptakeFactor` (1.12 for mycorrhizal, 1.05 for seed treatment), clamps
+at `MAX_AMENDMENT_UPTAKE_FACTOR = 1.2`, and returns 1 when no record is active.
+
+## End-to-end trace (stage 3)
+
+| Gate | Evidence |
+|---|---|
+| Exposed | Exactly one `apply_soil_amendment` entry; phase `M/A/E`; handler reads `fieldId`/`amendmentId`; schema closed. |
+| Reachable | No prerequisite, no capacity gate; an agent with cash or enough inventory can apply. |
+| Executed | Handler → `applySoilAmendment`; synchronous persisted mutation of `field.amendments`, `ledger`, `finance.cashCents`, `inventory`. |
+| Effective | `amendmentUptakeFactor` is consumed per tick in `createAgronomySystem` (`src/farmbench/engine/agronomy.ts:1879`) and in `amendmentWaterFactor` (`agronomy.ts:2048`). |
+| Observable | `get_amendment_status` (fields: `records`, `uptakeFactor`, `waterFactor`, `nitrogenCreditKgHa`); observation `amendmentProfile` (stage 6). |
+| Settled | Ledger debit `fertilizer`, credit `cash` or `inventory`; cash recomputed via `accountBalanceCents`. |
+| Repeatable | Same-day duplicate is idempotent; later days create new records up to cap 6; effect re-reads active records each tick. |
 
 ## Evidence matrix
 
-| Claim | Source symbol / file | Evidence class |
-|-------|----------------------|----------------|
-| `apply_soil_amendment` order 24.95, `field_work`, `M/A/E`, action/handler | `tools/registry/soil-amendments.ts#soilAmendmentToolEntries` (lines 42–81) | source-verified |
-| Handler reads only `fieldId`/`field_id` and `amendmentId`/`amendment_id`; echoes four unmodelled arg groups | `tools/registry/soil-amendments.ts` (lines 52–79), `AMENDMENT_UNMODELLED_ARG_GROUPS` (lines 26–31) | source-verified |
-| Engine refuses unknown field/product, out-of-window stage, full record cap; idempotent same-day record | `engine/soil-amendments.ts#applySoilAmendment` (lines 233–263) | source-verified |
-| Cost = round(field.acres × catalog price per acre) + over-application penalty; cash debited once | `engine/soil-amendments.ts#applySoilAmendment` (lines 268–301, 319–354) | source-verified |
-| Record carries applied year/day, capped `untilDay ≤ 730`, authored `durationDays`, `untilYearIndex` | `engine/soil-amendments.ts#applySoilAmendment` (lines 302–318) | source-verified |
-| Uptake 1.12 / 1.05 multiplied and capped at 1.2 | `engine/soil-amendments.ts#amendmentUptakeFactor` (lines 479–492) | source-verified |
-| Live settlement consumer of the factor | `engine/agronomy.ts` (line 1844) | source-verified |
-| Authored duration wins over the capped stamp across the year boundary | `engine/soil-amendments.ts#amendmentDurationDays` / `#isActiveAmendment` (lines 179–209) | source-verified |
-| Treated-seed record written at planting with no second ledger posting | `engine/crop-completion.ts#applyPlantCompletion` (lines 1255–1270) → `engine/soil-amendments.ts#recordPrepaidAmendment` (lines 440–476) | source-verified |
-| Current stand/soil authorities are `stageForStandGdd` and `coverFractionForField`; neither adds a direct biological effect (both profiles have 0 N and 0 water uplift) | `engine/phenology.ts#stageForStandGdd` (lines 650–675), `#advanceCropStandTick` (line 761); `engine/soil.ts#coverFractionForField` (lines 1383–1391); `engine/agronomy.ts` (line 2015) | source-verified |
-
-## Complete trace
-
-- **Public tool/action and exact schema.** `apply_soil_amendment`; generated
-  provider schema (no hand-written `inputSchema`), so the handler surface is
-  `fieldId|field_id`, `amendmentId|amendment_id` plus shared/common keys (see
-  BIO-9). Per-acre rate is not an argument: quantity is `field.acres`.
-- **Registration and availability predicate.** One entry in
-  `soilAmendmentToolEntries`; spread into `TOOL_REGISTRY` at registry.ts line
-  157; `phase: 'M/A/E'`, no `available`/`prerequisite`. `TOOL_BY_NAME` would
-  throw on a duplicate at load.
-- **Handler.** `asRecord(args)` → `stringArgAny` for the two ids →
-  `isAmendmentId` → `applySoilAmendment(state, fieldId, amendmentId,
-  state.clock)`; the result code is returned verbatim, which is the source of
-  BIO-1 when `OUT_OF_WINDOW` is emitted.
-- **Engine mutation.** `applySoilAmendment` writes
-  `field.amendments = [...records, record]` with
-  `id: AM-<year>-<day>-<n>`, `appliedYearIndex`, `appliedDay`, `untilDay`,
-  `durationDays: profile.persistenceDays`, `untilYearIndex`, and optional
-  `overApplicationPenaltyCents`. It posts one balanced ledger entry:
-  `fertilizer` debit of `costCents`, credit `cash` (cash path) or `inventory`
-  (matching acre lot) plus `cash` for any penalty. `finance.cashCents` is
-  recomputed from `accountBalanceCents(ledger, 'cash')`.
-- **Scheduler/Night caller.** None for the paid application: it is synchronous
-  at the tool boundary, not a work order. The agronomy tick reads the persisted
-  record each phase through `amendmentUptakeFactor`; `advanceCropStandTick`
-  maintains `stand.stage` via `stageForStandGdd`, which is the stage the
-  out-of-window gate reads.
-- **Persisted state and invariants.** `assertStateInvariants` →
-  `invariants-extra.ts#assertSoilAmendmentState` (lines 514–529) bounds
-  `amendments.length ≤ 6`, valid id, `appliedDay ∈ 1..365`,
-  `untilDay ∈ [appliedDay, 730]`.
-- **Observation / alert.** `get_amendment_status` returns the records verbatim
-  plus `uptakeFactor`, `waterFactor`, `nitrogenCreditKgHa`; `buildObservation`
-  publishes `amendmentProfile` with `remainingDays`, `active`, `slotsUsed`,
-  `slotsCap`, `uptakeCap`; `amendmentAlerts` emits expiry/over-applied events.
-- **Ledger / NAV settlement.** One posting only. The uptake effect reaches NAV
-  indirectly through growing-crop value and graded harvest lots; there is no
-  separate amendment receivable.
-- **Exact source symbols.** `soil-amendments.ts#applySoilAmendment`,
-  `#amendmentUptakeFactor`, `#recordPrepaidAmendment`,
-  `#amendmentDurationDays`, `#isActiveAmendment`; `agronomy.ts` (line 1844);
-  `crop-completion.ts#applyPlantCompletion`.
+| Claim | Class | Source |
+|---|---|---|
+| Mycorrhizal profile is 1.12 × 120 d | `source-verified` | `soil-amendments.ts#AMENDMENT_PROFILES` |
+| Seed treatment profile is 1.05 × 60 d | `source-verified` | `soil-amendments.ts#AMENDMENT_PROFILES` |
+| Application mutates persisted field state | `source-verified` | `soil-amendments.ts#applySoilAmendment` |
+| Uptake clamps to 1.2 | `source-verified` | `soil-amendments.ts#amendmentUptakeFactor` |
+| Consumption is unit-gated to `acre` | `source-verified` | `soil-amendments.ts#consumeAmendmentInventory` |
 
 ## Findings
 
-- BIO-2 (High) — `recordPrepaidAmendment` appends without the six-record cap or
-  the over-application penalty. Its trigger (`seedLot.seedTreatment`) has no
-  production writer (BIO-5), so reachability is limited to persisted/custom
-  states, but the guard gap is source-verified.
-- BIO-3 (Medium) — no pruning of expired records; a fully used field cannot be
-  re-treated and stale rows remain in status.
-- BIO-1 (Critical) — an out-of-window application returns `OUT_OF_WINDOW`, which
-  is unregistered and therefore escalates to `HARNESS_ERROR` at the dispatcher
-  (see stages 4 and 7).
+- **BIO-9 (Low):** the exported provider schema for `apply_soil_amendment`
+  advertises ~30 unrelated properties (`animal_id`, `colony_id`, `contract_id`,
+  `crop_id`, `herd_id`, `loan_id`, `lot_id`, `machine_id`, `order_id`,
+  `policy_id`, `premises_id`, `program_id`, `supplier_id`, `work_order_id`,
+  `worker_id`, `year_index`, `zone_id`, …) plus `inventoryLotId`, which the
+  handler never forwards to `applySoilAmendment`. `get_amendment_status` also
+  advertises `days`/`mode`/`fromDay`/`toDay`/`yearIndex`/`zone_id`. Generated
+  from `fallbackArgKeysFor` at `src/farmbench/tools/registry.ts:449`; a caller
+  passing `inventoryLotId` gets no error and no lot selection.
+- **BIO-12 (Medium):** if the farm holds a partial inventory lot (fewer
+  acre-units than `field.acres`), `consumeAmendmentInventory` returns `null`,
+  `consumed` becomes `null`, and the full cost is charged to cash while the
+  partial lot stays in inventory. No signal is returned to the agent, so it can
+  double-buy and pay cash for units it already holds.
+- **BIO-14 (Low):** see stage 1 (static catalog import).
+
+## Verdict (stage 3)
+
+**Partially functional** (source-verified). Core application mechanics work;
+partial-inventory handling and schema honesty are defects.

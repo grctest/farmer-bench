@@ -1,29 +1,39 @@
 # Stage 2 — Intake and capacity
 
-**Verdict: Partial (works on the postharvest bench, not on an integrated line).** Evidence: **source-verified**.
+## Question
 
-## Complete trace
-
-| Gate | Evidence | Exact symbol / location | Class |
-|---|---|---|---|
-| Exposed | `process_harvest_lot` (`field_work`, phase `M/A/E`), args `lotId`, `lineId`; no grade/price/quantity field. | `tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` (`:103-133`) | source-verified |
-| Exposed (va) | `process_value_added_batch` (`field_work`, `M/A/E`), args `lineId`, `line_id`, `lotId`, `lot_id`, `packaged`; caller `grade`, `priceCents`, `priceCentsPerKg`, `valueCents` echoed as `ignoredArgs`. | `tools/registry/value-added-processing.ts` (`:108-176`) | source-verified |
-| Reachable | Needs installed line with `conditionPct > 0`, positive lot quantity, cash for labour/energy, no crop-share reservation. | `postharvest.ts#processHarvestLot` (`:506-547, 601-603`) | source-verified |
-| Executed | Consumes `min(lotKg, remainingKg)`, converts back to native units; bunches stay whole via `kgToLotUnit` + integer floor. Over-capacity → `CAPACITY_EXCEEDED`; partial pass leaves raw lot alive. | `postharvest.ts:553-593, 662-669`; `value-added-processing.ts:956-1010` | source-verified |
-| Executed (cull) | Value-added tool layer diverts a cull flower lot to paid disposal (`disposeFlowerLot`) instead of processing. | `tools/registry/value-added-processing.ts#disposeRefusedLotForProcessing` (`:39-82`) | source-verified |
-| Effective | Graded lot records `sourceLotId`, `unit`, `quantity`, `grade`, `storageQuality` (flower snapshot), `gradedAt*`, 7-day shelf life. | `postharvest.ts#GradedLotState` (`:168-174`), graded lot mint (`:643-661`) | source-verified |
-| Caller proof | Intake quantity derived from lot + capacity; `isFlowerLot` + `FLOWER_SALE_UNIT` gate rejects non-ornamental lots on `flower_grading` with `NON_ORNAMENTAL_LOT`; wrong unit `INVALID_UNIT`. | `postharvest.ts:549-555`; `flower-contract.ts#isFlowerLot` (`:74-82`) | source-verified |
-| Recoverable | Specific codes: `UNKNOWN_ID`, `INVALID_QUANTITY`, `ALREADY_GRADED`, `PRECONDITION_FAILED` + `settle_crop_share`, `NON_ORNAMENTAL_LOT`, `INVALID_UNIT`, `CAPACITY_EXCEEDED`, `INSUFFICIENT_FUNDS`. | as above | source-verified |
+Does the flower bench accept only fresh bunches from `cut_flowers` / `sunflower_flowers`
+within line capacity, record the source lot, stem quality and cut date, refuse wrong-crop
+or over-capacity deposits, and prevent caller-forged grade/quality/quantity?
 
 ## Evidence matrix
 
-| Required property | Present? | Source |
-|---|---|---|
-| Accepts only fresh bunches from the two flower crops | Yes (`isFlowerLot` + bunch unit), but no freshness/cut-date check at intake | `postharvest.ts:549-552` |
-| Records source lot, stem quality, cut date | Source lot + `storageQuality` snapshot; **cut date not stamped** | `postharvest.ts:643-661` |
-| Over-capacity / wrong crop refused specifically | Yes | `:550-593` |
-| Caller cannot forge grade/quality/quantity | Yes | tool schemas + handler |
-| Partially filled batch stops at stored boundary | Yes (`processedKg` day key + remainder lot) | `:557-593, 662-669` |
-| Capacity denominated in bunches | **No** (kg/day) | profile tables |
+| Gate | Tool / source symbol | Evidence class | Result |
+|---|---|---|---|
+| Intake entry | `process_harvest_lot` (`tools/registry/crop-animal-expansion.ts:109`) → `src/farmbench/engine/postharvest.ts#processHarvestLot` (`:508`) | source-verified | accepts `lotId`, `lineId` (no quantity/grade/price args) |
+| Line lookup | `state.extendedSystems.postharvest.lines` | source-verified | `UNKNOWN_ID` when not owned |
+| Broken line | `lineStructure?.condition` | source-verified | `STRUCTURE_FAILED` when condition ≤ 0 |
+| Flower crop gate | `line.kind === 'flower_grading' && !flowerLot` (`:583`) | source-verified | `NON_ORNAMENTAL_LOT` for a non-flower or non-bunch lot |
+| Freshness | flower `storageQuality.flowerQuality` | source-verified | no explicit vase-life/cull refusal at the bench; a stale lot whose vase life hit 0 was already downgraded to `cull` in storage but the bench still accepts it (FG-02) |
+| Capacity | `POSTHARVEST_LINES.flower_grading.capacityKgPerDay = 300`; `pruneProcessedDays` / `processedKg` (`:592-608`) | source-verified | remaining kg = `capacity × condition/100 − processed[lineId]`; `CAPACITY_EXCEEDED` when 0; partial pass consumes `min(lotKg, remaining)` and leaves the remainder alive |
+| Bunch conversion | `lotQuantityKg` / `kgToLotUnit` (`:225`, `:268`) | source-verified | `bunch` ↔ kg via `FLOWER_NET_WEIGHT_LB_PER_BUNCH` (0.8 / 1.2 lb); integer bunches (`floor`) |
+| Source provenance | `GradedLotState.sourceLotId`; copied `storageQuality` | source-verified | records `sourceLotId` and copies persisted `flowerQuality` onto the output lot; **does not** stamp an explicit cut date or a standalone stem-quality field (FG-09) |
+| Re-grading guard | `alreadyWorked` (`:567`) | source-verified | a `-GRADED` lot cannot pass through the bench again (`ALREADY_GRADED`) |
+| Lien / crop-share | `lienSaleStatusForLot`, `cropShareReservedQuantity` | source-verified | refuses pledged/reserved lots before mutation |
+| Caller forgery | handler reads `lotId`/`lineId` only | source-verified | no caller grade, quality or quantity argument is read; `ignoredArgs` not even echoed on this tool |
 
-**Fix:** FG-01/FG-02 — give the line a `capacityBunchesPerDay` boundary and stamp `cutDay`/source lot on intake; keep the existing whole-bunch consumption and specific refusal codes.
+## Trace
+
+- **Scheduler**: synchronous tool call; no work order or crew binding (a flower cutter
+  crew is only bound at the harvest cut, not at the bench).
+- **Capacity boundary**: `processedKg` day key `yearIndex:day`, pruned to 3 retained keys
+  by `pruneProcessedDays`, so the daily cap cannot be overrun or rolled into another day.
+- **Refusals are non-destructive**: every failure returns before `consumeInventoryQuantity`
+  / ledger posting.
+
+## Status
+
+- **Outcome: partially functional** — crop/unit/capacity/intake guards are sound; the bench
+  lacks a cull/freshness refusal (FG-02) and explicit cut-date/stem-quality provenance (FG-09).
+- Evidence class: `source-verified` only; runtime unprobed.
+

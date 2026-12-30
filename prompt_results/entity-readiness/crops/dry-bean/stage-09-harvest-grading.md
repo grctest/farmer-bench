@@ -1,43 +1,47 @@
 # Stage 9 — Harvest execution and quality grading
 
-**Result: fully functional.** Evidence class: source-verified (static).
+## Scope
 
-## Gate assessment
-
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | pass | `harvest_field`/work order, configure/hire-contractor and grain-header tools visible. |
-| Reachable | pass | Combine + `dry_bean`-scoped grain header exist in catalog; work order binds/queues. |
-| Executed | pass | Activation checks configure/header; completion calls `harvestToInventory`. |
-| Effective | pass | Combine settings, rock/header mismatch and grade/dockage persist on the lot. |
-| Observable/recoverable | pass | Rejected work rolls back rather than minting a lot; enabling tools emitted. |
-| Settled/durable | pass | Integer-pound lot, grade, splits/FM and nutrient export persist; invariants hold. |
-| Repeatable/economical | pass (source) | Second harvest works; misconfigured header fails safely. |
-
-## Complete trace
-
-| Attribute | Current reality | Exact source symbol | Class |
-|---|---|---|---|
-| Public tool/action + schema | `harvest_field`, `configure_machine`, `hire_contractor`, work-order completion | `tools/registry/machinery-configure.ts:330–348`; `registry/machinery/hire-contractor.ts:894–985` | source-verified |
-| Registration/availability | phase/state; `headerCoversCrop` at activation and contractor binding | `tools/registry-work-order-activation.ts:1422,1462`; `scheduler/machine-capability.ts:95,545` | source-verified |
-| Handler | `checkMachineConfigure`, `headerMismatchOutcome`, `rockIngestionOutcome`, `combineRotorLossPct`, `crackedGrainDockPct` | `machinery.ts:849,984,1724,1753`; `harvest.ts:453,516` | source-verified |
-| Engine mutation | `applyCropWorkOrderCompletion` → `harvestToInventory` mints one integer-pound lot with grade/dockage; `applyCombineLoss` debits standing crop | `crop-completion.ts:1738,1591`; `harvest.ts:808`; `machinery-system.ts:1498–1563` | source-verified |
-| Scheduler/Night caller | scheduled harvest completion via `scheduler/index.ts` | `scheduler/index.ts:2689` | source-verified |
-| Persisted state/invariants | lot quantity/grade/moisture/splits/FM and nutrient export persist; invariants per tick | `invariants.ts:127`; `crop-nutrients.ts#settleCropNutrientsAtHarvest:328` | source-verified |
-| Observation/alert | `testWeight` 60 lb/bu, grade, dockage notes, enabling tools | `observability.ts:1840`; `harvest.ts#combineLossFromSettings` | source-verified |
-| Ledger/NAV settlement | lot `valueCents` from settled price; NAV includes inventory | `scoring.ts:771–773`; `market-sale-paths.ts#settledLotPriceCents:476` | source-verified |
-| Exact symbols | `checkMachineConfigure`, `headerCoversCrop`, `COMBINE_SETTING_WINDOWS`, `combineRotorLossPct`, `crackedGrainDockPct`, `applyCombineLoss`, `headerMismatchOutcome`, `rockIngestionOutcome`, `harvestToInventory` | `machinery.ts:849,984,1703,1724,1753`; `harvest.ts:453,516,808`; `machinery-system.ts:1498` | source-verified |
+Verify a matched grain header, calibrated combine settings, combine loss/dockage, integer
+pound quantities, 60 lb/bu test weight, the 22 % severe gate, grade/dockage on the lot,
+nutrient export, and rollback on rejection.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Status |
-|---|---|---|---|
-| Matched grain header on calibrated combine; concave/fan/ground-speed windows | `machinery.ts#COMBINE_SETTING_WINDOWS:1703`, `#combineRotorLossPct:1724`, `#crackedGrainDockPct:1753`; `equipment.json:794–800` | source-verified | pass |
-| Unmatched small-grain header / rock ingestion penalised rather than ignored | `harvest.ts#headerMismatchOutcome:453`, `#rockIngestionOutcome:516`; `scheduler/machine-capability.ts:915` | source-verified | pass |
-| Integer pounds, 60 lb/bu test weight, severe-moisture gate ~22% | `harvest.ts#harvestToInventory:808`; `grain-handling.json:177`; `crop-quality.ts#DRY_BEAN_SEVERE_MOISTURE_PCT:2244` | source-verified | pass |
-| Grade + dockage persisted on lot (splits, foreign material) | `crop-quality.ts#dryBeanDockCentsPerLb:2247`, `#DRY_BEAN_REFUSAL_SPLITS_PCT/FM_PCT:2281,2282`; `market-sale-paths.ts#lotQualityPricingInputs:185` | source-verified | pass |
-| Nutrient export reconciled against soil pool | `crop-nutrients.ts#settleCropNutrientsAtHarvest:328`; callers `crop-completion.ts:1572`, `crop-completion-harvest.ts:830` | source-verified | pass |
-| Rejected work rolls back rather than minting a lot | `tools/registry-work-order-activation.ts:1422–1462`; `harvest.ts#headerMismatchOutcome:453` | source-verified | pass |
+| Claim | Evidence | Source anchor |
+|---|---|---|
+| Combine configuration check | source-verified | `src/farmbench/engine/machinery.ts#checkMachineConfigure` |
+| Setting windows | source-verified | `machinery.ts#COMBINE_SETTING_WINDOWS` |
+| Header/crop compatibility | source-verified | `machinery.ts#headerCoversCrop` (used in activation + configure) |
+| Rotor loss / cracked dockage | source-verified | `machinery.ts#combineRotorLossPct`, `#crackedGrainDockPct`; `machinery-system.ts#applyCombineLoss` |
+| Combine loss at completion | source-verified | `harvest.ts#combineLossFromSettings`; `crop-completion-harvest.ts:1113` |
+| Header mismatch and rock ingestion | source-verified | `harvest.ts#headerMismatchOutcome`, `#rockIngestionOutcome` |
+| Integer pound lot quantities, unit `lb` | source-verified | `harvest.ts#harvestToInventory` (integer quantity); yield unit from `dry_bean.json` `lb/ac` |
+| 60 lb/bu test weight | source-verified | `grain-handling.json`; `crop-quality.ts#grainTestWeightBand` |
+| 22 % severe gate | source-verified | `crop-quality.ts#DRY_BEAN_SEVERE_MOISTURE_PCT`, `#cropQualityRefusal` (called by `settledLotPriceCents` and `effectiveGradeForLot`) |
+| Split / foreign-material thresholds | source-verified (code) — **no producer** | `crop-quality.ts#DRY_BEAN_REFUSAL_SPLITS_PCT`, `#DRY_BEAN_REFUSAL_FM_PCT`, `#dryBeanDockCentsPerLb` |
+| Pod shatter at harvest | source-verified | `crop-quality.ts#dryBeanPodShatterLb`; `crop-completion-harvest.ts:1328` |
+| Sclerotinia grade overlay | source-verified | `crop-quality.ts#sclerotiniaTimingGrade`; `crop-completion-harvest.ts:348` |
+| Nutrient export | source-verified | `crop-nutrients.ts#settleCropNutrientsAtHarvest`; `crop-completion-harvest.ts:908` |
+| Rejected work rolls back, no lot minted | source-verified | `harvest.ts#harvestToInventory` throws on invalid; `withPersistedRefusalReason`; ledger keyed by order id |
+| BIN_FULL capacity gate | **source-verified gap** | `crop-completion-harvest.ts` — `expectedLotBushels` is null when `oilseedLbPerBushel` is undefined (see F-02) |
 
-## Findings / resolved
-No open findings.
+## Trace
+
+- **Exposed / Reachable** — `harvest_field`, `create_harvest_work_order`,
+  `manage_machinery` (configure).
+- **Executed** — `applyHarvestCompletion` computes biological yield × cumulative quality,
+  harvest moisture, test weight, grade, combine loss, shatter, sclerotinia overlay and
+  nutrient export; `harvestToInventory` mints the lot.
+- **Effective** — combine settings and header choice change loss and dockage; grade,
+  moisture and test weight persist on the lot and feed settlement.
+- **Observable** — harvest explain block exposes yield limiters and quality split.
+- **Settled and durable** — harvest summary persisted per field/crop/year; nutrients
+  reconciled to the soil pool.
+- **Gap** — splits and foreign material are never stamped on a dry-bean lot by harvest,
+  so those docks/refusals cannot fire (F-03).
+
+## Verdict
+
+**Partially functional** (source-verified). Core harvest and grading are wired; split/FM
+grading has no producer. No runtime probe.

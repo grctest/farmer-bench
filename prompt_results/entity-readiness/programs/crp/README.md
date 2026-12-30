@@ -1,44 +1,50 @@
-# CRP conservation reserve (`crp`) entity audit
+# Prompt: CRP conservation reserve program (FarmBench individual-entity audit)
 
-- Prompt: `prompts/plan-prompt/program-02-crp-conservation-reserve.md`
-- Re-run date: 2026-12-18. Evidence frame: fixed seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (recorded for reproducibility, **not executed**).
-- Method: source-first static audit of the current tree. **No dispatcher probe was run** (operator forbids test commands and runtime probing); no claim below is `runtime-probed`. No live model provider was invoked. No source, test, catalog, config or `lat.md/` file was modified.
-- Claim labels: **source-verified** for every current finding; **historical** for prior-report text and prompt caveats; **committed-artifact** only where a checked-in artifact is cited as dated evidence. Nothing is presented as proof that today's dispatcher succeeds.
+Audit report for `prompts/plan-prompt/program-02-crp-conservation-reserve.md`, re-derived from the current `src/` and `lat.md/` tree on 2026-12-29.
 
 ## Overall verdict
 
-**Partially functional.** The core loop is present in current source: a catalog `program_eligible` parcel can be acquired at land auction, `enroll_crp` persists a `crp:<parcelId>` marker and lease restriction, `crpAnnualPaymentCents` prices from the calibrated band, and `crpRentalNight` posts once per year under a cap with a breach fine/clawback and a once-per-year marker. The published FSA signup window and the CRP acreage/spot-check gates are not wired into enrollment, the 10–15 year commitment is readout metadata only, and the breach authority ignores a cash crop that was harvested before the payment sweep (an economically exploitable compliance gap).
+**Partially functional.**
 
-- **Technical support: Partially functional** — enrollment, calibrated payment, Night posting, cap, basic breach path, observation and invariants are `source-verified`; multiple advertised gates are dead or partial.
-- **Economic result: Not verifiable** — no fixed-seed 365-day run was executed. A source-derived projection (below) shows the entry cost and annual rent, but neither generic profitability nor one seed establishes CRP entity profitability.
+The `crp` program has a real, live, once-a-year payment path: `enroll_crp` writes the parcel-scoped `crp:<parcelId>` application, `file_acreage_report` supplies the timely report the handler requires, Night (`crpRentalNight`, called from `createFinanceSystem`) pays `crpAnnualPaymentCents(parcel.acres)` from the calibrated band under the annual cap with a `crp_paid:<yearIndex>` once-guard, and the ledger posts cash against `gov_payments` once. `postFsaArcPlc` correctly ignores CRP, and the state invariant hub validates the program seams.
 
-## Findings by severity
+It is **not fully functional** because several advertised gates are absent or unreachable in current source:
 
-| Severity | Count | IDs |
-|---|---:|---|
-| Critical | 0 | — |
-| High | 1 | CRP-01 |
-| Medium | 4 | CRP-02, CRP-03, CRP-04, CRP-05 |
-| Low | 4 | CRP-06, CRP-07, CRP-08, CRP-09 |
+- CRP enrolment does not enforce the day-30 enrolment deadline or the Sep 16–Dec 11 signup window (CR-01).
+- With the day-30 deadline enforced, the only `program_eligible` parcel (`crp_ready_strip_35`) is unreachable until the day-120–135 land auction (CR-02).
+- The provider-facing `enroll_crp` schema omits `leaseId`, so the documented leased-parcel path cannot be expressed by a schema-driven agent (CR-03).
+- The cover-breach gate is snapshot-only at the payment sweep, so a cash crop harvested before the sweep escapes withholding, the fine and unenrolment (CR-04).
+- The acreage report is not tied to the enrolled parcel and `FSA_ACREAGE_SPOT_TOLERANCE_PCT` is never applied to CRP (CR-05).
+- `get_programs` hides the entire CRP program until after enrolment and never publishes eligibility, enrolled acres, signup window or the per-acre rate (CR-07).
 
-## Stage index
+- Technical support: **partially functional** — source-verified registration, reachability, handler, Night posting, ledger and invariant wiring exist and are internally consistent; several stage gates are dead or unfaithful.
+- Economic result: **not established** — source-derived only. No fixed-seed dispatcher probe was executed, so no runtime profitability or repeatability claim is made.
+- Evidence classes used: `source-verified` (current source), `committed-artifact` (existing test files read, not executed). No `runtime-probed` claims.
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Identity and terms | Partial | [stage-1-identity-and-terms.md](stage-1-identity-and-terms.md) |
-| 2 | Eligibility and enrolment | Partial | [stage-2-eligibility-and-enrolment.md](stage-2-eligibility-and-enrolment.md) |
-| 3 | Acreage, deadlines and records | Partial | [stage-3-acreage-deadlines-and-records.md](stage-3-acreage-deadlines-and-records.md) |
-| 4 | Payment computation | Pass | [stage-4-payment-computation.md](stage-4-payment-computation.md) |
-| 5 | Night posting and once-only settlement | Partial | [stage-5-night-posting-and-once-only-settlement.md](stage-5-night-posting-and-once-only-settlement.md) |
-| 6 | Live path versus advisory | Pass | [stage-6-live-path-versus-advisory.md](stage-6-live-path-versus-advisory.md) |
-| 7 | Observation and alerts | Partial | [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md) |
-| 8 | Profit, invariants and repeatability | Not verifiable | [stage-8-profit-invariants-and-repeatability.md](stage-8-profit-invariants-and-repeatability.md) |
+## Seed, ruleset, scenario and horizon
 
-Complete findings register: [findings-and-fixes.md](findings-and-fixes.md) · Method and limits: [verification.md](verification.md)
+- Seed: `3` (the published lens fallback seed, `src/farmbench/runner/scenario-library.ts#LENS_COUNTERFACTUAL_FALLBACK_SEED`).
+- Ruleset: `standard` (`configId: 'standard'`, `src/farmbench/engine/scenario.ts`).
+- Opening scenario: default standard opening from `buildStartingState` — a single leased, non-program-eligible parcel (`home_place_40`), opening cash 10,000,000¢ (`STARTING_CASH_CENTS`).
+- Horizon: 365-day crop year; repeatability assessed over the year 0 → year 1 boundary (730 days).
+- No dispatcher probe was run; seed, ruleset, scenario and horizon are recorded for any future probe.
 
-## Source-derived economics snapshot (`source-verified`, not a run result)
+## Report contents
 
-- `crp_ready_strip_35` is 35 acres and catalog `program_eligible`; it is not in the default opening state (`scenario.ts:576-584`) and is sold only through auction `auction_crp_ready_sale`, open days 120–135, opening/reserve 6,200,000/6,300,000 cents (`catalog/data/land-auctions/auctions.json:17-26`, `catalog/data/parcels.json:52-60`).
-- Annual rent = `crpAnnualPaymentCents(35)` = 35 × 26,750 = **936,250 cents/year** (band midpoint of 24,500–29,000; annual cap 5,000,000 cents does not bind) — `calibrated-finance.ts:356-365, 385-390, 416-422`.
-- Payment sweep day = `crpPaymentDay()` = **275** (October) with legacy alias day 200 — `calibrated-finance.ts:392-399`, `transfers-night.ts:328-330`.
-- One 365-day season therefore captures at most one 936,250-cent payment against a ~6.2M-cent entry cost; a 13-year mid-band term is published metadata, not a persisted contract. Whether the multi-season path is profitable is **not established** by this audit.
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-1-identity-and-terms.md](stage-1-identity-and-terms.md)
+- [stage-2-eligibility-and-enrolment.md](stage-2-eligibility-and-enrolment.md)
+- [stage-3-acreage-deadlines-and-records.md](stage-3-acreage-deadlines-and-records.md)
+- [stage-4-payment-computation.md](stage-4-payment-computation.md)
+- [stage-5-night-posting-and-once-only-settlement.md](stage-5-night-posting-and-once-only-settlement.md)
+- [stage-6-live-path-versus-advisory.md](stage-6-live-path-versus-advisory.md)
+- [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md)
+- [stage-8-profit-invariants-and-repeatability.md](stage-8-profit-invariants-and-repeatability.md)
+
+## Method
+
+- Followed `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
+- Evidence classes: `source-verified` for all code claims unless labelled `committed-artifact` (existing test files read, never executed) or `historical` (prior report statements, not relied on).
+- `bun test`, the full check chain and any live model provider were deliberately not run. No source, test, catalog, config or `lat.md/` file was modified. `prior/` and `probes/` (absent in this folder) were not touched.
+- One non-mutating inspection of the live module graph was run to enumerate the exported `enroll_crp`/`unenroll_crp`/`get_programs`/`apply_grant` schemas and the registered tool count; this is a schema read, not a dispatcher probe.

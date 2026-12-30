@@ -22,7 +22,7 @@ Catalog entity is `bees` (housing `apiary`, feed `sugar-syrup`, products `honey_
 | Honey lot `honey_extracted` | `harvestCapacity`, `honeyGrade`, `apiaryStorageQuality`, honey sale | Extraction labor, dry storage, smoke/chemical control | Tainted/grade C or processing honey, oversupply discount, buyer refusal |
 | Pollination contract | `manage_bees action=offers/accept_contract`, `pollinationFactor`, `contractBloomSpray` | Book colonies near bloom, spray evidence, `POLLINATION_BOOKING_FEE_SHARE` | Weak/undelivered colonies, bloom spray breach, booking-fee-only settlement |
 | Apiary yard / siting | `assessHiveSiting`, `geographyForageFactor`, `driftExposureForPlacement` | Stock-proof yard, near-bloom plan, forage/dearth, water | Pesticide drift, drought dearth, hive-stock interaction and beekeeper fallout |
-| Hive asset / value | Establish capital `hive_value_cents`, `deriveSplitReady`, `deriveWinterRisk` | Winter ration, splits, colony high-water mark | Winter loss, weak surviving colonies, carry-over, hive sale via `sellHiveColony`, dead-colony exit via `disposeColony` |
+| Hive asset / value | Establish capital `hive_value_cents`, `splitGate`, `deriveWinterRisk` | Winter ration, splits, colony high-water mark | Winter loss, weak surviving colonies, carry-over, hive sale via `sellHiveColony`, dead-colony exit via `disposeColony` |
 
 Do not mark any row complete until every applicable failure has an explicit verdict for immediate damage, delayed degradation, propagation, persistence, observation, paid recovery, valuation/refusal and settlement.
 

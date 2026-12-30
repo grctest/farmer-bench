@@ -1,62 +1,35 @@
 # Stage 5 — Management practices: best and worst
 
-**Result: partially functional** (the three seams are real handlers and mutate
-state, but the interseed seam grants full biomass at planting and its termination
-skips the service/weed effects).
+**Verdict: Partially functional** (source-verified). No runtime probe.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / file | Class |
-|---|---|---|
-| `plant_intercrop` real handler, registered once | `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries` (order 151); `src/farmbench/engine/intercropping.ts#plantIntercrop` | source-verified |
-| `graze_cover_crop` real handler, livestock-gated | `intercroppingToolEntries` (order 152, `available: state.livestock.length > 0`); `src/farmbench/engine/intercropping.ts#grazeCoverCrop` | source-verified |
-| `terminate_intercrop` real handler with work-order enabling | `intercroppingToolEntries` (order 153, `ENABLING_TOOL_REQUIRED` → `terminate_crop`/`start_work_order`); `src/farmbench/engine/intercropping.ts#terminateIntercrop` | source-verified |
-| `get_intercrop_status` read tool | `intercroppingToolEntries` (order 154) | source-verified |
-| Intercrop competition 0.6 first 60 days, then 1 | `src/farmbench/engine/intercropping.ts#intercropFactor` | source-verified |
-| Min termination age 30 days; graze floor 800 kg/ha; forage 25 kg/head-day; manure 12 kg/head-day; 8-record cap; paddock rest | `src/farmbench/engine/intercropping.ts#INTERCROP_MIN_TERMINATION_AGE_DAYS`, `#MIN_COVER_FORAGE_KG_HA`, `#FORAGE_KG_PER_HEAD_DAY`, `#MANURE_KG_PER_HEAD_DAY`, `#MAX_GRAZING_RECORDS`; `src/farmbench/engine/grazing.ts#PADDOCK_REST_DAYS_REQUIRED` | source-verified |
-| Whole-field interseed via `plant_field(interseed: true)` allowed only for cover_mix | `src/farmbench/tools/registry-work-order-planting.ts` lines 728–743 | source-verified |
-| Residue left on surface on termination | `src/farmbench/engine/intercropping.ts#terminateIntercrop` (`residueKgHa += 0.6 × biomass`); `src/farmbench/engine/crop-operations.ts#applyCoverTermination` | source-verified |
-| Till on a cover/field residue and no-till conflict | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`; `src/farmbench/engine/tillage-policy.ts#TILLAGE_FORBIDDEN_OPERATIONS` | source-verified |
+| Claim | Source symbol | Evidence class |
+| --- | --- | --- |
+| 70/16/7 blend is the catalog seed-rate authority | `cover_mix.json#planting.seed_rates`; `crop-completion.ts#effectivePlantingSeedRate` sums to 93 lb/ac | source-verified |
+| `plant_field` can plant `cover_mix` as a whole-field or zoned crop stand | `registry-work-order-planting.ts#createPlantingWorkOrder` / `#createZonedPlantingWorkOrder` | source-verified |
+| `interseed: true` is only a permission check (no behavioural change) | `registry-work-order-planting.ts` around line 756–768 | source-verified |
+| `plant_intercrop` `cover_mix` companion seam | `src/farmbench/engine/intercropping.ts#plantIntercrop`, `INTERCROP_PROFILES.cover_mix` | source-verified |
+| `graze_cover_crop` real handler (ruminant herd, rest interval, manure, feed) | `intercropping.ts#grazeCoverCrop`; `registry/intercropping.ts#intercroppingToolEntries` | source-verified |
+| `terminate_intercrop` real handler (N credit, residue) | `intercropping.ts#terminateIntercrop` | source-verified |
+| `terminate_crop` real work order (`terminate_cover`) | `registry/field-work.ts` `terminate_crop` → `registry-work-orders.ts#createTerminateWorkOrder` | source-verified |
+| `NOT_A_COVER` guard on non-cover termination | `registry-work-orders.ts#coverTerminationEligible`, `#terminationAllowedForStand` | source-verified |
+| Blocked work is recoverable (proposal stays, activate hint) | `registry-work-orders.ts#maybeActivateCropWorkOrder` returns `enablingTool: activate_work_order` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Exposed:** four intercropping tools, one registration each, `field_work`
-  domain, `phase: 'M/A/E'` (status `*`), provider-visible; registry asserts unique
-  names and no placeholder (`src/farmbench/tools/registry.ts#TOOL_REGISTRY`).
-- **Reachable:** `plant_intercrop` requires cash ≥ `acres × 4,600¢` and an unoccupied
-  intercrop seam; `graze_cover_crop` requires livestock, a ruminant herd with head,
-  a standing cover/companion, ≥800 kg/ha forage, paddock rest and cash for the
-  grazing labour; `terminate_intercrop` requires an active companion (or a bound
-  `terminate_cover` machine work order) and ≥30 days age.
-- **Executed:** each handler mutates persisted state — `plantIntercrop` writes
-  `field.intercrop`, `forageKgHa` and posts a seed debit; `grazeCoverCrop` writes
-  soil N from manure, herd feed/manure reserves, a capped grazing record and a
-  labour debit; `terminateIntercrop` writes soil N, residue, zeroed forage and a
-  termination stamp. Blocked work is refused with specific codes and enabling
-  tools rather than paid-and-forgotten.
-- **Scheduler/Night:** `terminate_cover` work orders are completed by
-  `src/farmbench/engine/scheduler/index.ts` → `applyFieldOperationCompletion`,
-  which calls `applyCoverTermination` and then (for a companion) `terminateIntercrop`
-  (lines 1621–1639). `manage_forage` work orders complete via `applyForageWorkOrderCompletion`.
-- **Effective/Observable:** `intercropFactor` gives only a 60-day establishment
-  penalty; `intercropAlerts` surfaces standing covers, graze-floor and no-herd
-  blockers with enabling tools.
-- **Settled/durable:** intercrop/graze records persist across ticks and years
-  (`plantedYearIndex`, grazing `yearIndex/day`); termination stamps persist.
+- **Tools:** `plant_field` (crop stand), `plant_intercrop` / `graze_cover_crop` / `terminate_intercrop` / `get_intercrop_status` (companion seam), `terminate_crop` (stand termination work order), `start_work_order`, `activate_work_order`.
+- **Handlers:** `intercroppingToolEntries` (orders 151–154) and `fieldWorkToolEntries` (`terminate_crop`, order 15.2).
+- **Engine mutations:** `plantIntercrop` pays `seedCostCentsPerAcre` (4600 ¢/ac) and immediately sets `forageKgHa += 6178`; `terminateIntercrop` applies flat 43 kg/ha N and residue; `applyCoverTermination` handles stand termination; `grazeCoverCrop` moves forage into herd feed reserve and returns manure N.
+- **Scheduler:** work-order completion in `scheduler/index.ts` (2633 and 2678); no hidden state; proposals wait for activation.
+- **Observation:** `intercropAlerts` / `observe-alerts.ts` `cover_ready` for companion seams; whole-field `coverMix` block.
+- **Ledger:** `plant_intercrop` posts seed cost; `graze_cover_crop` posts labor cost.
 
-## Findings
+## Gaps
 
-- **CM-02 (High):** `terminateIntercrop` banks a flat 43 kg/ha N and residue but
-  posts **no 5,000¢/ac service credit** and applies **no weed-seedbank reduction**;
-  the persona's advertised interseed loop therefore cannot earn its ecological
-  service through the intercrop tool. Fix in `findings-and-fixes.md`.
-- **CM-05 (Medium):** `plantIntercrop` sets `forageKgHa` to the full
-  `COVER_MIX_FULL_BIOMASS_KG_HA` (6,178 kg/ha) **at planting**; unlike the
-  whole-field stand (which agronomy overwrites daily with GDD-driven biomass,
-  `src/farmbench/engine/agronomy.ts` lines 2057–2065), the companion's biomass never
-  grows. An agent can graze or terminate a 30-day-old intercrop and bank a
-  full-biomass credit, so "graze before enough biomass exists" is not enforced on
-  this path.
-- Worst-practice note: skipping termination leaves an `intercropAlerts` standing
-  cover with `terminate_intercrop` as enabling tool; it does not silently become a
-  weed penalty, but it is recoverable rather than destructive.
+- `interseed` flag on `plant_field` is a no-op; no host-crop requirement (F4).
+- `plant_intercrop` companion has no growth curve and no service credit (F3).
+- No observation alert for a standing cover_mix crop stand (F5).
+- `residueFate` removal not exposed (F9).
+
+**Verdict: Partially functional.** Three real seams exist (interseed companion, grazing, termination), but the interseed seam is shallow and the `interseed` flag is cosmetic.

@@ -6,6 +6,7 @@ You are auditing FarmBench for agentic readiness under **one narrow sales/valuat
 
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
 
+- `lat.md/flowers.md` — ornamental flower enterprise: catalog identity and bunch units, repeat-cut lifecycle, quality/storage/postharvest, cooler capacity and enterprise budget, markets and settlement.
 - `lat.md/compliance-trade.md#Compliance and trade integrity#Specialty contracts and identity preservation` — filed documents, identity and cleanout gates.
 - `lat.md/marketing-channels.md#Marketing channels#Specialty contracts` — programme premiums, delivery slots and settlement.
 - `lat.md/marketing-channels.md#Marketing channels#Forward contracts and collections` — booking, slot and shortfall mechanics.

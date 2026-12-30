@@ -1,54 +1,76 @@
-# Stage 4 — Weather and climate, incl. pollination (`sunflower`)
+# Stage 4 — Weather and climate: good and bad
 
-Verdict: **fully functional** (static evidence). Persona seed 42 / realism_v1 / standard
-opening / 365-day horizon. All claims source-verified.
+## Verdict: Partially functional (source-verified)
+
+GDD (Celsius, 6.7/38/1,200), flowering heat, frost, hail, drought, crusting
+and pollination weather all reach persisted state. The pollination boost has
+live callers at the flowering tick and at harvest. The weather stage is held
+back by the missing hire-in hive path (F-03), the missing pre-bloom
+pollination readout (F-07), and a catalog water-peak / Ky-stage mismatch
+(F-12).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| GDD Celsius with 6.7 base / 38 upper / 1,200 target; no vernalization | `sunflower.json:4-10`; `phenology.ts#gddForDay:508` (upper clamp `:528`); `agronomy.ts#quarterlyCropGdd:1174-1181` passes `stand.upperTempC` | source-verified |
-| Fahrenheit **degree-days** scale ×1.8, no ±32 offset | `core/units.ts#GDD_FAHRENHEIT_PER_CELSIUS_DAY:172`, `#fahrenheitDaysToCelsiusDays:175` (absolute °F→°C separately at `:152`) | source-verified |
-| 38 °C ceiling lets sunflower tolerate heat | `gddForDay` clamps tMax at `upperTempC`; `FLOWERING_HEAT_RULES.sunflower` threshold 36 °C (`:625`) | source-verified |
-| `predictedFloweringDayFor` publishes a plan date (advisory) | `phenology.ts:22-71`; exposed in `get_field_status` with assumed-rate marker (`lat.md/crops.md`) | source-verified |
-| Crusting / replant / waterlogging / drought / flowering heat / hail / frost / disease | `timing-curves.ts#crustingEmergenceLossFraction:450`, `#replantTriggered:559`, `#floweringHeatYieldFactor:678`; `crop-kill-gates.ts#evaluateCropKillGates`; `weather.ts#FROST_CROP_HARDINESS_C.sunflower=0` | source-verified |
-| Hive density + weather change seed set at flowering (live, not a notice) | `bees.ts#pollinationFactor:688` (sensitivity 0.5, density 0.5/ac); `agronomy.ts:1401-1412`; `canonicalPollinationFactor` (`agronomy-field-weather.ts:8`); `crop-completion-harvest.ts#harvestPollinationValueFactor:217` applied `:1377` | source-verified |
-| Flowering rain/wind/humidity reach a real pollen-availability gate | `forageWeatherFactor` (`bees.ts:722`) fed tMin/tMax/wind/precip via `canonicalPollinationFactor`; humidity reaches VPD drydown (`harvest-moisture.ts#vaporPressureDeficitKpa`) | source-verified |
-| Header crop scope covers sunflower | `equipment.json:828`; `machinery.ts#headerCoversCrop:984` | source-verified |
-| Bee-adjacent spray (`beeHazardYieldFactor`) modelled where hives present | `crop-quality.ts#beeHazardYieldFactor:2078`; `crop-completion-harvest.ts#harvestBeeHazardFactor:255`, applied `:1235` | source-verified |
-| `cropCoefficient`, `CROP_COEFFICIENT_STAGE_BANDS`, `dailyWeather`, `weatherYearFor` exported | `weather.ts:1737,1728,419,1707` | source-verified |
+| Gate | Public surface | Handler / engine mutation | Night/tick caller | Persisted truth | Observation / alert | Settlement / scoring | Source symbol | Class |
+|---|---|---|---|---|---|---|---|---|
+| GDD Celsius basis | `get_crop_guide` | `gddForDay` caps at `upper_c` 38 | agronomy tick | `stand.gddAccrued` | stage/GDD | maturity gate | `engine/phenology.ts#gddForDay` | source-verified |
+| °F-days ×1.8 | docs / units | `GDD_FAHRENHEIT_PER_CELSIUS_DAY = 1.8`, `fahrenheitDaysToCelsiusDays` | — | — | — | — | `core/units.ts#fahrenheitDaysToCelsiusDays` | source-verified |
+| Flowering forecast | `get_field_status` | `predictedFloweringDayFor` publishes date | observation | `stand.predictedFloweringDay` | `floweringProjection` (advisory) | — | `engine/phenology.ts#predictedFloweringDayFor` | source-verified |
+| Flowering heat | `get_field_status` | `floweringHeatYieldFactor` (36/40 °C rule) via kill gates | agronomy night | `stand.floweringHotDays` | `floweringHotDays` | `thermalQuality` | `engine/timing-curves.ts#floweringHeatYieldFactor`, `engine/crop-kill-gates.ts#evaluateCropKillGates` | source-verified |
+| Frost kill / frost escape | `get_field_status` | `frostEscapeProjectionFor` | night | `stand.frostDamagePct` | `frostEscape` | `thermalQuality` | `engine/phenology.ts#frostEscapeProjectionFor` | source-verified |
+| Crusting / emergence | `get_field_status` | `crustingEmergenceLossFraction`, `replantRecommended` | post-plant tick | `stand.crustLossPct` | replant alert | stand population | `engine/timing-curves.ts#crustingEmergenceLossFraction` | source-verified |
+| Hail damage | `get_field_status` | `HAIL_KILL_THRESHOLD`, hail replant recommendation | night | `stand.hailDamagePct` | `hailReplantRecommended` | quality / kill gate | `engine/crop-kill-gates.ts#HAIL_KILL_THRESHOLD` | source-verified |
+| Hive density → seed set | `get_field_status`, guide | `canonicalPollinationFactor` → `pollinationFactor` on flowering tick and harvest | agronomy + harvest completion | `qualityHistory[].pollinationFactor` | `pollination.factor`, `shortfallPct`, `hivesRequired` | harvest `harvestPollination` multiplier | `engine/bees.ts#pollinationFactor`, `engine/crop-completion-harvest.ts#harvestPollinationValueFactor` | source-verified |
+| Flowering weather | `get_field_status` | `forageWeatherFactor` from rain/temp/wind; `canonicalPollinationFactor` | flowering tick | `pollinationFactor` | same | same | `engine/bees.ts#forageWeatherFactor` | source-verified |
+| Bee-adjacent spray | `spray_field` + `get_field_status` | `harvestBeeHazardFactor` → `beeHazardYieldFactor` | harvest completion | `harvestReport.beeHazardLoss` | `bloomSprayHiveRisk` | value factor | `engine/crop-completion-harvest.ts#harvestBeeHazardFactor` | source-verified |
+| Header scope | `harvest_field` | `equipment.json` corn header scope includes `sunflower`; `headerCoversCrop` | harvest work order | header scope | order refusal if incompatible | `headerMismatchOutcome` | `engine/machinery.ts#headerCoversCrop` | source-verified |
+| Water stress peak | `get_field_status` | `WATER_STRESS_KY` (sunflower overall 0.85, flowering 1.15) | agronomy ET deficit | `stand.etDeficitFactor` | `waterStressKy` | `waterQuality` | `engine/yield.ts#WATER_STRESS_KY` | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / action + schema:** `get_forecast`, `get_field_status` (predicted flowering,
-  pollination status, water/nitrogen stress, next enabling tool), `get_crop_guide`
-  (`pollinationEffect`, sensitivity), `manage_bees` (hire hive / colony contract), `spray_field`
-  (bee-hazard decision), `get_weather_alerts`.
-- **Registration / availability:** observability read tools are provider-visible;
-  `manage_bees` is offered as enabling tool only when a flowering sunflower stand has a hive
-  deficit or bloom-spray risk (`observability.ts:816-827`); spray legality uses persisted
-  growth stage and label windows.
-- **Handler / engine mutation:** per-tick `createAgronomySystem` samples `dailyWeather`/microclimate,
-  computes `cropGdd` (capped at 38 °C), flowering-stage `canonicalPollinationFactor`, heat/kill
-  gates via `evaluateCropKillGates`, and folds all into `dailyQualityProduct`
-  (`phenology.ts:955,823`). Harvest recomputes pollination from the same hive+weather authority
-  and multiplies value (`crop-completion-harvest.ts:1323,1377`); bee hazard multiplies disease
-  factor (`:1235`).
-- **Scheduler / Night caller:** agronomy system runs each tick including Night; weather events
-  (frost/hail/heat/drought) are seeded per field and consumed by kill/quality gates.
-- **Persisted state / invariants:** `qualityHistory.pollinationFactor` (bounded 0.85–1.15 by
-  invariants), `growthGdd`, hot-day counts, hive contracts; `assertStateInvariants` validates
-  pollination factor bounds (`invariants.ts:1219-1222`).
-- **Observation / alert:** pollination block, Sclerotinia/head-rot alert, frost/hail/heat notices;
-  `get_field_status` names the enabling tool.
-- **Ledger / NAV:** pollination changes yield quantity and lot value (via daily quality and
-  harvest value factor), not a separate cash event; hired hive cost posts through the apiary
-  contract tool.
-- **Exact source symbols:** as in matrix.
+- **GDD.** `gddForDay(baseTempC, tMinC, tMaxC, upperTempC)` computes
+  `(min(tMax, upper) + max(tMin, base))/2 − base` floored at 0. Sunflower's
+  catalog basis is 6.7/38/1,200, primary source Celsius; the Fahrenheit
+  degree-day helper multiplies by 1.8 and never applies a 32 offset. GDD
+  accrues only while the seedbed is trafficable and the thermal gate is open.
+- **Flowering date.** `predictedFloweringDayFor` produces a planting-day
+  projection at `CALIBRATED_DAILY_GDD = 12` or a weather series; the field
+  observation labels it advisory and publishes the assumed rate.
+- **Heat.** `evaluateCropKillGates` reads `FLOWERING_HEAT_RULES.sunflower`
+  (threshold 36 °C, min/max loss 2–4%/day, kill 40 °C, stage `flowering`) and
+  `floweringHeatYieldFactor` reduces the thermal channel; hot days accumulate
+  only in the night phase.
+- **Pollination.** `CROP_POLLINATION.sunflower = [0.5 hives/ac, fen 0.5]`.
+  `pollinationFactor` computes `1 + 0.15 × 0.5 × (2 × coverage × forage − 1)`
+  clamped to `[0.925, 1.075]`; `forageWeatherFactor` prices rain (up to 75%
+  loss), wind (up to 60%), and temperature. Both `agronomy` at flowering and
+  `harvestPollinationValueFactor` at harvest call the same authority with the
+  same effective hive count, so a hive actually placed changes the harvest
+  value multiplier (max ±7.5% of yield value). This is a real seed-set
+  effect, not a notice.
+- **Spray/hive conflict.** `bloomSprayHiveRisk` advertises the risk and
+  `harvestBeeHazardFactor`/`beeHazardYieldFactor` price an insecticide
+  completed at bloom with foraging hives present (loss applied to the harvest
+  value factor and stamped `harvestReport.beeHazardLoss`).
+- **Weather damage.** Crusting, hail, frost, drought/ET deficit and heat are
+  all consumed in `agronomy`'s daily quality product; `replantRecommended` and
+  `hailReplantRecommended` are published.
+- **Header scope.** `equipment.json` `corn_header_8row` has `crop_scope`
+  including `sunflower`, so `headerCoversCrop` accepts it; an incompatible
+  header is refused at order creation with `IMPLEMENT_INCOMPATIBLE`.
 
-## Notes
+## Findings (this stage)
 
-- The `fs25_boosted` flag is discoverable (`get_crop_guide` sensitivity 0.5) and live: a hive
-  decision changes seed set. This resolves the prompt's "notice-only boost" concern.
-- `FLOWERING_HEAT_RULES.sunflower` uses a provisional 36 °C onset (within the published 33–37 °C
-  band); documented estimate/low. Runtime not probed.
+- F-03 (High): no hired-hive/rent-in path. The `fs25_boosted` boost is
+  reachable only through an owned apiary.
+- F-07 (Medium): hive requirement published only once the stand is flowering.
+- F-12 (Medium): catalog `water_sensitivity_peak: 'seed fill'` is not mapped
+  in `WATER_STRESS_KY` (sunflower maps `flowering` 1.15, `grain_fill` falls
+  back to `overall` 0.85).
+
+## Stage conclusion
+
+Weather, heat, frost, drought and pollination physics are wired. The hive
+decision cannot be completed by a sunflower-only operation, and the published
+water-peak phrase disagrees with the Ky stage map.
+

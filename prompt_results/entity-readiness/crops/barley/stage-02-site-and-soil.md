@@ -1,47 +1,64 @@
 # Stage 2 — Site and soil: best and worst ground
 
-Result: **fully functional** (all gates pass). Evidence class: `source-verified`.
+## Scope
 
-The agent wants well-drained, trafficable, moderately fertile ground free of
-compaction/stone ceiling, pH in the sufficiency band, no frost pocket or hail
-swath, and a clean rotation; the worst ground is waterlogged, crusted,
-compacted, shallow/stony, off-pH, or following a cereal host.
-
-## Gate assessment
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | pass | `get_field_status` and `get_soil_report` publish soil class, pH, moisture, compaction, stone and trafficability; `get_crop_guide` publishes rotation interval. |
-| Reachable | pass | All reads are phase `'*'`; no enabling tool for soil reads. |
-| Executed | pass | Agronomy tick calls soil stress and trafficability gates before fieldwork and GDD accrual. |
-| Effective | pass | Soil-class multiplier, pH, water, compaction and stone change realised yield and stand survival. |
-| Observable | pass | `soilTrafficabilityReason`, `fieldDecisionProjection`, drainage status and mulch-carry state disclose the next enabling tool. |
-| Settled / durable | pass | Residue/compaction/pH/history persist on the field and survive the year boundary. |
-| Repeatable | pass | Rotation memory is bounded to four seasons and re-derives the same penalty each cycle. |
-
-## Complete trace
-
-| Layer | Exact source symbol / behavior | Behavior | Evidence |
-|---|---|---|---|
-| Soil state | `src/farmbench/engine/soil.ts#createSoil`, `#updateSoilWithFlux`, `#SOIL_NITROGEN_BASELINES`, `#dailyNitrogenMineralizationKgHa`, `#dailyDenitrificationLossKgHa`, `#nutrientMassBalance` | Texture-based water/nutrient truth; N loss on wet ground is priced and reconciled. | source-verified |
-| Stress / pH | `soil.ts#waterStress`, `#nutrientSufficiency`, `#phQualityFactor` | Feed the yield limiters published in observation. | source-verified |
-| Trafficability | `soil.ts#isTrafficable`, `#soilTrafficabilityReason`, `work-windows.ts#workWindowGate` | Frozen (<2 °C) or ~95% field-capacity ground blocks work; `trafficOverride` can force work with priced mud wear/fuel. | source-verified (doc + callers) |
-| Texture physics | `soil.ts#fieldCapacityMmForTexture`, `#wiltingPointMmForTexture`, `#infiltrationCapacityMm`, `#hydraulicConductivityMmPerHour` | Field capacity/wilting point drive ET deficit and waterlogging. | source-verified |
-| Compaction / stone | `soil.ts` compaction and stone penalty; `crop-completion-harvest.ts:1427` `stoneDockage`; `harvest.ts#rockIngestionOutcome` | Stone ceiling and compaction reduce harvest quantity/quality and machinery risk. | source-verified |
-| Frost pocket / hail | `weather.ts#frostPocketOffsetForProfile`, `frostPocket-math.ts`; `weather.ts#hailSwathForDay`/`#hailDamageForField`, `spatial/weather-field.ts#hailSwathForDay` | Per-field frost floor and seeded hail swath make microclimate consequential; `fieldWeatherProfileForField` can persist a caller location. | source-verified |
-| Rotation | `crop-quality.ts#ROTATION_INTERVAL_YEARS.barley = 1` (1691), `#ROTATION_PATHOGEN_HOST_GROUPS.barley = 'sorghum_small_grain'` (1661), `#rotationPathogenPressure` (1722), `#refinedRotationQualityFactor` (643) | A preceding wheat/oat/sorghum/barley keeps host-group pathogen pressure; a preceding soybean/alfalfa/cover_mix grants +2% quality credit (only canola excluded, line 632). | source-verified |
-| Mulch bonus | `timing-curves.ts#MULCH_BONUS_CROPS` (1141), `crop-completion.ts:985–1019`, `yield.ts#MULCH_BONUS_LEG = 0.025` (496) | A recorded mulch before the last tillage earns +2.5% on barley at planting settlement; stale order earns nothing. | source-verified |
-| Drainage | `tile-drainage.ts#installTile`, `#dailyTileDrainageMm`, `#drainedWaterloggingFactor`, `#effectiveDrainageCoefficientMmPerDay` | Tile improves waterlogging and reopens trafficability; blowout is a real work order. | source-verified |
+Well-drained, trafficable, moderate-fertility ground free of compaction, stone
+ceiling, waterlogging and Fusarium history; soil class yield multipliers,
+`phQualityFactor`, `isTrafficable`, `soilTrafficabilityReason`, compaction,
+stone penalty, frost-pocket microclimate, per-field rain/hail, rotation interval
+and `rotationPathogenPressure` (cereal Fusarium pressure vs legume/cover credit),
+and the mulch/stubble-straw bonus.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Verdict |
-|---|---|---|---|
-| Soil class / pH / trafficability / compaction / stone read by crop path | `soil.ts`, `yield.ts`, `crop-completion.ts` | source-verified | pass |
-| `rotationPathogenPressure` keeps Fusarium pressure from a preceding cereal | `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS`, `#rotationPathogenPressure` | source-verified | pass |
-| Preceding soybean/alfalfa/cover returns credit and quality bonus | `crop-quality.ts#refinedRotationQualityFactor:667–672`; `crop-zones.ts#legumeNCreditForCrop` | source-verified | pass |
-| Mulch bonus reaches soil state for a stubble/straw system | `crop-completion.ts:996–1019` + `yield.ts#MULCH_BONUS_LEG` | source-verified | pass |
+| Gate | Result | Evidence (source-verified) |
+|---|---|---|
+| Exposed | pass | `get_field_status` (field + soil + `explain` block), `get_zone_detail`, `get_drainage_status`, `get_land_status`. |
+| Reachable | pass | Every field carries `soilClass`, `soil`, `microclimate`, `fieldHistory`, `residueKgHa` from `scenario.ts#buildStartingState`. |
+| Executed | pass | `soilClassYieldMultiplier` in `crop-completion.ts` (line 835) → `yieldPotential`; `phQualityFactor`, `isTrafficable`, `soilTrafficabilityReason` in soil/agronomy paths; `rotationPathogenPressure` in harvest/agronomy settlement; `MULCH_BONUS_CROPS` in planting establishment (`mulchBeforeTill`, crop-completion.ts ~1000). |
+| Effective | pass | Soil class multiplies the stand's yield ceiling; pH drags quality; compaction/wetness block field work and GDD accrual (`crops.md#Crop development`); rotation host group `sorghum_small_grain` includes `barley`, wheat, oats, rye (`crop-quality.ts` `ROTATION_PATHOGEN_HOST_GROUPS`). |
+| Observable | pass | `soilTrafficabilityReason`, `phQualityFactor`, compaction and stone state published; per-field weather via `weatherForField`/`fieldWeatherProfileForField`; `hailDamageForField`; `mulchCarryStateForField` advisory readout. |
+| Settled / durable | pass | Soil state, `fieldHistory` (4-season bound), residue and mulch markers persist across year boundaries; no extra ledger post for soil tests. |
+| Repeatable / economical | not probed | No fixed-seed run. |
+
+## Loop trace
+
+| Link | Source |
+|---|---|
+| Tool / action | `get_field_status`, `soil_test` (lime/soil), `install_tile`, `repair_tile`, `get_drainage_status` |
+| Schema | field `soilClass`, `soil.ph`, `soil.bulkDensityGcm3`, `compaction`, `soil.waterMm`, `microclimate`, `fieldHistory`, `residueKgHa` |
+| Registration | `tools/registry/observability.ts`, `infrastructure.ts`; single entries |
+| Availability | field exists, phase `*` |
+| Handler | read for status; `soil_test` mutates lime-test stamp via `soil-grading.ts#limeStaleStatus` |
+| Engine mutation | `soil.ts#updateSoilWithFlux`, `applyNutrientFlux`, `soilClassYieldMultiplier`; harvest residue via `crop-completion-harvest.ts#applyHarvestFieldChanges` |
+| Scheduler / Night | agronomy tick `createAgronomySystem`; Night soil/water pass `automation.ts#runNightAutomations` |
+| Persisted state | `field.soil`, `field.soilClass`, `field.fieldHistory`, `field.residueKgHa`, `field.lastMulchYearIndex`, `field.lastTillageYearIndex` |
+| Observation / alerts | `fieldDecisionProjection` in `observe-alerts.ts`; compaction/pH/trafficability reasons |
+| Ledger / NAV | soil/land assets carried on NAV; lime/repair posts `postLedgerEntry` |
+| Evidence | `source-verified` |
+
+## Checks and outcomes
+
+- Best ground: high-class soil multiplier, trafficable, pH inside sufficiency
+  band, low compaction, no stones, and a frost pocket / hail swath that misses
+  the field. Worst: waterlogged (tile drainage), crusted, compacted, shallow or
+  stony, low/high pH, frost pocket (`frostPocketOffsetForProfile`), hail swath
+  (`hailSwathIntensity`/`hailDamageForField`).
+- Rotation: `rotationPathogenPressure` reads `ROTATION_PATHOGEN_HOST_GROUPS`;
+  barley shares `sorghum_small_grain` with wheat/oats/rye (Fusarium cereal
+  pressure) and resets on non-cereal history. Legume predecessor credit exists
+  via `rotationWeedPressure` (-0.05 for soybean/alfalfa/cover_mix) and cover N
+  credit via `intercropping.ts` / residue fate.
+- Mulch: `MULCH_BONUS_CROPS` contains `barley`; `crop-completion.ts`
+  `mulchBeforeTill` awards the establishment bonus only when mulch was recorded
+  before the last tillage. The advisory readout `mulchCarryStateForField`
+  matches it. The bonus reaches establishment yield, not a separate soil-state
+  write (documented behavior; not a defect).
+- `barley` `storage_sensitive` flag feeds `grainNightShrinkLoss`
+  (`STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER = 1.25`) and
+  `grainGradeAfterStorageDays` (1.5× elapsed days).
 
 ## Findings
 
-None.
+No stage-specific defects. Cross-cutting: F-07 (barley final-planting day not
+in field status).

@@ -1,0 +1,11 @@
+{
+  "seed": "1",
+  "fieldsInState": 3000,
+  "observationOutcome": {
+    "threw": true,
+    "errorName": "TypeError",
+    "errorMessage": "Canonical JSON does not allow values of type undefined"
+  },
+  "harnessErrorsRecorded": 0,
+  "transcriptEntries": 0
+}

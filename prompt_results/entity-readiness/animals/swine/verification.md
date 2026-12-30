@@ -1,86 +1,124 @@
-# Verification - swine re-audit
+# Verification
 
-**Entity:** `swine`. **Date:** 2026-12-18 (run calendar day 1 of this audit).
-**Overall verdict:** Partially functional. **Technical:** partially functional.
-**Economic:** negative for buy-to-finish, approximately break-even for a
-one-farrow sow-piglet year on source arithmetic. **Runtime:** not re-probed.
+Source re-verification on 2026-12-28 against the current `src/` and `lat.md/`
+tree. **No runtime probe was run** (`bun test`, check chain and model providers
+were not invoked; no operator authorization for a fixed-seed dispatcher probe).
 
-## Method
+## Evidence classes
 
-Source-first, as the prompt requires. I read the design documents named in
-section 1 (all non-test files under `lat.md/`, plus root `README.md` and
-`CHANGELOG.md` were consulted; the swine-relevant pages read in full were
-`livestock.md`, `livestock-systems.md`, `nutrient-herd-detail.md`,
-`compliance-trade.md`, `weather.md`, `catalog.md`, `tool-catalog.md` and
-`tool-domains.md`), then re-derived reality from current `src/` code. Direct
-reads were used instead of `lat locate`/semantic search.
+| Class | Use in this report |
+|---|---|
+| `source-verified` | All current status claims; direct reads of `src/` and `lat.md/` |
+| `committed-artifact` | Retained test file `tests/unit/entity-readiness/animals-swine.test.ts` exists; not re-run |
+| `runtime-probed` | None (not authorized) |
+| `historical` | Prior resolved SW-01 note; confirmed against source, not assumed |
 
-The earlier report folder `prompt_results/entity-readiness/animals/swine/` was
-from a prior pass (a 23-line findings skeleton). It was treated as
-**historical** only and has been overwritten with this pass's findings. Prior
-finding IDs were kept where the issue still exists (SW-02) and marked resolved
-where current source proves the fix (SW-01, SW-03, SW-04).
+## Audit parameters recorded for evidence
 
-## What was run
+- Seed: not re-probed (source-only). Committed swine acceptance tests use
+  `const SEED = 'swine-acceptance'`.
+- Ruleset: `realism_v1`; livestock detail `individual` (fixed by
+  `resolveRunConfig`).
+- Opening scenario: default `buildStartingState` / `createRun`; optional
+  `run-config` defaults.
+- Horizon: 365 days (4 phases/day, 1460 ticks).
 
-Nothing. Under the operator's hard constraints I did **not** run:
+## Anchor resolution (prompt-cited symbols)
 
-- `bun test` or any unit/integration test;
-- `bun run check` or any lint/typecheck/check chain;
-- a live model provider or agent loop;
-- a public-dispatcher probe (optional, and only with explicit authorization,
-  which was not given).
+Every prompt-cited `src/...ts#symbol` resolved in current source; line numbers
+are the current definitions.
 
-Therefore **no claim in this report is runtime-probed**. All behavioral claims
-are source-derived; economic figures are source arithmetic and are not a
-simulated ledger.
-
-## What was verified from source
-
-| Area | Symbols re-read | Result |
+| Anchor | Present | Notes |
 |---|---|---|
-| Catalog identity | `catalog/data/animals/animals.json` swine row; `catalog/animals.ts#parseAnimalCatalog`; `catalog/schemas.ts#ANIMAL_IDS` | `swine` is a closed animal id at 30,000c/head, 2.5 kg feed, 8 L water, 1.5 kg manure, 114-day cycle |
-| Acquisition caps | `registry-livestock-sales.ts#HERD_CAPACITY_CAPS`, `#buyLivestock`; `livestock-constants.ts#HERD_HOUSING_CAPS`, `#MAX_SOW_HEAD` | 100-head and 8-sow bounds enforced; sow value stamped but unused |
-| Housing | `housing.ts#HOUSING_KINDS`, `#checkHousingCapacity`, `#herdHousingSeams`, `#assertHousingInvariants`; `registry/housing.ts` | Unknown/full housing rejected; cap is the tick density denominator |
-| Ration | `livestock-ration.ts#SPECIES_RATIONS`, `#evaluateRation`, `#heatIntakeFactor`; `registry-livestock.ts#feedLivestock` | Four components required; component debits real; silage substitute weakens the penalty |
-| Growth and weaning | `livestock-growth.ts#SPECIES_GROWTH_CURVES`, `#weightAtAgeKg`, `#weanEligibility`, `#weanedSaleProductId`; `livestock-health.ts#cohortGrowthPotentialKg`; `livestock.ts#CALIBRATED_CAP_WEIGHT_KG` | 1.5/7/140 kg curve exists, but purchase age 180 and the 140 kg cap bypass it; wean floor is 2.45 kg against the herd average |
-| Breeding | `livestock-breeding.ts#BREEDING_WINDOWS`, `#advanceHerdGestation`, `#gestationLossProbability`, `#thiConceptionPenalty`; `registry-livestock-husbandry.ts#breedLivestock`; `livestock-nutrition.ts#COLOSTRUM_WINDOW_DAYS` | 240 d / BCS 2.5 gate, 114-day gestation, 10-head litter, 160-day farrowing interval, colostrum window all live |
-| Health and reportables | `livestock-reportable.ts#SWINE_REPORTABLE_PATHOGENS`, `#orderStandstill`, `#insideStandstillRadius`; `livestock-disease.ts#advanceHerdDisease`; `livestock-health.ts#recordTreatment`, `#withdrawalTicksRemaining`, `#feedHazardHealthFactor`; `livestock/call-vet.ts#callVetLivestock`; `registry-livestock-followups.ts#reportDiseaseFollowup` | ASF/PRRS persist 30 days and block sale; vet visit clears them early; ASF/PRRS are never naturally introduced |
-| Products and grading | `livestock-processing.ts#swineCarcassGrade`, `#swineCarcassGradeForHerd`, `#processorDeliveryAcceptance`, `#processorTransportSettlement`, `#applyLateSaleDiscountCents`; `livestock-sale-gate.ts#livestockSaleGate`; `markets.ts` processing branch; `animal-care.ts#process_livestock`; `registry-livestock-sales.ts#sellLivestockProduct` | Grade and gates are state-derived; 75c/lb x 0.74 dressing; piglet 5,000c/head only from weaned lots |
-| Cull | `livestock-cohorts.ts#cullClassForHerd`; `livestock-ration.ts#cullPriceCurve`; `registry-livestock.ts#cullQuoteForHerd`, `#sellLivestock` | `aged_sow` class from 900-day lifespan and 0.4 replacement; distinct from prime pork; no swine maturity/late gate |
-| Chores | `care.ts#CARE_TASK_SPECS`, `#recordCareTask`, `#creditCareReserves`; `animal-care.ts` `husbandry_task`; `herd-work.ts#recordDirectHerdChore` | Tasks bind phase capacity, charge once, persist, never mint feed/animals |
-| Manure | `livestock-tick.ts` manure accrual and swine handling block; `registry/manure.ts#applyManure`; `manure-storage.ts#removeManureFromPool`, `#drawManureFromStorage`, `#advanceManureStorageNight`; `manure-invariants.ts` | 1.5 kg/head/day; application credits field nutrients once; storage mass conserved |
-| Death/disposal | `livestock-tick-helpers.ts#settleMortality`; `livestock-husbandry.ts#advanceDisposalCompounding`, `#disposalCompoundCharge`; sale-gate deadstock branch | Mortality writes off value once; deadstock unsellable; disposal compounding is durable |
-| Invariants/NAV | `state/invariants-livestock.ts#assertLivestock`; `state/manure-invariants.ts`; `scoring.ts` (`livestockNavLines`); `livestock-value.ts#livestockNavValueCents` | Herd value and weaned premium enter NAV; invariants bound reserves, sow count and storage |
+| `catalog/animals.ts#parseAnimalCatalog` | yes | validates unique ids + facility species |
+| `catalog/schemas.ts#ANIMAL_IDS` | yes | includes `swine` |
+| `engine/livestock.ts#createLivestockSystem` | yes | tick system |
+| `engine/livestock-constants.ts#HERD_HOUSING_CAPS` | yes | `swine: 100` |
+| `tools/livestock/registry-livestock-sales.ts#HERD_CAPACITY_CAPS` | yes | `swine: 100` |
+| `engine/livestock-ration.ts#SPECIES_RATIONS` | yes | swine 4-part |
+| `engine/livestock-ration.ts#evaluateRation` | yes | omission multiplier 0.45/0.7 |
+| `engine/livestock-ration.ts#heatIntakeFactor` | yes | 32→38 C, levers |
+| `engine/livestock-growth.ts#SPECIES_GROWTH_CURVES` | yes | swine 1.5/7/140, 120 d |
+| `engine/livestock-nutrition.ts#COLOSTRUM_WINDOW_DAYS` | yes | 2 days |
+| `engine/livestock-breeding.ts#BREEDING_WINDOWS` | yes | sow 240/2.5/114 |
+| `engine/livestock-growth.ts#advanceReproduction` | yes | advisory only; no live caller |
+| `engine/advanced-reproduction.ts#advanceReproductionNight` | yes | timed AI |
+| `engine/livestock-tick.ts#advanceHerdForTick` | yes | live Night authority |
+| `engine/livestock-detail-tick.ts#advanceHerdDetail` | yes | detail driver |
+| `engine/livestock-disease.ts#advanceHerdDisease` | yes | infection tick |
+| `engine/livestock-health.ts#recordTreatment` | yes | withdrawal clock |
+| `engine/livestock-health.ts#withdrawalTicksRemaining` | yes | live gate helper |
+| `engine/livestock-health.ts#feedHazardHealthFactor` | yes | consumed at tick:1467 |
+| `engine/livestock-cohorts.ts#cullClassForHerd` | yes | `aged_sow` |
+| `engine/livestock-processing.ts#processorDeliveryAcceptance` | yes | weight/welfare gate |
+| `engine/livestock-sale-gate.ts#livestockSaleGate` | yes | shared gate |
+| `engine/livestock-welfare.ts#herdWelfare` | yes | density/welfare |
+| `engine/livestock-welfare.ts#transportWelfare` | yes | haul settlement |
+| `engine/care.ts#CARE_TASK_SPECS` | yes | no ventilation/move chore |
+| `engine/predation.ts#predationRisk` | yes | opt-in generic seam |
+| `engine/observe.ts#buildObservation` | yes | |
+| `engine/tick.ts#runTick` | yes | invariant check at tick:122 |
+| `engine/ledger.ts#postLedgerEntry` | yes | |
+| `engine/scoring.ts#scoreFarmRun` | yes | livestock NAV included |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | |
+| `engine/livestock-movements.ts#HERD_MOVEMENT_CAP` | yes | 256 |
+| `engine/livestock-breeding.ts#thiConceptionPenalty` | yes | weather-driven |
+| `engine/livestock-breeding.ts#gestationLossProbability` | yes | weather-driven |
+| `engine/livestock-sale-gate.ts#procedureAdjustedSaleCents` | yes | live via `cullQuoteForHerd` |
 
-## Known limitations of this pass
+## Zero-caller / unwired symbol checks
 
-- No runtime behavior was observed; a dispatcher path could still fail at
-  runtime for reasons source reading cannot show.
-- Some subsystem traces are bounded to the swine-relevant symbols rather than
-  every line of the full engine (for example the complete processor settlement
-  body and the full Night tick).
-- Economic figures use catalog base prices and the model's own per-head intake;
-  they are arithmetic, not a simulated ledger, and exclude labour and
-  (currently unposted) housing cost.
-- Nutrient values for manure are marked provisional by the catalog itself.
-- The persona record (seed `farmbench-swine-audit-01`, realism_v1, individual
-  detail, standard opening, 365 days) is recorded for reproducibility, but no
-  run was executed under it.
-
-## Per-stage evidence summary
-
-| Stage | Primary evidence class | Runtime probe |
+| Symbol | Live callers in `src/` | Assessment |
 |---|---|---|
-| 1 Identity/acquisition | source-verified | none |
-| 2 Housing/siting | source-verified | none |
-| 3 Ration/nutrition | source-verified | none |
-| 4 Weather/thermal | source-verified | none |
-| 5 Health/biosecurity | source-verified | none |
-| 6 Breeding/lifecycle | source-verified | none |
-| 7 Daily chores | source-verified | none |
-| 8 Products/grading | source-verified | none |
-| 9 Sell/cull | source-verified | none |
-| 10 Manure | source-verified | none |
-| 11 Death/disposal | source-verified | none |
-| 12 Profit/invariants | source-verified arithmetic | none |
+| `livestockRoleForHerd` | none (tests only) | role baselines unwired |
+| `resolveLivestockRoleForHerd` | none (tests only) | role baselines unwired |
+| `housingCapForLivestockRole` | none (tests only) | unused |
+| `baseLivestockSpeciesId` | `calibrated-livestock.ts` only | unused by tick |
+| `calibratedCullProductId` | `calibrated-livestock.ts` only | sale paths use `CULL_PRODUCT_BY_SPECIES` |
+| `herd.facilityId` | acquisition + housing + manure registration | **not** tick/welfare |
+| `advanceReproduction` | none | advisory, documented |
+
+## Reference-source reading
+
+All non-test Markdown directly under `lat.md/` plus `README.md` and
+`CHANGELOG.md` were read for design intent. `lat.md/tests/**` and
+`lat.md/.cache/**` were excluded. Current status was derived from `src/`
+first; prior `agent-readiness-v6/`, `consequences/` and earlier
+`entity-readiness/` artifacts were not used to establish status.
+
+## Arithmetic used (source-derived)
+
+- Purchase: `purchase_price_cents_per_head` 30,000 × 1 head = 30,000¢.
+- Feed: 2.5 kg/head/day × 120 d = 300 kg × 30¢/kg = 9,000¢.
+- Processing gross at 140 kg, grade A, 74% dressing: 140 × 0.74 × 2.20462 =
+  228.4 lb × 75¢ = **17,132¢**.
+- Live cull at 140 kg, condition 3: 140 × 165¢/kg × 0.8 = **18,480¢**.
+- Growth curve `weightAtAgeKg('swine', 21)` = 63.41 kg (7 kg reached at ~1.45 d).
+
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/livestock.md` | yes |
+| `lat.md/livestock-systems.md` | yes |
+| `lat.md/nutrient-herd-detail.md` | yes |
+| `lat.md/compliance-trade.md` | yes |
+| `lat.md/weather.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/machinery-labor.md` | yes |
+| `lat.md/marketing-channels.md` | yes |
+| `lat.md/events-markets.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/catalog.md` | yes |
+| `lat.md/catalog-domains.md` | yes |
+| `lat.md/catalog-loaders.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/enterprise-economics.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/invariants.md` | yes |
+
+## Summary
+
+- Anchors checked: 35
+- Missing anchors: 0
+- Zero-caller anchors: 1
+- Unexported anchors: 0
+- lat.md references unresolved: 0

@@ -1,44 +1,44 @@
-# Stage 6 — Delta determinism
+# 6. Delta determinism — sorted bytes and checksummed deltas
 
-**Question:** drive `encodeDelta`; are bytes sorted and checksummed so coarsened deltas cannot drift
-between runs?
+## What the design says
 
-## What works (source-verified)
+`lat.md/spatial-internals.md#Delta encoding`: `encodeDelta` serializes dirty-chunk slices to a deterministic `grid-delta-v1` record — chunks sorted ascending, raw little-endian Float32 payload base64, FNV-1a payload checksum plus a `checksumV2` over chunk ids/geometry — with no timestamps or wall-clock input. Phase snapshots use `grid-chunk-delta-v1` via `encodeFieldDelta` with explicit `chunkLens`.
 
-- `src/farmbench/engine/spatial/parallel/snapshot-delta.ts#encodeDelta` (`:78-118`) sorts and
-  validates chunk ids through `sortedChunkIds` (`:43-62`): ascending, unique, in range; it packs
-  little-endian Float32 cell values (`:87-99`), base64-encodes with `Buffer` or `btoa` (`:101-108`),
-  and emits `checksum` (FNV-1a over payload bytes, `hashBytes:185-192`) plus `checksumV2` over
-  `cells|chunkCells|dirtyChunks|payload` (`hashDeltaV2:195-212`). No timestamp or wall-clock input,
-  so bytes are deterministic.
-- `decodeDelta` (`:121-182`) requires sorted ids, checks payload length against chunk spans, and
-  verifies both checksums before overlaying onto a copy of the base (base untouched).
-- **Live replay path, not just tests:** `src/farmbench/engine/spatial/grid-tick.ts#encodeChunkSlices`
-  (`:2059-2082`) packs dirty 2-D chunks via `cellsOfChunk` in ascending `gridChunks` order, computes
-  authoritative `chunkLens` from `chunkCellRange` (short edge chunks at 5/10 m), and calls the
-  shared `encodeDelta(packed, [0], total)` (`:2080`). `encodeFieldDelta` (`:2112-2128`) and
-  `encodeRecordFieldDelta` (`:2135-2160`) feed it; `src/farmbench/persistence/grid-snapshots.ts#encodeAllLayerDeltas`
-  (`:72-83`) → `persistGridSnapshots` (`:40-69`) stores `grid-chunk-delta-v1` records.
-- On restore, `decodeFieldDelta` (`grid-tick.ts:2163-2212`) validates sorted/in-range chunk ids,
-  `chunkLens` geometry, and `cellsPerChunk` agreement before delegating to `decodeDelta`.
+## Source check
 
-## What is broken or missing for the AI agent
+- `snapshot-delta.ts#encodeDelta` sorts/validates chunk ids (`sortedChunkIds` rejects out-of-range and duplicates), packs short edge chunks via `packedCells`, encodes a Little-endian `Float32Array` payload, and computes `checksum` over bytes and `checksumV2` over `cells|chunkCells|dirtyChunks|` + bytes.
+- The payload is always a `Float32Array` view of a fresh buffer; no wall-clock or object iteration order enters the record.
+- `grid-tick.ts#encodeChunkSlices` packs 2-D grid chunks into one logical chunk before calling `encodeDelta`, carrying explicit `chunkLens` because 5/10 m edge chunks are short.
+- `persistence/grid-snapshots.ts#persistGridSnapshots` encodes every layer via `encodeRecordFieldDelta` and stores a record hash; `readLatestGridSnapshots` re-verifies that hash.
 
-- `computeDirtyChunks` remains a test/bench-only twin (Stage 5), so the *detection* half of the
-  documented determinism story is not the one on the replay path; the encoding half is live.
-- The inner `checksumV2` covers a single logical chunk (`dirtyChunks: [0]`) and does **not** include
-  the outer `GridChunkDelta.gridChunks`/`chunkLens`; those are protected only by the geometry
-  checks in `decodeFieldDelta` plus the raster-level `checksumV2` in
-  `grid-snapshots.ts#assertRestoredGridChecksum:163-202`. This is adequate today but means the
-  wire record is not self-verifying at the outer level.
-- There is no validity gate proving delta determinism across runs: grep of `src/farmbench/validity/`
-  finds no `GRID_LOD`, `gridReplay`, `deltaStats` or `maxGrid` reference. Determinism rests on
-  unit tests (not run here) rather than a published evidence artifact.
+## Probe evidence (seed 1)
 
-## Fix
+`probe-04-dirty-delta.seed1.ts`:
 
-- Fold the outer `gridChunks`/`chunkLens` into a record-level checksum (or include them in
-  `GridDelta.checksumV2`), and publish a stale-base delta round-trip/evidence field through
-  `restoreGridSnapshotsForReplay` and a validity gate.
+- Two calls to `encodeDelta(curr, dirty, 8)` (one with the dirty list reversed) produce canonical-identical records (`deterministicForSameInput=true`), `dirtyChunks=[0,2,4]`, payload 96 bytes, `checksum=c56c0925`, `checksumV2=972ab801`.
+- `decodeDelta` rejects unsorted ids (`"delta chunk ids must be sorted ascending"`), tampered `checksumV2` (`"delta checksumV2 mismatch"`), missing `checksumV2` (`"delta checksumV2 is required"`) and a mis-sized payload (`"delta payload length does not match its chunks"`).
+- Live `encodeFieldDelta` on the dispatcher session yields `kind="grid-chunk-delta-v1"` with `gridChunks` ascending over 52 chunks and `chunkLens` aligned.
 
-*Evidence: source-verified; no dispatcher probe was run.*
+## Works
+
+- Deterministic byte record with no clock/timestamp field.
+- Sorting and duplicate/range validation happen at both encode and decode.
+- ChecksumV2 is mandatory on decode; tampering is rejected.
+- The 2-D grid-chunk variant keeps short edge chunks explicit and restorable.
+
+## Defects
+
+- **F-08 (low) `encodeDelta`/`decodeDelta` are not directly reachable through the public tool surface.** They are live only via grid-tick's codec and the persistence/replay CLI; an agent cannot request a delta or inspect a delta checksum for a field except through `get_grid_status` (`snapshotLayers[].deltaChecksum`) after a persisted snapshot exists.
+- **F-03 leftover:** the docs' "chunks are sorted" claim is satisfied; the named `computeDirtyChunks` (not `encodeDelta`) is the helper with no live caller (see `05-dirty-chunks.md`).
+
+## Fix directions
+
+1. Surface `encodeDelta` determinism to agents by exposing the delta checksum (already present as `snapshotLayers[].deltaChecksum` in `get_grid_status`) and mention it in tool docs.
+2. If agents are expected to reconstruct/replay a field, add a read-only `get_grid_delta`-style tool that returns the delta record and its checksum.
+
+## Evidence
+
+- `probes/probe-04-dirty-delta.seed1.ts` / `.out`
+- `src/farmbench/engine/spatial/parallel/snapshot-delta.ts#encodeDelta`, `#decodeDelta`
+- `src/farmbench/engine/spatial/grid-tick.ts#encodeFieldDelta`, `#encodeRecordFieldDelta`, `#decodeFieldDelta`
+- `src/farmbench/persistence/grid-snapshots.ts#persistGridSnapshots`, `#readLatestGridSnapshots`

@@ -1,34 +1,66 @@
-# Stage 4 — Production (plant, staged N, protein guidance, spray hygiene)
+# Stage 4 — Production
 
-**Run context:** seed = not re-probed; rulesetId = not re-probed; opening scenario id = not re-probed; horizon = 365 days. Source-only audit; no runtime claim.
+**Verdict: Partially functional (source-verified).** Planting under a signed contract, staged nitrogen/protein generation and spray/hygiene are implemented and wired to real work-order completion. The cleanout arm of the same identity system is not reachable from the production tools: the only cleanout stamps written for planters/combines are either refused by the hygiene tool or ignored by the identity reader.
 
-**Stage verdict: Fully functional.** Planting binds a real `seedLotId` and signed `contractId`, checks the programme SKU, consumes persisted seed once, and stamps variety/seed identity. Staged nitrogen accumulates into `field.proteinInputs`, and `get_malting_n_guidance` is a state-derived read-only band. Spray/hygiene gates have live callers.
+Evidence provenance: seed `static-audit-2026-12-28`, rulesetId `realism_v1`, opening scenario canonical default, 365-day horizon. No runtime probe.
 
 ## Evidence matrix
 
-| Claim | Class | Source evidence | Gate |
+| Requirement | Anchor | Evidence | Result |
 |---|---|---|---|
-| `plant_field` registered once, phase `*` | source-verified | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (lat.md/tool-catalog.md:23,96: orders 11–24.9, `zoneId`/`zones[]`); work-order builder `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` | Exposed |
-| Contract + seed lot + machine + operator inputs accepted | source-verified | `registry-work-order-planting.ts:1106-1222` reads `contractId`, `seedLotId`, `variety`, machine/operator; `:1312-1319` uses `programmeIdForContract` + `seedSkuGateMet`; `:1615,1673` seed gate/consume | Exposed / Executed |
-| Real seed consumption once, not caller estimate | source-verified | `requireSeedInventoryForPlantOrder` / `consumeSeedInventoryForPlantOrder` as in Stage 3; scheduler dispatch at `src/farmbench/engine/scheduler/index.ts:1448` | Executed |
-| Variety/SKU gate fails closed | source-verified | `seedSkuGateMet` (`specialty-contracts.ts:617-631`) — unknown programme fails closed; `programmeIdForContract` (`:594-615`) reads signed contracts only | Effective |
-| `fertilise_field` stages N and persists protein inputs | source-verified | `src/farmbench/engine/crop-operations.ts:613-672`: accumulates `proteinInputs.passes`, weights top_dress 1.6 / side_dress 1.2, computes `proteinPct` via `barleyProteinPctFromNitrogen`, stamps on field | Executed / Durable |
-| `get_malting_n_guidance` is read-only, state-derived | source-verified | `src/farmbench/tools/registry/observability.ts:2136-2220` (`order: 7.6`, `phase: '*'`, `readOnly: true`); response surface + `rateBandLbAc` from `barleyProteinPctFromNitrogen`; germination from a real seed lot (`:2184-2203`) | Exposed / Effective |
-| Protein response matches settlement helper | source-verified | `src/farmbench/engine/crop-nutrients.ts:129-147`: `9.5 + (supply + rate*uplift - 60)*0.022`, clamped 7–16%, feeds the 9–12.5% malting band (`crop-quality.ts#maltingBarleyQuality`) | Effective |
-| Spray label + hygiene gates have live callers | source-verified | `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`, `createSprayWorkOrder` (`registry-work-orders.ts`), `applySprayWorkOrder` (`crop-operations.ts`), `manage_sprayer` (`registry/sprayer-hygiene.ts:48-...`), `hygieneFor`, `changeoverReason` (lat.md/compliance-trade.md:95-122) | Executed |
-| Malting spec can be met at harvest from persisted N program | source-verified | `crop-completion-harvest.ts:973-1007` reads `field.proteinInputs`; `harvestReport.proteinPct`/`germinationPct` persisted at `:1492-1499`; `resolvedSeedGerminationPct` (`crop-completion.ts:381-399`) defaults 96 when no test | Effective |
+| Plant with contractId, seedLotId, machine, operator | `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` (line 668) | `programmeIdForContract` + `seedSkuGateMet`; seed consumed on bind | Pass |
+| Seed inventory gate | `input-market.ts#requireSeedInventoryForPlantOrder` (1420) | `INSUFFICIENT_INVENTORY` names `order_input` | Pass |
+| Work-order completion | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` (1743) | plant completion writes stand; scheduler consumes seed once | Pass |
+| Staged N and protein | `fertilise_field` → `crop-operations.ts#applyFertilizerWorkOrder` (line 621) | accumulates `passes`, writes `proteinPct` from `barleyProteinPctFromNitrogen` | Pass |
+| Protein formula | `crop-nutrients.ts#barleyProteinPctFromNitrogen` (129) | `9.5 + (effectiveN-60)*0.022`, top-dress 1.6 / side-dress 1.2, 7–16% clamp | Pass |
+| Malting N guidance | `observability.ts#get_malting_n_guidance` (2292) | response surface, rate band, germination from seed lot | Partial — schema omits `field_id` (F25-11) |
+| Spray / label gates | `field-work.ts#spray_field` → `registry-work-orders.ts#createSprayWorkOrder` (2001) → `crop-operations.ts#applySprayWorkOrder` (1384) | label/changeover gates and residue settlement exist | Pass |
+| Sprayer hygiene | `sprayer-hygiene.ts#manage_sprayer` (48) → `engine/sprayer-hygiene.ts#registerSprayer` (226) / `cleanSprayer` (639) | registers only sprayer-capability machines | Pass for sprayers; **cannot register planter/combine** |
+| Implement cleanout | `machinery-logistics.ts#cleanImplementToolEntry` (order 69.5) | stamps `state.machinery.machines[].lastCleanout{Year,Day}` | Pass as machinery mechanic, but not read by identity (F25-02) |
+| Cleanout evidence for identity | `markets-specialty.ts#deriveIdentityRecord` (289) | reads only `hygieneFor(state).machines` | **Fail (F25-02)** |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + schema.** `plant_field` (field_work, `'*'`) with `contractId`, `seedLotId`, `variety`, `fieldId`/`field_id`, `zoneId`/`zones[]`, machine/operator, `acres`; schema generated from the large fallback key set (`input-schema-fallbacks.json` `tools.plant_field` includes `contractId`, `seedLotId`, `variety`, `fieldId`, `zoneId`). `fertilise_field` (field_work, `M/A/E`) with `productId`, `rateLbPerAcre`/`rate_lb_ac`, `growthStageAtApplication`/timing. `get_malting_n_guidance` (observe, `'*'`, read-only) with `fieldId`, `nitrogenTiming`, `soilNSupplyLbAc`, `seedLotId` (committed via `COMMON_TOOL_ARG_KEYS`). `spray_field`/`manage_sprayer` as catalogued.
-- **Registration/availability.** Field-work entries live in `fieldWorkToolEntries`; no domain prerequisite for a crop farm. `manage_sprayer` registers without `available` gate. `get_malting_n_guidance` is provider-visible and phase-`*`.
-- **Handler → engine mutation.** Planting work order carries `effectData.seedLotId`, `contractId`, variety and timing terms; scheduler binds machine/operator, consumes seed once, then completion (`crop-completion.ts#applyPlantCompletion`, `crop-operations.ts#applyCropWorkOrderCompletion`) creates the stand. `fertilise_field` completion calls `applyFertilizerWorkOrder` → `applyFieldOperationCompletion`, which stamps `field.proteinInputs`. Spray completion calls `applySprayWorkOrder`, settling residue and contamination.
-- **Scheduler/Night caller.** `createSchedulerSystem` runs the phase dispatch, posts fuel/wear via `scheduler/index.ts#postWorkOrderCosts`, and gates completion; `maybeActivateCropWorkOrder` binds chargeable work or leaves a proposal with `activate_work_order` hint.
-- **Persisted state/invariants.** `state.workOrders` (effect data), `field.cropStand`, `field.proteinInputs` (passes, rate, timing, soil supply, proteinPct), `extendedSystems.inputMarketSeedConsumption.workOrderIds`; sprayer hygiene `machines[].lastCleanoutDay/residue`; label checks persist refusal codes.
-- **Observation/alert.** `get_field_status` publishes stand stage, trafficability and crop guide; observation alerts name `get_malting_n_guidance`/`fertilise_field` for protein timing (`observability.ts:762`); seed-shortage alerts name `order_input`; paused operator/machine breakdown alerts name `activate_work_order`.
-- **Ledger/NAV.** Seed expense booked at dispatch once; fertiliser/spray costs posted by work-order completion; growing-crop value (`crop-valuation.ts#growingCropValueCents`) reads stand quality for NAV, not caller labels.
-- **Exact source symbols.** `createPlantingWorkOrder`, `programmeIdForContract`, `seedSkuGateMet`, `consumeSeedInventoryForPlantOrder`, `applyFertilizerWorkOrder`, `applyFieldOperationCompletion`, `barleyProteinPctFromNitrogen`, `getMaltingNGuidance`, `createSprayWorkOrder`, `applySprayWorkOrder`, `manage_sprayer`.
+### `plant_field` / `createPlantingWorkOrder`
 
-**Guard paths.** Unknown seed lot → `UNKNOWN_ID`; SKU not on approved list → refusal via `seedSkuGateMet`; untrafficable field → scheduler pause; label violations → `BLOCKING_LABEL_REASONS` (`PHI`/`REI`/`PLANT_BACK`/`BUFFER`/`CROP_UNLABELED`, strict adds more) with enabling tool; unclean changeover → `UNCLEANED_CHANGEOVER` unless override. All non-destructive.
+- **Provider schema:** includes `field_id`, `crop_id`, `seed_lot_id`, `seed_units`, `contract_id`, `variety`, `machine_id`, `operator_id`, zone scope keys.
+- **Registration / availability:** `field-work.ts`, order 11, phase `*`; provider-visible; available at opening.
+- **Handler:** resolves the catalogue crop, seed rate/products, field, optional `contractId`. With a signed contract, `programmeIdForContract` resolves the programme and `seedSkuGateMet` rejects a disallowed SKU (`UNKNOWN_PRODUCT`).
+- **Bound vs queued:** `maybeActivateCropWorkOrder` binds a machine/operator when supplied; only a bound order calls `consumeSeedInventoryForPlantOrder` (seed leaves inventory once). A `QUEUED` order keeps its seed until the scheduler binds it (`engine/scheduler/index.ts` line 1466).
+- **Engine mutation:** work order (`plant_crop`), stand via `applyPlantCompletion` (`phenology.createCropStand`), seed inventory, seed expense ledger entry, field history.
+- **Observation:** `SEED_INVENTORY_SHORTAGE` alerts on active un-consumed orders; field stand/status.
+- **Ledger/NAV:** seed expense (`seed` debit / `inventory` or `cash` credit); growing crop carries in NAV.
+- **Exact symbols:** `createPlantingWorkOrder`, `requireSeedInventoryForPlantOrder`, `consumeSeedInventoryForPlantOrder`, `applyCropWorkOrderCompletion`.
+- **Evidence class:** `source-verified`.
 
-**Note (not a finding).** `field.proteinInputs.proteinPct` is persisted pre-weighted by timing; the `??` recomputation at `crop-completion-harvest.ts:982` uses the last pass's timing and is effectively dead while `proteinPct` is present. Both paths use the same helper, so no divergent number is published.
+### `fertilise_field` and malting protein
+
+- **Registration:** `field-work.ts`, order 16, phase `M/A/E`; `createFertilizerWorkOrder`.
+- **Handler/completion:** `applyFertilizerWorkOrder` (`crop-operations.ts` ~540–685) consumes N inventory, posts `fertilizer`/`inventory`, and for a barley stand writes `field.proteinInputs`: each pass `{rateLbAc, timing}`; `proteinPct = barleyProteinPctFromNitrogen({nitrogenRateLbAc: effectiveN, soilNSupplyLbAc})` where `effectiveN` sums `rate × timingUplift`. Soil supply is latched from the first pass to avoid double counting the rising soil pool.
+- **Harvest effect:** `maltingBarleyHarvestSettlement` (`crop-completion-harvest.ts` line 373) reads `field.proteinInputs.proteinPct`, `harvestMoisturePct`, germination and cumulative quality; `maltingBarleyQuality` (`crop-quality.ts` 2114) accepts only protein 9–12.5%, moisture ≤13.5%, germination ≥95% and quality ≥0.75; missing protein inputs => grade `feed` with factor 0.7 and no protein spec.
+- **Observation:** `get_field_status` and `get_malting_n_guidance` expose the response surface and current persisted protein inputs.
+- **Ledger/NAV:** fertilizer expense; inventory decrement; no direct revenue.
+- **Evidence class:** `source-verified`.
+
+### `get_malting_n_guidance` schema gap (F25-11)
+
+- Handler reads `fieldId`/`field_id` and, when present, computes `soilNSupplyLbAc` from `field.soil.nitrogenKgHa` (`kgHaToLbAc`). Without a field it falls back to 20 lb/ac.
+- Exported provider schema (verified from `exportToolSchemas`) is: `action`, `days`, `fromDay`, `grainLotId`, `inventoryLotId`, `limit`, `lot_id`, `mineralLotId`, `mode`, `proteinLotId`, `rate_card_id`, `seed_lot_id`, `sourceLotId`, `toDay`, `yearIndex`, `zone_id`. **`field_id`/`fieldId` is absent.**
+- Because the provider schema is closed (`additionalProperties: false`), an agent following the published schema cannot request field-tailored soil-N guidance; the read silently uses the 20 lb/ac default. The `seed_lot_id` path is expressible via `lot_id`.
+- **Evidence class:** `source-verified` (module-import schema inspection).
+
+### Spray and hygiene path
+
+- **`spray_field`:** `field-work.ts` order 12.x, phase `M/A/E`; `createSprayWorkOrder` enforces product support, stage, changeover (`UNCLEANED_CHANGEOVER` unless `uncleanOverride`), and label checks; completion `applySprayWorkOrder` settles residue and cost.
+- **`manage_sprayer`:** order 93.1, phase `M/A/E`; actions `register`, `clean`, `rinsate`, `notify`, `inventory`, `residue_test`, `status`.
+  - `registerSprayer` rejects any machine whose `equipmentId` does not contain `sprayer` (`VALIDATION_ERROR` at `sprayer-hygiene.ts`:245). Opening fleet: `sprayer_pull_60ft` registers; `planter_8row` and `combine_class7` do not.
+  - `cleanSprayer` stamps `lastCleanoutYearIndex/lastCleanoutDay` on the hygiene machine record; cost `CLEANOUT_COST_CENTS = 4,000` plus water/disposal as applicable.
+- **`clean_implement`:** order 69.5, domain `machinery`; accepts catalogue kinds `tillage`/`planter`; stamps the *machinery* record (`state.machinery.machines[]`), not the hygiene seam.
+- **Identity reader (F25-02):** `deriveIdentityRecord` builds the set of machine ids bound to `plant_crop`/`harvest_crop` orders on the field (opening fleet: `planter_8row`, `combine_class7`, or `CONTRACTOR`), then counts only those ids present in `extendedSystems.sprayerHygiene.machines` with a current-year cleanout. The two sets are disjoint in normal play, so `cleanoutHoursLogged` comes only from `preppedBins` (if the lot is in a prepped structure) and `cleanoutHoursRequired` is at least `2 × machineCount + bins`. `cleanoutEvidenceStatus` returns `no_evidence` for zero hours and `short` otherwise; neither is `met`.
+- **Consequence:** every IP/malting grain programme lists `cleanout_log` in its required documents, so `specialtyIdentityGates(...).cleanout === false` and settlement returns `IDENTITY_GATES_FAILED`. This is Core-loop blocker F25-02.
+
+## Findings identified in this stage
+
+- F25-02 (Critical): cleanout gate unsatisfiable.
+- F25-11 (Medium → reclassified Low/Medium: provider schema omits `fieldId`) — carried in findings as Medium because it removes the only state-specific soil-N input.
+

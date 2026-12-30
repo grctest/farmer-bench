@@ -1,87 +1,30 @@
-# Findings and fixes — The TMR mixer wagon (`tmr_mixer`)
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Every finding names the exact source symbol to change and a paired positive and negative regression scenario. No source, test, catalog, config or `lat.md/` file was modified during this audit.
+Re-derived from the current tree on 2026-12-29 for `prompts/plan-prompt/equipment-11-tmr-mixer.md`.
+Evidence class for every finding: `source-verified`. No runtime probe was run.
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| TMR-TANK-FUEL | High | Open (source-verified this pass; prior label "historical, not re-verified" upgraded) | The wagon's virtual fuel tank cannot be refuelled; the mix loop dead-ends at the 5 L reserve |
-| TMR-TANK-CATALOG | Medium | Open | No catalog fuel tank; `mix_tmr` uses a hard-coded 100 L `TMR_DEFAULT_TANK_CAPACITY_L` |
-| TMR-USED-NAV | Medium | Open | Used purchase mints NAV ~59% below the 1,800,000¢ price |
-| TMR-PAD-CONDITIONS | Medium | Open | Bad-yard/feed conditions are caller-declared, not state-derived |
-| TMR-SHORT-COMPONENT-HINT | Low | Open | `INSUFFICIENT_INVENTORY` on a short component names no enabling tool |
+Ranking: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead, materially misleading or economically exploitable; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/doc/helper drift.
 
-No Critical findings. See the [README index](README.md) for counts and "Resolved since prior audit".
+| Id | Severity | Finding | Fix | Regression scenarios |
+|---|---|---|---|---|
+| **TMR-F01** | **High** | The wagon's virtual tank can never be refuelled. `mix_tmr` (`src/farmbench/tools/registry/inputs.ts#mix_tmr`) defaults the tank to `TMR_DEFAULT_TANK_CAPACITY_L = 100` and writes `fuelTankL` but not `fuelCapacityL`; `refuel` (`src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`) refuses any machine with `machine.fuelCapacityL === undefined` and catalog `fuel_capacity_l === null` as `POWER_UNIT_REQUIRED`. Once usable fuel hits the 5 L reserve, `mix_tmr` returns `FUEL_RESERVE_LOW` naming `refuel`, which refuses — the mix loop dead-ends permanently (only "recovery" is buying another wagon). | In `src/farmbench/catalog/data/equipment.json` set `tmr_mixer.fuel_capacity_l` (e.g. 100) so `catalogFuelStamp` stamps `fuelCapacityL`/`fuelTankL` at acquisition; and in `inputs.ts#mix_tmr` persist `fuelCapacityL: selected.fuelCapacityL ?? tankBeforeL` alongside `fuelTankL`. Keep the `POWER_UNIT_REQUIRED` guard for genuinely tankless implements by checking `catalogEntry.fuel_l_per_hour === null`. | **Positive:** buy a `tmr_mixer`, mix until `FUEL_RESERVE_LOW`, call `refuel {machineId, litres:100}` → `OK`, `fuelTankL` rose above reserve, next `mix_tmr` succeeds. **Negative:** an implement with `fuel_l_per_hour: null` and no tank still returns `POWER_UNIT_REQUIRED`; a full tank still returns `TANK_FULL`. |
+| **TMR-F02** | **High** | Pad and feed conditions are caller-declared, not state-derived. `mix_tmr` reads `padWaterFraction`, `padTemperatureC`, `trafficOverride`, `silageFrozen`, `haySoaked` only from args with no weather/soil/lot fallback. Omitting them skips `PAD_UNTRAFFICABLE`/`FEED_FROZEN`/`FEED_SOAKED` and applies no mud/frozen wear or fuel uplift; the agent has no independent pre-commit condition read. | In `src/farmbench/tools/registry/inputs.ts#mix_tmr`, default pad temperature from `weatherForRunDay` (as `calibrate_equipment` does) and pad wetness from the run's weather/soil seam, and derive frozen/silage/hay flags from lot condition when the caller omits them; keep the explicit args only as overrides (echoed). Publish the resolved condition in the response and `Observation.tmrMixing`. | **Positive:** a freezing-day mix with no pad args is refused `PAD_UNTRAFFICABLE` and a `silageFrozen` lot is refused `FEED_FROZEN`. **Negative:** supplying `trafficOverride: true` still proceeds and records the ×2.5/×1.6/×1.5 wear. |
+| **TMR-F03** | **Medium** | The 7-day dairy TMR top-dress is stamped at **mix** time (`inputs.ts#mix_tmr` sets `fedTMRUntilDay/Year` on the target herd) even if the `tmr-ration` lot is never fed; `manage_livestock action=feed` then stamps it again. Mixed-but-uneaten ration grants +10% milk and repeated mixing extends the bonus without feeding. | Remove the `livestock`/`fedTMR*` mutation from `mix_tmr`; let only `registry-livestock.ts#manageLivestock` (the feed action) stamp `fedTMRUntilDay/Year` when the mixed lot is actually fed. | **Positive:** `mix_tmr` alone leaves `herd.fedTMRUntilDay` absent and milk unchanged; feeding the lot sets the window and raises milk 10%. **Negative:** feeding the lot twice does not stack beyond the single 1.1 multiplier. |
+| **TMR-F04** | **Medium** | Cold-start failure is advisory only. `coldStartFailureRisk` / `COLD_START_UPSET_PCT` (0.25) feed `get_machinery_status.coldStartRiskPct`, a ≥25% alert and cold-exposure severity, but no handler or Night path rolls a failed start, and there is no recovery action (winter fuel/retry). | Add a seeded `machinery.coldstart` roll in `src/farmbench/engine/machinery-system.ts` (called from the Night or first-work path) using `coldStartFailureRisk(machine.winterDiesel === true, freezing)`; on failure stamp a persisted `coldStartBlockedDay` that blocks mixing and publish a recovery path (refuel winter diesel via `refuel`, then retry) with a notice naming `refuel`. | **Positive:** a summer-diesel wagon on a freezing night can fail a start (seeded) and `mix_tmr` refuses until winter diesel is added or the day turns. **Negative:** winter diesel or a laid-up wagon has zero failure risk. |
+| **TMR-F05** | **Medium** | `breakdownHazard`/`rollBreakdown` and `machineWorkRateFactor` never reach the mix path. Breakdowns roll only for work-order-bound machines in the Night pass (`machinery-system.ts:431-505`), and `mix_tmr` never calls `machineWorkRateFactor`, so a condition-45 wagon mixes at full effect and can never break down from mixing. | In `inputs.ts#mix_tmr`, scale `mixingHours` (or the output/settle) by `machineWorkRateFactor(selected.condition)` and roll `breakdownHazard(selected, mixingHours)` via `rollBreakdown` (seeded on the mix coordinate); on breakdown set `outOfService`/`readyTick` through `machineRepairQuote` as the scheduler path does. | **Positive:** a condition-50 wagon takes ~10–20% longer per batch; a forced low-condition mix can break the wagon and set `outOfService`. **Negative:** a condition-90 wagon runs at rate 1.0 and never breaks on a controlled seed. |
+| **TMR-F06** | **Medium** | `mix_tmr` bypasses all operator/crew/capacity gates: no operator id, no skill/specialty check, no crew hours consumed, no scheduler slot, no work order. | Either bind a lightweight operator/crew-hours charge inside `mix_tmr` (look up the bound or default hand, charge `mixingHours` through `recordOperatorHoursWorked`, fail with `NO_OPERATOR` when nobody is available) or route mixing through a work-order variant that the scheduler dispatches with the same gates. | **Positive:** mixing with all hands exhausted returns `NO_OPERATOR` and names `hire_worker`/`rest_worker`. **Negative:** a healthy owner/hand pays the crew hours once per batch. |
+| **TMR-F07** | **Medium** | Fuel accounting drift. `mix_tmr` posts `fuelConsumptionPosting` (debit `fuel`, credit `inventory`) without removing any diesel lot from `state.inventory`; the physical lot is untouched and no cash is debited at mix time. The ledger `inventory` account drifts down while lot NAV remains, and `assertStateInvariants` does not reconcile them. | Draw the burn from the machine's own tank as the work-order path does: refuel pays at refuel time (debit `fuel_expense`, credit `cash`/`inventory` when yard stock is drawn), and `mix_tmr` only reduces `fuelTankL` without a second journal entry; or, if a per-mix expense is intended, consume a matching diesel lot via the shared `consumeDiesel`/`fuelLotExitGate` helper before crediting `inventory`. | **Positive:** after a mix the machine `fuelTankL` drops by the burned litres and no extra `inventory` credit is posted. **Negative:** a contaminated/wrong-grade diesel lot is refused at refuel, not at burn. |
+| **TMR-F08** | **Medium** | `TMR_GRAIN_SPEC.productIds` includes `layer-ration` (`inputs.ts:102-110`), so a "grain" mix of `layer-ration` passes the mixer validation. `TMR_COMPONENTS` (`livestock-ration.ts:92`) requires `cattle-grain`, so feeding that mixed lot is scored incomplete (0.75 multiplier, health cut). | Either drop `layer-ration` from `TMR_GRAIN_SPEC.productIds`, or add `layer-ration` to the accepted TMR component set in `evaluateRation` only when it was mixed as the grain line (prefer removing it, since layer ration is not a dairy grain). | **Positive:** `mix_tmr` with a `layer-ration` grain lot is rejected at validation, or accepted and evaluates complete consistently. **Negative:** a `cattle-grain` mix still evaluates complete. |
+| **TMR-F09** | **Medium** | No catalog tank capacity for the wagon (`fuel_capacity_l: null`), so `catalogFuelStamp` stamps nothing and `TMR_DEFAULT_TANK_CAPACITY_L = 100` lives only in the mix handler; the status readout shows `fuelCapacityL: null` until a mix and never after. | Publish a `fuel_capacity_l` in `equipment.json` for `tmr_mixer` (feeds TMR-F01) and have `catalogFuelStamp` / `defaultFuelCapacityL` be the single source of the tank size. | **Positive:** after purchase, `get_machinery_status.fuelCapacityL` is non-null and equals the catalog value. **Negative:** changing the catalog value changes the tank without a handler edit. |
+| **TMR-F10** | **Low** | No published batch capacity: `totalKg` is unbounded and `TMR_MIX_KG_PER_HOUR = 2000` is provisional; nothing stops a 100,000 kg single mix. | Add a catalog `payload_tons` (or a published `TMR_MAX_BATCH_KG`) and reject an over-capacity mix with `VALIDATION_ERROR` and the cap in the response. | **Positive:** a batch above the cap is refused with the max kg. **Negative:** a batch at the cap succeeds and shows the fill. |
+| **TMR-F11** | **Low** | Missing/short component rejections in `mix_tmr` return `INSUFFICIENT_INVENTORY` with `missing`/`component` but no `enablingTool` and no available quantity, unlike the machine-selection refusal. | Add `enablingTool: 'order_input'`, `availableKg` and `requiredKg` to the `INSUFFICIENT_INVENTORY` payload. | **Positive:** short silage returns the shortfall and `order_input`. **Negative:** sufficient lots still `OK`. |
+| **TMR-F12** | **Low** | A laid-up wagon's `NO_CAPABLE_EQUIPMENT` names `get_machinery_status` (a read-only tool) instead of the real recovery tools. | Return `enablingTool: 'unlay_machine'` with `alternativeTool: 'draw_machine_from_layup'` in the `machineLaidUpForYear` branch. | **Positive:** laid-up refusal names `unlay_machine`; the agent can unlay and retry. **Negative:** a non-laid-up path is unchanged. |
+| **TMR-F13** | **Low** | `sell_machine`/auction refuses a leased machine with `enablingTool: 'terminate_lease'`, but that tool only terminates land leases (`leases.ts`); there is no early machine-lease return. | Point the hint at the actual lease-expiry path (e.g. `get_machinery_status` showing `leaseRemainingDays`) or add a dedicated early-return action; never reference the land `terminate_lease`. | **Positive:** leased sale refusal names a tool that can actually resolve the block. **Negative:** an owned machine sale is unchanged. |
+| **TMR-F14** | **Low** | Prompt/document drift on disposal economics: the live hammer is `appraisalResaleCents` (5%/yr age capped at 0.4, wear capped at 0.6, 0.25 haircut) capped at `navMark × 1.10`; the exported 4%/yr and 0.4-floor auction constants are documented unused. The 0.5 h attach/travel charge is not applied because the mixer never travels. | Update the prompt/audit brief to the live appraisal authority; keep the legacy constants only as named compatibility exports. | **Positive:** documentation matches `auctionRealisedGrossCents`/`appraisalResaleCents`. **Negative:** no code change is required. |
+| **TMR-F15** | **Low** | Named audit anchors are not exported: `runScheduledMaintenance`, `applyMachineLayUp`, `applyCalibrationConsequences`, `applyMachineOdometer` are module-private in `machinery-system.ts`, and `lay_up_machine` is a tool name for `layUpToolEntry`, not an exported symbol. | Either export the helper seams (so audit/regression harnesses can call them) or reference the exported tool entry and `createMachinerySystem` in the audit map. | **Positive:** the audit map resolves to real exports. **Negative:** no behavioural change. |
+| **TMR-F16** | **Low** | Lay-up year-boundary drift: `layUpThroughYearIndex = year + 1` keeps cold-exposure protection through the following year, but `machineLaidUpForYear` compares only `layUpYearIndex === yearIndex`, so `mix_tmr` admits the wagon on year+1 day 1 while it is still "laid up". | Make `machineLaidUpForYear` (or a new `machineLayUpActive`) use `layUpThroughYearIndex >= yearIndex`, matching `layUpProtectionActive`. | **Positive:** a year-0 lay-up blocks `mix_tmr` in early year 1 until `unlay_machine`. **Negative:** after `unlay_machine` the next mix succeeds. |
 
----
+## Notes
 
-## TMR-TANK-FUEL — High — Open
-
-**Claim.** `mix_tmr` draws diesel from `selected.fuelTankL ?? TMR_DEFAULT_TANK_CAPACITY_L` (100 L) and persists `fuelTankL` after each mix, but the `refuel` tool refuses the wagon: `refuelToolEntry` returns `POWER_UNIT_REQUIRED` whenever `machine.fuelCapacityL === undefined && catalogEntry.fuel_capacity_l === null`. The TMR mixer has `fuel_capacity_l: null`, `catalogFuelStamp` returns `{}`, and `mix_tmr` never stamps `fuelCapacityL` (it only conditionally copies an existing one). Both `source: 'yard'` and `source: 'pump'` hit the same guard. After ~19 mixes the usable tank reaches the 5 L floor and `FUEL_RESERVE_LOW` names `refuel` as the enabling tool — but that tool cannot refuel the wagon. The mix loop dead-ends with no recovery action.
-
-**Evidence.** source-verified: `tools/registry/inputs.ts` lines 978–992 (`tankBeforeL`, `FUEL_RESERVE_LOW`, `enablingTool: 'refuel'`), lines 1060–1070 (writes `fuelTankL`, copies `fuelCapacityL` only if present); `tools/registry/machinery-logistics.ts#refuelToolEntry` lines 879–899 (`POWER_UNIT_REQUIRED`); `tools/registry/machinery.ts#catalogFuelStamp` lines 153–173; `catalog/data/equipment.json#tmr_mixer` (`fuel_capacity_l: null`).
-
-**Fix.** `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` — allow a machine that carries an on-board `fuelTankL` (or a `specialist` with `fuel_l_per_hour > 0`) to be refuelled even without `fuelCapacityL`; choose capacity from `machine.fuelCapacityL ?? catalogFuelCapacity ?? defaultFuelCapacityL(kind)`. Complement in `src/farmbench/tools/registry/machinery.ts#catalogFuelStamp`: stamp a published `fuelCapacityL`/`fuelTankL` for a fuel-burning specialist so the wagon is not classified as a tractor-fed implement. Keep the `FUEL_RESERVE_LOW` code non-destructive and keep `enablingTool: 'refuel'`.
-
-**Regression scenarios.**
-- Positive: mix the wagon down to the 5 L reserve, call `refuel` with a positive integer `litres`, and confirm `fuelTankL > 5`, `fuelCapacityL` published, and a subsequent `mix_tmr` returns `OK` with a new ration lot and one fuel ledger posting.
-- Negative: a `refuel` on a genuinely tractor-only implement with no tank still returns `POWER_UNIT_REQUIRED`, posts no cash and changes no state; a mix at the reserve with no successful refuel returns `FUEL_RESERVE_LOW` and creates no ration lot, no wear and no fuel debit.
-
----
-
-## TMR-TANK-CATALOG — Medium — Open
-
-**Claim.** The `tmr_mixer` catalog row has `fuel_capacity_l: null`, so the mix handler falls back to the hard-coded 100 L `TMR_DEFAULT_TANK_CAPACITY_L` and the status tool cannot publish a published capacity. A catalog edit cannot tune the tank and the agent cannot read it from the machine record.
-
-**Evidence.** committed-artifact: `catalog/data/equipment.json#tmr_mixer` `fuel_capacity_l: null`; source-verified: `tools/registry/inputs.ts` line 127 (`TMR_DEFAULT_TANK_CAPACITY_L = 100`), line 978; `engine/machinery.ts#defaultFuelCapacityL` (100 L default for unknown kinds).
-
-**Fix.** `src/farmbench/catalog/data/equipment.json` (`tmr_mixer.fuel_capacity_l`) — publish a real capacity (e.g. 100 L) consistent with the intended virtual tank, so `catalogFuelStamp`, `get_machinery_status` and `mix_tmr` all read one number and `refuel` can size the fill.
-
-**Regression scenarios.**
-- Positive: the catalog states a positive `fuel_capacity_l`; acquisition stamps `fuelCapacityL`/`fuelTankL` equal to it; `refuel` fills without overflow and `get_machinery_status` shows the same capacity.
-- Negative: a missing or null catalog capacity never silently diverges between `mix_tmr` (100 L) and the status tool; the tool reports the missing authority rather than inventing a tank.
-
----
-
-## TMR-USED-NAV — Medium — Open
-
-**Claim.** A used wagon costs 1,800,000¢ but is minted with `fullConditionValueCents = equipment.purchase_price_cents` (the 3,500,000¢ new price) and `resaleValueCents = realisticResaleValueCents(...)`. With condition 58, 2,000 h (wear 0.40), 2 age-years (0.10) and the 0.25 haircut, NAV = 3,500,000 × 0.58 × 0.50 × 0.75 = **761,250¢** — about 58% below the price paid. The buyer takes a ~1.04M¢ NAV hole at acquisition.
-
-**Evidence.** source-verified arithmetic: `tools/registry/machinery.ts` lines 1162–1196 (`fullConditionBasisCents = used ? equipment.purchase_price_cents : costCents`, condition 58, 2,000 h); `engine/machinery.ts#realisticResaleValueCents`, `#resaleValueAtCondition`; `engine/transaction-friction.ts#appraisalResaleCents` (wear `h/5000` cap 0.6, aging `yr×0.05` cap 0.4, haircut); `USED_MACHINE_SALE_HAIRCUT_PCT = 0.25`.
-
-**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents` (or the used-mint branch in `tools/registry/machinery.ts#machineryToolEntries`): choose one authoritative used-unit basis — either stamp `fullConditionValueCents = costCents` (the 1,800,000¢ actually paid) for used units, or stop re-applying the depreciation+haircut on the acquisition mint so the asset opens at its paid-in value and depreciates only through subsequent wear/age. Keep new-unit value unchanged.
-
-**Regression scenarios.**
-- Positive: buying a used wagon mints NAV equal to (or within a disclosed, documented haircut of) the 1,800,000¢ paid, and an immediate `sell_machine` realizes exactly the published condition/hours quote once with no double haircut.
-- Negative: a used purchase followed by an immediate sale never realizes less than the published condition/hours basis, and the opening NAV delta equals (sale quote − price paid) exactly once with no unexplained ~1M¢ drop.
-
----
-
-## TMR-PAD-CONDITIONS — Medium — Open
-
-**Claim.** `mix_tmr` accepts `padWaterFraction`, `padTemperatureC`, `trafficOverride`, `silageFrozen` and `haySoaked` as caller arguments and uses them to apply mud/frozen/forced wear and fuel penalties and to refuse or force a mix. No persisted yard-pad or feed-condition state exists, so the agent can declare perfect conditions and avoid every penalty; `buildObservation.tmrMixing` reports only what the caller declared. The "worst yard conditions" are not simulated states.
-
-**Evidence.** source-verified: `tools/registry/inputs.ts` schema lines 633–643 and handler lines 889–946; `engine/machinery.ts#weatherWearMultiplier`, `#terrainFuelUplift`; `engine/observe.ts#buildObservation` lines 4027–4053.
-
-**Fix.** `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` (`mix_tmr` invoke): derive pad water fraction and temperature from `weatherForRunDay`/a persisted yard-pad seam (falling back to the current calendar freeze prior), and source silage-frozen/hay-soaked from persisted feed-lot stamps; treat caller-supplied values as request labels echoed in `ignoredArgs`, or accept them only as an explicit `trafficOverride`-style choice with the state truth still applied for settlement.
-
-**Regression scenarios.**
-- Positive: with a genuinely muddy/frozen pad in state, a `mix_tmr` call applies the 2.5/1.6/1.5 wear and fuel multipliers without the caller asserting them, and the observation shows the state-derived condition.
-- Negative: a caller label of dry/warm conditions cannot zero out a state-derived mud penalty; a forced job still records `trafficOverride: true` and the priced consequence on the ration lot.
-
----
-
-## TMR-SHORT-COMPONENT-HINT — Low — Open
-
-**Claim.** When a ration component is missing or its lot is short, `mix_tmr` returns `INSUFFICIENT_INVENTORY` with `missing[]` or `lotId`/`component` but no `enablingTool`, so the agent is not told which action supplies the missing feed.
-
-**Evidence.** source-verified: `tools/registry/inputs.ts` lines 676–685, 697–715.
-
-**Fix.** `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` (`mix_tmr` invoke): add `enablingTool` (e.g. `place_input_order`/`buy_product`) and the missing `productId` to the `INSUFFICIENT_INVENTORY` data, consistent with other machinery rejections.
-
-**Regression scenarios.**
-- Positive: a mix with no mineral-mix lot returns `INSUFFICIENT_INVENTORY` with `missing: ['mineral-mix']` and `enablingTool` naming the feed-order tool; calling that tool and retrying succeeds.
-- Negative: the rejected mix creates no ration lot, posts no fuel/wear ledger line and leaves inventory and herd state unchanged.
-
----
-
-Back to the [README index](README.md).
+- A runtime dispatcher probe (fixed seed, recorded ruleset/opening/horizon) was **not** run; these findings are source-verified only and should be confirmed by a probe after fixing.
+- Prior report contents were replaced; this pass re-derives every finding from the current tree.

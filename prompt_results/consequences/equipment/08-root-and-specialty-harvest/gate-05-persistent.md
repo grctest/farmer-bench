@@ -1,49 +1,32 @@
-# Gate 5 - Persistent
+# Gate 5 — Persistent
 
-Scope: wear, repair debt, lot grade/contamination, holding clocks, cooler and
-failure state, and buyer standing must survive documented boundaries - above
-all day 365 / year rollover.
+Evidence class: `source-verified`.
 
-## What persists (source-verified)
+## What survives ticks, phases and crop years
 
-| State | Persistence | Boundary behaviour |
+| State | Persistence proof | Source symbol |
 |---|---|---|
-| Machine condition, engine hours, resale, `attachmentId`, `headerId`, `spill`, `lastFireEventId`, `lastRepairKey` | `state.machinery.machines` | No year reset. Repair debt and wear carry into the next crop year. |
-| `layUpYearIndex` / `laidUp` | machine record | **Documented exception:** `machineLaidUpForYear` compares the current year, so a lay-up expires at year rollover by design (`machinery.ts:733-738`). |
-| `coldExposureCount` | machine record | Documented annual cap: the counter restarts each year (`machinery-system.ts:2639-2642`). |
-| Lot quantity, grade, `storageQuality.storageLossPct`, `clampCondition`, `cellarRotPct`, sugar/tare, flower snapshot, `lastFlowerDecayOrdinal` | `state.inventory` | Absolute day ordinals (`storedYearIndex*365+storedDay`), so decay continues across the boundary (`crop-quality.ts:1269-1374`). |
-| Holding-window clock | lot `storedYearIndex`/`storedDay` | Absolute; `rootHoldingWindowStatus` reads it across years (`crop-quality.ts:385-416`). |
-| Cooler structure, capacity, condition, setpoints | `state.structures` | No year reset; cooler failure persists until repaired. |
-| Cull history | `storageLossPct` and grade ladder | Monotone: `protectClampLot` may raise storability but never lowers `storageLossPct` (`crop-quality.ts:2550-2560`). |
-| Florist demand settlements | `extendedSystems.flowerDemand.settlements` keyed `${yearIndex}:${cropId}:${day}` | Keyed by year, so a new year gets new headroom while old records remain. |
-| Flower cut counter | stand `flowerCutting` | **Documented exception:** `flowerCutCycleForYear` resets `cutsThisYear` at the year boundary (`phenology.ts:381-393`). Lots, cooler state and cull history remain. |
-| Buyer/reputation standing | `reputation.counterparties` | No year reset. |
-| Harvest summaries | `harvestSummaries` | Four-year retention (`harvest-summary.ts`). |
+| Specialist machine condition | `withRecomputedResale` writes `condition` + `resaleValueCents`; `applyMachineWear` increments `engineHours`, `mudWorkHours`; repaired only through `repairMachine`/`completeRepairJob` | `machinery.ts:252,493`; `machinery-system.ts` |
+| Repair debt (parts/labour) | `machineRepairQuote` posts `partsCents`/`labourCents` to `repairs`/`cash` or `inventory`; `workshopJobId` and `repairResumeWorkOrderIds` persisted | `machinery.ts:1130+`; `registry/machinery-repair.ts` |
+| Fire / spill history | `lastFireEventId`, `coldExposureCount`, `lastColdExposureYearIndex/Day`, `spill.onsetTick` and once-keys; completed fire event retained | `machinery-system.ts:1764,2097`; `emergency-response.ts#settleMachineFireCleanup` |
+| Root lot grade / quality | `grade`, `storageQuality.storageLossPct`, `cellarRotPct`, `clampCondition`, `clampHoldDays`, `sugarContentPct`, `tarePct`, `storedYearIndex/Day`; `advanceStoredCropQuality` never restores | `crop-quality.ts:1319` |
+| Root holding clocks | absolute ordinal arithmetic `(year-storedYear)*365 + day`; survives day 365→day 1 (`rootHoldingWindowStatus`, `potatoCellarRotSharePct`) | `crop-quality.ts:407,1292` |
+| Root frost protection | `clampCondition: 'protected'` only via paid `manage_storage action=protect_clamp`; caller `frostProtection:true` is echoed as `ignoredArgs` | `storage.ts` (`store_root_crop`), `observe.ts` (`rootLotQuality.frostProtected`) |
+| Cooler state/condition | `StructureState.condition` + `infrastructureAsset.failed`; `flowerCoolingGate` reads them; `flowerCoolerSpoilageFactor` on failure | `infrastructure-assets.ts:464,1374` |
+| Flower lot quality | `flowerQuality` snapshot (grade, vase life, damage, turgor), `lastFlowerDecayOrdinal`; decay monotonic | `crop-quality.ts` 1330–1425; `flower-quality.ts:276` |
+| Flower cut counter | `flowerCutting.cutsThisYear` persisted on stand; `flowerCutCycleForYear` resets to 0 when `yearIndex > cycleStartYearIndex` (not a silent regrade, only next-year cycle reset) | `flower-contract.ts:187`; `phenology.ts:381` |
+| Florist demand/settlement | `extendedSystems.flowerDemand.settlements` keyed `year:day:crop`; retained across year | `flower-enterprise.ts` |
+| Cull history | `flowerDemand.settlements[].culledBunches`, `flowerDemandRolloverSnapshot`; disposal posts to loss ledger | `flower-enterprise.ts:760` |
+| Receivables/obligations | unaffected by these chains; `assertStateInvariants` runs at every validated tick and persisted read | `state/invariants.ts:256` |
 
-## Year-boundary assertions
+## Year boundary (day 365 → year 1)
 
-- After rollover a stored root lot still carries `storedYearIndex/storedDay`
-  from the prior year, so `elapsedDays` grows rather than resetting
-  (`crop-quality.ts:399-402`).
-- A protected clamp stays `protected`; an unprotected clamp keeps decaying with
-  whatever condition it carried.
-- A failed cooler's structure condition persists; `flowerLotHoldingFailed`
-  remains true until repaired (`infrastructure-assets.ts:554-576`).
-- Machine wear is never zeroed at year boundary; only lay-up eligibility and
-  cold-exposure counts are year-scoped and both are published.
-- Prior-year demand settlements are retained and filtered by year, so they
-  cannot be double-counted in the new year (`flower-enterprise.ts:454-460`).
+- `clockAtTick` / `advancePhase` roll `yearIndex` and reset `day` to 1; all time comparisons in these chains use absolute ordinals (`dayOrdinal`, `absoluteRunDay`, `yearIndex*365 + day`), so no reset occurs.
+- `flowerCutCycleForYear` intentionally resets `cutsThisYear` to 0 when the cycle starts a new year; the persisted `cycleStartYearIndex` prevents double reset. This is a cycle counter reset, not a grade reset.
+- `laidUp` persists with `layUpYearIndex`; `machineLaidUpForYear` only blocks the matching year.
+- `coldExposureCount` is `yearIndex`-scoped; hydration at the start of a new year shows the counter reset only via the year check (`lastColdExposureYearIndex`).
+- No helper in this scope clears `storageQuality`, `flowerQuality`, or `condition` at year boundary.
 
-## Findings on this gate
+## Verdict
 
-- **F-08-07 (Low):** `flowerDemandRolloverSnapshot`
-  (`flower-enterprise.ts:765`) is documented as the replay-stable rollover
-  snapshot but has no caller anywhere in `src/farmbench`. Year-boundary
-  assertions for demand keys therefore rest on the raw settlement records, not
-  on this helper.
-
-## Gate verdict
-
-**Passes.** Every required state family persists across the year boundary, with
-two published year-scoped exceptions (lay-up and cold-exposure count) and one
-published counter reset (flower cuts). No silent regrade or reset was found.
+**Functional.** All scoped consequences persist across ticks/phases/years without silent reset; the only intentional reset is the florist demand cycle counter. Runtime replay was not probed; this is source-derived on absolute-ordinal code.

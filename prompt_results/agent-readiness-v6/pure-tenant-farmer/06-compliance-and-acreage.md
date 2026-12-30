@@ -1,115 +1,66 @@
-# Stage 6 — Compliance and acreage
+# 06 · Compliance and acreage
 
-**Persona:** pure tenant farmer (lease-only, zero owned acres).
-**Evidence parameters:** seed `1` (declared, not executed), ruleset `realism_v1`,
-opening `standard`, horizon 365 days / 1,460 ticks.
-**Evidence classes used:** source-verified; no runtime probe.
+**Run context:** seed `--seed 1` (not executed) · ruleset `realism_v1` ·
+opening `standard` · horizon 365 (year 0, day 1–365).
 
-## Scope
+## Goal
 
-File the per-crop acreage report from a lease-only farm, elect ARC/PLC, close the
-programme documents, read the FSA payment, and keep conservation-program
-eligibility (`enroll_crp`) working for a tenant.
+`file_acreage_report`, `apply_grant`, `close_program_documents`,
+`get_fsa_payment`: verify crop-year/crop/filed-acre keys, deadlines, spot checks
+against planted history, stacking, and payment settlement for a lease-only farm.
 
-## Tool surface
+## Findings summary
 
-| Tool | Domain | Phase | Registration | Engine path |
-| --- | --- | --- | --- | --- |
-| `file_acreage_report` | finance | M/A/E | `financeToolEntries` 36.11 | `acreageReportKey`, `complianceFiledKey` |
-| `apply_grant` | programs | M/A/E | `programsToolEntries` 24 | `fsaProgramYearIndexFor`, `postFsaArcPlc`, disaster evaluation |
-| `close_program_documents` | finance | M/A/E | `programsToolEntries` 27.4 | `programDocumentClosure`, `programDocsClosedKey` |
-| `get_fsa_payment` | finance | `*` | `financeToolEntries` 37 | `fsaPaymentReadout`, `acreageSpotCheck` |
-| `get_programs` | observe | `*` | `observeToolEntries` | `fsaPaymentReadout`, filed acreage |
-| `enroll_crp` | leases | M/A/E | `leasesToolEntries` 30 | `programStackingConflict`, conservation restriction |
-| `unenroll_crp` | leases | M/A/E | `leasesToolEntries` 31 | removes `crp:<parcelId>` |
+- `file_acreage_report` (finance, M/A/E) accepts a leased-only farm (handler
+  description says so; no ownership check). It derives
+  `eligibleAcres = farmAcreageForAid(state)` and files a keyed
+  `acreage_report:<year>:<crop>:<acres>:<filedDay>` plus
+  `fsa_acreage_day:<year>:<crop>:<day>` and the compliance marker. Deadline is
+  `FSA_ACREAGE_REPORT_DEADLINE_DAY = 137`; late filing returns `DEADLINE_PASSED`.
+- `farmAcreageForAid` sums `field.acres + field.pastureAcres` for every field
+  (`disaster-aid.ts:158`). A grazing field created by `lease_pasture` sets
+  `pastureAcres === acres`, so eligibility double-counts (PTF-07) and allows an
+  over-filed report up to the inflated cap.
+- `apply_grant` `program_id: 'arc_plc'` records `arc_plc:<ARC|PLC>:<crop>`
+  with `fsaElectionDayFor`/`fsaElectionDeadlineFor`; signup window and base-acre
+  gates are enforced. `apply_grant` without answers reports the ARC/PLC
+  eligibility reasons and spot-check state for `get_fsa_payment`.
+- `acreageSpotCheck` compares filed vs planted evidence
+  (`fsaPlantedAcresForCrop`: standing crop → field history → base acres).
+  `postFsaArcPlc` runs on `FSA_PAYMENT_DAY = 215` (Night sweeps), once per crop
+  year, and withholds payment with a specific notice if ineligible/spot-check
+  fails. `PAYABLE_SCHEDULED_KINDS` includes crop-share settlements so they also
+  reach the wall (F20-01).
+- `close_program_documents` resolves the transitive document closure and
+  requires a current-year acreage report for `fsa`/`arc_plc` markers.
 
-## Trace
+## Evidence matrix
 
-| Gate | Evidence | Class | Result |
-| --- | --- | --- | --- |
-| Exposed | unique names; acreage tool has its own fallback key set | source-verified | Pass except PTF-14/15 |
-| Reachable | no owned-land gate on `file_acreage_report`; opening `programs.baseAcres` exist; acreage deadline day 137 | source-verified | Pass |
-| Executed | filing appends `acreage_report:<year>:<crop>:<acres>:<day>` plus `fsa_acreage_day:` and `compliance_filed:` markers; re-filing same year/acreage is idempotent and keeps the earliest day | source-verified | Pass |
-| Effective | `fsaPlantedAcresForCrop` walks `state.fields` (leased fields included) and prefers standing → field history → base acres; `acreageSpotCheck` compares filed vs planted with a 5% tolerance | source-verified | Pass |
-| Observable | `get_fsa_payment` publishes `plantedAcres`, `plantedSource`, `filedAcres`, `verification`, `receivableValuation`; `get_programs` reads the same authorities | source-verified | Pass |
-| Settled/durable | ARC/PLC payment is once-guarded by `fsa_paid:<year>:<crop>` and the ledger once key; the spot check posts nothing and keeps one notice per crop-year | source-verified | Pass |
-| Repeatable | prior-year reports are year-scoped and cannot satisfy the next year | source-verified | Pass |
+| Stage action | Public tool / action & schema | Registration & availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| File acreage report | `file_acreage_report` (`finance`, M/A/E; `crop`/`cropId`, `filedAcres`/`acres`, optional `year`) | `finance.ts:2020`; no ownership gate | `finance.ts:2022` | validates current-year, `filedAcres <= farmAcreageForAid`; writes key + day marker + compliance marker | None; read by `postFsaArcPlc` at day 215 | `programsState.applications`; `assertProgramsState` | `get_fsa_payment` returns eligibility/spot-check; `get_run_config` not involved | none | `file_acreage_report`, `acreageReportKey` (`programs.ts:963`), `acreageReportDayFor`, `farmAcreageForAid` (`disaster-aid.ts:158`) | source-verified |
+| ARC/PLC election | `apply_grant` (`programs`, M/A/E; `program_id:'arc_plc'`, `answers:{election,crop,filedAcres?}`) | `programs.ts:505`; no gate | `programs.ts:525` | validates election/crop/deadline; stores `arc_plc:<E>:<crop>` + `fsa_election_day:<year>:<crop>:<day>`; optional acreage filing | `postFsaArcPlc` at day 215 | `programsState.applications` | `get_fsa_payment` ARC/PLC readout | none | `apply_grant`, `fsaEligibilityForState` (`programs.ts:1051`), `fsaElectionDayFor` (`programs.ts:146`) | source-verified |
+| Close program documents | `close_program_documents` (`finance`, M/A/E; `programId` or `requiredDocuments`, `documents`) | `programs.ts:1836`; no gate | `programs.ts:1838` | computes closure status; requires current-year acreage report; writes closure marker | none | `programsState.applications` closure markers | returns `MISSING_DOCUMENT` when incomplete | none | `close_program_documents`, `programDocumentClosureStatus` | source-verified |
+| Estimate FSA payment | `get_fsa_payment` (`finance`, `*`; `programId:arc_plc`, `crop`, optional `spotCheck`) | `finance.ts:1914`; no gate | `finance.ts:1918` | read-only `fsaPaymentReadout` | none | reads applications/filed acres/planted evidence | returns `eligible`, reasons, `acreageSpotCheck`, `paymentCents` | receivable valuation | `get_fsa_payment`, `fsaPaymentReadout`, `acreageSpotCheck` (`programs.ts:1748`) | source-verified |
+| FSA payment settlement | n/a (Night) | `FSA_PAYMENT_DAY = 215` | n/a | `postFsaArcPlc` checks eligibility + spot check + one per crop-year key | Night sweeps (`settlementSweepsNight`/finance order) | `FSA_PAID_PREFIX` marker; `FSA_PAYMENT` notice | `FSA_ALREADY_PAID`, `ACREAGE_REPORT_LATE`, `FSA_PAYMENT_WITHHELD` notices | receivable → cash by day-215 settlement | `postFsaArcPlc` (`programs.ts:1515`) | source-verified |
 
-## Tenant-relevant behaviour
+## Gates
 
-- **Acreage filing is not ownership-gated.** The handler checks only crop,
-  positive filed acres, current year and the day-137 deadline. The description
-  explicitly says "including from a lease-only farm", and no `tenure` check
-  exists in the handler.
-- **Planted evidence includes leased fields.** `fsaPlantedAcresForCrop`
-  iterates `state.fields`, which contains leased fields; it does not consult
-  `land.parcels`.
-- **Spot checks are state-backed.** `acreageSpotCheck` rejects over-filing and
-  under-filing beyond 5% (or any filing when nothing was planted), and
-  `fsaPaymentReadout` withholds an ARC payment when the benchmark fails state
-  validation. A caller cannot self-attest acreage.
-- **ARC/PLC election** is per crop and per programme year; the election day is
-  recorded and the signup window is enforced after the legacy day-30 deadline.
-- **Day-215 FSA settlement** rechecks eligibility before posting.
+- **Exposed:** pass — all four tools registered with correct phase and
+  provider-visible schema.
+- **Reachable:** pass — leased-only fields are accepted; deadlines/signup
+  window enforced.
+- **Executed:** pass — handlers mutate `programsState.applications`;
+  Night settlement runs.
+- **Effective:** ⚠️ — spot check is against state-derived planted evidence;
+  but `farmAcreageForAid` double-counts `pastureAcres` on grazing fields
+  (PTF-07), inflating the filing cap.
+- **Observable/recoverable:** pass — reasons and spot-check output returned.
+- **Settled/durable:** pass — once-per-crop-year payment key; ledger postings.
+- **Repeatable:** pass — next year's key differs by `yearIndex`.
 
-## PTF-14 (High) — a tenant cannot enroll its leased parcel in CRP
+## Status
 
-`enroll_crp` requires, for a leased parcel, a signed active lease id:
-`src/farmbench/tools/registry/leases.ts#leasesToolEntries` reads
-`leaseId`/`lease_id` and searches `state.leases.agreements` for it. The exported
-schema for `enroll_crp` carries `parcelId` but not `leaseId` (absent from
-`raw.tools.enroll_crp`, from `COMMON_TOOL_ARG_KEYS`, and from
-`REQUIRED_TOOL_ARGS`). `leaseId` is in the broad validation key set, so a guessed
-argument would be accepted at dispatch, but a schema-driven agent cannot express
-it. Because the pure tenant's only land is leased, the CRP path is effectively
-dead for the persona. When it does run, `crpRentalNight` pays the full calibrated
-rental to the tenant with no linkage to rent paid, which compounds PTF-01.
-
-## PTF-15 (Medium) — `close_program_documents` cannot express filed documents
-
-The handler reads `documents` (array), `requiredDocuments` and `references`.
-All three are accepted by the broad dispatch key set (the validation vocabulary
-is shared across tools), but none appears in the exported provider schema for
-`close_program_documents` (no per-tool fallback entry, and `COMMON_TOOL_ARG_KEYS`
-does not include them). The tool can only be called with a `programId` and a
-`doc`/`documentId`, so the documented "with the documents you filed" path is not
-expressible by a schema-driven agent. Closing a known programme still works when
-the required documents were already persisted by other paths.
-
-## Cross-check against the conservation field gate
-
-`enroll_crp` writes a `CRP_COVER` conservation restriction on the lease. The
-agronomy pass (`src/farmbench/engine/agronomy.ts#createAgronomySystem`) then
-stops crop development on restricted fields, and `crpRentalNight` withholds the
-rental and applies a clawback/fine if a cash crop stand exists. The restriction
-is enforced; the problem is reaching enrollment and the rent/possession
-accounting around it.
-
-## Trace contract
-
-| Required field | Result | Class |
-| --- | --- | --- |
-| Public tool/action and exact schema | `file_acreage_report` (generated), `apply_grant` (declared + extras), `close_program_documents` (generated; payload keys absent), `get_fsa_payment` (generated), `enroll_crp` (generated; `leaseId` absent), `get_programs` | source-verified |
-| Registration and availability predicate | `financeToolEntries` 36.11/37, `programsToolEntries` 24/27.4, `leasesToolEntries` 30/31, `observeToolEntries`; phase M/A/E or `*`; no state prerequisite | source-verified |
-| Handler | the respective registry entries; `fsaPaymentReadout` | source-verified |
-| Engine mutation | `acreageReportKey`, `complianceFiledKey`, `fsaProgramYearIndexFor`, `postFsaArcPlc`, `programDocumentClosure`, `programStackingConflict` | source-verified |
-| Scheduler/Night caller | `settlementSweepsNight` FSA pass; `crpRentalNight`; `postFsaArcPlc` on the day-215 sweep | source-verified |
-| Persisted state and invariants | `programsState.applications`/`funds`, `scheduled`, `leases.agreements` (CRP restriction) | source-verified |
-| Observation/alert | `get_fsa_payment` (`plantedAcres`, `verification`, `receivableValuation`), `get_programs`, programme deadlines | source-verified |
-| Ledger/NAV | `gov_payments`/`receivables`/`cash`; no caller price | source-verified |
-| Exact source symbol | `src/farmbench/engine/programs.ts#acreageReportKey`, `#acreageSpotCheck`, `src/farmbench/tools/registry/finance.ts#financeToolEntries` | source-verified |
-
-## Stage verdict
-
-**Partially functional.** Direct acreage filing, ARC/PLC election, FSA readout
-and spot checks work for a lease-only farm. CRP enrollment on leased land and the
-programme-document filing path are not expressible through the exported tool
-schemas.
-
-## Proposed regression scenarios (summary)
-
-- Positive: a tenant files `corn: 40` before day 137, reads `plantedAcres: 40` after planting, and receives the Day-215 ARC payment once.
-- Negative: a filed 80 acres against 40 planted acres fails the spot check and posts nothing.
-- Positive: a leased `program_eligible` parcel enrolls in CRP by passing `leaseId`.
-- Negative: a repeating CRP payment cannot post twice in one year, and a cash-cropped CRP parcel is withheld and unenrolled.
-- Positive: `close_program_documents` accepts the filed document list and records the closure marker.
+- Evidence class: `source-verified`.
+- Outcome: functional for a cash-rent tenant; grazing-acre cap defect
+  (PTF-07); runtime not re-probed.

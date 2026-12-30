@@ -1,41 +1,59 @@
-# Stage 3 — Work enabled and compatibility
+# 03 — Work enabled and compatibility
 
-**Stage verdict: Fully functional**
-**Evidence class: source-verified** (static). No runtime probe was performed; no dispatcher success is claimed.
-
-## Scenario / provenance
-Seed / ruleset / opening scenario / horizon: **none used** (source-only). Nominal persona uses the opening `utility_tractor_75` (75 hp) plus an owned/leased roller bound with `configure_machine` and an `order_operation_work_order`/`roll` work order with a skilled operator.
-
-## Requirement
-`roll` is a real work-order operation; `checkMachineConfigure` admits a 75 hp tractor + roller, rejects unmatched/missing power; 0.5 h attach and 8 kph travel accrue; operator skill/crew bound or queued with activation path; 6.1 m width sets capacity; no rolling while leased out/laid up/grounded/committed elsewhere.
+**Verdict: Fully functional (source-verified)**
 
 ## Evidence matrix
 
-| Gate | Verdict | Source symbol | Evidence |
-|---|---|---|---|
-| `roll` work-order op | Pass | `equipment.ts#EQUIPMENT_OPERATIONS` includes `roll`; `machine-capability.ts:565-589` | Mounted-op rule explicitly lists `order.operation === 'roll'`; a bare tractor is refused with `IMPLEMENT_INCOMPATIBLE` / `enablingTool: 'configure_machine'`. |
-| Power gate | Pass | `checkMachineConfigure` (`machinery.ts:849-980`), `configureMachineToolEntry` (machinery-configure.ts:345-386) | `powerHp 75 >= requiredPowerHp 75` passes; `powerHp === null` or `<75` → `IMPLEMENT_INCOMPATIBLE` "implement needs 75 hp". Capability check requires `implementCapabilities.includes('roll')`. |
-| Attach 0.5 h / travel 8 kph | Pass | `ATTACH_SWITCH_HOURS=0.5` (machinery.ts:778), `SWITCH_TRAVEL_KMH=8` (783), `checkMachineConfigure` switchKm (959-974), configure handler (746-760,848) | `switchHours = 0.5 × attachChanged`; `switchKm = switchHours × travelSpeedKphFor(catalog)` with explicit 8 kph fallback; charged to bound active order and worker hours. |
-| Operator / crew gate | Pass | `scheduler/index.ts:323` `FIELD_WORK_MIN_SKILL=0.5`, `labour-ramp.ts#FIELD_WORK_MIN_SKILL` | `if (worker.skill < 0.5) return false`; unqualified hands queue rather than dispatch; specialty/daily-shift caps also apply. |
-| Queue activation path | Pass | `registry-work-orders.ts:2683,2701,2756,2778` | Queued orders carry `enablingTool: 'activate_work_order'` / `configure_machine`; `activateOperationWorkOrder` is the real handler; capacity failures stay queued for auto-rebind. |
-| 6.1 m real capacity | Pass | `registry-work-orders.ts:616-707` | Implement row resolved from bound equipment id; `working_width_m 6.1` overrides caller `implementWidthM` (echoed as ignored); area rate derived from catalog row. Caller cannot inflate capacity. |
-| No roll while laid up / grounded / leased-out / undelivered / committed | Pass | `machine-capability.ts:112-251,611-699` | Refusals: `MACHINE_LAID_UP` (`unlay_machine`), `MACHINE_OUT_OF_SERVICE` grounded (`repair_machine`), `MACHINE_NOT_DELIVERED` lease_expired (`buy_machine`), undelivered, `DUE_SERVICE`, attachment out-of-service/expired; truck double-booking analog for committed units. |
+| # | Check | Source symbol | Evidence class | Result |
+|---|---|---|---|---|
+| 1 | `roll` accepted as an operation | `createOperationWorkOrder` → `WORK_ORDER_OPERATIONS` | source-verified | PASS — `start_work_order` accepts `operation: 'roll'` (the schema carries `operation`) |
+| 2 | Roller must be attached; bare tractor refused | `machineCapabilityVerdict` mounted-operation branch; `resolveMachineBinding` `tractorImplement` branch | source-verified | PASS — `IMPLEMENT_INCOMPATIBLE` with `enablingTool: 'configure_machine'` |
+| 3 | HP compatibility enforced | `checkMachineConfigure` (power gate) called from `resolveMachineBinding` | source-verified | PASS — requires `powerHp >= requiredPowerHp` (75); `utility_tractor_75` has 75 hp; a small tractor is refused |
+| 4 | Missing / unknown power unit refused | `activate_work_order` preflight (`UNKNOWN_ID`, `VALIDATION_ERROR` field `machineId`, `NO_OPERATOR`) | source-verified | PASS |
+| 5 | Attach switch hours / travel speed | `checkMachineConfigure` → `ATTACH_SWITCH_HOURS = 0.5`, `SWITCH_TRAVEL_KMH = 8`, `travelSpeedKphFor` | source-verified | PASS — `switchHours`/`switchKm` are returned and stamped on the order (`switchHoursPending`); the field-edge switch is charged before field hours |
+| 6 | Operator qualified and crew-hours bound | `activateOperationWorkOrder`, `operatorQualifiedForOperation` (`scheduler/index.ts`) | source-verified | PASS — missing/unavailable operator refused (`NO_OPERATOR`/`OPERATOR_EXHAUSTED`); owner hours counted against the capacity budget |
+| 7 | 6.1 m width sets field capacity | `resolveOperationPlan` (`registry-work-orders.ts`) reading `working_width_m: 6.1` from the implement row; `planOperation` (`engine/physics.ts`) | source-verified | PASS — with no `acres_per_hour` published, the plan falls back to width × speed (published work speed 6 kph, 0.8 efficiency); the 6.1 m width drives `areaRateAcH` |
+| 8 | Laid-up roller cannot be bound | `machineCapabilityVerdict` (`MACHINE_LAID_UP`, `enablingTool: 'unlay_machine'`), `resolveMachineBinding` attachment laidUp | source-verified | PASS |
+| 9 | Grounded roller cannot be bound | `machineCapabilityVerdict` (`MACHINE_OUT_OF_SERVICE`, reason `grounded_until_serviced`) | source-verified | PASS |
+| 10 | Roll committed to another field is not double-run | scheduler dispatch `claimedMachineIds` (`scheduler/index.ts`) | source-verified | PASS — a second active order bound to the same unit is queued (`phase_capacity`) on the next dispatch, not progressed |
+| 11 | Late post-sowing roll refused at activation | `activateOperationWorkOrder` `roll` branch (`ROLL_WINDOW_CLOSED`, `windowDays: 5`, `enablingTool: 'manage_work_windows'`) | source-verified | PASS |
+| 12 | Trafficability gate on booking | `workWindowGateForOrder(state, operation, isTrafficable(field.soil) \|\| trafficOverride)` | source-verified | PASS — refuses untrafficable ground unless `trafficOverride` is set |
 
-## Complete trace
-- **Public tool/action + schema:** `configure_machine` (machinery-configure.ts:145) admits `attachmentId`, `machineId`, `operation`, `headerId`, options; `order_operation_work_order` / `createOperationWorkOrder` (registry-work-orders.ts:822) for `roll`; `activate_work_order` for queued orders.
-- **Registration / availability predicate:** `configureMachineToolEntry` in `TOOL_REGISTRY`; phase M/A/E; capacity binding through `resolveFleetBinding` requires an owned, delivered, non-grounded, non-laid-up fleet record.
-- **Handler:** `configure_machine` delegates to `checkMachineConfigure`, stamps `attachmentId` on the power unit, and charges switch hours/km to a bound active order.
-- **Engine mutation:** machine `attachmentId`/`configure`, work-order `switchHoursPending`, worker `hoursWorked`.
-- **Scheduler/Night caller:** `machineCapabilityVerdict` at activation/auto-dispatch; scheduler advances active orders each tick; machinery-system pauses on breakdown/dry/frozen/grounded.
-- **Persisted state / invariants:** `state.machinery.machines[].attachmentId`, `state.workOrders[]`, `state.labour.workers[].hoursWorked`; dispatcher asserts invariants post-invoke.
-- **Observation / alert:** refusals are specific codes with `enablingTool`; `get_machinery_status` exposes `grounded`, `delivered`, `readyTick`, `hoursUntilService`.
-- **Ledger / NAV settlement:** not in this stage (attach hours are time, not cash).
-- **Exact source symbols:** `engine/machinery.ts#checkMachineConfigure`, `#ATTACH_SWITCH_HOURS`, `#SWITCH_TRAVEL_KMH`, `#travelSpeedKphFor`; `tools/registry/machinery-configure.ts#configureMachineToolEntry`; `engine/scheduler/machine-capability.ts#machineCapabilityVerdict`; `tools/registry-work-orders.ts#createOperationWorkOrder`; `engine/scheduler/index.ts` operator gate; `engine/labour-ramp.ts#FIELD_WORK_MIN_SKILL`.
+## Trace
 
-## Resolved since prior audit
-No open prior finding maps here. The power-gate and work-order binding were already source-wired in the historical report and remain so in current source.
+- **Public tools / actions / schemas.**
+  - `start_work_order` (domain `scheduler`, order 10, phase `M/A/E`, `schemaWithExtraArgs`) creates a
+    proposed `roll` work order.
+  - `activate_work_order` (order 12, phase `M/A/E`) binds a machine + operator, computes the
+    capability verdict and calls `activateWorkOrder`.
+  - `configure_machine` (order 47.5, phase `M/A/E`) persists an attachment binding.
+- **Registration and availability predicate.** `schedulerToolEntries` in `TOOL_REGISTRY`;
+  `toolsForPhase('morning'|'afternoon'|'evening')`; no `available`/`prerequisite` predicate.
+- **Handlers.** `createOperationWorkOrder` (`src/farmbench/tools/registry-work-orders.ts`),
+  `activateOperationWorkOrder` (`src/farmbench/tools/registry-work-order-activation.ts`),
+  `configureMachineToolEntry` (`src/farmbench/tools/registry/machinery-configure.ts`).
+- **Engine mutation.** `createWorkOrder` appends to `state.workOrders`; activation stamps
+  `machineId`, `operatorId`, `configuredAttachmentId`, `switchHoursPending` and sets status
+  `active`/`queued`.
+- **Scheduler / Night caller.** `createSchedulerSystem` → `runScheduler` dispatches; `advanceWorkOrder`
+  makes progress; `zone-commit.ts` commits zoned operations.
+- **Persisted state and invariants.** `state.workOrders[]` (`status`, `machineId`, `operatorId`,
+  `configuredAttachmentId`, `areaRateAcH`, `switchHoursPending`); `assertStateInvariants` validates
+  work-order references.
+- **Observation / alert.** `activate_work_order` returns the activation view (`workOrderId`,
+  `workOrderStatus`, `enablingTool`); the work-order queue is visible through `get_action_capacity`.
+- **Ledger / NAV settlement.** No direct ledger post on booking; fuel/wear post at the tick that
+  progresses the order (see 06/07).
+- **Exact source symbols.** `src/farmbench/engine/machinery.ts#checkMachineConfigure`,
+  `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`,
+  `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`,
+  `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`,
+  `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder`,
+  `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem`.
+- **Evidence class:** `source-verified`; `tests/unit/entity-readiness/equipment-roller.test.ts`
+  (R-03/R-12) covers the attached 75 hp binding, bare-tractor refusal and window refusal
+  (`committed-artifact`).
 
-## Findings
-None at this stage.
+## Findings raised
 
-Back to the [pack index](README.md).
+None.

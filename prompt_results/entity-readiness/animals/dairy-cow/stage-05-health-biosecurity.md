@@ -1,35 +1,49 @@
-# Stage 5 - Health and biosecurity
+# Stage 5 — Health and biosecurity
 
-**Verdict: partial.** No runtime probe; the HPAI hold is source-verified but not executed.
+## Scope
 
-## Evidence matrix
-
-| Requirement | Expected | Actual source | Class | Verdict |
-|---|---|---|---|---|
-| Mastitis hazard | 0.004/day 2x, 0.008/day 3x | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`: `(milkings === 3 ? 0.008 : 0.004) * beddingPressureMultiplier` on a seeded `livestock` stream draw, per Night | source-verified | met |
-| Bedding pressure | bounded multiplier | `dairy-operations.ts#mastitisRiskFromBedding`: 1 until 7 stale days, saturating at 14, cap 2, lactating cows only | source-verified | met |
-| Missed milkings raise mastitis/SCC | yes | `#mastitisRiskFromMissedMilking` (cap 3 sessions, case + SCC uplift cap 600k); applied before components derive | source-verified | met |
-| SCC drives price | yes | `milkSettlementMultiplier` -> `sccPriceAdjustmentCentsPerCwt` (calibrated +40¢/cwt ≤100k, -75¢/cwt 350-500k, reject ≥750k or positive antibiotic screen) | source-verified | met |
-| SCC drives rejectability | reject ≥750k | Settlement rejects at 750k, but the live collect/sale gate `dairy-operations.ts#milkAndBlock` is called with a hard-coded `sccLimit: 400` (thousands/mL), so 400-750k milk is dumped despite the calibrated table accepting it | source-verified | **split** (D-F2) |
-| HPAI triggers dairy isolation + 14-day milk hold | yes | `livestock-disease.ts#DAIRY_ADDED_PATHOGENS = ['high_path_ai']`; a dairy HPAI infection sets `disease { pathogen high_path_ai, quarantine true, daysRemaining 14 }` and `livestock-reportable.ts#applyDairyHpaiMilkHold` stamps `milkHoldUntilTick = currentTick + 14*PHASES_PER_DAY` from `CALIBRATED_DISEASE_RESPONSE.dairyHpai.milkHoldDays 14` | source-verified | met |
-| HPAI hold survives ticks and blocks milk + cow sales | yes | `#milkHoldStatus` compares the persisted tick stamp to `clock.ticks` (no mutable countdown); milk sale is refused with `MILK_HOLD` (`registry-livestock-sales.ts#livestockProductGateBlock`); cow sale is refused by the disease quarantine through `livestockSaleGate` (`QUARANTINE_BLOCK`) | source-verified | met |
-| Treatment withdrawal enforced | injectable 18-28 d, medicated feed 5-7 d, milk 72-96 h | `livestock-health.ts#recordTreatment`/`#withdrawalTicksRemaining` are the one chain and block collect and sale. The actual label defaults are `livestock-husbandry.ts#TREATMENT_PRODUCT_RULES` in **ticks**: mastitis-antibiotic 96, oral antibiotic 48, LA injectable 72, wormer 48. The calibrated `ANTIBIOTIC_WITHDRAWAL_DAYS` helpers are re-exported (`livestock-reportable.ts`) but never used to derive those ticks. `manage_dairy treat_mastitis` books 16 ticks (96 h), so the two mastitis paths differ 16 vs 96 ticks. | source-verified | **partial** (D-F4) |
-| Antibiotic screen rejects milk | yes | `herd.antibioticScreenPositive` is persisted by `manage_livestock action=milk_screen`; `milkSettlementMultiplier` rejects and both collect and sale return `ANTIBIOTIC_SCREEN_POSITIVE` | source-verified | met |
-| `saleBlocked` reasons | OK/WITHDRAWAL/TEMPERATURE/SCC | `dairy-operations.ts#milkAndBlock` returns exactly those four reasons from cow SCC, tank temp and withdrawal flag; it is not persisted as a field but recomputed at collect (`registry-livestock.ts`) and sale (`registry-livestock-sales.ts`) | source-verified | met |
-| Treated-cow scope | per-head | `saleGateForHerd` scopes withdrawals by `animalIds`; individual `withdrawalUntilDay` is stamped on treated cows | source-verified | met |
+Mastitis hazard 0.004/day at 2x and 0.008/day at 3x; SCC drives price and
+rejectability; HPAI gives a 14-day milk hold; treatments and withdrawals gate
+sales; a positive antibiotic screen rejects milk.
 
 ## Trace
 
-- Tools: `manage_livestock` (`treat`, `milk_screen`, `report_disease`, `standstill_status`, `vaccinate` via herd health), `manage_dairy action=treat_mastitis`, `call_vet`, `schedule_health_programme`, `run_herd_diagnostic`.
-- Handler: `registry-livestock-husbandry.ts#treatLivestock`; `animal-care.ts` mastitis branch; `registry-livestock-followups.ts#reportDisease`.
-- Engine: `livestock-tick.ts#advanceHerdForTick`, `livestock-disease.ts#advanceHerdDisease`, `livestock-health.ts#recordTreatment`, `#withdrawalTicksRemaining`, `livestock-reportable.ts#orderStandstill`, `#applyDairyHpaiMilkHold`, `#milkHoldStatus`.
-- Night: `advanceHerdDisease` on the Night path; `settlementSweepsNight`/`compliance` passes.
-- Persisted: `HerdState.disease`, `treatments[]`, `antibioticScreenPositive`, `milkHoldUntilTick`, `scc`, `mastitis`.
-- Observation: herd health, withdrawal clocks (`herdWithdrawalClocks`), `milkHold` in `HerdDetailView`, `manage_dairy get_dairy_status`.
-- Ledger/NAV: vet fees debit `veterinary`/cash; residue fine 30,000¢ on failure; herd value is reduced through mortality write-off.
-- Invariants: `milkHoldUntilTick` non-negative safe integer; mastitis/scc bounds.
+| Element | Evidence | Class |
+|---|---|---|
+| Mastitis hazard | `livestock-tick.ts#advanceHerdForTick` Night: `draw < (milkings === 3 ? 0.008 : 0.004) * beddingPressureMultiplier`; per-head `livestock-cohorts.ts#advanceDairyCows` rolls the same 0.004/0.008 | source-verified |
+| Missed milking | `mastitisRiskFromMissedMilking` adds SCC / clinical case; `missed` derived from `milkingsToday` vs `milkingsPerDay` | source-verified |
+| Bedding | `mastitisRiskFromBedding` multiplier (stale >7 d, saturates 14 d, cap 2) | source-verified |
+| SCC dynamics | tick decays SCC (×0.75, or holds with mastitis), uplifts 300/case (`mastitisSccUplift`), `MASTITIS_TREATMENT_BASELINE_SCC = 80`; detail tick `perHeadDairyAuthority` uses worst active cow | source-verified |
+| SCC → price | `milkSccDiscountFactor` → `milkSettlementMultiplier` → `sccPriceAdjustmentCentsPerCwt` (premium ≤100k, penalty 350–500k, reject ≥750k or positive screen) | source-verified |
+| SCC cutoff conflict | collect `sccLimit: 400`; `MILK_SCC_THRESHOLDS.limit = 750`; calibrated 350–500/750 | source-verified |
+| HPAI | `DAIRY_ADDED_PATHOGENS = ['high_path_ai']` in `pathogensForHerd`; `applyDairyHpaiMilkHold` sets `milkHoldUntilTick = currentTick + 14*4 = 56`; hold `quarantined: true` and `daysRemaining: 30` | source-verified |
+| HPAI gates | `milkHoldStatus` blocks collect (`MILK_HOLD`), product sale (`livestockProductGateBlock`); quarantine blocks cow sale (`herdQuarantined` → `QUARANTINE_BLOCK`); hold persists in absolute ticks | source-verified |
+| Antibiotic screen | `manage_livestock action=milk_screen` writes `herd.antibioticScreenPositive` (seeded); collect and sale reject with `ANTIBIOTIC_SCREEN_POSITIVE`; caller flag ignored | source-verified |
+| Treatment / withdrawal | `recordTreatment` + `withdrawalTicksRemaining`; `checkLivestockSaleAllowed`; `saleGateForHerd` per-cow; `TREATMENT_PRODUCT_RULES` fixed ticks 48/72/96/120 | source-verified |
+| Withdrawal split | `manage_dairy treat_mastitis` = 16 ticks (4 d); `manage_livestock treat mastitis-antibiotic` = 96 ticks (24 d) | source-verified |
+| blockReason | `dairy-operations.ts#milkAndBlock` produces OK/WITHDRAWAL/TEMPERATURE/SCC from persisted tick/SCC; `dairyPerCow` exposes per-cow reasons | source-verified |
+| Dead calibrated withdrawal helpers | `injectableWithdrawalDays`, `medicatedFeedWithdrawalDays`, `milkDiscardHours` re-export-only | source-verified |
 
-## Notes / limits
+## Evidence matrix
 
-- The 14-day hold is only proven by reading the code; no run was executed to show it clears after exactly 56 ticks.
-- Mastitis has no dedicated pathogen in the disease table path exercised here; the tick adds cases directly and the `mastitis` pathogen branch is defensive.
+| Gate | Result | Class |
+|---|---|---|
+| Exposed / schema | pass — `manage_dairy`, `manage_livestock treat/milk_screen`, `manage_workforce specialty` | source-verified |
+| Reachable | pass — vet cost, parlor, `manage_dairy treat_mastitis`; enabling tools named | source-verified |
+| Executed | wired — mastitis/SCC advance in tick; holds and withdrawals persist | source-verified |
+| Effective | partial — SCC/price works, but three SCC cutoffs disagree (F-03) and mastitis withdrawal has two values (F-02) | source-verified |
+| Observable / recoverable | pass — status includes SCC/mastitis/withdrawal/hold, enabling tools | source-verified |
+| Settled / durable | pass — holds/withdrawals absolute ticks; SCC persisted | source-verified |
+| Repeatable / economical | not probed | — |
+
+## Findings
+
+- **F-02 (High):** mastitis treatment has two withdrawal authorities (4 d vs
+  24 d) for the same condition/product.
+- **F-03 (High):** SCC cutoffs disagree (400k collect dump vs 750k settlement
+  reject vs 350–500k calibrated penalty); the 500–750k reject tier is unreachable.
+- **F-04 (Medium):** calibrated withdrawal bands are dead helpers; no
+  medicated-feed 5–7 d product rule is live.
+
+**Stage outcome:** source-verified as implemented; three health/compliance
+defects open.

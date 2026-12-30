@@ -1,0 +1,133 @@
+{
+  "seed1RunA": {
+    "seed": "1",
+    "truth": {
+      "deer": 0.37,
+      "goose": 0.93,
+      "crow": 0.05,
+      "vole": 0.05,
+      "rabbit": 0
+    },
+    "scoutValues": {
+      "deer": 0.59,
+      "goose": 1,
+      "crow": 0,
+      "vole": 0.06,
+      "rabbit": 0
+    },
+    "scoutCode": "OK",
+    "statusObserved": 1,
+    "statusFactor": 0.955,
+    "recommendations": [
+      {
+        "controlId": "deer_fence",
+        "treat": true
+      },
+      {
+        "controlId": "bird_netting",
+        "treat": true
+      },
+      {
+        "controlId": "repellent",
+        "treat": true
+      },
+      {
+        "controlId": "rodent_control",
+        "treat": false
+      }
+    ],
+    "installCode": "OK",
+    "factorAfter": 0.975,
+    "stateHash": null
+  },
+  "seed1RunB": {
+    "seed": "1",
+    "truth": {
+      "deer": 0.37,
+      "goose": 0.93,
+      "crow": 0.05,
+      "vole": 0.05,
+      "rabbit": 0
+    },
+    "scoutValues": {
+      "deer": 0.59,
+      "goose": 1,
+      "crow": 0,
+      "vole": 0.06,
+      "rabbit": 0
+    },
+    "scoutCode": "OK",
+    "statusObserved": 1,
+    "statusFactor": 0.955,
+    "recommendations": [
+      {
+        "controlId": "deer_fence",
+        "treat": true
+      },
+      {
+        "controlId": "bird_netting",
+        "treat": true
+      },
+      {
+        "controlId": "repellent",
+        "treat": true
+      },
+      {
+        "controlId": "rodent_control",
+        "treat": false
+      }
+    ],
+    "installCode": "OK",
+    "factorAfter": 0.975,
+    "stateHash": null
+  },
+  "seed2Run": {
+    "seed": "2",
+    "truth": {
+      "deer": 0.09,
+      "goose": 0.97,
+      "crow": 0.19,
+      "vole": 0.01,
+      "rabbit": 0
+    },
+    "scoutValues": {
+      "deer": 0.32,
+      "goose": 0.8,
+      "crow": 0.39,
+      "vole": 0.03,
+      "rabbit": 0
+    },
+    "scoutCode": "OK",
+    "statusObserved": 0.8,
+    "statusFactor": 0.971,
+    "recommendations": [
+      {
+        "controlId": "deer_fence",
+        "treat": false
+      },
+      {
+        "controlId": "bird_netting",
+        "treat": true
+      },
+      {
+        "controlId": "repellent",
+        "treat": true
+      },
+      {
+        "controlId": "rodent_control",
+        "treat": false
+      }
+    ],
+    "installCode": "OK",
+    "factorAfter": 0.991,
+    "stateHash": null
+  },
+  "determinism": {
+    "truthIdentical": true,
+    "scoutValuesIdentical": true,
+    "recommendationsIdentical": true,
+    "installCodeIdentical": true,
+    "factorAfterIdentical": true,
+    "seed2DivergesFromSeed1": true
+  }
+}

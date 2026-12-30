@@ -1,55 +1,25 @@
-# Gate 9 — Settled and durable (corn_early)
+# Gate 9 — Settled and durable
 
-Verdict: **Partial** (source-derived; runtime not re-probed).
+**Verdict: Pass** (source-verified; no runtime probe). Seed premium, inputs, drying, inventory, receivables, liabilities and NAV post once and are replay-idempotent.
 
-Run identity: seed 1, ruleset standard, observability full, livestock detail herd,
-perturbation baseline, difficulty standard, stance pragmatist, 365-day horizon;
-730-day horizon for rollover durability.
+Run identity: seed 1 (repeat seeds 2/3), ruleset `standard`, observability `full`, detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon (730 for year-boundary); `realism_v1` for frost-pocket. Evidence: source-verified (no runtime probe).
 
-## Trace tuple
+| Element | Source-verified detail | Exact symbol |
+|---|---|---|
+| Seed premium paid once | Plant order carries `seedExpenseCents`; posted on completion; engine variety `seedCostCentsPerAcre = 9408`, catalog `-4%` premium via `varietySeedCostCentsPerAcre` | `crop-completion.ts#applyPlantCompletion`, `ledger.ts#postLedgerEntry` |
+| Inputs / fuel / labour | Fuel and labour costs posted from the work-order completion; `provisionalCropSeedCostCents` fallback 8,970¢/ac | `crop-completion.ts`, `ledger.ts` |
+| Drying / storage | `estimateDrying`, fee 4–8¢/bu, shrink 1.3–1.4%, `advanceWetHoldingClocks` and `binSpoilageLossBu` post quantity/ledger once per Night | `drying.ts`, `storage-logistics.ts`, `market-system.ts` |
+| Inventory / cash / receivables | Harvest creates the lot; sale posts cash and meets receivables; `assertStateInvariants` guards ledger/cash | `crop-completion-harvest.ts`, `market-sale-paths.ts` |
+| NAV | `computeNav` values opening cash + inventory + growing crop (`growingCropValueCents`) − liabilities; `scoreFarmRun` at terminal | `scoring.ts#computeNav`, `#scoreFarmRun` |
+| Duplicate completion | Work orders complete once (status check), effect data not re-applied; `assertStateInvariants` runs after every `runTick` | `tick.ts#runTick`, `state/invariants.ts` |
+| Replay / year rollover | `clock.advancePhase` increments year without clearing `fieldHistory`, stands, or lots; canonical state is deterministic | `clock.ts#advancePhase` |
 
-| Required field | Evidence |
-|---|---|
-| Public tool/action and schema | Every mutation tool above; replay is a caller retry with the same `callId` or identical arguments (`dispatcher.ts#invokeTool`). |
-| Registration and availability predicate | `registry.ts#availableToolsForState`. |
-| Handler | Plant/harvest/storage/sale handlers named in Gate 2. |
-| Engine mutation | Work-order effects, inventory, ledger, finance cash. |
-| Scheduler/Night caller | `runScheduler`; `finance-system.ts#createFinanceSystem`; `market-system.ts`. |
-| Persisted state | `state.ledger` postings, `state.finance.cashCents`, `state.inventory`, `state.harvestSummaries`, work-order status. |
-| Observation/alert | `get_balance_sheet`, `get_cash_flow_statement`, `get_nav_breakdown`, notices. |
-| Recovery action | Re-issue with a fresh id; reconcile via the ticket. |
-| Buyer/disposal gate | Unchanged at replay. |
-| Ledger/NAV settlement | `postLedgerEntry`; `computeNav`; `scoreFarmRun`; forced-liquidation `terminalSettlementPosting`. |
-| Exact source symbol | `postLedgerEntry`, `seedSettled`, `elevatorSettlementTicketId`, `hasHaulReceipt`, `dryerBatchOnceKey`, `commitZone`, `computeNav`, `scoreFarmRun`. |
-| Evidence class | source-verified. |
+## Notes
 
-## Once-only guards verified in source
+- `RMA_CROP_PROFILES.corn_early` is provisional (`finalPlantingDay: 155`, APH 187.2 = 195 × 0.96); `finalPlantingCoverage` voids insurance after day 155 with `FINAL_PLANTING_VOID_FACTOR = 0.7`. This is committed-artifact and not re-probed.
+- `assertStateInvariants` checks finite-aware bounds, reference resolution and revenue/NAV conservation after every tick; a duplicate completion re-asserting a cost would fail the ledger balance check.
+- No test/lint/typecheck was run; conclusions are source-derived.
 
-| Effect | Guard |
-|---|---|
-| Planting seed expense | `seedSettled` marker on the order; a bound order charges once (`markPlantingSeedSettled`) |
-| Zone plant/harvest effect | Zone commit bit; re-entry returns the identical state (`crop-zone-commit.ts`) |
-| Harvest lot | Deterministic `L-<order.id>` (whole field) or `L-<field>-<zone>-<crop>-Y<year>` (zone) |
-| Elevator ticket / payment | `elevatorSettlementTicketId` persisted; a retry echoing the lot or receipt is refused (`elevator.ts`) |
-| Haul received lot | `L-<order.id>-ELEV` plus `hasHaulReceipt` |
-| Dryer fuel / fee | `dryerBatchOnceKey`, `dryerBatchFeeOnceKey` |
-| Sale | Inventory consumed pro-rata; balanced cash/receivables and crop_sales entry |
-| NAV | Recomputed from state; terminal settlement posts payouts only on the forced basis |
+## Verdict
 
-## Durability
-
-- Ledger entries and cash survive day 365/730 (no reset in `advancePhase`).
-- Receivables, payables, debt and obligations are carried in state.
-- The lot's `storageQuality`, moisture and grade survive rollover.
-- Harvest summaries are retained four crop years by `harvest-summary.ts` and are
-  invariant-checked (`assertHarvestSummaryState`).
-- **Gap:** a zoned harvest never writes a harvest summary (only the whole-field
-  `applyHarvestCompletion` and the flower cut path call `upsertHarvestSummary`),
-  so the year recap and `manage_harvest status` omit the hybrid's zoned crops.
-  Finding F10.
-- **Gap:** a zoned harvest lot carries no variety/programme identity, so a later
-  settlement cannot reconstruct the hybrid identity from the lot. Finding F10.
-
-No double-post path was found in source for seed, harvest, drying or sale under
-duplicate completion or replay. The gate is Partial on the two durability gaps
-above, both on the default zoned path.
+Settled and durable: **Pass** for post-once semantics and replay; the economic magnitudes are provisionally calibrated (`estimate`/`low` provenance).

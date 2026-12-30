@@ -1,26 +1,53 @@
-# Stage 12 — Profit, invariants and repeatability
+# 12. Profit, invariants and repeatability
 
-**Verdict: Not verifiable.** Source confirms the state seams and once-key/horizon machinery needed for a two-season run, but no fixed-seed dispatcher probe was performed (operator forbade tests/probes), so neither header profitability nor terminal-state success can be claimed.
+## Scope
+
+Fixed-seed 365-day reconciliation through acquisition/hire, lead, fuel,
+operator/switch/service/parts/storm/mismatch against graded sales; second
+season durability; guard paths; and the named `runTick` / `buildObservation` /
+`postLedgerEntry` / `scoreFarmRun` / `assertStateInvariants` loop.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Result |
+| Claim | Evidence | Class | Result |
 |---|---|---|---|
-| `runTick` checks invariants at tick boundaries | source-verified | `engine/tick.ts#runTick` + `CANONICAL_SYSTEM_ORDER`; season cadence night-only via `facade.ts#endPhase` | pass |
-| `assertStateInvariants` runs on post-invoke state | source-verified | `runner/dispatcher.ts#1620` | pass — Resolved since prior audit |
-| `buildObservation` publishes header state, alerts, deadlines | source-verified | `observe.ts#buildObservation`; `observe-alerts.ts` machine/lodging/cold blocks | pass |
-| `postLedgerEntry` posts once with once-keys | source-verified | `ledger.ts#postOnceKeyedLedgerEntry`, `#hasLedgerOnceKey`; repair/purchase/sale callers | pass |
-| `scoreFarmRun` counts remaining-fleet resale + disposal | source-verified | `scoring.ts#780`; `machineBookValueCents` gain/loss | pass |
-| Year rollover preserves condition/resale/loss history | source-verified | `withRecomputedResale`, `machineLaidUpForYear` year comparison, `dayOrdinal` 365-day arithmetic | pass |
-| 365-day horizon / lead-time window feasibility | source-verified arithmetic | `equipmentLeadTimeDays` 7 (in-season) ≤ 365; winter wheat 730-day harvest horizon flagged (`registry-work-order-harvest.ts#harvestHorizonDaysForCrop`) as a disclosure | pass/no impossibility within one year |
-| Fixed-seed 365-day run reaches terminal state profitably | — | no probe executed (operator instruction) | **not verifiable** |
-| Second-season wear/resale/storage memory economically durable | — | no probe executed | **not verifiable** |
-| Guard paths fail safely in a live run | — | source guards only | **not verifiable at runtime** |
+| Tick runs full system set and invariants | `runTick` (`tick.ts:83`) validates order, runs systems, `assertSummaryInvariants`, optional `assertStateInvariants` | source-verified | pass |
+| Odometer/state persist per phase | `createMachinerySystem` calls `applyMachineOdometer` every phase (`machinery-system.ts:723`) | source-verified | pass |
+| Header condition and resale survive tick | `applyMachineWear` and `applyCombineLoss` persist on `machine`/`inventory` within `FarmState` | source-verified | pass |
+| Year boundary handled | `layUpYearIndex` compared to `clock.yearIndex`; `repossessExpiredLeases`; lease/purchase expiry ordinals use `dayOrdinal` | source-verified | pass |
+| Guard paths fail safely | wet field (`FIELD_NOT_TRAFFICABLE`), wrong crop (`IMPLEMENT_INCOMPATIBLE`), broken header (`MACHINE_OUT_OF_SERVICE` when owned), full bin (`BIN_FULL`) | source-verified | pass |
+| Loss history survives | `lot.combineLossApplied`, `machinery.machines` condition, `notices` | source-verified | pass |
+| Receivable/ledger survives | `postLedgerEntry` journal + `ledger` persisted in state; `scoreFarmRun` uses ledger balances | source-verified | pass |
+| Fixed-seed 365-day run reconciled | Not executed in this pass | — | **not verified** |
+| Second-season repeatability | Not executed; source supports durable year-keyed state and wear | — | **not verified** |
+| Economic viability | Not inferable from source or scripted reference | — | **not verified** |
 
-## Complete trace / reconciliation outline (source-only)
+## Source-derived arithmetic (not a probe)
 
-Acquisition (new 2,800,000¢ or used 1,470,000¢ or 63,000¢/mo lease) → 7-day queued delivery (`MACHINE_DELIVERED`) → mount on combine with 1 h switch (`HEADER_SWITCH_HOURS`) → capacity from 6.1 m × 8 kph (`planForZoneRequest`) → harvest lot with `combineLossFromSettings`/`headerMismatchOutcome` (18%) and `storageCapacityAvailable`/`UNSAFE_STORAGE` gates → fuel (`machineFuelBurnL`), wear (`applyMachineWear`, header curve), service (`runScheduledMaintenance`) → repair (`repair_machine`, once-keyed) → lay-up (`lay_up_machine`, 8,500¢) and storm/cold damage → resale/auction (`resaleValueAtCondition`, `auctionRealisedGrossCents`) → NAV (`scoreFarmRun`). Guards: grounded/laid-up/delivered checks in `resolveFleetBinding` and `machineCapabilityVerdict` (except the activation header gap GH-03). All state seams persist through `runTick`/`buildObservation`/`postLedgerEntry`/`assertStateInvariants`.
+- Acquire new: 2,800,000¢, 7-day lead; used: 1,470,000¢, immediate; lease:
+  63,000¢/month (first month now, 11 scheduled; 12 months = 756,000¢/year).
+- Starting owned header: condition 60, resale 800,000¢.
+- Mismatch override: 18% field loss plus 5% dockage on surviving value.
+- These are catalog arithmetic only; they do not prove a 365-day run is
+  profitable or that the dispatcher completes without harness faults.
 
-**Economic conclusion: not established.** The only source arithmetic available is the used-unit NAV cliff (609,000¢ vs 1,470,000¢ paid) and the graded-lot price/loss path; neither a scripted reference nor one seed can prove header profitability. Technical support is therefore reported separately from economic viability.
+## Full trace
 
-Findings touching this stage: GH-USED-NAV (Medium), GH-03 (High), GH-LOSS-SPEED / GH-SETTINGS / GH-LOSS-INPUT (Medium), GH-HEADER-FUEL-LOAD (Low).
+- **Loop:** `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
+  `availableToolsForState` → `validateToolArgs` → `invokeTool` → handler →
+  engine mutation → `runTick`/Night systems → `buildObservation` →
+  `postLedgerEntry` → `scoreFarmRun` → `assertStateInvariants`.
+- **State durability:** entire `FarmState` is persisted each tick/snapshot;
+  `restoreRun` refuses a catalog hash mismatch.
+- **Observation:** `buildObservation` projects header condition, work orders,
+  alert/deadline/notice slices and prior-day result.
+- **Scoring:** `scoreFarmRun` reads NAV including machinery
+  `resaleValueCents`; sold assets absent; ledger balances from postings.
+- **Evidence class:** source-verified for wiring; economic result not verified.
+
+## Stage verdict
+
+**Not verifiable (economic) / Partially functional (technical).** The
+technical loop and persistence seams are present; technical gaps remain GH-01,
+GH-02, GH-03 and the Low findings. A fixed-seed 365-day run and a second-season
+repeat were not executed, so no profitability or repeatability claim is made.

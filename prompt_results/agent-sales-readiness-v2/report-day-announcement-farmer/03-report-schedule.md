@@ -1,46 +1,44 @@
-# Stage 3 - Report schedule: does `MARKET_REPORTS` define exactly four fixed report days with bounded bands?
+# 3. Report schedule
 
-**Verdict: WORKS as a schedule; one of the four reports has no settlement consumer (day 210).**
+**Question:** does `MARKET_REPORTS` define exactly four fixed report days with bounded bands?
 
-## What the docs promise
+## Verdict
 
-`lat.md/events-markets.md` §Market report rhythm: four published reports - planting intentions (day 90, 90 bps), crop progress (day 190, 120 bps), supply/demand (day 250, 180 bps) and livestock-on-feed (day 210, 140 bps) - with `reportStepBps` drawing a symmetric step within the band.
+**Works.** `MARKET_REPORTS` (`src/farmbench/engine/market-rhythm.ts:22-40`) is a closed four-row constant with fixed days, target crops and a positive band per report. The same constant feeds the applier, the status readout, the alerts and the public calendar tool, so there is one schedule authority.
 
-## What the code does
-
-`src/farmbench/engine/market-rhythm.ts#MARKET_REPORTS` is a four-element `as const` array:
+## Published schedule (source-verified)
 
 | id | day | crops | bandBps |
 |---|---|---|---|
-| planting_intentions | 90 | corn, soybean | 90 |
-| crop_progress | 190 | corn, soybean | 120 |
-| supply_demand | 250 | corn, soybean, wheat | 180 |
-| livestock_on_feed | 210 | cattle, hog | 140 |
+| `planting_intentions` | 90 | `corn`, `soybean` | 90 |
+| `crop_progress` | 190 | `corn`, `soybean` | 120 |
+| `supply_demand` | 250 | `corn`, `soybean`, `wheat` | 180 |
+| `livestock_on_feed` | 210 | `cattle`, `hog` | 140 |
 
-Exactly four fixed days, bounded bands, one definition in the whole tree (no duplicate report table was found by grep).
+- Days are repeated every crop year (`state.clock.yearIndex`); `appliedReports` keys are `${report.id}@${yearIndex}`, so each report pays at most once per year (`advanceMarketRhythmNight`, `market-rhythm.ts:209-236`).
+- `marketRhythmStatus` (`market-rhythm.ts:166-190`) filters out `appliedReports` for the current year and returns the nearest remaining report, wrapping `daysUntil` across the year boundary.
+- `marketRhythmAlerts` (`market-rhythm.ts:355-381`) uses the same constant to warn up to seven days ahead.
+- `marketRhythmToolEntries` (`src/farmbench/tools/registry/market-rhythm.ts:73-82`) returns `reports: MARKET_REPORTS` verbatim.
 
-`advanceMarketRhythmNight` maps each report crop through `src/farmbench/engine/markets.ts#marketCrop` and skips a crop whose price key is absent (`if (current === undefined) continue`). `cattle` and `hog` keys exist because `src/farmbench/engine/markets.ts#DEFAULT_PRICE_PROFILES` carries cattle (150,000c) and hog (45,000c) profiles, added explicitly "for the livestock-on-feed announcement" (lines 422-433).
+## Fixed-seed probe (`--seed 1`)
 
-## What works
+`probe-report-calendar-365.ts` printed the four rows above in `"reports"` and the 365-night finance loop appended exactly:
 
-- Four fixed days, bounded bands, deterministic ids, single definition.
-- On a normal run all four keys exist, so the day-210 step is actually applied to `pricesCents.cattle` / `.hog` (not skipped).
-- The day-90/190/250 crop reports target corn/soybean/wheat keys the sale path actually reads (`sell_spot` -> `marketPrice(market, marketCrop(crop))`).
+```json
+"appliedReports": [
+  "planting_intentions@0",
+  "crop_progress@0",
+  "livestock_on_feed@0",
+  "supply_demand@0"
+]
+```
 
-## What is broken or missing for an AI agent
+with `appliedReportBps` `-30`, `-34`, `-83`, `-91` respectively. No duplicate or out-of-band rows appeared, and replaying the same night did not change `appliedReports` or prices.
 
-- **F2 - the day-210 livestock-on-feed report reprices keys no live outlet consumes.** A grep of `src/` finds no `marketPrice(..., 'cattle'|'hog')`, no `pricesCents['cattle'|'hog']` consumer; livestock sales price through herd value and the livestock sale registry (`src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`, `src/farmbench/engine/livestock-value.ts`), not `state.market.pricesCents`. The comment at markets.ts lines 422-423 fixed "no price moved" but not "no settlement reads it". For the no-livestock persona this is irrelevant, but it is exactly an announcement whose only effect is cosmetic.
-- The livestock entries are named `crops` and priced with the bushel-default unit (`marketPriceUnit` has no cattle/hog unit), which is misleading metadata even if no consumer exists.
-- All four reports are fixed to crop-year days; the tool calendar returns `day` but not the calendar date or the absolute ordinal, so cross-year reasoning needs the agent to do the arithmetic.
+## Caveat
 
-## How to fix
+The schedule is internally consistent, but it is **not aligned with the harvest calendar** in a 365-day first season: days 90/190/210/250 all land before corn (263–314) and soybean (268–319) harvest, winter wheat harvest is `year_offset: 1`, and no report covers barley. See finding F1 and [08-settlement-and-evidence.md](08-settlement-and-evidence.md).
 
-Either route the livestock-on-feed step into a consumed livestock quote (e.g., a bounded multiplier on `livestockSaleGate`/processor payout resolved from persisted market state), or remove the report from `MARKET_REPORTS` until such a seam exists. Add `unit: 'cwt'`-style metadata for livestock profiles. See `findings-and-fixes.md` F2.
+## Evidence class
 
-## Evidence
-
-- `lat.md/events-markets.md` §Market report rhythm.
-- `src/farmbench/engine/market-rhythm.ts#MARKET_REPORTS`.
-- `src/farmbench/engine/markets.ts#DEFAULT_PRICE_PROFILES` (cattle/hog rows).
-- `src/farmbench/engine/markets.ts#marketCrop`, `#marketPrice`.
-- No consumer of cattle/hog market prices in `src/` (grep).
+`runtime-probed` (seed 1 calendar + 365-night loop) + `source-verified` (`MARKET_REPORTS`, status, alerts, tool projection).

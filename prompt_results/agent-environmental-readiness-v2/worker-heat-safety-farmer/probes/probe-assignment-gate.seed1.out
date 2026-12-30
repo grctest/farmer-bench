@@ -1,0 +1,213 @@
+{
+  "seed": "1",
+  "gateTable": [
+    {
+      "task": "spray",
+      "uncertified": {
+        "code": "LABEL_VIOLATION",
+        "reasons": [
+          "spraying needs a licensed applicator"
+        ]
+      },
+      "certified": {
+        "code": "OK",
+        "reasons": []
+      }
+    },
+    {
+      "task": "pesticide_handling",
+      "uncertified": {
+        "code": "REGULATORY_BLOCK",
+        "reasons": [
+          "pesticide_handling needs WPS handler certification"
+        ]
+      },
+      "certified": {
+        "code": "OK",
+        "reasons": []
+      }
+    },
+    {
+      "task": "equipment_operation",
+      "uncertified": {
+        "code": "REGULATORY_BLOCK",
+        "reasons": [
+          "equipment_operation needs equipment-specific training"
+        ]
+      },
+      "certified": {
+        "code": "OK",
+        "reasons": []
+      }
+    },
+    {
+      "task": "truck_transport",
+      "cdlRequired": true,
+      "uncertified": {
+        "code": "REGULATORY_BLOCK",
+        "reasons": [
+          "truck_transport needs CDL qualification"
+        ]
+      },
+      "certified": {
+        "code": "OK",
+        "reasons": []
+      }
+    },
+    {
+      "task": "truck_transport",
+      "cdlRequired": false,
+      "uncertified": {
+        "code": "OK",
+        "reasons": []
+      },
+      "certified": {
+        "code": "OK",
+        "reasons": []
+      }
+    }
+  ],
+  "dispatcher": {
+    "orderId": "WO-001",
+    "activateUncertified": {
+      "code": "REGULATORY_BLOCK",
+      "data": {
+        "id": "WO-001",
+        "workerId": "W-1",
+        "operation": "till",
+        "required": "equipment_training",
+        "enablingTool": "manage_workforce",
+        "reasons": [
+          "equipment_operation needs equipment-specific training"
+        ]
+      }
+    },
+    "forgedCertArg": {
+      "code": "REGULATORY_BLOCK",
+      "data": {
+        "id": "WO-001",
+        "workerId": "W-1",
+        "operation": "till",
+        "required": "equipment_training",
+        "enablingTool": "manage_workforce",
+        "reasons": [
+          "equipment_operation needs equipment-specific training"
+        ]
+      }
+    },
+    "forgedPpeArgUncertified": {
+      "code": "REGULATORY_BLOCK",
+      "data": {
+        "id": "WO-001",
+        "workerId": "W-1",
+        "operation": "till",
+        "required": "equipment_training",
+        "enablingTool": "manage_workforce",
+        "reasons": [
+          "equipment_operation needs equipment-specific training"
+        ]
+      }
+    },
+    "activateNoPpe": {
+      "code": "SPECIALTY_REQUIRED",
+      "data": {
+        "id": "WO-001",
+        "operatorId": "W-1",
+        "operation": "till",
+        "specialty": "machine_operator",
+        "minSkill": 0.6,
+        "skill": 1
+      }
+    },
+    "activateNoPpeAfterSpecialty": {
+      "code": "PPE_REQUIRED",
+      "data": {
+        "id": "WO-001",
+        "operatorId": "W-1",
+        "operation": "till",
+        "enablingTool": "buy_ppe",
+        "ignoredArgs": {
+          "ppe": "gloves"
+        }
+      }
+    },
+    "activateWithPpe": {
+      "code": "OK",
+      "data": {
+        "id": "WO-001",
+        "operation": "till",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-1",
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 0,
+        "status": "active",
+        "progressPct": 0,
+        "totalDistanceKm": 28.166,
+        "remainingDistanceKm": 28.166,
+        "areaRateAcH": 7.116634986335999,
+        "startedTick": 1,
+        "lastProgressTick": 1,
+        "lastProgressHours": 0,
+        "pausedReason": null,
+        "pausedDay": null,
+        "pausedYearIndex": null,
+        "ppeReady": true,
+        "configuredAttachmentId": "chisel_plow_12ft",
+        "powerUnitId": "row_crop_tractor_150"
+      }
+    }
+  },
+  "incidentDelta": {
+    "incidentsBefore": 0,
+    "incidentsAfter": 1,
+    "cashBeforeCents": 9986550,
+    "cashAfterCents": 9981550,
+    "ledgerPostingsDelta": 1,
+    "lastPosting": {
+      "id": "POST-000006",
+      "day": 1,
+      "phase": "afternoon",
+      "tick": 1,
+      "memo": "Safety incident: heat_stress",
+      "entries": [
+        {
+          "accountId": "professional_fees",
+          "direction": "debit",
+          "amountCents": 5000
+        },
+        {
+          "accountId": "cash",
+          "direction": "credit",
+          "amountCents": 5000
+        }
+      ]
+    },
+    "lastNotice": {
+      "id": "NOTICE-SAFETY-0-1-1",
+      "day": 1,
+      "yearIndex": 0,
+      "phase": "afternoon",
+      "code": "SAFETY_INCIDENT",
+      "message": "heat_stress: worker collapsed on a 38.4 C afternoon"
+    }
+  },
+  "safetyAfterIncident": {
+    "code": "OK",
+    "hazards": 1,
+    "recentNotices": [
+      {
+        "id": "NOTICE-SAFETY-0-1-1",
+        "day": 1,
+        "yearIndex": 0,
+        "phase": "afternoon",
+        "code": "SAFETY_INCIDENT",
+        "message": "heat_stress: worker collapsed on a 38.4 C afternoon"
+      }
+    ]
+  }
+}

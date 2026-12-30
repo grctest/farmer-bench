@@ -1,52 +1,39 @@
-# Stage 5 — Queue selection
+# Queue selection
 
-**Question:** does `selectNextQueuedOrder` pick the next eligible order instead of skipping it?
+## Scope
 
-**Contract (`lat.md`):**
-- `lat.md/scheduler.md#Work orders` — `sortWorkOrders` "fixes deterministic priority order".
-- `lat.md/scheduler.md#Scheduling loop` — "Dispatch order comes from deterministic `sortWorkOrders`
-  priority"; delegated orders keep their hand preference through dispatch.
+Does `selectNextQueuedOrder` pick the next eligible order instead of skipping it?
 
-## What works (source-verified)
+## Contract
 
-`engine/scheduler/work-orders.ts#selectNextQueuedOrder` (:1731-1753):
+- `lat.md/scheduler.md#Scheduling loop`: "Dispatch order comes from deterministic `sortWorkOrders` priority." "[[...selectNextQueuedOrder]] chooses orders; ... preemption lets urgent work take resources."
+- `selectNextQueuedOrder` (`src/farmbench/engine/scheduler/work-orders.ts:1767-1790`) returns the queue head, but first drains any order above `STARVATION_WAIT_TICKS` (40) so a stream of higher-priority work cannot starve an enterprise.
+- `sortWorkOrders` ranks higher numeric priority first, then due day, age and stable id (`src/farmbench/engine/scheduler/work-orders.ts:1595`).
+- The one live caller is the dispatch loop at `src/farmbench/engine/scheduler/index.ts:1256`. That loop removes each attempted order from its local `pendingQueued` list and `continue`s when no eligible operator/machine binds, so an ineligible head does not block later eligible orders in the same tick.
 
-1. Filters to `status === 'queued'`; returns `null` when empty.
-2. Returns `longestWaitingQueued` once any queued order has waited `STARVATION_WAIT_TICKS = 40`
-   (:1722, :1737-1743), so a continuously fed higher-priority class cannot starve an enterprise.
-3. Otherwise takes the head of `sortWorkOrders(queued)` and, among ties on priority and
-   enterprise/field, the longest-waiting one (:1744-1752).
+## Runtime evidence (seed 1)
 
-**Live-caller chain:** `scheduler/index.ts#runScheduler` calls it at :1241 inside the
-`if (fieldHours > 0)` queue loop (:1209-1402). The selected order is removed from
-`pendingQueued` (:1243-1245); if the order is ineligible (missing/blocked/untrafficable field at
-:1247-1252, or no free truck slot at :1257-1262), the loop `continue`s to the next pick. An order
-that cannot bind a machine/qualified operator routes through preemption
-(`preemptQueuedOrder`, :1309-1335) and, failing that, stays queued with a `CAPACITY_SHORTFALL`
-notice (:1378-1402). Because an ineligible order is removed only from the local `pendingQueued`
-list and retains `status: 'queued'` in `workingOrders`, it is retried on a later tick — it is not
-permanently skipped. Consequently a lower-priority *eligible* order is still tried in the same
-pass and is not skipped behind an ineligible head. The observation publishes the `fairness`
-tuple (`waitTicks`, `starvationWaitTicks`, `longestWaiting`) at observe-views.ts:4834-4840.
+Probe: `probes/probe-queue.seed1.ts|out`. Focused test: `tests/unit/engine/queue-discipline.test.ts` (12 pass, 0 fail).
 
-## What is broken or missing (F6 — Low)
+- Pure selection: with `WO-HIGH` priority 5 and `WO-LOW` priority 0, `selectNextQueuedOrder` returned `WO-HIGH`. With an order older than 40 ticks, it returned `WO-OLD`. Empty queue returned `null`.
+- Ineligible head: `WO-SPRAY` (priority 5) had no qualified operator (owner deliberately fatigued; the hired tiller had no spray certs). `WO-TILL` (priority 0) was eligible for `W-TILL`. After one dispatch tick:
+  - `WO-SPRAY`: `status: "queued"`, `operatorId: null`, `progressPct: 0`.
+  - `WO-TILL`: `status: "active"`, `operatorId: "W-TILL"`.
+- Two eligible orders: `WO-HEAD` (priority 5) bound to `W-owner`; `WO-TAIL` (priority 0) stayed `queued`. A qualified order is never skipped in favour of a lower-priority one.
 
-- Field-blocked and truck-slot skips at scheduler/index.ts:1252 and :1261 are silent `continue`s:
-  no notice is emitted, so the agent watching `get_notices` cannot see that its order was passed
-  over or why. (Capacity shortfall *does* emit `CAPACITY_SHORTFALL` at :1393-1400 — the gap is
-  specific to field/truck-slot skips.)
-- `selectNextQueuedOrder` does not pre-filter by operator qualification. An unqualified head is
-  selected, skipped, and re-selected on subsequent phases; it stays visibly queued with
-  `operatorQualified: false`, so the agent can reassign, but there is no explicit skip signal.
+## What works
 
-## Fix
+- Priority and fairness selection are deterministic and unit-tested (existing queue-discipline suite).
+- The dispatch loop advances past an ineligible order without dropping it from the persisted queue; the ineligible order remains queued.
+- A lower-priority eligible order still binds in the same tick when the head is ineligible.
+- The selected order retains its delegated hand preference when qualified (`preferredOperator` path in the dispatch loop), and reassignment emits `WORK_ORDER_REASSIGNED`.
 
-In `runScheduler` (:1247-1262), emit a bounded once-per-order-per-day `WORK_ORDER_DISPATCH_SKIPPED`
-notice with a machine-readable reason (`field_missing`, `field_not_trafficable`,
-`infrastructure_blocked`, `truck_slots_full`) and an `enablingTool`. Optionally add a
-`qualificationAware` mode to `selectNextQueuedOrder` that prefers a qualified order when the head
-is known-unqualified, while preserving the starvation bound.
+## What is missing
 
-**Evidence:** source-verified; no runtime probe (per operator constraint). Committed test files
-`tests/unit/engine/queue-discipline.test.ts` and `tests/unit/engine/p2-capacity-night-controls.test.ts`
-are historical/committed artifacts only — not executed in this audit.
+- `selectNextQueuedOrder` itself knows nothing about eligibility; eligibility is applied by the caller loop. That is a clean separation, not a correctness fault, but it means the selector alone is not the qualification gate — an agent auditing the function should read `runScheduler`'s dispatch block (`src/farmbench/engine/scheduler/index.ts:1248-1450`).
+- The starvation clock counts from `createdTick` even while an order is ineligible, so an ineligible order can be picked first each tick; the loop still drains every other eligible order.
+
+## Verdict
+
+**Works.** The next eligible order binds, and no qualifying order is skipped.
+

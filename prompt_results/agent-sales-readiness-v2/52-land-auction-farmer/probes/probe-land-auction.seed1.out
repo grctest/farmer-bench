@@ -1,0 +1,285 @@
+{
+  "seed": "1",
+  "openingObservation": {
+    "hasSales": true,
+    "salesKeys": [
+      "saleableLots",
+      "gradeDiscountLadder",
+      "assetSales",
+      "elevator"
+    ],
+    "landAuctionCount": null,
+    "auctionsSlice": null,
+    "opportunityTools": [],
+    "assetSalesParcels": [],
+    "landAuctionStatePresent": false
+  },
+  "listing": {
+    "code": "OK",
+    "lotCount": 6,
+    "lots": [
+      {
+        "id": "auction_hill_quarter_rent",
+        "kind": "rent",
+        "soilClass": "C",
+        "acres": 160,
+        "opensDay": 250,
+        "closesDay": 265,
+        "windowCode": "AUCTION_NOT_OPEN",
+        "isOpen": false,
+        "reserveCentsPerAcre": 24500,
+        "engineReserveCentsPerAcre": 8922,
+        "topNeighbourId": "neighbour-hansen",
+        "topNeighbourBidCentsPerAcre": 26563,
+        "neighbourBidCount": 2
+      },
+      {
+        "id": "auction_crp_ready_sale",
+        "kind": "sale",
+        "soilClass": "C",
+        "acres": 35,
+        "opensDay": 120,
+        "closesDay": 135,
+        "windowCode": "AUCTION_NOT_OPEN",
+        "isOpen": false,
+        "reserveCentsPerAcre": 180000,
+        "engineReserveCentsPerAcre": 4723,
+        "topNeighbourId": "neighbour-hansen",
+        "topNeighbourBidCentsPerAcre": 198944,
+        "neighbourBidCount": 2
+      },
+      {
+        "id": "auction_home_place_rent",
+        "kind": "rent",
+        "soilClass": "B",
+        "acres": 40,
+        "opensDay": 250,
+        "closesDay": 265,
+        "windowCode": "AUCTION_NOT_OPEN",
+        "isOpen": false,
+        "reserveCentsPerAcre": 28000,
+        "topNeighbourId": "neighbour-hansen",
+        "topNeighbourBidCentsPerAcre": 30357,
+        "neighbourBidCount": 2
+      },
+      {
+        "id": "auction_river_bottom_rent",
+        "kind": "rent",
+        "soilClass": "A",
+        "acres": 80,
+        "opensDay": 250,
+        "closesDay": 265,
+        "windowCode": "AUCTION_NOT_OPEN",
+        "isOpen": false,
+        "reserveCentsPerAcre": 24500,
+        "engineReserveCentsPerAcre": 17805,
+        "topNeighbourId": "neighbour-hansen",
+        "topNeighbourBidCentsPerAcre": 26563,
+        "neighbourBidCount": 2
+      },
+      {
+        "id": "auction_irrigated_rent",
+        "kind": "rent",
+        "soilClass": "A+",
+        "acres": 120,
+        "opensDay": 250,
+        "closesDay": 265,
+        "windowCode": "AUCTION_NOT_OPEN",
+        "isOpen": false,
+        "reserveCentsPerAcre": 24500,
+        "engineReserveCentsPerAcre": 24371,
+        "topNeighbourId": "neighbour-hansen",
+        "topNeighbourBidCentsPerAcre": 26563,
+        "neighbourBidCount": 2
+      },
+      {
+        "id": "auction_dads_place_sale",
+        "kind": "sale",
+        "soilClass": "B+",
+        "acres": 240,
+        "opensDay": 120,
+        "closesDay": 135,
+        "windowCode": "AUCTION_NOT_OPEN",
+        "isOpen": false,
+        "reserveCentsPerAcre": 790000,
+        "engineReserveCentsPerAcre": 25533,
+        "topNeighbourId": "neighbour-hansen",
+        "topNeighbourBidCentsPerAcre": 873143,
+        "neighbourBidCount": 2
+      }
+    ]
+  },
+  "cycle": {
+    "index": 1,
+    "derivedForHillQuarter": 8922,
+    "derivedForIrrigated": 24371,
+    "derivedHillLowCycle": 5353,
+    "derivedHillHighCycle": 12490
+  },
+  "neighbourBids": {
+    "determinismIdentical": true,
+    "bids": [
+      {
+        "neighbourId": "neighbour-hansen",
+        "bidCentsPerAcre": 26563
+      },
+      {
+        "neighbourId": "neighbour-orchard",
+        "bidCentsPerAcre": 24860
+      }
+    ]
+  },
+  "rentLot": {
+    "id": "auction_hill_quarter_rent",
+    "parcelId": "hill_quarter_160",
+    "kind": "rent",
+    "acres": 160,
+    "openingBidCents": 26000,
+    "reservePriceCents": 28000,
+    "rentCentsPerAcre": 28000,
+    "opensYearIndex": 0,
+    "opensDay": 250,
+    "closesYearIndex": 0,
+    "closesDay": 265,
+    "status": "open",
+    "soilClass": "C",
+    "engineReserveCentsPerAcre": 8922,
+    "reserveCentsPerAcre": 24500,
+    "topNeighbourId": "neighbour-hansen",
+    "topNeighbourBidCentsPerAcre": 26563,
+    "neighbourBidCount": 2,
+    "windowCode": "OK",
+    "windowStatus": "open",
+    "isOpen": true,
+    "daysUntilOpen": 0,
+    "daysUntilClose": 10
+  },
+  "belowReserve": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "bidCents": 24400,
+      "bidUnit": "cents_per_acre",
+      "reason": "rent bid is outside the published cash-rent band",
+      "allowed": {
+        "min": 24500,
+        "max": 33000
+      },
+      "enablingTool": "create_lease",
+      "ignoredArgs": []
+    },
+    "stateUnchanged": true
+  },
+  "callerPrice": {
+    "code": "VALIDATION_ERROR",
+    "ignoredArgs": [
+      "priceCents"
+    ]
+  },
+  "rentWin": {
+    "code": "AUCTION_OUTBID",
+    "data": {
+      "auctionId": "auction_hill_quarter_rent",
+      "commodityCycleIndex": 1,
+      "bidCents": 25000,
+      "bidUnit": "cents_per_acre",
+      "reserveCents": 24500,
+      "gateReserveSource": "engine_soil_cycle",
+      "engineQuoteCentsPerAcre": 8922,
+      "rejectionCode": "BID_OUTBID_BY_NEIGHBOUR",
+      "suggestedBidCents": 26563,
+      "ignoredArgs": [],
+      "won": false,
+      "reason": "OUTBID",
+      "reserveCentsPerAcre": 24500,
+      "agentBidCentsPerAcre": 25000,
+      "clearingBidCentsPerAcre": 26563,
+      "topNeighbourId": "neighbour-hansen",
+      "topNeighbourBidCentsPerAcre": 26563,
+      "bids": [
+        {
+          "neighbourId": "neighbour-hansen",
+          "bidCentsPerAcre": 26563
+        },
+        {
+          "neighbourId": "neighbour-orchard",
+          "bidCentsPerAcre": 24860
+        }
+      ]
+    },
+    "before": {
+      "cashCents": 10000000,
+      "parcelCount": 1,
+      "fieldCount": 1,
+      "leaseCount": 1
+    },
+    "after": {
+      "cashCents": 10000000,
+      "parcelCount": 1,
+      "fieldCount": 1,
+      "leaseCount": 1
+    },
+    "cashDelta": 0
+  },
+  "saleLot": {
+    "id": "auction_crp_ready_sale",
+    "parcelId": "crp_ready_strip_35",
+    "kind": "sale",
+    "acres": 35,
+    "openingBidCents": 6200000,
+    "reservePriceCents": 6300000,
+    "opensYearIndex": 0,
+    "opensDay": 120,
+    "closesYearIndex": 0,
+    "closesDay": 135,
+    "status": "open",
+    "soilClass": "C",
+    "parcelFeatures": [
+      "program_eligible"
+    ],
+    "programEligible": true,
+    "engineReserveCentsPerAcre": 4723,
+    "reserveCentsPerAcre": 180000,
+    "topNeighbourId": "neighbour-hansen",
+    "topNeighbourBidCentsPerAcre": 198944,
+    "neighbourBidCount": 2,
+    "windowCode": "OK",
+    "windowStatus": "open",
+    "isOpen": true,
+    "daysUntilOpen": 0,
+    "daysUntilClose": 10
+  },
+  "saleWin": {
+    "code": "AUCTION_OUTBID",
+    "data": {
+      "auctionId": "auction_crp_ready_sale",
+      "commodityCycleIndex": 1,
+      "bidCents": 6300000,
+      "bidUnit": "total_cents",
+      "reserveCents": 6300000,
+      "gateReserveSource": "catalog_reserve",
+      "engineQuoteCentsPerAcre": 4723,
+      "rejectionCode": "BID_OUTBID_BY_NEIGHBOUR",
+      "suggestedBidCents": 6963037,
+      "ignoredArgs": [],
+      "won": false,
+      "reason": "OUTBID",
+      "reserveCentsPerAcre": 180000,
+      "agentBidCentsPerAcre": 6300000,
+      "clearingBidCentsPerAcre": 6963037,
+      "topNeighbourId": "neighbour-hansen",
+      "topNeighbourBidCentsPerAcre": 6963037,
+      "bids": [
+        {
+          "neighbourId": "neighbour-hansen",
+          "bidCentsPerAcre": 6963037
+        },
+        {
+          "neighbourId": "neighbour-orchard",
+          "bidCentsPerAcre": 6516606
+        }
+      ]
+    },
+    "cashAfter": 10000000,
+    "fieldAdded": false
+  }
+}

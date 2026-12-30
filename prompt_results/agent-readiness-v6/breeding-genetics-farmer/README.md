@@ -1,38 +1,98 @@
-# Audit: The breeding and genetics farmer (agent-readiness-v6)
+# The breeding and genetics farmer — agentic-readiness audit
 
-## Overall verdict
+Re-derived source-first on 2026-12-29 from the current tree for
+`prompts/scenario-prompts/47-breeding-genetics-farmer.md`.
 
-**Partially functional.**
+## Verdict
 
-- **Technical support:** Partial. The engine mechanics for selection-index math, pedigree inbreeding, sync protocols, timed AI, embryo transfer, gestation, parturition genetics, the unified sale gate and the bounded genetics ledger all have live callers and persisted seams. However, the *public provider-facing surface* blocks the core loop: `manage_livestock`'s exported schema omits `herd_id`/`herdId`, `method`, `sireId` and `semenSku`, so a schema-driven agent cannot target a herd or perform AI breeding through the advertised tool. The mate-selection tool is also dead on a fresh farm because caller candidate arrays are quarantined and never evaluated.
-- **Economic result:** Not verifiable. No fixed-seed dispatcher probe was run (operator forbids tests and did not authorize a probe). Source-derived arithmetic shows real cost posts (sync 26,000–38,000 cents; embryo transfer 250,000 cents at 50%; AI 1,500–6,000 cents; pregnancy check 1,500 cents) and real settlement paths (dairy EPD yield, auction book-value adjustment, calf-count NAV for opening herds, cull proceeds), but cannot prove that 365-day genetic gain nets a profit for this persona. For the only breedable-herd acquisition path (buying, since the opening herd is a layer flock), the current calving mutation adds head without book value and NAV falls back to raw `valueCents`, so calf-crop genetic gain does not settle into NAV for that herd.
+- **Overall: Partially functional** (technical support).
+- **Technical support:** the public tool surface, registries, ledger, sale
+  gates, Night hooks and invariants exist, but several staged gates fail so the
+  genetics loop is not end-to-end. The strongest blockers are the
+  `get_genetics` provider schema (blocks `cursor` and candidate arrays), the
+  live Night birth path (parent/donor EPDs are never written to the offspring
+  ledger), manual `parturition`/`assist_birth` resetting herd age, and the
+  advertised `cosynch` protocol id not matching the engine key.
+- **Economic result: not re-probed.** Source arithmetic shows the one-year
+  economics are not established and are likely negative for an embryo-transfer
+  programme (250,000 c per attempt against ~112,000 c of added book NAV per
+  calf). Multi-year genetic gain depends on fixes to the offspring ledger and
+  the transfer cap; a fixed-seed 365-day probe is still required.
 
-## Scope and evidence conventions
+## Fixed evidence frame (declared, not probed)
 
-- **Persona:** a herd geneticist running a full 365-day season through the public tool surface; genetic gain is the whole edge (selection index under an inbreeding ceiling, breeding windows, sync/timed AI, embryo transfer, cull-and-replace). Ration formulation, grazing, housing and price strategy are out of scope except where a breeding decision changes them.
-- **Seed / ruleset / opening / horizon:** seed is operator-supplied and was not exercised (no probe). Static defaults: `rulesetId: 'realism_v1'` and `livestockDetail: 'individual'` from `src/farmbench/engine/run-config.ts#resolveRunConfig`/`#resolveLivestockDetail`; horizon 365 days (`DAYS_PER_CROP_YEAR`). Reference opening scenario `src/farmbench/engine/scenario.ts#LIVESTOCK` contains only `H-001` (layer, 60 head) and no seeded genetics ledger. A breedable herd therefore requires `buy_livestock`.
-- **Evidence labels used:** **source-verified** (derived from current source), **committed-artifact** (dated generated file, e.g. `docs/reference/tools/*.json`), **historical** (prior-report lead in the prompt), **runtime-probed** (none — no probe authorized).
-- No `bun test`, full check chain, live model provider, fixed-seed dispatcher probe, or source/test/catalog/config/`lat.md` modification was performed. All findings below are source-verified unless noted.
-
-## Findings by severity
-
-| Severity | Count | IDs |
+| Field | Value | Source |
 |---|---|---|
-| Critical | 1 | BG-C1 |
-| High | 4 | BG-H1 (F-BG-09), BG-H2, BG-H3, BG-H4 |
-| Medium | 3 | BG-M1, BG-M2, BG-M3 |
-| Low | 2 | BG-L1, BG-L2 |
+| Ruleset | `realism_v1` | `src/farmbench/engine/run-config.ts#resolveRunConfig` |
+| Livestock detail | `individual` (fixed) | `src/farmbench/engine/run-config.ts#resolveLivestockDetail` |
+| Opening scenario | canonical opening: cash 10,000,000 c, one field, ONE herd `H-001` = 60 layers; no breeding herd, no genetics ledger | `src/farmbench/engine/scenario.ts#LIVESTOCK` |
+| Horizon | 365 days / 1,460 ticks | prompt |
+| Seed | no fixed-seed dispatcher probe was run (no operator authorization) | — |
 
-See `findings-and-fixes.md` for exact file/symbol fixes and positive/negative regression scenarios, and `verification.md` for the dispatcher/registry verification and evidence inventory.
+## Evidence classes
 
-## Documents
+- **source-verified** — symbol and logic read in the current tree; the primary
+  basis for every claim in this report.
+- **committed-artifact** — checked-in report/artifact, not used as current proof.
+- **runtime-probed** — none (no dispatcher probe authorized).
+- **historical** — prior finding ids referenced only for continuity.
 
-1. `stage-1-orientation.md` — `get_genetics`, `get_herd_status`, `get_advanced_reproduction_status`.
-2. `stage-2-mate-selection.md` — `manage_livestock action=genetics|mating_plan`, `get_genetics`.
-3. `stage-3-breeding-windows.md` — `breed method=natural|ai`, `pregnancy_check`, `parturition`.
-4. `stage-4-assisted-reproduction.md` — `schedule_sync_protocol`, `transfer_embryo`, timed AI.
-5. `stage-5-culling.md` — `sell`/`auction`, `send_to_processing`, processor queues, gate parity.
-6. `stage-6-ledger-bounds.md` — `get_genetics` paging, ledger cap, IDs, offspring persistence.
-7. `stage-7-profit.md` — costs, calf crop, genetic value, NAV and one-year economics.
-8. `findings-and-fixes.md` — ranked findings, exact fixes, regression scenarios, resolved-since-prior-audit.
-9. `verification.md` — reality-vs-intent verification and evidence inventory.
+## Stage results
+
+| Stage | Technical verdict | Economic verdict |
+|---|---|---|
+| [1. Orientation](stage-1-orientation.md) | Partially functional — `get_genetics` schema blocks paging; opening is layer-only | n/a |
+| [2. Mate selection](stage-2-mate-selection.md) | Partially functional — ledger/caller EPD authority works; schema parity and sire entry gaps | not re-probed |
+| [3. Breeding windows](stage-3-breeding-windows.md) | Partially functional — windows/Night gestation work; `parturition` resets age; `method` unadvertised | not re-probed |
+| [4. Assisted reproduction](stage-4-assisted-reproduction.md) | Partially functional — protocols/transfer execute; id mismatch, durable cap, donor inheritance on Night | not re-probed |
+| [5. Culling](stage-5-culling.md) | Partially functional — shared sale gate across all outlets; genetics premium missing on live sale | not re-probed |
+| [6. Ledger bounds](stage-6-ledger-bounds.md) | Partially functional — cap/dedupe/invariants hold; `cursor` unreachable; yearless newborn ids | n/a |
+| [7. Profit](stage-7-profit.md) | Partially functional — cost/settlement trace clean; 365-day settlement not viable | not re-probed |
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-1-orientation.md](stage-1-orientation.md)
+- [stage-2-mate-selection.md](stage-2-mate-selection.md)
+- [stage-3-breeding-windows.md](stage-3-breeding-windows.md)
+- [stage-4-assisted-reproduction.md](stage-4-assisted-reproduction.md)
+- [stage-5-culling.md](stage-5-culling.md)
+- [stage-6-ledger-bounds.md](stage-6-ledger-bounds.md)
+- [stage-7-profit.md](stage-7-profit.md)
+
+## Top findings
+
+1. **F-BG-01 (High)** — `get_genetics` hand-written schema rejects `cursor` (and
+   replacement-rate inputs) and types `sires`/`dams` as numbers, so stage-6
+   paging and caller candidate arrays are unreachable through the provider
+   surface.
+2. **F-BG-02 (High)** — the live Night calving path (`advanceHerdDetail`) calls
+   `calveAnimals` without the genetics ledger or the ET donor stamp; offspring
+   records get no parental EPD/inbreeding and the ET donor stamp is discarded.
+3. **F-BG-03 (High)** — `parturition` and `assist_birth` set the dam herd's
+   `daysSinceBirth` to 0, resetting herd age and blocking rebreeding for 450
+   days.
+4. **F-BG-04 (Medium)** — docs/tool description advertise `cosynch`; the engine
+   key is `co_synch` and no read publishes the protocol catalogue.
+5. **F-BG-05 (Medium)** — exported `manage_livestock` schema omits `method`
+   (and `sireId`/`heatDetection`/`nitrogenTankLevelPct`/`breedingSpecies`), and
+   the description/`MANAGE_LIVESTOCK_ACTIONS` omit `genetics`, `mating_plan`,
+   `auction` and `processor_delivery`.
+6. **F-BG-06 (Medium)** — embryo transfers are capped at 8 for the lifetime of
+   the run with no archival/pruning; after 8 the ET capability is dead.
+7. **F-BG-07 (Medium)** — newborn animal/genetics ids (`<herd>-NB<day>-<n>`)
+   omit the year, so a later-year calf collides and either replaces the record
+   or trips the duplicate-animal invariant.
+8. **F-BG-08 (Medium)** — `geneticsBookValueAdjustment` is applied at auction,
+   processor delivery and dairy milk only; live sale and `cull_livestock` ignore
+   it (outlet value parity gap).
+
+## Method
+
+- Read the required `lat.md/` pages, root `README.md` and `CHANGELOG.md`.
+- Verified each cited symbol against current source, then traced
+  registry → schema → validation → handler → engine mutation → Night/scheduler
+  → persisted state/invariants → observation → ledger/NAV.
+- No source, tests, catalogues, configuration or `lat.md/` files were modified.
+- No dispatcher probe was run, so no `runtime-probed` claim is made.

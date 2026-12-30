@@ -1,62 +1,62 @@
-# Stage 8 - Settlement and evidence
+# Settlement and evidence
 
-Status: **PARTIAL**. When the event is reached, the value genuinely lands in cash, receivables,
-NAV and buyer standing. But the intended buyer-default event is not independently reachable, and
-for late-season contracts it falls outside the 365-day horizon.
+## Scope
 
-## What the docs say
+Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-- `lat.md/marketing-channels.md` - the default/appeal loop is described as a priced receivable
-  settlement; `lat.md/scoring.md` - deferred-sale exposure is discounted on the terminal basis.
-- `lat.md/simulation.md` - a crop year is 365 days / 1,460 ticks.
+## Probe setup
 
-## Where the value lands (live paths)
+- Seed `1`, canonical opening.
+- A deferred-pay forward contract is signed through the public dispatcher (`sign_marketing_contract`) and 100 bu of corn are placed in inventory so the delivery is not gated by a missing lot.
+- Settlement runs through `settleDueForwardContracts` (the exact function the markets tick calls at `src/farmbench/engine/market-system.ts:569`).
+- Part 1 walks the **live** flow: delivery day 10 morning, payment day 20 evening, then a 365-day (morning/afternoon/evening) settlement walk.
+- Part 2 injects `buyerDefaultKey(contractId)` into `programsState.applications` (no live writer exists) to exercise the haircut, blacklist and appeal branches.
 
-- Cash and receivable: `marketing-contracts.ts:885-912` posts `cash` (50%), `marketing` (50%) and
-  clears `receivables` (100%).
-- NAV: `receivables` is an asset priced at par in holding and forced bases
-  (`src/farmbench/engine/scoring.ts:133`, `:901`, `:1063`), so the cleared receivable with half
-  the cash lowers NAV by the haircut.
-- Buyer standing: `marketSalePaths.blacklistedBuyers` + `counterpartyStanding`
-  (`marketing-contracts.ts:979-987`), read by `buyer-standing.ts#getBuyerStanding` and enforced by
-  `buyerStandingBlock` at every outlet (Stage 4).
-- Reputation: `recordDefaultReputation` (`marketing-contracts.ts:1037`).
+## Live 365-day result
 
-Probe evidence (seed 1, `/tmp/opencode/probe-default-appeal.ts`): 30,000c receivable ->
-15,000c cash, blacklist set, standing and reputation both fall, contract receivable zeroed. This
-is a real settlement, not a notice-only tool.
+| Metric | Value |
+|---|---|
+| Contract | `FWD-0-1-0001` (deferred_pay, 100 bu corn, 460c/bu) |
+| Delivery (day 10) | `receivableCents: 46000`, status `pending_payment` |
+| Payment (day 20) | `cashDelta: 46000`, status `settled` |
+| `defaults` max over the year | **0** |
+| `buyer_default:` markers ever | **0** |
+| Blacklist entries ever | **0** |
+| Final `marketSalePaths` | `null` (never created) |
 
-## Horizon and evidence gaps
+So in a full year the deferred-pay buyer simply pays in full; nothing about the default/appeal mechanic is reached, and no value moves for it (probe `B4`, `C1`).
 
-- The buyer-default cascade requires `paymentDay` to be reached
-  (`marketing-contracts.ts:863-875`). A deferred-pay contract signed late in the year can have
-  `paymentYearIndex` one greater than delivery (`:520-525`), so its default consequence lands
-  in year 2 and never appears inside the 365-day attempt; the receivable is then carried into
-  the terminal mark at par.
-- The terminal deferred-sale clawback that would price that risk is caller-supplied:
-  `src/farmbench/engine/scoring.ts#terminalNavAssessment` (`:1657-1678`) takes
-  `deferredSaleExposureCents`, and `src/farmbench/season/attempt.ts` only forwards
-  `config.deferredSaleExposureCents ?? 0` (`:176`, `:210`). No code derives it from open
-  deferred-pay receivables, so in a normal season the 20%
-  (`DEFERRED_SALE_SETTLEMENT_RISK_PCT`, `scoring.ts:1591`) haircut applies only if an operator
-  supplies a number.
-- I did not run a full 365-day season (compute-prohibitive here); this horizon conclusion is
-  source-verified from the payment-day gate and the year-index arithmetic, not from a full-year
-  probe.
+## Injected-default result (what the mechanic does when reached)
 
-## What works
+| Effect | Observed |
+|---|---|
+| Cash | 46,000c receivable → 23,000c cash; 23,000c haircut debited to `marketing` |
+| Notices | `BUYER_DEFAULT`, `BUYER_DEFAULT_WRITE_OFF` |
+| Blacklist | `["spot_elevator"]`; `defaults: 1` |
+| Delivery standing | 70 → 45 |
+| Reputation record | 50 → 25 (written under the `spot_elevator` alias key) |
+| `getBuyerStanding` score | 51 → 48 (the reputation half is read from a different key) |
+| Collection row | none (recovery 0) |
+| Appeal (granted) | blacklist + marker cleared, standing 45 → 55, reputation 25 → 55, cash −25,000c |
+| Appeal (denied) | blacklist + marker retained, standing 45 → 40, cash −25,000c |
 
-- The haircut, receivable clearing, blacklist, standing and reputation writes are all real and
-  observable, with balanced ledger entries and notices.
+## Is the mechanic cosmetic?
 
-## What is broken or missing
+- **The settlement arithmetic is real, not cosmetic.** When a marker exists, the ledger moves: cash is reduced, the receivable is closed, a write-off notice is filed, the buyer is blacklisted, standing and reputation are lowered. `BUYER_DEFAULT_HAIRCUT_PCT = 0.5` literally drives the posted amount (46,000 → 23,000).
+- **The mechanic is unreachable, however.** No live process produces the `buyer_default:` marker, and therefore no real season ever reaches any of the above. The docs already say as much (`lat.md/marketing-channels.md`).
+- **The appeal restores standing/reputation but never cash.** That matches the published `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0`; a "cleared" appeal cannot make the farm whole on cash, only on buyer standing.
 
-- The event that feeds them is a seller shortfall, not a buyer default (Stage 4).
-- In-year reachability depends on the payment day; late contracts escape the horizon.
-- The forced-basis deferred-sale haircut is not wired to real receivables.
+## Overall verdict
 
-## Fix
+**Blocked for this lens.** Three things have to land for the default-and-appeal loop to be usable by an agency:
 
-- Add a real buyer-payment outcome and scope the marker to it.
-- Derive `deferredSaleExposureCents` from outstanding deferred-pay `receivableCents` in attempt
-  execution instead of a caller default of zero.
+1. A live, engine-derived buyer non-payment event that writes `buyerDefaultKey(contractId)` (currently zero writers; F-01).
+2. A structured refusal for a blacklisted buyer instead of the unregistered `HARNESS_ERROR` (F-02).
+3. A discovery path for the default state: the observation `contracts` slice is budget-pruned (F-03), and the appeal outcome is a seeded coin flip rather than an evidence decision (F-04).
+
+Everything downstream (haircut ledger posting, blacklist, standing, appeal clearing) is real and observable once state exists; the gap is that the state never originates and the entry points break or hide it.
+
+## Status
+
+- Evidence class: `runtime-probed` (seed 1, 365-day settlement walk) + `source-verified`.
+- Outcome: **blocked** — real conditional mechanic, unreachable in live play.

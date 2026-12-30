@@ -1,30 +1,54 @@
-# Canning processing line — individual-entity audit (FarmBench)
+# Canning line (FarmBench individual-entity audit)
 
-- Prompt: `prompts/plan-prompt/processing-03-canning-line.md`
-- Entity: the `canning` processing/postharvest line (Canning) — capital line, real batch/lot minting, shelf-life spoilage, engine price/gate, postharvest interaction, observation and economics.
-- Evidence frame (recorded, **not executed**): fixed seed `1`, ruleset `standard`, opening scenario `standard`, horizon 365 days / 1,460 ticks. **No fixed-seed public-dispatcher probe was run** (operator authorization not given); runtime behavior was not re-probed. No `bun test`, check chain, or live model provider was used.
-- Claim labels: every current statement below is **source-verified** (derived from current source/docs). Prior-audit statements are **historical** leads only. No current claim is **runtime-probed** or treated as a **committed-artifact** proof of today's behavior.
+Audit of the single `canning` value-added processing line against the current source tree on 2026-12-29.
 
-## Overall verdict
+## Verdict
 
-**Partially functional** — the core loop (build → consume a real raw lot → mint a `processed_canning` lot → sell at the engine price) is present, exposed and source-reachable, but two High gaps remain: the finished lot takes the line's static `preserved` grade instead of persisted source quality, and the only advertised recovery path for a built line (`decommission_processing_line`) is a phantom enabling tool with no registered tool behind it.
+**Partially functional.**
 
-- **Technical support:** core loop present; 2 High, 3 Medium, 2 Low findings. Build, price authority, sale gates, Night spoilage, observation and invariants are source-verified. Idempotency and finished-lot selector remain open (Medium). Within a single 365-day horizon, 365-day shelf-life spoilage is unreachable by source arithmetic (Medium limitation).
-- **Economic result (reported separately):** source-derived unit economics are strongly positive conditional on raw produce at catalog base price (about +94,451¢ per full-capacity day against 3,200,000¢ capital; ~34 full-capacity days to pay back capital). This is arithmetic, not a seeded run; **entity profitability is not established**. See [stage-09](stage-09-profit-invariants-and-repeatability.md).
+- Technical support: the canning line is source-wired from `build_processing_line` through `process_value_added_batch`, finished-lot minting, Night shelf-life handling, `sell_direct`/`sell_product`, observation, invariants and NAV. Two High defects prevent a fully functional verdict: tonne-unit sugar beet cannot be processed, and downgraded finished lots price differently at `sell_direct` and `sell_product`.
+- Economic result: source-derived arithmetic on the published constants shows positive gross margin for potato/pumpkin canning (see [stage-09](stage-09-profit-invariants-and-repeatability.md)). No fixed-seed runtime season was executed, so this is not a runtime profitability claim.
 
-## Index
+## Evidence scenario
 
-| Stage | Document | Verdict |
+- Seed: `1` (recorded for reproducibility; not executed)
+- Ruleset: `realism_v1` (default `run-config` ruleset)
+- Opening scenario: default `buildStartingState` opening (10,000,000¢ starting cash, 1 crop year)
+- Horizon: 365 days × 4 phases = 1,460 ticks
+- Evidence classes used: `source-verified` throughout; no `runtime-probed` claims. Prior report contents are treated as `historical` only.
+
+## Stage results
+
+| Stage | Result | Document |
 |---|---|---|
-| 1. Identity and line profile | [stage-01](stage-01-identity-and-line-profile.md) | Pass |
-| 2. Build and capital | [stage-02](stage-02-build-and-capital.md) | Pass |
-| 3. Batch processing and lot minting | [stage-03](stage-03-batch-processing-and-lot-minting.md) | Partial (F-01, F-03) |
-| 4. Shelf life and spoilage | [stage-04](stage-04-shelf-life-and-spoilage.md) | Partial (F-05) |
-| 5. Sale gate and price authority | [stage-05](stage-05-sale-gate-and-price-authority.md) | Partial (F-04, F-07) |
-| 6. Postharvest interaction | [stage-06](stage-06-postharvest-interaction.md) | Partial (F-01) |
-| 7. Observation and alerts | [stage-07](stage-07-observation-and-alerts.md) | Pass |
-| 8. Failure modes and recovery | [stage-08](stage-08-failure-modes-and-recovery.md) | Partial (F-02, F-06) |
-| 9. Profit, invariants and repeatability | [stage-09](stage-09-profit-invariants-and-repeatability.md) | Not verifiable (source arithmetic only) |
+| 1. Identity and line profile | Pass (source-verified) | [stage-01](stage-01-identity-and-line-profile.md) |
+| 2. Build and capital | Pass (source-verified) | [stage-02](stage-02-build-and-capital.md) |
+| 3. Batch processing and lot minting | Partial (High: tonne input dead; Medium: no idempotency key) | [stage-03](stage-03-batch-processing-and-lot-minting.md) |
+| 4. Shelf life and spoilage | Pass with horizon caveat (source-verified) | [stage-04](stage-04-shelf-life-and-spoilage.md) |
+| 5. Sale gate and price authority | Partial (High: outlet grade-price parity) | [stage-05](stage-05-sale-gate-and-price-authority.md) |
+| 6. Postharvest interaction | Partial (grade/value feed through; withdrawal lineage over-reaches) | [stage-06](stage-06-postharvest-interaction.md) |
+| 7. Observation and alerts | Partial (capacity/age/shelf life exposed; next-tool hint incomplete) | [stage-07](stage-07-observation-and-alerts.md) |
+| 8. Failure modes and recovery | Partial (specific codes; missing/incorrect recovery hints) | [stage-08](stage-08-failure-modes-and-recovery.md) |
+| 9. Profit, invariants and repeatability | Source-wired; economics positive by arithmetic; not runtime-probed | [stage-09](stage-09-profit-invariants-and-repeatability.md) |
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive/negative regression scenarios, and "Resolved since prior audit".
-- [verification.md](verification.md) — method, source files inspected, evidence labels and limits.
+## Finding summary
+
+| Id | Severity | Finding |
+|---|---|---|
+| F-01 | High | Advertised `sugar_beet` canning input is dead because `rawLotQuantityKg` has no tonne conversion. |
+| F-02 | High | Downgraded finished lots price differently at `sell_direct` and `sell_product`. |
+| F-03 | Medium | `process_value_added_batch` has no idempotency key; retries consume more source. |
+| F-04 | Medium | `sell_product` has no lot selector and silently ignores `lotId`. |
+| F-05 | Medium | Expired finished-good recovery hints are wrong or missing across outlets. |
+| F-06 | Medium | Crop-derived canning batches can inherit an unrelated herd withdrawal. |
+| F-07 | Low | Healthy lines/lots lack an explicit next-enabling-tool hint. |
+| F-08 | Low | Sold batches can remain visible in status/alerts until the next Night. |
+| F-09 | Low | `process_value_added_batch` advertises an ignored `quantity`; empty required args hit domain errors. |
+
+Full detail and fixes: [findings-and-fixes.md](findings-and-fixes.md).
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- Stage documents `stage-01` through `stage-09`

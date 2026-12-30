@@ -1,49 +1,74 @@
-# Stage 3: Rule setup and enabling tools
+# 3. Rule setup and enabling tools
 
-**Stage verdict: Partially functional** — evidence class **source-verified** (no runtime probe was performed).
+## Scope
 
-`set_automation` stores, bounds and cancels `auto_feeder` rules, and enforces the feeder link when `assetId` is supplied. But the provider schema omits `assetId`, so the exact-binding path the handler validates and the advisory recommends is not reachable from the advertised contract.
+`set_automation`, `AUTOMATION_RULE_KINDS`, `auto_feeder` rule validation, exact
+asset binding through `assetForRule`, advisory reporting for unbound rules and
+the enabling-tool guidance.
+
+## Source trace
+
+- `AUTOMATION_RULE_KINDS` in
+  `src/farmbench/engine/state/advanced-systems-state.ts` is
+  `['irrigation_timer', 'frost_heater', 'auto_feeder', 'security',
+  'overnight_work_continuation', 'set_milking']` (the brief lists the first
+  five; `set_milking` is an additional kind used by the robotic milker).
+- `set_automation` (`operations.ts`, order 59.5, phase `M/A/E`) accepts
+  `ruleType`/`rule_type`/`kind`, optional `ruleId`/`rule_id`, `fieldId`,
+  `herdId`, `assetId`, `triggerPct`, `amount`, `cancel` and `enabled`. The
+  provider schema is closed and includes `assetId` via
+  `AUTOMATION_HANDLER_ARG_KEYS` in
+  `src/farmbench/tools/input-schema-fallbacks.ts`.
+- An unknown rule kind is refused with `VALIDATION_ERROR` and the allowed list.
+- `auto_feeder` requires a non-empty `herdId` that resolves to a persisted herd;
+  an unknown herd returns `UNKNOWN_ID`.
+- If an `assetId` is supplied: it must exist (`UNKNOWN_ID`), the asset's profile
+  `ruleKind` must equal the rule kind (`VALIDATION_ERROR`), an `auto_feeder`
+  asset must have `linkedId === herdId` (`VALIDATION_ERROR`), and no other
+  enabled rule may already bind the same asset.
+- Default rule id is `AUTO-${kind}`; a caller wanting more than one feeder must
+  pass a distinct `ruleId` (documented in the advisory message).
+- The rule itself is stored as an intent in `state.automation.rules` with
+  `enabled: true`, `createdYearIndex`/`createdDay`. Nothing about the asset is
+  required at creation time.
+- The resolver `assetForRule(state, ruleKind, targetId, assetId)` in
+  `automation-assets.ts` filters serviced assets (`conditionPct > 0`) by
+  profile `ruleKind`, then binds by exact `assetId` or by a unique `linkedId`
+  match. Ambiguous matches return `undefined` rather than guessing.
+- `boundAssetIdsForRules(state)` derives the authoritative bound-asset set from
+  enabled rules and is used by the Night pass; an asset with no enabled rule is
+  idle.
+
+At Night, an enabled rule whose asset cannot be resolved produces an execution
+record `{ applied: false, reason: 'no_execution_seam' }` and an
+`AUTOMATION_RULE_ADVISORY` notice whose text names the exact next tool:
+`set_automation` to bind an ambiguous asset, `service_automation` for a worn
+asset, or `buy_automation` to buy the matching asset. A rule whose asset exists
+but is unpowered records `power_unavailable`.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Evidence | Anchor |
 |---|---|---|
-| Exposed | PARTIAL | One `set_automation` registration (order 59.5, phase M/A/E) with generated schema. The probe shows `action, advisoryOnly, amount, amountCents, cancel, cancelFeeCents, enabled, field_id, frostPocketOffsetC, guardianHerdId, guardian_herd_id, herd_id, nightMove, rainNextTicks, rule_id, rule_type, stop_rule, triggerCents, triggerPct, verb, withdrawal_ticks, work_order_id, dry_run` — **no `assetId`**, though the handler reads it (operations.ts line 495). |
-| Reachable | PARTIAL | A rule can be created from `rule_type`/`rule_id`/`herd_id`; exact asset binding cannot be expressed. |
-| Executed | PASS | The handler validates and stores the rule in `state.automation.rules` (operations.ts lines 532–553). |
-| Effective | PASS | `runNightAutomations` consumes enabled rules through `assetForRule` (automation.ts lines 561–565, 743–748). |
-| Observable and recoverable | PARTIAL | The result returns the stored rule; a rule with no serviced asset gets `no_execution_seam` plus an `AUTOMATION_RULE_ADVISORY` notice. The notice tells the agent to call `set_automation` with `assetId`, an argument the schema does not offer. |
-| Settled and durable | PASS | `assertAdvancedSystemsState#assertAutomation` validates bounded rules, unique ids, known kinds, booleans, dates and trigger/amount ranges (invariants-advanced-systems.ts lines 164–208). |
-| Repeatable and economical | PASS (setup) | Re-using the same `rule_id` replaces the rule in place (operations.ts lines 544–545); `cancel`/`enabled:false` removes it (434–447). |
+| `auto_feeder` is a valid standing rule kind | source-verified | `advanced-systems-state.ts#AUTOMATION_RULE_KINDS` |
+| `set_automation` persists bounded rules / cancels by id | source-verified | `operations.ts` `set_automation` |
+| `auto_feeder` must bind one herd; exact asset binding is validated | source-verified | `set_automation` validation block |
+| Rule→asset resolution skips worn/ambiguous assets and honours `assetId` | source-verified | `automation-assets.ts#assetForRule`, `#boundAssetIdsForRules` |
+| Unbound rule is reported as advisory, not executed | source-verified | `automation.ts#runNightAutomations` |
+| Advisory message names the next enabling tool | source-verified | `appendAutomationNotice` texts (set_automation / buy_automation / service_automation) |
 
-## Trace
+## Judgement
 
-- `src/farmbench/engine/state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS` (lines 371–378) = `irrigation_timer`, `frost_heater`, `auto_feeder`, `security`, `overnight_work_continuation`, `set_milking`. (`set_milking` is absent from the prompt's list; the source has six.)
-- `src/farmbench/engine/state/advanced-systems-state.ts#AutomationRuleState` (383–403): optional `fieldId`, `herdId`, `assetId`, bounded `triggerPct`/`amount`, `enabled`, created stamps.
-- `src/farmbench/tools/registry/operations.ts#set_automation` (420–555):
-  - id defaults to `AUTO-<kind>` or an explicit `ruleId` (428–431);
-  - cancel removes by id or returns `UNKNOWN_ID` (434–447);
-  - unknown kind → `VALIDATION_ERROR` with `allowed` (448–454);
-  - `triggerPct` 0–100 and `amount` 0–24 (455–476);
-  - unknown field/herd ids are rejected (477–487);
-  - `auto_feeder` requires one herd (488–494);
-  - an explicit `assetId` must exist, must have matching `ruleKind` and, for `auto_feeder`, must be linked to the same herd (495–517);
-  - one enabled rule per asset (518–530);
-  - store/replace (532–553).
-- `src/farmbench/engine/automation-assets.ts#assetForRule` (345–369): exact `assetId` binding first, else exact herd/field link, else a single unscoped asset; ambiguous or worn-out matches return `undefined`.
-- `src/farmbench/engine/automation-assets.ts#boundAssetIdsForRules` (378–394) derives the bound set with the same resolver.
-- Advisory text in `src/farmbench/engine/automation.ts` lines 756–765: with a serviced same-kind asset it says "Call set_automation with assetId and a distinct ruleId to bind one"; with none it says to buy and service the asset with `buy_automation`.
+**Pass for reachability and intent.** Rule setup is reachable in all
+interactive phases and needs no hidden state; the rule is a pure intent until a
+serviced, powered asset is bound. Minor friction: `get_automation_status` does
+not label a stored rule advisory/bound (the agent has to read `lastNight` or
+`get_observation`), and `AUTOMATION_RULE_ADVISORY` is not in
+`NOTICE_TOOL_BY_CODE`, so it has no structured `enablingTool` field even though
+the message names the tools (AF-L2).
 
-## Entity-specific checks from the prompt
+## Validation status
 
-- `AUTOMATION_RULE_KINDS` contains `auto_feeder`: yes.
-- `assetForRule` binds `auto_feeder` to its rule: yes, by profile `ruleKind`.
-- An unbound rule is reported as an intent: yes, `no_execution_seam` + advisory notice, `applied: false`.
-- The agent is told the exact enabling tool to buy/service the matching asset: textually yes (`buy_automation`, `set_automation`), but the notice has no structured `enablingTool` (AF-L3).
-
-## Findings
-
-- **AF-M4 (Medium)** — `assetId` missing from `set_automation`'s provider schema, while the handler validates it and the advisory instructs using it. The advisory also cannot distinguish "ambiguous" from "asset linked to another herd"; in the latter case the suggested `assetId` call would still fail.
-- **AF-L3 (Low)** — the advisory notice carries no structured `enablingTool`.
-
-Back to the [pack index](README.md).
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Stage verdict: functional (advisory reported); Low status-surface gap (AF-L2)

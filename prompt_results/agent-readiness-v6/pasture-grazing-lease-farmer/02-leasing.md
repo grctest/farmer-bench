@@ -1,100 +1,40 @@
-# Stage 2 — Leasing
-
-**Persona:** grass renter.
-**Evidence parameters:** seed `3` (declared, not executed), ruleset `realism_v1`,
-opening `standard`, horizon 365 days / 1,460 ticks.
-**Evidence classes used:** source-verified; committed-artifact for the generated
-schema JSON only; no runtime probe.
+# Leasing
 
 ## Scope
 
-Trace `lease_pasture` with either `acres` + `rateCentsPerAcre` or
-`animalUnitMonths` + `rateCentsPerAum`; verify mutual exclusivity, AUM
-conversion, field/parcel materialization, lease basis, rent schedule and
-duplicate-lease behavior.
+Trace `lease_pasture` with either `acres` + `rateCentsPerAcre` or `animalUnitMonths` + `rateCentsPerAum`; verify mutual exclusivity, AUM conversion, field/parcel materialization, lease basis, rent schedule and duplicate-lease behavior.
 
-## Tool surface and schema
-
-| Tool | Registration | Phase / domain | Provider schema carries | Handler reads |
-| --- | --- | --- | --- | --- |
-| `lease_pasture` | `src/farmbench/tools/registry/leases.ts#leasesToolEntries` (order 29.3, lines 1310–1582) | `M/A/E`, `leases` | `acres`, `animalUnitMonths`, `animal_unit_months`, all four rate spellings, `leaseId`, `field_id` (live fallback schema) | `acres`, `rateCentsPerAcre`/`rate_cents_per_acre`, `animalUnitMonths`/`animal_unit_months`, `rateCentsPerAum`/`rate_cents_per_aum`, `fieldId`/`field_id`, `leaseId`, `parcelId`/`parcel_id` |
-
-`grazingLeaseCents` lives at `src/farmbench/engine/parcel-transfers.ts#grazingLeaseCents`
-(line 225), **not** in the lease registry: it throws unless exactly one basis is
-present, requires positive finite acres/AUM and a non-negative safe-integer rate,
-and returns `round(basis × rate)` (source-verified). `createLeaseAgreement` lives
-at `src/farmbench/engine/lease-engine.ts#createLeaseAgreement` (line 236) and
-splits the annual rent into two installments via `splitLeaseRent` (306).
-
-## Trace
-
-| Gate | Evidence | Class | Result |
-| --- | --- | --- | --- |
-| Exposed | Single `lease_pasture` entry; `TOOL_BY_NAME` rejects duplicates | source-verified | Pass |
-| Reachable | Phase `M/A/E`; no `available`/`prerequisite`; opening cash 10,000,000 cents and a bound-field path exist | source-verified | Pass |
-| Executed | Handler clamps rates (`clampLeaseRentPerAcreCents`, `clampGrazingRatePerAumCents`), clamps AUM (`clampAnimalUnitMonths`, `GRAZING_ACRES_PER_AUM` = 1), refuses acres above a bound field (`CAPACITY_EXCEEDED`), validates pasture assignment, rejects duplicate ids (`leaseIdentityConflict`, `nextLeaseSequenceId`), then appends a `structure:'grazing'` agreement, a `land.parcels` row and a materialized field | source-verified | Pass with PG-02, PG-04 |
-| Effective | `annualRentCents` is engine-derived from the clamped rate and the recorded acres/AUM (`grazingLeaseCents`); `basis` is `per_acre`/`per_aum`; the field gets `pastureAcres` and capped `forageKgHa` | source-verified | Pass with PG-02 |
-| Observable / recoverable | Result carries the lease, `fieldId`, `pastureAcres`; `get_lease_status` (order 29.6, phase `*`) returns structure, rent, installments, notice/renewal state and `upcomingRent`; specific codes `CAPACITY_EXCEEDED`, `PASTURE_ASSET_FAILED`, `FIELD_ALREADY_LEASED`, `FIELD_HAS_CROP` | source-verified | Pass with PG-05 |
-| Settled / durable | No cash posts at creation; rent settles at Night (see stage 7). `assertStateInvariants` → `assertUniqueIds` checks lease ids, leased parcels and leased fields; `assertLeaseRentObligations` requires two positive installments summing to `annualRentCents` for grazing leases | source-verified | Pass with PG-04, PG-05 |
-| Repeatable / economical | `nextLeaseSequenceId` derives the next suffix from the highest persisted numeric id; `leaseIdentityConflict` rejects a second active lease on the same parcel or pasture field | source-verified | Pass |
-
-AUM/acre/cent units are internally consistent: `GRAZING_ACRES_PER_AUM = 1`
-(`lease-engine.ts:94`), the per-AUM rate band is the per-acre band times that
-factor (103–106), `clampAnimalUnitMonths` bounds AUM by
-`floor(acres / GRAZING_ACRES_PER_AUM)` (131–143), and `grazingLeaseCents` rounds
-the product to whole cents. No caller-supplied economics survive: rates are
-clamped, acres are bounded by the field, and the rent total is recomputed by the
-engine (source-verified).
+**Stage status: Partial — the core lease creation, identity conflict gate and rent settlement exist; silent caller-input overrides, unknown-field materialization, termination cleanup and AUM semantics remain defective.**
 
 ## Evidence matrix
 
-| Material claim | Exact source symbol | Class |
-| --- | --- | --- |
-| Exactly one pricing basis enforced | `parcel-transfers.ts#grazingLeaseCents` 225–262 | source-verified |
-| Lease record and two-installment rent built | `lease-engine.ts#createLeaseAgreement` 236–298, `#splitLeaseRent` 306–320 | source-verified |
-| Published rate/AUM bands | `lease-engine.ts#LEASE_RENT_PER_ACRE_BAND_CENTS` 97, `#GRAZING_RATE_PER_AUM_BAND_CENTS` 103, `#GRAZING_ACRES_PER_AUM` 94, `#clampLeaseRentPerAcreCents` 109, `#clampGrazingRatePerAumCents` 120, `#clampAnimalUnitMonths` 131 | source-verified |
-| Duplicate lease/parcel/field refusal | `lease-engine.ts#leaseIdentityConflict` (~190–216), `#nextLeaseSequenceId` 219 | source-verified |
-| Lease+pasture materialization and basis stamping | `leases.ts#leasesToolEntries` `lease_pasture` 1346–1579 | source-verified |
-| Provider schema admits both pricing bases | `tools/registry.ts#fallbackInputSchema` 435, `#mutationToolArgKeys` 392; `input-schema-fallbacks.ts#fallbackArgKeysFor` 1401 | source-verified |
-| Invariant persistence of lease rent/ids | `state/invariants.ts#assertUniqueIds` 1357, `#assertLeaseRentObligations` 1453 | source-verified |
+Evidence classes: `SV` = source-verified; `CA` = committed-artifact lead; no `RP` claim is made. Baseline for all evidence: seed `scenario-farm-year` (canonical `farm-year-1y`; no persona seed exists), ruleset `realism_v1`, opening `buildStartingState` (`home_place_40`, 40 leased acres, 60 layers, no paddocks), horizon 365 days.
 
-## Findings in this stage
+| Gate | Tool / action and exact provider schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbol / class |
+|---|---|---|---|---|---|---|---|---|
+| Per-acre lease creation | `lease_pasture`; generated schema exposes `acres`, `animal_unit_months`, `rate_cents_per_acre`, `rate_cents_per_aum`, `field_id`; `required` alternatives require an acre/AUM key and a rate key | `leasesToolEntries` order 29.3; domain `leases`; phase `M/A/E`; no state prerequisite | `leases.ts` inline invoke → `grazingLeaseCents` → `createLeaseAgreement`; materializes field + parcel if no `fieldId` | `leaseRentNight` on days 1 and 215; `renewLeasesOnNoticeDay` on day 185 | `LeaseAgreement` (`structure: 'grazing'`, `basis: 'per_acre'`, installments), `state.fields`, `state.land.parcels`; `leaseIdentityConflict`; `assertLeaseRentObligations` | `get_lease_status` returns agreement, installments, basis and `pastureFieldId` | `leaseRentNight` debits `rent`, credits `cash`, or books `accounts_payable` for shortfall; `contractLeaseRentCents` includes remaining rent | `src/farmbench/tools/registry/leases.ts#leasesToolEntries`; `src/farmbench/engine/parcel-transfers.ts#grazingLeaseCents`; `src/farmbench/engine/lease-engine.ts#createLeaseAgreement` — SV |
+| Per-AUM lease creation | Same tool; `animal_unit_months` + `rate_cents_per_aum` | Same | `clampAnimalUnitMonths` bounds AUM to field/requested acres; `GRAZING_ACRES_PER_AUM = 1`; sets `basis: 'per_aum'` and `rateCentsPerAum` | Same | Same; `animalUnitMonths` and `rateCentsPerAum` stored | Same | Same | `src/farmbench/engine/lease-engine.ts#GRAZING_ACRES_PER_AUM`, `#clampAnimalUnitMonths` — SV |
+| Mutual exclusivity | Same tool/schema | Same | `grazingLeaseCents` throws when `byAcre === byAum`; handler maps to `VALIDATION_ERROR` | n/a | No mutation on refusal | Returns `VALIDATION_ERROR` reason “price by acres or by AUM, not both” | No posting | `src/farmbench/engine/parcel-transfers.ts#grazingLeaseCents` — SV |
+| Duplicate IDs and active leases | Same tool/schema | Same | `leaseIdentityConflict` checks leaseId, parcelId, pastureFieldId; `nextLeaseSequenceId` allocates default IDs from highest persisted suffix | n/a | Refusal returns `DUPLICATE_LEASE_ID`, `PARCEL_ALREADY_LEASED` or `FIELD_ALREADY_LEASED`; no mutation | Error data names lease/parcel/field | No posting | `src/farmbench/engine/lease-engine.ts#leaseIdentityConflict`, `#nextLeaseSequenceId` — SV |
+| Termination / notice | `terminate_lease`, `give_lease_notice`; `get_lease_status` schema exposes `lease_id` | `leasesToolEntries` phase `M/A/E`; `get_lease_status` phase `*` | `terminate_lease` sets `terminated: true` and drops scheduled items; `give_lease_notice` stores an application marker; day-185 `renewLeasesOnNoticeDay` may terminate | `leaseRentNight` skips terminated leases; `renewLeasesOnNoticeDay` runs from `lending-night.ts` | `terminated`, `applications`, `scheduled` change; **field pasture acres/forage are not cleared** | `get_lease_status` sets notice/renewal fields; termination notice posted | No final settlement post; future rent stopped | `src/farmbench/tools/registry/leases.ts#leasesToolEntries`; `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay` — SV |
+| Settlement and NAV | Rent schedule is 2 installments, days 1/215 | `leaseRentNight`, `upcomingObligationItems`, `contractedLeaseRentCents` | Pure grazing leases are payable; `flex` and `crop_share` are excluded from `payableLeaseInstallmentCents` | Night finance; `upcomingObligationItems` read model | Installments satisfy `assertLeaseRentObligations` (both >0; sum = annual) | `get_lease_status.upcomingRent`; `get_observation` obligations wall | Rent debits `rent`; remaining `contractLeaseRentCents` enters `obligations` and `leaseRentLiability` memo | `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight`; `src/farmbench/engine/scoring.ts#contractedLeaseRentCents` — SV |
 
-### PG-02 (Medium, carried F2) — `ignoredArgs` never reports clamps or overrides
+## Complete trace
 
-`leases.ts#leasesToolEntries` `lease_pasture` initializes `const ignoredArgs:
-string[] = []` at line 1327 and **never pushes to it**. The same handler clamps
-`rateCentsPerAcre` (1333) and `rateCentsPerAum` (1337) to published bands, clamps
-`animalUnitMonths` (1383), refuses caller acres above the bound field (1352–1367),
-and then overrides the recorded acreage with `boundField.acres` (line 1401) and
-`pastureAcres: Math.min(field.acres, acres)` (1521). The result at 1573–1578 echoes
-`ignoredArgs: []` unconditionally. A schema-driven agent is told nothing was
-discarded, so it cannot reconcile the quoted rent with what it asked for. This is
-the still-open F2, re-verified at its current owner (`tools/registry/leases.ts`,
-not an older aggregate file). See [findings-and-fixes.md](findings-and-fixes.md).
+1. A public `lease_pasture` call arrives at `dispatcher.ts`; `normalizeToolArgKeys` mirrors snake aliases (`animal_unit_months` → `animalUnitMonths`, `rate_cents_per_acre` → `rateCentsPerAcre`, `field_id` → `fieldId`). The generated closed schema accepts the declared keys; both required-alternative groups are enforced.
+2. The handler resolves the optional bound field, clamps rates with `clampLeaseRentPerAcreCents` / `clampGrazingRatePerAumCents`, and computes `annualRentCents = grazingLeaseCents(...)`.
+3. `grazingLeaseCents` enforces XOR. A per-acre call with `acres` and rate gives `round(acres * rate)`; a per-AUM call with `animalUnitMonths` and rate gives `round(aum * rate)`. Passing both bases reaches the handler but is rejected.
+4. `leaseIdentityConflict` runs before `createLeaseAgreement`. `createLeaseAgreement` splits rent into two installments via `splitLeaseRent` (even split; odd uses floor/ceil).
+5. Without a valid field id, `lease_pasture` creates a new field with `nextFieldId`, a new leased parcel (`GRAZING-<leaseId>`) if absent, and `pastureAcres`/`forageKgHa` on the field.
+6. `leaseRentNight` runs on Night of day 1 and day 215: it posts `rent`/cash or `postUncoveredObligation`, updates landlord standing on shortfall, and guards with a per-lease/day once key. `renewLeasesOnNoticeDay` runs at day 185 and sets renewal or termination.
+7. `get_lease_status` publishes the agreement, notice/renewal state, upcoming rent and pending lease settlements. `scoreFarmRun` includes remaining contracted lease rent in `obligations` and exposes `leaseRentLiability` as an audit bucket.
 
-### PG-04 (Medium, new) — unbound `lease_pasture` writes an empty `parcelId`
+## Defects observed
 
-At `leases.ts:1476–1479`:
-`parcelId = boundField?.parcelId ?? stringArgAny(input, 'parcelId', 'parcel_id')
-?? \`GRAZING-${leaseId}\``. `src/farmbench/tools/registry-types.ts#stringArgAny`
-(220–231) returns `''` when no key is present, and `??` does not treat `''` as
-missing, so the generated fallback is dead. With no `fieldId` (the common path
-for a grass renter opening a fresh grazing lease) the agreement and the new
-`land.parcels` row both carry `parcelId: ''`. `assertUniqueIds` accepts it as a
-unique non-mortgaged id, so the defect is hidden until an agent tries to reference
-the parcel. The generated provider schema does not expose `parcelId`, so the agent
-cannot work around it. See [findings-and-fixes.md](findings-and-fixes.md).
+- **F2 (Medium):** `ignoredArgs` is always `[]`; rate clamping and bound-field acreage/AUM override are unreported.
+- **F5 (High):** `terminate_lease`/day-185 notice termination leaves `pastureAcres`/forage usable after rent stops.
+- **F10 (High):** an unknown requested `fieldId` silently materializes a new field.
+- **F15 (Low):** AUM is actually a 1:1 acre alias; no species/months demand conversion.
 
-### PG-05 (High, new) — a mid-season lease skips its day-1 rent installment
+Runtime behaviour was not re-probed; all statements are source-verified.
 
-`src/farmbench/engine/finance/obligations-night.ts#leaseRentNight` (393–501)
-posts only when `clock.day === 1 || clock.day === 215` (line 407). A grazing
-lease created after day 1 (e.g. day 30) never sees day 1 again, so its first
-installment is never charged in that season. Yet
-`scoring.ts#contractedLeaseRentCents` (1523–1544) marks an installment paid by
-`day < state.clock.day`, so the skipped amount is excluded from NAV, and
-`get_lease_status` marks `unpaid: day >= clock.day` false for day 1
-(`leases.ts:1919–1927`). The agent grazes a full season on half the contracted
-rent, and both readouts report it as paid. See
-[findings-and-fixes.md](findings-and-fixes.md).

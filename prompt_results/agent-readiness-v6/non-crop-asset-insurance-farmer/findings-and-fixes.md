@@ -1,280 +1,418 @@
-# Findings and fixes — non-crop-asset-insurance farmer
+# Findings and fixes
 
-All findings are **source-verified** against the current `src/farmbench` tree.
-Line numbers are current-source leads; the symbol owner is authoritative. No tests
-or dispatcher probes were run. Severity: **Critical / High / Medium / Low**.
+Re-derived from current source on 2026-12-28 for
+`prompts/scenario-prompts/115-non-crop-asset-insurance-farmer.md`.
+
+Evidence classes: every finding below is **source-verified** unless marked
+`committed-artifact`. No runtime probe was run and no `bun test` was executed.
 
 ## Summary
 
-| ID | Severity | Title | Stage | Historical lead |
-| --- | --- | --- | --- | --- |
-| NCAI-01 | Critical | Purchase schema omits sum-insured, deductible and carried | 1 | — |
-| NCAI-02 | Critical | `get_non_crop_insurance` schema omits `policy_id` | 4 | INS-01 is **resolved**; this is a different defect |
-| NCAI-03 | Critical | `claim_non_crop_loss` schema omits `policy_id` | 4 | — |
-| NCAI-04 | High | Inspection gate is dead code (INS-02, still open) | 2 | Prompt "Still open: INS-02" |
-| NCAI-05 | High | Building fires cannot produce event-backed loss evidence | 3 | — |
-| NCAI-06 | High | Incident loss not asset-bound and ignores containment | 3/4 | `F16-06` in `risk-first-insurance-farmer` (historical) |
-| NCAI-07 | Medium | Deductible is caller-elected, not catalog/state-derived | 1 | — |
-| NCAI-08 | Medium | `assetCovered` is dead; newly purchased assets immediately insurable | 1/3 | — |
-| NCAI-09 | Medium | No annual aggregate across distinct losses | 4 | prior non-crop audit noted per-event key (historical) |
-| NCAI-10 | Low | `nonCropPolicyStatus` dead; status omits coinsurance/inspection | 1/2 | — |
-| NCAI-11 | Low | No invariant guards the non-crop state seam | 1/4/5 | — |
+| ID | Severity | Status | Finding |
+|---|---|---|---|
+| NCA-01 | **Critical** | Open | Claims pay from unbound incidents; `open_incident` is free and does not damage the insured asset |
+| INS-02 | **High** | Open (re-confirmed) | `underwriterInspection` / `inspectNonCropPolicy` have no tool or Night caller |
+| NCA-02 | **High** | Open | `get_non_crop_insurance` provider schema drops `policy_id`; `policyId` is rejected |
+| NCA-03 | **High** | Open | Re-enrolment pays a loss that predates re-enrolment |
+| NCA-04 | Medium | Open | Real storm/fire structure damage cannot be cited as an event loss |
+| NCA-05 | Medium | Open | `renew_non_crop_policy` is not idempotent and reactivates cover for free |
+| NCA-06 | Medium | Open | Premium/claim-deadline/inspection status not fully disclosed |
+| NCA-07 | Medium | Open | Coinsurance required basis uses damaged resale for structures |
+| NCA-08 | Low | Open | Non-crop tool surface is missing from the design/tool catalog docs |
+| NCA-09 | Low | Open | Cross-year `nonCropLapsedYear` arm cannot be exercised in a 365-day run |
+| NCA-10 | Low | Open | No non-crop policy invariant; `nonCropPolicyStatus` and `assetCovered` are dead helpers |
 
 ---
 
-## NCAI-01 — Critical — Purchase schema omits required money arguments
+## NCA-01 — Critical — Claims pay on unbound incidents; free incident mint
 
-**Evidence.** `exportToolSchemas()` for `enroll_non_crop_policy` lists `policy_id` and
-`renewalDay` but **not** `sum_insured_cents`, `deductible_cents` or `carried_cents`.
-The handler reads `sumInsuredCents` with default 0 and rejects `<= 0`
-(`src/farmbench/tools/registry/insurance.ts:1298-1311`), so a schema-conformant call
-always returns `VALIDATION_ERROR`. Root cause:
-`src/farmbench/tools/registry.ts#mutationToolArgKeys:392-412` narrows generated keys
-to words in the tool description (`registry/insurance.ts:1270-1271`), which names no
-money argument. Dispatch validation would accept the keys via the domain-wide
-`validationSchemaFor('insurance', true)`, but the provider never sees them.
+**Evidence (source-verified):**
 
-**Fix (exact).** Give `enroll_non_crop_policy` a hand-written closed `inputSchema` in
-`src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` (the tool 32.1
-entry) declaring `policy_id` (required, string), `sum_insured_cents` (required,
-integer > 0), `deductible_cents` (integer >= 0), `carried_cents` (integer >= 0),
-`renewal_day` (integer 1..365) and `action`; mark `rate` as ignored (handler already
-echoes it at `:1347`). Alternatively, add these keys to `V6_HANDLER_ARG_KEYS` in
-`src/farmbench/tools/input-schema-fallbacks.ts` **and** make `mutationToolArgKeys`
-honour `handlerArgSurfaceFor(name, { strict: true })` so recorded handler keys are
-never dropped for want of a description word.
+- `src/farmbench/tools/registry/emergency-response.ts:23` registers the
+  provider-visible `open_incident` tool (`M/A/E`) with no event prerequisite,
+  no asset argument and no cost.
+- `src/farmbench/engine/emergency-response.ts:410#openIncident` creates an
+  `IncidentState` with `{ id, kind, openedYearIndex, openedDay, status }` and
+  no link to any asset or damage record.
+- `src/farmbench/engine/non-crop-insurance.ts:697#deriveNonCropLossCents` (the
+  `incident` branch, lines 712–739) returns
+  `min(playbook.lossPerDayCents × max(1, elapsedDays), assetValue, sumInsured)`
+  for any matching incident id, regardless of kind or asset damage.
+- `src/farmbench/engine/non-crop-insurance.ts:774#resolveNonCropLoss` accepts
+  the caller's `incidentId` and uses that derived amount.
+- `src/farmbench/tools/registry/insurance.ts:1877` posts the payout to cash;
+  the insured machine/structure is not written down. `computeNav` includes
+  cash (`src/farmbench/engine/scoring.ts:944`), so NAV rises by the payout.
+- The annual cap is `min(carried, sumInsured)` so repeated incidents can drain
+  up to the full insured value per policy per crop year.
 
-- **Positive regression**: with a real machine id, `enroll_non_crop_policy`
-  (`policy_id=<machine>`, `sum_insured_cents>0`, `renewal_day=365`) returns `OK`, writes
-  one `noncrop_policy:` application, and `get_insurance_status` decodes it.
-- **Negative regression**: `sum_insured_cents=0` or absent still returns
-  `VALIDATION_ERROR`; unknown ids still return `UNKNOWN_ID`; a duplicate id still
-  returns `ALREADY_FILED`; a caller `rate` is echoed in `ignoredArgs` and never used.
+**Impact:** the narrow strategy can be run profitably with no real loss. An
+agent can enroll a policy on a real asset, call `open_incident` (for example
+`barn_fire`), claim against the incident the same day, and receive
+`45,000c` (1-day barn-fire loss, before deductible) without any condition or
+resale write-down. Repeating across the eight incident kinds and over days can
+reach the whole annual ceiling.
 
-## NCAI-02 — Critical — `get_non_crop_insurance` schema omits `policy_id`
+**Exact fix:**
 
-**Evidence.** `exportToolSchemas()` for this read tool lists `incident_id`, `eventId`,
-`loss_day` and paging keys but **no `policy_id`**. Its handler reads
-`policyId = stringArg(input, 'policyId')` (`registry/insurance.ts:1117`) and returns
-`UNKNOWN_POLICY` for `''` (`:1119-1122`). Its validation schema is the closed
-`aliasExpandedSchema(inputSchema)` (`tools/registry.ts:882-883`), so even a guessed
-`policy_id` is rejected at `validateToolArgs` (`runner/tool-validation.ts:290-316`).
-Root cause: `tools/registry.ts#readToolArgKeys:346-389` keeps an id key only when its
-base word appears in the description; the tool description (`registry/insurance.ts:
-1113-1114`) never says "policy".
+1. In `src/farmbench/engine/emergency-response.ts#IncidentState`, add
+   `readonly assetIds?: readonly string[]` and a damage basis
+   (`damageWriteDownCents` / `assetConditionOffsets`); have `openIncident`
+   accept/validate those from the event or tool call and **record an actual
+   asset condition/resale write-down** for them (reuse
+   `applyStructureConditionWrite` / `withRecomputedResale` from
+   `src/farmbench/engine/machinery.ts`).
+2. In `src/farmbench/engine/non-crop-insurance.ts#deriveNonCropLossCents`,
+   for `source: 'incident'` require `incident.assetIds` to include the policy
+   asset and cap the loss at the recorded damage (`damageWriteDownCents` or the
+   dealer repair quote). Return `null` (or a new `NO_ASSET_DAMAGE` result) when
+   the incident is not bound to the insured asset.
+3. In `src/farmbench/tools/registry/emergency-response.ts#open_incident`,
+   gate a bare report so it cannot create insurance evidence by itself: either
+   require a matching active event, or mark the incident as
+   self-reported/unverified and have `deriveNonCropLossCents` reject it.
+4. In `src/farmbench/tools/registry/insurance.ts#claim_non_crop_loss`, reject
+   an incident-backed claim with `NO_LOSS_RECORD` when the incident has no
+   asset binding or asset write-down.
 
-**Fix (exact).** Add a hand-written `inputSchema` to the `get_non_crop_insurance`
-entry in `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` with
-`policy_id` required, optional `incident_id`/`eventId` and `loss_cents` hint, and
-`action`; keep `loss_day`/`reported_day` documented as echoed-only. Or add `policy_id`
-to `READ_ARG_ALLOWLIST` in `src/farmbench/tools/registry.ts:304-328` so every read
-tool can name an entity id regardless of description wording.
+**Positive regression scenario:** a real `barn_fire` event damages the `barn`
+(condition/resale write-down recorded) and opens an incident bound to
+`barn`; `claim_non_crop_loss({policyId:'barn', incidentId})` returns `OK` and
+one payout capped at the sum insured / actual write-down; a replay returns
+`ALREADY_FILED`.
 
-- **Positive regression**: `get_non_crop_insurance(policy_id=<enrolled machine>)`
-  with a recorded incident id returns `OK` with `noticeMet`, `payoutCents`,
-  `lossDay` from the record, and `ignoredArgs` containing caller `lossDay`.
-- **Negative regression**: unknown policy → `UNKNOWN_POLICY`; a bare asset with no
-  incident/event → `NO_LOSS_RECORD`; a caller-supplied `lossDay`/`rate`/`sumInsuredCents`
-  is echoed in `ignoredArgs` and never changes the payout.
+**Negative regression scenario:** enroll a policy on a machine, call
+`open_incident({kind:'animal_escape'})`, then `claim_non_crop_loss` against
+the incident; the claim must be refused (`NO_LOSS_RECORD`) and cash must not
+change. Also assert that a second incident on the same asset without a new
+write-down cannot pay.
 
-## NCAI-03 — Critical — `claim_non_crop_loss` schema omits `policy_id`
+---
 
-**Evidence.** `exportToolSchemas()` for `claim_non_crop_loss` lists `incident_id`,
-`event`, `eventId`, `lossCents`, `loss_day`, `reportedDay` but **no `policy_id`**.
-`stringArg(input, 'policyId')` (`registry/insurance.ts:1450`) then resolves an empty
-id → `UNKNOWN_POLICY` (`:1452-1459`). A guessed `policy_id` would pass the domain-wide
-mutation validation schema, but the provider cannot see it. Root cause: same
-`mutationToolArgKeys` narrowing; the description (`registry/insurance.ts:1446-1447`)
-uses only the plural "policies", which singularizes to `policie` and never matches
-the `policy_id` key.
+## INS-02 — High — Inspection gate has no tool or Night caller (still open)
 
-**Fix (exact).** Add a hand-written `inputSchema` to the `claim_non_crop_loss` entry
-in `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` declaring
-`policy_id` (required), `incident_id`/`eventId`, `loss_cents` hint, `action`; keep
-`loss_day`/`reported_day` in `ignoredArgs`. Systemic alternative: make
-`mutationToolArgKeys` (`src/farmbench/tools/registry.ts:392`) union in
-`handlerArgSurfaceFor(name, { strict: true })` and add `policy_id` to that tool's
-handler surface.
+**Evidence (source-verified, re-confirmed):**
 
-- **Positive regression**: after a recorded machine-fire incident, a claim with
-  `policy_id` + `incident_id` inside the 30-day window returns `OK`, posts exactly one
-  ledger entry and sets the settled marker.
-- **Negative regression**: a call without `policy_id` is refused at validation (not
-  silently `UNKNOWN_POLICY`); a second claim on the same incident returns
-  `ALREADY_FILED`; a late or lapsed claim returns `CLAIM_DENIED`.
+- `src/farmbench/engine/non-crop-insurance.ts:291#underwriterInspection`,
+  `:315#nonCropInspectionKey`, `:322#inspectNonCropPolicy` exist.
+- `rg` finds no production caller: only `tests/helper-wiring.test.ts`,
+  `tests/unit/engine/credit-insurance-specialty-contracts.test.ts`, and the
+  public barrel (`src/farmbench/public/engine.ts`, `:936`).
+- `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` has no
+  inspection tool. `settlementSweepsNight` and `insurance-night.ts` never call
+  `inspectNonCropPolicy`. The marker `noncrop_inspection:<id>:<year>` is never
+  written.
+- `get_insurance_status` does not expose an inspection result or exclusions.
 
-## NCAI-04 — High — Inspection gate is dead code (INS-02, still open)
+**Exact fix:**
 
-**Evidence.** `engine/non-crop-insurance.ts#underwriterInspection:272-294` is called
-only by `#inspectNonCropPolicy:303-326`, which has no tool or Night caller. The
-`#nonCropInspectionKey:296-301` marker is never persisted, the `noncrop_records_missing:`
-marker it reads (`:317-321`) is never written, and `exclusions`/`renewalOffered` never
-reach state or `get_insurance_status`. Confirmed still open at the current owner; not
-reported as resolved.
+1. Add a tool entry (for example `inspect_non_crop_policy`, `M/A/E`) in
+   `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` that calls
+   `inspectNonCropPolicy(state, policy)` and persists its result on the policy
+   (or under a `noncrop_inspection:<id>:<year>` marker plus a structured
+   `extendedSystems` seam).
+2. In `src/farmbench/engine/non-crop-insurance.ts#settleDueNonCropPremiums`,
+   read the persisted inspection and apply `premiumUpliftPct` to
+   `renewalPremiumCents`, and carry `exclusions`/`renewalOffered` into the
+   renewal decision.
+3. In `src/farmbench/tools/registry/insurance.ts#claim_non_crop_loss`, honour
+   an inspection exclusion (deny the claim with an observable reason).
+4. In `src/farmbench/tools/registry/observe.ts#get_insurance_status`, add
+   `inspection: { inspected, premiumUpliftPct, exclusions, renewalOffered }`
+   for each non-crop policy.
 
-**Fix (exact).** Register an `inspect_non_crop_policy` entry in
-`src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` (order 32.15, phase
-`M/A/E`, description naming `policy_id`) whose handler calls
-`engine/non-crop-insurance.ts#inspectNonCropPolicy(state, policy)` and appends
-`inspection.key` to `programsState.applications`. Then make
-`settleDueNonCropPremiums` (`engine/non-crop-insurance.ts:762-859`) read that marker
-and apply `inspection.premiumUpliftPct` to `renewalPremiumCents` (`:810-813`), and add
-`inspectNonCropPolicy(...)` to `get_insurance_status` so `exclusions` and
-`renewalOffered` are observable. Add a write site for `noncrop_records_missing:` in
-the compliance/filings Night sweep so `RECORDS_INADEQUATE` can actually arise.
+**Positive regression scenario:** enroll a policy on a machine with condition
+< 100 (nonzero upkeep debt), call the inspection tool, and obtain
+`premiumUpliftPct: 0.1` with `NEGLIGENT_MAINTENANCE`; the next renewal premium
+is 10% higher and `get_insurance_status` reports the exclusion.
 
-- **Positive regression**: after an inspection with high upkeep debt, the policy
-  carries `noncrop_inspection:<id>:<year>`, `get_insurance_status` shows
-  `NEGLIGENT_MAINTENANCE` and the next premium is uplifted by the published 0.1.
-- **Negative regression**: without an inspection the premium uses claim-count uplift
-  only; a records-missing inspection refuses renewal (`renewalOffered:false`) and the
-  marker appears in state; replaying the inspection in the same year does not mint a
-  second marker.
+**Negative regression scenario:** enroll a clean-condition machine with no
+missing records, inspect it, and receive `premiumUpliftPct: 0`,
+`exclusions: []`, `renewalOffered: true`; a policy that was never inspected
+cannot claim a coverage uplift and is reported as uninspected.
 
-## NCAI-05 — High — Building fires cannot produce event-backed loss evidence
+---
 
-**Evidence.** `engine/events.ts:990-1002` applies structure fire damage via
-`burnedStructures` keyed by `structure.id` and `:1054-1062` writes it to state, but
-the `EventState` only sets `targetMachineId` for `breakdown`/`fire` on machines
-(`:864-869`). `engine/non-crop-insurance.ts#deriveNonCropLossCents:662-685` matches an
-event only when `candidate.targetMachineId === policy.policyId`, which a structure id
-can never satisfy. A building policy therefore falls back to the bare `asset` source,
-and `nonCropObservedLoss` (`registry/insurance.ts:129-168`) returns `null` for that
-source → `NO_LOSS_RECORD`.
+## NCA-02 — High — `get_non_crop_insurance` schema drops `policy_id`
 
-**Fix (exact).** Add an optional `targetAssetId` (or `targetStructureId`) to the
-event record in `src/farmbench/engine/events.ts#createEventSystem` (set it alongside
-`targetMachineId` for `burnedStructures` at `:990-1002`), and extend the event match
-in `src/farmbench/engine/non-crop-insurance.ts#deriveNonCropLossCents:662-685` to
-accept `candidate.targetMachineId === policy.policyId || candidate.targetAssetId ===
-policy.policyId`. Keep the existing cap at `asset.valueCents` and `sumInsuredCents`.
+**Evidence (source-verified):**
 
-- **Positive regression**: a structure fire on a policy whose `policy_id` is the
-  structure id yields event-sourced `lossCents > 0`, and the claim notice clock runs
-  from `clockAtTick(event.startTick)`.
-- **Negative regression**: a policy on a different structure returns
-  `NO_LOSS_RECORD` for that event; a machine policy does not pay for a structure-only
-  event; the fallback `asset` source still cannot open a claim by itself.
+- `exportToolSchemas()` for `get_non_crop_insurance` returns properties
+  `assetId`, `crop_id`, `cursor`, `days`, `eventId`, `from_day`,
+  `incident_id`, `limit`, `loss_day`, `mode`, `notice_id`, `to_day`,
+  `year_index`, `zone_id` — **no `policy_id`/`policyId`**.
+- `validateToolArgs` on
+  `get_non_crop_insurance({policyId:'BLDG-1'})` returns
+  `{ ok: false, issues: [{ path: '', message: 'must NOT have additional properties' }] }`.
+- The handler (`src/farmbench/tools/registry/insurance.ts:1339`) reads
+  `stringArg(input, 'policyId')`; with no policy id it returns
+  `UNKNOWN_POLICY` with an empty id.
+- Root cause: `readToolArgKeys` in `src/farmbench/tools/registry.ts:352` keeps
+  identity keys only when the base word appears in the tool description/name;
+  the `get_non_crop_insurance` description never says "policy" and no
+  `REQUIRED_TOOL_ARGS` row forces the key.
 
-## NCAI-06 — High — Incident loss not asset-bound and ignores containment
+**Exact fix:**
 
-**Evidence.** `engine/non-crop-insurance.ts#deriveNonCropLossCents:636-660` looks up
-an incident by caller `incidentId` only: it does not check any asset id (the
-`IncidentState` in `engine/emergency-response.ts:309-325` has none) and does not check
-`status`, `lossPosted` or containment. It pays `playbook.lossPerDayCents * elapsedDays`
-capped by asset value/sum insured, whereas real incident settlement uses
-`lossPerDayCents * (1 - containment * 0.75) * compoundFactor`
-(`emergency-response.ts:687-689`). Historical lead `F16-06` in
-`prompt_results/agent-readiness-v6/risk-first-insurance-farmer/` flagged contained
-incidents as full-value claim bases; re-derived from current source and still true.
+Add to `REQUIRED_TOOL_ARGS` in `src/farmbench/tools/registry.ts:505`:
 
-**Fix (exact).** Add `targetAssetId?: string` to `IncidentState` in
-`src/farmbench/engine/emergency-response.ts:309-325` and populate it in `openIncident`
-from the triggering event's `targetMachineId`/structure target (the `IncidentDescriptor`
-at `:328-332` is the natural carrier). In
-`src/farmbench/engine/non-crop-insurance.ts#deriveNonCropLossCents:636-660`, require
-`incident.targetAssetId === policy.policyId`, cap the derived loss by the
-containment-adjusted figure already used at `emergency-response.ts:687-689` (expose a
-shared helper rather than duplicating arithmetic), and refuse when the incident is
-fully contained/loss-posted.
+```ts
+get_non_crop_insurance: [['policyId', 'policy_id']],
+```
 
-- **Positive regression**: a fire incident bound to the insured machine pays the
-  containment-adjusted loss once; a contained incident pays the reduced amount (or
-  zero at full containment).
-- **Negative regression**: an incident on another asset returns `NO_LOSS_RECORD`
-  for the policy; a fully contained incident pays zero; two claims on the same
-  incident id pay once.
+`withRequiredArgs` (`:776`) merges required alternatives back into read
+tool schemas, so `policy_id` (and its alias) will be present and one of them
+will be required. Optionally also add the word "policy" to the tool
+description to keep the read-tool narrowing useful.
 
-## NCAI-07 — Medium — Deductible is caller-elected, not catalog/state-derived
+**Positive regression scenario:** `exportToolSchemas()` contains
+`get_non_crop_insurance` with `policy_id`; `validateToolArgs` accepts
+`{policy_id:'barn'}` and the handler returns `OK` with
+`premiumCents`, `payoutCents`, `noticeMet`, `lossDay`, `coinsurancePct`.
 
-**Evidence.** `src/farmbench/tools/registry/insurance.ts:1312-1329` accepts any
-`deductibleCents` in `[0, sumInsured)`. No published deductible constant exists in
-`engine/non-crop-insurance.ts`; the stage-1 authority gate requires deductible to come
-from catalog/state. Rate, by contrast, is engine-owned (`#nonCropRateForAsset:553-558`,
-caller `rate` echoed at `:1347`).
+**Negative regression scenario:** an empty `get_non_crop_insurance` call is a
+`VALIDATION_ERROR` naming the required alternative (not `UNKNOWN_POLICY`);
+an unknown policy id returns `UNKNOWN_POLICY` cleanly.
 
-**Fix (exact).** Publish `NON_CROP_DEDUCTIBLE_PCT` (and a min/max in whole cents) in
-`src/farmbench/engine/non-crop-insurance.ts` beside `COINSURANCE_REQUIRED_PCT:58`, and
-derive `deductibleCents` in `enroll_non_crop_policy` from the insured asset's
-`insuredAssetValueCents` (or `sumInsuredCents`) via that constant. Echo a caller
-`deductible_cents` in `ignoredArgs` as the read tools already do for price keys.
+---
 
-- **Positive regression**: enrolling a machine policy derives a non-zero deductible
-  from the asset value; a claim net of coinsurance subtracts exactly that deductible.
-- **Negative regression**: a caller supplying `deductible_cents=0` cannot eliminate
-  the retention; the value is echoed in `ignoredArgs` and state still holds the
-  engine-derived amount.
+## NCA-03 — High — Re-enrolment pays a loss that predates re-enrolment
 
-## NCAI-08 — Medium — `assetCovered` is dead; newly purchased assets immediately insurable
+**Evidence (source-verified):**
 
-**Evidence.** `engine/non-crop-insurance.ts#assetCovered:328-347` documents that a
-newly purchased structure is uncovered until reported, but it has no caller (only a
-barrel export in `public/engine.ts:302`). No `reportedDay` is persisted on machines or
-structures, and `enroll_non_crop_policy` checks only `hasInsuredAsset`.
+- `src/farmbench/tools/registry/insurance.ts#claim_non_crop_loss` (around
+  lines 1827–1840) computes
+  `active = policyActive(policy.renewalDay, state.clock.day, nonCropReEnrolledDay(...), ...)`.
+- `policyActive` (`src/farmbench/engine/non-crop-insurance.ts:183`) returns
+  true after `reEnrolledDay` without comparing the loss day.
+- `nonCropObservedLoss` (`src/farmbench/tools/registry/insurance.ts:139`)
+  returns the loss day from the incident/event, but the handler never compares
+  `observed.lossAbsoluteDay` with the re-enrolment day.
+- The module header's stated invariant is "a lapsed policy pays nothing for
+  events before re-enrolment".
 
-**Fix (exact).** Persist a `reportedDay`/`reportedYearIndex` on the machine/structure
-state when it is acquired or inspected (add the field in
-`src/farmbench/engine/state/types.ts` and set it in the relevant purchase/build tools),
-then call `assetCovered(purchasedDay, reportedDay, state.clock.day)` in
-`src/farmbench/tools/registry/insurance.ts#enroll_non_crop_policy` (refuse with
-`ASSET_NOT_REPORTED`) and again in `claim_non_crop_loss` before computing the payout.
+**Exact fix:**
 
-- **Positive regression**: after the report day, the asset can be insured and claimed.
-- **Negative regression**: a loss before the report day pays zero; a policy
-  registered on an unreported asset cannot be claimed.
+Add a source helper in `src/farmbench/engine/non-crop-insurance.ts`, e.g.
+`policyCoversLossAbsoluteDay(renewalDay, lossAbsoluteDay, reEnrolledAbsoluteDay, yearContext)`;
+in both `claim_non_crop_loss` and `get_non_crop_insurance`, compute
+`activeAtLoss` from the loss day (and the year context) rather than the claim
+day, and pass that into `claimPayoutCents`. If the loss day precedes
+`reEnrolledDay`, return `CLAIM_DENIED` with reason
+`'loss predates re-enrolment'` and disclose `lossDay`, `reEnrolledDay`.
 
-## NCAI-09 — Medium — No annual aggregate across distinct losses
+**Positive regression scenario:** policy lapses on day 100; an incident opens
+day 110; re-enrol on day 115; claiming on day 115 must return `CLAIM_DENIED`,
+`noticeMet: true`, `policyActive: false`, no cash posting.
 
-**Evidence.** `engine/non-crop-insurance.ts#claimPayoutCents:118-149` caps one payout
-at `carriedCents`/`sumInsuredCents`, and `#nonCropSettledClaimKey:374-380` is per
-policy/reference/year. There is no accumulated-paid marker, so N distinct incidents in
-one year can each pay up to the full sum insured. Historical note: the prior non-crop
-audit called the per-policy (not per-event) settlement key a Low; the stronger issue
-is the absence of an aggregate.
+**Negative regression scenario:** re-enrol on day 115, then an incident opens
+on day 116; claim on day 116 must return `OK` with the payout (subject to the
+30-day notice).
 
-**Fix (exact).** Add `nonCropAnnualPaidKey(policyId, yearIndex)` in
-`src/farmbench/engine/non-crop-insurance.ts` next to `#nonCropClaimCountKey:364-366`;
-add `alreadyPaidCents` to `claimPayoutCents`'s options and cap recovery to
-`max(0, sumInsured - alreadyPaidCents)`; write the paid increment in
-`claim_non_crop_loss` (`registry/insurance.ts:1638-1645`) alongside the settled key.
+---
 
-- **Positive regression**: one loss within the sum insured pays in full.
-- **Negative regression**: after a first payout of X, a second, distinct loss cannot
-  push total annual indemnity above the sum insured; the excess is refused or clamped.
+## NCA-04 — Medium — Real storm/fire structure damage is not claimable by event id
 
-## NCAI-10 — Low — `nonCropPolicyStatus` dead; status omits coinsurance/inspection detail
+**Evidence (source-verified):**
 
-**Evidence.** `engine/non-crop-insurance.ts#nonCropPolicyStatus:874-912` is exported
-only in `public/engine.ts:639` / `engine-production.ts:27` and the API manifest; no
-handler calls it. `get_insurance_status` (`observe.ts:1211-1252`) re-implements policy
-decoding inline and omits `penaltyFactor`, `coinsurancePct` and `exclusions`.
+- `src/farmbench/engine/events.ts:1189–1203` applies
+  `applyStructureWeatherDamage` (`src/farmbench/engine/infrastructure-assets.ts:1495`)
+  and `applyMachineStormDamage` (`:1668`) to structures/machines.
+- `src/farmbench/engine/non-crop-insurance.ts:745–758` matches only
+  `candidate.targetMachineId === policy.policyId`; that field is set only for
+  `breakdown` and `fire` (`events.ts:864–868`). Storm/hail/wind events have no
+  structure id or damaged-set on the event.
+- `events.ts:998#burnedStructures` also reduces structure condition without
+  recording the structure id on the event.
 
-**Fix (exact).** In `src/farmbench/tools/registry/observe.ts#get_insurance_status`,
-call `nonCropPolicyStatus` with the decoded policy, the asset's replacement value
-(`nonCropAssetValueCents` — expose a public wrapper), `currentDay`, re-enrol day,
-claim count and inspection exclusions; spread the result into each non-crop row
-instead of the inline `basePremiumCents`/`renewalPremiumCents` block.
+**Exact fix:**
 
-- **Positive regression**: status shows `coinsurancePct`, `penaltyFactor`, `active`,
-  `premiumCents` and inspection exclusions for an insured building.
-- **Negative regression**: a policy on an unknown asset reports neutral/zero
-  penalty without crashing; no status field is derived from caller input.
+Add `readonly damagedAssetIds?: readonly string[]` (or `damagedStructureIds`
++ `damagedMachineIds`) to `EventState` in
+`src/farmbench/engine/state/record-state.ts`, populate it in
+`events.ts` from the `damagedIds` returned by `applyStructureWeatherDamage`
+and the structure ids from `burnedStructures` (and from
+`applyMachineStormDamage` after making it return damaged ids), and update
+`deriveNonCropLossCents` to accept an event when
+`event.damagedAssetIds.includes(policy.policyId)`, capping the payout at the
+recorded write-down / repair quote.
 
-## NCAI-11 — Low — No invariant guards the non-crop state seam
+**Positive regression scenario:** a hail/wind event damages the `barn` and
+the event record contains `barn`; a `barn` policy claim by `eventId` returns
+`OK` and pays within the write-down.
 
-**Evidence.** `src/farmbench/engine/state/invariants-insurance.ts#assertInsuranceState:7-122`
-validates only `state.insurance?.policies` (crop). The non-crop policy rows are
-delimited strings in `programsState.applications` and markers in
-`programsState.funds`; `decodeNonCropPolicy` returning `null` only skips the row.
+**Negative regression scenario:** a storm that damaged only the machine shed
+must not produce a `barn` event claim (`NO_LOSS_RECORD`); a structure event
+claim without a recorded write-down is refused.
 
-**Fix (exact).** Add `assertNonCropInsuranceState(state)` in
-`src/farmbench/engine/state/invariants-insurance.ts` that decodes every
-`noncrop_policy:` row, rejects malformed rows, duplicate policy ids, non-safe-integer
-money fields, renewal day outside 1..365, a settled marker without a corresponding
-ledger posting, and a lapsed+settled combination; call it from the invariant hub
-(`engine/state/invariants.ts` composition root).
+---
 
-- **Positive regression**: all three non-crop tools produce states that pass the
-  invariant at the Night phase boundary.
-- **Negative regression**: a tampered policy string or a settled marker with no
-  ledger entry fails at the phase boundary with a domain-specific `TypeError`.
+## NCA-05 — Medium — `renew_non_crop_policy` is not idempotent and is free
+
+**Evidence (source-verified):**
+
+- `src/farmbench/tools/registry/insurance.ts:1655–1693` appends
+  `noncrop_reenroll:${policyId}:${yearIndex}:${day}` on every call.
+- `src/farmbench/engine/state/invariants-extra.ts:2271#assertProgramsState`
+  rejects duplicate application strings. A second call on the same day makes
+  the dispatcher reject the resulting state with `VALIDATION_ERROR`
+  (`INVARIANT_VIOLATION`).
+- `renew_non_crop_policy` charges nothing, does not move `renewalDay`, and
+  does not record a premium due. After a lapse, cover can be restored for free.
+
+**Exact fix:**
+
+In `renew_non_crop_policy`, check for an existing
+`noncrop_reenroll:<id>:<year>:<day>` marker (or any re-enrol marker for the
+current year) and return `ALREADY_FILED` (or a no-op `OK` with
+`alreadyEnrolled: true`). If renewal is meant to price a new term, stamp the
+new `renewalDay` and record the premium in the policy record so
+`settleDueNonCropPremiums` bills it once.
+
+**Positive regression scenario:** two `renew_non_crop_policy` calls on the
+same day return `OK` then `ALREADY_FILED`, state is unchanged, and
+`assertStateInvariants` passes.
+
+**Negative regression scenario:** renewing an unknown policy returns
+`UNKNOWN_POLICY`; renewing an active policy does not create a duplicate
+marker or a free extra premium year.
+
+---
+
+## NCA-06 — Medium — Premium and claim deadlines are not fully disclosed
+
+**Evidence (source-verified):**
+
+- `enroll_non_crop_policy` returns `{...record, assetClass, ignoredArgs}` with
+  no `premiumCents` (`src/farmbench/tools/registry/insurance.ts`, order 32.1
+  data return).
+- `get_insurance_status` returns `basePremiumCents` and `renewalPremiumCents`,
+  `active` and `claims`, but no `claimNoticeDays`, `claimDeadlineDay`, or
+  inspection status.
+- The only quote/loss-day surface (`get_non_crop_insurance`) is blocked by
+  NCA-02, so an agent cannot preflight the claim window before an incident.
+
+**Exact fix:**
+
+- Include `premiumCents`, `requiredCents`, `coinsurancePct` and
+  `claimNoticeDays: CLAIM_NOTICE_DAYS` in the `enroll_non_crop_policy` result.
+- Add `claimNoticeDays`, `lastLossDay` (when available), `claimDeadlineDay`
+  and the inspection summary to each `nonCropPolicies` row in
+  `get_insurance_status`.
+- After NCA-02, expose the same fields on `get_non_crop_insurance`.
+
+**Positive regression scenario:** enrollment returns the exact annual premium
+the next Night will bill; `get_insurance_status` includes the 30-day notice
+window and the next renewal due day.
+
+**Negative regression scenario:** a caller-supplied `rate` does not change the
+disclosed premium, and a policy with no loss reports no misleading deadline.
+
+---
+
+## NCA-07 — Medium — Coinsurance required basis uses damaged resale for structures
+
+**Evidence (source-verified):**
+
+- `src/farmbench/engine/non-crop-insurance.ts:665#nonCropAssetValueCents`
+  reads `structure.resaleValueCents`, while `applyStructureConditionWrite`
+  stamps `fullResaleValueCents` (`src/farmbench/engine/machinery.ts:527`).
+- `nonCropRequiredCents` (`:678`) derives the coinsurance requirement from
+  that current value when `perilBacked` is true.
+- A storm lowers `structure.resaleValueCents`; the next claim therefore has a
+  lower required sum and a weaker underinsurance penalty than the published
+  `COINSURANCE_REQUIRED_PCT` (0.8) implies.
+
+**Exact fix:**
+
+In `insuredAssetValueCents` (`src/farmbench/engine/non-crop-insurance.ts`,
+internal helper behind `nonCropAssetValueCents`), use the full-condition
+basis for the replacement/required calculation:
+`structure.fullResaleValueCents ?? structure.resaleValueCents` and
+`machine.fullConditionValueCents ?? machine.resaleValueCents`. Keep the
+current resale available separately if a loss valuation needs it.
+
+**Positive regression scenario:** a structure with a 1,000,000c full basis
+and 70% condition (700,000c resale) must have `requiredCents = 800,000c`, so
+a 400,000c carried sum yields a 0.5 coinsurance factor.
+
+**Negative regression scenario:** enrollment still rejects a sum insured
+above the asset's full value, and a policy at 800,000c or more is fully
+coinsured after a storm.
+
+---
+
+## NCA-08 — Low — Non-crop tool surface is missing from the design/tool catalog
+
+**Evidence (source-verified):**
+
+- `lat.md/tool-catalog.md` documents only `get_insurance_status` among the
+  insurance read surfaces; it never names `get_non_crop_insurance`,
+  `enroll_non_crop_policy`, `renew_non_crop_policy` or `claim_non_crop_loss`.
+- `lat.md/information-programs.md#Insurance` names `coinsurancePayoutCents`
+  and `claimPayoutCents` but not the non-crop tool contract, the 30-day notice
+  window, or the inspection gate.
+
+**Exact fix:** add a non-crop subsection to
+`lat.md/tool-catalog.md#Tool catalog#Money and risk#Insurance, leases, and
+programs` and to `lat.md/information-programs.md#Insurance` naming the four
+tool entries, their phases, the 30-day notice window, the 80% coinsurance
+rule, and the inspection authority (once implemented).
+
+**Positive regression scenario:** doc link check/grep finds all four tool
+names in `lat.md/tool-catalog.md` and `lat.md/information-programs.md`.
+
+**Negative regression scenario:** no `@lat` reference points to an unregistered
+or phantom tool name (run the existing enabling-tool checks in CI, not in this
+audit).
+
+---
+
+## NCA-09 — Low — Cross-year `nonCropLapsedYear` arm is not exercised in a 365-day run
+
+**Evidence (source-verified):**
+
+- `state.clock.yearIndex` is 0 for the entire 365-day simulation.
+- `policyActive` (`src/farmbench/engine/non-crop-insurance.ts:183`) only uses
+  `lapsedYearIndex < yearIndex`; the in-year day predicate is what blocks
+  same-year lapses.
+- A fixed-seed 365-day run therefore cannot exercise the cross-year
+  `nonCropLapsedYear` arm. The committed year-1 test fixture is
+  `committed-artifact`, not proof of the live run path.
+
+**Exact fix:** keep the helper, but add a real year-boundary test or a
+multi-year runner option; otherwise document that the one-year benchmark
+exercises only the in-year day gate.
+
+**Positive regression scenario:** a year-0 lapse plus a year-1 un-reordered
+claim is `CLAIM_DENIED`; a year-1 re-enrol restores response.
+
+**Negative regression scenario:** a year-0 policy that was never lapsed stays
+active in year 1 under the year-context predicate.
+
+---
+
+## NCA-10 — Low — No non-crop policy invariant; dead helpers
+
+**Evidence (source-verified):**
+
+- `assertInsuranceState` (`src/farmbench/engine/state/invariants-insurance.ts:7`)
+  walks only `state.insurance.policies` (crop policies); it never decodes
+  `noncrop_policy:` applications or validates their numeric fields, carried ≤
+  sum insured, or claim markers.
+- `nonCropPolicyStatus` (`src/farmbench/engine/non-crop-insurance.ts:951`) and
+  `assetCovered` (`:348`) have no production caller; the live status tool
+  duplicates premium/active derivation in `observe.ts`.
+
+**Exact fix:** add an `assertNonCropPolicyState` (called from the invariant
+hub) that decodes each marker, checks non-negative safe integers, `carriedCents
+<= sumInsuredCents`, `0 <= deductibleCents < sumInsuredCents`, valid rate and
+`renewalDay`, and validates funds markers. Route `get_insurance_status` through
+`nonCropPolicyStatus` or delete the duplicate.
+
+**Positive regression scenario:** a state with a malformed
+`noncrop_policy:` marker fails `assertStateInvariants`.
+
+**Negative regression scenario:** a normally enrolled policy passes the
+invariant and the status read returns the same premium as the Night billing.
+

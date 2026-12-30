@@ -1,30 +1,75 @@
-# Stage 4 — Compounding: Night fines, cap, complaints, outbreak, cash clamp and ruleset
+# 04 — Compounding
 
-**Stage verdict: Works, with documentation drift.** The compounding pass is live, balanced, once-keyed, capped and cash-clamped; the outbreak draw uses the isolated `disposal.avian` stream. The only defect at this stage is that the sole ruleset is unconditional while a stale doc/comment says the pass is realism-gated.
+Trace Night fines, cap, neighbour complaints, outbreak probability, cash
+clamping, and ruleset behaviour.
 
-## Evidence matrix
+Evidence class: **source-verified**. Runtime not re-probed.
 
-| Claim | Label | Source |
+## Night wiring
+
+| Step | Symbol | Behaviour |
 |---|---|---|
-| `DISPOSAL_COMPOUND_BASE_CENTS=1_500`, `GROWTH=1.5`, `CAP=30_000`, `OUTBREAK_PER_LATE_DAY=0.03`, `OUTBREAK_CAP=0.25`, `PATHOGEN='enteric'`, `DEADLINE_DAYS=2` | source-verified | `src/farmbench/engine/livestock-husbandry.ts:1515-1528` |
-| `disposalCompoundCharge(daysLate)` = `min(cap, round(base×1.5^late))` and `min(0.25, 0.03×late)` | source-verified | `livestock-husbandry.ts#disposalCompoundCharge:1631-1648` |
-| `advanceDisposalCompounding` posts `payOrAccrue` (`fines`/`cash`), records a neighbour complaint, seeds `enteric` disease via `uniform(seed,'disposal.avian',...)`, and stamps once-keyed movement/night keys | source-verified | `livestock-husbandry.ts#advanceDisposalCompounding:1658-1772` |
-| `payOrAccrue` clamps cash at zero and books any shortfall to `accounts_payable`; a `onceKey` makes replay a no-op | source-verified | `src/farmbench/engine/ledger.ts#payOrAccrue:373-414` |
-| `disposal.avian` is a declared RNG stream | source-verified | `src/farmbench/core/rng.ts:69` |
-| `createFinanceSystem` calls `disposalCompoundingNight` unconditionally; the helper's comment says "realism-gated inside" but reads no ruleset | source-verified | `src/farmbench/engine/finance-system.ts:176`; `src/farmbench/engine/finance/lifecycle-night.ts:41-47` |
-| `realism_v1` is the only ruleset; `enableDisposalCompounding` is only invariant-checked | source-verified | `run-config.ts:202,233`; `invariants-extra.ts:2738-2742` |
+| Composer | `src/farmbench/engine/finance-system.ts#createFinanceSystem` | calls `disposalCompoundingNight(next, ctx)` after `inspectionLotteryNight` and before `crpRentalNight` |
+| Wrapper | `src/farmbench/engine/finance/lifecycle-night.ts#disposalCompoundingNight` | one-liner → `advanceDisposalCompounding(state, ctx.clock, ctx.seed)` |
+| Engine | `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` | for each herd in `state.livestock`, `staleDisposalClock(herd, clockOrdinal)`; charge, complaint, outbreak, settlement key, notice |
+| Tick | `src/farmbench/engine/tick.ts#runTick` | clock advances first, then systems run in canonical order (`finance` before `scoring`/`observation`), then `assertSummaryInvariants` and `assertStateInvariants` |
+| Other Night caller | `src/farmbench/engine/scheduler/index.ts` → `runNightAutomations` (phase `night`) | **not** the compounding path; it calls `advanceWasteInspectionNight` |
 
-## Complete trace
+## Charge, cap, complaint, outbreak, clamp
 
-- **Public tools.** None mutate compounding directly. Reads: `get_herd_status.disposalCompoundingPreview` (`foundation.ts:432,476`), `get_observation.sales.disposal` (`observe-views.ts:1589-1620`).
-- **Registration/availability.** `disposalCompoundingNight` is not a tool; it is a Finance Night wrapper in `finance-system.ts#createFinanceSystem`.
-- **Handler/engine mutation.** `advanceDisposalCompounding(state, clock, seed)` iterates herds; for each stale death set it: posts charge via `payOrAccrue`, calls `nearestSensitiveNeighbour`/`recordNeighbourComplaint`, rolls outbreak on `disposal.avian` when `current.disease === undefined`, records `DISPOSAL_COMPOUND` notice id `NOTICE-DISPOSAL-<herd>-<year>-<day>`, and persists `disposalCompoundedMovementIds` trimmed to 512.
-- **Scheduler/Night caller.** `createFinanceSystem` (canonical slot 14, after scheduler slot 4) → `disposalCompoundingNight` (`finance-system.ts:176`) → `advanceDisposalCompounding`. `runTick` advances the clock first and validates invariants after all systems (`tick.ts:98-119`).
-- **Persisted state/invariants.** `extendedSystems.disposalCompoundedMovementIds` (both movement-key and movement-key@night forms), `ledger` once keys, `notices`; checked by `assertStateInvariants` and `assertLedgerBalanced`.
-- **Observation/alert.** Night `DISPOSAL_COMPOUND` notice has no `enablingTool` (agent sees a fine without a named next tool).
-- **Ledger/NAV.** Debit `fines`, credit `cash` (or `accounts_payable` when short); `finance.cashCents = accountBalanceCents(ledger,'cash')`; NAV includes cash (`scoring.ts:839`).
-- **Exact symbols.** `livestock-husbandry.ts:1515-1528,1631-1648,1658-1772`; `ledger.ts:373-414`; `rng.ts:69`; `finance-system.ts:176`; `lifecycle-night.ts:41-47`.
+| Effect | Formula / constant | Persisted effect |
+|---|---|---|
+| Charge | `min(30_000, round(1_500 * 1.5^daysLate))` per stale herd per Night (`disposalCompoundCharge`) | `payOrAccrue(ledger, clock, memo, 'fines', fineCents)` → debit `fines`, credit `cash`/`accounts_payable`; `finance.cashCents = accountBalanceCents(ledger,'cash')` |
+| Cash clamp | `payOrAccrue` clamps to `max(0, cash)` and carries the shortfall to `accounts_payable`; NAV counts `accounts_payable` in `outstandingObligationsCents` (`scoring.ts`) | balanced ledger, persisted payable |
+| Neighbour complaint | `recordNeighbourComplaint(next, nearestNeighbour ?? neighbours[0], clock)` — no `detail` ⇒ `-12` standing, `complaints+1` | `neighbours[].standing` (clamped 0..100), mirrored reputation |
+| Outbreak | `uniform(seed, 'disposal.avian', clock.day, rngPhaseCoordinate(year, phase, 'outbreak', herd.id), 0) < min(0.25, 0.03*daysLate)` if herd has no disease | stamps `disease: {pathogen:'enteric', severity:0.4, daysRemaining:14, quarantined:false}` |
+| Settlement key | `disposalSettlementKey(herdId, movementId)` per death + `${key}@${clockOrdinal}` night key, stored in `extendedSystems.disposalCompoundedMovementIds` (≤512, high-water `HW-<herd>-<ordinal>`) | dedupe across Night re-runs; invariant `invariants-extra.ts` accepts only `DISP-`/`HW-…-N` keys |
+| Notice | `NOTICE-DISPOSAL-<herd>-<year>-<day>`, code `DISPOSAL_COMPOUND` | `next.notices`; `noticeEnablingTool` maps to nothing for `DISPOSAL_COMPOUND` (no enabling tool hint on the notice) |
 
-## Verdict on the disposal-compounding gate
+## Ruleset gate
 
-There is **no** separate `standard` mode to test neutrality against, and `advanceDisposalCompounding` reads no ruleset. The polite claim "realism_v1 gate verified" is **not** source-verifiable; instead the compounding path is unconditional under the sole `realism_v1` ruleset (DS-03 not reproducible). The `enableDisposalCompounding` field is declared and invariant-checked but has no live reader — so doc prose that says "off uses the flat dispose path" (`lat.md/livestock-systems.md#Disposal compounding and pen recovery actions`) is untrue in this checkout. This is reported as doc drift (DS-08), not as a functional gate defect.
+- `RulesetId = 'realism_v1'` is the only literal in
+  `src/farmbench/engine/state/advanced-systems-state.ts`.
+- `advanceDisposalCompounding` has **no ruleset read**. It runs unless
+  `state.extendedSystems.enableDisposalCompounding === false`, i.e. compounding
+  is **default-on** in every run that does not set the opt-out flag.
+- The `disposalCompoundingNight` doc comment still says "(realism-gated
+  inside)" — stale comment (F9).
+- `tests/unit/engine/chunk-t7-disposal.test.ts` still asserts a `standard`
+  Night close is a no-op. That expectation has no correspondent in current
+  source (DS-03 was already recorded as not reproducible); the dormant test is
+  a committed-artifact lead, not proof of current behaviour.
+
+## Effects on the durable record
+
+- Each stale Night adds a `DISP-…@ordinal` key and a `HW-…-ordinal` key;
+  after 512 keys the oldest are trimmed. Because the high-water key is re-added
+  on every charged Night, the 512-cap does not itself resurface charges.
+- The `disposalCompoundedMovementIds` list is **not** pruned when the underlying
+  death is disposed; it only ever grows with each stale Night, per death.
+- Cash clamp means a bankrupt farm still carries the fine as `accounts_payable`
+  and NAV falls; `covenantsNight` runs after this step and sees the debt.
+
+## Findings at this stage
+
+- **F1 (Critical, cross-ref 03):** the care-ledger eviction makes the *same*
+  disposed death stale again, so compounding restarts with no new mortality.
+- **F2 (High, cross-ref 02):** `staleDisposalClock` prices the backlog from the
+  newest death only; with a 1-day-old and a 10-day-old carcass the `daysLate`
+  and charge reflect the newer one (under-charging) and may return null while
+  `deadStockDisposalGate` says overdue.
+- **F3 (High, DS-04, cross-ref 06):** the compounding path does **not** read
+  `deadStockDeadlineHours(0.5)` or disposal duty charges; those are charged by
+  `advanceWasteNightTick`, and the automation inspection duplicates the spill
+  liability. See 06.
+- **F8 (Low):** `disposalCompoundingNight` doc comment claims a ruleset gate
+  that no longer exists; `DISPOSAL_COMPOUND` notice carries no `enablingTool`.
+
+## Gate assessment
+
+- Exposed: pass.
+- Executed: pass (source shows the Night caller and the posting).
+- Effective: **partial** (charge, complaint, outbreak and clamp are wired; but
+  the amount can be priced off the wrong death and can repeat for disposed stock).
+- Settled/durable: **partial** (`payOrAccrue` balanced, NAV includes payables,
+  invariants check keys; but the underlying pairing is not durable).

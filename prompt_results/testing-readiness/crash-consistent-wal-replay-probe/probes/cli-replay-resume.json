@@ -1,0 +1,18 @@
+{
+  "kind": "run_replay_resume",
+  "schemaVersion": 1,
+  "runId": "crash-wal-probe",
+  "resumeTick": 3,
+  "verifiedTick": 4,
+  "replayPerformed": true,
+  "untilDay": 2,
+  "advancedPhases": 1,
+  "restoredFields": [
+    "F-001"
+  ],
+  "restoredChecksum": "c0730ab2",
+  "resumedChecksum": "c0730ab2",
+  "resumedStateHash": "23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05",
+  "uninterruptedStateHash": "23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05",
+  "equal": true
+}

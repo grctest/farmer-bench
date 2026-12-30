@@ -1,39 +1,29 @@
 # Stage 1 — Identity, catalog and discovery
 
-**Verdict: fully functional** (with Low finding PU-01). All claims source-verified
-unless noted.
+Verdict: **Fully functional (source-verified)**. No runtime probe.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class |
+| Gate | Result | Evidence (source-verified) |
 |---|---|---|
-| Catalog row `pumpkin` / "Pumpkins", GDD 10–32 °C, 1,100 °d, no vernalization | `src/farmbench/catalog/data/crops/pumpkin.json:2-10` | source-verified |
-| Window May 10–Jun 10, optimum May 15–30, 1.5 lb/ac, 0.85 stand | `pumpkin.json:11-44` | source-verified |
-| Harvest Oct 1–20, ceiling 25,000 lb/ac, base 4 ¢/lb, N ref 100 lb/ac | `pumpkin.json:45-68,103` | source-verified |
-| Strongest pollination effect + `pollination_dependent` flag | `pumpkin.json:71-72`; `engine/bees.ts#POLLINATION_EFFECT_SENSITIVITY.strong = 1` | source-verified |
-| `loadCropCatalog` loads one file per crop, filename=id | `catalog/crops.ts#loadCropCatalog:19-47` | source-verified |
-| `findCropDefinition` resolves a crop id | `catalog/crops.ts#findCropDefinition:236` | source-verified |
-| `CROP_IDS` includes `pumpkin` | `catalog/schemas.ts#CROP_IDS:44-62` | source-verified |
-| 1.5 lb/ac → seeds/ac band resolves | `catalog/seed-populations.ts#seedPopulationForCrop:229-264`, seed row `:80`, band `:143` | source-verified |
-| Specialty/direct programme terms exist and are pumpkin-specific | `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` `fresh_pumpkin:888-912`; `catalog/data/markets/markets.json:64-99` (`direct_local`, `direct_csa`) | source-verified |
-| Final planting day 160 published | `engine/timing-curves.ts#FINAL_PLANTING_DAYS`/`NON_RMA_FINAL_PLANTING_DAYS.pumpkin = 160:960-991` | source-verified |
-| Produce holding profile (80–85% harvest water, 10–13 °C, 70–75% RH, 168–336 h, <10 °C injury note) | `catalog/data/grain-handling.json:248-267` | source-verified |
-| Provenance estimate/low; guide has no confidence badge | `pumpkin.json:73-102`; `tools/registry/observability.ts#get_crop_guide:1674+` | source-verified (PU-01) |
+| Exposed | PASS | `pumpkin` in `src/farmbench/catalog/schemas.ts#CROP_IDS`; loaded by `src/farmbench/catalog/crops.ts#loadCropCatalog`; get_crop_guide entry in `src/farmbench/tools/registry/observability.ts` |
+| Reachable | PASS | `get_crop_guide` and `get_field_status` read-only, no prerequisites |
+| Executed | PASS | `loadCropCatalog` validates the row (`catalog/loader.ts`); `pollination_dependent` flag requires `pollination_effect` at load |
+| Effective | PASS | catalog fields drive `plantingDateYieldFactor`, GDD target, price, yield ceiling, handling profile; `pollination_effect: "strong"` maps to the maximum `POLLINATION_EFFECT_SENSITIVITY` (1.0) in `src/farmbench/engine/pollination-crops.ts#CROP_POLLINATION` |
+| Observable | PASS | `get_crop_guide` publishes window, optimal window, final planting day (160), harvest window, base price, seed rate, GDD, pollination sensitivity, specialty programmes and handling profile |
+| Settled | n/a | catalog is static |
+| Repeatable | PASS | catalog is seed-independent |
 
-## End-to-end trace
+## Complete trace
 
-| Gate | Trace |
-|---|---|
-| **Exposed** | `get_crop_guide` (`tools/registry/observability.ts:1674`) and `get_field_status` (`:498`) are `observe`-domain entries in `observeToolEntries` (`tools/registry/observe.ts:312`), read-only, phase `'*'`, provider-visible via `TOOL_REGISTRY` (`tools/registry.ts:844`) and `exportToolSchemas` (`:1157`). Duplicate names are rejected at `:912`. `get_crop_guide` publishes pumpkin window, canonical stages and the `stageAliases` note (`:2026-2027`) plus `finalPlantingDay` (`:1715,1828`). `get_field_status` publishes the same final day and the catalog window. |
-| **Reachable** | `availableToolsForState` (`registry.ts:1054-1088`) applies phase + `available(state)` + prerequisite gates; observe reads are phase `'*'` with no domain prerequisite, so a fresh pumpkin farm can call both. |
-| **Executed** | Dispatcher `invokeToolCore` validates/normalizes args and calls the read handlers; `findCropDefinition(context.catalog.crops, id)` is the resolver (`observability.ts:1686,2250,2588`). |
-| **Effective** | Crop identity drives GDD target (`gddForDay`, `createCropStand`), seed rate (`seedPopulationForCrop`), pollination sensitivity (`CROP_POLLINATION.pumpkin`), contract gating (`CONTRACT_GATED_CROPS`), specialty programme documents (`fresh_pumpkin`) and the produce handling profile; none falls through a grain-only default. |
-| **Observable / recoverable** | Guide and field status carry enabling tools (`get_field_status`, `manage_bees`, `sign_forward_contract`) for the next step. An unknown crop id is rejected by `isCatalogCropId`/`findCropDefinition` (no silent default). |
-| **Settled / durable** | Identity fields are stamped onto the persisted stand and lot (`cropId`, `varietyId`, `programmeId` in `crop-completion-harvest.ts:1507-1510`), so catalog truth is carried into settlement. |
-| **Repeatable** | Catalog load is deterministic (files sorted, filename=id check); `CROP_IDS` membership is validated at catalog load (`catalog/loader.ts:499-514`). |
+- Identity: `src/farmbench/catalog/data/crops/pumpkin.json` — id `pumpkin`, name `Pumpkins`, GDD 10/32 °C, 1,100 °C-days, `vernalization_included: false`, planting window May 10–Jun 10, optimum May 15–30, seed rate 1.5 lb/ac, `typical_final_stand_fraction: 0.85`, harvest Oct 1–20, `year_offset: 0`, yield ceiling 25,000 lb/ac, `base_price` 4¢/lb, `nitrogen_reference_lb_ac: 100`, `pollination_effect: "strong"`, `flags: ["pollination_dependent"]`, `water_sensitivity_peak: "fruit set"`.
+- Catalog loader: `src/farmbench/catalog/crops.ts#loadCropCatalog`; schema gate `src/farmbench/catalog/schemas.ts#CROP_IDS`; `src/farmbench/catalog/loader.ts` (polls `pollination_dependent` matches `pollination_effect`).
+- Seed: `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop` — 3,500 seeds/lb × 1.5 lb/ac = 5,250 planted; × 0.85 = 4,462.5 final stand; `REPLANT_TRIGGERS.pumpkin` target 4,463, threshold 2,678, deadline day 155.
+- Specialty terms: `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` — programme `fresh_pumpkin` (`allowedCropIds: ['pumpkin']`, unit `lb`, documents `cool_holding_log`, `hand_harvest_labour_record`, `grade_certificate`).
+- Produce profile: `src/farmbench/catalog/data/grain-handling.json` `crop_id: "pumpkin"`, `handling_class: "produce"`, harvest moisture 85–90%, ideal 80–85%, safe storage 10–13 °C / 70–75% RH, `short_term_holding_hours` 168–336 (7–14 days), `handling_notes` names sub-10 °C chilling injury. `grain-handling.ts#...` resolves `handling_class` to produce; it does not fall through to grain.
+- Pollination: `src/farmbench/engine/pollination-crops.ts#POLLINATION_EFFECT_SENSITIVITY.strong = 1` (largest band); `CROP_POLLINATION.pumpkin = [1 hive/ac, 1]`; `src/farmbench/tools/registry/observability.ts` publishes `pollinationSensitivityFromFlag`.
+- Deadline: `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_DAYS.pumpkin = 160` via `NON_RMA_FINAL_PLANTING_DAYS`; published by `finalPlantingDayForCrop` through `get_crop_guide`.
 
-## Finding
+## Outstanding
 
-- **PU-01 (Low)** — catalog provenance is estimate/low and is not surfaced in the
-  guide. Fix: add `evidenceStatus`/`confidence` to the pumpkin `get_crop_guide`
-  bulletin from `catalogCrop.provenance`. See `findings-and-fixes.md`.
+- No runtime probe; published readout values were traced statically only.

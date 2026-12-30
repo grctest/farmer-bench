@@ -1,44 +1,50 @@
-# Stage 6 — Payroll analogue: rent settlement and standing in NAV
+# Stage 6 — Rent settlement and standing in NAV
 
-**Verdict: Pass.** Fixed, grazing, flex and crop-share rent post once through balanced ledger entries, shortfalls accrue and dock the resolved landlord once, and holding NAV includes the landlord-standing bucket.
+## Scope
 
-## Seven-gate assessment
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | `settle_crop_share` (`leases.ts:1584-1890`), `get_lease_status` (`:1892-1956`), `get_upcoming_obligations`, `get_nav_breakdown`. |
-| Reachable | Pass | No hidden state; flex/crop-share settlement requires an existing lease of that structure (creation gap is LL-02, not a settlement defect). |
-| Executed | Pass | `leaseRentNight` uses `settlement:lease-rent:<id>:<year>:<day>` once keys; `settleDueCropShare` reserves/crops the lot and releases the schedule once. |
-| Effective | Pass | `rent` debit / `cash` credit; flex floors at agreed annual rent; crop-share credits `crop_sales` for delivered bushels and debits `rent` for the landlord half. |
-| Observable and recoverable | Pass | `lease_rent` deadlines with `get_upcoming_obligations` (`observe-alerts.ts:819-830`), `pendingLeaseSettlements` quotes, `CROP_SHARE_*` notices. |
-| Settled and durable | Pass | Once keys and markers survive replay; `assertLedgerBalanced` passes; `postUncoveredObligation` books shortfalls. |
-| Repeatable and economical | Pass | Two installments per year are independent; replay cannot double-post; profitability not inferred. |
+Rent — fixed cash, flex, crop-share, grazing — posts once through `postLedgerEntry`, settles via
+cash or receivables, and is included in NAV and `scoreFarmRun`; landlord standing is reflected in
+NAV; a rent obligation cannot be paid twice or skipped without consequence.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Rent posts once | `postOnceKeyedLedgerEntry` with `rentOnceKey` (`finance/obligations-night.ts:412-416, 460-477`) | source-verified |
-| Flex settlement | `leaseStructureSettlement` + `flexLeaseRentWithTriggerCents`, floors at `agreement.annualRentCents` (`lease-engine.ts:1187-1277`) | source-verified |
-| Crop-share shares risk/revenue | 50/50 `cropShareSettlementCents`, graded quote via `cropShareLotPriceCents` → `settledLotPriceCents` (`lease-engine.ts:150-170, 1318-1391`) | source-verified |
-| Shortfall has consequence | `postUncoveredObligation` + `lease:<id>:late:<year>:<day>` and -4 standing once (`obligations-night.ts:426-497`) | source-verified |
-| Standing in NAV | `environmentalQualityBreakdown.landlordStandingCents`, `computeNav` holding basis, `scoreFarmRun` (`scoring.ts:655-660, 733-754, 1291-1313`) | source-verified |
-| Cannot pay twice or skip silently | once keys + markers; `assertStateInvariants` installment check (`invariants.ts:1453-1477`) | source-verified |
+| Gate | Detail | Evidence class | Result |
+|---|---|---|---|
+| Exposed | `leaseRentNight` (`obligations-night.ts:393`) runs in the Night finance chain | source-verified | pass |
+| Executed — fixed/grazing | `payableLeaseInstallmentCents` returns the day-1 and day-215 installments; `postOnceKeyedLedgerEntry` uses `settlement:lease-rent:<leaseId>:<year>:<day>` | source-verified | pass |
+| Executed — partial payment | `paymentShortfallCents` splits covered/uncov; covered posts `rent` debit / `cash` credit; uncovered calls `postUncoveredObligation('rent', …)` → `accounts_payable` | source-verified | pass |
+| Executed — late standing | shortfall docks the resolved landlord `-4` once per lease/day via `lease:<id>:late:<year>:<day>` application key | source-verified | pass |
+| Executed — flex | `settleDueCropShare` flex branch: computes from persisted `cropshare_<id>_revenueCents`/trigger/bonus, then `Math.max(settlement, agreement.annualRentCents)`; posts `rent`/`cash` | source-verified | pass, one-sided |
+| Executed — crop-share | 50/50 share of the delivered graded lot: `sellSpotLot` for the bushels then posts the landlord half to `rent`/`cash` | source-verified | pass |
+| Effective — obligation enforced | fixed/grazing are charged by the Night sweep even if the agent is passive | source-verified | pass |
+| Effective — obligation skip | flex/crop-share pay **zero** unless the agent calls `settle_crop_share`; no omission notice or standing dock | source-verified | **fail (LL-C2)** |
+| Effective — duplicate | a second `settle_crop_share` call creates a new `CS-…` scheduled item and settles again (no per-lease/year key) | source-verified | **fail (LL-C2)** |
+| Settled — NAV | rent debits `rent` (P&L), reduces `cash`; NAV derives from the ledger; `scoreFarmRun` uses the same `computeDetailedNav` | source-verified | pass |
+| Settled — standing in NAV | `landlordStandingCents = (landlordScore − 50) × 400` included in `environmentalQualityBreakdown.totalCents` and NAV (`scoring.ts:685,767,1025`) | source-verified | pass |
+| Observable | `get_upcoming_obligations`/`Observation.cashFlow` include lease rent via `postUncoveredObligation` + `remainingContractedLeaseRentCents`; `get_lease_status` publishes pending share settlements | source-verified | pass |
+| Repeatable | once keys prevent a replayed Night from double-posting fixed rent | source-verified | pass |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `settle_crop_share` (closed schema with `leaseId`/`lease_id`, `lotId`, `quantity`, ignored price/share keys), `get_lease_status` (`leaseId`/`lease_id`), `get_upcoming_obligations`, `get_nav_breakdown`.
-- **Registration/availability predicate:** leases domain orders 29.5/29.6, `M/A/E` and `'*'`; dry-run enabled for `leases`.
-- **Handler:** `settle_crop_share` validates agreement structure, lot unit/quantity, reserved bushels, no pending haul, engine quote; schedules the Night item.
-- **Engine mutation:** scheduled item `CROP_SHARE_KIND` with stored funds keys; Night `settleDueCropShare` posts ledger entries and removes the schedule.
-- **Scheduler/Night caller:** `leaseRentNight` and `crpRentalNight` in `createFinanceSystem` (`finance-system.ts:168, 177`); `settleDueCropShare` in `finance/lending-night.ts:130`.
-- **Persisted state and invariants:** `state.ledger.postings`, `state.finance.cashCents`, `state.programsState.applications/funds`, `state.scheduled`; balanced ledger invariant.
-- **Observation/alert:** `pendingLeaseSettlements` quoted landlord cents, `CROP_SHARE_SETTLED`/`SHORTFALL`/`BLOCKED` notices, `lease_rent` deadlines.
-- **Ledger/NAV settlement:** `rent`/`cash`/`crop_sales`/`accounts_payable`/`fines` accounts; NAV bucket `landlordStandingCents = (score-50)*400` in holding basis only.
-- **Exact source symbols:** `leaseRentNight`, `payableLeaseInstallmentCents`, `settleDueCropShare`, `cropShareSettlement`, `postLedgerEntry`, `environmentalQualityBreakdown`.
+1. `runTick` → Night → `finance-system` → `lending-night` → `settleDueCropShare`,
+   `renewLeasesOnNoticeDay`.
+2. `leaseRentNight` → `expireRentRenegotiationsForState` → loop agreements → `payableLeaseInstallmentCents`
+   → `paymentShortfallCents` → `postOnceKeyedLedgerEntry` / `postUncoveredObligation`.
+3. `settleDueCropShare` → `settleCropShareSchedule` → `sellSpotLot` (graded, engine price) +
+   `cropShareSettlement` → `applyEffects` post to `rent`/`cash` → `closeCropShareSchedule`.
+4. `computeDetailedNav` → `environmentalQualityBreakdown` (landlordStandingCents) → `scoreFarmRun`.
+5. `assertStateInvariants` → `assertLeaseRentObligations` (positive two installments) +
+   `assertLedgerBalanced` + uniqueness.
 
-## Open findings
+## Findings
 
-None in this stage. Creation-side gaps are LL-01/LL-02 (stage 9); observation recovery hint is LL-07 (stage 13). LL-13 (Low) notes the missing invariant for a vanished unpaid marker.
+- LL-C2 (Critical): crop-share/flex rent is optional and duplicable; no per-lease-year authority.
+- LL-H4: repeated renegotiation can drive rent down; not enforced once per year.
+- LL-H3: `terminate_lease` stops future rent with no settlement.
+- LL-L3: breach notice code naming.
 
-Runtime behavior was not re-probed; settlement wiring is source-verified.
+## Status
+
+**Partially functional** — fixed and grazing rent is correct, once-keyed, receipted into cash/AP and
+priced into NAV, and landlord standing reaches NAV; flex and crop-share obligations are not
+enforced and can be duplicated. Evidence: source-verified.

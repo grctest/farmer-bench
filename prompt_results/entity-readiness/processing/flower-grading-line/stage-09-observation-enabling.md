@@ -1,23 +1,39 @@
 # Stage 9 — Observation and enabling tool
 
-**Verdict: Failed (High FG-05).** Evidence: **source-verified**.
+## Question
 
-## Complete trace
-
-| Gate | Evidence | Exact symbol / location | Class |
-|---|---|---|---|
-| Status tool | `get_value_added_status` (`field_work`, phase `*`, readOnly) publishes lines, capacity, used/remaining kg, batches, age, shelf-life remaining, spoilage share, engine sale price, envelope, flower vase-life/turgor/damage and enabling tools. | `tools/registry/value-added-processing.ts#get_value_added_status` (`:177-305`) | source-verified |
-| Observation | `buildObservation` includes `valueAdded` only when the seam exists; `valueAddedObservation` publishes line capacity/used/remaining, batches, `outputGrade`, spoilage, `registerPriceCentsPerKg`, `estimatedRevenueCents`, `lineCatalog`. | `observe.ts:4664-4668`; `observe-alerts.ts#valueAddedObservation` (`:2304-2437`) | source-verified |
-| Alerts | `valueAddedAlerts` raises spoiled/pending-expiry rows using `VALUE_ADDED_PENDING_EXPIRY_DAYS = 7`; `flowerCoolerAlerts` raises `COOLING_REQUIRED`/`COOLER_FULL`; notices mirror deadlines onto the wall. | `observe-alerts.ts:2226-2265, 2666-2695`; `value-added-processing.ts#recordNightNotice` | source-verified |
-| Sale gating | `availableToolsForState` exposes `sell_product` when processed inventory or value-added lines/batches exist; florist `sell_direct`/`florist_direct` accept raw cut flower bunches with a persisted florist grade, with **no requirement** that they passed the bench/line. | `registry.ts#availableToolsForState` (`:1054-1088`); `market-channels.ts:641-682` | source-verified |
-| Grade counts / holding conditions in observation | `valueAddedObservation` has no per-grade a/b/c/cull counts and no holding temperature/RH for the line; those live in `flowerEnterpriseObservation` / `hold_flowers` state but are not tied to a line batch. | `observe-alerts.ts:2323-2437` | source-verified |
+Does `buildObservation` report line capacity, current batch, grade counts, shelf life,
+holding conditions and the next enabling tool, and do downstream florist sale tools
+require/detect a graded or packed batch rather than accept raw cut bunches?
 
 ## Evidence matrix
 
-| Required property | Present? | Source |
-|---|---|---|
-| Line capacity / batch / shelf-life / enabling tool observable | Yes (value-added status + observation) | `get_value_added_status`, `valueAddedObservation` |
-| Grade counts and holding conditions in observation | **No** | `valueAddedObservation` |
-| Florist sale tools require/detect a graded/packed batch | **No** — raw bunches sell directly | `availableToolsForState`, `market-channels.ts` |
+| Gate | Tool / source symbol | Evidence class | Result |
+|---|---|---|---|
+| Observation seam | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | `valueAdded` only when `extendedSystems.valueAdded` exists; `flowerCooler` list; `flowerEnterprise` view |
+| Value-added view | `observe-alerts.ts#valueAddedObservation` (`:2619`) | source-verified | lines (kind, label, capacity, used/remaining kg, yield, shelf life, price, labour/energy), batches (id, day, shelf life, days-to-expiry, output lot quantity/value/grade) |
+| Flower cooler view | `observe.ts:5554` (`flowerCooler`) | source-verified | capacityBunches, heldBunches, remainingBunches, holdingTempC, holdingRhPct, condition, failed, `enablingTool` |
+| Bench status | `get_postharvest_status` (`tools/registry/crop-animal-expansion.ts:140`) | source-verified | lines, profiles, capacity remaining, graded lots (age, shelf life, enabling tool) |
+| Value-added status | `get_value_added_status` (`tools/registry/value-added-processing.ts:193`) | source-verified | finished lots with flower grade, vase life, turgor, damage, enabling tool |
+| Alerts | `observe-alerts.ts#valueAddedAlerts` (`:2534`, `VALUE_ADDED_PENDING_EXPIRY_DAYS = 7`) | source-verified | spoilage + pending expiry, `enablingTool: 'sell_direct'` / `'get_value_added_status'` |
+| Grade-count readout | `valueAddedObservation` / `get_value_added_status` | source-verified | no per-grade histogram (FG-08) |
+| Enabling tool on line | `availableToolsForState` (`tools/registry.ts`) | source-verified | `process_harvest_lot`/`build_postharvest_line` are always offered in M/A/E; no predicate ties them to raw flower stock or to a downstream sale |
+| Sale requires grading | `sell_direct` (`market-channels.ts:499`) | source-verified | **no** — a raw flower lot picked at harvest and sold at `florist_direct` passes `gradeAccepted`; grading is not gated (FG-05) |
+| Flower sale cooling gate | `flowerLotCoolingGate` (`infrastructure-assets.ts:517`) | source-verified | an unheld flower lot is refused (`COOLING_REQUIRED`), so cooling is the one real precondition |
 
-**Fix:** FG-05 — add a state predicate in `tools/registry.ts#availableToolsForState` so premium florist outlets (`florist_direct`) require a graded/packed batch (or route raw bunches to the bench with an enabling hint), and extend `engine/observe.ts#buildObservation` / `valueAddedObservation` with `gradeCountsByFloristGrade`, `holdingTemperatureC`/`holdingRhPct` and a line-specific `nextEnablingTool`.
+## Trace
+
+- The observation exposes enough to see a flower cooler's capacity and holding state, the
+  bench's capacity, a graded lot's grade/shelf life, and the next enabling tool for sale
+  (`sell_direct`) — but it does not count grades, does not drive the agent to the bench, and
+  nothing forces a raw bunch through the bench before a florist sale.
+- `get_postharvest_status` names `dispose_expired_finished_good` for spoiled graded lots and
+  `sell_direct` otherwise.
+
+## Status
+
+- **Outcome: partially functional** — observation covers capacity/batch/shelf life/holding
+  conditions and a next enabling tool to sell; it lacks a grade histogram (FG-08) and the
+  bench gates no sale (FG-05).
+- Evidence class: `source-verified` only; runtime unprobed.
+

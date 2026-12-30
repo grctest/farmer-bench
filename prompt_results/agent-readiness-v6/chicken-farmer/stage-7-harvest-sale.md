@@ -1,62 +1,102 @@
-# Stage 7 - Harvest and sale
+# Stage 7 — Harvest and sale
 
-**Verdict: Partially functional**
+Question: do eggs and birds leave the farm through a single gated, once-only,
+unit-correct settlement path at every outlet?
 
-All five outlet families exist and settle: egg collection into inventory with the egg/dozen conversion intact, on-farm `process_livestock` into spent-hen or meat-chicken lots, `send_to_processing` receivables, live-animal sell/auction, and `sell_product`. Cash, inventory and herd value post once through the ledger and the same sale gate guards each outlet. But the outlets do not value the same birds the same way: `process_livestock` mints meat at **live** weight x meat price with no dressing yield, fee, capacity or processor acceptance, so it pays about 39% more than `send_to_processing` for the same broilers (CHK-03). The egg-sale hint also points at the wrong tool (CHK-08).
+## Stage verdict
 
-## Evidence matrix
+**Fully functional (source-verified)** — all five outlets pass the same gate,
+the egg/dozen conversion is intact, and each posts once to inventory / cash /
+receivables / NAV. The one pre-sale hurdle is the movement certificate (F-06).
 
-| Claim | Evidence class | Source |
+## Gate matrix
+
+| Gate | Result | Evidence |
 |---|---|---|
-| Egg collection books an `egg`-unit lot; the egg catalog price is per dozen, so both collection and sale divide by 12 | source-verified | `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock` (lines 1585-1588); `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (lines 612-615) |
-| `process_livestock` consumes head, applies the sale gate, derives grade from persisted herd state (caller grade/weight ignored), and mints a catalog-priced lot | source-verified | `src/farmbench/tools/registry/animal-care.ts#animalCareEntries` (`process_livestock`, lines 1153-1526) |
-| Meat-lot quantity for lb-priced products is live weight (`head x avgWeightKg / KG_PER_LB`); no dressing yield is applied | source-verified (defect) | `src/farmbench/engine/animal-enterprises.ts#livestockProductLotAmounts` (lines 160-195) |
-| `send_to_processing` applies 72% dressing for broilers, 74% swine, 62% feedlot, and pays spent hens per head | source-verified | `src/farmbench/tools/registry/markets.ts` (lines 1688-1725) |
-| `send_to_processing` enforces processor slots, welfare acceptance, transport settlement, processor standing and books a receivable; `process_livestock` has none of those gates and books no fee | source-verified (defect) | `markets.ts` (lines 1583-1913) vs `animal-care.ts` (lines 1283-1503) |
-| Live sale settles the state-derived cull quote, applies commission/transport, and records a movement; auction uses a seeded bid ladder and skips broiler maturity | source-verified | `registry-livestock.ts#sellLivestock`; `registry-livestock-depth.ts` (lines 269-520) |
-| `sell_product` routes livestock products to `sellLivestockProduct` and applies spot friction after settlement | source-verified | `markets.ts` (`sell_product`, lines 909-1136) |
-| `speciesForLivestockProduct` maps `eggs`/`spent-hens` -> layer and `meat-chicken` -> broiler | source-verified | `registry-livestock-sales.ts#speciesForLivestockProduct` |
-| Caller price keys are rejected; grade/quality labels are ignored and echoed | source-verified | `PRODUCT_PRICE_ARGS`; `#sellLivestockProduct` (lines 517-530); `PRODUCT_PRICE_ARGS` uses in sold payloads |
-| Residue fine and standstill-evasion fine are once-keyed | source-verified | `#residueFineOnceKey` + `postOnceKeyedLedgerEntry`; `src/farmbench/engine/livestock-sale-gate.ts#livestockEvasionFineOnceKey` |
-| A processor-channel product sale removes live head only for the matching cull product | source-verified | `#sellLivestockProduct` (lines 1338-1388) |
-| Processor pickups carry the crop-year index across day 365 | source-verified | `src/farmbench/engine/livestock-processing.ts#processorPickupFromSale`; `market-system.ts#settleDueProcessing` |
+| Exposed | yes — `manage_livestock collect`, `process_livestock`, `send_to_processing`, `manage_livestock sell`, `cull_livestock`, `sell_product` | registry entries (one each) |
+| Reachable | yes — `sell_product` / `send_to_processing` are `LIVESTOCK_ONLY_TOOLS` gated on `hasDomain(state,'livestock')` (true once a herd exists); `process_livestock`/`cull_livestock` need a herd | `registry.ts:1087-1120`, `active-domains.ts` |
+| Executed | yes — handlers validate lots, quantity, and convert units before pricing | `sellLivestockProduct` (`registry-livestock-sales.ts:481`) |
+| Effective | yes — the shared `livestockSaleGate` gates every outlet; grading is state-derived | `livestock-sale-gate.ts` |
+| Observable & recoverable | yes — refusals return specific codes with `enablingTool` | `livestockSaleEnablingTool` |
+| Settled & durable | yes — one ledger posting per sale; inventory lot consumed exactly once; NAV revalues | `postLedgerEntry`, `scoring.ts` |
+| Repeatable & economical | yes — outlet is repeatable; broiler margin negative (F-03) | stage 8 |
 
-## Trace
+## Trace — `collect` (eggs → inventory)
 
-| Outlet | Tool/action | Gate | Settlement |
-|---|---|---|---|
-| Egg / product sale | `sell_product product=eggs quantity=<eggs>` | `livestockProductGateBlock` (sale gate per lineage herd), `livestockLotWithdrawalBlock`, residue draw, `lotFoodSafetyBlock`, milk/honey/egg-specific gates, certification | Cash debit / sales credit; inventory book value to cost of goods; margin to `livestock_sales`; spot friction posted separately |
-| On-farm processing | `process_livestock herdId headCount product=spent-hens|meat-chicken` | `livestockSaleGate` (incl. broiler maturity) | Removes head and herd value; debits inventory at lot value; credits `livestock`; gain/loss to `livestock_sales`; no cash |
-| Processor delivery | `send_to_processing species|herdId headCount pickupDay` | `livestockSaleGate` + buyer standing + slot ledger + welfare acceptance + transport | Removes head/value; debits `receivables`; scheduled pickup pays cash on the due day |
-| Live sale | `manage_livestock action=sell head` | `liveHeadSaleGateBlock` = gate + lot hold + apiary hold | Cash at net cull revenue; herd value removed; commission/transport priced |
-| Economic cull | `cull_livestock headCount` | `liveHeadSaleGateBlock` | Cash at engine cull value; herd value removed |
-| Auction | `manage_livestock action=auction headCount` | `livestockSaleGate` (immature live sale allowed) + lot hold | Seeded bid ladder, auction fees, cash |
+| Field | Value |
+|---|---|
+| Handler | `collectLivestock` (`registry-livestock.ts:1200`) |
+| Inputs | `{herdId, product:'eggs', unit?, inventoryLotId?}` |
+| Unit handling | persisted per-head output is `productUnits` in **eggs**; `unitsPerPriceUnit = 12` for the catalog whose base price is per dozen; `valueCents = round(320 × eggs / 12)` |
+| Lot | `LIV-<herd>-<year>-<day>-<phase>-<postings+1>`, `unit:'egg'`, `grade` from `eggLotGrade` (shell < 80 ⇒ `B`; range ⇒ `free-range A`; `contaminated` + `quarantined` if floor contamination) |
+| Ledger / NAV | `inventory` debit / `livestock_sales` credit; inventory lot enters NAV at book value; the herd `valueCents` is unaffected by collection |
+| Invariants | `assertPoultryState`; lot cleared from `productUnits` at collection |
+| Observation | `poultryNextActions` names `collect` and then `sell` |
+| Evidence | source-verified |
 
-## Egg/dozen conversion
+## Trace — `sell_product` (eggs / spent-hens / meat-chicken)
 
-- At collection: `unitsPerPriceUnit = 12` when the egg catalog unit is `dozen`; the inventory unit is then `egg`; the lot quantity is whole eggs and the lot value is `base_price x eggs / 12`.
-- At sale: the same divisor is applied, so 12 eggs settle one dozen price. `quantity` is validated as a safe integer and must not exceed the summed egg-unit lots.
-- No path was found that creates an egg lot in `dozen` units, so the conversion is symmetric.
+| Field | Value |
+|---|---|
+| Tool / action | `sell_product` (markets tool, `M/A/E`; one entry) |
+| Handler | `sellLivestockProduct` (`registry-livestock-sales.ts:481`) |
+| Validation | `PRODUCT_PRICE_ARGS` (price, priceCents, unit price, per head/kg …) refused with `INVALID_SALE` — caller economics never enter; quantity integer `≤ available`, lots filtered by `unit` |
+| Gate | `livestockProductGateBlock` loops every lineage herd (via `lot.origin.herdId`) through `livestockSaleGate` (withdrawal, quarantine, standstill, certificate, broiler maturity, clinical sick) plus `lotFoodSafetyBlock` (`LOT_QUARANTINED`, `FEED_SAFETY_HOLD`) and `lotSettlementGuard` |
+| Pricing | `quotedBase = catalog base` (eggs 320 c/dozen, spent-hens 150 c/head, meat-chicken 130 c/lb); `settledUnitCents` from `settledLotPriceCents` on the lot's settled grade; stage multiplier `(1+cert%) × welfare × honey × (eggs ? shellQualityMultiplier × eggHousingPremium : 1)`; web `((settledUnitCents × qty) / unitsPerPriceUnit) × multiplier` |
+| Egg-specific | `shellQualityMultiplier` = min(flock avg shell/100, lot grade B 0.6 / C 0.5, else 1) with a contamination floor; `eggHousingPremium` 1.12 for free-range; `eggSourceHerd` from the lot origin |
+| Settlement | cash credited (receivables only where the outlet route says so) via `postLedgerEntry`; the lot quantity decremented on the same write, so a repeat call cannot double-sell |
+| NAV | inventory lot reduced by exact quantity × book value; cash increase reconciles NAV |
+| Source symbols | `sellLivestockProduct`, `speciesForLivestockProduct`, `livestockSaleGate`, `eggShellQualityMultiplier`, `eggHousingPremiumMultiplier`, `settledLotPriceCents` |
+| Evidence class | source-verified |
 
-## Outlet parity notes
+## Trace — `process_livestock` (mint `spent-hens` / `meat-chicken` lots)
 
-- Live, cull, auction, processor and process outlets all call the shared gate. Auction and `send_to_processing` intentionally differ on broiler maturity (`allowImmatureLiveSale` and processor weight bounds respectively).
-- `sell_product` additionally checks the lot's lineage withdrawal and the persisted lot hold; the process outlet creates a new lot and does not read it.
-- The one material parity failure is valuation (CHK-03), not gate coverage.
+| Field | Value |
+|---|---|
+| Tool / action | `process_livestock` (`animal-care.ts:1173`, `M/A/E`) |
+| Handler | `process_livestock` branch at `animal-care.ts:1250+` |
+| Gate | `livestockSaleGate` (broiler maturity `IMMATURE_BATCH` until age ≥ 49 and weight ≥ 90% × 3.5 kg; quarantine/withdrawal/certificate/clinical sick) |
+| Mutation | head removed from the herd; lot minted at settled carcass basis: `meat-chicken` unit lb = `avgWeightKg × dressingShareFor('broiler') 0.72 × 2.20462`, `spent-hens` unit head; grade from `meatChickenGrade` (health, welfare ≥ 50, weight ≥ 90% target, FCR) or the generic cull ladder; value = catalog base × grade multiplier × amounts |
+| Ledger / NAV | inventory debit (lot at book value) / `livestock` credit (herd `valueCents` written down); one posting |
+| Retains cycle | the herd row is kept with head 0 when `poultryCycle` exists, so a new hatch/placement can repeat (BR-18 fix) |
+| Source symbol | `process_livestock`, `meatChickenGrade`, `dressingShareFor`, `MEAT_DRESSING_SHARE` |
+| Evidence class | source-verified |
 
-## Source-derived valuation comparison (not runtime evidence)
+## Trace — `send_to_processing` (receivable)
 
-One broiler at 3.5 kg live, grade A, standard transport, no welfare discount:
+| Field | Value |
+|---|---|
+| Tool / action | `send_to_processing` (`markets.ts:1883`) |
+| Handler | delivery to the processor; capacity = `0.6 × largest herd` capped 500 head/day (`DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD`); processor acceptance `welfare ≥ 50`; `PROCESSOR_CAPACITY_OVERFLOW` when over |
+| Pricing | cash on delivery for `spent-hens` (150 c/head) or broilers at `meat-chicken` base 130 c/lb × head × avgWeightKg × 0.72 dressing, grade A/B/C; late-sale discount beyond 14 days (77 days for broilers) |
+| Settlement | receivable posted where the route is not cash (`receivables` ledger); state keeps a zero-head herd row with `poultryCycle` so the flock can be repopulated |
+| Source symbol | `marketsToolEntries` `send_to_processing` branch; `livestockProcessingLotAmounts` |
+| Evidence class | source-verified |
 
-| Outlet | Quantity | Payable (approx.) |
-|---|---|---|
-| `process_livestock` -> `sell_product meat-chicken` | 3.5 kg = 7.716 lb meat | 7.716 x 130c = 1,003c |
-| `send_to_processing` (broiler) | 7.716 lb live x 72% dressing | 7.716 x 0.72 x 130c = 722c |
+## Trace — live sale (`manage_livestock sell`) / `cull_livestock`
 
-The processor path also carries capacity, welfare acceptance, transport shrink and standing terms; the process path carries none.
+| Field | Value |
+|---|---|
+| Handler | `sellLivestock` (`registry-livestock.ts:2770`) |
+| Gate | `livestockSaleGate` (via `cullQuoteForHerd` / gate path) |
+| Pricing | state-derived `cullQuoteForHerd`: `spent_hen` class floor = `catalogSpentHenPriceCents` (150 c/head); caller-supplied class/monthsLate can only be *more* discounted (caller discounts rejected as not honoured); `procedureAdjustedSaleCents` × welfare multiplier; auction commission 200 bps + 150 c/head yardage (trusted/good seller gets the discount) |
+| Settlement | cash credited net of commission; herd `valueCents` written down for the heads sold, head decremented |
+| `cull_livestock` | alternative cull path (`animal-care.ts:1000+`), same gate |
+| Source symbol | `sellLivestock`, `cullQuoteForHerd`, `auctionFeeSchedule`, `procedureAdjustedSaleCents` |
+| Evidence class | source-verified |
 
-## Findings touching this stage
+## Parity and one-time-posting checks
 
-- **CHK-03 (High)** - on-farm processing over-values meat relative to the processor outlet.
-- **CHK-08 (Medium)** - egg-sale hint names `manage_livestock action=sell`.
-- **CHK-05 (High, evidence)** - no fixed-seed poultry-only sale margin was run.
+- Every outlet calls the same `livestockSaleGate` and the same `procedureAdjustedSaleCents`
+  for procedure-adjusted pricing (the unified seam introduced in this remediation).
+- `sellLivestock` rejects caller price/class premium and calendar manipulation.
+- `sellLivestockProduct` rejects all `PRODUCT_PRICE_ARGS`.
+- `process_livestock` mints a lot at the persisted grade; the sale outlet
+  re-derives the meat grade from persisted `processingQuality` (worst-of).
+- Double settlement is prevented by quantity draw-down on the same write.
+- Broiler `IMMATURE_BATCH` gate is shared by `sell_product`, `process_livestock`
+  and `send_to_processing`, so a farmer cannot offload an under-weight broiler
+  through another outlet.
+- **Outstanding friction:** the movement certificate requirement (F-06) applies
+  at all outlets because the purchase movement has no certificate; the refusal
+  names the enabling tool.

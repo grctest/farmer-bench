@@ -1,80 +1,65 @@
-# Stage 3 - Prompt assembly
+# 03 — Prompt assembly
 
-## What this stage must prove
+## Scope
 
-Before any trimming, `src/farmbench/providers/prompt.ts#buildDayPrompt` renders the alert
-wall, the deadline wall and the `Available tools:` line, against the same observation the
-agent's `get_observation` read sees. The contract is
-`lat.md/providers.md#Prompt module` and `lat.md/tools.md#Observations`.
+Confirm `buildDayPrompt` renders alerts, deadlines and the `Available tools:`
+line before any trimming, and that the view is the observability-transformed
+observation (`prompts/.../12-prompt-budget-truncation-farmer.md` §3.3;
+`lat.md/providers.md#Fidelity and perturbation`).
+
+## What the contract says
+
+- `buildDayPrompt` defaults to a 12,000-character observation budget; the
+  prompt template carries a stable identity (`PROMPT_TEMPLATE_VERSION =`
+  `farmbench-agent-v2`, `PROMPT_TEMPLATE_HASH`).
+- Observability and perturbation change what the model sees, never canonical
+  state; `applyObservability` is applied at the prompt boundary
+  (`lat.md/providers.md#Fidelity and perturbation`).
+- `buildDayPrompt` keeps the highest-severity alerts, deduplicates by id and
+  reports dropped counts; enabling tools lead the 200-name slice
+  (`lat.md/providers.md#Agent observability`).
 
 ## What works
 
-- The first render happens before the trim loop (`let rendered = render(observationForPrompt)`,
-  prompt.ts:690), and the rendered body is the full observation JSON (prompt.ts:625-671).
-  The observation carries `alerts` and `deadlines` from `src/farmbench/engine/observe.ts#buildObservation`
-  (observe.ts:4678-4688), and notices from `src/farmbench/engine/observe-views.ts#buildObservationContext/...Tail`.
-- Alerts are deduplicated and severity-ranked before rendering:
-  `src/farmbench/providers/prompt.ts#selectPromptAlerts` (prompt.ts:282-290) sorts with
-  `src/farmbench/engine/observe-alerts.ts#alertPriority` (observe-alerts.ts:4682-4684) then
-  id, and `uniqueBy` keeps the highest-severity row. `critical` = 0, `high` = 1,
-  `medium` = 2, `low` = 3, unknown = 4.
-- The tool line is built from the same observation:
-  `#visibleToolNames(session, observationForPrompt, ...)` (prompt.ts:644-648) walks
-  severity-ranked alerts, deadlines, notices and due herd care before expansion and
-  information tools (prompt.ts:321-371).
-- Memory, today's transcript, the previous batch summary and the stance line are rendered
-  into the same prompt (prompt.ts:663-670), and perturbation is applied only at the end
-  (`applyPromptPerturbation`, prompt.ts:673-677).
-- The observation is cached by state identity plus a key covering seed, systems, NAV,
-  rounds and transcript identity (`src/farmbench/engine/observe.ts#cachedObservation` /
-  `#observationCacheKey`, observe.ts:787-841), so assembly does not re-derive the world per
-  round.
+`probe-03` on a fresh seed-1 day 1:
 
-## What is broken or missing for an AI agent
+- `buildDayPrompt(session, 0, 500_000)` renders the **complete** observation:
+  18 alerts, 7 deadlines, 0 notices, `promptChars = 103,496`, `overflow = false`,
+  empty `trimmedSections`. Every sampled alert id (`reserve:feed:H-001`,
+  `farmplan:unfiled`, `machine:condition_service:chisel_plow_12ft`) and deadline
+  id (`lease_rent:lease-rent-home_place_40-0-1`,
+  `filing:insurance_sales_closing`, `insurance:rma:sales_closing`) is present
+  in the prompt text.
+- The prompt opens with the versioned template line, then
+  `Available tools: …` (3,833 chars, 200 names), then `Core tool args: …`,
+  protocol rules, `Memory:`, `Today transcript:`, optional `Last batch
+  results:`, and finally `Observation: <JSON>`.
+- `applyObservability` runs before prompt selection: `observation =
+  applyObservability(rawObservation, { level, seed })` (`prompt.ts:553-557`),
+  and `unobservableCriticalAlerts` records critical alerts hidden by a reduced
+  level (`prompt.ts:559-575`).
+- `selectPromptAlerts` deduplicates by id with highest severity winning
+  (`prompt.ts:296-310`).
 
-1. **The notice wall is not rendered newest-first and is cut by id** (`PBT-01`). In the
-   first trim step, `value.notices.slice(-25)` (prompt.ts:702-708) keeps the lexicographically
-   last 25 ids, because `src/farmbench/engine/observe-views.ts` sorts notices with
-   `byId`/`compareCodeUnits` at observe-views.ts:5233
-   (`src/farmbench/engine/observe-alerts.ts#byId`, observe-alerts.ts:4722-4727). Notice ids
-   are event-key strings (`src/farmbench/core/ids.ts#stableNoticeId`), not timestamps, so
-   "last by id" is neither "newest" nor "most actionable". The engine's 100-notice cap is
-   actionable-first (`MAX_OBSERVED_NOTICES`, observe-views.ts:30, 5200-5234), but the
-   prompt's 25-notice cap is not.
-2. **The trimmed view keeps the untrimmed `noticeCount`** (`PBT-13`). The notice trim
-   builds `{ ...value, notices: ... }` without recomputing `noticeCount` or
-   `noticesDropped`, so the prompt JSON can say `noticeCount: 100` beside 25 notices. The
-   same inconsistency exists at `delayed` fidelity, which filters notices without
-   republishing counts (`src/farmbench/runner/observability.ts#applyObservability`,
-   observability.ts:213-240), while the `missing` branch does republish them
-   (observability.ts:242-274).
-3. **The fixed prompt overhead is a large share of the 12k window** (`PBT-09`). The
-   200-name tool line alone measures 3,878 characters from the committed manifest, before
-   the 10 protocol lines (`PROMPT_TEMPLATE_LINES`, prompt.ts:143-156), stance, memory and
-   transcript lines. The observation is appended last, so it absorbs the remaining budget
-   and is the section the floor cut chops.
-4. **Several assembly switches have no provider-session caller** (`PBT-16`):
-   `preserveDecisionSections`, `promptContentHash`, `signatureSelection` and
-   `includeStructuredMemory` are declared on `PromptBuildOptions` (prompt.ts:100-127) but
-   `runProviderDay` passes none of them (session.ts:783-805); only the human play parity
-   path passes `includeStructuredMemory`/`maxToolNames` (play.ts:306-319).
+## What is broken or missing for an agent
 
-## How to fix
-
-- Rank the prompt notice slice the way the engine ranks its 100: enabling-tool notices
-  first, then deadline/severity, then newest; keep the engine's stable order as the
-  tie-break, and record the dropped ids on `PromptWindow` (`PBT-01`).
-- Recompute `noticeCount`/`noticeCountDelta`/`noticesDropped` in both trimmed views
-  (`PBT-13`).
-- Move the `Available tools:` line behind the observation, or keep a compact
-  high-priority tool line and put the full list at the end, so the observation's decision
-  records are not the first thing the floor cuts (`PBT-09`, `PBT-02`).
-- Wire or delete the unused options (`PBT-16`).
+- **The untrimmed observation is 97,880 chars; the 12,000 default budget cannot
+  hold it.** On the default 12k window, one trim pass yields 78,242 chars and
+  `overflow: true` until `runProviderDay` applies the floor cut — so "prompt
+  assembly" is never actually observed untrimmed in a fallback-window run.
+- **`unobservableCriticalAlerts` is published on the `PromptWindow` but never
+  forwarded to the persisted provider-turn evidence** (see F7). The field is
+  dropped by `promptWindowEvidence` in `session.ts`, so a reduced-observability
+  accountability gap cannot be read from the run store.
+- **`window` itself carries no `contextSource`**; the source lives only on the
+  session transcript entry.
 
 ## Evidence
 
-Source-verified: prompt.ts:143-156, 282-290, 321-371, 625-690, 702-708;
-observe-views.ts:30, 5184-5234; observe-alerts.ts:4722-4727; observe.ts:787-841, 4683-4695;
-observability.ts:213-274; session.ts:783-805. Live caller chain:
-`src/farmbench/season/attempt.ts#executeAttempt` → `src/farmbench/providers/session.ts#runProviderDay`
-→ `src/farmbench/providers/prompt.ts#buildDayPrompt`. No runtime probe was run.
+- `source-verified`: `src/farmbench/providers/prompt.ts#buildDayPrompt`
+  (line 511), `selectPromptAlerts` (line 296), `visibleToolNames` (line 335),
+  `src/farmbench/runner/observability.ts#applyObservability`.
+- `runtime-probed-seed1`: `probes/probe-03-prompt-assembly.seed1.ts` /
+  `.seed1.out`.
+- Finding references: F1 (window collapse), F7 (lost window evidence fields).
+

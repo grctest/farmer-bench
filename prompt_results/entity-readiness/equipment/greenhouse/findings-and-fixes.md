@@ -1,111 +1,38 @@
-# Findings and fixes — The greenhouse manager (`greenhouse`)
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Every finding names the exact source authority to change and a paired positive/negative regression scenario. All findings below are **source-verified** in the current tree; no runtime probe was performed.
+Re-derived from current source on 2026-12-29. Evidence class is
+`source-verified` unless noted. Runtime behaviour was not re-probed.
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| GH-HEAT-FROST-DECOUPLE | High | Open (new, source-verified) | A failed heater cannot freeze a crop: the crop-kill gate ignores the climate seam |
-| GH2-DISEASE-TERM | Medium | Open (re-verified; historical G2-02) | Three divergent disease factors: observation, status and settlement disagree |
-| GH-FAULT-ENERGY | Medium | Open (new, source-verified) | A faulted controller keeps billing full mode energy |
-| GH-GREENHOUSE-LABOUR | Medium | Open (new, source-verified) | Scouting and beneficial releases are cash-only; no owner-hour/work-order binding |
-| GH-TRANSPLANT-HINT | Low | Open (new, source-verified) | Transplant failure codes name enabling tools that cannot satisfy their prerequisites |
-| GH-OBS-FAULT | Low | Open (new, source-verified) | Field `greenhouse` observation omits `fault`; fault alert has no machine code |
+Ranking: Critical (core-loop blocker, corruption, crash, money mint), High
+(advertised capability dead / materially misleading / exploitable / compliance
+gap), Medium (partial mechanic, hidden state, agent friction), Low (local
+schema/document/helper drift).
 
----
+| Id | Severity | Finding | Fix | Positive regression | Negative regression |
+|---|---|---|---|---|---|
+| F-01 | High | **Zoned settlement drops the greenhouse disease penalty and the protected yield lift.** `src/farmbench/engine/agronomy.ts:2276` passes a literal `1` for `diseaseFactor` in the zone `fieldPestQuality(...)` call, and `src/farmbench/engine/crop-zones.ts#zoneHarvestYieldPerAcre` (used by `src/farmbench/engine/crop-zone-commit.ts:841`) never multiplies by `protectedYieldFactor(field)`. Only whole-field paths do (`agronomy.ts:1778-1791`, `crop-completion-harvest.ts:907`). Every opening field carries 2 zones, so the default zone-scoped plant/harvest path bypasses both mechanics. | Pass `greenhouseSettlementDiseaseFactor(seed, day, field.greenhouseClimate)` into the zone `fieldPestQuality` call, and multiply the zone `harvestedYieldPerAcre` by `protectedYieldFactor(field)` (or a per-zone covered-share factor). | A zone stand in a humid greenhouse settles a lower quality than the identical whole-field stand. | A zone harvest under a 1.35× greenhouse yields 1.35×, not 1.0×. |
+| F-02 | High | **Scouting is pressure-blind.** `scoutGreenhouse` (`greenhouse-climate.ts:641`) computes `pressure = climate.degreeHours / DEGREE_HOUR_PRESSURE_SCALE` (600), but `advanceGreenhouseNight` resets `degreeHours` nightly to `max(0, inside − 10) ≤ 30`. Pressure is therefore ≤ 0.05 and `stickyCount = floor(noise × 40 × (0.5 + pressure))` is effectively a 0–22 uniform draw. `STICKY_PEST_ALERT_THRESHOLD = 20` is reached only at the extreme top of `noise`; the count never reflects the crop's pest pressure and is not written back to the crop. | Derive scouting pressure from the persisted disease/pest state (e.g. `greenhouseDiseaseFactor − 1`, or `pestDegreeDayPressure`) instead of the nightly degree-hours integral, or scale `DEGREE_HOUR_PRESSURE_SCALE` to a per-night bound. | Sustained high humidity raises consecutive sticky counts and trips the pest alert. | A clean, ventilated greenhouse's counts do not depend on the day's random draw alone. |
+| F-03 | Medium | **Repair notice names an unreachable first step for protected structures.** `buildProtectedStructure` (`protected-cultivation.ts:267`) never sets `constructReady`; `repair_structure` (`src/farmbench/tools/registry/machinery-repair.ts:537`) requires `constructReady === true` plus a completed `construct_structure` work order bound to a loader. Both the failure notice (`greenhouse-climate.ts:446`) and `greenhouseAlerts` (`greenhouse-climate.ts:806`) name `repair_structure` directly. Recovery therefore needs: import/own loader → `start_work_order(operation=construct)` (`registry-work-orders.ts:899`, +10 pts, once per calendar year, `applyStructureConstruction` `infrastructure-assets.ts:1750`) → `repair_structure` (≤25 pts, resets `constructReady`). | Either let `buildProtectedStructure` stamp a construct-ready path, or make the failure alert/notice name `start_work_order` + `activate_work_order` as the enabling tool. | A storm-failed greenhouse can be restored from its alert alone. | `repair_structure` fails closed while `constructReady` is false. |
+| F-04 | Medium | **A heater fault cannot freeze a protected crop.** `advanceGreenhouseNight` computes `inside = faulted ? outside + 3 : …` but only uses it for `degreeHours`/`inside − 10`. Frost kill (`agronomy.ts:1908` whole field, `agronomy.ts:2171` zones) uses `frostBufferC(field)`, which does not read the climate fault. | Expose an effective frost floor from the climate (`frostBufferC − faultPenalty` when a heater fault is active and the mode is heat/closed) and feed it into the kill gates. | Heater fault on a −8 °C night kills the protected stand. | A healthy heated greenhouse survives the same night. |
+| F-05 | Medium | **Hidden reset of `targetHumidityPct`.** `greenhouseToolEntries` (`src/farmbench/tools/registry/greenhouse.ts:93`) calls `numberArg(input, 'targetHumidityPct', 70)` and passes 70 to `setGreenhouseClimate`, overriding the engine default `climateTargetHumidity(state, fieldId)` (`greenhouse-climate.ts:78`). Changing mode without re-specifying humidity silently reverts a stored target to 70. | Omit the argument when absent (`numberArg` without a default) so the engine default parameter keeps the stored target. | Set 60, change mode, target stays 60. | An explicit 60 is stored and survives the next status read. |
+| F-06 | Medium | **IPM actions are not labour-bound and beneficials are priced on the whole field.** `scoutGreenhouse` charges a flat 1,000 c (`utilities`) with no work order or owner hours; `releaseGreenhouseBeneficials` → `releaseBeneficials` charges `field.acres × costCentsPerAcre` (`beneficials.ts:171`), so a 1-acre greenhouse on a 40-acre field pays 40× for an under-cover release. No capacity/hours are consumed. | Price the under-cover release on `protectedCoverAcres(field)` and bind scouting/release to an owner-hour or work-order charge. | A 1-acre cover release costs ~1 acre, not the 40-acre field. | A field with no cover pays the field rate. |
+| F-07 | Medium | **Transplant capacity is not tied to bench space.** `raiseTransplants` (`transplants.ts:224`) caps cells at `MAX_TRANSPLANT_CELLS = 20_000` and batches at `MAX_TRANSPLANT_BATCHES = 12` without reference to `protectedCoverAcres`. A 40-acre opening field (scenario.ts:704) needs 140,000 plants for pumpkin/dry bean (seed-populations 3,500/ac), so a full batch reaches ~14 % of a stand. No status read publishes a bench ceiling. | Make the cell cap a function of `protectedCoverAcres` and surface the covered-batch ceiling in `manage_greenhouse status` and the planting rejection. | A 2-acre cover raises twice the cells of a 1-acre cover. | A batch beyond bench capacity is refused with a specific code. |
+| F-08 | Medium | **No irrigation or lighting/energy setpoints, and the energy price is not observable.** `setGreenhouseClimate` and the `manage_greenhouse` schema admit only `mode`, `setpointC`, `targetHumidityPct`. `CLIMATE_ENERGY_CENTS` (`greenhouse-climate.ts:27`) is not returned by `manage_greenhouse status` or the field observation, so the agent cannot see the night's cost before paying it. | Add `energyCentsPerNight` (mode rate × `greenhouseEnergyFactorForDay`) to status/observation; add irrigation/lighting setpoints only if the seam is extended. | Status shows tomorrow's heat cost before the night. | A setpoint call with no cost field does not claim a price. |
+| F-09 | Low | **First scout after enable is refused for 3 days.** `enableGreenhouseClimate` initialises `lastScoutYearIndex`/`lastScoutDay` to today (`greenhouse-climate.ts:133-134`), and `scoutGreenhouse` refuses when `sinceScout < 3`. | Initialise the scout stamp to a value that permits the first scout, or document the 3-day wait in the tool description and status. | Enable then scout succeeds the same day. | A second scout inside 3 days is refused `PREREQUISITE`. |
+| F-10 | Low | **Observation disease read uses a different curve from settlement.** `observe.ts:6132` calls bare `greenhouseDiseaseFactor({humidityPct, beneficialReleases})`, while `manage_greenhouse status` calls `greenhouseSettlementDiseaseFactor(seed, day, climate)` and `agronomy.ts:1780` settles with the settlement helper (weather blend + degree-hours). | Have the observation read use the settlement helper, or label the field as the stored-humidity curve. | Observation factor equals the factor used at harvest. | Quiet weather keeps the factor at 1. |
+| F-11 | Low | **Provider-visible `manage_greenhouse` schema carries unrelated arguments.** The entry declares no `inputSchema` (`registry/greenhouse.ts:44`), so `TOOL_REGISTRY` builds `fallbackInputSchema` (`registry.ts:899`) from `fallbackArgKeysFor` + `COMMON_TOOL_ARG_KEYS`, advertising keys such as `buffer`, `dairyStatus`, `grainLotId`. | Add an explicit closed `inputSchema` (action enum, fieldId, mode enum, setpointC, targetHumidityPct, beneficialId, lotId). | Unknown keys fail closed at schema level. | The four honoured keys still dispatch. |
+| F-12 | Low | **No auction path for protected structures; the token `auctionRealisedGrossCents` is machine-only.** `sell_structure` prices with `structureResaleValueAtCondition` → `resaleValueAtCondition` (`machinery.ts:493`) and `auctionSettlement` (`machinery.ts:2218`); `auctionRealisedGrossCents` (`machinery.ts:2058`) only serves machine auctions. | Wire a structure auction tool or correct the doc/citation mapping. | A storm-damaged structure sells below a pristine one. | Caller price args stay in `ignoredArgs`. |
+| F-13 | Low | **Protected structures can only be repaired through a construct work order once per calendar year** (`applyStructureConstruction` gate on `constructYearIndex`), and the `repair_structure` path returns `STRUCTURE_AT_FULL_CONDITION` at 100. A fully failed cover takes ~3 years of construct/repair cycles to restore. | Document the construct cadence in the `repair_structure` description and alert payload, or allow more than one construct per year for protected covers. | The alert states the real multi-step timeline. | Second construct in the same year is refused. |
 
-## GH-HEAT-FROST-DECOUPLE — High
+## Resolved items not re-reported (verified in current source)
 
-**Claim.** `advanceGreenhouseNight` computes an internal climate temperature (`inside`) and a heater fault, but the crop frost-kill gate reads only the protected structure's flat frost buffer. A greenhouse with a failed heater on a cold night still gets the full 4°C buffer, so the advertised "freeze a crop when heat fails" exposure cannot occur.
-
-**Evidence (source-verified).** `src/farmbench/engine/greenhouse-climate.ts#advanceGreenhouseNight` lines 468-476 compute `inside = faulted ? outside + 3 : ...`; `inside` is used only for `degreeHours` (line 509). `src/farmbench/engine/agronomy.ts#createAgronomySystem` lines 1873-1876 and 2136-2140 pass `protectedBufferC: frostBufferC(field) + guarded...` to `evaluateCropKillGates`; `src/farmbench/engine/protected-cultivation.ts#frostBufferC` reads `field.protectedStructure.kind` only. No seams/fault input reaches `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates`.
-
-**Exact fix.** Add `export function greenhouseClimateProtectionPenaltyC(field: FieldState): number` to `src/farmbench/engine/greenhouse-climate.ts`: return 0 when `field.greenhouseClimate === undefined` or no heater fault; return a bounded positive °C reduction when `climate.fault?.kind === 'heater'` (and optionally `sensor`) and the stored `inside`/`setpointC` cannot be held. Subtract this from `protectedBufferC` at both `agronomy.ts#createAgronomySystem` call sites (lines 1875, 2139) and at `src/farmbench/engine/water-operations.ts#frostHarvestGateForField` line 828, and publish it in the greenhouse status/observation so the agent sees the lost protection. Keep the default (no seam / healthy) at exactly the current buffer so standard hashes are unchanged.
-
-**Regression scenarios.**
-- Positive: on a cold night with an active heater fault, a greenhouse crop's effective protected buffer is below the intact 4°C and the kill verdict can classify a freeze; field observation discloses the reduced buffer.
-- Negative: with no fault (or no climate seam) the buffer equals `FROST_BUFFER_C[kind]` exactly and an otherwise identical night leaves the kill verdict unchanged.
-
----
-
-## GH2-DISEASE-TERM — Medium
-
-**Claim.** The same "disease pressure" is computed three ways. The status and field observation display values that do not equal the factor applied at settlement, so an agent managing humidity/ventilation cannot predict the quality haircut.
-
-**Evidence (source-verified).** `src/farmbench/engine/observe-views.ts#buildFieldObservation` line 3708 publishes `greenhouseDiseaseFactor({humidityPct, beneficialReleases})` (stored humidity only). `src/farmbench/tools/registry/greenhouse.ts#status` line 238 publishes `greenhouseDiseaseFactorForDay(seed, day, climate)` (outside-RH blend). `src/farmbench/engine/agronomy.ts#createAgronomySystem` line 1745 settles with `greenhouseSettlementDiseaseFactor(seed, day, climate)` (blend + heat-mode degree-hour/cold-night term ×0.25). `src/farmbench/engine/transplants.ts#advanceTransplantNight` line 534 uses the middle helper. Prompt note G2-02 records the degree-hour divergence; this audit re-verifies it in current source and finds the additional bare-helper drift.
-
-**Exact fix.** Make `greenhouseSettlementDiseaseFactor` the single published authority: call it from `observe-views.ts#buildFieldObservation` (passing the stored climate which already carries `setpointC` and `degreeHours`) and from `greenhouse.ts#status`; keep `greenhouseDiseaseFactor`/`ForDay` as documented advisory components only, with a distinct `basis` label. Optionally publish `settlementDiseaseFactor` alongside `diseaseFactor` in both views so the agent can compare. The status `diseaseFactor` must equal the number settlement uses on that clock.
-
-**Regression scenarios.**
-- Positive: for a fixed seed/field/climate on a cold heat night, status `diseaseFactor` equals the factor applied by `agronomy.ts` for the same day, including the degree-hour term.
-- Negative: a stable, vented, low-humidity climate returns the same factor in observation, status and settlement (1.0 plus beneficial effect), with no phantom cold-night penalty.
-
----
-
-## GH-FAULT-ENERGY — Medium
-
-**Claim.** When a controller is faulted, `advanceGreenhouseNight` still charges the full selected mode's nightly energy even though the climate is off-target. The heater fault delivers `outside + 3` but bills 2,400c × weather factor/night for seven nights.
-
-**Evidence (source-verified).** `src/farmbench/engine/greenhouse-climate.ts#advanceGreenhouseNight` lines 490-499 call `chargeGreenhouseEnergyOrNotice(..., CLIMATE_ENERGY_CENTS[climate.mode] * greenhouseEnergyFactorForDay(seed, day, climate), ...)` without consulting `fault`, while lines 467-476 force the off-target `inside`. `setGreenhouseClimate` refuses the faulted mode but the previous `climate.mode` stays set.
-
-**Exact fix.** In `advanceGreenhouseNight`, derive `const chargeMode = fault !== undefined && (fault.kind === 'sensor' || faultedMode === climate.mode) ? 'closed' : climate.mode;` and use `CLIMATE_ENERGY_CENTS[chargeMode]` for the energy bill; surface the suppressed/wasted charge in the fault notice and status. Do not change the healthy-mode charge (preserves standard hashes).
-
-**Regression scenarios.**
-- Positive: a heater-faulted field on `mode:'heat'` is billed at the `closed` rate (or a published derated rate) and the status shows the fault and the reduced charge.
-- Negative: an unfaulted `mode:'heat'` field on a cold night is still billed `2,400 × greenhouseEnergyFactorForDay` exactly as published.
-
----
-
-## GH-GREENHOUSE-LABOUR — Medium
-
-**Claim.** Stage 5 expects scouting and beneficial releases to bind work orders or owner hours and be idempotent. They are idempotent (`beneficialReleasedToday`, 3-day scout cooldown, cap), but they are direct cash-only mutations with no owner-hour or work-order binding, so labour is not a throughput governor for the greenhouse.
-
-**Evidence (source-verified).** `src/farmbench/engine/greenhouse-climate.ts#scoutGreenhouse` books `GREENHOUSE_SCOUT_COST_CENTS` via `chargeGreenhouseEnergy` (`utilities`/`cash`) and stamps `lastScout*`; no `workOrders` or `labour` write. `src/farmbench/engine/beneficials.ts#releaseBeneficials` books `crop_protection`/`cash` and optionally decrements a lot; no hours/order. Neither consumes the shared owner-hour cap used by `PERENNIAL_OWNER_HOURS` in other domains.
-
-**Exact fix.** Add published `GREENHOUSE_SCOUT_OWNER_HOURS`/`GREENHOUSE_RELEASE_OWNER_HOURS` constants in `greenhouse-climate.ts` and charge them through the shared daily owner-hour authority (or route both actions through `start_work_order`/`activate_work_order` with an actionable queue code). Publish the hours in `manage_greenhouse status` and refuse with a named code when hours are exhausted. Keep the cash charge unchanged for owner-only farms that still have hours.
-
-**Regression scenarios.**
-- Positive: scouting a greenhouse on a day with insufficient owner hours returns a specific refusal (or queues an activatable work order) and does not stamp the sticky count.
-- Negative: scouting with available hours charges exactly the published hours and the 1,000c cash cost once, and a second scout inside 3 days is still refused.
-
----
-
-## GH-TRANSPLANT-HINT — Low
-
-**Claim.** Two greenhouse transplant failure codes name enabling tools that cannot satisfy the stated prerequisite, creating a dead-end recovery step.
-
-**Evidence (source-verified).** `src/farmbench/engine/transplants.ts#raiseTransplants` line 243 returns `enablingTool: 'manage_greenhouse action=enable'` for `TRANSPLANT_REQUIRES_NURSERY`, but `src/farmbench/engine/greenhouse-climate.ts#enableGreenhouseClimate` line 112 returns `PREREQUISITE` when `field.protectedStructure === undefined`. `transplants.ts#useTransplantBatch` line 457 returns `enablingTool: 'manage_greenhouse action=climate'` for `TRANSPLANT_NOT_READY`, which cannot advance the time-based readiness window.
-
-**Exact fix.** In `raiseTransplants`, pick the hint from field state: `build_protected_structure` when `field.protectedStructure === undefined`; `manage_greenhouse action=enable` when a structure exists but no seam. In `useTransplantBatch#TRANSPLANT_NOT_READY`, name waiting (no tool) or `raise_transplants` for an expired batch, not `manage_greenhouse action=climate`. Align `src/farmbench/engine/profit-opportunities.ts` greenhouse opportunity hints if they repeat the same chain.
-
-**Regression scenarios.**
-- Positive: on a bare field, `raise_transplants` returns `TRANSPLANT_REQUIRES_NURSERY` with `enablingTool: build_protected_structure`, and following that hint makes the next retry succeed.
-- Negative: on a field with a nursery but no seam, the hint is `manage_greenhouse action=enable` and enabling then retrying succeeds.
-
----
-
-## GH-OBS-FAULT — Low
-
-**Claim.** `buildObservation`'s field-level `greenhouse` block does not expose `fault`, and `greenhouseAlerts` fault alerts carry no machine-readable code, even though status does.
-
-**Evidence (source-verified).** `src/farmbench/engine/observe.ts#PestObservationView.greenhouse` line 1355 has no `fault` field; `src/farmbench/engine/observe-views.ts#buildFieldObservation` lines 3699-3717 omit it. `src/farmbench/engine/greenhouse-climate.ts#greenhouseAlerts` line 733 emits `id`, `message`, `severity`, `enablingTool` but no `code`.
-
-**Exact fix.** Add optional `fault?: {kind, untilDay}` and `faultCode?: string` to `PestObservationView.greenhouse` and populate from `field.greenhouseClimate.fault` in `buildFieldObservation`; add `code: 'GREENHOUSE_CONTROLLER_FAULT'` to the fault alert and register it in `tool-codes.ts`. Keep the redaction/observability treatment identical to the rest of the block.
-
-**Regression scenarios.**
-- Positive: with an active heater fault, the field observation's `greenhouse` block reports the fault kind and code and the alert carries `GREENHOUSE_CONTROLLER_FAULT`.
-- Negative: a healthy seam publishes no fault field and no fault alert.
-
----
-
-## Resolved since prior audit (do not re-report as open)
-
-The prompt's post-remediation notes are confirmed in current source; they are historical leads only and are **not** counted above:
-
-- **COMMON-06** — `recommendationId` is admitted by `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` via `DEALER_HANDLER_ARG_KEYS.buy_machine` (snake alias normalized). Resolved.
-- **COMMON-08** — `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` is provider-visible and returns `NO_COVERED_STORAGE`/`SHED_FAILED` (registered in `tool-codes.ts`) with one 8,500c ledger line (`MACHINE_LAY_UP_COST_CENTS`). Resolved.
-- **Invariants timing** — `src/farmbench/runner/dispatcher.ts#1620` calls `assertStateInvariants` on post-invoke state; also tick/effects/scheduler/persistence. Resolved.
-- **F-EQ-02** — `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` runs unconditionally in `createMachinerySystem`. Resolved.
-- **Dormant disease/IPM and disposal seams** — `advanceGreenhouseNight` has the live `runNightDomainPasses` caller (`labor-system.ts#544`), and `disableGreenhouseClimate` → `clearProtectedStructureSeams` clears the seam. Resolved (the *quality* of those seams is still subject to the open findings above).
-- **GH-01** (prior pack) — disposal clears cover, climate and NAV asset together via `clearProtectedStructureSeams`; source-verified resolved.
-
-Back to the [pack index](README.md).
+- `disableGreenhouseClimate` recomputes the live climate seam
+  (`greenhouse-climate.ts:149`) and is exposed as `action=disable`.
+- `advanceGreenhouseNight` has a live Night caller in
+  `runNightDomainPasses` (`labor-system.ts:576`), reached from both hired-crew
+  and owner-only farms.
+- `advanceProtectedNight` has a live caller (`automation.ts:893`) and is
+  suppressed when the climate pass already billed the structure.
+- Storm/flood damage reaches protected structures via
+  `events.ts:1189` (`applyStructureWeatherDamage`) and
+  `registry/infrastructure.ts:1017` (`protectAssetsFromFlood`).

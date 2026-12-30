@@ -1,32 +1,31 @@
 # Stage 10 — Interaction with the co-op, neighbour and diseases of grading
 
-**Gate:** `spot_elevator` enforces the same grade, dockage and moisture truth as the `coop_contract` channel so no outlet pays a caller-supplied premium; neighbour and NPC deliveries are graded identically; buyer standing does not let a caller bypass the player's quality gates.
-
-**Assessment: Functional for the elevator buyer; one standing route bypasses quality gates (ELEV-H1). Co-op-side parity gaps are noted as out-of-scope leads.**
+## Scope
+Verify `spot_elevator` enforces the same grade/dockage/moisture truth as `coop_contract`, neighbour and NPC deliveries are graded identically, and buyer standing cannot bypass the quality gates.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
+| Claim | Symbol | Evidence class |
 |---|---|---|
-| Elevator uses canonical grade truth | `settle_elevator` uses `settledLotPriceCents` + `gradeDiscountFromPriceCents` + `CANONICAL_GRADE_DISCOUNTS`, state-derived `handlingProfile`, no caller quote (logistics.ts:1757–1794, `:2108–2113`) | source-verified |
-| Moisture/dockage shared | `assertLotSaleable` is also called by `sell_spot` (`markets-tool-sell-spot.ts:505–529`), `market-channels.ts:826`, `markets-specialty.ts:928` — the player-facing outlets share the gate | source-verified |
-| Neighbour/NPC graded identically | neighbour sale/donation reuse `sharedOutletLotBlock`/`lotConsumptionBlock` (`community.ts`, `food-safety.ts`); NPC arena rows are copies (`publicCompetitorRows`) and do not set sale price | source-verified |
-| Standing cannot bypass player gates | `settle_elevator` applies standing only *after* quality gates; `buyerStandingBlock` can only refuse, never clear a gate | source-verified |
-| Co-op parity lead (out of scope) | `community.ts#deliver_to_coop` builds a ticket with drying but does not call `assertLotSaleable`/`lienSaleStatusForLot` (`:1091–1109`); tracked in the cooperative-representative audit (COOP-M7), not re-reported here | source-verified / historical |
-| **Standing-route bypass** | `settle_negotiated_sale` calls `sellSpotLot` without `assertLotSaleable`/lien, so a buyer session can settle what the elevator outlet refuses | source-verified → **ELEV-H1** |
+| Co-op delivery enforces the same severe-moisture gate | `community.ts#deliver_to_coop` (`elevator_severe_moisture_pct` → `ELEVATOR_REJECTED`) | source-verified |
+| Co-op settlement uses `buildSettlementTicket` with shrink/drying | `community.ts` (ticket quantity/shrink/drying) | source-verified |
+| Co-op honours shared outlet guard (lien etc.) | `community.ts` → `lotSettlementGuard`, lien release refusal | source-verified |
+| Neighbour sale enforces severe-moisture gate | `community.ts#neighbourSaleBlock` path (severe gate → `ELEVATOR_REJECTED`) | source-verified |
+| All outlets funnel through `sellSpotLot` | `markets.ts#sellSpotLot` | source-verified |
+| Player/pass `spot_elevator` wet gate uses same profile | `markets-tool-sell-spot.ts` (`elevatorMoistureDisposition`) | source-verified |
+| Standing cannot bypass quality gates | `assertLotSaleable` runs before `buyerStandingBlock`; both independent | source-verified |
+| NPC deliveries are graded from the same roster | `competitor-arena.ts` (capacity only, no price) | source-verified |
 
-## Complete trace
+## Gate trace
 
-- **Public tool/action + schema:** `sell_spot`, `settle_elevator`, `get_elevator_matrix`, `sell_direct`/`deliver_to_coop` (other domain), `settle_negotiated_sale`, `get_reputation`.
-- **Registration / availability predicate:** elevator/spot `M/A/E`; co-op delivery per community group; negotiation `*` for open/offer/status.
-- **Handler:** each outlet resolves a state-derived price and its own gates; the canonical grade table and moisture disposition are shared engine helpers; co-op handler uses `buildSettlementTicket` with catalog-derived drying but a separate gate set.
-- **Engine mutation:** sale consumes lots and posts cash; standing is credited at the canonical key.
-- **Scheduler/Night caller:** none regrades at sale; NPC arena advances prices/slots from seeded state.
-- **Persisted state & invariants:** settlement replay keys and reputation records shared across outlets.
-- **Observation/alert:** matrix preview, standing readouts and cross-outlet `ignoredArgs` disclosures.
-- **Ledger/NAV settlement:** all outlets post through `postLedgerEntry` and `scoreFarmRun`.
-- **Exact source symbols:** `assertLotSaleable`, `settledLotPriceCents`, `gradeDiscountFromPriceCents`, `CANONICAL_GRADE_DISCOUNTS`, `buyerStandingBlock`, `sharedOutletLotBlock`, `publicCompetitorRows`, `settleNegotiatedSaleTool`.
+- **Exposed:** `deliver_to_coop` (community), `sell_spot` (markets), `settle_elevator` (logistics), neighbour sale tool.
+- **Reachable:** normal state.
+- **Executed:** each outlet computes its own gate, then calls the shared engine settlement.
+- **Effective:** severe moisture, shrink/drying and lien checks apply on the co-op, neighbour and elevator outlets; a caller on one outlet cannot pay a premium on a rejected lot.
+- **Observable:** specific `ELEVATOR_REJECTED` / `SALE_REQUIRES_LIEN_RELEASE` codes with enabling tool.
+- **Settled/durable:** all paths post to the ledger once.
+- **Repeatable:** identical for a second cycle.
 
 ## Verdict
 
-The elevator outlet consumes the same grade/dockage/moisture truth as the other player-facing outlets, and NPC/neighbour rows cannot forge a buyer price. The exception is the negotiated-sale standing route (ELEV-H1); the co-op-side gate difference is explicitly out of this buyer's scope and left to the co-op audit. Fix and regressions: [findings-and-fixes.md#elev-h1--high](findings-and-fixes.md#elev-h1--high).
+**Functional** for parity across co-op, neighbour and elevator paths. The single exception is the negotiated-sale path (`ELEV-H1`), which bypasses the shared gates for the same buyer.

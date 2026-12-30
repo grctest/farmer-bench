@@ -6,8 +6,10 @@ import { acresToHectares } from '../../core/units.ts';
 import {
   fieldPestQuality,
   pestPressureComponents,
+  pestWeatherInputFor,
   weededRecently,
 } from '../../engine/agronomy.ts';
+import { cutBlackoutUntilDate } from '../../engine/apiary-bloom.ts';
 import {
   CROP_PROTECTION_LABELS,
   carryoverPlantBackDays,
@@ -60,6 +62,8 @@ import {
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import { effectiveWaterHeated } from '../../engine/livestock-husbandry.ts';
 import { daysToFull } from '../../engine/manure-storage.ts';
+import { PEST_PROFILES, type PestKind } from '../../engine/pests.ts';
+import { BLOOM_CROPS } from '../../engine/pollination-crops.ts';
 import { applyNutrientFlux, slopePctForField } from '../../engine/soil.ts';
 import {
   assessSoilTestSamplingConditions,
@@ -75,6 +79,8 @@ import {
   type TileSystem,
   tileInstallationCostCents,
   validateTileSystem,
+  WATERWAY_FRACTION_MAX,
+  WET_SPOT_FRACTION_MAX,
 } from '../../engine/tile-drainage.ts';
 import { isTillageSystem } from '../../engine/tillage-policy.ts';
 import { servicePivot, waterOpsFor } from '../../engine/water-operations.ts';
@@ -90,7 +96,6 @@ import {
 } from '../../engine/weather.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { asRecord, numberArg, stringArgAny } from '../registry-types.ts';
-import { workWindowBlock } from '../work-window-gates.ts';
 import { createHarvestWorkOrder } from '../registry-work-order-harvest.ts';
 import { createLimeWorkOrder } from '../registry-work-order-lime.ts';
 import { createPlantingWorkOrder } from '../registry-work-order-planting.ts';
@@ -101,6 +106,7 @@ import {
   createTerminateWorkOrder,
   createWinteriseIrrigationWorkOrder,
 } from '../registry-work-orders.ts';
+import { workWindowBlock } from '../work-window-gates.ts';
 import { assertIrrigationOrderGates } from './field-work-irrigation-gates.ts';
 import {
   sprayResistanceDecision,
@@ -257,7 +263,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'plant',
       phase: '*',
       description:
-        'Create a field planting work order. seed_units is total seed in the first catalog rate unit; seed must be in inventory, and a shortage leaves the order queued with order_input recovery. Pass machine_id and operator to bind exactly those resources; omit both to auto-bind a free capable pair or queue, and supplying only one is refused with VALIDATION_ERROR. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop. Residual herbicide carryover enforces a plant-back wait after the last spray; mechanical weeding does not restart it. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement.' +
+        'Create a field planting work order. seed_units is total seed in the first catalog rate unit; seed must be in inventory, and a shortage leaves the order queued with order_input recovery. Pass machine_id and operator to bind exactly those resources; omit both to auto-bind a free capable pair or queue, and supplying only one is refused with VALIDATION_ERROR. Machines laid up for winter must be unlaid (unlay_machine) and configured with a planter attachment (configure_machine) before planting runs; a MACHINE_LAID_UP response names the machineId. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop. Residual herbicide carryover enforces a plant-back wait after the last spray; mechanical weeding does not restart it. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement.' +
         ZONE_WORK_HINT,
       inputSchema: schemaWithExtraArgs(
         'plant_field',
@@ -278,6 +284,19 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               fieldId,
               reason: 'BLOCK_FIELD_OCCUPIED',
               enablingTool: 'remove_perennial_block',
+            },
+          };
+        }
+        if (field?.energyUse !== undefined) {
+          return {
+            state,
+            code: 'FIELD_IS_ENERGY_SITE',
+            data: {
+              fieldId,
+              technology: field.energyUse.technology,
+              reason:
+                'field is converted to an energy installation and cannot be cropped',
+              enablingTool: 'get_field_status',
             },
           };
         }
@@ -474,7 +493,8 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Winterise a field irrigation system ahead of the hard-freeze deadline (day 280). The burst is deterministic, not seeded: it fires at Night only when the field is not winterised, is past the day-280 deadline (overdue), and the night brings a freeze (frost event active or field tMinC < 0); the emergency repair bill posts then.',
-      invoke: (state, args) => createWinteriseIrrigationWorkOrder(state, args),
+      invoke: (state, args, context) =>
+        createWinteriseIrrigationWorkOrder(state, args, context),
     },
   },
   {
@@ -545,7 +565,8 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               uniformityPct: updated?.pivotUniformityPct ?? null,
               clogged: false,
               underWateredShare: 0,
-              recommendation: 'nozzles cleaned/replaced through the priced pivot service',
+              recommendation:
+                'nozzles cleaned/replaced through the priced pivot service',
               serviced: true,
               costCents: (serviced.data as { costCents?: number } | undefined)
                 ?.costCents,
@@ -754,12 +775,32 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           'pest_outbreak',
           state.clock.ticks,
         );
+        const weather = fieldWeather(
+          weatherForRunDay({
+            seed,
+            climate: state.climate,
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+          }),
+          seed,
+          fieldId,
+          state.clock.day,
+          (
+            field as typeof field & {
+              readonly microclimate?: FieldWeatherProfile;
+            }
+          ).microclimate,
+        );
+        const pestWeather = pestWeatherInputFor(weather);
         const components = pestPressureComponents(
           seed,
           state.clock.day,
           fieldId,
           stand.cropId,
           Math.max(0, daysPlanted),
+          undefined,
+          stand.stage,
+          { weather: pestWeather, degreeDays: stand.gddAccrued },
         );
         const scopedComponents =
           zone === undefined
@@ -769,7 +810,18 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                 insects: zone.pestLevel ?? components.insects,
                 disease: zone.diseaseLevel ?? components.disease,
               };
-        const profile = pestProfileForCrop(stand.cropId, scopedComponents, {
+        // The persisted infection pressure is the disease authority harvest
+        // settlement reads; merge it so a mixed-guild scout does not report a
+        // weather-blind baseline instead of the live disease read.
+        const observedDiseasePressure = Math.max(
+          scopedComponents.disease,
+          stand.infectionPressure ?? 0,
+        );
+        const pressureComponents = {
+          ...scopedComponents,
+          disease: observedDiseasePressure,
+        };
+        const profile = pestProfileForCrop(stand.cropId, pressureComponents, {
           stage: stand.stage,
         });
         const treated =
@@ -808,45 +860,52 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           stand.stage,
           {
             degreeDays: stand.gddAccrued,
+            weather: pestWeather,
             ...(zone === undefined
               ? {}
-              : { pressureOverride: scopedComponents }),
+              : { pressureOverride: pressureComponents }),
           },
         );
         const expectedLoss = Math.round((1 - quality) * 100);
-        const weather = fieldWeather(
-          weatherForRunDay({
-            seed,
-            climate: state.climate,
-            yearIndex: state.clock.yearIndex,
-            day: state.clock.day,
-          }),
-          seed,
+        const epidemiologyInput = {
           fieldId,
-          state.clock.day,
-          (
-            field as typeof field & {
-              readonly microclimate?: FieldWeatherProfile;
-            }
-          ).microclimate,
-        );
+          cropId: stand.cropId,
+          stand,
+          weather,
+          quality,
+          seed,
+          state,
+          field,
+          ...(context?.catalog === undefined
+            ? {}
+            : { catalog: context.catalog }),
+        };
         const epidemiology =
           profile === undefined
             ? undefined
             : pestEpidemiologyAdvice({
                 profile,
-                fieldId,
-                cropId: stand.cropId,
-                stand,
-                weather,
-                quality,
-                seed,
-                state,
-                field,
-                ...(context?.catalog === undefined
-                  ? {}
-                  : { catalog: context.catalog }),
+                ...epidemiologyInput,
               });
+        const epidemiologyByGuild: Partial<
+          Record<PestKind, ReturnType<typeof pestEpidemiologyAdvice>>
+        > = {};
+        for (const kind of ['weed', 'insect', 'disease'] as const) {
+          const guildProfile = Object.values(PEST_PROFILES).find(
+            (entry) =>
+              entry.kind === kind &&
+              entry.provisional !== true &&
+              (entry.cropIds ?? []).includes(stand.cropId) &&
+              (entry.susceptibleStages === undefined ||
+                entry.susceptibleStages.includes(stand.stage)),
+          );
+          if (guildProfile !== undefined) {
+            epidemiologyByGuild[kind] = pestEpidemiologyAdvice({
+              profile: guildProfile,
+              ...epidemiologyInput,
+            });
+          }
+        }
         const scoutSeed = context?.seed ?? 'farmbench';
         const infoNetwork = state.extendedSystems?.infoNetwork;
         const current = infoDate(state.clock.yearIndex, state.clock.day);
@@ -891,7 +950,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           ),
           disease: Math.min(
             1,
-            Math.max(0, scopedComponents.disease * noiseFor('disease')),
+            Math.max(0, observedDiseasePressure * noiseFor('disease')),
           ),
         };
         const observedQuality = Math.min(
@@ -925,10 +984,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         // Match the published projection in `toScoutingObservationState`: the
         // persisted pressure is the noised observation max and uncertainty is
         // `1 - precision`, where `precision = max(0.05, 1 - 0.55 * multiplier)`.
-        const observationPrecision = Math.max(
-          0.05,
-          1 - 0.55 * noiseMultiplier,
-        );
+        const observationPrecision = Math.max(0.05, 1 - 0.55 * noiseMultiplier);
         const scoutingEntry = {
           id: observationId,
           yearIndex: state.clock.yearIndex,
@@ -937,11 +993,8 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             profile?.kind === 'weed' ? ('weed' as const) : ('pest' as const),
           pressure:
             Math.round(
-              Math.max(
-                observed.weeds,
-                observed.insects,
-                observed.disease,
-              ) * 1000,
+              Math.max(observed.weeds, observed.insects, observed.disease) *
+                1000,
             ) / 1000,
           uncertainty:
             Math.round(
@@ -1000,6 +1053,10 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             ...(zoneId.length === 0 ? {} : { zoneId }),
             cropId: stand.cropId,
             stage: stand.stage,
+            infectionPressure:
+              Math.round((stand.infectionPressure ?? 0) * 1000) / 1000,
+            leafWetnessHours:
+              Math.round((stand.leafWetnessHours ?? 0) * 10) / 10,
             noiseMultiplier,
             weeds: Math.round(observed.weeds * 100) / 100,
             insects: Math.round(observed.insects * 100) / 100,
@@ -1050,6 +1107,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             // so the same mm can be aimed at the peak window.
             irrigation: irrigationWindowAdvice(stand.cropId, stand.stage),
             ...(epidemiology === undefined ? {} : { epidemiology }),
+            ...(Object.keys(epidemiologyByGuild).length === 0
+              ? {}
+              : { epidemiologyByGuild }),
             advice: resistance.blocked
               ? 'resistance limit: rotate mode of action before another spray pass'
               : epidemiology?.treatment.treat === false
@@ -1471,11 +1531,15 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         for (const key of ['waterwayFraction', 'wetSpotFraction'] as const) {
           const raw = input[key];
           if (raw === undefined) continue;
+          const max =
+            key === 'waterwayFraction'
+              ? WATERWAY_FRACTION_MAX
+              : WET_SPOT_FRACTION_MAX;
           if (
             typeof raw !== 'number' ||
             !Number.isFinite(raw) ||
             raw < 0 ||
-            raw > 1
+            raw > max
           ) {
             invalidFractions.push(key);
           } else {
@@ -1488,7 +1552,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             code: 'VALIDATION_ERROR',
             data: {
               fields: invalidFractions,
-              reason: 'drainage geometry fractions must be finite within 0..1',
+              reason: `drainage geometry fractions must be finite within the published maxima (waterway <= ${WATERWAY_FRACTION_MAX}, wet spot <= ${WET_SPOT_FRACTION_MAX})`,
             },
           };
         }
@@ -1521,23 +1585,8 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             design[key] = raw;
           }
         }
-        const conditionOverrides: {
-          tileCondition?: number;
-          waterwayCondition?: number;
-        } = {};
         for (const key of ['tileCondition', 'waterwayCondition'] as const) {
-          const raw = input[key];
-          if (raw === undefined) continue;
-          if (
-            typeof raw !== 'number' ||
-            !Number.isFinite(raw) ||
-            raw < 0 ||
-            raw > 1
-          ) {
-            invalidDesign.push(key);
-          } else {
-            conditionOverrides[key] = raw;
-          }
+          if (input[key] !== undefined) invalidDesign.push(key);
         }
         if (invalidDesign.length > 0) {
           return {
@@ -1546,7 +1595,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               fields: invalidDesign,
               reason:
-                'tile design fields must be finite and within published bounds',
+                'tile design fields must be finite and within published bounds; a new tile and waterway install start at full condition',
             },
           };
         }
@@ -1577,11 +1626,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             acres: field.acres,
             tileInstalled: false,
             tile: null,
-            tileCondition: conditionOverrides.tileCondition ?? 1,
+            tileCondition: 1,
+            waterwayCondition: 1,
             installYearIndex: state.clock.yearIndex,
-            ...(conditionOverrides.waterwayCondition === undefined
-              ? {}
-              : { waterwayCondition: conditionOverrides.waterwayCondition }),
           },
           system,
           { waterwayFraction, wetSpotFraction },
@@ -1661,7 +1708,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'pasture',
       phase: 'M/A/E',
       description:
-        'Assign acres to pasture (action=assign; acres=0 releases the land for crops), read standing forage (status), or cut hay/silage (action=cut, forage=hay|silage). Pasture is grazed by ruminant herds in the livestock tick.',
+        'Assign acres to pasture (action=assign; acres=0 releases the land for crops), read standing forage (status), cut hay/silage (action=cut, forage=hay|silage), or mow a blooming cash crop (action=mow_crop) to terminate the stand and stamp the 45-day nectar blackout (`FORAGE_CUT_NECTAR_WINDOW_DAYS`). Pasture is grazed by ruminant herds in the livestock tick.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -1674,6 +1721,74 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         const action = (
           stringArgAny(input, 'action') || 'status'
         ).toLowerCase();
+        if (action === 'mow_crop') {
+          const stand = field.cropStand;
+          if (stand === undefined) {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: {
+                fieldId,
+                reason: 'field has no standing crop to mow',
+                enablingTool: 'plant_field',
+              },
+            };
+          }
+          if (!(BLOOM_CROPS as readonly string[]).includes(stand.cropId)) {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: {
+                fieldId,
+                cropId: stand.cropId,
+                reason:
+                  'only a bloom-crop stand can be mown for the nectar blackout',
+                bloomCrops: BLOOM_CROPS,
+              },
+            };
+          }
+          if (field.lastForageCutYearIndex === state.clock.yearIndex) {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: {
+                fieldId,
+                reason: 'field was already mown this crop-year',
+                enablingTool: 'get_field_status',
+              },
+            };
+          }
+          const cutUntil = cutBlackoutUntilDate({
+            cutYearIndex: state.clock.yearIndex,
+            cutDay: state.clock.day,
+          });
+          const { cropStand: _mownStand, ...mownField } = field;
+          return {
+            state: {
+              ...state,
+              fields: state.fields.map((candidate) =>
+                candidate.id === fieldId
+                  ? {
+                      ...mownField,
+                      lastForageCutYearIndex: state.clock.yearIndex,
+                      lastForageCutDay: state.clock.day,
+                    }
+                  : candidate,
+              ),
+            },
+            code: 'OK',
+            data: {
+              fieldId,
+              cropId: stand.cropId,
+              mown: true,
+              cutDay: state.clock.day,
+              cutBlackoutUntilDay: cutUntil.untilDay,
+              cutBlackoutUntilYearIndex: cutUntil.untilYearIndex,
+              note: 'bloom-crop stand mown: dearth rations until regrowth (45 days)',
+              enablingTool: 'get_field_status',
+            },
+          };
+        }
         if (action === 'status') {
           return {
             state,
@@ -1999,6 +2114,19 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       readOnly: true,
       description:
         'Report the winter hay, silage, bedding and frozen-water ration per head for a herd at the current day and weather, with enabling tools for each lever. Read-only.',
+      inputSchema: schemaWithExtraArgs('get_winter_ration', 'field_work', {
+        herdId: { type: 'string' },
+        herd_id: { type: 'string' },
+        shelterKind: { type: 'string' },
+        shelter_kind: { type: 'string' },
+        housing: { type: 'string', enum: ['confined', 'range'] },
+        housing_kind: { type: 'string', enum: ['confined', 'range'] },
+        silageQuality: { type: 'number', minimum: 0, maximum: 100 },
+        silage_quality: { type: 'number', minimum: 0, maximum: 100 },
+        tMinC: { type: 'number' },
+        waterHeated: { type: 'boolean' },
+        water_heated: { type: 'boolean' },
+      }),
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const herdId = stringArgAny(input, 'herdId', 'herd_id');
@@ -2018,19 +2146,62 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         }).tMinC;
         const tMinC = numberArg(input, 'tMinC', fallbackTMinC);
         const shelterKind = stringArgAny(input, 'shelterKind', 'shelter_kind');
-        const housing =
+        const rawHousing = stringArgAny(input, 'housing', 'housing_kind');
+        if (
+          rawHousing.length > 0 &&
+          rawHousing !== 'range' &&
+          rawHousing !== 'confined'
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'housing',
+              reason: 'housing must be range or confined',
+            },
+          };
+        }
+        const shelterHousing =
           shelterKind === 'range' || shelterKind === 'confined'
             ? shelterKind
-            : (herd.housing ?? 'confined');
+            : undefined;
+        if (
+          rawHousing.length > 0 &&
+          shelterHousing !== undefined &&
+          rawHousing !== shelterHousing
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'housing',
+              reason: 'housing and shelterKind disagree',
+            },
+          };
+        }
+        const housing = (
+          rawHousing.length > 0
+            ? rawHousing
+            : (shelterHousing ?? herd.housing ?? 'confined')
+        ) as 'confined' | 'range';
         const rawSilageQuality = numberArg(input, 'silageQuality', Number.NaN);
         const silageQuality =
           Number.isFinite(rawSilageQuality) && rawSilageQuality >= 0
             ? Math.min(100, rawSilageQuality)
             : undefined;
-        const waterHeated = effectiveWaterHeated({
-          herd,
-          waterOps: waterOpsFor(state),
-        });
+        const rawWaterHeated = input['waterHeated'] ?? input['water_heated'];
+        const waterHeated =
+          typeof rawWaterHeated === 'boolean'
+            ? rawWaterHeated
+            : effectiveWaterHeated({
+                herd,
+                day: state.clock.day,
+                paddocks: state.paddocks,
+                waterOps: waterOpsFor(state),
+              });
+        const animal = context?.catalog?.animals.animals.find(
+          (candidate) => candidate.id === herd.speciesId,
+        );
         const ration = winterRationForHousing({
           speciesId: herd.speciesId,
           housing,
@@ -2038,6 +2209,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           tMinC,
           waterHeated,
           ...(silageQuality === undefined ? {} : { silageQuality }),
+          ...(animal === undefined
+            ? {}
+            : { baselineFeedKgPerHeadDay: animal.daily_feed_kg_per_head }),
         });
         return {
           state,

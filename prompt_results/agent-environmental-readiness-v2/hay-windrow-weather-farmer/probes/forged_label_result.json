@@ -1,0 +1,68 @@
+{
+  "{\"moisturePct\":12}": {
+    "code": "OK",
+    "id": "WO-001",
+    "effectData": {
+      "kind": "forage_field",
+      "operation": "mow_forage",
+      "cropId": "cover_mix",
+      "storageId": "barn"
+    },
+    "ignoredArgs": null,
+    "issues": null
+  },
+  "{\"moisturePct\":12,\"qualityPct\":99}": {
+    "code": "VALIDATION_ERROR",
+    "id": null,
+    "effectData": null,
+    "ignoredArgs": [
+      "moisturePct"
+    ],
+    "issues": [
+      {
+        "path": "",
+        "message": "must NOT have additional properties"
+      }
+    ]
+  },
+  "{\"qualityPct\":99}": {
+    "code": "VALIDATION_ERROR",
+    "id": null,
+    "effectData": null,
+    "ignoredArgs": null,
+    "issues": [
+      {
+        "path": "",
+        "message": "must NOT have additional properties"
+      }
+    ]
+  },
+  "{\"moisture\":12}": {
+    "code": "VALIDATION_ERROR",
+    "id": null,
+    "effectData": null,
+    "ignoredArgs": [
+      "moisture"
+    ],
+    "issues": [
+      {
+        "path": "",
+        "message": "must NOT have additional properties"
+      }
+    ]
+  },
+  "{\"grade\":\"premium\"}": {
+    "code": "VALIDATION_ERROR",
+    "id": null,
+    "effectData": null,
+    "ignoredArgs": [
+      "grade"
+    ],
+    "issues": [
+      {
+        "path": "",
+        "message": "must NOT have additional properties"
+      }
+    ]
+  }
+}

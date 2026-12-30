@@ -31,6 +31,7 @@ import {
   type ScriptedField,
   type ScriptedMachine,
 } from './scripted-day-loop.ts';
+import type { ScriptedInvoke } from './scripted-recovery.ts';
 
 const SCRIPTED_CROP_ROTATION = ['corn_early', 'soybean'] as const;
 
@@ -155,6 +156,10 @@ export interface ScriptedRunOptions {
   readonly transformState?: (state: FarmState) => FarmState;
   /** Information fidelity carried by the scripted session (not engine physics). */
   readonly observability?: ObservabilityLevel;
+  /** Optional per-day hook run before each scripted day's actions. */
+  readonly onDay?: (invoke: ScriptedInvoke, state: FarmState) => Promise<void>;
+  /** Optional tillage policy applied to the first field before the first year. */
+  readonly tillageSystem?: import('../engine/state/field-state.ts').TillageSystem;
 }
 
 /** Structured scripted run result exchanged between scripted callers. */
@@ -179,6 +184,17 @@ export interface ScriptedRunResult {
   readonly livestockSalesRevenueCents: number;
   readonly layerHead: number;
   readonly layerHealthPct: number;
+  /** Multi-year climate regime timeline (history plus the active regime). */
+  readonly climateTimeline: readonly {
+    readonly id: string;
+    readonly regimeId: string;
+    readonly kind: string;
+    readonly startedYearIndex: number;
+    readonly startedDay: number;
+    readonly endsYearIndex: number;
+    readonly endsDay: number;
+    readonly severity: number;
+  }[];
   /** Non-enumerable terminal state for run persistence; excluded from JSON output. */
   readonly finalState?: FarmState;
 }
@@ -225,6 +241,12 @@ async function createScriptedFarmSession(
   const invoke = scriptedToolInvoker(session, executionPath);
   if (prelude !== undefined) {
     await prelude((name, args) => Promise.resolve(invoke(name, args)));
+  }
+  if (options.tillageSystem !== undefined) {
+    await invoke('set_tillage_system', {
+      fieldId: 'F-001',
+      tillageSystem: options.tillageSystem,
+    });
   }
   const machine = run.state.machinery.machines[0];
   const equipmentById = new Map(
@@ -442,6 +464,12 @@ function buildScriptedRunResult(
   }
   const score = scoreFarmRun(run.state, session.run.state);
   const finalHash = probeStateHash(session.run.state);
+  const climateRecords = [
+    ...(session.run.state.climate?.history ?? []),
+    ...(session.run.state.climate?.regime === undefined
+      ? []
+      : [session.run.state.climate.regime]),
+  ];
   const result: ScriptedRunResult = {
     seed,
     completedYears: totals.completedYears,
@@ -450,6 +478,16 @@ function buildScriptedRunResult(
     finalHash,
     navCents: score.terminal.total,
     score,
+    climateTimeline: climateRecords.map((record) => ({
+      id: record.id,
+      regimeId: record.regimeId,
+      kind: record.kind,
+      startedYearIndex: record.startedYearIndex,
+      startedDay: record.startedDay,
+      endsYearIndex: record.endsYearIndex,
+      endsDay: record.endsDay,
+      severity: record.severity,
+    })),
     harvestedCropLots,
     harvestedCropQuantity,
     soldCropLots,
@@ -546,6 +584,7 @@ export async function runScriptedFarmYears(
       session,
       invoke,
       run,
+      ...(options.onDay === undefined ? {} : { onDay: options.onDay }),
       machine,
       plantPowerUnit,
       plantImplement,

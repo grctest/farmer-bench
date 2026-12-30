@@ -1,29 +1,63 @@
 # Stage 1 — Orientation
 
-**Header:** seed `--seed 1` (no dispatcher probe); ruleset `realism_v1`; opening `scenario.ts#buildStartingState` (10,000,000c cash, 40-acre base field, two opening zones, opening fleet/structures/herds); active domains `farm, livestock, machinery, storage`; horizon 365 days / 4 phases / 1,460 ticks. All claims below are `[source-verified]` unless tagged otherwise.
+## Scope
 
-**Stage verdict: Fully functional (source-verified; runtime not re-probed).** The five orientation tools are registered exactly once, provider-visible, read-only and phase `'*'`, and disclose raw/finished lots, line ids, capacity, shelf life, spoilage, prices and enabling tools through either the dedicated status tools or the observation/alerts surface.
+`get_value_added_status`, `get_postharvest_status`, `get_observation`, `get_profit_levers`,
+`get_upcoming_obligations` — can the agent see raw/finished lots, line ids, daily capacity, shelf
+life, spoilage, prices, and the next enabling tool?
+
+## Audit record
+
+- Seed: `1` (not executed) · Ruleset: `realism_v1` · Opening: `standard` ·
+  Active domains: `farm`, `livestock`, `machinery`, `storage` · Horizon: 365 d × 4 phases
+- Evidence class: `source-verified` only · runtime: not re-probed
 
 ## Evidence matrix
 
-| Gate | Public tool / exact schema | Registration & availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger/NAV settlement | Exact source symbol | Evidence class | Status |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `get_value_added_status` (readOnly, no args); `get_postharvest_status` (readOnly, no args); `get_observation` (readOnly, `includeProvenanceGapReport?`); `get_profit_levers` (readOnly, `focus?`); `get_upcoming_obligations` (readOnly, `horizonDays`/`horizon_days` 1–365) | One entry each in `TOOL_REGISTRY` via `valueAddedToolEntries` (146.2), `cropAnimalExpansionToolEntries` (143), `observeToolEntries` (0), `profitLeversToolEntries` (151.5), `financeToolEntries` (26.5); no `available`/`prerequisite`, no `placeholder`; phase `'*'` | Status handlers read `state.extendedSystems.valueAdded` / `.postharvest` and return `code:'OK'` | None (read-only) | n/a | `ValueAddedState`, `PostharvestState`; validated by `assertValueAddedState`, `assertHistoryAndGradedLots` | `get_value_added_status` publishes `lines`, `batches` (with `shelfLifeRemainingDays`, `spoilageSharePct`, `packagingCostCents`), `profiles`, `finishedLots` (with `salePriceCentsPerKg`, `expectedRevenueCents`, `flowerGrade`, `vaseLifeDaysRemaining`, `enablingTool`) | n/a (read-only) | `registry/value-added-processing.ts#get_value_added_status` (180–305); `registry/crop-animal-expansion.ts#get_postharvest_status` (137–); `registry/observe.ts#get_observation` (316); `registry/profit-levers.ts#profitLeversToolEntries` (21); `registry/finance.ts#get_upcoming_obligations` (1131) | source-verified | Pass |
-| Reachable | Same five tools | `providerVisibleTools()` filters `placeholder !== true && agentSafe !== false`; `availableToolsForState()` then applies phase + `available(state)` + `prerequisite` domains + `LIVESTOCK_ONLY_TOOLS`. None of the five is in `LIVESTOCK_ONLY_TOOLS`, so opening-state domains do not gate them | n/a | n/a | n/a | n/a | n/a | n/a | `registry.ts#isAgentAdmitted` (962), `#providerVisibleTools` (968), `#availableToolsForState` (1054–1078) | source-verified | Pass |
-| Executed / dispatched | Native call → `invokeTool` → `invokeToolCore` guard chain (call-id length, JSON serializability, 64 KiB args, three-strike idempotency, phase gates, dry-run admission, undefined rejection, owner injury, prerequisites, bankruptcy, `validateToolArgs`), then `normalizeToolArgKeys` immediately before `tool.invoke` | Dispatcher installs schema rollout tools from `TOOL_REGISTRY`; read tools return projected data with original state | `invokeToolCore` at `dispatcher.ts#invokeToolCore` (1084), normalization at 1361, validation at 1362 | No state replacement for read-only tools | n/a | n/a | n/a | n/a | `runner/dispatcher.ts#invokeTool` (944), `#invokeToolCore` (1084); `runner/tool-validation.ts#validateToolArgs`; `registry-types.ts#normalizeToolArgKeys` (354–402) | source-verified | Pass |
-| Effective | Agent can see raw `bunch` lots (`FL-<order>`), graded `-GRADED` lots, `processed_*` lots, line ids (`VAL-<kind>-...`), `capacityKgPerDay`, `usedTodayKg`, `shelfLifeRemainingDays`, `spoilageSharePct`, register price and next enabling tool | n/a | n/a | n/a | n/a | n/a | `valueAddedAlerts` and `postharvestAlerts` are spread into `buildObservation` through `observe-views.ts` (5074–5075); `VALUE_ADDED_PENDING_EXPIRY_DAYS = 7` drives pending-expiry alerts | n/a | `engine/observe-alerts.ts#valueAddedAlerts` (2229), `#postharvestAlerts` (2458), `#VALUE_ADDED_PENDING_EXPIRY_DAYS` (2226); `engine/observe-views.ts` (5060–5080) | source-verified | Pass |
-| Observable / recoverable | `get_observation` alerts name `get_value_added_status`, `sell_direct`, `dispose_expired_finished_good`; `get_profit_levers` lists `value_added_line`/`value_added_batch` with prerequisite tools | Enabling-tool hints are normalized by `enabling-tool-aliases.ts#ENABLING_TOOL_NAME_ALIASES` and checked by `enabling-tool-integrity.ts` for notice/alert/opportunity hints | n/a | n/a | n/a | n/a | One caveat: the `value_added_batch` lever says it requires "a raw kg lot" although flower bunch lots are accepted — finding VA-11 (Low) | n/a | `engine/profit-opportunities.ts#PROFIT_OPPORTUNITIES` (33–42); `engine/observe-alerts.ts#valueAddedAlerts` (2289) | source-verified | Pass with caveat |
-| Settled / durable | Dedicated status tools are pure reads; NAV/oracles are reached through `get_observation` and `get_nav_breakdown` (observability, order 6.6) | n/a | n/a | n/a | n/a | n/a | n/a | `engine/state/nav.ts#detailedNavSync` → `scoring.ts#computeDetailedNav`; inventory bucket sums lot `valueCents` including `processed_*` (`scoring.ts` 771–773) | `engine/state/nav.ts#detailedNavSync` (84); `engine/scoring.ts#computeNav` (771) | source-verified | Pass |
-| Repeatable / economical | All five phase `'*'` tools available before and after the value-added seam exists | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | source-verified | Pass |
+| Dimension | Detail | Evidence |
+|---|---|---|
+| Public tool / action | `get_value_added_status` (order 146.2, domain `field_work`, phase `*`, `readOnly: true`) | `src/farmbench/tools/registry/value-added-processing.ts:193` |
+| Schema | Generated closed schema from `TOOL_ARG_KEYS_BY_NAME` (`lineId`, `batchId`); no hand-written required args | `src/farmbench/tools/input-schema-fallbacks.json` (`get_value_added_status`), `src/farmbench/tools/registry.ts#fallbackInputSchema` |
+| Registration / availability | Entry spread into `TOOL_REGISTRY`; no `available`/`prerequisite` predicate, so phase `*` means always advertised by `availableToolsForState` | `src/farmbench/tools/registry.ts:164` (`...valueAddedToolEntries`), `:1006` `providerVisibleTools`, `:1092` `availableToolsForState` |
+| Handler | Inline read-only invoke mapping `lines`, `batches`, `profiles`, `finishedLots` | `src/farmbench/tools/registry/value-added-processing.ts:210-318` |
+| Engine mutation | None (read-only) | same |
+| Scheduler / Night caller | n/a |
+| Persisted state + invariants | Reads `extendedSystems.valueAdded` (`lines`, `batches`, `processedDayKey`, `processedTodayKgByLine`), `structures`, `inventory`; validated by `assertValueAddedState` | `src/farmbench/engine/value-added-processing.ts:700-716`, `src/farmbench/engine/state/invariants-extra.ts:1030`, `src/farmbench/engine/state/invariants.ts:168` |
+| Observation / alert | `get_observation` publishes `valueAdded` via `valueAddedObservation` (lines with `capacityKgPerDay`, `usedTodayKg`, `remainingKg`, `shelfLifeDays`, `salePriceCentsPerKg`, `inputProductId`, `inputAliases`, `capitalCents`) and finished lots; `buildObservation` fans in `valueAddedAlerts` + `postharvestAlerts` | `src/farmbench/engine/observe.ts:5509` `buildObservation`, `:6534` `valueAddedObservation`, `src/farmbench/engine/observe-views.ts:7637-7638` |
+| Ledger / NAV | None posted by the read; NAV inventory/structures computed in `collectRawSums` | `src/farmbench/engine/scoring.ts:852-890` |
+| Known gap | `valueAddedObservation` batches do not carry `packaged`/`packagingState`; `get_value_added_status.finishedLots.expectedRevenueCents` uses the raw register price without the flower-grade haircut; `usedTodayKg` is day-keyed only | VA-04, VA-16 (findings) |
 
-## Complete trace (symbol level)
+Other orientation tools in scope:
 
-`TOOL_REGISTRY` is assembled from per-domain ordered arrays in `src/farmbench/tools/registry.ts` (value-added spread at line 163; crop-animal expansion at 196). `TOOL_BY_NAME` is a frozen index that throws on duplicate names at construction, so a duplicate status tool could not silently shadow another `[source-verified]`. `providerVisibleTools()` filters `isAgentAdmitted = placeholder !== true && agentSafe !== false` (line 962–970); none of the five orientation tools carries those flags. `availableToolsForState()` (1054) then applies `toolsForPhase`, each entry's `available(state)`, `prerequisite` domain through `hasDomain`, the `hire_contractor` external-labour rule, and the nine `LIVESTOCK_ONLY_TOOLS` (1041–1051); the five orientation tools are unaffected, so an agent at the opening state can ground itself before building any line `[source-verified]`.
+| Tool | Registration | What it reads | Evidence |
+|---|---|---|---|
+| `get_postharvest_status` | `cropAnimalExpansionToolEntries`, order 143, phase `*` | `postharvest.lines`, `processedKg`, `POSTHARVEST_LINES`, `capacityRemainingKgByLine`, graded-lot age/shelf/spoiled with `enablingTool` | `src/farmbench/tools/registry/crop-animal-expansion.ts:140` |
+| `get_observation` | `observeToolEntries`, order 0, phase `*` | full `buildObservation` including `valueAdded` and the alert fan-in | `src/farmbench/tools/registry/observe.ts:328`, `src/farmbench/engine/observe.ts:5509` |
+| `get_profit_levers` | `profitLeversToolEntries`, order 0, phase `*` | `PROFIT_OPPORTUNITIES` rows `value_added_line` / `value_added_batch` with `opportunityAvailabilityReport` | `src/farmbench/tools/registry/profit-levers.ts:21`, `src/farmbench/engine/profit-opportunities.ts:34-42, 515` |
+| `get_upcoming_obligations` | `financeToolEntries`, order 21, phase `*` | loan/covenant/contract deadlines; no value-added-specific obligation row beyond scheduled expiry notices mirrored by `recordNightNotice` | `src/farmbench/tools/registry/finance.ts:1192`, `src/farmbench/engine/value-added-processing.ts:353` |
 
-`get_value_added_status` (`registry/value-added-processing.ts:180–305`) is the single most complete readout: it maps persisted batches to `ageDays`, `shelfLifeRemainingDays`, `spoilageSharePct` (from `SHELF_LIFE_SPOILAGE_SHARE`) and `packagingCostCents`, maps lines to `capacityKgPerDay`, `usedTodayKg`, `resaleValueCents` and `auctionSettlement`, publishes all `PROCESSING_LINES` profiles, and lists `finishedLots` with engine-controlled `salePriceCentsPerKg` (`finishedGoodPriceCentsPerKg`), `expectedRevenueCents`, and — for flower goods — `flowerGrade`, `vaseLifeDaysRemaining`, `turgorPct`, `damagePct` and an `enablingTool` `[source-verified]`. `get_postharvest_status` publishes `capacityRemainingKgByLine` and graded-lot shelf-life stamps (lines 143–190) `[source-verified]`.
+## What the agent can see (source-verified)
 
-`get_observation` (`registry/observe.ts:316`) invokes `buildObservation` (`engine/observe.ts`); the value-added and post-harvest alert families are appended in `engine/observe-views.ts:5074–5075` from `engine/observe-alerts.ts#valueAddedAlerts` and `#postharvestAlerts`. `valueAddedAlerts` publishes spoilage and pending-expiry alerts within `VALUE_ADDED_PENDING_EXPIRY_DAYS = 7` with stable ids and a wrapped `deadlineDay` `[source-verified]`.
+- Owned lines with id, kind, label, `capacityKgPerDay`, `usedTodayKg`, `resaleValueCents` /
+  `resaleSettlement`, plus the static `PROCESSING_LINES` catalog (yield, shelf life, price,
+  input ids, labour/energy).
+- Batches with id, `lineId`, `outputLotId`, `kind`, produced year/day, effective
+  `shelfLifeDays`, `ageDays`, `shelfLifeRemainingDays`, `spoilageSharePct`, `spoiled`,
+  `processedKg`, `packagingCostCents`.
+- Finished lots with `salePriceCentsPerKg`, `expectedRevenueCents`, `batchId`,
+  `shelfLifeRemainingDays`, `spoilageSharePct`, flower grade / vase life when the source was a
+  flower lot, and `enablingTool: 'dispose_expired_finished_good'` when spoiled.
+- Prompts for expiry/spoilage through `valueAddedAlerts` (7-day pending window,
+  `VALUE_ADDED_PENDING_EXPIRY_DAYS`) and `postharvestAlerts`.
 
-`get_profit_levers` publishes `visibleValidatedProfitOpportunities` rather than a second list (`registry/profit-levers.ts:28–31`; `engine/profit-opportunities.ts#PROFIT_OPPORTUNITIES`), and `get_upcoming_obligations` publishes the payable wall from `finance/obligations-night.ts#upcomingObligationItems` with a caller `horizonDays` bounded 1–365 `[source-verified]`.
+## Gate assessment
 
-**Not re-probed:** whether a live provider would actually call these tools in the right order is outside this source-only audit.
+| Gate | Outcome | Note |
+|---|---|---|
+| Exposed | Pass | one registry entry each, correct phase, provider-visible, schemas admit handler keys |
+| Reachable | Pass | always available; no hidden prerequisite |
+| Executed | Not runtime-probed | handlers are pure reads over persisted seams |
+| Effective | Partial | readout is state-derived; `expectedRevenueCents` omits the flower grade haircut (VA-16) and packaging state is absent from observation (VA-04) |
+| Observable & recoverable | Partial | spoiled lots name `dispose_expired_finished_good`; pending-expiry alerts name `sell_direct`, which cannot settle a kg finished lot on the florist channel (VA-11) |
+| Settled & durable | n/a (read) | NAV valuation is shared with scoring |
+| Repeatable & economical | Not assessed | no run |

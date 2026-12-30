@@ -1,65 +1,166 @@
-# Findings and fixes — manure stockpile
+# Findings and fixes — manure stockpile (`stockpile`)
 
-Evidence frame: seed `1`, `standard` ruleset, default opening, 365-day horizon (recorded, not executed). Every finding is **source-verified** from current `src/`; no runtime probe was performed. Severity: Critical 0 · High 0 · Medium 2 · Low 5.
+Re-derived from current source on 2026-12-29 for `prompts/plan-prompt/manure-03-manure-stockpile.md`. Evidence class: `source-verified` only. No runtime probe was run.
 
-## M-01 (Medium) — Stored stockpile mass cannot be spread directly once the herd pool is empty
+Ranking: **Critical** (core-loop blocker, state corruption, harness crash or money mint) · **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap) · **Medium** (partial mechanic, hidden state or material agent friction) · **Low** (localized schema/document/helper drift).
 
-- **Where:** `src/farmbench/tools/registry/manure.ts#applyManure` `:255-262` checks `manureKg > herd.manureKg + 1e-9 → INSUFFICIENT_INVENTORY` **before** `drawManureFromStorage` at `:719`. The storage authority is intentionally independent of the herd pool (`src/farmbench/engine/manure-storage.ts#haulManure:767-770` comment), so a full stockpile can coexist with an empty `herd.manureKg`.
-- **Why it matters:** the single `stockpile` entity is supposed to return its nutrients to land. After the producing herd is sold or drawn down, thousands of kilograms remain in `facility.levelKg` but every direct `apply_manure` call fails; only the much slower compost chain (`pile → turn×3 → cure 60 d → apply`) can consume that mass. Technical support is partial; no money or nutrients are minted.
-- **Exact fix:** in `src/farmbench/tools/registry/manure.ts#applyManure`, accept an optional `source`/`facilityId` argument (add both spellings to `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME['apply_manure']` and regenerate `input-schema-fallbacks.json`); when `source === 'storage'`, resolve available mass from `manureStorageFor(state).facilities` (`levelKg`, filtered by `facilityId`) instead of `herd.manureKg`, and call `drawManureFromStorage(state, manureKg, 'applied', facilityId)` without `removeManureFromPool`. Keep the existing herd-pool path unchanged for herd-targeted spreads, and echo the chosen `source` in `data`.
-- **Positive regression:** register stockpile with capacity 10,000 kg; fill it at Night; zero the herd pool (sell herd); call `apply_manure` with `source: 'storage', facilityId, manureKg: 500, fieldId, applicationMethod: 'immediate_incorporation'`. Expect `OK`, field soil N/P/K increased, facility level down 500 kg, one `DrawnApplicationRecord` stamped `storageDrawn: true`.
-- **Negative regression:** request `manureKg > facility.levelKg` with an empty herd pool. Expect `INSUFFICIENT_INVENTORY`, unchanged `facility.levelKg`, unchanged field soil and no ledger entry.
+## Critical
 
-## M-02 (Medium) — Published `manure_storage` waste duty is sampled but never charged
+None found. Mass ledger, the `saleSettled` haul lot, the `storageDrawn` application record and the overflow/fine markers prevent double credit or a cash/nutrient mint in the audited paths.
 
-- **Where:** `src/farmbench/engine/waste-system.ts#DUTY_COST_CENTS.manure_storage = 8000` (`:115`), `WASTE_DUTY_KINDS` (`:97`), `WASTE_DUTY_REGULATIONS.manure_storage` (`:850-853`, "required freeboard held before spring; no topping over"). `advanceWasteNightTick` only ever pushes `spill_cleanup` and `dead_stock` into `missedDuties` (`:683-708`); `chargeWasteDuty` callers are `tools/registry/operations.ts:259` (`container_return`), `:410` (`spill_cleanup`), `waste-system.ts:724` (sampled inspection) and `:1049` (`chemical_disposal`) — none charges `manure_storage`.
-- **Why it matters:** a documented compliance duty with a published price and regulation is advertised to inspectors and agents but has no settlement consequence. The physical freeboard consequence is live through `manureAlerts` and the 8,000¢ overflow fine (`manure-storage.ts:590-617`), so this is not money minting, but it is a materially misleading compliance gap.
-- **Exact fix:** in `src/farmbench/engine/waste-system.ts#advanceWasteNightTick`, add a freeboard condition to `missedDuties` — `if (any storage facility breaches requiredFreeboard) missedDuties.push('manure_storage')`. Avoid the existing import cycle (`manure-storage.ts` imports `manureStorageSafe` from `waste-system.ts`): pass a boolean `freeboardBreached` into `advanceWasteNightTick` from `src/farmbench/engine/finance/lending-night.ts:168`, where both modules are already available, or move `manureStorageSafe` to a neutral helper. Let the existing sampled-duty loop charge the duty once per day via `wasteChargeOnceKey`, and reconcile with the overflow fine so a single overflow event is not fined twice (e.g. skip the duty when a `MANURE_OVERFLOW` mark was stamped that day).
-- **Positive regression:** a stockpile above its freeboard threshold at Night → exactly one `WASTE_INSPECTION` notice naming `manure_storage` and one 8,000¢ `utilities`/`cash` posting if the duty is sampled.
-- **Negative regression:** the same Night replayed with the same application stamps → no second duty charge; a facility with adequate freeboard → `manure_storage` absent from `missedDuties`.
+## High
 
-## L-01 (Low) — Mass-conservation invariant hardcodes the collection caps (M-05)
+### STK-01 — `manage_manure action=dispose` is rejected by invariants once windrows or overflow marks exist
 
-- **Where:** `src/farmbench/engine/state/manure-invariants.ts#assertManureStorageMassConservation:358-363` uses literals `12`, `12`, `24`; `src/farmbench/engine/manure-storage.ts:111-113` exports `MAX_MANURE_FACILITIES`, `MAX_COMPOST_WINDROWS`, `MAX_MANURE_HAULS`. (`invariants-extra.ts#assertManureStorageState:1398-1401` already uses the constants.)
-- **Why it matters:** caps agree today, so no current false rejection, but a future cap change would silently desynchronise the two invariant paths.
-- **Exact fix:** import the three constants from `../manure-storage.ts` in `manure-invariants.ts` and replace the literals in the cap check.
-- **Positive regression:** a state at exactly 12 facilities / 12 windrows / 24 hauls in the current year validates.
-- **Negative regression:** one more than any exported cap is rejected with `TypeError('manure storage collections exceed their caps')`.
+- **Evidence:** `source-verified`. The `dispose` branch (`src/farmbench/tools/registry/manure-storage.ts:345-387`) removes the facility from `manureStorage.facilities` when `levelKg === 0` but leaves `windrows[].facilityId` and `extendedSystems.manureOverflowMarks` pointing at it. `assertManureStorageState` (`src/farmbench/engine/state/invariants-extra.ts:1549`) requires overflow marks to name live facilities and (`:1579`) windrows' `facilityId` to be live. The dispatcher runs `assertStateInvariants(nextState)` after every mutation (`src/farmbench/runner/dispatcher.ts:1660`) and rejects with `VALIDATION_ERROR` / `reason: INVARIANT_VIOLATION` without committing.
+- **Repro:** (a) register a stockpile, `pile` its full content into a windrow (level becomes 0), then `dispose` → permanent rejection. (b) let it overflow (mark set), haul to 0, then `dispose` on the same crop day (before the next Night clears the mark at ≤ 90 % fill) → rejection.
+- **Fix:** in the `dispose` branch, first reject with `PRECONDITION_FAILED` and `enablingTool: 'manage_manure'` + `enablingArgs: {action: 'apply'|'haul'}` when any windrow references the facility; when the facility is removed, also filter its id out of `manureOverflowMarks` (or have `assertManureStorageState` ignore stale marks). Explicit cleanup in the writer keeps the invariant strict.
+- **Positive regression:** build a windrow, apply it (windrow gone), dispose the now-empty stockpile → `OK`, facility removed, no marks, invariants pass.
+- **Negative regression:** build a windrow and immediately dispose → `PRECONDITION_FAILED` naming the windrow, state unchanged; overflow → haul to 0 → dispose same day → `OK` with `massLedger` still conserved.
 
-## L-02 (Low) — `apply_manure` exported schema declares no required arguments
+### STK-02 — A required initial MMP filing has no deadline and no penalty
 
-- **Where:** `src/farmbench/tools/registry/manure.ts#manureToolEntries` order 19 has only a `description` (no `inputSchema`), so `src/farmbench/tools/registry.ts#fallbackInputSchema` builds it; `REQUIRED_TOOL_ARGS` (`registry.ts:491-608`) has no `apply_manure` entry, while the description (`:846`) says `herd_id`, `field_id`, `manure_kg`, `application_method` are required. An empty call passes boundary validation and fails in the handler with `UNKNOWN_FIELD` (`:224-226`).
-- **Why it matters:** a schema-driven agent cannot tell which arguments are mandatory from the exported schema; the rejection code is a domain `UNKNOWN_FIELD` rather than a named-path `VALIDATION_ERROR`.
-- **Exact fix:** add to `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS`: `apply_manure: [['herdId','herd_id'], ['fieldId','field_id'], ['manureKg','manure_kg'], ['applicationMethod','application_method']]`; the generated schema and `validateToolArgs` pick this up automatically.
-- **Positive regression:** a call with all four canonical or snake_case keys reaches the handler and settles a manure application.
-- **Negative regression:** an empty call is refused at the dispatcher with `VALIDATION_ERROR` and a named required path, with no state change.
+- **Evidence:** `source-verified`. `manureManagementStatus` (`src/farmbench/engine/manure-management.ts:204-330`) sets `initialFilingStatus: 'required_not_filed'` when `mmpRequired`, but `sweepMmpDeadlines` (`src/farmbench/engine/compliance.ts:686`) returns immediately when `plan.initialFiledAt === undefined`. No other path posts a notice or fine for an unfiled plan. A 12,501 kg stockpile (0.04 AU/kg) is over the 500 AU threshold and can remain unfiled for the whole season at zero cost.
+- **Fix:** publish a named initial-filing due day (e.g. `MMP_INITIAL_FILING_DUE_DAYS`) in `manureManagementStatus` / `complianceRequirements`, and make the Night sweep evaluate applicability from catalog-derived state (or a persisted over-threshold stamp) so an unfiled required plan posts a dated `MMP_INITIAL_FILING_LATE` penalty via `postLedgerEntry` once, with `enablingTool: 'file_report'`.
+- **Positive regression:** register a 25,000 kg stockpile, pass the due day without filing → exactly one dated penalty and a `file_report`-mapped notice; the next Night does not double-charge.
+- **Negative regression:** file `report_type=mmp` before the due day → no penalty ever posts; fees post once.
 
-## L-03 (Low) — `manage_manure action=register` drops the computed cost from its result
+### STK-03 — The `NOTICE_TO_COMPLY` overdue-fine branch has no live producer
 
-- **Where:** `src/farmbench/tools/registry/manure-storage.ts:198-203` returns `{ state, code: 'OK', data: { facilityId } }`, discarding `registerManureFacility`'s `data.costCents` (`src/farmbench/engine/manure-storage.ts:389`).
-- **Why it matters:** the stockpile is priced state (0.4¢/kg); cash and NAV reflect the charge, but the agent cannot corroborate the price from the tool result and must infer it.
-- **Exact fix:** return `data: { facilityId, costCents: result.data.costCents }` from the `register` case (and keep the failure branch unchanged).
-- **Positive regression:** registering a stockpile of capacity 10,000 kg returns `costCents: 4000` and cash falls by 4,000¢.
-- **Negative regression:** `capacityKg: 0` or insufficient cash → `VALIDATION_ERROR`/`INSUFFICIENT_FUNDS`, no facility record and no cost reported.
+- **Evidence:** `source-verified`. `advanceWasteNightTick` (`src/farmbench/engine/waste-system.ts:620-680`) looks for a notice with `code === 'NOTICE_TO_COMPLY'`, then accrues `NOTICE_TO_COMPLY_DAILY_FINE_CENTS` (500 ¢/day) past `noticeToComplyDeadline` (`issuedDay + 14`). No code in `src/` ever appends a `NOTICE_TO_COMPLY` notice; only two unit tests inject one. In a real run the branch is unreachable and the `NOTICE_FINE` notice is never produced.
+- **Fix:** emit a dated `NOTICE_TO_COMPLY` notice from the missed-duty path (e.g. on an overdue `manure_storage` freeboard duty or a missed pickup) with `day`/`yearIndex`, or remove the dead branch and document that notice fines are not modelled.
+- **Positive regression:** trigger an overdue duty → a `NOTICE_TO_COMPLY` notice appears with its due date; after 14 days the Night posts one daily fine and a `NOTICE_FINE` notice; a repeat Night does not duplicate.
+- **Negative regression:** an on-time collection produces no notice and no fine.
 
-## L-04 (Low) — Identity is split across three tables, not one `stockpile` row (M-06)
+## Medium
 
-- **Where:** `MANURE_STORAGE_KINDS.stockpile` (`manure-storage.ts:89-93`), `MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY.stockpile` (`:318-324`), `WASTE_DUTY_REGULATIONS.manure_storage` (`waste-system.ts:814-866`) and `DUTY_COST_CENTS.manure_storage` (`:115`); `MANURE_PROFILE_BANDS` (`manure-application.ts:37-66`) has only species nutrient profiles, no `stockpile` key.
-- **Why it matters:** the audit prompt phrases these as one `stockpile` row; a consumer querying a single `stockpile` id across tables finds only two of three. This is a documented product/design decision, not a runtime defect, and the cheapest-band fact is source-verified.
-- **Exact fix:** add a documented crosswalk module (or an alias key in `WASTE_DUTY_REGULATIONS` mapping `stockpile → manure_storage`) and record the identity split in `lat.md/environmental-systems.md` — proposed only; no docs were modified in this audit.
-- **Positive regression:** a consumer resolving `stockpile` gets the storage kind, capacity price, waste duty and feedstock-species nutrient profile through one lookup.
-- **Negative regression:** an unknown kind/duty continues to return `VALIDATION_ERROR`/`unknown_manure_facility` rather than a silent default.
+### STK-04 — Annual MMP fee cadence is unreachable inside a year-0 season
 
-## L-05 (Low) — Insufficient-spreader-capacity rejection is not modeled
+- **Evidence:** `source-verified`. `mmpCadenceWindow` (`manure-management.ts:98-136`) starts `dueYears` at `filedAt.yearIndex + 1`. A year-0 filing therefore yields no due/overdue year inside the 365-day horizon; `manureManagementAnnualFeeDueYears`, `mmpCadenceView` and `sweepMmpDeadlines` cannot raise the annual fee or its 10 % late penalty.
+- **Fix:** seed a prior-year plan for scenarios that need in-horizon cadence (and allow `initialFiledAt.yearIndex === -1` in `assertManureManagementPlanState`), or add a published first-anniversary hook; otherwise label the first-year cadence as out of scope in `get_mmp_status.annualUpdateEnforcement`.
+- **Positive regression:** a plan filed in the prior year with an anniversary inside the horizon makes `annualFeeDueYearIndices` include year 0 and a missed update posts the penalty once.
+- **Negative regression:** an annual update filed on or before the anniversary posts no penalty and advances `lastAnnualFeePaidYearIndex`.
 
-- **Where:** `src/farmbench/tools/registry/manure.ts#manureToolEntries` `apply_manure` description `:846` ("application labor, machinery, and cost are not modeled"); no spreader/implement gate in `apply_manure` (`:215-832`) or `manure-storage.ts#applyFinishedCompost` (`:985-1153`); `grep spreader` in both files returns no match.
-- **Why it matters:** stage 8 enumerates insufficient spreader capacity as a required failure mode; today a spread succeeds regardless of spreader availability. The absence is honestly disclosed in the tool description, so this is localized drift rather than hidden state or money minting.
-- **Exact fix:** add an optional `spreaderId` argument to `apply_manure`'s generated schema and gate it through the existing machinery capability/capacity authority used by lime/spread work orders (`src/farmbench/tools/registry-work-order-lime.ts#createLimeVraWorkOrders` pattern), returning `PRECONDITION_FAILED` with `enablingTool: 'configure_machine'` or `'hire_contractor'` when no capable spreader is free. If the product decision remains "not modeled", keep the explicit disclosure and remove the failure mode from the stage-8 expectation.
-- **Positive regression:** with a free, capable spreader, `apply_manure` settles and records the machine use once.
-- **Negative regression:** no capable spreader → `PRECONDITION_FAILED` with an actionable enabling tool, field soil and storage level unchanged.
+### STK-05 — `get_mmp_status.facilities` omits the registered stockpile
 
-## Resolved since prior audit (historical → source-verified)
+- **Evidence:** `source-verified`. `manureManagementStatus` adds `manureStorageAnimalUnits(state)` (0.04 AU/kg) to `animalUnitCapacity` (`manure-management.ts:239-244`) but builds the `facilities` array only from catalog `manureFacilities` and `housings`. A 25,000 kg stockpile lifts `effectiveAnimalUnits` to 1,000 while `facilities` is empty; `apply_manure` then reports `facilityRead: 'not_exposed_barn_card_only'`.
+- **Fix:** append the registered `extendedSystems.manureStorage.facilities` rows (id/kind/capacityKg/contributingAu) to `facilities` (or a sibling `storageFacilities`) and surface the same rows in `manureReadinessObservation`.
+- **Positive regression:** register a 25,000 kg stockpile → `get_mmp_status.facilities` includes it with `contributingAu: 1000`.
+- **Negative regression:** with no storage seam, `facilities` contains only catalog entries.
 
-- **Prior F-02 — "no field-scout read of facility fill or days-to-full" — RESOLVED.** `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` `scout_field` result `:973-985` now publishes `manureStorage: [{ facilityId, fillFraction, daysToFull }]` plus `manureStorageEnablingTool: 'manage_manure'`; `src/farmbench/engine/observe.ts#manureReadinessObservation:3847-3914` publishes the full stockpile readiness view. Both derive from persisted state and carry validated enabling tools.
-- **Prior F-01 — hardcoded cap literals — NOT RESOLVED**, re-reported as L-01 above.
-- Prompt post-remediation notes re-derived as current, not re-reported as open: Night path live (`finance-system.ts:186`); guardrail helpers live (`manureStorageSafe` at `manure.ts:617-633` and `manure-storage.ts:1199-1213`; `manureReconciliation` at `:568` and `manure-storage.ts registry :221`); single generation authority with labelled estimators (`:568`, `:219-222`); facility condition decays (`finance/structure-wear-night.ts:33-46`); MMP filing invariant relaxed (`state/manure-invariants.ts:308-319`); construction-review notice maps to `file_report` (`observe-alerts.ts:4514-4515`); setbacks/winter gates live (`manure.ts:499-611`, `manure-storage.ts:1052-1097`); cheapest stockpile band present (`manure-storage.ts:89-93, :318-324`). No runtime probe is claimed.
+### STK-06 — Land application has no spread work order and no spreader-capacity gate
+
+- **Evidence:** `source-verified`. `apply_manure` (`src/farmbench/tools/registry/manure.ts`) and `applyFinishedCompost` mutate field soil synchronously with no machine/implement binding and no work order; the result states `laborMachineryAndSpreadingCost: 'not_modeled'`. The "insufficient spreader capacity" failure mode has no code path.
+- **Fix:** route spreading through a scheduler work order binding a spreader (like lime/fertilizer), or add a state-derived spreader check to the handler (reject with `PREREQUISITE`/`CAPACITY_EXCEEDED` naming `buy_machine`/`configure_machine`) and post a spreading cost via `postLedgerEntry`.
+- **Positive regression:** with a bound spreader, the spread succeeds and debits the spread cost.
+- **Negative regression:** without a spreader, the call is rejected with an enabling tool and no soil/cash change.
+
+### STK-07 — A second cured windrow on the same field and day skips the amendment charge and record
+
+- **Evidence:** `source-verified`. `applySoilAmendment` returns `{ ok: true, state unchanged, costCents: 0 }` for a same-day same-amendment record (`src/farmbench/engine/soil-amendments.ts:252-260`). `applyFinishedCompost` (`src/farmbench/engine/manure-storage.ts:979-1090`) ignores that and still adds the second windrow's N/P/K through `applyNutrients` and removes the windrow.
+- **Fix:** make `applySoilAmendment` return `applied: boolean` (or compare `applied.state !== state`); when false, have `applyFinishedCompost` return `ALREADY_APPLIED` (or charge a fresh record) before adding nutrients, leaving the windrow unconsumed.
+- **Positive regression:** two cured windrows to two different fields on one day each charge; two to the same field on one day → the second returns `ALREADY_APPLIED`, cost 0, no soil delta.
+- **Negative regression:** applying the same windrow twice → the second returns `NOT_FOUND`, state unchanged.
+
+### STK-08 — Stored stockpile mass cannot be spread after the herd pool is empty or sold
+
+- **Evidence:** `source-verified`. `apply_manure` rejects `manureKg > herd.manureKg` (`INSUFFICIENT_INVENTORY`) before `drawManureFromStorage`. When the herd is sold (pool 0) the stockpile can still hold mass but is only reachable through `haulManure` or `buildCompostPile` (which use `facility.levelKg` as authority).
+- **Fix:** let `apply_manure` draw from storage when the facility holds the mass (`available = max(herdKg, facilityLevelKg)` with the source recorded), or expose a documented storage-spread tool action.
+- **Positive regression:** empty the herd pool, keep a full stockpile, `apply_manure` succeeds and reduces `levelKg` and `massLedger.appliedKg` once.
+- **Negative regression:** requesting more than both pool and storage returns `INSUFFICIENT_INVENTORY` with no state change.
+
+### STK-09 — Opening fields lack setback distances, so the first spread is penalised with no enabling hint
+
+- **Evidence:** `source-verified`. No opening path stamps `distanceToWaterM`/`distanceToWellM`/`distanceToHouseM` (`withFieldSetbacks` is only called from `set_field_setbacks`, `registry/water.ts:684`). `apply_manure` (`registry/manure.ts:585-604`) and `applyFinishedCompost` (`manure-storage.ts:1030-1045`) treat undefined distances as unknown: they halve efficacy, record a `manure_runoff` violation and return only a `setback_unknown:state_distances_required` warning string — no `enablingTool: 'set_field_setbacks'`.
+- **Fix:** stamp field setbacks at opening from parcel features in `createRun`, and/or add `enablingTool: 'set_field_setbacks'` to the spread result when distances are undefined.
+- **Positive regression:** a fresh run's spread returns `enablingTool: set_field_setbacks`; after calling it, the same spread has no `setback_unknown` warning and full efficacy.
+- **Negative regression:** a field with distances and a buffer still receives the calibrated breach check.
+
+### STK-10 — The freeboard `manure_storage` duty is never scheduled and a missed pickup is notice-only
+
+- **Evidence:** `source-verified`. `WASTE_DUTY_REGULATIONS.manure_storage` (`waste-system.ts:857-862`) and `DUTY_COST_CENTS.manure_storage = 8_000` exist, but `advanceWasteNightTick` (`:700-760`) only pushes `spill_cleanup` and `dead_stock` into `missedDuties`; nothing checks stockpile freeboard for the duty. A missed pickup emits `COLLECTION_MISSED` with a marker but no ledger fine. `get_waste_status` publishes no duty list or cost.
+- **Fix:** when a stockpile is below its freeboard band, add `manure_storage` to `missedDuties` (once per due event) or charge it through a bounded once-per-due-event fine; publish the duty list, costs and regulations in `get_waste_status`; derive the default `collect_waste` duty from persisted state instead of always `container_return`.
+- **Positive regression:** a stockpile below freeboard inspected with `manure_storage` sampled → `chargeWasteDuty` posts 8,000 ¢ once and a notice appears; a compliant store → no charge.
+- **Negative regression:** a clean state still defaults to `container_return`; an unknown duty returns `VALIDATION_ERROR` with the allowed list.
+
+### STK-11 — Home-made compost double-credits nitrogen and is billed the purchased-compost tariff
+
+- **Evidence:** `source-verified`. `applyFinishedCompost` calls `applySoilAmendment('compost')`, which charges `field.acres × 4,200 ¢` (`AMENDMENT_PROFILES.compost.costCentsPerAcre`, `soil-amendments.ts:28-37`) and adds the `compost` amendment record (18 kg ha⁻¹ slow-release N, uptake 1.04, water +0.08). It then independently calls `calculateManureNutrients` and `applyNutrients` with the windrow's manurial N/P/K, so the same mass is credited twice.
+- **Fix:** split a `compost_manure` amendment profile without the purchased tariff and either the slow-release N credit or the immediate manure N — not both; keep one authority for the N credit.
+- **Positive regression:** applying one finished windrow credits N once and reports the stacking/spreading cost consistently.
+- **Negative regression:** the second same-windrow apply is rejected; the amendment record does not double the active credit.
+
+## Low
+
+### STK-12 — Closed `manage_manure` schema rejects snake_case aliases the handler reads
+
+- **Evidence:** `source-verified`. `MANURE_ARG_SCHEMA` (`registry/manure-storage.ts:35-48`) declares only camelCase; `TOOL_ARG_ALIASES` (`registry-types.ts`) contains `field_id` but not `facility_id`, `windrow_id`, `capacity_kg`, `feedstock_kg` or `distance_km`, which the handler reads with `stringArgAny`/`numberArg`. A snake_case call fails boundary validation.
+- **Fix:** add the snake_case properties to `MANURE_ARG_SCHEMA` and `TOOL_ARG_ALIASES`, or delete the unused aliases; add a schema-parity test.
+- **Positive regression:** `manage_manure action=register facility_id=X kind=stockpile capacityKg=1000` is accepted.
+- **Negative regression:** an undeclared key still returns `VALIDATION_ERROR` at the named path.
+
+### STK-13 — Facility condition decays with no repair path or operational effect
+
+- **Evidence:** `source-verified`. `structuresWearNight` lowers `conditionPct` by 0.5 every 30 days (`finance/structure-wear-night.ts:14-49`); `manureFacilityNavValueCents` prices NAV at `cost × condition/100`. No tool restores condition, and capacity/overflow ignore it.
+- **Fix:** add a bounded `repair` action to `manage_manure` (or link to `repair_infrastructure_asset`) priced through `postLedgerEntry`, surfaced with an enabling tool.
+- **Positive regression:** repair restores condition toward 100 and debits one bounded cost; never exceeds 100.
+- **Negative regression:** at low cash repair returns `INSUFFICIENT_FUNDS` and state is unchanged.
+
+### STK-14 — `apply_manure` declares no required-argument groups
+
+- **Evidence:** `source-verified`. `apply_manure` has no entry in `REQUIRED_TOOL_ARGS`/`CONDITIONAL_REQUIRED_TOOL_ARGS` (`src/farmbench/tools/registry.ts`) while its handler requires `herd_id`, `field_id`, `manure_kg` and `application_method`; an empty call returns `UNKNOWN_FIELD`/`UNKNOWN_ID` instead of a boundary `VALIDATION_ERROR`.
+- **Fix:** add `apply_manure` required groups for `fieldId/field_id`, `herdId/herd_id`, `manureKg/manure_kg`, `applicationMethod/application_method`.
+- **Positive regression:** an empty `apply_manure` returns `VALIDATION_ERROR` naming the first missing group.
+- **Negative regression:** a fully specified call still succeeds.
+
+### STK-15 — Feedlot daily-manure estimator falls through to the beef-cow baseline
+
+- **Evidence:** `source-verified`. `calibratedSpecies` (`manure-storage.ts:293-302`) handles `layer`, `broiler`, `sheep`, `swine`, `guardian_dog` and otherwise returns `beef_cow_calf` (25 kg/head/day). `feedlot` therefore uses the 25 kg rate rather than the calibrated `beef_feedlot` 20 kg rate.
+- **Fix:** add `if (speciesId === 'feedlot') return 'beef_feedlot';`.
+- **Positive regression:** 100 feedlot head → `dailyManureKg` 2,000 kg.
+- **Negative regression:** 100 swine → `swine_finish` rate; 100 beef cow-calf → 2,500 kg.
+
+### STK-16 — Zero-caller helper and duplicate real threshold
+
+- **Evidence:** `source-verified`. `mmpOverduePenaltyCents` (`manure-storage.ts:1356`) has no production caller (only a unit test); the live readout is `mmpCadenceView(...).overduePenaltyCents`. `CONSTRUCTION_REVIEW_AU_THRESHOLD` (`compliance.ts`) has no production caller; the enforcing value is `MMP_CALIBRATED_FRAMEWORK.constructionPermitAuThreshold`.
+- **Fix:** make `mmpConstructionPermitRequired` read the single threshold authority and either delete `mmpOverduePenaltyCents` or explicitly annotate it as a test wrapper; add a policy check for uncalled exported helpers.
+- **Positive regression:** a test asserts the two 1,000 AU values agree and `mmpConstructionPermitRequired(999) === false`, `(1000) === true`.
+- **Negative regression:** `mmpCadenceView().overduePenaltyCents` stays equal to the wrapper result.
+
+### STK-17 — Tool responses drop the engine cost/nutrient receipt
+
+- **Evidence:** `source-verified`. `manage_manure action=register` returns `{ facilityId }` while the engine returns `{ id, costCents }`; `action=apply` returns only `{ id }` and drops `nutrients`, `finishedKg`, `lostKg`, `efficacyFactor`, `costCents`; `action=status` omits `overflowFineCents` and `conditionPct` from `facilities[]` (published only in `get_observation.manureReadiness`).
+- **Fix:** forward `costCents` on register, `result.data` on apply, and add `overflowFineCents`/`conditionPct` to status facilities.
+- **Positive regression:** register reports the paid cents; apply reports the cost and nutrient effect.
+- **Negative regression:** response keys stay additive; existing keys are unchanged.
+
+### STK-18 — Localized naming, ordering, code and unit drift
+
+- **Evidence:** `source-verified`. (a) `MANURE_STORAGE_KINDS.stockpile.label` is `Solid stockpile` (the prompt says "Manure stockpile"). (b) `manage_manure` (`registry/manure-storage.ts:123`) and `activate_pollution_rider` (`registry/manure.ts:881`) both use order `19.1`, a deterministic tie in registry sort. (c) Duplicate facility and already-cured windrow both return `ALREADY_CONTAINED`; insufficient cash is `INSUFFICIENT_FUNDS` in register/haul but `INSUFFICIENT_CASH` in `activate_pollution_rider`. (d) `manureFacilityRegistrationCostCents('stockpile', 1)` rounds `0.4` to 0 cents — a free 1 kg facility. (e) `manureStorageSafe`'s doc comment says an unsafe store "blocks further spreading", while the live callers only halve efficacy and record a violation.
+- **Fix:** align the label with the published name; give `manage_manure` a distinct order (e.g. `19.25`); use a distinct duplicate code (e.g. `DUPLICATE_ID`); floor registration cost at 1 cent for positive capacity; correct the `manureStorageSafe` comment (or make the caller block).
+- **Positive regression:** one order value per tool; registering a 1 kg stockpile debits at least 1 ¢; status labels `stockpile` as "Manure stockpile".
+- **Negative regression:** 25,000 kg stockpile still costs exactly 10,000 ¢; capacity/overflow behaviour unchanged.
+
+## Summary
+
+| ID | Severity | Area | Current source status |
+|---|---|---|---|
+| STK-01 | High | Disposal / invariants | dispose rejected after a windrow or stale overflow mark |
+| STK-02 | High | Compliance | unfiled required MMP has no deadline/penalty |
+| STK-03 | High | Compliance | `NOTICE_TO_COMPLY` overdue-fine branch has no producer |
+| STK-04 | Medium | Compliance / horizon | annual MMP cadence unreachable in year 0 |
+| STK-05 | Medium | Observation / MMP | stockpile omitted from `get_mmp_status.facilities` |
+| STK-06 | Medium | Application | no spread work order / spreader-capacity gate |
+| STK-07 | Medium | Composting | same-day duplicate skips amendment charge |
+| STK-08 | Medium | Land return | stored mass not spreadable after herd pool empty |
+| STK-09 | Medium | Setbacks | opening fields lack distances; no enabling tool |
+| STK-10 | Medium | Waste duty | freeboard duty not scheduled; missed pickup notice-only |
+| STK-11 | Medium | Economics | compost double-credits N and charges 4,200 ¢/acre |
+| STK-12 | Low | Schema parity | snake_case aliases rejected |
+| STK-13 | Low | Facility upkeep | condition decays with no repair path |
+| STK-14 | Low | Schema | missing required-argument groups |
+| STK-15 | Low | Generation estimator | feedlot mapping fallback |
+| STK-16 | Low | Helper drift | zero-caller helper; duplicate 1,000 AU threshold |
+| STK-17 | Low | Response shape | dropped cost/nutrient fields |
+| STK-18 | Low | Naming / order / code | label, order tie, code reuse, 1 kg free facility, stale comment |
+

@@ -14,6 +14,7 @@ import {
 } from '../../../src/farmbench/engine/scenario.ts';
 import {
   createSoil,
+  drainageRateMmPerHour,
   infiltrationCapacity,
   updateSoilWithFlux,
 } from '../../../src/farmbench/engine/soil.ts';
@@ -503,12 +504,14 @@ describe('GRID-06 water kernel oracle parity', () => {
     const hours = 12;
     const capacity =
       infiltrationCapacity(soil.texture, soil.organicMatterPct) * hours;
+    const drainageRate = drainageRateMmPerHour(soil.texture);
     const update = {
       precipMm: 30,
       et0Mm: 6,
       airTempC: 20,
       hours,
       drainageRetentionFactor: 0.4,
+      drainageRateMmPerHour: drainageRate,
       tileDrainageMm: 25,
     };
     const oracle = updateSoilWithFlux(wet, update);
@@ -522,6 +525,7 @@ describe('GRID-06 water kernel oracle parity', () => {
       compaction01: 0,
       hours,
       drainageRetentionFactor: update.drainageRetentionFactor,
+      drainageRateMmPerHour: drainageRate,
       infiltrationCapacityMm: capacity,
       tileDrainageMm: update.tileDrainageMm,
     });

@@ -1,40 +1,38 @@
-# Stage 6 — Settlement: receivables, fees, inventory lots, ledger and NAV
+# Stage 6 — Settlement
 
-**Stage verdict: functionally live and once-only, with the scheduled-id hazard PA-04.** Auction and cull cash post synchronously; processor receivables clear at Night; `process_livestock` lots carry provenance into `sell_product`; NAV counts surviving herds, inventory and receivables once. All claims are **source-verified**; no runtime probe.
+**Stage verdict: Functional.** Auction cash posts immediately; processor receivables post at send and collect once at Night; processed lots move into inventory and settle through `sell_product`; fees post once; NAV includes herds, inventory and receivables without double counting.
 
-## Evidence matrix
+## Ledger and one-time posting
 
-| Settlement path | Writer | Night / settlement caller | Ledger accounts | NAV read | Evidence class |
-| --- | --- | --- | --- | --- | --- |
-| Auction cash | `depth#auction` lines 459-481 | synchronous | `livestock` ↔ `cash` via `livestockSaleBookValueEntries(...,'cash')` | `cash`, herd delta | source-verified |
-| Cull cash | `animal-care.ts#cull_livestock` (~lines 1084-1140) | synchronous | `livestock` ↔ `cash` | `cash`, herd delta | source-verified |
-| Processor receivable | `markets.ts#send_to_processing` lines 1890-1913; `depth#processor_delivery` lines 817-841 | `market-system.ts#settleDueProcessing` line 550 → `#settleProcessingItems` line 1136 | book `receivables`; clear `cash` debit / `receivables` credit | `scoring.ts` `receivables` bucket (line 811) | source-verified |
-| Inventory lot | `animal-care.ts#process_livestock` lines 1434-1465 | `sell_product` at sale | `inventory` debit; `livestock` credit; `livestock_sales` gain/loss | `scoring.ts` `inventory` bucket (line 771) | source-verified |
-| Ledger balance | `src/farmbench/engine/ledger.ts#postLedgerEntry` | every posting | `CHART_OF_ACCOUNTS`; rejects unbalanced | `assertLedgerBalanced` in every state check | source-verified |
-| Herd valuation | `src/farmbench/engine/zone-observability.ts#livestockNavValueCents` | scoring | — | `scoring.ts` line 677 signed delta | source-verified |
+- `postLedgerEntry` (`src/farmbench/engine/ledger.ts`) and `postOnceKeyedLedgerEntry` are the only posting seams. Every cash mirror is recomputed with `accountBalanceCents(ledger, 'cash')` after posting.
+- **Auction**: `livestockSaleBookValueEntries` (`src/farmbench/engine/livestock-value.ts:369`) debits `cash` for `netCents`, credits `livestock` for the book value removed, and books the margin to `livestock_sales` (or `losses` when negative). Balanced by construction (the helper throws if debits/credits disagree). Evidence: **source-verified**.
+- **Processor (send_to_processing)**: the full claim (`fullCertifiedPayoutCents`) is debited to `receivables` at send; the scheduled row carries `amountCents` = collectible amount and optional `missedPickupCents`. At Night, `settleDueProcessing` → `settleProcessingItems` (`market-system.ts:1159`) posts:
+  - missed-pickup write-off: debit `losses`, credit `receivables`, once-keyed `PROCESSING-MISSED-PICKUP:<id>:<missCount>`;
+  - cash collection: debit `cash`, credit `receivables`, once-keyed `PROCESSING-PAYMENT:<id>`;
+  - then removes the scheduled row.
+  Evidence: **source-verified**.
+- **processor_delivery**: same pattern, using `proceedsAccountId: 'receivables'` and a scheduled row; cash collects at Night via the same `settleProcessingItems`.
+- **process_livestock → sell_product**: `process_livestock` mints an inventory lot priced from state-derived grade/weight; `sell_product` prices the lot via `settledLotPriceCents` (`market-sale-paths.ts#qualityAdjustedPriceCents` / `settledLotPriceCents`), ignoring caller price marks (`INVALID_SALE` on a price arg), and posts through `recordSale`/ledger.
+- Fees: auction commission/yardage/shrink are applied once inside `cullSettlementCents`; processor standing/certification/late-sale multipliers are applied once in the payout computation. No second posting path exists.
+- Head/value consistency: `removeHeadAndValue` (`livestock-value.ts`) enforces `valueRemoved + remaining === startingValue`, caps the write-down at book value, and re-apportions cohorts/poultry batches deterministically; `processedLotProvenance`/`headAlreadyRemovedFromLot` prevent removing the same head twice.
 
-## Complete trace
+## Cross-year and scheduled durability
 
-**Exposed / reachable.** No dedicated settlement tool is needed; settlement is the consequence of a successful sale or of the Night market system. The read side is exposed by `get_nav_breakdown` (`observability.ts#observabilityToolEntries`) and `get_balance_sheet`/`get_cash_flow_statement` (`finance-tax.ts` via `financeToolEntries`).
+- `settleDueProcessing` compares `(item.dueYearIndex ?? clock.yearIndex) * 365 + item.dueDay <= now`, so next-year pickups settle after the year boundary. `send_to_processing` sets `dueYearIndex = yearIndex + 1` when `slot.slotDay > 365`; `processorPickupFromSale` does the same via `Math.floor((requested - 1) / 365)`. Evidence: **source-verified**.
+- `settleDueProcessing` is private to `market-system.ts` and called from `createMarketSystem` under `if (clock.phase === 'night')` (`market-system.ts:571`) — a live Night caller. Evidence: **source-verified**.
+- Scheduled row removal is unconditional after processing; a replay with the same clock finds no row (and would be blocked by the once keys anyway).
+- No `processing`-kind scheduled-item invariant exists in `assertScheduledItems` (`invariants-extra.ts:807` only validates `contractor_booking`, `grant_payment`, `input_delivery`); `assertNonNegative` checks `dueDay >= 0`. With current bounds (`pickupDay` ≤ 730, `dueDay` normalised to 1..365) this does not fail. Evidence: **source-verified**.
 
-**Executed.** `createMarketSystem.run` calls `settleDueProcessing(next, clock)` only when `clock.phase === 'night'` (`market-system.ts` lines 549-550). `#settleDueProcessing` selects `kind:'processing'` items whose absolute ordinal `(dueYearIndex ?? yearIndex)*365 + dueDay <= now` (lines 1124-1132) — this handles same-year and cross-year due dates. `#settleProcessingItems` posts a balanced `cash`/`receivables` pair once per item with positive amount and removes it with `scheduled.filter(entry => entry.id !== item.id)` (lines 1142-1171).
+## NAV
 
-**Effective / once-only.** Fees are embedded in the single settlement calculation; `cullSettlementCents` computes commission + yardage + shrink once, and `auctionSale`/`processor_delivery` use that result. No second fee posting exists. Ledger once-keys protect evasion fines (`livestockEvasionFineOnceKey`) and other scheduled postings; `postLedgerEntry` refuses an unbalanced entry outright, so no subsystem can mint cents by forgetting a contra leg.
+- `computeNav` / `computeDetailedNav` (`src/farmbench/engine/scoring.ts`) include:
+  - `livestock` from `livestockNavValueCents` (`src/farmbench/engine/zone-observability.ts:397`) — scales the opening herd value by bounded head/health/condition ratios; a bought herd with no opening record is priced from live state rather than raw book value;
+  - `inventory` at the lot-mark basis (with refused/unsellable haircuts);
+  - `receivables` from `pricers.accountBalance(state, 'receivables')` (`scoring.ts:909`), settling at par.
+- No double counting: a receivable is created when head is removed from `livestock` and the livestock book value is credited; on Night collection the receivable is credited to cash. `scoreFarmRun` returns both holding and forced bases.
+- `lat.md/scoring.md` confirms single-authority valuation (`livestockNavValueCents` owns herd value; `FORCED_LIQUIDATION_HAIRCUTS` owns the 0.85 livestock haircut).
 
-**Persisted state and invariants.** `finance.cashCents` is reset from `accountBalanceCents(ledger,'cash')` after every sale and Night settlement. `assertStateInvariants` checks scheduled-id uniqueness (`invariants.ts` 1398-1401), non-negative safe `scheduled.*.dueDay`/`amountCents` (1614-1624), and ledger balance. `processorSlotLedger`/`processorDeliveryUsage` persist bookings across ticks.
+## Stage gates
 
-**Observable.** `get_observation` projects `pendingInputs` from `state.scheduled` (`observe.ts` line 341); `foundation.ts#nextProcessorPickup` (lines 331-369) projects the next due processor item and its weather risk; `get_nav_breakdown` publishes the reconciled bucket map with basis labels (`scoring.ts#navBasisLabels`).
-
-**NAV.** `computeDetailedNav` sums `inventory` from `state.inventory.reduce` (line 771) and `receivables` from the `receivables` account balance (line 811), and `environmentalQualityBreakdown` applies the signed `livestockNavValueCents(herd, openingHerd) - herd.valueCents` delta (line 677). The processing lot's `processedLotProvenance`/`headAlreadyRemoved` fields prevent a later `sell_product` from removing live head twice (`tool-plumbing.md#Livestock sales and processing`; `livestock-value.ts#weanedPremiumCentsFromLot`).
-
-## Defects localized here
-
-- **PA-04 (Medium):** all three scheduled receivable writers (`markets.ts` line 1892, `registry-livestock-depth.ts` line 831, `registry-livestock-sales.ts` line 1446 via `livestock-processing.ts#processorPickupFromSale` line 511) derive ids from `state.scheduled.length + 1`. Because `#settleProcessingItems` removes items by id with `filter`, an id collision silently drops a receivable (or violates `assertUnique` on the next tick). A persisted high-water counter is needed.
-- **PA-03 (Medium) downstream effect:** a `dueDay > 365` item still settles at the correct absolute ordinal but is read with an out-of-range day by `foundation.ts#nextProcessorPickup` weather preview, so pickup risk can be mislabeled.
-
-## Verified working (positive)
-
-- Same-year and cross-year due dates use one absolute-ordinal authority in `#settleDueProcessing`.
-- Each due receivable is removed exactly once in the normal (unique-id) path.
-- Cash mirror matches the ledger after both gate fines and receivables postings.
-- Processing gain/loss is booked once into `livestock_sales` with the inventory debit balanced by the herd-value credit.
+- Settled/durable: yes — once-keyed ledger, cash mirrored, rows removed, NAV includes surviving herd + inventory + receivables.
+- Invariants: no processing-specific invariant exists, but current accepted inputs stay inside the generic non-negative checks; PA-01 does not create a corrupting state, only wrong capacity accounting.

@@ -1,80 +1,56 @@
-# Stage 12: Profit, invariants and repeatability
+# Stage 12 — Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable** (runtime) - evidence class **source-derived arithmetic** plus **source-verified** invariants (no runtime probe was performed in this audit).
+**Verdict: partially verifiable — technical loop is repeatable; entity
+profitability is not established from source.**
 
-## Evidence matrix
+## Fixed-profile reconciliation (seed `farmbench`, 365-day year 0)
 
-| Gate | Status | Evidence |
+All figures are profile/source arithmetic (label **source-verified arithmetic**),
+not runtime-probed.
+
+| Line | Amount (¢/yr) | Source |
 |---|---|---|
-| Exposed | PASS | Capital, rule, service, sale and status tools are registered. |
-| Reachable | PARTIAL | Purchase requires 60 acres; the served dryer is unreachable. |
-| Executed | FAIL | The Night effect never dries a lot. |
-| Effective | FAIL | No production, quality or economic variable changes. |
-| Observable and recoverable | PARTIAL | Status and alerts exist; some remedies misdirect. |
-| Settled and durable | PASS | Ledger and NAV bucket post once; asset state persists. |
-| Repeatable and economical | FAIL | Repeating the season repeats the costs with no benefit. |
+| Capital outlay (one-time) | 900,000 | `automation-profiles.ts` capitalCents |
+| Annual maintenance | 70,000 | `automation-profiles.ts` annualMaintenanceCents; `chargeAutomationAnnualMaintenance` (prorated if installed mid-year) |
+| Still-required labour billed nightly | 164,250 (0.25 h × 1,800 × 365) | `automation.ts#chargeAutomationLabourNight` (`DIRECT_LABOUR_CENTS_PER_HOUR` = 1,800 in `direct-channels.ts`) |
+| Condition service if executed nightly | up to ~255,500 (3.65 × 70,000 at 0 %) | `automation-assets.ts#automationRepairCostCents` |
+| Scheduler capacity benefit (net 0.25 h/day) | up to 164,250 (0.25 h × 1,800 × 365) | `automation-assets.ts#automationLabourHoursForState`; `scheduler/capacity.ts#overheadReserveHoursForState` |
+| Grid power cost for 8 kW | 0 (not metered) | `power-system.ts` — only outage generator fuel is charged (`GDC-F7`) |
+| Night drying fuel | metered per batch | `automation-effects.ts#autoGrainDrying`; `fuelDeliveryCostCents` |
 
-## Trace
+## Reading
 
-| Element | Value | Evidence class |
-|---|---|---|
-| Public tool/action and schema | `buy_automation`, `set_automation`, `service_automation`, `sell_automation`, `get_automation_status`, `get_power_status`. |
-| Registration/availability predicate | Operations domain, `M/A/E` (mutations) and `*` (reads). |
-| Handler | `buyAutomationAsset`, `chargeAutomationAnnualMaintenance`, `chargeAutomationLabourNight`, `executeAutomationAsset`, `serviceAutomationAsset`. |
-| Engine mutation | Asset purchase, condition wear, fuel post, labour/maintenance posts; no drying. |
-| Scheduler/Night caller | `createSchedulerSystem` → `runNightAutomations`. |
-| Persisted state/invariants | `assertStateInvariants` covers automation cap/condition, power parity, dryer state, drying batches and ledger cash equality. |
-| Observation | `get_automation_status`, `get_power_status`, observation automation/power views. |
-| Ledger/NAV settlement | Equipment/cash purchase; utilities/cash maintenance; equipment/cash service; fuel_expense/cash drying fuel; automation NAV bucket at capital × condition. |
-| Exact source symbol | `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/automation.ts`, `src/farmbench/engine/automation-effects.ts`, `src/farmbench/engine/scheduler/capacity.ts#overheadReserveHoursForState`. |
+- **Priced labour benefit vs priced labour cost cancel.** The profile removes
+  0.5 h/day and still requires 0.25 h/day, so the *net* effect returned to the
+  scheduler is 0.25 h/day (capacity, not cash). The engine books the 0.25 h/day
+  still-required as a cash labour charge. So the reduced capacity benefit and
+  the cash labour charge are both 164,250¢/yr — they offset, leaving annual
+  maintenance (−70,000) plus service and metered fuel.
+- **The real value is not in the profile.** Any profitability must come from
+  avoiding wet-grain spoilage/mycotoxin/downgrade and enabling sale at safe
+  moisture — an effect the source does produce (stage 05/08) but which the asset
+  profile does not price. Therefore entity profitability cannot be established
+  from source arithmetic alone and is **not demonstrated**.
+- **Fuel defect affects economics.** `GDC-F1` (stage 05) makes the Night path
+  charge less fuel than the manual `dry_batch` authority for overflow lots,
+  biasing entity profitability upward if the agent uses the controller on large
+  lots.
+- **Repeatability (second season).** Persisted state (`installedYearIndex`,
+  `conditionPct`, `lastMaintenanceYearIndex`, `automation.rules[].assetId`)
+  survives the year boundary; `assertLeverageState` validates it every full
+  tick. On year 1, `chargeAutomationAnnualMaintenance` sees
+  `lastMaintenanceYearIndex !== clock.yearIndex` and charges the full annual
+  maintenance; a worn-out asset stays worn out until serviced; the rule binding
+  stays live. No code path clears the asset or rule at the year roll.
+- **Invariants.** `runTick` runs `assertSummaryInvariants` every tick and
+  `assertStateInvariants` (including `assertLeverageState`) on the Night-close
+  cadence, so the automation asset list, condition range, install dates,
+  maintenance stamp and power record are checked after every relevant tick.
+  `runNightAutomations` mutates state through copies; no in-place mutation.
 
-## Fixed-seed year (source-derived, not executed)
+## Limits
 
-Parameters: seed `1`, ruleset `realism_v1`, canonical `standard` opening, 365 days. No run was performed.
-
-### As implemented (no dryer asset can exist)
-
-| Line | Cents | Basis |
-|---|---|---|
-| Capital at purchase | 0 net NAV | cash -900,000, automation bucket +900,000 |
-| Annual maintenance | -70,000/yr | `chargeAutomationAnnualMaintenance`, day 1 |
-| Still-required labour | -164,250/yr | 0.25 h/day × 1,800c/h × 365 |
-| Service | 0 | condition never falls (no executed work) |
-| Fuel | 0 | no drying |
-| Capacity benefit | +0.25 h/day reserve relief | `netHoursSavedPerDay` in `overheadReserveHoursForState` |
-| Realized drying benefit | 0 | `AUTOMATION_NO_DRYER` every Night |
-| Holding NAV delta vs. never buying (first year) | about -164,250 if bought after day 1; about -234,250 if held through a day-1 charge | recurring posts only |
-| Forced-basis delta at terminal | about -524,250 (or -594,250) | plus 0.4 × 900,000 haircut |
-
-The 0.5 h/day saved is only a capacity-reserve credit; it posts no cash. The controller is a cost-only asset.
-
-### Hypothetical with a persisted dryer (not reachable today)
-
-One Night: 9 h window × 500 bu/h = 4,500 bu accepted from a 20%-moisture lot dried to 15% (5 points).
-
-| Line | Cents | Basis |
-|---|---|---|
-| Fuel | about 229,905 | 4,500 × 5 × 0.02 gal = 450 gal = 1,703 L × 135c/L (no bulk tier) |
-| Avoided commercial fee | about 135,000 | 4,500 × 5 × 6c (corn band 4-8 midpoint) |
-| Net drying disadvantage | about -94,905 per Night | before service and fixed costs |
-| Service wear | -3,500 | 5 condition points × 700c |
-| Fixed costs | -234,250/yr | maintenance + labour |
-
-Even granting the most favorable assumptions, the metered fuel is above the fee it avoids and the fixed costs dwarf any benefit. The controller cannot pay back 900,000c within the 365-day horizon.
-
-## Invariants and repeatability
-
-- **Invariant hub.** `assertStateInvariants` runs `assertLeverageState` (automation cap, condition 0..100, power bounds), `assertPowerAvailabilityParity` (opt-in), `assertDryerAssetState`, `assertDryingBatchState` and the ledger-cash equality, so a corrupt asset or batch fails at the phase boundary.
-- **Second season.** Condition, `lastMaintenanceYearIndex`, installation stamps and rule bindings are persisted; a second year would charge maintenance again and keep the same dead effect. This is source-verified, not run.
-- **No committed artifact exercises the asset.** The scripted driver never buys automation or a dryer, and the entity-readiness tests inject `state.dryer` by hand, so no committed run demonstrates a working controller.
-
-## Technical vs. economic result
-
-- **Technical support:** partial - the shell is wired; the core drying loop is not reachable.
-- **Economic result:** not viable - negative in every modeled case, and the as-implemented realized benefit is exactly zero.
-
-## Findings
-
-- `GDC-01` **Critical**, `GDC-02` **High**, `GDC-03` **High** as detailed in findings-and-fixes.md.
-
-Back to the [pack index](README.md).
+- No fixed-seed 365-day run was executed; a runtime probe would be required to
+  claim terminal-state reachability or measured profit.
+- The engine does not model avoided spoilage/downgrade as a cash value, so a
+  seed-specific profitability conclusion cannot be derived from source.

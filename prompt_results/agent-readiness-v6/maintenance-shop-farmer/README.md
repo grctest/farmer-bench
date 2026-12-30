@@ -1,45 +1,68 @@
-# Audit index — The maintenance-shop farmer (agent-readiness v6)
+# Maintenance-shop farmer — agentic readiness audit
 
-Persona: a preventive-maintenance manager whose edge is uptime per dollar — order parts against lead times, schedule service before breakdowns, and run priced repair jobs through a throughput-limited shop. One full 365-day season through the public tool surface. Scope is shop discipline only (no machine trading, crew hiring, custom-work sales or grain marketing except where a maintenance decision directly changes them).
+Audit of `prompts/scenario-prompts/45-maintenance-shop-farmer.md` against the current
+tree. Re-derived source-first on 2026-12-29. No runtime probe was executed and no
+source, test, catalog, config or `lat.md/` file was modified.
 
 ## Overall verdict
 
 **Partially functional.**
 
-- **Technical support:** partially functional. The shop seam is registered, wired to live Night passes, priced, bounded and observable, and most helpers have real callers. Four material source-verified defects block or distort the core loop: a provider-schema gap that hides the arguments needed to open shop jobs, a NAV-minting repair quote basis, a parts lead-time bypass on reorder, and a pivot-fire structure write that bypasses the canonical condition/resale writer. A fifth (shop-job auto-release before condition gain) weakens the downtime gate.
-- **Economic viability:** **not verifiable** by this audit. No runtime dispatcher probe was run (operator constraint; no live model/provider), so no claim is made that a fixed-seed 365-day run reaches terminal state profitably for this persona. Source arithmetic does establish a money-mint path (see MSH-16) and shows that neither generic reference profitability nor seed 1 profitability establishes persona profitability. Committed artifacts are dated evidence only.
+| Axis | Result |
+|---|---|
+| Technical support | Partially functional — the shop engine, the night routine-service path and `repair_machine` exist and are live, but the shop is not usable through its advertised provider schema and two of its core economics are wrong (`openRepairJob` quote basis, `orderParts` lead-time merge). |
+| Economic result | **Not verifiable** (no fixed-seed run was authorized or executed). Source-derived arithmetic shows the shop repair path is strictly dominated (8–16× the NAV it restores) and that repeat parts orders bypass the advertised lead time. |
+| Overall | Partially functional |
 
-## Evidence policy and run context
+## Configuration this persona plans under
 
-- Evidence labels used in every document: **[S] source-verified** (derived from current source/design docs), **[A] committed-artifact** (dated file; not proof that today's source still behaves identically), **[R] runtime-probed** (none in this audit), **[H] historical** (prior-report/notes lead only).
-- Source-first rule followed: findings were derived from `src/` and `lat.md/` before consulting prior results. No prior report file existed in this target folder at audit time; the "Still open" items in the prompt's post-remediation notes were treated as historical leads and re-derived from source.
-- Run context recorded for all source-derived evidence: default seed `1` (`src/farmbench/cli/commands/run.ts:262`, `scripts/check-reference-year.ts:28`), ruleset `standard` (`scripts/reference-year.ts:59`), opening scenario `standard` (`src/farmbench/engine/state/opening-scenarios.ts:23` `CANONICAL_OPENING_ID`), horizon `365` days. `--seed 1` is an example, not a claim of persona profitability.
-- No tests, full check chain, CI, or live model/provider were invoked. Fixed-seed public-dispatcher probe was **skipped** (no explicit operator authorization); runtime behavior was **not re-probed**. All stage findings are static file/symbol evidence.
+| Field | Value | Basis |
+|---|---|---|
+| Seed | `1` (the prompt's example; any declared seed works, none was run) | planned |
+| Ruleset | `realism_v1` — the only `RulesetId` in the engine; no `standard` ruleset exists | source-verified (`state/advanced-systems-state.ts#RulesetId`) |
+| Opening scenario | default `buildStartingState` farm: 10-machine `starting_fleet`, 1 `spare-parts` lot, 4 fields, opening diesel | source-verified (`engine/scenario.ts#buildStartingState`) |
+| Horizon | 365 days = 1,460 ticks (4 phases/day: morning/afternoon/evening/night) | source-verified (`engine/simulation` / phase clock) |
+| Persona | shop discipline only: order parts, schedule service, open/complete bay-gated jobs, avoid breakdowns. No trading, hiring, marketing. | prompt |
 
-## Documents
+## Evidence classes used
 
-| File | Contents |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | Stage 1 — `get_machinery_status`, `manage_shop action=due\|status`, `get_observation`. |
-| [02-parts.md](02-parts.md) | Stage 2 — `manage_shop action=order`, catalog part IDs, lead times, stock caps, arrival gating, duplicate settlement. |
-| [03-scheduling.md](03-scheduling.md) | Stage 3 — `schedule_maintenance` (evening), Night execution, cash failure, completion notices, shop-service interaction. |
-| [04-repair-jobs.md](04-repair-jobs.md) | Stage 4 — `manage_shop action=open\|complete` vs `repair_machine vendor=dealer\|yard`. |
-| [05-breakdown-avoidance.md](05-breakdown-avoidance.md) | Stage 5 — wear, hazard, seeded breakdowns, grounding, ready-tick return, no hidden auto-resume. |
-| [06-value-effects.md](06-value-effects.md) | Stage 6 — full-condition basis, recomputed resale, quote consistency, NAV compounding. |
-| [07-profit.md](07-profit.md) | Stage 7 — cash/NAV reconciliation, `standard` vs `realism_v1`, persona profitability (not verified). |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings, exact file/symbol fixes, positive/negative regression scenarios, "Resolved since prior audit". |
-| [verification.md](verification.md) | Method, gate-by-gate verification, evidence matrix, limitations, resolved/verification ledger. |
+- **source-verified** — read directly from the current tree in this pass.
+- **historical** — carried from the prompt's own `Current implementation notes` or the prior report; not re-used to establish status.
+- **runtime-probed** — none. A fixed-seed dispatcher probe was **not** authorized, so every runtime-success claim is withheld.
+- **committed-artifact** — none relied on for current status.
 
-## Findings at a glance
+## Report index
 
-| ID | Severity | One-line finding |
-| --- | --- | --- |
-| MSH-16 | Critical | `repair_machine` charges a condition-scaled full basis without the hours/age haircut that prices restored NAV; low-hour/low-condition repairs mint NAV. |
-| MSH-13 | High | `manage_shop` provider schema omits `quantity`, `machineId`/`machine_id`, and `hours`; shop repair jobs and bay upgrades are not expressible from the provider surface. |
-| MSH-17 | High | Reordering a part reuses the stale `arrivesDay`, so new quantity is treated as on-hand immediately — lead-time bypass / duplicate-order settlement defect. |
-| MSH-18 | High | Pivot-fire structure damage writes `condition` directly instead of `applyStructureConditionWrite`, leaving resale/NAV write-down stale and sale quote divergent. |
-| MSH-19 | Medium | `completeReadyRepairs` auto-clears `outOfService` for open shop jobs at `readyTick` before `completeRepairJob` applies the condition gain. |
-| MSH-20 | Low | `bookCustomHireReplacement` and `customHireWindowQuoteView` have no live caller; advertised replacement-cover booking is not an implemented loop. |
-| MSH-21 | Low | `shopAlerts` used by `get_observation` emits ready/overdue alerts without `enablingTool`, so text-only recovery is not disclosed on the observation surface. |
+- [01-orientation.md](01-orientation.md) — Stage 1, orientation and observation.
+- [02-parts.md](02-parts.md) — Stage 2, parts ordering and lead times.
+- [03-scheduling.md](03-scheduling.md) — Stage 3, `schedule_maintenance` + Night service.
+- [04-repair-jobs.md](04-repair-jobs.md) — Stage 4, shop jobs vs `repair_machine`.
+- [05-breakdown-avoidance.md](05-breakdown-avoidance.md) — Stage 5, wear/breakdown/grounded/ cold-start.
+- [06-value-effects.md](06-value-effects.md) — Stage 6, value bases and repair economics.
+- [07-profit.md](07-profit.md) — Stage 7, profit reconciliation and controls.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regression scenarios.
+- [verification.md](verification.md) — anchors, wiring checks, gate results.
 
-Counts: Critical 1, High 3, Medium 1, Low 2 (total 7).
+## Headline findings
+
+| Id | Severity | One-line |
+|---|---|---|
+| MSH-13 | Critical | `manage_shop` provider schema exposes only `action, dueDay, dueYearIndex, evidenceComplete`; `partId`, `quantity`, `machineId`, `jobId`, `hours` are dropped, so the shop cannot be driven from the exported schema. |
+| MSH-16 | High | `openRepairJob` quotes on `fullConditionValueCents` instead of the haircut/age basis that prices the NAV restored; the shop path is 8–16× the dealer quote and always NAV-negative. |
+| MSH-01 | High | `orderParts` never resets `arrivesDay`: a repeat (or concurrent) order on an existing part line inherits the first arrival stamp and becomes instantly on-hand, bypassing the lead time. |
+| MSH-37 | High | Pivot-fire structure damage writes `condition` without `applyStructureConditionWrite`, leaving `resaleValueCents` stale (overstated NAV). |
+| MSH-30 | Medium | `manage_shop due` / `shopAlerts` point infrastructure-inspection lines at `manage_shop` / `schedule_maintenance`; the only completion path is `inspect_infrastructure_asset`. |
+| MSH-31 | Medium | `manage_shop` `order`/`open` results drop `costCents`, downtime and `replacementCover`; the agent sees only `{id}`. |
+| MSH-32 | Medium | Shop jobs do not ride the persisted pause/resume seam: a shop-opened job pauses the bound order but never resumes it on completion. |
+| MSH-36 | Medium | The per-round observation `machines` slice omits engine hours, service countdown and shop state; only overdue/ready alerts are surfaced. |
+| MSH-38 | Medium | `repair_machine vendor=yard` needs a `spare-parts` inventory lot that no tool can replenish (opening has exactly one). |
+| MSH-39 | Medium | Audit prompt requires a `standard` ruleset that no longer exists (only `realism_v1`). |
+| MSH-33 | Low | `orderParts` accepts fractional quantities and silently floors them. |
+| MSH-34 | Low | `maintenanceDue` infrastructure overdue test compares `dueDay` against the current day without a year ordinal. |
+| MSH-35 | Low | No cancel path for an open shop job; `upgrade` bay hours is free up to 64. |
+
+## Scope
+
+In scope: the narrow preventive-maintenance loop through the public tool surface.
+Out of scope: machine trading, custom-work sales, crop-work planning, marketing, home
+life and succession. Not audited: `bun test`, the full check chain, live providers.

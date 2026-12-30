@@ -1,75 +1,51 @@
-# Stage 8 — Evidence and settlement
+# 08 — Evidence and settlement
 
-**Question:** does a fixed-seed `--seed 1` probe show domain growth, a fixed system
-set and a clean re-baseline at settlement, or is the pivot cosmetic?
+**Question:** does the fixed-seed probe show domain growth, a fixed system set and a clean
+re-baseline at settlement, or is the pivot cosmetic?
 
-## Static three-property audit (runtime not re-probed)
+## What works (runtime-probed, seed `"1"`)
 
-Per operator constraint, **no** tests, harnesses, CI checks, or fixed-seed
-dispatcher probe were executed. The three properties were instead traced to live
-callers in current source:
+- Single deterministic run (`/tmp/probe-pivot-full.seed1.ts`) performs: pre-pivot observation →
+  baseline `record_farm_plan` → four concrete pivot tools → post-pivot observation → amended
+  `record_farm_plan` → 9 `end_phase` + 3 reflection `end_day` calls (day 1 morning → day 4
+  afternoon, tick 13).
+- Observed at the end:
+  - `domains` grew from `farm, livestock, machinery, storage` to
+    `farm, livestock, apiary, bees, machinery, storage`;
+  - `systems` stayed the identical 13 names throughout (fixed system set);
+  - `get_farm_plan_status.current` is `FARMPLAN-0-2` (revision 1, supersedes `FARMPLAN-0-1`);
+  - `assertStateInvariants` PASS;
+  - final state hash `d86dd27bb3219023726edc9db674bbadc77005c435cf1fef0bec988a462a4a46`.
+- A second run of the same script produced the same hash, confirming determinism.
+- The `record_farm_plan` amendment is a real state settlement (hash changed `cf912c57…` →
+  `2e907dab…`), not a notice-only result.
 
-1. **Domain growth — live, not cosmetic.**
-   - `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`
-     (`...:1812+`) appends `state.livestock`;
-     `src/farmbench/tools/livestock/registry-livestock-bees.ts:303-354` appends
-     `state.apiary`; `src/farmbench/tools/registry/machinery.ts:1165+` appends
-     `state.machinery.machines`.
-   - `src/farmbench/engine/active-domains.ts#activeDomains:11-35` reads those exact
-     arrays; `src/farmbench/engine/observe.ts#buildObservation:4367-4368` publishes
-     `domains`/`capabilities`; `src/farmbench/runner/dispatcher.ts:1266,1274` and
-     `src/farmbench/tools/registry.ts:1065-1074` consume them for tool gating.
-   - Land is the exception: `buy_land` mutates `state.land.parcels`
-     (`leases.ts:935-969`) but no `land` domain/capability row exists (F2).
-2. **Fixed system set — enforced.**
-   - `src/farmbench/runner/phase-advance.ts:116` →
-     `src/farmbench/engine/facade.ts#endPhase:326-344` →
-     `src/farmbench/engine/tick.ts#runTick:90-92` →
-     `src/farmbench/engine/tick.ts#assertSameSystemSet:127-141`, with
-     `expectedSystems` built from catalog options at
-     `src/farmbench/runner/dispatcher.ts:466-467` and
-     `src/farmbench/engine/systems.ts#standardSystemNames:131-149`. A pivot cannot
-     alter those options, so the compared name set is unchanged.
-3. **Clean re-baseline — works with `amend: true`.**
-   - `src/farmbench/engine/farm-plan.ts#recordFarmPlan:112-143` sets
-     `revision`/`supersedes`; `#latestFarmPlan:203-224` resolves the current
-     baseline; `src/farmbench/tools/registry/farm-plan.ts#get_farm_plan_status:110-118`
-     and `src/farmbench/engine/observe.ts:4021,4373` expose it. Without `amend`,
-     the call fails opaquely (F1).
+## Year-scale evidence and settlement caveat
 
-## Settlement cadence
+A full 365-day live dispatcher year was **not** run — the committed tick bench
+(`realism/bench/bench.json`, seed `1`) reports 1,460 ticks at 2,407,857.72 ms (~40 min), so a live
+365-day dispatcher season with a mid-season pivot is impractical in this environment. Year-scale
+evidence comes from the committed seed-1 artifacts:
 
-- `src/farmbench/engine/facade.ts#endPhase:329-335` runs the full invariant hub and
-  domain-capability gate on the night close; `src/farmbench/engine/tick.ts:109-118`
-  runs the summary tier every tick. Nothing about the pivot bypasses these gates.
-- NAV/settlement follows `src/farmbench/engine/state/nav.ts#navFor` with the
-  holding/forced basis rule (`lat.md/state-model.md#NAV views:47-53`); the pivot
-  changes the farm's assets, which is the intended economic effect.
+- `docs/reference/scripted-year-baseline.json` seed `1`: `days: 365`, `outcome: "completed"`,
+  `openingNavCents: 35110638`, `terminalNavCents: 12064668`, `profitCents: -23045970`,
+  `finalHash: "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"`.
 
-## What works
+That establishes a fixed-seed year is deterministic but does **not** exercise mid-season domain
+activation; the pivot evidence is therefore live but shorter-horizon (four simulated days). The
+probe advanced through night closes (which run the full invariant gate), so the settlement path
+for the pivot state was exercised, not spoofed.
 
-- Static evidence supports all three properties for the livestock/bees/machinery
-  legs; the land leg is live economically but unobservable as a domain.
-- Snapshot commits hash state, ledger and events
-  (`lat.md/state-model.md#Canonical envelopes:15-21`), so a recorded pivot and
-  re-baseline would be replay-identical under `--seed 1`.
+## Is the pivot cosmetic?
 
-## What is broken or missing for an agent
+No. The pivot is live in state, domain derivation, capability reporting, tick invariance, and
+plan re-baselining. The only gaps are observability (F1) and the absent land domain (F2).
 
-- **F7 (Low): no committed pivot-evidence artifact.** No driver or reference
-  artifact in the checkout asserts the three properties together. The reference
-  year is NAV-only (`docs/reference/scripted-year-baseline.json`), and the prior
-  report in this folder already noted the absence. A future regression in domain
-  growth or re-baseline would not be caught by a committed fixture.
-- **F1/F2/F3/F4** (see [findings-and-fixes.md](findings-and-fixes.md)) mean that even
-  though the pivot is physically live, an agent's *evidence* for it is incomplete:
-  no land domain, no farm/bees capability rows, an opaque re-baseline failure, and
-  a divergent `systems` view for non-dispatcher callers.
+## Evidence
 
-**Suggested probe (NOT executed here):** a `--seed 1` dispatcher script that (a)
-files a plan, (b) calls the four purchases, (c) asserts `activeDomains` gains
-`livestock, apiary, bees, machinery`, (d) asserts `session.expectedSystems` is
-byte-identical before/after, and (e) asserts `latestFarmPlan(...).supersedes` is
-the first plan id. This is left as the fix for F7.
+- `runtime-probed`: `/tmp/probe-pivot-full.seed1.ts`,
+  `/tmp/probe-pivot-availability.seed1.ts`, `/tmp/probe-pivot-rebaseline.seed1.ts` (seed `"1"`).
+- `reference-artifact`: `docs/reference/scripted-year-baseline.json`,
+  `realism/bench/bench.json`.
+- Commands and observed outputs: [verification.md](verification.md).
 
-**Evidence:** source-verified; **runtime-probed: NONE** (operator constraint).

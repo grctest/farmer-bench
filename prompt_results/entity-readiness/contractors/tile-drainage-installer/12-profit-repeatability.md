@@ -1,61 +1,43 @@
-# Stage 12 — Profit, invariants and repeatability
+# 12 — Profit, invariants and repeatability
 
-**Question:** reconcile a fixed-seed 365-day season through quote → booking → penalty/honour → locked cost → drainage outcome → NAV, prove repeatability (pool reseeding, standing, quote stability) and that the drainage effect endures, and prove guard paths fail safely. Report technical support and economic viability separately.
-
-**Verdict: Not verifiable at runtime (no probe authorized). Source analysis says the loop is technically supported but economically negative inside one 365-day season at reference rates as currently scored, unless it prevents a drown-out. Runtime success is not claimed.**
-
-## Recorded parameters
-
-Seed `tile-audit-2026` (declared, not executed) · ruleset `realism_v1` · opening `buildStartingState` (F-001, 40 ac, soil B, 10,000,000¢ cash, no tile) · horizon 365 days / 1,460 ticks.
+**Stage verdict: Partially functional; runtime not re-probed.** The seeded pool, quote curve, booking/settlement, cancellation, storm blowout and standing loop are present in source and reusable across seasons. Economic viability is **not established**: no fixed-seed 365-day run executed, and source arithmetic shows a NAV arbitrage (F-01) that would dominate any real profitability reading.
 
 ## Evidence matrix
 
-| Reconciliation step | Authority (exact symbol) | Evidence class | Result |
-|---|---|---|---|
-| Quote is deterministic per seed/service/week/year | `contractor-capacity.ts#contractorWeekQuote` (pure seeded draws) | source-verified | Pass |
-| Booking locks cost and persists terms | `hire-contractor.ts` booking branch; `contractor_booking` item | source-verified | Pass |
-| Cancellation forfeits 25 % and −3 | `coop-system.ts#settleBookingForfeiture` | source-verified | Pass |
-| Honour settles the locked cost and +2 | `coop-system.ts#settleDueContractorBookings` | source-verified | Pass (also when no tile was installed, TDI-H1) |
-| Drainage outcome persists | `field.drainage` written by `installTile`; consumed by `tileDrainageForSoilWater` every agronomy tick | source-verified | Pass |
-| Drainage endures across the year boundary | fields are not reset at year roll; annual condition decay and maintenance apply | source-verified | Pass |
-| Pool reseeds for a second year | `contractorPoolCrewDays` keys the draw on `yearIndex` and `weekIndex` | source-verified | Pass (deterministic, not persisted) |
-| Standing persists and is read back | `state.reputation.counterparties['contractor']` | source-verified | Pass |
-| Quote history persists | no quote-history state exists; each read recomputes from the seed | source-verified | Not stored (recomputed deterministically) |
-| Guard: week-38 starvation | `bookContractor` → `CONTRACTOR_UNAVAILABLE` + hint; no mutation besides a notice | source-verified | Pass |
-| Guard: storm blowout | blowout state + repair order + `repair_tile`; no crash | source-verified | Pass |
-| Guard: 0 % capacity | structured refusal; `contractorRate` throw never reached in live paths | source-verified | Pass |
-| Guard: wrong phase | dispatcher `PHASE_NOT_ALLOWED` | source-verified | Pass |
-| Guard: cancellation | 25 % penalty, −3, booking removed | source-verified | Pass |
-| A 365-day run reaches terminal state without harness faults | not executed | not re-probed | Not verifiable |
+| Gate | Result | Evidence class |
+|---|---|---|
+| Fixed-seed 365-day reconciliation | Not executed (no operator authorization for a dispatcher probe) | historical / not probed |
+| Pool reseeds by season | `contractorPoolCrewDays` keys on `yearIndex*365 + weekIndex*7` with `rngPhaseCoordinate(yearIndex, ...)`, so each year draws a distinct pool (10..14 for tiling) | source-verified |
+| Quote history persists | The quote surface is deterministic from seed + week; quotes are not stored as history rows, so past quotes are recomputable but not persisted separately | source-verified |
+| Standing persists across years | `state.reputation.counterparties.contractor.score` is core persisted state | source-verified |
+| Drainage effect endures | `field.drainage` persists; instruction/decay (`decayTileCondition` 0.015/yr, floor 0.35) and once-per-year blowout cooldown; repair restores condition ≥ 0.9 | source-verified |
+| Guard: week-38 starvation | `CONTRACTOR_UNAVAILABLE` when `bookContractor` finds no available crew-days; `nextAvailableWeek` hint can be null if all 8 weeks full | source-verified |
+| Guard: storm blowout | Night `stormTileBlowoutProbability` roll (gated to storms, capped 0.95), `applyTileBlowout`, cooldown once/year, repair order | source-verified |
+| Guard: 0% capacity | `bookContractor` refuses without posting; no `RangeError` leak on the guarded paths | source-verified |
+| Guard: wrong phase | `PHASE_NOT_ALLOWED` from the dispatcher | source-verified |
+| Guard: cancellation | 25% penalty + −3 standing, no tile effect | source-verified |
+| Guard: already tiled / frozen | rejected (immediate) or deferred/forfeited (booking) | source-verified |
+| Invariants | `assertDrainageState`, `assertScheduledItems`, `assertLedgerBalanced`, `assertStateInvariants` cover tile bounds, booking identity, ledger balance | source-verified |
+| Technical support vs economics separated | Technical loop is substantial; economic outcome not run and source arithmetic flags F-01 | source-verified / not probed |
 
-## Economic reconciliation (source-derived, not a run)
+## Economic reconciliation (source arithmetic, not runtime)
 
-Constants: `BASE_RATE_CENTS.tiling = 12_000`, ceiling 30,000¢/acre, `DEFAULT_TILE_SYSTEM.installCostCentsPerAcre = 95_000`, maintenance `acres × 250¢/yr`, blowout repair `acres × 95_000 × 0.08` = 7,600¢/acre.
+For a field of `A` acres:
 
-For the 40-acre opening field (`crewDays = 4`):
+1. **Charge:** `ratePerAcre × A` where `ratePerAcre` ∈ [12,000, 30,000] (tiling base 12,000; ceiling 2.5×).
+2. **Ledger:** cash −`ratePerAcre × A`; `structures` +`ratePerAcre × A`; net assets unchanged by the posting itself.
+3. **NAV:** `fieldTileValueCents = 95,000 × A × condition × (effective/design)`. As-installed condition 1 and effective/design 1 → `structures` NAV +`95,000 × A`.
+4. **Net holding-basis NAV change:** `(95,000 − ratePerAcre) × A` per installed acre (between +65,000 and +83,000 per acre at as-new, before any agronomic benefit or storm/decay). Forced basis (0.5): 47,500 − ratePerAcre → still positive against a 30,000 maximum.
+5. **Recurring effect:** waterlogging relief (WFPS −0.05 × relief share), trafficability gain up to 0.25, drainage 12 mm/day, blowout/outlet hazards, condition decay 0.015/year.
 
-| Item | Off-peak (week 0, 100 % remaining) | Mid (50 % remaining) | Peak (0–45 % remaining) |
-|---|---|---|---|
-| Hire rate | 12,000¢/acre | 16,500¢/acre | 17,450–30,000¢/acre |
-| Hire cost (40 ac) | 480,000¢ | 660,000¢ | 698,000–1,200,000¢ |
-| Annual maintenance | 10,000¢ | 10,000¢ | 10,000¢ |
-| Catalog/`install_tile` alternative | 3,800,000¢ | 3,800,000¢ | 3,800,000¢ |
-| Blowout bill per hit | 304,000¢ | 304,000¢ | 304,000¢ |
-| Nightly blowout probability (dry / 10 mm rain) | 1.8 % / 4.1 % | same | same |
+Because the asset basis is an independent provisional constant (`DEFAULT_TILE_SYSTEM.installCostCentsPerAcre = 95,000`) rather than the price paid, a rational agent can improve NAV by tiling every eligible field at any capacity price in the published band. That is the main economic finding (F-01) and caps any claim of economic realism until reconciled.
 
-- **Benefit bound.** Tile moves the waterlogging factor by up to 0.2 of the WFPS stress band (`drainedWaterloggingFactor` at reliefShare 1: 0.05/0.25). Assuming a gross crop value of ~70,000¢/acre ($700) and a physical-quality uplift of 0.05–0.2, the same-season benefit is 3,500–14,000¢/acre = 140,000–560,000¢ for 40 acres. Preventing a young-stand drown-out can save the whole stand (larger), but that is a tail event, not a guaranteed return.
-- **Expected repair drag.** With ~2–4 %/night and prompt repair, 7–15 hits/year × 304,000¢ = 2,128,000–4,560,000¢ expected repair cost; with realistic repair downtime, 2–6 hits = 608,000–1,824,000¢. Either way it exceeds the 480,000–1,200,000¢ install.
-- **NAV.** The tile asset contributes 0 to NAV (TDI-M4), so the scored result is cash out plus maintenance plus repairs minus any same-season crop cash the drainage enables.
-- **Conclusion.** At reference rates, on the opening scenario, tiling is economically negative in a one-year scored run unless a prevented drown-out or a large yield save occurs. Peak-week hiring is strictly worse for in-season return because the benefit arrives after the crop year's cash flows. This does not establish profitability for any other seed or scenario.
+## Repeatability / probe plan (not executed)
 
-## Repeatability
+- Seed `tiling-audit-2026`; default ruleset; `buildStartingState` opening; 365 days + a second year.
+- Check: (a) tiling quote rows in `get_machinery_status`/`get_contractor_market` share the same rate and capacity; (b) an immediate hire installs tile and settles cash once; (c) a booking is accepted, settles at Night with +2, and the tile survives to the next year; (d) cancel yields 25% penalty and −3; (e) storm blowout and outlet block reduce effective drainage and repair restores it; (f) a repeated same-week booking after settlement is refused (once F-03 is fixed); (g) NAV before/after the hire equals the expected arithmetic (once F-01 is fixed).
 
-- The pool is a pure function of seed/service/week/year, so a second year reproduces a deterministic (different) strip; standing carries over and changes the adjusted view; the drainage effect persists in `field.drainage` and decays 0.015/yr on day 1.
-- The opening farm has one field. After F-001 is tiled, a second tiling cycle needs another parcel (buy/lease) or a repair/blowout cycle; the entity is a one-time capital improvement per field, not a recurring service.
-- No quote history is stored; determinism is the only reproducibility guarantee.
+## Summary
 
-## Stage findings
-
-- Technical support: **Partially functional** (see TDI-H1, TDI-M1–M4).
-- Economic: **not viable in one season at reference rates as scored**, with the caveats above.
-- No runtime probe was performed, so terminal-state and harness-fault claims remain unverified.
+- **Technical support:** partial — core loop exists; Medium gaps in nine-week horizon, consumed crew-day persistence, derived geometry/install year, shared-market consistency and tiling alerts; High economic inconsistency in the tile asset basis.
+- **Economic viability:** not established. No fixed-seed run was executed; source arithmetic shows a clear NAV arbitrage path that would dominate the service's real economics until F-01 is corrected.

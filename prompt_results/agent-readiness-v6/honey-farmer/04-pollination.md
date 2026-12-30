@@ -1,38 +1,56 @@
-# Stage 4 - Pollination
+# 4. Pollination
 
-**Verdict: Partially functional** (source-verified; not runtime-probed).
-
-Offers are discovered from bloom-timed field windows (or the nectar-season fallback), `hiveCount` is bounded by live unreserved colonies, `requiredHivesPerAcre` sizes the required hives, accepting reserves colonies and stamps their field seams, the night settlement prices delivery from persisted evidence, and cancelling reverses the deposit once. Two economic defects remain: settlement never claws back an over-paid deposit, and the deposit/settlement cash has no paying counterparty in state.
+**Stage verdict: partially functional** — discovery, acceptance, reservation, seam binding, bloom
+overlap evidence and settlement are implemented and live, but the public surface can only bind
+farm-owned fields, which forces every contract to `direction:'internal'` and pays no fee (HNY-07).
+The offers list advertises a per-hive fee that cannot be collected.
 
 ## Evidence matrix
 
-| Gate | Finding | Source | Evidence class |
-|---|---|---|---|
-| Exposed | `offers`, `accept_contract`, `inspect_contracts`, `cancel_contract` route through the single `manage_bees` entry to `manageApiaryContracts` | `src/farmbench/tools/livestock/apiary.ts:19-27`; `src/farmbench/tools/livestock/registry-apiary-contracts.ts:212-581` | source-verified |
-| Reachable | offers exist for any pollination-sensitive stand (`pollinationSensitivity > 0`), `requiredHives = ceil(acres × requiredHivesPerAcre)`, and `maxHives` counts live healthy unreserved colonies; accept needs a future window, cash ≥ 25% deposit and enough unreserved hives | `registry-apiary-contracts.ts:59-208,346-481` | source-verified |
-| Executed | accept posts a once-keyed deposit and persists the contract plus seams; cancel posts a once-keyed refund and removes it | `registry-apiary-contracts.ts:452-578,255-345` | source-verified |
-| Effective | the night tick settles at `endDay` from `deliveredColonyIds` (seam field flowering + bloom overlap + live colony), `forageScale`, `coverage` and `settlementRiskFactor`; booking-only contracts pay 25% | `src/farmbench/engine/bees.ts:1703-1877,1910-1951` | source-verified |
-| Effective | `requiredHivesPerAcre` is the same table used by `pollinationFactor` at flowering and harvest | `bees.ts:617-649,688-713`; `src/farmbench/engine/agronomy-field-weather.ts:17`; `src/farmbench/engine/crop-completion-harvest.ts:230` | source-verified |
-| Effective | `effectiveHives` is health/placement-weighted and excludes rented colonies; it is not used when sizing offers (raw colony count is) | `bees.ts:780-795`; `registry-apiary-contracts.ts:161-167` | source-verified |
-| Observable | `inspect_contracts` returns contracts including `settlementKind`, `bloomOverlapDays`, `deliveryBasis`; observation publishes per-colony contract fields | `registry-apiary-contracts.ts:219-225`; `src/farmbench/engine/observe-views.ts:4472-4489` | source-verified |
-| Recoverable | stale offer → `STALE_OFFER` with `freshOfferId`; window elapsed → `POLLINATION_WINDOW_ELAPSED`; reserved colony → `CONTRACT_REVIEW_REQUIRED` with `cancel_contract`; cancel before endDay refunds the deposit once | `registry-apiary-contracts.ts:360-413,273-345`; `src/farmbench/engine/bees.ts:2085-2091,2149-2155` | source-verified |
-| Durable | `assertApiaryContracts` pins settlement arithmetic, live colonies for accepted contracts and no overlapping accepted contracts on one colony | `src/farmbench/engine/state/invariants-livestock.ts:763-868` | source-verified |
+| Gate | Public tool / action | Schema / registration | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `manage_bees` `offers` | `apiary.ts` order 82 `apiary` `M/A/E`; input `fieldId`/`cropId` | `manageApiaryContracts` offers branch (contracts:247) → `pollinationOffers` (45) | read-only | none | reads `fields[].cropStand`, `apiary`, `apiaryContracts`, `neighbours` | returns `offerId`, `yearIndex`, `startDay`, `endDay`, `feeCentsPerHive`, `maxHives`, `fieldId`, `cropId`, `requiredHives`, `settlementRisk`, `counterparty*` | none | `pollinationOffers`, `requiredHivesPerAcre` | source-verified |
+| Exposed | `manage_bees` `accept_contract` | input `offerId`, `hiveCount`, `fieldId`; provider schema admits all three (`offerId`, `hiveCount`, `field_id`) | accept branch (contracts:412) | creates `apiaryContracts` entry, binds colony seams, reserves live `colonyIds`, posts booking deposit for non-internal | `createApiarySystem` Night settlement at `endDay` | `apiaryContracts[]`; `assertApiaryContracts` (invariants-livestock.ts:761); `apiarySeams` | observation contract fields (`observe-views.ts:6858`), `inspect_contracts` | debit `cash` / credit `custom_work` for a non-internal booking deposit; internal: 0 | `pollinationDepositOnceKey`, `pollinationDepositPostedCents` | source-verified |
+| Exposed | `manage_bees` `inspect_contracts` | read action | branch (contracts:240) | read-only | — | returns `apiaryContracts ?? []` incl. `settlementKind` | contract status/settlement | none | `manageApiaryContracts` | source-verified |
+| Exposed | `manage_bees` `cancel_contract` | input `contractId` | branch (contracts:307) | drops contract + field seams, refunds deposit once | — | `apiaryContracts`; invariants | `CONTRACT_CANCELLED` | debit `custom_work` / credit `cash` once-keyed | `pollinationDepositRefundOnceKey` | source-verified |
+| Executed | delivery evidence | Night `createApiarySystem` (bees.ts:1665-1750) | contracts accrue `bloomOverlapDays`/`standFloweringDays` on Nights inside the window; `floweringFieldIds` from `cropStand.stage` | writes overlap counters | Night every tick | `apiaryContracts[].bloomOverlapDays` etc. | `deliveryBasis` string | none | `pollinationDeliveredRiskFactor` (bees.ts:523) | source-verified |
+| Executed | settlement | Night at `endDay` | `fulfilledColonies` = live, seamed, non-failed, pollination-sensitive, same crop, overlap>0; `feeFactor = (1-dock)*forage*coverage*riskFactor`; `settlementCents` floored at booking | writes `status:'settled'`, `settlementKind`, `settlementCents` | Night | settled contract retained; invariant re-derives `settlementCents` | `settlementNote`, `deliveryBasis`, `pollinationDelivered` | non-internal: `cash`/`custom_work` once-keyed; internal: no cash | `pollinationSettlementOnceKey`, `createApiarySystem` | source-verified |
+| Effective | crop yield effect | — | `effectiveHives` (bees.ts:876), `rentedHivesForField` (904), `pollinationFactor` (747) | flowering-stage yield factor in `agronomy.ts:1323-1450` | `agronomy` Night tick | `forageDearthTicks`, seam | observation `forageIndex`/`bloomCalendar` | crop yield at harvest | `canonicalPollinationFactor`, `pollinationFactor` | source-verified |
+| Effective | standing | — | `derivedApiaryBuyerStanding` (specialty-contracts.ts:137) | counts delivered vs missed contracts, residues, forced treatment | every tick via `withDerivedApiaryStanding` | `apiary[].buyerStanding` | observation `buyerStanding` band | honey sale buyer band / cap | `derivedApiaryBuyerStanding` | source-verified |
+| Reachable | fee path |  |  | **always internal** because `accept_contract` requires a `state.fields` id (HNY-07) | — | — | offers advertise `feeCentsPerHive` | no cash | `pollinationContractIsInternal`, `accept_contract` | source-verified |
 
-## Trace
+## Trace detail
 
-- **Public tool/action and schema.** `manage_bees` `action=offers|accept_contract|cancel_contract|inspect_contracts` with `offerId`, `hiveCount`, `fieldId`, `cropId`, `contractId`.
-- **Availability predicate.** Phase `M/A/E`; `offers` needs the apiary catalog.
-- **Handler.** `invokeApiaryTool` → `manageApiaryContracts`.
-- **Engine mutation.** `apiaryContracts[]`, `apiarySeams[]` (contracted colonies pointed at the offer field), ledger deposit/refund.
-- **Scheduler/Night caller.** `bees.ts#createApiarySystem` settles at `endDay` Night, increments `bloomOverlapDays` per overlapping tick, reconciles contracts after colony loss, and re-derives buyer standing.
-- **Persisted state and invariants.** Contract ids unique, `acceptedYearIndex <= yearIndex`, accepted contracts carry no settlement data, settled ones recompute `settlementCents`, accepted contracts name live colonies, no same-season overlap.
-- **Observation/alert.** Contract basis and `settlementRisk` are published; a lost colony emits `APIARY_CONTRACT_CANCELLED`.
-- **Ledger/NAV.** Accept: `cash` debit / `custom_work` credit (`fee × hives × 0.25`). Settlement: `cash` debit / `custom_work` credit for the remaining `max(0, settlement - deposit)`. Cancel/colony loss: `custom_work` debit / `cash` credit.
-- **Repeatable/economical.** One offer identity per year+field; one accepted contract per year is the practical limit because offers roll to the next year once a contract exists (`registry-apiary-contracts.ts:148-152`).
+- **Offer discovery**: `pollinationOffers` builds windows from `state.fields[].cropStand` at 50%/70%
+  GDD (`gddForDay`, `stageForGdd`), falling back to the catalog nectar season when no crop field
+  matches. `observationOnly` is set when the window precedes today; the accept path rejects
+  `observationOnly` and any window with `startDay <= today` (`POLLINATION_WINDOW_ELAPSED`).
+- **`hiveCount` / `maxHives`**: `maxHives` is the count of live, unreserved colonies;
+  `hiveCount > offer.maxHives` → `OVER_CAPACITY`.
+- **`requiredHivesPerAcre`**: published from `CROP_POLLINATION` (pumpkin 1, canola 0.5, soybean 0.25,
+  etc.); `requiredHives = ceil(acres × requiredHivesPerAcre)`; coverage = `min(1, fulfilled/required)`.
+- **Reserved colonies**: `isColonyReservedForPollination` blocks split/dispose/sell while accepted;
+  `activePollinationContractColonyIds` excludes reserved colonies from `harvestCapacityPreview`.
+  This is the trap in HNY-07: a cashless internal contract still blocks honey harvesting for its
+  whole window.
+- **Contract windows / delivery**: `contractBloomSpray` derives bloom-spray evidence from a persisted
+  active/complete `spray_field` work order in the window, not from a caller label.
+- **Missed-contract standing**: `derivedApiaryBuyerStanding` counts a contract as missed when
+  `pollinationDelivered !== true` and the window end passed; no separate missed-contract notice is
+  emitted.
+- **Fee settlement**: `bookingCents = round(fee × colonyIds.length × 0.25)`; delivered contracts use
+  `max(bookingCents, round(fee × fulfilled × feeFactor))`. `nightPayableCents` is forced to 0 when
+  `internalService` (always true here). `pollinationSettlementOnceKey` makes it idempotent.
+- **Open gates**: HNY-07 (fee unreachable); the internal-only contract also makes the documented
+  "rent-out" flow dead.
 
-## Gaps
+## Status
 
-- **HNY-10 (High):** when a delivered contract's `settlementCents` is below the posted deposit, `nightPayableCents = max(0, settlement - deposit)` silently keeps the excess instead of reversing it (`bees.ts:1815-1818`). A 10-hive deposit is 2.5× the annual per-hive fee; delivering one weak hive still leaves the farmer the full deposit.
-- **HNY-11 (High):** acceptance and settlement debit `cash` and credit `custom_work` with no payer, contract counterparty or matching crop-enterprise expense in state; offers are generated from the farm's own fields (`registry-apiary-contracts.ts:520-551`; `bees.ts:1912-1951`). Each accepted contract mints at least 25% of `fee × hives` into cash.
-- **HNY-16 (Medium):** `derivedApiaryBuyerStanding` counts every settled contract as a delivered contract, including booking-only settlements with `pollinationDelivered: false` (`src/farmbench/engine/specialty-contracts.ts:140-148` vs `bees.ts:1788-1853`), inflating buyer standing.
-- **Observation (Low):** `maxHives` uses raw healthy colony count rather than `effectiveHives`, so a weak apiary can be offered more hives than it can service.
+- Exposed: **yes** (all contract actions admitted; `fieldId`/`hiveCount`/`offerId` present).
+- Reachable: **yes** (offers + accept reachable on day 1 with established colonies).
+- Executed: **yes** (offer → accept → overlap → Night settle → invariant).
+- Effective: **no for fee income** (HNY-07); **yes for crop pollination** when a crop exists.
+- Observable/recoverable: **partial** (offers advertise an unreachable fee; no missed-contract notice).
+- Settled/durable: **yes** for persisted contract terms and invariants; cash leg is dead.
+- Evidence class: `source-verified`; no runtime probe.
+

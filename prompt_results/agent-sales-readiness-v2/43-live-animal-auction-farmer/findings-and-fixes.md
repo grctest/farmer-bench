@@ -1,257 +1,127 @@
-# Findings and fixes — live animal auction
-
-**Verdict: NOT READY.** Sold lots settle real cash and NAV; the reserve/pass-in half of the lens is
-unreachable and loss-free when reached.
-
-Severity: **Critical** = the lens's core mechanic cannot happen; **High** = an AI agent cannot reach,
-see or trust a required effect; **Medium** = a real but bounded correctness/consistency gap;
-**Low** = hygiene, discoverability or coverage.
-
-| ID | Severity | Finding | Stage |
-|---|---|---|---|
-| F1 | Critical | Reserve failure is mathematically impossible in the live ring | 6 |
-| F2 | High | `AUCTION_UNSOLD` records no unsold loss and discards gate state | 6 |
-| F3 | High | The auction action is undiscoverable; `MANAGE_LIVESTOCK_ACTIONS` is a dead enum that omits it | 1–2 |
-| F4 | High | The reserve is neither agent-settable nor disclosed | 5–6 |
-| F5 | High | `get_auction_quote` is a schema-stub disconnected from the ring | 1, 3 |
-| F6 | Medium | Auction never moves buyer standing and bypasses `getBuyerStanding` | 4, 8 |
-| F7 | Medium | Auction skips procedure-history pricing and welfare-violation recording | 4 |
-| F8 | Medium | A low-value hammer throws `RangeError` → `HARNESS_ERROR` | 4 |
-| F9 | Medium | Sealed bids and reserve are not observable in the result | 3 |
-| F10 | Low | Reserve/shrink constants are private tool-layer locals, misdescribed as engine-owned | 5 |
-| F11 | Low | Auction silently ignores `cullClass`/`monthsLate`/`weightKg` without echoing | 2 |
-| F12 | Low | The persona lens and the "auction" scripted scenario do not exercise the auction action | 8 |
-
----
-
-## F1 [Critical] Reserve failure is mathematically impossible in the live ring
-
-**Where:** `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth`
-(auction branch, reserve at `:421-423`, `AUCTION_RESERVE_FRACTION` at `:89`);
-`src/farmbench/engine/livestock-processing.ts#auctionBidsForState` (`:1193`),
-`#auctionBidsAtSpread` (`:1156`), `#auctionSpreadFractionForState` (`:466`),
-`#AUCTION_BID_SPREAD_FRACTION` (`:42`).
-
-**Live-caller chain:** `manage_livestock` (`livestock.ts#livestockToolEntries`) → `manageLivestock`
-(`registry-livestock.ts:416`) → `manageLivestockDepth` → `auctionBidsForState` → `auctionSale`.
-
-**Why:** reserve = `0.85 × base`; bids are `base × (1 + (draw−0.5) × spread)` with
-`spread ≤ 0.16`, so the worst possible top bid is `0.92 × base > 0.85 × base`. Every seed/day/herd
-sells. `NO_BIDS` is also impossible because three default bidders always emit a bid.
-
-**Evidence (fixed-seed probes):** seeds `1..8` each sold one head (winning 494–539c, all
-`spread 0.136`); seed 1 with `reserveCentsPerHead: 999999` still sold at 538c.
-
-**Fix:** base the reserve on persisted book value
-(`Math.max(1, Math.round(herd.valueCents / herd.head)) × AUCTION_RESERVE_FRACTION`) or honour a caller
-reserve within a published band, and return it.
-
----
-
-## F2 [High] `AUCTION_UNSOLD` records no unsold loss and discards gate state
-
-**Where:** `registry-livestock-depth.ts:433-439`; `AUCTION_UNSOLD` registered at
-`src/farmbench/tools/tool-codes.ts:163`.
-
-**Why:** the branch returns `{ state, code:'AUCTION_UNSOLD', data: result }`. It posts no yardage,
-commission, shrink, transport or no-sale fee; writes no notice, movement or pass-in marker; moves no
-standing; and returns the pre-gate `state`, so an evasion fine posted by `livestockSaleGate` is lost.
-`lat.md/livestock.md` claims live sale and loss paths settle removed book value through the common
-ledger; a pass-in is not a loss path here. The machinery auction
-(`src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries`, failed-reserve block
-`:234-290`) already does this correctly with a 7,500c once-posted failed-sale fee and a relist path.
-
-**Evidence:** source-verified; pure-function probe shows the below-reserve result is
-`netCents:0, settlement:null` with no fee fields.
-
-**Fix:** settle a real pass-in (yardage + published no-sale fee to `losses`/`cash`, auction shrink,
-pass-in marker/notice with an enabling tool), return `gate.state`, and add a relist/retry recovery.
-
----
-
-## F3 [High] The auction action is undiscoverable
-
-**Where:** `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` (description,
-`:97`); `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS` (`:3597`);
-`src/farmbench/tools/livestock/lifecycle-verbs.ts#LIFECYCLE_VERB_GUIDE`.
-`MANAGE_LIVESTOCK_ACTIONS` has no caller anywhere in `src/` (grep).
-
-**Why:** `auction` (and `processor_delivery`) are absent from the description and the enum; the enum is
-advertised as "agent-advertised" but nothing consumes it. The only advertisement is the browser-side
-`src/_astro/src/game/action-catalog.ts#auction-livestock`.
-
-**Evidence (probe):** `get_observation` (68,349 bytes) and `get_livestock_guide` (2,223 bytes) contain
-no `"auction"` on seed 1; `manage_livestock action=auction` nevertheless returns `OK` through
-`invokeTool`.
-
-**Fix:** add `auction`/`processor_delivery` to the enum and description, add a lifecycle verb, and
-surface an auction row in observation (see [01-orientation.md](01-orientation.md)).
-
----
-
-## F4 [High] The reserve is neither agent-settable nor disclosed
-
-**Where:** `registry-livestock-depth.ts:396-402` (`reserveCentsPerHead` in `ignoredArgs`),
-`:421-423` (private reserve), `src/farmbench/engine/livestock-processing.ts#AuctionResult`
-(`:659-675`, no reserve field).
-
-**Why:** the persona "sets a reserve" cannot. A caller reserve is accepted by the schema but ignored,
-and the engine reserve is never returned, so an agent cannot even learn the number it bid against.
-
-**Evidence (probe):** seed 1 with `reserveCentsPerHead: 999999` → `OK`, `sold:true` at 538c;
-`ignoredArgs` includes `reserveCentsPerHead`.
-
-**Fix:** honour `reserveCentsPerHead` within published bounds (or publish the engine reserve in the
-result and in observation), and include `reserveCentsPerHead` in `AuctionResult`.
-
----
-
-## F5 [High] `get_auction_quote` is a schema-stub disconnected from the ring
-
-**Where:** `src/farmbench/tools/registry/quotes.ts#getAuctionQuote` (`:529-611`; livestock branch
-`:588-607`); `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` /
-`#toolArgSchema` produce its provider schema.
-
-**Why:** the exported schema admits only `days/fromDay/limit/toDay/yearIndex/zone_id` (+`dry_run`),
-so `machineId`, `head` and `speciesId` are rejected; the machinery branch is unreachable and the
-livestock branch can only run on defaults. The livestock branch uses fixed `seedDraws:[0.25,0.5,0.75]`
-and `defaultCullPriceCentsPerHead({speciesId})` instead of the ring's seeded
-`auctionBidsForState`/`auctionBookValueCentsPerHead`, and points at `cull_livestock` rather than
-`manage_livestock action:auction`.
-
-**Evidence (probe):** `{}` returns `referenceCentsPerHead:111840` for a dairy-cow default;
-`{speciesId:'layer', head:1}` and `{machineId:'M-001'}` are rejected with
-`must NOT have additional properties`. Same seed/state live layer auction: 538c.
-
-**Fix:** hand-write its `inputSchema`, share one ladder authority with the ring, and fix the enabling
-tool.
-
----
-
-## F6 [Medium] Auction never moves buyer standing and bypasses `getBuyerStanding`
-
-**Where:** auction branch has no `recordBuyerSale`/`recordSaleReputation` call;
-`src/farmbench/engine/buyer-standing.ts#getBuyerStanding` (`:153`) has no auction caller;
-`auctionSpreadFractionForState` reads raw `counterpartyStanding['livestock_buyer']`
-(`livestock-processing.ts:466-478`). Contrast `sellLivestock` (`registry-livestock.ts:2986`) and
-`sellLivestockProduct` (`registry-livestock-sales.ts:1499`).
-
-**Why:** `lat.md/scoring.md` names `getBuyerStanding` as the single standing accessor consumed by the
-auction outlet; the ring bypasses it and writes nothing back. Its winners are synthetic
-`buyer-a/b/c` ids, so no counterparty improves or worsens.
-
-**Evidence (probe):** seed 1 auction: reputation map identical, `marketSalePaths` `null` before/after,
-notice delta 0, while cash/NAV moved.
-
-**Fix:** price the spread through `getBuyerStanding` and record the sale against the resolved
-`livestock_buyer` key on every outcome.
-
----
-
-## F7 [Medium] Auction skips procedure-history pricing and welfare-violation recording
-
-**Where:** `registry-livestock-depth.ts:335-432`; compare
-`src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents` (`:145`) used by
-`registry-livestock.ts:2799` and the processor branch (`:757-759` `recordWelfareViolation`).
-
-**Why:** a herd with a calving complication is docked at `sell` and processor but not at the ring, and
-a poor-transport auction applies the payout multiplier but records no violation. That makes the ring a
-way to avoid welfare records while still paying the penalty.
-
-**Evidence:** source-verified (no `procedureSaleMultiplier`/`recordWelfareViolation` in the branch).
-
-**Fix:** apply the shared procedure multiplier to the base and record a violation when
-`transport.violation` is true.
-
----
-
-## F8 [Medium] A low-value hammer throws `RangeError` → `HARNESS_ERROR`
-
-**Where:** `livestock-processing.ts#cullSettlementCents` (`:629-634`) called by `#auctionSale`
-(`:748-755`); classified by `src/farmbench/tools/tool-codes.ts#classifyToolError`.
-
-**Why:** when `gross − fee − shrink` is negative the helper throws, and the dispatcher classifies a
-`RangeError` as a harness fault, failing the attempt for a legitimate sales outcome. Any per-head
-hammer below ~158c (2% commission + 2.5% shrink + 150c yardage) triggers it, and
-`auctionBookValueCentsPerHead` has a 1c floor.
-
-**Evidence (probe):** `auctionSale({head:1,bids:[{bidderId:'buyer-a',priceCentsPerHead:100}],
-reserveCentsPerHead:0,commissionBps:200,yardageCentsPerHead:150,shrinkPct:2.5})` throws
-`cull settlement proceeds are unsafe`; `classifyToolError` → `{code:'HARNESS_ERROR', harness:true}`.
-
-**Fix:** in `auctionSale`, return `sold:false` with a domain reason (or clamp net at zero and report
-the shortfall) instead of letting the arithmetic throw.
-
----
-
-## F9 [Medium] Sealed bids and reserve are not observable
-
-**Where:** `livestock-processing.ts#AuctionResult` (`:659-675`); ladder discarded at
-`registry-livestock-depth.ts:415-432`.
-
-**Why:** only the winning bid is returned. An agent cannot see the competing sealed bids or the
-reserve, so it cannot reason about clearing price, spread, or whether it should have held the lot.
-
-**Evidence:** seed-1 probe data has `winningBidCentsPerHead` but no `bids` and no reserve.
-
-**Fix:** include the sorted ladder and applied reserve in the result (post-sale disclosure is safe).
-
----
-
-## F10 [Low] Reserve/shrink constants are private tool-layer locals, misdescribed as engine-owned
-
-**Where:** `registry-livestock-depth.ts:88-89` (`AUCTION_SHRINK_PCT`,
-`AUCTION_RESERVE_FRACTION`, neither exported); `lat.md/tool-plumbing.md` calls the reserve
-"engine-owned" and "0.85 of book value".
-
-**Why:** no quote/observation/lens can reuse the reserve, and the doc's "book value" is wrong (it is
-the catalog-derived bid centre; probe: book 800c/head, reserve ≈457c).
-
-**Evidence:** source-verified + seed-1 arithmetic.
-
-**Fix:** move both constants beside the other auction constants in
-`src/farmbench/engine/livestock-processing.ts`, export them, and correct the doc.
-
----
-
-## F11 [Low] Auction silently ignores `cullClass`/`monthsLate`/`weightKg`
-
-**Where:** `registry-livestock-depth.ts:396-402` lists only five ignored keys; `cullClass`,
-`monthsLate`, `weightKg` appear in `fallbackArgKeysFor('manage_livestock')` and are honoured by the
-sell path (`registry-livestock.ts:2759-2780`) but neither read nor echoed by the auction branch.
-
-**Why:** the ignored-argument policy says every declared argument is honoured, echoed or rejected;
-the auction neither reads nor echoes them, so an agent gets no signal that they were discarded.
-
-**Evidence:** source-verified (compare the sell path's `rejectedCullArgs`).
-
-**Fix:** add them to `auctionIgnoredArgs` (or honour `cullClass` as a discount-only input).
-
----
-
-## F12 [Low] The persona lens and scripted "auction" scenario do not exercise the auction action
-
-**Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`
-(`herdLens('43-live-animal-auction-farmer', 'herd value + health', ...)`, ~`:1405`);
-`src/farmbench/runner/scripted.ts#SALES_MECHANIC_SCENARIOS` (`livestock_cull_auction`, `:833`) which
-calls `cull_livestock`.
-
-**Why:** the only artifact tied to this persona prices herd value/health, and the scenario named after
-an auction sells through a different outlet. No automated path reaches `manage_livestock action=auction`
-over a season, which is how the unreachable reserve stayed hidden.
-
-**Evidence:** source-verified.
-
-**Fix:** add an auction-driven scripted scenario (reserve-met and pass-in) and a lens on the auction net
-plus pass-in loss.
-
----
-
-## Verified working
-
-- `manage_livestock action=auction` is registered, phase-gated (`M/A/E`), herd-gated, sale-gated and dispatched.
-- A sold lot posts a balanced ledger entry: cash proceeds, livestock book-value credit, `losses` or `livestock_sales` margin; cash is re-derived from the ledger.
-- Commission (`AUCTION_BASE_COMMISSION_BPS` 200), yardage (150c/head), shrink (2.5%) and the transport multiplier are applied once and reconcile: seed 1 gross 538 → net 353.
-- NAV moves exactly once per sale: −447 = 353 − 800 book.
-- Caller `bidSpreadFraction`, `reserveCentsPerHead`, `commissionBps`, `yardageCentsPerHead` and `shrinkPct` are echoed as ignored; `priceCentsPerHead` is filtered from the provider schema by `REJECTED_PRICE_ARG_KEYS`.
-- The shared livestock sale gate blocks standstill, quarantine, withdrawal, clinical sickness, deadstock and certificate gaps before any head or cash moves.
+# Findings and fixes
+
+Severity-ranked findings for the live-animal auction lens, derived from the current tree
+and from fixed-seed (`seed: '1'`) dispatcher probes on 2026-12-29.
+
+## Findings
+
+### F-01 — High — Reserve failure is unreachable and records no loss
+
+- **Where**: `src/farmbench/tools/livestock/registry-livestock-depth.ts:422-439`
+  (`manageLivestockDepth`, `action === 'auction'`), `src/farmbench/engine/livestock-processing.ts:718`
+  (`auctionSale`), `:1196` (`auctionBidsAtSpread`).
+- **Live-caller chain**: `manage_livestock` (livestock.ts:131) → `manageLivestock`
+  (registry-livestock.ts:422) → `manageLivestockDepth` → `auctionBidsForState` (416) →
+  `auctionSale` (425) → `if (!result.sold) return { state, code: 'AUCTION_UNSOLD' }` (437).
+- **Evidence**:
+  - Caller reserve is ignored (`ignoredArgs: ["reserveCentsPerHead", ...]`) — probe B, still
+    sold at 355¢ net.
+  - Engine reserve `round(base × 0.85)` is always below the ladder `[0.932, 1.068] × base`.
+  - The unsold branch returns the input `state` unchanged: no ledger, no notice, no marker;
+    `AUCTION_UNSOLD` is classified `rejected` by `toolStatusForCode`.
+  - Contrast: machinery auction posts a one-time failed-sale fee + `MACHINE_AUCTION_UNSOLD`
+    notice (`src/farmbench/tools/registry/machinery-auction.ts:365-440`).
+- **Fix**:
+  - In the `if (!result.sold)` branch, post a once-keyed unsold fee (`losses` debit / `cash`
+    credit, mirroring `failedSaleFeeCents`), append an `AUCTION_UNSOLD` notice with
+    `enablingTool: 'manage_livestock'` + `enablingArgs: { action: 'auction' }`, and stamp
+    the herd's last-auction outcome.
+  - Make a miss reachable: publish a wider reserve band (or an engine-bounded
+    `reserveBasis: 'book' | 'premium'` argument) instead of a fixed `0.85 × base` under a
+    ladder that never drops below `0.932 × base`.
+  - Add a regression test that a below-reserve lot debits `losses` exactly once and leaves
+    `herd.head` unchanged.
+
+### F-02 — High — The auction action is not exposed to the agent
+
+- **Where**: `src/farmbench/tools/livestock/livestock.ts:136` (`manage_livestock`
+  description), `src/farmbench/tools/livestock/registry-livestock.ts:3660`
+  (`MANAGE_LIVESTOCK_ACTIONS`), `src/farmbench/engine/profit-opportunities.ts:140-170`,
+  `:388-399`, `src/farmbench/tools/registry/market-rhythm.ts:335-355`.
+- **Evidence** (seed-1 probe):
+  - `description` contains "auction": **false**; `action` schema is a free string, no enum.
+  - `buildObservation` contains "auction": **false**.
+  - `get_profit_levers` contains "auction": **false**.
+  - The weight advice `outlets` list has `send_to_processing`, `cull_livestock`,
+    `manage_livestock action:'sell'` — no auction.
+  - `MANAGE_LIVESTOCK_ACTIONS` has no `auction` and is unconsumed in `src/`.
+- **Fix**: add `auction` (and `processor_delivery`, `processor_queue`, `pen_cleaning`) to the
+  description and the enum; publish the enum from the tool definition; add an auction
+  outlet to weight advice and a profit lever.
+
+### F-03 — High — `get_auction_quote` is a second price authority and misdirects the agent
+
+- **Where**: `src/farmbench/tools/registry/quotes.ts:568-650` (`get_auction_quote`).
+- **Evidence** (seed 1, layer herd H-001): quote returns `referenceCentsPerHead: 120` and
+  `enablingTool: 'cull_livestock'`; the same herd sold through `action: 'auction'` at
+  `538¢/head` (4.5× higher) because the quote prices off `defaultCullPriceCentsPerHead`
+  while the sale prices off `auctionBookValueCentsPerHead` + welfare multiplier.
+- **Fix**: compute the livestock quote from the same `auctionBookValueCentsPerHead` /
+  `auctionBidsForState` authority (move the helper into `engine/livestock-processing.ts`),
+  return the reserve, and set `enablingTool: 'manage_livestock'` with
+  `enablingArgs: { action: 'auction' }`.
+
+### F-04 — Medium — Provider schema advertises ignored reserve/price arguments
+
+- **Where**: `src/farmbench/tools/registry.ts:449#fallbackInputSchema` +
+  `src/farmbench/tools/input-schema-fallbacks.ts:1594#fallbackArgKeysFor`.
+- **Evidence** (seed-1 probe): `manage_livestock` schema contains `reserveCentsPerHead`
+  (and friends) while the handler lists them as `ignoredArgs`.
+- **Fix**: filter the auction ignore-list arguments from the fallback schema (or move them
+  to `IGNORED_*` lists removed by `fallbackArgKeysFor`), and document in the description
+  that the ring sets fees and reserve.
+
+### F-05 — Medium — Reserve and shrink constants are private and split from the engine
+
+- **Where**: `src/farmbench/tools/livestock/registry-livestock-depth.ts:89-90`
+  (`AUCTION_SHRINK_PCT`, `AUCTION_RESERVE_FRACTION`, not exported) vs
+  `src/farmbench/engine/livestock-processing.ts:91-94` (exported).
+- **Evidence**: `lat.md/tool-plumbing.md` references
+  `[[src/farmbench/tools/livestock/registry-livestock-depth.ts#AUCTION_RESERVE_FRACTION]]`,
+  a private symbol.
+- **Fix**: export both from the module or move them into `engine/livestock-processing.ts`
+  alongside `AUCTION_BASE_COMMISSION_BPS` / `AUCTION_YARDAGE_CENTS_PER_HEAD`, and update
+  the `lat.md` anchor.
+
+### F-06 — Medium — Auction never writes buyer standing
+
+- **Where**: `src/farmbench/engine/livestock-processing.ts:506` (`auctionSpreadFractionForState`
+  reads `counterpartyStanding['livestock_buyer']`), versus the `sell` path
+  (`src/farmbench/tools/livestock/registry-livestock.ts:3036-3046`).
+- **Evidence** (seed-1 probe): `standings` is `null` before and after the auction; the
+  spread is a constant `0.136` on a fresh run.
+- **Fix**: on settlement, call `recordSaleReputation(state, 'livestock_buyer', revenueCents)`
+  or a dedicated auction-standing writer so the spread reacts to the agent's auction
+  history.
+
+### F-07 — Low — A full-herd sale drops its movement record and all notices
+
+- **Where**: `src/farmbench/tools/livestock/registry-livestock-depth.ts:449-461`.
+- **Evidence** (seed-1 probe, `headCount: 60`): `state.livestock.length === 0`,
+  `movements: null`, `notices` has no auction entry; only the ledger memo remains.
+- **Fix**: append the auction movement before splicing a fully-sold herd and write a
+  persisted `AUCTION_SOLD` notice for every settlement.
+
+### F-08 — Low — 365-day year probe is too slow to run through the facade
+
+- **Where**: `src/farmbench/engine/facade.ts:300#endPhase` (~1.9 s per phase on seed 1;
+  1,460 phases ≈ 46 min).
+- **Evidence**: the year tick was stopped at the run timeout; no year-end value was
+  captured.
+- **Fix**: add a lightweight season probe path for audits (e.g. skip the spatial grid or
+  expose a `--fast-year` harness flag), or record the per-tick cost budget in the audit
+  harness; no source change is strictly required for the auction lens itself.
+
+## Verified-good checks (reference)
+
+| Check | Result | Evidence |
+|---|---|---|
+| `auctionSale` ≥ 1 live caller | yes — `registry-livestock-depth.ts:425` | source |
+| Sealed bids are engine-derived and seeded | yes — `auctionBidsForState` | source + probe |
+| Caller price/commission/shrink/reserve ignored | yes — `ignoredArgs` | probe |
+| Commission (`200 bps`) reduces cash | yes — 11¢ on 538¢ | probe |
+| Shrink (`2.5 %`) reduces cash | yes — 13¢ on 538¢ | probe |
+| Yardage (`150¢/head`) reduces cash | yes — 150¢ | probe |
+| Ledger is balanced | yes — cash 353 + losses 447 = livestock 800 | probe |
+| `AUCTION_BASE_COMMISSION_BPS` consumed | yes | source + probe |
+| `AUCTION_RESERVE_FRACTION` consumed | yes (but never missed) | source + probe |

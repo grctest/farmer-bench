@@ -1,42 +1,38 @@
 # Stage 12 — Unsellable and failed output
 
-**Result: fully functional.** Evidence class: source-verified (static).
+## Scope
 
-## Gate assessment
-
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | pass | Refusal codes, disposal and enabling tools returned by sale outlets and observations. |
-| Reachable | pass | A wet/sample/split/FM lot reaches the refusal branch without special state. |
-| Executed | pass | `cropQualityRefusal` → `settledLotPriceCents` → `refusedSaleDisposal`. |
-| Effective | pass | Refused lot pays zero; re-drying/recondition/re-grade paths exist. |
-| Observable/recoverable | pass | Specific codes, persisted `refusalReason`, disposal path, no silent cash. |
-| Settled/durable | pass | No cash mint; lot retained/regraded; invariants hold. |
-| Repeatable/economical | pass (source) | Recovery paths reusable; guard paths fail safely. |
-
-## Complete trace
-
-| Attribute | Current reality | Exact source symbol | Class |
-|---|---|---|---|
-| Public tool/action + schema | `sell_spot`, forward/limit/feed/donation/insurance/collateral outlets, dryer/bin tools | `tools/registry/markets-tool-sell-spot.ts`, `market-channels.ts`, `logistics.ts`, `storage.ts` | source-verified |
-| Registration/availability | inventory + market/domain predicates | `tools/registry.ts:1054–1088` | source-verified |
-| Handler | `cropQualityRefusal` for dry_bean; `settledLotPriceCents` refusal branch; `refusedSaleDisposal` | `crop-quality.ts:2309–2364`; `market-sale-paths.ts:476,526,576–604,242` | source-verified |
-| Engine mutation | zero-price refusal, disposal cost posted, `refusalReason` persisted on lot | `market-sale-paths.ts#withPersistedRefusalReason:100`, `#refusedSaleDisposal:242` | source-verified |
-| Scheduler/Night caller | Night regrade can clear/refresh quality state | `market-system.ts:248`; `crop-quality.ts#grainGradeAfterStorageDays:2838` | source-verified |
-| Persisted state/invariants | lot refusal stamp and quality persist; double-sale guarded by income stamp | `invariants.ts:127`; `market-sale-paths.ts#strawIncomeAlreadyPosted:253` | source-verified |
-| Observation/alert | `CROP_QUALITY_REFUSED`, `no_contract`, `UNSELLABLE_CROP`, enabling tools (`sign_forward_contract`, dryer) | `market-sale-paths.ts:108–163,242–247`; `observability.ts:1974–1978` | source-verified |
-| Ledger/NAV settlement | refused lot pays 0; only the disposal cost is posted; NAV keeps residual lot value | `market-sale-paths.ts:593–604`; `scoring.ts:771–773` | source-verified |
-| Exact symbols | `cropQualityRefusal`, `mycotoxinRiskIndex`, `grainGradeAfterStorageDays`, `contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR`, `assertStateInvariants`, `refusedSaleDisposal` | `crop-quality.ts:2309,1330(drying),2838`; `timing-curves.ts:1102,1111`; `invariants.ts:127`; `market-sale-paths.ts:242` | source-verified |
+Verify the fallback when a dry-bean lot fails the 22 % severe gate, draws a sample grade
+on mycotoxin suspicion, or is rejected at an outlet: zero-payable disposal, 0.8× contract
+fallback, and no double sale or cash mint.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Status |
-|---|---|---|---|
-| Severe-moisture (>22%), sample on mycotoxin suspicion, splits/FM dock/refusal | `crop-quality.ts#cropQualityRefusal:2339–2363`, `#DRY_BEAN_SEVERE_MOISTURE_PCT:2244`, `#DRY_BEAN_REFUSAL_SPLITS_PCT/FM_PCT:2281–2282`; `drying.ts#mycotoxinRiskIndex:1330` | source-verified | pass |
-| Spot sale at grade haircut; 0.8 fallback with no signed buyer | `market-sale-paths.ts#qualityAdjustedPriceCents:397`; `timing-curves.ts#CONTRACT_FALLBACK_FACTOR:1111`, `#CONTRACT_DISCOUNTED_CROPS.dry_bean:1062` | source-verified | pass |
-| Re-drying / reconditioning path exists | `tools/registry/storage.ts#planDryerBatch:1257`, `#estimateDrying:2209`; `drying.ts#safeStorageMoisture:409` | source-verified | pass |
-| Feed / salvage / donation / disposal fallback with hard stop | `market-sale-paths.ts#refusedSaleDisposal:242` (shared zero-value disposal across outlets) | source-verified | pass |
-| `assertStateInvariants` prevents rejected lot becoming cash or double sale | `invariants.ts:127`; `tick.ts:117`; `market-sale-paths.ts#strawIncomeOnceKey:249`, `#withPersistedRefusalReason:100` | source-verified | pass |
+| Claim | Evidence | Source anchor |
+|---|---|---|
+| Severe-moisture / split / FM refusal for dry bean | source-verified | `crop-quality.ts#cropQualityRefusal` (`DRY_BEAN_SEVERE_MOISTURE_PCT` 22, `DRY_BEAN_REFUSAL_SPLITS_PCT` 10, `DRY_BEAN_REFUSAL_FM_PCT` 6) |
+| Refusal → zero payable + disposal cost | source-verified | `market-sale-paths.ts#refusedSaleDisposal`; `food-safety.ts#refusedLotDisposal`, `#disposeRefusedLot` |
+| Sample-grade suspicion via mycotoxin | source-verified | `drying.ts#mycotoxinRiskIndex`, `#SAMPLE_GRADE_MYCOTOXIN_THRESHOLD`; `registry/markets-tool-sell-spot.ts#settlementGradeCapForLot` |
+| Contract fallback 0.8× without a signed buyer | source-verified | `timing-curves.ts#CONTRACT_SALE_STRICT_CROPS` (not dry bean), `#CONTRACT_FALLBACK_AUTHORISED_CROPS` includes dry bean |
+| A refused lot cannot be sold twice | source-verified | `food-safety.ts#disposeRefusedLot` removes the lot; ledger keyed by lot id; `lotSettlementGuard` |
+| Invariants catch corrupting states | source-verified | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; called in `tick.ts:122`, `dispatcher.ts:1660` |
+| Sample grade accepted at grain outlets | source-verified | `settledLotPriceCents` (`resolvedGrade` → `sample`); `GRADE_DISCOUNTS.sample` 0.15 |
+| Grain storage grade aging for refused/sample lots | **source-verified gap** | `market-system.ts#ageStoredGrainGradesNight` only ages `bu` lots (F-01) |
 
-## Findings / resolved
-No open findings.
+## Trace
+
+- **Exposed / Reachable** — `sell_spot`, `sell_direct`, `settle_elevator`, `feed`
+  (`sell_bulk_lot`/disposal tools).
+- **Executed** — a refused lot returns zero payable with a disposal cost; a sample lot
+  prices at the 0.15 haircut; an unsigned lot falls back to 0.8× (not refused).
+- **Effective** — a rejected lot cannot become cash because the sale handler returns
+  before ledger posting; `disposeRefusedLot` removes the lot once (id-keyed).
+- **Observable** — refusal payload carries `reason`, `grade`, `payableCents: 0` and
+  `disposal`.
+- **Settled and durable** — documented; `assertStateInvariants` runs after each dispatch.
+
+## Verdict
+
+**Partially functional** (source-verified): refusal and disposal are sound, but the
+storage aging path for these lots is bypassed by F-01, and the split/FM refusal inputs
+have no producer (F-03). No runtime probe.

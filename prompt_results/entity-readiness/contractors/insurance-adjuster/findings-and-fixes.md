@@ -1,71 +1,152 @@
-# Findings and fixes — `insurance_adjuster`
+# Findings and fixes
 
-All findings are source-verified against the current tree. Severity ranking: Critical (core-loop blocker, state corruption, harness crash, money mint) · High (advertised capability dead, materially misleading, economically exploitable, major compliance gap) · Medium (partial mechanic, hidden state, material agent friction) · Low (localized schema/document/helper drift).
+Re-derived from current source on 2026-12-28 for the `insurance_adjuster` relationship. All evidence in this file is `source-verified` unless a finding explicitly notes a **handler-level** sanity check (not a dispatcher or provider run). No source file was modified.
 
-| ID | Severity | Title |
-|---|---|---|
-| INS-A1 | High | Crop indemnity averages actual yield over all planted acres of the crop, insured or not |
-| INS-A2 | High | Appeal outcomes are unreachable: authoritative denial is written only on the terminal day-365 Night tick |
-| INS-A3 | Medium | The 7-day adjuster hold is observable but never binds a payable crop indemnity inside the horizon |
-| INS-A4 | Low | Late-notice code is labelled two ways (`CLAIM_LATE` registered but never emitted) |
-| INS-A5 | Low | `INSURANCE_ADJUSTER_SERVICE.expectedTools` omits the non-crop claim tools and is not registry-checked |
-| INS-A6 | Low | No observation deadline publishes the 72-hour crop-loss notice window before filing |
-| INS-A7 | Low | Prevented-planting event window uses an inclusive expiry, unlike the engine's exclusive `isEventActive` |
+Severity scale: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
 
 ---
 
-## INS-A1 — Crop indemnity averages actual yield over all planted acres, insured or not (High)
+## Critical
 
-- **Evidence (source-verified).** `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy` (lines 371–404) sums `harvestLog` entries and `field.cropStand` acres for `entry.cropId === policy.cropId ?? 'corn'` across the **whole farm**, with no restriction to `policy.fields` or `policy.insuredAcres`. It computes `actualBuPerAcre = harvestedBu / plantedAcres` and multiplies the shortfall by `policy.insuredAcres`. A high-yield uninsured acre suppresses an insured indemnity; a low- or zero-yield uninsured acre inflates it. `insuranceSettlementNight` independently repeats the same unrestricted acre sum for the fraud check (lines 203–217). This matches the prompt's recorded caveat.
-- **Fix.** Add an optional `fieldId` to `src/farmbench/engine/state/sensing-state.ts#HarvestLogEntry` and stamp it at harvest completion; in `indemnityCentsFromPolicy`, restrict both the harvest-log sum and the stand sum to `field.id ∈ policy.fields`, cap the denominator at `min(policy.insuredAcres, coveredPlantedAcres)`, and multiply the shortfall by that same covered-acre count instead of raw `policy.insuredAcres`. Apply the identical covered-acre scope in `insuranceSettlementNight`'s fraud/acre audit so the two cannot disagree. Until the state field exists, an interim fix is to derive covered acres from `policy.fields` and use the policy's own `fields`/`insuredAcres` as the denominator rather than the farm-wide sum; document the interim approximation in `lat.md/information-programs.md#Insurance`.
-- **Positive regression.** Insured field yields 40 bu/acre against a 150 bu/acre guarantee; an uninsured field of the same crop yields 200. Indemnity equals `max(0, 150−40) × price × insuredAcres`.
-- **Negative regression.** The high-yield uninsured field cannot reduce the insured indemnity; a zero-yield uninsured field cannot increase it. A policy whose insured acres exceed planted covered acres still triggers the fraud path, not a payout.
+### C-1 — A renewed policy's second-year claim violates `assertInsuranceState`
 
-## INS-A2 — Appeal outcomes are unreachable: denial only at terminal settlement (High)
-
-- **Evidence (source-verified).** `insuranceAppealDecision` implements all four outcomes (`not_denied`, `late`, `insufficient_evidence`, `accepted`, `src/farmbench/engine/insurance-engine.ts#insuranceAppealDecision` lines 803–853), but `appeal_insurance_denial` can only act on a denial found by `findInsuranceClaimDenial` (lines 940–988). The only writers of `INSURANCE_CLAIM_DENIED`, `INSURANCE_CLAIM_BLOCKED` and `INSURANCE_COVERAGE_VOID` are `insuranceSettlementNight` (`src/farmbench/engine/finance/insurance-night.ts#claimDenialNotice` lines 35–59 and the settlement branches at 330–358/365–388/402–416), which returns unless `clock.day === 365`. With `runTick`'s `completedClock`, that is the last Night tick of the 365-day horizon; the appeal tool is phase `M/A/E`, and `findInsuranceClaimDenial` filters on the current `yearIndex`, so a prior-year denial is also invisible. Consequence: no `accepted`, `late` or `insufficient_evidence` appeal can be exercised in a run, and `not_denied` is unreachable too because a persisted denial always carries `deniedCents > 0`. This is the prompt's recorded caveat.
-- **Fix.** Make a denial observable during interactive phases: (1) in `src/farmbench/engine/finance/insurance-night.ts`, emit `claimDenialNotice(...)` from a per-Night sweep as soon as `cropClaimReadiness` is deterministically false for a reported claim (late notice, missing documents, coverage void), using `clock.day` of that Night rather than only day 365; (2) in `src/farmbench/engine/insurance-engine.ts#findInsuranceClaimDenial`, resolve the denial's own `yearIndex` for the appeal window and let the appeal tool's `yearIndex` come from the denial (not only the current clock year); (3) keep the 60-day check relative to `lossDay` via `insuranceAppealDecision` and post the accepted amount through the existing `cash`/`other_income` ledger path. If product intent is to keep denials year-end only, then remove the `appeal_insurance_denial` registration and the `NOTICE_TOOL_BY_CODE` hint instead of advertising an unreachable remedy.
-- **Positive regression.** A claim reported on day 100 for a day-90 loss is denied by a Night sweep on day 101; an appeal on day 120 with filed documents returns `accepted` and posts the denied indemnity once.
-- **Negative regression.** Appeal on day 160 (past `lossDay + 60`) returns `late` with zero payment; missing claim documents returns `insufficient_evidence`; no recorded denial returns `APPEAL_DENIED` with `reason: 'no_denied'`; a second appeal on the same claim returns `already_appealed`.
-
-## INS-A3 — The 7-day adjuster hold is observable but never binds a payable crop indemnity (Medium)
-
-- **Evidence (source-verified).** `reportCropLossNotice` persists `adjusterHoldUntilDay = reportedDay + 7` (`insurance-engine.ts` line 1110) and `get_insurance_status` publishes `holdActive`/`holdCleared` (`observe.ts` lines 1200–1209). `cropClaimReadiness` gates on it (lines 1152–1157), but its only settlement consumer is `insuranceSettlementNight`, which runs on day 365. A timely claim has `lossDay ≤ 344` and `reportedDay ≤ 347`, so the hold clears by day 354 — always before settlement. No mid-season crop payment exists, so the hold never delays a payout or offers the agent a next enabling tool beyond status.
-- **Fix.** Give the hold a live consequence: add a Night sweep that calls `cropClaimReadiness` for reported claims on each day and settles a cleared crop claim at `day >= adjusterHoldUntilDay` (guarded by a once-per-policy/year key alongside `settledYear`), so the 7-day wait actually gates when cash arrives. If year-end-only settlement is a deliberate product decision, leave the arithmetic but rename the status fields to `projectedHold` and add an explicit `settlementDay: 365` disclosure so the agent is not led to expect an early payment.
-- **Positive regression.** A loss reported on day 90 stays `holdActive` through day 96, `holdCleared` on day 97, and indemnity posts on day 97 (or the documented day-365 date) exactly once.
-- **Negative regression.** An appeal or re-file cannot bypass the hold to pay early; a claim reported on day 360 (hold day 367) cannot pay before the year boundary; no second payment occurs on a repeated Night.
-
-## INS-A4 — Late-notice code labelled two ways (Low)
-
-- **Evidence (source-verified).** `src/farmbench/tools/tool-codes.ts` registers `CLAIM_LATE` (lines 174, 734) and `INSURANCE_CLAIM_LATE` (260, 782); `lat.md/information-programs.md#Insurance` documents both as claim-timing codes. The only emitter is `insurance.ts#report_crop_loss`, which writes `INSURANCE_CLAIM_LATE` as both the notice and result code (lines 656, 665). `CLAIM_LATE` has no emitter in `src/farmbench`.
-- **Fix.** Emit the documented `CLAIM_LATE` result code from `report_crop_loss` and keep `INSURANCE_CLAIM_LATE` as a legacy alias in `LEGACY_TOOL_CODE_ALIASES` + `canonicalToolCode` (preserving wire stability), or remove the dead `CLAIM_LATE` registration and correct `lat.md/information-programs.md#Insurance` to name `INSURANCE_CLAIM_LATE` as canonical. Do both consistently in `tool-codes.ts` and the handler.
-- **Positive regression.** A loss reported 5 days after the loss day returns `CLAIM_LATE` (or the documented canonical alias) with `noticeMet:false` and a `timelinessReason` of `late_72_hour_notice`.
-- **Negative regression.** A loss reported the same day returns `OK` with notice code `INSURANCE_CLAIM_FILED`; every emitted code resolves through `isKnownToolCode` and `requireToolResultCode` without a `HARNESS_ERROR`.
-
-## INS-A5 — `expectedTools` omits non-crop tools and is not registry-checked (Low)
-
-- **Evidence (source-verified).** `insurance-engine.ts#INSURANCE_ADJUSTER_SERVICE` (lines 71–94) lists five `expectedTools`; the same `insuranceToolEntries` group also registers `get_non_crop_insurance`, `enroll_non_crop_policy`, `renew_non_crop_policy` and `claim_non_crop_loss`. The comment says expectedTools "must stay registered in the insurance tool group", but no code asserts that at load time.
-- **Fix.** Add the four non-crop names to `INSURANCE_ADJUSTER_SERVICE.expectedTools` and assert in `src/farmbench/tools/registry.ts` (near `assertRegisteredToolsInstalled`) that every expected tool resolves exactly once in `providerVisibleTools()` with the insurance domain; include the check in `findings-and-fixes`-adjacent verification only via a non-test source assertion so it fires at module load.
-- **Positive regression.** The descriptor enumerates all nine insurance tools and the load-time assertion passes.
-- **Negative regression.** Removing or duplicating any insurance tool registration throws with a named tool id before a session starts.
-
-## INS-A6 — No observation deadline publishes the 72-hour notice window (Low)
-
-- **Evidence (source-verified).** `observe-alerts.ts` insurance deadline block (lines 705–758) publishes sales-closing (74), acreage-report (196), premium-due (227) and Dec-10 cutoff (344), but no deadline keyed to a qualifying loss day with due day `lossDay + 3`. `get_insurance_status` shows `claimLossDay` only after a claim has been filed. The agent must infer the 72-hour window from event/incident notices and tool descriptions.
-- **Fix.** In `src/farmbench/engine/observe-alerts.ts`, publish a bounded `insurance:<policyId>:claim_notice` deadline for each active catalog event or incident that qualifies the policy's crop, with `dueDay = lossDay + CROP_CLAIM_NOTICE_DAYS`, `kind: 'insurance_claim_notice'`, and `enablingTool: 'report_crop_loss'`; cap the rows per policy to avoid notice floods.
-- **Positive regression.** After a qualifying loss on day 90, the observation deadline shows day 93 with `enablingTool: report_crop_loss` before any claim is filed.
-- **Negative regression.** A non-qualifying event or a crop without an active policy emits no claim-notice deadline; filing after the published day returns `INSURANCE_CLAIM_LATE`.
-
-## INS-A7 — Prevented-planting event window uses an inclusive expiry (Low)
-
-- **Evidence (source-verified).** `src/farmbench/tools/registry/insurance.ts#claim_prevented_planting` accepts an event when `state.clock.ticks <= candidate.expiresAtTick` (lines 710–717), while `src/farmbench/engine/events.ts#isEventActive` gates effects with `tick < event.expiresAtTick` (lines 457–467). On the exact expiry tick the engine treats the event as inactive but the claim gate still accepts it.
-- **Fix.** Replace the hand-built predicate with `isEventActive(state.events, eventId, state.clock.ticks)` and keep the `PREVENTED_PLANTING_EVENT_IDS`, year and coverage checks as separate clauses; import the helper from `engine/events.ts`.
-- **Positive regression.** A claim filed during the event window is accepted when the event is active.
-- **Negative regression.** A claim filed on `expiresAtTick` returns `UNLINKED_EVENT`, matching `isEventActive` and the event alert boundary.
+- **Evidence class:** source-verified, corroborated by a direct handler-level call sequence (`enroll_insurance → report_crop_loss → insuranceSettlementNight → year+1 → enroll_insurance action=renew → report_crop_loss`); no dispatcher probe.
+- **Where:** `src/farmbench/engine/insurance-engine.ts#reportCropLossNotice` (returns `{...policy, claimYearIndex: yearIndex, ...}` without clearing `settledYear`/`settledCents`); `src/farmbench/engine/state/invariants-insurance.ts#assertInsuranceState` (`(policy.settledCents ?? 0) > 0` requires `claimYearIndex === settledYear`).
+- **Reality:** after a year-0 settlement with `settledCents > 0`, the year-1 `enroll_insurance action=renew` leaves `settledYear: 0`, `settledCents: > 0` in place. A year-1 `report_crop_loss` writes `claimYearIndex: 1`, so `claimYearIndex !== settledYear`. The dispatcher then calls `assertStateInvariants` (`dispatcher.ts:1660`) and rejects the call with `VALIDATION_ERROR` / `INVARIANT_VIOLATION`; the claim is never recorded and the year-2 claim loop is dead on the documented renewal path.
+- **Fix:** clear the prior-year settlement markers when coverage renews or a new claim year is accepted. Options: in `enroll_insurance action=renew` set `settledYear: undefined, settledCents: undefined` (and clear the old claim clock), and/or at the top of `reportCropLossNotice` drop `settledYear`/`settledCents` when `claimYearIndex`/`settledYear` differ from `yearIndex`. Make the invariant state that a positive `settledCents` applies only to its own year (e.g. allow `claimYearIndex > settledYear` while a new claim is open, or require clearing on renewal). Add a test that renews and claims in year 1 after a paid year-0 settlement and asserts `assertStateInvariants` passes.
+- **Regression (positive):** after a paid year-0 settlement, renewing in year 1 and reporting a new loss succeeds, stores `claimYearIndex=1`, and passes `assertStateInvariants`.
+- **Regression (negative):** a year-0 paid claim still requires `claimNoticeMet && claimDocumentsComplete && claimYearIndex===settledYear`, so the existing "paid without a covered claim" invariant still catches forged state; a year-1 claim with no coverage (`coverageYearIndex=0`) is still refused with `PRECONDITION_FAILED`.
 
 ---
 
-## Resolved since prior audit
+## High
 
-- **Prior Low finding (standing neutrality undocumented) — resolved.** The prior report's INS-A1 asked to document the adjuster's standing neutrality in the status payload. Current `src/farmbench/tools/registry/observe.ts#get_insurance_status` description now states "The adjuster is standing-neutral by design", and `INSURANCE_ADJUSTER_SERVICE.standingNeutral = true` is published in the descriptor with no reputation/standing call anywhere in the insurance handlers or Night passes. This is a deliberate design decision, not an open finding.
-- **Prior "Pass" gate results were re-derived, not inherited.** Enrollment/renewal idempotence, the 72-hour notice, the persisted 7-day hold clock, the four `insuranceAppealDecision` outcomes and once-only indemnity settlement were all re-verified live in current source. Two *new* gaps were found that the prior report did not record: the all-planted-acre indemnity denominator (INS-A1) and the terminal-tick-only denial that makes the appeal unreachable (INS-A2), both matching the prompt's remaining caveats. The prior report's "runtime not re-probed" status is unchanged.
+### H-1 — The 60-day appeal path is unreachable after the year rolls
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` (denial notices written only in the day-365 Night pass); `src/farmbench/engine/clock.ts#advancePhase` (night of day 365 advances to `{yearIndex+1, day 1, phase:'morning'}`); `src/farmbench/engine/insurance-engine.ts#findInsuranceClaimDenial` (filters `denial.yearIndex === yearIndex`); `src/farmbench/tools/registry/insurance.ts#appeal_insurance_denial` (passes `state.clock.yearIndex`).
+- **Reality:** the only producers of `INSURANCE_CLAIM_DENIED`/`INSURANCE_CLAIM_BLOCKED` notices run in the last tick of the crop year. The finance system receives `completedClock` (day 365 night) and stamps the notices with `yearIndex: N`; the state clock in the same tick has already advanced to `yearIndex: N+1, day: 1`. Any tool call after that tick is in year N+1, so `findInsuranceClaimDenial(state, {policyId, yearIndex: N+1})` never matches the year-N notice and `appeal_insurance_denial` always returns `APPEAL_DENIED` with `no_denial`. The 60-day window (`INSURANCE_APPEAL_POLICY.windowDays = 60`) therefore has no live invocation path; the existing unit tests (e.g. `tests/unit/entity-readiness/contractors-insurance-adjuster.test.ts:471`) call `insuranceSettlementNight` directly with the pre-roll clock and hide the roll.
+- **Fix:** let `findInsuranceClaimDenial` and the appeal handler resolve the prior crop year's denial (e.g. search notices with `yearIndex <= state.clock.yearIndex`, or accept an explicit claim-year and derive it from `claimYearIndex`/notice id), and compute the appeal's absolute appeal day across the year boundary (`yearIndex*365 + day`). Optionally surface a `denialYearIndex` on the appeal response. The 60-day window is already absolute-day based.
+- **Regression (positive):** settle a blocked year-N claim, roll to year N+1 day 1, then `appeal_insurance_denial` finds the year-N denial and accepts it within the 60-day window; later returns `late`.
+- **Regression (negative):** an appeal after 60 absolute days is refused `late`; a policy with no denial still returns `reason: no_denial`.
+
+### H-2 — The 72-hour notice clock can be backdated (and defaults to today)
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/insurance.ts` `report_crop_loss` (lines ~644-660, ~690-720); `src/farmbench/engine/insurance-engine.ts#recordedCropLossDay` (only looks at `state.harvestLog`).
+- **Reality:** `callerLossDay = Math.round(numberArg(input,'lossDay',currentDay))` defaults to today, and `lossDay = noticedLossDay ?? recordedLossDay ?? callerLossDay`. The only day-bearing evidence consulted is the earliest harvest log entry. A stand failure or field-event loss with no harvest record (e.g. hail/frost kill) has no day-bearing crop record (`CropStand` has `plantingDay` and `deathCause`, not a death day), so the caller — deliberately or by omission — gets today as the loss day and the notice is always timely. A loss that happened months earlier can be reported as happening today. Field events in `state.events` do carry `startTick`/day; they are consulted by prevented planting but not by `report_crop_loss`.
+- **Fix:** default `lossDay` to the earliest eligible state-derived loss day and fail closed when none is supplied for a stand-loss/event loss: use the active field event's start day (clamped to coverage start), the earliest `harvestLog` day, and a persisted stand-failure day if one is added. For a loss without a harvest record, require the caller's loss day to lie within the event/stand-loss window (or reject with `VALIDATION_ERROR` naming `lossDay`).
+- **Regression (positive):** a loss event on day 100 reported on day 110 with a stale/omitted `lossDay` is treated as day 100 and returns `INSURANCE_CLAIM_LATE`; the same report on day 102 is `OK`/`INSURANCE_CLAIM_FILED`.
+- **Regression (negative):** a timely report on the event day remains `OK`; a report with no recorded event and no harvest record still requires an explicit loss day within the season rather than silently defaulting to today.
+
+### H-3 — Indemnity averages actual yield over all planted acres of the crop, not insured acres
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy` (`:376-405`).
+- **Reality:** `plantedAcres` sums every `harvestLog` entry of the crop in the year plus every current `state.fields` stand of that crop; `actualBuPerAcre = harvestedBu / plantedAcres`. The policy's `insuredAcres` and its `fields` list are used only as a multiplier; the measured yield is a farm-wide crop yield. An uninsured field's yield changes the indemnity on the insured acres, and insuring a fraction of the crop (allowed up to the farm ceiling) produces a loss measure that is not the insured unit's actual production.
+- **Fix:** derive the yield from the insured unit: restrict the harvested/planted sums to the policy's `fields` (or to the planted acres covered by the policy), and use `policy.insuredAcres` only as the loss multiplier. Keep the farm-wide fraud check (`insuredAcres > plantedAcres*1.05`) as a separate gate. If a farm-wide measure is intentional, document it as such and expose it on the policy readout.
+- **Regression (positive):** two fields, one insured (100 ac) and one uninsured (100 ac) with 200 bu/ac vs 0 bu/ac: the indemnity depends only on the insured field's harvest, not the farm-wide average.
+- **Regression (negative):** a single-field policy with the same harvest arithmetic behaves unchanged; the fraud check still fires when insured acres exceed planted acres by >5%.
+
+---
+
+## Medium
+
+### M-1 — `enroll_insurance` rejects the documented `action=cancel` / `action=renew` call
+
+- **Evidence class:** source-verified (`validateToolArgs` returned `VALIDATION_ERROR: must have required property 'crop'`).
+- **Where:** `src/farmbench/tools/registry.ts` `REQUIRED_TOOL_ARGS.enroll_insurance: [['crop']]` (`:597`); description in `src/farmbench/tools/registry/insurance.ts:222` ("Optional crop (default corn). Pass action=cancel with policyId...; action=renew...").
+- **Reality:** the generated schema for `enroll_insurance` has an unconditional `crop` requirement, so a provider call `{action:'cancel', policyId}` or `{action:'renew', policyId}` is rejected at the boundary before the handler's cancel/renew branches can run (the handler ignores `crop` on those branches).
+- **Fix:** make this action-scoped: move `crop` into a `CONDITIONAL_REQUIRED_TOOL_ARGS.enroll_insurance` rule for actions other than `cancel`/`renew`, or remove `crop` from `REQUIRED_TOOL_ARGS` and let the handler default it to `'corn'` (the handler already does). Add a schema test for both branches.
+- **Regression (positive):** `{action:'cancel', policyId}` and `{action:'renew', policyId}` validate and execute; `{action:'enroll'}` without a crop still defaults to corn or is rejected with a clear `crop` path.
+- **Regression (negative):** a cancel with an unknown policy still returns `UNKNOWN_POLICY`; a duplicate cancel returns `PRECONDITION_FAILED`.
+
+### M-2 — The `get_non_crop_insurance` read tool drops `policyId` and always returns `UNKNOWN_POLICY`
+
+- **Evidence class:** source-verified (`validateToolArgs` rejects `policyId`/`policy_id` as additional properties; exported schema has no `policyId`).
+- **Where:** `src/farmbench/tools/registry.ts#readToolArgKeys` for read tools; `src/farmbench/tools/registry/insurance.ts:1331` `get_non_crop_insurance`.
+- **Reality:** `get_non_crop_insurance` is classified as a read tool (`get_` prefix), and its description does not contain the word "policy", so `readToolArgKeys` filters `policyId`/`policy_id` out of both the exported and validation schemas. The handler reads `policyId` first and returns `UNKNOWN_POLICY` on an empty id, so the quote/read surface is unusable through the dispatcher. `get_insurance_status` lists policies, but cannot quote a single policy's payout.
+- **Fix:** add `policyId`/`policy_id` to the read-tool allowlist for the insurance read tools (or add an explicit `inputSchema` on `get_non_crop_insurance` with `policyId` required), or move the tool to the mutation/read of a domain allowlist. Update the description to mention "policy".
+- **Regression (positive):** `get_non_crop_insurance {policyId:'BIN-1'}` validates and returns the computed premium/payout quote; omitting policyId returns a clear validation error.
+- **Regression (negative):** an unknown policy id still returns `UNKNOWN_POLICY`.
+
+### M-3 — Prevented-planting settlement re-derivation truncates hyphenated policy ids
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/insurance-engine.ts#settleDuePreventedPlanting` (`const policyId = decodeURIComponent(dedupeKey.split('-')[0] ?? '')`, ~line 790); `preventedPlantingClaimKey` and the item id construction (`PP-${encodeURIComponent(policyId)}-${encodeURIComponent(eventId)}-...`).
+- **Reality:** the item id and dedupe key are joined with `-`, but `encodeURIComponent` does not escape `-`. For a policy id such as `POL-IA04`, `dedupeKey.split('-')[0]` is `POL`, so the `state.insurance.policies.find` misses and the settlement trusts the scheduled `amountCents` instead of recomputing `preventedPlantingCentsForCrop` from the persisted policy guarantee. (The filing-time amount is currently computed from the same policy, so it is not a mint path, but the re-derivation defence is dead for ordinary ids.)
+- **Fix:** encode the item id with a separator that cannot occur inside encoded components (e.g. `.` or `~`) or parse the policy id from the persisted `pp_claim:`/`policyAcresKey` marker rather than from the dedupe string; alternatively store the policy id on the scheduled item.
+- **Regression (positive):** a prevented-planting claim on `POL-IA04` after a policy guarantee change settles at the recomputed amount; the policy lookup resolves `POL-IA04`, not `POL`.
+- **Regression (negative):** a crafted scheduled item with a forged `amountCents` on a valid policy is overridden by the recomputed guarantee; a duplicate/paid claim is still dropped.
+
+### M-4 — `not_denied` and `insufficient_evidence` appeal outcomes are unreachable from real state
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/finance/insurance-night.ts` (denial only when `indemnity > 0`; returns early otherwise); `src/farmbench/tools/registry/insurance.ts` (claim requires `claimDocumentsFiledForCrop`); `src/farmbench/engine/insurance-engine.ts#insuranceAppealDecision`.
+- **Reality:** every real `INSURANCE_CLAIM_DENIED` notice carries `deniedCents = indemnity > 0`, so the `not_denied` branch (`!input.denied`) is never reached from state. The claim cannot be filed unless the acreage report and a `proof_of_loss:<crop>` document exist, so `evidenceComplete` (the same predicate) is always true, and `insufficient_evidence` is never reached either. Only the `accepted` and `late` branches are reachable — and, with H-1, only in tests.
+- **Fix:** either treat a recorded zero-denial/voided claim as `not_denied` deliberately (add a path that records a zero indemnity denial), or gate the appeal on a state-derived evidence artifact that can become incomplete at appeal time (e.g. a document with an expiry or a separate appeal-evidence record), and document the reachable set. Alternatively narrow the published outcomes to the two reachable ones.
+- **Regression (positive):** a claim with missing/at-appeal-invalid evidence returns `insufficient_evidence` without paying; a zero-denial record returns `not_denied`.
+- **Regression (negative):** a documented in-window denial with complete evidence still pays.
+
+### M-5 — No claim-window observation or alert (72-hour notice and hold invisible in Observation)
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/observe.ts#buildObservation` / `observe-alerts.ts` (only static RMA dates and the Dec-10 cutoff); `src/farmbench/tools/registry/observe.ts#get_insurance_status` (claim fields + `holdActive`/`holdCleared` exist here).
+- **Reality:** an active claim's loss day, 72-hour deadline and hold resolution are not part of `Observation.deadlines` or any alert; the agent must remember to call `get_insurance_status`. There is no observational prompt that a loss occurred or that a notice window is closing. The static Dec-10 cutoff is the only insurance claim deadline in the deadline wall.
+- **Fix:** add a per-policy `insurance_claim_notice` deadline to `namedDeadlines` (`dueDay = claimLossDay + 3`, enabling `report_crop_loss`) and a `claim_hold` deadline (`adjusterHoldUntilDay`), plus an alert when a recorded field event/harvest with no claim or a claim with an unresolved hold exists.
+- **Regression (positive):** after a loss is detected, the next observation includes the notice deadline; after filing, it includes the hold-clear day; a cleared claim stops surfacing the alert.
+- **Regression (negative):** with no claim and no event, no claim deadline is fabricated.
+
+---
+
+## Low
+
+### L-1 — The late-notice code is named two ways and an existing test expects the old name
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/insurance.ts:806-816` (emits `INSURANCE_CLAIM_LATE`); `src/farmbench/tools/tool-codes.ts:177-178, 266-270` (both `CLAIM_LATE` and `INSURANCE_CLAIM_LATE` registered); `lat.md/information-programs.md:47` (lists both); `tests/unit/entity-readiness/contractors-insurance-adjuster.test.ts` (expects `CLAIM_LATE`).
+- **Reality:** the prompt and the older test use `CLAIM_LATE`; the current implementation emits `INSURANCE_CLAIM_LATE`. Both are registered so nothing crashes, but the doc/test drift is a maintenance trap.
+- **Fix:** pick one canonical code, map the other as a legacy alias, and update the test/doc copy.
+- **Regression (positive):** a late report returns exactly one canonical code on the result and the notice.
+- **Regression (negative):** the legacy code remains accepted as an alias without being emitted.
+
+### L-2 — `event` is advertised in the exported `claim_prevented_planting` schema but rejected at validation
+
+- **Evidence class:** source-verified (`validateToolArgs({'policyId','event','acres'})` → additionalProperties).
+- **Where:** `exportToolSchemas` emits `event` in `claim_prevented_planting.inputSchema.properties`, but `ALL_TOOL_ARG_KEYS` (from `input-schema-fallbacks.json`) lacks `event`; the handler reads `stringArgAny(input,'eventId','event')`.
+- **Fix:** add `event` to the validation key set or remove it from the exported schema; keep `eventId` as the single provider spelling.
+- **Regression (positive):** `eventId` validates and works; `event` either works or is rejected consistently in both schemas.
+- **Regression (negative):** an unknown event id still returns `UNLINKED_EVENT`.
+
+### L-3 — `lat.md/finance-night.md` misdescribes the premium subsidy once more
+
+- **Evidence class:** source-verified.
+- **Where:** `lat.md/finance-night.md` ("the ledger carries just the farmer-paid share — gross premium scaled by `(1 - subsidyPct)`") vs `src/farmbench/engine/finance/insurance-night.ts#insuranceBillingNight` (bills `policy.premiumCents`, which is already the producer premium from `rmaProducerPremiumCentsPerAcre`; the subsidy share is disclosed only).
+- **Fix:** correct the doc to say the stored premium is already the producer share and no second subsidy factor is applied (the F16-13 comment in the source).
+- **Regression (positive):** the documentation and the `premiumCents` field agree.
+- **Regression (negative):** no code change; the premium arithmetic stays as the calibrated table.
+
+### L-4 — Deadline values are published as run days, not the Jan-based numbers in the prompt
+
+- **Evidence class:** source-verified.
+- **Where:** `RMA_DEADLINES` (`calibrated-finance.ts:214`: 74/196/227/344) → `RMA_INSURANCE_DEADLINES` (`insurance-engine.ts:53`: 15/137/168/285); `get_insurance_status` returns the converted values only.
+- **Fix:** return both the Jan basis and the run-day value in `get_insurance_status`/deadline observations, or document the conversion in the tool description.
+- **Regression (positive):** an agent sees both the published RMA day-of-year and the crop-year run day.
+- **Regression (negative):** the comparison to `state.clock.day` remains the run-day value.
+
+### L-5 — The recovery-cap block writes no denial record and its notice id has no policy id
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/finance/insurance-night.ts:440-455` (`NOTICE-INS-RECOVERY-CAP-${clock.yearIndex}`), `src/farmbench/engine/insurance-engine.ts#findInsuranceClaimDenial` fallback (`notice.id.includes(input.policyId)`).
+- **Fix:** include the policy id in the notice id and/or write an `INSURANCE_CLAIM_DENIED` record with the denied amount so an appeal can resolve it.
+- **Regression (positive):** a recovery-cap-blocked claim is discoverable by `findInsuranceClaimDenial`.
+- **Regression (negative):** a normal blocked claim is unchanged.
+
+### L-6 — `INSURANCE_ADJUSTER_SERVICE.expectedTools` omits the four non-crop tools
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/insurance-engine.ts:85-91`.
+- **Reality:** the service descriptor lists five tools; the four non-crop tools are part of the same entity surface and registered but unnamed in the descriptor.
+- **Fix:** add `get_non_crop_insurance`, `enroll_non_crop_policy`, `renew_non_crop_policy`, `claim_non_crop_loss` to `expectedTools`.
+- **Regression (positive):** discovery of the service lists every tool the service exposes.
+- **Regression (negative):** the descriptor still matches the registered names (no phantom entries).

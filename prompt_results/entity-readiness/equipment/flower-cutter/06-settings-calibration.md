@@ -1,30 +1,47 @@
-# Stage 6 — Settings and calibration
+# 06 — Settings and calibration
 
-**Stage verdict: Partially functional** (no bogus flower-specific interval is invented; a genuine mower cut-height tolerance exists but is applied only to forage mowing, not to flower cuts — FC-CAL-FLOWER).
+## Verdict for this stage
+
+**Partially functional admissibility.** Calibration does not invent a bogus cutter
+interval, but no blade cut-height tolerance exists for the flower cutter.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| No invented flower-cutter calibration interval | source-verified | `calibration.ts#CALIBRATION_KINDS` (39) and `#CALIBRATION_INTERVAL_DAYS` (76) contain `mower` (365 d) but no `flower_cutter` key |
-| Genuine cut-height/blade tolerance exists for a mower | source-verified | `calibration.ts#MOWER_CUTTING_HEIGHT_TARGET_MM = 70`, `#MOWER_CUTTING_HEIGHT_TOLERANCE_MM = 20`, `#mowerCutQualityLossPct` (118), `MowerSettings` on `MachineState` |
-| `applyCalibrationConsequences` changes state for a real breach | source-verified | `machinery-system.ts#applyCalibrationConsequences` (1215) posts over-application waste for sprayer, seed/quality errors for planter/till, and a bounded quality loss for `mow_forage` (1367–1405) |
-| Bad cut-height setting is not disclosed before a flower cut | source-verified | the mower branch is gated on `order.operation === 'mow_forage'` (line 1367); flower cuts are `harvest` operations, so no cut-height consequence or pre-cut disclosure applies |
-| `calibrate_equipment` requires a catalog-applicable kind | source-verified | `machinery-logistics.ts#calibrateToolEntry` rejects kinds not in `CALIBRATION_KINDS` |
+| Check | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Calibration kind list | `calibration.ts#CALIBRATION_KINDS` | `planter, sprayer, combine, tyres, cultivator_depth, irrigation, tmr_mixer, thermostat, milking_parlor, mower, baler, mulcher` | source-verified |
+| Flower cutter calibration | — | `kind:"mower"` maps to the generic `mower` routine; no `flower_cutter` kind is invented | source-verified |
+| Intervals | `CALIBRATION_INTERVAL_DAYS` | `mower: 365`; no flower-specific fake interval | source-verified |
+| Calibration consequences | `machinery-system.ts#applyCalibrationConsequences` (line 1288) | live Night call at `machinery-system.ts:717`; uses work-order calibration stamps | source-verified |
+| Cut-height tolerance | `MOWER_CUTTING_HEIGHT_TARGET_MM` / `MOWER_CUTTING_HEIGHT_TOLERANCE_MM` | exists for forage mower setup (`mowerSettings`) | source-verified |
+| Flower cut-height | — | no stem-cut height tolerance or blade setting for `flower_cutter` | source-verified |
+| Calibrate tool | `machinery-logistics.ts#calibrateToolEntry` | requires a catalog-applicable `kind`; rejects invalid kind | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and exact schema.** `calibrate_equipment` with `kind` drawn from the closed `CALIBRATION_KINDS`; `get_machinery_status` reports `calibrationDays` per machine. The flower cutter's `kind` is `mower`, so `kind: 'mower'` is the only applicable routine.
-- **Registration and availability predicate.** `calibrate_equipment` is provider-visible in `machineryToolEntries`; `calibrateToolEntry` validates the kind against the catalog-applicable set before any condition/NAV write.
-- **Handler → engine mutation.** `calibrate_equipment` stamps `calibrationDays[kind]`; night `applyCalibrationConsequences` detects overdue routines and posts bounded ledger debits/quality effects for the operations it covers (`spray`, `plant`, `till`, `mow_forage`, `bale_*`).
-- **Scheduler/Night caller.** Night machinery system calls `applyCalibrationConsequences(next, clock, seed)` every tick (machinery-system.ts:665).
-- **Persisted state and invariants.** `machine.calibrationDays`, `machine.mowerSettings`, ledger postings bounded by once-keyed notices; `assertStateInvariants` post-invoke.
-- **Observation/alert.** Overdue routines emit notices naming the enabling tool (e.g. `calibrate_equipment with kind mower`); flower-cut observation does not surface a cut-height/blade setting.
-- **Ledger/NAV settlement.** For forage mowing an out-of-tolerance setting reduces feed quality; for flower cuts the grade is stand-derived (`flowerHarvestGrade`), so a bad blade setting cannot appear as lost stem quality — but it also cannot be seen or priced.
-- **Exact source symbols.** `calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#MowerSettings`, `#MOWER_CUTTING_HEIGHT_TARGET_MM`, `#MOWER_CUTTING_HEIGHT_TOLERANCE_MM`, `#mowerCutQualityLossPct`; `machinery-system.ts#applyCalibrationConsequences` (1367–1405); `machinery-logistics.ts#calibrateToolEntry`; `flower-quality.ts#flowerHarvestGrade`.
+1. `CALIBRATION_KINDS` does not include `flower_cutter`, so no bogus per-machine
+   interval is applied to the cutter. Because the catalog kind is `mower`, an
+   agent can still run the generic `mower` routine (365-day interval), which is a
+   forage cutting-height routine, not a flower stem-cut tolerance.
+2. `applyCalibrationConsequences` runs every tick (`machinery-system.ts:717`) and
+   changes state for a real calibration breach on sprayer/planter/combine paths;
+   the flower cutter has no comparable cut-height setting.
+3. `mowerCutQualityLossPct` bounds forage quality loss outside 70 ± 20 mm; there is
+   no equivalent for stem length / cut height on `cut_flowers`.
 
-## Finding in this stage
+## Finding
 
-- **FC-CAL-FLOWER** (Low): the flower cutter has no exposed/settled cut-height or blade-tolerance check; the mower tolerance is forage-only. See [findings-and-fixes.md](findings-and-fixes.md).
+- **Low / observation:** there is no genuine cut-height/blade tolerance for the
+  cutter. The prompt's "a genuine cut-height/blade tolerance is checked where
+  exposed" is only true for the generic `mower` routine, not for flower stem cuts.
+  Proposed fix (if the benchmark wants it): add a `flower_cutter` calibration kind
+  with a stem-length target and a bounded quality penalty applied at
+  `applyCropWorkOrderCompletion`. Positive: a wrong cut-height setting lowers the
+  grade band; negative: default settings are neutral.
 
-Back to the [pack index](README.md).
+## Proposed regression scenarios
+
+- **Positive:** a stale/mismatched `mower` calibration does not silently pass a
+  flower cut with a full grade.
+- **Negative:** an uncalibrated cutter must not be charged a phantom
+  `flower_cutter` interval.

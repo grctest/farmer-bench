@@ -1,47 +1,66 @@
-# Stage 8: Observation and alerts
+# 8. Observation and alerts
 
-**Stage verdict: Partially functional** — evidence class **source-verified** (no runtime probe re-run).
+## Scope
 
-Persona: seed `'3'`, ruleset `standard`, opening `standard`, horizon 365 days / 1,460 ticks. Runtime behavior not re-probed.
+Verify `get_infrastructure_status`, `buildObservation` and the inspection/failure
+alerts disclose each field_entrance's condition, due day, overdue days and failed
+state, and the next enabling tool (`inspect_infrastructure_asset`,
+`repair_infrastructure_asset`, a `construct` work order); hidden due dates are
+agent friction.
+
+## Verdict
+
+**Partially functional.** `get_infrastructure_status` exposes condition, due
+day, overdue days, failed state, service factor, service availability, the field
+block gate and the next enabling tool. `buildObservation` adds an `assetWatch`
+row with `dueDay`, `overdueDays`, `daysUntilDue`, `serviceState`,
+`enablingTool`, `repairCostCents`, `stormDamagePct`, `floodExposed` and paused
+work orders, plus an `infrastructure.assets` row. Night emits
+`INFRASTRUCTURE_FAILED`, `INFRASTRUCTURE_FAILED_FIELD_ENTRANCE` and
+`INFRASTRUCTURE_INSPECTION_DUE` alerts that carry `enablingTool`. Three gaps:
+`get_infrastructure_status.daysUntilDue` is not year-aware (FE-09); the
+`infrastructure.assets` observation slice omits overdue/repair/enabling fields
+(FE-14); and `assetWatch` is only useful if the agent reads the observation
+object rather than the status tool (both are public).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (source-verified) |
-|---|---|---|
-| Exposed | PASS | `get_infrastructure_status` is phase `'*'` and provider-visible; observation carries `infrastructure` asset-watch rows. |
-| Reachable | PASS | Readable in every phase; no domain prerequisite. |
-| Executed | PASS | `buildObservation` projects notices with `notice.enablingTool` honoured; `projectAssetWatch` derives rows from persisted assets/work orders. |
-| Effective | PARTIAL | Status tool fully discloses due day/overdue/failed/next tool; the observation asset-watch row omits numeric due day and overdue days. |
-| Observable and recoverable | PASS | Status `enablingTool`, Night due/failure notices, pause alerts, and asset-watch `enablingTool` all name an actionable next tool. |
-| Settled and durable | PASS | Read-only projections; no mutation. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run executed. |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Status tool covers fields | pass | source-verified | `get_infrastructure_status` (`registry/infrastructure.ts` 446–500): spreads `conditionPct`, `dueDay`, `failed`, `repairCostCents`; adds `overdueDays`, `daysUntilDue`, `enablingTool`, `serviceFactor`, `serviceAvailable`, `blockingCode`/`failedAssetIds`/`failedKinds`/`scope` |
+| Enabling tool logic | pass | source-verified | failed → `repair_infrastructure_asset`; overdue → `inspect_infrastructure_asset`; healthy → `null`; blocked field overrides with the gate's `enablingTool` |
+| Status countdown | **fail** | source-verified | `daysUntilDue: Math.max(0, asset.dueDay − state.clock.day)` is day-of-year arithmetic and clamps overdue to 0 (FE-09) |
+| Observation asset watch | pass | source-verified | `projectAssetWatch` (`observe-views.ts` 3644–3860) emits one row per asset with `condition`, `serviceState`, `dueDay`, `overdueDays`, `daysUntilDue` (year-aware helper), `lastInspected*`, `repairCostCents`, `stormDamagePct`, `floodExposed`, `affects: ['field_access']`, `enablingTool` |
+| Observation infrastructure slice | partial | source-verified | `projectInfrastructureView` (`observe-views.ts` 4099–4116) emits `id`, `kind`, `conditionPct`, `dueDay`, `daysUntilDue`, `failed`, flood fields — no `overdueDays`/`repairCostCents`/`enablingTool` (FE-14) |
+| Observation wiring | pass | source-verified | `buildObservation` includes `infrastructure: infrastructureView` (`observe.ts` ~6488) and `assetWatch: projectAssetWatch(state)` (`observe-views.ts` 4000) |
+| Night failure alert | pass | source-verified | `advanceInfrastructureNight` emits `INFRASTRUCTURE_FAILED` with `failedAssetIds`, `enablingTool: 'repair_infrastructure_asset'`, and `INFRASTRUCTURE_FAILED_FIELD_ENTRANCE` |
+| Night due alert | pass | source-verified | emits `INFRASTRUCTURE_INSPECTION_DUE` with `enablingTool: 'inspect_infrastructure_asset'`; once per asset/year via `lastDueNoticeYearIndex` |
+| Notice tool resolution | pass | source-verified | notice carries explicit `enablingTool`; `noticeEnablingTool` also maps `INFRASTRUCTURE_FAILED` to `repair_infrastructure_asset` (`observe-alerts.ts` 5609); `INFRASTRUCTURE_INSPECTION_DUE` relies on its explicit field (not in the map) |
+| Block alert | pass | source-verified | active-order pause emits `FIELD_BLOCKED_BY_FIELD_ENTRANCE` with `enablingTool`; `assetWatch` marks the row `blocked` with the reason |
+| No hidden due date | partial | source-verified | due day and overdue days are in the status tool and `assetWatch`, but not in the `infrastructure.assets` slice; queued blocked orders are silent (FE-07) |
 
 ## Complete trace
 
-- **Public tool / action / schema.** `get_infrastructure_status` (`registry/infrastructure.ts:418-470`, read-only event phase `'*'`) returns every persisted field plus `overdueDays`, `daysUntilDue`, `enablingTool`, `serviceFactor`, `serviceAvailable`, `blockingCode`/`failedAssetIds`/`failedKinds`/`scope`. `get_structure_status` (`:475+`) covers structures.
-- **Registration & availability predicate.** Phase `'*'`, no `available`/`prerequisite`; `providerVisibleTools` admits it.
-- **Handler / engine mutation.** Read-only; `buildObservation` (`observe.ts`) merges notices and `observe-views.ts#projectAssetWatch` builds `AssetWatchView` rows.
-- **Observation projection.** `projectAssetWatch` (`observe-views.ts:2588-2613`) emits per-infrastructure row `{assetId, kind, condition, serviceState, enablingTool, affects, pausedWorkOrderIds}`; `serviceState` uses `asset.failed || factor <= 0 → blocked`, `factor < 1 → degraded`, else `ok`; `enablingTool` is `repair_infrastructure_asset` when failed/overdue/degraded, else a status tool (`:2603-2610`). Final row shape at `:2666-2695` has no `dueDay`, `overdueDays`, `failed`, `repairCostCents` or `serviceFactor` fields. Rows capped by `MAX_ASSET_WATCH_ROWS`, paused ids by `MAX_ASSET_WATCH_PAUSED_ORDERS`.
-- **Notices/alerts.** `advanceInfrastructureNight` emits `INFRASTRUCTURE_INSPECTION_DUE` (`enablingTool: inspect_infrastructure_asset`) and `INFRASTRUCTURE_FAILED` plus kind-specific codes with ids and repair tool (`infrastructure-assets.ts:3281-3318`). `noticeEnablingTool` (`observe-alerts.ts:4567-4581`) prefers `notice.enablingTool`, falls back to the code map (`INFRASTRUCTURE_FAILED → repair_infrastructure_asset`, `:4446`). `observe-views.ts:5185-5197` projects notices with `enablingTool` into the actionable-first, capped slice.
-- **Scheduler/Night caller.** Observation is a reporting pass in `CANONICAL_SYSTEM_ORDER` (`tick.ts:26`, reserved reporting slot); no mutation.
-- **Persisted state & invariants.** Read-only from persisted state.
-- **Ledger/NAV settlement.** None.
-- **Exact source symbols.** `get_infrastructure_status` (`registry/infrastructure.ts:418`); `buildObservation` (`observe.ts`); `projectAssetWatch` (`observe-views.ts:2588,2666`); `noticeEnablingTool` (`observe-alerts.ts:4567`); `NOTICE_ENABLE` map (`observe-alerts.ts:4446-4448`).
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tools | `get_infrastructure_status` (phase `*`, order 59.94), `get_drainage_status` (phase `*`, order 60.01), observation via `buildObservation` | source-verified |
+| Engine projections | `infrastructureOverdueDays`, `infrastructureDaysUntilDue`, `infrastructureKindFactor`, `infrastructureFieldGate`; `projectAssetWatch`, `projectInfrastructureView` | source-verified |
+| Night alerts | `advanceInfrastructureNight` notices (stage 03); `STRUCTURE_STORM_DAMAGE`, `FLOOD_ASSET_DAMAGE`, `INFRASTRUCTURE_CONSTRUCTED` | source-verified |
+| Persisted state | asset fields drive every read; no derived cache is trusted | source-verified |
+| Ledger/NAV | none here; observation is read-only | source-verified |
+| Exact source symbols | `get_infrastructure_status`, `projectAssetWatch`, `projectInfrastructureView`, `buildObservation`, `noticeEnablingTool`, `infrastructureOverdueDays`, `infrastructureDaysUntilDue` | source-verified |
 
-## Entity-specific checks
+## Notes
 
-- `get_infrastructure_status` discloses condition, due day (spread record), overdue days, failed state and next enabling tool — PASS.
-- Night inspection/failure alerts disclose state and next enabling tool — PASS.
-- Observation asset watch discloses condition, service state and enabling tool but not numeric due day / overdue days — PARTIAL; tracked as [FE-STATUS-FIELD-PARITY](findings-and-fixes.md). An agent relying only on `buildObservation` sees "inspection due" via the enabling-tool hint and notices, but cannot see the 180-day countdown numerically without the status tool.
-- `observe-views.ts` honours `notice.enablingTool` — PASS (`:5186,5195`).
+- `assetWatch` rows are capped at `MAX_ASSET_WATCH_ROWS = 48`; an inventory of
+  up to 100 assets would drop rows beyond 48, sorted by `serviceState` then
+  `assetId` (blocked first), so a field_entrance can in principle be truncated
+  on a very full farm. This is a bounded-projection trade-off, not a separate
+  finding.
+- The `gates` slice only includes `kind === 'gate'`; a `field_entrance` is not a
+  gate row, it is an `entrance` asset-watch row and an `infrastructure.assets`
+  row.
 
-## Findings
+## Evidence class
 
-- [FE-STATUS-FIELD-PARITY](findings-and-fixes.md) — Low — observation asset rows carry fewer fields than `get_infrastructure_status` (due day / overdue days / failed not disclosed in the watch row).
-
-## Resolved since prior audit
-
-- `observe-views.ts` honours `notice.enablingTool` — verified at `observe-views.ts:5186,5195` (source-verified).
-- Remaining caveat from the prompt notes: "the projection's `assets` rows carry fewer fields than `get_infrastructure_status`" — confirmed still present (source-verified).
-
-Back to the [pack index](README.md).
+`source-verified`. No runtime probe was run.

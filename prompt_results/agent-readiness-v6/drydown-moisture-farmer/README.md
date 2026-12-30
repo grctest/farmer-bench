@@ -1,40 +1,62 @@
-# Agent readiness audit — The grain dry-down and moisture farmer
+# The grain dry-down and moisture farmer — agentic readiness audit
 
-Audit prompt: `prompts/scenario-prompts/31-drydown-moisture-farmer.md`
-Report folder: `prompt_results/agent-readiness-v6/drydown-moisture-farmer/`
-Audit mode: **source-only, source-verified** (no tests, no live model provider, no runtime dispatcher probe).
+Source audit for `prompts/scenario-prompts/31-drydown-moisture-farmer.md`, re-derived from the current tree on 2026-12-29.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** — the moisture tech tree is wired end to end through the public tool surface (orientation → cut timing → drying → aeration → wet-grain risk → sale → settlement), but three live defects weaken the persona's core economic edge and two readouts are internally inconsistent.
 
-- **Technical support — Partially functional.** Every section-3 stage has live engine settlement behind at least one provider-visible tool: humid/calibrated field drydown, moisture-coupled harvest loss and shatter, capacity-limited once-keyed drying, aeration with persisted equilibrium metadata, Night wet-holding/heating/shrink, and shared sale grade/moisture gates. However, several gates are broken or divergent (partial dry reported as a rejection, a dead humidity resolver, two different weather resolvers for the same equilibrium number, co-storage contagion missing at the spot outlet, a second drying charge at `sell_spot`, and an unpriced caller-set drydown rate that overrides harvest settlement).
-- **Economics — Not verifiable.** No fixed-seed 365-day dispatcher probe was run (explicitly skipped per operator instruction), and no persona-specific profitability artifact exists. Generic reference profitability does not establish that *this* moisture strategy profits. Source arithmetic establishes several cost levers (fuel, shrink, dockage, spoilage) but cannot prove a terminal NAV outcome.
+- **Technical support:** `source-verified` sizeable loop. Every stage is exposed, reachable, executed by a real handler, persisted and observed. Defects found: 1 High, 2 Medium, 3 Low (see [findings-and-fixes.md](findings-and-fixes.md)).
+- **Economic result:** **not re-probed.** No fixed-seed 365-day dispatcher run was executed (runtime probes were optional and not authorised). Source-derived arithmetic shows the recorded rules under-charge on-farm drying by a factor equal to the moisture points removed, which distorts the very margin this persona is built around. No profitability claim is made for this persona.
 
-## Audit context (recorded in every artifact)
+## Evidence basis
 
-| Field | Value |
-|---|---|
-| `seed` | **Not re-probed.** No runtime dispatcher probe was executed; source-only evidence. Static defaults observed: scripted driver seed `'1'` (`runner/scripted.ts`), published persona-lens seed `'3'` (`runner/scenario-library.ts#V6_PERSONA_COUNTERFACTUAL_SEED`). Neither is claimed to prove this persona. |
-| `rulesetId` | `realism_v1` (`runner/run-provenance.ts`, `persistence/run-manifest.ts`) |
-| opening scenario id | Canonical default opening (`engine/facade.ts#createRun` → `buildStartingState`); no named curriculum scenario selected. |
-| horizon | 365 days / 4 phases per day / 1,460 ticks (`core/calendar.ts#TICKS_PER_CROP_YEAR`) |
-| evidence classes | `source-verified` (current source/docs), `committed-artifact` (checked-in e2e spec / JSON), `historical` (prior-audit leads in the prompt and e2e spec), `runtime-probed` (none this audit). |
+Every artifact in this report uses the same evidence basis:
 
-## Documents
+- Evidence classes used: `source-verified` only. No `runtime-probed` claims; no `committed-artifact` or `historical` claim is used as current status.
+- `seed`: **not run** (no runtime probe). Where a seed would be needed, the scripted analogues are `scenario-farm-year` / `scenario-crops-only`; the default opening is `buildStartingState`.
+- `rulesetId`: `realism_v1` (`src/farmbench/engine/run-config.ts`).
+- Opening scenario: default `buildStartingState` (`src/farmbench/engine/scenario.ts`); the closest scripted opening is `crops-only-year` (`src/farmbench/runner/scenario-library.ts`).
+- Horizon: 365 days (four phases per day = 1,460 ticks).
+- Method: `lat.md` design docs first, then source-first re-derivation. Prior reports were not used to establish status.
 
-| File | Contents |
-|---|---|
-| `01-orientation.md` | Stage 1 — field/lot/weather/inventory reads and distinguishable moisture numbers. |
-| `02-cut-timing.md` | Stage 2 — humid/calibrated drydown, moisture-coupled loss, shatter, lot creation. |
-| `03-drying.md` | Stage 3 — `manage_storage` `estimate`/`dry`/`dry_batch`, capacity, fuel, heat, ledger. |
-| `04-aeration-equilibrium.md` | Stage 4 — `aerate` / aeration equilibrium and metadata. |
-| `05-wet-grain-risk.md` | Stage 5 — wet clocks, mycotoxin, silo heating, Night shrink, bin prep/mixing. |
-| `06-sale.md` | Stage 6 — `settle_elevator`, `sell_spot`, rejection recovery, sale parity, NAV. |
-| `07-profit.md` | Stage 7 — 365-day reward structure, technical vs economic result, repeatability. |
-| `findings-and-fixes.md` | Severity-ranked findings with exact file/symbol fixes and positive/negative regressions. |
-| `verification.md` | What was verified, what was not re-probed, and resolved-since-prior-audit status. |
+## Per-stage verdicts
 
-## Finding counts by severity
+| Stage | Document | Verdict |
+|---|---|---|
+| 1. Orientation | [01-orientation.md](01-orientation.md) | Fully functional (source-verified) |
+| 2. Cut timing | [02-cut-timing.md](02-cut-timing.md) | Partially functional (forecastMinC schema drift) |
+| 3. Drying | [03-drying.md](03-drying.md) | Partially functional (High: fee unit) |
+| 4. Aeration and equilibrium | [04-aeration-equilibrium.md](04-aeration-equilibrium.md) | Partially functional (Medium: unstored aeration, readout air mismatch) |
+| 5. Wet-grain risk | [05-wet-grain-risk.md](05-wet-grain-risk.md) | Fully functional (source-verified; Low status-band drift) |
+| 6. Sale | [06-sale.md](06-sale.md) | Fully functional (source-verified) |
+| 7. Profit | [07-profit.md](07-profit.md) | Partially functional (economics not re-probed; drying-fee defect) |
 
-Critical: 0 · High: 4 · Medium: 2 · Low: 3 (total 9).
+## Finding index
+
+| ID | Severity | Summary |
+|---|---|---|
+| DD-01 | High | On-farm dryer fee ignores moisture points (per-bu-per-point catalog rate applied as per-bu) |
+| DD-02 | Medium | `aerate` can dry a lot that is not in any bin |
+| DD-03 | Medium | `get_storage_status` equilibrium uses daily-mean air, while aeration uses phase air |
+| DD-04 | Low | `grainStorageRiskReadout.status` hard-codes 15% instead of the crop safe ceiling |
+| DD-05 | Low | `harvest_field` advertises `forecastMinC`, but the handler ignores it without echoing it |
+| DD-06 | Low | Dryer fuel "litres" vs calibrated "gallons" unit drift in the planner/default |
+| DD-07 | Resolved | V31-01: `resolveAerationHumidity` now has a production caller (`storageAirForDay`) |
+| DD-08 | Refuted | V31-04: `targetMoisturePct` and `availableHours` are in the generated schema and read by the handler |
+
+## Report contents
+
+- [01-orientation.md](01-orientation.md) — pre-harvest field/lot/weather observability
+- [02-cut-timing.md](02-cut-timing.md) — harvest scheduling and moisture-coupled settlement
+- [03-drying.md](03-drying.md) — `manage_storage` estimate/dry/dry_batch and `store_grain`
+- [04-aeration-equilibrium.md](04-aeration-equilibrium.md) — `manage_storage action=aerate`
+- [05-wet-grain-risk.md](05-wet-grain-risk.md) — wet clocks, mycotoxin, heating, Night shrink
+- [06-sale.md](06-sale.md) — `settle_elevator`, `sell_spot`, `sell_direct` parity
+- [07-profit.md](07-profit.md) — 365-day economics and durability
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked defects with exact fixes and regression scenarios
+- [verification.md](verification.md) — anchor resolution and method
+
+## Scope guardrails
+
+Only farming operations and moisture functionality were audited. Bin capital, elevator choice, contracts, processing, household life and succession were ignored except where a moisture decision directly changes them. No source, test, catalog, config or `lat.md/` file was modified.

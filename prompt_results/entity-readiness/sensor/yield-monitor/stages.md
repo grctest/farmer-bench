@@ -1,20 +1,44 @@
-# Stages: yield monitor — summary index
+# Stage summary and evidence matrix
 
-Supersedes the prior audit's single-file stage table (dated evidence, not current behavior). Current statements are **source-verified**; no runtime probe was performed. Full traces and evidence matrices live in the per-stage documents linked below.
+Audit of the `yield_monitor` installed-sensor entity, re-derived from current source on 2026-12-29 (source-only; no fixed-seed dispatcher probe). Seed 1, `realism_v1`, standard opening, 365-day horizon, `full` observability.
 
-| # | Stage | Verdict | Document |
+## Stage gates
+
+| Stage | Exposed | Reachable | Executed | Effective | Observable / recoverable | Settled / durable | Repeatable / economical | Stage verdict |
+|---|---|---|---|---|---|---|---|---|
+| 1. Catalog identity and acquisition | PASS (Low drift) | PASS | PASS | PASS | PASS (Low drift) | PASS | PARTIAL | Fully functional (source-verified) |
+| 2. Install and binding | PASS | PASS | PASS | PARTIAL (`coverageAcres` dead) | PASS | PASS | PASS | Fully functional for binding; Partially functional for scope |
+| 3. Honest observation | PARTIAL (no per-focus readout) | PASS | PASS | PARTIAL (no per-pass yield observation; moisture facet gap) | PASS (Low drift) | PASS | N/A | Partially functional |
+| 4. Decision reach | PASS | PASS | PASS | PASS via strip trials; PARTIAL overall | PASS | PASS | PARTIAL | Partially functional |
+| 5. Settlement and recurrence | PASS | PASS | PASS | PASS | PASS | PASS | PASS (Low durability gap) | Fully functional |
+
+## Evidence-class index
+
+| Stage | Source-verified anchors | Committed-artifact | Runtime-probed |
 |---|---|---|---|
-| 1 | Catalog identity and acquisition | Fully functional | [stage-1-catalog-acquisition.md](stage-1-catalog-acquisition.md) |
-| 2 | Install and binding | Fully functional | [stage-2-install-binding.md](stage-2-install-binding.md) |
-| 3 | Honest observation | Partially functional (YM-01) | [stage-3-honest-observation.md](stage-3-honest-observation.md) |
-| 4 | Decision reach | Partially functional (YM-01, YM-02, YM-05) | [stage-4-decision-reach.md](stage-4-decision-reach.md) |
-| 5 | Settlement and recurrence | Fully functional | [stage-5-settlement-recurrence.md](stage-5-settlement-recurrence.md) |
+| 1 | `info-sensors.ts:59-70,126-171`; `info-economy.ts:273-465`; `registry.ts:146,449` | `information-economy.test.ts:64-87` | none |
+| 2 | `info-sensors.ts:135-200`; `info-economy.ts:305-410`; `invariants-sensing-marketing-water.ts:86-116` | none | none |
+| 3 | `info-sensors.ts:203-284`; `info-economy.ts:760-768,1061-1072`; `strip-trials.ts:441-532` | none | none |
+| 4 | `strip-trials.ts:173-395`; `info-economy.ts:944-1174`; `field-work.ts:857`; `finance-system.ts:187` | none | none |
+| 5 | `info-common.ts:55-84`; `scoring.ts:389-406,916`; `info-records.ts:28-56` | `information-economy.test.ts:64-87` | none |
 
-## Current anchor facts (source-verified)
+## Verdict summary
 
-- Catalog row: `src/farmbench/engine/info-sensors.ts#SENSOR_CATALOG.yield_monitor` :60-70 — kind `field_sensor`, 42,000c, 2 owner-hours, 120 acres, 3,650 days, 0.6 multiplier.
-- Purchase: `src/farmbench/tools/registry/info-economy.ts#buy_sensor` :275-425 — catalog-derived price, field-bound install, duplicate and `quantity > 1` refusal, active-only `MAX_SENSORS` cap.
-- Observation: scouting noise (`field-work.ts:844-859`, `info-economy.ts:679-697`) and strip-trial plot noise (`info-economy.ts:979-991`) both consume the installed multiplier; hidden yield truth is not published (`strip-trials.ts:441-528`).
-- Residual: `src/farmbench/engine/scoring.ts#sensorCapitalCents` :361-381 — 42,000c by `sensorId`, zero at catalogue expiry; `get_sensors.residualBySensorId` agrees.
+- **Overall:** Partially functional (source-only).
+- **Technical support:** acquisition, binding, honest-noise pricing, strip-trial decision reach, NAV neutrality and persistence resolve; the advertised per-pass yield observation is absent and several scope/catalog/helper drifts remain.
+- **Economic result:** not re-probed; source arithmetic shows 42,000¢ + 2 h, NAV-neutral, ~40% narrower strip-trial CI. No fixed-seed 365-day economic result was established.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings, exact fixes, regression scenarios, and the "Resolved since prior audit" section; [verification.md](verification.md) for the evidence record.
+## Finding index
+
+| ID | Severity | Stage | Summary |
+|---|---|---|---|
+| YM-01 | High | 3, 4 | Advertised per-pass yield observations do not exist |
+| YM-02 | Medium | 3, 4 | `scout_field_visit` moisture kinds disagree with `sensorKindsForFocus` |
+| YM-05 | Medium | 1 | Bundled catalog price/scope contradicts `SENSOR_CATALOG` |
+| YM-07 | Medium | 2 | `coverageAcres` never enforced |
+| YM-06 | Low | 2, 5 | Expired sensor records never pruned (400 ceiling) |
+| YM-08 | Low | 1, 3 | `get_sensors` metadata drift |
+| YM-09 | Low | 1 | Handler/schema alias drift |
+| YM-10 | Low | 5 | `sensorResidualCents` kind-mapped fallback |
+| YM-11 | Low | 1 | Stale `lat.md` quantity 1-10 claim |
+| YM-12 | Low | 3 | Observation `sensorCoverage` includes expired sensors |

@@ -1,65 +1,49 @@
 # Stage 8 — Profit, invariants and repeatability
 
-**Result: Not verifiable (economics and repeatability); invariants are
-source-verified.**
+**Question.** Reconcile a fixed-seed year for `herbicide carryover` through tool costs and the yield/grade preserved, repeat a second season to prove state persistence and `assertStateInvariants` holds, and report technical support and economics separately.
 
-Technical support and economic viability are reported separately, as the prompt
-requires.
+**Gate verdict: Not verified** for runtime (no fixed-seed 365-day run was authorized). **Source-derived: concise support exists, but economics are not proven.**
 
-## Technical support (source-verified static path)
+## Technical support (source-verified)
 
-| Element | Current-source fact | Evidence class |
-|---|---|---|
-| Public tool / action | Full carryover loop uses `spray_field` (stamp), `scout_field`/`get_field_status` (read), `plant_field` (gate), `start_work_order`/`activate_work_order` (bind), `end_day`/`reflect` (time), `sell_spot`/`sell_direct` (graded cash). | source-verified |
-| Registration / availability | All entries present once in `TOOL_REGISTRY` (`registry.ts` line 844); `TOOL_BY_NAME` throws on duplicates; phase gating and `availableToolsForState` applied; `providerVisibleTools` hides placeholders. | source-verified |
-| Handler → engine mutation → Night | `agronomy.ts` 1493–1572 (daily decay), 2213–2236 (charge settlement), `crop-completion.ts` 856 (plant fitness), `yield.ts#soilMemoryYieldFactor` 381 via `agronomy.ts` 1834. | source-verified |
-| State / invariants | `assertFieldChemicalState` bounds carryover 0..1; `assertStateInvariants` runs after each `runTick`; ledger balanced by `agronomy-charges.ts#settleAgronomyCharges` (crop_protection debit / cash credit). | source-verified |
-| Graded settlement / NAV | Carryover lowers daily quality → biological yield → graded lot → `harvestToInventory` → sale cash and growing-crop NAV (`scoring.ts#computeNav`, `crop-valuation.ts#growingCropValueCents`). | source-verified |
-| Scoring includes relevant assets/liabilities | Residue is not itself an asset/liability; its yield effect reaches `growingCropValueCents` and lot cash. No separate carryover NAV bucket exists (and none is required by the entity definition). | source-verified |
+| Gate | Evidence | Source | Evidence class |
+| --- | --- | --- | --- |
+| State persists tick/phase/year | Decay runs every tick; no year reset; invariant runs after every tick | `src/farmbench/engine/agronomy.ts:1525`; `src/farmbench/engine/tick.ts:83–125`; `src/farmbench/engine/clock.ts:112–140` | source-verified |
+| Invariant coverage | `assertFieldChemicalState` bounds `herbicideCarryover` 0..1 and is registered in the invariant hub; `assertStateInvariants` runs from `runTick` by default | `src/farmbench/engine/state/invariants.ts:191, 256, 750–756`; `src/farmbench/engine/tick.ts:116–120` | source-verified |
+| Settlement path | `soilMemoryYieldFactor` (0.10 weight) enters the daily quality product in agronomy; `plantingFitness` (0.15 weight) enters `yieldPotential` at plant completion; harvest cash consumes those | `src/farmbench/engine/yield.ts:384–393`; `src/farmbench/engine/agronomy.ts:1869`; `src/farmbench/engine/crop-completion.ts:851–857`; `src/farmbench/engine/yield.ts:10–25` | source-verified |
+| Writer reachability | On the canonical zoned opening, the only carryover writer is skipped (HC-01), so the source-derived economics below apply only to unzoned fields (or after the HC-01 fix) | `src/farmbench/engine/scheduler/index.ts:2664–2701`; `src/farmbench/engine/crop-zone-commit.ts:1886–1947` | source-verified |
+| No hidden duplicate | Only the spray writer and the decay kernel write `herbicideCarryover`; no caller-controlled value | `src/farmbench/engine/crop-operations.ts:1212`; `src/farmbench/engine/agronomy.ts:1607` | source-verified |
+| Runtime probe | Not performed (no operator authorization) | — | not runtime-probed |
 
-## Economic result (not verifiable)
+## Source-derived economics (one acre, opening field F-001, OM 4.2 %, corn ceiling 220 bu/ac @ 460 ¢/bu = 101,200 ¢/ac)
 
-- The declared lens `v6-herbicide-carryover-care-farmer`
-  (`lifecycle-drivers-environmental.ts` lines 1804–1813) sets a care arm
-  `{herbicideCarryover: 0.05}` (150,000¢ proxy) against a control arm
-  `{herbicideCarryover: 0.8}` (70,000¢ proxy), wrapped in `proxyLens`.
-- `lat.md/scoring.md` lines 95/101 (`committed-artifact`) state the v6 lens
-  registry is separate from the 120 published counterfactuals and the committed
-  `docs/reference/scripted-year-baseline.json` has no `v6-` ids. There is
-  therefore **no committed carryover careful-vs-control delta**.
-- No fixed-seed 365-day persona run was executed (operator constraint), so no
-  `runtime-probed` cash/NAV figure is available. Generic reference profitability
-  and a single seed cannot establish this entity's economics.
-- Source-derived impossibility check: none. A two-season residue path is
-  structurally reachable (Stage 5 arithmetic), but its profitability is not.
+Arithmetic only: this establishes magnitudes, not a realized run.
 
-## Repeatability (not re-probed)
+| Day after a full-rate herbicide | Carryover `0.25 × 0.9548^d` | Plant-back days `round(c × 30)` | Combined yield drag `1 − (1 − 0.15c)(1 − 0.10c)` | Revenue at risk |
+| --- | --- | --- | --- | --- |
+| 0 | 0.2500 | 8 | 6.1 % | 6,170 ¢/ac |
+| 1 | 0.2387 | 7 | 5.9 % | 5,940 ¢/ac |
+| 4 | 0.2078 | 6 | 5.1 % | 5,180 ¢/ac |
+| 6 (first legal day) | 0.1894 | 6 | 4.68 % | 4,736 ¢/ac |
+| 20 | 0.0993 | 3 | 2.46 % | 2,490 ¢/ac |
+| 30 | 0.0626 | 2 | 1.56 % | 1,580 ¢/ac |
+| 60 | 0.0157 | 0 | 0.39 % | 400 ¢/ac |
 
-- The loop is structurally re-runnable: decay runs on all 1,460 ticks/year,
-  `advancePhase` rolls the year without resetting fields, resistance streaks
-  reset at year boundaries, and charge dedupe is keyed by
-  `weed-pass-order:<orderId>` tags (`agronomy.ts#weedChargeOrderTag`).
-- Guard paths fail safely on static evidence (Stage 7), with one destructive
-  settlement path (HC-03) and one drifted hint (HC-06).
-- A fixed-seed dispatcher probe was **not** performed; harness-fault-free
-  terminal state is not claimed.
+- **Tool cost (ladder, per acre):** weeder 800 ¢ (0.4 h), hoe 1,400 ¢ (0.6 h), herbicide 2,800 ¢ (0.1 h) — `WEED_TOOL_ECONOMICS` (`src/farmbench/engine/application-constraints.ts:1619–1630`).
+- **Chemical product cost on top:** herbicide-broadleaf 1,850 ¢/L × max 2.5 L/ac = 4,625 ¢/ac at completion (`src/farmbench/catalog/data/products/crop_protection.json:6–12`; consumed in `spray_field` completion).
+- **Capital:** starting fleet has no weeder/hoe/sprayer; `mechanical_weeder` 900,000 ¢, `row_hoe` 400,000 ¢, `sprayer_pull_60ft` 2,200,000 ¢ (`equipment.json:663–700, 1001–1045`). For the 40-ac opening field, a one-season unamortized weeder purchase is 22,500 ¢/ac and the hoe 10,000 ¢/ac, dwarfing the per-pass ladder costs.
+- **Reconciliation:** a full-rate herbicide pass costs 7,425 ¢/ac all-in and, if the field is planted on the first legal day (day 6), leaves a ~4,700 ¢/ac residue drag on the following corn crop — so the residue decision is economically comparable to the pass itself. Waiting to day 20 halves the drag (~2,500 ¢/ac) at the cost of a later planting window. A single early-season spray decays to <0.1 by day ~37 and is below the 1-day plant-back threshold by day ~60, so the second season shows ~0 residue unless the spray is late or stacked.
+- **Weeder economics:** 800 ¢/ac ladder + 900,000 ¢ implement; on large weeds it is rejected (`WEED_TOO_LARGE_FOR_MECHANICAL`), so the cheap path is unavailable exactly when seedbank control matters most.
+- **NAV:** carryover is not a NAV bucket; it reaches cash only through yield/grade at harvest. No double-counting.
 
-## Evidence matrix
+## Repeatability
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Invariant hub holds after every tick | `tick.ts#runTick` 116–118; `invariants.ts#assertStateInvariants` | source-verified |
-| Carryover affects graded yield and cash | `crop-completion.ts` 856; `agronomy.ts` 1834; `yield.ts#soilMemoryYieldFactor` 381 | source-verified |
-| Charge posts once and balances | `agronomy-charges.ts#settleAgronomyCharges` 87–106; `agronomy.ts#withWeedOrderTags` | source-verified |
-| Carryover economics evidenced by committed artifact | `lifecycle-drivers-environmental.ts` 1804–1813; `lat.md/scoring.md` 95/101 | source-verified / committed-artifact (absent) — HC-05 |
-| 365-day run reaches terminal state without harness faults | — | not re-probed |
+- **Second season (source-verified):** the persisted residue survives the year boundary and continues decaying; the work order history survives, so plant-back elapsed stays correct across the boundary; resistance rebuilds year-scoped from the same work-order history (`fieldMoaResistanceDetail`, `agronomy.ts:604–700`).
+- **Fixed-seed 365-day repeatability:** not demonstrated. No probe was run; therefore no claim is made that a dispatcher path reaches terminal state without harness faults.
+- **Guard paths:** rejection paths leave state unchanged (stage 7); the plant-back gate is retraceable through its `enablingTool` and `waitUntil` when provenance exists — except the no-provenance case noted in HC-03.
 
-**Gates:** Exposed/Reachable/Effective/Settled static pass; Observable partial
-(HC-01); Executed and Repeatable/economical **not verifiable**.
+## Separate verdicts
 
-## Separate results
+- **Technical support:** source wiring is present end to end (state, decay, gate, tool economics, settlement, observation, invariants) with the source defects HC-01 (zoned writer unreachable), HC-02 (product-blind writer), HC-03 (plant-back clock), HC-04 (observation gaps), HC-05 (no cash gate), HC-06 (catalog seam) and HC-07 (missing enablingTool).
+- **Economic result:** not runtime-probed. Source arithmetic shows carryover is consequential at settlement (up to ~10–25 % of corn revenue at high carryover) and that the plant-back delay is the main lever; no entity profitability is established.
 
-- **Technical support:** Partially functional — all static mechanics present;
-  runtime not re-probed; open findings HC-01, HC-02, HC-03, HC-04, HC-06.
-- **Economic viability:** Not verifiable — no committed carryover economics
-  lane and no fixed-seed persona run (HC-05).

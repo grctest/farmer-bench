@@ -1,0 +1,17 @@
+command: bun probes/probe-05-generator-double-wear.seed1.ts   (seed 1, 2026-12-29)
+
+buy generator OK
+buy camera OK
+assets AUTO-ASSET-1:generator_auto_transfer:100,AUTO-ASSET-2:security_camera:100
+rules OK OK
+N1-grid-up day 2 genCond 100 fuel 200 exec [{"r":"R-gen","a":false,"why":"asset_executed:generator_auto_transfer:0.1h_hands_required"},{"r":"R-cam","a":true,"why":"asset_executed:security_camera:0h_hands_required"}]
+outage OK available true
+N2-outage-carried day 3 genCond 98 fuel 199 exec [{"r":"R-gen","a":true,"why":"asset_executed:generator_auto_transfer:0.1h_hands_required"},{"r":"R-cam","a":true,"why":"asset_executed:security_camera:0h_hands_required"}]
+N3-outage-carried day 4 genCond 96 fuel 198 exec [{"r":"R-gen","a":true,"why":"asset_executed:generator_auto_transfer:0.1h_hands_required"},{"r":"R-cam","a":true,"why":"asset_executed:security_camera:0h_hands_required"}]
+N4-grid-up day 5 genCond 96 fuel 198 exec [{"r":"R-gen","a":false,"why":"asset_executed:generator_auto_transfer:0.1h_hands_required"},{"r":"R-cam","a":true,"why":"asset_executed:security_camera:0h_hands_required"}]
+
+# DEFECT: two wear points per carried outage night on the transfer switch
+# (100->98 on N2, 98->96 on N3). One point comes from executeAutomationAsset
+# (automation.ts:228) because AUTOMATION_GENERATOR_READY counts as didWork while
+# gridUp=false, and a second from wearGeneratorSwitch (power-system.ts:401)
+# called by advancePowerNight (power-system.ts:427).

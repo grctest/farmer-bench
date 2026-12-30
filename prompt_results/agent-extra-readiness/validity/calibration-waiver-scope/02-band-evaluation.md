@@ -1,99 +1,41 @@
-# Stage 2 — Band evaluation (re-audit)
+# 02 — Band evaluation
 
-Question: from a `--seed 1` run, are all calibration bands actually evaluated
-against observed values?
+**Loop stage:** from a `--seed 1` run, are all calibration bands actually evaluated against observed values?
 
-**Runtime not re-probed (operator constraint).** Below is a static trace; the
-"observed value" is the observation dictionary the producer builds, not an
-executed run result.
+## Live chain (source-verified)
 
-## What the docs promise
+- `src/farmbench/validity/calibration.ts#CALIBRATION_BANDS` (401) is the published list (per-domain bands plus `LATE_CALIBRATION_BANDS` spread at the end); `assertCalibrationBands` (1270 area) validates unique ids/bounds/sources.
+- `src/farmbench/validity/calibration.ts#evaluateCalibrationBands` (1361) maps every band through `evaluateCalibrationBand` (1295), returning `pass`, `documented`, `missing-observation` or `incompatible-units` with `deviationPct`.
+- **Live caller:** `scripts/calibration-report.ts#buildCalibrationRelease` (line 1365) calls `evaluateCalibrationBands(CALIBRATION_BANDS, buildDefaultCalibrationObservations(root))`.
+- That report is a release command: `scripts/release.ts#RELEASE_COMMANDS` runs `bun run calibration:report -- --report-only --evidence-out dist/calibration-evidence.json` (line ~128) before `validity:gates` and `publish`.
+- The V8 gate independently re-derives band membership: `src/farmbench/validity/gates.ts#evaluateCalibration` (1172) calls `evaluateCalibrationBand` for every metric and rejects a declared `withinBand`/`disposition` that disagrees.
 
-`lat.md/validity.md` (line 23) names
-`src/farmbench/validity/calibration.ts#runCalibrationSweep` as the run-derived
-check and `#evaluateCalibrationBand` / `#assertCalibrationBand` as the per-band
-checks; line 25 makes `#evaluateCalibrationBands` the finer gate over
-`#CALIBRATION_BANDS`.
+## What the evaluation actually observes
 
-## Static trace (current source)
+`scripts/calibration-report.ts#buildDefaultCalibrationObservations` reads the **operator-supplied** `scripts/data/calibration-evidence.json` (loaded once at module load, no URLs, content-hash pinned). It is **not** produced by a season run.
 
-1. Producer: `scripts/release.ts#RELEASE_COMMANDS` (release.ts:129–139) runs
-   `bun run calibration:report -- --evidence-out dist/calibration-evidence.json`.
-2. `scripts/calibration-report.ts#runCalibrationReport` →
-   `scripts/calibration-report.ts#buildCalibrationRelease`
-   (calibration-report.ts:1260–1359).
-3. Validation: `#assertCalibrationBands(CALIBRATION_BANDS)` (line 1270), which
-   calls `#assertCalibrationBand` per row and requires at least one band in every
-   domain (calibration.ts:1233–1287).
-4. Evaluation: `#evaluateCalibrationBands(CALIBRATION_BANDS,
-   buildDefaultCalibrationObservations(root))` (calibration-report.ts:1306–1309).
-   `#evaluateCalibrationBands` (calibration.ts:1356–1362) maps over every band, so
-   each band gets exactly one `CalibrationBandResult` (or `missing-observation`
-   when the observation map lacks its id).
-5. Observation source: `scripts/calibration-report.ts#buildDefaultCalibrationObservations`
-   (calibration-report.ts:454+) reads catalog JSON files, pure engine helpers
-   (`weatherYear`, `createSoil`, `dailyNitrogenMineralizationKgHa`, …) and
-   `scripts/data/calibration-evidence.json` (`readFileSync` at module load). No
-   run is created and no day is advanced.
-6. Downstream: `#calibrationAcceptanceGate(acceptanceResults)` (line 1310),
-   `#calibrationEvidence(...)` (1311–1314), and the V8 metric-coverage check in
-   `src/farmbench/validity/gates.ts#evaluateCalibration` (gates.ts:1015–1022),
-   which requires one metric per `#CALIBRATION_BANDS` id and rejects duplicates
-   or unknown ids.
+Runtime probe (`bun run scripts/calibration-report.ts`):
 
-## Is the run-derived evaluator live?
+- 90 bands evaluated: 84 pass, 4 documented (`soil-ph-optimum`, `waterlogging-onset`, `flowering-heat-onset`, `soybean-planting-loss-late`), 2 missing-observation (`market-analyst-accuracy`, `market-analyst-bias`).
+- `acceptanceStatus: blocked`, `agreement: both-blocked`.
 
-`src/farmbench/validity/calibration.ts#runCalibrationSweep` (calibration.ts:160–203)
-is the only band evaluator that runs lifecycle drivers over seeds (default 30
-days, drivers `noop_loop` and `scripted_farm_year`). A fresh grep over `src/` and
-`scripts/` confirms its sole external caller is
-`tests/unit/zz-todo-v3-contracts.test.ts` (import line 94, call line 328). It has
-**no production caller**. A new file this run,
-`src/farmbench/validity/baselines.ts`, calls `runLifecycleDriver` for baseline
-validation, but it does not call `runCalibrationSweep` and does not feed
-`CALIBRATION_BANDS`.
+## What the 365-day `--seed 1` run produces
 
-The driver NAV bands do get run-derived evaluation in the nightly gate:
-`src/farmbench/validity/nightly-harness.ts` calls
-`src/farmbench/runner/lifecycle-drivers.ts#driverWithinBand` (nightly-harness.ts:326)
-on two seeds per driver. But those are `DRIVER_BANDS`, not `CALIBRATION_BANDS`,
-and no deviation review can waive them.
+Runtime probe (`bun run farmbench run --seed 1 --driver noop_loop --years 1 --execution-path dispatcher`):
 
-Additionally, the doc's description of `runCalibrationSweep` ("checks modeled
-revenue against `REVENUE_GUARDRAIL`") does not match its code: the function
-compares driver terminal/opening NAV ratios via `driverWithinBand`
-(calibration.ts:183–187) and never reads `REVENUE_GUARDRAIL` (which is used only
-at calibration.ts:105, 752, 764 by other functions).
+- completed in 29m26s, 1304 steps, `finalHash 3ccd631dac95a3d7ab70de36f559d852aeb12a7a1b323965fc6c840bc2130d2d`, `navCents 4,249,496`.
+- The result carries no calibration-band observations and no call to `evaluateCalibrationBands`.
 
-## What works
+## Verdict for this stage
 
-- Every band is evaluated exactly once against a typed observation; unit
-  mismatches and null values are explicit dispositions, not silent passes
-  (`#evaluateCalibrationBand`, calibration.ts:1290–1353).
-- Band and source-register coverage is cross-checked
-  (`summarizeCalibrationSourceCoverage`, calibration-report.ts:1301–1305).
-- V8 refuses an incomplete or duplicated band set (gates.ts:1015–1022).
+**Bands are evaluated, but only at release from a static operator evidence file — never from a season run.** The prompt's "from a `--seed 1` run, are all calibration bands evaluated" is answered **no**: there is no run→band observation link.
 
-## What is broken or missing for an AI agent
+## Evidence
 
-- No band is evaluated against a 365-day (or any-day) season run in the live
-  path; a season outcome and a calibration verdict are disconnected (F2).
-- The only run-derived helper is dead in production, and the doc's description
-  of it (`REVENUE_GUARDRAIL`) does not match its code (F2).
+- `source-verified`: `calibration.ts#CALIBRATION_BANDS`, `#evaluateCalibrationBands`, `#evaluateCalibrationBand`; `scripts/calibration-report.ts:1365`; `scripts/release.ts`; `gates.ts#evaluateCalibration`.
+- `runtime-probed`: calibration report JSON (`/tmp/calib-report.json`); 365-day CLI season.
+- `season-probed`: seed 1, 365 days, no calibration fields.
 
-## How to fix
+## Fix
 
-Call `#runCalibrationSweep` (or a one-seed, 365-day variant) from
-`#buildCalibrationRelease`, merge its metrics by id, and pass the merged list to
-both `#calibrationAcceptanceGate` and `#calibrationEvidence`; correct the
-`lat.md/validity.md` sentence. If the sweep is intentionally retired, delete it
-and fix the doc instead of publishing a dead helper. See **F2** in
-`findings-and-fixes.md`.
-
-## Stage verdict
-
-| Check | Result |
-| --- | --- |
-| Exposed | No (operator script) |
-| Reachable | Yes — `release.ts` → `calibration-report` → `evaluateCalibrationBands` |
-| Functional | Partially — static observations only; no run-derived evaluation in production |
+Record the separation in `lat.md/validity.md` (bands are a release gate over operator evidence, not a season output), or add a run-evidence collector that feeds run outcomes into `evaluateCalibrationBands`. See `findings-and-fixes.md#F-03`.

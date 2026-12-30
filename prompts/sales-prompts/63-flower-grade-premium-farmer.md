@@ -6,6 +6,7 @@ You are auditing FarmBench for agentic readiness under **one narrow sales/valuat
 
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
 
+- `lat.md/flowers.md` — ornamental flower enterprise: catalog identity and bunch units, repeat-cut lifecycle, quality/storage/postharvest, cooler capacity and enterprise budget, markets and settlement.
 - `lat.md/enterprise-economics.md#Enterprise economics#Chains and sale paths` — the grade-to-price settlement authority.
 - `lat.md/crops.md#Crops and soil#Crop quality and rotation memory` — where a cut lot's grade is stamped and persisted.
 - `lat.md/marketing-channels.md#Marketing channels#Direct channels` — how standing scales a florist premium.

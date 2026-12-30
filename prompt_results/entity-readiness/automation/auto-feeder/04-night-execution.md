@@ -1,49 +1,83 @@
-# Stage 4: Night execution and the advisory trap
+# 4. Night execution and the advisory trap
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe was performed).
+## Scope
 
-The Night loop executes a bound `auto_feeder` only when a serviced, powered asset exists; a rule without an asset records `no_execution_seam` and an advisory notice without changing farm state beyond the notice and the Night execution log.
+`runNightAutomations` (default seed `'farmbench'`): does a rule execute only
+when a serviced, powered asset exists; does the no-asset path emit
+`no_execution_seam` + `AUTOMATION_RULE_ADVISORY` without economic mutation; is
+an advisory-only rule honestly recorded as not applied.
+
+## Source trace
+
+Live caller: `createSchedulerSystem` in
+`src/farmbench/engine/scheduler/index.ts` invokes
+`runNightAutomations(state, completedClock, context.seed)` only when
+`completedClock.phase === 'night'`. The function's default seed is
+`'farmbench'`; the scheduler threads the run's seed. `runTick` runs the
+scheduler system in slot 4 of `CANONICAL_SYSTEM_ORDER`.
+
+Order inside `runNightAutomations`:
+
+1. `advanceInfrastructureNight`, `advanceDrainageNight`,
+   `advanceWasteInspectionNight`.
+2. `chargeAutomationAnnualMaintenance` (once per asset per crop year, with a
+   per-asset `lastMaintenanceYearIndex` stamp and prorated mid-year first
+   charge).
+3. `chargeAutomationLabourNight` (still-required hands × `DIRECT_LABOUR_CENTS_PER_HOUR`,
+   once per farm day via a ledger once-key).
+4. Enabled rules.
+
+For a non-irrigation rule (`auto_feeder`):
+
+- Resolve `assetForRule(next, rule.kind, rule.herdId ?? rule.fieldId,
+  rule.assetId)`.
+- If unresolved: push `{ applied: false, reason: 'no_execution_seam' }` and
+  append `AUTOMATION_RULE_ADVISORY`. This mutates only `notices` (and the
+  `lastAutomationNight` execution log); inventory, ledger, cash, condition and
+  herds are untouched. The message tells the agent whether the matching asset is
+  missing, worn out, or ambiguous.
+- If resolved but `!powerAvailable(next)` (or the same result via
+  `automationLoadWithinBackup`), push `power_unavailable` and emit one
+  `POWER_UNAVAILABLE` notice per Night.
+- If resolved and powered: `executeAutomationAsset` runs the effect, appends
+  its notes, computes `didWork`, and only when `didWork` calls
+  `useAutomationAsset` to wear condition by one point. The execution log records
+  `applied: outcome.didWork` and `reason:
+  asset_executed:auto_feeder:<stillRequired>h_hands_required`.
+- A second loop over installed assets records `no_enabled_rule` for any asset
+  not bound by an enabled rule, or `power_unavailable` when blocked, so an
+  unbound asset never executes.
+- `lastAutomationNight` is written when `executions.length > 0`.
+
+Considered whether an advisory rule could be counted as work: `applied` is
+`outcome.didWork`, and `didWork` excludes every no-op effect code
+(`NO_OP_EFFECT_CODES`, which includes `AUTOMATION_NO_FEED`,
+`AUTOMATION_FEED_HELD`, `AUTOMATION_NO_HERD`, etc.) and only treats a changed
+state reference or a real note as work. An advisory rule takes the
+`no_execution_seam` branch before `applyAutomationEffect` is called. Therefore
+advisory-only rules are never recorded as applied.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Evidence | Anchor |
 |---|---|---|
-| Exposed | PASS | Night is a normal phase tick; no tool call is needed to run the loop. The Evening prompt names `set_automation` as an Evening-committable rule tool (`lat.md/scheduler.md` line 80). |
-| Reachable | PASS | `createSchedulerSystem` calls `runNightAutomations` whenever `completedClock.phase === 'night'` (scheduler/index.ts lines 2307–2314). |
-| Executed | PASS | Rule loop: `assetForRule` → power gate → `executeAutomationAsset` → `applyAutomationEffect`; second loop runs bound assets that no rule already executed (automation.ts lines 743–845). |
-| Effective | PASS | The `auto_feeder` branch of `applyAutomationEffect` moves real inventory into the herd reserve (stage 5). |
-| Observable and recoverable | PASS | Executions are recorded in `extendedSystems.lastAutomationNight` (862–874), surfaced by `get_power_status.lastNightExecutions` and the automation desk; `get_automation_status` shows the rules but not the executions (AF-L2). |
-| Settled and durable | PASS | `lastAutomationNight` is invariant-checked (`invariants-extra.ts` lines 2912–2951) and persisted with extended systems. |
-| Repeatable and economical | PASS (mechanics) | Once-per-asset-per-night is enforced by `wornAssets`; a second rule on the same asset logs `asset_already_executed_tonight:<id>` instead of re-running. |
+| Night-only invocation and default seed `'farmbench'` | source-verified | `scheduler/index.ts#createSchedulerSystem`; `automation.ts#runNightAutomations` |
+| Rule executes only with a serviced, bound, powered asset | source-verified | `automation.ts#runNightAutomations`; `automation-assets.ts#assetForRule` |
+| Missing asset → `no_execution_seam` + `AUTOMATION_RULE_ADVISORY` | source-verified | `runNightAutomations` advisory branch |
+| Advisory path changes no economic state | source-verified | branch only appends notices / `lastAutomationNight` |
+| `applied` is derived from real work, not from a note | source-verified | `executeAutomationAsset`, `NO_OP_EFFECT_CODES` |
+| Execution log persisted to `extendedSystems.lastAutomationNight` | source-verified | end of `runNightAutomations` |
 
-## Trace
+## Judgement
 
-`src/farmbench/engine/automation.ts#runNightAutomations(state, clock, seed = 'farmbench', containment?)` (lines 547–876):
+**Pass.** The advisory trap is closed in source: advisory rules are
+non-mutating economically and visibly marked `applied:false`; a real
+`auto_feeder` run requires a serviced asset bound by an enabled rule and
+available power. No runtime probe was run, so the actual Night ordering in a
+fixed-seed run is not independently confirmed.
 
-1. Pre-passes: `advanceInfrastructureNight`, `advanceDrainageNight`, `advanceWasteInspectionNight`, `chargeAutomationAnnualMaintenance`, `chargeAutomationLabourNight` (556–560). See stage 6 for the two automation charges.
-2. Rules snapshot from the input state (561); `executions` array (562); `wornAssets` set (563).
-3. For each enabled rule:
-   - `irrigation_timer` gets its own work-order branch (566–739), outside this entity's scope except that it also wears the controller through `executeAutomationAsset`.
-   - Other kinds resolve `asset = assetForRule(next, rule.kind, rule.herdId ?? rule.fieldId, rule.assetId)` (743–748).
-   - No asset: push `{ applied: false, reason: 'no_execution_seam' }`, append `AUTOMATION_RULE_ADVISORY` (749–767), continue. No inventory, herd, cash or condition change.
-   - No power or load beyond backup: push `{ applied: false, reason: 'power_unavailable' }`, append `POWER_UNAVAILABLE` (768–783), continue.
-   - Already worn/executed this Night: `asset_already_executed_tonight:<id>` (785–793).
-   - Otherwise `executeAutomationAsset(next, asset, clock, seed)`; the result's `applied` is `outcome.didWork` (794–802).
-4. Second loop over installed assets (807–845): an asset not worn and not bound by any enabled rule logs `no_enabled_rule`; a bound asset re-checks power and executes.
-5. `advancePowerNight(next)` after evaluation (859), so every Night reported in the log was seen as grid-down by consumers.
-6. `lastAutomationNight` is written when any execution row exists (862–874).
+## Validation status
 
-`src/farmbench/engine/automation.ts#executeAutomationAsset` (226–262): evaluates the effect first, appends only bounded notices, derives `didWork` from a real state change or a non-no-op note (with two honest exceptions: generator standby during a carried outage, camera monitoring while powered), and wears the asset through `useAutomationAsset` only when `didWork`.
-
-`src/farmbench/engine/automation.ts#NO_OP_EFFECT_CODES` (151–164) includes `AUTOMATION_NO_FEED`, `AUTOMATION_FEED_HELD`, `AUTOMATION_NO_HERD`, `AUTOMATION_NO_PIVOT`, `AUTOMATION_NO_CASH`, `AUTOMATION_NO_DRYER`, `AUTOMATION_NO_DRYER_FUEL`, `AUTOMATION_DRYER_UNSERVICED`, `AUTOMATION_NO_MANURE_STORAGE`, `AUTOMATION_VENTILATION_IDLE`, `AUTOMATION_SECURITY_MONITORED`, `AUTOMATION_GENERATOR_READY`.
-
-Seed: the scheduler passes `context.seed` when it is a string, otherwise `undefined`; the default parameter then supplies `'farmbench'` (scheduler/index.ts line 2312, automation.ts line 550).
-
-## Entity-specific checks from the prompt
-
-- Rule called only when a serviced, powered asset exists: yes.
-- Otherwise `no_execution_seam` with `AUTOMATION_RULE_ADVISORY` and no state change: yes for farm state; the notice and `lastAutomationNight` are appended, and `advancePowerNight` may still advance an unrelated outage clock.
-- Advisory-only rule is not counted as a working loop: `applied` is false and the reason is explicit. Note that the labour-saving credit is still granted for the installed (possibly unbound) asset by a separate helper (AF-M1), which is the one place an advisory asset has a real benefit.
-- The prompt's earlier AF-03/AF-04 concerns are not reproducible: `applied` comes from `didWork`, which excludes every no-op note code, and an unlinked feeder idles with `AUTOMATION_NO_HERD`.
-
-Back to the [pack index](README.md).
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Stage verdict: functional

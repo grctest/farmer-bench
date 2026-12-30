@@ -105,7 +105,7 @@ export function compactionUplift(input: {
   const weightKg = Math.max(0, Math.min(20_000, input.implementWeightKg ?? 0));
   const pressureKpa = input.tyrePressureKpa ?? 0;
   const wetness = input.waterFilledPoreSpace ?? input.saturation;
-  const wet = wetness > 0.85;
+  const wet = wetness >= 0.85;
   const weightTerm = Math.min(1, weightKg / 6_000) * (wet ? 0.12 : 0.04);
   const pressureTerm =
     pressureKpa <= 0
@@ -416,6 +416,10 @@ export interface LimeStaleness {
   readonly stale: boolean;
   readonly ceilingDragRetained: boolean;
   readonly seasonsSinceApplication: number;
+  /** Absolute days since the lime application day. */
+  readonly daysSinceApplication: number;
+  /** Days until the within-horizon staleness window opens (0 once stale). */
+  readonly daysUntilStale: number;
   readonly reason: string;
   /** True when the requested three-season rule cannot mature in the horizon. */
   readonly paybackBeyondHorizon?: boolean;
@@ -461,11 +465,14 @@ export function limeStaleStatus(input: LimeStalenessInput): LimeStaleness {
     input.lastSoilTestYearIndex * 365 + input.lastSoilTestDay >
       appliedOrdinal &&
     input.lastSoilTestYearIndex * 365 + input.lastSoilTestDay <= clockOrdinal;
+  const daysUntilStale = Math.max(0, staleAfterDays - daysSinceApplication);
+  const windowFields = { daysSinceApplication, daysUntilStale };
   if (input.status === undefined || input.status === 'none' || !pastWindow) {
     return {
       stale: false,
       ceilingDragRetained: false,
       seasonsSinceApplication,
+      ...windowFields,
       reason:
         input.status === undefined || input.status === 'none'
           ? 'no_lime_application'
@@ -478,6 +485,7 @@ export function limeStaleStatus(input: LimeStalenessInput): LimeStaleness {
       stale: false,
       ceilingDragRetained: false,
       seasonsSinceApplication,
+      ...windowFields,
       reason: 'retest_verified',
       ...extra,
     };
@@ -486,6 +494,7 @@ export function limeStaleStatus(input: LimeStalenessInput): LimeStaleness {
     stale: true,
     ceilingDragRetained: true,
     seasonsSinceApplication,
+    ...windowFields,
     reason: usesThreeSeasonRule
       ? 'lime_applied_three_seasons_ago_without_retest'
       : 'lime_stale_within_horizon_without_retest',

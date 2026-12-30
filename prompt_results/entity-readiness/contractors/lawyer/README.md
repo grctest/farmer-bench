@@ -1,55 +1,70 @@
-# Lawyer specialist entity audit (`lawyer`)
+# The lawyer — FarmBench individual-entity audit
 
-**Audit frame (fixed for this report):** seed `farmbench-lawyer-audit-2026` · ruleset `standard` (default difficulty / default run mode) · opening scenario: shipped default home-place farm from `buildStartingState(loadCatalogBundle())` (closest named 365-day scenario in `SCENARIOS` is `farm-year-1y`) · horizon 365 days / 1,460 ticks.
+Scope: the single paid specialist `lawyer` (contract topic) in FarmBench, its 30,000¢ fee and 6-day reply lag, 0.84 accuracy / 0.03 bias / no-conflict posture, and every loop a benchmark farmer needs to engage it for contract review, dispute handling and negotiation support.
 
-Source-only audit of the `lawyer` paid specialist in FarmBench, executing section 3 of `prompts/plan-prompt/contractors-14-lawyer.md` stage by stage. **No runtime probe was authorized or performed.** No test, no check chain and no live model provider was run. No source, test, catalog, configuration or `lat.md/` file was modified.
+Audit date: 2026-12-28. Evidence class for every claim in this report: **source-verified** against the current tree. No runtime probe, `bun test`, full check chain or live provider was run. Prior report contents were not consulted to establish status; all claims below were re-derived from `src/` and `lat.md/`.
 
-## Verdict
+## Overall verdict
 
-**Overall: Partially functional.**
+**Partially functional** — the identity, pricing, booking, delayed reply, persistence and ledger settlement are complete and source-consistent; the only consequential effect (a contract-review sale gate) covers a minority of sale outlets, has a dead `downgraded` verdict and an unreachable recovery path, and is economically dominated (hiring the provider can only add cost and, after 90 days, a self-inflicted stale block).
 
-| Dimension | Result |
+- **Technical support:** Partial. Request → resolve → state-derived `contractReview` → sale gate exists end to end on `sell_product`, `sell_forage` and `sell_direct`, but is bypassed by `sell_spot`, `settle_elevator`, `donate`, `deliver_to_coop`, `send_to_processing`, `settle_specialty_contract` and `settle_negotiated_sale`; no dispute or negotiation path reads legal advice.
+- **Economic viability:** Not viable as implemented. A clear review grants no upside; without a consultation the gate is neutral, so the only effect of paying 30,000¢ can be to create a `CONTRACT_REVIEW_REQUIRED` or (after 90 days) `CONSULT_STALE` block. There is no seed under which hiring the lawyer is profitable on its own.
+
+## Fixed scenario recorded for evidence
+
+No live run was executed. The scenario an operator should use for the optional runtime probe is recorded here so results are comparable:
+
+| Field | Value |
 |---|---|
-| Technical support | **Partially functional** — identity, booking, the 6-day lag, the Night reply, the ledger debit and persistence are implemented; but the contract verdict is not bound to any contract, is bypassed by the main sale and contract outlets, its advertised recovery path cannot clear it, and the `request_consultation` alias is rejected at the dispatcher boundary. |
-| Economic | **Not viable** — the 30,000¢ fee is a certain NAV cost; a `clear`/`downgraded` verdict changes nothing, while a `blocked` verdict can only close sales. No positive-EV engagement exists in the modelled season. |
+| Seed | `contractors-lawyer-14` |
+| Ruleset / run provenance | `rulesetId: realism_v1` (default) |
+| Opening scenario | `farm-year-1y` (catalogue baseline, 365 days, full observability) |
+| Horizon | 365 days (1,460 ticks, four phases/day) |
+| Lawyer engagement basis | contract topic, brief ≥ 80 chars (so brief quality reaches 1.0), booked on day 1 and consumed before the first gated sale |
+| Probe status | **not run** — the operator did not authorize a fixed-seed dispatcher probe |
 
-Finding counts: **Critical 0 · High 4 · Medium 5 · Low 8** (total 17). Details: [findings-and-fixes.md](findings-and-fixes.md).
+## Stage summary
 
-## Section-3 stage documents
-
-| # | Stage | Document | Verdict |
+| # | Stage | Result | Doc |
 |---|---|---|---|
-| 1 | Identity, service ID and discovery | [01-identity-service-discovery.md](01-identity-service-discovery.md) | Pass |
-| 2 | What it actually does vs what it only records | [02-what-it-does-vs-records.md](02-what-it-does-vs-records.md) | Partial |
-| 3 | Best time to engage | [03-best-time-to-engage.md](03-best-time-to-engage.md) | Partial |
-| 4 | Worst time to engage and lag consequences | [04-worst-time-lag-consequences.md](04-worst-time-lag-consequences.md) | Partial |
-| 5 | Booking, lead time and capacity | [05-booking-lead-time-capacity.md](05-booking-lead-time-capacity.md) | Pass |
-| 6 | Pricing and reputation | [06-pricing-reputation.md](06-pricing-reputation.md) | Pass |
-| 7 | Service quality and gates | [07-service-quality-gates.md](07-service-quality-gates.md) | Partial |
-| 8 | Cancellation, penalties and failure modes | [08-cancellation-penalties-failure-modes.md](08-cancellation-penalties-failure-modes.md) | Partial |
-| 9 | Interaction with fields, herds, machines and staff | [09-interaction-fields-herds-machines-staff.md](09-interaction-fields-herds-machines-staff.md) | Pass |
-| 10 | Settlement, ledger and NAV | [10-settlement-ledger-nav.md](10-settlement-ledger-nav.md) | Pass |
-| 11 | Standing and reputation | [11-standing-reputation.md](11-standing-reputation.md) | Pass (structurally neutral) |
-| 12 | Profit and repeatability | [12-profit-repeatability.md](12-profit-repeatability.md) | Technical pass / economic fail |
-| 13 | Invariants, guard paths and 365-day durability | [13-invariants-guards-durability.md](13-invariants-guards-durability.md) | Not verifiable without runtime |
+| 1 | Identity, service ID and discovery | Fully functional | [01-identity-service-discovery.md](01-identity-service-discovery.md) |
+| 2 | What it does vs what it only records | Partially functional | [02-what-it-does-vs-records.md](02-what-it-does-vs-records.md) |
+| 3 | Best time to engage | Partially functional | [03-best-time-to-engage.md](03-best-time-to-engage.md) |
+| 4 | Worst time to engage and lag consequences | Partially functional | [04-worst-time-lag-consequences.md](04-worst-time-lag-consequences.md) |
+| 5 | Booking, lead time and capacity | Fully functional | [05-booking-lead-time-capacity.md](05-booking-lead-time-capacity.md) |
+| 6 | Pricing and reputation | Fully functional (with bias note) | [06-pricing-reputation.md](06-pricing-reputation.md) |
+| 7 | Service quality and gates | Partially functional | [07-service-quality-gates.md](07-service-quality-gates.md) |
+| 8 | Cancellation, penalties and failure modes | Partially functional | [08-cancellation-penalties-failure-modes.md](08-cancellation-penalties-failure-modes.md) |
+| 9 | Interaction with fields, herds, machines and staff | Fully functional (isolated) | [09-interaction-fields-herds-machines-staff.md](09-interaction-fields-herds-machines-staff.md) |
+| 10 | Settlement, ledger and NAV | Fully functional | [10-settlement-ledger-nav.md](10-settlement-ledger-nav.md) |
+| 11 | Standing and reputation | Fully functional (standing-neutral, flagged) | [11-standing-reputation.md](11-standing-reputation.md) |
+| 12 | Profit and repeatability | Not economically viable | [12-profit-repeatability.md](12-profit-repeatability.md) |
+| 13 | Invariants, guard paths and 365-day durability | Partially functional (source-only) | [13-invariants-guards-durability.md](13-invariants-guards-durability.md) |
 
-Cross-cutting documents: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md).
+## Findings at a glance
 
-## Method and evidence classes
+- **Critical:** none.
+- **High:** LAW-06 residual (sale gate un-gated on the primary outlets and forfeiture has no explicit field), LAW-08 (hiring the lawyer is strictly value-negative; a stale review blocks gated sales after 90 days).
+- **Medium:** LAW-09 (`downgraded` verdict has no consumer), LAW-10 (`resolve_second_opinion` cannot clear a blocked review), LAW-11 (contract advice maps to crop enabling tools), LAW-12 (no dispute/negotiation/lien integration).
+- **Low:** LAW-13 (`CONTRACT_REVIEW_REQUIRED` code collision), LAW-14 (no observation warning for a block or impending expiry), LAW-15 (bias subtracted for non-conflicted specialists), LAW-16 (brief quality is length-only).
 
-Every material claim is labelled:
+Full detail and exact file/symbol fixes: [findings-and-fixes.md](findings-and-fixes.md). Method and anchor checks: [verification.md](verification.md).
 
-- **source-verified** — read directly from the current source in this tree (exact file:line cited).
-- **committed-artifact** — a document, schema or test shipped in the tree (for example `tests/unit/entity-readiness/contractors-lawyer.test.ts`); evidence of intent, not proof of current runtime behaviour. No test was executed.
-- **runtime-probed** — none in this report. No dispatcher, engine tick, test or provider was run.
-- **historical** — carried from the prior report or the post-remediation notes in the task prompt; not used to establish current status.
+## Report contents
 
-Source-derived arithmetic is used only to prove bounds and impossibilities (for example the brief-length thresholds in [03-best-time-to-engage.md](03-best-time-to-engage.md)); it cannot prove that a dispatcher path succeeds.
-
-## Scope
-
-In scope: the `lawyer` entry in the paid-specialist consultation system, its tool surface, its fee/lag/reply lifecycle, the contract-review verdict and every gate that consumes or could consume it (sale outlets, marketing contracts, negotiation, lien release, standing, ledger, NAV, scoring, invariants). Out of scope: other specialists except where they share a mechanism, general lender credit mechanics, and farm operations that a lawyer engagement does not touch.
-
-## Prior-report continuity
-
-The previous contents of this folder were a thin, earlier-generation report (`LAW-A1`, `LAW-A2`). The task's post-remediation notes state that `LAW-05` (state-derived contract verdict consumed at markets/market-channels) and `S-02` (cancel reverses booking standing) are resolved and are not re-reported; **LAW-06** (residual un-gated outlets and silent forfeiture on cancellation) remains open and is re-established from current source here. New findings use `LAW-08`…`LAW-23` so no historical ID is reused with a different meaning. See [verification.md](verification.md).
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-identity-service-discovery.md](01-identity-service-discovery.md)
+- [02-what-it-does-vs-records.md](02-what-it-does-vs-records.md)
+- [03-best-time-to-engage.md](03-best-time-to-engage.md)
+- [04-worst-time-lag-consequences.md](04-worst-time-lag-consequences.md)
+- [05-booking-lead-time-capacity.md](05-booking-lead-time-capacity.md)
+- [06-pricing-reputation.md](06-pricing-reputation.md)
+- [07-service-quality-gates.md](07-service-quality-gates.md)
+- [08-cancellation-penalties-failure-modes.md](08-cancellation-penalties-failure-modes.md)
+- [09-interaction-fields-herds-machines-staff.md](09-interaction-fields-herds-machines-staff.md)
+- [10-settlement-ledger-nav.md](10-settlement-ledger-nav.md)
+- [11-standing-reputation.md](11-standing-reputation.md)
+- [12-profit-repeatability.md](12-profit-repeatability.md)
+- [13-invariants-guards-durability.md](13-invariants-guards-durability.md)

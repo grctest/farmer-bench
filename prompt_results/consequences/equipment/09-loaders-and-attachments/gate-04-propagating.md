@@ -1,43 +1,53 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-**Verdict: PARTIAL.** Infrastructure failure genuinely reaches drainage, field access, storage, livestock and theft; storm/fire reach machine condition, resale and NAV. Loader construct itself does not reach crops, compaction or neighbours, and a "bad grade floods the neighbour" chain has no construct-quality input.
+## Outcome
 
-## Gate record
+**Partially functional (source-verified).**
 
-| Record | Value |
-|---|---|
-| Public tool/action and schema | `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `repair_structure`, `start_work_order`/`activate_work_order` (construct), `start_work_order` (drain/irrigate), `repair_tile`, `get_infrastructure_status`, `get_drainage_status` |
-| Registration/availability predicate | Phase gates; handler bounds `MAX_INFRASTRUCTURE_ASSETS = 100`, known field id, cash; failed asset gate applies to field orders |
-| Handler | `infrastructureToolEntries`; `createOperationWorkOrder`; `activateOperationWorkOrder`; `applyFieldOperationCompletion` |
-| Engine mutation | `asset.failed`/`conditionPct`; `applyInfrastructureServiceDerates` writes `field.infrastructureServiceFactor` and `field.drainage.assetServiceFactor`; `stampDrainageRunoff` writes bounded runoff stamps; `applyStructureWeatherDamage`/`applyMachineStormDamage`/`applyFloodAssetExposure` write condition/resale |
-| Scheduler/Night caller | `advanceInfrastructureNight` (inside `runNightAutomations`); `runScheduler` checks `infrastructureBlocksField`; `createMachinerySystem` damage pass |
-| Persisted state | `extendedSystems.infrastructure.assets[]`, `infrastructure.runoffStamps[]`, `fields[].infrastructureServiceFactor`, `fields[].drainage.assetServiceFactor`, machine/structure condition and resale, `stormDamagePct`, `lastFloodDamageEventId` |
-| Observation/alert | `INFRASTRUCTURE_FAILED*` and `INFRASTRUCTURE_INSPECTION_DUE` notices with `failedAssetIds`/`enablingTool`; `get_infrastructure_status` fields `overdueDays`, `daysUntilDue`, `serviceFactor`, `blockingCode`; `get_drainage_status` fields `effectiveDrainageMmPerDay`, `infrastructureServiceFactor`, `outletBlocked`, `blowoutProbability`; `MACHINE_STORM_DAMAGE`, `FLOOD_ASSET_DAMAGE`, `DRAINAGE_RUNOFF_PERSISTED` |
-| Recovery action | `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `repair_structure`, `repair_tile`, `manage_water_ops` block/unblock, `protect_flood_assets` |
-| Buyer/disposal gate | Conditioned asset/structure values feed sale and NAV |
-| Ledger/NAV settlement | Registration structures/cash; repair repairs/cash; NAV prices infrastructure condition and structure/storage buckets |
-| Exact source symbol(s) | `src/farmbench/engine/infrastructure-assets.ts#infrastructureBlocksField`, `#advanceInfrastructureNight`, `#applyStructureWeatherDamage`, `#applyMachineStormDamage`, `#applyFloodAssetExposure`; `src/farmbench/engine/infrastructure-service.ts#drainageAssetServiceFactor`, `#applyInfrastructureServiceDerates`; `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay`; `src/farmbench/engine/events.ts` lines 1189-1223 |
-| Evidence class | source-verified |
+Real coupling exists from a broken/grounded loader to work-order pauses and every
+construct order on that machine, from a failed drainage asset to field-block gates and
+tile-drainage derate, and from storm/flood to structure/machine condition and NAV. Two
+required spread paths are **not** populated: runoff never spreads to adjacent fields
+(`spreadToFieldIds` is never written), and failed fence/gate assets do not block field
+work (only `ditch`/`culvert`/`lane`/`field_entrance` do).
 
-## Propagation paths that exist
+## Live coupling paths (source-verified)
 
-- Failed ditch/culvert/lane/field-entrance asset -> `infrastructureBlocksField` returns true -> field work orders are skipped/paused and `infrastructureFieldGate` names the failed ids and repair tool.
-- The same failed assets multiply `drainageAssetServiceFactor` -> persisted `field.drainage.assetServiceFactor` -> `effectiveDrainageCoefficientMmPerDay` -> waterlogging/trafficability. This is the real ditch/culvert -> crop path.
-- Newly failed drainage assets stamp bounded runoff records (`stampDrainageRunoff`, `DRAINAGE_RUNOFF_STAMP_WATER_MM`, `DRAINAGE_RUNOFF_STAMP_SOIL_KG_HA`, max 60 stamps) which persist and attribute water/soil to the field.
-- Failed fences/gates feed `failedInfrastructureKinds` (pasture assignment refusal) and `THEFT_UPLIFT_BY_ASSET` (0.35 fence, 0.2 gate) in the theft-deterrence factor.
-- Failed barn removes 20 head of housing capacity; failed grain bin/silo raises storage spoilage; failed well/pump refuses irrigation/stock water; failed generator disables backup power.
-- Storm/flood damage machine and structure condition and resale, which reaches NAV and sale quotes through `withRecomputedResale`/`applyStructureConditionWrite`.
+| From | To | Mechanism |
+|---|---|---|
+| Loader breakdown / grounding / dry tank | Every active construct order bound to that machine | `machinery-system.ts` pause + `MACHINE_GROUNDED` / `MACHINE_BREAKDOWN` notices; `machineCapabilityVerdict` re-run each tick (`scheduler/index.ts` ~1059) |
+| Loader service overdue | Binding refused (`DUE_SERVICE`) | `machineCapabilityVerdict`; `schedule_maintenance` enabling tool |
+| Failed `ditch`/`culvert`/`lane`/`field_entrance` | Field work blocked; paddock assignment blocked; tile drainage derate | `infrastructureBlocksField`, `infrastructureFieldGate`; `DRAINAGE_ASSET_KINDS`; `applyInfrastructureServiceDerates` → `field.drainage.assetServiceFactor` → `effectiveDrainageCoefficientMmPerDay` (`tile-drainage.ts`); `validatePastureAssignment` (`housing.ts`) |
+| Failed drainage asset | Persisted `runoffStamps` on the asset's field | `advanceInfrastructureNight` → `stampDrainageRunoff` (water 10 mm, soil 150 kg/ha) |
+| Persisted runoff | Extra flood exposure on the same field | `floodRunoffExposureBonusPct` (≤10 pct) inside `applyFloodAssetExposure` |
+| Storm (`hail`, etc.) | Damage to structures, infrastructure assets and unsheltered machines | `events.ts` → `applyStructureWeatherDamage` + `applyMachineStormDamage` |
+| Flood | Asset damage (≤15 pct) and crop/worker hazard | `applyFloodAssetExposure`; flood exposure hook |
+| Broken/grounded loader | Shared machine/crew capacity | `boundMachineIds`, scheduler capacity gate; cannot be sold while bound (`MACHINE_IN_USE`) |
+| Failed `barn` | Herd housing capacity loss | `failedInfrastructureCount(state,'barn')`, `FAILED_BARN_CAPACITY_LOSS_HEAD = 20`, `barnCapacityLossHead` |
+| Failed `grain_bin`/`silo` | Storage spoilage (`failedStorageSpoilageFactor`) | `infrastructure-assets.ts` |
+| Failed `well`/`pump` | Pump-dependent crop orders blocked | `infrastructure-service.ts`, `PUMP_DEPENDENT_ORDER_BLOCKED` |
 
-## Propagation paths that do not exist
+## Missing / partial propagation (source-verified)
 
-- Loader construct does not write `field.compaction`: `compactionUplift` is consumed only at planting completion (`crop-completion.ts` line 1202), never on a construct pass. A heavy bucket over saturated ground therefore leaves no soil or crop compaction.
-- Construct does not touch the crop stand: `applyFieldOperationCompletion` for `construct` only calls `applyStructureConstruction`; there is no crop damage, lodging or stand-loss write.
-- Construct has no quality/defect output, so a poorly graded ditch is identical to a good one; the only drainage coupling is the pre-existing failure state of a registered asset.
-- No loader path writes neighbour standing or a neighbour liability (no shared helper is called from construct).
-- `perimeter_fence` is a `Structure`, not an `InfrastructureAssetState`; a failed fence structure reaches housing/energy service but not the gate/livestock-escape path that only reads infrastructure assets.
+1. **Adjacent-field runoff spread is never populated.** `stampDrainageRunoff` accepts
+   `spreadToFieldIds`, but no caller passes it (`rg spreadToFieldIds`: only the type and
+   the function itself). A failed culvert therefore ponds only its own field; the prompt's
+   "bad grade floods adjacent fields" worst case is not reachable. (F-08)
+2. **Fence/gate failure has no livestock-escape consumer.** `fence`/`gate` are excluded
+   from `DRAINAGE_ASSET_KINDS`, so `infrastructureBlocksField` does not block work; no
+   engine path reads a failed fence/gate to release herds. (F-13)
+3. **Neighbour liability** from a failed drainage asset is not implemented: there is no
+   neighbour spread write for drainage failures (`offFarmSpreadPolicy` exists for a
+   different spread domain).
+4. **Construct orders do not propagate to field compaction**: `compactionUplift` is
+   consumed only by planting physics (`crop-operations.ts:463`), not by construct
+   completion (`applyFieldOperationCompletion` handles only `construct_structure`).
 
-## Positive/negative scenarios
+## Gate verdict
 
-- Positive: register a ditch (100,000c), let Night failure set `failed`, then a field order is blocked and drainage effective coefficient drops by the published derate; `repair_infrastructure_asset` restores 100 and the factor to 1.
-- Negative: a loader construct on a structure with no linked infrastructure asset changes no field drainage factor.
-- Negative (gap): a construct order with a low-skill operator and saturated ground produces the same +10 structure condition and the same `field.compaction` as a careful pass.
+- Field-access, drainage, shared-capacity, storm/flood, structure/storage propagation:
+  **yes** (source-verified).
+- Adjacent-field flood spread, neighbour liability and fence/gate livestock escape:
+  **no** (source-verified gap).
+- Evidence class: **source-verified**; runtime not re-probed.
+

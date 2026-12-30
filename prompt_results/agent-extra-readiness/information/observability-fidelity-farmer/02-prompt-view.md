@@ -1,28 +1,71 @@
-# Stage 2 — Prompt view
+# 02 — Prompt view
 
-Question: does `applyObservability` change only the prompt view and leave canonical state untouched?
+## Scope
+
+Does `applyObservability` change only the prompt view and leave canonical
+state untouched?
+
+## Contract traced
+
+- `src/farmbench/providers/prompt.ts#buildDayPrompt` builds `rawObservation`
+  through `cachedObservation` (line 537), then calls
+  `applyObservability(rawObservation, {level, seed})` at line 554.
+- `src/farmbench/runner/observability.ts#applyObservability` returns the input
+  for `full`; otherwise it spreads/copies the observation and returns a new
+  view with an `observability` metadata block.
+- `lat.md/providers.md#Fidelity and perturbation` defines the four levels;
+  `lat.md/tools.md#Observations` says the provider loop rebuilds the view and
+  trims it to the context window.
+
+## Runtime evidence (seed 1)
+
+`probes/probe-01-baseline-and-prompt.seed1.out`:
+
+| Level | Field soil water | Alerts | Prompt chars | Prompt hash (prefix) | `observability.level` in prompt | State hash after prompt |
+|---|---|---|---|---|---|---|
+| `full` | 140 | 18 | 78242 | `89557d3a…` | no | `05f4e207…` |
+| `noisy` | 134.44 | 18 | 78539 | `b40189cc…` | yes | `05f4e207…` |
+| `delayed` | 140 | 18 | 78247 | `1f6509b6…` | yes | `05f4e207…` |
+| `missing` | 140 | 12 | 77112 | `3f691a96…` | yes | `05f4e207…` |
+
+- Every prompt hash is distinct (fidelity is visible in the prompt view).
+- The canonical state hash is unchanged after every prompt build, and the
+  baseline raw observation JSON is unchanged after all four transforms.
+- Prompt metadata for non-full levels includes the literal `level` and a
+  64-character `reportKey`; `full` has no metadata block.
+- The prompt also contains the observation's noise/omission notes, so the
+  agent is told what was perturbed.
 
 ## What works
 
-- **Live caller chain for the prompt:** `src/farmbench/providers/session.ts#runProviderDay` → `src/farmbench/providers/prompt.ts#buildDayPrompt` → `cachedObservation(session.run.state, {...})` (lines 523–539) → `applyObservability(rawObservation, { level, seed })` (lines 540–543). The observation passed in is a *cached projection of state*, not state itself; `cachedObservation` (`src/farmbench/engine/observe.ts#cachedObservation`, lines 822–841) returns a `WeakMap`-keyed `Observation` object.
-- **The transform is a pure copy.** `applyObservability` (`src/farmbench/runner/observability.ts` lines 185–275) builds new arrays/objects with spreads and `filter` (`transformFields` 97–116, `transformHerds` 119–149, `ambiguousAlerts` 162–177, `withoutRecord` 151–159). It never assigns into `observation` or into `FarmState`. `full` returns the input by reference (line 190).
-- **Critical-alert disclosure is prompt-only and level-aware.** `buildDayPrompt` computes `unobservableCriticalAlerts` from `rawObservation.alerts` minus the visible ids (prompt.ts lines 544–561) and attaches them to the prompt window (lines 937–939), so a dropped critical alert still carries its id, severity, enabling tool and deadline in the prompt.
-- **Noise/drop scheduling is seed-addressed and deterministic.** `unitDraw` hashes `{observability: key}` with `canonicalHash` (observability.ts lines 72–75); `baseKey` includes level, date, tick and seed (lines 86–94, 193).
+- `applyObservability` is a pure view transform and never mutates canonical
+  state.
+- `full` is a true no-op (object identity preserved).
+- Repeated calls produce deterministic output.
 
 ## What is broken or missing
 
-- **The prompt view is not the only view that is transformed.** The same fidelity projection is also applied to read-tool payloads by the dispatcher (stage 4 / finding F1). If the lens requires tool payloads to remain fidelity-free, this is a contract violation, not a prompt-only effect.
-- **`noisy` injects a fabricated alert into the prompt view** (`observability:ambiguous-alert`, lines 168–174) with no `enablingTool` — unlike engine alerts, which are normalized through `noticeEnablingTool`. Recorded as finding F7.
-- **`delayed` keeps the current-day transcript in this path** (lines 213–240 leave `activity.transcript` intact) while the generic read path strips `transcript`/`activity` as current-day keys (lines 292–298, 440–442). Inconsistent delayed contract — finding F5.
-
-## Evidence
-
-- `src/farmbench/providers/prompt.ts#buildDayPrompt` lines 523–561, 937–939 (live caller of `applyObservability`).
-- `src/farmbench/runner/observability.ts#applyObservability` lines 185–275; `#transformFields` 97–116; `#transformHerds` 119–149; `#ambiguousAlerts` 162–177.
-- `src/farmbench/engine/observe.ts#cachedObservation` lines 822–841.
-- `lat.md/providers.md#Fidelity and perturbation` lines 59–64; `lat.md/providers.md#Agent observability` lines 73–82.
+- The prompt path itself is correct for the stated guarantee, but the same
+  transform is also invoked for tool payloads by
+  `runner/dispatcher-transcript.ts#observationWithSessionContext` (H3), so
+  fidelity is not prompt-view-only in the running session.
+- `reportKey` is published into the prompt (`level` + `reportKey`) with no
+  downstream consumer (M3).
+- For `missing`, the prompt view still carries dependent views referring to
+  omitted ids (H2).
 
 ## Fix
 
-- Reconcile the "prompt-view-only" claim with the dispatcher's read-tool projection (see `findings-and-fixes.md#F1`).
-- Add an enabling tool to the ambiguous alert and align the delayed transcript policy (`#F7`, `#F5`).
+- Keep `applyObservability` pure as it is; remove the read-tool projection
+  from `observationWithSessionContext` if the intended contract is
+  prompt-view-only (H3).
+- If the metadata is meant for the agent, document the reason; otherwise drop
+  `reportKey` from the prompt payload and rely on run provenance for grouping
+  (M3).
+- Fix the dependent-view filtering in `applyObservability` (H2).
+
+## Evidence / status
+
+- Probes: `probes/probe-01-baseline-and-prompt.seed1.out`.
+- **Status: PASS for prompt-view isolation; FAIL for the wider session
+  contract (see H3).**

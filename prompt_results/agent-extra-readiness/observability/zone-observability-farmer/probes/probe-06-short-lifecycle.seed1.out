@@ -1,0 +1,50 @@
+{
+  "start": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0
+    },
+    "stateHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+    "zoneDetailCode": "OK",
+    "zoneCellsTotal": 80900,
+    "zonePageAudit": {
+      "pages": 10001,
+      "cellsCovered": 50005,
+      "cellsTotal": 80900,
+      "complete": false,
+      "duplicate": false
+    },
+    "gridCode": "OK",
+    "gridTotal": 1,
+    "alertsTotal": 0,
+    "herdCode": "OK",
+    "herdDetail": "individual"
+  },
+  "afterOneDay": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 2,
+      "phase": "morning",
+      "ticks": 4
+    },
+    "stateHash": "23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05",
+    "hashChanged": true,
+    "advanceCode": "OK",
+    "advanceMs": 16690,
+    "zoneDetailCode": "OK",
+    "zoneCellsTotal": 80900,
+    "alertsTotal": 0
+  },
+  "wakeWiring": {
+    "criticalWakeAlertIds": [
+      "ZONE_STRESS_ALERT:F-001:Z-01"
+    ],
+    "shouldWakeEarly": true,
+    "shouldWakeNone": false,
+    "quietDayHint": "Quiet day for zone, work-order and near-term deadline checks: no running work orders, near-term deadlines or zone/pen stress alerts.",
+    "endPhasePreview": "VALIDATION_ERROR",
+    "endPhasePreviewSleep": null
+  }
+}

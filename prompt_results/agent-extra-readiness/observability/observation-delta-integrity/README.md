@@ -1,61 +1,108 @@
-# Observation delta integrity - agent-readiness audit
+# The observation-delta-integrity farmer — audit report
 
-Lens: `observationDelta` reports only real notice/work-order/cash changes that
-reconcile to `buildObservation`.
-Persona: an AI agent playing a full 365-day season through the public tool
-surface, capturing `get_observation` before and after a cash-and-notice-producing
-action, feeding both views to `observationDelta`, and reconciling every count and
-currency delta against the `changes` sets.
+Audit of FarmBench under one narrow systems lens: **`observationDelta` reports
+only real notice / work-order / cash changes that reconcile to
+`buildObservation`**, end-to-end through the public tool surface and the
+365-day season.
 
-**Verdict: NOT READY for the delta contract; the full-view `get_observation` path is READY.**
-`get_observation` is registered, routed and callable, and the full view publishes
-notice/work-order counts, cash, debt, operating line and NAV. But delta mode is
-not exposed end-to-end: `mode` is dropped from the generated `get_observation`
-schema and is rejected by the dispatcher's own argument validation, while the
-dispatcher still applies the delta projection to the rejection payload. The
-delta itself also does not reconcile cleanly: `noticeCountDelta` needs an extra
-`noticesDroppedDelta` term, notice `removedIds` mixes real removals with
-100-notice-cap evictions (and evicted notices can reappear as `added`), and NAV
-changes disappear when either side lacks `navCents`.
+- Prompt: `prompts/extra-prompts/observability/11-observation-delta-integrity-farmer.md`
+- Tree audited: current checkout, re-derived 2026-12-29
+- Method: `lat.md` design docs (focus: `tools.md#Observations`,
+  `runner-internals.md#Observation and result caching`,
+  `finance.md#Night settlement`) + current `src/` trace with live-caller chains
+  + fixed-seed `--seed 1` dispatcher probes + an explicitly-marked seed-1 state
+  fixture for the capped notice slice + the committed seed-1 reference artifact
+  for year-scale context.
 
-No probe was run. Per the operator brief this is a static audit: the fixed-seed
-`--seed 1` probe is replaced by file/symbol-level live-caller chains. Evidence
-labels used below: **source-verified** = read in this checkout; **doc-pinned** =
-claimed by a `lat.md` document; **test-pinned** = asserted by an existing test
-file read statically; **runtime-probed** = none.
+## Verdict
 
-## Stage documents
+**Conditional pass — the delta path is live, reachable and reconciles exactly
+for same-day counts and currency, but it is undiscoverable, drops per-call
+telemetry, and the capped notice slice has a suppressed-id edge case.**
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Tool exposure | [01-tool-exposure.md](01-tool-exposure.md) | Tool is registered and routed; `mode` is not in the schema and is rejected by validation. |
-| 2 | Baseline view | [02-baseline-view.md](02-baseline-view.md) | Notice/work-order counts, cash, debt and NAV are all present in the full view. |
-| 3 | State mutation | [03-state-mutation.md](03-state-mutation.md) | `end_phase` is a real single-call mutation (tick, cash, notices, orders); repair/sale chains also qualify. |
-| 4 | After view | [04-after-view.md](04-after-view.md) | Same day selects delta, but the delta is untagged and only covers a subset of the contract. |
-| 5 | Count reconciliation | [05-count-reconciliation.md](05-count-reconciliation.md) | Work orders reconcile; notices do not (cap eviction + dropped term). |
-| 6 | Currency reconciliation | [06-currency-reconciliation.md](06-currency-reconciliation.md) | Cash/debt exact; NAV conditional and basis-blind; no posting evidence in delayed mode. |
-| 7 | No-change case | [07-no-change-case.md](07-no-change-case.md) | No deltas for compared fields; new day returns the full view. Minor naming traps. |
-| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | No committed delta probe; delta is read-only and effectively unwired from the public surface. |
+What works (all `runtime-probed-seed1` unless noted):
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked list.
+- `get_observation` is registered, provider-visible, phase `*`, and dispatched
+  `OK` on a fresh seed-1 run. Its published input schema **does** include
+  `mode`, contrary to the prompt's suspicion (`probe-01`).
+- `observationModeFromArgs` maps `{mode:'delta'}` → `'delta'` and anything
+  else → `'full'`; the dispatcher's `invokeTool` passes that to
+  `observationWithSessionContext` (`probe-01`; `dispatcher.ts:1086-1090`).
+- `observationDelta` has a **live caller** at
+  `dispatcher-transcript.ts:370` (not test-only), and the public engine barrel
+  re-exports it (`public/engine.ts`, `public/engine-core.ts`).
+- Baseline `get_observation` publishes `noticeCount`, `workOrderCount` and the
+  four finance fields (`cashCents`, `debtCents`, `operatingLineCents`,
+  `navCents`) exactly matching persisted state (`probe-02`).
+- `order_input` + `start_work_order` produce a real notice
+  (`NOTICE-INPUT-ETA-0-1`), a real work order (`WO-001`), and a real cash
+  movement (`-324` cents) via a ledger posting (`probe-03`, `probe-08`).
+- Same-day `get_observation {mode:'delta'}` returns a genuine delta payload
+  (not a full view), and `noticeCountDelta` (1) / `workOrderCountDelta` (1)
+  match the added ids in `changes`, while `financeDelta.cashCents` (-324)
+  matches both the before/after `buildObservation` finance fields and the
+  posting's cash line (`probe-04`, `probe-05`, `probe-06`, `probe-08`).
+- An unchanged observation yields a delta with no `changes` and no
+  `financeDelta`; advancing a day returns the full view (`probe-07`).
 
-## Reading scope
+What is broken or incomplete for an AI agent:
 
-Design docs: every non-test `lat.md` document plus the root `README.md`, as the
-prompt requires - in particular `lat.md/tools.md#Observations`,
-`lat.md/runner-internals.md#Observation and result caching` and
-`lat.md/finance.md#Night settlement`. Code: `src/farmbench/engine/observe.ts`,
-`observe-views.ts`, `observe-alerts.ts`, `runner/dispatcher.ts`,
-`runner/dispatcher-transcript.ts`, `runner/tool-validation.ts`,
-`tools/registry.ts`, `tools/registry/observe.ts`, `runner/observability.ts`,
-`providers/session.ts`, `providers/conversation.ts`, `runner/delegation.ts`,
-`engine/phase-advance.ts`, `engine/tick.ts` and the existing delta tests under
-`tests/unit/`.
+- **F-01 (Medium) — delta mode is undiscoverable.** The `get_observation`
+  description is only "Return the current agent-visible observation." and the
+  published `mode` property is untyped (`{"not":{"type":"null"}}`) with no
+  description or enum, so an agent cannot know `mode:'delta'` exists (`probe-01`).
+- **F-02 (Medium) — delta mode drops `rounds`, `phaseLocks`, `stateHash`,
+  `navBasis`.** The full view carries budget/lock telemetry and state identity;
+  the delta payload drops all of them (`probe-04`).
+- **F-03 (Medium) — capped notice slice can hide a real notice id and mislabel
+  evictions.** With the 100-notice cap bound, prepending a notice produces
+  `noticeCountDelta: 1` and `noticesDroppedDelta: 1` with **no**
+  `changes.notices`; appending one produces `removedIds` for an evicted-but-
+  still-persisted notice with no marker distinguishing eviction from
+  resolution (`probe-08` part B, seed-1 state fixture).
+- **F-04 (Low) — `financeDelta.navCents` silently omits absent NAV.** The
+  delta only emits `navCents` when both sides are numbers; an absent side is
+  indistinguishable from unchanged. Latent in the live path because
+  `terminalNavCents` always returns a number.
+- **F-05 (Low) — unknown `mode` silently falls back to full view.** `mode:
+  'bogus'` validates and returns `OK` full view; a typo wastes context instead
+  of raising `VALIDATION_ERROR` (`probe-01`).
+- **F-06 (Low) — no year-scale delta evidence.** The committed seed-1 365-day
+  reference (`docs/reference/scripted-year-baseline.json`) never calls
+  `get_observation` with `mode:'delta'`; scripted runs use full views only.
 
-## Cross-cutting summary
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings
+and exact file/symbol-level fixes.
 
-- **Exposed?** Registered (`tools/registry/observe.ts#observeToolEntries`, order 0), assembled (`tools/registry.ts#TOOL_REGISTRY`), provider-visible (`tools/registry.ts#providerVisibleTools`), phase `'*'`. Delta mode is *not* exposed.
-- **Reachable?** Full view yes. Delta: no - `mode` is filtered out of the provider schema by `tools/registry.ts#readToolArgKeys` and rejected by `runner/tool-validation.ts#validateToolArgs`; the only delta projection runs after that rejection (`runner/dispatcher.ts#invokeToolDispatch`).
-- **Functional?** Full view publishes real state. Delta projects real fields, but notice changes are cap-distorted, work-order changes are clock-noisy, and NAV deltas can vanish.
-- **Reconciles?** Work-order count yes; notice count only with the undocumented dropped term; finance exact for the four fields when both sides are present.
-- **Settles?** The delta is read-only; it never posts, moves cash or changes state. No settlement authority is at stake - the defect is decision input, not money.
+## Evidence classes
+
+| Class | Where used |
+|---|---|
+| `source-verified` | docs + engine/tool live-caller chains with file/symbol/line references |
+| `runtime-probed-seed1` | fresh `--seed 1` dispatcher calls (`probe-01`…`probe-07`, `probe-08` part A) |
+| `seed1-state-fixture` | seed-1 state with synthetic notices injected to bind the 100-notice cap (`probe-08` part B) |
+| `committed-reference-artifact` | `docs/reference/scripted-year-baseline.json` seed-1/2/3 attempt for year-scale context (no delta trace) |
+
+## Report contents
+
+- [01-tool-exposure.md](01-tool-exposure.md) — is `get_observation` registered, routed and callable?
+- [02-baseline-view.md](02-baseline-view.md) — does the before view expose counts, cash, debt and NAV?
+- [03-state-mutation.md](03-state-mutation.md) — does one action produce a notice, work-order and cash change?
+- [04-after-view.md](04-after-view.md) — does a same-day `mode:'delta'` read return delta, not full view?
+- [05-count-reconciliation.md](05-count-reconciliation.md) — do count deltas match `changes` ids?
+- [06-currency-reconciliation.md](06-currency-reconciliation.md) — does `financeDelta` equal `buildObservation` finance?
+- [07-no-change-case.md](07-no-change-case.md) — unchanged → no deltas; new day → full view
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md) — posting evidence, cap asymmetry, settlement
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact fixes
+- [verification.md](verification.md) — probes, anchors, evidence classes and the 365-day limitation
+
+## Probe inventory
+
+All probe scripts and captured outputs live under
+`prompt_results/agent-extra-readiness/observability/observation-delta-integrity/probes/`
+(`*.seed1.ts` / `*.seed1.out`). Every probe pins `seed = '1'`. No live model
+provider was called.
+
+Still-open / high-signal items: **F-01** (delta undiscoverable), **F-02**
+(telemetry dropped), **F-03** (capped-slice id suppression / eviction
+ambiguity).

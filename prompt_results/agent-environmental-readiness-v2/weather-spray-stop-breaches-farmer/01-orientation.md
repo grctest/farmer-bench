@@ -1,53 +1,70 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-Question: does the agent see the spray ticket, weather stop rules and drift terms?
+**Question:** does an agent see the spray ticket, weather stop rules and drift terms
+before it commits a spray order?
 
 ## What works
 
-- **source-verified** `get_crop_protection_label` (`w3ReadToolEntries`) publishes the label
-  table, the stage ladder, buffer/rainfast/REI values and the allowed override modes from
-  `src/farmbench/engine/application-constraints.ts` (`lat.md/tool-catalog.md:122`).
-- **source-verified** `get_field_status` publishes the day's weather (regime-aware through
-  `weatherForStateRead`) plus a `sprayStop` block with the work-window status and the drift
-  hold/proceed decision (`src/farmbench/engine/observe-views.ts:3719-3763`).
-- **source-verified** `get_work_orders` returns the raw work-order records, so an active
-  spray order's `effectData.stopRule` and `strictTicketPolicy` are visible
-  (`src/farmbench/tools/registry/observe.ts:447-471`).
-- **source-verified** the new `get_spray_stop_status` is registered read-only at phase `*`
-  and previews a stop-rule breach for a field, an optional day and an optional rule
-  (`src/farmbench/tools/registry/observability.ts:2815-2898`, `:2903-2922`).
-- **source-verified** `applySprayLabelChecks` evaluates a ticket at booking and returns
-  blocking reasons and priced warnings (`src/farmbench/tools/work-order-label-checks.ts:64-240`,
-  `264-287`).
+- `get_observation` is phase `'*'` and publishes a per-field `sprayStop` view
+  (`src/farmbench/engine/observe-views.ts:5786`, type at
+  `src/farmbench/engine/observe.ts:2037`). On seed 1 day 1 the first field's view was:
+  - `workWindowStatus: "open"`, `workWindowCode: "OK"`, `enablingTool: "manage_work_windows"`
+  - `driftBand: { risk: 0.694, tolerance: 0.35, band: "high", requiredBufferM: 0 }`
+  - `driftDecision: { proceed: false, code: "DRIFT_RISK_EXCEEDED", risk: 0.694, tolerance: 0.35 }`
+  - `forecastBand`: tomorrow's central-80% band (`tMinC`, `tMaxC`, `precipMm`, `windMs`, …)
+  - `windGate` is also derived from the crop's labeled products when a stand exists
+    (`observe-views.ts:5803-5825`; absent on a bare field with no crop id).
+- `get_spray_stop_status` is registered, available in the phase-`*` read surface and answers
+  with a plain `fieldId` (`probes/probe-orientation.seed1.out`):
+  `fieldId`, `weatherDay`, `resistanceTrajectory`, `workWindow.spray`,
+  `stopRule: "stop when the cutoff is exceeded"`, `breach: { breached: false, reasons: [] }`.
+- Related tools are available: `spray_field`, `get_crop_protection_label`, `get_drift_risk`.
+- The stop rule is discoverable at booking time: `spray_field`'s description documents
+  `stopRule {windKphMax, rainRisk}`, `mapRef`, `bufferM`, `rateCardId`, `readBack`
+  (`src/farmbench/tools/registry/field-work.ts:347-360`). The provider schema exposes the
+  snake_case spellings `stop_rule`, `map_ref`, `read_back`, `rate_card_id`; dispatch also
+  accepts camelCase (`validationInputSchema`).
 
-## Gaps
+## What is broken or missing for an AI agent
 
-- **source-verified** the booking response still does not quote the stop-rule cutoffs against
-  the day's weather or the computed breach. `createSprayWorkOrder` returns warnings and a
-  standing multiplier, but no stop preview (`src/farmbench/tools/registry-work-orders.ts:2317-2346`).
-  The preview exists only as a separate tool.
-- **source-verified** that separate tool's provider schema omits `stopRule` and
-  `completionDay`: `fallbackArgKeysFor('get_spray_stop_status')` has no per-tool entry and
-  neither key is in `COMMON_TOOL_ARG_KEYS`
-  (`src/farmbench/tools/input-schema-fallbacks.ts:1199-1288`, `1401-1420`). The description
-  advertises arguments a native caller cannot send (N2).
-- **source-verified** the observation's `labelCheck` is evaluated on synthetic conditions
-  (`windMph: 0`, `hoursSinceRain: 24`, `temperatureF: 70`, `rateLbPerAcre: 0`), so
-  `allowed: true` is not evidence that the field is sprayable now
-  (`src/farmbench/engine/observe.ts:386-408`).
-- **source-verified** the drift-term multiplier is not quoted for a planned ticket before the
-  pass; it is only applied at settlement (`src/farmbench/engine/crop-operations.ts:1224-1227`).
+**The read-only preview accepts only `fieldId`.** `get_spray_stop_status`'s description says
+it "Accepts fieldId/field_id, an optional completionDay/completion_day (defaults to the
+current day), and an optional stopRule with windKphMax/rainRisk"
+(`src/farmbench/tools/registry/observability.ts:2973-3000`), but:
+
+```
+get_spray_stop_status { fieldId, completionDay: 118, stopRule: { windKphMax: 20, rainRisk: 2 } }
+→ VALIDATION_ERROR: must NOT have additional properties (x2)
+```
+
+Root cause: generated read-tool schemas are filtered by
+`src/farmbench/tools/registry.ts#readToolArgKeys` (line 352). It keeps only `...Id` keys that
+match the description, keys in `READ_ARG_ALLOWLIST` (line 305), and
+`ENV_READINESS_HANDLER_ARG_KEYS` that the handler records. `stopRule`/`stop_rule` and
+`completionDay`/`completion_day` are in `TOOL_ARG_KEYS_BY_NAME['get_spray_stop_status']`
+(`src/farmbench/tools/input-schema-fallbacks.ts:1257`, generated JSON) but not in either
+keep-list, so the closed schema drops them. Consequence: an agent cannot preview a
+hypothetical cutoff/day from the tool; it has to book a work order to learn the answer.
+
+Additionally `get_spray_stop_status`'s handler only parses the camelCase `windKphMax` /
+`rainRisk` members of the passed rule (`observability.ts:2990-3000`), unlike
+`extractSprayTicketFields` which accepts snake and camel aliases. Fixing the schema without
+fixing the parser would still silently ignore snake_case cutoffs.
 
 ## Fix
 
-- Add `get_spray_stop_status: ['completionDay', 'completion_day', 'stopRule', 'stop_rule']`
-  to `TOOL_ARG_KEYS_BY_NAME` and to `READ_ARG_ALLOWLIST`
-  (`src/farmbench/tools/registry.ts:304-328`), since read-tool schemas drop non-id arguments.
-- Attach `stopRule` cutoffs, the day's `weatherForSprayStop` values and the computed breach
-  reasons to the `spray_field` booking result.
-- Compute the observed `labelCheck` from real field weather and the planned product/rate, or
-  remove the synthetic readout.
+- Add `'stopRule'`, `'stop_rule'`, `'completionDay'`, `'completion_day'` to
+  `READ_ARG_ALLOWLIST`/`ENV_READINESS_HANDLER_ARG_KEYS` in `src/farmbench/tools/registry.ts`
+  (or give `get_spray_stop_status` a hand-written `inputSchema` like other structured read
+  tools).
+- In `src/farmbench/tools/registry/observability.ts#getSprayStopStatus`, parse
+  `wind_kph_max` / `rain_risk` aliases too and echo the resolved `stopRule` in the answer.
+- Regression test: invoke `get_spray_stop_status` through the dispatcher with a `stopRule`
+  and a `completionDay` and assert the returned `breach` matches
+  `sprayStopBreach`/`weatherForSprayStop` for that day.
 
-## Evidence labels
+## Evidence
 
-**source-verified** = read in this checkout; **runtime-probed** = none (static audit).
+- `probes/probe-orientation.seed1.ts` / `.out` (`runtime-probed`).
+- `source-verified`: `observe-views.ts:5786-5875`, `observe.ts:2037-2055`,
+  `observability.ts:2973-3060`, `registry.ts:305-365`, `field-work.ts:347-360`.

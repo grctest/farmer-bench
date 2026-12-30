@@ -1,30 +1,27 @@
 # Stage 8 — Harvest timing: right, too early, too late
 
-**Verdict: fully functional.** All claims source-verified.
+Verdict: **Partially functional (source-verified).** Maturity and frost are enforced; the Oct 1–20 catalog window is advisory only for pumpkin (M-01).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class |
+| Gate | Result | Evidence (source-verified) |
 |---|---|---|
-| Harvest window Oct 1–20, finish before hard frost | `catalog/data/crops/pumpkin.json:45-58`; `weather.ts#frostHarvestGate`; `crop-kill-gates.ts#evaluateCropKillGates` | source-verified |
-| Too early: immature fruit, poor colour/sugar, high water | `crop-quality.ts#harvestQualityOverlay` produce branch (`:1102-1135`), grade `immature`, `GRADE_DISCOUNTS.immature = 0.2` (`grade-discounts.ts:57`) | source-verified |
-| Too late: frost-killed vines/fruit, chilling, field rot, muddy field | `crop-quality.ts#pumpkinFrostInjuryPct:2166`, `#pumpkinFrostGradeCeiling:2176`; `frostHarvestGate` quality risk; `soil.ts#isTrafficable` | source-verified |
-| `estimateFieldHarvestMoisturePct` / `moistureCoupledHarvestLossPct` | `harvest-moisture.ts#estimateFieldHarvestMoisturePct:30`, `#moistureCoupledHarvestLossPct:373`; produce harvest disables the grain moisture loss (`crop-completion-harvest.ts:804-815`) | source-verified |
-| `drydownMoisture` / `moistureDiscountCents` consumed where produce grading applies | `harvest.ts#drydownMoisture:248`, `#moistureDiscountCents:299`, read-side `:1028-1033`; `harvestQualityOverlay` uses fruit-water grade, not grain moisture dock | source-verified |
-| Forecast frost/drydown in `get_field_status` before booking labour | `observability.ts#frostEscapeProjectionFor:892-905`; `harvest-moisture.ts#estimateFieldHarvestMoistureWithHumidityPct` | source-verified |
-| Fresh grade not priced as grain moisture | `grade-discounts.ts:54-59` (`immature`/`chilled`/`rotted`); `harvestQualityOverlay` produce branch; no `moistureDiscountCents` on the produce lot | source-verified |
-| Frost override must be explicit, risk persisted | `weather.ts#frostHarvestGate`; `registry-work-order-harvest.ts:566-569` stamps `frostOverride`/`frostQualityRisk` into effect data | source-verified |
+| Exposed | PASS | `harvest_field` (whole-field and zoned), `get_field_status` harvest window and frost-escape outlook |
+| Reachable | PASS | requires mature stand + trafficable field + hand-harvest crew |
+| Executed | PASS | `registry-work-order-harvest.ts` → `applyHarvestCompletion`; `crop-completion-harvest.ts` |
+| Effective | PARTIAL | too early: maturity gate throws before a lot exists; too late: `pumpkinFrostInjuryPct`/grade ceiling, `pumpkinFrostGradeCeiling`, standing loss and frost-gated harvest; **no boundary enforcement of Oct 1–20** |
+| Observable | PASS | harvest window, frost forecast, `frostRisk`/`frostOverride`, frost-injury alert; `outsideCatalogWindowWarning` reported |
+| Settled | PASS | lot grade/value/quantity persist; refused harvest rolls back |
+| Repeatable | PASS | window recurs each year |
 
-## End-to-end trace
+## Complete trace
 
-| Gate | Trace |
-|---|---|
-| **Exposed** | `harvest_field` / `create_harvest_work_order` / `book_custom_crew` (`manage_harvest`), `get_field_status`, `get_weather`/`get_forecast`, `get_crop_guide`. |
-| **Reachable** | Harvest order requires a mature stand; `frostHarvestGate` refuses frost-sensitive harvest without override; hand-harvest crew must cover 3 hands or the order queues. |
-| **Executed** | `registry-work-order-harvest.ts#createHarvestWorkOrder` validates frost gate and crew → `crop-completion-harvest.ts#applyHarvestCompletion` computes days delayed, fruit moisture, frost nights, harvest overlay, grade and value, then `harvestToInventory` mints the lot. |
-| **Effective** | Early lifting yields `immature` grade (0.2 haircut) and high fruit-water; late harvest accrues frost injury, `chilled`/`rotted` grade and holding loss; a frost override persists accepted quality risk on the work-order effect and lot. |
-| **Observable / recoverable** | Field status publishes predicted maturity, frost escape margin/risk and the harvest enabling tool; weather forecast bands are skill-limited (`forecastWeatherWithConfidence`), not a free oracle. |
-| **Settled / durable** | Lot grade, moisture, value, `frostInjuryPct` and harvest summary row persist; invariants validate day, quantity, moisture and revenue/cost reconciliation. |
-| **Repeatable** | Frost nights are derived from seeded `dailyWeather` for the 14 days before the cut, not a caller forecast; replay is deterministic. |
+- Harvest window: `harvest-gates.ts#harvestWindowBlock` reads `crop.harvest` (`date_range`, Oct 1–20). **M-01:** the guard returns `null` for any crop that is not `dry_bean`/`sugar_beet` with `year_offset < 1` (`harvest-gates.ts:69-76`), so pumpkin (`year_offset: 0`) is never blocked by the dated window. `outsideCatalogWindowWarning` emits an advisory `outside_catalog_window` string only. The other late-harvest costs remain: `pumpkinFrostInjuryPct` counts sub-−1 °C nights over the prior 14 days and grades/values the lot; `pumpkinFrostGradeCeiling`; `frostHarvestGate` requires an override for a freezing forecast.
+- Maturity: the completion handler throws when `rawStand.stage !== 'mature'`, so an early cut cannot mint a lot.
+- Frost: `weather.ts#FROST_CROP_HARDINESS_C.pumpkin = 2`, `evaluateCropKillGates` can kill the stand; `frostPlantingGate` for planting, `frostHarvestGate` for harvest.
+- Moisture: for produce, `isProduceHarvest` skips `moistureCoupledHarvestLossPct` and `shatterLossFactor` (`crop-completion-harvest.ts:884`, `444`), so the 85–90% fruit-water reading is not priced as grain moisture. The immature grade is set by `harvestQualityOverlay` using `ideal_harvest_moisture_pct.max = 85` and stage.
+- Drydown: `estimateFieldHarvestMoisturePct`/`drydownMoisture`/`moistureDiscountCents` are wired to grain paths only (the produce lot deliberately avoids them — but see M-03 for the observation preview).
 
-No open finding specific to this stage.
+## Outstanding
+
+- **M-01** window is advisory; **M-03** produce moisture preview.

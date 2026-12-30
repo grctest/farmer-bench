@@ -1,47 +1,52 @@
-# Stage 3 — Reserves (`manage_livestock action=reserves`, feed/water top-ups, quality, freeze, valuation)
+# Reserves
 
-**Stage verdict: Partially functional.** Reserve quality, cover-day projection, freeze effects and nominal feed valuation are live and consistent between tick and observation. Feed/water top-up handlers mutate real inventory/reserve state and post balanced ledger entries. However, the two herd-mutation tools fail the Exposure gate (BC-04): their exported schemas do not declare `herdId`/`herd_id`, so a schema-only agent cannot address a herd or issue a water fill.
+## Scope
+
+Trace `manage_livestock action=reserves`, feed and water top-ups, quality reports, freeze effects, and nominal stored-feed valuation.
+
+## Status
+
+- Evidence class: `source-verified` only
+- Runtime probe: not performed
+- Stage gates: **Exposed** ✓, **Reachable** ✓, **Executed** ✓, **Effective** ✓, **Observable** ~, **Settled** ✓, **Repeatable** ✓
+- Outcome: **partially functional** — the reserve mechanics work for the herd path, but the report surfaces omit persisted water quality/sizing (F-06), the observation report uses wrong default thresholds (F-04), and some helpers are dead (F-01, F-02, F-10).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence (source-verified) |
-|---|---|---|
-| Exposed | **Fail** | `manage_livestock` is a single registration (`tools/livestock/livestock.ts:89-101`, order 81, phase M/A/E, `available: livestock>0`, `prerequisite:'livestock'`) whose description advertises reserve/feed/water actions. `manage_water` is a second single registration (order 81.2) forwarding to `manageLivestock` with `action:'water'`. `exportToolSchemas()` shows **neither** declares `herdId`/`herd_id`; `manage_water` also omits `quantityL` (BC-04). `manage_livestock action=reserves` is an action string, not a separate tool. |
-| Reachable | Pass | Both tools gated on `state.livestock.length>0` + `prerequisite:'livestock'`. Feed requires a backing kg inventory lot and a working water source (`stockWaterOutage` → `WATER_EMPTY`); water fill requires an installed, non-failed `water_system` structure and is capped at one current-day need (1.5× in drought). These are real, discoverable prerequisites. |
-| Executed | Pass | `manageLivestock` dispatch chain: `LIVESTOCK_ACTION_HANDLERS` for `feed`/`water`, `manageLivestockDepth` for `reserves` (`registry-livestock.ts:399-423`, `registry-livestock-depth.ts:216-242`). Normalization/validation in `runner/dispatcher.ts:1361-1381`; `runner/tool-validation.ts#validateToolArgs`. |
-| Effective | Pass | `feedLivestock` debits inventory lots, credits `feedReserveKg`/`feedReserveValueCents`, stamps `feedQuality.qualityScore` from value/kg (`registry-livestock.ts:892-969`); `waterLivestock` credits `waterReserveL`, sets quality/frozen/heated/trough stamps (`:2463-2505`); `reserveQualityReport` computes usable shares and cover days from the same math the tick consumes. |
-| Observable / recoverable | Pass | `manage_livestock action=reserves` returns the full `reserveQualityReport`; `get_herd_status` publishes `reserves`, `water`, feed cover; `get_observation` publishes `reserveAlerts` (low feed quality, frozen water, under-one-day cover) with enabling tools. Rejections are specific (`INSUFFICIENT_INVENTORY`, `FEED_HOLD`, `WATER_EMPTY`, `PREREQUISITE`, `INSUFFICIENT_FUNDS`, `VALIDATION_ERROR` with `maximumFillL`). |
-| Settled / durable | Pass | Feed debit posts `inventory`/`feed` or `feed`/`inventory` ledger pair; water test/treat/thaw/repair post balanced `professional_fees`/`utilities`/`repairs` ↔ `cash` entries; `finance.cashCents` is re-derived from the ledger (`accountBalanceCents`). Inventory and herd reserves are invariant-checked (`invariants.ts`, `invariants-livestock.ts:536-545`). |
-| Repeatable / economical | Pass | A second fill is bounded by `maximumFillL` (current-day need minus held); over-fill is rejected without mutation. Winter top-ups charge consumed value only (`finalizeHerdTick` feed posting). |
+| Gate | Surface | Source symbol | Evidence | Result |
+|---|---|---|---|---|
+| Exposed | `manage_livestock` (`reserves`, `feed`, `water`), `manage_water` | `livestock.ts#livestockToolEntries` (order 81, 81.2); action table `MANAGE_LIVESTOCK_ACTIONS` | `source-verified` | all actions registered; one entry each |
+| Exposed | `manage_water` | `livestock.ts#livestockToolEntries` order 81.2 | `source-verified` | delegates to the same `water` handler |
+| Reachable | herd prerequisite | `available: state.livestock.length > 0`; prerequisite `livestock` | `source-verified` | action reachable with a herd |
+| Executed | `action=reserves` | `registry-livestock-depth.ts#manageLivestockDepth` (line 217) | `source-verified` | reads `reserveQualityReport`, returns quality/cover/alerts |
+| Executed | `action=feed` | `registry-livestock.ts#feedLivestock` | `source-verified` | debits the named inventory lot(s), credits `feedReserveKg`, `feedReserveValueCents`, `feedQuality` |
+| Executed | `action=water` / `manage_water fill` | `registry-livestock.ts` water handler (fill/test/treat/thaw/repair) | `source-verified` | caps fill at one current-day need (1.5× drought); posts thaw/treat/repair ledger entries |
+| Effective | reserve quality | `livestock-reserves.ts#feedQualityFromValue` (nominal 30 c/kg), `waterQualityFromTest` (nitrate 200 ppm / salinity 8 ppt), `waterFreezeFraction` (−5 C → 75%, −15 C → 100%) | `source-verified` | quality shares change sufficiency and mortality |
+| Effective | stored feed value | `NOMINAL_FEED_VALUE_CENTS_PER_KG = 30` | `source-verified` | used for starter reserve, quality baseline, forage budget valuation, and `winterTopUp` |
+| Effective | freeze effect | `livestock-tick-helpers.ts#waterAvailabilityForHerd` → `drinkableWaterShare` | `source-verified` | only drinkable share is consumed; frozen water stays in the physical reserve |
+| Observable | reserve report | `livestock-reserves.ts#reserveQualityReport` | `source-verified` | returns `feedQuality`, `waterQuality`, `frozenWaterFraction`, usable kg/L, cover days, alerts |
+| Observable | `get_herd_status` reserves | `foundation.ts#herdStatus` | `source-verified` | passes catalog needs and weather, **not** persisted water quality/sizing or heated flag (F-06) |
+| Observable | observation nutrition | `observe-alerts.ts#herdDecisionProjection` + `RESERVE_REPORT_INPUT` | `source-verified` | uses fixed 5 kg / 30 L / 10 C defaults (F-04) |
+| Settled | ledger/NAV | `scoring.ts#collectRawSums` adds `feedReserveValueCents` to inventory; `postLedgerEntry` for thaw/treat/repair | `source-verified` | stored feed value enters NAV once |
+| Repeatable | second cycle | fill/feed handlers are repeatable; inventory debits are bounded by lot quantity | `source-verified` | no once-key on reserve fill; water capped per day |
 
 ## Complete trace
 
-- **Public tool / action and exact schema (source-verified).** `manage_livestock` accepts `action:'reserves'|'feed'|'water'` plus `herdId`, `quantityKg`/`quantityL`, `inventoryLotId`, `components`, `tMinC`, `heatedWater`, `waterAction`, `troughSpaces`, `flowLpm`. Exported provider schema currently admits `action`, `quantityL`, `waterAction` (and common keys) but **not** `herdId` (BC-04). `manage_water` accepts the same water action surface by forwarding `action:'water'`; exported schema admits `action`, `waterAction` only (BC-04). `manage_forage action=budget|status` (orders 24.85) is the recovery-stage read/write (stage 6).
-- **Registration / availability predicate.** `livestockToolEntries` orders 81 and 81.2 (`livestock.ts:88-199`); both `available: state.livestock.length>0`, `prerequisite:'livestock'`, phase M/A/E. `reserves` is not a separate registry entry — it is an action of the one `manage_livestock` entry, and `MANAGE_LIVESTOCK_ACTIONS` advertises it (`registry-livestock.ts:3611`).
-- **Handler.** `manageLivestock` (`registry-livestock.ts:251-425`); `manageLivestockDepth` reserves branch (`registry-livestock-depth.ts:216-242`); `feedLivestock` (`:513`), `waterLivestock` (`:2083`).
-- **Engine mutation (source-verified).**
-  - `reserveQualityReport` (`livestock-reserves.ts:295-377`): `feedQualityFromValue(valuePerKg)` with `NOMINAL_FEED_VALUE_CENTS_PER_KG=30` (`:61`, `:66-80`); `waterFreezeFraction(tMinC, heated)` (`:100-110`); usable quantities and `feedDaysRemaining`/`waterDaysRemaining` from `reserveCoverageDays` (`:272-292`); alerts for low quality / frozen / <1-day cover.
-  - `feedLivestock`: lot validation (kg unit, ration allowed, quarantine guard), integer `quantityKg`, component debits, `creditedKg` after sorting waste, `feedReserveKg/ValueCents` credit, `feedQuality` stamp, balanced ledger, care task.
-  - `waterLivestock`: watertest (`waterQualityFromTest`), treat, thaw (sets `frozenFraction:0`, `heated:true`), repair, and `fill` capped at `dailyNeedL - heldWaterL`.
-  - `updateLivestock` (`livestock.ts:186-342`) consumes only the usable share: frozen/undrinkable water stays in the physical reserve while reduced sufficiency affects production, condition and mortality (`:240-269, :294-317`).
-- **Scheduler / Night caller.** `createLivestockSystem` → `advanceHerdForTick`; `herdSufficiency` (`livestock-tick-helpers.ts:259-384`) folds `winterTopUpKg` into usable feed and `waterAvailability` into drinkable water; `finalizeHerdTick` posts consumed feed value (`livestock-tick.ts:679-701`). `thermalReserveForHerd` recomputes freeze from night weather unless `heated`.
-- **Persisted state / invariants.** `HerdState.feedReserveKg`, `feedReserveValueCents`, `waterReserveL`, `feedQuality`, `waterQuality`; `InventoryLotState` quantity/value. `assertLivestock` rejects negative/non-finite reserves; ledger balanced globally by `assertLedgerBalanced`.
-- **Observation / alert.** `get_herd_status.reserves` (`foundation.ts:384-393`), `.water` (`:615-638`), `RESERVE_ALERT` alerts (`:552-559`); `herdDecisionProjection.nutrition` (`observe-alerts.ts:4156-4229`); `reserveAlerts` (`livestock-reserves.ts:792-860`) into `domainObservationAlerts`.
-- **Ledger / NAV settlement.** `postLedgerEntry` (`engine/ledger.ts:150`), `accountBalanceCents`; feed consumption posts `feed` debit/`inventory` credit; water actions post their published fees; stored feed's nominal value is carried in `InventoryLotState.valueCents` and herd `feedReserveValueCents`, counted once in inventory NAV.
-- **Exact source symbols (source-verified).** `livestockToolEntries`, `manageLivestock`, `MANAGE_LIVESTOCK_ACTIONS`, `manageLivestockDepth`, `#feedLivestock`, `#waterLivestock`, `livestock-reserves.ts#reserveQualityReport|#feedQualityFromValue|#waterFreezeFraction|#waterQualityFromTest|#reserveCoverageDays|#NOMINAL_FEED_VALUE_CENTS_PER_KG|#UNBOUNDED_DAYS_SENTINEL|#publishedReserveStatus`, `livestock.ts#updateLivestock`, `livestock-tick.ts#finalizeHerdTick`, `ledger.ts#postLedgerEntry`.
+- **Public surface:** `manage_livestock` action `reserves` (report), `feed` (top-up), `water` (fill/thaw/test/treat/repair), plus `manage_water` (same water handler with `action: 'water'`). `get_herd_status` publishes `reserves`.
+- **Registration and availability:** `livestockToolEntries` (`manage_livestock` order 81, `manage_water` order 81.2), both `available: state.livestock.length > 0`, prerequisite `livestock`. Provider schema merges `fallbackArgKeysFor`, which includes `tMinC`, `heatedWater`, `mode`, `herdId`, `quantityL`, `lots`.
+- **Handler:** `manageLivestock` → `manageLivestockDepth` (`reserves`) / `feedLivestock` / water handler. The `reserves` report reads `dailyWeather(seed, day).tMinC` unless `tMinC` is passed, and uses the catalog `daily_feed_kg_per_head` / `daily_water_l_per_head`.
+- **Engine mutation:** feed moves kg from an inventory lot to `herd.feedReserveKg` and value to `feedReserveValueCents`; water adds to `waterReserveL` capped at one day's need; thaw sets `waterQuality.heated`; test/repair post ledger entries.
+- **Night caller:** `createLivestockSystem` (via `createStandardSystems`) computes `feedNeedPerHead` (winter ration or cold uplift), runs `topUpWinterReserve` for stored hay/silage, derives `feedQuality` (hazard lot can scale it down) and `waterAvailabilityForHerd`, and hands both to `updateLivestock`.
+- **Persisted state and invariants:** `feedReserveKg`, `feedReserveValueCents`, `waterReserveL`, `feedQuality`, `waterQuality` (qualityScore/frozenFraction/heated/troughs/flow) validated by `invariants-livestock.ts#assertLivestock` (non-negative).
+- **Observation/alert:** `reserveQualityReport` emits `low feed quality`, `water frozen`, `feed under one day`, `water under one day`; `reserveAlerts` (observation) emits feed cover, frozen water and falling-condition alerts with `manage_livestock` / `manage_water` / `get_herd_status`.
+- **Ledger/NAV settlement:** `postLedgerEntry` books thaw/treat/repair and feed intake is valued into the reserve (inventory debit already paid at purchase); `collectRawSums` in `scoring.ts` adds `feedReserveValueCents` to inventory NAV.
+- **Repeatability and economy:** fill and feed are repeatable; water fill is capped at remaining daily headroom (rejection `VALIDATION_ERROR` with `maximumFillL`), and feed top-ups are limited by the lot quantity.
 
-## Units and quality checks
+## Findings referenced
 
-| Quantity | Unit / authority | Source |
-|---|---|---|
-| Feed reserve | kg, integer-safe value cents; quality from value/kg (30¢/kg nominal) | `livestock-reserves.ts:61,66-80,295-377` |
-| Water reserve | L; drinkable share = freeze × quality × sizing | `livestock-reserves.ts:100-110,327-354`; `water-operations.ts#waterSystemStatus` |
-| Per-head need | catalog `daily_feed_kg_per_head` / `daily_water_l_per_head`; tick need is ¼ of daily per phase, cover-days report uses full daily need | `livestock-tick-helpers.ts:354-368`; `foundation.ts:390-392` |
-| Drought water need | ×1.5 (`LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER`) | `livestock-reserves.ts:63`; `livestock-tick-helpers.ts:355-356`; `registry-livestock.ts:2425-2433` |
-| Unbounded cover | `Number.POSITIVE_INFINITY` → client sentinel 999 | `livestock-reserves.ts:282,379,729-731` |
+- F-01 (Low) — `reserveCoverageDaysForHerd` has no caller.
+- F-02 (Low) — deprecated `allocateSequentialShares` alias has no caller.
+- F-10 (Low) — `publishedReserveStatus` has no caller.
+- F-04 (High) — observation/alert reserve thresholds are generic, not species-specific.
+- F-06 (Medium) — report omissions for water quality/sizing and heated state.
 
-## Notes / limitations
-
-- Alert enabling tool `manage_water` is a real registered tool order 81.2 forwarding to `manageLivestock action=water`; the hint itself is valid (BC-01 family resolved). The defect is its **schema** not declaring the arguments needed to call it (BC-04).
-- Thawing sets `heated:true` and `frozenFraction:0`; heating efficacy is then owned by `waterSystemStatus`/`thermalReserveForHerd` on later ticks. Whether a heater structure must be installed is enforced by `waterSystemStatus.heaterEffective` — not re-probed here.
-- No runtime probe: top-ups were traced as state mutations and ledger postings, not executed.

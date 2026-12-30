@@ -1,33 +1,51 @@
-# Stage 6 - Booking-fee fallback
+# 06 — Booking-fee fallback
 
-Re-audit, source-verified; no runtime probe was run.
+Stage goal: when the rental window and actual crop flowering do not overlap,
+`POLLINATION_BOOKING_FEE_SHARE` collapses settlement to a booking fee.
+
+## Source-verified mechanics
+
+- `POLLINATION_BOOKING_FEE_SHARE = 0.25` in `src/farmbench/engine/apiary-booking-fee.ts:5`,
+  re-exported from `bees.ts:492`.
+- On settlement, when `fulfilledColonies === 0`:
+  `bookingCents = round(feeCentsPerHive * contract.colonyIds.length * 0.25)` and
+  `settlementKind = 'booking'`.
+- A colony is "fulfilled" only if it has a seam field whose stand is non-failed, the crop is
+  pollination-sensitive and matches the contract crop, `bloomOverlapDays > 0`, and the colony
+  is still live.
+- Booking is charged per **contracted hive** (`colonyIds.length`), not per delivered colony.
+- The deposit posted at acceptance (only for non-internal contracts) is netted from the final
+  payment (`pollinationDepositPostedCents` read back from the ledger).
+- The once-keyed ledger markers are `pollinationDepositOnceKey`, `pollinationDepositRefundOnceKey`,
+  and `pollinationSettlementOnceKey` — all keyed on the weather-independent
+  `pollinationOfferKey` identity, so a regenerated offer ID cannot double-post.
 
 ## What works
 
-- `POLLINATION_BOOKING_FEE_SHARE = 0.25` (`apiary-booking-fee.ts` line 4,
-  re-exported from `bees.ts` line 455) is applied when `fulfilledColonies` is
-  zero: `round(feePerHive * colonyIds.length * 0.25)` with kind `booking`
-  (`bees.ts` lines 1800-1809).
-- The same 25% is posted as a booking deposit at acceptance and **received as
-  cash** (cash is an asset; a cash debit increases it - `ledger.ts` line 21,
-  acceptance lines 520-540). So a booking settlement keeps the 25% that was
-  advanced; the docs' "a booking that fulfils nothing still earns a quarter of
-  its value" (`lat.md/livestock.md` line 83) matches the ledger.
-- The invariant re-derives the booking amount from kind and share
-  (`invariants-livestock.ts` lines 823-829), so the share cannot drift between
-  settlement and validation.
+- The fallback is applied correctly on misalignment. Probe: stand failed after acceptance →
+  `settlementKind: 'booking'`, `fulfilledColonies: 0`, `settlementCents: 1855` (= round(7421 × 0.25)).
+- The invariant `assertApiaryContracts` recomputes the booking amount from
+  `POLLINATION_BOOKING_FEE_SHARE` so the share cannot drift.
+- Cancellation reverses the deposit exactly once (`cancel_contract`, `CONTRACT_CANCELLED`).
 
-## Gaps for an agent
+## What is broken or missing
 
-- **The fallback pays for nothing.** 25% is kept for signing and holding slots;
-  with the no-stand fallback offer it is available without any crop, and a
-  next-year contract keeps it without a settlement in a one-year run (H3).
-- **No standing consequence** for a booking-only settlement (L6).
-- The deposit/booking equivalence is not documented, so the agent cannot tell
-  that a delivered contract below its deposit still pays the deposit (M12).
+- **The booking fee is nominal for internal contracts.** Because every tool-accepted contract is
+  `internal`, the booking payout is recorded in `settlementCents` but no cash is received and no
+  deposit was posted. The "collapse to a booking fee" is a bookkeeping value on internal
+  contracts, not a cash consequence.
+- **No early warning.** The agent is not alerted when the window is ending with
+  `bloomOverlapDays === 0`; it only learns at settlement.
 
-## Fix
+## Fixes
 
-Keep the booking share as the documented floor, but add a standing hit for a
-no-delivery contract that held slots, mark fallback offers speculative, and
-refuse future-year acceptance inside the run horizon.
+- Reachable `rent-out` path (see 03) so the booking-fee cash consequence is real.
+- Add a `contractDaysRemaining` / `contractSettlementDue` alert in observation when
+  `bloomOverlapDays === 0` as the window approaches (the fields exist on `ApiaryObservation`
+  but are not pushed as a notice).
+
+## Evidence
+
+- `source-verified`: `apiary-booking-fee.ts` (share + once keys), `bees.ts` settlement booking
+  branch (lines ~1919–1955), `invariants-livestock.ts` booking recomputation.
+- `runtime-probed`: booking settlement 1,855 cents on a 7,421-cent fee-per-hive offer.

@@ -1,61 +1,51 @@
 # Stage 13 — Profit, invariants and repeatability
 
-Evidence class: **source-verified static + not verifiable at runtime**. Gates E/R/X/F/O/S pass statically; P **not verifiable**.
+**Stage verdict:** Partially functional — mechanics present, economics
+unestablished; runtime not probed.
+**Evidence class:** source-verified. No runtime probe.
 
-## Gate summary
+## Scope
 
-| Gate | Result | Note |
+Reconcile a fixed-seed 365-day `sunflower_flowers` year (seed/plug, N/P/K,
+lime, protection, hive, flower-cutter, crew, cooler, packaging, freight, graded
+bunch sale, receivables, inventory, NAV), test repeatability over a second
+season, and prove guard paths fail safely.
+
+## Trace
+
+| Element | Detail | Evidence |
 |---|---|---|
-| Exposed | pass | budget, NAV, inventory, ledger and status tools exposed |
-| Reachable | pass | cost stack and enabling tools reachable |
-| Executed | pass (static) | ledger postings and work-order completions are live handlers |
-| Effective | pass (static) | cash/inventory/NAV move on real settlement |
-| Observable/recoverable | pass | `get_flower_enterprise_budget`, `get_finance`, `get_nav_breakdown` |
-| Settled/durable | pass (static) | once-key settlements, cut ledger, harvest summaries, invariants |
-| Repeatable/economical | **not verifiable** | no fixed-seed 365-day replay; no second-season runtime proof; no profitability claim |
+| Cost stack | `flower-enterprise.ts#flowerEnterpriseBudget` / `#flowerEnterpriseObservation`: revenue from `crop_sales` postings, labour from `flowerCutLabour.postings` + labour ledger, cooler allocation across crops by bunch activity, packing from value-added batch packaging, cull loss from disposal postings; every line carries ledger posting ids or labour keys | source-verified |
+| Revenue | `settleFloristDemand` / `sell_direct` post `cash`/`crop_sales`; `salePostings` filters by crop memo suffix | source-verified |
+| Ledger | `postLedgerEntry` used on cut labour, disposal, cooler build/operating, seed/fertilizer/spray; `cashCents` recomputed from the ledger | source-verified |
+| Inventory / NAV | `harvestToInventory` sets lot `valueCents`; `scoreFarmRun` sums `lot.valueCents` into inventory NAV; unsold flower lots are part of NAV | source-verified |
+| Harvest summary | `upsertHarvestSummary` per field/crop-year; retention 4 years | source-verified |
+| Second season | `phenology.ts#flowerCutCycleForYear` resets `cutsThisYear` at a new crop year; `fieldHistory` written once per crop-year at the final cut (shared Sclerotinia seam), so a flower -> sunflower sequence raises rotation pressure | source-verified |
+| Repeatability | seeded demand draw (`flowerDemandSeed` via `uniform` on `marketing`), deterministic decay (`lastFlowerDecayOrdinal`), replay-stable settlement keys; `flowerDemandRolloverSnapshot` pins counters/cull/settlement keys | source-verified |
+| Guard paths | early cut refused (`CROP_NOT_MATURE`), no cooler (`COOLING_REQUIRED`), over-capacity (`COOLER_FULL`), warm/no cooler decay, cull refused at florist channel, bunch refused at bushel outlets, caller price/grade ignored | source-verified |
+| Runtime | **Not probed.** No fixed-seed 365-day run, no live model, no `bun test` | n/a |
 
-## Evidence matrix
+## Verified reality
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Full cost stack | `flower-enterprise.ts#flowerEnterpriseBudget` (labour, cooler, packing, cullLoss with ledger posting ids/labour keys) and `#flowerEnterpriseObservation` | source-verified |
-| Revenue from real sale postings | `flower-enterprise.ts#salePostings`, `#cropRevenueCents` (crop_sales credit, memo `: ${cropId}`) | source-verified |
-| Ledger/NAV settlement | `ledger.ts#postLedgerEntry`, `#accountBalanceCents`; `scoring.ts#scoreFarmRun`; `crop-valuation.ts#growingCropValueCents` (repeat-cut stands × remaining cuts) | source-verified |
-| Tick/year durability | `tick.ts#runTick`; crop-year keyed settlements and harvest summaries; `withFieldHistoryOncePerCropYear` | source-verified |
-| Invariants | `state/invariants.ts#assertStateInvariants` (lot ids/units, cut ledger bounds, pollination factor bounds, cash/ledger) | source-verified |
-| Second-season rotation seam | `ROTATION_PATHOGEN_HOST_GROUPS`/`ROTATION_INTERVAL_YEARS` + field history; OS-05 interval row missing | source-verified |
-| Guard paths fail safely | early/exhausted cut throws; `COOLING_REQUIRED`/`COOLER_FULL` queue; cull refused then disposed; oilseed conversion rejected | source-verified |
-| No runtime profit figure | none — no probe run | not verifiable |
+- The accounting chain is complete in source: every cost line and revenue line
+  resolves to the same ledger, the cost stack sums, and flower lots are in NAV.
+- The cost stack proves the hive cost is charged and the bunch revenue is
+  tracked; whether the hive pays for itself depends on the provisional numbers
+  and cannot be proven from source alone (F-02 also notes hives do not lift
+  grade).
+- Second-season cut counters and the shared Sclerotinia history survive the year
+  boundary; field history is written at the final cut.
+- The 365-day terminal-state / no-harness-fault claim is **not verified**.
 
-## Complete trace
+## Findings carried in
 
-- **Public tool/action + schema:** `get_flower_enterprise_budget`, `get_finance`, `get_nav_breakdown`, `get_inventory`, `get_field_status`, `get_farm_plan_variance`.
-- **Registration & availability:** budget tool registered (`diversification.ts:563`); read tools available in all phases.
-- **Handler:** `flowerEnterpriseBudget` reconstructs per-crop margin from ledger truth; `settleFloristDemand` is the only flower revenue writer in the dedicated channel; `sell_direct` writes through the shared market-sale paths.
-- **Engine mutation:** ledger cash/crop_sales/losses/labour postings; inventory; `extendedSystems.flowerDemand.settlements`; harvest summaries; field history.
-- **Scheduler/Night caller:** Night pass applies decay, notices and settlement notices; year rollover snapshots (`flowerDemandRolloverSnapshot`) pin counters/cull/settlement keys.
-- **Persisted state & invariants:** cut ledger with `cycleStartYearIndex/Day`; once-key settlements; four-year harvest-summary retention; invariants over lots/stands/ledger.
-- **Observation/alert:** flow of notices into the observation deadline wall; `get_flower_enterprise_budget` publishes grade ladder, headroom, cost stack and enabling tools.
-- **Ledger/NAV settlement:** double-entry postings once per event; inventory and cash included in NAV; growing stands marked by `growingCropValueCents` until cut.
-- **Exact source symbols:** `flower-enterprise.ts#flowerEnterpriseBudget`, `#flowerDemandRolloverSnapshot`, `#settleFloristDemand`; `ledger.ts#postLedgerEntry`; `scoring.ts#scoreFarmRun`; `state/invariants.ts#assertStateInvariants`.
+- F-02, F-07, F-08 affect the economic reconciliation (grade, demand cap,
+  cooler capacity).
 
-## Profit reconciliation (source-derived model, not a replay)
+## What a runtime probe would need
 
-Costs that a full season must bear (all source-verified as posted or derived): seed `seed-sunflower_flowers` 12¢/seed × 18,000 seeds/ac (or plug 60¢/cell); N/P/K per uptake curve (95/45/75 lb/ac reference); lime (when stale); crop protection; hired hive service at 0.5 hives/ac; flower-cutter hire and cut crew hours (`labor.ts#flowerCutHoursForAcres` / `postFlowerCutLabour`); cooler nights at `FLOWER_COOLER_BASE_ENERGY_CENTS_PER_DAY` + handling; packaging via value-added batch cost; freight via sale path. Revenue = integer bunches × 900¢/bunch × grade haircut (0/.08/.22/.65) × buyer standing/market path, held in `settledLotPriceCents`. The dedicated demand settlement is capped at 120–480 bunches/crop-year (OS-04), so a full acre's 5,400-bunch ceiling needs the `florist_direct` 2,400/day channel. **No numeric profit figure is asserted** — catalog provenance is `estimate`/`low` and no season was replayed.
-
-## Repeatability / guard-path checks (static)
-
-| Guard | Static outcome |
-|---|---|
-| Early / exhausted / out-of-window cut | `flowerStandHarvestReady` false → completion throws; no lot |
-| Rain/wind / hail / warm cooler | hail reaches damage; rain/wind unpriced (OS-01); warm holding decays grade via `advanceFlowerQuality` |
-| Attempted oilseed conversion | `bushelOnlyLotBlock`, unit mismatch, `NON_BUSHEL_LOT` reject; no 25¢/lb or test-weight path |
-| Second season rotation | host-group pressure persists; interval row missing (OS-05) |
-
-## Findings
-
-- OS-04 (Medium, economic): demand cap scale.
-- OS-05 (Low): rotation interval row missing.
-- No runtime profit/repeatability proof; economic viability **not established**.
-
-**Stage verdict: not verifiable** (technical support is source-verified; a fixed-seed 365-day run and second-season replay were not executed and are explicitly out of scope per operator).
+A fixed-seed (record the seed), ruleset, opening scenario and 365-day horizon
+run that: buys seed/plug, plants, reaches `flowering`, builds the cooler, books
+`harvest_field` with `flower_cutter` + crew, holds all bunches, sells graded
+bunches, disposes culls, and finishes a second season — plus negative probes
+(early cut, no cooler, over-capacity, bad revenue/grade args).

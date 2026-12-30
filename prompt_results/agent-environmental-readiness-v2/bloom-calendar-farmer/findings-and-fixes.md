@@ -1,281 +1,129 @@
-# Findings and fixes - bloom calendar (re-audit)
+# Findings and fixes
 
-Re-audit against current `src/` after remediation. Evidence labels:
-**source-verified** (read in current source), **committed-artifact** (git
-history, committed JSON), **historical** (previous report only).
-**runtime-probed: none** - no test, check chain or 365-day season was run in
-this audit (operator compute limit); every claim below is static.
+Re-derived on 2026-12-28 from the current tree for `prompts/environmental-prompts/33-bloom-calendar-farmer.md`.
 
-Ids: `R-*` are this re-audit's ids. Previous ids (`H1`, `M1`, `M2`, `L1`,
-`L2`) are mapped in the status table.
+Method: `doc-verified` + `source-verified` + fixed-seed `runtime-probed` (no live model provider). Every finding names the files and symbols to change.
 
-## Previous findings - status against current code
+## Verdict
 
-| Prev | Status | Evidence |
-|---|---|---|
-| H1 flat-30-day/no-March-offset conversion | **Resolved** | `src/farmbench/engine/bees.ts#apiaryBloomActive` lines 674-684 now calls `calendarMonthDayToRunDay` -> `core/calendar.ts#runDayFromCalendarDate` (113-134, March-origin, real month lengths, no leap). `observe-views.ts` bloomCalendar projection (4448-4462) uses the same helper. The uncommitted remediation diff shows the old `(month - 1) * 30 + day` removed. Residual: no regression test (R-L7). |
-| M1 mowing a blooming cash crop cannot stamp blackout | **Still present** | See R-M1. Only `forage.ts#beginForageCut` (535-546) and `manage_pasture cut` (`field-work.ts` 1663-1672) write `lastForageCutDay`; `terminate_crop` and `terminate_cover` do not. |
-| M2 bloom calendar hard-coded, not catalog-backed | **Still present** | See R-M3. `APIARY_BLOOM_CALENDAR` remains a source constant (`calibrated-livestock.ts` 471-502); `ApiaryCatalogSchema` (563-605) and `apiary.json` carry no bloom rows. |
-| L1 bloom linkage not shown per hive | **Partially resolved** | `manage_bees inspect` now returns `apiaryObservationProjection(entry, state)` per colony (`registry-livestock-bees.ts` 186-190). `get_apiary_quality` still has no linkage/nectar window: remainder is R-M2. |
-| L2 blackout binary for 45 days | **Still present** | See R-L1. `bloomBonusForField` (912-923) returns one fixed floor for the whole window. |
+The bloom-calendar honey loop is **live end-to-end** — the calendar, bloom bonus, placement factor, nectar season and mow blackout all reach the daily honey-gain equation and change settlement. The remaining work is in readout consistency, state persistence and the cash-crop mowing path, not in the core mechanic.
 
-Still checked and working: the 1.25 crop-bloom bonus reaches the daily
-nectar path (`bees.ts` 1246-1304), `BLOOM_CROPS` are real catalog crops
-(`apiary-quality.ts` 876-883), a forage/pasture cut really triggers the
-45-day dearth, and harvest/grade/buyer/settlement are live tools.
+## Severity-ranked findings
 
-## Open findings (severity-ranked)
+### F1 — [Medium] Bloom-derived floral purity is computed but never persisted; harvest re-grades at the 92% default
 
-### High
+- **Evidence**: `runtime-probed` (P7/P8); `source-verified`.
+- `src/farmbench/engine/bees-winter-storage.ts#settleApiaryWinterAndStorage` computes `honeyMoisturePct` and `honeyFloralPurityPct` (`blooming ? 92 : bloomActive ? 88 : 80`) and returns them, but `src/farmbench/engine/bees.ts#createApiarySystem` destructures neither and its returned `ApiaryState` omits both fields. `src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney` (`gradeForEntry`/`storageQualityForEntry`) then uses `entry.honeyFloralPurityPct ?? 92`, so a dearth hive graded `storedGrade: C` settles a lot at grade A. Probe: tick stored C while harvest returned A (seed `bloom-probe-8`).
+- **Fix**: in `src/farmbench/engine/bees.ts#createApiarySystem` destructure `honeyMoisturePct` and `honeyFloralPurityPct` from `settleApiaryWinterAndStorage` and spread them onto the returned entry (`honeyMoisturePct, honeyFloralPurityPct`). Optionally also cap the harvest lot grade by `entry.storedGrade` in `registry-apiary-harvest.ts`.
+- **Test**: extend `tests/unit/engine/apiary-calibrated-forage.test.ts` or `tests/unit/engine/apiary-hive-management.test.ts` with "a dearth-season tick persists `honeyFloralPurityPct` and harvest cannot grade above the stored grade".
 
-#### R-H1. The wildflower bloom calendar is penalty-only in the honey path; it never supplies nectar
+### F2 — [Medium] No way to mow a blooming cash crop (blackout only reachable for pasture/forage)
 
-- **Evidence (source-verified):** `src/farmbench/engine/bees.ts#createApiarySystem` lines 1246-1272:
-  `let blooming = inNectarSeason;` and the only `apiaryBloomActive(day)` term is
-  `WILDFLOWER_GAP_FACTOR` (0.55) inside `if (seam?.fieldId !== undefined)`.
-  `src/farmbench/engine/apiary-quality.ts#forageIndex` line 484:
-  `bloomFactor = blooming ? 1 : FORAGE_DEARTH_FLOOR`, so the calendar never
-  enters the forage factor unless `blooming` is already true. `bees.ts#apiaryAlerts`
-  line 844 warns "Outside calibrated bloom windows: expect limited nectar flow",
-  but unlinked colonies are unaffected. `manage_bees forage`
-  (`registry-livestock-bees-actions.ts` 1596-1599) advertises `bloom calendar`
-  as a bloom basis, contradicting the tick. Calendar windows are days 46-229
-  (Apr 15-Oct 15) with gaps May 21-31 (days 82-92) and Jul 16-Aug 24 (days
-  138-176); the catalog nectar season is days 60-240 (`apiary.json` 14-15).
-- **Impact:** an agent cannot convert wildflower windows into honey. Unlinked
-  hives earn full flow for the whole catalog season, including ~40 midsummer
-  days with no wildflower window, while field-linked hives are penalised when
-  their crop is not blooming even if wildflowers are. The persona's core skill
-  is not rewarded, and the alert/advisory text misstates the mechanics.
-- **Exact fix:** in `createApiarySystem`, compute `const wildflowerActive =
-  apiaryBloomActive(day);` before the colony map. Change to
-  `let blooming = inNectarSeason || wildflowerActive;` and
-  `let bloomMultiplier = wildflowerActive ? 1 : WILDFLOWER_GAP_FACTOR;`. In the
-  seam branch only multiply the field term:
-  `bloomMultiplier *= bonus.nectarMultiplier;` and
-  `blooming = bonus.blooming || wildflowerActive;`. Add a unit test that a
-  no-seam colony gets a lower honey increment on day 90 (gap) than day 46
-  (dandelion window) with the same weather.
+- **Evidence**: `source-verified`; `runtime-probed` (P4).
+- `field.lastForageCutDay` is stamped only by `src/farmbench/tools/registry/field-work.ts` (`manage_pasture action=cut`) and `src/farmbench/engine/forage.ts#beginForageCut` (alfalfa/cover_mix). `manage_pasture assign` refuses a crop field (`FIELD_HAS_CROP`), and `terminate_crop` (`src/farmbench/engine/crop-completion.ts`, `kind === 'terminate_crop'`) clears the stand without a dated 45-day window. So a flowering canola/sunflower/cut-flowers field cannot be mown to trigger `FORAGE_CUT_NECTAR_WINDOW_DAYS`.
+- **Fix**: add a `mow_crop` (or `cut_crop`) action to the field-work registry that, for a `BLOOM_CROPS` stand, converts the cut to forage (or removes the stand) and sets `lastForageCutDay: state.clock.day`, `lastForageCutYearIndex: state.clock.yearIndex`; alternatively extend `manageBees`/`manage_forage` `mow_forage` to accept `bloomCover` cuts. Reuse the existing `bloomBonusForField` cut branch so no new rule is invented.
 
-### Medium
+### F3 — [Medium] Bloom state disagrees across readouts for the same hive and day
 
-#### R-M1. Mowing/terminating a blooming crop still cannot stamp the nectar blackout
+- **Evidence**: `runtime-probed` (P3, P11); `source-verified`.
+- `src/farmbench/engine/observe-views.ts` (`projectApiaryBlocks`) uses `apiaryBloomActive(clock.day)` for `inBloom` and `forageGates.bloom` (calendar only); `src/farmbench/engine/apiary-quality.ts#apiaryObservationProjection` defaults `bloomActive` to `true` and ignores the field when the caller passes nothing; `src/farmbench/engine/observe-views.ts#fieldNectarWindow` requires `blooming && apiaryBloomActive(clock.day)`; `manageBeesForageReport` ignores `lastForageCutDay`. Probe at day 85 with flowering canola: quality/inspect `true`, observation `false`, field readout `false`, `forage_report` `true`; the tick pays the 1.25 bloom bonus.
+- **Fix**: compute one `bloomActive` per colony from `apiaryObservationProjection` (field-aware) and project that value into `observe-views.ts` (`inBloom`, `forageGates.bloom`) and `fieldNectarWindow` (drop the `apiaryBloomActive` conjunction; the tick does not apply it to a seamed stand). In `manageBeesForageReport` replace the `stand.stage === 'flowering'` check with `bloomBonusForField` (including `cutOrdinal`/`clockOrdinal`) so a mown field reports dearth.
 
-- **Evidence (source-verified):** `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`
-  `terminate_crop` branch (1778-1789) clears `cropStand` with no cut stamp.
-  `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`
-  `terminate_cover` branch (1621-1639) returns cover termination / intercrop
-  termination with no stamp. `FieldState.lastForageCutDay` is documented as
-  "Last pasture/forage cut" (`state/field-state.ts` 133-135) and is written only
-  by `forage.ts#beginForageCut` (535-546) and `manage_pasture cut`
-  (`tools/registry/field-work.ts` 1663-1672). The same cover_mix stand stamps
-  through `mow_forage` but not through `terminate_cover`.
-- **Impact:** terminating a flowering crop (the actual "mow a bloom crop"
-  route, since `terminate_cover` is gated to cover/failed stands) leaves the
-  colonies on full bloom-adjacent rations; the mowing penalty exists only on
-  forage/pasture paths.
-- **Exact fix:** add a dedicated `lastBloomRemovalYearIndex`/`lastBloomRemovalDay`
-  to `FieldState`, stamp it in the `terminate_crop` completion and in
-  `applyFieldOperationCompletion` for `terminate_cover`/`mulch`/`roll` when the
-  stand was `flowering` or `grain_fill`, and read it in `bloomBonusForField`,
-  `fieldNectarWindow` and `apiaryObservationProjection`. Do not reuse
-  `lastForageCutDay`: it also gates `createHarvestWorkOrder`
-  (`registry-work-order-harvest.ts` 245), so reusing it would block legitimate
-  same-year harvests.
+### F4 — [Medium] The nectar season window and bloom-window labels are never published
 
-#### R-M2. `get_apiary_quality` still omits the per-colony bloom link, nectar window and blackout
+- **Evidence**: `source-verified`; `runtime-probed` (P1, P9).
+- `src/farmbench/catalog/data/apiary/apiary.json` holds `nectar_season_start_day: 60`, `nectar_season_end_day: 240`, `daily_nectar_flow_kg: 0.08`, `near_bloom_placement_factor: 1.15`, none of which appear in `get_apiary_quality` or `get_observation`. `observe-views.ts` (`bloomCalendar`) drops the `forage` name from `APIARY_BLOOM_CALENDAR` rows. The `apiary:bloom` alert has no enabling tool or next-window date.
+- **Fix**: add a `nectarSeason: { startDay, endDay, active, dailyNectarFlowKg }` block to `apiaryObservationProjection` and to `projectApiaryBlocks`; add `forage` to each `bloomCalendar` row; enrich `apiaryAlerts`' `apiary:bloom` alert with `enablingTool: 'get_apiary_quality'` and the next window's `startDay`.
 
-- **Evidence (source-verified):** `tools/registry/foundation.ts#apiaryQuality`
-  (778-900) returns `inBloom: blooming` from the global wildflower calendar
-  (line 870), a wildflower-based `forageIndex` (831-838), and no
-  `nectarWindow`, `cutBlackoutUntilDay`, `bloomCalendar`, or seam field.
-  `apiary-quality.ts#apiaryObservationProjection` (1198-1314) is called only by
-  `manage_bees inspect` (`registry-livestock-bees.ts` 186-190).
-  `lat.md/livestock.md` line 55 claims the projection "derives siting, forage,
-  bloom, mite and winter-risk evidence for observation and `get_apiary_quality`";
-  neither half is fully true.
-- **Impact:** the stage-1 orientation tool cannot answer "is this hive in
-  blackout / which field drives its bloom", and its `forageIndex` uses a
-  different bloom input than the tick that produces honey.
-- **Exact fix:** in `apiaryQuality`, merge
-  `apiaryObservationProjection(entry, state)` into each row (at minimum
-  `nectarWindow`, `linkedFieldId`, `bloomMultiplier`) and reconcile
-  `lat.md/livestock.md` with whatever ships.
+### F5 — [Low] `apiaryObservationProjection` publishes `forageGates.bloom = 1` unconditionally
 
-#### R-M3. Bloom calendar remains a source constant, not catalog-backed
+- **Evidence**: `runtime-probed` (P11).
+- `src/farmbench/engine/apiary-quality.ts#apiaryObservationProjection` calls `forageGateFactors({ ..., blooming: true })`. The `manage_bees inspect` gate breakdown never shows the 0.3 bloom/dearth gate.
+- **Fix**: pass `blooming: bloomActive || nectarBlackout` (or `bonus.blooming`) into the `forageGateFactors` call in `apiaryObservationProjection`.
 
-- **Evidence (source-verified):** `calibrated-livestock.ts#APIARY_BLOOM_CALENDAR`
-  (471-502); `catalog/schemas.ts#ApiaryCatalogSchema` (563-605) has no bloom
-  rows; `catalog/data/apiary/apiary.json` has none; `catalog/apiary.ts#parseApiaryCatalog`
-  is schema-only.
-- **Impact:** an operator or agent cannot tune the windows, and the "calibrated"
-  calendar is not part of the catalog authority or its provenance hash.
-- **Exact fix:** add an optional `bloom_calendar` array (`forage`, month/day
-  start/end) to the schema and `apiary.json`, load it through the apiary
-  catalog, thread it into `apiaryBloomActive`/`createApiarySystem`, keep
-  `APIARY_BLOOM_CALENDAR` as the validated default, and validate each row with
-  `runDayFromCalendarDate` at load.
+### F6 — [Low] `get_apiary_quality` and `manage_bees` schemas omit arguments their handlers read
 
-#### R-M4. Apiary observation attaches one field's nectar window to every colony
+- **Evidence**: `runtime-probed` (P10); `source-verified`.
+- `src/farmbench/tools/input-schema-fallbacks.json` exposes `site_kind` but `manageBeesPlace`/`manageBeesReposition` read `site`; `get_apiary_quality` exposes no `colonyId` although `foundation.ts#apiaryQuality` reads it. Undeclared args pass validation but a schema-following model gets `VALIDATION_ERROR` + `allowedSites`.
+- **Fix**: add `site` and `colonyId` to the per-tool/`all` arg key table so `toolViewFor(...).inputSchema` advertises them.
 
-- **Evidence (source-verified):** `observe-views.ts#projectApiaryBlocks`
-  4330-4345 selects `nectarField = cutFields[0] ?? state.fields[0]` and computes
-  a single `nectarWindow`; line 4386 spreads that same object into every entry
-  of `state.apiary.map`. `apiaryObservationProjection` (1216-1218) does resolve
-  each colony's own seam field, but is not used here.
-- **Impact:** the blackout/bloom readout can belong to an unrelated field: an
-  agent may be told hives are in blackout when they are not, or miss a real
-  blackout.
-- **Exact fix:** inside the map call
-  `apiaryObservationProjection(entry, state)` (already exported and
-  seam-aware), or call `fieldNectarWindow` on the colony's seam field; delete
-  the shared precomputed value.
+### F7 — [Low] Honey-only calibrated surplus band is not reached at the shipped nectar flow
 
-#### R-M5. Bloom-derived floral purity is latched on the first settlement and never refreshed
+- **Evidence**: `runtime-probed` (P6); `source-verified`.
+- At seed `bloom-probe-6` the best fixed-year hive (bloom + `near_bloom`) peaks at 16.67 kg (36.7 lb), below `CALIBRATED_APIARY.surplusHoneyLbPerHivePerYear` (55–75 lb) that the provisional `calibrated-apiary-rules` row publishes. `daily_nectar_flow_kg = 0.08` over 181 nectar days caps the harvest.
+- **Fix**: either raise `daily_nectar_flow_kg` in the apiary catalog to ~0.12–0.15 (and re-check `provisional` and `source-register` tolerances) or update `CALIBRATED_APIARY.surplusHoneyLbPerHivePerYear` to the achieved band; add a calibration test that a full-bloom seeded year lands inside the published band.
 
-- **Evidence (source-verified):** `bees-winter-storage.ts#settleApiaryWinterAndStorage`
-  122-123 uses `entry.honeyFloralPurityPct ?? (blooming ? 92 : bloomActive ? 88 : 80)`;
-  `bees.ts` writes the result back every tick (1545); harvest writes the same
-  grade value back (`registry-apiary-harvest.ts` 328); no writer clears it
-  (grep over `src/`). A colony established in winter gets 80 (grade B/C)
-  permanently, and later bloom or blackout cannot change it.
-- **Impact:** the bloom calendar reaches honey grade only on the colony's first
-  tick; the "bloom-derived purity" linkage is effectively a one-shot snapshot.
-- **Exact fix:** recompute purity on each Night settlement from the current
-  bloom (or blend by honey added since the last settlement) and reset it after
-  harvest so a new crop re-snapshots; add a test that a colony established in
-  winter then blooming in spring upgrades from B to A.
+### F8 — [Low] `BLOOM_CROPS` contains unreachable ids; perennial orchard bloom never pays
 
-#### R-M6. `near_bloom` placement factor is label-only
+- **Evidence**: `source-verified`.
+- `src/farmbench/engine/pollination-crops.ts#BLOOM_CROPS` = `['potato', ...Object.keys(CROP_POLLINATION)]` includes `apple`, `almond`, `cucumber`, `melon`, `berry` (not in `CROP_IDS`, `src/farmbench/catalog/schemas.ts`) and no code reads a perennial block for apiary forage (`bees.ts`, `apiary-quality.ts`).
+- **Fix**: either trim `BLOOM_CROPS` to reachable annual ids and add a perennial bloom read (`field.perennialBlock?.cropId`) in `bloomBonusForField`/geography, or document in the tool description that orchards are not nectar sources.
 
-- **Evidence (source-verified):** `bees.ts#apiaryPlacementFactor` (179-187)
-  returns the catalog factor whenever `site === 'near_bloom'`, with no field or
-  anthesis input. `manageBeesPlace` (179-205) computes `bloomField` but uses it
-  only for geography; `manageBeesReposition` (1270-1288) is the same. A split
-  daughter inherits `placementFactor` without a seam (1165-1183).
-- **Impact:** a free 1.15 nectar multiplier on a bare yard, and it is inherited
-  by daughters. The placement is one-shot (`placementConfigured`, 107-113), so
-  a mislabeled site is sticky.
-- **Exact fix:** pass the resolved `bloomField` (crop in `BLOOM_CROPS` and
-  stand at `flowering`/`grain_fill`) into `apiaryPlacementFactor` and return 1
-  when it is false; apply in place, reposition and split.
+### F9 — [Low] Dead duplicate `forageReadoutFor` in the engine
 
-#### R-M7. No tool can unlink a colony from a field seam
+- **Evidence**: `source-verified` (identifier occurrences: 1 definition, 0 callers).
+- `src/farmbench/engine/apiary-quality.ts#forageReadoutFor` is an unwired twin of `src/farmbench/tools/livestock/registry-livestock-bees.ts#forageReadoutFor` (which `foundation.ts` imports). Two copies of the state-derived readout can drift.
+- **Fix**: delete the engine copy or switch `foundation.ts`/`registry-livestock-bees.ts` to the engine export and remove the tool copy.
 
-- **Evidence (source-verified):** `registry-apiary-upkeep.ts#upsertApiarySeam`
-  (97-114) merges the patch over the prior seam; `manageBeesReposition`
-  (1258-1263) builds `targetSeam` with `siteKind` but a `fieldId` only when a
-  briefing/plan supplies one; `manageBeesPlace` refuses a second call (107-113).
-  Repositioning without `fieldId` therefore keeps the old link.
-- **Impact:** one bad link permanently exposes the hive to 0.3-0.7 nectar
-  multipliers for the rest of the run; the agent cannot recover except by
-  disposing the colony.
-- **Exact fix:** accept `fieldId: null`/`detach: true` in reposition (remove
-  `fieldId` from the seam) or add a `manage_bees unlink` action; test that the
-  colony returns to the unlinked path.
+### F10 — [Low] `cutBlackoutUntilDay` is not year-normalised and the blackout `enablingTool` is wrong
 
-### Low
+- **Evidence**: `source-verified`.
+- `fieldNectarWindow` and `apiaryObservationProjection` return `cutDay + FORAGE_CUT_NECTAR_WINDOW_DAYS` as a raw integer (can exceed 365) and `enablingTool: 'harvest_field'` while in blackout.
+- **Fix**: return `{ untilYearIndex, untilDay }` via `calendarDateFromRunDay` (clamp to the crop year) and set `enablingTool: 'manage_forage'` (or `'get_field_status'`).
 
-#### R-L1. Blackout stays a flat 45-day binary dearth
+### F11 — [Low] `forage_report` accepts caller-supplied weather/bloom overrides
 
-- **Evidence (source-verified):** `apiary-quality.ts#bloomBonusForField`
-  (912-923) returns `FORAGE_DEARTH_FLOOR` (0.3) for every day 0-45 after a cut,
-  then the full bloom multiplier; `cutBlackoutUntilDay` is a hard edge
-  (`observe-views.ts` 732-733, `apiary-quality.ts` 1264-1265).
-- **Fix:** grade the floor by days since cut with regrowth recovery, e.g.
-  `0.3 + 0.7 * min(1, daysSince / FORAGE_CUT_NECTAR_WINDOW_DAYS)`, publish the
-  curve in `basis`, and keep the hard cap at the window end.
+- **Evidence**: `source-verified`.
+- `manageBeesForageReport` uses `tMaxC/tMinC/windMs/precipMm/blooming/smokeIndex` from args when present, so the printed index can be arbitrarily set by the caller (no state mutation, but the readout is not state-derived).
+- **Fix**: mark those fields as `dry_run`/explicit simulation inputs in the description, or derive them from `weatherForStateRead` and `bloomBonusForField` unconditionally.
 
-#### R-L2. `cutBlackoutUntilDay` can exceed 365 and mixes year/day
+### F12 — [Low] Winter silently consumes the honey pool with no pre-winter harvest alert
 
-- **Evidence (source-verified):** `observe-views.ts#fieldNectarWindow` line 733
-  and `apiary-quality.ts#apiaryObservationProjection` line 1265 compute
-  `cutDay + FORAGE_CUT_NECTAR_WINDOW_DAYS`. A cut on day 350 reports
-  `cutBlackoutUntilDay: 395`, which is not a valid day.
-- **Fix:** compute the absolute end ordinal
-  (`yearIndex * 365 + day + 45`) and project `{yearIndex, day}` through
-  `clockFromAbsoluteRunDay`/`calendarDateFromRunDay`, or clamp and label it.
+- **Evidence**: `runtime-probed` (P6); `source-verified`.
+- `bees-winter-storage.ts` consumes the 60 lb/hive reserve from `colony.honeyKg` outside the nectar season; all four P6 runs ended the year at `yearEndHoney: 0`, and no alert names the day-240 harvest deadline.
+- **Fix**: add an `apiaryAlerts` entry near `nectar_season_end_day - 14` directing the agent to harvest before winter, using `enablingTool: 'manage_bees action=harvest'`.
 
-#### R-L3. Nectar-season wrap-around is handled four different ways
+## Notes
 
-- **Evidence (source-verified):** `bees.ts` 1056-1060 computes the wrapped
-  length for a start>end season, but `inNectarSeason` (1079-1081) does not wrap;
-  the feed action (`registry-livestock-bees-actions.ts` 388-399) wraps; the
-  auction sale (`registry-livestock-sales.ts` 580-603) rejects start>end; the
-  contract offers (`registry-apiary-contracts.ts` 242-252) reject it too.
-- **Impact:** a catalog season like 200-100 is half-supported: colony feed and
-  keep phases assume a 266-day season while flow, sales and offers assume none.
-- **Fix:** one shared `inNectarSeason(day, start, end)` and `nectarSeasonDays`
-  helper in `apiary-gates.ts`, used by every reader; add tests for a wrapped
-  season.
+- Prompt caveat "flat 30-day months" is stale: `src/farmbench/core/calendar.ts` uses real no-leap month lengths; verified.
+- Out-of-scope pre-existing test failures observed while checking this lens: `E03 named derived observation fields > publishes vernalization hours and shortfall from stand state` and `HB-11 caller fee is ignored and the state-derived offer fee is used` (both unrelated to bloom/nectar).
+- All `src/`, tests, catalogs, config and `lat.md/` were left unmodified.
 
-#### R-L4. Catalog nectar season and calibrated bloom calendar disagree by ~2 weeks at each end
 
-- **Evidence (source-verified):** `apiary.json` 14-15 sets days 60-240
-  (Apr 29-Oct 26); `APIARY_BLOOM_CALENDAR` maps to days 46-229 (Apr 15-Oct 15)
-  through `runDayFromCalendarDate`. Flow is zero before day 60
-  (`bees.ts` 1079-1081), so the first 14 dandelion days earn nothing, and flow
-  continues 11 days after the last goldenrod window.
-- **Fix:** derive one from the other (catalog season from the bloom calendar,
-  or the calendar from the season), document the single authority, and update
-  `apiary.json`/`lat.md` accordingly.
+---
 
-#### R-L5. `bloomCalendar` observation rows lose the forage name
+## Implementation status (2026-12-30)
 
-- **Evidence (source-verified):** `observe.ts` 1692-1696 types rows as
-  `{startDay, endDay, active}`; `observe-views.ts` 4448-4462 maps them without
-  `window.forage`. The agent sees four anonymous windows.
-- **Fix:** add `forage` (and the month/day bounds) to the row type and
-  projection.
+All twelve findings, plus the ancillary readout and schema issues recorded in the per-stage documents, are **Implemented and verified** against the current tree. No item was left partially implemented or deferred.
 
-#### R-L6. Blackout readout points at `harvest_field`, which cannot clear it
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | Medium | Implemented and verified | `src/farmbench/engine/bees.ts#createApiarySystem` now destructures and persists `honeyMoisturePct` and `honeyFloralPurityPct` from `settleApiaryWinterAndStorage` on `ApiaryState` | `apiary-bloom-calendar.test.ts` → "F1: the apiary tick persists bloom-derived honey quality" and "F1: harvest grades from persisted purity instead of the 92% default" (purity 88% persists → harvest lot grade B, not default A) |
+| F2 | Medium | Implemented and verified | `src/farmbench/tools/registry/field-work.ts` (`manage_pasture` new `action=mow_crop`) imports `BLOOM_CROPS` + `cutBlackoutUntilDate`; removes the bloom stand and stamps `lastForageCutDay`/`lastForageCutYearIndex` | `apiary-bloom-calendar.test.ts` → "F2: manage_pasture mow_crop terminates a bloom stand and starts the blackout" (bloomActive false, basis mown, `enablingTool: manage_forage`, cut blackout day = 120 + 45) |
+| F3 | Medium | Implemented and verified | `src/farmbench/engine/apiary-quality.ts#apiaryObservationProjection` (seam-field bloom vs wildflower calendar), `src/farmbench/engine/observe-views.ts#fieldNectarWindow` (dropped the `apiaryBloomActive` conjunction), `projectApiaryBlocks` (real `inNectarSeason`, per-colony bloom) | `apiary-bloom-calendar.test.ts` → "F3/F4: bloom state and nectar season agree across readouts" (day 85 flowering canola: quality, observation, inspect projection, field status all agree true) |
+| F4 | Medium | Implemented and verified | `src/farmbench/engine/apiary-bloom.ts` (`nectarSeasonView`, `bloomCalendarBands`, `nextBloomWindow`), `apiary-quality.ts` projection `nectarSeason`, `observe-views.ts#projectApiaryBlocks` `nectarSeason` + forage names, `bees.ts#apiaryAlerts` bloom alert `enablingTool` + `data.nextWindowStartDay`, `foundation.ts` `get_apiary_quality` `nectarSeason`/`nectarWindow` | `apiary-bloom-calendar.test.ts` → "F3/F4" (`nectarSeason` 60–240 active with 0.12 flow; `bloomCalendar[0].forage === 'dandelion'`) and "F12" mounted bloom alert |
+| F5 | Low | Implemented and verified | `apiary-quality.ts#apiaryObservationProjection` `forageGates.bloom` derives from effective `bloomActive`; `forageGateFactors` grounded now independent of bloom | `apiary-bloom-calendar.test.ts` → "F5: inspect forage gates report the dearth bloom factor" (0.3 on a vegetative seam) |
+| F6 | Low | Implemented and verified (already present in tree at audit follow-up) | `src/farmbench/tools/input-schema-fallbacks.ts` common handler key table exposes `site` and `colonyId` | `apiary-bloom-calendar.test.ts` → "F6: public tool schemas advertise site and colonyId" |
+| F7 | Low | Implemented and verified | `src/farmbench/catalog/data/apiary/apiary.json` `daily_nectar_flow_kg` 0.08 → 0.12; `apiary.ts`/`manage_bees` description documents the calibrated band behaviour | `bees.test.ts` → "keeps seasonal honey production in the supplied per-hive range" updated to assert `CALIBRATED_APIARY.surplusHoneyLbPerHivePerYear` (passed at 63.5 lb); `apiary-bloom-calendar.test.ts` → "F7: a healthy seeded season reaches the calibrated surplus-honey band" |
+| F8 | Low | Implemented and verified | `src/farmbench/engine/pollination-crops.ts` `BLOOM_CROPS` trimmed to reachable annual `CROP_IDS`; `apiary.ts` description notes perennial orchard blocks are not nectar sources | `apiary-bloom-calendar.test.ts` → "F8: BLOOM_CROPS only names reachable planted crops" |
+| F9 | Low | Implemented and verified | removed dead `forageReadoutFor` from `src/farmbench/engine/apiary-quality.ts`; kept the single caller-facing wrapper in `registry-livestock-bees.ts` | `apiary-bloom-calendar.test.ts` → "F9: the engine exposes no duplicate forageReadoutFor" |
+| F10 | Low | Implemented and verified | `apiary-bloom.ts#cutBlackoutUntilDate`; `cutBlackoutUntilYearIndex` added to `ApiaryNectarWindowProjection` / `NectarWindowReadout` / `ApiaryObservationProjection`; blackout `enablingTool` changed to `manage_forage` | `apiary-bloom-calendar.test.ts` → "F10: blackout dates normalise across the crop-year boundary" (cut day 350 → `cutBlackoutUntilYearIndex: 1`, `cutBlackoutUntilDay: 30`) and F2 test |
+| F11 | Low | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesForage` now derives weather/bloom/smoke from state; caller overrides returned as `ignoredArgs` with note | `apiary-bloom-calendar.test.ts` → "F11: forage_report ignores caller weather and bloom overrides" |
+| F12 | Low | Implemented and verified | `bees.ts#apiaryAlerts` now emits `apiary:harvest_deadline` near `nectar_season_end_day - 14` with `enablingTool: 'manage_bees action=harvest'` when standing honey exists | `apiary-bloom-calendar.test.ts` → "F12: pre-winter honey harvest deadline and bloom alerts are actionable" |
+| 01 #4 | Low | Implemented and verified | `observe-views.ts#projectApiaryBlocks` picks the colony's seam field for `nectarWindow`; unseamed colonies publish a wildflower-window readout | `apiary-bloom-calendar.test.ts` → "F4/01#4: observation apiary nectar window follows the colony seam field" |
+| 02 #2 | Low | Implemented and verified | `apiary.ts` `manage_bees` description documents that `near_bloom` without a seam still earns the placement factor on the wildflower calendar; no hidden rule added | source + description read; `agents` tests still pass for existing `near_bloom` placement |
+| 02 #4 | Low | Implemented and verified | `registry-livestock-bees-actions.ts#manageBeesPlace` `placementConfigured` error now publishes `enablingTool: 'manage_bees action=reposition'` | `apiary-bloom-calendar.test.ts` → "02#4: a second placement points at reposition" |
+| 03 #3 | Low | Implemented and verified | `observe-views.ts#fieldNectarWindow` no longer gates bloom on the wildflower calendar; a flowering field outside wildflower windows reports `bloomActive: true` (matches the tick's seam-field bonus) | `apiary-bloom-calendar.test.ts` → "F3/F4" at day 85 (outside the Apr–May / Jun–Aug wildflower windows) |
 
-- **Evidence (source-verified):** `observe-views.ts` line 739 and
-  `apiary-quality.ts` line 1270 set `enablingTool: 'harvest_field'` when in
-  blackout. No writer clears `lastForageCutDay`; harvesting a forage field does
-  not clear it, and re-cutting resets the 45 days.
-- **Fix:** omit `enablingTool` for the blackout or point to a real regrowth
-  action; put "clears N days after the cut" in `basis`.
+### Intentional behaviour changes
 
-#### R-L7. Bloom-calendar conversion fix has no regression test
+- `daily_nectar_flow_kg` was raised from `0.08` to `0.12` kg/hive/day so a healthy seeded season can actually reach the published `CALIBRATED_APIARY.surplusHoneyLbPerHivePerYear` band (55–75 lb). The calibrated band itself was not weakened.
+- `BLOOM_CROPS` no longer advertises unreachable ids (`apple`, `almond`, `cucumber`, `melon`, `berry`, `buckwheat`); perennial orchard blocks are documented as non-nectar sources.
+- `cutBlackoutUntilDay` is now normalised to a 1–365 crop-year day and paired with `cutBlackoutUntilYearIndex`; the blackout hint now names `manage_forage` instead of `harvest_field`.
+- `forageGateFactors` now treats driving rain as grounding independently of a bloom flag (matches the published "driving rain grounds foragers" rule).
+- `manage_bees action=forage_report` is state-derived: caller weather/bloom overrides are ignored and listed in `ignoredArgs`.
+- `manage_pasture` gained `action=mow_crop` for bloom-crop stands.
 
-- **Evidence (source-verified):** test search finds only
-  `tests/unit/engine/calibrated-livestock.test.ts` (calendar length/match) and
-  `tests/unit/observation-completeness-sales.test.ts` (boolean `active`); no
-  test for `apiaryBloomActive` day mapping.
-- **Fix:** add `apiaryBloomActive(runDayFromCalendarDate(4, 15)) === true`,
-  day 45 false, day 229 true, day 230 false, and one gap day (90 false).
+### Verification commands run (implementation pass)
 
-#### R-L8. Apiary bloom checks bypass `stageForStandGdd`
-
-- **Evidence (source-verified):** `bees.ts` line 1103,
-  `registry-livestock-bees-actions.ts` line 1591 and
-  `registry-apiary-contracts.ts` line 112 recompute stages with plain
-  `stageForGdd`. `phenology.ts#stageForStandGdd` (650-675) adds the flower-cut
-  and vernalization overrides. A vernalization-gated winter-wheat stand can be
-  counted as flowering while its persisted stage is vegetative.
-- **Fix:** use `stageForStandGdd(stand, stand.gddAccrued, stand.gddTarget)` in
-  those checks, or trust `stand.stage` when it is defined.
-
-#### R-L9. Bloom/nectar constants are hard-coded with no calibration record
-
-- **Evidence (source-verified):** `WILDFLOWER_GAP_FACTOR = 0.55`
-  (`bees.ts` 83), `DROUGHT_DEARTH_SEVERITY = 0.6` (96),
-  `FORAGE_DEARTH_FLOOR = 0.3` (`apiary-quality.ts` 40),
-  `FORAGE_CUT_NECTAR_WINDOW_DAYS = 45` (894), and the 1.25 bloom bonus (933) are
-  literals. None appear in `ApiaryCatalogSchema` or `lat.md`.
-- **Fix:** move them into the apiary catalog with provenance (or document the
-  calibration basis in `lat.md`), and add provisional-register entries when
-  they are estimates.
-
-#### R-L10. `bloom-calendar-farmer` counterfactual prices corn yield, not honey
-
-- **Evidence (source-verified):** `runner/lifecycle-drivers-environmental.ts`
-  1121-1124 registers `cropLens('bloom-calendar-farmer', 'growing crops yield',
-  165, 75, ...)`; `cropTransform` (313-322) patches a corn stand on the first
-  field. No apiary/honey lens exists among the 120 lenses.
-- **Impact:** the evidence named for this persona never exercises
-  bloom -> honey, so an apiary regression would not be caught by the lens.
-- **Fix:** add an apiary counterfactual (e.g. patch a colony's seam to a
-  blooming field vs a mown field and price `honey lot value`), or rename this
-  lens and document that the honey evidence is the `honey_grade` lens.
+See `verification.md` at the bottom for the full command/exits recorded after this change.

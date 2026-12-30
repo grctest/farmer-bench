@@ -1,42 +1,40 @@
-# Stage 4: Lag and dedupe
+# Lag and dedupe
 
-Verdict: **Partial** · Evidence class: **source-verified**
+## Scope
 
-Question: does `recordAidFiling` enforce the notice window and 45-day lag and refuse a second claim for the same event?
-
-## Evidence matrix
-
-| Gate | Status | Evidence (current source) | Exact symbol |
-|---|---|---|---|
-| Notice window exists | Pass | `DISASTER_AID_NOTICE_DAYS = 30`, checked via `claimNoticeMet(lossDay, filedDay, 30)` | `disaster-aid.ts#DISASTER_AID_NOTICE_DAYS:43-44`; `#evaluateDisasterAid:410-419` |
-| Notice measured from state | Pass | `lossDay`/`filedDay` are taken from the persisted filing, not the caller | `disaster-aid.ts:392-394`; `registry/disaster-aid.ts:147-153` |
-| Re-filing cannot launder the 30-day notice | **Pass (resolved)** | `recordAidFiling` keeps `earliestFiledDay = min(prior.filedDay, recorded.filedDay)` and refuses a re-filing whose loss day is later (shorter window) | `src/farmbench/engine/disaster-aid.ts#recordAidFiling:101-118` |
-| Re-filing cannot backdate new evidence | **Fail** | On an accepted re-filing the whole record is replaced (`next = {...recorded, filedDay: earliestFiledDay}`), so new acres/documents inherit the original filed day | `disaster-aid.ts:117-125` |
-| One claim per event/year | Pass | `disasterAidDedupeKey(eventId, yearIndex)` is app-ended to `programsState.applications`; a repeat returns `ALREADY_FILED` | `src/farmbench/tools/registry/disaster-aid.ts#disasterAidDedupeKey:72-78`, `:248-256` |
-| Dedupe is event+year (kind/field-free) | Pass | The key is `disaster_aid:<event>:<year>` — one event can never pay both feed and grazing, regardless of caller `kind` | `registry/disaster-aid.ts:73-78` |
-| 45-day lag | **Fail** | `dueDay = Math.min(365, reportedDay + DISASTER_AID_LAG_DAYS)` truncates any late-season lag and never crosses into the next year | `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid:542` |
-| Lag encoded into scheduler | Pass (mechanical) | The tool splits `dueDay` into `dueYearIndex`/`dueDay`; with the engine clamp the split is harmless but cannot represent a next-year due date | `registry/disaster-aid.ts:274-276`, `:295-307` |
-| Off-event / duplicate rejections specific | Pass | `UNLINKED_EVENT`, `LATE_NOTICE`/`DEADLINE_PASSED`, `ALREADY_FILED`, `NO_FILING`/`NO_LOSS_RECORD` are distinct codes | `disaster-aid.ts:402-419`; `registry/disaster-aid.ts:120-135`, `:188-233`, `:248-256` |
+`recordAidFiling` enforces the notice window and 45-day lag and refuses a second
+claim for the same event.
 
 ## Complete trace
 
-- **Public tool:** `file_disaster_aid_documents` (`logistics.ts:2170`) → `claim_disaster_aid` (`registry/disaster-aid.ts:85`). `get_disaster_aid_status` discloses `daysToNoticeDeadline` (`disaster-aid.ts#disasterAidStatus:319-322`).
-- **Handler:** `recordAidFiling` handles the prior-filing case (`:101-118`); `evaluateDisasterAid` performs the notice check (`:410-419`) and computes `dueDay` (`:542`); `claim_disaster_aid` appends the dedupe key and guards `applications.includes(dedupeKey)` (`registry/disaster-aid.ts:248-256`).
-- **Mutation:** `extendedSystems.aidFilings` (max 24), `programsState.applications` (application id + dedupe key), `programsState.funds` (pool + recovery key), `state.scheduled` (one `grant_payment`).
-- **Night caller:** `grantReceiptsNight` matches on `kind === 'grant_payment'` and `dueDay === clock.day`, and settles once per `settlement:grant:<id>:<yearIndex>` ledger key (`transfers-night.ts:268-298`; composer `finance-system.ts:174`).
-- **Observation:** `daysToNoticeDeadline`, `claimed` flag and `poolRemainingCents` come from `disasterAidStatus` (`disaster-aid.ts:302-329`); a duplicate call returns `ALREADY_FILED` with the `dedupeKey` in `data`.
-- **Ledger effect:** no second receivable for a duplicate; a clamped due day still produces exactly one receipt, just on the wrong day.
-- **Evidence class:** source-verified. The notice-laundering conclusion is derived from the monotonic clock (`filedDay` always set to `state.clock.day` by the tool) plus the `earliestFiledDay` guard.
+| Trace element | Detail | Source symbol | Evidence class |
+|---|---|---|---|
+| Filing recorder | stores/replaces one filing per `(eventId, yearIndex)`, keeps the earliest `filedDay` and refuses a shorter lag than the prior filing | `src/farmbench/engine/disaster-aid.ts#recordAidFiling` (116–154) | source-verified |
+| Notice clock | 30 days; checked in the claim evaluator only, via `claimNoticeMet(lossDay, filedDay, 30)` | `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid` (435–444); `src/farmbench/engine/non-crop-insurance.ts#claimNoticeMet` (101–115) | source-verified |
+| Filing tool | does not call `claimNoticeMet`; a late filing returns `OK` | `src/farmbench/tools/registry/logistics.ts` (2343–2382) | source-verified |
+| Lag constant | 45 days | `src/farmbench/engine/disaster-aid.ts#DISASTER_AID_LAG_DAYS` (54) | source-verified |
+| Lag arithmetic | `dueDay = min(365, reportedDay + 45)` — truncated at the year end | `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid` (567) | source-verified |
+| Due rollover | handler decodes `dueYearIndex`/`dueDay` from the clamped `dueDay` | `src/farmbench/tools/registry/disaster-aid.ts` (277–279) | source-verified |
+| Dedupe key | `disaster_aid:<eventId>:<yearIndex>` (kind-free) | `src/farmbench/tools/registry/disaster-aid.ts#disasterAidDedupeKey` (76–79) | source-verified |
+| Duplicate refusal | claim checks `applications.includes(dedupeKey)` → `ALREADY_FILED` | `src/farmbench/tools/registry/disaster-aid.ts` (251–258) | source-verified |
+| Scheduled id | `AID-<dedupeKey>`; `grantReceiptsNight` settles once per year key | `src/farmbench/tools/registry/disaster-aid.ts` (301–308); `src/farmbench/engine/finance/transfers-night.ts#grantReceiptsNight` (309–310) | source-verified |
+| Ledger effect | refusal paths post nothing; accepted claim posts `receivables`/`gov_payments` | `src/farmbench/tools/registry/disaster-aid.ts` (260–276) | source-verified |
 
-## Worked examples (source-derived, not executed)
+## Evidence matrix
 
-- **Notice laundering refused (GD-01):** loss day 100, first filing day 120 → `filedDay=120`, window 20. Re-file on day 150 with a later loss day 130: `earliestFiledDay=120`, new window `120-130=-10 < 120-100=20` → handler returns the unchanged state (`disaster-aid.ts:114-116`). The 30-day clock cannot be reset.
-- **Backdating persists (GD-M3):** loss day 100, first filing day 120 with 40 acres and `pasture_records`. Re-file on day 150 with the same loss day but 200 acres: guard compares equal windows (20 < 20 is false), so the new record is stored with `filedDay=120`. The larger acreage is backdated to day 120.
-- **Lag truncation (GD-M1):** reported day 350 → `350+45=395`, clamped to 365. The scheduler receives `dueDay=365, dueYearIndex=0`, so a 45-day lag becomes 15 days and the payment never enters the next crop year.
+| Check | Result | Evidence class |
+|---|---|---|
+| 30-day notice enforced | **Partial** — enforced at claim time (`DEADLINE_PASSED`), not at filing time, so `file_disaster_aid_documents` returns `OK` for a late loss (GD-08) | source-verified |
+| 45-day lag honoured | **Fail** — clamped to day 365, so a day-350 claim pays 15 days later and a day-365 claim pays the same Night (GD-05) | source-verified |
+| Second filing cannot launder the notice | **Pass** — `recordAidFiling` keeps the earlier `filedDay` and refuses any filing whose lag to earliest filing is shorter | source-verified |
+| Second filing cannot rewrite the record | **Fail (Low)** — a second filing with an equal/earlier loss day replaces `acres` and `documents` (GD-08) | source-verified |
+| Second claim for the same event/year refused | **Pass** — `disasterAidDedupeKey` + `ALREADY_FILED`, kind-free so feeding and grazing cannot both claim the one event | source-verified |
+| Dedupe survives year boundary | **Pass** — key includes `yearIndex`; next year's event has a new key | source-verified |
 
-## Resolved since prior audit
+## Outcome
 
-- **GD-01 (historical: "a second filing replaces the first and can launder the 30-day notice")** — source-verified resolved as to the *notice clock*: `recordAidFiling` preserves the earliest filed day and refuses a later loss day. The residual backdating of acres/documents is a separate, lesser finding (GD-M3) and is reported as such, not as a re-opened GD-01.
-- **Once-only `grantReceiptsNight` settlement** — verified live with the `settlement:grant:` once key (`transfers-night.ts:279-280`). Do not re-report the duplicate-settlement caveat.
+**Partially functional.** Re-filing no longer launders the notice window and a second
+claim is blocked by an explicit `ALREADY_FILED`. However, the 45-day lag is truncated at
+day 365, the notice window is only enforced after a filing has already been accepted, and
+re-filing can overwrite the stored acreage/documents.
 
-Findings: GD-M1, GD-M3.

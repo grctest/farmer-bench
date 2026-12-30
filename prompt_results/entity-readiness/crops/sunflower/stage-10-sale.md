@@ -1,50 +1,89 @@
-# Stage 10 — Sale economics by quality grade (`sunflower`)
+# Stage 10 — Sale economics by quality grade
 
-Verdict: **fully functional** (static evidence). Persona seed 42 / realism_v1 / standard
-opening / 365-day horizon. All claims source-verified.
+## Verdict: Partially functional (source-verified)
+
+The `sell_spot`/elevator path prices 25¢/lb from persisted lot truth, cannot
+use a caller price, and applies shrink, drying, grade and counterparty bands
+on the correct 30 lb/bu oilseed basis. `sell_product` redirects to the right
+outlets. Two sale-level defects break parity: the 15% severe-moisture gate
+is bushel-only, so direct and specialty outlets accept wet lb sunflower lots
+(F-02), and the specialty oil premium's 40% oil / 2% FFA threshold has no
+gate (F-01). `settle_elevator` is unreachable for lb lots and mis-scales its
+per-bushel drying fee if reached (F-04).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| 25¢/lb spot settles as pounds × cents | `sunflower.json:64-68`; `markets.ts#sellSpotLot:1040` (`grossRevenueCents = round(paidQuantity × settlementPriceCents)`); `elevator.ts#buildSettlementTicket:962` documents per-lb multiplication | source-verified |
-| Channels `spot_elevator`, co-op, `direct_csa`/food hub, oil_crush | `markets.json` (sunflower `unit_by_crop: lb`), `market-channels.ts`, `direct-channels.ts#channelSaleUnit` | source-verified |
-| Specialty oil contract with own gates and price spread | `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS.sunflower_oil:843-871`; `markets-specialty.ts:1200-1388` | source-verified |
-| `settledLotPriceCents` is authority at every outlet; caller price ignored | `market-sale-paths.ts#settledLotPriceCents:476`; callers in `markets-tool-sell-spot.ts:632`, `market-channels.ts:1204`, `markets-specialty.ts:1266`, `logistics.ts:1757`, `markets.ts:807` | source-verified |
-| Buyer reputation/standing moves terms by published bands | `direct-channels.ts#directPremiumPct`, `#reputationPriceMultiplier`, `market-sale-paths.ts:624-638` | source-verified |
-| Lower grade / wetter lot earns less | `market-sale-paths.ts#qualityAdjustedPriceCents:397`, `#gradeDiscountRate:379`; `GRADE_DISCOUNTS` | source-verified |
-| IP premium per bushel divided by oilseed lb/bu (no bu confusion) | `markets-specialty.ts:1348-1359` (`ipPremiumCentsPerBu / oilseedLbPerBu`); `crop-quality.ts#oilseedLbPerBushel:2609` | source-verified |
-| Freight, shrink, moisture dockage, liens, collections applied | `elevator.ts`, `crop-haul.ts`, `drying.ts`, `lender.ts#lienSaleGuard`, `lease-engine.ts#settleDueCropShare` | source-verified |
-| Contract fallback 0.8× when unsigned (sunflower not strict) | `timing-curves.ts#CONTRACT_DISCOUNTED_CROPS:1059`, `#contractSaleMode:1082`, `#CONTRACT_FALLBACK_FACTOR:1111` | source-verified |
+| Gate | Public surface | Handler / engine mutation | Night/tick caller | Persisted truth | Observation / alert | Settlement / scoring | Source symbol | Class |
+|---|---|---|---|---|---|---|---|---|
+| 25¢/lb quote | `sell_spot`, `get_crop_guide` | `marketPriceUnit('sunflower') = 'lb'`, profile 25 | evening close | `market` close | `spotQuoteCentsPerUnit` | `settledLotPriceCents` | `engine/markets.ts#marketPriceUnit`, `engine/markets.ts#DEFAULT_PRICE_PROFILES` | source-verified |
+| Lot settlement | `sell_spot` | `settledLotPriceCents` (lot value cap, grade haircut) | sale | lot `valueCentsPerUnit` | `spotQuote` | cash ledger | `engine/market-sale-paths.ts#settledLotPriceCents` | source-verified |
+| Scale ticket | `settle_elevator` | `buildSettlementTicket` (`unit` echoed, no conversion) | sale | — | ticket lines | gross − deductions = net | `engine/elevator.ts#buildSettlementTicket` | source-verified |
+| Oilseed shrink/drying | `sell_spot` | `quantityBu = quantity/30`, wet settlement, converted back to lb | sale | `paidQuantity` lb | `dryingFeeCents`, `scaleShrinkPct` | `sellSpotLot` revenue | `tools/registry/markets-tool-sell-spot.ts` | source-verified |
+| Severe moisture gate | `sell_spot` | `elevatorMoistureDisposition` reject >15%; `ELEVATOR_REJECTED` | sale | lot moisture | enabling `manage_storage` | refuses | `tools/registry/markets-tool-sell-spot.ts` | source-verified |
+| Shared sale gate | `sell_direct`, `sell_specialty`, `settle_elevator` | `assertLotSaleable` returns null when `unit !== 'bu'` | sale | — | — | **gate skipped** | `engine/elevator.ts#assertLotSaleable` | source-verified |
+| Channels | `sell_direct`, `sell_spot`, `sign_specialty_contract` | `markets.json` crop sets; all list `sunflower` with `lb` unit | — | channel counters | — | outlet price | `catalog/data/markets/markets.json` | source-verified |
+| Specialty programme | `sell_specialty`/`sign_specialty_contract` | `sunflower_oil`; 120¢/bu premium ÷ 30 = 4¢/lb | sale | `specialtyIdentity` | `get_specialty_terms` | `ipSettlementCents` | `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | source-verified |
+| Oil/FFA threshold | `file_specialty_document` | prose only; no `oilPct`/`ffaPct` gate | — | document label | — | **premium paid without spec** | `engine/specialty-contracts.ts#specialtyIdentityGates` | source-verified |
+| Caller price guard | `sell_spot`, `sell_direct` | caller price echoed in `ignoredArgs`; engine quote used | sale | — | `ignoredArgs` | cash from engine quote | `engine/market-sale-paths.ts#settledLotPriceCents` | source-verified |
+| Buyer standing | `get_reputation` | `counterpartyScore` applied once via `reputationPriceMultiplier` | sale | standing | — | price | `engine/market-sale-paths.ts#settledLotPriceCents` | source-verified |
+| `sell_spot` scheduleHaul | `sell_spot` | `scheduleHaulBooking` then `DELIVERY_SCHEDULED` | sale | delivery booking | — | delivery | `tools/registry/markets-tool-sell-spot.ts` | source-verified |
+| `sell_product` redirect | `sell_product` | `cropSaleRedirectFor` → sell_spot/sell_direct | sale | — | redirect | — | `tools/registry/market-sale-redirect.ts#cropSaleRedirectFor` | source-verified |
+| Specialty economics band | `get_crop_guide` | `specialtyCropEconomicsBand` sunflower spread 0.17 / 0.12 | — | — | band | — | `engine/crop-quality.ts#specialtyCropEconomicsBand` | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / action + schema:** `sell_spot` (with `scheduleHaul: true`),
-  `sell_product` (redirect to spot for grain), `sell_contract` / `market_channels`,
-  `get_elevator_matrix`, `get_reputation`, `get_market_report`. Caller `priceCentsPerUnit`,
-  `grade`, `passedSpec`, `ipPremium`, `discountCents` are echoed into `ignoredArgs`.
-- **Registration / availability:** sale tools in `TOOL_REGISTRY` (market/specialty/logistics
-  groups); require positive lot quantity, a buyer/channel, capacity standing and lien release.
-- **Handler / engine mutation:** each outlet builds `settledLotPriceCents` from persisted lot
-  truth (`lotQualityPricingInputs`) plus the market quote and counterparty standing, then
-  computes `gross = quantity × price`, applies fees/shrink/freight/friction, decrements the exact
-  lot, posts cash/crop-sales ledger entries and updates buyer standing/reputation.
-- **Scheduler / Night caller:** market Close/Night mean-reverting quotes and reputation deltas;
-  scheduled deliveries settle via `lease-engine`/`settleDueCropShare`; receivables post.
-- **Persisted state / invariants:** lot quantity decremented once (idempotency/stamps),
-  `receivables`, reputation, contract state; `lienSaleGuard` refuses pledged lots; invariants
-  reconcile cash and prevent double sale.
-- **Observation / alert:** `get_market_report`, `get_elevator_matrix`, `get_reputation`,
-  `spotQuoteForLot` publish the same authoritative price the sale uses.
-- **Ledger / NAV:** balanced cash/crop-sales/fees postings; NAV fold includes cash, receivables,
-  inventory (`scoring.ts#scoreFarmRun`, `NAV_BUCKET_BASES`).
-- **Exact source symbols:** as in matrix.
+- **Exposure.** `sell_spot` (`markets`, phase `E`) and `sell_direct`
+  (`markets`, `M/A/E`) are the two sale routes for sunflower; both accept the
+  lot and the crop. `sell_direct` uses the catalog channel definitions for
+  `spot_elevator`, `coop_contract`, `direct_local`, `direct_csa`, `food_hub`
+  and `oil_crush`, all of which publish `unit_by_crop: { sunflower: 'lb' }`.
+  `sell_product` redirects an oilseed lb lot to the weight-unit outlets.
+- **Price authority.** `sell_spot` builds the quote from `marketPrice` (25¢/lb
+  for sunflower), the lot's persisted value, grade discount, moisture /
+  mycotoxin grade cap, buyer standing and delivery-miss penalty through
+  `settledLotPriceCents`. A caller price is ignored (echoed in `ignoredArgs`)
+  and the engine quote caps any lot-value claim.
+- **Bushel equivalence.** On `sell_spot`, the oilseed lot is converted to a
+  bushel equivalent only for drying/shrink math:
+  `quantityBu = quantity / oilseedLbPerBu` (30 lb/bu), the catalog
+  per-bushel fee/shrink is applied, and `paidQuantity` is converted back to
+  pounds. The grade-adjusted price remains per pound. A 2,200 lb/ac lot at
+  25¢/lb therefore settles as pounds × cents — no bushel conversion on the
+  cash price.
+- **Scale ticket.** `buildSettlementTicket` accepts the `unit` label and
+  multiplies `quantityBu × priceCentsPerBu` without converting, so a
+  sunflower ticket is `quantity(lb) × 25c/lb`; the `unit: 'lb'` echo prevents
+  a hidden bushel reading. `gradeDiscountFromPriceCents` and
+  `documentedMoistureShrink` print line items.
+- **Specialty.** A signed `sunflower_oil` contract requires the five
+  documents; `settle_specialty` derives identity from persisted field/lot
+  evidence (`specialtyIdentity`) and pays `120¢/bu ÷ 30 = 4¢/lb` on top of
+  the commodity price when `usesPersistedGates` is true. `contractKind` and
+  caller `grade` labels are ignored.
+- **Parity gaps.** `assertLotSaleable` pre-checks `unit === 'bu'`; an
+  `lb`-unit sunflower lot returns `null`, so `sell_direct` (via
+  `market-channels.ts`), `sell_specialty` (`markets-specialty.ts`) and
+  `settle_elevator` (`logistics.ts`) never apply the 15% severe-moisture gate
+  nor any shrink/drying. Only `sell_spot` implements the full oilseed moisture
+  model. `settle_elevator` is unreachable for lb lots because `haul_load`
+  refuses them, and its drying fee is computed with pounds against a
+  per-bushel rate.
+- **Oil spec.** `sunflower_oil` declares `oil_spec` in its document list and
+  says oil <40% / FFA >2% forfeits the premium, but `specialtyIdentityGates`
+  contains no `oil_spec` numeric gate and `file_specialty_document` accepts
+  the document label alone. A caller can therefore claim the premium without
+  a lab result.
 
-## Notes
+## Findings (this stage)
 
-- A 2,200 lb lot at 25¢/lb = 55,000¢/ac before grade/dockage (**source-verified arithmetic**).
-  An accidental bushel conversion would materially misprice the crop; the source keeps pounds
-  and bushels separate (`BUSHEL_WEIGHT_POUNDS` excludes sunflower; IP premium divided by 30).
-- Specialty oil lot must pass approved SKU, isolation, cleanout, off-type and oil/FFA gates before
-  earning the premium; off-type/commingled falls back to the commodity bid (`markets-specialty.ts`).
-- Runtime not probed.
+- F-02 (High): shared severe-moisture gate skips non-`bu` sunflower lots.
+- F-01 (High): oil/FFA specialty thresholds are not enforced.
+- F-04 (Medium): `settle_elevator` drying fee is per-bushel applied to pounds.
+- F-09 (Low): `sunflower_oil` lacks `allowedCropIds`.
+
+## Stage conclusion
+
+The main spot-sale price path and units are correct. The outlet-parity gaps
+mean a wet sunflower lot earns full direct/specialty cash, and the specialty
+oil premium can be claimed without the advertised oil/FFA test.
+

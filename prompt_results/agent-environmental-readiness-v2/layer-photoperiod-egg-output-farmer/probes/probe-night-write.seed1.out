@@ -1,0 +1,78 @@
+{
+  "seed": "1",
+  "advanceLayerProgramNight": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "night",
+      "ticks": 3
+    },
+    "inventoryBefore": 4,
+    "inventoryAfter": 4,
+    "eggLotsBefore": 0,
+    "eggLotsAfter": 0,
+    "productUnitsBefore": 0,
+    "productUnitsAfter": 0
+  },
+  "collectPath": {
+    "clockAtCollect": {
+      "yearIndex": 0,
+      "day": 2,
+      "phase": "morning",
+      "ticks": 4
+    },
+    "unitsBeforeCollect": 38.689874999999994,
+    "productUnitsAfterCollect": 0.6898749999999936,
+    "eggLotsBefore": 0,
+    "eggLotsAfter": 1,
+    "cashDeltaCents": 0,
+    "code": "OK",
+    "data": {
+      "lotId": "LIV-H-001-0-2-morning-23",
+      "productId": "eggs",
+      "quantity": 38,
+      "unit": "egg",
+      "valueCents": 1013,
+      "grade": "A",
+      "directCharge": true,
+      "choreCount": 1,
+      "chorePhaseCap": 8,
+      "choreCapacityBound": false,
+      "overtimeCents": 0
+    },
+    "lot": {
+      "id": "LIV-H-001-0-2-morning-23",
+      "productId": "eggs",
+      "quantity": 38,
+      "unit": "egg",
+      "valueCents": 1013,
+      "grade": "A",
+      "storageQuality": {
+        "storedYearIndex": 0,
+        "storedDay": 2
+      },
+      "origin": {
+        "herdId": "H-001",
+        "day": 2,
+        "yearIndex": 0
+      }
+    },
+    "repeatCode": "INSUFFICIENT_INVENTORY",
+    "repeatData": {
+      "herdId": "H-001",
+      "productId": "eggs"
+    },
+    "eggLotsAfterRepeat": 1
+  },
+  "shellQualityCoupling": {
+    "healthAfterStarvationDay": 2,
+    "shellQualityAfterStarvationDay": 100,
+    "feedReserveAfterStarvationDay": 0,
+    "note": "shellQualityPct only changes through startForcedMolt / molt recovery; feed and health do not write it"
+  },
+  "lowShellGrade": {
+    "collectCode": "OK",
+    "grade": "B",
+    "quantity": 60
+  }
+}

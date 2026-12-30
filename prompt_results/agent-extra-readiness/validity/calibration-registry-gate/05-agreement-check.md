@@ -1,91 +1,55 @@
-# Stage 5 — Agreement check
+# 05 — Agreement check
 
-Compare the two verdicts; is a disagreement surfaced rather than ignored?
+**Loop stage:** compare the two verdicts; is a disagreement surfaced rather than ignored?
 
-**There is no agreement check.** The two verdicts are computed independently and
-conjoined once, as a boolean, inside `buildCalibrationRelease`. No field, artifact or
-gate records whether they agreed, which one blocked, or what the other one said.
+## Agreement is computed and surfaced in one place
 
-## The only place the verdicts meet
+`scripts/calibration-report.ts#calibrationGateAgreement` (1284) is a pure truth table:
 
-`scripts/calibration-report.ts#buildCalibrationRelease` (lines 1351-1359):
+| `registryOk` | `acceptanceOk` | `agreement` |
+|---|---|---|
+| true | true | `both-pass` |
+| false | true | `registry-blocked` |
+| true | false | `band-blocked` |
+| false | false | `both-blocked` |
 
-```
-ok =
-  catalogGate.ok &&
-  sourceCoverage.missing.length === 0 &&
-  sourceBandCoverage.missing.length === 0 &&
-  sourceBandCoverage.unknownExclusions.length === 0 &&
-  sourceBandCoverage.redundantExclusions.length === 0 &&
-  provisionalGap.untagged.length === 0 &&
-  acceptanceGate.ok &&
-  evidence.rejected.length === 0
-```
+It is called at line 1443 and published in the CLI JSON as `agreement`, and also written into the V8 evidence artifact under `v8.agreement` (lines 1517–1518). Runtime truth-table probe returned exactly those four strings.
 
-That conjunction is the whole agreement mechanism. It is fail-closed for the combined
-boolean, but it is silent:
-
-- `CombinedCalibrationRelease.status` is `ok ? catalogGate.status : 'blocked'`
-  (line 1362). When the band gate blocks, the status is just `blocked`; when the
-  registry gate blocks and the band gate passes, it is also `blocked`. The two cases
-  are indistinguishable in the status.
-- `reason` is either `` `${catalogGate.reason}; ${acceptanceGate.reason}` `` (ok) or
-  `` `${blockers.length} calibration release blocker(s)` `` (not ok, line 1363-1366).
-  The registry gate's own reason and blocker reasons (e.g. `low-confidence`) are
-  reduced to bare ids (`catalogGate.blockers.map(b => b.id)`, line 1325).
-- The artifact written by `--evidence-out` contains no registry verdict at all
-  (lines 1394-1400), only band metrics plus `acceptanceGate`.
-- There is no shared id space: registry claim ids are catalog paths and
-  `source-register:<constantId>`, while band ids are calibration band names. A claim
-  cannot be joined to a band even for manual review.
-
-## The test named "registry and band verdicts agree" does not test this
-
-`tests/unit/validity/calibration.test.ts:205-233` asserts that
-`calibrationAcceptanceGate(...).blockerReconciliation.registered` equals the three
-`CALIBRATION_ACCEPTANCE_BLOCKERS` ids and that the gate blocks. That is the band
-path's internal blocker registry versus its own band results. It never invokes
-`calibrationReleaseGate` or `buildCalibrationReport`, so the two-release-path
-agreement the lens asks about has no test.
-
-## Why the paths cannot disagree *inside the script* but can in evidence
-
-Inside `buildCalibrationRelease` the conjunction prevents a pass under conflict. The
-disagreement becomes real downstream because only one path is persisted:
-
-- The registry verdict lives in an exit code (`runCalibrationReport`, lines 1442-1446)
-  and dies with the process.
-- The band verdict lives in `dist/calibration-evidence.json` and is re-evaluated by V8
-  later, from a file that may be stale or hand-supplied.
-
-So a later V8 run can pass while a fresh registry gate would block (or vice versa:
-a fresh acceptance gate would block while V8 passes on a stale waiver). That is the
-H-1 scenario in [04-band-report.md](04-band-report.md).
-
-## Findings
-
-- **H-2 (High)** The two ledgers are never cross-validated (incompatible
-  `CalibrationBand` types; claim band metadata unreachable). Agreement is only the
-  final conjunction.
-- **L-6 (Low)** No status or field expresses "paths disagree"; `status` reflects only
-  the registry gate.
-- **M-1 (Medium)** The persisted artifact omits the registry verdict, so the
-  disagreement is not reviewable after the fact.
-
-## What works
-
-- A combined release cannot be `ok` while either gate is false in the same process.
-- `evidence.rejected` (band deviations without an accept review) is also required to
-  be empty, so a rejected deviation cannot be masked by a lenient `acceptanceGate`.
-
-## Probe substitute (live-caller chain)
+## Live agreement
 
 ```
-scripts/calibration-report.ts#buildCalibrationRelease
-  ├─ engine/calibration-registry.ts#calibrationReleaseGate  → catalogGate
-  └─ validity/calibration.ts#calibrationAcceptanceGate      → acceptanceGate
-  → ok = catalogGate.ok && … && acceptanceGate.ok && evidence.rejected.length === 0
+registryStatus:   blocked
+acceptanceStatus: blocked
+agreement:        both-blocked
+combined ok:      false
 ```
 
-No caller compares `catalogGate` and `acceptanceGate` field by field, and neither is
-serialized together.
+This is signaled clearly on the console report.
+
+## Where agreement is lost
+
+The release path does **not** consume it:
+
+1. `runCalibrationReport` writes `{ v8: { metrics, documented, accepted, rejected, acceptanceGate, registryGate: {status}, agreement } }`.
+2. `src/farmbench/validity/evidence.ts#parseCalibrationEvidence` (609) reads only `metrics` and optional `blockers`; `registryGate` and `agreement` are dropped (runtime probe: `registryGate/agreement survive parse? false`).
+3. `ValidityEvidence.v8` in `src/farmbench/validity/gates.ts` (290) is typed as `{ metrics, blockers? }`; there is no field for either.
+4. `evaluateValidityGates` passes only `evidence.v8.metrics` to `evaluateCalibration` (line 651); the gate never sees the registry verdict.
+5. `evaluatePublicationGate` surfaces `calibrationBlockers` read-only without consulting them in `allowed` (`src/farmbench/validity/publish-gate.ts:229, 252`).
+
+Runtime evidence that this matters: a synthetic all-in-band metric set yields
+
+```
+V8: pass=true  "90 calibration metrics cover every published band inside its band"
+registryStatus: blocked   (592 blockers, 238 hard)
+```
+
+So the two gates can disagree (`registry-blocked`) and the publication gate would still pass V8.
+
+## Verdict
+
+**Agreement is computed correctly and printed on the standalone report, but the release gate ignores it.** A disagreement (`registry-blocked` or `band-blocked`) is never rejected by `evaluateValidityGates`; the band verdict alone decides V8. The `--report-only` flag in `scripts/release.ts` makes even the CLI exit code blind to the registry verdict.
+
+## Evidence
+
+- `source-verified`: `scripts/calibration-report.ts#calibrationGateAgreement` (1284), `#buildCalibrationRelease` (1443, 1517–1518); `src/farmbench/validity/evidence.ts#parseCalibrationEvidence` (609); `src/farmbench/validity/gates.ts` (290, 651, 1172); `src/farmbench/validity/publish-gate.ts` (229, 252).
+- `runtime-probed`: `/tmp/probe-calibration-registry-gate.ts`, `/tmp/probe2.ts` (parse drops agreement; synthetic V8 pass under blocked registry).

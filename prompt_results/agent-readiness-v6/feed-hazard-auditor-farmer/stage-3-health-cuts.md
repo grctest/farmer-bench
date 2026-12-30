@@ -1,32 +1,93 @@
-# Stage 3 — Health cuts: does a dangerous active lot reach herd health and notices?
+# Stage 3 — Health cuts
 
-**Stage verdict: Partially functional.** The active-lot downgrade is live: the Night tick finds the active lot by persisted `feedLotId`, detects ingredient hazards, wet holding, damp, spoilage and copper mismatch, multiplies `feedQuality` by the hazard factor, and routes `hazardHealthPenalty`/`hazardMortality` into the shared sufficiency and mortality folds. The two gaps are observability: the named `FEED_HAZARD_LOT` notice is only produced for literal ingredient-name hazards (so damp/spoiled/wet-holding/copper lots are penalised silently), and the notice has no alert/enabling-tool projection (FH-03). There is also no direct dairy dump gate on the feed-hazard seam despite the helper note (FH-06).
+**Goal:** verify feed-time hazard penalties and the Night active-lot downgrade reach
+herd health, dairy product dumps and named notices through persisted
+`feedLot`/`feedQuality` state.
+
+**Evidence class:** `source-verified`. No runtime probe.
+
+## Feed-time cuts (handler)
+
+`src/farmbench/tools/livestock/registry-livestock.ts#feedLivestock`
+
+- `healthPenalty` from `assessFeedHazard` is subtracted from `herd.healthPct`
+  (`healthPct: Math.max(0, (baseHerd.healthPct ?? 100) - healthPenalty)`).
+  Values: moldy 8, suspect 2, copper 12 (when not poisoned), acidosis 4,
+  species cross-use 1.
+- **Copper poisoning** (only reachable if `allowHazard === true`, which the dispatcher
+  rejects → F4): `applyCopperPoisoning` subtracts a dose-dependent health penalty,
+  reduces head by `deathsHead`, and writes `treatments`; the handler posts only the vet
+  cost (`veterinary` debit / `cash` credit) and **no livestock book-value write-off**
+  for the removed head (F4).
+- **Dairy dump:** `MYCOTOXIN_RISK` + `dairy_cow` zeroes `productUnits` and
+  `productUnitsByProductId` in the handler. This dump runs **only on the feed call**;
+  the Night active-lot downgrade does not re-zero product units.
+- **Persisted hazard provenance:** `feedLot.feedLotId` = lot id; `feedQuality.sourceId`
+  = lot id; `feedQuality.qualityScore` re-derived from value; `feedLot.components`
+  persisted (and `tmr-ration` mix composition is authoritative).
+
+## Night active-lot downgrade (tick)
+
+`src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (line ~731):
+
+1. Resolves the active lot from persisted state:
+   `const hazardLot = state.inventory.find(lot => lot.id === (herd.feedLot?.feedLotId ??
+   herd.feedQuality?.sourceId))`. This is state-derived; no caller label is read.
+2. Builds `lotHazard` from:
+   - `feedHazard(hazardLot.productId, feedNeedPerHead)` (ingredient probe → dead for
+     catalog SKUs, F5),
+   - `wetHolding` (`wetHoldingHours > wetHoldingLimitHours`),
+   - `damp` (`moisturePct > 18`),
+   - `spoilage` (`storageLossPct > 0.1`),
+   - `copperMismatch` (sheep + `mineral-mix`, `assessCopperPoisoning`).
+3. If `lotHazard`: `factor = feedHazardHealthFactor(probe.risk === 'high' ||
+   copperMismatch ? 4 : 2, 1)` → `feedQuality *= factor`;
+   `hazardHealthPenalty = (1 - factor) * 2`; `hazardMortality = (1 - factor) * 0.02`.
+   With tolerance 1 and good risk 2 or 4, `feedHazardHealthFactor` clamps to 0, so
+   `feedQuality` becomes 0 and the penalty is the full 2 health points / 0.02 mortality.
+
+   Role of `src/farmbench/engine/livestock-health.ts#feedHazardHealthFactor`:
+   linear `max(0, 1 - (hazardPpb - tolerancePpb)/tolerancePpb)`; pure. Called only from
+   the tick.
+4. `herdSufficiency` (`src/farmbench/engine/livestock-tick-helpers.ts#herdSufficiency`)
+   subtracts `hazardHealthPenalty` from health and pushes `conditionOffset` downward
+   (`targetOffset` includes `hazardHealthPenalty`).
+5. **Named notice:** `feedHazardLotNotice` is called with the lot product id and
+   `feedNeedPerHead`. It only emits when `feedHazardTrigger` fires — i.e. only when the
+   ingredient probe matches the free-text hazard table. For real feed SKUs this never
+   happens, so no `FEED_HAZARD_LOT` notice is emitted for damp, spoiled, wet-held or
+   copper-flagged lots (F4/F5). `FEED_HAZARD_LOT` is also absent from
+   `src/farmbench/engine/observe-alerts.ts` `NOTICE_TOOL_BY_CODE` and from the
+   `HIGH_SEVERITY_NOTICE_CODES` / `MEDIUM_SEVERITY_NOTICE_CODES` sets, so even when it
+   is emitted it is not projected into observation alerts and carries no enabling tool.
+
+## Persisted state / invariants
+
+- `HerdState.feedLot`, `HerdState.feedQuality` persist across ticks; the tick reads them
+  and writes `healthPct`, `conditionOffset`, `feedReserveKg`.
+- `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts#assertStateInvariants`)
+  delegates to `assertLivestockState` etc.; there is no invariant tying
+  `herd.valueCents` reductions from `applyCopperPoisoning` to a ledger write-off, so the
+  unmatched write-down is not caught (F4).
 
 ## Evidence matrix
 
-| Public tool / action | Registration & availability | Handler | Engine mutation | Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| (internal Night) active-lot hazard downgrade | n/a — no public action | `advanceHerdForTick` block L1426-1483 | `feedQuality *= factor`; `hazardHealthPenalty=(1-factor)*2`; `hazardMortality=(1-factor)*0.02`; pushes `FEED_HAZARD_LOT` notice | `createLivestockSystem` Night pass | reads `herd.feedLot.feedLotId` → `inventory[]`; writes herd health/condition and notices | notice only for literal ingredient hazards; no alert projection | health/condition cut lowers products and NAV | `engine/livestock-tick.ts#advanceHerdForTick` L1426-1483 | source-verified |
-| hazard factor helper | n/a (pure) | `feedHazardHealthFactor(ppb, tolerance)` | none | called by tick L1464 | n/a | n/a | n/a | `engine/livestock-health.ts#feedHazardHealthFactor` L262-276 | source-verified |
-| notice producer | n/a (pure) | `feedHazardLotNotice` → `feedHazardTrigger` → `feedHazard` | none | called by tick L1474 | n/a | `FEED_HAZARD_LOT` notice code | n/a | `engine/livestock-depth.ts#feedHazardLotNotice` L116-142, `#feedHazardTrigger` L91-104, `#feedHazard` L205-252 | source-verified |
-| alert projections | `get_observation`, `get_herd_status` | `NOTICE_TOOL_BY_CODE` | none | n/a | n/a | **no** `FEED_HAZARD_LOT` entry; `WET_HOLDING_LIMIT`/`SILO_HEATING` do have entries | n/a | `engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE` L4406-4469 | source-verified |
+| Claim | Source symbol | Class | Result |
+|---|---|---|---|
+| Feed-time hazard health penalty applied to `herd.healthPct` | `registry-livestock.ts#feedLivestock` | source-verified | pass |
+| Dairy product dump on mycotoxin feed | `registry-livestock.ts#feedLivestock` (`productUnits: 0`) | source-verified | pass (feed-time only) |
+| Night reads active lot from persisted `feedLot`/`feedQuality` | `livestock-tick.ts#advanceHerdForTick` (`hazardLot`) | source-verified | pass |
+| Night downgrade scales `feedQuality` and health/mortality | `livestock-tick.ts#advanceHerdForTick` → `feedHazardHealthFactor` → `herdSufficiency` | source-verified | pass |
+| `FEED_HAZARD_LOT` named notice emitted for a real hazardous lot | `livestock-depth.ts#feedHazardLotNotice`; `livestock-tick.ts#advanceHerdForTick` | source-verified | fail (F4/F5) |
+| `FEED_HAZARD_LOT` projected to observation alerts | `observe-alerts.ts` notice maps | source-verified | fail (F4) |
+| Copper-poisoning head loss written off to ledger | `livestock-nutrition.ts#applyCopperPoisoning`; `registry-livestock.ts#feedLivestock` | source-verified | fail (F4) |
 
-## Trace (source-verified)
+## Gate verdict
 
-1. **Active lot resolution.** `hazardLot = state.inventory.find(lot.id === (herd.feedLot?.feedLotId ?? herd.feedQuality?.sourceId))` (L1426-1429). The hazard verdict is re-derived from persisted lot truth at Night, not from the caller's `feed` label. **Pass.**
-2. **Hazard predicate.** `lotHazard = probe.hazardous || wetHolding || damp || spoilage || copperMismatch` (L1461-1462), where:
-   - `probe = feedHazard(hazardLot.productId, feedNeedPerHead)` — matches only the literal ingredient strings `nitrate-rich forage`, `moldy grain`, `whole cottonseed`, `urea` with caps 50/5/0.5/0.1 kg (`livestock-depth.ts#feedHazard` L205-252). Catalog product ids are SKUs such as `cattle-grain`, `hay`, `silage`, `mineral-mix`, so this branch rarely fires on a real stored lot.
-   - `wetHolding = wetHoldingHours > wetHoldingLimitHours` (L1441-1444).
-   - `damp = moisturePct > 18` (L1445).
-   - `spoilage = storageQuality.storageLossPct > 0.1` (L1446).
-   - `copperMismatch = assessCopperPoisoning(sheep, mineral-mix, …).poisoned` (L1451-1460).
-3. **Health cut.** `factor = feedHazardHealthFactor(probe.risk==='high'||copperMismatch ? 4 : 2, 1)`. The helper (`livestock-health.ts:262-276`) returns `max(0, 1-(ppb-1)/1)`, so both 4 and 2 yield **factor 0** — `feedQuality` goes to zero, `hazardHealthPenalty = 2`, `hazardMortality = 0.02` (2% nightly). The factor is applied to `feedQuality` passed into `herdSufficiency` (`livestock-tick.ts:1508-1513`).
-4. **Health/condition fold.** `herdSufficiency` (`livestock-tick-helpers.ts#herdSufficiency` L259-334) computes `nextHealthPct = max(0, healthPct - deficiency*1.5 - hazardHealthPenalty)` (L306-309) and a `targetOffset = -min(2, ((100-nextHealthPct)/100)*1.5 + hazardHealthPenalty)` (L317-320), smoothed into `conditionOffset` and `conditionScore` (L321-329). Health and condition therefore carry the hazard each tick and persist on the herd.
-5. **Mortality fold.** `hazardMortality` is passed to the settle-mortality path (`livestock-tick-helpers.ts:404,432,464`) and added on Night only; see stage 4.
-6. **Notice (defect).** `feedHazardLotNotice` is called with `ingredient: hazardLot.productId` and `amountKgPerHead: feedNeedPerHead` (L1474-1481). The producer calls `feedHazardTrigger(ingredient, amount)` → `feedHazard(ingredient, amount)`, which returns `triggered:false` for any SKU not literally named in its four-row table. Consequently a lot that is hazardous **only** via `wetHolding`, `damp`, `spoilage` or `copperMismatch` takes the health/mortality hit but produces no notice — the "first night on a hazardous active lot raises a named notice" comment at L1471-1472 is not true for those four cases. FH-03 (**source-verified**).
-7. **Alert projection (defect).** Even when the notice is produced, `observe-alerts.ts#NOTICE_TOOL_BY_CODE` has no `FEED_HAZARD_LOT` entry; grep across `src/farmbench` finds the code only at `livestock-depth.ts:108,139`. The agent receives a notice message but no structured `enablingTool` projection pointing at `manage_feed_safety`. FH-03 (**source-verified**).
-8. **Dairy dump note (defect).** `assessFeedHazard`'s `MYCOTOXIN_RISK` note says "dairy milk dumped" (`livestock-ration.ts:386-388`), but the dairy dump gates in `dairy-operations.ts` (tank temperature `tankDumpShare`, SCC `dumpShare`) do not consume the feed-hazard seam; the only live route is the health/condition hit lowering milk output indirectly through sufficiency. FH-06 (**source-verified**).
+**Effective:** partial — health and feed-quality penalties are real and persisted, and
+the feed-time dairy dump works; the named hazard notice and the copper write-off do
+not.
+**Observable:** partial — no `FEED_HAZARD_LOT` alert; the only hazard signal visible
+is the degraded `feedQuality` number on `get_herd_status` and the absence of a
+narrative reason.
 
-## Bottom line
-
-The economic/biological effect is fully live and state-derived; the failure is in disclosure. Finding IDs: FH-03, FH-06.

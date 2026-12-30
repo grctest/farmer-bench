@@ -1,42 +1,26 @@
-# Stage 8 — Harvest timing: right, too early, too late
+# Stage 08 — Harvest timing: right, too early, too late
 
-**Result: fully functional.** Gates E R X F O S P pass. Evidence: source-verified (no runtime probe).
-Related finding: `SB26-06` (Low, 75% root moisture not persisted on the lot).
+**Verdict: Broken economics (source-verified)** — the Sep 20–Nov 15 window is enforced, but the quality delay penalty begins from 0.95×GDD maturity (~day 143) and makes the earliest legal harvest a sample-grade lot under typical weather (F-01).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Harvest window Sep 20 – Nov 15 | `sugar_beet.json#harvest`; `observability.ts#cropGuide.harvestWindow` (#1829-1832); `harvestHorizonDaysForCrop`/`requiredHarvestHorizonDays` | committed-artifact + source-verified |
-| 75% root moisture published | `grain-handling.json#profiles[sugar_beet].typical_harvest_moisture_pct` (75/75) and `handling_notes` (clamp + frost protection) | committed-artifact |
-| Moisture preview and discount consumed | `harvest-moisture.ts#estimateFieldHarvestMoisturePct` (#30), `#moistureCoupledHarvestLossPct`; `harvest.ts#moistureDiscountCents` (#299); `observe-views.ts#harvestExplainView` (#1346); preview-only label at `observability.ts#1971` | source-verified |
-| Early lift: low sucrose, high tare | `crop-quality.ts#sugarBeetQuality`: delay term reduces sugar (#338) and raises tare (#345); `crop-completion.ts#daysBeforeMaturityForStand` (#595) | source-verified |
-| Late lift: freeze injury, rot, trafficability | `weather.ts#frostHarvestGate`; `crop-quality.ts#rootFrostExposureLossPct`/`#applyRootFrostExposure` (#474-537); `soil.ts#isTrafficable`; `advanceStoredCropQuality` clamp decay | source-verified |
-| Sugar/tare/grade/value published before booking the lifter | `observability.ts#get_field_status` sugar-beet projection (#987-1004) | source-verified |
-| Frost forecast changes the decision | `frostHarvestGate` requires an explicit override that persists the accepted quality risk on `WorkOrderEffectData`; `frostEscapeProjectionFor` gives a maturity-to-frost margin | source-verified |
+| Gate | Verification | Source symbol | Evidence |
+|---|---|---|---|
+| Exposed | Catalog harvest window Sep 20–Nov 15 (`date_range`, `year_offset: 0`); root handling profile (75% moisture, 240–720 h holding); 10–30 day clamp | `catalog/data/crops/sugar_beet.json`, `catalog/data/grain-handling.json:181-203` | source-verified |
+| Reachable | `harvest_field` requires `stand.stage === 'mature'` (0.95×GDD) and `harvestWindowBlock` refuses before Sep 20 / after Nov 15 with `OUTSIDE_HARVEST_WINDOW` | `tools/registry-work-order-harvest.ts:240-260`, `tools/harvest-gates.ts:59-96` | source-verified |
+| Executed | Harvest completion computes `daysDelayed = harvestOrdinal - findMaturityOrdinal(stand)`; `sugarBeetQuality` applies `-0.05/day` sugar after 14 delayed days and `+0.15/day` tare after 10 delayed days; `harvestQualityOverlay` applies `quantityFactor = 1 - tarePct/100` and `valueFactor` | `engine/crop-completion.ts:557-568`, `engine/crop-quality.ts:345-380,1043-1073` | source-verified |
+| Effective — **F-01** | For a mid-window Apr 10 planting, 0.95×1550 GDD maturity lands on run day ~143 (committed golden: 147) while the harvest window opens on run day 204 (Sep 20): a ≥57-day delay before any legal harvest ⇒ sugar −2.15 pp and tare +7.05 pp (plus soil-water tare). At `cumulativeQuality` 0.95 / water 0.65 the earliest legal lot is sugar 15.35 / tare 14.65 → **sample**, value factor 0.914. US No.1 is unreachable; US No.2 requires low soil water or later planting | `tests/unit/engine/phenology-maturity-sweep.test.ts:214,231,248`, `engine/crop-quality.ts:345-380`, `tools/harvest-gates.ts:59` | source-verified + committed-artifact + source-derived arithmetic |
+| Effective | Frost gating: a forecast freeze across the remaining sugar-beet horizon returns `FROST_RISK` with a `FROST_BEFORE_COMPLETION` notice and requires an explicit override; the shared kill gates and `applyRootFrostExposure` price field and clamp frost | `tools/harvest-gates.ts:151-225`, `engine/crop-quality.ts#applyRootFrostExposure:513` | source-verified |
+| Effective | Root moisture is not grain moisture: `estimateHarvestMoisture` returns `null` for `handling_class: root`, so `moistureCoupledHarvestLossPct`/`moistureDiscountCents` are bypassed (the 75% root moisture is not a drydown gate). `estimateFieldHarvestMoisturePct` is not consumed by the sugar-beet grading path | `engine/crop-completion.ts:603-650`, `engine/crop-completion-harvest.ts:882`, `engine/harvest-moisture.ts:30` | source-verified |
+| Observable | `get_field_status` publishes `sugarBeetQuality` (sugar/tare/grade/valueFactor) and `harvestWindowRunDays`; `get_crop_guide` publishes the harvest window | `tools/registry/observability.ts:1030-1047,1087-1135` | source-verified |
+| Effective | Too late: tare rises to 20 (clamped) and sugar falls to 11, yielding `sample`; frost and field trafficability (wet ground) block/penalise late lifting | `engine/crop-quality.ts:356-380`, `engine/soil.ts#isTrafficable` | source-verified |
 
-## Complete trace
+## Trace notes
 
-| Element | Current reality |
-|---|---|
-| Public tool / action + schema | `get_field_status` (`observability.ts#498`) for grade/value preview; `harvest_field` (`field-work.ts#646`, zone-aware), `manage_harvest` status, `manage_storage`/`store_root_crop` for the post-lift clamp; closed schemas via `registry.ts#844-905`. |
-| Registration / availability | Single entries; `availableToolsForState` (#1054) gates by phase/capacity; frost-sensitive harvest is refused without an explicit override (`frostHarvestGate`). |
-| Handler → mutation | `crop-completion.ts#applyHarvestCompletion`/`crop-completion-harvest.ts#applyHarvestCompletion` compute moisture, delay, days-before-maturity, grade and value; `harvest.ts#harvestToInventory` mints the lot. |
-| Scheduler / Night caller | `harvest_field` work order binds the scoped lifter via `machineCapabilityVerdict` (#961-979); Night `agronomy.ts#2196` ages stored quality; `applyRootFrostExposure` at #2203. |
-| Persisted state / invariant | `InventoryLotState` (grade, `storageQuality.sugarContentPct`/`tarePct`/`storability`/`curingDays`, `unit: 't'`), `HarvestSummaryRecord`; invariants validate quantity/moisture/grade and single-writer stamps. |
-| Observation / alert | Field status shows sugar/tare/grade/value factor and root bulking; `harvestExplainView` shows settled moisture, test weight and field-side loss; frost and holding-window alerts carry enabling tools. |
-| Ledger / NAV | Harvest posts revenue/cost into `HarvestSummaryRecord` (`harvest-summary.ts#upsertHarvestSummary`) and inventory book value; the sale path remains the cash authority. |
-| Evidence class | source-verified. |
+- `sugarBeetStorability` uses the same `daysDelayed`; storability also falls with delay, compounding the late-harvest penalty.
+- The window is a **hard** gate (`OUTSIDE_HARVEST_WINDOW`), unlike potato where it is advisory, so the agent cannot harvest at maturity to avoid the delay clock.
+- `estimateFieldHarvestMoisturePct` is only for grain/small-grain/oilseed/hay; the sugar-beet path uses `soilWaterFraction`, which is correct for a root crop, but the published `moistureDiscountCents` preview does not apply to root lots.
 
-## Right / early / late
+## Relevant findings
 
-- Right (Sep 20–Nov 15, mature stand): grade from measured sucrose/tare; lot minted in `t`
-  with a root `storageQuality` record and a 20-day curing window.
-- Too early: sucrose below the 16% US No.1 floor, tare above 10% → US No.2/sample and a
-  lower value factor; the agent sees this in `get_field_status` before booking.
-- Too late: delay terms cut sucrose and raise tare; a hard frost before completion either
-  requires an explicit harvest override or prices injury on unprotected clamped roots.
-- Qualification: `estimateHarvestMoisture` returns `null` for root handling classes
-  (`crop-completion.ts#644-649`), so the 75% catalog root moisture is guide-only and is not
-  carried on the lot (`SB26-06`); elevator moisture dockage correctly does not apply to a
-  root lot.
+- F-01 (High): maturity-to-window gap makes the harvest-delay penalty unavoidable at the first legal date; US No.1 is unreachable and the earliest harvest is sample grade in typical conditions.

@@ -47,14 +47,14 @@ describe('read tool argument parity', () => {
     expect(isReadTool(tool)).toBe(true);
 
     const properties = propertiesFor('get_weather_forecast');
-    for (const key of ['days', 'seed']) {
+    for (const key of ['days', 'seed', 'fieldId', 'field_id']) {
       expect(admits(properties, key), `advertises ${key}`).toBe(true);
     }
 
     expect(validateToolArgs(tool, { days: 3 }).ok).toBe(true);
     expect(validateToolArgs(tool, { days: 3, seed: 'parity' }).ok).toBe(true);
     expect(validateToolArgs(tool, { days: 3, field_id: 'F-001' }).ok).toBe(
-      false,
+      true,
     );
 
     const session = createSession(await createRun({ seed: 'read-arg-parity' }));

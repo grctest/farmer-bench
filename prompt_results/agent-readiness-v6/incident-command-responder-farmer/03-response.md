@@ -1,53 +1,98 @@
 # Stage 3 — Response
 
-**Stage verdict: Partially functional.** `respondToIncident` is exposed, reachable and executes a once-only real cash charge, and the remaining-action count falls correctly. Two defects remain: an escalated incident is reset to `open` by any partial response (F113-01), and the `deadlineDay` disclosed by a response is recomputed from the response day rather than the opening day (F113-04).
+> Gate: each action is applied once and the remaining-action count falls correctly.
 
-Gate table:
+## Verdict
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `respond_to_incident` closed schema `{incidentId, incident_id, action}` |
-| Reachable | Pass | Phase `M/A/E`; open or escalated incident plus a valid outstanding action |
-| Executed | Pass | Action applied once; duplicate action → `PRECONDITION_FAILED` |
-| Effective | Pass | `repairs`/`cash` posting once per action; cash and state updated |
-| Observable and recoverable | **Fail (F113-04)** | `deadlineDay` drifts with response day; escalation state disappears from status |
-| Settled and durable | Pass | `incidentResponseOnceKey` once-key heals dropped records without double charge |
-| Repeatable and economical | **Fail (F113-01)** | Escalation reset removes the late surcharge after the first post-escalation action |
-
-## Complete trace
-
-| Element | Current-source detail | Symbol / location | Evidence |
-|---|---|---|---|
-| Public tool + exact schema | `respond_to_incident`, domain `operations`, phase `M/A/E`, `inputSchema` object with `additionalProperties:false`, properties `incidentId` (string), `incident_id` (string), `action` (string). | `registry/emergency-response.ts#emergencyResponseToolEntries` (44–113) | source-verified |
-| Registration / availability predicate | Order 95.2, no placeholder/agentSafe gate; admitted for morning/afternoon/evening; `get_incident_status` advertises `enablingTool:'respond_to_incident'`. | `registry/emergency-response.ts` (20–136); `registry.ts#isAgentAdmitted` | source-verified |
-| Handler | Resolves `incidentId` via `stringArgAny`, calls `respondToIncident(state, incidentId, action, state.clock)`, then computes advisory `scoreEventResponse` from the linked event's severity/stage. | `registry/emergency-response.ts` (70–111) | source-verified |
-| Engine mutation | Checks status `open` or `escalated`, valid action id, no duplicate action, `MAX_INCIDENT_ACTIONS` cap, cash ≥ charge; charges base cost or `×1.5` when `late`; appends `IncidentActionRecord`; sets status `contained ? 'contained' : 'open'`; sets `respondedByTick`; applies asset effects; refreshes cash from the ledger. | `engine/emergency-response.ts#respondToIncident` (443–572) | source-verified |
-| Scheduler / Night caller | Response is synchronous through the dispatcher; no scheduler involvement. Escalation and loss accrual are handled at Night by `advanceIncidentsNight` (see `04-containment.md`). | `engine/labor-system.ts#runNightDomainPasses` (531) | source-verified |
-| Persisted state + invariants | `extendedSystems.incidents[index]` replaced with `updated`; `assertIncidentState` validates actions ≤ 8 and boolean `lossPosted`. | `emergency-response.ts` (525–547); `invariants-extra.ts#assertIncidentState` (2132–2154) | source-verified |
-| Observation / alert | Result returns `contained`, `remainingActions`, `deadlineDay`, `lossPerDayCents`, `enablingTool`, `respondedByTick`, plus event fields and protection flags. **F113-04:** `deadlineDay = clock.day + profile.deadlineDays` (line 553), while `incidentAlerts` uses `incident.openedDay + profile.deadlineDays` (line 760) and `disaster-recovery-view.ts` line 254 uses the opened day. | `respondToIncident` (549–571); `#incidentAlerts` (737–763); `disaster-recovery-view.ts` (244–269) | source-verified |
-| Ledger / NAV settlement | `postOnceKeyedLedgerEntry(..., onceKey, [repairs debit, cash credit])`; if the once-key already exists, charge is reconstructed from the prior posting and no new entry is posted; cash is set from `accountBalanceCents`. | `emergency-response.ts#incidentResponseOnceKey` (431–440), `respondToIncident` (466–543); `ledger.ts#postOnceKeyedLedgerEntry` (283) | source-verified |
-| Escalation semantics | `late = incident.status === 'escalated'` (line 459) drives the 1.5× surcharge; **F113-01:** line 500 then rewrites status to `'open'` whenever the incident is not fully contained. | `respondToIncident` (459, 497–502) | source-verified |
-
-## Remaining-action arithmetic (source-verified)
-
-`remainingPlaybookActions` (lines 289–298) subtracts the set of recorded action ids from the kind's action list, so each successful call reduces `remainingActions` by exactly one and full completion yields `contained:true` (`actions.length >= profile.actions.length`, line 496). Duplicate actions are rejected before any charge (460–462).
+**Partially functional.** Once-only charging, duplicate rejection, remaining-action
+folding and containment transition all work in source. Two defects remain: an escalated
+incident is reset to `open` after a partial action (F113-01), and the response payload's
+`deadlineDay` is recomputed from the response day (F113-04). A response also bypasses
+worker-safety certification gates (F113-08).
 
 ## Evidence matrix
 
-| Material claim | Class | Source |
-|---|---|---|
-| Response tool has a closed, handler-aligned schema and is provider-visible | source-verified | `registry/emergency-response.ts` 44–113; `registry.ts#TOOL_REGISTRY` |
-| One action = one balanced ledger posting under a persisted once-key | source-verified | `respondToIncident` 466–523; `ledger.ts#postOnceKeyedLedgerEntry` |
-| Remaining-action count falls by one per successful call | source-verified | `remainingPlaybookActions` 289–298; `respondToIncident` 487–496, 552 |
-| Partial response on an escalated incident sets status back to `open` | source-verified | `respondToIncident` 497–502 |
-| Response-day deadline disagrees with alert/status deadline | source-verified | `respondToIncident` 553 vs `#incidentAlerts` 760, `disaster-recovery-view.ts` 254 |
-| Response cost changes cash and therefore scored NAV | source-verified | `respondToIncident` 538–543; `scoring.ts` 839, `#computeNav` 1032 |
-| A live response posts its charge exactly once at runtime | **not re-probed** | no dispatcher probe authorized |
-| Prior audit said `respondToIncident` was dead | historical | prompt resolved-item note; re-confirmed live |
+| Gate | Requirement | Current source | Result | Evidence class |
+|---|---|---|---|---|
+| Exposed | Response tool visible with incident id + action schema | `respond_to_incident` in `emergencyResponseToolEntries` (`registry/emergency-response.ts:47`), hand-written schema `:53-76` | Partial — no `required`/enum (F113-07) | source-verified |
+| Reachable | Active incident can be responded to before deadline | `respondToIncident` accepts `open` or `escalated`; no phase/crew gate; requires cash (`:528-530`) | Pass | source-verified |
+| Executed | Action applied once, record written once | `incidentResponseOnceKey` (`:478`) + `postOnceKeyedLedgerEntry`; duplicate action → `PRECONDITION_FAILED` (`:507-509`) | Pass | source-verified |
+| Effective | Remaining actions count falls correctly | `actions` append + `remainingPlaybookActions` (`:334`, `:600`); `contained` when `actions.length >= profile.actions.length` | Pass | source-verified |
+| Observable | Remaining actions, deadline, next enabling tool disclosed | response `data` returns `remainingActions`, `deadlineDay`, `lossPerDayCents`, `enablingTool` | Partial — deadline drifts (F113-04) | source-verified |
+| Recoverable | Rejects specifically and is retryable | `UNKNOWN_ID`, `VALIDATION_ERROR`, `PRECONDITION_FAILED`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` | Pass | source-verified |
+| Durable | Cost posts once and survives tick/year | once-keyed ledger entry + persisted action record; `respondedByTick` | Pass | source-verified |
+| Status integrity | Escalated state is preserved | `status: contained ? 'contained' : 'open'` (`:547`) | **Fail** (F113-01) | source-verified |
 
-## Findings touching this stage
+## Complete trace
 
-- **F113-01 (Medium):** escalation reset. Exact fix: in `engine/emergency-response.ts#respondToIncident`, replace `status: contained ? 'contained' : 'open'` with `status: contained ? 'contained' : incident.status === 'escalated' ? 'escalated' : 'open'`.
-- **F113-04 (Low):** deadline drift. Exact fix: in the same function, derive `deadlineDay` from `incident.openedDay + profile.deadlineDays` (and expose an absolute-day field for cross-year openings), matching `#incidentAlerts`.
+### Public tool and schema
 
-Paired positive/negative regression scenarios for both are in `findings-and-fixes.md`.
+- `respond_to_incident`, domain `operations`, phase `M/A/E`, non-read-only
+  (`registry/emergency-response.ts:47`).
+- Schema (`:53-76`): `incidentId` / `incident_id` (string), `action` (string, no enum),
+  `assetIds` / `asset_ids` (array of string); `additionalProperties:false`; **no
+  `required` array**. Provider export canonicalises `incidentId` away in favour of
+  `incident_id`; the handler still reads either spelling with `stringArgAny`.
+
+### Registration and availability
+
+- `emergencyResponseToolEntries` → `TOOL_REGISTRY` (`tools/registry.ts:183`).
+- Provider-visible; `availableToolsForState` applies no domain/state predicate beyond
+  phase `M/A/E`.
+
+### Handler → engine
+
+- Handler (`registry/emergency-response.ts:77-96`) reads `incidentId`/`incident_id`,
+  `action` and optional `assetIds`; calls `respondToIncident`.
+- On success it augments the payload with `scoreEventResponse` when an event is linked
+  (`:97-124`; see [05-evidence.md](05-evidence.md)).
+
+### Engine mutation (`respondToIncident`, `emergency-response.ts:489`)
+
+1. Locate incident by id → `UNKNOWN_ID` if absent.
+2. Reject `contained` (and any non-open/non-escalated) → `PRECONDITION_FAILED`.
+3. Resolve action in `INCIDENT_PLAYBOOKS[kind].actions` → `VALIDATION_ERROR`.
+4. `late = status === 'escalated'`; reject duplicate action → `PRECONDITION_FAILED`.
+5. Reject `actions.length >= MAX_INCIDENT_ACTIONS` (8) → `RECORD_CAP_EXCEEDED`.
+6. `onceKey = incidentResponseOnceKey(id, action)` = `settlement:incident-response:<id>:<action>`
+   (`:478-486`). Look up `priorPosting`; if present, reuse the charged cents and do not
+   post again.
+7. If not previously posted and `cashCents < chargedCents` → `INSUFFICIENT_FUNDS`.
+   `chargedCents = costCents * (late ? 1.5 : 1)` rounded (`:518-533`).
+8. Append `{ action, yearIndex, day, costCents }`; `contained = actions.length >= total`;
+   set `status = contained ? 'contained' : 'open'` (`:543-549`).
+9. Post `repairs` debit / `cash` credit once (`:550-570`).
+10. Apply `applyPlaybookAssetEffect` (replant seed/field, flood protection) (`:574-580`).
+11. Return `remainingActions`, `deadlineDay`, `lossPerDayCents`, `enablingTool`,
+    `respondedByTick`, plus event metadata when present (`:597-618`).
+
+### Scheduler / Night
+
+- Response is synchronous in the tick; no work-order or crew scheduling is required.
+- Night consequence is `advanceIncidentsNight` (`:695`, called `labor-system.ts:563`).
+
+### Persisted state and invariants
+
+- `actions` list on the incident, capped at 8; duplicate action guarded by code.
+- `respondedByTick` stamped.
+- Invariant `assertIncidentState` (`invariants-extra.ts:2434`) re-validates bounds and
+  unique incident ids after each committed call (`dispatcher.ts:1660`).
+
+### Observation and alerts
+
+- `remainingActions` also surfaces through `incidentAlerts` (`:818`) → observation
+  (`observe-views.ts:7611`).
+- `get_incident_status` returns raw incidents + alerts + containment percentage.
+
+### Ledger / NAV settlement
+
+- Cost once per incident/action: `repairs` debit / `cash` credit.
+- NAV reflects the reduced `finance.cashCents` (`scoring.ts:944`) and any
+  `applyPlaybookAssetEffect` state change.
+
+## Findings in this stage
+
+- **F113-01 (Medium, still open):** escalated status is lost after a partial action.
+- **F113-04 (Low, still open):** `deadlineDay` returned by the response is
+  `clock.day + deadlineDays`, not the incident's opened deadline.
+- **F113-08 (Low, new):** no worker-safety/PPE gate and no asset-id validation.

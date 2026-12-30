@@ -1,48 +1,35 @@
-# Stage 6 — Caller price: is a caller-supplied price rejected in favour of the engine price?
+# Caller price
 
-## What the docs promise
+## Scope
 
-`lat.md/tools.md` § *Tool contracts and perception*: `fallbackArgKeysFor` filters caller-price
-aliases out of provider schemas, and the ignored-argument policy admits them only as an echo
-contract. `lat.md/crops.md` § *Engine-authoritative settlement*: caller-supplied values never mint
-cash; each priced concept settles through one authority.
-
-## What the code does
-
-- `src/farmbench/tools/registry/markets.ts#FINISHED_GOOD_PRICE_ARGS` (`:140-147`) lists `price`,
-  `priceCents`, `price_cents`, `priceCentsPerKg`, `pricePerKg`, `unitPriceCents`.
-- `sell_product`'s finished branch echoes any supplied key in `ignoredArgs` (`:942-947`) and never
-  passes it to `sellFinishedGoodLot` (which takes only state/product/quantity/memo).
-- `sell_direct` echoes the same keys plus `IGNORED_SALE_PRICE_ARGS` and `grade`/`gradeId`
-  (`:924-932`) and prices from the engine quote.
-- `src/farmbench/tools/input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS` (`:752-762`) unions those
-  sets, and `fallbackArgKeysFor` (`:1401-1420`) removes them from the provider-facing schema except
-  for the six tools in `PRICE_ARGS_USED_BY_TOOL` (`:783-793`).
-- `sellSpotLot` (`markets.ts:1032-1039`) settles at the authoritative quote unless
-  `priceIsStateDerived` is true; both finished-good callers pass `true` because their price came
-  from the register, not from the agent.
+Is a caller-supplied price rejected in favour of the engine-published price, and is the rejection reported?
 
 ## What works
 
-- The probe sent `priceCentsPerKg: 999_999` and `grade: 'florist_a'` to `sell_product`: the result
-  was `OK` at `8,500c/kg` (`112,200c`), with `ignoredArgs: ['priceCentsPerKg', 'grade']`. The caller
-  value had no effect on cash.
-- The provider schema does not advertise the rejected keys, so a schema-driven agent cannot even
-  express them; a text agent that does is shown the discard.
+- `FINISHED_GOOD_PRICE_ARGS` (`src/farmbench/tools/registry/markets.ts:151-159`) lists every price-like key: `price`, `priceCents`, `price_cents`, `priceCentsPerKg`, `pricePerKg`, `unitPriceCents`.
+- `sell_product` routes a finished good to `sellFinishedGoodLot`, which computes `priceCentsPerKg` solely from `finishedGoodPriceCentsPerKg(product)` (plus a flower-grade haircut only for flower goods) and never reads a price argument (`markets.ts:185-220`). Success replies expose every supplied price key and `grade` in `ignoredArgs` (`markets.ts:1403-1415`).
+- `sell_direct` likewise concatenates `FINISHED_GOOD_PRICE_ARGS`, `IGNORED_SALE_PRICE_ARGS` and `grade` into `ignoredArgs` (`src/farmbench/tools/registry/market-channels.ts:980-1000`) and settles from `finishedGoodPriceCentsPerKg`/`settledLotPriceCents`.
+- `process_value_added_batch` also ignores caller grade/price marks and echoes them in `ignoredArgs` (`src/farmbench/tools/registry/value-added-processing.ts:174-190`).
 
-## What is broken or missing for an AI agent
+Probe evidence:
 
-1. The echo happens **after** a successful sale, so an agent that supplied a price gets `OK` and
-   may believe its price applied. There is no refusal code naming the discarded field (a design
-   choice, but weaker than `sell_spot`'s explicit `CALLER_PRICING_IGNORED` rejection,
-   `markets-tool-sell-spot.ts:249-260`).
-2. `unit` and `lotId` are not echoed even though both are advertised and ignored
-   ([04-sale-tool.md](04-sale-tool.md)).
-3. `sell_direct` accepts the same price aliases but its settlement is book-capped, so "engine price
-   is used" is true only up to the book value ([03-price-helper.md](03-price-helper.md)).
+- `sell_product` was called with `priceCentsPerKg: 999999`, `priceCents: 999999`, `unitPriceCents: 999999` and `grade: "florist_a"`; it paid `priceCentsPerKg: 8500` and `revenueCents: 93500` (the register calculation), with `ignoredArgs: ["priceCentsPerKg","priceCents","unitPriceCents","grade"]` (`PROBE sell-product-in-date`).
+- `sell_direct` was called with `priceCentsPerKg: 1000000` and `priceCents: 1000000`; it paid `9435 c/kg` (register 8,500 × direct premium) and echoed both keys in `ignoredArgs` (`PROBE sell-direct-in-date`).
+- `process_value_added_batch` was called with `priceCentsPerKg: 1` and `grade: "florist_a"`; the finished lot was valued from the consumed raw value plus cost, with `ignoredArgs: ["grade","priceCentsPerKg"]` (`PROBE process-batch`).
 
-## Fixes
+## What is broken or missing
 
-- Either refuse with `INVALID_SALE` / `CALLER_PRICING_IGNORED` naming the field (matching `sell_spot`)
-  or keep `OK` but add a top-level `priceSource: 'engine-register'` and the discarded keys.
-- Echo `unit` alongside the price keys.
+- **`lotId` is silently ignored on the finished-good `sell_product` path.** The price args are echoed, but `lotId` is outside the `ignoredArgs` filter (`markets.ts:1403-1408`) and `sellFinishedGoodLot` does not use it (`:195-210`). An agent that passes a specific finished lot id to choose which batch to sell is not told the id was dropped.
+- **`price` key names not on the list are not echoed.** `FINISHED_GOOD_PRICE_ARGS` is a closed set; a synonymous key not listed (for example `valueCents` on `sell_product`) is neither read nor reported, so an agent could believe an unknown price field had an effect. Extending the ignored-key filter to every unrecognized arg would close this class of confusion.
+- **No explicit `priceSource` field in the `sell_product` response.** `sell_direct` returns a `priceCentsPerUnit` and `channelPremiumPct`; `sell_product` returns `priceCentsPerKg` but does not label it as the engine register. The field name and tool description are the only signal.
+
+## Evidence
+
+- Source: `src/farmbench/tools/registry/markets.ts:151-159,185-220,1387-1415`; `src/farmbench/tools/registry/market-channels.ts:980-1000,1253-1330`; `src/farmbench/tools/registry/value-added-processing.ts:174-190`.
+- Probe (`--seed 1`): `PROBE process-batch`, `PROBE sell-product-in-date`, `PROBE sell-direct-in-date` in [probes-current/probe-value-added.seed1.out](probes-current/probe-value-added.seed1.out).
+
+## Status
+
+- Evidence class: `source-verified` and `runtime-probed`
+- Outcome: **works** — caller prices are rejected and the register price is used; `lotId` handling is the remaining gap.
+

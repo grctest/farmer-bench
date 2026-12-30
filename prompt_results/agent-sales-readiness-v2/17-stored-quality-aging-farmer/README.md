@@ -1,37 +1,45 @@
-# 17 - Stored-quality-aging farmer (sales readiness audit)
+# Prompt: The stored-quality-aging farmer
 
-**Lens:** nightly storability loss regrades grain, and drying should recover sale price.
-**Persona:** an AI agent playing a full 365-day season through the public tool surface, fixed seed `1`.
-**FarmBench root:** `/workspace/farmer-bench`
-**Docs read for intent:** non-test `lat.md` pages (focus: `crops.md#Crop quality and rotation memory`, `season-workflows.md`, `enterprise-economics.md`) and `README.md`.
+Runtime + source audit for `prompts/sales-prompts/17-stored-quality-aging-farmer.md`, executed on 2026-12-29 against the current tree with fixed seed `--seed 1`.
 
-## Verdict
+## Overall verdict
 
-**NOT READY for the stored-quality-aging edge as an agent strategy - the settlement spine is live, but the mechanic is economically distorted and the agent cannot see it.**
+**Partially working — nightly storage aging and settlement coupling are live and cash-real, but the natural bin-entry path never starts the aging clock, the sales observation drops the harvested lot and hides the grain `storageLossPct`, and drying cannot restore a grade lost to stored days.**
 
-- The aging -> regrade -> sale chain is real: `advanceStoredCropQuality` runs every Night inside the standard agronomy system, writes `grade` onto the lot, and `effectiveGradeForLot` -> `settledLotPriceCents` -> `sellSpotLot`/`settle_elevator` price that persisted grade into cash.
-- Caller-supplied prices are rejected or echoed as ignored on every sale and drying path tested.
-- But: storability does not differentiate loss (`(1 - storability) * 30` saturates the 12%/month cap for almost every lot), the Night dryer does not restart the aging clock so the same Night re-applies pre-drying loss, drying only recovers the `high moisture` label and never an aged-down US-number grade, and no readout shows stored days or projected grade for grain. A fixed-seed probe of a stored lot lost 22.6% of quantity in 61 days and 22.9% again the Night after an engine-level dry.
+- **Works:** `advanceStoredCropQuality` runs nightly through `agronomy.ts` (storability lots) and `ageStoredGrainGradesNight` runs nightly through `market-system.ts` (ordinary grain); both call `grainGradeAfterStorageDays`; the regraded `lot.grade` and the hidden `storageLossPct` dock both reach `sell_spot` / `settle_elevator` cash; `manage_storage action=dry` and `get_spot_quote` are reachable on the dispatcher; caller prices are rejected/ignored.
+- **Broken / missing:** `unload_grain` (and `manage_storage enter_bin`) bin grain without stamping `storageQuality`, so a combine-tank-unloaded lot never ages until a second `store_grain` call; the saleable-lot observation slice (4 slots sorted by id) is filled by opening diesel/feed/straw/spares and drops the harvested grain lot; grain `storageLossPct` and the storage-days ladder are not published anywhere, even though settlement uses both; `grainGradeAfterDrying` only repairs `high moisture`, so a stored-aged `US No. 3`/`sample` lot stays downgraded while its aging clock is reset; storage capacity is fixed at one 1,000-bu bin (`build_structure` refuses a duplicate id).
+- **Full-year evidence (seed 1, 364 real Night ticks):** EARLY day 1 = 460,000c (US No. 1, 1000 bu, 460 c/bu); LATE day 365 = 134,196c (sample, 636 bu, 211 c/bu, NAV 11,503,224); DRIED at day 84 → sold day 365 = 143,990c (sample, 605 bu, 238 c/bu, NAV 11,479,436). Details in [07-timing-payoff.md](07-timing-payoff.md) and [08-settlement-and-evidence.md](08-settlement-and-evidence.md).
 
-## Deliverables
+## Report contents
 
-| File | Stage (section 3) | Headline |
-| --- | --- | --- |
-| [01-orientation.md](./01-orientation.md) | 1. Orientation | Grade and quote are shown; stored days, storability and expected degradation are not (grain). |
-| [02-nightly-aging.md](./02-nightly-aging.md) | 2. Nightly aging | Wired at Night and persisted, but the storability formula saturates and a second Night writer also shrinks grain. |
-| [03-grade-after-days.md](./03-grade-after-days.md) | 3. Grade after days | Ladder is live and reaches the lot; two independent implementations and no projection. |
-| [04-drying-recovery.md](./04-drying-recovery.md) | 4. Drying recovery | Manual `dry_batch` recovers and restarts the clock; the Night dryer does not, and aged grade never recovers. |
-| [05-tool-exposure.md](./05-tool-exposure.md) | 5. Tool exposure | All needed tools are registered and callable before the sale; no Night `manage_storage`. |
-| [06-settlement-coupling.md](./06-settlement-coupling.md) | 6. Settlement coupling | Regraded grade reaches spot and elevator settlement; caller prices are ignored. |
-| [07-timing-payoff.md](./07-timing-payoff.md) | 7. Timing payoff | Deterministic early/late/dried-late gaps are real (500 -> 475 -> 425 c/bu), but drying cannot undo aging. |
-| [08-settlement-and-evidence.md](./08-settlement-and-evidence.md) | 8. Settlement and evidence | Cash, NAV and standing are live; seed-1 dispatcher probe settled OK. Full 365-day run not executed (compute constraint). |
-| [findings-and-fixes.md](./findings-and-fixes.md) | - | Severity-ranked findings F1-F8 with exact file/symbol fixes. |
+- [01-orientation.md](01-orientation.md) — stored days, grade and expected degradation before the decision
+- [02-nightly-aging.md](02-nightly-aging.md) — `advanceStoredCropQuality`, the agronomy night call and the `unload_grain` clock gap
+- [03-grade-after-days.md](03-grade-after-days.md) — `grainGradeAfterStorageDays` callers and the regraded lot
+- [04-drying-recovery.md](04-drying-recovery.md) — `grainGradeAfterDrying`: what drying does and does not restore
+- [05-tool-exposure.md](05-tool-exposure.md) — `manage_storage`, `store_grain`, `unload_grain`, `sell_spot`, `settle_elevator`
+- [06-settlement-coupling.md](06-settlement-coupling.md) — grade + storage-loss dock to cash; caller-price rejection
+- [07-timing-payoff.md](07-timing-payoff.md) — early vs late-aged vs dried-late under `--seed 1`
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — fixed-seed full-year cash/NAV and the cosmetic test
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+- [verification.md](verification.md) — anchors, doc references and probe transcripts
+- [probes/](probes/) — the fixed-seed probe scripts
 
-## Evidence standard
+## Evidence summary
 
-Every finding cites a file/symbol pair with its live-caller chain, and several carry deterministic probe output (fixed inputs, no test runner) or a seed-`1` dispatcher scenario. Probes were run with `bun` against the workspace sources:
+| Check | Evidence class | Result |
+|---|---|---|
+| Grade ladder after stored days | `runtime-probed` | corn_early: US No. 1 → 2 at 40d → 3 at 80d → sample at 160d |
+| Nightly aging writer live | `runtime-probed` + `source-verified` | grade changed in the 82-night seed-1 probe |
+| Regrade written onto sellable lot | `runtime-probed` | `lot.grade` updated; quote/settlement read it |
+| Drying after aging | `runtime-probed` | grade unchanged (US No. 3/sample); `storageLossPct` reset; quote 400→437 |
+| Tool exposure | `runtime-probed` | `manage_storage dry` + `settle_elevator` returned OK |
+| Settlement coupling | `runtime-probed` | settlement paid 437 for US No. 3, 211 for day-365 sample |
+| Timing payoff (seed 1) | `runtime-probed` | 460,000 vs 134,196 vs 143,990 cents |
+| Full 365-day season | `runtime-probed` (night ticks) | 364 nights + settlement; day-phase 1,460-tick run did not finish under host load |
 
-- `grade_moisture_settlement` sales-mechanic scenario, seed `1` (`runSalesMechanicScenario`): `settle_elevator` -> `OK`, cash flow 43,691 cents, ledger balanced.
-- Pure-function probes: `grainGradeAfterStorageDays`, `grainGradeAfterDrying`, `advanceStoredCropQuality`, `dryGrainLot`, `ageStoredGrainGradesNight`, `grainNightShrinkLoss`, `settledLotPriceCents`.
+## Method
 
-No test suite was run (operator constraint). A full `bun run farmbench run --seed 1 --driver scripted_farm_year` season was not executed for the same reason; the exact command and what to check are in [08-settlement-and-evidence.md](./08-settlement-and-evidence.md).
+- Evidence classes: `runtime-probed` for the seed-1 probes above and `source-verified` for the caller chains; see [verification.md](verification.md).
+- Every cited `src/...ts#symbol` was checked for file presence, export status, identifier occurrences and live callers.
+- No live model provider was called; no source, catalog, config or `lat.md/` file was modified.
+

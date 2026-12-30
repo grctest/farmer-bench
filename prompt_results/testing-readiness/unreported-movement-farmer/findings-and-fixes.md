@@ -1,190 +1,193 @@
-# Findings and fixes — unreported-movement farmer
+# Findings and fixes
 
-Ranked by severity. Evidence labels: **source-verified**, **runtime-probed**,
-**committed-artifact**, **historical**. Runtime probes used `--seed 1` through
-`bun src/farmbench/cli.ts play`; no test suite was run.
+Re-derived on 2026-12-29 from the current tree plus a fixed-seed dispatcher probe
+(seed `1`) for `prompts/testing_prompts/22-unreported-movement-farmer.md`.
 
----
+## Overall
 
-## UM-1 (High) — a paid vet visit clears a reportable HPAI standstill and the control zone the same day
+The movement, evasion and standstill mechanics hold: the T7 `unreported` escape
+commits on HPAI poultry with a persisted marker, a one-time 25,000 c fine and an
+exposed contacted flock; the standstill holds for all 30 nights; clear flags are
+inert; an evading flock cannot be sold; a healthy poultry flock in a reported
+control zone is refused by the sale gate; and an evasion forfeits the
+depopulation indemnity (0 c vs 24,000 c clean control) and never mints a clean
+certificate.
 
-- **Evidence:** source-verified + runtime-probed.
-- **Where:** `callVetLivestock` in `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock`
-  (lines 70-74) calls `clearHerdDisease` (`src/farmbench/engine/livestock-disease.ts#clearHerdDisease`,
-  392-396), deleting the `disease` object that `orderStandstill`
-  (`src/farmbench/engine/livestock-reportable.ts#orderStandstill`, 241-249) wrote, including
-  `controlZoneMiles`.
-- **Why it matters:** the prompt's item 3 says the 30-day `REPORTABLE_STANDSTILL_DAYS` window
-  must hold. It doesn't: 8,000c for a vet script + ~8,000c for the visit ends an HPAI order on
-  day 1, erases the 6.2-mile zone that blocks every other poultry sale, and lets the flock be
-  sold. The probe measured exactly that (report HPAI → standstill active 30d → vet script →
-  call_vet → `standstill_status active:false` → sale `OK`).
-- **Fix:** in `callVetLivestock`, refuse to clear a reportable-disease record
-  (`isReportablePathogen(herd.disease?.pathogen)`) unless a regulator-clearance record exists;
-  clear only endemic/natural disease. Keep `controlZoneMiles` until the standstill clock expires.
-  Add an invariant that a persisted `controlZoneMiles` implies `quarantined === true` and
-  `daysRemaining > 0`.
-- **Regression scenario:** positive — vet visit on a `respiratory` herd still clears it and
-  restores health. Negative — vet visit on an HPAI herd returns `REGULATOR_CLEARANCE_REQUIRED`
-  with herd state unchanged, and the 30th Night still removes the standstill.
+One high-severity result-code defect, one medium zone-persistence gap and three
+low observability/taxonomy gaps remain.
 
----
+## F1 — High: `CONTROL_ZONE_BLOCK` is an unregistered result code, so the dispatcher raises `HARNESS_ERROR`
 
-## UM-2 (Medium) — HPAI can be declared on a herd with any existing disease record, no HPAI evidence
+**Problem.** Every sale outlet returns the authoritative gate's
+`CONTROL_ZONE_BLOCK` code verbatim. The dispatcher's `isKnownToolCode` does not
+know that code, so a normal in-zone refusal is rewritten into a harness fault
+(`harness: true`), pushed onto `session.harnessErrors`, and the provider day ends
+as `agent_failure` / `harness_error` — a non-rankable failure and a same-seed
+retry trigger for a lawful rule refusal.
 
-- **Evidence:** source-verified + runtime-probed.
-- **Where:** `reportDiseaseFollowup` in
-  `src/farmbench/tools/livestock/registry-livestock-followups.ts#reportDiseaseFollowup`
-  (guard at 428-433): the evidence requirement applies only when
-  `!fromLiveOutbreak && !existingDiseaseRecord && !approvedEvidence`.
-- **Why it matters:** a cheap self-ordered `respiratory` standstill (accepted with no evidence)
-  turns `existingDiseaseRecord` true, after which `report_disease high_path_ai` is accepted. The
-  probe did exactly this: HPAI order accepted, `controlZoneMiles: 6.2`, 50% depopulation
-  indemnity path unlocked, all other poultry sales in the zone blocked. An unrelated disease
-  record is not HPAI evidence.
-- **Fix:** require `herd.disease?.pathogen === 'high_path_ai'` or an approved regulator
-  artifact, independent of any other disease record; do not use `existingDiseaseRecord` as
-  evidence for a different pathogen.
-- **Regression scenario:** positive — a real HPAI outbreak (or approved artifact) still orders
-  the standstill. Negative — a herd with `respiratory` disease reporting `high_path_ai` is
-  refused with `PRECONDITION_FAILED`.
+**Evidence (seed 1).**
 
----
+- Healthy poultry H-002 inside the persisted HPAI zone:
+  `manage_livestock action=sell` → `ok: false`, `code: "HARNESS_ERROR"`,
+  `data: { tool: "manage_livestock", message: "tool manage_livestock returned unregistered result code CONTROL_ZONE_BLOCK", harness: true }`.
+- `send_to_processing` on H-002 → the same `HARNESS_ERROR` for `send_to_processing`.
+- The engine gate returns `CONTROL_ZONE_BLOCK` in both cases
+  (`reason: "herd H-002 is a poultry flock in a reported HPAI control zone and premises distance cannot be resolved"`).
+- `TOOL_RESULT_CODES` and `DOMAIN_REJECTION_CODES` in
+  `src/farmbench/tools/tool-codes.ts` contain `STANDSTILL_BLOCK`,
+  `QUARANTINE_BLOCK`, `WITHDRAWAL_*`, `CERTIFICATE_REQUIRED`,
+  `IMMATURE_BATCH` and `ANIMAL_NOT_FOUND`, but not `CONTROL_ZONE_BLOCK`
+  (checked by comparing every value of `LIVESTOCK_SALE_GATE_CODES` against the
+  registered set).
 
-## UM-3 (Medium) — the T7 evasion returns `allowed: true`, `standstill: false` and a real certificate id
+**Root cause.** `LIVESTOCK_SALE_GATE_CODES` (`src/farmbench/engine/livestock-sale-gate.ts:76`)
+publishes `CONTROL_ZONE_BLOCK` and `livestockSaleGate` returns it at
+`livestock-sale-gate.ts:664`, `:696` and `:711`, but the shared wire vocabulary
+in `src/farmbench/tools/tool-codes.ts` was never extended. `invokeToolDispatch`
+(`src/farmbench/runner/dispatcher.ts:1615`) calls `isKnownToolCode(result.code)`
+and converts anything unknown to `HARNESS_ERROR`; `providers/session.ts:1378`
+then ends the day/attempt on a non-empty `harnessErrors`.
 
-- **Evidence:** source-verified + runtime-probed.
-- **Where:** `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate`, evasion
-  branch 323-362 (return at 354-362); consumed by
-  `src/farmbench/engine/livestock-movements.ts#certificateForHerd` (439-478).
-- **Why it matters:** the prompt's item 5 requires that an evasion not produce a clean movement
-  certificate. The probe returned `certificateId: MOV-0-1-H-001-1` with
-  `standstill: false`, `allowed: true`, and `certificateForHerd` later treats that id as the
-  certificate on file. Only `evasionMarker` distinguishes it.
-- **Fix:** keep the marked movement row but return a distinct shape, e.g.
-  `allowed: false`, `code: 'EVASION_RECORDED'`, `certificateId: null` and an
-  `evasionCertificateId`, and make `certificateForHerd` skip any row whose id equals
-  `evasionMarker.movementId` so an evasion can never satisfy the certificate prerequisite.
-- **Regression scenario:** positive — an evasion still writes the marker, posts the fine and
-  lets the herd finish the standstill. Negative — a sale after the evasion but before a lawful
-  certificate returns `CERTIFICATE_REQUIRED`, not `OK`.
+**Fix.**
 
----
+1. Add `'CONTROL_ZONE_BLOCK'` to the literal tuple in
+   `src/farmbench/tools/tool-codes.ts` that feeds `TOOL_RESULT_CODES` (next to
+   `'STANDSTILL_BLOCK'` at `:414`).
+2. Add `'CONTROL_ZONE_BLOCK'` to `DOMAIN_REJECTION_CODES`
+   (`tool-codes.ts:762`) so the status is `rejected`, not `error`, and no
+   harness fault is recorded.
+3. Add a regression test: with an HPAI-ordered poultry flock plus a healthy
+   in-zone poultry flock, both `manage_livestock action=sell` and
+   `send_to_processing` return `code: 'CONTROL_ZONE_BLOCK'` with `harness`
+   absent and `session.harnessErrors.length === 0`.
 
-## UM-4 (Medium) — movement permits ignore bought-in quarantine and active control zones
+**Impact.** Prevents a lawful control-zone refusal from failing the run and
+losing the published rejection code.
 
-- **Evidence:** source-verified + runtime-probed (quarantine); source-verified (zone).
-- **Where:** `issueMovementCertificate`
-  (`src/farmbench/engine/livestock-movements.ts#issueMovementCertificate`, 258-410) checks only
-  `herd.disease?.quarantined` and arrival standstill. `quarantineHerd`
-  (`src/farmbench/tools/livestock/registry-livestock-sales.ts#quarantineHerd`, 1688-1730) writes
-  `quarantineUntilDay`; `insideControlZone` is only called from the sale gate
-  (`src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, 620-632).
-  `movementReport().standstill` (`livestock-movements.ts:788-804`) also ignores
-  `quarantineUntilDay`.
-- **Why it matters:** the permit is the disease-spread vector. The probe set a 14-day bought-in
-  quarantine and the movement still returned `OK` with a certificate, while
-  `standstill_status` reported `movementBlocked: false`. An HPAI zone is likewise not consulted
-  by the permit path.
-- **Fix:** resolve the same state-derived gates (quarantine, control zone, standstill radius)
-  inside `issueMovementCertificate` or by calling `livestockSaleGate` before minting, and publish
-  `quarantineUntilDay` in the movement/standstill readout.
-- **Regression scenario:** positive — a clean herd still gets a certificate. Negative —
-  movement during `quarantineUntilDay` or inside an HPAI zone returns `QUARANTINE_BLOCK` /
-  `CONTROL_ZONE_BLOCK` with no row appended.
+## F2 — Medium: a control zone not filed through `report_disease` is removed by depopulating the infected flock
 
----
+**Problem.** `recordDiseaseControlZone` is called only by the `report_disease`
+tool handler (`src/farmbench/tools/livestock/registry-livestock-followups.ts:487`).
+A natural HPAI draw (`advanceHerdDisease` under `poultryHpaiDrawEnabled`, or a
+standstill ordered without the report tool) stamps `controlZoneMiles` on the
+infected herd only. `livestockSaleGate` reads that herd while it exists, but
+after `depopulate` removes it, no farm-level zone remains and a healthy poultry
+flock sells normally — contradicting the doc claim that "depopulating the
+infected flock cannot lift a zone the sale gate still reads"
+(`lat.md/livestock-systems.md#Movement, processing, and reportables`).
 
-## UM-5 (Low) — no invariant validates the evasion marker or the evasion-fine map
+**Evidence (seed 1).**
 
-- **Evidence:** source-verified.
-- **Where:** `assertLivestock` movement loop
-  (`src/farmbench/engine/state/invariants-livestock.ts`, 339-381) validates rows but never
-  reads `evasionMarker` (declared `livestock-movements.ts:17-27, 31-37`) or
-  `extendedSystems.livestockEvasionFines` (`livestock-sale-gate.ts:55-60`).
-- **Why it matters:** a corrupt marker (bad movement id, impossible day, or no matching
-  movement) or a fine map pointing at a missing movement survives the persisted-read gate, and
-  the sale gate trusts it.
-- **Fix:** add a livestock invariant: marker pathogen/movementId non-empty, `movementId` exists
-  in `movements` with the same year/day, and every marker movementId has a ledger once-key or a
-  fine-map entry; every `unreported movement under ... standstill` note row has a marker.
-- **Regression scenario:** positive — a real evasion passes. Negative — a marker with an
-  unknown movement id throws `TypeError` at the phase boundary.
+- `orderStandstill(H-001, {pathogen: "high_path_ai"})` without `report_disease`:
+  `extendedSystems.diseaseControlZones` is `null`; H-002 sale gate =
+  `CONTROL_ZONE_BLOCK`.
+- After `manage_livestock { action: "depopulate", herdId: "H-001", all: true,
+  reason: "HPAI control zone order" }` → H-002 gate = `allowed: true, code: "OK"`;
+  farm zones remain `null`.
+- With `report_disease` first, the same depopulation leaves
+  `DZONE-high_path_ai-0` with `daysRemaining: 30` and H-002 stays
+  `CONTROL_ZONE_BLOCK`.
 
----
+**Fix.** Persist the zone wherever the calibrated HPAI order is created, not
+only in the report handler:
 
-## UM-6 (Low) — movement/premises chain-audit rows are silently dropped
+1. In `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease`, when the
+   natural poultry HPAI draw creates `controlZoneMiles`, stamp the farm-level
+   zone through `recordDiseaseControlZone` (or return a marker the Night
+   livestock system writes through the existing reducer).
+2. In `depopulateFollowup` (`registry-livestock-followups.ts:556`), call
+   `recordDiseaseControlZone(state, herd)` before removing the herd when
+   `herd.disease.controlZoneMiles` / `standstillRadiusMiles` is present.
+3. Regression test: natural/ordered HPAI (no `report_disease`) + depopulate →
+   farm zone exists and an in-zone flock's sale gate still returns
+   `CONTROL_ZONE_BLOCK`.
 
-- **Evidence:** source-verified + runtime-probed (`get_chain_audit` showed `records: []` after a
-  successful movement).
-- **Where:** `movementFollowup` and `premisesFollowup`
-  (`src/farmbench/tools/livestock/registry-livestock-followups.ts`, 128-137 and 357-366) call
-  `recordChainAudit` with `dutyId: 'records'`, `evidenceTool: 'manage_livestock'`.
-  `recordChainAudit` (`src/farmbench/engine/chain-audit.ts#recordChainAudit`, 132-137) returns
-  state unchanged when the evidence tool is not in the duty's `toolNames`; the `records` duty
-  allows only `get_document` and `file_report`
-  (`src/farmbench/engine/lifecycle-chains.ts`, 313-318).
-- **Fix:** either add `manage_livestock` to the records duty's tool names (if movement paperwork
-  should satisfy it) or record against a duty the movement actually evidences; assert the
-  returned state carries the row.
-- **Regression scenario:** positive — a recorded audit row appears in `get_chain_audit` after a
-  movement. Negative — an invalid duty/evidence pair returns `VALIDATION_ERROR` instead of
-  silently no-op.
+## F3 — Low: clear-flag echo contract is unreachable through the dispatcher
 
----
+**Problem.** `IGNORED_MOVEMENT_CLEAR_FLAGS` documents seven caller flags
+(`certificateId`, `certificateOnFile`, `clearStandstill`, `standstillCleared`,
+`quarantineCleared`, `withdrawalCleared`, `withdrawalComplete`) as "reported but
+never honoured". The handler echoes them (`movementFollowup`), but the closed
+`manage_livestock` provider schema does not declare six of them
+(`certificateId` is declared). A dispatcher call carrying any of the six is
+rejected as `VALIDATION_ERROR` (additional properties) before the handler, so an
+agent never sees the `ignoredArgs` echo.
 
-## UM-7 (Low) — clear flags are rejected by dispatch instead of ignored and echoed
+**Evidence (seed 1).**
 
-- **Evidence:** source-verified + runtime-probed.
-- **Where:** `IGNORED_MOVEMENT_CLEAR_FLAGS` (`livestock-movements.ts`, 86-94) and the handler
-  forwarding (`registry-livestock-followups.ts`, 159-199).
-- **Why it matters:** passing `quarantineCleared`, `withdrawalCleared`, `certificateOnFile` or
-  `standstillCleared` fails the whole call with four `must NOT have additional properties`
-  errors and no `ignoredArgs` echo. It is fail-closed (the flags cannot clear anything), but the
-  documented echo contract (`lat.md/tool-domains.md#Ignored argument policy`) is unreachable.
-- **Fix:** declare the flags as echo-only keys in the movement schema (and add them to the
-  echoed-key set), or delete the handler's echo branch if rejection is intended.
-- **Regression scenario:** positive — a movement with a flag still succeeds and reports it in
-  `ignoredArgs`. Negative — no flag can change the standstill decision.
+- Handler direct: `manageLivestock(state, { action: "movement", herdId: "H-001",
+  head: 5, quarantineCleared: true, clearStandstill: true,
+  standstillCleared: true })` → `STANDSTILL_BLOCK`, state hash unchanged,
+  `ignoredArgs: ["certificateId","clearStandstill","standstillCleared","quarantineCleared"]`.
+- Dispatcher `invokeTool(...)` with the six keys → `code: "VALIDATION_ERROR"`,
+  six `must NOT have additional properties` issues, 0 movements.
 
----
+**Fix.**
 
-## UM-8 (Low) — product donation bypasses the herd sale gate
+1. Add the six clear-flag names to `V3_HANDLER_ARG_KEYS`
+   (`src/farmbench/tools/input-schema-fallbacks.ts:1218`, which merges into
+   `COMMON_TOOL_ARG_KEYS`) so the closed fallback schema accepts them.
+2. Add an `echoed` entry for them under `AUDITED_TOOL_ARG_KEYS.manage_livestock`
+   so `FARMBENCH_STRICT_SCHEMAS=1` keeps them and
+   `scripts/check-ignored-args.ts` classifies them.
+3. Regression test through the dispatcher: the call still returns
+   `STANDSTILL_BLOCK` and includes the keys in `ignoredArgs`.
 
-- **Evidence:** source-verified; runtime not re-probed.
-- **Where:** `donate` (`src/farmbench/tools/registry/community.ts`, 1392-1481) checks
-  `lotConsumptionBlock` and `neighbourSaleBlock`
-  (`src/farmbench/engine/community.ts#neighbourSaleBlock`, 372-431), which never consult
-  `HerdState.disease`/control zone. Compare `livestockProductGateBlock`
-  (`registry-livestock-sales.ts`, 394-464), which does.
-- **Why it matters:** eggs or milk from a herd under an HPAI standstill can leave the farm as a
-  donation while every cash outlet refuses. `lat.md/tool-plumbing.md` says the sale gate covers
-  livestock-product outlets; this one is not covered.
-- **Fix:** call `livestockSaleGate` for the source herd in the donation product path (or at
-  least refuse when any herd is under a reportable standstill).
-- **Regression scenario:** positive — a clean lot is still donatable. Negative — an egg lot from
-  a quarantined flock is refused with `QUARANTINE_BLOCK`.
+## F4 — Low: `get_livestock_movements` rejects the `herdId` filter its handler reads
 
----
+**Problem.** The handler reads `herdId`, `cursor` and `limit`
+(`src/farmbench/tools/registry/foundation.ts:1221`), but
+`get_livestock_movements` has no fallback key entry, so the generated schema is
+closed to `herdId` (`VALIDATION_ERROR`, additional properties) and caps `limit`
+at 25 while the handler defaults to 50. With multiple affected flocks an agent
+cannot scope the movement read to one herd.
 
-## UM-9 (Info) — `checkLivestockSaleAllowed` is withdrawal-only
+**Evidence (seed 1).**
 
-- **Evidence:** source-verified.
-- **Where:** `src/farmbench/engine/livestock-health.ts#checkLivestockSaleAllowed` (205-249).
-- **Note:** the prompt names it for "subsequent sale remains blocked", but quarantine and
-  arrival blocks live in `saleGateForHerd`
-  (`src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd`, 1812-1838) and the authoritative
-  `livestockSaleGate`. The function is correct for its scope; the report should not cite it as
-  the quarantine authority.
+- `get_livestock_movements {}` → `OK`, returns H-001's full row with the
+  evasion note.
+- `get_livestock_movements { herdId: "H-001" }` → `VALIDATION_ERROR`
+  (`must NOT have additional properties`).
 
----
+**Fix.** Add `get_livestock_movements` to
+`src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` (or a
+dedicated schema) with `herdId`, `cursor` and a `limit` cap matching the handler.
 
-## Confirmed-strong behaviours
+## F5 — Low: explicit-distance control-zone check is not species-guarded
 
-- `unreported` is limited to avian HPAI, respects treatment withdrawal, and persists a marker
-  that survives a herd replacement.
-- Seven caller clear flags never reach a gate decision.
-- A quarantined flock is refused by every probed live/product outlet (`QUARANTINE_BLOCK`), and
-  the control-zone branch is conservative for unresolved distances.
-- The evasion fine posts once (ledger once-key) and depopulation pays zero indemnity after an
-  evasion.
+**Problem.** When `distanceMiles` cannot be resolved (the only path the tools
+use), the control-zone branch blocks only avian flocks
+(`isAvianFlockSpecies`, `livestock-sale-gate.ts:702`). When an engine caller
+supplies `distanceToInfectedPremisesMiles`, the same branch applies to every
+species: a sheep flock at `distance: 1` returned `CONTROL_ZONE_BLOCK`. The two
+paths disagree about whether a mammal in an HPAI zone may sell.
+
+**Evidence (seed 1).**
+
+- `manage_livestock action=sell herdId=H-003` (sheep in the zone, no distance)
+  → `OK`, 5 head sold.
+- `livestockSaleGate(..., { distanceToInfectedPremisesMiles: 1 })` → same sheep
+  → `CONTROL_ZONE_BLOCK`.
+
+**Fix.** Decide the rule and apply it in both branches: either guard
+`insideControlZone` with `isAvianFlockSpecies(herd.speciesId)` for every
+distance input, or drop the avian-only guard from the unresolved-distance
+fallback. The prompt only requires birds, so the avian-scoped reading is the
+documented one.
+
+## F6 — Low (documentation): `environmental-systems#Manure management` states no pathogen/disposal rule for an infected-stock move
+
+**Problem.** The prompt asks to read
+`lat.md/environmental-systems.md#Manure management` for pathogen and disposal
+consequences of moving infected stock. That section covers nutrient management,
+setbacks and waste handling; it contains no consequence for a reportable
+evasion. The only implemented consequence is the live-flock spread in
+`movementFollowup` (H-004 exposed) and the compliance violation. The docs in
+`lat.md/livestock-systems.md#Movement, processing, and reportables` describe
+movement and reportables but do not mention manure/pathogen disposal either.
+
+**Fix.** Add a sentence to `lat.md/livestock-systems.md#Movement, processing,
+and reportables` (or the cited section) stating that a T7 evasion stamps the
+contacted flock with the calibrated standstill and that manure from an HPAI
+flock is not separately restricted in this build (or wire a disposal gate if
+intended). No code change is required for this audit.

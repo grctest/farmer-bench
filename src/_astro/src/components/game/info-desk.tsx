@@ -1539,7 +1539,7 @@ export function InfoDesk({
     <div className="space-y-4">
       {standingBand === undefined ? null : (
         <p className="flex flex-wrap items-baseline gap-2 text-[11px] text-muted-foreground">
-          <span className="uppercase tracking-wide">Advisor standing</span>
+          <span className="uppercase tracking-wide">Credit standing</span>
           <Badge
             variant={
               standingBand === 'good'

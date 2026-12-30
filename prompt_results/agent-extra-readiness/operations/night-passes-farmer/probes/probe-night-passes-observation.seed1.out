@@ -1,0 +1,10 @@
+observation path keys: [
+  "rules", "ruleCount", "ruleKinds", "assets", "totalLoadKw", "backupCapacityKw", "loadWithinBackup",
+  "labour", "maxAssets", "catalog", "lastNight"
+]
+observation rules: [{"ruleId":"R-irrigate","kind":"irrigation_timer","enabled":true,"fieldId":"F-001","triggerPct":100,"amount":6,"createdYearIndex":0,"createdDay":1},{"ruleId":"R-feed","kind":"auto_feeder","enabled":true,"herdId":"H-001","createdYearIndex":0,"createdDay":1}]
+observation lastNight: {"day":1,"yearIndex":0,"executions":[{"ruleId":"R-irrigate","kind":"irrigation_timer","applied":true,"reason":"needs_activation: WO-AUTO-R-irrigate-0-1 is proposed; no free irrigation pivot machine is available for F-001; install or configure one, or call activate_work_order with machine_id and operator. An irrigation_controller tuning the pivot is a separate asset effect and does not deliver field water"},{"ruleId":"R-feed","kind":"auto_feeder","applied":false,"reason":"no_execution_seam"}]}
+observation catalog kinds: auto_feeder->auto_feeder:40head, robotic_milker->set_milking:40head, auto_scraper->overnight_work_continuation:60head, ventilation_controller->frost_heater:40head, irrigation_controller->irrigation_timer:40acres, grain_dryer_controller->overnight_work_continuation:60acres, egg_collector->overnight_work_continuation:200head, generator_auto_transfer->security:0acres, security_camera->security:0acres
+status rules: [{"id":"R-irrigate","kind":"irrigation_timer","fieldId":"F-001","enabled":true,"triggerPct":100,"amount":6,"createdYearIndex":0,"createdDay":1},{"id":"R-feed","kind":"auto_feeder","herdId":"H-001","enabled":true,"createdYearIndex":0,"createdDay":1}]
+status contains lastNight field: false
+status totalLoadKw/backup: 0 0 loadWithinBackup: true

@@ -1,80 +1,351 @@
-# Findings and fixes — fence (fence infrastructure asset)
+# Findings and fixes — fence
 
-Ranked Critical / High / Medium / Low. Every finding names the exact source authority to change and a paired positive/negative regression scenario. All findings are **source-verified**; no runtime probe was performed.
+Re-derived from the current tree on 2026-12-29 for
+`prompts/plan-prompt/infra-05-fence.md`. Evidence classes used:
+`source-verified` (read in this pass), `committed-artifact` (existing tests or
+reports, not re-executed), and `historical` (changelog or prior-audit statement).
+No `runtime-probed` claim is made (no operator authorization).
 
-| ID | Severity | Status | Title |
+Ranking: **Critical** = core-loop blocker, state corruption, harness crash or
+money mint; **High** = advertised capability dead, materially misleading,
+economically exploitable or major compliance gap; **Medium** = partial mechanic,
+hidden state or material agent friction; **Low** = localized schema/document/
+helper drift.
+
+## Summary
+
+| ID | Severity | Summary | Evidence |
 |---|---|---|---|
-| FN-GENERAL-DERATE-DEAD | Medium | Open | Persisted general field derate (`field.infrastructureServiceFactor`) has no live consumer |
-| FN-CONSTRUCT-NOTICE-STAMP | Medium | Open | Construct repair / inspection leave stale notice stamps, silencing a same-year re-failure |
-| FN-OBSERVATION-FIELD-PARITY | Low | Open | Observation `AssetWatchView` omits `dueDay`/`overdueDays` published by `get_infrastructure_status` |
-
-Counts: Critical 0 · High 0 · Medium 2 · Low 1.
-
----
-
-## FN-GENERAL-DERATE-DEAD — Persisted general field derate has no live consumer
-
-**Severity:** Medium · **Status:** Open · **Evidence:** source-verified
-
-**Claim.** `src/farmbench/engine/infrastructure-service.ts#applyInfrastructureServiceDerates` (lines 242–271) computes `generalFactor = fieldInfrastructureServiceFactor(state, field.id)` (line 248) — a product of `infrastructureKindFactor` over every asset kind present on the field, including `fence` (derate floor `INFRASTRUCTURE_SERVICE_DERATES.fence = 0.6`, line 152) — and persists it to `field.infrastructureServiceFactor` (line 262). The post-remediation note states this makes "service no longer depend only on tile drainage." A whole-source search finds **no reader** of `field.infrastructureServiceFactor`: the only references are the module augmentation (line 14–18), the writer (248/257/262) and re-exports. The *live* derate is the separate drainage-kind factor: `field.drainage.assetServiceFactor` → `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` (line 194). A failed fence therefore writes a derate that changes no production, work-window, settlement or observation variable.
-
-**Why Medium.** It is a partial mechanic persisted to state and explicitly claimed as resolved; an agent reading the field may believe a fence derates field service when it does not. (Sibling infrastructure packs rate this class Medium; the older findings index rates it INF-02 Low. The higher rating is used here because the prompt's current-implementation notes assert the seam is resolved.)
-
-**Exact fix (pick one authority, do not leave a write-only field):**
-1. Preferred, to make the fence consequential without tile drainage: consume the persisted factor in a live field gate. In `src/farmbench/engine/work-windows.ts#assessWorkWindow` (or `src/farmbench/engine/agronomy.ts` trafficability derivation), multiply the field's effective work-rate/trafficability by `field.infrastructureServiceFactor ?? 1` when a fence/gate/lane asset is failed, so a failed fence reduces achievable field hours and a repair restores them; add the same factor to `src/farmbench/engine/infrastructure-service.ts#infrastructureFieldGate` disclosure so the status read agrees.
-2. Alternative, if drainage is the intended sole authority: delete the general write. Remove `fieldInfrastructureServiceFactor` (lines 210–233), the `generalFactor` computation and `generalChanged` branch (248, 256–258, 262), and the `FieldState` module augmentation (14–18); document that fence service is delivered only through theft and NAV, not a field derate.
-
-**Regression scenarios.**
-- **Positive:** register a fence on a field, fail it via inspection, and assert (option 1) the field's work-window/trafficability hours are multiplied by 0.6 and recovered to 1 after `repair_infrastructure_asset`; or (option 2) assert `field.infrastructureServiceFactor` is absent and no production variable changes on failure.
-- **Negative:** a healthy/no fence leaves `field.infrastructureServiceFactor === 1` (or absent) and no work-rate change; a repair restores exactly factor 1 within the same tick and a second repair is a no-op.
+| FENCE-01 | High | Annual overdue clock never resets after an on-time inspection; next due date reads 365 days overdue (73% Night risk) | source-verified |
+| FENCE-02 | High | Opening `perimeter_fence` structure and paddock `fenceOk` are parallel fence books, unlinked to the registrable `fence` asset | source-verified |
+| FENCE-03 | High | Fence economics negative: 100,000c + 15,000c/repair vs ≤17.5c/yr expected theft reduction; no positive service | source-derived arithmetic |
+| FENCE-04 | Medium | No passive condition decay; a healthy fence's inspection risk is exactly 0 | source-verified |
+| FENCE-05 | Medium | A completed `construct_infrastructure` order mutates nothing; condition gain needs a second `repair_infrastructure_asset` call | source-verified |
+| FENCE-06 | Medium | Construct path unreachable with the opening fleet (no `construct`-capable machine; skid loader 3,000,000c) and not hinted | source-verified |
+| FENCE-07 | Medium | `field.infrastructureServiceFactor` is persisted by `applyInfrastructureServiceDerates` but has no reader | source-verified |
+| FENCE-08 | Medium | `get_infrastructure_status.daysUntilDue` is naive and clamps to 0; `observation.infrastructure.assets` rows omit overdue/enabling/repair fields | source-verified |
+| FENCE-09 | Medium | Failed-fence pasture refusal (`PASTURE_ASSET_FAILED`) names the repair tool but not the failed asset id or kind | source-verified |
+| FENCE-10 | Medium | Storm pass targets every infrastructure asset (`assetIds` = all assets); flood exposure can reach 25%, not the published 15% | source-verified |
+| FENCE-11 | Low | Re-inspecting an already-failed fence can return `OK { failed:false }` while state stays failed | source-verified |
+| FENCE-12 | Low | Local drift: default-id collision, dispose skips derate, construct keeps notice stamp, notice-code map gaps, event write-down excludes assets, inspection RNG not year-scoped | source-verified |
 
 ---
 
-## FN-CONSTRUCT-NOTICE-STAMP — Stale notice stamps silence a same-year re-failure
+## FENCE-01 — Annual overdue clock does not reset after an inspection (High)
 
-**Severity:** Medium · **Status:** Open · **Evidence:** source-verified
+**Where:** `src/farmbench/engine/infrastructure-service.ts#infrastructureOverdueDays`
+and `#infrastructureDaysUntilDue` (lines 87–118); consumers
+`inspectInfrastructureAsset` (`infrastructure-assets.ts` 1085),
+`advanceInfrastructureNight` (3395), `get_infrastructure_status` and
+`projectAssetWatch`.
 
-**Claim.** `advanceInfrastructureNight` (`infrastructure-assets.ts:3224–3237`) emits `INFRASTRUCTURE_FAILED` only for failed assets whose `lastFailureNoticeYearIndex !== clock.yearIndex`, then stamps that year on the asset. The stamp is cleared only by `withoutNoticeStamps` (`:295–312`), used by `repairInfrastructureAsset` (`:1016`) and `clearLinkedStorageFailure` (`:987`). Two other paths clear `failed` without clearing the stamp:
-- `applyInfrastructureConstruction` (`:1101–1125`) destructures out only `failed`/`failedYearIndex`/`failedDay`; `...rest` keeps `lastFailureNoticeYearIndex` and `lastDueNoticeYearIndex`.
-- `inspectInfrastructureAsset` (`:940–952`) calls `withoutDueNoticeStamp` (clears only the *due* stamp) and keeps `lastFailureNoticeYearIndex`.
+**What happens:** `origin` is `lastInspectedYearIndex ?? registeredYearIndex` and
+`overdue = max(0, (clock.yearIndex − origin) × 365 + clock.day − dueDay)`.
+A fence registered on year 0 day 1 with `dueDay = 140` is inspected on year 0
+day 140 (`overdue = 0`, safe). On year 0 day 141 the helper reports 1 day
+overdue and the status tool flips its enabling tool back to
+`inspect_infrastructure_asset`. On the next crop year's day 140 the helper
+reports 365 days overdue, so the Night failure roll uses
+`risk = min(0.9, 0 + 365 × 0.002) = 0.73` — a 73% chance per night, making an
+annual 140-day inspection cycle effectively unmaintainable. A fence registered
+after day 140 (e.g. day 200) is immediately 60 days overdue (12% risk that
+night). The committed test `F-05` pins the cumulative arithmetic, not a
+recurring deadline.
 
-Consequently, if a fence fails (Night stamps the year), is repaired by a completed `construct_infrastructure` work order, and then fails again in the same crop year, `failed === true` but `advanceInfrastructureNight` emits **no** `INFRASTRUCTURE_FAILED` / `INFRASTRUCTURE_FAILED_FENCE` notice. This contradicts the code's own contract at `:3221–3223` ("the stamp is cleared by the repair that ends the episode"). The asset state, NAV write-down and theft uplift are still correct — only the ambient notice is silent, so the agent cannot see the second failure without calling the status tool.
+**Fix:** model `dueDay` as a recurring annual deadline in the single helper:
+advance the deadline by one year when the last inspection occurred in the same
+crop year at or before `dueDay`:
+`deadline = ((lastInspectedYearIndex ?? registeredYearIndex) + 1) * 365 + dueDay`
+once that inspection has satisfied the year's due day; otherwise keep
+`anchorYear * 365 + dueDay`. `infrastructureDaysUntilDue` must return
+`deadline − clockAbsoluteDay` (negative when overdue). Use the same helper in
+`inspectInfrastructureAsset`, `advanceInfrastructureNight`,
+`get_infrastructure_status` and `projectAssetWatch`.
 
-**Exact fix.** In `applyInfrastructureConstruction`, replace the destructure with `const { failed: _failed, failedYearIndex: _year, failedDay: _day, ...rest } = withoutNoticeStamps(existing);` (or explicitly drop both stamp keys). In `inspectInfrastructureAsset`, on the `newlyFailed` branch spread `withoutNoticeStamps(existing)` rather than `withoutDueNoticeStamp(existing)` so an episode-ending failure re-opens the notice. Keep the once-per-year *due* notice stamp semantics (`:281–288`) unchanged for non-failure assets. Optionally key the failure notice by `failedYearIndex`/`failedDay` instead of the clock year so a re-failure is a new episode by construction.
-
-**Regression scenarios.**
-- **Positive:** fail a fence on day 140, repair it via a bound completed construct work order on day 160, fail it again on day 200; assert a second `INFRASTRUCTURE_FAILED_FENCE` notice with `failedAssetIds:[fenceId]` and `enablingTool:'repair_infrastructure_asset'` exists by the day-200 Night.
-- **Negative:** a fence that fails once and is never repaired emits exactly one `INFRASTRUCTURE_FAILED` notice in that year (no duplicate), and a healthy fence emits none.
+- **Positive regression:** register a fence on year 0 day 1, inspect on day 140,
+  advance to day 141 → `overdueDays === 0`, `daysUntilDue === 364`; inspect again
+  on year 1 day 140 with `conditionPct 100` → failure probability 0 and
+  `overdueDays === 0` before the draw.
+- **Negative regression:** a fence never inspected keeps accumulating overdue
+  across the year boundary (year 1 day 140 still reports ~365 and a >0 risk), so
+  the fix does not erase neglect.
 
 ---
 
-## FN-OBSERVATION-FIELD-PARITY — AMBIENT WATCH OMITS DUE DAY / OVERDUE DAYS
+## FENCE-02 — Parallel fence books: structure, paddock flag, inventory asset (High)
 
-**Severity:** Low · **Status:** Open · **Evidence:** source-verified
+**Where:** `src/farmbench/engine/scenario.ts` (`perimeter_fence` structure, line
+154); `src/farmbench/engine/farm-security.ts#theftExposureFactor` (reads only
+`extendedSystems.infrastructure.assets`); `src/farmbench/engine/housing.ts`
+(paddock `fenceOk`, `isFenceDown` line 689) and `fence_check`
+(`registry/housing.ts` 1130, `FENCE_REPAIR_COST_CENTS = 1,500`).
 
-**Claim.** `get_infrastructure_status` (`registry/infrastructure.ts:424–469`) publishes the full asset plus `overdueDays`, `daysUntilDue`, `enablingTool`, `serviceFactor` and `serviceAvailable`. The ambient `AssetWatchView` (`observe.ts:2662–2670`) contains only `assetId`, `kind`, `condition`, `serviceState`, `affects`, `enablingTool` and `pausedWorkOrderIds`; `projectAssetWatch` (`observe-views.ts:2597–2613`) computes `overdue` only as a boolean to choose the enabling tool and never publishes `dueDay` or numeric `overdueDays`. A text-only agent reading `buildObservation` cannot see when the fence inspection is due, only that the tool hint has flipped — hidden due date / material friction.
+**What happens:** three independent fence models exist; none is linked:
+1. The opening `perimeter_fence` structure (condition 60) has a resale value and
+   takes storm damage, but `structureProvidesService` is only called for
+   barn/shed and the theft path never reads structures — so it has no theft
+   effect.
+2. The paddock `fenceOk` boolean gates rotation (`FENCE_DOWN`, 1,500c repair)
+   and is never written by a fence asset failure.
+3. `register_infrastructure_asset kind=fence` creates a new unlinked inventory
+   asset that is the only fence with theft consequence and the only one that can
+   block pasture.
 
-**Exact fix.** Extend `AssetWatchView` in `src/farmbench/engine/observe.ts#AssetWatchView` with `readonly dueDay?: number; readonly overdueDays: number; readonly failed: boolean;` and populate them in `src/farmbench/engine/observe-views.ts#projectAssetWatch` from the persisted asset: `asset.dueDay`, `infrastructureOverdueDays(state, asset)` (already imported), and `asset.failed === true`. Keep the row cap `MAX_ASSET_WATCH_ROWS = 48` unchanged and the projection read-only.
+**Fix:** link the opening `perimeter_fence` structure to a `fence` inventory
+asset (`structure.infrastructureAssetId = 'perimeter_fence'`, seed the asset with
+`kind:'fence'`), and make the paddock `fenceOk` derived from the field-scoped
+fence asset state (or retire the duplicate flag). Add the structure→asset link
+to the theft path so a damaged opening fence raises exposure.
 
-**Regression scenarios.**
-- **Positive:** a fence 10 days overdue shows `overdueDays: 10`, its `dueDay`, `failed:false` and `enablingTool:'inspect_infrastructure_asset'` in the watch row, matching `get_infrastructure_status` field by field.
-- **Negative:** a healthy fence with no paused orders shows `overdueDays: 0`, `failed:false` and a status-tool enabling tool in both readouts.
+- **Positive regression:** storm-damage the opening fence (condition ≤ 20) →
+  `theftExposureFactor > 1` and `fence_check` reports down; repair restores
+  both.
+- **Negative regression:** a healthy opening fence leaves exposure 1.0 and
+  `fence_check OK`; registering a fence does not create a second, separate
+  fence in NAV.
 
 ---
 
-## Resolved since prior audit (cross-check against current source)
+## FENCE-03 — Fence economics are negative (High, economic)
 
-The prompt's current-implementation notes name items resolved since earlier audits. Each was re-derived from current `src/`, not taken on trust:
+**Where:** `infrastructureRegistrationCostCents('fence')` = 100,000c;
+`register_infrastructure_asset` repair = 15,000c; `THEFT_UPLIFT_BY_ASSET.fence =
+0.35`; catalog `events.json` `theft` annual probability 0.05, severity low
+(`theftNight` base 2,500c); `validatePastureAssignment` requires no fence.
 
-| Prior item | Current-source check | Verdict |
-|---|---|---|
-| `events.ts` passes `assetIds` to `applyStructureWeatherDamage` and wires `STRUCTURE_DAMAGE_EVENT_IDS` | `events.ts:1177–1195` maps all infrastructure ids to `assetIds`; `STRUCTURE_DAMAGE_EVENT_IDS` includes fire/hail/derecho/blizzard/winter_storm (`infrastructure-assets.ts:114–120`) | **Resolved** — source-verified |
-| Construct work orders are `construct_infrastructure` keyed by `assetId` with binding validated in `registry/infrastructure.ts` | `registry-work-orders.ts:843–869` sets the effect; `infrastructure.ts:316–344` validates `status==='complete'`, `operation==='construct'`, effect kind and asset id | **Resolved** — source-verified |
-| `protect_flood_assets` admits infrastructure ids and echoes `protectedInfrastructureAssetIds` | `infrastructure.ts:877–891, 938–949` | **Resolved** — source-verified |
-| `lastDueNoticeYearIndex` suppresses repeat due notices; `infrastructureAssetNavCents` delegates to the single NAV pricer | `infrastructure-assets.ts:3208–3219`; `infrastructure-service.ts:336–342` → `scoring-nav-helpers.ts:27` | **Resolved** — source-verified |
-| Registration records `conditionPct:100`; failed-asset field block names ids/kinds with `repair_infrastructure_asset` in scheduler; `observe-views.ts` honours `notice.enablingTool` | `infrastructure.ts:225`; `scheduler/index.ts:974–979`; `observe-views.ts:5186`, `observe-alerts.ts:4571–4579` | **Resolved** — source-verified |
-| `fieldInfrastructureServiceFactor` persists a general field derate "so service no longer depends only on tile drainage" | The write exists (`infrastructure-service.ts:262`) but no consumer reads it | **Write resolved, effect not** — see FN-GENERAL-DERATE-DEAD |
-| Theft consequence is live: `THEFT_UPLIFT_BY_ASSET.fence` and `theftExposureFactor` multiply realized theft loss | `farm-security.ts:76–78, 101–106, 521`; `transfers-night.ts:211` | **Resolved / not an open finding** |
-| No fixed-seed entity-level economics evidence; observation rows thinner than the status tool | No run executed; `AssetWatchView` lacks due/overdue fields | **Caveat / FN-OBSERVATION-FIELD-PARITY** — see stage 11 and Low finding above |
+**What happens:** the only live benefit is the theft differential:
+`0.05 × 2,500c × 0.14 = 17.5c/yr` expected. A fence confers no field access,
+storage, housing or power service. Registering a fence is strictly dominated by
+not registering it (and `dispose_infrastructure_asset` removes one at no cash
+cost). One repair (15,000c) is ~857× the annual benefit; the registration
+(100,000c) is ~5,700×.
 
-The single Low finding recorded in the prior fence report (`FN-STATUS-FIELD-PARITY`) is **still open** and is re-issued here as `FN-OBSERVATION-FIELD-PARITY` after re-verification. No prior finding was silently dropped.
+**Fix (design):** either give the fence a real economic service (e.g. make
+pasture assignment/grazing require a healthy fence asset, or let a failed fence
+raise wildlife/predation loss), or re-price registration and/or the theft uplift
+inside the effective range. Any change must keep the theft multiplier bounded
+(`theftDeterrenceBreakdown` clamps to 0.05..1).
+
+- **Positive regression:** over a seeded year with a theft event, the fence's
+  expected loss reduction is material relative to its registration and repair
+  cost.
+- **Negative regression:** skipping registration remains legal and does not
+  create an exploit (no free service without the asset).
+
+---
+
+## FENCE-04 — No passive condition decay (Medium)
+
+**Where:** `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight`
+and `#inspectInfrastructureAsset`.
+
+**What happens:** `conditionPct` only moves on a failed inspection/Night roll
+(−15), storm/flood damage, or restoration. A fence at 100 inspected every year
+has `inspection risk = ((100−100)/100)×0.3 + overdue×0.002 = 0` (when overdue
+is fixed), so condition never degrades in a normal year.
+
+**Fix:** add a bounded annual/nightly wear term to
+`advanceInfrastructureNight` (e.g. a published `INFRASTRUCTURE_ANNUAL_WEAR_PCT`
+applied once per crop year, using the existing `yearIndex` stamps), or document
+that infrastructure condition is event-only and make the inspection risk use a
+fixed baseline for never-serviced assets.
+
+- **Positive regression:** a fence left uninspected/unrepaired for a year loses
+  a small bounded amount of condition; the next inspection sees a non-zero risk.
+- **Negative regression:** a freshly registered fence stays at 100 through its
+  first season with zero risk, and the invariant still bounds 0..100.
+
+---
+
+## FENCE-05 — Completed `construct_infrastructure` work order is inert (Medium)
+
+**Where:** `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`
+(1645–1663); `registry/infrastructure.ts` 344–410;
+`src/farmbench/engine/infrastructure-assets.ts#applyInfrastructureConstruction`
+(1241–1335).
+
+**What happens:** completion handles `construct_structure` only. A
+`construct_infrastructure` order (created by `start_work_order operation=construct
+assetId=<fence>`) completes with no state change and no notice. The condition
+gain is only applied when the agent separately calls
+`repair_infrastructure_asset(assetId, work_order_id=<order>)`, which is not
+named on completion.
+
+**Fix:** in `applyFieldOperationCompletion`, call
+`applyInfrastructureConstruction` for `construct_infrastructure` (idempotent on
+`workOrderId`, one gain per crop year) and emit the
+`INFRASTRUCTURE_CONSTRUCTED` notice there; keep the `repair_infrastructure_asset`
+claim as an idempotent alternative.
+
+- **Positive regression:** complete a bound `construct` order → condition rises
+  by exactly 10 and the asset is cleared from failed when the new condition
+  exceeds 20; the second submission of the same order is a no-op.
+- **Negative regression:** a failed/cancelled order grants no condition and no
+  cash.
+
+---
+
+## FENCE-06 — Construct recovery path unreachable from opening state (Medium)
+
+**Where:** `src/farmbench/engine/scheduler/machine-capability.ts` 1110–1135;
+`src/farmbench/catalog/data/equipment.json` `starting_fleet`; `get_infrastructure_status`
+`enablingTool`.
+
+**What happens:** activating a construct order requires the bound machine's own
+catalog `capabilities` to include `'construct'`. The standard opening fleet has
+no such machine (the skid loader costs 3,000,000c), and neither the status tool
+nor the failure notice hints at `start_work_order`/`buy_machine`. The only
+reachable recovery for a fence is the 15,000c direct repair.
+
+**Fix:** either surface the construct path in `get_infrastructure_status` (and
+the craft/repair notice) with the `buy_machine` enabling tool when the fleet
+lacks a constructor, or provide a hired-contractor construct path; otherwise
+document that direct repair is the only path for non-structure assets.
+
+- **Positive regression:** from the standard opening, an agent following the
+  status/notice enabling tools can reach a working repair path (direct repair
+  today, construct once a constructor is owned).
+- **Negative regression:** an agent without a constructor still fails closed
+  (`NO_CAPABLE_EQUIPMENT`) rather than receiving a phantom condition gain.
+
+---
+
+## FENCE-07 — `field.infrastructureServiceFactor` has no reader (Medium)
+
+**Where:** `src/farmbench/engine/infrastructure-service.ts#fieldInfrastructureServiceFactor`
+and `#applyInfrastructureServiceDerates` (254–295).
+
+**What happens:** the derates writer persists
+`field.infrastructureServiceFactor` on every inventory mutation, but an `rg`
+over `src/` finds no reader outside the writer. Only the drainage-specific
+`field.drainage.assetServiceFactor` is consumed (by tile drainage). A degraded
+fence changes no persisted service that any live read consumes, apart from the
+theft multiplier and the pasture block (which read the asset directly).
+
+**Fix:** give the general field derate a live consumer (e.g. field-work quality
+or `validatePastureAssignment`), or stop persisting the dead field and rely on
+`infrastructureKindFactor` at the read sites.
+
+- **Positive regression:** a failed field-scoped fence lowers a persisted
+  service value that a live tool/read consumes.
+- **Negative regression:** with no infrastructure assets, the field factor is 1
+  and the state hash is unchanged.
+
+---
+
+## FENCE-08 — Due-countdown drift and observation omissions (Medium)
+
+**Where:** `src/farmbench/tools/registry/infrastructure.ts` 458–471;
+`src/farmbench/engine/observe-views.ts` 4098–4123.
+
+**What happens:** `get_infrastructure_status` computes
+`daysUntilDue: Math.max(0, asset.dueDay - state.clock.day)` (naive, clamps at 0)
+while `overdueDays` uses the year-aware helper; `projectAssetWatch` uses
+`infrastructureDaysUntilDue` (which can be negative). The two disagree around a
+year boundary. Separately, `observation.infrastructure.assets` rows omit
+`overdueDays`, `enablingTool` and `repairCostCents` that the status tool exposes
+(the heuristically heavier `assetWatch` row has them, capped at 48 rows).
+
+**Fix:** use `infrastructureDaysUntilDue` in the status tool; add
+`overdueDays`, `enablingTool`, `repairCostCents` to the `assets` projection.
+
+- **Positive regression:** at year 1 day 5 after a year 0 day 300 inspection,
+  both surfaces report the same negative `daysUntilDue` and the same
+  `overdueDays`.
+- **Negative regression:** an asset due later in the current year shows a
+  positive countdown and `overdueDays === 0` on both surfaces.
+
+---
+
+## FENCE-09 — Pasture refusal does not name the failing asset (Medium)
+
+**Where:** `src/farmbench/engine/housing.ts#validatePastureAssignment` (572–597);
+`registry/housing.ts` 1034–1058; `registry/field-work.ts` 1715;
+`registry/leases.ts` 1788.
+
+**What happens:** the refusal returns `{ ok:false, code:'PASTURE_ASSET_FAILED',
+enablingTool:'repair_infrastructure_asset' }` with no `failedAssetIds` or
+`failedKinds`. `infrastructureFieldGate` (used for drainage blocks) does include
+them; `failedInfrastructureKinds` discards the ids.
+
+**Fix:** include `failedAssetIds` and `failedKinds` (mirroring
+`infrastructureFieldGate`) in the refusal `data`, and surface the gate in
+`get_infrastructure_status`/`assetWatch` for fence assets too.
+
+- **Positive regression:** a failed fence on the field returns
+  `PASTURE_ASSET_FAILED` with the fence's id, kind and `repair_infrastructure_asset`.
+- **Negative regression:** a field with no failed assets returns `ok:true`.
+
+---
+
+## FENCE-10 — Storm targets all assets; flood can exceed 15% (Medium)
+
+**Where:** `src/farmbench/engine/events.ts` 1178–1195;
+`src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure`
+(1945–1950, 3053–3069); `FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT`.
+
+**What happens:** `exposedInfrastructureAssetIds` is the id of *every* asset, so
+a `fire`/`hail`/`blizzard`/`derecho`/`winter_storm` damages every fence on the
+farm regardless of location or field scope. Flood exposure's per-asset cap is
+`MAX_FLOOD_EXPOSURE_DAMAGE_PCT + FLOOD_RUNOFF_EXTRA_DAMAGE_MAX_PCT = 25` for a
+field with runoff stamps, not the published 15.
+
+**Fix:** pass the event's affected field(s)/structure scope to
+`applyStructureWeatherDamage` (or filter assets to the affected fields), and
+either cap `exposurePctFor` at 15 or publish the 25% ceiling in the docs and
+prompt constant.
+
+- **Positive regression:** a storm on field A leaves a fence scoped to field B
+  untouched; a flood on a dry field caps at 15%.
+- **Negative regression:** an event on the fence's own field still damages it
+  once per event id and never charges twice.
+
+---
+
+## FENCE-11 — Re-inspection of a failed asset can report `failed:false` (Low)
+
+**Where:** `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset`
+(1094–1141); `registry/infrastructure.ts` 303–315.
+
+**What happens:** the returned `failed` boolean is only `draw < risk`. If the
+asset is already `failed:true`, a subsequent inspection whose draw passes
+returns `code:'OK', data:{ failed:false }` while the persisted asset stays
+failed (the tool spreads itself with `failed` untouched).
+
+**Fix:** return `failed: existing.failed === true || draw < risk` (and
+`INSPECTION_DEFECT`) whenever the asset remains failed after the call.
+
+- **Positive regression:** re-inspecting a failed fence returns
+  `INSPECTION_DEFECT` and `failed:true`.
+- **Negative regression:** a healthy asset that passes returns `OK, failed:false`.
+
+---
+
+## FENCE-12 — Localized drift (Low)
+
+1. **Default id collision.** `register_infrastructure_asset` defaults `id` to
+   `${kind}-${state.clock.day}`; a second registration of the same kind on the
+   same day throws in `addInfrastructureAsset` and surfaces as
+   `VALIDATION_ERROR`. Fix: append a sequence suffix from the existing assets.
+2. **Dispose skips derates.** `dispose_infrastructure_asset` removes the asset
+   without `applyInfrastructureServiceDerates`. Fix: re-run the derate writer
+   after the filter.
+3. **Construct keeps suppression stamp.** `applyInfrastructureConstruction`
+   preserves `lastFailureNoticeYearIndex`/`lastDueNoticeYearIndex`; a repaired
+   fence cannot re-notify in the same year. Fix: clear with `withoutNoticeStamps`
+   as `repairInfrastructureAsset` does.
+4. **Notice map gaps.** `INFRASTRUCTURE_FAILED_FENCE` and
+   `INFRASTRUCTURE_INSPECTION_DUE` are absent from `NOTICE_TOOL_BY_CODE`
+   (they still carry explicit `enablingTool`; the kind code defaults to `low`
+   severity). `STRUCTURE_STORM_DAMAGE` maps only to `repair_structure`, though
+   its message names both repair tools. Fix: register the codes and split the
+   storm notice by target kind.
+5. **Event write-down excludes assets.** `applyStructureWeatherDamage`
+   `writeDownCents` sums only structure losses; infrastructure asset damage is
+   not added. Fix: include the asset NAV delta in `writeDownCents`.
+6. **Inspection RNG not year-scoped.** `uniform(seed,'machinery',day,...)` can
+   repeat the same draw for the same day-of-year in consecutive years. Fix: use
+   the same year-scoped coordinate as the Night roll.
+
+Each fix needs a unit test in `tests/unit/`; the positive/negative patterns are
+included in the per-finding sections above.

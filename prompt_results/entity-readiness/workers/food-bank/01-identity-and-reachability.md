@@ -1,50 +1,48 @@
-# Stage 1 — Identity, role and reachability
+# 01 — Identity, role and reachability
 
-Persona/seed: food-bank donor, `farmbench-audit-foodbank-01`, `standard`, default opening farm, 365-day/4-phase horizon. Method: source-only; no runtime probe.
+**Scope.** `neighbour-foodbank` identity and placement, `findNeighbour`
+uniqueness, `get_community` exposure, provider visibility through
+`communityToolEntries`, counterparty classification, and the no-sale-alias
+boundary.
 
-## Requirement
+**Stage verdict: Fully functional** (source-verified; runtime not re-probed).
 
-`loadCommunityCatalog` loads `neighbour-foodbank` with kind `food_bank`, 3.1 km south, standing 50; `findNeighbour` resolves it uniquely; `get_community` exposes it; the outlet is provider-visible through `communityToolEntries`; `counterpartyKindForNeighbour` classifies it as a food bank (and `counterpartyKind` returns `unknown` for a neighbour), not a buyer/co-op; no alias collapses the food bank into a sale channel.
+## Trace
 
-## Gate assessment
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | source-verified + committed-artifact |
-| Reachable | Pass | source-verified |
-| Executed | Pass (structure) | source-verified |
-| Effective | Pass | source-verified |
-| Observable and recoverable | Pass | source-verified |
-| Settled and durable | Pass (structure) | source-verified |
-| Repeatable and economical | Pass (structure) | source-verified |
-
-## End-to-end trace
-
-- **Public tool/action and schema.** `get_community` (`domain: community`, `action: get_community`, `phase: '*'`, generated read schema); `get_reputation` (`action: get_reputation`, `phase: '*'`, alias group `[counterpartyId, counterparty_id, id]`); `donate` (`action: donate`, `phase: M/A/E`, generated mutation schema). No dedicated `get_food_bank` tool.
-- **Registration and availability predicate.** `src/farmbench/tools/registry/community.ts#communityToolEntries` registers `get_reputation` (83), `get_community` (84), `trade_with_neighbour` (85), `donate` (87) exactly once each; no `placeholder`/`available`/`prerequisite`. `src/farmbench/tools/registry.ts#providerVisibleTools`/`#exportToolSchemas`/`#availableToolsForState` and `#TOOL_BY_NAME` duplicate guard admit them.
-- **Handler.** `get_community` → `communityReport(state)`; `get_reputation('neighbour:neighbour-foodbank')` → `findNeighbour` + `getCounterpartyReputation` + `counterpartyKindForNeighbour`.
-- **Engine mutation.** None for reads. Loading is `catalog/community.ts#loadCommunityCatalog` → `#parseCommunityCatalog` → `#assertCommunityReferences` (unique ids); opening state stamps neighbours via `scenario.ts#buildStartingState` → `createNeighbourState`.
-- **Scheduler/Night caller.** None for identity; food-bank intake opens on first `donate`, resets each Night via `finance/lifecycle-night.ts#communityComplaintsNight` → `engine/community.ts#resetFoodBankIntake`.
-- **Persisted state and invariants.** `NeighbourState` rows in `state.neighbours`; `assertCommunity` (`invariants-community.ts:17-66`) validates kind/standing/distance/bearing/uniqueness.
-- **Observation/alert.** `communityReport.neighbours[]` publishes `id`, `name`, `kind`, `standing`, `pricedStanding`, `donatedPoints`, `band`, `distanceKm`, `bearing`; `get_reputation` publishes `counterpartyKind: 'food_bank'`.
-- **Ledger/NAV settlement.** None for identity.
-- **Exact source symbols.** `catalog/community.ts#loadCommunityCatalog`, `#assertCommunityReferences`; `catalog/data/community/neighbours.json:62-71`; `engine/community.ts#findNeighbour`, `#counterpartyKindForNeighbour`, `#DONATION_COUNTERPARTY_KINDS`, `#TRADE_COUNTERPARTY_KINDS`, `#communityReport`; `engine/negotiation.ts#counterpartyKind`; `engine/reputation.ts#COUNTERPARTY`, `#recordCommunityReputation`; `tools/registry/community.ts#communityToolEntries`; `tools/registry.ts#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`.
+| Element | Exact source |
+|---|---|
+| Catalog row | `src/farmbench/catalog/data/community/neighbours.json` — id `neighbour-foodbank`, name "Milltown Food Bank", `kind: "food_bank"`, `distance_km: 3.1`, `bearing: "south"`, `standing: 50`, `acres: 0` |
+| Catalog loader | `src/farmbench/catalog/community.ts#loadCommunityCatalog` → `parseCommunityCatalog` → `assertCommunityReferences` (unique ids, non-empty name) |
+| Opening state | `src/farmbench/engine/scenario.ts#buildStartingState` maps catalog rows via `createNeighbourState`; seeds `reputation` with `neighbour:<id>` for every neighbour |
+| Resolution | `src/farmbench/engine/community.ts#findNeighbour` (linear match on `id`) |
+| Tool registration | `src/farmbench/tools/registry/community.ts#communityToolEntries` — `get_reputation` (order 83, phase `*`), `get_community` (order 84, phase `*`), `trade_with_neighbour` (order 85, phase `M/A/E`), `donate` (order 87, phase `M/A/E`). Single registration each (`rg` found one `name: 'donate'` etc.). |
+| Availability | `src/farmbench/tools/registry.ts#availableToolsForState` → `toolsForPhase(phase)`; no `available` predicate or `prerequisite` on `donate`/`get_community` → always in window (phase `*` for reads, `M/A/E` for donate) |
+| Provider schema | `src/farmbench/tools/registry.ts#exportToolSchemas` → `providerVisibleTools` → `fallbackInputSchema` + `canonicalizeProviderSchema`; `REQUIRED_TOOL_ARGS.donate` = `[['neighbourId','neighbour_id','recipient']]` |
+| Read handler | `get_community` → `communityReport(state)` (neighbour rows include id, name, kind, standing, band, distanceKm, bearing, donatedPoints, pricedStanding) |
+| Reputation read | `get_reputation` special-cases `counterpartyId.startsWith('neighbour:')`, resolves via `findNeighbour`, returns `kind` and `counterpartyKind: counterpartyKindForNeighbour(neighbour)` |
+| Classification | `src/farmbench/engine/community.ts#counterpartyKindForNeighbour` → `'food_bank'`; `src/farmbench/engine/negotiation.ts#counterpartyKind('neighbour-foodbank')` → `'unknown'` (no neighbour branch) |
+| Sale-channel aliasing | `TRADE_COUNTERPARTY_KINDS = ['farm','beekeeper']` → `trade_with_neighbour` refuses `food_bank` with `INVALID_COUNTERPARTY`; `ALIAS_TOOL_ENTRIES` (`src/farmbench/tools/registry.ts`) contains only consultation/env aliases; no alias maps a sale tool to a neighbour id |
 
 ## Evidence matrix
 
-| Claim | Class | Source | Result |
-|---|---|---|---|
-| `neighbour-foodbank` loads once, `food_bank`, 3.1 km south, standing 50 | committed-artifact + source-verified | `neighbours.json:62-71`; `#loadCommunityCatalog`, `#assertCommunityReferences` | Confirmed |
-| `findNeighbour` resolves it uniquely | source-verified | `community.ts#findNeighbour` single `.find`; unique-id assert at load | Confirmed |
-| `get_community` exposes neighbour, band, donated points | source-verified | `communityToolEntries` order 84; `#communityReport` neighbours map | Confirmed |
-| Outlet provider-visible, exactly one registration | source-verified | `community.ts` lines 423/492/881/1386; `TOOL_BY_NAME` duplicate guard | Confirmed |
-| `counterpartyKindForNeighbour` returns `food_bank`; `counterpartyKind` returns `unknown` for a neighbour | source-verified | `community.ts:113-119`; `negotiation.ts#counterpartyKind` | Confirmed |
-| No alias collapses food bank into a sale channel | source-verified | `DONATION_COUNTERPARTY_KINDS` vs `TRADE_COUNTERPARTY_KINDS`; trade returns `INVALID_COUNTERPARTY` for `food_bank` | Confirmed (see FB-L1) |
+| Claim | Evidence | Class |
+|---|---|---|
+| `neighbour-foodbank` is `food_bank`, 3.1 km south, standing 50 | catalog JSON + loader | source-verified |
+| Catalog ids are unique per load | `assertCommunityReferences` | source-verified |
+| `findNeighbour` resolves it uniquely | exact-id match over loaded neighbours | source-verified |
+| `get_community` exposes kind/standing/band | `communityReport` | source-verified |
+| `counterpartyKindForNeighbour` → `food_bank` | explicit branch | source-verified |
+| `counterpartyKind` → `unknown` for a neighbour | fallthrough return | source-verified |
+| `donate` is provider-visible and not duplicated | single registration, `providerVisibleTools` | source-verified |
+| No sale tool aliases the food bank | `TRADE_COUNTERPARTY_KINDS`, `ALIAS_TOOL_ENTRIES` | source-verified |
+| Runtime exposure / strict-schema acceptance | not executed | not re-probed |
+
+## Observation / alerts
+
+`buildObservation` projects neighbour rows (kind/name/standing/distanceKm) and
+`externalities.community` (donation count, remaining intake) — see stage 08/13.
+There is no alert naming the food bank (FB-L4).
 
 ## Findings
 
-FB-L1 (Low) — the prompt describes the food bank as reachable through `trade_with_neighbour` as well as `donate`; `trade_with_neighbour` deliberately excludes `food_bank`. Doc/prompt premise mismatch, not a simulation defect. Exact fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
-
-## Verdict
-
-**Fully functional** at source level for identity, uniqueness, classification and reachability; `donate` is the sole outlet. Runtime not re-probed.
+None at this stage (FB-L4 belongs to stage 08).

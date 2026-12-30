@@ -1,43 +1,70 @@
-# Stage 3 — Controls (discovery)
+# 03 Controls
 
-**Question:** can the agent discover species targets, crop coverage, cost and efficacy for exclusion, netting, repellent and rodent profiles before installation?
+## Scope
 
-**Stage verdict:** **Fully functional** for discovery. The control catalogue and species profiles are published through `get_observation`, `get_wildlife_status` recommendations, and the install result; the numbers come from the single engine authority. No runtime probe was run.
+Can the agent discover species targets, crop coverage, cost, efficacy and persistence for exclusion, netting, repellent and rodent profiles before installing, and compute whether a control pays?
+
+## Stage verdict
+
+**Partially functional (source-verified)** — the catalogue is published at the top level of `get_observation`, in the install response, and as per-control decisions in `get_wildlife_status`; ids, targets, costs, efficacy, persistence and decay are all sourced from one constant table. Defect: the payback threshold prices every crop at a flat provisional $1,000/acre (VP-62-3) and the on-demand recommendation path leaks hidden pressure when the sighting is stale (VP-62-2).
+
+## Gate summary
+
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | Pass | `wildlifeControlCatalogue()` + `get_observation` top-level `wildlife.controls[]` (always present). |
+| Reachable | Pass | No prerequisite to read the catalogue; `get_wildlife_status` recommendations require a field seam and no active control. |
+| Executed | Pass (read path) | `get_wildlife_status` and `install_wildlife_control` both call `wildlifeTreatmentDecision`. |
+| Effective | Pass | Per-species thresholds, target-only payback, cost per acre, efficacy and persistence are published. Flat crop value weakens the payback decision. |
+| Observable and recoverable | Pass with friction | Recommendations appear with a fresh sighting; on a stale sighting they are computed from hidden pressure (VP-62-2). |
+| Settled and durable | N/A (discovery stage) | No mutation. |
+| Repeatable and economical | Source-only | Arithmetic below; no fixed-seed run executed. |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol |
-|---|---|---|
-| Four control profiles with targets, cost/acre, efficacy, persistence and habituation | source-verified | `src/farmbench/engine/wildlife.ts#WILDLIFE_CONTROLS` (94–131) |
-| Five species profiles with crops, seasonal windows and damage per animal-day | source-verified | `src/farmbench/engine/wildlife.ts#WILDLIFE_PROFILES` (32–83) |
-| Catalogue helper is the single authority (adds `enablingTool`) | source-verified | `src/farmbench/engine/wildlife.ts#wildlifeControlCatalogue` (171–189) |
-| `get_observation` publishes controls, species, caps, damage share and crop value at top level | source-verified | `src/farmbench/engine/observe.ts:629–656`, `3007–3029`, `4610–4618` |
-| `get_wildlife_status` publishes per-control `treat`, threshold, preventable loss and net benefit | source-verified | `src/farmbench/tools/registry/wildlife.ts:226–251`; `src/farmbench/engine/wildlife.ts#wildlifeTreatmentDecision` (343–402) |
-| Install result echoes the catalogue and the decision fields | source-verified | `src/farmbench/engine/wildlife.ts:748–763`; `src/farmbench/tools/registry/wildlife.ts:164–175` |
-| Enabling tool `install_wildlife_control` is registered (valid enabling-tool reference) | source-verified | `src/farmbench/tools/registry/wildlife.ts:131–179`; `src/farmbench/engine/enabling-tool-integrity.ts#installRegisteredToolNames` |
+| Element | Public tool / action & schema | Registration / availability predicate | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Control profiles | `get_observation` top-level `wildlife.controls[]` | `observeToolEntries` (observe), every phase | `buildObservation` | none | none | none | all four controls with `targetIds`, `costCentsPerAcre`, `efficacy`, `persistenceDays`, `habituationPerDay` | none | `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/wildlife.ts#WILDLIFE_CONTROLS` | source-verified |
+| Species host crops and windows | `get_observation` `wildlife.species[]`; per-field `species[]` | observe; per-field only when seam exists | `buildObservation` / `fieldDecisionProjection` | none | none | reads seam controls/observations | `crops[]`, `peakDay`, `spreadDays`, `vulnerableFromDay`, `vulnerableToDay`, `damagePerAnimalDay`, `economicThreshold`, `flockPhase`, `vulnerableToday`, `daysUntilPeak`, `exposureDays`, `damageRemaining` | none | `src/farmbench/engine/wildlife.ts#WILDLIFE_PROFILES`, `#economicThresholdForSpecies` | source-verified |
+| Discovery before install | `get_wildlife_status` (`recommendations[]`) | order 91.3, phase `*`, readOnly, unconditional | `wildlifeToolEntries` handler | none | none | reads fresh observation | per-control `treat`, `economicThreshold`, `netBenefitCentsPerAcre`, `preventableLossCents`, `netBenefitCents`; only when a seam exists and no active control suppresses | none | `src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries`, `src/farmbench/engine/wildlife.ts#wildlifeTreatmentDecision` | source-verified |
+| Catalogue in install result | `install_wildlife_control` result `controlCatalogue` | order 91.2, M/A/E | `installWildlifeControl` | none (echo) | none | none | `wildlifeControlCatalogue()` with `enablingTool: 'install_wildlife_control'` | none | `src/farmbench/engine/wildlife.ts#wildlifeControlCatalogue` | source-verified |
+| Payback arithmetic | `get_wildlife_status` / `install_wildlife_control` | as above | `wildlifeTreatmentDecision` | gate only | none | none | `treat = targetObservedPressure ≥ economicThreshold && netBenefitCentsPerAcre > 0`; `economicThreshold = max_species(cost / (100000 × min(0.18, damagePerAnimalDay × exposureDays) × efficacy))` | gate blocks cash before posting | `src/farmbench/engine/wildlife.ts#wildlifeTreatmentDecision`, `#economicThresholdForSpecies`, `src/farmbench/engine/pests.ts#economicThresholdPressure` | source-verified |
 
-## Complete trace
+## Published control table (source-verified)
 
-**Public tool / action and exact schema.** Discovery is via the read tools `get_observation` (observe domain, phase `'*'`) and `get_wildlife_status` (field_work, `'*'`, read-only). Neither requires a special discovery argument beyond `fieldId`/`field_id` on the status read. The install tool's own result also returns `targets` and the full catalogue.
+| `controlId` | Targets | Cost ¢/acre | Efficacy | Persistence (days) | Habituation/day | Break-even pressure at 100,000¢/acre |
+|---|---|---|---|---|---|---|
+| `deer_fence` | deer | 5,200 | 0.78 | 365 | 0 | ≈0.370 |
+| `bird_netting` | crow, goose | 3,400 | 0.70 | 120 | 0.0005 | ≈0.270 |
+| `repellent` | deer, rabbit, goose | 900 | 0.38 | 30 | 0.009 | ≈0.132 |
+| `rodent_control` | vole | 1,400 | 0.62 | 60 | 0.002 | ≈0.125 |
 
-**Registration and availability predicate.** Both catalogue publishers are unconditionally available; the catalogue is assembled from static engine constants, not state, so no prerequisite domain is needed.
+Break-even is `cost ÷ (100000 × 0.18 × efficacy)` because every species' `min(0.18, damagePerAnimalDay × exposureDays)` saturates at `MAX_WILDLIFE_DAMAGE_SHARE = 0.18`.
 
-**Handler.** `buildObservation` assembles `wildlife` from `Object.values(WILDLIFE_CONTROLS)` and `Object.values(WILDLIFE_PROFILES)`, including `economicThresholdForSpecies(profile.id)` for each species (observe.ts:641–651). The status handler maps `Object.entries(WILDLIFE_CONTROLS)` through `wildlifeTreatmentDecision` (registry/wildlife.ts:231–249).
+## Published species table (source-verified)
 
-**Engine mutation.** None — pure reads over `WILDLIFE_CONTROLS` / `WILDLIFE_PROFILES`.
+| Species | Host crops | Peak day | Spread | Vulnerable window | Damage/animal-day |
+|---|---|---|---|---|---|
+| deer | corn, corn_early, soybean, alfalfa, winter_wheat | 210 | 150 | 0–365 | 0.045 |
+| goose | corn, corn_early, soybean, winter_wheat | 120 | 90 | 0–150 | 0.030 |
+| crow | corn, corn_early, soybean, sunflower | 200 | 100 | 40–260 | 0.025 |
+| vole | alfalfa, corn, soybean, potato, sugar_beet | 30 | 120 | 0–365 | 0.050 |
+| rabbit | alfalfa, soybean, winter_wheat, pumpkin, potato, sugar_beet | 60 | 110 | 0–90 | 0.035 |
 
-**Scheduler / Night caller.** None.
+## Trace
 
-**Persisted state and invariants.** None; constants are code, not state. `MAX_WILDLIFE_CONTROLS_PER_FIELD` and `MAX_WILDLIFE_DAMAGE_SHARE` are also published (observe.ts:652–653) and enforced in `invariants-extra.ts:566–595`.
+1. `WILDLIFE_CONTROLS` is the single authority for ids, targets, cost, efficacy, persistence and habituation; `wildlifeControlCatalogue()` maps it to agent-facing rows and is published by `buildObservation` and by a successful install.
+2. `WILDLIFE_PROFILES` is the single authority for host crops and run-day windows; `economicThresholdForSpecies` prices each species against its cheapest targeting control.
+3. `wildlifeTreatmentDecision` computes `maxLossPct` only over the supplied control's `targetIds`, so a bird net cannot claim payback from a vole-only reading; `treat` requires both the pressure threshold and a positive net benefit.
+4. Gap (VP-62-3): `installWildlifeControl` passes the constant `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE` (100,000¢) instead of a crop-derived value, so the enforced threshold is the same for a $1,000/acre crop as for a crop worth several times that.
+5. Gap (VP-62-2): with a stale sighting the status handler feeds `wildlifePressure` (hidden) into `wildlifeTreatmentDecision`, so recommendations expose hidden truth rather than showing "scout again first".
 
-**Observation / alert.** The catalogue carries `enablingTool: 'install_wildlife_control'`, validated at build time by `validateRegisteredToolReference` (observe.ts:4612–4617), so a text-only agent can move from discovery to action.
+## Findings linked
 
-**Ledger / NAV settlement.** None for discovery.
+- VP-62-2 (Medium): recommendations derived from hidden pressure.
+- VP-62-3 (Medium): flat provisional crop value in the payback gate.
 
-**Exact source symbol summary.** `src/farmbench/engine/wildlife.ts#WILDLIFE_CONTROLS`, `#WILDLIFE_PROFILES`, `#wildlifeControlCatalogue`, `#wildlifeTreatmentDecision`, `#economicThresholdForSpecies`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/tools/registry/wildlife.ts#get_wildlife_status`.
+## Status
 
-## Gate assessment
-
-- **Exposed / Reachable / Executed / Effective:** pass. All four control families and five species, their crop coverage, cost, efficacy and targets are discoverable from one read, sourced from the same authority the installer uses.
-- **Observable and recoverable:** pass for discovery; enabling tool is published.
-- **Settled and durable / Repeatable and economical:** not applicable to read-only discovery.
+- Evidence class: `source-verified`; no runtime probe.
+- Outcome: discovery works; two defects weaken the payback decision.

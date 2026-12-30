@@ -1,47 +1,63 @@
-# Stage 6 — NAV haircut
+# 06 — NAV haircut
 
-Question: does structure damage actually lower asset value and NAV, or is it cosmetic?
+## Scope
 
-Status vs previous audit: the core answer is **working**; per-structure visibility is still
-partial.
+Does structure damage actually lower asset value and NAV, or is it cosmetic?
 
-## What works
+## What the docs promise
 
-- **source-verified** `applyStructureWeatherDamage` lowers condition and resale together
-  through `applyStructureConditionWrite`
-  (`src/farmbench/engine/infrastructure-assets.ts:1338-1365`;
-  `src/farmbench/engine/machinery.ts:540-552`) and returns `writeDownCents`.
-- **source-verified** scoring prices the full-condition basis and applies exactly that
-  condition write-down (`src/farmbench/engine/scoring.ts:426-458`), so net structures NAV
-  equals the recorded resale. The `structures` bucket is collected once
-  (`scoring.ts:784-796`) and carried into both bases.
-- **source-verified** forced liquidation applies `structures: 0.5`
-  (`scoring.ts:1047-1057`), and `get_nav_breakdown` now shows holding and forced components
-  side by side (`src/farmbench/tools/registry/observability.ts:1437-1521`).
-- **source-verified** a damaged structure is visible as degraded/blocked in the asset watch at
-  or below `STRUCTURE_FAILED_CONDITION_PCT = 20`
-  (`src/farmbench/engine/observe-views.ts:2570-2587`;
-  `src/farmbench/engine/infrastructure-service.ts:27`).
-- **source-verified** the `structure_condition` environmental lens proves a NAV delta between
-  condition 100 and 10 (`src/farmbench/runner/lifecycle-drivers-environmental.ts:44-66,128-146`).
+`lat.md/enterprise-economics.md` and `lat.md/events-markets.md` describe NAV as
+the single score, with a holding mark and a forced-liquidation mark, and say the
+energy structure is recorded so "NAV and forced-liquidation haircuts apply".
 
-## Gaps
+## Source evidence (`source-verified`)
 
-- **source-verified** The energy structure is a plain `StructureState`, not an
-  `InfrastructureAssetState`, so `failedAssetStamp` and infrastructure service derates never
-  apply to it; at condition 0 it is only derated in settlement and NAV. The asset watch does
-  mark it blocked (condition <= 20), so this is an inconsistency between two status paths
-  rather than an invisible failure.
-- **source-verified** `get_nav_breakdown` reports the structures bucket but no per-structure
-  line (condition-scaled resale, forced haircut, net), so an agent cannot see which panel or
-  building drives the change without `get_structure_status`.
-- **F5 [Medium]** The `structure_condition` lens is not part of the committed 120-lens
-  artifact; the only committed panel lens is the synthetic power patch
-  (`docs/reference/scripted-year-baseline.json:746`).
+- `src/farmbench/engine/machinery.ts#applyStructureConditionWrite` (line 527)
+  recomputes `resaleValueCents = round(basis * condition / 100)` and stamps
+  `fullResaleValueCents`; `assetFullConditionValueCents` (line 479) derives the
+  basis from `fullResaleValueCents`/`fullConditionValueCents`, else
+  `resaleValueCents * 100 / condition`.
+- `applyStructureWeatherDamage` (infrastructure-assets.ts:1495) calls
+  `applyStructureConditionWrite` and accumulates `writeDownCents` =
+  `oldResale − newResale`, then records a `STRUCTURE_STORM_DAMAGE` notice.
+- `src/farmbench/engine/scoring.ts#structureWriteDownCents` (line 467) computes
+  `resale − full`; `environmentalQualityBreakdown` sums it into
+  `structureConditionCents` and `totalCents`; `computeNav` adds it to the NAV
+  breakdown (so the haircut is inside the scored idea, not a display field).
+- `applyInfrastructureServiceDerates` (infrastructure-service.ts) feeds damaged
+  condition into `infrastructureServiceFactor` / `fieldInfrastructureServiceFactor`.
 
-## Fix
+## Runtime probe (`runtime-probed`)
 
-- Publish a `structureNavBreakdown` (per structure: full basis, condition write-down,
-  holding value, forced haircut, net) in `get_nav_breakdown`'s structures section.
-- Either register energy structures as infrastructure assets or give them the same failed
-  stamp used by `failedAssetStamp`.
+Seed `1`, solar conversion on `F-001` (state with injected cash), then one
+high-severity hail day (`day 200`, swath 0.706):
+
+- `STRUCTURE_STORM_DAMAGE` write-down: **12,370,952 cents** across 6 base
+  structures + `ENERGY-0-1`;
+- `navFor(state, 'holding')` before `4,131,080` → after `−8,233,252`
+  (delta `−12,364,332`; the small remainder is the other NAV buckets);
+- `ENERGY-0-1` resale `21,600,000 → 12,960,000`, `condition 100 → 60`.
+
+Seed `2` passive event year (no agronomy): opening NAV `22,137,700` → closing
+`10,283,200`, all six starting structures at condition 0.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`.
+- Outcome: **Works — the haircut is real, not cosmetic.**
+
+## Gaps and fixes
+
+1. **Starting structures lack `fullResaleValueCents`.** The first damage stamp
+   derives the basis from `resale * 100 / condition`; that is correct only if the
+   opening resale was condition-scaled (it is in `buildStartingState`). Stamp the
+   basis at scenario construction so the NAV write-down is exact from the first
+   event and does not depend on rounding.
+2. **No `lastStormDamageEventId` on structures.** `applyFloodAssetExposure`
+   guards against replay with `lastFloodDamageEventId`; the storm path has no
+   equivalent, so a re-run of a tick that re-triggers the same event id can apply
+   the damage again. Add the same once-per-event guard.
+3. **The observation's `infrastructure.structures` does not publish
+   `capacityFactor`/energy linkage**, so the NAV story for panels is visible only
+   via `get_structure_status`. Add the derived field.
+

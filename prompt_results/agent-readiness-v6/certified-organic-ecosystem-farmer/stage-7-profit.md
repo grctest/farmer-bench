@@ -1,47 +1,78 @@
-# Stage 7 - Profit, invariants and repeatability
+# Stage 7 — Profit reconciliation
 
-**Verdict: Not verifiable at runtime (source-only); economically not viable on available evidence.**
-No dispatcher probe was authorised, so this stage reconciles published constants and committed artifacts rather than a live run. The technical loop can reach a completed 365-day terminal state (the reference artifact records `outcome: completed`), but the certified-organic/ecosystem persona does not turn a profit on the evidence available, and a second credit cycle on the same field-year is impossible inside one year.
+## Scope and fixture
 
-## Persona plan reconciled (fixed seed `1`, realism_v1, standard opening, 365 days)
+Reconcile a fixed-seed 365-day year through certification fees, record labor, registry fees, program costs, premiums, credits, payments, clawbacks and sale revenue to cash, receivables, inventory and NAV; repeat a second filing/credit cycle and verify invariants and terminal state without assuming long-transition premiums or FSA income.
 
-All figures in cents. `source-verified` = read from current source in this audit; `committed-artifact` = checked-in reference JSON.
+Fixture: seed `certified-organic-audit`; ruleset `standard`; opening `standard` (40 ac `F-001`; baseAcres corn 20 / soybean 16 / winter_wheat 4; APH 180/55/65; cash 10,000,000c; operating line 5,000,000c); horizon 365 days, year index 0.
 
-| Line | Amount | Basis | Evidence class |
+**No fixed-seed dispatcher run was executed in this pass** (no explicit operator authorization). The reconciliation below is a **source-verified accounting model**, not an observed run; every open risk is called out. No long-transition organic premium and no guaranteed FSA income is assumed.
+
+## Stage verdict
+
+**Partially functional (source-only).** The in-season accounting loop has a credible positive contribution (transitional-organic premium, a local-CSA/channel premium, one ecosystem program per field-year, FSA only if eligible) and settles once through the ledger/NAV seams. But the first-night audit hazard, the record double-counting, the ecosystem stacking bugs and the 35% suspension risk mean the attainable margin is fragile and not yet proven by a replay.
+
+## Accounting mechanics (source-verified)
+
+| Flow | Direction / settlement | Source |
+|---|---|---|
+| Certification application fee | `marketing` debit, `cash` credit at `apply_certification`; `fee_cents_per_acre × acres` | `certifications.ts#createCertificationApplication`, `tools/registry/certification.ts#apply_certification` |
+| Certification record | No fee in `log_certification_record`; underlying field work is priced by its own work order. `verify_field` can price a missing-record rework at 1,500c/h × 2h, capped at 5,000c | `operations-log.ts#missingRecordCostCents`, `scheduler-verification.ts#priceMissingRecord` |
+| Certification fraud | 50,000c fine per caught claim (`INSPECTION_FINE_CENTS.certification_fraud`), cash up to balance, remainder to `accounts_payable`; suspension 365 days | `certifications.ts#settleCertificationFraudFines`, `#suspendCertification` |
+| Certification reinstatement | Same per-acre fee again, debited `marketing`/cash; only while suspended | `tools/registry/compliance.ts#reinstate_certification` |
+| Sale premium | Applied once to the engine price before `sellSpotLot`; 9% transitional / 12% local_csa / 18% organic (unreachable in year 0), capped cumulatively at 200 units per enrolled acre per year | `certifications.ts#resolveCertificationSale`, `#certificationPremiumPct` |
+| Ecosystem registry fee | `professional_fees` debit, `cash` credit at enrollment; charged whether or not the enrollment later verifies | `tools/registry/advanced-systems.ts#enroll_ecosystem_market`, `programs.ts#enroll_ecosystem_market_season` |
+| Ecosystem credit payment | `cash` debit, `other_income` credit at explicit `settle_ecosystem_credits` or at Night expiry, guarded by a once-key | `ecosystem-markets.ts#ecosystemSettlementCents`/`#ecosystemSettlementOnceKey` |
+| Ecosystem permanence clawback | `fines` debit, `cash` credit up to balance, remainder `accounts_payable`; 2× paid on a permanence breach, or `reversalPct` of paid | `tools/registry/programs.ts#cancel_ecosystem_enrollment` |
+| Ecosystem NAV | `ecosystemCredits`/`ecosystemCreditsNavCents` bucket = verified and unsettled credit value; holding ×1, forced ×0.5; removed when settled | `ecosystem-markets.ts#ecosystemCreditsNavCents`/`#ecosystemNavCents`, `scoring.ts` |
+| FSA ARC/PLC | Day-215 Night post: `cash` debit, `gov_payments` credit, once per crop-year; net of 5.7% sequestration; withheld when eligibility/spot-check/docs fail | `programs.ts#postFsaArcPlc` |
+| Cost-share/disaster grant | Receivable debit + gov_payments credit at approval; Night `grantReceiptsNight` moves `receivables`→`cash` once on the scheduled day | `programs.ts#allocateExtendedPrograms` (advisory), `programs.ts#evaluateExtendedProgram`, `finance/transfers-night.ts#grantReceiptsNight` |
+| CRP rental | Annual Night payment (calibrated Oct day), under the annual cap; breach -> 25,000c fine and/or lease clawback + unenrollment | `finance/transfers-night.ts#crpRentalNight` |
+
+## Opening-fixture arithmetic (source-derived)
+
+All figures are cents unless noted; yields are from catalog APH, quoted at the opening catalog base price, and are illustrative of a full-yield sale. They are not a measured run.
+
+### Costs
+
+| Item | Calculation | Amount |
+|---|---|---|
+| `organic_transitional` fee | 1,500c/ac × 40 ac | 60,000 |
+| `local_csa` fee | 800c/ac × 40 ac | 32,000 |
+| Ecosystem registry fee (water quality) | 250c/ac × 40 ac | 10,000 |
+| Ecosystem registry fee (carbon) | 350c/ac × 40 ac | 14,000 |
+| Ecosystem registry fee (biodiversity) | 400c/ac × 40 ac | 16,000 |
+| Record labour | 0 explicit fee; a missing-log rework is 3,000c (2 findings) up to 5,000c | 0–5,000 |
+| Audit fraud false positive | 50,000c fine + 60,000c reinstatement if the agent continues | up to 110,000 |
+
+### In-season revenue potential on `F-001`
+
+| Lever | Gross | Net after its fee | Notes |
 |---|---|---|---|
-| Opening cash | 10,000,000 | `scenario.ts:82` | source-verified |
-| Opening operating line | 5,000,000 | `scenario.ts:83` | source-verified |
-| Opening NAV (holding) | 35,110,638 | `docs/reference/scripted-year-baseline.json` | committed-artifact |
-| Reference terminal NAV, seeds 1/2/3 | 12,064,668 / 7,602,436 / 18,512,657 | same artifact | committed-artifact |
-| Reference profit, seeds 1/2/3 | -23,045,970 / -27,508,202 / -16,597,981 | same artifact (all `profitable: false`, `harvestedCropLots: 0`) | committed-artifact |
-| Transitional organic fee (40 ac) | -60,000 | 1,500 c/ac x 40 (`certifications.json`, `createCertificationApplication`) | source-verified |
-| Organic (3-year) fee if enrolled | -120,000 | 3,000 c/ac x 40; zero in-run premium | source-verified |
-| Transitional premium, one 8,000-bu sale | +0.045% applied | `9% x min(1, 40/8000)` (`certifications.ts:330`) | source-verified |
-| Transitional premium, chunked 40-bu sales | full 9% per sale, uncapped | `9% x min(1, 40/40)`; no cumulative cap | source-verified |
-| Ecosystem registry fee, water quality 40 ac | -10,000 | 250 c/ac (`programs.json`; `ecosystemRegistryFeeCents`) | source-verified |
-| Ecosystem credits, water quality 40 ac x 1 yr | +432,000 | 12 units/ac x 40 x 900 c/unit (`ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR`, `ecosystemCreditPaymentCents`) | source-verified |
-| Ecosystem credits, carbon 40 ac x 1 yr | +25,200 | 0.35 x 40 x 1,800 | source-verified |
-| Ecosystem credits, biodiversity 40 ac x 1 yr | +88,000 | 1 x 40 x 2,200 | source-verified |
-| CRP capital (35 ac parcel + 2% closing) | -6,426,000 | 180,000 c/ac + `parcelClosingCostsCents` | source-verified |
-| CRP annual rental (35 ac) | +936,250 | `crpAnnualPaymentCents` at the calibrated band midpoint (26,750 c/ac), day 200/275 | source-verified |
-| FSA PLC corn, per acre of base | +0 if spot >= 442; `180 x (442 - spot) x 0.85` otherwise | `plcPaymentCents` with APH 180 and 85% base factor | source-verified |
-| Committed certification scenario profit | +8,148 | identical to uncertified scenarios; no premium evidence | committed-artifact |
-| Committed ecosystem scenario profit | +202,544 | includes digester build and biogas revenue; ecosystem record was seeded verified | committed-artifact |
+| `organic_transitional` premium | 9% × (7,200 bu × 460c) = 298,080 | 238,080 | Requires 2 corroborated records filed before the sale; 200 bu/ac cap = 8,000 bu, not binding |
+| `local_csa` + food_hub channel | 8% channel + 12% certification on the engine-derived price | approx 20.96% over base, minus 54,000c direct labour for 7,200 bu and daily capacity of 2,500 bu/day | Food-hub requires active `local_csa`; 3 days to move 7,200 bu at capacity |
+| Ecosystem water-quality | 480 credits × 900c = 432,000 | 422,000 | One program per field-year; needs current-year soil test + completed `fertilize` work order |
+| Ecosystem carbon | 14 credits × 1,800c = 25,200 | 11,200 | Needs completed `plant` (cover crop) |
+| Ecosystem biodiversity | 40 credits × 2,200c = 88,000 | 72,000 | Remote-sensing imagery adds no penalty; otherwise 5% advisory (`measurementAdvisory`) |
+| FSA PLC (winter wheat) | 4 ac × 65 bu/ac × (635−600)c × 0.85 = 7,735 | 7,294 net | Only if 4 base acres, filed acreage within 5% of planted, docs closed; corn/soy have no PLC payment at current base prices |
+| FSA ARC | depends on recorded benchmark and spot × APH | potentially 0 | Requires a valid ARC benchmark via `record_arc_benchmark`; no guaranteed income assumed |
 
-## Reconciliation
+**Read-out**: with `organic_transitional` plus one ecosystem program and a direct/local-CSA sale, the persona can add roughly $2,500–$7,000 per 40 acres of compliance income before audit risk (source-derived; the water-quality program is the single largest lever). The `organic` 18% premium is **excluded** from year-0 arithmetic because 3 years (1095 days) > 365 days. FSA PLC is a small, conditional add-on, not a core assumption.
 
-- **Cash / receivables / inventory / NAV.** Certification and registry fees post to `marketing` / `professional_fees` against `cash`; FSA and CRP pay directly to cash; grant approvals debit `receivables` and later cash; ecosystem settlement debits cash and credits `other_income`; verified unsettled credits sit in a NAV bucket with a 0.5 forced haircut. Each path is balanced by `postLedgerEntry` and once-keyed (source-verified).
-- **Net excursion.** The reachable positive program/credit flows in one year are roughly: one field-year ecosystem record (25,200 - 432,000), possible FSA payment (0 to a few hundred thousand), CRP rental (936,250 after a 6,426,000 capital outlay that is largely NAV-neutral as land), against a -16.6M to -27.5M baseline drawdown from the committed artifact. Even at the top of the range they cannot close the gap.
-- **Certification premium.** At realistic volumes the single-sale premium is ~0.045% (about 2,250c on a 5,000,000c sale); the only way to make it material is chunked sales, which is an exploit of the per-call proration rather than a designed income.
-- **Long-transition premium and FSA income are not assumed.** Organic's 18% cannot be earned in-run; ARC/PLC pays only if the market price falls below the reference.
+## Repeatability and second-cycle state
 
-## Repeatability and durability
+- Year-scoped keys re-arm: `cert_premium_units:<app>:<year>` resets per crop year; `fsa_paid:<year>:<crop>`, `acreage_report:<year>:...`, `crp_paid:<year>`, and `settlement:grant:<id>:<year>` are per year.
+- Ecosystem: a settled record stays settled (`settledYearIndex/Day` + ledger once-key); a verified unsettled record carries into NAV; a record whose term ends expires at Night. The multi-year stacking guard does not protect year 1 (COEF-03), and certification never expires (COEF-08), so the second cycle is only partially re-armed.
+- Terminal state: `scoreFarmRun`/`computeDetailedNav` include the ecosystem bucket (`computeNav` with the holding/forced haircuts); certification fees are expensed (`marketing`) and carry no NAV asset; unsold lots/standing crops keep their NAV treatment; receivables from grants are carried and settled. Bankruptcy is gated by `bankruptcyReason` (`scoring.ts`) on negative NAV/cash/loan defaults.
+- Invariants that bound this loop: `assertCertifications` (bounded records, unique ids), `assertOperationsLogState` (≤120 entries, unique ids), `assertEcosystemMarkets` (bounded records, unique ids, sequence, date ranges), `assertVerificationState` (bounded outcomes).
 
-- **Second credit cycle:** not possible on the same field-year inside one year. `verifyEcosystemCreditsForYear` refuses a second verification in the same year (`lastVerificationYearIndex === yearIndex`) and every settlement path is guarded by the `ecosystem:<field>:<year>` ledger once-key. The season contract's term ends in year 1 (outside the 365-day horizon), so auto-expiry settlement is unreachable in one year (source-verified).
-- **Second certification filing year:** `certificationRecordsComplete` requires records for every year from `startedAt.yearIndex` to the current year; a second year's records cannot be filed for a future year (`log_certification_record` corroboration requires completed work dated in that year), so a second premium cycle also needs a second crop year.
-- **Invariants:** `assertCertifications`, `assertEcosystemMarkets`, `assertOperationsLogState`, `assertVerificationState` and the programs-state checks run from the invariant hub on Night close and snapshot reads; settlement markers are typed year/day fields (source-verified).
-- **Terminal state:** the committed reference run reaches `completed` with a sealed manifest, so the harness itself terminates cleanly; that is generic-run evidence, not persona evidence.
+## Findings that materially change this reconciliation
 
-## What would change the verdict
+- COEF-01 (High): the certificate fee can be followed by a first-night suspension that costs another 50,000c + 60,000c and blocks the premium for the season.
+- COEF-02 (High): the two required `organic_transitional` records can be satisfied with one completed field operation, overstating the record gate in a run (but not creating extra cash).
+- COEF-03 (Medium): a multi-year ecosystem contract does not block a new field-year enrollment in year 1.
+- COEF-04 (Medium): a forged territory exceeds the field creates an unverifiable paid enrollment.
+- COEF-05 (Medium): a mistyped verification burns the registry fee for the year.
+- COEF-08 (Medium): no certification expiry/ renewal cycle.
+- COEF-07 (Medium): onboarding levers are not surfaced, so a lever-following agent will not start this loop.
 
-A fixed-seed dispatcher run of the persona (enroll transitional organic, file two corroborated records, sell in chunks, verify/settle one ecosystem record, file an FSA election and acreage report before day 30/137) would settle the runtime question. It was explicitly not authorised for this audit. Source arithmetic already shows the best reachable compliance income is small relative to the reference drawdown and that the premium proration is wrong, so the economic verdict is unlikely to flip without those findings being fixed first.

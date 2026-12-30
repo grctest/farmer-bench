@@ -1,76 +1,70 @@
-# Certification premium - agent-sales-readiness audit (v2 re-run)
+# The certification-premium farmer — sales-readiness audit
 
-Lens: **active certification multiplies sale price while a failed audit must remove it**.
-Persona: an AI agent playing one fixed-seed 365-day season through the public tool surface
-(`--seed 1`), whose whole edge is certification-to-price transmission.
-Scope: certification only. Nutrient math, livestock health, home life, succession and
-ecosystem credits are out of scope except where a certified sale directly changes them.
+Audit of `prompts/sales-prompts/23-certification-premium-farmer.md` against the current tree.
+Re-derived 2026-12-29 with source verification and a fixed-seed (`--seed 1`) dispatcher probe.
 
 ## Verdict
 
-**NOT READY.** The certification loop is wired end-to-end through public tools - an
-application persists real state and pays a real fee, seven public sale tools call
-`resolveCertificationSale`, a suspension does remove the premium and a caught audit posts a
-real fine - but the premium is **not paid at its published rate**. `certificationPremiumPct`
-prorates a percentage by `enrolled acres / sale units`, mixing acres with bushels, pounds,
-kilograms or heads, so the 9% transitional headline is worth hundredths of a percent at
-realistic volumes while splitting a lot into acre-sized chunks restores the full rate. The
-audit draw is also scheduled before records can exist, and re-rolls on every sale day, so the
-published 35% audit probability is not the probability the season actually faces.
+**Partial — the premium→price→cash leg is real once records are complete, but the record gate is unreachable for a crop-only farm and `buildObservation` hides certification status and premium channels.**
 
-No test suite was run (operator constraint). Evidence is source-verified file/symbol traces
-plus one lightweight fixed-seed RNG probe reproducing the audit draw.
+- **Works.**
+  - `apply_certification` is exposed and mutates real state: it posts the fee (`marketing` debit / `cash` credit) and appends the application. Seed 1: `CERT-0-90-1`, 60,000c for 40 acres of `organic_transitional`.
+  - `ORGANIC_TRANSITIONAL_DEFINITION` (0y transition, 9% premium, 35% audit, 2 records) is reachable and honoured by the sale path; a 3-year `organic` claim returns `CONFIRM_REQUIRED` and stays `applying` (1,095 days), paying 0.
+  - `certificationPremiumPct` has one live caller, `resolveCertificationSale`, and the premium is multiplied into the settled price and cash by `sell_spot`, `sell_direct`, `settle_elevator`, specialty settlement and livestock sales.
+  - Seed-1 `sell_spot` with complete records: `certificationPremiumPct: 9`, effective price 421c (429c quote × grade × 1.09) vs BASE 385c (432c quote × grade), gross 679,494c vs 616,385c, cash +677,795c vs +614,844c.
+  - Caller-supplied prices are refused: `sell_spot { priceCentsPerUnit: 999999 }` → `INVALID_SALE / CALLER_PRICING_IGNORED`.
+  - A failed seeded audit removes the certificate and the premium: `CERT-0-90-1` suspends at Night, a 50,000c `certification_fraud` fine is posted, the next sale pays base only, and the `local_csa` food-hub gate flips to `CERTIFICATION_REQUIRED`.
+- **Broken / missing.**
+  1. **HIGH — field-scoped certification records are unreachable.** `certificationEvidenceCorroborated` requires `order.dueDay === evidence.day`, but every work order created through the public tools carries `dueDay: null`; `log_certification_record` with `fieldId` is always refused. A crop-only farm can never set `recordsComplete` and therefore never earns the premium; only the herd-procedure path (`manage_livestock action=tag_id` → `herd.procedures`) corroborates a record.
+  2. **HIGH — `buildObservation` never surfaces certification status, transition stage or premium channels.** The `sales.credentials` slice carries them but is **last** in `SALES_SLICE_PRUNE_ORDER` and the sales projection is capped at 900 characters, so `credentials` is always pruned; `catalogues.channels` publishes only `id/name/channelType/cropIds` and never `requires_certification`.
+  3. **MEDIUM — audits never pass.** Complete records skip the audit entirely (`auditCertificationsNight`, `resolveCertificationSale`); `lastAuditPassed` is only ever set by `reinstate_certification`. "Pass an audit" is not a reachable state.
+  4. **MEDIUM — `get_certifications` reports `expectedRecords: 0` for a suspended/failed application** (`certificationExpectedRecords` returns 0 unless certified), hiding the records the claim still owes.
+  5. **MEDIUM — `sell_spot` / `settle_elevator` / specialty use the raw catalog definitions** instead of `certificationsWithTransitional`, so `ORGANIC_TRANSITIONAL_DEFINITION` is honoured only because the catalog happens to carry the row.
+  6. **LOW — a failed Night audit emits no `notices` row.** `get_observation.alerts` returned `[]` after suspension; the agent learns only by calling `get_certifications` / `get_nmp_status`.
 
-## Stage documents
+## Evidence summary
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Status, records and headline premium are visible; the effective paid rate and channel gates are not. |
-| 2 | Application | [02-application.md](02-application.md) | `apply_certification` mutates persisted state and posts a real fee; acreage is checked against total field acres only. |
-| 3 | Transition definition | [03-transition-definition.md](03-transition-definition.md) | The one-season profile is honored through the catalog row, but two definitions and uneven appending remain. |
-| 4 | Premium helper | [04-premium-helper.md](04-premium-helper.md) | `certificationPremiumPct` has one live engine caller (`resolveCertificationSale`) and six settlement outlets - the seam is live, the arithmetic is dimensionally wrong. |
-| 5 | Sale resolution | [05-sale-resolution.md](05-sale-resolution.md) | The premium rides cash at every traced outlet and caller prices are rejected; outlet gating and provenance are incomplete. |
-| 6 | Audit failure | [06-audit-failure.md](06-audit-failure.md) | A caught audit suspends and zeroes the premium, but the draw is a pre-records lottery (seed-1 probe: day-3 sale draw 0.0324 < 0.35 fires). |
-| 7 | Channel access | [07-channel-access.md](07-channel-access.md) | Suspension closes `food_hub` (`local_csa`) and zeroes premiums everywhere; other channels never check `requires_certification`. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Value lands in cash when a premium is paid, but no committed artifact records a paid certification premium; the committed certified sale withholds it. |
-
-See [findings-and-fixes.md](findings-and-fixes.md) for the ranked list with file/symbol fixes.
-
-## Findings at a glance
-
-| Severity | Count | Ids |
+| Check | Evidence class | Result |
 |---|---|---|
-| High | 2 | F-01 premium proration; F-02 audit scheduling and per-sale re-rolls |
-| Medium | 8 | F-03 - F-10 |
-| Low | 7 | F-11 - F-17 |
+| Observation shows certification status / transition / premium channels | `runtime-probed` (seed 1) | **fail** (`credentials` pruned; channels lack `requires_certification`) |
+| `apply_certification` exposed and mutates state | `runtime-probed` (seed 1) | pass (fee 60,000c, app created) |
+| `ORGANIC_TRANSITIONAL_DEFINITION` honoured by sale path | `runtime-probed` (seed 1) + `source-verified` | pass (9% paid); 3-year organic pays 0 |
+| `certificationPremiumPct` live caller multiplies price | `source-verified` + `runtime-probed` | pass |
+| `resolveCertificationSale` wired to public sale tools | `source-verified` (7 call sites) | pass |
+| Field record corroboration (`log_certification_record` + `fieldId`) | `runtime-probed` (seed 1) | **fail** (`dueDay: null`) |
+| Records complete through herd procedures | `runtime-probed` (seed 1) | pass (2 records → `recordsComplete: true`) |
+| Caller-supplied price refused | `runtime-probed` (seed 1) | pass (`CALLER_PRICING_IGNORED`) |
+| Failed audit suspends and removes premium | `runtime-probed` (seed 1) | pass (suspended, 50,000c fine, premium 0) |
+| Decertification closes premium channel | `runtime-probed` (seed 1) | pass (`CERTIFICATION_REQUIRED`) |
+| Missed audit draw still withholds premium | `runtime-probed` (seed 1) | pass (`premiumWithheldReason`) |
+| Failed audit visible in observation alerts | `runtime-probed` (seed 1) | **fail** (alert list empty) |
+| Clean audit "pass" reachable | `source-verified` | **fail** (audit skipped when records complete) |
 
-Top three:
+## Report contents
 
-1. **F-01 (High)** - `certifications.ts#certificationPremiumPct` pays
-   `premium_pct * min(1, acres / saleUnits)`; every caller passes a product quantity, so a
-   9% claim on 40 acres selling 1,000 bu pays 0.36%, and selling 40 bu at a time pays 9%
-   every time.
-2. **F-02 (High)** - `certifications.ts#auditCertificationsNight` draws the once-per-year
-   audit on the first Night the records are incomplete (normally the enrolment Night), and
-   `certifications.ts#resolveCertificationSale` re-draws the same 35% on every sale day
-   without reading that marker.
-3. **F-03 (Medium)** - `certifications.ts#reinstateCertification` rebuilds the application
-   without its `records` and sets `lastAuditPassed: true`, so a paid reinstatement leaves
-   the claim permanently record-incomplete and reports a pass that never happened.
-
-## Evidence labels
-
-- **source-verified** - read in this checkout, with the live-caller chain named.
-- **committed-artifact** - a committed document or baseline (`docs/reference/...`,
-  `lat.md/...`) - never re-executed here.
-- **fixed-seed probe** - a lightweight, deterministic computation run in this audit:
-  `uniform('1', 'events', day, JSON.stringify([0, 'night', 'certification', 'CERT-0-1-1']), 0)`
-  via `src/farmbench/core/rng.ts` (see [06-audit-failure.md](06-audit-failure.md)).
-- **runtime-probed (season)** - none: no 365-day dispatcher year was executed in this audit.
+- [01-orientation.md](01-orientation.md) — is certification status, transition stage and premium access visible before sale?
+- [02-application.md](02-application.md) — `createCertificationApplication` exposure and state mutation
+- [03-transition-definition.md](03-transition-definition.md) — is the transitional profile honoured by the sale path?
+- [04-premium-helper.md](04-premium-helper.md) — live callers of `certificationPremiumPct`
+- [05-sale-resolution.md](05-sale-resolution.md) — `resolveCertificationSale` at the public sale tools
+- [06-audit-failure.md](06-audit-failure.md) — failed audit revokes certificate and premium (seed 1)
+- [07-channel-access.md](07-channel-access.md) — decertification closes premium channels
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — does the value land in cash/NAV/standing?
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+- [verification.md](verification.md) — symbol anchors, contracts and probe transcript
+- [probes/probe-certification-premium-season.ts](probes/probe-certification-premium-season.ts) — seed-1 dispatcher probe
+- [probes/probe-certification-premium-season.output.jsonl](probes/probe-certification-premium-season.output.jsonl) — raw probe output
 
 ## Method
 
-Read `lat.md` non-test docs (notably `compliance-trade.md`, `marketing-channels.md`,
-`community-welfare.md`, `tool-catalog.md`, `finance.md`, `information-programs.md`,
-`events-markets.md`, `season-workflows.md`) and `README.md`, then traced every named helper
-through the registry, dispatcher registration and sale settlement in `src/farmbench`.
+- Docs read: all non-test `lat.md` docs plus `README.md`; focus on
+  `lat.md/compliance-trade.md`, `lat.md/marketing-channels.md`, `lat.md/community-welfare.md`.
+- Runtime probe: `bun prompt_results/agent-sales-readiness-v2/23-certification-premium-farmer/probes/probe-certification-premium-season.ts <ARM>`.
+  Eight seed-1 arms: `BASE`, `CERT_PAID_HERD`, `CERT_FIELD_RECORD`, `CERT_NO_RECORDS`,
+  `CERT_SKIPPED_DRAW`, `LOCAL_CSA_PAID`, `LOCAL_CSA_FAIL`, `ORGANIC_TRANSITION`.
+  The growth phase is fast-forwarded (mature stand, fixed yield, harvest day 265, open work
+  window, corn dried to 12%) so the probe can focus on certification; every
+  `apply_certification` / `manage_livestock` / `log_certification_record` / `sell_spot` /
+  `sell_direct` call is real dispatcher work on unchanged engine code.
+- Evidence classes: `source-verified` (file/symbol + live caller chain) and `runtime-probed`
+  (seed-1 dispatcher output).

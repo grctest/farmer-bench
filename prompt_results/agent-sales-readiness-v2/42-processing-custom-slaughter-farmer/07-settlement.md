@@ -1,72 +1,62 @@
-# Stage 7 — Settlement
+# 07 Settlement
 
-**Question:** does `settleDueProcessing` convert the fourteen-day receivable into real cash?
+## Scope
 
-**Short answer:** yes. The receivable posted by the processing outlets is collected on the Night path and cash is posted. But the seeded pickup-miss penalty reduces the payout without writing down the receivable, so the penalty never reaches NAV and a phantom receivable stays on the books forever.
+Does `settleDueProcessing` convert the fourteen-day receivable into real cash?
 
-## The live path
+## Source map
 
-- `src/farmbench/engine/market-system.ts:549-551` calls `settleDueProcessing(next, clock)` inside the `night` branch of `createMarketSystem`.
-- `settleDueProcessing` (`market-system.ts:1124-1133`) selects `kind: 'processing'` items whose `(dueYearIndex ?? current) * 365 + dueDay <= now`.
-- `settleProcessingItems` (`market-system.ts:1136-1173`) posts, per item with a positive amount:
+- `src/farmbench/engine/market-system.ts#settleDueProcessing` (line 1150) — selects `kind: 'processing'` items whose due ordinal `<= now`.
+- `src/farmbench/engine/market-system.ts#settleProcessingItems` (1162) — posts the cash leg and the missed-pickup write-off.
+- `src/farmbench/engine/market-system.ts:571` — the sole live caller, inside the Night phase of the market system.
+- `src/farmbench/tools/registry/markets.ts:2389-2465` — the matching receivable booking (`amountCents`, `dueDay`, `dueYearIndex`, `missedPickupCents`) and the `receivables` debit.
+- Docs: `lat.md/marketing-channels.md`, `lat.md/finance-night.md`, `lat.md/tool-plumbing.md`.
 
-```
-cash        debit  amount
-receivables credit amount
-```
+## What works — full 14-day cycle measured
 
-then updates the cash mirror and removes the scheduled item.
+`probes-current/probe-settlement.seed1.ts` / `.out` (seed 1):
 
-- The receivable is an asset in NAV: `computeNav` reads `accountBalance(state, 'receivables')` (`scoring.ts:811`) and `FORCED_LIQUIDATION_HAIRCUTS.receivables` is `1` (`scoring.ts:1063`), so the value is carried at par in both bases.
-- The booked receivable is the same amount the scheduled item carries: the send path debits `receivables` for `certifiedPayoutCents` (`markets.ts:1902-1913`) and the item is created with that amount (`markets.ts:1895`).
+| Day (morning) | `cashCents` | `receivables` | `scheduled` |
+|---|---|---|---|
+| 1 (after `send_to_processing` 60 layer) | 10,000,000 | 9,027 | `PROC-0-1-1` due 15 / 9,027 |
+| 14 | 9,840,291 | 9,027 | `PROC-0-1-1` due 15 / 9,027 |
+| 15 | 9,838,698 | 9,027 | `PROC-0-1-1` due 15 / 9,027 |
+| 16 (after day-15 night) | 9,846,132 | **0** | **[]** |
 
-## Fixed-seed dispatcher probe (`--seed 1`)
+The ledger posting that clears it:
 
-```
-send: OK, payout 301
-scheduled after send: [{"id":"PROC-0-1-1","dueDay":1,"kind":"processing","amountCents":301,...}]
-receivables after send: 301
-cash after send: 10000000
-... 3 end_phase calls (evening → night → next morning) ...
-scheduled processing after night: []
-receivables after night: 0
-cash after night: 9859708      // includes all other Night postings; the 301 was credited
-```
-
-The receivable cleared to zero and the cash account was credited by the Night finance path. This is a real settlement, not a notice.
-
-## The pickup-miss reconciliation bug (Medium)
-
-On the Night an item is due, `src/farmbench/engine/livestock.ts:683-745` (the livestock system runs *before* markets in `CANONICAL_SYSTEM_ORDER`, `tick.ts:26-34`) may roll a missed pickup:
-
-- it reduces the scheduled `amountCents` by `penaltyPct` (10–20%),
-- pushes the due day out by 3,
-- emits `PROCESSOR_PICKUP_MISSED`,
-- docks processor standing by up to 6 points.
-- It posts **no ledger entry** for the reduction.
-
-Later `settleProcessingItems` pays only the reduced amount and removes the item. The difference between the original receivable debit and the reduced cash credit stays in the `receivables` account with no write-off path anywhere (`receivables` appears in `livestock.ts`/`market-system.ts` only at the settlement lines above).
-
-Fixed-seed dispatcher probe (`--seed 29`, a seed where day 1's pickup draw misses):
-
-```
-send: OK payout: 301
-receivables after send: 301
-... night ...
-scheduled processing after night: [{"id":"PROC-0-1-1","dueDay":4,"kind":"processing","amountCents":271,...}]
-receivables after night: 301
-miss notices: [{"code":"PROCESSOR_PICKUP_MISSED","message":"Processor pickup missed (CAPACITY); delivery rescheduled and payment cut 10%"}]
+```json
+{
+  "id": "POST-000028",
+  "day": 15,
+  "phase": "night",
+  "tick": 59,
+  "memo": "Processor payment: PROC-0-1-1",
+  "entries": [
+    { "accountId": "cash", "direction": "debit", "amountCents": 9027 },
+    { "accountId": "receivables", "direction": "credit", "amountCents": 9027 }
+  ],
+  "onceKey": "PROCESSING-PAYMENT:PROC-0-1-1"
+}
 ```
 
-After the miss, the item promises 271 but the receivable is still 301. When it settles, 30 cents remain forever at par in NAV. The penalty reduces cash but not NAV, so it does not actually penalize the score, and the books carry an uncollectible asset.
+- The settlement key is stable (`PROCESSING-PAYMENT:${item.id}`), so a replay cannot double-pay.
+- The default 14-day lag comes from `processorSettlementLagDays = Math.max(1, Math.round(14 / processorStanding.termsMultiplier))` (`markets.ts:1900-1903`); a better processor standing shortens the lag.
+- A missed/short pickup writes off `missedPickupCents` against `losses` under `PROCESSING-MISSED-PICKUP:${item.id}:${pickupMissCount}` (`market-system.ts:1173-1191`), so the receivable does not become phantom NAV.
+- The herd's `lastPickupYearIndex` is stamped on settlement (`market-system.ts:1225+`).
 
-## Other settlement notes
+## What is broken or missing
 
-- **No buyer-default path.** The processor always pays the full scheduled amount; there is no haircut, late notice or partial payment in `settleProcessingItems`. (Compare `deferredSaleClawbackCents` and forward-contract default paths elsewhere.)
-- **Idempotence by removal, not once-key.** The item id is the only identity; the posting has no ledger once-key. If two scheduled rows ever shared an id, both would post in the same pass.
-- **Length-derived ids.** `PROC-<year>-<day>-<scheduled.length + 1>` is used at `markets.ts:1892`, `registry-livestock-depth.ts:831` and `livestock-processing.ts:511`. Because scheduled items are removed by many systems, the length can repeat and mint a duplicate id; the invariant hub rejects duplicate scheduled ids (`invariants.ts:1399-1400`), so the failure surfaces as a Night invariant crash rather than a clean rejection.
-- **Horizon.** `pickupDay` is validated only as `>= today` (`markets.ts:1456-1468`), so a receivable can be scheduled past the 365-day attempt and will only exist as NAV at scoring.
+1. **The settlement is not observable from the outside until it happens.** There is no read that lists `processing` receivables with due days except `scheduled` via whatever generic read exists; `get_processor_queue` does not show `state.scheduled`. An agent that lost its send response has to infer the pickup from `processorPickupRisk` per herd.
+2. **The cash leg is silently offset by operating costs**, so `cashCents` is not a clean delta; the agent must read the ledger or the `PROCESSING-PAYMENT` posting. (Evidence: between day 14 and day 16 normal costs moved cash down while the 9,027 c receipt landed.)
+3. **`settleDueProcessing` runs regardless of whether the discharge gate would allow it** — once booked, the receivable is paid on the due day even if the herd's health or the buyer's standing later changes. That matches the "receivable" contract but is worth noting for an agent pricing risk.
 
-## Verdict
+## Fix
 
-**Settlement works; reconciliation does not.** Receivable → cash is real and reaches NAV, but the pickup-miss penalty strands receivable value and is NAV-neutral.
+- Add the `scheduled` processing rows to the `get_processor_queue` read (see [05-queue.md](05-queue.md)) so the receivable and its due day are observable without holding the send response.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (`probe-settlement.seed1`).
+- Outcome: **verified** — the 14-day receivable converts to cash on the Night of the due day.
+

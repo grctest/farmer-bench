@@ -1,29 +1,68 @@
 # Stage 5 — Capital and NAV
 
-**Evidence metadata:** seed `'farmbench'` · rulesetId `'realism_v1'` · opening scenario `buildStartingState` / `farm-year-1y` · horizon 365 days (1,460 ticks) · **evidence class: source-verified** (static only; runtime not re-probed).
+Verdict: **Fully functional (source-verified; runtime not re-probed)**
 
-**Stage verdict: Partially functional (RPA-03 price/gate bypass and RPA-02 fail-open; the NAV accounting itself is sound).** Automation purchases post capital once and carry condition-scaled residuals; sensors carry catalogue-lifetime residuals; `get_nav_breakdown` publishes both bases with a single reconciliation and forced-liquidation haircuts (automation 0.6, sensors 0.5) with no double count. The defect is not the accounting but the existence of a 28× cheaper generator install route that grants the same power seam.
+Automation and sensor capital post balanced ledger entries, carry condition- or
+lifecycle-based residual NAV exactly once, and take the published forced-liquidation
+haircuts without double counting.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Registration & availability | Handler → engine mutation | Observation / alert | Ledger/NAV | Evidence class |
-|---|---|---|---|---|---|---|
-| Automation capital posts once | `buy_automation`, `sell_automation`, `service_automation`, phase `'M/A/E'` | `operations.ts` orders 76/76.5/77 | `buyAutomationAsset` posts `equipment`/`cash`; `sellAutomationAsset` posts `cash`/`equipment` at `capital × condition/100` and clears generator power; `serviceAutomationAsset` posts pro-rated `equipment`/`cash` and restores condition | asset rows with `wornOut`, `serviceDue`, `enablingTool` | One balanced posting per action; integer cents | source-verified |
-| Sensor residual | `buy_sensor`, phase `'M/A/E'` | `info-economy.ts` order 275 (L275+) | Purchase stores a sensor with install date and cost; `sensorCapitalCents` prices active sensors within catalogue lifetime | `get_nav_breakdown` sensor bucket | Capital posting at purchase; NAV residual only while active/unexpired | source-verified |
-| NAV holding/forced, no double count | `get_nav_breakdown`, phase `'*'`, read-only | `observability.ts` order 6.6 (L1447–1514) | Read-only; `computeDetailedNav`, `forcedLiquidationBreakdown`, `reconcileNavBreakdown` | `basisLabels`, `holding`, `forced`, reconciliations, paged lines | `FORCED_LIQUIDATION_HAIRCUTS.automation = 0.6`, `.sensors = 0.5`; `powerContinuityCents` optional and neutral without the bucket | source-verified |
-| Registered infrastructure generator priced | `register_infrastructure_asset kind=generator` | `infrastructure.ts` order 59.91 | Posts `structures`/`cash` at `infrastructureRegistrationCostCents('generator') = 100,000c`, registers the asset, then `installGenerator(20,100)` | asset row in `get_infrastructure_status` | NAV via `infrastructureAssetNavValueCents` at registration cost × condition | source-verified — **RPA-03** |
-| Invariants | internal | `assertStateInvariants` | `assertUniqueIds` for work orders/land/structures; `assertPowerAvailabilityParity`; `assertInfrastructureState` validates kind/due/condition | n/a | Rejects unique-id or availability-factor drift | source-verified |
+| Element | Detail | Source symbol | Evidence |
+|---|---|---|---|
+| `buy_automation` postings | Debit `equipment` `capitalCents`, credit `cash`; `finance.cashCents` recomputed via `accountBalanceCents`; unique `AUTO-ASSET-<sequence>`; scale + cash gates; one unit per kind | `automation-assets.ts#buyAutomationAsset` line 152 | source-verified |
+| `service_automation` postings | `cost = annualMaintenanceCents * (100 - condition)/100`; `NO_REPAIR_NEEDED` at 100; cash gate; debit `equipment`, credit `cash`; condition → 100 | `automation-assets.ts#serviceAutomationAsset` line 549 | source-verified |
+| `sell_automation` postings | `proceeds = round(capitalCents * condition/100)`; debit `cash`, credit `equipment`; asset removed; no caller price | `automation-assets.ts#sellAutomationAsset` line 602 | source-verified |
+| Automation residual | `automationCapitalCents` sums `round(profile.capitalCents * condition/100)` over assets; holding bucket at par, forced `0.6` | `scoring.ts#automationCapitalCents` line 376; `FORCED_LIQUIDATION_HAIRCUTS.automation` line 1177 | source-verified |
+| Sensor purchase | `buy_sensor` (info-economy.ts line 275): catalog `costCents * quantity`; single active unit per sensor/scope; field required for field sensors; owner hours; `payCash` to `equipment`; persisted in `state.sensors` | `info-economy.ts` invoke | source-verified |
+| Sensor residual | `sensorCapitalCents` counts active sensors until `installedAt + lifetimeDays` (catalog authority); holding at catalog cost, forced `0.5` | `scoring.ts#sensorCapitalCents` line 389; `FORCED_LIQUIDATION_HAIRCUTS.sensors` line 1178 | source-verified |
+| `get_nav_breakdown` | Read-only; returns holding and forced breakdown, basis labels, reconciliation, per-zone/per-lot lines (25/page) | `observability.ts` line 1591 → `computeDetailedNav`/`forcedLiquidationBreakdown` | source-verified |
+| No double count | The ledger `equipment` account is not a NAV bucket; NAV adds `cash + automationAssets + sensors + …` and subtracts `debt`/`obligations`. Purchase is cash −X and automation/sensor +X (holding net 0); physical asset is priced once in its own bucket. | `scoring.ts#collectRawSums` line 846; `#assembleNav` line 992 | source-verified |
+| No pure loss | Holding buy → residual equals price; sell returns the exact residual (`proceeds = condition-scaled capital`); service capitalises only the restored condition. Forced basis applies only the published haircut (automation 0.6, sensors 0.5). | `automation-assets.ts`; `scoring.ts` | source-verified |
+| Invariants | `assertLeverageState` bounds asset condition/count; `assertNavBreakdownReconciles` checks the parts sum; `SCORING_POLICY_HASH` versions the policy | `state/invariants-extra.ts` line 393; `scoring.ts` lines 1541/1567 | source-verified |
 
-## Complete trace
+## Full trace (buy → hold → service → sell)
 
-1. `automationCapitalCents` (`scoring.ts:349–359`, internal) sums `profile.capitalCents × clamp(conditionPct)/100` for installed assets; a worn or sold asset loses residual value. `sellAutomationAsset` (`automation-assets.ts:552–606`) removes the asset, credits cash/debits equipment, and clears generator `generatorKw`/`generatorFuelL`/`autoTransfer` so a sold generator cannot keep supplying free backup (resolved item).
-2. `sensorCapitalCents` (`scoring.ts:362–380`) uses `SENSOR_CATALOG` lifetime from the persisted install date; an expired device contributes zero even if its `active` flag was never cleared by the sensing mirror.
-3. `assembleNav` applies one rounded haircut per bucket (`scoring.ts:880–905`); `FORCED_LIQUIDATION_HAIRCUTS` (L1054–1080) sets automation 0.6, sensors 0.5, with par buckets at 1. `environmentalQualityBreakdown` adds signed `powerContinuityCents = -automationCapitalCents × (1 - availability)` only when the opt-in `availabilityFactor` is below 1 (`scoring.ts:680–687`), so the default path is neutral and a written-down asset is not counted twice.
-4. `get_nav_breakdown` returns `basis:'holding'`, `totalCents`, named components, `memoOnly`, `reconciliation`, `holding`, `forced`, and paged zones/lots/heads (`observability.ts:1482–1514`). Paging is capped at 25 with a specific `BATCH_TOO_LARGE` code.
-5. **RPA-03:** `infrastructureRegistrationCostCents` (`infrastructure-service.ts:69–78`) returns a flat 100,000c for `generator`, while `AUTOMATION_ASSET_PROFILES.generator_auto_transfer.capitalCents` is 2,800,000c. Both call `installGenerator`, both set `autoTransfer:true`; the profile seeds 200 L, the constant seeds 100 L. With RPA-02's fail-open there is no asset-presence check, so the cheap path is fully productive. This bypasses the capital gate the design doc advertises for capital automation (`lat.md/scheduler.md#Capital automation`) and makes the price materially misleading.
-6. Next-tick durability: `assertStateInvariants` (`state/invariants.ts:127–236`) and `assertInfrastructureState` (`infrastructure-assets.ts:3021+`) validate the seams; annual maintenance is stamped once per asset-year (`automation-assets.ts:435–493`), and the power-availability bucket's producer/consumer parity is asserted in `state/invariants-extra.ts:446–463`.
+1. **Exposed** — `buy_automation`, `sell_automation`, `service_automation`,
+   `buy_sensor`, `get_nav_breakdown` are all registered and provider-visible;
+   `sell_automation`/`service_automation` accept `assetId`, `buy_sensor` accepts
+   `sensorId`/`field_id`/`quantity`, `get_nav_breakdown` is `observe` phase `*`.
+2. **Reachable** — cash gates are explicit (refusal names
+   `borrow_operating_line`); scale gates name `get_automation_status`;
+   `get_nav_breakdown` has no prerequisite.
+3. **Executed** — `buyAutomationAsset` and `sellAutomationAsset` post balanced
+   entries and recompute cash; `serviceAutomationAsset` restores condition;
+   `buy_sensor` charges cash and owner installation hours.
+4. **Effective** — `computeDetailedNav` → `collectRawSums` reads
+   `automationAssets.assets` and `state.sensors`; `assembleNav` applies
+   `FORCED_LIQUIDATION_HAIRCUTS` per bucket; `scoreFarmRun` always emits both bases.
+5. **Observable** — `get_nav_breakdown` returns `holding`, `forced`, `components`,
+   `reconciliation`; `get_automation_status` reports condition, `wornOut`,
+   `serviceDue`.
+6. **Settled and durable** — persisted `extendedSystems.automationAssets.assets`,
+   `state.sensors` and ledgers survive the tick; NAV buckets are recomputed from
+   state on each read.
+7. **Repeatable** — service can run from any condition > 0; sell removes the asset
+   so the residual cannot be resold; a second buy is a fresh asset id (subject to
+   the duplicate-kind gate).
 
-## Findings at this stage
+## Gate assessment
 
-- **RPA-03 [High]** — a $1,000 infrastructure generator grants the same 20 kW auto-transfer backup as the $28,000 automation asset, with divergent seeded fuel.
-- **RPA-02 [Medium]** — the fail-open asset check that makes the cheap path usable without a transfer-switch asset.
+| Gate | Result | Notes |
+|---|---|---|
+| Exposed | Pass | All five tools registered; correct phases/domains |
+| Reachable | Pass | Explicit cash gates and enabling tools |
+| Executed | Pass | Real mutations and balanced ledger postings |
+| Effective | Pass | Condition-based residual and lifecycle-based sensor residual |
+| Observable / recoverable | Pass | Reconciled breakdown; service/condition status |
+| Settled and durable | Pass | Ledger, NAV and persists survive the tick |
+| Repeatable and economical | Pass for mechanics; economics see 07-profit |
+
+## Notes
+
+- `automationCapitalCents`, `sensorCapitalCents` and `assembleNav` are module-private
+  in `scoring.ts` (F-08): they are real live helpers consumed by `computeNav` /
+  `computeDetailedNav` but are not exported, so they cannot be imported directly by
+  a test.
+- Forced-liquidation haircut for sensors (0.5) is harsher than automation (0.6),
+  consistent with the published table.

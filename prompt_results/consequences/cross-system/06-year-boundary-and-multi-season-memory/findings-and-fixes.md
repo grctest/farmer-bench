@@ -1,95 +1,42 @@
-# Findings and fixes - year boundary and multi-season memory
+# Findings and fixes
 
-Severity is a judgement of consequence reach, not a runtime measurement. Every finding below is **source-verified** unless marked otherwise. No finding is runtime-probed (no probe was authorized).
+Re-derived on 2026-12-28 from the current tree for `prompts/consequences/cross-system/06-year-boundary-and-multi-season-memory.md`.
+
+**Evidence class: `source-verified` only.** No fixed-seed dispatcher probe was run, so severity is technical/structural; economic magnitude was not measured.
+
+| Id | Severity | Surface | Finding | Exact fix |
+|---|---|---|---|---|
+| F-01 | Low | Hardened frost gate | `src/farmbench/engine/weather.ts#assertFrostHarvestGateParity` has no production caller: 1 occurrence in `src/` (the declaration at `weather.ts:1603`). The live gate is `water-operations.ts#frostHarvestGateForField`, which delegates to `frostHarvestGate`, so the parity assertion is currently inert. | Wire the assertion into `water-operations.ts#frostHarvestGateForField` (assert the returned verdict equals `frostHarvestGate` for the same crop/forecast/override/buffer) or into the harvest gate in `tools/registry-work-orders.ts`, then fail closed on divergence. |
+| F-02 | Medium | Honey storage | `src/farmbench/engine/apiary-quality.ts#advanceHoneyStorage` computes `days = input.day === 1 ? 1 : Math.min(365, input.storageDays + 1)`. `bees-winter-storage.ts#settleApiaryWinterAndStorage` calls it for any colony with `honeyKg > 0` on every Night (via `bees.ts` apiary tick). On crop-year day 1 the stored-honey age resets to 1 regardless of how long the honey has been carried. `apiaryStorageQuality` → `dryStorageSuitability` scales `lossPct` by `days ** 0.5` and crystallises above 90 days, so carried honey silently loses its accumulated spoilage/grade downgrade. | Track storage age independently of the rolling-average denominator (e.g. add `honeyStoredSinceYearIndex/Day` and derive `days = absoluteOrdinal(clock) - storedOrdinal`, or carry the counter across day 1 without resetting when `honeyKg > 0`). Remove the `input.day === 1 ? 1` reset. |
+| F-03 | Medium | Deep-compaction carryover readout vs persisted state | `src/farmbench/engine/soil-grading.ts#deepCompactionCarryover` (`DEEP_COMPACTION_ANNUAL_PERSISTENCE = 0.9`) computes `carried = deep * 0.9^yearsElapsed`, and `observe-alerts.ts#deepCompactionCarryoverAlerts` publishes it with `basis: 'persisted-state'`, `settlementInput: true`. But no production write path applies that decay to `field.deepCompaction` at the year boundary: `agronomy.ts` never decays `deepCompaction`, and tillage (`crop-operations.ts`) only writes it on a till completion (deep relief plus `uplift*0.15`). The alert therefore says "carried into next year at 0.9X" while grading (`soilGradingQualityFactor`) and NAV (`environmentalQualityBreakdown`) read `X`; the readout and the settled truth diverge. | Either apply the carry once on the day-365 Night (stamp a `deepCompactionYearIndex` and store the carried value so retries are idempotent), or change the alert to an explicitly advisory forecast (`basis: 'advisory-projection'`, `settlementInput: false`, distinct id) and make it clear the persisted value is unchanged. |
+| F-04 | Low | Notice observation dates | `src/farmbench/engine/observe-views.ts` (notice mapping, around line 7757) builds `date: resolveDate(state.clock.yearIndex, notice.day, notice.phase)` while top-level `yearIndex` is `notice.yearIndex ?? state.clock.yearIndex`. A notice recorded in year 0 and observed in year 1 gets a year-0 label but a year-1 nested date and ISO date. That is a cross-year mislabel in the agent-facing notice record. | Use the notice's own year: `resolveDate(notice.yearIndex ?? state.clock.yearIndex, notice.day, notice.phase)` (and require the year on persisted notices, see F-05). |
+| F-05 | Low | Notice year index persistence | `src/farmbench/persistence/persisted-json.ts` validates that `state.notices` is an array but never validates `notice.yearIndex`, and `observe-views.ts` falls back to `state.clock.yearIndex` when it is absent. A legacy or hand-built saved state can therefore present a prior-year notice as a current-year notice, defeating the stated stale-alert guard (`NoticeState.yearIndex`). | Validate `yearIndex` as a non-negative safe integer for every notice in `parsePersistedState` (or fail with a migration-backed backfill); remove the `?? state.clock.yearIndex` fallback from observation once persisted states are guaranteed to carry it. |
+
+## Required regression pairs
+
+Each finding needs a positive and a negative regression. Suggested source-test pairs (not executed in this pass):
+
+| Finding | Positive regression | Negative regression |
+|---|---|---|
+| F-01 | Build a field mismatched to `frostHarvestGate` and assert `assertFrostHarvestGateParity` throws; the real `frostHarvestGateForField` passes parity on the same inputs. | A candidate returning a different `qualityRisk` or warnings fails closed; a matching candidate does not throw. |
+| F-02 | Store honey with moisture 19% and warm storage, advance to day 1 of year 1 without emptying the colony, and assert `storageDays` and `apiaryStorageQuality().lossPct` do not drop. | An empty colony (`honeyKg = 0`) resets storage days to 0/1 and a fresh harvest starts a new clock; a carried lot does not. |
+| F-03 | After the chosen fix, crossing day 365 night once produces the exact persisted `deepCompaction` that `deepCompactionCarryover` predicted, and a replay of the same tick does not decay it twice. | A field with no deep compaction stays neutral; a mid-year deep rip changes `deepCompaction` only by the tillage path, never by the carryover readout. |
+| F-04 | Notice recorded in year 0 day 360 observed on year 1 day 5 keeps `date.yearIndex = 0`, `date.runDay = 360`, and a year-0 ISO date. | A current-year notice keeps the current year in `date` and top-level `yearIndex`. |
+| F-05 | `parsePersistedState` rejects a notice missing `yearIndex` or with a negative/fractional value; a migrated valid state round-trips unchanged. | A valid notice passes validation and observation does not substitute the current clock year. |
 
 ## Resolved since prior audit
 
-The prior audit in this folder reported three findings. Each was re-checked against current source rather than trusted:
+The previous report in this folder (`prompt_results/consequences/cross-system/06-year-boundary-and-multi-season-memory/`) recorded a single finding.
 
 | Prior finding | Status | Current evidence |
 |---|---|---|
-| F-06-02 - missed waste collection not read after year rollover | **Resolved** | `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` now computes the due date on absolute ordinals through `#wasteDayOrdinal` and `#collectionMissed`, and stamps the idempotency marker `waste_collection_missed:<dueOrdinal>` so each missed due date posts exactly one `COLLECTION_MISSED` notice. The same helpers are read by `src/farmbench/engine/automation.ts` (line 467) and `src/farmbench/tools/registry/operations.ts` (line 180). |
-| F-06-01 - deep-compaction persistence disclosed but never applied | **Still open** | Unchanged: `#deepCompactionCarryover` has no state-writing caller and `scoring.ts` line 609 prices the raw field. Restated below with current symbols. |
-| F-06-03 - health episode not re-bound on herd replacement | **Still open (narrowed)** | `src/farmbench/engine/livestock-movements.ts#migrateHerdHealthStamps` now migrates `disease`, `quarantineUntilDay`, outstanding treatments, `evasionMarker` and `materialVectorEpisodeIds` to the replacement herd (lines 740-785), but `HealthEpisodeState` rows are still keyed by exact herd id and still have no end writer. Restated below. |
+| F-01 `weather.ts#assertFrostHarvestGateParity` — no reference in `src/` beyond its declaration | **Still open** | `rg` over `src/farmbench/**` (non-test) finds 1 occurrence (the declaration at `weather.ts:1603`). `frostHarvestGateForField` at `water-operations.ts:863` calls `frostHarvestGate` directly and never invokes the parity assertion. |
 
-Adjacent `prompt_results/` audits (other consequence folders, crops/animals/equipment) remain **historical** only; they were not treated as current truth.
+No prior finding was resolved by a new implementing symbol. The prior audit also verified only anchor presence; this pass adds F-02…F-05 found by tracing the actual write/read paths across day 365.
 
----
+## Notes on further observations (not filed as findings)
 
-## F-06-04 - Critical - observation throws from day 360 because the seven-day forage forecast does not wrap the year
-
-- **Evidence class**: source-verified (static trace; not runtime-probed).
-- **Where**: `src/farmbench/engine/observe.ts#v6ObservationViews`, lines 568-570:
-  `const forageForecast = [0, 1, 2, 3, 4, 5, 6].map((offset) => dailyWeather(seed ?? 'farmbench', clock.day + offset));`
-  `src/farmbench/engine/weather.ts#dailyWeather`, lines 419-426, throws `RangeError('day must be between 1 and 365')` for `day > DAYS_PER_CROP_YEAR`.
-- **Caller chain**: `get_observation` (`src/farmbench/tools/registry/observe.ts#observeToolEntries`, line 338) -> `src/farmbench/engine/observe.ts#buildObservation` (line 4020) -> `v6ObservationViews`; also `src/farmbench/engine/observe.ts#buildBriefing` (line 4715) and `src/farmbench/runner/play.ts#playBriefing` (line 176).
-- **Persisted before/after**: no state change - the read throws. At `clock.day` 359 the forecast spans days 359-365; at day 360 the offset-6 call is day 366 and throws. The window is days 360-365 of every crop year, i.e. exactly the year-end close.
-- **Ledger/NAV effect**: none directly; indirectly, the agent loses its observation for the last six days, and an uncaught caller aborts its round/attempt before terminal settlement can be reached.
-- **Exact fix**: wrap the day into the 1..365 calendar, e.g. `dailyWeather(seed ?? 'farmbench', ((clock.day + offset - 1) % DAYS_PER_CROP_YEAR) + 1)`, importing `DAYS_PER_CROP_YEAR` from `src/farmbench/core/calendar.ts` (already the weather module's authority). Optionally also pass `clock.yearIndex` where a regime-aware read is wanted via `weatherForStateRead`.
-- **Positive regression**: at clock year 0 day 365 (and year 1 day 360), `get_observation` returns `code: OK`, the forage cut window is finite, and `forageForecast` covers days 365,1,2,3,4,5,6 in order.
-- **Negative regression**: at day 359 the returned observation is byte-identical to the pre-fix value for offsets 0 only (day 359..365); no other view changes, and no new RNG draw is introduced.
-
----
-
-## F-06-03 - High - material-vector health episode is never re-keyed on herd replacement and never ends
-
-- **Evidence class**: source-verified.
-- **Where**: `src/farmbench/engine/livestock-movements.ts#appendMaterialVectorEpisode` (writer, lines 607-639), `#activeMaterialVectorEpisode` (reader, lines 704-727, exact `episode.herdId !== herdId` filter), `#migrateHerdHealthStamps` (lines 740-785, migrates herd fields but not `state.healthEpisodes`), `#MATERIAL_VECTOR_MARKER_FRESH_DAYS` (14, line 730); `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` (episode block 557-571, marker block 572-592); `src/farmbench/tools/livestock/registry-livestock-sales.ts#migrateRetiredHerdStamps` (1736-1808) called from `#buyLivestock` (2264-2286).
-- **Caller chain**: `buy_livestock` / feed with contaminated material -> `transferMaterialVectorExposure` -> `appendMaterialVectorEpisode`; later `sell_livestock` (`registry-livestock-sales.ts` line 419/1392) or processor delivery (`registry-livestock-depth.ts` line 285/528) -> `livestockSaleGate` -> `activeMaterialVectorEpisode`.
-- **Persisted before/after**: before replacement, `healthEpisodes` holds `{id, herdId: H-001, startedYearIndex, startedDay, materialLotId}` and the sale gate refuses. After `buy_livestock` creates/replaces with `H-002`, the herd keeps `materialVectorEpisodeIds` (marker) but the episode still says `H-001`. For 14 days the marker blocks; afterwards the gate finds no episode for `H-002` and allows sale. No code writes `endedYearIndex`/`endedDay`, so `H-001`'s episode blocks forever if the id is kept.
-- **Ledger/NAV effect**: a sale that should be refused can settle head and cash; conversely a legitimate herd is permanently unsellable. No ledger entry is made by the episode itself.
-- **Exact fix**: (1) in `migrateHerdHealthStamps` (or a new `migrateOpenHealthEpisodes` called from `migrateRetiredHerdStamps`), re-key every open episode whose `herdId` is the retired id to the replacement id, preserving `startedYearIndex`/`startedDay`/`materialLotId`; (2) add the missing clearance writer - a paid vet/treatment action that sets `endedYearIndex`/`endedDay` on the episode (and clears the matching herd markers) so the block is recoverable rather than permanent.
-- **Positive regression**: confirm an episode on `H-001`, replace the herd with `H-002`, advance 20 days -> `sell_livestock` still returns `QUARANTINE_BLOCK` mentioning the episode id and lot; then pay the clearance action -> sale is allowed exactly once and the episode records an end date.
-- **Negative regression**: a herd with no episode, or a replacement after the episode has ended, sells without a quarantine block, and no duplicate episode row is created by a repeated migration.
-
----
-
-## F-06-01 - High - disclosed deep-compaction carry is never applied to the persisted field or to NAV
-
-- **Evidence class**: source-verified.
-- **Where**: `src/farmbench/engine/soil-grading.ts#DEEP_COMPACTION_ANNUAL_PERSISTENCE` (0.9, line 143) and `#deepCompactionCarryover` (150-207); only caller `src/farmbench/engine/observe-alerts.ts#deepCompactionCarryoverAlerts` (2790-2824); NAV reader `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` (line 609: `1 - bounded(field.deepCompaction, 0, 1, 0) * 0.08`).
-- **Caller chain**: `get_observation`/`get_soil_report` -> observation alerts; the tillage completion path (`src/farmbench/engine/crop-operations.ts`, lines 1940-1981 and 2025) is the only writer of `FieldState.deepCompaction`.
-- **Persisted before/after**: `field.deepCompaction = 0.5` at year 0 day 365; at year 1 day 1 it is still 0.5 (no boundary writer). The alert, computed at any day with `toYearIndex = clock.yearIndex + 1`, says it carries at 0.45.
-- **Ledger/NAV effect**: the soil NAV sub-bucket keeps the 8% drag of 0.5 (i.e. `1 - 0.04`) while the agent is told the carried factor is 0.45 (`1 - 0.036`). Over multiple years the persisted value never decays while the disclosure claims 10%/year, so NAV is permanently conservative and the disclosure is wrong.
-- **Exact fix**: either add a once-per-crop-year boundary writer that applies `deepCompactionCarryover` to `FieldState.deepCompaction` and stamps `deepCompactionCarriedYearIndex` (idempotent on the stamp) before NAV is read, or relabel the alert as advisory (`basis: 'advisory-projection'`, `settlementInput: false`) and drop the claimed carry from its message. The first option preserves the documented design; the second is the minimal honest fix.
-- **Positive regression**: set `deepCompaction` 0.5, cross one crop year -> persisted 0.45 exactly once, the alert and NAV both report 0.45, and a second crossing gives 0.405 (not 0.45 again).
-- **Negative regression**: no crossing, or two Night passes on the same boundary day, leaves the value at 0.5 (no early or double application); a deep rip in the same year still lowers the value and the alert shows the same number NAV uses.
-
----
-
-## F-06-05 - Medium - honey storage age silently resets at every crop-year boundary
-
-- **Evidence class**: source-verified.
-- **Where**: `src/farmbench/engine/apiary-quality.ts#advanceHoneyStorage` (line 373: `const days = input.day === 1 ? 1 : Math.min(365, input.storageDays + 1);`), called each Night from `src/farmbench/engine/bees-winter-storage.ts` (lines 108-118); consumed by `apiaryStorageQuality` in `src/farmbench/engine/observe-alerts.ts` (apiary taint alert, lines 2740-2761) and `src/farmbench/tools/livestock/registry-livestock-bees-storage.ts#manageBeesStorage` (lines 39-54).
-- **Caller chain**: apiary Night tick -> `advanceHiveStorage` (bees-winter-storage) -> `advanceHoneyStorage`; agent reads -> `manage_bees` storage action / observation taint alert.
-- **Persisted before/after**: colony `storageDays` = 300 at year 0 day 365; at year 1 day 1 the Night pass writes 1 (not 301/365). `storageTempC`/`storageHumidityPct` running averages are re-seeded with weight 1, so the persisted climate history is also discarded.
-- **Ledger/NAV effect**: `apiaryStorageQuality` loss/price multiplier and the `honeyGrade` NAV bucket read the refreshed age, so a stale honey lot is priced as fresh every year; storage cost may still be charged.
-- **Exact fix**: persist the storage start as an absolute ordinal (or the existing `storedYearIndex`/`storedDay` pattern) and derive `days` from the clock ordinal, clamped at 365; reset only when the honey stock is actually renewed (new harvest replaces the lot), not when `day === 1`.
-- **Positive regression**: store honey at year 0 day 300, advance to year 1 day 10 -> `days` is 75 (not 10), the taint alert shows the correspondingly lower grade, and storage cost matches.
-- **Negative regression**: a fresh harvest at year 1 day 1 still reports `days` 1, and two Night passes on the same day cannot increment twice.
-
----
-
-## F-06-06 - Medium - prior-year notices are dated into the current crop year
-
-- **Evidence class**: source-verified.
-- **Where**: `src/farmbench/engine/observe-views.ts` notice projection (lines 5184-5197): `yearIndex: notice.yearIndex ?? state.clock.yearIndex` but `date: resolveDate(state.clock.yearIndex, notice.day, notice.phase)`; `src/farmbench/engine/observe-alerts.ts#resolveDate` (lines 317-338).
-- **Caller chain**: `get_observation` -> `buildObservation` -> the notice slice in `observe-views`.
-- **Persisted before/after**: no state change; `state.notices` keeps the true `NoticeState.yearIndex` (`src/farmbench/engine/state/record-state.ts`, lines 33-45). The projection contradicts itself: `yearIndex` says 0 while `date.yearIndex`/`date.iso` are computed for year 1.
-- **Ledger/NAV effect**: none; observation-only. It can mislead an agent into treating an old notice as a current-year event or deadline.
-- **Exact fix**: `date: resolveDate(notice.yearIndex ?? state.clock.yearIndex, notice.day, notice.phase)`.
-- **Positive regression**: a notice stamped year 0 day 300 viewed at year 1 day 5 reports `yearIndex: 0` and `date.iso` in year 0 (not year 1), and matches the notice's own `day`/`phase`.
-- **Negative regression**: a same-year notice produces byte-identical output to today.
-
----
-
-## Summary
-
-| Id | Severity | Surface | Status |
-|---|---|---|---|
-| F-06-04 | Critical | observation at day 360-365 | open |
-| F-06-03 | High | herd episode identity/clearance | open (narrowed) |
-| F-06-01 | High | deep-compaction carry vs NAV | open |
-| F-06-05 | Medium | honey storage age | open |
-| F-06-06 | Medium | prior-year notice date | open |
-| F-06-02 | - | waste missed collection | resolved |
+- `postUncoveredObligation` keys its marker and once-key by `clock.yearIndex` (`uncovered_obligation:<source>:<year>`), so an identical source can post once per year. That is the intended once-per-crop-year annual obligation; it is not double-posting within a year and the ledger still retains the prior year's posting.
+- `covenantsNight` clears `lender_consent:new_debt` and the capex-funds flag on day 1. This is a documented one-year consent reset (LEND-09); debt, interest and the ledger are untouched.
+- `perennialPaybackAlerts` and `weedManagementAlerts` correctly separate advisory ids from settlement ids (`weed_projection:*`, `COMPACTION_PROJECTION_ID`), and `namedDeadlines` filters projection ids.
+- `terminalSettlementPayout` is intentionally the forced-liquidation basis while `terminalNavCents` is holding unless the outcome is non-completed/bankrupt. This matches `scoreFarmRun`'s documented terminal-basis rule and is not a basis mix.

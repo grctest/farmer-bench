@@ -1,31 +1,47 @@
-# Stage 6 — Wear, service and breakdown
+# Wear, service and breakdown
 
-**Stage verdict: Fully functional**
+## Scope
+
+Verify `applyMachineWear` adds `min(5, hours × wearFactor × 0.1 ×
+weatherWearMultiplier)` per milking cycle (cold wearFactor 4, mild 0.5), service
+is due at 100 engine-hours or 500 km through `machineHoursUntilService` and
+`runScheduledMaintenance` at the condition-gain quote, `breakdownHazard` is
+`min(.25, .01 + .15 × ((100-condition)/100) × min(1, hours/10))` capped at 0.6,
+and `machineWorkRateFactor` (1 ≥70, 0.8–0.9 at 40–69, 0 below 40) slows or stops
+real milking throughput.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| `applyMachineWear` adds `min(5, hours × wearFactor × 0.1 × weatherWearMultiplier)`; cold wearFactor 4 vs 0.5 mild | `engine/machinery.ts#applyMachineWear` (lines 265–295), `#weatherWearMultiplier`, `#COLD_WEAR_MULTIPLIER = 4`; `collectLivestock` lines 1835–1842 | source-verified | Pass |
-| Service due at 100 engine-hours or 500 km | `machinery.ts#machineHoursUntilService`, `#MACHINE_SERVICE_INTERVAL_HOURS = 100`, `#MACHINE_SERVICE_DISTANCE_KM = 500`, `#machineServiceOverdue`; `machinery-system.ts#runScheduledMaintenance` | source-verified | Pass |
-| Service quote = condition-gain repair quote floored at NAV uplift | `machinery.ts#machineMaintenanceCostCents`; `machinery-system.ts` lines 2719–2723 | source-verified | Pass |
-| `breakdownHazard = min(.25, .01 + .15 × ((100-c)/100) × min(1,hours/10))`, total capped 0.6 | `machinery.ts#breakdownHazard`, `#machineBreakdownProbability`; `collectLivestock` lines 1843–1858 | source-verified | Pass |
-| `machineWorkRateFactor` 1 at ≥70, 0.8–0.9 at 40–69, 0 below `GROUNDED_CONDITION = 40`, and it changes real Night milk yield | `machinery.ts#machineWorkRateFactor`, `#machineGrounded`; `livestock-tick-helpers.ts#productUnitsPerHead` line 560–562 | source-verified | Pass |
-| Odometer runs in every ruleset | `machinery-system.ts#applyMachineOdometer` (unconditional Night pass) | source-verified | Pass (resolved) |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | `applyMachineWear`, `weatherWearMultiplier`, `machineWorkRateFactor`, `machineGrounded`, `GROUNDED_CONDITION`, `machineHoursUntilService`, `breakdownHazard`, `machineBreakdownProbability`, `machineServiceOverdue` are exported from `engine/machinery.ts`. `schedule_maintenance` is a provider-visible tool. Evidence: source-verified. |
+| Reachable | Pass | Collect invokes `applyMachineWear` with `wearFactor = freezing ? COLD_WEAR_MULTIPLIER (4) : 0.5`; `breakdownHazard(wornParlor, milkingHours)` then `rollBreakdown`; `outOfService = true`, `readyTick = readyTickAfterDays(..., 2)`. `schedule_maintenance` is gated by `machineServiceOverdue` (100 h or 500 km). Evidence: source-verified. |
+| Executed | Pass | Night: `createMachinerySystem` runs `applyMachineOdometer` every tick, `runScheduledMaintenance` and `applyMachineLayUp`/`applyMachineColdExposure` at Night. Wear persists `condition`, `engineHours`, `resaleValueCents`, `mudWorkHours`. Evidence: source-verified. |
+| Effective | Partial | `machineWorkRateFactor` is applied to real yield at Night via `herd.milkingParlorMachineId` → `productUnitsPerHead` (condition 60 lowers yield ~13%; <40 → 0 and collect refuses `MACHINE_OUT_OF_SERVICE`). Breakdown from collect uses `breakdownHazard` only (no `machineBreakdownProbability` cold/neglect uplift) and `hours` is one round's session time, so overdue service does not raise a collect's odds. Evidence: source-verified. |
+| Observable & recoverable | Pass | `SERVICE_DUE` notice names `schedule_maintenance`; `MACHINE_GROUNDED` notice names `repair_machine`/`schedule_maintenance`; observation publishes condition, `grounded`, `readyTick`, `enablingTool`. Evidence: source-verified. |
+| Settled & durable | Pass | `runScheduledMaintenance` debits one `repairs`/`cash` entry at `machineMaintenanceCostCents` (condition-gain quote floored at the restored NAV), resets `lastServiceEngineHours` and `odometerKm`. Evidence: source-verified. |
+| Repeatable | Pass (source) | Repeats every Night; deterministic seeded `rollBreakdown` on the `machinery` stream. Evidence: source-verified. |
 
-## Complete trace
+## Trace
 
-- **Tool/action/schema.** Wear has no direct tool; it is a consequence of `manage_livestock action:collect` (parlor) and of activated work orders (other machines). `schedule_maintenance` books the 100 h/500 km service; `repair_machine` handles failures (stage 7).
-- **Registration/availability.** `get_machinery_status` exposes `hoursUntilService`, `dueInHours`, `odometerKm`, `dueInKm`, `grounded`, `maintenanceScheduled`, `condition`; `schedule_maintenance` names `manage_livestock action:collect` as the parlor enabling hint when not due (`machinery.ts` lines 1644–1661).
-- **Handler/mutation.** Parlor collect wear: `applyMachineWear(parlorMachine, { hours: milkingHours, wearFactor: freezing ? COLD_WEAR_MULTIPLIER : 0.5, weather: milkingWeather })`; `weatherWearMultiplier` reads `temperatureC`, `freezing`, `trafficOverride` (mud seam absent — MP-MUD-WEAR). `withRecomputedResale` stamps the same `fullConditionValueCents` basis with the new condition. Hazard: `breakdownHazard(wornParlor, milkingHours)`; `rollBreakdown(seed, day, phase, machineId, hazard, yearIndex)`; on a hit and not already out of service, `outOfService: true`, `readyTick + 2 days`. `linerHours += milkingHours`.
-- **Scheduler/Night.** `machinery-system.ts#createMachinerySystem` runs the fleet pass for work-order hours: wear, breakdown, fuel draw, fire ignition, structural breaks, grounded-order stop, `applyMachineOdometer`, `runScheduledMaintenance` (100 h/500 km; `SERVICE_DUE` notice; deferred when cash short). The parlor's wear/breakdown happens in the collect handler, not this pass; service and cold exposure do run here.
-- **Persisted state/invariants.** `MachineState.condition`, `engineHours`, `lastServiceEngineHours`, `odometerKm`, `resaleValueCents`, `fullConditionValueCents`, `outOfService`, `readyTick`, `linerHours`, `mudWorkHours`, `weatherWearDeltaPct`; invariants via dispatcher.
-- **Observation/alert.** `SERVICE_DUE`, `MACHINE_COLD_EXPOSURE`, `MACHINE_LAID_UP` notices; `get_machinery_status` publishes all clocks and `grounded`; `Observation.parlourCrew` publishes qualified crew/cadence.
-- **Ledger/NAV.** Routine service posts `repairs` debit / `cash` credit at `machineMaintenanceCostCents`; breakdown repair posts via stage 7. Wear changes NAV through `withRecomputedResale` without cash.
-- **Repeat/economical.** Repeated milking cycles accumulate bounded wear; a grounded/serviced parlor stops yield (condition 60 yields ~13% less than 90). No runtime probe; no profitability claim.
+Collect: `applyMachineWear` → `breakdownHazard` → `rollBreakdown` → if broke,
+`outOfService` + `readyTick` (2 days) → observation + next collect refuses.
 
-## Resolved since prior audit
+Night: `createMachinerySystem` → `machineServiceOverdue` → `SERVICE_DUE` notice
+→ `runScheduledMaintenance` → `machineMaintenanceCostCents` → `repairMachine(…,
+100-condition, 0)` → ledger debit → `lastServiceEngineHours`/`odometerKm`
+reset; `machineWorkRateFactor` feeds `productUnitsPerHead`.
 
-- F-EQ-02 (odometer realism-only) and "odom-drift" are resolved: `applyMachineOdometer` is in the unconditional Night pass.
+## Verdict
 
-Back to [pack index](README.md).
+**Partially functional** (source-verified): the wear, service, grounding and
+work-rate seams are exact and live; breakdown odds in collect omit the
+cold/neglect uplift and the collect weather ignores the year.
+
+## Findings
+
+- **MP-F12 (Low)**: collect breakdown bypasses `machineBreakdownProbability`
+  (neglect/cold uplift) and uses year-independent weather.
+- **MP-F01/MP-F02**: cold-start and winter approach conditions are not enforced
+  before milking (see stages 3 and 8).
+

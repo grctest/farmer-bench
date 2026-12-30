@@ -1,41 +1,59 @@
-# Stage 1 — Identity, catalog and discovery (`winter_wheat`)
+# Stage 1 — Identity, catalog and discovery
 
-**Verdict: Fully functional** (Low finding WW-05). Evidence class: `source-verified`.
+## What the source does
+
+- **Catalog row**: `src/farmbench/catalog/data/crops/winter_wheat.json` — id
+  `winter_wheat`, name `Winter wheat`; GDD `{ base_c: 0, upper_c: 25,
+  to_maturity_c_days: 1650, basis: "season", vernalization_included: true }`;
+  planting Aug 25 – Oct 5 (optimal Sep 1 – 20); seed `1,350,000 seeds/ac`, final
+  stand fraction 0.85, FS25 reference 308 L/ha; harvest Jul 5 – 20 with
+  **`year_offset: 1`**; yield ceiling 80 bu/ac; spot reference 600¢/bu; flags
+  `stubble_crop`, `storage_sensitive`, `straw_yielding`; N reference 90 lb/ac.
+- **Loader**: `src/farmbench/catalog/crops.ts#loadCropCatalog` reads every
+  `data/crops/*.json`, enforces filename↔id, runs `parseCropCatalog`
+  (canonical GDD units, date windows, seed-population acceptance, storage-flag
+  mirror). `findCropDefinition` guards with `isCatalogCropId`.
+- **Id registration**: `src/farmbench/catalog/schemas.ts#CROP_IDS` includes
+  `'winter_wheat'` (line 48).
+- **Seed population**: `catalog/seed-populations.ts#seedPopulationForCrop` uses
+  the count-form rate 1,350,000 seeds/ac; acceptance band 800k–2.2M planted;
+  seed count 14,000 seeds/lb; pure `seedRateSeedsPerAcre` bridges lb/bu.
+- **Uniqueness**: `vernalization_included` is `true` in `winter_wheat.json` only
+  (every other crop file sets `false`); GDD 1,650 °C-days is its own value.
+- **Discovery**: `get_crop_guide` (`tools/registry/observability.ts`) publishes
+  gdd, planting/optimal windows, finalPlantingDay, harvestWindow,
+  `harvestWindowRunDays`, `yearOffset: 1`, `requiresMultiYear`, `harvestHorizon`,
+  flags, nitrogen reference, handling profile, varieties and base price.
+- **Straw byproduct**: `crop-completion-harvest.ts` mints
+  `L-<order>-STRAW` (`productId: 'straw-bedding'`, kg, valued at 12¢/kg) when
+  `crop.flags.includes('straw_yielding')`; `STRAW_HARVEST_RECOVERY_FRACTION`
+  removes the recovered portion from field residue so a later `bale_straw`
+  cannot double-recover. Sold through `sell_product` at catalog price
+  (`products/bedding.json`), with `STRAW_INCOME_POST_KEY` preventing double posting.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class |
+| Claim | Source symbol | Class |
 |---|---|---|
-| Catalog ID `winter_wheat`, display name `Winter wheat` | `catalog/data/crops/winter_wheat.json#id/#name` | source-verified |
-| Loaded via `loadCropCatalog` and resolvable by `findCropDefinition` | `catalog/crops.ts#loadCropCatalog:19`, `#findCropDefinition:236` | source-verified |
-| `CROP_IDS` includes `winter_wheat` (closed 17-id union) | `catalog/schemas.ts#CROP_IDS:44-48` | source-verified |
-| 1.35M seeds/ac, 0.85 final stand | `winter_wheat.json#planting.seed_rates[0]` = 1,350,000 `seeds/ac`; `#typical_final_stand_fraction` = 0.85; `catalog/seed-populations.ts#seedPopulationForCrop:229-264` | source-verified |
-| Flags `stubble_crop`, `storage_sensitive`, `straw_yielding` | `winter_wheat.json#flags:72`; `catalog/crops.ts#STORAGE_SENSITIVE_CROP_IDS:256-267`; `catalog/schemas.ts:279` | source-verified |
-| GDD base 0 / upper 25 / 1,650, `vernalization_included: true` (only crop) | `winter_wheat.json#gdd:4-10`; all 17 crop JSONs checked — only `winter_wheat` is `true` | source-verified |
-| 80 bu/ac ceiling unique to this value | `winter_wheat.json#yield_ceiling:59-62` | source-verified |
-| `year_offset: 1` harvest discoverable (Jul 5–20 → absolute 551–566) | `winter_wheat.json#harvest.year_offset:57`; `catalog/crops.ts#cropCalendarWindow:275-287` | source-verified |
-| Distinct sellable straw byproduct lot | `engine/crop-completion-harvest.ts:1629-1666` (`straw_yielding` → `strawLot` appended to inventory) | source-verified |
-| `get_crop_guide` / `get_field_status` expose window, stages, forecast, horizon | `tools/registry/observability.ts#getCropGuide:1887-1948`, `#getFieldStatus:1036-1091` (both phase `*`, observe domain) | source-verified |
-| 90 lb/ac N reference | `winter_wheat.json#nitrogen_reference_lb_ac:103` | source-verified |
-| All magnitudes provisional / low confidence | `winter_wheat.json#provenance:73-102` → WW-05 (Low) | source-verified |
-
-## Complete trace
-
-- **Public tool / action + schema:** `get_crop_guide` (observability tool group, order 7.5, phase `*`, read-only — admits `cropId`; no `dry_run` per `lat.md/tool-domains.md#Dry run`); `get_field_status` (order 1.5, phase `*`, read-only, admits field id/detail).
-- **Registration / availability:** `tools/registry/observability.ts#observabilityToolEntries`; assembled by `tools/registry.ts#TOOL_REGISTRY`, filtered by `#availableToolsForState` (phase `*` ⇒ always available), provider schema via `#exportToolSchemas`/`#fallbackInputSchema`.
-- **Handler:** `#getCropGuide` builds `harvestHorizon = {runDays, yearOffset, requiresMultiYear, enablingTool: 'season --days 730'}` and a wheat-specific `wheatNote` (Feekes 10.5.1); `#getFieldStatus` computes `vernalizing`, `harvestWindow` from `cropCalendarWindow(..., year_offset)` and `requiresMultiYear`.
-- **Engine mutation:** none — pure reads (catalog + state).
-- **Scheduler / Night caller:** none needed for discovery.
-- **Persisted state / invariants:** identity comes from the hashed catalog bundle (`catalog/loader.ts#loadCatalogBundle`, `#buildCatalogBundle` cross-reference validation, `#hashCatalogBundle`); `CROP_IDS` uniqueness enforced at catalog load.
-- **Observation / alert:** `harvestHorizonNotice` (`HARVEST_OUTSIDE_HORIZON`, `requiredAbsoluteDay: 566`, enabling tool `season --days 730`) in field status; `vernalizationIncluded` and `yieldCeiling` in guide.
-- **Ledger / NAV settlement:** none in this stage.
-- **Exact source symbol summary:** `catalog/crops.ts#loadCropCatalog/#findCropDefinition/#cropCalendarWindow`; `catalog/schemas.ts#CROP_IDS`; `catalog/seed-populations.ts#seedPopulationForCrop`; `engine/varieties.ts#varietiesForCrop:190`; `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS:667` (winter-wheat programmes discovered in guide at `observability.ts:1812`); `engine/markets.ts#marketCrop:770-774` maps `winter_wheat → wheat` for pricing.
+| Catalog loads with 1.65k GDD, vernalization, 1.35M seed, 80 bu ceiling, flags | `catalog/data/crops/winter_wheat.json`, `catalog/crops.ts#loadCropCatalog` | source-verified |
+| `CROP_IDS` contains `winter_wheat` | `catalog/schemas.ts#CROP_IDS` | source-verified |
+| Seed population resolves to 1.35M/ac, accepted | `catalog/seed-populations.ts#seedPopulationForCrop` | source-verified |
+| Only crop with `vernalization_included: true` | all `catalog/data/crops/*.json` | source-verified |
+| `year_offset: 1` discoverable in guide/status | `tools/registry/observability.ts` (`harvestWindowRunDays`, `yearOffset`, `harvestHorizon`) | source-verified |
+| Straw is a distinct sellable lot | `crop-completion-harvest.ts` (`recoveredStrawKg`, `strawLot`), `products/bedding.json` | source-verified |
+| Window end omits the offset in `harvestWindow` | `observability.ts` ~1979, `observe-views.ts` ~5197 | source-verified (WW-03) |
 
 ## Findings
 
-- **WW-05 (Low):** all winter-wheat magnitudes carry `estimate`/`low` provenance. Fix/disclosure in `findings-and-fixes.md`. No functional defect in discovery itself; `year_offset = 1` and `vernalization = TRUE` are both discoverable.
-- `year_offset` discoverability is correct; the fact that the discovered window is outside the horizon is tracked as WW-01 (Critical), not as an identity defect.
+- **WW-03 (High)**: `harvestWindow` published on the crop guide and field
+  observation holds raw calendar month/day without the year offset.
+- **WW-01 (Critical)**: `year_offset = 1` puts the harvest at absolute days
+  551–566, unreachable in a 365-day horizon (see findings).
 
-## Resolved since prior audit
+## Regression scenarios
 
-- Prior "vernalization flag not unique / not published" concern: resolved — only `winter_wheat.json` has `vernalization_included: true`, and both guide and field status publish it.
+- Positive: `get_crop_guide('winter_wheat')` returns gdd 1650, `yearOffset: 1`,
+  `requiresMultiYear: true`, flags containing `straw_yielding`.
+- Negative: `seedPopulationForCrop` rejects a 1,000,000 seed/acre rate below the
+  800k band (and a 1.35M rate is accepted).
+

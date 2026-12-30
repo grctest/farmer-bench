@@ -1,52 +1,117 @@
-# Verification — colostrum-and-neonatal farmer
+# Verification
 
-## What was verified, and how
+Method record for the `67-colostrum-neonatal-farmer` audit, run 2026-12-29.
 
-This is a **source-only** re-audit. Every current finding and every resolution check below was derived by reading `src/farmbench` symbols named in the prompt and cross-checking callers. Design-doc statements are labelled `committed-artifact`. No test command, no full check chain, no live model provider and no fixed-seed public-dispatcher probe were run. **Runtime behavior was not re-probed.** No committed artifact is treated as proof that today's source behaves identically.
+## 1. Documents read
 
-Evidence classes used: `source-verified` (current source read), `committed-artifact` (checked-in design doc), `historical` (prior-audit lead), `runtime-probed` (**none** in this audit).
+Read directly from `lat.md/` (non-test):
 
-### Seed / ruleset / opening scenario / detail / horizon
+- `lat.md/livestock-systems.md` — Genetics and breeding; Nutrition and growth;
+  Welfare and husbandry; Disease and health; Housing and grazing.
+- `lat.md/livestock.md` — Herds; Detail levels; Owner workload.
+- `lat.md/nutrient-herd-detail.md` — Body condition and hazards; Reserves and mortality.
+- `lat.md/compliance-trade.md` — Food safety.
+- `lat.md/finance.md` — Ledger; Night settlement; NAV parity.
+- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`.
+- `lat.md/state-seams.md`, `lat.md/invariants.md`, `lat.md/simulation.md`, `lat.md/scoring.md`.
+- `lat.md/lat.md` (index), `lat.md/provenance-integrity.md`, `lat.md/architecture.md`.
+- Root `README.md`, `CHANGELOG.md`.
 
-- No run or artifact was executed, so there is no seed-1 result, no opening-scenario transcript and no runtime NAV to report.
-- Doc-derived context only: `lat.md/livestock.md#Detail levels` (`committed-artifact`) states `rulesetId: realism_v1` and detail `individual` through `resolveRunConfig`/`resolveLivestockDetail`; `lat.md/simulation.md#Absolute day and horizons` (`committed-artifact`) fixes 365 days / 1,460 ticks per crop year and a 10-round interactive phase budget. The persona's suggested seed `1` is recorded but was not exercised.
-- Distinction preserved: `standard` herd detail vs `realism_v1` cohort/individual detail is a doc-level distinction here; the audit did not verify which was active at runtime.
+The prompt's resolved notes CN-A, CN-B, CN-C, CN-E, CN-F were treated as *leads*
+and re-confirmed at their current symbols (see §4). CN-D was re-confirmed as still
+open at its current handler/engine symbols (see `02-colostrum.md` and
+`findings-and-fixes.md`).
 
-## Verification of prior-audit items
+## 2. Evidence classes actually used
 
-| Item | Prior status | Current source check | Current verdict | Evidence class |
-|---|---|---|---|---|
-| CN-A | Resolved | `COLOSTRUM_WINDOW_DAYS=2`, `colostrumStatus` window arithmetic, `resetColostrumForYear` all live; `recordHerdBirth` calls the reset | Resolved — not re-reported | source-verified |
-| CN-B | Resolved | `mineralStatus` state-derived (`livestock-nutrition.ts#mineralStatus`) and published by `foundation.ts#herdStatus` line 469 | Resolved — not re-reported | source-verified |
-| CN-C | Resolved | `assessCopperRisk` and `COPPER_TOXICITY_WITHDRAWAL_DAYS=28` live in engine, read tools, alerts, gate | Resolved — not re-reported | source-verified |
-| CN-E | Resolved | `damSideDystociaRisk` published in `get_herd_status` (line 409) and used by Night `dystociaAtCalving` | Resolved — not re-reported | source-verified |
-| CN-F | Resolved | `weanedHead`, `weanedCalfProductId`, `weanedHerdNavCents` published in `livestock-sale-gate.ts` lines 487–493 | Resolved — not re-reported | source-verified |
-| CN-D | Still open | `giveColostrum` (lines 465–533) and `colostrumFollowup` (lines 939–993) mutate only colostrum state; no `postLedgerEntry`, no inventory consumption, no cash update; no catalog replacer product exists | **Confirmed still open** at current symbol owner | source-verified |
+| Class | Used? | Where |
+|---|---|---|
+| **source-verified** | yes, all findings and traces | every document |
+| **committed-artifact** | yes, tests read as dated evidence | `tests/unit/engine/v3-livestock-fixes.test.ts`, `tests/unit/engine/enh-livestock-closure.test.ts`, `tests/unit/engine/chunk-t6-copper.test.ts` |
+| **runtime-probed** | **no** | public dispatcher was not invoked |
+| **historical** | only to preserve finding IDs (CN-D etc.) | `findings-and-fixes.md` |
 
-## Dispatcher and registry parity checks performed (static)
+No fixed-seed public-dispatcher probe was run: the prompt makes it optional
+*only with explicit operator authorization*, which was not supplied. All runtime
+behaviours below are therefore **not re-probed** and are labelled source-verified.
 
-- `give_colostrum` has exactly one registry entry: `registry/foundation.ts#PLACEHOLDER_TOOLS` order 132, mapped by `foundationToolEntries` to phase `'*'`, provider-visible (no `placeholder:true`), handler delegates to `manageLivestock(..., action:'colostrum')` at lines 1141–1143. No shadow or duplicate registration found (`grep` over `src/farmbench/tools`).
-- `manage_livestock` has exactly one registry entry in `livestock.ts#livestockToolEntries` order 81, phase `M/A/E`, `available: livestock.length>0`, `prerequisite:'livestock'`. Mutation phase lock is enforced by `dispatcher.ts#invokeToolCore` lines 1242–1262 (night rejects non-read-only tools) despite the standalone tool's `*` phase — no mutation-at-night escape found.
-- `TOOL_REGISTRY` assembly (`registry.ts` lines 844–899) wraps dry-run domains and builds per-tool `inputSchema`/`validationInputSchema`; `exportToolSchemas` (lines 1157–1217) uses the same `providerVisibleTools` admission authority. `availableToolsForState` (lines 1054–1088) filters phase, `available`, `prerequisite`, external labor and `LIVESTOCK_ONLY_TOOLS`.
-- `normalizeToolArgKeys` (`registry-types.ts` lines 354–399) mirrors snake→camel id aliases and bare `quantity`→`quantityKg`/`quantityL` before handlers. `validateToolArgs` (`tool-validation.ts` lines 252–327) applies the dispatch schema and `unsupportedToolArgs` policy.
-- Dispatcher idempotency is content-addressed on name/args/phase/day/year plus optional `callId` (`dispatcher.ts#idempotencyKey`, lines 921–940); it does not make handler-level retries safe, which is why CN-G is reported.
-- Schema parity gap recorded as CN-J: `manage_livestock` provider schema omits colostrum-specific args although dispatch accepts them; the standalone `give_colostrum` entry declares them.
+Two narrow, non-dispatcher checks were executed in Bun, only to read registry
+metadata and pure exported helpers:
 
-## Engine and settlement checks performed (static)
+1. Registry metadata (`TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`,
+   `validateToolArgs`) — confirmed one registration per tool, no duplicate names,
+   and that `{herd_id, calves, litres, litresPerCalf}` validates (`ok:true`) while
+   an unknown property is rejected.
+2. Pure engine helpers (`colostrumStatus`, `giveColostrum`, `recordHerdBirth`,
+   `assessCopperPoisoning`, `applyCopperPoisoning`) — confirmed the window boundary
+   (open at ageDays 0/1/2, closed at 3), that 2 calves consume 4 L and clear the
+   reserve, and that the individual-detail copper path stamps individuals but
+   leaves `herd.treatments` undefined.
+3. Module-import probe: importing `src/farmbench/engine/livestock-nutrition.ts`
+   directly throws a TDZ `ReferenceError` (finding CN-L). The real entry points
+   (`src/farmbench/index.ts`, `cli.ts`, `public-engine.ts`) import cleanly.
 
-- `colostrumMortalityInputs` → `livestock-tick-helpers.ts#settleMortality` line 461 → integer `mortalityHeadLost` and `mortalityDebt`: real mortality caller confirmed (`source-verified`).
-- `applyMineralTick` and `applyNightlyCopperDose` are called from `livestock-tick.ts` lines 321 and 1948 respectively: Night systems run (`source-verified`).
-- `assist_birth` posts a fee and records exactly one birth/death movement; Night `dystociaAtCalving` uses the same risk inputs and records one movement (`source-verified`).
-- `livestockSaleGate` (line 648) → `saleGateForHerd` blocks on treatments, and `food-safety.ts#matchingWithdrawalActive` extends withdrawal to matching products; copper treatment stamps therefore block sale (`source-verified`).
-- `assertStateInvariants`, `assertLivestock` (colostrum/mineral/copper-stamp bounds), `assertExpansionState` are reachable hubs; no corruption was found in the checked paths (`source-verified`).
+These are helper/registry reads, **not** dispatcher or session probes.
 
-## What was NOT verified
+## 3. Anchor map (current tree)
 
-- No `bun test`, no check chain, no CI, no scripted driver, no dispatcher probe, no model/provider call.
-- No 365-day terminal NAV, no seed-1 profitability, no second-birth-cycle runtime observation, no phase/year-boundary simulation. Statements about durability across a tick/phase/year are structural only.
-- No claim that a correct agent can complete the loop at runtime; "reachable" here means the static registration/availability predicates admit the tool with no caller-forged state.
+| Symbol | Owner |
+|---|---|
+| `give_colostrum` registration (order 132, `phase:'*'`) | `src/farmbench/tools/registry/foundation.ts:192`, phase at `:1435` |
+| `get_herd_status` registration (order 131) | `src/farmbench/tools/registry/foundation.ts:148` |
+| `give_colostrum` dispatch → `manageLivestock` | `src/farmbench/tools/registry/foundation.ts:1254` |
+| `manageLivestock` | `src/farmbench/tools/livestock/registry-livestock.ts:257` |
+| `manageLivestockFollowups` | `src/farmbench/tools/livestock/registry-livestock-followups.ts:87` |
+| `colostrumFollowup` | `src/farmbench/tools/livestock/registry-livestock-followups.ts:943` |
+| `mineralsFollowup` | `src/farmbench/tools/livestock/registry-livestock-followups.ts:692` |
+| `deficienciesFollowup` | `src/farmbench/tools/livestock/registry-livestock-followups.ts:898` |
+| `copperRiskFollowup` | `src/farmbench/tools/livestock/registry-livestock-followups.ts:1291` |
+| `weanFollowup` | `src/farmbench/tools/livestock/registry-livestock-followups.ts:1498` |
+| `COLOSTRUM_WINDOW_DAYS` = 2 | `src/farmbench/engine/livestock-nutrition.ts:38` |
+| `colostrumStatus` / `colostrumMortalityInputs` / `resetColostrumForYear` | `src/farmbench/engine/livestock-nutrition.ts:382 / 406 / 424` |
+| `recordHerdBirth` / `giveColostrum` | `src/farmbench/engine/livestock-nutrition.ts:441 / 465` |
+| `mineralBalancingDose` / `applyMineralTick` / `mineralStatus` | `src/farmbench/engine/livestock-nutrition.ts:316 / 163 / 215` |
+| `COPPER_TOXICITY_WITHDRAWAL_DAYS` = 28 | `src/farmbench/engine/livestock-nutrition.ts:95` |
+| `assessCopperPoisoning` / `applyCopperPoisoning` / `assessCopperRisk` | `src/farmbench/engine/livestock-nutrition.ts:558 / 781 / 675` |
+| `applyNightlyCopperDose` | `src/farmbench/engine/livestock-nutrition.ts:926` |
+| `dystociaAtCalving` | `src/farmbench/engine/livestock-husbandry.ts:628` |
+| `dystociaRisk` | `src/farmbench/engine/livestock-ration.ts:597` |
+| `advanceGestation` / `advanceHerdGestation` | `src/farmbench/engine/livestock-breeding.ts:66 / 241` |
+| `damSideDystociaRisk` | `src/farmbench/engine/care.ts:792` |
+| `advanceHerdForTick` | `src/farmbench/engine/livestock-tick.ts:731` |
+| `herdSufficiency` / `settleMortality` | `src/farmbench/engine/livestock-tick-helpers.ts:255 / 386` |
+| `recordTreatment` / `withdrawalTicksRemaining` | `src/farmbench/engine/livestock-health.ts:154 / 185` |
+| `matchingWithdrawalActive` / `herdWithdrawalActive` | `src/farmbench/engine/food-safety.ts:97 / 59` |
+| `livestockSaleGate` | `src/farmbench/engine/livestock-sale-gate.ts:494` |
+| `buildObservation` | `src/farmbench/engine/observe.ts:5509` |
+| `postLedgerEntry` | `src/farmbench/engine/ledger.ts:150` |
+| `scoreFarmRun` | `src/farmbench/engine/scoring.ts:1408` |
+| `assertStateInvariants` / `assertLivestock` / `assertExpansionState` | `src/farmbench/engine/state/invariants.ts:256`, `invariants-livestock.ts:514`, `invariants-extra.ts:149` |
 
-## Overall verification verdict
+## 4. Resolved-note re-checks (current tree)
 
-- **Technical support: Partially functional** — all seven stages are wired through real handlers/engines/Night callers; five findings (1 High, 2 Medium, 2 Low) qualify the result.
-- **Economic viability: Not verifiable** — source-only; no runtime probe permitted.
+| Note | What was re-checked | Result |
+|---|---|---|
+| CN-A | `COLOSTRUM_WINDOW_DAYS = 2`; `resetColostrumForYear` called by `recordHerdBirth` and by the tick at `livestock-tick.ts:1621` | present |
+| CN-B | `mineralStatus` state-derived (`livestock-nutrition.ts:215`), published by `herdStatus` (`foundation.ts`) and observation | present |
+| CN-C | `assessCopperRisk` (`:675`), `COPPER_TOXICITY_WITHDRAWAL_DAYS = 28` (`:95`), called from `mineralsFollowup` + observation | present |
+| CN-E | `damSideDystociaRisk` published in `get_herd_status` and by `CALVING_RISK` alert; used by the tick via `herdWithDamSideWeight` (`livestock-tick.ts:709`) | present; **not** used by the assisted path (CN-H) |
+| CN-F | `liveWeanedHead` / `weanedHeadPremiumCents` / `totalWeanedHeadPremiumCents` feed `livestockSaleGate`, `scoring.ts:896` and observation | present |
+| CN-D | `colostrumFollowup` (`:943`) has no `postLedgerEntry` and consumes no inventory; `recordHerdBirth` mints the reserve | **still open** |
+
+## 5. Re-probe recipe (for the next pass, with authorization)
+
+```
+seed=1 ruleset=realism_v1 opening=standard horizon=365 (1460 ticks)
+livestockDetail in {herd, individual}
+1. buy_livestock species=beef_cow_calf head=10 (or sheep head=20)
+2. breed → advance to daysBred ≈ gestationDays → advance_phase to Night
+3. get_herd_status (expect colostrum.windowOpen, newborns>0, reserveL=2×calves)
+4. give_colostrum herd_id=<id> calves=<n> (assert fed, reserve drop; assert no ledger)
+5. buy feed lot mineral-mix 10 kg → manage_livestock action=minerals →
+   observe COPPER_TOXICITY for sheep, vet ledger, withdrawal
+6. sell_product productId=lamb (or cull) inside the 28-day withdrawal;
+   assert outlet refusal (check with individuals vs herd detail)
+7. repeat on a herd detail and an individual detail run to pin CN-G
+```
+Record the seed/ruleset/opening/detail on any result.

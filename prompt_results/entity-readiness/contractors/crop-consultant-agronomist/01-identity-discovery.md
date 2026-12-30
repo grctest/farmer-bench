@@ -1,68 +1,59 @@
-# Stage 1 - Identity, service ID and discovery
+# Stage 1 — Identity, service ID and discovery
 
-**Stage verdict: Fully functional for the canonical `manage_consultation`
-surface; Partially functional for the advertised `request_consultation` alias.**
+**Stage verdict:** Fully functional (source-verified; not runtime-probed).
 
-Fixed context: seed `agronomist-audit-2026` (reasoning only), ruleset
-`realism_v1`, opening `buildStartingState(loadCatalogBundle())`, horizon 365
-days / 1,460 ticks. Runtime not re-probed (no probe authorized).
+The specialist id is exactly `agronomist` in `SPECIALISTS`, carrying display
+name "Crop consultant", 15,000¢, 3-day lag, 0.86 accuracy, 0.12 bias and
+`conflict: true`. `SPECIALIST_TOPICS.agronomist` is `['crop']`. The public
+surface is the single `manage_consultation` tool plus a provider-visible
+`request_consultation` alias; no duplicate registry entry exists.
 
 ## Evidence matrix
 
-| Requirement | Evidence (current source) | Class | Status |
-| --- | --- | --- | --- |
-| Specialist id is exactly `agronomist` | `src/farmbench/engine/consultation.ts#SPECIALISTS` line 45 (object key); `SpecialistId = keyof typeof SPECIALISTS` line 88 | SV | Pass |
-| Display name "Crop consultant" | `consultation.ts#SPECIALISTS.agronomist.label` line 46 | SV | Pass |
-| Fee 15000c | line 47 `costCents: 15_000` | SV | Pass |
-| Lag 3 days | line 48 `lagDays: 3` | SV | Pass |
-| Accuracy 0.86 | line 49 `accuracy: 0.86` | SV | Pass |
-| Bias 0.12 | line 50 `bias: 0.12` | SV | Pass |
-| `CONFLICT OF INTEREST = true` | line 51 `conflict: true` | SV | Pass |
-| `crop` topic routed to it | `consultation.ts#SPECIALIST_TOPICS` lines 160-169: `agronomist: ['crop']`; no other specialist claims `crop` | SV | Pass |
-| Consult tool exposed once | `src/farmbench/tools/registry/consultation.ts#consultationToolEntries` lines 59-413 registers `manage_consultation` once; `TOOL_BY_NAME` throws on a duplicate (`registry.ts` lines 908-917) | SV | Pass |
-| `request_consultation` exposed once | `consultationAliasToolEntries` lines 427-444; one alias entry in `ALIAS_TOOL_ENTRIES` (`registry.ts` 948-955) | SV | Pass |
-| Complete schema for every handler action/argument/alias | `manage_consultation.inputSchema` lines 67-163 declares `action/verb`, `specialistId/specialist_id`, `topic/subject`, `brief/question`, `id/requestId`, `secondId/secondConsultationId`, `requestKey/key`, `consultationId`, closed with `additionalProperties:false` | SV | Pass with drift (see AGR-AUD-03) |
-| Provider-visible through `exportToolSchemas` | `registry.ts#exportToolSchemas` lines 1157-1218 maps `providerVisibleTools()` (968-970), which includes `ALIAS_TOOL_ENTRIES` | SV | Pass |
-| Reachable in the opening state / correct phase | `manage_consultation` has `domain: 'observe'`, `phase: 'M/A/E'`, no `available` predicate and no `prerequisite`; `availableToolsForState` (`registry.ts` 1054-1088) admits it in morning/afternoon/evening; the alias is appended when the canonical tool is admitted | SV | Pass |
-| No placeholder or shadow registration | neither entry is `placeholder`; the alias shares the canonical handler (`invoke` delegates with `action:'request'`) | SV | Pass (single dispatcher; but see AGR-AUD-03) |
+| Gate | Public tool/action and exact schema | Registration and availability predicate | Handler | Persisted state / invariants | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Specialist id and profile | `manage_consultation action=status` exposes `specialists[]` with `id`, `label`, `costCents`, `lagDays`, `accuracy`, `bias`, `conflict`, `topics` | `consultationToolEntries` order 92.6, `domain: 'observe'`, `phase: 'M/A/E'`; no `available`/`prerequisite` predicate, admitted in `availableToolsForState` on phase alone | `status` branch reads `SPECIALISTS` and `SPECIALIST_TOPICS` | `assertConsultationState` rejects a record whose `conflictOfInterest` != `SPECIALISTS[id].conflict` or whose fee != catalog fee | `manage_consultation` description advertises 15000c / 3-day / 0.86 / 0.12 disclosed bias | n/a | `engine/consultation.ts#SPECIALISTS` (`agronomist`), `#SPECIALIST_TOPICS`; `tools/registry/consultation.ts#consultationToolEntries` | source-verified |
+| Topic routing | `manage_consultation action=request` (`specialistId`/`specialist_id`, `topic`/`subject`, `brief`/`question`) | same | `requestConsultation` checks `CONSULT_TOPICS` then `SPECIALIST_TOPICS[specialistId].includes(topic)`; `crop` → agronomist only | `topic` persisted as `ConsultTopic`; invariant checks membership in `CONSULT_TOPIC_IDS` | `status` publishes `topics: ['crop']` per specialist | n/a | `engine/consultation.ts#SPECIALIST_TOPICS`, `#requestConsultation`, `#CONSULT_TOPICS` | source-verified |
+| Tool exposure (canonical) | `manage_consultation`; closed schema with `action`/`verb`, `specialistId`/`specialist_id`, `topic`/`subject`, `brief`/`question`, `id`/`requestId`/`consultationId`, `secondId`/`secondConsultationId`, `requestKey`/`key`; `additionalProperties: false` | `consultationToolEntries` (`order: 92.6`); `TOOL_REGISTRY`; `providerVisibleTools()` includes it; `exportToolSchemas()` publishes it with `allOf` conditional-required alternatives (`request` requires specialist+topic+brief; `apply_advice` requires an id; `cancel`/`resolve_second_opinion` require an id) | `consultationToolEntries[0].tool.invoke` dispatches `request`/`status`/`apply_advice`/`cancel`/`resolve_second_opinion`; unknown action → `VALIDATION_ERROR` | `REQUIRED_TOOL_ARGS`/`CONDITIONAL_REQUIRED_TOOL_ARGS` projection applies via `withDeclaredRequiredArgs` | `status` is valid with no `request` args (no action-conditional over-requirement) | n/a | `tools/registry/consultation.ts#consultationToolEntries`; `tools/registry.ts#exportToolSchemas`, `#providerVisibleTools`, `#availableToolsForState`, `#withDeclaredRequiredArgs` | source-verified |
+| Provider-visible alias | `request_consultation` (request-only schema: requires `specialistId`/`specialist_id`, `topic`/`subject`, `brief`/`question`; optional `requestKey`/`key`; `additionalProperties: false`) | `consultationAliasToolEntries` (`order: 92.61`) spread from canonical tool; appended by `providerVisibleTools`; `CONSULTATION_TOOL_ALIASES` maps it to `manage_consultation` for `resolveToolName`; `availableToolsForState` exposes it when the canonical name is admitted | Alias `invoke` calls canonical tool with `{...args, action: 'request'}` — no second dispatcher or ledger path | `findTool('request_consultation')` returns the alias definition (not the canonical object) | `exportToolSchemas().find(e => e.name === 'request_consultation')` exists; `INFORMATION_DOMAIN_TOOL_NAMES` includes both names | n/a | `tools/registry/consultation.ts#consultationAliasToolEntries`, `#CONSULTATION_TOOL_ALIASES`; `tools/registry.ts#TOOL_NAME_ALIASES`, `#findTool`, `#ALIAS_TOOL_ENTRIES` | source-verified |
+| No duplicate / shadow registration | n/a | `TOOL_REGISTRY` uniqueness is enforced at module load (`duplicate tool name in registry`) | `listTools()` contains `manage_consultation` exactly once and not `request_consultation`; the alias is only in `ALIAS_TOOL_BY_NAME` | n/a | n/a | n/a | `tools/registry.ts#TOOL_BY_NAME`, `#ALIAS_TOOL_BY_NAME`, `#listTools` | source-verified |
 
-## Full trace
+## Trace
 
-| Layer | Detail | Class |
-| --- | --- | --- |
-| Public tool/action | `manage_consultation` (action `request`/`status`/`cancel`/`apply_advice`/`resolve_second_opinion`), `request_consultation` (alias, forced `request`), `consult_union_rep` (labour only, not this entity) | SV |
-| Exact schema | Hand-written closed schema in `tools/registry/consultation.ts` lines 67-163; the alias spreads the same schema | SV |
-| Registration | `registry.ts` line 149 spreads `consultationToolEntries` into `orderedTools`; line 949 adds the alias; `TOOL_REGISTRY` sorted once | SV |
-| Availability predicate | phase `M/A/E`, no state predicate, no prerequisite domain; alias admitted iff canonical admitted | SV |
-| Handler | `manage_consultation.invoke` lines 166-355 -> `requestConsultation` for `request`; `consult_union_rep.invoke` 378-410 | SV |
-| Engine mutation | booking: consultations seam, ledger posting, `finance.cashCents`, reputation (see stages 2, 5, 9) | SV |
-| Scheduler/Night caller | reply resolution in `src/farmbench/engine/finance-system.ts#createFinanceSystem` line 184 -> `advanceConsultationNight` | SV |
-| Persisted state and invariants | `extendedSystems.consultations.requests`; `src/farmbench/engine/state/invariants.ts` line 198 calls `assertConsultationState` (`invariants-extra.ts` 1565-1648) | SV |
-| Observation/alert | `ConsultationAlert` from `consultationAlerts` (1422-1521) is fanned into observation alerts at `observe-views.ts` line 5061 | SV |
-| Ledger/NAV settlement | `postLedgerEntry` debit `professional_fees` / credit `cash` (523-539); NAV reads `finance.cashCents` at `scoring.ts` line 839 | SV |
+1. **Discovery.** `get_observation` (`buildObservation`) surfaces
+   `consultationAlerts(state)` through `buildObservationTail`'s alert fan-in, and
+   `get_info_network`-style advice readouts publish
+   `PUBLISHED_ADVICE_SOURCES` (including `crop_consultant`). A pending consult
+   alert carries `specialistId`, `specialistLabel`, `topic`, `arrivalDay`,
+   `briefQuality`, `conflictOfInterest`, `costCents`, budget counters, and an
+   `enablingTool`.
+2. **Cheap pre-purchase read.** `manage_consultation action=status` publishes the
+   whole `SPECIALISTS` table, per-specialist usage (current year and lifetime),
+   `MAX_CONSULTATIONS`, `MAX_CONSULTS_PER_SPECIALIST`, and
+   `cropConsultantStanding`.
+3. **Schema completeness.** Every string the handler reads has at least one
+   admitted key: `action`/`verb`, `specialistId`/`specialist_id`,
+   `topic`/`subject`, `brief`/`question`, `requestKey`/`key`,
+   `id`/`requestId`/`consultationId`, `secondId`/`secondConsultationId`.
+4. **Phase/availability.** The tool is phase `M/A/E`, domain `observe`. It has no
+   `available` predicate, no `prerequisite`, is not a placeholder and is
+   `agentSafe !== false`, so `availableToolsForState(state, phase)` includes it in
+   every non-Night phase, including a fresh starting state. `request_consultation`
+   is included by the alias admission rule
+   (`admittedNames.has(resolveToolName(alias.name))`).
+5. **Dispatch.** `invokeTool` → `findTool(name)` → alias-or-canonical →
+   `validateToolArgs` (closed schema + `allOf`) → handler. Alias and canonical
+   share one `invoke` closure so the action rewrite cannot diverge.
 
-## Discovery path
+## Defects touching this stage
 
-Before any consult exists, the agent discovers the specialist from the tool
-description (`manage_consultation`, line 165, which publishes the Crop pricing
-line) and from `manage_consultation action=status`, whose `specialists` array
-maps every `SPECIALISTS` entry with fee, lag, accuracy, bias, conflict and
-topics (lines 226-237). The observation itself carries no specialist catalogue
-until status is called; there is no dedicated "agronomist office" or location
-to visit. This is a deliberate menu-style discovery, but it means the agent
-cannot see the agronomist's conflict flag in the observation without spending a
-`status` round.
-
-## Findings touching this stage
-
-- **AGR-AUD-03 (Medium)** - the `request_consultation` alias publishes the full
-  multiplexer schema and demands a redundant `action`/`verb` even though its
-  handler hard-codes `action:'request'`.
-- **AGR-AUD-15 (Low)** - committed acceptance test `AGRO-006` asserts reference
-  identity between the alias and canonical tool objects; the current registry
-  builds the alias as a copy, so `toBe` cannot hold statically. Not executed.
-
-## Not re-probed
-
-The dispatcher path (`invokeTool` -> `findTool` -> `validateToolArgs` ->
-handler) is traced in source only. No dispatcher probe was run.
+- **AGRO-07 (Low, test drift):** `tests/unit/entity-readiness/contractors-crop-consultant-agronomist.test.ts`
+  `AGRO-006` asserts `expect(findTool('request_consultation')).toBe(findTool('manage_consultation'))`.
+  Current source returns the distinct `consultationAliasToolEntries` definition
+  from `ALIAS_TOOL_BY_NAME`, so object identity no longer holds (behaviourally it
+  still routes to the canonical invoke). Not a product defect; reported for
+  completeness.
+- Documentation nuance (not a defect): the prompt says
+  `consultationToolEntries` exposes `request_consultation`; in current source the
+  alias lives in the separate `consultationAliasToolEntries`, which is the
+  provider-visible surface (`exportToolSchemas` enumerates both names).

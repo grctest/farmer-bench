@@ -1,40 +1,42 @@
-# Stage 2 — Baseline snapshot: the opening id sets
+# Baseline snapshot
 
-The baseline is the canonical opening built by `src/farmbench/engine/scenario.ts#buildStartingState`, admitted by `src/farmbench/engine/facade.ts#createRun` only after `assertStateInvariants` (facade line 218). On a fixed seed the opening is byte-identical, so this snapshot is deterministic without running the season.
+## What the loop needs
 
-## Opening id inventory
+At the start of a `seed 1` season the agent must be able to see every id set that the uniqueness invariant will later compare, so a recycled id after the pivot can be attributed.
 
-| Collection | Opening ids | Source |
-|---|---|---|
-| fields | `F-001` | `scenario.ts` line 708 |
-| livestock herds | `H-001` (one layer herd, 60 head) | `scenario.ts` lines 223–237 |
-| apiary colonies | none (`apiary: []`) | `scenario.ts` line 790 |
-| machinery | catalog-named fleet (`utility_tractor_75`, `row_crop_tractor_150`, `planter_8row`, `combine_class7`, …) | `catalog/data/equipment.json#starting_fleet` mapped at `scenario.ts` lines 587–620 |
-| structures | `barn`, `machine_shed`, `grain_bin_hopper`, `fuel_tank`, `water_system`, `perimeter_fence` | `scenario.ts` lines 113–162 |
-| inventory lots | `L-001` (diesel), `L-002`, `L-003`, `L-004` | `scenario.ts` lines 198–221 |
-| land parcels | `home_place_40` | `catalog/data/parcels.json`; `scenario.ts` lines 576–584 |
-| leases | `home_place_40` (the lease reuses the parcel id) | `scenario.ts` lines 568–574 |
-| events, obligations, notices, scheduled, work orders | empty | `scenario.ts` lines 791–800 |
-| labour workers | empty; the owner is the implicit operator `W-owner` | `scenario.ts` line 767 onward |
-| ledger | one `POST-000001` opening posting; `nextPostingSequence` starts at 1 and advances to 2 (`ledger.ts` lines 134, 216–262) |
-| genetics records | absent (`state.genetics` undefined) | `scenario.ts` |
+## Probe (2026-12-29, seed 1, dispatcher session)
 
-## High-water marks at opening
+`createRun({ seed: '1' })` + `createSession` (opening clock: year 0, day 1, morning, ticks 0):
 
-None of the pivot-relevant marks exist in the opening state:
+| Collection | Snapshot |
+|---|---|
+| field | `F-001` |
+| machine | `utility_tractor_75`, `row_crop_tractor_150`, `planter_8row`, `combine_class7`, `grain_header_20ft`, `corn_header_8row`, `grain_truck_25t`, `sprayer_pull_60ft`, `chisel_plow_12ft`, `field_cultivator_15ft` |
+| herd | `H-001` (layer, 60 head) |
+| inventory lot | `L-001`, `L-002`, `L-003`, `L-004` |
+| parcel | `home_place_40` |
+| lease | `home_place_40` |
+| structure | `barn`, `machine_shed`, `grain_bin_hopper`, `fuel_tank`, `water_system`, `perimeter_fence` |
+| worker / work order / notice / event / obligation / scheduled | empty |
+| apiary colony / policy | empty |
 
-- `extendedSystems.herdIdHighWater` — absent (`scenario.ts` lines 801–809; declared at `engine/state/herd-state.ts` line 45).
-- `extendedSystems.apiaryColonyHighWater` — absent (`engine/apiary-gates.ts` lines 9–14).
-- `workOrderIdSequence` — absent (`engine/state/types.ts` line 398; `scenario.ts` line 800).
-- `programsState.funds['credit_request_seq']`, `['equipment_purchase_seq']`, `['housing_seq']` — absent (`scenario.ts` line 793 sets only `baseAcres`/`aph`).
-- `mixingPadSpillHighWater` — absent.
+`stateUniquenessChecks(state)` returned 20 rows, all `unique: true`. `stateProbeAudit(state)` returned:
+- `unbalanced` — `true` (1 posting balances)
+- `post-close` — `true` (ledger period is open)
+- `uniqueness` — `true` (`20 collections unique`)
 
-Consequence: the first sell/re-buy pivot in a season runs with no high-water protection. Protection only begins after the first allocating call writes the mark. For herds that is a new-herd purchase (`registry-livestock-sales.ts` lines 2198–2200, 2362–2369); for colonies it is the first `establish`/split (`registry-livestock-bees-actions.ts` lines 303/348 and 1105/1210); for work orders every creation goes through the sequence.
+`assertStateInvariants(state)` passed (no throw). `state.extendedSystems?.herdIdHighWater` is `undefined` at opening.
 
-## What an agent can actually see
+## What works
 
-The public surface exposes partial views, not a full id dump: `get_fields`, `get_inventory`, `get_work_orders`, `get_notices` (`tools/registry/observe.ts#observeToolEntries`), `get_herd_status`, `get_apiary_quality`, `get_upcoming_obligations`, `get_season_manifest`, and the events tool. There is no single tool that returns the id set of all twelve collections, and scheduled items are only visible through the tools that own them. An agent cannot self-audit cross-collection uniqueness from observations; it depends on the dispatcher's invariant gate.
+- The harness can read every id set directly off `FarmState` and call `stateUniquenessChecks` / `stateProbeAudit` / `assertStateInvariants` without a model provider.
+- Baseline uniqueness holds for the full 20-collection sweep.
 
-## Baseline verdict
+## What is broken / missing for an AI agent
 
-The baseline is invariant-clean and deterministic. It is also the weakest point for pivot safety: opening entities (`H-001`, catalog-named machines, `F-001`, `home_place_40`) live outside the prefixed/high-water scheme, so a later mint has nothing in the baseline to clear except the live list itself.
+- The snapshot exposes one cross-collection overlap (`home_place_40` in both parcel and lease), which the hub does not check — see [06-cross-collection-check.md](06-cross-collection-check.md).
+- Opening machine ids are catalog equipment ids, not `M-###`; the first bought machine is minted `M-1` (not canonical `M-001`).
+
+## Evidence class
+
+`runtime-probed` (seed 1) + `source-verified` (`invariants.ts:1451-1512,1541-1559`).

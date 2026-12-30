@@ -1,35 +1,43 @@
-# Stage 3 — Application mechanics (`applySprayWorkOrder`)
+# Stage 3 — Application mechanics
 
-Result: **partially functional**. Gates: E pass · R pass · X pass · F **partial** · O pass · S pass · P pass. Evidence class: **source-verified**.
+## Scope
+
+Verify `applySprayWorkOrder` respects label, PHI/REI/buffer and `resistanceFactorAfterSpray` while debiting inventory, and that the application changes real soil/seed/crop state with the published rate and units, not just a notice.
+
+## Verdict
+
+**Partially functional.** The completion path mutates real field chemical state, debits inventory, prices and posts the chemical to `crop_protection`, stamps REI/plant-back and refreshes resistance. One boundary defect remains: the `spray_field` pre-check reads only the camelCase rate key, so the documented `rate_l_ac` alias bypasses the `LABEL_RATE_EXCEEDED` refusal (F-CP1).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| `spray_field` is one registered field-work tool (order 15, phase M/A/E), provider-visible, closed schema | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (367–465) | source-verified |
-| Rate alias set is documented but not unified with the hard max-rate guard | `field-work.ts` line 422 (`numberArg(input, 'rateLPerAcre', 0)`); `registry-work-orders.ts` lines 1983–1988; `registry.ts` lines 501–505; `registry-types.ts#TOOL_ARG_ALIASES` (270–347) | source-verified |
-| `createSprayWorkOrder` parses the advertised `rate_l_ac` and enforces legal-mirror + strict label blocks | `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` (1952–2340), lines 2204–2252 | source-verified |
-| PHI/REI/plant-back/buffer are derived from persisted field state | `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer` (444–538); `src/farmbench/tools/work-order-label-checks.ts#checkStandardSprayBlocks` (484–500) | source-verified |
-| `checkApplicationLabel` evaluates MAX_RATE and cumulative ANNUAL_RATE | `src/farmbench/engine/application-constraints.ts#checkApplicationLabel` (519–573), `#annualRateWithinLabel` (357–366) | source-verified |
-| Inventory debited once and ledger posted at settlement | `src/farmbench/engine/crop-operations.ts#applySprayWorkOrderCore` (910–982) | source-verified |
-| Real soil/crop state changes: REI, plant-back, carryover, spray damage, seedbank, rate accumulator, residue | `crop-operations.ts` (1118–1215); `#applySprayWorkOrder` (1339–1370) | source-verified |
-| `resistanceFactorAfterSpray` is single-sourced and consumed by agronomy/pests | `application-constraints.ts#resistanceFactorAfterSpray` (1785–1806); `engine/agronomy.ts` (669, 720); `engine/pests.ts` (1320) | source-verified |
-| Settlement is reached through the work-order completion path and scheduler | `src/farmbench/engine/crop-completion.ts` (1767); `engine/scheduler/index.ts#runScheduler` | source-verified |
+| Gate | Claim | Source symbol / file | Evidence class | Result |
+|---|---|---|---|---|
+| Exposed | `spray_field` is one registry entry, phase `M/A/E`, domain `field_work` | `src/farmbench/tools/registry/field-work.ts:348` | source-verified | Pass |
+| Exposed | Closed schema admits `product_id`/`productId`, `field_id`/`fieldId`, `rate_l_ac`/`rateLPerAc`/`rateLPerAcre`/`rate`, setup, tank mix and ticket keys | `src/farmbench/tools/input-schema-fallbacks.json` (`spray_field` keys); `schemaWithExtraArgs` | source-verified | Pass |
+| Reachable | No hidden prerequisite; phase-gated by `toolsForPhase` | `availableToolsForState`; `TOOLS_BY_PHASE` | source-verified | Pass |
+| Reachable | Requires delivered inventory (L), scouting for threshold pests, and drift tolerance | `createSprayWorkOrder` L-filter; `sprayThresholdBlock` (`field-work-resistance.ts:118`); `sprayDriftDecision` (`field-work.ts:~380`) | source-verified | Pass |
+| Executed | `spray_field` → `createSprayWorkOrder` → activation/scheduler → `applySprayWorkOrder` | `field-work.ts:439`; `registry-work-orders.ts:2001`; `crop-completion.ts:1772`; `crop-operations.ts:1384` | source-verified | Pass |
+| Executed | Inventory debited at completion by `rate × acres` (rounded to integer L) | `applySprayWorkOrderCore` (`crop-operations.ts:866`), `quantityL` and inventory loop | source-verified | Pass |
+| Executed | Label policy: PHI/REI/PLANT_BACK/BUFFER/CROP_UNLABELED hard-block; stage/pollinator/rate/annual-cap price under standard and block under strict | `checkZoneSprayBlocks` (`work-order-label-checks.ts:365`); `checkStandardSprayBlocks` (`:525`); `BLOCKING_LABEL_REASONS` (`:283`); `STRICT_BLOCKING_LABEL_REASONS` (`:298`) | source-verified | Pass |
+| Executed | Caller timing hints cannot waive a persisted PHI/REI/plant-back/buffer fact | `sprayLegalContextWithBuffer` (`work-order-planning.ts:451`) prefers derived state values | source-verified | Pass |
+| Executed | Boundary `LABEL_RATE_EXCEEDED`, `DUPLICATE_SPRAY`, `sprayThresholdBlock` gates | `field-work.ts:400-440` | source-verified | **Partial** — F-CP1 (`rate_l_ac` bypass) |
+| Executed | Resistance accrues per chemistry from completed sprays | `agronomy.ts` `fieldMoaResistance` → `resistanceFactorAfterSpray` (`application-constraints.ts:1814`) via `sprayResistanceFlags`; `resistanceStampAfterPass` | source-verified | Pass |
+| Effective | Persisted field state changes: `sprayApplications`, `sprayRateByProduct`, `rei`, `plantBack*`, `herbicideCarryover`, `sprayDamage`, `weedSeedbank`, `beneficials` | `applySprayWorkOrderCore` field map (`crop-operations.ts:~1150-1230`) | source-verified | Pass |
+| Settled | Ledger posts `crop_protection` debit vs `inventory` credit (plus shortfall payable/standing cash) | `applySprayWorkOrderCore` `postLedgerEntry` | source-verified | Pass |
+| Settled | Replay safety: completion is tied to order id/`lastProgressTick` | `scheduler/index.ts` (`applyCropWorkOrderCompletion` only on transition to complete) | source-verified | Pass |
+| Repeatable | Same-mode resistance and annual caps persist and reset at the year boundary | `sprayRateYearIndex`; `priorYearSpraysByMode` in agronomy | source-verified | Pass |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and exact schema:** `spray_field`, domain `field_work`, order 15, phase `M/A/E`, action `spray`; `inputSchema: schemaWithExtraArgs('spray_field', 'field_work', ZONE_SCOPE_PROPERTIES)`. `fallbackArgKeysFor('spray_field')` yields `TOOL_ARG_KEYS_BY_NAME.spray_field = ['rateLPerAc', 'strict', 'strictLabelMode', 'strict_label_mode']` plus `COMMON_TOOL_ARG_KEYS` (which includes `rate`, `fieldId`, `productId`, setup/ticket keys) and `SPRAY_HANDLER_ARG_KEYS.spray_field`. The tool description advertises `rate_l_ac` (`field-work.ts` line 375). `rateLPerAcre` is **not** in the generated provider key set, though it appears in the broad dispatch vocabulary (`input-schema-fallbacks.ts` lines 1383, 1804).
-- **Registration and availability:** `fieldWorkToolEntries` is assembled once; `TOOL_BY_NAME` rejects duplicates (`registry.ts` 908–912); `providerVisibleTools` exposes the entry; `availableToolsForState` applies the M/A/E phase predicate. No placeholder registration.
-- **Handler chain:** `field-work.ts` lines 382–463 performs `closedWindowBlock`, seeded drift check via `driftComplaintRisk` + `sprayDriftDecision` (`community.ts#SPRAY_DRIFT_RISK_TOLERANCE` = 0.25, line 1033), `sprayThresholdBlock` scouting/resistance gate, the `rateLPerAcre` max-rate guard, and `duplicateSprayForField` (7-day window), then calls `createSprayWorkOrder` and `withRecordedSprayMode`.
-- **`createSprayWorkOrder`:** `registry-work-orders.ts` 1952–2340 resolves field and catalog product (must be `category === 'crop_protection'` and `base_price.unit === 'L'`), parses the rate from `rateLPerAcre ?? rateLPerAc ?? rate_l_ac ?? rate` (1983–1988), validates growth stage, sprayer changeover, zone acres, ticket, setup bounds, tank mix, inventory reservation, expired stock, operator id, `sprayLegalContextWithBuffer`, `checkZoneSprayBlocks`/`checkStandardSprayBlocks`, `applySprayLabelChecks`, then calls `createOperationWorkOrder` with `effectData.kind = 'spray_field'` and `rateLPerAcre: rateValue`. `maybeActivateCropWorkOrder(..., { requireRunnable: true })` binds resources or returns `QUEUED` with `enablingTool: activate_work_order`.
-- **Engine mutation:** `crop-operations.ts#applySprayWorkOrderCore` (863–1215) derives `appliedRateLPerAcre` (including over-apply and calibration error), books `crop_protection` debit / `inventory` credit for the consumed litres, writes `sprayApplications`, `sprayRateByProduct`, `rei` until tick/day/year, `plantBackUntil*/Applied*`/`plantBackRequiredDays`, `herbicideCarryover`, `sprayDamage`, `weedSeedbank` and a residue record through `#applySprayWorkOrder` (1339–1370). Nothing is a notice-only effect.
-- **Scheduler/Night caller:** `engine/crop-completion.ts` line 1767 routes completed spray work orders into `applySprayWorkOrder`; `engine/scheduler/index.ts#runScheduler` settles terminal orders (with `settlementFailedReason` + `CROP_SETTLEMENT_FAILED` on fault).
-- **Persisted state and invariants:** order `effectData`, `field.rei`, `field.plantBack*`, `field.herbicideCarryover`, `field.sprayRateByProduct`, `field.sprayDamage`, `state.inventory`, `state.ledger`, sprayer hygiene seam. `state/invariants.ts#assertStateInvariants` (127) calls `assertSprayerHygieneState` (155); `state/invariants-extra.ts` (1803+) validates hygiene records and product classes.
-- **Observation/alert:** `w3-read-tools.ts#get_crop_protection_label`, `observe.ts#buildObservation` label view (375–424), sprayer-hygiene alerts (`sprayer-hygiene.ts#sprayerHygieneAlerts`, 927+), `get_field_status`/`get_inventory`/`get_work_orders`.
-- **Ledger/NAV settlement:** `postLedgerEntry` in `#applySprayWorkOrderCore` (949–982) books the chemical expense with standing multiplier; growing-crop value is later priced by `scoring.ts#computeNav` via `crop-valuation.ts#growingCropValueCents`.
-- **Exact source symbols:** `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` → `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` → `src/farmbench/engine/crop-completion.ts` → `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder`.
-- **Evidence class:** source-verified.
+- **Boundary.** The `spray_field` handler (`field-work.ts`) runs `workWindowBlock`, drift decision, `sprayThresholdBlock`, a rate cap check (`labelRateExceeded`), and `duplicateSprayForField`; then calls `createSprayWorkOrder` and `withRecordedSprayMode`.
+- **Booking.** `createSprayWorkOrder` validates field/product (crop_protection and unit L), positive finite rate, stage match, owned sprayer resolution, changeover, zone scope, sprayer setup bounds, tank-mix compatibility, inventory reservation, expiry marker, legal label blocks, label violations, and funding. It persists a `spray_field` effect carrying `productId`, `rateLPerAcre`, setup, ticket and resolved sprayer id; then `maybeActivateCropWorkOrder(requireRunnable: true)`.
+- **Completion.** The scheduler advances the order and, on transition to `complete`, calls `applyCropWorkOrderCompletion` → `applySprayWorkOrder`. `applySprayWorkOrderCore` debits the product lots (`quantityL = round(appliedRate × acres)`), posts the ledger, updates field state, prices drift complaints and stop breaches, and applies expired-stock violations; `applySprayWorkOrder` then writes sprayer residue/contamination.
+- **Label gates.** `sprayLegalContextWithBuffer` derives harvest day, hours since REI, plant-back elapsed days and sensitive distance from state first; caller numbers are only used when no state fact exists. A caller buffer is max'd against the label buffer.
+- **Resistance.** On each agronomy pass `fieldMoaResistance` replays completed spray work orders through `resistanceFactorAfterSpray`; the persisted factor feeds the next spray's threshold gate and the observation readout.
+- **State change is real.** A completed spray increments `sprayApplications`, writes `sprayRateByProduct` for the year, stamps `rei`, the plant-back horizon, `herbicideCarryover`, `sprayDamage`, `weedSeedbank` and removes beneficials for a broad-spectrum insecticide. These fields are consumed by yield/quality (stages 4–5).
 
-## Why F is partial (CP-1)
+## Findings touching this stage
 
-The only hard gate that emits `LABEL_RATE_EXCEEDED` is `field-work.ts` lines 424–439, keyed to `rateLPerAcre`. `rateLPerAcre` is not in `fallbackArgKeysFor('spray_field')` and no `TOOL_ARG_ALIASES` entry mirrors `rate_l_ac`/`rateLPerAc` to it, so a provider call using the documented `rate_l_ac` sees `rateLPerAcre = 0` and skips this code. `createSprayWorkOrder` still hard-blocks the over-rate as `LABEL_VIOLATION` because `strictLabelPolicy()` defaults true (CP-3), so the chemical is not consumed — but the specific advertised rejection code and the priced standard-policy behavior are not reachable. This is a dead advertised capability/schema-parity defect, not a money mint or core-loop blocker.
+- F-CP1 (Medium) — `spray_field` max-rate pre-check ignores the `rate_l_ac` alias.
+- F-CP2 (Medium) — expiry is a lot-id substring, not a shelf life.
+

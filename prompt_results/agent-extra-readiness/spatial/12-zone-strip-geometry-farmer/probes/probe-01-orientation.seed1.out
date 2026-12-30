@@ -1,0 +1,85 @@
+{
+  "seed": "1",
+  "ruleset": {
+    "rulesetId": "realism_v1",
+    "gridTickEnabled": true
+  },
+  "field": {
+    "id": "F-001",
+    "acres": 40,
+    "widthM": 200,
+    "lengthM": 809,
+    "gridRef": {
+      "fieldId": "F-001",
+      "cellM": 1,
+      "originEastingM": 0,
+      "originNorthingM": 0,
+      "widthCells": 200,
+      "heightCells": 809,
+      "chunkCells": 64
+    },
+    "zoneCount": 2,
+    "zones": [
+      {
+        "id": "Z-01",
+        "acres": 20,
+        "yieldPotentialPct": 113
+      },
+      {
+        "id": "Z-02",
+        "acres": 20,
+        "yieldPotentialPct": 87
+      }
+    ],
+    "zoneAcresTotal": 40
+  },
+  "toolSurface": {
+    "get_grid_statusListed": true,
+    "get_management_zonesListed": true
+  },
+  "gridBeforeTick": {
+    "code": "OK",
+    "gridRef": {
+      "fieldId": "F-001",
+      "cellM": 1,
+      "originEastingM": 0,
+      "originNorthingM": 0,
+      "widthCells": 200,
+      "heightCells": 809,
+      "chunkCells": 64
+    },
+    "liveGridIsNull": true,
+    "strips": null
+  },
+  "gridAfterOneDay": {
+    "code": "OK",
+    "liveGridIsNull": false,
+    "cellM": 1,
+    "strips": {
+      "zones": {
+        "Z-01": [
+          {
+            "startRow": 0,
+            "startCol": 0,
+            "rows": 405,
+            "cols": 200,
+            "coveredCells": 81000
+          }
+        ],
+        "Z-02": [
+          {
+            "startRow": 405,
+            "startCol": 0,
+            "rows": 404,
+            "cols": 200,
+            "coveredCells": 80800
+          }
+        ]
+      },
+      "headlandRows": 0
+    },
+    "qDayByZone": {},
+    "fieldQDay": 1
+  },
+  "lastNightClosed": null
+}

@@ -1,61 +1,41 @@
-# Stage 2 — Purchase and inventory (`lime`)
+# Stage 02 — Purchase and inventory
 
-**Result: fully functional.** Evidence class: **source-verified**. No runtime probe.
+## Scope
 
-## Gate table
-
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | pass | `order_input` (order 51, `M/A/E`) and `cancel_input_order` (51.2) are single registrations in `tools/registry/inputs.ts`. |
-| Reachable | pass | No domain prerequisite; `order_input` only needs a catalog id and cash. |
-| Executed | pass | `placeInputOrder` validates quantity/supplier/cash and posts a balanced ledger entry; `deliverDueInputOrders` is called from the `markets` tick system. |
-| Effective | pass | Cash debited once at order, integer tons added to inventory on the morning delivery tick, catalog price used. |
-| Observable/recoverable | pass | Result reports `dueDay`, `dueYearIndex`, `etaTick`, `costCents`, `unitPriceCents`; `pendingInputs`/`get_inventory` disclose undelivered and delivered lots; cancellation refunds via a balanced posting. |
-| Settled/durable | pass | `prepaid_expenses` → `inventory` hand-off is balanced; lots persist `valueCents` and NAV sums them. |
-| Repeatable/economical | pass (technical) | Cancellation/refund and repeat orders are source-live; no economic claim (seed-specific) is made. |
+Verify the purchase tool debits cash once, adds integer units to input
+inventory, enforces lead time, and that a rejected purchase posts nothing.
 
 ## Evidence matrix
 
-| Material claim | Source symbol | Evidence class | Verdict |
-|---|---|---|---|
-| Price comes from the catalog, caller price ignored | `engine/input-market.ts#placeInputOrder:662,771-813`; `tools/registry/inputs.ts:173-185` | source-verified | confirmed |
-| Quantity must be a positive safe integer | `input-market.ts:617-623` | source-verified | confirmed (integer tons) |
-| Lead time is enforced | `input-market.ts:655-660` (`next_morning` → 1 day); `dueDay`/`dueYearIndex` at `:881-906` | source-verified | confirmed |
-| Cash debited once at order | `input-market.ts:921-933` posts `prepaid_expenses` debit / `cash` credit, then sets `finance.cashCents = accountBalanceCents(ledger,'cash')` at `:970-975` | source-verified | confirmed |
-| Rejected purchase posts nothing | All early returns (`:617-849`) return the unchanged `state` before `postLedgerEntry` | source-verified | confirmed |
-| Inventory arrives on delivery | `input-market.ts#deliverDueInputOrders:1050-1116` adds lot `{ productId:'lime', quantity, unit:'t', valueCents: amountCents }`, removes the scheduled item, and posts `inventory` debit / `prepaid_expenses` credit | source-verified | confirmed |
-| Delivery has a live Night/morning caller | `engine/market-system.ts:48,987` calls `deliverDueInputOrders(next)`; `markets` is a slot in `tick.ts#CANONICAL_SYSTEM_ORDER` | source-verified | confirmed |
-| Partial fill / stock-out are explicit | `input-market.ts#inputAvailability`, `#rationedSupplyQuantity`, codes `PARTIAL_FILL`/`STOCK_OUT` at `:695-751,977` | source-verified | confirmed |
-| Cancellation is recoverable and non-minting | `input-market.ts#cancelInputOrder:396-...` refunds `amount - fee` to cash and credits `prepaid_expenses` | source-verified | confirmed |
+| Step | Trace | Evidence class |
+|---|---|---|
+| Tool | `order_input`, `src/farmbench/tools/registry/inputs.ts` order 51, domain `inputs`, phase `M/A/E`, closed schema via `inputActionSchema('order_input')` | source-verified |
+| Product resolution | Handler reads `product`/`item`; looks up the catalog product and supplier; a missing product returns `UNKNOWN_ID` | source-verified |
+| Quantity rule | `src/farmbench/engine/input-market.ts#placeInputOrder`: `!Number.isSafeInteger(quantity) || quantity <= 0` → `VALIDATION_ERROR` with reason "quantity must be a positive safe integer" | source-verified |
+| Lead time | `placeInputOrder`: `supplier.delivery === 'next_morning' ? 1 : ...`; `coop_standard` is `next_morning`, so `dueDay = day + 1` (with year roll) | source-verified |
+| Cash debit (once) | `placeInputOrder` posts `debit prepaid_expenses` / `credit cash` with `costCents`, then sets `finance.cashCents = accountBalanceCents(ledger, 'cash')`; only one `postLedgerEntry` call per accepted order | source-verified |
+| Delivery into inventory | `#deliverDueInputOrders` called from `src/farmbench/engine/market-system.ts` (markets tick) on `phase === 'morning'`; posts `debit inventory` / `credit prepaid_expenses` and appends an `InventoryLotState` with `productId: 'lime'`, `unit: 't'`, `quantity: fulfillable` | source-verified |
+| Rejected purchase | All refusals (`VALIDATION_ERROR`, `UNKNOWN_ID`, `STOCK_OUT`, `INSUFFICIENT_FUNDS`, `COD_REQUIRED`) return the original `state` before the ledger/scheduled mutation | source-verified |
+| Partial fill | `fulfillable < quantity` returns `PARTIAL_FILL`; cash is charged only for the filled quantity | source-verified |
+| Stock caps | `INPUT_STOCK_CAPS.soil_amendment = 500` sale units | source-verified |
+| Inventory read | `get_inventory` (`src/farmbench/tools/registry/observe.ts`, domain `observe`, phase `*`, read-only) returns `state.inventory`; observation exposes `pendingInputs`, not the delivered lot list | source-verified |
+| In-transit read | `src/farmbench/engine/input-market.ts#inputMarketObservation` exposes `inputOrdersInTransitCents` and `scheduledInputOrders` through `get_input_market` | source-verified |
+| Existing tests | `tests/unit/w1-inputs-validation.test.ts` and `tests/unit/engine/enh-input-market-honesty.test.ts` cover rejected/affordable orders; not executed | committed-artifact |
 
-## Complete trace
+## Findings relevant to this stage
 
-- **Public tool/action & schema:** `order_input` — `stringArgAny('product','item')`,
-  `numberArg('quantity', 'qty')`, optional `deliveryDay`, `supplier`, `supplierStockUnits`;
-  closed `inputActionSchema('order_input')` (`tools/registry/inputs.ts:57,155-164`).
-  `apply_lime` requires delivered inventory before booking.
-- **Registration / availability:** `tools/registry/inputs.ts` `order: 51`; no
-  `available` predicate; phase `M/A/E`. `TOOL_REGISTRY#TOOL_BY_NAME` throws on duplicates.
-- **Handler:** `inputs.ts` invoke resolves the catalog product and supplier and calls
-  `engine/input-market.ts#placeInputOrder(state, product, supplier, quantity, options)`.
-- **Engine mutation:** ledger posting at `input-market.ts:921-933`; `scheduled` row
-  `kind:'input_delivery'` at `:907-920`; `finance.cashCents` re-derived from the ledger.
-- **Scheduler/Night caller:** `engine/market-system.ts#createMarketSystem` invokes
-  `#deliverDueInputOrders` at `:987`, which is guarded to `state.clock.phase === 'morning'`
-  (`input-market.ts:1051`) and runs on or before the due absolute day (`:1055-1061`).
-- **Persisted state & invariants:** scheduled item fields checked in
-  `state/invariants-extra.ts:793-...` (`productId`, `quantity`, `unit`, `inventoryLotId`);
-  lot id uniqueness is thrown on at `input-market.ts:1073-1077`.
-- **Observation/alert:** `etaTick` in result (`:996-997`); `INPUT_ETA_REVISED` notice on
-  short fill (`inputs.ts:440-470`); `INPUT_DELIVERY_LATE` notice (`:1117-1129`);
-  `tools.md` "pendingInputs lists paid-but-undelivered input orders".
-- **Ledger/NAV settlement:** order `prepaid_expenses`/`cash`; delivery `inventory`/
-  `prepaid_expenses`; `scoring.ts#collectRawSums` sums `lot.valueCents` and
-  `prepaid_expenses` once each, so no double count across the hand-off.
-- **Evidence class:** source-verified. Committed-artifact schemas exist for `order_input`,
-  but no runtime purchase was re-probed.
+- **L-06 (Medium)** — `order_input` schema advertises `product_id` and the
+  boundary normalizer maps `product_id → productId`, but the handler reads only
+  `product`/`item`. A caller following the common `product_id`/`productId`
+  convention gets `UNKNOWN_ID` with an empty `productId`.
+- **L-09 (Low)** — the closed `order_input` schema admits price keys
+  (`priceCents`, etc.) that the handler silently discards without returning
+  `ignoredArgs`.
 
-## Notes / open items
+## Status
 
-- No open lime-specific purchase defect found. L-3 (unit `t`) is carried from Stage 1;
-  it does not affect this stage's balanced posting or integer delivery.
+- `lime` purchase: cash debited once, integer ton quantity validated, 1-day
+  `next_morning` lead time, inventory lot arrives on the morning tick, rejected
+  purchases leave state untouched — **functional** (`source-verified`).
+- Alias friction on `product` key (L-06) is a recoverable Medium defect.
+- Runtime probe: not performed.

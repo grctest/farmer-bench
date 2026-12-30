@@ -1,37 +1,84 @@
-# Stage 4 - Lightning gating
+# 04 — Lightning gating
 
-## What works (source-verified)
+## Scope
 
-- `LIGHTNING_BASE_PROBABILITY = 0.06`, doubled on summer days 120-260 and cut
-  to 0.4x otherwise, drawn with `bernoulli` on `weather.ops`
-  (`work-windows.ts:16`, `:106-113`). A lightning day closes all three windows
-  (`LIGHTNING_WINDOW`) and sets `restartDelayHours: 2`.
-- Harvest is assessed separately from spray and both respect lightning
-  (`work-windows.ts:221-277`); `harvest_field` refuses a closed harvest window
-  (`field-work.ts:683-691`).
-- `workWindowOperationForOrder` maps spray/harvest orders to their verdicts and
-  everything else to outdoor (`work-windows.ts:331-338`).
-- The restart delay is now consumed on the resume path: `autoResumeDecision`
-  computes `resumeAfterTick` (`carry-over.ts:665-690`) and the scheduler resume
-  loops hold the order until it passes (`scheduler/index.ts:1827-1830`,
-  `:1929-1932`). This partially closes old L4.
+Does lightning probability actually close the window for harvest and crew safety?
 
-## Gaps for an agent
+## Source verification (`source-verified`)
 
-- **Lightning is a day-long boolean with no storm model** (old M3, Medium): a
-  single strike closes the whole day for every field, with no per-phase or
-  per-hour intensity, distance or link to precipitation/convective cells.
-- **No priced safety consequence** (M4, Medium): `safety.ts` has no lightning
-  link; working a lightning day costs only a refused call, and the gate can be
-  bypassed (H1).
-- The restart delay rounds 2 h up to a 6 h phase, is not applied by the manual
-  resume/activation tools, and is rarely binding because the window stays
-  closed for the rest of the day (P1, Partially resolved).
-- Active and queued harvest/spray/outdoor orders keep running through a
-  lightning day (H1, High).
+- `src/farmbench/engine/work-windows.ts#LIGHTNING_BASE_PROBABILITY` is `0.06`.
+  `workWindowForDay` doubles it on summer days 120–260 and cuts it to `0.4x`
+  elsewhere, drawing on the independent `weather.ops/bernoulli` stream.
+- A lightning day sets `lightningWindow: true` and `restartDelayHours: 2`.
+- `assessWorkWindow` returns `LIGHTNING_WINDOW` for spray, harvest and outdoor
+  before the smoke branch (lightning takes precedence) and forces
+  `status: 'closed'`.
+- `workWindowBlock` refuses `spray_field` / `harvest_field` with
+  `WORK_WINDOW_CLOSED` and `reason: LIGHTNING_WINDOW`; the scheduler resume gate
+  holds with `LIGHTNING_WINDOW` and computes `resumeAfterTick` from
+  `restartDelayHours` (`src/farmbench/engine/scheduler/carry-over.ts`
+  `autoResumeDecision`, lines ~685–710).
+- Night work is gated by `workWindowGateForOrder(state, 'night_work')` in
+  `src/farmbench/engine/labor-system.ts` (line 611).
+- `src/farmbench/engine/workforce.ts#workWindowLabourStatus` publishes the
+  outdoor gate for crew reads.
 
-## Verdict
+## Runtime probe (`runtime-probed`)
 
-**Functional as a gate, not as a hazard.** Lightning closes the window and the
-agent is told why, but nothing is priced and the closure is bypassable outside
-the creation/resume paths.
+Seed `1`, day 145 (`smoke=17`, `lightning=true` — a lightning-only closure):
+
+- `manage_work_windows action=read` → all three verdicts `closed`, `reasons:
+  ["lightning"]`, `code: LIGHTNING_WINDOW`, alert `workwindow:lightning`.
+- `get_observation` → `weather.lightningWindow: true`, alert
+  `workwindow:lightning` (`severity: high`, `enablingTool: manage_work_windows`).
+- `spray_field` → `PRECONDITION_FAILED`, `code: WORK_WINDOW_CLOSED`,
+  `reason: LIGHTNING_WINDOW`, `restartDelayHours: 2`.
+- `harvest_field` → the same `LIGHTNING_WINDOW` refusal.
+- `get_spray_stop_status` → `workWindow.spray: { status: closed,
+  code: LIGHTNING_WINDOW }`.
+- Day 136 (`smoke=69`, `lightning=true`) yields `code: LIGHTNING_WINDOW` with
+  `reasons: ["lightning", "smoke:69"]`: lightning wins the code, smoke is kept
+  in the reasons list.
+- Frequency: 24 lightning days in seed 1 year 0 (6.6%), consistent with the
+  summer-weighted base probability (≈22 expected); 16 fall in the spray season.
+
+## What works
+
+- Lightning is a real seeded driver (`bernoulli` on its own stream) and closes
+  spray, harvest and outdoor verdicts.
+- The refusal names the delay (`restartDelayHours: 2`) so the agent can compute
+  when work reopens.
+- Lightning takes precedence over smoke in the verdict code.
+
+## What is broken or missing
+
+1. **In-flight and queued orders still progress on a lightning day (High).** The
+   same scheduler gap as smoke: `workWindowGateForDispatch` is only consulted on
+   resume, not in the active-order and queued-dispatch loops
+   (`src/farmbench/engine/scheduler/index.ts`). A lightning day does not pause an
+   active harvest.
+2. **`workWindowForecast` does not publish lightning probability, only the
+   boolean-derived verdict** for three days; a probability band is not exposed
+   so the agent cannot distinguish a near-threshold day (Low).
+3. **`manage_work_windows` read omits `restartDelayHours` (Low).** It is only
+   visible in the refusal payload, not in the morning read, so a planning agent
+   must trigger a refusal to learn the 2-hour delay.
+4. **`restartDelayHours` is a hard 2 for every lightning day (Info).** No tie to
+   the number of lightning strikes or the time of day; calibrated as a flat
+   provisional constant. Not a blocker for the operational loop.
+
+## How to fix it
+
+- Use the same scheduler loop enforcement fix as smoke (pause `active` and hold
+  `queued` orders when `code !== 'OK'`), and surface a
+  `WORK_ORDER_PAUSED`/`LIGHTNING_WINDOW` notice with the gate's `enablingTool`.
+- Add `restartDelayHours`, `lightningProbability` and `threshold` to the
+  `manage_work_windows` read payload and `weather.workWindow` block.
+- Optionally expose the next-day lightning band on `workWindowForecast`.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: **lightning gating works on new bookings and resumes; in-flight
+  orders are not held**
+

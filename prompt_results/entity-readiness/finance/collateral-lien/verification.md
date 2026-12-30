@@ -1,55 +1,138 @@
-# Verification — collateral and lien release
+# Verification
 
-## Scope of this run
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
 
-- Prompt: `prompts/plan-prompt/finance-07-collateral-lien.md`.
-- Method: source-first audit. Design input was the non-test Markdown directly under `lat.md/` plus `README.md` and `CHANGELOG.md`, with the focus sections listed in the prompt; implementation map from `lat.md/tool-catalog.md`, `tool-plumbing.md`, `tools.md`. Current findings were derived from `src/` before consulting the prior report in this folder.
-- Persona recorded: seed `1`, default `standard` ruleset, shipped standard opening farm (operating line and term loans, no pledge at open), horizon 365 crop days / 1,460 ticks. Instrument = financial state, not a strategy.
+**Runtime status:** no fixed-seed dispatcher probe, no `bun test`, no full check chain, no live model provider. All claims in this report are `source-verified`; none is `runtime-probed`. The recorded harness scenario (for reproduction by a future authorized probe) is seed `collateral-lien-audit-2026`, ruleset `realism_v1`, opening `buildStartingState(default catalog)` year 0 day 1, horizon 365 days (with a year-1 repeat).
 
-## Operator constraints — compliance
+## Method
 
-| Constraint | Status |
+- Read the required `lat.md/` design docs (`finance.md`, `finance-night.md`, `information-programs.md`, `events-markets.md`, `enterprise-economics.md`, `marketing-channels.md`, `scoring.md`, `invariants.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, plus root `README.md` and `CHANGELOG.md`).
+- Re-derived the path `TOOL_REGISTRY → providerVisibleTools/exportToolSchemas → availableToolsForState → validateToolArgs/normalizeToolArgKeys → invokeTool → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants`.
+- Used `rg` over `src/farmbench` for symbols and call sites; used a read-only `bun -e` import of `TOOL_REGISTRY` and `TOOL_ARG_ALIASES` to inspect generated provider schemas without executing any tool or tick.
+- Evidence classes: `source-verified` for every claim below; `committed-artifact` / `historical` only where a prior report is named; `runtime-probed` is unused.
+
+## Source symbol anchors
+
+Occurrence counts are `rg -n "\b<symbol>\b" src/farmbench --glob '!*.test.ts'` on 2026-12-29.
+
+| Anchor | File | Exported | Occurrences | Status |
+|---|---|---|---|---|
+| `lender.ts#LENDER_COVENANTS` | `src/farmbench/engine/lender.ts:86` | yes | 5 | present |
+| `lender.ts#COVENANT_THRESHOLDS` | `:100` | yes | 12 | present |
+| `lender.ts#COVENANT_CHECK_DAY` | `:108` | yes | 17 | present |
+| `lender.ts#GUARANTEE_FEE_BPS` | `:1487` | yes | 2 | present |
+| `lender.ts#lienSaleGuard` | `:912` | yes | 41 | present |
+| `lender.ts#lienSaleStatusForLot` | `:961` | yes | 17 | present |
+| `lender.ts#eligibleCollateralFromState` | `:258` | yes | 4 | present |
+| `lender.ts#hasWarehouseReceipt` | `:172` | yes | 8 | present |
+| `lender.ts#warehouseReceiptKey` | `:167` | yes | 5 | present |
+| `lender.ts#recordWarehouseReceipt` | `:181` | yes | 3 | present |
+| `lender.ts#recordCollateralPledge` | `:680` | yes | 5 | present |
+| `lender.ts#recordLienRelease` | `:862` | yes | 3 | present |
+| `lender.ts#lienSaleDecision` | `:924` | no (internal) | 3 | present |
+| `lender.ts#checkLenderCovenants` | `:1177` | yes | 3 | present |
+| `lender.ts#covenantRemedy` | `:580` | yes | 5 | present |
+| `lender.ts#rolloverOperatingLine` | `:1381` | yes | 3 | present |
+| `lender.ts#guaranteePricingCents` | `:1511` | yes | 4 | present |
+| `lender.ts#lenderReadoutExtras` | `:1585` | yes | 3 | present |
+| `credit.ts#COLLATERAL_ADVANCE_PCT` | `:973` | yes | 6 | present |
+| `credit.ts#pledgedCollateralValueCents` | `:979` | yes | 4 | present |
+| `credit.ts#pledgedCollateralHeadroomCents` | `:1009` | yes | 11 | present |
+| `credit.ts#lenderStandingTermFactor` | `:919` | yes | 7 | present |
+| `credit.ts#recordLoanDefaultConsequences` | `:684` | yes | 5 | present |
+| `credit.ts#applyCreditRatingEvent` | `:654` | yes | 4 | present |
+| `reputation.ts#COUNTERPARTY` | `:16` | yes | 127 | present |
+| `reputation.ts#LENDER_REPUTATION_KEY` | `:74` | yes | 9 | present |
+| `reputation.ts#reputationPriceMultiplier` | `:103` | yes | 16 | present |
+| `reputation.ts#reputationTermsMultiplier` | `:109` | yes | 12 | present |
+| `reputation.ts#reputationServiceFeeMultiplier` | `:119` | yes | 12 | present |
+| `reputation.ts#recordDefaultReputation` | `:262` | yes | 5 | present |
+| `finance-credit.ts#creditAliasInvoke` | `:105` | no (internal) | 3 | present |
+| `finance-credit.ts#financeCreditToolEntries` | `:235` | yes | 4 | present |
+| `finance-credit.ts#pay_off_lien` (handler) | `:1211` | n/a | 19 | present |
+| `finance-credit.ts#pledge_collateral` (handler) | `:957` | n/a | 8 | present |
+| `finance-credit.ts#release_lien` (handler) | `:1088` | n/a | 26 | present |
+| `finance-credit.ts#record_collateral_pledge` | `:1723` | n/a | 3 | present |
+| `finance-credit.ts#record_lien_release` | `:1735` | n/a | 3 | present |
+| `finance.ts#get_lender_status` | `:1572` | n/a | 21 | present |
+| `finance.ts#upcomingNamedDeadlines` | `:257` | no | 3 | present |
+| `finance.ts#borrow_operating_line` | `:377` | n/a | n/a | present |
+| `finance.ts#refinance_loan` | `:800` | n/a | n/a | present |
+| `finance/lending-night.ts#operatingLineRateBps` | `:72` | yes | 1 | present |
+| `finance/lending-night.ts#interestAccrualNight` | `:103` | yes | 1 | present |
+| `finance/lending-night.ts#covenantsNight` | `:196` | yes | 1 | present |
+| `observe.ts#buildObservation` | `:5509` | yes | n/a | present |
+| `observe.ts#lenderObservation` | `:5444` | no | 2 | present |
+| `observe-alerts.ts#namedDeadlines` | `:780` | yes | n/a | present |
+| `tick.ts#runTick` | `:83` | yes | 9 | present |
+| `ledger.ts#postLedgerEntry` | `:150` | yes | 517 | present |
+| `scoring.ts#computeNav` | `:1141` | yes | 42 | present |
+| `state/invariants.ts#assertStateInvariants` | `:256` | yes | 29 | present |
+| `insurance-engine.ts#createInsurancePolicy` | — | yes | 9 | present |
+| `insurance-engine.ts#indemnityCents` | — | yes | 17 | present |
+| `options.ts#optionPremiumCentsPerUnit` | — | yes | 3 | present |
+| `options.ts#shouldExerciseOption` | `:415` | yes | 2 | present |
+| `options.ts#settleOptionPosition` | `:426` | yes | 5 | present |
+| `negotiation.ts#createNegotiationSession` | `:373` | yes | 3 | present |
+| `markets.ts#ForwardMarketingContract` | — | yes | 12 | present |
+| `markets.ts#FUTURES_INITIAL_MARGIN_RATE` | — | yes | 7 | present |
+| `market-system.ts#futuresSettlementEntries` | — | yes | 9 | present |
+
+All prompt-cited symbols resolve in the current tree and have live occurrences beyond their declaration. The cross-instrument anchors above were checked for presence and live callers, not re-audited as separate entities (scope guardrail).
+
+## Provider schema introspection (static)
+
+Read-only import of `TOOL_REGISTRY` on 2026-12-29 (no dispatcher, no state mutation, no tick):
+
+- `pledge_collateral`: includes `collateral_id`, `loan_id`, `collateralValueCents`, `collateral_value_cents`; `validateToolArgs` runs against `aliasExpandedSchema` so camelCase `collateralId`/`loanId` are accepted and normalized.
+- `release_lien`, `pay_off_lien`, `record_collateral_pledge`, `record_lien_release`: include `collateral_id` and `loan_id`.
+- `get_lender_status`: includes `whatIf`, `filedDocuments`, `rating`, `guaranteePct`, `guaranteedAmountCents`, `baseRateBps`, `debtCents`, `ebitdaCents`, `maxRatio`, `haircutPct`, `receivablesCents`, `inventoryCents`, `tierCapCents`, `openBreaches`, `day`.
+- `request_credit`: includes `rating`, `primePct`, `guaranteePct`, `downPaymentPct`, `salesClosingDay`, `acreageReportDay`, `premiumDueDay`, `loan_id`; `borrow_operating_line` and `refinance_loan` include `consent`.
+- `normalizeToolArgKeys` maps `collateral_id → collateralId` and `loan_id → loanId` (`registry-types.ts`).
+- No duplicate `name` entries exist in `TOOL_REGISTRY` for the collateral tools (registry construction asserts uniqueness).
+
+## Sale-outlet enumeration
+
+`rg "lienSaleGuard\(|lienSaleStatusForLot\(|fishLienSaleGuard\(" src/farmbench --glob '!*.test.ts'`:
+- 38 raw matches: 3 definitions (`lender.ts:912`, `:961`, `:992`) and 1 internal call inside `fishLienSaleGuard` (`lender.ts:998`), leaving **34 guard call sites across 21 files**.
+- The full per-file table is in [stage-3](stage-3-pricing-and-settlement-math.md#sale-outlet-call-sites-34-guard-calls-21-files).
+- The prompt's historical count of 17 is stale; the current tree has 34.
+
+## Covenant-marker writer check
+
+- `withCovenantMarker` is called in `src/` only at `tools/registry/finance.ts:484` for `COVENANT_NEW_DEBT_MARKER`.
+- `COVENANT_COLLATERAL_SALE_MARKER` is only read (`lender.ts:1165`, `finance.ts:459`) and cleared (`lender.ts:877`); there is no writer. This is the evidence for LIEN-07.
+
+## lat.md references
+
+All touched docs resolve:
+
+| Reference | Resolved |
 |---|---|
-| No tests or test commands (`bun test`, harnesses, CI) | **Complied** — none run. |
-| No fixed-seed dispatcher probe | **Complied** — skipped; runtime **not re-probed**. Static file/symbol evidence only. |
-| No subagents / nested agents | **Complied** — all work done in this session. |
-| No live model/LLM API | **Complied**. |
-| No source/test/catalog/config/lat.md modification | **Complied** — only the 12 report markdown files in `prompt_results/entity-readiness/finance/collateral-lien/` were written. |
-| Exact report folder / overwrite prior files | **Complied**. |
+| `lat.md/finance.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/information-programs.md` | yes |
+| `lat.md/events-markets.md` | yes |
+| `lat.md/enterprise-economics.md` | yes |
+| `lat.md/marketing-channels.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/invariants.md` | yes |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| root `README.md`, `CHANGELOG.md` | yes |
 
-## What was verified (source-verified)
+## What was not run
 
-1. **Terms** — `LENDER_COVENANTS` (7 names), `COVENANT_THRESHOLDS` (500,000¢ / 0.6 / 1.2 / 200,000¢), `COVENANT_CHECK_DAY = 306`, `CURE_WINDOW_DAYS = 7`, `GUARANTEE_FEE_BPS = 150`, due day 275, all in `src/farmbench/engine/lender.ts`. `get_lender_status` (`finance.ts:1500`) publishes state-derived rate/rating/base; top-level `rateBps` is persisted (`1750`).
-2. **Opening/eligibility** — `pledge_collateral` (`finance-credit.ts:781`) enforces a real asset and a state warehouse receipt for stored lots; idempotent via `lender.ts#recordCollateralPledge:637`; rejected openings return unchanged state. `record_warehouse_receipt` is a registered tool (`:1362`).
-3. **Pricing/settlement** — `lender.ts#lienSaleGuard:844`/`#lienSaleStatusForLot:893`/`#fishLienSaleGuard:924` derive one decision; `SALE_REQUIRES_LIEN_RELEASE` verified at 22 call sites across grain, elevator, direct, specialty, machinery, auctions, structures, leases, manure, energy/export, fish, contracts, futures/limit and perennial outlets. `pay_off_lien` posts balanced integer cents from ledger truth; `release_lien` is payoff-gated and clears stale markers. Aliases registered and forwarding via `#creditAliasInvoke:98`.
-4. **Nightly life** — `finance-system.ts#createFinanceSystem:130,192` wires `covenantsNight` (`lending-night.ts:149`), which calls `checkLenderCovenants` at `computeNav(...).total`, prices waivers once, sets cure-by 313, defaults past it with rating + reputation memory, rolls the line and promotes the failure candidate.
-5. **Cross-instrument** — lien guard plus six live covenant inputs and the insurance-maintained gate (`cropPolicyActiveFor`); `powerExportLienBlock` gates export. The seventh covenant has no writer (F-01).
-6. **Reputation** — `COUNTERPARTY`/`LENDER_REPUTATION_KEY`, bounded multipliers, `recordLoanDefaultConsequences → recordDefaultReputation`, `lenderStandingTermFactor`, round-trip invariant.
-7. **Observation** — `get_lender_status` full disclosure and `observe.ts#lenderObservation:3954`; blocked-sale code maps to `release_lien` (`observe-alerts.ts:4435`); enabling-tool references validated against the registry.
-8. **Failure modes** — 12 enumerated failures each return a specific registered code with unchanged state and an actionable enabling tool; no mint path identified.
-9. **Invariants/NAV** — balanced postings through `ledger.ts#postLedgerEntry:150`; `assertStateInvariants` (`invariants.ts:127`) at `tick.ts:117`; `computeNav` (`scoring.ts:1032`); pledged lots measured once; year-scoped markers.
+- No fixed-seed dispatcher probe (no operator authorization).
+- No `bun test`, full check chain, or live model provider.
+- No state or source file was mutated during this audit.
 
-## What was NOT verified
+## Result
 
-- Any runtime behavior: no dispatcher call succeeded or failed in this audit. Reachability of a tool path through `availableToolsForState`/`validateToolArgs`/`invokeTool` is inferred from registration and handler source, not executed.
-- A fixed-seed 365-day run reaching terminal state, a second-year repeat, entity profitability, and absence of harness faults — all **not verifiable** here.
-- Commit artifacts (`docs/reference/...`, golden shards) were not re-run or recomputed; they are dated evidence, not proof of today's source.
+- Source anchors checked: all present; 0 missing.
+- Sale-outlet guard calls verified in source: 34.
+- Runtime-probed claims: 0.
+- Overall entity verdict: **Partially functional**.
 
-## Findings ledger
-
-| ID | Severity | Stage | Disposition |
-|---|---|---|---|
-| F-01 | High | 5 | Open — dead `no_collateral_sale_without_consent` covenant |
-| F-02 | Medium | 2 | Open — livestock collateral not pledgeable |
-| F-03 | Medium | 2 | Open — `request_credit` pending-pledge bypass |
-| F-04 | Low | 3 | Open — alias fallback arg keys |
-| F-05 | Low | 1 | Open — `whatIf` top-level caller-influenced fields |
-| F-06 | Informational | 3/8 | Open — outlet enumeration inventory; no mint path |
-
-Resolved (not re-reported): LIEN-A, LIEN-B (prior report folder), LIEN-01, LIEN-02 (`rateBps` only), LIEN-03 (as F-06), plus the verified-present warehouse-receipt gate. LIEN-04 remains open as F-04.
-
-## Final verdict restated
-
-- Overall: **Partially functional**.
-- Technical support: **Partially functional** — the core pledge/payoff/release loop and sale guard are live and non-destructive, with F-01–F-05 as the gaps.
-- Economic viability: **Not verifiable** — no authorized fixed-seed probe; source-only.

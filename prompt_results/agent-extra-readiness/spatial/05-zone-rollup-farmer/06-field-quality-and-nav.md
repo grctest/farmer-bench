@@ -1,68 +1,33 @@
-# Stage 6 — Field quality and NAV
+# 06 — Field quality and NAV
 
-**Question (prompt §3.6):** change one zone's quality; does field quality and total NAV move
-by the correctly weighted amount in the same seeded run?
+## Scope
 
-**Docs consulted:** `lat.md/scoring.md#NAV and outcomes` and `#Single-authority valuation
-adjustments` (growing-crop mark is unhaircut `growingCropValueCents`, one authority);
-`lat.md/simulation.md#Tick ordering` (agronomy slot runs before livestock/markets; grid tick
-at the tail); `lat.md/spatial-realism.md#Grid truth` (closed quality reaches scoring through
-`gridQualityFactorFor`).
+Change one zone's quality; does field quality and total NAV move by the
+correctly weighted amount in the same seeded run?
 
-## What works (source-verified)
+## What works
 
-- **The quality-to-NAV chain is live and deterministic.** Full chain:
-  `tick.ts#runTick → agronomy.ts:2261 → grid-tick.ts#applyGridTickToState:1570 →
-  (night) closeNightChunks:1326 → closeDayCell:1433 → qDay[cell]:1438 → cellsByZone:1473-1481 →
-  qDayRollup:1482 → state.gridQuality.fields[fieldId].{qDay,qDayByZone}:1733-1740 →
-  scoring.ts#cropAssetValues:1469 → realism/zone-nav.ts#zoneCropValues:50-64 → growing NAV →
-  defaultPricers.cropValues:306 → computeNav → scoreFarmRun:1291`.
-- **Field mean moves by acreage weights.** `qDayRollup.field` is
-  `Σ(zoneMean × acres)/Σ acres` (`spatial-nutrients-spray-health.ts:1219-1225`), committed as
-  `qDay` and read by `gridQualityFactorFor(state, fieldId)` (`grid-tick.ts:274-287`).
-- **Per-zone quality scales the per-zone crop value**, so a zone's quality change does move
-  the growing-crop part of NAV by that zone's acres × value × factor
-  (`zone-nav.ts:50-64`) — provided the zone has a live, valued stand. The acres-weighted
-  field factor is deliberately **not** applied a second time (`zone-nav.ts:66-68`).
+- **Field quality is acreage-weighted.** `qDayRollup` (`spatial-nutrients-spray-health.ts:1216`) produces `field = Σ(zoneMean × zoneAcres) / Σ zoneAcres`. Probe 2: 90 ac @ 0.2 + 10 ac @ 1.0 → 0.28 (not 0.60).
+- **Total NAV follows the same weighting.** In probe 3's seeded run (36 ac Z-01, 4 ac Z-02), holding growing value constant and lowering only `qDayByZone`:
+  - flat (1,1): NAV growing 710
+  - big zone low (0.2,1): growing 189 → **−521c**
+  - small zone low (1,0.2): growing 663 → **−47c**
+  - the big-zone penalty is ~11× the small-zone penalty, matching the acreage ratio.
+- **The same quality factor reaches harvest settlement.** `crop-completion.ts:1434` and `crop-completion-harvest.ts:735` call `gridQualityFactorFor(state, field.id, order.zoneId)` and apply it to the stand's `cumulativeQuality` before grading/valuing the lot.
+- **Live write is visible.** `advance_one_day` through the dispatcher writes `state.gridQuality` at every Night close (probe 3: `qDayByZone` 0.974833 then 0.969558 as the season warms).
 
-## What is broken or missing for an agent
+## What is broken or missing
 
-- **The NAV move is not observable as a delta.** No tool previews a zone action's field-
-  quality and NAV delta, and no receipt shows settled before/after values. The agent can
-  read `get_grid_status.liveGrid.lod.{fieldQDay,qDayByZone}` (`grid.ts:118-119`) and
-  `get_nav_breakdown.totalCents` (`observability.ts:1487`) but cannot reconcile them because
-  the zone lines omit the quality factor (see stage 5/01-orientation).
-- **Zoned harvest settlement ignores the closed quality.** `crop-zone-commit.ts#settleZonedHarvest`
-  (`:307-366`) and `crop-zones.ts#harvestZone` use the stand's own `cumulativeQuality`, never
-  `state.gridQuality`/`qDayByZone` (grep: no matches in either module). So the factor that
-  raises/lowers the *growing mark* is not carried into the *harvested lot value* that realises
-  the crop. `gridQualityFactorFor` is only called from whole-field paths
-  (`crop-completion.ts:1429`, `crop-completion-harvest.ts:658`, `observe-views.ts:3003`).
-  A zone-quality change therefore moves NAV while the crop is standing, but not the settled
-  sale value at harvest — the rollup "edge" does not survive to cash.
-- **The effect is conditional on a valued zone stand.** With no planted zone stand,
-  `zoneCropValues` returns null (`zone-nav.ts:31-33`) and only the whole-field path (which has
-  no stand either) contributes — so a mid-season quality change on a bare zone has no NAV
-  effect at all, with no tool explaining why.
-- **Quality is committed only at Night** (`grid-tick.ts:1692-1740`), so intra-day reads of
-  `qDayByZone` still show the previous close; the tool carries no `asOf` day in the quality
-  block (`grid.ts:118-119`), although `GridQualityField` has `day`/`yearIndex`
-  (`grid-tick.ts:243-244`).
+- **Per-zone NAV lines do not move with the zone quality.** `get_nav_breakdown`'s `zones` section is built by `zoneGrowingLines` (`zone-observability.ts:164`), which ignores `gridQualityFactorFor`; probe 3 shows the same 651c/59c lines at both flat and big-zone-low quality. The total is right, the audit split is stale (see F-02).
+- **The field `qDay` itself is not readable through the observation or zone readers** (see F-01); an agent can only see it via `get_grid_status` after a tick in the same process.
 
-## How to fix
+## Evidence
 
-1. Carry `gridQualityFactorFor(state, field.id, zone.id)` into `settleZonedHarvest` (and
-   `harvestZone`) so the same zone quality that marked the growing crop prices the harvested
-   lot; record the factor in the settlement receipt.
-2. Add a dry-run zone action preview/receipt that computes
-   `ΔfieldQDay = qDayRollup(...)field` and `ΔNAV = Σ_zones Δ(value × factor)` from the same
-   helpers, with the acres and closed day, so the agent can verify "weighted amount" in one
-   place.
-3. Publish `asOf: { yearIndex, day }` with `qDayByZone`/`fieldQDay` in `get_grid_status`, and
-   a `qualityFactor` column on NAV zone lines, so the agent can tell which close a value came
-   from.
+- `probes/probe-03-live-zone-nav.seed1.out` — NAV deltas, qDay trajectory, zone lines.
+- `probes/probe-02-rollup-weighted.seed1.out` — field-weighted qDay.
+- Source: `grid-tick.ts#qDayRollup` call; `scoring.ts#cropAssetValues`; `crop-completion.ts:1434`.
 
-**Evidence:** source-verified — live chain listed above; harvest gap
-`crop-zone-commit.ts#settleZonedHarvest:307-366`, `crop-zones.ts` (no `gridQuality`),
-whole-field-only consumers `crop-completion.ts:1429`, `crop-completion-harvest.ts:658`.
-No runtime probe (no fixed-seed dispatcher probe run per operator constraint).
+## Fix
+
+Fix F-02 so the zone lines consume the same factor as the scored total, and optionally extend `reconcileNavBreakdown` with a zone-line sum check. Fix F-01 to surface `gridQuality` in the observation.
+

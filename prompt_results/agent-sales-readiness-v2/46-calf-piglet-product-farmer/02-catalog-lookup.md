@@ -1,35 +1,62 @@
-# Stage 2 - Catalog lookup
+# 02 — Catalog lookup
 
-**Question:** compare `beef-calf` and any piglet row in `src/farmbench/catalog/data/products/livestock.json`; is a product id available for each species?
+## Scope
 
-## What the docs say
+Compare `beef-calf` and any piglet row in `src/farmbench/catalog/data/products/livestock.json`; is a product id available for each species?
 
-- [[catalog-domains#Products, markets, and finance]]: product rows are the data contract; `parseProductCatalog` validates the manifest and bundle assembly rejects dangling references.
-- [[catalog-loaders#Animals, apiary, genetics]]: animal ids are a closed union, and an animal's `products` list is what processing validates against.
-- [[livestock#Herds]]: the catalog `base_price` is the single base the sale authority hands to settlement.
+## Catalog rows found
 
-## What the code does
+| Product id | Name | Category | Base price | Unit | Notes |
+|---|---|---|---|---|---|
+| `beef-calf` | Beef calf | `livestock` | 150,000¢ | `head` | "Provisional feeder calf." |
+| `piglet` | Piglet | `livestock` | 5,000¢ | `head` | "Provisional weaned piglet; young-stock sale counterpart to beef-calf." |
 
-Both rows exist in `src/farmbench/catalog/data/products/livestock.json`:
+Both rows exist in `src/farmbench/catalog/data/products/livestock.json` (lines 115 and 131) with `supplier_id: "breeding_stock"` and `confidence: "low"`.
 
-| Product | Unit | Base price | Provenance | Line |
-|---|---|---|---|---|
-| `beef-calf` | head | 150,000 c | `estimate` / low | 114-129 |
-| `piglet` | head | 5,000 c | `estimate` / low | 130-145 |
+The species catalog `src/farmbench/catalog/data/animals/animals.json` advertises them consistently:
 
-The piglet row is explicitly annotated "Provisional weaned piglet; young-stock sale counterpart to beef-calf."
+- `beef_cow_calf.products = ["beef-calf", "cull-cow", "manure"]`
+- `dairy_cow.products = ["milk", "beef-calf", "cull-cow", "manure"]`
+- `swine.products = ["pork", "piglet", "manure"]`
 
-The animal catalog advertises the matching products: `swine.products = ["pork","piglet","manure"]` and `beef_cow_calf.products = ["beef-calf","cull-cow","manure"]` (dairy also lists `beef-calf`), `src/farmbench/catalog/data/animals/animals.json`. The category is listed in the product manifest (`src/farmbench/catalog/data/products/manifest.json`).
+## Wider livestock product coverage
 
-The price is consumed by `livestockProductBaseQuoteCents` as `max(0, product.base_price.amount_cents)` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:223-227`) and handed to `settledLotPriceCents` (`:677-683`).
+The full livestock product list in the same file is:
 
-## Assessment
+`eggs`, `honey_extracted`, `hatchery-chick`, `semen-straw`, `milk`, `wool`, `pork`, `beef-calf`, `piglet`, `cull-cow`, `graded-carcass`, `spent-hens`, `manure`, `lamb`, `meat-chicken`.
 
-**Works:** both species have a catalog product id with a positive, integer head price and a matching animal `products` entry; the bundle loads them as ordinary livestock products.
+`isMappedLivestockProduct` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:196`) resolves only:
 
-**Broken or missing for an AI agent:**
-- Both prices are flat per head and ignore weight, age and grade band: a 250 kg weaned calf, a 550 kg finished beef animal and a newborn all quote 150,000 c as `beef-calf`; a 7 kg weaner and a 140 kg market hog both quote 5,000 c as `piglet`. See F6.
-- The catalog rows are not registered in the crop market state, so the observation's `saleableLots` quote for these lots is zero (stage 8).
-- The `process_livestock` description lists `beef-calf` but omits `piglet` (`src/farmbench/tools/registry/animal-care.ts:1163`), so a text-only agent may not discover that swine can mint piglet lots.
+- mapped to a species: `eggs`, `spent-hens`, `milk`, `wool`, `lamb`, `pork`, `piglet`, `beef-calf`, `cull-cow`, `graded-carcass`, `meat-chicken`
+- explicitly non-animal: `honey_extracted`
 
-**Fix:** give young-stock rows weight- or age-banded prices (or a per-unit formula in the engine, not a caller price), and list every mappable product in the processing tool description. Adding a row is otherwise a clean data change; no code switch falls back to another species.
+That leaves **`hatchery-chick`, `semen-straw` and `manure` unmapped**. `sell_product` rejects them as `INVALID_SALE` with the reason `catalogued livestock product has no source species mapping`.
+
+`hatchery-chick` is a young-stock catalog row with no code caller at all in `src/` — there is no production path and no sale path for it.
+
+## Runtime evidence (`runtime-probed`, seed 1)
+
+`probes/probe-catalog.ts`:
+
+- `isMappedLivestockProduct('beef-calf') === true`, `isMappedLivestockProduct('piglet') === true`, `isMappedLivestockProduct('honey_extracted') === true`.
+- `isMappedLivestockProduct('hatchery-chick') === false`, `'semen-straw' === false`, `'manure' === false`.
+- A direct `sell_product { product: 'hatchery-chick', quantity: 5 }` call returns `INVALID_SALE { reason: 'catalogued livestock product has no source species mapping' }`.
+
+## What works
+
+- The two young-stock rows this prompt cares about exist, have prices and units, and are listed on both `beef_cow_calf` and `swine` animal rows.
+- `beef-calf` is also listed on `dairy_cow` (a dairy calf outlet).
+
+## What is broken or missing for an AI agent
+
+- **F-05 (Medium): three catalog livestock rows have no sale mapping.** `hatchery-chick` (a young-stock product) has no producer and no settlement path; `semen-straw` and `manure` are rejected by `sell_product` with a species-mapping error that does not explain they are non-saleable inputs.
+
+## Fix
+
+- Either add `hatchery-chick` to `NON_ANIMAL_LIVESTOCK_PRODUCTS` and give it a real producer in the poultry hatchery tools, or remove the row from the catalog.
+- For `semen-straw` and `manure`, either map them to their owning non-animal flow (explicit exemptions) or reject them with a specific `NOT_FOR_SALE` reason rather than the misleading species-mapping message.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: **pass for beef-calf and piglet**; **gap for hatchery-chick / semen-straw / manure**.

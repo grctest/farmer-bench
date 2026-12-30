@@ -1,75 +1,251 @@
-# Findings and fixes — The combine (class 9) (`combine_class9`)
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario. All findings below are **source-verified** against current code; none relies on a runtime probe.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/plan-prompt/equipment-06-combine-class9.md`. Evidence class
+`source-verified` only — runtime was not re-probed.
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| C9-01 | Medium | Open | Used purchase mints NAV far below its 12,600,000¢ price |
-| C9-TANK-OBS | Medium | Open | 420-bu grain-tank fill is not observable and no proactive full-tank alert is emitted |
-| C9-CAL-SCOPE | Low | Open (machinery-wide; not applicable to `combine_class9`) | Calibration consequence covers twelve kinds only |
+Ranking: **Critical** (core-loop blocker / state corruption / money mint),
+**High** (advertised capability dead / materially misleading / exploitable),
+**Medium** (partial mechanic / hidden state / material friction), **Low**
+(localized schema/document/helper drift).
 
-Resolved in current source (do not re-report as open): C9-03 / C9-COLD-CAP — see [verification.md#resolved-since-prior-audit](verification.md#resolved-since-prior-audit).
+| Id | Severity | Area |
+|---|---|---|
+| C9-02 | High | Grain tank unload remainder stranded |
+| C9-04 | High | Tank capacity does not gate a harvest pass |
+| C9-01 | Medium | Used-combine NAV basis gap (prior, still open) |
+| C9-05 | Medium | Split combine-loss authorities |
+| C9-06 | Medium | Headerless grain harvest bypass |
+| C9-07 | Medium | Grain tank hidden from readouts |
+| C9-08 | Medium | `unload_grain` has no truck/cart destination |
+| C9-09 | Medium | New-machine NAV cliff on first wear |
+| C9-10 | Low | Dead auction depreciation constants |
+| C9-11 | Low | No condition<20 breakdown downtime branch |
+| C9-12 | Low | `operatorQualifiedTiers` has no writer |
+| C9-13 | Low | `COMBINE_SETTINGS_LOSS` notice lacks enabling tool |
 
----
+## C9-02 (High) — Grain above the 420 bu tank cap can never be unloaded
 
-## C9-01 — Used purchase mints NAV far below its 12,600,000¢ price
+- **Finding.** `applyHarvestCompletion` (`engine/crop-completion-harvest.ts`)
+  clamps only the tank counter: `grainTankBu = min(capacity, tankBu + grossYield)`,
+  while the minted lot (`harvestToInventory`) holds the full settled quantity.
+  `unload_grain` (`tools/registry/machinery-logistics.ts#unloadGrainToolEntry`)
+  requires `held = grainTankBu > 0`, then moves
+  `targetBu = min(requested, onboardBu)`, splitting the lot and leaving a
+  `grainTankRemainderOf` remainder. When the tank counter reaches 0 after the
+  first 420 bu, every remainder lot has `held === 0`, so the next call returns
+  `GRAIN_TANK_EMPTY` and the rest of the field's grain is permanently excluded
+  from the bin chain (it remains sellable but cannot be stored/unloaded).
+  The tank counter is also derived from gross `harvestLogBushels`, not the
+  settled lot quantity, so it can exceed `onboardBu` and leave a phantom tank
+  balance.
+- **Fix.** In `src/farmbench/tools/registry/machinery-logistics.ts#unloadGrainToolEntry`,
+  remove the `held <= 0` gate and derive the movable quantity from the onboard
+  lots (`onboardBu`) rather than only the counter; clamp `grainTankBu` to the
+  onboard lot total. In `src/farmbench/engine/crop-completion-harvest.ts`,
+  stamp `grainTankBu` from the settled `lot.quantity` (capped at capacity) so
+  the counter and lots agree, and add a per-pass unload queue if multiple
+  loads are intended.
+- **Positive regression.** Harvest a field yielding 2,000 bu; call
+  `unload_grain` repeatedly until the onboard lots are gone and assert the
+  tank, lot storage binding and `GRAIN_TANK_EMPTY` only occur when no onboard
+  bu remain.
+- **Negative regression.** Reject a second unload after all onboard lots are
+  moved; assert no phantom tank remains and no grain is minted.
 
-**Severity:** Medium · **Status:** Open · **Stages:** 1, 10, 12
+## C9-04 (High) — Grain tank capacity does not gate the harvest pass
 
-**Claim (source-verified).** `buy_machine` with `used: true` charges 12,600,000¢ but the minted machine's `resaleValueCents` (the NAV basis) is ~5,220,000¢. About 7,380,000¢ — roughly 59% of the price — vanishes from NAV at the instant of acquisition, with no ledger event explaining it. This is machinery-wide but lands directly on the class-9 used path the persona is told to consider.
+- **Finding.** `machineCapabilityVerdict` (`engine/scheduler/machine-capability.ts#machineCapabilityVerdict`)
+  only tests `grainTankBu >= grainTankCapacityBu` **before** an order is
+  accepted. Inside `applyHarvestCompletion`, a single pass still mints the
+  entire field lot regardless of exceeding the 420 bu tank; the tank cap is
+  applied only to the counter, not to the harvested quantity. The test
+  `CC9-002` also asserts a 400-acre harvest yields a 420-capped tank next to a
+  much larger lot.
+- **Fix.** In `src/farmbench/engine/crop-completion-harvest.ts`, bound the
+  harvested lot to the tank free space (or a per-pass load), and require an
+  `unload_grain` before the next pass; return the `GRAIN_TANK_FULL` gate
+  mid-pass. If the design is a post-field buffer, publish that explicitly in
+  `lat.md/crop-operations.md` and stop advertising a capacity gate.
+- **Positive regression.** A 420 bu combine harvesting a field that yields
+  more than 420 bu cannot complete a second pass; first unload then re-harvest.
+- **Negative regression.** Harvesting a small stand under the 420 bu cap
+  completes in one pass without a forced unload.
 
-**Evidence / arithmetic.**
-- `src/farmbench/catalog/data/equipment.json`: `combine_class9.purchase_price_cents = 24000000`, `used_price_cents = 12600000`.
-- `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (buy handler, lines ~1162–1196): `fullConditionBasisCents = used ? equipment.purchase_price_cents : costCents` (i.e. 24,000,000), `engineHours: 2000`, `condition: USED_MACHINE_CONDITION` (58), and `resaleValueCents: realisticResaleValueCents(...)`.
-- `src/farmbench/engine/machinery.ts#realisticResaleValueCents` → `#resaleValueAtCondition` → `#appraisalResaleCents` (`src/farmbench/engine/transaction-friction.ts`): `appraisal = 24,000,000 × 0.58 = 13,920,000`; `wear = min(0.6, 2000/5000) = 0.4`; `age = floor(2000/1000)=2 → aging = 0.1`; `× (1 − 0.4 − 0.1) = 6,960,000`; `× (1 − 0.25 haircut) = 5,220,000`.
-- Book/price divergence also noted in `lat.md/scoring.md#NAV and outcomes` ("machinery NAV versus its as-of sale quote" caveat).
+## C9-01 (Medium, prior) — Used-combine NAV basis far below its price
 
-**Fix (exact).** `src/farmbench/engine/machinery.ts#realisticResaleValueCents` together with the used-mint block of `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (lines 1162–1196). Stamp a used unit's `fullConditionValueCents` from the **used price normalized to condition** (so condition-applied value equals the price paid) and do not re-charge hours/age/haircut at the acquisition instant; let those depreciation helpers bite only on subsequent operation. Keep `realisticResaleValueCents` as the authority for later resale/auction quotes so no second haircut is introduced.
+- **Finding.** `buy_machine` sets a used machine's `fullConditionValueCents`
+  to `equipment.purchase_price_cents` (24,000,000) and computes
+  `resaleValueCents` via `realisticResaleValueCents` at condition 58 /
+  2,000 h. That yields `0.58 × 24,000,000 × (1 − 0.4 wear − 0.1 age) × 0.75
+  = 5,220,000`, i.e. 7,380,000¢ below the 12,600,000¢ price, so buying used
+  books an immediate NAV loss.
+- **Fix.** In `src/farmbench/tools/registry/machinery.ts#buy_machine` (used
+  branch), base the used NAV on the actual used price (not the new price) or
+  publish a used-listing basis that matches the 12,600,000¢ list, and align
+  `realisticResaleValueCents` inputs with the acquisition date.
+- **Positive regression.** A used combine purchased at 12.6M has a
+  5,220,000¢-consistent NAV calculation, and the implied loss is documented
+  and equal across buy/NAV/status.
+- **Negative regression.** NAV does not jump by 7.38M on a purchase; a sale
+  immediately after purchase cannot recover more than the quoted basis.
 
-**Regression scenarios.**
-- **Positive:** Buy a used `combine_class9` for 12,600,000¢; the minted `resaleValueCents` reconciles to the price paid on the published condition/hours basis, and an immediate `sell_machine` realizes a single, disclosed transaction loss (commission/transport only) — no unexplained ~59% NAV drop.
-- **Negative:** A used purchase followed by immediate resale must never mint or destroy NAV; the opening NAV delta must equal `(sale net quote − price paid)` once, and caller-supplied price keys must remain ignored.
+## C9-05 (Medium) — Two divergent combine-loss authorities
 
----
+- **Finding.** The live harvest settlement
+  (`engine/crop-completion-harvest.ts#applyHarvestCompletion`) uses
+  `combineLossFromSettings` (`engine/harvest.ts`) — thresholds 7 kph, fan
+  600–1200, cracked capped at 50% and dockage `price × cracked × 0.5` — and
+  stamps `combineLossApplied: true` on every harvest lot. `applyCombineLoss`
+  (`engine/machinery-system.ts`), the only consumer of
+  `COMBINE_SETTING_WINDOWS` / `combineRotorLossPct` / `crackedGrainDockPct`,
+  then skips every lot via `hasCombineLossApplied(lot)`. So the published
+  “+1 pt out-of-window, +1.5 pt/kph over 8, 4% cracked cap” model is not what
+  settles a normal harvest, and a 7.5 kph pass (inside the published 8 kph
+  window) already loses 0.45% in the live path.
+- **Fix.** Pick one authority: either have the harvest completion call
+  `combineRotorLossPct`/`crackedGrainDockPct` and drop the duplicate
+  `combineLossFromSettings`, or delete/mark the published helpers as legacy
+  and align `COMBINE_SETTING_WINDOWS` with the live thresholds. Add a parity
+  assertion between the two for a fixed settings matrix.
+- **Positive regression.** For settings
+  `{concave:12,fan:900,speed:12}`, the harvested lot value matches the
+  published `combineRotorLossPct` contract.
+- **Negative regression.** A in-window pass loses nothing; the
+  `combineLossApplied` stamp prevents a second Night loss.
 
-## C9-TANK-OBS — 420-bu grain-tank fill is not observable and no proactive full-tank alert is emitted
+## C9-06 (Medium) — Headerless grain harvest is allowed
 
-**Severity:** Medium · **Status:** Open · **Stages:** 2, 5, 11
+- **Finding.** `machineCapabilityVerdict` only enforces header crop scope
+  when a header is resolved. With no `headerId`, the class-9 combine's own
+  empty `crop_scope` plus a fleet catalog check (`catalogScopedImplement`)
+  passes for non-root grain crops, so the combine can harvest corn with no
+  header bound and pays no 18% mismatch/loss; `headerMismatchAtOrder` also
+  returns `undefined` when the requested header is absent. The header
+  crop-scope (including the ACK) can therefore be skipped entirely.
+- **Fix.** In `src/farmbench/engine/scheduler/machine-capability.ts`, require
+  a matched header on a combine for grain `harvest_crop` orders (or for any
+  crop with a published scoped header), refusing with
+  `IMPLEMENT_INCOMPATIBLE` + enabling tool `configure_machine` until a
+  matching header is bound.
+- **Positive regression.** A combine with `corn_header_8row` harvests corn;
+  harvest without a header is refused.
+- **Negative regression.** `mismatchOverride:true` prices the 18% loss rather
+  than silently harvesting.
 
-**Claim (source-verified).** The combine's `grainTankBu`/`grainTankCapacityBu` are persisted and enforced at bind time (`machine-capability.ts` refuses a full tank with code `GRAIN_TANK_FULL` and `enablingTool: unload_grain`), but `get_machinery_status` does not publish either field, and `GRAIN_TANK_FULL` appears only in the enabling-tool map in `observe-alerts.ts` — no alert is emitted. The agent cannot see the 420-bu fill level before a work-order activation is rejected, so it cannot proactively plan the larger-tank buffering or unload timing the prompt requires.
+## C9-07 (Medium) — Grain tank is hidden state
 
-**Evidence.**
-- `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (`get_machinery_status`, machine rows lines ~691–822): no `grainTankBu`/`grainTankCapacityBu` key.
-- `src/farmbench/engine/scheduler/machine-capability.ts` (lines ~323–333): full-tank gate with `grainTankBu`, `grainTankCapacityBu`, `GRAIN_TANK_FULL`, `enablingTool: 'unload_grain'`.
-- `src/farmbench/engine/observe-alerts.ts` line 4462: `GRAIN_TANK_FULL: 'unload_grain'` — only a mapping entry, no emitter.
-- Repo-wide grep of `grainTankBu` shows writers/readers in state, harvest completion, unload handler and capability gate, but no observation surface.
+- **Finding.** `get_machinery_status` (`tools/registry/machinery.ts`) and
+  `buildObservation` / `observe-views.ts` expose condition, hours, fuel and
+  calibration, but neither `grainTankBu` nor `grainTankCapacityBu`. The agent
+  only learns tank fullness from a `GRAIN_TANK_FULL` refusal or an
+  `unload_grain` response.
+- **Fix.** Add `grainTankBu` and `grainTankCapacityBu` to the machine record
+  in `tools/registry/machinery.ts#get_machinery_status` and the observation
+  machine projection, and add a low-tank/empty-tank notice.
+- **Positive regression.** After a harvest, `get_machinery_status` reports
+  420/420 (or the settled bu) and the clearing `unload_grain` action.
+- **Negative regression.** Non-grain machines report null tank fields and no
+  tank notice.
 
-**Fix (exact).** Add `grainTankBu`, `grainTankCapacityBu` and a derived `grainTankPct` to the machine row in `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (`get_machinery_status`, near line 794 where `headerId` is published), and add a `GRAIN_TANK_FULL` / near-full alert emitter with `enablingTool: 'unload_grain'` in `src/farmbench/engine/observe-alerts.ts` so `buildObservation` discloses the gate before activation.
+## C9-08 (Medium) — `unload_grain` has no truck/cart destination
 
-**Regression scenarios.**
-- **Positive:** After a harvest that partially fills the 420-bu tank, `get_machinery_status` reports the exact fill and capacity and an alert names `unload_grain`; the agent unloads before the next bind.
-- **Negative:** A full tank still refuses a new harvest bind non-destructively with `GRAIN_TANK_FULL` and a working `unload_grain` path — and an empty tank never produces a full-tank alert or minted grain.
+- **Finding.** `unload_grain` validates the destination as a `StructureState`
+  with `capacityUnit === 'bu'`. The grain truck is a machine
+  (`payload_tons`), and `harvest-logistics.ts#assignGrainCart` is explicitly
+  advisory (no grain movement). So the advertised "unload to a truck or bin"
+  is bin-only; the 25 t truck/grain-cart path is not wired to the combine
+  tank.
+- **Fix.** Extend `unload_grain` (or add a haul action) to bind a truck/cart
+  machine capacity and create the lot on the truck; keep `storageCapacityAvailable`
+  for bins. Update the tool description if only bins are intended.
+- **Positive regression.** Unload 420 bu from the tank to
+  `grain_truck_25t` (if implemented) and verify the truck load.
+- **Negative regression.** Unload into a non-bu structure is still refused
+  non-destructively with `VALIDATION_ERROR`.
 
----
+## C9-09 (Medium) — New-machine NAV cliff on first wear
 
-## C9-CAL-SCOPE — Calibration consequence covers twelve kinds only
+- **Finding.** `buy_machine` sets a new unit's `resaleValueCents = costCents`
+  (24,000,000). The first wear tick calls `withRecomputedResale` →
+  `realisticResaleValueCents`, which applies the 25% used-sale haircut
+  (`USED_MACHINE_SALE_HAIRCUT_PCT`), dropping the 24M combine to ≈18M on the
+  same day it starts working. The holding NAV is discontinuous by ~6M.
+- **Fix.** Either stamp the acquisition `resaleValueCents` through the same
+  `realisticResaleValueCents` basis (so the haircut is counted at purchase),
+  or make new-condition machines exempt from the used-sale haircut until
+  condition falls below a threshold. Choose one in
+  `src/farmbench/engine/machinery.ts#realisticResaleValueCents` /
+  `buy_machine`.
+- **Positive regression.** A new combine's NAV at purchase equals its NAV on
+  the first wear tick (within rounding).
+- **Negative regression.** Sale/NAV cannot exceed the published basis and a
+  used purchase still books its documented basis.
 
-**Severity:** Low · **Status:** Open (machinery-wide; **not applicable to `combine_class9`**, which has an explicit `combine` kind and 365-day interval)
+## C9-10 (Low) — Dead auction depreciation constants
 
-**Claim (source-verified).** `CALIBRATION_KINDS` enumerates twelve kinds; a machine matching none receives no overdue-calibration consequence. For the class-9 combine this is not a defect — `combine` is in the table with a 365-day interval — so the finding is retained only for continuity with the prior pack and does not affect this entity's verdict.
+- **Finding.** `AUCTION_AGE_DEPRECIATION_PER_YEAR` (0.04) and
+  `AUCTION_MIN_AGE_FACTOR` (0.4) are exported but have no live caller; the
+  auction hammer uses `appraisalResaleCents` (age 5%/yr, floor 0.6, plus
+  `engineHours/5000` wear, 25% haircut). The prompt asks for “roughly 4%/yr to
+  a floor of 0.4”.
+- **Fix.** Update `lat.md/machinery-labor.md` and the prompt-intent
+  documentation to the live appraisal terms, or wire the constants into
+  `appraisalResaleCents`.
+- **Positive regression.** `auctionRealisedGrossCents` on a zero-hour,
+  1-year-old machine matches the published 5% age step.
+- **Negative regression.** Auction gross stays capped at
+  `navMarkCents × 1.10`, never at full book.
 
-**Evidence.** `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` (lines 39–52, includes `'combine'`) and `#CALIBRATION_INTERVAL_DAYS` (line 81, `combine: 365`); `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry` requires a catalog-applicable kind.
+## C9-11 (Low) — Breakdown downtime is not condition-based
 
-**Fix (exact).** `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`: either add an explicit `not_applicable` disclosure for catalog machines with no calibration routine, or map them to a neutral routine, so status can state "calibration does not apply" instead of silently omitting the consequence. No change is needed for `combine`.
+- **Finding.** The prompt expects readiness in 2 days (5 if condition <20).
+  `machineRepairQuote` uses `repairDowntimeDays({conditionGain:20, express:false,
+  partsInStock, peakSeason, vendor:'dealer'})` = 2 days + 0/2/5 parts delay
+  (max 7). There is no condition<20 branch.
+- **Fix.** Either add a condition-derived base in
+  `engine/machinery.ts#repairDowntimeDays` or correct the expectation text.
+  The breakdown path should surface the actual `repairTimeDays` (it does).
+- **Positive regression.** A condition-10 breakdown exposes a downtime that
+  matches the published rule.
+- **Negative regression.** A stocked-parts breakdown clears at `readyTick`
+  via `completeReadyRepairs`.
 
-**Regression scenarios.**
-- **Positive:** Every catalog machine either maps to a calibration kind or its status explicitly says calibration does not apply; the class-9 combine's 365-day clock still clears the base rotor loss after `calibrate_equipment`.
-- **Negative:** A paired implement's overdue calibration must change a persisted outcome, and an unpaired machine must not claim a calibration benefit it never had.
+## C9-12 (Low) — `operatorQualifiedTiers` has no writer
 
----
+- **Finding.** `machineTierAllowedFor` reads
+  `state.machinery.operatorQualifiedTiers` but no tool writes it. A T2
+  combine therefore always requires a hired worker with the paid
+  `equipment_training` exam. This is a reachable but undocumented gate.
+- **Fix.** Either wire `manage_workforce action=certify` to stamp
+  `operatorQualifiedTiers` for the owner/worker (or document that only hired
+  certified workers unlock T2), and surface it in the buy refusal.
+- **Positive regression.** After passing `equipment_training`, a T2 purchase
+  proceeds (via the documented path).
+- **Negative regression.** Without certification, `buy_machine` returns
+  `TIER_NOT_QUALIFIED` with `enablingTool: manage_workforce`.
 
-## Resolved since prior audit
+## C9-13 (Low) — `COMBINE_SETTINGS_LOSS` lacks an enabling tool
 
-See [verification.md#resolved-since-prior-audit](verification.md#resolved-since-prior-audit) for C9-03 (cold-exposure annual cap) and the other post-remediation items. Those are not re-reported as open here.
+- **Finding.** The settlement notice `COMBINE_SETTINGS_LOSS` emitted by
+  `applyCombineLoss` (`engine/machinery-system.ts`) has no `enablingTool`.
+  `COMBINE_UNCALIBRATED` does name `calibrate_equipment`; the settings loss
+  notice doesn't name `configure_machine`. `NOTICE_TOOL_BY_CODE` has no entry
+  for it either.
+- **Fix.** Add `enablingTool: 'configure_machine'` to the notice and map it in
+  `observe-alerts.ts#NOTICE_TOOL_BY_CODE`.
+- **Positive regression.** The loss notice exposes the next action.
+- **Negative regression.** No notice is emitted when in-window calibrated
+  settings produce zero loss.
 
-Back to the [pack index](README.md).
+## Closed / not reproduced in this pass
+
+| Prior claim | State |
+|---|---|
+| C9-03 no annual cold-exposure cap | Resolved: cap 6 (`MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`). |
+| COMMON-06 recommendationId schema | Resolved. |
+| COMMON-08 lay-up silent no-op | Resolved. |
+| Invariants only at tick boundaries | Resolved (dispatcher post-invoke). |
+| F-EQ-02 odometer realism-only | Resolved. |
+| Acquisition tank / rotor-loss notice-only | Resolved. |
+| F-01..F-04 unexported private helpers | Internal-by-design; not a defect. |

@@ -1,32 +1,51 @@
-# Stage 10: Resale, auction and NAV
+# Stage 10 — Resale, auction and NAV
 
-**Stage verdict: Partially functional** — disposal outlets are fully wired and consistent; the used-purchase NAV signal is materially misleading (SUB-USED-NAV). Evidence class **source-verified**; no runtime probe.
+**Stage verdict: Fully functional** — resale prices from persisted condition
+and hours, the auction hammer is book × condition × hours × noise capped by
+NAV, commission and transport are netted, a failed reserve charges 7,500¢ once,
+and NAV counts the machine once (leased units zero). One minor drift exists in
+the age-depreciation constants (SUB-07).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `sell_machine`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction` |
-| Reachable | PASS | `machinery` domain; lien and in-use gates; lease/return distinction |
-| Executed | PASS | `machineSaleQuoteCents` / `auctionRealisedGrossCents` → `auctionSettlement` → ledger |
-| Effective | PASS | cash, receivables/gain-loss, equipment balance and NAV change; condition/hours drive price |
-| Observable and recoverable | PASS | `saleQuoteCents`, `resaleValueCents`, `bookValueCents`, `LEASED_MACHINE`, `NEEDS_RELIST` |
-| Settled and durable | PASS | closed listing status, once-keyed posts, no double sale across tick/year |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run executed; SUB-USED-NAV affects the economics |
+| Gate | Source (exact symbol) | Result | Evidence class |
+|---|---|---|---|
+| Resale basis | `engine/machinery.ts#resaleValueAtCondition` + `realisticResaleValueCents` | condition applied once (resale = basis × condition/100), then hours/age wear and the used-sale haircut; leased = 0 | source-verified |
+| Sale quote | `engine/machinery.ts#machineSaleQuoteCents` | delegates to `realisticResaleValueCents(machine, condition)` | source-verified |
+| Auction hammer | `engine/machinery.ts#auctionRealisedGrossCents` | `appraisalResaleCents` (condition × hours × age × haircut) ± 10 % seeded noise on the `machinery.auction` stream | source-verified |
+| Auction authority cap | `tools/registry/machinery-auction.ts#machineryAuctionQuoteFor` | gross capped at persisted NAV mark × 1.10; `cappedByAuthority` disclosed | source-verified |
+| Settlement | `engine/machinery.ts#auctionSettlement` | 3 % commission (`AUCTION_COMMISSION_RATE`) + 15,000¢ transport (`AUCTION_TRANSPORT_CENTS`), net floored at 0 | source-verified |
+| Reserve / relist | `auctionToolEntries` (`list_machine_auction`, `settle_machine_auction`, `relist_machine_auction`) | a reserve above the hammer returns `MACHINE_AUCTION_UNSOLD` and posts the 7,500¢ relist fee once; relisting is idempotent | source-verified |
+| Lease | `sell_machine`/auction handlers | `LEASED_MACHINE` refusal; lease has no buyout | source-verified |
+| NAV | `engine/scoring.ts#scoreFarmRun` `collectRawSums` | sums `machine.resaleValueCents`; leased units are 0 so a lease return removes no NAV | source-verified |
+| Idempotency | sale removes the machine and posts once in the same handler | no double post across tick/phase (the entry is keyed by the handler call; the machine id is gone on replay) | source-verified |
+| Age constants | `AUCTION_AGE_DEPRECIATION_PER_YEAR` (0.04) / `AUCTION_MIN_AGE_FACTOR` (0.4) | declared but **unused**; `appraisalResaleCents` uses 5 %/yr with a 0.40 floor; a subsoiler carries no acquisition date so auction `ageYears` is 0 (SUB-07) | source-verified |
 
-## Trace
+## End-to-end trace
 
-`resaleValueAtCondition` (`machinery.ts:506`) prices from a stable full-condition basis and condition; `realisticResaleValueCents` (`machinery.ts:580`) adds hours/age depreciation and the 0.25 retained haircut. `machineSaleQuoteCents` is the primary-sale authority; `auctionRealisedGrossCents` (`machinery.ts:1954`) multiplies book × condition × hours (`1/(1+h/4000)`) × age (`max(0.4, 1−0.04y)`) × ±10% seeded noise on the `machinery.auction` stream. `auctionSettlement` (`machinery.ts:2106`) applies 3% commission and 15,000c transport. `auctionMeetsReserve` gates the gross hammer; a failed reserve stamps `not_sold`, posts the 7,500c fee **once** (`relistCostCents`), and `relist_machine_auction` charges no second fee.
+1. **Exposed** — `sell_machine`, `list_machine_auction`, `settle_machine_auction`,
+   `relist_machine_auction`.
+2. **Reachable** — the agent can sell any non-leased, non-pledged, non-busy
+   machine, or list it at a reserve.
+3. **Executed** — `sell_machine` nets commission/transport and credits `cash`;
+   an auction settles the seeded hammer if it clears the reserve, else posts
+   the failed-sale fee.
+4. **Effective** — a subsoiler at condition 55 / 900 h yields a realistic
+   haircutted price; the 3 % + 15,000¢ frictions make a quick flip
+   loss-making; a high reserve fails.
+5. **Observable** — the result exposes `grossCents`, `commissionCents`,
+   `transportCents`, `netCents`, `valueGainCents`, `netNavCents`; the listing
+   read exposes the reserve and state.
+6. **Settled** — `cash` debited for proceeds, `equipment` credited up to the
+   recorded book value, NAV drops the machine; a failed auction posts 7,500¢
+   once.
+7. **Repeatable** — relisting after a failed sale does not re-charge if the
+   listing is still open; a second year's sale still prices from condition/hours.
 
-Both `sell_machine` (`tools/registry/machinery.ts:1460`) and `settle_machine_auction` (`machinery-auction.ts:132`) price from engine truth, ignore caller price labels (`ignoredArgs`), require lien release and no active work order, and post one balanced set of `cash` / `equipment` / gain / loss entries. Closed listings (`sold`/`withdrawn`) refuse a second settlement; the machine is removed from the fleet so no outlet can sell it twice across a tick or year boundary. A lease is never sold (`LEASED_MACHINE`) and `repossessExpiredLeases` removes it at expiry. `scoring.ts#navCore` sums `machine.resaleValueCents` into the `machinery` NAV bucket (with a published 0.75 haircut), so the implement and its sale receivable/equipment balance are counted once.
+## Notes
 
-## Entity-specific checks
-
-- Used-unit mint: basis 900,000c (new price), condition 58, 2,000 h → `resaleValueCents ≈ 195,750c` against a 472,500c purchase; NAV bucket ≈146,812c. See [SUB-USED-NAV](../findings-and-fixes.md).
-- `get_machinery_status` exposes `catalogResaleAnchorCents`, `fullConditionValueCents`, `resaleValueCents`, `conditionAtResaleCents`, `bookValueCents`, `saleQuoteCents` and `estimatedAgeYears` for an apples-to-apples check.
-
-## Findings
-
-- [SUB-USED-NAV](../findings-and-fixes.md) — Medium, open.
-
-Back to the [pack index](../README.md).
+- **SUB-07**: the 4 %/yr age band named in the prompt is not wired (the shared
+  appraisal uses 5 %/yr), and the two named auction-age constants have no
+  readers. The subsoiler never stamps `acquisitionYearIndex` (only `bulk_tank`
+  does), so auction age depreciation is 0 for the subsoiler.
+- A leased subsoiler returns at expiry with no proceeds and zero NAV.

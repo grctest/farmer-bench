@@ -1,52 +1,69 @@
-# Stage 8 - Profit, invariants and repeatability
+# Stage 8 — Profit, invariants and repeatability
 
-**Verdict: Partially functional.** The money path is single-posted and the status is durable in state and hash, but no fixed-seed 365-day run was executed (no probe authorized), certified applications never expire or renew (`CER-07`), and the year-boundary record rule can suspend a compliant claim (`GFA-04`). The economic result is a **positive bounded estimate**, not an established entity profit.
+## Verdict
 
-Coordinates: seed `grass-fed-audit-2026` (declared, no draw evaluated), ruleset `realism_v1`, opening `standard` (40-acre lease `F-001`, layer herd `H-001`, 10,000,000 cents cash, year 0 day 1 morning tick 0), horizon 365 days / 1,460 ticks plus a year-2 boundary pass.
+**Partially functional** (source-verified; runtime not re-probed). The certification persists, invariants validate it each tick, and a second season works mechanically, but the claim never expires or renews (CER-17), the expected-record count drifts at a year boundary (CER-14), and the volume ledger makes a milk-only claim structurally unprofitable (CER-02).
 
-## Technical result
+## Scope
 
-**Partial.** Source-verified:
-
-- **Posting once.** Enrolment posts the fee debit `marketing`/credit `cash` once and appends the application in the same state; a retry returns `ALREADY_ENROLLED`. Reinstatement posts the fee once and clears the suspension bounds; a retry returns `VALIDATION_ERROR: application is not suspended`. The fraud fine is posted in the same call that suspends; a suspended claim is excluded from later active sets, so it cannot be fined again until reinstated (`GFA-07` is the exception).
-- **NAV.** `src/farmbench/engine/scoring.ts#computeDetailedNav` (`certificationNavCents`, lines 861-870) adds `+feeCents` for certified and `-feeCents` for suspended applications; `#FORCED_LIQUIDATION_HAIRCUTS.certification` is 0 (line 1075), so the holding basis carries a book asset the forced basis writes off. The bucket is included in both `total` and `#navAssetTotalCents` and has a declared basis label (`NAV_BUCKET_BASES`) and producer (`NAV_BUCKET_PRODUCERS`).
-- **Invariants.** `assertCertifications` (`src/farmbench/engine/state/invariants-extra.ts` lines 899-955) runs from `assertStateInvariants` on every validated Night close and snapshot read. It validates shape, dates, bounds and unique ids. It does **not** validate that stored `status`, `certifiedAt`, `expiresAt` and suspension bounds agree with the catalog or clock, and it caps `records` (2,000) but not `applications`.
-- **Durability.** The application is part of `extendedSystems.certifications` in the hashed state; a snapshot/restore round-trips it. `#certificationStatus` is clock-derived, so a suspension lapses after its 365 days without a tool call, and `#certificationStatusFromState` mirrors that for NAV and observation.
-- **Repeatability.** A second season keeps the same application; because `#certificationRecordsComplete` requires a record in every calendar year, year 2 needs a new corroborated record, and the premium resumes once filed. The year-boundary audit (`GFA-04`) is the main repeatability hazard. Stacking several certifications is possible (each unique by id) and each contributes its own NAV bucket.
-- **Not verified.** That a fixed-seed 365-day run reaches a terminal state without harness faults. Source inspection found the `GFA-01` harness-fault input; no run was performed, so terminal-state reachability remains **not re-probed**.
-
-## Economic result
-
-**Positive bounded estimate, not established.** Source-derived arithmetic (no run, no market draws):
-
-| Term | Source | Value |
-|---|---|---|
-| Fee | `certifications.json` grass_fed | 1,200 cents per enrolled acre; 48,000 cents at 40 acres, 1 cent at 0.001 acre |
-| Fee in NAV | `scoring.ts#computeDetailedNav` | +fee as a book asset in the holding basis; 0 in forced |
-| Milk premium | catalog 42c/lb; `CALIBRATED_DAIRY.peakYieldLbPerDay` 85-100; 305-day lactation | 10% of 18,300-28,212 lb per cow-lactation (conservative 60 to peak 92.5 lb/day average) = **76,860-118,493 cents** |
-| Cull-cow premium | catalog 140,000 cents/head | **14,000 cents** per head |
-| Lamb premium | catalog 180c/lb, 50-70 lb lamb | **900-1,260 cents** per head |
-| Wool premium | 3.5 kg/head at 113c/lb | **~87 cents** per head-year |
-| Capital to reach a dairy | cow 150,000 cents; milking parlor 9,000,000 cents or 200,000/month lease | not funded by the certification |
-
-The premium is larger than the fee for even one covered sale, and because the livestock premium is not acreage-prorated, the marginal return is maximal at the minimum accepted acreage (`GFA-02`). The fee is also offset by the NAV bucket in the holding basis. This makes the certification economically attractive **conditional on an existing eligible enterprise**; it does not make the enterprise itself profitable, and no seed establishes that. The 20%-per-year Night audit plus the per-day sale audit and the 50,000-cent fraud fine are the downside if records are not maintained.
+Reconcile a fixed-seed year for `grass_fed` through fees, compliance work and premium received; repeat a second season to prove status and records persist; report technical support and economics separately.
 
 ## Evidence matrix
 
-| Claim | Authority | Evidence class | Result |
-|---|---|---|---|
-| Fee, premium, fine and reinstatement post once | handlers + ledger; `ALREADY_ENROLLED`/status guards | source-verified | pass (GFA-07 exception) |
-| NAV prices the certification in both bases with declared labels | `scoring.ts` 861-870, 1075, `NAV_BUCKET_BASES` | source-verified | pass |
-| Invariant hub validates certification state | `invariants.ts` line 209; `assertCertifications` | source-verified | pass (structural only) |
-| Status and records survive tick/phase/snapshot | hashed state; derived status | source-verified | pass |
-| Status survives a year boundary without renewal | `expiresAt` never written | source-verified | fail (CER-07) |
-| Second season requires and accepts a new record | `#certificationRecordsComplete` | source-verified | partial (GFA-04) |
-| A fixed-seed 365-day run reaches terminal state without harness faults | no run performed | not re-probed | not verifiable |
-| Premium exceeds fee for covered sales | arithmetic above | source-verified arithmetic | positive estimate |
-| Entity profitability | no run, no committed grass-fed reference artifact | not established | not verifiable |
+| Claim | Evidence (file#symbol) | Class |
+|---|---|---|
+| Fee is `1200 × acres` and posts once (debit `marketing`, credit `cash`) | `apply_certification`; `#createCertificationApplication` | source-verified |
+| Premium is `10%` of the settled price on covered products | `#resolveCertificationSale`; sale handlers | source-verified |
+| Premium is bounded by a cumulative `200 units/acre/year` ledger keyed by application + year | `#CERTIFICATION_PREMIUM_ELIGIBLE_UNITS_PER_ACRE`; `#certificationPremiumUnitsKey`; `#certificationPremiumUnitsUsed` | source-verified |
+| Certification fee is capitalised in holding NAV (+fee when certified, −fee when suspended) and written to 0 in forced liquidation | `src/farmbench/engine/scoring.ts#computeDetailedNav`; `FORCED_LIQUIDATION_HAIRCUTS.certification = 0` | source-verified |
+| State invariants validate the certification seam each tick | `#assertCertifications`; `src/farmbench/engine/tick.ts` calls `#assertStateInvariants` | source-verified |
+| `certified` status survives the year boundary (no `expiresAt` written) | `#certificationStatus`; `#createCertificationApplication` | source-verified |
+| A second-season premium uses a new year key in the unit ledger | `#certificationPremiumUnitsKey(appId, yearIndex)` | source-verified |
+| Records are year-scoped, so a second season requires a year-1 record | `#certificationRecordsComplete` | source-verified |
+| No expiry/renewal path: `expiresAt` is never written; re-application is `ALREADY_ENROLLED` | `#createCertificationApplication`; `apply_certification` | source-verified |
+| Opening field is 40 acres; max enrolment fee 48,000 c | `src/farmbench/engine/scenario.ts` (`baseField.acres: 40`) | source-verified |
+| Product prices: milk 19 c/lb, wool 113 c/lb, lamb 180 c/lb, cull-cow 140,000 c/head | `catalog/data/products/livestock.json` | source-verified |
+| Fraud fine 50,000 c per caught application | `INSPECTION_FINE_CENTS.certification_fraud` (`compliance.ts`) | source-verified |
 
-## Findings
+## Invariant and persistence trace
 
-- **GFA-04 (High)** - year-boundary suspension trap (stage 3).
-- **GFA-02 (High)** - fee/premium decoupling.
-- **CER-07 (Medium, preserved)** - certified applications never expire or renew: `expiresAt` has no writer, `#certificationStatus` can never return `expired`, and re-enrolment stays blocked forever.
+| Check | Detail | Class |
+|---|---|---|
+| Per-tick invariant | `#assertCertifications` checks id uniqueness, status enum, finite acres, safe-integer fee/recordCount, startedAt day 1..365, record day 1..365/yearIndex≥0/kind/non-empty field-or-herd ref, and ≤2000 records | source-verified |
+| Night persistence | `#auditCertificationsNight` runs inside `#settlementSweepsNight` and writes `programsState.applications` outcome markers (`certification_audited:<id>:<year>:fired|skipped`) | source-verified |
+| Sale persistence | `#resolveCertificationSale` writes the same outcome markers plus `funds['cert_premium_units:<appId>:<year>']` | source-verified |
+| Phase boundary | everything is keyed on `clock.yearIndex`/`day` via `#certificationOrdinal` (yearIndex×365 + day); day 365 → day 1 increments the year index | source-verified |
+| Snapshot/chain | `extendedSystems.certifications` is part of `FarmState`, validated by `#assertStateInvariants` at tick, facade and persistence boundaries | source-verified |
+| Scoring | `#computeDetailedNav` → `certificationNavCents` bucket; both holding and forced bases reconcile | source-verified |
+
+## Second-season behaviour (source-derived)
+
+Starting from year 0 with a 40-acre enrolment, one year-0 record, and a certified claim:
+
+- The application persists unchanged into year 1 (`startedAt` year 0, `certifiedAt` year 0); `#certificationStatus` still returns `certified`.
+- `#certificationRecordsComplete` now requires a year-1 record as well as the year-0 record; `#certificationExpectedRecords` still reports `1` (CER-14), so the readout understates the real requirement.
+- The premium unit ledger uses a fresh `cert_premium_units:<appId>:1` key, so year 2 gets a fresh 200 units/acre allowance.
+- The seeded audit draws a fresh per-year outcome; a skipped year remains `lastAuditPassed: false`.
+- Re-application is refused (`ALREADY_ENROLLED`); there is no expiry, renewal or re-certification event (CER-17).
+
+## Economic reconciliation (source-derivable arithmetic; fixed seed `grass-fed-audit-2026` not run)
+
+Assumptions for the bound: 40 acres enrolled (fee 48,000 c), a clean certified application with complete records, and the full 200-unit/acre/year cap (8,000 units).
+
+| Product | Base price | 10% per unit | Units paid | Max premium | Net vs fee |
+|---|---|---|---|---|---|
+| Milk (processor) | 19 c/lb | 1.9 c/lb | 8,000 lb (cap) | 15,200 c | **−32,800 c** |
+| Wool | 113 c/lb | 11.3 c/lb | 8,000 lb (cap) | 90,400 c | +42,400 c |
+| Lamb | 180 c/lb | 18 c/lb | 8,000 lb (`sell_product`) | 144,000 c | +96,000 c |
+| Cull-cow | 140,000 c/head | 14,000 c/head | cap 8,000 head (non-binding) | 14,000 c/head | +8,000 c at 4 head |
+
+Additional costs not in the table: record-producing work (a routine herd procedure or completed field work order), the 20%/year seeded-audit exposure (a caught gap costs 50,000 c plus loss of the premium and status), and the reinstatement fee (`1200 × acres`) if suspended. There is no annual certification payment.
+
+- **Technical support:** implemented, reachable from the opening scenario (buy a `range` dairy/sheep herd or plant `alfalfa`/`cover_mix`, enrol, file one corroborated record, sell at a processor outlet), and observable.
+- **Economic viability:** not established by a run. Per-unit arithmetic says the claim pays for wool/lamb/cull-cow but is capped into a loss for milk-only farms. Generic reference profitability does not establish grass-fed entity profitability; one fixed seed would not either.
+
+## Defects in this stage
+
+- **CER-17 (Medium):** certified applications never get an `expiresAt`; there is no renewal/re-certification cycle, and `certification_expiry` deadlines are unreachable. `apply_certification` returns `ALREADY_ENROLLED` forever.
+- **CER-14 (Medium, carried):** the expected-record readout lags the completeness rule across the year boundary.
+- **CER-02 (Medium, carried):** the 200-unit/acre cap leaves milk structurally unprofitable and contradicts the published basis string.

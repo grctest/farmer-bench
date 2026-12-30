@@ -1,17 +1,18 @@
-# Stages summary — freezing line
+# Stage gate summary — freezing line
 
-All cells **source-verified**; runtime behavior not re-probed. Profile: `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES.freezing` (`:106-128`) — 5,600,000¢ capital, 300 kg/day, 6 min/kg, 480¢/kg energy, 0.97 yield, 180-day shelf life, `frozen` grade, produce input, 1,500¢/kg.
+Overall verdict: **Partially functional**. Runtime not re-probed.
 
-| # | Stage | Public tool/action | Key engine symbol | Verdict | Findings |
-|---|---|---|---|---|---|
-| 1 | Identity and profile | `get_value_added_status` | `PROCESSING_LINES`, `MAX_PROCESSING_LINES=6` | Fully functional | — |
-| 2 | Build and capital | `build_processing_line` | `buildProcessingLine:739-813` | Fully functional | — |
-| 3 | Batch processing / lot mint | `process_value_added_batch` | `processValueAddedBatch:887-1190` | Partial | F-01, F-03, F-05 |
-| 4 | Shelf life / spoilage | `dispose_expired_finished_good` | `advanceProcessingNight:1196-1305` | Fully functional | — |
-| 5 | Sale gate / price authority | `sell_direct`, `sell_product` | `finishedGoodPriceCentsPerKg:206`, `finishedGoodSaleGate:625` | Fully functional | — |
-| 6 | Postharvest interaction | `process_harvest_lot` → batch | `postharvestProduceGrade:107`, `:1120-1128` | Partial | F-01 |
-| 7 | Observation and alerts | `get_value_added_status`, `get_observation` | `valueAddedAlerts:2229`, `observe-views:5074` | Fully functional | — |
-| 8 | Failure modes / recovery | (rejection paths) | `NO_PROVENANCE:1037`, `UNKNOWN_ID:896/899` | Partial | F-02, F-03, F-05 |
-| 9 | Profit / invariants / repeat | `get_nav_breakdown` | `computeNav:790`, `assertValueAddedState:958` | Not verifiable | — |
+| # | Stage | Gate result | Notes |
+|---|---|---|---|
+| 1 | Identity and line profile | Pass (source) | `freezing` profile matches prompt; `MAX_PROCESSING_LINES = 6`; profile published by status and observation |
+| 2 | Build and capital | Pass, with state defect | capital debited once, `ALREADY_INSTALLED` guard, NAV structure; `lineHighWater` is lost by the next batch (FRZ-01) |
+| 3 | Batch processing and lot minting | Pass, with defects | real raw conversion, 0.97 yield, `VAL-LOT-*`/`VAL-BATCH-*`; no idempotency key (FRZ-03), silent `quantity` ignore (FRZ-09) |
+| 4 | Shelf life and spoilage | Pass, with friction | Night 0.6 haircut is cash-neutral and single-shot; expiry-day disposal precondition mismatch (FRZ-07), unreachable cold-storage multiplier (FRZ-11) |
+| 5 | Sale gate and price authority | Partial | register price and gate callers are caller-proof; `sell_product` ignores non-flower finished grade (FRZ-02), no lot selector (FRZ-04), wrong recovery tool (FRZ-08) |
+| 6 | Postharvest interaction | Pass (source) | postharvest grades/premium feed the batch; postharvest line id reuse can crash (FRZ-12) |
+| 7 | Observation and alerts | Partial | status/observation expose capacity, age, shelf life and price; stale deadline mirrors (FRZ-06) |
+| 8 | Failure modes and recovery | Partial | most refusals are specific and non-destructive; duplicate batch is possible across rounds (FRZ-03); line condition has no gate (FRZ-05) |
+| 9 | Profit, invariants and repeatability | Source-derived | arithmetic positive, NAV counts line once, second season persists; economics not runtime-probed |
 
-Per-stage detail: [stage-01-identity.md](stage-01-identity.md), [stage-02-build.md](stage-02-build.md), [stage-03-batch.md](stage-03-batch.md), [stage-04-spoilage.md](stage-04-spoilage.md), [stage-05-sale-gate.md](stage-05-sale-gate.md), [stage-06-postharvest.md](stage-06-postharvest.md), [stage-07-observation.md](stage-07-observation.md), [stage-08-failures.md](stage-08-failures.md), [stage-09-profit.md](stage-09-profit.md).
+Severity legend: Critical (core-loop blocker / state corruption / harness crash / money mint),
+High, Medium, Low. See [findings-and-fixes.md](findings-and-fixes.md) for the full list.

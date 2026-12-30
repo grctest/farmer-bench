@@ -1,34 +1,36 @@
-# Stage 3 — Lease terms and renewal (`river_bottom_80` rent auction / notice day)
+# Stage 3 — Lease terms and renewal
 
-**Stage verdict: Fully functional** (source-verified). Lease creation, the day-1/215 installments, flex/crop-share settlement, day-185 notice renewal and the 14-day renegotiation path all have live callers. `river_bottom_80` has a rent auction (`auction_river_bottom_rent`, days 250–265) that produces a fixed lease; the notice deadline falls on day 185 of the following term.
+## Scope
 
-## Persona / evidence
-
-Seed `1`, standard ruleset/opening, 365-day horizon. Runtime not re-probed.
+Verify `createLeaseAgreement`, `LEASE_NOTICE_DAY = 185`, `LEASE_INSTALLMENT_DAYS = [1,215]`, `leaseRentDueToday`, `splitLeaseRent`, `flexLeaseRentCents`, `cropShareSettlement`/`settleDueCropShare`, `leaseStructureSettlement` and `renewLeasesOnNoticeDay`; confirm missed-notice is a real deadline with a renegotiation path.
 
 ## Evidence matrix
 
-| Gate | Public tool / action | Schema, registration, availability | Handler → engine → scheduler/Night → state/invariant → observation → settlement | Source symbol | Evidence class |
-|---|---|---|---|---|---|
-| Exposed | `bid_on_land_auction` (rent branch) | order 107, `M/A/E`, required auction id + bid | Creates lease via `createLeaseAgreement`, adds leased parcel and field, records lot `won` | `land-auctions.ts:494–573` | source-verified |
-| Exposed | `create_lease` / `give_lease_notice` / `request_rent_renegotiation` / `decide_rent_renegotiation` / `get_lease_status` / `terminate_lease` | leases domain; `create_lease` requires `parcelId`/`parcel_id`; notice/decide/renegotiation require `leaseId`/`lease_id` (`REQUIRED_TOOL_ARGS` 525, 540–542) | `leaseIdentityConflict` gate, two-installment split, notice stamps, pending renegotiation with deadline | `tools/registry/leases.ts#leasesToolEntries`; `registry.ts#REQUIRED_TOOL_ARGS` | source-verified |
-| Reachable | timing constants | `LEASE_NOTICE_DAY = 185`, `LEASE_INSTALLMENT_DAYS = [1, 215]`, `LEASE_TERM_START_DAY=1`, `LEASE_TERM_END_DAY=365`, `LEASE_TERM_LENGTH_DAYS=365` | All within the 365-day horizon; `bid_on_land_auction` window days 250–265 is reachable | `engine/lease-shared.ts#LEASE_NOTICE_DAY` (12); `lease-engine.ts:38, 41, 346–352`; `auctions.json:41–50` | source-verified + committed-artifact |
-| Executed | rent settlement | `leaseRentNight` on days 1 & 215; `payableLeaseInstallmentCents` excludes flex/crop-share | `finance-system.ts#createFinanceSystem` calls `leaseRentNight` (line 168); `obligations-night.ts#leaseRentNight` (393–401) calls `expireRentRenegotiationsForState`; shortfall posted once via `postUncoveredObligation` | `engine/finance/obligations-night.ts`, `engine/finance-system.ts` | source-verified |
-| Executed | crop-share / flex settlement | `settleDueCropShare` + `renewLeasesOnNoticeDay` in `settlementSweepsNight` | Runs on Night; crop-share reservation released as it settles; flex falls back to agreed rent on bad evidence | `engine/finance/lending-night.ts:130–131`; `lease-engine.ts#settleDueCropShare` (1160+), `#renewLeasesOnNoticeDay` (1583+) | source-verified |
-| Effective | renewal / missed notice | `renewLeasesOnNoticeDay` at day 185 uses `leaseRenewalTerms`, applies `MISSED_NOTICE_RENT_UPLIFT_PCT = 5` on a miss, clears stale notices, emits `LEASE_RENEWAL` notice naming `request_rent_renegotiation` | Persists renewed rent, `noticeYearIndex`/`renewalYearIndex`, parcel `annualRentCents` update | `lease-engine.ts:1583–1700` | source-verified |
-| Effective | renegotiation | `request_rent_renegotiation` stores `status: 'pending'` with 14-day deadline (`RENT_RENEGOTIATION_EXPIRY_DAYS = 14`); `expireRentRenegotiationsForState` flips to `expired` on Night; decision path refuses expired | `renegotiateLeaseRent` called by `land-auctions.ts:727`; decision at `lease-engine.ts:1948` | `lease-engine.ts:999–1072, 1075–1079, 1810–1875, 1895+`; `land-auctions.ts:727` | source-verified |
-| Observable | deadlines | Observation emits `lease_notice` (enabling `give_lease_notice`) and `lease_renewal` (enabling `get_lease_status`) deadlines at `lease.noticeDay`/`renewalDay` | `get_lease_status` publishes every pending flex/crop-share settlement via `pendingLeaseSettlements` | `engine/observe-alerts.ts:783–800`; `lease-engine.ts#pendingLeaseSettlements` (1445) | source-verified |
-| Settled | rent ledger | Installment debits `rent`, credits `cash`; shortfall via `postUncoveredObligation` carries the installment day | No silent skip; both installments independent | `lease-engine.ts:421–451`, `obligations-night.ts#postUncoveredObligation` | source-verified |
-| Invariant | lease identity | `leaseIdentityConflict` rejects duplicate id / second active lease on parcel/field; `nextLeaseSequenceId` uses highest persisted suffix | Prevents invariant-sweep brick and double-booked rent | `lease-engine.ts#leaseIdentityConflict` (186–216), `#nextLeaseSequenceId` (219–232) | source-verified |
+| Gate | Evidence | Source symbol | Class |
+|---|---|---|---|
+| Agreement builder | Validates id/identity conflict, splits rent into two equal installments, sets `noticeDay`/`renewalDay` | `engine/lease-engine.ts#createLeaseAgreement` (line 236) | source-verified |
+| Notice day | `LEASE_NOTICE_DAY = 185` re-exported; `leaseNoticeRequiredDay()` and `missedNoticeRecurrenceDay()` are live helpers consumed by renewal | `engine/lease-shared.ts`, `engine/lease-engine.ts` (lines 12, 1619, 1662, 1693) | source-verified |
+| Installments | `LEASE_INSTALLMENT_DAYS = [1, 215]`; `splitLeaseRent` delegates to `leaseInstallments`; `leaseRentDueToday` identifies the due day | `lease-engine.ts` lines 41, 325, 440 | source-verified |
+| Night rent posting | `leaseRentNight` posts the installment on day 1/215 with a once key; uncovered shortfall records an obligation & docks landlord standing | `engine/finance/obligations-night.ts#leaseRentNight` | source-verified |
+| Flex / crop-share | `flexLeaseRentCents` and `leaseStructureSettlement` price flex and 50/50 crop-share settlements; `settleDueCropShare` releases reservations and reports shortfall | `lease-engine.ts` lines 576, 643, 1192; `leases.ts#cropShareSettlementCents` | source-verified |
+| Notice-day renewal | `renewLeasesOnNoticeDay` runs at day 185: timely notice terminates; missed notice auto-renews with `MISSED_NOTICE_RENT_UPLIFT_PCT` and emits `LEASE_RENEWAL` notice pointing at `request_rent_renegotiation` | `lease-engine.ts#renewLeasesOnNoticeDay`; called from `engine/finance/lending-night.ts` line 178 | source-verified |
+| Renegotiation | `request_rent_renegotiation` (phase `M/A/E`) records `pending` with a 14-day deadline; `decide_rent_renegotiation` accepts/refuses; `expireRentRenegotiationsForState` closes expired requests on Night | `tools/registry/land-auctions.ts` (orders 108/108.5); `lease-engine.ts#renegotiateLeaseRent`, `#expireRentRenegotiationsForState`; `obligations-night.ts` line 401 | source-verified |
+| Stake/authority | `request_rent_renegotiation` requires owner binding authority (`UNAUTHORIZED_BINDING` otherwise) | `land-auctions.ts` line 830 | source-verified |
+| Auction rent lease | `bid_on_land_auction` creates a fixed lease via `createLeaseAgreement` and posts the first installment once (window day 250–265 is after both installment days) | `land-auctions.ts` lines 570–640 | source-verified |
+| Observation | Lease notice and renewal are dated deadlines/disclosures in the notice wall; `get_lease_status` exposes notice/renewal days and next due | `engine/observe-alerts.ts` lines 983–1000; `leases.ts#get_lease_status` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Schema/registry:** `bid_on_land_auction` rent branch creates a fixed lease; notice/decision/renegotiation tools are registered in `leases.ts` with named required-argument alternatives. All are provider-visible, M/A/E, no livestock prerequisite.
-- **Handler → engine:** `createLeaseAgreement` computes annual rent from acres × per-acre bid, splits into two installments (`splitLeaseRent` delegates to `leaseInstallments` for even totals), and stamps `noticeDay`/`renewalDay = 185`. `leaseRentDueToday` returns the amount due on days 1 and 215; `payableLeaseInstallmentCents` suppresses rent only for flex/crop-share structures (which settle via the share path).
-- **Night callers:** `leaseRentNight` pays installments and expires stale renegotiations; `settlementSweepsNight` calls `settleDueCropShare` and `renewLeasesOnNoticeDay`; the missed-notice rollover applies the published 5% uplift and names `request_rent_renegotiation` as the recovery tool. `expireRentRenegotiations` transitions `pending → expired` at the 14-day deadline (live via `financial-lifecycle.ts`/`obligations-night.ts`, contrary to the old "dead" caveat).
-- **Observation/recovery:** observation surfaces both deadlines with enabling tools; a missed notice is a real term loss with an actionable renegotiation route, not silent renewal. Termination notices are term-scoped and cleared on renewal/termination so a stale notice cannot end a later term (`lease-engine.ts:1646–1648`).
-- **Economics:** flex rent uses `flexLeaseRentCents` and `flexLeaseRentWithTriggerCents` from the published band; crop-share uses `cropShareFiftyFiftyCents`/`cropShareSettlementCents`; all are state-derived. `leaseEarlyTerminationCents`/`leaseImprovementCompensationCents` are confirmed advisory quote callers only (no settlement), matching the docs.
+- **Public tools**: `create_lease`, `get_lease_status`, `give_lease_notice`, `terminate_lease`, `request_rent_renegotiation`, `decide_rent_renegotiation`, `settle_crop_share`, `lease_pasture` (all domain `leases`, phase `*` or `M/A/E`).
+- **Availability**: `TOOL_REGISTRY` + phase gate; no hidden state.
+- **Handler → mutation**: `create_lease`/auction creates agreement; Night sweeps settle rent, renew on day 185, expire renegotiations.
+- **Scheduler/Night**: `finance-system.ts` → `lending-night.ts` (settleDueCropShare, renewLeasesOnNoticeDay) and `obligations-night.ts` (leaseRentNight, expireRentRenegotiationsForState).
+- **Persisted state**: `leases.agreements`, `scheduled` items, `landAuctions.renegotiations`, `programsState.applications` markers, ledger.
+- **Invariants**: `assertLeaseRentObligations` (installments sum to annual rent for fixed leases).
+- **Observation/Alert**: deadline wall entries `lease_notice` (enabling `give_lease_notice`) and `lease_renewal` (enabling `get_lease_status`).
+- **Ledger/NAV**: rent posted to `rent`/`cash`; contracted remaining rent is a NAV liability (`contractedLeaseRentCents`).
+- **Economic note**: for an auction lease won on day 250–265 only the first installment is posted in year 0 (the second installment day 215 has already passed); documented as F52R-1. Not a loop blocker.
 
-## Findings for this stage
+## Status
 
-None. Prior "dead helper" caveat is resolved: `leaseNoticeRequiredDay`/`missedNoticeRecurrenceDay`, `expireRentRenegotiationsForState`, `settleDueCropShare`, `renewLeasesOnNoticeDay`, `settleLeaseAuction`, `renegotiateLeaseRent` and `cropShareSettlementCents` all have live callers.
+**Functional in source.** Lease terms, timing, settlement, renewal and renegotiation are live and non-destructive on rejection. Runtime not re-probed; no current dead-helper evidence.

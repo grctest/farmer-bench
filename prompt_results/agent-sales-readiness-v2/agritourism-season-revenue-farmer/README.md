@@ -1,64 +1,74 @@
-# 66 - The agritourism-season-revenue farmer
+# Prompt: The agritourism-season-revenue farmer — sales readiness audit
 
-Audit of one narrow sales lens: seasonal agritourism offerings, headcount gating, the
-non-crop policy requirement, standing-scaled gross and separate labour postings - and
-whether that produces real agritourism cash rather than a cosmetic figure.
-
-- Prompt: `prompts/sales-prompts/66-agritourism-season-revenue-farmer.md`
-- Codebase: `/workspace/farmer-bench`
-- Fixed seed: `--seed 1`
-- Re-run: this folder was regenerated in place (`prompt_results/agent-sales-readiness-v2/agritourism-season-revenue-farmer/`).
-
-Evidence labels used in the stage documents:
-
-- **source-verified** - read directly from the named file/symbol.
-- **runtime-probed** - produced by the targeted dispatcher probe on seed 1
-  (`bun /tmp/opencode/agri-probe.ts`, output `/tmp/opencode/agri-probe.out`). No day loop and no
-  test suite was run; the probe drives the real dispatcher on the real opening state and only
-  moves the session clock by hand.
-- **projected** - derived from source constants, not measured.
+Audit of the seasonal agritourism revenue lens for
+`prompts/sales-prompts/66-agritourism-season-revenue-farmer.md`. Re-derived from
+current source and fixed-seed dispatcher probes on 2026-12-30.
 
 ## Verdict
 
-**Works, with material gaps.** The offering is a real, registered, phase-gated mutation:
+**Works end-to-end with named defects.** A farm can enrol a real non-crop
+policy, host an in-season offering through the exposed `offer_agritourism` tool,
+and receive engine-priced, standing-scaled revenue with a separate balanced
+labour posting, real cash movement, a persisted event record and a neighbour
+standing delta. Out-of-season events, oversize events, events over 20 heads
+without an encoded non-crop policy, night-phase calls and over-capacity days are
+all refused with named codes. Repeat-day settlement cannot mint cash because the
+ancillary phase/season cap is shared and enforced.
 
-- `offer_agritourism` is live in `TOOL_REGISTRY` via `diversificationToolEntries`
-  (`src/farmbench/tools/registry.ts:195`) and refuses out-of-season events, oversized headcounts,
-  exhausted daily owner-hour budgets and missing/insufficient non-crop cover.
-- Gross is engine-derived from `AGRITOURISM_OFFERINGS`, scaled by neighbour standing; there is no
-  caller price argument.
-- Revenue and labour post as two separate balanced ledger entries and standing really moves
-  (probe: cash +91,800c, NAV +92,200c, standing 50 -> 51 on one 60-head u-pick event).
-- Non-crop cover is decoded from persisted policy state, not attested by the caller
-  (`nonCropCoverageForAgritourism` in `src/farmbench/engine/programs.ts:1129`).
+The defects are on the economics and refusal seams, not on the ledger:
 
-But the season loop is not ready for a full-year agent:
+- A **second event in a phase whose ancillary cap is already exhausted**
+  computes `revenueCents = 0` and still calls `postOnceKeyedLedgerEntry`, which
+  throws `ledger entry amount must be a positive safe integer`. The dispatcher
+  reports a **`HARNESS_ERROR`** instead of a clean domain refusal. This is the
+  single most likely crash a real agent hits (reproduced on seeds 1 and 2).
+- The shared `PHASE_CAP_CENTS` (6,000 / 9,000 / 4,500) truncates agritourism
+  gross at **4 heads of `u_pick`** (7,200c gross → 6,000c paid). The 20-head
+  non-crop policy gate and the standing-scaled headline gross are therefore
+  economically dead; hosting 60 heads even loses cash (6,000c revenue vs 10,800c
+  labour).
+- `INSURANCE_REQUIRED` returns no `requiredCents` and no per-head exposure, and
+  the 20-head threshold is absent from `get_enterprise_status`, the observation
+  catalogue and the tool description (it exists only in prose inside
+  `get_profit_levers` and in `profit-opportunities.ts`).
+- `MAX_AGRITOURISM_OWNER_HOURS_PER_DAY` (8) disagrees with the shared
+  `SUSTAINABLE_DAILY_HOURS` (10), and a refusal caused by the 80-head/day cap
+  still reports `maxOwnerHoursPerDay: 8`.
 
-1. The 8 owner-hours a day the event consumes are never charged to the owner-hours authority
-   (`extendedSystems.wellbeing.workedHoursToday`), so agritourism stacks on top of a full field day.
-2. `MAX_AGRITOURISM_EVENTS` is a lifetime cap of 40 with no pruning and no retirement path; an
-   agent hosting 1-2 events a day is locked out with `RECORD_CAP_EXCEEDED` in mid-season.
-3. The standing factor is a private duplicate of `communityStandingMultiplier`, reads only
-   `neighbours[0]`, and defaults a missing neighbour to standing 100 instead of the published 50.
+## Stage index
 
-## Stage documents
+| Stage | Status |
+|---|---|
+| [1. Orientation](stage-1-orientation.md) | works; policy gate and cap not published on the status surface |
+| [2. Gates](stage-2-gates.md) | works; refusal payloads under-inform |
+| [3. Engine-authoritative gross](stage-3-engine-authoritative-gross.md) | engine-priced; truncated by the ancillary phase cap |
+| [4. Separate postings](stage-4-separate-postings.md) | works; zero-revenue post throws |
+| [5. Outcome](stage-5-outcome.md) | non-zero cash, NAV and event records; standing is diluted |
 
-| Stage | Document | Status |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | works, partial disclosure |
-| 2 Gates | [stage-2-gates.md](stage-2-gates.md) | works |
-| 3 Engine-authoritative gross | [stage-3-engine-authoritative-gross.md](stage-3-engine-authoritative-gross.md) | works, private standing formula |
-| 4 Separate postings | [stage-4-separate-postings.md](stage-4-separate-postings.md) | posts separately, owner hours not shared |
-| 5 Outcome | [stage-5-outcome.md](stage-5-outcome.md) | non-zero cash/NAV/standing, season loop capped |
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
 
-Findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md) (2 High, 6 Medium, 4 Low).
+## Evidence classes
 
-## Primary source anchors
+- `source-verified` — symbol, file and live caller chain checked in the current
+  tree.
+- `runtime-probed` — fixed-seed dispatcher run (`SEED=1` and `SEED=2`) with the
+  observed ledger, cash and standing deltas quoted in the stage documents.
 
-- `lat.md/enterprise-economics.md#Diversified enterprises` / `#Ancillary income`
-- `lat.md/finance.md#Ledger`
-- `lat.md/community-welfare.md#Community standing`
-- `src/farmbench/engine/diversified-enterprises.ts#AGRITOURISM_OFFERINGS`, `#hostAgritourism`
-- `src/farmbench/engine/non-crop-insurance.ts#encodeNonCropPolicy`, `#decodeNonCropPolicy`
-- `src/farmbench/engine/ancillary-income.ts#ownerHourConflict`
-- `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries`
+```sh
+# fixed-seed dispatcher probes used for every runtime claim.
+# Each probe positions the clock with clockAtTick(...) instead of running a
+# 365-day tick loop.
+SEED=1 bun prompt_results/agent-sales-readiness-v2/agritourism-season-revenue-farmer/probes/agritourism-probe.ts
+SEED=1 bun prompt_results/agent-sales-readiness-v2/agritourism-season-revenue-farmer/probes/agritourism-probe2.ts
+SEED=2 bun prompt_results/agent-sales-readiness-v2/agritourism-season-revenue-farmer/probes/agritourism-probe2.ts
+```
+
+## Scope
+
+Only the agritourism season-revenue loop is audited: offering disclosure and
+season clock, the seasonal/headcount/policy gates, engine-authoritative
+standing-scaled gross, the separate revenue and labour postings, and the
+fixed-seed outcome. Field-to-energy, biogas, digester and apiary paths are
+referenced only where the shared `get_enterprise_status` surface exposes them.
+Farmer home life and succession are out of scope.

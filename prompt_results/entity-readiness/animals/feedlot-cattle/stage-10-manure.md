@@ -1,38 +1,46 @@
-# Stage 10 - Byproducts and manure
-
-**Verdict: partial.** Manure accrues at the catalog rate from the live tick, moves through a real storage/applications/compost loop, and facility-backed housing drives MMP compliance. The facility a buyer binds at purchase is dead, the handling wage is swine-only, and pen condition does not follow bedding/manure reality.
+# Stage 10 — Byproducts and manure
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-|---|---|---|---|
-| Exposed | `apply_manure` order 19, every phase (`src/farmbench/tools/registry/manure.ts`, per `lat.md/tool-plumbing.md:77`); `manage_manure` storage actions (`src/farmbench/tools/registry/manure-storage.ts:129`); `sell_bulk_lot` 19.2; `manage_housing` facility binding (`housing.ts:1089-1100`). | source-verified | pass |
-| Reachable | `apply_manure` needs a herd with `manureKg` and a field; storage needs a registered facility (`registerManureFacility`, `manure-storage.ts:343-392`). | source-verified | pass |
-| Executed | The tick calls `updateLivestock` with `manureKgPerHead = catalog daily manure / 4` (`src/farmbench/engine/livestock-tick.ts:1650`), so 60 head accrue 20 kg/head/day = 1,200 kg/day across four phases (`src/farmbench/engine/livestock.ts:318-340`). `advanceManureStorageNight` fills storage from the herd pool, draws down applications, fines overflow and cures compost (`manure-storage.ts:528-701`). `apply_manure` checks storage freeboard, winter/frozen/rain/setback/incorporation rules, prices nutrient efficacy, records the application and debits the pool synchronously (`manure.ts:418-711`). | source-verified | pass |
-| Effective | Winter rule, frozen ground, heavy rain, unknown setbacks, setback breach, late incorporation and unsafe storage each cut efficacy and record a runoff violation (`manure.ts:448-644`). Applied N/P/K reach the field soil through `scaleNutrientsByEfficacy` (`manure.ts:648-680`). MMP status reads CFO housing facilities and storage AU (`manure-management.ts:204-325`). | source-verified | pass |
-| Observable and recoverable | Warnings list the exact reason (`winter_rule:...`, `frozen_ground:...`, `setback_unknown:...`), overflow raises `MANURE_OVERFLOW` and a fine, `manureAlerts` publishes storage pressure, and the mass ledger reconciles the pool (`manure-storage.ts:447-470, 1169`). | source-verified | pass |
-| Settled and durable | Manure lives on `herd.manureKg` (validated finite/non-negative at `invariants-livestock.ts:536-545`) and storage levels persist across ticks and phase boundaries; compost and hauls settle through the ledger. | source-verified | pass |
-| Repeatable and economical | Manure is worth 2c/kg at the catalog anchor (`products/livestock.json:194-208`), i.e. 40c/head/day of nutrient value before application costs; storage registration and hauling are paid. | source-verified (arithmetic) | pass |
+| Gate | Check | Evidence class | Source symbol | Result |
+|---|---|---|---|---|
+| Exposed | Catalog `daily_manure_kg_per_head = 20` for feedlot | source-verified | `catalog/data/animals/animals.json:60-79` | Pass |
+| Exposed | Calibrated baseline `manureKgPerHeadPerDay = 20` | source-verified | `calibrated-livestock.ts#SPECIES_LIFECYCLE_BASELINES.beef_feedlot` | Pass |
+| Executed | Manure accrues each tick at `daily_manure/4 = 5` kg/head; `updateLivestock` adds to `herd.manureKg` | source-verified | `livestock-tick.ts:1665`; `livestock.ts#updateLivestock` | Pass |
+| Executed | `herd.manureKg` bounds validated (finite, non-negative) by invariants | source-verified | `state/invariants-livestock.ts#assertLivestock` | Pass |
+| Executed | `remove_manure` action empties accumulated herd manure; `manureHandlingEconomics` prices handling; `apply_manure` applies to fields | source-verified | `registry-livestock.ts#removeManureLivestock`; `grazing.ts#manureHandlingEconomics`; `tools/registry/manure.ts#applyManure` | Pass |
+| Executed | `applyManure` respects setbacks (water/well/house) and winter bans for liquid CFO; nutrient caps | source-verified | `manure-application.ts#manureSetbackCheck`; `manureWinterSpreadRules`; `crop-zone-commit.ts#applyPenManureZoneSpread` | Pass |
+| Executed | Confinement vs open lot facility affects MMP classification (600 AU vs 0 AU) in `manureManagementStatus` | source-verified | `manure-management.ts#manureFacilityCapacity`; `manureManagementStatus` | Pass |
+| Executed | Feedlot profile is `beef_solid_feedlot` (short_ton), so the liquid-CFO winter ban does not apply | source-verified | `manure-application.ts#MANURE_PROFILE_BY_SPECIES`; `MANURE_PROFILES` | Pass |
+| Effective | Manure distinct from bedding: bedding is drawn from inventory, manure accrues on `herd.manureKg` | source-verified | `livestock.ts` bedding draw; `livestock.ts#updateLivestock` | Pass |
+| Effective | Facility change updates handling: facility bound on herd; `manureManagementStatus` re-reads state | source-verified | `buyLivestock`; `create_housing`; `manureManagementStatus` | Partial — facility does not change the manure *nutrient basis* (species-only) |
+| Effective | A fixed-seed tick persists manure across the phase/year boundary | source-verified | `herd.manureKg` persists on `HerdState`; invariants tolerate | Pass |
+| Observable | `get_manure_applications` and `get_mmp_status` expose records and facility classification | source-verified | `tools/registry/manure.ts`; `tools/registry/compliance.ts` | Pass |
 
 ## Trace
 
-- **Public tool/action:** `apply_manure` (`herdId`, `fieldId`, `manureKg`, `applicationMethod`, `acres`, ...), `manage_manure` (`register`, `status`, `haul`, `sell`, `pile`, `turn`, `apply`), `sell_bulk_lot`.
-- **Registration/availability:** manure tool group orders 19-19.2; manure-storage entries in its own group.
-- **Handler:** `src/farmbench/tools/registry/manure.ts#applyManure`; `manure-storage.ts#registerManureFacility`, `#haulManure`, `#buildCompostPile`, `#turnCompost`.
-- **Engine mutation:** `herd.manureKg`, `extendedSystems.manureStorage.facilities[].levelKg`, `windrows`, `massLedger`, `compliance.manureApplicationRecords`, field soil nutrients.
-- **Scheduler/Night caller:** `advanceManureStorageNight` (Night), `automation-effects.ts#autoScraping` for a scraper asset.
-- **Persisted state/invariants:** manure storage state validated by `assertManureStorage` (`src/farmbench/engine/state/manure-invariants.ts`) and `assertInventorySeams`.
-- **Observation/alert:** `manureAlerts`, MMP status, windrow rows.
-- **Ledger/NAV settlement:** application/registration/haul/compost postings; `manureFacilityNavValueCents` enters NAV (`src/farmbench/engine/scoring.ts:789, 995`).
+- Accrual: `updateLivestock(... update.manureKgPerHead = animal.daily_manure_kg_per_head
+  / 4)` → `manureKg = (group.manureKg ?? 0) + head * 5`. Four ticks/day = 20
+  kg/head/day.
+- Handling/outlet: `manage_livestock action=remove_manure` calls
+  `removeManureLivestock` → checks `manureProfileIdForSpecies('feedlot')` →
+  computes `manureHandlingEconomics` → reduces `herd.manureKg`.
+- Field application: `apply_manure` / `applyPenManureZoneSpread` →
+  `penManureZoneSpread` (setback checks, winter ban) → `applyManureToZones`
+  updates soil N/P/K via `MANURE_PROFILES.beef_solid_feedlot`.
+- Compliance: `get_mmp_status` → `manureManagementStatus` → housing facility
+  `is_cfo` contributes 600 AU; 60-head feedlot herd contributes 36 AU; the CFO
+  barn therefore requires an MMP, the open lot does not.
 
-## Gaps found
+## Note
 
-1. **Purchase facility is write-only (FB-F3).** `buyLivestock` stamps `herd.facilityId`, but no code reads it; MMP reads `housing.facilityId` (`manure-management.ts:214-222`). A pen bought with the CFO barn id gets none of the CFO classification.
-2. **Facility capacity check unreachable.** The species cap of 60 is checked before a 600/1,000-head facility, so the design-capacity branch can never bind for feedlot (`registry-livestock-sales.ts:1884-1897` then `2055-2070`).
-3. **Handling wage swine-only (FB-F10).** The Night pass posts `MANURE_HANDLING_CENTS_PER_HEAD_DAY` labour only when `herd.speciesId === 'swine'` (`livestock-tick.ts:1689-1714`), despite the comment at 1651-1653 saying the published per-head wage is posted for the accrual.
-4. **Bedding is not manure.** Bedding is a separate `straw-bedding` inventory draw (`livestock.ts:434-518`); manure is the herd pool. They are distinct, which is correct - but bedding condition feeds welfare and pen condition while manure does not, so a dirty pen is not modelled as a manure-handling problem.
-5. **Pen condition opt-in (FB-F6).** Manure/bedding state does not drive `penConditionGainFactor`; only the predation seam's bedding drift does.
+Facility choice affects MMP/compliance (and only that); the nutrient handling
+profile is keyed by species, so a confinement barn and open lot have the same
+solid-manure nutrient profile. The prompt's "facility choice affects manure
+handling and compliance" is therefore only half realised: compliance yes,
+handling basis no.
 
-## Findings
+## Verdict
 
-- FB-F3, FB-F6, FB-F10.
+**Fully functional** for accrual, persistence, removal, setback/nutrient
+application and CFO classification; facility→handling coupling is partial.

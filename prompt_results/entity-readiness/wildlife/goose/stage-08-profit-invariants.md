@@ -1,40 +1,52 @@
 # Stage 8 — Profit, invariants and repeatability
 
-**Verdict: not verifiable** from a source-only audit. Technical support is source-verified; economic viability and a fixed-seed 365-day profit/repeat proof are not established, and source arithmetic actively contradicts the advertised payback sizing (WLD-G2).
+## Scope
 
-Evidence basis: **source-verified** (mechanics and arithmetic) / **not re-probed** (no runtime).
+Reconcile a fixed-seed year for goose through control cost against damage avoided on the host crop, repeat a second season to prove seasonal pressure and controls persist, and report technical support and economics separately.
 
-## Complete trace
+## Stage verdict
 
-| Trace item | Exact source detail | Class |
-|---|---|---|
-| Cash / ledger | Scout and install each post balanced `crop_protection` debit / `cash` credit entries; `finance.cashCents` recomputed via `accountBalanceCents(ledger,'cash')` (`wildlife.ts:715–746`, `registry/wildlife.ts:94–115`) | source-verified |
-| Receivables / NAV | No wildlife receivable; control spend reduces cash; no asset minted for an installed control; harvested lot enters normal sale/settlement path | source-verified |
-| Invariants | `runTick` runs `assertSummaryInvariants` every tick and `assertStateInvariants` on the validate cadence (`tick.ts:109–118`); no wildlife-specific invariant exists, but bounds are enforced at handlers | source-verified |
-| Persistence across tick | `field.wildlife` seam is part of `FarmState`; no tick/Night code prunes controls or observations; `controlEfficacy` uses absolute year/day so survives year rollover | source-verified |
-| Second-season mechanics | `wildlifePressure` phase includes `clock.yearIndex` → fresh seasonal draw each year; controls decay/expire via `#controlEfficacy`; observations age out via 30-day filter — the *mechanics* repeat | source-verified |
-| Damage-to-lot | `wildlifeFieldFactor` → `fieldPestQuality` → `pestQuality` → `cumulativeQuality` (`phenology.ts:816`) → `biologicalYield` (`crop-completion-harvest.ts:676–678`) → lot | source-verified (path) |
-| Economic reconciliation (source arithmetic) | Guard `preventableLossCentsPerAcre = 100000 × 0.18 × efficacy` (e.g. 12,600¢/ac for netting at 0.70). Real goose loss: per vulnerable day `pressure × 0.03 × remaining` (~0.009 at pressure 0.3), folded into `seasonQualityIndex` with corn pest sensitivity 0.15 → ~0.1–0.4% of crop value, not 18%. Guard overstates avoided loss by roughly two orders of magnitude. | source-verified arithmetic |
-| Profit / viability | Not established: no runtime run, no paired treated-vs-untreated lot comparison, no second-season seed replay | not re-probed |
-| Scoring | NAV includes cash and lot value; goose control spend is a real cash cost; no double count found | source-verified |
+**Not verifiable at runtime; economics fail on source-derived arithmetic.** Invariants and second-season behaviour are implemented in source, but no fixed-seed dispatcher run was performed. The source arithmetic shows the threshold/payback guard is wrong and no goose control can repay under the live damage math.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-|---|---|---|---|
-| Exposed | N/A (outcome stage) | — | — |
-| Reachable | N/A | — | — |
-| Executed | Ledger postings and lot settlement live at source | source-verified | pass |
-| Effective | Cash decreases; lot quality carries damage | source-verified (path) | pass |
-| Observable/recoverable | Status/observation report cost and factor | source-verified | partial — WLD-G1 |
-| Settled/durable | Balanced postings, unique ids, invariant hub, seam persistence | source-verified | pass |
-| Repeatable/economical | Mechanics repeat (source), but profit/repeat not proven and payback mispriced | source-verified / not re-probed | fail for economics |
+| Gate | Exact source | Observation | Evidence class | Pass |
+|---|---|---|---|---|
+| Damage reaches revenue | stage 4 trace (`biologicalYieldPerAcre` → harvest lot) | a lower yield reduces the harvested lot quantity at the same price | source-verified | yes |
+| Control cost booked once | `installWildlifeControl` lines 806–818 | one balanced ledger entry; `finance.cashCents` from ledger | source-verified | yes |
+| Cap on aggregate damage | `wildlifeFieldFactor` lines 619–620 | `MAX_WILDLIFE_DAMAGE_SHARE = 0.18` per day, 0.03 for goose at pressure 1 | source-verified | yes |
+| Threshold guard | `economicThresholdForSpecies` / `wildlifeTreatmentDecision` (stage 3) | threshold ≈ 0.132; reports `treat` with 5,940¢/acre net benefit | source-verified | **no (WLD-GOOSE-01)** |
+| Invariants | `assertStateInvariants` (`invariants.ts:256`) → `assertCropAnimalCareState` (`invariants-extra.ts:518`, wildlife block 617–647) | caps, ids, day and value bounds | source-verified | yes |
+| Tick durability | `runTick` (`tick.ts:83`) returns state after agronomy; invariant check on every tick | field/wildlife and stand survive the tick | source-verified | yes (structure only) |
+| Second season | `wildlifePressure` includes `clock.yearIndex` in the RNG phase; `freshWildlifeObservation` uses year delta; `controls` use `installedYearIndex` | seasonal draw re-keys; observations age out; controls expire after persistenceDays | source-verified | yes |
+| Repeatability | same seed/day/year/field/species → same draw | no mutable RNG state | source-verified | yes |
+| Fixed-seed 365-day terminal run | — | not executed (no dispatcher probe authorized) | not probed | unknown |
+| NAV / scoring | `computeNav` (`scoring.ts:1141`) and the ledger | cash reduced by the control cost; no wildlife asset | source-verified | yes |
 
-## Findings specific to this stage
+## Source-derived reconciliation (goose, per acre)
 
-- **WLD-G2 (High)** — payback guard prices the 0.18 aggregate cap instead of the per-day damage path; a "payback-enforced" install can be approved with no real economic payback. Established by source arithmetic; the exact lot delta is not runtime-probed.
-- **WLD-G3 (Medium, evidence limitation)** — no paired fixed-seed treated-vs-untreated lot proof and no second-season replay. Runtime tests are explicitly forbidden in this audit, so economic viability and terminal-state reachability remain **not verifiable**. A regression design is specified in `findings-and-fixes.md` for a future authorized run.
+Assumptions from source: `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE = 100_000`; goose `damagePerAnimalDay = 0.03`; vulnerable window 0–150; per-day factor is `1 − p × 0.03` at peak (cap 0.18 never binds for one species); crop season growth is ~120 days (corn `to_maturity_c_days = 1425` at roughly 12 GDD/day).
 
-**Separate conclusions, as required:**
-- **Technical support:** substantially present — seeded pressure, threshold, damage, controls, observation, ledger and persistence are all wired.
-- **Economic viability:** not established; source arithmetic suggests goose control is *not* profitable under the current sizing, so no profitability claim is made. Neither generic reference profitability nor a single seed (none probed) establishes entity profitability.
+- Maximum seasonal goose yield loss at pressure 1.0: `0.03` of potential yield → `3,000¢/acre`. At pressure 0.5 → `1,500¢/acre`. At pressure 0.25 → `750¢/acre`.
+- `repellent` (900¢/acre, 0.38 efficacy, 30-day persistence): best-case saving at peak, applied for its entire 30-day life against a 150-day window = `3,000 × (30/150) × 0.38 = 228¢/acre` (or `285¢/acre` if the crop season is 120 days). Net `−672` to `−615¢/acre`.
+- `bird_netting` (3,400¢/acre, 0.70 efficacy, 120 days): best-case saving at pressure 1.0 = `3,000 × (120/150) × 0.70 = 1,680¢/acre`; net `−1,720¢/acre`. Even at 100% efficacy for the whole window, maximum avoided loss would be `3,000 < 3,400`.
+- The payback guard nonetheless evaluates `maxLossPct = min(0.18, 0.03 × 120) = 0.18`, `preventable = 100_000 × 0.18 × 0.38 = 6,840¢/acre`, and accepts at observed pressure ≥ `0.132` with a reported net benefit of `5,940¢/acre`. The mismatch is a factor of `120` (exposure days) applied to a per-day damage slope.
+
+**Economic result: not viable.** There is no goose-pressure level at which either published goose control repays its cost under the model's own damage path; the threshold guard nevertheless authorizes purchases.
+
+## Invariants and durability
+
+- `field.wildlife.controls` capped at 4; `observations` capped at 12; observation values finite in 0..1; control ids must be known and install day 1..365 (`invariants-extra.ts`).
+- The invariants run on every tick through `assertStateInvariants`; the dispatcher also enforces state integrity after each call.
+- No world state is mutated by reads. Controls and observations are plain persisted field records, so they survive phase, day and year boundaries.
+- The seeded draw is year-addressed, so a second season is reproducible from the same seed but not identical to season one.
+- Expired controls and stale observations are not removed by a Night pass; they age out only on read or when a new control/observation is written. This is bounded and invariant-safe, but a repeated season begins with stale records still present (they are filtered when new writes occur).
+
+## Technical support vs economic viability (reported separately)
+
+- **Technical support:** present in source end to end; no harness crash path or state corruption found. The status/payback hidden-pressure fallback and the schema drifts remain open.
+- **Economic viability:** fails on source arithmetic (no goose control can repay); the payback guard is miscalibrated and will mislead an agent.
+
+## Runtime status
+
+No fixed-seed public-dispatcher probe was executed and no `bun test` was run. All claims above are `source-verified`; the "365-day terminal state" and "scoring includes the asset" gates remain unprobed.

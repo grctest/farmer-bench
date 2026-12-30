@@ -1,52 +1,97 @@
-# Verification record — curing processing line
+# Verification
 
-## Method and frame
+Source re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No runtime probe was run and no fixed-seed dispatcher session was executed.
 
-- Source-first static audit of the **current** codebase, working from `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → Night/scheduler → observation → ledger/NAV → invariants.
-- Evidence frame recorded, **not executed**: seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (4 phases/day). The operator did not authorize a fixed-seed public-dispatcher probe, so **runtime behavior was not re-probed**. No `bun test`, full check chain, CI check or live model provider was used. No source, test, catalog, config or `lat.md/` file was modified.
-- Evidence labels: **source-verified** for all current-code claims; **committed-artifact** for dated design-doc statements; **historical** for prior-audit text; **runtime-probed** for none. Committed artifacts are dated evidence, not proof of today's runtime behavior.
+## Source symbol anchors
 
-## Design-doc intent consulted (committed-artifact)
+| Anchor | File present | Symbol present | Exported | Note |
+|---|---|---|---|---|
+| `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES` | yes | yes | yes | contains `curing` at line 134 |
+| `src/farmbench/engine/value-added-processing.ts#buildProcessingLine` | yes | yes | yes | line 785 |
+| `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` | yes | yes | yes | line 945 |
+| `src/farmbench/engine/value-added-processing.ts#advanceProcessingNight` | yes | yes | yes | line 1299 |
+| `src/farmbench/engine/value-added-processing.ts#finishedGoodPriceCentsPerKg` | yes | yes | yes | line 211 |
+| `src/farmbench/engine/value-added-processing.ts#finishedGoodSaleGate` | yes | yes | yes | line 667 |
+| `src/farmbench/engine/value-added-processing.ts#disposeExpiredFinishedGood` | yes | yes | yes | line 1413 |
+| `src/farmbench/engine/value-added-processing.ts#SHELF_LIFE_SPOILAGE_SHARE` | yes | yes | yes | line 299 |
+| `src/farmbench/engine/value-added-processing.ts#MAX_PROCESSING_LINES` | yes | yes | yes | line 293 |
+| `src/farmbench/engine/value-added-processing.ts#MAX_PROCESSING_BATCHES` | yes | yes | yes | line 296 |
+| `src/farmbench/engine/value-added-processing.ts#VALUE_ADDED_LABOUR_CENTS_PER_MINUTE` | yes | yes | yes | line 403 |
+| `src/farmbench/engine/value-added-processing.ts#rawLotQuantityKg` | yes | yes | yes | line 268 |
+| `src/farmbench/engine/value-added-processing.ts#effectiveShelfLifeDays` | yes | yes | yes | line 633 |
+| `src/farmbench/engine/value-added-processing.ts#decommissionProcessingLine` | yes | yes | yes | line 893 |
+| `src/farmbench/engine/value-added-processing.ts#valueAddedLineForStructure` | yes | yes | yes | line 572 |
+| `src/farmbench/tools/registry/value-added-processing.ts#build_processing_line` | yes | yes | no (handler name) | order 94 |
+| `src/farmbench/tools/registry/value-added-processing.ts#process_value_added_batch` | yes | yes | no (handler name) | order 116 |
+| `src/farmbench/tools/registry/value-added-processing.ts#get_value_added_status` | yes | yes | no (handler name) | order 193 |
+| `src/farmbench/tools/registry/value-added-processing.ts#dispose_expired_finished_good` | yes | yes | no (handler name) | order 326 |
+| `src/farmbench/tools/registry/market-channels.ts#sell_direct` | yes | yes | no (handler name) | order 499 |
+| `src/farmbench/tools/registry/markets.ts#sell_product` | yes | yes | no (handler name) | order 1372 |
+| `src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES` | yes | yes | yes | line 47 |
+| `src/farmbench/engine/postharvest.ts#POSTHARVEST_PROCESSING_WINDOW_DAYS` | yes | yes | yes | line 185, = 7 |
+| `src/farmbench/engine/postharvest.ts#postharvestProduceGrade` | yes | yes | yes | line 108 |
+| `src/farmbench/engine/postharvest.ts#processHarvestLot` | yes | yes | yes | line 508 |
+| `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop` | yes | yes | yes | line 2922 |
+| `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop` | yes | yes | yes | line 2853 |
+| `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS` | yes | yes | yes | line 397 |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | line 1141 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | line 83 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | line 5509 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | line 256 |
+| `src/farmbench/engine/state/invariants-extra.ts#assertValueAddedState` | yes | yes | yes | line 1030, registered at `invariants.ts:168` |
 
-- `README.md`, `CHANGELOG.md` (dated context only).
-- `lat.md/crop-operations.md#Value-added processing` and `#Specialty post-harvest and protected cultivation` — profile table, capital/batch lifecycle, register pricing, Night notices, produce-line `redirect` scope.
-- `lat.md/marketing-channels.md`, `lat.md/events-markets.md` — direct/settlement channels.
-- `lat.md/machinery-labor.md`, `lat.md/finance-night.md`, `lat.md/scoring.md` — capital, Night, NAV.
-- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tools.md`, `lat.md/invariants.md`, `lat.md/state-seams.md`, `lat.md/community-welfare.md`, `lat.md/crops.md`, `lat.md/flowers.md`, `lat.md/web-client.md` — tool surface, schema fallbacks, seam seams and cross-domain gates.
-- A full-corpus term survey of every non-test Markdown file directly under `lat.md/` was used to locate the focused sections above; `lat.md/tests/**` and `lat.md/.cache/**` were excluded. `plans/` and `deferred/` were not used to establish status.
+## Source files cited
 
-## Source inventory (source-verified)
+- `src/farmbench/engine/value-added-processing.ts` — present
+- `src/farmbench/engine/postharvest.ts` — present
+- `src/farmbench/engine/crop-quality.ts` — present
+- `src/farmbench/engine/infrastructure-assets.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/observe-alerts.ts` — present
+- `src/farmbench/engine/observe-views.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/tick.ts` — present
+- `src/farmbench/engine/labor-system.ts` — present (`advanceProcessingNight` at line 565)
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/state/invariants-extra.ts` — present
+- `src/farmbench/tools/registry/value-added-processing.ts` — present
+- `src/farmbench/tools/registry/market-channels.ts` — present
+- `src/farmbench/tools/registry/markets.ts` — present
+- `src/farmbench/tools/registry/markets-specialty.ts` — present
+- `src/farmbench/engine/market-system.ts` — present
+- `src/farmbench/engine/community.ts` — present
+- `src/farmbench/runner/dispatcher.ts` — present
+- `src/farmbench/tools/tool-codes.ts` — present
 
-| File | Symbols / lines checked |
-|---|---|
-| `src/farmbench/engine/value-added-processing.ts` | `PROCESSING_LINES` (`:56-196`, `curing` `:129-152`), `finishedGoodPriceCentsPerKg` (`:206-214`), `rawInputProductId`/`MEAT_INPUT_IDS` (`:233-255`), `rawLotQuantityKg` (`:263-285`), `MAX_PROCESSING_LINES` (`:288`), `MAX_PROCESSING_BATCHES` (`:291`), `SHELF_LIFE_SPOILAGE_SHARE` (`:294`), `recordNightNotice` (`:348-389`), `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE` (`:398`), graded-lot gates (`:409-545`), `finishedGoodSaleGate` (`:625-666`), `ValueAddedState` (`:669-678`), `buildProcessingLine` (`:739-813`), `decommissionProcessingLine` (`:836-883`, no caller), `processValueAddedBatch` (`:887-1190`), `advanceProcessingNight` (`:1196-1305`), `disposeExpiredFinishedGood` (`:1308-1382`) |
-| `src/farmbench/tools/registry/value-added-processing.ts` | `valueAddedToolEntries` — `build_processing_line` (`:85-107`), `process_value_added_batch` (`:108-176`), `get_value_added_status` (`:177-305`), `dispose_expired_finished_good` (`:306-325`) |
-| `src/farmbench/tools/registry/market-channels.ts` | `sell_direct` (`:463-472`), finished-price authority (`:515`, `:544`), lot resolution (`:580-683`), lien by resolved lot (`:815-824`), graded/finished gates (`:848-894`), ignored price args (`:922-932`), settlement (`:1149-1278`) |
-| `src/farmbench/tools/registry/markets.ts` | `FINISHED_GOOD_PRICE_ARGS` (`:139-147`), `sellFinishedGoodLot` (`:149-274`), `sell_product` (`:909-961`) |
-| `src/farmbench/engine/market-sale-paths.ts` | `lotQualityPricingInputs` (`:185-232`), `SettledLotPricingInput.bookValueIsCostBasisOnly` (`:418`), `settledLotPriceCents` (`:476-718`) |
-| `src/farmbench/engine/postharvest.ts` | `POSTHARVEST_LINES` (`:46-102`), `postharvestProduceGrade` (`:107-126`), `POSTHARVEST_PROCESSING_WINDOW_DAYS` (`:184`), `processHarvestLot` (`:500-674`) |
-| `src/farmbench/engine/crop-quality.ts` | `publishedTestWeightBandForCrop` (`:2669`), `harvestGradeForCrop` (`:2738-2752`) |
-| `src/farmbench/engine/community.ts` | `neighbourSaleBlock` (`:372-440`) — finished-good gate at `:425-439` |
-| `src/farmbench/tools/registry/markets-specialty.ts` | finished-good gate at `:962-978` |
-| `src/farmbench/tools/registry/structures.ts` | `structureInUse` (`:51-172`, hints `:73-91`), `sell_structure` (`:187-228`) |
-| `src/farmbench/tools/registry.ts` | `isAgentAdmitted` (`:962`), `providerVisibleTools` (`:968-970`), `toolsForPhase` (`:1037-1039`), `availableToolsForState` (`:1054-1088`), `exportToolSchemas` (`:1157-1218`) |
-| `src/farmbench/tools/input-schema-fallbacks.ts` | recorded keys (`:240-241`), `AUDITED_TOOL_ARG_KEYS` (`:363`), `handlerArgSurfaceFor` (`:680-698`), `REJECTED_PRICE_ARG_KEYS` (`:752-762`), `COMMON_TOOL_ARG_KEYS` (`:1199-1278`) |
-| `src/farmbench/runner/tool-validation.ts` | `ECHOED_SOURCE_ARG_KEYS` (`:112-116`), `unsupportedToolArgs` (`:134-160`), `validateToolArgs` (`:252+`) |
-| `src/farmbench/runner/dispatcher.ts` | `idempotencyKey` (`:922-940`), `invokeTool` (`:944-966`), `invokeToolDispatch` (`:997-1063`) |
-| `src/farmbench/engine/labor-system.ts` | `runNightDomainPasses` (`:519-549`) — `advanceProcessingNight` at `:533` |
-| `src/farmbench/engine/tick.ts` | `runTick` (`:83-120`) — summary tier `:109`, full invariants `:116-118` |
-| `src/farmbench/engine/state/invariants.ts` / `invariants-extra.ts` | `assertStateInvariants` → `assertValueAddedState` (`:100`, `:158`); `assertValueAddedState` (`:958-1009`) |
-| `src/farmbench/engine/observe.ts` / `observe-views.ts` / `observe-alerts.ts` | `valueAddedObservation` wiring (`:4664-4668`, `:372`, `:5074`), `VALUE_ADDED_PENDING_EXPIRY_DAYS` and `valueAddedAlerts` (`:2226-2301`), `valueAddedObservation` (`:2304-2442`) |
-| `src/farmbench/engine/scoring.ts` | `collectRawSums` — inventory `:771-775`, structures `:790-796`; `computeNav` `:1032+` |
+## lat.md references read
 
-## Claims that could not be established
+`lat.md/crop-operations.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/machinery-labor.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, plus `README.md` and `CHANGELOG.md`.
 
-- **No runtime success claim:** dispatcher reachability, idempotency replay behavior, phase-gated availability at a live session, and 365-day terminal state were not exercised. All such statements in the stage docs are marked source-verified (static) or explicitly "not verifiable".
-- **Economics:** the 6,800,000¢ capital, 98,100¢/day transformation cost and 194,400¢/day register gross are source-derived arithmetic only. Raw input book value, channel premium/standing/delivery penalties, 90-day spoilage and limited 90 kg/day capacity make entity profitability unproved; neither generic reference profitability nor the adopted seed establishes it.
-- **Second-season repetition:** state is immutable and persisted in `FarmState`, and multiple batches per day are structurally supported, but a second *season* lies outside the single 365-day horizon and was not run.
+## Checked technical facts
 
-## Cross-checks performed
+| Fact | Result | Source |
+|---|---|---|
+| `PROCESSING_LINES.curing` values | matches prompt | `value-added-processing.ts:134-153` |
+| `POSTHARVEST_LINES` lacks `curing` | confirmed (curing is a value-added line) | `postharvest.ts:47-105` |
+| `MAX_PROCESSING_LINES` = 6, enforced in build and invariant | confirmed | `value-added-processing.ts:293, 801-803`; `invariants-extra.ts:1033-1040` |
+| Build posts 6,800,000¢ structures/cash, NAV structure shares the line id | confirmed | `value-added-processing.ts:785-881` |
+| Repeat build refused before posting | confirmed | `value-added-processing.ts:791-797` |
+| Process consumes a real raw lot, 0.72 yield, `VAL-BATCH-*`/`VAL-LOT-*` | confirmed | `value-added-processing.ts:945-1290` |
+| Caller price/grade not read; `quantity` not read | confirmed | `tools/registry/value-added-processing.ts:146-190` |
+| `advanceProcessingNight` called from `labor-system.ts` | confirmed | `labor-system.ts:565` |
+| 0.6 haircut past 90 days, cash-neutral ledger, `spoiled` flag | confirmed | `value-added-processing.ts:1299-1350` |
+| `finishedGoodPriceCentsPerKg` = 3,000¢/kg and the same sale gate at both outlets | confirmed | `value-added-processing.ts:211-220, 667-720`; `markets.ts:183-300`; `market-channels.ts:540-560, 890-930` |
+| Every outlet re-checks `finishedGoodSaleGate` | confirmed for `sell_direct`, `sell_product`, specialty settlement, limit orders, donation | `market-channels.ts:916`; `markets.ts:201,255`; `markets-specialty.ts:1007`; `market-system.ts:1793`; `community.ts:432` |
+| Raw grade/value feed the batch | confirmed | `value-added-processing.ts:1105-1150` |
+| Postharvest lines not product-gated | confirmed | `postharvest.ts:508-560` |
+| `POSTHARVEST_PROCESSING_WINDOW_DAYS` bounds only the capacity map | confirmed | `postharvest.ts:185, 310-335` |
+| Two emitted codes unregistered → `HARNESS_ERROR` | confirmed via `isKnownToolCode` | `value-added-processing.ts:985,1124`; `food-safety.ts:634`; `tool-codes.ts`; `dispatcher.ts:1615-1635` |
+| Invariants + NAV count the line once | confirmed | `invariants-extra.ts:1030-1100`; `scoring.ts:884-895` |
 
-- Duplicate-registration check: `build_processing_line`, `process_value_added_batch`, `get_value_added_status`, `dispose_expired_finished_good`, `sell_direct`, `sell_product` each have exactly one registry entry; no placeholder registration or shadow entry was found.
-- Schema parity check: handler keys (`kind`/`lineKind`, `lineId`/`line_id`, `lotId`/`lot_id`, `packaged`, `product`, `quantity`, `channel`) are admitted by the generated fallback schemas (`COMMON_TOOL_ARG_KEYS` + per-tool recorded keys); caller price keys are classified as echoed (`ECHOED_SOURCE_ARG_KEYS`) and never authoritative.
-- Caller search for every named helper: `advanceProcessingNight` (one live caller), `decommissionProcessingLine` (**zero** live callers — F-02), `finishedGoodSaleGate` (live at four outlets), `finishedGoodPriceCentsPerKg` (live at both sale outlets plus status), `postharvestProduceGrade`/`harvestGradeForCrop` (live).
+## Summary
+
+- Anchors checked: 33; all files and symbols present.
+- Result-code check: `RESIDUE_HOLD_ACTIVE` = unregistered, `NO_PROVENANCE` = unregistered (F-04).
+- lat.md references unresolved: 0.
+- Runtime probes: none.
+

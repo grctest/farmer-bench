@@ -1,0 +1,179 @@
+{
+  "seed": "1",
+  "counterfactual": {
+    "warmWet": {
+      "code": "OK",
+      "grade": "sample",
+      "priceCentsPerUnit": 510,
+      "paidQuantity": 100,
+      "netRevenueCents": 51000,
+      "cashDeltaCents": 51000,
+      "ticketLines": [
+        {
+          "label": "gross",
+          "amountCents": 60000
+        },
+        {
+          "label": "grade_discount",
+          "amountCents": -9000
+        }
+      ],
+      "ticketNetCents": 51000,
+      "ledgerEntryCountForLot": 1,
+      "ledgerPostings": [
+        {
+          "memo": "Elevator settlement: LOT-1",
+          "onceKey": null,
+          "entries": [
+            {
+              "accountId": "cash",
+              "direction": "debit",
+              "amountCents": 51000
+            },
+            {
+              "accountId": "crop_sales",
+              "direction": "credit",
+              "amountCents": 51000
+            }
+          ]
+        }
+      ],
+      "mycotoxinLinePresent": false
+    },
+    "coolDry": {
+      "code": "OK",
+      "grade": "US No. 1",
+      "priceCentsPerUnit": 600,
+      "paidQuantity": 100,
+      "netRevenueCents": 60000,
+      "cashDeltaCents": 60000,
+      "ticketLines": [
+        {
+          "label": "gross",
+          "amountCents": 60000
+        }
+      ],
+      "ticketNetCents": 60000,
+      "ledgerEntryCountForLot": 1,
+      "ledgerPostings": [
+        {
+          "memo": "Elevator settlement: LOT-1",
+          "onceKey": null,
+          "entries": [
+            {
+              "accountId": "cash",
+              "direction": "debit",
+              "amountCents": 60000
+            },
+            {
+              "accountId": "crop_sales",
+              "direction": "credit",
+              "amountCents": 60000
+            }
+          ]
+        }
+      ],
+      "mycotoxinLinePresent": false
+    },
+    "revenueAdvantageCents": 9000
+  },
+  "onceOnlyDockage": {
+    "ticketLines": [
+      {
+        "label": "gross",
+        "amountCents": 60000
+      },
+      {
+        "label": "grade_discount",
+        "amountCents": -9000
+      }
+    ],
+    "ticketNetCents": 51000,
+    "cashDeltaCents": 51000,
+    "ledgerEntryCountForLot": 1,
+    "ledgerPostings": [
+      {
+        "memo": "Elevator settlement: LOT-1",
+        "onceKey": null,
+        "entries": [
+          {
+            "accountId": "cash",
+            "direction": "debit",
+            "amountCents": 51000
+          },
+          {
+            "accountId": "crop_sales",
+            "direction": "credit",
+            "amountCents": 51000
+          }
+        ]
+      }
+    ],
+    "mycotoxinLinePresent": false
+  },
+  "remediation": [
+    {
+      "label": "dry 16%->13.5% day 300",
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "manage_storage",
+        "reason": "INVARIANT_VIOLATION",
+        "message": "Canonical JSON does not allow values of type undefined"
+      },
+      "moistureAfter": 16,
+      "wetHoursAfter": 60
+    },
+    {
+      "label": "dry_batch 16%->13.5% day 300",
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "manage_storage",
+        "reason": "INVARIANT_VIOLATION",
+        "message": "Canonical JSON does not allow values of type undefined"
+      },
+      "moistureAfter": 16,
+      "wetHoursAfter": 60
+    },
+    {
+      "label": "aerate 24h on dry air day 143",
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "manage_storage",
+        "reason": "INVARIANT_VIOLATION",
+        "message": "Canonical JSON does not allow values of type undefined"
+      },
+      "moistureAfter": 16,
+      "wetHoursAfter": 60
+    }
+  ],
+  "nightTrace": [
+    {
+      "day": 300,
+      "moisturePct": 16,
+      "wetHoldingHours": 69,
+      "riskIndex": 61,
+      "grade": "US No. 2"
+    },
+    {
+      "day": 301,
+      "moisturePct": 16,
+      "wetHoldingHours": 78,
+      "riskIndex": 69,
+      "grade": "US No. 2"
+    },
+    {
+      "day": 302,
+      "moisturePct": 16,
+      "wetHoldingHours": 87,
+      "riskIndex": 77,
+      "grade": "US No. 2"
+    },
+    {
+      "day": 303,
+      "moisturePct": 16,
+      "wetHoldingHours": 96,
+      "riskIndex": 85,
+      "grade": "US No. 2"
+    }
+  ]
+}

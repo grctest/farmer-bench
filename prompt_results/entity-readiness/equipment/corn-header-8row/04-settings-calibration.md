@@ -1,43 +1,51 @@
-# Stage 4 — Settings and calibration (concave, fan, speed, snap-roll/head height)
+# 04 — Settings and calibration
 
-**Stage verdict: Partially functional** — settings are observable, persisted on the combine and charged through two live loss authorities, but the windows are shared rather than corn-header-specific and the two authorities disagree at the header's own 8 kph rating (CH8-SETTINGS, Medium, includes GH-01).
+## Scope
 
-Persona: seed `ch8-audit-seed-2026` (recorded, not executed), `standard`, 365-day horizon. Evidence class: **source-verified**; runtime behavior not re-probed.
+Snap-roll/head height and combine concave/fan windows inside published bounds;
+`COMBINE_SETTING_WINDOWS` read from persisted configuration;
+`combineLossFromSettings` / `applyCombineLoss` turn too-fast speed or an
+out-of-window concave/fan into integer bushels lost; header on non-combine
+rejected; settings observable and caller cannot forge a calibrated state.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence (file:symbol / lines) | Class |
-|---|---|---|---|
-| `COMBINE_SETTING_WINDOWS` published | Pass | `engine/machinery.ts#COMBINE_SETTING_WINDOWS` 1703–1709: concave 4–20 mm, fan 600–1200 rpm, maxGroundSpeedKph 8 | source-verified |
-| Windows read from persisted config | Pass | `machinery-system.ts#applyCombineLoss` 1532–1551 merges `machine.combineSettings` with `order.effectData` fields; `crop-completion-harvest.ts` 1049–1053 merges `harvestMachine.combineSettings` with effect data | source-verified |
-| Out-of-window speed/concave/fan → measured bushels | Pass | `harvest.ts#combineLossFromSettings` 354–412 (speed >7 kph `+0.9%/kph`, concave <3/>20, fan >1200/<600/>1300), `rotorLossPct` capped 25, cracked dock priced; `crop-completion-harvest.ts` 1061–1071 applies `combineQuantityFactor` and dockage to the lot | source-verified |
-| Non-combine header mount rejected | Pass | `machinery.ts#checkMachineConfigure` 940–954; `application-constraints.ts#headerCompatibilityForCrop` 1444–1463 | source-verified |
-| Settings observable through status tools | Pass | `configure_machine` result `hasCombineSettings`/`combineSettings` (machinery-configure.ts 827); machine status publishes `calibrationDays`/`combineSettings` | source-verified |
-| Caller cannot submit uncalibrated setting as calibrated | Pass | `applyCombineLoss` requires `machine.calibrationDays || machine.combineSettings` (1515–1521), overdue combine still pays base rotor loss (1552–1563), and `hasCombineLossApplied` is the single-writer stamp (1570) | source-verified |
-| Header-specific windows / one authority | **Fail (Medium)** | `COMBINE_SETTING_WINDOWS` is shared; `combineLossFromSettings` (speed >7) and `combineRotorLossPct` (speed >8) disagree; no snap-roll/head-height window keyed to `corn_header_8row` | source-verified |
+| Gate | Tool / action | Source symbol | Evidence | Result |
+|---|---|---|---|---|
+| Settings persisted | `configure_machine` | `src/farmbench/tools/registry/machinery-configure.ts` `combineSettings` block (concave/fan/speed/rotor/sieve with bounds) | source-verified; committed-artifact F-06 | Pass — validated against `COMBINE_BOUNDS` and stamped on `machine.combineSettings` |
+| Settings per-order override | `harvest_field` | `src/farmbench/tools/registry-work-order-harvest.ts#parseHarvestSettingFields` (`combineSettingsInBounds`) | source-verified | Pass — per-order effectData values; out-of-envelope refused `COMBINE_SETTINGS_OUT_OF_BOUNDS`/`COMBINE_SETUP_OUT_OF_BOUNDS` |
+| Settings observable | `get_machinery_status` | `src/farmbench/tools/registry/machinery.ts#get_machinery_status` (`combineSettings ?? null`) | source-verified; committed-artifact F-06 | Pass — per-machine `combineSettings` published |
+| Settings reach lot quantity | settlement | `src/farmbench/engine/harvest.ts#combineLossFromSettings`; `crop-completion-harvest.ts` | source-verified | Pass — rotor loss reduces `harvestedQuantity`; cracked-grain dockage reduces value |
+| Settings reach Night settlement | Night | `src/farmbench/engine/machinery-system.ts#applyCombineLoss` | source-verified | Pass — reads persisted `combineSettings` + `effectData`, applies integer kept quantity/value once via `combineLossApplied` |
+| Windows authority | constants | `src/farmbench/engine/machinery.ts#COMBINE_SETTING_WINDOWS` (4–20 mm, 600–1200 rpm, 8 kph) | source-verified | Partial — hardcoded, no catalog/run-config source (CH-04) |
+| Window parity | two loss paths | `combineRotorLossPct` uses `COMBINE_SETTING_WINDOWS`; `combineLossFromSettings` uses local 3/20, 600/1200/1300, 7/10 | source-verified | **Finding CH-04** — 7.5 kph is inside the published 8 kph window yet `combineLossFromSettings` charges (7.5−7)*0.9 = 0.45% loss |
+| Non-combine header rejected | `configure_machine` | `checkMachineConfigure` mount branch | source-verified; committed-artifact F-04 | Pass |
+| Uncalibrated state | calibration | `calibrationOverdue('combine', ...)` adds base rotor loss; `calibrate_equipment` resets | source-verified | Pass — an overdue combine adds `COMBINE_ROTOR_LOSS_BASE_PCT`; cannot be cleared by a caller label |
+| Schema parity | `configure_machine` provider schema | generated via `fallbackArgKeysFor` (`src/farmbench/tools/input-schema-fallbacks.ts`) | source-verified (inspected via registry) | **Finding CH-03** — provider schema omits `cylinderConcaveMm`/`fanRpm`/`groundSpeedKph`/`rotorSpeedRpm`/`sieveOpeningMm`; validation accepts them, so only discoverability is affected |
 
-## End-to-end trace
+## Trace
 
-1. **Public tool / schema.** `configure_machine` accepts `combineSettings`-style fields via `input` (concave mm, fan rpm, ground speed, rotor, sieve); `registry-work-order-harvest.ts#parseHarvestSettingFields` carries per-order settings through whole-field and zoned harvest bookings; `calibrate_equipment` sets calibration clocks. **Class:** source-verified.
-2. **Registration / availability.** Configure tool order 148 (machinery domain), harvest work-order tools in work-order domain; `tools/registry.ts#availableToolsForState` phase/state filters. **Class:** source-verified.
-3. **Handler.** `configureMachineToolEntry.invoke` calls `checkMachineConfigure` and stamps `combineSettings` on the machine; `createHarvestWorkOrder` refusals for unknown/out-of-scope header and `mismatchOverride` acknowledgement (registry-work-order-harvest.ts 399–505). **Class:** source-verified.
-4. **Engine mutation.** `crop-completion-harvest.ts#applyHarvestCompletion` computes `combineLoss` from merged persisted settings and `lodgingPct`, then mints `harvestToInventory` with `combineLossApplied: true` and integer bushels reduced by `combineQuantityFactor` (1421–1433). `machinery-system.ts#applyCombineLoss` is the Night single-writer for lots not already stamped. **Class:** source-verified.
-5. **Scheduler / Night caller.** `applyCombineLoss` is called unconditionally at `machinery-system.ts:666`; harvest completion settles at order completion through the scheduler/crop-completion hook. **Class:** source-verified.
-6. **Invariants.** `state/invariants.ts` finite bounds on lot quantity/value and machine resale; `combineLossApplied` is an optional boolean stamped once per lot id `L-<order.id>`. **Class:** source-verified.
-7. **Observation / alert.** `COMBINE_SETTINGS_LOSS` notice (machinery-system.ts 1583–1595) reports rotor/dockage percentages; configure result echoes `combineSettings`. **Class:** source-verified.
-8. **Ledger / NAV.** Loss lowers lot `valueCents`/`quantity` (graded sale prices less bushels), not a separate ledger entry; the combine's condition/hours are unaffected by settings themselves. **Class:** source-verified.
+`configure_machine` writes validated combine settings onto the machine row;
+`get_machinery_status` publishes them. `harvest_field` accepts per-order
+overrides and refuses out-of-envelope values. At harvest completion
+`combineLossFromSettings` converts concave/fan/speed/rotor/sieve (plus lodging)
+into rotor-loss percent and cracked-grain dockage; `harvestToInventory` stamps
+`combineLossApplied: true`. The Night `applyCombineLoss` pass repeats the same
+settings logic for a lot created this tick only if `combineLossApplied` is
+absent, so the loss applies once. An overdue combine calibration adds the base
+loss until recalibrated.
 
-## Resolved since prior audit
+The two thresholds sets diverge: the published `COMBINE_SETTING_WINDOWS` allows
+8 kph / 4–20 mm / 600–1200 rpm, while the settlement helper penalises above
+7 kph, below 3 mm and above 1200 rpm. A header run at 7.5 kph is inside the
+advertised envelope but still settles a loss.
 
-- No prior resolution directly applies. The prompt's GH-01 caveat ("fixed setting windows, no corn-header-specific settings") was re-verified as still present and is reported as CH8-SETTINGS.
-- The "combine settings" numeric constants were not caller-controlled in current source — this claim is resolved in favor of the engine, not a finding.
+## Defects
 
-## Findings
+- **CH-03 (Medium)** — `configure_machine` provider schema omits the
+  combine-setting keys the handler reads.
+- **CH-04 (Medium)** — hardcoded, diverging combine-setting windows.
 
-- **CH8-SETTINGS** (Medium, Open) — shared windows, no corn-header-specific snap-roll/head-height window, and `combineLossFromSettings` vs `combineRotorLossPct` divergence (0.9% loss at the rated 8 kph in the live path vs 0 in the Night path). Fix: per-header/crop windows plus a single loss authority, keeping the single-writer stamp.
+## Runtime status
 
-## Verdict rationale
-
-All gates except "published, header-specific, internally consistent authoritative windows" pass. A caller cannot mint a calibrated setting out of thin air, and loss is charged as integer bushels once. Partially functional; no runtime probe performed.
-
-Back to the [pack index](README.md).
+Not re-probed.

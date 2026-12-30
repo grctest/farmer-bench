@@ -1,39 +1,82 @@
-# Stage 2 — Deadlines: severity-scaled 24–72 h, late fines and the compounding gate
+# 02 — Deadlines
 
-**Stage verdict: Partial.** The routine deadline and late fine are live and source-derived. The Night compounding clock is live, but the agent-facing preview reports a hard-coded 2-day deadline while the actual gate uses a severity-scaled 1–3-day deadline, and there is no ruleset switch to verify because `realism_v1` is the only mode.
+Trace severity-scaled 24–72 hour deadlines, late fines, and the difference
+between routine disposal and realism-gated compounding.
 
-## Evidence matrix
+Evidence class: **source-verified**. Runtime not re-probed.
 
-| Claim | Label | Source |
+## Constants and math
+
+| Symbol | Location | Value / formula |
 |---|---|---|
-| `deadStockConditionSeverity` maps disease severity or health deficit into 0..1; healthy/no-record stock gets 0.5 | source-verified | `src/farmbench/engine/waste-system.ts#deadStockConditionSeverity:361-376` |
-| `deadStockDeadlineHours` = 24 + 48·severity, so 24 h at severity 0 and 72 h at severity 1 | source-verified | `waste-system.ts#deadStockDeadlineHours:379-389` |
-| `deadStockCompliance` compares elapsed hours to that deadline | source-verified | `waste-system.ts#deadStockCompliance:392-400` |
-| `disposalClock` returns `DISPOSAL_LATE` with `LATE_DISPOSAL_FINE_CENTS = 15_000` when outstanding; `DISPOSAL_ROUTINE` when no deaths | source-verified | `src/farmbench/engine/livestock-husbandry.ts#disposalClock:1446-1506`, `#LATE_DISPOSAL_FINE_CENTS:1439` |
-| `pairedDisposalClear` pairs a death only with a strictly later disposal ordinal; one disposal clears one carcass | source-verified | `src/farmbench/engine/care.ts#pairedDisposalClear:724-743` |
-| `staleDisposalClock` computes `deadlineDays = deadStockDeadlineHours(severity)/24` (1..3) and `daysLate = max(1, floor(daysSinceDeath − deadlineDays))` | source-verified | `livestock-husbandry.ts#staleDisposalClock:1548-1580` |
-| `disposalCompoundingPreview.deadlineDays` is the constant `DISPOSAL_COMPOUND_DEADLINE_DAYS = 2`, not the severity-scaled value | source-verified | `livestock-husbandry.ts#disposalCompoundingPreview:1588-1622` (`:1603,1613`), `#DISPOSAL_COMPOUND_DEADLINE_DAYS:1528` |
-| `realism_v1` is the sole ruleset; `enableDisposalCompounding` is declared/invariant-checked but never read | source-verified | `run-config.ts#resolveRunConfig:202,233`; `state/types.ts:48`; `invariants-extra.ts:2738-2742` |
+| `DEAD_STOCK_DEADLINE_MIN_HOURS` / `MAX` | `src/farmbench/engine/waste-system.ts` | `24` / `72` |
+| `deadStockConditionSeverity` | `waste-system.ts` | disease severity if present, else `(100 - healthPct)/100`, else `0.5` (midpoint) |
+| `deadStockDeadlineHours` | `waste-system.ts` | `round(24 + 48 * severity)` |
+| `deadStockCompliance` | `waste-system.ts` | `hoursElapsed <= deadlineHours` |
+| `LATE_DISPOSAL_FINE_CENTS` | `src/farmbench/engine/livestock-husbandry.ts` | `15_000` |
+| `DISPOSAL_COMPOUND_BASE_CENTS` | `livestock-husbandry.ts` | `1_500` |
+| `DISPOSAL_COMPOUND_GROWTH_PER_LATE_DAY` | `livestock-husbandry.ts` | `1.5` |
+| `DISPOSAL_COMPOUND_CAP_CENTS` | `livestock-husbandry.ts` | `30_000` |
+| `DISPOSAL_COMPOUND_OUTBREAK_PER_LATE_DAY` / `CAP` | `livestock-husbandry.ts` | `0.03` / `0.25` |
+| `DISPOSAL_COMPOUND_DEADLINE_DAYS` | `livestock-husbandry.ts` | `2` (disclosure only) |
+| `DISPOSAL_COMPOUND_PATHOGEN` | `livestock-husbandry.ts` | `'enteric'` |
+| `NOTICE_TO_COMPLY_DAYS` / daily fine | `waste-system.ts` | `14` / `500` |
 
-## Complete trace
+## Trace
 
-- **Public tools.** `husbandry_task task=dispose` (M/A/E, `available: livestock.length>0`, `prerequisite: 'livestock'`) runs `disposalClock` on the pre-task state (`animal-care.ts:691-714`). `manage_predation action=dispose` (M/A/E) records the duty via `recordDisposalCareTask` (`predation.ts:770`). `get_herd_status` publishes `disposalCompoundingPreview` (`foundation.ts:432,476`). `get_observation` publishes the `disposal` row with `deadlineHours` (`observe-views.ts:1609`).
-- **Registration/availability.** As Stage 1; both disposal tools are `TOOL_REGISTRY` entries with provider schemas generated from fallback keys — `husbandry_task` includes `task`, `herd_id`, `instructionText` but not `method`/`disposalMethod` (committed shard `docs/reference/tools/livestock-4.json`); `manage_predation` includes `method` because a conditional-required rule for `install` widens its property set (`registry.ts#withRequiredArgs:738-785`, `#CONDITIONAL_REQUIRED_TOOL_ARGS:622-624`).
-- **Handler.** `animal-care.ts#invoke` case `dispose` (`:677-790`); `predation.ts#invoke` case `dispose` (`:98-121`).
-- **Engine mutation.** Routine path posts `payCost` (2,500c care + 5,000c render or 1,500c compost), optionally a 15,000c late fine and −2 health, and filters dead individual rows (`animal-care.ts:586-603,737-789`). Compounding path posts `fines`/`cash` via `payOrAccrue`, records a neighbour complaint, may seed `enteric` disease on `disposal.avian`, and appends a `DISPOSAL_COMPOUND` notice (`livestock-husbandry.ts:1691-1769`).
-- **Scheduler/Night caller.** `createFinanceSystem` → `disposalCompoundingNight` (`finance-system.ts:176`) → `advanceDisposalCompounding` (`lifecycle-night.ts:42-47`); `runTick` runs finance at canonical slot 14 after scheduler slot 4 (`tick.ts:26-43`).
-- **Persisted state/invariants.** `disposalCompoundedMovementIds` bounded at 512 (`livestock-husbandry.ts#MAX_DISPOSAL_SETTLEMENT_KEYS:1651`); ledger balanced by `assertLedgerBalanced`/`assertStateInvariants`.
-- **Observation/alert.** `get_herd_status.disposalCompoundingPreview` and `get_observation.sales.disposal.deadlineHours`; Night `DISPOSAL_COMPOUND` notice has no `enablingTool`.
-- **Ledger/NAV.** Fines debit `fines` and credit `cash`; `finance.cashCents` is re-derived from the ledger (`livestock-husbandry.ts:1700-1707`) and NAV reads cash (`scoring.ts:839`).
-- **Exact symbols.** `waste-system.ts:361-400`, `livestock-husbandry.ts:1439,1446-1506,1528,1548-1622,1651-1772`, `lifecycle-night.ts:41-47`, `foundation.ts:432,476`.
+| Element | Source symbol | Behaviour | Evidence |
+|---|---|---|---|
+| Clock used | `waste-system.ts#deadStockDeadlineHours` | day-granular only: callers compute `(clock.yearIndex*365+day - deathOrdinal) * 24`, so the "hour" window is evaluated in 24 h steps | source-verified |
+| Per-herd disposal clock | `livestock-husbandry.ts#disposalClock` | called by `husbandry_task task=dispose`; uses the **latest** outstanding death (`Math.max`), default severity 0.5 (handler passes no health/disease), returns `DISPOSAL_OK` / `DISPOSAL_LATE` / `DISPOSAL_ROUTINE` + fine | source-verified |
+| Night stale clock | `livestock-husbandry.ts#staleDisposalClock` | uses herd `healthPct`/`disease.severity`, **latest** outstanding death (`Math.max`), `daysLate = max(1, floor(daysSinceDeath - deadlineDays))` | source-verified |
+| Night compounding | `livestock-husbandry.ts#advanceDisposalCompounding` called by `finance/lifecycle-night.ts#disposalCompoundingNight` from `finance-system.ts#createFinanceSystem` | charges `disposalCompoundCharge(daysLate)` per stale herd per Night; no ruleset branch; opt-out only if `extendedSystems.enableDisposalCompounding === false` | source-verified |
+| Late fine | `tools/registry/animal-care.ts` (`husbandry_task` dispose branch) | if `disposalClock.code === 'DISPOSAL_LATE'`: `payCost(15_000, 'losses')` and `-2` health | source-verified |
+| Dead-stock gate for notice | `predation.ts#deadStockDisposalGate` | oldest outstanding death via `reduce(min)`; `overdue = oldestAgeHours > deadlineHours`; only runs for predation-registered herds | source-verified |
+| Compounding deadline | `livestock-husbandry.ts#disposalCompoundingPreview` | exposes `deadlineDays=2`, `daysLate`, `wouldBeChargeCents`, `entericPressure` | source-verified |
 
-## Arithmetic (source-verified; no runtime probe)
+## Routine vs compounding
 
-- Routine render dispose: 2,500 (care) + 5,000 = **7,500c**. Compost: 2,500 + 1,500 = **4,000c** (requires a `bedding` care task within 30 days).
-- Late routine dispose: 7,500/4,000 + 15,000c and −2 health.
-- Compounding charge: `min(30,000, round(1,500 × 1.5^late))`; outbreak probability `min(0.25, 0.03 × late)`. At late = 1 → 2,250c, late = 7 → 25,628c, late = 8 → capped 30,000c; outbreak caps at late = 9.
-- Notice the preview's `deadlineDays = 2` disagrees with the live 1–3-day gate: healthy stock (severity ≤ 1/3) compounds after 24–48 h but the preview says 2 days.
+- **Routine:** within the severity deadline, a disposal records a `dispose` care
+  duty and charges the method fee only (`husbandry_task`: 2 500 care fee + 5 000
+  render or 1 500 compost; `manage_predation`: 1 800 render / 400 compost / 600
+  bury). No fine, no compounding.
+- **Late (user-initiated):** `husbandry_task task=dispose` after the window
+  charges `LATE_DISPOSAL_FINE_CENTS` (15 000) via `payCost`, plus `-2` health.
+  `manage_predation action=dispose` **does not** apply this late fine — it pays
+  the method fee only.
+- **Neglected (automatic):** every Night past the deadline,
+  `advanceDisposalCompounding` posts `fines`/`cash` via `payOrAccrue`, records a
+  neighbour complaint (`-12` standing), rolls an `enteric` outbreak on the
+  `disposal.avian` stream with `outbreakProbability = min(0.25, 0.03*daysLate)`,
+  and stamps `DISPOSAL_COMPOUND`. Charge is `min(30_000, round(1_500*1.5^daysLate))`
+  per stale herd per Night.
+- **Ruleset gate:** `RulesetId` is now the sole literal `'realism_v1'`
+  (`advanced-systems-state.ts`); there is **no** ruleset branch in
+  `advanceDisposalCompounding`, and the default is compounding **on**. The
+  `disposalCompoundingNight` doc comment still says "realism-gated inside"
+  (Low, doc drift). See F8/F9.
 
-## Residual findings
+## Findings at this stage
 
-DS-06 (Medium) hard-coded preview deadline; DS-08 (Low) stale "realism-gated" comment/doc; DS-09 (Low) charge with no carcass. See `findings-and-fixes.md`.
+- **F2 (High):** both `disposalClock` and `staleDisposalClock` value the
+  backlog by `Math.max` (the newest outstanding death), not the oldest. With an
+  older carcass still undisposed, the window can read as compliant (no fine, no
+  compounding) even though `deadStockDisposalGate` reports `overdue`. Fix:
+  use the oldest remaining death (matching `deadStockDisposalGate`).
+- **F7 (Low, technical):** the `disposalClock` note text says "left past the
+  72 h rule" regardless of the computed 24–72 h deadline, and the
+  `husbandry_task` late check uses the default severity 0.5 while the Night
+  `staleDisposalClock` uses herd health/disease severity — the two checks can
+  disagree for a sick flock.
+- **F9 (Low):** the hour window is evaluated in whole-day steps, so a 24 h and
+  a 38 h deadline are indistinguishable; correctness relies on day grain.
+
+## Gate assessment
+
+- Exposed: pass (constants and readouts reachable).
+- Effective: **partial** — the deadline exists and is charged, but it is priced
+  against the wrong death on a backlog (F2), and the two severity inputs differ (F7).
+- Observable: pass (`disposalCompoundingPreview`, `DEAD_STOCK_OVERDUE`,
+  `get_observation.sales.disposal`).
+- Durability: **partial** — the pairing that proves disposal is not durable
+  past 20 care records (F1, see 03/04).

@@ -1,45 +1,39 @@
-# Stage 5 - Booking, lead time and capacity
+# 05 — Booking, lead time and capacity
 
-**Contract:** the credit limit and collateral capacity are code-derived, not caller-supplied; pledging respects the working-capital 500,000¢, D/NAV 0.6, current-ratio 1.2 and capex-cap 200,000¢ thresholds; amounts are integer cents; a second pledge cannot exceed eligible collateral; `request_credit` and `file_lender_package` are idempotent.
-
-**Verdict:** Partial.
+Verdict: **Partially functional**. Credit limits, product caps, processing lags, horizon cutoffs, down payments and collateral values are code-derived and integer-cent, and credit requests are idempotent. Two gaps: pledged collateral is double-counted in the effective draw ceiling when pledged after filing; and duplicate package document names corrupt the persisted application list. The covenant thresholds are evaluated at day 275/306 rather than enforced as preconditions at pledge time.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Credit amount is capped, not caller-set | `finance-credit.ts#request_credit` takes `min(requestedAmountCents, creditProductCapCents(product))` and caps again at `COMMERCIAL_CREDIT_MAX_CENTS`; `CREDIT_PRODUCT_CAPS_CENTS` includes calibrated FSA maxima (`credit.ts:97-116`) | source-verified |
-| Caller rate/tenor args are ignored | `CREDIT_RATE_TENOR_ARG_KEYS` are echoed in `ignoredArgs`; `primePct = DEFAULT_PRIME_PCT`; `rating` ignored | source-verified |
-| Collateral value is state-derived | `lender.ts#resolveCollateralValueCents` reads a real machine, structure or lot; lot value passes the shared outlet decision; caller `collateralValueCents` is echoed ignored (`finance-credit.ts` lines 800-807) | source-verified |
-| Thresholds respected at pledge time | `pledge_collateral` checks none of the four covenant thresholds; they are evaluated later by `covenantResults` in the Night check. A pledge increases draw headroom, so it can enable a draw that later breaches D/NAV. | source-verified |
-| Integer cents | amounts pass `Number.isSafeInteger` checks in `request_credit`; `operatingLineLimit`/`guaranteePricingCents` round to integer cents | source-verified |
-| Aggregate pledge bound | each pledge resolves one real asset and `recordCollateralPledge` is idempotent per id, but no check compares the sum of pledges with `eligibleCollateralCents`; the same economic value can be pledged through a lot **and** counted in the borrowing base | source-verified |
-| Double count | `borrowingBaseFromState` counts receipted grain at 60%; `borrow_operating_line` adds `pledgedCollateralHeadroomCents` (60% of the same pledged lot) on top of the persisted package limit | source-verified |
-| Lead time | processing lag by product/rating (`creditProcessingLagDays`), disbursement scheduled and settled by `settleDueCreditDisbursements`; a settlement past day 365 is refused with `LEAD_TIME_EXCEEDS_HORIZON` | source-verified |
-| `file_lender_package` idempotent | document keys are filtered by `applications.includes`; same-day repeat writes the same limit/spread/day | source-verified |
-| `request_credit` idempotent | guarded by `hasPendingCreditDisbursement(scheduled, product)` only; after disbursement the same product can be requested again (`credit.ts:1014-1023`, `finance.ts:323-357`) | source-verified |
+| Check | Symbol / source | Result | Evidence |
+|---|---|---|---|
+| Product cap (caller cannot exceed) | `creditProductCapCents` in `credit.ts`; `creditProductCapCents` call in `request_credit` | requested amount capped; `cappedFromCents` reported | source-verified |
+| Finite commercial exposure | `COMMERCIAL_CREDIT_MAX_CENTS = 100_000_000` | applied to approved amount | source-verified |
+| Whole-cent integer | `Math.round` + `Number.isSafeInteger` in `request_credit`; `guaranteePricingCents` validates integer cents | yes | source-verified |
+| Processing lag | `BASE_LAG_DAYS`, `creditProcessingLagDays` | equipment 7, storage 30, guarantee 21, government direct 30/45/60, ownership 75, dealer 2, supplier 1, micro 0 | source-verified |
+| Lead time over horizon | `request_credit` returns `LEAD_TIME_EXCEEDS_HORIZON` when `creditAbsoluteDay(year,day)+lag > creditAbsoluteDay(year,365)` | yes | source-verified |
+| Down payment terms | `STORAGE_FACILITY_DOWN_PAYMENT_PCT = 0.15`, `CALIBRATED_LENDERS.equipmentTerm.downPaymentPct / 100 = 0.20` | enforced; `INSUFFICIENT_FUNDS` if cash short; down payment posted to structure/equipment asset | source-verified |
+| Idempotent request | `hasPendingCreditDisbursement`, `credit_request:<product>:<year>` marker, sequence counter | duplicate returns `DUPLICATE_CREDIT_REQUEST` / `DUPLICATE_FINANCING` | source-verified |
+| Idempotent package file | `file_lender_package` filters keys already in `applications` | repeated call does not re-add markers | source-verified |
+| **Duplicate-document corruption** | `file_lender_package` does not dedupe `documents`/`keys` in one call | `documents:['balance_sheet','balance_sheet']` persists duplicate `lender_doc:0:balance_sheet`; `assertProgramsState` throws | source-verified; corroborated by direct handler call (invariant fail) |
+| Collateral value is state-derived | `resolveCollateralValueCents` (machine resale / structure resale / receipted lot value) | yes; caller `collateralValueCents` ignored and echoed | source-verified |
+| Second pledge cannot repeat same id | `recordCollateralPledge` idempotent per `collateralId`; fund key unique | yes for the same id | source-verified |
+| Over-pledge across ids | `resolveCollateralValueCents` resolves machine by `machineId` OR `equipmentId`; no aggregate exclusion | standard opening machines use the same id for both fields, so not exploited today; a future machine with a distinct `equipmentId` could be double-pledged | source-verified |
+| **Draw-ceiling double count** | `file_lender_package` stores `operatingLineLimit` from `borrowingBaseFromState`; `borrow_operating_line` adds `collateralHeadroomCents = pledgedCollateralHeadroomCents(...)` | after a post-filing pledge of a receipted lot, the 60% advance is counted in the persisted limit and again in headroom | source-verified; corroborated by direct handler call (limit 36,480 → +45,600 headroom = 82,080) |
+| Thresholds at pledge time | `covenantInputsFromState` / `covenantResults` run at day 275 and day 306, not in `pledge_collateral` | thresholds are covenant checks, not pledge preconditions | source-verified |
 
 ## Trace
 
-- **Public tool/action and exact schema:** `request_credit` (`product`, `amountCents|amount`, optional `collateralId`, `supplierId`; caller `rating`/rate/insurance keys admitted but ignored), `pledge_collateral` (`collateralId`, optional `loanId`), `borrow_operating_line` (`amountCents|amount`, `consent`).
-- **Registration and availability predicate:** unconditional, phase `M/A/E`.
-- **Handler:** `finance-credit.ts#request_credit`, `#pledge_collateral`; `finance.ts#borrow_operating_line`.
-- **Engine mutation:** `creditDecision`, `creditProductAvailable`, `recordPendingPledge`, `recordCollateralPledge`, `deriveCollateralFunds`, `borrowOperatingLine`.
-- **Scheduler/Night caller:** `settleDueCreditDisbursements` issues the term loan on the due day; `interestAccrualNight` draws on the line to cover negative cash.
-- **Persisted state and invariants:** `scheduled` credit disbursements, `funds.credit_<id>_rateBps`, `funds.credit_<id>_pledge`, `collateral_value:*`, `credit_request_seq`; `assertProgramsState` checks funds are finite/non-negative.
-- **Observation/alert:** `get_credit_status`, `get_lenderStatus`, `CREDIT_DISBURSED` notice, `creditPledgeView`.
-- **Ledger/NAV settlement:** disbursement debits cash and credits the term-loan liability; a draw debits cash and credits `operating_loan`.
-- **Exact source symbol:** `src/farmbench/engine/credit.ts#creditDecision`, `#hasPendingCreditDisbursement`; `src/farmbench/engine/lender.ts#pledgeCollateralValueCents` family.
-- **Evidence class:** source-verified.
+- **Public tools.** `request_credit` (order 21.6), `file_lender_package` (21.65), `pledge_collateral` (21.8), `record_warehouse_receipt` (21.93), `borrow_operating_line` (order 20), `get_credit_status` (27), `get_lender_status` (31). `request_credit`/`file_lender_package` are required-arg gated: `amountCents`/`amount` and `documents`/`doc`/`documentIds` respectively.
+- **Availability.** All unconditional in `M/A/E` (or `*` for the reads).
+- **Handler → engine mutation → scheduler.**
+  - `request_credit` → `creditDecision`/`creditProductAvailable`; posts down payment and guarantee fee to the ledger; appends a `credit_disbursement` scheduled item with `amountCents = approved - downPayment` and stores the rate in `credit_<scheduledId>_rateBps`; `settleDueCreditDisbursements` (Night) calls `issueTermLoan` at the due day and records the disbursement notice.
+  - `pledge_collateral` → `resolveCollateralValueCents`, `recordCollateralPledge`, `collateral_value:<id>` fund key, `CREDIT` notice.
+  - `borrow_operating_line` → `borrowOperatingLine` posts the ledger draw, checks `lenderLineLimitCents + collateralHeadroomCents` and `operatingLineCents + collateralHeadroomCents`.
+- **Observation/alert.** `get_credit_status` returns `nextApplicationDay`, `lastApplicationDay` and `lastApplicationDayByRating`, `processingLagDays`, `borrowingBaseCents`, `availableLineCents`, `operatingLine.persistedLineLimitCents`. `get_lender_status` returns `borrowingBaseCents`, `lineLimit`, `pledgedCollateral[].valueCents`.
+- **Ledger/NAV.** Down payment debits `equipment`/`structures` and credits `cash`; guarantee fee debits `professional_fees` and credits `cash`; interest accrues nightly on the operating line; `settleDueCreditDisbursements` debits `cash` and credits `term_loan`.
+- **Invariants.** `assertProgramsState` validates unique application strings; the duplicate-document path is the one way this stage breaks it.
 
-## Assessment
+## Notes
 
-The booking path is genuinely engine-priced: caller amounts are capped, rates and ratings are ignored, and collateral value comes from real state. The weaknesses are:
-
-- **Eligible collateral is defined twice.** The borrowing base counts livestock with IDs and owned-land equity but `resolveCollateralValueCents` cannot pledge a herd or a parcel; conversely, machinery and structures can be pledged but never enter the borrowing base.
-- **No aggregate pledge cap.** Each pledge is individually real, but pledged grain is counted in both the base and the headroom, so capacity is overstated relative to one collateral value.
-- **Idempotency is pending-only.** `request_credit` is protected only while a disbursement is scheduled.
-
-## Findings
-
-- LEND-02 (double count), LEND-14 (duplicate request), LEND-17 (collateral asymmetry). No aggregate-cap finding is raised separately because each pledge resolves distinct real assets; the double count is the concrete overstatement.
+- `pledge_collateral` refuses receipted-less stored grain (`INELIGIBLE_COLLATERAL`, enabling tool `record_warehouse_receipt`) and unknown assets (`UNKNOWN_COLLATERAL`).
+- The prompt asks that a second pledge "cannot exceed eligible collateral". The code enforces idempotence per id but does not cap aggregate collateral or prevent two ids resolving to the same physical asset. This is Medium once machines carry distinct `equipmentId` values.

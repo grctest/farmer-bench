@@ -1,30 +1,83 @@
-# Extension bulletin free advice source entity audit (`extension_bulletin`)
+# extension_bulletin — FarmBench individual-entity audit
 
-Audit configuration (recorded, not executed): seed `1` (the fixed-mode fallback in `src/farmbench/settings.ts#resolveSeed`), ruleset `realism_v1` (the sole ruleset), opening scenario `standard` ([[src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID]]), horizon 365 days / 1,460 ticks. Evidence is source-first. No dispatcher probe was authorized, so runtime behavior is **not re-probed**; no test or check chain was run and no live model provider was called.
+Entity: the **`extension_bulletin` free advice source** (Extension bulletin;
+accuracy 0.78, bias 0.02, 3-day lag, 0.25 owner-hours, 0¢) in
+`prompts/plan-prompt/contractors-26-extension-bulletin.md`.
+
+Re-derived from current source on 2026-12-29. No `bun test`, full check chain,
+or live model provider was run; no fixed-seed dispatcher probe was executed.
+`prompt_results/.../prior/` and `probes/` were not created or modified.
 
 ## Verdict
 
-- Overall: **Partially functional**.
-- Technical support: **Partially functional** - one exposed and reachable `get_advice` entry, seeded bounded advice, persisted reads and a Night-delivered market signal exist, but a same-day multi-subject read crashes the Night invariant (EXT-01), the owner-hour seam never resets (EXT-02), and non-market topics have no delayed decision artifact (EXT-05).
-- Economic: **Not verifiable** without a run. Source-derived: 0¢ cash per read, 0.25 owner-hours per read, 3-day lag, 100 bps sale cap. Extension is the best free advice band (`adviceQualityMultiplier` 0.76) but the price-signal multiplier is an optional, reusable, bounded free option (EXT-03), so entity profitability is not established.
+**Partially functional** — source-verified only. The `extension_bulletin` loop
+is registered, reachable, executed, persisted and observed, but two High
+defects break a 365-day operational loop and the advertised error model:
 
-## Documents
+- `EB-04` — the advice owner-hour counter never resets, so any season of reads
+  permanently blocks itself at 16 accumulated hours (64 `extension_bulletin`
+  reads).
+- `EB-05` — published accuracy does not bound the realized direction; the noise
+  is multiplicative and bias-dominated, so a 0.78-accuracy source never flips
+  the sign of its read.
+- plus `EB-06` (lag delivered one day late on the live tick), `EB-07` (3-day lag
+  never applied to extension weather/equipment topics), `EB-01` (flat 100 bps
+  price-signal cap), `EB-02` (no cumulative owner-hour accounting surface),
+  `EB-03` (economic viability unverifiable from source) and Low items.
 
-One document per section-3 stage of the prompt:
+- **Technical support:** Partially functional — exposed, reachable, executed,
+  persisted, with the 16-hour counter leaking across days and lag/error-band
+  semantics weaker than published.
+- **Economic result:** **Not verifiable** from source; no runtime probe. Only
+  `price` signals reach settlement, through a ±100 bps capped multiplier
+  (`EB-01`), and published accuracy is not a directional probability (`EB-05`).
 
-| # | Stage | Document | Verdict |
-|---|---|---|---|
-| 1 | Identity and published profile | [01-identity-profile.md](01-identity-profile.md) | Fully functional (source-verified) |
-| 2 | Zero-fee access and real cost | [02-zero-fee-access-cost.md](02-zero-fee-access-cost.md) | Partially functional |
-| 3 | Advice generation and error band | [03-advice-generation-error-band.md](03-advice-generation-error-band.md) | Partially functional |
-| 4 | Lag and decision value | [04-lag-decision-value.md](04-lag-decision-value.md) | Partially functional |
-| 5 | Conflict and disclosure | [05-conflict-disclosure.md](05-conflict-disclosure.md) | Fully functional (source-verified) |
-| 6 | Observation and persistence | [06-observation-persistence.md](06-observation-persistence.md) | Partially functional |
-| 7 | Failure modes and recovery | [07-failure-modes-recovery.md](07-failure-modes-recovery.md) | Partially functional |
-| 8 | Profit, invariants and repeatability | [08-profit-invariants-repeatability.md](08-profit-invariants-repeatability.md) | Not verifiable economically; technical crash path established |
+### Recorded fixed framing (for any future probe)
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) (1 Critical, 2 High, 3 Medium, 6 Low). Method, evidence classes and constraints: [verification.md](verification.md).
+| Field | Value |
+|---|---|
+| Seed | `eb-audit-2026` (chosen; no runtime probe executed) |
+| Ruleset | default `createRun` rules |
+| Opening scenario | `buildStartingState(catalog)` (default catalog bundle) |
+| Horizon | 365 days, `yearIndex 0`, day 1..365, 4 phases/day |
 
 ## Evidence classes
 
-Every material claim is labelled **source-verified** (read from current source/docs), **committed-artifact** (a checked-in generated artifact), **runtime-probed** (none in this audit) or **historical** (a prior report or changelog entry, not proof of current behavior).
+- **source-verified** — read from the current `src/` tree in this pass.
+- **committed-artifact** — existing tests/fixtures read but not executed.
+- **runtime-probed** — none in this pass.
+- **historical** — superseded notes only.
+
+## Stage documents (Section 3)
+
+- [01-identity-profile.md](01-identity-profile.md) — identity and published profile
+- [02-zero-fee-access-cost.md](02-zero-fee-access-cost.md) — zero-fee access and real cost
+- [03-advice-generation-error-band.md](03-advice-generation-error-band.md) — advice generation and error band
+- [04-lag-decision-value.md](04-lag-decision-value.md) — lag and decision value
+- [05-conflict-disclosure.md](05-conflict-disclosure.md) — conflict and disclosure
+- [06-observation-persistence.md](06-observation-persistence.md) — observation and persistence
+- [07-failure-modes-recovery.md](07-failure-modes-recovery.md) — failure modes and recovery
+- [08-profit-invariants-repeatability.md](08-profit-invariants-repeatability.md) — profit, invariants and repeatability
+
+## Findings and verification
+
+- [findings-and-fixes.md](findings-and-fixes.md) — EB-01..EB-12 with exact
+  symbol fixes and positive/negative regression scenarios.
+- [verification.md](verification.md) — anchor/route verification matrix.
+
+## Key source map
+
+| Role | Symbol |
+|---|---|
+| Published profile | `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES` |
+| Lookup | `src/farmbench/engine/info-network.ts#adviceSource` |
+| Read generation | `src/farmbench/engine/info-network.ts#adviceObservation` |
+| Quality | `src/farmbench/engine/info-network.ts#adviceQualityMultiplier` |
+| Tool | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` |
+| Owner hours | `src/farmbench/engine/market-advice.ts#chargeAdviceHours` |
+| Lag delivery | `src/farmbench/engine/market-advice.ts#advanceAdviceNight` |
+| Sale bridge | `src/farmbench/engine/market-advice.ts#adviceSalePriceMultiplier` |
+| Persistence | `src/farmbench/engine/info-state.ts#recordAdviceRead` |
+| Invariants | `src/farmbench/engine/state/invariants-extra.ts#assertAdviceState` |
+| Observation | `src/farmbench/engine/observe.ts#buildObservation` |
+| Sensor floor | `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier` |

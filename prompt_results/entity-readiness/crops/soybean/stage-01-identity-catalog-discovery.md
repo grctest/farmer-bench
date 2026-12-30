@@ -1,52 +1,53 @@
-# Stage 1 - Identity, catalog and discovery
+# Stage 1 — Identity, catalog and discovery
 
-Config record: seed `1`, ruleset `standard` (realism spatial defaults), opening scenario
-`standard` 40-acre F-001, horizon 365 days. No runtime probe authorized - runtime paths are
-**not re-probed**.
-
-## Design intent (lat.md)
-
-`lat.md/catalog-domains.md` fixes 17 closed `CROP_IDS`; `lat.md/crops.md` makes the catalog the
-data contract; `lat.md/tool-catalog.md` makes `get_crop_guide`/`get_field_status` the discovery
-reads.
-
-## Trace
-
-| Seam | Detail | Exact source symbol | Evidence |
-|---|---|---|---|
-| Catalog id | `soybean` is one of the closed 17 ids | `src/farmbench/catalog/schemas.ts#CROP_IDS` | source-verified |
-| Loader | Globs `catalog/data/crops/*.json`, requires file name = id, validates through Ajv | `src/farmbench/catalog/crops.ts#loadCropCatalog`, `#parseCropCatalog` | source-verified |
-| Lookup | Resolves the soybean row | `src/farmbench/catalog/crops.ts#findCropDefinition` | source-verified |
-| Catalog data | id `soybean`, name `Soybeans`, GDD 10/30/1200 season (no vernalization), planting May 10-Jun 25 (optimal May 20-Jun 5), harvest Sep 25-Nov 15, ceiling 70 bu/ac, price 1,150 c/bu, N credit 40, N reference 30, pollination `light`, flags row/stubble/pollination_dependent/storage_sensitive | `src/farmbench/catalog/data/crops/soybean.json` | committed-artifact |
-| Seed population | 140,000 seeds/ac; band 90k-220k planted; final stand fraction 0.875 | `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop`, `#SEED_POPULATION_BANDS`, `#assertSeedPopulations` | source-verified |
-| Test-weight metadata | 2,800 seeds/lb and soybeans 60 lb/bu (used only for lb/bu seed-rate conversion) | `#SEED_COUNT_ROWS`, `src/farmbench/core/units.ts#BUSHEL_WEIGHT_POUNDS` | source-verified |
-| Varieties | Two engine varieties: `soybean-2.0mg`, `soybean-2.8mg` | `src/farmbench/engine/varieties.ts#VARIETIES`, `#varietiesForCrop` | source-verified |
-| Specialty programmes | `ip_soybean` (50 c/bu) and `high_oleic_soybean` (75 c/bu), both approved SKU `seed-soybean` | `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | source-verified |
-| Guide | Publishes window/optimal/harvest, finalPlantingDay 166, stages 0/180/600/840/1140 GDD, safe storage 13%, test weight 60, storageSensitive true, pollination effect light (0.25), both specialty programmes and both varieties | `src/farmbench/tools/registry/observability.ts#getCropGuide` | source-verified |
-| Field status | Publishes crop id/stage/variety and predicted flowering | `src/farmbench/tools/registry/observability.ts#getFieldStatus` | source-verified |
-| Grain handling | Soybean profile is handling class **grain** (not oilseed): 60 lb/bu, ideal 13%, safe 11-13%, severe 18%, 3%/pt shrink, 72-120 h short-term holding | `src/farmbench/catalog/data/grain-handling.json` | committed-artifact |
+**Outcome:** fully functional (source-verified), with Low findings SB-10 (two
+variety authorities) and SB-06 (`weatherYearFor` dead export).
 
 ## Evidence matrix
 
-| Gate | Result |
-|---|---|
-| Exactly one registry entry, correct phase/domain | Yes for `get_crop_guide` (observe, order 7.5, phase `*`) and `get_field_status` (observe, 1.5, `*`) |
-| Provider-visible | Yes - both are registered entries, not placeholders |
-| Schema admits handler actions | Read-only tools; no required args |
-| Reachable without hidden state | Yes - phase `*`, read-only |
-| Values are the crop's own, not inherited defaults | GDD 10/30/1200, 70 bu/ac and 1,150 c/bu are soybean rows; `ZONE_GDD_TARGETS.soybean` repeats 1200 as a zone fallback |
-| Specialty resolves to approved SKU | Yes - both programmes name `seed-soybean` (`SPECIALTY_PROGRAMME_TERMS`) |
+| Check | Evidence class | Source symbol / path | Status |
+|---|---|---|---|
+| Catalog id `soybean`, name `Soybeans` loaded | source-verified | `src/farmbench/catalog/data/crops/soybean.json`; `catalog/crops.ts#loadCropCatalog`, `#findCropDefinition` | pass |
+| `CROP_IDS` includes `soybean` | source-verified | `catalog/schemas.ts#CROP_IDS` (17-id closed union) | pass |
+| GDD 10/30 °C, 1,200 °C-days, `basis: season`, no vernalization | source-verified | `crops/soybean.json` gdd block | pass |
+| Ceiling 70 bu/ac, spot 1,150 ¢/bu, N reference 30 lb/ac, N credit 40 lb/ac | source-verified | `crops/soybean.json`; `engine/nutrient-recommendations.ts#SOYBEAN_NITROGEN_CREDIT_LB_AC` | pass |
+| Flags `row_crop`, `stubble_crop`, `pollination_dependent`, `storage_sensitive`; `pollination_effect: light` | source-verified | `crops/soybean.json`; `catalog/crops.ts#isStorageSensitiveCrop`; loader pollination-flag parity check | pass |
+| Seed population 140,000 seeds/ac; final stand 122,500 (0.875) | source-verified | `catalog/seed-populations.ts#seedPopulationForCrop`, `#SEED_POPULATION_BANDS.soybean` | pass |
+| Harvest window Sep 25–Nov 15 (`date_range`, year_offset 0); planting May 10–Jun 25; optimum May 20–Jun 5 | source-verified | `crops/soybean.json` | pass |
+| Engine varieties `soybean-2.0mg`, `soybean-2.8mg` | source-verified | `engine/varieties.ts#VARIETIES`, `#varietiesForCrop` | pass (see SB-10) |
+| Catalog variety `soybean_early_group_1` accepted by `plant_field` | source-verified | `catalog/data/varieties/varieties.json`; `tools/registry-work-order-planting.ts` | SB-10 |
+| Specialty programmes `ip_soybean` (+50 ¢/bu) and `high_oleic_soybean` (+75 ¢/bu), approved SKU `seed-soybean`, isolation/cleanout/off-type docs | source-verified | `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | pass |
+| `get_crop_guide` exposes window, stages/GDD targets, base price, handling profile, flags, pollination, N credit, varieties, specialty programmes, provenance gaps | source-verified | `tools/registry/observability.ts#getCropGuide` | pass |
+| `get_field_status` exposes crop id/stage, predicted flowering, water stress, harvest window, seven-day predicted harvest moisture | source-verified | `tools/registry/observability.ts#getFieldStatus`; `tools/registry/w3-read-tools.ts#predictedHarvestMoistureFor` | pass |
 
-## Findings
+## End-to-end trace
 
-- **SOY-11 (Low)** - the engine variety table and the catalog variety table disagree
-  (`soybean-2.0mg`/`soybean-2.8mg` vs `soybean_early_group_1`), and `get_crop_guide` publishes
-  only the engine list. See [findings-and-fixes.md](findings-and-fixes.md#soy-11).
-- Nuance, not a defect: the soybean handling profile is `handling_class: grain`, not `oilseed`.
-  Its 60 lb/bu test weight is still the single basis, but oilseed-only branches (lb-denominated
-  lots, oilseed storage-quality at harvest) do not apply to soybean.
+- **Tool/schema**: `get_crop_guide` (order 7.5, phase `*`, domain `observe`,
+  read-only, provider schema generated closed from `fallbackArgKeysFor`);
+  `get_field_status` (order 1.5, phase `*`).
+- **Registry/availability**: both in `observabilityToolEntries` and admitted by
+  `tools/registry.ts#providerVisibleTools` / `availableToolsForState` with no
+  state prerequisite.
+- **Handler**: `getCropGuide` calls `findCropDefinition`; `getFieldStatus`
+  reads `field.cropStand` and the catalog definition.
+- **Engine reads**: `loadCropCatalog` → `CropDefinition`; `seedPopulationForCrop`;
+  `varietiesForCrop`; `SPECIALTY_PROGRAMME_TERMS`.
+- **Observation**: windows, stages, yield ceiling, base price, handling
+  profile, flags, pollination sensitivity, specialty programmes and
+  `provenanceGaps` are all returned.
+- **Settlement/NAV**: read-only; no mutation.
+- **Invariants**: catalog cross-reference/flag parity enforced at bundle load.
 
-## Verdict
+## Notes
 
-Supported. Identity, loader, seed population, guide and field reads all resolve soybean; the
-catalog `pollination_dependent`/`storage_sensitive` flags are cross-checked by the loader.
+- The 1,200 °C-day value is shared with sunflower (explicit catalog row, not a
+  default fallback); the 70 bu/ac ceiling is soybean-unique among saleable
+  grains.
+- Soybean provenance is `confidence: low` on calendar, GDD, seeding, yield,
+  economics and nitrogen. `get_crop_guide` publishes the provenance and
+  `provenanceGaps`, so the published magnitudes stay surfaced as estimates.
+- SB-10: `get_crop_guide` lists only the engine variety list, while
+  `plant_field` also accepts the catalog `soybean_early_group_1`.
+- SB-06: the prompt's newly exported `weather.ts#weatherYearFor` still has no
+  caller.
+

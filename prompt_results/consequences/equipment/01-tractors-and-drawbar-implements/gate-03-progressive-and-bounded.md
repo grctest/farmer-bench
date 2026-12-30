@@ -1,55 +1,35 @@
-# Gate 3 - Progressive and bounded
+# Gate 3 — Progressive and bounded
 
-Run identity: seed `1`, `standard`, `full`, `herd`, `baseline`, `standard`,
-`pragmatist`, 365 days. No probe authorized.
+**Verdict: Fully functional.**
 
-| Trace field | Evidence |
+## Trace tuple
+
+| Element | Evidence |
 |---|---|
-| Public tool/action and schema | Repeated `start_work_order`/`activate_work_order`, `trafficOverride`, `depthCm`/`passes`, `configure_machine`, omitted `calibrate_equipment`/`schedule_maintenance`, Night exposure. |
-| Registration/availability predicate | Same machinery/scheduler entries; the hazard functions are called by the Night pass or dispatch, not by the caller. |
-| Handler | `machinery-system.ts#createMachinerySystem`; `scheduler/index.ts#runScheduler`. |
-| Engine mutation | `machinery.ts#applyMachineWear`, `#breakdownHazard`, `#machineBreakdownProbability`, `#machineryNeglectUpliftPct`, `#machineryNeglectUpliftWithLedger`, `#machineColdExposureLossPct`, `#machineFireLossPct`; `machinery-system.ts#tillageImplementBreakageHazard`; `crop-operations.ts#applyFieldOperationCompletion`. |
-| Scheduler/Night caller | Night machinery pass and dispatch tick. |
-| Persisted state | condition, engineHours, mudWorkHours, weatherWearDeltaPct, coldExposureCount, compaction, deepCompaction, rootingDepthCm, residueKgHa, weedSeedbank. |
-| Observation/alert | `get_machinery_status`, `MACHINE_COLD_EXPOSURE`, `IMPLEMENT_STRUCTURAL_BREAK`, service notices. |
-| Recovery action | `repair_machine`, `schedule_maintenance`, `lay_up_machine`. |
-| Buyer/disposal gate | resale and auction read the accumulated condition/hours. |
-| Ledger/NAV settlement | resale in `computeNav`; repair/service postings. |
-| Exact source symbol | `machinery.ts#applyMachineWear`; `#breakdownHazard`; `machinery-system.ts#tillageImplementBreakageHazard`. |
-| Evidence class | source-verified |
+| Public tool / action | Work-order advancement (`advance_work_order`), `configure_machine` physics stamps, `refuel`, Night machinery system. |
+| Registration / availability predicate | `machineWorkRateFactor` and `breakdownHazard` read condition each tick; no caller can supply condition. |
+| Handler | `createMachinerySystem` per operating hour: fuel draw → wear → breakdown roll → structural/till roll. Weights are explicit clamps. |
+| Engine mutation | `applyMachineWear`, `breakdownHazard`, `rollBreakdown`, `machineColdExposureLossPct`, `machineWeightFuelUpliftPct`, `fuelBurnAgainstReserve`. |
+| Scheduler / Night caller | Night tick and `advanceWorkOrder` progress loop. |
+| Persisted state | `condition` (0..100), `fuelTankL` (≥5 L floor), `coldExposureNights` (≤6/yr), `odometerKm`, service clocks. |
+| Observation / alert | Numeric status fields plus `FUEL_RESERVE_LOW`, `SERVICE_DUE`, `MACHINE_GROUNDED`. |
+| Recovery action | Each bound is reachable from the field: service resets clocks, calibration re-stamps ordinals, repair restores condition. |
+| Buyer / disposal gate | `realisticResaleValueCents` is condition/hours-derived, so the bound flows into the sale quote. |
+| Ledger / NAV settlement | Bounded cost each tick; no unbounded integer path (`Math.min`/`Math.max` guards). |
+| Exact symbols | `src/farmbench/engine/machinery.ts#applyMachineWear`, `#breakdownHazard`, `#machineWorkRateFactor`, `#machineColdExposureLossPct`, `#MACHINE_FUEL_BURN`, `#machineWeightFuelUpliftPct`. |
+| Evidence class | source-verified. |
 
-## Bounds read in source
+## Explicit bounds (source-derived)
 
-| Consequence | Bound |
+| Lever | Formula and clamp |
 |---|---|
-| Wear per pass | `Math.min(5, hours * wearFactor * 0.1 * weather * (1 + overload))` - at most 5 condition points per tick |
-| Weather wear | mud x2.5, frozen x1.6, forced traffic x1.5, cold-season `COLD_WEAR_MULTIPLIER` x4 |
-| Breakdown | `breakdownHazard` caps at 0.25; `machineBreakdownProbability` caps the uplifted total at 0.6 |
-| Neglect | ledger debt points capped at 40 in the proxy; uplift from `neglectUpliftPct` |
-| Cold exposure | annual night cap `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6`; loss capped at 8 points; each night scales by `1/(1 + 0.25 * count)` |
-| Fire | 0.02 per machine-year converted over 365 nights; severity loss 15/25/35; downtime 5 days |
-| Structural implement break | cap `TILLAGE_IMPLEMENT_BREAKAGE_MAX_PROBABILITY = 0.12` |
-| Tank draw | never below `FUEL_TANK_RESERVE_L = 5`; a dry draw consumes usable litres and stalls |
-| Soil | compaction/deepCompaction clamped 0..1; rooting depth 60..200 cm |
-| Repair | gain bounded by condition 100; cost from the current resale basis |
-
-## Required proof
-
-Repeated wet tillage: `applyFieldOperationCompletion` computes
-`compactionAfterPass` from water-filled pore space; above 0.85 it adds a 0.15
-wet base and `compactionUplift`, and `compactionRetention` is floored only by
-the 0.7/0.15 formulas. Progress is therefore monotone under repeated wet passes
-but clamped at 1 - no unbounded integer. `machinePhysicsForOrder` reads the
-implement's configured weight/pressure, so a heavier configured outfit adds a
-bounded uplift.
-
-Deliberate `trafficOverride` on untrafficable ground is priced through
-`weatherWearMultiplier` (x1.5) and `terrainFuelUplift` (+10%) instead of being
-free.
-
-## Verdict: PASS (source-verified)
-
-Every accumulating consequence has an explicit clamp; no path resets condition
-arbitrarily. The one open bound issue is the lay-up protection window
-spanning two years (F-01-01), which is a scoping bug rather than an unbounded
-accrual.
+| Wear per tick | `hours * wearFactor * 0.1`, clamped to ≤ 5 points/tick; `wearFactor = (freezing ? 4 : 0.5) * (1 + fuelQuality) * (1 + foulingWearUplift)`; weather multiplier `mud 2.5 / frozen 1.6 / cold 4`. |
+| Breakdown probability | `breakdownHazard = min(0.25, 0.01 + 0.15 * condition * min(1, hours/10))`; overall probability capped at 0.6 after PPE/neglect/cold uplifts. |
+| Work-rate factor | `0` below condition 40 (grounded), `0.8–0.9` for 40–69, `1.0` at ≥70 (`machineWorkRateFactor`). |
+| Fuel burn | `machineFuelBurnL(hours, rateLPerHour, calibrationUplift, terrainUplift, qualityUplift)`; total uplift bounded so stacked neglect cannot more than double consumption (`calibrationFuelUpliftPct` clamps at 1.0). |
+| Weight uplift | `machineWeightFuelUpliftPct` = `min(0.15, (implementKg + ballastKg) / 200_000)`. |
+| Cold exposure | `machineColdExposureLossPct` up to 8 points/night; `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6`; decay `1 / (1 + count * 0.25)`. |
+| Service | `MACHINE_SERVICE_INTERVAL_HOURS = 100`, `MACHINE_SERVICE_DISTANCE_KM = 500`; `machineServiceOverdue` reads persisted clocks only. |
+| Compaction | `compactionUplift` clamped to [0, 0.25]; `compactionYieldFactor` clamped to min 0.75; `deepCompaction` carries 0.9/yr under absolute ordinals. |
+| Spill | `MACHINE_SPILL_MAX_L = 50`; spread share 1 / 0.25 / 0; cleanup `3600 + 15 * L`. |
+| Fire | Night annual probability 0.02; damage 15 / 25 / 35 points; downtime 5 days. |

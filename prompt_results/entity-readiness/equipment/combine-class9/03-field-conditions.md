@@ -1,37 +1,33 @@
-# Stage 3 — Best and worst field conditions (trafficability, mud, frost, wear, fuel)
+# 03 — Best and worst field conditions
 
-**Stage verdict: Fully functional**
+## Scope
 
-Persona seed `combine-c9-audit`, ruleset `standard`, horizon 365 days. No runtime probe.
+Trafficability, mud water fraction, frozen ground, forced work, wear,
+grounding, fuel burn and rock ingestion for the class-9 combine.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Status |
+| Gate | Detail | Source | Evidence |
 |---|---|---|---|
-| Mud water fraction ≥0.85 → wear ×2.5 | `machinery.ts#MUD_WEAR_WATER_FRACTION = 0.85`, `#MUD_WEAR_MULTIPLIER = 2.5`, `#weatherWearMultiplier` | source-verified | Confirmed |
-| Frozen ground below 2 °C → wear ×1.6 | `machinery.ts#FROZEN_WORK_TEMPERATURE_C = 2`, `#FROZEN_WEAR_MULTIPLIER = 1.6` | source-verified | Confirmed |
-| Forced untrafficable work → wear ×1.5 | `machinery.ts#FORCED_WORK_WEAR_MULTIPLIER = 1.5`, `#weatherWearMultiplier` | source-verified | Confirmed |
-| `wearPoints = min(5, hours × wearFactor × 0.1 × weatherWearMultiplier)` | `machinery.ts#applyMachineWear` (269–279) | source-verified | Confirmed |
-| Cold-season wearFactor 4 vs warm 0.5 | `machinery.ts#COLD_WEAR_MULTIPLIER = 4`; `machinery-system.ts:439` (`freezing ? 4 : 0.5`) | source-verified | Confirmed |
-| `machineGrounded` / `GROUNDED_CONDITION` stops impossible work | `machinery.ts#machineGrounded`, `#GROUNDED_CONDITION = 40`; scheduler/capability gates | source-verified | Confirmed |
-| `machineFuelBurnL` debits 45 L/h from the 700 L tank | `machinery.ts#machineFuelBurnL`, catalog `fuel_l_per_hour: 45`, `machinery-system.ts:402–408`, `fuelBurnAgainstReserve` | source-verified | Confirmed |
-| Rock ingestion → 25,000¢ damage + 2 days downtime | `harvest.ts#ROCK_INGESTION_DAMAGE_CENTS = 25_000`, `#rockIngestionOutcome`; settlement in `crop-completion-harvest.ts:1072` | source-verified | Confirmed |
-| Trafficability has frozen-ground and wet thresholds | `weather.md#Work windows` (intent), `soil.ts#isTrafficable`, `work-windows.ts#assessWorkWindow` | source-verified | Confirmed |
+| Best conditions | dry, trafficable field; wear multiplier 1; no terrain fuel uplift | `engine/machinery.ts#weatherWearMultiplier`, `#terrainFuelUplift` | source-verified |
+| Mud | `waterFraction >= 0.85` → wear ×2.5, fuel +15% | same (`MUD_WEAR_WATER_FRACTION`, `MUD_WEAR_MULTIPLIER`) | source-verified |
+| Frozen | `temperatureC < 2` or `freezing` → wear ×1.6, fuel +5% | same (`FROZEN_WORK_TEMPERATURE_C`) | source-verified |
+| Forced untrafficable | `trafficOverride` → extra ×1.5 wear, +10% fuel | same (`FORCED_WORK_WEAR_MULTIPLIER`) | source-verified |
+| Cold-season factor | Night wear uses `wearFactor = (freezing ? COLD_WEAR_MULTIPLIER (4) : 0.5) × fuelQuality × fouling` | `engine/machinery-system.ts` wear pass | source-verified |
+| Wear formula | `baseWear = hours × wearFactor × 0.1`; `wearPoints = min(5, baseWear × weatherWearMultiplier × (1 + overloadUplift))`; resale recomputed | `engine/machinery.ts#applyMachineWear` | source-verified |
+| Grounded | condition < `GROUNDED_CONDITION` (40) → `machineGrounded`; `machineWorkRateFactor` returns 0; capability returns `MACHINE_OUT_OF_SERVICE` (`grounded_until_serviced`, `repair_machine`); scheduler pauses the order | `engine/machinery.ts`, `engine/scheduler/machine-capability.ts`, `engine/scheduler/index.ts` | source-verified |
+| Fuel | `machineFuelBurnL(hours, catalog 45 L/h, uplifts)`; `fuelBurnAgainstReserve` keeps the 5 L floor and sets `dry` | `engine/machinery.ts#machineFuelBurnL`, `#fuelBurnAgainstReserve`, `engine/machinery-system.ts` | source-verified |
+| Rock | `rockIngestionOutcome` = 25,000¢ damage + 2 downtime days when `stoneLoad > 0` and the trap is not engaged; posted once by `postHarvestLedger`; `applyHarvestDowntime` sets `outOfService` / `readyTick`; a stone-sensitive extra bill may also apply | `engine/harvest.ts`, `engine/crop-completion-harvest.ts#postHarvestLedger` | source-verified |
+| Rock trap | `effectData.rockTrapEngaged` / machine `rockTrap.engaged` avoids the bill/downtime | `engine/crop-completion-harvest.ts` | source-verified |
+| Frozen field pause | scheduler re-checks trafficability at wear; non-trafficable frozen field pauses with `FROZEN_GROUND` | `engine/machinery-system.ts` | source-verified |
 
-## Complete trace
+## Findings
 
-- **Public tool / schema.** No combine-specific field-condition tool; conditions are derived from persisted state and weather. `manage_work_windows` (`registry/work-windows.ts`) publishes the trafficability verdict; `createOperationWorkOrder` / `activate_work_order` accept an explicit `trafficOverride` acknowledgement for forced work.
-- **Registration / availability.** `manage_work_windows` single entry (order 108.0, phase `*`), `enable`/`read` actions with optional `fieldId`.
-- **Handler / engine mutation.** `applyMachineWear` computes `wearPoints = min(5, hours × wearFactor × 0.1 × weatherMultiplier × (1+overload))` and writes condition/resale/engine-hours through `withRecomputedResale`. `weatherWearMultiplier` picks mud (2.5), frozen (1.6) or neutral, then multiplies by forced-work 1.5. `terrainFuelUplift` charges +15% mud / +5% frozen / +10% forced. `machineFuelBurnL` returns `round(hours × rate × (1 + calibration + terrain + quality) × 100)/100`.
-- **Scheduler / Night caller.** `createMachinerySystem` Night pass (machinery-system.ts:310–529) resolves `operatingOrder`, derives weather context (`workWeatherContext`), computes `freezing` via `isFreezingSeason`, wearFactor `freezing ? COLD_WEAR_MULTIPLIER : 0.5`, fuel burn, and rolls breakdown; grounded machines pause their bound order (lines 335–343, 541–549).
-- **Persisted state / invariants.** `MachineState.condition`, `engineHours`, `resaleValueCents`, `mudWorkHours`, `weatherWearDeltaPct`, `appliedWearMultiplier`, `fuelTankL`; invariants bound condition/hours/fuel.
-- **Observation / alert.** `get_machinery_status` publishes `mudWorkHours`, `weatherWearDeltaPct`, `freezing`, `grounded`, `fuelTankL`, `usableFuelL`, `lowFuelReserve`, `coldStartRiskPct`. `workWindowAlerts` emits `TRAFFICABILITY` with enabling tool `manage_work_windows` / `install_tile`. Rock ingestion posts a `NOTICE` and sets `outOfService`/`readyTick`.
-- **Ledger / NAV.** Rock damage posts 25,000¢ through the completion/settlement path; condition loss recomputes resale from the stable basis (`withRecomputedResale`), so NAV follows condition once per write.
-- **Rejection / rollback.** An untrafficable field is refused by the work-window/scheduler gate unless `trafficOverride` is explicitly acknowledged; grounded machines cannot be bound; dry fuel tank pauses the order rather than wearing the machine.
+- No new defect in the weather/wear/fuel math; the formulas match the prompt.
+- `groundSpeedKph` does not change the harvest work rate; see stage 2.
+- C9-11 (Low) breakdown downtime is not condition-based.
 
-## Best / worst
+## Status
 
-- **Best:** dry, trafficable field within tank range; neutral wear multiplier 1, 45 L/h from 700 L.
-- **Worst:** mud (≥0.85 water → ×2.5 wear, +15% fuel), freeze (<2 °C → ×1.6 wear, +5% fuel, cold wearFactor 4), forced work (×1.5 wear, +10% fuel); rock ingestion 25,000¢ + 2 days down.
-
-Back to the [pack index](README.md).
+- Best/worst conditions, grounding, fuel and rock: **source-verified**.
+- Runtime: not probed.

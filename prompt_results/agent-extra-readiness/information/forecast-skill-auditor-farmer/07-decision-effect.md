@@ -1,33 +1,61 @@
-# Stage 7 — Decision effect: does a forecast change a work order or marketing decision with observable value?
+# 07 — Decision effect: does a forecast change a work order or marketing decision with observable value?
 
-## Documented contract
+Lens: a forecast must be more than an advisory number; it must move a decision the agent can
+observe.
 
-- `lat.md/marketing-channels.md#Advice-led spot decisions`: paid analyst signals are bounded decision inputs on the spot sale, not memo-only labels; a fresh persisted price signal shifts the engine quote, stale/forged/non-price references never move settlement (`ADVICE_SALE_PRICE_CAP_BPS` = 100 bps).
-- `lat.md/weather.md#Work windows` and `lat.md/land-water.md`: seeded forecast minima gate frost-sensitive work; a caller-supplied forecast cannot clear frost risk.
-- `lat.md/marketing-channels.md#Marketing plans`: plans and forecasts are explicitly "intent records, not settlement authority".
+**Result: engine weather forecasts do move real decisions. Submitted forecasts are calibration
+records only, by documented design.**
 
-## Source-verified trace
+## Forecast-driven decisions (live callers)
 
-**Engine-generated forecast → work order (real decision effect):**
-`tools/registry-work-order-harvest.ts#forwardHarvestForecastMinC` (`:208-228`, called at `:521,862`) runs `forecastWeatherWithConfidence` over a 0–4 day horizon, takes the coldest `point.tMinC`, and feeds `frostHarvestGate` (`:533-540`). A cold forecast returns `FROST_RISK` requiring an override (`:541-549`). Comment at `:512`: "Seeded weather is authoritative; a caller forecast cannot clear frost risk."
+| Decision | Path | Observable effect |
+|---|---|---|
+| Sugar-beet harvest frost gate | `tools/harvest-gates.ts#forwardHarvestForecastMinC` → `#harvestFrostOutcome` → `#frostHarvestGate`; consumed by `tools/registry-work-order-harvest.ts:433,760` | `harvest_field` is refused with an override requirement, or discounted with `frostQualityRisk` |
+| Other tender-crop harvest frost | `tools/harvest-gates.ts#harvestFrostOutcome` → `frostHarvestGate` (registry-work-order-harvest) | same gate |
+| Perennial block frost | `tools/registry/perennial-blocks.ts:408` via `water-operations.ts#frostHarvestGateForField` | block harvest decision |
+| Pest pressure advisory | `tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice` (called from `field-work.ts:836`) | forecast `pressure` + `confidence` beside the observation |
+| Paid weather advice | `tools/registry/info-advice.ts:134` (`weatherAdviceGround`) | frost gate verdict in the advice payload |
+| Livestock processor pickup risk | `tools/registry/foundation.ts:377` | pickup `missProbability` / `riskBand` |
+| Work windows / spray verdict | `engine/observe-views.ts` `forecastOutlook` band | spray/harvest gate |
 
-**Engine-generated forecast → advisory:**
-`tools/registry/field-work-advisory.ts:198-255` turns forecast tMin/tMax/precip/humidity into pest pressure and a confidence from the p90−p10 band; `lat.md/precision-agronomy.md#...` documents its `forecastUnavailableReason` when no forecast can be produced.
+Runtime evidence (`probes/probe-decision-effect.seed1.out`): on seed 1 at day 1,
+`forwardHarvestForecastMinC('1', 1, 365) = -4.0 °C`, and `frostHarvestGate({cropId:
+'sugar_beet', forecastMinC: -4})` returns `gated: true, requiresOverride: true, qualityRisk:
+0.4`; the control at `10 °C` returns `gated: false`. The forecast changes a real work-order
+acceptance value.
 
-**Paid advice signal → settlement (observable value, different channel):**
-`engine/market-advice.ts#adviceSaleDecision` (`:485`) + `#adviceSalePriceMultiplier` (`:521`, cap `ADVICE_SALE_PRICE_CAP_BPS` at `:65`) are consumed by `tools/registry/markets-tool-sell-spot.ts:157,703-712` and `tools/registry-work-orders.ts:994,1030-1031`. A delivered fresh price signal from `get_advice` shifts the realized `sell_spot` quote by at most 1%.
+Caution: because of F-01 the forecast feeding `forwardHarvestForecastMinC` is the
+climate-regime-blind regional path. On a cool-year seed the gate can fire earlier than the
+regime-adjusted truth; on the seed-1 drought year, the -4 °C comes from an unusually cold
+neutral draw and would be a median -2 °C if the regime applied. The decision is live but the
+input to it is partly wrong.
 
-**Submitted forecast → decision:** none found. `engine/marketing-plan.ts#evaluateMarketingPlan` (`:257-329`) scores only acreage/sale-share/strategy; it never reads `info.forecastSubmissions`. No work-order or sale path reads submitted forecasts.
+## Submitted forecasts do not drive decisions
 
-## What works
+`forecastSubmissions` is read only by:
 
-- Forecasts do have observable decision value in the system — but through the **engine-generated seeded forecast** (frost harvest gate, pest advisory) and the **paid `get_advice` signal** (bounded spot-price shift). An agent playing the season sees real consequences of these.
+- `tools/registry/info-economy.ts` (`submit_forecast`, `get_forecast_calibration`,
+  `informationNetworkSnapshot` count),
+- `tools/registry/info-value.ts` (`get_value_of_information`),
+- `tools/registry/info-records.ts` (`toForecastRecordState`).
 
-## What is broken / missing for an AI agent
+No marketing plan evaluation, contract, work order, or sale path reads submitted forecasts.
+`evaluateMarketingPlan` scores planted acreage, sale shares and strategy coherence — not
+forecasts. This matches `lat.md/marketing-channels.md#Marketing plans` ("Plans are intent
+records, not settlement authority") and the tool description ("Forecasts are provisional
+estimates … and never change farm physics"). It is not a defect; an agent expecting its
+submitted forecast to shift a decision should understand the mechanic is scoring/calibration
+only.
 
-- **Agent-submitted forecasts have zero decision effect**: `submit_forecast` only stores a record and returns calibration metrics; nothing downstream consumes `info.forecastSubmissions` except the three read/calibration surfaces. The skill score cannot change a work order, a marketing decision, or the farm's NAV. If the benchmark intends forecast skill to matter, this is a cosmetic mechanic; if it intends a self-assessment readout, the docs should say so plainly (they currently call it skill "scoring" without consequence).
-- The paid price signal that *does* move settlement is not the same channel as a `submit_forecast` price forecast — an agent may conflate them.
+## Marketing decision link
 
-## Fix
+No forecast (engine or submitted) changes a marketing contract or sale price. Price forecasts
+are scored against `market.closeHistory`, which is the canonical quote; they do not feed
+`adviceSalePriceMultiplier`, contract pricing, or the limit-order sweep. That keeps the price
+surface honest (no self-fulfilling forecast) but means an agent gets no decision return from a
+price forecast beyond its calibration record.
 
-If skill should matter, feed `forecastCalibrationReport` into `evaluateMarketingPlan` (e.g., a bounded advisory standing or grade modifier) and/or a disclosed `get_forecast_calibration` advisory used by a marketing tool. Otherwise add an explicit doc sentence: "Submitted forecasts are a self-assessment calibration readout; only seeded engine forecasts and paid advice signals affect decisions." Keep the seeded/caller-supplied frost-gate separation intact.
+## Verdict for this stage
+
+Engine forecasts shift observable decisions (harvest frost gate, pest advisory, work-window and
+pickup risk). Submitted forecasts are deliberately scoring-only; the documentation says so.

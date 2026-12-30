@@ -1,0 +1,202 @@
+{
+  "seed": "1",
+  "massConservation": {
+    "checks": [
+      {
+        "label": "intact",
+        "rejected": false
+      },
+      {
+        "label": "double-debit-10kg",
+        "rejected": true,
+        "error": "manure storage mass is not conserved"
+      },
+      {
+        "label": "mass-mint-10kg",
+        "rejected": true,
+        "error": "manure storage mass is not conserved"
+      },
+      {
+        "label": "no-mass-ledger",
+        "rejected": false
+      }
+    ],
+    "haulRejections": {
+      "overCapacity": "INSUFFICIENT_INVENTORY",
+      "zeroKg": "VALIDATION_ERROR",
+      "unknownFacility": "NOT_FOUND",
+      "duplicateRegister": "ALREADY_CONTAINED",
+      "haulFullLevel": "OK",
+      "secondHaulAfterEmpty": "INSUFFICIENT_INVENTORY"
+    }
+  },
+  "dispatcher": {
+    "register": {
+      "ok": true,
+      "code": "OK",
+      "data": {
+        "facilityId": "PIT-1"
+      }
+    },
+    "statusBefore": {
+      "dailyGenerationKg": 15,
+      "generationEstimator": "calibrated_per_head",
+      "nightFillKg": 0,
+      "nightFillEstimator": "herd_pool_delta",
+      "facilities": [
+        {
+          "id": "PIT-1",
+          "kind": "pit",
+          "capacityKg": 15,
+          "levelKg": 0,
+          "fillFraction": 0,
+          "freeboardKg": 15,
+          "daysToFull": 1
+        }
+      ],
+      "windrows": [],
+      "hauls": 0,
+      "haulsThisYear": 0,
+      "haulLimitPerYear": 24,
+      "mmpCadence": {
+        "planFiled": false,
+        "annualUpdateDue": false,
+        "annualUpdateOverdue": false,
+        "unpaidDueYears": [],
+        "overdueYears": [],
+        "overduePenaltyCents": 0,
+        "penalizedUnpaidYears": []
+      },
+      "turnDue": [],
+      "alerts": [
+        "manure:full:PIT-1"
+      ]
+    },
+    "advances": [
+      {
+        "ok": true,
+        "code": "OK",
+        "clock": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "morning",
+          "ticks": 4
+        }
+      },
+      {
+        "ok": true,
+        "code": "OK",
+        "clock": {
+          "yearIndex": 0,
+          "day": 3,
+          "phase": "morning",
+          "ticks": 8
+        }
+      },
+      {
+        "ok": true,
+        "code": "OK",
+        "clock": {
+          "yearIndex": 0,
+          "day": 4,
+          "phase": "morning",
+          "ticks": 12
+        }
+      }
+    ],
+    "statusAfter": {
+      "dailyGenerationKg": 12,
+      "generationEstimator": "calibrated_per_head",
+      "nightFillKg": 0,
+      "nightFillEstimator": "herd_pool_delta",
+      "facilities": [
+        {
+          "id": "PIT-1",
+          "kind": "pit",
+          "capacityKg": 15,
+          "levelKg": 15,
+          "fillFraction": 1,
+          "freeboardKg": 0,
+          "daysToFull": 0
+        }
+      ],
+      "windrows": [],
+      "hauls": 0,
+      "haulsThisYear": 0,
+      "haulLimitPerYear": 24,
+      "mmpCadence": {
+        "planFiled": false,
+        "annualUpdateDue": false,
+        "annualUpdateOverdue": false,
+        "unpaidDueYears": [],
+        "overdueYears": [],
+        "overduePenaltyCents": 0,
+        "penalizedUnpaidYears": []
+      },
+      "turnDue": [],
+      "alerts": [
+        "manure:full:PIT-1",
+        "manure:unsafe_freeboard:PIT-1"
+      ]
+    },
+    "clock": {
+      "yearIndex": 0,
+      "day": 4,
+      "phase": "morning",
+      "ticks": 12
+    },
+    "overflowNotices": [
+      "NOTICE-MANURE-OVERFLOW-0-2-PIT-1"
+    ],
+    "observationManureAlerts": [
+      {
+        "id": "manure:full:PIT-1",
+        "enablingTool": "manage_manure"
+      },
+      {
+        "id": "manure:unsafe_freeboard:PIT-1",
+        "enablingTool": "manage_manure"
+      }
+    ],
+    "observationOverflowNotices": [
+      {
+        "id": "NOTICE-MANURE-OVERFLOW-0-2-PIT-1",
+        "enablingTool": "manage_manure"
+      }
+    ],
+    "observationStorage": [
+      {
+        "id": "PIT-1",
+        "kind": "pit",
+        "label": "Slurry pit",
+        "capacityKg": 15,
+        "levelKg": 15,
+        "fillPct": 100,
+        "freeboardKg": 0,
+        "daysToFull": 0,
+        "overflowFineCents": 12000,
+        "conditionPct": 100,
+        "enablingTool": "manage_manure"
+      }
+    ]
+  },
+  "entericSeeding": {
+    "pathogenConstant": "enteric",
+    "seedsTested": 12,
+    "outbreakCount": 2,
+    "outbreaks": [
+      {
+        "seed": "6",
+        "pathogen": "enteric",
+        "severity": 0.4,
+        "daysRemaining": 14
+      },
+      {
+        "seed": "8",
+        "pathogen": "enteric",
+        "severity": 0.4,
+        "daysRemaining": 14
+      }
+    ]
+  }
+}

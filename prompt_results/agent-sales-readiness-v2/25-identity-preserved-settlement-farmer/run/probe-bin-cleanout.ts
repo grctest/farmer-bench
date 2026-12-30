@@ -1,0 +1,18 @@
+import { createRun } from '/workspace/farmer-bench/src/farmbench/engine/facade.ts';
+import { createSession, invokeTool } from '/workspace/farmer-bench/src/farmbench/runner/dispatcher.ts';
+const run = await createRun({ seed: '1', spatial: { cellM: 10, gridEnabled: false, zonesEnabled: false } });
+const session = createSession(run);
+const st = () => session.run.state as any;
+let seq=0;
+const call = async (n: string, a: unknown) => { (session as any).roundsUsed = 0; seq+=1; return invokeTool(session, n, a, 'b'+seq); };
+const lot = { id: 'L-PROBE-CORN-BIN', productId: 'corn', quantity: 1000, unit: 'bu', valueCents: 500000, grade: 'No.2', moisturePct: 13, testWeight: 58 };
+session.run = { ...session.run, state: { ...st(), inventory: [...st().inventory, lot] } };
+console.log('BIN:', JSON.stringify(st().structures.filter((s:any)=>s.id==='grain_bin_hopper').map((s:any)=>({id:s.id,cap:s.capacity,capBu:s.capacityBu,unit:s.capacityUnit}))));
+const prep = await call('manage_storage', { action: 'prep_bin', structureId: 'grain_bin_hopper' });
+console.log('PREP:', prep.code, (prep.data as any)?.stampMatchesYear);
+const store = await call('store_grain', { lotId: lot.id, structureId: 'grain_bin_hopper' });
+console.log('STORE:', store.code, JSON.stringify(store.data).slice(0,200));
+const s = await call('sample_lot', { lotId: lot.id, contractKind: 'ip_corn' });
+console.log('SAMPLE GATES:', JSON.stringify((s.data as any)?.gates));
+const settle = await call('settle_specialty_contract', { lotId: lot.id, quantity: 100, contractKind: 'ip_corn' });
+console.log('SETTLE:', settle.code, JSON.stringify({ failed: (settle.data as any)?.failed, settlementCents: (settle.data as any)?.settlementCents, gates: (settle.data as any)?.identityGates }));

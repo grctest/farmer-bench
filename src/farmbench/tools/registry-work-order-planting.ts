@@ -15,10 +15,10 @@ import {
   TICKS_PER_CROP_YEAR,
 } from '../core/calendar.ts';
 import { fishPondForField } from '../engine/animal-enterprises.ts';
-import { preventedPlantingEncumbranceAcresForCrop } from '../engine/insurance-engine.ts';
 import { plantBackMet } from '../engine/application-constraints.ts';
 import { recordViolation } from '../engine/compliance.ts';
 import { effectivePlantingSeedRate } from '../engine/crop-completion.ts';
+import { hailReplantRecommendedForStand } from '../engine/crop-kill-gates.ts';
 import { cropOrdinal } from '../engine/crop-operations.ts';
 import {
   diseaseIntervalInoculum,
@@ -27,10 +27,12 @@ import {
 } from '../engine/crop-quality.ts';
 import { provisionalCropSeedCostCents } from '../engine/crop-valuation.ts';
 import {
+  crustRiskAdvisoryForField,
   isHeterogeneousField,
   type ZoneWithCrop,
 } from '../engine/crop-zones.ts';
 import { applyEffects } from '../engine/effects.ts';
+import { isEventActive } from '../engine/events.ts';
 import {
   plantingRotationQuality,
   rotationAcceptance,
@@ -43,6 +45,7 @@ import {
   requireSeedInventoryForPlantOrder,
   seedOrderRefugeCheck,
 } from '../engine/input-market.ts';
+import { preventedPlantingEncumbranceAcresForCrop } from '../engine/insurance-engine.ts';
 import {
   frostAdjustedForecastMinC,
   frostBufferC,
@@ -61,6 +64,7 @@ import {
   seedSkuGateMet,
 } from '../engine/specialty-contracts.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import { fieldWorkable } from '../engine/tile-drainage.ts';
 import {
   finalPlantingDayForCrop,
   isPastFinalPlanting,
@@ -76,7 +80,11 @@ import {
   varietiesForCrop,
 } from '../engine/varieties.ts';
 import { frostPlantingGate } from '../engine/water-rights.ts';
-import { dailyWeather } from '../engine/weather.ts';
+import {
+  fieldWeatherProfileForField,
+  weatherForField,
+} from '../engine/weather.ts';
+import { workWindowGateForOrder } from '../engine/work-windows.ts';
 import {
   headlineSkips,
   mixedFieldNotice,
@@ -183,9 +191,18 @@ function plantingFrostAssessment(
     typeof frostOverrideRaw === 'boolean' ? frostOverrideRaw : undefined;
   const forecastRaw = input['forecastMinC'] ?? input['forecast_min_c'];
   // Seeded weather is authoritative; a caller forecast cannot clear frost risk.
+  // Resolve the field microclimate so a frost pocket agrees with
+  // get_field_microclimate / get_weather_forecast (FR-04).
   const forecastMinC =
     typeof context?.seed === 'string' && context.seed.length > 0
-      ? dailyWeather(context.seed, state.clock.day).tMinC
+      ? weatherForField({
+          seed: context.seed,
+          ...(state.climate === undefined ? {} : { climate: state.climate }),
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          fieldId: field.id,
+          profile: fieldWeatherProfileForField(field),
+        }).tMinC
       : undefined;
   const ignoredForecast =
     typeof forecastRaw === 'number' &&
@@ -682,6 +699,29 @@ export function createPlantingWorkOrder(
   if (field === undefined) {
     return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
   }
+  const windowGate = workWindowGateForOrder(
+    state,
+    'outdoor',
+    trafficOverride ||
+      fieldWorkable(
+        field,
+        state.clock.day,
+        isEventActive(state.events, 'flood', state.clock.ticks),
+      ),
+    { activeEvents: state.events, completedTick: state.clock.ticks },
+  );
+  if (windowGate.code !== 'OK') {
+    return {
+      state,
+      code: windowGate.code,
+      data: {
+        fieldId,
+        day: windowGate.day,
+        restartDelayHours: windowGate.restartDelayHours,
+        enablingTool: windowGate.enablingTool,
+      },
+    };
+  }
   if (field.enterpriseUse !== undefined) {
     return {
       state,
@@ -879,7 +919,8 @@ export function createPlantingWorkOrder(
     input['replant'] === 1;
   const failedStand =
     field.cropStand?.stage === 'failed' ||
-    field.cropStand?.replantRecommended === true;
+    field.cropStand?.replantRecommended === true ||
+    hailReplantRecommendedForStand(field.cropStand);
   if (field.cropStand !== undefined && !failedStand) {
     return {
       state,
@@ -889,12 +930,34 @@ export function createPlantingWorkOrder(
   }
   if (failedStand && !replantRequested) {
     const remainingSeasonGdd = remainingSeasonGddForDay(state.clock.day);
-    const replantCostCents = provisionalCropSeedCostCents({
-      annualYieldPerAcre: crop.yield_ceiling?.quantity ?? 0,
-      referencePriceCentsPerUnit: crop.base_price?.amount_cents ?? 0,
-      acres: field.acres,
-      populationFactor: 1,
-    });
+    const replantSeedRate = effectivePlantingSeedRate(crop);
+    const replantSeedUnits = replantSeedRate.quantity * field.acres;
+    const requestedSeedLotId =
+      stringArgAny(input, 'seedLotId', 'seed_lot_id', 'seedLot', 'seed_lot') ||
+      undefined;
+    const replantSeedInventory =
+      replantSeedUnits > 0
+        ? resolveSeedInventory({
+            state,
+            cropId: crop.id,
+            seedRateUnit: replantSeedRate.unit,
+            seedUnits: replantSeedUnits,
+            requestedVarietyId: varietyEffect?.varietyId,
+            seedLotId: requestedSeedLotId,
+          })
+        : undefined;
+    const replantFieldCostCents =
+      replantSeedInventory?.seedInventoryConsumed?.valueCents ??
+      provisionalCropSeedCostCents({
+        annualYieldPerAcre: crop.yield_ceiling?.quantity ?? 0,
+        referencePriceCentsPerUnit: crop.base_price?.amount_cents ?? 0,
+        acres: field.acres,
+        populationFactor: 1,
+      });
+    const replantCostCentsPerAcre = Math.max(
+      0,
+      Math.round(replantFieldCostCents / Math.max(1, field.acres)),
+    );
     const assumptions = replantAssumptionsFor({
       stand: field.cropStand,
       remainingSeasonGdd,
@@ -906,6 +969,9 @@ export function createPlantingWorkOrder(
       data: {
         fieldId,
         cropId: field.cropStand?.cropId,
+        replantRequired: true,
+        enablingTool: 'plant_field',
+        expectedArgs: { replant: true },
         replant: replantEconomics({
           remainingSeasonGdd,
           cropGddToMaturity: crop.gdd.to_maturity_c_days,
@@ -913,15 +979,19 @@ export function createPlantingWorkOrder(
           survivingStandFraction: assumptions.survivingStandFraction,
           replantYieldFraction: assumptions.replantYieldFraction,
           priceCentsPerUnit: crop.base_price?.amount_cents ?? 0,
-          replantCostCentsPerAcre: replantCostCents,
+          replantCostCentsPerAcre,
         }),
       },
     };
   }
   const soilTrafficBlock = soilTrafficabilityReason(field.soil);
   if (
-    (!field.trafficable || soilTrafficBlock !== 'trafficable') &&
-    !trafficOverride
+    !trafficOverride &&
+    !fieldWorkable(
+      field,
+      state.clock.day,
+      isEventActive(state.events, 'flood', state.clock.ticks),
+    )
   ) {
     return {
       state,
@@ -1822,6 +1892,13 @@ export function createPlantingWorkOrder(
       horizonDays,
       harvestYearOffset,
       requiresMultiYear: horizonDays > 365,
+      crustRisk: crustRiskAdvisoryForField({
+        seed: context?.seed,
+        field,
+        yearIndex: state.clock.yearIndex,
+        day: state.clock.day,
+        ...(state.climate === undefined ? {} : { climate: state.climate }),
+      }),
       ...(crop.planting.fs25_reference_seed_rate === null
         ? {}
         : {
@@ -1900,8 +1977,12 @@ function createZonedPlantingWorkOrder(
     input['replant'] === 1;
   const soilTrafficBlock = soilTrafficabilityReason(field.soil);
   if (
-    (!field.trafficable || soilTrafficBlock !== 'trafficable') &&
-    !trafficOverride
+    !trafficOverride &&
+    !fieldWorkable(
+      field,
+      state.clock.day,
+      isEventActive(state.events, 'flood', state.clock.ticks),
+    )
   ) {
     return {
       state,
@@ -2017,11 +2098,31 @@ function createZonedPlantingWorkOrder(
     ...(field.plantBackUntilYear === undefined
       ? {}
       : { plantBackUntilYear: field.plantBackUntilYear }),
+    ...(replantRequested ? { replant: true } : {}),
   });
   // Zone-scoped verbs enforce per-zone gates (validation, not judgment).
   if (scope.mode === 'zoned') {
     const blocked = lines.find((line) => !line.ok);
     if (blocked !== undefined) {
+      const blockedZone = fieldZones.find((zone) => zone.id === blocked.zoneId);
+      if (
+        blocked.code === 'ZONE_OCCUPIED' &&
+        blockedZone?.cropStand?.replantRecommended === true &&
+        !replantRequested
+      ) {
+        return {
+          state,
+          code: 'REPLANT_REQUIRED',
+          data: {
+            fieldId,
+            zoneId: blocked.zoneId,
+            cropId: blockedZone.cropStand.cropId,
+            replantRequired: true,
+            enablingTool: 'plant_field',
+            expectedArgs: { replant: true },
+          },
+        };
+      }
       return {
         state,
         code: blocked.code ?? 'ZONE_NOT_FOUND',
@@ -2337,6 +2438,13 @@ function createZonedPlantingWorkOrder(
       requiresMultiYear:
         harvestHorizonDaysForCrop(crop.id, zoneHarvestYearOffset) > 365,
       zoneResults: ordered,
+      crustRisk: crustRiskAdvisoryForField({
+        seed: context?.seed,
+        field,
+        yearIndex: state.clock.yearIndex,
+        day: state.clock.day,
+        ...(state.climate === undefined ? {} : { climate: state.climate }),
+      }),
       ...(notice.length > 0 ? { notices: notice } : {}),
     },
   };

@@ -1,33 +1,44 @@
-# Stage 3 — Hauling, composting and land return (`pit`)
+# Stage 3 — Hauling, composting and land return
 
-All statements **source-verified**; no runtime probe.
+## Scope
+
+Verify `haulManure`, `buildCompostPile`, `turnCompost` (`COMPOST_TURNS_REQUIRED = 3`), `COMPOST_CURE_DAYS = 60`, `COMPOST_FINISHED_SHARE = 0.55` and `applyFinishedCompost` (delegating to `soil-amendments.ts#applySoilAmendment`) move mass from facility to field and debit inventory/cash once.
 
 ## Evidence matrix
 
-| Gate | Claim | Exact source symbol | Evidence class | Result |
-|---|---|---|---|---|
-| Exposed | `manage_manure` actions `haul`, `sell`, `pile`, `turn`, `apply` with conditional required args; `sell_bulk_lot` in `manureToolEntries`. | `tools/registry/manure-storage.ts#manureStorageToolEntries` `:155-174`, `:261-365`; `tools/registry/manure.ts#manureToolEntries` `#sell_bulk_lot` `:925-934`. | source-verified | Pass |
-| Reachable | Whole-kg integer quantities, facility/windrow ids, catalogue-or-provisional price, 24 hauls/year and 12 windrows caps, cash/freight check. | `manure-storage.ts#haulManure` `:747-859`; `#buildCompostPile` `:862-933`; `MAX_MANURE_HAULS=24`, `MAX_COMPOST_WINDROWS=12` `:111-113`. | source-verified | Pass |
-| Executed | Haul draws from facility + herd pool, prices freight, credits sale once and mints a zero-book-value `saleSettled` lot; `sell_bulk_lot` retires it without a second credit. | `manure-storage.ts#haulManure` `:778-858`; `manure.ts#sellBulkLot` `:47-89`. | source-verified | Pass |
-| Compost mechanics | `COMPOST_TURNS_REQUIRED=3`, `COMPOST_CURE_DAYS=60`, `COMPOST_FINISHED_SHARE=0.55`; turn has a 7-day minimum interval; Night cures. | `manure-storage.ts:102-104`; `#turnCompost` `:936-982`; `#advanceManureStorageNight` `:626-677`. | source-verified | Pass |
-| Land return | `applyFinishedCompost` delegates to `soil-amendments.ts#applySoilAmendment` for the priced amendment record, then applies efficacy-scaled N/P/K to the field soil through `applyNutrients`. | `manure-storage.ts#applyFinishedCompost` `:985-1153` (`:1006`, `:1120-1130`); `soil-amendments.ts#applySoilAmendment` `:222-377`; `soil.ts#applyNutrients`. | source-verified | Pass |
-| Settled / durable | Ledger posts freight/cost/revenue and amendment charge once; inventory lot zeroed on sale; windrow removed only after successful amendment; mass ledger reconciles feedstock. | `manure-storage.ts#pay` `:251-298`; `soil-amendments.ts:319-368`; `manure-invariants.ts#assertManureStorageMassConservation` `:365-374`. | source-verified | Pass |
+| Gate | Trace |
+|---|---|
+| Exposed / schema | `manage_manure` actions `haul`, `sell`, `pile`, `turn`, `apply` in `manureStorageToolEntries`; `MANURE_ARG_SCHEMA` requires `facilityId`+`kg` for haul/sell, `facilityId`+`feedstockKg` for pile, `windrowId` for turn, `windrowId`+`fieldId` for apply (`source-verified`). `sell_bulk_lot` in `manureToolEntries` retires the settled lot (`source-verified`). |
+| Reachable | `manage_manure` phase `M/A/E`; no cash gate on haul beyond freight; the freight check uses cash + revenue ≥ cost. Pile/turn have an owner-hours gate when `extendedSystems.wellbeing` exists (`source-verified`). |
+| Executed — haul | `haulManure`: validates safe-integer kg ≥ 1, `kg <= facility.levelKg`, finite distance, per-year haul cap, positive sale price when selling. Computes `loads = ceil(kg / MANURE_KG_PER_LOAD)` (22,680 kg), `freightCostCents`, optional revenue; posts one ledger entry; removes kg from herd pool and storage; appends a haul record; on `sell` mints a `saleSettled: true` zero-value inventory lot (`source-verified`). |
+| Executed — compost | `buildCompostPile` draws feedstock from the pool/storage, creates a windrow with `finishedKg = floor(feedstockKg × 0.55)` and `lostKg` remainder, `turnCount: 0`, `feedstockSpeciesId = dominantManureSpecies`. `turnCompost` rejects cured windrows and requires ≥ 7 days since the last turn; increments `turnCount` and hours. `advanceManureStorageNight` cures a windrow only when `turnCount >= 3` and age ≥ 60 days, booking `COMPOST_CURE_LABOUR_HOURS` and paying `labourHours × COMPOST_LABOUR_CENTS_PER_HOUR` once via `curedOnYearIndex` (`source-verified`). |
+| Executed — land return | `applyFinishedCompost` rejects uncured windrows, unknown fields and unsupported feedstock profiles; calls `applySoilAmendment(state, fieldId, 'compost', clock)` (catalog 4,200¢/acre, plus over-application penalty) **before** the nutrient write; applies the same setback/winter gates as `apply_manure`; scales `calculateManureNutrients` by efficacy; adds N/P/K via `applyNutrients`; removes the windrow (`source-verified`). |
+| Debit-once / idempotency | `haulManure` posts freight/revenue once and `sell_bulk_lot` pays zero for a `saleSettled` lot. `applySoilAmendment` is idempotent on the same field/day/amendment, but `applyFinishedCompost` still applies nutrients for a second windrow on the same field/day — **PIT-05 (Medium)**. |
+| Persisted state | `manureStorage.hauls[]`, `windrows[]`, `massLedger.{hauledKg,windrowFeedKg}`; `inventory` lot; `fields[].amendments[]`; `fields[].soil`. Invariants check per-year haul caps, windrow mass `finished + lost == feedstock` (±1), and `windrowFeedKg` ledger reconciliation (`source-verified`). |
+| Observation / alerts | `manage_manure status` exposes windrows (turn count, temperature, cured); `manureAlerts` emits `manure:cured:<id>` and `manure:turn_due:<id>` with `enablingTool: manage_manure`; observation includes windrows and `massLedger`; `get_manure_applications` reflects raw herd applications but not compost applications (`source-verified`). |
+| Ledger / NAV | Haul ledger posts `storage` debit and `other_income`/`cash`; compost cure posts `labor`/`cash`; compost application posts `fertilizer`/`cash` (or inventory consumption) through `applySoilAmendment`; field nutrients are applied by `applyNutrients` (`source-verified`). |
+| Evidence class | `source-verified`; `tests/unit/engine/manure-storage.test.ts` is `committed-artifact`, not executed. |
 
-## Complete trace
+## Trace
 
-- **Public tool / exact schema.** `manage_manure` schema as stage 1; `haul`/`sell` require `[facilityId,kg]`, `pile` `[facilityId,feedstockKg]`, `turn` `[windrowId]`, `apply` `[windrowId,fieldId]`; `distanceKm`, `dry_run`, `verb` alternatives admitted. `sell_bulk_lot` requires `inventoryLotId` and whole `qty`. **source-verified.**
-- **Registration / availability predicate.** Same `manage_manure` admission as stage 1; owner-hour gates apply to `pile`/`turn` (`MANURE_OWNER_HOURS`, `manureOwnerHourGate` `:76-98`) with `OWNER_HOURS_EXCEEDED` + `enablingTool:'end_day'`. **source-verified.**
-- **Handler.** `haul/sell` resolves price from catalog product `manure` when `base_price.unit==='kg'`, else `MANURE_PROVISIONAL_CENTS_PER_KG = 1.2` (`:266-282`, price source echoed). `pile`/`turn` charge owner hours on success; `apply` passes `context?.seed` into `applyFinishedCompost` for field weather. **source-verified.**
-- **Engine mutation.** `haulManure`: checks `kg <= facility.levelKg` (stored-mass authority, works after herd sale), `kg` whole ≥1, `distanceKm` finite ≥0, 24-haul year cap, `cash + revenue >= freight`; draws `min(kg, herdPool)` from pool then full `kg` from storage, posts `freightCostCents`/revenue, mints lot `saleSettled:true, valueCents:0, quantity:kg` with id from `uniqueNoticeId`. `buildCompostPile` derives `feedstockSpeciesId` from `dominantManureSpecies`, `finishedKg=floor(feedstock×0.55)`, `lostKg` the remainder, windrow id from cumulative feedstock + active suffix. `turnCompost` increments `turnCount`, books 1.5 h/turn, requires ≥7 days. **source-verified.**
-- **Scheduler / Night caller.** Compost transition to `cured:true` only in `advanceManureStorageNight` (`:650-677`) via the finance composer (`finance-system.ts:186`); haul and apply are synchronous. **source-verified.**
-- **Persisted state / invariants.** `manureStorage.hauls[]` (year-stamped), `windrows[]`, `massLedger`; invariant checks unique haul ids, per-year haul count ≤ `MAX_MANURE_HAULS` (imported constant), unique windrow ids, feedstock reconciliation (`invariants-extra.ts:1379-1404`; `manure-invariants.ts:365-374`). **source-verified.**
-- **Observation / alert.** `manage_manure status` reports `hauls`, `haulsThisYear`, `haulLimitPerYear`, windrow `turnCount/temperatureC/cured`, `turnDue`; `manureAlerts` emits `manure:cured:*` and `manure:turn_due:*` with enabling tool `manage_manure` (`:1244-1267`). **source-verified.**
-- **Ledger / NAV settlement.** Freight debits `storage`, credits `cash`; sale credits `other_income` with net cash effect; `soil-amendments.ts` debits `fertilizer` and credits `cash` (or inventory) once; cured windrow labour debits `labor`. No double credit at `sell_bulk_lot` (`:69-89`). **source-verified.**
+- **Public tool/action:** `manage_manure` (`haul`, `sell`, `pile`, `turn`, `apply`), `sell_bulk_lot`.
+- **Availability:** `manage_manure` `M/A/E`; `sell_bulk_lot` `M/A/E`, domain `markets`.
+- **Handlers:** `manureStorageToolEntries` switch cases; `sellBulkLot` in `registry/manure.ts`.
+- **Engine mutations:** `haulManure`, `buildCompostPile`, `turnCompost`, `applyFinishedCompost` → `applySoilAmendment` / `applyNutrients`.
+- **Night caller:** `advanceManureStorageNight` cures windrows.
+- **Persisted state:** `extendedSystems.manureStorage`, `inventory`, `fields[].amendments`, `fields[].soil`.
+- **Invariant:** `assertManureStorageState`; soil amendment invariants.
+- **Observation:** `manage_manure status`, `buildObservation.manureReadinessObservation`, `manureAlerts`.
+- **Ledger / NAV:** `postLedgerEntry`; `manureFacilityNavValueCents` for facility basis; field soil contributes to `environmentalQualityBreakdown`.
+- **Exact symbols:** `haulManure`, `buildCompostPile`, `turnCompost`, `applyFinishedCompost`, `COMPOST_TURNS_REQUIRED`, `COMPOST_CURE_DAYS`, `COMPOST_FINISHED_SHARE`, `MANURE_KG_PER_LOAD`, `MAX_MANURE_HAULS`, `applySoilAmendment`, `AMENDMENT_PROFILES.compost`.
+- **Evidence class:** `source-verified`.
+
+## Findings touching this stage
+
+- **PIT-05 (Medium):** same-day second windrow on one field bypasses the compost amendment charge via `applySoilAmendment` idempotency while still adding nutrients.
+- **PIT-04 (Medium):** there is no spreader capacity/work-order gate for the land-return leg.
+- **PIT-07 (Low):** feedlot estimator mapping affects `dominantManureSpecies`? No — `buildCompostPile` uses the actual herd species for `feedstockSpeciesId`; only `dailyManureKg`/`daysToFull` fallback is affected.
 
 ## Verdict
 
-**Pass.** Mass moves from facility to field; all money posts once; whole-kg quantities keep mass, inventory and settlement agreeable.
-
-## Resolved since prior audit
-
-No prior finding mapped here; the prior "Pass" row is consistent with current source. **historical** lead only.
+**Partially functional** — haul, compost and land-return mass movement are live; the same-day duplicate-compost cost bypass and missing spreader gate are real gaps.

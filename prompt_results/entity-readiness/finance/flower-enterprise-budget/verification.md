@@ -1,39 +1,121 @@
-# Verification and limits — flower enterprise budget (re-run)
+# Verification
 
-Source snapshot: working tree at HEAD `4c62961e3` (uncommitted modifications present). Prior report in this folder was read as a historical lead only; all current findings were re-derived from `src/` and `lat.md/`.
+Source-only re-verification on **2026-12-29** against the current `src/` and
+`lat.md/` tree for `prompts/plan-prompt/finance-08-flower-enterprise-budget.md`.
+No fixed-seed dispatcher probe, `bun test`, full check chain or live model
+provider was run in this pass.
 
-## Checked (source)
+## Evidence classes used
 
-- Design docs: `lat.md/flowers.md` (full), plus targeted greps across `enterprise-economics.md`, `finance.md`, `scoring.md`, `invariants.md`, `marketing-channels.md`, `events-markets.md`, `crop-operations.md`, `crops.md`, `machinery-labor.md`, `tool-plumbing.md`, `tool-catalog.md`, `tool-domains.md`, `README.md`, `CHANGELOG.md`. `plans/`/`deferred/` were not used for current status.
-- Engine: `flower-enterprise.ts` (full), `flower-contract.ts`, `flower-quality.ts`, `grade-discounts.ts`, `market-sale-paths.ts` (`settledLotPriceCents`), `markets.ts` (`marketPriceForLot`, `DEFAULT_PRICE_PROFILES`, `sellSpotLot`), `elevator.ts` (`buildSettlementTicket`), `timing-curves.ts` (`contractSettlementMode`/`CONTRACT_FALLBACK_FACTOR`), `labor.ts` (`postFlowerCutLabour`, `settleWorkerPay`, `ownerLaborCostCents`, `assertWithholdingReconciled`), `labor-system.ts`, `equipment-acquisition.ts`, `infrastructure-assets.ts`, `infrastructure-service.ts`, `value-added-processing.ts`, `lender.ts`, `ledger.ts`, `scoring.ts`, `scoring-nav-helpers.ts`, `state/nav.ts`, `tick.ts`, `state/invariants.ts`/`invariants-extra.ts`, `observe.ts`, `observe-views.ts`, `crop-completion.ts`, `crop-zone-commit.ts`, `storage-logistics.ts`, `direct-channels.ts` (no caller).
-- Catalog: `economics.ts` (full), `catalog/data/crops/cut_flowers.json`, `sunflower_flowers.json`, `products/seed.json`, `markets/markets.json`.
-- Tools/registry: `tools/registry/diversification.ts`, `market-channels.ts`, `markets-tool-sell-spot.ts`, `structures.ts`, `machinery.ts`, `registry.ts` (`providerVisibleTools`, `availableToolsForState`, `exportToolSchemas`, `fallbackInputSchema`, `mutationToolArgKeys`), `runner/dispatcher.ts`, `runner/tool-validation.ts`.
-- Call-site greps: `flowerDemandHeadroom`, `settleFloristDemand`, `floristDemandCapBunches`, `flowerEnterpriseBudget`, `flowerEnterpriseObservation`, `advanceFlowerEnterpriseNight`, `postFlowerCutLabour`, `postFlowerCoolerOperatingCost`, `leaseMachineCostCents`, `provenanceGaps`, `lienSaleStatusForLot`/`lienSaleGuard`.
-- Committed artifacts: `docs/reference/tools/markets-17.json`, `markets-18.json` (both modified in working tree) for generated public schemas; `src/farmbench/tools/input-schema-fallbacks.json`.
-- No repository file outside `prompt_results/entity-readiness/finance/flower-enterprise-budget/` was written.
+- `source-verified` — read from the current tree; arithmetic may be derived from
+  source constants.
+- `committed-artifact` — existing test/golden files cited as historical evidence
+  only; not proof of today's runtime.
+- `runtime-probed` — **none** in this pass.
+- `historical` — prior audit IDs (FBE-02…FBE-16) preserved by ID and re-checked.
 
-## Not run (per operator constraint)
+## Recorded baseline
 
-- No `bun test`, `npm test`, check chain, lint, CI or test harness.
-- No live model provider / LLM API.
-- No fixed-seed dispatcher probe (no explicit operator authorization); runtime behavior is **not re-probed**. Committed artifacts are dated evidence, not proof that today's source behaves identically.
-- No source, test, catalog, config or `lat.md/` file was modified.
+- Seed `'3'` (reference fallback; lens seeds `['2','3','1']`), ruleset
+  `standard`, opening scenario `standard` (`buildStartingState`), horizon
+  365 days / 1,460 ticks. This baseline was not executed; it is recorded for any
+  future fixed-seed probe.
 
-## Evidence classes
+## Prompt anchors
 
-| Class | Used for |
-|---|---|
-| source-verified | All 11 findings and all stage traces; static call-site and literal analysis |
-| committed-artifact | Generated tool schemas in `docs/reference/tools/markets-17.json` and `markets-18.json`; `input-schema-fallbacks.json` |
-| runtime-probed | none |
-| historical | Prior report IDs FBE-01..FBE-06 and its findings, cross-checked against current source; stale premises explicitly marked resolved in README/findings |
+| Anchor | File | Symbol | Exported | Notes |
+|---|---|---|---|---|
+| `catalog/economics.ts#cropEconomicIndicators` | yes | yes | yes | called by `get_crop_guide` |
+| `#grossRevenueCentsPerAcre` | yes | yes | yes | bunch basis |
+| `#seedCostCentsPerAcre` | yes | yes | yes | seed SKU |
+| `#nitrogenCostCentsPerAcre` | yes | yes | yes | fertilizer-n |
+| `#provenanceGaps` | yes | yes | yes | 7 fields |
+| `catalog/crops.ts#loadCropCatalog` | yes | yes | yes | flower JSONs parse |
+| `engine/market-sale-paths.ts#settledLotPriceCents` | yes | yes | yes | shared price authority |
+| `#GRADE_DISCOUNTS` | yes | yes | yes | re-export |
+| `#CONTRACT_FALLBACK_FACTOR` | yes | yes | yes | re-export |
+| `engine/elevator.ts#buildSettlementTicket` | yes | yes | yes | grain only |
+| `engine/timing-curves.ts#contractSettlementMode` | yes | yes | yes | flowers keep `contract` |
+| `engine/labor-system.ts#dailyLaborCycle` | yes | yes | yes | Night crew pass |
+| `engine/labor.ts#settleWorkerPay` | yes | yes | yes | |
+| `engine/labor.ts#ownerLaborCostCents` | yes | yes | yes | 0 (owner unpriced) |
+| `engine/equipment-acquisition.ts#leaseMachineCostCents` | yes | yes | yes | |
+| `engine/infrastructure-assets.ts#advanceInfrastructureNight` | yes | yes | yes | cooler operating cost |
+| `engine/value-added-processing.ts#processValueAddedBatch` | yes | yes | yes | packaging cost |
+| `engine/lender.ts#lienSaleGuard` | yes | yes | yes | |
+| `core/errors.ts#SALE_REQUIRES_LIEN_RELEASE` | yes | member of `ERROR_CODES` | **no named export** | FBE-16 |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | yes | |
+| `engine/labor.ts#assertWithholdingReconciled` | yes | yes | yes | |
+| `engine/scoring.ts#computeNav` | yes | yes | yes | |
+| `#computeDetailedNav` | yes | yes | yes | |
+| `#scoreFarmRun` | yes | yes | yes | |
+| `#terminalNavAssessment` | yes | yes | yes | |
+| `#navAssetTotalCents` | yes | yes | yes | |
+| `#navLiabilityTotalCents` | yes | yes | yes | |
+| `engine/state/nav.ts#terminalNavCents` | yes | yes | yes | |
+| `engine/observe.ts#buildObservation` | yes | yes | yes | publishes `flowerEnterprise` |
+| `engine/tick.ts#runTick` | yes | yes | yes | |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | |
+| `engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS` | yes | yes | yes | 400,000 |
+| `engine/infrastructure-service.ts#FLOWER_COOLER_CAPITAL_CENTS` | yes | yes | yes | re-export |
+| `engine/infrastructure-assets.ts#COLD_STORE_FLOOD_DAMAGE_FACTOR` | yes | yes | yes | 0.5 |
+| `#COLD_STORE_FLOOD_PROTECTION_FACTOR` | yes | yes | yes | 0.5 |
+| `#flowerCoolerCapacityGate` | yes | yes | yes | |
+| `engine/flower-enterprise.ts#flowerEnterpriseObservation` | yes | yes | yes | |
+| `#flowerEnterpriseBudget` | yes | yes | yes | |
+| `#floristDemandCapBunches` | yes | yes | yes | |
+| `#settleFloristDemand` | yes | yes | yes | |
 
-## Confidence
+## Derived arithmetic (source-verified)
 
-- **High** on FBE-02 (no year filter in four posting readers), FBE-03 (build capital in `coolerCostCents`), FBE-04 (`costStack` literal), FBE-05 (generated schema omits handler keys — confirmed in artifact and static generator), FBE-06 (no lien call in `settleFloristDemand`), FBE-07 (`...lot` preserves `valueCents` on partial sale), FBE-08 (year-keyed draw and yield arithmetic), FBE-09 (no `provenanceGaps` caller).
-- **Medium** on FBE-01 (whether the annual cap is intended to bind every outlet; doc says daily and channel docs are ambiguous) and FBE-10 (exact NAV double-count delta would need a runtime NAV snapshot; not re-probed).
-- **Low** on FBE-11 (only fires when an advice signal adds a memo suffix) and on all economic viability claims (no authorized run; one seed cannot prove profitability).
+| Quantity | cut_flowers | sunflower_flowers |
+|---|---|---|
+| Gross revenue/ac | 12,000 bunch × 650c = 7,800,000c | 5,400 × 900c = 4,860,000c |
+| Seed cost/ac | 45,000 seeds × 8c = 360,000c | 18,000 × 12c = 216,000c |
+| Nitrogen cost/ac | 130 lb × 55c = 7,150c | 95 × 55c = 5,225c |
+| Annual florist demand cap | 120–480 bunches (seeded) | 120–480 bunches (seeded) |
 
-## Reproducibility note
+## Tool exposure (source-verified)
 
-To re-run this audit faithfully: read current source (not the prior report) first; use `grep`/direct reads for the symbols listed above; do not execute tests or a dispatcher probe; write only to this folder. The reported line numbers are from the working tree at `4c62961e3` with its uncommitted edits and may drift after source changes.
+- `get_flower_enterprise_budget` — order 136.5, domain `markets`, phase `*`,
+  no `available` predicate, non-placeholder; read schema exposes `crop_id` (camel
+  alias accepted) and `year_index`.
+- `settle_florist_demand` — order 136.6, domain `markets`, phase `M/A/E`, no
+  `available` predicate, non-placeholder; schema derived from
+  `SALE_HANDLER_ARG_KEYS` (`cropId`, `quantity`); caller headroom/capacity/price/
+  grade echoed as `ignoredArgs`.
+- `get_crop_guide` — order 7.5, domain `observe`, phase `*`, read; publishes
+  `advisoryEconomics` and `provenanceGaps`.
+- `sell_direct` — order 78, domain `markets`, phase `M/A/E`; floral channel
+  capacity is per-day, not annual (FBE-08).
+
+## Tests (committed-artifact, not re-run)
+
+- `tests/flower-demand.test.ts` — demand cap, headroom, `CAPACITY_EXCEEDED`,
+  once-keyed settlement, ignored caller headroom/price.
+- `tests/flower-cooler.test.ts` — cooler build/hold/capacity, settlement with a
+  cooler.
+- `tests/unit/engine/enh-flower-cost-stack.test.ts` — cost-stack provenance and
+  total reconciliation (covers labour/cooler/packing/cull only — no
+  seed/fertility/machinery test).
+- `tests/cut-hours.test.ts` — `flowerCutHoursForAcres` rates and shift factor.
+- `tests/unit/flowers.test.ts`, `tests/unit/engine/enh-flower-cut-settlement.test.ts`,
+  `enh-flower-night-notices.test.ts`, `flower-cut-labour-gate.test.ts`.
+
+## lat.md references resolved
+
+All non-test Markdown under `lat.md/` was read as required, including
+`flowers.md`, `enterprise-economics.md`, `finance.md`, `scoring.md`,
+`invariants.md`, `marketing-channels.md`, `events-markets.md`,
+`crop-operations.md`, `crops.md`, `machinery-labor.md`, `scheduler.md`,
+`state-model.md`, `state-seams.md`, `finance-night.md`, `lat.md`,
+`tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, plus root
+`README.md` and `CHANGELOG.md`. `lat.md/tests/**` and `lat.md/.cache/**` were
+excluded; `plans/` and `deferred/` were not consulted for current status.
+
+## Verification gaps
+
+- No runtime probe of the fixed-seed 365-day flower loop.
+- No runtime probe of the 11 forced failure paths.
+- No runtime probe of the two-season year-boundary reconciliation.
+- Economic result for any seed is not asserted.

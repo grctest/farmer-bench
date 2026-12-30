@@ -54,10 +54,12 @@ export function infrastructureAssetNavValueCents(
 export function manureFacilityNavValueCents(state: FarmState): number {
   return (state.extendedSystems?.manureStorage?.facilities ?? []).reduce(
     (total, facility) => {
-      const cost = manureFacilityRegistrationCostCents(
-        facility.kind,
-        facility.capacityKg,
-      );
+      // One cost-basis authority: the registering tool stamps the actual
+      // registration cost; legacy facilities fall back to the kind/capacity
+      // rate so a re-priced catalog never mints NAV on an existing store.
+      const cost =
+        facility.registrationCostCents ??
+        manureFacilityRegistrationCostCents(facility.kind, facility.capacityKg);
       const condition = Math.max(0, Math.min(100, facility.conditionPct));
       return total + Math.round((cost * condition) / 100);
     },

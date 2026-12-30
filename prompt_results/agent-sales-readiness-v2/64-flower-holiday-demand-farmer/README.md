@@ -1,49 +1,94 @@
-# 64 - The flower-holiday-demand farmer
+# The flower-holiday-demand farmer — agentic readiness audit
 
-Audit of the holiday-pulse lens for FarmBench: **seeded seasonal price pulses create holiday flower demand spikes, but daily capacity and perishability decide realized proceeds and unsold inventory.**
+Audit of `prompts/sales-prompts/64-flower-holiday-demand-farmer.md` against the
+current tree (2026-12-30). Every claim below is either `source-verified` (file /
+symbol / caller-chain) or `runtime-probed` (fixed-seed dispatcher/helper probe).
+No live model provider was called.
 
-Scenario folder: `prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/`
-Prompt: `prompts/sales-prompts/64-flower-holiday-demand-farmer.md`
-Opening state: canonical standard opening (`buildStartingState(loadCatalogBundle())`), fixed seeds `'1'` (primary) and `'2'` (direction check).
+## Overall verdict
 
-## Verdict
+**Partially functional, critical defects.** The end-to-end sale loop can move
+cash and buyer standing for held flower bunches, and caller-supplied prices are
+correctly rejected. But the two mechanics this lens exists to test fail at the
+points that matter:
 
-**Partial - the flower sale path works, but the holiday-demand mechanic does not exist as a demand mechanic and its upside cannot be realized.**
+- the seeded "holiday demand pulse" is a 4% seasonal Gaussian parked at run day
+  45 (14 April), 48 days before the first cut window opens (1 June), so no
+  flower sale can capture it;
+- the dedicated `flower_cull` buyer is unreachable because `cull` is classified
+  `UNSOUND_LOT` by the shared food-safety gate;
+- a partial `settle_florist_demand` sell leaves the leftover lot's `valueCents`
+  unscaled and stamps it `cull`, double-booking cash and NAV.
 
-- The seeded evening close is deterministic and mean-reverting, and the flower quote is stepped by the live market system (`stepMarketPrices` from `createMarketSystem`). **Works.**
-- The flower base price is catalog-backed (650c/bunch, `estimate/low`) with a live catalog provenance row. **Works.** Peak days and volatility are still code literals.
-- The "holiday pulse" is only the generic 4% pre-harvest / 10% harvest Gaussian applied to every crop. For `cut_flowers` both peak days (45 and 250) fall **outside** its June-September cut windows (days 93-204), and the seeded path at day 45 ranks 130th of 365 under seed 1. There is no holiday calendar, no holiday demand multiplier, and the `settle_florist_demand` cap has no day input at all. The prompt-64 counterfactual lane is a **corn** lot priced at a **corn** market seam. **Advisory-only.**
-- A price spike cannot be captured: settlement is capped at the lot's book value. With a 650c book, market closes of 300 / 650 / 1000 cents settle at 327 / 650 / 650. **High-severity design gap.**
-- `settle_florist_demand` debits bunch quantity but not `valueCents`; the leftover lot is stamped cull while keeping its full pre-sale value, so cash proceeds are added on top of an undiminished inventory asset. **Mint defect.**
-- A held flower bunch lot in the first four saleable lots makes `buildObservation` throw `NON_BUSHEL_LOT`. **High-severity runtime defect.**
+Stage outcomes:
 
-## Stage documents
+| # | Stage | Outcome | Evidence |
+|---|---|---|---|
+| 1 | Orientation | `works` (readout gaps) | `runtime-probed` + `source-verified` |
+| 2 | Seeded daily path | `works` | `runtime-probed` |
+| 3 | Holiday pulse | `dead/misaligned` | `runtime-probed` + `source-verified` |
+| 4 | Price profile state | `partial` (base price catalog-backed, peaks/volatility literals) | `runtime-probed` + `source-verified` |
+| 5 | Daily capacity | `works` for `sell_direct`; readout stale; demand cap is annual | `runtime-probed` |
+| 6 | Unsold perishability | `partial` (decays + NAV haircut, but value not written down and cull outlet dead) | `runtime-probed` |
+| 7 | Caller-price rejection | `works` | `runtime-probed` |
+| 8 | Settlement and evidence | `works` for short sequence; full-year tick not run | `runtime-probed` |
 
-| Stage | Document | Status |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | works (flower lot crashes the sales slice - F-01) |
-| 2 Seeded daily path | [stage-2-seeded-daily-path.md](stage-2-seeded-daily-path.md) | works |
-| 3 Holiday pulse | [stage-3-holiday-pulse.md](stage-3-holiday-pulse.md) | advisory-only (F-03) |
-| 4 Price profile state | [stage-4-price-profile-state.md](stage-4-price-profile-state.md) | works (F-09 provenance gap) |
-| 5 Daily capacity | [stage-5-daily-capacity.md](stage-5-daily-capacity.md) | works on `sell_direct`; not applied to the demand path (F-05) |
-| 6 Unsold perishability | [stage-6-unsold-perishability.md](stage-6-unsold-perishability.md) | mint defect (F-06) |
-| 7 Caller-price rejection | [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md) | works (F-10 minor) |
-| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | mint defect (F-02, F-04) |
+## Report index
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) - 13 findings ranked High / Medium-High / Medium / Low, each with a file/symbol pair and its live-caller chain or a fixed-seed probe result.
+- [stage-1-orientation.md](stage-1-orientation.md)
+- [stage-2-seeded-daily-path.md](stage-2-seeded-daily-path.md)
+- [stage-3-holiday-pulse.md](stage-3-holiday-pulse.md)
+- [stage-4-price-profile-state.md](stage-4-price-profile-state.md)
+- [stage-5-daily-capacity.md](stage-5-daily-capacity.md)
+- [stage-6-unsold-perishability.md](stage-6-unsold-perishability.md)
+- [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md)
+- [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md)
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings
+- [verification.md](verification.md) — anchor and caller-chain verification
 
-## Probe
+Reproduction scripts live in [repro/](repro/) and are not part of `probes/`.
+
+## Method and evidence classes
+
+- `runtime-probed`: executed with `--seed 1` (and `--seed 2` for the direction
+  check) through the real catalog, real `buildStartingState`, and the public
+  tool entries (`get_market_prices`, `get_market_channels`, `manage_storage`,
+  `sell_direct`, `settle_florist_demand`, `sell_spot`). Every command is quoted
+  in its stage document.
+- `source-verified`: exact file/symbol with every live caller traced in
+  `src/farmbench/`.
+- Seeds: `1` (primary), `2` (direction check). Commands are run from the
+  repository root with Bun 1.5.0.
+
+Canonical probe commands:
 
 ```sh
-# from /workspace/farmer-bench
-bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/probes/probe-64-flower-holiday.ts
+bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/repro/probe-64-flower-holiday-audit.ts
+bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/repro/probe-64-flower-holiday-details.ts
 ```
 
-- Script: `probes/probe-64-flower-holiday.ts`
-- Captured output: `probes/probe-64-flower-holiday.seed1.out`
-- Fixed seeds: `'1'` primary, `'2'` direction check, both literal in the probe (the CLI has no `--seed` flag for this path).
-- No test suite was run. The probe imports the engine directly and exercises only the helpers named in the audit prompt.
+## Two-run honest/forged diff (seed 1)
 
-## Evidence labels
+Both runs start from the same cooler-held 300-bunch `cut_flowers` lot, sell 100
+bunches through `sell_direct` / `florist_direct`, then settle 50 bunches
+through `settle_florist_demand`. The forged run adds `priceCents: 999999`,
+`price: 999999`, `grade: 'florist_a'`, `premiumCents: 999999` and
+`demandCapBunches: 999999`.
 
-**source-verified** (file/symbol with live-caller chain), **runtime-probed** (fixed-seed probe output above), **committed-artifact** (catalog JSON / committed constants), **historical** (previous audit prose, never credited on its own).
+| Metric (delta) | Honest | Forged |
+|---|---:|---:|
+| Cash | +97,400 | +97,400 |
+| Receivables | 0 | 0 |
+| NAV | −97,600 | −97,600 |
+| Buyer standing (`florist_direct`) | −2 | −2 |
+| Inventory | same | same |
+
+`identical: true` — forged price/grade/headroom aliases are reported in
+`ignoredArgs` and never reach the ledger.
+
+## Scope guardrails
+
+Farm life and succession are out of scope. Crop yield agronomy, general market
+reports and livestock are not audited except where they directly gate a flower
+sale. The flower-specific wiring gaps are recorded as findings against the
+nearest verified owner rather than invented symbols.

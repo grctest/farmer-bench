@@ -1,44 +1,70 @@
-# Verification - CRP-and-carbon double-dip farmer
+# Verification
 
-## What was verified
+Re-derived against the current `src/` and `lat.md/` tree plus a fixed-seed dispatcher probe (`seed 1`, year 0). Runtime probes did not modify source, tests, catalogs or config. Probe scripts were written to `/tmp` only.
 
-- `crpRentalNight`: once-per-year marker, calibrated payment day plus legacy alias, cap, breach branch (withhold, 25,000c once-keyed `payOrAccrue`, lease clawback, notice, unenrollment) and the exact breach predicate.
-- That annual harvest deletes `field.cropStand`, which makes the breach predicate blind to harvested cash crops.
-- `enroll_crp`/`unenroll_crp` preconditions, stacking checks and lease restriction; absence of any planting-time CRP block.
-- `verifyEcosystemCreditsFromState`: evidence binding to field and operations log, practice eligibility, stacking and CRP conflicts, once-per-field-year guards, and the record-rejecting failure paths.
-- `ecosystemPermanenceClawback` arithmetic, `ecosystemYearsHeld`, `ecosystemPendingClawbackCents`, and the `cancel_ecosystem_enrollment` posting (fines/cash/payable/standing).
-- `ecosystemNavCents`/`ecosystemCreditsNavCents` status and settlement gating.
-- `programStackingConflict` table and both live conflict call sites, plus `crpConservationConflict` at enroll/verify/settle.
-- Permanence disclosure points: enroll response and `get_ecosystem_markets`; absence from the observation ecosystem slice.
+## Evidence classes
 
-## What was not verified
+| Class | Use |
+|---|---|
+| `runtime-probed` | Fixed-seed dispatcher/session execution via `createSession` + `invokeTool` |
+| `engine-probed` | Direct call to an exported engine function on a fixed-seed state |
+| `source-verified` | Anchor read in source, not executed |
 
-- No tests, no check chain, no dispatcher probe, no live provider. All claims are `source-verified`.
-- The actual October payment day value was not resolved to a number (it comes from `CALIBRATED_PROGRAMS.crp.paymentMonth` via `calibrated-finance.ts#crpPaymentDay`), so the trace uses "the payment day".
-- The catalog's cover-mix crop id and the ecosystem program permanence years were not read from catalog data; the report describes them symbolically.
+## Source symbol anchors
 
-## Queries used
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/engine/finance/transfers-night.ts#crpRentalNight` | yes | yes | yes | present |
+| `src/farmbench/engine/finance/transfers-night.ts#crpCoverCashCropBreached` | yes | yes | file-private | present |
+| `src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCreditsFromState` | yes | yes | yes | present |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemPermanenceClawback` | yes | yes | yes | present |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemNavCents` | yes | yes | yes | present |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemCreditsNavCents` | yes | yes | yes | present |
+| `src/farmbench/engine/programs.ts#programStackingConflict` | yes | yes | yes | present |
+| `src/farmbench/engine/programs.ts#programApproved` | yes | yes | yes | present |
+| `src/farmbench/engine/programs.ts#crpConservationConflict` | yes | yes | yes | present |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | present |
+| `src/farmbench/engine/observe-views.ts#ecosystemProgramCatalogue` | yes | yes | yes | present |
+| `src/farmbench/engine/operations-log.ts#fileOperationsLog` | yes | yes | yes | present |
+| `src/farmbench/engine/verification.ts#evaluatePracticeEvidence` | yes | yes | yes | present |
 
-- `grep crpRentalNight|crpPaymentDay|crp_paid|CRP` in `transfers-night.ts`
-- `grep export function|export const` in `ecosystem-markets.ts`
-- `grep enroll_crp|enrollEcosystem|verifyEcosystemCreditsFromState|ecosystemPermanenceClawback`
-- `grep crpConservationConflict|CRP_COVER`
-- `grep cancelEcosystemEnrollmentRecord|ecosystemPendingClawbackCents|ecosystemYearsHeld|permanenceYears`
-- `grep cropStand: undefined|cropStand = undefined|delete .*cropStand` and `grep cropStand: \{` to locate harvest clearing
-- `grep crp:|CRP_BREACH|crpCover` over `src/farmbench/engine`
-- `grep programApproved\(`
-- Reads: `transfers-night.ts` (320-459), `ecosystem-markets.ts` (140-379, 600-799, 900-1029), `programs.ts` (20-129, 240-299, 570-639), `leases.ts` (2110-2304), `advanced-systems.ts` (2040-2579 partial), `crop-completion-harvest.ts` (415-454), `crop-completion.ts` (1615-1649), `observe-views.ts` (1790-1844).
-- Design docs: `lat.md/information-programs.md`, `lat.md/marketing-channels.md`, `lat.md/land-water.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, root `README.md`.
+## lat.md references
 
-## Evidence summary
+| Reference | Resolved |
+|---|---|
+| `lat.md/information-programs.md#Programs` | yes |
+| `lat.md/marketing-channels.md#Ecosystem markets` | yes |
+| `lat.md/land-water.md#Reconsidered land enterprises` | yes |
+| `lat.md/finance-night.md#Transfers and compliance` | yes |
+| `lat.md/scoring.md#NAV and outcomes` | yes |
 
-| Evidence class | Material claims |
-| --- | --- |
-| source-verified | all stage claims with file:line |
-| committed-artifact | none |
-| runtime-probed | 0 (not authorized) |
-| historical | none |
+## Probe transcript summary (seed `1`, year 0)
 
-## Fixed setup
+| Probe | Result |
+|---|---|
+| `buy_land crp_ready_strip_35` | `OK`, 6,426,000 c, `F-002` created |
+| `file_acreage_report corn 35` | `OK`, `acreage_report:0:corn:35:1` |
+| `enroll_crp crp_ready_strip_35` | `OK`, 936,250 c, payment day 275 |
+| `crpRentalNight` day 275, live `emergence` corn | withheld, cash −25,000 c, `CRP_BREACH`, unenrolled |
+| `advance_one_day` day 275 dispatcher (stand → `failed`) | rental **paid** 936,250 c, enrolled, inspection fine 25,000 c |
+| `crpRentalNight` day 275, no stand + `crp_planting` violation | rental **paid** 936,250 c, enrolled, no breach notice |
+| `enroll_ecosystem_market` (annual, no evidence) | `OK`, fee 14,000 c, `pendingEvidence` |
+| `verify_ecosystem_credits` empty evidence | `REJECTED` `["invalid_evidence"]`, credits 0 |
+| `verify_ecosystem_credits` after rejection | `REJECTED` `["record_not_active"]` |
+| `file_log_entry` for completed plant WO | `ALREADY_FILED` (auto log `filedByAgent:false`) |
+| `verifyEcosystemCreditsFromState` machine-filled log | `accepted:false` `["no_filed_practice","missing_practice_action"]` |
+| `verifyEcosystemCreditsFromState` filed log (injected) | `accepted:true`, 14 credits, NAV 25,200 c |
+| `settle_ecosystem_credits` | `OK`, payment 25,200 c, NAV 0 |
+| `cancel_ecosystem_enrollment` after settle | `OK`, clawback 50,400 c, cancelled, NAV 0, standing 50→45 |
+| `enroll_ecosystem_market_season` after CRP | `PROGRAM_CONFLICT` |
+| `enroll_crp` after `enroll_ecosystem_market` | `OK` (gap) |
+| `get_observation` | no `permanence` token anywhere |
+| `programApproved` | false on conflict/ineligible/exhausted |
+| `programStackingConflict` | crp vs eqip/arc/crp true |
 
-Seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+## Summary
+
+- Anchors checked: 13, missing: 0
+- lat.md references: 5, unresolved: 0
+- Runtime probes executed: CRP positive/gap, ecosystem evidence, permanence/NAV, conflict both directions, observation
+- Verdict: **partially verified** — see [README.md](README.md) and [findings-and-fixes.md](findings-and-fixes.md)

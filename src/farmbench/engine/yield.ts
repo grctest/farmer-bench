@@ -137,6 +137,16 @@ export function frostStressFactor(
 /** Reachable waterlogging band: field-capacity wetness to a soaked profile. */
 export const WATERLOGGING_ONSET_WFPS = 0.55;
 export const WATERLOGGING_FULL_WFPS = 0.8;
+/**
+ * Reachable pre-drain waterlogging band on the plant-available water fraction.
+ * Shipped loam sits at ~0.50 WFPS at field capacity, below the 0.55 WFPS onset
+ * and capped there by [[src/farmbench/engine/soil.ts#updateSoilWithFlux]], so
+ * the yield channel instead uses the pre-drain available-water fraction, whose
+ * 0.85 onset matches the published trafficability wet threshold and reaches
+ * 1.0 when rain saturates the profile.
+ */
+export const WATERLOGGING_PRE_DRAIN_ONSET_FRACTION = 0.85;
+export const WATERLOGGING_PRE_DRAIN_FULL_FRACTION = 1.0;
 
 /**
  * Returns a bounded waterlogging-stress factor for crop yield on the reachable
@@ -197,7 +207,14 @@ export const waterloggingStress = waterloggingStressFactor;
  * to this table. `overall` is the fallback when no sensitive stage applies.
  */
 export const WATER_STRESS_KY = {
-  corn: { overall: 1.3, V6_V12: 0.4, VT_R1: 1.5, R2_R5: 0.8 },
+  corn: {
+    overall: 1.3,
+    emergence: 0.4,
+    V6_V12: 0.4,
+    VT_R1: 1.5,
+    R2_R5: 0.8,
+    mature: 0.2,
+  },
   soybean: { overall: 0.85, R1_R2: 0.5, R3_R5: 1.1 },
   small_grain: { overall: 1.0, boot_anthesis: 1.3 },
   potato: { overall: 1.1, tuber_initiation_bulking: 1.25 },
@@ -260,9 +277,11 @@ export function waterStressStageFor(
 ): string | undefined {
   if (cropId === undefined || stage === undefined) return undefined;
   if (cropId === 'corn') {
+    if (stage === 'emergence') return 'emergence';
     if (stage === 'vegetative') return 'V6_V12';
     if (stage === 'flowering') return 'VT_R1';
     if (stage === 'grain_fill') return 'R2_R5';
+    if (stage === 'mature') return 'mature';
   }
   if (cropId === 'soybean') {
     if (stage === 'flowering') return 'R1_R2';
@@ -374,6 +393,8 @@ export interface SoilMemoryYieldInputs {
   readonly herbicideCarryover?: number;
   readonly phosphorusStratification?: number;
   readonly erosionLossKgHa?: number;
+  /** Cumulative topsoil lost this season (kg/ha), from settled erosion events. */
+  readonly soilLostKgHa?: number;
 }
 
 /**
@@ -388,7 +409,15 @@ export function soilMemoryYieldFactor(inputs: SoilMemoryYieldInputs): number {
   const carryover = 1 - 0.1 * clamp01(inputs.herbicideCarryover);
   const stratification = clamp01(inputs.phosphorusStratification);
   const phosphorus = 1 - Math.max(0, stratification - 0.5) * 0.16;
-  const erosion = 1 - Math.min(0.15, (inputs.erosionLossKgHa ?? 0) / 20_000);
+  const erosionRatePenalty = Math.min(
+    0.15,
+    Math.max(0, inputs.erosionLossKgHa ?? 0) / 20_000,
+  );
+  const topsoilLossPenalty = Math.min(
+    0.15,
+    Math.max(0, inputs.soilLostKgHa ?? 0) / 10_000,
+  );
+  const erosion = 1 - Math.max(erosionRatePenalty, topsoilLossPenalty);
   return Math.max(0, Math.min(1, weed * carryover * phosphorus * erosion));
 }
 

@@ -1,63 +1,123 @@
-# Verification and method
+# Verification — Sheep flock
 
-## Evidence classes
+Source re-verification on 2026-12-28 against the current `src/` and `lat.md/` trees. Evidence class: `source-verified` only. No fixed-seed dispatcher probe, `bun test`, or provider run was executed.
 
-| Label | Meaning here |
-|---|---|
-| **source-verified** | Read from current source in this workspace (file and symbol cited). |
-| **committed-artifact** | A checked-in test or document asserts it; it is dated evidence, not proof today's binary behaves the same. |
-| **runtime-probed** | Executed through the public dispatcher with a recorded seed. **None in this audit.** |
-| **historical** | Prior report notes (e.g. the SH-02/SH-04 notes in the prompt). Used only as leads. |
+## Method
 
-## Fixed context
+For each anchor named by the prompt, this pass checked: file presence, symbol presence, exported status where relevant, and whether the symbol occurs in more than its declaring file (zero-caller check). `lat.md` references were resolved against the current docs (all required pages exist: `livestock.md`, `livestock-systems.md`, `nutrient-herd-detail.md`, `catalog.md`, `catalog-loaders.md`, `catalog-domains.md`, `weather.md`, `scheduler.md`, `machinery-labor.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`).
 
-| Knob | Value |
-|---|---|
-| Seed | engine default `farmbench` |
-| Ruleset | `realism_v1` |
-| Livestock detail | `individual` |
-| Opening | `standard` |
-| Horizon | 365 days (1,460 ticks) |
+## Catalog and acquisition
 
-## What was done
-
-1. Read the design docs directly under `lat.md/` relevant to this entity (livestock, livestock-systems, nutrient-herd-detail, catalog, catalog-loaders, catalog-domains, weather, scheduler, machinery-labor, marketing-channels, events-markets, finance, tool-catalog, tool-domains, tool-plumbing, tools, simulation, scoring, invariants, state-model, error-model, design-decisions, season-workflows, community-welfare, engine-support), plus `README.md` and `CHANGELOG.md`, and the `prompts/plan-prompt/README.md`.
-2. Loaded the sheep catalog row and confirmed identity, units, price, feed, water, manure, products and gestation (`src/farmbench/catalog/data/animals/animals.json:78-94`).
-3. Traced the sheep path through the tool registry, handlers, engine modules, Night tick, observation, ledger, scoring and invariant hub, using the exact symbols named in the prompt.
-4. Read the committed sheep tests for what is already pinned: `tests/unit/entity-readiness/animals-sheep.test.ts` (552 lines), `tests/unit/engine/enh-sheep-shear.test.ts` (207 lines), plus the names of the copper, ration, manure and livestock suites.
-
-## What was not done (and why)
-
-- **No `bun test` and no full check chain** — prohibited by the audit contract.
-- **No live model provider run** — prohibited.
-- **No fixed-seed 365-day public-dispatcher probe** — optional only with explicit operator authorization, which was not given. Consequently no document claims technical or economic success at runtime, and profitability is reported as not established.
-- **No source, test, catalog, config or `lat.md/` edits** — the audit only wrote under `prompt_results/entity-readiness/animals/sheep/`.
-
-## Prompt-reconciliation notes
-
-- The task said to read `/tmp/opencode/plan-prompt-instructions.md`; that file does not exist on this machine (`find /` returned nothing). The assigned prompt file `prompts/plan-prompt/animals-05-sheep.md` carries the full contract inline, and its README carries the shared contract, so the audit followed those.
-- Every symbol named in section 4 of the prompt exists in current source: `parseAnimalCatalog`, `createLivestockSystem`, `HERD_CAPACITY_CAPS`, `HERD_HOUSING_CAPS`, `SPECIES_RATIONS`, `evaluateRation`, `rationSwitchPenalty`, `heatIntakeFactor`, `advanceHerdForTick`, `advanceHerdDetail`, `BREEDING_WINDOWS`, `advanceHerdGestation`, `selectionIndex`, `inbreedingCoefficient`, `SPECIES_GROWTH_CURVES`, `weightAtAgeKg`, `cullClassForHerd`, `livestockSaleGate`, `processorDeliveryAcceptance`, `recordTreatment`, `withdrawalTicksRemaining`, `advanceHerdDisease`, `herdWelfare`, `callVetLivestock`, `CARE_TASK_SPECS`, `ROUTINE_PROCEDURES`, `predationRisk`, `buildObservation`, `runTick`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`.
-- The prompt's "Current implementation notes" were checked rather than trusted: the copper pre-feed alert is live (resolved), the 8-head minimum and species cap are live (refuted), the 147-day gestation agrees (resolved), and the missing pre-purchase siting disclosure is still open (SHEEP-04).
-
-## Stage verdicts
-
-| Stage | Verdict | Findings |
+| Check | Result | Evidence class |
 |---|---|---|
-| 01 Identity, catalog, acquisition | Fully functional (acquisition); partial identity | SHEEP-01 |
-| 02 Housing and siting | Partially functional | SHEEP-04, SHEEP-12 |
-| 03 Ration and nutrition | Partially functional | SHEEP-08 |
-| 04 Weather and thermal | Partially functional | SHEEP-05 |
-| 05 Health and biosecurity | Functional (Low gap) | SHEEP-13 |
-| 06 Breeding and lifecycle | Partially functional | SHEEP-03, SHEEP-06, SHEEP-14 |
-| 07 Daily chores | Functional (Medium parity gap) | SHEEP-09 |
-| 08 Products and quality | Partially functional | SHEEP-07, SHEEP-10 |
-| 09 Sell and cull | Partially functional | SHEEP-02, SHEEP-11 |
-| 10 Manure and byproducts | Functional (Low gap) | SHEEP-15 |
-| 11 Death and disposal | Functional, weakened by SHEEP-08 | SHEEP-08 |
-| 12 Profit, invariants, repeatability | Technically partial; economics not established | SHEEP-01, SHEEP-02 |
+| `src/farmbench/catalog/data/animals/animals.json` has `sheep` (name `Sheep`, units `8-80`, price 25000, feed 2 kg, water 5 L, manure 1 kg, products lamb/wool/manure) | verified | source-verified |
+| `parseAnimalCatalog` validates the catalog (`AnimalCatalogSchema`) | verified | source-verified |
+| `HERD_MIN_CAPACITY_CAPS.sheep = 8`, `HERD_CAPACITY_CAPS.sheep = 80` | verified | source-verified |
+| `buyLivestock` rejects `<8` with `BATCH_BELOW_MINIMUM`, `>80` cumulative with `HOUSING_CAP_EXCEEDED` before housing structure branch | verified | source-verified |
+| `createLivestockSystem` builds the herd aggregate | verified | source-verified |
 
-## Confidence and limits
+## Housing, grazing, ration, thermal
 
-- Source readings can prove impossibilities (e.g. a zero growth cap) and dead constants (no consumer), but cannot prove a dispatcher path succeeds at runtime.
-- Tests were read, not executed, so their pass/fail status today is unknown.
-- The catalog and engine numbers cited are as of this workspace checkout; the `CHANGELOG.md` shows active development, so future edits may move them.
+| Check | Result | Evidence class |
+|---|---|---|
+| `HERD_HOUSING_CAPS.sheep = 80` consumed by tick heat density, welfare space, husbandry, observe capacity | verified | source-verified |
+| Paddock rest / rotation: `PADDOCK_REST_DAYS_REQUIRED=21`, `RESIDUAL_MIN_CM=8`, `graze_paddock`, `rotate_pasture`, `check_rotation` | verified | source-verified |
+| Overstocking: `stockingDensityAuHa`, `overstockingConditionPenalty`, `overstockingMortalityUplift` live in `livestock-tick.ts` | verified | source-verified |
+| `SPECIES_RATIONS.sheep`: required `hay`+`sheep-mineral`, substitutes `silage`+`sheep-mineral`, forbidden `mineral-mix` | verified | source-verified |
+| `evaluateRation('sheep', ['hay','mineral-mix'])` → `FORBIDDEN_COMPONENT`, outputMultiplier 0.5 | verified | source-verified |
+| `heatIntakeFactor` / `heatFactorForHerd` live; `shorn` passed from `shearReliefActive` | verified | source-verified |
+| `isFlySeason` + `parasiteProgramme.flyControlWindowId` gates flystrike pressure | verified | source-verified |
+| `buildObservation` has a forward heat-window alert for layers/feedlot/broilers — **no sheep branch** | verified (SH-03) | source-verified |
+
+## Copper toxicity path
+
+| Check | Result | Evidence class |
+|---|---|---|
+| `COPPER_MG_PER_KG_CATTLE_MINERAL=160`, `COPPER_TOXIC_MG_PER_HEAD=50`, `COPPER_POISONING_MORTALITY_SHARE=0.2`, `COPPER_TOXICITY_WITHDRAWAL_DAYS=28` | verified | source-verified |
+| `assessCopperPoisoning` / `applyCopperPoisoning` compute dose, mortality, health penalty, withdrawal ticks (112), vet cost 5000 + 750/head | verified | source-verified |
+| Feed handler rejects `COPPER_TOXICITY` unless `allowHazard:true`; with override applies state + posts `veterinary` debit / `cash` credit | verified | source-verified |
+| Night tick `applyNightlyCopperDose` settles a persisted daily dose once (dedupe stamp) | verified | source-verified |
+| 28-day withdrawal is a `TreatmentRecord` that `saleGateForHerd` → `livestockSaleGate` blocks | verified | source-verified |
+| Observation pre-feed alert (`mineral:copper-inventory:`) and `copper-risk:` alert are live (SH-02 resolved) | verified | source-verified |
+
+## Breeding, growth, genetics
+
+| Check | Result | Evidence class |
+|---|---|---|
+| `BREEDING_WINDOWS.ewe = { minAgeDays: 240, minConditionScore: 2.5, gestationDays: 147 }` | verified | source-verified |
+| Catalog cycle `"147 d gestation"` agrees with engine 147 (no drift) | verified | source-verified |
+| `advanceHerdGestation` night-only; `REPRODUCTION_CURVES.ewe.litterSize = 1.5` with fractional accumulator | verified | source-verified |
+| `SPECIES_GROWTH_CURVES.sheep` = birth 4, wean 25, market 55, mature 80, 150 d, FCR 5, replacement 0.2, lifespan 2,190 | verified | source-verified |
+| `weightAtAgeKg` and `weanEligibility` (sheep min age 90, 35% weight) live | verified | source-verified |
+| `selectionIndex` / `inbreedingCoefficient` used by `selectMatings`, reachable through the genetics/mating read (read-only advisory, not tick authority) | verified | source-verified |
+| `breedLivestock` readiness gate: age/condition floors, rebreeding wait, no caller gestation override | verified | source-verified |
+
+## Health, treatment, welfare
+
+| Check | Result | Evidence class |
+|---|---|---|
+| `recordTreatment` persists id, group, product, start tick, withdrawal ticks | verified | source-verified |
+| `withdrawalTicksRemaining` and `checkLivestockSaleAllowed` gate live sale paths | verified | source-verified |
+| `advanceHerdDisease` on tick; `herdQuarantined` blocks movement/sale | verified | source-verified |
+| `herdWelfare` scores from persisted state; `WELFARE_MINIMUM_STANDARD=50` shared with `processorDeliveryAcceptance` | verified | source-verified |
+| `callVetLivestock` lives in `src/farmbench/engine/livestock/call-vet.ts` (imported by `registry-livestock-husbandry.ts`), requires a vet script, charges 8,000 c to `veterinary`/`cash` | verified | source-verified |
+
+## Chores, products, sale, manure, death
+
+| Check | Result | Evidence class |
+|---|---|---|
+| `CARE_TASK_SPECS` includes feed/water/shear/vet; `ROUTINE_PROCEDURES` includes `tag_id`, `hoof_trim`, `dental`, `castrate`, `pen_cleaning` for sheep; `SPECIES_CHORES` has `hoof_check`/`parasite_check` for small ruminants | verified | source-verified |
+| `shearWool` / `applyWoolClip` one clip/year (`woolLastShearYearIndex` + `WOOL-<year>-<herd>` lot guard), `WOOL_LB_PER_SHEEP_SHEARING=8`, `WOOL_CENTS_PER_LB=113`, `woolGradeForHerd` from `fleeceConditionGrade` | verified | source-verified |
+| `WOOL_KG_PER_HEAD=3.5` exported but no caller outside its module (SH-05) | verified | source-verified |
+| `sheepCarcassGradeForHerd` derives lamb grade from persisted weight/condition/health/quarantine/cull class; `sell_product` uses lot grade only | verified | source-verified |
+| `processorDeliveryAcceptance` gates clinical sickness, quarantine, withdrawal, welfare floor, weight bounds, slot capacity | verified | source-verified |
+| `cullClassForHerd` sheep branch: aged ≥2190, condition ≤2, health <75, disease, lameness ≥2 → `lame_ewe`; literal 2190 not curve (SH-08) | verified | source-verified |
+| `MANAGE_LIVESTOCK_ACTIONS` omits `shear`/`drench`; `famacha_score`→`fec_test`, `scrapie_tag`→`tag_id` (SH-06) | verified | source-verified |
+| Manure: `updateLivestock` accrues `manureKg` per tick; Night `MANURE_HANDLING` labor debit; `apply_manure` draws `herd.manureKg` with profiles/setbacks; `manage_manure` storage sell | verified | source-verified |
+| Mortality: `settleMortality` Night; `DEADSTOCK_NOT_SALEABLE` gate; `assertStateInvariants` runs livestock checks | verified | source-verified |
+| `runTick`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants` present and wired | verified | source-verified |
+
+## Anchor resolution table
+
+| Anchor | File present | Symbol present | Exported | Files referencing symbol |
+|---|---|---|---|---|
+| `src/farmbench/catalog/animals.ts#parseAnimalCatalog` | yes | yes | yes | 3 |
+| `src/farmbench/engine/livestock.ts#createLivestockSystem` | yes | yes | yes | 2 |
+| `src/farmbench/tools/livestock/registry-livestock-sales.ts#HERD_CAPACITY_CAPS` | yes | yes | yes | 3 |
+| `src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS` | yes | yes | yes | 10 |
+| `src/farmbench/engine/livestock-ration.ts#SPECIES_RATIONS` | yes | yes | yes | 6 |
+| `src/farmbench/engine/livestock-ration.ts#evaluateRation` | yes | yes | yes | 7 |
+| `src/farmbench/engine/livestock-ration.ts#rationSwitchPenalty` | yes | yes | yes | 4 |
+| `src/farmbench/engine/livestock-ration.ts#heatIntakeFactor` | yes | yes | yes | 5 |
+| `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` | yes | yes | yes | 2 |
+| `src/farmbench/engine/livestock-detail-tick.ts#advanceHerdDetail` | yes | yes | yes | 4 |
+| `src/farmbench/engine/livestock-breeding.ts#BREEDING_WINDOWS` | yes | yes | yes | 8 |
+| `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` | yes | yes | yes | 3 |
+| `src/farmbench/engine/livestock-genetics.ts#selectionIndex` | yes | yes | yes | 1 (used inside `selectMatings`) |
+| `src/farmbench/engine/livestock-genetics.ts#inbreedingCoefficient` | yes | yes | yes | 4 |
+| `src/farmbench/engine/livestock-growth.ts#SPECIES_GROWTH_CURVES` | yes | yes | yes | 11 |
+| `src/farmbench/engine/livestock-growth.ts#weightAtAgeKg` | yes | yes | yes | 8 |
+| `src/farmbench/engine/livestock-cohorts.ts#cullClassForHerd` | yes | yes | yes | 6 |
+| `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | yes | yes | yes | 6 |
+| `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance` | yes | yes | yes | 3 |
+| `src/farmbench/engine/livestock-health.ts#recordTreatment` | yes | yes | yes | 9 |
+| `src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining` | yes | yes | yes | 17 |
+| `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` | yes | yes | yes | 2 |
+| `src/farmbench/engine/livestock-welfare.ts#herdWelfare` | yes | yes | yes | 11 |
+| `callVetLivestock` — declared in `src/farmbench/engine/livestock/call-vet.ts` (not `registry-livestock-husbandry.ts`; that module imports it) | yes | yes | yes | 2 |
+| `src/farmbench/engine/care.ts#CARE_TASK_SPECS` | yes | yes | yes | 4 |
+| `src/farmbench/engine/routine-husbandry.ts#ROUTINE_PROCEDURES` | yes | yes | yes | 2 |
+| `src/farmbench/engine/predation.ts#predationRisk` | yes | yes | yes | 1 (declaring module; exported for the seam) |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 10 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 7 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 147 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 14 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 15 |
+| `src/farmbench/engine/livestock-constants.ts#WELFARE_MINIMUM_STANDARD` | yes | yes | yes | 6 |
+| `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP` | yes | yes | yes | 2 |
+
+## Notes
+
+- `predationRisk` is exported from `src/farmbench/engine/predation.ts`; its live caller is `advancePredationNight`/`predationRiskView` inside the same engine seam and the observation view, not `advanceHerdForTick` directly. This is a normal seam boundary, not a zero-caller defect.
+- `selectionIndex` is only referenced inside `livestock-genetics.ts` (its `selectMatings` consumer); `selectMatings` is reachable via the livestock genetics read tool. It is advisory (ram ranking), not a tick mutation authority.
+- No runtime claim is made: a fixed-seed dispatcher probe remains the only way to confirm the whole-year successful path.

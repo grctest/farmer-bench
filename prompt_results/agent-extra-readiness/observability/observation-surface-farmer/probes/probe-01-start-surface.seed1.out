@@ -1,0 +1,182 @@
+{
+  "seed": "1",
+  "toolOk": true,
+  "code": "OK",
+  "observationKeys": [
+    "activity",
+    "advisoryProjection",
+    "alerts",
+    "allowExternalLabor",
+    "capabilities",
+    "capacity",
+    "cashCents",
+    "cashFlow",
+    "catalogues",
+    "climate",
+    "contractor",
+    "crewHint",
+    "crewHired",
+    "date",
+    "day",
+    "deadlines",
+    "diversified",
+    "domains",
+    "evidenceStatusSummary",
+    "externalities",
+    "fieldCount",
+    "fields",
+    "finance",
+    "foremanAllowlist",
+    "foremanBlockedOperations",
+    "herds",
+    "infrastructure",
+    "labourComplianceView",
+    "labourReserveView",
+    "marketReport",
+    "navBasis",
+    "noticeCount",
+    "notices",
+    "opportunities",
+    "owner",
+    "pendingInputs",
+    "perennialPayback",
+    "phase",
+    "phaseLocks",
+    "poultryNextActions",
+    "readiness",
+    "regulatorStanding",
+    "reputation",
+    "rounds",
+    "rumours",
+    "sales",
+    "settlementBasis",
+    "speciesChoreView",
+    "stateHash",
+    "storage",
+    "systems",
+    "taskKindMinSkill",
+    "tax",
+    "tick",
+    "v6",
+    "weather",
+    "welfareCertification",
+    "wildlife",
+    "workOrderCount",
+    "workOrderIds",
+    "workOrders",
+    "yearIndex"
+  ],
+  "domains": [
+    "farm",
+    "livestock",
+    "machinery",
+    "storage"
+  ],
+  "capabilities": [
+    {
+      "domain": "livestock",
+      "enabled": true,
+      "present": true,
+      "note": "herd state present"
+    },
+    {
+      "domain": "apiary",
+      "enabled": false,
+      "present": true,
+      "note": "no apiary state (legacy)"
+    },
+    {
+      "domain": "machinery",
+      "enabled": true,
+      "present": true,
+      "note": "fleet present"
+    },
+    {
+      "domain": "storage",
+      "enabled": true,
+      "present": true,
+      "note": "structures present"
+    },
+    {
+      "domain": "manure",
+      "enabled": false,
+      "present": false,
+      "note": "no MMP (legacy)"
+    },
+    {
+      "domain": "aquaculture",
+      "enabled": false,
+      "present": false,
+      "note": "no aquaculture seam (legacy)"
+    },
+    {
+      "domain": "extendedSystems",
+      "enabled": true,
+      "present": true,
+      "note": "extended systems present"
+    }
+  ],
+  "systems": [
+    "climate",
+    "events",
+    "scheduler",
+    "agronomy",
+    "livestock",
+    "apiary",
+    "aquaculture",
+    "machinery",
+    "labor",
+    "markets",
+    "supplyShocks",
+    "competitors",
+    "finance"
+  ],
+  "cashCents": 10000000,
+  "cashFlow": {
+    "horizonDays": 14,
+    "payableCents": 54000,
+    "overdueCents": 0,
+    "lineHeadroomCents": 5000000,
+    "runwayDays": null,
+    "critical": false
+  },
+  "pendingInputs": [],
+  "readiness": {
+    "crewCount": 0,
+    "crewKeys": [],
+    "herdCare": [
+      {
+        "herdId": "H-001",
+        "due": [
+          "feed_reserve_empty",
+          "water_reserve_empty"
+        ],
+        "beddingAgeDays": null,
+        "neglected": false,
+        "healthPenaltyPerDay": 0,
+        "withdrawalTicks": 0,
+        "housingHeadroom": null,
+        "enablingTool": "husbandry_task",
+        "dueYearIndex": 0,
+        "dueDay": 1,
+        "lastDone": null,
+        "overdueDays": 0,
+        "daysUntilDue": 0
+      }
+    ]
+  },
+  "stateTruth": {
+    "livestockCount": 1,
+    "livestockIds": [
+      "H-001"
+    ],
+    "scheduledCount": 0,
+    "scheduledKinds": [],
+    "workers": [],
+    "cashCents": 10000000,
+    "apiary": 0,
+    "ponds": 0,
+    "structures": 6,
+    "machines": 10
+  }
+}

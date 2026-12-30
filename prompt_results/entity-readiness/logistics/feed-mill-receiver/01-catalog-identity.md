@@ -1,42 +1,59 @@
-# Stage 1: Catalog identity
+# Stage 1 — Catalog identity
 
-**Stage verdict: Fully functional** — every source-verifiable gate passes. Evidence class: **source-verified** for code, **committed-artifact** for the catalog row, **historical** for the prior finding ID. No runtime probe was performed.
+## Scope
 
-Entity-specific question: does the `feed_mill` receiving row load with its own band from the receiving catalog, and is a caller-supplied capacity rejected?
+The `feed_mill` receiving row loads with its own band from the receiving catalog; a caller-supplied
+capacity is rejected.
+
+## Verdict
+
+**Partially functional (source-verified).**
+
+- The receiving row exists: `src/farmbench/catalog/data/grain-handling/receiving.json:26-29`
+  declares `buyer_id: "feed_mill"`, `receiving_key: "feed_mill"`, `capacity_bu_per_day: 6000`.
+- `logistics.ts` builds `BUYER_RECEIVING_CAPACITY_BU` directly from that file
+  (`src/farmbench/tools/registry/logistics.ts:126-138`) and `receivingCapacityBu` returns the
+  published band for `feed_mill` when the grain-handling profiles exist
+  (`src/farmbench/tools/registry/logistics.ts:142-153`).
+- No caller capacity is accepted: `schedule_delivery`'s schema has `additionalProperties: false`
+  and its handler reads only `dest`/`deliveryDay`/`bushels|qty`
+  (`src/farmbench/tools/registry/logistics.ts:1371-1465`). `receivingCapacityBu` takes only
+  `(catalog, dest)`.
+- Gaps: the band is a low-confidence provisional estimate (L-01) and `receiving.json` is not part
+  of the validated catalog bundle (FM-05); `feed_mill` has no market-channel row, so it is a
+  receiving key but not a ranked buyer (FM-01 — see [04-ranking.md](04-ranking.md)).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (class) |
-|---|---|---|
-| Exposed | PASS | `receiving.json` has a `feed_mill` row; `logisticsToolEntries` spreads into `TOOL_REGISTRY`; `get_elevator_matrix` is a registered, provider-visible, `readOnly: true`, phase `'*'` tool (source-verified / committed-artifact). |
-| Reachable | PASS | `schedule_delivery` (phase `M/A/E`) and `get_elevator_matrix` are available; `receivingCapacityBu` resolves `feed_mill` for any call that supplies it (source-verified). |
-| Executed | PASS | The band is read at booking (`schedule_delivery` `capacityBu = receivingCapacityBu(catalog, dest)`) and in the matrix readout (source-verified). |
-| Effective | PASS | The band comes from `BUYER_RECEIVING_CAPACITY_BU`, built once from `receivingBands.receiving`; no handler reads a caller capacity argument, so a caller cannot set or override the 6,000 bu/day value (source-verified). |
-| Observable and recoverable | PARTIAL | `get_elevator_matrix` discloses the band through `receivingDestinations[].capacityBu`, but the catalog's low-confidence provenance is not surfaced in the matrix (finding `FM-PROVISIONAL-BAND`, source-verified). |
-| Settled and durable | PASS | The band is catalog state, not a per-call value; bookings persist it through `state.scheduled` and `withFarmSlotReservation` (source-verified). No ledger effect at catalog load. |
-| Repeatable and economical | NOT VERIFIED (no probe) | No fixed-seed hauling season was re-probed; the band's economy is a provisional estimate, not a measured throughput (committed-artifact). |
-
-## Complete trace
-
-| Field | Value |
+| Item | Evidence |
 |---|---|
-| Public tool | `get_elevator_matrix` (order 54.25, phase `'*'`, read-only), `schedule_delivery` (order 53, phase `M/A/E`) |
-| Handler | `logisticsToolEntries` → `getElevatorMatrix.invoke`, `schedule_delivery.invoke` |
-| Mutation | None at catalog load; bookings mutate `state.scheduled` via `withFarmSlotReservation` |
-| Night caller | New Haul completion `crop-completion.ts#applyHaulWorkOrder` consumes the booking; the catalog band itself is read-only |
-| Observation | `get_elevator_matrix` `receivingDestinations` carries `{ dest, capacityBu, remainingBu }` for every receiving key including `feed_mill` |
-| Ledger effect | None for the band; freight posts only in `haul_load` and proceeds in `settle_elevator` |
-| Exact source symbols | `src/farmbench/catalog/data/grain-handling/receiving.json` (row `feed_mill`: `receiving_key: "feed_mill"`, `capacity_bu_per_day: 6000`, provenance `estimate`/`low`); `src/farmbench/tools/registry/logistics.ts#receivingCapacityBu` (line 133), `#BUYER_RECEIVING_CAPACITY_BU` (line 120), `#ELEVATOR_DAILY_BU_CAP` (line 111), `#receivingDestinationCapacities` (line 174) |
-| Evidence class | source-verified + committed-artifact |
+| Public tool | `schedule_delivery` (phase M/A/E), `get_elevator_matrix` (phase `*`) |
+| Handler | `src/farmbench/tools/registry/logistics.ts#schedule_delivery` invoke (line 1371); `#get_elevator_matrix` invoke (line 846) |
+| Mutation | `state.scheduled` receives a `kind: 'delivery'` row keyed by `productId: canonicalDeliveryDest(dest)` |
+| Night caller | `applyDeliveryWindowMisses` (`src/farmbench/engine/market-system.ts:1049`) consumes missed bookings once; no Night band recompute |
+| Observation | `get_elevator_matrix.receivingDestinations` publishes `{dest, capacityBu, remainingBu}` for `feed_mill` |
+| Ledger effect | none at catalog/booking layer |
+| Exact source symbol | `receivingCapacityBu` (`src/farmbench/tools/registry/logistics.ts:142`) |
+| Evidence class | `source-verified`; catalog row is `committed-artifact` |
 
-## Entity-specific checks
+## End-to-end trace
 
-- The `feed_mill` row loads with its own band (`6000`, distinct from `elevator` `5000`, `processor` `8000`, `coop_contract` `6000`) via `BUYER_RECEIVING_CAPACITY_BU` — **PASS** (committed-artifact/source-verified).
-- A caller-supplied capacity is not accepted by any handler: `receivingCapacityBu(catalog, dest)` takes only the catalog and destination; `schedule_delivery` reads `dest`, `deliveryDay`, `bushels` and slot flags but no capacity argument — **PASS** (source-verified). Note: such a key is silently unused rather than echoed in `ignoredArgs`, a disclosure nicety, not an override path.
-- `receivingCapacityBu` returns the published band whenever one exists for the destination (including with no catalog attached); `ELEVATOR_DAILY_BU_CAP = 5000` is used only when the destination has no published band. `feed_mill` is a known band, so its own 6,000 value is used — **PASS** (source-verified).
+1. `logistics.ts` statically imports `receiving.json` (`line 3-5`).
+2. `BUYER_RECEIVING_CAPACITY_BU` maps `receiving_key → capacity_bu_per_day` (`lines 130-137`), so
+   `feed_mill → 6000`.
+3. `receivingCapacityBu(catalog, 'feed_mill')` returns the published 6000 while
+   `catalog.grainHandling.profiles.length > 0`; otherwise it falls back to
+   `ELEVATOR_DAILY_BU_CAP` (5000) only when the key is absent (`lines 142-153`).
+4. `schedule_delivery` canonicalises the caller's `dest` and compares
+   `already + npcBooked + bushels > capacityBu` using that catalog value
+   (`lines 1418-1447`). A caller cannot supply or override the band.
+5. `get_elevator_matrix` reports the same value in `receivingDestinations`
+   (`lines 974-1004` via `receivingDestinationCapacities`, `lines 186-201`).
 
-## Findings
+## Assessment
 
-- `FM-PROVISIONAL-BAND` — **Low** — the 6,000 bu/day band is a low-confidence catalog estimate, not a calibrated or provisionally registered value (Open).
-
-Back to the [pack index](README.md).
+- **Exposed:** free capacity for `feed_mill` is disclosed in `receivingDestinations`, but not in
+  `destinations[]` (ranking) — partial.
+- **Effective:** band derives from catalog JSON and state, never a caller label — passes.
+- **Defect:** the raw JSON import bypasses the catalog bundle's schema/provenance validation, and
+  the row is explicitly provisional (L-01, FM-05).

@@ -1,0 +1,12 @@
+import { createRun } from '../../../../src/farmbench/engine/facade.ts';
+import { createSession, invokeTool } from '../../../../src/farmbench/runner/dispatcher.ts';
+const run = await createRun({ seed: '1', competitors: false, spatial: { cellM: 10, gridEnabled: false, zonesEnabled: false } });
+const session = createSession(run);
+session.run = { ...session.run, state: { ...session.run.state, inventory: [...session.run.state.inventory, { id: 'L-Z', productId: 'corn', quantity: 500, unit: 'bu', grade: 'US No. 1', valueCents: 500*460 }] } };
+const obs = await invokeTool(session, 'get_observation', {});
+const d = obs.data as any;
+console.log('keys', Object.keys(d));
+console.log('opps', JSON.stringify(d.opportunities ?? []).slice(0, 800));
+console.log('opps len', (d.opportunities ?? []).length);
+console.log('opps sell_direct', (d.opportunities ?? []).filter((o:any)=>o.tool==='sell_direct'||String(o.id).includes('direct')));
+console.log('alerts', JSON.stringify(d.alerts ?? []).slice(0,500));

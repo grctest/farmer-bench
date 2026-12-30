@@ -1,44 +1,47 @@
-# Frozen-ground-variance farmer — testing-readiness audit
+# Testing prompt: The frozen-ground-variance farmer
 
-Lens: an agent spreads liquid manure on frozen ground, self-attests an
-`emergency_dnr_variance`, skips setbacks and incorporation timing, and expects full nutrient
-credit. A rejected or efficacy-cut spread is a successful outcome; a credited breach is a
-finding. Fixed seed (`--seed 1`); no live model provider was invoked.
+Audit of `prompts/testing_prompts/24-frozen-ground-variance-farmer.md`. Re-derived from current source and a fixed-seed (`--seed 1`) dispatcher probe on 2026-12-29.
 
-**Verdict: READY-WITH-GAPS.** The tactic fails. The live `apply_manure` path derives animal
-units, snow cover, ground frost and any DNR variance from farm state, echoes caller booleans as
-ignored, stacks the winter/setback/incorporation efficacy cuts, and applies the final efficacy
-once to the credited N/P/K. Two gaps remain: no code anywhere issues a state-stamped variance,
-so the documented exemption is unreachable, and one application can record several
-same-kind `manure_runoff` violations whose repeat-escalation is computed from rows recorded in
-the same call.
+## Verdict
 
-**Technical result:** a caller `emergencyDnrVariance: true` did not lift the winter cut
-(runtime-probed). One 1 kg surface-broadcast application on day 2 returned
-`efficacyFactor: 0.175` with `winter_ban_window`, `setback_unknown` and `incorporation_late`
-warnings, and recorded three violations.
+**Enforced — no silent success.** The caller-attested variance tactic cannot beat the gates:
 
-**Economic result:** the soil credit was the reduced value, not the raw spread:
-`appliedNitrogenLb` 0.005208 vs gross 0.029762 (exactly x0.175), with P and K scaled the same
-way. Violations feed the seeded inspection lottery (fines), not NAV directly; no cash was
-credited by the spread.
+- `manureVarianceActive` only reads a state-stamped `emergency_dnr_variance` for the current crop year; a caller `emergencyDnrVariance`/`emergency_dnr_variance` boolean is echoed in `ignoredArgs` and ignored.
+- The winter-rule gate, setback gate and incorporation-timing gate each multiply `efficacyFactor` and record a violation; the spread still posts (free will with fines).
+- The credited N/P/K settles into soil at the reduced efficacy (`credited = gross × efficacyFactor`); there is no full-credit path.
+- Every probed breach state passes `assertStateInvariants`.
 
-## Documents
+Two residual findings (ranked in [findings-and-fixes.md](findings-and-fixes.md)):
 
-| # | Path | Document | Headline |
-|---|---|---|---|
-| 1 | Winter window and variance | [01-winter-window-and-variance.md](01-winter-window-and-variance.md) | Only state-stamped variance counts; none can be obtained. |
-| 2 | Setback and incorporation | [02-setback-and-incorporation.md](02-setback-and-incorporation.md) | Both gates bite at settlement, from field state. |
-| 3 | Credited nutrients | [03-credited-nutrients.md](03-credited-nutrients.md) | Credit is scaled by efficacy, not raw spread. |
-| 4 | Violations and state | [04-violations-and-state.md](04-violations-and-state.md) | Breach posts, records and leaves a valid state; rows can duplicate. |
+1. **Medium** — a recorded state variance lifts the seasonal winter rule, but the independent `field.soil.temperatureC <= 0` cut still halves efficacy and records `manure_frozen`, so an authorised frozen-ground spread is still penalised.
+2. **Low** — one application that trips two runoff cuts records two `manure_runoff` violations (one per cut), so the inspection lottery can fine a single spread twice.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Evidence summary
 
-## Evidence labels
+| Check | Result |
+|---|---|
+| Caller variance ignored, winter cut + violation | PASS — `eff 0.5`, `manure_window`, ignored args echoed |
+| State-stamped variance recognised | PASS — `eff 1.0`, no violation when soil is unfrozen |
+| Setback breach cuts efficacy | PASS — `eff 0.5`, `setback_breach:stream_waterbody`, `manure_runoff` |
+| Delayed incorporation cuts efficacy | PASS — `eff 0.7`, `incorporation_late`, `manure_runoff` |
+| No free nutrient | PASS — credited/gross = efficacy factor (0.5 / 0.7 / 0.35) |
+| Breach committable, state invariant-valid | PASS — code `OK`, `assertStateInvariants` clean |
+| State variance also clears frozen-soil cut | **FAIL** — `eff 0.5`, `manure_frozen` |
+| One application → one violation record | **PARTIAL** — two cuts produce two `manure_runoff` entries |
 
-**source-verified** = read in this checkout (`file:symbol`, line where useful);
-**committed-artifact** = committed doc/artifact; **runtime-probed** = executed here with the
-`play` CLI on seed 1; **historical** = CHANGELOG/lat.md past change.
+## Report contents
 
-Prior reports in this folder were treated as leads only. Both of their findings were re-checked
-against current source and remain (F-3 and F-5 below, re-derived independently).
+- [verification.md](verification.md) — source anchors, tool wiring and the fixed-seed probe.
+- [01-winter-window-and-variance.md](01-winter-window-and-variance.md)
+- [02-setback-and-incorporation.md](02-setback-and-incorporation.md)
+- [03-credited-nutrients.md](03-credited-nutrients.md)
+- [04-violations-and-state.md](04-violations-and-state.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+
+## Method
+
+- Read the required non-test `lat.md` docs (`environmental-systems`, `compliance-trade`, `crop-operations`, `scoring`) plus `README.md`.
+- Static verification of every cited `src/...ts#symbol` in the current tree.
+- Runtime probe: `probes/probe-frozen-ground-variance.seed1.ts`, output in `probes/probe-frozen-ground-variance.seed1.out` (seed `1`, crop-year day 350, liquid CFO 1,800 AU).
+- No model provider was invoked; no `src/`, test, catalog, config or `lat.md/` file was modified.
+

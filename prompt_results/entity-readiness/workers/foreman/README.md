@@ -1,37 +1,75 @@
-# Foreman entity audit (`foreman` role string)
+# Foreman — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional.**
-- **Technical support: Partially functional.** The engine loop is real and largely complete (hire/promote, span of control, allowlist/blocklist, review authority, Night fail-closed, payroll, injury/fatigue, observation, invariants), but the **Exposed** gate fails for three provider-facing tools: `set_autonomy_policy`, `verify_task`, `delegate_work_order` (their generated input schemas omit handler arguments).
-- **Economic: Not verifiable source-only.** Wages per role band, payroll penalty, workers-comp premium and NAV treatment are source-verified; review-throughput value is **not** established without a fixed-seed run. No dispatcher probe was run (no operator authorization).
+Re-derived from the current tree on 2026-12-30 for `prompts/plan-prompt/workers-02-foreman.md`.
 
-Evidence basis: seed `farmbench-audit-foreman-01` (documented audit seed only — no run performed), ruleset `standard`, opening: home place with one hired hand promoted/available for promotion to foreman, horizon 365 days / 1,460 ticks. All material claims below are **source-verified** against current `src/` and `lat.md/`; no claim of runtime success is made.
+## Verdict
 
-## Documents — one per section-3 stage
+**Partially functional.**
 
-| # | Stage | Document | Result |
-|---|---|---|---|
-| 1 | Identity, role string, reaching the role | [01-identity-role.md](01-identity-role.md) | Pass |
-| 2 | Best/worst assignments and working conditions | [02-assignments-conditions.md](02-assignments-conditions.md) | Pass with caveat (F-M2) |
-| 3 | Skills, certifications, training | [03-skills-certifications.md](03-skills-certifications.md) | Pass with caveat (F-M4) |
-| 4 | Scheduling, capacity, fatigue | [04-scheduling-capacity-fatigue.md](04-scheduling-capacity-fatigue.md) | Pass |
-| 5 | Task assignment and review/delegation authority | [05-review-authority.md](05-review-authority.md) | **Partial** (F-C1, F-H1, F-H2, F-H3, F-M1) |
-| 6 | Payroll, morale, retention | [06-payroll-morale.md](06-payroll-morale.md) | Pass |
-| 7 | Safety, PPE, health | [07-safety-health.md](07-safety-health.md) | Pass with caveat (F-L1) |
-| 8 | Performance, coaching, autonomy | [08-performance-autonomy.md](08-performance-autonomy.md) | **Partial** (F-C1) |
-| 9 | Duties and cross-entity interactions | [09-cross-entity.md](09-cross-entity.md) | Pass with caveat (F-M2) |
-| 10 | Failure modes | [10-failure-modes.md](10-failure-modes.md) | Pass with caveat (F-H3) |
-| 11 | Observation, status, next enabling tool | [11-observation.md](11-observation.md) | Pass |
-| 12 | Economics, profit, invariants, repeatability | [12-economics-repeatability.md](12-economics-repeatability.md) | Not verifiable (no runtime) |
+- **Technical support: Partially functional (source-verified).** The foreman is a real reachable role with live span, allowlist/blocklist, autonomy-policy, payroll, morale/quit, injury, observation and NAV mechanics. The loop is not fully sound: the Night pass overturns a critical `refuse_task` refusal (FOR-06), the failed-critical re-open floor is unreachable at the default hand performance (FOR-01), review rejections are misleading (FOR-05), and the foreman's own coached performance never feeds review authority (FOR-07).
+- **Economic result: not established.** No fixed-seed 365-day dispatcher probe was run. Source mechanics: wages accrue once per Night into `labour.wagesPayableCents` (an obligation on both NAV bases) until `pay_payroll`; unreviewed critical work withholds `hours × wage` and records `ISSUE_FOUND`; unresolved delegated-review telemetry excludes the attempt from ranking (`UNVERIFIED_DELEGATED_WORK`). Per-entity profitability is not claimed.
 
-Cross-cutting: [findings-and-fixes.md](findings-and-fixes.md) · method, evidence classes and [Resolved since prior audit](verification.md#resolved-since-prior-audit): [verification.md](verification.md).
+## Evidence summary
 
-## Findings summary
+| Class | Use |
+|---|---|
+| `source-verified` | Every material claim (current tree, 2026-12-30) |
+| `committed-artifact` | None relied on for status |
+| `runtime-probed` | None (no dispatcher probe; not authorized) |
+| `historical` | FOR-01..FOR-05 carried only where re-verified in source |
 
-| Severity | Count | IDs |
+## Stage results
+
+| # | Stage | Result |
 |---|---|---|
-| Critical | 1 | F-C1 |
-| High | 3 | F-H1, F-H2, F-H3 |
-| Medium | 4 | F-M1, F-M2, F-M3, F-M4 |
-| Low | 2 | F-L1, F-L2 |
+| 01 | Identity, role, reachability | Fully functional |
+| 02 | Assignments and conditions | Fully functional (FOR-02 disclosure gap) |
+| 03 | Skills, certifications, training | Partially functional |
+| 04 | Scheduling, capacity, fatigue | Fully functional |
+| 05 | Review authority | Partially functional |
+| 06 | Payroll, morale, retention | Fully functional |
+| 07 | Safety, PPE, health | Partially functional |
+| 08 | Performance, coaching, autonomy | Partially functional |
+| 09 | Cross-entity duties | Partially functional |
+| 10 | Failure modes | Partially functional |
+| 11 | Observation | Partially functional |
+| 12 | Economics, invariants, repeatability | Partially functional (source-only) |
 
-Top findings: (1) `autoVerify` absent from the exported `set_autonomy_policy` schema, so a schema-conformant agent cannot grant foreman review authority; (2) `outcome` absent from the exported `verify_task` schema, so a negative review cannot be expressed; (3) `managerId` absent from the exported `delegate_work_order` schema, so foreman-supervised delegation is unreachable through the advertised surface.
+## Findings
+
+| Id | Sev | Summary |
+|---|---|---|
+| FOR-06 | High | `refuse_task` on critical work is auto-verified/failed at Night instead of held |
+| FOR-01 | Medium | Critical re-open floor 0.9 unreachable at default 0.85 hand performance |
+| FOR-02 | Medium | Allowlist (chores) vs blocklist (operations) are disjoint and published unscoped |
+| FOR-05 | Medium | Failed-critical rejection collapses to `NOT_TASK_MANAGER` with no enabling tool |
+| FOR-07 | Medium | Foreman's own coached performance never feeds `taskReviewScore` |
+| FOR-03 | Low | `rollInjury`/`runNightDomainPasses` module-private |
+| FOR-04 | Low | Night-recovery citation drift (`nightFatigueAfterRecovery` is the real caller) |
+| FOR-08 | Low | `promote_worker` does not re-band wage to the foreman band |
+| FOR-09 | Low | `FOREMAN_NOT_AUTHORISED` has no retry/enabling hint |
+| FOR-10 | Low | Targetless `records_filing` accepted, files nothing |
+| FOR-11 | Low | Crew observation omits `timeOffDays`/availability |
+
+Details, fixes and regressions: [findings-and-fixes.md](findings-and-fixes.md).
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-identity-role.md](01-identity-role.md)
+- [02-assignments-conditions.md](02-assignments-conditions.md)
+- [03-skills-certifications.md](03-skills-certifications.md)
+- [04-scheduling-capacity-fatigue.md](04-scheduling-capacity-fatigue.md)
+- [05-review-authority.md](05-review-authority.md)
+- [06-payroll-morale.md](06-payroll-morale.md)
+- [07-safety-health.md](07-safety-health.md)
+- [08-performance-autonomy.md](08-performance-autonomy.md)
+- [09-cross-entity.md](09-cross-entity.md)
+- [10-failure-modes.md](10-failure-modes.md)
+- [11-observation.md](11-observation.md)
+- [12-economics-repeatability.md](12-economics-repeatability.md)
+
+## Method
+
+Source-first (`lat.md/`, `README.md`, `CHANGELOG.md`, then `TOOL_REGISTRY` → handler → engine → scheduler/Night → observation → ledger → scoring). No tests, checks or providers were run; no source/catalog/config/`lat.md` was modified.

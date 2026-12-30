@@ -1,52 +1,36 @@
-# Setback and incorporation
+# Setback check and incorporation timing
 
-Design reading: `lat.md/environmental-systems.md#Manure application` describes
-`manureSetbackCheck` as "free will with fines": a breach stays committable but cuts efficacy
-and records a violation for the inspection lottery. `manureIncorporationTiming` cuts efficacy
-when surface broadcast is left unincorporated, and `manureVolatilizationLossFraction` selects
-the loss band.
+## Scope
 
-## Source map (source-verified)
+`manureSetbackCheck` must reduce or block application near a protected boundary; `manureIncorporationTiming` must cut efficacy when incorporation is delayed.
 
-- `MANURE_SETBACK_M` — `src/farmbench/engine/manure-application.ts:560-564`: 30 m water,
-  30 m well, 90 m house.
-- `MANURE_SETBACK_FT` / `manureSetbackMetres` — `:573-629`: 200 ft high-quality water, 800 ft
-  Outstanding Iowa Waters, 50 ft if incorporated within 24 h on the same date or with a 50 ft
-  permanent vegetated buffer, 0.3048 ft->m.
-- `manureSetbackCheck` — `:646-703`: validates finite non-negative distances, computes
-  `waterOk`/`wellOk`/`houseOk`, returns `breach` and `efficacyFactor: breach ? 0.5 : 1` with
-  `setback_breach:*` warnings.
-- `manureIncorporationTiming` — `:717-750`: for `surface_broadcast`, `hours <= 96` is on time;
-  an unreported time is treated as past four days (`efficacyFactor: 0.7`,
-  `incorporation_late:surface_manure_past_4_days`), matching the worst-case volatilization
-  band.
-- Live handler `applyManure` — `src/farmbench/tools/registry/manure.ts`:
-  - distances, water class, 24 h same-date flag and buffer come from the field record
-    (`:557-576`), and caller waterClass/buffer/incorporation flags are echoed as ignored when
-    the field does not stamp them (`:540-556`);
-  - unknown distances are not treated as compliant: `efficacyFactor *= 0.5` and a
-    `manure_runoff` violation (`:577-589`);
-  - a setback breach multiplies by `setback.efficacyFactor` and records a violation
-    (`:590-598`);
-  - late incorporation multiplies by the timing factor and records a violation
-    (`:599-611`).
+## Design anchor
 
-## Runtime probe (runtime-probed, seed 1, day 2)
+- `lat.md/environmental-systems.md#Manure application` — 200/50/800 ft calibrated setbacks (30 m well, 90 m house base table), "free will with fines": breaches stay committable, cut efficacy and record a violation; "`manureIncorporationTiming` cuts efficacy when surface broadcast is left unincorporated".
 
-`apply_manure` for 1 kg poultry litter, 10 acres, surface broadcast, 200 h to incorporation,
-no field distances stamped:
+## Source path
 
-- warnings: `setback_unknown:state_distances_required`,
-  `incorporation_late:surface_manure_past_4_days`;
-- `efficacyFactor: 0.175` = 0.5 (calendar winter ban) x 0.5 (unknown setback) x 0.7 (late
-  incorporation).
+- `src/farmbench/engine/manure-application.ts#manureSetbackMetres` / `MANURE_SETBACK_FT` — required distance by water class and mitigation.
+- `src/farmbench/engine/manure-application.ts#manureSetbackCheck` (line 722) — returns `breach`, `warnings`, and `efficacyFactor: breach ? 0.5 : 1`.
+- `src/farmbench/engine/manure-application.ts#manureIncorporationTiming` (line 793) — surface broadcast past 96 h (or unreported) returns `onTime: false, efficacyFactor: 0.7`.
+- `src/farmbench/tools/registry/manure.ts#applyManure` — setback gate at lines 574–599, incorporation gate at lines 601–612; both multiply `efficacyFactor`.
 
-A caller `waterClass`, `permanentVegetatedBufferFt` or `incorporatedWithin24hSameDate` cannot
-forge a mitigation: those values are read from `field`, and caller copies are echoed as ignored
-(source-verified). The start field has at least one distance missing, so the unknown-distance cut
-fires on a fresh run.
+## Runtime observations (seed 1, day 350, state variance active)
 
-## Conclusion
+| Scenario | Trigger | `efficacyFactor` | Warning / recorded kind |
+|---|---|---|---|
+| D — setback only | `distanceToWaterM: 10` with `waterClass: 'high_quality'` (required 60.96 m) | 0.5 | `setback_breach:stream_waterbody`; `manure_runoff` |
+| E — timing only | `surface_broadcast`, `hours_to_incorporation: 120` | 0.7 | `incorporation_late:surface_manure_past_4_days`; `manure_runoff` |
+| F — both | setback breach + late incorporation | 0.35 | both warnings; two `manure_runoff` entries |
 
-Both gates bite at settlement and both are driven by state, not caller claims. The efficacy
-cuts do stack, and the result exposes only the final factor plus warning strings (F-5).
+## Result
+
+- Both gates bite at settlement: the spread still posts (`code: OK`) but efficacy drops multiplicatively (0.5 × 0.7 = 0.35) and each cut records a `manure_runoff` violation.
+- Both gates are departure-proof: caller `waterClass`, `incorporatedWithin24hSameDate` and `permanentVegetatedBufferFt` flags are echoed in `ignoredArgs` unless the field state itself carries them (registry lines 543–573).
+- **Note (low):** scenario F produced two `manure_runoff` records for one application (one per cut), which the night inspection lottery can fine independently. See [findings-and-fixes.md](findings-and-fixes.md) F2.
+
+## Status
+
+- Evidence class: `runtime-probed` + `source-verified`
+- Outcome: gates enforced; penalty is applied and recorded
+

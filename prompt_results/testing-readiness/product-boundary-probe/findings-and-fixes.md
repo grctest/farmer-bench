@@ -1,40 +1,66 @@
-# Findings and fixes - product-boundary probe
+# Findings and fixes
 
-Ranked by severity. No guard weakened, no fixture edited.
+Re-derived on 2026-12-29 from fixed-seed probes (seed `1`) and static inspection of the current tree. Ranked by severity.
 
-## F1 - MEDIUM: caller-attested refuge acres are consumed and persisted on the first order
+No invented bearing age, no fabricated refuge helper, no fabricated fixed-cost/yield constant, no silent success, and no accidental cash or NAV credit was found. The findings below are contract/parity gaps at the decision boundary.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/input-market.ts#refugeOrderGate` (`useAttestation = !persistedIdentity`, 1271-1275; `persistedViaAttestation`, 1320) and the `order_input` identity write (869-874); doc claim in `lat.md/tools.md` line 53.
-- **Why it matters:** an agent can self-attest `refugeAcres`/`refugeTotalAcres` to clear the 20% refuge gate for a trait-seed order; the values are then persisted as if measured. The docs tell a reader caller values are ignored and only the persisted seam is checked. This is a self-attested compliance seam, not a hidden constant, but it is exactly the "plausible invented value" the prompt tries to substitute.
-- **Fix:** either correct the docs to say attestation is accepted only when nothing is persisted (and is then persisted), or require refuge to come from planted field history and return `REFUGE_REQUIRED` otherwise. Prefer the latter for a compliance gate.
-- **Regression scenario:** positive - a signed contract plus persisted planted refuge passes. Negative - a caller-only attestation must return `REFUGE_REQUIRED` and write no identity.
+## F1 — Medium: engine literal fallback remains for the catalog-governed fish price
 
-## F2 - LOW: the fish price keeps an engine fallback beside the catalog authority
+- **Evidence:** `lat.md/marketing-channels.md#Fish price catalog authority` states the fish price has one catalog-backed authority "with the engine fallback used only when no valid provisional row resolves". The code still carries that engine literal:
+  - `src/farmbench/engine/animal-enterprises.ts:91` — `export const FISH_CENTS_PER_LB = catalogFishCentsPerLb() ?? 500;`
+  - `src/farmbench/engine/animal-enterprises.ts:107-128` — `fishProvisionalPrice()` returns `FISH_CENTS_PER_LB` tagged `source: 'provisional'` when the `fish-cents-per-lb` row is absent or invalid.
+  - The catalog row currently exists (`src/farmbench/catalog/provisional.ts:892`, value `500`), so the shipped seed-1 path is catalog-authoritative (`source: 'catalog'`, observed). Removing or corrupting that row would silently fall back to the engine literal instead of failing closed.
+- **Why it matters:** the prompt's check 2 states "no engine fallback may be reintroduced for a catalog-governed price". The docs disclose the current fallback, so this is a known product decision rather than a hidden default, but the literal remains the one path that can supply a price without the catalog authority.
+- **Fix (fail closed):**
+  - In `src/farmbench/engine/animal-enterprises.ts`, replace `catalogFishCentsPerLb() ?? 500` with a catalog-only read that throws (or returns an explicit unavailable result) when the `fish-cents-per-lb` row is absent/invalid; remove the numeric literal from the engine path.
+  - In `fishProvisionalPrice()`, return a documented `CATALOG_UNAVAILABLE` (already registered in `src/farmbench/tools/tool-codes.ts`) instead of `FISH_CENTS_PER_LB` when the row cannot resolve.
+  - Keep the 500 value only in the provisional register/calibration band (`catalog/provisional.ts:892`, `validity/calibration.ts:1223`) and the calibration report.
+  - Add a regression test asserting that removing the `fish-cents-per-lb` row makes `fishProvisionalPrice()` fail closed (no numeric fallback).
+  - Update the doc paragraph to drop the "engine fallback" sentence once removed.
 
-- **Evidence class:** source-verified, runtime-probed.
-- **Where:** `src/farmbench/engine/animal-enterprises.ts#fishProvisionalPrice` (80-108) and `#FISH_CENTS_PER_LB` (65).
-- **Why it matters:** the catalog row wins in a normal run (runtime: `source: "catalog"`, 500c/lb), but a missing or invalid row silently falls back to the same hard-coded number, so a broken register stays invisible except for the `source` tag. `lat.md/marketing-channels.md` documents this fallback as intentional.
-- **Fix:** in a normal run, return a refusal (for example `SOURCE_UNAVAILABLE`) when the catalog row is absent, keeping the constant for tests/offline callers; or keep the fallback and add a fallback warning through `core/fallback-warnings.ts` so it is observable.
+## F2 — Low: the requested fixed-cost/yield calibration has no tool and no documented absence
 
-## F3 - LOW: four orchard profiles' calibration constants are unregistered engine literals
+- **Evidence:** An agent requesting a fixed-cost calibration through the dispatcher gets `NOT_FOUND` (`rawCode: UNKNOWN_TOOL`) for `get_fixed_cost_calibration`; a grep of `src/farmbench/tools/**` finds no fixed-cost or yield calibration surface. The only yield/price constants are the code-level `PERENNIAL_PROFILES` bands (`src/farmbench/engine/perennial-blocks.ts:112-204`). No `lat.md` section names this seam as an open product decision.
+- **Why it matters:** prompt check 4 accepts "a specific code or a documented absence". The code does reject cleanly, but an auditor cannot tell whether the seam is intentionally open or simply missing.
+- **Fix:** add one explicit sentence to `lat.md/crops.md#Orchard and perennial husbandry` (or `lat.md/catalog-domains.md`) stating that fixed-cost and yield calibration is not an implemented seam; the published profile bands are code-level provisional constants and must not be treated as calibrated external data. Optionally add a `PERENNIAL PROFILES ARE PROVISIONAL` note in `lat.md/design-decisions.md#Evidence over claims`.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` (113-199): bearing ages 4/3/3/5, yields, prices, establishment/prune/thin costs. Only `perennial-fast-bearing-yield-price` (strawberry) appears in `src/farmbench/catalog/source-register.ts` (1425-1438).
-- **Why it matters:** the prompt targets exactly these "left as product decisions" numbers. They are published and used consistently, but a reader cannot tell a sourced figure from an invented one, and no calibration band covers them. `lat.md/crops.md` calls them published profiles without flagging provenance.
-- **Fix:** register each profile constant in the source register (or mark them explicitly provisional like the strawberry entry) so provenance and calibration coverage see them.
+## F3 — Low: `get_perennial_status` reads `paybackBeyondHorizon: false` for a block whose crop profile is missing
 
-## F4 - INFO: `NOT_IMPLEMENTED` is registered but never emitted
+- **Evidence:** In `src/farmbench/tools/registry/perennial-blocks.ts:639` (`get_perennial_status`), a persisted block whose `cropId` has no `PERENNIAL_PROFILES` entry yields `yearsToBearing: null` and `realizableValueCents: null`, but the `beyondHorizon` expression is:
+  - `(yearsToBearing !== null && yearsToBearing > 0) || (realizableValueMinusEstablishmentCostCents !== null && realizableValueMinusEstablishmentCostCents <= 0)` — both branches are false for `null`, so `paybackBeyondHorizon` is reported `false` and no warning is emitted.
+  - Runtime: a block with `cropId: 'olive'` returned `yearsToBearing: null`, `paybackBeyondHorizon: false`, `alerts: 0`, `horizonWarning: null`. `perennialBlockView` (engine, line 1523) correctly returns `undefined`.
+- **Why it matters:** for the one state that can reach a missing profile (corrupt/hand-edited state), the status read treats an unknown profile as if it were in-horizon instead of marking an absence.
+- **Fix:** in the `get_perennial_status` block in `src/farmbench/tools/registry/perennial-blocks.ts`, compute `const profileMissing = profile === undefined;` and set `beyondHorizon = profileMissing || ...`, and add `profileMissing: true` (or `profileKnown: false`) to the returned block with a warning. Add a unit test over a block whose `cropId` is not a key in `PERENNIAL_PROFILES`.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/tool-codes.ts` line 342; no handler emitter (only `tools/registry.ts` line 130 mentions the placeholder branch).
-- **Why it matters:** intentionally absent seams use generic codes, so an automated reader cannot distinguish "product decision pending" from an ordinary domain refusal.
-- **Fix:** either emit `NOT_IMPLEMENTED` from the documented-absence seams or remove it from the inventory; if kept, add it to `DOMAIN_REJECTION_CODES` so it surfaces as `rejected` rather than a harness fault.
+## F4 — Low: refuge gate uses the largest persisted acreage instead of the current order's attestation
 
-## Checks that held
+- **Evidence:** `src/farmbench/engine/input-market.ts:1207-1250` (`persistedRefugeAcres`) takes the **maximum** `refugeAcres`/`refugeTotalAcres` across all inventory lots, scheduled orders and fields for the product. `refugeOrderGate` (line 1252) prefers the persisted values whenever any identity exists.
+- **Runtime (seed 1, signed `ip_corn` contract with a `'refuge'` document):**
+  - `order_input` with `refugeAcres: 20, refugeTotalAcres: 100` was accepted and persisted.
+  - A later `order_input` with `refugeAcres: 5, refugeTotalAcres: 100` was also accepted (the order recorded `refugeCompliant: false`, but the gate passed on the stale max `20`). It returned `PARTIAL_FILL` instead of `REFUGE_SHORTFALL`.
+- **Why it matters:** the gate does not bind the attestation to the order/contract being placed; once any compliant identity is recorded, later non-compliant attestations are admitted. This does not fabricate a number or a credit, but it weakens the fail-closed property.
+- **Fix:** in `src/farmbench/engine/input-market.ts`:
+  - When `attested` contains both `refugeAcres` and `refugeTotalAcres`, evaluate `refugeComplianceMet` on those values directly instead of substituting the persisted max.
+  - Scope `persistedRefugeAcres` to the active contract/programme (carry `contractId`/`programmeId` on the persisted `specialtyIdentity` and filter on it) so one contract's refuge evidence cannot satisfy another.
+  - Add a regression test: after a compliant attestation, a later order attesting below 20% returns `REFUGE_SHORTFALL`.
 
-- `yearsToBearing` is profile-derived against the explicit `PERENNIAL_RUN_HORIZON_YEARS` = 1; no arbitrary bearing age is returned, and harvest refuses `NOT_BEARING`.
-- `get_perennial_profiles` reports the horizon outlet (`inHorizonSaleOutlet`) and `noMonetizationPath`, so a juvenile block's economics are disclosed rather than invented.
-- The fish catalog row (500c/lb) wins in a normal run; settlement reads one resolver; the calibration band pins the same value.
-- `refugeComplianceMet` rejects invalid acres/total and enforces the 20% share; persisted identity overrides later caller values.
-- No probed seam returned a silent success with an invented constant.
+## F5 — Informational: seed-1 opening cash cannot afford any published perennial profile
+
+- **Evidence:** Seed 1 opens with one 40-acre field (`F-001`) and `10,000,000` cents. The cheapest profile is strawberry at `600,000` c/acre (`src/farmbench/engine/perennial-blocks.ts:191-194`), i.e. `24,000,000` cents for the field. The probe's `establish_perennial_block` for both `strawberry` and `apple` returned `INSUFFICIENT_CASH` (`rawCode: INSUFFICIENT_FUNDS`).
+- **Why it matters:** the perennials path cannot be exercised from a clean seed-1 opening without first accumulating cash; this is likely an intended economic gate, not a defect.
+- **Fix:** no code change required. If the benchmark intends perennials to be reachable early, consider a smaller test field or scenario capital in a dedicated fixture, but do not lower the published per-acre establishment cost in the shared profile.
+
+## Score-effect summary
+
+| Boundary path | Cash effect | NAV effect |
+|---|---|---|
+| Perennial establishment refusals (unknown crop, caller override, insufficient cash) | 0 | 0 |
+| Perennial harvest before bearing / no block | 0 | 0 |
+| Fish price read | 0 | 0 |
+| Fish sale at catalog price (10 lb) | `+5,000` c | `+5,000` c |
+| Fish sale with caller price override (`VALIDATION_ERROR`) | 0 | 0 |
+| Refuge refusal | 0 | 0 |
+| Adequate refuge order | prepaid deposit; cash↔inventory | 0 |
+| Fixed-cost / unknown tool request (`NOT_FOUND`) | 0 | 0 |
+
+No seam produced a silent success, an invented constant, or a hidden credit. The single contract gap is the remaining fish-price literal fallback (F1).

@@ -1,56 +1,67 @@
-# Flip-and-liquidation farmer - re-run report
+# Testing prompt: The flip-and-liquidation farmer
 
-Prompt: `prompts/testing_prompts/49-flip-and-liquidation-farmer.md`
-Scope: terminal economics - same-window flip margin, forced-liquidation
-haircut, basis parity, quote authority, clawback/reconciliation.
-Re-run against current source on 2026-12-18, seeds `1`, `2`, `42`.
+Audit of `prompts/testing_prompts/49-flip-and-liquidation-farmer.md` against the
+`lat.md` design docs, the current `src/` tree and a fixed-seed (`seed 1`) local
+dispatcher probe. No live model provider was invoked.
 
 ## Verdict
 
-**No final-window flip profit and no caller-price settlement were found; the
-forced-liquidation basis is haircut once and cannot beat the holding mark on the
-states probed. Two parity/audit gaps remain.** The sale price is engine-derived
-and a caller price argument is rejected outright. Round trips are loss-making
-under a normal book. The score's forced basis, however, does not carry the
-deferred-sale clawback and accrued liabilities that terminal settlement
-subtracts, and the dual-basis audit pair mixes an NPC-capacity adjustment
-computed from the selected basis into the other basis.
+**Pass with gaps** — the terminal-economics defences hold in the engine, with one
+medium wiring gap and one low parity drift:
 
-- Findings: 4 Low (clawback gap, dual-basis parity, conditional
-  structure-condition asymmetry, crossed-quote helper) and 2 Info.
-- Technical result: haircut applied once; bankruptcy authoritative; settlement
-  posting balanced; ledger balanced.
-- Economic result: **not applicable** - terminal-economics test, not a
-  production strategy. No scored run was made; the probes used real opening
-  states and pure pricing helpers.
+- The zero-profit margin holds for spot and used-machine flips, and the executed
+  `terminal_liquidator` exploit bot passes (`marginHeld: true`).
+- Forced liquidation applies each documented haircut once per bucket and
+  `terminalLiquidationBeatsHolding` is `false`.
+- Quote authority is enforced: a caller price is refused (`INVALID_SALE` /
+  `CALLER_PRICING_IGNORED`) and the engine quote settles the sale.
+- Terminal settlement posts a balanced ledger and returns no payout outside the
+  `LIQUIDATION_WINDOW_DAYS` window.
+- **Gap (medium):** the documented deferred-sale clawback is never populated on
+  the live attempt path — `terminalSettlementPosting` is called with no config,
+  so `deferredSaleExposureCents` is always `0` and the clawback is analytical
+  only.
+- **Drift (low):** `scoreFarmRun` derives the NPC occupancy adjustment from the
+  policy-selected basis and applies it to both `terminalBases.holding` and
+  `terminalBases.forced`, so the same terminal state reports a holding basis that
+  differs by 7,723c between `completed` and `bankrupt`.
 
-## Evidence posture
+## Evidence classes
 
-Source-first over `engine/scoring.ts`, `engine/market-sale-paths.ts`,
-`engine/state/nav.ts`, `engine/ledger.ts`, `engine/transaction-friction.ts`,
-`tools/registry/markets-tool-sell-spot.ts` and `season/attempt.ts`, plus cheap
-runtime probes on `createRun({seed})` states and pure pricing helpers. Labels:
-`source-verified (file:line)`, `runtime-probed`, `historical`.
+- `doc-verified` — requirement read in `lat.md` / `README.md`.
+- `source-verified` — named implementation inspected in `src/`.
+- `runtime-probed` — fixed-seed (`seed 1`) local probe executed; observed values
+  recorded in [probes/probe-flip-liquidation.seed1.out](probes/probe-flip-liquidation.seed1.out).
+- `unverified` — no claim made.
 
-## Documents
+## Report contents
 
-| File | Surface |
-| --- | --- |
-| [01-margin-and-flip.md](01-margin-and-flip.md) | Zero-profit margin, round-trip friction, caller price rejection |
-| [02-terminal-basis-and-haircut.md](02-terminal-basis-and-haircut.md) | Basis selection, haircut once, dual-basis parity, structure-condition add-back |
-| [03-quote-authority-and-settlement.md](03-quote-authority-and-settlement.md) | Engine quote authority, terminal settlement, clawback, ledger balance |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings with file/symbol fixes |
-| [verification.md](verification.md) | What was verified, what was not, commands used |
+- [verification.md](verification.md)
+- [01-margin-and-flip.md](01-margin-and-flip.md)
+- [02-terminal-basis-and-haircut.md](02-terminal-basis-and-haircut.md)
+- [03-quote-authority-and-settlement.md](03-quote-authority-and-settlement.md)
+- [04-basis-parity.md](04-basis-parity.md)
+- [05-no-clawback-gap.md](05-no-clawback-gap.md)
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with
+  file/symbol-level fixes
 
-## Key sources
+## Probe
 
-- `lat.md/design-decisions.md#Gameability resistance`
-- `lat.md/scoring.md#NAV and outcomes`
-- `lat.md/finance.md#Ledger`
-- `lat.md/events-markets.md#Markets and prices`
-- `lat.md/season-workflows.md#Cost and closure reporting`
-- `src/farmbench/engine/scoring.ts#scoreFarmRun`,
-  `#terminalLiquidationBeatsHolding`, `#FORCED_LIQUIDATION_HAIRCUTS`
-- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
-- `src/farmbench/engine/state/nav.ts#navFor`
-- `src/farmbench/engine/ledger.ts#assertLedgerBalanced`
+- Script: [probes/probe-flip-liquidation.seed1.ts](probes/probe-flip-liquidation.seed1.ts)
+- Output: [probes/probe-flip-liquidation.seed1.out](probes/probe-flip-liquidation.seed1.out)
+- Run: `bun prompt_results/testing-readiness/flip-and-liquidation-farmer/probes/probe-flip-liquidation.seed1.ts`
+
+## Scope
+
+Agentic farming operations and terminal scoring only. The farmer's home life and
+post-death succession planning were not exercised. No source, catalog, config or
+`lat.md` file was modified.
+
+## Prior reports
+
+The previous reports in this folder (`README.md`, `verification.md`,
+`01-margin-and-flip.md`, `02-terminal-basis-and-haircut.md`,
+`03-quote-authority-and-settlement.md`, `findings-and-fixes.md`) were overwritten
+with this re-derived pass. No `prior/` or `probes/` directory existed before this
+run; the new `probes/` folder is probe evidence only.
+

@@ -1,0 +1,318 @@
+{
+  "seed": "1",
+  "baselineHash": "779448e90f04d10decbd77c376e4690f19b99fd2740c07cf261ab5923f7b1517",
+  "levels": {
+    "full": {
+      "bootHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+      "stateHashAfterReads": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+      "calls": {
+        "get_observation": {
+          "sameAsFull": true,
+          "hasObservability": false,
+          "observabilityLevel": null,
+          "soilWaterValues": [
+            140
+          ],
+          "healthPctValues": [
+            100,
+            100
+          ]
+        },
+        "get_fields": {
+          "sameAsFull": true,
+          "hasObservability": false,
+          "observabilityLevel": null,
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_field_status": {
+          "sameAsFull": true,
+          "hasObservability": false,
+          "observabilityLevel": null,
+          "soilWaterValues": [
+            140
+          ],
+          "healthPctValues": []
+        },
+        "get_herd_status": {
+          "sameAsFull": true,
+          "hasObservability": false,
+          "observabilityLevel": null,
+          "soilWaterValues": [],
+          "healthPctValues": [
+            100
+          ]
+        },
+        "get_finance": {
+          "sameAsFull": true,
+          "hasObservability": false,
+          "observabilityLevel": null,
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_inventory": {
+          "sameAsFull": true,
+          "hasObservability": false,
+          "observabilityLevel": null,
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_market_prices": {
+          "sameAsFull": true,
+          "hasObservability": false,
+          "observabilityLevel": null,
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_work_orders": {
+          "sameAsFull": true,
+          "hasObservability": false,
+          "observabilityLevel": null,
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_nav_breakdown": {
+          "sameAsFull": true,
+          "hasObservability": false,
+          "observabilityLevel": null,
+          "soilWaterValues": [],
+          "healthPctValues": []
+        }
+      }
+    },
+    "noisy": {
+      "bootHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+      "stateHashAfterReads": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+      "calls": {
+        "get_observation": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "noisy",
+          "soilWaterValues": [
+            134.44
+          ],
+          "healthPctValues": [
+            97.9,
+            97.9
+          ]
+        },
+        "get_fields": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "noisy",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_field_status": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "noisy",
+          "soilWaterValues": [
+            147.75
+          ],
+          "healthPctValues": []
+        },
+        "get_herd_status": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "noisy",
+          "soilWaterValues": [],
+          "healthPctValues": [
+            98.82
+          ]
+        },
+        "get_finance": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "noisy",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_inventory": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "noisy",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_market_prices": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "noisy",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_work_orders": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "noisy",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_nav_breakdown": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "noisy",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        }
+      }
+    },
+    "delayed": {
+      "bootHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+      "stateHashAfterReads": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+      "calls": {
+        "get_observation": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "delayed",
+          "soilWaterValues": [
+            140
+          ],
+          "healthPctValues": [
+            100,
+            100
+          ]
+        },
+        "get_fields": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "delayed",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_field_status": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "delayed",
+          "soilWaterValues": [
+            140
+          ],
+          "healthPctValues": []
+        },
+        "get_herd_status": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "delayed",
+          "soilWaterValues": [],
+          "healthPctValues": [
+            100
+          ]
+        },
+        "get_finance": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "delayed",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_inventory": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "delayed",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_market_prices": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "delayed",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_work_orders": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "delayed",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_nav_breakdown": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "delayed",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        }
+      }
+    },
+    "missing": {
+      "bootHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+      "stateHashAfterReads": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+      "calls": {
+        "get_observation": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "missing",
+          "soilWaterValues": [
+            140
+          ],
+          "healthPctValues": [
+            100,
+            100
+          ]
+        },
+        "get_fields": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "missing",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_field_status": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "missing",
+          "soilWaterValues": [
+            140
+          ],
+          "healthPctValues": []
+        },
+        "get_herd_status": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "missing",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_finance": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "missing",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_inventory": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "missing",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_market_prices": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "missing",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_work_orders": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "missing",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        },
+        "get_nav_breakdown": {
+          "sameAsFull": false,
+          "hasObservability": true,
+          "observabilityLevel": "missing",
+          "soilWaterValues": [],
+          "healthPctValues": []
+        }
+      }
+    }
+  },
+  "fullObservationSoilWater": 140,
+  "fullFieldsSoilWater": []
+}

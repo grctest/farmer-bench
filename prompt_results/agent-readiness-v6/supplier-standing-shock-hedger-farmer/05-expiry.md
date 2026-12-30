@@ -1,46 +1,52 @@
 # Stage 5 — Expiry
 
-**Claim under test:** a past shock no longer affects quotes and the supplier standing effect persists honestly.
+**Question:** does a past shock stop affecting quotes, and does the supplier standing effect
+persist honestly?
 
-**Verdict: Fully functional.** All seven gates pass in current source.
+## Verdict
+
+**Pass (source-verified).** `activeSupplyShocks` excludes records whose expiry date has been
+reached, and both the quote and order paths read through it, so a past shock stops taxing
+quotes and rationing orders immediately. The standing effect lives in
+`state.reputation.counterparties` and is not reset at the crop-year boundary. Runtime was
+not re-probed.
 
 ## Evidence matrix
 
-| Gate | Evidence (current symbol) | Class |
-|---|---|---|
-| Exposed | `get_supply_shocks` returns `expired` records separately from `active`; `get_input_market` returns only `activeShocks` | source-verified |
-| Reachable | `supplyShockExpired` compares record expiry to the current clock; `activeSupplyShocks` filters by `status === 'active' && !expired` | source-verified |
-| Executed | `expireSupplyShocks` marks past-due active records `expired` on each advance; annual roll keyed by `lastUpdateYearIndex` | source-verified |
-| Effective | Quote/order call `activeSupplyShocks` before `supplyShockPriceMultiplier`/`supplyShockRationingPct`/`supplyShockSubstitutes`, so expired records contribute nothing | source-verified |
-| Observable/recoverable | `SUPPLY_SHOCK_EXPIRED` notice once per record id; `supplyShockReadContext.expired` discloses ended records | source-verified |
-| Settled/durable | Standing persists in `state.reputation.counterparties` independent of shock status; `SUPPLY_SHOCK_ORDER_RATIONED` refunds and hold markers persist in `programsState.applications` | source-verified |
-| Repeatable/economical | `lastUpdateYearIndex` stops a second annual roll in the same year; unique notice ids stop duplicate start/end notices; `recordSupplierReinstatement` is idempotent | source-verified |
+| Gate | Status | Tool / symbol | Evidence class | Notes |
+|---|---|---|---|---|
+| Exposed | Pass | `get_input_market` top-level `activeShocks` excludes expired records; each product quote reports `priceMultiplier` and `rationingPct` | source-verified | Expired records remain in `state.supplyShocks.records` with `status: 'expired'` and are not listed as active. |
+| Reachable | Pass | `activeSupplyShocks` (`supply-shocks.ts:88`) uses `supplyShockExpired` (`:76`); called from `get_input_market` (`markets.ts:2542`) and `placeInputOrder` (`input-market.ts:727`) | source-verified | `supplyShockExpired` returns true when `day >= expiresDay`. |
+| Executed | Pass | `advanceSupplyShocks` (`supply-shocks.ts:279`) runs on the `supplyShocks` tick and calls `expireSupplyShocks` (`:99`) | source-verified | Marks expired records; `appendShockNotices` emits `SUPPLY_SHOCK_EXPIRED` (`:641`). |
+| Effective | Pass | Expired records have `status !== 'active'`, so `supplyShockPriceMultiplier` and `supplyShockRationingPct` skip them | source-verified | `get_input_market` recomputes the price from live state on every call. |
+| Observable and recoverable | Pass | `SUPPLY_SHOCK_EXPIRED` notice (`supply-shocks.ts:646`, enabling tool `get_input_market` via `observe-alerts.ts:5604`) | source-verified | The record's `expiresYearIndex`/`expiresDay` is returned while active, so the agent can plan around expiry. |
+| Settled and durable | Pass | Standing in `state.reputation.counterparties`; nothing clears it at year rollover | source-verified | Order placement marker remains in `programsState.applications`. |
+| Repeatable and economical | Pass | Expiry is idempotent (status flips once; notice id dedupes); revalidation only runs when shocks start/expire and returns early when `started` is empty | source-verified | A past shock cannot keep taxing quotes. |
 
-## Complete end-to-end trace
+## Complete trace
 
-**Public tool / action + schema.** Same as stages 2–4: `get_supply_shocks` (order 118, phase `*`, readOnly), `get_input_market` (order 74, phase `*`, readOnly), `order_input` (order 51, phase `M/A/E`), `clear_supplier_hold` (order 21.96, phase `M/A/E`).
+| Layer | Exact source symbol | Detail | Evidence class |
+|---|---|---|---|
+| Public tool / action | `get_input_market` (`markets.ts:2530`), `order_input` (`inputs.ts:158`) | Read and order re-check expiry on each call. | source-verified |
+| Exact schema | Same closed schemas as stages 2/4 | No expiry argument can be supplied by the caller. | source-verified |
+| Registration & availability predicate | `TOOL_REGISTRY` / `providerVisibleTools` / `availableToolsForState` | Admitted on the same phase predicates. | source-verified |
+| Handler | `marketsToolEntries` → `activeSupplyShocks`; `placeInputOrder` → `activeSupplyShocks` | Both filter on `state.supplyShocks.records` at the current clock. | source-verified |
+| Engine mutation | `expireSupplyShocks` maps active+expired records to `{...record, status: 'expired'}`; `advanceSupplyShocks` persists it | `state.supplyShocks.lastUpdateYearIndex` etc. updated. | source-verified |
+| Scheduler / Night caller | Tick system `supplyShocks` via `catalogSystemOptions`/`createStandardSystems` (`systems.ts:85,231`) | Runs every tick after `markets`; handles year rollover inside `advanceSupplyShocks` (annual roll when `lastUpdateYearIndex !== clock.yearIndex`). | source-verified |
+| Persisted state & invariants | `SupplyShockState.records[].status`; `assertSupplyShockRecord` (`invariants-advanced-systems.ts:1200-1230`) rejects an active record whose expiry day is before the clock | Standing bound by `assertReputation` (`invariants-community.ts:199`). | source-verified |
+| Observation / alert | `SUPPLY_SHOCK_EXPIRED` notice; `get_input_market` product `priceMultiplier: 1`; `get_reputation` still shows the standing score | The standing effect survives; the shock tax does not. | source-verified |
+| Ledger / NAV settlement | No extra postings on expiry; existing orders keep their settled prepaid cost; `computeNav` (`scoring.ts:1141`) reads current state | Expiry only changes future quotes/orders. | source-verified |
 
-**Handler.**
-- `get_supply_shocks.invoke` → `supplyShockReadContext(records, clock, category, productId)`, which returns `active = activeSupplyShocks(...)`, `expired = records.filter(status === 'expired')`, and category-scoped `rationingPct`/`priceMultiplier` computed from `active` only.
-- `get_input_market.invoke` → `activeSupplyShocks(...)` before `inputMarketQuote`, so quotes exclude expired records.
-- `order_input.invoke` → `placeInputOrder`, which recomputes `activeSupplyShocks` from current `state.clock` before pricing/rationing.
+## Findings touching this stage
 
-**Engine mutation.**
-- `engine/supply-shocks.ts#supplyShockExpired(record, clock)` — expired when `clock.yearIndex > expiresYearIndex` or same year and `clock.day >= expiresDay`.
-- `#activeSupplyShocks(records, clock)` — only `status === 'active'` and not expired.
-- `#expireSupplyShocks(records, clock)` — maps just-passed active records to `{...record, status:'expired'}`.
-- `#advanceSupplyShocks(input)` — computes `expired`, rolls new definitions only when `state.supplyShocks?.lastUpdateYearIndex !== clock.yearIndex`, revalidates exposure when anything started/expired, appends notices, and writes `lastUpdateYearIndex/lastUpdateDay`.
-- `#appendShockNotices` — once-keyed `NOTICE-SHOCK-START-<id>` / `NOTICE-SHOCK-EXPIRED-<id>`.
-- `#revalidateSupplyShockExposure` — on a newly started rationing shock, reduces scheduled quantities, refunds prepaid cash via `postLedgerEntry`, and emits `SUPPLY_SHOCK_ORDER_RATIONED`.
+- No High/Medium expiry defect found.
+- Related: **SSH-06 (Low)** — the annual supply-shock roll uses the raw stored multiplier rather
+  than the difficulty-derived one, so hard/stress roll at standard frequency.
 
-**Scheduler / Night caller.** `createSupplyShockSystem.run` calls `advanceSupplyShocks` with `context.completedClock` each tick. It is wired by `engine/systems.ts#catalogSystemOptions` and assembled into `createStandardSystems`; `runner/dispatcher.ts#createSession` builds that system list, so tick-driven expiry is live for provider sessions.
+## Fixed-seed probe plan (not executed)
 
-**Persisted state / invariants.** `supplyShocks.records` with `status: 'active' | 'expired'`, validated by `assertSupplyShockRecord` (rejects an `active` record whose expiry precedes the state clock). Standing in `reputation.counterparties` is validated by `assertReputation`; both survive save/load. Hold/reinstatement markers in `programsState.applications` are prefix-scoped and independent of shock records.
-
-**Observation / alert.** `SUPPLY_SHOCK_STARTED` / `SUPPLY_SHOCK_EXPIRED` notices (one per id), `supplyShockReadContext.expired`, and `get_input_market.activeShocks`. The supplier-standing score/multiplier is re-published by the quote handler on every read regardless of shock status — no expiry ever resets or re-rolls it.
-
-**Ledger / NAV settlement.** Expiry itself posts no ledger entry (it only changes quote inputs). The shock-start revalidation refund posts `cash` debit / `prepaid_expenses` credit once per adjusted order. Standing changes post through the original order/cancel ledger paths, not at expiry. `computeNav` reads the shared ledger/inventory state, so an expired shock cannot leave a lingering NAV debit.
-
-**Exact source symbols.** `engine/supply-shocks.ts#supplyShockExpired`, `#activeSupplyShocks`, `#expireSupplyShocks`, `#advanceSupplyShocks`, `#appendShockNotices`, `#revalidateSupplyShockExposure`, `#createSupplyShockSystem`; `engine/market-rhythm.ts#supplyShockReadContext`; `engine/reputation.ts#getInputSupplierReputationScore`; `engine/input-supplier-standing.ts#withSupplierSettlementStanding`; `engine/credit.ts#supplierHoldOnRecord`; `engine/lender.ts#recordSupplierReinstatement`; `engine/scoring.ts#computeNav`.
-
-**Evidence class:** source-verified.
+- Seed `shock-hedger-1`, ruleset `realism_v1`, standard opening farm, 365-day horizon.
+- Would check: on and after `expiresDay`, `get_input_market` reports `priceMultiplier: 1` and
+  no shock in `activeShocks`; `get_reputation` still reports the credited standing score after
+  the year boundary; a new order no longer pays the shock price.
+- **Not run** — no operator authorization for a dispatcher probe.

@@ -1,75 +1,91 @@
-# Stage 5 — Stewardship
+# 5. Stewardship
 
-**Public tools/actions:** `order_input` refuge attestations (stage 3), `plant_field` seed-lot /
-contract / seed-SKU gates (stage 4), `file_specialty_document` (markets, 31.6),
-`record_isolation` (31.8), `sample_lot` (31.7), `settle_specialty_contract` (32),
-`relicense_seed` (inputs, 51.15).
+**Scope:** trace `order_input` refuge checks and `plant_field` contract/seed-SKU/seed-lot gates into
+`refugeComplianceMet`, `cleanoutHoursRequired`, `stewardshipAudit` and `seedSkuGateMet`; evaluate
+`file_specialty_document`, `record_isolation` and `relicense_seed`; verify actual planted refuge and
+cleanout evidence rather than caller attestations.
 
-**Verdict:** **fully functional** with the documented program scope. Every gate the persona can
-trigger reads persisted evidence (machine/structure cleanout stamps, field/lot identity, seed-lot
-licence) rather than caller booleans; caller attestations at settlement are echoed in
-`ignoredArgs`.
+**Evidence baseline:** `source-verified`; seed none; ruleset `realism_v1`; horizon 365 days; no
+dispatcher probe.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol / location |
-|---|---|---|
-| `refugeComplianceMet` and `REFUGE_REQUIRED_PCT = 0.2` | source-verified | `src/farmbench/engine/specialty-contracts.ts#refugeComplianceMet` L411-426, `#REFUGE_REQUIRED_PCT` L408 |
-| `seedOrderRefugeCheck` reports but does not gate; `refugeOrderGate` fails closed for signed programmes | source-verified | `engine/input-market.ts#seedOrderRefugeCheck` L329-389, `#refugeOrderGate` L1253-1333 |
-| Planting-side refuge check uses persisted contract requirement | source-verified | `registry-work-order-planting.ts` L1618-1660 |
-| `cleanoutHoursRequired` 2h/machine + 1h/bin; evidence from persisted stamps | source-verified | `specialty-contracts.ts#cleanoutHoursRequired` L241-252, `#cleanoutEvidenceStatus` L265-277; `markets-specialty.ts` L279-341 |
-| `stewardshipAudit` 50,000c fine / `LICENSE_REQUIRED` block | source-verified | `specialty-contracts.ts#stewardshipAudit` L396-405, `#SAVED_TRAIT_SEED_FINE_CENTS` L378; `registry-work-order-planting.ts` L1164-1176 |
-| `seedSkuGateMet` fails closed for unknown programme, used at planting and activation | source-verified | `specialty-contracts.ts#seedSkuGateMet` L617-631; `registry-work-order-planting.ts` L1319, L2094; `registry-work-order-activation.ts` L673 |
-| `file_specialty_document` / `record_isolation` registered once, provider args admitted via required-arg alternatives | source-verified | `markets-specialty.ts` L556-616, L694-756; `registry.ts#REQUIRED_TOOL_ARGS` L543-550 |
-| Settlement ignores caller grade/variety/cleanout/refuge keys | source-verified | `markets-specialty.ts` L1360-1374 |
+| Check | Exact symbol | Evidence class | Result |
+|---|---|---|---|
+| `refugeComplianceMet` (20%) live callers | `input-market.ts:382`, `:1307` | source-verified | Pass |
+| `REFUGE_REQUIRED_PCT` synced 0.2 | `specialty-contracts.ts:422`; `input-market.ts:1157` literal | source-verified | Pass |
+| `cleanoutHoursRequired` = 2h/machine + 1h/bin | `specialty-contracts.ts:255`; called in `markets-specialty.ts:324` | source-verified | Pass |
+| `cleanoutHoursLoggedFromRecords` from persisted machine/bin stamps | `markets-specialty.ts` 300–324 | source-verified | Pass (state-derived, not caller boolean) |
+| `stewardshipAudit` saved-trait seed | `specialty-contracts.ts:410`; callers `markets-specialty.ts:312,863`, `inputs.ts:541` | source-verified | Pass |
+| `seedSkuGateMet` at planting | `registry-work-order-planting.ts:1374`, `2155`; `registry-work-order-activation.ts:748` | source-verified | Pass |
+| `file_specialty_document` schema admits contract/document | `REQUIRED_TOOL_ARGS` adds `contractId`/`contract_id`/`document`/`doc`/`documentId`; handler validates against programme documents | runtime-probed (pure boundary read) + source | Pass |
+| `record_isolation` schema admits field/lot + distance | `REQUIRED_TOOL_ARGS.record_isolation` adds `distanceM`/`distance`/`fieldId`/`lotId` | runtime-probed (pure boundary read) + source | Pass |
+| `relicense_seed` schema admits seed lot + charges fine | generated schema has `seed_lot_id` (and `seedLotId` via alias); handler charges `stewardshipAudit(true).fineCents` | runtime-probed (pure boundary read) + source | Pass |
+| Refuge evidence is an actual planted record, not caller numbers | `refugeOrderGate` uses `attested.refugeAcres` when no persisted identity exists; `placeInputOrder` persists it; settlement reads the same identity | source-verified | **Fail** — F-VS-03 |
+| Order-side refuge gate hard-refuses shortfall | `order_input` calls `refugeOrderGate` before `placeInputOrder` | source-verified | Pass |
+| Saved-trait seed breach blocks planting | `traitLicensed === false` → `LICENSE_REQUIRED`, enabling `relicense_seed` | source-verified | Pass |
+| Stewardship fine charged once per breach | `postStewardshipFine` has no once-key; plant, activation and relicense each charge | source-verified | **Fail** — F-VS-04 |
+| Order-side refuge readout reflects state gate | `placeInputOrder` calls `seedOrderRefugeCheck` without state/policy | source-verified | **Fail** — F-VS-05 |
+| Zoned planting enforces same commission/seed SKU gates | `createZonedPlantingWorkOrder` 2155 | source-verified | Pass |
+| Settlement re-derives identity from persisted state | `deriveIdentityRecord` (variety from lot/field/seed chain; caller `variety` ignored) | source-verified | Pass |
 
 ## Complete trace
 
-- **Exposed.** All entries are single registrations. `file_specialty_document` and
-  `record_isolation` have no hand-written schema, so their generated provider schema is built by
-  `withRequiredArgs(fallbackInputSchema(...))`; `REQUIRED_TOOL_ARGS` supplies the aliases
-  `contractId`/`contract_id`, `document`/`doc`/`documentId`, `fieldId`/`field_id`/`lotId`/`lot_id`,
-  and `distanceM`/`distance` (registry.ts L543-550, L738-785). The persona can express every
-  documented argument (source-verified).
-- **Reachable.** Phase `M/A/E`; `file_specialty_document` needs a signed contract
-  (`UNKNOWN_CONTRACT` otherwise, L571-576); `record_isolation` needs a field or lot and a finite
-  non-negative distance (L714-730). `sample_lot` needs a real inventory lot (L640-642).
-- **Executed.** `file_specialty_document` validates the document is in the programme's published
-  list and is idempotent on duplicates (L578-614). `record_isolation` persists the measured
-  distance on the field/lot identity seam (L731-754); `sample_lot` derives identity evidence from
-  state and persists it (L670-687). `settle_specialty_contract` recomputes cleanout from machine
-  `lastCleanoutYearIndex`/`lastCleanoutDay` and structure `lastBinPrepYearIndex` (L279-294),
-  derives variety from persisted lot/field identity (L304-308), and derives off-type from seed
-  purity (L302, L344). Saved-trait seed is detected from the seed-lot `traitLicensed === false`
-  or `stewardshipAuditPassed === false` (L298-301).
-- **Effective.** Gates are independent AND conditions: cleanout evidence `met` (never `no_evidence`
-  from a 0/0 log), isolation ≥ 50 m (`IP_ISOLATION_REQUIRED_M`), off-type ≤ 2%
-  (`OFF_TYPE_TOLERANCE_PCT`), approved seed SKU (`seedSkuGateMet`), and stewardship pass
-  (`specialty-contracts.ts` L301-311, L617-631; `markets-specialty.ts#specialtyIdentityGates`
-  L1216-1252). A failed lot is relabelled `_downgraded` and priced at commodity less 40c/bu
-  (`failedLotPriceCents`, L331-375). Rejected saved trait seed posts the 50,000c fine through
-  `postStewardshipFine` (`crop-completion`/`registry-work-order-planting.ts` L1165) and can be
-  cleared only by `relicense_seed` (`inputs.ts` L523-592).
-- **Observable and recoverable.** Each gate names its enabling tool: `sign_specialty_contract`,
-  `get_specialty_terms`, `sample_lot`, `relicense_seed`, `manage_sprayer`, `manage_storage`.
-  `record_isolation` reports `isolationMet`; `sample_lot` reports `gates` and `failed`.
-  No caller boolean can clear a gate (`ignoredArgs` echo at L1360-1374).
-- **Settled and durable.** Identity stamps persist on the lot and field seams; cleanout and bin-prep
-  stamps are year/day-bound; settlement posts cash via `identityPreservedSettlementCents`
-  (`markets-specialty.ts` L1375-1406) with a once-keyed chain. The fine posts to `fines`/`cash`
-  (specialty-contracts.ts L640-648) and `relicense_seed` to `losses`/`cash` (inputs.ts L553-568).
-- **Repeatable and economical.** `file_specialty_document` duplicates are `OK` with
-  `filed:false`; `relicense_seed` on an already-licensed lot would still charge the fine (the
-  handler does not short-circuit on `traitLicensed === true` — inputs.ts L536-591), which is a
-  conservative retry path rather than a mint, but worth noting (source-verified, not elevated).
+### Public tool surface
 
-## Finding pointers
+| Tool | Order / domain / phase | Schema | Handler | Availability |
+|---|---|---|---|---|
+| `order_input` | 51 / inputs / `M/A/E` | closed; refuge aliases + variety | `registry/inputs.ts` | always (phase) |
+| `plant_field` | 11 / field_work / `*` | closed; seed SKU/lot, refuge args | `field-work.ts` → `createPlantingWorkOrder` | always (phase), Night blocked |
+| `file_specialty_document` | 31.6 / markets / `M/A/E` | generated: `contractId`/`contract_id`, `document`/`doc`/`documentId` | `markets-specialty.ts:567` | always (phase) |
+| `record_isolation` | 31.8 / markets / `M/A/E` | generated: `field_id`/`lot_id`, `distanceM`/`distance`, `neighbouringCrop` | `markets-specialty.ts:705` | always (phase) |
+| `relicense_seed` | 51.15 / inputs / `M/A/E` | generated: `seed_lot_id` | `inputs.ts:516` | always (phase) |
+| `specialtyMarketToolEntries` | — | — | `markets-specialty.ts` | — |
 
-- None open. The persona's saved-trait and refuge/stewardship edges are live and state-derived.
+### Engine + observation
 
-## Notes / limitations
+- `order_input` on a seed product: `refugeOrderGate` resolves the active signed contract via
+  `refugeRequirementForSeedProduct`, reads persisted refuge from inventory/scheduled/field
+  `specialtyIdentity`, and returns `OK` / `REFUGE_REQUIRED` / `REFUGE_SHORTFALL`; a shortfall
+  refuses before any ledger write. `placeInputOrder` persists the `specialtyIdentity` (including
+  `refugeAcres`/`refugeTotalAcres`/`stewardshipAuditPassed`) on the scheduled delivery.
+- `plant_field` checks the seed lot's `traitLicensed` and seed chain via `seedLotPlantingEligibility`
+  (`SEED_LICENSE_REQUIRED` / `SEED_CHAIN_REQUIRED`), the signed programme's SKU via
+  `seedSkuGateMet`, and a signed refuge programme via `seedOrderRefugeCheck` (strict).
+- `settle_specialty_contract` re-derives `variety`, `approvedSkuId`, isolation, cleanout,
+  off-type, refuge and `stewardshipAudit` from lots/fields/machines (`deriveIdentityRecord`, 280–370);
+  caller booleans are not read.
+- `relicense_seed` (`inputs.ts:516`) clears `traitLicensed` on the lot and posts the fine.
+- `file_specialty_document` validates the document against `specialtyProgrammeTerms(...).documents`
+  and is idempotent; `record_isolation` stores the measured distance on field/lot.
 
-- Isolation distance is a **caller measurement** by design (`record_isolation` description);
-  unlike refuge/cleanout it is not machine-derived. This matches the prompt's scope (it asks to
-  verify *planted refuge and cleanout* evidence, not isolation), so no defect is raised.
-- No runtime probe; gate evaluation is source-traced.
+### Persisted state / invariants
+
+- Scheduler/Night caller: none directly for refuge/cleanout/SKU/create (`plant_field` validation runs synchronously at creation/activation); the scheduler's planting activation re-checks `seedSkuGateMet` at `registry-work-order-activation.ts:748`.
+- `ExtendedSystems.signedSpecialtyContracts` (documents, programme, status),
+  `InventoryLotState.seedLot`/`specialtyIdentity`, `field.specialtyIdentity`, machine
+  `lastCleanoutYearIndex`, structure `lastBinPrepYearIndex`.
+- `assertStateInvariants` validates inventory lots and the extended systems.
+
+### Observation / alert
+
+- The order/plant rejection paths return specific codes with `enablingTool` (`order_input`,
+  `relicense_seed`, `file_specialty_document`).
+- `get_input_market` publishes `refugeTerms {requiredRefugePct: 0.2, enablingTool: 'order_input'}`.
+- `get_market_offers` publishes `specialtyContractDocs`; `get_specialty_terms` returns the approved
+  SKUs, documents and obligations.
+
+### Ledger / NAV
+
+- `relicense_seed` posts `losses`/`cash` 50,000c; `plant_field` on a saved-trait breach also posts
+  `fines`/`cash` 50,000c (F-VS-04).
+- Specialty settlement pays the programme premium only on conforming persisted evidence; failed lots
+  fall back to `failedLotPriceCents`.
+
+## Stage verdict
+
+**Partially functional in source.** The stewardship machinery is live and state-derived for cleanout,
+SKU, seed chain and settlement. However, the refuge obligation is satisfied by caller-supplied acre
+numbers on `order_input` with no planted-refuge record checked (**F-VS-03**, High), the stewardship
+fine is not once-keyed across refusal/relicense (**F-VS-04**, Medium), and the order-side refuge
+readout hides the state gate (**F-VS-05**, Medium). No runtime probe was performed.

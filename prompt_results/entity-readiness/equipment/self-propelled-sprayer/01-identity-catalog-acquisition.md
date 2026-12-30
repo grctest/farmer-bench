@@ -1,33 +1,44 @@
-# Stage 1 — Identity, catalog and acquisition
+# 1. Identity, catalog and acquisition
 
-**Stage verdict: Partially functional.** The machine loads once with the published identity/tier/capabilities and the three prices and 35-day lead are enforced at the handler, but a used purchase mints a NAV ~59% below the 7,350,000¢ price (SP-01).
+## Scope
+
+Catalog ID `sprayer_self_propelled`, display name `Self-propelled sprayer`, sprayer of tier T3: load via `parseEquipmentCatalog`, `EQUIPMENT_OPERATIONS` including both `spray` and `transport_machine`, `validateMachine` admission, `get_machinery_status` condition/hours, and the acquisition path at 14,000,000¢ new / 7,350,000¢ used / 315,000¢ lease with a 35-day lead.
 
 ## Evidence matrix
 
-| Check | Source symbol | Finding / evidence class |
-|---|---|---|
-| Single catalog row | `src/farmbench/catalog/data/equipment.json` (`sprayer_self_propelled`: name `Self-propelled sprayer`, `kind:sprayer`, `tier:T3`, `capabilities:["spray","transport_machine"]`, prices 14,000,000 / 7,350,000 / 315,000, `lead_time_days:35`, `fuel_l_per_hour:12`, `fuel_capacity_l:400`, width 36.6 m, 14 ac/h) | Confirmed — `source-verified` |
-| Parse + uniqueness | `catalog/equipment.ts#parseEquipmentCatalog` (#191) throws on duplicate machine id; `EquipmentCatalogSchema` validates the row | Confirmed — `source-verified` |
-| Operations list | `catalog/equipment.ts#EQUIPMENT_OPERATIONS` (#8) contains both `spray` and `transport_machine` | Confirmed — `source-verified` |
-| Validate machine | `catalog/equipment.ts#validateMachine` (#227) imposes no header/tractor-only constraint on a `self_propelled` sprayer | Confirmed — `source-verified` |
-| Status read | `tools/registry/machinery.ts#machineryToolEntries` → `get_machinery_status` (order 43, phase `*`) publishes `condition`, `engineHours`, `hoursUntilService`, `grounded`, `delivered`, `fuelTankL`, `fuelCapacityL` (#638–739) | Confirmed — `source-verified` |
-| Tier gate | `engine/equipment-acquisition.ts#machineTierAllowedFor` (#33) allows T3 only with persisted `operatorQualifiedTiers` or an employed hand holding `equipment_training`; `registry/machinery.ts:853` returns `TIER_NOT_QUALIFIED` naming `manage_workforce certify equipment_training` | Reachable with gates — `source-verified`. The credential is earnable (`engine/workforce.ts#CERT_EXAM_IDS` #1180 includes `equipment_training`; `attemptCertification` #1032 requires an employed worker) — no owner-side writer exists for `operatorQualifiedTiers` (only the type at `state/types.ts:383` and the reader). |
-| Prices, used mint, lead | `registry/machinery.ts#buy_machine` (#831): `costCents` = used/new catalog price (#890-892); `leadTimeDays = used ? 0 : equipmentLeadTimeDays(...)` (#893); `condition: used ? USED_MACHINE_CONDITION(58) : 100`, `engineHours: used ? 2000 : 0` (#1169-1171) | Confirmed — `source-verified` |
-| Lead cannot be bypassed | `engine/machinery.ts#machineAvailableOrdinal`/`machineDelivered` (#699–718) gate binding; `machine-capability.ts#machineCapabilityVerdict:234` refuses undelivered kit; `buy_machine` refuses an order arriving past day 365 with `LEAD_TIME_EXCEEDS_HORIZON` (#970–985) | Confirmed — `source-verified` |
-| Cash/inventory/NAV post once | `registry/machinery.ts:1250-1270` posts one balanced `equipment`/`cash` ledger entry via `applyEffects`, then `buyMachine(..., {cashAlreadyPosted:true})` adds the machine; `withEquipmentOrderMarker` + `equipmentOrderKey` make replay idempotent (#916–957) | Confirmed — `source-verified`. NAV discontinuity at mint: SP-01. |
+| Trace element | Value (source-verified on 2026-12-29) |
+|---|---|
+| Catalog row | `src/farmbench/catalog/data/equipment.json` lines ~169–193: `id: sprayer_self_propelled`, `name: Self-propelled sprayer`, `kind: sprayer`, `tier: T3`, `mount: self_propelled`, `purchase_price_cents: 14000000`, `used_price_cents: 7350000`, `lease_cents_per_month: 315000`, `capabilities: ["spray","transport_machine"]`, `lead_time_days: 35`, `fuel_l_per_hour: 12`, `fuel_capacity_l: 400`, `working_speed_kph: null`, `acres_per_hour: 14` |
+| Parser | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` (schema + unique-id + `validateMachine` + operation coverage) |
+| Operations list | `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` contains `spray` and `transport_machine` |
+| Validator | `src/farmbench/catalog/equipment.ts#validateMachine` — no rule rejects `kind: sprayer` / `mount: self_propelled` / `picked T3`; `working_speed_kph` is null so the positive-speed rule is skipped |
+| Operation coverage gate | `assertOperationCoverage` sees `spray` and `transport_machine` from the direct (non-tractor) set |
+| Acquisition tool | `buy_machine` (order 44, phase `M/A/E`, `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`) |
+| Acquisition schema | `inputSchema` admits `equipmentId`, `used`, `options`/`optionIds`, `recommendationId`; `fallbackArgKeysFor` admits `recommendationId` and snake_case aliases (`src/farmbench/tools/input-schema-fallbacks.ts`) |
+| Handler | `buy_machine` → `equipmentLeadTimeDays` → `dayOrdinal` + lead → `applyEffects` (equipment debit / cash credit) → `buyMachine` (`src/farmbench/engine/equipment-acquisition.ts`) → `recordPurchaseBasis` |
+| Lead time | New: `equipment.lead_time_days` = 35; `availableYearIndex/availableDay` stamped; `machineDelivered` gates capacity (`scheduler/capacity.ts`), activation (`machine-capability.ts`), spray creation (`createSprayWorkOrder`) and auto-binding; late arrival past day 365 is refused with `LEAD_TIME_EXCEEDS_HORIZON`. Used: `used_price_cents` exists and `used` sets `leadTimeDays = 0` (documented immediate used delivery, not a bypass of the new lead) |
+| Used minting | `condition: USED_MACHINE_CONDITION` (58), `engineHours: USED_MACHINE_ENGINE_HOURS` (2000), `lastServiceEngineHours: 2000`, `fullConditionValueCents: equipment.purchase_price_cents` (14,000,000), `resaleValueCents` via `realisticResaleValueCents` |
+| Tier gate | `machineTierAllowedFor` requires a persisted `equipment_training` certification (or `operatorQualifiedTiers`) before any T2/T3 purchase; otherwise `TIER_NOT_QUALIFIED` with `manage_workforce certify` |
+| Lease | `lease_machine` (order 68) → `leaseMachineCostCents(monthly, months)`; 315,000 × 36 = 11,340,000 total lease; `leased: true`, `resaleValueCents: 0` (`realisticResaleValueCents`) |
+| Cash/inventory/NAV post-once | Single `applyEffects` post; `buyMachine` with `cashAlreadyPosted: true`; idempotent replay guard `equipment_order:<key>:`; `success` back to same tick is `idempotentReplay: true` |
+| Observation | `get_machinery_status` (phase `*`) publishes `condition`, `engineHours`, `hoursUntilService`, `delivered`, `availableDay`, `leadTimeDays`-driven delivery state, `calibration` rows, `resaleValueCents`, `fullConditionValueCents`, `saleQuoteCents`, `estimatedAgeYears` |
+| Invariants | `assertStateInvariants` checks unique machine ids (`invariants.ts` inv-`machine`), non-negative `resaleValueCents` and `purchaseCostCents` |
 
-## Complete trace
+## Gate verdicts
 
-- **Public tool / schema.** `buy_machine` at order 44, phase M/A/E, generated/fallback schema admits `equipmentId`, `used`, `options`/`optionIds`/`option_ids`, `recommendationId` (`tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` #1365), with `recommendation_id → recommendationId` alias (`registry-types.ts:313`); `get_machinery_status` at order 43 is phase `*`.
-- **Registration / availability.** Single name index `tools/registry.ts#TOOL_BY_NAME` throws on duplicates (#908–912); no sprayer-specific `prerequisite`, so both tools are provider-visible in their phases; tier gate is the additional acquisition predicate above.
-- **Handler → engine mutation.** `buy_machine` → validation gates (catalog, tier, options, late-window, duplicate, cash) → `applyEffects` ledger post → `equipment-acquisition.ts#buyMachine` → `recordPurchaseBasis`.
-- **Scheduler / Night caller.** None for acquisition; the 35-day availability stamp is consumed by `machineDelivered` at work-order activation and dispatch; `machinery-system.ts#applyDeliveryNotices` emits the once-keyed `MACHINE_DELIVERED` notice.
-- **Persisted state / invariants.** `state.machinery.machines[]` gains one record with `fullConditionValueCents`, `resaleValueCents`, `purchaseCostCents`, `availableDay`/`availableYearIndex`; `state/invariants.ts` checks unique machine ids (#1363), resale/purchase non-negative (#1568) and work-order machine references (#934).
-- **Observation / alert.** `get_machinery_status` publishes delivery/lead/queue state; `TIER_NOT_QUALIFIED` names the enabling certification and tool.
-- **Ledger / NAV settlement.** One `equipment`/`cash` posting; NAV bucket `scoring.ts#computeNav` folds each machine's `resaleValueCents` (#780–781).
-- **Exact source symbols.** `catalog/equipment.ts#parseEquipmentCatalog`, `#EQUIPMENT_OPERATIONS`, `#validateMachine`; `engine/equipment-acquisition.ts#machineTierAllowedFor`, `#buyMachine`; `tools/registry/machinery.ts#buy_machine`, `#get_machinery_status`; `engine/machinery.ts#machineDelivered`, `#realisticResaleValueCents`.
+- **Exposed**: yes — one registry entry each for `buy_machine`, `get_machinery_status`, `lease_machine`; no duplicate `sprayer_self_propelled`.
+- **Reachable**: yes in principle — priced purchase advances cash, a T3 operator qualification is an additional gate (`equipment_training` cert or `operatorQualifiedTiers`). New lead 35 days; used immediate.
+- **Executed**: yes — dispatcher → `buy_machine` handler → `applyEffects` post → `buyMachine`/`recordPurchaseBasis`.
+- **Effective**: yes — machine pushed into `machinery.machines` with delivery stamps; cash debited exactly once.
+- **Observable/recoverable**: yes — `get_machinery_status` exposes condition/hours/delivery/NAV basis; `LEAD_TIME_EXCEEDS_HORIZON` names `buy_machine`.
+- **Settled/durable**: yes — persisted in `FarmState.machinery.machines` + ledger; survives ticks.
+- **Repeatable/economical**: static only — the used-NAV basis gap is SP-01.
 
-## Findings and resolution notes
+## Stage verdict
 
-- **SP-01 (Medium, open)** — used purchase at 7,350,000¢ mints `resaleValueCents` ≈ **3,045,000¢**: `fullConditionValueCents` is stamped at the *new* 14,000,000¢ (`registry/machinery.ts:1163`), then `realisticResaleValueCents` applies condition 0.58, hours wear `min(0.6,2000/5000)=0.4`, age `floor(2000/1000)=2 → 0.1`, and 0.25 haircut: `14,000,000×0.58×(1−0.4−0.1)×0.75 = 3,045,000` (`engine/transaction-friction.ts#appraisalResaleCents`, `engine/machinery.ts#machineAgeYears`). `source-verified` arithmetic.
-- **Resolved since prior audit:** `COMMON-06` (recommendationId absent from buy schema) — resolved; `fallbackArgKeysFor` admits `recommendationId` and `registry-types.ts#TOOL_ARG_ALIASES` normalizes `recommendation_id` (`source-verified`). The tier gate is not a dead seam: `equipment_training` is earnable by an employed worker (`source-verified`), though it requires hiring first (agent friction, not a blocker).
+**Fully functional (static)**. No runtime probe executed.
+
+## Findings
+
+- **SP-01 (Medium)** — used unit's `fullConditionValueCents` is the new price, so its `resaleValueCents` (≈3,045,000¢) is far below the 7,350,000¢ paid. See [findings-and-fixes.md](findings-and-fixes.md).
+

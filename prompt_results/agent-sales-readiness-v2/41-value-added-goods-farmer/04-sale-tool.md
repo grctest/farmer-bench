@@ -1,69 +1,40 @@
-# Stage 4 — Sale tool: is `sellFinishedGoodLot` exposed, reachable and settled?
+# Sale tool
 
-## What the docs promise
+## Scope
 
-`lat.md/crop-operations.md` § *Value-added processing*: "`sell_direct` and `sell_product` accept
-`processed_*` lots, price them from that register (caller prices are ignored), check spoilage, and
-post the cash/crop-sales ledger entry; `sell_direct` guards by the resolved lot id, not the product
-id, so a pledged lot needs a release." `lat.md/tool-domains.md` § *Registry groups* says
-`sell_product` is also exposed for processed goods or value-added lines/batches on a farm without
-livestock.
-
-## What the code does
-
-- `src/farmbench/tools/registry/markets.ts#sellFinishedGoodLot` (`:154-288`) is a **private**
-  function, not exported and not a tool. The only caller is the `sell_product` entry
-  (`:910-961`, order 52, phase `M/A/E`), which routes to it when
-  `finishedGoodPriceCentsPerKg(product) !== undefined` (`:927`).
-- Tool admission: `src/farmbench/tools/registry.ts#availableToolsForState` (`:1054-1078`) hides
-  `sell_product` as a livestock-only tool unless `hasDomain(state, 'livestock')` **or**
-  `hasValueAddedInventory` (processed inventory, lines or batches). The probe confirms
-  `sellProduct_noHerdsWithLine: true`.
-- The handler resolves a lot, applies buyer-standing blacklist, contract review, lien lock, both
-  sale gates, then `sellSpotLot` with the register price marked state-derived
-  (`:251-267`), and records the sale against the `elevator` counterparty (`:268-272`).
-- `sell_direct` (`market-channels.ts:466-1385`) is the second outlet; it gates `processed_*` lots with
-  `finishedGoodSaleGate` (`:876-894`) and settles through `settledLotPriceCents` (`:1204-1278`).
+Is `sellFinishedGoodLot` exposed and reachable, and does a finished-good sale post to cash through the dispatcher?
 
 ## What works
 
-- Reachable without livestock: a line or a processed lot is enough.
-- Settled to cash through the dispatcher: probe `sell_product` returned `OK`,
-  `priceCentsPerKg 8500`, `revenueCents 112200`, `cashDelta 112200`, and the finished lot was removed.
-- Buyer standing moved (`elevator` 50 → 52 via `recordBuyerSale` → `recordSaleReputation`).
-- Lien guard is keyed on the resolved lot id (`:208-211`), so a pledged finished lot is refused.
-- Caller price/grade never reach settlement (see [06-caller-price.md](06-caller-price.md)).
+`sellFinishedGoodLot` is a module-private helper in `src/farmbench/tools/registry/markets.ts:170-312`. It is not itself a registered tool, but it has a direct live caller chain through the public dispatcher:
 
-## What is broken or missing for an AI agent
+1. `sell_product` (`src/farmbench/tools/registry/markets.ts:1372-1435`) checks `finishedGoodPriceCentsPerKg(product) !== undefined` at `:1387` and calls `sellFinishedGoodLot`.
+2. `sellFinishedGoodLot` validates product, quantity, buyer standing (`buyerStandingBlock(state, 'elevator')`), contract review, selectable finished lots, lien release, the finished-good gate and provenance, then calls `sellSpotLot(..., priceCentsPerKg, ..., true, priceCentsPerKg)` and `recordBuyerSale(sale.state, 'elevator', sale.revenueCents)`.
+3. `sellSpotLot` posts the cash/crop-sales ledger entry; `sellFinishedGoodLot` recomputes `finance.cashCents = accountBalanceCents(ledger, 'cash')`.
 
-1. **The only finished-good cash tool is `sell_product`, but nothing names it as the recovery for an
-   expiry refusal.** `sellFinishedGoodLot` returns the bare `EXPIRED_PRODUCT` code with
-   `data: { product, quantity }` (`:239-250`), while the alerts point at `sell_direct`
-   (`observe-alerts.ts:2289`). The probe shows `sell_direct` is the worse-paying outlet
-   ([03-price-helper.md](03-price-helper.md)).
-2. **Line capital has no exit.** `sell_structure` refuses with `PRECONDITION_FAILED` and
-   `enablingTool: 'decommission_processing_line'` (`structures.ts:77-83`), but no tool of that name
-   is registered. The probe's dispatcher call returned `NOT_FOUND` (the canonical alias of
-   `UNKNOWN_TOOL`, `tool-codes.ts:65`). `decommissionProcessingLine` (`:836-883`) has **no live
-   caller** anywhere in `src/`. The same hole exists for post-harvest lines
-   (`decommission_postharvest_line` vs `decommissionPostharvestLine`, `postharvest.ts:464`).
-3. **Latent id collision in the only line writer.** `buildProcessingLine` mints
-   `VAL-${kind}-${year}-${day}-${lines.length + 1}` (`:758`). With no removal path it is safe today;
-   the moment a decommission tool lands, build → build → decommission → build can reuse a live
-   structure id and fail the uniqueness invariant.
-4. **`sell_product` silently ignores advertised arguments.** The finished branch never reads
-   `unit` or `lotId`, and `ignoredArgs` only covers price/grade keys (`:942-947`), although both keys
-   are advertised through `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:1215-1217`,
-   `:1273`) and tolerated in the default schema mode. An agent asking for `lb` is charged in the
-   lot's kg, and an agent naming a lot may get another lot of the same product.
-5. **Traceability refusal is relabelled.** `finishedGoodSaleGate`'s `TRACEABILITY_INCOMPLETE` is
-   returned as `RESIDUE_REJECTED` (`:239-250`).
+The parallel finished-good route is `sell_direct` (`src/farmbench/tools/registry/market-channels.ts:499-1300`), which resolves `finishedPrice` at `:548`, gates with `finishedGoodSaleGate` at `:916`, and settles with `settledLotPriceCents`/`sellSpotLot` at `:1293-1395`. Both outlets are registered and admitted on seed 1 (probe `PROBE availability`).
 
-## Fixes
+Probe results on seed 1:
 
-- Register `decommission_processing_line` (and the post-harvest twin) as real tools, or have
-  `sell_structure` decommission the idle line itself; allocate line ids from a persisted high-water
-  mark, not `lines.length`.
-- Return `enablingTool: 'sell_product'` (or `dispose_expired_finished_good`) on an expiry refusal.
-- Echo `unit` in `ignoredArgs` when supplied to the finished-good branch.
-- Pass the block code through instead of mapping it to `RESIDUE_REJECTED`.
+- `sell_product { product: 'processed_cheese', quantity: 11, priceCentsPerKg: 999999, priceCents: 999999, unitPriceCents: 999999, grade: 'florist_a' }` → `code: "OK"`, `priceCentsPerKg: 8500`, `revenueCents: 93500`, `cashDelta: 93500`, `ignoredArgs: ["priceCentsPerKg","priceCents","unitPriceCents","grade"]`, elevator standing 50 → 52, finished lots remaining 0 (`PROBE sell-product-in-date`).
+- `sell_direct { channel: 'direct_csa', crop: 'processed_cheese', ... }` → `code: "OK"`, `priceCentsPerUnit: 9435`, `revenueCents: 20757`, `labourCents: 99`, `cashDelta: 20658` (`PROBE sell-direct-in-date`).
+- The sale ledger reconciles with `finance.cashCents` (`accountBalanceCents`) in the probe; no receivable is created by `sell_product` (it is a cash sale).
+
+## What is broken or missing
+
+- **`sell_product` silently ignores a caller `lotId` for finished goods.** `sellFinishedGoodLot` filters only by `product` and selects the first lot with enough quantity (`markets.ts:195-210`); the `sell_product` branch reads only product and quantity (`:1387-1398`) and its `ignoredArgs` filter (`FINISHED_GOOD_PRICE_ARGS`, `IGNORED_SALE_PRICE_ARGS`, `grade`) does not include `lotId`. With multiple finished batches an agent cannot target a specific lot and is not told its argument was dropped. (`sell_direct` does resolve `lotId` correctly.)
+- **`sell_product` returns a bare code on refusal.** `if (!sold.ok) return { state, code: sold.code, data: { product, quantity } }` (`markets.ts:1400-1402`). An `EXPIRED_PRODUCT` or `SALE_REQUIRES_LIEN_RELEASE` refusal carries no `reason` and no `enablingTool`, unlike `sell_direct`.
+- **Traceability block is mislabelled.** `sellFinishedGoodLot` maps every non-withdrawal/non-expired block from `finishedGoodSaleGate` to `RESIDUE_REJECTED` (`markets.ts:255-264`), so a `TRACEABILITY_INCOMPLETE` refusal tells the agent it failed residue rather than that it needs `record_chain_audit`.
+- **`sell_direct` advertises the wrong enabling tool for spoilage.** `market-channels.ts:922-928` maps `EXPIRED_PRODUCT` to `enablingTool: "get_food_safety_status"` (probe `expiredDirectData.enablingTool`), not `dispose_expired_finished_good`.
+- **`sell_product` availability depends on value-added state.** With no livestock, `sell_product` appears only when processed inventory, a value-added line or a batch exists (`src/farmbench/tools/registry.ts:1096-1125`). That is correct for finished goods, but means an agent that just sold its last finished lot loses the tool until a new batch exists.
+
+## Evidence
+
+- Source: `src/farmbench/tools/registry/markets.ts#sellFinishedGoodLot` (line 170), `src/farmbench/tools/registry/markets.ts:1372-1402` (`sell_product`), `src/farmbench/tools/registry/market-channels.ts:548,916,1293-1395` (`sell_direct`), `src/farmbench/tools/registry.ts:1096-1125` (availability).
+- Probe (`--seed 1`): `PROBE availability`, `PROBE sell-product-in-date`, `PROBE sell-direct-in-date`, `PROBE expired-path` in [probes-current/probe-value-added.seed1.out](probes-current/probe-value-added.seed1.out).
+
+## Status
+
+- Evidence class: `source-verified` and `runtime-probed`
+- Outcome: **works with defects** — the sale settles cash through the dispatcher at the register price; agent ergonomics (lot targeting, refusal reasons, wrong enabling tool) need fixes.
+

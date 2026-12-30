@@ -1,35 +1,74 @@
-# Stage 5 — Recovery and NAV (pivot seam)
+# Stage 5 — Recovery and NAV
 
-Verdict: **Partially functional** [source-verified]. A failed pass is visible with enabling tools and survives tick/year boundaries; water-right capital is counted once in NAV, but the serviced pivot has no NAV value of its own (SEAM-03).
+Date 2026-12-29. Evidence class for this stage: **source-verified** (no runtime probe).
 
-Claim under test: a failed pass is visible as an enabling-tool alert, persists through the tick and year boundary, and pivot plus water-right NAV are counted once.
+## Scope
+
+A failed pass is visible as an enabling-tool alert, persists through the tick and year
+boundary, and pivot plus water-right NAV are counted once.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (source-verified) |
+| Item | Trace | Evidence |
 |---|---|---|
-| Exposed | Pass | `get_water_status` (`water.ts:117`), `get_field_status` (`observability.ts:498`), `manage_water_ops action:status` (`water-operations.ts:346-406`), `inspect_pivot` (`field-work.ts:503+`) are all registered, phase `*` or `M/A/E`, read-only status where applicable. |
-| Reachable | Pass | Failed-pass notices are emitted by the writer with enabling tools: `PIPE_BURST_ACTIVE` / `WATER_RIGHT_EXPIRED` / `NO_WATER_RIGHT` carry `enablingTool: buy_water_right` or `repair_burst_pipe` (`water-rights.ts:1746-1794`); `fieldDecisionProjection.waterService` supplies `nextRejectionCode` + `enablingTool` (`observe-alerts.ts:3821-3881`). `applyReplantFieldCompletion` (`water-operations.ts:844-859`) is the live failed-stand replant path via `replantFieldWorkOrderAlias` (861-877). |
-| Executed | Pass | `applyIrrigateCompletion` calls `failIrrigationOrder` on a missing/expired right (1788-1795) which stamps `settlementFailedReason` on the order (`water-rights.ts:1700-1720`); the burst gate adds a once-keyed notice without posting water/energy (1747-1759). The observation probe re-derives the first engine refusal from the real gate. |
-| Effective | Pass | Notices and the advisory block disclose the exact blocker and the next tool; no silent no-op. Typed codes are exhaustively mapped to prose in `WATER_REJECTION_SENTENCES` (`observe-alerts.ts:3313-3330`). |
-| Observable / recoverable | Pass | Alerts use `noticeEnablingTool`/`resolveEnablingTool` so text-only agents never follow phantom tool ids (`tools.md`, `enabling-tool-integrity.ts`); a capacity clamp returns `suggestedMm`/`remedies` for retry (`water-rights.ts:842-847`). |
-| Settled / durable | Pass | Rights persist (default right has no expiry); `normalizeWater` resets `usedMl` once per crop-year using `lastIrrigationYearIndex/day` (`water-rights.ts:196-213`), so usage neither double-counts across years nor resets mid-year; `irrigationEvents` are bounded and retained across ticks (1951-1956). |
-| NAV counted once | **Partial** | `scoring.ts#waterRightCapitalCents` (390-403) counts each non-expired held right once at `WATER_RIGHT_RESIDUAL_CENTS_PER_ACRE = 1_000` × acres, exposed in `computeNav` (818, 906, 965) and `get_nav_breakdown`. No term reads `field.pivotUniformityPct` or the service outlay, so servicing an asset lowers cash 6,000c and raises no asset — SEAM-03. |
-| Repeatable / economical | Partial (technical) | Recovery paths are idempotent (unique notice ids, `settlementFailedReason` guard); a second service at 100% is refused. Economic viability not probed. |
+| Public read surface | `get_observation` (notices + `waterService`), `get_field_status`, `get_water_status` | `registry/observability.ts:511`; observation alerts |
+| Failure writer | `applyIrrigateCompletion` → `failIrrigationOrder(state, order, code)` | `water-rights.ts:1698-1720`, `:1778-1795` |
+| Failure notice | `NO_WATER_RIGHT` / `WATER_RIGHT_EXPIRED` notice with `enablingTool: 'buy_water_right'` | `water-rights.ts:1768-1795` |
+| Burst failure | `PIPE_BURST_ACTIVE` notice (message names `repair_burst_pipe`; **no `enablingTool` field**) | `water-rights.ts:1746-1758` (SEAM-16) |
+| Gate rejection mapping | `WATER_REJECTION_SENTENCES` + `waterRejectionEnablingTool` for observation `nextRejectionCode` | `observe-alerts.ts:3741-3775`; `:4258-4335` |
+| Persistence | `state.notices` is append-only in state; observation caps at `MAX_OBSERVED_NOTICES` keeping actionable notices first; `NoticeState.yearIndex` recorded | `observe-views.ts:7746-7798` |
+| Order status | `failWorkOrder(candidate, reason)` sets `status: 'failed'` | `water-rights.ts:1713` |
+| Retry path | new `irrigate_field` order (after `buy_water_right` / `repair_burst_pipe`) | `field-work.ts:448` |
+| Water-right NAV | `waterRightCapitalCents`: `acres × 1,000 c` for each right whose `expiresYearIndex >= yearIndex` | `scoring.ts:373`, `:417-431`, `:917` |
+| NAV once | `invariants-sensing-marketing-water.ts#assertWater` rejects duplicate right ids; `acquireWaterRight` filters the replaced id; one right per field id by construction | `invariants...:366-380`; `water-rights.ts:340-360` |
+| Pivot NAV | none (no pivot term in `scoreFarmRun`) | `scoring.ts` (SEAM-03) |
+| Unpurchased right | lazily created `defaultRight` has `acres = field.acres`, no expiry → adds `acres × 1,000 c` NAV after a first order | `water-rights.ts:246-260`; `field-work-irrigation-gates.ts:128-136` (SEAM-01) |
+| Failed-pass recovery helper | `applyReplantFieldCompletion` / `replantFieldWorkOrderAlias` — no live caller in `src/` | `water-operations.ts:890`, `:907` (SEAM-07) |
+| Exact symbols | `water-rights.ts#failIrrigationOrder`, `#applyIrrigateCompletion`; `observe-alerts.ts#WATER_REJECTION_SENTENCES`, `#waterRejectionEnablingTool`; `scoring.ts#waterRightCapitalCents` | — |
 
-## Complete trace
+## Trace
 
-- **Public tool / action / schema:** status reads `get_water_status` / `get_field_status` / `manage_water_ops status`; recovery `manage_water_ops action:pivot`, `buy_water_right`, `repair_burst_pipe`, `replant_field` alias.
-- **Registration / availability:** `waterToolEntries`, `observabilityToolEntries`, `waterOpsToolEntries`, `infrastructureToolEntries`; no gating predicate on the status tools.
-- **Handler:** `applyIrrigateCompletion` failure branches (`water-rights.ts:1746-1795`); `fieldDecisionProjection` (`observe-alerts.ts:3785-3882`); `applyReplantFieldCompletion` (`water-operations.ts:844`).
-- **Engine mutation:** notices, `settlementFailedReason`, once-per-year `usedMl` reset, retained events; replant applies the priced playbook effect.
-- **Scheduler / Night caller:** completion via scheduler (`scheduler/index.ts:2689`); year rollover handled by `normalizeWater` on the next water call, not by a separate Night job.
-- **Persisted state / invariants:** `state.water`, `state.notices`, `state.workOrders`; `assertWater` invariants on rights/wells.
-- **Observation / alert:** `waterService.nextRejectionCode/Reason/enablingTool`, status `pivots[]`, notices, `get_nav_breakdown` `waterRights` bucket.
-- **Ledger / NAV settlement:** energy posted once per pass; water-right capital counted once at 1,000c/acre; pivot service has no NAV bucket (SEAM-03).
-- **Exact source symbols:** `src/farmbench/engine/water-rights.ts#failIrrigationOrder`, `#normalizeWater`, `#waterPriorityAdvisory`; `src/farmbench/engine/observe-alerts.ts#WATER_REJECTION_SENTENCES`, `#waterRejectionEnablingTool`; `src/farmbench/engine/water-operations.ts#applyReplantFieldCompletion`; `src/farmbench/engine/scoring.ts#waterRightCapitalCents`, `#computeNav`.
-- **Evidence class:** source-verified (no runtime probe).
+1. **Failed pass is visible.** A settlement failure creates a `NoticeState` and calls
+   `failIrrigationOrder`, which sets the work order to `failed` with the code as the failure
+   reason. The notice is returned by `get_observation.notices` with its `yearIndex`, phase and
+   enabling tool. The two entitlement failures (`NO_WATER_RIGHT`, `WATER_RIGHT_EXPIRED`) carry
+   `enablingTool: 'buy_water_right'`.
+2. **Enabling tool — partial.** `PIPE_BURST_ACTIVE`, `IRRIGATION_CAPACITY_CLAMPED`,
+   `IRRIGATION_OVERAPPLICATION` and `PIVOT_UNIFORMITY` notices have no `enablingTool` field and
+   no `NOTICE_TOOL_BY_CODE` entry, so the observation leaves them non-actionable (SEAM-16).
+   The field's `waterService.enablingTool` still resolves the rejection code through
+   `waterRejectionEnablingTool`, so recovery is discoverable from the field report.
+3. **Persists through tick and year boundary.** `state.notices` is a persisted array and is not
+   pruned at the year boundary; the observation view merges state notices with cold-exposure
+   notices and slices to `MAX_OBSERVED_NOTICES` with actionable notices first. An old notice
+   can therefore be dropped from the view under pressure, but the state record persists.
+4. **Retry / recovery.** `failWorkOrder` moves the order to `failed` (no automatic retry). The
+   agent can re-issue `irrigate_field` after `buy_water_right`/`repair_burst_pipe`. The
+   promised SF-01 failed-pass helper (`applyReplantFieldCompletion`) is only reached from
+   `replantFieldWorkOrderAlias`, which has no live caller (SEAM-07).
+5. **NAV once.** `waterRightCapitalCents` walks `state.water.rights` once; each right is
+   counted once (`rightIds` uniqueness is asserted in the invariant gate). The same bucket is
+   then used by both the holding and forced-liquidation books (`apply`/`waterRights` weight
+   0.7 at line 1179). A pivot contributes nothing (SEAM-03).
+6. **NAV cheaply inflated.** Because the feasibility gate commits `ensureFieldWater`'s lazy
+   `defaultRight` (`acres = field.acres`, no `expiresYearIndex`), the first irrigation order on a
+   pivot/home-yard parcel adds `field.acres × 1,000 c` to NAV without any purchase (SEAM-01).
+   A 120-acre pivot parcel gains 120,000 c.
+7. **Durability.** The right and its `usedMl` are persisted across phases and year rollover;
+   `normalizeWater` resets `usedMl` when `yearIndex` changes (only when next invoked through
+   `ensureFieldWater`). No invariant rejects an unpurchased right.
 
-## Stage note
+## Gate verdict
 
-SF-01 from the prior audit is addressed in current source: typed feasibility codes, mapped sentences with enabling tools, and `applyReplantFieldCompletion` for the failed-stand path are all live. The remaining NAV gap (SEAM-03) means a careful agent is penalized on the score for servicing a pivot, even though the service improves the delivered-depth factor.
+| Gate | Result |
+|---|---|
+| Exposed | Pass |
+| Reachable | Pass |
+| Executed | Partial — failed-pass notices exist; SF-01 recovery helper unwired |
+| Effective | Partial — balanced/observable, but NAV inflation via lazy default right |
+| Observable | Partial — water notices work; burst/clamp lack `enablingTool` |
+| Settled & durable | Partial — NAV counted once, pivot has no NAV |
+| Repeatable & economical | Partial |
+
+**Stage verdict: partially functional** (SEAM-01, SEAM-03, SEAM-07, SEAM-16).
+

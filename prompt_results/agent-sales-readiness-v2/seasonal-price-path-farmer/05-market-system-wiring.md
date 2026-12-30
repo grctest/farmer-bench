@@ -1,56 +1,65 @@
-# Stage 5 — Market system wiring: is there a live nightly caller?
+# 5. Market system wiring
 
-## What the docs promise
-
-`lat.md/events-markets.md#Markets and prices`: closing happens only on the
-evening phase and is idempotent within a day. `lat.md/simulation.md#Tick
-ordering`: one choke point runs every phase tick in canonical order, and the
-`markets` slot is part of the fixed set. `lat.md/design-decisions.md#Comparability
-contracts`: the system set is asserted, never silently divergent.
-
-## What the code does
-
-- `src/farmbench/engine/market-system.ts#createMarketSystem` returns the tick
-  system named `markets`. Inside `run`, `stepMarketPrices(market, seed,
-  clock.day, clock.phase, clock.yearIndex)` runs at line 469, where
-  `clock = context.completedClock` and `seed = systemSeed(context)`.
-- `src/farmbench/engine/systems.ts#createStandardSystems` always pushes
-  `createMarketSystem(options.grainHandling)` (line 196), and
-  `standardSystemNames` includes `'markets'` (line 144).
-- `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` places `markets` before
-  `supplyShocks`, `competitors` and `finance`.
-- `src/farmbench/engine/facade.ts#endPhase` → `runTick(run.state, systems,
-  {seed: run.seed}, ...)` runs it on every phase; `dispatcher.ts#createSession`
-  assembles the same systems.
-- The clock advances before systems run (`runTick` passes `completedClock`), so
-  the evening close is written on the evening→night transition, exactly once
-  per day, and `lastClose` makes a replay idempotent.
-
-## Probe result
-
-`probes/probe-market-path.ts`: `nonEveningReturnsSameState: true`; a second
-evening step for the same day returns the same object (`idempotentSameDay:
-true`). `probes/probe-spot-sale.ts` runs the real dispatcher for two phases and
-observes day 1 evening with the market present.
-
-## Night-side work in the same system
-
-The same `createMarketSystem` run also does the Night-only work documented in
-`lat.md/finance-night.md`: forward delivery, processing, flower cooler cost,
-delivery-window misses, futures expiry/mark/maintenance, limit orders, option
-marks and margin calls. Ordering is load-bearing: `stepMarketPrices` runs first
-so the evening close prices all of it, and `finance` runs later so the
-market-rhythm report step sees the settled close.
+**Question:** does `createMarketSystem` have a live nightly caller that steps prices every day of the season?
 
 ## Verdict
 
-**Pass.** The system is in the canonical set, runs on every simulated day, steps
-only on evening, and is idempotent. No missing caller, no dead wiring.
+**Works.** `createMarketSystem` is part of the canonical standard system set, runs on every phase tick, steps prices on the evening completion, records `lastClose` and `closeHistory`, and is exercised by the live dispatcher session.
 
-## Caveat (not a wiring defect)
+## Source trace
 
-Because `sell_spot` is Evening-only and the close is written at the end of
-Evening, an agent selling in the evening acts on the previous close. Only
-`place_limit_order` fills against the same day's close in the Night pass (a
-forward delivery due that evening also settles there, but at its locked price).
-See [06-timing-decision.md](06-timing-decision.md).
+| Link | File / symbol |
+|---|---|
+| System factory | `src/farmbench/engine/market-system.ts#createMarketSystem` (line 453) |
+| Step call | `market-system.ts:489` → `stepMarketPrices(market, seed, clock.day, clock.phase, clock.yearIndex)` |
+| Close history | `market-system.ts:533` → `recordMarketClose` (`markets.ts:81`) when a new close is struck |
+| Standard assembly | `src/farmbench/engine/systems.ts#createStandardSystems` (line 231) pushes `createMarketSystem(options.grainHandling)` at line 278 |
+| Canonical order | `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` — slot `markets` at index 9 |
+| Session wiring | `src/farmbench/runner/dispatcher.ts:479` — `systems: createStandardSystems(systemOptions)` and `expectedSystems: standardSystemNames(systemOptions)` |
+| Tick choke point | `src/farmbench/engine/facade.ts#endPhase` (line 300) → `runTick` (`tick.ts:85`), which passes the pre-advance clock as `completedClock` |
+
+Because the `clock` is advanced before systems run, `createMarketSystem` sees `completedClock` = the phase that just closed; the evening close therefore lands at the evening→night transition. `stepMarketPrices` is a no-op on `morning`, `afternoon` and `night`.
+
+## Fixed-seed probes (`--seed 1`)
+
+**Live session probe** (`createRun({ seed: '1' })` + `createSession` + three `end_phase` calls = morning→afternoon→evening→night→day 2 morning):
+
+```json
+{
+  "liveSession": {
+    "phaseAfterThreeEnds": "morning",
+    "day": 2,
+    "lastCloseBefore": null,
+    "lastCloseAfter": { "yearIndex": 0, "day": 1 },
+    "closeHistoryLengthAfter": 1,
+    "cornBefore": 460,
+    "cornAfter": 462
+  },
+  "systemAssembly": { "marketsInStandardNames": true, "marketsInStandardSystems": true, "order": 9 }
+}
+```
+
+**365-night probe** (`createMarketSystem().run` for days 1..365 at the evening `clockAtTick`):
+
+```json
+{
+  "nightlyPath365": {
+    "firstQuote": 462, "lastQuote": 457,
+    "min": 389, "max": 514,
+    "finalLastClose": { "yearIndex": 0, "day": 365 },
+    "closeHistoryLength": 365,
+    "day150": 450, "day225": 403
+  }
+}
+```
+
+The 365-close path matches the pure `stepMarketPrices` probe in [02-seeded-daily-path.md](02-seeded-daily-path.md) (min 389, max 514, day 150 = 450, day 225 = 403, day 365 = 457), so the live system is stepping the same deterministic path.
+
+## Notes
+
+- No stage-5 blocker.
+- The one observable consequence of the `completedClock` design is that during evening of day D the quote is the day-(D-1) close; the current day's close is only visible after the night tick. See [06-timing-decision.md](06-timing-decision.md).
+
+## Evidence class
+
+`runtime-probed` (live session and 365-night probes, seed 1) + `source-verified` (assembly, ordering and session wiring).

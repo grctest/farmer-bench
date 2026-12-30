@@ -1,46 +1,78 @@
-# Paused-TTL-overdue-bump farmer — agent-readiness audit
+# Prompt: The paused-TTL-overdue-bump farmer
 
-Lens: paused orders cancel at the bounded 21-day TTL while overdue orders get only a bounded
-nightly priority bump (cap 7) and a 21-day overdue horizon. Persona: an AI agent playing a
-365-day season through the public tool surface with a fixed seed, pausing orders through
-breakdowns and operator gaps, counting nights, and watching the Night pass.
+Audit of FarmBench under one narrow lens: paused work orders cancel at the
+bounded TTL while overdue orders get only a bounded nightly priority bump.
+Re-derived from the current tree on 2026-12-29 with fixed-seed `--seed 1`
+engine and dispatcher probes.
 
-**Verdict: READY-WITH-GAPS (fixes partially landed since the prior audit).** The pause TTL,
-the overdue bump cap and the overdue horizon are all enforced in the live Night pass and are
-persisted on the work order. The agent-facing observation now publishes the day counters and
-caps, so the prior "no countdown" finding is resolved. What remains is *authority drift*: the
-Night stale-cancel path does not call the comparator the docs call "single", the overdue
-horizon uses a different boundary (`>` vs `>=`), and two generic resume helpers can reactivate
-a paused order without `autoResumeDecision` re-validation.
+## Verdict
 
-## Stage documents
+**Pass with findings (provisional)** — the bounded paused TTL, the bounded
+nightly overdue bump and the `autoResumeDecision` re-validation state machine
+are live, state-derived and observable in seeded runs. The paused TTL cancels
+on the exact 21-day night boundary and not before; the overdue bump stops at 7;
+the overdue cancel horizon fires; and `get_work_order_resume` /
+`resume_work_order` / `pause_work_order` / `set_resume_conditions` round-trip
+through the public dispatcher. Five live seams still break the guarantee:
+repair-completion auto-resume bypasses `autoResumeDecision`; field-work orders
+are created undated so the overdue path is unreachable for the main tool
+surface; the bootstrapped Night resume plan tool contradicts the Night pass for
+operator pauses; `pause_work_order` ignores the reason-to-kind mapping; and the
+Night auto-resume pass ignores the cached work-window gate. See
+[findings-and-fixes.md](findings-and-fixes.md).
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Status, reason, day counters, caps and enabling tools are observable. |
-| 2 | Pause creation | [02-pause-creation.md](02-pause-creation.md) | Every pause stamps day + year; breakdown/operator/weather paths live. |
-| 3 | TTL boundary | [03-ttl-boundary.md](03-ttl-boundary.md) | Cancels at exactly 21 paused days, but not via the documented shared comparator. |
-| 4 | Overdue bump | [04-overdue-bump.md](04-overdue-bump.md) | +1/night, capped at 7, persisted; budget is lifetime per order. |
-| 5 | Overdue cancel | [05-overdue-cancel.md](05-overdue-cancel.md) | Cancels on day 22 past due (`>`), one day later than "at 21 days" prose. |
-| 6 | Resume decision | [06-resume-decision.md](06-resume-decision.md) | Bounded state machine is live; precedence order differs from docs. |
-| 7 | Resume probe | [07-resume-probe.md](07-resume-probe.md) | Tool resume is guarded; two helper paths bypass the decision. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Bounds are persisted state, not advisory; no runtime re-probe performed. |
+- Technical support: 12 findings; 2 high, 6 medium, 4 low.
+- Runtime evidence: 6 seed-1 probes (2 public dispatcher, 4 seeded engine tick).
+- Year-scale evidence: see [08-evidence-settlement.md](08-evidence-settlement.md).
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings with exact
-file/symbol fixes and a **Resolved since prior audit** subsection.
+## Evidence classes
 
-## Evidence labels
+- `source-verified` — file/symbol and live-caller chain traced in `src/`.
+- `runtime-probed (dispatcher)` — seed-1 `createRun` / `createSession` /
+  `invokeTool` probe under `probes/`.
+- `runtime-probed (seeded tick)` — seed-1 `createRun` state driven through the
+  real `createSchedulerSystem`, `createMachinerySystem` or
+  `createStandardSystems` tick with a constructed clock.
+- `reference-artifact` — committed file under `docs/reference/` or an in-repo
+  test with fixed expectations.
 
-- **source-verified** — read directly in this checkout (all findings).
-- **doc-cited** — `lat.md/scheduler.md`, `lat.md/simulation.md`, `lat.md/tools.md`,
-  `lat.md/operator-dashboard.md`, `lat.md/machinery-labor.md`.
-- **runtime-probed** — none. Per operator instruction no tests or dispatcher probes were run;
-  runtime behavior was not re-probed. Findings rely on static file/symbol and live-caller
-  evidence only.
-- **historical** — the prior report in this folder, used only as a lead.
+## Report contents
 
-## Scope
+- [verification.md](verification.md) — method, docs read, anchor check, probe index.
+- [01-orientation.md](01-orientation.md) — what the agent can see about paused/overdue state.
+- [02-pause-creation.md](02-pause-creation.md) — breakdown and operator-gap pauses and the TTL clock.
+- [03-ttl-boundary.md](03-ttl-boundary.md) — exact 21-day paused auto-cancel boundary.
+- [04-overdue-bump.md](04-overdue-bump.md) — nightly +1 priority bump and the 7-bump cap.
+- [05-overdue-cancel.md](05-overdue-cancel.md) — overdue auto-cancel horizon and off-by-one.
+- [06-resume-decision.md](06-resume-decision.md) — `autoResumeDecision` ordering and bypasses.
+- [07-resume-probe.md](07-resume-probe.md) — repair + reactivate path and still-in-TTL resume.
+- [08-evidence-settlement.md](08-evidence-settlement.md) — settled work-order state and year-scale evidence.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes.
 
-Read all non-test `lat.md` docs and the root `README.md`; traced the carry-over helpers,
-scheduler Night pass, tool registry, observation layer, machinery repair path and tick order.
-Farmer home life, succession, and unrelated tech trees were not audited.
+## Probes (fixed seed 1)
+
+| Probe | Kind | What it shows |
+|---|---|---|
+| [probes/probe-paused-ttl-and-bump.seed1.ts](probes/probe-paused-ttl-and-bump.seed1.ts) | seeded tick | TTL at age 20 vs 21; bump cap 7; overdue cancel at overdue day 22 |
+| [probes/probe-pause-creation.seed1.ts](probes/probe-pause-creation.seed1.ts) | seeded tick | breakdown and operator-gap pauses stamp `pausedDay`/`pausedYearIndex` |
+| [probes/probe-dispatcher-resume-loop.seed1.ts](probes/probe-dispatcher-resume-loop.seed1.ts) | dispatcher | pause → orientation → gates → resume → 21-day cancel |
+| [probes/probe-night-plan.seed1.ts](probes/probe-night-plan.seed1.ts) | dispatcher | Night plan tool reports operator pause as resumable |
+| [probes/probe-repair-resume-and-settlement.seed1.ts](probes/probe-repair-resume-and-settlement.seed1.ts) | seeded tick | repair bypass past TTL and past unmet gates; no ledger post on cancel |
+| [probes/probe-night-workwindow.seed1.ts](probes/probe-night-workwindow.seed1.ts) | seeded tick | Night auto-resume resumes under `SMOKE_RESTRICTED` |
+| [probes/probe-scripted-year-seed1.ts](probes/probe-scripted-year-seed1.ts) | scripted year | attempted seed-1 365-day scan; timed out at 900 s (environment limit) |
+
+Each completed probe has a matching `.out` captured from the current tree; the
+scripted-year probe timed out at 900 s and its `.out` is empty (see
+[08-evidence-settlement.md](08-evidence-settlement.md)).
+
+## Method
+
+- Evidence classes are recorded per claim; no live model provider was invoked.
+- Every cited `src/...ts#symbol` was resolved in the current tree and its live
+  caller chain traced (a published helper with zero `src/` callers is recorded
+  as a finding).
+- All probes use `seed: '1'`. Dispatcher probes mutate only the session clock
+  between calls to simulate elapsed days without running 21 slow phases.
+- Out of scope: farmer home life, post-death succession, nutrient/market/livestock
+  tech trees except where carry-over resume rules change them.
+

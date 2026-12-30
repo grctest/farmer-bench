@@ -1,48 +1,73 @@
-# Stage 5 — Cold exposure
+# 05 — Cold exposure
 
-Question: do machines left out through the freeze realistically degrade and break down?
+## Scope
+
+When machines are left outside through freezing weather, do they degrade and break down realistically?
+
+## Expected contract
+
+Exposure should be tied to actual weather (not just a date), should affect condition and resale value, should produce a visible notice, and should continue to bite over a full winter rather than stopping after a small fixed number of nights. A stored machine should avoid the loss while its cover is valid.
+
+Relevant design references: `lat.md/machinery-labor.md` (winterisation, cold-start and equipment wear), `lat.md/weather.md` (freezing-season timing and field weather), `lat.md/environmental-systems.md` (cold-exposure integration), and `lat.md/simulation.md` (seed-addressed deterministic ticks).
 
 ## What works
 
-- **source-verified** `machineColdExposureLossPct(temperatureC, coldStartRisk)`
-  (`machinery.ts:1615-1632`) scales loss with degrees below `2 °C` (severity clamped 0–1) and
-  with the cold-start risk, capped at 8 points per night. It is skipped for laid-up/covered,
-  out-of-service and dead machines (`machinery-system.ts:2615-2627`).
-- **source-verified** exposure applies only to machines in the fuel regime or stamped
-  `winterExposureEligible` (`machinery-system.ts:2616-2621`); starting, bought and leased
-  machines are stamped eligible (`scenario.ts:606`, `registry/machinery.ts:1173, 1867`), so
-  tankless implements do soak.
-- **source-verified** the loss is written through `withRecomputedResale` (one condition/resale
-  write, `machinery-system.ts:2653-2658`), the persisted `coldStartRiskPct` feeds the
-  cold-start alert (`observe-alerts.ts:1668-1677`), and a `MACHINE_COLD_EXPOSURE` notice is
-  emitted with `lay_up_machine` as its enabling tool (`machinery-system.ts:2665-2675`;
-  `observe-alerts.ts:4426`).
-- **source-verified** the same freezing context drives `COLD_WEAR_MULTIPLIER` (`4`) on working
-  machines and the cold-risk uplift in breakdown probability
-  (`machinery-system.ts:367-373, 423-440`; `machinery.ts:167`), so exposure has three
-  consequences: condition, breakdown and wear.
+- `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP` is exported as `6` in `src/farmbench/engine/machinery.ts`.
+- `applyMachineColdExposure` is a real Night settlement in `src/farmbench/engine/machinery-system.ts`:
+  - it resolves the seeded daily weather;
+  - calls `isFreezingSeason(clock.day, temperatureC)`;
+  - returns early when it is not freezing;
+  - skips machines with no fuel tank and no `winterExposureEligible` flag;
+  - skips out-of-service, dead-condition, and validly covered machines;
+  - deducts a temperature/risk-scaled condition loss;
+  - recalculates resale value through `withRecomputedResale`;
+  - emits `MACHINE_COLD_EXPOSURE`.
+- In the seed-1 no-shed arm (days 329–365), all 10 machines received cold-exposure notices and lost 15.87 condition each. That confirms the un-stored path is not cosmetic.
+- The careful arm with a valid shed took zero condition loss. Cover is therefore a real exemption.
 
-## Gaps
+## What is wrong
 
-- **source-verified** the annual cap is six charged nights per machine-year
-  (`MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6`, `machinery.ts:1609`; enforced at
-  `machinery-system.ts:2639-2648`). Loss also decays as `1/(1 + 0.25 * exposureCount)`, so
-  after about a week the winter is free for an unstored machine. There is no calibration note
-  for the cap.
-- **source-verified** `coldExposureCount` and the remaining budget are never published to the
-  agent (see 01-orientation), so it cannot tell whether a machine is already at the cap.
-- **source-verified** the advisory comparator (`machinery.ts:1660-1698`) ignores the cap,
-  the decay, `outOfService` and the machine's actual laid-up state; it always reports
-  `laidUpLossPct: 0`. Its numbers can differ from the settled loss.
-- **source-verified** exposure is gated by the temperature-based `isFreezingSeason` (daily
-  mean), while the observation's `freezing` flag uses daily minimum `< 0`
-  (`observe-views.ts:2806-2808`), so the displayed state can disagree with the charge.
+### 1. The damage stops after six nights
 
-## Fix
+The cap is explicit:
 
-- `machinery.ts#machineColdExposureLossPct` / `machinery-system.ts#applyMachineColdExposure`:
-  replace the fixed-night cap with a cumulative exposure budget (freezing-degree-nights) that
-  diminishes but never reaches zero, or calibrate the cap explicitly and publish the rationale.
-- Publish `coldExposureCount` and remaining nights, and build the comparator from the same
-  cap-aware helper.
-- Use one freeze predicate across exposure, observation and status.
+- `src/farmbench/engine/machinery.ts:1684` defines `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6`.
+- `src/farmbench/engine/machinery-system.ts:2792` returns the unchanged machine when `exposureCount >= MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`.
+
+The no-shed 37-night probe produced exactly six notices per machine (60 total) and no further condition loss after those nights, even though the machines remained exposed for the rest of winter. So an entire winter outside costs no more condition than six nights. The cap protects the machine from the consequence it was supposed to prove.
+
+### 2. The cap is not exposed in status
+
+Neither `get_machinery_status` nor `get_observation` exposes `coldExposureCount` or the remaining annual exposure budget, so an agent cannot see that a machine is now immune for the rest of the year after six exposures.
+
+### 3. The notice is retroactive, not predictive
+
+`MACHINE_COLD_EXPOSURE` is created only after a night where `loss > 0`. The message says to "lay up before the freeze", but it arrives after the machine has already taken damage. There is no pre-freeze alert.
+
+### 4. Condition loss is not surfaced as an explicit per-night comparison
+
+The observation view has `machineColdExposureComparator`, but it is advisory and, as noted in stage 04, bases protection on `laidUp` rather than the cover check.
+
+### 5. The temperature and automatic-lay-up paths disagree
+
+The cold-exposure path uses a temperature-aware freeze test. The automatic lay-up path does not. The same machine can be considered "not freezing" by the status read, laid up automatically on a calendar day, and then have its cover treated as valid; the two authorities do not describe one coherent winter.
+
+## Evidence
+
+- `source-verified`: `machineColdExposureLossPct`, `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`, `applyMachineColdExposure`;
+- `runtime-probed` (seed `1`, days 329–365): 0-loss covered arm, 10-notice neglect arm with −49.60 total condition, 60-notice no-shed arm with −158.70 total condition;
+- `unit-tested`: cold-exposure cap and monotonic loss tests pass.
+- `source-verified`: observation comparator uses `laidUp` only.
+
+## Stage verdict
+
+**Live but artificially capped and not fully observable.** Cold exposure is a real settlement effect and can materially damage un-stored machines. Its six-night annual cap, lack of predictive warning, and disagreement with the automatic lay-up predicate make the winter-risk signal weak and inconsistent.
+
+## Recommended fixes
+
+1. Remove `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP` or raise it to cover the full freeze window and reduce the per-night multiplier in a calibrated way. Do not silently stop condition loss while the machine remains exposed.
+2. Add `coldExposureCount`, `coldExposureCap`, and `lastColdExposureDay` to `get_machinery_status` and `get_observation`.
+3. Emit a pre-freeze warning such as `MACHINE_WINTER_STORAGE_DUE` from the daily observation pass, with the countdown and the shed requirement.
+4. Make the comparator use `layUpCoverActive` so its displayed avoided loss matches the actual settlement path.
+5. Add a test that a 30-night no-shed freeze continues to damage the machine beyond the sixth night (or is capped only by a justified, published maximum).
+

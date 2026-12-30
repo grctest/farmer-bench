@@ -1,89 +1,71 @@
-# Stage 4 - Night posting: does `patronageNight` actually post the distribution?
+# Stage 4 — Night posting
 
-**Question:** does `patronageNight` actually post the distribution on the finance night path?
+*Does `patronageNight` actually post the distribution on the finance night
+path?*
 
-**Stage verdict: PARTIAL (wired, ordered, but vacuous in normal play).** `patronageNight` is called
-by the Night composer in the documented slot and is correctly moved ahead of the tax audit on day
-365. Its paying branch, however, requires `deliveredBushels > patronizedBushels`, and the only live
-writer of those fields sets them equal in the same call. In a normal run the function only updates
-`lastPatronageYearIndex`; the actual half-cash/half-equity distribution happens inside
-`deliver_to_coop` at delivery.
+## Design intent
 
-## Authorities
+- `lat.md/finance.md:23`: day 365 is special — patronage settles after the tax
+  audit on ordinary nights but **before** it on the final night, so cooperative
+  cash is included in measured income.
+- `lat.md/finance-night.md:39`: the composer runs patronage before the tax audit
+  on day 365.
+- `lat.md/community-welfare.md:37`: the day-365 Night pass is the single payer of
+  cash and allocated equity; both legs are taxable on receipt.
 
-- **Doc:** `lat.md/finance.md#Night settlement` - "Day 365 is the exception: patronage settles after
-  the tax audit on ordinary nights but before it on the final night, so cooperative cash is
-  included in measured income."
-- **Doc:** `lat.md/finance-night.md#Transfers and compliance` - "`patronageNight` ... settle
-  transfers"; "On day 365 the composer runs patronage before the tax audit".
-- **Doc:** `lat.md/community-welfare.md#Cooperatives` - "Patronage is capped once per year by
-  `lastPatronageYearIndex`."
+## Source-verified
 
-## Live-caller chain (source-verified)
+- Composer: `src/farmbench/engine/finance-system.ts#createFinanceSystem`
+  (lines 156–171). On `clock.day === 365`, `taxAuditNight` is deferred until
+  after `patronageNight`; other nights keep the historical order.
+- Payer: `src/farmbench/engine/finance/transfers-night.ts#patronageNight`
+  (line 78). It is imported and invoked at `finance-system.ts:167`.
+- Once-per-year guard: `coop.lastPatronageYearIndex !== clock.yearIndex` plus
+  ledger `onceKey`s `settlement:coop-patronage-cash:...` and
+  `...-equity:...`, so a second Night pass cannot pay twice.
+- Tax base: `src/farmbench/engine/finance/transfers-night.ts#taxableIncomeIncludingPatronageCents`
+  (line 44) includes `coop_patronage`; `src/farmbench/engine/tax.ts`
+  `TAX_INCOME_ACCOUNTS` (line ~112) also includes `coop_patronage`.
 
-- `src/farmbench/engine/finance-system.ts:158` `patronageSettlesTonight = clock.day === 365`;
-  `:165-172` skips the audit before patronage on that night and runs it after; `:169`
-  `next = patronageNight(next, ctx)`.
-- `src/farmbench/engine/finance/transfers-night.ts:62` `patronageNight`:
-  - `:72` runs only on day 365 with a co-op seam;
-  - `:77-80` requires `lastPatronageYearIndex !== year` and absent once keys;
-  - `:81-85` `eligibleBushels = max(0, delivered - patronized)`, `totalPatronage =
-    coopPatronageCents(eligibleBushels)`;
-  - `:86-162` if positive: splits, posts cash (`postOnceKeyedLedgerEntry`,
-    `settlement:coop-patronage-cash:coop:<year>`) and equity (`coop_equity` debit /
-    `coop_patronage` credit), updates equity/cash/patronized/last year, emits `COOP_PATRONAGE`;
-  - `:163-175` if zero: only sets `patronizedBushels = delivered` and `lastPatronageYearIndex`.
-- The only writer of `deliveredBushels`/`patronizedBushels` is `deliver_to_coop`
-  (`community.ts:820-823`), which adds the same `conformingBushels` to both.
+## Runtime-probed (`--seed 1`)
 
-## Probe evidence (runtime-probed, `--seed 1`)
+`run/probe-coop-season.output.txt` (day 365 Night tick):
 
-After one 100-bu delivery: `deliveredBushels: 100, patronizedBushels: 100`. A full night close after
-the delivery left `lastPatronageYearIndex` unset until day 365 (not reached in the one-day probe);
-the arithmetic `eligible = 100 - 100 = 0` is the same every day.
+- Before: `ledgerCoopPatronage: 0`, `cashPatronageCents: 0`,
+  `patronizedBushels: 0`, `taxableIncomeIncludingPatronageCents: 225000`.
+- After: `ledgerCoopPatronage: 25000`, `cashPatronageCents: 12500`,
+  `patronizedBushels: 5000`, `lastPatronageYearIndex: 0`,
+  `taxableIncomeIncludingPatronageCents: 250000`.
+- Two ledger postings were written (cash leg and equity leg, both crediting
+  `coop_patronage`), and the `COOP_PATRONAGE` notice was filed.
+- Taxable income rose by the full 25,000c — i.e. the cash **and** equity legs
+  are measured as income on receipt, matching the documentation.
 
-## Findings
+## What works
 
-### N1 [Medium] The day-365 patronage distribution can never pay in a normal run
-Every live delivery path marks its bushels patronized at delivery, so `eligibleBushels` is always
-zero and the branch at `transfers-night.ts:86-162` is unreachable for tool-driven volume. The
-documented day-365 event therefore only stamps `lastPatronageYearIndex` (and may trip the
-`COOP_PATRONAGE` notice invariant in legacy saves). The `lat.md` pages present day-365 patronage as
-the settlement event, while the code pays at delivery.
+- `patronageNight` is live on the finance Night path, at the documented day-365
+  slot and before the tax audit.
+- Both cash and equity legs are posted to the ledger and counted in taxable
+  income.
+- The once-per-year guard and `patronizedBushels` watermark prevent double
+  payment.
 
-**Fix (choose one authority):**
-- If delivery-time payment is the authority: delete the paying branch (and the day-365 audit
-  reordering rationale), document that patronage is paid per delivery, and keep
-  `lastPatronageYearIndex` only as an audit stamp; or
-- If the year-end event is the authority: stop incrementing `patronizedBushels` in
-  `deliver_to_coop`, pay only an advance there (or none), and let `patronageNight` settle the
-  remainder once per year. If both are intended, introduce an explicit `advancedBushels` field so
-  the remainder is auditable, and publish it.
+## What is broken or missing for an agent
 
-### N2 [Medium] The equity half is booked to income, so both halves are taxed at receipt
-`transfers-night.ts:135-154` and `community.ts:771-789` credit `coop_patronage`, which is an income
-account in `TAX_INCOME_ACCOUNTS` (`src/farmbench/engine/tax.ts:115-122`) and is read by
-`taxYearIncomeCents` (`tax.ts:130-146`). Probe: a 250c cash + 250c equity split left a
-`coop_patronage` balance of 500. `lat.md/community-welfare.md` and the `coop.ts` header only say the
-*cash* part is taxable when received; the equity half is taxed while the member cannot liquidate it.
+1. **`patronageNight` does not gate on live membership.** It runs whenever
+   `extendedSystems.coop !== undefined`, so a member who failed or departed
+   during the year can still be paid year-end patronage on bushels delivered
+   earlier (see Stage 6 and `findings-and-fixes.md` F1). The `patronageNight`
+   condition should also require `coopMembershipActive(state)`.
 
-**Fix:** if the intent is cash-only taxation, credit the equity half to a non-income equity account
-(or a deferred-patronage account) instead of `coop_patronage`; otherwise document explicitly that
-both qualified allocations are taxable on receipt and disclose the tax on `get_coop_status`.
+2. **Cash-flow projection is payables-only by design.** `project_cash_flow`
+   documents "receivables and scheduled income are not modeled", so the day-365
+   patronage inflow is not in the projection. This is an intentional limitation,
+   not a defect; an agent reads `patronageDueCents` from `get_observation`
+   instead.
 
-### N3 [Low] Nightly `COOP_STATUS` notice is notice-only churn
-`src/farmbench/engine/finance/compliance-night.ts:271-286` appends
-`NOTICE-COOP-<year>-<day>` with code `COOP_STATUS` and message "Co-op status updated" every Night
-while a co-op seam exists. Nothing is updated by it, it names no enabling tool, and state notices are
-not pruned, so a year of membership adds 365 inert notices that compete with actionable notices in
-the 25-notice prompt slice.
+## Fix summary
 
-**Fix:** delete the notice or emit it only when a co-op field actually changed that night, with the
-changed field and enabling tool in the message.
-
-## Verified working
-
-- **source-verified** The composer calls `patronageNight` every Night and only it settles patronage.
-- **source-verified** The day-365 ordering is implemented exactly (audit after patronage on day 365).
-- **runtime-probed** The delivery split posts both ledger legs and updates state and NAV
-  ([02-split.md](02-split.md)).
+| Severity | Location | Fix |
+|---|---|---|
+| P1 (shared with F1) | `src/farmbench/engine/finance/transfers-night.ts#patronageNight` | Skip payment when `!coopMembershipActive(state)` (keep marking the year settled) |

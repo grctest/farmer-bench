@@ -1,21 +1,21 @@
-# Stage documents index — corn_rootworm
+# Stage overview
 
-Per the prompt, each section-3 stage has its own document with the complete public-tool → registration →
-handler → engine mutation → scheduler/Night → persisted state → observation → ledger/NAV → invariant trace
-and an evidence matrix. See [README.md](README.md) for the verdict, persona and top findings.
+Scope: `prompts/plan-prompt/pest-01-corn-rootworm.md`, single entity `corn_rootworm` on `corn` / `corn_early`.
 
-| # | Stage | Document | Result |
-|---|---|---|---|
-| 1 | Identity and profile | [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md) | Partially functional |
-| 2 | Pressure and infection model | [stage-02-pressure-and-infection.md](stage-02-pressure-and-infection.md) | Fully functional (math); infection disease-guild only |
-| 3 | Advisory-only separation | [stage-03-advisory-separation.md](stage-03-advisory-separation.md) | Fully functional |
-| 4 | Live settlement path | [stage-04-live-settlement.md](stage-04-live-settlement.md) | Partially functional |
-| 5 | Economic threshold and treatment | [stage-05-threshold-and-treatment.md](stage-05-threshold-and-treatment.md) | Partially functional |
-| 6 | Crop loss and quality | [stage-06-crop-loss-and-quality.md](stage-06-crop-loss-and-quality.md) | Not functional (rootworm-attributable) |
-| 7 | Resistance across seasons | [stage-07-resistance.md](stage-07-resistance.md) | Partially functional |
-| 8 | Beneficial and wildlife interaction | [stage-08-biological-interactions.md](stage-08-biological-interactions.md) | Partially functional |
-| 9 | Observation and alerts | [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md) | Partially functional |
-| 10 | Failure modes and recovery | [stage-10-failure-and-recovery.md](stage-10-failure-and-recovery.md) | Fully functional (static only) |
-| 11 | Profit, invariants and repeatability | [stage-11-profit-and-repeatability.md](stage-11-profit-and-repeatability.md) | Not verifiable |
+Overall verdict: **Partially functional** (source-verified only; no runtime probe).
 
-Findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md). Method and prohibitions: [verification.md](verification.md).
+| # | Stage | Status | Evidence | Notes |
+|---|---|---|---|---|
+| 1 | Identity and profile | Fully functional (source) | source-verified | `PEST_PROFILES.corn_rootworm` matches every published field |
+| 2 | Pressure and infection model | Partially functional | source-verified | live `advancePestPressure` path; zoneds path drops degree-day share (F-01); insect growth not seed/field hashed (F-05) |
+| 3 | Advisory separation | Correct | source-verified | advisory helpers correctly classified; live path is `advancePestPressure` |
+| 4 | Live settlement | Partially functional | source-verified | whole-field path persists pestQuality -> yield; zone parity broken (F-01) |
+| 5 | Threshold and treatment | Partially functional | source-verified | threshold live, cost from profile; threshold vs realised loss mismatch (F-03) |
+| 6 | Crop loss and quality | Partially functional | source-verified | bushels affected via cumulativeQuality; harvest pest value factor keyed on leaf-wetness only (F-02) |
+| 7 | Resistance | Functional | source-verified | live in agronomy + spatial + invariants; `projectResistanceTrajectory` advisory only |
+| 8 | Beneficial / wildlife interaction | Functional | source-verified | live suppression; scout helper correctly advisory |
+| 9 | Observation and alerts | Partially functional | source-verified | alerts/enabling tool exposed; stage window not exposed (F-06); forecast alert effectively dead (F-04) |
+| 10 | Failure modes and recovery | Functional (source) | source-verified | specific, non-destructive rejections for all enumerated cases |
+| 11 | Profit, invariants, repeatability | Not runtime-probed | source-verified (structure) | state persists across tick/year; economic result not probed |
+
+Per-stage details and traces: see `stage-01-*.md` through `stage-11-*.md`.

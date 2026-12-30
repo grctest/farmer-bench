@@ -1,69 +1,44 @@
-# Stage 4 — Thermal and hail (do temp and swath reach quality?)
+# 04 — Thermal and hail
 
-## Intent from the docs
+Confirm the temperature delta feeds the GDD/thermal quality and the swath value debits physical quality.
 
-- `lat.md/spatial-internals.md#Cell kernels` — `accumulateQualityTick` collects GDD-weighted
-  quality samples; `closeDayCell` closes `q_day = prod Q_c^s_c`; a zero-GDD fallback exists.
-- `lat.md/weather.md#Field weather` — hail and drift damage feed crop and spray outcomes.
-- `lat.md/crops.md#Crop development` — thermal advance is gated and quality is a persistent
-  daily product.
+## Source contract (grid tick)
 
-## What works (source-verified)
+In `updateDirtyChunks` (`src/farmbench/engine/spatial/grid-tick.ts`):
 
-- **Thermal:** `cellWeatherInputs` returns `tMinC/tMaxC = round((dayT + delta.tempDeltaC)*10)/10`
-  (`weather-field.ts#cellWeatherInputs`, :339-343). The tick uses them two ways:
-  - `thermalQuality = clamp(min(heatStressFactor(cellInputs.tMaxC, upperTempC),
-    frostStressFactor(soilTempC, 0)))` (`grid-tick.ts:1058-1065`).
-  - `gddTick = max(0, ((tMin+tMax)/2) - baseTempC)/4` (`grid-tick.ts:1120-1126`), added to
-    `layers.gddAccum` (:1130-1133) and passed as the thermal weight into
-    `accumulateQualityTick` (:1159-1167).
-  - `kernels.ts#accumulateQualityTick` multiplies the thermal sample by `gddTick` and adds
-    `gddTick` to `weight.thermal` (:245-247, :256); `qualityChannelMean` divides by that weight
-    with the unweighted fallback (:265-278). So the temp delta genuinely reaches the thermal
-    channel and the Night close.
-- **Hail:** `cellDelta` computes `hailSwath01` (:280-289) and the tick debits physical quality:
-  `physicalQuality = clamp((1 - 0.5*delta.hailSwath01) * (1 - damage01))`
-  (`grid-tick.ts:1156-1158`). That sample enters the `physical` channel via
-  `accumulateQualityTick` (:1164) and therefore the closed `qDay`, which multiplies harvest
-  yield/value (see [07-crop-and-spray-outcome.md](07-crop-and-spray-outcome.md)). The swath is a
-  **real state mutation**, not a notice.
-- `damage01` from `sprayDepositCell` compounds into the same physical channel (:1144-1155),
-  so spray over-application and hail share one quality path.
+- `cellInputs.tMaxC` enters `heatStressFactor(cellInputs.tMaxC, input.upperTempC)` inside `thermalQuality` (`:1065-1071`).
+- Frost uses the **field-level** `soilTempC` (`frostStressFactor(soilTempC, 0)`, `:1070`), not the cell temperature.
+- `gddTick = max(0, (tMinC + tMaxC)/2 - baseTempC) / 4` from `cellInputs` (`:1127-1131`), added to `layers.gddAccum[cellIndex]` (`:1138`) and used as the thermal weight in `accumulateQualityTick` (`:1168`).
+- `physicalQuality = clampQuality((1 - 0.5 * delta.hailSwath01) * (1 - damage01))` (`:1163-1165`), accumulated into `runningDayQ.physical` (`:1215`).
+- `qDay = closeDayCell(...)` uses `DEFAULT_SENSITIVITIES` in `kernels.ts:324`: water 0.25, nutrient 0.20, thermal 0.20, pest 0.15, physical 0.10, management 0.10.
 
-## What is broken or missing for an agent
+## Probe results
 
-- **L3 — temperature delta shifts the level, never the range.** `cellWeatherInputs`
-  (:341-342) adds the same `tempDeltaC` to both `tMinC` and `tMaxC`. A microclimate can move
-  the whole diurnal band but cannot widen/narrow it; the GDD mean and heat/frost gates therefore
-  only translate together. The profile's frost-pocket offset arrives through the same additive
-  term (`boundedProfileTempDeltaC`, `weather-field.ts#boundedProfileTempDeltaC` :131-140).
-- **M3 — the per-cell GDD raster dead-ends for crop development.** `layers.gddAccum` is written
-  only at `grid-tick.ts:1131-1132` and `:1226`; its only readers are the opt-in reserved kernels
-  (`src/farmbench/engine/spatial/reserved-kernels.ts:33,63,155`) and the diagnostic checksum.
-  `src/farmbench/engine/agronomy.ts` has **no** `gddAccum`/`qDay` reference (grep: no matches),
-  so stand/zone phenology is advanced by the scalar field weather path, not by the per-cell GDD.
-  Per-cell thermal forcing reaches **yield at settlement** through the thermal quality channel →
-  `qDay` → `gridQualityFactorFor`, but never advances the crop's stage/GDD. The docs'
-  ("zoned crops develop ... at the same per-phase GDD cadence") describes the scalar zone path,
-  not the raster one.
-- Zero-GDD days fall back to the unweighted thermal mean (`kernels.ts#thermalFallbackUsed`), so
-  a no-heat day still produces a quality sample rather than a zero — correct but distinct from
-  "thermal forcing reached the stand".
+`probes/probe-04-hail-thermal-drift-outcomes.seed1.ts` (`.out`):
 
-## How to fix
+| Check | Result |
+|---|---|
+| Thermal delta → heat stress (33.2 °C day, corn upper 32 °C) | Δ−1 → 0.98, Δ0 → 0.88, Δ+1 → 0.78 |
+| Thermal delta → GDD per tick | 4.40, 4.65, 4.90 for Δ−1/0/+1 |
+| Live day 178 thermal channel | `thermal: 1` — seed-1 day 178 tMax (~30 °C) never crosses corn's 32 °C upper bound, so the delta is inert on that day |
+| Hail swath → physical quality | swath centre (col 160) `hailSwath01 0.559` → `qDay` 0.947 → 0.916 (physical sensitivity 0.10 × 0.5 debit); outside cells unchanged at 0.947 |
+| Zone rollup of hail | `gridQualityFactorFor(hailed, 'F-001', 'Z-01') = 0.942` — the single-cell 0.916 debit is diluted to a 0.942 zone multiplier |
 
-- L3: extend `CellWeatherDelta` with separate `tMinDeltaC`/`tMaxDeltaC` (or a range-shaping
-  factor) in `weather-field.ts#cellDelta`/`#cellWeatherInputs`, keeping the current additive
-  behaviour as the default so seeds/hashes stay stable unless opted in.
-- M3: if per-cell thermal truth is meant to drive development, have the agronomy/zone GDD
-  step read the zone mean of `gddAccum` through the rollup cache instead of recomputing scalar
-  GDD; otherwise document explicitly that the raster GDD layer is advisory and the settlement
-  effect is the `qDay` multiplier only.
+## Live callers
 
-## Evidence
+- `heatStressFactor` / `frostStressFactor` — `grid-tick.ts:46` imports from `engine/yield.ts`.
+- `closeDayCell` — `grid-tick.ts:1440` (via `closeNightChunks`) and `kernels.ts:324`.
+- `gridQualityFactorFor` — `crop-completion.ts:1434`, `crop-completion-harvest.ts:735`, `observe-views.ts:4306`.
 
-- **source-verified** caller chains:
-  `weather-field.ts#cellDelta` → `grid-tick.ts#updateDirtyChunks:1002` → `cellWeatherInputs:1017`
-  → `grid-tick.ts:1058-1065/1120-1133/1156-1167` → `kernels.ts#accumulateQualityTick` →
-  `grid-tick.ts#closeNightChunks:1433` → `state.gridQuality` → `gridQualityFactorFor:274-287`.
-- Negative evidence (grep): `agronomy.ts` has no `gddAccum`/`qDay`/`gridQualityFactorFor` use.
+## Verdict
+
+- **Thermal quality — wired, but asymmetric and mostly latent.** The heating side of the temperature delta reaches `thermalQuality`; the frost side ignores it (uses field `soilTempC`). In the sampled seed-1 mid-season window thermal quality is 1, so the delta has no effect on `qDay` unless a day crosses the crop's upper-temperature bound.
+- **GDD — written, never consumed.** `layers.gddAccum` is written at `grid-tick.ts:1138` and by the opt-in `reserved-kernels.ts`, but no crop-development or harvest reader reads it. Zoned crop development uses the field-level `localWeather` (`agronomy.ts:2162-2163`), not the per-cell temperature.
+- **Hail — reaches physical quality as designed.** The swath debit is live in the tick and reaches `qDay` with the documented 0.5 coefficient × 0.10 physical sensitivity (probe 4: 0.947 → 0.916 at a band cell).
+
+## Fixes
+
+1. Feed the cell temperature delta into the frost side too: call `frostStressFactor` with a cell-adjusted temperature (e.g. `soilTempC + delta.tempDeltaC`) so per-cell temperature affects both ends of thermal quality.
+2. Either wire `layers.gddAccum` into zoned crop development (`crop-zones.ts#advanceZoneTick`) or remove it from the live default path to avoid an accumulator that looks authoritative but has no reader.
+3. Publish `thermalQuality`/`heatStressFactor` inputs or the per-cell thermal mean per zone in `GridDayCloseReceipt` so an agent can see why `thermal` settled where it did.
+

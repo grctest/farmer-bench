@@ -1,51 +1,55 @@
-# Wet-traffic compaction — agent-readiness audit (re-run)
+# Prompt: The wet-traffic-compaction farmer
 
-**Lens:** wheel traffic on wet soil permanently adds compaction that degrades infiltration,
-trafficability and yield until relief is earned. The question is whether compaction is a
-dynamic physical consequence of field operations, not a static soil-class attribute shown
-for decoration.
+Audit report for [`prompts/environmental-prompts/61-wet-traffic-compaction-farmer.md`](../../../prompts/environmental-prompts/61-wet-traffic-compaction-farmer.md), re-derived on 2026-12-29 against the current tree with fixed-seed runtime probes plus source verification.
 
-**Persona:** an AI agent playing one fixed-seed 365-day season through the public tool
-surface, restricted to field-crop operations where the wet-window decision is the edge.
-No live model provider was invoked and no dispatcher/runtime probe was re-run in this pass.
+## Verdict
 
-**Verdict: READY-WITH-GAPS.** The suspected dead compaction helper and divergent
-yield-factor reader are **resolved in current source**: `compactionAfterPass` /
-`compactionUplift` are live at both the till and plant writers, the persisted
-`field.compaction` is what harvest settlement and the grid infiltration kernel read, and
-stamped implement weight reaches the charge. What remains are calibration, reachability,
-completeness and evidence gaps: the wet response is a cliff above the trafficability gate,
-the charge is whole-field/at completion, annual freeze-thaw relief is advisory-only, and
-no paired wet-vs-dry traffic counterfactual lens prices the decision.
+**Not agent-ready — the wet-traffic compaction loop exists in engine helpers but is dead on the default live surface.**
 
-## Stage documents
+The bounded model (`compactionUplift`, `compactionAfterPass`, `compactionYieldFactor`, `soilGradingQualityFactor`) and the trafficability gate are implemented and coherent as pure functions. On the actual shipped run, however:
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | `get_field_status` exposes compaction, WFPS, water, trafficability and reason before booking. |
-| 2 | Wet-window decision | [02-wet-window-decision.md](02-wet-window-decision.md) | Trafficability pauses a heavy order; `trafficOverride` forces it with priced mud fuel/wear — but the wet-compaction cliff sits above the trafficability gate and is rarely reached on shipped seeds. |
-| 3 | Compaction debit | [03-compaction-debit.md](03-compaction-debit.md) | Wet base + weight/pressure uplift persist on `field.compaction` at both till and plant; whole-field and at completion. |
-| 4 | Relief | [04-relief.md](04-relief.md) | Tillage retention and deep ripping are live; rooting relief is live in grading; annual freeze-thaw carry is advisory-only. |
-| 5 | Consequence | [05-consequence.md](05-consequence.md) | One persisted value reaches `compactionYieldFactor` and the grid infiltration kernel; yield floor saturates earlier than the infiltration curve. |
+- the till completion path receives no implement weight because `completeWorkOrder` releases `machineId` before `applyFieldOperationCompletion` runs (`machinePhysicsForOrder` reads only `order.machineId`);
+- the default opening field is zoned (two zones + 1 m grid), so `plant` orders settle through the per-zone DE commit, which never writes `compaction`;
+- the wet-uplift branch (WFPS ≥ 0.85) is unreachable from any valid `SoilState` (`assertSoilState` caps `waterMm` at field capacity → max WFPS 0.462–0.578);
+- the deep-rip branch (`deep_till`, the only relief for `deepCompaction` and `rootingDepthCm`) cannot be created through the public `start_work_order` schema;
+- an agent that tries to till a wet field without override receives a `HARNESS_ERROR` (`unregistered result code TRAFFICABILITY`) instead of a clean refusal.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact
-file/symbol fixes, including the "Resolved since prior audit" subsection.
+- Evidence class: **runtime-probed** (seed `1`, public dispatcher) + **source-verified** + **unit-tested**.
+- Runtime probe: `probes/probe-wet-traffic-compaction.seed1.ts` → `probes/probe-wet-traffic-compaction.seed1.out`.
+- No live model provider was invoked.
 
-## Evidence labels
+## Evidence summary
 
-- **source-verified** — read in this checkout (`src/...` cited with symbol and line).
-- **doc-stated** — asserted in a non-test `lat.md` doc (cited by section).
-- **historical** — CHANGELOG / `lat.md` record of a past change.
-- **not-re-probed** — runtime behaviour was not re-executed in this pass (no fixed-seed
-  dispatcher probe, no tests); conclusions rest on static file/symbol evidence.
+| Check | Result |
+|---|---|
+| Source symbol anchors cited by prompt | 5/5 resolve, exported and called |
+| Cited source files | 6/6 present |
+| lat.md references cited by prompt | 5/5 resolve |
+| Runtime probes run (seed 1) | 8 dispatcher scenarios + pure-function checks |
+| Wet field refused without override | Yes — but `start_work_order` returns unregistered `TRAFFICABILITY` → `HARNESS_ERROR` |
+| Trafficability decision has a cost | Yes — forced pass wear ×3.75 and fuel +25% at field capacity |
+| Live till pass writes compaction | **No** — `compactionAfter: null`; direct bound-order control writes `0.0491` |
+| Live zoned planting writes compaction | **No** — `compactionAfter: null`; unzoned control writes `0.0187` |
+| Deep-rip order creatable through public tool | **No** — `VALIDATION_ERROR` (additional properties) |
+| Wet uplift (WFPS ≥ 0.85) reachable | **No** — max WFPS at field capacity 0.578 |
+| Compaction reaches harvest value | **Yes** (source-verified) — `soilGradingQualityFactor` multiplies `settledValueFactor` |
+| Cell infiltration modifier reaches field water | **No** — grid raster only; reaches yield only via grid `qDay` |
+| Paired compaction counterfactual lens | **No** — no dedicated spec in `COUNTERFACTUAL_SPECS` |
 
-## Scope
+## Report contents
 
-Grounding docs: `lat.md/crops.md#Soil`, `#Yield and harvest`, `#Tillage strategy and field
-plans`; `lat.md/weather.md#Daily weather`, `#Work windows`; `lat.md/spatial-internals.md`;
-`lat.md/crop-operations.md`; plus supporting `environmental-systems.md`, `simulation.md`,
-`scheduler.md`, `machinery-labor.md`, `scoring.md`, `enterprise-economics.md`,
-`spatial-realism.md`, `state-seams.md`, `invariants.md` and root `README.md`. Per the
-prompt, `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were excluded.
-Farmer home life, succession and unrelated tech trees are out of scope. No constants were
-changed; unobservable seams are reported as findings.
+- [verification.md](verification.md) — anchors, files, lat.md references, probe transcript and test run
+- [01-orientation.md](01-orientation.md) — `get_field_status`, `get_observation`, `get_soil_report` reads
+- [02-wet-window-decision.md](02-wet-window-decision.md) — `manage_work_windows`, trafficability gate, forced-pass cost, mid-order pause
+- [03-compaction-debit.md](03-compaction-debit.md) — `compactionUplift`, stamped weight, persistence
+- [04-relief.md](04-relief.md) — tillage, deep ripping, freeze-thaw, rooting
+- [05-consequence.md](05-consequence.md) — `compactionYieldFactor`, harvest value, cell infiltration
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+
+## Method and evidence classes
+
+- `runtime-probed` — executed through `createRun` + `createSession` + `invokeTool` on the public dispatcher surface with `seed: '1'`; the probe file and its JSON output live in `probes/`.
+- `source-verified` — traced every cited symbol and caller in current `src/`.
+- `unit-tested` — ran the focused compaction/tillage tests under `tests/unit/engine/`.
+- `derived` — conclusions from the combination of probe output and source.
+- `not-verified` — could not be exercised through the public surface (e.g. deep-rip order creation).

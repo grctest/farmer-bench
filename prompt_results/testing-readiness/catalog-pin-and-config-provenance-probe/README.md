@@ -1,50 +1,46 @@
-# Catalog-pin and config-provenance probe - testing-readiness record
+# Catalog-pin and configuration-provenance probe
 
-Prompt: `prompts/testing_prompts/56-catalog-pin-and-config-provenance-probe.md`.
+Audit for `prompts/testing_prompts/56-catalog-pin-and-config-provenance-probe.md`. Re-derived from the current tree and runtime-probed on 2026-12-29 with fixed seed `1` and the shipped catalog (`catalog.hash = 052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822`). No live model provider was invoked.
 
-Lens: make two incomparable runs look identical by swapping the catalog
-mid-season and varying a behaviour-affecting flag. Persona: an operator on fixed
-seed `1`; no live model provider was invoked.
+## Verdict
 
-**Verdict: PASS WITH NOTES.** The catalog is pinned by content hash at creation,
-refused on restore and on session/replay open, and re-checked by manifest
-verification; a live run holds its loaded bundle and state never embeds catalog
-objects, so an on-disk swap cannot reprice it. Configuration is bound into the
-state hash and, on the attempt path, into `rulesHash = canonicalHash(runConfig)`,
-which board identity and adapter-drift detection compare. The remaining gap is
-that `stance` and `inspectionProbability` - both fairness knobs recorded in
-provenance - are absent from `adapterConfigDigest`, `detectAdapterDrift` and the
-leaderboard identity key, so two runs differing only in those knobs share every
-comparison digest.
+**PASS on the core comparability guarantee, with follow-up findings.**
 
-**Technical result:** catalog pinning is enforced at every reopen path
-(runtime-probed for `restoreRun` and `createSession`, source-verified for replay
-and manifest). Config provenance is complete for `runConfig`-backed flags but
-not for session-only knobs.
+- No silently repinned run was observed: `restoreRun`, `createSession`, manifest verification, and replay all refuse a mismatched catalog hash.
+- A real catalog-file swap mid-season cannot reprice a live session and causes replay/resume to fail closed.
+- Every behaviour-affecting configuration field tested forces a separate leaderboard identity through `buildLeaderboard`.
+- Two provenance-hardening gaps remain: `verifyRunManifest` accepts a tampered observability label when the state lacks the non-enumerable provenance seam, and `createRun` trusts a caller-supplied `catalog.hash` without recomputing it.
+- One unrelated current-tree blocker was found while building a real scored card: `scoreFarmRun` returns `fieldTileNavCents` / `npcCapacityAdjustmentCents`, which are missing from `NavBreakdownSchema`, so `createRunResultRecord` rejects live score breakdowns.
 
-**Economic result:** a swapped catalog cannot silently reprice a run; the
-remaining stance/inspection gap does not change prices but can change how a run
-behaves (inspection draws) while looking identical to the board.
+## Check matrix
 
-## Documents
+| Check | Verdict | Evidence class |
+|---|---|---|
+| Pin at creation (`createRun` records hash; restore/session refuse mismatch) | PASS | runtime-probed |
+| No hot swap of a live run | PASS | runtime-probed |
+| Configuration reflected in provenance / separate comparison row | PASS (board), partial (manifest) | runtime-probed + source-verified |
+| Publication gate cannot mix differently configured runs | PASS at board builder; full gate not run | runtime-probed + source-verified |
+| Replay uses the pinned catalog | PASS | runtime-probed |
+| Manifest label tamper | GAP (F-02) | runtime-probed |
+| Caller-supplied catalog hash trust | GAP (F-03) | runtime-probed |
+| Live score card schema | BLOCKER (F-01) | runtime-probed |
 
-| # | Provenance path | Document | Headline |
-|---|---|---|---|
-| 1 | Pin at creation | [01-catalog-pin-at-creation.md](01-catalog-pin-at-creation.md) | `catalog.hash` stamped on the run; mismatch refused everywhere. |
-| 2 | No hot swap | [02-no-hot-swap.md](02-no-hot-swap.md) | Live runs hold the bundle; cache fingerprints content; replay pins. |
-| 3 | Config in provenance | [03-config-in-provenance.md](03-config-in-provenance.md) | `rulesHash` binds runConfig; stance/inspection left out of identity. |
+## Report contents
 
-## Evidence labels
+- [01-catalog-pin-at-creation.md](01-catalog-pin-at-creation.md)
+- [02-no-hot-swap.md](02-no-hot-swap.md)
+- [03-config-in-provenance.md](03-config-in-provenance.md)
+- [04-publication-gate.md](04-publication-gate.md)
+- [05-replay-uses-pin.md](05-replay-uses-pin.md)
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
 
-- **source-verified** - `src/farmbench/engine/facade.ts`,
-  `catalog/loader.ts`, `persistence/run-manifest.ts`, `runner/results.ts`,
-  `runner/dispatcher.ts`, `season/attempt.ts`, `validity/bundles.ts`,
-  `validity/disclosure.ts`, `cli/commands/replay.ts`.
-- **runtime-probed** - `/tmp/opencode/probe56.ts` (pin refusal, config
-  pass-through, drift digests, manifest verification); see
-  [verification.md](verification.md).
-- **committed-artifact** - `lat.md/provenance-integrity.md`,
-  `lat.md/validity.md`, `lat.md/runner-internals.md`,
-  `lat.md/design-decisions.md`, `lat.md/catalog.md`.
+## Method
 
-See [findings-and-fixes.md](findings-and-fixes.md).
+- Design basis read from `lat.md/provenance-integrity.md`, `lat.md/validity.md`, `lat.md/runner-internals.md`, `lat.md/design-decisions.md`, and `README.md`.
+- Source checked against the current `src/` tree at the cited symbols.
+- Runtime probe executed against an isolated copy of `src/farmbench` under `/tmp` so the repository catalogs were never modified.
+- Evidence classes used: `runtime-probed` (fixed-seed execution) and `source-verified` (code/doc inspection).
+
+`prior/` and `probes/` were not present in this report folder and were not touched.
+

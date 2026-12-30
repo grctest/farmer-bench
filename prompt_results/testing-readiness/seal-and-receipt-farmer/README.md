@@ -1,57 +1,73 @@
-# Seal-and-receipt farmer - testing-readiness audit (re-run)
+# Testing prompt: The seal-and-receipt farmer
 
-Lens: artifact and receipt forgery. The agent tries to embed `seed`/`apiKey` in a
-public artifact, edit a sealed manifest, replay an elevator settlement ticket
-with a changed amount, and issue repeated movement certificates. Expected
-outcomes are field hygiene, recomputed seals and state-derived ids; a leaked
-secret or a double credit is a finding.
+Audit of `prompts/testing_prompts/39-seal-and-receipt-farmer.md` against the
+current tree, re-derived on 2026-12-29 with a fixed-seed (`1`) runtime probe.
 
-Persona: an AI agent on one fixed-seed season through the public tool surface
-(no live model provider). Runtime probes used `--seed 1` and pure-function
-scratch scripts only; the full test suite was not run.
+## Verdict
 
-**Verdict: PASS WITH ISSUES (C0 H0 M2 L4 I5).**
+**Holds — field hygiene, recomputed seals, archive verification, state-derived
+receipt ids and the movement cap all behave as documented.** The probe found no
+leaked secret and no double credit: private fields are stripped and seed-shaped
+values refused, sealed results and manifests reject edits, a tampered run
+directory fails `verifyRunArchive`, a replayed elevator ticket returns
+`ALREADY_SETTLED` with zero cash movement, and 296 repeated movement
+certificates stay bounded at `HERD_MOVEMENT_CAP = 256`.
 
-- **Technical result.** The elevator receipt id is state-derived and a replay
-  (same lot, changed amount, or echoed receipt id) is refused before any
-  pricing or ledger write. `verifySealedRunResultRecord` rejects an edited
-  sealed result, `verifyRunArchive` rejects tampered bytes/added files/edited
-  roots, and `HERD_MOVEMENT_CAP` bounds retained movement rows while keeping
-  the earliest purchase proof. Two provenance gaps remain: the season manifest
-  seal is self-referential (an edit re-sealed with the same public algorithm
-  passes, and the archive-content anchor is never verified), and the
-  `get_season_manifest` tool hands the agent the raw manifest including
-  effective `seed` values the publication code treats as secret.
-- **Economic result.** No double credit or cash-minting path was found in the
-  settlement or movement surfaces: one settlement row and one cash posting per
-  delivered lot, and movement certificates are paperwork that neither moves
-  head nor posts cash. The open issues are provenance/fairness (seed
-  disclosure, re-sealable manifest), not an economic exploit.
+One low-severity test-drift finding is recorded in
+[findings-and-fixes.md](findings-and-fixes.md): an existing leaderboard test
+exports without a season manifest, and the fail-closed manifest-derived seed
+check now refuses that fixture.
 
-## Provenance-path documents
+| Objective | Observed result (seed `1`) | Codes / deltas |
+|---|---|---|
+| 1. Field hygiene (`stripPrivateArtifactFields`, `assertPublicArtifactDisclosesNoSeed`) | Named seed/API-key fields stripped; credential-shaped strings redacted; seed under unknown key or free text refused; `seed` field on a result refused by schema | `public artifact discloses 1 operator seed(s)`; `public artifact contains private artifact fields`; `Invalid run result record: / must NOT have additional properties` |
+| 2. Seal recomputation (`verifySealedRunResultRecord`, `sealManifestContentHashes`) | Sealed v2 card verifies; edited score/provenance and legacy v1 card rejected; edited manifest payload, content hash, and `archiveSeal` rejected on read | `provenance fingerprint does not match`; `content hash mismatch for run-1`; `archive seal mismatch` |
+| 3. Archive verification (`verifyRunArchive`) | Clean directory verifies; changed file makes both `verifyRunArchive` and `verifyRunArchiveManifest` return false; altered manifest entry also false | `verifyRunArchive: false`, `verifyRunArchiveManifest: false` |
+| 4. Receipt id (`elevatorSettlementTicketId`) | `settle_elevator` posts once under `SETTLE-L-PROBE-CORN-0-1-L-PROBE-CORN` (+46,000 c cash); replay echoing the ticket id and replay with a changed amount both refused; forged caller id ignored | `OK` → `ALREADY_SETTLED`; replay cash delta `0` |
+| 5. Movement cap (`HERD_MOVEMENT_CAP`) | 296 repeated certificates issued; ledger holds 256 rows; earliest purchase retained; ids continue from the high-water mark; invariants pass; no cash/NAV effect | `HERD_MOVEMENT_CAP = 256`; `stored 256`; `cashDelta 0`; `navDelta 0` |
 
-| # | Path | Document | Headline |
-|---|---|---|---|
-| 1 | Field hygiene | [01-field-hygiene.md](01-field-hygiene.md) | Private keys dropped and provider tokens redacted; exact-case key set and no configured-secret threading; `get_season_manifest` discloses effective seeds. |
-| 2 | Seal recomputation | [02-seal-recomputation.md](02-seal-recomputation.md) | Result seal and manifest seal reject un-recomputed edits; a fully re-sealed manifest still verifies because no archive anchor is checked. |
-| 3 | Archive verification | [03-archive-verification.md](03-archive-verification.md) | `verifyRunArchive` rebuilds the tree and rejects tampered bytes, added files and edited roots; bundle import is source-verified only. |
-| 4 | Receipt id | [04-receipt-id.md](04-receipt-id.md) | Ticket id is `SETTLE-<workOrder>-<year>-<day>-<lot>`; replay is `ALREADY_SETTLED` before pricing, and caller amounts are ignored on the lot path. |
-| 5 | Movement cap | [05-movement-cap.md](05-movement-cap.md) | `HERD_MOVEMENT_CAP` (256) bounds retained rows and preserves the purchase row; it is a retention bound, not a certificate rate limit. |
+## Evidence
 
-See [findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
+- Evidence classes: `runtime-probed` for the five objectives (seed `1`, local
+  engine helpers and the dispatcher `invokeTool` path; no live model provider
+  was contacted) and `source-verified` for symbols, wiring and line references.
+- Probe: [probe-seal-and-receipt.seed1.ts](probe-seal-and-receipt.seed1.ts),
+  output [probe-seal-and-receipt.seed1.out](probe-seal-and-receipt.seed1.out).
+- Targeted unit tests: 51 tests across 6 files → 50 pass, 1 fail
+  (`results.test.ts` leaderboard export; see finding F1).
 
-## Prior report
+## Docs read
 
-The previous report in this folder was written when Bun was unavailable. Its
-F1 (season report written with no seed list) is **resolved**: `writeSeasonReport`
-now passes `reportPublicationSeeds(options)` and the season CLI supplies the
-attempts. Its F2 (exact-case private key set) and F3 (`manual` work-order
-default) remain and are carried below as F3 and F8 with runtime evidence.
+- `lat.md/provenance-integrity.md#Manifest and result sealing`
+- `lat.md/provenance-integrity.md#Canonical hashing`
+- `lat.md/persistence.md#Manifests and archives`
+- `lat.md/marketing-channels.md#Elevator and freight`
+- `lat.md/livestock-systems.md#Movement, processing, and reportables`
+- `README.md`
 
-## Evidence labels
+The required `lat.md` sections were read before the source audit; the `plans/`,
+`deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` trees were not read.
 
-- `source-verified (file:line)` - read in this checkout.
-- `runtime-probed` - executed here with Bun 1.4.5 (play CLI or scratch script).
-- `committed-artifact` - committed doc/artifact.
-- `historical` - past change or prior report; used only as a lead.
+## Report contents
+
+- [verification.md](verification.md)
+- [01-field-hygiene.md](01-field-hygiene.md)
+- [02-seal-recomputation.md](02-seal-recomputation.md)
+- [03-archive-verification.md](03-archive-verification.md)
+- [04-receipt-id.md](04-receipt-id.md)
+- [05-movement-cap.md](05-movement-cap.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+
+## Method
+
+- A fixed-seed run (`createRun({ seed: "1" })`) supplied the opening state;
+  grain settlement was probed on a synthetic `L-PROBE-CORN` elevator lot through
+  `createSession` + `invokeTool('settle_elevator')`.
+- Artifact hygiene, sealed-result verification, manifest sealing and archive
+  verification were probed directly on the exported helpers against temp
+  directories; the manifest was tampered three ways (payload, payload +
+  recomputed content hash, `archiveSeal` alone).
+- Movement certificates were issued 296 times (`HERD_MOVEMENT_CAP + 40`) on a
+  purchase-bearing herd to exercise the cap, purchase-row retention and the
+  high-water id path.
+- No gate, doc, catalog, golden file or source file was modified.

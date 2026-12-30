@@ -1,33 +1,83 @@
-# Forecast-skill-auditor farmer — audit index
+# The forecast-skill-auditor farmer — audit
 
-Source-verified audit of the **forecast-interval and skill-scoring slice** of FarmBench, run against the current codebase at `/workspace/farmer-bench`. The question is narrow: do the documented forecast/calibration guarantees work end-to-end through the public tool surface and a 365-day season — including **price forecasts** — or are they advisory/cosmetic?
+Prompt: `prompts/extra-prompts/information/08-forecast-skill-auditor-farmer.md`
+Audited: 2026-12-28 against the current `src/` and `lat.md/` tree, fixed seed `1`.
 
-## Method and constraints
+Lens: whether forecast intervals and forecast skill scoring are live, observable and correct
+for an agent playing a 365-day season through the public tool surface — including price
+forecasts.
 
-- **Docs first, only non-test `lat.md` docs plus root `README.md`**, per the prompt. Focus docs: `lat.md/weather.md#Forecasts`, `lat.md/marketing-channels.md#Marketing plans`, `lat.md/information-programs.md#Advice and rumours`, `lat.md/tool-catalog.md`, `lat.md/public-api.md`, `lat.md/invariants.md`, `lat.md/runner-scripts.md`, `lat.md/scoring.md`, `lat.md/README` index (`lat.md/lat.md`).
-- **Persona adopted**: an agent playing a 365-day season through tool calls with a fixed seed (`--seed 1`), reading forecast bands, submitting weather and price forecasts, and checking calibration at settlement.
-- **No tests were run** (operator forbids `bun test`/harnesses). **No fixed-seed dispatcher probe was run**: runtime behavior was **not re-probed**; all conclusions rest on static file/symbol evidence and live-caller chains. **No live model/LLM API was invoked.** No source, test, catalog, config or lat.md file was modified.
-- A prior report in this folder was treated as a **historical lead only**; every claim was re-derived from current source. Its disposition is recorded in `findings-and-fixes.md#Resolved since prior audit`.
+## Verdict
 
-## Documents (one per operational stage)
+**Works with defects.**
 
-| Stage | File | Verdict |
-|---|---|---|
-| 1. Orientation | [01-orientation.md](01-orientation.md) | Mostly works — submission schema **hides `p10`/`p90`** |
-| 2. Weather interval | [02-weather-interval.md](02-weather-interval.md) | Works — real, consumed bands; truth basis inconsistent across callers |
-| 3. Interval type | [03-interval-type.md](03-interval-type.md) | Works at runtime; `variable` optional / dropped when coarsened |
-| 4. Variable scope | [04-variable-scope.md](04-variable-scope.md) | Price included in the live union; duplicate type name remains |
-| 5. Submission | [05-submission.md](05-submission.md) | Price forecast **submittable and scoreable**; intervals are not |
-| 6. Calibration report | [06-calibration-report.md](06-calibration-report.md) | Scores all promised variables, but **regime not threaded** |
-| 7. Decision effect | [07-decision-effect.md](07-decision-effect.md) | Engine forecast affects work orders; submitted forecast is measurement-only |
-| 8. Evidence & settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Live on-the-fly scoring; **persisted resolution seam is dead** |
+The forecast submission → calibration loop is live end-to-end on `--seed 1`:
 
-## Summary of findings
+- `get_observation` publishes 3-day banded `weather.forecastOutlook` and field `weatherOutlook`
+  (all seven variables as p10/p50/p90, `central-80-band`, `advisory-forecast`,
+  `settlementInput: false`) at tick 0.
+- `get_weather_forecast` returns intervals that widen monotonically with horizon (4.4 → 22.8 °C
+  tMax width over 1–7 days) and never invert.
+- `submit_forecast` accepts weather and price (`subjectId: corn`) forecasts, persists them, and
+  rejects bad subjects/bounds with structured validation errors.
+- `get_forecast_calibration` scores weather variables and price: seed-1 probe shows the day-2
+  corn price forecast verified at day 3 morning (`actual: 458`, `MAE: 42`) right after the
+  nightly close was recorded.
+- A weather forecast changes a real decision: seed 1 sugar-beet frost gate returns
+  `requiresOverride: true`, `qualityRisk: 0.4` from the multi-day forecast minimum of -4 °C.
+- A fixed-seed season (seed 1, to day 327 before passive bankruptcy) kept all four submitted
+  forecasts and scored them (`verified: 4`, `pending: 0`, price and weather in `byVariable`).
 
-See [findings-and-fixes.md](findings-and-fixes.md). Headline results:
+Defects found:
 
-1. **HIGH** — The public provider schema and closed dispatch validation for `submit_forecast` omit `p10`/`p90`, so an AI agent cannot submit its own interval bounds; interval-coverage scoring is inert in a normal run.
-2. **HIGH** — Weather forecast calibration scores against a truth basis that is not the run's persisted climate regime (no live caller passes `climate`/catalog), and the observation's published bands use yet another basis.
-3. **MEDIUM** — The persisted forecast "resolution" fields are never written, so `get_observation`'s `resolved`/`error`/`intervalHit` view is permanently empty.
+1. **F-01 (High)** — Regional forecasts ignore the active climate regime. `forecastWeather`
+   uses neutral `dailyWeather` when no `fieldId` is supplied while realized weather and
+   calibration use `weatherForRunDay` (which applies `climateRegimeForYear`). Seed 1 year 0 is a
+   `drought`; the forecast is ~-2.1 °C biased and its 80% band covers the realized day only
+   ~17% of the time (vs ~83% for the neutral baseline).
+2. **F-02 (Medium)** — `get_forecast_calibration` rejects its own `includeErrors` argument with
+   `VALIDATION_ERROR: must NOT have additional properties`; the generated read schema drops a
+   key the handler reads and the fallback JSON lists.
+3. **F-03 (Medium)** — the calibration response pairs `intervalCoverage` (regime truth) with
+   `legacyIntervalCoverage` (neutral truth); on seed 1 the same band scores 0 and 1.
+4. **F-04 (Low)** — `mixedUnits` is "more than one variable", not mixed units.
+5. **F-05 (Low)** — `submit_forecast`'s top-level `pending` is the total submission count.
+6. **F-06 (Low)** — `FORECAST_SUBMISSION_LIMIT` documented as 500, implemented as 400.
+7. **F-07 (Low)** — free-tier `get_weather_forecast` coarsening strips `ForecastInterval.variable`.
+8. **F-08 (Low)** — `buildObservation` never names `submit_forecast`; only
+   `get_value_of_information` does.
+9. **F-09 (Low)** — duplicate `ForecastVariable` name (info-state price-inclusive vs weather-only).
+10. **F-10 (Low)** — forecast id suffix derives from list length and can collide after pruning.
 
-**Suspected seam verdict:** NOT confirmed. A price forecast cannot be scored without a realized market close: the live path requires a crop subject with a positive quote, uses the price-inclusive union, resolves only recorded closes (no replay fallback), and 3650-day close history covers the horizon.
+See [findings-and-fixes.md](findings-and-fixes.md) for exact file/symbol fixes.
+
+## Evidence classes
+
+- `source-verified` — read in the current tree with the live caller named.
+- `runtime-probed` — executed via `createRun` + `createSession` + `invokeTool` on seed `1`;
+  scripts and captured output are in `probes/`.
+- `doc-verified` — `lat.md` anchor checked against the current docs tree.
+
+## Report contents
+
+- [01-orientation.md](01-orientation.md) — observation bands, forecast tools, submission schema.
+- [02-weather-interval.md](02-weather-interval.md) — interval generation, horizon aging, calibration.
+- [03-interval-type.md](03-interval-type.md) — `ForecastInterval` bounds and variable identity.
+- [04-variable-scope.md](04-variable-scope.md) — `ForecastVariable` coverage including price.
+- [05-submission.md](05-submission.md) — `submit_forecast` and price scoring on seed 1.
+- [06-calibration-report.md](06-calibration-report.md) — `forecastCalibrationReport` scoring.
+- [07-decision-effect.md](07-decision-effect.md) — forecast-driven work-order decisions.
+- [08-evidence-settlement.md](08-evidence-settlement.md) — fixed-seed 365-day season.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact fixes.
+- [verification.md](verification.md) — anchor, file and probe verification.
+
+## Probes (seed 1)
+
+- `probes/probe-forecast-loop.seed1.ts` → `.out` — orientation, intervals, submission, validation,
+  `includeErrors` rejection.
+- `probes/probe-price-calibration.seed1.ts` → `.out` — price + weather + rain submission and
+  pending/close state.
+- `probes/probe-price-scored.seed1.ts` → `.out` — price scored on the morning after its close.
+- `probes/probe-coverage-basis.seed1.ts` → `.out` — drought-regime bias and the two coverage bases.
+- `probes/probe-decision-effect.seed1.ts` → `.out` — sugar-beet frost gate from the forecast.
+- `probes/probe-full-year.seed1.ts` → `.out` — 365-day season with forecasts submitted on day 1.

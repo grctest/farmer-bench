@@ -1,40 +1,83 @@
-# Manure lagoon (`lagoon`) entity readiness audit
+# FarmBench entity audit — manure lagoon (`lagoon`)
 
-- Prompt: `prompts/plan-prompt/manure-02-manure-lagoon.md`
-- Entity under audit: `lagoon` (Manure lagoon), one member of `MANURE_STORAGE_KINDS`.
-- Evidence frame (recorded, **not executed**): fixed seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (four phases/day, 1,460 ticks).
-- Persona adopted: an AI agent running a full season responsible for one lagoon — register it, track mass and due dates, haul/treat on time, return nutrients to land, and verify penalties and costs.
-- Method: **source-first static audit**. No `bun test`, no full check chain, no live model provider, no fixed-seed dispatcher probe (no operator authorization). Labels used: **source-verified**, **committed-artifact**, **historical**. No `runtime-probed` claim is made.
+Audit of the single manure-storage facility **`lagoon` (Lagoon)** against `prompts/plan-prompt/manure-02-manure-lagoon.md`. Re-derived from current source on **2026-12-29**. No runtime probe was run.
 
-## Overall verdict
+## Verdict
 
-**Fully functional (with two localized drifts; economics not re-probed).**
+**Partially functional** — source-only verdict.
 
-The lagoon is a priced, mass-balanced facility with the largest state-derived overflow fine (18,000¢), a live Night fill path, whole-mass haul/compost/land-return mechanics, the 500 AU MMP duty and the 1,000 AU construction-review duty, live setback/winter gates, and both status and scouting observations. All prior audit caveats are resolved in current source.
+- **Technical support: partially supported.** Identity, registration, nightly fill, overflow fine, haul/export, composting, land return, setback/winter gates, alerting, mass conservation and NAV settlement are source-wired. Material gaps remain:
 
-- **Technical support: supported** (static source evidence across all 9 stages).
-- **Economic result: not verifiable.** No 365-day run was executed; only the source-declared price/cost structure is verified.
+  - **LAG-01 (High):** `manage_manure action=dispose` leaves dangling `manureOverflowMarks` and `windrows[].facilityId` references; `assertManureStorageState` then rejects the call (`INVARIANT_VIOLATION`), so retiring an empty lagoon is dead after an overflow or whenever a windrow exists.
+  - **LAG-02 (High):** a required initial MMP filing has no deadline and no penalty, so a >500 AU lagoon can stay unfiled for the whole season at zero cost.
+  - **LAG-03 (Medium):** the annual MMP fee and its late penalty cannot become due inside a single 365-day (year-0) season because `mmpCadenceWindow` starts at `filedAt.yearIndex + 1`.
+  - **LAG-04 (Medium):** `get_mmp_status.facilities` omits registered storage facilities even though `animalUnitCapacity` and the 1,000 AU construction-review trigger count them.
+  - **LAG-05 (Medium):** land return is a synchronous mutation with no spread work order and no spreader-capacity gate (`laborMachineryAndSpreadingCost: 'not_modeled'`).
+  - **LAG-06 (Medium):** a second cured windrow applied to the same field on the same day adds nutrients without the amendment charge.
+  - **LAG-07 (Medium):** stored lagoon mass cannot be spread through `apply_manure` once the herd manure pool is empty/sold; only compost or haul reach it.
+  - **Low:** schema alias parity, no facility repair path, missing required-argument groups, notice-only missed collection / caller-chosen waste duty, feedlot estimator fallback, and two zero-caller helpers (`CONSTRUCTION_REVIEW_AU_THRESHOLD`, `mmpOverduePenaltyCents`).
 
-## Findings (see [findings-and-fixes.md](findings-and-fixes.md))
+- **Economic result: not runtime-probed.** Source-derived arithmetic (below) shows the lagoon is a capital and compliance cost that only pays back if the manure is exported or its nutrients are credited; one seed cannot establish profitability.
 
-| Severity | Count | Summary |
+## Audit scenario record
+
+| Field | Value |
+|---|---|
+| Seed | `lagoon-audit-2026` (declared for arithmetic; no runtime probe) |
+| Ruleset | `standard` |
+| Opening scenario | standard opening with a 100-head beef cow-calf herd (100 AU, 2,500 kg manure/day), no `extendedSystems.manureStorage` seam; agent registers one 25,000 kg lagoon |
+| Horizon | 365 crop days (yearIndex 0, day 1–365) |
+| Probe status | not re-probed; source-only |
+
+Source-derived sizing arithmetic (see [stage-01](stage-01-identity-registration.md) and [stage-09](stage-09-profit-invariants-repeatability.md)): `MANURE_STORAGE_AU_PER_KG_CAPACITY = 1/25 = 0.04 AU/kg`, so a 25,000 kg lagoon contributes **1,000 AU** by design capacity alone. That exceeds the 500 AU MMP threshold and lands exactly on the 1,000 AU construction-review threshold (`MMP_CALIBRATED_FRAMEWORK.constructionPermitAuThreshold`) even though the herd is only 100 AU.
+
+## Stage verdicts
+
+| Stage | Result | Evidence |
 |---|---|---|
-| Critical | 0 | — |
-| High | 0 | — |
-| Medium | 1 | F-01: manure lifecycle duty advertises `manage_storage`/`start_work_order` instead of `manage_manure` |
-| Low | 1 | F-02: "insufficient spreader capacity" failure mode has no live guard or work-order path |
-| Resolved since prior audit | 2 | M-04 (field-scout facility read), M-05 (hardcoded storage caps) |
+| 1. Identity and registration | Partially functional | [stage-01](stage-01-identity-registration.md) |
+| 2. Daily generation and storage | Fully functional (source) | [stage-02](stage-02-daily-generation-storage.md) |
+| 3. Hauling, composting, land return | Partially functional | [stage-03](stage-03-hauling-compost-land-return.md) |
+| 4. Compliance and deadlines | Partially functional | [stage-04](stage-04-compliance-deadlines.md) |
+| 5. Application gates and setbacks | Partially functional | [stage-05](stage-05-application-gates-setbacks.md) |
+| 6. Live path versus advisory | Fully functional (source) | [stage-06](stage-06-live-path-advisory.md) |
+| 7. Observation and alerts | Partially functional | [stage-07](stage-07-observation-alerts.md) |
+| 8. Failure modes and recovery | Partially functional | [stage-08](stage-08-failure-modes-recovery.md) |
+| 9. Profit, invariants, repeatability | Not runtime-verified | [stage-09](stage-09-profit-invariants-repeatability.md) |
 
-## Stage documents
+## Deliverables
 
-1. [Stage 1 — Identity and registration](stage-01-identity-registration.md)
-2. [Stage 2 — Daily generation and storage dynamics](stage-02-daily-generation-storage.md)
-3. [Stage 3 — Hauling, composting and land return](stage-03-hauling-compost-land-return.md)
-4. [Stage 4 — Compliance and deadlines](stage-04-compliance-deadlines.md)
-5. [Stage 5 — Application gates and setbacks](stage-05-application-gates-setbacks.md)
-6. [Stage 6 — Live path versus advisory](stage-06-live-path-advisory.md)
-7. [Stage 7 — Observation and alerts](stage-07-observation-alerts.md)
-8. [Stage 8 — Failure modes and recovery](stage-08-failure-modes-recovery.md)
-9. [Stage 9 — Profit, invariants and repeatability](stage-09-profit-invariants-repeatability.md)
+- `README.md` — this index
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios
+- [verification.md](verification.md) — anchor, file and doc verification
+- [stages.md](stages.md) — stage map
+- [stage-01-identity-registration.md](stage-01-identity-registration.md)
+- [stage-02-daily-generation-storage.md](stage-02-daily-generation-storage.md)
+- [stage-03-hauling-compost-land-return.md](stage-03-hauling-compost-land-return.md)
+- [stage-04-compliance-deadlines.md](stage-04-compliance-deadlines.md)
+- [stage-05-application-gates-setbacks.md](stage-05-application-gates-setbacks.md)
+- [stage-06-live-path-advisory.md](stage-06-live-path-advisory.md)
+- [stage-07-observation-alerts.md](stage-07-observation-alerts.md)
+- [stage-08-failure-modes-recovery.md](stage-08-failure-modes-recovery.md)
+- [stage-09-profit-invariants-repeatability.md](stage-09-profit-invariants-repeatability.md)
 
-Supporting: [verification.md](verification.md) · [stages.md](stages.md) (compact evidence-matrix index).
+## Evidence classes
+
+- `source-verified` — read from the current `src/` and `lat.md/` tree in this pass.
+- `committed-artifact` — present in a committed test/reference file; not executed here.
+- `historical` — from an earlier report or dated note; not used to establish current status.
+- `runtime-probed` — none claimed in this pass.
+
+## Previous-caveat check
+
+- **M-04 (no field-scout facility read): closed in current source.** `scout_field` publishes per-facility `fillFraction` and `daysToFull` plus `manureStorageEnablingTool: 'manage_manure'` (`src/farmbench/tools/registry/field-work.ts`), `source-verified`. It does not publish kind/capacity/level or the overflow fine, which live on `get_observation.manureReadiness` and `manage_manure action=status`.
+- **M-05 (hardcoded storage caps): closed in current source.** `assertManureStorageState` imports `MAX_MANURE_FACILITIES`, `MAX_COMPOST_WINDROWS` and `MAX_MANURE_HAULS` (`src/farmbench/engine/state/invariants-extra.ts`), `source-verified`.
+- **Construction-review notice maps to `file_report`:** confirmed (`CONSTRUCTION_REVIEW_REQUIRED` / `CONSTRUCTION_REVIEW_OVERDUE` in `src/farmbench/engine/observe-alerts.ts`), and `file_report report_type=construction_review` records the pass (`src/farmbench/tools/registry/compliance.ts`), `source-verified`.
+- **Night path live from `finance-system.ts`:** confirmed (`advanceManureStorageNight` at `src/farmbench/engine/finance-system.ts:184`), `source-verified`.
+
+## Method
+
+- Read the `lat.md/` authority docs, root `README.md` and `CHANGELOG.md`; then traced `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → Night (`createFinanceSystem`) → observation → invariant/NAV.
+- Kept scope on `lagoon` and the mass it handles; herd, field and waste-duty machinery inspected only where the lagoon loop directly depends on it.
+- No `bun test`, full check chain or live model provider was run.
+- `prior/` and `probes/` were left untouched (neither exists in this directory).

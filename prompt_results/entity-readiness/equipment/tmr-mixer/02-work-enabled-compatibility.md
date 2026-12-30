@@ -1,33 +1,44 @@
-# Stage 2 — Work enabled and compatibility
+# 02 — Work enabled and compatibility
 
-**Stage verdict: Fully functional**
+## Scope
 
-The advertised `construct` capability is reachable through the scheduler's generic work-order path, and the specialized ration work is reachable through the dedicated `mix_tmr` tool. No shadow `construct` registration exists.
-
-## Complete trace
-
-| Element | Current reality | Evidence class / source symbol |
-|---|---|---|
-| Operation registration | `construct` is in `EQUIPMENT_OPERATIONS` and `WORK_ORDER_OPERATIONS`; `tmr_mixer` lists it in `capabilities`. | source-verified — `catalog/equipment.ts#EQUIPMENT_OPERATIONS`; `engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS`. |
-| Public tool / schema | `start_work_order` (domain `scheduler`, phase M/A/E) accepts `operation`, `field_id`, `structure_id`/`asset_id`, `required_attachment_id`, `attachment_kind`. `activate_work_order` binds an owned machine and an available operator. | source-verified — `tools/registry/scheduler.ts#start_work_order`, `#activate_work_order`. |
-| Work-order handler | `createOperationWorkOrder(state, 'construct', ...)` requires a `structureId` or `assetId` and a resolvable field; publishes `CONSTRUCT_CONDITION_GAIN_PCT`, never a caller number. `repair_infrastructure_asset` consumes a completed `construct` order. | source-verified — `tools/registry-work-orders.ts#createOperationWorkOrder` lines 822–906; `tools/registry/infrastructure.ts` lines 316–353. |
-| Compatibility gate | `machineCapabilityVerdict` checks out-of-service, grounded, lease expiry, lay-up, due service, delivery, fleet capability (`fleetCaps.has('construct')`), attachment/kind match and loader sub-task suitability. | source-verified — `engine/scheduler/machine-capability.ts#machineCapabilityVerdict` lines 112–491. |
-| Configure gate | `checkMachineConfigure` validates power, attachment capabilities, header mount and switch hours; a T1 specialist wagon is not tier-gated (`machineTierAllowedFor` T1=true). | source-verified — `engine/machinery.ts#checkMachineConfigure`; `engine/equipment-acquisition.ts#machineTierAllowedFor`. |
-| Ration work (dedicated) | `mix_tmr` is a separate public tool (domain `inputs`, phase M/A/E, `LIVESTOCK_ONLY_TOOLS` — available when any herd exists). Its schema admits every alias the handler reads (hay/silage/grain-or-protein/mineral lot + kg, machine, herd, pad and feed condition, `trafficOverride`). | source-verified — `tools/registry/inputs.ts#inputsToolEntries` (`mix_tmr` lines 595–644); `tools/registry.ts#availableToolsForState`, `#LIVESTOCK_ONLY_TOOLS`; `engine/active-domains.ts#activeDomains`. |
-| Dispatcher normalization | `normalizeToolArgKeys` mirrors snake_case aliases; `validateToolArgs` enforces the canonical schema before invoke. | source-verified — `runner/dispatcher.ts#invokeToolCore` lines 1361–1362; `tools/registry-types.ts#normalizeToolArgKeys`. |
-| No second registration | `TOOL_REGISTRY` asserts unique tool names at construction; only one `operation: 'construct'` call site and no tool named `construct` exists. | source-verified — `tools/registry.ts#TOOL_REGISTRY`, `#TOOL_BY_NAME`. |
+Verify the wagon has a real, reachable and effective work path: the registered `mix_tmr` action, its schema, provider visibility, availability predicate, dispatcher routing and handler; and whether the `construct` capability is bound to a work order for the wagon rather than shadowed by a second registration.
 
 ## Evidence matrix
 
-| Claim | Class | Result |
-|---|---|---|
-| `construct` is a real, reachable work-order operation | source-verified | Pass |
-| `checkMachineConfigure` admits a T1 specialist wagon | source-verified | Pass |
-| `mix_tmr` is provider-visible and schema-complete with a live handler | source-verified | Pass |
-| No shadow/duplicate `construct` registration | source-verified | Pass |
+| Gate | Public surface / symbol | Registration + availability | Handler + mutation | Scheduler / Night | Observation | Evidence |
+|---|---|---|---|---|---|---|
+| Mix action exposed | `mix_tmr` (order 51.1, `src/farmbench/tools/registry/inputs.ts:598`) | Registered once in `inputsToolEntries`; `TOOL_BY_NAME` throws on duplicates; no `placeholder` → `providerVisibleTools` shows it | Closed `inputSchema` listing `machineId`, `herdId`, hay/silage/grain/protein/mineral lot + kg aliases, pad/feed condition flags | Direct synchronous handler, not a work order | Returns `lotId`, `machineId`, `mixingHours`, `fuelBurnL`, `wearPoints`, `calibrationDebitPct`, `condition`, `herdId` | source-verified |
+| Availability | `availableToolsForState` (`src/farmbench/tools/registry.ts:1086`) | `mix_tmr` is in `LIVESTOCK_ONLY_TOOLS`, so it requires `hasDomain(state, 'livestock')`; phase `M/A/E` (not Night, not Reflection) | n/a | n/a | `get_observation` / `get_action_capacity` do not list mix availability directly | source-verified |
+| Schema admits handler args | `mix_tmr.inputSchema` | Both camelCase and snake_case keys present; `fallbackArgKeysFor` documents the same set (`src/farmbench/tools/input-schema-fallbacks.ts:646`) | Handler reads every listed alias via `tmrFirstLotId`/`tmrFirstKg`/`stringArgAny` | n/a | n/a | source-verified |
+| Component validation | `mix_tmr` handler (`inputs.ts:618-1190`) | Any `mix_tmr` call | Requires hay, silage, grain (or protein alias) and mineral lots, each a feed kg lot from its allowed SKU; enforces grain share 40–85% and per-component min/max shares; rejects before any mutation | n/a | Rejection `INSUFFICIENT_INVENTORY` / `VALIDATION_ERROR` with `missing` or `component` | source-verified |
+| Wagon binding | `mix_tmr` selection | Requested `machineId` or first `tmr_mixer` that is delivered, not grounded, not out of service, condition > 0, not laid up, service not overdue, lease not expired | Refuses a non-`tmr_mixer` with `NO_CAPABLE_EQUIPMENT` | n/a | `NO_CAPABLE_EQUIPMENT` names `repair_machine` / `schedule_maintenance` / `buy_machine` | source-verified |
+| `construct` capability | `create_work_order(operation: 'construct')` (`src/farmbench/tools/registry-work-orders.ts:851`) + `machineCapabilityVerdict` (`src/farmbench/engine/scheduler/machine-capability.ts:440`) | Only for `structureId`/`assetId` construct jobs; `isYardOnlyMachine` (`capacity.ts:313`) keeps the wagon out of generic field capacity | Binds a `construct`-capable machine and an operator; validates attachment/loader gate | Scheduler dispatch, wear, breakdown, progress | Work-order observation + `get_machinery_status` | source-verified |
+| Operator / crew gate on mixing | none | — | `mix_tmr` reads no operator, skill, crew-hour or capacity budget | The mix consumes no scheduler slot and no operator hours | none | source-verified |
 
-## Stage findings
+## End-to-end trace
 
-- None at this stage. Note for completeness: `mix_tmr` is a direct ration tool, not a scheduler work order, so it does not require or bind an operator id; this is consistent with the T1 (unqualified) design and is not a dead advertised capability. The generic `construct` work-order path can bind any machine carrying `construct` (including the wagon) to build/repair structures.
+`mix_tmr` is a single synchronous tool call: validate components → validate wagon state → validate pad/feed flags → compute mixing hours and fuel → wear the wagon → post ledger → replace the four source lots with one `tmr-ration` lot carrying `components` and `tmrMix` → stamp `fedTMRUntilDay/Year` on the target dairy herd. It does not create a `WorkOrder`.
 
-Back to [README index](README.md).
+The `construct` capability on the catalog row is consumed only by generic construction work orders (`construct_structure` / `construct_infrastructure`) and by the `isYardOnlyMachine` exclusion that stops the wagon from contributing a field-machine capacity slot. That is correct for the wagon's identity, but it is **not** the ration loop: the ration loop is `mix_tmr`.
+
+There is no second "construct" tool registration shadowing the wagon. `TOOL_REGISTRY` contains no duplicate names; `mix_tmr` is unique.
+
+## Gate verdicts
+
+- **Exposed:** pass — one `mix_tmr` registration, closed schema, provider-visible.
+- **Reachable:** pass — livestock domain + `M/A/E` phase; the wagon must be bought/leased and delivered first.
+- **Executed:** pass — validation, normalization and the real handler mutate state atomically.
+- **Effective:** pass for the feed/ration side; **partial** for resource control — mixing ignores operator, skill, crew hours and scheduler capacity.
+- **Observable:** pass — mix response publishes lot, fuel, wear, hours, calibration debit and herd top-dress; `Observation.tmrMixing` summarises TMR lots.
+- **Settled:** pass — fuel and wear ledger postings occur in the handler; see TMR-F07 for the inventory-account drift.
+- **Repeatable:** pass — repeated calls produce new `TMR-<year>-<day>-<n>` lots.
+
+## Findings
+
+- TMR-F06 (Medium): mixing bypasses operator/crew/capacity/work-order gates and has no published batch capacity.
+- TMR-F11 (Low): missing-component rejections omit the enabling tool and the available kg.
+
+## Status
+
+Evidence class: `source-verified`. Runtime probe: not performed. Outcome: **partially functional**.

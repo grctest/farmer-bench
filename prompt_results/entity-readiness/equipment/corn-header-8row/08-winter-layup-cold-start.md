@@ -1,45 +1,47 @@
-# Stage 8 — Winter, cold and storm exposure
+# 08 — Winter, cold and storm exposure
 
-**Stage verdict: Fully functional**
+## Scope
 
-Persona: seed `ch8-audit-seed-2026` (recorded, not executed), `standard`, 365-day horizon. Evidence class: **source-verified**; runtime behavior not re-probed.
+Off-season storage in a machine shed; storm/flood/freeze damage when exposed;
+`applyStructureWeatherDamage` and `protectAssetsFromFlood` reach stored
+implements through live callers; uncovered winter lay-down produces real
+condition loss; a covered maintained header emerges serviceable; storm is
+observable with a recovery path.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence (file:symbol / lines) | Class |
-|---|---|---|---|
-| `lay_up_machine` provider-visible with non-destructive codes | Pass | `tools/registry/machinery-logistics.ts#layUpToolEntry` 1517–1703: `UNKNOWN_MACHINE`, `ALREADY_LAID_UP`, `NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL`, `INSUFFICIENT_FUNDS`, `MACHINE_BUSY`, `PREVIEW_ONLY`; one 8,500c ledger line (1642–1658) | source-verified |
-| Stored header takes storm/flood damage; can be protected | Pass | `engine/infrastructure-assets.ts#applyMachineStormDamage` 1477–1534 (uncovered fleet incl. headers), called from `engine/events.ts` 1196–1201; `#protectAssetsFromFlood` 1670–1735 stamps machines, reachable via `tools/registry/infrastructure.ts:938` | source-verified |
-| Covered winter lay-up produces no cold loss | Pass | `machinery-system.ts#applyMachineColdExposure` 2622–2628 skips `layUpCoverActive`; `machinery.ts#machineColdExposureLossPct` 1615–1632 returns the exposed-loss comparison; `machineColdExposureComparator` 1660–1698 is advisory-only | source-verified |
-| Uncovered winter produces real condition/NAV loss | Pass | `applyMachineColdExposure` 2644–2659 reduces condition via `withRecomputedResale`, emits `MACHINE_COLD_EXPOSURE` notice with `enablingTool: lay_up_machine` | source-verified |
-| Annual cap on cold-exposure nights | Pass | `machinery.ts#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` (1609), enforced at `machinery-system.ts:2639–2643`, per machine-year count reset at year rollover | source-verified |
-| Storm observable and recoverable | Pass | `MACHINE_STORM_DAMAGE` notice names `repair_machine` (`infrastructure-assets.ts:1520–1531`); flood protection is a paid, dated mitigation (`infrastructure-assets.ts#applyFloodAssetExposure` 1742–) | source-verified |
-| New cold-start/wear authorities | Pass | `machinery.ts#COLD_START_UPSET_PCT = 0.25` (1585), `#COLD_WEAR_MULTIPLIER` imported and applied at `machinery-system.ts:439`; `coldStartFailureRisk` 1589–1595 | source-verified |
-| Covered, maintained header emerges serviceable next season | Pass | `machineLaidUpForYear` 733–738 compares `layUpYearIndex` to `clock.yearIndex`; `layUpThroughYearIndex = yearIndex+1` (machinery-logistics.ts:1669) keeps cover through spring; `machineServiceOverdue`/`repair_machine` restore serviceability | source-verified |
+| Gate | Tool / action | Source symbol | Evidence | Result |
+|---|---|---|---|---|
+| Lay-up tool exposed | `lay_up_machine` | `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry`, registered in `machinery.ts#machineryToolEntries` | source-verified | Pass — provider-visible, explicit `NO_COVERED_STORAGE`/`SHED_FAILED`/`SHED_FULL` codes, posts one 8,500¢ line |
+| Covered lay-up persists | `lay_up_machine` | handler stamps `laidUp`, `layUpStructureId`, `layUpYearIndex`, `layUpThroughYearIndex` | source-verified | Pass — shed must be intact and have floor space |
+| Automatic night lay-up | Night pass | `machinery-system.ts#applyMachineLayUp` (freezing season, covered shed) | source-verified | Pass — uses the same covered-shed helper |
+| Cold exposure for tankless header | Night pass | `machinery-system.ts#applyMachineColdExposure`; `machineColdExposureLossPct`; `sprayerWaterFreezeRisk` | source-verified; committed-artifact F-08b | Pass — a winter exposure-eligible header without a stored lay-up loses condition on freezing nights; laid-up header takes none |
+| Cold-start risk alert | `buildObservation` | `observe-alerts.ts` `machine:cold_start:<id>` (≥ 25%) enabling `refuel` | source-verified | Pass |
+| Storm damage to uncovered header | events | `applyMachineStormDamage` (machinery path) called from `src/farmbench/engine/events.ts` | source-verified; committed-artifact F-08a | Pass — condition and resale fall, `MACHINE_STORM_DAMAGE` notice names `repair_machine` |
+| Storm helper named by prompt | infrastructure | `applyStructureWeatherDamage` covers structures and infra assets only | source-verified | **Finding CH-07 (Low)** — prompt names the structure helper; the live machine path is `applyMachineStormDamage` |
+| Flood protection | `protect_flood_assets` | `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood`, registered in `registry/infrastructure.ts` | source-verified | Pass — marks machines/structures/assets flood-safe for a bounded window |
+| Flood exposure consumes protection | Night pass | `applyFloodAssetExposure` from events Night block | source-verified | Pass |
+| Covered shed actually protects | lay-up helper | `machineStormSheltered` / `layUpCoverActive` require shed condition > failure threshold | source-verified | Pass — a failed shed re-exposes the header |
 
-## End-to-end trace
+## Trace
 
-1. **Public tool / schema.** `lay_up_machine` accepts `machineId`/`machine_id`, `structureId`/`structure_id`, `daysUntilFreeze`, `fuelLitres`, `dry_run`; `draw_machine_from_layup` (machinery-logistics.ts 1887); flood protection via the infrastructure tool. `inputSchema` uses `additionalProperties: false` with the listed keys. **Class:** source-verified.
-2. **Registration / availability.** `layUpToolEntry` order 72.8, machinery domain, phase M/A/E, spread into `TOOL_REGISTRY`; not a placeholder. **Class:** source-verified.
-3. **Handler.** `lay_up_machine.invoke` resolves a covered shed (`coveredShedForLayUp`), checks catalog membership, cash and busy orders, supports `dry_run: PREVIEW_ONLY`, posts the 8,500c prep, stamps `laidUp`, `layUpStructureId`, `layUpYearIndex`, `layUpThroughYearIndex`, `layUpDay`, drains sprayer residue where relevant, and emits `MACHINE_LAID_UP`. **Class:** source-verified.
-4. **Engine mutation.** Night `applyMachineColdExposure` and event-driven `applyMachineStormDamage`/`applyFloodAssetExposure` mutate condition and NAV through `withRecomputedResale`; laid-up/flood-safe machines are spared. **Class:** source-verified.
-5. **Scheduler / Night caller.** `applyMachineColdExposure` is called at `machinery-system.ts:678` on night ticks only; storm/flood damage runs through `engine/events.ts` on the tick loop; lay-up keeps the machine out of binding via `machineLaidUpForYear` and `resolveFleetBinding:91–102`. **Class:** source-verified.
-6. **Invariants.** `state/invariants.ts#assertShedSaleState`-style checks ensure a shed sale cannot leave a laid-up machine pointing at a sold structure (792–803); `assertStateInvariants` finite bounds on condition/resale. **Class:** source-verified.
-7. **Observation / alert.** `machine:laid_up` (low), `machine:cold_start` (medium), `MACHINE_COLD_EXPOSURE`, `MACHINE_STORM_DAMAGE`, `PREVIEW_ONLY` cost disclosure. **Class:** source-verified.
-8. **Ledger / NAV.** Lay-up posts one `repairs` debit / `cash` credit (1642–1658); cold/storm damage is a condition/NAV write-down with notices, and recovery spends cash through `repair_machine` (stage 7). **Class:** source-verified.
+`lay_up_machine` requires an intact `machine_shed` with floor space and posts
+8,500¢; the machine is stamped `laidUp` for the crop year. On freezing nights,
+`applyMachineColdExposure` skips any header covered by an active lay-up and its
+standing shed, and charges `machineColdExposureLossPct` (scaled by temperature
+and cold-start risk) to an exposed header, with a `MACHINE_COLD_EXPOSURE` notice.
+Storm events in `events.ts` call `applyMachineStormDamage`, which skips
+sheltered headers and applies a bounded condition/resale loss with a
+`MACHINE_STORM_DAMAGE` notice. Flood protection is via `protect_flood_assets`
+→ `protectAssetsFromFlood`; night flood exposure consumes the stamp. The
+header is recoverable through `repair_machine` or `schedule_maintenance`.
 
-## Resolved since prior audit
+## Defects
 
-- **COMMON-08 (lay-up a silent Night no-op)**: resolved — `lay_up_machine` is provider-visible with explicit non-destructive codes and one 8,500c ledger line (prompt release note; confirmed at machinery-logistics.ts 1517–1703).
-- **CH8-COLD-CAP (prior Medium/Open)**: resolved — `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` is enforced per machine-year at `machinery-system.ts:2643`; an exposed header can no longer lose condition on unlimited winter nights.
-- **New authorities** `COLD_START_UPSET_PCT` / `COLD_WEAR_MULTIPLIER` confirmed present and consumed.
+- **CH-07 (Low)** — the prompt cites `applyStructureWeatherDamage` for
+  implements, but only `applyMachineStormDamage` handles machines (documentation
+  mismatch, not an engine gap).
 
-## Findings
+## Runtime status
 
-- None at this stage.
-
-## Verdict rationale
-
-Off-season storage, exposure, protection, capped loss, observability and recovery all have live callers and persistent stamps. Fully functional; no runtime probe performed.
-
-Back to the [pack index](README.md).
+Not re-probed.

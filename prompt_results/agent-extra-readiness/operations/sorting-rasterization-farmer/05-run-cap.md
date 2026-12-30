@@ -1,64 +1,48 @@
-# Stage 5 — Run cap
+# 05 — Run cap (512 encoded runs)
 
-**Question:** past `WORK_ORDER_MASK_RUN_CAP` (512), does `onNote` receive
-`WORK_ORDER_MASK_FALLBACK_NOTE` and progress fall back to permille bands?
+## Question
 
-## Design intent
+Push encoded runs past `WORK_ORDER_MASK_RUN_CAP` (512): does `onNote` receive `WORK_ORDER_MASK_FALLBACK_NOTE` and progress fall back to permille bands?
 
-`lat.md/scheduler.md#Coverage encoding and zone commits`: masks are run-length encoded up to
-`WORK_ORDER_MASK_RUN_CAP`, beyond which legacy permille bands are used with a logged fallback;
-`advanceWorkOrder` emits a stable fallback note through a caller-supplied sink so telemetry stays
-a caller decision. Progress stays acres-exact.
+## Contract in the docs
 
-## What works — source-verified
+- `lat.md/scheduler.md#Coverage encoding and zone commits`: "Masks are run-length encoded up to `WORK_ORDER_MASK_RUN_CAP`, beyond which legacy permille bands are used with a logged fallback. Progress is acres-exact (`progressPct = doneAcres / acres * 100`)."
+- `lat.md/scheduler.md#Coverage and zones`: caps are a risk control, not a semantic change; acres math is unchanged on both paths; `WORK_ORDER_MASK_RUN_CAP` is 512 merged runs.
+- `lat.md/spatial-internals.md#Coverage masks`: `assertCoverageInvariants` accepts both legacy permille bands and true cell-mask runs; `WORK_ORDER_MASK_CELL_CAP` is the bound on stored run coordinates.
+- Prompt's suspected seam: "the logged permille fallback is driven by the 512-run / 100000-cell caps, not by raster resolution."
 
-- **Constants.** `work-orders.ts:899` `WORK_ORDER_MASK_RUN_CAP = 512`; `:909`
-  `WORK_ORDER_MASK_FALLBACK_NOTE = '[work-orders] mask cap exceeded; falling back to permille
-  bands'`. `noteMaskFallback` (:917) calls `onNote?.(\`${NOTE}: ${orderId} (${reason})\`)`.
-- **Branch is live in `advanceWorkOrder`.** `encodeMaskRuns(grid, mask)` (:1282) feeds
-  `if (encoded.length > WORK_ORDER_MASK_RUN_CAP)` (:1283): emits
-  `noteMaskFallback(order.id, \`${encoded.length} runs over cap\`, onNote)`, sets
-  `doneRuns = permilleBandsForProgress(zones, zoneProgress)` and `maskDetail = 'run-cap'`
-  (:1284–1286). Otherwise `doneRuns = encoded`, `maskDetail = 'full'` (:1287–1290).
-- **Acres math unchanged by the fallback.** `doneAcres` (:1196–1223), `progressPct` (:1307) and
-  `remainingDistanceKm` (:1308) are computed before and independently of the `doneRuns` branch;
-  only the map representation changes.
-- **The sink is wired in the live scheduler.** `scheduler/index.ts#runScheduler` passes
-  `(message) => effects.push({ type: 'emit', code: 'WORK_ORDER_MASK_FALLBACK', message })`
-  as the 4th argument to `advanceWorkOrder` (:1124–1130). The adjacent comment (:1116–1118)
-  records that this used to be test-only; it is now a live effect.
-- **Durable read.** `workOrderCoverageNote` (:1426) maps `maskDetail: 'run-cap'` to
-  `{ mapState: 'simplified', reason: 'run-cap', capValue: 512 }`, visible through
-  `get_observation`/`get_work_orders` (Stage 1).
-- **Reachability.** At `cellM: 1` a grid is up to ~316×316 cells; `encodeMaskRuns` can emit one
-  run per worked zone block per row, so a many-zone order with staggered progress can exceed 512
-  runs before the cell cap (100000) stops rasterization. `assertCoverageInvariants` rejects
-  `doneRuns.length > 512` (:1472), making the fallback mandatory at the boundary.
+## Source trace
 
-## Gaps / findings
+- `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_RUN_CAP = 512` (L935).
+- `#WORK_ORDER_MASK_FALLBACK_NOTE = '[work-orders] mask cap exceeded; falling back to permille bands'` (L945).
+- `#noteMaskFallback` (L952) calls the caller-supplied `onNote` with `${WORK_ORDER_MASK_FALLBACK_NOTE}: ${orderId} (${reason})`.
+- `#advanceWorkOrder` (L1319–1322): `const encoded = encodeMaskRuns(grid, mask); if (encoded.length > WORK_ORDER_MASK_RUN_CAP) { noteMaskFallback(order.id, `${encoded.length} runs over cap`, onNote); doneRuns = permilleBandsForProgress(...); maskDetail = 'run-cap'; }`.
+- `#permilleBandsForProgress` (L1158): one run per zone, `r1 = index + 1`, `c1 = round(zoneProgress)`.
+- Live sink: `src/farmbench/engine/scheduler/index.ts#runScheduler` (L1137–1145) passes an `onNote` callback that pushes a `WORK_ORDER_MASK_FALLBACK` emit effect (becomes a state notice via `applyEffects`). So the fallback is not silent in live dispatch.
+- `#workOrderCoverageNote` (L1459) maps `maskDetail === 'run-cap'` to `{ mapState: 'simplified', reason: 'run-cap', capValue: 512 }`, which `observe-views.ts#workOrderCoverageSlice` exposes as `coverageNote` in `get_observation`.
 
-- **F5 — no committed test drives a real >512-run mask.** `tests/unit/engine/work-orders-zones.test.ts:412–429`
-  stamps `maskDetail: 'run-cap'` by hand to test the *view*; `tests/unit/engine/p2-capacity-night-controls.test.ts:638,664`
-  uses `cellM: 7` (an unsupported resolution) to trigger the note, so it exercises the
-  `unsupported-resolution` branch, not the run-count branch; `tests/unit/engine/enh-slice-19.test.ts:159–173`
-  tests `assertCoverageInvariants` against a synthetic 513-run array, not `encodeMaskRuns` from a
-  real mask. The live branch could regress silently. (These files were inspected, not executed —
-  committed-artifact evidence.)
-- The note is a transient effect; the durable `maskDetail`/`coverageNote.reason` is the reliable
-  agent-visible signal. If an effect stream is trimmed, only the durable read remains.
+## Probe observations (`--seed 1`)
 
-## Fix
+`probes/probe-sorting-rasterization.seed1.ts#runCap` builds a synthetic 200-zone, 9.884-acre order at `cellM = 1` (grid 200×200 = 40,000 cells, below the cell cap) with a pseudo-random per-zone progress pattern (`((zone * 73 + 17) % 100) + 1`):
 
-- Add a bun script probe (in a report/script location, **not run in this audit**) that builds a
-  multi-zone order at `cellM: 1`, advances it so the encoded mask exceeds 512 runs, and asserts:
-  `onNote` contains `WORK_ORDER_MASK_FALLBACK_NOTE` with reason `runs over cap`,
-  `coverage.maskDetail === 'run-cap'`, `doneRuns` equals `permilleBandsForProgress(...)`, and
-  `doneAcres`/`progressPct` equal the acres-exact values.
-- Keep the live effect sink; optionally persist the note's reason text as a bounded field so the
-  agent does not depend on the transient effect alone.
+- Encoded runs: **7,919** (cap 512).
+- `onNote` received `[work-orders] mask cap exceeded; falling back to permille bands: WO-RUNCAP (7919 runs over cap)` (`noteEmitted: true`).
+- `maskDetail: "run-cap"`, `coverageNote: { mapState: "simplified", reason: "run-cap", capValue: 512 }`.
+- `doneRuns` equals `permilleBandsForProgress(zones, zoneProgress)` exactly (`doneRunsEqualsPermille: true`).
+- Acres math stays exact: `doneAcres: 4.99162870563674` before the tiny post-advance fill; `progressPct: 50.50101171410587`; `assertCoverageInvariants` accepts (`invariants: "ok"`).
+- Resolution control: the same 200-zone pattern at `cellM = 5` (grid 40×40 = 1,600 cells) encodes **389** runs (< 512) and stays `maskDetail: "full"`. The only note there was the unrelated mask-vs-acres sanity note. So the fallback is driven by the run cap, not by resolution.
+
+## Reachability on the public tool surface
+
+On seed 1 the only field is `F-001` (40 acres, 2 persisted zones `Z-01`/`Z-02` 20 acres each). `start_work_order` resolves zones only from persisted field zones, so a tool-created zoned order has at most 2 zones. With 2 zones and ≤ 316 rows at `cellM = 1`, a tool-created order produces at most a handful of runs; the probe's live 40-acre `cellM = 1` order produced **2** runs (and hit the cell cap, not the run cap) and the `cellM = 5` order produced 2 runs. **The 512-run cap is therefore correct and live in the helper, but not reachable through the public tool surface on the shipped farm**, because the run count scales with the number of distinct zone-progress boundaries. Only synthetic/persisted zone plans with dozens of varying-progress zones cross it.
+
+## Verdict for this stage
+
+**Pass for the mechanism; not reachable in normal tool play.** Crossing 512 runs emits the exact `WORK_ORDER_MASK_FALLBACK_NOTE`, switches to permille bands, publishes a `run-cap` coverage note, and leaves acres-exact progress unchanged. With the shipped 2-zone field, normal orders never approach the cap.
 
 ## Evidence
 
-source-verified: `work-orders.ts#advanceWorkOrder` (:1282–1290) with live caller
-`scheduler/index.ts:1120` and effect sink (:1124–1130). Committed-artifact test inventory above.
-No runtime probe.
+- `probes/probe-sorting-rasterization.seed1.ts` → `.out` (`runCap`, `runCapResolutionControl`).
+- Source: `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_RUN_CAP`, `#WORK_ORDER_MASK_FALLBACK_NOTE`, `#noteMaskFallback`, `#advanceWorkOrder`, `#permilleBandsForProgress`, `#workOrderCoverageNote`; `src/farmbench/engine/scheduler/index.ts#runScheduler` (onNote sink) and `#applyEffects` (`src/farmbench/engine/effects.ts`).
+- Test: `tests/unit/engine/p2-capacity-night-controls.test.ts` ("the live scheduler surfaces the fallback as an agent-visible notice") and `tests/unit/engine/work-orders-zones.test.ts` (pass).
+

@@ -1,90 +1,71 @@
-# Market analyst information provider entity audit (`market_analyst`)
+# Market analyst — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional.**
+Static audit for the `market_analyst` information provider (prompt:
+`prompts/plan-prompt/contractors-23-market-analyst.md`). Re-derived from the
+current tree on 2026-12-28. No `src/`, `tests/`, catalog, config or `lat.md/`
+file was modified.
 
-- **Technical support: Partially functional.** One paid read is wired end to end
-  (`get_advice` -> Night delivery -> persisted signal -> `sell_spot` / basis /
-  HTA consumption -> observation and alerts), but the same-day multi-crop path
-  is rejected by the invariant hub, the owner-hours seam never resets, bounded
-  stores can drop a paid report, and four advertised topics have no consumer.
-- **Economic result: Not verifiable (source-derived expectation marginal to
-  negative).** The 50,000c fee posts correctly and the +/-1% sale cap is real,
-  but at the cap one advised sale must exceed 5,000,000c just to break even, the
-  expected +0.435% needs about 11,500,000c, a free neighbour source reaches the
-  same cap, and the 24,000c/year `market_news` subscription waives the fee and
-  improves lag and fidelity. No fixed-seed 365-day run was executed.
+## Verdict
 
-## Fixed evidence parameters
+- **Overall: Partially functional.**
+  - **Technical support:** the analyst purchase, 1-day lag, Night delivery,
+    50,000 ¢ fee, 0.25 owner-hours, duplicate guard, no-conflict flag and the
+    price / basis / HTA decision bridges are present and internally consistent
+    in source. The `options`, `supply_shock` and `buyer_reputation` topics are
+    advisory-only (no settlement consumer), and one paid request can be
+    silently evicted at the 24-entry pending cap (see findings).
+  - **Economic result:** not re-probed. Source-derived arithmetic only (see
+    [12-profit-repeatability.md](12-profit-repeatability.md)). No fixed-seed
+    365-day dispatcher run was executed; the prompt forbade `bun test` and a
+    live model provider and did not grant probe authorization.
 
-| Parameter | Value | Basis |
-|---|---|---|
-| Seed | `market-analyst-reaudit-2026-12` | Chosen and recorded; not executed (no probe was authorized), so it labels the reasoning only. |
-| Ruleset | `realism_v1` | source-verified: `src/farmbench/engine/run-config.ts#resolveRunConfig` lines 232-233. |
-| Opening scenario | Default home-place farm: 40-acre `F-001`, 10,000,000c cash, 5,000,000c operating line. | source-verified: `src/farmbench/engine/scenario.ts` lines 82-83, 708-710, 772-815. |
-| Horizon | 365 days / 1,460 ticks. | source-verified: root `README.md` line 13; `src/farmbench/engine/tick.ts#runTick`. |
+## Scope and seed
 
-No runtime probe was authorized, so every runtime claim is marked **not
-re-probed**. Nothing was run: no `bun test`, no check chain, no live model
-provider, no dispatcher probe. Source, `lat.md` design docs and committed tests
-were read; no source, test, catalog, configuration or `lat.md` file was modified.
+- Entity: the single `market_analyst` source (accuracy 0.60, bias 0.10,
+  fee 50,000 ¢, lag 1 day, 0.25 owner-hours, `sellsRecommendation: false`).
+- Fixed reference context used for any arithmetic: seed `contractors-market-analyst`,
+  ruleset `standard` default opening state (from `buildStartingState`), horizon
+  365 days. No run was executed, so no seed-result claim is made.
+- Evidence classes used: `source-verified` (all gate claims below) and
+  `committed-artifact` (the existing unit test
+  `tests/unit/entity-readiness/contractors-market-analyst.test.ts` and the
+  calibration bands in `src/farmbench/validity/calibration.ts` are read but not
+  executed). No `runtime-probed` claim is made.
 
-## Documents
+## Report contents
 
-| Stage (prompt section 3) | Document | Result |
-|---|---|---|
-| Method and the seven gates | [00-method-and-gates.md](00-method-and-gates.md) | Crosswalk |
-| 1 Identity, service ID and discovery | [01-identity-discovery.md](01-identity-discovery.md) | Fully functional |
-| 2 What it does versus what it records | [02-what-it-does.md](02-what-it-does.md) | Partially functional |
-| 3 Best time to engage | [03-best-time.md](03-best-time.md) | Fully functional (one Low) |
-| 4 Worst time and lag consequences | [04-worst-time-lag.md](04-worst-time-lag.md) | Partially functional |
-| 5 Booking, lead time and capacity | [05-booking-capacity.md](05-booking-capacity.md) | Partially functional |
-| 6 Pricing and reputation | [06-pricing-reputation.md](06-pricing-reputation.md) | Partially functional |
-| 7 Service quality and gates | [07-service-quality-gates.md](07-service-quality-gates.md) | Partially functional |
-| 8 Cancellation, penalties and failure modes | [08-cancellation-failure.md](08-cancellation-failure.md) | Partially functional |
-| 9 Interaction with fields, herds, machines, staff | [09-interactions.md](09-interactions.md) | Fully functional |
-| 10 Settlement, ledger and NAV | [10-settlement-nav.md](10-settlement-nav.md) | Fully functional (fee) / Partial durability |
-| 11 Standing and reputation | [11-standing.md](11-standing.md) | Fully functional (standing-neutral by design) |
-| 12 Profit and repeatability | [12-profit-repeatability.md](12-profit-repeatability.md) | Partial (technical) / Not verifiable (economic) |
-| 13 Invariants, guard paths, 365-day durability | [13-invariants-durability.md](13-invariants-durability.md) | Partially functional |
+- [00-method-and-gates.md](00-method-and-gates.md) — method, gates, evidence classes
+- [01-identity-discovery.md](01-identity-discovery.md) — source id, schema, discovery
+- [02-what-it-does.md](02-what-it-does.md) — report content vs. real decisions
+- [03-best-time.md](03-best-time.md) — freshness window and best engagement
+- [04-worst-time-lag.md](04-worst-time-lag.md) — lag consequences and stale reads
+- [05-booking-capacity.md](05-booking-capacity.md) — idempotency, lag clock, hours
+- [06-pricing-reputation.md](06-pricing-reputation.md) — fixed fee, bias, no-conflict
+- [07-service-quality-gates.md](07-service-quality-gates.md) — accuracy draw and gates
+- [08-cancellation-failure.md](08-cancellation-failure.md) — rejection codes and failure paths
+- [09-interactions.md](09-interactions.md) — non-marketing state, standing grounding
+- [10-settlement-nav.md](10-settlement-nav.md) — ledger, NAV, scoring, persistence
+- [11-standing.md](11-standing.md) — counterparty standing neutrality
+- [12-profit-repeatability.md](12-profit-repeatability.md) — cost vs. value, repeatability
+- [13-invariants-durability.md](13-invariants-durability.md) — invariants, year boundary
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regressions
+- [verification.md](verification.md) — anchor and reference verification tables
 
-## Findings
+## Method
 
-17 findings: **0 Critical, 4 High, 5 Medium, 8 Low**.
-See [findings-and-fixes.md](findings-and-fixes.md).
+- Every claim is traced from `TOOL_REGISTRY`
+  (`src/farmbench/tools/registry.ts`) through
+  `providerVisibleTools` / `exportToolSchemas` / `availableToolsForState` /
+  `validateToolArgs` / `normalizeToolArgKeys` / `invokeToolCore`, the handler
+  (`src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`), the
+  engine mutation (`src/farmbench/engine/market-advice.ts#makePendingAdviceRequest`,
+  `advanceAdviceNight`, `adviceSaleDecision`), the Night caller
+  (`src/farmbench/engine/finance-system.ts`), observation
+  (`src/farmbench/engine/observe.ts#buildObservation`,
+  `src/farmbench/engine/observe-views.ts#adviceSignalView`,
+  `src/farmbench/engine/observe-alerts.ts`) and invariants
+  (`src/farmbench/engine/state/invariants-extra.ts#assertAdviceState`).
+- Unit-test file
+  `tests/unit/entity-readiness/contractors-market-analyst.test.ts` was read as a
+  committed artifact only; it was not executed.
 
-- High: MA-101 subject-blind advice identity; MA-102 owner-hours seam never
-  resets; MA-103 bounded queues/keys evict paid requests and can desync; MA-104
-  four advertised topics have no consumer (basis/HTA are wired).
-- Medium: MA-105 snapshot-anchored price signal; MA-106 accuracy is not a
-  directional hit rate; MA-107 subscription dominates the per-read fee; MA-108
-  source-blind cap/free-source dominance; MA-109 full-price unusable
-  source/topic pairs.
-- Low: MA-110 `cropId` ignored; MA-111 no info slice at opening; MA-112 Night
-  delivery / backdated label; MA-113 retained-read holes; MA-114 non-price
-  signals at `sell_spot`; MA-115 multiplier reference mismatch; MA-116
-  incomplete invariant coverage; MA-117 owner-hours gate hard-codes 16
-  instead of the published 12-hour band.
-
-## Method summary
-
-1. Read the design docs named by the prompt (`lat.md/` non-test pages plus root
-   `README.md`/`CHANGELOG.md`) before any report, per the prompt.
-2. Traced `TOOL_REGISTRY` -> `providerVisibleTools`/`exportToolSchemas` ->
-   `availableToolsForState` -> `validateToolArgs`/`normalizeToolArgKeys` ->
-   `invokeTool` for `get_advice`, then handler -> `advanceAdviceNight` ->
-   `deliveredSignals` -> `sell_spot`/`sign_marketing_contract`/`price_hta` ->
-   observation/alerts -> ledger/NAV/scoring -> invariants.
-3. Checked the analyst-specific consumers and every named helper in the prompt,
-   plus success, rejection and rollback paths, schema parity, caller-controlled
-   economics, units, id uniqueness, phase/horizon boundaries and persistence
-   across a tick and the year boundary.
-4. Re-derived the price-multiplier arithmetic from the published constants and
-   labelled it source-derived arithmetic: it proves bounds and distributions,
-   not runtime success.
-5. Consulted the earlier pass's documents only as historical hints, then
-   re-verified each claim in current source. The earlier folder was overwritten
-   by this report set.
-
-Evidence classes: **source-verified**, **committed-artifact**,
-**runtime-probed** (none), **historical**. Full claim ledger:
-[verification.md](verification.md).

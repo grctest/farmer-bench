@@ -1,32 +1,77 @@
-# Stage 6 — Flag effect
+# 06 — Flag effect
 
-**Question:** does `knowledgeFlagReduction` change a real risk rate or decision, or is it export-only with no live consumer?
+**Stage question:** does `knowledgeFlagReduction` change a real risk rate or
+decision, or is it export-only with no live consumer?
 
-**Docs:** `lat.md/information-programs.md#Advice and rumours` line 13 (`knowledgeFlagReduction` "prices what better information removes"), line 15 (`RumourItem` / reliability discussion), `lat.md/information-programs.md#Sensors and subscriptions` line 27 (the compact `info` slice is `settlementInput: false` advisory reading), `lat.md/public-api.md#API surface` (export reachability ≠ authority).
+## Verdict
 
-## What works — live caller chain (source-verified)
+**It is live, not export-only — but the effect is narrower than the name
+suggests.** `knowledgeFlagReduction` is called by `adjustedRiskRate`
+(`info-network.ts:710-720`), which is called by `get_advice` when computing
+`fidelityMultiplier` (`tools/registry/info-advice.ts:592-600`), which is passed
+to `adviceObservation` (`info-network.ts:424-469`). That changes the published
+error band and the fidelity-scaled noise of the advice read. No field risk
+rate, work-order gate, or settlement price reads `adjustedRiskRate`.
 
-`knowledgeFlagReduction` is **not** export-only. Its full live chain is:
+## Live caller chain
 
-1. `src/farmbench/tools/registry/info-events.ts#infoEventsToolEntries` → `attend_event.invoke` persists `knowledgeFlags` into `state.extendedSystems.infoNetwork` (lines 101–109).
-2. `src/farmbench/tools/registry/info-advice.ts#get_advice.invoke` reads those flags and computes `fidelityMultiplier = clamp(0.15..1, sensorMultiplier × subscriptionMultiplier × adviceQualityMultiplier(source.id) × adjustedRiskRate(1, info.knowledgeFlags ?? []))` (lines 557–569).
-3. `src/farmbench/engine/info-network.ts#adjustedRiskRate` folds each flag as `rate × (1 - knowledgeFlagReduction(flagId))` (lines 644–656); `knowledgeFlagReduction` reads `KNOWLEDGE_FLAG_REDUCTION` (0.15 resistance workshop, 0.25 grain rescue, 0.10 pesticide licence, 0.05 cdl renewal, 0.12 financial course; lines 626–642).
-4. That multiplier tightens `adviceObservation`'s noise/value and coarse `errorBand` (lines 429–468, 598–603) and `publishedForecast` (line 608). `get_advice` reports `observationFidelity` (line 773).
+```
+knowledgeFlagReduction
+  ← adjustedRiskRate
+    ← get_advice handler (info-advice.ts:599)
+      ← adviceObservation (info-advice.ts:640)
+        → AdviceObservation.errorBand (published to agent)
+      ← dealerEquipmentRecommendation (info-advice.ts:607)
+      ← publishedForecast (info-advice.ts:646)
+```
 
-So the flag produces a real, observable change in `get_advice` output. `knowledgeFlagReadout(s)` and `eventOfferReadouts` also surface the reduction number to the agent (`info-network.ts` lines 675–727; `observe.ts#buildObservation` lines 4153–4156).
+## Runtime A/B probe (seed 1, session A no flag vs session B after grain_rescue_training)
 
-Limit of that effect: `adviceObservation` publishes a band rounded to 0.25-unit buckets (`Math.ceil(bound * 4) / 4`, line 458) with a 0.15 floor (`MIN_ADVICE_ERROR_BAND_MULTIPLIER`, line 402), so a modest flag reduction can be invisible in the displayed `errorBand` even though the underlying `value` shifts. The `info` slice is explicitly `settlementInput: false`.
+| Read | baseline errorBand | with flag errorBand | baseline value | with flag value | fidelity |
+|---|---|---|---|---|---|
+| `extension_bulletin` / `yield` | `0.5` | `0.25` | `-0.2` | `-0.15` | `0.76` → `0.57` (engine) |
+| `extension_bulletin` / `price` (corn) | `103.75` | `82.5` | `378.97` | `401.53` | `0.76` → `0.57` (observed) |
+
+- `knowledgeFlagReduction('grain_rescue_training') = 0.25`.
+- `adjustedRiskRate(1, ['grain_rescue_training']) = 0.75`.
+- `adjustedRiskRate(0.5, ['grain_rescue_training']) = 0.375`.
+- `adviceObservation` applies the fidelity to both the error band and the noise
+  term (`info-network.ts:440-462`), which is why the reported `value` also
+  moves, not only the band.
 
 ## What is broken or missing for an AI agent
 
-- **No field risk rate or work-order decision reads a flag.** Grep for `knowledgeFlags`/`adjustedRiskRate`/`knowledgeFlagReduction` over `src/farmbench` finds consumers only in `info-events.ts`, `info-advice.ts`, `info-network.ts`, `observe.ts`, the Elysia observation projection and the public barrels/manifest. `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates`, `src/farmbench/engine/safety-system.ts#safetyIncidentRate` and `src/farmbench/engine/agronomy.ts#pestPressureComponents` exist but take no flags. `KnowledgeFlagReadout.appliesTo` is the literal `'advice-fidelity'` (line 669) and its doc comment says "no field risk rate is adjusted by them" (lines 666–668). The prompt's suspicion is therefore **half-resolved**: a live consumer exists, but it is advisory-precision, not a risk-rate change.
-- **The narrow decision-adjacent channel is advice-fidelity, not a flag effect.** A fresh price advice signal can move a `sell_spot` quote through `src/farmbench/engine/market-advice.ts#adviceSalePriceMultiplier` (lines 521–531), bounded to `ADVICE_SALE_PRICE_CAP_BPS` = 100 bps (1%). Because the signal's fidelity was shaped by flags, a flag can indirectly nudge a sale — but that is "better advice", not the promised "reduced relevant risk rate", and it is capped to 1%.
-- `lat.md/information-programs.md` line 13 and the `attend_event` description overstate the effect; `KnowledgeFlagReadout` and the dashboard disclose the truth. The agent can discover the honest classification by reading `appliesTo`, but only if it inspects the flag readout rather than the event catalogue.
+1. **No field risk rate or settlement price consumes the flag.** The only live
+   consumers are the advice fidelity multiplier and the advice observation
+   value. The `KnowledgeFlagReadout` labels this honestly (`appliedTerm:
+   'advice-error-band'`, `appliesTo: 'advice-fidelity'`), and the tool
+   description says so too — so the doc matches, but the prompt's "risk rate or
+   decision" expectation is not met by a risk rate.
+2. **The fidelity is clamped at `0.15`** (`MIN_ADVICE_ERROR_BAND_MULTIPLIER`,
+   `info-network.ts:404`; `info-advice.ts:592-598`) and the error band is
+   rounded to 0.25 buckets (`adviceObservation`, `info-network.ts:455-461`).
+   Stacking flags therefore saturates: flags past the floor produce no further
+   band reduction and may produce no visible rounding change.
+3. **`adjustedRiskRate` is named as a risk-rate helper but is only used as a
+   fidelity multiplier with base rate 1** (`info-advice.ts:599`). This is an
+   internal naming trap for anyone looking for a risk consumer.
+4. **The flag effect is global across sources/topics.** See 05-event-flags.
 
-## Fix
+## Fixes
 
-1. **Either** wire the flags into the risk authorities they name: pass `adjustedRiskRate(base, heldFlags)` into `crop-kill-gates.ts#evaluateCropKillGates`, `safety-system.ts#safetyIncidentRate` and `agronomy.ts#pestPressureComponents` (the flag ids already map to resistance, grain-rescue, pesticide-licence, CDL and finance themes), and publish the resulting risk change in `KnowledgeFlagReadout.appliesTo`; **or**
-2. Keep the current behavior but make it honest and observable: set `attend_event`'s description and `lat.md/information-programs.md` line 13 to "tightens paid-advice fidelity only; does not change a field risk rate", and publish the pre/post `errorBand` (not just `observationFidelity`) in the `get_advice` result so the agent can see what it bought.
-3. Avoid rounding the flag benefit away: disclose `errorBandBeforeFlag` next to `errorBandAfterFlag`, or reduce the 0.25 bucket for fidelity-driven bands.
+- If a field risk rate is intended, wire `adjustedRiskRate(baseRate, flags)`
+  into the actual risk computation (e.g. pest/disease/frost rate) in the
+  relevant engine module and add an A/B regression test; otherwise rename the
+  helper to `knowledgeFlagFidelityMultiplier` and document that it only scales
+  advice precision.
+- Publish the saturation point in `KnowledgeFlagReadout` (e.g.
+  `remainingReduction` after the 0.15 floor) so an agent knows when further
+  events have no effect.
+- Add a test asserting the band changes only for the mapped source kind, or
+  update the docs to state the effect is global.
 
-**Evidence labels:** source-verified (file/symbol and grep-verified caller set); no runtime probe or fixed-seed dispatcher exercise was run.
+## Evidence
+
+- `source-verified`: `info-network.ts:404`, `:424-469`, `:686-720`,
+  `tools/registry/info-advice.ts:592-646`, `:826`.
+- `runtime-probed`: P4 in [verification.md](verification.md).

@@ -1,31 +1,82 @@
 # Stage 3 — Training system and crop load
 
-**Result: fully functional.** All gates pass. Evidence class: **source-verified** (no runtime probe).
+## Scope
 
-Gate summary: Exposed pass · Reachable pass · Executed pass · Effective pass (both yield and establishment cost change) · Observable pass · Settled pass (paid thin) · Repeatable pass (once-per-year guard).
+Verify `TRAINING_SYSTEMS` and `TRAINING_SYSTEM_FACTORS`, that both yield and
+establishment cost change per system, that `thinFruit` accepts only a finite
+0–100 `cropLoadPct` inside 100–160 and once per year, and that a caller cannot
+set a load that bypasses the overload penalty.
+
+## Design intent (docs)
+
+`lat.md/crops.md` L144–148 (training system establishes a priced block; crop
+load feeds `perennialBlockFactor`); `lat.md/tool-catalog.md` L169
+(`thin_perennial_fruit` required alternatives).
+
+## Trace
+
+- **Systems:** `TRAINING_SYSTEMS`
+  (`src/farmbench/engine/perennial-blocks.ts` L233–238) = `open_center`,
+  `vertical_shoot`, `pergola`, `spur_pruned`; `TRAINING_SYSTEM_FACTORS`
+  (L241–253) = 1/1, 1.08/1.05, 1.15/1.18, 0.96/0.92.
+- **Cost effect:** `perennialBlockValueCents` (L278–289) multiplies
+  `acres × establishmentCostCentsPerAcre × costFactor`.
+- **Yield effect:** `harvestBlock` (L1017–1021) multiplies the bearing yield by
+  `TRAINING_SYSTEM_FACTORS[...].yieldFactor`; `perennialBlockView` exposes the
+  same `trainingSystemYieldFactor`.
+- **Tool:** `thin_perennial_fruit` (`registry/perennial-blocks.ts` L301–360);
+  action `thin_perennial_fruit`, domain `field_work`, phase `M/A/E`; inline
+  closed schema requiring `fieldId|field_id` and `cropLoadPct`; also in
+  `REQUIRED_TOOL_ARGS` (`registry.ts` L608).
+- **Validation:** handler reads `numberArg(...cropLoadPct, NaN)`; engine
+  `thinFruit` (L565–609) rejects non-finite / `<0` / `>100` with
+  `VALIDATION_ERROR` (L578–580).
+- **Window:** `inWindow(clock.day, 100, 160)` (L581–583) →
+  `PRECONDITION_FAILED` outside.
+- **Once per year:** `block.lastThinYearIndex === clock.yearIndex` →
+  `PRECONDITION_FAILED` (L584–586).
+- **Cost/ledger:** `max(1, round(acres × 32_000))`; `INSUFFICIENT_FUNDS` if
+  cash short; `applyBlockWork` writes `lastThinYearIndex`, `lastThinDay`,
+  `cropLoadPct: round(...)`, and posts `labor`/`cash` once (L588–609, L611–645).
+- **Overload penalty:** `perennialBlockFactor` (L1483–1486) reads persisted
+  `cropLoadPct`; when `load > targetCropLoadPct` (65) it multiplies by
+  `1 − min(0.25, (load − 65) × 0.005)`. A caller can lower load by thinning but
+  cannot store >100 or a non-finite value; the factor is recomputed at harvest
+  from persisted state, never from caller labels.
+- **Observation/alert:** `perennialBlockView` exposes `cropLoadPct`,
+  `targetCropLoadPct`, `thinDue`, window dates, and `nextTool`;
+  `perennialBlockAlerts` emits `perennial:thin:<fieldId>` with enabling tool
+  `thin_perennial_fruit`.
 
 ## Evidence matrix
 
-| Dimension | Current source / exact symbol | Evidence class | Notes |
-|---|---|---|---|
-| Public tool / action + schema | `establish_perennial_block` schema admits `trainingSystem`/`training_system`; `thin_perennial_fruit` (`tools/registry/perennial-blocks.ts:296-357`) order 146.8, `field_work`, `M/A/E`, closed schema requires `fieldId`/`field_id` and `cropLoadPct: number`, admits `dry_run` | source-verified | Handler reads `cropLoadPct` via `numberArg` |
-| Registration / availability | Single entries in `perennialBlockToolEntries`; no state prereq; `M/A/E` | source-verified | — |
-| Handler | `establish` handler validates `isTrainingSystem`; `thin` handler applies owner-hour gate then calls `thinFruit(state, fieldId, cropLoadPct, state.clock)`; success attaches `careWindowData` | source-verified | Rejection preserves `state` |
-| Engine mutation | `establishBlock` stores `trainingSystem`; `thinFruit` (`:566-609`) validates finite 0–100 load, window, once/year, cash, then `applyBlockWork` | source-verified | Load rounded to integer before persist |
-| Scheduler / Night caller | Synchronous; `PERENNIAL_OWNER_HOURS.thin = 2`; no work order | source-verified | — |
-| Persisted state / invariants | `block.trainingSystem`, `block.cropLoadPct`, `block.lastThinYearIndex`, `lastThinDay`; invariants bound crop load 0..100 | source-verified | — |
-| Observation / alert | `perennialBlockView.cropLoadPct`, `targetCropLoadPct`, `nextTool`; `perennial:thin:<fieldId>` alert with enabling `thin_perennial_fruit` | source-verified | — |
-| Ledger / NAV settlement | `applyBlockWork` posts debit `labor`, credit `cash`, amount `max(1, round(acres × thinCostCentsPerAcre))` = 32,000¢/ac for apple; NAV structure cost factor applied at establishment | source-verified | One posting |
-| Exact source symbols | `engine/perennial-blocks.ts#TRAINING_SYSTEMS`, `#TRAINING_SYSTEM_FACTORS`, `#thinFruit`, `#applyBlockWork`, `#perennialBlockFactor`; `tools/registry/perennial-blocks.ts#careWindowData` | source-verified | — |
+| Claim | Source | Evidence |
+|---|---|---|
+| Four systems and factors | `perennial-blocks.ts` L233–253 | source-verified |
+| Cost factor applied | L278–289 | source-verified |
+| Yield factor applied at harvest | L1017–1021 | source-verified |
+| `thin_perennial_fruit` exposed/closed schema/M/A/E | registry L301–360, `registry.ts` L608 | source-verified |
+| Finite 0–100 load validation | L578–580 | source-verified |
+| Thin window 100–160 | L581–583 and profile L118–119 | source-verified |
+| Once-per-year guard | L584–586 | source-verified |
+| Paid via `applyBlockWork` once | L588–645 | source-verified |
+| Overload penalty consumes persisted load | L1483–1486 | source-verified |
+| Alert and observation | L1872–1980, L1731 | source-verified |
 
-## Complete trace
+## Gate checklist
 
-`TRAINING_SYSTEMS = ['open_center','vertical_shoot','pergola','spur_pruned']` and `TRAINING_SYSTEM_FACTORS` publish `{yieldFactor, costFactor}` of `{1/1, 1.08/1.05, 1.15/1.18, 0.96/0.92}`. Both terms are live: `perennialBlockValueCents` uses `costFactor` at establishment (structure value and cash cost), and `harvestBlock` multiplies quantity by `yieldFactor` (line 1005–1015). Invalid systems are rejected by `isTrainingSystem` at the handler and by the invariant.
+- Exposed: PASS.
+- Reachable: PASS (phase M/A/E, cash-gated, no certifications).
+- Executed: PASS — synchronous mutation + single ledger posting.
+- Effective: PASS — persists and feeds harvest factor and alerts.
+- Observable: PASS — window and due dates surfaced.
+- Recoverable: PASS — `VALIDATION_ERROR` / `PRECONDITION_FAILED` /
+  `INSUFFICIENT_FUNDS` are specific and non-destructive.
 
-`thinFruit` checks, in order: field/block/profile present; `Number.isFinite(cropLoadPct) && cropLoadPct >= 0 && <= 100` (`VALIDATION_ERROR`); `inWindow(clock.day, 100, 160)` for apple (`PRECONDITION_FAILED`); `block.lastThinYearIndex !== clock.yearIndex` (`PRECONDITION_FAILED`); cash ≥ `max(1, round(acres × 32,000))`. On success it patches `{ lastThinYearIndex, lastThinDay, cropLoadPct: Math.round(cropLoadPct) }` through `applyBlockWork`, which posts one `labor`/`cash` ledger entry.
+## Outcome
 
-Overload cannot be bypassed: `perennialBlockFactor` (line 1484–1487) reads the persisted load and, whenever `load > profile.targetCropLoadPct (65)`, multiplies by `1 − min(0.25, (load − 65) × 0.005)`. A caller can only avoid the penalty by thinning to ≤65, which is the intended husbandry action; they cannot set a high load and suppress the penalty. A caller-supplied load never reaches settlement as a yield number — it is a persisted block field consumed by the engine factor.
+**Functional**. No finding. Note `thinFruit` is allowed on a juvenile block;
+that is not a blocker because the age gate still prevents harvest.
 
-## Failure / recovery
+Evidence class: `source-verified`. Runtime: not re-probed.
 
-Out-of-window thin returns `PRECONDITION_FAILED` with `careWindowData.expectedWindow` and `nextOpenDay`; repeated thin in a year returns `PRECONDITION_FAILED`; non-finite or out-of-range load returns `VALIDATION_ERROR`; insufficient cash `INSUFFICIENT_FUNDS`; owner-hour cap `OWNER_HOURS_EXCEEDED` with `enablingTool: end_day`. All are non-destructive and recoverable by correcting the day, load, year or capacity.

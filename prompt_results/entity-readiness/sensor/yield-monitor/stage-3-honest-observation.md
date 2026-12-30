@@ -1,38 +1,72 @@
 # Stage 3 — Honest observation
 
-**Verdict: Partially functional (YM-01).** The published 0.6 noise factor is real, is derived from the catalog, and lowers paid scouting noise and strip-trial plot noise; the hidden yield draw is not published. But the catalog's headline "per-pass yield observations" has no live tool or output, so the advertised data product is dead.
+## Scope
 
-## Complete trace
+`sensorNoiseMultiplier` and `sensorResidualCents` price a noisy yield view from published accuracy; the hidden yield draw never leaks into an observation or a prompt.
 
-| Aspect | Current reality (source-verified) |
-|---|---|
-| Public tool / action / schema | `get_sensors` (`info-economy.ts:430-465`) publishes catalog and installed multipliers; `scout_field_visit` (`:628-786`, focus `pest\|weed\|nutrient\|moisture\|stand`) and `scout_field` (`field-work.ts:699-...`) publish noisy observations; `run_strip_trial` / `get_trial_results` (`info-economy.ts:865-1055`, `:1061-1091`) publish bounded trial estimates. |
-| Registration / availability predicate | All `observe`/`*` (except `scout_field` = `field_work`/`*`), single entries merged at `registry.ts:145`, admitted by `isAgentAdmitted`, exported by `exportToolSchemas`. No placeholder/shadow. |
-| Handler | Scouting noise from `sensorNoiseMultiplier`/`scoutingSensorMultiplier`; strip-trial noise from `sensorNoiseMultiplier(info.sensors, ['field_sensor'], …)` (`info-economy.ts:979-991`); weather from `weatherSensorMultiplier` (`observe.ts:540-543`); advice from `weatherSensorMultiplier`/`marketSensorMultiplier` (`info-advice.ts:547-549`). |
-| Engine mutation | Observations persist as `ScoutingRecord` (`engine/scouting.ts#createScoutingRecord` :251-273) and noisy `StripTrialRecord` (`createStripTrialRecord` :994-1004). Reading does not mutate canonical yield. |
-| Scheduler / Night caller | `get_trial_results` reports yearly results after crop-year completion (`stripTrialEstimate` :1086-1088); no Night job dedicated to sensors. |
-| Persisted state / invariants | `infoNetwork.scoutingHistory`, `infoNetwork.stripTrials`, `infoNetwork.sensors`; `ScoutingObservation` values/errorBand (`info-state.ts#ScoutingObservation` :62-71) carry only noisy values; canonical yield lives in `engine/yield.ts#yieldPotential/#harvestedYield` per `lat.md/crops.md#Yield and harvest` :54-60. |
-| Observation / alert | `get_sensors` lists active/expired and multipliers; no sensor expiry alert in `engine/observe-alerts.ts` (no sensor match). Agent discovers state via tools rather than the day prompt — `providers/prompt.ts#buildDayPrompt` has no sensor-specific section (source-verified absence). |
-| Ledger / NAV settlement | Each observation (scouting/trial) pays cash once via `payCash`; sensor purchase residual is Stage 5. |
-| Exact source symbols | `info-sensors.ts#publishedSensorNoiseMultiplier` :101-105, `#sensorNoiseMultiplier` :203-220, `#scoutingSensorMultiplier` :237-249; `info-economy.ts:679-697, 979-991`; `field-work.ts:844-859`; `strip-trials.ts#trialYearResult` :441-528; `observe.ts#buildObservation` info slice :4114-4167. |
-| Evidence class | source-verified (no runtime probe). |
+## Gate result
+
+| Gate | Result | Basis (evidence class) |
+|---|---|---|
+| Exposed | **PARTIAL** | The monitor's published accuracy (`noiseMultiplier: 0.6`) is on the catalog row and on the installed record; `sensorNoiseMultiplier` is exported (`info-sensors.ts:203-220`). But no tool publishes the monitor's *effective* noise for the yield/trial/scouting focus; the agent must read the catalog and infer (`get_sensors` returns no per-focus multiplier — YM-08) (`source-verified`). |
+| Reachable | **PASS** | `buy_sensor('yield_monitor', field_id)` reaches an installed monitor (`info-economy.ts:281-424`); the multiplier is applied to strip trials (`:1061-1072`), pest scouting (`field-work.ts:857`) and stand/pest/weed scouting visits (`info-economy.ts:760-769`) (`source-verified`). |
+| Executed | **PASS** | `sensorNoiseMultiplier` multiplies active matching-kind sensors, dedupes by `sensorId:fieldId` and clamps to `[0.15, 1]` (`info-sensors.ts:203-220`). A single yield monitor on the field yields exactly 0.6 (`source-derived`). |
+| Effective | **PARTIAL** | A real per-pass yield observation does **not** exist (YM-01): harvest completion, `harvestExplainView`, `harvestSummaries` and `get_field_status` never read sensors. The monitor is effective on strip-trial plot error (`0.08 × noiseMultiplier`, so 0.048), on `scout_field` pest observations and on `scout_field_visit` pest/weed/stand noise. A `moisture` visit ignores it despite `sensorKindsForFocus` listing `field_sensor` (YM-02) (`source-verified`). |
+| Observable / recoverable | **PASS (with Low drift)** | Observation `info.sensorCoverage` publishes installed sensor metadata and the market/weather multipliers but no field-yield or trial multiplier; expired sensors are listed unfiltered there (YM-12). `get_sensors` lists expiry and noise multiplier (`source-verified`). |
+| Settled / durable | **PASS** | `sensorResidualCents('yield_monitor') = 42,000¢` (`info-sensors.ts:272-284`) and `sensorCapitalCents` values an installed monitor at catalog cost while live, never above purchase (`scoring.ts:389-406`) (`source-verified`). |
+| Repeatable / economical | **N/A** | This stage is observational; economics are Stage 5. |
+
+## Noise consumers (which reads actually change)
+
+| Consumer | Sensor kinds admitted | Yield monitor applies? | Symbol | Evidence |
+|---|---|---|---|---|
+| `run_strip_trial` → `StripTrialRecord.noiseMultiplier` | `['field_sensor']` | **yes** (×0.6; ×0.432 with a rain gauge) | `info-economy.ts:1061-1072` | source-verified |
+| `scout_field` (field_work pest read) | `sensorKindsForFocus('pest') = ['field_sensor']` | **yes** | `field-work.ts:857`; `info-sensors.ts:223-234` | source-verified |
+| `scout_field_visit` focus pest/weed/stand | inline `['field_sensor']` | **yes** | `info-economy.ts:760-769` | source-verified |
+| `scout_field_visit` focus moisture | inline `['weather_station','soil_probe']` | **no** (disagrees with helper — YM-02) | `info-economy.ts:764-765` | source-verified |
+| `scout_field_visit` focus nutrient | inline `['soil_probe']` | no | `info-economy.ts:762-763` | source-verified |
+| `moistureNoiseMultiplier` / irrigation advice | `soil_probe`, `soil_moisture`, `weather_station` | no (`sensorLive` excludes `yield_monitor`) | `sensor-irrigation.ts:192-257` | source-verified |
+| `weatherSensorMultiplier` / `marketSensorMultiplier` | station / terminal | no | `info-sensors.ts:252-266` | source-verified |
+| Harvest completion, yield potential, yield explain, harvest summaries | none | **no** (no sensor import) | `crop-completion-harvest.ts`, `observe-views.ts` | source-verified |
+
+## End-to-end trace
+
+| Step | Detail | Symbol / location | Evidence |
+|---|---|---|---|
+| Public tool + schema | `buy_sensor` installs; `run_strip_trial`, `get_trial_results`, `scout_field`, `scout_field_visit` consume noise | `info-economy.ts:273-426`, `:709-...`, `:944-1134`, `:1140-1174`; `field-work.ts:708-...` | source-verified |
+| Availability | All phase `*`, domain `observe`/`field_work`; no hidden prerequisite | `registry.ts:1092-1150` | source-verified |
+| Validation / normalization | `sensorNoiseMultiplier` inputs come from persisted state, not caller args | `info-economy.ts:1061-1072` | source-verified |
+| Handler | noise = clamp(0.15, sensorNoiseMultiplier × subscriptionNoiseMultiplier) | `info-economy.ts:1061-1072`, `:760-778` | source-verified |
+| Engine mutation | `createStripTrialRecord` stores the noise multiplier; `createScoutingRecord` stores it and draws a noisy observation | `strip-trials.ts:95-128`; `scouting.ts:251-273` | source-verified |
+| Scheduler / Night | `settleStripTrialsNight` recomputes estimates from the persisted noise multiplier | `strip-trials.ts:329-395`; `finance-system.ts:187` | source-verified |
+| Persisted state | `StripTrialRecord.noiseMultiplier`; `ScoutingRecord.noiseMultiplier` and noisy values | `info-state.ts:24-39`; `scouting.ts:63-...` | source-verified |
+| Observation / alert | `get_trial_results` → `stripTrialEstimate` (noisy means + 80% CI); scouting values + `precision`; `get_observation.info.sensorCoverage` | `strip-trials.ts:173-236`; `scouting.ts`; `observe.ts:5680-5700` | source-verified |
+| Ledger / NAV | Residual via `sensorResidualCents` / `sensorCapitalCents` | `info-sensors.ts:272-284`; `scoring.ts:389-406` | source-verified |
+
+## No-leak verification
+
+- `stripTrialYearResult` computes `trueYieldA`/`trueYieldB` internally and returns only `meanYieldA`, `meanYieldB`, `difference`, `standardError`, `confidence80`, `plots` (`strip-trials.ts:463-532`). No hidden truth field is returned.
+- `scoutingObservation` draws noisy values from the field's stand and returns `values` + `errorBand`/`precision`; no engine truth constant is echoed (`scouting.ts:200-249`).
+- The day prompt (`providers/prompt.ts#buildDayPrompt:511`) renders the observation only; there is no sensor-specific truth payload. `info.sensorCoverage` exposes only published catalog multipliers, never a realized draw.
+- `sensorNoiseMultiplier` reads the published `noiseMultiplier` on the installed record, not the seeded noise draw or `trueYield`.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Class | Source |
 |---|---|---|
-| Exposed | Pass | `get_sensors`, `scout_field_visit`, `run_strip_trial`, `get_trial_results` are single admitted tools. |
-| Reachable | Pass | No hidden prerequisite; cash/owner-hours gates return enabling hints. |
-| Executed | Pass | Noise term computed from installed sensors at handler time; applied to observed values/bands. |
-| Effective | Partial (YM-01) | Scouting and strip-trial noise do change; no per-pass yield observation is produced anywhere. |
-| Observable/recoverable | Pass | Noisy observations/bands published; `get_sensors` lists installed units and multipliers. |
-| Settled/durable | Pass | Observations are advisory (`basis: advisory-projection`, `settlementInput: false` in `observe.ts:ADVISORY_PROJECTION_BASIS`); harvest truth unchanged. |
-| Repeatable/economical | Partial (static) | Repeat reads work; advertised per-pass product never exists. Runtime not re-probed. |
+| Single monitor multiplier = 0.6; product floor 0.15 | source-verified | `info-sensors.ts:203-220` |
+| Strip-trial plot error = 0.08 × multiplier → 0.048 | source-verified | `strip-trials.ts:465` |
+| Trial mean/CI are noisy from per-plot draws, never truth | source-verified | `strip-trials.ts:441-532` |
+| No harvest/yield observation consumes the monitor | source-verified | grep of `sensor` in `crop-completion*.ts`, `observe-views.ts` returns none |
+| `sensorKindsForFocus('moisture')` includes `field_sensor` but the visit path does not | source-verified | `info-sensors.ts:227-229` vs `info-economy.ts:764-765` |
+| `sensorResidualCents('yield_monitor')` = 42,000¢ | source-verified | `info-sensors.ts:278,283` |
 
-## Truth-leak check (source-verified — resolves prior RESOLVED-S1/S2/S3)
+## Findings in this stage
 
-`strip-trials.ts#trialYearResult` :441-528 computes hidden `trueYieldA`/`trueYieldB` (:463-464) and per-plot noisy draws (:468-505), but publishes only `meanYieldA`, `meanYieldB`, `difference`, `standardError` and an 80% CI (:514-527). `scouting.ts#scoutingObservation` publishes noisy values plus `errorBand` (:189-239). No published field reads the hidden yield draw. No sensor helper is called by `engine/yield.ts` or `engine/harvest.ts`. **No leak found.**
+- **YM-01 (High):** advertised per-pass yield observations absent.
+- **YM-02 (Medium):** moisture-focus authority disagreement.
+- **YM-12 (Low):** expired sensors visible in observation `sensorCoverage`.
 
-## YM-01 detail
+## Stage verdict
 
-The catalog description (`info-sensors.ts:68-69`) reads "Per-pass yield and stand observations; makes strip-trial results more precise." A source-wide search for per-pass yield tools/outputs finds only this description: there is no `get_yield_monitor_read`-style tool, no per-pass field in any published observation, and `providers/prompt.ts#buildDayPrompt` carries no sensor section. Stand observations do exist via `scout_field_visit(focus=stand)` (`scouting.ts:182-183` standFraction/cumulativeQuality), and strip-trial mean yield bands exist via `get_trial_results`, but neither is a per-pass yield reading. This is a dead advertised capability (High).
+**Partially functional (source-verified).** The noise pricing and no-leak property hold for every observation that consumes the monitor, but the primary advertised capability — per-pass yield observation — is not implemented.

@@ -1,97 +1,50 @@
-# Stage 1 · Orientation — what the agent can see before the sale
+# 01 — Orientation
 
-## Scope
+## What the persona needs
 
-Does `buildObservation` expose **test weight**, **protein band** and the **quality-price schedule** before a sale,
-so the agent can decide whether to sell, hold, or chase a malting band?
+Before planting or selling barley, the agent must be able to read three things: the realized / projected test weight and protein band for its crop, the published grade-to-price schedule (including the malting premium), and the enabling tool that will actually pay those bands.
 
-Design references: `lat.md/tools.md#Observations`, `lat.md/crops.md#Crop quality and rotation memory`,
-`lat.md/enterprise-economics.md#Chains and sale paths`, `lat.md/marketing-channels.md#Unit-aware crop sale routing`.
+## Docs intent
 
-## Trace
+- [[crops.md#Crop quality and rotation memory]]: malting barley quality reads the 9–12.5% protein acceptance band; specialty bands are central-80 estimates.
+- [[enterprise-economics.md#Chains and sale paths]]: `settledLotPriceCents` makes the engine's graded market quote authoritative; `GRADE_DISCOUNTS` is canonical, with `MALTING_PREMIUM_CENTS_PER_BU` 150 as a published premium.
+- [[nutrient-herd-detail.md]]: `barleyProteinPctFromNitrogen` feeds the malting acceptance band.
+- [[crops.md#Crops and soil#Harvest grading and settlement]]: the field observation publishes `qualitySplit.testWeight`; a lot's score is graded at harvest.
 
-`get_observation` → `src/farmbench/engine/observe.ts#buildObservation` (also `#buildObservationTail`) →
-`src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` →
-`src/farmbench/engine/observe-views-slices.ts#boundSalesSlices`.
+## Source trace
 
-The saleable-lot row type `src/farmbench/engine/observe.ts#SaleableLotObservation` does carry
-`grade`, `proteinPct`, `testWeightLbPerBu`, `typicalTestWeightLbPerBu`, `gradeDiscountRate`,
-`netQuoteCentsPerUnit`, `spotQuoteCentsPerUnit` and `spotQuoteSource` (observe.ts:2192-2230), built at
-observe-views.ts:1266-1365 from `readGrainLotQuality`, `canonicalGradeDiscountRate` and
-`spotQuoteForLot`.
+- `buildObservation` ([observe.ts](/workspace/farmer-bench/src/farmbench/engine/observe.ts)) calls `buildSalesObservationSlices` ([observe-views.ts:1574](/workspace/farmer-bench/src/farmbench/engine/observe-views.ts:1574)).
+- Each `saleableLots` row carries `grade`, `proteinPct`, `maltingProteinBandPct`, `testWeightLbPerBu`, `typicalTestWeightLbPerBu`, `moisturePct`, `gradeDiscountRate`, `netQuoteCentsPerUnit`, `spotQuoteCentsPerUnit` and `enablingTool` ([observe-views.ts:1749-1790](/workspace/farmer-bench/src/farmbench/engine/observe-views.ts:1749)).
+- `proteinPct` is read by `readGrainLotQuality` ([harvest.ts:994](/workspace/farmer-bench/src/farmbench/engine/harvest.ts:994)) from the lot's top-level `proteinPct` or `harvestReport.proteinPct`.
+- Pre-harvest, the field `explain.qualitySplit` publishes realized test weight ([observe-views.ts:4694](/workspace/farmer-bench/src/farmbench/engine/observe-views.ts:4694)), but **not** protein.
+- The public read tools that do carry the quality schedule and the projected protein are `get_quality_schedule` ([quotes.ts:410](/workspace/farmer-bench/src/farmbench/tools/registry/quotes.ts:410)) and `get_field_status` ([observability.ts:782](/workspace/farmer-bench/src/farmbench/tools/registry/observability.ts:782), `projectedGrainProteinPct` + `projectedGrainProteinHint`).
+- `get_quality_schedule` returns `testWeight = grainTestWeightBand(cropId, quality)`, `gradeDiscounts`, `maltingPremiumCentsPerBu: 150` and `enablingTool: 'sell_spot'`.
+- `get_field_status` computes `projectedGrainProteinPct` from the recorded `proteinInputs.proteinPct` or, when absent, from `barleyProteinPctFromNitrogen` with the field's soil N.
+- `get_malting_n_guidance` ([observability.ts:2292](/workspace/farmer-bench/src/farmbench/tools/registry/observability.ts:2292)) is the dedicated pre-season reader: response surface, rate band, timing uplifts, seed germination.
 
-Two separate read tools cover the schedule:
+## Fixed-seed runtime evidence (`--seed 1`)
 
-- `src/farmbench/tools/registry/quotes.ts#getQualitySchedule` (quotes.ts:368-422) publishes
-  `GRADE_DISCOUNTS`, `CANONICAL_GRADE_DISCOUNTS`, the crop test-weight band and
-  `MALTING_PREMIUM_CENTS_PER_BU`.
-- `src/farmbench/tools/registry/quotes.ts#getSpotQuote` (quotes.ts:105-144) runs the exact pre-sale
-  settlement chain through `src/farmbench/engine/markets.ts#spotQuoteForLot`.
+Probe `bun prompt_results/agent-sales-readiness-v2/16-test-weight-protein-farmer/probes/probe-quality-chain.ts`:
+
+- `get_quality_schedule` for barley: `testWeight {testWeightLbPerBu: 50.2, minTestWeightLbPerBu: 46, topGradeFloorLbPerBu: 48}` at default quality 0.7, `maltingPremiumCentsPerBu: 150`, `gradeDiscounts.malting: 0`, `gradeDiscounts.feed: 0.12`, `enablingTool: "sell_spot"` → `OK`.
+- `get_malting_n_guidance` for the seed-1 farm soil (`F-001`, soil N 95 kg/ha):
+  - with `{}` → `OK`, but `soilNSupplyLbAc: 20` (the hard default, **not** the field's 84.8 lb/ac);
+  - with `{fieldId: "F-001"}` or `{soilNSupplyLbAc: 85}` → `VALIDATION_ERROR` ("must NOT have additional properties") because the tool definition has no `inputSchema`.
+- `get_field_status` at seed 1 day 1 (no barley stand): no protein/test-weight keys (expected — projection only exists while a barley stand is growing).
 
 ## What works
 
-- The schedule tool is registered in every phase and returns engine tables. Fixed-seed probe
-  (`play --seed 1`, `get_quality_schedule {cropId:'barley', cumulativeQuality:0.7}`) returned
-  `testWeight {testWeightLbPerBu:50.2, minTestWeightLbPerBu:46, topGradeFloorLbPerBu:48}`,
-  `maltingPremiumCentsPerBu:150`, and the full grade-discount table (`malting:0`, `feed:0.12`,
-  `US No. 2:0.02`, `high moisture:0.12`).
-- `get_spot_quote` and the saleable row both derive from `settledLotPriceCents`, so the agent can ask for the
-  same number settlement will use (see stage 6).
+- `get_quality_schedule` publishes the canonical grade-discount table, the barley test-weight band, the 9–12.5% malting band via `get_malting_n_guidance` (`targetProteinPct: [9, 12.5]`) and the published malting premium.
+- After harvest, `get_observation`'s `saleableLots` row carries `proteinPct`, `maltingProteinBandPct`, `testWeightLbPerBu` and the engine quote — **if** the lot survives the 4-row slice (see F6).
+- `get_field_status` exposes `projectedGrainProteinPct` and the malting band for a growing barley stand.
 
-## What is broken or missing
+## What is broken or missing for an agent
 
-### 1.1 The sales slice is absent on the opening farm, and `saleableLots` never survives the budget (high)
+1. **`get_malting_n_guidance` cannot accept field or soil arguments (High).** The tool has no `inputSchema`, so the dispatcher rejects `fieldId`, `soilNSupplyLbAc` and `nitrogenTiming` (`VALIDATION_ERROR`), even though the handler reads all three. The agent is stuck with the default `soilNSupplyLbAc: 20`, which produces a response surface ~1.4 protein points below the true field (protein at 0 N is 8.62 instead of 10.05 on this soil). Fix: declare the schema.
+2. **Observation sales slice hides the barley lot (Medium).** `saleableLots` is capped at 4 ids sorted by id, and the farm opens with 4 consumable lots (`diesel`, `layer-ration`, `straw-bedding`, `spare-parts`). A harvested barley lot (`L-...`) sorts after them and is dropped with no dropped counter; `buyerTerms` is also the first slice pruned by the 900-character budget (`SALES_SLICE_CHAR_BUDGET`). So the main observation does not show the protein/test-weight row of the lot the agent just harvested. Fix: rank/prioritise saleable grain lots, exclude zero-value consumables, add a `saleableLotsDropped` count, and keep a compact buyer-terms pointer.
+3. **Pre-harvest protein is not in the observation (Low).** `buildObservation`'s field record has no protein field; an agent must know to call `get_field_status`. `explain.qualitySplit` publishes test weight only.
 
-`SALES_SLICE_CHAR_BUDGET` is 900 characters (`observe-views-slices.ts:48`) and `boundSalesSlices`
-(:82-92) deletes slices in `SALES_SLICE_PRUNE_ORDER` (:51-69), which lists `saleableLots` seventh. Only
-`credentials` (built whenever a malting lot, certification, chain record or apiary exists) is outside the
-prune order.
+## Status
 
-Fixed-seed engine probe (`createRun({seed:'1'})`):
-
-- opening state: full draft is **6,674 chars** (`saleableLots 2,976`, `buyerStanding 1,279`,
-  `assetSales 856`, `elevator 1,214`, `buyerTerms 275`); bounded result is **undefined**, so
-  `get_observation` on day 1 publishes no `sales` key at all (confirmed on the dispatcher too).
-- one harvested barley lot added: `saleableLots` alone is **917 chars** > 900, so the bounded result is
-  again **undefined**; with the `credentials` slice present the bounded result is `{credentials}` only.
-
-Consequence: the one observation projection that carries lot protein/test weight/payable quote is never
-published. The agent can still find them via `get_inventory` (raw lot JSON) and `get_spot_quote`, but the
-"orientation" view the docs describe (`lat.md/tools.md#Observations`) silently omits them.
-
-### 1.2 The quality-price schedule is not in the observation (medium)
-
-`buildObservation` projects fields, herds, storage, `v6.quality` (dairy tanks, apiary grades, honey), and the
-sales slices; it never projects `GRADE_DISCOUNTS`, the malting band or the test-weight band. On day 1 the
-observation JSON contains no `qualitySchedule`/`malting` field (grep of the probe envelope). The agent must
-know to call `get_quality_schedule`; the opportunity list does not surface it on the opening day (probe:
-the eight opportunities were `sell_cull, poultry, crop, livestock_processing, herd, health, bootstrap_herd,
-buy_ppe`).
-
-### 1.3 Pre-harvest protein is only readable from a whole-field stand (high, shared with stage 3)
-
-`src/farmbench/tools/registry/observability.ts#getFieldStatus` publishes
-`projectedGrainProteinPct` at observability.ts:743-754 from `field.cropStand`. On the shipped farm
-`field.cropStand` is never set: planting fans out to `src/farmbench/engine/crop-zones.ts#plantZone`
-(see stage 4). `get_field_harvest_outlook` has the same shape (quotes.ts:1111 `candidate.cropStand`), and
-`src/farmbench/engine/observe-views.ts#harvestExplainView` returns `undefined` when there is no field stand
-(observe-views.ts:2974-2976). So the persona's "read protein before harvest" step has no zoned answer.
-
-## Fix
-
-- `observe-views-slices.ts#SALES_SLICE_CHAR_BUDGET`: raise the budget or compact `saleableLots` (drop
-  duplicated alias fields; keep `lotId, grade, proteinPct, testWeightLbPerBu, netQuoteCentsPerUnit`), and
-  reserve `saleableLots` in `SALES_SLICE_PRUNE_ORDER` ahead of `credentials`.
-- `observe.ts#buildObservation`: add a small `qualitySchedule` block (grade discounts, malting band, per-crop
-  test-weight band) sourced from `grade-discounts.ts` and `crop-quality.ts#grainTestWeightBand`.
-- `observability.ts#getFieldStatus`, `quotes.ts#getFieldHarvestOutlook`,
-  `observe-views.ts#harvestExplainView`: project zone stands (acre-weighted) when `field.cropStand` is absent,
-  or state explicitly that the read is whole-field-only.
-
-## Evidence
-
-- File/symbol: `observe-views-slices.ts#SALES_SLICE_CHAR_BUDGET`, `#boundSalesSlices`,
-  `#SALES_SLICE_PRUNE_ORDER`; `observe-views.ts#buildSalesObservationSlices`;
-  `observe.ts#SaleableLotObservation`; `quotes.ts#getQualitySchedule`; `observability.ts#getFieldStatus`.
-- Probe: `play --seed 1 --commands '["call {\"name\":\"get_observation\",\"args\":{}}"]'` → no `sales` key;
-  `get_quality_schedule` → OK with the schedule; engine probe sizes above.
+- Evidence class: `runtime-probed` + `source-verified`.
+- Outcome: **partially working** — the published schedule and the tools exist, but the guidance tool rejects its documented inputs and the observation slice drops the harvested barley lot.

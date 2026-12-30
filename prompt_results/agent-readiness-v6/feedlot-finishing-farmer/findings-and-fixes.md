@@ -1,115 +1,152 @@
-# Findings and fixes — feedlot finishing farmer (source-verified re-audit)
+# Findings and fixes — feedlot finishing farmer
 
-Severity ranking: **Critical** (core-loop blocker, state corruption, harness crash, or money mint) · **High** (advertised capability dead, materially misleading, economically exploitable, or major compliance gap) · **Medium** (partial mechanic, hidden state, material agent friction) · **Low** (localized schema/document/helper drift).
+All findings re-derived from the current tree on 2026-12-28. Evidence class is `source-verified` (including source-derived arithmetic) for every finding; no runtime probe was performed. Severity follows the brief: **Critical** (core-loop blocker, state corruption, harness crash, money mint), **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low** (localized schema/document/helper drift).
 
-All current findings are **source-verified** (or source-derived arithmetic). No runtime probe, test, or live-model call was performed.
+Resolved items confirmed and **not** re-reported: `buyLivestock` stamps a valid feeder age and `FEEDLOT_PURCHASE_WEIGHT_KG = 380`; one authoritative `livestockSaleGate` on the documented outlets; `removeHeadAndValue` caps write-downs at book value; `breedable`/`breedingSpeciesForHerd`/`herdBreedingSpecies` return null for `feedlot` and `FEEDLOT_NOT_BREEDABLE` guards breeding.
+
+---
+
+## FF-01 (Medium) — Feedlot finishing phase is priced on the cow-calf age curve, and can be bypassed
+
+- **Prompt lead:** "FL-01 — finishing ration is phase-penalized on the shared cow-calf age curve (`cattlePhaseForAgeDays`) until day 365". Confirmed open.
+- **Where:**
+  - `src/farmbench/engine/livestock-ration.ts#cattlePhaseForAgeDays` (lines 135-142): starter ≤90, grower ≤365, finisher >365.
+  - `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` (lines 343-356): `expected = cattlePhaseForAgeDays(herd.daysSinceBirth)`; the whole check is gated on `feedLot.phase !== undefined`.
+  - `src/farmbench/tools/livestock/registry-livestock.ts` feed handler (lines 837-846) uses the same age curve for the `expectedFeedPhase` readout.
+  - `src/farmbench/engine/livestock-growth.ts#weightAtAgeKg` (lines 172-201) and `ageFromWeightDays` (234-252): a bought feeder is age 180 but weighs 380 kg, while `weightAtAgeKg('feedlot', 180) = 650`.
+- **Why it matters:** a 180-day finish that starts at age 180 ends at age 360, so the age curve never reaches `finisher`. An agent that follows the documented starter→grower→finisher sequence and declares `phase: 'finisher'` at placement pays `cattlePhaseGainFactor = 0.8` for the entire finish (≈202.5 days instead of ≈162). An agent that omits `phase` pays no phase penalty at all. Meanwhile `cohortStatus.stage` (weight share ≥ 0.75 → `finisher`) and `ageClassForAge(180) === 'mature'` disagree with the age curve, so the agent gets three stage vocabularies for one animal.
+- **Fix:** define feedlot phase bands from **days on feed** (e.g. `daysOnFeed = daysSinceBirth - purchaseAgeDays`, 0-60 starter, 60-120 grower, >120 finisher) and use that single authority in `herdDiscipline`, the feed response and `speciesStageReport`. Remove the `feedLot.phase !== undefined` bypass: predict the expected phase from persisted state and apply the factor when the persisted bin does not contain the expected phase (mirrors the broiler check). Keep a separate `FEEDLOT_PLACEMENT_AGE_DAYS` constant so the curve age and the purchase age stop being conflated.
+- **Positive regression:** a newly purchased feedlot (age 180, weight 380) reports `expectedFeedPhase: 'grower'` with `phaseGainFactor = 1`; after 120 days on feed, `phase: 'finisher'` matches with factor 1; feeding `phase: 'starter'` mid-finish yields `gainMultiplier 0.8` on the Night tick.
+- **Negative regression:** omitting `phase` on a feed whose persisted components do not match the expected phase still yields the 0.8 Night `gainMultiplier` (the bypass is closed), and does not alter a properly phased feed.
+
+---
+
+## FF-02 (Critical) — Restocked feedlot inherits the finished weight; repeatable money mint
+
+- **Where:**
+  - `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` (lines 2305-2314): `avgWeightKg` is written only when `purchaseWeightKg !== undefined && herd.avgWeightKg === undefined`.
+  - `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock` (lines 2976-3045): a full sale leaves the herd row (`head: 0`) in `state.livestock`.
+  - `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` (lines 140-255): clears `cohorts`/`individuals` at `remainingHead === 0` but does not clear `avgWeightKg`, `daysSinceBirth`, `feedLot`, `feedQuality`, or `healthPct`.
+  - `buyLivestock`'s `existingIndex = state.livestock.findIndex(h => h.speciesId === speciesId)` (line 2200) therefore hits the zero-head herd on the next purchase.
+- **Why it matters:** after finishing batch 1 (avgWeightKg 650), sell it out and call `buy_livestock { species: 'feedlot', head: 60 }` again. The existing row gains 60 head at 120,000 c/head (plus starter feed) but keeps `avgWeightKg = 650` and `daysSinceBirth ≥ 342`. After the 6-day arrival standstill the herd is `ready` (`share = 1.0`), so `process_livestock` + `sell_product` (≈186,577 c/head) or the live cull sale (≈228,867 c/head) pays out with **no feeding**. That is a repeatable 6-day money mint of ≈66k–108k c/head that fits many times into the 365-day horizon. The stale `feedLot.components` also keeps a previous ration seam on the new batch.
+- **Fix:** on the `existingIndex` restock branch, when `herd.head === 0` (or whenever a new `purchase` movement is written), reset the batch lifecycle fields to the purchase state: `avgWeightKg = purchaseWeightKg` (380), `daysSinceBirth = purchaseAgeDays` (180), clear `feedLot`, `feedQuality`, `conditionScore`, `healthPct` to the new-stock baseline, and clear any herd-scoped ration/phase stamps. Alternatively prune zero-head herds in `sellLivestock` so restocks allocate a fresh herd id via `allocateHerdId`. Add an invariant that a zero-head herd carries no stale `avgWeightKg`.
+- **Positive regression:** buy 60 → feed to 650 kg → sell all → re-buy 60; the new row reports `avgWeightKg === 380`, `daysSinceBirth === 180`, no `feedLot` seam, and `process_livestock` returns `NOT_READY` until the new batch is fed past 455 kg.
+- **Negative regression:** a first-ever purchase is untouched (380 kg, 180 days); a partial sale followed by a top-up keeps the existing batch's live weight.
+
+---
+
+## FF-03 (Medium) — Caller `transitionDays` suppresses the ration-switch acidosis penalty
+
+- **Prompt lead:** "FL-02 — caller `transitionDays` suppresses the ration-switch penalty". Confirmed open.
+- **Where:** `src/farmbench/tools/livestock/registry-livestock.ts` feed handler (lines 695-702): `const abrupt = rationChanged && transitionDays < 7;` and the `lastRationChangeYearIndex/Day` stamp is written only under `if (abrupt)` (lines 953-962). `src/farmbench/engine/livestock-ration.ts#rationSwitchPenalty` (444-460) is then the only reader.
+- **Why it matters:** an agent can change a ration abruptly and pass `transitionDays: 7` to skip the 7-day, 0.6 health/day acidosis window entirely. Conversely, the model cannot actually represent a gradual transition (only a stamp at fill time). The transition-day value is caller testimony about a persisted event, which violates the state-derived discipline used everywhere else.
+- **Fix:** remove the caller-controlled gate; stamp `lastRationChange*` whenever `components`/`rationId` change from the persisted `feedLot`. If gradual transitions are intended, persist an explicit transition plan (target components, start ordinal) and derive the penalty from the persisted elapsed days rather than a caller-supplied number. Echo `transitionDays` as `ignoredArgs`.
+- **Positive regression:** an abrupt switch with `transitionDays: 7` still stamped → `rationSwitchPenalty.active === true` for 7 days and the Night notice fires; after 7 persisted days it clears.
+- **Negative regression:** re-feeding the same components does not reset `lastRationChange*` or revive the penalty; a caller-supplied `transitionDays` never changes persisted state.
+
+---
+
+## FF-04 (Medium) — Gain ceiling applied per day to a per-tick gain
+
+- **Where:** `src/farmbench/engine/livestock-tick.ts#finalizeHerdTick` (lines 553-567) compares a per-tick `feedGainKg` with `cohortGrowthPotentialKg(herd.speciesId, startingWeightKg)` (`src/farmbench/engine/livestock-health.ts`, lines 334-347), which returns the **daily** ceiling (`min(COHORT_DAILY_GAIN_KG, remaining, dailyGainCeilingKg)`). The per-head detail path (`src/farmbench/engine/livestock-cohorts.ts#advanceAnimalsGrowth`, lines 689-700) correctly scales by `0.25`.
+- **Why it matters:** at a full feedlot ration (10 kg/head/day → 2.5 kg/tick, FCR 6) the tick gain is 0.4167 kg/tick = **1.6667 kg/day**, above both `peakDailyGainKg = 1.5` and `dailyGainCeilingKg('feedlot', 380) = 1.4585`. The ceiling only binds when the remaining weight is under ≈0.42 kg. A finished 380→650 kg batch takes ≈162 days rather than the ≈185 days the published ceiling implies, so the advertised curve and the actual weight path diverge.
+- **Fix:** compare the tick gain with a tick-scaled ceiling, e.g. `cohortGrowthPotentialKg(...) * 0.25`, mirroring `advanceAnimalsGrowth`; or compute `gainKg` on a daily basis before dividing by four. Add a regression check that daily gain never exceeds `peakDailyGainKg` for a fully fed batch.
+- **Positive regression:** a full-ration 380 kg feedlot gains ≤ 1.4585 kg/day (≤ 0.3646 kg/tick) and reaches 650 kg in ≥ 185 days; `cohortStatus.daysToMarket` matches the realised finish.
+- **Negative regression:** an under-fed herd's gain is still feed-limited (0.4 kg/tick feed gain with a 0.25 ceiling below it only when the ceiling is the smaller term); a 2 kg feed reserve still produces proportional gain.
+
+---
+
+## FF-05 (Low) — FCR readouts disagree with the Night tick
+
+- **Prompt lead:** "FL-03 — FCR readouts disagree with the Night tick". Confirmed open.
+- **Where:** the Night tick uses `calibratedFeedConversionRatio('feedlot') = 6` (`src/farmbench/engine/livestock-tick.ts:1528-1533`; `calibrated-livestock.ts:270`; `SPECIES_LIFECYCLE_BASELINES.beef_feedlot.feedConversionRatio = 6`). `cohortStatus` and `get_herd_status` report 6. `manage_livestock action=growth_curve` → `speciesStageReport` (`src/farmbench/engine/livestock-growth.ts:369-402`) reports `feedConversionAtWeight('feedlot', weight)` = 6.20 at 380 kg and 7.2 at 650 kg.
+- **Why it matters:** an agent planning feed needs from the growth readout gets 6.2–7.2 kg feed/kg gain while the tick actually converts at 6.0 — a 3–20% mismatch that worsens as the animal finishes. The prompt's named helper `feedConversionAtWeight` is **not** a live feedlot growth input at all (it is only used by broiler grade helpers and readouts).
+- **Fix:** pick one authority. Either (a) make the Night tick use `feedConversionAtWeight(herd.speciesId, startingWeightKg)` so weight-dependent FCR is real (and add it to `cohortGrowthPotentialKg`), or (b) make `speciesStageReport` and any weight-based readout report `calibratedFeedConversionRatio`. In either case `growth_curve` and `get_herd_status` must agree.
+- **Positive regression:** for the same feedlot state, `growth_curve.feedConversionRatio === cohortStatus.feedConversionRatio ===` the FCR used by `finalizeHerdTick` (assert via a pure helper test rather than a dispatcher probe).
+- **Negative regression:** a 650 kg pen does not report a lower FCR than a 380 kg pen under the flat-6 authority.
+
+---
+
+## FF-06 (Low) — Latent feedlot wean-age / premium entries
+
+- **Prompt lead:** "FL-04 — feedlot wean-age/premium entries remain latent". Confirmed open.
+- **Where:** `src/farmbench/engine/livestock-growth.ts#WEAN_MIN_AGE_DAYS` (lines 256-262) includes `feedlot: 180`; `weanedHeadPremiumCents` (lines 356-363) computes `curve.weanWeightKg * head * 20 = 5,000·head` for `feedlot` if `herd.weanedHead` is set. `weanEligibility` (287-323) explicitly rejects `feedlot`, and `weanFollowup` rejects it with `WEAN_NOT_READY`; `weanedSaleProductId('feedlot')` returns null.
+- **Why it matters:** the wean-premium path is not reachable through the weaning tool today, but `weanedHeadPremiumCents` and `totalWeanedHeadPremiumCents` would pay a phantom 5,000 c/head onto NAV and `sellLivestockProduct` if any future path (or a loaded/legacy seam) sets `weanedHead` on a feedlot. The one `WEAN_MIN_AGE_DAYS.feedlot` entry is also overloaded as the purchase-age floor in `buyLivestock`, which is why the age/curve mismatch in FF-01 exists.
+- **Fix:** remove `feedlot` from the wean-premium/eligibility tables (keep a dedicated `FEEDLOT_PLACEMENT_AGE_DAYS = 180` constant used by `buyLivestock` and the growth curve), or make `weanedHeadPremiumCents` return 0 for `feedlot`. Add an invariant that a `feedlot` herd cannot carry `weanedHead > 0`.
+- **Positive regression:** `weanedHeadPremiumCents('feedlot', 10) === 0`; `WEAN_MIN_AGE_DAYS` has no feedlot entry; a feedlot purchase still stamps age 180.
+- **Negative regression:** `weanedHeadPremiumCents('beef_cow_calf', 10)` is unchanged; a `feedlot` herd with a forged `weanedHead: 10` is rejected by the invariant.
+
+---
+
+## FF-07 (High) — Undocumented `processor_delivery` outlet skips readiness and pays on a live-weight basis
+
+- **Where:**
+  - `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` action `processor_delivery` (lines 513-820) — reachable because the generated `manage_livestock` schema has no action enum.
+  - Payout at lines 756-760: `auctionBookValueCentsPerHead(herd) × gradeMultiplier(deliveryGrade)`, where `auctionBookValueCentsPerHead` (lines 142-168) prices **live** kg × 0.74 and a condition factor, not the carcass basis.
+  - No `cullClassForHerd(...) === 'not_ready'` check (contrast `markets.ts:2046-2057` and `animal-care.ts:1344-1356`).
+  - Not listed in `MANAGE_LIVESTOCK_ACTIONS` (`registry-livestock.ts:3660`) nor the `manage_livestock` description (`livestock.ts:131`).
+- **Why it matters:** an agent that guesses `action: 'processor_delivery'` gets a different (higher) quote for the same animal and can deliver an unfinished feedlot: at 650 kg the 0.74 live basis pays ≈222,689 c/head against the documented `send_to_processing`/`sell_product` carcass basis of ≈186,577 c/head (+19%), and at 380 kg it can be sold before the 0.62-dressing/carcass readiness gate would permit. This is an economically exploitable outlet divergence.
+- **Fix:** either route `processor_delivery` through the same `livestockProductLotAmounts` (carcass lb via `dressingShareFor`) and `cullClassForHerd` readiness gate as `send_to_processing`, or delete the action. If kept, add it to `MANAGE_LIVESTOCK_ACTIONS` and the tool description so it is discoverable and testable.
+- **Positive regression:** for a 650 kg, complete-ration, healthy feedlot herd, `processor_delivery` and `send_to_processing` return the same per-head payout (± rounding) at the same grade.
+- **Negative regression:** a 400 kg feedlot returns `NOT_READY` on `processor_delivery` with no head/cash change, exactly as on `send_to_processing`.
+
+---
+
+## FF-08 (High) — Finished-carcass outlet pays less than the live cull outlet
+
+- **Where:**
+  - `src/farmbench/engine/livestock-breeding.ts#DEFAULT_CULL_PRICE_CENTS_PER_KG.feedlot = 463` (line 132), `defaultCullPriceCentsPerHead` (149-168), `cullValueCents` (87-107, condition factor 0.8 at default condition 3).
+  - `src/farmbench/engine/livestock-processing.ts#MEAT_DRESSING_SHARE.feedlot = 0.62` (line 53) and the `graded-carcass` catalog base price `210 c/lb` (`src/farmbench/catalog/data/products/livestock.json`).
+  - `manage_livestock action=sell` → `sellLivestock` (registry-livestock.ts:2770-3045) uses the live cull price with no maturity gate.
+- **Why it matters (source-derived arithmetic):** at 650 kg, live sale = `650 × 463 × 0.8 = 240,760` cents gross → after 2% commission and 3% standard transport shrink ≈ **228,867** c/head. Graded carcass = `650 × 0.62 × 2.20462 × 210 = 186,577` cents (prime, before welfare/procedure multipliers). A finishing strategy that "sells at weight" through the advertised carcass route is dominated by simply selling the live animal — by ≈23%. An agent optimising the run learns to bypass the finishing outlet entirely.
+- **Fix:** rebalance the two published prices at their source (raise the `graded-carcass` base price and/or lower the feedlot live cull price) so the carcass outlet is at least equal to the live cull value on a finished animal, then add a methodology check relating a finished carcass payout to the live basis (mirroring `METHODOLOGY_CHECKS` in `src/farmbench/validity/methodology.ts`).
+- **Positive regression:** at 650 kg, prime, healthy, `send_to_processing`/`sell_product` net ≥ `manage_livestock action=sell` net; a 400 kg pen is still cheaper live than a 650 kg pen.
+- **Negative regression:** a 350 kg feeder sold live still receives the lighter live value, and carcass price does not exceed live price at early weights.
+
+---
+
+## FF-09 (Low) — Movement certificate reused across a restocked consignment
+
+- **Where:** `src/farmbench/engine/livestock-movements.ts#certificateForHerd` (lines 439-478) returns the latest movement with any non-empty `certificateId`, regardless of whether it was issued for the latest purchase. `sellLivestock` leaves a zero-head herd row, so a restock appends a new `purchase` movement next to the old certificate.
+- **Why it matters:** after a full sale and re-buy, the new consignment passes `CERTIFICATE_REQUIRED` on the strength of the previous consignment's certificate. The standstill is still enforced (a fresh purchase movement is appended), so the compliance gap is bounded, but the certificate no longer proves movement paperwork for the current animals.
+- **Fix:** require a certificate issued at or after the latest `purchase` movement's ordinal (and ideally scoped to the movement's head), or reset `herd.movements` certification history when a batch is fully replaced by pruning/minting a new herd id.
+- **Positive regression:** after a full sale and restock, the sale gate returns `CERTIFICATE_REQUIRED` even though an old certificate exists; issuing a new movement clears it.
+- **Negative regression:** a single batch that obtained its certificate after purchase is unaffected.
+
+---
+
+## FF-10 (Medium) — Ration opt-in argument is advertised by the rejection but not schema-admitted
+
+- **Where:** `src/farmbench/tools/livestock/registry-livestock.ts` feed handler reads `rationPolicy`/`ration_policy` (653-654), `allowIncompleteRation`/`allow_incomplete_ration` (654-656), `allowHazard` (663, 733, 753), and returns `optInArg: 'allowIncompleteRation'` in the `RATION_INCOMPLETE` rejection (line 677). None of these keys appear in `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` / `COMMON_TOOL_ARG_KEYS` or in `src/farmbench/tools/registry.ts#VALIDATION_ARG_KEYS` (676-691).
+- **Why it matters:** the `manage_livestock` validation schema is closed (`additionalProperties: false`). An agent that follows the rejection ("opt in to accept the output haircut" with `allowIncompleteRation: true`) receives `VALIDATION_ERROR` instead of a successful feed. The only way through the strict-ration path is to not use it. Similarly `rationPolicy: 'strict'` and `allowHazard` cannot be expressed, so the documented strict-ration and hazard-opt-in behaviour is unreachable through the public schema.
+- **Fix:** add `allowIncompleteRation`, `allow_incomplete_ration`, `rationPolicy`, `ration_policy`, `allowHazard`, `allow_hazard` to the per-tool key table (`TOOL_ARG_KEYS_BY_NAME['manage_livestock']` or `COMMON_TOOL_ARG_KEYS`) so both the exported schema and the closed validation schema admit them; re-run the schema-parity check.
+- **Positive regression:** `validateToolArgs(manage_livestock, { action: 'feed', allowIncompleteRation: true, ... })` returns `ok: true`, and the handler returns `OK` with the output haircut.
+- **Negative regression:** an unrelated unknown key on `manage_livestock` is still rejected with `VALIDATION_ERROR` (`additionalProperties:false` retained).
+
+---
+
+## FF-11 (Low) — `buy_livestock` description advertises an unresolved `beef_feedlot` alias
+
+- **Where:** `src/farmbench/tools/livestock/livestock.ts:150` describes the species as "`feedlot` or alias `beef_feedlot`", but `SPECIES_ID_ALIASES` in `src/farmbench/engine/calibrated-livestock.ts` (lines 128-149) has `feeder`, `feeder_cattle`, `feedlot_cattle` and no `beef_feedlot`. The exported schema's `species` union is `ANIMAL_IDS` (which contains `feedlot`, not `beef_feedlot`), so a schema-driven provider cannot even send it.
+- **Why it matters:** a provider that reads the prose will attempt `beef_feedlot`, receive a validation rejection from the union (or `UNKNOWN_SPECIES` from a permissive path), and may conclude the feedlot enterprise is unavailable.
+- **Fix:** add `beef_feedlot: 'feedlot'` to `SPECIES_ID_ALIASES` (and cover it in the schema-union/alias test), or delete the alias claim from the description.
+- **Positive regression:** `canonicalSpeciesId('beef_feedlot') === 'feedlot'`; the buy tool description and the alias map agree.
+- **Negative regression:** `canonicalSpeciesId('beef_dairy')` still returns the unknown key and `buyLivestock` returns `UNKNOWN_SPECIES` with state unchanged.
+
+---
 
 ## Severity summary
 
-| ID | Severity | Title | Status |
+| ID | Severity | Subject | Stage |
 |---|---|---|---|
-| FL-05 | **Critical** | Restocked feeder batch inherits stale heavy `avgWeightKg` → weight-based money mint | New, source-verified |
-| FL-01 | Medium | Finishing ration phase-penalized on cow-calf age curve until day 365 | Still open (historical lead, re-confirmed) |
-| FL-02 | Medium | Caller `transitionDays` suppresses the ration-switch penalty stamp | Still open (historical lead, re-confirmed) |
-| FL-03 | Low | FCR readouts disagree with the Night tick | Still open (historical lead, re-confirmed) |
-| FL-04 | Low | Feedlot wean-age/premium entries remain latent | Still open (historical lead, re-confirmed) |
-
-No High findings: every advertised feedlot capability has a live handler; the two economically material defects are FL-05 (mint) and FL-01 (gain haircut).
-
----
-
-## FL-05 — Critical (new): restocked feeders inherit stale heavy average weight
-
-**Finding.** In `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`, the existing-herd restock branch (`:2153-2196`) adds the new head, starter reserve and `valueCents`, but updates `avgWeightKg` only when `herd.avgWeightKg === undefined` (`:2179-2182`):
-
-```
-...(purchaseWeightKg === undefined || herd.avgWeightKg !== undefined
-  ? {}
-  : { avgWeightKg: purchaseWeightKg }),
-```
-
-For feedlot, the first purchase stamps `avgWeightKg = FEEDLOT_PURCHASE_WEIGHT_KG = 380` (`:2231-2233`) and the Night tick grows it (`livestock-tick.ts#finalizeHerdTick:560-563`). A later restock of 380 kg feeders onto a herd now at, say, 650 kg leaves `avgWeightKg` at 650 while `head` increases. Live sale pricing reads `herd.avgWeightKg` (`registry-livestock.ts#liveSaleListedPriceCentsPerHead:2531-2545` → `#defaultCullPriceCentsPerHead`, feedlot 463 c/kg), so the freshly bought light feeders are sold at the heavy weight with **no feed conversion**. `livestockSaleBookValueEntries` posts the excess as cash, raising NAV — a money mint. `removeHeadAndValue` still conserves *book* value (`livestock-value.ts:203-208,233-241`), so invariants pass and the defect is invisible to the night gate. Reachable within the feedlot cap (60 head).
-
-**Exact fix.** In `registry-livestock-sales.ts#buyLivestock`, replace the `:2179-2182` conditional for the feedlot/existing-herd path with a head-weighted blend using persisted truth:
-
-```ts
-...(purchaseWeightKg === undefined
-  ? {}
-  : {
-      avgWeightKg:
-        herd.avgWeightKg === undefined
-          ? purchaseWeightKg
-          : Math.round(
-              ((herd.head * herd.avgWeightKg + head * purchaseWeightKg) /
-                (herd.head + head)) * 100,
-            ) / 100,
-    }),
-```
-
-and, if per-head ids are tracked, call `ensureIndividuals`/stamp the new animals' `weightKg = purchaseWeightKg` so a scoped sale (`rawIds`) prices the new light head at their own weight rather than the blended herd average. Add a dedicated invariant/assertion that a restock never raises `avgWeightKg` above the pre-purchase average when `purchaseWeightKg < herd.avgWeightKg` (guard in `src/farmbench/engine/state/invariants-livestock.ts`). Do **not** change `FEEDLOT_PURCHASE_WEIGHT_KG` or `valueCents` accounting.
-
-**Positive regression scenario.** Buy 30 feedlot head on day 1; feed a complete ration until `avgWeightKg = 650`; buy 30 more on day 180; assert the merged `avgWeightKg` is 515 kg (`(30·650 + 30·380)/60`), `head = 60`, `valueCents = Σ purchase cost`, and a 30-head live sale realizes the state-derived price at 515 kg/head (not 650). `assertStateInvariants` passes at night close.
-
-**Negative regression scenario.** Buy 30 head, grow to 650 kg, buy 30 more, then immediately sell all 60: verify realized cash does **not** exceed the catalog-derived price for a 515 kg average (plus published welfare/procedure/commission factors); a caller-supplied `priceCentsPerHead` remains ignored. Also assert a restock with `purchaseWeightKg < herd.avgWeightKg` can never increase the herd's average weight.
-
----
-
-## FL-01 — Medium (still open): finishing ration phase-penalized on cow-calf age curve
-
-**Finding.** `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline:337-354` applies the cattle phase check to `feedlot` using `cattlePhaseForAgeDays(herd.daysSinceBirth)` (`src/farmbench/engine/livestock-ration.ts:135-142`), whose cut-offs are 90/365 days (cow-calf). A feeder bought at 180 days of age is classified `grower` until its day-age passes 365 — i.e. ~185 days of a 365-day season. A correct finishing ration declared `phase: 'finisher'` gets `cattlePhaseGainFactor('finisher','grower') = 0.8` (`livestock-ration.ts:144-152`), multiplying Night gain by 0.8 (`livestock-husbandry.ts:349`; `livestock-tick.ts:553-559`). The feed handler mirrors this at `registry-livestock.ts:829-841`. Feedlot has a single complete ration (`cattle-grain + hay`, `livestock-ration.ts:68-72`) and no phase-specific SKUs, so the cow-calf phase curve is inapplicable. An agent can avoid the haircut only by mislabelling the phase `grower` or omitting `phase` — material agent friction and a misleading notice.
-
-**Exact fix.** In `livestock-husbandry.ts:337-354`, exclude `feedlot` from the cattle-phase block (keep it for `beef_cow_calf`/`dairy_cow`), or introduce a dedicated `feedlotPhaseForAgeDays(daysOnFeed)` keyed to `SPECIES_GROWTH_CURVES.feedlot.daysToMarket (180)` so a finishing ration is phase-correct from placement. Mirror the change in `registry-livestock.ts:829-841` (`expectedCattlePhase` must be `undefined` for feedlot when no dedicated curve is used). Update the `lat.md/livestock-systems.md#Nutrition and growth` prose that presents the shared cattle phase as universal if a dedicated curve is added.
-
-**Positive regression scenario.** Feedlot bought at age 180, fed `phase: 'finisher'` with a complete cattle-grain+hay ration on day 1: Night `gainMultiplier` has no 0.8 factor and no `cattle phase missed` notice; gain reaches the published 1.5 kg/head/day ceiling at mid-growth.
-
-**Negative regression scenario.** A `beef_cow_calf` herd fed a phase that mismatches `cattlePhaseForAgeDays` still gets the 0.8/0.6 factor and the `cattle phase missed ... growth checked at night` notice; a non-cattle species is unaffected.
-
----
-
-## FL-02 — Medium (still open): caller `transitionDays` suppresses the switch penalty
-
-**Finding.** `registry-livestock.ts:689-696` reads caller `transitionDays` and computes `abrupt = rationChanged && transitionDays < 7`. The persisted `lastRationChangeYearIndex`/`Day` stamps — the only input to `rationSwitchPenalty` (`livestock-ration.ts#rationSwitchPenalty:444-456`, called at `livestock-husbandry.ts:355-370` and `observe-alerts.ts:4096-4114`) — are written **only when `abrupt` is true** (`registry-livestock.ts:983-988`). Pass `transitionDays: 7` (or any ≥7) on a ration change that happens in a single tool call: no stamp, no acidosis hazard, and no 7-day 0.6/day health penalty. The documented "switch loss across the documented transition days" (`lat.md/livestock-systems.md#Nutrition and growth`; prompt stage 3) is therefore caller-suppressible. This is a caller-authority/trust-boundary defect on a health/compliance mechanic.
-
-**Exact fix.** In `registry-livestock.ts:689-696` and `:983-988`: always stamp `lastRationChangeYearIndex`/`Day` whenever `rationChanged` is true (independent of `transitionDays`), and move `transitionDays` into `ignoredArgs` (echo it as an unmodelled gradual-transition request) unless a real staged-transition seam is implemented over elapsed days. Derive both the immediate acidosis hazard and the nightly penalty from the persisted stamp plus elapsed ordinals only. If gradual transitions are to be honoured, require distinct feed calls on consecutive days with the same target ration before treating the change as gradual; a single-call "7-day transition" must be refused or stamped as abrupt.
-
-**Positive regression scenario.** A material ration change in one call (regardless of caller `transitionDays`) stamps `lastRationChange*`; for the next 7 days `rationSwitchPenalty.active === true`, nightly health penalty 0.6/day, and the observation card shows `daysLeft` counting down; on day 7 the penalty clears.
-
-**Negative regression scenario.** A caller sends `transitionDays: 30` on an instant swap: the call either refuses with a clear code or stamps the change as abrupt — it must not suppress the penalty. A genuinely staged 7-day transition across real ticks clears correctly once (no double penalty, no double stamp).
-
----
-
-## FL-03 — Low (still open): FCR readouts disagree with the Night tick
-
-**Finding.** The Night tick uses `calibratedFeedConversionRatio(speciesId)` (`livestock-tick.ts:1525-1529`), which is `6.0` for feedlot (`calibrated-livestock.ts# SPECIES_LIFECYCLE_BASELINES.beef_feedlot:85-90`). `cohortStatus` reports that same value (`livestock-health.ts:396-398`). But `manage_livestock action=growth_curve|age_class` uses `speciesStageReport` (`livestock-growth.ts#speciesStageReport:369-400`), which reports `feedConversionAtWeight(speciesId, weightKg) = 6·(0.8+share·0.4)` = 6.2 at 380 kg → 7.2 at 650 kg (`livestock-growth.ts#feedConversionAtWeight:220-231`), and `registry-livestock-depth.ts:643` does the same. Two agent-facing readouts disagree with each other and one disagrees with the settlement authority; a "finishing forecast" built from `growth_curve` misstates feed need by up to 20%.
-
-**Exact fix.** In `livestock-growth.ts#speciesStageReport:396-397` and `registry-livestock-depth.ts:643`, report `calibratedFeedConversionRatio(speciesId)` as the settlement-authoritative `feedConversionRatio`, and expose the weight-varying curve separately under an advisory field with an `ObservationBasis` of `advisory-projection` (e.g. `advisoryFcrAtWeight`). Align the `lat.md/livestock-systems.md#Nutrition and growth` sentence so it no longer implies every readout uses the calibrated ratio unless the advisory field is also documented.
-
-**Positive regression scenario.** For a feedlot herd at 380 kg, `growth_curve` and `cohort/batch_status` both report `feedConversionRatio = 6`, matching the Night tick's per-head gain; the advisory curve remains visible as a labelled estimate.
-
-**Negative regression scenario.** An uncalibrated species (no baseline) still gets a finite, labelled `feedConversionAtWeight` readout instead of `Infinity`/`0`, and no advisory value is consumed by settlement.
-
----
-
-## FL-04 — Low (still open): feedlot wean-age/premium entries are latent
-
-**Finding.** `src/farmbench/engine/livestock-growth.ts#WEAN_MIN_AGE_DAYS` includes `feedlot: 180` (`:256-262`) and `weanedHeadPremiumCents('feedlot', head)` would return `curve.weanWeightKg(250)·head·20 = 5,000·head` cents (`:356-366`). But `weanEligibility` hard-rejects `feedlot` (`:303-313`), `weanedSaleProductId('feedlot') = null` (`:269-284`), and `weanFollowup` returns `WEAN_NOT_READY` for feedlot before any gate or premium (`registry-livestock-followups.ts:1507-1518`). The entries are unreachable dead constants/helpers for this strategy. No money can be minted through the path, so impact is localized drift.
-
-**Exact fix.** Either remove `feedlot` from `WEAN_MIN_AGE_DAYS` and add an explicit `if (speciesId === 'feedlot') return 0` guard in `weanedHeadPremiumCents` (documenting that finishing stock is not a weanable cohort), or add a build-time assertion/link in `lat.md/livestock-systems.md#Weaning and young-stock sale` stating the entries are intentionally inert with no live caller; do not create a feedlot wean product.
-
-**Positive regression scenario.** `weanFollowup` on a feedlot herd returns `WEAN_NOT_READY` with `reason: 'feedlot finishing stock is not a calf cohort'`, leaving `weanedHead`, cash and NAV unchanged.
-
-**Negative regression scenario.** A caller-supplied `daysSinceBirth`/`weightKg` on a feedlot wean call is echoed in `ignoredArgs` and never creates `weanedHead` or a `5,000·head` premium; a real `beef_cow_calf` wean still works.
-
----
-
-## Resolved since prior audit (do not re-report as open)
-
-All re-confirmed **source-verified** in current `src/farmbench` this audit:
-
-1. **Wave-1 feeder defaults** — `buyLivestock` stamps a valid purchase age (`daysSinceBirth = max(180, ageFromWeightDays('feedlot',380)) = 180`; `registry-livestock-sales.ts:1963-1971,2236`) and `FEEDLOT_PURCHASE_WEIGHT_KG = 380` (`livestock-growth.ts:44`); caller `ageDays`/`adult`/`daysSinceBirth` are ignored (`:1930-1941`). No invalid birth year or invented heavy animal on a fresh purchase. (FL-05 is a *restock* defect, not a re-opening of this.)
-2. **One authoritative sale gate + value cap** — every live/product/processor outlet routes through `livestockSaleGate` (`registry-livestock-sales.ts:394-464,1389-1397`; `registry-livestock.ts:2640-2660,2833-2835`); `removeHeadAndValue` caps write-downs at book value with a conservation invariant (`livestock-value.ts:203-208,233-241`); `procedureAdjustedSaleCents` is the shared pricing seam (`livestock-sale-gate.ts:145-154`).
-3. **F103-01 / no calving branch** — `breedable`, `breedingSpeciesForHerd` and `herdBreedingSpecies` all return null for `feedlot` (`advanced-reproduction.ts:128-134`, `registry-livestock-sales.ts:1664-1678`, `livestock-breeding.ts:387-401`), with explicit `FEEDLOT_NOT_BREEDABLE` on breed/sync/embryo (`advanced-reproduction.ts:168-173,378-385`) and Night normalization of legacy bred feedlot state to `open` (`livestock-breeding.ts:258-269`).
-
-## Evidence caveat
-
-Resolved items and FL-01..FL-05 are conclusions about **current source**. The dated changelog/docs are **committed-artifact** claims and prior findings are **historical** leads. No dispatcher, test harness, or live model was run; runtime-path success and terminal profitability are **not runtime-probed**.
+| FF-02 | **Critical** | Restock inherits finished weight (repeatable money mint) | 5 |
+| FF-07 | High | `processor_delivery` basis + missing readiness gate | 4 |
+| FF-08 | High | Live cull outlet out-pays graded-carcass finishing outlet | 4 |
+| FF-01 | Medium | Cow-calf age curve mislabels feedlot phases; `phase` omitted bypasses | 2 |
+| FF-03 | Medium | Caller `transitionDays` suppresses switch acidosis | 3 |
+| FF-04 | Medium | Daily gain ceiling applied per day to a per-tick gain | 2 |
+| FF-10 | Medium | Ration opt-in argument not schema-admitted | 3 |
+| FF-05 | Low | FCR readouts disagree with the Night tick | 2 |
+| FF-06 | Low | Latent feedlot wean-age / premium entries | 5 |
+| FF-09 | Low | Movement certificate reused across consignments | 4 |
+| FF-11 | Low | `beef_feedlot` alias advertised but unresolved | 1 |

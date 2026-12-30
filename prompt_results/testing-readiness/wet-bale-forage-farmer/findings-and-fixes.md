@@ -1,20 +1,34 @@
-# Findings and fixes - wet-bale forage farmer
+# Findings and fixes
 
-Ranked by severity. Evidence labels: source-verified, runtime-probed,
-committed-artifact, historical. Items are re-derived from current source.
+Re-derived on 2026-12-29 from the current tree and fixed-seed (`1`) runtime probes for
+`prompts/testing_prompts/44-wet-bale-forage-farmer.md`.
 
-| Id | Severity | Evidence | Finding | Fix |
-|---|---|---|---|---|
-| F1 | Medium | source-verified | `src/farmbench/engine/forage.ts#advanceForageNight` computes `heating = lot.moisturePct >= WET_BALING_SEVERE_MOISTURE_PCT`, but `baleForage` refuses to mint a lot at/above that gate and nothing later changes `lot.moisturePct`. The -2/day heating decay and the `unsaleable` stamp are therefore unreachable for admitted bales; only the sale gate at `forageLotSaleBlockReason` still refuses them. | Either model post-baling heating from persisted moisture/combustion risk (so a wet-but-admitted bale can heat over time), or delete the dead branch and state in `lat.md/crops.md` that sale refusal is the only wet-bale consequence. |
-| F2 | Medium | source-verified | The Night spoilage path calls `consumeInventoryQuantity` but posts no ledger entry; only combustion posts `losses`/`inventory`. The inventory asset account (read by `src/farmbench/engine/lender.ts` for the borrowing base) stays at its pre-spoilage balance while NAV drops, so collateral and the balance sheet overstate assets. | Post a balanced `losses`/`inventory` write-down for the pro-rata value consumed by spoilage (or route spoilage through one shared settlement helper), with a once-per-day memo. Regression: after a Night, ledger `inventory` equals summed inventory lot values. |
-| F3 | Low | source-verified | `lossKg = floor(trackedKg * dailyLossRate)` and the quality drop uses the same roll `< dailyLossRate`. A small lot (field rate 0.00133/day: under ~750 kg) loses zero mass while still losing quality, and mass and quality can never diverge. | Carry a fixed-point remainder on the lot (or charge at least 1 kg when the expected loss is >= 0.5), and draw a separate RNG index for quality. |
-| F4 | Low | source-verified | `FORAGE_STORAGE.barn.costCentsPerKg` is 0, so under-roof storage is free up to 60,000 kg and the "avoid the barn cost" premise is unpriced. | Charge barn holding (e.g. the bunker's 1 cent/kg or an upkeep-linked rate), or state explicitly in `lat.md/crops.md#Forage enterprise` that barn storage is free at capacity. |
-| F5 | Low | source-verified | The spoilage moisture multiplier hardcodes `lot.moisturePct > 22` (`forage.ts:805`) instead of `WET_BALING_SEVERE_MOISTURE_PCT`, so a catalog change would desync the loss multiplier from the severe-moisture gate. | Use the constant. |
-| F6 | Info | source-verified | `combustionRiskPct` is stamped at baling and never decays; a lot that dries keeps its nightly fire odds for the year. | Decay risk with storage time/moisture, or document the persistent-risk design. |
+Method: `source-verified` + `runtime-probed` (seed `1`) + `test-run` (Bun 1.5.0).
 
-## What held
+| Id | Severity | Finding | Exact fix |
+|---|---|---|---|
+| F-01 | High | **15 forage tests fail on the current tree.** `forageSourceMatches` now refuses `alfalfa` on a field with no matching stand, and `assertForageState` requires a backing inventory row, but the fixtures predate those guards. Masked regressions hide storage-physics breakage. | Add an alfalfa stand in `tests/unit/engine/forage.test.ts` (`settled`, `readyWindrow`) and `tests/unit/engine/wave-e-agent-readiness.test.ts` (`spoiledBale`); add the backing inventory row in `tests/unit/entity-readiness/crops-alfalfa.test.ts` (ALF-02 `damp`) and `tests/unit/entity-readiness/equipment-baler-hay-equipment.test.ts` (BALER-002/012/019); refresh the stale source string in BALER-016/017/018. No production code change. |
+| F-02 | Medium | **`advanceForageNight` provenance `qualityPct` decay is effectively dormant for legal bales.** The `−2` branch requires `moisturePct >= WET_BALING_SEVERE_MOISTURE_PCT` (22), which `baleForage` hard-refuses; the `−1` roll fires at `monthlyLossPct/100/30` (0.133%/night field, 0.0167%/night barn). Seed `1` held `qualityPct` at 92 for 180 nights while inventory grade dropped to `sample`. | In `src/farmbench/engine/forage.ts#advanceForageNight`, drive the moisture penalty from the safe-band excess (e.g. `moisturePct > FORAGE_CROPS[lot.cropId].safeMoistureBandPct[1] → −2` on a deterministic cadence) rather than the unreachable severe gate, or drop provenance `qualityPct` from the contract and make `observe.ts`/`manage_forage status` publish the inventory grade. Add a dry-vs-over-moisture regression. |
+| F-03 | Medium | **`moistureMultiplier` (1.6×) is unreachable for accepted bales.** Both `advanceForageNight` and `advanceStoredCropQuality` use `moisturePct > 22` (or `>= 22`) for the multiplier, so a 20% bale spoils at the same monthly rate as a 16% bale. Only combustion responds in the 18–22% band. | In `src/farmbench/engine/forage.ts#advanceForageNight` and `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, scale the multiplier monotonically above the crop's safe band (e.g. `moisturePct > safeMax → 1.25`, `>= severe → 1.6`) so persisted moisture changes the monthly loss before it reaches the hard gate. Add a seed-fixed unit test. |
+| F-04 | Medium | **No barn cost is modelled.** `FORAGE_STORAGE.barn.costCentsPerKg` is 0 (and `field` is also 0; only `bag` 2 and `bunker` 1 cost anything). The prompt's “avoided barn cost” cannot be realised or offset explicitly. | Price roofed storage in `src/farmbench/engine/forage-constants.ts#FORAGE_STORAGE` (e.g. `barn.costCentsPerKg: 1`) and/or document in `lat.md/crops.md#Forage enterprise` that barn storage carries no per-kg fee, only lower spoilage. Make the field-vs-barn trade-off explicit in `manage_forage status`. |
+| F-05 | Low | **Forage invariant does not assert integer quantity, provenance↔inventory equality, or reconcile ration withdrawals.** `assertForageState` checks `Number.isFinite(quantityKg)` only; `consumeStoredForage` reduces a hay row without updating the provenance lot, so `lot.quantityKg` lags until the next `advanceForageNight` (`trackedKg = min(lot, held)`). | In `src/farmbench/engine/state/invariants-extra.ts#assertForageState`, add `Number.isSafeInteger(item.quantityKg)` and, when the backing row exists, `item.quantityKg === row.quantity`. In `src/farmbench/engine/livestock-nutrition.ts#consumeStoredForage`, sync the matching `extendedSystems.forage.lots[].quantityKg` (or have the caller call a shared reconcile helper). |
+| F-06 | Low | **`baleForage` is private** while the prompt cites `forage.ts#baleForage` as a symbol; auditors cannot call it directly. | Either export it (it is a pure internal seam) or document in `lat.md/crops.md#Forage enterprise` that the public entry is `applyForageWorkOrderCompletion`. No behavioural change required. |
 
-- Storage-kind monthly loss is live, moisture-multiplied and consumed from the same hay lot the ration reads.
-- Wet bales carry a persisted combustion risk that rolls on an isolated Night stream, burns at most 20% of the lot and posts a balanced loss with a notice; baling at/above the severe gate is refused.
-- Capacity refuses intake rather than overfilling, with a `nextStorage`/`sell_forage` hint.
-- Losses are integer and reconciled between the provenance and ordinary inventory lots; lab RFV revalues through one published factor.
+## Positive confirmations
+
+- `FORAGE_STORAGE` field-stack vs barn monthly loss is live on the Night tick and reaches
+  inventory grade and NAV (seed `1`, 180 nights: field −20.9% mass, barn −2.8%).
+- A 20% bale carries a 50% nightly combustion draw and a 14.5% one-night inventory+ledger
+  loss; a 24% bale is hard-refused with `WET_BALING_COMBUSTION_RISK` and keeps its windrow.
+- `advanceStoredCropQuality` downgrades the inventory lot on the same clock
+  (`US No. 1 → US No. 2 → sample`).
+- Quantities and cents remained integer-safe; `assertStateInvariants` passed after losses.
+- Weather drives windrow moisture: rain adds +9 points and a `rainHits` counter per day,
+  and the initial cut moisture tracks relative humidity.
+
+## Notes
+
+- No gate, documentation rule or golden file was weakened to make the tactic succeed.
+- Prior report contents were replaced; this run re-derives findings from the current tree
+  and adds runtime probes.
+

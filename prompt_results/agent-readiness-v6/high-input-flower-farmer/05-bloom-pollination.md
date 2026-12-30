@@ -1,39 +1,51 @@
-# Stage 5 — Bloom pollination (rent/place hives, change stem set and grade, penalize bloom spray)
+# 05 — Bloom pollination
 
-**Stage verdict: partially functional** (`FL-01` Medium; `FL-04` Low).
+## Scope
 
-Recorded frame: seed `1` (not exercised), `realism_v1`, opening `F-001` 40 acres / `10_000_000` cents, horizon 365 days. Evidence classes are **source-verified** unless marked **historical**. Runtime behavior was **not re-probed**.
+`assess_hive_siting` and apiary management for flower bloom; `requiredHivesPerAcre`, `pollinationFactor`, `apiaryBloomActive`, `bloomSprayHiveRisk`; whether bloom-busy hives change flower yield/grade and whether a bloom insecticide is blocked or penalized.
 
-## Complete trace
+## Audit header
 
-| Gate | Current reality | Source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `assess_hive_siting` is a single read-only `apiary` entry (order 75.9, phase `*`) with `enablingTool: manage_bees`. Pollination contracts are handled by `manage_apiary_contracts` (`tools/livestock/registry-apiary-contracts.ts`); hives are established/placed via `manage_bees` (`tools/livestock/apiary.ts#apiaryToolEntries`). There is no `manage_livestock species=apiary` verb — the prompt's “where available” is satisfied by the dedicated apiary tools. | `tools/registry/quotes.ts#assessHiveSitingTool` (1164–1196); `tools/livestock/apiary.ts#apiaryToolEntries`; `tools/livestock/registry-apiary-contracts.ts`; `lat.md/tool-plumbing.md#Bees and apiary` | source-verified |
-| Reachable | Hive placement/contract booking requires an existing colony (or a rented apiary) and a stand plan for colonies reserved for paid pollination (`requireStandPlan` → `STAND_PLAN_REQUIRED`, enabling `manage_bees`). `assess_hive_siting` has no prerequisite. | `tools/livestock/registry-apiary-upkeep.ts#requireStandPlan`; `engine/apiary-gates.ts`; `tools/registry/quotes.ts#assessHiveSitingTool` | source-verified |
-| Executed | Factors have **live callers**: `requiredHivesPerAcre` is called in `observability.ts` (797), `observe-alerts.ts` (4058), `registry-apiary-contracts.ts` (122); `pollinationFactor` is called through `agronomy-field-weather.ts#canonicalPollinationFactor` from `agronomy.ts` (1401–1412), `crop-completion-harvest.ts#harvestPollinationValueFactor` (230) and `observe-views.ts` (3127); `apiaryBloomActive` is called in `bees.ts` (844, 1270, 1509), `foundation.ts` (791), `registry-livestock-bees-actions.ts` (1598), `observe-views.ts` (729, 4385) and `registry-apiary-contracts.ts` (203); `bloomSprayHiveRisk` is called in `work-order-label-checks.ts` (203), `observability.ts` (798), `observe-alerts.ts` (3478). | `engine/bees.ts#requiredHivesPerAcre`, `#pollinationFactor`, `#apiaryBloomActive`, `#bloomSprayHiveRisk`; `engine/agronomy-field-weather.ts#canonicalPollinationFactor`; `tools/work-order-label-checks.ts` | source-verified |
-| Effective | `CROP_POLLINATION` gives `cut_flowers` density 0.5/ac with `light` sensitivity 0.25 and `sunflower_flowers` 0.5/ac with `fs25_boosted` 0.5. A placed/rented hive changes `effectiveHives`, which changes `pollinationFactor` (±3.75% / ±7.5% band) at the flowering tick (feeds `dailyQualityProduct.pollinationFactor` → `cumulativeQuality` → yield and grade value factor) and at harvest (`harvestPollinationValueFactor`). A spray inside bloom is penalized: `harvestBeeHazardFactor` prices the insecticide-at-flowering hazard and `bloomSprayHiveRisk` raises a violation/priced warning through work-order label checks. | `engine/bees.ts#CROP_POLLINATION`, `#POLLINATION_EFFECT_SENSITIVITY`, `#pollinationFactor` (688–713), `#effectiveHives` (781), `#rentedHivesForField` (803); `engine/agronomy.ts` (1393–1412, 2054); `engine/crop-completion-harvest.ts#harvestBeeHazardFactor` (255); `tools/work-order-label-checks.ts` (203) | source-verified |
-| Observable/recoverable | `get_field_status`/`get_observation` publish `requiredHivesPerAcre`, `bloomSprayHiveRisk`, `pollinationPct` and `harvestExplainView`; alerts name enabling tools; `assess_hive_siting` returns nearest sensitive neighbour and drift exposure. | `tools/registry/observability.ts` (797–815); `engine/observe.ts#FieldObservation`; `engine/observe-views.ts` (3127–3219); `engine/observe-alerts.ts` (3478) | source-verified |
-| Settled/durable | Pollination value is settled through harvest/lot value, not a standalone counter; apiary contracts are validated by `assertApiaryContracts` (settled amount = fee × colonies × booking-fee share, two accepted contracts may not overlap one colony in a season). | `engine/state/invariants-livestock.ts#assertApiaryContracts`; `engine/marketing-contracts.ts` (contract once keys) | source-verified |
-| Repeatable/economical | `activePollinationContractColonyIds` re-derives service per year/day; a second season's contracts get fresh keys; guard paths fail with `STAND_PLAN_REQUIRED`, `NOT_ACTIVE_CROP`, `INCOMPATIBLE_BENEFICIAL`. | `engine/bees.ts#activePollinationContractColonyIds` (749); `lat.md/tool-domains.md#Bee and apiary actions` | source-verified |
+- Seed: `--seed 1` (recorded, not executed)
+- Ruleset: `realism_v1`
+- Opening: no apiary; no apiary contracts; opening field has no flower stand yet
+- Horizon: 365 days
+- Probe: none; source-verified only
 
 ## Evidence matrix
 
-| Claim | Class | Source | Verdict |
+| Gate | Result | Source trace | Evidence class |
 |---|---|---|---|
-| Both flower ids have hive density and sensitivity | source-verified | `bees.ts#CROP_POLLINATION` (637–638) | Pass |
-| `requiredHivesPerAcre`/`canonicalPollinationFactor` have live settlement callers | source-verified | `agronomy.ts` (1401), `crop-completion-harvest.ts` (230) | Pass |
-| Placed/rented hive changes flower yield | source-verified | `bees.ts#effectiveHives`, `#rentedHivesForField`; `agronomy.ts` (2054) | Pass |
-| Bloom spray is penalized | source-verified | `crop-completion-harvest.ts#harvestBeeHazardFactor`; `work-order-label-checks.ts` (203) | Pass |
-| `FLOWERING_HEAT_RULES` has flower keys and `floweringHeatGroup` routes them | source-verified | `timing-curves.ts` (657–674), `crop-zones.ts` (1776–1777) | Pass (AUD-02 resolved) |
-| Direct florist-grade bloom-heat haircut reaches settlement | source-verified | `flower-quality.ts#flowerHarvestGrade` reads `floweringHotDays`, but `crop-quality.ts#harvestQualityOverlay` (921–932) never passes it | **Fail (`FL-01`)** |
-| `BLOOM_CROPS` includes flowers for hive nectar/bloom status | source-verified | `apiary-quality.ts#BLOOM_CROPS` (876–883) omits both flower ids | **Fail (`FL-04`, Low)** |
+| Exposed | Pass with tool naming caveat | `assess_hive_siting` is admitted in `quotesToolEntries` (apiary/`*`). The working apiary tool is `manage_bees` (`manage_bees` action `establish`, `place`, `reposition`, contracts). `manage_livestock` is gated on `state.livestock.length > 0` and `buy_livestock` excludes bees, so the prompt's "`manage_livestock` for species `apiary` where available" resolves to the separate `manage_bees` tool. | source-verified |
+| Reachable | Pass | `assess_hive_siting` has no predicate; `manage_bees` is admitted without a `state.apiary` prerequisite for establishment/placement actions. `CROP_POLLINATION` carries `cut_flowers` and `sunflower_flowers` at 0.5 hives/acre with `light`/`fs25_boosted` sensitivity. | source-verified |
+| Executed | Pass in source | `assess_hive_siting` calls `assessHiveSiting`; `manage_bees` establishes/places colonies, `requiredHivesPerAcre` and `canonicalPollinationFactor` compute the bloom factor, and `apiaryBloomActive` controls bloom service windows. | source-verified / not re-probed |
+| Effective | Pass in source | `agronomy.ts` feeds `canonicalPollinationFactor` into `advanceFieldCrop`; `crop-completion-harvest.ts` uses `harvestPollinationValueFactor`; `harvestBeeHazardFactor` multiplies yield for insecticide applications completed in `flowering` with foraging colonies. `bloomSprayHiveRisk` is also surfaced in observation. | source-verified |
+| Observable | Pass | `get_field_status` and `get_observation` expose pollination factor, required hives, effective hives, shortfall and bloom risk; `observe-alerts.ts` publishes `crop:bloom_drift` notices. | source-verified |
+| Recoverable | Pass | The observation gives `manage_bees` or `spray_field` enabling hints; the `assess_hive_siting` response points at `manage_bees`. | source-verified |
+| Settled and durable | Pass | Colony population/health/placement, contracts and seams persist; `assertExpansionState`-style apiary invariants/observations consume persisted state. | source-verified |
 
-## Findings touching this stage
+## Complete stage trace
 
-- `FL-01` (**Medium**): the explicit hot-day haircut in `flower-quality.ts#flowerHarvestGrade` is unreachable in production because its only caller never passes `floweringHotDays`. Bloom heat still reaches grade *indirectly* via `evaluateCropKillGates#floweringHeatFactor` → `thermalQuality` → `cumulativeQuality`, so this is a partial mechanic, not a core-loop blocker.
-- `FL-04` (**Low**): `apiary-quality.ts#BLOOM_CROPS` omits the two flower ids, so `bloomBonusForField` reports `blooming: false` and no 1.25 nectar multiplier for a hive sited on a flower stand. The flower pollination path itself is unaffected; the consequence is confined to honey/forage-side colony accounting.
+| Public tool/action | Schema / registration | Availability predicate | Handler and engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Source symbols | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| `assess_hive_siting` | `quotesToolEntries`; apiary; phase `*`; read-only; generated closed schema currently admits only generic `siteId` and rejects handler args `siteKind` / `neighbourDistanceKm` (F-12) | None | Handler reads `siteKind`/`neighbourDistanceKm` and calls `assessHiveSiting`; returns hazards, drift exposure, sensitive neighbour and `enablingTool: manage_bees` | None | No mutation | `assess_hive_siting` response is advisory; policy values are not persisted | None | `src/farmbench/tools/registry/quotes.ts#assessHiveSitingTool`; `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement` | source-verified |
+| `manage_bees` (`establish`, `place`, `reposition`, contract actions) | `apiaryToolEntries`; phase `M/A/E`; provider-visible; no placeholder | No state predicate for the tool; handler requires/creates apiary state | Delegates to `manageBees` / contract handler; colony establishment debits cash, placement writes `apiarySeams` and colony placement factor; contracts reserve colonies for field bloom. | Apiary tick in scheduler/labor updates colony population, mite, health and bloom; Night passes persist. | `state.apiary`, `apiarySeams`, `apiaryContracts`; linked to field pollination. | Observation exposes hive and pollination state; `get_field_status` shows hives required/effective at `flowering`. | Colony purchase and upkeep post to apiary/cash; pollination contracts settle fees. | `src/farmbench/engine/bees.ts#requiredHivesPerAcre`, `#pollinationFactor`, `#apiaryBloomActive`, `#bloomSprayHiveRisk`, `#POLLINATION_EFFECT_SENSITIVITY`; `src/farmbench/tools/livestock/apiary.ts` | source-verified |
+| Flowering tick | `CROP_POLLINATION` entries for `cut_flowers`, `sunflower_flowers`; no caller-forged hive count | Stand must be at `flowering` | `agronomy.ts` computes `canonicalPollinationFactor` with effective hive count and weather; feeds `advanceFieldCrop` | Agronomy system in the canonical tick order | Pollination factor lands in stand `qualityHistory` / cumulative quality | `get_field_status` shows `pollination`, `hivesRequired`, `hivesEffective`, `pollinationDeficit`; observation has `pollinationPlan` before bloom | No direct ledger posting; affects future harvest value | `src/farmbench/engine/agronomy.ts` (`canonicalPollinationFactor` call); `engine/pollination-crops.ts#CROP_POLLINATION` | source-verified |
+| Bloom spray hazard | `spray_field` is a separate tool; hazard is consumed by harvest settlement | Spray must be an insecticide completed while the stand was `flowering` with colonies foraging | `harvestBeeHazardFactor` calls `beeHazardYieldFactor`; `bloomSprayHiveRisk` reflects the same state for the player; `contractBloomSpray` is the shared gate helper | Agronomy/harvest settlement at completion | Persisted spray history, apiary state and `qualityHistory`; harvest factor affects yield | `observe-alerts.ts` emits `crop:bloom_drift` when hives forage; `get_field_status` displays risk and `manage_bees` hint | No separate ledger posting; affects saleable yield, not a direct cash mint | `src/farmbench/engine/crop-completion-harvest.ts#harvestBeeHazardFactor`; `engine/apiary-gates.ts#contractBloomSpray`; `engine/bees.ts#bloomSprayHiveRisk` | source-verified |
 
-## Notes on excluded claims
+## What is actually live
 
-- `WATER_HAUL_CENTS_PER_L` (`bees.ts:97`) and `apiary-quality.ts#driftExposureForPlacement` are the current post-remediation symbols; the former is a priced water-haul charge, the latter is consumed in `tools/registry/foundation.ts` (888) and `engine/observe-views.ts` (4358). They are not invented symbols and are not flower-grade authorities.
-- No runtime probe of a hive→grade delta is claimed; the factor arithmetic is source-derived.
+- Flower ids are present in `CROP_POLLINATION` at 0.5 hives/acre; `requiredHivesPerAcre` and `canonicalPollinationFactor` are live on the flowering tick and harvest value path.
+- Bloom-busy hives change the realized pollination factor, which changes accumulated crop quality and harvested bunch yield/quality.
+- A bloom insecticide is not rejected at the spray booking boundary; it is penalized through `harvestBeeHazardFactor` if the spray record matches `flowering` and colonies are foraging. An advisory alert (`bloomSprayHiveRisk` / `crop:bloom_drift`) is emitted, but the exact same penalty is not a blanket rejection.
+- `assess_hive_siting` can evaluate the default site, but its closed generated schema drops the handler's custom siting arguments. That is recorded as F-12.
+
+## Stage findings
+
+- **F-12 (Low):** `assess_hive_siting` has no hand-written schema; the generated fallback admits only generic `siteId` (and unrelated common keys), so `siteKind` / `site_kind` and `neighbourDistanceKm` / `distanceKm` are not accepted at the provider boundary even though the handler reads them.
+
+The previously resolved flower-pollination seam (HI-05 in the supplied notes) is confirmed present in current source and is not re-opened as a finding.
+
+## Stage verdict
+
+**Functional source path — source-verified, not runtime-probed.** Flower pollination is connected to hive density, weather, bloom activity and harvest yield/quality; the siting readout has a localized schema drift.

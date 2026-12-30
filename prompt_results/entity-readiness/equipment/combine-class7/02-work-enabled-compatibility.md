@@ -1,39 +1,49 @@
-# Stage 2: Work enabled and compatibility (power, mount, crop scope, headers/options)
+# 02 — Work enabled and compatibility (power, mount, crop scope, headers, options)
 
-**Stage verdict: Fully functional** — all claims **source-verified** from current `src/`; no runtime probe was performed.
+**Stage verdict: Partially functional (source-verified).** Header crop-scope
+gating, the 18% mismatch pricing, mount checks, the 1 h / 8 kph switch cost and
+`harvestToInventory` are real; the crop-scope check is not inside
+`checkMachineConfigure` (it lives in the configure handler and
+`machineCapabilityVerdict`) — prompt attribution drift.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (source-verified) |
-|---|---|---|
-| Exposed | PASS | `configure_machine` once in `machinery-configure.ts`; `start_work_order`/activation in work-order registry |
-| Reachable | PASS | phase `M/A/E`, no hidden prerequisites; header gate reads persisted/catalog state |
-| Executed | PASS | `checkMachineConfigure` and `headerCoversCrop` run in tool and at activation; mismatch refuses with `IMPLEMENT_INCOMPATIBLE` |
-| Effective | PASS | header/attachment stamps and switch hours/km persisted; matched header mints graded grain lots |
-| Observable and recoverable | PASS | status exposes `headerId`, `configure`, `combineSettings`; refusal carries `enablingTool: configure_machine` |
-| Settled and durable | PASS | switch time charged to bound order; state survives post-invoke invariants |
-| Repeatable and economical | NOT VERIFIED | no seeded dispatcher run was executed |
+| Gate | Finding | Evidence | Class |
+|---|---|---|---|
+| Capabilities | combine carries `harvest`, `unload_grain`, `transport_machine` | `equipment.json`; `equipment.ts#EQUIPMENT_OPERATIONS` | source-verified |
+| Grain tank | 350 bu `grain_tank_bu`; starting fleet stamps `grainTankCapacityBu: 350`, `grainTankBu: 0` | `equipment.json`; `engine/scenario.ts#buildStartingState` | source-verified |
+| Header crop scope | `headerCoversCrop(scope, crop)` — empty scope = general purpose | `engine/machinery.ts#headerCoversCrop` | source-verified |
+| Crop-scope gate | enforced in `configure_machine` handler and in `machineCapabilityVerdict` via `headerCompatibilityForCrop`; `checkMachineConfigure` checks mount/attachment/power only | `tools/registry/machinery-configure.ts`; `engine/scheduler/machine-capability.ts#machineCapabilityVerdict` | source-verified |
+| Mismatch loss | `headerMismatchOutcome(false, price)` → `lossPct: 18`, `dockageCentsPerBu = round(price × 0.05)`; applied in `harvestToInventory` (`quantity × 0.82`, value per bu net of dockage) | `engine/harvest.ts#headerMismatchOutcome`, `#harvestToInventory`; `engine/crop-completion-harvest.ts` | source-verified |
+| Mismatch bypass | only via acknowledgement (`effectData.headerMismatch === true`); otherwise `IMPLEMENT_INCOMPATIBLE` with `enablingTool: configure_machine` | `engine/scheduler/machine-capability.ts` | source-verified |
+| Header mount | `headerMount === 'combine'` requires `powerUnitKind === 'combine'` | `engine/machinery.ts#checkMachineConfigure` | source-verified |
+| Switch cost | `HEADER_SWITCH_HOURS = 1`; `switchKm = switchHours × switchTravelKmh` (default `SWITCH_TRAVEL_KMH = 8`) | `engine/machinery.ts#checkMachineConfigure`, `#HEADER_SWITCH_HOURS`, `#SWITCH_TRAVEL_KMH` | source-verified |
+| Switch consequence | `configure_machine` adds `switchHours`/`switchKm` to the active order and charges worker hours | `tools/registry/machinery-configure.ts` (lines ~768–890) | source-verified |
+| Harvest mint | `harvestToInventory` creates the graded `L-<orderId>` lot (unit, moisture, grade, value) | `engine/harvest.ts#harvestToInventory` | source-verified |
+| Options | factory options capability-gated (`factoryOptionCapabilityMismatch`), price and weight stamped | `engine/machinery.ts#MACHINE_FACTORY_OPTIONS`, `#resolveFactoryOptions` | source-verified |
 
-## End-to-end trace
+## Trace
 
-| Step | Current source (exact symbol) | Evidence |
-|---|---|---|
-| Capability catalog | `equipment.json#combine_class7.capabilities = [harvest, unload_grain, transport_machine]`; `catalog/equipment.ts#EQUIPMENT_OPERATIONS` admits all three; `#validateMachine` validates header mount/crop-scope and power rows | source-verified |
-| Configure tool | `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`: resolves header by `resolveFleetBinding` (owned, delivered, not grounded/laid-up/lease-expired/overdue); reads catalog `crop_scope`; refuses when `!headerCoversCrop(crop_scope, cropId)` with `IMPLEMENT_INCOMPATIBLE`; validates `power_hp` vs `required_power_hp`, mount `combine`, capability and loader sub-tasks through `checkMachineConfigure` | source-verified |
-| Header switch cost | `src/farmbench/engine/machinery.ts#checkMachineConfigure` computes `switchHours = (attachChanged ? ATTACH_SWITCH_HOURS 0.5 : 0) + (headerChanged ? HEADER_SWITCH_HOURS 1 : 0)`, `switchKm = round(switchHours × (switchTravelKmh ?? SWITCH_TRAVEL_KMH 8) × 100)/100` → 1 h / 8 km for a header switch | source-verified |
-| Crop scope at activation | `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` (lines 522–556, 802–870) rechecks `headerCoversCrop` against `order.effectData.cropId`/field crop and catalog header row; `src/farmbench/tools/registry-work-order-activation.ts#activate_work_order` forwards the verdict code and data | source-verified |
-| Mismatch pricing | `src/farmbench/engine/harvest.ts#headerMismatchOutcome` (18% `HEADER_MISMATCH_LOSS_PCT`, 5% `HEADER_MISMATCH_DOCKAGE_RATE`) and `#headerMismatchAtOrder` (`IMPLEMENT_INCOMPATIBLE`/`configure_machine`); `harvestToInventory` applies the mismatch to minted lot quantity/value; caller in `src/farmbench/engine/crop-completion-harvest.ts#applyCropWorkOrderCompletion` | source-verified |
-| Grain mint | `src/farmbench/engine/harvest.ts#harvestToInventory` → `src/farmbench/engine/crop-completion-harvest.ts` (line ~1407) mints the lot `L-<order id>` with persisted quantity/value/moisture/test weight; a matched header harvest therefore produces real inventory | source-verified |
-| Options | `src/farmbench/engine/machinery.ts#MACHINE_FACTORY_OPTIONS` + `#resolveFactoryOptions`/`parseAcquisitionOptions` charge price and stamp weight; `checkMachineConfigure` rejects capability-mismatched options | source-verified |
+| Layer | Detail |
+|---|---|
+| Public tools | `configure_machine`, `activate_work_order`, `harvest_field`, `start_work_order` |
+| Registration | `tools/registry/machinery-configure.ts` (`configure_machine`), `tools/registry-work-order-activation.ts` (`activate_work_order`), `tools/registry/field-work.ts` (`harvest_field`) |
+| Schema | provider schema via fallback (`headerId`, `cropId`, `attachmentId`, `optionIds`, `operation` all present); no placeholders |
+| Availability | phase `M/A/E`; `configure_machine` gated by machine existence; activation gated by `machineCapabilityVerdict` |
+| Handler | `configure_machine` validates machine+header, crop scope, writes `headerId`/`combineSettings`; activation resolves header and runs `machineCapabilityVerdict` |
+| Engine mutation | `configure_machine` writes machine header/config and returns switch hours/km; harvest completion writes field stand→lot via `applyCropWorkOrderCompletion` |
+| Scheduler / Night | `createMachinerySystem` Night pass applies loss/calibration; scheduler `runScheduler` gates active dispatch with the same verdict |
+| Persisted state | `machine.headerId`, `configure`, `combineSettings`; inventory lot `L-<orderId>`; field stand cleared |
+| Observation | `get_machinery_status` publishes `headerId`, `configure`, `combineSettings`; `get_field_status` publishes stand; `GRAIN_TANK_FULL` / `IMPLEMENT_INCOMPATIBLE` alerts name enabling tools |
+| Ledger / NAV | harvest posting via crop completion (ledger), lot value enters `inventory` NAV |
+| Invariants | `assertStateInvariants` → `invariants-foundation` bounds combine settings, grain tank, header ids; inventory lot checks |
 
-## Entity-specific checks
+## Findings touched
 
-- A header whose `crop_scope` excludes corn/corn_early/sorghum/sunflower is refused at configure and again at activation; a wrong-attachment override is priced, not free.
-- A combine mount header cannot be fitted to a non-combine power unit (`checkMachineConfigure` hard rule).
-- Out-of-window combine settings cannot be smuggled in at activation: `combineSettingsInBounds` is checked in `registry-work-order-activation.ts` (see Stage 4).
+- **CC7-07 (Low)** — prompt attributes crop-scope gate to `checkMachineConfigure`.
+- **CC7-03 (Medium)** — 350 bu tank is not published by `get_machinery_status`.
 
-## Findings
+## Runtime
 
-- No stage-specific finding. The generic "calibration clock covers only twelve kinds" item from the prior audit does not apply to `combine_class7`, which is one of the twelve.
+Not probed.
 
-Back to the [index](README.md).

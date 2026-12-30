@@ -1,0 +1,67 @@
+seed 1
+
+== 1. orientation / normal-play cascade ==
+opening: day=1 tick=0 phase=morning
+end_phase#1 code=OK -> day=1 tick=1 phase=afternoon obs.phase=afternoon obs.rounds={"used":0,"left":10,"max":10,"phase":"afternoon"}
+end_phase#2 code=OK -> day=1 tick=2 phase=evening obs.phase=evening obs.rounds={"used":0,"left":10,"max":10,"phase":"evening"}
+end_phase#3 code=OK -> day=2 tick=4 phase=morning obs.phase=morning obs.rounds={"used":0,"left":10,"max":10,"phase":"morning"}
+
+forced canonical night clock: day=1 tick=3 phase=night (invariants OK)
+night get_observation: code= OK phase= night rounds= {"used":0,"left":0,"max":0,"phase":"night"}
+availableTools at night = 223 | advertised non-read-only = 40 | sample: plant_field, inspect_pivot, harvest_field, scout_field, soil_test, apply_manure, file_force_majeure, get_advice
+end_phase advertised: true | end_day: true | advance_one_day: false
+observation mentions interactive/night-gate keywords: false
+observation rounds at night: {"used":0,"left":0,"max":0,"phase":"night"}
+
+== 2. read survival at night ==
+get_observation: code=OK status=ok stateChanged=false
+get_owner_status: code=OK status=ok stateChanged=false
+get_field_status: code=OK status=ok stateChanged=false
+get_financial_report: code=OK status=ok stateChanged=false
+get_market_prices: code=OK status=ok stateChanged=false
+get_crop_guide: code=OK status=ok stateChanged=false
+get_advice: code=PHASE_NOT_ALLOWED status=rejected stateChanged=false
+list_sensors: code=PHASE_NOT_ALLOWED status=rejected stateChanged=false
+
+== 3. dry-run survival at night ==
+plant_field dry_run=true: code=PHASE_NOT_ALLOWED status=rejected stateChanged=false data={"tool":"plant_field","phase":"night","reason":"night is non-interactive; commit actions before end_phase"}
+apply_manure dry_run=true: code=PHASE_NOT_ALLOWED status=rejected stateChanged=false data={"tool":"apply_manure","phase":"night","reason":"night is non-interactive; commit actions before end_phase"}
+buy_machine dry_run=true: code=PHASE_NOT_ALLOWED status=rejected stateChanged=false data={"tool":"buy_machine","phase":"night","declaredPhase":"M/A/E","enablingTool":"advance_one_day"}
+get_field_status dry_run=true: code=VALIDATION_ERROR status=rejected stateChanged=false data={"tool":"get_field_status","issues":[{"path":"/dry_run","message":"dry_run is not supported for this tool"}]}
+
+== 4. mutation block at night ==
+plant_field: code=PHASE_NOT_ALLOWED status=rejected stateChanged=false data.phase=night data.reason=night is non-interactive; commit actions before end_phase
+harvest_field: code=PHASE_NOT_ALLOWED status=rejected stateChanged=false data.phase=night data.reason=night is non-interactive; commit actions before end_phase
+apply_manure: code=PHASE_NOT_ALLOWED status=rejected stateChanged=false data.phase=night data.reason=night is non-interactive; commit actions before end_phase
+update_memory: code=PHASE_NOT_ALLOWED status=rejected stateChanged=false data.phase=night data.reason=night is non-interactive; commit actions before end_phase
+submit_forecast: code=PHASE_NOT_ALLOWED status=rejected stateChanged=false data.phase=night data.reason=night is non-interactive; commit actions before end_phase
+buy_sensor: code=PHASE_NOT_ALLOWED status=rejected stateChanged=false data.phase=night data.reason=night is non-interactive; commit actions before end_phase
+deposit_futures_margin: code=PHASE_NOT_ALLOWED status=rejected stateChanged=false data.phase=night data.reason=night is non-interactive; commit actions before end_phase
+open_option: code=PHASE_NOT_ALLOWED status=rejected stateChanged=false data.phase=night data.reason=night is non-interactive; commit actions before end_phase
+file_force_majeure: code=PHASE_NOT_ALLOWED status=rejected stateChanged=false data.phase=night data.reason=night is non-interactive; commit actions before end_phase
+
+== 4b. enabling-hint probe at night ==
+buy_machine: code=PHASE_NOT_ALLOWED data={"tool":"buy_machine","phase":"night","declaredPhase":"M/A/E","enablingTool":"advance_one_day"}
+advance_one_day: code=PHASE_NOT_ALLOWED data={"tool":"advance_one_day","phase":"night","declaredPhase":"M/A/E","enablingTool":"advance_one_day"}
+
+== 5. alias probe at night ==
+"get_rain_exposure": code=OK status=ok stateChanged=false
+"get_field_weather": code=OK status=ok stateChanged=false
+"get_planting_thermal_advice": code=OK status=ok stateChanged=false
+"pause_spray": code=PHASE_NOT_ALLOWED status=rejected stateChanged=false
+"request_consultation": code=PHASE_NOT_ALLOWED status=rejected stateChanged=false
+"PLANT_FIELD": code=NOT_FOUND status=rejected stateChanged=false
+" plant_field": code=NOT_FOUND status=rejected stateChanged=false
+"plant_field ": code=NOT_FOUND status=rejected stateChanged=false
+
+== 6. batch probe at night ==
+batch [get_observation, plant_field]: OK/ok | PHASE_NOT_ALLOWED/rejected stateChanged= false
+batch [end_phase, plant_field]: PHASE_ADVANCEMENT_NOT_FINAL/rejected | PHASE_ADVANCEMENT_NOT_FINAL/rejected phaseAfter= night stateChanged= false
+batch [plant_field, end_phase]: PHASE_NOT_ALLOWED/rejected | OK/ok phaseAfter= morning stateChanged= true
+
+== 7. phase advance out of night ==
+end_day at night: code=NOT_IN_REFLECTION status=rejected phaseAfter=night
+advance_one_day at night: code=PHASE_NOT_ALLOWED status=rejected phaseAfter=night
+end_phase at night: code=OK status=ok -> day=2 tick=4 phase=morning stateChanged=true
+
+final state hash 00940a66f6e5e90049e33249c6f5db9cc42d5da1f49a0e5630199b33871c4706

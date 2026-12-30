@@ -1,58 +1,69 @@
-# Stage 4 — Effective
+# Stage 4 — Spatial and setback interaction (Effective gate)
 
-**Gate:** the intended production, quality, risk, compliance or economic
-variable changes; dependent reads and settlement consume persisted truth rather
-than caller labels; every sale outlet enforces the same gates.
+## Scope
 
-## Evidence matrix
+Manure and spray setbacks to water must use this neighbour's `distance_km`, `bearing`,
+`sensitive_crop` or `water_body` flags where the documented seam requires them.
 
-| Check | Evidence | Class |
+## What is effective (source-verified)
+
+| Seam | Symbol | Uses neighbour-creek facts? |
 |---|---|---|
-| Standing debits are real and bounded | `community.ts#complaintStandingDelta` (191–198) = `−max(1, round(12 × band × magnitude))`, magnitude clamped [0.5,1.5]; default `recordNeighbourComplaint` debit −12 (826); `adjustNeighbourStanding` clamps 0..100 (550–573) | source-verified |
-| Both stores move together | `community.ts#mirrorNeighbourReputation` (771–786) and `tools/registry/community.ts#mirrorNeighbourStanding` (155–174) write `reputation.ts#recordCommunityReputation` → key `neighbour:neighbour-creek` | source-verified |
-| `DEFAULT_REPUTATION_SCORE = 50`, band + multipliers exist | `reputation.ts#DEFAULT_REPUTATION_SCORE` (65), `#reputationBand` (93–100), `#reputationPriceMultiplier` (103–106), `#reputationTermsMultiplier` (109–111), `#adjustReputation` (196–249); clamps 0..100 (77–79, 529–535) | source-verified |
-| Which multiplier actually prices neighbours | `tools/registry/community.ts#neighbourPriceCents` (176–186) uses `communityStandingMultiplier`/`communityTermsMultiplier` (community.ts 144–155), not the `reputation.ts` multipliers; the `reputation.ts` multipliers price buyers/processor/regulator/vet/credit (`buyer-standing.ts`, `markets.ts`, `market-sale-paths.ts`, `consultation.ts`, `credit.ts`) | source-verified |
-| No sale outlet for a water body | `TRADE_COUNTERPARTY_KINDS` excludes `water_body` (community.ts 99–102); `trade_with_neighbour` refuses `INVALID_COUNTERPARTY` (registry 895–906); `DONATION_COUNTERPARTY_KINDS` excludes it (94–97) | source-verified |
-| Dependent reads use persisted truth | `get_reputation('neighbour:neighbour-creek')` returns `neighbour.standing` and recomputes `communityStandingBand`/`communityTermsMultiplier` from it (registry 445–462); `drift chain termsMultiplier` from persisted post-complaint standing (community.ts 1132–1143); NAV from persisted standing (scoring.ts 629–653) | source-verified |
-| Spatial flags drive drift risk | `community.ts#driftComplaintRisk` (981–1029) uses `neighbour.distanceKm`, `bearing` via `NEIGHBOUR_BEARING_DEG` (855–857), `waterBody`/`kind` sensitivity = 1 for water bodies (1001–1007), `bufferM` mitigation (1016–1019); `sprayDriftDecision` delegates tolerance to `application-constraints.ts#sprayDriftDecision` at 0.25 (1033–1052) | source-verified |
-| Water setback is advisory only | `waterSetbackGate` (community.ts 916–952) has exactly one caller — `get_drift_risk` (registry 1961). Spray uses `application-constraints.ts#bufferMet` (332–344) on `distanceToSensitiveM`; manure uses `manure-application.ts#manureSetbackCheck` (646–703) with caller field distance and its own `MANURE_SETBACK_M.waterM`. Neither calls `waterSetbackGate` | source-verified |
-| Caller-declared field distance shadows catalog distance | `waterSetbackGate` computes `field?.distanceToWaterM ?? neighbour.distanceKm * 1000` (939–941); `set_field_setbacks` accepts caller `distanceToWaterM` (`tools/registry/water.ts` 667–670), bounded 0..1000 (`water-rights.ts#boundedFieldSetback` 1496–1501) | source-verified |
+| Drift geometry target | `sprayDriftGeometryForField` (`crop-interventions.ts:303-341`) | yes — `nearestSensitiveNeighbour` gives 0.4 km + `bearing: 'south'`, `targetDistanceM = distanceKm * 1000`, `bearingDeg` from `NEIGHBOUR_BEARING_DEG` |
+| Drift exposure filter | `neighbourIsDriftExposed` (`community.ts:895-913`) | yes — `kind === 'water_body' || waterBody` within 1.5 km |
+| Drift complaint roll | `applySprayDriftComplaints` (`crop-interventions.ts:412-532`) | yes — per-neighbour `distanceKm`, `bearing`, risk; persists `NOTICE-SPRAY-DRIFT-…` and complaint record |
+| Continuous drift risk | `driftComplaintRisk` (`community.ts:1007-1041`) | yes — `water_body`/`waterBody` sensitivity 1.0, proximity `1/(1+d²)`, bearing alignment |
+| Pre-spray hold decision | `sprayDriftDecision` (`community.ts:1043-1060`, tolerance 0.25) | yes — refuses `spray_field` with `enablingTool: 'get_drift_risk'` (`registry/field-work.ts:370-395`) |
+| Spray label buffer | `work-order-label-checks.ts:409` + `work-order-planning.ts:520-528` | uses `nearestSensitiveNeighbour(...).distanceKm * 1000` as `distanceToSensitiveM`, then `bufferMet` (`application-constraints.ts:350-366`) |
+| Water setback read-out | `waterSetbackGate` (`community.ts:919-953`) | looks up `neighbour-creek` (or first water body) and compares `field.distanceToWaterM ?? neighbour.distanceKm * 1000` against `WATER_SETBACK_MIN_DISTANCE_M = 30` |
 
-## Complete trace
+## What is NOT effective
 
-- **Public tool/action + exact schema:** `file_complaint`,
-  `get_reputation('neighbour:neighbour-creek')`, `get_drift_risk`,
-  `trade_with_neighbour` (refusal path), `set_field_setbacks`.
-- **Registration/availability predicate:** as stages 1–3.
-- **Handler / engine mutation:** `file_complaint` → standing debit → reputation
-  mirror; spray settlement → `recordDriftComplaint` chain; Night →
-  `applyCommunityComplaintEvents`.
-- **Scheduler/Night caller:** spray settlement and
-  `finance-system.ts#…` Night chain (see stage 3).
-- **Persisted state/invariants:** standing in `neighbours[]`, score in
-  `reputation.counterparties['neighbour:neighbour-creek']`; validated by
-  `assertCommunity`/`assertReputation`.
-- **Observation/alert:** recomputed band/terms in `get_reputation`;
-  `waterSetback` advisory in `get_drift_risk`.
-- **Ledger/NAV settlement:** `scoring.ts#environmentalQualityBreakdown`
-  standing loop (629–653): `(pricedStanding − 50) × 400` cents per neighbour,
-  including the creek; donated points neutralized (637–649). Complaint
-  mitigation cash posts to `repairs` when answering a complaint *against* the
-  farm (`respond_to_complaint`, registry 1849–1862).
-- **Exact source symbols:** `community.ts#complaintStandingDelta`,
-  `#adjustNeighbourStanding`, `#driftComplaintRisk`, `#waterSetbackGate`;
-  `reputation.ts#reputationPriceMultiplier`, `#reputationTermsMultiplier`,
-  `#recordCommunityReputation`; `scoring.ts#STANDING_CENTS_PER_POINT` (414).
-- **Evidence class:** all source-verified; no runtime/economic probe.
+### NC-H1 — the 30 m water setback is advisory-only
 
-## Assessment
+`waterSetbackGate` has exactly two references: its definition (`community.ts:919`) and the
+`get_drift_risk` read-out (`registry/community.ts:2007`). No spray path
+(`registry/field-work.ts`, `work-order-label-checks.ts`, `crop-operations.ts`) and no manure path
+(`registry/manure.ts`, `manure-application.ts`) calls it or checks `WATER_SETBACK_MIN_DISTANCE_M`.
+Consequences:
 
-**Partial.** The persisted standing of the creek does change a real economic
-variable (NAV conduct), and dependent reads recompute from state. Two advertised
-effects are not delivered for this stakeholder: (1) there is no price/terms
-settlement channel because a `water_body` cannot be traded or donated to, so
-the advertised neighbour price/terms effect is unfulfilled for the creek by
-design; (2) the
-creek-specific 30 m water setback is reported but never enforced, and its
-distance readout can be shadowed by a caller-set field distance (NCR-A2,
-NCR-A3). Required fix targets are exact in `findings-and-fixes.md`.
+- `spray_field` on a field whose persisted `distanceToWaterM` is below 30 m is not refused or
+  recorded by the water-body gate. The label buffer gate only compares `bufferMet`
+  (`application-constraints.ts`) against the 0.4 km nearest-sensitive distance, which always passes
+  (400 m ≫ label buffer).
+- `apply_manure` uses `manureSetbackCheck` (`manure-application.ts:731-782`) against
+  `field.distanceToWaterM` with `MANURE_SETBACK_M.waterM`, and records a `manure_runoff`
+  **regulator violation** (`registry/manure.ts:584-590`) — it never calls `waterSetbackGate`,
+  never targets `neighbour-creek`, and never moves the water body's standing. Repeat runoff
+  escalation (`registry/manure.ts:632-644`, `registry/field-work-irrigation-gates.ts:110-124`)
+  records `recordViolation({kind:'community_complaint'})` — a compliance record, not a neighbour
+  complaint against `neighbour-creek`.
+- `fieldWaterSetbackCheck` (`water-rights.ts:1456-1490`) for irrigation uses a 10 m threshold on
+  `field.distanceToWaterM` and likewise escalates only to compliance records.
+
+### NC-M1 — a field-level distance shadows the water-body catalog distance
+
+`waterSetbackGate` (`community.ts:943-944`) prefers `field.distanceToWaterM` over
+`neighbour.distanceKm * 1000`. That field value is produced by the public `set_field_setbacks` tool
+(`registry/water.ts:603-700`) from `fieldSetbackDistancesFromFeatures`
+(`water-rights.ts:1503-1515`), which returns **8 m** (parcel has `flood_risk`) or **60 m** — a
+parcel-feature constant, not the 0.4 km of `neighbour-creek`. So after an agent calls
+`set_field_setbacks` (which the `apply_manure` warning `setback_unknown:state_distances_required`
+nudges it to do), the gate's `distanceM` is 60 (or 8), not 400:
+
+- A normal field reports `waterSetback.distanceM = 60`, not 400.
+- A `flood_risk` parcel reports `8` and therefore `violation: true` with
+  `WATER_SETBACK_VIOLATION` although the nearest water body is 0.4 km away — a false positive from a
+  fabricated distance.
+- `set_field_setbacks` silently ignores caller-supplied `distanceToWaterM` numbers (returns them in
+  `ignoredOverrides`), so the only way to align the field with the water body is to omit it.
+
+Default opening: `buildStartingState()` writes `openingSetbacks = {}` when
+`options.setbackDistances` is absent (`scenario.ts:691-698`), so the field initially has no
+`distanceToWaterM` and the gate correctly falls back to 400 m.
+
+## Gate result
+
+**Effective — partial (fail).** Drift geometry, complaint risk and label buffer consume the water
+body's `distance_km`, `bearing` and `water_body` flag correctly; the dedicated 30 m water-setback
+gate is advisory-only (`NC-H1`) and is shadowed by a parcel-catalog distance once set (`NC-M1`).

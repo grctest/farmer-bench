@@ -1,37 +1,48 @@
-# Stage 7 - Daily management chores: best and worst
-
-**Verdict: partial.** The daily chores exist, are charged and are recorded, and skipping them has real consequences. Pen cleaning, the one chore a feedlot would use against mud, does not touch pen condition.
+# Stage 07 — Daily management chores (best and worst)
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-|---|---|---|---|
-| Exposed | `manage_livestock` feed/water/clean actions (`src/farmbench/tools/livestock/livestock.ts:92-100`); `husbandry_task` care tasks from `CARE_TASKS` (`src/farmbench/engine/care.ts:18-35`); `manage_herd_work` sessions (`src/farmbench/engine/herd-work.ts`). | source-verified | pass |
-| Reachable | `ROUTINE_PROCEDURES` allows feedlot for dehorn, castrate, tag_id, hoof_trim, dental and pen_cleaning (`src/farmbench/engine/routine-husbandry.ts:46-109`); `pen_cleaning` is also a `CARE_TASKS` entry with a 1,200c cost and 1 owner hour (`care.ts:77-83`). | source-verified | pass |
-| Executed | `applyRoutineProcedure` charges the veterinary account, rolls a seeded complication on the `husbandry.routine` stream, appends a bounded procedure record, adjusts health and records the care task for pen cleaning (`routine-husbandry.ts:220-367`). Chores are capped per phase: the first `HERD_CHORE_PHASE_CAP` are included and extras are priced at `herdChoreOvertimeCostCents` (`src/farmbench/engine/herd-work.ts`, per `lat.md/machinery-labor.md:217`). `careTaskClaimedThisTick` refuses a second pen-cleaning claim in the same tick (`routine-husbandry.ts:234-239`; `care.ts`). | source-verified | pass |
-| Effective | Feeding sets the herd reserve that `herdSufficiency` consumes; an empty reserve drops feed sufficiency toward 0, which raises `dailyMortality` and cuts output (`src/farmbench/engine/livestock-tick-helpers.ts:335-368, 387-494`). Water has the same shape with `waterAvailabilityForHerd`. Care neglect raises `careStatus.healthPenaltyPerDay` (`src/farmbench/engine/care.ts#careStatus`). **Pen cleaning does not change `predation.beddingConditionPct`** - only `manage_predation action:hygiene` restores bedding to 95 (`src/farmbench/engine/predation.ts:782-811`); the Night pass decays it 1.5/night (`predation.ts:893-908`). | source-verified | **partial** |
-| Observable and recoverable | `get_herd_status` publishes care-due ages, neglect flag and reasons (`src/farmbench/engine/care.ts#careStatus`); reserve alerts and `reserveQualityReport` warn on low feed/water; a blocked chore returns a specific code and leaves state unchanged. | source-verified | pass |
-| Settled and durable | Care records are bounded (`MAX_CARE_TASK_RECORDS = 20`, `care.ts:165`); procedure records are bounded per herd (`routine-husbandry.ts:252-265`); costs post through the ledger. | source-verified | pass |
-| Repeatable and economical | Chore capacity binds: one pen-cleaning per tick and the per-phase chore allowance. A hired stockperson needs the `stockperson` specialty for invasive procedures (`routine-husbandry.ts:127-159`). | source-verified | pass |
+| Gate | Check | Evidence class | Source symbol | Result |
+|---|---|---|---|---|
+| Exposed | `CARE_TASK_SPECS` includes feed, water, bedding, clean, pen_cleaning, vaccinate, deworm, foot_trim, inspect, vet, dispose with hours/cost/health delta | source-verified | `engine/care.ts#CARE_TASK_SPECS` | Pass |
+| Exposed | `ROUTINE_PROCEDURES` admits `feedlot` for dehorn/castrate/tag_id/hoof_trim/dental and pen_cleaning (housed-species list) | source-verified | `engine/routine-husbandry.ts#ROUTINE_PROCEDURES` | Pass |
+| Executed | `perform_husbandry_task` / `husbandry_task` runs a chore and records a care ledger stamp | source-verified | `tools/registry/animal-care.ts` husbandry_task handler; `recordCareTask` | Pass |
+| Executed | `pen_cleaning` is a paid procedure that stamps care, once per tick via `careTaskClaimedThisTick` | source-verified | `routine-husbandry.ts#applyRoutineProcedure` (lines ~235, 364-366) | Pass |
+| Executed | `careStatus` surfaces due/neglected feed, water, bedding, vet and inspection work | source-verified | `care.ts#careStatus`; `get_herd_status` observation | Pass |
+| Executed | Skipped/blocked chore costs health via `careStatus(...).healthPenaltyPerDay` in `finalizeHerdTick` | source-verified | `livestock-tick.ts:574-580, 592` | Pass |
+| Executed | `herdDiscipline` penalises an unmanaged ration/microclimate; a skipped feed leaves no reserve and blocks production/gain | source-verified | `livestock-husbandry.ts#herdDiscipline`; `live tick` reserve draw | Pass |
+| Executed | A chore cannot be double-claimed in a tick or phase | source-verified | `care.ts#careTaskClaimedThisTick`; `bean`/`onceKey` guards | Pass |
+| Executed | Chore capacity bound: first N chores per phase free, extra priced as overtime via `herdChoreOvertimeCostCents` | source-verified | `herd-work.ts#HERD_CHORE_PHASE_CAP`; `herdChoreOvertimeCostCents` | Pass |
+| Executed | `scheduler`/Night callers run the chore/work-order path | source-verified | `engine/scheduler/index.ts#createSchedulerSystem` (in canonical order); `labor-system.ts` | Pass |
+| Executed | `predationRisk` feeds `advancePredationNight` (labor system) and pen hygiene decay | source-verified | `predation.ts#predationRisk`; `labor-system.ts:571`; `predation.ts#advancePredationNight` | Pass |
+| Effective | Veterinary response settles via ledger (see stage 5) | source-verified | `call-vet.ts` | Pass |
+| Observable | Overdue pen cleaning raises a `pen_cleaning` alert naming the enabling action | source-verified | `species-husbandry.ts` (lines ~694-698) | Pass |
+| Effective | Pen condition / bedding (mud) modifies gain without a predation seam | source-verified | `penConditionGainFactor` | **Fail — FL-05** |
 
 ## Trace
 
-- **Public tool/action:** `manage_livestock` (feed/water/clean/pen_cleaning), `husbandry_task`, `manage_herd_work` (`schedule`, `run_weigh_session`, `run_drench`).
-- **Registration/availability:** livestock group order 81; `husbandry_task` and herder work in the animal/livestock groups.
-- **Handler:** `registry-livestock.ts#manageLivestock`, `src/farmbench/engine/routine-husbandry.ts#applyRoutineProcedure`, `src/farmbench/engine/herd-work.ts#scheduleHerdWorkDay`.
-- **Engine mutation:** feed/water reserves, `herd.procedures`, `herd.care.recentTasks`, health.
-- **Scheduler/Night caller:** `advanceHerdForTick` and `advanceHerdDetail` run every phase; herd-work sessions run on their due day with crew hours.
-- **Persisted state/invariants:** `herd.care`, `herd.procedures`, reserves; `assertLivestock`.
-- **Observation/alert:** care-due and neglect reasons; `herdRationProjection`.
-- **Ledger/NAV settlement:** veterinary/wage expenses; reserve value is inventory NAV.
+- Daily chores: `manage_livestock` / `husbandry_task` (animal-care registry) →
+  `performHusbandryTask` → `recordCareTask` writes `herd.care.last*Day` and a
+  bounded `recentTasks` list. The task's health effect is applied once.
+- Scheduler path: `runScheduler` in the `scheduler` tick slot; routine care uses
+  the direct phase chore allowance (`HERD_CHORE_PHASE_CAP`, overtime cost after).
+- Night: `finalizeHerdTick` subtracts `beddingStalenessPenaltyPerDay` and
+  `careStatus(herd, clock).healthPenaltyPerDay` (when tick reserves are absent)
+  from `adjustedHealthPct`; `careOverdueNotice` publishes the reason.
+- Predation/pen risk: `manage_predation action=register` opts a herd into the
+  seam; `advancePredationNight` (called from `labor-system.ts` Night pass)
+  decays `beddingConditionPct` by 1.5/night and rolls `predationRisk`.
+- Barn hygiene: `manage_predation action=hygiene_round` restores bedding and
+  re-rolls pests.
 
-## Best versus worst practice
+## Gap
 
-- **Best:** feed and water every day, keep the pen clean, inspect, and call the vet when prevalence rises.
-- **Worst:** skip feed - reserves empty, sufficiency falls, mortality rises; leave a frozen trough - frozen fraction alert and lower water sufficiency; skip pen work - the care ledger flags neglect.
-- **Caveat (FB-F7):** for the mud/wet/frozen gain penalty specifically, the chore that would fix it is `manage_predation action:hygiene`, not `pen_cleaning`, and only for a herd registered with the predation seam (FB-F6).
+**FL-05 (Medium)** — the mud/dirty-pen gain penalty is dormant for a feedlot
+that never registers the optional predation seam; without registration
+`penConditionBand` always reads `clean`.
 
-## Findings
+## Verdict
 
-- FB-F7 (pen cleaning does not restore pen condition).
-- FB-F6 (pen condition opt-in).
+**Fully functional** for care tasks, procedure gating, double-claim guards,
+scheduler/Night wiring and overdue observability; the pen-condition gain leg
+remains opt-in (FL-05).

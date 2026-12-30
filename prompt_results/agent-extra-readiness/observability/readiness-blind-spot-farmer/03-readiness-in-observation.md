@@ -1,70 +1,60 @@
-# Stage 3 - Readiness in observation
+# 03 — Readiness in `Observation`
 
-**Question:** does the `Observation` carry the due chore, the due day and any
-blocked capability?
+**Verdict: partially works — the row is live but collapses the schedule and does not name the chore task.**
 
-**Verdict: PARTIAL.** It carries reason tokens, one aggregate due day and one
-generic tool. It carries no blocked capability and no per-reason attribution
-(H1, H2, H3, L6).
+## Contract
 
-## Design-doc expectations
+- `lat.md/tools.md#Observations` — `buildObservation` projects "a compact `readiness` view [that] reports each employed hand's role, skill, fatigue and certifications alongside per-herd care-due reasons".
+- Prompt lens: the row should name the exact due chore, the day it is due, and the tool/capability needed (including alternatives when a capability is blocked).
 
-- `lat.md/tools.md` (Observations): a compact `readiness` view reports each
-  employed hand's role, skill, fatigue and certifications "alongside per-herd
-  care-due reasons".
-- `lat.md/community-welfare.md#Animal care`: care tasks are recorded, aged and
-  checked against welfare expectations.
+## What `Observation` actually carries
 
-## Evidence
+`src/farmbench/engine/observe.ts`:
 
-`src/farmbench/engine/observe.ts#HerdCareObservation` (observe.ts:1927-1949)
-declares:
+- `Observation.readiness` (L4748):
+  `{ crew: readonly CrewReadinessObservation[]; herdCare: readonly HerdCareObservation[]; delegationPolicies?: ... }`.
+- `HerdCareObservation` (L2820):
+  `herdId`, `due`, `neglected`, `healthPenaltyPerDay`, `withdrawalTicks`, `disease`,
+  `housingHeadroom`, `beddingAgeDays`, `dueDay`, `dueYearIndex`, `lastDone`,
+  `overdueDays`, `daysUntilDue`, `enablingTool`, `blockedCapabilities`, `alternatives`.
+- `herdCareWithDueDay` (L5264) computes the single due day using
+  `CARE_DUE_INTERVAL_DAYS` (L5256): `{feed:1, water:1, bedding:7, vet:7, inspection:14}`.
+  Reasons not in that table (`pen_cleaning_due`, `feed_reserve_empty`, `water_reserve_empty`) hit
+  `due = Math.min(due, now)` (L5292-5295), i.e. due today, no lead time.
+- Row inclusion filter (`observe-views.ts:7250`): a herd gets a row only when
+  `careStatus(...).reasons.length > 0 || healthPct < 70 || feedReserveWater <= 0 || disease || treatments`.
+- The row's only enabling tool is the constant `husbandry_task` (built at `observe-views.ts:7043`,
+  attached at L7326).
 
-```
-herdId, due: readonly string[], neglected, withdrawalTicks,
-disease?, housingHeadroom, beddingAgeDays?, dueDay?, dueYearIndex?,
-enablingTool?, blockedCapabilities?, alternatives?
-```
+## Runtime probe (`probes/probe-02-care-status-and-observation.seed1.out`)
 
-`src/farmbench/engine/observe-views.ts#herdCare` (4762-4821) populates:
-`herdId`, `due` (= `careStatus.reasons`), `beddingAgeDays`, `neglected`,
-`withdrawalTicks`, `disease`, `housingHeadroom`, `diagnostics`,
-`enablingTool` = `validateRegisteredToolReference('husbandry_task')`
-(4569, 4815).
+For a herd with five due reasons on day 20:
 
-`src/farmbench/engine/observe.ts#herdCareWithDueDay` (3794-3845) adds a single
-`dueYearIndex`/`dueDay` from the minimum over all reasons.
-`CARE_DUE_INTERVAL_DAYS` (3786-3792) knows only `feed`, `water`, `bedding`,
-`vet`, `inspection`; every other reason is stamped `now` (3812-3815).
+| Expected per-reason due day | Actual in the row |
+|---|---|
+| feed → day 18 | not present |
+| water → day 19 | not present |
+| bedding → day 17 | not present |
+| pen_cleaning overdue | not present |
+| inspection → day 15 | `dueDay: 15`, `lastDone: {reason: "inspection"}` |
 
-The view is assembled at observe.ts:4625-4635 and returned by
-`buildObservation`; `get_observation` returns it (observe.ts:315-380) and the
-provider prompt embeds the whole observation as JSON
-(`src/farmbench/providers/prompt.ts:626-628`).
+So the row exposes a **single minimum** and a single `lastDone`, and the `lastDone.reason` uses the
+same non-task vocabulary (`inspection`, not `inspect`). `overdueDays`/`daysUntilDue` describe only
+that one reason. For the reserve reasons the only due day is "today" (probe-02 day-1 row:
+`dueDay: 1`, `overdueDays: 0`, `daysUntilDue: 0`).
 
-## What works
+## Per-reason detail is absent
 
-- The row is derived from live state each round; there is no cached hidden counter.
-- Herds needing attention are filtered in (care reasons, health < 70, empty
-  reserves, disease, treatments) at observe-views.ts:4762-4769.
-- `dueDay` arithmetic is one-based and handles year rollover
-  (`tests/unit/engine/enh-slice-12.test.ts` pins day 1, never day 0).
+The source proves there is no per-reason structure to carry: `HerdCareObservation.due` is
+`readonly string[]` and there is no `reasons: [{reason, dueDay, task}]` variant. `CARE_DUE_INTERVAL_DAYS`
+exists only inside the private `herdCareWithDueDay` helper, so the agent has no way to reconstruct
+what was collapsed.
 
-## What is broken or missing
+## Findings
 
-- The reason tokens are not the exact chore: four are not accepted task ids (H1).
-- One `dueDay` for all reasons; reasons with no interval contribute today's
-  date to the minimum and are otherwise unattributable (H2).
-- `enablingTool` is always `husbandry_task` regardless of reason; no action or
-  argument hint (H4, M1).
-- `blockedCapabilities`/`alternatives` are declared and never emitted (H3).
-- `neglected` is a boolean without the `healthPenaltyPerDay` magnitude (L6).
-- The row is the last section of the observation and is not preserved under
-  truncation (M7).
-
-## Fix
-
-Publish per-reason rows `{reason, task, dueYearIndex, dueDay, enablingTool,
-alternatives}` from `herdCareWithDueDay`, and fill alternatives from the same
-gates `husbandry_task` uses. See [findings-and-fixes.md](findings-and-fixes.md)
-H1-H3, M7, L6.
+- **F1 (High)** — `due` values are reason codes, not `husbandry_task` task ids.
+- **F2 (High)** — per-reason due days are collapsed to one `dueDay`; `dueYearIndex`/`lastDone`
+  describe one reason only.
+- **F3 (High)** — `blockedCapabilities` / `alternatives` are declared on the row and never written.
+- **F9 (Low)** — a row can exist with `due: []` (health < 70 / disease / treatment path) without
+  stating why the row is present.

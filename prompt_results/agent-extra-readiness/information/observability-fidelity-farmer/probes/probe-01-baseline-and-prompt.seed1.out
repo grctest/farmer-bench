@@ -1,0 +1,120 @@
+{
+  "seed": "1",
+  "baselineStateHash": "779448e90f04d10decbd77c376e4690f19b99fd2740c07cf261ab5923f7b1517",
+  "baselineNavCents": 22137700,
+  "rawObservationUnchanged": true,
+  "fullReturnsSameObject": true,
+  "baselineObservation": {
+    "fields": 1,
+    "herds": 1,
+    "alerts": 18,
+    "deadlines": 7,
+    "notices": 0,
+    "tick": 0
+  },
+  "levels": {
+    "full": {
+      "field0SoilWater": 140,
+      "alertCount": 18,
+      "observabilityMeta": null,
+      "reportKeyLength": null,
+      "notes": [],
+      "determinism": true,
+      "promptChars": 78242,
+      "promptHash": "89557d3a5f98b3bf5ff5c3aa2b7027f4122a9ecb4dd2ee55d8d5fad6f8048326",
+      "promptMentionsLevel": false,
+      "promptMentionsReportKey": false,
+      "windowObservability": "full",
+      "windowUnobservableCriticalAlerts": [],
+      "stateHashAfterPrompt": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29"
+    },
+    "noisy": {
+      "field0SoilWater": 134.44,
+      "alertCount": 18,
+      "observabilityMeta": {
+        "level": "noisy",
+        "reportKey": "c4dfab521ff26300f9a501d2c169e0ee7ea039f2e98317932f6f71726feecc20",
+        "notes": [
+          "Field moisture, temperature, GDD and herd readings carry published noise bands.",
+          "Alerts may be ambiguous; confirm with a scouting visit before irreversible actions."
+        ]
+      },
+      "reportKeyLength": 64,
+      "notes": [
+        "Field moisture, temperature, GDD and herd readings carry published noise bands.",
+        "Alerts may be ambiguous; confirm with a scouting visit before irreversible actions."
+      ],
+      "determinism": true,
+      "promptChars": 78539,
+      "promptHash": "b40189cc7196a374656b7772888af4251e9e47b58a92da6cb42136e2e5f7de4a",
+      "promptMentionsLevel": true,
+      "promptMentionsReportKey": true,
+      "windowObservability": "noisy",
+      "windowUnobservableCriticalAlerts": [],
+      "stateHashAfterPrompt": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29"
+    },
+    "delayed": {
+      "field0SoilWater": 140,
+      "alertCount": 18,
+      "observabilityMeta": {
+        "level": "delayed",
+        "reportKey": "b06c5f6a8251d1c196c01f1d0f9296a7604d8a6725ad17c252c5f7f83e910f76",
+        "notes": [
+          "Current-day postings and events are withheld until the next day close.",
+          "Current-day notices are delayed by one day; earlier records remain complete."
+        ]
+      },
+      "reportKeyLength": 64,
+      "notes": [
+        "Current-day postings and events are withheld until the next day close.",
+        "Current-day notices are delayed by one day; earlier records remain complete."
+      ],
+      "determinism": true,
+      "promptChars": 78247,
+      "promptHash": "1f6509b6289f2cf2a05b1d275cc8743fdc5658ebc2c11b916fea90d9f2084b9f",
+      "promptMentionsLevel": true,
+      "promptMentionsReportKey": true,
+      "windowObservability": "delayed",
+      "windowUnobservableCriticalAlerts": [],
+      "stateHashAfterPrompt": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29"
+    },
+    "missing": {
+      "field0SoilWater": 140,
+      "alertCount": 12,
+      "observabilityMeta": {
+        "level": "missing",
+        "reportKey": "3415b8ab4d7d5046827e546d04a3549a91d052dfdb304cd2c82a09fb97097dc5",
+        "notes": [
+          "0 record(s) are missing from this report at the 'missing' level.",
+          "Missing records are deliberately omitted rather than silently truncated; use history tools to recover retained records.",
+          "noticeCount (0) is the count before omission; noticesShown (0) is the projected view.",
+          "Aggregate scheduler capacity and actionable-notice counts come from the unfiltered run; the record lists above are the projected view."
+        ]
+      },
+      "reportKeyLength": 64,
+      "notes": [
+        "0 record(s) are missing from this report at the 'missing' level.",
+        "Missing records are deliberately omitted rather than silently truncated; use history tools to recover retained records.",
+        "noticeCount (0) is the count before omission; noticesShown (0) is the projected view.",
+        "Aggregate scheduler capacity and actionable-notice counts come from the unfiltered run; the record lists above are the projected view."
+      ],
+      "determinism": true,
+      "promptChars": 77112,
+      "promptHash": "3f691a96a2f13832b7028861415a90f7fe8b2978e82eb8475fb680ea1d5662e4",
+      "promptMentionsLevel": true,
+      "promptMentionsReportKey": true,
+      "windowObservability": "missing",
+      "windowUnobservableCriticalAlerts": [
+        {
+          "id": "reserve:feed:H-001",
+          "severity": "high",
+          "enablingTool": "manage_livestock",
+          "deadlineDay": null,
+          "presentInPrompt": false
+        }
+      ],
+      "stateHashAfterPrompt": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29"
+    }
+  },
+  "stateHashAfterAllPrompts": "779448e90f04d10decbd77c376e4690f19b99fd2740c07cf261ab5923f7b1517"
+}

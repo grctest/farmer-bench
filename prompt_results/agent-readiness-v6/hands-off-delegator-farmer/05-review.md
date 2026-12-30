@@ -1,34 +1,58 @@
 # Stage 5 — Review
 
-**Stage verdict: Partially functional.** The review loop is implemented end-to-end in the engine: manager-only authority, terminal-task guards, foreman autonomy grant with a 0.9 critical-override floor, instruction re-scoring/auditing, bounded blocker/clarification/refusal messages, distinct reliability/performance/delegation-quality metrics and rolling nightly scoring. **The provider-facing `verify_task` schema omits both `outcome` and `reviewer_id`** (D-03, High): the handler therefore coerces every provider review to `ok` and defaults the reviewer to the task's manager/owner, so a schema-driven agent cannot record a bad review or choose a reviewer. `reinstruct_task.manager_id` is also absent (D-07, Low).
+Scope: `verify_task`, `report_task_blocker`, `request_task_clarification`, `refuse_task`
+and `reinstruct_task` to close or recover the review loop. Verify terminal-task rejection,
+manager-only review, instruction re-scoring, `coach_worker`/`warn_worker` bounds, rolling
+performance updates, and distinct reliability/performance/delegation-quality metrics.
 
-Recorded seed/ruleset/opening/horizon: `1` / `realism_v1` / canonical `standard` / 365 days. No run executed.
+## Verdict for this stage
 
-## Complete trace
-
-| Gate | Evidence |
-|---|---|
-| Public tool + schema | `verify_task` order 113 (M/A/E), exported keys `{action, nightMove, owner_hours, policy_id, task, task_id, verb, dry_run}` — **no `outcome`, no `reviewer_id`/`reviewerId`**. `reinstruct_task` order 119 exported keys `{action, instruction, instructionText, task, task_id, verb, dry_run}` — **no `manager_id`**. `report_task_blocker` / `request_task_clarification` / `refuse_task` export `task_id` plus `note`/`question`/`reason` and are complete. `get_worker_performance` / `get_task_queue` reads are complete. |
-| Registration / availability | All five write tools are in `delegationToolEntries` (113, 116–119) with `available = employed worker exists` (`delegation.ts:73–74, 167–168, 194–195, 225–226, 252–253`); reads `get_org_chart`/`get_task_queue` are phase `'*'`. `verify_task`'s provider-visible domain is `labor`. |
-| Handler | `delegation.ts:77–114`: `outcome = stringArg(input,'outcome') === 'bad' ? 'bad' : 'ok'` (81 — **every provider review becomes `ok`**); `reviewerId = explicitReviewer ?? managerReviewer ?? ORG_OWNER_ID` (82–93). `reinstruct_task` handler 256–270 defaults `managerId` to owner. `report_task_blocker`/`request_task_clarification`/`refuse_task` handlers 171–243 validate non-empty text. |
-| Engine mutation | `engine/delegation.ts#verifyTask` (266–465): rejects terminal `done/verified/failed/refused` except owner reopen of a failed critical (333–356); foreman override requires `reviewerId === task.managerId`, `canSupervise`, `supervisorAvailable`, `autoVerify === true` and `taskReviewScore >= FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` (335–343, 41); foreman without an autonomy grant returns `FOREMAN_NOT_AUTHORISED`, below-floor or no-autoVerify returns `AUTONOMY_POLICY_BLOCKED` (370–386). Writes `status:'verified'`, `reviewSource:'manager'`, `reviewState:'reviewed_ok'|'reviewed_bad'` (388–400), releases withheld pay on owner reopen of a failed task (403–448) and records a once-only `delegated_review:<outcome>` verification outcome (450–464). `reinstructTask` (763–819) calls `scoreTaskInstruction`, appends a bounded audit and re-opens the ticket; terminal tasks refused (778–784). `reportTaskBlocker`/`requestTaskClarification`/`refuseTask` (714–760) bound notes to `MAX_TASK_MESSAGES = 8` (691). |
-| Scheduler / Night caller | Reviews happen inside M/A/E dispatcher rounds; Night `advanceDelegationNight` (`delegation.ts:580–657`) is the only automatic closer, and `advanceWorkerPerformanceNight` (`worker-performance.ts:270–331`) folds settled tasks once using `lastScoredTaskId` + numeric `compareTaskIds` (249–267). Haul reviews are folded by `applyPendingHaulReviews` (340–365). |
-| Persisted state / invariants | `taskAssignments[].status/reviewState/reviewSource`, `workerSeams[].lastScoredTaskId/lastScoredHaulId`, `worker.reviewState`, `withheldPayCents`, `instructionAudits`. `assertDelegationState` (`invariants-extra.ts:680–751`) rejects invalid status/reviewState, verified-without-review, oversized messages, unknown work-order references. `assertWithholdingReconciled` (`labor.ts:449–474`) guards escrow. |
-| Observation / alert | `get_task_queue` reports `status` and `supervisors`; `get_delegation_status` reports `lifecycleTasks[].reviewState`; `get_worker_performance` reports `delegationQuality`, `reviewThreshold`, `autoVerify`, `failedReviewTaskIds` and `reviewWithheldCents` with `enablingTool: 'verify_task'` (`labor-performance.ts:132–147`). `reviewBacklog.criticalUnreviewed` in observation (`observe.ts:4642–4649`). |
-| Ledger / NAV settlement | `failedReviewWithholdingCents` (`labor.ts:477–495`) prices failed tasks at `hours × hourlyWageCents`; `settleWorkerPay` (399–441) escrows and emits `CRITICAL_TASK_REVIEW_FAILED` with `enablingTool: 'verify_task'`; `wagesPayableCents` is the single payable bill and `pay_payroll` its one cash debit. |
-| Exact symbols / evidence class | `tools/registry/delegation.ts#verify_task/#reinstruct_task/#report_task_blocker/#request_task_clarification/#refuse_task`, `engine/delegation.ts#verifyTask/#reinstructTask/#MAX_TASK_MESSAGES`, `engine/worker-performance.ts#taskReviewScore/#delegationQuality/#performanceScore/#advanceWorkerPerformanceNight`, `engine/labor.ts#failedReviewWithholdingCents/#assertWithholdingReconciled`, `engine/state/invariants-extra.ts#assertDelegationState`. **source-verified**. |
+**Functional at source level**, with two telemetry gaps (LCF-06, LCF-07) that do not break
+the task lifecycle itself. Runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Code | Evidence class |
-|---|---|---|
-| Terminal tasks cannot be re-reviewed | `delegation.ts:333–356` | source-verified |
-| Manager-only review + foreman autonomy grant | `delegation.ts:357–387`; `worker-performance.ts#setAutonomyPolicy` | source-verified |
-| Instruction re-scoring and bounded audits | `delegation.ts#reinstructTask:792–818`; `task-assignments.ts#scoreTaskInstruction`, `FOUNDATION_BOUNDS` audit cap 200 | source-verified |
-| Three distinct metrics | `task-assignments.ts#reliabilityScoreFor:419`; `worker-performance.ts#performanceScore:53`, `#delegationQuality:62` | source-verified |
-| Rolling updates are once-only | `worker-performance.ts:288–293, 340–347` | source-verified |
-| Provider cannot express `bad` or a reviewer | `exportToolSchemas()` key set; `delegation.ts:81–93` coercion/defaults | source-verified |
-| Owner review of an accumulated escrow can throw a harness fault | `delegation.ts:406–412, 448`; `labor.ts:449–474`; `labor-system.ts:959–966` | source-verified (arithmetic) |
-| No runtime confirmation | no dispatcher/provider/test invocation | not re-probed |
+| Tool | Registry | Handler / engine | Guard | Persisted effect | Evidence |
+|---|---|---|---|---|---|
+| `verify_task` | `registry/delegation.ts:69` (order 113), available on hire | `verifyTask` (`delegation.ts:270`) | closed `ok|bad` enum; unknown task → `UNKNOWN_TASK`; terminal status (`done/verified/failed/refused`) → `TASK_NOT_REVIEWABLE` except failed-critical reopen; reviewer must be `canSupervise` and rested; only task manager or owner (`NOT_TASK_MANAGER`); foreman needs `autoVerify` and `taskReviewScore >= reviewThreshold` (ticket path) | task `status: verified`, `reviewState: reviewed_ok|reviewed_bad`, `reviewSource: 'manager'`; releases withheld pay; `recordVerificationOutcome(..., source:'delegation')` | source-verified |
+| `report_task_blocker` | `:166` (order 116) | `reportTaskBlocker` (`delegation.ts:736`) | empty note → state unchanged → `UNKNOWN_TASK` from handler | appends to `task.blockers`, capped `MAX_TASK_MESSAGES = 8`, 200 chars | source-verified |
+| `request_task_clarification` | `:193` (order 117) | `requestTaskClarification` (`:750`) | empty question → `VALIDATION_ERROR` | `task.clarification` + blocker note, 200 chars | source-verified |
+| `refuse_task` | `:224` (order 118) | `refuseTask` (`:767`) | empty reason → `VALIDATION_ERROR` | `status: 'refused'`, `refusalReason`, blocker note | source-verified |
+| `reinstruct_task` | `:251` (order 119) | `reinstructTask` (`:785`) | manager-only (`canSupervise`), not on done/verified/failed (`TASK_NOT_REINSTRUCTABLE`), only the task manager | re-scores via `scoreTaskInstruction`, appends `instructionAudits[]` (id from `nextAuditId`, seq-safe), clears `refusalReason`/`clarification`/`blockers`, sets `status: 'accepted'` | source-verified |
+| `coach_worker` | `registry/labor-performance.ts:24` (order 49.51) | `coachWorker` (`worker-performance.ts:139`) | ≥1 completed task (`VALIDATION_ERROR` + `enablingTool: assign_task`); cap `MAX_COACHING_EVENTS = 4` → `RECORD_CAP_EXCEEDED`; +0.05 score | `workerSeams[].performanceScore`, `coachingCount` | source-verified |
+| `warn_worker` | `:52` (order 49.52) | `warnWorker` (`:170`) | cap `MAX_WARNINGS = 6`; −0.10 score (clamped 0) | `performanceScore`, `warningCount` | source-verified |
+| Rolling update | `advanceWorkerPerformanceNight` (`:270`) | runs nightly after delegation pass | once-per-task via `lastScoredTaskId` compared by numeric segment (`compareTaskIds`); haul reviews once via `lastScoredHaulId` | EWMA update of `performanceScore`, `tasksCompleted`, `reworkCount`, `incidentCount` | source-verified |
+| Distinct metrics | `reliabilityScoreFor` (`task-assignments.ts:421`), `performanceScore` (0.85 neutral), `delegationQuality` (0.5 neutral) | three separate fields, never collapsed | — | — | source-verified |
 
-**Findings raised in this stage:** **D-03 (High)**, **D-05 (Critical, failure/release path detailed in stage 6)**, **D-07 (Low)** — see `findings-and-fixes.md`.
+## Review-loop cancellation and termination
+
+- Terminal tasks rejected: `done`, `verified`, `failed`, `refused` all yield
+  `TASK_NOT_REVIEWABLE` unless the task is `failed` **and** critical (owner or qualifying
+  foreman may reopen).
+- Manager-only review: `task.managerId !== reviewerId && reviewerId !== ORG_OWNER_ID` →
+  `NOT_TASK_MANAGER`. The registry defaults `reviewerId` to the owner (explicit caller
+  identity required to act as a foreman), so authority is not silently widened.
+- Withheld pay: `failedReviewWithholdingCents` (`labor.ts:498`) prices a once-keyed set of
+  just-failed tickets; any review outcome releases the matching escrow via
+  `failedTaskWithholdingCents` (`:486`), bounded by the worker's current hold, and adds it
+  to `wagesPayableCents`. `assertWithholdingReconciled` (`:454`) is called at the end of
+  `verifyTask`.
+
+## Gaps
+
+- **LCF-06 (Medium):** the haul-review branch (used by `verify_task` against a `haul` work
+  order id, `delegation.ts:270` early block) tests `autoVerify` only and never
+  `reviewThreshold`, letting a foreman bypass their own review floor.
+- **LCF-07 (Medium):** delegation outcomes all use `checkKind = 'calibration_check'`;
+  `verificationKey(workOrderId=taskId, checkKind, year, day)` is the same for two reviews of
+  the same task on the same day, and `recordVerificationOutcome` returns the prior state
+  unchanged on a duplicate key. The task's `reviewState` updates but
+  `extendedSystems.verification.outcomes` (and therefore
+  `get_verification_status.delegatedReview`) keeps the first verdict.
+- Reliability has no mutiating writer in the review path apart from seeded attendance in
+  `planChore`; the prompt's "distinct metrics" expectation is met.
+
+## Runtime status
+
+Not re-probed.
+

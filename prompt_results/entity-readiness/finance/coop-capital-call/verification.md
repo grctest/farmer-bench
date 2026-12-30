@@ -1,41 +1,87 @@
-# Verification and limits — co-op capital call and default
+# Verification
 
-## Audit basis
-
-- Prompt: `prompts/plan-prompt/finance-13-coop-capital-call-and-default.md`, executed as a source-verified audit of the **current** codebase.
-- Snapshot: working tree at git `4c62961e3`. The following audited files carry uncommitted edits and were read as-is: `src/farmbench/engine/coop-system.ts`, `src/farmbench/engine/finance/obligations-night.ts`, `src/farmbench/engine/observe.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/state/invariants.ts`, `src/farmbench/tools/registry/finance.ts`, `lat.md/finance.md`. Prior report (`04d291f4c`) was used only as a historical lead for the "Resolved since prior audit" section.
-- Persona record: seed `1` (fixed mode), ruleset `realism_v1` with difficulty `standard` and perturbation `baseline`, standard opening with `join_coop` (one 100,000-cent share) before day 30, horizon 365 days × 4 phases.
-
-## Checked (all **source-verified**)
-
-- Design docs: `README.md`, `CHANGELOG.md`, and the non-test `lat.md/*.md` set, focusing on `community-welfare.md#Cooperatives`, `finance.md#Credit and debt` / `#Night settlement`, `marketing-channels.md#Forward contracts and collections`, `finance-night.md`, plus `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `simulation.md`, `cli-and-operations.md`. No `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` or `deferred/` content was used to establish status.
-- Engine authority: `coop.ts` (`COOP_CAPITAL_CALL_PCT`, `COOP_CAPITAL_CALL_ISSUE_DAY`, `COOP_CAPITAL_CALL_NOTICE_DAYS`, `COOP_CALL_DEFERRAL_CAP`, `COOP_CALL_DEFAULT_EQUITY_PCT`, `COOP_CALL_DEFAULT_STANDING_PENALTY`, `COOP_CALL_DEFERRALS_KEY_PREFIX`, `capitalCallCents`, `coopCallDeferrals`); `coop-system.ts` (`coopCapitalCallTerms`, `scheduleEngineCoopCapitalCall`, `scheduleEngineCoopFailure`, `coopCallDebtKey`, `applyCoopCallDefault`, `consolidateLegacyCoopCallDebt`, `outstandingCoopCallDebtCents`, `settleDefaultedCoopCallPayables`, `settleOverdueCoopCalls`, `coopDefaultExposure`, `settleDueCoopCapitalCalls`, `writeDownCoopFailure`).
-- Night wiring: `finance-system.ts#createFinanceSystem` (night-only gate, fixed pass order) and `finance/lending-night.ts#settlementSweepsNight` lines 113–119 (schedule → due settle → overdue default → failure schedule → write-down); `finance/obligations-night.ts#upcomingObligationItems` includes `coop_capital_call` in the payable wall and adds defaulted-call payables.
-- Public surface: `tools/registry/finance.ts` (`join_coop`, `get_coop_equity`, `coop_capital_call`, `schedule_coop_capital_call`, `record_coop_failure`, `leave_coop`, `pay_coop_call`, `get_upcoming_obligations`), `registry/schema-extras.ts#schemaWithExtraArgs`, `tools/input-schema-fallbacks.json`, `tools/tool-codes.ts` (`CALL_ALREADY_SCHEDULED`, `NO_OUTSTANDING_CALL`, `DEFERRAL_CAP_REACHED`, `COOP_CALL_PAID`), `tools/registry/community.ts` (co-op tool entries).
-- Observation/scoring/invariants: `observe.ts#buildObservation` coop block (lines 4527–4582), `observe-alerts.ts#NOTICE_TOOL_BY_CODE` (lines 4453–4455), `observe-views.ts` notice surfacing (lines 5184–5205), `state/invariants.ts` coop block (lines 278–366), `scoring.ts#outstandingObligationsCents` (line 1559) and coop NAV pricer (lines 304–305).
-
-## Not run
-
-- No `bun test`, `npm test`, check chain, CI gate, model provider or live LLM call.
-- No fixed-seed dispatcher probe: not authorized by the operator. **Runtime behavior was not re-probed.** All stage verdicts rest on static file/symbol evidence; no claim asserts that a dispatcher path was observed to succeed. Committed artifacts and dated reports are not treated as proof of today's behavior.
-- No source, test, catalog, config or `lat.md` file was modified. Only the eight report files in `prompt_results/entity-readiness/finance/coop-capital-call/` were written.
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+No `bun test`, no full check chain, no live model provider, and no fixed-seed dispatcher probe were run (the prompt makes probes optional only with explicit operator authorization, which was not given).
 
 ## Evidence classes
 
-| Class | Used for |
+| Class | Count | Notes |
+|---|---|---|
+| `source-verified` | all checks below | Read from current `src/` and `lat.md/`. |
+| `runtime-probed` | 0 | No dispatcher probe executed. |
+| `committed-artifact` | 0 | Not used to establish current status. |
+| `historical` | prior COOP-01..05 ids | Cross-checked against current source in `README.md`. |
+
+## Source symbol anchors
+
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/engine/coop.ts#COOP_CAPITAL_CALL_PCT` | yes | yes | yes | 5 |
+| `src/farmbench/engine/coop.ts#COOP_CALL_DEFERRAL_CAP` | yes | yes | yes | 12 |
+| `src/farmbench/engine/coop.ts#COOP_CALL_DEFERRAL_CAP` consumers | — | `coopCallDeferrals` | yes | 8 |
+| `src/farmbench/engine/coop-system.ts#scheduleEngineCoopCapitalCall` | yes | yes | yes | 3 |
+| `src/farmbench/engine/coop-system.ts#settleDueCoopCapitalCalls` | yes | yes | yes | 3 |
+| `src/farmbench/engine/coop-system.ts#applyCoopCallDefault` | yes | yes | yes | 2 (definition + one caller) |
+| `src/farmbench/engine/coop-system.ts#coopCallDebtKey` | yes | yes | yes | 8 |
+| `src/farmbench/engine/coop-system.ts#settleOverdueCoopCalls` | yes | yes | yes | 3 |
+| `src/farmbench/engine/coop-system.ts#coopCapitalCallTerms` | yes | yes | yes | 4 |
+| `src/farmbench/engine/programs.ts#fsaElectionDayFor` | yes | yes | yes | 6 |
+| `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` | yes | yes | yes | 2 |
+
+Note: `fsaElectionDayFor` and `REPUTATION_TRUSTED_MIN_SCORE` exist and are current program/standing authorities, but neither is on the coop capital-call seam (their consumers are `src/farmbench/engine/fsa.ts`, `src/farmbench/tools/registry/programs.ts`, and `src/farmbench/engine/reputation.ts` score banding respectively). They do not affect this instrument.
+
+## Source files cited
+
+- `src/farmbench/engine/coop.ts` — present (`COOP_*` constants, `capitalCallCents`, `coopEquityValueCents`, `coopCallDeferrals`)
+- `src/farmbench/engine/coop-system.ts` — present (`coopCapitalCallTerms`, `scheduleEngineCoopCapitalCall`, `scheduleEngineCoopFailure`, `applyCoopCallDefault`, `settleOverdueCoopCalls`, `settleDueCoopCapitalCalls`, `writeDownCoopFailure`, `coopCallDebtKey`, `coopDefaultExposure`)
+- `src/farmbench/engine/finance/lending-night.ts` — present (`settlementSweepsNight` order at lines 162-166)
+- `src/farmbench/engine/finance-system.ts` — present (`night`-phase gate on the finance tick system)
+- `src/farmbench/engine/observe.ts` — present (coop observation block at lines 6314-6372)
+- `src/farmbench/engine/observe-alerts.ts` — present (notice → enabling tool map at lines 5617-5619)
+- `src/farmbench/engine/finance/obligations-night.ts` — present (payable wall includes `coop_capital_call`)
+- `src/farmbench/engine/state/invariants.ts` — present (`assertCoopState` ledger/equity parity at lines 322-333)
+- `src/farmbench/tools/registry/finance.ts` — present (tools `join_coop`:2241, `coop_capital_call`:2354, `schedule_coop_capital_call`:2518, `record_coop_failure`:2628, `leave_coop`:2686, `pay_coop_call`:2757, `get_upcoming_obligations`:1192)
+- `src/farmbench/tools/registry/observe.ts` — present (`get_coop_status`:1641)
+- `src/farmbench/tools/registry/community.ts` — present (`deliver_to_coop`:516)
+- `src/farmbench/runner/scenario-library.ts` — present (`farm-year-1y` scenario at line 78)
+
+## lat.md references
+
+| Reference | Resolved |
 |---|---|
-| source-verified | All eight report files: stage traces, evidence matrices, findings F-01–F-04 and the "Resolved since prior audit" cross-checks |
-| committed-artifact | none relied on |
-| runtime-probed | none |
-| historical | Prior report IDs COOP-A/B/C and COOP-01/02/03/05; cross-checked, not re-reported as open |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/community-welfare.md#Cooperatives` | yes (line 31) |
+| `lat.md/finance.md#Credit and debt` | yes (line 27) |
+| `lat.md/marketing-channels.md#Forward contracts and collections` | yes (line 33) |
+| `lat.md/finance-night.md` | yes |
 
-## Confidence
+## Checks performed
 
-- High on F-01: `observe.ts` line 4547 literally selects `schedule_coop_capital_call` when `dueCall` is true, and `registry/finance.ts` line 2449 returns `CALL_ALREADY_SCHEDULED` for that call.
-- High on F-02: `pay_coop_call` reads only the write-down balance and `settleDefaultedCoopCallPayables` posts no cash leg; the arithmetic (500 vs 4,500 cents on one share) follows directly from `COOP_CALL_DEFAULT_EQUITY_PCT` and `COOP_CAPITAL_CALL_PCT`.
-- High on resolved COOP-A/B/C: current diff and source show the payable posting, shared debt key and write-down-bounded restoration.
-- Medium on F-04: documentation/source mismatch is unambiguous but is a doc fix only.
+1. Confirmed the tool surface and schemas: `coop_capital_call`, `schedule_coop_capital_call`, `pay_coop_call`, `join_coop`, `record_coop_failure`, `leave_coop`, `get_coop_status` all registered in `TOOL_REGISTRY` through `financeToolEntries` / `observeToolEntries` and `schemaWithExtraArgs`.
+2. Confirmed the Night call chain: `finance-system` night gate → `settlementSweepsNight` → `scheduleEngineCoopCapitalCall` → `settleDueCoopCapitalCalls` → `settleOverdueCoopCalls` → `scheduleEngineCoopFailure` → `writeDownCoopFailure` (`lending-night.ts:162-166`).
+3. Traced the deferral sequence day 44 → 51 → 58 → 65 → 72 for a zero-cash member and confirmed the due date is always shifted before `settleOverdueCoopCalls` can test `dueDate <= today` (COOP-01).
+4. Confirmed the payment ledger lines in both tool and Night paths, and the duplicate-payment no-op (`NO_OUTSTANDING_CALL`).
+5. Confirmed the default consequence in isolation: 5% equity write-down capped by the ledger balance, `accounts_payable` remainder leg, `coop_call_default_cents` debt key, `coop_call_default:<year>:<id>` once-only marker, −10 neighbour/co-op standing, `assertCoopState` parity.
+6. Confirmed observation/alert disclosures: notice code → enabling-tool map, `coopDefaultExposure` on `get_upcoming_obligations`, and the wrong `pay_coop_call` hint for outstanding calls (COOP-02).
+7. Traced `schedule_coop_capital_call` → early pay → day-30 engine re-issue (COOP-04).
 
-## Scope guardrails observed
+## Static inspection of tests (not executed)
 
-Co-op deliveries and patronage were consulted only where they create equity that sizes the call (`join_coop`, patronage equity, `coop_equity` invariant). Hired labour and contractor settlement code in `coop-system.ts` was not audited as a management simulation. The advisory `coopFailureLossCents` figure was checked and left as advisory, consistent with the prompt's instruction that an advisory-only leg should be documented rather than promoted to NAV.
+The repository contains tests that expect the old default-on-cap behaviour, e.g. `tests/coop-call.test.ts` ("fourth attempt emits DEFERRAL_CAP_REACHED without defaulting" is consistent with current source) and `tests/unit/entity-readiness/workers-cooperative-representative.test.ts` ("an unpaid call defaults once and is recoverable"), which loops `settleDueCoopCapitalCalls` four times and expects a `COOP_CALL_DEFAULT` notice. Under the source trace in COOP-01 that assertion cannot hold with the current ordering. This is recorded as corroborating static evidence only; the suite was not run, per the prompt.
+
+## Not verified (blockers)
+
+- No runtime probe was authorised, so no claim is made that any dispatcher path succeeds or that a full 365-day simulated season reproduces the trace.
+- The full suite was not run, so the exact pass/fail state of existing tests is not reported.
+- `bun test` / check-chain / provider behaviour is out of scope for this pass.
+
+## Persona and scenario recorded for any future probe
+
+- Seed: `entity-readiness-coop-capital-call`
+- Ruleset: `realism_v1`
+- Opening scenario: `farm-year-1y` (library seed `scenario-farm-year`, standard difficulty, default observability)
+- Horizon: 365 days, 4 phases/day, 1460 ticks
+- Setup: `join_coop` on day 1 with cash `< amountCents` at the call due date to force the deferral path; then compare with cash `>= amountCents`.
+

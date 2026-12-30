@@ -1,66 +1,75 @@
-# Stage 4 - Compounding
+# 04 — Compounding
 
-Lens: do overlapping hazards genuinely amplify rather than sum or get ignored?
-Evidence **source-verified**; no runtime probe.
+> Prompt stage: do overlapping hazards amplify through a compound factor rather than summing or being ignored?
 
-## What works
+## Design intent (from lat.md)
 
-- `events.ts#compoundEventFactor` (lines ~1444-1450) returns
-  `min(2, 1 + (count - 1) * 0.25)` - 1 alone, 1.25 for two, capped at 2 from five
-  hazards. It validates its input.
-- `events.ts#activeHazardCount` (lines ~1397-1426) now de-duplicates campaign
-  steps by a stable key (`<campaign>-<kind>-<startDay>`), accepts optional
-  scheduled steps plus a campaign id, and counts active non-campaign events by
-  full id. This is the remediation claim that verified true.
-- New events get the factor stamped at creation
-  (`events.ts` lines ~917-923), and a compound notice is emitted when > 1
-  (lines ~1076-1087).
-- The agronomy path consumes `compoundLossFactor` and applies it to the
-  thermal-quality deficit (`agronomy.ts` lines ~1620 and ~2020-2032).
-- Incident unmitigated losses are multiplied by the same (inline) factor
-  (`emergency-response.ts#advanceIncidentsNight` lines ~630-641, ~688-690).
-- `eventLossCents` clamps a supplied compound factor to 2 and never exceeds the
-  quoted exposure (`events-breadth.ts` lines ~128-149).
-- The market price-spike read takes the **maximum** severity over active
-  spikes (`market-system.ts` lines ~481-486) - the one reader that already
-  does the right thing.
+- `lat.md/events-markets.md#Event magnitude and breadth` — `eventLossCents` caps overlapping
+  `compoundFactor` at 2 and never exceeds the quoted exposure; `eventMagnitude` interpolates a
+  per-family band and is clamped to the 1.5 ceiling.
+- `lat.md/weather.md#Climate regimes` — campaign schedules produce "multi-hazard campaigns".
 
-## Re-audit status
+## Source verification — `source-verified`
 
-- Previous Medium M2 (first active, not maximum) - **still present and now
-  duplicated in four places**: `events.ts#compoundLossFactor` (lines
-  ~1428-1441), `emergency-response.ts#advanceIncidentsNight` (lines ~630-641),
-  `observe-views.ts#projectExternalities` (lines ~2144-2146) and
-  `crop-zones.ts#activeEventSeverity` (lines ~1693-1708).
-- Previous Medium M3 (stamps frozen at creation) - **still present**; nothing
-  refreshes existing stamps (lines ~917-923).
-- New Medium N5: `events.ts#eventSeverityMagnitude` (lines ~434-453) caps at 1
-  *after* multiplying by the compound factor, and `high` already maps to 1.
-  Campaign steps with severity >= 0.75 are all `high`, so the strongest
-  hazards are never amplified in structure/machine damage or outage severity.
-- New Medium N4: the observation's `compoundFactor`/`activeHazardCount` use a
-  raw event count plus incidents and an inclusive expiry, so they disagree
-  with the engine and tool readouts.
+| Mechanism | Symbol | Behaviour |
+|---|---|---|
+| Factor formula | `src/farmbench/engine/events.ts#compoundEventFactor` | `1 + (activeCount - 1) * 0.25`, capped at 2 (`1` for ≤1) |
+| Hazard counting | `events.ts#activeHazardCount` | counts tick-active events, de-duplicating campaign events against `activeCompoundDisasters` step keys |
+| Assignment | `events.ts#createEventSystem` | at trigger time: `factor = compoundEventFactor(activeHazardCount(state) + triggered.length)` applied to **every** triggered event |
+| Agronomy amplification | `events.ts#compoundLossFactor` → `agronomy.ts` `thermalQuality` | `1 - (1 - q) * factor` on the thermal/frost/flowering channel |
+| Incident amplification | `emergency-response.ts#advanceIncidentsNight` | `lossPerDayCents * (1 - containment*0.75) * factor` |
+| Fire loss amplification | `events-breadth.ts#eventLossCents` | `exposure * min(1, magnitude) * min(2, factor)` |
+| Observation | `observe-views.ts#projectExternalities` | publishes `compoundFactor` from the first active event that has one |
+| Storm severity | `events.ts#eventSeverityMagnitude` | `min(1, severityMagnitude * factor)` — **clamped at 1** |
 
-## Gaps for an agent
+## Runtime probe — `runtime-probed`
 
-- The amplification the agent sees in one readout cannot be reconciled with
-  another: `get_disaster_campaign` derives it from de-duplicated scheduled
-  steps, `get_observation` from the first active stamp plus incident count, and
-  settlement from the first active stamp.
-- The amplification is real but narrow: thermal deficit, incident losses and
-  storm severity. Hail and wind intensity read the label-only first match
-  (`crop-zones.ts#activeEventSeverity`), flood quality is a flat 0.5 whenever a
-  flood is active, and none of these channels see the compound stamp
-  (`agronomy.ts` lines ~1769-1813, ~2011-2016).
-- Because stamps are frozen, an agent that arms a campaign late sees 1.0 on
-  early events even while several hazards overlap them.
+**Overlapping campaign (`hail_replant_squeeze`, armed at a past day 1, fired day 3):**
 
-## Fix
+```
+EVENT power_outage     campaign=hail_replant_squeeze comp=1.25 sev=medium raw=0.5
+EVENT replant_squeeze  campaign=hail_replant_squeeze comp=1.25 sev=medium raw=0.7
+notice: "2 overlapping hazards; compound loss factor 1.25"
+```
 
-One shared read, e.g.
-`compoundFactorFor(state) = compoundEventFactor(activeHazardCount(state))`,
-used by agronomy, incidents, observation and severity readers; compute at read
-time instead of stamping; apply the factor to final losses (or keep magnitude
-uncapped) so `high` hazards can amplify; feed `rawSeverity` into hazard
-intensity.
+So amplification is real: two overlapping steps produced `compoundFactor = 1.25` on both events and a
+`COMPOUND_EVENT_FACTOR` notice.
+
+**Prompt's campaign (`wind_hail_flood_replant`, armed at day 4):**
+
+```
+day 5 pre-advance get_disaster_campaign: activeStages=[hail] activeHazardCount=2 compoundFactor=1.25
+EVENT day 5 hail: compound=1
+all four events: compound=1
+COMPOUND_EVENT_FACTOR notices: none
+```
+
+The advertised factor and the recorded event factor disagree. Root cause: the step durations
+(1/1/2/3 days) converted to `durationDays * 4` ticks **expire exactly when the next step's night tick
+runs** (`wind` day 4: start tick 15, expiry 19; `hail` fires at night tick 19, where `15 <= 19 < 19` is
+false). `activeHazardCount(state)` therefore sees 0 active events when each step triggers, so
+`compoundEventFactor(0 + 1) = 1`. `get_disaster_campaign` uses `activeCompoundDisasters` (calendar-day
+overlap) plus the still-live tick event, so it reports 1.25 on the same day the event records 1.
+
+So for the exact wind→hail→flood→replant-squeeze campaign, **compounding never takes effect** even though
+the surface implies it does.
+
+### Additional compounding gaps — `source-verified`
+
+- **First, not maximum**: `compoundLossFactor` (`events.ts:1428`), `observe-views.ts:3099` and
+  `emergency-response.ts:703` all use `.find(...)` over active events, so the first active event's
+  factor wins instead of the highest (F5).
+- **Storm severity saturates**: `eventSeverityMagnitude` clamps to 1, so a `high` event (severity
+  magnitude 1) gets no amplification from `compoundFactor` at all; structure and machine storm damage
+  therefore ignore compounding on high-severity steps (F10).
+- **Loss caller ignores raw severity**: `eventLossCents` only reaches the `EVENT_MAGNITUDES` band
+  interpolation when `rawSeverity` is passed; neither caller (`events.ts` fire loss,
+  `non-crop-insurance.ts:751`) passes it, so step severity collapses to the band midpoint (F8).
+
+## Verdict — Partial
+
+The compound-factor arithmetic, the notice, the agronomy channel and the incident-loss lead all exist
+and work for campaigns whose steps overlap in tick space (`hail_replant_squeeze` probed at 1.25).
+But the prompt's own `wind_hail_flood_replant` campaign is not actually compounded, the readers take the
+first factor rather than the maximum, high-severity storm damage never amplifies, and loss magnitude
+never sees the step's raw severity.

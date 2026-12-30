@@ -1,31 +1,84 @@
-# Stage 3 — Crop reach: does the spike change flowering loss and final grade?
+# 3. Crop reach — does the higher maximum temperature change flowering heat loss and final grade?
 
-**Question (prompt §3.3):** does the higher maximum temperature change flowering heat loss and final grade on the affected field?
+## Scope and intent
 
-**Answer: WORKS.** The regime-aware `tMaxC` (including the spike) is passed into the shared crop kill gates; a hot flowering night increments persistent `floweringHotDays`, `floweringHeatYieldFactor` discounts the thermal quality channel, and that compounds into cumulative quality, harvest grade and growing-crop NAV.
+Per [[crops#Planting timing and weather losses]], a spike day's `tMaxC` must
+feed the flowering heat path: `evaluateCropKillGates` →
+`floweringHeatYieldFactor` → `dailyQuality`/`cumulativeQuality` → test weight
+and harvest grade. The [[crops#Crop development]] path must consume the same
+`weatherForField` truth, not `dailyWeather`.
 
-## What works (source-verified)
+## What works
 
-- The per-tick agronomy pass calls `settleFieldWeatherAndSoil` (`src/farmbench/engine/agronomy-field-weather.ts:133`), which derives `localWeather` through `weatherForField` (`:991–1017`) → `weatherForRunDay` → `weatherForStateRead` — the spike-inclusive resolver. `src/farmbench/engine/agronomy.ts#createAgronomySystem` passes `tMaxC: localWeather.tMaxC` into `evaluateCropKillGates` at `agronomy.ts:1904` (also `:1408, 1545, 2131`).
-- `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates` (`:140–188`) increments `floweringHotDays` by one **on night ticks** when `tMaxC > FLOWERING_HEAT_RULES[crop].thresholdC`, resets to 0 on cool days (`:162–165`), and calls `floweringHeatYieldFactor` (`:166–171`). The verdict's `floweringHotDays` is written back to the stand (`agronomy.ts:1920, 1973`), so damage accumulates across nights rather than being a one-day notice.
-- `src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor` (`:678–696`) is neutral outside the crop's sensitive stage or below threshold; otherwise it returns `max(0, 1 - (midpoint(minLossPctPerDay, maxLossPctPerDay)/100) * hotDays)`. Published rules (`FLOWERING_HEAT_RULES`): corn threshold 32 °C, 5–10%/day, 1 hot day, stage `VT_R1`, kill 38 °C (`:586–594`); soybean 32 °C, 3%/day, **4** hot days, `R1_R2` (`:595–603`); canola 30 °C, 3–5%/day, 1 day (`:648–656`); pumpkin 32 °C, 3%/day, 2 days (`:637–645`). The kill threshold is a separate band (`crop-kill-gates.ts#floweringHeatKillThresholdC`, `#floweringHeatKillMinimumHotDays`, `:79–95`), so a spike can grade yield down without killing the stand.
-- The verdict's `floweringHeatFactor` multiplies the `thermalQuality` channel (`agronomy.ts:2020–2032`), which is one factor in the daily-quality geometric product (`lat.md/crops.md#Crop development`); `lat.md/crops.md#Yield and harvest` states harvest settlement reads `yieldPotentialPerAcre × cumulativeQuality`. `src/farmbench/engine/scoring.ts#computeNav` prices growing crops through `growingCropValueCents` (`scoring.ts:1490`) — so the loss reaches value.
-- `src/farmbench/engine/weather.ts#cropCoefficient` (`:1737`) scales ET by crop/stage and is consumed at `agronomy.ts:1937–1953`, keeping the water-quality channel on the same crop/stage basis.
+- **The spike reaches the crop tick.** `createAgronomySystem`
+  (`src/farmbench/engine/agronomy.ts`) resolves the regional day with
+  `weatherForRunDay({ seed, climate, yearIndex, day, events, tick })` and passes
+  `localWeather.tMaxC` into `evaluateCropKillGates`
+  (`src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates`). The
+  `floweringHeatYieldFactor`
+  (`src/farmbench/engine/timing-curves.ts#floweringHeatYieldFactor`) result folds
+  into `thermalQuality` and hence the geometric `dailyQuality` product.
+- **Seed 1 creates real flowering-heat loss.** On `F-001` with a corn stand at
+  `flowering`, the eight seed-1 spike days (local `tMaxC` after field
+  microclimate) produce:
+  - day 143: local 38.4 °C (no-spike 30.5) → the direct gate returns
+    `killCause: 'heat'`; the real agronomy tick fails the stand
+    (`deathCause: 'heat'`, `cumulativeQuality: 0.02`, grade `US No. 2`).
+  - days 96, 136, 150, 151, 159, 160, 162: local 32.2–37.7 °C, above corn's
+    32 °C flowering threshold, below the 38 °C kill threshold — each tick
+    increments `floweringHotDays` to 1 and grades the stand with
+    `floweringHeatFactor = 0.925` (`dailyQuality` 0.55–0.66).
+- **Final grade is downstream of quality.** `grainTestWeightBand`
+  (`src/farmbench/engine/crop-quality.ts`) and `harvestGradeForCrop` drive the
+  settled grade from `cumulativeQuality`. At quality 0.02 the corn lot reads
+  test weight 54.1 → `US No. 2`; the non-lethal cases stay `US No. 1`.
+- **The flowering alert is published once `floweringHotDays ≥ 1`**
+  (`src/farmbench/engine/observe-alerts.ts`, `crop:flowering_heat:<field>`)
+  with the current factor and an enabling tool.
 
-## What is broken / missing
+## What is broken or missing
 
-1. **Reach is conditional and unobservable in advance (H1 applied here).** A +5…+9 °C uplift only crosses a 30–32 °C threshold if the baseline day is already warm enough; soybean needs four consecutive hot nights. Because `get_weather_forecast` reads pre-spike truth (stage 1), the agent cannot tell whether an upcoming spike will actually arm the flowering gate on a given field. The mechanic works; the *decision* (e.g. irrigate or shade) is not informed by the tool the band points to.
-2. **Spike does not feed the ET/water channel (L4).** `applyClimateRegime`/`applyClimateRegimeState` leave `et0Mm` unchanged after adding the uplift, while the dome path adds `meanDeltaC/5` (`weather.ts:2109–2115`). A spike therefore lowers yield only through flowering heat, not through extra ET demand on the same day — an under-modeled seam on irrigated summer fields.
-3. **Regional-only uplift (L2).** `weatherForField` applies a persisted field microclimate (frost/hail/drydown/centroid) to a **regional** spike; `applyClimateRegime*` has no field-specific heat-exposure factor, so two fields kilometres apart receive the same spike. Physically defensible for a dome, but not documented as an assumption in the observation.
-4. **`domeLossPerDay` is a separate band.** `crop-kill-gates.ts:174–187` applies an optional extra loss only when a heat-dome event record is active. This is the named extreme (out of lens scope) and is gated by the crop's own `minimumHotDays`, not `HEAT_DOME_REQUIRED_HOT_DAYS` — correct separation, noted so the two mechanisms are not confused.
+1. **No real crop mitigation for flowering heat.** The flowering-heat alert's
+   remedy is "open the flowering window and irrigate with `irrigate_field`"
+   (`src/farmbench/engine/observe-alerts.ts`), but `evaluateCropKillGates` has
+   no irrigation input and the flowering heat factor is unaffected by irrigation.
+   Irrigation only prices the ET/water channel. An agent following the published
+   remedy spends water without changing the heat factor.
+2. **The alert is ex post only.** `crop:flowering_heat` fires after a night tick
+   has already bumped `floweringHotDays`; there is no pre-hot-day crop heat
+   alert, and `get_observation`/`get_weather_forecast` forecasts do not carry
+   the spike (see [01-orientation.md](01-orientation.md)).
+3. **The direct gate result and the settled result can disagree on edge days.**
+   The gate compares the raw regional `tMaxC` while the tick is fed
+   `localWeather.tMaxC` (field microclimate can move `tMax` by ±1–2 °C). On
+   seed 1 day 150 the regional max is 38.5 (above the 38 °C kill) but the local
+   max is 37.7 so the stand is only graded, not killed. That is the right
+   physical outcome, but the discrepancy is only discoverable by reading both
+   paths; nothing surfaces the local ceiling next to the regional one.
+4. **Grade only moves at the extremes.** For corn the derived test weight is
+   `54 + 6·quality` and the top-grade floor is 56, so grades only step when
+   quality falls below ~0.33 or the stand dies. A graded 0.925 flowering factor
+   will almost never move the final grade on its own, so "final grade" as a
+   signal is weaker than "yield" for this lens.
+5. **The flowering hot-day counter is shared with the heat-dome path**
+   (`crop-kill-gates.ts` uses the same `floweringHotDays` for the seeded spike
+   and `domeLossPerDay`). Not a bug, but the seeded spike and the dome cannot be
+   distinguished in the counter readout.
 
-## Fix (exact symbols)
+## How to fix
 
-- **H1:** see stage 1 — make `forecastWeather` (`weather.ts:604–656`) consume `weatherForStateRead`, so the flowering-heat threshold can be anticipated from `get_weather_forecast`.
-- **L4:** add the spike's mean-temperature delta to `et0Mm` in `applyClimateRegime` (`:1435–1443`) and `applyClimateRegimeState` (`:1974–1982`), mirroring `weather.ts:2109–2115`, before `etWaterQualityFactor` is evaluated at `agronomy.ts:1946–1954`.
-- **L2:** document the regional-spike assumption on `observe-views.ts#spikeProbabilityBand.basis`, or add a bounded field `heatExposureFactor` in `weatherForField` (`:991–1017`) that scales the spike before `evaluateCropKillGates` receives `tMaxC`.
-- No change to `FLOWERING_HEAT_RULES` or `FLOWERING_HEAT_MINIMUM_HOT_DAYS_DEFAULT` is warranted — both are reachable as published and are not part of this audit's requested scope.
+- Either make the alert remedy honest (e.g. "flowering heat has no field
+  mitigation; consider harvest timing / a later-maturing variety next season")
+  or add a real mitigation lever (e.g. a `manage_field` cooling/irrigation
+  relief factor that reduces the flowering heat factor and prices the water).
+- Surface the local field `tMaxC` and the flowering threshold in
+  `get_field_status` (or the flowering alert) so the agent sees the gap and can
+  plan before the hot night.
+- Add a `floweringHeatFactor`/`predictedFloweringDay` pre-alert when the
+  forecast band's upper bound reaches the crop threshold.
+- If the grade channel is meant to respond to a 0.925 factor, widen the
+  test-weight/grade mapping or publish the yield loss as the primary outcome.
 
-## Docs / source cited
+## Evidence class
 
-`lat.md/crops.md#Crop development`, `#Yield and harvest`, `#Planting timing and weather losses`; `lat.md/scoring.md#NAV and outcomes`; `src/farmbench/engine/agronomy.ts:1855–2045`; `src/farmbench/engine/agronomy-field-weather.ts:133`; `src/farmbench/engine/crop-kill-gates.ts:27–95, 140–188`; `src/farmbench/engine/timing-curves.ts:586–696`; `src/farmbench/engine/weather.ts:1737, 991–1017, 2109–2115`; `src/farmbench/engine/scoring.ts:1490`.
+`runtime-probed` (`probes/probe-crop-reach.seed1.ts`) + `source-verified`.

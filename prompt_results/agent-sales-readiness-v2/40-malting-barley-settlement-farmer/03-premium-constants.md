@@ -1,56 +1,30 @@
-# Stage 3 — Premium constants: are the malting constants consumed by a payment?
+# Premium constants
 
-## What the docs say
+## Scope
 
-- `lat.md/enterprise-economics.md:39-41`: `MALTING_PREMIUM_CENTS_PER_BU` (150) and
-  `MAX_IP_PREMIUM_CENTS_PER_BU` (500) are published premiums; sale paths resolve a lot's
-  settled value and apply an extended grade table so IP, malting, honey and grade premiums
-  reach cash rather than only NAV or response data.
-- `lat.md/marketing-channels.md:15-19`: settlement clamps caller discounts and prices from
-  engine state; a premium quote alone never pays a nonconforming lot.
-- `lat.md/compliance-trade.md:73-77`: malting programmes pay for documentation and
-  discipline; `maltingBarleySettlementCents` pays contract price only on spec.
+Are `MALTING_PREMIUM_CENTS_PER_BU` and `MALTING_FEED_DISCOUNT_CENTS_PER_BU` consumed by a payment?
 
-## What the code actually does
+## What works
 
-Definitions:
+- Both constants live in `src/farmbench/engine/market-sale-paths.ts:907-908` (`150` and `40`).
+- Both are consumed by a live payment in the specialty contract branch: `markets-specialty.ts:1683-1705` computes `feedPrice = price - 40`, `contractPrice = price + 150`, then calls `maltingBarleySettlementCents`.
+- Both are consumed by a live payment in the elevator branch: `logistics.ts:1980-1994` calls `maltingBarleySettlementCents` with `price + 150` and `price - 40`, then hands the resulting per-unit price to `sellSpotLot`.
+- Probe `HELPER_SETTLEMENT`: 1,000 bu at contract 600 / feed 410 → 600,000c in spec, 410,000c out of spec; a caller discount of 9,999 is clamped to 40 c/bu → 370,000c.
+- Probe `SETTLE_IN_SPEC` / `SETTLE_OUT_OF_SPEC`: concrete cash deltas are 600,000c and 356,000c for 1,000 bu, matching the 150 premium and the 40 feed discount layered on the grade-adjusted market quote.
+- The premium is published by `get_quality_schedule` (`maltingPremiumCentsPerBu: 150`, `quotes.ts:433`) and `get_specialty_terms` (`premiumCentsPerBu: 150`).
 
-- `src/farmbench/engine/market-sale-paths.ts#MALTING_PREMIUM_CENTS_PER_BU = 150`
-  (line 721)
-- `src/farmbench/engine/market-sale-paths.ts#MALTING_FEED_DISCOUNT_CENTS_PER_BU = 40`
-  (line 722)
-- `MAX_IP_PREMIUM_CENTS_PER_BU = 500` (line 723)
+## What is broken or missing
 
-Live consumers (grep-verified, not just exported):
+- **The constants are not scoped to a signed contract.** The elevator branch reads only `cropId === 'barley' && grade in {malting, feed}` (`logistics.ts:1956-1959`); no contract, no documents, no identity record and no delivery window are required. Probe `ELEVATOR_MALT` paid 600,000c with `maltingApplied: true` on a state with no signed malting contract.
+- **The feed discount is invisible before sale.** No read tool publishes `MALTING_FEED_DISCOUNT_CENTS_PER_BU`; `get_quality_schedule` publishes only the premium. The agent cannot price the out-of-spec fallback before committing.
+- **The malting premium is payable through the generic IP branch.** `markets-specialty.ts:1512-1517` adds `specialtyProgrammePremiumCentsPerBu(programmeId)` (150 for `malting_barley`) whenever a persisted `malting_barley` identity passes the identity gates, without the protein/moisture/germination claim. Probe `NO_CONTRACT_OUT_OF_SPEC` paid 546,000c (feed quote 396 + 150) for an out-of-spec, feed-grade lot.
 
-| Constant | Consumer | Posted effect |
-|---|---|---|
-| `MALTING_PREMIUM_CENTS_PER_BU` | `src/farmbench/tools/registry/markets-specialty.ts:1529` (`contractPrice = price + 150`) | payable cash in `settle_specialty_contract` |
-| `MALTING_PREMIUM_CENTS_PER_BU` | `src/farmbench/tools/registry/logistics.ts:1852` (`contractPriceCents: price + 150`) | payable cash in `settle_elevator` |
-| `MALTING_PREMIUM_CENTS_PER_BU` | `src/farmbench/tools/registry/quotes.ts:394` | read-only `get_quality_schedule` |
-| `MALTING_FEED_DISCOUNT_CENTS_PER_BU` | `markets-specialty.ts:1527` (`feedPrice = price - 40`) | payable cash |
-| `MALTING_FEED_DISCOUNT_CENTS_PER_BU` | `logistics.ts:1855` (`price - 40`) | payable cash |
+## Evidence
 
-Both settlement handlers post through a real ledger:
+- Source: `src/farmbench/engine/market-sale-paths.ts#MALTING_PREMIUM_CENTS_PER_BU`, `#MALTING_FEED_DISCOUNT_CENTS_PER_BU`; live callers `src/farmbench/tools/registry/markets-specialty.ts:1685-1687`, `src/farmbench/tools/registry/logistics.ts:1982-1985`.
+- Probe (seed 1): `helpers`, `settle`, `elevator`, `noContractOutOfSpec`, `sampleBypass` in [probes/malting-probe.ts](probes/malting-probe.ts).
 
-- specialty: `postSpecialtySettlement` (`markets-specialty.ts:1741-1904`) posts
-  `cash` debit / `crop_sales` credit and updates `settledLotIds`;
-- elevator: `sellSpotLot` (`src/farmbench/engine/markets.ts#sellSpotLot`) posts the sale
-  revenue after the malting-adjusted price is computed (`logistics.ts:1923-1941`).
+## Status
 
-Seed-1 dispatcher probes (see `07-probe.md`):
-
-- malting-grade, spec met: 600 c/bu (450 + 150), cash +60,000 c on 100 bu;
-- feed-grade, spec failed: 356 c/bu (396 grade-adjusted − 40), cash +35,600 c;
-- feed-grade, spec numbers pass: 546 c/bu (396 + 150), cash +54,600 c.
-
-## What works / what is broken / fix
-
-- Works: both constants change realized cash, not just a readout. The premium and the
-  discount are 190 c/bu apart on the same base quote.
-- Broken: the "premium" is a flat 150 c/bu regardless of where in the 9–12.5% band the lot
-  sits; `maltingBarleyQuality.valueFactor` (0.95-1.08) is priced at harvest but not at
-  settlement. The feed discount is also charged to any feed-graded barley at the elevator,
-  including lots that were never in the malting programme (`logistics.ts:1826-1865`).
-- Fix: reuse one settlement helper in both outlets and scale the premium by the bounded
-  quality factor, or explicitly document a flat programme premium.
+- Evidence class: `source-verified` and `runtime-probed`
+- Outcome: **working in the contract path, leaky elsewhere** — the constants reach cash exactly as published, but they also reach cash without the contract/spec that is supposed to govern them.

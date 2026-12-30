@@ -1,0 +1,30 @@
+== default seed-1 run (no flag) ==
+notices=0
+GRID_SHARD_PARITY notices=0
+stateHash=a0803e0b6792b0d29d6d8f1b9e7e6c8cff067b685274f1370a1ba72c56d2cc10
+
+== opt-in shardParityCheckEnabled seed-1 run ==
+GRID_SHARD_PARITY notices=1
+{
+  "id": "NOTICE-GRID-SHARD-PARITY-F-001",
+  "day": 1,
+  "yearIndex": 0,
+  "phase": "morning",
+  "code": "GRID_SHARD_PARITY",
+  "message": "grid shard parity holds at 4 shards (sync 1.4939655844626594, sharded 1.4939655844626594)",
+  "metadata": {
+    "bitIdentical": true,
+    "checksumIdentical": true,
+    "shardCount": 4,
+    "syncWorkers": 0,
+    "shardedWorkers": 4,
+    "syncFallback": true,
+    "shardedFallback": false,
+    "syncValue": 1.4939655844626594,
+    "shardedValue": 1.4939655844626594
+  }
+}
+
+== public tool surface ==
+tool count=520
+worker/shard/parity/thread tools=["hire_worker","promote_worker","set_worker_schedule","fire_worker","coach_worker","warn_worker","get_worker_performance","get_worker_exposure","set_workers_comp","train_worker"]

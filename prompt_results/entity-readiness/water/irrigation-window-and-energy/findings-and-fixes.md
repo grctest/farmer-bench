@@ -1,84 +1,279 @@
-# Findings and fixes — irrigation window, stage weights and energy
+# Findings and fixes
 
-Re-derived from current source. Evidence class for every finding: **source-verified**. Runtime was
-**not re-probed** (no authorized dispatcher probe); source arithmetic and call graph only.
-Persona declared: seed `1`, default ruleset, `standard` opening, 365-day horizon.
+Re-derived from the current tree on 2026-12-29. All claims are `source-verified`; none are
+`runtime-probed`. Prior IDs (IEW-01, IEW-02, WF-01, WF-02, RESOLVED-5/6, IEW-03) are preserved for
+traceability.
 
-Severity key: Critical = core-loop blocker / state corruption / harness crash / money mint;
-High = advertised capability dead, materially misleading, economically exploitable, major compliance gap;
-Medium = partial mechanic, hidden state, material agent friction; Low = localized schema/document/helper drift.
+## Summary
 
-## Open findings
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| IEW-01 | High | open (partially re-scoped) | Annual allocation is never drought-cut; reclaimed curve unreachable |
+| IEW-15 | Medium | new | `parcelSupportsIrrigation` does not gate a purchased right or an irrigation order |
+| IEW-05 | Medium | new | Observation reports surface-right capacity with the well drought cut |
+| IEW-06 | Medium | new | Stage weight multiplies physical delivery while permit and bill meter `appliedMm` |
+| IEW-04 | Medium | new | `get_water_status` schema omits `plannedMm`/`plannedAcres` → projected energy advisory unreachable |
+| IEW-02 | Medium | open | Irrigation energy is economically negligible at the published kWh/ML and ¢/kWh |
+| IEW-09 | Low | new | Lazily created default right adds unpurchased NAV |
+| IEW-08 | Low | new | Expired right reports `NO_WATER_RIGHT` at order time, `WATER_RIGHT_EXPIRED` elsewhere |
+| IEW-07 | Low | new | `pipeBurstIrrigationGate` is a dead exported wrapper |
+| IEW-12 | Low | new | `irrigationWindowAdvice.stageWeights` omits fallback stage bands |
+| IEW-14 | Low | new | Observation `waterService.tariffCentsPerUnit` is the ideal-energy cost, not the settled cost |
+| IEW-10 | Low | new | `reclaimed` drought curve and source are unreachable (no catalog row) |
+| WF-01 | Low | open | `buy_water_right` `acres` argument is validated then ignored |
+| WF-02 | — | resolved | `fieldSetbackDistancesFromFeatures` feeds `waterSetbackGate` |
+| IEW-03 | — | resolved | `fieldWaterBudgetView` / `frostGuardActiveOn` are live readers |
 
-### IEW-01 — Medium [source-verified] — catalog drought cut is not carried to the held right's allocation or to every field advisory
+---
 
-**Where (exact symbols).**
-- `src/farmbench/catalog/water.ts#waterSourceDroughtAvailability` (well `1−0.25·severity`, reclaimed `1−0.1·severity`, surface cutoff `0.35+(1−reliability)·0.5`) and `#selectWaterSource` (filters `annual_limit_ml × availability ≥ requiredMl`).
-- `src/farmbench/tools/registry/water.ts#waterToolEntries` / `buy_water_right`: `deliverableCapacityLpm = waterSourceDailyCapacityLpm(source, severity)` gates the purchase (line 406–424), but the persisted `capacityLpm = Math.round(reliableFlowLpm)` is the *undroughted* reliable flow (line 425), and `availabilityFactor` is reported in `data` only — it is never written to `right.curtailmentPct` (line 443–461).
-- `src/farmbench/engine/water-rights.ts#remainingMlForRight` uses only `allocatedMlForRight × (1 − curtailmentShareForRight(right)) − usedMl`; the catalog availability never reduces the annual volume. `#wellCapacityMm` does thread `right.sourceType` at feasibility (`water-rights.ts:825`) and settlement (`water-rights.ts:1801–1806`), so the surface/reclaimed *flow* cut does reach those two gates.
-- `src/farmbench/tools/registry/water.ts:238` (`get_water_status` field row `wellCapacityMmAtAcres`) and `src/farmbench/engine/observe-alerts.ts:3812` (`fieldDecisionProjection.flowPerHour`) call `wellCapacityMm(well, field.acres, severity)` **without** `sourceType`, so both fall back to the `'well'` 25% cut even for a `sourceType: 'surface'` right. `get_water_status` also reports `rights[].remainingLitres = (annualLimitMl − usedMl) × LITRES_PER_ML` (line 226–231), ignoring curtailment, while `fieldWaterBudgetView.remainingMl` uses the curtailment-aware helper.
+## IEW-01 — High — Annual allocation is never drought-cut; only daily capacity is
 
-**Why it matters.** An agent choosing a source under drought sees a per-field capacity/flow computed with the well curve (overstated for a surface right) and a full annual allocation, while the order gate and settlement clamp using the source-specific curve. The source-choice decision is therefore made against the wrong daily capacity; the clamp is disclosed after the fact by `IRRIGATION_CAPACITY_CLAMPED` (`water-rights.ts:1820–1841`), but the misleading advisory precedes it.
+**Evidence (source-verified).** `engine/water-rights.ts#remainingMlForRight` returns
+`allocatedMlForRight(right) × (1 − curtailmentPct/100) − usedMl`. Not drought-aware.
+`checkIrrigationFeasibility` sets `remainingRightMm = remainingMlForRight(right) × 1e6 / (acres ×
+LITRES_PER_ACRE_MM)` and compares the request against it; the drought curve only enters
+`capacityMm` via `wellCapacityMm(..., right.sourceType)`. `applyIrrigateCompletion` has the same split.
+`droughtAvailabilityForSource` does delegate to `catalog/water.ts#waterSourceDroughtAvailability`, so for
+the two catalog sources the daily capacity cut **does** reach feasibility and settlement
+(well `1 − 0.25·severity`; surface `0` at `severity ≥ 0.475`). What never changes is the annual volume
+the `WATER_RIGHT_EXCEEDED` gate compares against, and an agent that buys a surface right at
+`severity 0.4` still dribbles the full 80 ML through `max_flow × 1440 × 0.158` while
+`remainingMlForRight` reports 80 ML.
 
-**Refutation of the historical caveat wording.** The prompt's post-remediation note says "only the 25% well cut reaches feasibility and settlement." Current source does **not** support that: `checkIrrigationFeasibility` (via `field-work-irrigation-gates.ts:73`) and `applyIrrigateCompletion` (line 1804) both pass `right.sourceType`, so `droughtAvailabilityForSource` (line 150–159) applies the surface cutoff to the capacity at those gates. The real open gap is (a) the annual allocation is never curtailed and (b) the two field-level advisory readers omit `sourceType`.
+The prior note's phrasing ("only the 25% well cut reaches feasibility and settlement") is not what the
+current source does for surface capacity; the accurate statement is: the drought curve cuts daily
+capacity for both catalog sources but never cuts the annual allocation.
 
-**Exact fix.** In `get_water_status` (`tools/registry/water.ts:236–240`) and `fieldDecisionProjection` (`observe-alerts.ts:3810–3818`), pass the held right's source type to `wellCapacityMm`: `wellCapacityMm(well, field.acres, severity, fieldRight?.sourceType ?? 'well')` (resolve `fieldRight` before the reduce in both readers). Compute `rights[].remainingLitres` in `get_water_status` from `remainingMlForRight`/`fieldWaterBudgetView` rather than raw `annualLimitMl − usedMl`, so any persisted curtailment is shown. If the design intent is to curtail the *seasonal volume* as well as the daily flow, do it in one place only: persist `curtailmentPct = round((1 − availabilityFactor) × 100)` on the right and stop applying `waterSourceDroughtAvailability` a second time in `wellCapacityMm` for that right; otherwise the cut is double-applied. The minimal, non-double-counting fix is the advisory alignment plus disclosure.
+**Fix.** Add an optional availability factor to the annual gate:
+`engine/water-rights.ts#remainingMlForRight(right, droughtSeverity?)` multiplying `allocatedMl` by
+`droughtAvailabilityForSource(right.sourceType, severity)` before subtracting `usedMl`, and thread
+`droughtSeverityForState(state)` from `checkIrrigationFeasibility` (already has `droughtSeverity`) and
+`applyIrrigateCompletion`, plus expose it in `fieldWaterBudgetView` and `observe-alerts.ts`
+`waterService.remainingMl`.
 
-**Positive regression.** Under a severe drought (`droughtSeverityForState` ≥ surface cutoff 0.475) with a held `river_surface_right`, `get_water_status` field row capacity and `waterService.flowPerHour` must equal the surface-cut capacity (≈0 at severity 1) and must match the value the order gate uses; `remainingLitres` must equal `remainingMlForRight × LITRES_PER_ML` for the right.
+- **Positive regression:** at `severity = 1`, a `domestic_well` right exposes 75% of its 25 ML
+  allocation in `get_water_status` and `WATER_RIGHT_EXCEEDED` fires at 18.75 ML.
+- **Negative regression:** at `severity = 0` the gate must be byte-identical to today's annual-limit
+  arithmetic.
 
-**Negative regression.** With `droughtSeverity = 0` or a `well` right, both readers must remain byte-identical to today's 25%-curve output; a surface right outside drought must show full capacity.
+## IEW-15 — Medium — `parcelSupportsIrrigation` does not gate a purchased right
 
-### WATER-A — Medium [source-verified] — provisional default right/well still bypasses catalog source selection
+**Evidence (source-verified).** `parcelSupportsIrrigation` is only consulted inside
+`ensureFieldWater` when no right exists. `buy_water_right` (`tools/registry/water.ts`) never calls it,
+and `checkIrrigationFeasibility` passes parcel features only to `ensureFieldWater`. So after buying a
+right, `hill_quarter_160` or `dads_place_240` (no `irrigation_pivot`, no `home_yard`) can be irrigated
+through `irrigate_field` with no rejection.
 
-**Where (exact symbols).** `src/farmbench/engine/water-rights.ts#ensureFieldWater` (line 257–293) lazily creates `#defaultRight` (id `WR-<fieldId>`, `sourceType: 'well'`, 25 ML, no `expiresYearIndex`) and `#defaultWell` for any parcel where `#parcelSupportsIrrigation` finds `irrigation_pivot` or `home_yard` (line 185–193, 216–243). `#defaultWellCapacityLpm` (line 165–172) right-derives and caps flow at `DEFAULT_WELL_FLOW_LPM = 3,000`, so the bypass is bounded (~47 LPM continuous for 25 ML) rather than an unlimited mint.
+**Fix.** In `buy_water_right`'s handler, resolve parcel features (as it already does in
+`parityWellCapacityLpm`) and refuse with `NO_IRRIGATION_SYSTEM` when
+`parcelSupportsIrrigation(features) === false`; mirror the same check in
+`tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates`. Return
+`enablingTool: 'buy_irrigation_system'` (or an explicit note that the parcel feature is immutable).
 
-**Why it matters.** A pivot/home-yard field can irrigate for the whole 365-day horizon without ever calling `buy_water_right`, without a catalog tariff (`energyCostCentsPerKwh` absent → `DEFAULT_ELECTRICITY_CENTS_PER_KWH` fallback at settlement, `water-rights.ts:1920–1926`), and without expiry/renewal. That weakens the advertised priced source-selection loop for the most common irrigated parcel type. This is a residual of the prior report's WATER-A; the prompt's post-remediation notes do not list it as resolved, and the source confirms it is still live. It is ranked Medium (not High) because flow is bounded and the docs frame it as a provisional starting asset.
+- **Positive regression:** `buy_water_right` on `hill_quarter_160` is refused and no ledger entry posts.
+- **Negative regression:** the same purchase on `irrigated_120` still costs
+  `annual_limit_ml·2500 + max_flow_lpm·100 + acres·1000`.
 
-**Exact fix.** In `#defaultRight`, set `expiresYearIndex: yearIndex + 1` and `curtailmentPct`/`provisionalDefault: true`; in `fieldWaterBudgetView` and `get_water_status`, publish `provisionalDefault: true` and the expiry so the agent sees it is not a purchased catalog right. If the benchmark intends purchase to be mandatory, make `ensureFieldWater` return `undefined` for un-purchased `irrigation_pivot` parcels while keeping `home_yard` as the legacy well.
+## IEW-05 — Medium — Observation reports surface-right capacity with the well drought cut
 
-**Positive regression.** A pivot field with no purchase: `get_water_status` marks the right provisional with a day-365 expiry; after the year boundary `#ensureFieldWater` returns `undefined` and the order gate returns `NO_WATER_RIGHT` until `buy_water_right`.
+**Evidence (source-verified).** `engine/observe-alerts.ts` (`fieldDecisionProjection`, ~line 4234):
 
-**Negative regression.** A field with a purchased `river_surface_right` keeps its catalog limit, tariff, expiry and reliability; the provisional default is never substituted.
+```
+flowLpm = serviceWell !== undefined && serviceWell.capacityLpm > 0
+  ? (wellCapacityMm(serviceWell, field.acres, droughtSeverity) * ...) / 1440
+  : waterSourceDailyCapacityLpm(servedSource, droughtSeverity);
+```
 
-### IEW-02 — Low [source-verified] — energy is economically negligible (caveat, no code fix required)
+`wellCapacityMm`’s fourth argument defaults to `'well'`, so for a `river_surface_right`
+(`sourceType: 'surface'`) the observation applies `1 − 0.25·severity` instead of
+`0.475`-cutoff curve. At `severity = 0.4` the projection shows ≈90% of rated flow while
+feasibility/settlement deliver ≈15.8%.
 
-**Where.** `water-rights.ts#irrigationEnergyKwh` (1.8 kWh/ML default; well 1.8, surface 0.9), `#irrigationEnergyCostCents` (12 ¢/kWh default; surface 11, reclaimed 10), `catalog/water.ts#waterSourceCostCents`, `tools/registry/water.ts#waterToolEntries` `settledCostCentsPerMl`.
+**Fix.** Pass the source type: `wellCapacityMm(serviceWell, field.acres, droughtSeverity, kind)`.
+Add a unit assertion that `waterService.flowPerHour` equals the flow implied by
+`checkIrrigationFeasibility(... capacityMm ...)` for a surface-source field.
 
-**Arithmetic (source-derived).** Surface: `0.9/0.65 × 11 ≈ 15.2 ¢/ML` × 80 ML ≈ 1,219 ¢ (≈$12.19) for a whole season. Well: `1.8/0.65 × 12 ≈ 33.2 ¢/ML` × 25 ML ≈ 831 ¢ (≈$8.31). A right purchase alone costs `80×2,500 + 420×100 + acres×1,000 ≥ 282,000 ¢` (≈$2,820). The electricity bill is ~0.3–0.4% of the right price and is dwarfed by crop revenue; it cannot decide a scheduling pass.
+- **Positive regression:** a `surface` right at `severity = 0.4` projects ~15.8% of `max_flow_lpm`.
+- **Negative regression:** a `well` right at `severity = 0.4` projects 90% of rated flow.
 
-**Fix.** None in code. Keep the `settledCostCentsPerMl`/`projectedEnergyCostCents` disclosures; do not claim the bill is a decision lever. Economic viability stays **Not verifiable** without an authorized seeded run.
+## IEW-06 — Medium — Stage weight multiplies physical delivery, not metered value
 
-**Positive regression.** A seeded season shows `sum(irrigationEvents[].costCents)` an order of magnitude below right-purchase and crop-revenue lines.
+**Evidence (source-verified).** `engine/water-rights.ts#applyIrrigateCompletion`:
 
-**Negative regression.** A forged `electricityCentsPerKwh` in `irrigate_field` is echoed in `ignoredArgs` and settlement still uses `right.energyCostCentsPerKwh` (already covered by RESOLVED-6).
+```
+const deliveryFactor = stageWeight * uniformityFactor * setback.efficacyFactor;
+effectiveMm = appliedMm * deliveryFactor * variableIrrigationFactor(field);
+```
 
-### WF-01 — Low [source-verified] — `buy_water_right` `acres` argument is read but has no effect
+while the permit debit and bill use `appliedMm` (`volumeMl = irrigationVolumeLitres(appliedMm, acres)`,
+`costCents = irrigationEnergyCostCents({ mm: appliedMm, ... })`). At corn flowering
+(`weight = 1.5`) a 10 mm pass adds 15 mm to the soil profile but charges 10 mm against the right and
+10 mm of energy. At planted (`0.7`) the same pass adds 7 mm. The comment calls the table
+"water-value weights", so the intent is a yield-value multiplier, not free water.
 
-**Where.** `src/farmbench/tools/registry/water.ts#waterToolEntries` / `buy_water_right` line 339–346 reads `acres = numberArg(input, 'acres', field.acres)` and validates it, but price (line 368–372) and `acquireWaterRight` (line 443–451) always use `field.acres`; the key is echoed in `ignoredArgs` (line 361–362).
+**Fix.** Either (a) apply the weight at the yield/quality stage (e.g. scale the water response in
+`agronomy.ts#etWaterQualityFactor` or the `waterChannel` term by `irrigationStageWeight`) leaving
+`effectiveMm = appliedMm × uniformity × setback × VRI`, or (b) if physical weighting is intended,
+meter `appliedMm × stageWeight` against the right and energy so the weight cannot bypass the permit.
+Prefer (a): it matches the docstring and keeps the permit conservation invariant.
 
-**Why it matters.** Localized schema drift only — no money mint, no gate bypass; the caller is told the value was ignored.
+- **Positive regression:** corn at flowering and at planted receive the same mm of soil water for the
+  same pass, but flowering records a higher `quality`/yield response.
+- **Negative regression:** the sum of `volumeMl` over a season still equals the pumped litres and can
+  never exceed `annualLimitMl`.
 
-**Exact fix.** Either drop `acres` from the provider-facing schema for `buy_water_right` (keep it only in the ignored-arg contract) or rename the validated value to `requestedAcres` in `data` so it is not presented as priced.
+## IEW-04 — Medium — `get_water_status` schema omits `plannedMm`/`plannedAcres`
 
-**Positive regression.** `buy_water_right` with `acres` equal to `field.acres` behaves exactly as today.
+**Evidence (source-verified + read-only schema inspection).** The handler reads
+`plannedMm`/`plannedAcres` (`tools/registry/water.ts` lines ~128–129 and ~264–275) and returns
+`projectedEnergyCostCents` plus `projectedEnergyAdvisory: true`. But `get_water_status` is a read tool,
+so `tools/registry.ts#fallbackInputSchema` narrows its closed schema via `readToolArgKeys`; the
+projected schema keys are only
+`cursor,days,from_day,limit,mode,to_day,year_index,zone_id` (plus camel aliases), with
+`additionalProperties: false`. A provider that passes `plannedMm` fails `validateToolArgs` with
+`VALIDATION_ERROR`, so the projected energy advisory is unreachable through the dispatcher.
 
-**Negative regression.** `buy_water_right` with a smaller `acres` still returns the full `field.acres` price and lists `acres` in `ignoredArgs`.
+**Fix.** Add `plannedMm` and `plannedAcres` to the generated read allowlist for this tool (an explicit
+`inputSchema` on `get_water_status` that includes them and `required`-free numbers, or a
+`CROSSFIX_HANDLER_ARG_KEYS` entry plus `READ_ARG_ALLOWLIST` entries).
 
-## Resolved since prior audit (do not re-report as open)
+- **Positive regression:** `get_water_status { fieldId, plannedMm: 10 }` validates and returns
+  `projectedEnergyCostCents` on the matching field row.
+- **Negative regression:** an unrelated unknown key is still rejected by `additionalProperties:false`.
 
-All below are **source-verified** in the current tree and were checked, not assumed:
+## IEW-02 — Medium — Irrigation energy is economically negligible
 
-- **Prior WATER-B (re-purchase reset usage) — resolved.** `water-rights.ts#acquireWaterRight:330` sets `usedMl: Math.min(priorRight?.usedMl ?? 0, source.annualLimitMl)`; a re-buy cannot reset the annual cap.
-- **Prior WATER-D (expiry not observable) — resolved.** `observe-alerts.ts#fieldDecisionProjection` publishes `expiresYearIndex` (line 3878) and refines a `NO_WATER_RIGHT` probe to `WATER_RIGHT_EXPIRED` (line 3833–3840); `WATER_REJECTION_SENTENCES`/`waterRejectionEnablingTool` (line 3313–3345) map every code to a sentence and enabling tool; `get_winterisation_status` publishes the day-280 deadline and repair cost.
-- **Prior WATER-C — reframed as IEW-01** (the surface *flow* cut does reach feasibility/settlement; the remaining gap is the annual allocation and the two advisory readers).
-- **Prior WATER-E — reframed as IEW-02.**
-- **Prior WATER-F/G / IEW-03 doc drift — resolved.** Only `yield.ts#waterStressFactor` is advisory (`agronomy.ts#etWaterQualityCounterfactual` / `#etWaterQualityFactor` and `soil.ts#waterStress` are the live path, `agronomy.ts:130,1949`); `fieldWaterBudgetView` is a live read on `get_field_status` (`tools/registry/observability.ts:635`); `frostGuardActiveOn` is the canonical guard predicate (`water-operations.ts:485`, `water-rights.ts#frostGuardActiveOn`).
-- **WF-02 — resolved.** `water-rights.ts#fieldSetbackDistancesFromFeatures` (line 1503) feeds `community.ts#waterSetbackGate` (line 916), called by `tools/registry/community.ts:1961`.
-- **`cropCoefficient`/`CROP_COEFFICIENT_STAGE_BANDS`** (`weather.ts:1728–1743`) are the stage-banded ET authority used at `agronomy.ts:1937`; `agronomy.ts#etWaterQualityCounterfactual` (line 218) is the named settlement diagnostic.
-- **RESOLVED-5/6 — resolved.** Capacity clamp is disclosed as `IRRIGATION_CAPACITY_CLAMPED` (`water-rights.ts:1820–1841`); caller tariff overrides are echoed in `buy_water_right.ignoredArgs` and settlement reads `right.energyCostCentsPerKwh` (`water-rights.ts:1920–1932`).
-- **`applyWinteriseCompletion` doc drift — resolved.** Live caller at `crop-completion.ts:1773`.
-- **Live tool-name notes honoured.** `sensorIrrigationAdvice` → `schedule_irrigation` (`crop-animal-expansion.ts:294`), `walkPivotInspection` → `inspect_pivot` (`field-work.ts:505`), `setOutletBlocked` → `manage_water_ops` block/unblock (`water-operations.ts:325`), tile repair → `repair_tile` (not `repair_tile_blowout`).
+**Evidence (source-verified arithmetic).** Well at `1.8 kWh/ML`, `0.65` pump efficiency, `12¢/kWh`
+settles at `1.8 / 0.65 × 12 = 33.2¢/ML`. A full 25 ML well allocation costs 831¢. The right purchase
+for the same 40-acre field costs `25·2500 + 150·100 + 40·1000 = 117,500¢`. Energy is **0.7%** of the
+purchase; for the 80 ML surface right (`0.9 kWh/ML`, `11¢/kWh`, `0.65` efficiency) 1,218¢ vs 362,000¢
+(**0.34%**). A typical 4 mm / 40 acre pass bills 22¢.
 
-## Verification status
+Consequence: choosing efficiently, timing by stage and avoiding over-application carry almost no cash
+signal; the only meaningful economic purchase is the right itself.
 
-No `bun test`, check chain, live model provider or dispatcher probe. Runtime behavior **not re-probed**; no committed artifact used as proof of current behavior. See [verification.md](verification.md).
+**Fix.** Calibrate the price basis in `catalog/data/water/water.json` (`energy_kwh_per_ml`,
+`energy_cost_cents_per_kwh`) and/or add a pumping/maintenance fixed charge per event in
+`engine/water-rights.ts#irrigationEnergyCostCents` (e.g. a per-event equipment-hours term derived from
+`order.acres`), then re-publish the numbers in `lat.md/land-water.md`. Keep the published tariff as the
+single authority read by both `get_water_status` and settlement.
+
+- **Positive regression:** a full-season 25 ML well bill is a material share (target >10%) of the
+  right's annualised cost and appears in `get_field_status.waterBudget.irrigation.costCents`.
+- **Negative regression:** the surface/reclaimed/well tariffs stay strictly ordered per catalog and
+  no caller key can override the price.
+
+## IEW-09 — Low — Lazily created default right adds unpurchased NAV
+
+**Evidence (source-verified).** `assertIrrigationOrderGates` persists `feasibility.water`, which on a
+field with `irrigation_pivot` or `home_yard` can contain a lazily created `defaultRight` (25 ML, no
+cash paid). `engine/scoring.ts#waterRightCapitalCents` adds
+`acres × WATER_RIGHT_RESIDUAL_CENTS_PER_ACRE` (1,000¢) for any non-expired right. A 120-acre pivot
+parcel therefore gains 120,000¢ (1,200$) of NAV from the first irrigation order with no purchase.
+
+**Fix.** Tag default rights (e.g. `provisional: true` on `WaterAllocationState`, set by
+`defaultRight`) and skip them in `waterRightCapitalCents`, or value only `usedMl`-bearing purchased
+rights (require `energyCostCentsPerKwh !== undefined`).
+
+- **Positive regression:** an unpurchased pivot field's NAV is unchanged by its first irrigation order.
+- **Negative regression:** a purchased right still contributes `acres × 1,000¢` until
+  `expiresYearIndex < yearIndex`.
+
+## IEW-08 — Low — Expired right reports a less specific code at order time
+
+**Evidence (source-verified).** `ensureFieldWater` returns `undefined` when
+`right.expiresYearIndex < yearIndex`. `checkIrrigationFeasibility` maps that to `NO_WATER_RIGHT`.
+Only `applyIrrigateCompletion` and `fieldDecisionProjection` refine it to `WATER_RIGHT_EXPIRED`.
+So the tool the agent actually calls (`irrigate_field`) says "no right" when a right is held-but-expired.
+
+**Fix.** In `checkIrrigationFeasibility`, inspect the held right before returning `NO_WATER_RIGHT` and
+emit `WATER_RIGHT_EXPIRED` with `enablingTool: 'buy_water_right'` when the right is expired.
+
+- **Positive regression:** an expired right returns `WATER_RIGHT_EXPIRED` from `irrigate_field` and
+  matches `get_field_status.waterService.nextRejectionCode`.
+- **Negative regression:** a field with no right at all still returns `NO_WATER_RIGHT`.
+
+## IEW-07 — Low — `pipeBurstIrrigationGate` is a dead exported wrapper
+
+**Evidence (source-verified).** `engine/water-rights.ts#pipeBurstIrrigationGate` occurs once in `src/`
+(its own declaration). `lat.md/land-water.md` says it "makes the burst a physical state"; the live gate
+is `applyBurstFromField`, called by `checkIrrigationFeasibility` and `applyIrrigateCompletion`.
+
+**Fix.** Either delete `pipeBurstIrrigationGate`, or make the two live callers delegate to it and
+correct the `lat.md` sentence to name the single authority actually used.
+
+- **Positive regression:** the burst gate has exactly one implementation and both consumers call it.
+- **Negative regression:** nothing changes when a burst is inactive (gate returns `{blocked:false}`).
+
+## IEW-12 — Low — `irrigationWindowAdvice.stageWeights` omits the fallback bands
+
+**Evidence (source-verified).** `irrigationWindowAdvice` builds `stageWeights` from
+`IRRIGATION_STAGE_WEIGHTS` entries whose key starts with `${cropId}:`. The `planted|emergence → 0.7`
+and `mature|failed → 0.5` fallbacks live in `irrigationStageWeight` and never appear in
+`stageWeights`. An agent looking at V6 corn sees only `flowering:1.5, grain_fill:1.25`, and `weight`
+1.0; it cannot see that a seedling pass is worth 0.7 from the advice object.
+
+**Fix.** Emit the full stage ladder in `stageWeights` (e.g.
+`{ planted: 0.7, emergence: 0.7, ..., mature: 0.5, failed: 0.5 }`) by deriving both from one published
+table in `engine/water-rights.ts`.
+
+- **Positive regression:** `irrigationWindowAdvice('corn','planted').stageWeights.planted === 0.7`.
+- **Negative regression:** `weight` and `inPeakWindow` are unchanged for a stage already in the table.
+
+## IEW-14 — Low — Observation `waterService.tariffCentsPerUnit` is not the settled tariff
+
+**Evidence (source-verified).** `observe-alerts.ts` sets
+`tariffCentsPerUnit: waterSourceCostCents(servedSource, 1)` = `kWh/ML × ¢/kWh` (well: 21.6¢/ML), which
+ignores pump efficiency (`÷0.65`), while `applyIrrigateCompletion` bills
+`kWh/ML ÷ pumpEfficiency × ¢/kWh` (well: 33.2¢/ML). `get_water_status` correctly publishes both
+`costCentsPerMl` and `settledCostCentsPerMl`.
+
+**Fix.** Use the settled basis in `fieldDecisionProjection`: `Math.round(servedSource.energy_kwh_per_ml
+/ DEFAULT_PUMP_EFFICIENCY * servedSource.energy_cost_cents_per_kwh * 100)/100`, matching
+`get_water_status`'s `settledCostCentsPerMl`.
+
+- **Positive regression:** the observation tariff equals `get_water_status.sources[].settledCostCentsPerMl`.
+- **Negative regression:** a right with no source row keeps its current fallback of 0.
+
+## IEW-10 — Low — `reclaimed` drought curve and source are unreachable
+
+**Evidence (source-verified).** `catalog/data/water/water.json` has only `domestic_well` (`well`) and
+`river_surface_right` (`surface`). `water-rights.ts#droughtAvailabilityForSource` looks the row up by
+`source_type` and falls back to `1 − severity·0.25` when absent, so a hypothetical `reclaimed` right
+gets the well cut, not the documented 10%. `selectWaterSource` and `buy_water_right` can only ever see
+two sources.
+
+**Fix.** Either add a catalog `reclaimed` row (source, flow, annual limit, energy, reliability) so the
+published 10% curve is real, or correct `lat.md/catalog-domains.md` and
+`engine/water-rights.ts` comments to state that reclaimed water is not currently in the catalog.
+
+- **Positive regression:** with a catalog reclaimed row, `waterSourceDroughtAvailability` returns
+  `1 − 0.1·severity` and `selectWaterSource` can recommend it.
+- **Negative regression:** the two existing catalog sources are unchanged.
+
+## WF-01 — Low — `buy_water_right` ignores the `acres` argument after validation
+
+**Evidence (source-verified).** The handler validates `acres` (`>0`, `<= field.acres`) and echoes
+`requestedAcres`/`ignoredArgs`, but both the price (`field.acres × 1_000`) and the right
+(`acquireWaterRight` uses `field.acres`) ignore it.
+
+**Fix.** Either remove the argument from the schema, or price the right on the requested acres and pass
+`acres` into `acquireWaterRight` so the permit is explicitly scoped. Today the honest fix is to drop
+`acres` from the provider schema.
+
+- **Positive regression:** the schema no longer advertises `acres`; a call with it fails validation
+  instead of being silently ignored.
+- **Negative regression:** a purchase still prices on `field.acres`.
+
+## Resolved (do not re-report)
+
+- **WF-02** — `engine/water-rights.ts#fieldSetbackDistancesFromFeatures` produces
+  `distanceToWaterM/WellM/HouseM` consumed by `engine/community.ts#waterSetbackGate` and by
+  `withFieldSetbacks` (`set_field_setbacks`). Source-verified.
+- **IEW-03** — `fieldWaterBudgetView` is a live reader (`tools/registry/observability.ts` →
+  `get_field_status.fieldWaterBudget`); `frostGuardActiveOn` is a live reader
+  (`water-operations.ts#advanceWaterOpsNight`, `observe-views.ts`). Only
+  `engine/yield.ts#waterStressFactor` is advisory. Source-verified.
+- **RESOLVED-5/6** — the capacity clamp in `applyIrrigateCompletion` is disclosed via
+  `IRRIGATION_CAPACITY_CLAMPED`, and caller tariff/`energyCostCentsPerKwh` overrides are echoed in
+  `ignoredArgs`/`WATER_CALLER_INPUT_IGNORED`. Source-verified.

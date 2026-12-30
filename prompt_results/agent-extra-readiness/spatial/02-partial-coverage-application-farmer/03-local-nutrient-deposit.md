@@ -1,76 +1,66 @@
-# Stage 3 — Local nutrient deposit (fertilizer)
+# Local nutrient deposit
 
-**Question:** driving `applyFertilizerToZones` on half the field at a doubled rate, does only
-the worked zone gain N/P/K and burn locally instead of a whole-field mean?
+## Scope
 
-**Docs read:** `lat.md/spatial-internals.md#Cell nutrient and spray health`,
-`lat.md/engine-support.md#Zone commits and spatial health`,
-`lat.md/crop-operations.md#Nutrient uptake and settlement`.
-
-## Live caller chain (source-verified)
-
-```
-scheduler/index.ts#runScheduler (:1167 and :2661)
-  -> crop-zone-commit.ts#applyZoneDECommit (:754; case 'fertilize' :1413)
-    -> spatial-nutrients-spray-health.ts#applyFertilizerToZones (:519)
-       -> coverageCappedRate (:488) -> fertilizerZoneApplication (:511) -> applyNutrientFlux
-    -> crop-zone-commit.ts#writeZonePlots (:1608) writes field.zoneSoils[zoneId]
-    -> crop-zone-commit.ts#queueZoneRasterDeltas (:1570) feeds grid-tick.ts#applyZoneCommitDeltas
-```
+Drive `applyFertilizerToZones` on half the field at a doubled rate; does only the worked zone gain
+N/P/K and burn locally instead of a whole-field mean?
 
 ## What works
 
-- Only target zones mutate: `applyFertilizerToZones` maps over zones and returns untouched
-  zones by reference (`spatial-nutrients-spray-health.ts:556–566`). Non-target half keeps its
-  soil, so there is no whole-field mean dilution.
-- `fertilizerZoneApplication` uses the full rate with a `treatedAreaFraction` of 1
-  (`:511–516`) rather than the legacy `rate × fraction` dilution, and `nitrogenEfficacy`
-  from `crop-operations.ts#nitrogenRetentionEfficacyForOrder` is applied per zone
-  (`crop-zone-commit.ts:1397–1422`) so wet-spring/split-N credits are not over-credited.
-- The deposit is persisted: `zoneApplicationLogs[workOrderId:zoneId]` carries product, rate,
-  rate unit, `workedFraction`, year/day (`:1641–1660`), and `zoneSoils` are mirrored into the
-  grid rasters by `queueZoneRasterDeltas` (`:1570–1594`).
-- Live burn thresholds come from one authority: `engine/crop-nutrients.ts:284` and
-  `engine/spatial/kernels.ts:160` both import `burnFactorsForSoil`
-  (`spatial-nutrients-spray-health.ts#burnFactorsForSoil`, :250–297).
+- **The zone kernel is local.** `applyFertilizerToZones`
+  (`src/farmbench/engine/spatial-nutrients-spray-health.ts:528`) maps only the zones in
+  `targetZoneIds`, applying `applyNutrientFlux` to those paths and returning other zones by reference.
+  Probe 3 (seed-1 zone soils, 200 lb/ac on Z-01 alone, `workedFraction: 1`):
+
+  | Zone | N before | N after |
+  |---|---|---|
+  | Z-01 (target) | 95.00 | 319.17 |
+  | Z-02 | 95.00 | 95.00 |
+
+- **The partial-pass cap is real at the kernel boundary.** `coverageCappedRate(rate, workedFraction)`
+  returns `rate * min(1, workedFraction)`; probe 3's `workedFraction: 0.5` caps 200 → 100 lb/ac
+  (Z-01 95 → 207.09), and the log records `ratePerAcre: 100`, `workedFraction: 0.5`.
+- **Burn is per-zone.** The raster delta is written to the zone's cells only
+  (`grid-tick.ts#applyZoneCommitDeltas` → `zoneStripsForField`), and the Night close publishes
+  `gridQuality.fields[id].burn.byZone` per zone (`closeNightChunks`); the burn curve is
+  `burnFactorsForSoil` shared with the scalar wrapper (`spatial-internals#Cell nutrient and spray
+  health`).
+- **Live path exercises it.** Probe 2's public-tool run (plant → buy spreader → `fertilise_field`
+  with `zoneId: 'Z-01'`) completed via `applyZoneDECommit` and changed only Z-01 (95 → 282.7), while
+  Z-02 stayed at 95 and `zoneApplicationLogs['WO-002:Z-01']` recorded the application.
 
 ## What is broken or missing
 
-- **The partial-rate cap never fires in production.** `coverageCappedRate` returns
-  `rate * min(1, workedFraction)` (`:488–504`), but on the live path `workedFraction` is
-  either `undefined` (`scheduler/index.ts:2661` unzoned fan-out; no tool sets
-  `effectData.workedFraction`) or `1` (`crop-zone-commit.ts#zoneWorkedFraction`, :167–174,
-  called only from `newlyCompletedZones` where `zoneProgress >= 100`). Therefore a doubled
-  rate over one half-field zone deposits **2× the full-rate concentration on the worked half**,
-  which is exactly the outcome the docs say the cap prevents
-  (`lat.md/spatial-internals.md#Cell nutrient and spray health`: "a 2× rate over half a field
-  cannot deposit double concentration on the covered half").
-- **No agent input can set the worked fraction.** `workedFraction` is absent from
-  `tools/input-schema-fallbacks.ts`, from `field-work.ts#ZONE_SCOPE_PROPERTIES`, and from
-  `registry-work-orders.ts`; the persona can only target whole zones at a chosen rate.
-- **Per-zone N/P/K is not agent-observable after the pass.**
-  `tools/registry/observability.ts#getZoneDetail` returns no `zoneSoils` nutrient values
-  (`:1336–1371`), `get_soil_report` is lab-test history, and `get_grid_status` exposes only
-  moisture/qDay (`tools/registry/grid.ts:49–132`). The agent cannot directly confirm "only
-  the worked half gained N/P/K".
-- **`applyCropNutrientUptakeToCell` has no live caller** (grep: only its definition at
-  `:310`). Its Liebig/burn math is duplicated in `engine/spatial/kernels.ts#nutrientCellTick`,
-  so the published function is advisory. `nutrientQualityByZone` (`:429`) and
-  `cellSoilAfterWeather` (`:443`) are likewise unpublished-in-practice helpers.
-- `rollupZoneScalars` (`engine/field-zones.ts:289–295`) rolls up `weedSeedbank`, `sprayDamage`,
-  `pestLevel`, `diseaseLevel` and `progress` but **not** soil N/P/K, so zone nutrient truth
-  reaches settlement only through the grid kernel path, not the field-stand scalar path.
+- **`workedFraction` is inert live.** `zoneWorkedFraction` reads
+  `order.zoneProgress[zoneId] / 100`, but the commit only fires when the zone reaches 100, so live
+  logs always show `workedFraction: 1` (probe 2). A pass that covers half of a single zone never
+  commits that zone and therefore deposits nothing — there is no mid-zone partial settlement.
+- **The applied rate is the booked rate, not a fraction-scaled one.** Because `workedFraction` is 1
+  at live commit, a "half-field at double rate" only works by selecting a zone; within a zone the
+  doubled rate is applied at full strength to every cell.
+- **No burn receipt is agent-visible.** The burn summary lives in the internal
+  `gridQuality` state and `get_grid_status` exposes no `burn` field (probe 1), so the farmer cannot
+  confirm local burn after the pass without a Night close or an internal read.
+- **Naive `acres` on the legacy unzoned path still mean-dilutes.**
+  `applyFertilizerWorkOrder` (`crop-operations.ts:528`) uses
+  `fertilizerNutrientApplication(rate, order.acres / field.acres, ...)`; on an unzoned field a partial
+  `acres` order is averaged over the whole field rather than deposited locally. This is the residual
+  version of the suspected seam for fields without management zones.
 
-## Fix
+## Evidence
 
-- In `crop-zone-commit.ts#applyZoneDECommit`, derive `workedFraction` from the coverage mask
-  (`workedCells / zoneCells` via `engine/spatial/coverage.ts#workedFraction`) rather than
-  `zoneProgress/100`, and pass it for every D/E application including the unzoned fan-out at
-  `scheduler/index.ts:2661`. Then `coverageCappedRate` will scale 2× over half to the
-  full-rate equivalent as documented.
-- Add `zoneSoils.{nitrogen,phosphorus,potassium}KgHa` to `getZoneDetail` and a rolled-up
-  nutrient line to `get_field_status` so the local gain is observable.
-- Either call `applyCropNutrientUptakeToCell` from `spatial/kernels.ts#nutrientCellTick` or
-  delete the duplicate and mark the helper advisory in `lat.md/engine-support.md`.
+- `runtime-probed`: `probes/probe-03-local-nutrient-deposit.seed1.ts` / `.out`,
+  `probes/probe-02-coverage-truth.seed1.ts` / `.out`
+- `source-verified`: `src/farmbench/engine/spatial-nutrients-spray-health.ts#applyFertilizerToZones`,
+  `#coverageCappedRate`; `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit`;
+  `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder`;
+  `src/farmbench/engine/spatial/grid-tick.ts#applyZoneCommitDeltas`
+- `doc-verified`: `lat.md/spatial-internals.md#Cell nutrient and spray health`,
+  `lat.md/scheduler.md#Coverage and zones`
 
-**Evidence:** source-verified; no runtime probe (see README).
+## Outcome
+
+**Zone-local deposit works; sub-zone partial coverage is inert.** Halving a field by zone selection
+is honest and never averaged field-wide, but the `workedFraction` guard is dead in live runs and the
+burn result is not observable.
+

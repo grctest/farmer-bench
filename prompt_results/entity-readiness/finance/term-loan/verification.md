@@ -1,36 +1,140 @@
-# Verification and limits — term loan (current source re-audit)
+# Verification
 
-## Scope actually executed
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+Seed `1`, ruleset `realism_v1`, opening `standard`, horizon 365 days. **No runtime
+dispatcher probe was executed**; the evidence class for every claim is
+`source-verified` unless labelled otherwise. No `bun test`, full check chain, or live
+model provider was run.
 
-- Read (design intent, current docs): all non-test Markdown directly under `lat.md/` plus root `README.md` and `CHANGELOG.md`; focused on `finance.md`, `finance-night.md`, `information-programs.md`, `events-markets.md`, `enterprise-economics.md`, `marketing-channels.md`, `scoring.md`, `invariants.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`. No `plans/`, `deferred/`, `lat.md/tests/**` or `lat.md/.cache/**` used to establish status.
-- Read (current source): `src/farmbench/engine/finance.ts` (`issueTermLoan`, `borrowOperatingLine`, `accrueTermLoanInterest`, `accrueEmergencyMicroInterest`, `serviceDueTermLoans`, `repayTermLoan`, `settleDueCreditDisbursements`, `requestEmergencyMicro`), `credit.ts` (`creditDecision`, `creditProductAvailable`, `creditRateBps`, `lenderStandingTermFactor`, `recordLoanDefaultConsequences`, `CREDIT_PRODUCT_TERM_DAYS`, `pledgedCollateralValueCents`, `hasPendingCreditDisbursement`), `lender.ts` (`LENDER_COVENANTS`, `COVENANT_THRESHOLDS`, `COVENANT_CHECK_DAY`, `lienSaleGuard`, `lienSaleStatusForLot`, `covenantInputsFromState`, `covenantResults`, `checkLenderCovenants`, `recordPendingPledge`), `reputation.ts`, `covenant-markers.ts`, `finance/lending-night.ts`, `finance-system.ts`, `finance/obligations-night.ts`, `observe-alerts.ts`, `observe.ts`, `tick.ts`, `ledger.ts`, `scoring.ts`, `state/invariants.ts`, `input-schema-fallbacks.ts`, `runner/tool-validation.ts`, `tools/registry.ts`, `tools/registry/finance.ts`, `tools/registry/finance-credit.ts`.
-- Searched for callers of every named helper (`issueTermLoan`, `serviceDueTermLoans`, `creditDecision`, `lenderStandingTermFactor`, `lienSaleGuard`, `withCovenantMarker`, `recordPendingPledge`, `borrowOperatingLine`, `recordDefaultReputation`, `fallbackArgKeysFor`, `handlerArgSurfaceFor`, `unsupportedToolArgs`).
-- Wrote only the 12 report Markdown files under `prompt_results/entity-readiness/finance/term-loan/`. No source, test, catalog, config or `lat.md/` file was modified.
+## Source symbol anchors
 
-## Not run
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/farmbench/` |
+|---|---|---|---|---|
+| `src/farmbench/engine/finance.ts#issueTermLoan` | yes | yes | yes | 9 |
+| `src/farmbench/engine/finance.ts#accrueTermLoanInterest` | yes | yes | yes | 3 |
+| `src/farmbench/engine/finance.ts#serviceDueTermLoans` | yes | yes | yes | 3 |
+| `src/farmbench/engine/finance.ts#repayTermLoan` | yes | yes | yes | 5 |
+| `src/farmbench/engine/finance.ts#settleDueCreditDisbursements` | yes | yes | yes | 3 |
+| `src/farmbench/engine/finance.ts#termLoanDefaultSettled` | yes | yes | no (module-private) | 4 |
+| `src/farmbench/engine/credit.ts#creditDecision` | yes | yes | yes | 13 |
+| `src/farmbench/engine/credit.ts#creditProductAvailable` | yes | yes | yes | 11 |
+| `src/farmbench/engine/credit.ts#creditRateBps` | yes | yes | yes | 14 |
+| `src/farmbench/engine/credit.ts#creditRatePct` | yes | yes | yes | 5 |
+| `src/farmbench/engine/credit.ts#creditRateSpreadPct` | yes | yes | yes | 7 |
+| `src/farmbench/engine/credit.ts#DEFAULT_PRIME_PCT` | yes | yes | yes | 18 |
+| `src/farmbench/engine/credit.ts#CREDIT_PRODUCTS` | yes | yes | yes | 8 |
+| `src/farmbench/engine/credit.ts#CREDIT_PRODUCT_TERM_DAYS` | yes | yes | yes | 9 |
+| `src/farmbench/engine/credit.ts#CREDIT_PRODUCT_CAPS_CENTS` | yes | yes | yes | 2 |
+| `src/farmbench/engine/credit.ts#CREDIT_RATE_TENOR_ARG_KEYS` | yes | yes | yes | 7 |
+| `src/farmbench/engine/credit.ts#hasPendingCreditDisbursement` | yes | yes | yes | 5 |
+| `src/farmbench/engine/credit.ts#creditRatingFromApplications` | yes | yes | yes | 22 |
+| `src/farmbench/engine/credit.ts#lenderStandingTermFactor` | yes | yes | yes | 7 |
+| `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` | yes | yes | yes | 3 |
+| `src/farmbench/engine/finance/lending-night.ts#covenantsNight` | yes | yes | yes | 3 |
+| `src/farmbench/engine/finance-system.ts#createFinanceSystem` | yes | yes | yes | 8 |
+| `src/farmbench/engine/lender.ts#LENDER_COVENANTS` | yes | yes | yes | 5 |
+| `src/farmbench/engine/lender.ts#COVENANT_THRESHOLDS` | yes | yes | yes | 12 |
+| `src/farmbench/engine/lender.ts#COVENANT_CHECK_DAY` | yes | yes | yes | 17 |
+| `src/farmbench/engine/lender.ts#CURE_WINDOW_DAYS` | yes | yes | yes | 3 |
+| `src/farmbench/engine/lender.ts#checkLenderCovenants` | yes | yes | yes | 3 |
+| `src/farmbench/engine/lender.ts#covenantInputsFromState` | yes | yes | yes | 5 |
+| `src/farmbench/engine/lender.ts#lienSaleGuard` | yes | yes | yes | 41 |
+| `src/farmbench/engine/lender.ts#lienSaleStatusForLot` | yes | yes | yes | 17 |
+| `src/farmbench/engine/lender.ts#guaranteePricingCents` | yes | yes | yes | 4 |
+| `src/farmbench/engine/reputation.ts#COUNTERPARTY` | yes | yes | yes | 149 |
+| `src/farmbench/engine/reputation.ts#LENDER_REPUTATION_KEY` | yes | yes | yes | 9 |
+| `src/farmbench/engine/reputation.ts#reputationTermsMultiplier` | yes | yes | yes | 12 |
+| `src/farmbench/engine/reputation.ts#reputationPriceMultiplier` | yes | yes | yes | 16 |
+| `src/farmbench/engine/reputation.ts#reputationServiceFeeMultiplier` | yes | yes | yes | 12 |
+| `src/farmbench/engine/reputation.ts#recordDefaultReputation` | yes | yes | yes | 5 |
+| `src/farmbench/engine/calibrated-finance.ts#CALIBRATED_LENDERS` | yes | yes | yes | 17 |
+| `src/farmbench/engine/calibrated-finance.ts#commercialDenialReason` | yes | yes | yes | 6 |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | 45 |
+| `src/farmbench/engine/scoring.ts#accruedLiabilitiesCents` | yes | yes | yes | 14 |
+| `src/farmbench/engine/scoring.ts#terminalSettlementPayout` | yes | yes | yes | 6 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 517 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 9 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 29 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 24 |
+| `src/farmbench/engine/observe.ts#lenderObservation` | yes | yes | no (module-private) | 2 |
+| `src/farmbench/engine/observe-alerts.ts#namedDeadlines` | yes | yes | yes | 4 |
+| `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries` | yes | yes | yes | 4 |
+| `src/farmbench/tools/registry/finance.ts#financeToolEntries` | yes | yes | yes | 3 |
 
-- No `bun test`, no test harness, no full check chain, no CI check.
-- No `lat locate` invocation (direct reads were sufficient); no live model provider / LLM API.
-- No fixed-seed dispatcher probe: skipped per operator instruction. Runtime behavior is **not re-probed**; persona for a future probe: seed `1`, default ruleset, standard opening scenario, 365-day horizon.
-- No committed artifact used as proof of today's behavior.
+## Source files cited
 
-## Evidence classes
+- `src/farmbench/engine/finance.ts`
+- `src/farmbench/engine/credit.ts`
+- `src/farmbench/engine/finance/lending-night.ts`
+- `src/farmbench/engine/finance-system.ts`
+- `src/farmbench/engine/finance/obligations-night.ts`
+- `src/farmbench/engine/lender.ts`
+- `src/farmbench/engine/reputation.ts`
+- `src/farmbench/engine/calibrated-finance.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/state/finance-state.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/tools/registry/finance.ts`
+- `src/farmbench/tools/registry/finance-credit.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/input-schema-fallbacks.ts`
+- `src/farmbench/runner/tool-validation.ts`
+- `src/farmbench/runner/dispatcher.ts`
 
-| Class | Used |
+## lat.md references
+
+`lat.md/finance.md`, `finance-night.md`, `information-programs.md`,
+`events-markets.md`, `enterprise-economics.md`, `marketing-channels.md`,
+`scoring.md`, `invariants.md`, `tool-catalog.md`, `tool-domains.md`, `tools.md`,
+`tool-plumbing.md`, `simulation.md`, `state-model.md`, `error-model.md`,
+`architecture.md`, and root `README.md` / `CHANGELOG.md` exist and were read for this
+audit; no unresolved path was found. Per the prompt, `plans/`, `deferred/`,
+`lat.md/tests/**` and `lat.md/.cache/**` were not used to establish current status.
+
+## Registration / exposure checks (static)
+
+- `TOOL_REGISTRY` contains exactly one entry each for `request_credit`,
+  `repay_term_loan`, `refinance_loan`, `get_credit_status`, `get_lender_status`,
+  `get_finance`, `get_upcoming_obligations`, `project_cash_flow`, `file_lender_package`,
+  `release_lien`, `pay_off_lien`, `record_collateral_pledge`, `record_lien_release`.
+- None is marked `placeholder`; none carries an `available` state predicate.
+- Writes declare phase `M/A/E`; the status/obligation reads declare `*`.
+- `request_credit` schema admits `product`, `amountCents`/`amount`, `supplierId`,
+  `collateralId` and the ignored rate/document keys (input-schema fallback + generated
+  schema); `repay_term_loan` admits `loanId`/`loan_id`, `amountCents`/`amount`;
+  `refinance_loan` admits `loanId`/`loan_id`.
+
+## Pure source arithmetic (no runtime)
+
+- Daily term interest: `round(balance × bps / (10 000 × 365))`. At 80,000,000¢ and
+  1,200 bps this is 26,301¢/night; 365 nights ≈ 9,599,865¢.
+- Standing factor: `2 − round(0.9 + score/500, 3)`; neutral 50 → 1.000, 0 → 1.1,
+  100 → 0.9, so a 1,200 bps loan is charged 1,320 bps at score 0 and 1,080 bps at 100.
+- Horizon: all `CREDIT_PRODUCT_TERM_DAYS` except `supplier_credit` (90) exceed 365 days,
+  so no maturity — and therefore no default path — is reached within one year.
+- Terminal payout: `liquidation.total` already deducts `sum(balanceCents)`, which
+  includes capitalized interest; subtracting another `balance × bps / 10 000` (`TL-13`)
+  is a mathematically visible over-deduction.
+
+## Prior-item rechecks
+
+| Prior ID | Status |
 |---|---|
-| source-verified | All nine stage matrices, traces and findings TL-A..TL-F |
-| committed-artifact | none |
-| runtime-probed | none |
-| historical | Prompt notes TL-01–TL-06 and the prior `TERM-A..D` report; cross-checked against current source, not trusted as open |
+| TL-01 | resolved — `get_credit_status`/`get_lender_status` gate caller flags under `whatIf`, echo `ignoredArgs` |
+| TL-02 | resolved — `lenderStandingTermFactor` applied in `issueTermLoan` (and the line rate) |
+| TL-03 | resolved — invalid amount refused at the validation boundary / handler |
+| TL-04 | resolved — `LEAD_TIME_EXCEEDS_HORIZON` returns before any guarantee fee |
+| TL-05 | open — no entity-specific seed-1 interest evidence artifact |
+| TL-06 | resolved — `refinance_loan` refuses with `ALREADY_REFINANCED` and `-refi-` duplicate-id guard |
 
-## Severity ranking and counts
+## What was NOT verified
 
-Critical 0 · High 1 (TL-A) · Medium 3 (TL-B, TL-C, TL-D) · Low 3 (TL-E, TL-F, TL-G). Seven open findings total; the authoritative list with fixes and regressions is `findings-and-fixes.md` (TL-A..TL-G).
-
-## Confidence and limits
-
-- **High confidence** on the structural loop: all nine stages are traced to live callers, with unique registry entries, balanced ledger postings, Night composition, invariant checks and NAV treatment.
-- **High confidence** on TL-A (generated schema admits `premiumRate`, handler never reads or echoes it) and TL-B (eligibility validation absent only on the `request_credit` collateral path).
-- **Medium confidence** on TL-C/TL-D: the missing notices/markers are clear in source; whether they are intended policy (forced-liquidity draws as consented) is a product decision, so the finding is framed as hidden-state/agent-friction rather than a money-mint defect.
-- **Low confidence / Not verifiable** on economics: no fixed-seed 365-day reconciliation or second-year repeat was run; no entity-specific seed-1 interest evidence exists (TL-05 caveat).
-- A source-only audit can establish the defects above, but cannot claim runtime success of the dispatcher path.
+- No `bun test`, no full check chain, no live model provider.
+- No fixed-seed public-dispatcher probe (not authorized); therefore no claim that a
+  dispatcher call succeeds, that a 365-day run reaches a terminal state, or that the
+  opening-to-year-end hash is stable.
+- No committed artifact was used to establish today's status.

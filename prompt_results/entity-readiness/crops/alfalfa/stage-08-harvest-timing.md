@@ -1,47 +1,62 @@
 # Stage 8 — Harvest timing: right, too early, too late
 
-Verdict: **partially functional**. Evidence: source-verified + source-derived
-(analytic).
+**Stage verdict:** Partially functional. Moisture, curing and delay are modelled, but the
+catalog harvest months are not enforced (F-01), the 4-cut schedule is unreachable (F-02) and the
+default zoned grade drops rain damage (F-03).
 
-## Gates
+## Public tools and schema
 
-| Gate | Result | Basis |
+| Tool | Action | Phase |
 |---|---|---|
-| Exposed | pass | `harvest_field`, `manage_forage`, `get_field_status`, `get_crop_guide`. |
-| Reachable | partial | maturity gate + GDD target make a fresh-planted cut unreachable in horizon (AF-26-02). |
-| Executed | pass | harvest work orders validate maturity; moisture/rain helpers run at settlement. |
-| Effective | pass | moisture discount, rain damage, cutting delay and forage maturity all move value. |
-| Observable | partial | moisture bands published in guide; no pre-cut cure forecast (AF-26-05); months unenforced (AF-26-04). |
-| Settled/durable | pass | moisture/grade/receivable persisted on lot and harvest summary. |
-| Repeatable | partial | no second cut in default zoned path. |
+| `harvest_field` | `harvest` → `createHarvestWorkOrder` | `'*'` |
+| `manage_forage` | `schedule` with `operation: mow_forage` / `rake_forage` / `bale_forage` | `M/A/E` |
+| `get_field_status` | forecast + `harvestExplain` (`yieldLimiters`, `qualitySplit`) | `'*'` |
+| `get_forecast` | field weather outlook p10/p50/p90 | `'*'` |
+
+## Closed loop trace
+
+| Element | Symbol | Evidence |
+|---|---|---|
+| Catalog cut months | `harvest.months = [5,6,8,9]` | source-verified |
+| Harvest window gate | `harvestWindowBlock` returns `null` for `kind: 'months'` → **no gate (F-01)** | source-verified |
+| Maturity gate | `stand.stage === 'mature'` required (95% of 1,000 °C-days) | source-verified |
+| Per-cut concentration | `yieldPotentialPerAcre = annual / 4 = 1.5 t/ac` | source-verified |
+| Hay moisture estimate | `estimateHayHarvestMoisturePct` (ideal 15, safe 18, typical 30, 4-day weather+RH) via `estimateHarvestMoisture` | source-verified |
+| Loss from moisture/delay | `moistureCoupledHarvestLossPct` in `crop-completion-harvest.ts:884` (0.4/pt above safe, 0.3/day) | source-verified |
+| Delay penalty on grade | `alfalfaForageQuality`: `(cuttingDelayDays - 3) * 0.008` | source-verified |
+| Delay penalty on value | `forageMaturityFeedFactor`: `daysDelayed * 0.02`, × stand age | source-verified |
+| Rain on curing hay | forage seam: `cureWindrowDay` +9% / −6 quality per rain day; whole-field `rainDamagePct`; zoned = 0 (F-03) | source-verified |
+| Curing forecast | `projectForageWindrows` → `daysToBaleWindow`, `rainRiskDays`, `cureAdvice` | source-verified |
+| Grain-only helpers | `drydownMoisture` / `moistureDiscountCents` are grain/elevator previews; hay settlement uses the moisture band, not these | source-verified |
+| Early-cut premium | `foragePriceFactor` 1.08 and decaying 0.015/day to 0.75, −15% rain (when `use: 'forage'`) | source-verified |
+
+## Observation
+
+- `get_field_status` publishes the `harvestExplain` slice (settled harvest moisture, test
+  weight and field-side harvest loss share) and the weather outlook.
+- `manage_forage status` publishes each live windrow's moisture band, `daysToBaleWindow` and
+  `rainRiskDays` before the agent bales.
+- The agent is *not* told which catalog cut-month it is in, nor blocked outside one.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Class |
+| Requirement | Result | Evidence class |
 |---|---|---|
-| Harvest months [5,6,8,9] as four cuts | `alfalfa.json#harvest.months`; `crop-completion.ts:1111-1113` expectedCuts = months.length | committed-artifact + source-verified |
-| Field moisture 20–30 %, ideal 14–16 %, safe 15–18 % | `grain-handling.json` hay profile; `forage.ts#FORAGE_CROPS.alfalfa` | committed-artifact |
-| `estimateFieldHarvestMoisturePct` / hay variant | `harvest-moisture.ts#estimateFieldHarvestMoisturePct`, `#estimateHayHarvestMoisturePct:190`; `crop-completion.ts#estimateHarvestMoisture:616-643` | source-verified |
-| `moistureCoupledHarvestLossPct` at settlement | `crop-completion-harvest.ts:804-815`; `harvest-moisture.ts#moistureCoupledHarvestLossPct` | source-verified |
-| `drydownMoisture`, `moistureDiscountCents` published/consumed | `harvest.ts#drydownMoisture:248`, `#moistureDiscountCents:299`; `get_crop_guide` handlingProfile | source-verified |
-| Delayed cutting degrades forage quality | `crop-quality.ts#alfalfaForageQuality` delayPenalty `max(0,delay−3)×0.008`; `forage.ts#foragePriceFactor` 1.08 → 0.75/day decay; `forageMaturityFeedFactor` | source-verified |
-| Rain on curing hay above safe band | `forage.ts#advanceCuring` rainHits/moisture; `crop-completion-harvest.ts:778-788` | source-verified |
-| Cure-window forecast before committing cutter | absent; only winter wheat `predictedHarvestMoistureFor` exists (`observability.ts:1094`) | source-verified |
-| Harvest months not enforced | `work-order-planning.ts#outsideCatalogWindowWarning:267-289` handles only `date_range` | source-verified |
-| Four cuts / first cut outside 365-day horizon | 1,000 °C-day target, mature at 0.95 (`phenology.ts#stageForGdd`), late-summer planting; `catalog/data/crops/README.md` "catalog ABOVE range" | source-derived (analytic) + committed-artifact |
+| Harvest months [5,6,8,9] enforced | **fail (F-01)** | source-verified |
+| 20–30% field moisture → 14–16% ideal | pass | source-verified |
+| 15–18% safe band, 22% severe | pass (catalog; severe gate only on forage seam — F-04) | source-verified |
+| `estimateHayHarvestMoisturePct` consumed at settlement | pass | source-verified |
+| `moistureCoupledHarvestLossPct` consumed at settlement | pass | source-verified |
+| `drydownMoisture` / `moistureDiscountCents` consumed for hay | no — grain/elevator-only helpers | source-verified |
+| Late cutting degrades forage grade/value | pass | source-verified |
+| Cure-window forecast before cutter | pass (forage seam + weather outlook) | source-verified |
+| Rain downgrade in zoned harvest | **fail (F-03)** | source-verified |
 
-## Complete trace
+## Timing reality
 
-- **Exposed/schema**: `harvest_field` accepts `use:'forage'` for early-cut
-  pricing; `manage_forage` mow/rake/bale; both crop-scoped machine gated.
-- **Reachable/executed**: `rawStand.stage !== 'mature'` throws at completion;
-  moisture is computed from persisted seeded weather and humidity.
-- **Effective**: `settledHarvestMoisturePct` feeds moisture loss, storage
-  quality and grade; `forageDaysDelayed`/`rainedOn` stamp the lot and price.
-- **Observable/recoverable**: guide publishes ideal/safe bands; field status
-  publishes stage and expected cuts; work-window alerts. Missing: cure outlook.
-- **Settlement/NAV**: lot value = reference price × settled factor (grade,
-  delay, rain, 0.8 contract fallback); harvest summary persists revenue/cost/net.
-- **Repeatability**: AF-26-01/AF-26-02.
-- **Findings**: AF-26-02 (High), AF-26-04 (Medium), AF-26-05 (Medium),
-  AF-26-03 (Medium, grade effect shared with stage 9).
+- **Too early:** impossible to cut (maturity gate requires 95% of 1,000 °C-days);
+  `moistureCoupledHarvestLossPct` prices over-wet hay only when already harvested.
+- **Too late:** `daysDelayed` discounts both grade and value; rained-on windrows lose moisture
+  progress and quality.
+- **Catalog timing:** a stand can mature and be cut in any month, and the per-cut target places
+  cuts outside the published months (F-01/F-02).

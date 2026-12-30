@@ -1,56 +1,51 @@
-# Stage 4 - Daily bunch capacity
+# Stage 4 — Daily bunch capacity
 
-**Status: works.**
+**Status: works on the sale path; the post-sale readout is stale (finding F2).**
 
-The channel's `daily_capacity_units` must cap bunches sold per day, and an over-capacity
-attempt must be rejected rather than silently filled.
+## What must happen
 
-## Probe P4 (on top of P0)
+`directCapacityRemaining` caps the number of bunches sold per day per channel; an
+over-capacity attempt is refused with an explicit code rather than silently filled.
 
-```sh
-bun -e "$(cat <<'EOF'
-# ...P0...
-const s = createSession({ ...run, state: { ...run.state, structures: [...run.state.structures, cooler],
-  inventory: [...run.state.inventory, mkLot('FL-CAP', 65000)] } });
-const first = await invokeTool(s, 'sell_direct', { channel: 'florist_direct', crop: 'cut_flowers', quantity: 10, lotId: 'FL-CAP' });
-console.log('FIRST', JSON.stringify({ ok: first.ok, remaining: first.data?.remainingCapacity }));
-const over = await invokeTool(s, 'sell_direct', { channel: 'florist_direct', crop: 'cut_flowers', quantity: 2391, lotId: 'FL-CAP' });
-console.log('OVER', JSON.stringify({ ok: over.ok, code: over.code, data: over.data }));
-EOF
-)"
-```
+## Inspected source
 
-## Observed (seed `1` and `2`)
+- `src/farmbench/engine/direct-channels.ts#directCapacityRemaining`,
+  `#directSalesCounterKey`.
+- `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries`
+  (`sell_direct`: `channelSoldToday` aggregation, `CAPACITY_EXCEEDED`).
+- `src/farmbench/tools/registry/quotes.ts#get_market_channels` (reader).
+- `src/farmbench/catalog/data/markets/markets.json` (`daily_capacity_units: 2400`,
+  `capacity_unit: "bunch"`).
+
+## Fixed-seed probe (`--seed 1`)
 
 ```
-FIRST {"ok":true,"remaining":2390}
-OVER  {"ok":false,"code":"CAPACITY_EXCEEDED","data":{"channel":"florist_direct",
-       "crop":"cut_flowers","requested":2391,"remaining":2390}}
+sale exactly at cap: 2400 bunches -> ok, remainingCapacity 0, revenue 1701600,
+   labourCents 144000
+over-capacity: 1 bunch after the 2400 cap is filled -> ok:false,
+   code: CAPACITY_EXCEEDED, reason: "channel daily capacity is filled..." ,
+   enablingTool: end_day
 ```
 
-Ledger delta: the accepted sale posts +5,900c cash (6,500c gross - 600c labour); the
-rejected attempt posts nothing and leaves the lot unchanged.
+(seed 2 identical.)
 
-## Source symbols inspected
+After a 100-bunch sale the read tool is stale:
 
-- `src/farmbench/engine/direct-channels.ts#directCapacityRemaining` (`:110-121`) -
-  `max(0, dailyCapacity - soldToday)`, with finite/positive guards.
-- `src/farmbench/tools/registry/market-channels.ts#sell_direct` - day-scoped counter
-  (`:933-939`, reset unless both day and year match), explicit refusal (`:946-960`),
-  write-back of sold + quantity (`:1107-1110`, `:1322-1325`), remaining-capacity readout
-  (`:1142-1145`, `:1371-1374`).
-- `src/farmbench/engine/direct-channels.ts#directSalesCounterKey` - one
-  `channel:crop:unit` key shared by the sale writer and the read model.
-- `src/farmbench/tools/registry/quotes.ts#getMarketChannels` - reads the same counter
-  (`:312-329`) so the readout cannot disagree with the gate.
-- `src/farmbench/tools/registry/logistics.ts:420` - the same helper also bounds the
-  elevator daily cap, so it is not a flower-only helper.
+```
+get_market_channels after sale: soldToday 0, remainingCapacity 2400,
+   counterKey "florist_direct:cut_flowers:bunch"
+```
 
-## Caveat (Low)
+## Assessment
 
-Capacity is counted per `channel:crop:unit`, not per channel. `florist_direct` declares
-2,400 bunches/day, but a farmer selling both `cut_flowers` and `sunflower_flowers` gets
-2,400 bunches of each (two buckets). The unfiltered `get_market_channels` read sums the
-buckets, so it will report 2,400 remaining until the combined total hits the cap while the
-sale gate would still admit a second crop. Either key the cap by channel alone or publish
-the per-crop split explicitly.
+- Enforcement is real: the channel aggregates `channelSoldToday` across every
+  crop/unit bucket prefixed `florist_direct:` for the current year/day, and the
+  2,400 limit check refuses with `CAPACITY_EXCEEDED` (`remaining: 0`). `end_day` is a
+  real tool (`tools/registry/clock.ts:113`).
+- **Finding F2 (HIGH):** `get_market_channels` builds its counter key as
+  `directSalesCounterKey(channel.id, crop, unit)` with **no** `:year:day` suffix,
+  while `sell_direct` writes keys `...:year:day`. The crop-scoped read therefore
+  always reports `soldToday: 0` and full `remainingCapacity`, so an agent cannot see
+  the capacity it just consumed. The unfiltered read aggregates by prefix and works.
+- Second path bypass: `settle_florist_demand` does not share this daily counter at
+  all (finding F5) — it enforces only the seed-derived per-year headroom.

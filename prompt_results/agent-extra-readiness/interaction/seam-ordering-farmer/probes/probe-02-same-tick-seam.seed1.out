@@ -1,0 +1,60 @@
+{
+  "seed": "1",
+  "fieldId": "F-001",
+  "directions": [
+    {
+      "label": "stale_true_after_freeze",
+      "injectedFreshTruth": {
+        "isTrafficable": false,
+        "reason": "frozen",
+        "persistedFlag": true
+      },
+      "tick1": {
+        "code": "OK",
+        "schedulerSawTrafficable": true,
+        "agronomyWroteTrafficableAfterTick": false,
+        "agronomyReasonAfterTick": "frozen",
+        "observationAfterTick": {
+          "tick": 1,
+          "trafficable": false,
+          "trafficableSourceTick": 1,
+          "trafficableAsOf": "0:1:afternoon"
+        },
+        "consumerSawFreshProducerValue": false
+      },
+      "tick2": {
+        "code": "OK",
+        "schedulerSawTrafficable": false,
+        "agronomyWroteTrafficableAfterTick": false,
+        "consumerSawFreshProducerValue": true
+      }
+    },
+    {
+      "label": "stale_false_after_thaw",
+      "injectedFreshTruth": {
+        "isTrafficable": true,
+        "reason": "trafficable",
+        "persistedFlag": false
+      },
+      "tick1": {
+        "code": "OK",
+        "schedulerSawTrafficable": false,
+        "agronomyWroteTrafficableAfterTick": true,
+        "agronomyReasonAfterTick": "trafficable",
+        "observationAfterTick": {
+          "tick": 1,
+          "trafficable": true,
+          "trafficableSourceTick": 1,
+          "trafficableAsOf": "0:1:afternoon"
+        },
+        "consumerSawFreshProducerValue": false
+      },
+      "tick2": {
+        "code": "OK",
+        "schedulerSawTrafficable": true,
+        "agronomyWroteTrafficableAfterTick": true,
+        "consumerSawFreshProducerValue": true
+      }
+    }
+  ]
+}

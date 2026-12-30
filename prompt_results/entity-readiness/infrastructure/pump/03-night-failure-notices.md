@@ -1,40 +1,60 @@
-# Stage 3: Night failure and notices
+# 3. Night failure and notices
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe was performed).
+## Scope
+
+Verify `advanceInfrastructureNight` (called from `automation.ts`) applies the
+risk `min(0.9, ((100−condition)/100)×0.2 + overdueDays×0.002)` to uninspected
+overdue assets and emits `INFRASTRUCTURE_FAILED`/`INFRASTRUCTURE_INSPECTION_DUE`
+notices. A silent failure or a notice with no state change is a finding.
+
+## Verdict
+
+**Partially functional.** The Night pass is a live scheduler step, applies the
+stated risk to uninspected overdue assets, applies the same 15-point condition
+loss, and emits both the general and kind-specific failure notices plus the due
+notice, each carrying an `enablingTool`. Two issues: the overdue input is
+inflated after a year boundary (PUMP-01), so the roll saturates on the first
+night of the annual due day; and the failure consequence for an in-flight
+irrigation order is notice-only (PUMP-02).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | no tool; Night system wired through scheduler → automation → `advanceInfrastructureNight` |
-| Reachable | PASS | runs on `clock.phase === 'night'` with a non-empty seed |
-| Executed | PASS | seeded failure roll stamps `failed` and applies the 15-point loss; notice stream emitted |
-| Effective | PASS | failed pump changes condition, service derates, stock water and NAV — not notice-only |
-| Observable and recoverable | PASS | `INFRASTRUCTURE_FAILED`, kind-specific `INFRASTRUCTURE_FAILED_PUMP`, `INFRASTRUCTURE_INSPECTION_DUE`, each with ids and `repair_infrastructure_asset`/`inspect_infrastructure_asset` |
-| Settled and durable | PASS | asset row mutated once; stamps suppress repeat notices per year; invariant hub revalidates |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Live Night caller | pass | source-verified | `automation.ts#runNightAutomations` calls `advanceInfrastructureNight(state, clock, seed)` first (574); scheduler invokes `runNightAutomations` on `completedClock.phase === 'night'` (`scheduler/index.ts` 2324–2335) |
+| Risk formula | pass | source-verified | `risk = Math.min(0.9, ((100 − asset.conditionPct)/100)*0.2 + overdueDays*0.002)` (`infrastructure-assets.ts` 3395–3400) |
+| Preconditions | pass | source-verified | skips `asset.failed === true`, skips `lastInspectedYearIndex === clock.yearIndex`, skips `clock.day < asset.dueDay` (3391–3395) |
+| Failure state change | pass | source-verified | sets `failed`, `failedYearIndex`, `failedDay`, and `conditionPct = max(0, conditionPct − 15)` (3406–3417) |
+| Seed stream | pass | source-verified | `uniform(seed, 'machinery', day, 'infrastructure-night:${yearIndex}:${id}', 0)` (3401–3407) |
+| Failure notice | pass | source-verified | `INFRASTRUCTURE_FAILED` + `INFRASTRUCTURE_FAILED_<KIND>` (`infrastructureFailureCode`), each with `failedAssetIds` and `enablingTool: 'repair_infrastructure_asset'` (3495–3542) |
+| Due notice | pass | source-verified | `INFRASTRUCTURE_INSPECTION_DUE` with `enablingTool: 'inspect_infrastructure_asset'`; suppressed once per year via `lastDueNoticeYearIndex` (3425–3436, 3495–3510) |
+| Failure-notice suppression | pass | source-verified | `lastFailureNoticeYearIndex` suppresses repeats; cleared by repair (`withoutNoticeStamps`, 329–345) |
+| Notice survives to observation | pass | source-verified | `noticeEnablingTool(notice).enablingTool` preserves `notice.enablingTool` and merges into the actionable notice stream (`observe-views.ts` 7749–7768) |
+| Consequential failure | **fail** | source-verified | a pump failing with an active irrigation order only emits `PUMP_DEPENDENT_ORDER_BLOCKED`; the scheduler and `applyIrrigateCompletion` do not block the order (PUMP-02) |
 
 ## Complete trace
 
-- **Public tool / action + schema:** none (automatic Night behavior).
-- **Registration / availability predicate:** `src/farmbench/engine/scheduler/index.ts#...` (lines 2307–2314) calls `runNightAutomations` only when `completedClock.phase === 'night'`, passing `context.seed`.
-- **Handler:** `src/farmbench/engine/automation.ts#runNightAutomations` (line 556) calls `advanceInfrastructureNight(state, clock, seed)` first in the Night chain.
-- **Engine mutation:** `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight` (lines 3167–3324): for each uninspected, overdue, non-failed asset with a seed, risk `min(0.9, ((100−conditionPct)/100)*0.2 + overdueDays*0.002)`, draw `uniform(seed,'machinery',clock.day,'infrastructure-night:${clock.yearIndex}:${asset.id}',0)`; on failure sets `failed`, `failedYearIndex`, `failedDay`, `conditionPct: Math.max(0, condition−15)`. Due notices suppressed by `lastDueNoticeYearIndex`; failure notices by `lastFailureNoticeYearIndex` (both cleared by repair). Starts with `applyPumpDependentOrderExposure` for the no-asset/unchanged path and ends with `applyStorageNightTail` + `applyPumpDependentOrderExposure`.
-- **Scheduler/Night caller:** scheduler Night phase → `runNightAutomations` → `advanceInfrastructureNight` → `applyPumpDependentOrderExposure` (lines 2799–2837) → `applyStorageNightTail`.
-- **Persisted state and invariants:** failure/due stamps on `InfrastructureAssetState`; `assertInfrastructureState` validates persisted pairs.
-- **Observation/alert:** notice codes `INFRASTRUCTURE_FAILED`/`INFRASTRUCTURE_INSPECTION_DUE` (lines 3291–3302) carry `failedAssetIds` and `enablingTool`, plus kind-specific `infrastructureFailureCode('pump') → INFRASTRUCTURE_FAILED_PUMP` (lines 3303–3317); `PUMP_DEPENDENT_ORDER_BLOCKED` for active irrigation orders (Stage 4 finding).
-- **Ledger/NAV settlement:** the Night 15-point loss and `failed` flag flow to the single NAV pricer (Stage 9).
-- **Exact source symbols:** `advanceInfrastructureNight`, `runNightAutomations`, `infrastructureFailureCode`, `applyPumpDependentOrderExposure`, `applyStorageNightTail`, `uniform`.
-- **Evidence class:** source-verified.
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tool/action | no direct tool; Night system step (`advanceInfrastructureNight`) | source-verified |
+| Exact schema | n/a (engine function; no arguments) | source-verified |
+| Availability predicate | runs every Night regardless of seam presence; empty inventory short-circuits to `applyPumpDependentOrderExposure(applyStorageNightTail(...))` (3385–3392) | source-verified |
+| Dispatcher | n/a | source-verified |
+| Handler | n/a | source-verified |
+| Engine mutation | `advanceInfrastructureNight` (`infrastructure-assets.ts` 3379–3550) | source-verified |
+| Scheduler/Night caller | `runNightAutomations` → `advanceInfrastructureNight`; `applyPumpDependentOrderExposure` at both exits (3386, 3536) | source-verified |
+| Persisted state & invariants | `extendedSystems.infrastructure.assets[i]`; `lastDueNoticeYearIndex`, `lastFailureNoticeYearIndex`; `assertInfrastructureState` validates failure date pairing (3230–3377) | source-verified |
+| Observation/alert | notices land in `state.notices`; observation projects actionable notices with enabling tool; asset watch exposes `serviceState = 'blocked'` | source-verified |
+| Ledger/NAV settlement | failure changes `conditionPct` and `failed`, so `infrastructureAssetNavValueCents` write-down moves NAV next scoring | source-verified |
+| Exact source symbols | `advanceInfrastructureNight`, `infrastructureFailureCode`, `applyPumpDependentOrderExposure`, `PUMP_DEPENDENT_ORDER_BLOCKED_CODE` | source-verified |
 
-## Entity-specific checks
+## Notes
 
-- Night risk formula uses the `0.2`/`0.002` coefficients and `0.9` cap as specified; the seeded `machinery` stream is distinct from inspection's key.
-- A silent failure is prevented: every newly failed asset gets a failure notice; repeated notices are suppressed by a repair-cleared stamp, so suppression does not hide a new episode.
-- A notice with no state change is not the case here: failure mutates condition and `failed`, which change service and NAV.
+- `advanceInfrastructureNight` is called at the start of `runNightAutomations`
+  (before the Night rules and `advancePowerNight`), so a pump failure detected
+  that Night is already visible to the Night automation loop.
+- The due notice only fires from `clock.day >= asset.dueDay`; after the New
+  Year a pump that was inspected last year is not due-noticed until day 110
+  again, which is correct, but the overdue number attached to the failure roll
+  is still the inflated value (PUMP-01).
 
-## Findings
-
-- No stage-specific defect. The notice-only irrigation-block nuance for already-dispatched orders is recorded as `PU-ACTIVE-IRRIGATION-BLOCK` in Stage 4 / [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](../README.md).

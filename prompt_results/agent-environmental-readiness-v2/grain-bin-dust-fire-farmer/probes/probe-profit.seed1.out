@@ -1,0 +1,85 @@
+{
+  "seed": "1",
+  "window": {
+    "startDay": 1,
+    "endDay": 365
+  },
+  "hotBin": {
+    "policy": "hot-bin",
+    "actionCodes": {},
+    "actions": 0,
+    "spendCents": 0,
+    "moistureEnd": 22,
+    "quantityEnd": 21,
+    "gradeEnd": "sample",
+    "wetHoursEnd": 3285,
+    "saleCode": "OK",
+    "saleData": null,
+    "saleNetCents": 2079,
+    "netOfSpendCents": 2079
+  },
+  "dryAtHarvest": {
+    "policy": "dry-at-harvest",
+    "actionCodes": {
+      "VALIDATION_ERROR": 1
+    },
+    "firstActionError": {
+      "tool": "manage_storage",
+      "reason": "INVARIANT_VIOLATION",
+      "message": "Canonical JSON does not allow values of type undefined"
+    },
+    "actions": 1,
+    "spendCents": 0,
+    "moistureEnd": 22,
+    "quantityEnd": 21,
+    "gradeEnd": "sample",
+    "wetHoursEnd": 3285,
+    "saleCode": "OK",
+    "saleData": null,
+    "saleNetCents": 2079,
+    "netOfSpendCents": 2079
+  },
+  "dryNoWetClock": {
+    "policy": "dry-no-wet-clock",
+    "actionCodes": {
+      "OK": 1
+    },
+    "actions": 1,
+    "spendCents": 76119,
+    "moistureEnd": 15,
+    "quantityEnd": 553,
+    "gradeEnd": "sample",
+    "wetHoursEnd": null,
+    "saleCode": "OK",
+    "saleData": null,
+    "saleNetCents": 106463,
+    "netOfSpendCents": 30344
+  },
+  "weatherAeration": {
+    "policy": "weather-aeration",
+    "actionCodes": {
+      "OK": 3,
+      "VALIDATION_ERROR": 109
+    },
+    "firstActionError": {
+      "tool": "manage_storage",
+      "reason": "INVARIANT_VIOLATION",
+      "message": "Canonical JSON does not allow values of type undefined"
+    },
+    "actions": 112,
+    "spendCents": 8640,
+    "moistureEnd": 15.2,
+    "quantityEnd": 21,
+    "gradeEnd": "sample",
+    "wetHoursEnd": 3285,
+    "saleCode": "OK",
+    "saleData": null,
+    "saleNetCents": 3234,
+    "netOfSpendCents": -5406
+  },
+  "comparison": {
+    "dryMinusHotCents": 0,
+    "dryNoClockMinusHotCents": 28265,
+    "aerationMinusHotCents": -7485
+  }
+}

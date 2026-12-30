@@ -1,67 +1,54 @@
 # Stage 1 — Identity and profile
 
-Verdict: **fully functional** (one source-verified Low provenance finding, DBS-04).
+**Stage verdict: Fully functional (with a reachability caveat carried to stage 11).**
+Evidence: source-verified; no runtime probe.
 
-Persona: seed `1`, `realism_v1`, canonical `standard` opening, 365-day horizon.
-No runtime probe; all evidence is `source-verified` unless noted.
+## Profile identity
 
-## Gate matrix
+`PEST_PROFILES.dry_bean_sclerotinia` at `src/farmbench/engine/pests.ts:492-506` is one registry entry:
 
-| Gate | Result | Basis |
+| Field | Value | Matches prompt |
 |---|---|---|
-| Exposed | pass | single `PEST_PROFILES` entry; no placeholder/shadow registration of a pest profile (profiles are engine data, not tools) |
-| Reachable | pass | profile selected by `profileForCropState` from state crop/stage; scouting resolves it for both hosts |
-| Executed | pass | `profileForCropState` is called by agronomy, crop-zones, harvest settlement, scouting and advisory paths |
-| Effective | pass | profile supplies max loss, cost, efficacy, wetness threshold to settlement and alerts |
-| Observable / recoverable | pass | `scout_field` publishes profile id, degree days, threshold; see caveat DBS-04 on provenance |
-| Settled / durable | pass | `field.cropQuality.settledPestProfileId` persisted at Night (`agronomy.ts#createAgronomySystem`, lines 2066–2080) |
-| Repeatable / economical | pass (static) | same seed yields same profile choice; economics reported separately in Stage 11 |
+| `id` / `name` | `dry_bean_sclerotinia` / "Sclerotinia (dry bean / sunflower)" | yes |
+| `kind` | `disease` | yes |
+| `cropIds` | `['dry_bean', 'sunflower']` | yes |
+| `baseTempC` / `upperTempC` | 10 / 28 | yes |
+| `degreeDayThreshold` | 380 | yes |
+| `leafWetnessThresholdHours` | 12 | yes |
+| `actionThreshold` | 0.2 | yes |
+| `treatmentCostCentsPerAcre` | 3200 | yes |
+| `treatmentEfficacy` | 0.6 | yes |
+| `maxYieldLossPct` | 0.25 | yes |
+| `susceptibleStages` | `['flowering', 'grain_fill']` | yes |
+| `provisional` | absent (non-provisional) | settlement-eligible |
+
+`profileForCropState` (`src/farmbench/engine/pests.ts:517-566`) is the single selection authority: it filters by `cropIds`, excludes provisional profiles unless `includeProvisional: true`, honours `susceptibleStages` when a stage is supplied, and returns a `persistedProfileId` match first. `sclerotiniaHostCropIds` / `sclerotiniaAffectsCrop` (`pests.ts:665-675`) re-export the two-host set from the same profile.
+
+## Exposed and reachable
+
+- Regression entry: `TOOL_REGISTRY` contains one `dry_bean_sclerotinia`-relevant advisory tool family; no duplicate registration and no placeholder. `providerVisibleTools` filters `agentSafe === false` / placeholder entries only; this profile is not a tool, it is reached through `scout_field` (domain `field_work`, phase `*`, order 17.5), `scout_field_visit` (domain `observe`, phase `*`, order 81) and `get_field_status` (domain `observe`, phase `*`, order 1.5).
+- `scout_field` (`src/farmbench/tools/registry/field-work.ts:708`) resolves the profile with `pestProfileForCrop` -> `profileForCropState` (`field-work-advisory.ts:97-113`), which passes `includeProvisional: true` and the stand stage. `pestEpidemiologyAdvice` (`field-work-advisory.ts:116+`) returns `profileId`, `cropId`, `stage`, `pressure`, `pressureSource`, `actionThreshold`, `treatment.economicThreshold`, `treatment.currentPressure`, `forecast` and `advisoryOnly`. Numbers are derived from the stand, weather and catalog row (crop value is `pestCropValueCentsPerAcre`).
+- `get_field_status` (`src/farmbench/tools/registry/observability.ts:500+`) publishes `crop.id`, `crop.stage`, `infectionPressure`, `leafWetnessHours`, `predictedFloweringDay`, `rotationPathogenPressure` and a derived `sclerotiniaPressurePct` only for `sclerotiniaAffectsCrop` hosts (`observe-views.ts:5037-5050`).
+- Stage gates are applied where the pressure is created: `cropWeatherStress` selects the profile with `{ stage: stand.stage }`, and `agronomy` / `observe-alerts` do the same. `sclerotiniaHarvestSettlement` does not re-gate on stage: it consumes the persisted infection pressure, which is only accrued in a susceptible stage.
+
+## Trace
+
+| Step | Symbol | Evidence |
+|---|---|---|
+| Registry | `PEST_PROFILES` (`pests.ts:492`) | source-verified |
+| Selection authority | `profileForCropState` (`pests.ts:517`) | source-verified |
+| Provider surface | `scout_field` (`field-work.ts:708`), `get_field_status` (`observability.ts:500`), `scout_field_visit` (`info-economy.ts:709`) | source-verified |
+| Availability | phase `*` / `field_work` or `observe`; no extra runtime state gate | source-verified |
+| Observation | `pestEpidemiologyAdvice` (`field-work-advisory.ts:116`), `observe-views.ts:5037` | source-verified |
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class |
-|---|---|---|
-| Exactly one profile with the entity id and magnitudes | `src/farmbench/engine/pests.ts#PEST_PROFILES` lines 492–506 | source-verified |
-| Hosts are dry_bean and sunflower; no other profile claims either host | `pests.ts#PEST_PROFILES` — grep of all `cropIds` shows only line 496 includes both | source-verified |
-| Susceptible stages gate pressure | `pests.ts#PEST_PROFILES.dry_bean_sclerotinia.susceptibleStages = ['flowering','grain_fill']`; enforced by `profileForCropState` lines 550–556 and `pestPressureComponents` `agronomy.ts` lines 974–984 | source-verified |
-| Single profile-selection authority | `pests.ts#profileForCropState` lines 517–564; used by `field-work-advisory.ts#pestProfileForCrop`, `crop-zones.ts`, `crop-completion-harvest.ts`, `agronomy.ts` | source-verified |
-| Scouting exposes state-derived numbers | `src/farmbench/engine/scouting.ts#scoutingTruth` lines 57–96; `src/farmbench/tools/registry/field-work.ts#scout_field` handler lines 748–840; `field-work-advisory.ts#pestEpidemiologyAdvice` lines 116–288 | source-verified |
-| Profile magnitudes are plan-derived estimates but not provenance-tagged | `pests.ts` lines 308–311 comment ("provisional extension-service magnitudes pending calibration") and line 491 comment; no row in `catalog/provisional.ts#PROVISIONAL_REGISTER` or `catalog/source-register.ts#SOURCE_REGISTER` (grep returns none) | source-verified |
+| Claim | Source symbol | Class | Result |
+|---|---|---|---|
+| Exact seven profile numbers and two hosts | `pests.ts:492-506` | source-verified | pass |
+| Susceptible stages gate pressure | `profileForCropState` (`pests.ts:543-551`), `crop-zones.ts:2065` | source-verified | pass |
+| Profile is visible with state-derived numbers | `field-work.ts:836-849`, `field-work-advisory.ts:144-186` | source-verified | pass |
+| `scout_field` is reachable without a hidden state gate | `availableToolsForState` / phase `*` | source-verified | pass |
+| Sunflower shares the profile | `sclerotiniaHostCropIds` (`pests.ts:665-675`) | source-verified | pass |
 
-## Complete trace
-
-- **Public tool / action & schema:** `scout_field` (`field_work`, phase `*`, order 17.5) in
-  `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` lines 696–705.
-  Its provider schema is assembled by `src/farmbench/tools/registry.ts#TOOL_REGISTRY`
-  (lines 844–905) via `fallbackInputSchema`/`withRequiredArgs` and exported by
-  `#exportToolSchemas` (lines 1157–1218); aliases are normalized by
-  `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` before dispatch.
-  No schema/defect finding: the handler reads `fieldId`/`field_id`, `zoneId`/`zone_id`
-  and the advisory path reads only state/catalog-derived inputs.
-- **Registration & availability:** `TOOL_REGISTRY` asserts unique names at
-  construction (line 910–915); `providerVisibleTools` filters placeholders via
-  `isAgentAdmitted` (lines 962–969); `availableToolsForState` (lines 1054–1088)
-  applies phase and domain gates — `scout_field` is phase `*`, so it is always
-  visible once a field exists.
-- **Handler:** `field-work.ts#scout_field` lines 705–857 resolves the profile with
-  `pestProfileForCrop` and calls `field-work-advisory.ts#pestEpidemiologyAdvice`,
-  which publishes `profileId`, `degreeDayShare`, `leafWetnessHours`,
-  `economicThreshold` and `advisoryOnly: true` (lines 257–288).
-- **Engine mutation:** none required for identity; the profile is engine data.
-- **Scheduler / Night caller:** not applicable; profile selection happens inside
-  the agronomy tick and harvest completion (Stage 4).
-- **Persisted state / invariants:** `settledPestProfileId` written to
-  `field.cropQuality` at Night; validated indirectly through field/quality invariants
-  in `src/farmbench/engine/state/invariants.ts`.
-- **Observation / alert:** profile shown in `scout_field` report and in
-  `pestObservationAlerts` message text (`pests.ts` lines 791–797).
-- **Ledger / NAV:** no direct posting for identity; economics flow through Stages 5–6.
-
-## Findings referenced
-
-- **DBS-04 (Low)** — provisional magnitudes not provenance-tagged; see
-  `findings-and-fixes.md`.
-- **Resolved since prior audit:** the profile is not `provisional: true`, so it is
-  not excluded from settlement; `profileForCropState` honours insertion-order
-  deterministic tie-break and stage gating, which the prior report relied on but
-  did not verify in detail.
+**Next enabling tool offered to the agent:** `spray_field` (the threshold alert) or `scout_field` (the forecast alert), both phase `M/A/E` for the spray.

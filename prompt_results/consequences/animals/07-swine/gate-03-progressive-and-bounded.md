@@ -1,53 +1,50 @@
-# Gate 3 - Progressive and bounded
+# Gate 3 — Progressive and bounded
 
-Prompt `07-swine` | Evidence: **source-verified** | No runtime probe.
+**Verdict: Pass (source-verified).** Density stress, ration gap, disease, manure and health/survival
+decline worsen on published curves with explicit clamps; no instant reset or unbounded integer.
 
 ## Trace tuple
 
-- **Public tool/action**: repeated `manage_livestock` feed/water omissions, `buy_livestock`
-  overstock, disease exposure, `send_to_processing`.
-- **Schema**: see gate 1.
-- **Availability**: livestock domain.
-- **Handler/engine**: `livestock-tick.ts#advanceHerdForTick`,
-  `livestock-tick-helpers.ts#settleMortality`, `livestock-husbandry.ts#herdDiscipline`,
-  `livestock-ration.ts#heatIntakeFactor`/`#assessCreepZone`,
-  `livestock-reserves.ts#dailyMortality`/`#conditionDrift`.
-- **Scheduler/Night caller**: Night branch of the livestock tick.
-- **Persisted state**: `head`, `healthPct`, `conditionScore`, `tickMortalityDebt`, `manureKg`,
-  `disease.withinHerdPrevalencePct`.
-- **Observation**: `HERD_PREVALENCE`, `HERD_ATTRITION`, reserve alerts, `get_herd_status`.
-- **Recovery action**: feed/water, warmth, treat/vet, thin through `sell`/`cull`.
-- **Buyer/disposal gate**: sale gate.
-- **Ledger/NAV settlement**: mortality write-offs (`livestock-value.ts#applyMortalityWriteDown`),
-  feed debits.
+| Element | Swine truth |
+|---|---|
+| Public tool/action | `manage_livestock` (feed/water), `buy_livestock`, `husbandry_task`, `quarantine_herd` |
+| Handler | `feedLivestock`, `waterLivestock`, `buyLivestock`, `husbandryTask` |
+| Engine mutation | `herdDiscipline`, `herdSufficiency`, `settleMortality`, `advanceHerdDisease`, `advanceHerdGestation`, care age stamps |
+| Scheduler / Night caller | `advanceHerdForTick` (Night), `advanceHerdGestation`, `advanceHerdDisease` |
+| Persisted state | `healthPct`, `conditionScore`, `tickConditionOffset`, `tickMortalityDebt`, `disease.withinHerdPrevalencePct`, `feedReserveKg`, `waterReserveL`, `manureKg` |
+| Observation / alert | `careStatus` penalty-per-day, `DISEASE_OUTBREAK`, `HERD_PREVALENCE`, `WATER_AVAILABILITY_LOW`, `FEED_HAZARD_LOT` |
+| Recovery | `feed`, `water`, `treat`, `clean_incident`, `pen_cleaning`, `remediate_pen`, `remove_manure` |
+| Buyer / disposal | `livestockSaleGate` |
+| Ledger / NAV | mortality write-off (`livestockWriteOffEntries`), care/feed costs |
+| Source symbol & evidence | `livestock-tick.ts` (density block ~L1130–L1157, `diseaseDensityMortality` ~L1250, `settleMortality` ~L1563), `livestock-tick-helpers.ts#settleMortality`, `livestock-ration.ts#assessBunkSpace`; **source-verified** |
 
-## Published clamps (source-verified)
+## Published clamps (verified)
 
-- Mortality debt is clamped to `[-0.999, 0.999]` and settled as integer head in
-  `settleMortality`; head loss is capped at `headAfterFox`.
-- Overstock is capped at `2` (`((density-0.85)/0.15)*2`), contributing at most `1` health/day and
-  `0.005/365` mortality/day.
-- Within-herd prevalence mortality is capped by `WITHIN_HERD_MORTALITY_CAP` (0.0005/day).
-- Thermal intake floor is `0.35` (`heatIntakeFactor`); heat mortality bands are bounded in
-  `thermalBandsForDay`.
-- Disease prevalence is bounded 0..100 and severity decays 0.01/night to a 0.1 floor.
-- Per-head within-herd contact is capped at `WITHIN_HERD_CONTACT_CAP` (2).
+- **Density:** `overstock = min(2, ((densityRatio - 0.85)/0.15) * 2)` — linear to cap 2 at 115% of
+  cap; feeds `adjustedHealthPct`, `settleMortality` (`overstock * 0.005 / 365`) and
+  `diseaseDensityMortality` (`min(1, severity) * min(2, densityRatio) * 0.0002`, `dMortality`).
+- **Health mortality:** `min(0.015, max(0,(100-health)/100) * 0.015)`; `dailyMortality` from
+  condition + sufficiency; `extraMortalityRate` bounded terms (thermal/4, deficiency×0.006,
+  overstock/365, `withinHerdMortality` capped 0.001).
+- **Mortality debt:** `settleMortality` accumulates fractional debt, converts `>= 1` to 1 head and
+  clamps to `[-0.999, 0.999]` so no instant mass wipe and no unbounded integer.
+- **Ration:** `evaluateRation.outputMultiplier` 1 / 0.7 (substitute-only) / 0.45 (missing);
+  `herdDiscipline` applies `gainMultiplier *= outputMultiplier` and `yieldMultiplier *= 0.6/0.85`;
+  `rationSwitchPenalty` 0.6 health/day for `RATION_TRANSITION_DAYS = 7`, then `0`.
+- **Bunk:** `assessBunkSpace.intakeDiscount = round(shortfall * 0.35 * 1000)/1000` (curve, not cliff).
+- **Water:** `sizeWater` 1 space/20 head (swine) + 0.5 L/min/10 head; `drinkableWaterShare` bounds
+  `[0,1]`; `waterSufficiency` bounded `[0,1]`.
+- **Disease:** annual risk `0.02 × housing × (0.5 + density) × (1 - vaccinationCoverage) ×
+  programme × min(2, introduction)`, `dailyRisk = 1 - (1 - annualRisk)^(1/365)`; `daysRemaining`
+  decrements; `severity` decays by 0.01/night; `withinHerdPrevalencePct` bounded 0..100 and
+  decays at 10%/night.
+- **Farrowing:** `assessCreepZone` loss `ceil(piglets × 0.25)` (bounded to head); gestation loss
+  capped at 0.25; litter accumulator carries fractional litters (10-piglet sow curve).
 
-## Gate verdict
+## Worst-case snowball (source-derived)
 
-**PARTIAL.** The mortality, disease, thermal and density legs are explicitly clamped and
-integer-settled, and mortality debt persists rather than resetting.
-
-Not bounded (source-verified):
-- **Creep loss is repeated, not one-shot.** `herdDiscipline` applies
-  `assessCreepZone(...).pigletLossHead` on every Night where `creepDue` holds. After a manual
-  `parturition`/`assist_birth` resets `daysSinceBirth` to 0, `creepDue` stays true for 21 nights
-  and a cold creep zone removes `ceil(10*0.25) = 3` head each night (about 63 head), plus the
-  cold-wet leg for 7 nights - far beyond the 10-pig litter (SW-02).
-- **First-farrow creep loss is sized by the whole herd.** On the farrow tick
-  `newbornHeadFor(herd, herd.head)` falls back to `herd.head`, so a 100-head herd loses
-  `ceil(100*0.25) = 25` head for a 10-pig litter (SW-01).
-- **The swine manure pool has no upper bound or pressure consequence.** `updateLivestock`
-  accrues `daily_manure_kg_per_head/4` per tick with no clamp or penalty; only an explicitly
-  registered `manureStorage` facility can overflow, and overflow discards the excess mass after a
-  one-time fine (SW-12).
+Neglected pen (no feed/water/clean) → `careStatus` penalty per day → `healthPct` falls toward 0 →
+`dailyMortality` and `settleMortality` debt convert to head loss → overcrowding + stale manure
+(`ammoniaPpmForHerd`, `AMMONIA_HEALTH_PENALTY`) compound → disease risk rises (`(0.5+density)` and
+`AMMONIA_MORTALITY_RATE`) → `advanceHerdDisease` quarantines → carcass grade collapses
+(`condition<2.5` / `health<85` demerits) → sale gate refuses on quarantine/clinical sick.

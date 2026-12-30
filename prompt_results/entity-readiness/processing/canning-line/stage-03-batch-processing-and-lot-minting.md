@@ -1,51 +1,51 @@
 # Stage 3 — Batch processing and lot minting
 
-Verdict: **Partial** — a real raw lot is consumed, yield and ids are engine-derived, and caller quantity/price are refused; but the finished grade is the line's static `preserved` label (High F-01) and there is no batch idempotency key (Medium F-03). All current claims **source-verified**; no runtime probe.
+## Verdict
+
+Partially functional (source-verified). The canning path consumes a real raw lot, applies 0.9 yield and 14 min/kg labour plus 310¢/kg energy, mints a `processed_canning` lot with `VAL-BATCH-…`/`VAL-LOT-…` ids, and does not read a caller price or grade. However, an advertised `sugar_beet` lot in the catalog's standard tonne unit is refused with `INVALID_QUANTITY` (F-01), and the call has no idempotency key (F-03).
+
+## Evidence scenario
+
+Seed `1`, ruleset `realism_v1`, default opening, 365-day horizon. Not runtime-executed.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Exact source symbol |
-|---|---|---|---|
-| Exposed | One `process_value_added_batch` tool (field_work, M/A/E) | source-verified | `registry/value-added-processing.ts#valueAddedToolEntries :108-176` |
-| Reachable | Needs an owned line id and an existing positive-quantity raw lot with an accepted product id; daily capacity and cash gates; no caller-forged quantity/price | source-verified | `value-added-processing.ts#processValueAddedBatch :894-1038` |
-| Executed | Handler → `processValueAddedBatch` → `consumeInventoryQuantity` + ledger + `recordChainAudit` | source-verified | `registry/value-added-processing.ts:117-174`; `value-added-processing.ts:887-1190` |
-| Effective | Output kg = `floor(consumedKg × 0.9 × 1000)/1000`; minted as `processed_canning`, unit `kg`, id `VAL-LOT-<lineId>-<year>-<day>-<seq>`; batch id `VAL-BATCH-<seq>` | source-verified | `processValueAddedBatch :1011`, `:1055-1066`, `:1113-1130` |
-| Caller proof | Handler reads only `lineId`/`line_id`, `lotId`/`lot_id`, `packaged`; price keys echoed in `ignoredArgs`; price/attestation aliases filtered from provider schema | source-verified | `registry/value-added-processing.ts:117-138`, `:159-172`; `input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS :752-762` |
-| Settled | Labour + energy (+ optional packaging) posted `inventory` debit / `cash` credit; finished lot value = consumed raw book value + weaned premium + transformation cost, never register-price minted | source-verified | `processValueAddedBatch :1019-1048`, `:1082-1105` |
-| Observable | Result discloses processed/output kg, source and remaining quantity, remaining capacity; `get_value_added_status` lists batches and finished lots | source-verified | `processValueAddedBatch :1165-1188`; `registry/value-added-processing.ts:188-300` |
-| Repeatable | **No idempotency key**: two identical calls mint two lots, consume more raw stock and post the cost twice | source-verified | `processValueAddedBatch :887-893`, `:1055-1066`, `:1086-1105` (F-03) |
-| Grade truth | Finished lot uses `profile.grade` (`preserved`) for every non-flower source, including graded post-harvest produce | source-verified | `processValueAddedBatch :1120-1128` (F-01) |
+| Gate | Public tool / action and schema | Registration and availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence | Result |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `process_value_added_batch` (phase `M/A/E`, domain `field_work`; schema carries `lineId`/`line_id`, `lotId`/`lot_id`, `packaged` plus generated common keys) | `valueAddedToolEntries`, order 145.2; no prerequisite/available predicate | `process_value_added_batch` | `processValueAddedBatch` | Synchronous; capacity counter resets per day key | Batch persisted with `id`, `lineId`, `outputLotId`, `sourceLotId`, `sourceGrade`, `sourceValueCents`, `kind`, dates, shelf life, `spoiled`, `processedKg`, packaging; `assertValueAddedState` bounds batch count (24), sequence and capacity ledger | `get_value_added_status` and `valueAddedObservation` expose batch age, shelf life, output kg/value; `advanceProcessingNight` emits expiry notices | Debits `inventory` for labour+energy+packaging and credits `cash`, once-key `VALUE-ADDED-COST:${batch.id}`; raw-to-made transfer stays inside the inventory asset account | `src/farmbench/tools/registry/value-added-processing.ts:116-190`; `src/farmbench/engine/value-added-processing.ts:945-1245` | source-verified | Pass with F-01/F-03 caveats |
+| Reachable | Owned line + raw lot | `processValueAddedBatch` requires an owned line id, an existing positive raw lot, supported product id, no hold/withdrawal/lien/unsound grade, and sufficient cash | Handler then engine | Rejects `UNKNOWN_ID`, `INVALID_QUANTITY`, `UNKNOWN_PRODUCT`, `CAPACITY_EXCEEDED`, `RECORD_CAP_EXCEEDED`, `NO_PROVENANCE`, `INSUFFICIENT_FUNDS`, `EXPIRED_PRODUCT`, `RESIDUE_HOLD_ACTIVE`, `SALE_REQUIRES_LIEN_RELEASE`, `UNSOUND_LOT`, `WITHDRAWAL_BLOCKED` | n/a | Every refusal returns original state | Status reports remaining capacity | No posting on refusal | `value-added-processing.ts:950-1130` | source-verified | Pass |
+| Raw input mapping | `rawInputProductId` and `canning.inputAliases` | `canning` maps `produce`, `potato`, `tomato`, `carrot`, `onion`, `cabbage`, `lettuce`, `pumpkin`, `sugar_beet` | `processValueAddedBatch` | `sourceQuantityKg = rawLotQuantityKg(unit, quantity, productId)` | n/a | Supported unit map is only `kg`, `lb`, `cwt` plus flower bunches | n/a | n/a | `value-added-processing.ts:216-286` | source-verified | **Fail for `sugar_beet` in `t`** |
+| Yield and capacity | `processedKg = min(sourceKg, remainingKg)`; output `floor(consumedKg * 0.9, 3 decimals)` | `canning` capacity 240 kg/day, yield 0.9 | `processValueAddedBatch` | `consumeInventoryQuantity` consumes the exact units; output lot quantity is `outputKg`; daily used kg is stored by day key | Night does not process; daily key resets naturally when `processedDayKey` changes | `processedTodayKgByLine[lineId]` capped at 240; invariant checks finite and <= capacity | Status and observation report used/remaining kg | Posting is only the transformation cost, not a register margin | `value-added-processing.ts:1035-1100, 1180-1235` | source-verified | Pass |
+| Caller cannot set price/grade/quantity | `grade`, `priceCents`, `priceCentsPerKg`, `valueCents`, `quantity` | Handler ignores grade/price; `ignoredArgs` echoes price/grade keys; quantity is not read | `process_value_added_batch` | Engine reads `source.grade` and `source.valueCents` only | n/a | Finished grade is `profile.grade` (`preserved`) unless the source is downgraded or is a flower; batch records `sourceGrade` | Status reports output grade | No caller mark reaches the ledger | `src/farmbench/tools/registry/value-added-processing.ts:145-190`; `value-added-processing.ts:1106-1150` | source-verified | Pass (with F-09 schema note) |
+| Idempotency | No request key | No guard | `processValueAddedBatch` | A replay may consume more of the same source lot and mint a new batch | n/a | Batch sequence retained in `batchSequence` | Status shows multiple batches | A replay posts a second transformation cost | `value-added-processing.ts:1135-1145` | source-verified | **F-03 Medium** |
 
-## Complete trace
+## Trace narrative
 
-- **Public tool/action and exact schema.** `process_value_added_batch`, action `process_value_added_batch`, field_work, M/A/E (`registry/value-added-processing.ts:109-116`). The description states caller grade/price keys are ignored and a raw kg lot or flower bunch lot is accepted. Provider-facing schema is the generated closed fallback: handler key `packaged` (`input-schema-fallbacks.ts#VALUE_ADDED_HANDLER_ARG_KEYS :238-242`) plus `COMMON_TOOL_ARG_KEYS` (`lineId`, `lotId`, `quantity`, `grade`, …). Caller price aliases (`priceCents`, `priceCentsPerKg`, `price`, …) are removed by `fallbackArgKeysFor`'s `REJECTED_PRICE_ARG_KEYS` filter (`:1401-1420`).
-- **Registration / availability predicate.** Single entry at order 145.2; admitted and phase-gated like stage 1 (`registry.ts#availableToolsForState :1054-1088`). It is not gated on an installed line — a call with an unknown `lineId` is a handler refusal, not a hidden state requirement.
-- **Handler.** `registry/value-added-processing.ts:117-174`: resolves `lineId`/`lotId` aliases; runs the paid disposal exit for refused perennial/flower lots first (`:121-130`); passes `packaged` through; on failure echoes `lineId`, `lotId` and, for `EXPIRED_PRODUCT`, `enablingTool: 'dispose_expired_finished_good'` (`:139-150`); on success echoes result data, a `redirect: ['sell_direct']` for canning/freezing, and `ignoredArgs` for any caller grade/price keys present (`:152-173`).
-- **Engine mutation.** `processValueAddedBatch` (`value-added-processing.ts:887-1190`): resolves line and source (`UNKNOWN_ID`), refuses an expired graded source (`:903-908`), non-positive quantity (`:909`), non-positive kg (`:918-920`), an input product outside `inputAliases` (`:921-930`), a source-herd withdrawal (`:940-949`), zero remaining daily capacity (`:960-970`), the 24-batch cap (`:972-974`), non-integral/overflow unit math (`:975-1010`), non-positive yield output (`:1011-1018`), insufficient cash (`:1029-1031`), and a valueless source (`:1036-1038`). Success: `consumeInventoryQuantity` (`:1050-1054`), deterministic `VAL-BATCH-<seq>` / `VAL-LOT-<lineId>-<year>-<day>-<seq>` ids (`:1055-1066`), a `ProcessingBatchState` with shelf life 365 days (372 if packaged) and inherited withdrawal tick (`:1061-1081`), ledger posting (`:1086-1105`), minted lot (`:1113-1130`), and updated per-line daily kg counter (`:1137-1154`). A `VALUE_ADDED_CHAIN` audit record is written with `evidenceTool: 'process_value_added_batch'` (`:1109-1164`).
-- **Scheduler/Night caller.** Batch processing is synchronous; there is no work order. The resulting lot is aged by `advanceProcessingNight` from `engine/labor-system.ts#runNightDomainPasses :533` (stage 4).
-- **Persisted state and invariants.** Batch in `extendedSystems.valueAdded.batches`, lot in `state.inventory`, `batchSequence` high-water mark and `processedDayKey`/`processedTodayKgByLine` counters (`ValueAddedState :668-678`). `assertValueAddedState` caps batches at `MAX_PROCESSING_BATCHES = 24`, enforces unique/`VAL-BATCH-<n>` ids, valid `producedDay` 1..365, `shelfLifeDays ≥ 1`, boolean `spoiled`, and `batchSequence ≥` highest live suffix (`invariants-extra.ts:981-1008`), called from `invariants.ts:158`.
-- **Observation/alert.** `recordNightNotice` expiry and cure notices (`value-added-processing.ts:1279-1303`); `valueAddedAlerts` pending-expiry rows (`observe-alerts.ts#valueAddedAlerts :2229-2301`); `get_value_added_status` batch/finished-lot readout (`registry/value-added-processing.ts:188-300`).
-- **Ledger/NAV settlement.** Labour = `consumedKg × 14 × 25¢/min` = 84,000¢ at full 240 kg/day; energy = `consumedKg × 310` = 74,400¢/day; packaging = 3¢/kg if requested. These post once per successful call to `inventory`/`cash` (`:1086-1105`); finished lot value enters the `inventory` NAV bucket once (`scoring.ts:771-803`). The register price (1,200¢/kg) is deliberately **not** capitalised at booking — `valueCents = consumedValueCents + weaned premium + totalCost` (`:1039-1048`).
+1. **Dispatch.** `process_value_added_batch` reads `lineId`/`line_id` and `lotId`/`lot_id`; it validates that the line belongs to the state before any side effect. It then checks for a quality-refused fruit/flower lot and, if so, routes to the existing disposal helper instead of processing it.
+2. **Engine intake.** `processValueAddedBatch` resolves the line profile, finds the raw lot, and enforces: positive quantity; no expired graded lot; no hold/quarantine/residue hold; no lien; no unsound grade; positive kg quantity; accepted input alias; no active withdrawal; non-zero remaining daily capacity; batch cap; positive consumable units and output.
+3. **Units.** For `potato` (catalog unit `cwt`) and `pumpkin` (unit `lb`), `rawLotQuantityKg` converts correctly. For `sugar_beet` (catalog unit `t`) it returns 0 because `RAW_UNIT_KG` omits tonnes, so the legally harvestable cane-beet input cannot enter this line. This is F-01.
+4. **Yield and costing.** The engine consumes `min(sourceKg, remainingKg)` from the source lot, computes `outputKg = floor(consumedKg * 0.9 * 1000) / 1000`, and calculates labour `consumedKg * 14 * 25¢`, energy `consumedKg * 310¢`, plus optional packaging `consumedKg * 3¢`. It requires the source lot to carry positive booked value (`NO_PROVENANCE` otherwise), then capitalises `rawConsumedValue × gradeMultiplier(source.grade)` plus costs into the finished lot's `valueCents`.
+5. **Minting.** The output lot id is `VAL-LOT-${lineId}-${year}-${day}-${sequence}` and the batch id is `VAL-BATCH-${sequence}`. The batch persists source lineage, `sourceGrade` and value, timestamps, profile shelf life, packaging and `spoiled: false`. The inventory quantity is kg and is the actual output kg, not the input kg.
+6. **Ledger.** Only the transformation cost crosses the ledger: debit `inventory`, credit `cash`, with the once key `VALUE-ADDED-COST:${batch.id}`. The raw-to-finished value transfer is internal to the inventory account, so no register-price margin enters NAV at booking time.
+7. **Observation.** `get_value_added_status` derives age, effective shelf life, remaining days, spoilage share and expected revenue from the persisted batch and lot. `get_value_added_status` and `valueAddedObservation` read the same state.
 
-## Failure paths (source-verified)
+## Failure paths (non-destructive)
 
-| Condition | Code | Non-destructive? |
+| Condition | Code | State effect |
 |---|---|---|
-| Unknown line / unknown lot | `UNKNOWN_ID` (`:896`, `:899`) | Yes — original state returned; two distinct failures share one code (Low F-06) |
-| Expired graded raw lot | `EXPIRED_PRODUCT` + enabling tool (`:903-908`) | Yes |
-| Non-positive quantity / kg / yield output | `INVALID_QUANTITY` (`:909`, `:918`, `:1012`) | Yes |
-| Wrong input product | `UNKNOWN_PRODUCT` (`:929`) | Yes |
-| Source-herd withdrawal | `WITHDRAWAL_BLOCKED` (`:948`) | Yes |
-| No daily capacity / 24-batch cap / insufficient cash / valueless source | `CAPACITY_EXCEEDED`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `NO_PROVENANCE` (`:961`, `:972`, `:1029`, `:1036`) | Yes |
-| Duplicate batch (repeat identical call) | **No guard** — mints another lot, consumes more raw stock and reposts cost | No — High-value state changes (F-03) |
+| Unknown line or lot | `UNKNOWN_ID` | None |
+| Zero/negative raw quantity | `INVALID_QUANTITY` | None |
+| Tonne sugar beet (F-01) | `INVALID_QUANTITY` | None |
+| Product not accepted by line | `UNKNOWN_PRODUCT` | None |
+| Daily capacity exhausted | `CAPACITY_EXCEEDED` | None |
+| More than 24 active batches | `RECORD_CAP_EXCEEDED` | None |
+| Source value missing | `NO_PROVENANCE` | None |
+| Cash below transformation cost | `INSUFFICIENT_FUNDS` | None |
+| Held/residue/withdrawal/lien/unsound | corresponding gate code | None |
+| Expired graded lot | `EXPIRED_PRODUCT` | None (handler echoes disposal hint) |
 
-## Resulting findings
+## Findings
 
-- **F-01 (High)** static finished grade, `value-added-processing.ts:1120-1128`.
-- **F-03 (Medium)** no idempotency key, `value-added-processing.ts:887-893`.
-- **F-06 (Low)** ambiguous `UNKNOWN_ID`, `value-added-processing.ts:896-899`.
-
-## Limits
-
-- Source-derived output math was read, not executed; no dispatcher probe was run.
-- Tool description omits produce/cwt raw-lot sourcing for canning (Low F-06, second part); the engine itself accepts `cwt` through `RAW_UNIT_KG` (`value-added-processing.ts:257-285`) and harvest lots use crop ids with `unit: stand.yieldUnit` (`crop-completion-harvest.ts:1407-1441`).
+- F-01 (High): tonne-unit sugar beet is advertised but refused.
+- F-03 (Medium): no idempotency key; replay can consume more source.
+- F-09 (Low): `quantity` appears in the generated schema but is ignored; required arguments are not enforced at the boundary.

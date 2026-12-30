@@ -1,100 +1,45 @@
-# Stage 4 · Grade formation
+# 04 — Grade formation
 
-## Scope
+## What the persona needs
 
-Does `harvestGrade` consume test weight and protein to set the lot grade, and does the grade that reaches the
-lot carry the malting designation?
+At harvest the lot's grade must be the worst of its real measurements — moisture, test weight, protein/germination malting spec, disease/sprout — and that grade must be persisted on the lot used for the sale.
 
-Design references: `lat.md/crops.md#Yield and harvest#Harvest grading and settlement`,
-`lat.md/spatial-realism.md#Field zones`, `lat.md/core-primitives.md#Units`.
+## Docs intent
 
-## Trace
+- [[crops.md#Crops and soil#Yield and harvest#Harvest grading and settlement]]: `harvestGrade` checks moisture first, test weight second, against a 15.5% / 54 lb-per-bushel floor and a 58 lb top-grade floor; `harvestToInventory` is the single lot-mint choke point.
+- [[crops.md#Crop quality and rotation memory]]: malting barley quality reads the 9–12.5% protein band; `advanceStoredCropQuality` regrades grain lots in place.
 
-`src/farmbench/engine/harvest.ts#harvestGrade` (harvest.ts:273-295):
+## Source trace
 
-```ts
-if (moisturePct > maxMoisturePct) return 'high moisture';
-if (testWeightLbPerBu < minTestWeight) return 'light test weight';
-if (testWeightLbPerBu >= topGradeFloorLbPerBu) return 'US No. 1';
-return 'US No. 2';
-```
+- `harvestGrade(moisturePct, testWeightLbPerBu, maxMoisture, minTestWeight, topGradeFloor)` ([harvest.ts:280](/workspace/farmer-bench/src/farmbench/engine/harvest.ts:280)) — moisture → `high moisture`; then `< min` → `light test weight`; then `>= topGradeFloor` → `US No. 1`, else `US No. 2`. It consumes **test weight and moisture**; protein is not an argument.
+- `harvestGradeForCrop` ([crop-quality.ts:2918](/workspace/farmer-bench/src/farmbench/engine/crop-quality.ts:2918)) supplies the crop moisture ceiling, the crop's published minimum test weight and the top-grade floor, then calls `harvestGrade`.
+- Whole-field harvest builds the final grade with `worstGrade([...maltingGrade, ...harvestGradeForCrop(...)])` ([crop-completion-harvest.ts:1533](/workspace/farmer-bench/src/farmbench/engine/crop-completion-harvest.ts:1533)).
+- `worstGrade` ([grade-discounts.ts:128](/workspace/farmer-bench/src/farmbench/engine/grade-discounts.ts:128)) picks the candidate with the highest `GRADE_DISCOUNTS` rate, i.e. the lowest quality; ties keep the earliest candidate (so a malting lot stays `malting` because it is offered before `US No. 1`, both 0).
+- `maltingGrade` comes from `maltingBarleyHarvestSettlement` → `maltingBarleyQuality` which uses protein, moisture, germination (and DON/fusarium).
+- Zoned harvest uses the same `worstGrade([quality.grade, diseaseGrade, sproutGrade, birdGrade, shatterGrade, maltingGrade])` ([crop-zone-commit.ts:791](/workspace/farmer-bench/src/farmbench/engine/crop-zone-commit.ts:791)) and the same `harvestGrade` in `crop-zones.ts:1455`.
+- `harvestToInventory` ([harvest.ts:600](/workspace/farmer-bench/src/farmbench/engine/harvest.ts:600)) stores `grade`, `testWeight`, `moisturePct`, `valueCents`.
 
-It consumes **moisture and test weight only**; protein is not a parameter.
+## Fixed-seed runtime evidence (`--seed 1`)
 
-- Whole-field composition: `crop-completion-harvest.ts:1446-1464` calls
-  `crop-quality.ts#harvestGradeForCrop` (crop-quality.ts:2738-2752) inside
-  `worstGrade([crackedDowngrade, maltingGrade, combinedGrade, sproutGrade, quality.grade, moistureGrade])`.
-  Protein reaches the lot grade only through the separate `maltingGrade` from `maltingBarleyQuality`.
-- Zoned composition: `crop-zones.ts#harvestZone` (crop-zones.ts:1350-1383) builds its own ladder
-  (`cracked > 8% → sample`, moisture, test weight, `harvestGrade`), then
-  `worstGrade([ladderGrade, input.gradeCeiling])`. No malting/protein term exists.
-- Test weight source: `crop-quality.ts#grainTestWeightBand` (crop-quality.ts:2754-2805) and
-  `crop-completion.ts#harvestTestWeightLbPerBu` (crop-completion.ts:577-585), stored on the lot as
-  `testWeight` (`harvest.ts#harvestToInventory`, harvest.ts:854-857).
+`probe-quality-chain.ts`:
+
+- `harvestGrade(14, 52)` → `light test weight`; `(14, 56)` → `US No. 2`; `(14, 60)` → `US No. 1`; `(18, 60)` → `high moisture`.
+- `worstGrade` ordering: `malting` (0) and `US No. 1` (0) tie, so a malting lot with US No. 1 test weight stays `malting`; any `US No. 2` (0.02) or worse in the candidate list overrides `malting`.
+- `maltingBarleyQuality` output for in-band protein (10.38) with germination 96: `{accepted:true, grade:'malting', valueFactor:1.08}`; out-of-band (12.58): `{accepted:false, grade:'feed', valueFactor:0.785}`.
 
 ## What works
 
-- Test weight is a real, stored measurement, and it moves the grade: the same value is written on the lot and
-  fed to `harvestGrade`, so the grade cannot be derived from a throwaway proxy.
-- The grade is then priced by the canonical table (`grade-discounts.ts#GRADE_DISCOUNTS`): `US No. 2` −2%,
-  `high moisture` −12%, `feed` −12%, `sample` −15%, `malting` 0.
-- Zoned harvest prices the same moisture/sprout/DON/exposure factors as the whole-field path through shared
-  helpers (`settleZonedHarvest`, crop-zone-commit.ts:307-679).
+- The grade is the worst candidate across moisture, test weight, disease, sprout and malting, and the lot stores that grade plus its test weight and moisture.
+- The malting grade is correctly overridden by a worse test-weight or moisture grade through `worstGrade`.
+- `harvestGrade` does consume test weight (the prompt's suspicion that it ignores it is false for test weight).
 
-## What is broken or missing
+## What is broken or missing for an agent
 
-### 4.1 Protein never reaches `harvestGrade` (by design, but the malting term is missing on the shipped path) (high)
+1. **`harvestGrade` does not consume protein (by design) (not a defect; documentation clarity).** Protein enters only through the separate `maltingGrade` candidate. If an agent reads `harvestGrade` alone, it will not see protein. Fix docs only: say "protein enters via `maltingBarleyHarvestSettlement` → `worstGrade`".
+2. **The `light test weight` branch is unreachable for all grain (Medium).** Because `grainTestWeightBand` never returns a value below `minTestWeightLbPerBu`, the `testWeightLbPerBu < minTestWeight` branch of `harvestGrade` cannot fire from harvest state. See [02-yield-and-protein-setup.md](02-yield-and-protein-setup.md).
+3. **Stored grain regrading can move malting→feed but not the reverse (documented, OK).** `advanceStoredCropQuality` regrades malting/feed lots at night on germination decay; this is live in `crop-quality.ts` and consistent.
 
-`harvestGrade` has no protein input in either path. In the whole-field path that is compensated by
-`worstGrade(..., maltingGrade, ...)`. In the zoned path (`harvestZone`) there is no malting term at all, so a
-barley zone lot can never be graded `malting` or `feed` from protein — it only gets `US No. 1/2`,
-`high moisture`, `light test weight` or `sample`. This is the grade-formation half of the dead protein chain
-(stage 5).
+## Status
 
-### 4.2 Test-weight band is near-saturated and `light test weight` is unreachable on the whole-field path (medium)
-
-For barley the catalog band is `min=max=48 lb/bu` (`src/farmbench/catalog/data/grain-handling.json`).
-`grainTestWeightBand` derives `testWeight = base − 2 + quality × 6 = 46 + 6q` and
-`minTestWeight = base − 2 = 46`, `topGradeFloor = min(58, 48) = 48`:
-
-- `q ≥ 0.34` → 48+ → `US No. 1`
-- `q < 0.34` → 46–48 → `US No. 2` (−2%)
-- `light test weight` requires `< 46`, impossible because the derived value is `≥ 46` by construction.
-
-So test weight only toggles a 2% discount at very low cumulative quality; a 12% moisture discount dominates it.
-For corn (`56/56`) the same algebra holds. The `light test weight` branch of `harvestGrade` is dead in the
-whole-field path (it can only fire in the zoned path when a caller supplies an explicit lower `testWeight`).
-
-### 4.3 Zone harvest does not stamp protein/germination into its harvest report (high)
-
-`harvestZone` writes `harvestReport: { yieldPotentialPerAcre, biologicalYieldPerAcre,
-harvestedYieldPerAcre, cumulativeDailyQuality, qualityHistory, rotorLossPct?, crackedGrainPct? }`
-(crop-zones.ts:1414-1424). It carries no `proteinPct` or `germinationPct`, which is exactly what the malting
-contract reader requires (stage 5). The whole-field report does carry them
-(crop-completion-harvest.ts:1492-1499).
-
-### 4.4 Harvest summary rows are never written for zoned harvests (medium)
-
-`harvest-summary.ts#upsertHarvestSummary` is called only from
-`crop-completion-harvest.ts:1707` (whole-field grain) and `crop-completion.ts:1663` (flowers). Since zoned
-harvest never calls `applyHarvestCompletion`, the `manage_harvest status` readout returns no rows for the
-shipped path, and the documented `testWeightLbPerBu` column is never populated.
-
-## Fix
-
-- Fold a malting term into `harvestZone`'s ladder: `worstGrade([ladderGrade, maltingGrade, input.gradeCeiling])`
-  with `maltingGrade` from the same N-program/protein source used by the whole-field path.
-- `crop-quality.ts#grainTestWeightBand`: derive the minimum from the published band floor rather than
-  `base − 2`, or widen the realized span so `light test weight` is reachable; alternatively make the barley
-  band quality-dependent instead of a fixed 48/48.
-- `crop-zones.ts#harvestZone`: stamp `proteinPct`/`germinationPct` into `harvestReport` from persisted state.
-- `crop-zone-commit.ts#settleZonedHarvest`: call `upsertHarvestSummary` per harvested zone lot.
-
-## Evidence
-
-- File/symbol: `harvest.ts#harvestGrade`; `crop-quality.ts#harvestGradeForCrop`, `#grainTestWeightBand`;
-  `crop-completion.ts#harvestTestWeightLbPerBu`; `crop-zones.ts#harvestZone`;
-  `crop-completion-harvest.ts#applyHarvestCompletion`; `harvest-summary.ts#upsertHarvestSummary`;
-  `grade-discounts.ts#GRADE_DISCOUNTS`.
-- Probe: `get_quality_schedule {cropId:'barley', cumulativeQuality:0.7}` →
-  `testWeight 50.2` with `min 46`, `topGradeFloor 48` (i.e. `US No. 1`).
+- Evidence class: `runtime-probed` + `source-verified`.
+- Outcome: **working** — grade formation is the worst-of candidate list and consumes the realized test weight; the light-test-weight sub-band is unreachable.

@@ -1,67 +1,201 @@
-# Verification - loaders and attachments
+# Verification — loaders and attachments
 
-## Method
+Static re-verification on 2026-12-28 against the current `src/` and `lat.md/` tree.
+**No runtime probe, test, lint, typecheck, `lat check`, full check or provider was run.**
+Runtime behaviour is explicitly **not re-probed**.
 
-- Source-first reading of `src/farmbench/**` for the loader family (`skid_loader`, `skid_loader_bucket`, `skid_loader_blade`, `skid_loader_forks`) and its coupling paths, after reading `lat.md/` design docs (including `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `machinery-labor.md`, `land-water.md`, `scheduler.md`, `scoring.md`, `invariants.md`, `catalog.md`, `catalog-domains.md`, `state-seams.md`, `catalog-loaders.md`), root `README.md` and `CHANGELOG.md`.
-- Every symbol named in a deliverable was located by exact name in the current source; no helper was counted live without a caller.
-- No catalog, configuration or source file was modified.
+## Run identity
 
-## Authorized probes
+`seed=1`, `standard`, default opening scenario, observability `full`, livestock detail
+`herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day
+horizon (730 for infrastructure persistence), `realism_v1` zoned field access declared.
+Repeat seeds `2`/`3` planned, not executed.
 
-**None.** The prompt states runtime is not re-probed unless a minimal fixed-seed public-dispatcher probe is explicitly authorized. No probe was authorized in this run, so no command was executed and no hash was recorded. Claims that depend on a run are marked source-derived.
+## Evidence classes
 
-## Explicit non-re-probed statements
+- `source-verified` — every claim in this report (rg/sed reads of current `src/` and
+  `lat.md/**`).
+- `committed-artifact` — `src/farmbench/catalog/data/equipment.json` rows and the
+  read-only source tests listed below.
+- `historical` — prior `prompt_results/` (only origin of the “unexported symbol” items).
+- `runtime-probed` — **none**.
 
-- Seeds `2` and `3` were not executed; only seed `1` identity is recorded.
-- The 730-day infrastructure-persistence horizon was not executed; persistence is source-derived from `advancePhase` and the absence of any machinery year-reset.
-- No full 365-day attempt was executed; the economic arithmetic uses catalog constants (width, speed, efficiency, fuel rate, tank, prices, condition gain) and is arithmetic, not a measured run.
-- `realism_v1` zoned field access was not exercised; the standard legacy work-order path (`order.zones === undefined`) is the one read.
-- No provider, test, lint, typecheck or `lat check` was run.
+## Source symbol anchors
 
-## Source-derived checks (all passed unless listed as a finding)
+Legend: *decl* = declaration only; *local* = live caller inside its own module;
+*exported-live* = exported and called from another module.
 
-| # | Check | Result | Evidence |
-|---|---|---|---|
-| 1 | All four ids exist in the equipment catalog with `construct` capability | PASS | `equipment.json` loader rows; `catalog/equipment.ts#EQUIPMENT_OPERATIONS` |
-| 2 | All four ids absent from `starting_fleet` | PASS (scope fact) | `equipment.json` |
-| 3 | Loader has 5 L/h, 70 L tank, 0-day lead | PASS | `equipment.json` |
-| 4 | Attachments declare no fuel capacity | PASS in catalog | `equipment.json` `fuel_capacity_l: null` |
-| 5 | Attachments acquire no fuel tank | **FAIL** - `loaderFuelStamp` gives every `kind: loader` row a 70 L tank | `tools/registry/machinery.ts` lines 136-151, 1227-1228 |
-| 6 | Attachments share the loader work-hour path without separate clocks | **FAIL** - `applyMachineWear` increments each attachment's engine hours | `engine/machinery.ts` lines 265-295 |
-| 7 | `constructAttachmentGate` reads the catalog suitability row | **FAIL** - reads hardcoded table | `engine/application-constraints.ts` lines 1972-2008 |
-| 8 | Overload can be priced rather than only refused | **FAIL** - gate refuses; no live `loadT` caller | `application-constraints.ts` lines 2023-2034; `machinery-system.ts` 497/518 |
-| 9 | Tip hazard is rolled into an injury | **FAIL** - `loaderHazardFires` has no caller | `application-constraints.ts` line 2080 |
-| 10 | Loader operator certification gates order activation | **FAIL** - `loaderOperatorSafetyGate` only in unreachable branch | `scheduler/machine-capability.ts` lines 483-518 |
-| 11 | Construct gain is idempotent per order | PASS | `applyStructureConstruction` (`lastConstructWorkOrderId`), `applyInfrastructureConstruction` |
-| 12 | Construct gain is bounded per asset per year | **FAIL** - only bounded at condition 100; new order repeats | findings F-09-A04 |
-| 13 | Construct gain depends on quality/defect | **FAIL** - fixed +10 | findings F-09-A07 |
-| 14 | Construct writes field compaction | **FAIL** - `compactionUplift` only consumed at planting | `crop-completion.ts` line 1202 |
-| 15 | Infrastructure failure blocks field work and derates drainage | PASS | `infrastructureBlocksField`; `drainageAssetServiceFactor`; `applyInfrastructureServiceDerates` |
-| 16 | Failed assets are observable with ids and repair tool | PASS | `advanceInfrastructureNight` notices; `get_infrastructure_status` |
-| 17 | Repair posts once | PASS | `repair_machine` once key; `repair_infrastructure_asset` state/stamps; `repair_tile` `NO_BLOWOUT` |
-| 18 | Fire cash loss and cleanup post once | PASS | `machine-fire-loss:<eventId>`, `machine-fire-cleanup:<eventId>` |
-| 19 | Spill can be created and settled | **FAIL** - no `recordMachineSpill` caller | findings F-09-A09 |
-| 20 | Sale/auction/collateral consume condition and hours | PASS | `machineSaleQuoteCents`, `auctionRealisedGrossCents`, `resolveCollateralValueCents` |
-| 21 | Leased/liened/in-use machines refused | PASS | `LEASED_MACHINE`, `SALE_REQUIRES_LIEN_RELEASE`, `MACHINE_IN_USE` |
-| 22 | Caller price labels ignored | PASS | `IGNORED_SELL_MACHINE_PRICE_KEYS`; auction/dealer quote `ignoredArgs` |
-| 23 | Configured attachment cannot outlive its sale | **FAIL** - stamp survives | findings F-09-A05 |
-| 24 | A machine cannot be its own attachment | **FAIL** - no identity check | findings F-09-A03 |
-| 25 | Attachment cannot work without a loader | **FAIL** - bucket passes the capability gate alone | findings F-09-A03 |
-| 26 | Loader condition/hours/fuel survive year rollover | PASS | `advancePhase` only moves the clock |
-| 27 | Storm damage is per-event idempotent | **PARTIAL** - assets/flood yes; structures/machines no | findings F-09-A11 |
-| 28 | Invariants reconcile ledger cash to `finance.cashCents` | PASS | `state/invariants.ts#assertStateInvariants` |
-| 29 | Guards fail closed on unknown/blocked state | PASS | refusals in `machineCapabilityVerdict`, `resolveFleetBinding`, sale/auction handlers |
-| 30 | No unbounded loop in a second season | PASS by inspection (fixed 365-day clock, caps, per-order stamps) | not executed |
+| Anchor | File present | Symbol present | Exported | Live callers | Class |
+|---|---|---|---|---|---|
+| `catalog/equipment.ts#EQUIPMENT_OPERATIONS` | yes | yes | yes | yes | source-verified |
+| `catalog/equipment.ts#MachineSchema` | yes | yes | yes | yes | source-verified |
+| `catalog/equipment.ts#parseEquipmentCatalog` | yes | yes | yes | yes | source-verified |
+| `catalog/equipment.ts#suitableConstructTasks` | yes | yes (schema field) | n/a (property) | read by catalog parse | source-verified |
+| `engine/scenario.ts#buildStartingState` | yes | yes | yes | yes | source-verified |
+| `tools/registry/machinery-configure.ts#configureMachineToolEntry` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#checkMachineConfigure` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#headerCoversCrop` | yes | yes | yes | yes | source-verified |
+| `engine/application-constraints.ts#headerCompatibilityForCrop` | yes | yes | yes | yes | source-verified |
+| `tools/registry-work-orders.ts#createOperationWorkOrder` | yes | yes | yes | yes | source-verified |
+| `engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` | yes | yes | yes | yes | source-verified |
+| `engine/scheduler/work-orders.ts#advanceWorkOrder` | yes | yes | yes | yes | source-verified |
+| `engine/scheduler/work-orders.ts#completeWorkOrder` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#applyMachineWear` | yes | yes | yes | yes (`machinery-system`, `inputs`, livestock) | source-verified |
+| `engine/machinery.ts#weatherWearMultiplier` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#breakdownHazard` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#machineGrounded` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#machineWorkRateFactor` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#machineHoursUntilService` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#machineServiceOverdue` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#machineFuelBurnL` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#fuelBurnAgainstReserve` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#FUEL_TANK_RESERVE_L` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#coldStartFailureRisk` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#machineColdExposureLossPct` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#machineryNeglectUpliftPct` | yes | yes | yes | **decl only (0 callers)** | source-verified (dead) |
+| `engine/machinery-system.ts#createMachinerySystem` | yes | yes | yes | yes | source-verified |
+| `engine/machinery-system.ts#workingMachineId` | yes | yes | no (local fn) | yes (11 in-module) | source-verified |
+| `engine/machinery-system.ts#applyMachineOdometer` | yes | yes | no (local fn) | yes (in-module) | source-verified |
+| `engine/machinery-system.ts#runScheduledMaintenance` | yes | yes | no (local fn) | yes (in-module) | source-verified |
+| `engine/machinery-system.ts#applyMachineLayUp` | yes | yes | no (local fn) | yes (in-module) | source-verified |
+| `engine/machinery-system.ts#rollMachineFireIgnition` | yes | yes | no (local fn) | yes (in-module) | source-verified |
+| `engine/machinery-system.ts#settleMachineSpills` | yes | yes | no (local fn) | yes (in-module) | source-verified |
+| `engine/infrastructure-assets.ts#applyStructureConstruction` | yes | yes | yes | yes (`crop-operations`) | source-verified |
+| `engine/infrastructure-assets.ts#applyInfrastructureConstruction` | yes | yes | yes | yes (`infrastructure` tool only) | source-verified |
+| `engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` | yes | yes | yes | yes | source-verified |
+| `engine/infrastructure-assets.ts#CONSTRUCT_CONDITION_GAIN_PCT` | yes | yes | yes | yes | source-verified |
+| `engine/infrastructure-assets.ts#inspectInfrastructureAsset` | yes | yes | yes | yes (`infrastructure` tool) | source-verified |
+| `engine/infrastructure-assets.ts#repairInfrastructureAsset` | yes | yes | yes | yes (`infrastructure` tool) | source-verified |
+| `engine/infrastructure-assets.ts#failedInfrastructureCount` | yes | yes | yes | yes (housing, scoring) | source-verified |
+| `engine/infrastructure-assets.ts#infrastructureBlocksField` | yes | yes | yes | yes (scheduler) | source-verified |
+| `engine/infrastructure-assets.ts#advanceInfrastructureNight` | yes | yes | yes | yes (automation) | source-verified |
+| `engine/infrastructure-assets.ts#applyStructureWeatherDamage` | yes | yes | yes | yes (events) | source-verified |
+| `engine/infrastructure-assets.ts#applyMachineStormDamage` | yes | yes | yes | yes (events) | source-verified |
+| `engine/infrastructure-assets.ts#applyFloodAssetExposure` | yes | yes | yes | yes (events) | source-verified |
+| `engine/crop-operations.ts#applyFieldOperationCompletion` | yes | yes | yes | yes (scheduler, custom jobs, coop) | source-verified |
+| `engine/soil-grading.ts#compactionUplift` | yes | yes | yes | yes (planting physics) | source-verified |
+| `tools/registry/infrastructure.ts#infrastructureToolEntries` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#repairMachine` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#repairQuoteCents` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#repairPartsDelayDays` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#repairDowntimeDays` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#resaleValueAtCondition` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#auctionRealisedGrossCents` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#machineSaleQuoteCents` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#auctionSettlement` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#recordMachineSpill` | yes | yes | yes | yes | source-verified |
+| `engine/machinery.ts#cleanMachineSpill` | yes | yes | yes | yes | source-verified |
+| `engine/shop.ts#orderParts` | yes | yes | yes | yes (`registry/shop.ts`) | source-verified |
+| `engine/shop.ts#openRepairJob` | yes | yes | yes | yes (`registry/shop.ts`) | source-verified |
+| `engine/shop.ts#completeRepairJob` | yes | yes | yes | yes (`registry/shop.ts`) | source-verified |
+| `engine/shop.ts#quoteCustomHireReplacement` | yes | yes | yes | yes (`work-orders`) | source-verified |
+| `engine/scheduler/work-orders.ts#customHireWindowAvailable` | yes | yes | yes | yes | source-verified |
+| `tools/registry/machinery-repair.ts#repairToolEntries` | yes | yes | yes | yes | source-verified |
+| `engine/labor.ts#fatigueGainForHours` | yes | yes | yes | yes | source-verified |
+| `engine/labor.ts#workerAvailable` | yes | yes | yes | yes | source-verified |
+| `engine/labor.ts#settleWorkerPay` | yes | yes | yes | yes | source-verified |
+| `engine/labor.ts#ownerLaborCostCents` | yes | yes | yes | yes | source-verified |
+| `engine/labor.ts#loaderOperatorSafetyGate` | yes | yes | yes | yes (capability gate only) | source-verified |
+| `engine/compliance.ts#recordViolation` | yes | yes | yes | yes | source-verified |
+| `engine/observe.ts#buildObservation` | yes | yes | yes | yes | source-verified |
+| `engine/tick.ts#runTick` | yes | yes | yes | yes | source-verified |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | yes | yes | source-verified |
+| `engine/scoring.ts#computeNav` | yes | yes | yes | yes | source-verified |
+| `engine/scoring.ts#forcedLiquidationNav` | yes | yes | yes | yes | source-verified |
+| `engine/scoring.ts#scoreFarmRun` | yes | yes | yes | yes | source-verified |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | yes | source-verified |
+| `engine/application-constraints.ts#constructAttachmentGate` | yes | yes | yes | yes (`machinery.ts`, capability) | source-verified |
+| `engine/application-constraints.ts#loaderOverloadWearUpliftPct` | yes | yes | yes | yes (`machinery.ts`, capability) | source-verified |
+| `engine/application-constraints.ts#loaderTipHazardPct` | yes | yes | yes | yes (capability data only) | source-verified |
+| `engine/scheduler/work-orders.ts#customHireWindowAvailable` | yes | yes | yes | yes | source-verified |
 
-## Replay assertions (must hold when a probe is authorized)
+## Zero-caller / dead-symbol checks (source-verified)
 
-1. Replaying a committed tick from its pre-tick snapshot produces the same state hash, and replaying already-applied state does not double-post fire/repair/spill once keys.
-2. `applyStructureWeatherDamage` with the same event id twice on the same state is a no-op after the fix; currently it is not (F-09-A11).
-3. `applyStructureConstruction` with the same `workOrderId` twice yields one gain; a different `workOrderId` yields another gain in the same year (F-09-A04).
-4. `repair_infrastructure_asset(workOrderId)` twice: second returns `NO_CONSTRUCT_REMAINING` and posts nothing.
-5. Day 365 -> 1 changes only `clock.yearIndex`/`day`/`phase`; loader `condition`, `engineHours`, `fuelTankL`, `lastServiceEngineHours`, `resaleValueCents`, `attachmentId`, structure/asset `failed` and `lastConstructWorkOrderId` are unchanged.
-6. Ledger stays balanced after every loader/infrastructure mutation, and `finance.cashCents === accountBalanceCents(ledger, 'cash')`.
+| Symbol | Occurrences in `src/` (non-test) | Conclusion |
+|---|---|---|
+| `loaderHazardFires` | 1 (declaration) | No live roll; tip/rollover never fires (F-03) |
+| `recordLoaderViolation` | 1 | No live loader violation writer (F-03) |
+| `loaderLiabilityCents` | 1 | No live liability pricing (F-03) |
+| `LOADER_INCIDENT_FATIGUE_GAIN` | 1 | No incident fatigue application (F-03) |
+| `LOADER_INCIDENT_INJURY_DAYS` | 1 | No injury booking (F-03) |
+| `loaderReturnToService` | 1 | No recovery gate use (F-03) |
+| `machineryNeglectUpliftPct` | 1 | Dead duplicate of live `machineryNeglectUpliftWithLedger` (F-09) |
+| `spreadToFieldIds` | 3 (interface, signature, function use) | No caller passes it → no adjacent-field spread (F-08) |
+| `loader_operation` | 2 (constant + capability check) | Not in `CERT_EXAM_IDS`/`SAFETY_CERTIFICATIONS` → uncertifiable (F-02) |
 
-## What a minimal authorized probe would cover
+## Catalog / opening checks (committed-artifact)
 
-If authorized, the minimal fixed-seed public-dispatcher probe would: buy `skid_loader` + `skid_loader_bucket`; send `configure_machine` with `operation: "grade"` (expect the loader suitability refusal, then a capability refusal for the same call); send `configure_machine` with the bucket and `operation: "construct"` (expect OK and a stamp); send `subTask: "dig"`, `actualLoadT: 2` and `misuseOverride: true` separately (expect dispatcher schema rejection - this is the reachability claim); run one construct order on the machine shed with `acres: 0.01`; read condition/resale/NAV before and after; repeat the order in the same year; sell the bucket and attempt another order; print the state hash after each call. No probe was run.
+- `equipment.json` rows for `skid_loader`, `skid_loader_bucket`, `skid_loader_blade`,
+  `skid_loader_forks` all have `kind: "loader"`, `capabilities: ["construct"]`,
+  `mount: "self_propelled"`, `lead_time_days: 0`; only `skid_loader` has
+  `fuel_capacity_l: 70` and `fuel_l_per_hour: 5`.
+- `starting_fleet` has 10 entries; none of the four loader ids appears. Confirmed by
+  parsing `equipment.json` → no approach to a loader without acquisition.
+
+## Replay / idempotency / year-boundary assertions (source-verified, not executed)
+
+- **Once-keys present:** `machine-fire-loss:${fireEventId}`,
+  `machine-fire-cleanup:${fireEventId}`, `spill-contain:${machineId}:${onsetTick}`,
+  `spill-cleanup:${machineId}:${onsetTick}`, `repairCompletionKey(machineId, tick, gain)`.
+- **Per-event stamps present:** `InfrastructureAssetState.lastStormDamageEventId`,
+  `lastFloodDamageEventId`; `StructureState` `stormDamagePct`; constructs
+  `lastConstructWorkOrderId` + `constructYearIndex`.
+- **Missing stamp:** `applyMachineStormDamage` has no per-event idempotency field (F-10).
+- **Year boundary:** `clock.ts` `advancePhase` returns `{yearIndex: +1, day: 1}` with no
+  reset of machinery or infrastructure state; `machineLaidUpForYear` intentionally
+  expires prior-year lay-up eligibility.
+- **Construct year cap:** `constructYearIndex` prevents a second condition gain in the
+  same crop year; second construct order still consumes loader resources (F-11).
+- **Not executed:** no fixed-seed tick replay was run.
+
+## Non-re-probed statement (explicit)
+
+- Runtime was **not re-probed** in this pass. No seed-1/2/3 dispatcher run, no day-365 or
+  day-730 tick replay, no fixed-seed probe, no tests, no lint, no typecheck, no
+  `lat check`, no full checks and no provider were invoked.
+- Every technical conclusion above is `source-verified` against the current tree.
+- The economic result (`Partially functional` expected but not signed off) remains
+  **not verified** pending an authorized fixed-seed public-dispatcher probe.
+
+## Source files cited
+
+- `src/farmbench/catalog/equipment.ts`, `src/farmbench/catalog/data/equipment.json`
+- `src/farmbench/engine/scenario.ts`
+- `src/farmbench/tools/registry/machinery-configure.ts`
+- `src/farmbench/engine/machinery.ts`
+- `src/farmbench/engine/machinery-system.ts`
+- `src/farmbench/engine/application-constraints.ts`
+- `src/farmbench/engine/scheduler/machine-capability.ts`
+- `src/farmbench/engine/scheduler/work-orders.ts`
+- `src/farmbench/engine/crop-operations.ts`
+- `src/farmbench/engine/infrastructure-assets.ts`
+- `src/farmbench/engine/infrastructure-service.ts`
+- `src/farmbench/engine/soil-grading.ts`
+- `src/farmbench/engine/tile-drainage.ts`
+- `src/farmbench/engine/events.ts`
+- `src/farmbench/engine/emergency-response.ts`
+- `src/farmbench/engine/automation.ts`
+- `src/farmbench/engine/clock.ts`
+- `src/farmbench/engine/observe.ts`, `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/shop.ts`, `src/farmbench/engine/labor.ts`,
+  `src/farmbench/engine/compliance.ts`, `src/farmbench/engine/workforce.ts`,
+  `src/farmbench/engine/safety.ts`
+- `src/farmbench/tools/registry-work-orders.ts`, `src/farmbench/tools/registry/infrastructure.ts`,
+  `src/farmbench/tools/registry/machinery.ts`, `src/farmbench/tools/registry/machinery-logistics.ts`,
+  `src/farmbench/tools/registry/machinery-repair.ts`, `src/farmbench/tools/registry/shop.ts`,
+  `src/farmbench/tools/registry/scheduler.ts`
+- `src/farmbench/core/ids.ts`
+
+## lat.md references read
+
+All non-test Markdown files directly under `lat.md/` were enumerated; the loader-relevant
+sections read in full: `lat.md/machinery-labor.md`, `lat.md/land-water.md`,
+`lat.md/scheduler.md`, `lat.md/catalog-loaders.md`, `lat.md/catalog-domains.md`,
+`lat.md/tools.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`,
+`lat.md/state-model.md`, `lat.md/scoring.md`, `lat.md/compliance-trade.md`,
+`lat.md/crop-operations.md`, `lat.md/environmental-systems.md`, `lat.md/weather.md`.
+

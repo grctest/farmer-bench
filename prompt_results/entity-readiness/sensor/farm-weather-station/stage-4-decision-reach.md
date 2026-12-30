@@ -1,38 +1,34 @@
 # Stage 4 — Decision reach
 
-Question: do `sensorKindsForFocus` and the station's readings change at least one real decision (work-window, forecast-skill audit, scouting or irrigation timing), not just a prettier prompt string?
+Scope: `sensorKindsForFocus` and the station's readings change at least one real decision (work-window, forecast-skill audit, scouting or irrigation timing), not just a prettier prompt string.
 
-**Stage verdict: Pass (fully functional).** The station changes several real, settlement-adjacent decisions through provider-visible tools.
-
-## Complete trace
-
-| Trace item | Current-source detail | Class |
-|---|---|---|
-| Focus mapping | `sensorKindsForFocus(focus)` (`info-sensors.ts:223-234`) returns `['weather_station','soil_probe','field_sensor']` for `moisture`, `['soil_probe']` for `nutrient`, `['field_sensor']` for pest/weed/stand. Consumed by `scoutingSensorMultiplier` (`:237-249`). | source-verified |
-| Live caller of the helper | `scoutingSensorMultiplier` is imported and called in `field-work.ts:49,848` for `pest` focus; the moisture branch is additionally realized by the inline list in `scout_field_visit` (`info-economy.ts:679-688`, `['weather_station','soil_probe']`). | source-verified |
-| Scouting decision | `scout_field_visit` computes `sensorMultiplier` from the station and folds it into the scouting record's `noiseMultiplier`, which perturbs the observed moisture/pressure values and changes the treatment decision for pest/weed (`info-economy.ts:694-757`). Real tool, real noisy read. | source-verified |
-| Irrigation-timing decision | `schedule_irrigation` (`crop-animal-expansion.ts:294-343`) calls `sensorIrrigationAdvice` (`sensor-irrigation.ts:239-268`), whose noise comes from `moistureNoiseMultiplier` including `weather_station` (`:198-201`) and drift/accuracy (`:215-233`). The advice sets `advisedMm`, which gates a real `irrigate` work order via `assertIrrigationOrderGates` (`:325-333`). | source-verified |
-| Weather-advice decision | `get_advice` weather topics multiply fidelity by `weatherSensorMultiplier` (`info-advice.ts:545-569`); the published value/error band and `publishedForecast` are the agent's work-window/planting input. | source-verified |
-| Forecast tool decision | `get_weather_forecast` tightens the p10/p50/p90 bands by `weatherSensorMultiplier` (`observe.ts:540-572`) — a decision input, not a prompt string. | source-verified |
-| Imagery decision | `orderImagery` tightens vigour/moisture/nitrogen noise by the station (`imagery.ts:171-194`). | source-verified |
-| Prompt view | `buildDayPrompt` (`providers/prompt.ts:497`) rebuilds the same `Observation` that `get_observation` publishes (`:527-540`), so forecast bands/alerts reach the agent's window; the station's effect is through those tools, not a cosmetic prompt rewrite. | source-verified |
-| Forecast-skill audit | `submit_forecast`/`get_forecast_calibration` (`info-economy.ts:1188-1406`) score submitted intervals against realized weather; their inputs come from the tightened `get_weather_forecast` bands, so the station improves the agent's ability to submit calibrated intervals. | source-verified |
-| Scheduler / Night caller | Irrigation timer in `runNightAutomations` proposes passes from moisture below rule thresholds; drift accrues on Night (`machinery-system.ts:682`), degrading the irrigation advice the agent sees. | source-verified |
-| Persisted state & invariants | Advice reads, forecasts, irrigation work orders and scouting history all persist as bounded state and pass their invariants; exact moisture is never persisted/published. | source-verified |
-| Ledger / NAV | Decisions feed work orders and sales, which settle through existing engine paths; the station itself adds no second money authority. | source-verified |
+Evidence class: **source-verified** (2026-12-29; seed 1 declared, `realism_v1`, standard opening, 365-day horizon, `full` observability). No dispatcher or live-run probe.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | Pass | `scout_field_visit`, `schedule_irrigation`, `get_advice`, `get_weather_forecast`, `orderImagery` are all provider-visible. |
-| Reachable | Pass | No special prerequisite to benefit; cash/hours/field gates are explicit. |
-| Executed | Pass | Each consumer calls a real multiplier/advice helper on live state. |
-| Effective | Pass | Noisy reads and `advisedMm` change; work orders are gated by the advice. |
-| Observable/recoverable | Pass | Reads carry confidence/bands; `NO_IRRIGATION_NEEDED`, drill-down advice data, and enabling tools are disclosed. |
-| Settled/durable | Pass | Decisions persist through work orders and forecast records; no hidden truth leaks. |
-| Repeatable/economical | Technical Pass / economic not verified | Advice is re-derived per call; no measured value-of-information or 365-day run. |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Exposed | PASS | `sensorKindsForFocus` (`info-sensors.ts:223-235`) and its consumer `scoutingSensorMultiplier` (`:237-247`) are exported; `weatherSensorMultiplier` is exported | source-verified |
+| Reachable | PASS | The station is purchasable in any phase; once active it is picked up by `weatherSensorMultiplier`, `scoutingSensorMultiplier`, `sensorNoiseMultiplier` and `moistureNoiseMultiplier` | source-verified |
+| Executed | PASS | Four real decision paths consume the station: (1) `get_weather_forecast` tightens the band used for frost/spray/harvest planning; (2) `get_advice` weather topics return a tighter error band; (3) `scout_field_visit` moisture uses the station in its sensor list (`info-economy.ts:760-770`); (4) `moistureNoiseMultiplier`/`sensorIrrigationAdvice` (`sensor-irrigation.ts:229, 267`) applies the farm-wide station to every field's irrigation advice | source-verified |
+| Effective | PASS | Each path changes a sealed numeric output (`confidence`, `errorBand`, `noiseMultiplier`, `advisedMm`), so the reading is a decision variable, not a prompt ornament | source-verified |
+| Observable and recoverable | PASS | `get_sensors`/`get_info_network` show the installed station and its 0.5 multiplier; `get_observation.info.sensorCoverage` reports the combined weather multiplier; a missing station points at `buy_sensor` via `get_info_value` | source-verified |
+| Settled and durable | PASS | No settlement reads the band as truth; the station's effect persists through its `InstalledSensor` record and lifetime | source-verified |
+| Repeatable and economical | PARTIAL | The station is never consumed by work-window flags (seed-derived), and the moisture focus has two disagreeing sensor-kind lists; economic benefit is not established without a run | source-verified |
 
-## Exact source symbols
+## Trace
 
-`src/farmbench/engine/info-sensors.ts#sensorKindsForFocus`, `#scoutingSensorMultiplier`; `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries` (`scout_field_visit`), `#informationNetworkSnapshot`; `src/farmbench/tools/registry/field-work.ts` (`scoutingSensorMultiplier` call); `src/farmbench/tools/registry/crop-animal-expansion.ts` (`schedule_irrigation`); `src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice`, `#moistureNoiseMultiplier`; `src/farmbench/tools/registry/info-advice.ts`, `src/farmbench/tools/registry/observe.ts#get_weather_forecast`, `src/farmbench/engine/imagery.ts#orderImagery`; `src/farmbench/providers/prompt.ts#buildDayPrompt`.
+- **Work-window** — `workWindowForDay` (`engine/work-windows.ts:95-115`) uses only the `weather.ops` rng stream (smoke/lightning). It never reads a sensor. Station ownership therefore does **not** change work-window flags. This is by design; reported so the prompt's list is accurately scoped.
+- **Forecast skill** — `get_weather_forecast` returns the station-tightened central 80% band (`tools/registry/observe.ts:630-674`) which an agent can submit through `submit_forecast` and score via `get_forecast_calibration` (`info-economy.ts:1272, 1445`). The station does not alter how submissions are scored; it only changes the interval the agent can derive from a forecast. (No direct link from the station to `forecastCalibrationReport`.)
+- **Weather advice** — `get_advice` weather topic (`tools/registry/info-advice.ts:575-600`) applies `weatherSensorMultiplier` to `fidelityMultiplier`; the returned `observation.errorBand` shrinks. The price topic uses `marketSensorMultiplier` instead, so a weather station cannot tighten price advice.
+- **Scouting** —
+  - `scout_field_visit` (`tools/registry/info-economy.ts:709-790`) chooses its sensor kinds inline: `nutrient → ['soil_probe']`, `moisture → ['weather_station','soil_probe']`, otherwise `['field_sensor']` (`:760-766`). The weather station therefore tightens a moisture scouting visit.
+  - `scout_field` (`tools/registry/field-work.ts:708, 857`) calls `scoutingSensorMultiplier(..., 'pest', ...)`, which reads `sensorKindsForFocus('pest') = ['field_sensor']`; the station is not a pest sensor.
+  - **Drift (WST-06):** `sensorKindsForFocus('moisture')` returns `['weather_station','soil_probe','field_sensor']` (`info-sensors.ts:226-228`), but the only live moisture path (`scout_field_visit`) uses `['weather_station','soil_probe']`. A `rain_gauge` (`field_sensor`) that the helper advertises for moisture will not tighten a moisture scouting visit. `sensorKindsForFocus` is otherwise consumed only by `scoutingSensorMultiplier`.
+- **Irrigation timing** — `sensorIrrigationAdvice` (`sensor-irrigation.ts:267-300`) calls `moistureNoiseMultiplier(state.sensors, fieldId, current)`; `sensorLive` (`:191-206`) admits `weather_station` (with an undefined `fieldId` matching every field), so the station reduces `BASE_MOISTURE_ERROR_MM` (12 mm) by half and changes `advisedMm`. This is a genuine per-field decision effect from a farm-wide device.
+- **Imagery** — `orderImagery` (`engine/imagery.ts:171`) scales the observation noise by the station, changing the imagery `confidence` and `values` used for crop inspection.
+
+## Stage verdict
+
+**Functional on explicit tools; partial on the shared observation/prompt surface.** The station demonstrably changes forecast bands, weather advice, moisture scouting and irrigation advice. It does not touch work-window flags (seed-only) and does not tighten the observation's own forecast bands (WST-04). The `sensorKindsForFocus`/`scout_field_visit` moisture disagreement is WST-06.
+

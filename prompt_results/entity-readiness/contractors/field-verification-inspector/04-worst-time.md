@@ -1,30 +1,28 @@
-# Stage 4 — Worst time to engage and gate consequences
+# 04 — Worst time to engage and gate consequences
 
-**Verdict: Pass.** Filing before work or with stale/forged data cannot produce a passing label: the handler refuses non-complete orders, the evaluator reads persisted effect data, and the execution key is stamped to the current day.
+**Stage verdict: Partial.** Filing before the work exists is rejected safely; check kinds cannot be backdated because the handler reads persisted `WorkOrderEffectData` and never accepts caller effect data. However a "poor skill" run does not necessarily fail because skill is taken from the verifier rather than the original operator (FVI-03), and stand_count ISSUE_FOUND is rolled back by an invariant (FVI-02).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Cannot backdate to a passing state | `scheduler.ts:669-683`; `verification.ts#verificationKey:689-696` (includes current `yearIndex`, `day`) | source-verified |
-| Effect data is persisted, not caller-labelled | `scheduler.ts:810` (`effectData: prior.effectData`); `verification.ts#verificationEvidenceForState:225-250` | source-verified |
-| Out-of-band machine/effect values produce ISSUE_FOUND | `verification.ts:293-295, 362-385, 430-457, 481-516, 525-547, 555-575` | source-verified |
-| Wet grain fails | `verification.ts:455-456` (`high_moisture_storage`) | source-verified |
-| Low skill fails | `verification.ts:345-347, 417-419, 514-516` | source-verified |
-| Untrafficable ground is not a verification gate | `verification.ts` (no trafficability read); `scheduler.ts:660-1170` (no trafficability check) | source-verified |
+| Gate | Result | Evidence (source symbol) | Class |
+|---|---|---|---|
+| Exposed | Pass | Same `verify_field` surface | source-verified |
+| Reachable | Pass | Only complete prior orders are accepted (`WORK_ORDER_NOT_COMPLETE`) | source-verified |
+| Executed | Pass | `evaluateVerificationCheck` receives `prior.effectData`; `auditReadings` are derived from state (`verificationReadingsForOrder`) | source-verified (no runtime probe) |
+| Effective | Partial | Worn machine, low skill, wet grain produce specific reasons; but skill/machine use verifier fallback (FVI-03), and bin moisture may read another field's lot (FVI-07) | source-verified |
+| Observable and recoverable | Partial | `get_verification_status` and alerts expose outcome/reasons; `ISSUE_FOUND` has rework hours but most kinds have no rework action; stand_count path rolls back | source-verified |
+| Settled and durable | Partial | Rejected pre-work calls leave state unchanged; the valid outcome path persists; the stand_count replant path does not persist (FVI-02) | source-verified |
+| Repeatable and economical | Partial | A failing check costs time and booked rework; repeated days re-charge (FVI-08) | source-verified |
 
-## Complete trace
+## Trace
 
-- **Tool/action & schema:** `verify_field` with a completed prior id and a check kind; `trafficOverride` exists only on work-order effect data (`scheduler/work-orders.ts:239`) and is not read by verification.
-- **Registration/availability:** as stage 1.
-- **Handler:** prior-order existence/status gates at `:669-683`; unknown zone at `:694-699`; `UNKNOWN_ID`/`MACHINE_OUT_OF_SERVICE` at `:751-760`; `NO_OPERATOR`/`OPERATOR_EXHAUSTED` at `:775-791`.
-- **Engine mutation:** `evaluateVerificationCheck` with `state` recomputes `derived` evidence from the named order (`verification.ts:273-288`) and evaluates each kind; caller `loggedActions` cannot clear a record check when `state` is present (`:306-310`).
-- **Scheduler/Night:** inline; no backdating path.
-- **Persistence/invariants:** key includes current day, so re-filing on a later day creates a new record (stage 5).
-- **Observation/alert:** ISSUE notice with `downstreamCode` (`scheduler.ts:1120-1134`).
-- **Ledger/NAV:** ISSUE-only correction costs (stage 10).
-- **Evidence class:** source-verified.
-
-## Findings
-
-- None specific to this stage. The "untrafficable ground" phrasing in the prompt is not a verification concern: work on untrafficable ground is gated at work-order activation (`scheduler` carry-over), outside this entity's scope.
+- **Before work occurs.** Handler checks `prior.status !== 'complete'` → `WORK_ORDER_NOT_COMPLETE`; missing prior id → `UNKNOWN_WORK_ORDER`. Non-destructive.
+- **Backdating.** The handler never accepts effect settings or a check date from the caller; it reads `prior.effectData` and stamps `state.clock` on records. `verify_field` can only inspect an existing complete order.
+- **Persisted effect data.** `evaluateVerificationCheck` reads persisted `plant_crop` / `spray_field` / `harvest_crop` effects; `verificationEvidenceForState`/`verificationReadingsForOrder` read persisted inventory and ration state. Caller-supplied `rationComponentsFed`/`grainMoisturePct` are declared in the schema but ignored (the handler derives `auditReadings` from state).
+- **Poor skill / wet grain.**
+  - Poor skill: `workerSkill` is from `workResources` (prior order's `operatorId`) when available, else the booked verifier. Because `completeWorkOrder` releases `operatorId`, the verifier supplies skill; a low-skill job can pass when verified by a skilled inspector (FVI-03).
+  - Wet grain: `bin_probe` reads a persisted lot with matching `cropId`; moisture > 15 → `high_moisture_storage`. It is not scoped to the inspected lot/field (FVI-07); missing lot → `NO_MOISTURE_READING` (fail-safe).
+- **Untrafficable ground / stale effect.** Verification does not check trafficability or effect age; it trusts the completed order. Untrafficable ground would have blocked completion (unless `trafficOverride`). This is a coverage gap, not a silent pass on a provided effect.
+- **Downstream.** `ISSUE_FOUND` adds a notice; missing_record → `priceMissingRecord`; stand_count → replant order (invalid, FVI-02); spray_card → neighbour standing −5; feed_audit → 1,500¢; bin_probe → 5% inventory dock; calibration_check → 5,000¢; dig/coverage/loss → notice only.
+- **Findings.** FVI-02, FVI-03, FVI-07, FVI-08, FVI-16.
+- **Runtime status.** Not re-probed.

@@ -1,48 +1,86 @@
-# Honey farmer (apiary only) - agent-readiness audit
+# Prompt: The honey farmer (apiary only)
 
-Prompt: `prompts/scenario-prompts/06-honey-farmer.md`
-Audited: FarmBench source tree at `/workspace/farmer-bench` (`realism_v1`, sole ruleset).
-Mode: **source-only audit**. No tests, no full check chain, no live model provider and no dispatcher probe were run (operator constraint; probe not authorized). Therefore **no claim below is runtime-probed**.
+Source audit of `prompts/scenario-prompts/06-honey-farmer.md`, re-derived against the current tree
+on 2026-12-28. Runtime behaviour was not re-probed.
 
-**Overall verdict: Not functional**
+## Verdict
 
-- **Technical support: Not functional end-to-end.** Orientation, establishment, colony management, pollination and Evening harvest are exposed, reachable and executed through the public surface: `get_apiary_quality` (`src/farmbench/tools/registry/foundation.ts:189`), `get_bee_treatment_guard` (`src/farmbench/tools/livestock/bees.ts:23`), exactly one `manage_bees` registration (`src/farmbench/tools/livestock/apiary.ts:46`), the apiary system in the canonical tick (`src/farmbench/engine/tick.ts:33`), the split gate shared by observation and handler (`src/farmbench/engine/apiary-gates.ts#splitGate`), and Evening-gated harvest (`src/farmbench/tools/livestock/registry-apiary-harvest.ts:68`). But the terminal economic loop cannot complete: on an apiary-only farm `sell_product` - the canonical honey outlet, and the handler every direct channel reuses - is hidden by the livestock-domain gate (`src/farmbench/tools/registry.ts:1041-1077`), and a freshly harvested honey lot carries no origin, so `sellLivestockProduct` refuses it as `TRACEABILITY_INCOMPLETE` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:759-771`, `src/farmbench/engine/food-safety.ts:28,432-455`). Both are Critical core-loop blockers.
-- **Economic result: Not established.** There is no fixed-seed apiary-only margin (HNY-01 still open). The only committed apiary evidence is two seed-3 lens counterfactuals in `docs/reference/scripted-year-baseline.json` (`honey-humidity-storage-farmer` +65,000c NAV; `20-honey-grade-buyer-bands-farmer` +55,910c cash), which price single seams, not a season. Source-derived arithmetic (see `06-sale-and-profit.md`) puts one hive-year at roughly +13,000c net *if* honey can be sold, and at roughly -5,000c plus hive capital when only pollination can settle - and honey cannot currently be sold at all.
+**Partially functional**
 
-## Persona record
+- **Technical support**: the core apiary loop (orientation, establishment, colony care, Evening
+  harvest, honey sale through `sell_product`) is exposed, reachable, executed and settled by current
+  source, with balanced postings and live tick/observation/NAV integration. Three High defects are
+  open: pollination fee revenue is unreachable on the public surface while offers advertise it
+  (`HNY-07`); the exported `manage_bees` schema omits handler arguments (notably `site`,
+  `quantityKg`, `quantityL` — `HNY-08`); and the honey oversupply discount is never applied on the
+  primary sale outlet while the buyer cap is per call (`HNY-09`). Medium/Low defects (moisture
+  persistence, hidden max colonies, cross-lot grade pricing, caller price alias, etc.) are listed in
+  [findings-and-fixes.md](findings-and-fixes.md).
+- **Economic result**: **not demonstrated / not verifiable**. No fixed-seed apiary-only run exists
+  and the only apiary driver (`apiary_season_loop`) only inspects. Source-derived bounds show
+  establishment (750,000 c at 30 colonies) against a 55–75 lb/hive calibrated honey band and
+  feed/water/treatment/labour costs are close enough that neither profitability nor loss can be
+  claimed without a probe (`HNY-01`).
+- **Runtime**: not re-probed. No fixed-seed public-dispatcher probe was run because operator
+  authorization was not supplied; source-derived claims do not establish dispatcher success.
 
-| Item | Value |
-|---|---|
-| Seed | `honey-farmer-audit-2026` (fixed for any hypothetical run; **no run executed**) |
-| Ruleset | `realism_v1` (sole ruleset; `src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | `standard` opening from `src/farmbench/engine/scenario.ts#buildStartingState`: apiary empty (`apiary: []`, scenario.ts:790), 10,000,000c cash, no herds |
-| Horizon | 365 days / 1,460 ticks (4 phases/day), one crop year |
-| Persona | Apiary enterprise only: establish, place/split, feed/water/treat/requeen, accept pollination contracts, harvest and sell honey. No crop sales, cattle, poultry or greenhouses. |
-| Probe | Not authorized: runtime behavior marked **not re-probed**. |
+## Fixed frame used for reasoning
 
-## Stages
+| Parameter | Value | Note |
+|---|---|---|
+| Seed | not executed | static audit; no probe |
+| Ruleset | `realism_v1` (single mode) | `resolveRunConfig` stamps it for every difficulty |
+| Difficulty | `standard` | starting cash 10,000,000 c |
+| Opening scenario | `buildStartingState` | 1 field F-001 (40 ac, no crop stand), `apiary: []` |
+| Horizon | 365 days (4 phases/day, 1,460 ticks) | year boundary = day 365 Night |
+| Persona | apiary only | no herd/crop-sale/poultry/greenhouse |
 
-| # | Stage | Document | Verdict |
+## Evidence classes
+
+- `source-verified` — read from current `src/` (and docs for intent) on 2026-12-28.
+- `committed-artifact` — checked-in catalog JSON / code constants.
+- `runtime-probed` — **none in this pass**.
+- `historical` — prior audit notes used only as leads; every status re-derived from source.
+
+## Findings at a glance
+
+| ID | Severity | Status | Summary |
 |---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Fully functional |
-| 2 | Establishment | [02-establishment.md](02-establishment.md) | Partially functional |
-| 3 | Colony management | [03-colony-management.md](03-colony-management.md) | Partially functional |
-| 4 | Pollination | [04-pollination.md](04-pollination.md) | Partially functional |
-| 5 | Harvest | [05-harvest.md](05-harvest.md) | Partially functional |
-| 6 | Sale and profit | [06-sale-and-profit.md](06-sale-and-profit.md) | Not functional |
+| HNY-01 | High | open | No fixed-seed apiary-only margin; the only apiary driver only inspects |
+| HNY-02 | — | resolved | `extraction` is read-only (`mintsLot:false`); `harvest` is the Evening state change |
+| HNY-03 | — | resolved | grade/standing/storage/extraction/forage alias routing works |
+| HNY-04 | — | partial | `choreCapacityBound` published; `maxColonies` still error-only (HNY-11) |
+| HNY-05 | — | resolved | `inspect_contracts` returns `settlementKind` |
+| HNY-06 | — | resolved | `storage` reads persisted state and echoes caller keys |
+| HNY-07 | High | open | Pollination offers advertise a fee that can never be paid; acceptance locks harvest for $0 |
+| HNY-08 | High | open | Provider `manage_bees` schema omits `site`, `quantityKg`, `quantityL`, `distanceKm`, `force`, `smokeIndex`, `actionId` |
+| HNY-09 | High | open | Oversupply discount unused on `sell_product`; buyer cap is per call |
+| HNY-10 | Medium | open | Tick honey moisture/purity not persisted; harvest grades from defaults |
+| HNY-11 | Medium | open | `maxColonies` not published in `get_apiary_quality`/observation |
+| HNY-12 | Medium | open | Honey sale prices from worst grade across all lots + hive state; `lotId` ignored |
+| HNY-13 | Low | open | `priceCentsPerLb` silently ignored; `idempotencyKey` rejected at validation |
+| HNY-14 | Low | open | `forage` action trusts caller weather/geography overrides |
+| HNY-15 | Low | open | Observation bloom booleans use the calendar vs seam-field settlement |
+| HNY-16 | Low | open | Storage capacity gate is per harvest, not cumulative |
+| HNY-17 | Low | open | Harvest Evening requirement not advertised in the tool description |
+| HNY-18 | Low | open | Deprecated `sell_honey`/`sell`/`trade` actions only redirect via VALIDATION_ERROR |
 
-Supporting documents:
+## Report contents
 
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings, exact fixes, positive/negative regression scenarios.
-- [verification.md](verification.md) - method, symbol verification table, evidence inventory, coverage gaps.
+- [verification.md](verification.md) — method, fixed frame, anchors, schema introspection, bounds
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regressions
+- [01-orientation.md](01-orientation.md) — discovery and state readouts
+- [02-establishment.md](02-establishment.md) — establish, siting, move planning and bloom seams
+- [03-colony-management.md](03-colony-management.md) — feed/water/treat/requeen/split/reposition
+- [04-pollination.md](04-pollination.md) — offers, contracts, delivery and settlement
+- [05-harvest.md](05-harvest.md) — Evening harvest, capacity, labour, grade and holds
+- [06-sale-and-profit.md](06-sale-and-profit.md) — honey sale, buyer gates, ledger/NAV and economics
 
-## Evidence labels
+## Method notes
 
-- **source-verified** - read directly from current source in this audit.
-- **committed-artifact** - read from a committed artifact (reference baseline, tests, docs).
-- **runtime-probed** - none: no probe was authorized or run.
-- **historical** - earlier audit or changelog statement, used only as a lead.
+- Every stage document carries an evidence matrix tying the public tool/action and schema,
+  availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and
+  invariant, observation/alert, ledger/NAV settlement, exact source symbol and evidence class.
+- `prior/` and `probes/` were not present and were not created or touched.
+- No `src/`, test, catalog, config or `lat.md/` file was modified.
 
-## Verdict rule
-
-A stage is fully functional only when it is exposed, reachable, executed, effective, observable/recoverable, settled/durable and repeatable/economical. Technical support and economic viability are reported separately; neither generic reference profitability nor one seed establishes persona profitability.

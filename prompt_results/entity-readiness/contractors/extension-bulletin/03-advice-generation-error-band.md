@@ -1,47 +1,62 @@
-# Stage 3 - Advice generation and error band
+# Stage 3 — Advice generation and error band
 
-Configuration: seed `1`, ruleset `realism_v1`, opening scenario `standard`, 365 days / 1,460 ticks. No runtime probe; arithmetic is source-derived from published parameters.
+Scope: verify `advisorAdvice`/`adviceObservation` and
+`adviceQualityMultiplier` draw a seeded, bounded noisy recommendation with the
+published accuracy and bias, and that `MIN_ADVICE_ERROR_BAND_MULTIPLIER` is
+respected.
 
-## Question
+Evidence class: **source-verified**. Runtime probe: not performed.
 
-Do `advisorAdvice`/`adviceObservation` and `adviceQualityMultiplier` draw a seeded, bounded noisy recommendation with the published accuracy and bias, and is `MIN_ADVICE_ERROR_BAND_MULTIPLIER` respected?
+## Generation path
 
-## Evidence matrix
+Provisional (same-day) read:
 
-| Claim | Evidence class | Evidence | Status |
-|---|---|---|---|
-| The advice draw is seeded and stream-isolated | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 581-597: `uniform(seed, 'advice', clock.day, rngPhaseCoordinate(yearIndex, phase, 'advice', source.id), 0)`; `'advice'` is registered in `src/farmbench/core/rng.ts#RNG_STREAMS` (line 22) | Pass |
-| The draw is bounded | source-verified | `noise = (U*2-1) * fidelity * staleness`, `U in [0,1)`, `fidelity in [0.15,1]`, `staleness = 1.45` at lag 3 | Bounded to ±1.102 for extension at maximum fidelity |
-| The published bias enters the value | source-verified | `src/farmbench/engine/info-network.ts#adviceObservation` line 444-446: `value = truth*(1+bias) + noise*spread*|truth|` | Pass |
-| The published accuracy enters the value | source-verified | same: `spread = 1 - accuracy` (0.22 for extension) | Pass as a noise width |
-| `accuracy` is realized as a directional hit probability | source-verified | `AdviceSource.accuracy` is documented as "Published probability that the source's read is directionally right" (`info-network.ts` lines 25-26); no draw or clamp implements a probability (the only uses are `1 - accuracy` and `accuracy - bias`) | **Not implemented** (EXT-04) |
-| `adviceQualityMultiplier` folds accuracy, bias and conflict | source-verified | `src/farmbench/engine/info-network.ts#adviceQualityMultiplier` lines 490-498: `max(0.15, min(1, round((accuracy-bias)*conflict*1000)/1000))`; extension = 0.76 | Pass |
-| The band floor is respected | source-verified | `src/farmbench/engine/info-network.ts#MIN_ADVICE_ERROR_BAND_MULTIPLIER` = 0.15 (line 402); `fidelity = max(0.15, min(1, ...))` (lines 449-452) | Pass |
-| The band is derived from published parameters, never the realized draw | source-verified | lines 453-458: `(bias + spread) * max(1,|rounded|) * 1.5 * fidelity`, rounded up to 0.25 buckets | Pass |
-| The band is an upper bound on realized error | source-verified | arithmetic below | **No at the fidelity floor** (EXT-10) |
+1. Noise draw in `info-advice.ts` (lines 618–630):
+   `uniform(seed, 'advice', day, rngPhaseCoordinate(year, phase, 'advice',
+   source.id), 0) * 2 - 1` → `[-1, 1)`, multiplied by
+   `fidelityMultiplier * stalenessMultiplier`.
+2. `fidelityMultiplier = max(0.15, min(1, sensorMultiplier *
+   subscriptionMultiplier * adviceQualityMultiplier(source.id) *
+   adjustedRiskRate(1, knowledgeFlags)))` (lines 595–610).
+3. `adviceQualityMultiplier('extension_bulletin')`
+   (`info-network.ts` line 549) = `accuracy - bias = 0.78 - 0.02 = 0.76`
+   (conflict discount is 1 because `sellsRecommendation` is false).
+4. `stalenessMultiplier = 1 + lagDays * 0.15 = 1.45` (line 617).
+5. `adviceObservation(sourceId, truth, noise, fidelity)` (line 432):
+   `spread = 1 - accuracy = 0.22`;
+   `value = truth * (1 + 0.02) + noise * 0.22 * |truth|`; rounded to 2 dp.
 
-## Source-derived arithmetic (extension bulletin)
+With no sensors/subscriptions/knowledge flags: `fidelity = 0.76`, so
+`noise ∈ [-1.102, 1.102)`. `value/truth ∈ [1.02 − 0.2424, 1.02 + 0.2424] =
+[0.7776, 1.2624]`.
 
-- `spread = 1 - 0.78 = 0.22`; `bias = 0.02`; `lag = 3`; `staleness = 1 + 3*0.15 = 1.45`.
-- `adviceQualityMultiplier = 0.78 - 0.02 = 0.76` (conflict discount 1 because `sellsRecommendation` is false).
-- Maximum fidelity for this source is 0.76 (no sensor or subscription can exceed 1, so `fidelity = 0.76 * sensor * subscription * knowledge <= 0.76`).
-- Realized error share at fidelity 0.76 (worst draw): `0.02 + 1.45 * 0.76 * 0.22 = 0.26244`.
-- Published band share at fidelity 0.76: `(0.02 + 0.22) * 1.5 * 0.76 = 0.2736`. Band >= worst error at the source's own maximum fidelity.
-- At the 0.15 fidelity floor (reachable by stacking hardware/knowledge): worst error share `0.02 + 1.45*0.15*0.22 = 0.06785`; band share `0.24*1.5*0.15 = 0.054`. The advertised scale is smaller than the possible error.
-- The read is above truth with probability `P(noise > -bias/spread)`. At the 0.76 maximum that is `P(U > -0.0909/1.102) = 0.541`, independent of the claimed 0.78 accuracy.
+## Error band
 
-## Full trace
+`MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15` (line 405) is applied as a floor via
+`fidelity = max(0.15, min(1, fidelityMultiplier))` (line 447). The published
+band is
+`bound = (|bias| + spread) * max(1, |rounded|) * 1.5 * fidelity`, rounded up to
+0.25-unit buckets (`errorBand = ceil(bound*4)/4`). It derives from published
+parameters and the reported value, never the realized noise draw.
 
-- **Public tool/action and exact schema**: `get_advice` (stage 1 schema), source-specific read.
-- **Registration and availability predicate**: one entry, phase `*`.
-- **Handler**: `infoAdviceToolEntries` invoke; `adviceQualityMultiplier` (info-advice.ts 557-569), `adviceObservation` (598-603).
-- **Engine mutation**: `adviceReads` via `recordAdviceRead` (info-state.ts 238-245); optional pending request.
-- **Scheduler/Night caller**: none for the read; `advanceAdviceNight` for delivery.
-- **Persisted state and invariants**: `AdviceRead.value`/`errorBand` in `infoNetwork.adviceReads`; `assertAdviceState` does not validate read fields (only pending requests and counters).
-- **Observation/alert**: `observe.ts` advice read rows publish accuracy, bias and a confidence label (`adviceConfidenceLabel`).
-- **Ledger/NAV settlement**: no direct posting for extension; the read's value feeds the optional `sell_spot` multiplier (stage 4).
-- **Exact source symbols**: `adviceObservation`, `adviceBiasScore`, `adviceConflictDiscount`, `adviceQualityMultiplier`, `MIN_ADVICE_ERROR_BAND_MULTIPLIER`, `AdviceObservation`.
+For `extension_bulletin` near unit value: `bound = 0.24 * 1 * 1.5 * 0.76 =
+0.2736` → `errorBand = 0.5`.
 
-## Verdict
+## Assessment
 
-**Partially functional**: the read is seeded, bounded, persisted and uses both published numbers, and the 0.15 floor is respected. But `accuracy` never behaves as the documented directional probability (EXT-04), and at the fidelity floor the published scale can be narrower than the realized error (EXT-10).
+- Seeded and deterministic for a fixed seed and phase coordinate: yes.
+- Bounded: yes (noise clamped by `fidelity <= 1`, band floored at 0.15).
+- Published accuracy/bias consumed by both the value and the band: yes.
+- **`EB-05` (High):** `accuracy` only scales the multiplicative noise width; it
+  is not a directional probability. Because `1 + bias − spread*fidelity*staleness
+  = 1.02 − 0.2424 = 0.7776 > 0`, `value` has the same sign as `truth` for every
+  draw, so a read is directionally correct ~100% of the time rather than the
+  published 0.78.
+- **`EB-11` (Low):** the noise coordinate is phase-keyed
+  (`rngPhaseCoordinate`) while the dedupe key is day-keyed, so the same day's
+  read yields a different value in another phase.
+
+## Gate: effective — PARTIAL
+
+The value and band are produced and persisted, but the error model's advertised
+meaning (0.78 directional accuracy) is not realized.

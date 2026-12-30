@@ -1,38 +1,42 @@
-# Stage 5: Settings and calibration — best and worst
+# Settings, calibration: best and worst.
 
-**Stage verdict: Partially functional.** Evidence classes: **source-verified**. No runtime probe. See finding [FG-MOWER-SETTINGS](findings-and-fixes.md#fg-mower-settings-high) and [FG-WINDROW-WIDTH](findings-and-fixes.md#fg-windrow-width-low).
+## Scope
+
+A mower is not a planter, sprayer or combine, so verify `CALIBRATION_KINDS`/`CALIBRATION_INTERVAL_DAYS` (planter 365, sprayer 180, combine 365, tyres 365) do not invent a bogus interval, while cutting height, conditioner and windrow width are checked where exposed. Check `applyCalibrationConsequences` changes state for a genuine tolerance breach, and that a bad setting is disclosed before acreage is cut rather than appearing only as lost forage quality.
+
+## Evidence class and reference run
+
+- Evidence class: **source-verified**. No runtime probe was run.
+- Reference run if probed: seed `farmbench`, `standard` ruleset, canonical opening state, 365-day horizon.
+
+## Verdict for this stage
+
+**Partially functional (source-verified).** The calibration registry, interval table, audit tool and consequence hook exist, but the mower-specific cutting-height/conditioner/windrow settings have **no writer anywhere in `src/`**, so the mower quality debit can never change state (Finding **F-01**).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `calibrate_equipment` (`machinery-logistics.ts#calibrateToolEntry`, order 69) accepts `kind: mower`; `CALIBRATION_KINDS` includes `mower` with a 365-day interval. |
-| Reachable | PASS | `calibrationKindsForMachine` maps `kind: 'mower'` → `['mower','tyres']`; laid-up and frozen days are explicit refusals. |
-| Executed | PARTIAL | `applyCalibrationConsequences` calls `mowerCutQualityLossPct(machine.mowerSettings)` at Night, but no tool ever writes `mowerSettings`, so the loss is always 0 from any public path. |
-| Effective | PARTIAL | Planter/sprayer/baler/mulcher consequence branches do change state; the mower branch cannot fire with a real tolerance breach because its input seam is unwritten. |
-| Observable and recoverable | PARTIAL | `MOWER_UNCALIBRATED` notice appears at Night **after** the cut; no pre-cut disclosure of cutting height/conditioner/windrow setting or its projected loss exists. |
-| Settled and durable | PASS | Calibration stamp is persisted in `machine.calibrationDays`; post-invoke invariants hold; no money is minted by calibration. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run. |
+| Claim | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Calibration kinds/interval table | `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` (`mower` included), `#CALIBRATION_INTERVAL_DAYS` (planter 365, sprayer 180, combine 365, tyres 365, mower 365, baler 365, mulcher 365, others 180/365) | source-verified | Matches prompt; no bogus interval invented for mower |
+| Per-machine applicable kinds | `src/farmbench/tools/registry/machinery-logistics.ts#calibrationKindsForMachine` (`kind: 'mower'` → `['mower','tyres']`) | source-verified | An implement cannot carry a phantom routine |
+| Audit tool path | `calibrate_equipment` (`order: 69`, schema via `fallbackInputSchema`; admits `machineId`, `kind`, `workerId`) | source-verified | Rejects unknown kind (`VALIDATION_ERROR`), inapplicable kind (`CALIBRATION_NOT_APPLICABLE`), laid-up (`MACHINE_LAID_UP`), frozen (`FROZEN_GROUND`) |
+| Calibration stamps | handler writes `calibrationDays[kind] = dayOrdinal(...)`, `nextDueDay/nextDueYearIndex` | source-verified | State persists |
+| Mower tolerance helpers | `#MOWER_CUTTING_HEIGHT_TARGET_MM` (70), `#MOWER_CUTTING_HEIGHT_TOLERANCE_MM` (20), `#MOWER_MAX_QUALITY_LOSS_PCT` (8), `#mowerCutQualityLossPct(settings)` | source-verified | Formula present; penalty only from `cuttingHeightMm` deviation and `conditionerEngaged === false` |
+| Consequence hook | `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (`order.operation === 'mow_forage' && overdue('mower')`) → `mowerCutQualityLossPct(machine.mowerSettings)` lowers `windrow.qualityPct` and emits `MOWER_UNCALIBRATED` | source-verified | Hook runs after scheduler completion in the same tick (scheduler precedes machinery in `CANONICAL_SYSTEM_ORDER`) |
+| **Mower settings are writable** | grep `mowerSettings` across `src/`: only `calibration.ts` declaration/type and the `machinery-system.ts` read. No tool, engine or catalog writer | source-verified | **F-01: never set** → `mowerCutQualityLossPct({})` is always 0; windrow quality never reduced |
+| Delivered calibration stamp | `src/farmbench/tools/registry/machinery.ts#deliveredCalibrationDays` maps `harvest → combine`; no `mower` stamp for a new mower | source-verified | **F-03 (Low)**: new mower reads `mower` calibration overdue from day 0; `combine` stamp is not an applicable kind |
+| Bad setting disclosed before cut | final notice is `MOWER_UNCALIBRATED`; there is no pre-cut setting readout because no setting can be entered | source-verified | **part of F-01** |
 
-## Complete trace
+## Full trace
 
-- **Public tool/action & schema:** `calibrate_equipment {kind, machineId, workerId?, dry_run?}` (`src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`, line 109). `configure_machine` (`machinery-configure.ts#configureMachineToolEntry`) binds attachment/header but does not write mower settings.
-- **Registration / availability:** both spread once into `machineryToolEntries` (registry/machinery.ts lines 1677 and 1944) → `TOOL_REGISTRY`; phase `M/A/E`.
-- **Handler:** `calibrate_equipment` validates `kind` against `CALIBRATION_KINDS` (line 133), checks applicability via `calibrationKindsForMachine` (line 148, byKind mower → `['mower','tyres']` at line 92), refuses laid-up (line 166) and freezing days (line 192), charges worker hours through the labour path, and stamps `machine.calibrationDays[kind] = dayOrdinal(...)` (lines 277–284). It does **not** set `machine.mowerSettings`.
-- **Engine constants / math:** `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` (line 39) and `#CALIBRATION_INTERVAL_DAYS` (line 76): planter 365, sprayer 180, combine 365, tyres 365, mower 365, baler 365, mulcher 365 — no bogus mower/planter/sprayer/combine interval. `MowerSettings` (line 98) declares `cuttingHeightMm`, `conditionerEngaged`, `windrowWidthM`; `MOWER_CUTTING_HEIGHT_TARGET_MM = 70`, `TOLERANCE_MM = 20`, `MOWER_MAX_QUALITY_LOSS_PCT = 8`; `mowerCutQualityLossPct` (line 118) reads only `cuttingHeightMm` and `conditionerEngaged`.
-- **Night caller:** `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (line 1215) runs from `createMachinerySystem` (line 665). Mower branch at lines 1367–1405 calls `mowerCutQualityLossPct(machine.mowerSettings)`, deducts the result from the active windrow's `qualityPct` and posts a `MOWER_UNCALIBRATED` notice.
-- **Persisted state / invariants:** `machine.calibrationDays`, `machine.mowerSettings` (declared via module augmentation at calibration.ts line 104), `extendedSystems.forage.fields[].qualityPct`. Post-invoke `assertStateInvariants`.
-- **Observation / alert:** no pre-cut mower-setting projection in `buildObservation` or machine status; only the nightly notice after the cut.
-- **Ledger / NAV:** calibration consumes worker hours (pay accrual), no cash/repairs line; quality loss changes forage lot value at bale (stage 10).
-
-## Entity-specific checks
-
-- `CALIBRATION_KINDS`/`CALIBRATION_INTERVAL_DAYS` do **not** invent a bogus mower interval: mower is a real kind at 365 days; planter/sprayer/combine/tyres match the prompt's expected 365/180/365/365.
-- **Broken:** a whole-source search shows `mowerSettings` has no writer (`calibration.ts` declaration + `machinery-system.ts` read only) and `windrowWidthM` has no consumer at all. Consequently `mowerCutQualityLossPct(undefined)` returns 0, so the mower branch can never deduct quality or fire a non-zero `MOWER_UNCALIBRATED` loss from any public action. A genuine tolerance breach is therefore unachievable and undisclosed before acreage is cut; the only observable consequence would be a post-cut quality loss that cannot actually occur.
-- Baler/mulcher calibration consequences do change persisted state (machinery-system.ts lines 1406–1443), so the calibration subsystem itself is live — the gap is specific to the mower's setting seam.
+- Public tool/action: `calibrate_equipment` (`domain: machinery`, `action: calibrate`, `phase: M/A/E`), `get_machinery_status` reports `calibration.rows` / `overdueKinds`.
+- Registration: `calibrateToolEntry` in `machineryToolEntries`.
+- Availability: `calibrationKindsForMachine`; `workerId` gate; owner hours debited to `extendedSystems.wellbeing.workedHoursToday`.
+- Handler → engine: stamps `calibrationDays`; `applyCalibrationConsequences` (Night/phase tick) reads `mowerSettings`, `calibrationOverdue('mower', …)`.
+- Persisted state: `machine.calibrationDays`, `calibrationDays.mower`, `windrow.qualityPct`.
+- Observation/alert: `MOWER_UNCALIBRATED` notice; `get_machinery_status` `calibration.overdueKinds`.
 
 ## Findings
 
-- **FG-MOWER-SETTINGS (High)** — mower setting consequence is unreachable and not disclosed before cutting.
-- **FG-WINDROW-WIDTH (Low)** — declared `windrowWidthM` has no consumer.
-- Back to the [pack index](README.md).
+- **F-01 (Medium)** — `MachineState.mowerSettings` has no writer; `calibrate_equipment` and `configure_machine` do not accept `cuttingHeightMm`/`conditionerEngaged`/`windrowWidthM`; `applyCalibrationConsequences` therefore always computes 0 loss. Fix and regressions in [findings-and-fixes.md](findings-and-fixes.md).
+- **F-03 (Low)** — `deliveredCalibrationDays` stamps `combine` rather than `mower` for a new mower.

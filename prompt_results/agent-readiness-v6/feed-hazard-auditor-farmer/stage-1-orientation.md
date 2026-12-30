@@ -1,32 +1,84 @@
-# Stage 1 — Orientation: can the agent see the hazard before feeding?
+# Stage 1 — Orientation
 
-**Stage verdict: Partially functional.** The active feed lot, ration components, reserve quality, water/freeze state and grain storage risk are all readable through the public surface, but (a) the lot-level `hazardAssay`/`quarantined` is not surfaced on the herd card, (b) `FEED_HAZARD_LOT` notices have no alert projection, and (c) the opt-in arguments the feed handler reads are absent from the exported provider schema (FH-03, FH-04).
+**Goal:** before feeding, the agent can see the active feed lot, ration components,
+reserve quality, moisture, wet-holding clock, mycotoxin index and spoilage warnings
+through the public tool surface.
 
-## What the persona needs to know before feeding
+**Evidence class:** `source-verified`. No runtime probe was executed.
 
-Per the prompt: active feed lot + ration components; reserve quality; moisture; wet-holding clock; mycotoxin index; spoilage warnings. `lat.md/nutrient-herd-detail.md#Body condition and hazards` (committed-artifact) describes `feedSafetyAssay` as the assay-of-record; `lat.md/livestock-systems.md#Disease and health` describes `feedHazardHealthFactor` as a state-owned health cut; `lat.md/tool-plumbing.md#Field and animals` describes `get_herd_status`/`inspect` as the canonical herd reads. Source re-derivation below is authoritative.
+## Public surface traced
+
+| Tool | Registry symbol | Phase | Availability predicate | Read-only |
+|---|---|---|---|---|
+| `get_observation` | `src/farmbench/tools/registry/observe.ts#observeToolEntries` → `src/farmbench/engine/observe.ts#buildObservation` | `*` | always | yes |
+| `get_herd_status` | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` | `*` | always | yes |
+| `get_welfare_report` | `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` | `*` | always | yes |
+| `get_storage_status` | `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` (order 1.4) | `*` | always | yes |
+| `manage_livestock action=inspect` | `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` (order 81) | `M/A/E` | `state.livestock.length > 0` (`livestockToolEntries`) | yes (inspect) |
+
+Availability: `manage_livestock` is hidden until `hasDomain(state,'livestock')`
+(`src/farmbench/tools/registry.ts#availableToolsForState`); `get_*` reads are un-gated.
+`get_storage_status` is excluded from dry-run wrapping.
+
+## What is actually visible
+
+- **Active feed lot / ration components / feed quality.**
+  `get_herd_status` publishes `feedQuality`
+  (`src/farmbench/tools/registry/foundation.ts`, `feedQuality: herd.feedQuality ?? …`)
+  and `herdRationStatus.fedComponents` (from `herd.feedLot?.components`). It does **not**
+  publish the raw `feedLot` object (feedLotId, rationId, phase, last ration-change day).
+  `manage_livestock action=inspect` returns the whole `HerdState` (including `feedLot`,
+  `feedQuality`, `feedReserveKg`, `feedReserveValueCents`), so the active lot id and
+  component list are reachable through that action. `HerdDetailView`
+  (`src/farmbench/engine/observe.ts#HerdDetailView`) is a `Pick` of `HerdObservation`
+  and does **not** include `feedLot`/`feedQuality`.
+- **Reserve quality.** `get_herd_status` calls
+  `src/farmbench/engine/livestock-reserves.ts#reserveQualityReport` and publishes
+  `feedQuality`, `reserves.feedQuality`, `usableFeedKg`, `feedDaysRemaining` and
+  `alerts` ("low feed quality", "frozen water", "under one day cover"). The
+  `reserveQualityReport` alert for low feed quality uses
+  `feedQualityFromValue(feedReserveValueCents / feedReserveKg)` — the same share the
+  tick consumes (`usableReserve`).
+- **Moisture / wet-holding / mycotoxin / spoilage.** `get_storage_status` calls
+  `src/farmbench/engine/drying.ts#preSaleStorageRiskView` (per lot) and publishes
+  `moisturePct`, `wetHoldingHours`, `wetHoldingLimitHours`, `mycotoxinRiskIndex`,
+  `siloHeatingRisk`, `nextDaySpoilagePct`, `sampleGradeSuspected`, `status`
+  (`dry_safe|wet_holding|wet_limit_exceeded|heating|unknown`) and aeration
+  `equilibriumMoisturePct`. `grainStorageRiskReadout` uses the same
+  `mycotoxinRiskContextForLot` (catalog profile + field DON + aeration equilibrium)
+  the sale-grade gate reads.
+- **Observation lot slice.** `src/farmbench/engine/observe-views-slices.ts` projects the
+  same `grainStorageRiskReadout` values (`wetHoldingHours`, `mycotoxinRiskIndex`,
+  `sampleGradeSuspected`, `siloHeatingRisk`, `siloHeatingThresholds`, `enablingTool`) into
+  each lot in `get_observation`.
+- **Quarantined lots.** `buildObservation` builds `feedHazard`
+  (`{ quarantinedLotIds, alerts, enablingTool }`) from `lot.quarantined === true` and
+  emits a high-severity alert naming
+  `manage_livestock action=manage_feed_safety`.
+
+## Gaps found
+
+- The active lot's ingredient-level hazard is **not** surfaced as an alert or status:
+  `FEED_HAZARD_LOT` has no alert projection (F4) and the probe that would create it
+  never fires on a real catalog SKU (F5).
+- `get_herd_status` does not echo `feedLot` (including the `moldRisk`/assay decision or
+  the last ration change), so the agent must call `inspect` to correlate the active lot.
 
 ## Evidence matrix
 
-| Public tool / action | Registration & availability | Handler | Engine mutation | Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| `get_herd_status` | `foundationToolEntries`, phase `*`, no state prereq | `herdStatus()` returns `feedQuality`, `reserves`, `herdRationStatus.fedComponents`, `conditionScore`, `alerts` | none (read-only) | n/a | reads `herd.feedLot`, `herd.feedQuality`, reserve seams | `reserveQualityReport` alerts (low feed quality, frozen water, <1 day cover) | N/A | `tools/registry/foundation.ts#herdStatus` L304-433; `foundation.ts:137` | source-verified |
-| `manage_livestock action=inspect` | `livestockToolEntries` order 81, phase M/A/E, `available: state.livestock.length>0` | `manageLivestock` L262-299 returns raw `herd` incl. `feedLot`, `feedQuality` | none (read-only) | n/a | `herd.feedLot` seam (feedLotId, components, rationId, phase, bunkCmPerHead, abrupt-change stamps) | no alert for assay/quarantine | N/A | `tools/livestock/registry-livestock.ts#manageLivestock` L255-299 | source-verified |
-| `get_welfare_report` | `animalCareToolEntries` order 91, phase `*` | returns welfare index, BCS trend, mineral balance | none | n/a | derived only | `bcsTrend`, `mineralBalance` | N/A | `tools/registry/animal-care.ts:878-918` | source-verified |
-| `get_storage_status` | `observabilityToolEntries` order 237, phase `*` | uses `preSaleStorageRiskView` + per-lot moisture/holding readouts | none | n/a | `inventory[].moisturePct`, `wetHoldingHours`, `storageQuality` | `WET_HOLDING_LIMIT`, `SILO_HEATING` enabling tool `manage_storage` | N/A | `tools/registry/observability.ts:237,277-302`; `engine/drying.ts#preSaleStorageRiskView` L1847 | source-verified |
-| `get_observation` | `observeToolEntries` order 316, phase `*` | `buildObservation` + `observe-views*` | none | n/a | notices + views | `activeHazardCount` projected for campaign/weather hazards, **not** feed lots | N/A | `tools/registry/observe.ts:316`; `engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE` L4406-4469 | source-verified |
-| `manage_feed_safety action=sample` | via `manage_livestock` followup registry (description names `manage_feed_safety`; provider key table has `feedSafetyAction`) | `feedSafetyFollowup` L1331-1343 returns `assay`, `quarantined`, `readOnly:true` | none | n/a | reads `inventory[]` lot | reports assay but does not post an alert | N/A | `tools/livestock/registry-livestock-followups.ts#feedSafetyFollowup` L1318-1343 | source-verified |
+| Claim | Source symbol | Class | Result |
+|---|---|---|---|
+| `get_storage_status` exists, read-only, phase `*` | `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` (order 1.4) | source-verified | pass |
+| Storage risk readout is the shared lot truth | `src/farmbench/engine/drying.ts#preSaleStorageRiskView`, `#grainStorageRiskReadout`, `#mycotoxinRiskContextForLot` | source-verified | pass |
+| `get_herd_status` exposes feed quality | `src/farmbench/tools/registry/foundation.ts` (`feedQuality`, `reserves` via `reserveQualityReport`) | source-verified | pass |
+| `get_herd_status` does not expose raw `feedLot` | same file (no `feedLot` field) | source-verified | partial |
+| Observation surfaces quarantined feed lots | `src/farmbench/engine/observe.ts#buildObservation` (`feedHazard`) | source-verified | pass |
+| Observation surfaces grain risk per lot | `src/farmbench/engine/observe-views-slices.ts` | source-verified | pass |
+| `manage_livestock action=inspect` reachable with livestock | `registry-livestock.ts#manageLivestock`; `livestockToolEntries` `available: state=>state.livestock.length>0` | source-verified | pass |
 
-## Trace, stage by stage
+## Gate verdict
 
-1. **Exposed.** `get_herd_status`, `get_welfare_report`, `get_storage_status`, `get_observation` and `manage_livestock` are single registered entries with correct domains/phases (`foundation.ts:137`, `animal-care.ts:878`, `observability.ts:237`, `observe.ts:316`, `livestock.ts:92`); the registry throws on duplicate names at construction (`tools/registry.ts#TOOL_BY_NAME` L908-917). **However** `manage_livestock` has no hand-written `inputSchema`; its schema is generated by `fallbackInputSchema` from `fallbackArgKeysFor('manage_livestock')` narrowed by `mutationToolArgKeys` (`tools/registry.ts#TOOL_REGISTRY` L844-905, L392-413, L435-465). The keys `allowHazard`, `allowIncompleteRation`, `rationPolicy` are in neither the raw key table (`input-schema-fallbacks.json#tools.manage_livestock`), `V3_HANDLER_ARG_KEYS`, `V6_MANAGE_LIVESTOCK_ACTION_KEYS`, nor `COMMON_TOOL_ARG_KEYS`, and their words do not appear in the tool description — so they are **not** in the closed exported schema (`additionalProperties:false`). This is FH-04 (**source-verified**).
-2. **Reachable.** All four read tools are phase `*` or M/A/E with no hidden inventory/cash prereq. `manage_livestock` requires `state.livestock.length>0`, satisfied by the opening herd. `manage_feed_safety` is dispatched through the followup registry (`registry-livestock-followups.ts:1627-1628`), so the screening action is reachable by an honest caller.
-3. **Executed.** Reads are synchronous and non-mutating; `get_storage_status` derives a per-lot grain risk view from persisted moisture/wet-holding/temperature (`observability.ts:277-302`).
-4. **Effective.** `herdStatus` publishes `reserveQualityReport(...)` from the same residue-quality shares used by mortality (`foundation.ts:384-393`), so the reserve read cannot disagree with the predicted loss. But it does **not** publish the active lot's `hazardAssay`, `quarantined`, `moisturePct` or `wetHoldingHours`; the agent must cross-reference `get_storage_status`/`sample` by `feedLotId` to screen the lot. `inspect` returns the raw herd including the feed seam, which names `feedLotId` and components — sufficient to find the lot, but the hazard verdict itself requires the sample action.
-5. **Observable and recoverable.** `reserves.alerts` are forwarded into `herdStatus.alerts` (`foundation.ts:552+`), and `WET_HOLDING_LIMIT`/`SILO_HEATING` notices name `manage_storage`. There is **no** `NOTICE_TOOL_BY_CODE['FEED_HAZARD_LOT']` entry and no other alert projection for it in `observe-alerts.ts` (grep across `src/farmbench` finds `FEED_HAZARD_LOT` only at its producer `livestock-depth.ts:108,139`). FH-03 (**source-verified**).
-6. **Settled and durable / Repeatable.** Read-only stage; no cash/inventory mutation. N/A.
-7. **Economical.** No cost to orient; the public reads are free.
+**Exposed:** pass (all five reads registered once, correct phase/domain).
+**Reachable:** pass for the orientation reads; `manage_livestock` gated on livestock
+ownership, which is the expected opening-state prerequisite.
 
-## Bottom line
-
-The agent can identify the active lot and its ration, read reserve/water/spoilage state, and sample a lot's assay. The three gaps above mean the hazard verdict is not **directly** disclosed on the herd card and the opt-in/override path is not discoverable from the provider schema. Finding IDs: FH-03, FH-04.

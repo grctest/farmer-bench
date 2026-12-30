@@ -1,28 +1,64 @@
 # Stage 6 — Failure drills
 
-**Evidence metadata:** seed `'farmbench'` · rulesetId `'realism_v1'` · opening scenario `buildStartingState` / `farm-year-1y` · horizon 365 days (1,460 ticks) · **evidence class: source-verified** (static only; runtime not re-probed).
+Verdict: **Fully functional (source-verified; runtime not re-probed)**
 
-**Stage verdict: Fully functional.** Failed wells/pumps refuse irrigation with an actionable repair hint, failed barns reduce usable housing at move time, failed bins/silos raise Night shrink through the single grain-shrink helper, and repairing the exact failed asset restores the blocked seam. No open finding lands at this stage.
+Failed wells/pumps block irrigation, failed barns reduce usable housing, failed
+bins/silos raise Night shrink, and `repair_infrastructure_asset` clears the exact
+seam the failure stamped.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Registration & availability | Handler → engine mutation | Observation / alert | Ledger/NAV | Evidence class |
-|---|---|---|---|---|---|---|
-| Inspect / repair failed asset | `inspect_infrastructure_asset`, `repair_infrastructure_asset`, phase `'M/A/E'` | `infrastructure.ts` orders 59.92/59.93 (L261–313); requires run seed for inspection | `inspectInfrastructureAsset` rolls condition/overdue-driven failure (`infrastructure-assets.ts:909`); `repairInfrastructureAsset` restores condition 100 and posts recorded repair cost (L1003+) | `INSPECTION_DEFECT`, `get_infrastructure_status.failed`, `daysUntilDue`, `enablingTool:'repair_infrastructure_asset'` | One balanced repair posting per repair | source-verified |
-| Failed well/pump blocks irrigation | `irrigate_field` order-time gate | `field-work-irrigation-gates.ts#assertIrrigationOrderGates` (L26–90) called from field-work registry | Reads `failedInfrastructureKinds(state, field.id)`; if `well`/`pump` failed, returns `IRRIGATION_ASSET_FAILED` with failed ids and `enablingTool:'repair_infrastructure_asset'` and no water posting | `get_infrastructure_status.waterServiceAvailable`, asset watch rows | None on refusal | source-verified |
-| Failed barn reduces housing | `move_herd`/housing tools | `housing.ts#invokeMoveHerd` (L450–494) | `failedBarns = max(failedInfrastructureCount('barn'), barnCapacityLossHead)`; `capacityHead - failedBarns × FAILED_BARN_CAPACITY_LOSS_HEAD (20)`; refuses `HOUSING_FULL` with reduced figure | `capacityHead`, `nominalCapacityHead`, `failedBarns` in result data | None on refusal | source-verified |
-| Failed bins/silos raise Night shrink | Night `createMarketSystem` | `market-system.ts#createMarketSystem` (L433+) TickSystem in `systems.ts:196` | `failedStorageSpoilageFactor(next, structure.id)` multiplies `prepMultiplier` (L622–632) feeding `grainNightShrinkLoss` (L665–671); capped 2× (`infrastructure-assets.ts:1203–1231`) | `SILO_HEATING`/storage notices; `get_nav_breakdown` lot lines | Balanced shrink/value reduction in lot and `storage` ledger | source-verified |
-| Bin-entry safety | `get_bin_safety_status`, phase `'*'` | `infrastructure.ts` order 59.96 (L508+) | Read-only; `resolveBinEntrySafety` from persisted lot moisture and daily weather; caller attestation keys ignored/echoed | oxygen/harness/observer gates and dust/mycotoxin risk | None | source-verified |
-| Generator failure disables backup | Night failure roll + power gate | `advanceInfrastructureNight`; `generatorInfrastructureFactor` | A failed/≤20% infrastructure generator returns factor 0 → `generatorUsable` false → `powerAvailable` false; `refuel_generator` still needs kW>0 | `get_infrastructure_status`/asset watch shows failed generator + repair hint | No fuel burn when unusable | source-verified |
+| Drill | Gate / effect | Public tool | Source symbol | Observation / recovery | Evidence |
+|---|---|---|---|---|---|
+| Failed well/pump blocks irrigation | `failedInfrastructureKinds(state, field.id)` includes `well`/`pump` → `IRRIGATION_ASSET_FAILED` with `failedAssetIds` and `enablingTool: repair_infrastructure_asset`; shared by `irrigate_field`, `schedule_irrigation`, `schedule_fertigation`; active/queued irrigation orders re-checked at Night via `pumpDependentOrdersGate` / `applyPumpDependentOrderExposure` | `irrigate_field`, `schedule_irrigation`, `schedule_fertigation`, `inspect_infrastructure_asset`, `repair_infrastructure_asset` | `infrastructure-assets.ts#failedInfrastructureKinds` line 1425; `field-work-irrigation-gates.ts#assertIrrigationOrderGates` line 26; `infrastructure-assets.ts#pumpDependentOrdersGate` line 2881 | `get_infrastructure_status` `waterServiceAvailable: false`, `enablingTool: repair_infrastructure_asset`; refusal names failed ids | source-verified |
+| Failed barn reduces usable housing | `failedInfrastructureCount(state,'barn')` and `barnCapacityLossHead` subtract `FAILED_BARN_CAPACITY_LOSS_HEAD` from capacity at move time; a failed barn also refuses `setup_housing` with `HOUSING_FULL` naming `repair_structure` | `move_herd`, `setup_housing`, `repair_structure`, `inspect_infrastructure_asset` | `housing.ts#invokeMoveHerd` line 424 (capacity gate ~465–495); `setup_housing` (~309) | `HOUSING_FULL` data carries `usableHousing.capacityHead`, `nominalCapacityHead`, `failedBarns`; `get_infrastructure_status` shows `failed` | source-verified |
+| Failed bin/silo raises Night shrink | `failedStorageSpoilageFactor(state, structure.id)` returns `min(2, 1 + 0.25)` for a failed `grain_bin`/`silo`/`flower_cooler`; multiplied into `binPrepSpoilageMultiplier` in `createMarketSystem` at Night; `grainNightShrinkLoss` applies the final loss | `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_bin_safety_status`, `get_storage_status` | `infrastructure-assets.ts#failedStorageSpoilageFactor` line 1387; `market-system.ts#createMarketSystem` line 453 (use at ~652); `drying.ts#grainNightShrinkLoss` line 803 | storage status/asset watch; `get_bin_safety_status` shows lot dust/fire risk (not the spoilage multiplier itself) | source-verified |
+| Inspect rolls failure | `inspectInfrastructureAsset` requires a seed (`context.seed`) and rolls risk from condition + overdue days; failure stamps `failed` and `failedYear/Day`, condition −15, once only | `inspect_infrastructure_asset` | `infrastructure-assets.ts#inspectInfrastructureAsset` line 1075 | `INSPECTION_DEFECT` code; `get_infrastructure_status.failed`; `enablingTool: repair_infrastructure_asset` | source-verified |
+| Repair restores the seam | `repairInfrastructureAsset` sets condition 100, clears `failed` and notice stamps, posts `repairs`/`cash`; tool checks cash first (`INSUFFICIENT_CASH`) and refuses no-op (`NO_REPAIR_NEEDED`); an alternative completed `construct` work order restores via `applyInfrastructureConstruction` without a second cash charge | `repair_infrastructure_asset` | `infrastructure-assets.ts#repairInfrastructureAsset` line 1175; `infrastructure.ts` line 319 | refusal names no-op/unknown; success returns `conditionPct: 100`; subsequent gates clear | source-verified |
 
-## Complete trace
+## Full trace (failed bin → Night shrink → repair)
 
-1. `INFRASTRUCTURE_ASSET_KINDS` (`infrastructure-assets.ts:162`) includes wells, pumps, barns, silos, grain bins and generators. `advanceInfrastructureNight` rolls failures from the run seed and emits kind-coded notices; `inspect_infrastructure_asset` can also roll a defect deterministically with `context.seed`.
-2. Irrigation: `assertIrrigationOrderGates` (field-work-irrigation-gates.ts:40–60) checks both active and queued `irrigate_field` orders against `failedInfrastructureKinds`; `applyPumpDependentOrderExposure` (`infrastructure-assets.ts:2674+`, 2808) re-checks at Night for active orders so a pump failing after dispatch emits `PUMP_DEPENDENT_ORDER_BLOCKED` at most once per field per day. Completion also gates on burst and water right (`water-rights.ts:1743–1795`).
-3. Housing: `invokeMoveHerd` (housing.ts:458–494) derives usable capacity from failed barns across both the structures and registered-infrastructure seams without double-charging (`Math.max`), and reports the reduced number to the agent.
-4. Storage: `market-system.ts:619–671` composes bin-prep, failed-storage spoilage and mixing spreads into one `prepMultiplier` for `grainNightShrinkLoss`; root lots are skipped there because the agronomy Night pass owns root decay, avoiding a second shrink/ledger debit. Failed bin/silo penalty is capped at 1.25× per asset / 2× overall.
-5. Recovery: `repairInfrastructureAsset` restores `conditionPct:100`, clears `failed`, and posts the recorded `repairCostCents`; the same `failedInfrastructureKinds`/`infrastructureKindFactor` helpers that produced the block then see a serviceable asset, so irrigation, housing, storage and power seams reopen without a second code path. `get_infrastructure_status` and the asset watch (`observe-views.ts#projectAssetWatch`) name the repair tool throughout.
+1. **Exposed** — `inspect_infrastructure_asset` and `repair_infrastructure_asset`
+   are hand-written schemas with `assetId` (exported canonical `asset_id`);
+   `get_bin_safety_status` is a `storage` read.
+2. **Reachable** — inspect requires the run seed (provided by the dispatcher); both
+   mutate in `M/A/E`. `repair_infrastructure_asset` refuses insufficient cash with
+   `enablingTool: borrow_operating_line` and refuses a healthy asset.
+3. **Executed** — `advanceInfrastructureNight` (called first inside
+   `runNightAutomations`, `automation.ts` line 574) and
+   `inspectInfrastructureAsset` stamp failures with `failedYearIndex/Day`, and
+   `get_infrastructure_status` exposes `failed`.
+4. **Effective** — `market-system.ts#createMarketSystem` multiplies the bin prep
+   factor by `failedStorageSpoilageFactor(next, structure.id)` at Night; a stored
+   grain lot therefore loses 25% more (capped 2×) while the asset is failed. The
+   housing move gate deducts 20 head per failed barn.
+5. **Observable** — `get_infrastructure_status` shows `failed`, `overdueDays`,
+   `enablingTool`; `get_bin_safety_status` shows lot-level dust/fire/entry safety.
+6. **Settled and durable** — the repairs ledger posting is balanced and cleared
+   through `accountBalanceCents`; `applyInfrastructureServiceDerates` recomputes
+   the derived service factors; `assertInfrastructureState` validates ids, fields,
+   due days, failure date pairs.
+7. **Repeatable** — inspecting an already failed asset does not re-penalise; a
+   repaired asset can fail again on a later inspection/seed draw (except where the
+   tile blowout cooldown applies).
 
-## Findings at this stage
+## Gate assessment
 
-- None open. RPA-02's failed-generator derate is already correct here (`generatorInfrastructureFactor`, power-system.ts:125–136); its defect is the missing-asset fail-open, covered in Stages 2 and 5.
+| Gate | Result | Notes |
+|---|---|---|
+| Exposed | Pass | One entry each; correct domains/phases |
+| Reachable | Pass | Seed supplied; cash gate named |
+| Executed | Pass | Real failure stamps and shared gates |
+| Effective | Pass | Every failure changes the dependent engine variable |
+| Observable / recoverable | Pass | failed ids, enabling tools, specific refusal codes |
+| Settled and durable | Pass | Balanced repair ledger and invariants |
+| Repeatable | Pass | Failure/repair cycles work; once-per-asset penalty on re-inspect |
+
+## Notes
+
+- `failedInfrastructureKinds` includes farm-wide assets (`fieldId === undefined`),
+  so a farm-wide failed pump blocks irrigation on every field — consistent with the
+  documented service scope.
+- `get_bin_safety_status` is a confined-space/dust/fire read; the failed-bin shrink
+  is observable through `get_infrastructure_status` and the Night dry-matter loss,
+  not a score in this tool.

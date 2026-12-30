@@ -1,0 +1,952 @@
+{
+  "seed": "1",
+  "cases": {
+    "A_order_input_then_crop_rejection": {
+      "calls": [
+        "order_input {product: fertilizer-n, quantity: 100}",
+        "plant_field {fieldId: F-999, cropId: corn, seed_units: 1000, acres: 10}"
+      ],
+      "results": [
+        {
+          "ok": true,
+          "status": "partial",
+          "code": "PARTIAL_FILL",
+          "stateHash": "5c44b542451ec0af4092742f9f145f5ccc18af23cbab650146d3859cd180df60",
+          "navCents": 22137700,
+          "dedupe": "fresh",
+          "data": {
+            "id": "PO-000002",
+            "dueDay": 2,
+            "dueYearIndex": 0,
+            "kind": "input_delivery",
+            "amountCents": 4455,
+            "productId": "fertilizer-n",
+            "quantity": 90,
+            "unit": "lb",
+            "inventoryLotId": "L-PO-000002",
+            "supplierId": "coop_standard",
+            "supplierStandingKey": "input_supplier:coop_standard",
+            "supplierStandingScore": 50,
+            "supplierStandingPriceMultiplier": 1,
+            "supplierStandingDelta": 1,
+            "etaTick": 4,
+            "costCents": 4455,
+            "grossCostCents": 4950,
+            "discountCents": 495,
+            "unitPriceCents": 55,
+            "priceMultiplier": 1,
+            "priceIndexId": "fertilizer",
+            "commodityMovePct": 0,
+            "betaCommodity": 0.35,
+            "betaEnergy": 0.25,
+            "energyMovePct": 0,
+            "priceShockApplied": false,
+            "depositCents": 0,
+            "refugeChecked": false,
+            "refugeCompliant": null,
+            "rationingPct": 100,
+            "substituteUsed": false,
+            "requestedQuantity": 100,
+            "fulfilledQuantity": 90,
+            "supplierStockUnits": 1000000
+          }
+        },
+        {
+          "ok": false,
+          "status": "rejected",
+          "code": "UNKNOWN_FIELD",
+          "stateHash": "5c44b542451ec0af4092742f9f145f5ccc18af23cbab650146d3859cd180df60",
+          "navCents": 22137700,
+          "dedupe": "fresh",
+          "data": {
+            "fieldId": "F-999"
+          }
+        }
+      ],
+      "before": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 10000000,
+        "debtCents": 0,
+        "inventoryLots": 4,
+        "ledgerPostings": 1,
+        "nextPostingSequence": 2,
+        "scheduled": 0,
+        "workOrders": 0,
+        "notices": 0,
+        "transcriptLength": 0,
+        "idempotencyKeys": 0,
+        "stateHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+        "navTotalCents": 22137700
+      },
+      "after": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 9995545,
+        "debtCents": 0,
+        "inventoryLots": 4,
+        "ledgerPostings": 2,
+        "nextPostingSequence": 3,
+        "scheduled": 1,
+        "workOrders": 0,
+        "notices": 1,
+        "transcriptLength": 2,
+        "idempotencyKeys": 4,
+        "stateHash": "5c44b542451ec0af4092742f9f145f5ccc18af23cbab650146d3859cd180df60",
+        "navTotalCents": 22137700
+      },
+      "changed": {
+        "cashCents": {
+          "before": 10000000,
+          "after": 9995545
+        },
+        "ledgerPostings": {
+          "before": 1,
+          "after": 2
+        },
+        "nextPostingSequence": {
+          "before": 2,
+          "after": 3
+        },
+        "scheduled": {
+          "before": 0,
+          "after": 1
+        },
+        "notices": {
+          "before": 0,
+          "after": 1
+        },
+        "transcriptLength": {
+          "before": 0,
+          "after": 2
+        },
+        "idempotencyKeys": {
+          "before": 0,
+          "after": 4
+        },
+        "stateHash": {
+          "before": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+          "after": "5c44b542451ec0af4092742f9f145f5ccc18af23cbab650146d3859cd180df60"
+        }
+      },
+      "invariantsAfterBatch": {
+        "ok": true
+      },
+      "nextTick": {
+        "ok": true,
+        "tick": 1,
+        "day": 1,
+        "phase": "afternoon",
+        "stateHash": "08553a48eb4684039289b2435fa374504c940aab16c0071965c1433fe259bbc2"
+      }
+    },
+    "B_loan_draw_then_harvest_rejection": {
+      "calls": [
+        "borrow_operating_line {amountCents: 100000}",
+        "harvest_field {fieldId: F-001}"
+      ],
+      "results": [
+        {
+          "ok": true,
+          "status": "ok",
+          "code": "OK",
+          "stateHash": "0262d32045640d4545dc87d1d0c7e6db6267b2ece481ba701ba58dcdebba6e07",
+          "navCents": 22137700,
+          "dedupe": "fresh",
+          "data": {
+            "amountCents": 100000,
+            "consentRequested": false,
+            "consentGranted": false
+          }
+        },
+        {
+          "ok": false,
+          "status": "rejected",
+          "code": "FROST_RISK",
+          "stateHash": "0262d32045640d4545dc87d1d0c7e6db6267b2ece481ba701ba58dcdebba6e07",
+          "navCents": 22137700,
+          "dedupe": "fresh",
+          "data": {
+            "fieldId": "F-001",
+            "cropId": "corn",
+            "forecastMinC": -1.8,
+            "qualityRisk": 0.4,
+            "warnings": [
+              "frost_gate:freeze_forecast_harvest_requires_explicit_override"
+            ],
+            "requiresOverride": true
+          }
+        }
+      ],
+      "before": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 10000000,
+        "debtCents": 0,
+        "inventoryLots": 4,
+        "ledgerPostings": 1,
+        "nextPostingSequence": 2,
+        "scheduled": 0,
+        "workOrders": 0,
+        "notices": 0,
+        "transcriptLength": 0,
+        "idempotencyKeys": 0,
+        "stateHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+        "navTotalCents": 22137700
+      },
+      "after": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 10100000,
+        "debtCents": 100000,
+        "inventoryLots": 4,
+        "ledgerPostings": 2,
+        "nextPostingSequence": 3,
+        "scheduled": 0,
+        "workOrders": 0,
+        "notices": 0,
+        "transcriptLength": 2,
+        "idempotencyKeys": 4,
+        "stateHash": "0262d32045640d4545dc87d1d0c7e6db6267b2ece481ba701ba58dcdebba6e07",
+        "navTotalCents": 22137700
+      },
+      "changed": {
+        "cashCents": {
+          "before": 10000000,
+          "after": 10100000
+        },
+        "debtCents": {
+          "before": 0,
+          "after": 100000
+        },
+        "ledgerPostings": {
+          "before": 1,
+          "after": 2
+        },
+        "nextPostingSequence": {
+          "before": 2,
+          "after": 3
+        },
+        "transcriptLength": {
+          "before": 0,
+          "after": 2
+        },
+        "idempotencyKeys": {
+          "before": 0,
+          "after": 4
+        },
+        "stateHash": {
+          "before": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+          "after": "0262d32045640d4545dc87d1d0c7e6db6267b2ece481ba701ba58dcdebba6e07"
+        }
+      },
+      "invariantsAfterBatch": {
+        "ok": true
+      }
+    },
+    "C_retry_after_failed_batch": {
+      "firstBatch": [
+        {
+          "ok": true,
+          "status": "partial",
+          "code": "PARTIAL_FILL",
+          "stateHash": "5c44b542451ec0af4092742f9f145f5ccc18af23cbab650146d3859cd180df60",
+          "navCents": 22137700,
+          "dedupe": "fresh",
+          "data": {
+            "id": "PO-000002",
+            "dueDay": 2,
+            "dueYearIndex": 0,
+            "kind": "input_delivery",
+            "amountCents": 4455,
+            "productId": "fertilizer-n",
+            "quantity": 90,
+            "unit": "lb",
+            "inventoryLotId": "L-PO-000002",
+            "supplierId": "coop_standard",
+            "supplierStandingKey": "input_supplier:coop_standard",
+            "supplierStandingScore": 50,
+            "supplierStandingPriceMultiplier": 1,
+            "supplierStandingDelta": 1,
+            "etaTick": 4,
+            "costCents": 4455,
+            "grossCostCents": 4950,
+            "discountCents": 495,
+            "unitPriceCents": 55,
+            "priceMultiplier": 1,
+            "priceIndexId": "fertilizer",
+            "commodityMovePct": 0,
+            "betaCommodity": 0.35,
+            "betaEnergy": 0.25,
+            "energyMovePct": 0,
+            "priceShockApplied": false,
+            "depositCents": 0,
+            "refugeChecked": false,
+            "refugeCompliant": null,
+            "rationingPct": 100,
+            "substituteUsed": false,
+            "requestedQuantity": 100,
+            "fulfilledQuantity": 90,
+            "supplierStockUnits": 1000000
+          }
+        },
+        {
+          "ok": false,
+          "status": "rejected",
+          "code": "UNKNOWN_FIELD",
+          "stateHash": "5c44b542451ec0af4092742f9f145f5ccc18af23cbab650146d3859cd180df60",
+          "navCents": 22137700,
+          "dedupe": "fresh",
+          "data": {
+            "fieldId": "F-999"
+          }
+        }
+      ],
+      "before": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 10000000,
+        "debtCents": 0,
+        "inventoryLots": 4,
+        "ledgerPostings": 1,
+        "nextPostingSequence": 2,
+        "scheduled": 0,
+        "workOrders": 0,
+        "notices": 0,
+        "transcriptLength": 0,
+        "idempotencyKeys": 0,
+        "stateHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+        "navTotalCents": 22137700
+      },
+      "afterFirst": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 9995545,
+        "debtCents": 0,
+        "inventoryLots": 4,
+        "ledgerPostings": 2,
+        "nextPostingSequence": 3,
+        "scheduled": 1,
+        "workOrders": 0,
+        "notices": 1,
+        "transcriptLength": 2,
+        "idempotencyKeys": 4,
+        "stateHash": "5c44b542451ec0af4092742f9f145f5ccc18af23cbab650146d3859cd180df60",
+        "navTotalCents": 22137700
+      },
+      "changedFirst": {
+        "cashCents": {
+          "before": 10000000,
+          "after": 9995545
+        },
+        "ledgerPostings": {
+          "before": 1,
+          "after": 2
+        },
+        "nextPostingSequence": {
+          "before": 2,
+          "after": 3
+        },
+        "scheduled": {
+          "before": 0,
+          "after": 1
+        },
+        "notices": {
+          "before": 0,
+          "after": 1
+        },
+        "transcriptLength": {
+          "before": 0,
+          "after": 2
+        },
+        "idempotencyKeys": {
+          "before": 0,
+          "after": 4
+        },
+        "stateHash": {
+          "before": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+          "after": "5c44b542451ec0af4092742f9f145f5ccc18af23cbab650146d3859cd180df60"
+        }
+      },
+      "retryResults": [
+        {
+          "ok": true,
+          "status": "partial",
+          "code": "PARTIAL_FILL",
+          "stateHash": "2cf903ee43c643c382ce8ead4ae9a736f8fd6754d41214a41f8d4d229b574ccf",
+          "navCents": 22137700,
+          "dedupe": "fresh",
+          "data": {
+            "id": "PO-000003",
+            "dueDay": 2,
+            "dueYearIndex": 0,
+            "kind": "input_delivery",
+            "amountCents": 4455,
+            "productId": "fertilizer-n",
+            "quantity": 90,
+            "unit": "lb",
+            "inventoryLotId": "L-PO-000003",
+            "supplierId": "coop_standard",
+            "supplierStandingKey": "input_supplier:coop_standard",
+            "supplierStandingScore": 51,
+            "supplierStandingPriceMultiplier": 0.999,
+            "supplierStandingDelta": 1,
+            "etaTick": 4,
+            "costCents": 4455,
+            "grossCostCents": 4950,
+            "discountCents": 495,
+            "unitPriceCents": 55,
+            "priceMultiplier": 1,
+            "priceIndexId": "fertilizer",
+            "commodityMovePct": 0,
+            "betaCommodity": 0.35,
+            "betaEnergy": 0.25,
+            "energyMovePct": 0,
+            "priceShockApplied": false,
+            "depositCents": 0,
+            "refugeChecked": false,
+            "refugeCompliant": null,
+            "rationingPct": 100,
+            "substituteUsed": false,
+            "requestedQuantity": 100,
+            "fulfilledQuantity": 90,
+            "supplierStockUnits": 1000000
+          }
+        }
+      ],
+      "afterRetry": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 9991090,
+        "debtCents": 0,
+        "inventoryLots": 4,
+        "ledgerPostings": 3,
+        "nextPostingSequence": 4,
+        "scheduled": 2,
+        "workOrders": 0,
+        "notices": 2,
+        "transcriptLength": 3,
+        "idempotencyKeys": 6,
+        "stateHash": "2cf903ee43c643c382ce8ead4ae9a736f8fd6754d41214a41f8d4d229b574ccf",
+        "navTotalCents": 22137700
+      },
+      "changedRetry": {
+        "cashCents": {
+          "before": 9995545,
+          "after": 9991090
+        },
+        "ledgerPostings": {
+          "before": 2,
+          "after": 3
+        },
+        "nextPostingSequence": {
+          "before": 3,
+          "after": 4
+        },
+        "scheduled": {
+          "before": 1,
+          "after": 2
+        },
+        "notices": {
+          "before": 1,
+          "after": 2
+        },
+        "transcriptLength": {
+          "before": 2,
+          "after": 3
+        },
+        "idempotencyKeys": {
+          "before": 4,
+          "after": 6
+        },
+        "stateHash": {
+          "before": "5c44b542451ec0af4092742f9f145f5ccc18af23cbab650146d3859cd180df60",
+          "after": "2cf903ee43c643c382ce8ead4ae9a736f8fd6754d41214a41f8d4d229b574ccf"
+        }
+      },
+      "replayResults": [
+        {
+          "ok": true,
+          "status": "partial",
+          "code": "PARTIAL_FILL",
+          "stateHash": "2cf903ee43c643c382ce8ead4ae9a736f8fd6754d41214a41f8d4d229b574ccf",
+          "navCents": 22137700,
+          "dedupe": "cached",
+          "data": {
+            "id": "PO-000003",
+            "dueDay": 2,
+            "dueYearIndex": 0,
+            "kind": "input_delivery",
+            "amountCents": 4455,
+            "productId": "fertilizer-n",
+            "quantity": 90,
+            "unit": "lb",
+            "inventoryLotId": "L-PO-000003",
+            "supplierId": "coop_standard",
+            "supplierStandingKey": "input_supplier:coop_standard",
+            "supplierStandingScore": 51,
+            "supplierStandingPriceMultiplier": 0.999,
+            "supplierStandingDelta": 1,
+            "etaTick": 4,
+            "costCents": 4455,
+            "grossCostCents": 4950,
+            "discountCents": 495,
+            "unitPriceCents": 55,
+            "priceMultiplier": 1,
+            "priceIndexId": "fertilizer",
+            "commodityMovePct": 0,
+            "betaCommodity": 0.35,
+            "betaEnergy": 0.25,
+            "energyMovePct": 0,
+            "priceShockApplied": false,
+            "depositCents": 0,
+            "refugeChecked": false,
+            "refugeCompliant": null,
+            "rationingPct": 100,
+            "substituteUsed": false,
+            "requestedQuantity": 100,
+            "fulfilledQuantity": 90,
+            "supplierStockUnits": 1000000
+          }
+        }
+      ],
+      "afterReplay": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 9991090,
+        "debtCents": 0,
+        "inventoryLots": 4,
+        "ledgerPostings": 3,
+        "nextPostingSequence": 4,
+        "scheduled": 2,
+        "workOrders": 0,
+        "notices": 2,
+        "transcriptLength": 3,
+        "idempotencyKeys": 6,
+        "stateHash": "2cf903ee43c643c382ce8ead4ae9a736f8fd6754d41214a41f8d4d229b574ccf",
+        "navTotalCents": 22137700
+      },
+      "changedReplay": {}
+    },
+    "D_single_rejection_control": {
+      "calls": [
+        "sell_product {product: milk, quantity: 10}"
+      ],
+      "results": [
+        {
+          "ok": false,
+          "status": "rejected",
+          "code": "INSUFFICIENT_INVENTORY",
+          "stateHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+          "navCents": 22137700,
+          "dedupe": "fresh",
+          "data": {
+            "productId": "milk",
+            "quantity": 10,
+            "availableQuantity": 0
+          }
+        }
+      ],
+      "before": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 10000000,
+        "debtCents": 0,
+        "inventoryLots": 4,
+        "ledgerPostings": 1,
+        "nextPostingSequence": 2,
+        "scheduled": 0,
+        "workOrders": 0,
+        "notices": 0,
+        "transcriptLength": 0,
+        "idempotencyKeys": 0,
+        "stateHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+        "navTotalCents": 22137700
+      },
+      "after": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 10000000,
+        "debtCents": 0,
+        "inventoryLots": 4,
+        "ledgerPostings": 1,
+        "nextPostingSequence": 2,
+        "scheduled": 0,
+        "workOrders": 0,
+        "notices": 0,
+        "transcriptLength": 1,
+        "idempotencyKeys": 2,
+        "stateHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+        "navTotalCents": 22137700
+      },
+      "stateHashUnchanged": true,
+      "changed": {
+        "transcriptLength": {
+          "before": 0,
+          "after": 1
+        },
+        "idempotencyKeys": {
+          "before": 0,
+          "after": 2
+        }
+      }
+    },
+    "E_manual_snapshot_restore": {
+      "before": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 10000000,
+        "debtCents": 0,
+        "inventoryLots": 4,
+        "ledgerPostings": 1,
+        "nextPostingSequence": 2,
+        "scheduled": 0,
+        "workOrders": 0,
+        "notices": 0,
+        "transcriptLength": 0,
+        "idempotencyKeys": 0,
+        "stateHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+        "navTotalCents": 22137700
+      },
+      "successResults": [
+        {
+          "ok": true,
+          "status": "ok",
+          "code": "OK",
+          "stateHash": "0262d32045640d4545dc87d1d0c7e6db6267b2ece481ba701ba58dcdebba6e07",
+          "navCents": 22137700,
+          "dedupe": "fresh",
+          "data": {
+            "amountCents": 100000,
+            "consentRequested": false,
+            "consentGranted": false
+          }
+        }
+      ],
+      "afterSuccess": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 10100000,
+        "debtCents": 100000,
+        "inventoryLots": 4,
+        "ledgerPostings": 2,
+        "nextPostingSequence": 3,
+        "scheduled": 0,
+        "workOrders": 0,
+        "notices": 0,
+        "transcriptLength": 1,
+        "idempotencyKeys": 2,
+        "stateHash": "0262d32045640d4545dc87d1d0c7e6db6267b2ece481ba701ba58dcdebba6e07",
+        "navTotalCents": 22137700
+      },
+      "changedOnSuccess": {
+        "cashCents": {
+          "before": 10000000,
+          "after": 10100000
+        },
+        "debtCents": {
+          "before": 0,
+          "after": 100000
+        },
+        "ledgerPostings": {
+          "before": 1,
+          "after": 2
+        },
+        "nextPostingSequence": {
+          "before": 2,
+          "after": 3
+        },
+        "transcriptLength": {
+          "before": 0,
+          "after": 1
+        },
+        "idempotencyKeys": {
+          "before": 0,
+          "after": 2
+        },
+        "stateHash": {
+          "before": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+          "after": "0262d32045640d4545dc87d1d0c7e6db6267b2ece481ba701ba58dcdebba6e07"
+        }
+      },
+      "gridBeforeMutation": null,
+      "gridAfterMutation": null,
+      "gridAfterRestore": null,
+      "rollupCacheKeysAfterRestore": [],
+      "afterRestore": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 10000000,
+        "debtCents": 0,
+        "inventoryLots": 4,
+        "ledgerPostings": 1,
+        "nextPostingSequence": 2,
+        "scheduled": 0,
+        "workOrders": 0,
+        "notices": 0,
+        "transcriptLength": 0,
+        "idempotencyKeys": 0,
+        "stateHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+        "navTotalCents": 22137700
+      },
+      "changedAfterRestore": {},
+      "restoredExactly": true
+    },
+    "F_durable_store_watermark_restore": {
+      "beforeCheckpoint": {
+        "dayLogs": 0,
+        "snapshots": 1
+      },
+      "afterCommit": {
+        "dayLogs": 8,
+        "snapshots": 9
+      },
+      "afterRestore": {
+        "dayLogs": 0,
+        "snapshots": 1
+      },
+      "restoredToCheckpoint": true
+    },
+    "G_nav_delta_survives_failed_batch": {
+      "calls": [
+        "sell_machine {machineId: combine_class7}",
+        "harvest_field {fieldId: F-001}"
+      ],
+      "results": [
+        {
+          "ok": true,
+          "status": "ok",
+          "code": "OK",
+          "stateHash": "a11958a30c767cff230e9b8079a24754667f7f6b96b2a5a6a698ed3f980783ed",
+          "navCents": 22097950,
+          "dedupe": "fresh",
+          "data": {
+            "machineId": "combine_class7",
+            "proceedsCents": 785250,
+            "grossCents": 825000,
+            "commissionCents": 24750,
+            "transportCents": 15000,
+            "bookValueCents": 0,
+            "fullConditionValueCents": 9166667,
+            "conditionAppliedCents": 5500000,
+            "ageYears": 4,
+            "gainCents": 785250,
+            "lossCents": 0,
+            "ignoredArgs": []
+          }
+        },
+        {
+          "ok": false,
+          "status": "rejected",
+          "code": "FROST_RISK",
+          "stateHash": "a11958a30c767cff230e9b8079a24754667f7f6b96b2a5a6a698ed3f980783ed",
+          "navCents": 22097950,
+          "dedupe": "fresh",
+          "data": {
+            "fieldId": "F-001",
+            "cropId": "corn",
+            "forecastMinC": -1.8,
+            "qualityRisk": 0.4,
+            "warnings": [
+              "frost_gate:freeze_forecast_harvest_requires_explicit_override"
+            ],
+            "requiresOverride": true
+          }
+        }
+      ],
+      "before": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 10000000,
+        "debtCents": 0,
+        "inventoryLots": 4,
+        "ledgerPostings": 1,
+        "nextPostingSequence": 2,
+        "scheduled": 0,
+        "workOrders": 0,
+        "notices": 0,
+        "transcriptLength": 0,
+        "idempotencyKeys": 0,
+        "stateHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+        "navTotalCents": 22137700
+      },
+      "after": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 10785250,
+        "debtCents": 0,
+        "inventoryLots": 4,
+        "ledgerPostings": 2,
+        "nextPostingSequence": 3,
+        "scheduled": 0,
+        "workOrders": 0,
+        "notices": 0,
+        "transcriptLength": 2,
+        "idempotencyKeys": 4,
+        "stateHash": "a11958a30c767cff230e9b8079a24754667f7f6b96b2a5a6a698ed3f980783ed",
+        "navTotalCents": 22097950
+      },
+      "navDeltaCents": -39750,
+      "stateHashChanged": true,
+      "changed": {
+        "cashCents": {
+          "before": 10000000,
+          "after": 10785250
+        },
+        "ledgerPostings": {
+          "before": 1,
+          "after": 2
+        },
+        "nextPostingSequence": {
+          "before": 2,
+          "after": 3
+        },
+        "transcriptLength": {
+          "before": 0,
+          "after": 2
+        },
+        "idempotencyKeys": {
+          "before": 0,
+          "after": 4
+        },
+        "stateHash": {
+          "before": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+          "after": "a11958a30c767cff230e9b8079a24754667f7f6b96b2a5a6a698ed3f980783ed"
+        },
+        "navTotalCents": {
+          "before": 22137700,
+          "after": 22097950
+        }
+      },
+      "invariantsAfterBatch": {
+        "ok": true
+      }
+    },
+    "H_grid_seam_manual_restore": {
+      "gridKey": "1::F-001",
+      "gridEntries": 1,
+      "nitrogenBefore": 98.53699493408203,
+      "nitrogenAfterSimulatedMutation": 12345,
+      "nitrogenAfterRestore": 98.53699493408203,
+      "thermalBefore": 1,
+      "thermalAfterSimulatedMutation": 54321,
+      "thermalAfterRestore": 1,
+      "dirtyCountAfterSimulatedMutation": 0,
+      "dirtyCountAfterRestore": 52,
+      "gridReverted": true,
+      "rollupCacheKeysAfterRestore": []
+    },
+    "I_manual_restore_after_nav_batch": {
+      "results": [
+        {
+          "ok": true,
+          "status": "ok",
+          "code": "OK",
+          "stateHash": "a11958a30c767cff230e9b8079a24754667f7f6b96b2a5a6a698ed3f980783ed",
+          "navCents": 22097950,
+          "dedupe": "fresh",
+          "data": {
+            "machineId": "combine_class7",
+            "proceedsCents": 785250,
+            "grossCents": 825000,
+            "commissionCents": 24750,
+            "transportCents": 15000,
+            "bookValueCents": 0,
+            "fullConditionValueCents": 9166667,
+            "conditionAppliedCents": 5500000,
+            "ageYears": 4,
+            "gainCents": 785250,
+            "lossCents": 0,
+            "ignoredArgs": []
+          }
+        },
+        {
+          "ok": false,
+          "status": "rejected",
+          "code": "FROST_RISK",
+          "stateHash": "a11958a30c767cff230e9b8079a24754667f7f6b96b2a5a6a698ed3f980783ed",
+          "navCents": 22097950,
+          "dedupe": "fresh",
+          "data": {
+            "fieldId": "F-001",
+            "cropId": "corn",
+            "forecastMinC": -1.8,
+            "qualityRisk": 0.4,
+            "warnings": [
+              "frost_gate:freeze_forecast_harvest_requires_explicit_override"
+            ],
+            "requiresOverride": true
+          }
+        }
+      ],
+      "before": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 10000000,
+        "debtCents": 0,
+        "inventoryLots": 4,
+        "ledgerPostings": 1,
+        "nextPostingSequence": 2,
+        "scheduled": 0,
+        "workOrders": 0,
+        "notices": 0,
+        "transcriptLength": 0,
+        "idempotencyKeys": 0,
+        "stateHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+        "navTotalCents": 22137700
+      },
+      "afterBatch": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 10785250,
+        "debtCents": 0,
+        "inventoryLots": 4,
+        "ledgerPostings": 2,
+        "nextPostingSequence": 3,
+        "scheduled": 0,
+        "workOrders": 0,
+        "notices": 0,
+        "transcriptLength": 2,
+        "idempotencyKeys": 4,
+        "stateHash": "a11958a30c767cff230e9b8079a24754667f7f6b96b2a5a6a698ed3f980783ed",
+        "navTotalCents": 22097950
+      },
+      "navDeltaBeforeRestore": -39750,
+      "afterRestore": {
+        "tick": 0,
+        "day": 1,
+        "phase": "morning",
+        "cashCents": 10000000,
+        "debtCents": 0,
+        "inventoryLots": 4,
+        "ledgerPostings": 1,
+        "nextPostingSequence": 2,
+        "scheduled": 0,
+        "workOrders": 0,
+        "notices": 0,
+        "transcriptLength": 0,
+        "idempotencyKeys": 0,
+        "stateHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+        "navTotalCents": 22137700
+      },
+      "restoredExactly": true
+    }
+  }
+}

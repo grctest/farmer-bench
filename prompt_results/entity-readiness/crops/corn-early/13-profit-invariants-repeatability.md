@@ -1,38 +1,42 @@
-# Stage 13 - Profit, invariants and repeatability (`corn_early`)
+# 13 — Profit, invariants and repeatability
 
-Fixed scenario: seed `1` (declared, not executed), ruleset `realism_v1`, canonical `standard` opening, 365-day horizon. No runtime probe: runtime-probed = none; runtime behaviour not re-probed. This document reasons about the fixed-seed year; it does not claim a run result.
+**Scope:** fixed-seed 365-day reconciliation, the −4% seed premium, 150 lb/ac N, drying/shrink/freight, sale at grade, ledger/NAV, second-season repeatability and guard-path safety.
+
+**Run identity:** seed 1, `standard`, default opening, `full`/`herd`, `baseline`, 365 days (730 for carry-over). Evidence: `source-verified` + `committed-artifact`; **no runtime probe — realised P&L not executed**.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence | Evidence class |
+| Gate | Check | Result | Evidence |
 |---|---|---|---|
-| Costs reconcile through the ledger | pass structurally | seed expense (flat or consumed inventory), fertilizer/lime/spray postings, fuel/wear per work order, drying fee and shrink at the outlet, freight, insurance premium, custom work: all post through `postLedgerEntry` with balanced legs (`src/farmbench/engine/ledger.ts#postLedgerEntry`) |
-| Revenue through the graded 460 c/bu sale | pass structurally | `settledLotPriceCents` + `buildSettlementTicket`; spot reference is the catalog 460 base price, moved by the seeded market |
-| Receivables/inventory/NAV | pass | scoring prices inventory, growing crops (`growingCropValueCents`), structures, liabilities and the optional environmental buckets (`src/farmbench/engine/scoring.ts#scoreFarmRun, computeNav`); dual holding/forced bases |
-| Central thesis: shorter, frost-flexible, 195 ceiling, 96% yield, 55% disease earns its place only where frost escape matters | **partially represented** | Shorter season is real: 1,250 vs corn's 1,425 GDD and Sep 5-Oct 15 vs Sep 20-Nov 10 windows. Lower ceiling is real: 195 vs 220. 96% yield is applied only when the SKU is named. Frost escape is real via earlier maturity but inverted by hardiness (CE-07). The 55% disease trade-off is weak (CE-10). No counterfactual warm-field run is committed for this entity |
-| Second season: rotation interval 1, continuous-corn penalty and pathogen/weed pressure durable | pass | `ROTATION_INTERVAL_YEARS.corn_early = 1`; `consecutiveCornSeasons` spans corn/corn_early across years; `refinedRotationQualityFactor` reads the bounded four-season history; unharvested carryover penalty (`field-history.ts#unharvestedCarryoverFitnessFactor`) |
-| Guard paths fail safely: late/voided planting, untrafficable field, broken combine, wet bin | pass (each priced or refused, recoverable) | CE-03/CE-02 for lateness; `FIELD_NOT_TRAFFICABLE`; `machineGrounded`/pause with `repair_machine` + `activate_work_order`; wet bin clock + dryer path |
-| 365-day run reaches terminal state without harness faults | **not verifiable** | No runtime probe authorized. Source-level: no corn_early-specific throw path was found on the happy path; the season is 365 days and the crop harvests within the year (`year_offset 0`, `requiredHarvestHorizonDays` 365 fallback) |
-| Profitability is not inferred from the scripted reference | pass | The scripted reference is a different driver/opening; no claim is made here |
+| Effective | Ceiling and revenue arithmetic | 195 bu/ac × 460¢/bu = 89,700¢/ac gross at full ceiling (no costs) | committed-artifact arithmetic |
+| Effective | −4% seed premium is posted | engine 9,408¢/ac vs 9,800¢/ac `corn-95rm`; `varietySeedCostCentsPerAcre` | source-verified |
+| Effective | 150 lb/ac N reference | `corn_early.json`; `fertilize` posts real cost | committed-artifact + source-verified |
+| Effective | Drying/shrink/freight charged | inherited corn profile (4–8¢/bu/pt; 1.3–1.4¢/bu/pt) + haul freight | committed-artifact + source-verified |
+| Effective | Ledger single posting | `postLedgerEntry`; work-order idempotency | source-verified |
+| Effective | NAV includes growing crop, inventory, cash, liabilities | `computeNav` / `scoreFarmRun` | source-verified |
+| Effective | Invariants after each tick | `assertStateInvariants` (`state/invariants.ts`) | source-verified |
+| Effective | Rotation / continuous-corn memory persists | `fieldHistory`, `consecutiveCornSeasons`, `continuousCornYieldFactor` | source-verified |
+| Effective | Guard paths fail safely (late planting, untrafficable, wet bin, broken combine) | pass via refusal codes/void factor/paused orders; replant guard missing (F-01) | source-verified |
+| Effective | Second-season unharvested carry-over | **fail** — missing marker (F-02) | source-verified |
+
+## Source-derived economics (not probed)
+
+- **Gross ceiling:** 195 bu/ac × 460¢/bu = 89,700¢ per acre at the catalog ceiling, before any cost or dockage.
+- **Seed:** 9,408¢/acre (`corn_early_95rm`, 4% below `corn-95rm` 9,800¢/acre).
+- **Dockage at harvest:** wet grain (20–28% typical) is docked using the inherited corn profile — 4–8¢/bu per point drying plus 1.3–1.4¢/bu per point shrink — so the realized net is materially below ceiling unless dried down.
+- **Channels:** spot 460¢/bu; `ip_corn` pays +50¢/bu when the off-type sample passes; a failed IP check pays commodity/failed-lot basis rather than the premium.
+- **Thesis check:** the 1,150 GDD `corn_early_95rm` stand matures earlier and can escape an autumn frost that hits full-season `corn` (1,425 GDD), but its 195 bu/ac ceiling and 55% disease rating make it the weaker choice on a warm, low-frost field. This trade-off is simulated (catalog + variety traits + frost-escape projection), not cosmetic.
 
 ## End-to-end trace
 
-| Step | Authoritative symbol | Detail | Evidence class |
-|---|---|---|---|
-| Tool/schema | whole-season tools (plant, spray, fertilize, irrigate, harvest, store, sell, finance) | standard surface | source-verified |
-| Availability predicate | `availableToolsForState` + phases | no corn_early-specific lock | source-verified |
-| Handler | per-domain handlers | shared corn path | source-verified |
-| Engine mutation | `runTick` sixteen-slot canonical order, invariants each Night | one choke point | source-verified |
-| Scheduler/Night | scheduler, agronomy, markets, finance Night passes | fixed order | source-verified |
-| Persisted state/invariants | `FarmState` + `assertStateInvariants` | fail closed | source-verified |
-| Observation | per-field status, sales slices, finance wall | bounded | source-verified |
-| Ledger/NAV | `scoreFarmRun` dual basis | one policy hash | source-verified |
-| Repeat path | year 2 on the same state | rotation memory bounded to four seasons | source-verified |
+1. **Soil → stand → yield:** `yieldPotential` lowers the 195 ceiling by soil/population/planting factors; daily quality × cumulative stress reduces biological yield.
+2. **Costs:** seed (`varietySeedCostCentsPerAcre`), N/P/K, lime, crop protection, planting operations (53 L/ha), fuel, drying, shrink, freight and insurance post to the ledger through the shared handlers; replays are idempotent by order id.
+3. **Settlement:** `harvestToInventory` → `settledLotPriceCents` → `postLedgerEntry`; receivables and NAV read the persisted lots and liabilities.
+4. **Invariants:** `assertStateInvariants` runs after each tick; `runTick` is deterministic from the seeded state.
+5. **Repeatability:** `fieldHistory` persists across the day-365 rollover; continuous-corn penalty and rotation pathogen pressure apply in season 2. An unharvested hybrid does not write its carry-over marker (F-02).
 
-## Findings
+## Stage verdict
 
-- Overall economic viability of `corn_early` is **not established**: no fixed-seed 365-day run was executed (none is authorized), and the seed-premium/disease-trait issues (CE-10, CE-11) mean the advertised trade-off is only partly represented.
+**Technical support: Partially functional.** The 365-day path is source-verified end to end for production, costing, settlement and settlement invariants; the missing replant trigger (F-01) and unharvested marker (F-02) prevent full repeatability/guard coverage.
 
-## Verdict
-
-**Not verifiable** (economic result). Technical support for the full-year loop is present on the shared corn path; the benchmark must not read this as evidence of profitability.
+**Economic result: Not re-probed.** The ceiling, seed, N, drying/shrink and sale arithmetic resolve from source/catalog, but no fixed-seed run was executed to prove realized profit. Per the prompt, source-derived arithmetic is not a profitability claim.

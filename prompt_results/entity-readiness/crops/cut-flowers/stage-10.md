@@ -1,33 +1,46 @@
 # Stage 10 — Sale economics by florist grade and bunch price
 
-**Result: partially functional** (CF-A2 High economic; CF-A7 Low note on cooler headroom). Gates E/R/X/F/O/S pass; P partial.
+## Scope
 
-## Trace
-
-| Layer | Current evidence |
-|---|---|
-| Public tool / action | `sell_direct` (`tools/registry/market-channels.ts#466`) with channels `florist_direct`/`flower_cull`; `settle_florist_demand` (`tools/registry/diversification.ts#600`); `sell_spot` (rejects non-bu for flower lots via bushel-only gate); `sell_product` redirects flower lots to spot/direct. |
-| Exposed / schema | `sell_direct` accepts `channel`, `crop`, `quantity`, `lotId`; capacity/accepted grades come from `markets.json`, not caller. `settle_florist_demand` echoes caller headroom/capacity/price keys in `ignoredArgs`. |
-| Reachable | `channelSaleUnit` resolves `bunch` for flower ids even if a channel forgot to declare it; a named lot in the wrong unit is refused `UNIT_MISMATCH`; an ornamental lot cannot enter a non-flower channel (`market-channels.ts#647-666`). Grade eligibility: `florist_direct` accepts a/b/c, `flower_cull` accepts only cull, `directSaleEffectiveGrade` reads persisted grade. |
-| Handler / engine | `settledLotPriceCents` (`market-sale-paths.ts#476`) is the payable authority: engine market quote × grade haircut, floored by lot book value, with refusal gate and no-contract check. `markets.ts#DEFAULT_PRICE_PROFILES.cut_flowers` = 650 c/bunch, `marketPriceUnit` = bunch. `floristDemandCapBunches`/`flowerDemandHeadroom`/`settleFloristDemand` price each taken bunch through `settledLotPriceCents` with the persisted grade (`flower-enterprise.ts#560-573`). |
-| Grade economics | `grade-discounts.ts#GRADE_DISCOUNTS`: florist_a 0 < b 0.08 < c 0.22 < cull 0.65 — strictly increasing, so A earns more. `worstGrade` floors a stack to the deepest haircut. A cull cannot be relabelled to A (`persistedFlowerSaleGrade`, grade eligibility gate, `flowerLotHoldingFailed` → cull). |
-| Capacity | `florist_direct` 2,400 bunch/day (`markets.json#107`); `settle_florist_demand` annual cap 120–480 (`flower-enterprise.ts#38-39/#430-445`); cooler 2,400 bunches (`infrastructure-assets.ts#374`). CF-A2. |
-| Freight / liens / collections | `settledLotPriceCents` applies delivery-miss penalty and reputation; `lender.ts#lienSaleStatusForLot` blocks pledged lots; `marketing-contracts.ts#settleDueCollections` with buyer-default haircut; `CONTRACT_FALLBACK_FACTOR=0.8` for signed-crop fallback. |
-| Persisted state / invariants | `flowerDemand.settlements` keyed `${yearIndex}:${cropId}:${day}` (once-only), `flowerDemandRolloverSnapshot`, ledger `crop_sales` credits, `finance.cashCents` recomputed from `accountBalanceCents`; ledger balance invariant. |
-| Observation / alert | `get_storage_status` flower lots, `flowerEnterpriseObservation` (margin, cull share, grade ladder, demand/headroom), `FLOWER_SETTLEMENT` notice via `advanceFlowerEnterpriseNight`. |
-| Ledger / NAV | Single `Florist sale <year/day>: <cropId>` posting (cash debit / crop_sales credit) or the direct-channel ledger; revenue feeds `cropRevenueCents` and NAV. |
-| Evidence | **source-verified**; economics not runtime-probed. |
+Bunch price (650c reference), grade ladder a/b/c/cull, every outlet uses persisted grade, caller price/grade ignored, freight/cooler/packaging, liens.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Price per bunch, not bushel/pound | `markets.ts#DEFAULT_PRICE_PROFILES.cut_flowers.unit='bunch'`, `#marketPriceUnit` | source-verified |
-| Every outlet prices persisted truth | `market-sale-paths.ts#settledLotPriceCents`; `market-channels.ts#sell_direct`; `diversification.ts#settle_florist_demand` | source-verified |
-| A > b > c > cull | `grade-discounts.ts#GRADE_DISCOUNTS` | source-verified |
-| No caller price/grade override | ignored-arg echo + `persistedFlowerSaleGrade` + `settledLotPriceCents` | source-verified |
-| Cull cannot be relabelled / double-sold | grade eligibility, `bushelOnlyLotBlock`, once-key `${year}:${crop}:${day}`, lien guard | source-verified |
-| Demand/throughput far below acre output | `flower-enterprise.ts#38-39/#430-445` vs `cut_flowers.json#yield_ceiling`, `markets.json#107`, `infrastructure-assets.ts#374` | source-verified (arithmetic) |
+| Exposed | pass | `sell_direct` (`florist_direct`, `flower_cull`), `settle_florist_demand`, `get_flower_enterprise_budget`, `sell_spot` (refuses bunches) |
+| Reachable | pass | `sell_direct` requires channel `crop_ids` includes `cut_flowers`, lot held in a serviceable cooler, grade accepted |
+| Executed | pass | `settledLotPriceCents` applies `GRADE_DISCOUNTS` to the channel quote; `qualityAdjustedPriceCents` |
+| Effective | pass | florist_a 0, b 0.08, c 0.22, cull 0.65; cull only accepted by `flower_cull`; caller `priceCents`/`grade` echoed in `ignoredArgs` |
+| Observable | pass | `get_market_channels` publishes accepted grades/price premium; budget exposes grade ladder |
+| Settled/durable | pass | `sellSpotLot` posts `cash`/`crop_sales`; demand settlements persisted in `extendedSystems.flowerDemand` |
+| Repeatable | partial | `settleFloristDemand` culls the unsold remainder of a partially sold lot (F-08) |
 
-**Finding CF-A2 (High, economic)** — see `findings-and-fixes.md`. The loop is functional and
-anti-mint safe; the concern is realised volume/revenue, not an exploit.
+## Trace
+
+| Element | Detail | Evidence class |
+|---|---|---|
+| Public tool/action | `sell_direct` (channels `florist_direct`, `flower_cull`); `settle_florist_demand`; `get_market_channels` | source-verified |
+| Schema | `sell_direct {channel, crop, quantity, lotId?}`; `settle_florist_demand {cropId, quantity}` | source-verified |
+| Registration | `src/farmbench/tools/registry/market-channels.ts`; `.../diversification.ts` (order 136.6) | source-verified |
+| Availability predicate | channel `direct`; `crop_ids`; accepted grades from persisted grade; cooler gate; daily capacity 2,400 (florist) / 900 (cull) bunches | source-verified |
+| Handler | `market-channels.ts` `sell_direct`; `settleFloristDemand` | source-verified |
+| Engine mutation | `settledLotPriceCents` → `sellSpotLot` → ledger; `extendedSystems.flowerDemand.settlements` | source-verified |
+| Scheduler/Night caller | `advanceFlowerEnterpriseNight` (notices only) | source-verified |
+| Persisted state/invariants | inventory lots, `flowerDemand.settlements` (unique `yearIndex:cropId:day` key; validated in `invariants-extra.ts#assertMarketAndFlowerSeams`) | source-verified |
+| Observation/alert | `FLOWER_SETTLEMENT` notice; budget `revenueCents`/`marginCents`/`demandCapBunches` | source-verified |
+| Ledger/NAV | `cash`/`crop_sales` posting; lot value removed from inventory; NAV reads inventory + cash | source-verified |
+| Exact symbols | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `#qualityAdjustedPriceCents`, `#GRADE_DISCOUNTS`; `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS`; `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand`, `#flowerDemandHeadroom`, `#floristDemandCapBunches`, `#FLORIST_DEMAND_MIN_BUNCHES`, `#FLORIST_DEMAND_MAX_BUNCHES`; `src/farmbench/tools/registry/market-channels.ts#sell_direct`; `src/farmbench/engine/direct-channels.ts#channelAcceptsGrade`, `#isCullChannel` | source-verified |
+
+## Detail
+
+- Price chain for `sell_direct`: `channelPrice = basePrice × (1 + premium% × standing/100)` (florist_direct +18%), then `settledLotPriceCents` applies the grade haircut. `florist_direct` accepts a/b/c; `flower_cull` accepts only `cull` at −60% premium.
+- Caller control: `grade`, `priceCents`, `price`, `gradeId` are in `ignoredArgs`; `directSaleEffectiveGrade` reads persisted grade (`persistedFlowerSaleGrade` + `flowerLotHoldingFailed`), so cull can never be relabelled a.
+- **Demand cap (CF-01 / F-01):** `flowerDemandHeadroom` filters settlements by `cropId` + `yearIndex` only (no day), so the drawn 120–480 bunches is an **annual** headroom, not the "daily" demand `lat.md/flowers.md` describes. One acre can produce ~1,500–6,000 bunches per season; the florist outlet can absorb only 120–480 per year at `florist_direct`, the rest must go to `flower_cull` (−60%) or paid disposal.
+- **Partial-sale cull (F-08):** `settleFloristDemand` rewrites the leftover of a partially sold saleable lot to `grade: 'cull'`, destroying its remaining premium value.
+- Liens: `lienSaleStatusForLot` blocks pledged lots on both `sell_direct` and `settleFloristDemand` before cash moves.
+- `sell_spot`/elevator/futures reject bunch lots via `bushelOnlyLotBlock` / `NON_BUSHEL_LOT_CODE`.
+
+## Status
+
+**Partially effective** — grade pricing is engine-derived and unit-aware; demand-cap and partial-sale mechanics undermine economics (F-01, F-08). Evidence: `source-verified`; runtime not probed.

@@ -1,63 +1,44 @@
-# Stage 2 - Coverage
+# Stage 2 — Coverage
 
-Buy the policies and file the acreage report: `enroll_insurance`, `enroll_non_crop_policy`,
-`renew_non_crop_policy`, `file_acreage_report`, plus the Night premium billing that makes
-coverage real.
+## Scope
 
-Header: seed `--seed 1` (probe convention), ruleset `realism_v1`, opening `standard`,
-horizon 365 days / 1,460 ticks. Probe status: **not re-probed** (source-only audit).
+`enroll_insurance`, `enroll_non_crop_policy`, `renew_non_crop_policy`, and `file_acreage_report`; verify crop profile/APH derivation, sales-closing and acreage deadlines, asset-backed non-crop policies, premiums/subsidies, and lapse/re-enrollment behavior.
 
-## Trace
+## Run frame
 
-| Public tool/action | Registration and availability | Handler and engine mutation | Night/scheduler caller | Persisted state and invariant | Observation/alert | Ledger/NAV |
-|---|---|---|---|---|---|---|
-| `enroll_insurance` (`enroll`) | `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` order 23, domain `insurance`, phase `M/A/E`. No `available` predicate. Provider schema requires `crop` (`src/farmbench/tools/registry.ts` required alternatives). | `insurance.ts:183-409`. Derives APH (`harvestYieldsBefore` ≥ 4 years → `aphYieldFromHistory`, else the RMA profile), projected price, subsidy from `INSURANCE_RATES`, premium from `rmaInsurancePremiumCents`; creates the policy via `insurance-engine.ts#createInsurancePolicy`; appends to `state.insurance.policies`. | Premium billed by `src/farmbench/engine/finance/insurance-night.ts#insuranceBillingNight` on `premiumDueDay` (227). | `state.insurance.policies` validated by `invariants-insurance.ts#assertInsuranceState` (unique ids only; no count or acreage cap). | Sales-closing deadline (day 74) is in the deadline wall; policy holds and totals via `get_insurance_status`. | No posting at enrollment; premium posted at Night (stage 6). |
-| `enroll_insurance` (`cancel`) | same entry | Refuses an already-cancelled policy, a current-year claim (`claimYearIndex`) or a current-year prevented-planting claim key. Sets `status: 'cancelled'`, non-refundable. | `insuranceBillingNight` still bills the enrolled year's premium because cancellation does not change `premiumBilledYearIndex`/coverage year. | `status` is part of the invariant's closed enum. | Renewal path remains open until sales-closing day. | No refund. |
-| `enroll_insurance` (`renew`) | same entry | Refuses past the policy's own `salesClosingDay` (`DEADLINE_PASSED`) and a policy already active this year. Sets `coverageYearIndex` and `coverageStartDay = today`. | Billing on the next premium due day. | Coverage day gates later loss reports and prevented-planting events (`cropPolicyCoversDay`). | `get_insurance_status` shows the policy. | No posting. |
-| `enroll_non_crop_policy` | `insurance.ts#insuranceToolEntries` order 32.1, phase `M/A/E`. | `insurance.ts:1272-1395`. Requires `hasInsuredAsset` (real machine/equipment/structure) else `UNKNOWN_ID`; refuses a duplicate policy; requires positive safe-integer `sumInsuredCents`, `0 <= deductible < sum insured`, `renewalDay` in today..365; rate from `nonCropRateForAsset`; `carriedCents` defaults to sum insured; `requiredCents = 0.8 × sum insured`; encodes through `non-crop-insurance.ts#encodeNonCropPolicy` into `programsState.applications`. | `settleDueNonCropPremiums` (`non-crop-insurance.ts:762-859`) runs in `lending-night.ts#settlementSweepsNight` on the renewal day. | Encoded string marker in `programsState.applications`; `decodeNonCropPolicy` returns null on malformed entries. `extendedSystems.nonCropInsurance.policies` is a count only. | `get_insurance_status` decodes the policy with active status, claims and renewal premium. | Premium posted at Night (stage 6). |
-| `renew_non_crop_policy` | `insurance.ts#insuranceToolEntries` order 32.2, phase `M/A/E`. | `insurance.ts:1407-1436`. Appends `noncrop_reenroll:<policy>:<year>:<day>`. No cash, no check that the policy is lapsed. | `policyActive` reads the marker in premium billing and claim paths. | A second call on the same day produces a duplicate application string, which `assertProgramsState` rejects at dispatch. No bound on entries across days. | `get_insurance_status` shows active again. | No posting. |
-| `file_acreage_report` | `src/farmbench/tools/registry/finance.ts#financeToolEntries` order 36.11, domain `finance`, phase `M/A/E`. | `finance.ts:1937-2077`. `crop` via `fsaCropKey`; caller `filedAcres` must be positive but has **no upper bound** against farm acreage; only the current crop year; day > 137 → `DEADLINE_PASSED`; idempotent for the same year/acreage; keeps the earliest filed day; records `acreage_report:year:crop:acres:filedDay`, `fsa_acreage_day:...` and `filed:acreage_report:...`. | Read by `claimDocumentsFiledForCrop`, `filedAcreageFor`, `fsaPaymentReadout` and prevented-planting. | Applications unique (`assertProgramsState`); the report's acreage is not checked against `state.fields`. | `get_programs`/`get_fsa_payment` publish the filed acreage. | No posting. |
+Seed `1` (target), ruleset `standard`, opening scenario `createRun` (year 0, day 1, morning), horizon 365 days. Source-only; no dispatcher probe.
 
-## Coverage derivation (source-verified)
+## Verdict
 
-- Crop APH: `aphYieldFromHistory` averages the most recent 4-10 years with replacement backfill
-  (`insurance-engine.ts:430-468`); a first-year run has no history and uses
-  `RMA_CROP_PROFILES[crop].aphBuPerAcre` (corn 205). This is state-derived for APH.
-- Price and premium: `projectedPriceCentsPerBu` and `producerPremiumCentsPerAcre` come from
-  `RMA_CROP_PROFILES` (`calibrated-finance.ts:134-206`); the caller's `aph`,
-  `projectedPriceCents`, `premiumRate` and `subsidyPct` are echoed in `ignoredArgs`
-  (`insurance.ts:340-345`).
-- Subsidy: `INSURANCE_RATES` supplies the coverage-level subsidy (`insurance.ts:316-319`);
-  Night bills `insuranceSubsidyCents(premiumCents, subsidyPct)` (`insurance-night.ts:82-86`).
-  Because `premiumCents` is already the RMA *producer* premium, the subsidy is applied to
-  an already-subsidised amount (F16-13).
-- Deadlines: every policy stores its own sales-closing, acreage, premium and Dec 10 dates
-  (`createInsurancePolicy`, `policyDeadlineDay`); a legacy policy with no Dec 10 field reports
-  null instead of borrowing the catalog date.
+**Partially functional.** Registration, state-derived APH/premium, acre caps, one-policy-per-crop-year, non-crop asset binding, coinsurance and lapse handling are all source-verified. Two defects touch the persona's coverage economics: the payable wall understates the crop premium (F-RF-02) and the prevented-planting settlement recomputation is disabled for hyphenated policy ids (F-RF-05).
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Crop APH, price, premium and deadlines are state/catalog-derived; caller overrides are ignored and echoed | `insurance.ts:320-408`; `insurance-engine.ts:277-337`; `tests/unit/tools/tier0-economic-exploits.test.ts:339-364` | source-verified |
-| `insuredAcres` is validated only as finite and non-negative | `insurance.ts:320-327`; no maximum in `input-schema-fallbacks.ts` for `insuredAcres` | source-verified |
-| Any number of crop policies may coexist for one crop | `insurance.ts:346-359` checks only `policyId`; `invariants-insurance.ts:7-121` has no count cap | source-verified |
-| Filed acreage is caller-chosen with no farm-acreage cross-check | `finance.ts:1943-1965` | source-verified |
-| Non-crop policy must name a real machine/equipment/structure | `insurance.ts:1275-1286`; `non-crop-insurance.ts#hasInsuredAsset` | source-verified |
-| Renewal marker restores claim eligibility after a lapse | `non-crop-insurance.ts#policyActive`; `insurance.ts:1407-1436` | source-verified |
-| A policy enrolled after day 15 can still indemnify | contradicted by F16-07 (`coverageVoidForFilings`) | source-verified contradiction |
+| Gate | Public tool (schema) | Registration / availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `enroll_insurance` (generated mutation schema; `action=cancel` or `renew`, `crop`, `coverageLevel`, `insuredAcres`, `fields`, `policyId`, `unitStructure`) | `insurance`, order 23, phase `M/A/E`; no prerequisite gate | `insuranceToolEntries` | builds `InsurancePolicy` via `createInsurancePolicy`; `aph` from `harvestYieldsBefore`/`aphYieldFromHistory` (needs ≥4 history years, else `RMA_CROP_PROFILES`), premium `rmaInsurancePremiumCents`, deadlines `RMA_INSURANCE_DEADLINES`; stamps `filed:insurance_sales_closing:<day>` | `insuranceBillingNight` bills producer premium on `premiumDueDay`; `insuranceSettlementNight` settles day 365 | `insurance.policies[]`; one-active-per-crop-year gate; `ALREADY_FILED` on duplicate id; cancelled/covered-year guards | `INSURANCE_PREMIUM_DUE` notice; named deadlines in observation; `get_insurance_status` | no ledger at enrollment; premium ledger debit `insurance`/credit `cash` at Night | `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries`, `src/farmbench/engine/insurance-engine.ts#createInsurancePolicy`, `rmaInsurancePremiumCents` | source-verified |
+| Reachable | `enroll_insurance` deadline gate | `state.clock.day > RMA_INSURANCE_DEADLINES.salesClosingDay` → `DEADLINE_PASSED` | same | run day 15 (`runDayFromJanDayOfYear(74)`) | — | `RMA_INSURANCE_DEADLINES` derived from `RMA_DEADLINES` via `rmaDeadlineRunDay` | named deadline `insurance:rma:sales_closing` | — | `src/farmbench/engine/insurance-engine.ts#RMA_INSURANCE_DEADLINES` | source-verified |
+| Reachable | `file_acreage_report` (generated schema; `crop`, `filedAcres`/`acres`, `year`/`yearIndex` rejected off-current-year) | `finance`, order 36.11, phase `M/A/E` | `financeToolEntries` | `acreageReportKey` + `fsa_acreage_day:` marker + `complianceFiledKey('acreage_report', …)`; caps at `farmAcreageForAid` | `sweepComplianceFilings` and `postFsaArcPlc` read the report; `claim_prevented_planting`/`report_crop_loss` require it | `programsState.applications`; `INVALID_ACRES` over farm; `DEADLINE_PASSED` after day 137; re-file keeps earliest filing day | `get_programs` readout; deadline rows | none | `src/farmbench/tools/registry/finance.ts#financeToolEntries`, `acreageReportDayFor` | source-verified |
+| Exposed | `enroll_non_crop_policy` (generated schema; `policyId`, `sumInsuredCents`, `deductibleCents`, `renewalDay`, `carriedCents`, `rate` echoed) | `insurance`, order 32.1, phase `M/A/E` | `insuranceToolEntries` | `hasInsuredAsset` requires real machine/equipment/structure id; `nonCropRateForAsset` by class; `encodeNonCropPolicy` into applications; `sumInsured ≤ nonCropAssetValueCents`; `requiredCents = 80%` | `settleDueNonCropPremiums` bills on renewal day, writes `noncrop_lapsed:` on lapse | `programsState.applications`, `funds['noncrop_claims_*']`, `extendedSystems.nonCropInsurance.policies` count | `NON_CROP_LAPSED` / `NON_CROP_PREMIUM_DUE` notices; `get_insurance_status` decoded policies | premium posted `insurance`/`cash` at renewal | `src/farmbench/engine/non-crop-insurance.ts#encodeNonCropPolicy`, `settleDueNonCropPremiums` | source-verified |
+| Exposed | `renew_non_crop_policy` (generated schema; `policyId`) | `insurance`, order 32.2, phase `M/A/E` | `insuranceToolEntries` | appends `noncrop_reenroll:<id>:<year>:<day>` | `policyActive` reads the re-enrol marker | `programsState.applications` | — | none at renewal (premium on next renewal day) | `src/farmbench/engine/non-crop-insurance.ts#nonCropReEnrolledDay`, `policyActive` | source-verified |
+| Effective | `enroll_insurance` cancel/renew | `action=cancel` blocked when a current-year claim exists; `action=renew` only through `salesClosingDay`, sets `coverageStartDay = today` | `insuranceToolEntries` | `cropPolicyCoversDay` excludes cancelled/lapsed/earlier-day coverage | `cropClaimReadiness`, `insuranceSettlementNight`, `coverageVoidForFilings` | `status`, `coverageYearIndex`, `coverageStartDay`, `premiumBilledYearIndex` | `get_insurance_status` shows cancelled/lapsed | no refund on cancel | `src/farmbench/engine/insurance-engine.ts#cropClaimReadiness`, `cropPolicyCoversDay` | source-verified |
 
-## Findings
+## Trace notes
 
-- **F16-03** (Critical): caller-controlled `insuredAcres`/filed acreage with no farm cap.
-- **F16-04** (Critical): unlimited same-crop policies, each settling independently.
-- **F16-07** (High): day-15 compliance filing voids coverage for day-16..74 enrollments.
-- **F16-13** (Low): producer premium is subsidised twice at billing.
-- **F16-16** (Low): status readout contradicts the APH derivation.
+- **APH / price / premium derivation is state-derived.** `harvestYieldsBefore(state, crop, yearIndex)` returns prior harvest years; with ≥4 the policy stores `aphHistoryYears`; otherwise `RMA_CROP_PROFILES[crop].aphBuPerAcre`. `projectedPriceCents` and `harvestPriceCentsPerBu` come from the calibrated profile. `premiumCents = rmaInsurancePremiumCents(crop, coverage, acres)` is the **producer-paid** premium per acre × acres (test-pinned: 80% corn = 1,285 c/acre); `subsidyPct` comes from `INSURANCE_RATES` (0.48 at 80%).
+- **Caller cannot mint acres or economics.** `insuredAcresAuthority` bounds by persisted fields (or `farmAcreageForAid`); unknown field ids → `VALIDATION_ERROR`; over-farm acres → `INVALID_ACRES`. Caller `aph`, `projectedPriceCents`, `premiumRate`, `subsidyPct` are echoed in `ignoredArgs`.
+- **One policy per crop-year.** A second active same-crop same-year policy returns `ALREADY_FILED` with the existing policy id and a cancel hint; `insuranceSettlementNight` separately de-duplicates by crop year for legacy duplicates.
+- **Sales-closing marker.** Enrollment stamps `filed:insurance_sales_closing:<day>` so `coverageVoidForFilings` cannot void coverage for a requirement the agent was never told to file.
+- **Non-crop policy binding and payout guard.** Policy ids must match a real machine/equipment/structure (`hasInsuredAsset`); `sumInsuredCents` capped at the asset's engine replacement value; coinsurance `requiredCents` is 80% of the real asset value (or the persisted requirement for asset-less fallbacks); `claimPayoutCents` applies notice, active status, coinsurance and an annual aggregate cap (`nonCropAnnualCapCents`).
+- **Account for defects.** `upcomingObligationItems` reports the crop premium at `premiumCents × (1 − subsidyPct)`, while `insuranceBillingNight` posts `premiumCents`; `settleDuePreventedPlanting` recomputes the policy guarantee from `dedupeKey.split('-')[0]`, which truncates hyphenated default ids (`POL-1`).
 
-## Stage verdict
+## Findings touched
 
-**Partially functional.** The coverage actions are exposed, reachable, executed and
-effective at the state level, and the non-crop asset binding is real. But the crop policy is
-not bounded to the farm, is not unique per crop, and its ability to pay depends on a
-separate filing deadline that the enrollment tool never mentions.
+- F-RF-02 (High): payable wall double-subsidises the crop premium.
+- F-RF-05 (Medium): prevented-planting settlement recompute disabled for hyphenated policy ids.
+- F-RF-06 (Medium): FSA acreage/payment window basis (`file_acreage_report`'s election window is affected through `fsaElectionDeadlineFor`).
+
+## Not verified at runtime
+
+- Enrollment and billing were not executed against a fixed-seed dispatcher; exact cash movements are source-derived only.
+

@@ -1,44 +1,42 @@
-# Stage 1: Identity and profile
+# Stage 01 — Identity and profile
 
-**Stage verdict: Fully functional** - evidence class **source-verified** (no runtime probe was performed in this audit).
+**Verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Source symbol | Evidence class |
 |---|---|---|
-| Exposed | PASS | `grain_dryer_controller` is one member of the closed `AUTOMATION_ASSET_KINDS` tuple; `buy_automation` is a single provider-visible operations entry (order 76). |
-| Reachable | PASS | `buy_automation` is phase `M/A/E` with no `available`/`prerequisite` predicate; the 60-acre scale gate is satisfiable by leasing/buying land. |
-| Executed | PASS | Profile rows drive purchase, load, labour, Night effect and status from one table. |
-| Effective | PASS | Every published number is read from `AUTOMATION_ASSET_PROFILES`; no caller supplies capital, kW, hours or minimum scale. |
-| Observable and recoverable | PASS | `get_automation_status` publishes `profiles`, per-asset condition/service and `totalLoadKw`; `get_power_status` publishes the power seam. |
-| Settled and durable | PASS | Profile values are immutable constants; asset state persists on `extendedSystems.automationAssets`. |
-| Repeatable and economical | PARTIAL | Identity is repeatable; economics are assessed in stage 12 and are negative. |
+| `grain_dryer_controller` is a published asset kind | `src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_KINDS` | source-verified |
+| Profile = label `Grain dryer controller`, 900,000¢ capital, 70,000¢/yr maintenance, 8 kW, 0.5 h/day saved, 0.25 h/day still required, minScale 60, scaleBasis `acres`, ruleKind `overnight_work_continuation` | `src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_PROFILES['grain_dryer_controller']` | source-verified |
+| Power table is derived from the profile, never a second literal | `src/farmbench/engine/automation-profiles.ts#AUTOMATION_POWER_KW` | source-verified |
+| Asset cap = 20 | `src/farmbench/engine/automation-assets.ts#MAX_AUTOMATION_ASSETS` | source-verified |
+| Scale is read from persisted head/acres, with species/pivot filters | `src/farmbench/engine/automation-assets.ts#scaleFor` and `#scaleForAsset` | source-verified |
+| Status read publishes condition, service due, load, rules, profiles, alerts | `src/farmbench/tools/registry/operations.ts` (tool `get_automation_status`, order 78, phase `*`) | source-verified |
+| Persisted state stays bounded/valid | `src/farmbench/engine/state/invariants-extra.ts#assertLeverageState` (cap, condition 0..100, install year/day, maintenance stamp) | source-verified |
 
-## Trace
+## Complete trace
 
-| Element | Value | Evidence class |
-|---|---|---|
-| Public tool/action and schema | `buy_automation` (`action: buy_automation`), generated schema keys `action`, `assetKind`, `kind`, `linkedId` (raw tool table plus common handler keys). | source-verified |
-| Registration/availability predicate | `operationsToolEntries` order 76, domain `operations`, phase `M/A/E`, no `available` gate; provider-visible because `placeholder` is unset. | source-verified |
-| Handler | `src/farmbench/tools/registry/operations.ts#operationsToolEntries` `buy_automation` invoke → `isAutomationAssetKind` then `buyAutomationAsset`. | source-verified |
-| Engine mutation | `src/farmbench/engine/automation-assets.ts#buyAutomationAsset` reads `AUTOMATION_ASSET_PROFILES[kind]`. | source-verified |
-| Scheduler/Night caller | Profile values reach the Night loop through `runNightAutomations` (`automationLabourHoursForState`, `chargeAutomationAnnualMaintenance`, `executeAutomationAsset`). | source-verified |
-| Persisted state/invariants | `extendedSystems.automationAssets.assets` bounded by `MAX_AUTOMATION_ASSETS`; `assertLeverageState` checks the cap and 0..100 condition. | source-verified |
-| Observation | `get_automation_status` returns `profiles: AUTOMATION_ASSET_PROFILES`; `projectAutomationView` publishes `label`, `powerKw`, `ruleKind`, `hoursSavedPerDay`, `hoursStillRequiredPerDay`. | source-verified |
-| Ledger/NAV settlement | Capital posts `equipment`/`cash` once; NAV prices `automationCapitalCents` = capital × condition / 100 in the `automationAssets` bucket. | source-verified |
-| Exact source symbol | `src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_KINDS`, `#AUTOMATION_ASSET_PROFILES` (`grain_dryer_controller`), `#AUTOMATION_POWER_KW`. | source-verified |
+- Public tool: `get_automation_status`, domain `operations`, phase `*`, read-only.
+  Handler returns `rules`, `ruleAssets` (`automationRuleAssets`), `assetEffects`
+  (`AUTOMATION_ASSET_EFFECTS`), `exchange` (`AUTOMATION_EXCHANGE_CAPABILITIES`),
+  `assets[]` with `wornOut`/`serviceDue`/`enablingTool`, `profiles`,
+  `totalLoadKw` (`automationLoadKw`), `backupCapacityKw`, `loadWithinBackup`,
+  `backupCoversLoad`, `labour` (`automationLabourHoursForState`), `service`
+  (`automationServiceObservation`), `conditionAlerts`
+  (`automationAssetConditionAlerts`), and `security`.
+- Availability: no `prerequisite`, no `available` predicate, admitted by
+  `isAgentAdmitted` in `src/farmbench/tools/registry.ts#availableToolsForState`.
+- Persisted asset record: `AutomationAssetState` in
+  `src/farmbench/engine/automation-assets.ts` (id, kind, linkedId,
+  installedYearIndex/Day, conditionPct, lastMaintenanceYearIndex).
+- Every number in the tool output is read from `AUTOMATION_ASSET_PROFILES`; no
+  caller-supplied cost, power, maintenance or labour value is read by
+  `buy_automation` or `get_automation_status`.
 
-## Entity-specific checks
+## Notes
 
-- **Profile numbers.** `grain_dryer_controller` is 900,000c capital, 70,000c annual maintenance, 8 kW, 0.5 h/day saved, 0.25 h/day still required, minimum scale 60, basis `acres`, rule kind `overnight_work_continuation` (`src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_PROFILES`). All match the assignment.
-- **Bounded asset set.** `AUTOMATION_ASSET_KINDS` has exactly nine kinds and `MAX_AUTOMATION_ASSETS` is 20 (`src/farmbench/engine/automation-assets.ts#MAX_AUTOMATION_ASSETS`).
-- **Scale is state-derived.** `scaleFor` sums `field.acres` (or live herd head) from persisted `FarmState`, optionally narrowed by the profile's species/pivot predicate and an `onlyId` filter; the caller never supplies a scale number (`src/farmbench/engine/automation-assets.ts#scaleFor`, `#scaleForAsset`).
-- **Status exposes condition, due service and load.** `get_automation_status` maps each asset with `wornOut`, `serviceDue`, `enablingTool`, and publishes `service: automationServiceObservation(state)`, `conditionAlerts`, `totalLoadKw`, `backupCapacityKw`, `loadWithinBackup` and `labour` (`src/farmbench/tools/registry/operations.ts#operationsToolEntries`).
-- **No caller-supplied profile values.** `buy_automation` ignores any caller capital/maintenance/kW key; the generated schema does not even declare them, and the handler echoes only engine values.
-- **Power table is derived, not duplicated.** `AUTOMATION_POWER_KW` is built from the profile rows, and `power-system.ts` re-exports it rather than keeping a second literal table.
-
-## Findings
-
-- None at this stage.
-
-Back to the [pack index](README.md).
+- For the chosen opening scenario (one 40-acre field), `scaleForAsset(..., 'grain_dryer_controller')`
+  is 40 < 60, so the opening farm is correctly refused at the scale gate until
+  acreage is added (see stage 02).
+- No per-night drying rate or per-point fee is exposed as an asset profile
+  number; the profile is capital/labour/power/scale only.

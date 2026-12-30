@@ -1,51 +1,61 @@
-# Stage 5 - Shelf life and spoilage
+# Stage 5 — Shelf life and spoilage
 
-**Question:** do `SHELF_LIFE_SPOILAGE_SHARE` and the graded-lot gate actually block an expired bouquet/wreath before cash is posted?
+## Objective
 
-**Status: works, with a disposal-window gap and a forked readout gate.**
+Does `SHELF_LIFE_SPOILAGE_SHARE` and the graded-lot gate actually block an
+expired bouquet/wreath before cash is posted?
 
-## Probe
+## Evidence
+
+**Evidence class:** `source-verified` + `runtime-probed`.
+
+Probe commands (seed 1):
 
 ```sh
-bun probes/flower-probe.ts       # SEED=1, Night-spoiled case
-bun probes/flower-probe2.ts      # SEED=1, expired-but-not-yet-spoiled case
+bun prompt_results/agent-sales-readiness-v2/61-flower-bouquet-value-added-farmer/probes/flower-probe.ts
+bun prompt_results/agent-sales-readiness-v2/61-flower-bouquet-value-added-farmer/probes/flower-probe2.ts
 ```
 
-Seed `1`. Observed:
+Additional real-clock probe (12 `advance_one_day` calls, seed 1): a bouquet
+produced morning day 1 with `shelfLifeDays: 10`:
 
-- Process a bouquet on day 1 (shelf life 10, expiry day 11), then run the real `advanceProcessingNight` at day 12: finished lot value `206929 -> 82772` (exactly 60% haircut), batch `spoiled: true`; `sell_product` -> `EXPIRED_PRODUCT`; no cash posted (cash delta -1,876,929 is line capital 1,800,000 + processing 76,929 only).
-- Day 12 **morning**, before the Night pass: `sell_product` -> `EXPIRED_PRODUCT`, `dispose_expired_finished_good` -> `PRECONDITION_FAILED` (batch is not `spoiled` yet), and `get_food_safety_status` reports `saleBlock: null` for the same lot.
-- `dispose_expired_finished_good` after the Night pass removes the lot and posts the write-off plus the 2,500c disposal cost once (`postOnceKeyedLedgerEntry`, key `value-added-expired-disposal:<lotId>`).
+- At day 13 morning the batch was stamped `spoiled: true` by the Night driver
+  (`advanceProcessingNight`, called from `labor-system.ts` line 565), and the
+  lot book value was written down by `SHELF_LIFE_SPOILAGE_SHARE = 0.6`
+  (remaining 81,532 c from ~203,830 c). Ledger posting is cash-neutral
+  (debit `losses`, credit `inventory`).
+- `sell_product` after expiry returned `code: "EXPIRED_PRODUCT"` with no cash
+  delta and no inventory movement (standing unchanged at 51).
+- Without the Night write-down, at day 12 (past the 10-day shelf life) the sale
+  gate still returns `EXPIRED_PRODUCT` from clock arithmetic in
+  `finishedGoodSaleGate` — verified by `flower-probe2.ts`
+  (`batchSpoiled: false`, `sellCode: "EXPIRED_PRODUCT"`).
+- `dispose_expired_finished_good` before the Night write-down returns
+  `PRECONDITION_FAILED`; after the Night write-down it returns `OK` and posts
+  `writtenOffCents: 81532` plus the 2,500 c disposal cost. This matches the
+  documented "dispose after spoilage" flow, but it is a dead end for an agent
+  that notices expired stock before Night.
 
-## Source symbols inspected
+Readout gap: `get_food_safety_status` returns `saleBlock: null` for the expired
+finished bouquet because it calls `finishedGoodSaleBlock` (withdrawal +
+traceability only) instead of the live `finishedGoodSaleGate` (expiry + source
+herd withdrawal). Recorded as F-03.
 
-| Symbol | Live caller chain |
-|---|---|
-| `SHELF_LIFE_SPOILAGE_SHARE` (`value-added-processing.ts:294`) | `advanceProcessingNight` (`:1196-1305`), `get_value_added_status` (`:205`, `:277`), `valueAddedObservation` (`observe-alerts.ts:2411`) |
-| `advanceProcessingNight` (`:1196`) | `runNightDomainPasses` (`labor-system.ts:533`) on every Night tick, both owner-only and hired-labour paths (`:623-643`) |
-| `finishedGoodSaleGate` (`:625`) | `sell_product` -> `sellFinishedGoodLot` (`markets.ts:185`, `:239`); `sell_direct` (`market-channels.ts:877`); `donate` (`community.ts:429`); `sell_specialty` (`markets-specialty.ts:963`); limit-fill gate (`market-system.ts:1612`) |
-| `gradedLotSaleGate` (`:481`) / `gradedLotSettlementBlock` (`:527`) | `sell_product` (`markets.ts:186`, `:212`, `:1019`), `sell_direct` (`market-channels.ts:854`), `donate` (`community.ts:415`), `sell_spot` -> `sellSpotLot` (`markets.ts:994`), `settle_elevator` (`logistics.ts:1536`) |
-| `disposeExpiredFinishedGood` (`:1308`) | `dispose_expired_finished_good` tool (`tools/registry/value-added-processing.ts:315-323`) |
+Source symbols inspected:
 
-## What works
+- `src/farmbench/engine/value-added-processing.ts#SHELF_LIFE_SPOILAGE_SHARE` (line 299)
+- `src/farmbench/engine/value-added-processing.ts#advanceProcessingNight` (line 1299)
+- `src/farmbench/engine/value-added-processing.ts#finishedGoodSaleGate` (line 667)
+- `src/farmbench/engine/value-added-processing.ts#effectiveShelfLifeDays`
+- `src/farmbench/engine/labor-system.ts` Night caller (line 565)
+- `src/farmbench/tools/registry/w3-read-tools.ts#get_food_safety_status` (line 404)
+- `src/farmbench/tools/registry/value-added-processing.ts#dispose_expired_finished_good` (line 326)
 
-- Shelf life is stamped at processing from the profile (+7 days when packaged) and is persisted on the batch, not re-derived from a caller label.
-- The Night pass applies the 60% haircut once, posts a balanced cash-neutral `losses`/`inventory` write-down, and stamps `spoiled` so it cannot run twice.
-- The sale gate blocks an expired batch before any cash or inventory move at `sell_product`, `sell_direct`, donation, specialty and the Night limit-fill gate.
-- The post-harvest graded-lot gate (dated `-GRADED` lots) is enforced on the same outlets and at `sellSpotLot`/`settle_elevator`.
-- Disposal is once-keyed and posts the standard disposal cost.
+## Status
 
-## What is broken / missing
+- Evidence class: `source-verified` + `runtime-probed`
+- Runtime probe: seed 1, plus 12 real day ticks
+- Outcome: **works** — spoilage write-down and the `EXPIRED_PRODUCT` sale block
+  are live and prevent cash from being minted; the readout does not disclose
+  the expiry.
 
-1. **Disposal dead-end between the expiry gate and the Night stamp.** `finishedGoodSaleGate` calls a lot expired when `now >= produced + shelfLife`, but `disposeExpiredFinishedGood` requires `batch.spoiled` (`:1324`), which only the Night pass sets. On the expiry day before Night the agent can neither sell nor dispose (probe above).
-2. **Forked finished-good gate in the readout.** `get_food_safety_status` uses `food-safety.ts#finishedGoodSaleBlock` (`:464-474`, caller `w3-read-tools.ts:466`), which knows only withdrawal and traceability - not batch expiry/spoilage and not the inherited `sourceWithdrawalUntilTick`. It reported `saleBlock: null` for a lot the sale refused.
-3. **Two shelf-life clocks on one lot.** `advanceProcessingNight` ages the batch while `advanceStoredCropQuality` (agronomy Night, `crop-quality.ts:1275-1363`) ages the copied ornamental vase-life clock and can rewrite the finished grade. The batch readout and the effective grade can disagree.
-4. **The expiry gate is day-granular but the write-down is Night-granular**, so the exact expiry day has a window where the lot is refused everywhere but still marked at full value (pre-haircut) in NAV.
-5. **`settle_elevator` has no finished-good gate.** A `processed_*` lot placed at `storageStructureId: 'elevator'` reaches the generic zero-quote `INVALID_SALE` rather than a named `EXPIRED_PRODUCT`/hold refusal. It fails closed, but the reason is wrong and no enabling tool is named.
-
-## Fix
-
-- Derive expiry once (a shared `finishedGoodExpiryOrdinal`) and use it in the sale gate, the readout and `disposeExpiredFinishedGood`, so a lot that is unsellable because expired is also disposable before Night.
-- Replace `finishedGoodSaleBlock` with a projection of `finishedGoodSaleGate` (or move the expiry/withdrawal checks into the shared food-safety helper) so the readout cannot disagree with settlement.
-- Exclude `processed_*` from bunch vase-life decay, or reconcile the two clocks explicitly.
-- Add the finished-good gate to `settle_elevator`, with a named code and enabling tool.

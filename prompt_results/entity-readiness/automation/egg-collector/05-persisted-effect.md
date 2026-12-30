@@ -1,47 +1,37 @@
-# Stage 5: Effect on persisted state
+# 05 — Effect on persisted state
 
-**Stage verdict: Fully functional** - evidence class **source-verified** (no runtime probe was performed).
+## Verdict
+
+**Functional** — the `egg_collector` branch of `applyAutomationEffect` converts real accrued `productUnits` into a real `eggs` inventory lot, adds the ledger, and stamps the lot's origin and contamination. One Low drift: the automated lot's stored `grade` ignores `eggLotGrade` (EC-F3).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | No new tool: the effect is reached through the Night rule/asset loop; the produced lot is read by `get_inventory` and sold by `sell_product`. |
-| Reachable | PASS | `applyAutomationEffect('egg_collector')` is selected only for a serviced, powered, bound collector; layer herds with head > 0 are read from state. |
-| Executed | PASS | `autoEggCollection` mutates `livestock[].productUnits`, floor-egg stamps, `inventory` and `ledger` - it is not a notice-only branch (`AUTOMATION_ASSET_EFFECTS.egg_collector = 'night_effect'`). |
-| Effective | PASS | The lot's quantity and value derive from persisted `productUnits`, head and the catalog egg price; no caller label is involved. |
-| Observable and recoverable | PASS | `AUTOMATION_EGGS_COLLECTED` (and `AUTOMATION_EGGS_CONTAMINATED` with `enablingTool: dispose_contaminated_eggs`) notice; lot visible in inventory; herd detail shows reduced units. |
-| Settled and durable | PASS | Lot id is day-scoped and replay-safe; product buckets and head stay valid under `assertLivestock`; cash unchanged by the posting. |
-| Repeatable and economical | NOT VERIFIED | No run executed. |
+| Check | Source | Result | Evidence |
+|---|---|---|---|
+| Branch dispatch | `automation-effects.ts#applyAutomationEffect` `case 'egg_collector'` → `autoEggCollection` | live branch | source-verified |
+| Rate constant | `automation-effects.ts#AUTO_EGG_DOZENS_PER_HEAD` | `0.08` dozen/head/night; the cap is `floor(head * 0.08 * 12)` eggs | source-verified |
+| No double production | `autoEggCollection` caps by `herd.productUnits` (tick-accrued) and subtracts the taken units; `lotId = AUTO-EGG-<linkedId|all>-<year>-<day>` unique per day | cannot double-collect or double-produce | source-verified |
+| Real herd mutation | subtracts `take` from `productUnits`; clears `floorEggAgeDays/BrokenPct/ContaminationPct/broodyHead` | persisted state changes | source-verified |
+| Real inventory | appends an `eggs` lot `{id, productId, quantity (eggs), unit:'egg', valueCents, origin, grade, storageQuality}` | persisted state changes | source-verified |
+| Valuation | `EGG_CENTS_PER_DOZEN` derives from `catalog/data/products/livestock.json` (`eggs` 320¢/dozen) with 320 fallback; `valueCents = round(collected/12 * EGG_CENTS_PER_DOZEN)` | not a hard-coded 320 literal (E-F1 resolved) | source-verified |
+| Ledger | `postLedgerEntry` inventory debit / `livestock_sales` credit at `valueCents` | same shape as manual `manage_livestock collect` | source-verified |
+| Contamination | `grade:'contaminated'`, `quarantined:true`, `hazardAssay:'contaminated'`, egg contamination stamp | `dispose_contaminated_eggs` tool reads the stamp (committed test) | source-verified |
+| Water/housing/labour not mutated by this effect | `autoEggCollection` touches only the targeted layer herds, inventory, ledger | no hidden side effects | source-verified |
+| Notice | `AUTOMATION_EGGS_COLLECTED`; contaminated adds `AUTOMATION_EGGS_CONTAMINATED` with `enablingTool: dispose_contaminated_eggs` | observable | source-verified |
+| Sale downstream | `src/farmbench/tools/registry/markets.ts#sell_product` → `sellLivestockProduct`; `eggs` uses `unit==='egg'`, 12 per dozen and `eggHousingPremiumMultiplier` from lot origin herd | persisted lot is saleable | source-verified |
+| Grade parity | auto stamps `'A'`/`'contaminated'`; manual `eggLotGrade` yields `'B'` below 80% shell and `'free-range A'` for range houses | drift (EC-F3) | source-verified |
 
 ## Trace
 
-| Element | Record |
-|---|---|
-| Tool/schema | Night-only effect; downstream reads: `get_inventory` (`get_inventory` read tool), `sell_product` (`product: 'eggs'`, `quantity`/`qty`), `dispose_contaminated_eggs` (`lotId`). |
-| Registration/availability | `src/farmbench/engine/automation-effects.ts#applyAutomationEffect` switch case `egg_collector`; caller `automation.ts#executeAutomationAsset`. |
-| Handler | `src/farmbench/engine/automation-effects.ts#autoEggCollection(state, clock, linkedId?)`. |
-| Engine mutation | `scopedHerds(state, linkedId, herd => herd.speciesId === 'layer' && herd.head > 0)`; lot id `AUTO-EGG-${linkedId ?? 'all'}-${yearIndex}-${day}` with an early return when it exists; per herd `take = collectableEggUnits(min(floor(productUnits), floor(head × 0.08 × 12)), nightDeducted ? 0 : brokenPct)`; herd patch `productUnits -= take`, `floorEggAgeDays: 0`, `floorEggBrokenPct: 0`, `floorEggContaminationPct: 0`, `broodyHead: 0`; `valueCents = round(collected / 12 × EGG_CENTS_PER_DOZEN)`; `postLedgerEntry('Automated egg collection', inventory debit / livestock_sales credit)`; appends the egg lot with origin, grade `A` or `contaminated` (+ quarantine, hazard assay, contamination share) and `storageQuality`. |
-| Scheduler/Night caller | `scheduler/index.ts#createSchedulerSystem` -> `automation.ts#runNightAutomations` -> `#executeAutomationAsset` -> `applyAutomationEffect`. |
-| Persisted state/invariants | `state.inventory` (new lot), `state.livestock` (units and floor-egg stamps), `state.ledger`; herd fields bounded by `assertLivestock` (product buckets, non-negative reserves), lot fields by the inventory checks; cash is untouched. |
-| Observation | `AUTOMATION_EGGS_COLLECTED` / `AUTOMATION_EGGS_CONTAMINATED` notices; `get_inventory` lot row; `get_species_status` herd detail; `sell_product` reads the lot. |
-| Ledger/NAV settlement | Ledger: `inventory` debit / `livestock_sales` credit at base value. NAV: the lot is valued in the `inventory` bucket (held 0.85 forced haircut); the herd's `productUnits` is not a NAV input, so converting units to a lot moves production into the valued bucket exactly once. Sale: `sell_product` debits cash/receivables, credits the lot's book value and posts the margin to `livestock_sales` or the shortfall to `losses`. |
-| Exact source symbol | `src/farmbench/engine/automation-effects.ts#autoEggCollection`, `#AUTO_EGG_DOZENS_PER_HEAD`, `#EGG_CENTS_PER_DOZEN`; `src/farmbench/engine/poultry.ts#collectableEggUnits`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`. |
-| Evidence class | **source-verified**; egg price 320c/dozen and layer 0.85 eggs/head/day are **committed-artifact** (`catalog/data/products/livestock.json`, `catalog/data/animals/animals.json`). |
+- **Public tool/action:** none synchronous; the effect runs inside the Night `scheduler` tick.
+- **Engine mutation:** `applyAutomationEffect` → `autoEggCollection` → new `inventory[]` + `livestock[]` + `ledger`; `executeAutomationAsset` then decrements condition.
+- **Scheduler/Night caller:** `runNightAutomations` (see stage 4).
+- **Persisted state / invariants:** `state.inventory`, `state.livestock`, `state.ledger`, `finance.cashCents`; checked by `runTick` summary/full invariants and `assertStateInvariants`.
+- **Observation/alert:** `buildObservation.inventory` and `notices`; `manage_livestock collect` remains a concurrent manual path.
+- **Exact symbols:** `applyAutomationEffect`, `autoEggCollection`, `AUTO_EGG_DOZENS_PER_HEAD`, `EGG_CENTS_PER_DOZEN`, `collectableEggUnits`, `postLedgerEntry`.
+- **Evidence class:** source-verified.
 
-## Entity-specific checks
+## Committed evidence
 
-- At 200 head the cap is `floor(200 × 0.96) = 192` eggs; steady-state accrued units at Night are ~170 (0.85 × 200), so the lay rate, not the automation cap, binds. The collector therefore gathers the real daily production, not a fixed 192-egg trophy.
-- `nightDeducted` is true once the floor-egg Night pass has ever stamped the herd; the pass applies breakage/contamination to the *remaining* pooled units after the collector, so the collector does not double-apply the same loss. The first Night before any stamp applies `brokenPct` itself and clears it.
-- The lot's `unit` is `'egg'`, matching the sale path's `unitsPerPriceUnit = 12` for eggs, so a sale of `quantity: 120` prices ten dozen.
-- Contamination is carried into the lot as grade/quarantine/hazard assay, so `lotFoodSafetyBlock` refuses it at every shared outlet until `dispose_contaminated_eggs` clears it.
-- Egg cold-chain aging in `advanceSpeciesChoresNight` steps the stored grade down for warm or stale lots and names `sell_product` as the outlet; it applies to the AUTO-EGG lot because the effect stamps `storageQuality`.
-- Not done: no `productUnitsByProductId.eggs` bucket update (the manual chore does it); the bucket is not written by the live layer accrual, so this is currently latent. Recorded as a note, not a finding.
-- Not done: the collector does not run `layerProductionFactor` or `checkLivestockSaleAllowed` the way the manual `collect_eggs` chore does (EC-F9).
+- `tests/unit/engine/automation-effects-model.test.ts` "a contaminated egg lot carries the stamp its disposal tool reads" asserts a `AUTO-EGG-*` lot, a 5% stamp and `disposeContaminatedEggs` success. Cited as committed-artifact, not re-run.
 
-## Findings
-
-- [EC-F9 (Low)](findings-and-fixes.md#ec-f9).
-- [EC-F11 (Low)](findings-and-fixes.md#ec-f11).
-
-Back to the [pack index](README.md).

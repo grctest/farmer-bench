@@ -1,6 +1,7 @@
 /** Applies crop nutrient demand to soil and settles nutrient exports at harvest. */
 
 import type { SimClock } from './clock.ts';
+import { burnFactorsForSoil } from './nutrient-burn.ts';
 import {
   type CropNutrient,
   type CropNutrientAmounts,
@@ -23,7 +24,6 @@ import {
   type AmendmentId,
   amendmentDurationDays,
 } from './soil-amendments.ts';
-import { burnFactorsForSoil } from './spatial-nutrients-spray-health.ts';
 import type { FieldState } from './state/field-state.ts';
 import {
   nitrogenStressFactor,

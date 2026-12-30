@@ -1,55 +1,39 @@
-# Realism performance parity gate - audit index
+# The realism-performance-parity-gate farmer
 
-Prompt: `prompts/extra-prompts/validity/17-realism-performance-parity-gate-farmer.md`
-Lens: enabling realism must stay inside published performance budgets without changing
-`standard` run hashes.
-Repo root: `/workspace/farmer-bench`
+Audit of `prompts/extra-prompts/validity/17-realism-performance-parity-gate-farmer.md` against the current tree on 2026-12-30. Lens: enabling realism must stay inside the published performance budgets without changing `standard` run hashes, and a budget must not be met by dropping a constraint.
 
-## How this audit was run
+## Verdict
 
-Static audit only. Per the operator brief, no tests, test suites, benchmarks, season
-simulations or dispatcher probes were run, and no live model provider was invoked. Every
-finding is backed by a file/symbol pair with its live-caller chain, or by a committed artifact
-(`realism/bench/bench.json`, `realism/baseline/2026-12-01/baseline.perf.json`).
+**Conditional fail — the comparison helpers are real and fail-closed, but the published realism performance case is a 1,024-cell synthetic close and `standard` hash parity is computed only in `--self-check`, not in the release/publish path.**
 
-Reading scope: the root `README.md` and the non-test `lat.md` corpus (no `plans/`, no
-`deferred/`, no `lat.md/tests/**`, no `lat.md/.cache/**`), followed by the source, scripts and
-committed bench artifacts they point at. The documents and sections cited in each report were
-read directly; sections outside this lens were scanned by heading/grep rather than quoted.
+- Seed-1 ruleset parity passes (`hashIdentical: true`, `navIdentical: true`, NAV `22,137,700` -> `22,138,234` at 4 ticks), but its only live caller is `scripts/validity-gates.ts#runSelfCheck`; `runCollection` (the release step) omits it from `publishable`.
+- `grid_night_close` in `runPerformanceProfile` measures a 1,024-cell, 1-layer synthetic raster and reports p95 1 ms against a 300 ms limit. The live seed-1 field is 200 x 809 cells with 18 layers, and the live Night path is `applyGridTickToState`, not `pool.ts`.
+- The live `tick` budget is 50 ms (`provisional: true`) while one seed-1 `endPhase` measured **2,926 ms**; `checkBudget` returns `pass: false`, so `runPerformanceSuite` is permanently red on this hardware rather than regression-sensitive.
+- The profile artifact carries platform/CPU/load metadata and p95 percentiles, but no seed, catalog hash, spatial config, or state-hash parity proof; its only parity proof is the synthetic night-close scalar digest.
+- Regression comparison mechanics work: injected p95 overshoot (301 ms > 300 ms), parity mismatch, and a missing required label all fail; an unlabelled extra label is skipped in default mode and rejected in strict mode.
 
-## Deliverables
+## Stage results
 
-| Document | Stage |
-|---|---|
-| [01-ruleset-parity.md](01-ruleset-parity.md) | Stage 1 - does enabling zones and grid leave the canonical hash and opening/final NAV unchanged for `standard`? |
-| [02-sharded-versus-inline.md](02-sharded-versus-inline.md) | Stage 2 - are the `workers: 0` fallback and the `workers: 1` sorted-merge path bit-identical? |
-| [03-budget-coverage.md](03-budget-coverage.md) | Stage 3 - do budgets and p95 baselines cover realism-heavy labelled cases, and are unlabelled cases skipped rather than invented? |
-| [04-regression-detection.md](04-regression-detection.md) | Stage 4 - does a budget or profile comparison actually flag a regression when realism domains activate? |
-| [05-evidence.md](05-evidence.md) | Stage 5 - platform/CPU metadata, before/after p95 and a hash-parity proof in the profile artifact. |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings with exact file/symbol-level fixes. |
+| Stage | Result | Evidence |
+|---|---|---|
+| [01 Ruleset parity](01-ruleset-parity.md) | Seed-1 parity passes; not wired into release/publish; bounded 4-tick projection only | `source-verified`, `runtime-probed`, `docs-verified` |
+| [02 Sharded vs inline](02-sharded-versus-inline.md) | Scalar parity holds at 1/2/4/8 shards; live path does not call these helpers; no state-hash parity | `source-verified`, `runtime-probed`, `docs-verified` |
+| [03 Budget coverage](03-budget-coverage.md) | Labels present and required labels fail closed; realism-heavy live path not covered; tick budget stale | `source-verified`, `runtime-probed`, `docs-verified` |
+| [04 Regression detection](04-regression-detection.md) | Comparison flags injection/missing-label/parity; realism activation itself is not a regression input | `source-verified`, `runtime-probed` |
+| [05 Evidence](05-evidence.md) | Metadata and percentiles present; no seed/catalog/state-hash/before-after proof in the profile | `source-verified`, `runtime-probed`, `docs-verified` |
 
-## Verdict in one paragraph
+## Report contents
 
-The plumbing exists and the happy path runs: the profile measures seven required labels,
-records platform/CPU/load metadata, checks Night-close shard counts at 1/2/4/8, and the
-release `--collect` step folds the profile verdict into `publishable`. The gate does not hold
-the contract it advertises. The only full-year realism measurement is gated against a
-self-generated x1.25 baseline - its committed tick p95 is 6,265 ms against a published 50 ms
-budget - and it never checks the recorded final state hash. Night-close "parity" is a single
-synthetic scalar: the live close is sequential and never measured, the live parity notice is
-opt-in, mis-shaped and non-gating, and exact bit identity is not guaranteed because shard
-partial sums are regrouped (the live tick says so itself). The release comparator trusts
-optional self-attested parity records, and ruleset parity is a one-day check in an optional
-self-check command with no genuine `standard` control - the engine has only `realism_v1`.
+- [verification.md](verification.md) — anchors, commands, probe results, limitations
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact file/symbol fixes
+- [01-ruleset-parity.md](01-ruleset-parity.md)
+- [02-sharded-versus-inline.md](02-sharded-versus-inline.md)
+- [03-budget-coverage.md](03-budget-coverage.md)
+- [04-regression-detection.md](04-regression-detection.md)
+- [05-evidence.md](05-evidence.md)
 
-## Finding counts
+## Method and scope
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 6 |
-| Medium | 11 |
-| Low | 7 |
-| Info | 1 |
-
-See [findings-and-fixes.md](findings-and-fixes.md) for the ranked list and fixes.
+- Evidence classes: `docs-verified` (required `lat.md` sections and root `README.md`), `source-verified` (file/symbol/caller chain), `runtime-probed` (bounded seed-1 module and dispatcher probes). No live model provider was invoked.
+- Bounded probes only: `checkRulesetParity` at 1 and 4 ticks, shard parity at 1/2/4/8 shards, `runPerformanceProfile({samples: 1, warmupSamples: 0})` (~15 s), and a seed-1 `createRun`/`createSession`/`invokeTool` probe. No full-year or full release-suite job was run.
+- The report deliberately keeps the prompt's scope: agentic farming operations and system functionality; home life and post-death succession are out of scope.

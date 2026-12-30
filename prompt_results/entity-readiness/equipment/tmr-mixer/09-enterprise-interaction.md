@@ -1,34 +1,49 @@
-# Stage 9 — Interaction with the dairy enterprise it serves
+# 09 — Interaction with the dairy enterprise it serves
 
-**Stage verdict: Fully functional**
+## Scope
 
-The ration loop is a live chain from `mix_tmr` through persisted feed/ration state into milk yield, components, SCC, health and `dairyTankTick` — not a record-only "mixed TMR" label. Omitting a component cuts both yield and health, and milk from a treated cow is gated by withdrawal/`saleBlocked`.
-
-## Complete trace
-
-| Element | Current reality | Evidence class / source symbol |
-|---|---|---|
-| Mix → ration lot | `mix_tmr` validates four components, deducts the exact kg/value from inventory and creates a `tmr-ration` lot with `components`, `grainSharePct`, `componentKg`, `tmrMix` (mixing hours, fuel, wear, calibration debit, pad/feed flags). | source-verified — `tools/registry/inputs.ts` lines 690–732, 1071–1122. |
-| Mix → herd stamp | `mix_tmr` stamps `fedTMRUntilDay`/`fedTMRUntilYear` on the target dairy herd (day + 7, year-rollover aware); feeding a `tmr-ration` lot through `feed_livestock` does the same and stores `feedLot.components` + `rationOutputDebitPct`. | source-verified — `inputs.ts` lines 1133–1147; `tools/livestock/registry-livestock.ts` lines 933–996. |
-| Ration → milk yield | Night production multiplies the daily-milk path by **1.1** while `fedTMRUntil` is active; `dailyMilkKg` is the Wood-curve authority, ×2.20462 lb/kg, missed-milking, tank-dump, mastitis, wildlife, parlor-condition factors. | source-verified — `engine/livestock-tick-helpers.ts` lines 536–564; `engine/dairy-operations.ts#dailyMilkKg` line 153; `#missedMilkingFactor`. |
-| Completeness → yield & health | `evaluateRation` cuts output and raises `healthPenalty` (`DAIRY_TMR_HEALTH_PENALTY_MAX`) for a missing TMR line; the calibration debit compounds via `rationOutputDebitPct`. Notices name the missing line. | source-verified — `engine/livestock-husbandry.ts` lines 278–309. |
-| SCC / components / grade | `deriveMilkComponents` + `milkComponentPricing`, `milkSccDiscountFactor`, `milkGrade`, `milkSettlementMultiplier`. | source-verified — `engine/dairy-operations.ts#deriveMilkComponents`, `#milkSccDiscountFactor`, `#milkGrade`, `#milkSettlementMultiplier`. |
-| Tank → saleable milk | `dairyTankTick` tracks stored temperature/passive leak and `dumpShare`; `tankDumpNotice` flags `WARM_TANK`/`COOLER_FAILURE`; `bulkTankOccupancyLitres` derives occupancy from unsold milk so a sale frees space. | source-verified — `dairy-operations.ts#dairyTankTick`, `#tankDumpNotice`, `#bulkTankOccupancyLitres`. |
-| Withdrawal / saleBlocked | `milkOutletBlock` is the single gate for processor and alternate outlets; it delegates to `sharedOutletLotBlock` for withdrawal/quarantine/`saleBlocked` and returns `LOT_BLOCKED` with an enabling tool and zero payable; caller override keys are echoed in `ignoredArgs`. | source-verified — `dairy-operations.ts#milkOutletBlock` lines 901–964. |
-| Observability | `buildObservation.tmrMixing` publishes ration-lot counts, components, shares, calibration debit, frozen/soaked/untrafficable counts and `enablingTool: 'mix_tmr'`; herd detail publishes production/withdrawal. | source-verified — `engine/observe.ts#buildObservation` lines 4027–4053; `observe-views.ts#herdWithdrawalClocks`. |
+Trace the load-bearing ration loop: hay/silage/cattle-grain/mineral-mix → `mix_tmr` → persisted `tmr-ration` lot → `manage_livestock action=feed` → `evaluateRation` → `herdDiscipline` → `productUnitsPerHead`/`dailyMilkKg` → `dairyTankTick` → collection → `milkAndBlock`/sale gate. Confirm an incomplete ration cuts yield and health and that treated-cow milk is gated by withdrawal.
 
 ## Evidence matrix
 
-| Claim | Class | Result |
-|---|---|---|
-| Mix creates persisted feed/ration state and a 7-day dairy top-dress | source-verified | Pass |
-| Complete ration lifts milk via 1.1 multiplier; missing line cuts yield and health | source-verified | Pass |
-| SCC/components/grade and tank handling consume persisted truth | source-verified | Pass |
-| Milk from treated cow gated by withdrawal/saleBlocked | source-verified | Pass |
-| Record-only "mixed TMR" with unchanged milk/health | source-verified | **Not present** (real loop) |
+| Gate | Public surface / symbol | Handler / engine | Persisted | Evidence |
+|---|---|---|---|---|
+| Mix writes ration lot | `mix_tmr` (`inputs.ts:1093`) | Consumes the four source lots; appends `tmr-ration` lot with `components`, `grainSharePct`, `tmrMix` | `state.inventory` | source-verified |
+| Feed consumes lot | `manage_livestock` `action: feed` (`registry-livestock.ts:560-1000`) | `lot.productId === 'tmr-ration'` → `persistedMix = lot.components`; `evaluateRation(species, components, age, persistedMix)`; lot debited once | `herd.feedLot.components`, `feedReserveKg`, `feedReserveValueCents` | source-verified |
+| Completeness | `evaluateRation` (`livestock-ration.ts:199`) | Complete only when all four `TMR_COMPONENTS` are present (or a `tmr-ration` with persisted mix); else 0.75/0.5 multiplier | — | source-verified |
+| Night yield + health | `herdDiscipline` (`livestock-husbandry.ts:280-320`) | `yieldMultiplier *= outputMultiplier`; dairy health penalty `(1 - outputMultiplier) × 3`; notice | `healthPct`, persisted `yieldMultiplier` path | source-verified |
+| TMR top-dress | `productUnitsPerHead` (`livestock-tick-helpers.ts:530-560`) | `fedTMRUntilDay/Year >= now` → ×1.1 milk; `mix_tmr` stamps it at mix time **and** `feed` stamps it again | `herd.fedTMRUntilDay/Year` | source-verified |
+| Milk volume | `dailyMilkKg` (`dairy-operations.ts:80`) | Wood lactation curve × 2/3 milkings × missed-milking × tank dump × TMR 1.1 × mastitis × parlor work-rate | `herd.productUnits` | source-verified |
+| Tank tick | `dairyTankTick` (`dairy-operations.ts:594`) | Warm/cooler failure raises dump share; `tankCoolingOk` 4 °C | `herd.tankTempC` | source-verified |
+| Withdrawal gate | `milkAndBlock` (`dairy-operations.ts:720`), `saleGateForHerd` (`livestock-cohorts.ts:1743`) | Withdrawal / SCC / temperature → `saleBlocked: true`; `WITHDRAWAL_ACTIVE` | `herd.health`, treatment records | source-verified |
+| Milk sale | `manage_livestock` `action: collect` → `sell_product` | Collect checks parlor/tank; sale settles at catalog price | ledger, cash | source-verified |
 
-## Stage findings
+## Trace
 
-- None. This is the load-bearing seam and it is source-wired end to end. Caveat: the 1.1 top-dress is a state-stamped multiplier, not a full nutrition model; the completeness/ration-quality cuts are the substantive quality levers.
+1. `mix_tmr` converts 4 component lots into one `tmr-ration` lot and stamps the dairy herd's 7-day top-dress window immediately.
+2. `feed` re-derives completeness from the persisted `components`, records `feedLot.components`, and transfers the ration value into the herd's feed reserve.
+3. Night `herdDiscipline` applies completeness to `yieldMultiplier` and health; `productUnitsPerHead` adds the 1.1 TMR bonus and the lactation curve; `dairyTankTick` applies tank temperature/dump; `collect` turns units into a saleable milk lot; the sale path enforces withdrawal/SCC/temperature.
 
-Back to [README index](README.md).
+## Gaps
+
+- The top-dress is applied at **mix** time, not only at feed time (TMR-F03). A mixed lot still in inventory yields the 10% bonus; feeding it simply re-stamps the same window.
+- A `layer-ration` "grain" mix passes the mixer share checks but evaluates as incomplete when fed (TMR-F08).
+
+## Gate verdicts
+
+- **Exposed:** pass — `mix_tmr`, `feed`, `collect`, `sell_product`.
+- **Reachable:** pass — requires a dairy herd and a serviceable wagon.
+- **Executed:** pass — state mutations are real and persisted.
+- **Effective:** pass — missing components cut yield and health; TMR raises milk; withdrawal blocks sale.
+- **Observable:** pass — `Observation.tmrMixing`, herd `feedLot`/`rationOutputDebitPct`, feed reserve, health and milk units.
+- **Settled:** pass — milk sale posts cash; ration value moves to feed reserve.
+- **Repeatable:** pass — the completeness loop repeats each day/ration change.
+
+## Findings
+
+- TMR-F03 (Medium): top-dress granted at mix time without feeding the lot.
+- TMR-F08 (Medium): `layer-ration` accepted by the mixer but not a complete TMR component.
+
+## Status
+
+Evidence class: `source-verified`. Runtime probe: not performed. Outcome: **functional** (loop is real; attribution gaps above).

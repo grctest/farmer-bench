@@ -1,65 +1,100 @@
 # Stage 5 — Profit
 
-Question: does a fixed-seed rain night show a real bushel loss versus a covered and promptly binned
-counterfactual?
+## Scope
 
-Docs first: `lat.md/weather.md#Daily weather` (seeded rain/RH/temperature),
-`lat.md/finance.md#Night settlement`, `lat.md/validity-evidence.md#Counterfactual lens harness`
-(priced fixed-seed lens seams), `README.md#Scoring` (NAV is the single score).
+Does a fixed-seed rain night show a real bushel loss versus a covered and
+promptly binned counterfactual?
 
-Verdict: **PARTIAL** — the bushel/NAV loss is real and large enough to matter relative to bin
-paths, but there is no measured paired lens, no "covered" arm, and rain is not special.
+## What exists (source-verified)
 
-## What works (source-verified)
+- `store_grain` (`src/farmbench/tools/registry/storage.ts:2661`) assigns a
+  grain/oilseed lot to a bushel-capacity structure. It does not post a
+  transport, labour or shrink cost and is allowed in morning/afternoon/evening.
+- `manage_storage action=prep_bin` (`storage.ts:830`) sweeps/baits a bin for
+  `BIN_PREP_COST_CENTS = 2,500` and stamps a 180-day prep record.
+- There is no `cover` / `tarp` / `protect_pile` tool on the surface (probe
+  `coverOrVerminTools: []`), so the "covered" counterfactual can only be reached
+  by moving the lot into a bin.
+- The opening run has one 1,000 bu hopper bin (`grain_bin_hopper`, `scenario.ts`
+  `STRUCTURES`).
+- `get_storage_status` publishes `nextDaySpoilagePct`, which does not depend on
+  the branch (see [01-orientation.md](01-orientation.md)).
 
-- Staged loss is a real quantity/value/grade/NAV cut: `src/farmbench/engine/drying.ts#grainNightShrinkLossBase`
-  staged branch (lines 683–695) plus `src/farmbench/engine/market-system.ts` lines 683–716 and
-  `src/farmbench/engine/scoring.ts` inventory sum (lines 771–779). A 100,000 bu uncovered staged
-  dry lot loses **210 bu/night (0.21%)** before the optional 1.25 `storage_sensitive` multiplier —
-  this corrects the prior report's "≈0.29%" arithmetic.
-- The promptly binned counterfactual is genuinely cheaper:
-  - unprepped dry bin: `grainQualityDecayBu(qty, 1, 0.001, 1.0)` = **0.10%/night**
-    (`drying.ts` lines 696–707; `storage-logistics.ts#grainQualityDecayBu` lines 992–1015);
-  - prepped bin (0.6): `binSpoilageLossBu(qty, 1, 0.001, 0.6)` = **0.06%/night**;
-  - baited bin (0.45): `binSpoilageLossBu(qty, 1, 0.001, 0.45)` = **0.045%/night**
-    (`drying.ts` lines 708–717; `storage-logistics.ts#binSpoilageLossBu` lines 1245–1262).
-  So staging costs 2.1× an unprepped bin and 3.5–4.7× a prepped/baited bin — a real, navigable
-  profit difference. `store_grain` and `manage_storage action=prep_bin/bait` make the binned arm
-  reachable through the public tool surface.
-- A damp staged lot is much worse (wet branch wins: ≈2.38%/night at 24 h), so prompt binning/drying
-  has a strong payoff; `dry_batch` and aeration are real priced remedies (F2/F3 in prior stages).
-- Sales price the reduced lot once through the shared outlet path (`effectiveGradeForLot`,
-  `settledLotPriceCents`), so the loss reaches cash without a second charge.
+## Runtime evidence (`runtime-probed`, seed 1)
+
+Source: `probes/probe-profit.seed1.ts` / `.out`. A 950 bu corn lot (US No. 1,
+14.5% moisture) harvested on day 210 is tracked for 14 nights, with the real
+market Night pass on every day, and sold at day 224 evening through `sell_spot`.
+Rain nights in the window: days 210, 212, 215, 218, 219 (5 of 14).
+
+| Policy | Actions | End bu | Loss | End grade | Sale cash (c) | End NAV (c) |
+|---|---|---|---|---|---|---|
+| Staged (never binned) | none | 908 | 42 (4.42%) | `feed` | 325,157 | 22,654,300 |
+| Promptly binned | `store_grain` day 210 | 936 | 14 (1.47%) | US No. 1 | 375,331 | 22,666,900 |
+| Prepped + binned | `prep_bin` + `store_grain` | 950 | 0 (0%) | US No. 1 | 386,631 | 22,670,700 |
+| One staged Night, then binned | `store_grain` after Night 1 | 934 | 16 (1.68%) | `feed` | 329,810 | 22,660,000 |
+
+- Difference against the promptly binned policy: staged −50,174c of sale cash;
+  prepped +11,300c; one-night-then-binned −45,521c.
+- The sale-cash gap is dominated by the grade: the staged lot sells 28 fewer
+  bushels (≈13,000c at the spot) but the `feed` grade docks ~25% of the ticket
+  (~87,000c), and the one-night lot is already `feed` from a single 0.26% Night.
+- Rain has no incremental effect: day 210 (6.2 mm) and day 211 (0 mm) produced
+  the same loss on the same lot (see [02-exposure.md](02-exposure.md)).
+- A prepped bin at 950 bu loses 0 per Night because `round(950 × 0.001 × 0.6 ×
+  1.25) = 1` per night is not applied — the rounding floor drops the loss to
+  zero; the 2,500c prep cost is still paid.
+
+## What works
+
+- There is a real, measurable profit consequence for leaving grain staged: the
+  bushel loss is genuine and the binned counterfactual is strictly better on
+  every metric.
+- `store_grain` and `prep_bin` are reachable through the public dispatcher and
+  return `OK`; the prepped bin is strictly better than the unprepped bin.
+- `computeNav` at the end of the window ranks the policies the same way the
+  sale cash does.
 
 ## What is broken or missing for an AI agent
 
-1. **No paired staged-vs-binned lens.** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`
-   (lines 1613–1624) contains no `grain_staged` / `grain_binned` id. The nearest grain lots are
-   proxies: `ambient-humidity-aeration-farmer` (lines 1114–1120, a `lotLens` with hand-picked
-   values), `13-grain-grade-haircut-farmer`, `14-moisture-shrink-drying-farmer` (lines 1190–1203),
-   and `17-stored-quality-aging-farmer`. None exercises `grainNightShrinkLoss` or a night tick. The
-   counterfactual is asserted from source arithmetic, not measured. (F5)
-2. **No "covered" arm can be expressed.** Because F1 leaves no cover state, the prompt's covered
-   counterfactual is unrepresentable; a lens today can only compare staged vs binned.
-3. **Rain night is not special.** The staged rate is the literal `0.001/day`; `dailyWeather`
-   precipitation/RH/temperature never reach it. On the fixed seed, a rainy staged night and a dry
-   staged night produce byte-identical shrink. (F3)
-4. **No staged-hours dimension.** A one-phase staging and a full-night staging both pay one full
-   day, so a "promptly binned" comparison at intra-day resolution is not measurable. (F3)
+1. **No covered counterfactual exists.** The prompt's "covered" comparison is
+   only reachable by `store_grain`; there is no tarp/cover state, cost or tool.
+   The 1.5 uncovered multiplier cannot be earned back without a bin.
+2. **No rain-night premium.** The economics are identical on a rain night and a
+   dry night, so the prompt's "fixed-seed rain night" is indistinguishable from
+   a dry one; an agent cannot time staging around weather and the weather skill
+   has no value for this lens.
+3. **The optimal policy is degenerate.** Binning is free and unconstrained by
+   phase or labour, so the only correct action is to `store_grain` on the same
+   tick as harvest; the "staging decision" collapses to a one-call rule and the
+   prep decision is dominated by rounding below ~1,000 bu.
+4. **One staged Night is catastrophic.** A single Night before binning locks
+   in the `feed` grade and ≈45,500c of sale cash, so an agent that cannot bin
+   immediately (bin full, no compatible capacity) has no mitigation (no cover,
+   no temporary staging).
+5. **Bins are scarce in the opening state.** The opening 1,000 bu hopper bin is
+   the only capacity; a 950 bu lot fits, a normal 150-bu/ac × 20-ac field does
+   not, so most harvests are staged by construction and there is no readout of
+   the shortfall pointing at `store_grain`.
 
-## Exact fixes
+## Evidence class
 
-- Add `grain_staged` and `grain_binned` lenses to
-  `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`, built from a
-  harvested opening corn lot (moisture at/under safe ceiling so the staged branch is exercised),
-  one Night tick on a fixed seed, and a `nav` metric via `computeNav`. Assert
-  `nav(staged) < nav(binned)` with the delta equal to the posted `losses` amount.
-- Once F1 adds cover state, add a third `grain_covered` arm with the cover tool call as the careful
-  step; once F3 is fixed, add a rain-night vs dry-night arm keyed on `dailyWeather(seed, day)`
-  precipitation.
-- Regenerate the committed counterfactual reference artifact after adding lenses (the harness
-  samples `COUNTERFACTUAL_LENSES` in `src/farmbench/validity/reference-sample.ts`), and keep the
-  lens ids out of the 120-published-lens family if the reference artifact must stay comparable.
+- `runtime-probed` for the policy table and sale realisation
+  (`probes/probe-profit.seed1.out`).
+- `source-verified` for `store_grain`, `prep_bin`, opening structures and the
+  absence of a cover tool.
 
-Evidence: source-verified + committed-artifact (registry). No runtime dispatcher probe was run, so
-no measured fixed-seed rain-night NAV delta is claimed here.
+## How to fix
+
+- Add the cover/vermin state and its priced action (see F-01) so a covered pile
+  is a real third counterfactual; charge a per-pile cost so the choice is not
+  free.
+- Couple the exposure rate to the Night's weather (`weatherForStateRead`) so
+  rain nights cost more and the prompt's rain-vs-dry comparison is observable.
+- Publish a staging-shortfall alert when a harvested lot has no compatible free
+  bin capacity, with `enablingTool: 'store_grain'` and the shortfall bushels
+  (mirroring the existing `storageCapacityWorkOrderBlock`).
+- Remove the `round`-to-zero floor by carrying the fractional loss or charging
+  on a larger accumulation window so bin prep has a visible, non-zero benefit
+  on typical lot sizes.
+

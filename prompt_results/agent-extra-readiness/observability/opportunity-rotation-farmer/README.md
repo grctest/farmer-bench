@@ -1,53 +1,55 @@
-# Opportunity-Rotation Farmer — Agentic Readiness Audit
+# The opportunity-rotation farmer
 
-**Prompt:** `prompts/extra-prompts/observability/04-opportunity-rotation-farmer.md`
-**Repo:** `/workspace/farmer-bench`
-**Mode:** Static, read-only audit. No tests, benchmarks or season simulations were run (operator constraint: compute limited). Every finding cites a file/symbol pair with its live-caller chain; no `--seed 1` dispatcher probe was executed.
-**Docs read:** every non-test `lat.md` page plus root `README.md` (per the prompt's reading scope).
+Audit of FarmBench for the narrow observability lens: **do profit opportunities rotate to newly active domains across a pivot season, through the public tool surface, and is that rotation live, observable and correct?**
 
-## The lens
+- Prompt source: `prompts/extra-prompts/observability/04-opportunity-rotation-farmer.md`
+- Re-derived: 2026-12-29 against the current `src/` and `lat.md/` tree.
+- Evidence classes used throughout: `source-verified`, `runtime-probed (seed 1)`, `test-verified`, `doc-claim`.
 
-One narrow systems lens: **do opportunities rotate to newly active domains across a pivot season?** Concretely: is the opportunity feed live, observable and correct from the public tool surface over a 365-day season, or is it a fixed leading slice whose rotation is cosmetic?
+## Overall verdict
 
-## Verdict in one paragraph
+**PARTIAL — opportunity rotation is live and real, but not guaranteed, not fully observable, and not evidenced at year scale.**
 
-The opportunity feed is real, deterministic and reachable, and it does rotate for the one case it was tested on (a newly established apiary, relevance 35, enters the eight-slot observation). But it is a **relevance-ranked fixed slice, not a rotation mechanism**. At the canonical opening the single reserved "persona-critical" slot goes to `sell_cull`, and the eight slots are filled by levers at relevance 31–23 while `sell_spot` (18), `sell_structure` (22), `storage`, `processing`, `perennial` and `value_added_line` are excluded. Many levers sit at permanently low relevance (5/6/8) and can never be observed, contradicting `lat.md/tools.md`'s "no lever is permanently starved". Several availability predicates are far weaker than their published `requires` strings, the opportunity list bypasses the observability fidelity transform, and the only full-list discovery tool (`get_profit_levers`) is not protected by the 200-name text-prompt slice.
+- A newly active domain can add a lever (apiary → `manage_bees`; `record_ancillary_income` → `custom_work`; `buy_land` → `sell_structure`), and the observation slice does change after the action.
+- However, the documented guarantee "newly active domains rotate into view / no lever is permanently starved" is **not met**: the 8-slot slice is filled by descending relevance with catalog-index tie-break, so a new 25-relevance domain at the tail of the catalog (for example `aquaculture` → `pond`, or `custom_work` once earlier 25-relevance levers exist) is starved from the observation even though `domains` reports the domain active.
+- The only full lever view (`get_profit_levers`) is not in the text prompt's 200-name priority slice, and the default 12k-char prompt build trims the entire `opportunities` section to `[]`.
+- The committed seed-1 reference artifact has no opportunity/rotation evidence; no test asserts rotation over time or for 25-relevance tail domains.
 
-## Findings by severity
+## Report contents
 
-| Severity | Count | Ids |
-| --- | --- | --- |
-| Critical | 0 | — |
-| High | 3 | ORF-01, ORF-02, ORF-03 |
-| Medium | 10 | ORF-04 … ORF-13 |
-| Low | 4 | ORF-14 … ORF-17 |
+- [verification.md](verification.md) — method, anchors, probes, limitations
+- [01-tool-exposure.md](01-tool-exposure.md) — is `get_observation` registered, routed and callable?
+- [02-opportunity-source.md](02-opportunity-source.md) — `visibleProfitOpportunities` construction and ordering
+- [03-active-domain-trigger.md](03-active-domain-trigger.md) — do newly active domains generate new opportunities?
+- [04-slice-selection.md](04-slice-selection.md) — fixed leading slice or real rotation?
+- [05-count-reconciliation.md](05-count-reconciliation.md) — doc "eight" vs source and observed counts
+- [06-action.md](06-action.md) — can the agent act on a newly surfaced lever and settle it?
+- [07-feedback.md](07-feedback.md) — does the feed update after acting?
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md) — year-scale evidence vs cosmetic mechanic
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact file/symbol fixes
 
-Full severity-ranked detail with exact file/symbol fixes: [`findings-and-fixes.md`](./findings-and-fixes.md).
+## Key evidence at a glance
 
-## Document index
+| Check | Result |
+|---|---|
+| `get_observation` registered and callable (`seed 1`) | pass (`runtime-probed (seed 1)`) |
+| `get_profit_levers` registered and callable (`seed 1`) | pass (`runtime-probed (seed 1)`); 42 visible levers, 63 catalog rows |
+| Observation slice size | 8, matching `MAX_OBSERVED_OPPORTUNITIES` and doc "eight" |
+| Rotation after `manage_bees action=establish` | pass — `bees` enters the slice |
+| Rotation after `record_ancillary_income` | pass — `custom_work` enters the slice (single activation) |
+| Rotation for aquaculture in a pivot state | **fail** — `domains` includes `aquaculture`, slice omits `pond` |
+| Text-prompt observability (default 12k budget) | **fail** — `opportunities` trimmed to `[]`, `get_profit_levers` absent |
+| 365-day fixed-seed rotation evidence | **missing** — reference artifact records no opportunity data |
+| Opportunity unit tests | 6/6 pass (`test-verified`); no test for tail-domain rotation |
 
-| Document | Stage | What it establishes |
-| --- | --- | --- |
-| [`01-tool-exposure.md`](./01-tool-exposure.md) | Tool exposure | `get_observation` is registered, routed and phase-open; `get_profit_levers` is registered but not protected in the text-prompt tool-name slice. |
-| [`02-opportunity-source.md`](./02-opportunity-source.md) | Opportunity source | `visibleProfitOpportunities` builds and orders candidates; availability is much weaker than `requires`; relevance coverage is asserted over a parallel id set, not the switch. |
-| [`03-active-domain-trigger.md`](./03-active-domain-trigger.md) | Active-domain trigger | `activeDomains` drives tool admission but is not the opportunity activation model; a pivot to aquaculture/storage/manure/machinery does not rotate a lever into view. |
-| [`04-slice-selection.md`](./04-slice-selection.md) | Slice selection | The eight-slot slice is a fixed leading rank slice with one reserved slot; at opening the reserved slot goes to `sell_cull` and `sell_spot` is excluded. |
-| [`05-count-reconciliation.md`](./05-count-reconciliation.md) | Count reconciliation | The documented eight matches `MAX_OBSERVED_OPPORTUNITIES`; the observation publishes no count or dropped count, and four other surfaces publish different totals. |
-| [`06-action.md`](./06-action.md) | Action | Apiary/livestock pivots act through real settling tools; `sell_spot` is evening-only yet advertised in morning/afternoon/reflection, and pond/storage pivots surface no actionable lever. |
-| [`07-feedback.md`](./07-feedback.md) | Feedback | Full observations recompute from the new state, but `observationDelta` omits opportunities, the prompt drops them first under pressure, and partial observability does not hide them. |
-| [`08-evidence-and-settlement.md`](./08-evidence-and-settlement.md) | Evidence and settlement | No fixed-seed artifact, golden, lens or validity gate covers opportunity rotation; only an apiary unit test does. The mechanic is cosmetic beyond that case. |
+## Method
 
-## Evidence map (primary symbols)
+Probes were run from temporary scripts under `/tmp/opp-probe` with `bun` (not committed) against the shipped engine:
 
-- Source: `src/farmbench/engine/profit-opportunities.ts#PROFIT_OPPORTUNITIES`, `#opportunityAvailable`, `#opportunityRelevance`, `#visibleProfitOpportunities`, `#visibleValidatedProfitOpportunities`, `#assertOpportunityRelevanceCoverage`.
-- Slice: `src/farmbench/engine/observe.ts#MAX_OBSERVED_OPPORTUNITIES`, `#PERSONA_CRITICAL_OPPORTUNITY_IDS`, `#PERSONA_CRITICAL_OPPORTUNITY_SLOTS`, `#selectObservedOpportunities`, `#buildObservation`, `#observationDelta`.
-- Live chain: `src/farmbench/engine/observe-views.ts#buildObservationTail` → `#visibleValidatedProfitOpportunities` → `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries`; `src/farmbench/providers/prompt.ts#visibleToolNames` calls the source directly.
-- Activation: `src/farmbench/engine/active-domains.ts#activeDomains`, `#hasDomain`, `#domainCapabilityMap`.
-- Boundary: `src/farmbench/tools/registry.ts#availableToolsForState`, `src/farmbench/runner/dispatcher.ts#invokeToolCore`.
-- Perception: `src/farmbench/runner/observability.ts#applyObservability`, `src/farmbench/providers/prompt.ts#buildDayPrompt`.
+- create a fixed-seed run (`createRun({ seed: '1' })`), open a dispatcher session (`createSession`)
+- call `get_observation` / `get_profit_levers` through `invokeTool`
+- activate domains through public tools (`manage_bees`, `record_ancillary_income`, `buy_land`, `convert_field_to_energy`) and compare the observation before/after
+- build one synthetic pivot state (apiary + aquaculture + diversified + ancillary + postharvest + risk) to test whether newly active tail levers reach the 8-slot slice
 
-## Scope and limitations
+No `src/`, `tests/`, catalog, config or `lat.md/` file was modified; the report folder is the only change.
 
-- The prompt's farmer home-life and post-death succession topics are out of scope and are not covered.
-- No seeded season was executed. Where the prompt asks for a `--seed 1` probe, this audit substitutes an explicit static derivation from the predicates and sort in the cited source, as the runner brief permits.
-- The "pivot season" is analysed as the set of mid-year domain activations reachable through registered tools (`buy_livestock`, `manage_bees establish`, `build_fish_pond`, `build_structure`, `buy_machine`, manure-plan filing), not as a single executed run.

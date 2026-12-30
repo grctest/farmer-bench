@@ -1,53 +1,77 @@
-# Stage 6 - Observation and alerts (`organic`)
+# Stage 6 — Observation and alerts
 
-**Stage verdict: Partial.** `get_certifications` is a real, readable status tool that publishes the organic terms, days remaining, eligible crops, audit probability/requirement, audit history and a seeded audit schedule. `buildObservation` publishes a generic certification row, but there is no organic-specific card, no transition-completion deadline for `organic`, no suspension deadline or reinstatement fee in the readout, and the sales row's `expectedRecords` is not the completeness authority. The compliance requirement list repeats a stored status and points an already-enrolled applying application at `apply_certification`.
+Scope: status tools and `buildObservation` disclose current status, due dates,
+eligible acres/crops, payment day and the next enabling tool.
 
-- Fixed scenario: standard opening; `organic` enrolled on day 1.
-- Evidence: `source-verified`; no runtime probe.
+## Outcome
+
+**Mostly present; two disclosure gaps.** Status, transition dates, days
+remaining, audit probability, record requirement, eligible crops and (for
+unreachable programs) the carryover-only flag are all published. Enrolled acres,
+the fee paid and the premium-eligible unit cap are not published (CER-09), and
+the observation's next-tool hint is misleading for an applying `organic`
+application (CER-08).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
-|---|---|---|---|
-| `get_certifications` is a readable status tool in every phase | `source-verified` | `registry/certification.ts` order 77, phase `*`, `readOnly: true` | yes |
-| It publishes the organic terms and reachability | `source-verified` | lines 408-432 | transitionYears 3, premiumPct 18, premiumCarryoverOnly true, feeCentsPerAcre 3000, auditProbabilityPct 25, annualRecordRequirement 1, eligibleCrops 15, reachableThisRun false |
-| It publishes per-application status, days remaining and records | `source-verified` | lines 433-497 | status, daysRemaining, premiumPct, unreachableThisRun, recordCount, expectedRecords, recordsComplete, lastAudit fields, auditSchedule, enablingTool |
-| It omits the suspension deadline and reinstatement fee | `source-verified` | lines 433-497 compared with `compliance.ts:1084-1103,1170-1185` | no `suspendedUntilDay`, `daysUntilReinstatement` or fee in the readout |
-| `enablingTool` is self-referential for an applying claim | `source-verified` | lines 486-496 | `certified && !recordsComplete` -> log, else `get_certifications`; an applying claim is told to call the same read |
-| `buildObservation` carries a sales credential row | `source-verified` | `observe.ts:4353`; `observe-views.ts:1622-1658` | id, certificationId, name, status, recordCount, expectedRecords (`annual_record_requirement`), recordsComplete, cropIds, transitionYears, auditChancePct, feeCentsPerAcre, premiumPct, enablingTool |
-| No organic-specific observation card exists | `source-verified` | `observe-views.ts` builds welfare (1102-1157) and grass-fed (1167-1245) cards only; `observe.ts:4354-4355` attaches those two | organic has no card; `certificationActivationNote` is never called for it |
-| Transition-completion deadline is published only for `organic_transitional` | `source-verified` | `observe-alerts.ts:1044-1060` | `certificationId !== 'organic_transitional'` -> continue |
-| Expiry and reinstatement deadlines are state-backed | `source-verified` | `observe-alerts.ts:759-782` | expiry only when `expiresAt` exists (never written); reinstatement at today's day when `suspendedUntilDay` is set |
-| A separate annual certification "expiry" deadline is invented from `certifiedAt + 365` | `source-verified` | `registry/finance.ts:307-319` | points at `get_certifications`; no expiry mechanic exists |
-| `get_nmp_status` publishes a certification requirement row | `source-verified` | `compliance.ts#complianceRequirements` lines 972-990 | kind `certification:<id>`, dueDay from `suspendedUntilDay ?? expiresAt.day ?? startedAt.day`, status `application.status`, enablingTool apply/log/reinstate |
-| The row uses the stored status, not the derived one | `source-verified` | line 980 vs `#certificationStatus` | a lapsed suspension still reads `suspended`; an applying claim reads `applying` |
-| An applying claim is pointed at `apply_certification` | `source-verified` | lines 981-986 | following it returns `ALREADY_ENROLLED` |
-| A certified-produce opportunity exists only when certified | `source-verified` | `profit-opportunities.ts:678-685` | `certificationStatusFromState === 'certified'` and inventory > 0; organic cannot activate in-year |
-| The exact seeded audit days are disclosed | `source-verified` | `registry/certification.ts#seededAuditSchedule` (42-74), attached at 480-485 | a 365-day list of days on which an audit would fire |
+| Surface | Disclosed fields | Source |
+|---|---|---|
+| `get_certifications` | `availablePrograms`: id, name, category, transitionYears, premiumPct, premiumCarryoverOnly, feeCentsPerAcre, auditProbabilityPct, annualRecordRequirement, eligibleCrops, eligibleProducts, reachableThisRun. `certifications`: status, daysRemaining, premiumPct, unreachableThisRun, recordCount, expectedRecords, recordsComplete, lastAuditYearIndex, lastAuditPassed, lastAuditSkipped, auditSchedule, enablingTool | `src/farmbench/tools/registry/certification.ts:383–490` |
+| `buildObservation` → `sales.credentials` | `availablePrograms` (same catalog rows) and `certifications`: status, recordCount, expectedRecords, recordsComplete, cropIds, transitionYears, auditChancePct, transitionStartedYearIndex/Day, transitionCertifiedYearIndex/Day, transitionDaysRemaining, feeCentsPerAcre, premiumPct, enablingTool | `src/farmbench/engine/observe-views.ts:2382–2465`; published at `observe.ts:6014` |
+| Deadlines / alerts | `certification_expiry` for any `expiresAt`; `certification_reinstatement` for `suspendedUntilDay` (enabling `reinstate_certification`); `transition_completion` only for `organic_transitional` | `src/farmbench/engine/observe-alerts.ts:960–986`, `:1275–1290` |
+| Compliance requirements | `certification:<id>` row with `status = application.status`, `dueDay = suspendedUntilDay ?? expiresAt?.day ?? startedAt.day`, enabling tool `reinstate_certification` / `log_certification_record` / `apply_certification` | `src/farmbench/engine/compliance.ts:1030–1050` (via `get_nmp_status`) |
+| “Payment day” | none for `organic`: no government payment exists; the premium is a sale-time multiplier | n/a |
+| Eligible acres | not published anywhere | — |
+| Evidence class | `source-verified` | |
 
-## Full trace
+## Trace detail
 
-| Trace field | Value |
-|---|---|
-| Public tool/action and exact schema | `get_certifications` (order 77, `*`, read-only; generated read-only arg surface); `get_nmp_status` (compliance read); `get_observation` (observation). |
-| Registration and availability predicate | `certificationToolEntries` and `complianceToolEntries` in `TOOL_REGISTRY`; no state gate; `get_certifications` callable in every phase including Night as a read. |
-| Handler | `registry/certification.ts:400-505`; compliance requirement builder `engine/compliance.ts:972-990`; observation assembly `engine/observe.ts:4353-4355` + `engine/observe-views.ts:1622-1658`. |
-| Engine mutation | None (all read-only). |
-| Scheduler / Night caller | `seededAuditSchedule` is the only audit-related read; the actual audit is stage 5. |
-| Persisted state and invariants | Reads `extendedSystems.certifications.applications`, `programsState.applications` (audit markers), `finance` for the deadline list. No writes. |
-| Observation / alert | `get_certifications` data described above; sales credentials row; `certification_expiry` / `certification_reinstatement` deadlines; finance certification deadline; `get_nmp_status` row; `sell_certified_produce` opportunity. |
-| Ledger / NAV settlement | None in this stage. |
-| Exact source symbols | `certificationToolEntries` (`get_certifications`); `buildSalesObservationSlices`; `seededAuditSchedule`; `namedDeadlines`/`upcomingObligationItems` certification loops; `complianceRequirements`; `visibleProfitOpportunities`. |
-| Evidence class | `source-verified`. |
+1. **Status.** `get_certifications` derives status with `certificationStatus`; the
+   observation uses `certificationStatusFromState`, which reads the persisted
+   `certifiedAt`/`expiresAt`/suspension bounds. Both show `applying` for organic
+   in year 0 and `unreachableThisRun: true` / `premiumCarryoverOnly: true`.
+2. **Due dates.** The observation exposes `transitionCertifiedYearIndex` and
+   `transitionCertifiedDay` plus `transitionDaysRemaining`, so an agent can see
+   that the earliest certification date lies past the 365-day horizon (e.g. day
+   1 of year 3). `certificationDaysRemaining` returns ≥731 on day 365 for an
+   application started on day 1.
+3. **Eligible crops.** Both views publish `eligibleCrops` filtered through
+   `certificationCoversCrop` (the 15 organic crops) and `eligibleProducts: []`.
+4. **Alerts.** The alert builder creates `certification_expiry` only when an
+   application has an `expiresAt` (organic never gets one), a
+   `certification_reinstatement` deadline when suspended, and a
+   `transition_completion` deadline only for `organic_transitional`. Organic has
+   no in-run deadline alert; this is consistent with the transition finishing
+   outside the horizon.
+5. **Next enabling tool (CER-08).** `sales.credentials.certifications[].enablingTool`
+   is `recordsComplete ? 'get_certifications' : 'log_certification_record'`. For
+   an applying organic application `recordsComplete` is permanently false in
+   year 0, so observation tells the agent to call `log_certification_record`,
+   while `get_certifications` tells it `get_certifications` and the compliance
+   requirement row says `apply_certification`. All three disagree for the same
+   state.
+6. **Enrolled acres and cap (CER-09).** Neither status view includes
+   `application.acres`, the fee actually paid, or the
+   `cert_premium_units:<app>:<year>` consumption. An agent cannot reconcile the
+   premium it will receive against the 200-units/acre/year cap.
 
-## Findings in this stage
+## Lifecycle gates
 
-- **CER-28 (Medium)** - organic observation gaps: no organic card (while welfare and grass-fed have one), no transition-completion deadline (only `organic_transitional` gets one), `get_certifications` omits the suspension deadline/fee and gives a self-referential enabling tool for applying claims, and the sales row publishes `annual_record_requirement` as `expectedRecords` instead of `certificationExpectedRecords`.
-- **CER-35 (Medium)** - the `get_nmp_status` certification requirement uses the stored status and points an applying application at `apply_certification` (`ALREADY_ENROLLED`), so the advertised next step is a dead end.
-- **CER-07 (Medium)** - the finance deadline list invents an annual expiry from `certifiedAt + 365` although no expiry is ever enforced; together with the never-written `expiresAt`, the agent is warned about a renewal that does not exist.
-- **CER-38 (Low)** - `get_certifications.auditSchedule` discloses the exact seeded audit days while the tool description says audits cannot be booked or scheduled; an agent can time sales around them.
-- **CER-39 (Low)** - the `apply_certification` success payload drops the carryover disclosure that the confirm rejection carried (see stage 2).
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | **Pass** | Read tools registered and phase `*` |
+| Reachable | **Pass** | Observation always carries the credentials slice once any catalog program exists (`availablePrograms.length > 0`) |
+| Executed | **Pass** | Derived from persisted state, no caller input |
+| Effective | **Partial** | Status/terms are accurate; enrolled acres and cap are missing |
+| Observable / recoverable | **Partial** | Status and transition dates are visible; next-tool hint is wrong for applying organic |
+| Settled / durable | n/a | — |
+| Repeatable | **Pass** | Observation is side-effect free |
 
-## What would verify it (not run)
+## Findings
 
-Fixed-seed read after enrolling organic: assert `get_certifications` reports daysRemaining 1095, `premiumCarryoverOnly: true`, 15 eligible crops, and no suspension fields; assert `get_observation` contains the credential row with the same status but no transition due date; assert `get_nmp_status` names an enabling tool that is not `apply_certification`. Negative: with no application, the organic program row still lists terms and the credential block is absent.
+- **CER-08 (Low)** — conflicting next-tool hints for an applying `organic`
+  application (`enablingTool` in observation vs `get_certifications` vs
+  `complianceRequirements`).
+- **CER-09 (Low)** — no view discloses enrolled acres, fee paid, or the
+  premium-eligible unit cap/consumption.
+

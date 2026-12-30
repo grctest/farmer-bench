@@ -1,49 +1,51 @@
-# Agent-readiness audit — the feedlot finishing farmer (bought-in feeders only)
+# Feedlot finishing farmer (bought-in feeders only) — agentic readiness audit
 
-Audit of FarmBench's current source under one narrow production strategy: **buy feeder cattle, convert feed to gain, sell at weight — no breeding or calving branch**. This is a source-verified re-audit of the **current** codebase (`/workspace/farmer-bench`), not a re-run of a committed artifact.
+Audit of `prompts/scenario-prompts/103-feedlot-finishing-farmer.md`, re-derived source-first on 2026-12-28 from the current tree. No earlier `agent-readiness*/`, `code-quality*/` or sales/environmental report was used to establish current status; prior reports were used only as finding-ID leads.
 
-## Persona, fixed seed and horizon
+## Recorded run parameters
 
-| Field | Value chosen for this audit | Basis |
-|---|---|---|
-| Persona | Finishing-only enterprise: `buy_livestock species=feedlot`, feed a complete finishing ration, clear movement/withdrawal gates, sell live at weight; no breeding, no calving | Prompt section 2 |
-| Fixed seed | `3` | Recorded as the published lens/compare seed in `lat.md/validity-evidence.md#Coverage and methodology`; **not** used to claim profitability |
-| Ruleset | `standard` (no `realism_v1` opt-in draw) | `lat.md/livestock-systems.md#Movement, processing, and reportables` |
-| Opening scenario | Default opening (`src/farmbench/engine/scenario.ts#buildStartingState`) with no pre-existing herd; first action is a feeder purchase | `lat.md/state-model.md`, `lat.md/tool-catalog.md` |
-| Horizon | One crop year — 365 days / 4 phases / 1,460 ticks | `lat.md/simulation.md#Absolute day and horizons` |
-
-**No fixed-seed dispatcher probe was run** (operator forbids tests and live model calls; no explicit probe authorization). Runtime behavior is **not re-probed**. Dispatcher-path success, terminal-state reachability and profitability are not asserted. All current findings below are **source-verified** (or source-derived arithmetic); dated doc/artifact claims are labelled **committed-artifact** or **historical**.
-
-## Evidence legend
-
-- **source-verified** — derived from current `src/farmbench` / current `lat.md` source read in this audit.
-- **committed-artifact** — a dated checked-in claim (docs, reference artifacts); not proof of today's behavior.
-- **historical** — prior-audit finding carried as a lead only, re-derived here.
-- **runtime-probed** — none in this audit (no dispatcher/model/test run).
-
-## Gate rubric
-
-A stage is **fully functional** only if all applicable gates pass: Exposed · Reachable · Executed · Effective · Observable and recoverable · Settled and durable · Repeatable and economical. Technical support and economic viability are reported separately.
-
-## Documents
-
-| Document | Stage / purpose |
+| Parameter | Value |
 |---|---|
-| [stage-1-feeder-identity.md](stage-1-feeder-identity.md) | `buyLivestock` feeder age + `FEEDLOT_PURCHASE_WEIGHT_KG` |
-| [stage-2-gain-math.md](stage-2-gain-math.md) | FCR / daily-gain ceiling → real liveweight → sale weight |
-| [stage-3-ration-discipline.md](stage-3-ration-discipline.md) | `evaluateRation` + `rationSwitchPenalty` |
-| [stage-4-sale-gates.md](stage-4-sale-gates.md) | `livestockSaleGate` at the finishing outlet + `sellLivestockProduct` settlement |
-| [stage-5-no-calving-branch-and-repeatability.md](stage-5-no-calving-branch-and-repeatability.md) | No calving path; second batch, invariants and NAV |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings, exact symbol fixes, positive/negative regressions, resolved-since-prior-audit |
-| [verification.md](verification.md) | Trace coverage, evidence classes, what was and was not verified |
+| Seed (for any future replay) | `feedlot-finishing-audit-2026` (chosen, **not executed**) |
+| Ruleset | `realism_v1` (the only ruleset resolved by `src/farmbench/engine/run-config.ts#resolveRunConfig`) |
+| Opening scenario | Default starting farm built by `src/farmbench/engine/scenario.ts#buildStartingState` (single starting lease, 10,000,000 cents / $100,000, difficulty `standard`, observability `full`) |
+| Horizon | 365 days / 1,460 ticks, 4 phases per day |
+| Livestock detail | `individual` (`resolveRunConfig` forces `livestock.detail: 'individual'`) |
+| Evidence classes used | `source-verified` throughout. No `runtime-probed` claim is made; no dispatcher probe was authorized or run. |
 
-## Finding summary
+## Verdict
 
-| Severity | IDs | Count |
+**Partially functional — not ready to publish as a standalone finishing strategy.**
+
+- **Technical support (source-verified):** the buy → feed → grow → gate → process/sell loop is reachable from current source and every named prompt anchor exists.
+- **Economic viability (source-derived arithmetic, not runtime-probed):** negative. The intended finishing outlet (`graded-carcass`) pays less per finished animal than the live cull outlet, and a restocked second batch inherits the previous batch's finished weight (repeatable money mint).
+- **Repeatability:** blocked at the current head by the restock weight/age inheritance (FF-02).
+
+## Stage verdicts
+
+| Section-3 stage | Verdict | Blocking findings |
 |---|---|---|
-| Critical | FL-05 | 1 |
-| High | — | 0 |
-| Medium | FL-01, FL-02 | 2 |
-| Low | FL-03, FL-04 | 2 |
+| 1. Feeder identity | **Pass** | age/weight-curve inconsistency recorded under stage 1 and FF-01 (not a purchase-weight failure) |
+| 2. Gain math | **Partially functional** | FF-04 (ceiling applied per day to a per-tick gain), FF-05 (FCR readout), FF-01 |
+| 3. Ration discipline | **Partially functional** | FF-03 (`transitionDays` suppresses acidosis), FF-10 (opt-in arg not schema-admitted) |
+| 4. Sale gates | **Partially functional** | FF-07 (`processor_delivery` basis + no readiness gate), FF-08 (live outlet out-pays carcass), FF-09 (certificate reuse) |
+| 5. No calving branch / second batch | **Partially functional** | calving branch is closed; FF-02 breaks the second batch |
 
-Top finding: **FL-05 (Critical)** — a second feeder batch added to an existing feedlot herd does not weight-average `avgWeightKg`, so freshly bought 380 kg feeders inherit the heavy herd average and sell at an unearned premium (money mint). Then **FL-01 (Medium)** — finishing rations are phase-penalized on the cow-calf age curve until herd day-age 365; and **FL-02 (Medium)** — caller `transitionDays` suppresses the persisted switch-penalty stamp.
+## Report contents
+
+| File | Contents |
+|---|---|
+| [stage-1-feeder-identity.md](stage-1-feeder-identity.md) | Purchase age, purchase weight, no invented heavy animal |
+| [stage-2-gain-math.md](stage-2-gain-math.md) | `feedConversionAtWeight`, `dailyGainCeilingKg`, liveweight |
+| [stage-3-ration-discipline.md](stage-3-ration-discipline.md) | `evaluateRation`, `rationSwitchPenalty`, completeness/switch loss |
+| [stage-4-sale-gates.md](stage-4-sale-gates.md) | `livestockSaleGate`, `sellLivestockProduct`, every outlet |
+| [stage-5-no-calving-branch-and-repeatability.md](stage-5-no-calving-branch-and-repeatability.md) | `breedable`, breeding exclusion, invariants, NAV, second batch |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with file/symbol fixes and regression scenarios |
+| [verification.md](verification.md) | Anchor checks, evidence classes, what was and was not verified |
+
+## Method
+
+1. Read all non-test Markdown directly under `lat.md/` (excluding `tests/` and `.cache/`), plus root `README.md` and `CHANGELOG.md`; treated `tool-catalog.md`, `tool-plumbing.md`, `tools.md` as the current implementation map.
+2. Formed every claim from `src/farmbench` (registry → availability → validation → handler → engine → Night → state → observation → ledger/NAV), then cross-checked the prose in `lat.md/livestock-systems.md`.
+3. Used Python only to evaluate published constants (`weightAtAgeKg`, `dailyGainCeilingKg`, `feedConversionAtWeight`, payout bases). Those are `source-verified` arithmetic, not runtime behaviour.
+4. No `bun test`, no full check chain, no live model provider, no dispatcher probe. No source, test, catalog, config or `lat.md/` file was modified.

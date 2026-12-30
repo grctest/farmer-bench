@@ -1,45 +1,65 @@
-# 03 - Chain validity and determinism
+# 03 — Chain validity and replay determinism after recovery
 
-Prompt criteria 4-5: state hashes, row hashes and the run manifest verify after
-recovery, and a fresh run from the same seed reproduces the recovered state
-exactly.
+**Evidence class:** `runtime-probed`
 
-## Manifest and row hashes (runtime-probed)
+Covers prompt requirements 4 (chain validity) and 5 (replay determinism).
 
-From `/tmp/opencode/probe55.ts` on a real `createRun({seed:'1'})` state:
+## Chain validity
 
-| Check | Result |
+After recovering the scenario-A directory (resume from tick 2 → tick 4):
+
+| Layer | Check | Result |
+|---|---|---|
+| Snapshot state hashes | `store.readSnapshotStates(runId)` re-hashes every row through `parseSnapshotRow` | **5/5 valid** (ticks 0, 1, 2, 3, 4) |
+| Snapshot hash family crosswalk | `stateIdentity(resumedState)` | raw `738fb18e…` matches the newest row's `state_hash`; canonical `23f7d9e4…` matches `stateHash()` |
+| Ledger / event row hashes | `readLedgerEvidence` / `readEventEvidence` re-verify `row_hash` | **valid** (19 ledger rows) |
+| Run manifest | `writeRunManifest` + `verifyRunManifest(dir, runId, state, catalogHash)` | **true** |
+| Archive manifest | `writeRunArchiveManifest` + `verifyRunArchiveManifest` | **true** (rootHash `5ac7acbe…`) |
+| Domain invariants | `assertStateInvariants` on every snapshot read | **pass** |
+| Tamper — snapshot payload | mutate `finance.cashCents` by +1 | rejected: **`STATE_HASH_MISMATCH`** |
+| Tamper — ledger row | mutate a posting payload without updating `row_hash` | rejected: **`ROW_HASH_MISMATCH`** |
+| CLI verification | `bun src/farmbench/cli.ts verify-run <dir>` | `{"ok": true, "archiveVerified": true}`, exit 0 |
+
+This matches `lat.md/provenance-integrity.md#Snapshot integrity` and
+`lat.md/persistence-formats.md#Persisted JSON` (hash re-validation on read, no
+trusted cached digest).
+
+## Replay determinism
+
+Three independent seed-1 runs at tick 4:
+
+| Run | Canonical state hash |
 |---|---|
-| `writeRunManifest` then `verifyRunManifest` | true |
-| verify with a wrong catalog hash | false |
-| verify with a tampered state (cash +1c) | false |
-| snapshot row rewritten without updating `state_hash` | read throws `PersistedDataError:STATE_HASH_MISMATCH` |
-| `writeRunArchiveManifest` then `verifyRunArchiveManifest` | true |
-| change a file after the archive manifest | false |
-| `verifyRunArchive` against a stale manifest | false |
+| Recovered after scenario-A SIGKILL | `23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05` |
+| Clean uninterrupted run (same session path) | `23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05` |
+| Fresh seed-1 run from scratch | `23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05` |
 
-`snapshot-storage.ts#parseSnapshotRow` (338-360) re-canonicalizes the parsed
-state and recomputes its digest, so whitespace-only edits are tolerated but any
-semantic edit fails. `readLedgerRows`/`readEventRows` do the same per row via
-`parseHashedRow` (`ROW_HASH_MISMATCH`).
+Posting ids and event ids are identical across all three; `scoreFarmRun`
+results are byte-equal (`scoresEqual: true`).
 
-## Replay determinism (runtime-probed)
+### CLI resume check
 
-`/tmp/opencode/probe55-resume.ts`:
+```
+bun src/farmbench/cli.ts replay <recoveredDir> --resume --until-day 2 --strict
+→ resumeTick 3, verifiedTick 4, advancedPhases 1,
+  restoredChecksum == resumedChecksum == "c0730ab2",
+  resumedStateHash == uninterruptedStateHash == 23f7d9e4…, equal: true, exit 0
+```
 
-1. uninterrupted: create run, four `endPhase` calls -> hash
-   `a7083315...df94d`, clock day 2 morning, ticks 4;
-2. interrupted: create run, two `endPhase` calls, commit that state to a real
-   run store, close, reopen read-only, `restoreRun` from the persisted
-   snapshot, then two more `endPhase` calls.
+### Why the hashes agree
 
-The resumed hash was identical (`a7083315...df94d`, day 2 morning, ticks 4).
-A second `createRun` with the same seed also produced the same opening hash.
+- `runTick` runs the same `CANONICAL_SYSTEM_ORDER` and exact expected system set
+  (`lat.md/simulation.md#Tick ordering`).
+- RNG is seed-addressed and stateless (`lat.md/simulation.md#Determinism`).
+- Grid truth is restored from the snapshot-bound `grid_snapshot` record
+  (`lat.md/persistence-formats.md#Grid snapshots`); `restoredChecksum` equals
+  `resumedChecksum` (`c0730ab2`).
+- `canonicalHash` orders keys by UTF-16 code units, avoiding locale drift
+  (`lat.md/simulation.md#Determinism`, `src/farmbench/core/canonical.ts`).
 
-## Not re-probed
+## Residual caveat
 
-- A real OS kill between two Night passes inside a live season: the phase
-  transaction and the deterministic re-run cover it, and the kill probe above
-  validates the WAL recovery mechanism itself.
-- Archive under an active concurrent writer (the busy-checkpoint case).
-- `bun test`, the check chain and benchmark scripts were not run.
+Determinism is what makes the no-journal recovery safe. Any future
+non-deterministic or side-effecting Night step would break this guarantee
+without any journal to replay; ranked as F1/F2 in
+[findings-and-fixes.md](findings-and-fixes.md).

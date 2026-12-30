@@ -1,50 +1,48 @@
-# Stage 9 - Harvest execution and quality grading
+# Stage 9 — Harvest execution and quality grading
 
-Config record: seed `1`, ruleset `standard` (realism spatial defaults), opening scenario
-`standard` 40-acre F-001, horizon 365 days. No runtime probe authorized - runtime paths are
-**not re-probed**.
-
-## Design intent (lat.md)
-
-`lat.md/crop-operations.md#Operation handlers` and `#Harvest losses and field history` make the
-work-order completion the settlement seam; `lat.md/crops.md#Harvest grading and settlement`
-makes `harvestToInventory` the single lot-mint choke point.
-
-## Trace
-
-| Seam | Detail | Exact source symbol | Evidence |
-|---|---|---|---|
-| Order booking | Mature + trafficable + priced + header/combine checks | `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder` |
-| Machine configure | Combine settings windows and capability verdict | `src/farmbench/engine/machinery.ts#checkMachineConfigure`, `#COMBINE_SETTING_WINDOWS`; `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` |
-| Header | Crop-scope compatibility; mismatch acknowledged is priced | `machinery.ts#headerCoversCrop`; `harvest.ts#headerMismatchOutcome` |
-| Combine loss | Concave/fan/speed -> rotor loss + cracked grain + dockage | `harvest.ts#combineLossFromSettings` |
-| Cracked dockage | Per-bu value dock from cracked share | `src/farmbench/engine/machinery.ts#crackedGrainDockPct` (stored-quality path) and the harvest dock above |
-| Rock ingestion | 25,000 c repair + 2 days downtime without a trap | `harvest.ts#rockIngestionOutcome`, `#applyHarvestDowntime` |
-| Completion handler | Work-order kind -> harvest settlement | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` |
-| Harvest settlement | Biochemical yield, moisture, loss, shatter, grade, lot value, N credit, nutrient export, summary | `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` |
-| Lot mint | Single choke point: refuses cover crops/null price, rounds whole quantity, stamps grade/moisture/test weight/programme | `harvest.ts#harvestToInventory` |
-| Quantity | `Math.round(...)`, safe-integer checked | same |
-| Test weight | 60 lb/bu profile, realized band from stand quality | `src/farmbench/engine/crop-quality.ts#grainTestWeightBand`, `#harvestTestWeightLbPerBu` |
-| Ceiling | Catalog 70 bu/ac is the **base** of `yieldPotential`; no settlement clamp to it | `src/farmbench/engine/yield.ts#yieldPotential`; `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` |
-| Rejected work | Booking refusals leave state untouched; PHI violation still mints but samples and records a violation | `harvest.ts`; `crop-completion-harvest.ts` |
+**Outcome:** fully functional (source-verified).
 
 ## Evidence matrix
 
-| Gate | Result |
-|---|---|
-| Header/calibration/settings wired | Yes |
-| `applyCombineLoss` exists | **No** - cited symbol is absent; the live equivalent is `combineLossFromSettings` inside `applyHarvestCompletion` (SOY-14) |
-| Integer bushels | Yes |
-| 18% severe gate | Enforced at sale, not at harvest (a wet lot can be minted and stored) |
-| Nutrient export reconciled | Yes - pool-capped export plus the 40 lb/ac credit |
-| 70 bu/ac bounds the lot | **No** - zone yield potential up to 200% and a prepared-seedbed bonus can push the stand potential above 70 (SOY-01) |
+| Check | Evidence class | Source symbol / path | Status |
+|---|---|---|---|
+| Combine/header configuration and `COMBINE_SETTING_WINDOWS` | source-verified | `engine/machinery.ts#COMBINE_SETTING_WINDOWS`, `#checkMachineConfigure`, `#headerCoversCrop`; `tools/registry-work-order-activation.ts` | pass |
+| Combine settings → rotor loss/cracked grain/dockage; Night application | source-verified | `engine/harvest.ts#combineLossFromSettings`; `engine/machinery.ts#crackedGrainDockPct`; `engine/machinery-system.ts#applyCombineLoss` | pass |
+| Header mismatch and rock ingestion | source-verified | `engine/harvest.ts#headerMismatchOutcome`, `#rockIngestionOutcome`; `crop-completion-harvest.ts`; `crop-zone-commit.ts` | pass |
+| Harvest settlement pipeline and lot minting | source-verified | `engine/crop-completion-harvest.ts#applyHarvestCompletion`; `engine/harvest.ts#harvestToInventory`; `crop-zone-commit.ts#settleZonedHarvest` | pass |
+| Integer bushels, 60 lb/bu test weight, 18% severe gate, grade and dockage persisted | source-verified | `harvestToInventory` rounds; `grainTestWeightBand` (60 lb/bu profile); `settleLot` (`assertLotSaleable`); `harvestReport` on lot | pass |
+| Nutrient export and legume credit ledger entry | source-verified | `engine/crop-nutrients.ts#settleCropNutrientsAtHarvest`; `crop-completion-harvest.ts` legume credit; `harvest.ts` `nutrientCreditKgHa` stamp | pass |
+| Rejected work rolls back (no lot minted) | source-verified | `tools/registry-work-order-harvest.ts`; `crop-completion-harvest.ts` throws on invalid order; no state write before validation | pass |
+| 70 bu/ac ceiling bounds the lot | source-verified | `engine/yield.ts#yieldPotential` × `biologicalYield`; catalog ceiling | pass |
+| PHI violation downgrades lot to sample grade | source-verified | `crop-completion-harvest.ts` (`phiViolated` → `grade: 'sample'`) | pass |
+| Harvest test weight and grade derived from stand quality | source-verified | `engine/crop-quality.ts#grainTestWeightBand`, `#harvestGradeForCrop`; `crop-completion.ts#harvestTestWeightLbPerBu` | pass |
 
-## Findings
+## End-to-end trace
 
-- **SOY-01 (High)** - no hard catalog-yield bound.
-- **SOY-13 (Low)** - prompt-cited `applyCombineLoss` absent.
+- **Tools**: `harvest_field` (whole-field or zone scope), `configure_machine`
+  (header/combine), `settle_elevator` (post-harvest), `start_work_order`.
+- **Reachability**: armed machine + operator/capacity bound by the scheduler;
+  missing header or wrong scope causes `HEADER_MISMATCH` / unconfigured
+  combine refusals.
+- **Handler**: harvest completion validates maturity, header, settings,
+  moisture; computes combine and moisture/shatter losses, grade, test weight,
+  PHI; calls `settleCropNutrientsAtHarvest` and `harvestToInventory`.
+- **Mutation**: lot created with grade, moisture, test weight, dockage, value,
+  harvest report; soil pools debited; N credit banked (soybean); field history
+  written; stand cleared.
+- **Observation**: `get_inventory`, `get_observation`, `manage_harvest
+  status` expose the lot and its measurements.
+- **Invariants**: `harvest-summary.ts#assertHarvestSummaryState`, inventory
+  and history checks run in `assertStateInvariants`.
 
-## Verdict
+## Notes
 
-Partially supported. The combine/settings/header/lot path is real and single-choke, but the
-catalog ceiling is not a bound and one prompt-named helper does not exist.
+- `applyCombineLoss` in `machinery-system.ts` charges combine wear/downtime,
+  while per-lot rotor/cracked-grain loss is applied in harvest completion
+  through `combineLossFromSettings` with `hasCombineLossApplied` guarding
+  double charging.
+- Both zoned and whole-field settlement call the same `grainMoistureBandsForCrop`
+  / `grainTestWeightBand` helpers and both downgrade cracked grain above 0.08
+  to sample; the zoned path additionally subtracts generic delay spoilage
+  (see Stage 8).
+

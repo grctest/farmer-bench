@@ -1,31 +1,84 @@
 # Stage 8 — Evidence and settlement
 
-Question: does the delayed, noisy value reach cash and state rather than instant ground truth?
+## Contract from the docs
 
-## Documented contract
+- Soil tests are paid state-writing actions: the composite cost is debited,
+  the record is persisted with conditions/warnings, and the delayed result
+  settles through the night path once available.
+- `lat.md/information-programs.md#Information dating` and
+  `lat.md/precision-agronomy.md#Soil testing`: the delayed, noisy value must
+  reach cash and state rather than instant ground truth.
 
-`lat.md/precision-agronomy.md#Soil testing`: the composite cost is a real ledger charge; availability is a seeded business-day date; invalid analytes yield no credit; the settled credit is applied once to field soil nitrogen. `lat.md/scoring.md#NAV and counterfactual evidence` requires a committed careful-versus-control paired comparison per published lens.
+## Code path verified (live-caller chain)
 
-## Live chain to cash and state
+- Cash/ledger: `fieldWorkToolEntries`' `soil_test` handler
+  (`src/farmbench/tools/registry/field-work.ts:1270-1295`) checks
+  `state.finance.cashCents` and posts `postLedgerEntry(... 'Soil testing', [
+  professional_fees debit, cash credit ])`.
+- State: the same handler persists the `SoilTestRecord` on
+  `field.soilTests` and, for precision grid, stores `managementZones` and
+  `prescriptions`.
+- Night settlement: `settleSoilTestNitrateCredits`
+  (`src/farmbench/engine/soil-test.ts:533`) ← `settleStripTrialsNight`
+  (`strip-trials.ts:329-334`) ← finance night system
+  (`src/farmbench/engine/finance-system.ts:187`).
+- Publication: `get_soil_report` (`observe.ts:976-1190`) exposes the record,
+  status, age, credit, conditions and IDW raster only when available.
 
-1. **Cash now:** `field-work.ts#soil_test` checks `state.finance.cashCents` (lines 1232–1242), posts a `Soil testing` ledger entry debiting `professional_fees` / crediting `cash` (lines 1243–1259) and reduces cash by `test.costCents` (lines 1283–1286). No free oracle.
-2. **Persisted record:** `createSoilTestRecord` writes `sampledAt`, `availableAt`, seeded composites, `samplingConditions`, `warnings`, `invalidatedAnalytes`, `uncertaintyMultiplier` and a once-only settlement stamp field (`soil-test.ts` lines 417–436, type at 155–175).
-3. **Delayed, noisy value:** `measureComposite` draws seed/day/phase-addressed errors on the `agronomy.soil_test` stream, widened by condition multiplier (soil-test.ts lines 778–937); it does not overwrite `field.soil` at sampling.
-4. **Settled state later:** `settleSoilTestNitrateCredits` (soil-test.ts lines 528–578) runs on the night path via `strip-trials.ts#settleStripTrialsNight` line 333 and `finance-system.ts` line 189, calls `applyNutrientFlux` (lines 557–563) and stamps once (lines 565–571). Downstream crop uptake, nitrogen stress and burn checks read the updated pool.
-5. **Observed, not revealed:** `observe.ts#get_soil_report` publishes pending/complete status, dated metadata, warning/validity status, and (only after availability) composites, nitrate credit and IDW surface (lines 978–1074). Pending tests yield the low-confidence texture prior instead of results (lines 1076–1081, 1129–1135).
-6. **Integrity:** `assertSoilTestRecord` enforces cost, composite count, warning/condition consistency, turnaround date and settlement-not-before-availability (soil-test.ts lines 654–775), invoked from `state/invariants.ts` line 693 on tick/dispatcher/persistence paths.
+## What works (seed 1 runtime evidence)
 
-## What works (source-verified)
+`probes/probe-01-sampling-turnaround.seed1.out`,
+`probes/probe-03-credit-decision.seed1.out`:
 
-- The value is delayed, seeded, condition-sensitive, once-only, and reaches both cash and soil state. Replaying a seed reproduces every draw because all randomness is on registered streams keyed by seed/day/phase.
-- No hidden ground truth is published: the report exposes modeled analytes with provisional error-model metadata and explicit limitations, not the underlying pools.
+- **Cash/ledger**: day-1 `soil_test` moves cash by `-3000` and posts ledger
+  `POST-000002`, memo `Soil testing`, `professional_fees` debit 3,000 /
+  `cash` credit 3,000.
+- **Record persistence**: the field holds one `SoilTestRecord` with
+  `sampledAt {0,1}`, `availableAt {0,3}`, `turnaroundBusinessDays: 2`,
+  conditions, warnings (none) and `uncertaintyMultiplier: 1`.
+- **Delayed settlement**: no credit is applied at sampling; the record's
+  `nitrateCreditSettlement` is absent until day 3, then contains
+  `{ creditedKgHa: 47.5875, settledAt: { yearIndex: 0, day: 3 } }`.
+- **Idempotence**: advancing another night leaves the settlement object and
+  soil nitrate unchanged; the once-per-record stamp is respected.
+- **No instant ground truth**: the pending report exposes no composites, no
+  credit and no IDW raster; `get_field_status` / `get_zone_detail` withhold
+  pending grid prescriptions; `get_observation` strips `soilTests`.
+- **Decision settlement**: after availability the MRTN band drops from 167/200
+  to 124.54/157.54 with `adjustmentsApplied: ['soil_test_nitrate',
+  'organic_matter']`; the same call before availability does not.
+- **Invalid-analyte settlement**: for invalidated conditions the engine probe
+  returns `nitrateCredit: null`, so no fabricated credit is published or
+  settled.
 
 ## What is broken or missing
 
-- **F8 (LOW, committed-artifact) — no committed counterfactual prices the soil-test nitrate credit.** `docs/reference/scripted-year-baseline.json` contains 120 `lensCounterfactuals`; soil-related entries are `soil-erosion-runoff-farmer`, `wet-soil-nitrogen-loss-farmer`, `flood-waterlogging-farmer`, `soil-texture-water-physics-farmer`, `soil-class-ceiling-stones-farmer` and `nutrient-sufficiency-uptake-farmer`, but none for soil-test nitrate credit / turnaround / sampling conditions (the registry is `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENS_IDS`, documented in `lat.md/scoring.md#NAV and counterfactual evidence`). The chain is code-verified end to end but not measured as a priced careful-versus-control delta.
-  - Fix: add a declarative lens that submits a soil test in the careful arm, withholds it in the control arm, and compares NAV/cash under a shared seed; publish the paired delta in the reference artifact.
-- **F10 (LOW) — the once-only settlement stamp is not published.** `nitrateCreditSettlement` is written by `settleSoilTestNitrateCredits` (`soil-test.ts` lines 565–571) and validated at lines 661–668, but `observe.ts#get_soil_report` omits it and no other tool reads it, so the agent cannot observe whether or when the credit settled.
-- **F2/F4 (carried)** — the value is only partly decision-relevant: `scout_field_visit` cannot set sampling conditions and the settled credit does not change the applied N rate. See stages 4 and 7.
-- **Not re-probed:** the prompt's fixed-seed dispatcher/script probe was skipped by operator instruction. No runtime observation of seed 1 was made; every claim here is static source or committed-artifact evidence. Runtime behavior was not re-probed.
+### A. Settlement reports a credit even when zero kg/ha was applied (Low/Medium)
 
-No tests or test commands were run in this audit.
+At seed 1 the soil nitrate pool is 55 kg/ha while the sampled measurement is
+47.5875 kg/ha. `settleSoilTestNitrateCredits` computes
+`nitrateGapKgHa = max(0, measured - pool) = 0` and applies nothing
+(`soil.nitrateNitrogenKgHa` stays 55 on day 3 and day 4), but it still stamps
+`nitrateCreditSettlement.creditedKgHa = 47.5875`. The readout does not expose
+`appliedKgHa`, so an agent reviewing evidence cannot distinguish "credit
+booked but no pool change" from "credit actually topped up the pool".
+
+This is consistent with the unit test
+(`tests/unit/engine/enh-nitrate-credit.test.ts`, "does not re-add the nitrate
+stock it measured"), so the fix is reporting, not a digit change.
+
+**Fix:** extend `nitrateCreditSettlement` with `appliedKgHa` (and optionally
+`poolBeforeKgHa`/`poolAfterKgHa`), set from the existing local variables in
+`settleSoilTestNitrateCredits`, and publish them in `get_soil_report`.
+
+### B. The pending precision-grid leak bypasses the delay (see Stage 3)
+
+`get_management_zones` publishes zone P/K rates at sampling time
+(`probes/probe-04...out`), so the settlement contract of "nothing usable before
+`availableAt`" does not hold for that read path. Fix belongs in Stage 3.
+
+## Verdict for this stage
+
+The settlement machinery is real and ordered correctly (cash → record →
+night settlement → decision readout). The only gaps are reporting visibility
+and the pending-zone leak covered in the stage 3 document.

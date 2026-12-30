@@ -1,63 +1,66 @@
-# Stage 3 - Feeding and growth: the four-component swine ration and the growth curve
+# Stage 3 — Feeding and growth
 
-**Persona:** swine / pork farmer
-**Fixed evidence setup:** seed `42` · ruleset `realism_v1` · opening `standard` · horizon `365` days
-**Runtime:** not re-probed. Evidence classes below.
+Audit date 2026-12-28. Evidence classes: `source-verified` (no `runtime-probed`).
+
+## Scope
+
+`manage_livestock action=feed`, `manage_livestock action=water` / `manage_water`,
+`manage_livestock action=reserves`, `manage_livestock action=growth_curve`; the four-component swine
+ration, inventory draw, bunk/transition/heat effects, and whether a season reaches processor weight.
+
+## Classification
+
+**Partially functional** (source-verified). The four-component ration is enforced and wired through
+to the Night gain multiplier; heat, bunk, transition and water sufficiency all reach the tick. The
+grow-out can reach market weight within 365 days by source arithmetic, but is economically
+loss-making at the published anchors (see Stage 7) and `feedForGainKg` is an uncalled helper (F-06).
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Source |
-| --- | --- | --- | --- |
-| 3.1 | `manage_livestock` is registered at order 81, phase `M/A/E`, available only when `state.livestock.length > 0`. | source-verified | `src/farmbench/tools/livestock/livestock.ts:88-102` |
-| 3.2 | `feed` is handled first by the core action table (`feedLivestock`); `water`, `reserves` and `growth_curve` dispatch through the same `manage_livestock` entry (water in the core table, reserves/growth in the depth layer). | source-verified | `src/farmbench/tools/livestock/registry-livestock.ts:3631-3642, 399-425`; `src/farmbench/tools/livestock/registry-livestock-depth.ts:199-237` |
-| 3.3 | The swine ration card requires all four of `cattle-grain`, `soy-meal`, `fodder-roots`, `mineral-mix` (substitute `silage`). Missing any component yields `RATION_INCOMPLETE` with `outputMultiplier` 0.7 (substitute) or 0.45, unless the agent opts into `allowIncompleteRation`. | source-verified | `src/farmbench/engine/livestock-ration.ts:44-89, 195-294`; `src/farmbench/tools/livestock/registry-livestock.ts:640-675` |
-| 3.4 | Feeding persists `feedLot.components` on the herd; the Night discipline re-evaluates the persisted list (never a caller label) and multiplies gain/yield by the ration output multiplier. | source-verified | `src/farmbench/tools/livestock/registry-livestock.ts:970-989`; `src/farmbench/engine/livestock-husbandry.ts:278-299` |
-| 3.5 | When the caller declares `components`, the debited kilograms are split **equally** across the named lots (`floor(quantityKg / components.length)` with the remainder to the first lots); the primary lot carries any remainder. No species-specific component proportion exists in the codebase. | source-verified | `src/farmbench/tools/livestock/registry-livestock.ts:843-891` |
-| 3.6 | Feed reserves are consumed four times per day at `daily_feed_kg_per_head / 4` per phase, so a full day's ration is `2.5 kg/head`. | source-verified | `src/farmbench/engine/livestock-tick.ts:1341-1342`; `src/farmbench/core/calendar.ts:10` |
-| 3.7 | Night growth is `feedConversionGainKg(feed consumed per head, GROWTH_RATIO)` capped by `cohortGrowthPotentialKg`, with `GROWTH_RATIO.swine = 3` from `SPECIES_GROWTH_CURVES.swine.feedConversionRatio`. | source-verified | `src/farmbench/engine/livestock-tick.ts:529-563`; `src/farmbench/engine/livestock.ts:50-84`; `src/farmbench/engine/livestock-health.ts:324-338` |
-| 3.8 | The swine curve reaches market weight 140 kg at 120 days; at the catalog purchase age of 180 days `weightAtAgeKg` returns ~146 kg, which the 140 kg cap truncates. A bought herd therefore starts at the cap after its first tick. | source-verified (arithmetic) | `src/farmbench/engine/livestock-growth.ts:74-85, 178-203`; `src/farmbench/engine/livestock.ts:81-84`; `src/farmbench/catalog/data/animals/animals.json:112` |
-| 3.9 | The herd average weight is recomputed from feed intake each phase but is only capped, never lowered to a newborn basis (see Stage 4). | source-verified | `src/farmbench/engine/livestock-tick.ts:529-563` |
-| 3.10 | Water fill requires the `water_system` structure and a positive integer `quantityL` no greater than the remaining current-day need; drought raises the need by the published multiplier. | source-verified | `src/farmbench/tools/livestock/registry-livestock.ts:2110-2149, 2414-2449` |
-| 3.11 | `reserves` returns `reserveQualityReport` over feed/water reserves, temperature, trough capacity and daily need, and emits the same low-quality / frozen / under-one-day alerts used by mortality. | source-verified | `src/farmbench/engine/livestock-reserves.ts#reserveQualityReport`; `src/farmbench/tools/livestock/registry-livestock-depth.ts:216-237` |
-| 3.12 | `growth_curve` returns `speciesStageReport` from the persisted age/weight (age class, days to market, gain ceiling, FCR, mature weight). | source-verified | `src/farmbench/engine/livestock-growth.ts:368-400`; `src/farmbench/tools/livestock/registry-livestock-depth.ts:199-214` |
-| 3.13 | `feedForGainKg` is exported but has no live caller; `livestock.ts` imports it without using it (the carried-open F13-01). | source-verified | `src/farmbench/engine/calibrated-livestock.ts:281-288`; `src/farmbench/engine/livestock.ts:6` |
+Evidence-matrix context — seed: none (static; proposed `--seed 1`), ruleset `realism_v1`,
+livestock detail `individual`, opening `standard`, horizon 365 days.
+Evidence class for every row: `source-verified`.
 
-## Per-stage trace
+| Gate | Public surface + exact schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbols |
+|---|---|---|---|---|---|---|---|---|---|
+| Feed | `manage_livestock action=feed`; provider schema has 178 keys including `action`, `herd_id`, `components`, `inventoryLotId`, `quantityKg`/`quantity_kg`, `rationId`, `bunkCmPerHead`/`bunk_cm_per_head`, `transitionDays`, `moldRisk`, `allowIncompleteRation`, `rationPolicy` | `livestockToolEntries` order 81 (`manage_livestock`), phase `M/A/E`, `available: state.livestock.length > 0`, prerequisite `livestock` | `manageLivestock` → `feedLivestock` | `feedLivestock` requires water (else `WATER_EMPTY`); validates lot unit kg + ration allowed; `evaluateRation('swine', components)` against `SPECIES_RATIONS.swine` = `['cattle-grain','soy-meal','fodder-roots','mineral-mix']`; optionally rejects `RATION_INCOMPLETE`; debits every component lot equally; `assessBunkSpace`; `assessFeedHazard` (mold/abrupt switch); writes `feedLot.components`, `rationId`, `phase`, `bunkCmPerHead`, `lastRationChangeDay` | Night `advanceHerdForTick` → `herdDiscipline` → `evaluateRation`, `rationSwitchPenalty`, `heatFactorForHerd` (`heatIntakeFactor`), `assessBunkSpace` | `herd.feedLot`, `herd.feedReserveKg`, `herd.feedReserveValueCents`; `assertLivestock` validates reserves | `get_herd_status` `herdRationStatus`, `bunk`, `feedReserveKg`, cover days; Night notice "incomplete swine ration (...)" | debit `inventory` (each component lot value) / credit `inventory` (no cash); later feed cost is inventory consumed; no cash at feed time | `src/farmbench/tools/livestock/registry-livestock.ts#feedLivestock`; `src/farmbench/engine/livestock-ration.ts#evaluateRation`, `#SPECIES_RATIONS`, `#assessBunkSpace`, `#rationSwitchPenalty`; `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` |
+| Water | `manage_livestock action=water` or `manage_water` (both route to `manageLivestock` with `action='water'`); provider schema for `manage_water` includes `quantityL`, `waterAction`, `waterCheckPassed`, `tMinC`, `heatedWater` | `manage_water` registered in `livestockToolEntries` order 81.2; phase `M/A/E`; `available: state.livestock.length > 0` | `waterLivestock` | fills `waterReserveL` up to daily need (×1.5 drought cap), checks `waterSystemStatus`/`stockWaterOutage`, thaw/test/treat/repair | Night `waterAvailabilityForHerd` uses `waterFreezeFraction`, water quality, trough sizing | `waterReserveL`, `waterQuality`; invariant water >= 0 | `get_herd_status` `waterQuality`, `reserves.waterCoverDays`; `WATER_EMPTY` refusal | water fill cost posted through water ops path | `src/farmbench/tools/livestock/registry-livestock.ts#waterLivestock`; `src/farmbench/engine/livestock-tick-helpers.ts#waterAvailabilityForHerd`; `src/farmbench/tools/livestock/livestock.ts#manageWater` |
+| Reserves | `manage_livestock action=reserves` (provider schema 178 keys) | `manage_livestock` order 81; phase `M/A/E`; `available: state.livestock.length > 0` | `manageLivestockDepth` (`reserves` branch) | pure `reserveQualityReport` | none (read) | no mutation | feed/water cover days, quality alerts, frozen-water share | none | `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth`; `src/farmbench/engine/livestock-reserves.ts#reserveQualityReport` |
+| Growth curve | `manage_livestock action=growth_curve` | as above | `manageLivestockDepth` (`growth_curve` branch) | pure `speciesStageReport(herd.speciesId, ageDays, avgWeightKg)` using `weightAtAgeKg`/`SPECIES_GROWTH_CURVES` | none (read) | no mutation | `speciesStageReport` fields (stage, feed conversion, gain) | none | `src/farmbench/engine/livestock-growth.ts#SPECIES_GROWTH_CURVES`, `#weightAtAgeKg` |
+| Growth (real) | consequence of feed/water above | same | `feedLivestock` → reserve → Night tick | `advanceHerdForTick` → `finalizeHerdTick`: `feedConversionGainKg(feedConsumedKg / feedHeadCount, ratio)` with `series ratio = calibratedFeedConversionRatio('swine') = 3`; capped by `CALIBRATED_CAP_WEIGHT_KG.swine = 140`; `discipline.gainMultiplier` folds heat, ration completeness, bunk, phase | Night `livestock` system `advanceHerdForTick` | `herd.avgWeightKg` updated (age-curve fallback when unweighed); `advanceHerdDetail` per-head at individual detail | `get_herd_status` `avgWeightKg`, `weightEstimated`; `manage_markets action=weight` | inventory value consumed in ledger at Night; gain is biological (no cash) | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, `#finalizeHerdTick`; `src/farmbench/engine/livestock-breeding.ts#feedConversionGainKg`; `src/farmbench/engine/calibrated-livestock.ts#calibratedFeedConversionRatio`, `#SPECIES_LIFECYCLE_BASELINES` |
+| Heat effect | consequence of tick | same | `heatFactorForHerd` | `heatIntakeFactor(tMaxC)` reduces intake; `thermalHealthPenalty`; `herdDiscipline` notices | Night tick | health/condition updated | notice "heat stress at X C: intake down to Yx" | none | `src/farmbench/engine/livestock-ration.ts#heatIntakeFactor`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` |
+| Bunk space | set by `feed` | as above | `feedLivestock` → `assessBunkSpace` | `assessBunkSpace` requires `BUNK_CM_PER_HEAD[swine]=30`; stored on `feedLot.bunkCmPerHead` | `herdDiscipline` applies a gain factor from the recorded seam | `feedLot.bunkCmPerHead` | `get_herd_status` `bunk` (but readout defaults `0` → false `BUNK_CROWDED`, see F-03) | none | `src/farmbench/engine/livestock-ration.ts#assessBunkSpace`; `src/farmbench/tools/registry/foundation.ts#herdStatus` |
+| Ration switch | set by `feed` | as above | `feedLivestock` (`transitionDays < 7` → `abrupt`) | `assessFeedHazard` and `rationSwitchPenalty` on Night; health penalty and notice | Night `herdDiscipline` | `feedLot.lastRationChangeYearIndex/Day` | notice "abrupt ration switch still settling: acidosis watch" | none | `src/farmbench/engine/livestock-ration.ts#rationSwitchPenalty` |
+| Four-component ration | `SPECIES_RATIONS.swine` | same | `evaluateRation` | required `cattle-grain`, `soy-meal`, `fodder-roots`, `mineral-mix`; substitute `silage`; missing components cut `outputMultiplier` (completeness = present/4) | Night `herdDiscipline` multiplies `gainMultiplier` | `feedLot.components` persisted | `herdRationStatus`; notice "incomplete swine ration" | **no direct cost**; each component lot debited in `feed` | `src/farmbench/engine/livestock-ration.ts#SPECIES_RATIONS`, `#evaluateRation` |
 
-- **Tool / schema:** `manage_livestock` actions `feed`, `water`, `reserves`, `growth_curve`;
-  alias tool `manage_water` rewrites to `action=water`.
-- **Registration / availability:** one `manage_livestock` entry; livestock domain needed;
-  `manage_water` is a second tool name over the same handler.
-- **Handler:** `feedLivestock`, `waterLivestock`, `manageLivestockDepth`.
-- **Engine mutation:** inventory draw and `feedLot`/`feedQuality` writes; reserve writes;
-  `updateLivestock` reserve consumption and `finalizeHerdTick` weight/health; `herdDiscipline`
-  ration multiplier.
-- **Scheduler / Night caller:** the livestock tick runs in every phase and validates fully on
-  Night; no separate feed Work Order exists for livestock.
-- **Persisted state / invariants:** `HerdState.feedReserveKg/feedReserveValueCents`,
-  `feedQuality`, `feedLot`, `waterReserveL`, `waterQuality`, `avgWeightKg`, `healthPct`;
-  invariants require non-negative reserves and a 0..100 health value.
-- **Observation / alert:** `get_herd_status` (feed/water reserve, cover days, bunk space,
-  frozen waterers), `reserves` report, `growth_curve` report.
-- **Ledger / NAV:** feed consumed posts `feed` debit / `inventory` credit in
-  `finalizeHerdTick`; no cash leaves for own-stored feed at consumption (it was paid at purchase).
-- **Source symbols:** `feedLivestock` (`src/farmbench/tools/livestock/registry-livestock.ts:513`),
-  `evaluateRation` (`src/farmbench/engine/livestock-ration.ts:195`),
-  `finalizeHerdTick` (`src/farmbench/engine/livestock-tick.ts:462`).
-- **Evidence class:** source-verified.
+## Trace detail and source-derived arithmetic
 
-## Stage result
+- **Ration is enforced, not optional-by-default.** `feedLivestock` calls
+  `evaluateRation('swine', components, ...)`; `SPECIES_RATIONS.swine.required` is the four-part mix
+  `['cattle-grain','soy-meal','fodder-roots','mineral-mix']` (`substitutes: ['silage']`). If a
+  persisted wagon mix (`persistedMix`) exists or `rationPolicy` is `strict`, an incomplete ration is
+  refused with `PRECONDITION_FAILED` / `RATION_INCOMPLETE`. Otherwise the missing share is applied
+  as a Night growth multiplier and an `incomplete swine ration` notice.
+- **Inventory draw.** A declared multi-component feed debits every named component lot an equal
+  share (`share = floor(quantityKg / components.length)`); each component must have a backed kg lot.
+  `mix_tmr` is **not** a swine requirement (it is a dairy/TMR path and `TMR_COMPONENTS` is
+  `hay/silage/cattle-grain/mineral-mix`, not the swine four-part card).
+- **Season reachability (source-derived arithmetic).** From weaning (7 kg) to the 140 kg cap at the
+  calibrated swine FCR 3 is `(140-7) × 3 = 399 kg` feed per head; at the catalog
+  `daily_feed_kg_per_head = 2.5` that is ~160 days, so one 365-day season is enough to reach
+  processor weight. A purchased swine herd has `purchase_age_days = 180`, so the age curve
+  (`weightAtAgeKg('swine', 180) ≈ 146 kg`) and the 140 kg tick cap put it at processor weight
+  immediately after the 6-day arrival standstill.
+- **`feedForGainKg` has no live caller.** `calibrated-livestock.ts#feedForGainKg` (re-exported from
+  `livestock.ts`) is called only by unit tests; the live growth path uses
+  `feedConversionGainKg` and `calibratedFeedConversionRatio`. This is the still-open F13-01 (Low).
+- **Unweighed weight fallback.** `get_herd_status` reports `avgWeightKg` from
+  `DEFAULT_CULL_WEIGHT_KG['swine'] = 100` with `weightEstimated: true`, while the Night tick will
+  use the age-curve weight (~146 kg). This is the F-04 weight-authority split and also means the
+  `manage_markets action=weight` advice (`weightKg` unavailable) disagrees with the status read.
 
-Feeding, watering, reserve reads and growth reads are exposed and reach real engine state, and
-ration completeness feeds the Night gain multiplier. The stage is **partially functional**
-economically:
+## Not verified
 
-- The four-component card is physically debited as 25% of kilograms per component, so a 250
-  kg/day ration for 100 head consumes 62.5 kg of `mineral-mix` ($125/day at 200 c/kg) - the
-  most expensive component dominates the bill with no published biological basis (SW-08).
-- A purchased herd is already at the 140 kg cap, so the feed-conversion curve has no headroom
-  to demonstrate (SW-12). Growth only matters for animals born on the farm, whose weight basis
-  is the Stage 4 defect (SW-02).
-- The stage-scoped FCR tables (nursery 1.8, sow 6) cannot be reached because no herd ever
-  carries those role ids (SW-04).
-- `feedForGainKg` remains a published helper with no live caller (F13-01).
+No fixed-seed dispatcher run was executed. The 160-day/365-day reachability is source-derived
+arithmetic, not a probed run.
+

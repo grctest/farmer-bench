@@ -8,6 +8,7 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
+- `lat.md/flowers.md` — ornamental flower enterprise: catalog identity and bunch units, repeat-cut lifecycle, quality/storage/postharvest, cooler capacity and enterprise budget, markets and settlement.
 - `lat.md/enterprise-economics.md`, `lat.md/finance.md`, `lat.md/scoring.md`, `lat.md/invariants.md` — enterprise gross/net margin, ledger posting, NAV, scoring and invariants.
 - `lat.md/marketing-channels.md`, `lat.md/events-markets.md` — bunch demand, buyer channels, caller-proof prices and settlement.
 - `lat.md/crop-operations.md`, `lat.md/crops.md` — cut yields, grades, cull rates and the cost stack by cut.

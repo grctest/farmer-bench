@@ -1,41 +1,86 @@
 # Stage 8 — Sale and outlet gates
 
-**Result: fully implemented and caller-proof; not reachable for `apple` inside a 365-day run (PA-01).** Evidence class: **source-verified** for implementation; no runtime probe.
+## Scope
 
-Gate summary: Exposed pass · Reachable pass for rejection paths · Executed pass · Effective pass · Observable pass · Settled pass (single posting) · Repeatable pass (lot consumed once).
+Verify `sellPerennialFruitLot` prices from
+`round(lot.valueCents / lot.quantity)` with no external quote, honours
+`lienSaleGuard` / `SALE_REQUIRES_LIEN_RELEASE`, and that any other outlet that
+accepts a fruit lot applies the same grade and lien gates. A caller-supplied
+price or bypass sale is a money-mint finding.
+
+## Design intent (docs)
+
+`lat.md/crops.md` L152: fruit lots are instant-sale; `sellPerennialFruitLot`
+settles at book value. `lat.md/marketing-channels.md`: escrow/lien and lot
+settlement gates apply at every outlet.
+
+## Trace
+
+- **Tool:** `sell_perennial_fruit`
+  (`registry/perennial-blocks.ts` L452–468), domain `field_work`, phase
+  `M/A/E`. It reads only `lotId|lot_id`; no price/grade args are read or
+  forwarded. (Schema parity note FY-APP-03.)
+- **Engine:** `sellPerennialFruitLot`
+  (`src/farmbench/engine/perennial-blocks.ts` L1124–1254):
+  - Flower-bunch block → `FRUIT_FLOWER_LOT_CODE` (L1146–1148).
+  - Unknown lot / non-perennial product / non-positive qty → `NO_SUCH_LOT`
+    (L1149–1156).
+  - Named lot whose `fruitSaleBasis` was relabelled → `INSTANT_SALE_ONLY`
+    (L1157–1160, `isFruitInstantSaleBasis` L316–326).
+  - Refused grade (`sample`) → `QUALITY_REFUSED` (L1161–1166).
+  - `lienSaleGuard(applications, lot.id)` not allowed →
+    `SALE_REQUIRES_LIEN_RELEASE` (L1167–1171).
+  - Price = `Math.round(lot.valueCents / lot.quantity)`; non-safe/≤0 →
+    `INVALID_SALE` (L1172–1175).
+  - Revenue = `lot.valueCents`; one ledger post `cash` debit / `crop_sales`
+    credit (L1178–1205); inventory consumed via
+    `consumeInventoryQuantity` (L1207–1214); cash recomputed (L1215–1219).
+- **Lien gate:** `lienSaleGuard` (`src/farmbench/engine/lender.ts` L912–917) →
+  `lienSaleDecision` (L924–939) → `pledgedSaleAllowed`; unpledged lots pass.
+- **Other outlets:**
+  - `sell_direct` / `sell_spot` need a catalog/market quote; `apple` has none
+    (`CROP_IDS` L44–62), so both return `INVALID_SALE` — e.g.
+    `markets-tool-sell-spot.ts` L266–281 and `market-channels.ts` L1249–1262.
+    An outlet cannot price a fruit lot from a caller label.
+  - Refused fruit lots reaching forced sale, donation or processing are routed
+    to the single paid disposal `disposePerennialFruitLot`
+    (`market-channels.ts` L244–252, `community.ts` L244–252,
+    `value-added-processing.ts` L55–64; engine L1256–1322) — a 2,500¢
+    `losses`/`cash` posting, not revenue. A pledged refused lot is refused
+    before disposal (`market-channels.ts` L730–760).
+  - Lien checks remain on the generic outlets through
+    `lienSaleStatusForLot`/shared lot settlement guards.
+- **Caller pricing:** no sale tool accepts a price arg for a fruit lot;
+  `sell_perennial_fruit` has no price/grade property in its handler surface.
+  Therefore a caller-supplied price is not reachable. No mint path found.
 
 ## Evidence matrix
 
-| Dimension | Current source / exact symbol | Evidence class | Notes |
-|---|---|---|---|
-| Public tool / action + schema | `sell_perennial_fruit` (`tools/registry/perennial-blocks.ts:422-440`), order 150.55, `field_work`, `M/A/E`; no declared schema — provider schema generated from `COMMON_TOOL_ARG_KEYS` (includes `lotId`/`lot_id`), aliases `lot_id→lotId` | source-verified | No `priceCents` argument exists |
-| Registration / availability | Single entry; phase `M/A/E` | source-verified | — |
-| Handler | `stringArgAny(input,'lotId','lot_id')` → `sellPerennialFruitLot(state, lotId, state.clock)` | source-verified | No caller economics reach the engine |
-| Engine mutation | `engine/perennial-blocks.ts#sellPerennialFruitLot` (`:1125-1248`) | source-verified | Validates before any ledger/inventory write |
-| Scheduler / Night caller | Synchronous; no owner-hour charge for sale | source-verified | — |
-| Persisted state / invariants | Inventory lot consumed via `consumeInventoryQuantity`; ledger cash/`crop_sales`; `finance.cashCents` recomputed from ledger | source-verified | — |
-| Observation / alert | Return data publishes `priceCentsPerUnit`, `revenueCents`, `grade`, `saleBasis`, `holdingWindow`, `holdingTimeDiscountCents` | source-verified | Book-value basis disclosed |
-| Ledger / NAV settlement | One `postLedgerEntry`: debit `cash`, credit `crop_sales`, `revenueCents = lot.valueCents` | source-verified | Single posting; no external quote |
-| Exact source symbols | `engine/perennial-blocks.ts#sellPerennialFruitLot`, `#isFruitInstantSaleBasis`, `#FRUIT_REFUSED_GRADES`, `#FRUIT_FLOWER_LOT_CODE`, `#disposePerennialFruitLot`; `engine/lender.ts#lienSaleGuard`, `#lienSaleDecision`; `engine/market-sale-paths.ts#bushelOnlyLotBlock` | source-verified | — |
+| Claim | Source | Evidence |
+|---|---|---|
+| Book-value pricing only | `perennial-blocks.ts` L1172–1175 | source-verified |
+| One cash/crop_sales posting + inventory consume | L1178–1219 | source-verified |
+| Lien gate + correct code | L1167–1171; `lender.ts` L912–939 | source-verified |
+| Refused grade blocked | L1161–1166 | source-verified |
+| Instant-sale relabel blocked | L307–326, L1157–1160 | source-verified |
+| No alternate spot/direct quote for `apple` | `CROP_IDS`; spot L266–281; channels L1249–1262 | source-verified |
+| Refused lot disposal is paid, no revenue | `disposePerennialFruitLot` L1256–1322; outlet callers | source-verified |
+| Refused lot pledged check before disposal | `market-channels.ts` L730–760 | source-verified |
 
-## Complete trace and all gates
+## Gate checklist
 
-`sellPerennialFruitLot` checks, before mutating anything:
+- Exposed: PASS (single entry, M/A/E).
+- Reachable: PASS (lot must exist in inventory).
+- Executed: PASS.
+- Effective: PASS — grade and lien gates same across outlets; no caller price.
+- Settled: PASS — single posting, lot consumed.
+- Recoverable: PASS — refusal codes specific; refused lot can be disposed at a
+  known flat cost.
 
-1. `bushelOnlyLotBlock(lot) !== null` → `FRUIT_FLOWER_LOT_CODE` (a flower/ornamental bunch lot cannot settle as orchard fruit; shared canonical gate with grain paths).
-2. Lot missing, `!isPerennialCropId(productId)`, or `quantity <= 0` → `NO_SUCH_LOT`.
-3. `!isFruitInstantSaleBasis(lot)` → `INSTANT_SALE_ONLY`: the harvest-stamped `saleBasis: 'instant-sale'` cannot be relabelled as a cooled lot to reach book-value settlement. Unstamped legacy lots stay on the documented basis.
-4. `FRUIT_REFUSED_GRADES.includes(lot.grade)` (i.e. `sample`) → `QUALITY_REFUSED`: no cash at this or any other outlet; only paid disposal clears it.
-5. `lienSaleGuard(state.programsState?.applications ?? [], lot.id).allowed === false` → `SALE_REQUIRES_LIEN_RELEASE` (enabling tool `pay_off_lien`/`release_lien` comes from `lender.ts#lienSaleDecision`).
-6. `priceCentsPerUnit = round(lot.valueCents / lot.quantity)` must be a positive safe integer, and `revenueCents = lot.valueCents` a positive safe integer → `INVALID_SALE` otherwise. **There is no external quote and no caller price argument**; fruit ids are deliberately outside the spot catalog (apple is absent from `CROP_IDS`).
-7. Posts one `cash` debit / `crop_sales` credit and consumes the full lot quantity. A repeat call sees quantity 0 → `NO_SUCH_LOT`, so cash cannot be posted twice.
+## Outcome
 
-Other outlets: the refusal/disposal helpers in `tools/registry/community.ts#disposeRefusedLotForDonation`, `tools/registry/value-added-processing.ts` and `tools/registry/market-channels.ts#disposeRefusedLotForForcedSale` route refused perennial lots through `disposePerennialFruitLot` (flat 2,500¢ cost, no revenue), and the forced-sale path applies `lienSaleStatusForLot` before disposal (`market-channels.ts:715`). Sound fruit lots have no catalog price, so no spot/direct/elevator path can mint cash from them. No bypass sale exists in source.
+**Functional**. No money-mint or bypass path found. Low schema parity issue
+recorded in FY-APP-03.
 
-## Apple reachability
+Evidence class: `source-verified`. Runtime: not re-probed.
 
-`harvestBlock` cannot mint an apple lot before year index 3 (PA-01), so every apple sale path in this stage is unreachable in a scored run. When reached (e.g. strawberry in-horizon, or a hypothetical multi-year attempt), all gates above apply.
-
-## Failure / recovery
-
-`QUALITY_REFUSED`, `SALE_REQUIRES_LIEN_RELEASE`, `INSTANT_SALE_ONLY`, `FRUIT_FLOWER_LOT_CODE`, `NO_SUCH_LOT`, `INVALID_SALE` are specific codes with no state mutation; recovery is disposal, lien release, or correcting the lot reference.

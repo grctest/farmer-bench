@@ -1,38 +1,108 @@
-# Verification — deer
+# Verification — deer pressure audit
 
-## Persona / conditions for any evidence used
+Re-verified against the current source and documentation tree on 2026-12-29.
 
-Fixed seed `wildlife-deer-audit-2026` (chosen, not executed); ruleset `realism_v1` (default difficulty/observability, non-strict `StrictPolicy`, live hazard triggers off); opening = default `createRun` farm with no `field.wildlife` seam, host crop (corn) planted in spring M/A/E; horizon = days 1–365, 4 phases/day, with a second season considered only for static persistence reasoning. **No seed was actually dispatched.**
+## Scope and method
 
-## Checked (source-verified)
+- Read the non-test Markdown under `lat.md/` (including `precision-agronomy.md`, `crops.md`, `weather.md`, `enterprise-economics.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `state-model.md`, `invariants.md`), plus root `README.md` and `CHANGELOG.md`.
+- Re-derived current behavior from `src/` using direct file reads and `rg` searches.
+- Traced the full flow for `deer`: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `normalizeToolArgKeys`/`validateToolArgs` → `invokeTool`/`invokeToolCore` → `wildlifeToolEntries` → `wildlife.ts` handlers → ledger → tick agronomy/quality → harvest → observation → invariants.
+- Did **not** run `bun test`, the full check chain, a live model provider, or a fixed-seed dispatcher probe. Runtime behavior is marked not re-probed.
+- Did **not** modify `src/`, tests, catalogs, configuration or `lat.md/`.
 
-- Design docs: all non-test Markdown directly under `lat.md/` plus root `README.md` and `CHANGELOG.md`; focus on `precision-agronomy.md` (Vertebrate pests / Seeded pressure), `crops.md`, `weather.md`, `enterprise-economics.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`.
-- `src/farmbench/engine/wildlife.ts` in full: `WILDLIFE_PROFILES`, `WILDLIFE_IDS`, `WILDLIFE_CONTROLS`, all four caps/constants, `wildlifeControlCatalogue`, `daysPlantedFor`, `wildlifePressure`, `wildlifeObservation`, `controlEfficacy`, `targetObservedPressure`, `wildlifeExposureDaysForSpecies`, `economicThresholdForSpecies`, `wildlifeTreatmentDecision`, `wildlifeDamageRemainingForSpecies`, `wildlifeVulnerableOnDay`, `wildlifeFieldFactor`, `freshWildlifeObservation`, `observedWildlifePressure`, `wildlifeObservationConfidencePct`, `observedWildlifePressureStatus`, `wildlifeCropDamageComplaint`, `installWildlifeControl`, `recordWildlifeObservation`, `wildlifeAlerts`.
-- Callers: `src/farmbench/engine/agronomy.ts#fieldPestQuality` (trailing `wildlifeFactor` with finite/0..1 validation) and its settlement call at `agronomy.ts:1742`; `src/farmbench/engine/phenology.ts#advanceFieldCrop`, `#dailyQualityProduct`, `#seasonQualityIndex` (pest quality → daily quality → `cumulativeQuality` → `biologicalYieldPerAcre`); `src/farmbench/engine/crop-completion-harvest.ts` and `harvest.ts#harvestToInventory` (lot mint); `src/farmbench/engine/observe-alerts.ts:3931-3970` (advisory wildlife observation projection) and `observe-views.ts:5041` (`wildlifeAlerts` fan-in); `observe.ts#v6ObservationViews` and `Observation.wildlife` catalogue; `community.ts` crop-damage complaint generation.
-- Registry surface: `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#TOOL_BY_NAME` (duplicate throw), `#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`, `#toolsForPhase`; `registry/wildlife.ts#wildlifeToolEntries` (three tools, orders 91.1/91.2/91.3); `input-schema-fallbacks.ts` wildlife argument keys; `registry-types.ts#normalizeToolArgKeys`/`TOOL_ARG_ALIASES`; `runner/tool-validation.ts#unsupportedToolArgs`.
-- RNG determinism: `src/farmbench/core/rng.ts#RNG_STREAMS` (dedicated `'wildlife'`), `#uniform`, `#rngPhaseCoordinate`.
-- Settlement/durability: `src/farmbench/engine/ledger.ts#postLedgerEntry`/`#accountBalanceCents`; `src/farmbench/engine/state/invariants-extra.ts:566-595` (control/observation caps and value bounds); `src/farmbench/engine/tick.ts#runTick` (canonical order, summary + full invariant cadence).
-- Prior report in this folder read as **historical** lead only; its finding IDs do not establish current status.
+## Anchors verified in current source
 
-## Source-derived arithmetic (not a runtime probe)
+| Anchor | Present | Exported | Notes / evidence class |
+|---|---|---|---|
+| `src/farmbench/engine/wildlife.ts#WILDLIFE_PROFILES` | yes | yes | deer peak 210, spread 150, window 0–365, 0.045/animal-day; `source-verified` |
+| `src/farmbench/engine/wildlife.ts#wildlifePressure` | yes | yes | `wildlife` stream, seasonal triangular band, 2 dp; `source-verified` |
+| `src/farmbench/engine/wildlife.ts#WILDLIFE_CONTROLS` | yes | yes | deer_fence/repellent values; `source-verified` |
+| `src/farmbench/engine/wildlife.ts#MAX_WILDLIFE_DAMAGE_SHARE` | yes | yes | 0.18; `source-verified` |
+| `src/farmbench/engine/wildlife.ts#WILDLIFE_CROP_VALUE_CENTS_PER_ACRE` | yes | yes | 100,000; `source-verified` |
+| `src/farmbench/engine/wildlife.ts#MAX_WILDLIFE_CONTROLS_PER_FIELD` | yes | yes | 4; `source-verified` |
+| `src/farmbench/engine/wildlife.ts#MAX_WILDLIFE_OBSERVATIONS_PER_FIELD` | yes | yes | 12; `source-verified` |
+| `src/farmbench/engine/wildlife.ts#WILDLIFE_OBSERVATION_MAX_AGE_DAYS` | yes | yes | 30; `source-verified` |
+| `src/farmbench/engine/wildlife.ts#wildlifeFieldFactor` | yes | yes | returns 1 on absent seam or unplanted stand; called from agronomy; `source-verified` |
+| `src/farmbench/engine/wildlife.ts#economicThresholdForSpecies` | yes | yes | single per-species threshold authority; `source-verified` |
+| `src/farmbench/engine/wildlife.ts#wildlifeTreatmentDecision` | yes | yes | payback decision; `source-verified` |
+| `src/farmbench/engine/wildlife.ts#installWildlifeControl` | yes | yes | cap/duplicate/cash/payback/ledger; `source-verified` |
+| `src/farmbench/engine/wildlife.ts#recordWildlifeObservation` | yes | yes | bounded observation; `source-verified` |
+| `src/farmbench/engine/wildlife.ts#wildlifeObservation` | yes | yes | noisy bounded observation; `source-verified` |
+| `src/farmbench/engine/wildlife.ts#wildlifeAlerts` | yes | yes | fresh-only alerts; `source-verified` |
+| `src/farmbench/engine/pests.ts#economicThresholdPressure` | yes | yes | threshold formula; `source-verified` |
+| `src/farmbench/engine/agronomy.ts#fieldPestQuality` | yes | yes | trailing wildlife factor; `source-verified` |
+| `src/farmbench/engine/agronomy.ts#createAgronomySystem` | yes | yes | calls `wildlifeFieldFactor` at field/zone; `source-verified` |
+| `src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries` | yes | yes | three tools; `source-verified` |
+| `src/farmbench/engine/state/invariants-extra.ts#assertCropAnimalCareState` | yes | yes | wildlife record bounds; `source-verified` |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | invariant hub; `source-verified` |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | top-level wildlife catalogue; `source-verified` |
+| `src/farmbench/engine/observe-alerts.ts` per-field wildlife block | yes | n/a | noisy pressure, thresholds, controls, exact factor leak; `source-verified` |
+| `src/farmbench/engine/spatial/grid-tick.ts` grid pest quality | yes | yes | omits wildlife (DEER-03); `source-verified` |
 
-- `economicThresholdPressure = clamp(cost / (cropValue × maxLossPct × efficacy), 0, 1)` (`pests.ts#economicThresholdPressure`). For deer, `wildlifeExposureDaysForSpecies('deer') = min(120, 365) = 120`; `0.045 × 120 = 5.4`, capped to `MAX_WILDLIFE_DAMAGE_SHARE = 0.18` in `economicThresholdForSpecies`.
-  - deer with cheapest targeting control (repellent: 900¢, 0.38): threshold `900 / (100000 × 0.18 × 0.38) = 0.132` (3 dp).
-  - deer with `deer_fence` (5,200¢, 0.78): threshold `5,200 / (100000 × 0.18 × 0.78) = 0.370` (3 dp).
-- Realized per-day damage in `wildlifeFieldFactor` is `Σ pressure × 0.045 × remaining`, capped at `0.18`. A single deer species at full pressure with no control yields at most `0.045` (4.5%) for that day; with a fresh `deer_fence`, `remaining = 0.22`, so at most `0.0099` (0.99%) that day. The payback guard instead prices `100000 × 0.18 × 0.78 = 14,040¢/ac` preventable loss — roughly 4× the single best-day avoided damage and ~30× the avoided damage at the `0.132` threshold. This proves the payback **estimate is structurally inflated**; it does not prove what any seeded run pays or earns.
-- `seasonQualityIndex` averages daily pest quality across the season before the sensitivity-weighted product, so wildlife damage reaches the lot through a bounded average, not an unbounded daily compound. The exact realized magnitude remains unproven without a run.
+## Source files inspected
 
-## Not checked / not re-probed
+- `src/farmbench/engine/wildlife.ts`
+- `src/farmbench/tools/registry/wildlife.ts`
+- `src/farmbench/engine/pests.ts`
+- `src/farmbench/engine/agronomy.ts`
+- `src/farmbench/engine/phenology.ts`
+- `src/farmbench/engine/yield.ts`
+- `src/farmbench/engine/crop-completion.ts`
+- `src/farmbench/engine/crop-completion-harvest.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/systems.ts`
+- `src/farmbench/engine/spatial/grid-tick.ts`
+- `src/farmbench/engine/state/field-state.ts`
+- `src/farmbench/engine/state/invariants-extra.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/registry-types.ts`
+- `src/farmbench/tools/input-schema-fallbacks.ts`
+- `src/farmbench/tools/tool-codes.ts`
+- `src/farmbench/runner/dispatcher.ts`
+- `src/farmbench/runner/tool-validation.ts`
+- `src/farmbench/core/rng.ts`
+- `src/farmbench/engine/scenario.ts`
+- `src/farmbench/engine/run-config.ts`
 
-- Per the operator constraint, **no tests were run** (`bun test`, harnesses, CI, check chain all skipped).
-- **No fixed-seed dispatcher probe** was authorized or run. `invokeTool → handler → state commit` success paths are inferred from static code and call graphs; they are **not** `runtime-probed`.
-- No live model/provider call, no golden/API regeneration, no game/dashboard interaction.
-- Damage-to-lot magnitude for a real seeded corn/soybean/alfalfa/wheat stand, the payback decision on a given seed, and second-season persistence of pressure/controls are not demonstrated by execution.
-- Committed tests (`tests/unit/engine/wildlife.test.ts`, `tests/unit/biofixes-wildlife.test.ts`, `tests/unit/engine/enh-wildlife-lot-damage.test.ts`, `tests/unit/engine/p1-wildlife-pressure.test.ts`, `tests/unit/engine/wildlife-scout-noop.test.ts`) were inspected only as **committed-artifact** historical leads; they are dated evidence and do not prove current runtime behavior.
+## Documentation references resolved
 
-## Evidence classes
+- `lat.md/precision-agronomy.md` — vertebrate pests, seeded pressure, economic threshold, wildlife catalogue, observation.
+- `lat.md/crops.md` — yield/harvest quality and settlement.
+- `lat.md/weather.md` — seeded weather/pest interaction context.
+- `lat.md/enterprise-economics.md` — enterprise economics and soil grading context.
+- `lat.md/finance-night.md` — Night ledger/settlement context.
+- `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — tool registration, schemas, availability, ignored-argument policy.
+- `lat.md/state-model.md`, `lat.md/invariants.md` — state seams and invariant hub.
+- `lat.md/environmental-systems.md` — wildlife environment read.
+- Root `README.md` and `CHANGELOG.md`.
 
-- **source-verified** — the bulk of this audit (current source and current docs).
-- **committed-artifact** — prior report and test files, used only as leads/resolution context.
-- **runtime-probed** — none.
-- **historical** — prior findings WLD-D1/D2/D3 as recorded in the replaced report.
+## What was verified vs. not verified
+
+| Claim | Evidence class | Verified? |
+|---|---|---|
+| Deer profile values, caps, stream, seasonal formula | source-verified | yes |
+| Threshold formula and public default enforcement | source-verified | yes |
+| Damage factor opt-in and agronomy wiring | source-verified | yes |
+| Damage reaches `cumulativeQuality` and harvest yield/test weight | source-verified | yes |
+| Control cost, cap, duplicate, habituation, expiry, suppression | source-verified | yes |
+| Observation freshness, cap, alerts, enabling tools | source-verified | yes |
+| Hidden truth / exact factor leak | source-verified | yes (defect) |
+| Grid pest-quality omission | source-verified | yes (defect) |
+| Schema `enforcePayback` ignore and result `controlId` mismatch | source-verified | yes (defects) |
+| Payback magnitude mismatch with live yield loss | source-derived arithmetic | yes (defect; pressure illustrative) |
+| Fixed-seed dispatcher success / 365-day terminal run / second year | runtime-probed | **no** — not authorized |
+| No source/test/catalog/lat changes | verified by not editing those trees | yes |
+
+## Unverified runtime items
+
+The following remain open for a future authorized runtime probe:
+1. A fixed-seed `scout_wildlife` → `get_wildlife_status` → `install_wildlife_control` → harvest sequence through `invokeTool`.
+2. A clean 365-day run terminal state with a deer host crop.
+3. A second-season replay proving seeded pressure changes by year and controls persist past the year boundary.
+4. Actual dispatcher idempotency/retry behavior for repeated install calls.
+
+No runtime success is claimed for any of these.

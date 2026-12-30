@@ -1,40 +1,53 @@
-# Stage 1 - Orientation
+# 01 — Orientation
 
-Re-audit, source-verified; no runtime probe was run.
+Stage goal: the agent can discover pollination-contract offers, inspect existing contracts, and
+read the crop bloom stage of a field so a rental can be timed to flowering.
+
+## Tool surface
+
+- `manage_bees` (domain `apiary`, `src/farmbench/tools/livestock/apiary.ts`) routes the actions
+  `offers`, `accept_contract`, `cancel_contract`, and `inspect_contracts` to
+  `manageApiaryContracts` (`src/farmbench/tools/livestock/registry-apiary-contracts.ts:233`).
+  The tool description lists all four actions.
+- `get_field_status` (`src/farmbench/tools/registry/observability.ts:504`) publishes the crop
+  stand `stage`, and while the stand is flowering also publishes a `pollination` block:
+  realized `pollinationFactor`, `hivesRequired`, `requiredHivesPerAcre`, `hivesEffective`,
+  `bloomSprayHiveRisk`, and a `pollinationDeficit` entry (`code: 'pollination_deficit'`) with
+  `enablingTool: 'manage_bees'` (lines ~800–875).
+- `get_fields` and `get_observation` surface the stand stage through `FieldObservation`.
+- `get_apiary_quality` exposes the per-colony `ApiaryObservation` contract fields
+  (`src/farmbench/engine/observe.ts:2445+`): `contractId`, `contractStatus`, `contractDirection`,
+  `contractFieldId`, `contractCropId`, `contractedAcres`, `requiredHives`, `coverageShortfall`,
+  `settlementCents`, `feeFactor`, `pollinationDelivered`, `settlementRisk`,
+  `contractDaysRemaining`, `contractSettlementDue`, and `bloomOverlapDays`.
+- `get_field_status` / `get_observation` include the crop `stage` and the `predictedFloweringDay`
+  (`field.cropStand`).
 
 ## What works
 
-- `manage_bees action=offers` returns generated pollination offers with field,
-  crop, window (`startDay`/`endDay`), fee per hive, `maxHives`, `requiredHives`
-  and a `settlementRisk` label; `action=inspect_contracts` returns the persisted
-  contracts and `action=accept_contract` / `cancel_contract` are routed through
-  `registry-apiary-contracts.ts#manageApiaryContracts`.
-- `get_field_status` publishes the stand's stage, `gddAccrued`, `gddTarget`,
-  `predictedFloweringDay` and an explicit advisory `floweringProjection`
-  (`observability.ts` lines 713-722).
-- Apiary observation exposes colony condition, bloom calendar, split blockers,
-  winter risk and, for colonies already in a contract, `bloomOverlapDays`,
-  `deliveryBasis` and `settlementRisk` (`observe-views.ts` lines 4420-4489).
+- Offer windows are visible through `manage_bees action=offers`; each offer returns
+  `offerId`, `startDay`, `endDay`, `feeCentsPerHive`, `maxHives`, `fieldId`, `cropId`,
+  `acres`, `requiredHives`, and `settlementRisk`.
+- `inspect_contracts` returns the persisted `state.apiaryContracts` array.
+- Bloom stage is reachable both as the field's current `stage` and as the GDD-derived
+  flowering window in each offer's `startDay`/`endDay` and `settlementRisk`.
+- The observation layer publishes `ApiaryObservation` contract terms, so an agent is not
+  forced to remember the accepted offer.
 
-## Gaps for an agent
+## What is broken or missing
 
-- There is no alert or notice for an upcoming offer window or a contract end
-  day; offers disappear from the list once the window starts (acceptance gate
-  `registry-apiary-contracts.ts` lines 399-413), so the agent must poll daily
-  (M7).
-- The offer window and the field's `predictedFloweringDay` are different
-  projections (one day's GDD vs a fixed 12 GDD/day) with no reconciliation
-  (M2).
-- `pollination` detail in field status only appears while the stand is already
-  `flowering`, and its hive need compares hives/acre to an absolute hive count
-  (M4).
-- Settlement risk is a text label; the numeric multiplier that settlement will
-  apply is not shown (M3).
-- `inspect_contracts` is not named in the `manage_bees` tool description
-  (`tools/livestock/apiary.ts` line 51), so discovery depends on error hints or
-  docs.
+- No single "next action" pointer tells the agent that a newly-planted pollination crop now
+  generates fields-bound offers; the seller must call `manage_bees action=offers` and look.
+  `get_field_status` surfaces `pollinationDeficit` only *while* the stand is flowering.
+- `pollination` in `get_field_status` is omitted until `stand.stage === 'flowering'`, so the
+  agent cannot see the bloom expectation while in vegetative stage from `get_field_status` alone.
+  It can rely on `manage_bees offers` (which projects the window), but the two readouts are not
+  presented together.
 
-## Verdict
+## Verification
 
-**Exposed and functional**, but the timing decision is under-informed: windows
-and bloom state are readable, the overlap and the settlement price are not.
+- Evidence class: `source-verified` for the tool routing and observation fields; `runtime-probed`
+  for `manage_bees offers` returning field offers and `get_field_status` compiling against the
+  current observability code.
+- Anchors: `apiary.ts`, `registry-apiary-contracts.ts#manageApiaryContracts`,
+  `observability.ts` pollination block, `observe.ts#ApiaryObservation`.

@@ -1,37 +1,38 @@
-# Stage 6 — Ticket reconciliation
+# Stage 6: Ticket reconciliation
 
-**Question:** does `buildSettlementTicket` deduct shrink weight and drying cents from the amount actually paid?
+## Scope
 
-## What the source shows
+Does `buildSettlementTicket` deduct shrink weight and drying cents from the amount actually paid?
 
-- `src/farmbench/engine/elevator.ts#buildSettlementTicket` (L922–1036) emits named lines: `gross`, optional `certification_premium`, optional `reputation_adjustment`, then deductions `moisture_shrink = −round(shrinkBu × price)`, `drying_charge`, `grade_discount`, `cracked_grain_dockage`, `bin_mixing_dockage`, `mycotoxin_dockage`, `inspection_defect`, `queue_idle`, `handling_fee`, `freight`. `netCents = max(0, gross + deductions)`.
-- `settle_elevator` builds the ticket from the raw quote (`ticketPriceCentsPerBu = max(marketPrice, priceBeforeCertification)`) with real `shrinkQuantityBu`, `dryingFeeCents`, `gradeDiscountCents`, dockages and queue cost (`logistics.ts` L1900–2001).
-- It then reconciles the ticket net against the **cash actually posted** via `elevator.ts#settlementCashReconciliation` and returns `SETTLEMENT_RECONCILIATION_FAILED` with the unchanged state if they disagree (`logistics.ts` L2007–2026). This is a genuine fail-closed guard.
-- The settlement record is persisted by `elevator.ts#persistElevatorSettlement` under the state-derived `elevatorSettlementTicketId`, and a retry returns `ALREADY_SETTLED` before any second ledger write (`logistics.ts` L1433–1465).
+## Docs consulted
 
-## Fixed-seed probes
+- `lat.md/crop-operations.md#Hauling and storage` — the settlement ticket and credit rules.
+- `lat.md/marketing-channels.md#Elevator and freight` — `buildSettlementTicket` as the live ticket builder.
+- `lat.md/enterprise-economics.md#Chains and sale paths` — net proceeds and payable price.
 
-**A. Real ticket reconciles.** Seed `1`, 1,000 bu corn at 20%: `settle_elevator` returned `OK` with `settlementCents: 337,663`, and cash moved exactly `+337,663` (10,000,000 → 10,337,663). Ticket lines: gross 460,000, moisture shrink −31,050, grade discount −51,288, drying −40,000 (sum with rounding = the posted net). The committed `grade_moisture_settlement` scenario reconciles independently: 100 bu corn at 16%, US No. 2, elevator → committed cash flow `43,691 c`, which is exactly `round(98.65 × 451) − 800`.
+## What works (`source-verified` + `runtime-probed`)
 
-**B. The pre-sale matrix does not.** Seed `1`, same 1,000 bu / 20% lot: `get_elevator_matrix` returned `OK` with `settlementCents: 439,000` and lines `gross 469,000`, `drying_charge −30,000` for the top-ranked `coop_contract`. That is **101,337 c (23%) above** the actual elevator settlement. Three causes at `logistics.ts` L873–881:
-1. no `shrinkQuantityBu` is passed, although settlement charges 67.5 bu;
-2. `gradeDiscountCents` is set to `chosen.discountCents` — the *moisture* discount, not a grade haircut (and it is zero in practice because its seam has no writer), so the 12% high-moisture grade haircut is absent;
-3. drying is priced at the catalog midpoint (6 c/bu/point) rather than the 8 charged by `settle_elevator`.
+- `buildSettlementTicket` prints a line-by-line ticket and sums the lines to `netCents` ([elevator.ts:884-1005](/workspace/farmer-bench/src/farmbench/engine/elevator.ts:884)). It supports `shrinkQuantityBu`, `dryingFeeCents`, grade discount, dockage, handling, freight and queue idle.
+- `settle_elevator` builds the ticket, then calls `settlementCashReconciliation` and fails closed with `SETTLEMENT_RECONCILIATION_FAILED` if cash posted differs from the ticket net ([logistics.ts:2128-2166](/workspace/farmer-bench/src/farmbench/tools/registry/logistics.ts:2128), [elevator.ts:1159](/workspace/farmer-bench/src/farmbench/engine/elevator.ts:1159)).
+- Seed-1 probe on the 20% corn lot:
+  - `settle_elevator` ticket lines: `gross 429,137`, `drying_charge -30,000`, `grade_discount -51,474`; `netCents = 347,663`; actual cash delta = **347,663c**. It reconciles exactly.
+  - The settlement also reported `shrinkQuantityBu: 67.5` and `paidQuantity: 932.5` in `data`.
+- A dry (13%, US No. 2) lot: ticket `gross 460,200`, `grade_discount -9,200`, net/cash **451,000c**; no drying or shrink lines because none applied.
 
-**C. Caller marks cannot move the ticket.** Seed `1`, `settle_elevator` with `priceCentsPerBu: 999,999`, `basisCentsPerBu: 12,345`, `premiumCentsPerBu: 7,777`, `discountCents: 5,555`, `dryingCents: 6,666`: the settlement was byte-identical (`337,663`, `priceCentsPerUnit: 405`) and `ignoredArgs` listed the first three. `discountCents` and `dryingCents` were neither honoured nor echoed on the lot path.
+## What is broken or missing
 
-## Verdict
+1. **The live `settle_elevator` ticket has no moisture-shrink line.** It passes `quantityBu: settlement.paidQuantityBu` (932.5) and never passes `shrinkQuantityBu` ([logistics.ts:2118-2127](/workspace/farmer-bench/src/farmbench/tools/registry/logistics.ts:2118)). `buildSettlementTicket` supports `shrinkQuantityBu` and would print `moisture_shrink`, but the direct settlement path does not use it. The only place the 67.5-bushel shrink appears is `data.shrinkQuantityBu`; the ticket lines alone cannot be reconciled from gross delivered to paid.
+2. **The same ticket has no explicit `paidQuantityBu` or `grossQuantityBu` lines.** The gross line is 429,137 = 932.5 × 460.2, so an agent that assumes the 1,000 delivered bushels were the ticket quantity will compute a different (wrong) price per bushel.
+3. **The grade discount line is back-solved from the post-shrink paid price** (`ticketPriceCentsPerBu` = `priceBeforeCertification + gradeHaircutCents / paidQuantityBu`, [logistics.ts:2085-2098](/workspace/farmer-bench/src/farmbench/tools/registry/logistics.ts:2085)); it is not a raw-quote × gross line. The net still reconciles, but the line labels do not display the underlying `gross bushels × market quote − shrink × quote − grade`.
+4. **The response also prints an advisory `moistureDiscountPreviewCents` (46c) that is not on the ticket and not in cash.** That can look like an unexplained missing discount.
 
-**Reconciles where it matters, misleads where it is read.** The authoritative `settle_elevator` ticket is honest and self-checking. The only pre-sale ticket an agent can read (`get_elevator_matrix`) is not built from the settlement inputs and omits the two largest wet-grain adjustments, so it can read a loss-making sale as profitable.
+## Fixes
 
-## Fix
-
-- Replace the matrix ticket at `logistics.ts` L873–881 with a shared `elevatorTicketPreview(state, lot, dest, catalog)` that calls the same shrink/drying/grade resolution as `settle_elevator` (extract `logistics.ts` L1636–1913 into that helper), and delete the `gradeDiscountCents: chosen.discountCents` line.
-- In `settle_elevator`, echo `discountCents`/`dryingCents` in `ignoredArgs` when a lot is supplied (or reject them), so the ignored-argument contract holds on every branch.
-- Add a probe asserting `get_elevator_matrix.settlementCents` equals `settle_elevator.settlementCents` for the same lot and destination.
+- In `settle_elevator`, pass `quantityBu: settlement.grossQuantityBu` and `shrinkQuantityBu: settlement.shrinkQuantityBu` to `buildSettlementTicket`, price the gross line at the pre-haircut quote, and print `moisture_shrink` explicitly; verify the resulting net still equals cash. Also add `grossQuantityBu` and `paidQuantityBu` to the ticket object.
+- Or, if the current paid-bushel ticket layout is retained, add explicit `grossQuantityBu`, `paidQuantityBu` and `shrinkQuantityBu` fields to `SettlementTicket` and print them on the receipt; keep the line sum reconciling.
+- Remove or rename the non-cash `moistureDiscountPreviewCents` on the settlement response so every printed discount is either a ticket line or clearly marked advisory.
 
 ## Evidence
 
-Source-verified: `engine/elevator.ts#buildSettlementTicket`, `#settlementCashReconciliation`, `#persistElevatorSettlement`, `#elevatorSettlementTicketId`; `tools/registry/logistics.ts` L873–881, L1433–1465, L1636–2026.
-Runtime-probed: seed-1 `settle_elevator`, `get_elevator_matrix`, and the caller-mark probe above.
-Committed-artifact: `docs/reference/scripted-year-baseline.json` → `mechanicScenarios[grade_moisture_settlement]` (`targetValueFlowCents: 43,691`).
+- `source-verified`: `elevator.ts#buildSettlementTicket`/`#settlementCashReconciliation`; `logistics.ts#settle_elevator` ticket construction.
+- `runtime-probed`: seed-1 wet and dry `settle_elevator` tickets and cash deltas; the wet ticket reconciles to cash but has no `moisture_shrink` line.

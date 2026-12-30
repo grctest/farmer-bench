@@ -1,0 +1,60 @@
+{
+  "seed": "1",
+  "scout": {
+    "code": "OK",
+    "data": {
+      "id": "F-001",
+      "stickyCount": 13
+    },
+    "cashDeltaCents": -1000,
+    "immediateRepeatCode": "PREREQUISITE",
+    "stickyCountStored": 13
+  },
+  "release": {
+    "code": "OK",
+    "data": {
+      "fieldId": "F-001",
+      "beneficialId": "lady_beetle",
+      "costCents": 72000
+    },
+    "cashDeltaCents": -72000,
+    "climateBeneficialReleases": 1,
+    "fieldBeneficials": 1
+  },
+  "duplicateRelease": {
+    "code": "PRECONDITION_FAILED",
+    "data": {
+      "fieldId": "F-001",
+      "beneficialId": "lady_beetle",
+      "code": "DUPLICATE_RELEASE",
+      "reason": "a release of this beneficial is already recorded today"
+    }
+  },
+  "incompatibleRelease": {
+    "code": "INCOMPATIBLE_BENEFICIAL",
+    "data": {
+      "fieldId": "F-001",
+      "beneficialId": "parasitic_wasp"
+    }
+  },
+  "highCount": {
+    "statusAlerts": [
+      "greenhouse:pest:F-001"
+    ],
+    "statusNextTool": "manage_greenhouse action=beneficials",
+    "observationAlerts": [
+      {
+        "id": "greenhouse:pest:F-001",
+        "enablingTool": "manage_greenhouse action=beneficials",
+        "message": "High sticky-card count on F-001; use Manage greenhouse: beneficials"
+      }
+    ]
+  },
+  "overCap": {
+    "code": "RECORD_CAP_EXCEEDED",
+    "data": {
+      "fieldId": "F-001",
+      "beneficialId": "predatory_mite"
+    }
+  }
+}

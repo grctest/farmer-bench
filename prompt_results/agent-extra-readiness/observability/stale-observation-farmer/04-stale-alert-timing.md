@@ -1,66 +1,69 @@
-# Stage 4 - Stale alert timing
+# 04 — Stale alert timing
 
-**Verdict: WORKS.** The alert fires before expiry, on the expiry day and after
-it, not only after expiry. The remaining defects are alert retention and
-ranking, not timing math.
+## Scope
 
-**Evidence:** source-verified; committed-artifact (`imagery.test.ts` read as text).
-**Design reference:** `lat.md/crops.md#Precision imagery and decision support`
-(crops.md:185: "Alerts fire ... 2 days before expiry") and
-`lat.md/information-programs.md#Information dating` for the inclusive predicate.
+Confirm `imageryAlerts` fires before expiry as well as at and after expiry,
+and that the alert carries the timing (`daysToExpiry`) and severity an agent
+needs to act.
 
-## What works
+## What the docs promise
 
-`src/farmbench/engine/imagery.ts#imageryAlerts` (imagery.ts:364-381):
+- `lat.md/crops.md#Precision imagery and decision support`: `imageryAlerts`
+  surfaces stale readings; alerts fire from
+  `IMAGERY_EXPIRY_WARNING_DAYS` (2) days before expiry so a reading can be
+  refreshed rather than silently going stale.
+- `lat.md/tools.md#Observations`: advice reads inside the two-day expiry window
+  surface as observation alerts; the observation carries alerts and deadlines.
 
-- `now = infoDate(clock.yearIndex, clock.day)` and
-  `days = imageryDaysToExpiry(order, now)` = `expiry - now` in absolute days.
-- The filter is `days < 0 || days <= IMAGERY_EXPIRY_WARNING_DAYS` (2),
-  i.e. every order at `days <= 2`. So it fires **two days before** expiry, on
-  the expiry day and afterwards. The prompt's suspicion that it fires only after
-  expiry does not reproduce.
-- The message distinguishes `expires in N day(s)` from `is stale`
-  (imagery.ts:372-375) and severity is `low` while expiring, `medium` once
-  expired (imagery.ts:376-377).
-- The alert id is per order (`imagery:${order.id}`) and the alert carries
-  `enablingTool: 'order_imagery'` (imagery.ts:370, 378).
-- It is recomputed from state every round; it reaches `buildObservation` through
-  `src/farmbench/engine/observe-views.ts` (observe-views.ts:5055) and the
-  `get_imagery_status` tool, and a committed test asserts both the pre-expiry
-  window and the post-expiry state (`tests/unit/engine/imagery.test.ts:146-169`
-  and `:189-205`).
+## What the code does (source-verified)
 
-## What is broken or missing
+- `src/farmbench/engine/imagery.ts#IMAGERY_EXPIRY_WARNING_DAYS = 2` (line 84).
+- `src/farmbench/engine/imagery.ts#imageryAlerts` (line 364) maps each order to
+  `imageryDaysToExpiry` and filters with
+  `days < 0 || days <= IMAGERY_EXPIRY_WARNING_DAYS` (line 368). The first
+  disjunct is redundant (any negative day already satisfies `<= 2`) but
+  harmless.
+- Messages: `days < 0` → `"Imagery reading for <field> is stale"`;
+  otherwise → `"Imagery reading for <field> expires in <n> day(s)"`.
+  Severity: `medium` when stale, `low` while expiring; `enablingTool:
+  order_imagery` on every alert.
+- `imageryAlerts` is merged into the observation alert fan-in at
+  `src/farmbench/engine/observe-views.ts:7618`, sorted by priority and id.
+  `get_imagery_status` (`tools/registry/imagery.ts:75`) publishes the same
+  alert list plus `stale` (`daysToExpiry < 0`) and `expiringSoon`
+  (`daysToExpiry >= 0`) counts.
+- There is no "already alerted" guard: an order past its warning window keeps
+  returning the alert each day until replaced. The alert id is stable
+  (`imagery:<orderId>`), so the same reading does not produce duplicates.
 
-### Expired alerts never clear and never acknowledge (Medium, F5)
+## Probe evidence (`--seed 1`)
 
-Orders are never pruned (see F3), and `imageryAlerts` maps every retained order
-on every round. An expired order therefore emits the same `medium` alert for the
-rest of the run, up to `MAX_IMAGERY_ORDERS = 12` of them (imagery.ts:52;
-invariants-extra.ts:2025-2030). There is no dismiss/ack field and no ageing-out.
-The observation merges them into the alert fan-in, and the text prompt caps
-alerts at 25 after ranking by severity (`src/farmbench/providers/prompt.ts`,
-prompt.ts:222, 271-289, 712-745). A `medium` alert with no `deadlineDay` is in
-the weakest retention class: it can be dropped entirely once enough
-higher-severity alerts exist, and it is never resolved.
+Clock-injected seed-1 state (`probes/probe-03-stale-alert-timing.seed1.out`),
+satellite NDVI ordered day 1 (valid until day 15):
 
-### The expiry-day message reads as expired (Low, F11)
+| Day | daysToExpiry | fresh | stale / expiringSoon | Alert | Severity |
+|---|---|---|---|---|---|
+| 1 | 14 | true | 0 / 0 | none | — |
+| 12 | 3 | true | 0 / 0 | none | — |
+| 13 | 2 | true | 0 / 1 | expires in 2 day(s) | low |
+| 14 | 1 | true | 0 / 1 | expires in 1 day(s) | low |
+| 15 | 0 | true | 0 / 1 | expires in 0 day(s) | low |
+| 16 | −1 | false | 1 / 0 | is stale | medium |
+| 17 | −2 | false | 1 / 0 | is stale | medium |
 
-At `days === 0` the message is `expires in 0 day(s)` while `imageryFresh` is
-still true (inclusive predicate, info-state.ts:341-344). An agent can read that
-as already stale.
+The alert is present in `observation.alerts` (same id/severity/enablingTool)
+on every day from day 13, and the field slice's `enablingTool` switches from
+`apply_imagery_prescription` to `order_imagery` on day 16.
 
-### No confidence-based alert (Low, F15)
+Live loop (`probes/probe-06-live-day-loop.seed1.out`, no clock injection):
+day 1 order → `advance_one_day` (day 2, daysToExpiry 13) → `end_phase`
+wake-in-11 (day 13, alert "expires in 2 day(s)") → `advance_one_day` days 14,
+15, 16 reproduces the same boundary live.
 
-A reading with poor confidence (high `cloudRisk`/noise, low sensor multiplier)
-is not flagged unless it is also near expiry. The stored `confidence` is only
-visible through `get_imagery_status`.
+## Verdict
 
-## Fix
+**Pass.** `imageryAlerts` fires **before** expiry (2-day lead), at expiry, and
+after expiry with a severity escalation; it does not wait until after expiry.
+The "after expiry only" suspicion in the prompt is not present in the current
+tree.
 
-- Deduplicate alerts per field (keep the newest order) and suppress an expired
-  order after a bounded number of days, or prune expired orders at Night.
-- Add a `dismissed`/ack stamp or simply stop alerting once the field has a newer
-  order.
-- Word day 0 as `expires today (still usable)`.
-- Optionally add a low-confidence advisory using the stored `confidence`.

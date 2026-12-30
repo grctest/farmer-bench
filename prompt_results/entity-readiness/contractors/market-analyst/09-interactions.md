@@ -1,56 +1,77 @@
-# Stage 9 - Interaction with fields, herds, machines and staff
+# Stage 9 — Interaction with fields, herds, machines and staff
 
-**Result: Fully functional.** The analyst touches marketing state, cash and the
-agent's decision only. Reading advice never mutates inventory, fields, herds or
-machines; there is no hidden machine or crew dependency beyond the owner-hours
-charge the prompt asks for; and buyer-reputation guidance is grounded in the
-persisted standing graph, read-only.
+## Question
 
-## Evidence matrix
+Does analyst advice touch only marketing state, cash and the agent's decision
+— not field, herd or machine state? Any hidden dependency on labour or machine
+capacity? Does reading advice silently mutate inventory? Is buyer-reputation
+guidance grounded in persisted standing?
 
-| # | Claim | Evidence class | Anchor | Verdict |
-|---|---|---|---|---|
-| 9.1 | `get_advice` writes only `ledger`, `finance.cashCents`, `extendedSystems.wellbeing.workedHoursToday` and `extendedSystems.infoNetwork`; no field, herd, machine or inventory record is touched. | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 682-728; `src/farmbench/engine/market-advice.ts#chargeAdviceHours` lines 172-196 | Pass |
-| 9.2 | Reading a delivered signal (`signalRef`) or a retained read (`adviceReadId`) mutates nothing at all. | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 291-344 | Pass |
-| 9.3 | There is no work order, machine or crew requirement for an advice read; the only capacity cost is 0.25 owner-hours, which does reduce the shared scheduler budget through `wellbeing.workedHoursToday`. | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 682-693; `src/farmbench/engine/scheduler/capacity.ts` line 558 | Pass (explicit, not hidden) |
-| 9.4 | The `buyer_reputation` topic reads persisted counterparty standing through `reputationReport` and maps it with `reputationBand`; it does not write standing. | source-verified | `src/farmbench/engine/market-advice.ts` lines 293-303; `src/farmbench/engine/reputation.ts` lines 90-100, 460-490 | Pass |
-| 9.5 | Buying advice moves no counterparty standing: no `adjustReputation` call exists in the advice path, and every result says `standingEffect: 'none'`. | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 339, 746; `src/farmbench/engine/market-advice.ts` lines 97-98, 411 | Pass (standing-neutral by design) |
-| 9.6 | The analyst has no `COUNTERPARTY` key and no `counterpartyKind`: `COUNTERPARTY` lists 15 ids and `counterpartyKind` classifies none of them as an analyst. The relationship is standing-neutral rather than a counterparty relationship. | source-verified | `src/farmbench/engine/reputation.ts` lines 16-40; `src/farmbench/engine/negotiation.ts#counterpartyKind` lines 32-67 | Pass (explicitly flagged: no analyst counterparty exists) |
-| 9.7 | The only field-side consumer of advice is the work-order weather gate for `storm`/`heat`, and those signals can only be staged by `paid_weather_service`, not by the analyst. | source-verified | `src/farmbench/tools/registry-work-orders.ts` lines 987-1057; `src/farmbench/tools/registry/info-advice.ts` lines 666-680 | Pass |
-| 9.8 | The frost harvest gate reads retained `adviceReads` only from `paid_weather_service`, so an analyst weather read cannot gate harvest. | source-verified | `src/farmbench/tools/registry-work-orders.ts` lines 1075-1103 | Pass |
+## Result
 
-## Full trace
+Gate **Executed: pass**. Gate **Effective: pass**. Evidence class:
+`source-verified`.
 
-1. **Public surface.** `get_advice`; the marketing rails are covered in stage 2.
-2. **Registration/availability.** No prerequisite domain, so no herd/machine/field gate.
-3. **Handler.** Reads market/fields only as truth inputs; writes cash, hours and info state.
-4. **Engine mutation.** Ledger posting plus info counters; no biological or machine state.
-5. **Scheduler/Night caller.** The owner-hours write changes `capacityResourcesForState`'s sleep/fatigue input at the next dispatch; delivery runs in the finance Night pass.
-6. **Persisted state and invariants.** `wellbeing.workedHoursToday` and the info counters are bounded by their validators.
-7. **Observation/alert.** The info slice is advisory (`settlementInput: false`) and names `get_advice`.
-8. **Ledger/NAV settlement.** Cash and expense only; inventory unchanged, so no double-counted asset.
-9. **Repeat.** Each read adds hours; no machine wear.
+### State touched by a purchase
 
-## Findings in this stage
+`get_advice` with a source mutates exactly:
 
-None. (The standing-neutral relationship is flagged in stage 11 as required, not
-counted as a defect.)
+- `ledger` (one posting: debit `professional_fees` / credit `cash`)
+- `finance.cashCents` (recomputed from the ledger)
+- `extendedSystems.wellbeing.workedHoursToday` (when the wellbeing seam exists)
+- `extendedSystems.infoNetwork`: `adviceVisits`, `lastAdviceYearIndex`,
+  `adviceOwnerHoursToday`, `adviceRequestKeys`, `pendingAdviceRequests`,
+  `weatherSignalRequests` (weather sources only), `adviceReads`,
+  `lastForecastYearIndex`, `lastForecastDay`.
 
-## Gate summary
+Nothing in `fields`, `livestock`, `machinery`, `workOrders`, `inventory`,
+`herds` or `apiary` is written. No crop/harvest quality, yield or weather
+value is changed.
 
-| Gate | Verdict |
-|---|---|
-| Exposed | Pass |
-| Reachable | Pass |
-| Executed | Pass |
-| Effective | Pass (cash and decision only) |
-| Observable and recoverable | Pass |
-| Settled and durable | Pass |
-| Repeatable and economical | Partial, see stage 12 |
+### No hidden labour or machine dependency
 
-## Stage verdict
+- The only resource gate is `adviceOwnerHoursToday + ownerHours <= 16`; it
+  reads `wellbeing.workedHoursToday`/`info.adviceOwnerHoursToday` and does not
+  inspect machines, work orders or hired staff.
+- No analyst capacity queue exists; a purchase does not create a work order
+  or bind an operator.
+- Reading a delivered signal (`get_advice({signalRef})`) is a pure read that
+  returns `state` unchanged; it does not decrement inventory or mutate the
+  market.
 
-Fully functional. The provider is correctly isolated from production state and
-its only cross-system effect is the explicitly charged owner time and cash.
+### Buyer-reputation guidance grounded in persisted standing
 
-Runtime status: **not re-probed** - no dispatcher probe, test run or live provider was authorized.
+- `adviceTopicTruth(state, 'buyer_reputation')` calls
+  `reputationReport(state)` (`src/farmbench/engine/reputation.ts`), takes the
+  `elevator` record (or the first record) and reports
+  `score` and `standingBand: reputationBand(score)`.
+- `reputationBand` derives `trusted` (≥ `REPUTATION_TRUSTED_MIN_SCORE` = 85),
+  `good` (≥ 65), `neutral` (≥ 35), `watch` (≥ 15), `blacklisted` from the
+  persisted score. No caller-supplied score or band is accepted by the handler.
+- No branch writes standing back from advice.
+
+### Evidence matrix
+
+| Gate | Evidence | Class | Verdict |
+|---|---|---|---|
+| Only marketing/cash/owner-hour state mutated | `info-advice.ts` returned state | source-verified | pass |
+| No field/herd/machine write | no field/livestock reference in handler | source-verified | pass |
+| No labour/machine capacity dependency | owner-hours gate only | source-verified | pass |
+| Reading advice doesn't mutate inventory | `signalRef` branch returns state unchanged | source-verified | pass |
+| Buyer-reputation grounded in persisted standing | `reputationReport` + `reputationBand` | source-verified | pass |
+| No hidden state | all inputs from `FarmState`, no caller-forged labels | source-verified | pass |
+
+## Trace record
+
+- Public tool: `get_advice` (purchase and read); `get_info_network`.
+- Handler: `infoAdviceToolEntries`.
+- Engine mutation: ledger, cash, owner-hours, `infoNetwork`.
+- Night caller: `finance-system.ts#advanceAdviceNight`.
+- Observation: `info` slice `adviceSources` / `adviceReads` / `pendingAdvice`.
+- Evidence: `source-verified`; no runtime probe.
+
+## Status
+
+Passing. The analyst touches no production state and its reputation read is
+grounded in persisted standing.
+

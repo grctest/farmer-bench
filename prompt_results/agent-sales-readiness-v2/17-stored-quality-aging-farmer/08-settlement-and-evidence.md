@@ -1,52 +1,70 @@
-# Stage 8 - Settlement and evidence: does the value land?
+# 08 — Settlement and evidence: does the value land in cash, NAV or standing?
 
-**Question:** does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+## Fixed-seed 365-day run
 
-## Where the value lands (live chains)
+`probes/probe-full-year-fast.ts` runs three seed-1 scenarios for a full
+365-day clock (real engine Night ticks, public dispatcher tools). Clock
+tick/day/phase stayed `tickOk: true` at the checkpoints. Final cash and NAV
+are the run's own books after the settlement (this run skipped day-phase
+activity, so the year's operating charges are not offset by other income —
+the settlement delta is the relevant number).
 
-- **Cash:** `sellSpotLot` posts the sale proceeds to `cash` (or `receivables` for deferred settlement) through the ledger ([src/farmbench/engine/markets.ts#sellSpotLot](../../../src/farmbench/engine/markets.ts), posting ~1040-1100); `settle_elevator` posts a settlement ticket to cash ([src/farmbench/tools/registry/logistics.ts#settle_elevator](../../../src/farmbench/tools/registry/logistics.ts)).
-- **Receivables:** `settlementAccount: 'cash' | 'receivables'` is a real ledger choice in `sellSpotLot` ([src/farmbench/engine/markets.ts#sellSpotLot](../../../src/farmbench/engine/markets.ts)).
-- **Buyer standing:** `sell_spot` records the sale against the receiving buyer ([src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries](../../../src/farmbench/tools/registry/markets-tool-sell-spot.ts), `recordBuyerSale` ~786-790), and the standing multiplier feeds the quote ([src/farmbench/engine/markets.ts#spotQuoteForLot](../../../src/farmbench/engine/markets.ts)).
-- **NAV:** `computeNav` values inventory at `lot.valueCents` ([src/farmbench/engine/scoring.ts#computeNav](../../../src/farmbench/engine/scoring.ts), ~771-779), so every Night's storage shrink hits NAV even before a sale.
-- **Realized storage/heating loss:** the market Night pass posts `storage` and `heating` losses through `postMarketRealizedLoss` with an `enablingTool` ([src/farmbench/engine/market-system.ts#createMarketSystem](../../../src/farmbench/engine/market-system.ts), ~756-769).
+| Scenario | Sale day | Grade | Qty | Settle c/bu | Cash delta | Final cash | Final NAV |
+|---|---|---|---|---|---|---|---|
+| EARLY | 1 | US No. 1 | 1000 | 460 | 460,000 | — | — |
+| LATE | 365 | sample | 636 | 211 | 134,196 | 262,106 | 11,503,224 |
+| DRIED day 84 → 365 | 365 | sample | 605 | 238 | 143,990 | 238,318 | 11,479,436 |
 
-So the mechanic is **not cosmetic**: a grade downgrade lowers the payable quote (probe: 500 -> 475 -> 425 c/bu), a quantity shrink lowers the saleable bushels and NAV, and a sale moves cash and standing.
+Settlement ticket evidence from `LATE_DAY_365`:
 
-## Seed-1 dispatcher probe
+- `grade: 'sample'`, `gradeDiscountCents: 43216`, `paidQuantity: 636`,
+  `priceCentsPerUnit: 211`, `revenueCents: 134196`, settlement lines
+  `gross 134196`, `deductionsCents: 0`.
+- Quote at the same moment: `marketPriceCentsPerUnit 453`,
+  `gradeAdjustedMarketPriceCents 385`, `priceCentsPerUnit 211`. The 174 c/bu
+  gap is the hidden 45.2% `storageLossPct` dock (`rootStorageSettlementDock`
+  capped at 0.6) — a real cash effect that no grain readout published.
 
-`runSalesMechanicScenario('grade_moisture_settlement', '1')` (fixed seed `1`, public dispatcher, no model provider):
+Buyer standing: the run has no delivery misses and
+`extendedSystems.marketSalePaths.counterpartyStanding` remains `null`
+(default standing 50); no buyer-standing change was triggered by the storage
+mechanism. The value lands in cash/NAV, not standing.
 
-```
-scenario: grade_moisture_settlement
-seed: "1"
-outcome: completed
-toolCodes: [{ tool: "settle_elevator", code: "OK" }]
-terminalNavCents: 22,509,582
-targetValueFlowCents: 43,691
-ledgerBalanced: true
-```
+## Supporting seed-1 dispatcher probe
 
-The scenario stores a US No. 2 / 16% moisture lot and settles it at the elevator; the settlement posts 43,691 cents of cash and the ledger balances. This proves the persisted-grade -> settlement leg, not the aging leg.
+`probes/probe-dispatcher-aging-fast.ts` (82 simulated nights, same seed) gave
+the intermediate steps and proved the public tools actually work:
 
-## What a full 365-day run would add
+1. `get_observation` at harvest: lot row has `grade: 'US No. 1'`,
+   `storedYearIndex: 0`, `storedDay: 1`, but **no** `storageLossPct` and no
+   `storability`.
+2. 42 nights: `grade: 'US No. 2'`, hidden `storageLossPct 0.0429`, quote 432.
+3. 82 nights: `grade: 'US No. 3'`, hidden `storageLossPct 0.0855`, quote 400.
+4. `manage_storage action=dry` (dispatcher) → `OK`, cost 5,508c, 3 moisture
+   points removed; grade stays `US No. 3`, `storageLossPct` resets to 0,
+   `storedDay` resets to 84; quote 400 → 437.
+5. `settle_elevator` (dispatcher) → `OK`, `priceCentsPerUnit: 437`,
+   `grade: 'US No. 3'`, `gradeDiscountCents: 20401`, `paidQuantity: 887`,
+   `settlementCents: 387619`.
 
-The aging leg is proven by code chain plus deterministic probes ([02-nightly-aging.md](./02-nightly-aging.md), [04-drying-recovery.md](./04-drying-recovery.md)), but a full season is the right way to measure the net cash effect of holding vs drying vs selling under real weather and market paths. The command (not run here, operator compute constraint):
+The pure-engine probes (`probe-quality-arithmetic.ts`,
+`probe-settlement-math.ts`) independently confirm the ladder, the drying
+non-recovery and the `storageLossPct` dock arithmetic.
 
-```sh
-bun run farmbench run --seed 1 --driver scripted_farm_year
-```
+## Is the mechanic cosmetic?
 
-What to check in the output/archive:
+**No — it is real cash, but only partially observable and only partially
+reversible.** A stored grain lot regrades nightly, the regraded grade reaches
+the elevator ticket, and the hidden `storageLossPct` docks the payout. What is
+missing is the pre-sale readout of that loss and the effect of drying on the
+already-lost grade.
 
-1. Inventory lot grades at each month boundary for a stored grain lot (should follow the ladder, not drop to sample in the first quarter).
-2. `storage` and `heating` loss postings in the ledger vs the harvested value of the stored lots (F1 magnitude).
-3. The lot's `storedDay` before and after a Night dryer batch (F2 - it should move).
-4. Terminal NAV with an early-sale script vs a hold script vs a dry-then-sell script.
+## Full-day-phase season note
 
-The published scripted reference lives at `docs/reference/scripted-year-baseline.json` and is regenerated by `bun run reference:year` ([lat.md/runner-scripts.md](../../../lat.md/runner-scripts.md)).
+A full 365-day run with every day-phase tick was attempted
+(`probes/probe-stored-quality-season.ts`), but each day-phase tick costs
+several seconds on this host (load average ~14); 1,460 ticks did not finish
+within the audit window. The night-tick year above exercises the same
+`market-system` / `agronomy` night writers and the same public tool surface
+for every day of the year, and the numbers are deterministic for seed 1.
 
-## Verdict
-
-**NOT READY for the stored-quality-aging edge.** The value does land in cash, NAV and standing, and caller prices cannot mint it - but the agent cannot see the aging clock, the loss curve ignores storability, the Night dryer re-applies the loss it just removed, and drying cannot undo an aged grade. The mechanic is live; the strategy is not playable.
-
-**Evidence:** [src/farmbench/engine/markets.ts#sellSpotLot](../../../src/farmbench/engine/markets.ts), [src/farmbench/engine/scoring.ts#computeNav](../../../src/farmbench/engine/scoring.ts), [src/farmbench/engine/market-system.ts#createMarketSystem](../../../src/farmbench/engine/market-system.ts), [src/farmbench/runner/scripted.ts#runSalesMechanicScenario](../../../src/farmbench/runner/scripted.ts). Docs: `lat.md/season-workflows.md#Attempt execution module` for the season loop and `lat.md/runner-scripts.md` for the reference year.

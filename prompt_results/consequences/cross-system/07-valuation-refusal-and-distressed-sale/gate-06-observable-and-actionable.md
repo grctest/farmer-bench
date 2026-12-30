@@ -1,29 +1,40 @@
-# Gate 6 - Observable and actionable
+# Gate 6 — Observable and actionable
 
-**Verdict: PASS** (one recovery hint is a read-only tool; F-07-06)
+**Verdict: Partially functional.** Most conditions have a readout with an enabling tool
+(`buyerStanding`, `namedDeadlines`, blacklist/standstill alerts, `get_food_safety_status`,
+`forcedWindowDeadline`, wet-holding notices). The per-lot `saleableLots` readout omits the
+hold/quarantine/refusal block and defaults `enablingTool` to `sell_spot` (F7); the six
+unregistered codes (F1) additionally hide the reason behind a harness error.
 
-**Evidence class: source-verified**
+## Trace tuples
 
-Run identity: seed `1`, `realism_v1`, canonical opening, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days.
+| Trace item | Evidence |
+|---|---|
+| Public tool/action + schema | `get_observation`, `get_food_safety_status`, `get_elevator_matrix`, `get_market_standing`, `get_processor_queue`, `get_inventory`, `get_nav_breakdown`, `get_livestock_status` (read tools) |
+| Registration / availability predicate | `observe.ts#observeToolEntries` / `observability.ts`; phase `'*'` for read tools |
+| Handler | `observe.ts#buildObservation`; `observe-views.ts` saleable-lot projection; `w3-read-tools.ts#get_food_safety_status`; `observe-alerts.ts` domain alerts |
+| Engine mutation | Read-only (no state change) — asserted read-only except `get_observation` returning `stateHash`/`navCents` from existing seams |
+| Scheduler / Night caller | Notifications written by Night passes (`DELIVERY_WINDOW_MISSED`, `WET_HOLDING_LIMIT`, storage/queue) are surfaced through `buildObservation` |
+| Persisted state | `notices[]`, `alerts`, `deadlines`, `sales.saleableLots`, `buyerStanding`, `contracts`, `storage` slice |
+| Observation / alert | `buyerStanding.counterparties[].{blacklisted, blacklistCause, enablingTool}`; `blacklist` alert naming `get_market_standing`; `biosecurity:standstill` alert; `sales.saleableLots` grade/moisture/mycotoxin/traceability/lien fields; `get_food_safety_status` herd withdrawal ticks and lot hold; `forcedWindowDeadline` |
+| Recovery action | `enablingTool` strings validated by `validateRegisteredToolReference`; e.g. `appeal_contract_default`, `get_market_standing`, `get_food_safety_status`, `manage_storage`, `manage_livestock action:inspect`, `pay_off_lien`/`release_lien` |
+| Buyer / disposal gate | Read tools reflect the same gates; no mutation |
+| Ledger / NAV settlement | Observation reports `navCents`/`stateHash` from the session snapshot; no posting |
+| Exact source symbol(s) | `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/observe-alerts.ts#namedDeadlines`, `#noticeEnablingTool`; `src/farmbench/engine/observe-views.ts` saleable-lot builder; `src/farmbench/tools/registry/w3-read-tools.ts` `get_food_safety_status` |
+| Evidence class | `source-verified` |
 
-## Trace tuple
+## Gaps (actionable)
 
-| Cause | Earliest disclosure | Exact symbol | Enabling tool resolution |
-|---|---|---|---|
-| Low grade / wet grain / heat damage | Field and sales slices, lot quality fields in the observation | `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` | `manage_storage` (`dry_batch`) via the `ELEVATOR_REJECTED` gate and `noticeEnablingTool` |
-| Hold / residue / quarantine / withdrawal | Food-safety status read and herd detail | `src/farmbench/tools/registry/w3-read-tools.ts` `get_food_safety_status`; `src/farmbench/engine/observe-views.ts#herdWithdrawalClocks` | `get_food_safety_status`, `sample_lot`, `dispose_contaminated_eggs` |
-| Standstill / quarantine on animals | Herd observation + gate code | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleEnablingTool` | `manage_livestock action:standstill_status` / `inspect` |
-| Buyer suspension | Market standing read and observation alert | `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock`; `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | `appeal_contract_default` for a listed buyer; `get_market_standing` for a score-band blacklist (no appeal action - F-07-06) |
-| Missed delivery window | `DELIVERY_WINDOW_MISSED` notice with posted cents | `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses` | `MARKET_REALIZED_LOSS_ENABLING_TOOL` on the notice |
-| Lien / collateral sale | Sale tool refusal | `src/farmbench/engine/lender.ts#lienSaleStatusForLot` (`enablingTool` `pay_off_lien` then `release_lien`) | `pay_off_lien`, `release_lien` |
-| Forced-liquidation window | Named deadline on the wall | `src/farmbench/engine/scoring.ts#forcedWindowDeadline` (observability only, posts no haircut) | `sell_spot` |
-| Deadline wall | Named deadlines from persisted records | `src/farmbench/engine/observe-alerts.ts#namedDeadlines`, `#scheduledDeadline` | each row's `enablingTool` |
-| Elevator choice | Ranked buyer matrix | `get_elevator_matrix` in `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` | `haul_load`, `schedule_delivery`, `settle_elevator` |
-| Notice integrity | Every notice/enabling hint validated against the live registry | `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference`, `#installRegisteredToolNames`; `src/farmbench/engine/observe-alerts.ts#resolveEnablingTool` | phantom tool names are rejected or aliased (`src/farmbench/engine/enabling-tool-aliases.ts#ENABLING_TOOL_NAME_ALIASES`) |
+- **F7:** `observe-views.ts` saleable-lot projection computes `sellable` from
+  `byproductSaleGate` only. It does not run `lotConsumptionBlock`/`sharedOutletLotBlock`,
+  and its `enablingTool` is `sell_spot` even when the lot is quarantined, held, or has a
+  persisted refusal / unsound grade. The per-lot cause/severity/ID are not disclosed in
+  that slice (separate alerts and `get_food_safety_status` cover some cases).
+- **F1:** when a refusal code is emitted but unregistered, the agent sees `HARNESS_ERROR`
+  instead of the code and `enablingTool`; the data payload retains some detail, but the
+  envelope classification is wrong.
+- `get_food_safety_status` only lists lots whose product requires a residue test; a
+  grain lot with `quarantined: true` or a dormant `refusalReason` is not in its `lots[]`
+  (though other alerts may surface it).
 
-## Gate checks
-
-- **Cause, severity, ids, deadline and enabling tool are disclosed before the sale is lost.** Alerts carry ids and severity; `forcedWindowDeadline` carries `affectedIds`, `amountCents` (holding-minus-forced) and `severity`; named deadlines carry due day and tool; the withdrawal view names the blocking treatment and days remaining while the sale gate remains the authority.
-- **Refusals are domain results, not harness aborts.** `src/farmbench/tools/tool-codes.ts#toolStatusForCode` classifies known non-harness codes as `rejected`; `#requireToolResultCode` throws only for an unregistered code (a real programming fault); `#classifyToolError` maps agent input to `VALIDATION_ERROR` and true faults to `HARNESS_ERROR`.
-- **Actionability is checked, not assumed.** `noticeEnablingTool` resolves aliases and validates against the registry; `scripts/check-enabling-tools.ts` ratchets any refusal literal that fails to name a next tool.
-- **Residual.** A buyer blacklisted by score band is told to call `get_market_standing`, a read-only tool. There is no state-changing appeal for that cause, so the observation names a diagnosis but not a recovery (F-07-06).
+Outcome: **Partially functional**.

@@ -1,44 +1,61 @@
 # Gate 6 — Observable and actionable
 
-**Verdict: Partially functional.** Field status, flower budget, cooler/capacity/unit refusal
-codes, frost/heat and grade observations are published, but several enabling hints point at tools
-that do not accept flower bunches or are not registered, and the two most time-critical
-signals — hive shortfall at bloom and a closing cut window — are not emitted at all (F10, F4, F14).
+Gate question: do field status, flower budget, `hold_flowers` rejection codes, cooler/frost alerts
+and grade observations disclose cause, severity, ids, deadline and enabling tool in time?
 
-## Observation inventory
+Run identity: seed `1` (repeats `2`, `3`), `standard`, `full`/`herd`, `baseline`, `pragmatist`,
+365 days. Evidence: `source-verified` unless marked. No runtime probe.
 
-| Signal | First disclosure | Cause / severity / ids / deadline / action | Enabling tool resolves? | Exact symbol | Evidence |
-|---|---|---|---|---|---|
-| Stand stage / GDD / cut window | `get_field_status`, `get_crop_guide`, observation fields | stage `flowering`, `gddAccrued/720`, `flowerCutting.cutsThisYear`; no explicit window-deadline alert | read tools resolve | `observability.ts#observabilityToolEntries`, `observe.ts#buildObservation`, `phenology.ts#flowerStandHarvestReady` | source-verified |
-| Booking refusal | `create_harvest_work_order` result `CROP_NOT_MATURE` with `day` | cause: not flowering / outside window / exhausted; action: wait or replant | `harvest_field` | `registry-work-order-harvest.ts:283-297` | source-verified |
-| Cooling required (whole-field) | notice `NOTICE-COOLING_REQUIRED-<order>-<y>-<d>`, `pausedReason` on order | cause: no/failed cooler; ids: order/field; action: build or repair | yes (`build_structure`/`repair_structure`) | `crop-completion.ts:1476-1490`, `infrastructure-assets.ts#flowerCoolingGate` | source-verified |
-| Cooler unserviceable | `flowerCoolerAlerts` id `flower_cooler:<id>:COOLING_REQUIRED`, severity high | structure id, spoilageFactor, basis `persisted-state` | **No** — hint `hold_flowers` → `hold_produce`, which refuses ornamentals (F4) | `observe-alerts.ts#flowerCoolerAlerts:2666-2685`, `enabling-tool-aliases.ts#ENABLING_TOOL_NAME_ALIASES:5` | source-verified |
-| Cooler full | `flower_capacity:<id>:COOLER_FULL`, severity medium | held/capacity bunches in `data` | **No** — hint `sell_product` refuses raw flower lots (F14) | `observe-alerts.ts:2687-2703` | source-verified |
-| Unit refusal at bushel outlet | `flower_unit:<lot>:NON_BUSHEL_LOT`, severity medium | actual unit `bunch`, expected `bu`, lot id | **No** — hint `sell_product` (F14) | `observe-alerts.ts:2706-2723` | source-verified |
-| Hive shortfall at bloom | **Not emitted.** `fieldDecisionProjection` computes `flowering`, `effectiveHiveCount`, `foragingIds`, only emits bloom-spray risk | no alert for `effectiveHives < acres × requiredHivesPerAcre` | n/a | `observe-alerts.ts#fieldDecisionProjection:3451-3482`, `bees.ts#requiredHivesPerAcre:642-644` | source-verified (F10) |
-| Closing cut window | **Not emitted.** no alert reads `flowerCutting.windows` end day | no deadline before window closes | n/a | `flower-contract.ts#flowerCutWindowAllows:113-122` | source-verified (F10) |
-| Vase-life expiry | `FLOWER_EXPIRY_DEADLINE` within 2 days; `FLOWER_EXPIRED` at cull; stable notice id per lot | lot id, grade, deadline via `cropYearDeadline`; action in message | `sell_direct` resolves | `flower-enterprise.ts#advanceFlowerEnterpriseNight:986-1019`, `observe-alerts.ts#scheduledDeadline` | source-verified |
-| Florist settlement | `FLOWER_SETTLEMENT` per settlement key on its day | crop, sold/culled bunches, revenue; id `${year}:${cropId}:${day}` | `settle_florist_demand` resolves | `flower-enterprise.ts:1020-1033` | source-verified |
-| Water / N stress | `get_field_status` and nitrogen-stress readout in observability; advisory frost/heat notices | soil pools, stress index; no dedicated flower peak-window disclosure (F12) | read tools resolve | `observability.ts:914`, `water-rights.ts#irrigationStageWeight:931-941` | source-verified |
-| Frost / heat exposure | `frostHarvestGate` warning with override and quality risk at live harvest/plant/work-order callers; hardiness entry 2 °C provisional | crop id, `forecastMinC`, severity via `qualityRisk` 0.15/0.4 | `harvest_field` | `weather.ts#frostHarvestGate:1471-1512`, `water-rights.ts#PLANTING_FROST_HARDINESS_C`, `registry-work-order-harvest.ts:533,874` | source-verified |
-| Provisional hardiness disclosure | `frostHardinessIsProvisional` / `FROST_HARDINESS_PROVISIONAL_CROP_IDS` lists `sunflower_flowers` | no live caller for annual flowers; only `perennial-blocks.ts:739` reads the list | n/a | `water-rights.ts:1268-1288`, `weather.ts:77` | source-verified (documented seam) |
-| Flower budget / cull share | `get_flower_enterprise_budget` (any crop or full observation) | revenue, labour, cooler, packing, cullLoss, margin, cap/headroom, grade ladder, enablingTools | `manage_storage action=hold_flowers` / `sell_direct` resolve | `diversification.ts:570-593`, `flower-enterprise.ts#flowerEnterpriseObservation:927-968` | source-verified |
-| Unsold stems | `QUALITY_REFUSED` result on `settle_florist_demand`; cull/unit readouts | enablingTool `sell_direct` from refusal; `flower_unit:` readout mis-hints (F14) | partially | `flower-enterprise.ts:535-537`, `observe-alerts.ts:2713-2714` | source-verified |
+## Trace tuple
 
-## Gate tuple
+| Element | Evidence |
+|---|---|
+| Public tool / action and schema | field view (`get_field_status`/observe); `get_flower_enterprise_budget`; `get_storage_status`; `get_soil_report`; `get_field_microclimate`; `get_spray_stop_status`; `get_apiary_quality` |
+| Registration / availability predicate | `get_flower_enterprise_budget` phase `*`; field observations bound through `buildObservation`; enabling-tool integrity resolves aliases |
+| Handler | `buildObservation` (`observe.ts`), `observe-views.ts`, `observe-alerts.ts`, `flowerCoolerAlerts` (`:3011`) |
+| Engine mutation | read-only projections of persisted state (no settlement) |
+| Scheduler / Night caller | `advanceFlowerEnterpriseNight` raises expired/expiry/settlement notices; `recordNightNotice` mirrors deadlines to the wall |
+| Persisted state | `flowerCutting`, `qualityHistory`, `flowerQuality`, cooler `structure.condition`, `flowerDemand.settlements` |
+| Observation / alert | `crop:flowering_heat:<field>`, `crop:hail:<field>`, `crop:frost:<field>`, `crop:water_stress:<field>`, `crop:infection:<field>`, `flower_cooler:<structure>:COOLING_REQUIRED`, `flower_capacity:<structure>:COOLER_FULL`, `flower_unit:<lot>:FLOWER_BUNCH_ONLY`, `FLOWER_EXPIRY_DEADLINE`, `FLOWER_EXPIRED`, `FLOWER_SETTLEMENT` |
+| Recovery action | each alert names an `enablingTool` (e.g. `manage_storage action=hold_flowers`, `sell_direct`, `get_field_status`, `get_spray_stop_status`) |
+| Buyer / disposal gate | `sell_direct`/`settle_florist_demand` refusal codes carry `enablingTool` |
+| Ledger / NAV settlement | observation is read-only; budget rows carry ledger posting ids |
+| Exact source symbols | `flowerCoolerAlerts` (`observe-alerts.ts:3011`), `buildingObservation`/`fieldObservation` (`observe-views.ts:5147`), `scheduledDeadline` (`observe-alerts.ts`), `recordNightNotice` (`value-added-processing.ts`), `noticeEnablingTool` (`observe-alerts.ts`), `validateRegisteredToolReference` (`enabling-tool-integrity.ts`) |
+| Evidence class | `source-verified`; catalog facts `committed-artifact` |
 
-- **Public tool/action + schema:** `get_field_status`, `get_crop_guide`, `get_flower_enterprise_budget`, `get_notices`, `get_inventory`.
-- **Registration/availability:** read-only, phase `'*'`; `get_flower_enterprise_budget` in diversification domain.
-- **Handler:** projections over persisted state; no mutation.
-- **Engine mutation:** none.
-- **Scheduler/Night caller:** `advanceFlowerEnterpriseNight` writes expiry/settlement notices with stable ids; deadline mirrored into scheduled wall by `recordNightNotice`.
-- **Persisted state:** notices, order `pausedReason`, `flowerDemand.settlements`.
-- **Observation/alert:** as tabulated.
-- **Recovery action:** build/repair cooler, place hive, `manage_storage action=hold_flowers`, `settle_florist_demand`, `disposeFlowerLot`.
-- **Buyer/disposal gate:** refusals carry codes and enabling tools.
-- **Ledger/NAV settlement:** observations are read-only; `settlementInput` basis where relevant.
-- **Exact symbol:** `observe-alerts.ts#flowerCoolerAlerts`/`#fieldDecisionProjection`, `flower-enterprise.ts#advanceFlowerEnterpriseNight`.
-- **Evidence:** source-verified.
+## Disclosure matrix
 
-**Conclusion:** Observation is broad but actionable hints are wrong for three cooler/unit alerts
-and the two deadline-critical signals are missing (F4, F10, F14).
+| Condition | Earliest observation | Cause / severity / ids / deadline / enabling tool |
+|---|---|---|
+| Heat at flowering | `crop:flowering_heat:<field>` with `floweringHeatFactor` and severity (high if ≤ 0.8), projected flowering day | cause = hot days above threshold; field id; enabling `get_field_status` |
+| Frost / hail | `crop:frost:<field>`, `crop:hail:<field>` at ≥ 0.2 | cause = % damage; field id; enabling `get_field_microclimate`; **provisional flag missing (F-11)** |
+| Water stress | `crop:water_stress:<field>` when `etDeficitFactor < 0.85` | Ky stage + factor; field id; enabling `get_soil_report` |
+| Disease wetness | `crop:infection:<field>` at infectionPressure ≥ 0.5 | pressure + enabling `get_spray_stop_status`; **head-rot alert excludes flowers (F-04/F-10)** |
+| Cooler unserviceable | `flower_cooler:<structure>:COOLING_REQUIRED` | structure id, spoilage factor; enabling `manage_storage action=hold_flowers` |
+| Cooler full | `flower_capacity:<structure>:COOLER_FULL` with held/capacity bunches | enabling `sell_product` |
+| Undue bunch unit | `flower_unit:<lot>:FLOWER_BUNCH_ONLY` | unit expected/actual; enabling `sell_product` |
+| Vase life ≤ 2 days | `FLOWER_EXPIRY_DEADLINE`/`FLOWER_EXPIRED` notices (deadline mirrored) | grade, lot id (event key), deadline ordinal; enabling `sell_direct` |
+| Settlement | `FLOWER_SETTLEMENT` notice with sold/culled/revenue and crop | enabling `settle_florist_demand` |
+| Cut window closing | **No dedicated alert** | **F-10** gap |
+| Planting deadline | **No deadline** for `sunflower_flowers` because `FINAL_PLANTING_DAYS` has no row | **F-10** gap |
+
+## Enabling-tool integrity
+
+`noticeEnablingTool`/`resolveEnablingTool` (`enabling-tool-integrity.ts`) validates hints against the
+live registry; flower hints (`manage_storage action=hold_flowers`, `sell_direct`, `get_field_status`,
+`get_soil_report`, `get_spray_stop_status`, `get_field_microclimate`) resolve to registered tools.
+No phantom tool is published.
+
+## Gaps
+
+- **F-10**: no cut-window closing deadline alert; no planting deadline for the flower crop; head-rot
+  alert excludes it.
+- **F-11**: frost hardiness provisional disclosure absent for annual flowers.
+- **F-03**: pollination failure has no grade-level observation (only yield).
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: **Partially functional** — most cause/severity/id/enabling-tool disclosures are live, but
+  cut-window/planting deadlines and the Sclerotinia head-rot path are absent.

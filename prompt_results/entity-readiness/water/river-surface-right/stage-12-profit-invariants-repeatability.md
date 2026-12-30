@@ -1,39 +1,62 @@
 # Stage 12 — Profit, invariants and repeatability
 
-Verdict: **Partially functional** — guard paths and persistence are source-verified; a fixed-seed 365-day profit reconciliation is **Not verifiable** without a runtime probe (operator forbade tests/LLM). **source-verified** for static claims.
+## Result
 
-## Persona
+**Not runtime-verified.** A source-derived reconciliation is possible, and the guard paths all fail
+safely, but the two High defects (RS-02, RS-03) and the expiry window (RS-04) must be fixed before a
+365-day run can be called trustworthy.
 
-Seed `7`, ruleset `standard`, base pivot farm, 365-day horizon; second season used only for source-derived persistence reasoning. **No dispatcher probe was run.**
+## Fixed-seed season reconciliation (source-derived, not run)
 
-## Evidence matrix
+Context: `seed = river-surface-audit-01`, `standard`, canonical opening, `river_surface_right`,
+40 ac pivot field, one 365-day year.
 
-| Claim | Source symbol | Class | Verdict |
-|---|---|---|---|
-| right expiry persists and blocks irrigation/NAV | `water-rights.ts:279-284`; `scoring.ts:390-402` | source-verified | pass |
-| drought state derived from persisted events | `water-rights.ts#droughtSeverityForState:393-402` | source-verified | pass |
-| burst history persists via absolute `burstUntilDay` | `water-rights.ts#absoluteDay:1047-1049,1137-1145` | source-verified | pass |
-| yearly use resets once per crop year | `water-rights.ts#normalizeWater:196-213` | source-verified | pass |
-| re-buy preserves use within a year | `water-rights.ts:330` | source-verified | pass |
-| guard paths fail safely (no right, limit, well capacity, saturated, burst) | stage 3 evidence matrix | source-verified | pass |
-| invariants across tick/year | `tick.ts#runTick`; `state/invariants*.ts` | source-verified | pass |
-| 365-day profitability of the surface right | — | runtime-probed | **Not verifiable** |
-| second-season economics | — | runtime-probed | **Not verifiable** |
+| Line | Cents | Basis |
+|---|---|---|
+| Right purchase (1 yr, 80 ML, 420 LPM, 40 ac) | −282,000 | `buy_water_right` formula |
+| Energy at full 80 ML | ≈ −1,219 | 1.3846 kWh/ML × 11 ¢/kWh |
+| Winterisation | −6,000 | `WINTERISATION_COST_CENTS` |
+| Burst repair if winterisation is skipped | −65,000 | `BURST_PIPE_REPAIR_COST_CENTS` (one per field-year) |
+| NAV residual of the active right | +40,000 | `waterRightCapitalCents` (`acres × 1,000`) |
+| Yield break-even at 460 ¢/bu corn | **613 bu ≈ 15.3 bu/ac** | `613 = 282,000 / 460` |
 
-## Complete trace
+The yield gained depends on the drought draw and on `etWaterQualityFactor`; this audit cannot prove
+it without a run. The break-even is an arithmetic floor, not a profitability claim.
 
-- **Exposed.** All acquisition/irrigation/hazard tools are provider-visible in their phases; no hidden enabling tool is required beyond those named in rejection data.
-- **Reachable.** Open-source-only reasoning: the agent can buy the right (282,000¢), test the well (25,000¢), winterise (6,000¢), repair a burst (65,000¢), arm frost protection (18,000¢) and service a pivot (6,000¢). Each has a registered handler and a cash guard.
-- **Executed.** Source-level execution path is complete (stages 2–11). Runtime execution was not probed, so no claim is made that a seeded dispatcher run reaches terminal state without harness faults.
-- **Effective.** Persisted truth: `state.water.rights/wells/irrigationEvents`, `field.soil.waterMm`, `field.burstUntilDay`/`burstCostPosted`, `frostGuardOrdinal`, `winterisedYearIndex`. All settlement reads use these, not caller labels.
-- **Observable and recoverable.** Denials name enabling tools; expiry, burst, winterisation and drought are all published through status reads and observations.
-- **Settled and durable.** Year boundary: `normalizeWater` zeroes `usedMl` when `lastIrrigationYearIndex !== yearIndex`; `expiresYearIndex < yearIndex` blocks both irrigation and NAV credit; absolute burst day survives rollover. `assertStateInvariants` runs each Night close and the cheap summary tier every tick.
-- **Repeatable and economical — technical.** Second cycle repeats because the right, well and expiry persist; guard paths are non-destructive; drought is re-derived each day from events. **Economics:** source arithmetic gives 80 ML design supply at 315 LPM (cutoff 0.475) purchased for 282,000¢ with ~1,218¢/yr settled energy and no resale; whether the extra 55 ML over the implicit 25 ML well pays for the purchase depends on yield response that this audit cannot quantify without a run. Reported separately as RS-04; entity profitability is **not verifiable** from source alone.
+## Guard-path check (all fail safely — source-verified)
 
-## Exact source symbols
+| Guard | Result |
+|---|---|
+| No right, no pivot features | `NO_WATER_RIGHT` (`applyIrrigateCompletion` calls `ensureFieldWater` with `parcelFeatures: undefined`) |
+| No right, pivot features | passes via the lazy implicit `well` right — **RS-02** (fails to guard) |
+| Exceeded annual limit | `WATER_RIGHT_EXCEEDED`; settlement clamps to remaining and records an `irrigation_allocation` violation |
+| Well capacity exceeded | `WELL_CAPACITY_EXCEEDED`, with `suggestedMm`, `remedies`, `enablingTool` |
+| Saturated soil | `SOIL_SATURATED`; no ledger / no permit use |
+| Below wilting point (no stand) | `BELOW_WILTING_POINT` |
+| Active burst | `PIPE_BURST_ACTIVE` with `enablingTool: repair_burst_pipe` |
+| Insufficient funds | `INSUFFICIENT_FUNDS` with `enablingTool: borrow_operating_line` |
 
-`engine/water-rights.ts#normalizeWater/#ensureFieldWater/#acquireWaterRight/#droughtSeverityForState/#absoluteDay/#burstActive/#frostGuardActiveOn` · `engine/scoring.ts#waterRightCapitalCents` · `engine/tick.ts#runTick` · `engine/state/invariants.ts#assertStateInvariants`.
+## Second-season repeatability (source-verified mechanics)
 
-## Gaps
+- `usedMl` resets on the first `ensureFieldWater` of the new crop year (`normalizeWater`) — but only
+  when `state.water.lastIrrigationYearIndex !== yearIndex`. **Caveat:** `recordWateringRound` in
+  `water-operations.ts` also stamps `lastIrrigationYearIndex` (sibling finding DV-03); on a farm that
+  uses labour `water_round` chores this can steal the reset stamp and pin the surface right at
+  "remaining 0" into season two. This audit did not confirm the chore path is enabled for this entity
+  but flags the shared risk.
+- `expiresYearIndex` persists across the year boundary and the right is refused once
+  `expiresYearIndex < yearIndex` (`WATER_RIGHT_EXPIRED` through the notice/probe path).
+- `burstUntilDay` is an absolute day (`year*365 + day + 21`), so it persists across the boundary.
+- Drought state is re-derived each tick from `state.events`; it is not persisted on the right, so a
+  change of drought event re-evaluates the cutoff correctly on the next tick.
 
-RS-02 (implicit well bypass), RS-03 (observed capacity basis), RS-04 (economic payback). Runtime success is explicitly not claimed.
+## Invariants that would catch a bad write
+
+`assertWater` in `engine/state/invariants-sensing-marketing-water.ts` runs from the invariant sweep:
+duplicate right ids, `usedMl > annualLimitMl`, zero-capacity wells, non-safe-integer irrigation-event
+cents and day/year bounds are all rejected. A move to integer litres (RS-12) should be reconciled
+against this check.
+
+## Findings referenced
+
+- RS-02 (High), RS-03 (High), RS-04 (High), RS-06 (Medium), RS-12 (Low).

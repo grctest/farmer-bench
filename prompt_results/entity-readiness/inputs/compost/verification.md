@@ -1,55 +1,105 @@
-# Verification — `compost`
+# Verification
 
-## What was read (current source / docs)
+Static re-verification on **2026-12-29** against the current `src/` and
+`lat.md/` tree. No fixed-seed public-dispatcher probe was run (not authorized),
+so **no runtime-probed** claim is made in this bundle.
 
-- Prompt in full: `prompts/plan-prompt/input-04-compost.md`.
-- Design docs (`lat.md/` non-test Markdown focus set): `crops.md` (Nutrients and fertilizer;
-  Soil amendments and biologicals), `catalog-domains.md`, `enterprise-economics.md`,
-  `nutrient-herd-detail.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`,
-  `tool-plumbing.md`, `tools.md`, `error-model.md`, `land-water.md`; plus root `README.md` and
-  `CHANGELOG.md` (compost/amendment entries). `lat.md/tool-catalog.md`, `tool-plumbing.md` and
-  `tools.md` were used as the implementation map. No `plans/` or `deferred/` used for status.
-- Source anchors traced (all `src/farmbench/...`):
-  - Catalog: `catalog/products.ts#ProductCatalogSchema/#loadProductCatalog/#parseProductCatalog`,
-    `catalog/schemas.ts#CROP_IDS`, `catalog/data/products/soil_amendment.json#compost`.
-  - Engine: `engine/soil-amendments.ts` (whole file), `engine/crop-nutrients.ts#amendmentNitrogenCreditPerTick`,
-    `engine/agronomy.ts` (uptake/water/N call sites), `engine/soil.ts#nitrateLeachingKgHa/#runoffForField`,
-    `engine/fertilizer.ts`, `engine/input-market.ts#placeInputOrder/#deliverDueInputOrders/#cancelInputOrder`,
-    `engine/market-system.ts` (morning delivery caller), `engine/manure-storage.ts#applyFinishedCompost`,
-    `engine/crop-completion.ts#applyPlantCompletion` (prepaid path),
-    `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`,
-    `engine/state/invariants.ts#assertStateInvariants`,
-    `engine/state/invariants-extra.ts` (amendment checks), `engine/state/foundation-seams.ts`.
-  - Tools/dispatcher: `tools/registry/soil-amendments.ts#soilAmendmentToolEntries`,
-    `tools/registry/inputs.ts#inputsToolEntries`, `tools/registry.ts#TOOL_REGISTRY/#fallbackInputSchema/#mutationToolArgKeys/#REQUIRED_TOOL_ARGS/#availableToolsForState/#providerVisibleTools/#exportToolSchemas`,
-    `tools/input-schema-fallbacks.ts#fallbackArgKeysFor/#COMMON_TOOL_ARG_KEYS`,
-    `tools/registry-types.ts#toolStatusForCode/#TOOL_ARG_ALIASES`,
-    `tools/tool-codes.ts#TOOL_RESULT_CODES/#DOMAIN_REJECTION_CODES/#isKnownToolCode`,
-    `runner/dispatcher.ts#invokeToolCore` (unregistered-code branch),
-    `providers/session.ts#runProviderDay` (harness-error terminal gate).
-  - Observation: `engine/observe-views.ts#soilAmendmentAlerts` (alert consumption),
-    `engine/observe.ts#buildObservation`.
-  - Peripheral (checked, not on the compost path): `engine/varieties.ts#varietiesForCrop/#rankVarieties`,
-    `catalog/seed-populations.ts#seedRateSeedsPerAcre/#seedPopulationForCrop`.
-- Prior report in the same folder read as **historical lead only**; no prior status was carried as open
-  without current source confirmation.
+## Source symbol anchors
 
-## Configuration used for evidence
+All anchors named by the prompt resolve to an exported symbol in the current
+tree.
 
-Seed `1` (declared, not re-probed), ruleset `realism_v1`, canonical `standard` opening, 365-day horizon.
-Material claims are labelled `source-verified`; committed artifacts (if referenced) are dated only.
+| Anchor | File | Exported | Live caller / consumer |
+|---|---|---|---|
+| `catalog/products.ts#ProductCatalogSchema` | present | yes | `parseProductCatalog` |
+| `catalog/products.ts#loadProductCatalog` | present | yes | catalog loader |
+| `catalog/schemas.ts#CROP_IDS` | present | yes | crop catalog validation |
+| `engine/fertilizer.ts#isFertilizerProductId` | present | yes | fertilizer work-order path |
+| `engine/fertilizer.ts#fertilizerNutrientApplication` | present | yes | fertilizer work-order path |
+| `engine/soil.ts#applyNutrients` | present | yes | fertility / manure / amendment N credit |
+| `engine/soil.ts#applyLime` | present | yes | lime work-order settlement |
+| `engine/soil-amendments.ts#AMENDMENT_PROFILES` | present | yes | status, observation, amendment math |
+| `engine/soil-amendments.ts#applySoilAmendment` | present | yes | `soil-amendments.ts` tool; `applyFinishedCompost` |
+| `engine/varieties.ts#varietiesForCrop` | present | yes | variety selection (out of compost scope) |
+| `engine/varieties.ts#rankVarieties` | present | yes | variety ranking (out of compost scope) |
+| `catalog/seed-populations.ts#seedRateSeedsPerAcre` | present | yes | planting (out of compost scope) |
+| `catalog/seed-populations.ts#seedPopulationForCrop` | present | yes | planting (out of compost scope) |
+| `engine/tick.ts#runTick` | present | yes | facade tick loop |
+| `engine/ledger.ts#postLedgerEntry` | present | yes | amendment + input purchase postings |
+| `engine/scoring.ts#scoreFarmRun` | present | yes | NAV / terminal scoring |
+| `engine/state/invariants.ts#assertStateInvariants` | present | yes | dispatcher + tick validation |
+| `engine/soil.ts#nitrateLeachingKgHa` | present | yes | `updateSoilWithFlux`, observation |
+| `engine/soil.ts#runoffForField` | present | yes | field weather, automation, observation |
+| `engine/soil-amendments.ts#amendmentDurationDays` | present | yes | `isActiveAmendment`, N credit, observation |
+| `engine/soil-amendments.ts#isActiveAmendment` | present | yes | amendment factors and alerts |
+| `engine/soil-amendments.ts#amendmentAlerts` | present | yes | `observe-views.ts#buildObservationTail` |
+| `engine/crop-nutrients.ts#amendmentNitrogenCreditPerTick` | present | yes | `agronomy.ts` per-tick soil pass |
 
-## Not done (per operator constraint)
+## Registry / schema verification
 
-- No `bun test`, `npm test`, check chain, CI or harness execution.
-- No live model provider / LLM API.
-- **No fixed-seed dispatcher probe** (no explicit authorization). Runtime behavior was **not re-probed**;
-  a source-only audit can establish defects/impossibilities but cannot claim runtime success.
-- No source, test, catalog, config or `lat.md/` file modified.
+Read-only introspection of `exportToolSchemas()` and `findTool(...)` (no
+dispatcher invocation) confirmed:
 
-## Result summary
+| Tool | Registered | Domain / phase | Provider-visible | Provider properties (closed) |
+|---|---|---|---|---|
+| `apply_soil_amendment` | 1 entry, order 24.95 (`soilAmendmentToolEntries`) | `field_work`, `M/A/E` | yes | `action, amendment_id, field_id, …` plus 4 echoed unmodelled arg families and the field_work alias set; `additionalProperties: false` |
+| `get_amendment_status` | 1 entry, order 24.96 | `field_work`, `*` (read-only) | yes | `days, field_id, fromDay, limit, mode, toDay, yearIndex, zone_id, dry_run` |
+| `order_input` | 1 entry, order 51 (`inputsToolEntries`) | `inputs`, `M/A/E` | yes | domain `inputs` schema (price derived from catalog/index/supplier) |
 
-Overall **Partially functional**. Technical support: source-live engine loop with two High gaps
-(unregistered `OUT_OF_WINDOW` → harness error; `apply_soil_amendment` provider schema omits `fieldId`).
-Economic viability: **not established / not verifiable**. Findings F-01..F-07 in
-[findings-and-fixes.md](findings-and-fixes.md).
+- `apply_soil_amendment` has no `available` predicate and no `prerequisite`, so
+  it is reachable in every `M/A/E` state. `get_amendment_status` is readable in
+  every phase.
+- Dispatch validation (`validationInputSchema`) for `apply_soil_amendment` is the
+  domain-wide `field_work` migration schema (2,005 properties), which admits
+  price/rate/quantity keys that the handler ignores and does not echo (L-2).
+
+## Result-code verification
+
+| Code | Emitted by | Registered in `tools/tool-codes.ts` |
+|---|---|---|
+| `OK` | handler | yes |
+| `UNKNOWN_FIELD` | handler | yes |
+| `UNKNOWN_PRODUCT` | handler | yes |
+| `RECORD_CAP_EXCEEDED` | handler | yes |
+| `INSUFFICIENT_FUNDS` | handler (canonicalized to `INSUFFICIENT_CASH`) | yes |
+| `OUT_OF_WINDOW` | `applySoilAmendment` → `apply_soil_amendment` | **no** (C-1) |
+| `MISSING_INVENTORY` | `applySoilAmendment` when `requireInventory` | **no** (L-1, unreachable today) |
+
+## lat.md references
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/crops.md` (Soil; Nutrients and fertilizer; Soil amendments and biologicals) | yes |
+| `lat.md/catalog-domains.md` | yes |
+| `lat.md/enterprise-economics.md` | yes |
+| `lat.md/land-water.md` | yes |
+| `lat.md/nutrient-herd-detail.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/invariants.md` | yes |
+| `lat.md/environmental-systems.md` | yes |
+| `lat.md/state-seams.md` | yes |
+
+## Committed artifacts consulted (`committed-artifact`)
+
+- `tests/unit/engine/soil-amendments.test.ts` — closed vocabulary, neutral
+  defaults, ledger charge + record, factors, record cap, tool reachability.
+- `tests/unit/tools/wave-c-regenerative.test.ts:112-131` — 730-day biochar
+  duration survives the year boundary.
+- `tests/unit/engine/enh-input-market-honesty.test.ts:363-448` — record
+  duration/end persists across the boundary; unmodelled args echoed.
+- `tests/unit/engine/agent-readiness-v2-crossfile.test.ts:69-80` — N credit is
+  amortised over `persistenceDays × 4` ticks.
+
+## Summary
+
+- Prompt anchors checked: 22; missing: 0; unexported: 0.
+- Provider schemas inspected: 3 (`apply_soil_amendment`, `get_amendment_status`,
+  `order_input`).
+- Unregistered handler codes found: 2 (`OUT_OF_WINDOW`, `MISSING_INVENTORY`).
+- Runtime probe: not performed.
+

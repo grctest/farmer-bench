@@ -1,38 +1,78 @@
-# Stage 8: Observation and alerts
+# 8. Observation and alerts
 
-**Stage verdict: Partially functional** — evidence class **source-verified** (no runtime probe).
+## Scope
+
+Verify `get_infrastructure_status`, `buildObservation` and the inspection/failure alerts disclose
+each generator's condition, due day, overdue days and failed state, plus the next enabling tool.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `get_infrastructure_status` (order 59.94, `phase:'*'`) and `get_power_status` (order 80, `phase:'*'`) are provider-visible reads |
-| Reachable | PASS | both phase `'*'`, no prerequisite; schema-less/generated read keys admitted |
-| Executed | PASS | handlers project persisted state and derived gates |
-| Effective | PARTIAL | status tool discloses due/overdue/failed/enabling tool and fuel; observation asset rows omit several of those fields (GN-03) |
-| Observable and recoverable | PASS | failure/due notices and low-reserve/outage alerts carry enabling tools |
-| Settled and durable | PASS | read-only; no state mutation |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+| Check | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Status readout of condition/due/failed/repair | `src/farmbench/tools/registry/infrastructure.ts` `get_infrastructure_status` (`phase:'*'`) | pass | source-verified |
+| `overdueDays` in status | status maps `infrastructureOverdueDays(state, asset)` | pass (wrong value due to F-GEN-01) | source-verified |
+| `daysUntilDue` in status | status uses `Math.max(0, asset.dueDay - state.clock.day)` — year-blind, never negative | **gap** | source-verified |
+| `enablingTool` in status | `failed ? 'repair_infrastructure_asset' : overdue > 0 ? 'inspect_infrastructure_asset' : null` | pass (false overdue from F-GEN-01) | source-verified |
+| `serviceFactor` / `serviceAvailable` | status calls `infrastructureKindFactor` and `infrastructureServiceFactor` | pass; `serviceAvailable` can be true while `generatorUsable` is false | source-verified |
+| Observation assets rows | `src/farmbench/engine/observe-views.ts#projectInfrastructureView` (`assets[]`) includes `id, kind, conditionPct, dueDay, daysUntilDue, failed, floodProtected` | pass (subset) | source-verified |
+| Observation asset watch | `src/farmbench/engine/observe-views.ts#projectAssetWatch` maps generator to `power`, with `serviceState`, `overdueDays`, `daysUntilDue`, `dueDay`, `repairCostCents`, `enablingTool` | pass | source-verified |
+| Failure / due alerts | `advanceInfrastructureNight` notices `INFRASTRUCTURE_FAILED`, `INFRASTRUCTURE_FAILED_GENERATOR`, `INFRASTRUCTURE_INSPECTION_DUE`; `buildObservationTail` projects notices with `noticeEnablingTool` | pass | source-verified |
+| Low fuel alert | `src/farmbench/engine/power-system.ts#lowGeneratorReserveAlert` added to `buildObservationTail` alerts with `enablingTool:'refuel_generator'` | pass | source-verified |
+| Power status fuel/capacity/availability | `src/farmbench/tools/registry/operations.ts` `get_power_status` (`phase:'*'`) returns `available`, `generatorKw`, `generatorFuelL`, `autoTransfer`, `lowReserveAlert` | pass | source-verified |
+| Power status generator condition / failed id | none | **gap** | source-verified |
+| Power status next-enabling tool | `enablingTool: 'settle_power_export'` even when power is unavailable | **misleading** | source-verified |
 
-## Complete trace (source-verified)
+## End-to-end trace
 
-- **Public tool / action + exact schema.** `get_infrastructure_status` (infrastructure.ts:418–470) is a read with no input schema (generated read keys); `get_power_status` (operations.ts:976–1043) declares `inputSchema` via `schemaWithExtraArgs(..., {generatedKwh: {type:'number', minimum:0}})` and validates/normalizes that key.
-- **Registration / availability predicate.** Both registered once; `phase:'*'`; no placeholder; `providerVisibleTools` admits them.
-- **Handler.** `get_infrastructure_status` maps each asset to `{...asset, overdueDays: infrastructureOverdueDays(...), daysUntilDue, enablingTool, serviceFactor, serviceAvailable}` plus, for a field-scoped asset, `blockingCode`/`failedAssetIds`/`failedKinds`/`scope`/`enablingTool` from `infrastructureFieldGate`. `get_power_status` returns the power seam, `available`, `generatorKw/FuelL`, `autoTransfer`, installed switch conditions, `lowReserveNights`, `lowReserveAlert`, outage hazard and export quote.
-- **Engine mutation.** None — read-only handlers.
-- **Scheduler/Night caller.** Not a caller; observation is rebuilt per provider round by `src/farmbench/engine/observe.ts#buildObservation` (via `observe-views.ts#projectInfrastructureView` at 4523 and `#projectAssetWatch` at 2800).
-- **Persisted state and invariants.** Reads `extendedSystems.infrastructure.assets[]`, `extendedSystems.power`, `extendedSystems.automationAssets`, field/notice state; no writes.
-- **Observation/alert.** `observation.infrastructure.assetWatch` rows for generator: `kind:'power'`, `affects:['power']`, `serviceState` and `enablingTool` `repair_infrastructure_asset`/`inspect_infrastructure_asset`/`get_power_status` (`observe-views.ts:2444, 2462, 2515, 2588–2613`). `observation.infrastructure.power` publishes fuel/kW/reserve/paused automation (2898–2916). `lowGeneratorReserveAlert` (`power-system.ts:805–827`) is fanned into `observation.alerts` as an event with `enablingTool:'refuel_generator'` (observe-views.ts:5035, 5084–5086). Deadline/alerts in `observe-alerts.ts`: `generator_refuel` when fuel ≤ 0 (955–962), `power:outage` (1713–1720, 3239–3249), `noticeEnablingTool` map entries for `GENERATOR_LOW_RESERVE`/`POWER_UNAVAILABLE`/`INFRASTRUCTURE_FAILED` (4446–4468).
-- **Ledger/NAV settlement.** None.
+- **Public tools/actions:** `get_infrastructure_status`, `get_power_status` (read-only, phase `'*'`),
+  plus the `notices` and `alerts` sections of every `Observation`.
+- **Availability predicate:** both reads are always registered and provider-visible.
+- **Handler / engine mutation:** `get_infrastructure_status` is a pure projection over
+  `extendedSystems.infrastructure.assets`; `get_power_status` is a pure projection over
+  `extendedSystems.power` plus `lowGeneratorReserveAlert` and `powerExportQuoteCents`.
+- **Scheduler/Night caller:** `buildObservation` is rebuilt after each tick; the asset-watch and
+  power views are produced by `projectInfrastructureView` and `projectAssetWatch` inside
+  `buildObservationContext`. `buildObservationTail` merges `state.notices` into the notice slice.
+- **Persisted state and invariants:** read-only; `assertInfrastructureState` still guards the
+  source state. Notice ids are deduplicated by `mergeNoticesById`.
+- **Alert surface:** `lowGeneratorReserveAlert` is in the `alerts` fan-in, with `enablingTool`.
+  Infrastructure failure/due notices are in `notices` (not `alerts`) with the same enabling tool.
+- **Ledger / NAV settlement:** none (read-only).
+- **Repeatability:** notices are projected under a bounded slice (`MAX_OBSERVED_NOTICES`,
+  actionable-first); older reminders can be dropped when the cap binds.
 
-## Entity-specific checks
+## Gaps and defects
 
-- `get_infrastructure_status` discloses each generator's `conditionPct`, `dueDay`, `overdueDays`, `daysUntilDue`, `failed`, `enablingTool` and `serviceFactor` — source-verified at infrastructure.ts:427–445.
-- Night notices disclose the next enabling tool (`inspect_infrastructure_asset` when due, `repair_infrastructure_asset` when failed), and `get_power_status` discloses `lowReserveAlert` with `refuel_generator`.
-- **GN-03 (Low, historical GN-STATUS-FIELD-PARITY still open):** `src/farmbench/engine/observe-views.ts#projectInfrastructureView` builds `assets[]` rows with only `{id, kind, conditionPct, dueDay, failed, floodProtected, floodProtectedThroughDay?, floodProtectedYearIndex?}` (2843–2856). It omits `overdueDays`, `daysUntilDue`, `enablingTool`, `serviceFactor`, `serviceAvailable`, `repairCostCents` and `lastInspected*` that `get_infrastructure_status` publishes for the same generator. `assetWatch` supplies condition/serviceState/enablingTool but no due day/overdue; `infrastructure.power` supplies fuel. An agent that never calls the status tool lacks a disclosed due-day countdown for its generator. Fix detail in findings-and-fixes.md.
+- **F-GEN-07 (Low):** `get_infrastructure_status` uses
+  `daysUntilDue: Math.max(0, asset.dueDay - state.clock.day)` while the asset watch uses
+  `infrastructureDaysUntilDue`. On a cross-year boundary the two disagree and the status row never
+  reports a negative countdown.
+- **F-GEN-05 (Medium):** `get_power_status` always publishes `enablingTool:'settle_power_export'`.
+  When `power.available === false` because the generator asset failed, the readout does not name
+  `repair_infrastructure_asset`, and does not expose the failed generator id or condition. The
+  `POWER_UNAVAILABLE` notice in `automation.ts` says "Refuel the generator or buy_automation" and
+  carries `enablingTool:'refuel_generator'`, which cannot clear a failed generator.
+- **F-GEN-09 (Low):** `get_infrastructure_status` reports `serviceAvailable:true` for a registered
+  generator at condition 100 even when `autoTransfer` is false and the unit can never carry load.
+- The observation's `assets[]` rows are intentionally a smaller projection than
+  `get_infrastructure_status`; `overdueDays` and `enablingTool` are reachable through `assetWatch`,
+  so this is not a hidden-state defect by itself.
 
-## Findings
+## Gate assessment
 
-- GN-03 (Low) — see [findings-and-fixes.md](findings-and-fixes.md).
+| Gate | Result |
+|---|---|
+| Exposed | pass |
+| Reachable | pass |
+| Executed | pass |
+| Effective | pass — state is disclosed |
+| Observable/recoverable | **partial** — failed-generator recovery hint is wrong in power notices; status countdown is year-blind |
+| Settled/durable | pass |
+| Repeatable/economical | pass |
 
-Back to the [pack index](README.md).
+## Status
+
+**Partially functional.** Observation exists and is rich, but the recovery hint for a failed
+generator is wrong and the status countdown disagrees with the shared year-aware helper.
+
+**Evidence class:** `source-verified`. **Runtime probe:** none.

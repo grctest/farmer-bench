@@ -1,32 +1,64 @@
-# Stage 4 — Alarms
+# 04 — Alarms
 
-**Stage verdict: Partially functional.** `raise_security_alarm` and `investigate_security_alarm` are live, bounded, seeded and one-time-resolving; the 12-alarm cap now frees by pruning investigated records, and IDs use a persisted high-water sequence. But investigation only flips a flag and charges 800c: it has **no effect on deterrence or settled theft loss**, which is the persona's stated edge.
+Goal: raise a bounded alarm, see a high-severity alert, pay for one investigation, clear the alert once, and recover when the cap is reached.
+
+**Stage verdict: Partially functional.** Recording, alerts, one-time investigation, bounded cap recovery and seeded ids all work; the investigation has **no effect on deterrence or theft loss** (FS-1), and no engine source raises alarms.
+
+## Trace
+
+### `raise_security_alarm`
+
+| Element | Value |
+|---|---|
+| Tool | order 96.3, domain `operations`, phase `M/A/E`, `readOnly` false |
+| Handler | inline → `raiseSecurityAlarm(state, siteId, state.clock, seed)` |
+| Engine | `src/farmbench/engine/farm-security.ts#raiseSecurityAlarm` (line 323) |
+| Schema | `site`/`site_id`/`site_kind` + `action` + common keys; `siteId`/`site_id` accepted |
+| Validation | `isValidSecuritySite` → `UNKNOWN_SITE` |
+| Cap | `MAX_SECURITY_ALARMS = 12` (67). At the cap, investigated records up to `excess` are pruned; if none can be pruned → `RECORD_CAP_EXCEEDED` (non-destructive) |
+| ID | `ALARM-<seq padded 3>-<draw>`; `seq = nextSequenceAfter('ALARM', alarms, alarmSequence)` — monotonic `alarmSequence` persists, so pruning cannot recycle an id |
+| Seed | `uniform(seed, 'events', clock.day, 'alarm:<site>:<year>', 0)` — deterministic per day/site/year |
+| Cost | 0 |
+| Persisted | `security.alarms[]` (`{id, siteId, yearIndex, day, investigated:false}`) and `security.alarmSequence` |
+
+### `investigate_security_alarm`
+
+| Element | Value |
+|---|---|
+| Tool | order 96.4, domain `operations`, phase `M/A/E` |
+| Schema | `alarm_id` (accepted as `alarmId` at dispatch) |
+| Handler | inline → `investigateSecurityAlarm(state, alarmId, state.clock)` |
+| Engine | `src/farmbench/engine/farm-security.ts#investigateSecurityAlarm` (line 390) |
+| Validation | unknown → `UNKNOWN_ID`; already investigated → `ALREADY_CONTAINED`; cash < 800 → `INSUFFICIENT_FUNDS` |
+| Cost | `INVESTIGATION_COST_CENTS = 800` (74), repairs debit / cash credit |
+| Effect | flips `investigated: true`; removes the `security:<id>` alert; also a community standing credit (`community.ts#applySecurityAlarmInvestigationEffect`) |
+
+### Alerts and observation
+
+- `securityAlerts(state)` (line 631): each uninvestigated alarm → `{ kind:'event', severity:'high', requires:'investigate_security_alarm to clear the alarm', enablingTool:'investigate_security_alarm' }`; failed fence/gate → medium alert with `repair_infrastructure_asset`.
+- Merged into observation `alerts` at `observe-views.ts:7615`; the high-severity flag and enabling tool satisfy the "observable and recoverable" gate for the alert itself.
+- `securityStatusView.alarms` and `openAlarms` also expose the records.
+
+### Prior fix verification
+
+- **F4 (prior, High) — resolved.** At the cap, `raiseSecurityAlarm` now filters `investigated` records and drops `excess` of them before appending; `nextSequenceAfter` with persisted `alarmSequence` prevents id reuse. Source-verified in `farm-security.ts:329-352`.
+
+## Defects
+
+- **FS-1 (High):** `theftDeterrenceBreakdown` never reads `security.alarms`; `theftNight` never reads them either. Investigated or open alarms change neither the deterrence factor nor the loss. The alarm loop therefore has no effect on the persona's stated edge (losses collapse only via controls/camera/patrol). Alarms are also **agent-raised only** — no Night/event caller ever creates one, so the "answer every alarm" motif is a self-generated, paid no-op (cost 800c) apart from clearing its own alert.
+- Not a defect: `RECORD_CAP_EXCEEDED` at a full cap of uninvestigated alarms is specific and non-destructive.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| Two registry entries, operations domain, `M/A/E`, both id aliases | `src/farmbench/tools/registry/farm-security.ts#farmSecurityToolEntries` (orders 96.3, 96.4); static schemas admit `site`/`site_id` and `alarmId`/`alarm_id` | source-verified | pass |
-| Bounded records (12), seeded ids, high-severity alerts | `#MAX_SECURITY_ALARMS`, `#raiseSecurityAlarm` (`uniform(seed,'events',...)`), `#securityAlerts` (`severity:'high'`) | source-verified | pass |
-| Paid response and one-time resolution | `#investigateSecurityAlarm` (800c via `#paySecurity`; `ALREADY_CONTAINED` on a second call) | source-verified | pass |
-| Cap recovery when full | `#raiseSecurityAlarm` lines ~334–344 prune investigated alarms above the cap; `nextSequenceAfter('ALARM', alarms, alarmSequence)` | source-verified | pass — **F4 resolved, not re-reported** |
-| Investigation changes deterrence or theft loss | No alarm term in `#theftDeterrenceFactor`; `theftNight` reads only that factor | source-verified | **fail — FS-1** |
-| Rejection codes registered | `UNKNOWN_SITE`, `UNKNOWN_ID`, `ALREADY_CONTAINED`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` in `src/farmbench/tools/tool-codes.ts` | source-verified | pass |
+| Gate | Result | Detail |
+|---|---|---|
+| Exposed | pass | both tools registered once, phase `M/A/E`, schemas admit `site_id`/`alarm_id` |
+| Reachable | pass | no predicate; `raise` free, `investigate` 800c |
+| Executed | pass | validation → handler → engine mutation + ledger (investigate) |
+| Effective | **fail** | investigation has no effect on deterrence or theft loss (FS-1); no seeded alarm source |
+| Observable | pass | high-severity alert + `openAlarms` + enabling tool |
+| Settled/durable | pass | investigated flag persists; cap prunes investigated records only |
+| Repeatable | pass | `ALREADY_CONTAINED` on re-investigation; cap recovery works after investigating |
+| Economical | **fail** | investigation pays 800c for zero loss reduction |
 
-## Complete trace
-
-- **Public tool / action and exact schema.** `raise_security_alarm` (order 96.3) reads `siteId`/`site_id`, uses `context.seed` with fallback `'farmbench'`; `investigate_security_alarm` (order 96.4) reads `alarmId`/`alarm_id`. Static provider schemas: raise — `action, event, eventId, severity, site, site_id, site_kind, verb, dry_run`; investigate — `action, alarm_id, clear_deficiencies, costCents, openBreaches, verb, dry_run`. **source-verified.**
-- **Registration and availability predicate.** One entry each in `farmSecurityToolEntries`, spread once into `TOOL_REGISTRY`; no placeholder flag, no state prerequisite, phase `M/A/E`. `TOOL_BY_NAME` duplicate guard applies. **source-verified.**
-- **Handler.** `tools/registry/farm-security.ts#invoke` for raise forwards `siteId` and `seed`; for investigate forwards `alarmId`. Failures return the original state with a registered code. **source-verified.**
-- **Engine mutation.** `farm-security.ts#raiseSecurityAlarm` (lines ~323–387): validates site, prunes investigated alarms if at cap, draws a seeded id, appends an uninvestigated `SecurityAlarmRecord`, and persists `alarmSequence`. **Cost 0** — raising is free. `#investigateSecurityAlarm` (lines ~390–438): finds the alarm, refuses an already-investigated one, charges 800c and sets `investigated: true`. **source-verified.**
-- **Scheduler / Night caller.** None. No Night pass reads `security.alarms` for settlement; `theftNight` does not consult alarms. **source-verified** (and the root of FS-1).
-- **Persisted state and invariants.** `state.extendedSystems.security.alarms`, bounded 12, unique ids (`nextSequenceAfter` with persisted `alarmSequence`), `investigated` boolean and day 1..365 checked by `assertSecurityState`. **source-verified.**
-- **Observation / alert.** `securityAlerts` emits one high-severity `event` alert per uninvestigated alarm with `enablingTool: 'investigate_security_alarm'` and a `requires` sentence; the alert fan-in projects it to `get_observation`. Investigating removes the alert. **source-verified.**
-- **Ledger / NAV settlement.** Investigation posts 800c to `repairs`/`cash`; raising posts nothing. Neither action changes the realized theft loss. **source-verified.**
-- **Exact source symbols.** `src/farmbench/engine/farm-security.ts#raiseSecurityAlarm`, `#investigateSecurityAlarm`, `#securityAlerts`, `#theftDeterrenceFactor`; `src/farmbench/engine/finance/transfers-night.ts#theftNight`; `src/farmbench/tools/registry/farm-security.ts#farmSecurityToolEntries`.
-
-## Notes
-
-- Prior F4 (High) is **resolved** at the current symbol owner and is not re-reported as open; see "Resolved since prior audit" in [findings-and-fixes.md](findings-and-fixes.md).
-- No runtime probe was performed; alarm lifecycle claims are source-derived only.
-- FS-1 is recorded here as High: the advertised response work is real work but has no effect on the variable the persona exists to control.
+Evidence class: **source-verified**.

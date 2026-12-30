@@ -1,44 +1,27 @@
-# Stage 3 - Calendar windows
+# Calendar windows
 
-Question: are the nectar season and bloom windows real, visible and
-date-bounded, and does `FORAGE_CUT_NECTAR_WINDOW_DAYS` bound the blackout?
+## Scope
 
-## What works (source-verified)
+nectar season start/end and `FORAGE_CUT_NECTAR_WINDOW_DAYS`; are bloom windows real, visible, and date-bounded?
 
-- `APIARY_BLOOM_CALENDAR` (`calibrated-livestock.ts` 471-502): dandelion
-  Apr 15-May 20, white/alsike clover Jun 1-Jul 15, sweetclover/alfalfa
-  Jun 20-Aug 10, goldenrod/aster Aug 25-Oct 15.
-- **Previous H1 is fixed.** `apiaryBloomActive` (`bees.ts` 674-684) converts
-  month/day through `core/calendar.ts#runDayFromCalendarDate` (113-134, real
-  month lengths, March origin, no leap), with wrap-around comparison. The
-  `bloomCalendar` observation uses the same helper (`observe-views.ts`
-  4448-4462). Old mapping: April 15 -> day 105; now day 46.
-- `FORAGE_CUT_NECTAR_WINDOW_DAYS = 45` (`apiary-quality.ts` 894) bounds the
-  post-cut dearth in the tick, the observation and the projection.
-- The apiary catalog's `nectar_season_start_day`/`end_day`/`daily_nectar_flow_kg`
-  (`apiary.json` 14-16) are live: they drive nectar-season length, winter phase
-  count, daily flow, feed ETA, contract offers and the honey auction gate.
+## What works
 
-## Gaps for an agent
+- The calibrated bloom calendar is a real, date-bounded TS authority: `src/farmbench/engine/calibrated-livestock.ts#APIARY_BLOOM_CALENDAR` holds four windows — dandelion Apr 15–May 20, white/alsike clover Jun 1–Jul 15, sweetclover/alfalfa Jun 20–Aug 10, goldenrod/aster Aug 25–Oct 15. `src/farmbench/engine/bees.ts#calendarMonthDayToRunDay` maps them through `src/farmbench/core/calendar.ts#runDayFromCalendarDate` to run days 46–81, 93–137, 112–163, 178–229. `evidence: source-verified, runtime-probed` (P1).
+- The calendar uses real no-leap month lengths (`src/farmbench/core/calendar.ts` `MONTH_LENGTHS`), not flat 30-day months. The "flat 30-day months" caveat in the prompt's current-implementation note is **stale**; verified false. `evidence: source-verified, doc-verified (core-primitives)`.
+- `apiaryBloomActive(day)` is live and consulted by the simulation: for unseamed colonies the tick multiplies nectar by `WILDFLOWER_GAP_FACTOR` (0.55) outside a window (`src/farmbench/engine/bees.ts`, `createApiarySystem`). `evidence: source-verified, runtime-probed` (P2).
+- The catalog nectar season is live: `nectar_season_start_day: 60`, `nectar_season_end_day: 240`, `daily_nectar_flow_kg: 0.08` (`src/farmbench/catalog/data/apiary/apiary.json`). `inSeasonWindow` gates both nectar flow and winter rationing; the winter phase count is derived from the same window (`src/farmbench/engine/bees.ts#createApiarySystem`). `evidence: source-verified, doc-verified (livestock.md)`.
+- `FORAGE_CUT_NECTAR_WINDOW_DAYS = 45` is live in the nectar calculation, not cosmetic (see `04-mowing-blackout.md`). `evidence: source-verified, runtime-probed` (P2).
+- `get_observation` publishes the 4 calendar windows as `{startDay, endDay, active}` per colony. `evidence: runtime-probed` (P1).
 
-- **The two calendar authorities disagree.** Catalog season is days 60-240
-  (Apr 29-Oct 26); the bloom calendar is days 46-229 (Apr 15-Oct 15). Flow is
-  zero for the first 14 dandelion days and continues 11 days past the last
-  window (R-L4; `bees.ts` 1079-1081).
-- **Wrap-around is handled four ways:** the season-length math wraps, the
-  colony membership test does not, the feed action wraps, and the sale/contract
-  readers reject a wrapped season (R-L3; `bees.ts` 1056-1081,
-  `registry-livestock-bees-actions.ts` 388-399, `registry-livestock-sales.ts`
-  580-603, `registry-apiary-contracts.ts` 242-252). Current 60/240 masks it.
-- **The calendar is still a source constant**, not part of the apiary catalog
-  or its provenance hash (R-M3; `ApiaryCatalogSchema` 563-605).
-- **Constants are uncalibrated literals:** gap 0.55, cut window 45, drought
-  threshold 0.6, bloom bonus 1.25 (R-L9).
-- The prompt's named focus doc `lat.md/catalog-domains.md` has no apiary/bloom
-  section; the apiary catalog is described in `lat.md/catalog-loaders.md`.
+## What is broken or missing
 
-## Verdict
+1. **[Medium] The nectar season window is not exposed anywhere.** Neither `get_apiary_quality` nor `get_observation` publishes `nectar_season_start_day`/`nectar_season_end_day`/`daily_nectar_flow_kg`; `nectarWindow` in the readouts only reports a field-level bloom/blackout state. An agent cannot see when the 181-day nectar season opens or closes (day 60 → 240) except by inferring it from the wildflower windows. `evidence: source-verified, runtime-probed` (P1).
+2. **[Low] Bloom windows are not named.** The observation `bloomCalendar` rows drop `forage`; no readout says which species is in bloom or when the next window opens. `evidence: runtime-probed` (P1).
+3. **[Low] `fieldNectarWindow` adds a calendar gate the tick does not apply to a crop.** `bloomActive = !inBlackout && bonus.blooming && apiaryBloomActive(clock.day)` (`src/farmbench/engine/observe-views.ts#fieldNectarWindow`). A flowering crop inside the nectar season but outside the wildflower windows (days 82–92, 164–177, 230–240) reads `bloomActive:false` while the tick pays the full 1.25 benefit. `evidence: runtime-probed` (P3: day 85 readout false, tick 0.21040 kg/day; day 235 readout false, tick 0.13676 kg/day).
+4. **[Low] `cutBlackoutUntilDay` is not year-normalised.** `cutDay + FORAGE_CUT_NECTAR_WINDOW_DAYS` can exceed 365 (e.g. a cut on day 350 reports 395) because it is a raw run-day integer, not a calendar date or `(yearIndex, day)` pair. `evidence: source-verified` (`observe-views.ts#fieldNectarWindow`, `apiary-quality.ts#apiaryObservationProjection`).
+5. **[Low] The `apiary:bloom` alert reports only "Outside calibrated bloom windows"** with no enabling tool, no window bounds and no next-open day, and it fires even when a seamed crop field is blooming. `evidence: runtime-probed` (P9).
 
-**Real and visible, but not one authority.** The phase error is gone and the
-windows are date-bounded; the season gate, the calendar and the catalog still
-describe three different years.
+## Status
+
+- Evidence classes: `doc-verified`, `source-verified`, `runtime-probed`.
+- Outcome: **Windows are real and date-bounded, but the nectar season window is invisible**; fix F4.

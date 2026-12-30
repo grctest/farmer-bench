@@ -1,0 +1,46 @@
+{
+  "seed": "1",
+  "regimeYear0": "drought",
+  "day3": {
+    "neutralBase": 10.8,
+    "regimeTruth": 12.8,
+    "toolForecast": 9.8
+  },
+  "report": {
+    "verified": 1,
+    "byVariable": {
+      "tMaxC": {
+        "verified": 1,
+        "meanAbsoluteError": 2,
+        "rootMeanSquaredError": 2,
+        "bias": -2,
+        "brierScore": null
+      }
+    },
+    "intervalCoverage": {
+      "submissions": 1,
+      "verifiedIntervals": 1,
+      "insideCount": 0,
+      "coverage": 0
+    },
+    "legacyIntervalCoverage": {
+      "submissions": 1,
+      "verifiedIntervals": 1,
+      "insideCount": 1,
+      "coverage": 1
+    },
+    "errors": [
+      {
+        "id": "FC-0-1-1",
+        "variable": "tMaxC",
+        "targetYearIndex": 0,
+        "targetDay": 3,
+        "forecast": 10.8,
+        "actual": 12.8,
+        "absoluteError": 2,
+        "squaredError": 4,
+        "brierScore": null
+      }
+    ]
+  }
+}

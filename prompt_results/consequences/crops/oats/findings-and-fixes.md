@@ -1,222 +1,320 @@
 # Findings and fixes — oats
 
-Severity per the shared consequence contract: **Critical** (state corruption,
-harness crash, money mint, core-loop blocker), **High** (major missing
-consequence, exploitable bypass, material compliance or valuation failure),
-**Medium** (partial mechanic, hidden state or material agent friction), **Low**
-(localized schema/document/helper drift).
+Re-derived on 2026-12-29 from the current tree for
+`prompts/consequences/crops/05-oats.md`. Method: static source verification.
+Evidence class `source-verified` (catalog values `committed-artifact`) — runtime
+behaviour was not re-probed. Run identity: seed `1`, ruleset `standard`, opening
+scenario canonical, observability `full`, livestock detail `herd`, perturbation
+`baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon (730 for
+year-boundary claims).
 
-All findings are **source-verified** in the current working tree unless labeled
-otherwise. None is runtime-probed: no probe was authorized.
+Severity counts: **Critical 0 · High 3 · Medium 3 · Low 2.**
 
 ## Resolved since prior audit
 
-Prior `prompt_results/consequences/crops/oats/` reports are **historical** and
-were used only as leads. Their findings, re-checked against current source:
+The prior audit (2026-12-28, in this folder before this rewrite) reported eight
+findings. Re-checked against the current tree on 2026-12-29: **none are
+resolved**; every one is still open. The list below is the authoritative
+carry-over, naming the implementing symbol that would close each.
 
-| Prior id | Status now | Current evidence |
+| Prior finding | Status in current tree (2026-12-29) | Verifying symbol |
 |---|---|---|
-| F1 (High) — unharvested oats writes no carry-over marker | **Still open** — renumbered **F6** below, lowered to Medium because rotation pressure still prices the history row | `src/farmbench/engine/field-history.ts#UNHARVESTED_HISTORY_MARKERS:689-693` still lists only `pumpkin` and `dry_bean`; `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure:1722-1749` does count the oats host-group row |
-| F2 (Medium) — contract-discounted settlement without a buyer is a 20% haircut | **Still open as documented behaviour**, not a defect: `CONTRACT_DISCOUNTED_CROPS` includes `oats` and `CONTRACT_FALLBACK_FACTOR` is 0.8; no code change found necessary | `src/farmbench/engine/timing-curves.ts:1047-1110` |
-| F3 (Low) — nurse-crop grain cannot be minted | **Resolved as not-a-defect**: `harvestToInventory` refuses `cover_crop` handling or a null base price, and `terminateIntercrop` mints no lot | `src/farmbench/engine/harvest.ts#harvestToInventory:808-816`; `src/farmbench/engine/intercropping.ts:427-475` |
+| F1 unharvested oats carryover marker | **Still open** — `UNHARVESTED_HISTORY_MARKERS` still only `pumpkin`, `dry_bean` | `engine/field-history.ts#UNHARVESTED_HISTORY_MARKERS`, `#withUnharvestedCarryoverMarker`, `#unharvestedCarryoverFitnessFactor` |
+| F2 zoned planting skips calibrated curve / void / carryover | **Still open** — `plantZone` still calls `plantingDateYieldFactor`; `crop-zone-commit.ts` still sets `standStatus:'failed'` on `frostStandFailed` | `engine/crop-zones.ts#plantZone`, `engine/crop-zone-commit.ts#applyZoneDECommit` |
+| F3 oats has no pest/disease profile | **Still open** — no `PEST_PROFILES` row lists `oats` | `engine/pests.ts#PEST_PROFILES`, `#profileForCropState` |
+| F4 drying to safe band regrades to US No. 2 | **Still open** — safe max passed only for `sorghum` | `engine/drying.ts` (`dryGrainLot`, aeration), `engine/automation-effects.ts`, `engine/crop-quality.ts#grainGradeAfterDrying` |
+| F5 no frozen-seedbed / wet-harvest forecast / harvest-window alert | **Still open** — only `crop:canola_crust`; no oats harvest deadline alert | `engine/observe-alerts.ts`, `tools/harvest-gates.ts#harvestWindowBlock` |
+| F6 `light test weight` unreachable | **Still open** — derived min equals `minTestWeight` (30) | `engine/crop-quality.ts#grainTestWeightBand` |
+| F7 fractional `seedUnits` rejected | **Still open** — `Number.isSafeInteger(seedUnits)` on both paths | `tools/registry-work-order-planting.ts` (whole-field + zoned) |
+| F8 two cited anchors not exported at path | **Still open** — `SEED_BUSHEL_CROP` module-internal; `harvestHorizonDaysForCrop` re-exported | `catalog/seed-populations.ts#SEED_BUSHEL_CROP`, `tools/registry-work-order-harvest.ts#harvestHorizonDaysForCrop` |
+
+Historical leads from other audits were read only as leads; no oats finding was
+copied. `lat.md/crops.md` ("oats weighs 32 lb/bu") is verified current against
+`core/units.ts#BUSHEL_WEIGHT_POUNDS`, `catalog/data/grain-handling.json`,
+`crop-completion.ts#BUSHEL_LB` and `crop-quality.ts#grainTestWeightBand`.
 
 ---
 
-## F1 (High) — Oats has no pest/disease profile, so disease consequences are unreachable
+## F1 (High) — Unharvested oats leaves no persisted carryover marker, no rollover alert and no next-season fitness penalty
 
-- **Where:** `src/farmbench/engine/pests.ts#PEST_PROFILES:339-507` has no
-  profile whose `cropIds` includes `oats`; consumers
-  `#profileForCropState:517-559`, `src/farmbench/engine/crop-zones.ts#cropWeatherStress:1915-1946`,
-  `src/farmbench/engine/agronomy.ts:1663-1755`,
-  `src/farmbench/engine/crop-completion-harvest.ts:1348-1366`. No oats entry in
-  `CROP_SPRAY_WINDOWS` either.
-- **Caller chain:** `plant_field` → oats stand → agronomy `cropWeatherStress` →
-  `profileForCropState('oats', …)` returns `undefined` → `infectionPressure`
-  stays 0 → `pestQ = 1` → `applyHarvestCompletion` finds no settlement profile
-  → `pestValueFactor = 1`.
-- **Persisted before/after:** before, `stand.infectionPressure` is absent;
-  after a cool wet boot–anthesis window with no scouting or spray, it is still
-  absent and `stand.settledPestProfileId` is never written. For barley or
-  winter wheat the same window writes pressure and can settle a disease loss.
-- **Ledger/NAV effect:** none for oats; the disease-loss channel is always 1.
-- **Severity:** High — a required failure class has no implemented consequence.
-- **Exact fix:** register a **sourced** oat disease profile in `PEST_PROFILES`
-  (`cropIds: ['oats']`, stage gate, leaf-wetness threshold, action threshold,
-  max loss, treatment cost/efficacy), or, if no source exists, record the
-  exclusion in `oats.json` and the crop guide and remove any claim that oats
-  scouting is meaningful. Do not copy fusarium numbers from barley without a
-  source.
-- **Negative regression:** plant oats, advance to flowering under a wet canopy
-  with no spray, `get_field_status` → harvest. Assert
-  `stand.infectionPressure > 0`, a disease alert with a resolving
-  `enablingTool`, and `diseaseSeverityYieldFactor < 1` at harvest. Fails today.
-- **Positive regression:** same run with a timely `spray_field` fungicide →
-  assert `sprayControlRecently` cuts pressure to 0.3× and the harvest value is
-  higher without a second multiplier. Passes only after the fix.
+- **Where:** `src/farmbench/engine/field-history.ts#UNHARVESTED_HISTORY_MARKERS`
+  (only `pumpkin` and `dry_bean`), `#unharvestedHistoryMarkerForCrop`,
+  `#withUnharvestedCarryoverMarker`, `#unharvestedHistoryMarkers`,
+  `#unharvestedCarryoverFitnessFactor`; `engine/scheduler/carry-over.ts#writeCarryOverFieldMarker`;
+  `engine/crop-completion.ts` (plant settlement and day-365 Night backfill);
+  `engine/observe-alerts.ts` (`field:unharvested` loop hard-codes
+  `pumpkin`/`dry_bean`); `engine/crop-zones.ts#plantZone` (never reads the factor).
+- **Caller chain (source-verified):** `plant_field` → `createPlantingWorkOrder`
+  → `applyCropWorkOrderCompletion` → `applyPlantCompletion` →
+  `writeCarryOverFieldMarker(field,'oats',year)` → `withUnharvestedCarryoverMarker`
+  → **early return** (`unharvestedHistoryMarkerForCrop('oats') === undefined`).
+  The day-365 Night path calls the same writer and is also a no-op.
+  Next-season `unharvestedCarryoverFitnessFactor(history,'oats',year)` returns 1.
+- **Persisted before/after:** before, `field.cropStand = {cropId:'oats', …}`;
+  after rollover/termination, no `fieldHistory` row for oats, no
+  `unharvested_oats` marker, no rollover alert. Contrast `pumpkin`/`dry_bean`,
+  which write a no-yield row read by `hasUnharvestedHistoryMarker` and priced at
+  `UNHARVESTED_CARRYOVER_PENALTY_PER_MARKER = 0.06` (floor `0.82`).
+- **Ledger/NAV effect:** no posting, but the next crop gets no unharvested
+  fitness haircut and the rotation history loses the oats season.
+- **Evidence class:** source-verified.
+- **Severity:** High — the prompt's N2/N6 require an unharvested stand to leave a
+  persisted, observable marker; the current path leaves none.
+- **Exact fix:**
+  1. In `field-history.ts#UNHARVESTED_HISTORY_MARKERS` add
+     `oats: 'unharvested_oats'` (and `barley`/`winter_wheat` if the host group
+     is to be complete). `ROTATION_PATHOGEN_HOST_GROUPS` already maps oats to
+     `sorghum_small_grain`.
+  2. In `observe-alerts.ts`, replace the two-crop conditional in the
+     `carryMarkers.unharvested` loop with a marker→crop table and emit
+     `field:unharvested:<fieldId>:oats` with `enablingTool: get_field_status`.
+  3. In `crop-zones.ts#plantZone`, multiply `plantingFitness` by
+     `unharvestedCarryoverFitnessFactor(input.priorHistory, input.cropId, input.yearIndex)`
+     so the default zoned path reads the marker too.
+- **Paired regressions:**
+  - **Negative:** plant oats, never harvest, roll to day 365, terminate, plant
+    oats/barley again → assert `plantingFitness < 1` (0.06 marker haircut) and
+    `field:unharvested:F-001:oats` appears in `buildObservation`.
+  - **Positive:** plant oats and harvest before day 365 → assert the history row
+    carries `yieldPerAcre`, `unharvestedHistoryMarkers` is empty, and next-season
+    carryover fitness is `1`.
 
-## F2 (High) — The same wet oats lot is charged different elevator drying fees by outlet
+---
 
-- **Where:** `src/farmbench/tools/registry/logistics.ts:1654-1663` passes the
-  literal `8` (cents/bu **per point**) to `elevatorDryingFeeCents`;
-  `src/farmbench/tools/registry/markets-tool-sell-spot.ts:531-556` passes
-  `null` when the profile band is null, which
-  `src/farmbench/engine/elevator.ts#elevatorDryingFeeCents:206-245` turns into
-  the flat `PROVISIONAL_ELEVATOR_DRYING_CENTS_PER_BU` = 8. The committed oats
-  profile has `elevator_drying_fee_cents_per_bu_per_point: null`
-  `[committed-artifact: src/farmbench/catalog/data/grain-handling.json#oats]`.
-- **Caller chain:** `sell_spot` handler → `elevatorDryingFeeCents(…, null)`;
-  `settle_elevator` handler → `elevatorDryingFeeCents(…, 8)`.
-- **Persisted before/after:** one 1,000 bu oats lot at 15% moisture:
-  `sell_spot` charges 8,000 ¢; `settle_elevator` charges 16,000 ¢ (2 points ×
-  8 ¢ × 1,000 bu). At 16%: 8,000 ¢ vs 24,000 ¢. Cash and NAV differ by outlet
-  for the same lot truth.
-- **Severity:** High — material valuation failure and inconsistent settlement.
-- **Exact fix:** add one resolver (for example
-  `elevatorDryingTermsForCrop(profile)` in `engine/elevator.ts`) returning a
-  per-point rate; `settle_elevator` must pass the profile rate, never a literal;
-  when the catalog band is `null`, both outlets must use the same documented
-  fallback (or zero) and disclose it in `dryingFeeStatus`. Optionally add a
-  sourced oats fee/shrink band.
-- **Negative regression:** split one wet oats lot; `sell_spot` one and
-  `settle_elevator` the other. Assert equal `dryingFeeCents` and equal net cash
-  for the same quantity/moisture. Fails today (8 vs 16 ¢/bu).
-- **Positive regression:** a ≤13% oats lot → both outlets charge 0 and pay the
-  same net. Passes today.
+## F2 (High) — The default zoned planting path skips the calibrated curve, the final-planting void and unharvested carryover; frost handling differs from the whole-field path
 
-## F3 (Medium) — The mycotoxin index starts at 14% while oats' safe ceiling is 13%
+- **Where:** `registry-work-order-planting.ts#createZonedPlantingWorkOrder`
+  delegates to `engine/crop-zones.ts#plantZone` and
+  `engine/crop-zone-commit.ts#applyZoneDECommit`. `plantZone` computes
+  `plantingFitness` from `timingSlopeForCrop` + `plantingDateYieldFactor`
+  (legacy slope) only; it never calls `calibratedPlantingCropForCrop`,
+  `calibratedPlantingYieldFactor` or `finalPlantingCoverage`, and never reads
+  `unharvestedCarryoverFitnessFactor`. `crop-zone-commit.ts` sets
+  `cropStand.stage = 'failed'` when `frostStandFailed` is true. The whole-field
+  `applyPlantCompletion` applies the calibrated curve, the
+  `FINAL_PLANTING_VOID_FACTOR = 0.7` void and the unharvested carryover factor,
+  and thins the population by `(1 - failedStandRisk)` instead of forcing
+  `stage:'failed'`.
+- **Live-path status:** `buildStartingState` attaches two zones to `F-001`, so
+  the default opening always takes the zoned path. Example for oats:
+  - run day 64 (Jan day 124, after the Apr 30 final date):
+    - whole-field `finalPlantingCoverage('oats', 124)` = `void_uninsured`
+      → 0.7×; `calibratedPlantingYieldFactor('spring_grain', 124)` =
+      `1 − 3 × 0.01 = 0.97` (tier starts Jan 122);
+    - zoned `plantingDateYieldFactor('oats', 124)` = `1 − 24 × 0.005 = 0.88`,
+      no void.
+  - A second calibration seam: `CALIBRATED_PLANTING_WINDOWS.spring_grain` opts
+    Apr 1–25 (Jan days 91–115) while the oats catalog optimal window ends
+    Apr 15; the calibrated settlement curve is flat Apr 16–25.
+- **Persisted before/after:** zoned plant sets a stand `plantingFitness` from
+  the legacy curve and no coverage-void state; whole-field sets the calibrated
+  factor and the late-void penalty. Same field, same day, different yield
+  potential depending on whether zones exist.
+- **Ledger/NAV effect:** none direct; the zoned stand carries a different
+  `yieldPotentialPerAcre` and therefore different harvest value/NAV.
+- **Evidence class:** source-verified.
+- **Severity:** High — default live path misprices oats planting timing and
+  omits the published final-planting void.
+- **Exact fix:**
+  1. Extract a single `plantingSettlementFitness(...)` helper (in
+     `timing-curves.ts` or `crop-zones.ts`) returning the calibrated factor
+     (legacy slope only for crops with no calibrated group), multiplied by the
+     0.7 void when `finalPlantingCoverage(...) === 'void_uninsured'`, the
+     herbicide carryover factor and `unharvestedCarryoverFitnessFactor(...)`.
+  2. Call it from both `applyPlantCompletion` and `plantZone`; pass
+     `finalPlantingOverride` / prior history through `ZonePlantInput`.
+  3. Align `CALIBRATED_PLANTING_WINDOWS.spring_grain.optimalEndDay` with the
+     catalog optimal windows (oats Apr 15; barley check separately).
+  4. In `crop-zone-commit.ts`, make the `frostStandFailed` branch match the
+     whole-field thinning (`populationFactor *= 1 - failedStandRisk`) or make
+     both paths hard-fail identically and document it.
+- **Paired regressions:**
+  - **Negative:** plant oats on run day 64 on a two-zone field without
+    override → assert `cropStand.plantingFitness` ≤ `0.7 × calibrated` and the
+    coverage status is `void_uninsured`; assert an identical unzoned field
+    gives the same fitness.
+  - **Positive:** plant in the Apr 1–15 optimal window → assert both paths give
+    fitness 1 (no void) and the `planting_window` deadline references
+    `plant_field`.
 
-- **Where:** `src/farmbench/engine/drying.ts#mycotoxinRiskIndex:1355`
-  (`effectiveMoisturePct - 14`); the catalog profile is read by
-  `#mycotoxinCoefficientForProfile:1301-1321` but its safe ceiling is not used
-  as the wetness floor.
-- **Caller chain:** sale-grade cap and Night co-storage stamp both call
-  `mycotoxinRiskIndex` with `mycotoxinRiskContextForLot`.
-- **Persisted before/after:** a 13.5% oats lot at 20 °C held 120 h scores
-  index 0; with the floor at the committed 13% it would score about 21.6. The
-  lot is above its published safe band yet priced as dry.
-- **Ledger/NAV effect:** understated risk can keep a damp lot at US No. 2
-  instead of the sample cap, and understates mate contagion.
+---
+
+## F3 (High) — Oats has no pest/disease profile: scouting, infection pressure and graduated disease loss are unreachable
+
+- **Where:** `src/farmbench/engine/pests.ts#PEST_PROFILES` has no entry whose
+  `cropIds` includes `oats`; `profileForCropState('oats', …)` returns
+  `undefined` → `crop-zones.ts#cropWeatherStress` sets `infectionPressure = 0`
+  (it requires `diseaseProfile !== undefined`). `diseaseSeverityYieldFactor`,
+  `advancePestPressure`, `diseaseInfectionPressure`, `pestSettledValueFactor`
+  and `pestObservationAlerts` have nothing to price for oats. `cropSprayWindowAlert`
+  also returns null because no `CROP_SPRAY_WINDOWS` row covers oats.
+- **Caller chain (source-verified):** `scout_field` →
+  `profileForCropState(cropId, …)` returns `undefined`; agronomy
+  `infectionPressure` = 0; harvest `settlementProfile` undefined →
+  `pestValueFactor = 1`; `crop:infection` alert never emits.
+- **Persisted before/after:** no `infectionPressure` / `pestEconomics` /
+  `settledPestProfileId` state is ever written for oats. Rotation host pressure
+  (`rotationPathogenPressure`, `sorghum_small_grain`) still applies, but the
+  in-season cool-wet disease window is absent.
+- **Ledger/NAV effect:** no disease loss or spray benefit can be priced; a
+  scouted/sprayed oats field pays chemical cost with no modelled benefit.
+- **Evidence class:** source-verified.
+- **Severity:** High — the prompt's N4 and gates 2/4/6/8 require an in-season
+  disease chain for oats.
+- **Exact fix:**
+  1. Add one oats disease profile (e.g. `oats_crown_rust`) to `PEST_PROFILES`
+     with `cropIds: ['oats', 'barley']` (or oats only), provisional
+     `estimate/low` magnitudes consistent with the other small-grain profile
+     (`baseTempC 5`, `upperTempC 30`, `degreeDayThreshold ~400`,
+     `leafWetnessThresholdHours ~12`, `actionThreshold ~0.15`,
+     `susceptibleStages ['vegetative','flowering']`, `kind:'disease'`).
+  2. Add the matching `CROP_SPRAY_WINDOWS` row if `cropSprayWindowAlert` should
+     fire, and register the label in the spray catalog's label-rate table.
+  3. Guard: since `profileForCropState` reads `cropIds`, no other function needs
+     changes; `cropWeatherStress`, harvest settlement and alerts will pick the
+     profile up.
+- **Paired regressions:**
+  - **Negative:** plant oats, skip scouting/spray through a cool wet window →
+    assert `infectionPressure > 0`, quality history shows disease pressure, and
+    harvest `pestValueFactor < 1`.
+  - **Positive:** scout and apply a label-compliant spray in the window → assert
+    `infectionPressure` drops (×0.3 via `recentFungicide`) and the harvest value
+    factor stays higher; the chemical cost posts once.
+
+---
+
+## F4 (Medium) — Drying oats to the published 12–13% safe band regrades to US No. 2, not US No. 1
+
+- **Where:** `engine/drying.ts` (`dryGrainLot`, aeration path),
+  `tools/registry/storage.ts` (`dry_batch` handlers) and
+  `engine/automation-effects.ts` call
+  `grainGradeAfterDrying(lot.grade, moisture, safeMoistureMaxPct)` but pass
+  `safeMoistureMaxPct` only when `lot.productId === 'sorghum'`. With
+  `safeMoistureMaxPct` undefined for oats, the helper falls through to the
+  legacy `<= 15` branch and returns `US No. 2`.
+- **Persisted before/after:** a high-moisture oats lot (16–18%, grade
+  `high moisture`) dried to 13% becomes `US No. 2` (2% discount retained)
+  rather than `US No. 1` (0%).
+- **Ledger/NAV effect:** 2% of the sale price retained as a discount after a
+  fully successful drying; not a mint, a miscalibration.
+- **Evidence class:** source-verified.
 - **Severity:** Medium.
-- **Exact fix:** derive the wetness floor from the lot profile's
-  `safe_storage_moisture_pct.max` (oats 13), falling back to 14 when no profile
-  exists; document any recalibration of corn (15% ceiling would move its
-  already-calibrated curve, so the change needs an explicit calibration note).
-- **Negative regression:** store 13.5% oats 120 h at 20 °C → assert index > 0
-  and the sale readout/`sample` flag reflects it. Fails today (0).
-- **Positive regression:** 12.5% oats for the same hours → index 0 and no
-  sample cap. Passes today.
+- **Exact fix:** replace the `lot.productId === 'sorghum' ? … : undefined`
+  ternary in `dryGrainLot`, the aeration path, the storage `dry_batch` handlers
+  and `automation-effects.ts` with
+  `grainMoistureBandsForCrop(lot.productId).safeMaxPct` for every grain/oilseed
+  crop (or pass the profile's safe max when present). Add a test: oats at 17% →
+  dry to 13% → `US No. 1`; at 13.1% → legacy `US No. 2`/`US No. 3` per the
+  legacy branch.
+- **Paired regressions:**
+  - **Negative:** harvest oats at 17%, `dry_batch` to 13% → assert grade
+    `US No. 1` after the fix (currently `US No. 2`).
+  - **Positive:** dry oats to 14% (above the 13% safe max) → assert the grade
+    does not jump to US No. 1; the discount persists.
 
-## F4 (Medium) — Aeration regrades oats on the legacy 15% band, not the 13% safe band
+---
 
-- **Where:** `src/farmbench/engine/drying.ts#aerateGrainLot:2210-2216` passes
-  `safeMaxPct` only for sorghum; `#grainGradeAfterDrying:2816-2836` then uses
-  the legacy 15%/18% bands.
-- **Caller chain:** `manage_storage action=aerate` → `aerateGrainLot`.
-- **Persisted before/after:** a `high moisture` oats lot aerated 16% → 13.3%
-  is regraded to `US No. 2` (`≤15`), its value gains the grade retention ratio
-  (≈8% net), while `wetHoldingHours` is retained because 13.3 > 13. The lot is
-  still above the safe band but priced as if safer.
-- **Severity:** Medium.
-- **Exact fix:** pass
-  `grainMoistureBandsForCrop(lot.productId).safeMaxPct` for every grain
-  profile, not only sorghum, so oats must reach ≤13 to regrade.
-- **Negative regression:** aerate 16% oats to 13.3% → assert the grade stays
-  `high moisture` and the wet clock is not cleared. Fails today.
-- **Positive regression:** aerate to ≤13% → assert `US No. 1` and the wet
-  clock cleared. Passes today.
+## F5 (Medium) — No frozen-seedbed alert, no wet-harvest forecast and no harvest-window deadline alert for oats
 
-## F5 (Medium) — Aeration can raise moisture above the safe band without a wet clock
+- **Where:** `engine/observe-alerts.ts` emits a canola-specific
+  `crop:canola_crust` alert using `soilTemperatureGate('canola', …)` and no
+  generic cold-seedbed alert; there is no wet-harvest forecast alert (only
+  `crop:standing_shatter` after shatter ≥ 5%); `cropSprayWindowAlert` does not
+  cover oats. `tools/harvest-gates.ts#harvestWindowBlock` returns `null` for
+  oats (only `dry_bean`, `sugar_beet` or year-offset windows), so the Jul 5–25
+  window is only a booking-time warning (`outsideCatalogWindowWarning`).
+- **Persisted before/after:** nothing is written; a correct agent cannot see the
+  frozen seedbed / wet-harvest / window-end signals in `buildObservation`
+  before damage.
+- **Evidence class:** source-verified.
+- **Severity:** Medium — observation/actionability gap, not a mint or corrupt
+  state.
+- **Exact fix:**
+  1. Generalize the canola crust alert into a loop over all crops with a
+     published `PLANTING_SLOPES` gate: when
+     `!soilTemperatureGate(stand.cropId, field.soil.temperatureC)` and
+     `crustLossPct >= 10`, emit `crop:cold_seedbed:<fieldId>` with
+     `enablingTool: get_replant_advice` and a `deadlineDay` from
+     `REPLANT_TRIGGERS`.
+  2. Add a harvest-window deadline row for every crop with a `date_range`
+     harvest window in `observe-alerts.ts` (mirroring `plantingWindowDeadlines`),
+     `enablingTool: harvest_field`, using `cropCalendarWindow(harvest.window)`.
+  3. Add a pre-harvest moisture forecast alert using
+     `estimateFieldHarvestMoisturePct` when the predicted moisture is above the
+     crop's `safe_storage_moisture_pct.max` (13% for oats) or a rain event is in
+     the forecast, with `enablingTool: manage_storage` / `harvest_field`.
+- **Paired regressions:**
+  - **Negative:** plant oats into a 2 °C seedbed → assert
+    `crop:cold_seedbed:F-001` is present with `get_replant_advice`.
+  - **Positive:** plant oats into a 7 °C seedbed → assert the alert is absent;
+    `get_field_status` still shows the correct stage.
 
-- **Where:** `src/farmbench/engine/drying.ts#aerateGrainLot:2188-2247` writes
-  the new (possibly higher) `moisturePct` but only calls `clearWetClockIfDry`;
-  `#grainNightShrinkLossBase:671-681` prices the wet-bin branch only when
-  `wetHoldingLimitHours` exists.
-- **Caller chain:** `manage_storage action=aerate` → Night `grainNightShrinkLoss`.
-- **Persisted before/after:** a dry 12% oats lot aerated 24 h with humid air
-  (equilibrium ~18.5%) rises to about 17.9%
-  (`18.5 − 6.5 × e^−2.4`) with no `wetHoldingHours` /
-  `wetHoldingLimitHours`; Night then charges the 0.1%/day baseline instead of
-  wet-bin spoilage and never emits `WET_HOLDING_LIMIT`. The lot becomes wet
-  without the wet consequence.
-- **Severity:** Medium (hidden state).
-- **Exact fix:** in `aerateGrainLot`, when the resulting moisture exceeds the
-  profile safe max and the lot has no clock, stamp `wetHoldingClockAtHarvest`
-  with `initialHours: 0`; never clear a clock on a remoistening pass.
-- **Negative regression:** aerate a dry oats lot with high-equilibrium air
-  above 13% → assert a wet clock exists and Night uses the wet-bin branch.
-  Fails today.
-- **Positive regression:** aerate with dry air to ≤13% → no clock, no wet-bin
-  loss. Passes today.
+---
 
-## F6 (Medium) — Unharvested oats writes no carry-over marker or alert (prior F1)
+## F6 (Medium) — `light test weight` (8% grade discount) is unreachable for oats at the derived test-weight band
 
-- **Where:** `src/farmbench/engine/field-history.ts#UNHARVESTED_HISTORY_MARKERS:689-693`
-  (pumpkin, dry bean only); consumers `#unharvestedHistoryMarkers:720-730`,
-  `#unharvestedCarryoverFitnessFactor:745-777`; alert mapping
-  `src/farmbench/engine/observe-alerts.ts:1176-1180`; planting fitness
-  `src/farmbench/engine/crop-completion.ts:845-857`.
-- **Persisted before/after:** plant oats, never harvest, roll to year 2, plant
-  barley → markers `[]`, fitness exactly 1. The stand itself persists and
-  blocks the field, and rotation pressure still counts the history row, so the
-  consequence is partial rather than absent.
-- **Severity:** Medium.
-- **Exact fix:** add `oats: 'unharvested_oats'` to the marker table and extend
-  the alert's crop mapping, or document why small grains are excluded.
-- **Negative regression:** unharvested oats then barley →
-  `unharvestedCarryoverFitnessFactor` 0.94 and a
-  `field:unharvested:<fieldId>:<cropId>` alert. Fails today.
-- **Positive regression:** harvested oats then barley → fitness exactly 1.
-  Passes today.
+- **Where:** `engine/crop-quality.ts#grainTestWeightBand` derives
+  `testWeightLbPerBu = round((base − 2 + quality*6)*10)/10` with `base = 32`
+  (so min 30) and `minTestWeightLbPerBu = round((base − 2)*10)/10 = 30`;
+  `harvestGrade` returns `light test weight` only when
+  `testWeightLbPerBu < minTestWeight` — never at 30. The top-grade floor is
+  `min(58, 32) = 32`, so the worst reachable grade is `US No. 2` (2% discount).
+- **Persisted before/after:** an oats lot at quality 0 stores `testWeight = 30`
+  and grade `US No. 2`, not `light test weight`; the 8% discount in
+  `GRADE_DISCOUNTS` is never used for oats.
+- **Evidence class:** source-verified.
+- **Severity:** Medium (prompt explicitly asks that low-test-weight lots settle
+  on oats' own profile; the band never reaches the low-grade rung).
+- **Exact fix:** either lower `minTestWeightLbPerBu` below the derived minimum
+  (e.g. `base − 4 = 28`) so a poor crowd can trigger `light test weight`, or
+  allow the band to derive below `base − 2` (e.g. `base − 3 + quality*7`) so the
+  bottom of the stand-quality range is `light test weight`; keep the top-grade
+  floor at the 32 lb/bu catalog band. Pin a crop-quality test for oats at
+  `cumulativeQuality = 0`.
+- **Paired regressions:**
+  - **Negative:** harvest oats with poor cumulative quality → assert stored
+    `testWeight ≤ 30` and grade `light test weight` (8% discount).
+  - **Positive:** harvest oats with quality 1 → assert `US No. 1`, no discount.
 
-## F7 (Low) — The intercrop description advertises `oats-nurse`, but the id is `oats_nurse`
+---
 
-- **Where:** `src/farmbench/tools/registry/intercropping.ts:31` says
-  `oats-nurse`; `src/farmbench/engine/intercropping.ts:62` registers
-  `oats_nurse`; `#isIntercropId:107-110` matches exactly.
-- **Persisted before/after:** `plant_intercrop companionId='oats-nurse'` →
-  `UNKNOWN_PRODUCT`, no state; `oats_nurse` → field `intercrop` record and a
-  2,200 ¢/ac seed debit.
-- **Severity:** Low (document drift).
-- **Exact fix:** change the description to `oats_nurse`.
-- **Negative regression:** call with `oats-nurse` → assert the refusal lists
-  `oats_nurse`, or an explicit alias is added.
-- **Positive regression:** call with `oats_nurse` → order accepted, cost
-  debited once.
+## F7 (Low) — The exact 2.5 bu/ac seed rate cannot be entered on an odd-acre field because `plant_field` requires a whole-number `seedUnits`
 
-## F8 (Low) — Whole-number `seedUnits` makes the default 2.5 bu/ac rate unrepresentable on fractional acres
+- **Where:** `registry-work-order-planting.ts` validates `seedUnits` with
+  `Number.isSafeInteger(seedUnits)` on both the whole-field path and
+  `createZonedPlantingWorkOrder`. `2.5 bu/ac × N acres` (e.g. 15 ac → 37.5 bu)
+  is fractional; the paths reject a non-integer seed amount unless the agent
+  rounds to 37/38 bu and pays the 20% population floor.
+- **Persisted before/after:** the exact catalog rate is persisted only when the
+  acreage is even (the default 40 ac → 100 bu); otherwise the stand population
+  factor is off by ±0.5 bu.
+- **Ledger/NAV effect:** a small seed-cost/population inaccuracy, not a mint.
+- **Evidence class:** source-verified.
+- **Severity:** Low (minor unit friction; the default field is even-acre).
+- **Exact fix:** allow fractional seed units for `bu/ac` / `lb/ac` rates by
+  tracking seed quantity in hundredths of a bushel (or convert to pounds
+  internally) instead of requiring `Number.isSafeInteger`; keep the integer
+  check for seed-count rates. Validate against `targetUnits × 0.2`.
+- **Paired regressions:**
+  - **Negative:** plant oats on a 15-acre field with `seedUnits: 37.5` → assert
+    acceptance and a `seedUnits` of 37.5 bu (or the documented rounding rule).
+  - **Positive:** plant on 40 ac with 100 bu → unchanged.
 
-- **Where:** `src/farmbench/tools/registry-work-order-planting.ts:974-991` and
-  `:2024-2039`; `src/farmbench/tools/registry-types.ts#numberArg:405-412`
-  (missing value defaults to 0); zone acres rounded to 0.001 in
-  `src/farmbench/engine/scenario.ts:251`.
-- **Persisted before/after:** 2.5 bu/ac on a 13.37-acre zone = 33.425 bu →
-  `VALIDATION_ERROR: seedUnits must be a whole-number quantity` unless the
-  caller passes 33 (population factor 0.987) or 34 (1.7% more seed).
-- **Severity:** Low (agent friction; whole-field 40 ac is fine at 100 bu).
-- **Exact fix:** publish `suggestedSeedUnits` (floor/ceil with the population
-  consequence) in the planting result, and accept a caller rate within a
-  half-bushel tolerance of the catalog target.
-- **Negative regression:** plant oats on a fractional-acre zone with no
-  `seedUnits` → assert a suggestion is returned instead of a bare refusal.
-- **Positive regression:** pass the suggested integer → order accepted with a
-  reported population factor ≥ 0.98.
+---
 
-## F9 (Low) — The oats seed SKU is priced far below the crop and the provisional seed model
+## F8 (Low) — Two cited anchors are not exported module symbols (documentation hygiene)
 
-- **Where:** `src/farmbench/catalog/data/products/seed.json#seed-oats`
-  (45 ¢/bu) versus `src/farmbench/engine/crop-valuation.ts:
-  #provisionalCropSeedCostCents:21-38` and the crop's own 400 ¢/bu base price.
-- **Persisted before/after:** planting 100 bu on 40 acres with seed inventory
-  debits 4,500 ¢; without seed inventory the provisional path debits
-  144,000 ¢. The same physical seed is worth 32× more on one path than the
-  other, and at 32 lb/bu the SKU is about 1.4 ¢/lb.
-- **Severity:** Low (catalog estimate, but a material margin inconsistency).
-- **Exact fix:** replace the placeholder with a sourced seed price, or mark the
-  SKU as `placeholder` and refuse it as a scored seed-cost basis until
-  calibrated.
-- **Negative regression:** `order_input` 100 bu `seed-oats`, plant, assert the
-  `seed` ledger debit equals the published SKU price and that the result
-  discloses the basis. Passes today but the basis is implausible.
-- **Positive regression:** plant with no seed inventory, assert the provisional
-  model debit is disclosed separately. Passes today; the two bases must never
-  be silently swapped.
+- **Where:** `src/farmbench/catalog/seed-populations.ts#SEED_BUSHEL_CROP` is a
+  module-internal `const`; `src/farmbench/tools/registry-work-order-harvest.ts#harvestHorizonDaysForCrop`
+  is a re-export from `src/farmbench/tools/harvest-gates.ts`, not a declaration
+  at the cited path.
+- **Effect:** the prompt's anchor list is accurate about the symbol existing and
+  being live, but `SEED_BUSHEL_CROP` cannot be imported and
+  `harvestHorizonDaysForCrop` lives in a second file. No behavioural defect.
+- **Evidence class:** source-verified.
+- **Severity:** Low.
+- **Exact fix (documentation only):** cite
+  `src/farmbench/tools/harvest-gates.ts#harvestHorizonDaysForCrop`; either
+  export `SEED_BUSHEL_CROP` (safe) or cite it as a constant in
+  `seed-populations.ts`.
+- **Paired regressions:** none needed (documentation).

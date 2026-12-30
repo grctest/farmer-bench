@@ -1,0 +1,226 @@
+{
+  "seed": "1",
+  "pausedTtl": {
+    "age19": {
+      "status": "paused_operator",
+      "staleNotice": 0
+    },
+    "age20": {
+      "status": "paused_operator",
+      "staleNotice": 0
+    },
+    "age21": {
+      "status": "cancelled",
+      "pausedReason": "stale_paused_order",
+      "staleNotices": [
+        "WO-PAUSED auto-cancelled after 21 paused days"
+      ]
+    }
+  },
+  "overdue": [
+    {
+      "day": 2,
+      "overdueDays": 1,
+      "status": "queued",
+      "priority": 1,
+      "overdueBumps": 1
+    },
+    {
+      "day": 3,
+      "overdueDays": 2,
+      "status": "queued",
+      "priority": 2,
+      "overdueBumps": 2
+    },
+    {
+      "day": 4,
+      "overdueDays": 3,
+      "status": "queued",
+      "priority": 3,
+      "overdueBumps": 3
+    },
+    {
+      "day": 5,
+      "overdueDays": 4,
+      "status": "queued",
+      "priority": 4,
+      "overdueBumps": 4
+    },
+    {
+      "day": 6,
+      "overdueDays": 5,
+      "status": "queued",
+      "priority": 5,
+      "overdueBumps": 5
+    },
+    {
+      "day": 7,
+      "overdueDays": 6,
+      "status": "queued",
+      "priority": 6,
+      "overdueBumps": 6
+    },
+    {
+      "day": 8,
+      "overdueDays": 7,
+      "status": "queued",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    {
+      "day": 9,
+      "overdueDays": 8,
+      "status": "queued",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    {
+      "day": 10,
+      "overdueDays": 9,
+      "status": "queued",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    {
+      "day": 11,
+      "overdueDays": 10,
+      "status": "queued",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    {
+      "day": 12,
+      "overdueDays": 11,
+      "status": "queued",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    {
+      "day": 13,
+      "overdueDays": 12,
+      "status": "queued",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    {
+      "day": 14,
+      "overdueDays": 13,
+      "status": "queued",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    {
+      "day": 15,
+      "overdueDays": 14,
+      "status": "queued",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    {
+      "day": 16,
+      "overdueDays": 15,
+      "status": "queued",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    {
+      "day": 17,
+      "overdueDays": 16,
+      "status": "queued",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    {
+      "day": 18,
+      "overdueDays": 17,
+      "status": "queued",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    {
+      "day": 19,
+      "overdueDays": 18,
+      "status": "queued",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    {
+      "day": 20,
+      "overdueDays": 19,
+      "status": "queued",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    {
+      "day": 21,
+      "overdueDays": 20,
+      "status": "queued",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    {
+      "day": 22,
+      "overdueDays": 21,
+      "status": "queued",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    {
+      "day": 23,
+      "overdueDays": 22,
+      "status": "cancelled",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    {
+      "day": 24,
+      "overdueDays": 23,
+      "status": "cancelled",
+      "priority": 7,
+      "overdueBumps": 7
+    }
+  ],
+  "overdueSummary": {
+    "firstBump": {
+      "day": 2,
+      "overdueDays": 1,
+      "status": "queued",
+      "priority": 1,
+      "overdueBumps": 1
+    },
+    "reachesCap": {
+      "day": 8,
+      "overdueDays": 7,
+      "status": "queued",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    "stillQueuedAtOverdueDay21": {
+      "day": 22,
+      "overdueDays": 21,
+      "status": "queued",
+      "priority": 7,
+      "overdueBumps": 7
+    },
+    "cancelledAt": {
+      "day": 23,
+      "overdueDays": 22,
+      "status": "cancelled",
+      "priority": 7,
+      "overdueBumps": 7
+    }
+  },
+  "autoResumeDecisionReadPath": {
+    "age20": {
+      "action": "hold",
+      "code": "WORK_ORDER_PAUSED",
+      "reason": "operator pauses are never resumed automatically"
+    },
+    "age21": {
+      "action": "cancel",
+      "code": "WEATHER_WINDOW_CLOSED",
+      "reason": "paused 21 days, past the 21-day cap",
+      "sunkCostCents": 0
+    }
+  }
+}

@@ -1,84 +1,72 @@
-# FarmBench audit: the sprayer-hygiene farmer
+# Prompt: The sprayer-hygiene farmer
 
-Persona: a chemical-handling steward whose whole edge is clean equipment and labelled
-applications (register sprayers, clean changeovers, dispose rinsate lawfully, notify
-pollinators, keep every application inside its label) over one 365-day season through the
-public tool surface.
+Re-derived audit of `prompts/scenario-prompts/36-sprayer-hygiene-farmer.md` on 2026-12-29 from the current `src/` and `lat.md/` tree.
 
-Evidence basis: seed: none drawn (source-only audit; no dispatcher probe authorized) · rulesetId: realism_v1 · opening scenario: standard · horizon: 365 days (1,460 ticks)
+The lens is one narrow slice: **a chemical-handling steward whose edge is clean equipment** — register sprayers, clean changeovers, dispose rinsate legally, notify pollinators, keep applications inside label rules — run through the public tool surface over a full 365-day season. Pest strategy, grain trading and livestock are out of scope except where a hygiene decision changes them.
 
-Where committed artifacts are cited: seeds {1,2,3} and lens seed 3 from
-`docs/reference/scripted-year-baseline.json`, and the generated tool-schema shard
-`docs/reference/tools/field-work-17.json`; those are dated artifacts, not proof of current
-runtime behaviour.
+## Verdict
 
-## Verdicts
+**Partially functional** — the hygiene seam, the label gates and the drift/complaint chain are live in source, but the contamination-free program is avoidable and partly unenforced.
 
-| Result | Verdict | Basis |
-| --- | --- | --- |
-| Overall | **Partially functional** | Source-verified: the hygiene tool, changeover gate, cleanout, rinsate, pollinator and storage seams are live and wired into settlement, but several advertised capabilities are dead or bypassable (see findings). |
-| Technical support | **Partially functional** | Stages 1–4, 6 and 7 are partially functional; stage 5 is partially functional with major identity/validity gaps; stage 8 is unverified. |
-| Economic viability | **Not established** | No 365-day persona run was authorized. Source evidence indicates hygiene participation is currently dominated by non-participation, and the committed reference attempts are unprofitable on all three seeds (committed-artifact). |
+- **Technical support:** **Partially functional.** `manage_sprayer` (register/clean/rinsate/notify/inventory/status) is wired to the engine and mutates persisted state; `spray_field` runs the label gate, changeover refusal, contamination roll, residue write, PHI harvest dockage and drift complaints. However, the changeover gate is bypassable by omitting the sprayer, pollinator notice coverage accepts any apiary id, pesticide storage is unlinked to real inventory, and the documented residue-refusal outlet gate has no consumer.
+- **Economic result:** **Not verifiable.** No fixed-seed 365-day dispatcher run was executed. The ledger paths (cleanout 4,000 c, rinsate 1,500 c + 25,000 c detection fine, storage purchase, inspection fines) are source-verified; whether the persona earns a profit over a real year is not probed. Generic reference profitability does not establish it.
 
-No runtime success is claimed. This audit ran no tests, no check chain and no model provider.
+## Evidence parameters
 
-## Deliverables
+| Parameter | Value |
+|---|---|
+| Seed | none exercised — no dispatcher probe was run |
+| Ruleset | `realism_v1` (default from `src/farmbench/engine/run-config.ts#resolveRunConfig`) |
+| Opening scenario | canonical catalog opening (`src/farmbench/engine/scenario.ts#buildStartingState`); no scenario id executed |
+| Horizon | 365 days (four-phase clock, 1,460 ticks); no 365-day run executed |
 
-| File | Section-3 stage |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | 1. Orientation |
-| [stage-2-registration-and-loads.md](stage-2-registration-and-loads.md) | 2. Registration and loads |
-| [stage-3-changeover.md](stage-3-changeover.md) | 3. Changeover |
-| [stage-4-rinsate.md](stage-4-rinsate.md) | 4. Rinsate |
-| [stage-5-pollinators-and-storage.md](stage-5-pollinators-and-storage.md) | 5. Pollinators and storage |
-| [stage-6-label-gates.md](stage-6-label-gates.md) | 6. Label gates |
-| [stage-7-standing.md](stage-7-standing.md) | 7. Standing |
-| [stage-8-profit.md](stage-8-profit.md) | 8. Profit |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fixes and regression scenarios |
-| [verification.md](verification.md) | Method, evidence classes, what was and was not verified |
+## Stage outcomes
 
-## Stage summary
+| Stage | Outcome | Evidence |
+|---|---|---|
+| 1. Orientation | Fully functional (source) | status + field/stop/observation reads expose residue, contamination, REI/PHI, work windows |
+| 2. Registration and loads | Partially functional | machine registration live; pesticide storage unlinked to inventory (`SH-02`) |
+| 3. Changeover | Partially functional | cleanout + contamination + override live; gate bypassable (`SH-03`), violations leak on reject (`SH-06`) |
+| 4. Rinsate | Fully functional (source) | legal/illegal disposal, fine, idempotency, cash gate all live |
+| 5. Pollinators and storage | Not functional (compliance) | notice validity window live, but apiary identity unvalidated (`SH-01`) |
+| 6. Label gates | Partially functional | label table, blocking taxonomy, PHI/REI, zoned gates, harvest dockage live; residue refusal dead (`SH-04`) |
+| 7. Standing | Fully functional (source) | drift deposition → complaint → standing → fine chain live and idempotent |
+| 8. Profit | Not verifiable | technical plumbing complete on paper; no seeded 365-day persona run |
 
-| Stage | Verdict | Short reason |
-| --- | --- | --- |
-| 1 Orientation | Partially functional | `manage_sprayer status` works, but omits notice/storage detail; field status has REI but no PHI/plant-back; hygiene alerts carry no enabling tool. |
-| 2 Registration and loads | Partially functional | Registration validates machine existence/delivery, but a second registration destroys persisted contamination and boom-spill state (Critical), and storage is not linked to inventory. |
-| 3 Changeover | Partially functional | Booking-time gate and priced cleanout work; activation/resume never re-check; override is silent; rejected bookings leak violations. |
-| 4 Rinsate | Partially functional | Legal default, unique ids and cash posting work; records are never rotated, the fine goes to `crop_protection` with no violation, and the illegal path is strictly dominated. |
-| 5 Pollinators and storage | Partially functional (major gaps) | Apiary identity is invented, 30-day validity is year-scoped, records are capped forever, and storage expiry is truncated at the year end and never consumed. |
-| 6 Label gates | Partially functional | Rate/stage/wind/PHI/REI/plant-back/resistance checks are implemented, but strict is the hidden default, the buffer requirement is caller-overridable, annual caps never reset, and sale/harvest parity fails (`RESIDUE_REFUSAL` unwired, elevator skips the hold gate). |
-| 7 Standing | Partially functional | Drift → complaint → standing → terms and the Night inspection lottery are live; rejected spray bookings still record violations, and the boom-spill seam is dead. |
-| 8 Profit | Not verifiable (technically partial) | No hygiene bucket in NAV/scoring; cleanout is economically dominated; no fixed-seed 365-day persona run was authorized. |
+## Severity summary
 
-## Headline findings
+| ID | Severity | Finding |
+|---|---|---|
+| SH-01 | High | Pollinator notice coverage is invented — `apiaryId` is never validated |
+| SH-02 | High | Stored pesticide record is unlinked to inventory and caller-parametrised |
+| SH-03 | High | Changeover gate is bypassed by omitting the sprayer / an unregistered sprayer |
+| SH-04 | High | `sprayResidueRefusal` / `RESIDUE_REFUSAL` has zero callers — no outlet enforces it |
+| SH-05 | Medium | Production efficacy reads the field roll-up, not per-machine contamination |
+| SH-06 | Medium | Label violations persist when the spray booking is rejected downstream |
+| SH-07 | Medium | `spray_field` drift gate uses regional weather, label checks use field weather |
+| SH-08 | Medium | Boom-spill seam has no production caller or containment action |
+| SH-09 | Medium | `manage_sprayer status` hides notice coverage / storage quantity |
+| SH-10 | Low | `sprayChangeoverRefusal` exported but never called |
+| SH-11 | Low | Provider schema drops `verb`; `legal` is untyped |
+| SH-12 | Low | Hygiene invariant omits notices cap/uniqueness and per-machine bounds |
+| SH-13 | Low | Duplicate registration reports `ALREADY_CONTAINED` |
 
-- **SHF-01 (Critical)** `registerSprayer` rebuilds the hygiene seam from scratch and drops
-  `contaminationByMachine` and `boomSpills` on every second registration.
-- **SHF-02 (High)** An unregistered machine skips every hygiene gate, and hygiene earns no
-  NAV, quality or scoring reward, so non-participation strictly dominates.
-- **SHF-03 (High)** The changeover gate runs only at booking; activation/resume binds an
-  incompatible machine, and omitting `machineId` at booking bypasses it entirely.
-- **SHF-05 (High)** `sprayResidueRefusal`/`RESIDUE_REFUSAL` has no caller anywhere: severe
-  residue never refuses a sale or harvest despite the documented claim.
-- **SHF-07 (High)** Pollinator notices accept an invented `apiaryId` that no consumer ever
-  reads; coverage is by field id only.
-- **SHF-08 (High)** Stored pesticide is not linked to spray inventory: it is charged, never
-  consumed, and only poisons efficacy by product id.
-- **SHF-09 (High)** Pesticide expiry is truncated to the current crop year.
-- **SHF-10 (High)** The label gate is strict by default while the tool description and the
-  published `sprayLabelPolicy()` readout say standard; the two blocking taxonomies disagree.
-- **SHF-12 (High)** `MACHINE_NOT_FOUND` is not a registered result code, so registering a
-  mistyped machine id is classified as a `HARNESS_ERROR`.
+## Report contents
 
-See [findings-and-fixes.md](findings-and-fixes.md) for all findings, fixes and regression
-scenarios.
+- [verification.md](verification.md) — evidence classes, anchor table, method
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes and regression scenarios
+- [stage-1-orientation.md](stage-1-orientation.md)
+- [stage-2-registration-and-loads.md](stage-2-registration-and-loads.md)
+- [stage-3-changeover.md](stage-3-changeover.md)
+- [stage-4-rinsate.md](stage-4-rinsate.md)
+- [stage-5-pollinators-and-storage.md](stage-5-pollinators-and-storage.md)
+- [stage-6-label-gates.md](stage-6-label-gates.md)
+- [stage-7-standing.md](stage-7-standing.md)
+- [stage-8-profit.md](stage-8-profit.md)
 
-## Scope
+## Method
 
-In scope: agentic farming operations and system functionality for the spray-hygiene tech
-tree. Out of scope: the farmer's home life and succession planning; pest-threshold strategy,
-beneficial insects, fertility and marketing except where a spray-hygiene decision directly
-changes them.
-
-No file under `src/`, `tests/`, the catalogs, configuration or `lat.md/` was modified. No
-`plans/` or `deferred/` material was read.
+- Read-only audit. `src/`, tests, catalogs, config and `lat.md/` were not modified; `prior/` and `probes/` were not touched.
+- Evidence classes used: `source-verified` (file/symbol inspected in the current tree), `historical` (prior-audit lead re-checked against source), `committed-artifact` (not used as proof of current behaviour). No `runtime-probed` claims were made.
+- Every cited `src/...ts#symbol` was checked for file presence, symbol presence and callers.
+- The source-derived impossibilities/claims below prove only static behaviour; they do not prove dispatcher success.

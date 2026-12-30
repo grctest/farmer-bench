@@ -1,453 +1,189 @@
-# Findings and fixes - irrigation and water equipment
+# Findings and fixes
 
-Severity is the consequence of the defect, not the amount of code involved.
-Every finding names the exact current source symbol, an exact fix and a
-positive/negative regression pair. Evidence class is source-verified unless a
-regression would require runtime execution (none was run in this audit).
+Static findings for `prompts/consequences/equipment/11-irrigation-and-water-equipment.md`, re-derived on 2026-12-28 from current source. No tests, lint, typecheck, `lat check`, full checks, providers or fixed-seed dispatcher probes were run. All evidence below is **source-verified** unless explicitly marked `historical`.
 
 ## Resolved since prior audit
 
-The prior audit in this folder carried F-11-01, F-11-02 and F-11-03. None is
-resolved in current source:
+- **Prior F-01 — `STRUCTURES` symbol was present but not exported.** **Resolved/withdrawn as a non-defect (historical prior claim; current source-verified).** `src/farmbench/engine/scenario.ts#STRUCTURES` is intentionally module-private and is consumed by `src/farmbench/engine/scenario.ts#buildStartingState`, which constructs the opening `water_system` structure at condition 70 and resale 500,000c. There is no public contract requiring export of `STRUCTURES`. No prior behavioral finding remains open; the placeholder report’s other content had no findings.
 
-- **F-11-01 (Medium) - still open.** `src/farmbench/engine/water-operations.ts`
-  still calls `dailyWeather(seed, day)` in `waterSystemStatus`,
-  `advanceWaterOpsNight` and `checkStockWater`, while
-  `src/farmbench/engine/weather.ts#weatherForStateRead` is the regime- and
-  year-aware resolver. Tracked below as FB-11-05.
-- **F-11-02 (Medium) - still open, by design.** `irrigation_pivot` in
-  `src/farmbench/catalog/data/equipment.json` still has
-  `used_price_cents: null`, `lease_cents_per_month: null`, a 28-day lead and
-  12,000,000c price. No used/lease alternative was added. Tracked as FB-11-14.
-- **F-11-03 (Low) - still open.** `WINTERISATION_COST_CENTS` 6,000,
-  `BURST_PIPE_REPAIR_COST_CENTS` 65,000 and `BURST_REPAIR_WINDOW_DAYS` 21 are
-  unchanged. Partial mitigation: `get_winterisation_status` now publishes
-  `burstRepairCostCents`, but the observation alert still does not quote it.
-  Tracked as FB-11-17.
+## Critical
 
-The prior README also claimed well/pump infrastructure assets exist at opening.
-That is **historical and wrong for current source**: `scenario.ts`'s
-`OPENING_INFRASTRUCTURE` registers only `grain_bin` and `silo`. A well/pump asset
-must be registered and paid for.
+### F-01 — Zoned irrigation completion bypasses water settlement, rights, energy and capacity controls
 
----
+- **Severity:** Critical
+- **Evidence:** source-verified
+- **Exact source / caller chain:** `src/farmbench/engine/scenario.ts#buildStartingState` unconditionally attaches `openingZones` via `attachRealismZonesToField`; `src/farmbench/tools/registry-work-orders.ts#createIrrigateWorkOrder` creates an order with `zones`; the scheduler detects `deGated && deZoned` at `src/farmbench/engine/scheduler/index.ts` and, when whole-field, calls `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` for each zone. `applyZoneDECommit` handles `case 'irrigate_run'` by adding `mm` to `zoneSoils[zone].waterMm` and `saturation`; the scheduler then skips `applyCropWorkOrderCompletion` because `deGated && deZoned` is true. `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` is therefore never called on the normal zoned field.
+- **Persisted before → after:** Before: `water.rights[].usedMl = 0`, no `water.irrigationEvents`, `zoneSoils` at opening water, no electricity posting. After a zoned pass: `zoneSoils[].waterMm += mm` and `saturation += mm/100`, with no `water` change and no event. Nor does `field.soil` or a field-capacity cap change; `assertSoils` only asserts `field.soil`, not `zoneSoils`.
+- **Ledger / NAV:** No `utilities`/cash debit, no `energyKwh` event, no used-ML consumption; crop water can increase value with zero energy/right cost. Repeated same-day orders do not see prior pumped volume because `pumpedTodayLitres` reads the absent events.
+- **Exact fix:** Route `irrigate_run` through the same authority as `applyIrrigateCompletion` instead of the one-line zone additive path. Either (a) make `applyZoneDECommit` delegate irrigation to a zone-aware `applyIrrigateCompletion` (selected `order.zones` only, with `order.acres` matching selected zones), or (b) keep per-zone soil application but call a shared `settleIrrigationPass` that enforces burst/pump gates, remaining permit, `wellCapacityMm`, variable-rate/upright factors, electricity and `irrigationEvents` once per order. Add `zoneSoils` soil-cap assertions in `src/farmbench/engine/state/invariants.ts#assertSoils`.
+- **Positive regression:** On a two-zone standard field, `irrigate_field` on one zone with a valid right records one `IRR-<order>` event, increases exactly that zone's water, increments `usedMl`, posts exactly one `utilities`/cash entry, and respects daily well capacity. Repeat orders see the decremented capacity/remaining allocation.
+- **Negative regression:** Same order with an inactive/expired right, burst stamp, or zero daily well capacity cannot write any `zoneSoils` water and cannot post/succeed; the state and ledger stay unchanged.
 
 ## High
 
-### FB-11-01 - High - Zone-scoped irrigation credits every zone and the whole field
+### F-02 — `inspect_pivot` accepts and persists a free caller-supplied pivot uniformity
 
-- **File/symbol:** `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion`
-  (the `settleVariableIrrigation` branch and the `fields[fieldIndex]` write);
-  `src/farmbench/engine/variable-irrigation.ts#settleVariableIrrigation`,
-  `#withIrrigationSettlement`, `#irrigationZoneIds`.
-- **Caller chain:** `irrigate_field` / `schedule_irrigation` /
-  `schedule_fertigation` → `createIrrigateWorkOrder` (zone acres from
-  `acresForZoneCreate`) → scheduler completion → `applyIrrigateCompletion`.
-- **Before/after:** before, zone `Z-01` soil 20 mm, `Z-02` 20 mm, field 20 mm.
-  A 30 mm order scoped to `Z-01` (10 of 40 acres) writes `Z-01` and `Z-02` to
-  50 mm and the whole-field `soil.waterMm` to 50 mm, because the settlement maps
-  over every zone and the weighted mean is applied to the whole field. The
-  pumped volume (`appliedMm × order.acres`) is booked to the right, but the
-  delivered depth is not diluted by the unirrigated share.
-- **Ledger/NAV:** energy is charged on the pumped volume; the extra 30 acres of
-  soil water is free and raises crop NAV.
-- **Evidence class:** source-verified.
-- **Fix:** persist the order's zone ids in `effectData` (or derive them from
-  `zoneProgress`), settle only those zones, and when writing the whole-field
-  `soil.waterMm` scale the depth by `order.acres / field.acres` for the
-  unirrigated remainder.
-- **Regressions:**
-  - Positive: `irrigate_field { field_id: F-001, zoneId: Z-01, mm: 30 }`
-    completes; assert `Z-01.soilWaterMm = before + 30`, `Z-02.soilWaterMm`
-    unchanged, `field.soil.waterMm = before + 30 × 10/40`, and `usedMl` equals
-    30 mm × 10 acres.
-  - Negative: the same call with `zoneId: UNKNOWN` is refused; and a whole-field
-    order with no zone keys keeps the legacy all-zone result.
+- **Severity:** High
+- **Evidence:** source-verified
+- **Exact source / caller chain:** `src/farmbench/tools/registry/field-work.ts#inspect_pivot` reads `uniformityPct`/`uniformity_pct`, computes `tracked`, and when `service` is false maps the field to `pivotUniformityPct: tracked`. `src/farmbench/engine/water-rights.ts#pivotUniformityFactor` and `applyIrrigateCompletion` then use that value for `deliveryFactor`. This contradicts `src/farmbench/engine/water-rights.ts#WATER_CALLER_INPUT_HANDLING` (`pivot_uniformity: 'refused'`) and `#resolveWaterCallerInput` (“caller reading … is refused”).
+- **Persisted before → after:** Before: persisted `pivotUniformityPct = 60` (or absent); after `inspect_pivot({uniformityPct: 100})`: `field.pivotUniformityPct = 100`, no work order, no calibration, no fee, no service date.
+- **Ledger / NAV:** Zero cash; `pivotUniformityFactor` becomes 1; unzoned irrigation delivery improves without `servicePivot` or `calibrate_equipment`.
+- **Exact fix:** Make free `inspect_pivot` read-only. Remove the `pivotUniformityPct: tracked` field write, or accept a caller reading only as advisory and compare against persisted state. Require a paid `servicePivot`/`calibrate_equipment(kind='irrigation')` to change the persisted grade; reject or echo caller override keys through the same water-caller-input resolver used by irrigation.
+- **Positive regression:** A clean, recently calibrated field reports the persisted uniformity; a caller reading cannot improve it without paying service/calibration.
+- **Negative regression:** `inspect_pivot({uniformityPct: 100})` returns an advisory/source="caller" result or echoes ignored args and leaves `field.pivotUniformityPct` at the low persisted value.
 
-### FB-11-02 - High - Paid frost protection is consumed one Night late and applied as a quality penalty
+### F-03 — Night pump/well failure is notice-only; active irrigation still completes
 
-- **File/symbol:** `src/farmbench/engine/water-operations.ts#advanceWaterOpsNight`
-  (stamps `frostGuardOrdinal: now`); `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`
-  (agronomy index 4 before labor index 9, and `advanceWaterOpsNight` runs in
-  `labor-system.ts#runNightDomainPasses`); `src/farmbench/engine/agronomy.ts`
-  (`guardedLastNight` = guard ordinal equals today − 1); 
-  `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates` (sets
-  `frostSurvivalFactor` from the stamp); `src/farmbench/engine/crop-zones.ts#advanceZoneTick`
-  (multiplies thermal quality by `kill.frostSurvivalFactor`).
-- **Caller chain:** `manage_water_ops action=frost` → `armFrostProtection`
-  (18,000c) → Night `advanceWaterOpsNight` resolves the arm and stamps the guard
-  → next Night agronomy reads it as last night's guard → thermal quality ×
-  survival factor (0.7 or 0.85).
-- **Before/after:** before the arm, no guard; after resolution, the field has
-  `frostGuardOrdinal = D` and `frostGuardSurvivalFactor = 0.7` (or 0.85 when
-  `tMinC <= 0`). On Night D the agronomy tick already ran without the guard. On
-  Night D+1 the guard is applied even if `gradedFrostFactor` is 1 (no frost),
-  lowering thermal quality by 15-30%. A lethal frost on D+1 keeps
-  `gradedFrostFactor = 0`, so survival only prevents death while yield quality
-  remains zero.
-- **Ledger/NAV:** 18,000c `crop_protection`/`cash` is paid; crop NAV can fall.
-- **Evidence class:** source-verified.
-- **Fix:** run `advanceWaterOpsNight` before the agronomy system for the same
-  Night (or have agronomy accept a same-day guard ordinal), and combine the
-  guard as a rescue (`frostSurvivalFactor = Math.max(gradedFrostFactor, guard)`)
-  so protection can never multiply quality below the unguarded verdict.
-- **Regressions:**
-  - Positive: arm on a night with `tMinC = +2` and a 0.85-tender crop; assert
-    the same-night `thermalQuality` is not lower than without the arm, the
-    guard is consumed on the armed night, and the 18,000c posts once.
-  - Negative: arm on a night below the crop hardiness; assert the stand does not
-    die and `thermalQuality` is at least the unguarded graded factor; arm twice
-    for the same field/night returns `ALREADY_CONTAINED`.
+- **Severity:** High
+- **Evidence:** source-verified
+- **Exact source / caller chain:** `src/farmbench/engine/infrastructure-assets.ts#pumpDependentOrdersGate` is called at order creation by `src/farmbench/tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates` and from `#applyPumpDependentOrderExposure` (Night notice). It is **not** called by `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion`, nor does the scheduler pause an active irrigation order on failure.
+- **Persisted before → after:** Before: active order on an operational pump/well; after Night failure: asset `failed=true`, one `PUMP_DEPENDENT_ORDER_BLOCKED` notice, order still active; completion still adds soil water, write an event/usedMl and post electricity.
+- **Ledger / NAV:** Energy and water rights still settle although supply is failed; no explicit downtime cost/order pause.
+- **Exact fix:** Re-run `pumpDependentOrdersGate`/`failedInfrastructureKinds` in `applyIrrigateCompletion` and in the scheduler’s active-order resume/dispatch gate; if blocked, fail/pause the order with a persisted reason and `enablingTool: 'repair_infrastructure_asset'`, without adding water/usedMl/energy.
+- **Positive regression:** A pump failure before completion yields a paused/failed order, no soil-water change, no usedMl increment, no electricity post, and an actionable repair notice.
+- **Negative regression:** After paid `repair_infrastructure_asset`, the unchanged order can be resumed once and settles exactly once.
 
-### FB-11-03 - High - A pump failing after dispatch only emits a notice; irrigation still delivers
+### F-04 — Water-system/pump failure is not carried into herd water sufficiency, production or mortality
 
-- **File/symbol:** `src/farmbench/engine/infrastructure-assets.ts#applyPumpDependentOrderExposure`
-  (notice only); `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion`
-  (no `pumpDependentOrdersGate` call; `wellCapacityMm` reads `WaterState.wells`,
-  not infrastructure assets).
-- **Caller chain:** active `irrigate_run` order → Night
-  `automation.ts#runNightAutomations` → `advanceInfrastructureNight` →
-  `applyPumpDependentOrderExposure` writes `PUMP_DEPENDENT_ORDER_BLOCKED` →
-  scheduler completes the order → `applyIrrigateCompletion` adds water and posts
-  energy.
-- **Before/after:** before, pump asset `pump-1` failed and the order is active.
-  After the Night pass, a notice says the order is blocked, but the order row,
-  field water, right `usedMl` and electricity posting are unchanged by that
-  notice; completion later raises `soil.waterMm` and `usedMl`.
-- **Ledger/NAV:** energy posts and crop NAV rises despite no working pump.
-- **Evidence class:** source-verified.
-- **Fix:** in `applyIrrigateCompletion`, call `pumpDependentOrdersGate(state,
-  field.id)` first and fail the order (or clamp to zero) with the gate code; or
-  have `applyPumpDependentOrderExposure` pause the order through
-  `pauseWorkOrder` so the scheduler cannot complete it.
-- **Regressions:**
-  - Positive: register a pump on `F-001`, fail it, dispatch an irrigation order,
-    then complete it; assert zero water added, zero `usedMl`, no energy posting,
-    and one `PUMP_DEPENDENT_ORDER_BLOCKED` notice with
-    `enablingTool: repair_infrastructure_asset`.
-  - Negative: repair the pump (`repair_infrastructure_asset`) and complete the
-    next order; assert water and energy settle normally and the prior notice
-    remains as history.
+- **Severity:** High
+- **Evidence:** source-verified
+- **Exact source / caller chain:** `src/farmbench/engine/water-operations.ts#waterSystemStatus` computes `supplyL` (0 when failed) from structure condition, pump/well service and reserve. `src/farmbench/engine/livestock-tick.ts#herdHasTickReserves` consumes it to emit `STOCK_WATER_PUMP_FAILED`/`WATER_SYSTEM_FAILED` notices and care flag; however the production/mortality path at `src/farmbench/engine/livestock-tick.ts` uses `waterAvailabilityForHerd` / `drinkableWaterShare` (freeze, quality, sizing) and `herdSufficiency` computes `waterSufficiency` from raw `waterReserveL × waterAvailability`, never from `supplyL`.
+- **Persisted before → after:** Before: full `waterReserveL`, working water system. After: failed pump/structure, `waterSystemStatus.supplyL = 0`; the herd still has `waterAvailability ≈ 1` and `waterSufficiency = 1`; only a notice may be emitted. A ledgerless opening herd receives no care health penalty.
+- **Ledger / NAV:** No cash/NAV effect from failed supply beyond a notice; production/milk and mortality remain at the unfailed level until a direct freeze/quality event or another path reduces sufficiency.
+- **Exact fix:** Thread `waterSystemStatus.supplyL` (or `failed`/service factors) into the water sufficiency calculation: effective usable water must be `min(waterReserveL, supplyL)` or a daily supply cap, and the fill/tick path must update reserve/failed supply consistently. Include a herd-level water shortage indicator in `herdSufficiency` and couple it to the milk/mortality calculation.
+- **Positive regression:** A herd with a full reserve and a failed pump/structure has reduced `waterSufficiency`, lower product output, and higher shortfall mortality, plus a repair action.
+- **Negative regression:** A repaired pump/structure with a valid reserve restores normal `waterSufficiency` on the next tick; no double charge.
 
-### FB-11-04 - High - Burst-spill containment and cleanup have no public caller
+### F-05 — Shared drought outlet gate is advisory only and not enforced by buyers or alternate outlets
 
-- **File/symbol:** `src/farmbench/engine/water-operations.ts#clearBurstWithSpillContainment`,
-  `#applyBurstSpillContainmentIfEnabled`, `#burstSpillOutcome`;
-  `src/farmbench/tools/registry/infrastructure.ts` `repair_burst_pipe` (calls
-  `clearBurstFromField` only).
-- **Caller chain:** `repair_burst_pipe` → `clearBurstFromField`. No tool reaches
-  `applyBurstSpillContainmentIfEnabled`; a repo-wide search finds only their own
-  definitions and the internal call.
-- **Before/after:** before, the field has `burstUntilDay` and
-  `burstCostPosted`. After `repair_burst_pipe`, the stamp is cleared but no
-  `extendedSystems.waste.spills` record, no `burstSpillVolumeL/Reportable/
-  ContainedYearIndex/Day` stamp, no 8,000c cleanup and no `SPILL_REPORTABLE`
-  notice is written. The 2,000 L release (above the published threshold of 1)
-  is never recorded.
-- **Ledger/NAV:** only the 65,000c Night repair posts; the 8,000c containment /
-  cleanup and the reportable spill liability never post.
-- **Evidence class:** source-verified.
-- **Fix:** add a public `contain_burst_spill` action (or a `contain: true`
-  branch on `repair_burst_pipe`) that calls
-  `applyBurstSpillContainmentIfEnabled(state, fieldId, true)`, and have the
-  winterisation/repair notice name it when a burst is live.
-- **Regressions:**
-  - Positive: create a live burst, call the containment action; assert one
-    spill record with `quantity = 2,000 L`, `reportable = true`, an 8,000c
-    `repairs`/`cash` posting, the `SPILL_REPORTABLE` notice, a bounded soil-water
-    credit capped at field capacity, and the burst stamp cleared.
-  - Negative: call it twice; the second call returns `ALREADY_CONTAINED` and
-    posts nothing; call it with no burst returns `NO_BURST_TO_CLEAR`.
+- **Severity:** High
+- **Evidence:** source-verified
+- **Exact source / caller chain:** `src/farmbench/engine/water-rights.ts#droughtOutletLotBlock` is implemented and called by `#resolveDroughtOutlets`; `resolveDroughtOutlets` is invoked only to build `droughtOutletAdvisory` in `src/farmbench/tools/registry/water.ts#get_water_status`, `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sell_spot`, and `src/farmbench/tools/registry/community.ts#donate`. Actual settlement in those handlers uses `lotConsumptionBlock`/`effectiveGradeForLot`/market prices and never calls `droughtOutletLotBlock` as a gate. There is no other caller.
+- **Persisted before → after:** Before: drought event active, lot grade `US No. 1`. Advisory returns `condemned` at severity ≥ 1; after `sell_spot`/`donate`, the actual lot still leaves at ordinary grade/price (subject to the ordinary shared safety block), with no drought state change.
+- **Ledger / NAV:** Full ordinary sale proceeds or donation standing rather than a drought dock/refusal; no drought refund/clawback state.
+- **Exact fix:** Move the drought authority into `src/farmbench/tools/settlement-guard.ts#assertLotSettlement` (or the shared `sharedOutletLotBlock` call path) so every outlet invokes it before cash/standing and uses its `grade`/`payableMultiplier`; expose a hard code such as `DROUGHT_LOT_REFUSED` for condemned lots; retain advisory only for discovery.
+- **Positive regression:** A drought-condemned lot is refused at spot, donation, neighbour trade, feed diversion, custom, insurance, salvage and collateral; a partially stressed lot is docked once at the same multiplier.
+- **Negative regression:** A sound, non-drought lot still sells/donates normally; caller grade/price/buyer aliases are echoed and cannot clear the gate.
 
----
+### F-06 — Burst-spill cleanup, reportability and containment have no live public caller
+
+- **Severity:** High
+- **Evidence:** source-verified
+- **Exact source / caller chain:** `src/farmbench/engine/water-operations.ts#burstSpillOutcome`, `#clearBurstWithSpillContainment`, `#applyBurstSpillContainmentIfEnabled` and `#burstSpillContainmentView` exist; the only caller of `clearBurstWithSpillContainment` is `applyBurstSpillContainmentIfEnabled`, which has no caller in `src/`. `src/farmbench/tools/registry/infrastructure.ts#repair_burst_pipe` clears `burstUntilDay`/`burstCostPosted` directly and only recognizes the Night 65,000c bill. `waterSystemStatus` accepts an optional `fieldId` to expose `burstSpillContainment`, but the public `get_water_status`/`manage_water_ops status` paths never pass a field id.
+- **Persisted before → after:** Before: active burst stamp/field; after `repair_burst_pipe`: stamp cleared, no `extendedSystems.waste.spills` record, no `burstSpillVolumeL`/`burstSpillReportable`/containment day, no `SPILL_REPORTABLE` notice, no 8,000c cleanup debit.
+- **Ledger / NAV:** Only the 65,000c repair is charged (Night or tool), never the 8,000c superset spill cleanup; no waste penalty/containment path.
+- **Exact fix:** Wire `clearBurstWithSpillContainment` into `repair_burst_pipe` (or call `applyBurstSpillContainmentIfEnabled` from a registered action) after the repair bill is recognized; pass field id to `waterSystemStatus` from `get_water_status`/`manage_water_ops` and emit the spill notice. Use a once-key keyed by field/year/day so repeated repair/replay is idempotent.
+- **Positive regression:** Repairing a burst records a spill volume, reportability, containment day, 8,000c `repairs`/cash post and a notice once; the `burstSpillContainment` readout is populated.
+- **Negative regression:** Replaying the repair or sending a second call does not post again and returns an idempotent cleared/already-contained result.
 
 ## Medium
 
-### FB-11-05 - Medium - Water operations read regime-blind, year-blind weather (prior F-11-01)
+### F-07 — Expired water right is reported as generic `NO_WATER_RIGHT` with no enabling tool at order time
 
-- **File/symbol:** `src/farmbench/engine/water-operations.ts#waterSystemStatus`,
-  `#advanceWaterOpsNight`, `#checkStockWater` (`dailyWeather(seed, day)`);
-  `src/farmbench/engine/weather.ts#weatherForStateRead` is the regime- and
-  year-aware authority.
-- **Caller chain:** `manage_water_ops` frost/trough/status, herd stock-water
-  tick and water fill → `dailyWeather(seed, day, 'normal')`.
-- **Before/after:** a `drought`/`heat` regime or year 2 resolves the same
-  neutral year-0 weather for these paths, while agronomy/scheduler use
-  `resolveWeatherForDay` with the climate and year. A frost arm can be priced
-  against a temperature that never occurred.
-- **Ledger/NAV:** frost survival stamps and freeze exposure can be wrong,
-  moving crop NAV and trough-heater spend.
-- **Evidence class:** source-verified.
-- **Fix:** replace the three calls with `weatherForStateRead({ seed, climate:
-  state.climate, yearIndex: clock.yearIndex, day })`, falling back to
-  `dailyWeather` only when it returns undefined.
-- **Regressions:**
-  - Positive: neutral regime, year 0 - the resolved `tMinC` is byte-identical
-    to today's `dailyWeather` result.
-  - Negative: force a heat/drought regime on the frost-arm day; assert the arm
-    resolves against the regime-adjusted minimum and no guard is stamped from
-    the neutral value.
+- **Severity:** Medium
+- **Evidence:** source-verified
+- **Exact source / caller chain:** `src/farmbench/engine/water-rights.ts#checkIrrigationFeasibility` calls `ensureFieldWater`; when it returns undefined for an expired right, the function returns `NO_WATER_RIGHT` without checking `expiresYearIndex`. `src/farmbench/tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates` returns that code directly with no `enablingTool`. `WATER_RIGHT_EXPIRED` is distinguished only in `#applyIrrigateCompletion` and the observation refinement (`observe-alerts.ts`).
+- **Persisted before → after:** Before: held right expired; an `irrigate_field` call leaves state unchanged and returns `NO_WATER_RIGHT` (no direct purchase hint). The observation can say `WATER_RIGHT_EXPIRED`.
+- **Ledger / NAV:** No cash; no NAV change; but the rejected action lacks a direct remediation label.
+- **Exact fix:** In `checkIrrigationFeasibility`, detect a held right with `expiresYearIndex < yearIndex` before/after `ensureFieldWater` and return `WATER_RIGHT_EXPIRED_CODE` with `enablingTool: 'buy_water_right'`; mirror the same in `assertIrrigationOrderGates` for any refusal code that has a known remedy.
+- **Positive regression:** An expired right returns `WATER_RIGHT_EXPIRED`, names `buy_water_right`, and purchasing a renewal permits the order.
+- **Negative regression:** A no-right field still returns `NO_WATER_RIGHT`; no caller can clear expiry by label.
 
-### FB-11-06 - Medium - Selling the water system bypasses freeze and contradicts the fill gate
+### F-08 — Water-system condition has a binary supply cliff and monthly wear cannot reach it in one year
 
-- **File/symbol:** `src/farmbench/engine/water-operations.ts#waterSystemStatus`
-  (`structure === undefined && failedPumpAssetIds.length === 0 ? reserve : ...`);
-  `src/farmbench/tools/registry/structures.ts#structureInUse` (no water/livestock
-  dependence).
-- **Caller chain:** `sell_structure { structureId: 'water_system' }` →
-  `auctionSettlement` → structure removed → `waterSystemStatus` → herd tick.
-- **Before/after:** before, the herd's usable supply is `reserve ×
-  (1 − freeze) × pumpFactor`. After sale, the structure is absent and the
-  function returns the raw reserve with no freeze or pump factor, while
-  `manage_livestock action=water` refuses with `PREREQUISITE` because the
-  structure is missing. The sale also posts cash and removes the structure from
-  NAV.
-- **Ledger/NAV:** sale proceeds about 324,500c net at condition 70
-  (`structureResaleValueAtCondition` 350,000 minus 3% and 15,000 transport);
-  herd water risk disappears instead of rising.
-- **Evidence class:** source-verified.
-- **Fix:** treat an absent `water_system` as zero supply for herds (or keep the
-  freeze factor), and make `structureInUse` refuse the sale while a herd
-  depends on it unless the herd is moved or the water is replaced.
-- **Regressions:**
-  - Positive: sell the water system with no livestock; the sale posts the
-    balanced auction entry and NAV drops by the structure's condition basis.
-  - Negative: with a live herd, `sell_structure` is refused with
-    `PRECONDITION_FAILED` and an enabling tool, and a herd tick with the
-    structure absent still applies the freeze/pump derate.
+- **Severity:** Medium
+- **Evidence:** source-verified
+- **Exact source / caller chain:** `src/farmbench/engine/water-operations.ts#waterSystemStatus` uses `structure.condition` only in `failed = condition <= 0 || serviceFactor <= 0`; `supplyL` does not multiply by condition. `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight` subtracts 0.5 every 30 days. Starting condition 70 yields ~64 after one 365-day year with no storm.
+- **Persisted before → after:** Before: condition 5 (damaged) → supplyL full; after: condition 0 → sudden 0. No intermediate capacity loss or recorded derate.
+- **Ledger / NAV:** No cost until failure; structure NAV condition does reflect the write-down, but operational service does not.
+- **Exact fix:** Apply a bounded condition factor to `supplyL` (or reuse `STRUCTURE_FAILED_CONDITION_PCT` as the service floor), emit a low-volume/condition alert at the threshold, and make maintenance/wear consequences visible before total failure.
+- **Positive regression:** At condition 20/40/80 the water system reports progressively reduced usable supply and an actionable repair; at 0 it fails.
+- **Negative regression:** A 100%-condition system remains full; repairs restore the factor without reducing history.
 
-### FB-11-07 - Medium - Stock water ignores failed `well` assets (paired-unit gating is pump-only)
+### F-09 — `manage_livestock waterAction=repair` bypasses `repair_structure` work-order gate and per-call cap
 
-- **File/symbol:** `src/farmbench/engine/water-operations.ts#waterSystemStatus`
-  (`infrastructureKindFactor(state, 'pump')`, `failedPumpAssetIds` filters
-  `kind === 'pump'`); compare
-  `src/farmbench/engine/infrastructure-assets.ts#pumpDependentOrdersGate` which
-  checks both well and pump.
-- **Caller chain:** Night asset failure → herd tick `waterSystemStatus` →
-  `herdHasTickReserves`; `manage_livestock action=water` gate.
-- **Before/after:** a failed `well` asset leaves `pumpServiceFactor = 1` and
-  `failed = false`, so stock water continues at full supply; only a failed
-  `pump` stops it.
-- **Ledger/NAV:** no direct posting; herd NAV/health is over-credited.
-- **Evidence class:** source-verified.
-- **Fix:** derive the stock-water gate from `pumpDependentOrdersGate(state)`
-  (or check both `well` and `pump` in `waterSystemStatus`) and publish both
-  failed id lists.
-- **Regressions:**
-  - Positive: fail only a `well` asset; assert supply becomes 0, the herd notice
-    is `WATER_SYSTEM_FAILED` (or pump code) with `repair_infrastructure_asset`,
-    and watering is refused.
-  - Negative: repair the well; supply returns to `reserve × (1 − freeze)` and
-    the notice does not repeat.
+- **Severity:** Medium
+- **Evidence:** source-verified
+- **Exact source / caller chain:** `src/farmbench/tools/livestock/registry-livestock.ts#waterLivestock` `waterAction === 'repair'` computes `gain`/`basis`, charges a single ledger entry and maps the `water_system` structure to `condition: 100`. In contrast `src/farmbench/tools/registry/machinery-repair.ts#repair_structure` requires `constructReady`, a completed construct work order/machine and caps each call at `STRUCTURE_REPAIR_MAX_CONDITION_GAIN_PCT` (25).
+- **Persisted before → after:** Before: water system condition 40. After one direct livestock repair: condition 100, cost for 60 points, no new construct work order/downtime; `repair_structure` would have required work order and multiple calls.
+- **Ledger / NAV:** `repairs`/cash cost is consistent with basis, but the operational gate and condition-gain history are bypassed; structure NAV jumps to full condition immediately.
+- **Exact fix:** Delegate the repair action to the same `repair_structure` authority/gate, or remove the direct path and return a `repair_structure` / `start_work_order` remedy; if an emergency path is intentional, clamp the gain and stamp a named bypass/work-order id.
+- **Positive regression:** Direct water repair obeys the same loader/work-order requirement, max gain and cost as `repair_structure`.
+- **Negative regression:** A caller cannot skip an active failed-pump or missing construct gate by choosing `manage_livestock waterAction=repair`.
 
-### FB-11-08 - Medium - Drought outlet gate is advisory only, so N8 laundering is possible
+### F-10 — No source/pivot-line contamination state reaches crops or herd water
 
-- **File/symbol:** `src/farmbench/engine/water-rights.ts#droughtOutletLotBlock`
-  (`payableMultiplier`), `#resolveDroughtOutlets`,
-  `#droughtLotGradeCeiling`; consumers
-  `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (line 903),
-  `src/farmbench/tools/registry/community.ts` (lines 1517, 1602),
-  `src/farmbench/tools/registry/water.ts` (line 194).
-- **Caller chain:** `sell_spot` / `donate` return `droughtOutletAdvisory` in
-  their result data; no settlement reads `payableMultiplier` or `grade`.
-- **Before/after:** with an active drought severity 1, the advisory says grade
-  `condemned`, dock 0.5; the spot sale still prices the lot from its persisted
-  grade and pays the full settled price.
-- **Ledger/NAV:** the lot's cash receipt is not docked; alternate outlets pay
-  the same.
-- **Evidence class:** source-verified.
-- **Fix:** resolve the outlet decision once in the sale path and apply its
-  `payableMultiplier`/grade ceiling to the settlement price (and to donation
-  value), refusing caller grade/price keys as today.
-- **Regressions:**
-  - Positive: no drought - the applied multiplier is 1 and the settled price is
-    unchanged.
-  - Negative: drought severity 1 - spot, direct, donation and feed-diversion
-    settlements all pay at most the docked multiplier, and a caller-supplied
-    `grade`/`price` is echoed in `ignoredArgs`.
+- **Severity:** Medium
+- **Evidence:** source-verified
+- **Exact source / caller chain:** `src/farmbench/engine/water-rights.ts#WATER_CALLER_INPUT_HANDLING` and `#resolveIrrigationCallerInputs` reject caller-supplied grade/price/moisture/right overrides, but `WaterAllocationState`/`WellCapacityState`/`FieldState` contain no water-contamination or pivot-line fouling field consumed by `applyIrrigateCompletion`. The only livestock `waterQuality` origin is `waterQualityFromTest` in `src/farmbench/tools/livestock/registry-livestock.ts` (`nitratePpm`/`salinityPpt`), which feeds `waterAvailabilityForHerd` for that herd only; no crop link exists.
+- **Persisted before → after:** There is no persisted contaminant state to change from a source or pivot line, so a dirty source cannot be created, persisted, or refused/propagated to crop lots. The existing caller-key refusal works for labels but not for physical source contamination.
+- **Ledger / NAV:** No contamination liability, crop refusal, cleaning cost, or NAV effect through an irrigation-source path.
+- **Exact fix:** Add a bounded persisted water-quality/contamination seam on the field/source (or catalog source-derived contamination event), have `applyIrrigateCompletion` carry it to soil/crop/livestock quality, and apply the shared outlet safety/refusal gate plus a paid cleaning/treatment path. Keep caller labels non-authoritative.
+- **Positive regression:** A contaminated well/pivot line run creates a persisted field/soil/crop flag, forces the shared consumption refusal/dock and paid cleanout; livestock water quality also reflects it.
+- **Negative regression:** A clean source passes; a caller-supplied "clean" flag/grade cannot clear a persisted contamination state.
 
-### FB-11-09 - Medium - Winterisation fee is charged before completion and can be charged twice
+### F-11 — Stock-water records and `stockWaterClearDay` are not year-scoped
 
-- **File/symbol:** `src/farmbench/tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder`
-  (posts 6,000c before `maybeActivateCropWorkOrder`; guards only on the
-  completion stamp); `createOperationWorkOrder` has no pending-order dedupe.
-- **Caller chain:** `winterise_irrigation` or `manage_water_ops winterise`
-  with `machine_id` + `operator` → fee posted → order activated/queued. Repeat
-  call before completion → second order and second fee.
-- **Before/after:** before, no winter stamp and one pending order; after a
-  second call, ledger −6,000c again and two pending orders. If the order is
-  cancelled at the 21-day carry-over cap, the fee stays paid with no stamp.
-- **Ledger/NAV:** duplicate `utilities`/`cash` postings; no NAV gain.
-- **Evidence class:** source-verified.
-- **Fix:** refuse when a non-terminal `winterise_irrigation` order exists for
-  the field, and move the 6,000c posting to completion (or refund on cancel).
-- **Regressions:**
-  - Positive: one call with a pivot binds one order and posts 6,000c once; on
-    completion the stamp is set and a later call returns `ALREADY_CONTAINED`.
-  - Negative: two calls before completion - the second returns
-    `PRECONDITION_FAILED` (pending order) and cash is unchanged; cancelling the
-    order does not leave an unearned fee.
+- **Severity:** Medium
+- **Evidence:** source-verified
+- **Exact source / caller chain:** `src/farmbench/engine/water-operations.ts#StockWaterRecord` has `day` but no `yearIndex`; `#checkStockWater` writes `herd.stockWaterClearDay = clock.day`; `#stockWaterHeated` treats `stockWaterClearDay === day` as heated; `#waterOpsAlerts` takes the latest `troughChecks` per herd without a year filter; `src/farmbench/engine/livestock-husbandry.ts#stockWaterOutage` filters `entry.day <= day` only.
+- **Persisted before → after:** A frozen record from year 0 day 200 remains the latest across year boundary; on year 1 day ≥200 it can block `water` fill as if frozen, and a year-0 clear day matching a year-1 day can make the trough appear heated.
+- **Ledger / NAV:** No cash directly, but stale outage can block the only fill path and reduce herd health/production without a current-day source event.
+- **Exact fix:** Add `yearIndex` to `StockWaterRecord` and `stockWaterClearYearIndex` (or absolute ordinal) to the herd; compare absolute day/year in `stockWaterHeated`, `stockWaterOutage` and `waterOpsAlerts`; expire prior-year records from active alerts while retaining history.
+- **Positive regression:** After rollover, a prior-year frozen check is shown as historical and cannot block a current-year healthy fill; a new current-year frozen check still blocks and is actionable.
+- **Negative regression:** A new-year check for the same calendar day does not inherit an old thaw/heater state.
 
-### FB-11-10 - Medium - Free pivot service through `inspect_pivot service=true`
+### F-12 — Over-irrigation is clamped instead of producing waterlogging/erosion/runoff consequences
 
-- **File/symbol:** `src/farmbench/tools/registry/field-work.ts` `inspect_pivot`
-  (order 15.16; `serviced = service && finding.clogged`; `tracked = serviced ?
-  95 : metered`) vs `src/farmbench/engine/water-operations.ts#servicePivot`
-  (6,000c, +8 points).
-- **Caller chain:** `inspect_pivot { fieldId, service: true }` with no ledger
-  posting restores uniformity to 95, bypassing `manage_water_ops pivot`.
-- **Before/after:** before, uniformity 60; after the free call, 95 and the
-  settlement factor rises from 0.85 to 1. No cash moves.
-- **Ledger/NAV:** 6,000c avoided; crop NAV rises from the better delivery.
-- **Evidence class:** source-verified.
-- **Fix:** route `service: true` through `servicePivot` (charge its price and
-  apply its +8), or remove the free reset and direct the agent to
-  `manage_water_ops pivot`.
-- **Regressions:**
-  - Positive: `inspect_pivot service=true` on a clogged pivot debits 6,000c and
-    raises uniformity by 8; the notice says the price.
-  - Negative: with cash below 6,000c it returns `INSUFFICIENT_FUNDS` and leaves
-    uniformity unchanged.
+- **Severity:** Medium
+- **Evidence:** source-verified
+- **Exact source / caller chain:** `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` sets `targetWater = min(fieldCapacityMm, waterMm + effectiveMm)` and computes `wastedWaterMm`; `src/farmbench/engine/soil.ts#updateSoilWithFlux` also clamps at field capacity. `src/farmbench/engine/water-rights.ts#fieldWaterSetbackCheck` only lowers `deliveryFactor` to 0.7 and records warnings; it does not call `stampDrainageRunoff`.
+- **Persisted before → after:** Before: soil at field capacity - 1mm; applying 50mm still ends at field capacity; only `wastedWaterMm` and `IRRIGATION_OVERAPPLICATION` are written. There is no soil `waterMm > fieldCapacityMm`, no standing water, no `DRAINAGE_RUNOFF_PERSISTED` record from irrigation.
+- **Ledger / NAV:** Electricity is charged for the full pumped volume; no erosion/runoff liability or crop waterlogging damage.
+- **Exact fix:** Model excess applied water beyond field capacity as a bounded ponding/saturation/routing state (or explicitly document a hard clamp as the chosen model), route surplus through setback/runoff and `waterloggingStressFactor`, and charge any cleanup/containment/pollution liability through one persisted record.
+- **Positive regression:** A deliberately excessive irrigation creates bounded saturation/runoff stamps, reduced crop quality and a recovery/cleanup cost.
+- **Negative regression:** Applying within the remaining capacity creates no runoff or waterlogging; a caller cannot override the moisture/saturation record.
 
-### FB-11-11 - Medium - Irrigation order queues forever when no machine carries the capability
+### F-13 — `waterService` observation ignores failed pump/well assets and can advertise `ok` while order gate refuses
 
-- **File/symbol:** `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder`
-  (falls through to `queueWorkOrder(order, 'phase_capacity')` when
-  `machineIds.length > 0`); `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`
-  (irrigation requires the pivot capability).
-- **Caller chain:** `irrigate_field` with no machine/operator →
-  `bindRunnableCropWorkOrder` tries each free machine → all return
-  `IMPLEMENT_INCOMPATIBLE` → queue because tractors exist.
-- **Before/after:** before, no pivot; after the call, the order is `queued`
-  with `phase_capacity` rather than refused, and it can never bind. It
-  auto-cancels after the 21-day carry-over cap.
-- **Ledger/NAV:** no posting; the agent's round is wasted and the field misses
-  its window.
-- **Evidence class:** source-verified.
-- **Fix:** for irrigation operations, if no free machine carries
-  `irrigate_run`/`winterise_irrigation`, return `NO_CAPABLE_EQUIPMENT` with
-  `enablingTool: buy_machine` instead of queueing.
-- **Regressions:**
-  - Positive: after a pivot is delivered, `irrigate_field` binds it and returns
-    `OK`/`QUEUED` with the pivot id.
-  - Negative: without a pivot, the call returns `NO_CAPABLE_EQUIPMENT` and no
-    order is persisted.
-
-### FB-11-12 - Medium - Caller-written setbacks decide the setback breach and efficacy
-
-- **File/symbol:** `src/farmbench/tools/registry/water.ts#set_field_setbacks`
-  (`withFieldSetbacks`); `src/farmbench/engine/water-rights.ts#fieldWaterSetbackCheck`.
-- **Caller chain:** `set_field_setbacks { fieldId, distanceToWellM: 1000 }` →
-  persisted field distance → `assertIrrigationOrderGates` breach test.
-- **Before/after:** with a real 25 m wellhead distance, a 20 mm pass breaches
-  (efficacy 0.7 and a warning). After the caller writes 1,000 m, the same pass
-  does not breach and keeps full efficacy.
-- **Ledger/NAV:** no posting; the compliance escalation is avoided.
-- **Evidence class:** source-verified.
-- **Fix:** keep the parcel-catalog distances as the persisted authority; accept
-  caller values only as an advisory echo (or require a survey document id) and
-  always echo ignored overrides.
-- **Regressions:**
-  - Positive: with catalog setbacks, the breach is flagged and the fourth
-    completed breach records a community complaint.
-  - Negative: a caller-supplied larger distance is echoed in `ignoredArgs` and
-    does not change the breach verdict.
-
-### FB-11-13 - Medium - `get_water_status` remaining litres ignores curtailment and allocation
-
-- **File/symbol:** `src/farmbench/tools/registry/water.ts` `get_water_status`
-  (`Math.max(0, right.annualLimitMl - right.usedMl) * LITRES_PER_ML`) vs
-  `src/farmbench/engine/water-rights.ts#remainingMlForRight`.
-- **Caller chain:** `get_water_status` read; a following `irrigate_field` is
-  clamped by the smaller engine value.
-- **Before/after:** right 25 ML, 50% curtailment, 1 ML used: the readout says
-  24 ML remaining; the gate has 11.5 ML.
-- **Ledger/NAV:** none; a planning error can waste a pass.
-- **Evidence class:** source-verified.
-- **Fix:** compute the readout with `remainingMlForRight(right)` (already
-  exported through `fieldWaterBudgetView`).
-- **Regressions:**
-  - Positive: no curtailment - the readout equals the old number.
-  - Negative: 50% curtailment - the readout equals the engine's remaining value
-    and the next irrigation beyond it returns `WATER_RIGHT_EXCEEDED`.
-
-### FB-11-14 - Medium - The only irrigation machine is fully capital-gated (prior F-11-02)
-
-- **File/symbol:** `src/farmbench/catalog/data/equipment.json` (`irrigation_pivot`:
-  12,000,000c, 28-day lead, null used/lease);
-  `src/farmbench/engine/scenario.ts#STARTING_CASH_CENTS` (10,000,000c);
-  `src/farmbench/tools/registry/machinery.ts` (`buy_machine financed`).
-- **Caller chain:** `buy_machine` → delivery after 28 days → `irrigate_field`
-  can bind.
-- **Before/after:** at opening the agent cannot pay cash for the pivot; with
-  financing it can. Without a pivot, every irrigation order is blocked or
-  queued (FB-11-11).
-- **Ledger/NAV:** 12,000,000c capital outlay or a term loan against a machine
-  whose NAV is its resale value.
-- **Evidence class:** committed-artifact (catalog) + source-verified.
-- **Fix:** none required in code if intentional; disclose the capital gate in
-  the irrigation tool description, or add a used/lease row to the catalog.
-- **Regressions:**
-  - Positive: `buy_machine { equipmentId: 'irrigation_pivot', financed: true }`
-    issues a machine id and a loan; after delivery an irrigation order binds.
-  - Negative: a cash purchase with 10,000,000c returns `INSUFFICIENT_CASH` and
-    no machine id.
-
----
+- **Severity:** Medium (observability integrity)
+- **Evidence:** source-verified
+- **Exact source / caller chain:** `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` builds `waterService` from `checkIrrigationFeasibility` (right/well/soil) but never calls `failedInfrastructureKinds` or `pumpDependentOrdersGate`. The actual `irrigate_field` handler does call `failedInfrastructureKinds` and can return `IRRIGATION_ASSET_FAILED`.
+- **Persisted before → after:** Before: pump `failed=true`; after: observation reports `waterService.status = 'ok'` (or an unrelated feasibility block), while the order gate refuses with `IRRIGATION_ASSET_FAILED`.
+- **Ledger / NAV:** None directly; the actionable tool readout misleads/omits the asset id and repair path.
+- **Exact fix:** In `fieldDecisionProjection` and `get_water_status`, call `pumpDependentOrdersGate`/`failedInfrastructureKinds` first and publish the failed asset ids and `repair_infrastructure_asset` as the next rejection, matching order-gate precedence.
+- **Positive regression:** A failed pump shows `status: blocked`, `nextRejectionCode: IRRIGATION_ASSET_FAILED`, failed asset ids and `repair_infrastructure_asset`, matching `irrigate_field`.
+- **Negative regression:** Once repaired, the observation returns to the normal water/right status without a phantom block.
 
 ## Low
 
-### FB-11-15 - Low - Winterisation alert is late and fires for dryland fields
+### F-14 — Water-system structure cannot be rebuilt after sale; no repeat-year restoration path
 
-- **File/symbol:** `src/farmbench/engine/observe-alerts.ts` (winter alert block;
-  fires on `winter.overdue` without `hasIrrigationSystem`).
-- **Before/after:** no alert before day 280; after day 280 every field,
-  including one with no right or pivot, is told to call `winterise_irrigation`,
-  which returns `NO_IRRIGATION_SYSTEM`.
-- **Fix:** filter on `hasIrrigationSystem` and add a pre-deadline deadline row
-  at, say, 14 days before `WINTERISATION_DEADLINE_DAY`.
-- **Regressions:** Positive: an irrigated field gets a deadline row before day
-  280. Negative: a dryland field gets none.
+- **Severity:** Low (repeatability)
+- **Evidence:** source-verified
+- **Exact source / caller chain:** `src/farmbench/tools/registry/structures.ts#build_structure` accepts only `barn`, `machine_shed`, `grain_bin_hopper`, `flower_cooler`; `sell_structure` permits `water_system` when no live herd is present; once removed, `waterLivestock` returns `PREREQUISITE` for a missing structure.
+- **Persisted before → after:** Before: opening `water_system`; after sale with no herd, the structure id is removed and remains absent; a future herd cannot fill or use stock water.
+- **Ledger / NAV:** Sale proceeds remove the structure’s NAV; no rebuild capital path exists to restore future stock-water capacity.
+- **Exact fix:** Add a priced `water_system` build spec and `build_structure` option (or block the sale with an explicit irreversible warning until a replacement is built). Preserve history and id uniqueness.
+- **Positive regression:** A farm can sell and later rebuild a water system at a condition-100 structure with recorded cost; NAV/cash reconcile.
+- **Negative regression:** A sold water system cannot be resurrected for free through a stale herd fill; missing structure still returns the prerequisite/repair path.
 
-### FB-11-16 - Low - `waterOpsAlerts` entries carry no enabling tool or deadline
+## Cross-finding regression matrix (proposed, not executed)
 
-- **File/symbol:** `src/farmbench/engine/water-operations.ts#waterOpsAlerts`.
-- **Before/after:** frost-due and trough-freezing alerts are
-  `{id, kind, message, severity}`; the observation fan-in cannot infer a tool
-  from the text, so no `enablingTool` is published.
-- **Fix:** add `enablingTool: 'manage_water_ops'` (and the target day for frost).
-- **Regressions:** Positive: each alert resolves to a registered tool through
-  `noticeEnablingTool`. Negative: no phantom tool is named.
+| Finding | Positive pair | Negative pair |
+|---|---|---|
+| F-01 | Zoned irrigation posts right/energy and updates only selected zone | Zoned irrigation with failed/expired gate writes nothing |
+| F-02 | Calibration/service raises persisted uniformity for a fee | Caller `uniformityPct` cannot raise persisted uniformity |
+| F-03 | Post-dispatch pump failure pauses active order; no water/energy | Repair then resume completes once |
+| F-04 | Failed supply lowers herd waterSufficiency/milk; repair restores | Full reserve plus healthy pump unchanged |
+| F-05 | Drought-condemned lot refused at all outlets; caller labels do not help | Sound lot sells/donates |
+| F-06 | Burst repair records spill + cleanup once and is idempotent | Replay/second repair does not double charge |
+| F-07 | Expired right returns expiry + buy tool | No right remains distinct `NO_WATER_RIGHT` |
+| F-08 | Condition 20 vs 100 yields proportional supply/alert | Full condition unchanged |
+| F-09 | Water repair obeys construct gate/cap | No bypass via livestock water action |
+| F-10 | Contaminated source persists refusal and cleanup | Clean source unaffected |
+| F-11 | Prior-year frozen check expires after rollover | Current-year frozen check still blocks |
+| F-12 | Excess pass creates bounded runoff/waterlogging | Within-capacity pass creates no runoff |
+| F-13 | Observation matches failed pump gate and names repair | Repaired asset clears block |
+| F-14 | Sold water system can be rebuilt at cost or sale is refused | Missing structure cannot be filled free |
 
-### FB-11-17 - Low - Winterisation versus burst asymmetry (prior F-11-03)
-
-- **File/symbol:** `water-rights.ts#WINTERISATION_COST_CENTS`,
-  `#BURST_PIPE_REPAIR_COST_CENTS`, `#BURST_REPAIR_WINDOW_DAYS`.
-- **Before/after:** unchanged 6,000 / 65,000 / 21. `get_winterisation_status`
-  discloses the 65,000 but the observation alert does not.
-- **Fix:** quote the burst exposure in the overdue alert.
-- **Regressions:** Positive: the alert text contains the 65,000c figure once.
-  Negative: no second penalty is added.
-
-### FB-11-18 - Low - Two heater authorities disagree
-
-- **File/symbol:** `water-operations.ts#stockWaterHeated` (herd flag, paddock
-  `waterHeated`, heated-trough list, same-day clear) versus
-  `livestock-tick-helpers.ts#waterAvailabilityForHerd` (herd flag and
-  heated-trough list only).
-- **Before/after:** a paddock with `waterHeated: true` makes `waterSystemStatus`
-  treat the trough as heated while the herd tick's drinkable share still freezes.
-- **Fix:** share one `heatedForHerd(state, herd, day)` authority.
-- **Regressions:** Positive: a paddock heater zeroes both freeze shares.
-  Negative: no heater keeps both at the weather fraction.
-
-### FB-11-19 - Low - Well condition has no wear path, so `test_well` is never forced
-
-- **File/symbol:** `src/farmbench/tools/registry/water.ts` `test_well`
-  (+5 condition, 25,000c); no Night wear writer on `WaterState.wells`.
-- **Before/after:** a well stays at condition 100 forever unless purchased
-  lower; the paid test is optional forever.
-- **Fix:** either add a bounded annual condition decay to the well seam or label
-  the test as optional maintenance in its description.
-- **Regressions:** Positive: after a year the well condition is bounded and the
-  test restores it. Negative: no test means no cash posting.

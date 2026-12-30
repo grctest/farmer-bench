@@ -1,48 +1,53 @@
-# Stage 3 - Tick advancement
+# Stage 3 — Tick advancement
 
-Entity: `npc-willow` (Willow Creek Apiary). Fixed configuration: seed `1`, ruleset `realism_v1`, opening scenario `standard`, horizon 365 days / 1,460 ticks. Evidence basis: source-first read; nothing here is `runtime-probed`.
+## Scope
 
-**Question.** `advanceCompetitorArenaState` moves its units and supply contribution once per tick.
+`advanceCompetitorArenaState` moves its units and supply contribution once per tick.
+
+## Status
+
+**Functional** (source-verified): one canonical competitor system, installed at run open, advances
+one absolute day at a time and is idempotent on a re-run clock.
 
 ## Evidence matrix
 
-| Gate / claim | Exact symbol or path | Class | Verdict |
+| Gate | Result | Symbol / evidence | Class |
 |---|---|---|---|
-| Competitor system is in the canonical tick set | `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` line 39 (slot 12, after `supplyShocks`, before `finance`) | source-verified | pass |
-| System is installed for runs | `src/farmbench/engine/facade.ts#endPhase` lines 311-314; `src/farmbench/runner/dispatcher.ts#createSession` lines 450-454 | source-verified | pass |
-| Exactly one system, no duplicate | `src/farmbench/engine/tick.ts#validateSystemOrder` lines 144-163 | source-verified | pass |
-| Advance is once per simulated day | `src/farmbench/engine/competitor-arena.ts#advanceCompetitorArenaState` lines 266-281 (guard on `lastUpdateYearIndex/Day`) | source-verified | pass |
-| No double count on replay | same guard; `lastUpdate*` written at lines 330-331 | source-verified | pass |
-| Reads only the arena and clock | lines 271-275: `state.competitors`, `completedClock`; per-competitor data from `catalog.competitors` | source-verified | pass |
-| Mutates only the arena | returns `{...state, competitors: {...}}` lines 319-333 | source-verified | pass |
-| Persists across ticks and the year boundary | `CompetitorArenaState` on `FarmState` (`src/farmbench/engine/state/advanced-systems-state.ts` lines 191-199); slot ids `SLOT-<year>-<day>` with modulo-365 day (lines 125-149) | source-verified | pass |
-| Invariants accept the state | `src/farmbench/engine/state/invariants-advanced-systems.ts#assertCompetitors` lines 710-772 | source-verified | pass |
-| Same seed reproduces the arena | opening hash + pure daily key; no RNG state | source-verified | pass |
-| A second season adds no phantom units | competitor list is `map`ped; slots are exactly seven regenerated per day | source-verified | pass |
-| Day 1 advances | opening stamp is day 1 (line 166), so the day-1 guard blocks | source-verified | **fail** |
-| One advancement authority | `advanceCompetitorArenaState` is live; `src/farmbench/runner/competitors.ts#advanceCompetitorArena` has no production caller | source-verified | **fail** |
+| System object exists | pass | `createCompetitorSystem` (`competitor-arena.ts:331–337`): `name: 'competitors'`, `run → advanceCompetitorArenaState(state, catalog, context.completedClock)` | source-verified |
+| Installed at run open (engine) | pass | `facade.ts:314–317` (`endPhase` default systems) | source-verified |
+| Installed at run open (dispatcher) | pass | `dispatcher.ts:462–466` (`systemOptions`) | source-verified |
+| Canonical order | pass | `CANONICAL_SYSTEM_ORDER` puts `competitors` after `markets` and `supplyShocks`, before `finance` (`tick.ts:26–42`); `createStandardSystems` pushes it in the same slot (`systems.ts:283–285`) | source-verified |
+| One tick = one day, not one phase | pass | `advanceCompetitorArenaState` (`competitor-arena.ts:544–572`): compares `lastUpdate` absolute day to `completedClock`; same day ⇒ return `state` unchanged | source-verified |
+| Advances without double-counting | pass | loop runs `absolute = currentAbsolute + 1 … boundedAbsolute`, each via `advanceCompetitorArenaOneDay` (`:476`) | source-verified |
+| Same-clock no-op | pass | `advanceCompetitorArenaOneDay` (`:486–491`) returns `state` when `lastUpdateYearIndex/Day` equal the clock | source-verified + committed-artifact ("advancement is deterministic and idempotent") |
+| Books units (NAV/cash) once | pass | `advanceCompetitorDayEconomics` (`:430–473`) computes `returnBps` and writes `navCents`/`cashCents`; per-row `lastActionYearIndex/Day` updated | source-verified |
+| Year-boundary continuity | pass | absolute day = `yearIndex × 365 + (day − 1)` (`:551–554`); day 366 folds to year 1 day 1; elevator slot ids use `yearIndex + floor((absolute − 1) / 365)` (`:283`) | source-verified |
+| Runner preview equals engine tick | pass | `advanceCompetitorArena` (`runner/competitors.ts:98`) calls the same `advanceCompetitorDayEconomics`; committed parity test | committed-artifact (test not executed) |
+| Supply contribution moves once | partial | `clearSharedMarket` is a **read-only projection** recomputed from acreage; it is not a settlement mutation and does not move market prices. The arena tick itself only moves NAV/cash and refreshes slots. | source-verified |
+
+## Daily step for `npc-willow` (source arithmetic)
+
+`returnBps = DAILY_RETURN_BPS.conservative (2) + customWorkBps + capacityBps + phaseNoise + marketReturnBps`
+
+- `customWorkBps = round((500 / 5000) × 20) = 2` (`bookedCapacityUnits` = 10% of 5,000).
+- `capacityBps = min(20, 1 + 2 + 2) = 5` (crew 1, machines 2, crops 2).
+- `phaseNoise = competitorJitter(key) × 2 ∈ [-2, 2]`, key `central-iowa-shared-arena:npc-willow:<yr>:<day>`.
+- `marketReturnBps = competitorMarketReturnBps(state.market) ∈ [-50, 50]` (symmetric).
+
+So the base return is 9 bps ± 52 bps per day. NAV compounds at `1 + bps/10000`; cash at
+`1 + bps/20000`.
 
 ## Complete trace
 
-1. **Assembly.** `endPhase` builds `StandardSystemOptions` and adds `competitors: createCompetitorSystem(run.catalog.competitors)` when the catalog has competitors (`src/farmbench/engine/facade.ts` lines 304-314). `createSession` does the same for tool sessions (`src/farmbench/runner/dispatcher.ts` lines 435-456). `createStandardSystems` pushes it between supply shocks and finance (`src/farmbench/engine/systems.ts` lines 198-203), and `standardSystemNames` expects the same slot (lines 130-149).
-2. **Handler.** `src/farmbench/engine/competitor-arena.ts#createCompetitorSystem` (lines 172-178) returns `{name:'competitors', run: (state, context) => advanceCompetitorArenaState(state, catalog, context.completedClock)}`.
-3. **Clock.** `src/farmbench/engine/tick.ts#runTick` advances the clock first and passes the pre-advance clock as `completedClock` (lines 94-104). On the first tick the completed clock is day 1, which equals the opening `lastUpdateDay` (1), so the arena does not advance on day 1. It advances on the first tick of each of days 2-365: **364 advances in a 365-day run**.
-4. **Mutation.** `advanceCompetitorArenaState` maps every competitor. For each it resolves the catalog definition, behaviour (`conservative` -> 2 bps), `customWorkBps = round(capacityUnits/5,000 * 20)`, `capacityBps = min(20, crew + machines + crops)`, `phaseNoise = competitorJitter("<sharedMarketId>:<id>:<year>:<day>") * 2`, then `returnBps = round(daily + customWorkBps + capacityBps + phaseNoise)`, `navCents = max(0, round(prev * (1 + returnBps/10,000)))`, `cashCents = max(0, round(prev * (1 + returnBps/20,000)))` (lines 282-318).
-5. **Slots.** `elevatorSlots` regenerates the rolling seven-day window from the completed clock, keeps `farmBookedUnits` for matching slot ids, and stamps one round-robin `ownerId` per slot (lines 110-150, 324-329). See stage 4 and NW-10.
-6. **Persistence.** The returned arena is part of `FarmState`; it is committed through the normal snapshot path and re-validated on read by `assertCompetitors`. Every array is a fixed-length map/regeneration, never an append, so a second season cannot accumulate phantom competitor or slot rows.
+`endPhase` (facade) / `runTick` (dispatcher) → `createStandardSystems` includes
+`createCompetitorSystem` → `TickSystem.run` → `advanceCompetitorArenaState(state, catalog, completedClock)`
+→ absolute-day loop → `advanceCompetitorArenaOneDay` → map each row through
+`advanceCompetitorDayEconomics` → refresh `elevatorSlots` with the farm booking mirror
+(`:515–524`) → update `lastUpdateYearIndex`/`lastUpdateDay`.
 
-## Source-derived arithmetic for `npc-willow` (not runtime-probed)
+## Caveats
 
-- Per-advance return: daily `2` + custom-work `round(500/5,000*20) = 2` + capacity `min(20, 1+2+2) = 5` + noise in `[-2,2]` = **7 to 11 bps/day**.
-- Over the 364 advances of one crop year: NAV factor **1.290** to **1.492**; cash factor **1.136** to **1.222** (cash compounds at half the return). Starting from the seed-1 opening NAV of 50,976,718 cents, the terminal range would be about 65,764,554 to 76,061,851 cents.
-- The daily noise key contains no run seed, so two runs with different seeds share the same sequence of daily return multipliers; only the opening NAV differs.
-
-## Verdict
-
-**Partial.** The arena is reachable, executes once per simulated day, books without duplicates and persists deterministically. The day-1 no-op and the shadow runner advance are defects of completeness/authority, not of duplication.
-
-## Findings
-
-- **NW-15 (Low)** - the opening `lastUpdateDay: 1` stamp suppresses the day-1 advance, so the arena books 364 days in a 365-day year.
-- **NW-11 (Medium)** - two advancement models exist; the documented runner `advanceCompetitorArena` is not called in production and uses a different return formula from the live engine tick.
-- **NW-17 (Low)** - daily jitter is keyed on `sharedMarketId/year/day`, not the run seed, so the daily return sequence is identical across seeds.
+- No runtime probe (`bun test` not run; dispatcher probe not authorized).
+- A tick advances once per **day** even though it is registered as a per-phase system: the
+  guard makes phases 2–4 no-ops. This matches `lat.md/runner-internals.md` "arena advancement
+  cannot double-count a day".

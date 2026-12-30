@@ -6,6 +6,7 @@ You are auditing FarmBench for agentic readiness under **one narrow sales/valuat
 
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
 
+- `lat.md/flowers.md` — ornamental flower enterprise: catalog identity and bunch units, repeat-cut lifecycle, quality/storage/postharvest, cooler capacity and enterprise budget, markets and settlement.
 - `lat.md/catalog-domains.md#Catalog domains#Products, markets, and finance` — crop base-price units and market channel crop ids.
 - `lat.md/marketing-channels.md#Marketing channels#Direct channels` — the florist bunch outlet that must stay distinct from the oil buyer.
 - `lat.md/enterprise-economics.md#Enterprise economics#Chains and sale paths` — grade- and unit-aware settlement.

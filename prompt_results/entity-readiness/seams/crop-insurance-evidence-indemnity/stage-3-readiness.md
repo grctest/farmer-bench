@@ -1,34 +1,29 @@
-# Stage 3: Readiness
+# Stage 3 — Readiness
 
-Verdict: **Partial** · Evidence class: **source-verified** (static; no runtime probe)
+## Scope
 
-Claim: `cropClaimReadiness` decides whether an indemnity may be considered, with a specific denial when evidence is missing.
+`cropClaimReadiness` must decide whether an indemnity may be considered, with a specific denial when the notice window, evidence or adjuster hold is unmet.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence / exact symbol | Class |
-|---|---|---|---|
-| Exposed | Pass | `report_crop_loss` returns `ready`/`readiness` (`tools/registry/insurance.ts:637-641,678-679`); `get_insurance_status` exposes claim fields and hold state (`tools/registry/observe.ts:1200-1210`) | source-verified |
-| Reachable | Pass | A reported, timely, documented, hold-cleared claim reaches `ready`; duplicate report refused with `ALREADY_FILED` (`registry/insurance.ts:484-495`) | source-verified |
-| Executed | **Partial** | Documents are filed under state-bound keys (stage 2), **but no work order binds the required adjuster inspection**: the "inspection" is only a day stamp `adjusterHoldUntilDay` (`insurance-engine.ts:1110`) with a standing-neutral service descriptor (`:71-94`). F-05 | source-verified |
-| Effective | Pass | `cropClaimReadiness` enumerates `no_claim`/`late_notice`/`missing_documents`/`adjuster_hold`/`ready` (`insurance-engine.ts:1116-1159`); Night applies it at `insurance-night.ts:359-388` before any posting | source-verified |
-| Observable | Pass | Denial notices carry reasons: `INSURANCE_CLAIM_BLOCKED` (`:381-383`), `INSURANCE_COVERAGE_VOID` (`:352`), authoritative `INSURANCE_CLAIM_DENIED` (`insurance-engine.ts:883-895`); appeal tool discloses policy text and recorded denial (`registry/insurance.ts:962-1006`) | source-verified |
-| Recoverable | Pass | A denied claim is appealable within the 60-day window (`insuranceAppealDecision`, `insurance-engine.ts:803-853`); `claimDocumentsFiledForCrop` is the evidence gate for an accepted appeal (`registry/insurance.ts:1017-1021`) | source-verified |
-| Ledger effect | Pass (none at check) | Readiness checks write notices only; cash posting is stage 4 | source-verified |
+| Gate | Public tool / handler | Mutation | Night caller | Observation | Ledger effect | Source symbol (current tree) | Class |
+|---|---|---|---|---|---|---|---|
+| Exposed | `report_crop_loss` (`src/farmbench/tools/registry/insurance.ts:555`); `appeal_insurance_denial` (`:1157`); `get_insurance_status` (`src/farmbench/tools/registry/observe.ts:1263`) | — | — | `get_insurance_status` returns `holdActive`/`holdCleared` | — | `insuranceToolEntries`, `observeToolEntries` | source-verified |
+| Reachable | `report_crop_loss` requires a current policy (year + status), loss within coverage start, `reportedDay === clock.day`, and state-derived documents | writes `claimYearIndex`, `claimLossDay`, `claimReportedDay`, `claimNoticeMet`, `adjusterHoldUntilDay`, `claimDocumentsComplete`, `claimTimelinessReason` via `reportCropLossNotice`; emits `INSURANCE_CLAIM_FILED` or `INSURANCE_CLAIM_LATE` | — | response returns `ready`, `readiness`, `adjusterHoldUntilDay`, `timelinessReason` | — | `reportCropLossNotice` (`src/farmbench/engine/insurance-engine.ts:1146`), `recordedCropLossDay` (`:1132`), `rmaClaimTimeliness` (`calibrated-finance.ts:268`) | source-verified |
+| Executed | `cropClaimReadiness(policy, yearIndex, day, documentsFiled?)` | precedence: `no_claim` → `late_notice` → `missing_documents` → `adjuster_hold` → `ready` | `insuranceSettlementNight` calls it with `claimDocumentsFiledForCrop(...)` (`insurance-night.ts:395`) | `INSURANCE_CLAIM_BLOCKED` notice carries the reason; `claimDenialNotice` also writes an `INSURANCE_CLAIM_DENIED` denial notice; response `readiness` on `report_crop_loss` | — | `cropClaimReadiness` (`src/farmbench/engine/insurance-engine.ts:1211`) | source-verified |
+| Effective | Settlement refuses payment (leaves ledger untouched; stamps `settledYear`, `settledCents: 0`) whenever `ready === false` | — | `insuranceSettlementNight` (`src/farmbench/engine/finance/insurance-night.ts:180`, block at `395-421`) | block reason `no_claim` / `late_notice` / `missing_documents` / `adjuster_hold` | none posted on denial | `cropClaimReadiness`, `insuranceSettlementNight` | source-verified |
+| Observable / recoverable | `appeal_insurance_denial` resolves the recorded denial (`findInsuranceClaimDenial`), applies `insuranceAppealDecision` on a denial-anchored 60-day window, ignores caller amount/date/evidence overrides, and pays on `accepted` | posts `cash`/`other_income` on appeal; writes `INSURANCE_APPEAL_GRANTED` | — | appeal response has `reason` (`not_denied`, `late`, `insufficient_evidence`, `accepted`) and `windowBasis:'denial_day'` | appeal payment: debit `cash`, credit `other_income` | `findInsuranceClaimDenial` (`:999`), `insuranceAppealDecision` (`:861`), `insuranceAppealAlreadyGranted` (`:1049`) | source-verified |
+| Exposure gap | `get_insurance_status` does not compute or publish `cropClaimReadiness`'s reason or a `nextEnablingTool` | — | — | status only exposes raw claim fields and hold booleans | — | `get_insurance_status` | source-verified |
 
-## Complete trace
+## Trace
 
-| Element | Current reality | Exact source symbol | Class |
-|---|---|---|---|
-| Public tool | `report_crop_loss`; `appeal_insurance_denial`; `get_insurance_status` | `tools/registry/insurance.ts:415,944`; `tools/registry/observe.ts:1192` | source-verified |
-| Handler | `report_crop_loss.invoke` records the claim then reports readiness; `cropClaimReadiness` is pure | `tools/registry/insurance.ts:618-682`; `engine/insurance-engine.ts:1133-1159` | source-verified |
-| Mutation | Policy claim fields (`claimYearIndex`, `claimLossDay`, `claimReportedDay`, `claimNoticeMet`, `adjusterHoldUntilDay`, `claimDocumentsComplete`) via `reportCropLossNotice`; denial notices at Night | `engine/insurance-engine.ts:1068-1114`; `engine/finance/insurance-night.ts:336-386` | source-verified |
-| Night caller | `insuranceSettlementNight` calls `cropClaimReadiness` with a fresh `claimDocumentsFiledForCrop`; wired at `finance-system.ts:164` | `engine/finance/insurance-night.ts:359-364` | source-verified |
-| Observation | `ready`/`readiness` in tool data; claim-denial/blocked/void notices; `holdActive`/`holdCleared` read | `tools/registry/insurance.ts:678-679`; `engine/finance/insurance-night.ts:371-385`; `tools/registry/observe.ts:1200-1210` | source-verified |
-| Ledger effect | None until payment | — | source-verified |
+`report_crop_loss` records the loss with the 72-hour notice check (`CROP_CLAIM_NOTICE_DAYS = 3`) and a seven-day adjuster hold (`CROP_ADJUSTER_HOLD_DAYS = 7`), then exposes the immediate readiness result. At day-365 Night, `insuranceSettlementNight` evaluates `cropClaimReadiness` with the freshly derived document flag; a not-ready claim sets `settledCents: 0`, emits `INSURANCE_CLAIM_BLOCKED` with the exact reason, and emits an `INSURANCE_CLAIM_DENIED` notice that `appeal_insurance_denial` can later overturn. No indemnity is posted on refusal.
 
-## Notes
+## Verdict
 
-- The `adjuster_hold` reason is reached only while `day < adjusterHoldUntilDay`; `CROP_ADJUSTER_HOLD_DAYS = 7` (`insurance-engine.ts:1006`) and the hold is `reportedDay + 7` (`:1110`). There is no work-order creation, scheduler order or inspection chore associated with a crop claim; the reviewed artifact is the persisted document set plus a temporal hold. This is recorded as **F-05 (Low)** and is the reason this stage is Partial rather than Fully functional.
-- Denial notices are emitted during interactive phases (via the report tool's `INSURANCE_CLAIM_LATE` and Night's blocked/void notices), so an agent can appeal before day 365; `findInsuranceClaimDenial` resolves the authoritative denial from state, not from a caller claim id (`insurance-engine.ts:941-988`).
-- Findings touching this stage: F-05 (Low), F-06 (Low). No Critical/High finding at this stage.
+**Partially functional (source-verified).** The gate and denial path are effective and recoverable through `appeal_insurance_denial`, but the status tool does not publish the derived readiness reason or the next enabling tool (CIE-08).
+
+## Findings
+
+- CIE-08 (Low): `get_insurance_status` exposes only raw claim fields and `holdActive`/`holdCleared`; the `cropClaimReadiness` reason and one-tool recovery path are not disclosed after a blocked settlement.
+- CIE-05 (High, shared with stage 5): the prevented-planting settlement bypasses this readiness/coverage-void gate entirely.

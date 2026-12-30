@@ -1,32 +1,61 @@
-# Consequence audit 06 - year boundary and multi-season memory
+# Consequence audit — year boundary and multi-season memory
 
-## Scope
-Whether consequences survive phase, crop-year and day-365 rollover instead of disappearing when the clock wraps: carried debt, disease, weed seedbank, compaction and soil legacy, perennial block state, receivables/liabilities and buyer standing, with documented persistence and no silent reset. The audit treats continuity across boundaries as the mechanism; individual enterprises are coupling paths only.
+Static audit of the prompt `prompts/consequences/cross-system/06-year-boundary-and-multi-season-memory.md`, re-derived from the current tree on 2026-12-28. The report is source-first: all behavioural statements are read from `src/farmbench/**`, the knowledge graph in `lat.md/`, and the repo root `README.md` / `CHANGELOG.md`. This audit does **not** modify `src/`, tests, catalogs, configuration, `lat.md/`, or the README.
 
 ## Run identity
-- Seed `1`, opening scenario `standard` (canonical), ruleset `realism_v1` (the only ruleset), observability `full`, livestock detail `herd` per the prompt default (note: `src/farmbench/engine/run-config.ts#resolveLivestockDetail` defaults to `individual` under the single realism mode; detail changes what is shown, never the rules), perturbation `baseline`, difficulty `standard`, stance `pragmatist`.
-- Horizon: 365 days for the base run; every carryover claim is stated against a 730-day (two crop-year) horizon. Repeat seeds `2` and `3` are the required repeat for gate-10 claims; `realism_v1` is the only ruleset, so it applies to every run.
-- Runtime was **not re-probed**. No probe was authorized or executed; no tests, lint, typecheck, `lat check`, full check or live provider was run.
+
+| Field | Value |
+|---|---|
+| Seed | `1` (repeat seeds `2` and `3` for the 730-day continuation claim) |
+| Ruleset | `realism_v1` (single forced ruleset; zones and 1 m grid always on) |
+| Opening scenario | `standard` |
+| Observability / detail | `full` / `herd` |
+| Perturbation | `baseline` |
+| Difficulty / stance | `standard` / `pragmatist` |
+| Horizon | `365` days default; `730` days for every carryover claim |
+| Runtime probing | **Not authorised and not performed** |
 
 ## Evidence classes
-- **source-verified** - read directly from `src/farmbench/**` in this session (symbol and line range cited).
-- **committed-artifact** - read from `lat.md/**`, root `README.md` or `CHANGELOG.md`.
-- **runtime-probed** - none. No dispatcher probe was authorized, so no claim carries this class.
-- **historical** - prior `prompt_results/` reports, used only as leads; each was re-checked against current source before reuse.
 
-## Overall verdict: Partially functional
-The state and persistence model is genuinely multi-season: `FarmState` is whole-state canonical JSON, snapshots re-hash on read and re-run invariants (`src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`, `#parseSnapshotRow`), the clock wraps by incrementing `yearIndex` (`src/farmbench/engine/clock.ts#advancePhase`), weeds/carryover decay continuously on every Night tick, debt and uncovered obligations post once per source-year through ledger once keys, buyer standing lives in persisted state, rotation history is bounded to four seasons (enough for the maximum published three-year interval), and perennial care windows are computed as wrap-around season identities. But the audit found one Critical year-end fault and four carryover/observation gaps: `buildObservation` calls `dailyWeather` with an unwrapped `clock.day + offset` and throws from day 360 onward; a farm-level material-vector health episode is never ended and is not re-keyed when its herd is replaced; the disclosed 90%/year deep-compaction carry is never applied to the persisted field or to NAV; honey storage age resets to day 1 at every crop-year boundary; and a prior-year notice is dated into the current year.
+| Class | Meaning in this report |
+|---|---|
+| `source-verified` | The claim was checked against the current source file and symbol, and the caller/reader chain was traced. |
+| `committed-artifact` | The claim rests on a committed shipped file (catalog JSON, manifest, changelog, or a committed test) rather than a live run. |
+| `runtime-probed` | Would require a fixed-seed public-dispatcher run. **None were executed in this pass.** |
+| `historical` | Comes from a prior audit or prior prompt text; used only to seed probes and never to establish current status. |
 
-## Technical-support result
-- **Not functional at the year-end observation boundary.** `src/farmbench/engine/observe.ts#v6ObservationViews` builds a seven-day forage forecast as `dailyWeather(seed, clock.day + offset)` for offsets 0..6; `src/farmbench/engine/weather.ts#dailyWeather` throws `RangeError` for `day > 365`. From day 360 through day 365 every `get_observation` call, `buildBriefing`/`buildObservation` caller and `src/farmbench/runner/play.ts#playBriefing` reaches a thrown error. This is a static, source-verified trace; no probe was run (F-06-04).
-- Otherwise sound in the audited paths: full-state snapshots verify their hash on read, invariants run on Night close and snapshot reads, ledger once keys are year-scoped, and no silent state reset was found in the tick/persistence path.
+## Verdict
 
-## Economic result
-- **Partially functional.** Debt, receivables, buyer standing, rotation memory and perennial care persist and re-price; but the deep-compaction carry disclosed to the agent is not the value NAV prices (F-06-01), stored honey's age-based loss is refreshed each year (F-06-05), and a herd replacement can shed an open material-vector episode after the 14-day marker window with no paid clearance path (F-06-03).
-- No double-post or forgiven-debt path was found: uncovered obligations and overdraft distress are keyed per source and crop year (`src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation`, `src/farmbench/engine/credit.ts#applyOverdraftDistress`).
+- **Overall: Partially functional (source-verified).**
+- **Technical support: Partially functional.** The core multi-season memory surfaces are persisted, read after the 365-day rollover, and priced into grading, grading gates, standing, payables and NAV. Five concrete defects remain in the boundary plumbing (one Low carried forward, two Medium, two Low).
+- **Economic result: Not verifiable.** No fixed-seed public-dispatcher probe was authorised, so next-year yield, grade, buyer terms, payable wall and terminal payout deltas cannot be measured in this pass. The source-derived cost and valuation paths are traced in the gate documents and causal matrix.
+
+## Execution summary
+
+| Gate | Result | Class |
+|---|---|---|
+| 1. Triggerable and reachable | **Pass** | source-verified |
+| 2. Immediate and stateful | **Pass** | source-verified |
+| 3. Progressive and bounded | **Partial** | source-verified |
+| 4. Propagating | **Pass** | source-verified |
+| 5. Persistent | **Partial** | source-verified |
+| 6. Observable and actionable | **Partial** | source-verified |
+| 7. Recoverable at real cost | **Pass** (source; once-keyed payments) | source-verified |
+| 8. Valued and refused correctly | **Partial** | source-verified |
+| 9. Settled and durable | **Pass** (source; basis and once-key split) | source-verified |
+| 10. Repeatable and economical | **Not verifiable** | source-verified source path only |
 
 ## Coverage caveats
-- No 730-day continuation was executed; all multi-year claims are source-derived from persisted fields and their live readers.
-- Surfaces were sampled across the anchors named by the prompt; tool schemas were not re-enumerated, and some entries are cited at the registry-group level from `lat.md/tool-catalog.md` (committed-artifact).
-- Prior reports in adjacent `prompt_results/` folders are historical only and were not treated as current truth. The three findings in this folder's prior audit were re-checked one by one (see `findings-and-fixes.md`).
-- Severity is a judgement of consequence reach, not a runtime measurement.
+
+- The audit is **source-only**. Every finding names the exact symbol and the exact fix, but performance, determinism over 730 days at seeds 2/3, and terminal payout arithmetic were not re-probed.
+- `lat.md/web-client.md` was reviewed for reporting surfaces but the browser client is not an agent mutation path and is not a claim source for engine persistence.
+- `lat.md/tests/**` and `lat.md/.cache/**` were excluded per the prompt; test files were read only where they supplied a caller reference (never executed).
+- `prompt_results/**` was consulted only as historical material; no prior verdict or finding was accepted without re-verifying it in current source.
+- `assertFrostHarvestGateParity` was already reported as a zero-caller export by the prior audit in this folder; it is re-verified as still open (F-01).
+
+## Reports
+
+- [verification.md](verification.md) — anchor table, boundary assertions, explicit non-re-probe statement.
+- [findings-and-fixes.md](findings-and-fixes.md) — F-01…F-05 with exact fixes and regression pairs, plus "Resolved since prior audit".
+- [causal-chain-matrix.md](causal-chain-matrix.md) — baseline, neglected, delayed, severe/repeated, cross-entity, year-boundary, recovery and bypass rows.
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md) … [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md) — one trace tuple per gate.

@@ -1,88 +1,96 @@
-# Entity readiness audit - `agronomist` (Crop consultant)
+# Crop consultant / agronomist specialist (`agronomist`) — FarmBench individual-entity audit
 
-Audit of the one hireable specialist `agronomist` and the systems its advice
-depends on. Source-first, read-only, no tests or runtime probe executed.
+Audit of the hireable Crop consultant specialist ("Agronomist") described by
+`prompts/plan-prompt/contractors-11-crop-consultant-agronomist.md`, and of the
+`crop_consultant` information source that sells the same advice.
 
-## Overall verdict
+- Re-derived from current source on **2026-12-28** (`src/`, `lat.md/`).
+- Fixed probe frame (recorded for reproducibility, **not executed**):
+  seed `contractors-crop-consultant-agronomist`, ruleset `standard`, opening
+  scenario `buildStartingState(loadCatalogBundle())` (40-acre starting lease,
+  `home_place_40`), horizon 365 days / 1,460 ticks.
+- Evidence classes used: **source-verified** (all claims here),
+  **committed-artifact** (none used for status), **runtime-probed** (none this
+  pass), **historical** (none used for status).
+- No `bun test`, full check chain or live provider was run. Runtime behaviour is
+  **not re-probed**.
 
-**Partially functional.**
+## Verdict
 
-- **Technical support:** the consultation plumbing (identity, booking, brief
-  gate, topic scope, 24/6 budget, 3-day reply lane, fee posting, retention,
-  cancellation, observation alerts, invariants) is present and coherent in
-  current source. The specialist's *content* is not: the reply is not grounded
-  in farm state, the advertised `treat`/`change_plan` outcomes are unreachable
-  for a crop consult, and the only live consequence is a spray hold the agent
-  can clear for free.
-- **Economic viability:** not established and structurally negative for the
-  specialist. A 15,000c consult has no positive causal channel into any
-  production, quality, risk or price variable; it can only cost 15,000c (up to
-  90,000c/year at the 6-consult cap) and possibly delay a spray. The distinct
-  `crop_consultant` information source is a separate paid surface whose price
-  signal is capped at ±1% at sale, so its expected value is also unproven.
+**Partially functional** — the agronomist's identity, 15,000¢ fee, 3-day lag,
+0.86/0.12 band, declared conflict, `crop` scope, 24/6 annual budget, 12-character
+brief gate, `consult.reliability` reply stream, `CONSULT_REPLY_READY` notice,
+bounded suggestion set, conflict-driven `seek_second_opinion`, ledger posting,
+standing movement, observation alerts and the `crop_consultant` information
+source all resolve in source and are wired end to end. Two medium defects remain
+in the recovery path (a cleared second opinion leaves a dead-end enabling hint;
+the free second opinion ignores the published lag/owner hours and can be
+re-rolled daily) and five low defects remain in pricing/readouts, scope,
+re-booking friction and one stale test.
 
-## Fixed context reasoned about
+- **Technical support:** Partially functional. The consult tool, schema,
+  availability, Night resolver, observation alerts and notices, ledger, NAV and
+  invariants all resolve in source. The recovery path after a conflict hold is
+  clear (AGRO-01, AGRO-02) and the standing/readout surfaces drift (AGRO-03).
+- **Economic result:** Not probed. Source-derived reconciliation is in
+  `13-profit-invariants-repeatability.md`: at most 6 agronomist consults/year
+  (90,000¢ cap), 15,000¢ per consult = 375¢/acre on the 40-acre starting lease.
+  Neither the fee nor one seed establishes entity profitability.
 
-| Knob | Value |
-| --- | --- |
-| Seed | `agronomist-audit-2026` (reasoning seed; no draws executed) |
-| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | `buildStartingState(loadCatalogBundle())`: 10,000,000c cash, 5,000,000c operating line, no crop stand on day 1, two opening zones per field |
-| Horizon | 365 days, `yearIndex` 0, 1,460 ticks, four phases/day (March 1 to end February) |
-| Runtime probe | none authorized, none performed; runtime behaviour **not re-probed** |
+## Findings summary
 
-## Evidence legend
+| ID | Severity | Finding |
+|---|---|---|
+| AGRO-01 | Medium | After `resolve_second_opinion` clears, `consultEnablingTool` still names `resolve_second_opinion` (which then returns `PRECONDITION_FAILED`) and the `advice` alert still says `seek_second_opinion` |
+| AGRO-02 | Medium | `resolveSecondOpinion` draws from the `extension_bulletin` source (3-day lag, 0.25 owner-hours) but charges neither time nor attention and re-rolls daily until cleared |
+| AGRO-03 | Low | `cropConsultantStanding().price`/`.terms` are published but never applied to the 15,000¢ fee; `COUNTERPARTY.cropConsultant` is written but never read |
+| AGRO-04 | Low | The conflict conversion makes fresh agronomist `treat`/`change_plan` replies unreachable, so the `treat`→`spray_field` / `change_plan`→`record_crop_plan` enabling hints and the `conflictHold` spray gate only apply to legacy/synthetic records |
+| AGRO-05 | Low | The crop-consult spray gate is farm-wide, not field-scoped: a consult about one field holds a spray on any field |
+| AGRO-06 | Low | The 90-day duplicate-brief window rejects a paid re-ask of the identical brief after a failed or stale reply |
+| AGRO-07 | Low | Entity-readiness test `AGRO-006` expects alias object identity with the canonical tool; current source returns a distinct provider-visible alias entry (`test drift`) |
 
-- **SV** - source-verified: read in current source.
-- **CA** - committed-artifact: tests/docs/reports committed in the tree; dated
-  evidence, not proof of today's runtime.
-- **RP** - runtime-probed: none in this audit.
-- **H** - historical: prior report or migration context, never used for status.
+## Evidence summary
 
-## Index
+| Check | Result |
+|---|---|
+| Source symbol anchors | 15 checked, 0 missing |
+| Additional wired symbols | 11 checked, 0 missing |
+| Cited source files | 20 checked, 0 missing |
+| `lat.md` references | 17 checked, 0 unresolved |
+| Runtime probes | 0 |
+| Findings | 2 Medium, 5 Low |
 
-| File | Section-3 stage |
-| --- | --- |
-| [01-identity-discovery.md](01-identity-discovery.md) | 1. Identity, service ID, discovery |
-| [02-records-vs-does.md](02-records-vs-does.md) | 2. What it does vs what it only records |
-| [03-timing-lag-scouting.md](03-timing-lag-scouting.md) | 3. Best/worst time, lag windows, scouting |
-| [04-booking-lead-time-capacity.md](04-booking-lead-time-capacity.md) | 4. Booking, lead time, capacity |
-| [05-pricing-rate-curves-reputation.md](05-pricing-rate-curves-reputation.md) | 5. Pricing, rate curves, reputation |
-| [06-quality-service-enabling-gates.md](06-quality-service-enabling-gates.md) | 6. Quality of service and enabling gates |
-| [07-cancellation-penalties-failure-modes.md](07-cancellation-penalties-failure-modes.md) | 7. Cancellation, penalties, failure modes |
-| [08-interaction-fields-crops-machines-staff.md](08-interaction-fields-crops-machines-staff.md) | 8. Interaction with fields, crops, machines, staff |
-| [09-settlement-ledger-nav.md](09-settlement-ledger-nav.md) | 9. Settlement, ledger, NAV |
-| [10-standing-reputation.md](10-standing-reputation.md) | 10. Standing and reputation |
-| [11-observation-next-enabling-tool.md](11-observation-next-enabling-tool.md) | 11. Observation and next enabling tool |
-| [12-information-source-duality.md](12-information-source-duality.md) | 12. Information-source duality and commercial bias |
-| [13-profit-invariants-repeatability.md](13-profit-invariants-repeatability.md) | 13. Profit, invariants, repeatability |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regressions |
-| [verification.md](verification.md) | What was verified, what was not, and how |
+## Report contents
 
-## Finding counts
+- [verification.md](verification.md) — anchor resolution, source/test drift, method
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, positive/negative regressions
+- [01-identity-discovery.md](01-identity-discovery.md) — specialist ID, catalog, aliases and tool exposure
+- [02-records-vs-does.md](02-records-vs-does.md) — advice record vs. real crop state changes
+- [03-timing-lag-scouting.md](03-timing-lag-scouting.md) — 3-day lag, reply timing, scouting windows
+- [04-booking-lead-time-capacity.md](04-booking-lead-time-capacity.md) — brief gate, 24/6 annual caps, queueing
+- [05-pricing-rate-curves-reputation.md](05-pricing-rate-curves-reputation.md) — fee, accuracy/bias, brief quality, standing
+- [06-quality-service-enabling-gates.md](06-quality-service-enabling-gates.md) — topic scope, conflict disclosure, label/PHI/REI gates
+- [07-cancellation-penalties-failure-modes.md](07-cancellation-penalties-failure-modes.md) — refusals, cancellation, conflict/low-confidence paths
+- [08-interaction-fields-crops-machines-staff.md](08-interaction-fields-crops-machines-staff.md) — spray/plan/scout reach, sprayer and operator gates
+- [09-settlement-ledger-nav.md](09-settlement-ledger-nav.md) — `professional_fees`, cash, NAV and durability
+- [10-standing-reputation.md](10-standing-reputation.md) — `COUNTERPARTY.agronomist`/`crop_consultant` persistence
+- [11-observation-next-enabling-tool.md](11-observation-next-enabling-tool.md) — observation, alerts, `CONSULT_REPLY_READY`, next tools
+- [12-information-source-duality.md](12-information-source-duality.md) — specialist vs `crop_consultant` source
+- [13-profit-invariants-repeatability.md](13-profit-invariants-repeatability.md) — season reconciliation, invariants, repeatability
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 2 |
-| Medium | 4 |
-| Low | 9 |
+## Method
 
-Top findings:
-
-1. **AGR-AUD-01 (High)** - the paid reply is not grounded in farm state; a
-   consult booked with no crop returns the same suggestion distribution as one
-   booked over a real outbreak, and `accuracy` is never measured against
-   anything.
-2. **AGR-AUD-02 (High)** - the specialist has no positive causal channel:
-   `treat`/`change_plan` are rewritten to `seek_second_opinion` for every crop
-   consult, so booking can only cost the fee or impose a hold.
-3. **AGR-AUD-05 (Medium)** - the 3-day lag is stamped as the arrival day, but
-   the reply is only created in that day's Night pass, so the first readable
-   day is arrival + 1 while the alert says the arrival day.
-
-## Constraints honoured
-
-Read-only audit: no source, test, catalog, configuration or `lat.md/` file was
-modified; no test or check chain was run; no live model provider was called; no
-dispatcher probe was executed. Only this target folder was written.
+- Every stage follows the same trace: public tool/action and schema →
+  registration/availability → handler and engine mutation → Night/scheduler
+  caller → persisted state and invariants → observation/alert → ledger/NAV →
+  exact source symbol → evidence class.
+- `lat.md` docs read for this audit: `README.md`, `CHANGELOG.md`,
+  `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`,
+  `lat.md/lat.md`, `lat.md/information-programs.md`,
+  `lat.md/precision-agronomy.md`, `lat.md/crop-operations.md`,
+  `lat.md/nutrient-herd-detail.md`, `lat.md/crops.md`, `lat.md/weather.md`,
+  `lat.md/finance.md`, `lat.md/finance-night.md`,
+  `lat.md/community-welfare.md`, `lat.md/tool-domains.md`,
+  `lat.md/scheduler.md`, `lat.md/providers.md`.
+- No source, test, catalog, config or `lat.md/` file was modified; `prior/` and
+  `probes/` (absent) were left untouched.

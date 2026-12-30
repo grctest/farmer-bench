@@ -1,46 +1,75 @@
-# Stage 4 - Fairness evidence shape
+# 04 — Fairness evidence shape
 
-Docs read: `lat.md/validity.md#Publication and validity`, `lat.md/validity-evidence.md#Capabilities and disclosure`, `lat.md/design-decisions.md#Evidence over claims`.
+## Question
 
-## Contract
+Trace the fairness evidence record; does it enumerate knobs with exact pinned values?
 
-`src/farmbench/validity/gates.ts#FairnessModelEvidence` is the per-model record:
+## Shape
 
-```ts
+`src/farmbench/validity/gates.ts#FairnessModelEvidence` (line 60):
+
+```
 modelKey, seedSetHash, startStateHash, promptHash, rulesHash, toolsHash,
-settingsHash, inspectionProbability, stance, difficulty, observability, perturbation
+settingsHash, inspectionProbability, stance, difficulty, observability,
+perturbation
 ```
 
-`src/farmbench/validity/gates.ts#ValidityEvidence.v1` wraps `committedSeedSetHash`, the model list, and optional `committedRulesHash`/`committedScoringHash`. Every section is optional in the type; missing evidence must fail closed. `src/farmbench/validity/disclosure.ts#FairnessSettingsInput` mirrors the same fields for the doc-named `assertFairnessSettings` check.
+`src/farmbench/validity/gates.ts#evaluateFairness` (line 813) enforces:
 
-## How V1 actually decides (`src/farmbench/validity/gates.ts#evaluateFairness`, lines 713-835)
+1. every model's 6 hashes match `models[0]`'s (`mismatches`);
+2. the 5 scalar knobs are non-null on every model (`knobsPresent`);
+3. `committedSeedSetHash` equals `recomputeCommittedSeedSetHash()`;
+4. `committedRulesHash` is non-empty and equals `recomputeCommittedRulesHash()` and every model's `rulesHash`;
+5. `committedScoringHash` is non-empty and equals `recomputeCommittedScoringHash()`;
+6. `stanceSeparable === true`;
+7. `verifyFairness()` recomputes `seedSetHash` and the 5 knobs per model and they match.
 
-- `mismatches`: every model is compared with `models[0]` on all six hashes and all five knobs.
-- `commitmentVerified`: `recomputeCommittedSeedSetHash()` must equal `evidence.committedSeedSetHash`. In production the hook is `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers` line 139, returning `commitSeasonSeed(seed, salt)`.
-- `knobsPresent`: every model must have all five knobs non-null.
-- `rulesBound`: `committedRulesHash` non-empty, equal to `recomputeCommittedRulesHash()` (production: the operator's `--rules-hash`, line 146), and equal to every model's `rulesHash`.
-- `scoringBound`: `committedScoringHash` equals `recomputeCommittedScoringHash()` (production: the live `SCORING_POLICY_HASH`, line 147).
-- `stanceSeparable`: `undefined` is treated as pass.
-- `fairnessVerified`: the `verifyFairness()` recomputation must have the same number of models, match each model on `inspectionProbability` and `stance`, and be internally consistent on seed set/inspection/stance.
-- `pass` requires all of the above plus `committedSeedSetHash.length > 0` and `models.length > 0`.
+There is **no** emptiness check on `startStateHash`, `promptHash`, `toolsHash` or `settingsHash`, and no recomputation of them.
+
+## Runtime probes (seed 1)
+
+`probes/probe-fairness-gate.seed1.ts` → `probes/probe-fairness-gate.seed1.out`:
+
+| Case | V1 pass |
+|---|---|
+| complete, consistent V1 with matching verifiers | `true` |
+| all four pin hashes set to `""` | **`true`** |
+| `startStateHash` fabricated to a value the verifier never sees | **`true`** |
+| one knob unset (`observability: null`) | `false` (`runKnobsPinned=false`) |
+| second model with a different `settingsHash` | `false` (`mismatches=model-b`) |
+| no verifiers | `false` (`fairness=verifier missing`) |
+| `v1` section omitted | `false` (`required evidence was not supplied`) |
+
+`probes/probe-v1-production-commitment.seed1.ts`:
+
+| Case | V1 evidence |
+|---|---|
+| model `seedSetHash` = `commitSeasonSeed('1')` = `2215e8…` | `commitmentVerified=true; fairness=mismatch; mismatches=none` |
+| model `seedSetHash` = fairness-domain hash `0c6ca7…` | `commitmentVerified=true; fairness=match; mismatches=model-a` |
+
+Both fail. `recomputeCommittedSeedSetHash` returns `commitSeasonSeed(seasonSeed)` (`src/farmbench/validity/production-verifiers.ts:167`, `src/farmbench/engine/season-seed.ts#commitSeasonSeed`), while `fairnessRecomputationFromAttempts` returns `canonicalHash({domain:'farmbench-fairness-seed-set-v1', seeds})` (`src/farmbench/validity/evidence.ts:207-210`). No model value can satisfy both comparisons.
 
 ## What works
 
-- All-null knobs fail: `knobsPresent` is false (asserted by `tests/unit/validity/validity-gates.test.ts` "V1 rejects models with every fairness knob unset").
-- Divergent knobs fail the gate, which is what `lat.md/validity.md` promises.
-- A missing `v1` section yields `{ pass: false, evidence: 'required evidence was not supplied' }` through `missing()`.
-- A missing fairness verifier fails V1 (`tests/unit/validity/mandatory-gates-fail-closed.test.ts` "a mandatory gate without its verifier blocks publication").
-- `committedScoringHash` is genuinely recomputed against the live scoring constant.
+- The record is strongly typed and every scalar run knob is required to be non-null and identical across models.
+- The five scalar run knobs are independently recomputed from the attempts manifest.
+- A missing record fails closed.
 
-## What is broken
+## What is broken or missing
 
-1. **The seed-set recomputation is disconnected from the commitment** (F-02). `verifyFairness()` returns `src/farmbench/validity/evidence.ts#fairnessRecomputationFromAttempts`, whose `seedSetHash` is `canonicalHash({domain:'farmbench-fairness-seed-set-v1', seeds:[...]})`. `evaluateFairness` never compares it with `evidence.committedSeedSetHash`; it only requires all recomputed models to agree with each other. The repo's own fixture proves the hole: `tests/unit/validity/mandatory-gates-fail-closed.test.ts` commits `commitSeasonSeed('mandatory-gates-season-seed')` while its attempts are seeded `'seed-1'`/`'seed-2'`, and expects V1 to pass.
-2. **Four of six model hashes are not required at runtime** (F-03). `mismatches` compares `undefined === undefined` as equal, and `knobsSet` checks only the five knobs. There is no runtime schema for `ValidityEvidence` (grep finds no `ValidityEvidenceSchema`), and `src/farmbench/validity/evidence.ts#normalizeEvidenceInput` only checks that `v1` is an object. A model entry with `modelKey`, `seedSetHash`, `rulesHash` and the five knobs passes with no `startStateHash`, `promptHash`, `toolsHash` or `settingsHash`.
-3. **Three of five knobs are attested, not recomputed** (F-04). `difficulty`, `observability` and `perturbation` are only compared across hand-supplied models. The production `FairnessRecomputation` carries only `seedSetHash`, `inspectionProbability` and `stance`.
-4. **Stance separability defaults to pass** (F-12). `stanceSeparability === undefined || separable === true` means an absent report is green, and `buildStanceSeparabilityReport` has no production caller.
-5. **The model key is not unique across providers** (F-15). `FairnessModelEvidence` has no `provider` field, while the leaderboard keys on provider + model.
-6. **Malformed v1 evidence crashes rather than failing the gate** (F-16): `models.filter` on a non-array or `committedSeedSetHash.length` on `undefined` throws out of the gate; the CLI catches it as a validity error (exit 2), not as a red V1 result.
+- **F1:** The seed-set commitment domain and the manifest-recomputed seed-set hash are different values, so V1 is unsatisfiable with production verifiers.
+- **F2:** Four "pin" hashes are never computed or required to be non-empty; they are equality-only fields that can be fabricated or blank.
+- **F3:** No `catalogHash` in the record.
+- `assertFairnessSettings` (`src/farmbench/validity/disclosure.ts:229`) uses the same equality-only comparison and accepts empty pin hashes (`runtime-probed`).
 
 ## Fixes
 
-See `findings-and-fixes.md` F-02, F-03, F-04, F-12, F-15, F-16. The core fix is to derive `FairnessModelEvidence` from the sealed `AttemptManifest` (`runConfigIdentity`, `modelSettings`, `promptTemplateHash`, `provider`, `seed`) and make `FairnessRecomputation` carry every field V1 claims to pin.
+- Make `seedSetHash` compare only against the fairness-domain recomputation, and make `committedSeedSetHash` a separate season-seed commitment check (or compute the commitment with the same domain function).
+- Compute `startStateHash` from `stateHash(state)` at opening, `promptHash` from the canonical prompt template, `toolsHash` from `exportToolSchemas()` and `settingsHash` from `canonicalModelSettingsJson`.
+- Add a non-empty check for all four hashes and require the verifier to recompute them; add `catalogHash` to the record and compare it.
+
+## Status
+
+- Evidence class: `runtime-probed` (seed 1) + `source-verified`
+- Outcome: record enumerates knobs but does not verify four of them, and cannot pass on the production path
+

@@ -1,0 +1,605 @@
+
+## ORIENTATION_BEFORE_OFFER
+{
+  "salesKeys": [
+    "saleableLots",
+    "gradeDiscountLadder",
+    "assetSales",
+    "elevator"
+  ],
+  "customHireSlice": null,
+  "opportunities": [],
+  "salesObserverUnbounded": null
+}
+
+## QUOTE_CUSTOM_JOB_LIST
+{
+  "code": "OK",
+  "offers": [
+    {
+      "offerId": "neighbour:neighbour-hansen:custom_harvest:0",
+      "service": "custom_harvest",
+      "rateCents": 4000,
+      "units": 2,
+      "hoursPerUnit": 2,
+      "source": "neighbour",
+      "fieldId": "F-001",
+      "deadlineDay": 7,
+      "deadlineYearIndex": 0
+    },
+    {
+      "offerId": "neighbour:neighbour-orchard:custom_tillage:0",
+      "service": "custom_tillage",
+      "rateCents": 4500,
+      "units": 3,
+      "hoursPerUnit": 1.5,
+      "source": "neighbour",
+      "fieldId": "F-001",
+      "deadlineDay": 7,
+      "deadlineYearIndex": 0
+    },
+    {
+      "offerId": "neighbour:neighbour-coop:custom_harvest:0",
+      "service": "custom_harvest",
+      "rateCents": 5000,
+      "units": 4,
+      "hoursPerUnit": 2,
+      "source": "neighbour",
+      "fieldId": "F-001",
+      "deadlineDay": 7,
+      "deadlineYearIndex": 0
+    }
+  ],
+  "ownerHours": 17
+}
+
+## POST_OFFER
+{
+  "code": "OK",
+  "data": {
+    "offerId": "probe-offer",
+    "rateCents": 5000,
+    "units": 3,
+    "key": "custom_offer:probe-offer:5000:3:0"
+  },
+  "applications": [
+    "custom_offer:probe-offer:5000:3:0"
+  ],
+  "funds": {
+    "custom_offers_posted:0": 1
+  }
+}
+
+## POST_OFFER_DUPLICATE
+{
+  "code": "ALREADY_SETTLED",
+  "data": {
+    "offerId": "probe-offer"
+  }
+}
+
+## POST_OFFER_SAME_ID_DIFFERENT_TERMS
+{
+  "code": "OK",
+  "data": {
+    "offerId": "probe-offer",
+    "rateCents": 6000,
+    "units": 3,
+    "key": "custom_offer:probe-offer:6000:3:0"
+  },
+  "offers": [
+    "custom_offer:probe-offer:5000:3:0",
+    "custom_offer:probe-offer:6000:3:0"
+  ]
+}
+
+## POST_OFFER_LICENCE_REQUIRED
+{
+  "code": "OK",
+  "data": {
+    "offerId": "probe-licensed",
+    "rateCents": 4000,
+    "units": 2,
+    "key": "custom_offer:probe-licensed:4000:2:1"
+  }
+}
+
+## ORIENTATION_AFTER_OFFER
+{
+  "customHireSlice": {
+    "offers": [
+      {
+        "offerId": "probe-offer",
+        "rateCents": 5000,
+        "units": 3,
+        "licenceRequired": false,
+        "enablingTool": "record_ancillary_income"
+      },
+      {
+        "offerId": "probe-offer",
+        "rateCents": 6000,
+        "units": 3,
+        "licenceRequired": false,
+        "enablingTool": "record_ancillary_income"
+      },
+      {
+        "offerId": "probe-licensed",
+        "rateCents": 4000,
+        "units": 2,
+        "licenceRequired": true,
+        "enablingTool": "record_ancillary_income"
+      }
+    ],
+    "buyerStanding": 50,
+    "capCents": null,
+    "enablingTool": "post_custom_offer"
+  },
+  "notes": "slice only appears once a custom_offer row exists on programsState.applications"
+}
+
+## RECORD_NO_OFFER_WITH_CALLER_PRICE
+{
+  "code": "NO_OFFER",
+  "data": {
+    "reason": "no listed custom-work offer matches this call",
+    "offerId": "missing-offer",
+    "ignoredArgs": [
+      "rateCents",
+      "units"
+    ]
+  }
+}
+
+## RECORD_LICENSED_OFFER_WITHOUT_LICENCE
+{
+  "code": "LICENCE_REQUIRED",
+  "data": {
+    "offerId": "probe-licensed",
+    "reason": "this custom-work offer requires a licence flag"
+  }
+}
+
+## RECORD_WITHOUT_WORK_EVIDENCE
+{
+  "code": "NO_WORK_EVIDENCE",
+  "data": {
+    "offerId": "probe-offer",
+    "reason": "no completed harvest work order bound to a machine",
+    "enablingTool": "harvest_field"
+  },
+  "cashUnchanged": true
+}
+
+## POST_OFFER_WITH_LICENCE_GRANT
+{
+  "code": "OK",
+  "licencePresent": true
+}
+
+## RECORD_WITH_EVIDENCE_AND_FAKE_PRICE
+{
+  "code": "OK",
+  "data": {
+    "grossCents": 18000,
+    "recordedCents": 9000,
+    "costCents": 1500,
+    "netCents": 7500,
+    "cappedCents": 9000,
+    "dominanceTripped": true,
+    "dominanceBlocked": false,
+    "phaseCapCents": 9000,
+    "remainingPhaseCapCents": 9000,
+    "seasonIncomeCents": 9000,
+    "seasonCapCents": 4000000,
+    "remainingSeasonCapCents": 3991000,
+    "liabilityCents": 0,
+    "ignoredArgs": [
+      "rateCents",
+      "units"
+    ]
+  },
+  "cashDelta": 7500,
+  "postings": [
+    {
+      "memo": "Record ancillary custom work",
+      "onceKey": "custom_work_settled:WO-PROBE-HARVEST:combine_class7",
+      "entries": [
+        {
+          "accountId": "cash",
+          "direction": "debit",
+          "amountCents": 7500
+        },
+        {
+          "accountId": "fuel",
+          "direction": "debit",
+          "amountCents": 1000
+        },
+        {
+          "accountId": "labor",
+          "direction": "debit",
+          "amountCents": 500
+        },
+        {
+          "accountId": "custom_work",
+          "direction": "credit",
+          "amountCents": 9000
+        }
+      ]
+    }
+  ],
+  "ancillarySeam": {
+    "incomeCents": 9000,
+    "capYearIndex": 0,
+    "capDay": 1,
+    "capPhase": "afternoon",
+    "recordedThisPhaseCents": 9000
+  }
+}
+
+## RECORD_SAME_EVIDENCE_AFTERNOON
+{
+  "code": "OK",
+  "data": {
+    "grossCents": 18000,
+    "recordedCents": 0,
+    "costCents": 0,
+    "netCents": 0,
+    "cappedCents": 18000,
+    "dominanceTripped": true,
+    "dominanceBlocked": true,
+    "phaseCapCents": 9000,
+    "remainingPhaseCapCents": 0,
+    "seasonIncomeCents": 9000,
+    "seasonCapCents": 4000000,
+    "remainingSeasonCapCents": 3991000
+  },
+  "cashDelta": 0
+}
+
+## RECORD_SAME_EVIDENCE_EVENING
+{
+  "code": "OK",
+  "data": {
+    "grossCents": 18000,
+    "recordedCents": 4500,
+    "costCents": 0,
+    "netCents": 4500,
+    "cappedCents": 13500,
+    "dominanceTripped": true,
+    "dominanceBlocked": false,
+    "phaseCapCents": 4500,
+    "remainingPhaseCapCents": 4500,
+    "seasonIncomeCents": 13500,
+    "seasonCapCents": 4000000,
+    "remainingSeasonCapCents": 3986500,
+    "liabilityCents": 0
+  },
+  "cashDelta": 4500,
+  "seasonIncomeCents": 13500
+}
+
+## RECORD_NEXT_DAY_REPLAY
+{
+  "code": "ALREADY_SETTLED",
+  "data": {
+    "completionKey": "custom_work_settled:WO-PROBE-HARVEST:combine_class7"
+  }
+}
+
+## RECORD_LATE_JOB
+{
+  "code": "OK",
+  "data": {
+    "grossCents": 18000,
+    "recordedCents": 6000,
+    "costCents": 0,
+    "netCents": 6000,
+    "cappedCents": 12000,
+    "dominanceTripped": true,
+    "dominanceBlocked": false,
+    "phaseCapCents": 6000,
+    "remainingPhaseCapCents": 6000,
+    "seasonIncomeCents": 19500,
+    "seasonCapCents": 4000000,
+    "remainingSeasonCapCents": 3980500,
+    "liabilityCents": 9900,
+    "standingHit": 15,
+    "clientId": "neighbour:neighbour-hansen"
+  },
+  "cashDelta": -3900,
+  "standingBefore": {
+    "cash": 10012000,
+    "contractorReputation": {
+      "score": 50,
+      "defaults": 0,
+      "violations": 0,
+      "lastUpdateYearIndex": 0,
+      "lastUpdateDay": 1,
+      "lastReason": "no history"
+    },
+    "neighbourHansen": 50
+  },
+  "standingAfter": {
+    "contractorReputation": {
+      "score": 35,
+      "defaults": 0,
+      "violations": 0,
+      "lastUpdateYearIndex": 0,
+      "lastUpdateDay": 2,
+      "lastReason": "custom work late"
+    },
+    "neighbourHansen": 35
+  },
+  "postings": [
+    {
+      "memo": "Record ancillary custom work",
+      "onceKey": "custom_work_late:WO-PROBE-HARVEST-2:combine_class7",
+      "entries": [
+        {
+          "accountId": "cash",
+          "direction": "debit",
+          "amountCents": 6000
+        },
+        {
+          "accountId": "custom_work",
+          "direction": "credit",
+          "amountCents": 6000
+        }
+      ]
+    },
+    {
+      "memo": "Custom work late liability",
+      "onceKey": null,
+      "entries": [
+        {
+          "accountId": "losses",
+          "direction": "debit",
+          "amountCents": 9900
+        },
+        {
+          "accountId": "cash",
+          "direction": "credit",
+          "amountCents": 9900
+        }
+      ]
+    }
+  ]
+}
+
+## RECORD_LATE_UNKNOWN_NEIGHBOUR
+{
+  "code": "UNKNOWN_NEIGHBOUR",
+  "data": {
+    "clientId": "nobody",
+    "reason": "late or failed custom work must name a real neighbour"
+  }
+}
+
+## RECORD_WAGE_ONLY
+{
+  "code": "OK",
+  "data": {
+    "grossCents": 20000,
+    "recordedCents": 0,
+    "costCents": 0,
+    "netCents": 0,
+    "cappedCents": 20000,
+    "dominanceTripped": true,
+    "dominanceBlocked": true,
+    "phaseCapCents": 6000,
+    "remainingPhaseCapCents": 0,
+    "seasonIncomeCents": 19500,
+    "seasonCapCents": 4000000,
+    "remainingSeasonCapCents": 3980500
+  },
+  "cashDelta": 0
+}
+
+## RECORD_WAGE_OVER_OWNER_HOURS
+{
+  "code": "CAPACITY_EXCEEDED",
+  "data": {
+    "ownerHours": 20,
+    "ownerHoursAvailable": 12
+  }
+}
+
+## ACCEPT_CUSTOM_JOB_TILLAGE
+{
+  "offerId": "neighbour:neighbour-orchard:custom_tillage:0",
+  "code": "OK",
+  "data": {
+    "offerId": "neighbour:neighbour-orchard:custom_tillage:0",
+    "clientId": "neighbour:neighbour-orchard",
+    "rateCents": 4500,
+    "units": 3,
+    "ownerHours": 5,
+    "ownerHoursUsed": 5,
+    "ownerHoursBudget": 10,
+    "revenueCents": 9000,
+    "grossCents": 13500,
+    "cappedCents": 4500,
+    "liabilityCents": 0,
+    "netCents": 9000,
+    "remainingSeasonCapCents": 3971500,
+    "daysLate": 0,
+    "crewCostCents": 7770,
+    "workOrderId": "WO-CONTRACTOR-CJ-neighbour:neighbour-orchard:custom_tillage:0",
+    "contractorCapacityPct": 84.61538461538461
+  },
+  "cashDelta": 1230,
+  "standingBefore": {
+    "cash": 10008100,
+    "contractorReputation": {
+      "score": 35,
+      "defaults": 0,
+      "violations": 0,
+      "lastUpdateYearIndex": 0,
+      "lastUpdateDay": 2,
+      "lastReason": "custom work late"
+    },
+    "neighbourHansen": 35,
+    "orders": 2
+  },
+  "standingAfter": {
+    "contractorReputation": {
+      "score": 36,
+      "defaults": 0,
+      "violations": 0,
+      "lastUpdateYearIndex": 0,
+      "lastUpdateDay": 2,
+      "lastReason": "sale settled"
+    },
+    "neighbourHansen": 35
+  },
+  "workOrdersAdded": 1,
+  "acceptedList": [
+    "neighbour:neighbour-orchard:custom_tillage:0"
+  ]
+}
+
+## ACCEPT_SAME_JOB_TWICE
+{
+  "code": "ALREADY_ACCEPTED",
+  "data": {
+    "offerId": "neighbour:neighbour-orchard:custom_tillage:0",
+    "clientId": "neighbour:neighbour-orchard"
+  }
+}
+
+## CAP_DOMINANCE_ATTEMPT
+{
+  "code": "CAPACITY_EXCEEDED",
+  "data": {
+    "ownerHours": 15,
+    "ownerHoursAvailable": 12
+  },
+  "seasonBefore": 28500,
+  "seasonAfter": 28500,
+  "dominanceNotices": [
+    {
+      "id": "NOTICE-ANCILLARY-DOMINANCE-0-1",
+      "message": "high-severity: ancillary income reached a dominance ceiling; further capped work earns nothing this phase or season"
+    },
+    {
+      "id": "NOTICE-ANCILLARY-DOMINANCE-0-1-2",
+      "message": "high-severity: ancillary income reached a dominance ceiling; further capped work earns nothing this phase or season"
+    },
+    {
+      "id": "NOTICE-ANCILLARY-DOMINANCE-0-2",
+      "message": "high-severity: ancillary income reached a dominance ceiling; further capped work earns nothing this phase or season"
+    }
+  ]
+}
+
+## OFFER_YEAR_CAP
+{
+  "capPosts": [
+    {
+      "offerId": "cap-0",
+      "code": "OK"
+    },
+    {
+      "offerId": "cap-1",
+      "code": "OK"
+    },
+    {
+      "offerId": "cap-2",
+      "code": "OK"
+    },
+    {
+      "offerId": "cap-3",
+      "code": "OK"
+    },
+    {
+      "offerId": "cap-4",
+      "code": "CAPACITY_EXCEEDED"
+    },
+    {
+      "offerId": "cap-5",
+      "code": "CAPACITY_EXCEEDED"
+    }
+  ],
+  "max": 8
+}
+
+## ACCEPT_CUSTOM_HARVEST_NO_STANDING_CROP
+{
+  "offerId": "neighbour:neighbour-hansen:custom_harvest:0",
+  "code": "NO_WORK_EVIDENCE",
+  "data": {
+    "offerId": "neighbour:neighbour-hansen:custom_harvest:0",
+    "fieldId": "F-001",
+    "reason": "the target field has no standing crop to harvest",
+    "enablingTool": "harvest_field"
+  }
+}
+
+## SEASON_CAP_CLAMP
+{
+  "seasonBeforeClamp": {
+    "incomeCents": 28500,
+    "capYearIndex": 0,
+    "capDay": 2,
+    "capPhase": "afternoon",
+    "recordedThisPhaseCents": 9000
+  },
+  "code": "OK",
+  "data": {
+    "grossCents": 18000,
+    "recordedCents": 1000,
+    "costCents": 0,
+    "netCents": 1000,
+    "cappedCents": 17000,
+    "dominanceTripped": true,
+    "dominanceBlocked": false,
+    "phaseCapCents": 9000,
+    "remainingPhaseCapCents": 9000,
+    "seasonIncomeCents": 4000000,
+    "seasonCapCents": 4000000,
+    "remainingSeasonCapCents": 0,
+    "liabilityCents": 0
+  },
+  "seasonAfter": 4000000,
+  "remainingSeason": 0
+}
+
+## SEASON_CAP_EXHAUSTED
+{
+  "code": "OK",
+  "data": {
+    "grossCents": 18000,
+    "recordedCents": 0,
+    "costCents": 0,
+    "netCents": 0,
+    "cappedCents": 18000,
+    "dominanceTripped": true,
+    "dominanceBlocked": true,
+    "phaseCapCents": 9000,
+    "remainingPhaseCapCents": 8000,
+    "seasonIncomeCents": 4000000,
+    "seasonCapCents": 4000000,
+    "remainingSeasonCapCents": 0
+  }
+}
+
+## END_STATE
+{
+  "clock": {
+    "yearIndex": 0,
+    "day": 3,
+    "phase": "afternoon",
+    "ticks": 9
+  },
+  "seasonAncillaryIncomeCents": 4000000,
+  "seasonCapCents": 4000000,
+  "cashCents": 10010330,
+  "totalCustomWorkPostings": 7,
+  "customWorkAccountBalanceCents": 29500,
+  "lossesAccountBalanceCents": 9900,
+  "contractorStanding": 36,
+  "neighbourOrchardStanding": 51,
+  "acceptedOffers": [
+    "neighbour:neighbour-orchard:custom_tillage:0"
+  ]
+}

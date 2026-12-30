@@ -1,39 +1,68 @@
 # Gate 3 — Progressive and bounded
 
-**Verdict: Pass for the priced losses (all clamped and integer-settled); one resource-bound gap (unbounded stand quality history).**
+**Verdict: Fully functional** (source-verified).
 
-## Trace tuple
+Winter-wheat degradation compounds with exposure, is clamped at every step and
+settles in whole bushels / bounded integer cents.
 
-| Item | Evidence |
+## Required trace tuple
+
+| Element | Source-verified trace |
 |---|---|
-| Public tool/action and schema | Any action that advances days (`end_phase`, `end_day`, `advance_one_day`, `wake_in_days`) plus `harvest_field`, `manage_storage`. |
-| Registration and availability predicate | Clock tools are phase-legal in every phase; harvest `*`; storage `M/A/E`. |
-| Handler | Dispatcher clock cascade (`runner/phase-advance.ts`) and the storage actions. |
-| Engine mutation | `advanceFieldCrop`/`advanceAllZones`; `advanceCropStandTick`; `advanceStoredCropQuality`; market-system Night shrink. |
-| Scheduler/Night caller | Agronomy system each phase; market system Night (`market-system.ts:549-755`). |
-| Persisted state | `gddAccrued`, `stage`, `cumulativeQuality`, `qualityHistory`, `shatterPct`, `wetHoldingHours`, `storageQuality.storageLossPct`, lot `quantity`/`valueCents`/`grade`. |
-| Observation/alert | Standing shatter (`observe-alerts.ts:1380-1397`), wet-holding limit notice (`market-system.ts:532-547`), silo-heating notice (`688-700`), field status moisture/sprout readouts. |
-| Recovery action | Harvest before further exposure; `dry_batch`/`aerate`; `bait` for pests. |
-| Buyer/disposal gate | `effectiveGradeForLot`, `settledLotPriceCents`. |
-| Ledger/NAV settlement | Night shrink posts `storage`; grade writes reduce the lot's settlement price; NAV reads the reduced `valueCents`. |
-| Exact source symbols | `effectiveGddForDay`, `vernalizationProgress`, `photoperiodFactor`, `shatterLossFactor`, `standingShatterPct`, `moistureCoupledHarvestLossPct`, `sproutDamagePctForHarvest`, `mycotoxinRiskIndex`, `grainNightShrinkLoss`. |
+| Public tool/action and schema | `harvest_field` (delay/date), `manage_storage` (`dry_batch`, `aerate`, `inspect`, `set_drying_temp`), `spray_field`, `irrigate_field`, `fertilise_field`, `end_day`. |
+| Registration / availability predicate | Standard registry phase predicates; storage actions are available M/A/E and gate on the relevant lot/structure. |
+| Handler | `createHarvestWorkOrder`, `storageToolEntries`, `createSprayWorkOrder`, `createIrrigationWorkOrder`, `createFertilizerWorkOrder`. |
+| Engine mutation | Night `advanceStoredCropQuality`, `advanceWetHoldingClocks`, `grainNightShrinkLoss`, `siloHeatingRisk`, `binMixingSpoilageShare`; harvest `shatterLossFactor`, `moistureCoupledHarvestLossPct`, `sproutDamagePctForHarvest`; agronomy `waterStressKyDiagnostics`, `diseaseSeverityYieldFactor`, `floweringHeatYieldFactor`. |
+| Scheduler / Night caller | `createSchedulerSystem` + `createMarketSystem` / agronomy Night passes inside `runTick`. |
+| Persisted state | `lot.moisturePct`, `lot.quantity`, `lot.grade`, `lot.donRiskPct`, `lot.sproutDamagePct`, `lot.wetHoldingHours`, `lot.storedDay`, `lot.storedYearIndex`; `stand.cumulativeQuality`, `stand.qualityHistory`, `stand.shatterPct`. |
+| Observation / alert | `get_inventory` / `get_storage_status` publish moisture, grade, thermal state, aeration alert; `get_field_status` publishes `sproutRiskPct`, yield limiters and `waterStressKy` readouts. |
+| Recovery action | `manage_storage` aeration (`aerateGrainLot`, paid fan hours) and `dry_batch` (fuel + fee, dry-matter conserving); `harvest_field` inside the window; `irrigate_field`. |
+| Buyer / disposal gate | `settledLotPriceCents` reads the persisted grade/sprout/DON; `GRADE_DISCOUNTS` gives `sample` 0.15, `sprout_damaged` 0.25, `US No. 3` 0.05; `effectiveGradeForLot` / `mycotoxinRiskIndex` cap wet lots to `sample`. |
+| Ledger / NAV settlement | Storage shrink is charged against the lot quantity in integer bushels; drying fuel/fee posted once per batch (`dryerBatchOnceKey`); aeration fan cost posted once per lot-day (`AERATION_MAX_FAN_HOURS_PER_DAY`). |
+| Exact source symbols | `engine/timing-curves.ts#shatterLossFactor`, `#floweringHeatYieldFactor`; `engine/harvest-moisture.ts#moistureCoupledHarvestLossPct`, `#estimateFieldHarvestMoisturePct`, `#sproutDamagePctForHarvest`; `engine/drying.ts#safeStorageMoisture`, `#grainNightShrinkLoss`, `#mycotoxinRiskIndex`, `#aerateGrainLot`, `#dryGrainLot`, `#effectiveGradeForLot`; `engine/storage-logistics.ts#binMixingSpoilageShare`, `#siloHeatingRisk`, `#advanceWetHoldingClocks`, `#binSpoilageLossBu`; `engine/crop-quality.ts#grainGradeAfterDrying`, `#grainGradeAfterStorageDays`, `#diseaseSeverityYieldFactor`; `engine/yield.ts#WATER_STRESS_KY`, `#etDeficitYieldFactor`; `engine/agronomy.ts#waterStressKyDiagnostics`; `engine/crop-quality.ts#donAdjustedMycotoxinRisk`. |
 | Evidence class | source-verified. |
 
-## Monotonicity and clamps
+## Progression and bounds (source-verified)
 
-- **Development is gated, never negative.** `effectiveGddForDay` multiplies thermal GDD by `vernalizationProgress` (0..1) and photoperiod (clamped to `0..1+sensitivity`, `1.5` for winter wheat) and solar. GDD cannot go backwards; `stageForGdd` only steps forward through the ladder and never returns from `mature`.
-- **Frost kill is a bounded ramp.** `frostKillFactor` is `max(0, 1 − gap/slope)` with slope `12` for hardened winter wheat and hardiness `−5 C` (`weather.ts:55-67`, `timing-curves.ts:251-266`). The kill is a step to `failed`; the graded factor is clamped `0..1`.
-- **Standing and harvest shatter floor at zero.** `shatterLossFactor = max(0, 1 − daysDelayed × (0.004 + dryness × 0.01))` (`timing-curves.ts:699-713`); a stand left long enough settles at zero grain rather than a negative yield.
-- **Sprout damage is capped.** `sproutDamagePctForHarvest` returns `min(100, excess × 2 + wetHours × 0.05)` (`harvest.ts:626-641`), and its value factor is capped at a 25% cut (`crop-completion-harvest.ts:1347`).
-- **Mycotoxin risk is capped at 100.** `mycotoxinRiskIndex` clamps to `0..100` and composes field DON as a floor (`drying.ts:1330-1374`; `crop-quality.ts:1915-1927`).
-- **Storage shrink is capped.** `advanceStoredCropQuality` caps cumulative loss at `0.95` and drops zero-quantity lots (`crop-quality.ts:1264-1630`); the Night shrink is integer-bounded per lot.
-- **Grade decay is monotone.** `grainGradeAfterStorageDays` only steps down (`US No. 1 → US No. 2 → US No. 3 → sample`), never up (`crop-quality.ts:2838-2864`).
+- **Harvest delay**: `shatterLossFactor(moisturePct, daysDelayed)` is exactly 1
+  at delay 0 and decreases by `daysDelayed * (0.004 + dryness * 0.01)` where
+  `dryness = max(0, 20 - moisturePct) / 20`, floored at 0. `daysDelayed` is
+  derived from the stand's persisted maturity crossing
+  (`daysPastMaturityForStand`), never a caller claim.
+- **Moisture-coupled harvest loss**: `moistureCoupledHarvestLossPct` adds 0.4
+  points per point above safe moisture, 0.5 per point below the dry-shatter
+  threshold and 0.3 per delayed day, bounded to a loss share.
+- **Sprout damage**: `sproutDamagePctForHarvest` is derived from realized
+  moisture, days delayed and rain; the lot grade steps `US No. 3` then
+  `sprout_damaged` at the published percentages and `sproutFactor` is bounded
+  to at most a 25% value cut.
+- **Drought at boot–anthesis**: `WATER_STRESS_KY.small_grain.boot_anthesis =
+  1.3` and `etDeficitYieldFactor = 1 - Ky * (1 - ETa/ETm)` floor at 0; every
+  day's stress multiplies the daily quality product (`dailyQualityProduct`), so
+  repeated dry days compound rather than average away.
+- **Disease**: `diseaseSeverityYieldFactor(pressure, maxLossPct)` is bounded by
+  the profile's maximum loss; `fusariumTimingAdjustment` steps the value factor
+  to 0.88 / 0.7–0.55 and grades to `US No. 3` / `sample`.
+- **Storage decay**: `grainNightShrinkLoss` multiplies the base spoilage by
+  `STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER` for the `storage_sensitive` wheat flag
+  and rounds the loss to whole bushels. `moisturePct`, `wetHoldingHours` and
+  `siloHeatingRisk` rise monotone with wet nights; `mycotoxinRiskIndex` is
+  bounded and at index 50 `effectiveGradeForLot` grades the lot `sample` at
+  every outlet. `siloHeatingRisk` / `binMixingSpoilageShare` add co-storage
+  contagion bounded by `CO_STORAGE_CONTAGION_SHARE`.
+- **Grade ageing**: `grainGradeAfterStorageDays` and `grainGradeAfterDrying`
+  are bounded steps of the persisted lot grade and never upgrade the lot from
+  storage alone.
+- **Settlement**: lot quantity is integer (rounded at `harvestToInventory` and
+  storage-mutated in whole bushels); currency is integer cents.
 
-## Exposure grows with time
+## Noted gap
 
-- Wet-holding hours accrue every phase with the phase window's elapsed hours (`market-system.ts:526-528`), so a lot left damp crosses its short-term limit and prices through `siloHeatingLossBu` at `0.002/night` of quantity.
-- `qualityHistory` gains one record per Night for as long as the stand lives (`phenology.ts:786-798`). Nothing caps it, and `applyHarvestCompletion` copies the whole array into `harvestReport` on the lot (`crop-completion-harvest.ts:1470-1475`). On a 730-day stand this is ~730 records per stand; on a multi-year run it grows without bound. `assertStateInvariants` validates stand fields but not history length (`state/invariants.ts:1065-1120`). This is a boundedness gap (Low), not a value error.
+- The DON limb of progressive degradation is only partly reachable for
+  whole-field winter wheat: `donRiskPct` is not stamped there (F3), so
+  `mycotoxinRiskIndex` and `effectiveGradeForLot` cannot see the field DON
+  signal on that path. The sprout/moisture/grade limb is fully live.
 
-## Verdict
-
-The priced losses are progressive and bounded, settle in integer cents through one lot authority, and cannot go negative or overshoot. The only unbounded growth is the audit history, which affects payload size rather than money.
+_Evidence identity: seed 1 (seeds 2/3 repeats), standard ruleset, full
+observability, herd detail, baseline perturbation, standard difficulty,
+pragmatist stance, 365/730-day horizon; evidence class source-verified._

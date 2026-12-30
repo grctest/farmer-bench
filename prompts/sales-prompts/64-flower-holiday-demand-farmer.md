@@ -6,6 +6,7 @@ You are auditing FarmBench for agentic readiness under **one narrow sales/valuat
 
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
 
+- `lat.md/flowers.md` — ornamental flower enterprise: catalog identity and bunch units, repeat-cut lifecycle, quality/storage/postharvest, cooler capacity and enterprise budget, markets and settlement.
 - `lat.md/events-markets.md#Markets and risks#Markets and prices` — seeded evening closes, mean reversion and seasonal pulses.
 - `lat.md/events-markets.md#Markets and risks#Market report rhythm` — the opt-in notice cadence around a price move.
 - `lat.md/marketing-channels.md#Marketing channels` — daily capacity and the sale path that captures a quoted close.

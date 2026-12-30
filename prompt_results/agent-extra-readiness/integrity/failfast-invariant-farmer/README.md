@@ -1,56 +1,38 @@
-# Fail-fast invariant farmer — audit report set
+# The fail-fast invariant farmer — audit report
 
-Prompt: `prompts/extra-prompts/integrity/01-failfast-invariant-farmer.md`
-Repo: `/workspace/farmer-bench`
-Run persona: an AI agent playing one 365-day season through the public tool surface (fixed seed, `--seed 1` posture).
-Date: 2026-12-18.
+Audit of `prompts/extra-prompts/integrity/01-failfast-invariant-farmer.md` through the narrow lens: **every mutation boundary funnels through the fail-fast invariant hub**. Re-derived from the current tree on 2026-12-29 with fixed-seed (`seed 1`) dispatcher probes.
 
-## Operator constraints honoured
+## Verdict
 
-- No tests, test suites, benchmarks or long season simulations were run. Compute was limited.
-- The audit is static and read-only: docs and source were read, symbols and callers were traced with grep. No source file was modified.
-- No live model provider was invoked.
-- Where the prompt asks for a fixed-seed `--seed 1` dispatcher probe, this set cites the file/symbol live-caller chain instead, which the prompt explicitly allows as the other accepted evidence form. No probe result is claimed.
-- Reading scope: root `README.md` plus the non-test `lat.md` docs only; `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` and `deferred/` were not used as evidence.
+**Qualified pass — the hub is live and fail-fast on the primary boundaries, with four verified gaps and three smaller follow-ups.**
 
-## Verdict in one paragraph
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants` is a real gate at the tool commit (`dispatcher.ts:1660`), the Night-close tick (`facade.ts:337`, `tick.ts:122`), the persisted read (`snapshot-storage.ts:378`), manifest verification (`run-manifest.ts:119`), run creation/finalisation, effects commits and the scheduler pass (`scheduler/index.ts:1601`).
+- Seed-1 probes confirm the gate is not cosmetic: invalid input is rejected with no state change; a corrupted state is rejected as `VALIDATION_ERROR / INVARIANT_VIOLATION`; a tampered snapshot is rejected with `PersistedDataError`; all 85 delegated validators run on every hub call.
+- Gaps: `toCanonical` / `parseCanonicalEnvelope` are unwired opt-in helpers and are **not** the boundary contract; `runTick`'s own hub check is Night-close only by default (mitigated by the scheduler's per-tick hub call); read-only tools skip the hub when the state is unchanged; and no persisted evidence counts hub checks during a year.
 
-The invariant hub is real, enormous and genuinely live on three boundaries: every mutating tool commit, every persisted snapshot read, and the Night-close tick (plus the pre-check that validates the Night settlement output on the next advance). It is not cosmetic. The weaknesses are at the edges of that guarantee: the full hub is skipped on three of four ticks per day and the `FARMBENCH_VALIDATE=always` opt-in is not wired into CLI/season runs; the season attempt scores and seals its terminal state without a final hub check; a hub failure at the tool boundary is attributed to the agent as `VALIDATION_ERROR` instead of a harness fault; and several documented seams (canonical envelopes, notice dedup, strict persisted parsing, grid checksum on resume, `restoreRun`) are published but not live on the production path.
+## Evidence classes
 
-## Deliverables
+- `source-verified` — symbol/file citations read directly in the current tree.
+- `runtime-probed` — fixed-seed (`--seed 1`) probes executed 2026-12-29; commands and outputs in [verification.md](verification.md).
+- `committed-reference` — committed seed-1 full-year artifacts (`docs/reference/scripted-year-baseline.json`, `realism/bench/bench.json`). No live 365-day dispatcher rerun was performed (≈10 s+ per simulated day).
+- `lat.md` — design-intent citations.
 
-| File | Stage (prompt §3) | Content |
-| --- | --- | --- |
-| [`01-orientation.md`](01-orientation.md) | 1 | Observation tools, enabling-tool hints and the tool surface before mutation |
-| [`02-tool-commit-boundary.md`](02-tool-commit-boundary.md) | 2 | The dispatcher's post-handler commit gate |
-| [`03-night-tick-boundary.md`](03-night-tick-boundary.md) | 3 | Four-phase clock, `runTick`, Night settlement and the validation cadence |
-| [`04-canonical-envelope.md`](04-canonical-envelope.md) | 4 | `toCanonical` / `parseCanonicalEnvelope` and the real persistence contract |
-| [`05-persisted-read-boundary.md`](05-persisted-read-boundary.md) | 5 | Snapshot reads, opening state, restore paths, grid snapshots |
-| [`06-delegated-validators.md`](06-delegated-validators.md) | 6 | Which domain validators the hub actually invokes and when |
-| [`07-fail-fast-enforcement.md`](07-fail-fast-enforcement.md) | 7 | Abort vs. notice, error typing and attribution |
-| [`08-evidence-settlement.md`](08-evidence-settlement.md) | 8 | What a fixed-seed 365-day year would prove, and what is missing |
-| [`findings-and-fixes.md`](findings-and-fixes.md) | §6 | Severity-ranked findings with file/symbol fixes |
+## Report contents
 
-## Findings summary
-
-| Severity | Count | Ids |
-| --- | --- | --- |
-| Critical | 0 | — |
-| High | 3 | HUB-01, HUB-02, HUB-03 |
-| Medium | 3 | HUB-04, HUB-05, HUB-06 |
-| Low | 4 | HUB-07, HUB-08, HUB-09, HUB-10 |
-
-The complete finding records, including evidence chains and fixes, are in [`findings-and-fixes.md`](findings-and-fixes.md).
+- [verification.md](verification.md) — evidence classes, probe log, anchor/caller checks, limitations.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes.
+- [01-orientation.md](01-orientation.md) — can the agent see state and enabling tools before acting?
+- [02-tool-commit-boundary.md](02-tool-commit-boundary.md) — do mutating tools commit through the hub and surface rejection?
+- [03-night-tick-boundary.md](03-night-tick-boundary.md) — does Night settlement gate its batched mutations?
+- [04-canonical-envelope.md](04-canonical-envelope.md) — `toCanonical` / `parseCanonicalEnvelope` vs the real boundary.
+- [05-persisted-read-boundary.md](05-persisted-read-boundary.md) — is a reloaded snapshot checked before use?
+- [06-delegated-validators.md](06-delegated-validators.md) — do domain validators run on every boundary?
+- [07-fail-fast-enforcement.md](07-fail-fast-enforcement.md) — does a violation abort the commit and surface an error?
+- [08-evidence-settlement.md](08-evidence-settlement.md) — does a year produce observable gating evidence?
 
 ## Method
 
-1. Read the four focus docs (`invariants.md`, `state-model.md`, `error-model.md`, `engine-support.md`) first, then the rest of the in-scope docs and the root README.
-2. For every helper the docs name, grep the live callers in `src/farmbench` and distinguish production callers from test-only or exported-only symbols.
-3. Trace each mutation boundary to its gate: dispatcher commit, phase tick, persisted read, effects, scheduler, session creation and restore.
-4. Record only findings that cite a file/symbol pair with a live-caller chain, per the runner brief.
+- Every prompt-named symbol was checked for file presence, symbol presence, export status and live production callers.
+- The four focus docs (`invariants`, `state-model`, `error-model`, `engine-support`) plus `README.md` and the relevant `simulation`, `tools`, `persistence`, `runner-internals` and `season-workflows` sections were read directly.
+- Probes ran from an ephemeral directory so the report's `prior/` and `probes/` folders (not present) were left untouched; probe sources are reproduced in [verification.md](verification.md).
 
-## Evidence conventions used below
-
-- `path#symbol` names a source symbol; `:line` gives the located line in the current tree.
-- "live caller chain" means a production (non-test) import/call path, quoted as `A -> B -> C`.
-- "No caller" means a grep of `src/` found only the definition (or only a test/export reference).

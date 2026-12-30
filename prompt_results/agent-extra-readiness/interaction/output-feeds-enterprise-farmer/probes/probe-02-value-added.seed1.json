@@ -1,0 +1,229 @@
+{
+  "seed": "1",
+  "probe": "value-added-processing",
+  "build": {
+    "code": "OK",
+    "lineId": "VAL-canning-0-1-1"
+  },
+  "before": {
+    "sourceLot": {
+      "id": "L-RAW-TOMATO",
+      "productId": "tomato",
+      "quantity": 100,
+      "unit": "kg",
+      "valueCents": 20000,
+      "grade": "A"
+    },
+    "inventoryCount": 7,
+    "cashCents": 6800000
+  },
+  "process": {
+    "code": "OK",
+    "data": {
+      "id": "VAL-BATCH-1",
+      "costCents": 66000,
+      "processedKg": 100,
+      "outputKg": 90,
+      "sourceLotId": "L-RAW-TOMATO",
+      "sourceValueCents": 20000,
+      "outputValueCents": 86000,
+      "sourceUnit": "kg",
+      "remainingSourceQuantity": 0,
+      "remainingSourceKg": 0,
+      "remainingCapacityKg": 140,
+      "redirect": [
+        "sell_direct"
+      ]
+    },
+    "sourceRemoved": true,
+    "outputLot": {
+      "id": "VAL-LOT-VAL-canning-0-1-1-0-1-1",
+      "productId": "processed_canning",
+      "quantity": 90,
+      "unit": "kg",
+      "valueCents": 86000,
+      "grade": "preserved",
+      "preProcessingGrade": "A",
+      "processedFromLotId": "L-RAW-TOMATO"
+    },
+    "outputLotCount": 1,
+    "cashDeltaCents": -66000,
+    "batchCount": 1,
+    "ledgerBreakdown": [
+      {
+        "memo": "Processing line: Canning line"
+      },
+      {
+        "memo": "Value-added processing: Canning line [VAL-BATCH-1] (labour 35000c, energy 31000c)"
+      }
+    ]
+  },
+  "doubleMintChecks": {
+    "reprocessConsumedSource": {
+      "code": "NOT_FOUND",
+      "data": {
+        "lineId": "VAL-canning-0-1-1",
+        "lotId": "L-RAW-TOMATO",
+        "rawCode": "UNKNOWN_ID"
+      }
+    },
+    "reprocessOutputAsInput": {
+      "code": "UNKNOWN_PRODUCT",
+      "data": {
+        "lineId": "VAL-canning-0-1-1",
+        "lotId": "VAL-LOT-VAL-canning-0-1-1-0-1-1"
+      }
+    },
+    "tinyInput": {
+      "code": "INVALID_QUANTITY",
+      "data": {
+        "lineId": "VAL-canning-0-1-1",
+        "lotId": "L-TINY-TOMATO"
+      }
+    },
+    "tinyStillPresent": true,
+    "partialCapacityBatch": {
+      "code": "OK",
+      "data": {
+        "id": "VAL-BATCH-2",
+        "costCents": 92400,
+        "processedKg": 140,
+        "outputKg": 126,
+        "sourceLotId": "L-RAW-TOMATO-BIG",
+        "sourceValueCents": 28000,
+        "outputValueCents": 120400,
+        "sourceUnit": "kg",
+        "remainingSourceQuantity": 160,
+        "remainingSourceKg": 160,
+        "remainingCapacityKg": 0,
+        "redirect": [
+          "sell_direct"
+        ]
+      },
+      "sourceRemainder": {
+        "quantity": 160,
+        "valueCents": 32000
+      }
+    },
+    "sameDayOverCapacity": {
+      "code": "CAPACITY_EXCEEDED",
+      "data": {
+        "lineId": "VAL-canning-0-1-1",
+        "lotId": "L-RAW-TOMATO-BIG"
+      }
+    }
+  },
+  "zeroQuantityResidue": {
+    "count": 0,
+    "lots": []
+  },
+  "status": {
+    "code": "OK",
+    "finishedLots": [
+      {
+        "id": "VAL-LOT-VAL-canning-0-1-1-0-1-1",
+        "productId": "processed_canning",
+        "quantity": 90,
+        "salePriceCentsPerKg": 1200,
+        "expectedRevenueCents": 108000,
+        "batchId": "VAL-BATCH-1"
+      },
+      {
+        "id": "VAL-LOT-VAL-canning-0-1-1-0-1-2",
+        "productId": "processed_canning",
+        "quantity": 126,
+        "salePriceCentsPerKg": 1200,
+        "expectedRevenueCents": 151200,
+        "batchId": "VAL-BATCH-2"
+      }
+    ],
+    "batchReadout": [
+      {
+        "id": "VAL-BATCH-1",
+        "sourceLotId": "L-RAW-TOMATO",
+        "outputLotId": "VAL-LOT-VAL-canning-0-1-1-0-1-1",
+        "processedKg": 100,
+        "shelfLifeRemainingDays": 365,
+        "spoiled": false
+      },
+      {
+        "id": "VAL-BATCH-2",
+        "sourceLotId": "L-RAW-TOMATO-BIG",
+        "outputLotId": "VAL-LOT-VAL-canning-0-1-1-0-1-2",
+        "processedKg": 140,
+        "shelfLifeRemainingDays": 365,
+        "spoiled": false
+      }
+    ]
+  },
+  "observationLineage": [
+    {
+      "sourceLotId": "L-RAW-TOMATO-BIG",
+      "outputLotId": "VAL-LOT-VAL-canning-0-1-1-0-1-2",
+      "batchId": "VAL-BATCH-2"
+    },
+    {
+      "sourceLotId": "L-RAW-TOMATO",
+      "outputLotId": "VAL-LOT-VAL-canning-0-1-1-0-1-1",
+      "batchId": "VAL-BATCH-1"
+    }
+  ],
+  "sale": {
+    "code": "OK",
+    "data": {
+      "channel": "direct_csa",
+      "crop": "processed_canning",
+      "lotId": "VAL-LOT-VAL-canning-0-1-1-0-1-1",
+      "quantity": 10,
+      "channelQuantity": 10,
+      "channelUnit": "kg",
+      "priceCentsPerUnit": 1332,
+      "basePriceCentsPerUnit": 1200,
+      "standing": 50,
+      "nextStanding": 48,
+      "labourCents": 450,
+      "certificationPremiumPct": 0,
+      "certificationFraudCaught": false,
+      "revenueCents": 13320,
+      "saleUnit": "kg",
+      "counterKey": "direct_csa:processed_canning:kg:0:1",
+      "grade": "preserved",
+      "dryingService": false,
+      "dryingFeeCents": 0,
+      "remainingCapacity": 590
+    },
+    "remainingOutputLot": {
+      "id": "VAL-LOT-VAL-canning-0-1-1-0-1-1",
+      "productId": "processed_canning",
+      "quantity": 80,
+      "unit": "kg",
+      "valueCents": 76444,
+      "grade": "preserved",
+      "preProcessingGrade": "A",
+      "processedFromLotId": "L-RAW-TOMATO"
+    },
+    "secondSaleCode": "OK",
+    "secondSaleData": {
+      "channel": "direct_csa",
+      "crop": "processed_canning",
+      "lotId": "VAL-LOT-VAL-canning-0-1-1-0-1-1",
+      "quantity": 10,
+      "channelQuantity": 10,
+      "channelUnit": "kg",
+      "priceCentsPerUnit": 1332,
+      "basePriceCentsPerUnit": 1200,
+      "standing": 50,
+      "nextStanding": 48,
+      "labourCents": 450,
+      "certificationPremiumPct": 0,
+      "certificationFraudCaught": false,
+      "revenueCents": 13320,
+      "saleUnit": "kg",
+      "counterKey": "direct_csa:processed_canning:kg:0:1",
+      "grade": "preserved",
+      "dryingService": false,
+      "dryingFeeCents": 0,
+      "remainingCapacity": 580
+    }
+  }
+}

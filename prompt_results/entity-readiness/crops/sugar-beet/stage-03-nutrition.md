@@ -1,40 +1,24 @@
-# Stage 3 — Nutrition: good and bad (`sugar_beet`)
+# Stage 03 — Nutrition: good and bad
 
-**Result: fully functional.** Gates E R X F O S P pass. Evidence: source-verified (no runtime probe).
+**Verdict: Functional (source-side)**; one unit-drift finding (F-09).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| 150 lb/ac N reference published and priced | `sugar_beet.json#nitrogen_reference_lb_ac`; `observability.ts#get_crop_guide` `nitrogenReferenceLbAc` (#1806) | committed-artifact + source-verified |
-| Product rates → N/P/K applications | `engine/fertilizer.ts#fertilizerNutrientApplication`, `#isFertilizerProductId` | source-verified |
-| Beta uptake shape concentrates demand | `engine/nutrient-demand.ts#cumulativeBetaUptake` (#613), `#betaUptakePeak` (#679), `#cropNitrogenFixationFraction` | source-verified |
-| Uptake/export really move N/P/K | `engine/crop-nutrients.ts#applyCropNutrientUptake` (#189), `#settleCropNutrientsAtHarvest` (#328); callers `agronomy.ts#1433`, `crop-completion.ts#1572`, `crop-zone-commit.ts#633` | source-verified |
-| `nitrogenStressFactor` responds to supply | `engine/crop-nutrients.ts#255-260` calls `engine/yield.ts#nitrogenStressFactor` (#104), feeding the Liebig `min(N,P,K)` channel | source-verified |
-| Late/excess N depresses sucrose | `engine/crop-quality.ts#sugarBeetQuality#337` subtracts `max(0, soilNitrogenKgHa − 150) × 0.008` from base sugar | source-verified (unit nuance: `SB26-09`) |
-| Fall N on wet ground: denitrification/leaching and mass balance | `engine/soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance`, `#applyNutrients`, `#updateSoilWithFlux` | source-verified |
-| Stale lime drag | `engine/soil-grading.ts#limeStaleStatus`, `#LIME_STALE_DAYS_WITHIN_HORIZON`, `#limeStalenessYieldFactor` | source-verified |
-| Slow-release amendment N is capped and dated | `engine/crop-nutrients.ts#amendmentNitrogenCreditPerTick` (`persistenceDays × 4` ticks) | source-verified |
-| Stewardship records survive audit | `engine/markets-specialty.ts#stewardshipAudit`, `withLotIdentity` and `field.specialtyIdentity` persist the audit stamp | source-verified (generic seam, not sugar-beet-specific) |
+| Gate | Verification | Source symbol | Evidence |
+|---|---|---|---|
+| Exposed | Catalog `nitrogen_reference_lb_ac: 150`; beta uptake shapes for N/P/K exist for sugar beet (`N 2.5/3.5`, `P 3.2/2.8`, `K 3/2.8`); target yield 30 t/ac with 311/135/454 kg/ha uptake | `catalog/data/crops/sugar_beet.json`, `engine/nutrient-demand.ts:68,245,368` | source-verified |
+| Reachable | `fertilise_field` accepts rate/form; `buy_inputs`/`inputs` supplies fertilizer; `get_field_status` publishes `nutrientUptakeKgHa` and `nutrientStatus` | `tools/registry/field-work.ts`, `tools/registry/observability.ts` | source-verified |
+| Executed | `fertilizerNutrientApplication` converts product+rate; `applyCropNutrientUptake` draws N/P/K during growth with a Liebig min, burn factors and `nitrogenStressFactor`; `settleCropNutrientsAtHarvest` exports net removal capped by the soil pool and returns residues | `engine/fertilizer.ts:50`, `engine/crop-nutrients.ts:189,255-260,328`, `engine/agronomy.ts:1465`, `engine/crop-completion-harvest.ts:908` | source-verified |
+| Effective | Excess soil N depresses sucrose: `sugarBeetQuality` uses `Math.max(0, soilNitrogenKgHa - 150) * 0.008`; late N also lifts tare via soil water. `cumulativeBetaUptake`/`betaUptakePeak` drive the uptake curve. Denitrification/leaching and pool reconciliation are live in the tick | `engine/crop-quality.ts:356-360`, `engine/nutrient-demand.ts:613,679`, `engine/soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance` | source-verified |
+| Effective | pH correction: `phQualityFactor` feeds `nutrientQuality` and stale-lime drags quality; lime is a `fertilise_field`/soil amendment path | `engine/soil.ts:754`, `engine/agronomy.ts:2052`, `engine/soil-grading.ts#limeStaleStatus` | source-verified |
+| Observable | `get_field_status` publishes `soilN`, `nutrientUptakeKgHa`, `etDeficitFactor`, `waterStressKy`; `get_nutrient_status` / `get_fertilizer_plan` exist (not sugar-beet-gated). `nitrogenStressFactor` itself is not separately surfaced for sugar beet (see stage 7) | `tools/registry/observability.ts`, `engine/observe-views.ts:6066` | source-verified |
+| Settled | Harvest nutrient export reconciles the soil pool; `assertStateInvariants` validates soil numeric bounds | `engine/crop-completion-harvest.ts:908`, `engine/state/invariants*.ts` | source-verified |
 
-## Complete trace
+## Trace notes
 
-| Element | Current reality |
-|---|---|
-| Public tool / action + schema | `order_input` (`tools/registry/inputs.ts#158`) for seed/fertilizer/lime products; `fertilise_field` (`field-work.ts#589`) and `manage_storage`/field-work lime actions; closed registry schemas via `registry.ts#844-905`. |
-| Registration / availability | Single registry entries; `availableToolsForState` (#1054) applies phase/domain/cash gates; an unknown product id is rejected at the tool boundary (`fertilizerNutrientApplication`/`isFertilizerProductId`) before any pool is touched. |
-| Handler → mutation | Work-order completion (`crop-operations.ts#applyFertilizerWorkOrder`/`#applyLimeWorkOrder`) validates and applies rates; `soil.ts#applyNutrients`/`#applyLime` mutate N/P/K/pH; agronomy draws uptake each tick limited by the beta curve. |
-| Scheduler / Night caller | `agronomy.ts#createAgronomySystem` calls `applyCropNutrientUptake` (#1433) per tick and `amendmentNitrogenCreditPerTick`; Night denitrification/mineralization via `soil.ts`; harvest completion calls `settleCropNutrientsAtHarvest` (`crop-completion.ts#1572`, `crop-completion-harvest.ts#830`). |
-| Persisted state / invariant | `FieldState.soil` N/P/K pools + organic pools, amendment records (`soil-amendments.ts`), `nutrientMassBalance` reconciliation; `assertStateInvariants` checks finite/non-negative pools. |
-| Observation / alert | `get_field_status` publishes nutrient sufficiency/N status and lime-staleness alerts; `observe-alerts.ts#fieldDecisionProjection` shares harvest's latest-test basis; `get_field_budget` reports plan assumptions only. |
-| Ledger / NAV | Fertilizer/lime/input purchases post debits; harvest nutrient export is capped at the available soil pool so a higher realised yield cannot overdraw it (`lat.md/crops.md#Yield and harvest`); NAV reads soil and input inventory. |
-| Evidence class | source-verified. |
+- The reference 150 lb/ac is published in the catalog; the extra-N sucrose penalty compares `soilNitrogenKgHa` (kg/ha) against a literal `150`, i.e. ~134 lb/ac rather than the catalog's 150 lb/ac (~168 kg/ha). This is a 12% under-penalty (F-09).
+- "Manure-backed plan + stewardship records" is a livestock/compost seam shared with all crops; sugar beet does not require livestock. `compost`/`lime` amendments are the crop-relevant stewardship path; no sugar-beet-specific manure setback gate exists.
 
-## Assessment
+## Relevant findings
 
-Both good and bad nutrition paths are consequential: split-N inside the uptake curve feeds
-the Liebig sufficiency product, lime corrects pH with a within-horizon staleness clock, and
-late/excess soil N lowers sucrose in the same helper that grades the lot. Harvest export is
-capped by the soil pool. `SB26-09` records the 150 lb/ac vs 150 kg/ha unit drift; it changes
-the threshold slightly but does not disable the mechanic. The crop cannot fix its own N
-(`nitrogen_reference_lb_ac` 150, `nitrogen_credit_lb_ac` null).
+- F-09 (Low): excess-N sucrose threshold compares kg/ha soil N with the lb/ac catalog reference.

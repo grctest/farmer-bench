@@ -1,45 +1,62 @@
-# Stage 12 — Failure modes and recovery
+# 12 — Failure modes and recovery
 
-**Stage verdict: Fully functional**
-**Evidence class: source-verified** (static). No runtime probe was performed; rejection paths are traced statically, not executed.
-
-## Scenario / provenance
-Seed / ruleset / opening scenario / horizon: **none used** (source-only). Each guard is traced to a specific code with a disclosed enabling tool.
-
-## Requirement
-Force each guard (non-trafficable, missing tractor, unqualified operator, out-of-fuel, grounded, overdue service, mid-winter cold start, rejected sale); each rejection specific, non-destructive, with next enabling tool; no mint/duplicate/partial rollback/stranded queue; invariants hold across retry.
+**Verdict: Fully functional (source-verified)** — every guard fails closed with a specific code,
+leaves the state unchanged, and (where a remedy exists) names an `enablingTool`. No path found that
+mints cash, duplicates the roller, or strands a queued order without an activation step.
 
 ## Evidence matrix
 
-| Guard | Verdict | Source symbol / code | Evidence |
-|---|---|---|---|
-| Non-trafficable / frozen | Pass | `machine-capability.ts` trafficability, `machinery-system.ts:626-637` `FROZEN_GROUND` | Order paused with `frozen_ground`, notice says run `get_field_status`; no wear charged on paused tick; `trafficOverride` must be explicit (×1.5 wear). |
-| Missing tractor / power | Pass | `checkMachineConfigure` `IMPLEMENT_INCOMPATIBLE` ("implement needs 75 hp"), `machine-capability.ts:574-609` | Bare tractor or missing/underpowered unit refused with `enablingTool: 'configure_machine'`. |
-| Unqualified operator | Pass | `scheduler/index.ts:323` skill < 0.5 → false; `machine-capability.ts` loader skill gate | Hand queues instead of dispatching; `FIELD_WORK_MIN_SKILL=0.5`; no partial order progress. |
-| Out of fuel | Pass | `machinery-system.ts:511-516,588-599`, `observe-views.ts:4932` | Order paused `machine refuel — tank dry`; no wear/engine hours on the stall tick; enabling tool `refuel` then `activate_work_order`. |
-| Grounded condition | Pass | `machine-capability.ts:185-197` `MACHINE_OUT_OF_SERVICE` / `grounded_until_serviced` / `repair_machine` | `machineGrounded` (<40) blocks binding; `MACHINE_GROUNDED` notice on active orders. |
-| Overdue service | Pass | `machine-capability.ts:246-` `DUE_SERVICE`, `runScheduledMaintenance` | Binding refused; Night notices `SERVICE_DUE`; insufficient cash defers without partial posting. |
-| Mid-winter cold start / lay-up | Pass | `lay_up_machine` codes, `machine-capability.ts:173-183` `MACHINE_LAID_UP`/`unlay_machine`, cold exposure cap | Laid-up machine cannot be hitched; explicit reversal path; cold-exposure charge bounded at 6 nights/year. |
-| Rejected sale | Pass | `sell_machine` handler (`machinery.ts:1460+`), `machinery-auction.ts:159-267` failed reserve | Failed reserve → `not_sold` + one 7500 c fee, no asset removal; rejected private sale returns `state` unchanged; caller price labels echoed as ignored. |
-| Money / duplicate / partial / stranded | Pass | `duplicateEquipmentAcquisition`, `applyEffects` all-or-nothing, ledger once keys, `activate_work_order` queue hints | Duplicate acquisition refused before write; cash only via ledger with once keys; no partial work-order rollback found; queued orders carry enabling tools. |
-| Invariants across retry | Pass | `dispatcher.ts:1618-1620` `assertStateInvariants(nextState)` and `assertNoCatalogReferences`; `tick.ts#runTick` invariant hub | Post-invoke and post-tick invariants reject invalid state without committing it. |
+| # | Forced guard | Rejection code | Enabling tool | Evidence class | Result |
+|---|---|---|---|---|---|
+| 1 | Non-trafficable field at booking | `TRAFFICABILITY` (via `workWindowGateForOrder`) | `manage_work_windows` / `install_tile` | source-verified | PASS — order refused; `trafficOverride` forces with priced wear/fuel |
+| 2 | Frozen ground mid-order | `FROZEN_GROUND` + `pauseWorkOrder` | `get_field_status` / resume | source-verified | PASS — paused, not silently completed |
+| 3 | Missing tractor / bare power unit | `VALIDATION_ERROR` (field `machineId`), `IMPLEMENT_INCOMPATIBLE` | `configure_machine` | source-verified | PASS |
+| 4 | Insufficient tractor hp | `IMPLEMENT_INCOMPATIBLE` (`requiredPowerHp: 75`) | `configure_machine` | source-verified | PASS |
+| 5 | Missing / exhausted operator | `NO_OPERATOR` / `OPERATOR_EXHAUSTED` | `manage_workforce` / `rest_worker` | source-verified | PASS |
+| 6 | Out of fuel | `FUEL_EMPTY` (`fuelTankL <= 5 L`) | `refuel` | source-verified | PASS — and the tick pauses `machine refuel — tank dry` |
+| 7 | Grounded (< 40 condition) | `MACHINE_OUT_OF_SERVICE` (`grounded_until_serviced`) | `repair_machine` | source-verified | PASS — also pauses an active order |
+| 8 | Overdue service (100 h / 500 km) | `DUE_SERVICE` | `schedule_maintenance` | source-verified | PASS |
+| 9 | Mid-winter cold start (summer diesel) | `COLD_START_REFUSED` (`reason: summer diesel cannot start a cold machine`) | `refuel` | source-verified | PASS — applies to the tank-bearing power unit |
+| 10 | Laid-up machine bound | `MACHINE_LAID_UP` | `unlay_machine` | source-verified | PASS |
+| 11 | Late post-sowing roll | `ROLL_WINDOW_CLOSED` (`windowDays: 5`) | `manage_work_windows` | source-verified | PASS |
+| 12 | Duplicate roller purchase | `DUPLICATE_EQUIPMENT` | `sell_machine` | source-verified | PASS |
+| 13 | Insufficient cash to buy/lease | `INSUFFICIENT_CASH` | `borrow_operating_line` | source-verified | PASS |
+| 14 | Rejected sale / auction | `LEASED_MACHINE`, `MACHINE_IN_USE`, `SALE_REQUIRES_LIEN_RELEASE`, `ALREADY_LISTED`, `AUCTION_CLOSED`, `NEEDS_RELIST`, `AUCTION_STATE` | `terminate_lease` / `cancel_work_order` / `release_lien` / `relist_machine_auction` | source-verified | PASS |
+| 15 | Repair refusals | `INSUFFICIENT_SKILL`, `PARTS_UNAVAILABLE`, `INSUFFICIENT_CASH`, `REPAIR_ALREADY_PENDING`, `MACHINE_AT_FULL_CONDITION`, `ALREADY_SETTLED` | relevant | source-verified | PASS — returns the input state |
+| 16 | Lay-up refusals | `NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL`, `ALREADY_LAID_UP`, `MACHINE_BUSY`, `INSUFFICIENT_FUNDS` | relevant | source-verified | PASS — no partial ledger post |
+| 17 | Invariants hold across failure/retry | `assertStateInvariants` (dispatcher post-invoke; `runTick`) | — | source-verified | PASS — the dispatcher rejects any mutation that breaks invariants |
 
-## Complete trace
-- **Public tool/action + schema:** the failing tool's schema is closed; refusal envelopes carry `code` and `data.enablingTool` (e.g. `sell_machine`, `repair_machine`, `configure_machine`, `borrow_operating_line`, `activate_work_order`, `get_field_status`, `unlay_machine`).
-- **Registration / availability predicate:** `availableToolsForState` + `machineCapabilityVerdict` + weather/soil gates decide reachability; correct agent can satisfy each enabling tool.
-- **Handler:** every guard returns the original `state` object on rejection (non-destructive); no ledger/parts/inventory write precedes a check.
-- **Engine mutation:** only on success; failures leave state identity unchanged.
-- **Scheduler/Night caller:** paused orders explicitly latched with reasons and resumed via activation/repair completion; Night notices published once.
-- **Persisted state / invariants:** unchanged on failure; invariants asserted on post-invoke state and at ticks.
-- **Observation / alert:** rejection codes + notices + `get_machinery_status`/`get_field_status` disclose the next enabling tool.
-- **Ledger / NAV settlement:** no posting on rejected paths; once keys prevent replay settlement.
-- **Exact source symbols:** `engine/scheduler/machine-capability.ts#machineCapabilityVerdict`; `engine/machinery.ts#checkMachineConfigure`, `#machineGrounded`, `#machineServiceOverdue`; `engine/machinery-system.ts#createMachinerySystem`, `#runScheduledMaintenance`, `#applyMachineColdExposure`; `tools/registry/machinery.ts#duplicateEquipmentAcquisition`; `tools/registry/machinery-auction.ts#auctionToolEntries`; `runner/dispatcher.ts` post-invoke invariants; `engine/tick.ts#runTick`.
+## Trace
 
-## Resolved since prior audit
-- **Second-purchase / duplicate asset:** resolved — `duplicateEquipmentAcquisition` guard verified in stage 2 and again here for failure paths.
-- **Lay-up silent no-op:** resolved — explicit non-destructive codes verified in stage 9.
+- **Public tools / actions / schemas.** All roller-relevant tools (`buy_machine`, `lease_machine`,
+  `start_work_order`, `activate_work_order`, `configure_machine`, `refuel`, `repair_machine`,
+  `schedule_maintenance`, `lay_up_machine`, `unlay_machine`, `sell_machine`, auction tools) return
+  `{ code, data }`. Rejections carry `data.enablingTool` on the main paths.
+- **Registration and availability predicate.** Same registry/phase gating as the stages above.
+- **Handlers.** Each refusal branch returns `{ state, code, data }` without calling a mutator
+  (except the deliberate once-keyed paths, which check the key first).
+- **Engine mutation.** None on rejection — verified by every refusal returning the input `state`
+  reference (also asserted in the committed suite).
+- **Scheduler / Night caller.** `runScheduler` pauses rather than drops orders (grounding,
+  breakdown, frozen ground, dry tank, operator exhaustion), and paused orders keep a
+  resume/activation path (`resume_work_order`, `autoResumeDecision`).
+- **Persisted state and invariants.** No state write on refusal; `assertStateInvariants` and
+  `assertLedgerBalanced` run on post-invoke state in `src/farmbench/runner/dispatcher.ts`
+  (`invokeToolCore`), and `runTick` runs summary + full invariants.
+- **Observation / alert.** Refusal payloads and `FROZEN_GROUND` / `MACHINE_GROUNDED` /
+  `MACHINE_BREAKDOWN` / `SERVICE_DUE` notices carry the enabling tool.
+- **Ledger / NAV settlement.** No ledger post on refusal; once-keys (`hasLedgerOnceKey`,
+  `postOnceKeyedLedgerEntry`) prevent a retry from double-posting.
+- **Exact source symbols.** `src/farmbench/tools/registry-work-order-activation.ts`,
+  `src/farmbench/tools/registry-work-orders.ts`, `src/farmbench/tools/registry/machinery.ts`,
+  `src/farmbench/tools/registry/machinery-repair.ts`,
+  `src/farmbench/tools/registry/machinery-auction.ts`,
+  `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`,
+  `src/farmbench/engine/state/invariants.ts#assertStateInvariants`,
+  `src/farmbench/runner/dispatcher.ts#invokeToolCore`.
+- **Evidence class:** `source-verified`; committed tests exercise several refusal paths (`R-01` …
+  `R-13` in `tests/unit/entity-readiness/equipment-roller.test.ts`) (`committed-artifact`).
 
-## Findings
-None at this stage.
+## Findings raised
 
-Back to the [pack index](README.md).
+None.

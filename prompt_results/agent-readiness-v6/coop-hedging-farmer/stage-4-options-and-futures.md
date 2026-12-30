@@ -1,57 +1,57 @@
-# Stage 4 - Options and futures
+# Stage 4 — Options and futures
 
-Persona record: seed `1` (fixed; **no run executed**), ruleset `realism_v1`, `standard` opening, 365-day horizon.
-Verdict: **Partially functional** - options and futures open, mark, margin, exercise, expire and liquidate through live paths, but futures position ids can collide (CH-05) and open derivative value is absent from both NAV bases (CH-06).
+**Audit header:** seed 1 (not executed), ruleset `realism_v1`, opening `standard`,
+horizon 365 days. Evidence class: **source-verified** only. Runtime probe: not
+performed.
 
 ## Scope
 
-`open_option`, `settle_option`, `buy_futures`, `close_position` (plus `deposit_futures_margin`, `get_options`, `get_futures_positions`, `roll_futures`). Checks: catalog premiums/strikes, margin, engine marks, exercise/expiry, forced Night liquidation and balanced cash/NAV settlement.
+`open_option`, `settle_option`, `buy_futures`, and `close_position`; verify
+catalog premiums/strikes, margin, engine marks, exercise/expiry, forced Night
+liquidation, and balanced cash/NAV settlement.
 
 ## Evidence matrix
 
-| Gate | Public tool/action | Registration and availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV | Source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `open_option` | `advanced-systems.ts:968`, order 121, phase `*`; schema adds `floorPriceCentsPerUnit`, cross-cutting `exercise/underlyingPriceCents/volatilityPct` | resolves the catalog contract, validates strike against `min_strike_cents..max_strike_cents`, expiry against the listed series, allocates a monotonic id | appends `state.options.positions`; posts premium and short margin | none | `assertOptionsPosition` bounds the row; id high-water read from retained ids | `get_options` mark/intrinsic/maintenance | premium to marketing; short margin to `margin`; exchange fee once-keyed | `src/farmbench/engine/options.ts#openOptionPosition` | source-verified |
-| Exposed | `settle_option` | `advanced-systems.ts:1265`, order 122, phase `*`; schema has `positionId/exercise/underlyingPriceCents` | marks to the engine close, derives exercise from moneyness, refuses an early short | settles the position, releases short margin | manual; Night also auto-settles | status `exercised|expired`; realized cents | notice on Night auto-settle | balanced cash/marketing + margin release + fee | `src/farmbench/engine/options.ts#settleOptionPosition` | source-verified |
-| Exposed | `buy_futures` | `markets.ts:1141`, order 63, phase `M/A/E`; schema has `crop/deliveryDay/qty/quantityBu/side` | engine term-structure quote, 8% initial margin, exchange fee | appends `market.positions` with id `FUT-<year>-<day>-<len+1>` | Night marks/liquidation | no invariant validates futures positions; ids are not in `assertUniqueIds` | `get_futures_positions` | margin debit / cash credit; fee once-keyed | `src/farmbench/engine/markets.ts#futuresQuoteCents` | source-verified |
-| Exposed | `close_position` | `markets.ts:1297`, order 64, phase `M/A/E` | engine mark, P&L, `futuresSettlementEntries`, fee | removes the position | none | - | margin released | cash `max(0, margin+pnl)`, loss beyond margin to `accounts_payable` | `src/farmbench/engine/market-system.ts#futuresSettlementEntries` | source-verified |
-| Exposed | `deposit_futures_margin` | `markets.ts:1390`, order 64.5, phase `*` | validates a positive safe-integer amount and cash | increases the position's margin, clears the call only when cured | Night maintenance reads it | margin deadline fields cleared on cure | margin-call notice | margin debit / cash credit | `src/farmbench/engine/market-system.ts#depositFuturesMargin` | source-verified |
-| Executed | Night marks | `createMarketSystem` night branch: settleExpired -> markFutures -> enforceMaintenance -> markOptions -> postOptionMarginCalls | - | persists `markCents`, `unrealizedCents`, `marginFloorCents`, option marks | market Night | written every Night | notices | no cash until close/expiry | `src/farmbench/engine/market-system.ts#nightlyPositionMarks` | source-verified |
-| Executed | expiry | `settleExpiredFutures` releases margin/P&L; `advanceFinancialLifecycles` exercises/expires options | - | removes futures, updates options | market Night; finance Night lifecycle | once by removal/status | `FUTURES_EXPIRY_SETTLED`, `OPTION_AUTO_SETTLED` | balanced | `src/farmbench/engine/financial-lifecycle.ts#advanceFinancialLifecycles` | source-verified |
-| Executed | forced liquidation | `enforceFuturesMaintenance` after `FUTURES_MARGIN_CURE_DAYS` (3) sets a deadline then liquidates | - | removes the position | market Night | deadline fields on the position | `MARGIN_CALL`, `MARGIN_LIQUIDATION` | `futuresSettlementEntries` | `src/farmbench/engine/market-system.ts#FUTURES_MARGIN_CURE_DAYS` | source-verified |
-| Effective | marks | entry and exit use the same `futuresQuoteCents` term structure, so a same-instant round trip is flat | - | - | - | - | - | - | `src/farmbench/engine/markets.ts#futuresMarkPriceCents` | source-verified |
-| Settled | NAV | scoring reads `futuresMarginAssetCents` as the `margin` bucket at par in both bases; option mark and futures unrealized P&L are **not** read | - | - | - | - | - | NAV gap (CH-06) | `src/farmbench/engine/scoring.ts#computeNav` | source-verified |
+| Loop step | Tool / action | Schema & availability | Handler → engine | Night caller | Persisted state / invariants | Ledger / NAV | Observation / alerts | Exact source | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Open option | `open_option` (`*`) | explicit `schemaWithExtraArgs` + `REQUIRED_TOOL_ARGS` (`contractId`/`contract_id`, `quantity`, `strikeCentsPerUnit`); rejects unknown contract/side/duplicate position id | `openOptionPosition`: catalog strike range, listed expiry series (caller may shorten but not extend), `quoteOptionPremiumCents` (intrinsic + sqrt-of-time floor at catalog %), `standingPriceFactor` from persisted processor reputation, short margin `strike × qty × margin_pct` | none | `state.options.positions` (id, premium, margin, expiry); `assertOptionsPosition` validates | long: `marketing` debit / `cash` credit premium; short: `cash` debit / `marketing` credit premium + `margin` debit / `cash` credit margin; exchange fee `marketing` debit / `cash` credit (once key) | `get_options`; observation `marketPositions.options` | `advanced-systems.ts` open option; `options.ts#openOptionPosition`, `quoteOptionPremiumCents` | source-verified |
+| Settle option | `settle_option` (`*`) | explicit + required `positionId`; ignores caller price/exercise (`ignoredArgs`) | `settleOptionPosition` at engine close; long may exercise early only if in the money (from `optionInTheMoney`); short refused before `optionExpired`; `optionSettlementCashFlowCents` pays intrinsic/margin without re-crediting premium | `financial-lifecycle.ts#advanceFinancialLifecycles` auto-settles expired options (called from `finance/lifecycle-night.ts`) | `status` exercised/expired, `realizedCents`, `marginCents: 0`; `assertOptionsPosition` | balanced settlement (see below) + exchange fee once key; margin released to cash | `OPTION_AUTO_SETTLED` / `OPTION_MARGIN_CALL` notices; `get_options` | `advanced-systems.ts` settle; `options.ts#settleOptionPosition`, `optionSettlementCashFlowCents` | source-verified |
+| Option marks / margin | Night | — | `markOptionsToMarket` persists engine mark / PnL / floor; `postOptionMarginCalls` charges short maintenance shortfall (20% > 15% posted) | `market-system.ts#createMarketSystem` Night | `markValueCents`, `markPriceCents`, `markYearIndex`, `markDay`; `assertOptionsPosition` | margin call `margin` debit / `cash` credit; no realized P&L until settlement | `get_options` exposes marks/margin; observation `marketPositions` | `market-system.ts#markOptionsToMarket`, `postOptionMarginCalls` | source-verified |
+| Open futures | `buy_futures` (M/A/E) | generated; `crop`, `qty`/`quantityBu`, `side`, `deliveryDay`; rejects flower/bunch crops (`bushelOnlyCropBlock`) | `futuresQuoteCents` term structure; initial margin 8% (`FUTURES_INITIAL_MARGIN_RATE`); exchange fee; engine monotonic id | none | `market.positions`; `assertFuturesPositions` | `margin` debit / `cash` credit; fee `marketing` debit / `cash` credit | `get_futures_positions` / `get_futures_curve`; observation `marketPositions.futures` | `markets.ts` buy futures entry; `markets.ts#futuresQuoteCents` | source-verified |
+| Close futures | `close_position` (M/A/E) | generated; `positionId`/`position` | `futuresMarkPriceCents`; `futuresSettlementEntries(margin, pnl)`; exchange fee; position removed | none (voluntary close) | position removed; invariant ids not recycled (`nextFuturesPositionId`) | `cash` debit `max(0, margin+pnl)` / `margin` credit / `marketing` debit loss / `other_income` credit gain / `accounts_payable` credit loss beyond margin | `get_futures_positions`; observation | `markets.ts` close entry; `market-system.ts#futuresSettlementEntries` | source-verified |
+| Expiry / forced liquidation | Night | — | `settleExpiredFutures` releases margin and realizes P&L; `enforceFuturesMaintenance` (6% floor, `futuresMaintenanceFloorCents` standing-widened) posts `MARGIN_CALL` with `FUTURES_MARGIN_CURE_DAYS` 3, then liquidates on `clock.day >= deadline` | `market-system.ts#createMarketSystem` Night | position removed after settlement; margin call deadline persisted and bounded in `assertFuturesPositions` | same `futuresSettlementEntries` balanced posting, once keys `FUTURES-EXPIRY:` / `FUTURES-LIQUIDATION:` | `MARGIN_CALL` / `MARGIN_LIQUIDATION` / `FUTURES_EXPIRY_SETTLED` notices; observation margin call fields | `market-system.ts#settleExpiredFutures`, `enforceFuturesMaintenance`, `depositFuturesMargin` | source-verified |
+| Margin cure | `deposit_futures_margin` (`*`) | explicit fields `positionId`/`position`, `amountCents`/`amount` | `depositFuturesMargin`: rejects non-integer/non-positive/over-cash, posts margin, only clears the deadline when equity reaches the standing-aware floor | none (Night enforces) | `marginCents` increment; optional deadline clear | `margin` debit / `cash` credit | receipt data; observation risk fields | `market-system.ts#depositFuturesMargin` | source-verified |
+| NAV | — | — | — | — | — | `margin` bucket = `futuresMarginAssetCents` + `openPositionMarkToMarketCents` (futures P&L + signed option mark); par in both bases | `get_nav_breakdown` | `scoring.ts#computeDetailedNav`, `market-system.ts#openPositionMarkToMarketCents` | source-verified |
 
-## Full trace
+## Balanced-settlement check (source-derived)
 
-1. **Open option.** The handler resolves the single listed series per contract, clamps a caller expiry to it, quotes the premium from the engine close (intrinsic + sqrt-of-time, floored by the catalog `strike x premium_pct`, scaled by standing), posts premium (long: marketing debit/cash credit; short: cash debit/marketing credit) and short margin (margin debit/cash credit), then charges the exchange fee behind `option-exchange-fee:<id>:open`. Position ids are a high-water over retained ids, so they never repeat.
-2. **Open futures.** `buy_futures` quotes the deferred delivery with the seasonal path and 0.6 bps/day carry, posts 8% initial margin and the fee, and stores the position with the quote day's expiry.
-3. **Night.** Every Night the market system settles expired futures, persists marks, enforces the 6% (-standing-adjusted) maintenance floor with a three-day cure window, marks options and posts short-option margin calls from cash.
-4. **Expiry.** Futures are cash-settled by `futuresSettlementEntries`; options are exercised on moneyness for longs and paid/kept for shorts by `advanceFinancialLifecycles`, which also releases short margin.
-5. **NAV.** Only the ledger `margin` balance enters NAV; the persisted position marks do not.
+`futuresSettlementEntries(margin, pnl)` balances in all-three cases:
 
-## Settlement map (persona-wide)
+- `pnl >= 0`: `cash` debit `margin+pnl`; `margin` credit `margin`; `other_income`
+  credit `pnl` → debits = credits.
+- `pnl < 0`, `margin+pnl >= 0`: `cash` debit `margin+pnl`; `margin` credit
+  `margin`; `marketing` debit `-pnl`.
+- `pnl < 0`, `margin+pnl < 0`: `margin` credit `margin`; `marketing` debit
+  `-pnl`; `accounts_payable` credit `-pnl-margin` (the excess loss becomes a
+  payable, never a negative cash).
 
-| Instrument | Manual tool | Automatic pass |
-|---|---|---|
-| Forward/HTA/basis/min-price delivery | none (cancel/roll/relief only) | `createMarketSystem` every phase, at the contract slot (`market-system.ts:548`) |
-| Deferred-pay receivable | none | same pass, evening phase |
-| Collections | none | same pass, evening phase |
-| Futures | `close_position`, `deposit_futures_margin`, `roll_futures` | Night expiry, marks, maintenance/liquidation (`market-system.ts:553-555`) |
-| Options | `open_option`, `settle_option` | Night marks, margin calls, expiry exercise/expiry via `advanceFinancialLifecycles` |
-| Co-op capital call | `coop_capital_call`, `pay_coop_call`, `schedule_coop_capital_call` | Night lending pass (`lending-night.ts:115-119`) |
-| Co-op patronage | `deliver_to_coop` | day-365 `patronageNight` |
-| Buyer reputation | none (sales move it) | settlement and collections |
+Option flows use `optionSettlementCashFlowCents`: expired longs/shorts receive no
+premium a second time; short margin releases to cash; exercise changes cash by
+intrinsic only.
 
-## Defects and notes
+## Gate verdict (this pass)
 
-- **CH-05 (Medium):** futures ids come from `positions.length + 1` (`markets.ts:1230`, `advanced-systems.ts:1722`), so after a close the next open reuses a live id. No invariant validates futures positions or ties the `margin` ledger balance to them. On reuse, `postExchangeFee`'s once key silently waives the second open/close fee, and the id-keyed removal in `enforceFuturesMaintenance` can delete a sibling position while settling only the iterated one, stranding its margin in the ledger.
-- **CH-06 (Medium):** neither NAV basis includes open futures unrealized P&L or the mark of open options; only margin is counted. A position opened late in the year can expire after the 365-day horizon, so a large loss (or gain) is invisible to the terminal score and to the insolvency/bankruptcy gate, and `terminalSettlementPayout` recovers margin at par without applying the P&L.
-- **Note (Medium):** short options have margin calls but no cure window or forced liquidation. `postOptionMarginCalls` debits cash automatically; if cash is short the farm simply goes negative and enters the operating-line/overdraft machinery, with the notice posted after the charge.
-- **Note (Low):** option premiums, margin and marks use standing from `COUNTERPARTY.processor`; the futures maintenance floor reads the same key although the prose calls it the broker.
-- **Note (Low):** `settleExpiredFutures` posts no exchange fee at expiry.
-
-## Residual risk
-
-- No run executed: margin-call timing, forced liquidation and option exercise are traced from source only.
-- The maintenance/liquidation path was read for the standard ruleset; stress difficulty and observability tiers were not examined.
+- Exposed: pass (catalog contracts, explicit schemas, no shadow entries).
+- Reachable: pass (M/A/E or `*`; cash/margin gates explicit).
+- Executed: handler plus Night callers (`createMarketSystem`,
+  `advanceFinancialLifecycles`) are live; marks, exercise/expiry and forced
+  liquidation run.
+- Effective: engine marks, margin floors and balance sheet postings resolve;
+  calls/puts cannot be priced from caller marks.
+- Observable: pass (`get_options`, `get_futures_positions`,
+  `get_futures_curve`, observation, notices).
+- Settled/durable: mark-to-market is reflected in NAV; option positions persist
+  marks.
+- Repeatable/economical: not runtime-probed.
+- **Stage status: functional at the source level; runtime behavior not
+  re-probed.** No stage-specific blocking defect was found in current source.

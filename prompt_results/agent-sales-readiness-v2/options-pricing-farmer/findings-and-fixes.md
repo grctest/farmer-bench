@@ -1,109 +1,68 @@
 # Findings and fixes
 
-Severity: **High** = mints/loses score or blocks the documented loop; **Medium** = reachable but wrong, unobservable or uncalibrated; **Low** = provenance/schema/evidence debt.
+Re-derived on 2026-12-28 from the current tree for `prompts/sales-prompts/11-options-pricing-farmer.md`.
 
-Evidence tags follow the README: source-verified, schema-probed, function-probed, committed-artifact.
+Method: source trace plus a fixed-seed (`seed: '1'`) dispatcher probe and two helper probes, all recorded in [verification.md](verification.md). Evidence classes: `source-verified`, `runtime-dispatcher-probed`, `helper-probed`.
 
----
+## Severity-ranked findings
 
-## F1 (High) — Open option positions are absent from NAV and terminal settlement
+| Id | Severity | Finding | Evidence | Fix |
+|---|---|---|---|---|
+| F-01 | High | `get_option_contracts` never returns a live option quote or resolved run-day expiry: its handler reads `cropId`/`crop` and `daysRemaining`, but the registry exposes none of those keys, so they are `VALIDATION_ERROR`; the accepted `contract_id` and `days` keys are ignored. | Probe `CONTRACTS_NO_ARGS`, `CONTRACTS_ARG_TRY`; `src/farmbench/tools/registry/quotes.ts#getOptionContracts` lines 213-278; `input-schema-fallbacks.ts` has no `get_option_contracts` arg entry | Register `cropId`/`crop`/`crop_id`, `daysRemaining`, `strikeCentsPerUnit` in `TOOL_ARG_KEYS_BY_NAME` (or give `getOptionContracts` an explicit `inputSchema`); default the crop from `contract.underlying_crop_id` and derive `daysRemaining` from `optionContractExpirySeries`; return `expiresYearIndex` and resolved `expiresDay` (run day). |
+| F-02 | High | Quote and mark use incompatible time-value bases and terms. `quoteOptionPremiumCents` builds time value from the catalog floor over a synthetic 365-day term, while `optionTimeValueCents` builds it from the full premium over the real term. A 100-unit long call opened at 63c/unit marks at 72.6c/unit immediately. | Probe `OPEN_LONG`: `premiumCentsPerUnit: 63`, `perUnitMarkAtOpen: 72.6`, `markVsPremiumCents: 960`, `navDeltaFromOpenCents: 955`; deep-ITM helper probe in [verification.md](verification.md) (`premium 345`, `markedValueCents 4090` vs `3450` paid); `engine/options.ts#quoteOptionPremiumCents` lines 95-112 vs `#optionTimeValueCents` lines 318-350 | Make one time-value authority: compute a per-unit time value at open (e.g. from the catalog floor and the contract's actual listed term), store it on the position (new optional field) or pass the contract floor into the mark, decay it by `sqrt(remaining / listedTerm)`, and have both `quoteOptionPremiumCents` and `optionMarkValueCents` use that same basis. Update the `openOptionPosition` test and add a `markAtOpen === quote` assertion. |
+| F-03 | Medium | `optionMarginCallCents` ignores option `kind`: maintenance is `underlyingPrice × quantity × rate` for both calls and puts, so a short put is called as the underlying rises (moving out of the money) and receives no call as it deepens in the money. | Helper probe `SHORT_PUT_MARGIN_DIRECTION`: short 800 put, posted margin 12,000c, margin call 0c at underlying 300 (intrinsic -50,000c) and 6,000c at underlying 900 (intrinsic 0c); `engine/options.ts#optionMarginCallCents` lines 541-575; live callers `market-system.ts#postOptionMarginCalls` and `financial-lifecycle.ts#advanceFinancialLifecycles` | Make the maintenance requirement kind-aware (for calls base on underlying; for puts base on strike or mark-based exposure), factor it through a single helper, and have `get_options`'s `maintenanceRequiredCents` call the same helper instead of duplicating the underlying × rate formula. |
+| F-04 | Medium | `sales.marketPositions` is pruned from the default observation under the 900-character sales budget. Open options and margin-call state are therefore absent from the briefed view even while a margin call is due; only the `OPTION_MARGIN_CALL` notice survives. | Probe `OBSERVATION_AFTER_MARGIN_CALL`: `hasMarketPositionsInSales: false` with two open positions and a 3,240c margin call; `engine/observe-views-slices.ts#SALES_SLICE_PRUNE_ORDER` lines 119-144 puts `marketPositions` nearly last and `#SALES_SLICE_FLOOR` lines 153-156 omits it; `engine/observe-views.ts#buildSalesObservationSlices` lines 1839-1848 | Reserve a compact floor entry for open market positions (e.g. `optionsOpen`, `openOptionsMarkCents`, `marginCallCentsDue`), or move the slice ahead of prune-able rows and add an `optionsSummary` with the enabling tool `get_options`. Add a regression test with an open short option and assert the observation carries a call indicator. |
+| F-05 | Low | Two accepted option-tool arguments are silently ignored, violating the repo's ignored-argument policy: `open_option` accepts `daysRemaining` (and other common keys) but neither reads nor echoes it; `get_option_contracts` accepts `contract_id` and `days` but its handler ignores both. | Probe `CONTRACTS_ARG_TRY` (`contract_id` / `days` return OK, 4 unchanged rows), `OPEN_SHORT` (`ignoredArgs` omits the supplied `daysRemaining`); `lat.md/tool-domains.md#Ignored argument policy`; `src/farmbench/tools/input-schema-fallbacks.ts` `COMMON_TOOL_ARG_KEYS` / `AUDITED_TOOL_ARG_KEYS`; `quotes.ts#getOptionContracts` | Either honour these keys (use `daysRemaining` only as an echo, or drop it from `open_option`'s accepted surface; filter `get_option_contracts` rows by `contract_id` and use `days` as the default horizon) or add them to `ignoredArgs`; record the disposition in `AUDITED_TOOL_ARG_KEYS` so `scripts/check-ignored-args.ts` stays green. |
 
-- **Where:** `src/farmbench/engine/scoring.ts#collectRawSums` (no option bucket), `#assembleNav`, `#navCore`, `#scoreFarmRun`, `#terminalSettlementPayout`; `src/farmbench/engine/market-system.ts#markOptionsToMarket`.
-- **Live-caller chain:** `advanced-systems.ts#openOptionTool` writes cash and `options.positions` → `market-system.ts#createMarketSystem` (Night) calls `markOptionsToMarket`, persisting `markValueCents` via `options.ts#optionNightMark` → `scoreFarmRun` calls `computeNav`/`forcedLiquidationBreakdown`, whose `collectRawSums` has no `options` term. `markValueCents` is read only by display surfaces (`advanced-systems.ts#optionsTool`, `observe-views.ts#buildSalesObservationSlices`, and the dashboard's `protocol.ts` / `sessions/observation.ts` / `market-depth.tsx`); nothing values it in NAV.
-- **Observed:** a short option's premium is cash in NAV, its liability is never counted, and open positions are never settled at season end. A late-season short (the expiry series rolls to next year via `options.ts#optionContractExpirySeries`) raises the terminal score by the premium. A long option is the reverse: the premium leaves NAV and the asset is never counted. `terminalSettlementPayout` has no option liquidation entry.
-- **Fix:** add a NAV bucket (e.g. `optionMarkAssetCents = Σ open markValueCents`, signed, with a haircut table entry) to `RawNavSums`/`NavBreakdown` and both bases, or force-settle every open option at the terminal mark in `finalizeRun`/`terminalSettlementPayout`. Add a V6 executed probe that opens a short, ends the season, and asserts no positive NAV delta.
+## Findings detail
 
-## F2 (High) — A margin call names a remedy that refuses to run, and no cure tool exists
+### F-01 — The pre-trade option quote surface is unreachable
 
-- **Where:** `src/farmbench/tools/registry/advanced-systems.ts#optionsTool` (`enablingTool: 'settle_option'`), `#settleOptionTool` (`PRECONDITION_FAILED: short options cannot be settled before expiry`); `src/farmbench/engine/observe-alerts.ts` (`OPTION_MARGIN_CALL: 'get_options'`).
-- **Observed:** `get_options` reports `marginCallCents` for an open short and points at `settle_option`, but `settle_option` rejects exactly that position before expiry. The notice points at a read-only tool. `deposit_futures_margin` exists for futures (`tools/registry/markets.ts`); there is no `deposit_option_margin`.
-- **Fix:** either allow a short to be bought back/closed at the engine mark (new branch in `settleOptionPosition` with a cash check), or add a `deposit_option_margin` tool that tops up `position.marginCents`, and point the notice/`enablingTool` at it. If neither is intended, remove `marginCallCents` from the readout rather than advertise a dead end.
+- Docs contract: `lat.md/enterprise-economics.md#Options and negotiation` and `lat.md/catalog-domains.md#Water, sensors, and contracts` describe `get_option_contracts` as a read-only quote view and `lat.md/tools.md` names it as the discovery tool for options.
+- Source: `src/farmbench/tools/registry/quotes.ts` `getOptionContracts` reads `stringArgAny(input, 'cropId', 'crop')` and `numberArg(input, 'daysRemaining', 30)` (lines 225-251). The registry's generated fallback schema for `get_option_contracts` contains only the generic keys `contract_id`, `days`, `fromDay`, `limit`, `mode`, `toDay`, `yearIndex`, `zone_id`; none of the keys the handler reads exist. `src/farmbench/tools/input-schema-fallbacks.ts` has no `get_option_contracts` entry.
+- Probe (`seed: '1'`): `CONTRACTS_NO_ARGS` returns `quotedPremiumCentsPerUnit === catalogFloorCentsPerUnit` (16/16, 45/45, 18/18) and calendar date `[11, 20]`; `CONTRACTS_ARG_TRY` with `cropId`, `crop`, or `crop_id` returns `VALIDATION_ERROR` ("must NOT have additional properties"); `contract_id` and `days` return OK but with the same four rows.
+- Impact for the persona: an agent cannot see intrinsic + time value, or the run-day expiry (probe `cornDecExpiryRunDay: 265`), without first mutating state through `open_option`.
+- Fix: add the handler keys to the schema (or define an explicit schema on the entry), fall back to `contract.underlying_crop_id` when no crop is passed, derive days from `optionContractExpirySeries(contract, clock.yearIndex, clock.day)`, and expose the resolved `expiresYearIndex`/`expiresDay`. Regression: a `cropId: 'corn'` call returns a quote above catalog floor and run-day expiry; an unknown crop returns `UNKNOWN_ID` rather than a silent floor.
 
-## F3 (High) — Margin calls post without a cash check or liquidation backstop
+### F-02 — Quote and mark value time differently
 
-- **Where:** `src/farmbench/engine/market-system.ts#postOptionMarginCalls`; `src/farmbench/engine/financial-lifecycle.ts#advanceFinancialLifecycles`; compare `market-system.ts#enforceFuturesMaintenance` and `markets.ts#deposit_futures_margin` (registry) / `market-system.ts#depositFuturesMargin` (engine).
-- **Observed:** the full shortfall is posted as `margin` debit / `cash` credit with no comparison to `finance.cashCents`, so cash can go negative. `ledger.ts#postLedgerEntry` does not guard balances. `finance/lending-night.ts#interestAccrualNight` sweeps negative cash into the operating line and `covenantsNight` increments `negativeCashDays`/`insolventDays`, so the automatic debit can cascade to `persistent_negative_cash` (`scoring.ts#bankruptcyReason`) with no agent action possible. Futures get a deadline, a cure window and forced liquidation; options get none.
-- **Fix:** check available cash before posting; route the uncovered part to `accounts_payable` (as `futuresSettlementEntries` does) or force-settle the short at the engine mark after a cure window. Reuse one margin authority instead of two (F10).
+- Docs contract: `lat.md/enterprise-economics.md#Options and negotiation` promises `optionPremiumCentsPerUnit` is intrinsic plus sqrt-of-time over the catalog floor, and `optionMarkValueCents` marks the same position nightly.
+- Source: `engine/options.ts#quoteOptionPremiumCents` calls `optionTimeValueCents` with a synthetic 365-day position whose `premiumCentsPerUnit` is `catalogFloor` and `day = 365 - daysRemaining` (lines 95-112). `optionTimeValueCents` (lines 318-350) multiplies `position.premiumCentsPerUnit` by `sqrt(remaining / totalDays)` and `volatilityPct/100`. So on entry the quote uses the catalog floor (16c) and a 364-day denominator while the position mark uses the full premium (63c) and the contract's actual term (264 days).
+- Probe (`seed: '1'`): `OPEN_LONG` at spot 460 and strike 400 quotes 63c/unit (intrinsic 60c + time 3c, floor 16c), but `get_options` immediately reports `markValueCents: 7260` (72.6c/unit) for a 100-unit long; `markVsPremiumCents: 960`, `navDeltaFromOpenCents: 955` (net of the 5c exchange fee). The auxiliary seed-1 deep-ITM probe confirmed the same mechanism at scale: premium 345c/unit (340 intrinsic + 5 time), marked value 4090c for 10 units (69c/unit of "time").
+- Impact: opening a long option creates instant unrealized NAV; opening a short creates an instant liability; the quote and the mark an agent sees are not the same model.
+- Fix: one time-value authority. Compute the time value per unit once at open from a stable base (for example the catalog floor or a single volatility model) over the contract's listed term, store it on `OptionsPositionState` (optional field), decay with `sqrt(remaining / listedTerm)`, and have the mark and quote use that same stored/derived base. Add the regression assertion `optionMarkValueCents(opened position, entryClose, y, d) === premiumPaid` (or, if the quote intentionally floors at catalog, both sides must include the same floor).
 
-## F4 (Medium) — Maintenance margin ignores moneyness, undercollateralizing deep-ITM shorts
+### F-03 — Upstream margin maintenance is not option-kind aware
 
-- **Where:** `src/farmbench/engine/options.ts#optionMarginCallCents` (`underlying × quantity × maintenancePct`), `#optionMarginCents` (strike-based), `#optionIntrinsicValueCents`.
-- **Probe (function-probed):** short call, strike 500, quantity 10 → at underlying 1000 maintenance required is 2000 but intrinsic liability is 5000; at underlying 600 it is 1200 vs 1000.
-- **Observed:** margin never tracks the option's mark/intrinsic, so a deep-ITM short can carry far more liability than collateral; settlement then debits the difference from cash.
-- **Fix:** require `max(notionalPct, |mark| + buffer)` or use a proper short-option formula, and publish the band in `calibration-bands-late.ts#LATE_CALIBRATION_BANDS`.
+- Docs contract: `lat.md/enterprise-economics.md#Options and negotiation` says `OPTION_MAINTENANCE_MARGIN_RATE` (0.2) is set above the posted 15–18% margin so a modest adverse move triggers a call.
+- Source: `engine/options.ts#optionMarginCallCents` (lines 541-575) computes `required = round(underlyingPriceCents * quantity * maintenancePct / 100)` without reading `position.kind`. Live callers: `engine/market-system.ts#postOptionMarginCalls` (lines 2421-2480) and `engine/financial-lifecycle.ts#advanceFinancialLifecycles` (lines 146-210). The display path `advanced-systems.ts#get_options` repeats the same underlying × rate formula for `maintenanceRequiredCents` / `marginCallCents` (lines 287-301).
+- Probe (`SHORT_PUT_MARGIN_DIRECTION`): a short 800-strike put on 100 units posts 12,000c margin. At underlying 300 (short intrinsic -50,000c) the call is 0c; at underlying 900 (short intrinsic 0c) the call is 6,000c. The "adverse" move produces no call and the favourable move produces one.
+- Fix: make maintenance kind-aware: for short calls use the call's exposure basis (underlying or max(underlying, strike)); for short puts use the put's risk basis (e.g. strike or `strike - underlying` plus premium). Centralize the computation so `postOptionMarginCalls`, `advanceFinancialLifecycles`, and `get_options` all call the same function. Add tests for both call and put directions.
 
-## F5 (Medium) — The `options-pricing-farmer` counterfactual lens does not trade an option
+### F-04 — Open options are pruned from the default observation
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_SPECS` → `marketLens('options-pricing-farmer', 'market.corn price', 535, 305, ['option-exercised','option-expired'])` → `#marketLens` (corn lot + `marketTransform` + `SALE_STEPS`).
-- **Observed (committed-artifact):** `docs/reference/scripted-year-baseline.json` records `seed "3"`, `metric "cash"`, `deltaCents 15950`, `pass true` for a corn spot-sale price difference. The arms are labels only; no option is opened, marked or settled.
-- **Fix:** replace it with a lens whose transforms open an option and whose settlement steps settle it (or rename it `corn-price-sale-farmer` so it does not claim option coverage).
+- Docs contract: `lat.md/tools.md` presents the observation as the agent's per-round grounding view; `lat.md/finance.md` says `nightlyPositionMarks` reports open option positions, and `lat.md/tools.md` says opportunities name enabling tools.
+- Source: `engine/observe-views.ts#buildSalesObservationSlices` sets `slices.marketPositions` when futures or options exist (lines 1839-1848), but `engine/observe-views-slices.ts#SALES_SLICE_CHAR_BUDGET` is 900 (line 116) and `SALES_SLICE_PRUNE_ORDER` (lines 119-144) places `marketPositions` next-to-last, after `saleableLots`; `SALES_SLICE_FLOOR` (lines 153-156) includes `saleableLots` and not `marketPositions`.
+- Probe (`seed: '1'`): `OBSERVATION_AFTER_MARGIN_CALL` shows `salesKeys: ["saleableLots","gradeDiscountLadder","assetSales","elevator"]`, `hasMarketPositionsInSales: false`, while two open positions exist and a 3,240c margin call was posted. The notice `NOTICE-OPTION-MARGIN-0-1` with `enablingTool: "get_options"` does survive in `notices`.
+- Fix: give open market positions a floor indicator (for example `optionsOpen` / `optionMarginCallsDue` and `enablingTool: "get_options"`), or move `marketPositions` before the trim-able rows (e.g. ahead of `culls`) while keeping the budget cap. Regression: open a short option, run one night, assert the default observation carries an option/margin indicator and `get_options` is reachable.
 
-## F6 (Medium) — The `options` advice topic is a paid dead end
+### F-05 — Accepted option arguments are silently ignored
 
-- **Where:** `src/farmbench/engine/market-advice.ts#ADVICE_TOPICS` includes `options`, `#adviceTopicTruth` prices it, but the only advice consumers are `#adviceSaleDecision` (price, used by `sell_spot`), `#adviceBasisLockDecision` and `#adviceHtaDecision`. `observe-views.ts#buildSalesObservationSlices` maps a topic to an enabling tool and has no `options → open_option` case (it falls back to `get_advice`).
-- **Observed:** `get_advice` charges cash and owner hours for an options read that no option tool reads; the delivered signal only appears as the generic `lastPriceSignal` view.
-- **Fix:** consume a fresh options signal in `openOptionTool` (bounded strike/expiry or side guidance, echoed in the result), or remove `options` from `ADVICE_TOPICS`.
+- Docs contract: `lat.md/tool-domains.md#Ignored argument policy` says every declared tool argument is honoured, echoed, or rejected with `unsupportedArgs`; no argument may be silently ignored.
+- Source: `input-schema-fallbacks.ts` injects common keys into generated schemas; the `open_option` provider schema includes `daysRemaining` (verified by schema dump), but `advanced-systems.ts#openOptionTool`'s `ignoredArgs` list only covers `IGNORED_SALE_PRICE_ARGS`, `floorPriceCentsPerUnit`, `volatilityPct` and `exercise`. `quotes.ts#getOptionContracts` accepts `contract_id` and `days` through the fallback but does not read or filter by them.
+- Probe (`seed: '1'`): `CONTRACTS_ARG_TRY` with `contract_id: "opt-corn-call-dec"` and `days: 30` returns OK with all four rows unchanged; `OPEN_SHORT` with an explicit `daysRemaining` (auxiliary) does not echo it in `ignoredArgs`.
+- Fix: add these keys to `AUDITED_TOOL_ARG_KEYS` with an `echoed` or `unsupported` disposition, or honour them (filter by contract id; use `days` as the quote horizon). Remove anything genuinely meaningless from the accepted surface. Add the parity assertion to the existing schema tests.
 
-## F7 (Medium) — `get_option_contracts` cannot express its handler inputs, so it always shows the flat catalog premium
+## Passing seams recorded (no defect)
 
-- **Where:** `src/farmbench/tools/registry/quotes.ts#getOptionContracts` reads `cropId`/`crop`, `strikeCentsPerUnit`, `daysRemaining`; live `exportToolSchemas()` (schema-probed) exposes only `contract_id, days, fromDay, limit, toDay, yearIndex, zone_id, dry_run` with `additionalProperties: false`.
-- **Observed:** `underlyingPriceCents` is always undefined, so `quotedPremiumCentsPerUnit` is always `optionCatalogPremiumCentsPerUnit(contract, min_strike_cents)`. The preview cannot show intrinsic or time value, and it advertises a `contract_id` the handler never reads.
-- **Fix:** add `cropId`/`crop`, `strikeCentsPerUnit`, `daysRemaining` (and the standing factor) to the schema, resolve the expiry year, and drop `contract_id`.
+- `optionTimeValueCents` does contain a real square-root-of-time factor (`Math.sqrt(remaining / totalDays)`), non-negative, with long/short sign and quantity scaling.
+- `markOptionsToMarket` is wired into the market system's Night pass and persists `markPriceCents` / `markDay` from the engine close; `openPositionMarkToMarketCents` feeds the signed `margin` NAV bucket.
+- `postOptionMarginCalls` posts a real `margin` debit / `cash` credit and a notice; `finish` of a short releases the accumulated margin once at expiry.
+- `settleOptionPosition` and `optionSettlementCashFlowCents` do not pay premium twice at expiry; manual short settlement is refused before `optionExpired`.
+- Caller-supplied `underlyingPriceCents`, `exercise`, `volatilityPct` and `floorPriceCentsPerUnit` on `open_option`, and `underlyingPriceCents` / `exercise` on `settle_option`, are ignored and echoed; `premiumCentsPerUnit`/`markPriceCents`/`priceCents` are rejected by the closed schema.
+- Every helper named by the prompt docs has a live caller in `src/farmbench` (verified by identifier search): `optionPremiumCentsPerUnit` → `openOptionPosition`/`optionPremiumTotalCents`; `optionIntrinsicValueCents`/`optionTimeValueCents`/`optionMarkValueCents`/`optionNightMark` → `market-system`, `observe-views`, `get_options`; `optionMarginCents`/`optionMarginCallCents`/`settleOptionPosition`/`optionSettlementCashFlowCents`/`optionExpired`/`optionInTheMoney`/`shouldExerciseOption` → `advanced-systems` and `financial-lifecycle`.
 
-## F8 (Medium) — `open_option`'s provider schema omits `contractId` from top-level properties
+## Regression expectations
 
-- **Where:** `src/farmbench/tools/registry.ts#withRequiredArgs` + `REQUIRED_TOOL_ARGS.open_option`.
-- **Observed (schema-probed):** `additionalProperties: false`, `contractId` appears only inside the `allOf` anyOf branch, and `contract_id` is a top-level property. A strict provider validator rejects the `contractId` spelling the schema itself requires; `normalizeToolArgKeys` (`registry-types.ts`) rescues `contract_id → contractId` at dispatch.
-- **Fix:** include the required-alternative keys in the top-level `properties` projection in `withRequiredArgs`, or drop `additionalProperties: false` for the generated schemas.
-
-## F9 (Medium) — Option premium standing is processor reputation, and option trading never moves standing
-
-- **Where:** `src/farmbench/tools/registry/advanced-systems.ts#openOptionTool` calls `getReputationScore(state, COUNTERPARTY.processor)`; `src/farmbench/engine/options.ts#standingPriceFactor` documents broker standing; `src/farmbench/engine/reputation.ts#COUNTERPARTY` has no broker/options key.
-- **Observed:** premium depends on a counterparty unrelated to the option market, and no option workflow writes it. Buyer standing in this lens is inert (no effect on, and no effect from, option trades).
-- **Fix:** add an options/broker counterparty (or use the lender/broker standing the docs describe), show the factor and source in `get_options`, and decide whether option trading should move it.
-
-## F10 (Low) — Two margin-call authorities post the same debit
-
-- **Where:** `market-system.ts#postOptionMarginCalls` and `financial-lifecycle.ts#advanceFinancialLifecycles` (both at 20%), running in the same Night tick (`CANONICAL_SYSTEM_ORDER`: `markets` before `finance`).
-- **Observed:** netting on `marginCents` prevents a double charge today, but two writers own one authority; a rate or formula change in one would double-charge or diverge.
-- **Fix:** delete one pass and have the survivor own posting; keep the other as a read-only projection.
-
-## F11 (Low) — Published helpers with no live caller
-
-- **Where:** `src/farmbench/engine/options.ts#optionPremiumTotalCents`; `src/farmbench/engine/market-system.ts#nightlyPositionMarks`, `#optionPositionMarks`, `#futuresPositionMarks`.
-- **Observed:** `lat.md/finance.md` names `nightlyPositionMarks`, but nothing in `src/` calls it; `optionPremiumTotalCents` is defined and never imported.
-- **Fix:** wire them into `get_options`/observation, or mark them as test-only API and stop documenting them as live.
-
-## F12 (Low) — The two-argument `optionPremiumCentsPerUnit` still returns a flat catalog number
-
-- **Where:** `src/farmbench/engine/options.ts#optionPremiumCentsPerUnit` (fallback branch) → `#optionCatalogPremiumCentsPerUnit`.
-- **Observed (function-probed):** `optionPremiumCentsPerUnit(contract, 500)` = 20 regardless of the underlying; the short form looks like a quote but has no intrinsic. The live `open_option` path always passes underlying and days, so this is a fallback hazard, not the live seam.
-- **Fix:** rename it `optionCatalogPremiumOnlyCentsPerUnit`, or require the engine close and days for any quote-shaped call and return a tagged object otherwise.
-
-## F13 (Low) — Time value is computed from two different bases and includes intrinsic
-
-- **Where:** `options.ts#quoteOptionPremiumCents` calls `#optionTimeValueCents` with `premiumCentsPerUnit: catalogFloor, quantity: 1`; `#optionMarkValueCents` calls it with the position's paid `premiumCentsPerUnit` and full `quantity`.
-- **Observed (function-probed):** the mark's time value (52 for 10 units at 90/364 days) is based on the paid premium, which already includes intrinsic; quote-time time value is based only on the catalog floor. There is no stored time-value component.
-- **Fix:** store `timeValueCentsPerUnit` on the position at open and decay only that, keeping intrinsic separate.
-
-## F14 (Low) — Settlement and margin passes disagree on a missing price
-
-- **Where:** `financial-lifecycle.ts#advanceFinancialLifecycles` uses `marketPrice(...) || strike` for both settlement and margin; `market-system.ts#postOptionMarginCalls` uses raw `marketPrice` (0 when missing); `options.ts#optionMarginCallCents` does not validate the price.
-- **Observed:** a missing/zero crop price settles as at-the-money at strike in finance but suppresses the call in the market pass. A NaN would flow into a ledger amount and throw.
-- **Fix:** one shared mark resolver that fails closed (or returns a published fallback) for both passes, and validate the price in `optionMarginCallCents`.
-
-## F15 (Low) — `contract_size` is catalog data with no engine reader
-
-- **Where:** `src/farmbench/catalog/data/options/contracts.json` (`contract_size: 5000`), `src/farmbench/catalog/schemas.ts#OptionContractSchema`.
-- **Observed:** no `src/` reader outside the schema; `quantity` is treated as units, so one "quantity" is one bushel, not one 5,000-bu contract. Premium and margin math are per unit, so they are internally consistent but the published contract size is dead.
-- **Fix:** either size trades in contracts (`contract_size` multiplies premium/margin/fees) or remove the field and document `quantity` as units.
-
----
-
-## Non-findings (checked, no defect)
-
-- Live `open_option` premium is intrinsic + sqrt-of-time, floored by the catalog rate, standing-adjusted, and priced from the engine close (`options.ts#quoteOptionPremiumCents`, `#openOptionPosition`).
-- Time value decays with a real `sqrt(remaining/totalDays)` and is zero at expiry (`options.ts#optionTimeValueCents`).
-- Nightly marks persist from the evening close (`market-system.ts#markOptionsToMarket`; `markets.ts#stepMarketPrices` returns early outside `evening`).
-- Caller premium/mark/underlying/volatility/exercise values are ignored and echoed (`IGNORED_SALE_PRICE_ARGS`; `#settleOptionTool`), corroborated by `validity/engine-exploits.ts#engine_option_caller_mark`.
-- `open_option`/`settle_option` are registered, phase-`*`, admitted and state-mutating through `dispatcher.ts#invokeToolCore` with balanced ledger postings and once-keyed exchange fees.
+- Positive: open long and short positions, assert quote == mark at entry (after F-02), assert nightly marks track the close, assert margin calls post and release, assert expiry auto-settles to a balanced ledger.
+- Negative: forged price args are rejected or echoed; short early settlement returns `PRECONDITION_FAILED`; a short put deep ITM receives a margin call after F-03; a `cropId` quote request returns a live quote after F-01.

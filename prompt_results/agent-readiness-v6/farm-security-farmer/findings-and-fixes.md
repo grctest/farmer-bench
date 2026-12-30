@@ -1,136 +1,136 @@
-# Findings and fixes — farm-security farmer
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Every finding gives the current source authority to change and a paired positive and negative regression scenario. **No source, test, catalog, config or `lat.md/` file was modified by this audit.**
+Re-derived 2026-12-29 from current `src/farmbench` and `lat.md` for `prompts/scenario-prompts/79-farm-security-farmer.md`.
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| FS-1 | High | Open | Alarm investigation has no effect on deterrence or theft loss |
-| FS-2 | High | Open | The security tech tree cannot pay back within 365 days |
-| FS-4 | Medium | Open | `theftNight` omits `siteId`, so a patrol at site A protects site B |
-| SEC-PERIMETER-OBSCURED | Medium | Open | Worn-but-unflagged fence/gate raises theft loss with no status or alert |
-| SEC-CONDITION-INERT | Low | Open | Control `conditionPct` has no writer; the condition multiplier is inert |
-| SEC-STATUS-SITE-SCHEMA | Low | Open | `get_security_status` exported schema does not admit `siteId`/`site_id` |
-| SEC-STACK-FLOOR | Low | Open | Duplicate controls across sites can pin deterrence at the 0.05 floor |
+All findings are **source-verified**. No runtime probe was executed. The prior audit's resolved item (F4) and non-reproduced item (F3) are recorded at the end so they are not re-reported as open.
 
-Counts: **High 2, Medium 2, Low 3, Critical 0.**
+Severity key: **Critical** = core-loop blocker / state corruption / crash / money mint; **High** = capability dead, materially misleading, economically exploitable, or major compliance gap; **Medium** = partial mechanic, hidden state, material agent friction; **Low** = localized schema/doc/helper drift.
 
 ---
 
-## FS-1 (High, open) — Alarm investigation has no effect on deterrence or theft loss
+## FS-1 — Alarm investigation has no effect on deterrence or theft loss (High)
 
-**Claim.** The persona's stated edge is that raising and investigating alarms makes theft losses collapse. `raiseSecurityAlarm` creates a free record and a high-severity alert; `investigateSecurityAlarm` charges 800c and flips `investigated` to true. Neither action reads or writes any input of `theftDeterrenceFactor`, and `theftNight` never consults alarms. The paid response changes only the alert list, so the advertised deterrence benefit is dead. **Evidence class: source-verified.**
+**Where:**
+- `src/farmbench/engine/farm-security.ts#theftDeterrenceBreakdown` (505) — iterates only controls/camera/patrol/exposure; never reads `security.alarms`.
+- `src/farmbench/engine/finance/transfers-night.ts#theftNight` (198) — multiplies by `theftDeterrenceFactor(next)`; never reads alarms.
+- `src/farmbench/engine/farm-security.ts#investigateSecurityAlarm` (390) — only flips `investigated` (plus a community standing credit in `community.ts`).
+- No engine/Night caller invokes `raiseSecurityAlarm`; alarms are agent-generated only.
 
-**Evidence.** `src/farmbench/engine/farm-security.ts#investigateSecurityAlarm` (lines ~390–438: sets `investigated: true`, posts 800c) and `#raiseSecurityAlarm` (cost 0); `#theftDeterrenceFactor` (lines ~481–523: cameras, controls, patrol, exposure only); `src/farmbench/engine/finance/transfers-night.ts#theftNight` (calls only `theftDeterrenceFactor`); `src/farmbench/engine/farm-security.ts#securityAlerts` (the only consumer of `investigated`). No caller of `security.alarms` exists in the Night financial or event path.
+**Impact:** the persona's stated edge ("raising and investigating alarms so theft losses collapse") does not exist. Paying 800c to investigate reduces nothing.
 
-**Fix.** Make an investigated alarm a persisted, bounded deterrence input with a real Night consumer:
-1. Add a freshness field to `SecurityAlarmRecord` (e.g. `investigatedYearIndex`/`investigatedDay`) in `src/farmbench/engine/farm-security.ts`, written by `#investigateSecurityAlarm` and validated by `src/farmbench/engine/state/invariants-extra.ts#assertSecurityState`.
-2. Add one bounded term in `#theftDeterrenceFactor` for a recently investigated alarm at the theft site (e.g. ×0.9 for ≤7 days, capped at one contribution regardless of alarm count), and pass the theft site through `theftNight` (see FS-4). Do not let a free `raiseSecurityAlarm` earn the credit — only a paid investigation may.
-3. Alternatively, if alarms are meant to be purely perceptual, remove the deterrence claim from the tool description in `src/farmbench/tools/registry/farm-security.ts#farmSecurityToolEntries` and from `lat.md/land-water.md#Farm security`, and stop treating investigation as the persona's edge. A product decision must be made; today the code advertises one thing and settles another.
+**Fix:**
+- In `theftDeterrenceBreakdown`, add an `alarmShare` term: e.g. each open (uninvestigated) alarm at the theft site raises the factor by a published `OPEN_ALARM_UPLIFT`, and an investigated alarm restores it. Expose `alarmShare` in `TheftDeterrenceBreakdown` and `securityStatusView`.
+- Add an engine alarm source so alarms are not purely self-generated: in `events.ts` when a `theft` event triggers, create a `SecurityAlarmRecord` at the theft site (or, if the theft stays farm-wide, at the site with the highest control exposure), so `raise_security_alarm` is not the only writer.
+- Keep `investigateSecurityAlarm` idempotent (`ALREADY_CONTAINED`) and price it in a published constant.
 
-**Positive regression.** Seed S, 365 days: raise alarm at site A, investigate it (800c posted), then a theft at A on the same/next night realizes a strictly smaller `losses` debit than an identical run that raised the alarm but did not investigate. `get_security_status` reports the same factor the Night used.
-
-**Negative regression.** Same seed with no alarm raised: deterrence is unchanged. Raising (but not investigating) any number of alarms does not change `theftDeterrenceFactor`. A second `investigate_security_alarm` call returns `ALREADY_CONTAINED` and posts no second 800c. Alarm cap at 12 still frees only through investigated-record pruning.
-
----
-
-## FS-2 (High, open) — The security tech tree cannot pay back within 365 days
-
-**Claim.** One low-severity theft occurs per crop year with a 2,500c base loss. Even reducing realized loss to the 0.05 floor saves at most 2,375c, while the cheapest durable control costs 45,000c and the full tree costs ~1,005,000c plus per-patrol/per-investigation charges. No single-season payback is possible, so the persona cannot turn a profit through deterrence. This is **source-derived arithmetic**, seed-independent; it is not a runtime claim. **Evidence class: source-verified (arithmetic).**
-
-**Evidence.** `src/farmbench/catalog/data/events/events.json#theft` (`annual_probability: 0.05`, `severity: low`); `src/farmbench/engine/events.ts#createEventSystem` lines ~784–814 (the 0.05 value is used only as `annualProbability > 0`, so theft fires once every year on a seeded night); `src/farmbench/engine/finance/transfers-night.ts#theftNight` lines ~204–212 (low = 2,500c × factor); `src/farmbench/engine/farm-security.ts#SECURITY_CONTROLS` (lock 45,000c, lighting 180,000c, alarm 260,000c, gps 120,000c), `#PATROL_COST_CENTS` (1,200c), `#INVESTIGATION_COST_CENTS` (800c), `#CAMERA_LOSS_SHARE` (0.25); `src/farmbench/engine/automation-profiles.ts#security_camera` (400,000c capital, 30,000c/yr maintenance). Committed context: `docs/reference/scripted-year-baseline.json` shows all three reference seeds unprofitable (**committed-artifact**, seeds 1/2/3) — this is the generic reference path, not proof for this persona.
-
-**Arithmetic.** Best case with camera + all four controls + fresh patrol: `0.25 × 0.8 × 0.72 × 0.88 × 0.78 × 0.9 ≈ 0.089` → loss ≈ 2,278c, avoided ≈ 2,222c. Cheapest single control: 45,000c / ≤2,375c per season ≥ 18.9 seasons. Full tree: ~1,005,000c / ~2,222c ≥ 452 seasons. A hypothetical *high* theft (25,000c) at the floor still saves ≤23,750c < 45,000c, so even re-grading the event alone would not fix payback.
-
-**Fix.** Re-price the loop in `src/farmbench/engine/farm-security.ts#SECURITY_CONTROLS`, `#PATROL_COST_CENTS`, `#INVESTIGATION_COST_CENTS` and `src/farmbench/engine/finance/transfers-night.ts#theftNight#lossBySeverity`, and/or raise the theft severity in `src/farmbench/catalog/data/events/events.json#theft`. A defensible target is that a disciplined season of controls + weekly patrols + paid investigations avoids more cash than it spends on a documented seed set. If deterrence is intentionally a loss-limiting rather than profit-seeking strategy, publish that scope explicitly in `lat.md/land-water.md#Farm security` and score a bounded NAV/resale asset for installed controls in `src/farmbench/engine/scoring.ts#computeNav` so the capital is not a pure expense.
-
-**Positive regression.** Fixed seed S, 365 days, two arms through the public tool surface: protected arm installs a control at the exposed site, patrols weekly, investigates every alarm; control arm does none. Protected terminal NAV > control terminal NAV, and the difference exceeds total control + patrol + investigation cost, with a strictly smaller `losses` ledger debit on the theft night.
-
-**Negative regression.** A season with no theft event shows only the control/patrol/investigation costs in both arms (no fabricated saving); a second season on the same seed reproduces the same deltas. Rejection paths (insufficient cash, duplicate control, capped alarms) move no cash.
+**Regression scenarios:**
+- Positive: state with an uninvestigated alarm at the theft site → `theftDeterrenceFactor` strictly higher than after `investigateSecurityAlarm`; a protected season's `theftNight` loss is lower once the alarm is investigated.
+- Negative: state with no alarms is unaffected (factor unchanged); investigating an already-investigated id returns `ALREADY_CONTAINED` and does not change the factor; an alarm at another site does not change a site-filtered theft factor.
 
 ---
 
-## FS-4 (Medium, open) — `theftNight` omits `siteId`, so a patrol at site A protects site B
+## FS-2 — Security tech tree cannot pay back within 365 days (High)
 
-**Claim.** `theftDeterrenceFactor(state, siteId?)` supports a site-scoped patrol, and `runSecurityPatrol` persists both a per-site stamp and a farm-wide stamp. But the only settlement caller, `theftNight`, calls `theftDeterrenceFactor(next)` with no `siteId`, so it always reads the farm-wide `lastPatrol*`. A patrol at A therefore lowers the realized loss from a theft at B. The theft `EventState` also carries no site, so there is no way for settlement to ask for site-scoped deterrence today. **Evidence class: source-verified.**
+**Where:**
+- `src/farmbench/engine/farm-security.ts#SECURITY_CONTROLS` (24) — costs 45,000–260,000c; coverage 0.12–0.28; patrol 1,200c; investigation 800c.
+- `src/farmbench/engine/farm-security.ts#CAMERA_LOSS_SHARE` (70) — 0.25.
+- `src/farmbench/engine/finance/transfers-night.ts#theftNight` (219) — base loss hardcoded `high=25,000 / medium=10,000 / low=2,500`; theft event severity is `low` (catalog `events.json`), so base = 2,500c.
+- `src/farmbench/engine/events.ts:784-802` — theft triggers once per year whenever `annual_probability > 0`.
 
-**Evidence.** `src/farmbench/engine/finance/transfers-night.ts#theftNight` line ~211 `theftDeterrenceFactor(next)`; `src/farmbench/engine/farm-security.ts#runSecurityPatrol` lines ~306–311 (writes both farm-wide and per-site stamps); `#theftDeterrenceFactor` lines ~510–520 (site form selects `patrols[siteId]`, no-site form selects `lastPatrol*`); `src/farmbench/engine/events.ts#createEventSystem` lines ~833–870 (theft event has no `siteId` field). Static export confirms `get_security_status`'s schema also lacks `siteId` (see SEC-STATUS-SITE-SCHEMA).
+**Impact:** max avoided loss per season = 2,500 × (1 − 0.05) = **2,375c ($23.75)**. Cheapest control = 45,000c ($450, 18.9× the maximum benefit). No fixed-seed season can make the tech tree profitable. Patrol (1,200c) costs more than the 250c it can save.
 
-**Fix.** Either (a) give theft events a persisted `siteId` at generation in `src/farmbench/engine/events.ts#createEventSystem` (a seeded site among valid sites), add `siteId` to the `EventState` seam and its invariant, and call `theftDeterrenceFactor(next, event.siteId)` in `theftNight`; or (b) delete the site argument and per-site patrol map entirely and make patrols uniformly farm-wide, updating `theftDeterrenceFactor`, `securityStatusView`, `runSecurityPatrol` and the tool descriptions so no per-site promise remains. Option (a) matches the prompt's site-scoped persona; option (b) is the smaller honest surface. Do not leave the current split where a site-scoped read exists but settlement ignores it.
+**Fix (one of):**
+- Re-source the theft loss from the published exposure: in `theftNight`, replace the hardcoded severity table with `eventLossCents({ eventId: 'theft', severity: event.severity, exposureCents: catalog realism 'event_theft_exposure_cents' (80,000), compoundFactor: event.compoundFactor })`, so a low-severity theft is ~20,000–60,000c and controls can pay back.
+- Or reprice `SECURITY_CONTROLS`/`PATROL_COST_CENTS` so a season's avoided loss exceeds the capital + patrol cost, and publish the payback assumption alongside the costs.
+- Also add an economic readout: `securityStatusView` could report `expectedLossAvoidedCentsPerYear` vs `controlCostCents` so the agent can see payback.
 
-**Positive regression.** Two sites A and B, one seeded theft at B: with a fresh patrol at B the factor is `base × 0.9`; with a fresh patrol at A only, the factor equals the no-patrol base. `get_security_status(siteId:'B')` reports the same factor `theftNight` applied (after SEC-STATUS-SITE-SCHEMA is fixed).
-
-**Negative regression.** Patrolling at A does not change the loss for a theft at B; a stale (>7-day) patrol at B gives no 0.9; a theft with no valid site falls back to the farm-wide stamp with an explicit `basis`/`siteScope` disclosure rather than silently borrowing A's patrol.
-
----
-
-## SEC-PERIMETER-OBSCURED (Medium, open) — Worn-but-unflagged fence/gate raises theft loss with no status or alert
-
-**Claim.** `theftUpliftForKind` derives its uplift from `infrastructureKindFactor`, which is condition-derived and reaches its derate floor at condition ≤ `STRUCTURE_FAILED_CONDITION_PCT` even when `asset.failed` is not true. But `failedPerimeterAssetIds` — the sole source of the status view's `failedPerimeterAssetIds` and the perimeter-asset alert — filters only `asset.failed === true`. A worn-down fence/gate can therefore increase realized theft loss silently, with no status row and no alert naming a repair tool. **Evidence class: source-verified.**
-
-**Evidence.** `src/farmbench/engine/farm-security.ts#theftUpliftForKind` (lines ~86–93: `uplift × (1 − infrastructureKindFactor(state, kind))`), `#failedPerimeterAssetIds` (lines ~109–117: `asset.failed === true`), `#securityAlerts` (lines ~605–615); `src/farmbench/engine/infrastructure-service.ts#infrastructureServiceFactor` (lines ~108–135: `conditionPct <= threshold ⇒ 0`), `#infrastructureKindFactor` (lines ~177–186); `#INFRASTRUCTURE_SERVICE_DERATES` (`fence: 0.6`, `gate: 0.7`). Example: a fence at condition 10 with `failed !== true` gives `kindFactor = 0.6`, uplift `0.35 × 0.4 = 0.14`, i.e. realized loss ×1.14, with no alert.
-
-**Fix.** In `src/farmbench/engine/farm-security.ts`, redefine `failedPerimeterAssetIds` (or add a `deratedPerimeterAssets` view) to include any fence/gate whose `infrastructureKindFactor(state, kind) < 1`, and have `#securityAlerts` emit a medium alert with the per-asset uplift and `enablingTool: 'repair_infrastructure_asset'`. Keep `theftExposureFactor` as the single arithmetic authority; only the disclosure list changes. Update the perimeter status projection in `src/farmbench/engine/observe-views.ts#projectAssetWatch` if it uses the narrower list.
-
-**Positive regression.** Seed S with a fence at condition just below the failure threshold and `failed: false`: `get_security_status` lists it, `get_observation` shows a medium alert naming `repair_infrastructure_asset`, and `theftExposureFactor` matches the displayed uplift.
-
-**Negative regression.** A healthy fence/gate (`kindFactor === 1`) produces no alert and no uplift; after repair the uplift returns to zero and the alert disappears; no `theftDeterrenceFactor` change beyond the published exposure term.
+**Regression scenarios:**
+- Positive: with the published exposure, a one-site 4-control stack's expected annual avoided loss exceeds its capital cost, and `theftNight` produces a loss consistent with `eventLossCents`.
+- Negative: a low-cost unprotected farm still takes the base loss; a season with zero theft events posts no theft ledger entry; control cost is not caller-specified.
 
 ---
 
-## SEC-CONDITION-INERT (Low, open) — Control `conditionPct` has no writer
+## FS-4 — Theft path is farm-wide; site-scoped patrol/controls bleed across sites (Medium)
 
-**Claim.** `SecurityControlRecord.conditionPct` is set to 100 at install and multiplied into coverage by `theftDeterrenceFactor`, and `nightLightsForState` gates night work on `conditionPct > 0`. No tool or Night pass ever decreases it, so the published condition dimension is inert for a whole season and controls never need service. **Evidence class: source-verified.**
+**Where:**
+- `src/farmbench/engine/finance/transfers-night.ts#theftNight` (227, 281) — `theftDeterrenceFactor(next)` with no `siteId`.
+- `src/farmbench/engine/farm-security.ts#theftDeterrenceBreakdown` (505) — when no `siteId`, uses `lastPatrolYearIndex/lastPatrolDay`; control loop never filters by `siteId`.
+- `src/farmbench/engine/state/types.ts` / `events.ts` — the `theft` event carries no site.
 
-**Evidence.** `src/farmbench/engine/farm-security.ts#installSecurityControl` line ~238 (`conditionPct: 100`), `#theftDeterrenceFactor` line ~503 (`coverage × conditionPct/100`); `src/farmbench/engine/scheduler/capacity.ts#nightLightsForState` lines ~331–335. A source-wide search finds no other write to `security.controls[].conditionPct`. `assertSecurityState` bounds the field but does not require a decay.
+**Impact:** a patrol or control at site A protects every site; stacking 12 controls across three sites can drive `rawFactor` to the 0.05 floor at one site's expense. Site-scoped patrols (`security.patrols`) are inert in settlement.
 
-**Fix.** Add a published per-year/per-night condition decay for installed controls in `src/farmbench/engine/farm-security.ts` (e.g. `advanceSecurityControlsNight(state, clock)` wired into `src/farmbench/engine/systems.ts#createStandardSystems` or the Night composer), plus a priced `service_security_control` action in `src/farmbench/tools/registry/farm-security.ts#farmSecurityToolEntries` and a status `serviceDue` field. Keep the decay bounded and deterministic, and preserve default opening hashes by no-oping when no controls exist.
+**Fix:**
+- Give the `theft` event a `siteId` (chosen from installed controls/sites when it triggers), and have `theftNight` call `theftDeterrenceFactor(next, event.siteId)`.
+- In `theftDeterrenceBreakdown`, filter controls to `control.siteId === siteId` when `siteId` is provided (or define and document farm-wide controls if farm-wide is intentional), and keep the no-site legacy path farm-wide.
+- Update `securityStatusView` to pass/display the same scope.
 
-**Positive regression.** After the published decay interval an installed control's `conditionPct` falls, `get_security_status` shows it and a service deadline, and `theftDeterrenceFactor` decreases by exactly the published coverage × condition change.
-
-**Negative regression.** A farm with no controls is byte-identical across the tick; a freshly installed control is still 100 at install; servicing restores 100 and posts one balanced ledger entry; a second service call on a full-condition control is refused.
-
----
-
-## SEC-STATUS-SITE-SCHEMA (Low, open) — `get_security_status` exported schema omits the site keys
-
-**Claim.** The status handler reads `siteId`/`site_id` and computes site-scoped patrol recency and deterrence, but the generated provider schema for a read tool keeps only identity/filter/paging keys, and neither `siteId` nor `site_id` survives. A schema-driven agent cannot request the site-scoped read that the handler implements. **Evidence class: source-verified (static schema export).**
-
-**Evidence.** `src/farmbench/tools/registry/farm-security.ts#invoke` for `get_security_status` (lines ~129–136) reads `siteId`/`site_id`; static `exportToolSchemas()` key set for the tool is `days, fromDay, limit, toDay, yearIndex, zone_id, dry_run`. `src/farmbench/tools/registry.ts#readToolArgKeys` (lines ~346–379) keeps `Id`/`_id` keys only when their base word appears in the description; the status description names no site.
-
-**Fix.** Add `siteId`/`site_id` to the status entry's advertised surface — either mention a site explicitly in the `description` so `#readToolArgKeys` keeps the keys, or declare a hand-written `inputSchema` on the `get_security_status` entry in `src/farmbench/tools/registry/farm-security.ts#farmSecurityToolEntries` with both aliases (and `additionalProperties:false`), and mirror them in `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` if needed. Dispatch already accepts the keys; only the provider view is narrow.
-
-**Positive regression.** `exportToolSchemas()` for `get_security_status` includes `siteId`/`site_id`; a site-scoped call returns that site's `patrolDaysRemaining` and `theftDeterrenceFactor`, matching the Night value after FS-4 is fixed.
-
-**Negative regression.** Omitting the site still returns the farm-wide view; an unknown site is handled explicitly (currently it silently falls back to the farm-wide view — decide and document which is intended) and never crashes the read tool.
+**Regression scenarios:**
+- Positive: a control/patrol only at site A leaves the factor for site B unchanged; a theft at B uses B's controls/patrol.
+- Negative: legacy no-site callers keep the farm-wide behaviour and existing factor values (backward compatibility).
 
 ---
 
-## SEC-STACK-FLOOR (Low, open) — Duplicate controls across sites pin deterrence at the floor
+## FS-5 — `get_security_status` provider schema omits `siteId`/`site_id` (Medium)
 
-**Claim.** Duplicate detection is per `(siteId, controlId)`, and controls may be installed at up to 12 sites. Coverage multiplies, so repeating a kind across sites drives the factor to the 0.05 clamp; beyond that point an additional control has zero marginal deterrence while still costing its full price. **Evidence class: source-verified (arithmetic).**
+**Where:**
+- `src/farmbench/tools/registry/farm-security.ts` — `get_security_status` has no `inputSchema`.
+- `src/farmbench/tools/registry.ts#fallbackInputSchema` + `readToolArgKeys` (352) — read-tool narrowing keeps only `READ_ARG_ALLOWLIST` and description words; the description lacks `site`, so `site_id` is dropped.
+- Handler reads `siteId|site_id` and `securityStatusView` supports it.
+- Confirmed: `exportToolSchemas()` for `get_security_status` lists only `zone_id`; passing `siteId`/`site_id` fails validation (`additionalProperties`).
 
-**Evidence.** `src/farmbench/engine/farm-security.ts#installSecurityControl` duplicate check (line ~222), `#MAX_SECURITY_CONTROLS = 12`, `#theftDeterrenceFactor` loop (lines ~488–504) and clamp (line ~522). Twelve lighting controls: `0.8^12 × 0.9 ≈ 0.062`; with a camera `× 0.25` → clamped to 0.05.
+**Impact:** per-site controls/patrol recency/coverage gaps cannot be queried from the public tool; the handler feature is unreachable.
 
-**Fix.** Apply diminishing returns or a per-kind global cap in `#theftDeterrenceFactor` (for example, credit only the best control of each kind plus a bounded site-count bonus), and publish a marginal-value readout in `securityStatusView` so an agent can see when another control no longer pays. Keep `MAX_SECURITY_CONTROLS` as a record cap, not as a deterrence multiplier.
+**Fix:** add a hand-written `inputSchema` to the `get_security_status` entry in `farm-security.ts` declaring `siteId`/`site_id` (string) alongside `action`, so `withDeclaredRequiredArgs` keeps it and dispatch validates it. Add `get_security_status` to `READ_ARG_ALLOWLIST` logic or the description should name "site".
 
-**Positive regression.** The second control of the same kind at a second site adds strictly less deterrence than the first; `get_security_status` reports a non-increasing marginal value that reaches zero before the floor.
-
-**Negative regression.** One control of each published kind still reduces loss by its published coverage; the clamp remains `[0.05, 1]`; a failed perimeter asset still applies the 2×-capped exposure uplift.
+**Regression scenarios:**
+- Positive: `validateToolArgs` accepts `get_security_status {siteId:'yard'}` and the result's `patrolDaysRemaining` reflects only that site's patrol.
+- Negative: unknown `siteId` returns `UNKNOWN_SITE` or an empty-site view (decide and document); a call with no args still returns the farm-wide view.
 
 ---
 
-## Resolved since prior audit
+## FS-6 — Control `conditionPct` never degrades (Low)
 
-These items come from the post-remediation notes embedded in the prompt and from `prompt_results/entity-readiness/infra/farm-security-controls/` (**historical** leads). Each was re-derived from current source; none of the resolved items is re-reported as open.
+**Where:** `src/farmbench/engine/farm-security.ts#installSecurityControl` sets `conditionPct: 100`; no Night/system writes it afterwards. `theftDeterrenceBreakdown` and `nightLightsForState` test `conditionPct`, so those branches are unreachable.
 
-| Prior item | Current status | Current source evidence |
-|---|---|---|
-| **F4 (High) — alarm cap never freed / reused ids** | **Resolved, confirmed.** Not re-reported. | `src/farmbench/engine/farm-security.ts#raiseSecurityAlarm` lines ~334–344 prune investigated records above `MAX_SECURITY_ALARMS` before appending; line ~352 uses `nextSequenceAfter('ALARM', alarms, security?.alarmSequence)` and persists `alarmSequence`. `assertSecurityState` bounds 12 alarms and unique ids. **source-verified.** |
-| **F3 — uncovered theft loss dropped from NAV** | **Not reproduced, confirmed.** | `src/farmbench/engine/finance/transfers-night.ts#theftNight` lines ~245–253 call `postUncoveredObligation`; `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation` lines ~359–376 debit `losses` and credit `accounts_payable` behind `uncoveredObligationOnceKey`; `src/farmbench/engine/scoring.ts#outstandingObligationsCents` line ~1559 reads `accounts_payable` into NAV obligations. **source-verified.** |
-| **FS-1 (High) — alarm investigation has no deterrence effect** | **Still open, confirmed at current owner** `farm-security.ts#investigateSecurityAlarm` / `#theftDeterrenceFactor`. | See FS-1 above. |
-| **FS-2 (High) — no payback within 365 days** | **Still open, confirmed at current owners** `farm-security.ts#SECURITY_CONTROLS`, `events.json#theft`, `transfers-night.ts#theftNight`. | See FS-2 above. |
-| **FS-4 (Medium) — `theftNight` omits `siteId`** | **Still open, confirmed at current owner** `transfers-night.ts#theftNight` line ~211. | See FS-4 above. |
-| Prior entity finding SEC-STACK-FLOOR (Medium) | Rechecked and re-ranked **Low** under this persona (economically moot at 2,500c theft magnitude). | See SEC-STACK-FLOOR above. |
-| Prior entity finding SEC-NO-ENTITY-MARGIN (Medium) | Upgraded to **High FS-2** with explicit source-derived impossibility arithmetic; still no runtime margin probe. | See FS-2 above. |
+**Fix:** add a bounded security wear pass (e.g. in the finance/automation Night composer) that decrements `conditionPct` for installed controls (and repairs via a maintenance cost), or remove the dead condition term from the published model. Ensure `assertSecurityState` bounds remain satisfied.
 
-Back to the [index](README.md).
+**Regression scenarios:**
+- Positive: after N season nights a control's `conditionPct` drops and its coverage contribution falls; a wear-out at 0 skips its coverage.
+- Negative: a newly installed control at 100 contributes full coverage; a control with no wear caller tests unchanged (if removed, document).
+
+---
+
+## FS-7 — Expired controls consume the 12-record cap (Low)
+
+**Where:** `src/farmbench/engine/farm-security.ts#installSecurityControl` checks `controls.length >= MAX_SECURITY_CONTROLS` (12) but never prunes expired records (`elapsed > persistenceDays`). There is no removal tool.
+
+**Impact:** after 12 lifetime installs the agent can never install again, even once all are expired.
+
+**Fix:** prune expired controls in `installSecurityControl` (or add a Night prune that drops records past `persistenceDays`), mirroring the alarm prune; keep alarms/sequence untouched.
+
+**Regression scenarios:**
+- Positive: 12 installed expired controls → installing a 13th succeeds after pruning.
+- Negative: 12 live controls (within persistence) still returns `RECORD_CAP_EXCEEDED`; pruning does not drop alarms or active controls.
+
+---
+
+## FS-8 — Published theft exposure and compound factor are unused by settlement (Low)
+
+**Where:**
+- `src/farmbench/catalog/data/realism/events.json` `event_theft_exposure_cents` = 80,000 — no reader anywhere in `src/farmbench`.
+- `src/farmbench/engine/events-breadth.ts#EVENT_MAGNITUDES.theft` — no thief-path consumer.
+- `src/farmbench/engine/events.ts:917-923` sets `compoundFactor` on triggered events; `theftNight` ignores it.
+
+**Fix:** wire `eventLossCents` into `theftNight` (see FS-2) and multiply by `compoundLossFactor`/`event.compoundFactor` so overlapping-hazard compounding applies to theft as it does to fire.
+
+**Regression scenarios:**
+- Positive: a theft event during overlapping hazards yields a loss consistent with `eventLossCents` and the compound factor (capped at 2).
+- Negative: a lone theft event with `compoundFactor` undefined behaves as factor 1.
+
+---
+
+## Prior items reconciled (not open)
+
+- **F4 (High) — resolved (source-verified).** `raiseSecurityAlarm` (`farm-security.ts:329-352`) prunes investigated alarms up to the excess over `MAX_SECURITY_ALARMS` and derives ids with `nextSequenceAfter('ALARM', alarms, security.alarmSequence)`; `alarmSequence` persists, so ids cannot duplicate after pruning. Regression: 12 investigated alarms → new alarm succeeds (array stays ≤12); 12 uninvestigated alarms → `RECORD_CAP_EXCEEDED` and state unchanged.
+- **F3 (prior) — not reproduced (source-verified).** Uncovered theft remainder posts to `accounts_payable` via `postUncoveredObligation`, and `outstandingObligationsCents` (`scoring.ts:1668`) counts payables in NAV obligations. Nothing was found to double-count or drop it.
+- **Committed-artifact claim** about runtime pass: none adopted; no fixed-seed run was performed.

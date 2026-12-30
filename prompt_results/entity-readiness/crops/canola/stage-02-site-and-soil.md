@@ -1,56 +1,38 @@
-# Stage 2 — Site and soil: best and worst ground
+# 2. Site and soil: best and worst ground
 
-**Verdict: fully functional.** Gates E/R/X/F/O/S/P pass. Evidence class:
-**source-verified**.
+## Scope
 
-## Public tool / action and schema
+Soil-class yield multiplier, `phQualityFactor`, trafficability, compaction, stone penalty, per-field weather variation, two-year rotation interval, `rotationPathogenPressure`, the legume-credit boundary, and hive visibility.
 
-- `get_field_status`, `get_soil_report`, `get_crop_guide`
-  (`tools/registry/observability.ts`, `tools/registry/observe.ts`), phase `*`,
-  read-only. Planting/spraying/harvest actions in
-  `tools/registry/field-work.ts#fieldWorkToolEntries` (orders 11–24.9).
-- Availability predicates: field-work tools are phase-gated (M/A/E) and bind a
-  machine/operator via `registry-work-order-activation.ts` and
-  `engine/scheduler/machine-capability.ts`; reads are always available.
+## Run identity
+
+Seed `1`, ruleset `standard`, `buildStartingState` (40-acre `F-001`), 365 days. Source-verified only; no runtime probe.
 
 ## Evidence matrix
 
-| Claim | Symbol / file | Evidence class |
-|---|---|---|
-| Soil class yield multiplier, pH sufficiency, trafficability, reason | `engine/soil.ts#waterStress`, `#nutrientSufficiency`, `#phQualityFactor`, `#isTrafficable`, `#soilTrafficabilityReason` | source-verified |
-| Texture → field capacity / wilting point / infiltration / conductivity; waterlogging & drainage | `soil.ts#fieldCapacityMmForTexture`, `#wiltingPointMmForTexture`, `#infiltrationCapacityMm`, `#hydraulicConductivityMmPerHour`; `tile-drainage.ts#drainedWaterloggingFactor` | source-verified |
-| Compaction & stone penalty (small seed crusting) | `soil.ts#isTrafficable`/`soilTrafficabilityReason`; `soil-grading.ts` stone/oilseed bruise seam (`'canola'` listed at line 295); `soil-grading.ts#soilGradingQualityFactor` | source-verified |
-| Per-field rain/hail variation shown before commit | `weather.ts#fieldWeather`, `spatial/weather-field.ts#hailSwathForDay`, `#cellWeatherInputs`; `observability.ts#get_field_status` weather outlook | source-verified |
-| Rotation interval 2 for canola | `crop-quality.ts#ROTATION_INTERVAL_YEARS.canola = 2` | source-verified |
-| Preceding canola raises pathogen pressure | `crop-quality.ts#rotationPathogenPressure`: canola has no host-group row → `isHost = (id === 'canola')`, so a recent canola raises pressure; consumed by `#refinedRotationQualityFactor` (line 675) | source-verified |
-| **No legume +2% quality for canola** | `crop-quality.ts#LEGUME_QUALITY_CREDIT_INELIGIBLE_SUCCESSORS = new Set(['canola'])`; `rotationQualityCreditEligibleSuccessor` gates the `factor *= 1.02` at lines 667–672 | source-verified |
-| Favourable non-legume rotation neutral/correct | `refinedRotationQualityFactor` only rewards last ∈ {soybean, alfalfa, cover_mix} for eligible successors; canola ineligible; corn/wheat predecessors leave no bonus and no pathologen pressure | source-verified |
-| Pollination (hives) visible | `get_crop_guide` pollination hint → `manage_bees`; `get_field_status` pollinationFactor/deficit | source-verified |
+| Gate | Public tool / schema | Registration / availability | Handler → engine | Persisted state / observation | Settlement | Evidence |
+|---|---|---|---|---|---|---|
+| Soil-class ceiling | planting `plant_field` (`field_work`, phase `*`) | any field | `crop-completion.ts#applyPlantCompletion` → `soilClassYieldMultiplier(field.soilClass)` × `yieldPotential` | `field.soilCeiling.ceilingMult`; `stand.yieldPotentialPerAcre` | yield ceiling → harvest lot | source-verified |
+| pH | `fertilise_field` lime, `get_field_status`, `get_nutrient_status` | `M/A/E` | `agronomy.ts` nightly `phQualityFactor(cropNutrients.soil.ph)`; `get_nutrient_status` sufficiency rows | `field.soil.ph`, `stand.qualityHistory` daily product | quality factor → harvest yield | source-verified |
+| Trafficability | `plant_field` / `spray_field` / `harvest_field` | refused unless `trafficOverride:true` | `soil.ts#isTrafficable` / `soilTrafficabilityReason`; `field-work.ts` booking gate | `field.soil.saturation`, frozen; `get_field_status.trafficabilityReason` | forced work pays mud wear/fuel | source-verified |
+| Compaction | tillage/spray/harvest settlement | `manage_field`/`till` orders | `compactionAfterPass`; agronomy freeze-thaw relief | `field.compaction`; `fields` invariant | affects establishment/yield | source-verified |
+| Stone penalty | harvest settlement | combine/haul path | `soil-grading.ts#stoneQualityFactor`; canola in `STONE_SENSITIVE_CROPS` and 0.7 oilseed multiplier | `field.stoneStatePct`; lot grade/value | grade/value dock | source-verified |
+| Per-field weather | `get_climate`/`get_field_status` | observation | `weather.ts#weatherForField` / `fieldWeatherProfileForField`; agronomy tick | per-field weather used in stress/crusting | harvest/moisture | source-verified |
+| Rotation interval | `plant_field` accepts but penalises | planting completion | `field-history.ts#rotationAcceptance` (canola interval 2 → penalty; always accepted); `crop-quality.ts#ROTATION_INTERVAL_YEARS.canola=2` | `field.fieldHistory` (4 seasons), `initialQuality` | penalty via `plantingRotationQuality` | source-verified |
+| Pathogen pressure | `get_field_status` | observation | `crop-quality.ts#rotationPathogenPressure` (host group `sclerotinia`, interval 2) | `field.cropHistory` → quality factor; `get_field_status.rotationPathogenPressure` | quality factor → yield | source-verified |
+| Legume credit boundary | `get_field_status` advisory | observation | `crop-quality.ts#rotationQualityCreditEligibleSuccessor('canola') === false`; `refinedRotationQualityFactor` and `field-history.ts#legumePredecessorQualityCredit` gate on it | no +2% for canola after soybean/alfalfa/cover_mix | settlement excludes bonus | source-verified (advisory exception: CAN-A04) |
+| Hives visible | `manage_bees`, `get_field_status` | bee tool | `bees.ts#requiredHivesPerAcre`, `pollinationHiveDeficit`; `pollination-crops.ts` canola 0.5 hives/ac | `state.apiary`, `apiaryContracts`; pollination block with `enablingTool` | pollination yield ±7.5% | source-verified |
 
-## Complete trace
+## Trace
 
-- **Registration/availability:** reads always available; `plant_field` etc. in
-  `field_work` domain, phase M/A/E, bind resources before seed consumption.
-- **Handler → engine mutation:** soil state seeded by `soil.ts#createSoil`,
-  advanced by `#updateSoilWithFlux`; grading in `soil-grading.ts`; field weather
-  settled by `agronomy-field-weather.ts#settleFieldWeatherAndSoil`. Planting
-  completion writes `plantingFitness` from rotation/soil truth
-  (`crop-completion.ts#applyPlantCompletion`).
-- **Scheduler/Night:** `createAgronomySystem` runs the per-field pass; Night
-  drainage/soil flux in `tile-drainage.ts`/`soil.ts`.
-- **Persisted state/invariants:** field `soil` and `fieldHistory` persist;
-  `state/invariants.ts#assertStateInvariants` validates bounds; rotation
-  history bounded to four seasons (`field-history.ts`).
-- **Observation/alert:** `fieldDecisionProjection`, `soilTrafficabilityReason`,
-  spray/planting deadline alerts name enabling tools.
-- **Ledger/NAV:** soil quality and structure condition carry auditable NAV
-  adjustments (`scoring.ts`, CHANGELOG environmental wave).
-- **Repeatability:** zone/whole-field parity via `zonedRotationPenaltyFactor`
-  and `mergeFieldZoneHistoriesToField`.
+`plant_field` values the crop through `soilClassYieldMultiplier` (at planting, persisted in `soilCeiling` and `yieldPotentialPerAcre`). The nightly agronomy pass reads soil pH/nutrients and folds a daily quality product; trafficability blocks booking unless overridden and is explained by `get_field_status`. Stone state lowers canola grade/value at harvest via `stoneQualityFactor` with the 0.7 oilseed sensitivity. `rotationAcceptance` enforces the 2-year interval as an economic penalty (`0.12` interval component plus consecutive penalty), `rotationPathogenPressure` adds host-group inoculum (canola shares Sclerotinia with sunflower/dry bean), and `rotationQualityCreditEligibleSuccessor` explicitly excludes the +2% legume quality credit for canola. The field view publishes rotation pressure and the hive requirement.
 
-## Finding
+## Findings
 
-CN-02 (Low): canola is absent from `ROTATION_PATHOGEN_HOST_GROUPS` (Sclerotinia),
-so cross-host succession pressure from sunflower/dry bean to canola is not
-priced. Same-crop canola pressure is live; the legume boundary is correct. See
-`findings-and-fixes.md`.
+- CAN-A01 (High): `get_field_status.sclerotiniaPressure` is `null` and no canola disease pressure accrues, because the crop is absent from `PEST_PROFILES`/`sclerotiniaHostCropIds`.
+- CAN-A04 (Medium): the `nutrientAdvice.credits` advisory still reports a preceding-legume credit for canola.
+- CAN-A07 (Low): catalog-less fallback price differs (affected economics, not soil).
+
+## Verdict
+
+**Partially functional.** Soil, trafficability, rotation interval, pathogen host group and legume exclusion are source-wired; the disease-profile readout and the advisory credit are incomplete. No runtime probe.

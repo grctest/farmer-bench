@@ -1,69 +1,52 @@
-# Stage 5 - Bunching labour
+# Stage 5 — Bunching labour
 
-**Status: works** - labour is a real cash debit - **with a detached wage literal**.
+**Status: works on cash; the flower-enterprise budget fails to count it (finding F3).**
 
-`directLabourCostCents` must post against cash as the real cost of cutting, bunching and
-delivering, and `DIRECT_LABOUR_CENTS_PER_HOUR` must trace to a loaded wage rather than a
-dead literal.
+## What must happen
 
-## Probe P5 (on top of P0)
+`directLabourCostCents` posts the real cutting/bunching/delivery cost against cash,
+and `DIRECT_LABOUR_CENTS_PER_HOUR` traces to a loaded wage.
 
-```sh
-bun -e "$(cat <<'EOF'
-# ...P0...
-const s = createSession({ ...run, state: { ...run.state, structures: [...run.state.structures, cooler],
-  inventory: [...run.state.inventory, mkLot('FL-LAB', 65000)] } });
-const before = s.run.state.finance.cashCents;
-const n = s.run.state.ledger.postings.length;
-const r = await invokeTool(s, 'sell_direct', { channel: 'florist_direct', crop: 'cut_flowers', quantity: 10, lotId: 'FL-LAB' });
-console.log('LABOUR', JSON.stringify({ labourCents: r.data?.labourCents, revenue: r.data?.revenueCents,
-  cashDelta: s.run.state.finance.cashCents - before,
-  memos: s.run.state.ledger.postings.slice(n).map(p => p.memo) }));
-EOF
-)"
+## Inspected source
+
+- `src/farmbench/engine/direct-channels.ts#directLabourCostCents`,
+  `#DIRECT_LABOUR_CENTS_PER_HOUR` (1,800 c/h = $18/h, provisional).
+- `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries`
+  (`sell_direct`: `labourCents = directLabourCostCents(labourMinutes, quantity)`,
+  posted as `Direct-market labour: <channel.name>`).
+- `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseBudget`
+  (`labourLedgerPostings` reads only `Flower cut labour (` and
+  `flowerCutLabour` records).
+- `src/farmbench/engine/automation.ts`, `diversified-enterprises.ts`
+  (other `DIRECT_LABOUR_CENTS_PER_HOUR` callers).
+
+## Live callers
+
+- `directLabourCostCents` → `sell_direct` (both livestock and non-livestock paths).
+- `DIRECT_LABOUR_CENTS_PER_HOUR` → `directLabourCostCents` default arg,
+  `automation.ts:282`, `diversified-enterprises.ts:716`. Loaded wage is shared.
+
+## Fixed-seed probe (`--seed 1`)
+
+```
+honest sale 100 bunches: labourCents 6000,
+   cashAfter 9664900, cashDelta 64900 (= 70900 gross - 6000 labour)
+2400-bunch sale: labourCents 144000
+observation.flowerEnterprise.byCrop[cut_flowers].labourCents: 0
+   costCents 400625, revenueCents 174450, marginCents -226175
 ```
 
-## Observed (seed `1` and `2`)
+## Assessment
 
-```
-LABOUR {"labourCents":600,"revenue":6500,"cashDelta":5900,
-        "memos":["Direct sale Direct florist buyer: cut_flowers",
-                 "Direct-market labour: Direct florist buyer"]}
-```
-
-The 600c is `round(2 min/bunch x 10 bunches x 1800c/h / 60)`; the two postings are
-balanced (cash debit for revenue, labour debit / cash credit for the cost).
-
-## Source symbols inspected
-
-- `src/farmbench/engine/direct-channels.ts#DIRECT_LABOUR_CENTS_PER_HOUR` (`:7`) = `1800`,
-  documented as "published provisional".
-- `src/farmbench/engine/direct-channels.ts#directLabourCostCents` (`:124-139`) -
-  `round(minutes x quantity x hourly / 60)` with guards.
-- `src/farmbench/tools/registry/market-channels.ts#sell_direct` - cash sufficiency check
-  before settlement (`:982-992`, `:1247-1257`) and the labour ledger posting
-  (`:1280-1305`; the livestock branch does the same at `:1065-1091`).
-- `src/farmbench/engine/calibrated-livestock.ts#CALIBRATED_MACHINERY` (`:663-673`) -
-  average wage 1,910c/h, benefits loading 12-15% - and `#loadedWageCentsPerHour`
-  (`:675-685`) = 2,168c/h at the midpoint.
-- `src/farmbench/engine/apiary-quality.ts#apiaryExtractionLabour` (`:250-267`) - a
-  comparable labour charge does use `loadedWageCentsPerHour()`.
-- `src/farmbench/engine/automation.ts:280` and
-  `src/farmbench/tools/registry/diversification.ts:617` - the same 1,800c literal prices
-  automation and agritourism labour.
-
-## Defect (Medium)
-
-`DIRECT_LABOUR_CENTS_PER_HOUR` is a hand-written 1,800c/h literal, 17% below the
-calibrated loaded wage of 2,168c/h and unrelated to the farm's actual worker wages. The
-bunching cost is under-priced and three enterprises share the stale literal. Fix: resolve
-the loaded wage from `loadedWageCentsPerHour()` (or the bound worker's wage) with the
-literal only as a documented fallback, and add a band tying the constant to the
-calibrated wage.
-
-## Note
-
-Labour is charged per bunch sold as a flat cash cost; it consumes no crew hours and
-creates no work order, so it does not interact with the scheduler's capacity. That is a
-deliberate simplification but worth stating beside the scheduler-backed cut labour
-(`postFlowerCutLabour`), which does consume operator hours.
+- The labour debit is real and correct: 2 min/bunch × 100 bunches × 1,800 c/h / 60
+  = 6,000 c, and the ledger cash delta is exactly gross minus labour. The hourly
+  constant has multiple live consumers beyond this path.
+- **Finding F3 (HIGH):** `flowerEnterpriseBudget` only counts flower-cut labour
+  postings (`Flower cut labour (`) and `flowerCutLabour` records. The `Direct-market
+  labour: Direct florist buyer` posting is invisible to it, so after four sales that
+  posted 159,000 c of direct labour the budget still reports `labourCents: 0` and a
+  margin overstated by that amount. The observation's `cashFlow` ledger is correct;
+  only the flower-enterprise cost stack lies.
+- Minor (F9): the non-livestock path computes labour from `quantity` (lot units)
+  rather than the converted `channelQuantity` used by the capacity gate; equal for
+  bunches, drift risk for `lb`/`bu` channels.

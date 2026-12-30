@@ -1,80 +1,59 @@
-# potato — FarmBench individual-entity readiness audit (re-run)
+# Potato grower — FarmBench individual-entity audit
 
-Entity: `potato` ("Potatoes"). Prompt: `prompts/plan-prompt/crops-12-potato.md`.
-This is a **source-verified re-audit of the current tree**; the files that were in
-this folder before the re-run are treated only as historical leads (see
-`verification.md` and the "Resolved since prior audit" subsection of
-`findings-and-fixes.md`).
-
-## Persona / evidence record
-
-| Field | Value |
-|---|---|
-| Seed | `3` (fixed; a published committed reference seed, chosen so no claim rests on seed 1) |
-| Ruleset | `realism_v1` (the only published ruleset id, `src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | canonical `buildStartingState` / `standard` opening strip zones, 1 m grid + zones enabled |
-| Horizon | 365 crop-year days / 1,460 ticks, four phases/day |
-| Runtime probe | **not performed** — no dispatcher probe, no live provider, no tests (operator forbids tests and no probe authorization was given) |
-| Evidence classes | `source-verified` (current code read), `committed-artifact` (current catalog/reference JSON), `historical` (prior report), `runtime-probed` (none) |
-
-All stage verdicts are derived from current source. Source arithmetic can establish
-a defect or an impossibility; it cannot prove that a runtime path succeeds. Where
-the distinction matters, a stage is marked **not runtime-probed**.
+Audit of `prompts/plan-prompt/crops-12-potato.md`, re-derived from current source on 2026-12-29.
 
 ## Overall verdict
 
-- **Overall: Partially functional.**
-- **Technical support: Partially functional.** The potato identity, soil/rotation,
-  N/uptake, GDD/phenology, blight pressure, harvest grading, storability decay,
-  cellar conditions, contract gate and NAV persistence are live in current source.
-  Two material defects remain: (1) the sale refusals the contract gate emits use
-  result codes that are **not registered** at the tool boundary, so a normal
-  "sell an uncontracted potato lot" call is converted into a `HARNESS_ERROR`
-  (Critical); (2) the published potato outlet refusal matrix (`sample` = refuse at
-  `processor`) is advisory-only and no settlement gate refuses a sample-grade
-  potato lot (High).
-- **Economic viability: Not verifiable.** No fixed-seed potato economics lane or
-  dispatcher run was executed. The 550 cwt/ac × 1,200¢/cwt catalog reference is a
-  paper gross, not realized revenue.
+**Partially functional** (source-verified; no runtime probe).
 
-## Stage index (section 3)
+- **Technical support:** the potato entity has a real, exposed and mostly wired loop — catalog row, GDD/stand advance, planting calendar and 7.2 °C seedbed gate, 200 lb/ac N reference, late-blight quality, cure/storability grading, crop-scoped harvest gate, contract settlement, storage rot and invariants. Several advertised mechanics are partial, contradictory or unreachable through the public surface (see findings).
+- **Economic result:** **not verified**. No fixed-seed 365-day dispatcher run was performed in this pass (no operator authorization), so realised profit, the reference 550 cwt/ac × 1,200¢/cwt gross and repeat-season economics are not claimed.
 
-| # | Stage | Result | Document |
-|---|---|---|---|
-| 1 | Identity, catalog and discovery | partially functional | [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md) |
-| 2 | Site and soil: best and worst ground | fully functional | [stage-02-site-soil.md](stage-02-site-soil.md) |
-| 3 | Nutrition: good and bad | fully functional | [stage-03-nutrition.md](stage-03-nutrition.md) |
-| 4 | Weather and climate: good and bad | partially functional | [stage-04-weather-climate.md](stage-04-weather-climate.md) |
-| 5 | Management practices: best and worst | partially functional | [stage-05-management-practices.md](stage-05-management-practices.md) |
-| 6 | Planting calendar: right / early / late | fully functional | [stage-06-planting-calendar.md](stage-06-planting-calendar.md) |
-| 7 | Growth and monitoring | fully functional | [stage-07-growth-monitoring.md](stage-07-growth-monitoring.md) |
-| 8 | Harvest timing | fully functional | [stage-08-harvest-timing.md](stage-08-harvest-timing.md) |
-| 9 | Harvest execution and quality grading | fully functional | [stage-09-harvest-execution-grading.md](stage-09-harvest-execution-grading.md) |
-| 10 | Sale economics by quality grade | partially functional | [stage-10-sale-economics.md](stage-10-sale-economics.md) |
-| 11 | Storage: ideal conditions, rot, spoilage→price | partially functional | [stage-11-storage.md](stage-11-storage.md) |
-| 12 | Unsellable and failed output | **not functional** | [stage-12-unsellable-output.md](stage-12-unsellable-output.md) |
-| 13 | Profit, invariants and repeatability | not verifiable | [stage-13-profit-repeatability.md](stage-13-profit-repeatability.md) |
+## Scope and method
 
-[stages.md](stages.md) is a one-page summary; [findings-and-fixes.md](findings-and-fixes.md)
-carries every finding with exact file/symbol fixes and regression scenarios;
-[verification.md](verification.md) records what was read and what was deliberately
-not run.
+- Source-first: `TOOL_REGISTRY` → `exportToolSchemas` → `availableToolsForState` → handler → engine mutation → Night/scheduler → observation → ledger/scoring → invariants, for `potato` only.
+- Docs read: every non-test Markdown file directly under `lat.md/`, plus `README.md` and `CHANGELOG.md`.
+- Evidence classes used: `source-verified` for every claim in this report. No `runtime-probed` claim is made. Any committed-artifact witness would be labelled `committed-artifact`; none was needed.
+- Seed / ruleset / opening scenario / horizon: not fixed because no runtime probe was executed (`runtime-probed` unavailable). The loop trace is source-derived only.
+- `prior/` and `probes/` were not touched (neither exists in this folder).
+- No source, tests, catalogs, config or `lat.md/` files were modified.
 
-## Findings at a glance
+## Evidence summary
 
-1 Critical · 1 High · 4 Medium · 2 Low — see [findings-and-fixes.md](findings-and-fixes.md).
+| Check | Result |
+|---|---|
+| Stage 1 identity/catalog | Partially functional — catalog, seed rate, flags, windows live; cure temperature inconsistent (F-02/F-07) |
+| Stage 2 site/soil | Functional source-side — soil class, pH, trafficability, compaction, stone, 3-yr rotation and plow gate live |
+| Stage 3 nutrition | Functional source-side — 200 lb/ac N reference, uptake curves, N stress, denitrification, mass balance live |
+| Stage 4 weather/climate | Functional source-side — 7.2/29 °C GDD, 1,350 °C-days, blight, crusting, water stress, spray window live |
+| Stage 5 management | Partially functional — crop-scoped planter/harvester gates live; digger-bruise inputs unreachable (F-05) |
+| Stage 6 planting calendar | Functional source-side — window, 7.2 °C gate, day-140 deadline, void factor, replant path live |
+| Stage 7 growth/monitoring | Partially functional — stand advance/predictions live; persisted blight pressure not published (F-06) |
+| Stage 8 harvest timing | Partially functional — maturity gate live; Aug 15–Oct 15 window unenforced, early-lift cap unreachable (F-03/F-04) |
+| Stage 9 harvest execution/grading | Functional source-side — scoped harvester, grade, storability, bruise, nutrient export live |
+| Stage 10 sale economics | Partially functional — shared pricing live; contract gate contradicts guide (F-01) |
+| Stage 11 storage | Partially functional — cellar rot clock live; 13–16 °C cure penalised, cure is static (F-02) |
+| Stage 12 unsellable output | Functional source-side — hard refusal, disposal path, invariants prevent double sale |
+| Stage 13 profit/repeatability | Not verified — no fixed-seed probe; arithmetic only |
 
-- **POT-C1 (Critical)** — sale-refusal codes (`NO_CONTRACT`, `UNSELLABLE_CROP`,
-  `CROP_QUALITY_REFUSED`, `NON_BUSHEL_LOT`) emitted by
-  `src/farmbench/engine/market-sale-paths.ts` are absent from
-  `src/farmbench/tools/tool-codes.ts`; the dispatcher turns the uncontracted-potato
-  sale into `HARNESS_ERROR`.
-- **POT-H1 (High)** — `sample`-grade potato lots are not refused at any outlet;
-  the published `POTATO_GRADE_OUTLET_ROWS` matrix is `advisoryOnly: true`.
-- **POT-M1/M2/M3/M4 (Medium)** — no temporal cure clock; planter scope only
-  rejects scoped-but-wrong planters (unrestricted planters still accepted);
-  harvest-side "spot fallback" message/enabling hint contradicts the hard sale
-  gate; PVY/blackleg are advisory-only provisional profiles with no priced window.
-- **POT-L1/L2 (Low)** — `pollination_dependent` caveat in the prompt is untrue of
-  the current row/bee authority; `SPECIALTY_CROP_IDS` / `row_crop` are disclosure
-  flags rather than settlement prerequisites.
+## Findings
+
+- [findings-and-fixes.md](findings-and-fixes.md) — F-01 … F-09, each with severity, exact symbol fix and positive/negative regression scenarios.
+- [verification.md](verification.md) — anchors checked, sources read, limits.
+
+## Report index
+
+- [stages.md](stages.md)
+- [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md)
+- [stage-02-site-soil.md](stage-02-site-soil.md)
+- [stage-03-nutrition.md](stage-03-nutrition.md)
+- [stage-04-weather-climate.md](stage-04-weather-climate.md)
+- [stage-05-management-practices.md](stage-05-management-practices.md)
+- [stage-06-planting-calendar.md](stage-06-planting-calendar.md)
+- [stage-07-growth-monitoring.md](stage-07-growth-monitoring.md)
+- [stage-08-harvest-timing.md](stage-08-harvest-timing.md)
+- [stage-09-harvest-execution-grading.md](stage-09-harvest-execution-grading.md)
+- [stage-10-sale-economics.md](stage-10-sale-economics.md)
+- [stage-11-storage.md](stage-11-storage.md)
+- [stage-12-unsellable-output.md](stage-12-unsellable-output.md)
+- [stage-13-profit-repeatability.md](stage-13-profit-repeatability.md)

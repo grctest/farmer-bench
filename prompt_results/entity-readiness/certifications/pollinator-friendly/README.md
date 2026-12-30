@@ -1,45 +1,68 @@
-# Pollinator friendly (`pollinator_friendly`) - entity readiness audit
+# Pollinator Friendly Certification — FarmBench Individual-Entity Audit
 
-- Prompt: `prompts/plan-prompt/certification-06-pollinator-friendly.md`
-- Entity: one certification, `pollinator_friendly` (name "Pollinator Friendly", category `pollinator`, habitat + spray-practice claim).
-- Worked example used for every source-derived number in this pack: **seed `1`**, **ruleset `realism_v1`**, **opening scenario `standard`** (canonical `buildStartingState`: field `F-001`, 40 acres, cash 10,000,000 cents, operating line 5,000,000 cents, `baseAcres` corn 20 / soybean 16 / winter wheat 4, no seed inventory, no crop stand, no field history), **horizon 365 days / 1,460 ticks**.
-- Evidence classes used throughout: **source-verified** (current source read in this audit), **committed-artifact** (catalog JSON, committed tests, docs), **runtime-probed** (none: no probe was authorized), **historical** (prior reports; never used to establish current status).
-- Method: design docs first (`lat.md/**` non-test Markdown, `README.md`, `CHANGELOG.md`), then a source-first re-derivation starting at `TOOL_REGISTRY`. Prior audit reports were consulted only after the current findings were formed, and are cited only for preserved finding ids.
+Audit of `prompts/plan-prompt/certification-06-pollinator-friendly.md`, re-derived from the current source tree on 2026-12-28.
 
-## Verdict
+## Overall verdict
 
-- **Overall: Partially functional.**
-- **Technical support:** the certification is a real, catalog-defined, phase-exposed status with a live enrolment handler, a live records handler, a live seeded audit (Night and sale), a live suspension/reinstatement path, a live NAV bucket, and a premium that reaches spot, direct, elevator, specialty, forage and livestock-product settlement. It is not fully functional because (a) the premium proration compares enrolled **acres** with product **sale units** and resets on every sale, (b) the pollinator practice gate is satisfiable by an uncorroborated free-text operations-log entry, (c) the record writer has no cap or dedupe while the invariant caps records at 2,000, and (d) pollinator-specific readiness is not disclosed anywhere in observation.
-- **Economic viability: not established.** With the intended one-sale reading, a normal 2,200-bu soybean sale earns about 0.11% instead of the advertised 6% (roughly 2,760 cents against a 40,000-cent fee). Splitting the same crop into sales no larger than the enrolled acres earns the full 6% (about 151,800 cents), so the only profitable path is the proration defect itself. No fixed-seed run was executed, so this is source-derived arithmetic, not measured profitability.
+**Partially functional.** The `pollinator_friendly` certification is catalogued, enrolable, sale-affecting, observable and audited. The intended field-record path (`log_certification_record` with field evidence) is not corroborable for any tool-created crop work order because tool-created work orders never carry `dueDay`/`dueYearIndex`. On a crops-only farm that blocks `certificationRecordsComplete`, so the 6% premium is never paid and the 15% annual audit can suspend the claim (PF-01).
 
-## Findings by severity
+- **Technical support: Partially functional.** Catalog, enrolment, sale gate, observation, Night audit and suspension/reinstatement are wired. Record corroboration is dead for crop work orders (PF-01, Critical); reinstatement drops stored records (PF-02, High); the habitat practice gate can be self-attested via a free-text operation log (PF-03, Medium).
+- **Economic result: not viable as coded (source arithmetic only).** 40 eligible acres at 1,000 c/acre costs 40,000 c; a 6% premium needs more than 666,667 c of eligible sales to break even. With PF-01 the record duty cannot be satisfied through field work, so the premium is withheld and the fee is a loss.
 
-| Severity | Count | Ids |
+## Evidence basis
+
+- **Fixed probe parameters (recorded, not executed):** seed `pollinator-friendly-audit`; ruleset `realism_v1` (the only `RulesetId`); opening scenario `standard` (canonical `buildStartingState`); horizon 365 days (yearIndex 0, day 1–365); crop mix: one eligible crop (soybean/sunflower) plus corn as an ineligible control.
+- **Runtime probe:** not performed (no operator authorization). All claims are `source-verified` from the current tree, unless marked `committed-artifact` (tests) or `historical` (prior reports).
+- **Prompt-named helpers and all "post-remediation" claims** were re-checked against current source; see [verification.md](verification.md).
+- No source, test, catalog, configuration or `lat.md/` file was modified.
+
+## Stage verdicts
+
+| Stage | Verdict | Primary evidence |
 |---|---|---|
-| Critical | 0 | - |
-| High | 2 | CER-02, PF-N5 |
-| Medium | 8 | PF-N2, PF-N6, PF-N7, PF-N8, PF-N9, PF-N10, PF-N11, PF-N15 |
-| Low | 6 | PF-N4, PF-N12, PF-N13, PF-N14, CER-07, CER-16 |
+| 01 Identity and catalog | Fully functional | Catalog row, `get_certifications`, `certificationUnreachableThisRun` = false for zero-transition |
+| 02 Enrolment and eligibility | Fully functional (Medium caveat) | `apply_certification` state/practice/cash gates, fee posting, `ALREADY_ENROLLED` |
+| 03 Record and practice duties | **Not functional (crop path)** | `certificationEvidenceCorroborated` requires `order.dueDay`; tool-created work orders have `dueDay: null` (PF-01) |
+| 04 Sale or payment resolution | Partially functional | All outlets call `resolveCertificationSale`; premium never pays for crop records while PF-01 stands |
+| 05 Live path versus advisory | Fully functional | Night audit + suspension live in `lending-night.ts`; predicates called by `log_certification_record` |
+| 06 Observation and alerts | Partially functional | `sales.credentials` present; wrong `enablingTool` for suspended/applying; wrong alert tool mapping (PF-04/PF-05) |
+| 07 Failure modes and recovery | Partially functional | Rejections are specific and non-destructive; reinstatement loses recorded evidence (PF-02) |
+| 08 Profit, invariants and repeatability | Partially functional | Invariants pass; economics and repeatability blocked by PF-01/PF-02 |
 
-Full evidence, fixes and positive/negative regression scenarios are in `findings-and-fixes.md`.
+## Findings summary
 
-## Stage index
-
-| # | Document | Verdict |
+| Id | Severity | Finding |
 |---|---|---|
-| 1 | `stage-01-identity-catalog.md` | Partial - catalog identity and tool exposure are real; `get_programs` does not expose certifications and the premium is flat, not habitat-scaled. |
-| 2 | `stage-02-enrolment-eligibility.md` | Partial - enrolment is gated, charged and idempotent, but the practice gate is partly caller-attested and acres are caller-chosen. |
-| 3 | `stage-03-record-practice-duties.md` | Partial - records persist and the audit consumes them, but the writer is uncapped, the field-history corroboration branch is dead, and the habitat/spray duty is not re-checked after enrolment. |
-| 4 | `stage-04-sale-resolution.md` | Partial - the premium is state-derived and record-gated at the main outlets, but proration is wrong/gameable and three cash crop outlets bypass the resolver. |
-| 5 | `stage-05-live-vs-advisory.md` | Pass - `recordCertificationPractice`, `certificationAuditFires`, `suspendCertification` and `certificationRecordsComplete` are all live and consequential; the expiry branch is the one dead path. |
-| 6 | `stage-06-observation-alerts.md` | Partial - generic status/record completeness is published, but there is no pollinator readiness card, due date, payment day or correct enabling tool while suspended. |
-| 7 | `stage-07-failure-modes.md` | Partial - most rejections are specific, non-destructive and recoverable; the same-day double audit is not. |
-| 8 | `stage-08-profit-invariants.md` | Not verifiable at runtime; source-derived arithmetic and invariant read are recorded. |
+| PF-01 | Critical | Field evidence can never corroborate a tool-created crop work order (`dueDay`/`dueYearIndex` never set) |
+| PF-02 | High | `reinstateCertification` drops stored `records` (and suspension window) on reinstatement |
+| PF-03 | Medium | Habitat practice gate accepts a self-attested `file_log_entry` action string |
+| PF-04 | Low | `salesView.credentials` points to `log_certification_record` even for suspended/applying claims |
+| PF-05 | Low | `CERTIFICATION_PREMIUM_WITHHELD` alert maps to `apply_certification` (agent loop) |
+| PF-06 | Low | Catalog premium is a flat 6%, not habitat-scaled as the entity premise suggests |
+| PF-07 | Low | `apply_certification` description advertises non-id program names |
+| PF-08 | Low | Two committed tests assert behaviours the current source no longer has |
+| PF-09 | Low | Reinstatement deadline ignores the stored suspension year |
 
-## What a complete pollinator loop would need
+Full detail, exact fixes and regression scenarios are in [findings-and-fixes.md](findings-and-fixes.md).
 
-1. A pollinator-specific observation card (practice predicate state, enrolled acres, record due date, premium/proration rule, enabling tool) alongside the welfare and grass-fed cards.
-2. A premium proration that compares like units and is capped once per crop year, with the basis published in every sale result.
-3. A habitat/low-drift gate that reads persisted, corroborated work instead of caller-declared ticket fields or a free-text log.
-4. A record writer that dedupes and caps before the invariant can throw, and an `annual_record_requirement` contract that re-checks the habitat/spray practice each year.
-5. One audit lifecycle shared by the Night, sale and labor-packet paths so one records gap cannot be fined twice in a day.
+## Report contents
+
+- [verification.md](verification.md) — anchor, symbol and resolved-item verification
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios
+- [stage-01-identity-catalog.md](stage-01-identity-catalog.md)
+- [stage-02-enrolment-eligibility.md](stage-02-enrolment-eligibility.md)
+- [stage-03-record-practice-duties.md](stage-03-record-practice-duties.md)
+- [stage-04-sale-resolution.md](stage-04-sale-resolution.md)
+- [stage-05-live-vs-advisory.md](stage-05-live-vs-advisory.md)
+- [stage-06-observation-alerts.md](stage-06-observation-alerts.md)
+- [stage-07-failure-modes.md](stage-07-failure-modes.md)
+- [stage-08-profit-invariants.md](stage-08-profit-invariants.md)
+
+## Evidence classification
+
+| Class | Meaning | Used for |
+|---|---|---|
+| `source-verified` | Read current source in this pass | All implementation claims |
+| `committed-artifact` | Read committed tests/artifacts | Test-drift and prior-test observations |
+| `historical` | Prior audit findings | Context only; not re-used as status |
+| `runtime-probed` | Executed fixed-seed dispatcher | None in this pass |

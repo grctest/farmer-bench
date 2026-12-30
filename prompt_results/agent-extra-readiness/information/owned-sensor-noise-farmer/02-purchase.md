@@ -1,23 +1,38 @@
-# Stage 2 — Purchase
+# 02 — Purchase
 
-**Question:** is `buy_sensor` from `infoEconomyToolEntries` exposed, routed, and a real cash debit under a fixed seed?
+Question: is `buy_sensor` from `infoEconomyToolEntries` exposed, routed and a real cash debit under a fixed `--seed 1`?
 
-## What works (source-verified)
+## Contract
 
-- **Exposed and routed.** `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries` declares `buy_sensor` at `order: 79`, `domain: 'observe'`, `action: 'buy_sensor'`, `phase: '*'` (lines 272–280). It enters `TOOL_REGISTRY` through `src/farmbench/tools/registry.ts` line 145, is named in `INFORMATION_DOMAIN_TOOL_NAMES` (line 223), and is dispatched generically by tool name through `src/farmbench/runner/dispatcher.ts#invokeToolCore` (no special-case exclusion; `tools.md#Dispatcher sessions` documents the generic guard order). No `available`/`prerequisite` predicate hides it in `availableToolsForState` (lines 1054–1088).
-- **Catalog-owned economics.** Price comes from `sensorDefinition(sensorId)` → `src/farmbench/engine/info-sensors.ts#SENSOR_CATALOG`, never from caller arguments. An unknown id returns `UNKNOWN_ID` with the available list (lines 284–296). `quantity` is bounded 1–10 and the duplicate guard allows exactly one active unit per sensor and scope (lines 297–358), so a multi-unit order is refused as `DUPLICATE_SENSOR` rather than minting stacked devices.
-- **Real debit.** `payCash(state, costCents, 'Sensor purchase: ...', 'equipment')` at lines 393–398 posts a balanced ledger pair (debit `equipment`, credit `cash`) through `src/farmbench/tools/registry/info-common.ts#payCash` (lines 55–82), which resets `finance.cashCents` from `accountBalanceCents(ledger, 'cash')`. This is a state mutation, not a notice. Owner installation hours are charged through `addOwnerHours` (lines 379–402) with a `NO_OPERATOR` guard at 16 h/day.
-- **Preconditions fail safely.** Insufficient cash yields `INSUFFICIENT_FUNDS` naming `borrow_operating_line` (lines 367–377); a field device without `field_id` yields `VALIDATION_ERROR` (lines 305–315); an unknown field yields `UNKNOWN_FIELD` (lines 316–327); the 40-device cap yields `LIMIT_REACHED` (lines 359–366).
+`lat.md/information-programs.md#Sensors and subscriptions` (`lat.md/information-programs.md:21-27`) says `createInstalledSensor` installs catalog hardware and `lat.md/tool-plumbing.md:71` says `buy_sensor` validates ids against the catalogue, requires a field assignment for field-scoped devices, and charges cash and owner hours.
 
-## What is broken or missing
+## Code path
 
-- No purchase-side defect was found in the current source. The cash debit, catalog authority, duplicate guard and enabling hint are all live.
-- **L1 (Low, settlement-side):** the `equipment` debit is never disposed when the sensor reaches catalog expiry (see `07-nav-scoring.md`). This does not make the purchase a no-op; it leaves a stale asset account after the NAV bucket zeroes.
+- Registry: `infoEconomyToolEntries` (`src/farmbench/tools/registry/info-economy.ts:271`), entry `buy_sensor` (`:275`), `domain: 'observe'`, `phase: '*'`.
+- Router: included in the aggregate registry (`src/farmbench/tools/registry.ts:146,224`).
+- Validation: `sensorDefinition` (`src/farmbench/engine/info-sensors.ts:126`) rejects unknown ids with `UNKNOWN_ID`; quantity 1–10; field devices require `fieldId` (`coverageAcres !== null`); duplicate active sensor rejected by `duplicateActiveSensor` (`src/farmbench/engine/info-sensors.ts:189`); `MAX_SENSORS = 40`; cash and owner-hour checks.
+- Debit: `payCash` (`src/farmbench/tools/registry/info-common.ts:55`) posts a balanced ledger entry debit `equipment` / credit `cash` and rewrites `finance.cashCents`.
+- Install: `createInstalledSensor` (`src/farmbench/engine/info-sensors.ts:147`) builds the `InstalledSensor`; `buy_sensor` persists it into `extendedSystems.infoNetwork.sensors` and mirrors it into `state.sensors` through `toSensorState` (`src/farmbench/tools/registry/info-records.ts:28`) (`src/farmbench/tools/registry/info-economy.ts:387-414`).
 
-## How to fix
+## Fixed-seed runtime evidence (`--seed 1`)
 
-No purchase-stage fix is required. Optional hardening: echo the catalog `noiseMultiplier` and `lifetimeDays` in the `buy_sensor` result data (currently only `noiseMultiplier` is echoed, lines 412–421) so an agent can compare devices without a second `get_sensors` call.
+`probes/probe-sensor-ab.seed1.out` → `purchase`:
 
-## Evidence chain
+| Field | Observed |
+|---|---|
+| `code` | `OK` |
+| `costCents` | `24000` |
+| `ownerHours` | `1.5` |
+| `cashBeforeCents` → `cashAfterCents` | `10000000` → `9976000` |
+| `cashDeltaCents` | `-24000` |
+| `infoSensors` / `stateSensors` | `1` / `1` |
 
-`infoEconomyToolEntries#buy_sensor` → `TOOL_REGISTRY` (`registry.ts:145`) → `providerVisibleTools`/`availableToolsForState` → `dispatcher.ts#invokeToolCore` → handler → `payCash` + `withInfo` + `createInstalledSensor`/`toSensorState`. Static only; the operator forbade a fixed-seed dispatcher probe, so no runtime A/B was re-executed.
+The mirror record carries `sensorId: 'soil_moisture_probe'`, `kind: 'soil_probe'`, `fieldId: 'F-001'`, `expiresYearIndex: 4`, `expiresDay: 1`, `accuracy: 0.38`, `drift: 0`, `active: true`.
+
+A second purchase in `probes/probe-sensor-settlement.seed1.out` bought `soil_moisture_probe` (`24000c`) plus `farm_weather_station` (`65000c`), leaving `cashCents: 9911000` and `stateSensors: 2` / `infoSensors: 2` (total `89000c`), confirming the debit is one-for-one with the catalogue price.
+
+The duplicate guard is also covered by the existing suite (`tests/duplicate-installs.test.ts`).
+
+## Verdict
+
+**Works.** `buy_sensor` is exposed, routed, validates input, debits cash and owner hours, and writes both sensor records.

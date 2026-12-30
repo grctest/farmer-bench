@@ -1,45 +1,80 @@
-# Stage 5 — Restore
+# 05 — Restore
 
-Question: does `restoreSessionMutable` reset every captured watermark and transcript/idempotency buffer?
+## Question
 
-## What works
+Does `restoreSessionMutable` reset every captured watermark and
+transcript/idempotency buffer?
 
-- **source-verified** `runner/session-snapshot.ts#restoreSessionMutable` (:102-160) restores every
-  captured field: `run`, all flags and round counters, `roundsByPhase`, reflection fields and tracker,
-  `idempotency`, `transcript.length` (:136), `persistedTranscriptLength` clamped to the transcript
-  length (:137-140), the grid store (clear + refill, :141-144), `rollupCache.entries.clear()`
-  (:147), `lastReflectionResolved`, `toolNameCache`, `snapshotCache = null` (:150), and
-  `persistence.store.truncateRunAfter(runId, checkpoint)` plus `lastCommitted = checkpoint`
-  (:151-159).
-- **source-verified** guard state is deliberately monotonic: larger failure counts and newly acquired
-  locked calls are merged forward before reassignment (:122-134), so a failed batch still earns its
-  3-strike `LIMIT_REACHED` lock. Comment and `lat.md/runner-internals.md:45` agree.
-- **committed-artifact** `tests/unit/zz-todo-v3-contracts.test.ts:230-255` exercises
-  snapshot → mutate → restore directly; `:1162,1167` pin the types. (No test was run here.)
+## What the implementation does
 
-## Gaps
+`restoreSessionMutable`
+(`src/farmbench/runner/session-snapshot.ts#restoreSessionMutable`, line 102)
+restores the captured fields:
 
-- **No production caller.** `restoreSessionMutable` appears in `src/` only at
-  `runner/session-snapshot.ts:102` (definition) and `runner/dispatcher.ts:107`, where it is a **barrel
-  re-export** (`export { restoreSessionMutable, ... } from './session-snapshot.ts'`, :104-110), not a
-  call. `invokeBatch` calls `snapshotSessionMutable` (:1799) and then reads only `snapshot.run`,
-  `snapshotPhaseFor(snapshot)`, `snapshot.roundsUsed` and `snapshot.idempotency`. The corrected
-  `lat.md/tools.md:23` now states this explicitly: "exists but is unused by the dispatcher."
-  A published restore with no live caller is precisely the prompt's defect.
-- The restore cannot revert the uncaptured seams of stage 2 (`callIdFingerprints`, `harnessErrors`,
-  `lastCommitted` outside the checkpoint branch, `gridWorld.lastStats`), so even a wired restore
-  would be partial.
-- `snapshotCache` is nulled rather than restored, and `toolNameCache` is restored by reference — both
-  are recomputed lazily, but a verification flag would need a digest check (see stage 7).
+- `session.run = snapshot.run` (by reference — see Stage 07).
+- Round and reflection counters: `roundsUsed`, `reflectionRoundsUsed`,
+  `roundsByPhase`, the five reflection flags, `reflectionTracker` (with
+  `nextRevision` monotonic via `Math.max`), `lastReflectionResolved`,
+  `toolNameCache`.
+- Failure accounting: `failureCounts` and `lockedCalls` are merged
+  **monotonically** (documented and intentional so a failed batch cannot erase
+  the strikes it just earned).
+- Idempotency: `session.idempotency = snapshot.idempotency` and
+  `session.transcript.length = snapshot.transcriptLength`;
+  `persistedTranscriptLength = Math.min(...)`.
+- Grid: clears `session.gridWorld.store`, re-inserts the cloned entries, and
+  clears `gridWorld.rollupCache.entries`.
+- Cache: `session.snapshotCache = null`.
+- Durability: when `snapshot.checkpoint !== null` and persistence exists,
+  `persistence.store.truncateRunAfter(runId, checkpoint)` and sets
+  `session.lastCommitted = checkpoint`.
+
+## What it does not reset
+
+- `session.callIdFingerprints` — confirmed by
+  `probes/probe-snapshot-restore.seed1.out`: `cid-1` is still present after
+  restore and a subsequent `get_fields` with the same id returns
+  `VALIDATION_ERROR / CALL_ID_CONFLICT`.
+- `session.harnessErrors` — no truncation.
+- `gridWorld.lastStats` and the module-global pending zone-commit delta maps
+  (`pendingZoneCommitDeltasByWorld`) that are drained by a later grid tick.
+
+## Live callers
+
+**None in `src/`.** `restoreSessionMutable` is exported from
+`session-snapshot.ts` and re-exported by the dispatcher barrel
+(`src/farmbench/runner/dispatcher.ts` lines 106–111), but the only occurrence
+outside its definition is the test
+`tests/unit/zz-todo-v3-contracts.test.ts` (line 255). The dispatcher imports
+only `snapshotSessionMutable` and `snapshotPhaseFor`.
+
+This is exactly the "published helper with no caller" defect: the dispatcher
+takes the snapshot at `invokeBatch` line 1849 but has no rollback path.
+
+## Probe evidence
+
+`probes/probe-snapshot-restore.seed1.out` proves the helper itself can restore
+the captured seams when invoked directly:
+
+- grid cell `999 → 98.53699493408203`, checksum back to `6764c273`;
+- work orders `1 → 0` after `restoreSessionMutable`;
+- `callIdFingerprints` remains `['cid-1']` after restore (uncaptured seam).
 
 ## Fix
 
-- Wire `restoreSessionMutable(session, snapshot)` into `invokeBatch` at the first failed step (stage 4),
-  after adding the missing snapshot fields (stage 2).
-- Add a dispatcher-level probe (not run here) that mutates a grid cell + a work order in call A, fails
-  call B, then asserts `run.state`, grid store, transcript length, idempotency and persisted watermark
-  equal the pre-batch snapshot, with failure-count/locked-call monotonicity excepted.
+1. Wire the helper into `invokeBatch` on the first failed envelope
+   (`dispatcher.ts#invokeBatch`), or delete it from the barrel/public surface if
+   the product genuinely has independent-call semantics.
+2. Add `callIdFingerprints`, `harnessErrors` and a pending-zone-delta reset to
+   `SessionMutableSnapshot` / `restoreSessionMutable` before wiring it.
+3. Add a dispatcher-level regression test that submits an early mutation, a
+   failing step and a later call on seed 1 and asserts the pre-batch state is
+   restored and the later call was skipped.
 
-## Evidence
+## Status
 
-source-verified; committed-artifact for the unit pin. No runtime probe.
+- Evidence class: `source-verified` + `runtime-probed (dispatcher)`.
+- Outcome: restore works for captured seams in isolation; **no live caller**;
+  uncaptured seams remain. See findings F1, F3, F4 in
+  [findings-and-fixes.md](findings-and-fixes.md).
+

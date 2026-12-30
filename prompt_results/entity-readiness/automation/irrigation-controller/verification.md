@@ -1,92 +1,119 @@
-# Verification - irrigation controller (`irrigation_controller`)
+# Verification
 
-## What was verified
+Static verification of the `irrigation_controller` audit on 2026-12-28 against the current `src/` and `lat.md/` tree.
 
-Every material claim in this pack is labelled with one evidence class:
+- **Evidence classes:** all checks are **source-verified**; no **runtime-probed** claims are made. Committed artifacts were read only as context.
+- **No runtime probe executed:** no fixed-seed public-dispatcher run was authorised.
+- **Audit parameters:** seed `farmbench`, ruleset `realism_v1`, opening scenario `home_place_40` (`F-001`, 40 acres), horizon 730 days.
 
-| Class | Meaning | Used for |
-|---|---|---|
-| **source-verified** | Read from current `src/` in this tree | registry entries and phases, handlers, engine mutations, gates, constants, callers |
-| **committed-artifact** | Read from a checked-in artifact or catalog | the provider tool schemas in `docs/reference/tools/*.json`; profile/catalog numbers cross-checked against `lat.md` |
-| **runtime-probed** | From an executed run | **nothing in this pack** |
-| **historical** | An earlier audit or changelog statement | the prompt's post-remediation notes (I-F1 resolved, A-F1..A-F3 resolved) and the I-F2 recheck instruction |
+## Source symbol anchors
 
-This is a source-only audit: no `bun test`, no full check chain and no live model provider was run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
+| Anchor | File present | Symbol present | Exported | Occurrences / live caller |
+|---|---|---:|---:|---|
+| `src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_PROFILES` | yes | yes | yes | profile row 106-118; read by `buyAutomationAsset`, status, effects |
+| `src/farmbench/engine/automation-assets.ts#AUTOMATION_ASSET_KINDS` | yes | yes (re-export) | yes | 7+ |
+| `src/farmbench/engine/automation-assets.ts#MAX_AUTOMATION_ASSETS` | yes | yes | yes | 63; invariant + purchase |
+| `src/farmbench/engine/automation-assets.ts#scaleFor` | yes | yes | yes | 83; called by `scaleForAsset` |
+| `src/farmbench/engine/automation-assets.ts#scaleForAsset` | yes | yes | yes | 121; purchase + buy tool refusal |
+| `src/farmbench/engine/automation-assets.ts#buyAutomationAsset` | yes | yes | yes | 152; `buy_automation` handler |
+| `src/farmbench/engine/automation-assets.ts#useAutomationAsset` | yes | yes | yes | 268; Night `executeAutomationAsset` |
+| `src/farmbench/engine/automation-assets.ts#serviceAutomationAsset` | yes | yes | yes | 549; `service_automation` handler |
+| `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` | yes | yes | yes | 602; `sell_automation` handler |
+| `src/farmbench/engine/automation-assets.ts#automationLoadKw` | yes | yes | yes | 297; status + tests |
+| `src/farmbench/engine/automation-assets.ts#automationLoadWithinBackup` | yes | yes | yes | 305; Night + status |
+| `src/farmbench/engine/automation-assets.ts#assetForRule` | yes | yes | yes | 381; Night + `boundAssetIdsForRules` |
+| `src/farmbench/engine/automation-assets.ts#AUTOMATION_SERVICE_DUE_CONDITION_PCT` | yes | yes | yes | 700; observation + status + tests |
+| `src/farmbench/engine/automation-assets.ts#automationServiceObservation` | yes | yes | yes | 725; live in `get_automation_status` (operations.ts:980) and `observe-views.ts:3867` |
+| `src/farmbench/engine/automation-assets.ts#automationAssetConditionAlerts` | yes | yes | yes | 844; live in `operations.ts:981` and `observe-views.ts:7643` |
+| `src/farmbench/engine/automation-effects.ts#AUTO_IRRIGATION_UNIFORMITY_GAIN` | yes | yes | yes | 603; read at 641 |
+| `src/farmbench/engine/automation-effects.ts#autoIrrigationTuning` | yes | yes | no (private) | 606; live at `applyAutomationEffect` 1018 |
+| `src/farmbench/engine/automation-effects.ts#applyAutomationEffect` | yes | yes | yes | 999; Night `executeAutomationAsset` |
+| `src/farmbench/engine/automation.ts#runNightAutomations` | yes | yes | yes | 565; called at `scheduler/index.ts:2326` |
+| `src/farmbench/engine/power-system.ts#powerAvailable` | yes | yes | yes | 268; Night, status, scoring |
+| `src/farmbench/engine/power-system.ts#generatorUsable` | yes | yes | yes | 165; `powerAvailable` |
+| `src/farmbench/engine/power-system.ts#advancePowerNight` | yes | yes | yes | 427; `runNightAutomations` 893 |
+| `src/farmbench/engine/power-system.ts#lowGeneratorReserveAlert` | yes | yes | yes | 914; live in `operations.ts:1086` and `observe-views.ts:7598` |
+| `src/farmbench/tools/registry/operations.ts#buyAutomationAsset` | yes | yes (handler inside tool entry) | n/a | 767-829; `buy_automation` |
+| `src/farmbench/tools/registry/operations.ts#set_automation` | yes | yes | n/a | 466-612 |
+| `src/farmbench/tools/registry/operations.ts#service_automation` | yes | yes | n/a | 882-938 |
+| `src/farmbench/tools/registry/operations.ts#get_automation_status` | yes | yes | n/a | 940-990 |
+| `src/farmbench/tools/registry/operations.ts#get_power_status` | yes | yes | n/a | 1045-1110 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 83 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 5509; `observe.ts:6488` includes infrastructure automation |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 150; purchase/service/maintenance/labour |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 256; invokes leverage + advanced systems |
+| `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` | yes | yes | yes | 1726; work-order completion |
+| `src/farmbench/engine/observe-views.ts#projectAutomationView` | yes | yes | yes | 3866; observation |
+| `src/farmbench/engine/scheduler/index.ts` (Night call) | yes | n/a | n/a | 2324-2331 |
 
-## Fixed reasoning basis
+`autoIrrigationTuning` is intentionally private; its absence from the export list is not a defect (the prior report's “not exported” finding is withdrawn).
 
-| Item | Value |
-|---|---|
-| Seed | `entity-irrigation-1` (chosen for this audit; no run executed) |
-| Ruleset | `realism_v1` (the only ruleset resolved by `resolveRunConfig`) |
-| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
-| Horizon | 365 days / 1,460 ticks |
-| Entity | one `irrigation_controller`, rule kind `irrigation_timer` |
-
-## Corpus read
-
-All non-test Markdown directly under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Prior reports were consulted only after the source-first findings were formed: the previous pack in this folder was thin and recorded no finding IDs, so I-F1/I-F2/A-F1..A-F3 were taken from the prompt's historical notes and rechecked against current source (I-F2: the Night switch does pass `rule.assetId`; the provider schema still cannot express it, IC-M1).
-
-## Source inspected (pack-specific)
+## Source files cited
 
 - `src/farmbench/engine/automation-profiles.ts`
 - `src/farmbench/engine/automation-assets.ts`
 - `src/farmbench/engine/automation.ts`
 - `src/farmbench/engine/automation-effects.ts`
 - `src/farmbench/engine/power-system.ts`
-- `src/farmbench/engine/water-rights.ts` (`pivotUniformityFactor`, `hasIrrigationSystem`, `applyIrrigateCompletion`)
-- `src/farmbench/engine/water-operations.ts` (`servicePivot`)
-- `src/farmbench/engine/crop-zone-commit.ts` (`ZONE_DE_OPS`, `applyZoneDECommit` `irrigate_run`)
-- `src/farmbench/engine/scheduler/index.ts` (`runNightAutomations` call site, D/E zone fan-out)
-- `src/farmbench/engine/scheduler/capacity.ts` (`overheadReserveHoursForState`)
-- `src/farmbench/engine/scheduler/work-orders.ts` (`createWorkOrder`, `activateWorkOrder`, `cancelWorkOrder`)
-- `src/farmbench/engine/state/advanced-systems-state.ts` (`AUTOMATION_RULE_KINDS`, `AutomationRuleState`)
-- `src/farmbench/engine/state/invariants-advanced-systems.ts` (`assertAutomation`)
-- `src/farmbench/engine/state/invariants-extra.ts` (`assertLeverageState`)
-- `src/farmbench/engine/state/invariants.ts` (hub call, operation/effect coupling)
-- `src/farmbench/engine/scoring.ts` (`automationCapitalCents`, `collectRawSums`, `assembleNav`, haircuts, bucket bases/producers)
-- `src/farmbench/engine/tax.ts` (`postTaxDepreciationNight`)
-- `src/farmbench/engine/observe.ts`, `observe-views.ts`, `observe-alerts.ts` (automation view, alert fan-in, `NOTICE_TOOL_BY_CODE`)
-- `src/farmbench/engine/tick.ts`, `src/farmbench/engine/scenario.ts`
-- `src/farmbench/tools/registry.ts` (`isReadTool`, `readToolArgKeys`, `mutationToolArgKeys`)
-- `src/farmbench/tools/registry/operations.ts`, `field-work.ts`, `machinery-configure.ts`, `water-operations.ts`
-- `src/farmbench/tools/input-schema-fallbacks.json`, `src/farmbench/tools/tool-codes.ts`
+- `src/farmbench/engine/water-rights.ts`
+- `src/farmbench/engine/water-operations.ts`
+- `src/farmbench/engine/crop-completion.ts`
+- `src/farmbench/engine/scheduler/index.ts`
+- `src/farmbench/engine/scheduler/work-orders.ts`
+- `src/farmbench/engine/scheduler/machine-capability.ts`
+- `src/farmbench/engine/state/advanced-systems-state.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/state/invariants-extra.ts`
+- `src/farmbench/engine/state/invariants-advanced-systems.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/scenario.ts`
+- `src/farmbench/engine/run-config.ts`
+- `src/farmbench/tools/registry/operations.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/input-schema-fallbacks.ts` / `input-schema-fallbacks.json`
+- `src/farmbench/engine/scheduler/capacity.ts`
+- `src/farmbench/engine/direct-channels.ts`
+- `src/farmbench/catalog/data/parcels.json`
+- `src/farmbench/catalog/data/equipment.json`
 
-## Committed artifacts
+## lat.md references read
 
-- `docs/reference/tools/operations.json` - `set_automation` provider schema (no `assetId`).
-- `docs/reference/tools/operations-5.json` - `buy_automation` (no `linkedId`).
-- `docs/reference/tools/operations-7.json` - `report_grid_outage` (no `days`/`cause`/`extend`), `service_automation`, `get_automation_status`.
-- `docs/reference/tools/field-work-4.json` - `inspect_pivot` (no `fieldId`/`uniformityPct`/`service`).
-- `docs/reference/tools/machinery-2.json` - `refuel_generator`.
-- `src/farmbench/catalog/data/parcels.json` - only `irrigated_120` carries `irrigation_pivot`.
-- `src/farmbench/catalog/data/equipment.json` - `irrigation_pivot` machine row (12,000,000c, `irrigate_run`/`winterise_irrigation`).
+| Reference | Resolved | Used for |
+|---|---|---|
+| `lat.md/scheduler.md` | yes | standing Night automations, capital automation, `no_execution_seam` |
+| `lat.md/land-water.md` | yes | water rights, well capacity, pivot uniformity, power |
+| `lat.md/weather.md` | yes | field weather, soil water, irrigation timer |
+| `lat.md/community-welfare.md` | yes | frost/water herd seams |
+| `lat.md/enterprise-economics.md` | yes | capital, compliance |
+| `lat.md/scoring.md` | yes | NAV buckets and haircuts |
+| `lat.md/finance-night.md` | yes | Night posting |
+| `lat.md/environmental-systems.md` | yes | storm outage, infrastructure integration |
+| `lat.md/tool-catalog.md` | yes | tool groups |
+| `lat.md/tool-domains.md` | yes | schemas/aliases |
+| `lat.md/tool-plumbing.md` | yes | dispatcher/handlers |
+| `lat.md/tools.md` | yes | registry |
+| `lat.md/providers.md` | yes | stale `AUTOMATION_ASSET_WORN_OUT` mapping (IC-08) |
+| `README.md` / `CHANGELOG.md` | yes | orientation |
 
-## Probes
+## Result codes and registration checks
 
-None. No dispatcher probe was authorised, so every dynamic path is marked **not re-probed**. Conclusions about runtime behaviour are inferences from source (for example that `applyZoneDECommit` is reached for an unzoned order on a zoned field), not observations.
+- `buy_automation`, `sell_automation`, `service_automation`, `set_automation`, `get_automation_status`, `report_grid_outage`, `get_power_status` each have exactly one registry entry in `operations.ts`.
+- All are `agentSafe` (not placeholder) and admitted by `providerVisibleTools`/`availableToolsForState` in the operations group; phases are `M/A/E` for mutations and `*` for status.
+- `set_automation`'s provider schema admits `assetId` (`AUTOMATION_HANDLER_ARG_KEYS`) and the numeric/alias rule fields; `sell_automation` has an explicit schema; `buy_automation`, `service_automation`, `get_power_status`, `report_grid_outage` have generated fallback schemas with the read keys.
+- No duplicate or shadow registration was found.
 
-## Limits
+## Prior findings status
 
-- Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds.
-- Economic conclusions are arithmetic on published engine constants (Stage 12), not a profitable seed.
-- No golden or reference artifact was run or regenerated.
-- The exact tool-schema findings use the checked-in schema artifacts; if the artifacts are stale relative to `providerVisibleTools()`, the source reasoning in `registry.ts` still yields the same result (the description-driven narrowing).
+- I-F1 — **resolved** (live `applyAutomationEffect` switch to `autoIrrigationTuning`).
+- A-F1/A-F2/A-F3 — **resolved** (schema, worn-out enabling tool, resale).
+- I-F2 — **resolved for execution** (`rule.assetId` passed at `automation.ts:590-593`); narrow binding-mismatch issue reopened as IC-03.
 
-## Evidence class per finding
+## Remaining uncertainty
 
-| Finding | Class |
-|---|---|
-| IC-H1 | source-verified |
-| IC-H2 | committed-artifact + source-verified |
-| IC-M1 | committed-artifact + source-verified |
-| IC-M2 | committed-artifact + source-verified |
-| IC-M3 | source-verified + committed-artifact (parcels) |
-| IC-M4 | committed-artifact + source-verified |
-| IC-M5 | source-verified |
-| IC-M6 | source-verified |
-| IC-L1 | source-verified |
-| IC-L2 | source-verified |
-| IC-L3 | source-verified |
-| IC-L4 | source-verified |
-| IC-L5 | source-verified |
+- Runtime behavior, the exact fixed-seed field-moisture trajectory and actual season profitability were **not probed**. The economic conclusion is source arithmetic only.
+- The opening-scenario pivot prerequisite (IC-01) and the 12,000,000¢ pivot requirement (IC-10) are derived from the persisted opening state and catalog, not from a live dispatcher run.

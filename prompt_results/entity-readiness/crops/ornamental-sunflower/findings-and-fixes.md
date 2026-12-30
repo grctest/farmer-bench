@@ -1,26 +1,295 @@
-# Findings and fixes — `sunflower_flowers`
+# Findings and fixes
 
-Evidence class for every row: **source-verified** (static; no runtime probe). Severity scale: Critical (core-loop blocker / state corruption / money mint), High (advertised capability dead / materially misleading / economically exploitable / major compliance gap), Medium (partial mechanic / hidden state / material agent friction), Low (localized schema/document/helper drift), Informational (disclosed provisional magnitude).
+Re-derived from current source on 2026-12-29 for `sunflower_flowers`.
+Evidence class: `source-verified` only. No runtime probe was run.
 
-No Critical or High finding was found: the crop has a live, separated end-to-end loop and no oilseed alias. Four Medium, four Low and one Informational item remain.
+Every finding includes the exact file/symbol fix and a positive and negative
+regression scenario. Findings are ranked Critical (core-loop blocker, state
+corruption, harness crash or money mint), High (advertised capability dead,
+materially misleading, economically exploitable or major compliance gap),
+Medium (partial mechanic, hidden state or material agent friction), Low
+(localized schema/document/helper drift).
 
-| ID | Severity | Finding | Exact fix (file#symbol) | Positive / negative regression |
-|---|---|---|---|---|
-| OS-01 | Medium | Rain and wind damage to open blooms and long stems is not priced into the florist grade. `harvestQualityOverlay`'s flower branch ignores `rainDamagePct` and has no wind input; both callers pass `rainDamagePct: 0`. Infection/hail/frost/water/delay channels *are* priced, so this is a partial damage model, not a dead channel. | `src/farmbench/engine/flower-quality.ts#FlowerQualityInput`/`#flowerHarvestGrade`: add persisted `rainDamagePct`, `windDamagePct` fields and subtract them in the stress score; `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay`: pass them from field/weather truth into `evaluateFlowerQuality`; replace `rainDamagePct: 0` at `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` and `src/farmbench/engine/crop-zone-commit.ts` flower-harvest branch. | Positive: a rain/wind-soaked cut grades `florist_b/c` instead of `florist_a`. Negative: a calm cut keeps its current grade. |
-| OS-02 | Medium | The `fs25_boosted` pollination response moves **bunch count only**, not stem/bloom grade. `pollinationFactor` multiplies `biologicalYieldPerAcre` (`phenology.ts#advanceCropStandTick`), but `addQualitySample`/`dailyQualityProduct` exclude it and `evaluateFlowerQuality` takes no pollination input; a paid hive cannot improve stem length, bloom count or grade. It is a real yield effect (not a notice-only stub), hence Medium rather than High. | `src/farmbench/engine/flower-quality.ts#evaluateFlowerQuality`/`#flowerHarvestGrade`: accept a persisted `pollinationFactor` and apply it to `stemLengthCm`, `bloomCount` and the grade stress score; `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay`: pass `stand.qualityHistory` pollination mean (or a new stand field) into it. | Positive: an adequately hived field earns a higher grade at the same stand quality. Negative: a no-hive field keeps the current grade and lower bunch count. |
-| OS-03 | Medium | The cut lot is not linked to its cooler and is not capacity-gated at cutting. `applyFlowerHarvestCompletion` checks only `flowerCoolingGate` (serviceability), stamps `holdingTempC`/`holdingRhPct`, and never calls `flowerCoolerCapacityGate` nor sets `storageStructureId`. Consequently `flowerLotHoldingFailed` returns false for the cut lot, a failed cooler cannot downgrade it at sale, storage-occupancy invariants skip it, and a lot larger than the 2,400-bunch cooler is minted anyway. `holdFlowers` is the only capacity-gated, structure-stamping path. | `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`: after `flowerCoolingGate`, call `flowerCoolerCapacityGate(state, Math.round(bunches), cooling.structureId)`; on refusal queue the order with `COOLER_FULL` (mirror the `COOLING_REQUIRED` branch) and mint nothing; on success add `storageStructureId: cooling.structureId` to the `harvestToInventory` input. | Positive: an over-capacity cut refuses/queues with `COOLER_FULL` and no lot; a serviceable-cooler failure downgrades the held lot at sale. Negative: a within-capacity cut mints one integer bunch lot with a cooler link, unchanged count. |
-| OS-04 | Medium (economic) | The dedicated `settle_florist_demand` outlet caps a crop-year at 120–480 bunches (`FLORIST_DEMAND_MIN_BUNCHES`/`MAX_BUNCHES`), far below one acre's 5,400-bunch ceiling / 1,800 bunches per cut. A full crop cannot clear its cut through this tool. `sell_direct`/`florist_direct` (2,400 bunches/day) is an adequate alternate florist outlet, so this is material friction, not a hard sales blocker. | `src/farmbench/engine/flower-enterprise.ts#FLORIST_DEMAND_MIN_BUNCHES`/`#FLORIST_DEMAND_MAX_BUNCHES`/`#floristDemandCapBunches`: scale the cap per booked acre/cut (e.g. derive from `yield_ceiling`/`expected_cuts_per_year`), or document `sell_direct` as the primary outlet and keep this as a small contract-like channel. | Positive: a one-acre cut can settle its full take through `settle_florist_demand`. Negative: a cull lot still cannot earn `florist_a` and `CAPACITY_EXCEEDED` still refuses an over-request. |
-| OS-05 | Low | `ROTATION_INTERVAL_YEARS` has no `sunflower_flowers` (nor `cut_flowers`) row, so the Sclerotinia interval silently defaults to 1 year while oilseed `sunflower` is 2. Host-group pressure is still live via `ROTATION_PATHOGEN_HOST_GROUPS`, so the seam works but decays too quickly. | `src/farmbench/engine/crop-quality.ts#ROTATION_INTERVAL_YEARS`: add `sunflower_flowers: 2` (and `cut_flowers: 2`). | Positive: `rotationPathogenPressure` charges 2-year-decayed Sclerotinia pressure after a `sunflower`/`sunflower_flowers` predecessor. Negative: non-host rotations unchanged. |
-| OS-06 | Low | `predictedFloweringDay` is not recomputed after a cut. The non-final-cut reset clears GDD/quality/accumulator but keeps `plantingDay`; `advanceCropStandTick` re-derives the date from that unchanged `plantingDay`, so every successive cut cycle publishes the *first* cycle's bloom date, not the next one. | `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` (non-final branch, stand reset): recompute with `predictedFloweringDayFor({ plantingDay: <cycle-start day>, gddTarget: stand.gddTarget })` (or set the per-cut cycle-start day on the reset stand), from `src/farmbench/engine/phenology.ts#predictedFloweringDayFor`. | Positive: `get_field_status.predictedFloweringDay` advances after the first cut. Negative: the first-cycle date is bit-identical. |
-| OS-07 | Low | The `FLOWERING_HEAT_RULES` term in `flowerHarvestGrade` is dead in the live harvest path: `evaluateFlowerQuality` is called only from `harvestQualityOverlay`, which never passes `floweringHotDays`. Heat still lowers grade *indirectly* through `evaluateCropKillGates` → `thermalQuality` → `cumulativeQuality`, so the channel is not entirely absent — this is code/doc drift plus a dead explicit input. `lat.md/flowers.md` claims the band is consumed. | `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay`: add `floweringHotDays: stand.floweringHotDays` to the `evaluateFlowerQuality` call (stand type already allows the field); keep the `flowerHarvestGrade` band as the authority. | Positive: a bloom with persisted hot days grades lower explicitly. Negative: a cool bloom is unchanged. |
-| OS-08 | Low | `get_crop_guide` does not publish the catalog `cutting.windows`, `expected_cuts_per_year` or `maturity_stage` for flower crops: `cropGuide.harvestWindow` is only populated for `harvest.kind === 'date_range'` (null for `sunflower_flowers`), and `bulletin.stages` names `bloom` but not the July/Aug/Sep windows. `get_field_status` does publish `flowerCutting`, so the agent is not blind, but the advertised guide omits the cut calendar. | `src/farmbench/tools/registry/observability.ts#getCropGuide`: add `cutting: catalogCrop.cutting` (windows, expected cuts, `maturity_stage`) to `cropGuide` for `isFlowerCropId(catalogCrop.id)`. | Positive: the guide names the three July–September windows and `flowering` maturity. Negative: non-flower guides are unchanged. |
-| OS-09 | Informational | Catalog magnitudes (calendar, GDD, seeding, yield, economics, nitrogen) are all `estimate`/`low`; the 900¢/bunch quote, 5,400 bunch/ac ceiling and 95 lb/ac N are provisional, not calibrated buyer quotes. | `src/farmbench/catalog/data/crops/sunflower_flowers.json#provenance` and `lat.md/flowers.md`: replace with sourced values when buyer/horticultural data arrives; until then keep the disclosure in `get_crop_guide`/observation. | Positive: guide discloses the confidence band. Negative: a provisional value is not presented as calibrated. |
+No Critical finding was found: the loop exists end to end.
 
-## Resolved since prior audit (do not re-report as open)
+---
 
-- **Prior OS-02 (final-stand fraction) is resolved in current source.** `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` now reads `crop.planting.typical_final_stand_fraction` and folds it into `yieldPopulationFactor` (lines 1025–1026), so the 0.86 stand fraction reaches realised bunch yield.
-- **Distinct crop id / Sclerotinia group / boosted pollination (prompt "OS-02 absence premise")** are live: `CROP_IDS` contains both ids, `ROTATION_PATHOGEN_HOST_GROUPS` includes both flower ids in `sclerotinia`, and `bees.ts` gives `sunflower_flowers` the `fs25_boosted` sensitivity. No missing-id or missing-crop-row finding is warranted.
-- **Advisory-only water-stress helper** is resolved: `waterStressKyDiagnostics` (`src/farmbench/engine/agronomy.ts`) reaches `observe-alerts.ts`, `observe-views.ts` and `tools/registry/observability.ts`.
-- **Caller-controlled sale pricing** is resolved: `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` is the price authority; `sell_spot`/`sell_direct` echo caller price keys as ignored. Proposed work orders bind or queue before seed consumption.
-- **`MULCH_BONUS_CROPS`** is in `timing-curves.ts` and consumed at harvest; grain handling resolves the correct profile rather than a missing-profile default.
-- **No oilseed alias**: `SEED_BUSHEL_CROP`, `waterStressCropIdFor`, `MARKET_PRICE_UNITS`, `bushelOnlyLotBlock`, `harvestQualityOverlay` and the grain-handling profile all keep `sunflower_flowers` on the ornamental/bunch path. A silent bushel/test-weight/self-heating route is **not** present.
+## F-01 — High — Rain/wind bloom damage is never priced
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`
+  passes `rainDamagePct: 0` into `harvestQualityOverlay`; the zoned sibling
+  `src/farmbench/engine/crop-zone-commit.ts` does the same.
+  `src/farmbench/engine/flower-quality.ts#evaluateFlowerQuality` accepts no
+  moisture/wind input. There is no bloom-stage rain or wind damage channel for
+  flowers anywhere in `agronomy.ts` or `crop-kill-gates.ts`.
+- **Why it matters:** open-bloom rain and wind are the defining physical risk
+  for a cut-stem crop (petal shatter, bent stems, bloom abortion). A stand can
+  pass through a storm in the cut window and still grade `florist_a` if its
+  cumulative-quality product holds. The comment in
+  `harvestQualityOverlay` says the input exists for other crops, so the flower
+  call is an explicit hard-coded zero.
+- **Fix:** derive a persisted daylight rain/wind bloom-damage share (for
+  example from `field.rainMmLast24h` and weather wind on stand days whose stage
+  is `flowering`) and feed it into `evaluateFlowerQuality` as a new
+  `physicalDamagePct` input; pass the persisted value rather than `0` from both
+  `applyFlowerHarvestCompletion` and the zone commit. Keep the existing
+  hail/frost accumulation.
+- **Positive regression:** a `sunflower_flowers` stand in `flowering` that
+  records a >25 mm rain event (or a high-wind day) before cutting yields a
+  lower `flowerHarvestGrade` and a non-zero `damagePct`; an identical dry,
+  calm stand grades `florist_a`.
+- **Negative regression:** `applyFlowerHarvestCompletion` must not read a
+  caller-supplied damage label; a caller cannot raise the grade by omitting or
+  overriding any input.
+
+---
+
+## F-02 — Medium — Pollination changes bunch count only, not stem/bloom grade
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate`
+  applies `record.pollinationFactor` only to the `biologicalYieldPerAcre`
+  increment. `cumulativeQuality`, which `flowerHarvestGrade` reads, does not
+  include pollination. `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade`
+  has no pollination input. `src/farmbench/engine/pollination-crops.ts` gives
+  `sunflower_flowers` `[0.5, POLLINATION_EFFECT_SENSITIVITY['fs25_boosted']]`,
+  so the live factor is ±7.5% on bunch count.
+- **Why it matters:** the catalog's `pollination_effect: fs25_boosted` and the
+  crop's audit definition make pollination a *quality* driver (bloom fill and
+  stem quality), not only a count driver. A pollination-perfect stand gets no
+  grade lift.
+- **Fix:** add a persisted `pollinationFactor` read (the existing
+  `qualityHistory[].pollinationFactor` is already persisted) into
+  `flowerHarvestGrade`/`evaluateFlowerQuality` as a bounded grade modifier
+  (positive and negative around 1.0), and thread it from
+  `harvestQualityOverlay` in `crop-quality.ts`.
+- **Positive regression:** with the same stand state, a stand with the published
+  hive count grades at least as high as one with zero hives; the `florist_a`
+  threshold is reachable only with adequate pollination (where appropriate).
+- **Negative regression:** zero hinges must still not refuse sale; bunch count
+  must remain the only existing effect and the grade lift must be bounded.
+
+---
+
+## F-03 — Medium — `predictedFloweringDay` is not recomputed after a repeat cut
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`
+  resets a non-final cut to `stage: 'planted'`, `gddAccrued: 0` but leaves
+  `predictedFloweringDay` untouched. On the next night,
+  `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate` recomputes it
+  from `stand.plantingDay` (still the original planting date), so the projection
+  stays pinned to the first bloom date for every later cut.
+- **Why it matters:** the field read and `get_crop_guide`-style planning then
+  publish a bloom date in the past for cuts 2 and 3. An agent scheduling the
+  next cut window sees stale state.
+- **Fix:** in the non-final-cut reset and in
+  `advanceStandDayWithClimate`, use the cycle start day
+  (`stand.flowerCutting.cycleStartDay`) as the projection origin for flower
+  stands: `predictedFloweringDayFor({ plantingDay: cycleStartDay, gddTarget })`.
+  Same change in the zone-stand reset.
+- **Positive regression:** after cut 1 the next `predictedFloweringDay` equals
+  `cycleStartDay + round(0.5 * gddTarget / CALIBRATED_DAILY_GDD)` and advances
+  as GDD accrues.
+- **Negative regression:** a non-flower stand's `plantingDay`-based projection
+  is unchanged.
+
+---
+
+## F-04 — Medium — `gddToNextCut` uses the maturity target, not the bloom threshold
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/observability.ts` (field status
+  `flowerCutting.gddToNextCut`) and
+  `src/farmbench/engine/observe-views.ts` both compute
+  `gddTarget - gddAccrued`. The cut gate
+  (`src/farmbench/engine/phenology.ts#stageForStandGdd`) opens `flowering` at
+  `gddTarget * STAGE_GDD_FRACTIONS.flowering` = `0.5 * gddTarget`.
+- **Why it matters:** for `sunflower_flowers` (target 720) the readout reports
+  ~720 GDD remaining when the stand is actually cuttable at ~360 GDD. An agent
+  that trusts it waits through (or past) the cut window.
+- **Fix:** report the remaining GDD to the bloom threshold:
+  `Math.max(0, 0.5 * gddTarget - gddAccrued)` (or better, the delta to the next
+  `cycle` window). Use one shared helper in `phenology.ts` so both readouts
+  agree.
+- **Positive regression:** a freshly planted stand reports ~360 GDD to next cut;
+  a stand at 359 GDD reports ~1.
+- **Negative regression:** the gate still requires `stage === 'flowering'` and
+  the calendar window; no cut becomes possible before bloom.
+
+---
+
+## F-05 — Medium — Cut windows are not exposed by any tool
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/observability.ts` (`get_crop_guide`)
+  builds `window.harvest` only for `harvest.kind === 'date_range'`; the flower
+  catalog uses `harvest.kind: 'months'`, so `harvestWindow` is `null`, and the
+  guide never includes `catalogCrop.cutting.windows` or `expected_cuts_per_year`.
+  No other registry entry returns `cutting`. `get_field_status` only exposes
+  the post-plant counter.
+- **Why it matters:** the cut window dates (July 5–25, Aug 5–25, Sep 5–25) and
+  the 3-cut cap are the crop's central scheduling rule, but an agent playing
+  only through tools cannot read them before planting.
+- **Fix:** in `get_crop_guide`, add a `cutting` block
+  (`expectedCutsPerYear`, `maturityStage`, `windows` with calendar dates and
+  run-day conversions) to `cropGuide`, and in
+  `catalogDetail` emit `harvestMonths` (already) plus the cut windows.
+- **Positive regression:** `get_crop_guide` for `sunflower_flowers` returns the
+  three windows and the 3-cut ceiling.
+- **Negative regression:** non-flower crops return `cutting: null` with no
+  change to their `harvestWindow`.
+
+---
+
+## F-06 — Medium — No flower stem/grade outlook and no next-enabling tool in `get_field_status`
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/observe-views.ts#harvestExplainView` returns
+  `undefined` for `isFlowerCropId`; the only flower-specific readout is
+  `flowerCutting`. `src/farmbench/tools/registry/observability.ts` has no
+  flower quality projection, and its `nextEnablingTool` exists only for a
+  sorghum block.
+- **Why it matters:** prompt stage 7 requires `get_field_status` to publish a
+  stem-quality outlook and the next enabling tool. Today an agent can see water
+  stress and heat days but cannot see the projected florist grade, stem length
+  or bloom count of the standing stand.
+- **Fix:** add a `flowerOutlook` block to the field view built from
+  `evaluateFlowerQuality` over the logged stand (same helper as harvest) plus
+  the crop's `cutting.windows`; and set a general `nextEnablingTool` (for
+  flowers: `get_weather_forecast` / `manage_bees` / `harvest_field`).
+- **Positive regression:** a flowering `sunflower_flowers` field's status shows
+  a projected grade and stem length consistent with `evaluateFlowerQuality`.
+- **Negative regression:** the outlook is advisory-only and never mutates state
+  or settlement; non-flower field payloads are byte-identical.
+
+---
+
+## F-07 — Medium — Annual florist demand cap is far below per-acre supply
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/flower-enterprise.ts#FLORIST_DEMAND_MIN_BUNCHES`
+  = 120 and `#FLORIST_DEMAND_MAX_BUNCHES` = 480 per crop-year (used by
+  `settleFloristDemand` and `settle_florist_demand`). The catalogue ceiling is
+  5,400 bunch/ac. `sell_direct` to `florist_direct` is separate and capped at
+  2,400 bunches/day.
+- **Why it matters:** a 1-acre stand produces thousands of bunches; the
+  dedicated florist demand route can sell at most 480 per year. Agents who use
+  the named `settle_florist_demand` path hit `CAPACITY_EXCEEDED` for typical
+  production, while the daily `sell_direct` channel can absorb thousands per
+  day. The two limits are inconsistent for the same buyer.
+- **Fix:** scale the florist headroom with harvested/producing acreage (for
+  example `min(bunch ceiling × acres, …)` or a per-acre demand band), or
+  document and enforce that `settle_florist_demand` is a standing-order top-up
+  on top of `sell_direct`. Keep one published demand authority.
+- **Positive regression:** a 1-acre crop can settle its realistic bunch volume
+  through the florist path without an artificial 480-bunch ceiling.
+- **Negative regression:** a caller cannot exceed the state-derived cap or
+  pass `headroomBunches`/`priceCents`.
+
+---
+
+## F-08 — Medium — Flower harvest gates on cooler existence, not cooler capacity
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`
+  (and the zoned sibling) call `flowerCoolingGate(state)` which only checks a
+  serviceable cooler exists. `flowerCoolerCapacityGate` is only consulted by
+  `hold_flowers` in `src/farmbench/tools/registry/storage.ts#holdFlowers`.
+- **Why it matters:** a 1-acre, 5,400 bunch ceiling exceeds the 2,400-bunch
+  `FLOWER_COOLER_BUILD_SPEC.capacityBunches`. A cut can mint a lot larger than
+  the cooler can ever hold; the overflow cannot pass `flowerLotCoolingGate`, so
+  it can neither be cooled (COOLER_FULL) nor sold (COOLING_REQUIRED).
+- **Fix:** apply `flowerCoolerCapacityGate` to the harvest amount (or split and
+  queue the overflow), publishing `COOLER_FULL` with `enablingTool` rather than
+  minting an unholdable lot.
+- **Positive regression:** a cut that exceeds cooler capacity refuses/queues
+  with `COOLER_FULL` and no lot is minted; a second cooler or a smaller cut
+  succeeds.
+- **Negative regression:** a cut within capacity still mints the lot and keeps
+  the existing cooling gate at sale.
+
+---
+
+## F-09 — Low — `ROTATION_INTERVAL_YEARS` has no `sunflower_flowers` (or `cut_flowers`) row
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/crop-quality.ts#ROTATION_INTERVAL_YEARS`
+  omits both flower ids, so `rotationPathogenPressure` and
+  `diseaseIntervalInoculum` use the `?? 1` fallback. The shared Sclerotinia host
+  group still produces pressure (verified: `ROTATION_PATHOGEN_HOST_GROUPS`
+  lists `sunflower_flowers`, `cut_flowers`, `sunflower`, `dry_bean`, `canola`).
+- **Why it matters:** the "2-year interval" protection for a Sclerotinia host is
+  not expressible for the flower crop; continuous flower slicing is only
+  penalised by the host-group heuristics, not the crop's own interval.
+- **Fix:** add `sunflower_flowers: 2` (and `cut_flowers: 2`) to
+  `ROTATION_INTERVAL_YEARS`, or move the interval into the crop catalog so
+  `sunflower_flowers.json` owns it.
+- **Positive regression:** planting `sunflower_flowers` the year after
+  `sunflower` raises `rotationPathogenPressure` above the same-crop-only case
+  and the planting warning names the shared Sclerotinia host.
+- **Negative regression:** a clean 2-year gap yields zero interval inoculum.
+
+---
+
+## F-10 — Low — Catalog display name does not match the named entity
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/catalog/data/crops/sunflower_flowers.json` sets
+  `name: "Ornamental sunflowers (cut stems)"`, while the audit prompt names
+  "Ornamental/sunflower cut flowers".
+- **Fix:** align the catalog name (or the documentation) to one canonical
+  display name and sync any test fixture that pins the text.
+- **Positive regression:** `get_crop_guide` returns the canonical name.
+- **Negative regression:** crop id and schema are unchanged.
+
+---
+
+## F-11 — Low — No `FINAL_PLANTING_DAYS` entry for `sunflower_flowers`
+
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_DAYS` has no
+  `sunflower_flowers` (or `cut_flowers`) row; `finalPlantingCoverage` returns
+  `no_deadline_priced`. `src/farmbench/engine/insurance-engine.ts` deliberately
+  excludes flowers from bushel insurance (`cropPolicyActiveFor` returns false,
+  `createInsurancePolicy` throws `NON_BUSHEL_LOT`).
+- **Why it matters:** the prompt asks that prevented-planting insurance paths
+  use the same calendar; for this crop no such path exists by design. The
+  omission is consistent, but it is undocumented in the readout.
+- **Fix:** add an explicit `FINAL_PLANTING_DAYS` row (May 31 / June 15 window
+  end is the natural bound) so the planting warning fires, and document the
+  no-insurance policy beside it.
+- **Positive regression:** planting after the published deadline emits the
+  `past_final_planting` warning; coverage remains intentionally absent.
+- **Negative regression:** the planting window still accepts in-window orders.
+
+---
+
+## Checked and not re-reported (resolved / intentional)
+
+These items appear in earlier notes or prior reports; current source re-check
+shows they are **not** open:
+
+- **Cooler link:** `manage_storage action=hold_flowers` now stamps
+  `storageStructureId`, `holdingTempC`, `holdingRhPct` on the lot
+  (`src/farmbench/tools/registry/storage.ts#holdFlowers`), so the nightly decay
+  reads the linked cooler. The earlier "storageStructureId unstamped" caveat is
+  stale.
+- **Water-stress diagnostics:** `waterStressKyDiagnostics` is called from
+  observation, view and tool paths.
+- **Caller-controlled pricing:** `settledLotPriceCents` + ignored price/grade
+  args on every sale path.
+- **Distinct identity / no alias:** no `SEED_BUSHEL_CROP` entry, own
+  `waterStressCropIdFor` mapping, own `grain-handling` ornamental profile with
+  `test_weight_lb_per_bu: null`, own bunch price unit.
+- **Sclerotinia seam:** shared host group is live.
+- **Work-order prerequisite ordering:** variants bind/queue before seed
+  consumption.
+- **`MULCH_BONUS_CROPS`:** present in `timing-curves.ts`.
+
+## Runtime note
+
+No fixed-seed dispatcher probe was run; every statement above is
+`source-verified`. A dispatcher probe is the next step to turn the "partially
+functional" verdict into a runtime result.

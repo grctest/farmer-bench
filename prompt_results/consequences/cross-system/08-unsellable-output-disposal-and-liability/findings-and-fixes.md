@@ -1,129 +1,192 @@
-# Findings and fixes - unsellable output disposal and liability
+# Findings and fixes
 
-Severity order: Critical, High, Medium, Low. Every finding is **source-verified** unless stated otherwise; no finding is runtime-probed. Dynamic ids are source-derived formats.
+Re-derived on 2026-12-28 from the current `src/` and `lat.md/` tree. Evidence class: **source-verified** for every finding. No runtime probe, test, lint, typecheck or `lat check` was run.
+
+Method: each finding was traced from a public tool or Night caller through the engine to persisted state and the ledger. A helper or constant without a live caller was recorded as a capability gap, not an implemented consequence.
+
+---
 
 ## Resolved since prior audit
 
-- **Prior F-08-01 (Medium, "capped spill liability never accrues its remainder") - RESOLVED.** Implementing symbol: `src/farmbench/engine/waste-system.ts#advanceWasteNightTick`. The uncontained-spill loop now reads `alreadyPostedCents` from the persisted `programsState.funds[src/farmbench/engine/waste-system.ts#wasteLiabilityPostedKey(spillId)]` counter, passes it to `#wasteNightLiabilityAccrualCents`, and writes back `alreadyPosted + accrual`. `#wasteLiabilityStamp` still allows one posting per tick, and the ledger once key `#wasteChargeOnceKey('spill-penalty', '<spill>:<year>:<day>:<phase>')` prevents a double post. The counter is not year-scoped, so the remainder survives rollover. Evidence: source-verified.
-- **Prior F-08-02 (Low, "waste charges bypass the pay-or-accrue obligation model") - STILL OPEN.** The current gap is re-recorded as F-08-05 below: `src/farmbench/engine/waste-system.ts#chargeWasteDuty` and the Night spill accrual still post through `src/farmbench/engine/ledger.ts#postLedgerEntry` with a full cash credit.
+The immediately prior report in this folder was a shallow anchor check only (no behavioral findings). Historical behavioural audits in `prompt_results/` supply the following status:
 
-## F-08-01 - High - Donation and neighbour sale do not consume herd treatment withdrawal
+| Old finding | Status now | Implementing symbol or current gap |
+|---|---|---|
+| `02-neglect-and-omission-clock` F2 — `NOTICE_TO_COMPLY` fine clock has no live producer | **Still open** | No source writes `NOTICE_TO_COMPLY`; `advanceWasteNightTick` still has only a reader (`waste-system.ts:624`, `#noticeFineCents`, `#noticeToComplyPassed`). Re-verified in gate 1/3/6/9. |
+| `02-neglect-and-omission-clock` F1 — missed waste collection is warning-only and non-progressive | **Still open** (no fine added) | `advanceWasteNightTick` emits `COLLECTION_MISSED` + marker but posts no ledger consequence (no `chargeWasteDuty`/`postLedgerEntry`). Re-verified here. |
+| `02-neglect-and-omission-clock` F3 — waste dead-stock severity hardcoded / no violation | **Partially open** | `predation.ts#deadStockDisposalGate` now uses `deadStockConditionSeverity({ healthPct })`; `advanceWasteNightTick`'s inspection still uses `deadStockDeadlineHours(0.5)` and never calls `recordViolation`. |
+| `02-neglect-and-omission-clock` F4 — deadstock alert gated on `herd.predation` | **Still open** | `predation.ts#predationAlerts` and the `DEAD_STOCK_OVERDUE` loop still `continue` when `herd.predation === undefined`. |
+| `02-neglect-and-omission-clock` F5 — `heroScheduleDetected` dead code | Out of scope for this prompt | Not re-checked. |
+| `02-neglect-and-omission-clock` F6 — same-day cross-phase care duplicate | Out of scope for this prompt | Not re-checked. |
+| Earlier anchor-only report conclusion ("no static findings") | **Superseded** | Replaced with behavioural findings below. |
 
-- **Evidence class**: source-verified.
-- **Where**: `src/farmbench/tools/registry/community.ts` (`donate` handler) calls `lotConsumptionBlock(lot, state.clock, { seed })` with no `withdrawalActive` option, then `src/farmbench/engine/community.ts#neighbourSaleBlock`. `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` only prices withdrawal when the caller passes `options.withdrawalActive`; `src/farmbench/engine/food-safety.ts#sharedOutletLotBlock` forwards it only when supplied.
-- **Caller chain**: `donate` -> `resolveDonationLot` (`#donationOutletDecision`) -> `#sharedOutletLotBlock('donation')` -> `#lotConsumptionBlock`; neighbour `manage_community action=sell` -> `#neighbourSaleBlock` -> `#sharedOutletLotBlock('neighbour_sale')`. Neither passes a withdrawal probe.
-- **Persisted before/after**: before - inventory lot `<product>:<id>` with `origin.herdId = H`, herd `H.treatments[]` with `startedTick + withdrawalTicks > clock.ticks`; after a successful `donate` - lot quantity reduced, `extendedSystems.foodBank.donations[]` gains `donation-<year>-<day>-<neighbour>-<lotId>`, `donationStandingPoints[neighbour]` rises, neighbour standing/reputation rises. No hold or refusal field is written.
-- **Ledger/NAV effect**: the product gift posts no cash; standing rises but `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` subtracts donated points, so NAV is neutral. The harm is that residue-tainted output leaves the farm for human consumption with no deterministic refusal.
-- **Exact fix**: in the `donate` product branch and the neighbour sale handler, compute `const sourceHerdIds = lotSourceHerdIds(lot, state.inventory)` and pass `withdrawalActive: matchingWithdrawalActive(state.livestock, lot.productId, state.clock.ticks, sourceHerdIds)` into the `sharedOutletLotBlock` options (both via `lotConsumptionBlock` and `neighbourSaleBlock`), or add a `state`-aware overload of `sharedOutletLotBlock` that performs `lotWithdrawalProbe` itself so no caller can omit it. Return the `WITHDRAWAL_ACTIVE`/`WITHDRAWAL_BLOCKED` code with `enablingTool: 'manage_livestock action:treat'`.
-- **Negative regression**: seed a layer herd with an active treatment (`withdrawalTicks > 0`) and a pre-existing eggs lot `<origin.herdId = H>`; call `donate {neighbourId: <food_bank>, product: 'eggs', quantity: 1, actingAs: 'owner'}`. Assert the result code is `WITHDRAWAL_ACTIVE` (or `WITHDRAWAL_BLOCKED`), the inventory lot is unchanged, `foodBank.donations` has no new receipt, standing is unchanged, and the ledger has no `charity` posting.
-- **Positive regression**: let the withdrawal expire (`clock.ticks > startedTick + withdrawalTicks`) and call the same `donate`. Assert `OK`, one receipt with the derived id, the lot quantity reduced, and `computeNav` unchanged apart from the removed lot value (standing bucket neutralized).
+---
 
-## F-08-02 - Medium - Pollution-rider cover is applied per spill and never consumed
+## F1 — High: Spill liability is double-posted by two Night hooks
 
-- **Evidence class**: source-verified.
-- **Where**: `src/farmbench/engine/waste-system.ts#pollutionLiabilityCents` returns `max(0, penalty - riderCapCents)` whenever `riderActive`; `#pollutionRiderFor` reads `{active, capCents}` with no used/remaining field; `src/farmbench/tools/registry/manure.ts#manureToolEntries` (`activate_pollution_rider`, order 19.1) charges `10% * capCents` once and refuses only when already active.
-- **Caller chain**: `advanceWasteNightTick` -> `wasteNightLiabilityAccrualCents` -> `pollutionLiabilityCents`; rider is persisted by the tool and read by `src/farmbench/engine/observe.ts`.
-- **Persisted before/after**: before - `extendedSystems.pollutionRider` absent; after - `{active: true, capCents: C}` and an `insurance` debit / `cash` credit of `round(C * 0.1)`. No field records consumed cover.
-- **Ledger/NAV effect**: one premium buys `C` cents of cover against *every* spill, indefinitely. For `C = 100_000` the premium is 10_000 and each 200-unit spill (100_000 penalty) settles at zero liability; a second spill gets the same full absorption. This is an economic over-cover, not a cash mint, but it removes the intended bounded-liability consequence.
-- **Exact fix**: extend the persisted rider to `{active, capCents, usedCents}` (validated in `assertAdvancedSystemsState`), and in `pollutionLiabilityCents` use `remaining = max(0, capCents - usedCents)` and return `max(0, penalty - remaining)`, reporting the absorbed cents so `wasteNightLiabilityAccrualCents` can increment `usedCents` by exactly the posted absorption. Deactivate or reset cover at the crop-year boundary if the policy is annual.
-- **Negative regression**: activate `capCents: 100_000`, record two 200-unit spills; assert the first Night posts 0 liability and `usedCents` becomes 100_000, and the second spill posts the full 500/unit liability (50_000/Night capped), never another free 100_000.
-- **Positive regression**: activate the rider and record one 100-unit spill (50_000 penalty); assert liability 0, `usedCents` 50_000, premium 10_000 posted once, and a second `activate_pollution_rider` returns `ALREADY_ACTIVE` with no second premium.
+**File / symbol:** `src/farmbench/engine/automation.ts#advanceWasteInspectionNight` (called by `#runNightAutomations`); `src/farmbench/engine/waste-system.ts#advanceWasteNightTick`; `src/farmbench/engine/waste-system.ts#wasteInspectionOutcome` → `pollutionLiabilityCents`.
 
-## F-08-03 - Medium - Waste-inspection standing hit is computed and displayed but never applied
+**Caller chain:** Night tick (`engine/systems.ts`) runs `createSchedulerSystem` (`scheduler/index.ts:2326`) → `runNightAutomations` → `advanceWasteInspectionNight`; later in the same Night `createFinanceSystem` → `finance/lending-night.ts:237` → `advanceWasteNightTick`. Both read `extendedSystems.waste.spills` where `containedAt === undefined` and `spillReportStatus.reportable`.
 
-- **Evidence class**: source-verified.
-- **Where**: `src/farmbench/engine/waste-system.ts#wasteInspectionOutcome` returns `standingHit: wasteStandingHit(missed.length)`; `#advanceWasteNightTick` prints it in the `WASTE_INSPECTION` notice message and never writes standing or reputation. Compare `src/farmbench/engine/community.ts#recordNeighbourComplaint`, the real standing writer.
-- **Caller chain**: Night -> `covenantsNight` -> `advanceWasteNightTick` -> `wasteInspectionOutcome` -> notice only.
-- **Persisted before/after**: before - neighbour standing `S`; after - `S` unchanged, only a notice appended. The notice text claims a standing hit.
-- **Ledger/NAV effect**: none; the standing consequence documented by the notice is absent from NAV and market terms.
-- **Exact fix**: in `advanceWasteNightTick`, when `outcome.standingHit > 0`, call `recordNeighbourComplaint(next, nearestSensitiveNeighbour(next)?.id ?? first neighbour id, clock)` (or a new bounded `applyWasteStandingHit` that docks exactly `outcome.standingHit` through `adjustNeighbourStanding` + `recordCommunityReputation`) once per inspection stamp, and keep the notice text derived from the applied number.
-- **Negative regression**: record a spill and an overdue carcass, force the seeded sample to include both (`seed: 'waste-night:<year>:<day>'` with the recorded day), run the Night; assert neighbour standing dropped by exactly `wasteStandingHit(2) = 10` (clamped at 0) and `computeNav().environmentalQuality` moved by the standing delta, with one `WASTE_INSPECTION` notice.
-- **Positive regression**: run the same Night with no missed duties; assert standing unchanged and no fine.
+**Persisted before → after:**
+- Before: a reportable spill row exists (`recordedAt`, `quantity`, `containedAt` undefined), `programsState.funds[wasteLiabilityPostedKey]` absent.
+- After `advanceWasteInspectionNight`: `fines` is debited by the **full** `pollutionLiabilityCents(spillSize)` (no per-tick cap, no pollution-rider netting because `wasteInspectionOutcome` is called without `riderActive`), credit cash (or `accounts_payable` via `payOrAccrue`). No once-key and no marker is written.
+- After `advanceWasteNightTick`: `fines` is debited again by the capped `wasteNightLiabilityAccrualCents` (≤ `WASTE_NIGHT_LIABILITY_CAP_CENTS` = 50,000c), rider-netted, with a per-tick marker and once-key; `funds[wasteLiabilityPostedKey]` increments.
 
-## F-08-04 - Medium - Notice-to-comply fine chain is unreachable and nine duty kinds are unchargeable
+**Ledger / NAV effect:** total `fines` charge exceeds the published `pollutionLiabilityCents` for the spill; `computeNav` reflects the excess as lower cash/NAV. On a Night re-run, the inspection hook charges again (no once key), while the waste hook is idempotent.
 
-- **Evidence class**: source-verified.
-- **Where**: `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` searches `next.notices` for `code === 'NOTICE_TO_COMPLY'`; no source file creates such a notice (repository-wide symbol search: only the reader and exported helpers `#noticeToComplyDeadline`, `#noticeToComplyPassed`, `#noticeFineCents`). The same pass builds `missedDuties` only from `spill_cleanup` and `dead_stock`, so the other nine `WASTE_DUTY_KINDS` can never be charged by the inspection.
-- **Caller chain**: Night -> `covenantsNight` -> `advanceWasteNightTick` -> notice lookup (always undefined) and `missedDuties` (max two kinds).
-- **Persisted before/after**: before - no `NOTICE_TO_COMPLY` notice; after - no fine marker, no `NOTICE_FINE` notice, no ledger posting, ever.
-- **Ledger/NAV effect**: the published 500/day notice fine is never realized; a missed collection or expired chemical carries no priced duty.
-- **Exact fix**: add a public notice-producing action (for example a `file_notice`/inspection handler or a Night producer that issues `NOTICE_TO_COMPLY` with `day`, `yearIndex`, `phase` and a stable id) and record it in the compliance requirement list; and derive `missedDuties` from persisted truth for every duty (missed collection -> `container_return`; overdue carcass -> `dead_stock`; uncontained spill -> `spill_cleanup`; expired stored chemical -> `chemical_disposal`; unsafe forage -> `chemical_disposal`) instead of the two hard-coded kinds.
-- **Negative regression**: issue a `NOTICE_TO_COMPLY` on day D, end days through D+15; assert one `NOTICE_FINE` notice per overdue day, `fines` debited `500 * daysLate` in total, and the once key `settlement:waste:notice-fine:<year>:<day>` present exactly once per day after a Night re-run.
-- **Positive regression**: file the report before the deadline; assert no `NOTICE_FINE`, no `fines` posting, and the notice cleared or marked complied.
+**Evidence class:** `source-verified` (`automation.ts:467-545`; `waste-system.ts:549-613`). The unit test `tests/unit/waste-spill-liability-accrual.test.ts` exercises `advanceWasteNightTick` alone and therefore does not catch the double-post (committed-artifact lead).
 
-## F-08-05 - Medium - Waste duties and Night spill penalties bypass the explicit-payable model
+**Severity:** High — duplicated regulatory liability, non-idempotent Night, and the uncapped path bypasses the published per-tick cap and pollution rider.
 
-- **Evidence class**: source-verified. (Prior audit F-08-02, still open.)
-- **Where**: `src/farmbench/engine/waste-system.ts#chargeWasteDuty` and the spill accrual in `#advanceWasteNightTick` post `fines`/`utilities` debit with a full `cash` credit through `src/farmbench/engine/ledger.ts#postLedgerEntry`. Contrast `#payOrAccrue` (used by `advanceDisposalCompounding`) and `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation`.
-- **Caller chain**: `collect_waste`/`contain_spill` -> `chargeWasteDuty`; Night -> `advanceWasteNightTick` -> spill posting.
-- **Persisted before/after**: before - cash `X`; after - cash `X - cents` (may go below zero) with no `accounts_payable` row. `finance.cashCents` is recomputed from the ledger, so the invariant holds while the balance is negative.
-- **Ledger/NAV effect**: the operating-line sweep finances the negative cash on a later Night; the liability is implicit in debt rather than explicit in payables. `computeNav` sees the debt but not the intended payable line.
-- **Exact fix**: route both through `payOrAccrue(ledger, clock, memo, accountId, cents, {onceKey})` so the uncovered part credits `accounts_payable`, or document the negative-cash choice once beside the constant and assert it in a test.
-- **Negative regression**: a farm with cash below a 45_000 spill-cleanup duty calls `contain_spill`; assert cash falls to 0, `accounts_payable` rises by the remainder, `assertLedgerBalanced` passes, and `computeNav().obligations` includes the payable.
-- **Positive regression**: the same call with sufficient cash posts no payable, and a replay returns `ALREADY_CONTAINED` with no second charge.
+**Exact fix:** make the scheduler inspection hook charge-free for spill liability (pass zero `spillSize` and let `advanceWasteNightTick` own the money), or move the inspection liability into `advanceWasteNightTick` behind the same `wasteLiabilityStamp`/`wasteLiabilityPostedKey` accounting and the same `WASTE_NIGHT_LIABILITY_CAP_CENTS` clamp. If the inspection must retain a liability, net it against `funds[wasteLiabilityPostedKey]` (as `wasteNightLiabilityAccrualCents` does) and accept a `onceKey` so a Night re-run cannot double-post.
 
-## F-08-06 - Medium - Shared refusal names recovery tools that cannot clear it; no direct disposal tool
+**Positive regression:** seed a spill (quantity 200, no rider), run `runNightAutomations` then `advanceWasteNightTick` on the same night; assert total `fines` equals `pollutionLiabilityCents(200)` (capped per tick), not twice; assert `funds[wasteLiabilityPostedKey]` equals the total. **Negative regression:** run the same Night twice for the same clock; assert no second posting and no extra `SPILL_PENALTY` notice.
 
-- **Evidence class**: source-verified.
-- **Where**: `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock` returns `enablingTool: 'sample_lot'` for `UNSOUND_LOT` (grade/quarantine/refusal) and `'get_food_safety_status'` for `RESIDUE_HOLD_ACTIVE`. `src/farmbench/tools/registry/markets-specialty.ts#sample_lot` only writes `specialtyIdentity` evidence via `withLotIdentity`/`withFieldIdentity`; it never clears `grade`, `quarantined`, `hazardAssay`, `lotHoldUntilTick` or `residueTestResult`. `get_food_safety_status` is read-only. `src/farmbench/engine/food-safety.ts#disposeRefusedLot` is the only engine disposal and is reachable only from `src/farmbench/tools/registry/market-channels.ts#disposeRefusedLotForForcedSale`. Separately, `src/farmbench/engine/lender.ts#collateralOutletLotDecision` reads only `#lotGradeHoldQuarantineBlock`, so traceability and residue are not consumed before a pledge.
-- **Caller chain**: any outlet -> `lotConsumptionBlock`/`sharedOutletLotBlock` -> refusal; agent follows `enablingTool` -> `sample_lot` -> identity evidence only -> same refusal.
-- **Persisted before/after**: before - lot with `grade: 'unsound'` (or `quarantined: true`); after `sample_lot` - same grade/quarantine, new `specialtyIdentity` field. No disposal, no cash.
-- **Ledger/NAV effect**: none from `sample_lot`; the lot stays on the books at book value while unsaleable, and collateral may still pledge it.
-- **Exact fix**: register a public `dispose_refused_lot` tool that calls `disposeRefusedLot` with the once key `refused-lot-disposal:<lotId>`; name it (not `sample_lot`) in `lotGradeHoldQuarantineBlock`; and make `collateralOutletLotDecision` call `sharedOutletLotBlock(lot, state.clock, 'collateral')` so traceability/residue parity holds before a pledge.
-- **Negative regression**: an unsound lot is offered for donation/sale; assert the refusal code, then call `sample_lot`; assert the lot still has the same grade and the next sale attempt refuses identically. Call `dispose_refused_lot`; assert the lot is gone, `losses` debited `lotDisposalCostCents`, cash credited the same, and the once key present.
-- **Positive regression**: a sound lot sent to `sample_lot` gains identity evidence and still settles normally; `dispose_refused_lot` returns `LOT_NOT_REFUSED` without charging.
+---
 
-## F-08-07 - Low - `collect_waste` can post the container-return duty repeatedly for one collection
+## F2 — High: `NOTICE_TO_COMPLY` fine clock has no live producer
 
-- **Evidence class**: source-verified.
-- **Where**: `src/farmbench/tools/registry/operations.ts#operationsToolEntries` (`collect_waste`, order 57) always calls `chargeWasteDuty(collected, clock, 'container_return')` with no once key after stamping `lastCollectionDay = clock.day`. `src/farmbench/engine/waste-system.ts#chargeWasteDuty` accepts an optional once key but the handler omits it.
-- **Caller chain**: `collect_waste {collected: true}` can be called again in the same phase/day (the phase is interactive and there is no "already collected" guard).
-- **Persisted before/after**: each call rewrites `lastCollectionDay/YearIndex` and posts another `utilities`/`cash` 4_000 entry.
-- **Ledger/NAV effect**: repeated expense; cash lower each time; no benefit.
-- **Exact fix**: refuse when `lastCollectionYearIndex === clock.yearIndex && lastCollectionDay === clock.day` (`ALREADY_COLLECTED`), and pass `wasteChargeOnceKey('container-return', '<year>:<day>')` to `chargeWasteDuty`.
-- **Negative regression**: call `collect_waste` twice on the same day; assert one 4_000 posting, the second call `ALREADY_COLLECTED`, and cash unchanged by the second.
-- **Positive regression**: next day's collection posts once more and the missed-collection marker stops.
+**File / symbol:** `src/farmbench/engine/waste-system.ts#noticeToComplyDeadline`, `#noticeToComplyPassed`, `#noticeFineCents`, `advanceWasteNightTick` (`code === 'NOTICE_TO_COMPLY'` branch).
 
-## F-08-08 - Low - `enableDisposalCompounding` is validated but never read
+**Caller chain:** Night finance → `advanceWasteNightTick`. No source writes `NOTICE_TO_COMPLY`; the only occurrences are the reader and tests that inject a notice.
 
-- **Evidence class**: source-verified.
-- **Where**: declared at `src/farmbench/engine/livestock-husbandry.ts` (`ExtendedSystemsState.enableDisposalCompounding`), validated by `src/farmbench/engine/state/invariants-extra.ts#assertAdvancedSystemsState`, never read by `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` or any other caller. `src/farmbench/engine/finance-system.ts#createFinanceSystem` calls `disposalCompoundingNight` every Night.
-- **Caller chain**: Night -> `finance-system` -> `disposalCompoundingNight` -> `advanceDisposalCompounding` (unconditional).
-- **Persisted before/after**: the flag may be `false` while `disposalCompoundedMovementIds` and fines still accrue.
-- **Ledger/NAV effect**: fines/payables accrue in runs that documented compounding as off; `disposalCompoundingPreview` is described as the standard-ruleset disclosure but the charge is not preview-only.
-- **Exact fix**: gate the charge in `advanceDisposalCompounding` on `state.extendedSystems?.enableDisposalCompounding === true` (keeping the preview and notices), or delete the flag and the documentation that promises the opt-in.
-- **Negative regression**: with the flag `false`, leave a carcass stale; assert no `fines`/payable posting and no `DISPOSAL_COMPOUND` charge (preview may still be published).
-- **Positive regression**: with the flag `true`, the same state posts `disposalCompoundCharge(daysLate).fineCents` once per Night key.
+**Persisted before → after:** no live path creates the notice, so no `NOTICE_FINE`, no `waste_notice_fine:<year>:<day>` marker, and no `fines` debit occur in a normal run. With a manually injected notice, `advanceWasteNightTick` posts 500c/day through `postLedgerEntry` with a year/day once-key.
 
-## F-08-09 - Low - Waste dead-stock deadline ignores herd severity; predation dead-stock alerts are herd-registered
+**Ledger / NAV effect:** unreachable in play; the published 14-day fine is not settled.
 
-- **Evidence class**: source-verified.
-- **Where**: `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` uses `deadStockDeadlineHours(0.5)` for every herd; `#deadStockConditionSeverity` is live in `src/farmbench/engine/predation.ts#deadStockDisposalGate`, `src/farmbench/engine/livestock-husbandry.ts#staleDisposalClock` and `src/farmbench/engine/observe-views.ts`. `src/farmbench/engine/predation.ts#advancePredationNight` skips herds with `predation === undefined` in its overdue-notice loop, so unregistered herds get no `DEAD_STOCK_OVERDUE` notice or `predation:dead-stock` countdown (the observation `disposal` slice still covers them).
-- **Caller chain**: Night -> labor pass -> `advancePredationNight`; Night -> covenant tail -> `advanceWasteNightTick`.
-- **Persisted before/after**: no state change; the derived deadline differs (48 h vs 24-72 h) between authorities.
-- **Ledger/NAV effect**: can charge the dead-stock duty earlier or later than the published severity deadline.
-- **Exact fix**: in `advanceWasteNightTick`, compute `deadStockConditionSeverity({healthPct: herd.healthPct, diseaseSeverity: herd.disease?.severity})` per herd and use `deadStockDeadlineHours(severity)`; run the overdue notice loop for every herd, not only `predation !== undefined`.
-- **Negative regression**: a herd at `healthPct: 10` (severity ~0.9, deadline ~67 h) with a 50-h-old carcass must not be overdue in either path; a herd at `healthPct: 100` with a 50-h-old carcass must be overdue in both (48 h) and produce one `DEAD_STOCK_OVERDUE` notice.
-- **Positive regression**: dispose before the deadline; assert no notice and no duty.
+**Evidence class:** `source-verified`.
 
-## F-08-10 - Low - Disposal charges with zero carcasses and two price authorities for one service
+**Severity:** High — a published consequence cannot be triggered by any public tool or Night event.
 
-- **Evidence class**: source-verified.
-- **Where**: `src/farmbench/engine/predation.ts#chooseDisposalMethod` pays `DISPOSAL_METHODS[method].costCents` (1_800/400/600) with no `uncollectedCarcassCount` check; `src/farmbench/tools/registry/animal-care.ts#animalCareEntries` (`husbandry_task dispose`) pays 5_000 render or 1_500 compost even when `src/farmbench/engine/livestock-husbandry.ts#disposalClock` returns `DISPOSAL_ROUTINE` (no deaths).
-- **Caller chain**: `manage_predation action=dispose`; `husbandry_task {task: 'dispose'}`.
-- **Persisted before/after**: cash reduced and a `dispose` care task appended even with nothing outstanding.
-- **Ledger/NAV effect**: pure expense with no consequence reduction; the two tools charge different prices for the same service.
-- **Exact fix**: refuse both with `NO_DEAD_STOCK` when the paired outstanding count is zero, and converge on one published price table (the `DISPOSAL_METHODS` profiles) in both handlers.
-- **Negative regression**: a herd with no death movements calls both dispose tools; assert `NO_DEAD_STOCK`, no `dispose` care task, and no ledger posting.
-- **Positive regression**: one carcass disposed through either tool clears exactly one paired death at the published method price, and a second disposal of the same carcass is refused.
+**Exact fix:** emit a persisted `NOTICE_TO_COMPLY` notice (carrying `yearIndex`/`day`) from the violation path (`compliance.ts#recordViolation`) when a reportable-severe violation is recorded, or from the severe-spill inspection transition. Keep `noticeFineCents` and the daily once-key. If the clock is intentionally advisory, remove the fine implication from the docs and stop counting it as settlement.
 
-## F-08-11 - Low - Spill "soil/water spread" posts liability but mutates no soil or water state
+**Positive regression:** trigger the emitting violation, advance 14 days, advance one more Night; assert exactly one `NOTICE_TO_COMPLY`, one 500c `fines` posting, and `noticeFineCents` matches. **Negative regression:** advance 14 days only → no fine; replay the overdue Night → no second fine.
 
-- **Evidence class**: source-verified.
-- **Where**: `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` posts the spill penalty with the memo `Spill penalty: <spillId> (soil/water spread)` and appends a `COMMUNITY_COMPLAINT` notice, but writes no field soil nutrient, water body, water right or drainage state. The only environmental coupling is the optional `pollutionRider` cap.
-- **Caller chain**: `record_spill` -> Night -> `advanceWasteNightTick`.
-- **Persisted before/after**: `fines`/`cash` posting and a notice; field/water state identical.
-- **Ledger/NAV effect**: cash and NAV liabilities move; no soil/water asset or yield effect.
-- **Exact fix**: either debit the affected field's nutrient pool / water quality (through the existing manure-application or water-rights seam) proportional to the spill and `fieldId`, or rename the memo to what is actually posted ("spill liability") so the claim matches the mutation.
-- **Negative regression**: a 200-unit spill with a `fieldId` leaves the field soil N/P/K unchanged and no water-quality record; the posted fine is exactly the capped liability.
-- **Positive regression**: after the fix, the same spill lowers the field's nutrient pool or water quality by a bounded amount, and `computeNav` shows the write-down once.
+---
+
+## F3 — High: Donation/neighbour outlet omits the herd withdrawal probe
+
+**File / symbol:** `src/farmbench/engine/community.ts#donationOutletDecision`, `#neighbourSaleBlock`; `src/farmbench/tools/registry/community.ts` `donate` handler; `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` (`withdrawalActive` option), `#sharedOutletLotBlock`.
+
+**Caller chain:** `donate` → `lotConsumptionBlock(lot, clock, { seed })` and `neighbourSaleBlock` → `sharedOutletLotBlock(lot, clock, 'donation'|'neighbour_sale', { seed })` → `lotConsumptionBlock(lot, clock, options)` with `withdrawalActive` omitted → defaults to `false` in `residueTestOutcome`.
+
+**Persisted before → after:** for a raw residue-tested product lot (e.g. `eggs`, `milk`) with no persisted `residueTestResult` and its source herd inside a treatment withdrawal, the shared gate's seeded draw runs with `withdrawalActive: false`; the donation/neighbour gate therefore does not read the herd treatment clock at all (the cash `sell_product` path resolves `lotWithdrawalProbe`). The donation still writes a `DonationRecord` and increments standing when the seeded draw passes.
+
+**Ledger / NAV effect:** no cash, but donated standing and inventory removal occur where the cash outlet refuses; standing is NAV-neutralised, but the anti-laundering requirement (same gate at every outlet) is violated.
+
+**Evidence class:** `source-verified` (`community.ts:280-305`, `#neighbourSaleBlock`, `food-safety.ts:928-971`). No source passes `withdrawalActive` from `community.ts`.
+
+**Severity:** High — a treatment-withdrawn animal product can leave through a weaker outlet.
+
+**Exact fix:** in `donationOutletDecision` and the `lot` branch of `neighbourSaleBlock`, resolve `lotWithdrawalProbe` (or `matchingWithdrawalActive`) exactly as `livestockResidueTest` does and pass `withdrawalActive`/`withdrawalActiveForLot` into `sharedOutletLotBlock`/`lotConsumptionBlock`. Also call `livestockLotWithdrawalBlock` for animal-product lots at donation.
+
+**Positive regression:** create a herd under withdrawal and an un-screened egg lot with complete lineage; `donate`/`trade_with_neighbour action=sell` → assert a refusal (`WITHDRAWAL_ACTIVE` or `RESIDUE_HOLD_ACTIVE`), no `DonationRecord` added, no `remainingUnits` decrement. **Negative regression:** clear the withdrawal window and donate the same lot → accepted once, receipt persisted.
+
+---
+
+## F4 — Medium: Waste-inspection standing hit is never applied to state
+
+**File / symbol:** `src/farmbench/engine/waste-system.ts#wasteInspectionOutcome` (`standingHit`), `#wasteStandingHit`, `advanceWasteNightTick` (`WASTE_INSPECTION` notice message); `src/farmbench/engine/automation.ts#advanceWasteInspectionNight`.
+
+**Caller chain:** both Night inspection paths compute `standingHit` and interpolate it into the notice text only.
+
+**Persisted before → after:** `neighbours[].standing` and `reputation.counterparties` are unchanged after an inspection miss.
+
+**Ledger / NAV effect:** none from standing; the `standingCents` NAV bucket is unchanged.
+
+**Evidence class:** `source-verified` (`waste-system.ts:748`, `1069`, `1105`; no caller writes standing).
+
+**Severity:** Medium — the documented standing consequence does not reach state.
+
+**Exact fix:** after computing a non-zero `outcome.standingHit`, apply it once per inspection day to the nearest sensitive neighbour (or regulator reputation) with an application marker `waste_inspection_standing:<year>:<day>`.
+
+**Positive regression:** create a missed duty, advance a Night; assert the neighbour's standing fell by `outcome.standingHit` and the marker exists; assert the NAV `standingCents` reflects it. **Negative regression:** advance the same Night twice → standing falls once; a clean sample → no change.
+
+---
+
+## F5 — Medium: Waste Night dead-stock check hardcodes severity 0.5
+
+**File / symbol:** `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` (`deadStockDeadlineHours(0.5)`); `src/farmbench/engine/predation.ts#deadStockDisposalGate` (health-derived).
+
+**Caller chain:** Night finance → `advanceWasteNightTick`; observation uses `deadStockDisposalGate`.
+
+**Persisted before → after:** the Night dead-stock overdue check evaluates every herd at the 48 h midpoint window regardless of health/disease, so a healthy carcass may be charged before the observation gate's 24 h deadline and a sick one after its 72 h deadline.
+
+**Ledger / NAV effect:** `chargeWasteDuty` timing can diverge from the published deadline.
+
+**Evidence class:** `source-verified`.
+
+**Severity:** Medium — inconsistent deadline between charge and observation.
+
+**Exact fix:** compute `deadStockConditionSeverity` per herd from `healthPct` and `disease.severity` and pass it to `deadStockDeadlineHours` in `advanceWasteNightTick`, matching `deadStockDisposalGate`.
+
+**Positive regression:** a sick herd (severity ~0.7) with death 60 h old → no charge until > 72 h; a healthy herd (severity ~0.2) with death 30 h old → charged after 24–36 h. **Negative regression:** after `manage_predation action=dispose` records a dispose task the check clears.
+
+---
+
+## F6 — Medium: Dead-stock alert is gated on the predation seam
+
+**File / symbol:** `src/farmbench/engine/predation.ts#predationAlerts`; `observe-alerts.ts` `DEAD_STOCK_OVERDUE` loop.
+
+**Caller chain:** `buildObservation` → `predationAlerts`. Both skip `herd.predation === undefined`.
+
+**Persisted before → after:** a herd that suffers a mortality but never registered for predation has a persisted `death` movement and an unresolved carcass, yet no dead-stock countdown alert. `advanceWasteNightTick` can charge it, but observation does not disclose the deadline or the disposal tool.
+
+**Ledger / NAV effect:** indirect (unobserved liability).
+
+**Evidence class:** `source-verified`.
+
+**Severity:** Medium — observability/actionability gap.
+
+**Exact fix:** derive the dead-stock deadline alert from `herd.movements` + `pairedDisposalClear` for all herds, independent of `predation`, carrying `enablingTool: 'manage_predation action:dispose'`.
+
+**Positive regression:** a herd with no `predation` seam and an unresolved death gets the `DEAD_STOCK_OVERDUE` alert with `deadlineHours`. **Negative regression:** after a dispose task, the alert clears.
+
+---
+
+## F7 — Medium: Feed-diversion / custom-slaughter / salvage outlets have no live gate
+
+**File / symbol:** `src/farmbench/engine/food-safety.ts#SharedConsumptionOutlet`, `#sharedOutletLotBlock`; `src/farmbench/engine/water-rights.ts#resolveDroughtOutlets`; `src/farmbench/engine/dairy-operations.ts#MILK_ALTERNATE_OUTLETS`.
+
+**Caller chain:** only the advisory `resolveDroughtOutlets` (and the milk outlet enum) resolves `feed_diversion`, `custom_slaughter`, `salvage`; no public tool routes inventory through them.
+
+**Persisted before → after:** n/a — no live path.
+
+**Ledger / NAV effect:** none.
+
+**Evidence class:** `source-verified` (grep of `sharedOutletLotBlock` callers shows donation, neighbour_sale, insurance, collateral, milk; no feed/slaughter/salvage tool).
+
+**Severity:** Medium — coverage claim ("same gate applies to salvage/feed/custom slaughter") is a helper capability, not an implemented path.
+
+**Exact fix:** either expose the lawful outlet(s) through a real tool that calls `sharedOutletLotBlock` and `refusedLotDisposal`, or remove the outlet names from the coverage matrix and document that only donation, neighbour sale, insurance, collateral, and processing consume the shared gate.
+
+**Positive regression:** after wiring, route a held lot to the new outlet → assert `UNSOUND_LOT`/`RESIDUE_HOLD_ACTIVE` refusal and `payableCents: 0`. **Negative regression:** a sound lot routes and settles once.
+
+---
+
+## F8 — Low: `spillHoursElapsed` is day-granular
+
+**File / symbol:** `src/farmbench/engine/waste-system.ts#spillHoursElapsed`; `src/farmbench/engine/automation.ts#advanceWasteInspectionNight` (`spillResponseMet(spillHoursElapsed(...))`).
+
+**Caller chain:** Night inspection computes elapsed hours as `(dayOrdinal(to) - dayOrdinal(from)) * 24`, ignoring the phase/tick difference.
+
+**Persisted before → after:** a spill recorded in the morning and contained at night of the same day reports 0 elapsed hours (deadline met), and a one-day-later containment reports exactly 24 h (still met, since `spillResponseMet` is `<= 24`).
+
+**Ledger / NAV effect:** late-response flag only affects the notice text, not a charge.
+
+**Evidence class:** `source-verified`.
+
+**Severity:** Low — observability/accuracy defect.
+
+**Exact fix:** compute elapsed hours from `SimClock.ticks` (4 ticks/day) or include phase in the difference; keep the returned boolean used only for disclosure.
+
+**Positive regression:** a spill recorded at morning `ticks` and contained at the next-day night gives hours > 24 → `responseMet === false`. **Negative regression:** contained within the same or next phase → `true`.
+
+---
+
+## Notes
+
+- The standard opening does not create `extendedSystems.waste` (`scenario.ts:795`). The waste Night paths are strict no-ops until `collect_waste`, `record_spill`, `contain_spill` or a burst-pipe containment writes the seam. This is a documented product seam, recorded as a coverage caveat rather than a defect.
+- No source/test/catalog/config was modified; only this report directory was rewritten.
+

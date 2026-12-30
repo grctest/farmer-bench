@@ -1,34 +1,39 @@
-# Stage 2: Event authority
+# Event authority
 
-Verdict: **Partial** · Evidence class: **source-verified**
+## Scope
 
-Question: do `FORAGE_DISASTER_EVENTS` and `evaluateDisasterAid` require an active qualifying event on the loss day?
-
-## Evidence matrix
-
-| Gate | Status | Evidence (current source) | Exact symbol |
-|---|---|---|---|
-| Reachable — qualifying events exist in catalog | Pass | `drought` (0.12), `flood` (0.08), `heat_wave` (0.15), `cold_snap` (0.16), `forage_failure` (0.09), `winter_storm` (0.12) all carry non-zero annual probability | `src/farmbench/catalog/data/events/events.json:5-12, :41-57, :158-183, :221-237` |
-| Reachable — allowlist matches catalog ids | Pass | All six `FORAGE_DISASTER_EVENTS` ids exist verbatim in the catalog, so the claim is reachable in a 365-day run | `src/farmbench/engine/disaster-aid.ts#FORAGE_DISASTER_EVENTS:13-20` |
-| Exposed — active events observable | Pass | `get_events` (phase `*`, read-only) returns every event with its `stage`, so a qualifying active event is discoverable before filing | `src/farmbench/tools/registry/events.ts#eventsToolEntries:45-98` |
-| Executed — allowlist enforced on claim path | Pass | `eventCoversLossDay` rejects any `eventId` not in `FORAGE_DISASTER_EVENTS`, and checks `startTick`/`expiresAtTick` against the reconstructed loss-day start | `src/farmbench/engine/disaster-aid.ts#eventCoversLossDay:143-166`, called by `#disasterEventActiveOnDay:168-175` and `#evaluateDisasterAid:401-409` |
-| Executed — allowlist enforced at filing | Pass | `file_disaster_aid_documents` refuses `UNLINKED_EVENT` when no qualifying event covers the loss day | `src/farmbench/tools/registry/logistics.ts:2216-2226` |
-| Effective — event-day and state bound, not caller label | Pass | The event is located by `eventId + yearIndex` in `state.events`; the caller cannot pass a start tick or a "covered" boolean | `disaster-aid.ts:149-152`; ignored caller days at `registry/disaster-aid.ts:147-153` |
-| Allowlist completeness | **Fail** | `severe_drought` (0.10, high), `heat_dome` (0.1667, high) and `blizzard` (0.25, high) are weather hazards with equal-or-greater forage relevance but are absent from the allowlist | `events.json:167-183, :275-282, :311-318` vs `disaster-aid.ts:13-20` |
+`FORAGE_DISASTER_EVENTS` and `evaluateDisasterAid` require an active qualifying
+event on the loss day.
 
 ## Complete trace
 
-- **Public tool:** `get_events` (discovery, `events.ts:49`), `file_disaster_aid_documents` (`logistics.ts:2170`), `get_disaster_aid_status` (`quotes.ts:915`), `claim_disaster_aid` (`registry/disaster-aid.ts:85`).
-- **Handler:** `file_disaster_aid_documents` validates `eventId` and `lossDay`, then calls `disasterEventActiveOnDay` (`logistics.ts:2216`); `claim_disaster_aid` passes the filing's authoritative `lossDay` into `evaluateDisasterAid`, which repeats the active-event check (`registry/disaster-aid.ts:166-180`; `disaster-aid.ts:392-409`).
-- **Mutation:** no state is written until both gates pass; the filing is stored by `recordAidFiling` and the claim writes the application/pool/scheduled seams described in stage 1.
-- **Night caller:** none at this stage; event generation is a weather/season concern, not a Night finance sweep (`lat.md/environmental-systems.md#Weather, physics and reachability`).
-- **Observation:** `get_events` exposes raw events + stage; `get_disaster_aid_status` exposes only events that already have a filing (see GD-L2 in [findings-and-fixes.md](findings-and-fixes.md)).
-- **Ledger effect:** none on a `UNLINKED_EVENT` refusal.
-- **Evidence class:** source-verified; reachability by arithmetic over catalog probabilities, not by a runtime draw.
+| Trace element | Detail | Source symbol | Evidence class |
+|---|---|---|---|
+| Allowlist | `FORAGE_DISASTER_EVENTS = ['drought','flood','winter_storm','forage_failure','heat_wave','cold_snap']` | `src/farmbench/engine/disaster-aid.ts#FORAGE_DISASTER_EVENTS` (13–20) | source-verified |
+| Event window test | looks up `state.events` by `eventId + yearIndex`, rejects ids not in the allowlist, converts `clock.ticks` to the requested day and checks `startTick..expiresAtTick` | `src/farmbench/engine/disaster-aid.ts#eventCoversLossDay` (168–192) | source-verified |
+| Public predicate | year-scoped wrapper used by filing, claim, status and insurance settlement | `src/farmbench/engine/disaster-aid.ts#disasterEventActiveOnDay` (194–200) | source-verified |
+| Claim evaluation | calls `disasterEventActiveOnDay(state, eventId, lossDay)`; a non-matching day returns `UNLINKED_EVENT` | `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid` (425–434) | source-verified |
+| Filing gate | `file_disaster_aid_documents` refuses a filing whose loss day is not covered (`UNLINKED_EVENT`) | `src/farmbench/tools/registry/logistics.ts` (2350–2360) | source-verified |
+| Loss-day authority | claim uses `filing.lossDay` when a filing exists; a mismatching caller loss day returns `INVALID_LOSS` | `src/farmbench/engine/disaster-aid.ts` (419–424, 493–503) | source-verified |
+| Catalog source of ids | events created with `eventId: definition.id` | `src/farmbench/engine/events.ts` (830–843) | source-verified |
+| Catalog hazard gap | `severe_drought` is a live catalog hazard (`annual_probability` 0.1, 40 ticks, affected `weather/agronomy/livestock`) but is not in the allowlist | `src/farmbench/catalog/data/events/events.json`; `src/farmbench/engine/calibrated-weather.ts` (353–359) | source-verified |
+| Ledger effect | none — this stage is a pure gate; refusal posts no ledger entry | `src/farmbench/tools/registry/disaster-aid.ts` (207–241 returns pre-posting) | source-verified |
 
-## Notes
+## Evidence matrix
 
-- **Resolved since prior audit (historical → source-verified):** "event-kind membership is enforced on the claim path" is true in current source — `eventCoversLossDay` gates both filing and claim. "Hidden active events" is only partly true: `get_disaster_aid_status` hides unfiled events, but `get_events` is a live public read that discloses them. Downgrade the old GD-06 to the observation gap GD-L2.
-- **Open:** GD-M2 — the allowlist omits the three most severe heat/cold/drought hazards, so a `severe_drought`, `heat_dome` or `blizzard` forage loss cannot produce aid even though `drought`, `heat_wave` and `cold_snap` can. `apply_grant`'s extended-program path does not check any event allowlist, but that route is closed for `grazing_disaster` (`programs.ts:545-560`), so it does not create a positive-payment bypass.
+| Check | Result | Evidence class |
+|---|---|---|
+| Claim requires an active catalog event on the loss day | **Pass** — `eventCoversLossDay` validates both the event window and the allowlist membership | source-verified |
+| Only forage-qualified event ids qualify | **Partial** — the allowlist is enforced, but omits `severe_drought`, the calibrated severe-drought hazard (GD-07) | source-verified |
+| Caller cannot self-declare the event | **Pass** — event must exist in `state.events` with matching year and window | source-verified |
+| Loss day comes from state | **Pass** — filing owns the loss day; caller mismatch returns `INVALID_LOSS` | source-verified |
+| Off-event rejection is specific | **Partial** — engine returns `UNLINKED_EVENT`; the claim handler collapses it to `VALIDATION_ERROR` (GD-10); filing returns it directly | source-verified |
 
-Findings: GD-M2, GD-L2.
+## Outcome
+
+**Partially functional.** The event authority is live and state-backed, and the claim
+cannot proceed without an active event on the persisted loss day. The gap is coverage:
+`severe_drought` (and the `blizzard`/`wind` catalog hazards) can never ground a grazing
+claim, and the claim surface reports off-event refusals only as a generic
+`VALIDATION_ERROR`.
+

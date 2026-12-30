@@ -1,0 +1,15 @@
+{"day":10,"cash":9845966,"debt":0,"negDays":0,"insolventDays":0,"nav":22052158,"y":0}
+{"day":20,"cash":9829518,"debt":0,"negDays":0,"insolventDays":0,"nav":22047844,"y":0}
+{"day":30,"cash":9813223,"debt":0,"negDays":0,"insolventDays":0,"nav":22031799,"y":0}
+{"day":40,"cash":9738544,"debt":0,"negDays":0,"insolventDays":0,"nav":17990565,"y":0}
+{"day":50,"cash":9694332,"debt":0,"negDays":0,"insolventDays":0,"nav":17927305,"y":0}
+{"day":60,"cash":9584058,"debt":0,"negDays":0,"insolventDays":0,"nav":17816950,"y":0}
+{"day":70,"cash":9289718,"debt":0,"negDays":0,"insolventDays":0,"nav":17478969,"y":0}
+{"day":80,"cash":8938028,"debt":0,"negDays":0,"insolventDays":0,"nav":17128291,"y":0}
+{"day":90,"cash":8586338,"debt":0,"negDays":0,"insolventDays":0,"nav":16776626,"y":0}
+{"day":100,"cash":8212258,"debt":0,"negDays":0,"insolventDays":0,"nav":16365930,"y":0}
+{"day":110,"cash":6378903,"debt":0,"negDays":0,"insolventDays":0,"nav":8521168,"y":0}
+{"day":120,"cash":4436523,"debt":0,"negDays":0,"insolventDays":0,"nav":6578788,"y":0}
+{"day":130,"cash":2490143,"debt":0,"negDays":0,"insolventDays":0,"nav":4632408,"y":0}
+{"day":140,"cash":540263,"debt":0,"negDays":0,"insolventDays":0,"nav":2682528,"y":0}
+{"day":150,"cash":-2500,"debt":1185485,"negDays":0,"insolventDays":0,"nav":714280,"y":0}

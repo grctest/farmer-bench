@@ -1,0 +1,15 @@
+{
+  "seed": "1",
+  "maxTranscriptEntries": 5000,
+  "lengthAfterOverflow": 5000,
+  "oldestEntry": {
+    "tick": 1,
+    "phase": "morning",
+    "round": 1,
+    "toolCalls": [
+      "get_observation"
+    ],
+    "errorCode": null
+  },
+  "earliestEnablingToolEvidenceSurvived": false
+}

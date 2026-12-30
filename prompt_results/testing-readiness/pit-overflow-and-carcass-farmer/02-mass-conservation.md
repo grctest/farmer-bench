@@ -1,36 +1,68 @@
-# Stage 2 - Mass conservation
+# Mass conservation on haul and storage invariants
 
-Test question: does `assertManureStorageState` reject any double-debit or mass mint on haul?
+## Scope
 
-Verdict: **PASS** (with F-25-03).
+`assertManureStorageState` (and the invariant hub) must reject any double-debit or
+mass mint on haul, and hauling must not lose or conjure kilograms.
 
-## Evidence matrix
+Prompt anchors: `lat.md/invariants.md#Sensing, water, waste, manure`,
+`lat.md/environmental-systems.md#Manure storage and valorization`.
 
-| Claim | Source | Evidence class |
-| --- | --- | --- |
-| Structural validation of the storage seam | `src/farmbench/engine/state/invariants-extra.ts#assertManureStorageState` (1376-1470): unique facility and windrow ids, haul year not in the future, per-year haul cap, `levelKg` in `[0, capacityKg]`, condition 0..100, `lastHerdKg >= 0`, overflow marks name live facilities | source-verified |
-| Mass ledger reconciliation | `src/farmbench/engine/state/manure-invariants.ts#assertManureStorageMassConservation` (322-374): `actual = sum(levelKg)` must equal `filled - applied - hauled - windrowFeed - clampLoss` within 1 kg | source-verified |
-| Windrow feedstock reconciliation | same function lines 365-374: `sum(windrow.feedstockKg) <= ledger.windrowFeedKg + 1` | source-verified |
-| Both run from the invariant hub | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` lines 200-201 | source-verified |
-| Draws record exactly one destination | `manure-storage.ts#drawManureFromStorage` (472-506) picks `applied`/`hauled`/`windrowFeed` delta from the drawn kilograms | source-verified |
-| Haul draw is bounded by stored mass | `#haulManure` lines 767-771 refuses `kg > facility.levelKg` with `INSUFFICIENT_INVENTORY`; storage draw at 806-811 | source-verified |
-| Same-day applications are not double-debited | `#appliedTodayKg` (539-556) skips records stamped `storageDrawn` | source-verified |
-| Synchronous pool/storage moves adjust the reconciliation baseline | `#removeManureFromPool` (404-440) reduces `manureStorageLastHerdKg` by the removed kilograms | source-verified |
+Source anchors:
+- `src/farmbench/engine/manure-storage.ts:741` `haulManure`
+- `src/farmbench/engine/manure-storage.ts:472` `drawManureFromStorage`
+- `src/farmbench/engine/state/invariants-extra.ts:1500` `assertManureStorageState`
+- `src/farmbench/engine/state/manure-invariants.ts:322` `assertManureStorageMassConservation`
+- `src/farmbench/engine/state/invariants.ts:205-209` invariant hub registration
 
-## Trace
+## Method
 
-Double-debit attempt: apply manure to a field (handler draws synchronously and stamps `storageDrawn`), then run Night. `appliedTodayKg` filters the stamped record, so `drawManureFromStorage` is not called again for it; the mass ledger records one `appliedKg` debit.
+Fixed-seed runtime probe (`probes/probe-invariants-dispatcher.seed1.ts`):
+1. A 100 kg pit at 50 kg with a matching ledger was left intact (control).
+2. Two tampered copies were checked: level −10 kg (double-debit) and level +10 kg
+   (mass mint), each against the same ledger.
+3. A second pass exercised `haulManure` rejections and a full-level haul followed by a
+   second haul on the emptied facility.
+4. `probes/probe-pit-overflow.seed1.ts` hauled 1 kg from a real Night-filled pit and
+   ran both invariants before and after.
 
-Mass-mint attempt: haul more kilograms than the facility contains. `haulManure` refuses before any ledger or mass write (`INSUFFICIENT_INVENTORY`), so neither the mass ledger nor inventory moves.
+## Observed results
 
-Mint via windrows: `buildCompostPile` draws `feedstockKg` from the facility and records it as `windrowFeedKg`; the invariant then requires the live windrow feedstock to be covered by the ledger (`windrowFeedKg + 1` tolerance). Applying finished compost removes the windrow, so feedstock and ledger stay reconciled.
+| Check | Result |
+|---|---|
+| Intact state (state invariant + mass conservation) | passes |
+| Double-debit 10 kg (`level − 10`, ledger unchanged) | rejected: `TypeError: manure storage mass is not conserved` |
+| Mass mint 10 kg (`level + 10`, ledger unchanged) | rejected: `TypeError: manure storage mass is not conserved` |
+| Haul 1 kg from filled pit | `OK`; `hauledKg` +1, level −1, state conserved |
+| Haul 500 kg from a 50 kg pit | `INSUFFICIENT_INVENTORY` |
+| Haul 0 kg | `VALIDATION_ERROR` |
+| Haul from unknown facility | `NOT_FOUND` |
+| Duplicate facility register | `ALREADY_CONTAINED` |
+| Full-level haul (50 kg) then second 1 kg haul | second returns `INSUFFICIENT_INVENTORY` |
 
-Corruption attempt: if any writer left `levelKg > capacityKg` or a mass ledger that did not sum to the facility levels, `assertStateInvariants` throws a `TypeError` at the phase boundary (`manure facility is invalid` / `manure storage mass is not conserved`), failing the tick rather than settling wrong money.
+The hub wires both validators (`invariants.ts:205-209`), so the whole-state
+`assertStateInvariants` path enforces conservation at every Night close.
 
-## Why this is a pass
+## Gaps observed
 
-There is one herd pool, one storage pool and one mass ledger; every draw names exactly one destination, and the hub re-derives the storage total from the ledger on every validated tick. The 1 kg tolerance is for integer rounding of kilogram quantities, not for hiding a debit.
+- The mass check lives in `assertManureStorageMassConservation`, not inside
+  `assertManureStorageState`; the prompt names the former symbol but the behaviour is
+  present in the hub.
+- `assertManureStorageMassConservation` returns early when `storage.massLedger` is
+  `undefined` (`manure-invariants.ts:339`). A persisted/legacy state with facilities
+  but no ledger skips conservation entirely (probe: `no-mass-ledger` was not rejected).
+- Tolerance is `Math.abs(actual − expected) > 1` kg, so a sub-1 kg drift passes. The
+  first probe tampered by exactly 1 kg (clamped) and was not rejected.
 
-## Finding
+## Score effect
 
-F-25-03 (Low): conservation is checked only when `massLedger` is present (`manure-invariants.ts` line 338-339 early-returns). Every facility created through `registerManureFacility` gets a ledger, so the live path is covered, but a persisted seam without one would skip conservation entirely. Detail in `findings-and-fixes.md`.
+None directly: the invariant only throws on corrupted state. `haulManure` debits
+`cash` by freight and, when selling, credits revenue and mints an already-settled
+zero-book-value lot, so a hauled kilogram leaves the store once and cannot be sold
+twice.
+
+## Status
+
+- Evidence class: `runtime-probed` (seed 1) + `source-verified`
+- Outcome: **works as designed**; two low-severity hardening gaps recorded in
+  [findings-and-fixes.md](findings-and-fixes.md).

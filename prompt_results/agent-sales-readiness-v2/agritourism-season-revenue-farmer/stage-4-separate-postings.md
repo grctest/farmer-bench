@@ -1,62 +1,65 @@
-# Stage 4 - Separate postings
+# Stage 4 — Separate postings
 
-- Status: **posts separately and balances, but owner hours are not shared**.
-- Evidence: **runtime-probed** + **source-verified**.
-- Symbols: `src/farmbench/engine/diversified-enterprises.ts#hostAgritourism` (619-653),
-  `src/farmbench/engine/ledger.ts#postLedgerEntry` (150-...), `#CHART_OF_ACCOUNTS` (64-119),
-  `src/farmbench/engine/ancillary-income.ts#ownerHourConflict` (83-90),
-  `src/farmbench/engine/scheduler/capacity.ts#ownerHoursForState` (549-567),
-  `src/farmbench/tools/registry/finance.ts:176,2900-2911`.
-- Docs: `lat.md/finance.md#Ledger`, `lat.md/machinery-labor.md#Labor`.
+**Question.** Do the owner-hour conflict and the balanced labour posting settle
+separately from the revenue?
 
-## What works
+**Status: works for a live event; a zero-revenue event throws** (`source-verified`, `runtime-probed`).
 
-- Two independent, balanced entries are posted through `postLedgerEntry`:
-  - revenue: debit `cash`, credit `other_income` for 102,600c;
-  - labour: debit `custom_work`, credit `cash` for 10,800c.
-  A posting that does not balance is rejected by the ledger, so the pair cannot mint cents.
-- `finance.cashCents` is recomputed from the ledger balance after both postings (`:669-672`),
-  and the probe shows NAV following the same postings (`cashDelta 91800`, `navDelta 92200`).
-- The living-neighbour standing write is a real mutation (`adjustNeighbourStanding`,
-  `community.ts:550-573`; probe standing 50 -> 51), not a notice.
-- The policy premium is its own Night posting (debit `insurance`, credit `cash`) with a
-  per-year paid marker, so it cannot double-charge (`non-crop-insurance.ts:762-859`).
+## Separate balanced postings
 
-## What is broken or missing for an AI agent
+`hostAgritourism` writes two balanced postings behind independent once keys:
 
-1. **Owner hours are not charged to the owner-hours authority.** The handler caps the day at
-   `MAX_AGRITOURISM_OWNER_HOURS_PER_DAY` (8) privately, but never writes
-   `extendedSystems.wellbeing.workedHoursToday`, never calls `ownerHourConflict`, and never
-   consults `ownerHoursForState`. Probe after 8 hosted hours: `ownerHoursUsed 0`. The
-   scheduler still sees a full owner day, so an agent can host events and bind a full field
-   day. `record_ancillary_income` does apply the conflict check
-   (`finance.ts:2900-2911`, `OWNER_ANCILLARY_HOURS_AVAILABLE = 12`), and `custom-job-market`
-   does too - agritourism is the exception.
-2. **The labour leg debits an income account.** `custom_work` is an income account
-   (`ledger.ts:86`) credited by real custom-work settlement
-   (`custom-job-market.ts:437`). The probe shows `customWorkDelta -10800`, `laborDelta 0`.
-   The canonical work-order, payroll and verification labour paths debit the
-   `labor` expense account (`crop-completion.ts:1694`,
-   `herd-work.ts:164`, `labor-payroll.ts:119`, `scheduler-verification.ts:44`). The farm-wide
-   profit is unchanged, but custom-work income is understated and agritourism labour is not
-   visible as an expense in the P&L.
-3. **No labour cost in the result.** The tool returns only `revenueCents`
-   (`diversification.ts:170-178`), so the agent sees a gross figure and not the 10,800c it just
-   paid (probe `host60.data {"revenueCents":102600}`).
-4. **No engine-level once key on the agritourism pair.** Idempotency is dispatcher-only
-   (content hash + round); unlike energy (`energy-settlement:`), biogas (`biogas-settlement:`)
-   or the non-crop premium (`noncrop_premium_paid:`), a direct engine caller retrying
-   `hostAgritourism` would post twice. The daily caps bound the damage, but the pair is not
-   self-guarding.
+```
+memo "Agritourism revenue: U-pick day"  onceKey agritourism-revenue:AGRI-0-1
+  cash debit 6000 / other_income credit 6000
+memo "Agritourism labour: U-pick day"   onceKey agritourism-labour:AGRI-0-1
+  labor debit 10800 / cash credit 10800
+```
 
-## Fix
+Probed with 60 `u_pick` heads on day 200 (`SEED=1`): the ledger journal closes on
+exactly these two postings, the income leg is `other_income` and the cost leg is
+`labor`, so the salary is not netted against the revenue. Cash moved
+10,000,000 → 9,995,200 (−4,800 = 6,000 revenue − 10,800 labour).
 
-- In `hostAgritourism`, add the event hours to the owner workload (for example
-  `workedHoursToday + ownerHours`, then refuse on `ownerHourConflict(total, budget)` from
-  `ownerHoursForState`), so the scheduler, fatigue and sleep-debt paths see them; or route
-  through `recordOperatorHoursWorked` if the event is staffed.
-- Change the labour debit from `custom_work` to `labor` (keep the cash credit).
-- Return `labourCostCents`, `netCents`, `standingDelta` and `ownerHours` from both success and
-  refusal paths.
-- Add a once key per `(yearIndex, day, event ordinal)` or persist the event id in the ledger
-  memo and check `hasLedgerOnceKey` before posting.
+Labour is priced by `DIRECT_LABOUR_CENTS_PER_HOUR` (1,800) ×
+`offering.labourMinutesPerHead × heads / 60`. The owner hours are charged to
+`wellbeing.workedHoursToday` in the same write, so the shared owner-day budget
+(`ownerHoursForState`, budget 10h) sees the event.
+
+## Owner-hour conflict
+
+Before any posting, `hostAgritourism` calls
+`ownerHourConflict(ownerReadout.ownerHoursUsed + ownerHours, ownerReadout.ownerHoursBudget)`
+where `ownerReadout` is `src/farmbench/engine/scheduler/capacity.ts#ownerHoursForState`.
+An over-budget booking returns `CAPACITY_EXCEEDED` with `ownerHours`,
+`ownerHoursUsed`, `ownerHoursBudget` and `remainingOwnerHours`, and no state
+mutation.
+
+## Defect: zero-revenue events crash the ledger
+
+When `revenueCents` resolves to `0` — the phase cap already spent, or the season
+ceiling reached — `hostAgritourism` still calls
+`postOnceKeyedLedgerEntry(..., amountCents: revenueCents)`. The posting helper
+throws `ledger entry amount must be a positive safe integer`, the dispatcher
+wraps it as `HARNESS_ERROR` with `harness: true`, and the whole call is rolled
+back. Reproduced with two seeds:
+
+```
+SMALL               OK   revenue 6000, labour 720, cash +5280
+SAME_PHASE_REPEAT   HARNESS_ERROR {"message":"ledger entry amount must be a positive safe integer","harness":true}
+```
+
+This is the natural second call an agent makes ("one more small event this
+phase"). It should be a clean `CAPACITY_EXCEEDED` with
+`reason: "ancillary_cap_exhausted"` and `enablingTool: "end_phase"`, not a
+harness fault. The same path fires if the 4,000,000-cent season ceiling is
+exhausted by any ancillary source.
+
+## Other small notes
+
+- The labour posting is booked even when the revenue is heavily capped (e.g. 60
+  heads: 10,800c labour vs 6,000c paid revenue), so the agent can lose money
+  inside the tool with no `dry_run` preview.
+- No work order is created for the event; owner hours go straight to the
+  wellbeing counter. That is consistent with "owner work" and avoids a queued
+  partial-settle path, but a `WORK_ORDER` reference is absent from the response.

@@ -1,32 +1,40 @@
-# Stage 5 — Field condition and trafficability (`dads_place_240`)
+# Stage 5 — Field condition and trafficability
 
-**Claim audited**: dry/trafficable/well-drained is best; waterlogged above `TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85`, crusted/compacted/stony is worst; `isTrafficable`/`soilTrafficabilityReason`, live `soil.ts#waterStress`, `updateSoilWithFlux`, erosion and P/K runoff, frost-pocket/hail microclimate are read before work and published in `get_field_status`.
-
-**Stage verdict**: **Fully functional**.
+**Verdict: Functional (source-derived; runtime not re-probed).**
+Trafficability (WFPS > 0.85 → saturated; frozen → frozen), water stress, the soil-water flux, erosion and P/K runoff, and the frost-pocket/hail microclimate are live and published. Work-order gates read `soilTrafficabilityReason` before planting/spraying/tillage is committed. Crusting is tracked separately as `crustLossPct` rather than a trafficability reason (documented behaviour, not a defect).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| Trafficability threshold | `soil.ts#TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85`, `#soilTrafficabilityReason`, `#isTrafficable` | source-verified | Pass |
-| Live water stress | `soil.ts#waterStress` called by `agronomy.ts` (`legacyWaterQuality`), `automation.ts` (moisture %), `spatial-nutrients-spray-health.ts` | source-verified | Pass |
-| Water/nutrient flux | `soil.ts#updateSoilWithFlux` called by `agronomy-field-weather.ts#...` | source-verified | Pass |
-| Erosion / runoff | `soil.ts#erosionLossKgHaPerYear`, `#phosphorusPotassiumRunoffKgHa`, `#runoffForField` | source-verified | Pass |
-| Microclimate / frost / hail | `observability.ts#get_field_microclimate`, `get_drainage_risk`; `frostEscapeProjectionFor` + `frostPocketOffsetForProfile` in `get_field_status`; `hailDamagePct`/`frostDamagePct` fields; `crop-kill-gates.ts#evaluateCropKillGates` | source-verified | Pass |
-| Pre-work gate | `machinery-system.ts#...` uses `soilTrafficabilityReason`; `coop-system.ts` checks `isTrafficable` before booking field work | source-verified | Pass |
+| Gate | Evidence | Class |
+|---|---|---|
+| `TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85` | `engine/soil.ts:404` | source-verified |
+| `soilTrafficabilityReason` returns `frozen`/`saturated`/`trafficable`; `isTrafficable` wraps it | `soil.ts:466,684` | source-verified |
+| `isTrafficable` gates planting (`registry-work-order-planting.ts:921,1901`), work orders (`registry-work-orders.ts:1100`), contractors (`hire-contractor.ts:350`) and agronomy (`agronomy.ts:1491`) | call sites | source-verified |
+| `waterStress` live in agronomy (`1 - waterStress(...)`) and automation | `agronomy.ts:1982`; `automation.ts:620` | source-verified |
+| `updateSoilWithFlux` is the sole quarter-day soil-water writer in `agronomy-field-weather.ts:313` | call site | source-verified |
+| `erosionLossKgHaPerYear` live in agronomy (`agronomy.ts:1541`) | call site | source-verified |
+| `phosphorusPotassiumRunoffKgHa` / `runoffForField` live in desktop/observation and runoff paths | `soil.ts:1394,1435`; `observe-views.ts:5622`; `agronomy-field-weather.ts:350` | source-verified |
+| Frost pocket / hail microclimate readout | `observability.ts:2531` (`get_field_microclimate`); `observe-views.ts:5877-6014` | source-verified |
+| `get_field_status` publishes `trafficable`, `trafficabilityReason`, `waterFilledPoreSpace`, `compaction`, `stoneLoad`, `crustLossPct`, `erosionLossKgHa`, `rainMmLast24h/48h` | `observability.ts:620-720` | source-verified |
 
-## Full trace
+## Trace
 
-- **Public tools / actions**: `get_field_status`, `get_field_microclimate`, `get_drainage_risk`, `scout_field`, `set_field_microclimate`, field-work order tools.
-- **Registration / availability**: `get_field_status` (observability order 1.5, `*`), microclimate/drainage reads registered in observability; all non-placeholder.
-- **Handler → engine**: `isTrafficable` gates GDD accrual in `agronomy.ts`, machinery binding in `machinery-system.ts`, custom work in `coop-system.ts`; `updateSoilWithFlux` applies daily water/thermal flux; `waterStress` folds into quality.
-- **Scheduler / Night**: frost/hail/drown kill gates resolve at Night through `crop-kill-gates.ts`; microclimate local weather feeds work-window verdicts.
-- **Persisted state / invariants**: soil water/N/P/K bounded by invariant hub; `assertFieldChemicalState` guards chemical state.
-- **Observation / alerts**: field status publishes trafficable flag, soil water/temp, texture, chemistry, frost/hail damage and frost-escape projection; dedicated microclimate and drainage-risk reads publish local weather and WFPS/ponding/blowout probability with `install_tile`/`repair_tile` enabling tools.
-- **Ledger / NAV**: trafficability itself posts nothing; it gates work orders whose completions post costs/revenue. Erosion/runoff losses price into quality/runoff terms.
-- **Evidence class**: source-verified.
+| Element | Evidence |
+|---|---|
+| Public tools | `get_field_status`, `get_field_microclimate`, `get_drainage_risk`, planting/spraying/tillage work-order tools |
+| Handler | `observability.ts#get_field_status`, `registry-work-order-planting.ts#createPlantingWorkOrder`, `registry-work-orders.ts` |
+| Engine mutation | agronomy field-weather flux (`updateSoilWithFlux`) writes `field.soil` and `field.erosionLossKgHa` |
+| Night/scheduler caller | `runScheduler` binds orders; agronomy tick applies weather flux |
+| Persisted state | `field.soil`, `field.trafficable`, `field.compaction`, `field.stoneLoad`, `field.microclimate`, `field.erosionLossKgHa`, `cropStand.crustLossPct` |
+| Observation | field row above; microclimate block with `frostPocketOffsetC`, `hailRiskMultiplier` |
+| Ledger/NAV | erosion/stone feed soil-quality and yield; no direct ledger posting |
+| Invariants | soil state bounds in `state/invariants.ts` |
+
+## Findings
+
+- No defect specific to `dads_place_240` in this stage. Crusting is not a trafficability reason (tracked as `crustLossPct`), matching the documented model.
 
 ## Notes
 
-- `lat.md/crops.md` correctly labels `yield.ts#waterStressFactor` and `timing-curves.ts#lodgingLossFactor` as advisory with no settlement caller; the live water-stress path is the ET-deficit `WATER_STRESS_KY`/`etDeficitYieldFactor` plus `soil.ts#waterStress` as a quality limiter. This matches source; no doc/helper drift found.
-- For a dryland `dads_place_240` field (no pivot/home_yard feature) irrigation is not lazily granted (`water-rights.ts#parcelSupportsIrrigation` → false in `ensureFieldWater`), which is correct rather than a defect.
+- **DP-07 (Low)** affects this stage indirectly: a `buy_land`-acquired dads field carries no seeded `stoneLoad`, so the stony write-down/observation is 0 where the auction path would seed loam stone.
+

@@ -1,42 +1,90 @@
-# Stage 2 — Purchase and scale gate
+# 2. Purchase and scale gate
 
-**Verdict: Partially functional.** The engine gate is correct and non-destructive, but the provider schema does not admit the `linkedId` argument the handler reads, and the success payload does not return the minted asset id (RM-07).
+## Scope
 
-## Public surface
+`buyAutomationAsset`: reject `SCALE_NOT_MET`, `RECORD_CAP_EXCEEDED` and
+`INSUFFICIENT_FUNDS`; mint `AUTO-ASSET-<n>`; post `equipment`/`cash` once; call
+`installGenerator` only where applicable; compute the 40-head gate from real
+persisted state; leave state untouched on failure.
 
-`buy_automation` (`operations.ts#buy_automation`, phase `M/A/E`, domain `operations`, exactly one provider-visible entry). Handler keys read: `assetKind`/`kind` and `linkedId`. Exported provider schema keys (static evaluation of `exportToolSchemas()`): `action, assetClass, assetId, assetKind, daysLate, dry_run, monthsLate, offFarmHours, verb` — **no `linkedId`**.
+## Stage verdict
 
-## Trace of `automation-assets.ts#buyAutomationAsset`
-
-| Check | Behaviour | Exact source |
-|---|---|---|
-| Unknown kind | `UNKNOWN_PRODUCT` before any state change | `buyAutomationAsset` |
-| Feeder link required | `auto_feeder` without `linkedId` → `VALIDATION_ERROR` (not the milker) | same |
-| Duplicate | Same kind with overlapping link → `ALREADY_INSTALLED`; the tool maps it to `PRECONDITION_FAILED` and adds `enablingTool: get_automation_status` | same; `operations.ts#buy_automation` |
-| Scale | `scaleForAsset(state, kind, linkedId) < 40` → `SCALE_NOT_MET` | same |
-| Cap | `assets.length >= 20` → `RECORD_CAP_EXCEEDED` | same |
-| Cash | `state.finance.cashCents < 18,000,000` → `INSUFFICIENT_FUNDS` | same |
-| Id | `AUTO-ASSET-<n>` from `core/ids.ts#nextSequenceAfter` over existing assets **and** the persisted `programsState.funds.automation_asset_seq` high-water mark, so a sold id is never recycled | same |
-| Posting | One `postLedgerEntry`: debit `equipment` 18,000,000 / credit `cash` 18,000,000; `finance.cashCents` is re-derived from the ledger; the sequence is stored | same |
-| Generator hook | `installGenerator` only for `generator_auto_transfer`; the milker path returns the purchased state unchanged | same |
-
-A failed purchase returns the original `state` object for every rejection above, so nothing is posted, minted or stamped on failure.
-
-## Reachability
-
-The opening state has 10,000,000¢ cash and no dairy herd, so the first realistic calls are `SCALE_NOT_MET` and then `INSUFFICIENT_FUNDS`. Both are specific: the failure payload carries `kind`, `reason`, `capitalCents`, `annualMaintenanceCents`, `powerKw`, `minScale`, `scaleBasis` and `currentScale`. The agent needs to acquire 40 dairy head (200,000¢/head catalog price = 8,000,000¢) and raise cash to 18,000,000¢ (starting cash 10,000,000¢), for example through the operating line or a season of milk sales.
+**Pass (source-verified).** The gates run in order before any posting; the
+purchase posts once; the 40-head scale is derived from persisted herds.
 
 ## Evidence matrix
 
-| Claim | Class | Exact source |
-|---|---|---|
-| All gates run before any ledger posting | source-verified | `automation-assets.ts#buyAutomationAsset` |
-| Id is monotonic across sales | source-verified | `core/ids.ts#nextSequenceAfter`; `automation_asset_seq` write in `buyAutomationAsset` |
-| Capital posts once to `equipment`/`cash` | source-verified | `automation-assets.ts#buyAutomationAsset`; `ledger.ts#postLedgerEntry` |
-| Scale is real dairy head, not a caller value | source-verified | `automation-assets.ts#scaleForAsset` |
-| `linkedId` is read by the handler but absent from the exported schema | source-verified (static evaluation) | `operations.ts#buy_automation`; `tools/registry.ts#fallbackInputSchema`, `#mutationToolArgKeys`; `input-schema-fallbacks.json` entry `buy_automation` |
-| Success payload omits the minted asset id | source-verified | `operations.ts#buy_automation` success branch |
+| Check | Source | Evidence class | Result |
+|---|---|---|---|
+| Invalid kind refused | `operations.ts#buy_automation` + `isAutomationAssetKind` | source-verified | Pass (`UNKNOWN_PRODUCT`) |
+| Unknown `linkedId` refused | `automation-assets.ts#buyAutomationAsset` | source-verified | Pass (`UNKNOWN_ID`) |
+| Duplicate refused | same | source-verified | Pass (`ALREADY_INSTALLED`, mapped to `PRECONDITION_FAILED` at boundary) |
+| `SCALE_NOT_MET` | same, via `scaleForAsset` | source-verified | Pass |
+| `RECORD_CAP_EXCEEDED` | same (`assets.length >= 20`) | source-verified | Pass |
+| `INSUFFICIENT_FUNDS` | same (`cashCents < 18,000,000`) | source-verified | Pass |
+| ID sequence | `nextSequenceAfter('AUTO-ASSET', assets, sequence)` | source-verified | Pass |
+| Ledger post once | `postLedgerEntry` debit `equipment`, credit `cash` | source-verified | Pass |
+| `installGenerator` | only when `kind === 'generator_auto_transfer'` | source-verified | Pass (not for milker) |
+| Failed purchase posts nothing | every refusal returns original `state` | source-verified | Pass |
+
+## Full trace
+
+- **Public tool/action**: `buy_automation` in
+  `src/farmbench/tools/registry/operations.ts` (order 76, domain `operations`,
+  phase `M/A/E`).
+- **Exact schema**: generated closed schema; keys `action`, `assetKind`, `kind`,
+  `linkedId`.
+- **Registration / availability predicate**: phase `M/A/E`; no `available` or
+  `prerequisite` predicate blocks it. The agent must already have enough dairy
+  head and cash.
+- **Handler**: reads `assetKind`/`kind` and `linkedId`; validates the kind;
+  calls `buyAutomationAsset(state, kind, linkedId, state.clock)`; returns
+  `OK` with profile-derived cost/maintenance/kW/labour data, or the refusal
+  code plus `capitalCents`, `minScale`, `scaleBasis`, `currentScale` and an
+  `enablingTool`.
+- **Engine mutation**: `buyAutomationAsset` in
+  `src/farmbench/engine/automation-assets.ts`.
+  `scaleForAsset(state, 'robotic_milker', linkedId)` sums persisted
+  `state.livestock[].head` where `speciesId === 'dairy_cow'` (optionally narrowed
+  to `linkedId`). It checks `profile.minScale` (40) before the cap and cash
+  gates.
+  On success it mints `AUTO-ASSET-<n>` from the persisted high-water sequence
+  (`programsState.funds.automation_asset_seq`) and stores `AutomationAssetState`
+  at `conditionPct: 100`.
+- **Posting**: a single balanced `postLedgerEntry` — debit `equipment`
+  18,000,000¢, credit `cash` 18,000,000¢ — and `finance.cashCents` is recomputed
+  from the ledger balance.
+- **Scheduler / Night caller**: purchases do not run at Night. The installed
+  asset is read by `runNightAutomations` from the next Night onward.
+- **Persisted state / invariants**: `extendedSystems.automationAssets.assets`,
+  `programsState.funds.automation_asset_seq`;
+  `invariants-extra.ts#assertLeverageState` enforces the 20-asset cap and
+  condition/install-date bounds.
+- **Observation / alert**: `get_automation_status` lists the new asset; no
+  purchase alert is required.
+- **Ledger / NAV settlement**: `equipment` is credited/debited on the ledger;
+  NAV's `automationAssets` bucket is derived from `profile.capitalCents ×
+  condition / 100` (stage 10). Cash falls by 18,000,000¢ once.
+- **Exact source symbols**:
+  `src/farmbench/tools/registry/operations.ts#buy_automation`,
+  `src/farmbench/engine/automation-assets.ts#buyAutomationAsset`, `#scaleForAsset`,
+  `#scaleFor`, `src/farmbench/engine/ledger.ts#postLedgerEntry`,
+  `src/farmbench/engine/automation-assets.ts#MAX_AUTOMATION_ASSETS`.
+- **Evidence class**: `source-verified`.
 
 ## Findings
 
-- **RM-07 (Medium)** — `buy_automation` does not advertise `linkedId` (or `linked_id`), and its result does not disclose the new asset id. See [findings-and-fixes.md](findings-and-fixes.md#rm-07).
+- **F-04 (Low)**: `SCALE_NOT_MET` and other refusals set
+  `enablingTool: 'get_automation_status'`, which is a read-only status view and
+  not a tool that raises scale. It leaves the agent without a direct next tool
+  (the natural paths are `buy_livestock` or `get_herd_status`).
+
+## Regression scenarios
+
+- Positive: a 40-head dairy_cow herd with ≥18,000,000¢ cash buys a
+  `robotic_milker`; state gains one `AUTO-ASSET-1` at 100%, cash falls by exactly
+  18,000,000¢, and equipment is debited once.
+- Negative: the same farm with 39 dairy cows and ample cash is refused
+  `SCALE_NOT_MET`; cash, ledger and assets are bit-identical to the input. A
+  duplicate purchase, cash short by 1¢, or a full 20-asset list each returns its
+  specific code with no state change.

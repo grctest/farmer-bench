@@ -1,57 +1,35 @@
-# Stage 1 - Orientation
+# 01 — Orientation
 
-Calendar day and season, predator band, herd exposure and housing/hygiene status:
-can the agent see the seasonal risk before it acts?
+Stage 1: can an AI agent read the calendar, seasonal predator band, herd exposure and housing/hygiene state from the public tool surface?
 
-## What works (source-verified)
+## What exists
 
-- The four-phase clock and the 365-day calendar are the run's time authority
-  (`src/farmbench/engine/clock.ts#PHASE_WINDOWS`,
-  `src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`); every read carries
-  `day`, `yearIndex` and `phase`.
-- A registered herd's observation carries the engine risk band, the measured
-  avoided-risk percentage, recovery step codes, days to the selected predator's
-  peak and the lifetime event count
-  (`src/farmbench/engine/observe-views.ts#projectHerdBlocks` at ~4288-4298;
-  `src/farmbench/engine/observe.ts#HerdObservation` at ~1442-1446).
-- `manage_predation action=risk` returns the full engine view: nightly risk
-  percent, band, selected predator, peak day, control efficacy, guardian
-  efficacy, protection before/after, uncollected carcasses, pasture read and
-  recovery path (`src/farmbench/engine/predation.ts#predationRiskView`,
-  `src/farmbench/tools/registry/predation.ts` at ~122-128).
-- `manage_predation action=status` returns the per-herd event/control/hygiene
-  record and the predation alerts
-  (`src/farmbench/tools/registry/predation.ts` at ~140-164).
-- Fox raid and wildlife events are in the event list, and the housing guide is
-  readable through `get_herd_guide`
-  (`src/farmbench/tools/registry/housing.ts` at ~1080-1082).
+- **Calendar and phase clock.** Four phases per day; night is non-interactive. `get_observation` publishes the clock and `advance_one_day` / `end_phase` move it. ([lat.md/simulation.md](../../../lat.md/simulation.md), [lat.md/simulation.md#Phase clock](../../../lat.md/simulation.md))
+- **Herd inventory.** A default run starts with `H-001`, 60 layers worth 48,000c (`src/farmbench/engine/scenario.ts#LIVESTOCK`). `get_herd_status` and `get_observation` both list the herd.
+- **Predation health block in observation.** For a herd whose `predation` seam exists, `get_observation`'s herd block publishes `predationRiskBand`, `predationProtectionPct`, `predationRecoverySteps`, `daysToPeak` and `historicalEvents` (`src/farmbench/engine/observe-views.ts#projectHerdBlocks`, lines ~6546–6555).
+- **Predation tool.** `manage_predation` (`src/farmbench/tools/registry/predation.ts#predationToolEntries`) covers `register`, `risk`, `status`, `install`, `assign_guardian`, `dispose`, `hygiene` and is phase-gated `M/A/E`.
 
-## What is broken or missing for an AI agent
+## What is broken or missing
 
-- **Two bands with one name.** The observation's `predationRiskBand` comes from
-  the engine probability, while `get_herd_status` computes the same field from
-  lifetime event count (0 low, 1-2 medium, >=3 high)
-  (`src/farmbench/tools/registry/foundation.ts` at ~688-693). An agent that
-  orients with `get_herd_status` gets a different answer from the prompt
-  observation. (Medium, `PF-4`.)
-- **The risk view is not the night's risk.** `predationRisk` keys its draw to
-  `clock.phase`, and the view is read in whichever interactive phase the agent
-  happens to be in, while settlement runs on the Night pass
-  (`src/farmbench/engine/predation.ts` at ~385-399, ~669, ~913). Worse, the Night
-  pass itself reads the post-advance morning clock. (Medium, `PF-5`.)
-- **Peak projection runs backwards after the peak.** `daysToPeak` is plain
-  `peakDay - clock.day`, so it goes negative for the rest of the year with no
-  wrap to the next annual peak, and only the single worst predator's peak is
-  shown (`src/farmbench/engine/predation.ts` at ~677-678). (Low, `PF-13`.)
-- **Realized loss is invisible in orientation.** The herd record has a band and
-  a protection percentage but no structured loss, kill/injury split or cause
-  (see stage 6). (Medium, `PF-3`.)
-- **The guardian mitigation is not discoverable.** The orientation text never
-  says that a guardian dog must itself be registered for predation and watered
-  within two days before `assign_guardian` can succeed (stage 4, `PF-1`).
+1. **The predation seam is opt-in and invisible until the agent guesses to register it.**
+   - Before `manage_predation action=register`, `get_observation`'s herd block has **no** predation keys at all (probe P1: `obs0.herds[0].predationRiskBand === undefined`), and `manage_predation action=risk` returns `{"risk": []}`. `action=hygiene` / `action=install` return bare `NOT_FOUND` with no `enablingTool: manage_predation action=register`.
+   - Nothing in `get_livestock_guide`, the observation alerts or the herd status tells the agent that the predation domain exists or that a herd must be enrolled.
+   - **Fix:** make `manage_predation action=risk` and `action=status` list unregistered herds with `enrolled: false` and `enablingTool: 'manage_predation action=register'`; add the same hint to the `NOT_FOUND` branch in `src/farmbench/tools/registry/predation.ts`; add a `predation` row to `get_livestock_guide`.
 
-## Verdict
+2. **`get_herd_status` publishes a different `predationRiskBand` than the observation.**
+   - `get_observation` computes the band from `predationRiskBand(predationRisk(...))` (probability-based) via `src/farmbench/engine/observe-views.ts#projectHerdBlocks`.
+   - `get_herd_status` builds `predationRiskBand` from the *count of historical events*: `>=3` → `'high'`, `>=1` → `'medium'`, else `'low'` (`src/farmbench/tools/registry/foundation.ts` lines ~723–729).
+   - Probe P10 at day 177 (seed 1, peak risk): observation `'high'`, `manage_predation action=risk` `'high'` (2.5%), `get_herd_status` `'low'`. The two surfaces contradict each other on the exact field name.
+   - **Fix:** replace the event-count block in `get_herd_status` with `predationRiskBand(predationRiskView(state, seed))[herdId].riskBand` (or a shared helper) so only one band authority exists; keep historical events as a separate `historicalEvents` field.
 
-**Exposed but conflicting.** Raw state is readable, yet two agent-facing
-surfaces publish different predation bands and the pre-night view is not keyed
-to the Night settlement draw.
+3. **`daysToPeak` goes negative after the peak.**
+   - `predationRiskView` computes `daysToPeak: profile.peakDay - state.clock.day` with no wrap (`src/farmbench/engine/predation.ts`, line ~681). Probe P7 at day 300 reports `daysToPeak: -120` for feral dog (peak 180).
+   - **Fix:** wrap to the next peak: `((peakDay - day) % 365 + 365) % 365` and label it "days to next peak".
+
+4. **No seasonal pre-loss alert.** There is no observation alert when the band is medium/high or the peak approaches; `predationAlerts` only fires after bedding/pests decline or after a kill/injury (`src/farmbench/engine/predation.ts#predationAlerts`). The agent must poll `manage_predation action=risk` or read the observation field.
+   - **Fix:** add a low/medium alert keyed on `riskBand !== 'low'` with `daysToPeak` and `enablingTool: 'manage_predation action=risk'`.
+
+## Evidence
+
+- `source-verified`: `observe-views.ts#projectHerdBlocks`, `foundation.ts` lines ~723–729, `predation.ts#predationRiskView`.
+- `runtime-probed`: P1 (unregistered hides risk; risk returns `[]`), P10 (contradictory bands), P7 (negative `daysToPeak`), P9 (`get_livestock_guide` has no predation entry).

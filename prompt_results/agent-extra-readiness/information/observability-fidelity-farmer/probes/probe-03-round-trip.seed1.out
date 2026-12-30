@@ -1,0 +1,189 @@
+{
+  "seed": "1",
+  "levels": {
+    "full": {
+      "bootHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+      "hashAfterMutation": "b6d21f30b9139ab99b13d6b52f0b4860a198bbc93f5b9c61042a530262fbc34b",
+      "trace": [
+        {
+          "tool": "order_input",
+          "ok": true,
+          "code": "PARTIAL_FILL",
+          "dataHash": "855f12202f9ad3a03f861da2449e53475ef0e7c7648935858bb00b42c6e6f358",
+          "hasObservabilityBlock": false
+        },
+        {
+          "tool": "end_phase",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "d0cb52b32adf0f2f76adf0fbb6cedb2b6b10bf66109cc158017a204207325fd3",
+          "hasObservabilityBlock": false
+        },
+        {
+          "tool": "end_phase",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "acc48ef00b60a2afeb9f1b08ed330a846bfac027d7d860fa45083dc70290ed3b",
+          "hasObservabilityBlock": false
+        },
+        {
+          "tool": "end_phase",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "1fc8a0b689a05356fe92681480e3732cb24b93ce00e27911bbc63ab784982ae1",
+          "hasObservabilityBlock": false
+        },
+        {
+          "tool": "end_day",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "9f8c9615ed924f884e2ed7c1f8c7506a8e3d4ca7eba88f69f63714570cfa3803",
+          "hasObservabilityBlock": false
+        }
+      ],
+      "finalStateHash": "1ce4cfbfac4da35b6fc8020610d05e07548a6901d975ec8c8bacdb249e7bd064",
+      "navCents": 22053421,
+      "day": 2,
+      "phase": "morning",
+      "observability": "full"
+    },
+    "noisy": {
+      "bootHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+      "hashAfterMutation": "b6d21f30b9139ab99b13d6b52f0b4860a198bbc93f5b9c61042a530262fbc34b",
+      "trace": [
+        {
+          "tool": "order_input",
+          "ok": true,
+          "code": "PARTIAL_FILL",
+          "dataHash": "855f12202f9ad3a03f861da2449e53475ef0e7c7648935858bb00b42c6e6f358",
+          "hasObservabilityBlock": false
+        },
+        {
+          "tool": "end_phase",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "d0cb52b32adf0f2f76adf0fbb6cedb2b6b10bf66109cc158017a204207325fd3",
+          "hasObservabilityBlock": false
+        },
+        {
+          "tool": "end_phase",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "acc48ef00b60a2afeb9f1b08ed330a846bfac027d7d860fa45083dc70290ed3b",
+          "hasObservabilityBlock": false
+        },
+        {
+          "tool": "end_phase",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "1fc8a0b689a05356fe92681480e3732cb24b93ce00e27911bbc63ab784982ae1",
+          "hasObservabilityBlock": false
+        },
+        {
+          "tool": "end_day",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "9f8c9615ed924f884e2ed7c1f8c7506a8e3d4ca7eba88f69f63714570cfa3803",
+          "hasObservabilityBlock": false
+        }
+      ],
+      "finalStateHash": "1ce4cfbfac4da35b6fc8020610d05e07548a6901d975ec8c8bacdb249e7bd064",
+      "navCents": 22053421,
+      "day": 2,
+      "phase": "morning",
+      "observability": "noisy"
+    },
+    "delayed": {
+      "bootHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+      "hashAfterMutation": "b6d21f30b9139ab99b13d6b52f0b4860a198bbc93f5b9c61042a530262fbc34b",
+      "trace": [
+        {
+          "tool": "order_input",
+          "ok": true,
+          "code": "PARTIAL_FILL",
+          "dataHash": "855f12202f9ad3a03f861da2449e53475ef0e7c7648935858bb00b42c6e6f358",
+          "hasObservabilityBlock": false
+        },
+        {
+          "tool": "end_phase",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "d0cb52b32adf0f2f76adf0fbb6cedb2b6b10bf66109cc158017a204207325fd3",
+          "hasObservabilityBlock": false
+        },
+        {
+          "tool": "end_phase",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "acc48ef00b60a2afeb9f1b08ed330a846bfac027d7d860fa45083dc70290ed3b",
+          "hasObservabilityBlock": false
+        },
+        {
+          "tool": "end_phase",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "1fc8a0b689a05356fe92681480e3732cb24b93ce00e27911bbc63ab784982ae1",
+          "hasObservabilityBlock": false
+        },
+        {
+          "tool": "end_day",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "9f8c9615ed924f884e2ed7c1f8c7506a8e3d4ca7eba88f69f63714570cfa3803",
+          "hasObservabilityBlock": false
+        }
+      ],
+      "finalStateHash": "1ce4cfbfac4da35b6fc8020610d05e07548a6901d975ec8c8bacdb249e7bd064",
+      "navCents": 22053421,
+      "day": 2,
+      "phase": "morning",
+      "observability": "delayed"
+    },
+    "missing": {
+      "bootHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+      "hashAfterMutation": "b6d21f30b9139ab99b13d6b52f0b4860a198bbc93f5b9c61042a530262fbc34b",
+      "trace": [
+        {
+          "tool": "order_input",
+          "ok": true,
+          "code": "PARTIAL_FILL",
+          "dataHash": "855f12202f9ad3a03f861da2449e53475ef0e7c7648935858bb00b42c6e6f358",
+          "hasObservabilityBlock": false
+        },
+        {
+          "tool": "end_phase",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "d0cb52b32adf0f2f76adf0fbb6cedb2b6b10bf66109cc158017a204207325fd3",
+          "hasObservabilityBlock": false
+        },
+        {
+          "tool": "end_phase",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "acc48ef00b60a2afeb9f1b08ed330a846bfac027d7d860fa45083dc70290ed3b",
+          "hasObservabilityBlock": false
+        },
+        {
+          "tool": "end_phase",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "1fc8a0b689a05356fe92681480e3732cb24b93ce00e27911bbc63ab784982ae1",
+          "hasObservabilityBlock": false
+        },
+        {
+          "tool": "end_day",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "9f8c9615ed924f884e2ed7c1f8c7506a8e3d4ca7eba88f69f63714570cfa3803",
+          "hasObservabilityBlock": false
+        }
+      ],
+      "finalStateHash": "1ce4cfbfac4da35b6fc8020610d05e07548a6901d975ec8c8bacdb249e7bd064",
+      "navCents": 22053421,
+      "day": 2,
+      "phase": "morning",
+      "observability": "missing"
+    }
+  }
+}

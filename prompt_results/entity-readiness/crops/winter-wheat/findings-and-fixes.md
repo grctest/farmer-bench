@@ -1,24 +1,169 @@
 # Findings and fixes — `winter_wheat`
 
-Severity rubric: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead, materially misleading, economically exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift. All entries below are `source-verified` from current files; none is `runtime-probed`.
+Re-derived from current source on 2026-12-29. Evidence class: **source-verified**
+only; no runtime probe was executed. Severity: Critical / High / Medium / Low.
 
-| ID | Severity | Finding | Exact file/symbol fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|
-| **WW-01** | **Critical** | `winter_wheat` harvest carries `year_offset: 1` (`catalog/data/crops/winter_wheat.json#harvest.year_offset`), so its Jul 5–20 window lands at absolute run days **551–566** (`catalog/crops.ts#cropCalendarWindow`, Jul 5 = day 186 → +365 = 551; Jul 20 = day 201 → 566). The scored horizon is **365 days** (`README.md`; `runner/lifecycle-drivers.ts` `days = options.days ?? 365`; `runner/scenario-library.ts` all `days: 365`). The engine itself publishes `HARVEST_HORIZON_REQUIREMENTS.winter_wheat = 730` (`engine/run-config.ts:96-98`) and the only enabling hint is `season --days 730` — a CLI flag, **not a public agent tool** (`tools/registry/observability.ts:1087,1899`). Therefore the autumn stand can never be harvested or sold; planting cost is an unrecoverable NAV sink. Source-derived impossibility, not a runtime claim. | Either (a) add a public, within-session mechanism / separate scored multi-year lane that runs winter wheat for 730 days (do not rely on `season --days 730`, which is outside the tool surface), or (b) remove `winter_wheat` from the 365-day scored crop set / mark it `unsupportedInHorizon` so the agent is not advertised an unfinishable crop. Keep the existing explicit refusal (`tools/registry-work-order-harvest.ts:340-361`, code `OUTSIDE_HARVEST_WINDOW`, `requiredHorizonDays: 730`). Also gate the plant work order with the same hard signal rather than only a disclosure (`tools/registry-work-order-planting.ts:1760-1763`). | A 730-day (or extended) attempt plants in autumn, overwinters, becomes `mature`, harvests between absolute days 551–566, mints a graded grain lot + straw lot, sells, and posts cash/NAV once. | A 365-day attempt either refuses the plant order with an explicit `requiresMultiYear`/horizon error, or (current) refuses harvest with `OUTSIDE_HARVEST_WINDOW`, mints **no** lot and creates **no** cash; NAV shows only costs. No phantom grain/straw across the boundary. | 
-| **WW-02** | **High** | The advertised Feekes 10.5.1 Fusarium protection is unreachable for winter wheat. `engine/crop-completion-harvest.ts:1129-1131` builds `headingOrdinal = stand.plantingYear * 365 + stand.predictedFloweringDay`, anchoring the heading window to the **planting** year. Sprays carry an **absolute** ordinal (`engine/crop-completion-harvest.ts:191`, `applied.yearIndex * 365 + applied.day`). Winter wheat is planted in autumn of year 0 and its head spray occurs in spring of year 1, so `|completedOrdinal − headingOrdinal| ≈ 365`, far beyond `HEAD_SPRAY_WINDOW_DAYS = 7` (`engine/crop-completion.ts:1289`). `fungicideSprayedAtHead` therefore returns false for any correctly timed spring spray; `engine/crop-quality.ts#fusariumTimingAdjustment` always applies the unsprayed branch (sample grade / US No. 3, valueFactor 0.55–0.7). The guide explicitly advertises the opposite (`tools/registry/observability.ts:1945-1947`). | In `engine/crop-completion-harvest.ts` compute the heading ordinal in the same absolute space as the spray: persist an actual `floweringYearIndex`/absolute flowering ordinal on the stand when it enters `flowering` (via `engine/phenology.ts#advanceCropStandTick` / agronomy night tick), and pass that absolute ordinal to `fungicideSprayedAtHead` instead of `stand.plantingYear * 365 + predictedFloweringDay`. Alternatively add `year_offset` for vernalized crops when projecting the flowering ordinal. Keep `HEAD_SPRAY_WINDOW_DAYS = 7` and the stage-string check. | In a 730-day run, a fungicide booked at `flowering`/Feekes 10.5.1 in the spring heading window earns `sprayedAtHead = true` → grade US No. 1 (or US No. 2 at high pressure) and valueFactor up to 1.05. | A fall/calendar spray, or a spray outside the ±7-day heading window, still earns no protection and falls to the unsprayed Fusarium grade. Non-vernalized crops keep byte-identical behavior. |
-| **WW-03** | **High** | Seed is priced at the 1¢/seed integer ledger floor: `catalog/data/products/seed.json#seed-winter_wheat.base_price.amount_cents = 1` (unit `seeds`), and the no-inventory fallback is `catalog/economics.ts#FLOOR_PRICED_SEED_COST_SHARE = 0.1` of gross via `engine/crop-valuation.ts#provisionalCropSeedCostCents`. At the catalog 1.35M seeds/ac, buying real inventory costs 1,350,000¢/ac ($13,500/ac) against a ~$48/ac gross (80 bu × 600¢) — economically ruinous; a rational agent is forced to bypass inventory and use the provisional estimate. | Replace `seed-winter_wheat.base_price` with a calibrated $/seed derived from a real $/bu seed rate at the 60 lb/bu basis (or a per-acre $ figure divided by 1.35M), and stop applying the 1¢ floor as a silent default for this SKU; keep it only as an explicitly `provisional`/`low` tagged fallback with a published `ignoredArgs`/`basis` marker in the input-market quote. | Seed expense equals catalog price × seeds actually consumed, with a plausible per-acre cost; the ledger reflects the real price paid. | An unknown/unpriced seed product never silently resolves to the floor; it returns an explicit `NO_PRICE`/validation rejection. |
-| **WW-04** | **Medium** | At-harvest Fusarium/DON evidence is stamped only on barley. `engine/crop-completion-harvest.ts:1158-1164` sets `donRiskPct` and `fusariumRejected` only when `crop.id === 'barley'`, and `:1439` persists `fusariumRejected` only for barley. Winter wheat gets the Fusarium timing `diseaseGrade`/`diseaseFactor` but **no** `donRiskPct` on the lot, so the `settledLotPriceCents` DON refusal input (`engine/market-sale-paths.ts#lotQualityPricingInputs` reads `donRiskPct`, `#settledLotPriceCents:512`) cannot fire for a wet, unsprayed wheat head at sale. The storage `mycotoxinRiskIndex` path still covers stored wheat. | Extend the barley branches in `engine/crop-completion-harvest.ts` (lines 1158–1164 and 1439) to also include `'winter_wheat'` for the `donRiskPct`/`fusariumRejected` stamp, while keeping the malting-specific `maltingGrade = 'feed'` override barley-only. Persist `donRiskPct` via `harvestToInventory` (`engine/harvest.ts#HarvestLotInput.donRiskPct`, already present). | A high-DON, unsprayed winter-wheat lot carries `donRiskPct` and is refused/sample-graded at every sale outlet; a sprayed/dry lot carries no DON stamp. | A dry, Feekes-sprayed lot keeps a clean grade; same-year crops unaffected. |
-| **WW-05** | **Low** | Every winter-wheat magnitude is provisional/low-confidence: `catalog/data/crops/winter_wheat.json#provenance` (calendar `fs25_reference`/low; gdd, seeding, economics, nitrogen `estimate`/low; yield `usda_nass`/low). The 1,650 GDD, 80 bu/ac, 600¢/bu, 90 lb N/ac and 16% severe-moisture gate are not calibrated. | No numeric change required. Surface the per-field `confidence: 'low'` / provisional tag on `get_crop_guide` and `get_field_status` for each wheat magnitude (the `observability.ts` guide already exposes `vernalizationIncluded`, `yieldCeiling`, `harvestHorizon`; add a provenance block), and keep the constant registered in `catalog/provisional.ts#PROVISIONAL_REGISTER` / `source-register.ts#SOURCE_REGISTER` with tracking. | The guide/status visibly marks each wheat magnitude low-confidence so an agent never treats it as a verified quote. | A calibrated constant, once sourced, flips the tag to a documented source without changing the engine. |
+## WW-01 — Critical — `year_offset = 1` harvest is unreachable in a 365-day run
 
-## Resolved since prior audit
+**What the source says**
 
-These were open in the prior report (`historical`) but are verified fixed in current source — do not re-report as open:
+- `src/farmbench/catalog/data/crops/winter_wheat.json`: harvest is
+  `kind: "date_range"`, window Jul 5 – Jul 20, **`year_offset: 1`**.
+- `src/farmbench/catalog/crops.ts#cropCalendarWindow(window, 1)` returns
+  `{ startDay: 186, endDay: 566 }` (Jul 20 = day 201 plus 365).
+- `src/farmbench/tools/harvest-gates.ts#harvestWindowBlock`: for `yearOffset >= 1`
+  it compares `absoluteDay = state.clock.yearIndex * 365 + state.clock.day`
+  against `startOrdinal = 365 + window.startDay = 551` and
+  `endOrdinal = window.endDay = 566`. Outside that band it returns
+  `OUTSIDE_HARVEST_WINDOW` with `requiredHorizonDays: 730`.
+- `src/farmbench/engine/clock.ts#clockAtTick`: a 365-day run only visits
+  `yearIndex = 0`, `day = 1..365` (absolute days 1..365). Therefore every
+  `harvest_field` call in a 365-day season is refused.
 
-- **Prior WW-02 — "whole-field harvest window end omits the year offset."** Resolved. `catalog/crops.ts#cropCalendarWindow` now applies `yearOffset * DAYS_PER_CROP_YEAR` to `endDay` (lines 282–286), and `tools/registry-work-order-harvest.ts:331,335` passes `yearOffset` into it and sets `endOrdinal = window.endDay`. With `startOrdinal = 365 + window.startDay` (line 334, `startDay` un-offset) the effective whole-field window is the correct absolute **[551, 566]**; the `get_field_status` window (`observability.ts:1043-1049`) and `get_crop_guide` window (`observability.ts:1891-1894`) use the same offset-aware helper. (This resolution is distinct from the new WW-01 horizon blocker and the new WW-02 Feekes mis-anchoring.)
-- **Vernalization flowering gate.** Resolved. `engine/phenology.ts#stageForStandGdd` returns `vegetative` until `VERNALIZATION_REQUIRED_CHILLING_HOURS = 600` is satisfied, and is called from `advanceCropStandTick` (`:761`). Winter wheat is the only crop with `vernalization_included: true`.
-- **Vernalization progress visibility (prior WW-04).** Resolved. `tools/registry/observability.ts#get_field_status` publishes `vernalizationProgress`, `vernalizationSatisfied`, `vernalizationEnablingTool` and a diagnosis string (`:1036-1072`), plus `predictedFloweringDay` via the stand.
-- **Advisory-only legacy stress helper.** Resolved. `engine/agronomy.ts#waterStressKyDiagnostics` and `#etWaterQualityCounterfactual` are called from `engine/observe-alerts.ts:1622`, `engine/observe-views.ts:3863` and `tools/registry/observability.ts:944`; winter wheat's 1.0/1.3 small-grain Ky (`engine/yield.ts#WATER_STRESS_KY`) is the live path.
-- **Caller-controlled sale pricing.** Resolved. `engine/market-sale-paths.ts#settledLotPriceCents` is the single sale authority with no caller price keys; all outlets route through it (`lotQualityPricingInputs`, `#saleRefusalFor`, `#CROP_QUALITY_REFUSED_CODE`).
-- **Mulch / stubble / grain-handling profile.** Resolved. `engine/timing-curves.ts#MULCH_BONUS_CROPS` includes `winter_wheat` and is consumed at harvest (`engine/crop-completion.ts:999`); winter wheat resolves to its own `grain-handling.json` profile, and the `straw_yielding` flag mints a distinct straw byproduct lot at harvest (`engine/crop-completion-harvest.ts:1629-1666`).
-- **Storage-sensitivity mirror.** Resolved. `catalog/crops.ts#STORAGE_SENSITIVE_CROP_IDS` includes `winter_wheat` and the storage/grade logic keys off it.
-- **Proposed work orders bind or queue before seed consumption** — verified in `tools/registry-work-order-planting.ts` (`maybeActivateCropWorkOrder`, `QUEUED` path).
+**Why it is Critical.** The harvest → grade → dry → store → sell → NAV loop is the
+entity's core loop and it is unreachable in the benchmark's default 365-day season.
+Planting (Aug 25 – Oct 5) still succeeds, so the agent invests a full season's seed,
+fertiliser, lime, fungicide and machinery into a stand that can never be harvested
+within the horizon.
+
+**Fix**
+
+- Treat 730 days as the entity's minimum horizon. `season --days` accepts 1..3650
+  (`src/farmbench/season/cli.ts#intFlag('--days', 'days', 1, 3650)`), and
+  `src/farmbench/engine/run-config.ts#HARVEST_HORIZON_REQUIREMENTS` already publishes
+  `winter_wheat: 730`. Surface the 730-day requirement in the opening state/winter-wheat
+  episode configuration and keep `harvestHorizonNotice.enablingTool = 'season --days 730'`
+  in `get_crop_guide` / `get_field_status`.
+- Keep the absolute-day gate (it is correct); do not allow an early harvesting shortcut.
+
+**Regression scenarios**
+
+- Positive (730-day, fixed seed): plant `winter_wheat` around day 250 (year 0); advance
+  to absolute day 551–566 (year 1 day 186–201); `harvest_field` returns `OK` and mints
+  a graded grain lot.
+- Negative (365-day, fixed seed): plant day 250; advance to day 365; `harvest_field`
+  returns `OUTSIDE_HARVEST_WINDOW` with `requiredHorizonDays: 730`, and no grain or
+  straw lot is minted.
+
+## WW-02 — High — seed is priced at the 1¢/seed ledger floor
+
+**What the source says**
+
+- `src/farmbench/catalog/data/crops/winter_wheat.json` seed rate is
+  `1,350,000 seeds/ac` (and `typical_final_stand_fraction: 0.85`).
+- `src/farmbench/catalog/data/products/seed.json`: `seed-winter_wheat`
+  `base_price: { amount_cents: 1, unit: "seeds" }`.
+- `src/farmbench/catalog/seed-populations.ts` resolves the rate to 1,350,000 seeds/ac
+  (band 800k–2.2M, planted).
+
+**Impact.** 1,350,000 seeds × 1¢ = 1,350,000¢ = **$13,500 per acre** for seed alone,
+against an 80 bu/ac ceiling × 600¢/bu = **$480/acre** gross. Every winter-wheat
+enterprise is deeply negative regardless of agronomy, corrupting any economic
+conclusion drawn from the benchmark and making the `seedCostCentsPerAcre` field on
+`VARIETIES.winter-wheat-early` (3,800¢ = $38/ac) inconsistent with the seed SKU.
+
+**Fix**
+
+- Price winter wheat seed by weight/acre rather than per seed: either add a
+  `seed_rates`/`seed-cost` authority derived from `VARIETIES#seedCostCentsPerAcre`, or
+  calibrate `seed-winter_wheat` to a realistic cents/seed (~0.03–0.05¢/seed so an
+  acre lands near $30–$60). Whichever authority is chosen, make it the single source
+  used by the seed lot and by the pre-season estimate.
+
+**Regression scenarios**
+
+- Positive: purchasing seed for 1 acre of winter wheat debits a plausible per-acre
+  cost (≤ $120) and the ledger matches the seed SKU quote.
+- Negative: a caller-supplied price is ignored (already true via the engine quote
+  chain) and seed cannot be bought below the catalog price.
+
+## WW-03 — High — published harvest-window `endDay` omits the year offset
+
+**What the source says**
+
+- `src/farmbench/tools/registry/observability.ts` `get_crop_guide` publishes
+  `harvestWindow: catalogCrop.harvest.window` (raw `{start:{month:7,day:5},
+  end:{month:7,day:20}}`) without applying `year_offset`. The handler does publish a
+  sibling `yearOffset: 1`, `harvestWindowRunDays` and `harvestHorizon` at ~line 2086.
+- `src/farmbench/engine/observe-views.ts` publishes
+  `FieldObservation.harvestWindow` with raw calendar `endDay: 20` plus a root
+  `yearOffset: 1` and a `harvestHorizonNotice` when `harvestEndDay > 365`.
+- Neither per-stand window's `startDay`/`endDay` is run-day indexed, so an agent that
+  computes `clock.day` against `harvestWindow.endDay` sees a window (Jul 5–20) that is
+  already past in year 0.
+
+**Impact.** The defining "spans two simulation years" fact is only recoverable by
+combining a sibling field, and the harvest-window readout is materially misleading.
+
+**Fix**
+
+- Publish the offset-adjusted run-day window (`{ startDay: 551, endDay: 566 }`) on
+  `get_crop_guide.harvestWindow`, `get_field_status` per-stand `harvestWindow`, and
+  `FieldObservation.harvestWindow`, keeping `yearOffset` alongside. Also compute the
+  window relative to the stand's `plantingYear` rather than bare day-of-year.
+
+**Regression scenarios**
+
+- Positive: `get_crop_guide('winter_wheat')` returns `harvestWindow.endDay > 365` and
+  `yearOffset: 1`; an agent can compute the target absolute day.
+- Negative: a crop with `year_offset: 0` still returns its unchanged window and no
+  horizon notice.
+
+## WW-04 — Medium — `waterStressFactor` and `lodgingLossFactor` are advisory-only
+
+**What the source says**
+
+- `src/farmbench/engine/yield.ts#WATER_STRESS_KY` (`small_grain: { overall: 1.0,
+  boot_anthesis: 1.3 }`) and `etDeficitYieldFactor` are the live water-stress yield
+  path; `waterStressFactor` is the legacy scalar and
+  `src/farmbench/engine/timing-curves.ts#ADVISORY_LOSS_FACTOR_LABELS` marks it
+  "advisory: legacy water-stress calculator, no settlement caller".
+- `src/farmbench/engine/yield.ts#lodgingStressFactor` is the live lodged-stand loss;
+  `timing-curves.ts#lodgingLossFactor` is likewise labelled advisory.
+
+**Impact.** The prompt names both legacy helpers as the settlement consumers; the live
+magnitudes are correct but an agent or reader asking whether these exact symbols
+change yield would be misled.
+
+**Fix**
+
+- Point the documentation and prompt references at the live paths
+  (`etDeficitYieldFactor`/`WATER_STRESS_KY`, `lodgingStressFactor`), or add thin live
+  adapters. Keep the advisory labels so the split stays visible.
+
+**Regression scenarios**
+
+- Positive: a boot–anthesis ET deficit cuts yield through `etDeficitYieldFactor` at
+  Ky 1.3 for `small_grain`.
+- Negative: calling `waterStressFactor`/`lodgingLossFactor` mutates no persisted state
+  and the advisory/2 label stays published.
+
+## WW-05 — Low — `weatherYearFor` has no production caller
+
+**What the source says**
+
+- `src/farmbench/engine/weather.ts:1782` `export function weatherYearFor(...)` has no
+  reference elsewhere in `src/`.
+
+**Fix.** Confirm a caller exists (e.g. a cross-year weather read) or remove the unused
+export / citation.
+
+**Regression scenarios**
+
+- Positive: the function is exercised by a dispatcher/Night path that crosses the
+  Day-365 boundary.
+- Negative: dead-export detector fails the build if it is re-introduced unused.
+
+## Non-findings confirmed against the earlier prompt caveats
+
+- The advisory-only legacy stress-helper finding is **resolved** for the live path:
+  `waterStressKyDiagnostics` is called from observation and tool paths.
+- Caller-controlled sale pricing is **fixed** by `settledLotPriceCents` (caller prices
+  are ignored; grade/refusal gaps cut payable cash).
+- `MULCH_BONUS_CROPS` includes `winter_wheat` and is consumed at harvest.
+- The `vernalization = TRUE` flowering gate is **live**: `stageForStandGdd` returns
+  `vegetative` until `VERNALIZATION_REQUIRED_CHILLING_HOURS` (600) is satisfied and
+  `effectiveGddForDay` scales GDD by vernalization progress.
+- The storage-sensitivity mirror is consistent
+  (`winter_wheat` is in `STORAGE_SENSITIVE_CROP_IDS` and the catalog flag matches).
+

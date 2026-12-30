@@ -1,42 +1,40 @@
-# Stage 6: Condition decay and service
+# Stage 6 — Condition decay and service
 
-**Stage verdict: Fully functional** - evidence class **source-verified** unless a row says otherwise.
-
-Reasoning basis: fixed seed `entity-irrigation-1`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. No runtime probe; runtime behaviour is **not re-probed**.
+**Stage result: Functional (source-verified).** Wear is once per executed Night, service restores to 100% at a condition-prorated share of the annual maintenance (full 90,000¢ only from 0%), the 10% service-due threshold drives a service alert, and a worn-out controller no longer executes its tuning effect. The repair is not a flat 90,000¢ fee — the prompt's wording describes only the 0% endpoint (verified correction, not a defect).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | Wear is engine-internal; service is `service_automation` (`operations`, phase `M/A/E`, `assetId` is expressible in the provider schema). |
-| Reachable | PASS | `useAutomationAsset` is called from `executeAutomationAsset` only when the asset did real work; `serviceAutomationAsset` is called by `service_automation`. |
-| Executed | PASS | Wear is exactly one point per executed Night per asset (`wornAssets` prevents a second use), and returns `undefined` once `conditionPct <= 0`. |
-| Effective | PASS | `assetForRule`/`assetsForRuleKind` filter `conditionPct > 0`, so a worn-out controller is not returned and stops tuning. Service sets condition to 100. |
-| Observable and recoverable | PASS | `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10` drives `automationServiceObservation.serviceDue` and `automationAssetConditionAlerts` (`AUTOMATION_SERVICE_DUE` / `AUTOMATION_ASSET_WORN_OUT`), both live in `buildObservation` and `get_automation_status`; the alert names `service_automation`. |
-| Settled and durable | PASS | `conditionPct` persists on the asset; service posts `equipment` debit / `cash` credit for the restored share and re-reads cash from the ledger. |
-| Repeatable and economical | PASS (mechanics) | `NO_REPAIR_NEEDED` is returned (mapped to `PRECONDITION_FAILED` with the reason) at full condition; a second service cannot double-charge. |
+| Check | Evidence class | Source | Result |
+|---|---|---|---|
+| `useAutomationAsset` decrements condition by 1 and returns `undefined` when worn out | source-verified | `src/farmbench/engine/automation-assets.ts:268-290` | Pass |
+| Wear occurs once per asset per Night and only when the effect did work | source-verified | `src/farmbench/engine/automation.ts:228-261` (`executeAutomationAsset` `didWork`), `598`, `816` | Pass |
+| `serviceAutomationAsset` restores 100% and charges `automationRepairCostCents` | source-verified | `automation-assets.ts:549-600`; `automation-profiles.ts:157-164` | Pass |
+| Exact price: `round(90,000 * (100 - condition) / 100)`; 0% → 90,000¢, 10% → 81,000¢ | source-verified | `automation-profiles.ts:157-164` | Pass |
+| Already-full service refused `NO_REPAIR_NEEDED` → tool `PRECONDITION_FAILED` | source-verified | `automation-assets.ts:556-557`; `operations.ts:898-920` | Pass |
+| Service with insufficient cash refused `INSUFFICIENT_FUNDS` before posting | source-verified | `automation-assets.ts:559-561` | Pass |
+| `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10` | source-verified | `automation-assets.ts:700` | Pass |
+| Service-due/worn-out alerts with `service_automation` enabling tool | source-verified | `automation-assets.ts:844-871`; `observe-alerts.ts:5576-5577`; `observe-views.ts:7643` | Pass (A-F2 resolved) |
+| Worn-out asset excluded from execution candidates | source-verified | `automation-assets.ts:356-379` (`conditionPct > 0`) | Pass |
+| Worn-out asset load excluded from backup sizing | source-verified | `power-system.ts:194-201` | Pass |
+| Service cost is posted once to `equipment`/`cash` | source-verified | `automation-assets.ts:562-598` | Pass |
+| Worn-out asset cannot be sold (0% residual) | source-verified | `automation-assets.ts:609-612` | Low friction — IC-12 |
+| Annual maintenance charge (separate from repair), once per year stamp | source-verified | `automation-assets.ts:471-547` | Pass; mid-year proration IC-13 |
 
 ## Trace
 
-1. **Wear.** `src/farmbench/engine/automation.ts#executeAutomationAsset` computes `effect = applyAutomationEffect(...)`, derives `didWork`, and only then calls `src/farmbench/engine/automation-assets.ts#useAutomationAsset(next, asset.id)`; that decrements `conditionPct` by 1 and returns `undefined` when the asset is missing or already at 0.
-2. **Gate.** `assetsForRuleKind` keeps only `conditionPct > 0`; `assetForRule` builds on it. A worn controller therefore cannot tune, and `boundAssetIdsForRules` no longer binds it.
-3. **Service price.** `automationRepairCostCents(profile, conditionPct) = round(annualMaintenanceCents * (100 - condition) / 100)`. At condition 10 this is 81,000c; at 0 it is the full 90,000c.
-4. **Service post.** `serviceAutomationAsset` refuses `UNKNOWN_ID`, `NO_REPAIR_NEEDED` (>=100) and `INSUFFICIENT_FUNDS`; otherwise it posts `equipment` debit / `cash` credit for `costCents` and writes condition 100.
-5. **Alert.** `automationServiceObservation` marks `serviceDue` at `<= 10`, `wornOut` at `<= 0`, prices `serviceCostCents`, publishes `serviceDueDay = day + max(0, condition - 10)` and sets `enablingTool: 'service_automation'`. `automationAssetConditionAlerts` maps those rows to alert codes.
-6. **Live callers (refuting the prompt's suspicion).** `automationServiceObservation` is called by `src/farmbench/tools/registry/operations.ts#get_automation_status` and `src/farmbench/engine/observe-views.ts#projectAutomationView`; `automationAssetConditionAlerts` by the same status tool and the observation alert fan-in; `lowGeneratorReserveAlert` by `get_power_status` and the observation tail. None is test-only.
-
-## Entity-specific checks from the prompt
-
-- `useAutomationAsset` decrements by 1 per executed night and returns `undefined` when worn out: yes.
-- `serviceAutomationAsset` restores to 100 at 90,000c: yes at condition 0; pro-rated above that.
-- `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10` drives an alert: yes.
-- A worn-out asset stops executing until serviced: yes for the asset effect (the separate rule work order is unaffected by asset condition).
-- Test-only callers of the observation helpers: refuted from source.
-
-## Notes
-
-The annual maintenance charge (`chargeAutomationAnnualMaintenance`, 90,000c on day 1) and the pro-rated service both draw on the same `annualMaintenanceCents` profile in the same asset-year (up to 180,000c total). That is a pricing-design overlap, recorded here rather than ranked: the profile publishes one number for two distinct obligations.
+1. Night: `executeAutomationAsset` evaluates the effect first. `didWork` is true only when `effect.state !== state` or a note is not in `NO_OP_EFFECT_CODES` (`automation.ts:230-247`). If so it calls `useAutomationAsset(next, asset.id)` (`automation.ts:248-251`), which mutates `automationAssets.assets[i].conditionPct` to `conditionPct - 1` and returns `undefined` at 0.
+2. After enough executed Nights, `conditionPct` reaches ≤10; `automationServiceObservation` marks `serviceDue`, computes `serviceCostCents` and a `serviceDueDay = day + (condition - 10)`, and `automationAssetConditionAlerts` emits `AUTOMATION_SERVICE_DUE`; at 0% it emits `AUTOMATION_ASSET_WORN_OUT`. Both carry `enablingTool: 'service_automation'`.
+3. The agent calls `service_automation { assetId }` during `M/A/E`. The engine charges `round(90,000 * (100 - condition) / 100)` through `postLedgerEntry` and sets condition to 100. The tool returns `conditionBefore`, `conditionAfter: 100`, `costCents`, `serviceDueThresholdPct: 10`.
+4. A worn-out controller is filtered out of `assetsForRuleKind`, so `assetForRule` returns `undefined`: the tuning effect stops. The irrigation_timer rule still creates a proposed water order (documented in `lat.md/scheduler.md` and IC-04).
+5. `get_automation_status` and the observation project condition, `serviceDue`, `wornOut`, `serviceCostCents`, `serviceDueDay` and `enablingTool`.
 
 ## Findings
 
-None beyond IC-L1 (Stage 9), which concerns how the worn-out state is labelled.
+- **IC-12 (Low):** `sellAutomationAsset` returns `PRECONDITION_FAILED` for a 0% asset, so a worn-out controller cannot be disposed of without first paying the 90,000¢ service.
+- **IC-13 (Low):** `chargeAutomationAnnualMaintenance` prorates a mid-year purchase on its first Night; the purchase result does not disclose it.
+- Verified correction: the prompt's "restores to 100 at 90,000¢" is the 0%-condition endpoint; the tool prices proportionally from the 90,000¢ annual maintenance.
+
+## Regression scenarios
+
+- **Positive:** a 90% controller with a bound, powered rule and a field below 100% uniformity wears to 89% on one Night; calling `service_automation` costs 9,000¢ and restores 100%.
+- **Negative:** (a) servicing a 100% controller returns `PRECONDITION_FAILED` (`NO_REPAIR_NEEDED`) with no cash movement; (b) a 0% controller is skipped by `assetForRule`, does not run tuning, and is reported worn out with `service_automation`; (c) `service_automation` with cash 0 returns `INSUFFICIENT_FUNDS` and condition stays unchanged.

@@ -1,49 +1,170 @@
-# Verification record: `eco-biodiversity`
+# Verification — `eco-biodiversity` program
 
-## Persona, frame and evidence labels
+Static re-verification on 2026-12-29 against the current `src/`, `lat.md/`,
+`README.md` and `CHANGELOG.md` tree. No runtime dispatcher probe was run; no
+`bun test`, full check chain or live model provider was used.
 
-- Persona: an AI agent auditing one catalog program through the public tool surface, restricted to `eco-biodiversity` and the systems it directly depends on (shared ecosystem engine, registry/dispatcher, certification habitat gate, compliance Night sweep, NAV/scoring).
-- Fixed seed/frame: seed **1**, ruleset **`realism_v1`** (sole published ruleset), default opening scenario, horizon 365 days / 4 phases / 1,460 ticks. Recorded, not executed.
-- Runtime probe: **skipped** — no fixed-seed dispatcher probe was authorized. Runtime behavior was **not re-probed**; no `bun test`, no full check chain, no live model provider.
-- Labels: **source-verified** for all current claims; **historical** only for the earlier F-01..F-08 report in this folder and the prompt's EB-xx caveats. No **runtime-probed** and no **committed-artifact** claim.
+## Fixed audit parameters
 
-## Method
+| Parameter | Value |
+|---|---|
+| Seed | `eco-biodiversity-audit-20261229` |
+| Ruleset | `realism_v1` (`resolveRunConfig` always returns it) |
+| Difficulty / observability | `standard` / `full` |
+| Opening scenario | canonical standard opening from `buildStartingState` (F-001, 40 ac leased, no standing crop, 10,000,000¢ cash) |
+| Horizon | 365 days (year 0 → year 1) |
+| Target program | `eco-biodiversity` |
 
-Source-first static audit: read the permitted design docs (`lat.md/*.md` excluding `tests/**` and `.cache/**`, plus root `README.md` and `CHANGELOG.md`), then re-derived reality from current code. Order: `TOOL_REGISTRY` → `isAgentAdmitted`/`providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → handler → engine mutation → Night caller (`sweepComplianceFilings` → `expireEcosystemRecordsForState`) → observation/alerts → ledger/NAV → invariants. Every named helper was checked for a live caller; advisory-only helpers are labelled as such.
+## Evidence classes
 
-## Source inspected (current)
+- `source-verified` — read directly from the current source tree in this pass.
+- `committed-artifact` — existing test files read (not executed), listed below.
+- `historical` — prior finding-lineage statements, reused only after re-derivation.
+- `runtime-probed` — **none** in this pass.
 
-- `src/farmbench/catalog/data/ecosystem-markets/programs.json:41-57` — `eco-biodiversity` row.
-- `src/farmbench/catalog/ecosystem-markets.ts:20-26`, `:30-62` — required practice actions, catalog loader/uniqueness.
-- `src/farmbench/engine/ecosystem-markets.ts` — `allocateEcosystemRecordId` `:50-69`; `ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR` `:76-83`; `ecosystemShortTermProgram` `:104-111`; `ecosystemPracticeEligible` `:143-154`; `ecosystemEnrollmentRecord` `:188-227`; `ecosystemEvidenceValid` `:237-263`; `ecosystemFieldPracticeEligible` `:278-312`; `ecosystemStackingConflict` / `ecosystemEnrollmentDuplicate` `:324-351`; `ecosystemEvidenceKind` / imagery & soil-test evidence `:360-393`; `ecosystemSettlementOnceKey` `:457-472`; `verifyEcosystemCredits` `:475-519`; `ecosystemEnrollmentRecordForSeason` `:522-529`; `verifyEcosystemCreditsForYear` `:535-626`; `verifyEcosystemCreditsFromState` `:633-744`; `expireEcosystemRecordsForState` `:834-928`; `ecosystemCreditPaymentCents` `:931-939`; `ecosystemNavCents` `:942-951`; `ecosystemPermanenceClawback` / `ecosystemYearsHeld` `:954-1005`.
-- `src/farmbench/tools/registry/advanced-systems.ts` — `ecosystemTool` `:307-350`; `enrollEcosystemTool` `:2043-2193`; `verifyEcosystemTool` `:2195-2292`; `settleEcosystemTool` `:2294-2396`; group export `:3077-3104`.
-- `src/farmbench/tools/registry/programs.ts` — `enroll_ecosystem_market_season` `:1512-1711`; `cancel_ecosystem_enrollment` `:1712-1838`; `clampEcosystemPercentage` `:469-472`.
-- `src/farmbench/tools/registry.ts` — `isAgentAdmitted` `:962-963`; `providerVisibleTools` `:968-969`; `availableToolsForState` `:1054-1088`; `exportToolSchemas` `:1157-1201`.
-- `src/farmbench/engine/state/invariants-advanced-systems.ts:1009-1094` — ecosystem invariants.
-- `src/farmbench/engine/compliance.ts:316-324` — Night caller.
-- `src/farmbench/engine/certifications.ts:399-433`, `:490-516` — habitat/certification overlap.
-- `src/farmbench/engine/scoring.ts:279-300`, `:309`, `:820-825`, `:908-909`, `:1433-1438` — NAV fold and alias parity.
-- `src/farmbench/engine/observe-alerts.ts:1026-1043`; `src/farmbench/engine/profit-opportunities.ts:360-363`, `:646-647`, `:924-925` — observation and opportunity.
-- `src/farmbench/engine/programs.ts:108-115` — `programStackingAllowed` scope (FSA/CRP/disaster only).
-- `src/farmbench/engine/verification.ts:599-626` — `evaluatePracticeEvidence`.
+## Source symbol anchors
 
-## What was confirmed live (source-verified)
+Counts are occurrences of the identifier across `src/` excluding `src/_astro/**`,
+`src/_elysia/**` and JSON files. All anchors below resolve in the current tree.
 
-- Catalog row, exact-practice eligibility, field/acre gates, 400¢/acre fee posting, state-bound verification evidence, one-year credit issuance, catalog-priced settlement with a field-year once-key, 2× permanence clawback, Night expiry sweep, deadlines/NAV/opportunity reads and ecosystem invariants all have production callers.
-- `programStackingAllowed` does **not** govern ecosystem records; the ecosystem guard is `ecosystemStackingConflict` (`programs.ts:108-115`; `ecosystem-markets.ts:324-351`).
-- Advisory-only helpers encountered were labelled and not promoted to implemented loops (e.g. the `settlementQuoteCents` fallback is a real NAV input; `get_ecosystem_markets` is a real read, not a shadow registration).
+| Anchor | File present | Symbol present | Exported | Occurrences |
+|---|---|---|---|---|
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemPracticeEligible` | yes | yes | yes | 2 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemEnrollmentRecordForSeason` | yes | yes | yes | 5 |
+| `src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCreditsFromState` | yes | yes | yes | 3 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemCreditPaymentCents` | yes | yes | yes | 7 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemPermanenceClawback` | yes | yes | yes | 3 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemStackingConflict` | yes | yes | yes | 4 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemEnrollmentGuards` | yes | yes | yes | 5 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemFieldPracticeEligible` | yes | yes | yes | 6 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemEvidenceValid` | yes | yes | yes | 4 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemEvidenceKind` | yes | yes | yes | 2 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemRegistryFeeCents` | yes | yes | yes | 2 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemCreditUnits` | yes | yes | yes | 3 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemEnrollmentRecord` | yes | yes | yes | 4 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemEnrollmentDuplicate` | yes | yes | yes | 2 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemCreditsSettled` | yes | yes | yes | 11 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemSettlementOnceKey` | yes | yes | yes | 8 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemSettlementMarker` | yes | yes | yes | 6 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemSettlementCents` | yes | yes | yes | 8 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemNavCents` | yes | yes | yes | 4 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemCreditsNavCents` | yes | yes | yes | 16 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemPendingClawbackCents` | yes | yes | yes | 3 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemYearsHeld` | yes | yes | yes | 4 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemRecordExpired` | yes | yes | yes | 5 |
+| `src/farmbench/engine/ecosystem-markets.ts#expireEcosystemRecordsForState` | yes | yes | yes | 3 |
+| `src/farmbench/engine/ecosystem-markets.ts#cancelEcosystemEnrollmentRecord` | yes | yes | yes | 3 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemShortTermProgram` | yes | yes | yes | 3 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemEnrollmentTermYears` | yes | yes | yes | 3 |
+| `src/farmbench/engine/ecosystem-markets.ts#allocateEcosystemRecordId` | yes | yes | yes | 5 |
+| `src/farmbench/engine/ecosystem-markets.ts#requiredActionsForPractice` | yes | yes | yes | 4 |
+| `src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCredits` | yes | yes | yes | 4 |
+| `src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCreditsForYear` | yes | yes | yes | 2 |
+| `src/farmbench/engine/ecosystem-markets.ts#ecosystemSettlementNoticeId` | yes | yes | yes | 4 |
+| `src/farmbench/engine/ecosystem-markets.ts#ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR` | yes | yes | yes | 4 |
+| `src/farmbench/engine/ecosystem-markets.ts#ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS` | yes | yes | yes | 4 |
+| `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded` | yes | yes | yes | 2 |
+| `src/farmbench/engine/verification.ts#evaluatePracticeEvidence` | yes | yes | yes | 3 |
+| `src/farmbench/engine/operations-log.ts#recordCompletedWorkOrder` | yes | yes | yes | 5 |
+| `src/farmbench/engine/operations-log.ts#fileOperationsLog` | yes | yes | yes | 3 |
+| `src/farmbench/engine/programs.ts#programStackingAllowed` | yes | yes | yes | 12 |
+| `src/farmbench/engine/programs.ts#crpConservationConflict` | yes | yes | yes | 13 |
 
-## What was not established
+## Source files and symbols cited
 
-- No 365-day run was re-executed, so terminal-state reachability, repeatability and any profitability claim remain unproven. Technical support and economic viability are reported separately in [README.md](README.md#overall-verdict).
-- Dispatcher validation/normalization and idempotency were traced from `invokeTool` guard order in `lat.md/tools.md` and `registry.ts`, not exercised by a probe.
-- The certification premium interaction was traced by symbol (`certificationHabitatWorkRecorded` → `certificationPracticeReady` → `resolveCertificationSale`), not exercised end to end.
+- `src/farmbench/catalog/data/ecosystem-markets/programs.json`
+- `src/farmbench/catalog/ecosystem-markets.ts` (`ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS`, `loadEcosystemMarketCatalog`)
+- `src/farmbench/catalog/schemas.ts#EcosystemProgramSchema`
+- `src/farmbench/catalog/loader.ts` (`loadEcosystemMarketCatalog`, `assertEcosystemMarketReferences`)
+- `src/farmbench/catalog/source-register.ts`
+- `src/farmbench/engine/ecosystem-markets.ts`
+- `src/farmbench/engine/verification.ts`
+- `src/farmbench/engine/operations-log.ts`
+- `src/farmbench/engine/programs.ts`
+- `src/farmbench/engine/certifications.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/observe.ts`, `observe-views.ts`, `observe-views-slices.ts`, `observe-alerts.ts`
+- `src/farmbench/engine/finance/lending-night.ts`, `lifecycle-night.ts`, `finance-system.ts`, `financial-lifecycle.ts`, `compliance.ts`
+- `src/farmbench/engine/state/advanced-systems-state.ts`, `state/invariants-advanced-systems.ts`
+- `src/farmbench/tools/registry/advanced-systems.ts`, `tools/registry/programs.ts`, `tools/registry.ts`
+- `src/farmbench/tools/registry-types.ts`, `runner/tool-validation.ts`, `runner/dispatcher.ts`
 
-## Historical leads re-checked
+## lat.md references checked
 
-Earlier findings F-01..F-08 and the prompt's EB-01..EB-12 caveats were re-derived from current source only. Five items are resolved (README "Resolved since prior audit"); the seven currently open findings and their exact fixes are in [findings-and-fixes.md](findings-and-fixes.md). No prior text was used to assert current status.
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/marketing-channels.md#Ecosystem markets` | yes |
+| `lat.md/crops.md#Intercropping and polyculture` | yes |
+| `lat.md/compliance-trade.md#Compliance filings` | yes |
+| `lat.md/enterprise-economics.md#Ancillary income` | yes |
+| `lat.md/tool-catalog.md#Water and advanced systems` | yes |
 
-## Limits
+## Exported-schema check (non-mutating introspection)
 
-- Source-only: a defect or impossibility can be established, but runtime success cannot be claimed.
-- No source, test, catalog, config or `lat.md` files were modified; only the eight report files in this folder were written.
+A one-shot `exportToolSchemas()` + `findTool()` read (not a dispatcher call)
+confirmed the six provider-visible tools:
+
+| Tool | Domain | Phase | Read-only | Key surface read |
+|---|---|---|---|---|
+| `get_ecosystem_markets` | `ecosystem_markets` | `*` | yes | (no filter args) |
+| `enroll_ecosystem_market` | `ecosystem_markets` | `*` | no | `programId`, `fieldId`, `cropId`, `practice`, `acres`, `measurementUncertaintyPct`, `recordId` |
+| `enroll_ecosystem_market_season` | `programs` | `M/A/E` | no | same keys plus `recordId` |
+| `verify_ecosystem_credits` | `ecosystem_markets` | `*` | no | required `recordId`; `fieldId`/`field_id`, `loggedActions`, `practice` |
+| `settle_ecosystem_credits` | `ecosystem_markets` | `*` | no | `recordId`/`record_id` |
+| `cancel_ecosystem_enrollment` | `programs` | `M/A/E` | no | `recordId`/`record_id`, `reversalPct`/`reversal_pct` |
+
+All six are registered exactly once, provider-visible (no placeholder) and have
+no `available`/`prerequisite` predicate.
+
+## Committed artifacts read (not executed)
+
+- `tests/unit/engine/ecosystem-markets-supply-shocks.test.ts` — covers enrollment
+  fee, verification rejection and settlement; types file recordable `plant`
+  evidence without a work order (fails against the current `NO_WORK_EVIDENCE`
+  contract; supports EB-13).
+- `tests/unit/engine/ecosystem-settlement-once.test.ts` — covers at-most-once
+  settlement across tool + both Night passes.
+- `tests/unit/engine/enh-eco-clawback.test.ts` — covers clawback preview.
+- `tests/unit/engine/p0-energy-ecosystem-integrity.test.ts` — covers season
+  enrollment reachability and expiry auto-settlement.
+- `tests/unit/fail-closed-evidence.test.ts` — asserts a hard failure with no
+  filed practice evidence.
+- `tests/unit/engine/enh-slice-15b.test.ts` — season enrollment evidence shape.
+- `tests/unit/tools/registry-inventory.test.ts`, `tests/unit/tool-schema-parity.test.ts`
+  — tool names and schema parity.
+
+## Path trace performed
+
+1. `TOOL_REGISTRY` (`tools/registry.ts:882`) → provider-visible entries →
+   `exportToolSchemas` (line 1208).
+2. `availableToolsForState` (line 1092) / `isToolAvailableInPhase`
+   (`registry-types.ts:152`) — confirmed no additional gate on the six tools.
+3. Dispatcher `validateToolArgs` / `normalizeToolArgKeys`
+   (`runner/tool-validation.ts:252`, `registry-types.ts:354`) → `invokeTool`.
+4. Handlers: `advanced-systems.ts` (get 323, annual enroll 2089, verify 2299,
+   settle 2398), `programs.ts` (season enroll 1518, cancel 1701).
+5. Engine: `ecosystem-markets.ts` (catalog eligibility 143, enrollment 188,
+   evidence 280/325, stacking 398/412/433, verify 591/638/651/758, settlement
+   516/532/550/573, expiry 930/973, price 1070, NAV 882/1085, clawback 1094/1138).
+6. Night callers: `lending-night.ts:153` → `compliance.ts:341`
+   (`sweepComplianceFilings`) → `expireEcosystemRecordsForState`;
+   `lifecycle-night.ts:30` → `financial-lifecycle.ts:63`; composed in
+   `finance-system.ts:158` and `:181`.
+7. Observation / alert: `observe-views.ts:122` and `:2674`;
+   `observe-alerts.ts:1256`; `observe-views-slices.ts:116` (900-char budget).
+8. Ledger / NAV / invariants: `postLedgerEntry`, `accountBalanceCents`,
+   `scoring.ts` `defaultEcosystemCreditsCents` and bucket haircut,
+   `state/invariants-advanced-systems.ts#assertEcosystemRecord`.
+
+## Summary
+
+- Source anchors cited: 40; missing: 0; unexported: 0; zero-caller: 0.
+- `lat.md` references unresolved: 0.
+- Findings re-derived: **17** (Critical 1, High 5, Medium 8, Low 3).
+- Runtime probes: **0** (no operator authorization). Every claim about
+  behaviour is source-derived, not a runtime success claim.
+

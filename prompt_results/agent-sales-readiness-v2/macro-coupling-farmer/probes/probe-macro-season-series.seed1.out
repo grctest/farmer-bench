@@ -1,0 +1,72 @@
+{
+  "seed": "1",
+  "cornBasePriceCents": 460,
+  "days": 365,
+  "moveRangePct": {
+    "min": -15.43,
+    "minDay": 230,
+    "max": 11.74,
+    "maxDay": 117
+  },
+  "daysAbsMoveAtLeast1Pct": 309,
+  "daysAbsMoveAtLeast5Pct": 103,
+  "quoteRanges": {
+    "fertilizer": {
+      "min": 52,
+      "max": 57,
+      "base": 55
+    },
+    "diesel": {
+      "min": 118,
+      "max": 121,
+      "base": 120
+    },
+    "chemical": {
+      "min": 1793,
+      "max": 1893,
+      "base": 1850
+    }
+  },
+  "sampleDays": [
+    {
+      "day": 1,
+      "corn": 462,
+      "move": 0.43,
+      "fert": 55,
+      "diesel": 120,
+      "chem": 1852
+    },
+    {
+      "day": 60,
+      "corn": 432,
+      "move": -6.09,
+      "fert": 54,
+      "diesel": 119,
+      "chem": 1827
+    },
+    {
+      "day": 117,
+      "corn": 514,
+      "move": 11.74,
+      "fert": 57,
+      "diesel": 121,
+      "chem": 1893
+    },
+    {
+      "day": 230,
+      "corn": 389,
+      "move": -15.43,
+      "fert": 52,
+      "diesel": 118,
+      "chem": 1793
+    },
+    {
+      "day": 365,
+      "corn": 457,
+      "move": -0.65,
+      "fert": 55,
+      "diesel": 120,
+      "chem": 1848
+    }
+  ]
+}

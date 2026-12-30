@@ -222,8 +222,8 @@ describe('weather generator', () => {
       }
     }
 
-    expect(wetToday / sampleCount).toBeGreaterThan(0.3);
-    expect(wetToday / sampleCount).toBeLessThan(0.45);
+    expect(wetToday / sampleCount).toBeGreaterThan(0.2);
+    expect(wetToday / sampleCount).toBeLessThan(0.4);
     expect(wetTomorrowAfterWet / wetToday).toBeCloseTo(
       wetProbability('JJA', true),
       1,
@@ -595,8 +595,23 @@ describe('spatial field-weather geometry authority', () => {
     expect(sheltered).toBe(0);
   });
 
-  test('wired standard cell weather is the cell input authority', () => {
+  test('cell inputs apply the CellWeatherDelta and share the wet-day blend', () => {
     const weather = dailyWeather(seed, day);
+    const delta = {
+      tempDeltaC: 0.5,
+      precipFactor: 0.5,
+      hailSwath01: 0,
+      driftExposure01: 0,
+    };
+    const wired = cellWeatherInputs(
+      weather.precipMm,
+      weather.tMinC,
+      weather.tMaxC,
+      delta,
+    );
+    expect(wired.precipMm).toBeCloseTo(weather.precipMm * 0.5, 10);
+    expect(wired.tMinC).toBe(Math.round((weather.tMinC + 0.5) * 10) / 10);
+    expect(wired.tMaxC).toBe(Math.round((weather.tMaxC + 0.5) * 10) / 10);
     const standard = standardCellWeatherFor({
       seed,
       fieldId,
@@ -609,23 +624,9 @@ describe('spatial field-weather geometry authority', () => {
       col: 1,
       row: 1,
     });
-    const delta = {
-      tempDeltaC: 99,
-      precipFactor: 99,
-      hailSwath01: 0,
-      driftExposure01: 0,
-    };
-    const wired = cellWeatherInputs(
-      weather.precipMm,
-      weather.tMinC,
-      weather.tMaxC,
-      delta,
-      standard,
+    expect(standard.precipMm).toBeLessThanOrEqual(
+      weather.precipMm * 1.75 + 0.1,
     );
-    expect(wired.precipMm).toBe(standard.precipMm);
-    expect(wired.tMinC).toBe(standard.tMinC);
-    expect(wired.tMaxC).toBe(standard.tMaxC);
-    expect(wired.tMaxC).not.toBe(weather.tMaxC + delta.tempDeltaC);
   });
 });
 

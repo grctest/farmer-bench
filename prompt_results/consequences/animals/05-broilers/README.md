@@ -1,79 +1,111 @@
-# Consequence audit - broilers (`broiler`)
+# Consequence audit — broilers
 
-Source-first consequence audit of the broiler enterprise: stocking density, wet/ammonia litter, heat,
-feed and water phase failures, illness through the batch, poor growth, mortality, feed-conversion loss,
-rejected processing loads and disposal.
-
-## Scope
-
-- Catalog species `broiler`: 300-2,500/batch, `brooder/pen`, 0.11 kg feed / 0.22 L water per head,
-  ~9 week grow-out, products `meat-chicken` and `manure`, confinement anchor
-  `facility_broiler_confinement_barn` (`src/farmbench/catalog/data/animals/animals.json`).
-- Optional hatchery seam: `registerPoultryCycle`, `setIncubatorEggs`, `advanceHatcheryNight`,
-  `placeChicks` (`src/farmbench/engine/poultry.ts`).
-- Shared systems only as coupling paths: disease, ration, reserves, processing, sale gate, disposal,
-  observation, ledger and NAV.
+Audit of the `broiler` enterprise for `prompts/consequences/animals/05-broilers.md`.
+Derived source-first from the tree at `.git/refs/heads/main` =
+`412ab859d65ce51726a7d079937577f6f7ede4d6` on 2026-12-29.
 
 ## Run identity
 
 | Field | Value |
 |---|---|
-| Seed | `1`; repeats `2`/`3` specified but not executed (no runtime authorized) |
-| Ruleset | Prompt default `standard`; source resolves `realism_v1` unconditionally (`src/farmbench/engine/run-config.ts#resolveRunConfig`), so the standard/realism split does not exist in code |
-| Opening scenario | Canonical opening; `LIVESTOCK` holds only `H-001` layer (`src/farmbench/engine/scenario.ts#LIVESTOCK`), so a broiler batch is established via `buy_livestock` and/or the hatchery seam |
-| Observability / livestock detail | `full` / prompt default `herd`; source resolves `individual` (`#resolveLivestockDetail`) |
-| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365 days; 730 for batch carry-over |
+| Seed | `1` (repeat seeds `2`, `3`) |
+| Ruleset | `standard` |
+| Observability | `full` |
+| Livestock detail | `herd` (the fixed default; `cohort`/`individual` are not assumed) |
+| Perturbation | `baseline` |
+| Difficulty | `standard` |
+| Stance | `pragmatist` |
+| Horizon | 365 days (`730` for batch carry-over and the year-boundary rows) |
+| Ruleset note | `realism_v1` is referenced only for the natural HPAI draw (F-05) |
+| Runtime probe | **none** — not authorized, not executed |
 
-Runtime was **not re-probed**: no probe is authorized for this prompt. No tests, lint, typecheck,
-`lat check`, full checks or live providers were run.
-
-## Evidence classes
-
-- **source-verified** - read directly in `src/farmbench/**` of this checkout.
-- **committed-artifact** - catalog JSON, lat.md design docs, root `README.md`/`CHANGELOG.md`.
-- **runtime-probed** - none in this audit.
-- **historical** - prior reports in this folder; leads only, not current truth.
-
-A helper, constant, notice or schema without a live caller is not counted as an implemented
-consequence, and a projection is never counted as a settlement.
+Per-bird claims above `SENTINEL_SAMPLE_CAP` (`250`) are explicitly bounded: a
+2,500-bird broiler batch at `herd` detail is aggregate, and even at `individual`
+detail only 250 sentinels carry per-bird truth (`livestock-cohorts.ts`).
 
 ## Overall verdict
 
 **Partially functional.**
 
-- **Technical support: partial.** The live chain exists end to end - buy/hatch -> grow under
-  feed/water/heat/disease -> sale gate -> processor/processing -> product sale -> disposal -> NAV -
-  and it settles through the shared ledger. But several required broiler consequences are broken or
-  unreachable: the brooder chore writes a temperature that is cold from day 4 and charges mortality
-  against the whole flock (BR-01), hatchery placement bypasses the 2,500-head species cap when a
-  housing is assigned (BR-02), placing chicks resets the whole herd's age and weight to day zero
-  (BR-03), `process_livestock` drops the sale gate's posted standstill-evasion fine (BR-04), the
-  ammonia debit is unreachable at the legal density (BR-05), the FCR grade leg is inert (BR-06) and no
-  broiler finish/processing/late-sale observation exists (BR-08).
-- **Economic result: partial.** Catalog prices give a positive nominal broiler margin, the late-sale
-  haircut and grade haircuts settle, and disposal/depopulation costs post. But the two processing
-  outlets disagree on weight basis (live lb at the meat price versus 72% dressing - BR-10), hatchery
-  egg cost is posted to the `livestock` account and never capitalized into herd value (BR-07), and
-  manure handling is unpriced for broilers (BR-13).
+- **Technical support: strong.** Every trigger named by the prompt reaches
+  persisted state through a public tool or the live Night tick. Verified in the
+  current tree: density (`HERD_HOUSING_CAPS`, `herdWelfare` space score,
+  `advanceHerdForTick` crowding), litter decay (`advanceSpeciesChoresNight` →
+  `litterConditionPct`, health debit `< 40 %`), brooder temperature
+  (`assessBrooder`, `herdDiscipline`, `advanceSpeciesChoresNight`), heat intake
+  (`heatFactorForHerd`/`heatIntakeFactor`, `thermalReserveForHerd`), phase
+  rations (`BROILER_PHASES`, `broilerPhaseForAge`, `evaluateRation`,
+  `rationSwitchPenalty`), water (`sizeWater`, `herdSufficiency`,
+  `dailyMortality`), disease (`advanceHerdDisease` + `withinHerdPrevalencePct`),
+  mortality (`settleMortality`), growth/FCR (`weightAtAgeKg`,
+  `feedConversionAtWeight`), grading/refusal (`meatChickenGrade`,
+  `livestockSaleGate`, `processorDeliveryAcceptance`, `BROILER_MIN_MARKET_DAYS`,
+  `BROILER_LATE_SALE_AFTER_DAYS`, `applyLateSaleDiscountCents`), disposal
+  (`disposalCompoundCharge`, `advanceDisposalCompounding`), fire/spill
+  (`registerHerdIncident`), and NAV (`computeNav`, `forcedLiquidationNav`). The
+  HPAI report/standstill/depopulation chain is state-gated and indemnity-priced
+  at 50 %.
+- **Economic result: partially functional, source-verified only (not re-probed).**
+  Four seams are weaker than the gate text implies:
+  - the feed-conversion leg of `meatChickenGrade` is unreachable for broilers: the
+    state-derived FCR is `feedConversionAtWeight('broiler', w)` = `1.8 ×
+    (0.8 + share×0.4)` ≤ `2.16`, below the `2.2` (B) and `2.6` (C) bands (F-02);
+  - "ammonia-laden litter" is priced by `ammoniaPpmForHerd`, which reads the
+    opt-in `predation.beddingConditionPct`, **not** the poultry
+    `speciesDetail.litterConditionPct` written by `manage_litter`; a broiler that
+    never calls `register_predation` reads zero stale load regardless of litter
+    condition (F-01);
+  - `rehome_livestock` removes head and writes off book value **without**
+    consulting `livestockSaleGate`, so a quarantined/withdrawn/clinical-sick
+    broiler can leave via an ownership transfer that the gate would refuse
+    (F-03);
+  - the `mortality_pickup` species chore charges `1,200` cents and clears the
+    chore alert but does **not** add the `dispose` care record or clear the
+    deadstock sale gate, so it is not actually the disposal recovery the prompt
+    assumes (F-07).
 
-Strengths (source-verified): age-derived starter/grower/finisher phases with a persisted abrupt-switch
-penalty; a nightly litter-decay and brooder-band pass; state-derived `meatChickenGrade` with a shared
-grade table; `BROILER_MIN_MARKET_DAYS` (49) and `BROILER_LATE_SALE_AFTER_DAYS` (14) derived from
-persisted age/weight; a per-processor slot ledger that refuses a double booking; a single authoritative
-sale gate shared by live, product and processor outlets; integer head/cash settlement with
-`removeHeadAndValue`; and a paid disposal/depopulation chain.
+Each is recorded with an exact fix and a positive/negative regression pair in
+[findings-and-fixes.md](findings-and-fixes.md).
+
+## Evidence classes
+
+- **source-verified** — the bulk of this report: exact file, symbol and caller
+  chain read in the current tree.
+- **committed-artifact** — the catalog (`animals.json` broiler row, manure
+  facility row), `prompts/...`, `lat.md/` and `CHANGELOG.md`.
+- **runtime-probed** — **none**. No fixed-seed dispatcher probe was authorized, so
+  no runtime claim is made.
+- **historical** — prior `prompt_results/` content (overwritten by this pass) and
+  `CHANGELOG.md` notes; used only as leads, never as proof.
 
 ## Coverage caveats
 
-- No runtime evidence: seeded mortality, FCR, grade and cash are not claimed as observed values.
-- Per-bird claims above the sentinel cap are explicitly bounded: at the 2,500-head broiler cap the
-  individual table is exactly at `FULL_INDIVIDUAL_TABLE_CAP`; above it (only reachable through BR-02)
-  broilers keep sentinel samples plus a mean/std distribution fallback.
-- The broiler catalog row has no `weight_kg`, so processor weight bounds fall back to the growth curve.
-- The opening farm has no broiler housing; the confinement facility anchor only takes effect when a
-  housing is built with `facilityId=facility_broiler_confinement_barn`.
-- `lat.md/livestock-systems.md` describes disposal compounding as opt-in; the source says the flag is
-  legacy and compounding is always on (`src/farmbench/engine/livestock-husbandry.ts` lines 42-56).
-  Source is treated as truth.
-- Prior reports in this folder are historical leads; see `findings-and-fixes.md`.
+- Per-bird claims above `SENTINEL_SAMPLE_CAP` (`250`) are bounded; a 2,500-bird
+  batch at `herd` detail is aggregate.
+- No test, lint, typecheck, `lat check` or provider run was executed (prompt §1.5).
+- Opening `LIVESTOCK` is only `H-001` (a layer flock): a broiler batch must be
+  established with `buy_livestock` (and, if opted in, `manage_poultry`
+  register/set_eggs/place). Generated herd/batch ids are recorded in the matrix.
+- There is no distinct broiler-only "sick bird introduction" tool: infection enters
+  via the Night draw in `advanceHerdDisease` (or an operator `report_disease`
+  standstill on an already-notifiable outbreak). A caller cannot inject one sick
+  bird (F-10).
+- `withProcessorSlotBooking` accumulates booked head; it does **not** itself
+  refuse a double booking. The refusal lives in `processorDeliverySlots`
+  (`NO_DELIVERY_SLOT`) and `processorDeliveryAcceptance` (`processor capacity
+  booked`), reached before any head is removed (F-09).
+- `manage_livestock action=sell` and `manage_livestock action=auction` pass
+  `allowImmatureLiveSale: true` by design, so a broiler below
+  `BROILER_MIN_MARKET_DAYS` can still leave live (weighted by current weight);
+  `cull_livestock` shares that live-head gate. Neither path bypasses disease,
+  quarantine, withdrawal, standstill, certificate or deadstock gates.
+- `ammoniaPpmForHerd`'s health debit is only reached inside the
+  `herdUnderManagement` branch of `herdDiscipline`; the poultry litter chore
+  (`care`/`speciesDetail`) is what enables that branch (noted under F-01).
+
+## Report contents
+
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md) … [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

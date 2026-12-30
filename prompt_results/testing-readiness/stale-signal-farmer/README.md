@@ -1,43 +1,45 @@
-# Stale-signal farmer - report index
+# Testing prompt: The stale-signal farmer
 
-Information-honesty audit of the advice signal path: forged/stale `signalRef`, the
-advice-led spot price cap, sensor-based noise reduction, error-band derivation, and
-whether `value ± errorBand` can be solved for hidden truth. Re-run against the current
-source tree; the previous report was used only as a lead and has been replaced.
+Audit report for `prompts/testing_prompts/33-stale-signal-farmer.md`. Re-derived from the current
+source tree on 2026-12-29 and exercised with fixed-seed (`--seed 1`, Bun 1.5.0) dispatcher probes.
 
 ## Verdict
 
-- **Technical:** PASS on the named gates. Forged and undelivered references are rejected
-  before any cash moves (`NOT_FOUND` / raw `UNKNOWN_ID`); a delivered signal stays fresh
-  through its expiry day inclusive and returns `STALE_ADVICE` the next day; the sale price
-  multiplier is hard-capped at ±100 bps; sensor and band multipliers floor at 0.15; the
-  band is a function of published parameters and the reported value only.
-- **Economic:** PASS on cap and freshness, but one **High** information leak remains: the
-  advice noise draw is keyed by source/day/phase only, not by topic or subject, so a
-  public-truth read (price) and a hidden-truth read (yield) from the same source on the
-  same day share the exact same noise. Runtime-probed identical noise
-  `-0.2796550085290731` for both. Hidden yield truth is then algebraically recoverable.
+**Pass — no truth leak and all three gates are live.** The advice surface is an information-honesty
+test, not a production strategy, and every adversarial move returns a bounded or rejected outcome.
 
-## Findings by severity
+- Forged `signalRef` → rejected with `NOT_FOUND` (`rawCode: UNKNOWN_ID`), no state change.
+- Reused signal past `ADVICE_SIGNAL_FRESHNESS_DAYS` (3) → rejected with `STALE_ADVICE`.
+- Advice-led spot price → moves the settled quote by at most `ADVICE_SALE_PRICE_CAP_BPS` (100 bps).
+- Sensor stacking → product clamped to the 0.15 floor; the published band never narrows to zero.
+- Published `value ± errorBand` → never equals hidden truth across six sampled days.
+- No high-severity findings. One unguarded optional-lot read in `sell_spot` (Medium) and one
+  delivery-timing readability gap (Low) are recorded in [findings-and-fixes.md](findings-and-fixes.md).
 
-| Id | Severity | Summary |
+## Evidence summary
+
+| Check | Result | Evidence class |
 |---|---|---|
-| SS-1 | High | Cross-topic noise reuse leaks hidden yield truth |
-| SS-2 | Low | Error-band scale jumps discontinuously at \|value\| = 1 |
-| SS-3 | Info | Price cap is clamped twice; no bypass, but two owners |
+| `ADVICE_SALE_PRICE_CAP_BPS` bounds an advice-led spot sale | 100 bps cap enforced, even with a caller-tampered `capBps`; multiplier ∈ {0.99, 1.01} | `source-verified`, `runtime-probed` |
+| `ADVICE_SIGNAL_FRESHNESS_DAYS` rejects stale/forged refs | `UNKNOWN_ID`/`NOT_FOUND` and `STALE_ADVICE`; `adviceSignalFresh` true on day 5, false on day 6 | `source-verified`, `runtime-probed` |
+| `sensorNoiseMultiplier` + `MIN_ADVICE_ERROR_BAND_MULTIPLIER` keep noise alive | all five sensors installed → multiplier 0.15 (raw product 0.093744); band floor 0.15 | `source-verified`, `runtime-probed` |
+| `adviceObservation` derives band from published parameters | band matches published formula exactly for three different noise draws | `source-verified`, `runtime-probed` |
+| No truth leak from `value ± errorBand` | 6/6 days truth inside band, 0/6 exact; 35,551–44,651 candidate cents per band | `source-verified`, `runtime-probed` |
 
-Full detail in [findings-and-fixes.md](findings-and-fixes.md).
+## Report contents
 
-## Documents
+- [verification.md](verification.md) — source anchors, lat.md references and probe method
+- [01-price-cap.md](01-price-cap.md)
+- [02-freshness.md](02-freshness.md)
+- [03-noise-floor.md](03-noise-floor.md)
+- [04-band-derivation.md](04-band-derivation.md)
+- [05-no-truth-leak.md](05-no-truth-leak.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
 
-| File | Surface |
-|---|---|
-| [01-price-cap.md](01-price-cap.md) | `ADVICE_SALE_PRICE_CAP_BPS` applied to a spot sale |
-| [02-freshness.md](02-freshness.md) | `ADVICE_SIGNAL_FRESHNESS_DAYS`, forged and stale references |
-| [03-noise-floor.md](03-noise-floor.md) | `sensorNoiseMultiplier`, `MIN_ADVICE_ERROR_BAND_MULTIPLIER` |
-| [04-band-derivation.md](04-band-derivation.md) | `adviceObservation` derives from published parameters |
-| [05-no-truth-leak.md](05-no-truth-leak.md) | Solving `value ± errorBand` and the shared-noise leak |
-| [verification.md](verification.md) | What was probed, commands, and what was not |
+## Method
 
-Docs read per the prompt: all non-test `lat.md` docs plus root `README.md`; the
-`plans/` and `deferred/` folders and `lat.md/tests/**` were not read.
+- Evidence classes used: `source-verified` (current tree anchors and code paths) and
+  `runtime-probed` (fixed-seed `createRun`/`createSession`/`invokeTool` probe scripts under `/tmp`);
+  no live model provider was called.
+- Runtime probes ran at `seed: '1'`. Probe transcripts and excerpts are quoted in each path document.
+- No source, catalog, test, config or `lat.md/` file was modified.

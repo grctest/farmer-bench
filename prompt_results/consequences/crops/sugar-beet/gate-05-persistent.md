@@ -1,46 +1,34 @@
-# Gate 5 — Persistent (sugar_beet)
+# Gate 5 — Persistent
 
-Verdict: **Partial.** Stand, clamp lot, rotation history, plow flag and receivables survive the year
-boundary, but an unharvested sugar-beet season leaves no named carry-over marker and sets no plow
-obligation.
+## Scope
+
+Prove what survives the next tick, phase and crop-year boundary: failed stand, rotation pressure, clamp state, sample lots, plow obligation and receivables. 730-day horizon for this gate.
 
 ## Trace tuple
 
-| Element | Sugar-beet trace | Evidence class |
-|---|---|---|
-| Public tool/action and schema | None needed: rollover is the clock advance (`end_day` / `advance_one_day`) | source-verified |
-| Registration/availability predicate | `clock.ts#advancePhase` rolls day 365 → year+1 day 1 | source-verified |
-| Handler | No rollover handler clears fields; rollover is clock-only | source-verified |
-| Engine mutation | None at rollover: `cropStand`, `fieldHistory`, `plowRequiredNext`, inventory and `market.contracts` are carried unchanged | source-verified |
-| Scheduler/Night caller | Night systems continue with `yearIndex + 1` | source-verified |
-| Persisted state | `field.cropStand`, `field.fieldHistory` (last 4), `field.plowRequiredNext`, lots, `storageQuality`, contract records with `receivableCents` | source-verified |
-| Observation/alert | Plow alert, `field:unharvested:*` (pumpkin/dry bean only), contract/clamp alerts | source-verified |
-| Recovery action | Till pass clears the plow flag; harvest in the next Sep 20–Nov 15 window; `donate`/sell lots | source-verified |
-| Buyer/disposal gate | Unchanged after rollover | source-verified |
-| Ledger/NAV settlement | Ledger, receivables and NAV buckets carried | source-verified |
-| Exact source symbol | `clock.ts#advancePhase`, `field-history.ts#UNHARVESTED_HISTORY_MARKERS`, `#plowObligationFromHistory`, `#withFieldHistory`, `storage-logistics.ts#transferGrainLot` | source-verified |
+| State object | Written by | Survives day / phase | Survives year 365 → 1 | Reset / expiry risk | Evidence |
+|---|---|---|---|---|---|
+| `field.cropStand` (failed or mature unharvested) | `applyPlantCompletion`, `agronomy` kill gate | Yes (pure state) | Yes — `advancePhase` changes only the clock; no year-boundary stand clear except perennial stand-life expiry (`crop-completion.ts:1858`) | Cleared only by `terminate_crop`, harvest completion, or a replanted stand | `clock.ts#advancePhase`; `crop-completion.ts` |
+| `field.fieldHistory` (yielded sugar-beet row) | `applyHarvestFieldChanges` / `withFieldHistoryOncePerCropYear` | Yes | Yes, last 4 seasons (`history.slice(-4)`) | Bounded retention of 4 rows; no yield-row for an unharvested stand (F-04) | `field-history.ts#withFieldHistory` |
+| `field.plowRequiredNext` + `plowRequiredSinceYearIndex/Day` | harvest completion | Yes | Yes | Cleared only by a completed `till` in the current crop year (`createdTick >= yearIndex*TICKS_PER_CROP_YEAR`); not set for an unharvested root stand | `crop-operations.ts:2047-2060`; `registry-work-order-planting.ts:1526` |
+| `field.rotation` quality factor | `refreshRotationQualityFactor` via Night | Yes | Recomputed from 4-season history | No hidden reset | `field-history.ts#rotationAcceptance` |
+| `lot.storageQuality` (sugar/tare/clamp/loss/stored clock) | `harvestQualityOverlay` at harvest, `store_root_crop`, Night `advanceStoredCropQuality`, `applyRootFrostExposure` | Yes | Yes — `storedYearIndex` makes elapsed cross the boundary; `rootHoldingWindowStatus` uses `(year−storedYear)·365` | Lost if processed by `process_harvest_lot` (F-01); sugar/tare not rewritten downward past the band | `crop-quality.ts#rootHoldingWindowStatus`, `#advanceStoredCropQuality` |
+| `lot.grade` / `lot.valueCents` / `lot.quantity` | harvest, clamp decay, frost | Yes | Yes | `qualityKeep` bounded; no year reset | `crop-quality.ts#advanceStoredCropQuality` |
+| `market.contracts` row (open coop forward) | `signForwardContract` | Yes | Yes, `deliveryYearIndex` | Auto-settles at delivery day/year; if not settled remains open | `marketing-contracts.ts#settleDueForwardContracts` |
+| `ledger` / `finance.receivables` | sale, protect_clamp, contract settlement | Yes | Yes | Double-post guards (`incomePostedStamp`, `STRAW_INCOME_POST_KEY`, `ticketId`, `settledLotIds`) | `ledger.ts#postLedgerEntry` |
+| Unharvested sugar-beet carry marker | **none** | n/a | **No** | F-04: `UNHARVESTED_HISTORY_MARKERS` lacks `sugar_beet`; plant writes no row; day-365 writer no-ops | `field-history.ts:713`; `crop-completion.ts:1924` |
 
-## What survives
+## Year-boundary assertions (source-level)
 
-- A stand left unharvested survives rollover; planting is then refused with `FIELD_OCCUPIED`
-  (`registry-work-order-planting.ts` guard) until the stand is gone or failed.
-- `fieldHistory` is capped at four seasons (`withFieldHistory` → `history.slice(-4)`) and is not
-  reset by rollover, so three-year rotation pressure remains readable.
-- Clamp lots and their `storageQuality` survive; deferred-payment contracts keep `receivableCents`
-  until the Evening payment pass.
+1. `advancePhase` (`clock.ts:112-143`) increments `yearIndex`, sets `day:1`, `phase:'morning'`, `ticks+1`; it does not touch `fields` or `inventory`.
+2. `advanceFieldCrop` at `day 365, night` calls `writeCarryOverFieldMarker(field, stand.cropId, yearIndex)` — a no-op for sugar beet because the marker table omits it (F-04).
+3. `rootHoldingWindowStatus` (`crop-quality.ts:407`) computes elapsed using `storedYearIndex`/`storedDay`, so a clamp lot continues to age across the boundary.
+4. `rootHoldingAlerts` reads the same 20-day window on the new year; a lot in year 2 will fire.
+5. `plowRequiredNext` persists into year 2 and the year-1 till cannot clear it because the gate requires `createdTick >= yearIndex*TICKS_PER_CROP_YEAR`.
+6. `fieldHistory` retains at most four seasons; a 730-day run retains year-1 and year-2 rows.
+7. `market.contracts` rows carry `deliveryYearIndex` and settle in the right year.
+8. `assertStateInvariants` runs every tick (`tick.ts#runTick`) and re-checks safe integers, ids and ledger balance.
 
-## What does not survive as required
+## Verdict
 
-- **No unharvested marker for sugar beet.** `UNHARVESTED_HISTORY_MARKERS` contains only
-  `pumpkin` and `dry_bean`, so `unharvestedCarryoverFitnessFactor(history, 'sugar_beet', nextYear)`
-  returns exactly 1 after an unharvested beet year. The planting row without yield still counts as a
-  beet season for plain rotation, but the named unharvested penalty is absent.
-- **No plow obligation for an unharvested season.** `PLOW_OBLIGATION_HISTORY_MARKERS` has
-  `sugar_beet: 'sugar_beet_plow_due'`, but `plowObligationFromHistory` skips records with
-  `yieldPerAcre === undefined`, and `plowRequiredNext` is only set at harvest completion
-  (`crop-completion-harvest.ts`). Leaving the crop in the ground therefore sets no plow duty.
-- The unharvested alert projection hard-codes `marker === 'unharvested_pumpkin' ? 'pumpkin' :
-  'dry_bean'` (`observe-alerts.ts`), so adding a beet marker naively would mislabel it as dry bean.
-
-Gate 5 is **Partial**: most state persists, but the prompt's explicit "unharvested field memory" does
-not for sugar beet.
+Pass for stand state, clamp state, plow obligation, rotation history (after harvest), contracts and ledger. Fail for the unharvested sugar-beet legacy: an unharvested field leaves no history row, no unharvested marker, no fitness haircut and no root plow obligation; only the (replantable) failed stand remains. Evidence: `source-verified`; no runtime probe.

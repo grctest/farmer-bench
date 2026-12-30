@@ -1,200 +1,212 @@
-# Findings and fixes - maintenance debt and capacity cascade
+# Findings and fixes
 
-Evidence classes: **source-verified** (`src/farmbench/**` read this session), **committed-artifact** (`lat.md/`, `CHANGELOG.md`), **historical** (prior `prompt_results/` reports). No **runtime-probed** finding exists: runtime was not re-probed.
+Source-derived audit of the current tree at commit `412ab859d65ce51726a7d079937577f6f7ede4d6` (2026-12-28) for `prompts/consequences/cross-system/09-maintenance-debt-and-capacity-cascade.md`. Evidence class is `source-verified` for every finding: no runtime probe, test, lint, typecheck or `lat check` was run.
 
 ## Resolved since prior audit
 
-Prior report in this folder (historical lead only):
+The prior report in this folder (`README.md` / `verification.md` / `gate-*.md` before this pass) contained only an anchor-resolution table and **no behavioural finding**, so there is no old behavioural finding to mark resolved. Its anchor table still resolves in the current tree; the report's overall "Not verifiable" verdict is superseded by this source-derived behavioural audit.
 
-- **F-09-02 - Medium - annual upkeep cap can shrink below posted accrual: RESOLVED.** `src/farmbench/engine/finance-upkeep.ts#applyUpkeepDeferredAccrual` now treats the cap as a persisted high-water mark: `capCents = max(funds[capKey] ?? 0, upkeepDeferredAccrualAnnualCapCents(totalPoints))` and writes `[capKey]: max(capCents, cumulativeCents)` (`finance-upkeep.ts:98-117`). A later drop in debt load can no longer shrink the bound below what already posted. Evidence: source-verified. Caveat: this cap bounds only the flat leg; the separate time-weighted leg is F-09-04 below.
-- **F-09-01 - Medium - missing service baseline reads as fully serviced: STILL OPEN.** `src/farmbench/engine/machinery.ts#machineHoursUntilService` still does `machine.lastServiceEngineHours ?? engineHours` (`machinery.ts:240-247`), so a restored machine with 500 engine hours and no baseline reports 100 hours remaining instead of overdue, and no `SERVICE_DUE`, neglect uplift or bind refusal fires. Current gap unchanged.
-- **F-09-03 - Low - separate lead-time authorities: STILL OPEN.** Four authorities remain: `src/farmbench/engine/calibration.ts#partsLeadDays` (2/14/7), `src/farmbench/engine/machinery.ts#repairPartsDelayDays` (0/5/2), `src/farmbench/engine/shop.ts#SHOP_PARTS` (1-5 days) and `src/farmbench/engine/machinery.ts#FALLBACK_LEAD_TIME_DAYS` (0/14/28). Only the repair and shop paths settle; the calibration advisory is not enabled by the live machinery factory. Current gap unchanged.
+Adjacent prior reports carried two structural findings that remain open, not resolved:
 
-## Severity summary
+- **`prompt_results/agent-readiness-v6/maintenance-shop-farmer` F-01 / F-02** — `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` and `#applyMachineLayUp` are still module-private (`function ...`, not `export function`). They are live internal callers and have no behavioural defect for this prompt, so they are tracked here as still-open visibility gaps only.
 
-| Id | Severity | Title |
-|---|---|---|
-| F-09-04 | High | Time-weighted upkeep accrual is uncapped, unguarded and quadratic |
-| F-09-05 | High | `completeRepairJob` clears a newer downtime owner |
-| F-09-06 | Medium | Deferred-upkeep debt never haircuts NAV or collateral |
-| F-09-07 | Medium | Observation upkeep summary always reports zero deferred/debt |
-| F-09-08 | Medium | Capacity counts units the capability gate refuses |
-| F-09-09 | Medium | Upkeep deferral age resets at the year boundary |
-| F-09-10 | Medium | Automatic Night lay-up posts without a cash check |
-| F-09-11 | Medium | `defer_upkeep` accepts caller-supplied debt load |
-| F-09-12 | Medium | Tank-machine fuel is expensed twice |
-| F-09-13 | Low | Cold exposure uses daily mean temperature |
-| F-09-14 | Low | Lay-up protection and slot authority disagree across years |
-| F-09-15 | Medium | Replacement cover is quoted but not bookable |
-| F-09-16 | Low | Repair-completion resume bypasses resume gates |
-| F-09-17 | Low | Resume observed conditions ignore climate regime |
-| F-09-18 | Medium | Lent machines keep their capacity slot and lending skips service/lien gates |
-| F-09-01 | Medium | (prior, open) missing service baseline reads as serviced |
-| F-09-03 | Low | (prior, open) separate lead-time authorities |
+No files in `prior/` or `probes/` exist in this folder and none were touched.
 
 ---
 
-## F-09-04 - High - Time-weighted upkeep accrual is uncapped, unguarded and quadratic
+## F1 — High: Time-weighted deferred-upkeep accrual re-posts nightly and escapes the 53-week cap
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/upkeep.ts#upkeepTimeWeightedDebtPoints` (`:354-369`), `#postUpkeepTimeWeightedAccrual` (`:375-433`); caller `src/farmbench/engine/finance/obligations-night.ts#upkeepReserveNight` (`:690-692`).
-- **Caller chain:** `defer_upkeep` (`src/farmbench/tools/registry/finance.ts:880-989`) writes `state.upkeep.items` -> finance Night `upkeepReserveNight` -> `postUpkeepTimeWeightedAccrual` -> `applyEffects` posting `repairs` debit / `cash` credit. No tool or marker intervenes.
-- **Persisted before/after:** before: item `{status:'deferred', debtPoints:D, deferredFromDay:d}` and no extra ledger row. After each Night: same item unchanged, ledger gains `repairs` debit and `cash` credit of `round((D*ceil((clock.day-d)/7) - D)*100/7)` cents. The flat leg's `upkeep_accrual_tick:*` marker is written by `applyUpkeepDeferredAccrual` but does not guard this leg.
-- **Ledger effect:** uncapped integer-cent expense and cash reduction. Source-derived at constant `D`: `sum_{day=1..365} D*(ceil(day/7)-1)*100/7 = D*132,600` cents per year, versus `D*5,300` cents for the published `UPKEEP_DEFERRED_ACCRUAL_WEEKS_PER_YEAR_CAP` (25x), and it grows faster if more points are deferred longer. `lat.md/finance.md:95` states upkeep accrues under that cap.
-- **Exact fix:** make one accrual authority. Either (a) delete `postUpkeepTimeWeightedAccrual` from `upkeepReserveNight` because `applyUpkeepDeferredAccrual` already posts the published 100c/point/week rate on the current debt load, or (b) fold the time-weighted increment into `applyUpkeepDeferredAccrual`'s guarded total so the existing tick marker and annual high-water cap bound the combined amount, and post with a ledger once-key derived from `(year, day, phase)`. In both cases compute deferral age from an absolute run day, not `clock.day - deferredFromDay` (see F-09-09).
-- **Negative regression:** call `defer_upkeep` for one item with `debtPoints: 10`, advance 60 days, then assert (i) cumulative `repairs` debits attributable to upkeep are `<= 10*100*9` (nine weekly units, under the 53-week cap), (ii) exactly one accrual posting exists per Night tick, and (iii) re-running the same Night tick posts nothing new.
-- **Positive regression:** with no upkeep items no accrual posts; after `complete_upkeep` of the item, subsequent Nights post nothing and the annual cap key stops growing.
+**File / symbol:** `src/farmbench/engine/upkeep.ts#postUpkeepTimeWeightedAccrual`, `#upkeepTimeWeightedDebtPoints`, `#deferredDebtPoints`; caller `src/farmbench/engine/finance/obligations-night.ts#upkeepReserveNight` (line ~692), called from `src/farmbench/engine/finance-system.ts#createFinanceSystem`.
 
-## F-09-05 - High - `completeRepairJob` clears a newer downtime owner
+**Caller chain:** `createFinanceSystem` (night) → `upkeepReserveNight` → `applyUpkeepDeferredAccrual` (tick-keyed, capped) then `postUpkeepTimeWeightedAccrual` (unkeyed, uncapped).
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/shop.ts#completeRepairJob` (`:426-466`; the clearing write is `:442-457`).
-- **Caller chain:** `manage_shop action:'complete'` (`src/farmbench/tools/registry/shop.ts:91-101`) -> `completeRepairJob` -> machine `outOfService: false, readyTick: 0` plus `repairMachine` heal.
-- **Persisted before/after:** before: an old job `JOB-0-1-0` is still `complete:false` with a machine that has since returned to service and then broken down or caught fire, so the machine is `{outOfService:true, readyTick:T_new, workshopJobId:'WS-...new', condition:c}`. After completing the old job: `{outOfService:false, readyTick:0, condition:min(100,c+20)}` - the newer downtime owner is erased and an extra heal is granted.
-- **Ledger effect:** no cash at completion (the job was paid at open, `shop.ts:389`), so the defect is lost downtime plus an extra condition heal (NAV gain), not a double charge.
-- **Exact fix:** in `completeRepairJob`, read the machine and refuse or no-op unless the job still owns it: `machine.workshopJobId === job.id` (or the job id is recorded on the machine) and `(machine.readyTick ?? 0) <= clock.ticks`. Keep any newer `outOfService`/`readyTick`; apply the bounded `conditionGain` to the condition the job was opened against (stored on the job), never to a later lower condition.
-- **Negative regression:** `manage_shop open` a repair, advance past its ready day, cause a second breakdown (or fire) so `readyTick = T2`, then `manage_shop complete` the old job: assert the machine is still `outOfService` with `readyTick === T2` and condition unchanged by the stale job.
-- **Positive regression:** complete the job while it owns the downtime: `outOfService` false, `readyTick` 0, condition raised by the bounded gain, job `complete:true`; a second `complete` returns `ALREADY_CONTAINED`.
+**Persisted before → after:** `state.upkeep.items` unchanged; `programsState.funds` receives no time-weighted marker; the ledger gains a `repairs` debit / `cash` credit of `round((weighted - base) * 100 / 7)` on every Night. For an item deferred on day 1 with 10 debt points, on days 9–15 `weighted = 20`, `base = 10`, `incremental = 10`, and the helper posts `143c` on each of those seven nights (≈7× the intended weekly top-up); on days 16–22 it posts `286c` nightly, and so on. There is no per-tick or annual bound.
 
-## F-09-06 - Medium - Deferred-upkeep debt never haircuts NAV or collateral
+**Ledger / NAV effect:** unbounded relative to the published cap; reduces `finance.cashCents` and debits `repairs` every night; `accrualCentsYtd` in `v6.upkeep` counts only `applyUpkeepDeferredAccrual`'s total key, so the over-posting is invisible in the observation. `assertLedgerBalanced` still passes; the ledger is balanced but over-charged.
 
-- **Evidence class:** source-verified (code) plus committed-artifact (`lat.md/machinery-labor.md:69` claims the haircut is live).
-- **Where:** `src/farmbench/engine/upkeep.ts#assetDebtHaircutPct` (`:261-265`). It is exported publicly (`src/farmbench/public/engine.ts:303`, `src/farmbench/public/engine-finance.ts:253`, `api-manifest.json`) but has no production caller. The only live debt consumer is `src/farmbench/engine/machinery.ts#machineryNeglectUpliftWithLedger` (`:2136-2156`) called at `src/farmbench/engine/machinery-system.ts:430`.
-- **Caller chain:** `defer_upkeep` -> debt points -> breakdown uplift only. `computeNav` machinery bucket (`src/farmbench/engine/scoring.ts:766-783`, `:1032`) and `resolveCollateralValueCents` (`src/farmbench/engine/lender.ts:706-741`) read `machine.resaleValueCents`, which debt never touches.
-- **Persisted before/after:** deferring 100 machinery debt points leaves every machine `resaleValueCents`, `computeNav(...).machinery`, sale quote and collateral value identical to the clean farm; only the breakdown probability changes. The published helper would imply a 10% haircut (0.001 per point, capped 0.3).
-- **Ledger effect:** none from the haircut (it is a valuation read, not a posting); the accrual itself is F-09-04.
-- **Exact fix:** if the haircut is intended, apply it once at the valuation seams: in `src/farmbench/engine/scoring.ts#collectRawSums` scale the machinery (and structures) bucket by `1 - assetDebtHaircutPct(machineryDebtPoints)` from `upkeepDebtByCategory`, and in `src/farmbench/engine/lender.ts#resolveCollateralValueCents` apply the same factor to the machine value; do not apply it again in sale quotes. If it is intentionally not part of valuation, delete `assetDebtHaircutPct` and correct `lat.md/machinery-labor.md:69` so no reader expects a consequence that does not exist.
-- **Negative regression:** `defer_upkeep` to 100 machinery points, then assert `computeNav(state).machinery` is the haircut-adjusted bucket and `record_collateral_pledge` on a machine reports the haircut-adjusted `collateralValueCents`; a sale quote is not discounted twice.
-- **Positive regression:** a farm with no upkeep rows scores exactly the baseline NAV; completing the deferred item restores the full bucket.
+**Evidence class:** source-verified (`upkeep.ts:354-433`; `obligations-night.ts:687-692`; `tests/unit/engine/upkeep.test.ts` calls the helper once on an aged state and does not test consecutive nights).
 
-## F-09-07 - Medium - Observation upkeep summary always reports zero deferred/debt
+**Exact fix:** persist a high-water marker (e.g. `programsState.funds['upkeep_time_weighted_<year>']` or reuse `upkeepDeferredAccrualTotalKey`) and post only `max(0, incrementalCents - alreadyPostedThisYear)` through `postOnceKeyedLedgerEntry` (once-key `upkeep:tw:<year>:<day>:<phase>`); clamp the cumulative to `upkeepDeferredAccrualAnnualCapCents` (or a published cap of its own); include the posted amount in `v6.upkeep.accrualCentsYtd`.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/observe.ts` - `V6UpkeepRow` (`:160-166`) declares `deferred`, `dueCents`, `costCents`; the real rows are cast to it at `:231-242`.
-- **Caller chain:** `buildObservation` -> `upkeep` block -> every observation/prompt.
-- **Persisted before/after:** before: one `UpkeepItem {status:'deferred', debtPoints:20, materialsCostCents:5000}`. After `get_observation`: `deferredCount: 0`, `debtProxyCents: 0`, `dueCount: 1` - always, because `UpkeepItem` has none of the read fields (`upkeep.ts:133-145`).
-- **Ledger effect:** none; this is a disclosure defect that hides the accrual driving F-09-04.
-- **Exact fix:** read the real shape: `dueCount` = items with `status === 'due'`, `deferredCount` = `status === 'deferred'`, debt proxy from `upkeepDebtByCategory(items)` (or sum `debtPoints`); add per-item `{id, category, status, debtPoints, deferredFromDay}` to `get_upkeep` (`src/farmbench/tools/registry/finance.ts:1018-1032`) so `complete_upkeep` is targetable, and add `UPKEEP_DEBT_ACCRUAL: 'get_upkeep'` to `NOTICE_TOOL_BY_CODE` (`observe-alerts.ts:4406-4469`).
-- **Negative regression:** defer one 20-point item, call `get_observation` and `get_upkeep`: assert `deferredCount === 1`, debt proxy `> 0`, and the item id appears in the readout.
-- **Positive regression:** no upkeep rows -> all zeros; a done item counts as neither due nor deferred.
+**Positive regression:** seed a deferred 10-point item on day 1; advance seven consecutive Nights from day 9; assert exactly one `repairs`/`cash` posting per Night equal to the delta and that the year total never exceeds the annual cap. **Negative regression:** re-enter the same `(year, day, phase)` twice; assert the ledger is byte-identical (no second posting), and after the cap is reached assert no further debit while the marker remains.
 
-## F-09-08 - Medium - Capacity counts units the capability gate refuses
+---
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` (`:372-398`); gate `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` (`:246-256` `DUE_SERVICE`, `:154-172` lease expired).
-- **Caller chain:** `capacityResourcesForState` -> `runScheduler` `availableSlots` (`scheduler/index.ts:782-788`, `:1264-1271`) and `capacityTruthView.dispatchSlots` (`capacity.ts:1039-1083`).
-- **Persisted before/after:** two service-overdue machines remain in `serviceable` (they are not out of service and not laid up), so `resources.machines` is 2 higher than the bindable fleet; `dispatchSlots` reports slots no order can use.
-- **Ledger effect:** none directly; it delays the honest shortfall signal (orders queue with `CAPACITY_SHORTFALL` instead of `DUE_SERVICE`-driven repair guidance).
-- **Exact fix:** exclude `machineServiceOverdue(machine)` and lease-expired machines from `serviceable` in `capacityResourcesForState` (the same predicates the verdict uses), so `machines` equals the bindable fleet; keep the grounded subtraction.
-- **Negative regression: `get_action_capacity` with every machine overdue: `dispatchSlots` is 0 and an order reports the `DUE_SERVICE` capability constraint, not a free slot.
-- **Positive regression:** after `schedule_maintenance` clears the clocks, the same call reports the restored slots; with fewer crew than machines, crew still binds.
+## F2 — High: `defer_upkeep` / `complete_upkeep` trust caller-supplied debt, hours and cost
 
-## F-09-09 - Medium - Upkeep deferral age resets at the year boundary
+**File / symbol:** `src/farmbench/tools/registry/finance.ts#defer_upkeep` (order 25) and `#complete_upkeep` (order 26.25); `src/farmbench/engine/upkeep.ts#upkeepDebtByCategory`, `#upkeepTimeWeightedDebtPoints`.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/upkeep.ts#upkeepTimeWeightedDebtPoints` (`:354-369`) reads `item.deferredFromDay` (day-of-year only, `upkeep.ts:133-145`); `UpkeepItem` carries no year index.
-- **Caller chain:** `defer_upkeep` stamps `state.clock.day` -> year rollover -> `postUpkeepTimeWeightedAccrual` at Night.
-- **Persisted before/after:** item deferred day 350; at year 2 day 10 the computation is `deferredDebtPoints(base, max(0, 10-350)) = 0` instead of 25 days of debt, so the time-weighted increment is negative and nothing posts. The prior year's deferral time is forgotten.
-- **Ledger effect:** under-accrual after the boundary (the opposite direction of F-09-04), and a discontinuity in the debt trajectory.
-- **Exact fix:** persist `deferredFromYearIndex` (or an absolute day) on `UpkeepItem` and compute `absoluteRunDay(clock.yearIndex, clock.day) - absoluteRunDay(fromYear, fromDay)`; validate it in `src/farmbench/engine/state/invariants-extra.ts#assertUpkeepLedgerState` (`:1293-1333`).
-- **Negative regression:** defer day 350, advance to year 2 day 10, assert time-weighted points are based on 25 days, not 10 (and not zero).
-- **Positive regression:** same-year behaviour is byte-identical to today for a deferral that starts and ends in one year.
+**Caller chain:** `defer_upkeep` writes `state.upkeep.items` directly from caller fields; the Night pass and `machineryNeglectUpliftWithLedger` read those points; `complete_upkeep` clears the item and posts `labor` = `hours * hourlyWageCents` and `repairs` = `materialsCostCents`.
 
-## F-09-10 - Medium - Automatic Night lay-up posts without a cash check
+**Persisted before → after:** a caller can create an item with arbitrary `debtPoints` (any finite non-negative number, not required integer), `hours` and `materialsCostCents`; this sets both `machineBreakdownProbability`'s neglect uplift and `upkeepDeferredAccrualAnnualCapCents`. A zero-cost item (`hours: 0`, `materialsCostCents: 0`) can carry arbitrary debt points and be cleared by `complete_upkeep` for `0c`.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` (`:2442-2565`; posting `:2495-2512`). The public tool path checks cash (`src/farmbench/tools/registry/machinery-logistics.ts:1611-1620`), the automatic Night path does not.
-- **Caller chain:** `createMachinerySystem` Night -> `applyMachineLayUp` (hard-coded `automatic = true`, `:2443`) -> `applyEffects` `repairs` debit / `cash` credit 8,500c per machine up to shed capacity (15 at the opening 3,000 sq ft shed / 200 sq ft per implement).
-- **Persisted before/after:** cash `C` -> `C - 8500*k` even when `C < 8500*k`; each machine gets `laidUp:true` plus year stamps. Cash can become negative (allowed by invariants, `cashCents` only needs to be a safe integer).
-- **Ledger effect:** `repairs` expense and `cash` credit of 8,500c per machine, not bounded by available cash; contrasts with `layUpToolEntry`'s `INSUFFICIENT_FUNDS` refusal.
-- **Exact fix:** reuse the tool's check in the Night loop - when `next.finance.cashCents < MACHINE_LAY_UP_COST_CENTS`, stop and add a once-per-day `LAY_UP_DEFERRED` notice (or use `payOrAccrue` if debt is intended, `src/farmbench/engine/ledger.ts:373-414`).
-- **Negative regression:** a freezing Night with cash 0 must post no lay-up charge and leave cash non-negative; the machine stays unprotected and the cold-exposure notice fires.
-- **Positive regression:** with cash available, one machine lays up once; a second freezing Night skips it via `layUpProtectionActive`.
+**Ledger / NAV effect:** the accrual cap scales with the caller's number (not state-derived), and the clearing cost is caller-defined; the engine posts a balanced entry of that caller amount. No direct cash mint (cash cannot go negative into a credit to the player), but the debt and its economic consequence are not state-derived.
 
-## F-09-11 - Medium - `defer_upkeep` accepts caller-supplied debt load
+**Evidence class:** source-verified (`token` schema keys `debtPoints`, `hours`, `materialsCostCents` in `input-schema-fallbacks.json`; handler validates finiteness only).
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/finance.ts:913-978` - for a new item the handler accepts `hours`, `materialsCostCents`, `debtPoints`, `dueStartDay`, `dueEndDay` from the caller and writes `status:'deferred'` immediately, without checking `dueWindowOpen` (`upkeep.ts:148-151`) or any engine-derived bound.
-- **Caller chain:** `defer_upkeep` -> `state.upkeep.items` -> `applyUpkeepDeferredAccrual` / `postUpkeepTimeWeightedAccrual` (cash) and `machineryNeglectUpliftWithLedger` (breakdown odds).
-- **Persisted before/after:** a caller can create `{debtPoints: 1e9, hours: 0, materialsCostCents: 0}` out of nothing; the next Night posts `round(1e9*100/7)` = 14.3 billion cents of `repairs`/`cash` per day before the annual cap (flat leg) and much more on the uncapped leg. At `debtPoints` around `1e15` the rounded amount exceeds `Number.MAX_SAFE_INTEGER`, so `src/farmbench/engine/ledger.ts#validatePostingEntries` (`:664-683`) throws `TypeError` inside the Night finance system - a public tool argument can fault the tick, not only drain cash.
-- **Ledger effect:** arbitrary expense/cash reduction sourced from a caller number, contrary to the state-derived invariant (`lat.md/machinery-labor.md:9`).
-- **Exact fix:** derive new items from engine state - require an existing engine-created item id, or a named asset plus its persisted hours/value - and clamp any accepted `debtPoints` to a published band tied to asset value and the remaining due window; refuse a `dueStartDay..dueEndDay` that excludes `clock.day` unless it is an explicit planned obligation.
-- **Negative regression:** `defer_upkeep {category:'machinery', debtPoints: 1_000_000_000}` is refused (or clamped), and the following Night's upkeep debit stays under the published annual cap.
-- **Positive regression:** deferring a legitimate 5-point item for 7 days accrues `5*100` cents on the flat leg and remains visible in `get_upkeep`.
+**Exact fix:** derive `debtPoints`, `hours` and `materialsCostCents` from a catalog/state task definition (item kind + target asset/task id), reject unknown `itemId`/kind, require `Number.isSafeInteger(debtPoints)` with a published per-category ceiling, and price `complete_upkeep` from the same state-derived definition plus the live wage authority rather than the stored caller cost. Publish a read-only `get_upkeep` quote for any new item.
 
-## F-09-12 - Medium - Tank-machine fuel is expensed twice
+**Positive regression:** `defer_upkeep` on a declared machinery item uses the published catalog points and hours and `complete_upkeep` debits exactly the state-derived cost once. **Negative regression:** supplying `debtPoints: 1000000` or `materialsCostCents: 0`/`hours: 0` for a real item is rejected (`VALIDATION_ERROR`) or normalised to the catalog values; replaying `complete_upkeep` returns `ALREADY_SETTLED` with no second ledger entry.
 
-- **Evidence class:** source-verified.
-- **Where:** yard refuel posts `fuel_expense` debit / `inventory` credit for the diesel drawn (`src/farmbench/tools/registry/machinery-logistics.ts:1079-1098`); the work-order burn posts `fuel` debit / `inventory` credit for the same litres through `src/farmbench/engine/machinery.ts#fuelConsumptionPosting` (`:1345-1375`) called from `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts` (`:2146-2203`) whenever the machine has `fuelTankL`.
-- **Caller chain:** `refuel` -> tank litres and inventory lot relieved -> work order progresses -> `postWorkOrderCosts` -> second expense/inventory credit.
-- **Persisted before/after:** one litre goes yard lot -> machine tank (expense 1 + inventory credit 1) -> burned (expense 2 + inventory credit 2). The machine tank is not a NAV asset (`scoring.ts:780-783` prices only lots), so no bucket holds the transferred value in between.
-- **Ledger effect:** fuel expense duplicated and the `inventory` account credited twice per litre; cash unchanged on both legs, but measured income (tax audit, reports) is understated.
-- **Exact fix:** choose one expense authority. Either post the yard draw as a tank/inventory transfer (debit `fuel` only at burn), or keep the refuel expense and skip the `fuel`/`inventory` posting for tank machines in `postWorkOrderCosts` (post wear only). Keep integer cents and the on-board quality uplift on whichever single leg remains.
-- **Negative regression:** `refuel` 100 L from the yard, run an order burning exactly 100 L, then assert the sum of fuel-related expense entries across both memos equals one priced amount (not two) and the `inventory` account is credited once per litre.
-- **Positive regression:** a machine without a tank keeps its single cash fuel posting; a tank machine that never refuels still posts exactly one expense for the opening tank fuel.
+---
 
-## F-09-13 - Low - Cold exposure uses daily mean temperature
+## F3 — Medium: `deferredFromDay` has no crop-year index, so the time-weighted debt clock resets on rollover
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` (`:2572-2677`), specifically `temperatureC = (weather.tMinC + weather.tMaxC) / 2` (`:2586`) then `isFreezingSeason(clock.day, temperatureC)` (`:2590`) and `machineColdExposureLossPct(temperature, risk)` (`:2644`).
-- **Caller chain:** Night machinery pass over machines with `fuelTankL` or `winterExposureEligible`.
-- **Persisted before/after:** a frost night with `tMinC=-5`, `tMaxC=12` (mean 3.5C) charges no condition loss and no `MACHINE_COLD_EXPOSURE` notice, although the stored/implement water freezes.
-- **Ledger effect:** none directly (condition/resale write only); it understates the economic loss of not laying up.
-- **Exact fix:** use `weather.tMinC` for the freeze predicate and severity (the same `weatherForRunDay` row already supplies it), keeping the once-per-machine-per-day stamp and the six-night cap.
-- **Negative regression:** a Night with `tMinC=-5, tMaxC=12` on an unstored machine must lose condition and publish `MACHINE_COLD_EXPOSURE`; a laid-up comparator loses nothing (`machineColdExposureComparator`).
-- **Positive regression:** a Night with `tMinC=4` charges nothing and clears a stale `coldStartRiskPct`.
+**File / symbol:** `src/farmbench/engine/upkeep.ts#UpkeepItem`, `#deferUpkeepItem`, `#upkeepTimeWeightedDebtPoints`; `src/farmbench/engine/state/invariants-extra.ts#assertUpkeepLedgerState`.
 
-## F-09-14 - Low - Lay-up protection and slot authority disagree across years
+**Caller chain:** `defer_upkeep` / `deferUpkeepItem` stamps `deferredFromDay = state.clock.day`; `postUpkeepTimeWeightedAccrual` computes `max(0, clock.day - deferredFromDay)` each Night.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/machinery.ts#machineLaidUpForYear` (`:733-738`, reads `layUpYearIndex === yearIndex`) versus `src/farmbench/engine/machinery-system.ts#layUpProtectionActive` (`:2389-2399`, also accepts `layUpThroughYearIndex >= yearIndex`) and `#coveredShedForNightLayUp` (`:2427-2439`, counts every `laidUp:true` row regardless of year).
-- **Caller chain:** `capacityResourcesForState` and `machineCapabilityVerdict` use `machineLaidUpForYear`; cold exposure and sow occupancy use the other two.
-- **Persisted before/after:** a machine laid up in year 0 (`layUpYearIndex 0`, `layUpThroughYearIndex 1`) is cold-protected throughout year 1 but counted as an available slot by capacity/capability and still occupies a shed slot; only `draw_machine_from_layup` clears it.
-- **Ledger effect:** free winter protection while the unit is worked, and shed capacity blocked for other machines.
-- **Exact fix:** use one predicate everywhere - either `layUpProtectionActive` for capacity/capability too (so the unit stays unavailable while protected), or clear the lay-up stamps at the end of the protected spring through a Night pass so the next season starts clean.
-- **Negative regression:** lay up in year 0 and enter year 1: `get_action_capacity` must not report the unit as a free machine while `applyMachineColdExposure` still treats it as protected; one of the two must change.
-- **Positive regression:** `draw_machine_from_layup` restores it to both reads at once, and a machine laid up and drawn out in the same year behaves as today.
+**Persisted before → after:** at year 0 day 360 an item deferred on day 10 has `deferredFromDay = 10`; at year 1 day 1 the difference is `1 - 10 = -9` clamped to `0`, so `upkeepTimeWeightedDebtPoints` returns the base points (incremental 0) until year-1 day 11. The item's flat accrual (`applyUpkeepDeferredAccrual`) keeps posting, but the time-weighted component silently restarts.
 
-## F-09-15 - Medium - Replacement cover is quoted but not bookable
+**Ledger / NAV effect:** under-accrual across the year boundary relative to the published time-weighted promise; the debt points themselves stay.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/shop.ts#bookCustomHireReplacement` (`:744-822`) and `src/farmbench/engine/scheduler/work-orders.ts#customHireWindowCostCents` (`:1860-1900`) have no production caller; their quotes appear in `#openRepairJob` data (`shop.ts:403-420`) and `#shopAlerts` (`shop.ts:539-555`) with `enablingTool: 'manage_shop'`, but `manage_shop` has no replacement action (`src/farmbench/tools/registry/shop.ts:33-131`).
-- **Caller chain:** `manage_shop status/due` -> `shopAlerts` -> replacement quote; no tool books it.
-- **Persisted before/after:** none - the quoted fee never reaches the ledger.
-- **Ledger effect:** none, because the action is unreachable; the intended `contractor_expense`/`cash` posting (`shop.ts:778-790`) never happens.
-- **Exact fix:** add a `manage_shop` action (for example `book_replacement`) that validates the quote, calls `bookCustomHireReplacement`, and returns the posted id; or remove `replacementCover` from agent-visible data so no unreachable recovery is advertised. If added, it must respect the same contractor pool and cash gates and mint no lots.
-- **Negative regression:** with an out-of-service machine, `manage_shop {action:'book_replacement', machineId, ...quoted fields}` currently returns `VALIDATION_ERROR`; after the fix it either books the quoted fee once or refuses `CONTRACTOR_UNAVAILABLE` with no cash move.
-- **Positive regression:** no out-of-service machine -> no replacement quote in alerts; a booked window posts exactly one `contractor_expense`/`cash` entry and mints no inventory.
+**Evidence class:** source-verified (`upkeep.ts:144`, `#deferUpkeepItem`, `#upkeepTimeWeightedDebtPoints`; invariant validates `deferredFromDay` in 1..365 only).
 
-## F-09-16 - Low - Repair-completion resume bypasses resume gates
+**Exact fix:** add an optional `deferredFromYearIndex` (validated in the invariant) or store an absolute `deferredFromOrdinal = yearIndex * 365 + day`; compute `nowOrdinal - deferredFromOrdinal` in `upkeepTimeWeightedDebtPoints` and keep a fallback for legacy items.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/machinery-system.ts#completeReadyRepairs` (`:1049-1122`) resumes every persisted `repairResumeWorkOrderIds` entry after checking only operator availability and field trafficability; the list is captured by `src/farmbench/engine/machinery.ts#pausedWorkOrderIdsForMachine` (`:1178-1192`) from any `paused_operator` order on the machine.
-- **Caller chain:** `repair_machine` -> `repairResumeWorkOrderIds` -> Night/downtime completion -> `resumeWorkOrder`.
-- **Persisted before/after:** a planting order paused past its agronomic window (or with unmet `resumeConditions`, a closed work window, or a plow obligation) becomes `active` instead of being cancelled/held by `autoResumeDecision` (`src/farmbench/engine/scheduler/carry-over.ts:638-743`).
-- **Ledger effect:** none directly; it can waste labour/fuel on a window that `autoResumeDecision` would have cancelled.
-- **Exact fix:** route each resume id through `autoResumeDecision` with the same `resumeContextFor` used by the scheduler/manual resume, and apply its cancel/hold/resume outcome; restrict the persisted list to orders paused for machine reasons if that is the intent.
-- **Negative regression:** pause a planting order, advance past its due window, repair the machine: the order must be cancelled (or held), never active.
-- **Positive regression:** an in-window breakdown pause with a free operator resumes exactly once after repair.
+**Positive regression:** defer on year-0 day 360, advance to year-1 day 6; assert the incremental debt is one week of accrual (not 0). **Negative regression:** a done item or an item still inside its due window accrues nothing; a legacy item without a year field keeps the old same-year math.
 
-## F-09-17 - Low - Resume observed conditions ignore climate regime
+---
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/scheduler/index.ts#observedConditionsForOrder` (`:543-565`) calls `dailyWeather(seed, clock.day)` with the default `normal` regime and no year index, while dispatch reads `weatherForRunDay` with `state.climate` and `yearIndex` (`machinery-system.ts:157-204`).
-- **Caller chain:** `runScheduler` -> `resumeWeatherPausedOrders` (`scheduler/index.ts:1831-1844`, `:1933-1946`) -> `autoResumeDecision` `no_rain_next_ticks` / wind gates.
-- **Persisted before/after:** in a drought or wet regime year, a resume gate is evaluated against normal-regime wind/rain, so an order can hold when dispatch conditions are fine or resume when they are not; no state is written by the read itself.
-- **Ledger effect:** none directly; a wrong resume can waste a window or an idle day.
-- **Exact fix:** resolve observed conditions through `weatherForRunDay({seed, climate: state.climate, yearIndex: clock.yearIndex, day: clock.day})` (the same authority as dispatch), keeping the field soil values as-is.
-- **Negative regression:** with a persisted non-neutral climate regime and a `no_rain_next_ticks` gate, `get_work_order_resume` must report the same observed rain/wind as the dispatch gate for that day; a deliberately mismatched regime fixture must fail before the fix.
-- **Positive regression:** a neutral-regime year produces identical observed values to today.
+## F4 — Medium: `v6.upkeep` misreads `UpkeepItem` and reports zero deferred items / zero debt proxy
 
-## F-09-18 - Medium - Lent machines keep their capacity slot and lending skips service/lien gates
+**File / symbol:** `src/farmbench/engine/observe.ts#v6ObservationViews` (upkeep block, lines ~298-323), local `V6UpkeepRow` (line ~226).
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/community.ts#share_equipment` (`:1166-1286`); `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` (`:372-379`, `serviceable` never filters `onLoanTo`); `src/farmbench/engine/state/invariants-community.ts#assertCommunityEquipmentLoans` (`:139-194`).
-- **Caller chain:** `share_equipment direction:'lend'` finds any machine (no out-of-service, grounded, laid-up, service-overdue or lien check), sets `machine.onLoanTo`, appends an open `CommunityEquipmentLoan`, and posts a `custom_work` credit / `cash` debit fee (`community.ts:1219-1267`). Capacity and dispatch never read `onLoanTo`, so the same machine remains a full slot and can still be bound to work.
-- **Persisted before/after:** before: machine in the fleet, no loan. After: `onLoanTo: neighbourId`, one open loan with `dueDay`/`yearIndex`, cash plus the engine-derived fee, and `capacityResourcesForState().machines` unchanged. `return_equipment` is manual; no Night pass ages or returns the loan.
-- **Ledger effect:** income credited once per loan; no machine value leaves the balance sheet and no capacity is consumed, so the farm is paid twice for the same asset (use plus fee). A pledged machine can be lent without `lienSaleGuard`, and a broken machine can be lent at a low condition-scaled fee.
-- **Exact fix:** refuse to lend a machine that is out of service, grounded, laid up, service-overdue, pledged without release, or already bound to a live work order (reuse `machineCapabilityVerdict`/`lienSaleGuard`); and either exclude `onLoanTo` machines from `capacityResourcesForState.serviceable` or make the loan a transfer that the owner cannot also dispatch. Add a Night pass or due-date reminder so an overdue loan is observable.
-- **Negative regression:** `share_equipment` on a grounded/pledged/bound machine must be refused with a named code and no cash; after lending a healthy machine, `get_action_capacity` must show one fewer machine slot and `activate_work_order` on that machine must fail.
-- **Positive regression:** returning the machine restores the slot and closes the loan; the fee posts exactly once and caller `feeCents` stays echoed in `ignoredArgs`.
+**Caller chain:** `buildObservation` → `v6ObservationViews` → `upkeep` in `v6`; the cast `as unknown as readonly V6UpkeepRow[]` hides the type mismatch.
+
+**Persisted before → after:** no mutation; the observation projection is wrong. `UpkeepItem` carries `status: 'due'|'deferred'|'done'`, `materialsCostCents`, but `V6UpkeepRow` expects `deferred?: boolean`, `dueCents?`, `costCents?`. Consequences: `dueCount = count(item.deferred !== true)` = itemCount (always), `deferredCount = 0`, `debtProxyCents = 0` for every live ledger; `deferredItems` and `debtPoints` are correct because they use `status` and `debtPoints` directly.
+
+**Ledger / NAV effect:** none directly; it misleads an agent about how many deferred obligations exist and how much material cost is tied up.
+
+**Evidence class:** source-verified (`observe.ts:226-240`, `298-323`; `upkeep.ts:132-145`).
+
+**Exact fix:** map explicitly from `UpkeepItem` (`deferred: item.status === 'deferred'`, `costCents: item.materialsCostCents`) and delete the `as unknown as` cast so TypeScript enforces the shape.
+
+**Positive regression:** three upkeep rows (2 deferred, 1 done) yield `deferredCount: 2`, `dueCount: 1`, `debtProxyCents` = sum of `materialsCostCents`. **Negative regression:** an empty upkeep seam yields all zeros with no throw; a done row never contributes to `debtPoints` or `debtProxyCents`.
+
+---
+
+## F5 — Medium: `UPKEEP_DEBT_ACCRUAL` and `MAINTENANCE_DEFERRED` notices carry no enabling tool
+
+**File / symbol:** `src/farmbench/engine/finance-upkeep.ts#applyUpkeepDeferredAccrual`; `src/farmbench/engine/upkeep.ts#postUpkeepTimeWeightedAccrual`; `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance`; `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE`.
+
+**Caller chain:** the notices are written by those Night writers and normalized by `observe-alerts.ts#noticeEnablingTool`; `noticeEnablingTool` uses the notice's own `enablingTool` field first and otherwise looks up `NOTICE_TOOL_BY_CODE[code]`. Neither code has a map entry and the objects carry no field.
+
+**Persisted before → after:** notices persist in `state.notices` with `code` and message but no `enablingTool`; a text-only agent cannot action them directly (`UPKEEP_DEBT_ACCRUAL` should point at `get_upkeep`/`complete_upkeep`, `MAINTENANCE_DEFERRED` at `schedule_maintenance` or `manage_shop`).
+
+**Ledger / NAV effect:** none; discoverability gap on a real money/debt consequence.
+
+**Evidence class:** source-verified (`NOTICE_TOOL_BY_CODE` scan; `enablingTool` absent in both writers).
+
+**Exact fix:** add `UPKEEP_DEBT_ACCRUAL: 'get_upkeep'` (or `complete_upkeep` when the debt is actionable) and `MAINTENANCE_DEFERRED: 'schedule_maintenance'` (and `MAINTENANCE_COMPLETED: 'get_machinery_status'`) to `NOTICE_TOOL_BY_CODE`, or set `enablingTool` on each emitted notice. Keep the enabled tool valid against `validateRegisteredToolReference`.
+
+**Positive regression:** run a deferred-upkeep Night and a short-cash service Night; assert the resulting notices carry the registered enabling tools and that `get_upkeep`/`schedule_maintenance` are visible from the tool registry. **Negative regression:** a notice for an unrelated code stays without attachment; re-normalization is idempotent.
+
+---
+
+## F6 — Medium: Shop repair downtime is cleared before the shop job completes; missing-parts shop jobs cannot open
+
+**File / symbol:** `src/farmbench/engine/shop.ts#openRepairJob`, `#completeRepairJob`; `src/farmbench/engine/machinery-system.ts#completeReadyRepairs`.
+
+**Caller chain:** `manage_shop action=open` sets `outOfService=true` and `readyTick = ticks + days*4`; `createMachinerySystem` → `completeReadyRepairs` clears `outOfService` when `readyTick <= clock.ticks` without consulting `extendedSystems.shop.jobs`; `completeRepairJob` applies the +20 heal and (for service jobs) resets service clocks only when called later.
+
+**Persisted before → after:** after the `readyTick` elapses the machine is dispatchable (and its capacity slot returns) while `shop.jobs[jobId].complete` is still `false`. A later `manage_shop action=complete` then raises condition by 20 while the machine may be bound to an active order. Separately, `openRepairJob` returns `INSUFFICIENT_INVENTORY` when `onHandParts(partId) < 1`, so a "repair job with ordered/missing parts" state cannot exist (in `openRepairJob`, `partsInStock` is always `true` and `repairPartsDelayDays` contributes 0).
+
+**Ledger / NAV effect:** the quote is paid at open and there is no second charge, so no double-charge; but the downtime gate is weaker than modelled and the promised shop parts delay is unreachable.
+
+**Evidence class:** source-verified (`shop.ts:308-433`, `434-479`; `machinery-system.ts#completeReadyRepairs`).
+
+**Exact fix:** in `completeReadyRepairs`, leave a machine with an open matching `shop.jobs` record (`workshopJobId`) out of service until `completeRepairJob` stamps `complete`; make `completeRepairJob` the direct completion path for shop jobs and clear `outOfService`/`readyTick` there. If a waiting-for-parts state is intended, let `openRepairJob` accept a part line not yet arrived and set `readyDay` from `arrive + repairDowntimeDays`, or document that parts must be stocked first and delete the unused `partsInStock=false` branch in the shop path.
+
+**Positive regression:** open a shop job with a stocked part and a 2-day downtime; assert the machine stays out of capacity until `manage_shop action=complete` at or after `readyDay`, and heals +20 once. **Negative regression:** calling `complete` twice returns `ALREADY_CONTAINED` with no second heal; opening with a missing part returns `INSUFFICIENT_INVENTORY` and leaves machine/work-order state unchanged.
+
+---
+
+## F7 — Medium: Deferred-upkeep "valuation haircut" is advisory only
+
+**File / symbol:** `src/farmbench/engine/upkeep.ts#assetDebtHaircutPct`, `ASSET_DEBT_HAIRCUT_PER_DEBT_POINT`; `src/farmbench/engine/observe.ts#v6ObservationViews`.
+
+**Caller chain:** only `observe.ts` publishes `assetHaircutPct`; neither `scoring.ts#computeNav`, `machinery.ts#machineSaleQuoteCents`, `#realisticResaleValueCents`, nor `scoring.ts` reads it.
+
+**Persisted before → after:** debt points persist and drive breakdown uplift, but resale/NAV is unchanged by deferred debt. The observation publishes a non-zero `assetHaircutPct` with no settlement effect (prompt requires reporting advisory-only projections with no posting caller).
+
+**Ledger / NAV effect:** none from the haircut; only accrual cash postings and the hazard uplift exist.
+
+**Evidence class:** source-verified (single occurrence of `assetDebtHaircutPct` outside its declaration and re-exports is `observe.ts`).
+
+**Exact fix:** either apply the haircut inside `realisticResaleValueCents`/`computeNav` from persisted `state.upkeep` debt (a state-derived factor, bounded at 30%), or relabel the observation field as advisory-only and remove the implication that debt reduces valuation; in either case keep a single authority.
+
+**Positive regression:** with 100 machinery debt points and no other change, a repair/sale quote and NAV machinery bucket are reduced by the published factor exactly once and both agree. **Negative regression:** zero debt points leave valuation byte-identical; a debt point drop below the cap restores value only once.
+
+---
+
+## F8 — Low: Shop job quote and dealer/yard repair quote use different bases
+
+**File / symbol:** `src/farmbench/engine/shop.ts#openRepairJob` (line ~354) uses `repairQuoteCents(fullConditionValueCents(machine), appliedGain, express)`, while `src/farmbench/engine/machinery.ts#machineRepairQuote` uses `dealerRepairQuoteCents(machine, ...)` on `realisticResaleValueCents`.
+
+**Caller chain:** `manage_shop action=open` vs `repair_machine`.
+
+**Persisted before → after:** the shop job charges `repairQuoteCents` on the full-condition basis (no hours/age depreciation, no 0.25 haircut); the dealer/yard tool charges on the current-resale basis. A machine at condition 60/high hours therefore pays materially more for the same +20 gain in the shop than via `repair_machine`.
+
+**Ledger / NAV effect:** higher `repairs` debit for shop jobs; NAV uplift `repairValueGainCents` is still computed on the haircut basis, so `netNavCents` is more negative for shop jobs.
+
+**Evidence class:** source-verified.
+
+**Exact fix:** route `openRepairJob`'s quote through `machineRepairQuote({ machine, conditionGain: appliedGain, express, partsInStock: true, peakSeason, vendor: 'yard' })` (or `dealerRepairQuoteCents`) so every repair outlet prices from one basis.
+
+**Positive regression:** the shop quote equals `machineRepairQuote(vendor:'yard').totalCents` for the same machine and gain; `repairNetNavCents` matches. **Negative regression:** a leased/full-condition/short-cash case is refused before any quote changes state or posts.
+
+---
+
+## F9 — Low: Documentation drift in `implementFoulingPct` and `airDebtHaircut` claims
+
+**File / symbol:** `src/farmbench/engine/machinery.ts#implementFoulingPct` header comment ("a never-cleaned implement is fouled") vs body (`return 0` when no cleanout baseline, "a new (or legacy) implement is clean, not permanently fouled").
+
+**Caller chain:** `machinery-system.ts` uses `implementFoulingPct` for Night wear uplift; the header and body disagree only in prose.
+
+**Persisted before → after:** none (code behaviour matches the later "starts clean" note; the first sentence is stale).
+
+**Ledger / NAV effect:** none.
+
+**Evidence class:** source-verified.
+
+**Exact fix:** update the header sentence to state that a never-cleaned implement starts clean (fouling accrues from the first recorded cleanout), or if the intended rule is that a never-cleaned implement is fouled, change the body and add a baseline stamp at acquisition.
+
+**Positive regression:** a new implement with no cleanout stamp has fouling 0 and `foulingWearUpliftPct` 0; a cleaned implement ages to 1 over 30 days. **Negative regression:** legacy item with no cleanout never refuses `clean_implement` or raises wear.
+
+---
+
+## F10 — Low (still open from prior maintenance report): odometer/lay-up helpers remain private
+
+**File / symbol:** `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` (line 2518), `#applyMachineLayUp` (line 2599).
+
+**Caller chain:** both are called inside `createMachinerySystem`; neither is exported.
+
+**Persisted before → after:** none; they are live internal callers.
+
+**Ledger / NAV effect:** none.
+
+**Evidence class:** source-verified (previous adjacent report F-01/F-02 remain open).
+
+**Exact fix:** export them if external callers/tests need them, or update the prior report's anchor expectation; no behavioural change required.
+
+**Positive regression:** a working machine accumulates `odometerKm` on any phase tick; a laid-up machine is excluded from `capacityResourcesForState` for that crop year. **Negative regression:** a non-working machine's odometer is unchanged; `machineLaidUpForYear` is false for the following year.
+
+---
+
+## Classification summary
+
+| Id | Severity | Area | Verdict |
+|---|---|---|---|
+| F1 | High | deferred-upkeep accrual (settlement durability) | open |
+| F2 | High | deferred-upkeep caller authority / trust boundary | open |
+| F3 | Medium | year-boundary debt persistence | open |
+| F4 | Medium | observation projection | open |
+| F5 | Medium | notice enabling tools | open |
+| F6 | Medium | shop repair downtime / parts gate | open |
+| F7 | Medium | debt haircut advisory-only | open |
+| F8 | Low | shop vs dealer quote basis | open |
+| F9 | Low | doc drift | open |
+| F10 | Low | prior export gap | still open (no behavioural effect) |
+
+Overall: **Partially functional**. The core chain and its valuation/refusal/settlement paths are implemented and state-derived; the deferred-upkeep accrual and observation layers fail the prompt's once-only/bounded and disclosure requirements.

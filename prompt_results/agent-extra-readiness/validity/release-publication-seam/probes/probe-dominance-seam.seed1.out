@@ -1,0 +1,79 @@
+{
+  "probe": "dominance-seam",
+  "seed": "1",
+  "collectorFloor": {
+    "0": {
+      "threw": true,
+      "message": "season validity evidence requires at least 4 dominance seeds (V7 minimum)"
+    },
+    "1": {
+      "threw": true,
+      "message": "season validity evidence requires at least 4 dominance seeds (V7 minimum)"
+    },
+    "2": {
+      "threw": true,
+      "message": "season validity evidence requires at least 4 dominance seeds (V7 minimum)"
+    },
+    "3": {
+      "threw": true,
+      "message": "season validity evidence requires at least 4 dominance seeds (V7 minimum)"
+    },
+    "4": {
+      "threw": false,
+      "dominance": {
+        "strategies": 23,
+        "seeds": 4,
+        "obviousRiskFreeDominant": false
+      },
+      "pass": false
+    }
+  },
+  "v7Gate": {
+    "1": {
+      "dominance": {
+        "strategies": 23,
+        "seeds": 1,
+        "obviousRiskFreeDominant": false
+      },
+      "v7Pass": false,
+      "v7Evidence": "strategies=23; seeds=1; obviousRiskFreeDominant=false; recomputed=match",
+      "publishable": false
+    },
+    "2": {
+      "dominance": {
+        "strategies": 23,
+        "seeds": 2,
+        "obviousRiskFreeDominant": false
+      },
+      "v7Pass": false,
+      "v7Evidence": "strategies=23; seeds=2; obviousRiskFreeDominant=false; recomputed=match",
+      "publishable": false
+    },
+    "3": {
+      "dominance": {
+        "strategies": 23,
+        "seeds": 3,
+        "obviousRiskFreeDominant": false
+      },
+      "v7Pass": false,
+      "v7Evidence": "strategies=23; seeds=3; obviousRiskFreeDominant=false; recomputed=match",
+      "publishable": false
+    },
+    "4": {
+      "dominance": {
+        "strategies": 23,
+        "seeds": 4,
+        "obviousRiskFreeDominant": false
+      },
+      "v7Pass": true,
+      "v7Evidence": "strategies=23; seeds=4; obviousRiskFreeDominant=false; recomputed=match",
+      "publishable": false
+    }
+  },
+  "defaultDominanceSeeds": 4,
+  "productionVerifierMismatchAtFiveSeeds": {
+    "evidenceSeeds": 5,
+    "v7Pass": false,
+    "v7Evidence": "strategies=23; seeds=5; obviousRiskFreeDominant=false; recomputed=mismatch"
+  }
+}

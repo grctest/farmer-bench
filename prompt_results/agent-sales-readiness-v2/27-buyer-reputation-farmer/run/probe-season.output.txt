@@ -1,0 +1,11 @@
+PROGRESS day=125 clock={"yearIndex":0,"day":124,"phase":"morning","ticks":492}
+PROGRESS day=150 clock={"yearIndex":0,"day":149,"phase":"morning","ticks":592}
+PROGRESS day=175 clock={"yearIndex":0,"day":174,"phase":"morning","ticks":692}
+PROGRESS day=200 clock={"yearIndex":0,"day":199,"phase":"morning","ticks":792}
+PROGRESS day=225 clock={"yearIndex":0,"day":224,"phase":"morning","ticks":892}
+PROGRESS day=250 clock={"yearIndex":0,"day":249,"phase":"morning","ticks":992}
+PROGRESS day=275 clock={"yearIndex":0,"day":274,"phase":"morning","ticks":1092}
+PROGRESS day=300 clock={"yearIndex":0,"day":299,"phase":"morning","ticks":1192}
+PROGRESS day=325 clock={"yearIndex":0,"day":324,"phase":"morning","ticks":1292}
+PROGRESS day=350 clock={"yearIndex":0,"day":349,"phase":"morning","ticks":1392}
+SEASON {"crashed":null,"events":["plant:OK@110","growth@125:stage=emergence,gdd=183/1425","growth@150:stage=vegetative,gdd=525/1425","growth@175:stage=flowering,gdd=858/1425","growth@200:stage=grain_fill,gdd=1117/1425","growth@225:stage=grain_fill,gdd=1297/1425","harvest:QUEUED@239","harvest-queued:WO-002","harvest-activate:OK@239"],"sales":[],"forward":null,"deferred":null,"finalDay":365,"cashCents":1758323,"navCents":null,"finalReputation":{"id":"elevator","score":50,"defaults":0,"violations":0,"lastUpdateYearIndex":0,"lastUpdateDay":1,"lastReason":"no history","band":"neutral"},"finalMarketStanding":{"defaults":0,"blacklistedBuyers":[],"counterpartyStanding":{},"directSales":{}},"finalDefaults":0,"finalBlacklist":[],"observationSamples":[{"day":110,"phase":"morning","salesKeys":["assetSales","elevator","gradeDiscountLadder","saleableLots"],"buyerStandingPresent":false,"contractsPresent":false,"salesChars":5037},{"day":250,"phase":"morning","salesKeys":["assetSales","elevator","gradeDiscountLadder","programHints","saleableLots"],"buyerStandingPresent":false,"contractsPresent":false,"salesChars":5397},{"day":300,"phase":"morning","salesKeys":["assetSales","elevator","gradeDiscountLadder","programHints","saleableLots"],"buyerStandingPresent":false,"contractsPresent":false,"salesChars":5386},{"day":365,"phase":"morning","salesKeys":["assetSales","elevator","gradeDiscountLadder","programHints","saleableLots"],"buyerStandingPresent":false,"contractsPresent":false,"salesChars":5393}]}

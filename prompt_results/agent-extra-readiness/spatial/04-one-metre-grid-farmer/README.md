@@ -1,48 +1,67 @@
-# One-metre-grid farmer — agent-readiness audit
+# The one-metre-grid farmer — agent-extra readiness audit
 
-**Lens:** a 1 m grid allocates rasters, ticks 1460 times and degrades visibly past the mask cap.
+Audit of `prompts/extra-prompts/spatial/04-one-metre-grid-farmer.md` against the
+current tree, fixed seed `1`. The lens is narrow: **is the 1 m grid allocated,
+ticked 1,460 times and visibly degraded past the mask cap, end to end through
+the public tool surface?**
 
-**Persona:** an AI agent playing a fixed-seed (`--seed 1`) 365-day season through the public tool registry,
-whose entire edge is grid truth at 1 m. No live model provider was invoked and no runtime dispatcher probe
-was executed (operator constraint); every claim below is derived from current source and non-test `lat.md`
-docs read in this checkout.
+## Verdict
 
-**Verdict: READY-WITH-GAPS.** The 1 m raster world is real and live: `SPATIAL_DEFAULTS` pins `cellM: 1`,
-the opening farm carries `gridRef` + zones, `ensureFieldGrid` allocates 161,800 Float32 cells per field on
-the first live tick, `cellRngIndex` addresses draws stably, and the agronomy system calls
-`applyGridTickToState` on every one of the 4 × 365 = 1,460 phase ticks, feeding closed `q_day` into harvest
-settlement. The cap-fallback *engine* path also works and is unit-tested. But the **agent cannot reach it**:
-work-order coverage defaults to 10 m and `cellM` is absent from every public tool schema, so on the 40-acre
-starting field the coverage mask is ~1,681 cells — 60× below the 100,000-cell cap — and the run-cap of 512
-runs is likewise unreachable. Zone truth also uses row strips while coverage uses column slices on a
-synthesized square grid, and `get_zone_detail` labels every field cell as the requested zone. The headline
-"degrades visibly past the mask cap" is therefore a dead seam through the public surface.
+**Partially ready — the 1 m grid is live, ticks four times a day and the mask
+cap degrades visibly; the coverage mask resolution and geometry, and two
+published run-config seams, do not follow the 1 m grid.**
 
-## Stage documents
+- **Live and correct:** `allocFieldGrid` allocates an 18-layer 161,800-cell
+  raster on the first grid tick (probe 2), `applyGridTickToState` runs from the
+  agronomy tick in every phase (probe 2: morning/afternoon/evening/night,
+  checksum `811c9dc5 → c0730ab2`, replay-identical), `GRID_TICKS_PER_YEAR` is
+  1,460 (probe 2), and `cellRngIndex` is stable across chunk layouts and
+  distinct per layer salt (probe 2).
+- **Cap fallback is real and visible:** a zoned 1 m order on the 40-acre F-001
+  (161,800 cells) returns `coverageGridForOrder === null`, advances via permille
+  bands, stamps `coverage.maskDetail = 'cell-cap'`, emits a
+  `WORK_ORDER_MASK_FALLBACK` notice, and the observation carries
+  `coverageNote: {mapState:'unavailable', reason:'cell-cap', capValue:100000}`
+  (probe 3).
+- **Broken / missing for an agent:** the default work-order coverage cell size
+  is 10 m, not the field's 1 m grid (`planForZoneRequest` defaults `cellM` to
+  10); the mask grid is a synthetic square derived from `order.acres`, never the
+  field's 200×809 geometry; `coverageGeometryFromFieldEnabled` and
+  `polygonCoverageMaskingEnabled` have zero live callers; `spatial.cellM` is
+  recorded in the run config but ignored when the opening grid is built; the
+  docs claim `gridTickEnabled` gates on `standard`, which the code never does;
+  and `maskDetail: 'cell-cap'` is reported as `mapState: 'unavailable'` although
+  it degrades to the same permille bands as `run-cap` (`'simplified'`).
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | `get_grid_status` exposes `cellM`/geometry/LOD; live raster bytes stay internal. |
-| 2 | Geometry | [02-geometry.md](02-geometry.md) | `ceil` rows/cols, 64×64-cell chunks, 161,800 cells for the opening field. |
-| 3 | Allocation | [03-allocation.md](03-allocation.md) | `allocFieldGrid` is live via `ensureFieldGrid` and snapshot restore, not tests-only. |
-| 4 | Deterministic addressing | [04-deterministic-addressing.md](04-deterministic-addressing.md) | Chunk-local offset salted per layer-use; layout-independent. |
-| 5 | Tick cadence | [05-tick-cadence.md](05-tick-cadence.md) | Agronomy tick calls the grid each phase; 1,460 invocations/year. |
-| 6 | Coverage cap | [06-coverage-cap.md](06-coverage-cap.md) | Engine fallback works; the agent cannot set `cellM: 1`, so the cap never fires. |
-| 7 | Visible degradation | [07-visible-degradation.md](07-visible-degradation.md) | `coverageNote` notice + LOD notice exist but are split channels. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | `q_day` reaches NAV via harvest; zone cell views are wrong. |
+## Evidence classes
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings, exact file/symbol fixes,
-and the "Resolved since prior audit" comparison.
+- `runtime-probed` — fixed-seed `--seed 1` dispatcher / engine probes in
+  `probes/`. Short (1-day) runs, plus source + committed full-year artifacts for
+  year-scale evidence; a 1,460-tick dispatcher year is not run (≈3.4 s/tick
+  here, see `verification.md`).
+- `source-verified` — file/symbol reads and live-caller greps in `src/`.
+- `doc-verified` — `lat.md` and root `README.md` as required by the prompt.
 
-## Evidence labels
+## Report contents
 
-- **source-verified** — read in this checkout; every item cites a file/symbol and live-caller chain.
-- **committed-artifact** — documented in a non-test `lat.md` doc or asserted by an existing (unrun) test file.
-- **runtime-probed** — none. The fixed-seed dispatcher probe was deliberately skipped; no tests,
-  scripts or model provider were executed.
-- **historical** — prior report in this folder, used only as a lead and re-verified from source.
+- [verification.md](verification.md) — method, probes, sources, limitations
+- [01-orientation.md](01-orientation.md) — what the agent sees about the grid
+- [02-geometry.md](02-geometry.md) — `createGridRef`, `CHUNK_CELLS`, cells
+- [03-allocation.md](03-allocation.md) — `allocFieldGrid` and live callers
+- [04-deterministic-addressing.md](04-deterministic-addressing.md) — `cellRngIndex`
+- [05-tick-cadence.md](05-tick-cadence.md) — `gridTickEnabled`, 1,460 ticks
+- [06-coverage-cap.md](06-coverage-cap.md) — 1 m pass past `WORK_ORDER_MASK_CELL_CAP`
+- [07-visible-degradation.md](07-visible-degradation.md) — how the agent sees it
+- [08-evidence-settlement.md](08-evidence-settlement.md) — year-scale evidence
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings + fixes
 
-## Scope guardrails observed
+## Probes
 
-Home life, succession, LOD coarsening policy, snapshot replay and herd sharding were not audited except where
-the 1 m grid directly changes them (LOD notice, snapshot restore allocation).
+| Probe | What it shows |
+|---|---|
+| `probes/probe-01-orientation.seed1.ts` | `get_grid_status` exposes `gridRef` (cellM 1, 200×809, chunkCells 64); observation and `get_field_status` expose no grid; `liveGrid` is null before the first tick; ruleset `realism_v1` |
+| `probes/probe-02-allocation-tick.seed1.ts` | Raster allocated on first tick (18 layers × 161,800 cells); 4-phase cadence; checksum changes and replays; `cellRngIndex` stable across chunk layouts and distinct per salt |
+| `probes/probe-03-coverage-cap.seed1.ts` | 1 m zoned order over the cap → `cell-cap` fallback, logger notice, `coverageNote` in observation; 5 m / 10 m / one-zone stay `full` |
+| `probes/probe-04-grid-observability.seed1.ts` | `get_grid_status.liveGrid` after a day (moisture, zone strips, cache, LOD); `gridQuality` empty on a fallow field; observation does not carry grid quality |
+
+Run any probe with `bun <path>`; each `.out` file is the captured stdout of the run.

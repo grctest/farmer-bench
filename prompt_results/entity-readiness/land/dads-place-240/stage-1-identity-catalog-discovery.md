@@ -1,33 +1,36 @@
-# Stage 1 — Identity, catalog and discovery (`dads_place_240`)
+# Stage 1 — Identity, catalog and discovery
 
-**Claim audited**: the parcel id `dads_place_240` (240 acres, B+, acquirable/leased, 790,000¢/acre) loads once; `LandParcelState` carries the required fields; `get_field_status` and `get_land_auctions` expose price, B+ soil and expansion value; all values are state-derived, not caller labels.
-
-**Stage verdict**: **Fully functional** (with a latent, non-material-for-this-parcel note recorded as F-03).
+**Verdict: Partially functional (source-derived; runtime not re-probed).**
+`dads_place_240` loads once from `parcels.json` with 240 ac, soil class B+, purchase price 790,000¢/ac and no starting lease, and the sale auction lot `auction_dads_place_sale` is discoverable on day 120–135. The price and soil class are state/catalog-derived, not caller labels. Discovery is split: `get_land_auctions` publishes the sale reserve and soil class, but `get_field_status` publishes soil class and soil yet not the parcel acquisition quote (DP-11).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| Parcel row loads with 240 ac / B+ / 790,000¢/ac | `catalog/data/parcels.json` (`parcels[5]`, id `dads_place_240`, `acres: 240`, `soil_class: "B+"`, `purchase_price_cents_per_acre: 790000`, `annual_rent_cents_per_acre: null`, `features: []`, `starting_lease: false`) | source-verified | Pass |
-| Parser validates rows | `catalog/parcels.ts#parseParcelCatalog` (closed soil classes A+/A/B+/B/C, 40-ac starting-lease sum) | source-verified | Pass |
-| State shape | `engine/state/land-state.ts#LandParcelState` — `parcelId, acres, soilClass, tenure ('leased'|'owned'), annualRentCents, marketValueCents?, mortgageBalanceCents?` | source-verified | Pass |
-| Field shape | `engine/state/field-state.ts#FieldState` — `parcelId, acres, soilClass, parcelFeatures?, soil, drainage?` | source-verified | Pass |
-| Field-status read | `tools/registry/observability.ts#observabilityToolEntries` → `get_field_status` (order 1.5, domain observability, phase `*`, non-placeholder) emits `soilClass`, `soil{texture,OM,N,P,K,pH}`, `parcelFeatures` from `catalogParcel?.features ?? field.parcelFeatures`, drainage and advisory land quotes | source-verified | Pass |
-| Auction read | `tools/registry/land-auctions.ts#landAuctionsToolEntries` → `get_land_auctions` (order 106, domain leases, phase `*`) emits `soilClass`, `parcelFeatures`, `reserveCentsPerAcre`, `engineReserveCentsPerAcre`, `daysUntilClose`, neighbour preview | source-verified | Pass |
-| Price/soil are state-derived | `engineReserveCentsPerAcre` → `lease-engine.ts#leaseAuctionReserveCentsPerAcre(purchasePrice, soilClass, cycle)`; `get_field_status` reads `field.soilClass` and catalog `parcel.features` | source-verified | Pass |
-| No duplicate/shadow registration | `tools/registry.ts#TOOL_BY_NAME` throws on duplicate names; each named tool appears once in `src/farmbench/tools/` | source-verified | Pass |
+| Gate | Evidence | Class |
+|---|---|---|
+| `parseParcelCatalog` validates `parcels.schema_version = 1` and loads `dads_place_240` | `src/farmbench/catalog/parcels.ts:113`; `catalog/data/parcels.json:63` | source-verified |
+| Catalog row: 240 ac, `B+`, `starting_lease: false`, `annual_rent_cents_per_acre: null`, `purchase_price_cents_per_acre: 790000`, features `[]` | `parcels.json:63-75` | source-verified |
+| `LandParcelState` carries parcelId/acres/soilClass/tenure/annualRentCents/optional marketValueCents/mortgageBalanceCents | `engine/state/land-state.ts:19-26` | source-verified |
+| `get_land_auctions` exposes the sale lot with `soilClass`, `reserveCentsPerAcre: 790000`, opening bid 189,500,000, window day 120–135, neighbour preview | `tools/registry/land-auctions.ts:148-320` | source-verified |
+| `get_field_status` exposes `soilClass`, `soil`, `trafficable`, `drainage`, `landRightsAdvisory`, parcel features | `tools/registry/observability.ts:504-720` | source-verified |
+| Price is engine-derived in `buy_land` (no caller price argument) and `bid_on_land_auction` (caller price args echoed as ignored) | `leases.ts:933-1205`; `land-auctions.ts:329-500` | source-verified |
+| `get_field_status` omits the parcel quote/market value | `observability.ts:600-720` | source-verified (DP-11) |
+| `get_land_auctions` publishes a rent cap-rate `engineReserveCentsPerAcre` on the sale lot | `land-auctions.ts:242-250` | source-verified (DP-09) |
 
-## Full trace
+## Trace
 
-- **Public tools / schemas**: `get_field_status` accepts `fieldId`/`field_id`/`fieldIds`/`field_ids` plus paging/detail keys (read-only, narrowed provider schema). `get_land_auctions` is a phase-`*` read returning catalog + recorded lots.
-- **Registration / availability**: both assembled from ordered per-domain entries into `TOOL_REGISTRY`; `providerVisibleTools()` excludes only `placeholder === true` entries; neither is a placeholder; `availableToolsForState` keeps phase-`*` reads in all five windows.
-- **Handler → engine**: `get_field_status` resolves `catalogParcel` by `field.parcelId` and reads `field.soilClass`, `field.soil`, `field.drainage`; `get_land_auctions` resolves `parcel` by `lot.parcelId` and calls `leaseAuctionReserveCentsPerAcre` with the catalog price/soil class and `commodityCycleIndex(state.market)`.
-- **Persistence / invariants**: opening fields carry `parcelFeatures: [...lease.features]` from `scenario.ts` (line 714); parcel identity is guarded by `assertLand` (owned ⇒ market value present; leased ⇒ no mortgage) — see F-02 for the missing parity checks.
-- **Observation / settlement**: reads only; no ledger write. Capital value reaches NAV through `scoring.ts#landMarketValueCents` when tenure is owned.
-- **Evidence class**: source-verified for every row above.
+| Element | Evidence |
+|---|---|
+| Public tools | `get_land_auctions` (leases, phase `*`, order 106), `get_field_status` (observe, phase `*`, order 7), `buy_land` (leases, M/A/E, order 29) |
+| Registration | `landAuctionsToolEntries` and `leasesToolEntries` exported through `TOOL_REGISTRY`; no duplicate entry for either parcel id |
+| Engine mutation | `buy_land` writes `state.land.parcels` + a new `state.fields[]` entry carrying `soilClass` and `createSoil(soilTextureForClass('B+') = 'loam')` |
+| Persisted state | `LandParcelState` with `soilClass: 'B+'` from the catalog, never from the args |
+| Observation | `get_field_status`: `soilClass`, soil nutrients, drainage; `observation.assetSales.parcels`: owned `quoteCents`/`basisCents`/`netCashCents` |
+| NAV | owned `marketValueCents` via `landMarketValueCents` in `computeNav` |
+| Invariants | owned parcel requires `marketValueCents`; leased parcel cannot carry a mortgage (`state/invariants.ts:1839-1848`) |
+| Discovery of the auction | `get_land_auctions` merges `catalog.landAuctions.auctions` with `state.landAuctions.lots`; sale lot `auction_dads_place_sale` |
 
-## Notes
+## Findings
 
-- Price and B+ soil are catalog/state-derived; no caller-supplied price or soil-class label is accepted by either read.
-- `get_field_status` does **not** echo the parcel's purchase price or market value on a field row; the price/expansion signal is published by `get_land_auctions` (`reserveCentsPerAcre`, `engineReserveCentsPerAcre`) and, for an owned parcel, by `get_nav_breakdown` (`nav.land`). Together they disclose the high price and B+ ground; no hidden label was found.
-- **F-03 (latent)**: the field objects created by `buy_land`, `create_lease` and the auction sale path omit `parcelFeatures`. For `dads_place_240` the catalog `features` array is empty, so this omission has **no material effect on this entity**; it is recorded as a Low localized drift, not a functional blocker.
+- **DP-11 (Low)** — the high purchase price is not on `get_field_status`; it is only on `get_land_auctions` before purchase and `observation.assetSales` after.
+- **DP-09 (Low)** — `engineReserveCentsPerAcre` on the sale lot is a rent-cap-rate quote (~25,533¢/ac), not a sale valuation, and the bid gate ignores it.
+

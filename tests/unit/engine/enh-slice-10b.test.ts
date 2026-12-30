@@ -126,7 +126,7 @@ describe('pivot service requires a real irrigation system', () => {
     expect(result.state.fields[0]?.pivotUniformityPct).toBeUndefined();
   });
 
-  test('a parcel with an irrigation feature can still be serviced', async () => {
+  test('a parcel feature alone does not manufacture an irrigation system', async () => {
     const run = await createRun({ seed: 'enh-slice-10b-pivot-ok' });
     const field = run.state.fields[0];
     if (field === undefined) throw new Error('missing field');
@@ -136,10 +136,12 @@ describe('pivot service requires a real irrigation system', () => {
       ...runWithoutWater,
       fields: [{ ...withoutPivot(field), parcelFeatures: ['home_yard'] }],
     };
+    const cash = state.finance.cashCents;
     const result = servicePivot(state, field.id, state.clock);
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw new TypeError('service failed');
-    expect(result.state.fields[0]?.pivotUniformityPct).toBe(95);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe('NO_IRRIGATION_SYSTEM');
+    expect(result.state.finance.cashCents).toBe(cash);
+    expect(result.state.fields[0]?.pivotUniformityPct).toBeUndefined();
   });
 });
 

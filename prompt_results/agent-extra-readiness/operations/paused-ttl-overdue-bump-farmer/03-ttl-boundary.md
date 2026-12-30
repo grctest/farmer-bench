@@ -1,52 +1,78 @@
-# Stage 3 — TTL boundary
+# 3. TTL boundary — does a paused order cancel at `AUTO_CANCEL_PAUSED_DAYS` and not before?
 
-Question: at `AUTO_CANCEL_PAUSED_DAYS`, does a paused order cancel at the bound and not before?
+**Verdict: works at the boundary, with one contract-drift finding.** A pause of
+20 days stays paused; a pause of exactly 21 days is cancelled on the Night pass
+with a `STALE_PAUSED_ORDER` notice, and the manual read/mutate paths cancel on
+the same boundary. The Night pass reimplements the comparator instead of using
+`isPastAutoCancelThreshold` (F5).
 
-## What works (source-verified)
+## What the design says
 
-- `src/farmbench/engine/scheduler/carry-over.ts#AUTO_CANCEL_PAUSED_DAYS` = 21 (`:90`).
-  `isPastAutoCancelThreshold` (`:99-101`) is `daysPaused >= 21`, so an order exactly 21 days
-  paused is past the bound.
-- `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` Night pass (`:2341-2369`)
-  checks every paused status, requires `pausedDay !== null`, computes
-  `pausedDays(carried, day, yearIndex) >= AUTO_CANCEL_PAUSED_DAYS` (`:2357-2358`), calls
-  `cancelWorkOrder(carried, 'stale_paused_order')` (`:2360`) and emits a `STALE_PAUSED_ORDER`
-  notice (`:2361-2368`). The whole block is gated by `pausedOrderCarryover.enabled !== false`.
-- `pausedDays` (`carry-over.ts#pausedDays`, `:366-385`) uses absolute run days when the year
-  index is present, so a pause spanning day 365→1 still hits the bound.
-- `autoResumeDecision` (`carry-over.ts#autoResumeDecision`, `:654-664`) applies the same
-  cancel when an agent or the Night resume plan tries to resume a 21-day pause, with reason
-  `paused N days, past the 21-day cap`.
-- The Night pass writes the cancelled state back (`scheduler/index.ts:2456`) and restores any
-  abandoned transplant batch (`:2442-2455`), so cancellation is a real state mutation.
+`lat.md/scheduler.md#Carry-over and resume` (line 71): "`AUTO_CANCEL_PAUSED_DAYS`
+is 21; `isPastAutoCancelThreshold` is the single comparator shared by the night
+stale-cancel path and `autoResumeDecision`, so a pause of exactly 21 days always
+cancels and the read/mutate paths cannot disagree by a day."
 
-## What is broken (finding F1, F4 in `findings-and-fixes.md`)
+## What the code does
 
-- The Night path does **not** call `isPastAutoCancelThreshold`; it repeats the comparison
-  inline. `lat.md/scheduler.md#Carry-over and resume` (`:71`) states it is "the single
-  comparator shared by the night stale-cancel path and `autoResumeDecision`". That is false:
-  live callers of `isPastAutoCancelThreshold` are `autoResumeDecision` (`:655`) and
-  `engine/automation.ts#runNightAutomations` (`:614`), never the Night stale-cancel path.
-  Both currently use `>=`, so the boundary agrees today; the single-authority guarantee is
-  nevertheless unenforced and a future edit to the helper would not move the Night path.
-- `cancelParityKindForOrder`/`isPausableCancelKind` (`:335-357`) are used by
-  `autoResumeDecision` (`:652-656`) but not by the Night path; the docs (`:74`) claim the kind
-  comes "only from" that helper with a threshold "shared by the night path and the resume
-  check". Moreover `isPausableCancelKind` returns `true` for all four enum values, so the
-  kind gate is vacuous even where it is called.
+- `src/farmbench/engine/scheduler/carry-over.ts#AUTO_CANCEL_PAUSED_DAYS = 21`
+  (line 110) and `#isPastAutoCancelThreshold` (lines 119–121) returns
+  `daysPaused >= AUTO_CANCEL_PAUSED_DAYS`.
+- `autoResumeDecision` (lines 658–685) calls the comparator and returns a
+  `cancel` decision (`WEATHER_WINDOW_CLOSED`) with `sunkCostCents: 0`.
+- `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (lines
+  ~2370–2390) checks `isPaused && pausedDay !== null &&
+  pausedDays(...) >= AUTO_CANCEL_PAUSED_DAYS` inline, then calls
+  `cancelWorkOrder(carried, 'stale_paused_order')` and pushes a
+  `STALE_PAUSED_ORDER` notice. The loop afterwards restores an abandoned
+  transplant batch through `restoreTransplantBatchAfterAbandonedPlanting`.
+- `resume_work_order` and `activate_work_order` in
+  `src/farmbench/tools/registry/scheduler.ts` call `autoResumeDecision` first
+  and route a `cancel` through `applyResumeCancel`, so manual attempts do not
+  bypass the cap.
 
-## Fix
+## Probe evidence — `runtime-probed (seeded tick)`
 
-- In `src/farmbench/engine/scheduler/index.ts:2357-2358`, replace the inline comparison with
-  `isPastAutoCancelThreshold(pausedDays(carried, completedClock.day, completedClock.yearIndex))`.
-- Update `lat.md/scheduler.md:71,74` to the real caller set (or add the kind helper to the
-  Night path) and give `isPausableCancelKind` real semantics or remove it.
+`probes/probe-paused-ttl-and-bump.seed1.out` (`WO-PAUSED`, paused day 10):
 
-## Evidence
+```json
+"pausedTtl": {
+  "age19": { "status": "paused_operator", "staleNotice": 0 },
+  "age20": { "status": "paused_operator", "staleNotice": 0 },
+  "age21": {
+    "status": "cancelled",
+    "pausedReason": "stale_paused_order",
+    "staleNotices": ["WO-PAUSED auto-cancelled after 21 paused days"]
+  }
+}
+```
 
-Static file/symbol plus live-caller chain:
-`carry-over.ts#isPastAutoCancelThreshold ← autoResumeDecision (:655) ← scheduler/index.ts#
-applyResumeDecisionPlan (:2224 via autoResumePlan :2466) and registry/scheduler.ts#
-activate_work_order (:407) / resume_work_order (:1388) / get_work_order_resume (:1225)`.
-Night caller: `scheduler/index.ts#createSchedulerSystem (:2357)` — inline, not the helper.
-No runtime probe was run; boundary reasoning is from source only.
+`autoResumeDecisionReadPath` in the same probe agrees: age 20 → `hold`
+(`WORK_ORDER_PAUSED` for an operator pause), age 21 → `cancel`
+(`"paused 21 days, past the 21-day cap"`). Age and cancellation are computed on
+absolute run days, so the year boundary does not reset the TTL.
+
+## Probe evidence — `runtime-probed (dispatcher)`
+
+`probes/probe-dispatcher-resume-loop.seed1.out`: after pausing on day 1 and
+advancing the session clock to day 21 (age 20), `get_work_order_resume`
+reports `allowed: true, action: resume` (manual path permits operator resume).
+At day 22 (age 21) the read reports `allowed: false, action: cancel,
+decisionCode: WEATHER_WINDOW_CLOSED`, and `resume_work_order` returns
+`code: "WEATHER_WINDOW_CLOSED"` with the order `status: "cancelled"`. No ledger
+row is posted (`ledgerPostingsBefore: 2`, `ledgerPostingsAfter: 2`).
+
+## Gaps found here
+
+1. **Night path does not use the documented single comparator** (F5):
+   `scheduler/index.ts` uses `pausedDays(...) >= AUTO_CANCEL_PAUSED_DAYS` inline,
+   so the doc's "single comparator shared" claim is false. Behaviour currently
+   agrees because both compare the same constant, but a change to the threshold
+   helper would silently diverge the read and mutate paths.
+2. **No settlement cost on cancel** (F7): `sunkCostCents` is always `0`, and both
+   the Night stale-cancel and the read-path cancel leave the ledger untouched.
+   The published `VALIDITY` exploit description "auto-cancelled with sunk cost"
+   is not what the engine settles.
+3. **Stale-cancel notice has no enabling tool**; the order is already terminal
+   when the notice is read, so this is informational only.
+

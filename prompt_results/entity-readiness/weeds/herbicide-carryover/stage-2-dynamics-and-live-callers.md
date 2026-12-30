@@ -1,42 +1,37 @@
 # Stage 2 — Dynamics and live callers
 
-**Result: Partially functional (static gates pass; execution/repeatability not
-re-probed).**
+**Question.** Does `decayHerbicideCarryover` (`daily = min(0.5, 0.02 + organicMatterPct × 0.006)`, `current × (1 − daily)^days`) have a live caller in `agronomy.ts` and change persisted soil state?
 
-## Complete trace
-
-| Element | Current-source fact | Evidence class |
-|---|---|---|
-| Public tool / action | No mutation tool for decay; it is a system pass. The only agent lever is time (`end_day`/`reflect` previews owned by `clockToolEntries`, dispatcher applies the advance) and a completed `spray_field` that stamps residue. | source-verified |
-| Exact schema | `decayHerbicideCarryover(current, organicMatterPct, days = 1)`; `advanceWeedSeedbank({current, escaped, controlled, coverCrop, days?})`. | source-verified |
-| Registration / availability | Engine helpers exported on `public/engine.ts#decayHerbicideCarryover` (line 448) and `engine-production.ts` (line 69); not registered as a tool (pure helper), so registry parity is not applicable. | source-verified |
-| Handler | `src/farmbench/engine/soil.ts#decayHerbicideCarryover` line 1338: validates finite non-negative inputs, `daily = Math.min(0.5, 0.02 + organicMatterPct * 0.006)`, returns `Math.max(0, Math.min(1, current * (1 - daily) ** days))`. Matches the prompt formula exactly. | source-verified |
-| Engine mutation | `src/farmbench/engine/agronomy.ts` lines 1493–1497 computes `herbicideCarryover` for every field/tick from `field.herbicideCarryover ?? DEFAULT_HERBICIDE_CARRYOVER` and `field.soil.organicMatterPct`, with `days = 1 / AGRONOMY_TICKS_PER_DAY`; line 1572 writes it into the replacement field. | source-verified |
-| Scheduler / Night caller | Live in `agronomy.ts`, which is a registered system in `systems.ts#createStandardSystems`; the call is **not gated to Night** — it runs on all four phases/day (one quarter-day of decay each), so Night is included. `#AGRONOMY_TICKS_PER_DAY = 4` (line 444). The function JSDoc says "Nightly" while the caller is per-tick; see HC-04 note in findings. | source-verified |
-| Persisted state / invariants | `herbicideCarryover` on `FieldState`; bounded 0..1 by `assertFieldChemicalState` (invariants.ts line 701) after each `runTick`. | source-verified |
-| Observation / alert | Decay is referenced in the carryover alert message ("decayed by decayHerbicideCarryover") at `observe-alerts.ts` line 2577; the numeric trajectory is not published (only current residue). | source-verified |
-| Ledger / NAV settlement | Decay itself posts nothing; by lowering residue it changes the two live yield factors (Stages 4/8). | source-verified |
-| Exact source symbol | `soil.ts#decayHerbicideCarryover`, `agronomy.ts` lines 1481–1497 and 1572, `yield.ts#soilMemoryYieldFactor`. | source-verified |
-
-## Arithmetic (source-derived)
-
-- `AGRONOMY_TICKS_PER_DAY = 4`; applying `(1 − daily)^(1/4)` four times yields
-  exactly one daily factor `(1 − daily)`. At opening OM 3%: `daily = 0.038`,
-  daily survival `0.962`; 365 days → `0.962^365 ≈ 6.7 × 10⁻⁷`.
-- A full-rate spray stamps 0.25 (crop-operations.ts line 1170), so the residue
-  falls below the 0.4 alert threshold immediately and below ~0.01 after ~85
-  days. Late-season sprays (day ≥ 360) carry ~0.2 into the next year.
+**Gate verdict: Pass for the decay kernel** (source-verified). The kernel matches the published formula, runs on the agronomy tick, and its result is written back into the persisted field. The *source* of the residue is a separate defect: the increment writer is skipped on zoned fields (HC-01) and is product-blind (HC-02).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Formula matches prompt | `soil.ts#decayHerbicideCarryover` line 1352 | source-verified |
-| Live writer in agronomy changes persisted soil state | `agronomy.ts` lines 1493–1497, 1572 | source-verified |
-| Writer is Night-inclusive (per-tick, 4/day) | `agronomy.ts#AGRONOMY_TICKS_PER_DAY` line 444 | source-verified |
-| Booked carryover is capped and invariant-checked | `crop-operations.ts` line 1167; `invariants.ts` line 701 | source-verified |
+| Gate | Evidence | Source | Evidence class |
+| --- | --- | --- | --- |
+| Formula | `const daily = Math.min(0.5, 0.02 + organicMatterPct * 0.006); return Math.max(0, Math.min(1, current * (1 - daily) ** days))`. Validates finite, non-negative `current`, OM and days. | `src/farmbench/engine/soil.ts:1338–1356` (`decayHerbicideCarryover`) | source-verified |
+| Live caller | Called in `createAgronomySystem` for every field: `decayHerbicideCarryover(field.herbicideCarryover ?? DEFAULT_HERBICIDE_CARRYOVER, field.soil.organicMatterPct, 1 / AGRONOMY_TICKS_PER_DAY)` | `src/farmbench/engine/agronomy.ts:1525–1530` | source-verified |
+| Tick cadence | Agronomy is one of the sixteen canonical tick systems and runs in every phase (`AGRONOMY_TICKS_PER_DAY = 4`); the per-tick `days = 0.25` normalises to one published daily decay per full day. It is not Night-only; it runs Morning/Afternoon/Evening/Night with the same formula. | `src/farmbench/engine/tick.ts:83–125`; `src/farmbench/engine/agronomy.ts:448` | source-verified |
+| Persisted write | The decayed value is spread into the field object that becomes the next state (`...(herbicideCarryover === undefined ? {} : { herbicideCarryover })`), applied even on unmanaged fields. | `src/farmbench/engine/agronomy.ts:1607`; `:1871–1873` | source-verified |
+| Other live reader of the same authority | Observation computes `herbicideDaysToSafe` by iterating `decayHerbicideCarryover(remaining, field.soil.organicMatterPct, 1)` until below 0.1 | `src/farmbench/engine/observe-alerts.ts:4680–4697` | source-verified |
+| Seedbank sibling | `projectWeedSeedbank` is a seedbank-only projection and does not write carryover; no second carryover kernel exists | `src/farmbench/engine/soil.ts:1281–1330` | source-verified |
+| Bounds and invariant | Result clamped 0..1; `assertFieldChemicalState` rejects out-of-range persisted values after every tick | `src/farmbench/engine/soil.ts:1352`; `src/farmbench/engine/state/invariants.ts:750–756` | source-verified |
+| Source of the value | The only increment writer is `applySprayWorkOrderCore`; it is unreachable on zoned fields because the scheduler fans `spray` to the per-zone path and skips the whole-field completion (HC-01), and it is product-blind for any labelled product (HC-02). | `src/farmbench/engine/crop-operations.ts:1212–1217`; `src/farmbench/engine/scheduler/index.ts:2664–2701`; `src/farmbench/engine/crop-zone-commit.ts:1886–1947` | source-verified |
 
-**Gates:** Exposed pass (engine helper, not a tool); Reachable pass; Executed
-static pass (handler is called by a registered system); Effective pass;
-Observable pass (current value only); Settled/durable pass; Repeatable/economical
-not re-probed.
+## Trace
+
+| Layer | Trace | Symbol / file | Evidence class |
+| --- | --- | --- | --- |
+| Public tool / action | None directly; agents observe it via `get_field_status`, `get_observation`, and are gated by `plant_field` | `src/farmbench/tools/registry/observability.ts:511`; `src/farmbench/tools/registry/field-work.ts:255` | source-verified |
+| Registration / availability | Agronomy system runs inside every `runTick`; no state gate | `src/farmbench/engine/tick.ts:83`; `src/farmbench/engine/systems.ts` (`createStandardSystems`) | source-verified |
+| Handler | No handler; pure tick kernel | `src/farmbench/engine/soil.ts:1338` | source-verified |
+| Engine mutation | Decays `field.herbicideCarryover` by `1/4` day per tick; the daily total is the published formula | `src/farmbench/engine/agronomy.ts:1525, 1607` | source-verified |
+| Scheduler / Night caller | Agronomy tick slot (runs in Night and all other phases) | `src/farmbench/engine/tick.ts:21` (`CANONICAL_SYSTEM_ORDER`) | source-verified |
+| Persisted state / invariants | Field scalar survives the tick, bounded 0..1 | `src/farmbench/engine/state/field-state.ts:119`; `src/farmbench/engine/state/invariants.ts:750–756` | source-verified |
+| Observation / alert | Current residue, band, plant-back days and decay horizon read from persisted state | `src/farmbench/engine/observe-alerts.ts:4675–4720` | source-verified |
+| Ledger / NAV settlement | No direct posting; it enters yield through `soilMemoryYieldFactor` and `plantingFitness` | `src/farmbench/engine/yield.ts:384–393`; `src/farmbench/engine/crop-completion.ts:857` | source-verified |
+
+## Notes
+
+- The prompt calls it a "Night caller"; current source applies the decay on every agronomy tick (all four phases) with `days = 1/4`, so the daily decay equals the published formula and is phase-independent. This is a superset of the described Night writer, not a gap.
+- Runtime behavior was not probed; the formula match is source-verified.
+

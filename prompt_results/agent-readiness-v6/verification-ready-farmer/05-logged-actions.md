@@ -1,29 +1,56 @@
-# Stage 5 — Logged actions
+# 05 — Logged actions
 
-Evidence context: seed `1` (recorded, not executed), `standard` ruleset, default opening scenario, 365-day horizon. Runtime **not re-probed**; all claims **source-verified** unless otherwise labelled.
+**Stage scope.** `file_log_entry` and `get_records_status` must agree with automatic work-order logging. Verify action/target matching, `filedByAgent` semantics, duplicate prevention, bounded retention, and whether `loggedActionsFor` admits machine-filed records when a check is meant to require agent evidence.
 
-Persona question: do `file_log_entry` and `get_records_status` agree with automatic work-order logging? Action/target matching, `filedByAgent` semantics, duplicate prevention, bounded retention, and whether `loggedActionsFor` admits machine rows where agent evidence is required.
+**Configuration.** seed 1 (recorded, not run); ruleset `realism_v1`; opening `buildStartingState` standard day 1 year 0; horizon 365 days × 4 phases. Evidence classes: all **source-verified**; runtime not re-probed.
 
-## Evidence matrix
+## Gate result
 
-| Public tool / action | Registration (order, domain, phase) | Availability predicate | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source | Class |
-|---|---|---|---|---|---|---|---|---|---|
-| `file_log_entry` | 99.1, `documents`, `M/A/E`; generated schema `{action, actionId, actor, targetId/target_id/fieldId, note, work_order_id}`, `work_order_id` normalized to `workOrderId` | none | inline `invoke` → `fileOperationsLog` | one bounded row per call, `filedByAgent:true`, optional `workOrderId` binding | no Night caller; `withAutoRecordedWorkOrders` and `recordCompletedWorkOrder` create machine rows | `extendedSystems.operationsLog` cap 120; `assertOperationsLogState` | `get_records_status.due` / `coveragePct`; `operationsLogAlerts` in observation | none directly; coverage feeds auditReady | `tools/registry/records.ts#recordsToolEntries`; `engine/operations-log.ts#fileOperationsLog`, `#appendOperationsLogEntry` | source-verified |
-| `get_records_status` | 99.2, `documents`, `'*'`, read-only; generated `{action, limit}` | none | inline `invoke` | read only | — | validated log | `coveragePct`, last 20 entries, `due[]` | feeds auditReady | `records.ts#recordsToolEntries`; `operations-log.ts#operationsLogCoverage`, `#recordsDue` | source-verified |
-| `get_verification_status` | 99.3, `documents`, `'*'`, read-only | none | inline `invoke` | read only | — | verification outcome ledger | `operationsLogCoveragePct` + prerequisites | `cleanAuditCreditCents` readout | `records.ts#recordsToolEntries`; `verification.ts#verificationFieldsFor` | source-verified |
+| Gate | Result |
+|---|---|
+| Exposed | Pass — `file_log_entry` and `get_records_status` are single entries in `recordsToolEntries`; `file_log_entry` proactively declares `actionId`, `actor`, `note`, `targetId`/`target_id`, `workOrderId`/`work_order_id` in a closed schema |
+| Reachable | Pass — phase `M/A/E` (write) and `*` (read), no state gate |
+| Executed | Pass — validates action length, binds recordable actions to a completed work order and its operator, dedupes by `workOrderId` |
+| Effective | Pass — a manual recordable log must match a completed work order's operation and field; actor must equal the order operator; auto-logged entries carry `workOrderId` and `filedByAgent: false` |
+| Observable / recoverable | Pass — specific codes `VALIDATION_ERROR`, `NO_WORK_EVIDENCE`, `UNKNOWN_WORK_ORDER`, `WORK_ORDER_ACTION_MISMATCH`, `ALREADY_FILED`; all leave state unchanged |
+| Settled / durable | Pass — `operationLog` capped at `MAX_OPERATIONS_LOG_ENTRIES = 120`; `assertOperationsLogState` validates bound/uniqueness/dates/no-dup ids |
+| Repeatable / economical | Partial — the auto-log/`file_log_entry` collision makes the agent-filed path unreachable for recordable work orders (VRF-12); no cash cost |
 
 ## Full trace
 
-1. **Exposed.** One registration per name. Generated schema for `file_log_entry` includes `action`, `actionId`, `actor`, `targetId`/`target_id`/`fieldId`, `note`, `work_order_id`; `normalizeToolArgKeys` mirrors `work_order_id → workOrderId` and `target_id → targetId` (`registry-types.ts#TOOL_ARG_ALIASES`, source-verified). `actor` is declared but **never read** by `fileOperationsLog` — the actor is always `owner` or the bound order's `operatorId` (`operations-log.ts:210-241`); the handler passes `actor` in but it is silently discarded and not echoed in `ignoredArgs` (F-11, Low).
-2. **Reachable.** `file_log_entry` requires a non-empty `action` ≤64 chars. If `workOrderId` is supplied, the order must exist (`UNKNOWN_WORK_ORDER`), its `operation` must equal `action` (`WORK_ORDER_ACTION_MISMATCH`), and no prior row may carry that `workOrderId` (`ALREADY_FILED`) (`operations-log.ts:203-223`). These are specific and non-destructive. Omitting `workOrderId` always files an unbound row.
-3. **Executed / automatic logging.** Machine rows are produced by `autoLogEntryForWorkOrder` (action = order.operation, `actor:'owner'`, `filedByAgent:false`, `workOrderId:order.id`), materialised either at completion via `recordCompletedWorkOrder` (`scheduler/index.ts:2540`, source-verified) or in bulk via `withAutoRecordedWorkOrders` (`scheduler.ts#verify_field:1136`). Both dedupe on `workOrderId`, so a completed recordable work order is logged at most once (source-verified).
-4. **Effective — agreement between reads and automatic logging.** `recordsDue`/`operationsLogCoverage` treat a completed recordable work order as recorded if there is either a machine row with `workOrderId === order.id && action === order.operation`, **or an unbound manual row with `action === order.operation && targetId === order.fieldId`** (`operations-log.ts:268-274`). That second branch means a hand-typed row can clear the "records due" alert and lift `coveragePct` to 100 even without a work-order binding (F-06, Medium). Coverage is bounded to the newest 120 recordable orders, matching the 120-entry retention window (source-verified).
-5. **`filedByAgent` and check evidence.** The verification check itself does **not** use `loggedActionsFor`/`filedByAgent` when state is supplied: `evaluateVerificationCheck` requires the checked work-order id to appear in `loggedWorkOrderIdsFor` (`verification.ts:300-311`). An unbound manual row cannot satisfy it (V-01 resolved). `evaluatePracticeEvidence`, used by ecosystem-credit verification, separately filters `entry.filedByAgent === true`, `advisory !== true`, `targetId === fieldId`, and required actions (`verification.ts#evaluatePracticeEvidence`) — so machine rows do **not** satisfy an agent-evidence practice check (source-verified).
-6. **Duplicate prevention / retention.** Entry ids are `LOG-<year>-<day>-<n>` with collision probing; the array is sliced to `MAX_OPERATIONS_LOG_ENTRIES=120` on every append (`operations-log.ts:224-245`, `:75-85`). `assertOperationsLogState` rejects non-bounded arrays, empty/duplicate ids, out-of-range days, missing actions, over-length notes, and non-boolean `filedByAgent` (`invariants-extra.ts:2160-2181`).
-7. **Observation / alert.** `get_records_status` directly lists the same `recordsDue` and `coveragePct` the verification gate uses; `operationsLogAlerts` publishes `records:<workOrderId>` medium-severity events into `buildObservation` via `observe-views.ts:5046` (source-verified). No deadline before Night specifically for records, but due rows are visible every phase.
-8. **Settled / durable / NAV.** No ledger posting from logging itself. The priced consequence is `priceMissingRecord` at verification time (≤5,000c), and the audit gate consumes coverage via `verificationFieldsFor.auditReady`; `stewardshipSignals.auditReadiness` uses the same coverage (source-verified). Invariants run on every validated tick.
-9. **Historical `executeCommand` (V-03).** `commands.ts#executeCommand` still appends a non-agent command row with a work-order id when present, but the file header declares it intentionally unwired and `validity/authority-map.ts:27` records "no tick invokes it"; current search finds no live caller (source-verified, **historical** lead confirmed partially closed). Machine logging uses `recordCompletedWorkOrder`, not `executeCommand`.
+| Component | Public tool / schema | Registration and availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| File an entry | `file_log_entry` (`action`, `actionId`, `actor`, `note`, `targetId`/`target_id`, `workOrderId`/`work_order_id`) | `recordsToolEntries`, domain `documents`, phase `M/A/E`, order 99.1 | `file_log_entry` handler | `fileOperationsLog`: trims; rejects records >64 chars; for recordable `['plant','spray','fertilize','harvest','till']` requires a `workOrderId`; validates order exists, operation matches, status `complete`, target matches field, actor matches operator; dedupes by `workOrderId` | no caller | `extendedSystems.operationsLog`; `MAX_OPERATIONS_LOG_ENTRIES=120`; `filedByAgent: true` for manual; `assertOperationsLogState` | `get_records_status` entries; `get_observation` `records:*` alerts | none | `src/farmbench/engine/operations-log.ts:203`, `src/farmbench/tools/registry/records.ts:25` | source-verified |
+| Auto-log on completion | — | — | scheduler completion hook | `recordCompletedWorkOrder` → `autoLogEntryForWorkOrder` (dated at completion tick, `filedByAgent: false`, `workOrderId`) | `runScheduler` (`src/farmbench/engine/scheduler/index.ts:2557`) | same `operationsLog`; deduped by order id | same alerts/coverage | none | `src/farmbench/engine/operations-log.ts:157`, `src/farmbench/engine/scheduler/index.ts:2557` | source-verified |
+| Auto-materialise incomplete | — | — | `verify_field` post-processing | `withAutoRecordedWorkOrders` re-derives any completed recordable order missing a bound entry | `scheduler.ts:1141` | same log | same | none | `src/farmbench/engine/operations-log.ts:146`, `src/farmbench/tools/registry/scheduler.ts:1141` | source-verified |
+| Records status | `get_records_status` (`action`, `limit`) | `recordsToolEntries`, phase `*`, `readOnly: true`, order 99.2 | `get_records_status` | read-only: `operationsLogCoverage`, `recordsDue`, last 20 entries | — | — | `coveragePct`, `due[]`, `entries[]` | none | `src/farmbench/tools/registry/records.ts:69` | source-verified |
+| Verification read path | — | — | `verificationEvidenceForState` / `evaluateVerificationCheck` | `loggedActionsFor` returns all entry actions; `loggedWorkOrderIdsFor(state, action)` returns bound order ids for that action; `boundRecorded` checks the matched order id is present | — | — | verify outcome reasons | — | `src/farmbench/engine/verification.ts:213`, `:236`, `src/farmbench/engine/operations-log.ts:172`, `:179` | source-verified |
 
-## Stage verdict
+## V-01 re-check (prior open finding)
 
-**Partially functional — strong integrity, one coverage loophole.** Duplicate prevention, bounds, `filedByAgent` separation, and work-order-bound verification evidence are correct; V-01 is resolved. F-06 (unbound manual rows satisfy coverage) and F-11 (declared-but-ignored `actor`) remain. No runtime probe, so no runtime claim.
+The prior note said: caller-filed `action`/`actor`/`target` strings could satisfy verification record checks because manual rows had no `workOrderId` binding.
+
+Current source **closes** that path:
+
+- `fileOperationsLog` rejects a recordable action with no `workOrderId` (`NO_WORK_EVIDENCE`), requires the order to exist, match the action, be `complete`, and match the field/operator (`src/farmbench/engine/operations-log.ts:217–262`).
+- `evaluateVerificationCheck` no longer trusts free-form action strings when `state` is supplied: it requires `derived.loggedWorkOrderIds` to include `derived.workOrderId` (`src/farmbench/engine/verification.ts:315`). The only remaining `claimedRecorded` branch is gated on `input.state === undefined` and has no live caller (the only caller is `verify_field`, which passes `state`).
+
+Residual issue: because the scheduler auto-logs work orders on completion, verification treats machine-filed records (`filedByAgent: false`) as satisfying the record check. That is a policy question rather than a caller-trust hole — but it means an agent never has to file a record, and `file_log_entry` for a completed plant/spray/harvest order always returns `ALREADY_FILED` (VRF-12).
+
+## Findings in this stage
+
+- **VRF-12 (Low)** — the auto-log at completion makes `file_log_entry` return `ALREADY_FILED` for every completed recordable order. The persona's "feed logged actions into verification checks" loop is automatic rather than agent-driven, and `filedByAgent` is never true for the recordable actions verification inspects.
+- **VRF-04 (High, cross-stage)** — when `verify_field` checks the record, it looks up the latest complete order of the operation rather than the inspected order, so the log binding is evaluated against the wrong order.
+- **VRF-01 (Critical, cross-stage)** — `operationsLogCoverage` is part of `auditReady`; the gate is unreachable for other reasons.
+
+## Bounds and duplicate behaviour
+
+- Manual-file id generation: `LOG-<year>-<day>-<n>` with suffix increment; deterministic.
+- Auto-file id: `LOG-<completedYear>-<completedDay>-<orderId>`.
+- Duplicate prevention: existing entry with the same `workOrderId` blocks a second manual entry (`ALREADY_FILED`); `recordCompletedWorkOrder` checks the same key before appending.
+- Retention: `.slice(-120)` on append; `operationsLogCoverage` only considers the last 120 complete recordable orders, so coverage cannot be diluted by ancient work.
+- `get_records_status` returns at most 50 due records (`limit` clamped 0..50) and a `MAX_DUE_RECORD_ALERTS = 12` alert cap.
+
+## Runtime status
+
+Not re-probed.

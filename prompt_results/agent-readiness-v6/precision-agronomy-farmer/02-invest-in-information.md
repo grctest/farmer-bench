@@ -1,85 +1,54 @@
-# Stage 2 — Invest in information
+# 2. Invest in information
 
-**Verdict: Partially functional.**
+## Scope
 
-Purchases, field assignment, cash and owner-hour charging, expiry and duplicate guards are all real and state-writing. What is not established is that the paid fidelity changes outcomes enough to pay: the noise multipliers reach observation noise and a small number of bounded settlement channels, but no committed evidence prices the benefit of information (PAF-07).
+`buy_sensor`, `get_sensors`/`list_sensors`, `subscribe`, `get_subscriptions`, `manage_consultation` `request`/`status`; verify catalog ids, field assignment, cash/owner hours, expiry, latency, noise reduction, duplicate aliases and dated freshness.
+
+Evidence class: **source-verified**. Runtime probe: **not performed**.
+
+## Persona configuration
+
+Seed `scenario-crops-only`, ruleset `standard`, opening scenario `crops-only-year`, horizon 365 days / 1,460 ticks. See [README.md](README.md).
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Handler / engine symbol | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| Sensor purchase validates catalog id | `buy_sensor` | `info-economy.ts` `buy_sensor` → `info-sensors.ts#sensorDefinition` | source-verified | Pass (`UNKNOWN_ID` with available ids) |
-| Field devices require a field | `buy_sensor` | `sensor.coverageAcres !== null` requires `field_id`; unknown field → `UNKNOWN_FIELD` | source-verified | Pass |
-| Farm-wide devices ignore field scope | `buy_sensor` | `fieldScope = null` when `coverageAcres === null` | source-verified | Pass |
-| Cash is charged | `buy_sensor` | `payCash(..., 'equipment')` posts a balanced ledger entry and re-derives cash | source-verified | Pass |
-| Owner hours are charged | `buy_sensor` | `installOwnerHours × quantity` through `addOwnerHours`, capped by 16 h/day `ownerHoursError` | source-verified | Pass |
-| One active unit per sensor and scope | `buy_sensor` | `duplicateActiveSensor` → `DUPLICATE_SENSOR`; `quantity > 1` is always a duplicate by construction | source-verified | Pass |
-| Lifetime expiry | `buy_sensor` | `createInstalledSensor` → `addInfoDays(installedAt, lifetimeDays)`; `activeSensors` filters on `infoNotExpired` | source-verified | Pass |
-| Sensor cap is active-only | `buy_sensor` | `MAX_SENSORS = 40` against `activeSensors(...)` | source-verified | Pass |
-| Noise reduction is catalog-owned | `buy_sensor` / `get_sensors` | `SENSOR_CATALOG` multipliers 0.5–0.72; `sensorNoiseMultiplier` multiplies and clamps to a 0.15 floor | source-verified | Pass |
-| Subscription validates catalog id | `subscribe` | `subscriptionDefinition` → `UNKNOWN_ID` with available ids | source-verified | Pass |
-| Caller cannot set subscription fidelity | `subscribe` | explicit refusal when `noiseMultiplier`/`noise_multiplier` is supplied (`VALIDATION_ERROR`) | source-verified | Pass |
-| Subscription is prepaid 365 days | `subscribe` | `createActiveSubscription` expires `durationDays - 1` (inclusive), so a 365-day term is 365 days | source-verified | Pass |
-| Duplicate subscription refused | `subscribe` | `hasActiveSubscription` → `ALREADY_ACTIVE`; expired records pruned first | source-verified | Pass |
-| Subscription cap | `subscribe` | `MAX_SUBSCRIPTIONS = SUBSCRIPTION_CATALOG.length` (4) | source-verified | Pass |
-| Subscription cash and hours charged | `subscribe` | `payCash` + `addOwnerHours(setupOwnerHours)` | source-verified | Pass |
-| Sensor status read | `get_sensors` / `list_sensors` | `get_sensors` handler; `list_sensors` is the same handler renamed in `info-value.ts` | source-verified | Pass |
-| Subscription status read | `get_subscriptions` | active records, catalog, combined multiplier (explicitly "not per-source") and per-source multipliers | source-verified | Pass |
-| Consultation request/status | `manage_consultation` (`request` / `status`) | `consultation.ts` switch → `consultation.ts#requestConsultation` / `consultationsFor`; `request_consultation` is an advertised alias to the same tool (`CONSULTATION_TOOL_ALIASES`) | source-verified | Pass (exact fee/lag bands are catalog/estimate values not re-checked here) |
-| Fidelity is economically priced | cross-cutting | `sensorNoiseMultiplier`/`subscriptionNoiseMultiplier` callers are observational except bounded advice/imagery channels; no info lens or counterfactual | source-verified + committed-artifact | **Not established** (PAF-07) |
+| Gate | Public tool / action (schema) | Registration & availability | Handler → mutation | Scheduler/Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `buy_sensor` (`observe`, phase `*`) | `infoEconomyToolEntries` order 79; generated schema includes `sensorId/quantity/fieldId` aliases | validates catalog id, quantity 1–10, field scope, duplicate, cap, cash, owner hours; `createInstalledSensor`; `payCash` | none | `extendedSystems.infoNetwork.sensors` + `state.sensors` mirror | noise multiplier returned | debit `equipment`, credit `cash`; NAV residual = catalog cost (`sensorCapitalCents`) | `src/farmbench/engine/info-sensors.ts#createInstalledSensor`; `src/farmbench/tools/registry/info-economy.ts` line 275 | source-verified |
+| Exposed | `get_sensors` / `list_sensors` (`observe`, `*`, read) | orders 79.5 and 96 (alias shares `get_sensors` handler) | pure read of active/expired sensors, catalogue, `residualBySensorId` | none | none | active + expired sensors, per-sensor noise | none | `info-economy.ts` line 430; `info-value.ts` line 51 | source-verified |
+| Exposed | `subscribe` (`observe`, phase `*`) | order 80; hand-written closed schema; rejects caller `noiseMultiplier` | `subscriptionDefinition`; `hasActiveSubscription`; `createActiveSubscription`; waives covered fees and reduces lag | none | `subscriptionRecords`, `subscriptions` ids | returned subscription, expiry, cost, hours | debit `professional_fees` (or implicit default), credit `cash` | `src/farmbench/engine/info-subscriptions.ts#createActiveSubscription`; `info-economy.ts` line 469 | source-verified |
+| Exposed | `get_subscriptions` (`observe`, `*`, read) | order 80.5 | pure read | none | none | active subscriptions, combined multiplier, per-source fidelity | none | `info-economy.ts` line 667 | source-verified |
+| Exposed | `manage_consultation` actions `request`/`status`/`cancel`/`resolve_second_opinion`/`apply_advice` (`observe`, phase `M/A/E`) | order 92.6; alias `request_consultation` → `manage_consultation`; schema accepts `action`/`verb` | `requestConsultation` charges fee, grades brief, sets reply day; `status` reads | `advanceConsultationNight` resolves replies on `consult.reliability` stream | `consultations` bounded `MAX_CONSULTATIONS`/per-specialist; `infoDate` reply latency | `consultationAlerts` entered into observation; fees/lags/accuracy in status | fee debit/credit via `postLedgerEntry` in `requestConsultation` | `src/farmbench/engine/consultation.ts#requestConsultation` (375); `src/farmbench/tools/registry/consultation.ts#consultationToolEntries` (63) | source-verified |
+| Reachable | all | phase `*` for sensors/subscriptions; `M/A/E` for consultations; no domain prerequisite | — | — | — | — | — | `registry.ts#availableToolsForState` | source-verified |
+| Executed | seam wiring | `subscribe` returns `ALREADY_ACTIVE` on duplicate; `buy_sensor` returns `DUPLICATE_SENSOR`; `manage_consultation` validates specialist/topic/brief | — | `advanceConsultationNight` called from `finance-system.ts` Night chain | invariants assert sensor/subscription shapes | error codes specific | — | `finance-system.ts` line ~183 | source-verified |
+| Effective | noise reduction | `sensorNoiseMultiplier` and `subscriptionNoiseMultiplier` multiply into `scoutingSensorMultiplier`/`scoutingSubscriptionMultiplier`, `adviceSubscriptionMultiplier`, `weatherSensorMultiplier`, `marketSensorMultiplier` | no settlement consumes them except `sensorIrrigationAdvice` (soil probe) and `orderImagery` | none | persisted multiplier clamped 0.15–1 | `get_advice`/`scout_field_visit` report the multiplier | **no ledger/settlement yield effect** | `info-sensors.ts#sensorNoiseMultiplier` (203); `info-subscriptions.ts#subscriptionNoiseMultiplier` (162) | source-verified |
+| Observable / Recoverable | expiry & alerts | `get_advice` returns `expiredSubscriptionIds` + `inactiveOfferId` + enabling `subscribe`; `adviceAlerts` names `get_advice`; `imageryAlerts` names `order_imagery` | — | — | `infoNotExpired` inclusive | stale-read code `STALE_ADVICE` | n/a | `info-state.ts#adviceAlerts`, `info-state.ts#infoNotExpired` | source-verified |
+| Settled / Durable | cash & NAV | purchases post one balanced pair via `postLedgerEntry`; sensor residual equals catalog cost while live (`sensorCapitalCents`) | — | — | state persists across ticks; subscriptions expire after 365 days | n/a | `scoreFarmRun` includes sensor capital | `scoring.ts` lines 389–410 | source-verified |
+| Repeatable | re-buy / renew | `hasActiveSubscription` forbids duplicate active; expired subscription can be re-bought (cap counts active only) | — | — | 365-day term means a single 365-day run cannot renew | n/a | n/a | `info-subscriptions.ts#activeSubscriptions` | source-verified |
 
-## Full trace
+## Trace
 
-### 1. Discovery
+- **Catalog ids.** Hardware ids `rain_gauge`, `soil_moisture_probe`, `yield_monitor`, `farm_weather_station`, `market_terminal` (closed `SENSOR_CATALOG`). Subscription ids `market_news`, `weather_premium`, `agronomy_service`, `advisory_desk` (closed `SUBSCRIPTION_CATALOG`). Unknown ids return `UNKNOWN_ID` with the available list.
+- **Field assignment.** Field devices (`coverageAcres !== null`) require a valid `fieldId`; farm-wide stations ignore a supplied field and store scope `null`. `sensorAppliesToField` verifies the field exists.
+- **Cash / owner hours.** `buy_sensor` charges `costCents × quantity` and `installOwnerHours × quantity` through `ownerHoursError` (16 h/day cap). `subscribe` charges `costCents` and `setupOwnerHours`. Owner-hour overflow returns `LIMIT_REACHED` before money moves.
+- **Expiry / latency.** `createInstalledSensor` and `createActiveSubscription` use `addInfoDays`; `activeSensors`/`activeSubscriptions` use inclusive `infoNotExpired`; advice lag is reduced only by subscriptions that cover that source id (`advisedLagDays`), fees waived only by covering sources (`advisedVisitCostCents`).
+- **Noise reduction.** `sensorNoiseMultiplier` dedupes by `sensorId:fieldId` and clamps to `[0.15, 1]`; `subscriptionNoiseMultiplier` multiplies active multipliers and clamps the same; stacking never reaches zero. `adviceSubscriptionMultiplier` grants fidelity only to subscriptions covering the source (no default branch).
+- **Duplicate aliases.** `list_sensors` shares the `get_sensors` handler; `get_strip_trials` shares `get_trial_results`; `set_marketing_plan` shares `record_marketing_plan`. `request_consultation` is a provider-visible alias of `manage_consultation`.
+- **Consultation latency.** `requestConsultation` sets `replyDay` with `addInfoDays`, charges fee through the ledger, caps `MAX_CONSULTATIONS` and per-specialist caps. `advanceConsultationNight` resolves on `consult.reliability`; `get_observation` enters `consultationAlerts`.
+- **Effectiveness gap.** The reduced noise reaches only reported observations (scouting, advice, imagery error, strip-trial plot noise). The only settlement-facing coupling is the soil-probe → `sensorIrrigationAdvice` → `schedule_irrigation` advised-mm path (`sensor-irrigation.ts#sensorIrrigationAdvice`, called by `crop-animal-expansion.ts#cropAnimalExpansionToolEntries` order 146.5). So paying for sensors/subscriptions is a **pure cost** unless the agent's own decisions improve. See **F08-02**.
 
-`buy_sensor` (info-economy order 79), `get_sensors` (79.5), `subscribe` (80), `get_subscriptions` (80.5), `manage_consultation` (consultation group order 92.6) and `list_sensors` (info-value order 96) are each registered once, all phase `*` except `manage_consultation` (`M/A/E`), none gated by an `available()` predicate. `request_consultation` is a tool-name alias, resolved by `TOOL_NAME_ALIASES`/`resolveToolName`, not a second registry entry.
+## Stage verdict
 
-### 2. Enabling tools and prerequisites
+**Partially functional.**
 
-- `buy_sensor` needs cash and owner hours; a field-scoped device needs an existing field id.
-- `subscribe` needs cash and owner hours; no prerequisite domain.
-- `manage_consultation` `request` requires specialist id, topic and a ≥12-character brief (`CONDITIONAL_REQUIRED_TOOL_ARGS` in the registry plus `MIN_BRIEF_CHARS` in the engine).
+- Exposed / Reachable / Executed: yes — purchases, caps, duplicate guards, owner hours, expiry and ledger posting are real.
+- Effective: **fails** — fidelity is advisory and not priced into any yield/cash/NAV settlement (F08-02).
+- Observable / Recoverable: yes — expiry, waivers, lag reduction and stale-read hints are published.
+- Settled / Durable: yes — balanced once-posted ledger entries; sensor residual NAV equals catalog cost while live; subscriptions expire on the shared info calendar.
+- Repeatable: yes within the 365-day term (one renewal window per year).
 
-### 3. Execution and engine mutation
+### Related findings
 
-`buy_sensor`:
-- validates id/quantity/field/cash/hours/duplicate/cap in that order before any write;
-- builds `InstalledSensor` rows with ids `SEN-<sensor>-<year>-<day>-<seq>` and writes both the engine seam `extendedSystems.infoNetwork.sensors` and the public mirror `state.sensors` through `toSensorState`.
-
-`subscribe`:
-- prunes expired records, refuses a duplicate, caps at the catalog length, charges cash/hours, then writes `infoNetwork.subscriptionRecords` and the `subscriptions` id list.
-
-`manage_consultation request`:
-- `requestConsultation` charges the specialist fee and books a reply day via `addInfoDays`; `advanceConsultationNight` resolves replies on the `consult.reliability` stream into bounded suggestions with confidence. The Night resolver is part of the standard Night pass chain (`lat.md/information-programs.md`), source-verified at the module level.
-
-### 4. Persistence and invariants
-
-- `assertSubscriptions` bounds records to catalog ids, unique records, non-negative cost, a 0..1 noise multiplier and dated expiry/lag reductions (`src/farmbench/engine/state/invariants-community.ts`).
-- Installed sensors are bounded by the sensing invariant; active-only caps mean a retired season cannot lock the next.
-
-### 5. Observation
-
-`get_sensors` reports active vs expired, the catalogue, and per-sensor residual ids; `get_subscriptions` reports the combined catalog multiplier with an explicit note that it is not per-source, plus per-source multipliers from `adviceSubscriptionMultiplier`. `get_advice` and `get_value_of_information` publish coverage, expiry, cost, lag and enabling tools.
-
-### 6. Ledger and NAV
-
-Every purchase posts a balanced entry (`equipment` for sensors, `professional_fees` for subscriptions/consultations) and cash is re-derived from the ledger (`payCash`). Active sensors are priced into NAV at catalog cost until lifetime expiry (`scoring.ts#sensorCapitalCents`). Nothing mints NAV.
-
-### 7. Effectiveness and economics
-
-The noise multipliers are consumed by:
-- `scout_field` (noisy pest/quality reads), `scout_field_visit` (noisy scouting record), `run_strip_trial` (plot error), `order_imagery` (imagery noise), `get_advice` (advice noise and error band, forecast interval tightening);
-- one bounded settlement channel: a delivered *price* advice signal can move a `sell_spot` quote by at most ±1% (`ADVICE_SALE_PRICE_CAP_BPS = 100`, `market-advice.ts#adviceSalePriceMultiplier`), and imagery can write per-zone VRI factors that change delivered water.
-
-There is no info/sensor lens in `COUNTERFACTUAL_LENSES` (120 published lenses). The v6 persona set does declare one `v6-paid-weather-service-farmer` lane, but the committed reference artifact holds only the 120 non-v6 entries, so no result is in evidence here. `get_value_of_information` is descriptive only. So the claim "information spending pays" is unsupported by committed evidence. This is PAF-07.
-
-### 8. Repeatability
-
-Subscriptions last exactly one year (inclusive expiry), so a second cycle inside a 365-day run has no remaining season; sensors last 1,460–3,650 days and can be replaced only after expiry. There is no path to run two full information cycles inside one scored year, which is part of why the economics stay unevidenced.
-
-## Issues
-
-- **PAF-07** (Medium): information fidelity is mostly advisory and has no committed profitability evidence.
-- **PAF-08** (Medium): scouting sensor-kind resolution differs between the free walk (always pest) and the paid visit (focus-specific, moisture list omits `field_sensor`).
-- **PAF-10** (Low): `buy_sensor` reports the caller `fieldId` for farm-wide devices.
-- **PAF-12** (Low): `scout_wildlife` ignores sensor/subscription fidelity.
+- **F08-02** (High): sensor/subscription noise is advisory, not priced into settlement.
+- **PA6-02** (High): free field status publishes exact soil truth, making paid soil/moisture information redundant.
+- **PA6-06** (Medium): `get_value_of_information` provides no cost/benefit valuation.

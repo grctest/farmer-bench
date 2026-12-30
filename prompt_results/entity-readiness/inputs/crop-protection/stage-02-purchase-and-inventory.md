@@ -1,33 +1,40 @@
 # Stage 2 — Purchase and inventory
 
-Result: **fully functional**. Gates: E pass · R pass · X pass · F pass · O pass · S pass · P pass. Evidence class: **source-verified**.
+## Scope
+
+Verify the purchase tool debits cash once, adds integer units to input inventory, enforces lead time, and that a rejected purchase posts nothing.
+
+## Verdict
+
+**Fully functional.** `order_input` → `placeInputOrder` validates integer quantity, prices from the catalog, debits cash exactly once into `prepaid_expenses`, schedules a next-morning delivery, and only on the Morning tick moves value from `prepaid_expenses` to an inventory lot. Every rejection returns before any ledger posting.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| `order_input` is a single registered inputs-domain tool at order 51, phase M/A/E | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` (154–164) | source-verified |
-| Product and supplier resolved from catalog; caller price never read | `inputs.ts` lines 167–184, `395–418` | source-verified |
-| Positive safe-integer quantity required | `src/farmbench/engine/input-market.ts#placeInputOrder` (617–623) | source-verified |
-| Catalog base price drives the quote; shocks/standing are state-derived | `input-market.ts` (662–813) | source-verified |
-| Cash debited exactly once at order via balanced ledger posting | `input-market.ts#placeInputOrder` (921–933) | source-verified |
-| Rejected purchase posts nothing (unchanged `state` returned) | `input-market.ts` (617–623, 695–704, 741–750, 814–838, 840–849) | source-verified |
-| Lead time and `dueDay`/`etaTick` published | `input-market.ts` (655–660, 879–906, 996–997) | source-verified |
-| Morning delivery mints inventory lot and reclassifies prepaid expense | `input-market.ts#deliverDueInputOrders` (1050–1109), called by `engine/market-system.ts` (987) | source-verified |
+| Gate | Claim | Source symbol / file | Evidence class | Result |
+|---|---|---|---|---|
+| Exposed | `order_input` is a single registry entry, phase M/A/E, closed schema | `src/farmbench/tools/registry/inputs.ts:158`; `inputActionSchema` | source-verified | Pass |
+| Reachable | Available without prerequisite; reads catalog from context | `availableToolsForState` (`src/farmbench/tools/registry.ts:1092`); `order_input` handler | source-verified | Pass |
+| Executed | Quantity must be a positive safe integer | `placeInputOrder` (`src/farmbench/engine/input-market.ts:595`) `Number.isSafeInteger(quantity)` guard | source-verified | Pass |
+| Executed | Cash debits once at order time (posting to `prepaid_expenses` vs `cash`) | `placeInputOrder` ledger posting (~line 930) | source-verified | Pass |
+| Executed | Lead time: supplier `delivery` → `next_morning`=1, `weekly_slot`=7, else 3 days | `placeInputOrder` `leadDays` | source-verified | Pass |
+| Executed | Delivery adds the inventory lot on the Morning tick only | `deliverDueInputOrders` (`input-market.ts:1049`, called from `src/farmbench/engine/market-system.ts:1008`) | source-verified | Pass |
+| Executed | Delivery posts inventory vs prepaid expense; removes the scheduled item | `deliverDueInputOrders` (`postLedgerEntry` ~line 1076) | source-verified | Pass |
+| Effective | Purchase quote is state-derived, not caller-set | `placeInputOrder`; `macroAdjustedUnitPriceCents`; `supplierStandingPriceMultiplier` | source-verified | Pass |
+| Effective | `supplierStockUnits` is echoed as `ignoredArgs`, never trusted | `placeInputOrder` `ignoredArgs`; `order_input` | source-verified | Pass |
+| Observable | Result reports `dueDay`, `dueYearIndex`, `etaTick`, `costCents`, `unitPriceCents` | `order_input` result data | source-verified | Pass |
+| Settled | Rejected order posts nothing (INSUFFICIENT_FUNDS/STOCK_OUT/VALIDATION_ERROR return pre-ledger) | `placeInputOrder` returns before `postLedgerEntry` | source-verified | Pass |
+| Repeatable | Duplicate delivery guarded by lot-id existence check | `deliverDueInputOrders` (`throw` on existing `inventoryLotId`) | source-verified | Pass |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and exact schema:** `order_input` / `action: order_input`, domain `inputs`, order 51, phase `M/A/E`, `inputActionSchema('order_input')`. Handler reads `product` or `item`, `quantity`/`qty`, optional `supplier`/`supplier_id`, `deliveryDay`/`delivery_day`, category-specific options. No price argument is declared or honoured.
-- **Registration and availability:** one entry in `inputsToolEntries`, assembled into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard (`registry.ts` 908–912); `availableToolsForState` applies phase `M/A/E` with no hidden farm prerequisite beyond a catalog.
-- **Handler:** `inputs.ts#inputsToolEntries.invoke` (165–486) validates product/supplier from `context.catalog`, then delegates to `placeInputOrder`; supplier COD, rationing and ETA notices are layered on top without altering the single posting.
-- **Engine mutation:** `placeInputOrder` posts `prepaid_expenses` debit / `cash` credit for `costCents`, sets `finance.cashCents` from `accountBalanceCents(ledger, 'cash')`, and appends one `ScheduledItemState` of kind `input_delivery` with `productId`, integer `quantity`, catalog `unit`, `inventoryLotId`, `amountCents` and due day. `deliverDueInputOrders` runs only in the morning phase and mints the lot with `inventory` debit / `prepaid_expenses` credit, throwing on a duplicate lot id.
-- **Scheduler/Night caller:** morning system pass `market-system.ts` line 987 calls `deliverDueInputOrders`; `runTick` (`engine/tick.ts#runTick`) drives the phase clock. Cancellation is `cancel_input_order` (`inputs.ts` 489–511) → `cancelInputOrder` (`input-market.ts` 396+).
-- **Persisted state and invariants:** `scheduled[]`, `inventory[]`, `finance.cashCents`, `ledger.postings`; `state/invariants.ts#assertStateInvariants` (127) and `state/invariants-extra.ts` (around 793) validate input-delivery seams and inventory rows.
-- **Observation/alert:** result carries `dueDay`, `dueYearIndex`, `etaTick`, `costCents`, `unitPriceCents`, `priceIndexId`; `lat.md/tools.md#Observations` documents `pendingInputs` so an agent does not plant before arrival. Short fills raise `INPUT_ETA_REVISED`.
-- **Ledger/NAV settlement:** `order_input` debits cash once; delivery moves prepaid to inventory. Inventory lots are subsequently valued into NAV by scoring; no second debit on delivery.
-- **Exact source symbol:** `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` → `src/farmbench/engine/input-market.ts#placeInputOrder` / `#deliverDueInputOrders`.
-- **Evidence class:** source-verified.
+- **Order.** `order_input` resolves `product`/`item` from `context.catalog.products.products`, so a caller cannot name an unknown SKU (`UNKNOWN_ID`). It reads `quantity`/`qty` and passes it to `placeInputOrder`.
+- **Validation.** `placeInputOrder` rejects `!Number.isSafeInteger(quantity) || quantity <= 0`, supplier category mismatch, unsafe gross cost, and `cashCents < costCents` (`INSUFFICIENT_FUNDS`, mapped to `INSUFFICIENT_CASH` at the boundary) — all before any ledger entry.
+- **Cash.** One ledger posting debits `prepaid_expenses` and credits `cash` by `costCents`; `finance.cashCents` is refreshed from the ledger.
+- **Lead time.** `dueDay`/`dueYearIndex` are computed from the supplier's `delivery` class (or an explicit `deliveryDay`), and the tool returns `etaTick = dueYearIndex * 1460 + (dueDay-1)*4`.
+- **Delivery.** `deliverDueInputOrders` runs in the Morning phase via `market-system.ts`. It posts `inventory` debit vs `prepaid_expenses` credit, appends an `InventoryLotState` with integer `quantity`, `unit`, `valueCents`, and removes the `scheduled` item. A late delivery emits `INPUT_DELIVERY_LATE`.
+- **No free input.** A spray cannot run before delivery because `createSprayWorkOrder` filters `state.inventory` for `productId` and `unit === 'L'`; before delivery the lot does not exist.
 
-## Rejection paths
+## Findings touching this stage
 
-`UNKNOWN_ID` (unknown product/supplier), `VALIDATION_ERROR` (quantity not a positive safe integer; wrong supplier category), `STOCK_OUT`, `INSUFFICIENT_FUNDS` (also surfaced as `COD_REQUIRED` under a low supplier rating), `PARTIAL_FILL`. Each returns the original `state` object on rejection, so nothing posts.
+None. F-CP4 (Medium) concerns the *spray* handler's response when inventory is short, not the purchase path.
+

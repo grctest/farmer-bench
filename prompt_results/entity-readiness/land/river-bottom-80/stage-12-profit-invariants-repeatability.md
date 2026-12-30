@@ -1,38 +1,39 @@
 # Stage 12 — Profit, invariants and repeatability
 
-**Stage verdict: Partially functional** for technical support (invariant gap LAND-D; zone-history caveat L-04); **Not verifiable** for economic viability (no authorized fixed-seed probe). Source arithmetic establishes reachability and an impossibility-free horizon, but not profitability or dispatcher success.
+## Scope
 
-## Persona / evidence
-
-Seed `1`, default/standard ruleset, `standard` opening, 365-day horizon (4 phases/day, 1,460 ticks). Runtime not re-probed.
+Reconcile source-level 365-day ownership/lease of `river_bottom_80` (purchase or rent, closing, tile/amenity investment, rent/revenue, sale/renewal); repeat a second season for soil/history/zone/tenure persistence and `assertStateInvariants`.
 
 ## Evidence matrix
 
-| Gate | Public tool / action | Schema, registration, availability | Handler → engine → scheduler/Night → state/invariant → observation → settlement | Source symbol | Evidence class |
-|---|---|---|---|---|---|
-| Exposed | phase clock (`end_phase`, `end_day`, `reflect`) | clock domain; orders 78/79/80; `reflect` phase `R`; handlers are previews, dispatcher owns transitions | 10 rounds per interactive phase + 10 reflection = 40/day; multi-day sleep clamped to horizon | `tools/registry/clock.ts#clockToolEntries`; `engine/clock.ts#PHASE_WINDOWS`; `runner/dispatcher.ts#clampSleepToHorizon` | source-verified |
-| Reachable | one full season | all land tools M/A/E or `*`; rent window days 250–265; notice day 185; installments 1/215 inside horizon | A 365-day path can buy/rent, tile, plant/harvest, pay rent and sell/renew; no source-derived impossibility found | `catalog/data/land-auctions/auctions.json`; `lease-engine.ts:41, 185`; `core/calendar.ts#DAYS_PER_CROP_YEAR=365` | source-verified + committed-artifact |
-| Executed | tick / Night composer | `runTick` canonical 16-slot order; `facade.ts#endPhase` nightly invariant scan | Finance Night runs >20 ordered passes; drainage Night runs every Night via scheduler | `engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `#runTick`; `engine/finance-system.ts`; `engine/scheduler/index.ts:2307` | source-verified |
-| Effective | NAV / scoring | `scoreFarmRun` returns holding + forced bases; `computeNav`, `forcedLiquidationNav`, `computeDetailedNav`, `terminalSettlementPayout` | Owned parcel market value, contracted rent liability, soil quality overlay and zoned crops all priced | `engine/scoring.ts`, `engine/state/nav.ts#navFor` | source-verified |
-| Settled | once-only posting | ledger keys, `LAND_SALE_TAX_PREFIX` marker, `postCappedLiabilityOnce`, installment application keys | Cash/receivables/inventory/NAV post once per cycle | `engine/ledger.ts`, `engine/tax.ts`, `engine/finance/obligations-night.ts` | source-verified |
-| Invariant | `assertStateInvariants` | Single fail-fast gate on night close and snapshot reads | Covers unique ids, ledger balance, soil bounds, drainage bounds (`assertDrainageState`), harvest summaries, advanced systems; **does not** assert parcel↔field feature parity | `engine/state/invariants.ts#assertStateInvariants`, `#assertLand` (1659–1673); `state/invariants-extra.ts` | source-verified — **LAND-D** |
-| Repeatable | second season | `FieldState` persists `soil`, `fieldHistory`, `zoneHistories`, `zones`, `drainage`; tenure in `land.parcels` | Soil/history/zone/tenure survive the year boundary; zone-history mirror caveat L-04 remains | `engine/state/field-state.ts`; `engine/crop-zone-commit.ts`; `engine/clock.ts#advancePhase` | source-verified |
-| Recoverable | guard paths | `ALREADY_HELD`, `INSUFFICIENT_FUNDS`, `AUCTION_*`, `SALE_REQUIRES_LIEN_RELEASE`, `PRECONDITION_FAILED`, `VALIDATION_ERROR` all return input state | Non-destructive; enabling tools named; no known harness-crash path in the river-bottom loop | `leases.ts`, `land-auctions.ts`, `tool-domains.md#Result codes` | source-verified |
-| Economic | profitability | Not evidenced by source or committed artifacts for this parcel | Catalog provenance `estimate/low`; no authorized fixed-seed run; scripted reference is not evidence for this entity | `catalog/data/parcels.json`; prompt scope guard | not verifiable |
+| Gate | Evidence | Source symbol | Class |
+|---|---|---|---|
+| Invariant hub | `assertStateInvariants` runs `STATE_INVARIANT_DOMAINS` (land, lease rent obligations, drainage, realism zones, history, soil, etc.) | `state/invariants.ts` | source-verified |
+| Land invariant | owned parcel must carry `marketValueCents`; leased parcel cannot carry mortgage | `state/invariants.ts#assertLand` | source-verified |
+| Lease invariant | fixed lease installments must be positive and sum to annual rent | `state/invariants.ts#assertLeaseRentObligations` | source-verified |
+| Drainage invariant | fractions, tile bounds, condition ≤1, trafficabilityGain ≤0.25 | `state/invariants-extra.ts#assertDrainageState` | source-verified |
+| Zone invariant | 1..6 zones, unique ids, acre sum ≤ field.acres + 0.01, yield potential 0..200 | `state/invariants-advanced-systems.ts#assertRealismContracts` | source-verified |
+| History invariant | ≤4 seasons, sorted, unique (cropId, yearIndex) | `state/invariants-extra.ts#assertHistoryAndGradedLots` | source-verified |
+| NAV scoring | `computeNav`/`computeDetailedNav`/`forcedLiquidationBreakdown` | `engine/scoring.ts` | source-verified |
+| Year boundary | year index increments; history keeps 4 years; tenancy persists; renewal runs at day 185 | `lease-engine.ts`, `field-history.ts` | source-verified |
+| Reconciliation data | No per-parcel P&L report exists (`computeDetailedNav` reports zone/lot/head, not parcel) → L-03 | source-verified (gap) |
+| Economic evidence | none | no runtime probe | not established |
 
-## Reconciliation (source-derived arithmetic, not a runtime claim)
+## Source-level reconciliation (arithmetic only — not a probe)
 
-- Purchase: 520,000¢/ac × 80 ac = **41,600,000¢**; 2% closing = **832,000¢**; total **42,432,000¢**. Financed at 80% LTV requires ≥ **8,486,400¢** down (`parcelMinimumDownPaymentCents`).
-- Rent auction: engine reserve ≈ 520,000 × 0.032 × 1.07 × cycle = **~17,804 × cycle ¢/acre** (cycle ∈ [0.6, 1.4]), window days 250–265, inside the horizon. Catalog rent 28,000¢/ac is disclosed but the engine reserve is the gate.
-- Tile: 95,000¢/ac × 80 = **7,600,000¢** install; blowout repair = 8% = **608,000¢**.
-- All cited days (1, 215, 185, 250–265, 365) fall within one crop year; no source arithmetic impossibility found. These figures establish reachability, **not** profitability.
+- Buy: 80 × 520,000 = 41,600,000c + 2% closing 832,000c = 42,432,000c cash (or 8,486,400c minimum down payment at 80% LTV).
+- Owned NAV: 42,432,000c in `land`; soil-quality NAV adjustment is recomputed per tick from soil state (neutral at opening).
+- Tile: install at 95,000¢/acre = 7,600,000c (default design), posted to `structures`.
+- Sale at year 0: 42,432,000c quote − 848,640c closing = 41,583,360c net; gain 0; round-trip cost 1,680,640c.
+- Rent auction: reserve 17,805¢/acre → annual rent 1,424,400c (first installment 712,200c posted at settlement in year 0; second installment day 215 already passed).
+- Repeat season: `fieldHistory` bounded at 4 years; `zoneHistories`/tenure/soil persist; land NAV recomputed each read. No obvious impossibility found in source, but no fixed-seed 365-day run was executed, so no profit claim is made.
 
-## Findings for this stage
+## Status
 
-- **LAND-D (Medium)** — the invariant hub does not verify parcel↔field parity, so RB-01 corruption survives every tick and year boundary. See `findings-and-fixes.md`.
-- **L-04 (Low)** — zone-history mirroring asymmetry; needs runtime confirmation (not re-probed).
-- **Economic verdict: Not verifiable** — no authorized fixed-seed probe; the technical-support verdict is reported separately and does not assert profitability.
+**Technical: partial.** Invariants cover land, lease, drainage, zones and history; the main data gap is a per-parcel P&L reconciliation (L-03) and RB-01 (missing features/setbacks on acquisition). **Economic: not established** — no probe was run; do not infer profitability from the scripted reference or from source arithmetic.
 
-## Repeatability note
+## Repeatability risks (source-derived)
 
-A second season can start from the persisted post-sale/post-renewal state: soil, field history, zone history and tenure persist in `FieldState`/`land.parcels`, and `assertStateInvariants` (with the LAND-D gap) is the gate. Source shows the mechanics; the actual two-season run was not executed.
+1. `river_bottom_80` is absent from the opening state; an agent must discover the auction or `buy_land` — discovery exists (stage 1/9), but a season that never acquires the parcel has zero evidence of its economics.
+2. RB-01 changes the field's state after acquisition, so a second-season continuation carries a field with no `flood_risk` feature/setbacks.
+3. `zoneHistories` mirror lag (L-04) can make the second-season rotation feed differ from the field-level history until the mirror catches up.

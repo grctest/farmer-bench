@@ -1,51 +1,54 @@
-# Stage 2 — Scouting
+# 02 Scouting
 
-**Question:** `scout_wildlife` — field aliases, standard scouting fee, noise bounds, bounded observations, and creation of the optional wildlife seam.
+## Scope
 
-**Stage verdict:** **Partially functional.** The action is exposed, reachable, executed, persisted and bounded, and it does create the seam. Two defects: the paid call itself activates hidden damage with no control (M-62-1), and the standard owner-hour charge is omitted (W-62-3). No runtime probe was run.
+Does `scout_wildlife` exist once, accept field aliases, charge the standard scouting fee, return a bounded noisy per-species observation, bound retained history, and create the optional wildlife seam?
+
+## Stage verdict
+
+**Partially functional (source-verified)** — exposed, reachable and executed; the fee, noise band and record cap are live and the seam is created by a paid visit. Defects: it charges no owner hours (unlike `scout_field`), advertises `noise_multiplier` that it hard-codes to 1, and a scouting visit alone activates hidden-pressure damage without a control (M-62-1).
+
+## Gate summary
+
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | Pass | `wildlifeToolEntries` order 91.1, domain `field_work`, phase `M/A/E`; provider schema generated from `fallbackArgKeysFor` (60 props incl. `field_id`, `noise_multiplier`, `dry_run`), `additionalProperties: false`; dispatch schema also admits `fieldId`. |
+| Reachable | Pass | No `available` predicate; usable at opening state (day 1, morning) on a planted field; cash gate returns `INSUFFICIENT_FUNDS` with `enablingTool: 'borrow_operating_line'`. |
+| Executed | Pass | Dispatcher → handler → `recordWildlifeObservation` → `postLedgerEntry`; synchronous. |
+| Effective | Pass | Records a noisy per-species reading on the field seam; `wildlifeFieldFactor` then reads hidden pressure from that seam. |
+| Observable and recoverable | Pass with friction | Result returns `values`, `costCents`, `seamActive`, `damageModelActivated`; a bare field returns `NO_WILDLIFE_OBSERVATION` with `enablingTool: 'plant_field'` and charges nothing. No owner-hour cost is charged (VP-62-4). |
+| Settled and durable | Pass | Ledger balanced, `finance.cashCents` re-derived from the ledger; observation persists and is bounded by 12 records / 30-day prune. |
+| Repeatable and economical | Source-only | Same-day re-scout returns identical values (deterministic day/field draw) and charges again; no fixed-seed run executed. |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol |
-|---|---|---|
-| `scout_wildlife` registered once, `field_work`, `M/A/E`, order 91.1 | source-verified | `src/farmbench/tools/registry/wildlife.ts:28–37`; `src/farmbench/tools/registry.ts:155, 844` |
-| Accepts `fieldId`/`field_id` through `stringArgAny` | source-verified | `src/farmbench/tools/registry/wildlife.ts:39`; alias authority `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` (354), `field_id: 'fieldId'` at 276 |
-| Charges the standard scouting fee (1,500¢ + ceil(25¢×acres)) | source-verified | `src/farmbench/tools/registry/wildlife.ts:48`; `src/farmbench/engine/scouting.ts#SCOUTING_BASE_FEE_CENTS` (20), `#SCOUTING_CENTS_PER_ACRE` (23), `#scoutingCostCents` (34) |
-| Noise multiplier hardcoded to 1; caller `noiseMultiplier` ignored and echoed | source-verified | `src/farmbench/tools/registry/wildlife.ts:46, 60–65, 123–125`; `src/farmbench/engine/wildlife.ts#wildlifeObservation` (232–269) |
-| Noise clamped to 0.5–2; observation clamped to 0..1; all-zero draw stays zero | source-verified | `src/farmbench/engine/wildlife.ts:242–267` |
-| Observations capped at 12 per field, pruned to 30-day freshness on write | source-verified | `src/farmbench/engine/wildlife.ts#MAX_WILDLIFE_OBSERVATIONS_PER_FIELD` (140), `#WILDLIFE_OBSERVATION_MAX_AGE_DAYS` (146), `#recordWildlifeObservation` (788–795) |
-| Scouting creates the field wildlife seam, activating damage with no control | source-verified | `src/farmbench/engine/wildlife.ts#recordWildlifeObservation` (813–824); `#wildlifeFieldFactor` (510–529) |
-| Zero draw on an unseamed field is not charged and returns `NO_WILDLIFE_OBSERVATION` | source-verified | `src/farmbench/tools/registry/wildlife.ts:78–93`; `src/farmbench/engine/wildlife.ts:796–803` |
-| Owner hours are not charged (the `scout_field_visit` sibling does) | source-verified | `src/farmbench/tools/registry/wildlife.ts:94–106` vs `src/farmbench/tools/registry/info-economy.ts:662–663`; `#scoutingOwnerHours` at `scouting.ts:42` |
-| Payment posts a balanced `crop_protection`/`cash` ledger pair and mirrors cash | source-verified | `src/farmbench/tools/registry/wildlife.ts:94–115`; `src/farmbench/engine/ledger.ts#postLedgerEntry` (150) |
-| The activation side effect and hidden pressure are the still-open M-62-1 | source-verified (re-derived) / historical lead | `prompts/scenario-prompts/62-vertebrate-pest-farmer.md:83`; `frontend_reports/62-vertebrate-pest-farmer/report.md:60` |
+| Element | Public tool / action & schema | Registration / availability predicate | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `scout_wildlife` action | `scout_wildlife` — provider schema `additionalProperties: false`, no `required`; canonical keys include `field_id`, `noise_multiplier`, `dry_run`; dispatch schema admits `fieldId` | `src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries` order 91.1, domain `field_work`, phase `M/A/E`, unconditional `available` | `scout_wildlife` invoke | `recordWildlifeObservation` creates/extends `field.wildlife.observations`; `postLedgerEntry` debits `crop_protection` / credits `cash` | none — no Night/system pass needed; damage read by agronomy tick | `field.wildlife.observations[]` (`id` `WS-###`, `yearIndex`, `day`, `values`); `assertCropAnimalCareState` caps 12 and requires `0..1` values and day `1..365` (`invariants-extra.ts` line ~618) | returns `values` + `damageModelActivated` | expense `crop_protection`; cash reduced by `scoutingCostCents`; NAV: cash −fee | `src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries`, `src/farmbench/engine/wildlife.ts#recordWildlifeObservation` | source-verified |
+| Fee | `scout_wildlife` | as above | handler | ledger posting | none | `finance.cashCents` | `costCents` in result | `scoutingCostCents(acres) = 1,500 + ceil(25 × acres)` (40 Acres = 2,500¢) | `src/farmbench/engine/scouting.ts#scoutingCostCents` | source-verified |
+| Owner hours | — | — | **not charged** | none | — | none | — | none | comparison `src/farmbench/tools/registry/info-economy.ts#scout_field` charges `scoutingOwnerHours` + `ownerHoursError` | source-verified |
+| Noise band | `scout_wildlife` (`noise_multiplier` accepted, ignored) | as above | handler hard-codes `noiseMultiplier = 1` | `wildlifeObservation(..., 1)` | none | observed values only (hidden truth never stored) | noise `(raw − 0.5) × 0.5 × clampedNoise`, clamped 0..1; multiplier clamps 0.5..2 inside `wildlifeObservation`; all-zero truth stays exactly 0 | none | `src/farmbench/engine/wildlife.ts#wildlifeObservation` | source-verified |
+| Seam activation | `scout_wildlife` | as above | handler → `recordWildlifeObservation` | writes `field.wildlife = { controls, observations }` whenever the draw is not all-zero | same seam read by agronomy | `WildlifeFieldState` optional seam | result `seamActive` and `damageModelActivated`; description discloses activation | none | `src/farmbench/engine/wildlife.ts#recordWildlifeObservation` | source-verified |
+| Zero draw on unseamed field | `scout_wildlife` | as above | handler | none (returns state unchanged, no charge) | — | none | `NO_WILDLIFE_OBSERVATION`, `costCents: 0`, `enablingTool: 'plant_field'` | no ledger entry | `src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries` | source-verified |
+| Record bound | `scout_wildlife` | as above | handler | prune to records ≤30 days old, cap 12 → `RECORD_CAP_EXCEEDED` | none | cap check before append; invariant also caps 12 | code `RECORD_CAP_EXCEEDED` | none | `src/farmbench/engine/wildlife.ts#MAX_WILDLIFE_OBSERVATIONS_PER_FIELD`, `#recordWildlifeObservation` | source-verified |
+| RNG isolation | `wildlife` stream | — | `wildlifeObservation` → `wildlifePressure` | none | — | none | drawn from `uniform(seed, 'wildlife', day, rngPhaseCoordinate(year, 'wildlife', 'field', fieldId[, 'scout', fieldId]), index)` | none | `src/farmbench/core/rng.ts#RNG_STREAMS`, `src/farmbench/engine/wildlife.ts#wildlifePressure` | source-verified |
 
-## Complete trace
+## Trace
 
-**Public tool / action and exact schema.** `scout_wildlife`, domain `field_work`, action `scout_wildlife`, phase `M/A/E`, order 91.1. Generated provider schema (no hand-written `inputSchema`) from `fallbackInputSchema` (registry.ts:435): `field_id`/`fieldId` survive `readToolArgKeys`/`mutationToolArgKeys` filtering because "field" is in the description; `noiseMultiplier`/`noise_multiplier` are in `TOOL_ARG_KEYS_BY_NAME` (`src/farmbench/tools/input-schema-fallbacks.ts:104`) and the domain-wide dispatch schema accepts them; `dry_run` is injected (field_work is a dry-run domain). The handler reads only `fieldId`/`field_id` and `noiseMultiplier` (the latter only to echo it as ignored).
+1. `scout_wildlife` looks up the field by `fieldId`/`field_id`; unknown id → `UNKNOWN_FIELD` (no state change).
+2. `costCents = scoutingCostCents(field.acres)`; insufficient cash → `INSUFFICIENT_FUNDS` with the enabling tool hint and no mutation.
+3. `values = wildlifeObservation(field, state.clock, seed, 1)` draws per-species hidden pressure on the `wildlife` stream, multiplies by the triangular seasonal band `max(0, 1 − |day − peakDay| / spreadDays)` and a bounded ±25% noise; a host-less crop or out-of-window species is exactly 0.
+4. `recordWildlifeObservation` prunes records older than 30 days, enforces the 12-record cap, refuses unknown species keys with `UNKNOWN_PRODUCT`, and appends `WS-###` while creating the optional wildlife seam. An all-zero draw on a seam-less field returns `recorded: false` and charges nothing.
+5. On success the handler posts a balanced ledger entry (`crop_protection` debit / `cash` credit) and re-derives `finance.cashCents` from the ledger.
+6. Response returns `fieldId`, `costCents`, `values`, `seamActive`, `damageModelActivated`, and echoes `ignoredArgs: ['noiseMultiplier']` when the numeric alias was supplied (via `normalizeToolArgKeys`, which does mirror the numeric `noise_multiplier`).
+7. Differences from `scout_field`: no `scoutingOwnerHours` charge and no sensor/subscription noise multiplier; the fee schedule is shared.
 
-**Registration and availability predicate.** As stage 1: one entry, no `available`/`prerequisite`; admitted wherever phase `M/A/E` is active. No cash is required to be *advertised* — the handler checks cash at invoke time and returns `INSUFFICIENT_FUNDS` with `enablingTool: 'borrow_operating_line'` (49–58).
+## Findings linked
 
-**Handler.** `invoke` (37–128): resolve field → read seed from `context.seed` (44–45) → capture `seamWasActive` (47) → compute `costCents` (48) → check cash (49) → draw `wildlifeObservation(field, clock, seed, 1)` (60–65) → call `recordWildlifeObservation` (66–71). If the record is a no-op (all-zero values on an unseamed field), it returns `NO_WILDLIFE_OBSERVATION` with `costCents: 0` and `damageModelActivated: false` (78–93). Otherwise it posts the ledger (94–106) and returns `OK` with `values`, `seamActive` and `damageModelActivated: !seamWasActive && seamActive` (107–127).
+- M-62-1 (Medium): a paid visit creates the seam and activates hidden-pressure damage with no control installed.
+- VP-62-4 (Low): no owner hours charged; advertised `noise_multiplier` has no effect.
 
-**Engine mutation.** `recordWildlifeObservation` (771–826) validates ids, prunes stale observations, enforces the 12-record cap, stamps a unique `WS-*` id via `uniquePrefixedId('WS', taken)` (804–812), and writes `field.wildlife = { controls: existing, observations: [...pruned, record], ...strictGate }` (813–824). The handler then posts the balanced ledger entry and recomputes `finance.cashCents` from `accountBalanceCents(ledger, 'cash')`.
+## Status
 
-**Scheduler / Night caller.** None. This is a synchronous direct charge, not a work order; no scheduler binding or capacity is involved.
-
-**Persisted state and invariants.** `WildlifeFieldState` (`src/farmbench/engine/state/field-state.ts:357`); invariant bounds at `src/farmbench/engine/state/invariants-extra.ts:566–595` enforce the control/observation caps, control-id validity, days 1..365, and observation values finite in 0..1. The dispatcher calls `assertStateInvariants` on the committed replacement state (`dispatcher.ts:1618–1625`).
-
-**Observation / alert.** The recorded noisy values are read back by `freshWildlifeObservation`/`observedWildlifePressureStatus` and published through `get_wildlife_status` (stage 1) and `get_observation` (`observe-alerts.ts:3958`). High observed pressure creates an alert through `wildlifeAlerts` (`wildlife.ts:829–880`); see stage 6.
-
-**Ledger / NAV settlement.** One balanced posting per successful visit (`crop_protection` debit, `cash` credit); cash mirrored on `finance`. The cost is expensed, not capitalised, so it reduces NAV only through cash. Complaints that later arise write down standing NAV (stage 6).
-
-**Exact source symbol summary.** `src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries` (scout invoke); `src/farmbench/engine/wildlife.ts#wildlifeObservation`, `#recordWildlifeObservation`, `#freshWildlifeObservation`; `src/farmbench/engine/scouting.ts#scoutingCostCents`, `#scoutingOwnerHours`; `src/farmbench/engine/ledger.ts#postLedgerEntry`.
-
-## Gate assessment
-
-- **Exposed:** pass — one entry, correct phase/domain, aliases admitted.
-- **Reachable:** pass — only cash and a real field id are needed; no hidden opening state.
-- **Executed:** pass — dispatcher normalization/validation → handler → real engine mutation.
-- **Effective:** partial — records a bounded observation and creates the seam, but the seam flips on hidden damage (M-62-1), and the advertised owner-hour cost is not charged (W-62-3).
-- **Observable and recoverable:** partial — `values`, `costCents`, `seamActive` and `damageModelActivated` are returned; the hidden pressure behind the activation is not.
-- **Settled and durable:** pass — ledger balanced, cash mirrored, caps enforced, record persists across ticks and years through invariant checks.
-- **Repeatable and economical:** mechanically repeatable up to 12 fresh records; economics not established (see stage 7).
+- Evidence class: `source-verified`; no runtime probe.
+- Outcome: scouting works, with two contract drifts.

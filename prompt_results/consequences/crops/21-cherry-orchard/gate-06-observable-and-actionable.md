@@ -1,54 +1,56 @@
 # Gate 6 — Observable and actionable
 
-**Verdict: Partially functional.** Status, block view, alerts and observation disclose actionable
-care, ids, windows, severity, deadlines and enabling tools. Two disclosure gaps remain: the
-status tool omits an explicit `noMonetizationPath` flag required by the audit spec, and
-`nextWindowOpen` reports a stale opening while a window is already open.
+Verdict: **PASS with gaps (source-verified; runtime not re-probed)**. Overdue care, harvest gaps, frost injury, disease (when present) and the payback/horizon warning are published in `perennialBlockAlerts`, `perennialBlockView`, `get_perennial_status`, `get_perennial_profiles` and `buildObservation`. Two gaps: `nextTool` can name a tool that will reject outside the care window; `get_perennial_status` does not publish `noMonetizationPath` per block.
 
-| Trace field | Current source |
+## Trace tuple
+
+| Element | Source-verified value |
 |---|---|
-| Public tool / action | `get_perennial_status`, `get_perennial_profiles` (`phase:'*'`, `readOnly:true`), `get_field_status`, `get_observation`. |
-| Handler | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` lines 553–706; `observability.ts#observabilityToolEntries` line 582; `observe.ts#observeToolEntries`. |
-| Engine mutation | None (read-only projections); `perennialBlockAlerts`, `perennialBlockView`, `perennialPaybackAlerts`, `buildObservation`. |
-| Scheduler / Night caller | Observation rebuilt per dispatcher round (`lat.md/tools.md`, committed-artifact). |
-| Persisted state read | Block stamps, `yieldHistory`, structure resale, `wellbeing.workedHoursToday`, `PERENNIAL_RUN_HORIZON_YEARS`. |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` (line 4013), `observe-views.ts` block projection (lines 3903–3930), `observe-views.ts#perennialBlockAlerts` join (line 5049). |
-| Recovery | Alerts name `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `remove_perennial_block`; block view names `nextTool`. |
-| Buyer / disposal gate | `get_perennial_status` reports `salvageValueCents`, `realizableValueCents`, `establishmentCostCents`, `paybackBeyondHorizon` and `warning`. |
-| Ledger / NAV | Advisory values are labelled `advisory-projection`, `settlementInput:false`; alerts feed no settlement. |
-| Evidence class | **source-verified**; no runtime probe. |
+| Public tool/action + schema | `get_observation`, `get_perennial_status`, `get_perennial_profiles`, `get_field_status`; alert payloads include `id`, `severity`, `expectedWindow`, `nextOpenDay`, `nextOpenYearIndex`, `enablingTool`. |
+| Registration/availability | Reads are `phase:'*'`, `readOnly:true`; no state gate. |
+| Handler | `perennialBlockAlerts`, `perennialBlockView`, `perennialPaybackAlerts`, `buildObservationTail`, `get_perennial_status`, `get_perennial_profiles`. |
+| Engine mutation | None (projection over persisted state). |
+| Scheduler/Night caller | `buildObservation` per round; alerts are not night-only and re-derive from current state. |
+| Persisted state | Reads `perennialBlock`, structure, field harvest/removal stamps, `fieldHistory`. |
+| Observation/alert | `perennial:prune/thin/frost/disease/harvest:<fieldId>` + `perennial:<fieldId>:payback`; `perennialBlock` projection. |
+| Recovery action | Alert `enablingTool` names the paid tool (`prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `remove_perennial_block`). |
+| Buyer/disposal gate | `sell_perennial_fruit` refusal codes are surfaced through result data; alerts name removal/recovery. |
+| Ledger/NAV settlement | None; observation is advisory and `settlementInput:false` where overlaid. |
+| Exact source symbols | `perennialBlockAlerts`, `perennialBlockView`, `perennialPaybackAlerts`, `buildObservationTail`, `buildObservation`, `get_perennial_status`, `get_perennial_profiles`, `careWindowData`. |
+| Evidence class | source-verified. |
 
-### Earliest actionable alerts (source-verified)
+## Alert contract (source-verified)
 
-- `perennial:prune:<fieldId>` — emitted when `lastPruneSeasonStartYear(block,profile) ≠ careSeasonStartYear(day,355,65,yearIndex)`. `expectedWindow {startDay:355, endDay:65}`, `enablingTool:'prune_perennial_block'`, severity `late > 30 ? 'high' : 'medium'` with `late = daysPastWindow(day,355,65)` (`perennialBlockAlerts` lines 1678–1701).
-- `perennial:thin:<fieldId>` — emitted when `lastThinYearIndex ≠ yearIndex`. `expectedWindow {105,165}`, `enablingTool:'thin_perennial_fruit'`, severity `late > 30 ? 'medium' : 'low'` (lines 1702–1717).
-- `perennial:harvest:<fieldId>` — for a bearing block with no real record after day 165, severity `medium`, `enablingTool:'harvest_perennial_block'` (lines 1761–1782).
-- `perennial:frost:<fieldId>` / `perennial:disease:<fieldId>` — emitted only when a persisted stamp exists (`frostInjuryPct > 0` / `diseasePressurePct > 0`); enabling tools `prune_perennial_block` / `remove_perennial_block` (lines 1718–1760).
+From `perennialBlockAlerts` (`src/farmbench/engine/perennial-blocks.ts:1872-2008`), except where noted:
 
-### Horizon disclosure
+| Alert id | Trigger | severity | expectedWindow | nextOpenDay / nextOpenYearIndex | enablingTool |
+|---|---|---|---|---|---|
+| `perennial:prune:<fieldId>` | current dormant season not pruned | `high` if `daysPastWindow > 30`, else `medium` | `{startDay:355, endDay:65}` | computed by `nextWindowOpen` | `prune_perennial_block` |
+| `perennial:thin:<fieldId>` | `lastThinYearIndex !== yearIndex` | `medium` if late >30, else `low` | `{startDay:105, endDay:165}` | computed by `nextWindowOpen` | `thin_perennial_fruit` |
+| `perennial:frost:<fieldId>` | `frostInjuryPct > 0` | `high` if ≥50, else `medium` | dormancy window | computed | `prune_perennial_block` |
+| `perennial:disease:<fieldId>` | `diseasePressurePct > 0` | `high` if ≥50, else `medium` | `{1,365}` | today | `remove_perennial_block` |
+| `perennial:harvest:<fieldId>` | bearing age and no real harvest record and `day > 165` | `medium` | `{165,365}` | `165` | `harvest_perennial_block` |
+| `perennial:<fieldId>:payback` | `yearsToBearing > 0` or realizable ≤ establishment | `medium` / `low` | n/a | n/a | via `finalizeAlert(noticeEnablingTool(alert))` |
 
-- `get_perennial_profiles` computes `noMonetizationPath: bearingAgeYears > 1` and
-  `inHorizonSaleOutlet: bearingAgeYears <= 1 ? 'sell_perennial_fruit' : null` for every profile,
-  including cherry (registry lines 589–591).
-- `get_perennial_status` computes `yearsToBearing`, `paybackBeyondHorizon`, a per-block `warning`
-  and a top-level `horizonWarning` (registry lines 669–702). It does **not** emit an explicit
-  `noMonetizationPath` field. The audit spec (section 6) requires both fields on status. (Finding F-16.)
-- `perennialBlockView` reports `horizonYears = PERENNIAL_RUN_HORIZON_YEARS = 1` and
-  `bearsWithinHorizon = yearsToBearing <= 1` (lines 1556–1557, 110). A 730-day run still reports
-  one year. (Finding F-11.)
+- `perennial:prune`/`thin`/`frost` messages include the window and `late` days (`perennial-blocks.ts:1900-1960`).
+- `perennialBlockAlerts` is spread into the observation tail at `src/farmbench/engine/observe-views.ts:7612`, inside `buildObservationTail`, which `buildObservation` calls (`src/farmbench/engine/observe.ts:5519`); `perennialPaybackAlerts` also appears as a dedicated observation slice (`observe.ts:6270`).
+- `get_perennial_status` returns `blocks`, `alerts: perennialBlockAlerts(state).length`, and `horizonWarning` when any block's `paybackBeyondHorizon` is true (`registry/perennial-blocks.ts:639-731`).
+- `get_field_status` publishes `perennialBlock: perennialBlockView(...)` and `perennialQualityFactor` (`registry/observability.ts:611-618`); `observe-alerts.ts:4372-4440` publishes the block projection including `prune`, `thin`, `frost`, `harvest` and `nextTool`.
 
-### Disclosure defects
+## `perennialBlockView` disclosure checklist
 
-- `nextWindowOpen(day,start,end,yearIndex)` always returns `nextOpenDay: startDay` even when the
-  window is open; a day-360 prune alert therefore says the next opening is day 355 rather than
-  "open now". `careWindowData` in the tool handler does better (`nextOpenDay: open ? null : startDay`),
-  so the two surfaces disagree. (Finding F-12.)
-- `perennialPaybackAlerts` realizable value ignores the training-system yield factor while
-  establishment cost applies the cost factor (`observe-alerts.ts#...` lines 1129–1131 vs
-  `#perennialBlockValueCents`), so a pergola block is compared at 1.0× yield / 1.18× cost. (Finding F-15.)
-- Disease alerts never appear because no live writer sets disease pressure. (Finding F-02.)
+`perennialBlockView` (`perennial-blocks.ts:1523-1789`) publishes: `ageYears`, `yearsToBearing`, `bearing`, `bearingYearIndex`, `nextHarvestYearIndex`, `horizonYears`, `bearsWithinHorizon`, `cropLoadPct`, `targetCropLoadPct`, `trainingSystem`, `trainingSystemYieldFactor`, `chillRequiredHours`, `chillAccumulatedHours`, `netBookValueCents`, `structureValueCents`, `standHealthPct`, `diseasePressurePct`, `frostInjuryPct`, `lastPruneYearIndex`, `lastThinYearIndex`, prune/thin window and next-open fields, `pruneDue`, `thinDue`, `establishmentCostCentsPerAcre`, `bearingGrossRevenueCentsPerAcre`, `paybackYears`, `paybackBeyondHorizon`, `removal` (removal preview), `nextTool`.
 
-### Positive / negative regression pair
+- **Horizon honesty**: for 1 acre cherry, `paybackYears = ceil(2,000,000/900,000) = 3`, `horizonYears = 1`, `paybackBeyondHorizon = true`; `bearsWithinHorizon = false` (yearsToBearing 4 > 1); `nextHarvestYearIndex = establishedYearIndex + 4`.
+- `get_perennial_profiles` publishes `noMonetizationPath: true`, `inHorizonSaleOutlet: null`, and the full cost/yield/price bands for cherry (`registry/perennial-blocks.ts:582-636`). `get_crop_guide` also exposes `noMonetizationPath` (`registry/observability.ts:2143`).
+- **Gap (F4)**: `get_perennial_status` block rows do not carry `noMonetizationPath`; the prompt's explicit requirement that the status read publish it is met only by the profile/guide reads.
 
-- **Positive:** a block with no prune on day 400 yields `perennial:prune:F-001` with severity `high`, `expectedWindow {355,65}`, a 45-day-late message, `enablingTool:'prune_perennial_block'`; `get_perennial_status` reports `paybackBeyondHorizon:true` and the horizon warning; `get_perennial_profiles` reports `noMonetizationPath:true` for cherry.
-- **Negative:** a block pruned in the current season and thinned this year emits no prune/thin alerts; a clean block emits no frost/disease alerts; all advisory projections carry `settlementInput:false` and never enter settlement.
+## Earliest actionable disclosure before irreversible loss
+
+- A block established on day 100 with an unpruned prior season shows the prune alert immediately (window closed, `late > 30`, `high`) with the next opening day, and the payback alert immediately. A juvenile block shows `bearsWithinHorizon:false` and `paybackBeyondHorizon:true` before any capital is committed (`get_perennial_status` / `get_perennial_profiles`), so P3 (avoid a juvenile block) is actionable pre-commitment.
+- Missed harvest: the `perennial:harvest` alert appears after day 165 and names the harvest tool, but there is no alert that warns *before* the thin window closes; it is therefore not an "early warning" before the harvest season, only during it.
+- **Gap (F5)**: `nextTool` in `perennialBlockView` chooses `prune_perennial_block` whenever the season stamp is missing even if `pruneWindowOpen === false`, and `thin_perennial_fruit` whenever the year's stamp is missing even if `thinWindowOpen === false`. The tool handler then rejects `PRECONDITION_FAILED`; the view separately publishes `pruneNextOpenDay`/`thinNextOpenDay`, so the information is present but the primary action hint can be a dead end.
+
+## Gate verdict
+
+**Pass with gaps.** Observation is timely and discloses ids, windows, severity and enabling tools; `nextTool` and the missing `noMonetizationPath` field on `get_perennial_status` weaken actionability (F4/F5).

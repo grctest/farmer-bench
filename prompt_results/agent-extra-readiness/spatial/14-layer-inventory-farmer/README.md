@@ -1,54 +1,38 @@
-# Layer-inventory farmer — agent-readiness audit
+# Prompt: The layer-inventory farmer
 
-**Lens:** under one realism mode, every declared raster layer and quality channel is
-allocated, advanced, hashed, persisted and *observable* — not just moisture.
-**Persona:** an AI agent playing a fixed-seed (`--seed 1`) 365-day season through the public
-tool registry.
+Audit of FarmBench under one systems lens: whether every declared raster layer and quality channel is allocated, advanced, hashed, persisted and observable through the public tool surface. Re-derived from current source and fixed-seed `--seed 1` probes on 2026-12-29.
 
-**Verdict: READY-WITH-GAPS.** Allocation, hashing and snapshot persistence cover the full
-18-layer + 6-channel inventory with a v2 checksum, and closed quality reaches harvest
-settlement through `gridQualityFactorFor`. But (H1) no public tool exposes layer/channel
-*values*, so a missing or frozen layer cannot be observed in a seeded run, and (H2) eight
-declared rasters (`emergence01`, `weedSeedbank01`, the six `q*`) are allocated/hashed/snapshotted
-yet never advanced in a default run — the reserved-kernel producer has no public setter.
+## Verdict
 
-## Stage documents
+**Partially agent-ready.**
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Inventory constants exist in source; values are not surfaced to the agent. |
-| 2 | Allocation | [02-allocation.md](02-allocation.md) | `allocFieldGrid` makes a typed array for every `LAYER_NAMES` entry. PASS. |
-| 3 | Advancement | [03-advancement.md](03-advancement.md) | 10 layers + 6 accumulators advance; 8 rasters stay at seed values by default. |
-| 4 | Hashing | [04-hashing.md](04-hashing.md) | `hashCells` covers all 18 layers; `gridLiveChecksum` adds weights/channels/qDay. PASS. |
-| 5 | Persistence | [05-persistence.md](05-persistence.md) | Snapshots persist/restore every array; `checksumV2` covers non-raster data. PASS. |
-| 6 | LOD estimate | [06-lod-estimate.md](06-lod-estimate.md) | `18+6+3+2 = 29` is estimate-only; documented divergence is intentional. PASS. |
-| 7 | Live caller | [07-live-caller.md](07-live-caller.md) | Three published helpers have no non-test caller; one opt-in seam has no producer. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Quality closes reach NAV, but layer liveness is unobservable via tools. |
+- Allocation, hashing and persistence cover the full inventory: all 18 `LAYER_NAMES`, all 6 `QUALITY_CHANNELS` accumulators, both tick weights, `qDay`, and the two thermal fallback arrays are allocated, hashed and round-tripped byte-for-byte.
+- Observability for an AI agent is incomplete: `get_grid_status` exposes `moistureMm` plus checksums, but not the per-layer or per-channel inventory. The full inventory view (`spatialView`) exists only on the dashboard side.
+- Advancement is only partial by design: the default tick closes the six running-day accumulators into `qDay`, but the six `q*` rasters, `emergence01` and `weedSeedbank01` remain at seed values unless the opt-in reserved-kernel seam is enabled.
+- The seeded run's field (`F-001`) starts fallow, so a 4-phase day reports `fieldQDay: 1`, `lastNightClosed: null` and `qDayByZone: {}` until a crop is planted and reaches Night close.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact
-file/symbol fixes, including a **Resolved since prior audit** subsection.
+## Evidence classes
 
-## Method and evidence labels (read this first)
+- `source-verified` — file/symbol and live-caller chain checked in the current tree.
+- `runtime-probed` — fixed-seed `--seed 1` script or dispatcher run executed in this session.
+- `doc-verified` — `lat.md` section checked.
+- `limited` — full 365-day live dispatcher years were not re-run; see [verification.md](verification.md).
 
-- **source-verified** = read in the current checkout at `/workspace/farmer-bench`; every
-  finding cites a `file#symbol` pair plus its live-caller chain (caller included).
-- **committed-artifact** = a checked-in `lat.md` doc or committed artifact.
-- **runtime-probed** = none. Per the operator constraint, no tests, test harnesses or CI
-  checks were run, and no fixed-seed dispatcher probe was executed. Findings therefore
-  rely on static file/symbol evidence, not on observed runtime output.
-- **historical** = the prior report in this folder, treated only as a lead.
+## Report contents
 
-Probe note: `farmbench smoke --seed 1` is a clock-only smoke test
-(`src/farmbench/cli/commands/smoke.ts#runSmokeCommand`, lines 31–79: four `advancePhase`
-calls, output `m0_noop_clock_smoke`, "does not run farm mechanics"). It cannot seed a
-field or grid. The named `bun test tests/unit/engine/grid-tick-wiring.test.ts` and
-`bun scripts/bench/tick-bench.ts` probes were deliberately not executed; "runtime
-behavior was not re-probed" for this audit.
+- [verification.md](verification.md) — commands, probes, test results and limitations
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and fixes
+- [01-orientation.md](01-orientation.md)
+- [02-allocation.md](02-allocation.md)
+- [03-advancement.md](03-advancement.md)
+- [04-hashing.md](04-hashing.md)
+- [05-persistence.md](05-persistence.md)
+- [06-lod-estimate.md](06-lod-estimate.md)
+- [07-live-caller.md](07-live-caller.md)
+- [08-evidence-settlement.md](08-evidence-settlement.md)
 
-## Documents consulted
+## Method
 
-Design docs: all non-test `lat.md/*.md` files (notably `spatial-realism.md#Grid truth`,
-`spatial-realism.md#Grid snapshots`, `spatial-internals.md#Cell addressing and hashing`,
-`spatial-internals.md#Grid IO`, `tool-plumbing.md#Grid observability tool`,
-`persistence-formats.md#Grid snapshots`) plus the root `README.md`. `plans/`, `deferred/`,
-`lat.md/tests/**` and `lat.md/.cache/**` were not read, per the prompt.
+- `bun run farmbench smoke --seed 1`, `bun test tests/unit/engine/grid-tick-wiring.test.ts`, `bun scripts/bench/tick-bench.ts --ticks 4 --seed 1`, and two fixed-seed `--seed 1` probe scripts were run.
+- The committed seed-1 reference artifacts `realism/bench/bench.json` and `realism/baseline/2026-12-01/baseline.perf.json` were inspected for year-scale evidence.
+- No files under `src/`, `tests/`, catalogues, config or `lat.md/` were modified.

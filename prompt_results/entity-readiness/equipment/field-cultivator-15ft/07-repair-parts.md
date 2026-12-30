@@ -1,35 +1,56 @@
-# Stage 7 — Repair and parts
+# 7. Repair and parts
 
-**Stage verdict: Fully functional**
+## Scope
 
-## Claim under test
+Verify `repairQuoteCents`, `repairDowntimeDays` and `repairToolEntries` give 2
+or 4 days of downtime plus parts delay of 0 in stock, 5 at peak and 2
+otherwise, express at 1.5× and yard repair at half cash only with skill ≥ 0.5
+and 4 crew-hours. Check a rejected repair debits nothing, that a cultivator
+under repair cannot till, and that the quote and condition change post once
+through the ledger.
 
-`repairQuoteCents`, `repairDowntimeDays` and `repairToolEntries` give 2 or 4 days downtime plus parts delay 0 in stock / 5 peak / 2 otherwise; express 1.5× and yard repair at half cash only with skill ≥0.5 and 4 crew-hours. A rejected repair debits nothing; a cultivator under repair cannot till; quote and condition change post once through the ledger.
+## Verdict
+
+**Fully functional** — quote, downtime, parts delay, express, yard skill gate,
+once-keyed settlement, and out-of-service blocking all hold.
 
 ## Evidence matrix
 
-| Aspect | Finding | Exact source symbol / file | Evidence class |
-|---|---|---|---|
-| Quote + express | `repairQuoteCents = round(resale × gain / 100)`, ×1.5 when express; `REPAIR_EXPRESS_MULTIPLIER=1.5` | `src/farmbench/engine/machinery.ts#repairQuoteCents`, `#REPAIR_EXPRESS_MULTIPLIER` (~L993-1054) | source-verified |
-| Downtime 2/4 + parts | `repairDowntimeDays`: base 2 for gain ≤20 else 4; + `repairPartsDelayDays`; −1 express; −1 yard; floored at 1 | `machinery.ts#repairDowntimeDays`, `#repairPartsDelayDays` (~L997-1039) | source-verified |
-| Parts delay 0/5/2 | `repairPartsDelayDays(inStock, peak) = inStock ? 0 : peak ? 5 : 2` | `machinery.ts#repairPartsDelayDays` | source-verified |
-| Peak season window | planting 110–150, harvest 270–310 | `machinery.ts#isPeakRepairSeason` (~L1006-1008) | source-verified |
-| Yard half cash + skill ≥0.5 + 4 h | `labourCents = yard ? quoted/2 : quoted`; yard requires a worker with `skill ≥ 0.5`; `REPAIR_YARD_LABOUR_HOURS=4` | `machinery.ts#machineRepairQuote` (~L1158-1161); `src/farmbench/tools/registry/machinery-repair.ts` (~L179-235, ~L40) | source-verified |
-| Tool reachable | `repair_machine` registered with vendor/express/conditionGain/workerId schema | `src/farmbench/tools/registry/machinery-repair.ts#repairMachineToolEntry` (~L55-67) | source-verified |
-| Rejected repair debits nothing | `INSUFFICIENT_CASH`, skill gate, `ALREADY_SETTLED`, `REPAIR_ALREADY_PENDING` all return `state` unchanged before any post | `machinery-repair.ts` (~L129-135, ~L179-235, ~L328-350) | source-verified |
-| Under repair cannot till | repair sets `outOfService:true`, `readyTick`; `machineCapabilityVerdict` returns `MACHINE_OUT_OF_SERVICE` | `machinery-repair.ts` (~L369-383); `machine-capability.ts` (~L124-132) | source-verified |
-| Quote/condition post once | settlement once-key `repairLedgerOnceKey(machineId, workshopJobId:condition:gain)`; `hasLedgerOnceKey` guard before writes | `machinery-repair.ts` (~L321-334); `machinery.ts#repairMachine` via `withRecomputedResale` | source-verified |
-| Resume list rewritten | `pausedWorkOrderIdsForMachine` captured and persisted as `repairResumeWorkOrderIds`; completion resumes exactly that record | `machinery.ts#pausedWorkOrderIdsForMachine` (~L1178-1192); `machinery-repair.ts` (~L300-306, ~L384+) | source-verified |
+| Stage element | Surface and schema | Registration / availability predicate | Handler → engine mutation | Persisted state + invariants | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Repair entry point | `repair_machine {machineId, conditionGain?, vendor?, workerId?, express?}` | domain `machinery`, phase `M/A/E`; single registration | `repairToolEntries` → returns `UNKNOWN_MACHINE` / `VALIDATION_ERROR` / `MACHINE_AT_FULL_CONDITION` / `REPAIR_ALREADY_PENDING` before any write | refusal returns the input state unchanged | response codes are specific and non-destructive | none on refusal | `src/farmbench/tools/registry/machinery-repair.ts:49-200` | `source-verified` |
+| Quote authority | same | — | `machineRepairQuote({machine, conditionGain, express, partsInStock, peakSeason, vendor, partsCents})` = `repairQuoteCents` (1.5× for express) at the condition gain, floored at the restored NAV via `repairValueGainCents`; yard halves the cash labour/parts | quote returned to the agent; same record priced into the ledger | response includes `repairQuote` and `repairTimeDays` | one `repairs`/`cash` post | `src/farmbench/engine/machinery.ts:1090-1130`, `:1191-1260` | `source-verified` |
+| Downtime | same | — | `repairDowntimeDays` base 2 or 4 days + `repairPartsDelayDays` 0 in stock / 5 peak / 2 otherwise; express saves one day; yard one day shorter when parts stocked | machine `outOfService: true`, `readyTick = readyTickAfterDays(ticks, days)`, `repairTimeDays`; `repairResumeWorkOrderIds` persisted | status publishes `outOfService`, `readyTick`, `repairTimeDays`, `repairVendor`, `partsStatus` | none until the job is booked | `src/farmbench/engine/machinery.ts:1045-1085`; `src/farmbench/tools/registry/machinery-repair.ts:320-360` | `source-verified` |
+| Yard skill gate | `repair_machine {vendor:'yard', workerId?}` | `M/A/E` | a named hand with `skill < 0.5` → `INSUFFICIENT_SKILL`; a named hand that is unemployed/injured/ill/fatigued ≥ 90 → `OPERATOR_EXHAUSTED`; a yard repair needs a stocked `spare-parts` lot (`PARTS_UNAVAILABLE`) | refusal returns state unchanged (committed test FC-10) | reason names the worker / missing parts | none | `src/farmbench/tools/registry/machinery-repair.ts:150-290` | `source-verified`; committed test FC-10 |
+| Crew labour | same | `vendor === 'yard'` | `REPAIR_YARD_LABOUR_HOURS = 4`; a hired hand accrues 4 h through `updateWorkerDay` (overtime at 1.5×), the owner consumes owner hours; the owner bypasses the skill floor | worker `hoursWorked`, fatigue/pay persisted | response reports labour hours | pay accrues through the labour path (no separate cash line) | `src/farmbench/tools/registry/machinery-repair.ts:33` (and `:340-420`) | `source-verified` |
+| Once-only settlement | same | — | `settlementKey = repairLedgerOnceKey(machineId, '<workshopJobId>:<condition>:<gain>')`; `hasLedgerOnceKey` short-circuits a replay with `ALREADY_SETTLED`; `postOnceKeyedLedgerEntry` posts the single `repairs` debit / `cash` credit | condition write via `withRecomputedResale`; repair `condition` and quote posted exactly once | `ALREADY_SETTLED` on replay | one ledger post per job; NAV gain equals the charged basis | `src/farmbench/tools/registry/machinery-repair.ts:300-420`; `src/farmbench/engine/ledger.ts:150+`; `repairMachine` `src/farmbench/engine/machinery.ts:453-490` | `source-verified` |
+| Blocked while under repair | `activate_work_order` / scheduler | active/paused order | `outOfService === true` (or `condition <= 0`) → `MACHINE_OUT_OF_SERVICE` at activation; on completion the repair resumes only the captured order ids | order stays paused / cannot bind; `repairResumeWorkOrderIds` restores exactly the paused set | `MACHINE_BREAKDOWN` / `MACHINE_GROUNDED` notices point to `repair_machine` | none | `src/farmbench/engine/scheduler/machine-capability.ts:143-151`; `src/farmbench/engine/machinery.ts` (`pausedWorkOrderIdsForMachine`) | `source-verified` |
+| Pre-repair observability | `get_machinery_status` | any phase | reports `grounded`, `outOfService`, `readyTick`, `repairTimeDays`, `partsStatus`, `repairResumeWorkOrderIds` | persisted job fields | agent can see downtime and the resume list before booking | n/a | `src/farmbench/tools/registry/machinery.ts:645-800` | `source-verified` |
 
-## Full trace
+## Trace
 
-- **Public tool / schema.** `repair_machine {machineId, conditionGain=20, vendor:'dealer'|'yard', express, workerId}`; hand-written schema. `manage_shop {action:'open_repair_job'|'complete_repair_job'}` sequences jobs with on-hand parts and 4 bay-hours (`src/farmbench/tools/registry/shop.ts#shopToolEntries`).
-- **Registration/availability.** `repairMachineToolEntry` in `machineryRepairToolEntries`; `shopToolEntries` separate; both spread once into `orderedTools`.
-- **Handler → engine mutation.** Validate gain/machine/pending; compute `machineRepairQuote` (one authority for display + ledger); check once-key and cash/skill; apply `repairMachine` (condition write via stable basis), set `outOfService`, `readyTick = readyTickAfterDays(ticks, days)`, persist resume list; post balanced `repairs` debit plus labour pay/parts credit.
-- **Scheduler/Night.** `createMachinerySystem` repair-completion pass clears `outOfService` at `readyTick` and resumes `repairResumeWorkOrderIds`; fallback to scheduler breakdown recovery (`pausedWorkOrderIdsForMachine`).
-- **Persisted state / invariants.** `machine.condition`, `resaleValueCents`, `outOfService`, `readyTick`, `repairResumeWorkOrderIds` persisted; post-invoke invariants validate machine ids and finite values.
-- **Observation.** `MACHINE_BREAKDOWN → repair_machine`, `REPAIR_COMPLETED → activate_work_order`, `shop:ready → manage_shop` (`observe-alerts.ts#NOTICE_TOOL_BY_CODE`).
-- **Ledger/NAV.** `partsCents + labourCents = repairs debit`; cash credited once; condition write recomputes resale without compounding NAV.
-- **Recovery.** Skill shortfall → choose a skilled worker or dealer; cash shortfall → `borrow_operating_line`; in-service machine → cannot till until ready tick.
+1. A broken or grounded cultivator refuses `activate_work_order` with
+   `MACHINE_OUT_OF_SERVICE` and `reason: 'grounded_until_serviced'`.
+2. `repair_machine { machineId, conditionGain: 20 }` prices the job through
+   `machineRepairQuote` (dealer queue + parts delay), debits the quote once and
+   sets `outOfService`/`readyTick`. The condition write recomputes resale/NAV.
+3. A yard repair additionally needs a stocked `spare-parts` lot and a hand
+   with skill ≥ 0.5 (or the owner). A low-skill worker is refused with
+   `INSUFFICIENT_SKILL` and no mutation.
+4. Replaying the same repair against the same condition/gain returns
+   `ALREADY_SETTLED` (no second cash post). A repair already pending returns
+   `REPAIR_ALREADY_PENDING`.
+5. On the ready tick the machine returns to service and the captured paused
+   orders can be resumed.
 
-Back to [index](README.md).
+## Gaps
+
+None for this stage.
+
+## Evidence classes
+
+- `source-verified`: tool, quotes, downtime, parts, skill gate, ledger once-key,
+  out-of-service binding.
+- `committed-artifact`: FC-10.
+- `runtime-probed`: none.
+

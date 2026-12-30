@@ -1,70 +1,35 @@
-# Stage 1 - Orientation
+# 01 — Orientation
 
-**Question:** does the agent see which sections are mandatory (V1-V9 plus V13)?
+Does the agent see which evidence sections are mandatory (V1–V9 + V13), how to assemble them, and what blocks publication?
 
-## What the docs promise
+## What the docs promise (`source-verified`)
 
-- `lat.md/validity.md` § *Publication gates*: "Ten gates (V1-V9, V13) cover fairness,
-  completion, archives, scoring, feasibility, exploits, dominance, calibration, security
-  and coverage; V10-V12 are conditional." `GATE_NAMES` is named as authoritative.
-- `lat.md/validity-evidence.md` § *Automated evidence assembly*: assembly is complete "only
-  when every section is present", and an explicit `requireAllGates: false` restores a
-  legacy nine-result check.
-- `lat.md/validity.md` § *Default and strict publication profiles*: the CLI passes
-  `strict` unless `--profile default` is given, and strict requires all thirteen ids.
+- `lat.md/validity.md#Publication gates`: "Gates V1–V9, V13 cover ...; V10–V12 are conditional", "`evaluateValidityGates` evaluates them from `ValidityEvidence`", and "A missing gate section is rendered as a failing gate, not skipped." It also says `validityReleaseReport` sets `publishable` only when every evaluated gate passes and the strict V1–V13 profile is present.
+- `lat.md/validity-evidence.md#Automated evidence assembly`: `buildValidityEvidence` "simply omits absent sections"; `validityEvidenceComplete` "requires a publishable report with every mandatory gate id present by default"; `missingEvidenceSections` "names every failing gate id"; `collectAutomatedValidityEvidence` auto-fills V6/V7/V9 while V1–V5 and V8 remain opt-in.
+- `lat.md/validity-evidence.md#Baselines`: supplied baseline evidence is parsed and independently recomputed before it can pass (V11 is the nightly/baseline gate).
 
-## What the code actually does
+## What the live surface actually exposes (seed `1` dispatcher probe, `runtime-probed`)
 
-- `src/farmbench/validity/gates.ts#MANDATORY_GATE_IDS` (gates.ts:325-336) holds exactly
-  V1-V9 and V13, matching the docs. It is module-private.
-- `src/farmbench/validity/gates.ts#STRICT_RELEASE_GATE_IDS` (gates.ts:340-354) holds all
-  thirteen ids and is exported.
-- `src/farmbench/validity/gates.ts#missingMandatoryGateIds` (gates.ts:471-475) is exported
-  through `src/farmbench/public/ops-validity.ts` (ops-validity.ts:85-95).
-- `src/farmbench/cli.ts#runCli` help (cli.ts:46-48) documents `validity`/`publish` and
-  `--profile <strict|default>` but lists no gate ids.
-- `scripts/validity-gates.ts` USAGE (validity-gates.ts:54-96) describes modes and flags
-  but lists no gate ids either.
+```
+createRun({ seed: '1' }) -> createSession -> invokeTool('get_validity_status')
+code: OK
+gateIds:        ["V1","V2",...,"V13"]
+strictGateIds:  ["V1","V2",...,"V13"]   (identical array)
+mandatoryGateIds field: absent
+publicationCommand: "farmbench validity [--profile strict|default]"
+```
 
-## Live-caller chain for the mandatory set
+- `src/farmbench/tools/registry/observe.ts#get_validity_status` (lines 385–417) returns `GATE_IDS` and `STRICT_RELEASE_GATE_IDS` from `src/farmbench/validity/gate-ids.ts` (both are all 13 ids). It does not expose `MANDATORY_GATE_IDS` (`src/farmbench/validity/gates.ts:378`), which is the actual V1–V9 + V13 list.
+- A registry scan (`exportToolSchemas()`) found only one tool matching `/evidence|publish|validity/`: `get_validity_status`. There is no in-season tool to assemble, inspect missing sections, or publish evidence.
+- `missingMandatoryGateIds` is exported through `src/farmbench/public/ops-validity.ts#missingMandatoryGateIds`, so an external caller can derive the mandatory list as `missingMandatoryGateIds([])`, but neither the tool schema nor the docs show that call.
 
-`_elysia` run/release views → `src/_elysia/app/src/validity-summary.ts#buildEvidenceCompleteness`
-(validity-summary.ts:468-521) → `missingMandatoryGateIds([])` (line 477) and
-`missingMandatoryGateIds(presentIds)` (line 478). That is the only consumer that renders
-the mandatory set, and it lives in the operator dashboard rather than the farmer's tool
-surface. The CLI's only indirect exposure is the `missing` array from `--collect`
-(validity-gates.ts:699), which lists failing evaluated gates - and since V6 and V13 always
-fail today (findings C1, C2), the list always contains at least those two.
+## Gaps
 
-## What works
+1. **Mandatory vs conditional is invisible to the agent.** `strictGateIds` equals `gateIds`; the "mandatory" list V1–V9 + V13 exists only in a non-exported constant. This contradicts the prompt's expectation that the agent sees which sections are mandatory.
+2. **Publication is CLI-only.** The only next step offered is `farmbench validity [--profile strict|default]`, which an agent that only has the tool surface cannot invoke. The release input `dist/validity-evidence-input.json` is required by `scripts/release.ts:14,143-159` but has no producer and no documented schema.
+3. **Docs overstate "missing renders as a failing gate".** V10–V12 are omitted from `evaluateValidityGates` entirely when absent (`gates.ts:676-690`), so an absent V12 is not rendered anywhere (see stage 5).
 
-- The docs are explicit and correct about the default mandatory set (V1-V9 + V13) and
-  about strict adding V10-V12.
-- `missingMandatoryGateIds` is publicly exported, so a caller can recover the set exactly
-  (`missingMandatoryGateIds([])`), and the dashboard does.
+## Status
 
-## What is broken or missing for an AI agent
-
-- **L1 (Low):** No CLI help or command prints the mandatory/conditional/strict sets.
-  `MANDATORY_GATE_IDS` is private (gates.ts:325), so an agent must infer the set from the
-  docs or from a failing `missing` list. The `--collect` USAGE never mentions V13 as
-  always-on, and never mentions V10-V12 as strict-only.
-- **M8 (Medium):** The dashboard's orientation surface claims
-  `releaseConsults: true` unconditionally (validity-summary.ts:514) while the run route
-  passes no release report (routes/runs.ts:143-196), so the checklist it renders is always
-  the "everything missing" projection. An operator cannot tell a real wiring check from a
-  constant.
-
-## Fixes
-
-- Add a `--list-gates` mode (or a USAGE block) to `scripts/validity-gates.ts` printing
-  mandatory, conditional and strict ids from `missingMandatoryGateIds([])` and
-  `STRICT_RELEASE_GATE_IDS`.
-- Attach the release report to the run view, or change
-  `ValidityCompletenessView.wiring.releaseConsults` to `unknown` with a reason when no
-  report is attached.
-
-## Verdict
-
-Partial. The authority set is correct and documented, but the agent-facing CLI does not
-state it, and the one rendered surface is hardcoded.
+- Evidence class: `runtime-probed` (seed 1 dispatcher) and `source-verified`
+- Outcome: partially ready — docs describe the policy, but the agent-facing readout hides the mandatory subset and offers no assembly path.

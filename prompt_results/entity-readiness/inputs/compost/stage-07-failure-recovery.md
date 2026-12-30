@@ -1,55 +1,52 @@
-# Stage 7 — Failure modes and recovery (`compost`)
+# Stage 07 — Failure modes and recovery
 
-Result: **partially functional**. Evidence class: **source-verified**; runtime behavior **not re-probed**.
+**Stage verdict: partially functional.** Unknown product, unknown field, record
+cap, insufficient funds and duplicate application are specific, non-destructive
+and recoverable. Two paths fail the gate: out-of-window is a registered-code
+miss → `HARNESS_ERROR` (C-1), and "insufficient inventory" is never surfaced
+because the tool always cash-buys (partial inventory silently double-charges,
+C-5). Forged rate/price keys are ignored (no mint) but not echoed (L-2).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | pass | Same tool surface; rejection codes must be registered (F-01). |
-| Reachable | pass | Guards fire before any mutation. |
-| Executed | **FAIL (F-01)** | Dispatcher converts unregistered `OUT_OF_WINDOW`/`MISSING_INVENTORY` into `HARNESS_ERROR` and records a harness fault. |
-| Effective | pass | All guards return unchanged state; no destructive partial writes. |
-| Observable | partial | No reason/window/enabling tool on the out-of-window rejection (F-01/F-03). |
-| Settled/durable | pass | Rejected calls post nothing. |
-| Repeatable/economical | pass | Retry paths work for registered codes; expired-record cap lockout remains (F-04). |
+| Failure scenario | Result | Evidence class | Source |
+|---|---|---|---|
+| Insufficient cash | pass — `INSUFFICIENT_FUNDS` (canonical `INSUFFICIENT_CASH`), state unchanged | source-verified | `soil-amendments.ts:295-300`; `tool-codes.ts:69` |
+| Insufficient inventory | **not reachable** — tool never passes `requireInventory`; partial lots ignored (C-5); `MISSING_INVENTORY` unregistered (L-1) | source-verified | `soil-amendments.ts:113-152`, `:283-294`; `registry/soil-amendments.ts:63` |
+| Out-of-window application | **fail** — returns `OUT_OF_WINDOW`, unregistered → `HARNESS_ERROR` (C-1) | source-verified | `soil-amendments.ts:236-238`; `dispatcher.ts:1607-1625` |
+| Unknown field | pass — `UNKNOWN_FIELD`, state unchanged | source-verified | `:233-235` |
+| Unknown/wrong product id | pass — `UNKNOWN_PRODUCT`, state unchanged | source-verified | `registry/soil-amendments.ts:57-61`; `soil-amendments.ts:239-242` |
+| Wrong crop | n/a — compost has no crop selector; all annual crops accepted, stage gate only | source-verified | `soil-amendments.ts:108-111` |
+| Wrong unit | prevented — inventory must be `unit === 'acre'`; purchase unit comes from catalog; caller cannot set unit | source-verified | `soil-amendments.ts:124`; `input-market.ts:914` |
+| Caller-forged rate/price/quantity | ignored (no mint), but **not echoed** in `ignoredArgs` (L-2) | source-verified | handler echo list `registry/soil-amendments.ts:28-36`; validation admits keys |
+| Duplicate application (same day) | pass — idempotent no-op, `costCents: 0`, no second record | source-verified | `soil-amendments.ts:255-263` |
+| Record cap (6 records) | specific `RECORD_CAP_EXCEEDED`, non-destructive, but unrecoverable on expiry (C-2) | source-verified | `soil-amendments.ts:254-256`; `invariants-extra.ts:566-580` |
+| Rejected purchase posts nothing | pass | source-verified | `input-market.ts:616-870` precedes posting |
+| Rollback on handler throw | pass — dispatcher classifies, no state commit | source-verified | `dispatcher.ts:1596-1615`, invariant check `:1650-1670` |
 
-## Complete trace / enumerated failure modes
+## End-to-end trace
 
-- **Public tool/action + schema:** `apply_soil_amendment` (F-02 schema gap), `get_amendment_status`.
-- **Registration / availability:** `soilAmendmentToolEntries`; `TOOL_RESULT_CODES`/`DOMAIN_REJECTION_CODES`
-  in `tools/tool-codes.ts` (where F-01 lives).
-- **Handler / engine (`engine/soil-amendments.ts#applySoilAmendment`):**
+- **Public tools:** `apply_soil_amendment` (validation + handler),
+  `order_input`, `get_amendment_status`.
+- **Dispatcher:** `validateToolArgs` → `normalizeToolArgKeys` → handler; on a
+  non-`OK` handler result the original state is returned and invariants are not
+  committed; `envelope` calls `requireToolResultCode(canonical)` (`dispatcher.ts:741`).
+- **Handler:** `soilAmendmentToolEntries`; every rejection returns
+  `{ state, code, data: { fieldId, amendmentId } }`, preserving state.
+- **Engine mutation:** only on the success path (`fields`, `ledger`,
+  `inventory`, `finance.cashCents`).
+- **Scheduler/Night caller:** none; failures are synchronous.
+- **Persisted state:** unchanged on every rejection path (source read).
+- **Ledger/NAV:** no posting on rejection.
+- **Observation/alerts:** none for failed attempts; the agent can retry.
 
-| Scenario | Engine result | State effect | Recoverable? | Source symbol |
-|---|---|---|---|---|
-| Insufficient cash (`cashCents < cashRequiredCents`) | `INSUFFICIENT_FUNDS` (registered domain rejection) | unchanged | yes — borrow/reduce acres | `applySoilAmendment` line 299 |
-| Insufficient inventory with `requireInventory:true` | `MISSING_INVENTORY` (**unregistered → F-01**) | unchanged | only after F-01 fix | line 292 |
-| Out-of-window stage | `OUT_OF_WINDOW` (**unregistered → F-01**) | unchanged | only after F-01 fix | lines 236–238; `AMENDMENT_OUT_OF_WINDOW_STAGES` |
-| Wrong/unknown crop unit or product | `UNKNOWN_PRODUCT` / `UNKNOWN_ID` (registered) | unchanged | yes — valid id | handler `isAmendmentId`; inventory requires `unit === 'acre'` |
-| Caller-forged rate | no rate argument exists; whole-field `acres × catalog price` | n/a | n/a | no price/rate arg on tool |
-| Duplicate application (same id + year/day) | `OK`, `costCents: 0`, unchanged state (idempotent) | unchanged | yes | lines 254–263 |
-| Record cap full | `RECORD_CAP_EXCEEDED` (registered) | unchanged | blocked until F-04 pruning | lines 247–250 |
-| Unknown field | `UNKNOWN_FIELD` (registered) | unchanged | yes — valid field id | line 235 |
+## Notes
 
-- **Dispatcher gate:** `runner/dispatcher.ts#invokeToolCore` lines 1575–1588 —
-  `if (!isKnownToolCode(result.code))` → `pushHarnessError(..., 'result-code:<name>')` and a
-  `HARNESS_ERROR` envelope. `registry-types.ts#toolStatusForCode` returns `'error'` for both literals.
-  `providers/session.ts#runProviderDay` line 1358 — any harness fault returns
-  `result('agent_failure','harness_error')` for the day. This is F-01's full blast radius.
-- **Scheduler/Night caller:** none; guards are synchronous.
-- **Persisted state / invariants:** unchanged on rejection; invariants validate any successful record.
-- **Observation/alert:** over-applied/expiry alerts (stage 6); no window disclosure (F-03).
-- **Ledger/NAV settlement:** rejected calls post nothing (verified: all guards precede
-  `postLedgerEntry`).
-- **Exact symbols:** `engine/soil-amendments.ts#applySoilAmendment/#consumeAmendmentInventory`,
-  `tools/tool-codes.ts#TOOL_RESULT_CODES/#DOMAIN_REJECTION_CODES/#isKnownToolCode`,
-  `runner/dispatcher.ts#invokeToolCore`, `providers/session.ts#runProviderDay`.
+- `INSUFFICIENT_FUNDS` is canonicalized to `INSUFFICIENT_CASH` by
+  `canonicalToolCode`, so the caller sees the canonical code and the CLI message.
+- The same-day idempotency check runs after the cap and window checks, so a
+  duplicate on a full/out-of-window field is refused before the no-op path.
+- According to the prompt's prior notes, C-1/C-2/C-5 were left open; this audit
+  re-confirms them from current source.
+- Runtime path not probed.
 
-## Recovery assessment
-
-Every guard is non-destructive. The only true recovery break is F-01: an ordinary agent mistake
-(late application) or a `requireInventory` shortfall is escalated from a retryable domain rejection to
-a harness fault, changing the attempt outcome. F-04 can make a field permanently unable to accept a new
-amendment after its 6 record slots fill with expired records. F-06 hides a partial-inventory shortfall.
-Fixes and regression scenarios in [findings-and-fixes.md](findings-and-fixes.md).

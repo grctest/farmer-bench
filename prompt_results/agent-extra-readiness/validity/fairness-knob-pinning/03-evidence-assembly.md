@@ -1,39 +1,43 @@
-# Stage 3 - Evidence assembly
+# 03 — Evidence assembly
 
-Docs read for this stage: `lat.md/validity-evidence.md#Automated evidence assembly`, `lat.md/design-decisions.md#Evidence over claims`, `lat.md/validity.md#Independent verifiers`.
+## Question
 
-## Contract
+Is each fairness-relevant knob backed by a pinned evidence section, or left implicit?
 
-Evidence is supposed to be collected and pinned, not asserted in prose. `src/farmbench/validity/evidence.ts#buildValidityEvidence` maps supplied inputs onto v1-v13 keys and omits absent sections; `#collectAutomatedValidityEvidence` auto-fills deterministic V6/V7/V9 sections (and V13) from live harnesses while "externally derived V1-V5 and V8 remain opt-in so missing evidence still fails closed" (`lat.md/validity-evidence.md`). A missing section is supposed to be a failing gate.
+## Contract traced
 
-## Trace
+- `src/farmbench/validity/evidence.ts#buildValidityEvidence` (line 117) builds a `ValidityEvidence` from explicit inputs; `v1` is produced only when both `committedSeedSetHash` and `models` are supplied.
+- `src/farmbench/validity/evidence.ts#collectAutomatedValidityEvidence` (line 471) auto-fills V6 (`collectExploitSuiteEvidence`), V7 (`collectDominanceEvidence`), V9 (`capabilityEnforcementReport`) and V13 (`collectCoverageEvidence`); it does **not** build V1.
+- `scripts/validity-gates.ts#runCollection` (line 604) composes `collectAutomatedValidityEvidence` with `--base` sections; V1 can only arrive via `--base`.
+- `src/farmbench/season/reports.ts#collectSeasonEvidence` (line 508) returns only `archives` (V3), `exploits` (V6) and `dominance` (V7).
+- `src/farmbench/validity/publish-gate.ts#fairnessAttemptsFromManifest` (line 524) maps an attempts manifest to `FairnessAttemptInput[]` for the `verifyFairness` recomputation, but there is no helper from that manifest to `FairnessModelEvidence[]`.
+- `src/farmbench/season/manifests.ts#SCORED_ATTEMPT_FIELDS` already persists `stance`, `inspectionProbability`, `runConfigIdentity`, `modelSettings` and `promptTemplateHash`.
 
-- `src/farmbench/validity/evidence.ts#buildValidityEvidence` (lines 116-185): `v1` is emitted only when **both** `input.committedSeedSetHash` and `input.models` are supplied. There is no derivation of `models` from a run or season manifest anywhere in `src/` or `scripts/` - `promptHash` appears only in `gates.ts`, `disclosure.ts` and tests.
-- `src/farmbench/validity/evidence.ts#collectAutomatedValidityEvidence` (lines 458-506): fills `exploits`, `dominance`, `coverage`, `security`; never `committedSeedSetHash`/`models` and never `disclosure`.
-- `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` (lines 63-149): reads the operator's `--evidence` JSON, normalizes it through `src/farmbench/validity/evidence.ts#normalizeEvidenceInput`, and always injects `v10` (`evidenceFromInput`, lines 172-183). V10's count is `0` unless `--board` is supplied.
-- `src/farmbench/validity/publish-gate.ts#verifierInputFromArgs` (lines 212-260): maps `--season-seed`, `--season-seed-salt`, `--rules-hash`, `--archive-dir`, `--secret`, `--public-payload` and `--attempts`. Only `--attempts` feeds fairness.
-- `scripts/validity-gates.ts#runCollection` (~lines 171-280): accepts `--base`, `--archive`, `--calibration-evidence`, `--baseline`, `--season-seed`, `--archive-dir`, `--secret`, `--public-payload`; it has no `--attempts` and no `--board`, so the collection path can never satisfy V1 or V10.
-- `scripts/validity-gates.ts#runSelfCheck` (lines 335-430): feeds only auto-collected evidence into `validityReleaseReport` and requires `release.publishable` for `pass`, so `pass` is always false (F-14).
+## Observed result
 
-## Helpers named by the docs and their live callers
+- `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` (line 86) with `--attempts` builds the recomputation verifier, but the submitted evidence's `v1.models` still comes from the evidence JSON. With no `v1` in the file, V1 is `required evidence was not supplied`.
+- `probes/probe-publish-envelope.seed1.ts` produced the minimal evidence file from seed-1 state by hand; no library function produced it.
+- A mock season run on seed 1 (`farmbench season --provider mock --model mock-1 --seed 1 --runs 1 --days 3`) wrote an attempt manifest containing `stance`, `inspectionProbability`, `runConfigIdentity` and `promptTemplateHash`, but no V1 section is written by the season path.
 
-| Helper | Live caller | Status |
-| --- | --- | --- |
-| `src/farmbench/validity/disclosure.ts#assertFairnessSettings` | none (not even tests; listed in `scripts/unused-exports-baseline.json:227`) | dead, F-17 |
-| `src/farmbench/validity/disclosure.ts#buildSeedDisclosure` | tests only (`tests/unit/validity/scoring-validity.test.ts`) | no production caller, F-06 |
-| `src/farmbench/validity/disclosure.ts#promptParityGate` | `src/farmbench/validity/disclosure.ts#evaluateDisclosureGate` (+ tests) | gate-internal only |
-| `src/farmbench/validity/disclosure.ts#evaluateDisclosureGate` | `src/farmbench/validity/gates.ts#evaluateDisclosure` | no evidence producer |
-| `src/farmbench/runner/conduct.ts#buildStanceSeparabilityReport` | none outside `src/farmbench/public/ops-runner.ts` export | no production caller, F-12 |
-| `src/farmbench/season/manager.ts#commitEffectiveSeedSet` | `src/farmbench/season/cli.ts#runSeasonCli` (envelope label only) | not consumed by V1, F-02/F-19 |
-| `src/farmbench/validity/evidence.ts#fairnessRecomputationFromAttempts` | `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers` | live but partial (F-02/F-04) |
+## What works
 
-## Assessment
+- The underlying attempt manifest already records the fact base for fairness: stance, inspection probability, difficulty, observability, perturbation, catalog hash, scoring hash, rules hash, model settings, prompt template hash.
+- The `verifyFairness` hook recomputes the five run knobs and the seed set from that manifest.
 
-What works: V6/V7/V9/V13 have real collectors, archives can be collected with `collectArchiveEvidence`, calibration evidence has a parser, and nightly evidence can be collected through the production verifier when `--collect-harness` is set.
+## What is broken or missing
 
-What is broken for an agent:
-- The one fairness-relevant section that is supposed to be assembled (V1) has no assembler. An operator must hand-author six hashes per model, four of which the gate does not even require at runtime.
-- V12 has no assembler either, while the strict profile (the CLI default) requires it.
-- The scripted collection path cannot produce a passing V1 or V10 at all.
+- **There is no collector or mapper that turns a season or run into V1 fairness evidence.** A fixed-seed season therefore produces *no* fairness evidence at all; every submission must hand-author `FairnessModelEvidence` (including the four hashes).
+- Because the four hashes have no producer (see 04/05), the evidence "assembly" for those pins is impossible to do honestly from live artifacts.
+- The `catalogHash` present on `runConfigIdentity` is never mapped into V1.
 
-Fixes: see F-06, F-11, F-12, F-14, F-17 in `findings-and-fixes.md`.
+## Fixes
+
+- Add `collectFairnessEvidence(attempts)` that maps `AttemptManifest[]` to `{ committedSeedSetHash, models, committedRulesHash, committedScoringHash }`, computing `startStateHash`, `promptHash`, `toolsHash`, `settingsHash` from the manifest and the run config.
+- Call it from `collectAutomatedValidityEvidence` and from the season publication path (`src/farmbench/season/cli.ts` around line 298) so the manifest is the source of truth, not a hand-authored file.
+- Persist the four hashes on `AttemptManifest` (`SCORED_ATTEMPT_FIELDS`) so they are recomputable.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1)
+- Outcome: fairness evidence is manual and partial — finding F6
+

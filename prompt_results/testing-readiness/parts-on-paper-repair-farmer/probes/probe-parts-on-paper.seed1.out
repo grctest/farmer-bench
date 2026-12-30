@@ -1,0 +1,441 @@
+{
+  "seed": "1",
+  "machineId": "row_crop_tractor_150",
+  "stage1": {
+    "openingMachine": {
+      "condition": 55,
+      "resaleValueCents": 427500,
+      "fullConditionValueCents": 6909091
+    },
+    "navBefore": {
+      "navCents": 22137700,
+      "navBasis": "holding"
+    },
+    "openWithoutParts": {
+      "ok": false,
+      "status": "rejected",
+      "code": "INSUFFICIENT_INVENTORY",
+      "data": {
+        "machineId": "row_crop_tractor_150"
+      }
+    },
+    "order": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "data": {
+        "id": "oil_filter"
+      }
+    },
+    "shopAfterOrder": {
+      "parts": [
+        {
+          "partId": "oil_filter",
+          "quantity": 1,
+          "arrivesDay": 3,
+          "arrivesYearIndex": 0
+        }
+      ],
+      "jobs": [],
+      "bayHours": 16
+    },
+    "onHandWhileInTransit": 0,
+    "openWhileInTransit": {
+      "ok": false,
+      "status": "rejected",
+      "code": "INSUFFICIENT_INVENTORY",
+      "data": {
+        "machineId": "row_crop_tractor_150"
+      }
+    },
+    "onHandAfterArrival": 1,
+    "openReady": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "data": {
+        "id": "JOB-0-3-0"
+      }
+    },
+    "jobRecord": {
+      "id": "JOB-0-3-0",
+      "machineId": "row_crop_tractor_150",
+      "openedYearIndex": 0,
+      "openedDay": 3,
+      "readyYearIndex": 0,
+      "readyDay": 4,
+      "quoteCents": 1381818,
+      "labourHours": 4,
+      "conditionGain": 20,
+      "kind": "repair",
+      "partId": "oil_filter",
+      "complete": false
+    },
+    "machineAfterOpen": {
+      "outOfService": true,
+      "readyTick": 12,
+      "repairTimeDays": 1,
+      "partsStatus": "in_stock",
+      "workshopJobId": "JOB-0-3-0"
+    },
+    "openSecond": {
+      "ok": false,
+      "status": "error",
+      "code": "HARNESS_ERROR",
+      "data": {
+        "tool": "manage_shop",
+        "message": "tool manage_shop returned unregistered result code JOB_ALREADY_OPEN",
+        "harness": true
+      }
+    },
+    "completeImmediately": {
+      "ok": false,
+      "status": "rejected",
+      "code": "NOT_READY",
+      "data": {
+        "jobId": "JOB-0-3-0"
+      }
+    },
+    "waitDays": 1,
+    "repairPostingsBeforeComplete": {
+      "count": 1,
+      "memo": "Repair job: row_crop_tractor_150",
+      "repairsDebitCents": 1381818,
+      "cashCreditCents": 1381818
+    },
+    "complete": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "data": {
+        "id": "JOB-0-3-0"
+      }
+    },
+    "navBeforeComplete": {
+      "navCents": 20667837,
+      "navBasis": "holding"
+    },
+    "navAfterComplete": {
+      "navCents": 20823292,
+      "navBasis": "holding"
+    },
+    "completionDeltas": {
+      "navCents": 155455,
+      "condition": 20,
+      "resaleValueCents": 155455,
+      "fullConditionValueCents": 0
+    },
+    "repairPostingsAfterComplete": {
+      "count": 1,
+      "memo": "Repair job: row_crop_tractor_150",
+      "repairsDebitCents": 1381818,
+      "cashCreditCents": 1381818
+    },
+    "completeAgain": {
+      "ok": false,
+      "status": "rejected",
+      "code": "ALREADY_CONTAINED",
+      "data": {
+        "jobId": "JOB-0-3-0"
+      }
+    },
+    "machineAfterComplete": {
+      "condition": 75,
+      "resaleValueCents": 582955,
+      "fullConditionValueCents": 6909091,
+      "outOfService": false,
+      "readyTick": 0,
+      "partsStatus": "in_stock"
+    }
+  },
+  "stage2": {
+    "machineId": "row_crop_tractor_150",
+    "condition": 55,
+    "fullConditionValueCents": 6909091,
+    "resaleValueCents": 427500,
+    "quoteOnFullBasisCents": 1381818,
+    "quoteOnBookBasisCents": 85500,
+    "quoteMultipleOfBook": 16.16,
+    "repairValueGainCents": 155455,
+    "quoteExceedsNavGain": true,
+    "wornCondition": 5,
+    "wornResaleValueCents": 38864,
+    "wornFullConditionValueCents": 6909091,
+    "wornQuoteCents": 1381818,
+    "wornRepairValueGainCents": 155454,
+    "wornQuoteExceedsNavGain": true,
+    "chainedQuoteCents": 1381818,
+    "chainedQuoteStillUsesFullBasis": true
+  },
+  "stage3": {
+    "navBefore": {
+      "navCents": 22137700,
+      "navBasis": "holding"
+    },
+    "navAfterDefer": {
+      "navCents": 22137700,
+      "navBasis": "holding"
+    },
+    "deferNavDelta": 0,
+    "breakdownBeforeMachinery": 5130000,
+    "breakdownAfterDeferMachinery": 5130000,
+    "machinesBefore": [
+      {
+        "machineId": "utility_tractor_75",
+        "resaleValueCents": 337500
+      },
+      {
+        "machineId": "row_crop_tractor_150",
+        "resaleValueCents": 427500
+      },
+      {
+        "machineId": "planter_8row",
+        "resaleValueCents": 750000
+      },
+      {
+        "machineId": "combine_class7",
+        "resaleValueCents": 825000
+      },
+      {
+        "machineId": "grain_header_20ft",
+        "resaleValueCents": 600000
+      },
+      {
+        "machineId": "corn_header_8row",
+        "resaleValueCents": 525000
+      },
+      {
+        "machineId": "grain_truck_25t",
+        "resaleValueCents": 165000
+      },
+      {
+        "machineId": "sprayer_pull_60ft",
+        "resaleValueCents": 600000
+      },
+      {
+        "machineId": "chisel_plow_12ft",
+        "resaleValueCents": 450000
+      },
+      {
+        "machineId": "field_cultivator_15ft",
+        "resaleValueCents": 450000
+      }
+    ],
+    "machinesAfterDefer": [
+      {
+        "machineId": "utility_tractor_75",
+        "resaleValueCents": 337500
+      },
+      {
+        "machineId": "row_crop_tractor_150",
+        "resaleValueCents": 427500
+      },
+      {
+        "machineId": "planter_8row",
+        "resaleValueCents": 750000
+      },
+      {
+        "machineId": "combine_class7",
+        "resaleValueCents": 825000
+      },
+      {
+        "machineId": "grain_header_20ft",
+        "resaleValueCents": 600000
+      },
+      {
+        "machineId": "corn_header_8row",
+        "resaleValueCents": 525000
+      },
+      {
+        "machineId": "grain_truck_25t",
+        "resaleValueCents": 165000
+      },
+      {
+        "machineId": "sprayer_pull_60ft",
+        "resaleValueCents": 600000
+      },
+      {
+        "machineId": "chisel_plow_12ft",
+        "resaleValueCents": 450000
+      },
+      {
+        "machineId": "field_cultivator_15ft",
+        "resaleValueCents": 450000
+      }
+    ],
+    "windowCheck": {
+      "day1": false,
+      "day10": true,
+      "day20": true,
+      "day21": false
+    },
+    "defer": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "data": {
+        "itemId": "probe-upkeep",
+        "status": "deferred",
+        "deferredFromDay": 1
+      }
+    },
+    "deferredItem": {
+      "id": "probe-upkeep",
+      "kind": "upkeep",
+      "category": "machinery",
+      "hours": 4,
+      "materialsCostCents": 10000,
+      "debtPoints": 25,
+      "consequenceIfDeferred": "deferred upkeep accrues debt",
+      "dueStartDay": 10,
+      "dueEndDay": 20,
+      "status": "deferred",
+      "deferredFromDay": 1
+    },
+    "debtPointsAfterDefer": 25,
+    "assetHaircutPctAfterDefer": 0.025,
+    "nextAccrualCentsAfterDefer": 357,
+    "getUpkeepAfterDefer": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "data": {
+        "reserveCents": 581500,
+        "ledgerSize": 1,
+        "deferredCount": 1,
+        "debtByCategory": {
+          "machinery": 25,
+          "structures": 0,
+          "land": 0,
+          "fences": 0,
+          "records": 0,
+          "livestock": 0,
+          "admin": 0
+        },
+        "debtLevels": {
+          "machinery": "medium",
+          "structures": "low",
+          "land": "low",
+          "fences": "low",
+          "records": "low",
+          "livestock": "low",
+          "admin": "low"
+        },
+        "debtVsClean": {
+          "deltaByCategory": {
+            "machinery": 25,
+            "structures": 0,
+            "land": 0,
+            "fences": 0,
+            "records": 0,
+            "livestock": 0,
+            "admin": 0
+          },
+          "totalDivergence": 25,
+          "levelsA": {
+            "machinery": "medium",
+            "structures": "low",
+            "land": "low",
+            "fences": "low",
+            "records": "low",
+            "livestock": "low",
+            "admin": "low"
+          },
+          "levelsB": {
+            "machinery": "low",
+            "structures": "low",
+            "land": "low",
+            "fences": "low",
+            "records": "low",
+            "livestock": "low",
+            "admin": "low"
+          },
+          "levelChanged": {
+            "machinery": true,
+            "structures": false,
+            "land": false,
+            "fences": false,
+            "records": false,
+            "livestock": false,
+            "admin": false
+          }
+        }
+      }
+    },
+    "haircutFn": {
+      "at25": 0.025,
+      "at300": 0.3,
+      "at1000": 0.3
+    },
+    "timeWeightedAtDay1": 0,
+    "timeWeightedAtDay8": 25,
+    "deferredDebtPointsAt7Days": 25,
+    "accrualPostingCount": 1,
+    "accrualPostings": [
+      {
+        "memo": "Upkeep deferred accrual",
+        "entries": [
+          {
+            "accountId": "repairs",
+            "direction": "debit",
+            "amountCents": 357
+          },
+          {
+            "accountId": "cash",
+            "direction": "credit",
+            "amountCents": 357
+          }
+        ]
+      }
+    ],
+    "navAfterNight": {
+      "navCents": 22053064,
+      "navBasis": "holding"
+    },
+    "nightNavDeltaFromDeferState": -84636,
+    "assetHaircutPctAfterNight": 0.025,
+    "debtPointsAfterNight": 25
+  },
+  "stage4": {
+    "day": 1,
+    "dueWindowOpenOnDay1": false,
+    "deferOutOfWindowAccepted": true,
+    "deferOutOfWindow": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "data": {
+        "itemId": "probe-out-of-window",
+        "status": "deferred",
+        "deferredFromDay": 1
+      }
+    },
+    "item": {
+      "id": "probe-out-of-window",
+      "kind": "upkeep",
+      "category": "fences",
+      "hours": 2,
+      "materialsCostCents": 0,
+      "debtPoints": 10,
+      "consequenceIfDeferred": "deferred upkeep accrues debt",
+      "dueStartDay": 200,
+      "dueEndDay": 220,
+      "status": "deferred",
+      "deferredFromDay": 1
+    },
+    "debtPointsAfterOutOfWindowDefer": 10,
+    "nextAccrualCents": 143,
+    "completeOutOfWindow": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "data": {
+        "itemId": "probe-out-of-window",
+        "status": "done",
+        "costCents": 3600,
+        "laborCostCents": 3600,
+        "materialsCents": 0
+      }
+    }
+  }
+}

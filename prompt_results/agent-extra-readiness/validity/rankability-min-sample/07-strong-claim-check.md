@@ -1,63 +1,81 @@
-# Stage 7 - Strong-claim check
+# 07 Strong-claim check
 
-Can a small sample be presented as a strong result, and does any gate stop it?
+## Scope
 
-## What counts as a "strong claim" in this codebase
+Try to present a small sample as a strong result; does any gate stop it?
 
-- an assigned `rank` on a leaderboard entry (`runner/results.ts#buildLeaderboard`
-  1292-1303 assigns ranks to every group, including one-run groups);
-- the per-model `medianTerminalNavCents`;
-- the `leastLoss` ranking and its best/worst/median summary
-  (`runner/rankability.ts#leastLossRanking`/`#leastLossSummary`);
-- `medianNavCentsByModel` in the season CLI envelope.
+## Gates that can stop a small-sample claim
 
-## What the code does
+- `buildLeaderboard(..., {publication: true})` — hard `RangeError`
+  (`results.ts:1273`).
+- `exportLeaderboard` — always passes `publication: true`
+  (`results.ts:1492`).
+- `buildSeasonReport(..., {publication: true})` — used by the season CLI unless
+  `--allow-small-sample` (`season/cli.ts:347`).
+- V10 "Ranked sample sufficiency" in `validity/gates.ts#evaluateRankedSample`,
+  surfaced by `farmbench validity` / `farmbench publish` through
+  `validity/publish-gate.ts#evaluatePublicationGate`.
+- Inspectable evidence: `evaluateRankedSample` also requires the submitted
+  count to equal an independent recomputation (`recomputed=match`);
+  `rankedCountFromAttempts` derives the count from the sealed attempts manifest
+  (`publish-gate.ts:310-335`).
 
-- Rank is assigned unconditionally after grouping; the only caveat is the
-  optional `smallSample`/`minimumRankedSamples` fields
-  (`results.ts:1274-1276`). `validateLeaderboard` does not require the flag
-  when `runCount < MIN_RANKED_ATTEMPTS`.
-- `leastLossRanking` filters through `isRankable` only
-  (`rankability.ts:119-136`) and `leastLossSummary` returns best/worst/median
-  losses even for one row (138-155). `season/reports.ts#buildSeasonReport`
-  attaches it unconditionally (346-382).
-- `medianNavByModel` has no disclosure (`orchestration.ts:677-695`).
-- The web client never renders `smallSample`, so a one-run model's rank is
-  shown like any other.
-- The publication gate is the one place that refuses: V10 (`gates.ts:625-642`)
-  plus the `publication` option in `buildLeaderboard` (1216-1223).
+## Runtime probes (`--seed 1`)
+
+1. **`publish` CLI with a 4-run board**
+   (`probes/probe-publish-small-board.seed1.out`):
+   `farmbench publish /tmp/empty-evidence.json --board /tmp/small-board.json`
+   returned exit 1, `allowed: false`, and
+   `V10 pass: false evidence: rankedAttempts=0; minimum=5;
+   smallRankedSample=true; recomputed=mismatch`. The small board cannot be
+   published.
+2. **Leaderboard builder** (`probes/probe-leaderboard-min-sample.seed1.out`):
+   4 ranked records with `publication: true` throw; 5 distinct seeds pass.
+3. **Season report**: 4 manifests with `publication: true` throw.
 
 ## What works
 
-The `season run` and `publish` paths cannot turn a below-five board into a
-published release: the report build throws and V10 fails closed. The
-all-attempts audit board is clearly a separate field from the official
-`leaderboard`.
+- A strong claim from fewer than five distinct samples is blocked on the
+  publication and V10 paths, and cannot be laundered through `exportLeaderboard`.
+- V10 fails closed when its verifier is missing or the recomputation disagrees.
 
-## What is broken
+## What is broken or missing
 
-- **RB-05 (Medium).** Outside those two paths a small sample is presented with
-  a rank and a median, with the caveat as an optional boolean that the UI does
-  not render. The `leaderboard` CLI writes `leaderboard.json` for a one-run
-  model.
-- **RB-10 (Medium).** The least-loss signal - described in
-  `lat.md/scoring.md#Rankability and validity gates` as "the evaluation signal
-  for cohorts where no attempt profits" - has no minimum-sample disclosure at
-  all. A single rankable attempt yields rank 1 with best = worst = median loss.
-- **RB-12 (Medium).** `medianNavCentsByModel` is a strong-looking per-model
-  number with no `runCount` or `smallSample`.
-- **RB-16 (Low).** The report's all-attempts audit board is tagged with the
-  same `'official'` board source as the real leaderboard
-  (`season/reports.ts:362-368` via `#tagBoardRows`), so a consumer that reads
-  `boards.allAttemptsLeaderboard` sees an "official" label on a board that
-  includes failed attempts.
+1. **V10 is self-referential when only `--board` is supplied (F9).**
+   `evaluatePublicationGate` sets
+   `verifyRankedAttemptCount: () => attemptsRankedCount ?? rankedAttemptCount ?? null`
+   (`publish-gate.ts:118-128`). With no `--attempts` manifest the "independent"
+   recomputation is the same board that was submitted as evidence, so a
+   fabricated board with five run rows and a matching evidence
+   `rankedAttemptCount: 5` passes V10. The V10 comment says "A board is a
+   submission, not an authority" (`publish-gate.ts:305-309`), which holds only
+   when `--attempts` is supplied.
+2. **The season release report never emits V10 (F4, see stage 06).** The
+   season's `validity.json` will list V1–V9/V13 and not V10, so the evidence
+   trail for blocking a small season is a report-build exception, not a gate
+   result.
+3. **The `leaderboard` CLI is advisory only.** `cli/commands/leaderboard.ts:36`
+   prints a warning but still writes/prints the board. This matches
+   `lat.md/cli-commands.md` ("a small board still prints, but it is flagged as
+   unpublishable"), so it is a documented advisory, not a bypass — but an agent
+   reading machine output only sees `smallSample: true`, not "unpublishable".
+4. **V10 counts attempts per model without seed dedupe.**
+   `rankedCountFromAttempts` counts every `isRankable` attempt per `modelKey`
+   (`publish-gate.ts:310-335`), so it can report 5 where the board's
+   `rankedSampleCount` reports 1 (same-seed replicates). The two V10 gate paths
+   disagree; whichever is stricter should win.
 
-## Fix
+## Fixes
 
-1. Render `smallSample` as a visible badge and hide/neutralize `rank` for
-   entries below the minimum in the web client and CLI.
-2. `leastLossSummary` should carry `attempts`, `minimumRankedSamples` and
-   `smallSample`, and `buildSeasonReport` should omit `leastLoss` (or mark it
-   provisional) below five rankable attempts.
-3. Give `medianNavCentsByModel` a `{ value, runCount, smallSample }` shape.
-4. Tag the audit board `'audit'` (extend `BoardSource`) instead of `'official'`.
+1. Make the V10 verifier independent: require the sealed attempts manifest for
+   a positive V10, or return `null` ("verifier missing") when only a submitted
+   board is available so the gate fails closed.
+2. Emit V10 in the season release report (F4).
+3. Share one `rankedSampleCount` helper between `buildLeaderboard`,
+   `medianNavByModel`, `pilot.ts` and `rankedCountFromAttempts`, based on
+   distinct effective seeds.
+
+## Evidence classes
+
+`source-verified`, `runtime-probed`.
+

@@ -1,26 +1,55 @@
-# Stage 1 — Orientation
+# 01 — Orientation: does the status view expose purchasable information before spend?
 
-**Question:** does the agent's status view surface purchasable info tools, their costs and their enabling actions before any spend?
+**Question.** Before an agent spends anything, does the default status view surface the information tools, their costs and their enabling actions?
 
-Docs: `lat.md/tools.md#Observations`, `lat.md/tool-catalog.md#Info, compliance, and systems`, `lat.md/information-programs.md#Sensors and subscriptions`, `lat.md/providers.md#Prompt module`.
+**Stage verdict: PARTIAL / BROKEN for the default status view.** The tools are registered and callable in every phase, and `get_value_of_information` / `get_info_network` expose the full catalogue, but the default `get_observation` output hides the information economy until after the first purchase, and the advertised opportunity list and profit levers omit sensor, scouting and trial purchases.
 
-## What works
+## What works (evidence class: runtime-probed, seed 1)
 
-- The status view (`src/farmbench/engine/observe.ts#buildObservation`, `info` slice at ~L4114–L4221) publishes `availableSubscriptions` with `id`, `costCents`, `noiseMultiplier`, `durationDays`, `coveredSourceIds` and `enablingTool: 'subscribe'`. It also publishes `adviceSources` with `costCents`, `lagDays`, `accuracy`/`bias` and a top-level `enablingTool: 'get_advice'`, plus `activeSubscriptionIds` via `subscriptionIds`, retained `adviceReads` and `pendingAdvice` with `dueAt` and `costCents`. All of this is labelled `ADVISORY_PROJECTION_BASIS` with `settlementInput: false`, so an agent cannot mistake it for settled truth.
-- `get_profit_levers` (`src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries`) names one info lever: `paid_weather_service` → `subscribe` (`src/farmbench/engine/profit-opportunities.ts` ~L398–L402).
-- Full purchase pricing for sensors, subscriptions, scouting and trials is reachable before spend through `get_value_of_information` (`src/farmbench/tools/registry/info-value.ts#infoValueToolEntries`, `data.pricing` ~L173–L208), whose rows carry `costCents`, `ownerHours` and the exact enabling tools `buy_sensor`, `subscribe`, `scout_field_visit`, `run_strip_trial`, `submit_forecast`.
-- The information tools are guaranteed a place in the prompt's tool-name slice: `src/farmbench/tools/registry.ts#INFORMATION_DOMAIN_TOOL_NAMES` (~L221–L229) is consumed by `src/farmbench/providers/prompt.ts` (~L358), so a text-only agent sees their names even under a 200-name cap.
+- All ten information-surface tools (`buy_sensor`, `subscribe`, `scout_field_visit`, `run_strip_trial`, `get_value_of_information`, `get_sensors`, `get_subscriptions`, `get_scouting_history`, `get_trial_results`) are present in `availableToolsForState` in all four phases (`morning`, `afternoon`, `evening`, `night`).
+  - Probe: `probes/probe-01-orientation-exposures.seed1.out` → `orientation.infoToolsExposedByPhase` (all `true`).
+  - Source: `src/farmbench/tools/registry.ts#availableToolsForState`, `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries`, `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries`.
+- `get_observation` publishes `catalogues.sensors` with the five purchasable device ids, `costCents`, `installOwnerHours`, `coverageAcres`, `lifetimeDays` and `noiseMultiplier` (`src/farmbench/engine/observe.ts#buildObservation`, sensor catalogue block at `observe.ts:513`).
+  - Probe: `probe-01` → `orientation.sensorCatalogueCount: 5`, `sensorCatalogueFirst.costCents: 18000`.
+- `get_value_of_information` is callable on day 1 and returns per-row pricing with enabling tools:
+  - `pricing.sensors[0] = { id: rain_gauge, costCents: 18000, ownerHours: 1, enablingTool: "buy_sensor" }`
+  - `pricing.scouting[0] = { fieldId: F-001, costCentsPerVisit: 2500, ownerHoursPerVisit: 0.75, enablingTool: "scout_field_visit" }`
+  - Probe: `probe-01` → `valueOfInformation`.
+  - Source: `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries` (`get_value_of_information` invoke).
+- `get_info_network` is a free `'*'-phase read` that returns `informationNetworkSnapshot(state)` including the full catalogue (`src/farmbench/tools/registry/observe.ts#observeToolEntries` at order 60; `src/farmbench/tools/registry/info-economy.ts#informationNetworkSnapshot`).
 
-## What is broken / missing for an AI agent
+## What is broken or missing (evidence class: runtime-probed, seed 1 + source-verified)
 
-- The status view does **not** surface owned sensors, field-walk/paid scouting results or trial results. `buildObservation`'s `info` slice has `subscriptionIds` but no sensor list, no `scoutingHistory` summary and no `stripTrials` summary (grep of `engine/observe.ts` for `sensors|scoutingHistory|stripTrial` returns no state-projection hits). Those states are only available through separate read tools (`get_sensors`, `get_scouting_history`, `get_trial_results`, `get_strip_trials`), so a one-call status check cannot establish the A/B arms.
-- No alert, notice or opportunity hint names `get_value_of_information`: repo-wide grep finds the name only in its own file. The agent must infer that this read unlocks sensor/scout/trial pricing.
-- `get_profit_levers` lists only `subscribe` as an info lever; `buy_sensor`, `scout_field_visit`, `run_strip_trial` are absent from `src/farmbench/engine/profit-opportunities.ts`.
+1. **The default `get_observation` has no `info` slice until some purchase creates the information-network seam.**
+   - `src/farmbench/engine/observe.ts#buildObservation` computes `const infoNetwork = state.extendedSystems?.infoNetwork;` (line 5630) and only builds `infoView` when that is defined (`const infoView = infoNetwork === undefined ? undefined : ...`, line 5632), then spreads it conditionally (`...(infoView === undefined ? {} : { info: infoView })`).
+   - At `createRun({ seed: '1' })` the seam is not yet materialised (`state.extendedSystems.infoNetwork` is undefined), so the first `get_observation` returns `orientation.observationInfoSlicePresent: false`, `infoKeys: []` (probe-01, probe-04).
+   - Consequence: a fresh agent sees no `availableSubscriptions`, no `adviceSources`, no `sensorCoverage`, no `noiseMultiplier`. It has to know to call `get_value_of_information` or `get_info_network` (or just try a purchase) to discover the subscription catalogue and costs.
+   - After `buy_sensor` the slice appears: probe-04 `afterSensor.infoPresent: true` with the full key list (`availableSubscriptions` length 4, `adviceSources` length 8).
+
+2. **The sensor catalogue row has no `enablingTool: buy_sensor`, and the catalogue-level enabling hint names the wrong tool.**
+   - `src/farmbench/engine/observe.ts#buildObservation` catalogue block: the sensor rows (lines 513–525) carry id/name/kind/cost/hours/coverage/lifetime/noise/description only.
+   - The catalogue-level `enablingTool` field in that same object literal is `'release_beneficials'` (line 502), which is the beneficials catalogue's enabling tool, not a sensor tool.
+   - Probe-01: `sensorCatalogueEnablingTool: "release_beneficials"`, `sensorCatalogueFirst` has no `enablingTool`.
+   - Contrast: `get_value_of_information` does label each sensor row with `enablingTool: 'buy_sensor'` (`info-value.ts#infoValueToolEntries`).
+
+3. **The `opportunities` list never advertises sensor, scouting or strip-trial purchases, and the one information opportunity is gated behind the missing seam.**
+   - The only information-related entry in `src/farmbench/engine/profit-opportunities.ts#PROFIT_OPPORTUNITIES` is `paid_weather_service` (`id: 'paid_weather_service'`, `tool: 'subscribe'`, lines 398–403) with `requires: 'cash and an information-network seam'`.
+   - Probe-01 at day 1: `opportunitiesMentioningInfo: []`. Probe-04 after `buy_sensor`: `opportunityInfoTools` shows exactly one row: `{ id: paid_weather_service, tool: subscribe, enablingTool: subscribe, requires: "cash and an information-network seam" }`.
+   - There is no opportunity row for `buy_sensor`, `scout_field_visit` or `run_strip_trial`, so the "opportunity" surface never points at the paid information actions.
+
+4. **`get_profit_levers` returns 42 levers with zero information levers.**
+   - Probe-04: `profitLevers.count: 42`, `infoLevers: []`.
+   - `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries` only maps `visibleValidatedProfitOpportunities(state)`, which is the same list; because `paid_weather_service` is gated on the seam and there are no sensor/scouting/trial levers, the lever surface omits the whole information economy.
+
+5. **`get_value_of_information` omits trial pricing before any trial exists.**
+   - Probe-01: `pricingHasSensors: 5`, `pricingHasSubscriptions: 4`, `pricingHasScouting: 1`, but `pricingTrialFirst: null` (`pricing.trials` is built from `info.stripTrials`, not from the strip-trial catalogue constants).
+   - Source: `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries` (`trials: (info.stripTrials ?? []).map(...)`).
+   - An agent cannot see the 5,000¢ + 40¢/ac/replicate trial price before spending on a trial; it has to read `run_strip_trial`'s description.
 
 ## How to fix
 
-1. Extend `buildObservation`'s `info` slice in `src/farmbench/engine/observe.ts` with `availableSensors` (id, costCents, enablingTool `buy_sensor`), a per-field `scouting` summary (latest focus/precision, enablingTool `scout_field_visit`) and a `trials` summary (id, confidence, enablingTool `run_strip_trial`), each under `ADVISORY_PROJECTION_BASIS`.
-2. Add `enablingTool: 'get_value_of_information'` to that slice so the pricing/VOI read is discoverable from status.
-3. Add `buy_sensor`, `scout_field_visit` and `run_strip_trial` entries to `src/farmbench/engine/profit-opportunities.ts` beside `paid_weather_service`, so `get_profit_levers` exposes every paid-info lever.
-
-No runtime probe was run; this stage is source-verified only.
+- `src/farmbench/engine/observe.ts#buildObservation`: make the `info` slice unconditional (always emit the subscription/advice catalogue, `availableSubscriptions`, `adviceSources`, and sensor coverage counts, even when no seam exists yet), or materialise an empty `infoNetwork` in `createRun` so `infoNetwork !== undefined` at day 1.
+- `src/farmbench/engine/observe.ts#buildObservation` catalogue block (line 502, 513): give the sensor catalogue its own `enablingTool: 'buy_sensor'` instead of reusing the beneficials literal. Do not repurpose the shared field; either add `sensorsEnablingTool: 'buy_sensor'` or move the `enablingTool` into each catalogue section.
+- `src/farmbench/engine/profit-opportunities.ts#PROFIT_OPPORTUNITIES`: add `buy_sensor`, `scout_field_visit` and `run_strip_trial` levers whose availability is state-derived (no paid sensor yet; no scouting record; no trial), rather than gating everything on the information-network seam.
+- `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries`: emit `pricing.trials` from the strip-trial catalogue constants (`STRIP_TRIAL_BASE_FEE_CENTS`, `STRIP_TRIAL_CENTS_PER_ACRE_REPLICATE`) and current fields so the trial offer is priced before the first purchase. Same for `pricing.forecast` (currently only `{ enablingTool: 'submit_forecast' }`, no price).
+- `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries`: stop registering the alias names `list_sensors`, `get_strip_trials`, `set_marketing_plan` (they duplicate `get_sensors`, `get_trial_results`, `record_marketing_plan`); they add a second surface without adding a capability.

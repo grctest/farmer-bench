@@ -1,0 +1,183 @@
+{
+  "seed": "1",
+  "orientation": {
+    "getObservationCode": "OK",
+    "disclosesRoundBudget": true,
+    "rounds": {
+      "used": 0,
+      "left": 10,
+      "max": 10,
+      "phase": "morning"
+    },
+    "disclosesPhaseLocks": true,
+    "disclosesSnapshotSeams": false,
+    "matchingToolNames": [
+      "process_value_added_batch"
+    ],
+    "matchingObservationKeys": [
+      "foremanBlockedOperations",
+      "phaseLocks"
+    ]
+  },
+  "contendingSessions": {
+    "semaphoreOrder": [
+      "A",
+      "B"
+    ],
+    "semaphoreActiveBeforeRelease": 0,
+    "semaphoreWaitingBeforeRelease": 0,
+    "separateGridWorlds": true,
+    "separateGridStores": true,
+    "separateRollupCaches": true
+  },
+  "afterPhase": {
+    "phase": "afternoon",
+    "tick": 1,
+    "stateHash": "2fd19c9d9f6c79207433e4acd3e55d9ffc3c2ab34e649bc6db46aedd7524109f",
+    "gridEntries": 1,
+    "gridChecksum": "b657016d",
+    "rollupCache": {
+      "version": 1,
+      "entries": 2,
+      "hits": 0,
+      "misses": 2,
+      "bumps": 1,
+      "lastBumpReason": "tick:morning:1",
+      "staleEntries": 0
+    },
+    "transcriptLength": 3,
+    "persistedTranscriptLength": 1,
+    "durable": {
+      "dayLogs": 1,
+      "snapshots": 2,
+      "transcript": 1,
+      "memorySnapshots": 2,
+      "gridSnapshots": 1
+    },
+    "lastCommitted": {
+      "dayLogId": 1,
+      "snapshotId": 2,
+      "transcriptId": 1
+    }
+  },
+  "afterBatch": {
+    "ok": [
+      true,
+      false
+    ],
+    "codes": [
+      "OK",
+      "NOT_FOUND"
+    ],
+    "hasRolledBackField": false,
+    "logCountAfterBatch": 1,
+    "logEntrySurvivedBatch": true,
+    "transcriptLength": 5,
+    "roundsUsed": 2,
+    "failureCountKeys": 1,
+    "idempotencySize": 8,
+    "callIdFingerprintsSize": 0,
+    "stateChanged": true
+  },
+  "afterRestore": {
+    "stateHashMatchesPreBatch": true,
+    "runIdentityRestored": true,
+    "phase": "afternoon",
+    "tick": 1,
+    "roundsUsed": 1,
+    "transcriptLength": 3,
+    "persistedTranscriptLength": 1,
+    "idempotencySize": 4,
+    "failureCountsSurvivedRestore": [
+      [
+        "no_such_tool_xyz:12ab4c4a665a4a44168208023c713ac4edfac569f2d9c0b9832a8828b727cab2",
+        1
+      ]
+    ],
+    "lockedCallsSurvivedRestore": [],
+    "logCountAfterRestore": 0,
+    "logCountMatchesPreBatch": true,
+    "gridChecksumMatchesPreBatch": true,
+    "gridEntryIsNewObject": true,
+    "gridFieldArraysDistinct": true,
+    "gridDirtyRestored": true,
+    "snapshotGridCloneDistinct": true,
+    "restoredStoreAliasesSnapshot": true,
+    "restoredRoundsByPhaseAliasesSnapshot": true,
+    "restoredIdempotencyAliasesSnapshot": true,
+    "rollupEntriesAfterRestore": 0,
+    "rollupEntriesBeforeBatch": 2,
+    "rollupVersionAfterRestore": 1,
+    "rollupVersionBeforeBatch": 1,
+    "durable": {
+      "dayLogs": 1,
+      "snapshots": 2,
+      "transcript": 1,
+      "memorySnapshots": 2,
+      "gridSnapshots": 1
+    },
+    "lastCommitted": {
+      "dayLogId": 1,
+      "snapshotId": 2,
+      "transcriptId": 1
+    }
+  },
+  "strikeState": {
+    "failureCounts": [
+      [
+        "no_such_tool_xyz:12ab4c4a665a4a44168208023c713ac4edfac569f2d9c0b9832a8828b727cab2",
+        2
+      ]
+    ],
+    "lockedCalls": [
+      "no_such_tool_xyz:12ab4c4a665a4a44168208023c713ac4edfac569f2d9c0b9832a8828b727cab2"
+    ],
+    "codesAfterThird": "LIMIT_REACHED"
+  },
+  "afterStrikeRestore": {
+    "failureCounts": [
+      [
+        "no_such_tool_xyz:12ab4c4a665a4a44168208023c713ac4edfac569f2d9c0b9832a8828b727cab2",
+        2
+      ]
+    ],
+    "lockedCalls": [
+      "no_such_tool_xyz:12ab4c4a665a4a44168208023c713ac4edfac569f2d9c0b9832a8828b727cab2"
+    ],
+    "thirdCallLocked": true
+  },
+  "afterCommitRestore": {
+    "durableBefore": {
+      "dayLogs": 1,
+      "snapshots": 2,
+      "transcript": 1,
+      "memorySnapshots": 2,
+      "gridSnapshots": 1
+    },
+    "durableAfterCommit": {
+      "dayLogs": 2,
+      "snapshots": 3,
+      "transcript": 3,
+      "memorySnapshots": 3,
+      "gridSnapshots": 2
+    },
+    "durableAfterRestore": {
+      "dayLogs": 1,
+      "snapshots": 2,
+      "transcript": 1,
+      "memorySnapshots": 2,
+      "gridSnapshots": 1
+    },
+    "tickRestored": true,
+    "tickAfterCommit": 2,
+    "gridChecksumRestored": false
+  },
+  "gridAliasing": {
+    "liveEntryAliasesSnapshotEntry": true,
+    "mutatedSnapshotAfterLiveChange": true,
+    "secondRestore": {
+      "gridChecksumMatchesBeforeMutation": true,
+      "stateHashMatches": true
+    }
+  }
+}

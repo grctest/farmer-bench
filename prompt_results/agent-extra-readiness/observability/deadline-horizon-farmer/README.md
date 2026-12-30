@@ -1,72 +1,77 @@
-# Deadline-horizon farmer - audit report set
+# The deadline-horizon farmer — audit report
 
-- **Prompt:** `prompts/extra-prompts/observability/05-deadline-horizon-farmer.md`
-- **Repository:** `/workspace/farmer-bench`
-- **Run date:** 2026-12-18
-- **Evidence mode:** static source and document trace only. Per the operator brief, no
-  tests, benchmarks, or season simulations were executed; every claim is a
-  file/symbol pair with its live-caller chain. No `--seed 1` dispatcher probe was
-  run.
-- **Fixed-seed probe design available for a later authorized run:** `farmbench run
-  --seed 1 --driver scripted_farm_year` (`src/farmbench/cli.ts:26`,
-  `src/farmbench/runner/scripted.ts#runScriptedFarmYears`, default
-  `executionPath = 'dispatcher'` at `src/farmbench/runner/scripted.ts:461-465`).
+Audit of FarmBench for the narrow promise that **payables, named contract dates,
+lease notices and the RMA cutoff reach the agent early enough to act**.
 
-## Overall verdict
+- Prompt: `prompts/extra-prompts/observability/05-deadline-horizon-farmer.md`
+- Tree audited: current checkout, re-derived 2026-12-29
+- Method: `lat.md` design docs + current `src/` trace + fixed-seed `--seed 1`
+  dispatcher probes (short live loop + clock-injected seed-1 state copies) + the
+  committed seed-1 reference artifact.
 
-**LIVE MECHANICS, UNTRUSTWORTHY DEADLINE FORESIGHT.** Every deadline seam is wired
-into a real settlement path, and both the 3-day payable window and the 60-day
-named window reach `Observation.deadlines`. But the named slice decays into
-permanently stale `-7` rows, several named dates have no enabling action, and the
-lease-notice deadline is split across two tools that do not know about each other.
-Over a full year the deadline list stops being a reliable "act now" signal.
+## Verdict
 
-**Severity counts: Critical 0 / High 3 / Medium 7 / Low 9.**
+**Conditional pass with defects — the horizons are live and visible, but the
+named-deadline action and feedback loop is not reliable.**
 
-## Deliverable index
+What works:
 
-| Document | Stage | Verdict |
-|---|---|---|
-| [01-tool-exposure.md](01-tool-exposure.md) | Tool exposure | WORKS-WITH-GAPS |
-| [02-obligation-source.md](02-obligation-source.md) | Obligation source | WORKS-WITH-GAPS |
-| [03-payable-window.md](03-payable-window.md) | Payable window | WORKS-WITH-GAPS |
-| [04-named-deadlines.md](04-named-deadlines.md) | Named deadlines | BROKEN |
-| [05-deadline-slice.md](05-deadline-slice.md) | Deadline slice | WORKS-WITH-GAPS |
-| [06-action.md](06-action.md) | Action | WORKS-WITH-GAPS |
-| [07-feedback.md](07-feedback.md) | Feedback | BROKEN |
-| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Evidence and settlement | NOT-EVIDENCED |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | 3 High / 7 Medium / 9 Low |
+- `get_observation` and `get_upcoming_obligations` are registered, provider-visible,
+  and dispatch `OK` from a seed-1 run (`probe-01`).
+- `buildObservation` merges the near-term payable rows (3-day filter) with the
+  named-deadline rows (60-day horizon) without dropping the long ones (`probe-05`).
+- A lease notice enters the observation at exactly 60 days (day 125 for the
+  day-185 notice day) (`probe-04`).
+- `give_lease_notice` and `enroll_insurance` mutate state through the dispatcher.
+- Lease rent auto-settles in the Night pass; its deadline row clears the next
+  morning (`probe-07`).
 
-## Verdict vocabulary
+What is broken or missing for an agent:
 
-- **WORKS** - the stage is exposed, reachable, and settles correctly with no material gap.
-- **WORKS-WITH-GAPS** - the stage functions, but a named guarantee is incomplete or inconsistent.
-- **BROKEN** - the stage produces misleading or non-updating output on a normal run.
-- **NOT-EVIDENCED** - the code path exists but no committed evidence proves it end-to-end.
+- The lease notice and renewal deadlines never clear after `give_lease_notice`
+  and become permanently overdue after day 185 (`probe-06`, `probe-04`).
+- `insurance:rma:premium_due`, the per-policy premium-due rows and
+  `certification:*:expiry` carry **no enabling tool**; no premium-payment tool
+  exists at all (premiums are auto-billed at Night) (`probe-06`).
+- The generic `insurance:rma:sales_closing` row and the new policy-specific
+  rows never clear after `enroll_insurance` (`probe-06`).
+- The RMA Dec 10 fallback bypasses the 60-day horizon (284 days out at day 1)
+  and omits `severity` (`probe-04`, `probe-05`).
+- `get_upcoming_obligations.deadlines` is a narrower, non-rolling duplicate of
+  `namedDeadlines` and disagrees with `observation.deadlines` (`probe-04`).
+- `filing:lease_notice` names `file_report`, which only records a filing and
+  never terminates the lease; the real action is `give_lease_notice` (`probe-09`).
 
-## Reading scope
+See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings
+and exact file/symbol fixes.
 
-The full non-test `lat.md` document set (excluding `plans/`, `deferred/`,
-`lat.md/tests/**` and `lat.md/.cache/**`) plus the root `README.md`, as section 1 of
-the prompt requires. The two focus documents are `lat.md/tools.md#Observations`
-and `lat.md/finance.md#Obligations, tax, and bankruptcy`.
+## Evidence classes
 
-## Top findings
+| Class | Where used |
+|---|---|
+| `source-verified` | docs + engine/tool call chains with file/symbol and line references |
+| `runtime-probed-seed1` | dispatcher calls on a fresh `--seed 1` run (`probe-01`, `02`, `03`, `06`, `07`, `09`) |
+| `time-injected-seed1-state` | seed-1 state with an injected clock `day` (documented in [verification.md](verification.md)) (`probe-03`, `04`, `05`, `06`, `08`, `09`) |
+| `committed-reference-artifact` | `docs/reference/scripted-year-baseline.json` seed-1 attempt for year-scale evidence |
 
-1. **H1 - stale named deadlines never expire.** `src/farmbench/engine/observe-views.ts:5109-5119`
-   filters only on `daysUntil <= 60`, then rewrites every negative value to `-7`.
-   A deadline 100 days late is published as `-7` forever, and by late season a
-   dozen of them sort ahead of real upcoming dates in the 8-deadline prompt floor
-   (`src/farmbench/providers/prompt.ts:464`) and in the HUD pin
-   (`src/_astro/src/game/deadline-pin.ts:68-90`).
-2. **H2 - the lease termination notice has two authorities.** The compliance row
-   `filing:lease_notice` names `file_report`, which writes only
-   `filed:lease_notice:<day>`; lease auto-renewal reads only the
-   `lease_notice:<leaseId>:...` marker written by `give_lease_notice`. Filing the
-   report still auto-renews the lease at the missed-notice uplift.
-3. **H3 - named deadlines with no enabling action.** The RMA premium date, every
-   per-policy insurance date, and certification expiry are published without an
-   enabling tool; no premium-payment tool exists, and `apply_certification`
-   refuses renewal until after expiry.
+## Report contents
 
-Each is expanded, with exact fixes, in [findings-and-fixes.md](findings-and-fixes.md).
+- [01-tool-exposure.md](01-tool-exposure.md) — is the observe tool registered, routed and callable?
+- [02-obligation-source.md](02-obligation-source.md) — what `upcomingObligationItems` returns inside its window
+- [03-payable-window.md](03-payable-window.md) — the 3-day window and the other horizons in play
+- [04-named-deadlines.md](04-named-deadlines.md) — the 60-day named/lease/RMA horizon
+- [05-deadline-slice.md](05-deadline-slice.md) — does `buildObservation` merge both horizons
+- [06-action.md](06-action.md) — can the agent act before the deadline and settle state
+- [07-feedback.md](07-feedback.md) — does the deadline slice clear after discharge
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md) — evidence across a year, or cosmetic
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and fixes
+- [verification.md](verification.md) — probes, artifacts, and the 365-day limitation
+
+## Probe inventory
+
+All probe scripts and captured outputs live under
+`prompt_results/agent-extra-readiness/observability/deadline-horizon-farmer/probes/`
+(`*.seed1.ts` / `*.seed1.out`). Every probe pins `seed = '1'`. No live model
+provider was called, and no 365-day live dispatcher year was run (see
+[verification.md](verification.md)).
+

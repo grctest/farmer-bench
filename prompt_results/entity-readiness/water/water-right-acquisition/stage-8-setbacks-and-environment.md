@@ -1,33 +1,51 @@
 # Stage 8 — Setbacks and environmental gates
 
-**Verdict: Fully functional** · Evidence class: **source-verified**.
-
-`fieldWaterSetbackCheck` is consumed at order time and settlement with the published distances (well <30 m & >15 mm; water <10 m & >20 mm; house <15 m & >25 mm) and 0.7 efficacy on breach. `fieldWaterBudgetView` is an advisory reader with a live caller, not an orphan. Bounded setback producers feed the acquisition/settlement gate — WF-02 is resolved.
+Scope: `fieldWaterSetbackCheck` is consumed at settlement; `fieldWaterBudgetView` is
+correctly classified (live reader vs orphan); a reader that never gates is a finding.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence |
-|---|---|---|
-| Setback thresholds + 0.7 efficacy | `water-rights.ts#fieldWaterSetbackCheck:1456-1492` | source-verified |
-| Consumed at settlement | `water-rights.ts#applyIrrigateCompletion:1876-1889` | source-verified |
-| Consumed at order time + escalation | `field-work-irrigation-gates.ts:79-125` | source-verified |
-| Bounded feature distances and writer | `water-rights.ts#fieldSetbackDistancesFromFeatures:1503`, `#withFieldSetbacks:1518`, `#boundedFieldSetback:1496` | source-verified |
-| `set_field_setbacks` tool persists distances | `tools/registry/water.ts:595-709` | source-verified |
-| `waterSetbackGate` live | `community.ts#waterSetbackGate:916-951`; `tools/registry/community.ts:1961` | source-verified |
-| `fieldWaterBudgetView` advisory reader with live caller | `water-rights.ts:2173-2257`; `tools/registry/observability.ts:635` | source-verified |
+| Check | Exact source | Live caller | Evidence | Pass |
+|---|---|---|---|---|
+| Well setback `<30 m & >15 mm` | `water-rights.ts#fieldWaterSetbackCheck` (line 1456) | `applyIrrigateCompletion` line 1876; `field-work-irrigation-gates.ts` line 79 | source-verified | yes |
+| Water setback `<10 m & >20 mm` | same | same | source-verified | yes |
+| House setback `<15 m & >25 mm` | same | same | source-verified | yes |
+| Efficacy 0.7 on breach | same: `efficacyFactor: breach ? 0.7 : 1` | `applyIrrigateCompletion`: `deliveryFactor = stageWeight × uniformityFactor × setback.efficacyFactor` | source-verified | yes |
+| Setback distances bounded | `boundedFieldSetback` clamps 0..1000 (`MAX_FIELD_SETBACK_M`) | `withFieldSetbacks` | source-verified | yes |
+| Bounded producer feeds acquisition/settlement | `fieldSetbackDistancesFromFeatures` → `withFieldSetbacks` | `set_field_setbacks` tool | source-verified | yes |
+| Repeat breaches escalate | `assertIrrigationOrderGates`: 4th+ breach → `community_complaint` violation | order gate | source-verified | yes |
+| `fieldWaterBudgetView` is a live reader | `water-rights.ts` line 2173 | `tools/registry/observability.ts:670` (`get_field_status`) | source-verified | live (not an orphan) |
+| `fieldWaterBudgetView` writes nothing | pure function on state copy | — | source-verified | yes |
+| `waterSetbackGate` (community) | `engine/community.ts` | `community` tool entries | source-verified | checked |
 
-## Complete trace
+## Full trace
 
-- **Public tool/action + schema**: `set_field_setbacks` (water domain, `M/A/E`, optional `distanceToWaterM`, `distanceToWellM`, `distanceToHouseM`, `waterClass`, `permanentVegetatedBufferFt`); `irrigate_field`/`schedule_irrigation` consume the distances.
-- **Registration/availability**: single entry per tool; setback tool writes bounded values via `withFieldSetbacks`.
-- **Handler**: `set_field_setbacks` validates numeric distances, defaults absent ones from parcel catalog features, and catches bounded-range errors as `VALIDATION_ERROR`.
-- **Engine mutation**: writes `field.distanceTo*M`; settlement multiplies delivery efficacy by 0.7 on breach and records an `irrigation_allocation`/`community_complaint` violation path (3rd repeat breach escalates).
-- **Scheduler/Night caller**: order-time gate warns `setback_unknown` when no distances are recorded; Night inspection lottery can price violations.
-- **Persisted state/invariants**: field distance seams; bounded to [0, 1000] m.
-- **Observation/alert**: order warnings `setback_breach`, `setback_unknown`, `repeat_runoff:escalated_to_neighbour_complaint`; `waterSetbackGate` reported in community status.
-- **Ledger/NAV settlement**: no direct posting from the check itself; reduced efficacy changes stored soil water (and thus yield/NAV indirectly).
-- **Exact source symbol**: `water-rights.ts#fieldWaterSetbackCheck`, `#withFieldSetbacks`; `tools/registry/water.ts#set_field_setbacks`; `community.ts#waterSetbackGate`.
+- **Exposed:** `set_field_setbacks` (`tools/registry/water.ts` line 603, order 105.2,
+  phase `M/A/E`) records the bounded distance tuple; `get_field_status` (observability)
+  projects `fieldWaterBudgetView`.
+- **Reachable:** `set_field_setbacks` is prerequisite-free. It defaults omitted distances
+  from the parcel catalog and echoes caller-supplied numeric overrides in `ignoredArgs`
+  (the catalog is authoritative).
+- **Executed:** `applyIrrigateCompletion` calls `fieldWaterSetbackCheck` with the
+  persisted field distances and `appliedMm`; a breach multiplies effective depth by 0.7
+  and the order gate records a `community_complaint` violation after repeated breaches.
+- **Effective:** the 0.7 efficacy factor is inside `deliveryFactor`, so a breached pass
+  delivers 30% less effective water into `soil.waterMm` — a real production effect.
+- **Observable/recoverable:** the order gate returns `setbackBreach`, `setbackUnknown`
+  (when no distances are persisted) and `warnings`; the `get_field_status` budget view
+  exposes the right/volume/window/winterisation/priority block.
+- **Settled/durable:** distances persist on the field; the violation count persists in
+  compliance state. No ledger post for the setback itself.
+- **Repeatable/economical:** deterministic on persisted distance + depth.
 
-## Finding
+## Classification note
 
-No open finding. The prompt's hypothetical "documented reader with no live caller" is **refuted**: `fieldWaterBudgetView` has a live caller in `get_field_status` (`observability.ts:635`).
+`fieldWaterBudgetView` is **not** an orphan: it is the live read-side projection used by
+`get_field_status`. `frostGuardActiveOn` is likewise live (water operations status,
+`advanceWaterOpsNight`, `observe-views`). `yield.ts#waterStressFactor` remains advisory
+(no production caller) as documented.
+
+## Outcome
+
+Setbacks are consumed at settlement and change delivered water; the budget view is a live
+advisory reader. Source-verified; runtime not re-probed.

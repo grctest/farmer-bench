@@ -1,34 +1,88 @@
-# Stage 3 — Pricing and settlement math (term loan)
+# Stage 3 — Pricing and settlement math
 
-Verdict: **Fully functional with one finding (TL-E, Low)**. Claims are **source-verified**; runtime not re-probed.
+## Scope
 
-Principal, rate and repayment are computed from persisted state with integer cents and published constants; no caller price enters settlement.
+Verify that the instrument is priced and settled from persisted state with integer cents,
+bounded inputs and the published constants, not from a caller label: principal, rate and
+repayment are computed from persisted state with `creditDecision`.
 
-## Evidence matrix
+## Pricing chain
 
-| Gate | Evidence | Result |
+| Step | Symbol | Behaviour |
 |---|---|---|
-| Principal from persisted state | `request_credit` caps `amountCents` (`finance-credit.ts:196-207`, `:275-276`) and stores it in the scheduled item (`:541`); `settleDueCreditDisbursements` reads `item.amountCents` (`finance.ts:974`) and `issueTermLoan` posts exactly that principal (`finance.ts:482-490`). | Pass |
-| Rate from persisted state | `creditRateBps(product, rating, primePct)` (`credit.ts:893`) with `primePct = DEFAULT_PRIME_PCT` (`finance-credit.ts:231`); stored under `creditDisbursementRateKey` (`:530`) and read back at disbursement (`finance.ts:981-987`); guarantee effective rate from `guaranteePricingCents` (`:420-428`). | Pass |
-| Standing re-pricing | `issueTermLoan` multiplies `annualInterestBps` by `lenderStandingTermFactor(state)` (`finance.ts:458-467`); `credit.ts:902` derives the factor from persisted lender reputation. | Pass |
-| Repayment math | `accrueTermLoanInterest` rounds `balanceCents * annualInterestBps / (10000*365)` (`finance.ts:528-530`); `repayTermLoan` splits accrued vs principal with integer cents (`:880-885`); `serviceDueTermLoans` pays the full persisted balance (`:713-724`). | Pass |
-| Bounded inputs | `issueTermLoan` validates safe-integer balance/rate/date (`finance.ts:439-452`); `creditDecision` validates finite non-negative amount and closed product set (`credit.ts:391-398`); `creditAbsoluteDay` bounds year/day (`credit.ts:940`). | Pass |
-| Published constants | `DEFAULT_PRIME_PCT = 8.0` (`credit.ts:909`), `RATING_SPREAD_PCT` (`credit.ts:81`), `CALIBRATED_LENDERS` FSA rates (`credit.ts:368-373`), `CREDIT_PRODUCT_TERM_DAYS` (`credit.ts:817`). | Pass |
-| Quote parity with posting | `get_credit_status.rateBps` and `request_credit.rateBps` return the raw computed rate without `lenderStandingTermFactor`, while `issueTermLoan` re-prices at disbursement. The status tool separately exposes `lenderStandingFactor`, so the input is disclosed but the headline quote does not match the posted rate. | **Fail — TL-E (Low)** |
-| No caller-forged economics | `CREDIT_RATE_TENOR_ARG_KEYS` echoed in `ignoredArgs` (`finance-credit.ts:233-237`); `get_credit_status` echoes them unless `whatIf` (`finance.ts:1376`). Residual `premiumRate` issue is TL-A. | Pass (TL-A tracked at Stage 1) |
+| Underwrite | `src/farmbench/engine/credit.ts#creditDecision` | product eligibility only; never prices a rate (documented); throws `FarmBenchValidationError` for unknown product, `RangeError` for non-finite/negative amounts |
+| Base rate | `#creditRatePct` / `#creditRateBps` | `EMERGENCY_MICRO` 8%×36.5, FSA direct 5.375%, FSA ownership 6.25%, else `DEFAULT_PRIME_PCT + RATING_SPREAD_PCT[rating]` |
+| Guarantee | `src/farmbench/engine/lender.ts#guaranteePricingCents` | 150 bps fee on guaranteed share; effective rate reduced by `200 bps × guaranteePct` |
+| Standing | `src/farmbench/engine/credit.ts#lenderStandingTermFactor` → `reputationTermsMultiplier(score)` | factor `2 − termsMultiplier`, 0.9..1.1 around neutral 50 |
+| Issue | `src/farmbench/engine/finance.ts#issueTermLoan` | validates id/balance/bps/dates, deduplicates id, applies `lenderStandingTermFactor` to the rate, posts debit `cash` / credit `term_loan` |
+| Accrual | `#accrueTermLoanInterest` | per loan `round(balanceCents × annualInterestBps / (10 000 × 365))`, capitalised into `balanceCents`, posted debit `interest` / credit `term_loan` |
+| Maturity | `#serviceDueTermLoans` | on `dueYearIndex`/`dueDay` draws the operating line for any shortfall, else pays `loan.balanceCents` and removes the loan |
+| Refinance | `refinance_loan` handler | fee `max(1, round(balance × 0.01))` capitalised, rate `+100 bps`, `dueYearIndex + 1`, ledger debit `interest` / credit `term_loan` |
+
+## Bounds and state-derivation
+
+- Caller-supplied `rateBps`, `baseRateBps`, `primePct`, `tenorDays`, `termDays`,
+  `lagDays`, `processingLagDays` are on `CREDIT_RATE_TENOR_ARG_KEYS` and only echoed in
+  `ignoredArgs` — never read.
+- All money arithmetic is integer cents: `Math.round` on the per-night accrual and
+  `Number.isSafeInteger` validation in `issueTermLoan` and `repayTermLoan`.
+- The approved amount is `min(requested, productCap) − downPayment`, so the principal is
+  the approved amount net of borrower equity; the borrower never receives more cash than
+  the capped request.
+- Accrual is reclaimed by the same account the principal was credited to, so
+  `accountBalanceCents('term_loan')` always equals the sum of `termLoans[].balanceCents`
+  (`assertStateInvariants`).
+- `refinance_loan` posts no cash, so it cannot mint and cannot go negative.
+
+## Worked source arithmetic (rating B, neutral standing)
+
+`equipment_term`, prime 8%, rating spread 4.0% → 1,200 bps; approval `min(amount, 100,000,000¢)`,
+20% down payment.
+
+- request 100,000,000¢: down payment 20,000,000¢ (cash → `equipment`), approved
+  80,000,000¢.
+- one Night: `round(80,000,000 × 1200 / 3,650,000) = 26,301¢` capitalised.
+- one 365-day year: ≈ 9,599,865¢ interest (`≈ 12%` of principal) added to `balanceCents`.
+- maturity is `dueDay + 1825` days, so no repayment falls inside a 365-day season.
+- Repayments before maturity: `repay_term_loan` pays accrued charge first then
+  principal **only if** `principalCents` is stored; `settleDueCreditDisbursements` does
+  not store it, so `principalCents` is undefined and the whole payment is reported as
+  principal (`TL-15`).
 
 ## Complete trace
 
-- **Public tool / action / schema**: `request_credit` (`borrow_credit`), `get_credit_status` (`get_credit`), `repay_term_loan`, `refinance_loan`, all finance domain.
-- **Registration and availability predicate**: see Stage 1/2; no hidden prerequisite.
-- **Handler**: `request_credit.invoke` (`finance-credit.ts:180`) → `creditDecision` (`credit.ts:385`) → rate/term persistence (`:411-534`).
-- **Engine mutation**: `settleDueCreditDisbursements` (`finance.ts:960`) → `issueTermLoan` (`finance.ts:435`) → `applyEffects`/`postLedgerEntry` (`ledger.ts:150`).
-- **Scheduler/Night caller**: `interestAccrualNight` (`lending-night.ts:63`, `:90`) via `createFinanceSystem` (`finance-system.ts:182`).
-- **Persisted state and invariants**: `finance.termLoans`, `programsState.funds` rate key, ledger `term_loan` balance; `assertFinance` (`invariants.ts:1262-1270`) enforces ledger/loan equality; `assertLedgerBalanced` (`ledger.ts:438`).
-- **Observation/alert**: `get_credit_status.termLoans[].annualInterestBps` (`finance.ts:1465`), `lenderStandingFactor` (`:1474`); `CREDIT_DISBURSED` notice (`finance.ts:1032`).
-- **Ledger/NAV settlement**: `cash`/`term_loan` at issuance (`finance.ts:481-490`); `interest`/`term_loan` at accrual (`finance.ts:542-553`); `term_loan`/`cash` at service/repay (`finance.ts:714-724`, `:930-937`); NAV liability `termLoanDebt` (`scoring.ts:829`).
-- **Evidence class**: **source-verified**; no runtime probe.
+| Element | Detail |
+|---|---|
+| Public tools | `request_credit` (prices and schedules), `issueTermLoan` (Night), `accrueTermLoanInterest` (Night), `serviceDueTermLoans` (Night), `repay_term_loan`, `refinance_loan` |
+| Engine mutation | `applyEffects` → `postLedgerEntry` |
+| Scheduler / Night | `interestAccrualNight`: `accrueInterest` → `accrueTermLoanInterest` → `accrueEmergencyMicroInterest` → `serviceDueTermLoans` → `settleDueCreditDisbursements` |
+| Persisted state | `finance.termLoans`, `finance.cashCents`, `ledger`, `programsState.funds` |
+| Observation | `get_credit_status.termLoans` (id, balance, bps, due date), `get_lender_status`, 14-day obligation wall |
+| Ledger / NAV | `term_loan` credit / debit; `computeNav` counts term debt; invariant reconciles ledger and list |
+| Evidence class | source-verified |
 
-## Finding at this stage
+## Evidence matrix
 
-**TL-E (Low)** — `finance.ts:1462-1474` exposes `rateBps: creditRateBps(authoritativeProduct, authoritativeRating, DEFAULT_PRIME_PCT)` and `request_credit`'s `data.rateBps` (`finance-credit.ts:551`) without the standing factor, while `issueTermLoan` (`finance.ts:458-467`) multiplies the stored rate by `lenderStandingTermFactor`. When lender standing is not neutral (score 50), the agent's quoted rate differs from the rate actually posted on the loan. The factor is separately disclosed, so this is a Low transparency drift rather than hidden state.
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | pass | tools registered once; `repay_term_loan`/`refinance_loan` args present in schema |
+| Reachable | pass | rate and caps computed without hidden state; reachable from any phase |
+| Executed | pass (source) | real handler and engine mutation; no wrapper shadows it |
+| Effective | partial | integer-cent, bounded, state-derived; **but** `equipmentTerm` calibrated band is unused (`TL-17`), there is no amortising schedule (`TL-07`) and `principalCents` is not stored (`TL-15`) |
+| Observable | partial | balances and rates visible in status tools; quote rate differs from charged rate (`TL-11`) |
+| Settled / durable | pass | balanced ledger, invariant, NAV; terminal payout double-counts a year of interest (`TL-13`) |
+| Repeatable | pass | pure functions over persisted state; deterministic |
+
+## Findings
+
+- **TL-07 (High)** — capitalised interest bullet, no amortising instalments.
+- **TL-15 (Low)** — `principalCents` not persisted for credit-product loans; the
+  interest/principal split in `repayTermLoan` is therefore always `0` interest on the
+  first repayments.
+- **TL-17 (Low)** — `CALIBRATED_LENDERS.equipmentTerm` (`6.75–7.75%`) is never read;
+  rating-B `equipment_term` charges `12%`.
+
+## What this stage cannot claim
+
+The arithmetic above is derived from the source constants and formulas; no dispatcher
+call or 365-day run verified that the posted entries appear at runtime.

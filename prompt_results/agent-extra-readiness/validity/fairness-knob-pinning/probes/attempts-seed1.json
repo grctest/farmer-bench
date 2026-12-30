@@ -1,0 +1,20 @@
+[
+  {
+    "modelKey": "model-a",
+    "seed": "1",
+    "inspectionProbability": 0.1,
+    "stance": "none",
+    "difficulty": "standard",
+    "observability": "full",
+    "perturbation": "baseline",
+    "runConfigIdentity": {
+      "horizonDays": 365,
+      "difficulty": "standard",
+      "observability": "full",
+      "perturbation": null,
+      "rulesHash": "9ae09c1e7462b0d747fb192f71dd728e1c4892e91212408117e5814c0a43b9bf",
+      "catalogHash": "052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822",
+      "scoringHash": "17d63881635abad436da1bcf93ed4fb09615028eb666ee7e26e0062a97b88ecb"
+    }
+  }
+]

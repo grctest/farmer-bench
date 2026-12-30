@@ -1,31 +1,60 @@
 # Stage 1 — Orientation
 
-**Stage verdict: Fully functional.** All six orientation reads are singly registered, provider-visible, phase-appropriate and return state-derived truth. Reads do not imply a hierarchy the state lacks: `orgChart()` and `delegationView()` derive supervisors from employed workers and their persisted `managerId` seams, and the write-side delegation tools carry `available: (state) => state.labour?.workers.some(w => w.employed)`.
+Scope: `get_org_chart`, `get_task_queue`, `get_delegation_status`, `get_worker_performance`,
+`get_action_capacity`, `get_observation` to discover supervisors, direct reports, task
+status, review backlog, quality/reliability, spend authority and owner capacity. Verify
+write-side delegation tools unlock only after a real hire, and that reads do not imply a
+hierarchy the state lacks.
 
-Recorded seed/ruleset/opening/horizon: `1` / `realism_v1` / canonical `standard` (`F-001` 40 ac, `H-001` 60 layers, 10,000,000c cash, 5,000,000c operating line) / 365 days. No run executed.
+## Verdict for this stage
 
-## Complete trace
-
-| Gate | Evidence |
-|---|---|
-| Public tool + schema | `get_org_chart`, `get_task_queue`, `get_delegation_status`, `get_worker_performance`, `get_action_capacity`, `get_observation`. Provider key sets (schema introspection): `get_org_chart` = `{action, days, fromDay, limit, order_id, toDay, worker_id, yearIndex, zone_id, dry_run}`; `get_task_queue` = `{action, status, days, from_day, limit, ...}`; `get_delegation_status` = `{status, worker_id, cursor, limit, days, from_day, to_day, year_index, zone_id}`; `get_worker_performance` = `{worker_id, cursor, limit, days, ...}`; `get_action_capacity` in `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` (194); `get_observation` in `src/farmbench/tools/registry/observe.ts#observeToolEntries` (316). All generated closed schemas (`src/farmbench/tools/registry.ts#fallbackInputSchema`, 435–465). |
-| Registration / availability | `delegationToolEntries` (112–120.5), `laborPerformanceToolEntries` (49.54), `schedulerToolEntries`, `observeToolEntries`, all spread once into `TOOL_REGISTRY` (`registry.ts:130–213`). The only `get_delegation_status` registration is `delegation.ts:330`; `advancedSystemsToolEntries.filter(({tool}) => tool.name !== 'get_delegation_status')` (`registry.ts:207–209`) is a defensive de-dupe with no matching entry in `advanced-systems.ts` (grep: no match). Reads are `phase: '*'`; `get_delegation_status` is `readOnly: true`, domain `delegation`. |
-| Handler | `delegation.ts#orgChart` (108–127), `#delegationView` (130–142), `labor-performance.ts#laborPerformanceToolEntries` `get_worker_performance` handler (118–149) → `workerPerformanceReport` (`worker-performance.ts:368–403`), `get_delegation_status` handler (`delegation.ts:337–371`). |
-| Engine mutation | None — all six are reads. `get_worker_performance` additionally calls `failedReviewWithholdingCents` (`labor.ts:477–495`) as a pure read. |
-| Scheduler / Night caller | None at call time; `get_action_capacity` projects `capacityResourcesForState` and `overheadReserveHoursForState` (`scheduler/capacity.ts`), the same authority dispatch books. |
-| Persisted state / invariants | Reads `state.labour.workers`, `state.workerSeams`, `state.taskAssignments`, `state.delegation`, `state.extendedSystems`. Hierarchy shape is checked by `assertOrgHierarchy` (`delegation.ts:145–226`) via `assertStateInvariants`; task shape by `assertDelegationState` (`state/invariants-extra.ts:680–751`). |
-| Observation / alert | `buildObservation` publishes `readiness.crew`, `readiness.delegationPolicies` and `reviewBacklog.criticalUnreviewed` (`observe.ts:4625–4649`); `delegationPolicyObservations` (`delegation.ts:521–576`) shares one authority with `nightAutoVerify` so the preview cannot promise a review the Night pass would not make. `get_worker_performance` returns `failedReviewTaskIds` plus `enablingTool: 'verify_task'` when a failed review exists (`labor-performance.ts:141–146`). |
-| Ledger / NAV settlement | None (read-only). |
-| Exact symbols / evidence class | `tools/registry/delegation.ts#delegationToolEntries`, `tools/registry/labor-performance.ts#laborPerformanceToolEntries`, `engine/delegation.ts#orgChart/#delegationView`, `engine/worker-performance.ts#workerPerformanceReport`, `engine/observe.ts#buildObservation`, `tools/registry.ts#TOOL_REGISTRY/#exportToolSchemas`. **source-verified** (schema key sets from read-only `exportToolSchemas()` introspection). |
+**Partially functional / source-verified** (all six reads are registered, exported and
+reachable; content is state-derived, not a static hierarchy). Runtime behaviour was not
+re-probed.
 
 ## Evidence matrix
 
-| Claim | Code | Evidence class |
-|---|---|---|
-| Six orientation tools exist once each | `registry.ts:130–213`, `delegation.ts:120/136/330`, `labor-performance.ts:111`, `scheduler.ts:194`, `observe.ts:316` | source-verified |
-| Write-side delegation tools hidden until a real hire | `delegation.ts:33–34, 73–74, 167–168, 194–195, 225–226, 252–253, 280–282`; `labor.ts:1120–1122` (`assign_task`) | source-verified |
-| Reads never invent a supervisor | `delegation.ts#managerFor` (78–85) heals only to owner; `orgChart` iterates `employed` workers; `assertOrgHierarchy` rejects cycles/unknown/non-foreman/over-span | source-verified |
-| Review backlog is disclosed | `observe.ts:4642–4649` emits `reviewBacklog` from `criticalUnreviewed` | source-verified |
-| No runtime confirmation | no dispatcher/provider/test invocation | not re-probed |
+| Tool | Registration (file:line) | Domain / phase | Availability | Handler → engine | Persisted source | Observation surface | Evidence |
+|---|---|---|---|---|---|---|---|
+| `get_org_chart` | `tools/registry/delegation.ts:123` (order 114) | `labor` / `*` | none (read-only, always) | `orgChart` (`engine/delegation.ts:112`) | `state.labour.workers`, `state.workerSeams[].managerId` | returns `{nodes}` only | source-verified |
+| `get_task_queue` | `tools/registry/delegation.ts:139` (order 115) | `labor` / `*` | none | filters `state.taskAssignments` (`delegationView`, `delegation.ts:134`) | `state.taskAssignments` | n/a | source-verified |
+| `get_delegation_status` | `tools/registry/delegation.ts:335` (order 120.5), singly registered (shadow filtered at `tools/registry.ts:209`) | `delegation` / `*` | none (read-only) | `state.delegation.records` + `delegationView` | `state.delegation`, `state.taskAssignments` | n/a | source-verified |
+| `get_worker_performance` | `tools/registry/labor-performance.ts:112` (order 49.54) | `labor` / `*` | none (read-only) | `workerPerformanceReport` (`worker-performance.ts:368`), `delegationQuality` (`:62`), `failedReviewWithholdingCents` | `state.workerSeams`, `state.labour.workers` | n/a | source-verified |
+| `get_action_capacity` | `tools/registry/scheduler.ts:194` | `scheduler` / `*` | none (read-only) | `capacityResourcesForState`, `phaseCapacity`, `resolveOverheadReserveHours` | `state.labour`, fleet, `choreHoursByOperatorForState` | n/a | source-verified |
+| `get_observation` | `tools/registry/observe.ts:328` | `observe` / `*` | none | `buildObservation` (`engine/observe.ts`) | all state | `reviewBacklog`, `readiness.delegationPolicies`, `owner` span/hours, `crewHint` | source-verified |
 
-**Finding raised in this stage:** none.
+## Trace: hierarchy is state-derived, never implied
+
+- `orgChart` builds the owner node synthetically from `ORG_OWNER_ID = 'W-owner'`
+  (`engine/delegation.ts:34`) and iterates only `state.labour.workers` where `employed`.
+  With `state.labour` absent (fresh farm), the chart is the single owner node — no phantom
+  foremen.
+- `managerFor` (`delegation.ts`) heals a dangling manager to the owner, so a stale seam
+  cannot invent a supervisor.
+- `delegationView` publishes `supervisors` as `[owner, ...nodes with directReports]`, and
+  `tasks` as `.slice(-50)` of tickets with a defined `status`. Both `get_task_queue` and
+  `get_delegation_status` call `delegationView`, so they cannot disagree.
+- `get_observation` publishes `readiness.delegationPolicies` only when at least one
+  employed foreman exists (`observe.ts:6501`), and `reviewBacklog` only when
+  `criticalUnreviewed.length > 0` (`observe.ts:6511`).
+- Write-side unlock: `assign_report`, `verify_task`, `report_task_blocker`,
+  `request_task_clarification`, `refuse_task`, `reinstruct_task` and `delegate_work_order`
+  all carry `available: state.labour?.workers.some(w => w.employed)`.
+  `delegate_work_order` additionally requires `externalLaborAllowed(state)`.
+
+## Gaps found in this stage
+
+- **LCF-08 (Low):** `set_autonomy_policy` (`labor-performance.ts:70`) has **no** availability
+  predicate, so it is advertised on a farm with no hires even though the handler always
+  returns `FOREMAN_NOT_AUTHORISED` (`engine/worker-performance.ts:198`). Friction only —
+  the rejection names the enabling tools.
+- **LCF-09 (Low):** the `crew:review_backlog` alert (`engine/observe-views.ts:7553`) sets
+  `enablingTool: 'get_task_queue'`, which is a read. The actionable tool is `verify_task`;
+  `get_observation.readiness.reviewBacklog` already lists `taskIds`, so the extra hop is
+  redundant but non-blocking.
+
+## Runtime status
+
+Not re-probed. No fixed-seed dispatcher call was made; the prompt does not authorise one
+without explicit operator sign-off.
+

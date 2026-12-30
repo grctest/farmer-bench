@@ -1,82 +1,32 @@
-# Stage 7 - Dedup
+# 07 — Dedup
 
-Question: do distinct events collide into one id, or does one event fan out into
-misleading duplicates?
+## Scope
 
-**Result: both directions are unguarded in production.** Within one persisted
-`state.notices` list the invariant forbids duplicate ids. Across re-emissions
-and the synthetic merge there is no live check: recurring events fan out into
-`-2`, `-3`, ... twins, and the only twin check runs under an environment flag
-against a synthetic key that can never match a real notice.
+Check that distinct events do not collide into one id or fan out into misleading duplicates.
 
-## What exists
+## What works
 
-- `src/farmbench/engine/observe-alerts.ts#mergeNoticesById` (lines 4706-4715)
-  collapses the persisted + synthetic lists by id, first row wins.
-- `src/farmbench/engine/state/invariants.ts` asserts unique ids across
-  `state.notices` (`assertUnique(state.notices.map(n => n.id), 'notice')`,
-  lines 1394-1397).
-- `src/farmbench/core/ids.ts#uniqueNoticeId` (lines 329-340) suffixes on
-  collision through `#uniqueId` (lines 270-280).
-- `src/farmbench/core/ids.ts#stableNoticeId` (lines 315-327) is the documented
-  stable re-emission convention: the id is the event key verbatim.
+- `uniqueNoticeId(base, notices)` → `uniqueId` (`src/farmbench/core/ids.ts:271-280`) returns `base` if unused and suffixes `-2`, `-3`, … on collision, so distinct emissions sharing a base stay distinct.
+- `stableNoticeId(eventKey)` (`src/farmbench/core/ids.ts:322-329`) returns the event key unchanged, so a caller can re-emit a stable id and dedupe against it.
+- The observation path de-duplicates by id through `mergeNoticesById` (`src/farmbench/engine/observe-alerts.ts:6075`) — duplicates in state collapse to one visible record, and the latest day's emitted notice cannot fan out into misleading duplicates in the view.
+- The cold-exposure comparator id is a deterministic `(year, day, machine)` key (`src/farmbench/engine/machinery.ts#machineColdExposureComparator`), so re-observing the same day does not mint duplicates.
 
-## M4 - Stable re-emission is not enforced; twins accumulate
+## Evidence
 
-- **Evidence:**
-  - `stableNoticeId` has exactly one caller:
-    `src/farmbench/engine/state/invariants-notice-dedup.ts#assertNoticeStableIdReemission`
-    (line 59). No engine subsystem mints a notice through it.
-  - `assertNoticeStableIdReemission` is invoked by
-    `src/farmbench/engine/tick.ts#runTick` only when
-    `FARMBENCH_VALIDATE_SUMMARY === '1'` (lines 18-19, 110-115) - not the default
-    - and with the synthetic event key
-    `SUMMARY-${yearIndex}-${day}-${phase}` (line 112), not a real notice key.
-    The function's twin search (`noticeDedupReport(notices).suffixedTwins.find(f
-    => f.eventKey === stable)`) therefore looks for twins of a key no notice
-    uses and always passes.
-  - Producers using a recurring base with `uniqueNoticeId` mint a new twin on
-    every occurrence: `NOTICE-COOP-CALL-PAID`
-    (`src/farmbench/tools/registry/finance.ts`, line 2685),
-    `NOTICE-CERT-PREMIUM-WITHHELD`
-    (`src/farmbench/engine/certifications.ts`, line 1195).
-- **Impact:** one event class becomes many notices over a season
-  (`NOTICE-COOP-CALL-PAID`, `-2`, `-3`, ...), each consuming a cap slot and
-  each looking like a separate event. Combined with the id sort,
-  `...-10` is evicted before `...-2` (stage 4).
-- **Fix:** mint every notice with `stableNoticeId(eventKey)`; run the
-  re-emission assertion on the real notice list in the default summary tier;
-  keep `uniqueNoticeId` only for genuinely distinct same-tick events and
-  document why each call site needs a suffix.
+- `runtime-probed` — pure `uniqueNoticeId` probe: fresh `NOTICE-SAME`, then `NOTICE-SAME-2`, then `NOTICE-SAME-3`; `stableNoticeId` returns its key; distinct bases stay distinct.
+- `injected-state-probe` — 130 unique injected ids produced 100 unique visible ids (`mergeNoticesById`, sorted, no duplicates).
+- `source-verified` — every emitted state notice is created through `uniqueNoticeId` or an explicit stable event key; the only suffixing route is collision, never a date-less duplicate of one event.
 
-## L6 - The merged view has no uniqueness invariant
+## Latent defect: dedup invariant misreads legitimate suffixes
 
-`mergeNoticesById` dedupes persisted + synthetic rows, and `noticeCount` is
-computed *after* the merge (stage 5). A collision between a persisted notice and
-a synthetic cold-exposure id would silently hide the persisted event from both
-the list and the count. No invariant covers the merged view - the hub only sees
-`state.notices` - so this is an unguarded seam rather than an observed bug.
-Fix: assert merged uniqueness (or namespace synthetic ids) at the
-`buildObservationTail` seam.
+- `assertNoticeStableIdReemission` (`src/farmbench/engine/state/invariants-notice-dedup.ts:55`) is called from `src/farmbench/engine/tick.ts:110-118`, gated behind `FARMBENCH_VALIDATE_SUMMARY=1`.
+- It strips a trailing `-\d+` from a notice id to form an "event key", then calls `noticeDedupReport` which reports any `X` plus `X-2` pair as a `suffixedTwins` finding (`invariants-notice-dedup.ts:18-50`). A list `['NOTICE-X','NOTICE-X-2']` produced by the intended collision suffixing therefore throws `re-emitting NOTICE-X changed its notice id` (pure probe confirmed).
+- Any state with two same-day emission bases (e.g. two `NOTICE-INPUT-ETA-<year>-<day>` short fills, `src/farmbench/tools/registry/inputs.ts:458`) would fail this check whenever the env flag is on.
+- Fix: give `uniqueNoticeId` suffixed ids a marker that is not numeric (or include an emission index in the base at each call site), and have `noticeDedupReport` distinguish "same event re-emitted" from "same base, distinct event".
 
-## L7 - `uniqueNoticeId` is also the generic record-id allocator
+## Second dedup seam: scheduler `emit` effects ignore `uniqueNoticeId`
 
-Call sites use it for non-notice ids: `SEC-` security controls
-(`src/farmbench/engine/farm-security.ts`, line 231), `CART-` assignments
-(`src/farmbench/engine/harvest-logistics.ts`, line 100), `POND-` ids
-(`src/farmbench/engine/animal-enterprises.ts`, line 1157) and forage inventory
-lots (`src/farmbench/engine/forage.ts`, line 706).
-`lat.md/core-primitives.md#Identifiers` describes it as the notice-id seam, so
-the name and ownership claim are wider than the function. Fix: rename the
-generic helper (`uniqueId` is already the implementation) and keep a
-notice-specific wrapper.
+- `src/farmbench/engine/effects.ts:172-183` (`case 'emit'`) mints `id: NOTICE-${String(state.notices.length + 1).padStart(6, '0')}`. This is the only emitter path I found that does not use `uniqueNoticeId` or a stable event key.
+- Because `state.notices` is currently append-only, ids do not collide today (the seed-1 day-1…5 natural run contained none of these ids), but any retention/pruning makes `length + 1` re-mint an existing id, and every numeric id collapses to the dedup event key `NOTICE` under the `-\d+$` rule.
+- Fix: route this case through `uniqueNoticeId` with a base that names the effect (code + day), or a stable event key.
 
-## A false-positive twin detector
-
-`noticeDedupReport` (`invariants-notice-dedup.ts`, lines 18-47) derives an
-event key with `id.replace(/-\d+$/, '')`. Legitimately numbered ids collide:
-`NOTICE-TILE-BLOWOUT-F-001-0-120` and `...-121` are two different storms but
-both reduce to `...-F-001-0`. The report is advisory (no production caller
-outside the flag), but it is the only published twin summary and it cannot
-distinguish a suffix twin from a dated event. Fix: compare against the producer's
-declared event key, or require `stableNoticeId` so the key is explicit.

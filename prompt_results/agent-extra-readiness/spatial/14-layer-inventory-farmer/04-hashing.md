@@ -1,67 +1,47 @@
-# Stage 4 — Hashing
+# 04 — Hashing
 
-**Question:** change one non-moisture layer; does the cell checksum change? Does the
-checksum cover the full layer list when grid-tick commits a night?
+## Question
 
-## Contract (docs)
+Change one non-moisture layer; does the cell checksum change, proving the hash covers it?
 
-- `lat.md/spatial-internals.md#Cell addressing and hashing` (lines 21–23):
-  `hashCells` folds chunk-ordered cells into a parity digest with a hoisted `DataView`,
-  FNV-1a over little-endian Float32 bits, byte-identical to the per-cell form.
-- `lat.md/spatial-realism.md#Grid truth` (line 23): `gridLiveChecksum` hashes live bytes
-  (not the cached nightly checksum) "so a dropped zone write shows up immediately".
-- `lat.md/spatial-realism.md#Grid snapshots` (line 43): archive checksum is refreshed at
-  Night; `GridSnapshot` checksum is a FNV digest over the rasters with a `checksumV2` that
-  restore requires.
+## Answer
 
-## What works (source-verified)
+**Yes.** The checksum is a full-inventory hash, not a moisture hash.
 
-`src/farmbench/engine/spatial/grid.ts#hashCells` (283–343) takes an arbitrary
-`ReadonlyArray<Float32Array>` and hashes every supplied layer for every visited cell in
-sorted-chunk order. Coverage is therefore determined by the caller's array list:
+## Source verification
 
-| Caller | Layers hashed | Live-caller chain |
+- `src/farmbench/engine/spatial/grid.ts#hashCells` folds every supplied `Float32Array` per cell in row-major chunk order using FNV-1a over little-endian Float32 bits.
+- `src/farmbench/engine/spatial/io.ts#snapshotGrid` calls `hashCells(field.grid, LAYER_NAMES.map(...))` for all 18 layers.
+- `src/farmbench/engine/spatial/grid-tick.ts#gridLiveChecksum` hashes `LAYER_NAMES` (18) + `tickWeight` + `tickWeightThermal` + six `runningDayQ` accumulators + `qDay` per field, then folds the per-field digests into one world hash.
+- `src/farmbench/engine/spatial/grid-tick.ts#refreshChecksum` (called at Night after a close) hashes all 18 layers via `hashCells`.
+- `lat.md/spatial-internals.md#Cell addressing and hashing` documents the canonical address and FNV-1a digest.
+
+## Runtime probe (`--seed 1`)
+
+After a fallow day on the 64×64 m field, mutating `layers.nitrogenKgHa[0] += 10`:
+
+| Digest | Before | After |
 |---|---|---|
-| `grid-tick.ts#ensureFieldGrid:778–781` | all 18 `LAYER_NAMES` | `applyGridTickToState` → `ensureFieldGrid` |
-| `grid-tick.ts#refreshChecksum:813–820` | all 18 `LAYER_NAMES` | Night branch `grid-tick.ts:1732` when `closed > 0` |
-| `grid-tick.ts#gridLiveChecksum:295–319` | 18 layers + 2 weights + 6 `runningDayQ` + `qDay` | `get_grid_status` (`grid.ts:101`), replay (`grid-snapshots.ts:262`) |
-| `grid-tick.ts#shardParityNoticeForEntry:1522` | all 18 `LAYER_NAMES` | `applyGridTickToState:1632` when parity opt-in |
-| `io.ts#snapshotGrid:110–113`, `io.ts#restoreGrid:183–189` | all 18 `LAYER_NAMES` | snapshot/restore path |
+| `gridLiveChecksum()` | `e0921b97` | `2d51e8f7` |
+| `hashCells(grid, [nitrogenKgHa])` | `5a33a4a9` | `756a9d7b` |
+| `entry.checksum` (archive, Night-refreshed) | `5cdd27d8` | `5cdd27d8` (unchanged until next Night) |
 
-- **Non-moisture mutation is observable in the hash.** The only live engine writer of a
-  non-moisture layer in a default run is queue-then-drain of zone-commit N/P/K/pH/OM/
-  spray deltas: `crop-zone-commit.ts:1590,1599` → `grid-tick.ts#queueZoneCommitDelta:444`
-  → `drainZoneCommitDeltas:470` → `applyZoneCommitDeltas:511` (writes
-  `layers.nitrogenKgHa`/`phosphorusKgHa`/`potassiumKgHa`/`ph`/`organicMatterPct`/
-  `sprayDeposit` at 546–585). Those layers are in every `LAYER_NAMES.map(...)` hash list,
-  so both `gridLiveChecksum` (immediately) and the archive `entry.checksum` (at the next
-  Night `refreshChecksum`) move.
-- `gridLiveChecksum` covers non-raster bytes too (weights, six channels, `qDay`), so an
-  accumulator drift changes it even when rasters do not.
+The live checksum and the direct non-moisture layer hash both change, proving the non-moisture layer is covered. The Night-refreshed archive checksum is intentionally updated only when a Night close runs; that is a cadence choice, not missing coverage.
 
-## What is broken or missing
+## What works
 
-- **F4-style nuance (now mitigated):** `entry.checksum` is a *last-closed/archive* value.
-  `applyGridTickToState` deliberately does not refresh it on M/A/E ticks
-  (`grid-tick.ts:1832–1835`); `refreshChecksum` runs at Night only when `closed > 0`
-  (1732). The tool now publishes both `checksum` and `liveChecksum`
-  (`grid.ts:100–101`), so the distinction is visible to an agent, but the field named
-  `checksum` in `get_grid_status` is not the live digest. This is documented in code, not
-  a hash-coverage defect; keep it labelled correctly in any new layer block.
-- `get_grid_status` exposes `deltaChecksum` per layer from the persisted wire record
-  (`grid.ts:178–184`), but only for layers present in `snapshotLayers`; it does not expose
-  per-cell checksums, so "change one non-moisture layer and watch the cell checksum" is
-  only verifiable through the whole-world `liveChecksum` scalar, not a per-cell value.
+- Every one of the 18 named layers is covered by `hashCells`.
+- Quality channel accumulators and closed `qDay` are covered by `gridLiveChecksum`.
+- Snapshot integrity uses `checksumV2` over rasters, weights, accumulators, `qDay` and dirty bits (`src/farmbench/engine/spatial/io.ts#gridSnapshotChecksumV2`).
+
+## What is broken or missing for an agent
+
+1. **Checksums are visible, but layer attribution is not.** `get_grid_status` returns `checksum` and `liveChecksum`, so an agent can detect a change, but cannot tell which layer changed because no per-layer values are exposed.
+2. **`liveChecksum` is whole-world.** `src/farmbench/tools/registry/grid.ts` computes `gridLiveChecksum(gridContext.gridWorld)` once and attaches the same value to every field row. An agent cannot attribute a checksum change to a field when multiple fields exist.
+3. **The archive checksum lags behind live state.** `entry.checksum` is stale between Night closes by design; an agent that reads only `checksum` after a daytime mutation sees no change and may conclude the layer is unhashed.
 
 ## How to fix
 
-No change to `hashCells` or its caller lists. Optional: in `liveGridSummary`, label the two
-fields explicitly (`archiveChecksum` / `liveChecksum`) and add a per-layer `deltaChecksum`
-to the paged layer block proposed in H1, so an agent can attribute a checksum move to a
-named layer without a test harness.
-
-## Evidence
-
-source-verified by the caller table above; no fixed-seed dispatcher probe was run
-(operator constraint). Note: `bun scripts/bench/tick-bench.ts` was named as a probe but
-was not executed.
+- Add `fieldLiveChecksum` per field (hash only that field entry's arrays) to `liveGridSummary`.
+- Document on the `checksum` field that it is the last Night-close archive checksum, while `liveChecksum` is live.
+- Pair checksums with per-layer means/extents (same fix as [01-orientation.md](01-orientation.md)).

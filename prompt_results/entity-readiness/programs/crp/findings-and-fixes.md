@@ -1,131 +1,113 @@
-# Findings and fixes: CRP (`crp`)
+# Findings and fixes — CRP (`crp`) program
 
-Evidence: **source-verified** static re-derivation of the current tree. No runtime probe, no test command, no live provider. Prior-folder text is **historical** only.
+Re-derived from the current `src/` and `lat.md/` tree on 2026-12-29. All findings are `source-verified` unless marked. No runtime probe was executed.
 
-## Severity register
-
-| ID | Severity | Status | Title | Stages |
-|---|---|---|---|---|
-| CRP-01 | **High** | Open (re-derived current) | Breach detection ignores harvested/failed cash crops and the persisted `crp_planting` violation | 5, 8 |
-| CRP-02 | Medium | Open (re-derived current) | Enrollment never applies the published CRP signup window | 2 |
-| CRP-03 | Medium | Open (re-derived current) | Acreage gate not crop/parcel-scoped; 5% spot tolerance inert on CRP | 3 |
-| CRP-04 | Medium | Open (re-derived current) | 10–15 year commitment is metadata; enrollment is an indefinite annuity | 1, 8 |
-| CRP-05 | Medium | Open (re-derived current) | Pre-enrollment timing/eligibility undisclosed; late enrollment silently forfeits the year | 3, 5, 7 |
-| CRP-06 | Low | Open (re-derived current) | Once-guard/payment readout gaps and read-tool deadline hint | 5, 7 |
-| CRP-07 | Low | Open (re-derived current) | Orphan eligibility helper and dead provisional rate constant | 1, 2, 6 |
-| CRP-08 | Low | Open (re-derived current) | `enroll_crp` provider schema omits advertised `leaseId` | 2 |
-| CRP-09 | Low | Open (re-derived current) | Stale "blocks planting" description and enrolled-parcel hint | 2, 5, 7 |
-
-Counts: Critical 0 · High 1 · Medium 4 · Low 4.
+Ranking: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead, materially misleading, economically exploitable, or major compliance gap; **Medium** = partial mechanic, hidden state, material agent friction; **Low** = localized schema/doc/helper drift.
 
 ---
 
-## CRP-01 — High — Breach detection can be evaded by harvesting before the sweep
+## CR-01 — High — CRP enrolment never enforces the day-30 enrolment deadline or the signup window
 
-**Evidence.** `src/farmbench/engine/finance/transfers-night.ts#crpRentalNight:338-346` decides breach only from `field.cropStand`: it requires a stand to exist and be non-`failed`, then checks membership in `CRP_CONFORMING_COVER_CROPS = {cover_mix}`. Grain harvest removes the stand (`engine/crop-completion-harvest.ts:453`; realism zone harvest `engine/crop-zones.ts:1476`), and a failed stand is explicitly excluded (`transfers-night.ts:343`). Planting on an enrolled parcel does record a `crp_planting` violation (`tools/registry-work-order-planting.ts:901-909`, priced 25,000c in `engine/compliance.ts:828`), but `crpRentalNight` never reads that violation; the only price on it is a 10% nightly inspection lottery (`engine/finance/compliance-night.ts#inspectionLotteryNight:36-61`). Net: an agent can plant and harvest a cash crop on the enrolled parcel before day 275 (or 200) and still collect the ~936,250c rental, facing at most a probabilistic 25,000c fine. This is an economically exploitable compliance gap and contradicts `lat.md/information-programs.md:79` ("any enrolled parcel whose cover was cash-cropped is withheld, fined 25,000 cents ... and unenrolled").
+- **Where**: `src/farmbench/tools/registry/leases.ts` (`enroll_crp` handler); `src/farmbench/engine/programs.ts#crpEnrollmentGateCode` / `#crpEnrollmentEffects` (`gates` argument).
+- **Reality**: `crpEnrollmentGateCode` defines `SIGNUP_WINDOW_CLOSED` and `MISSED_ENROLMENT`, and `crpEnrollmentEffects` accepts a `gates` record, but no production caller ever passes one. `enroll_crp` never reads `FSA_ENROLMENT_DEADLINE_DAY` (30) or `fsaSignupOpen` (259–345) and will enrol a parcel on any phase-valid day of the year. The deadline gate is dead vocabulary.
+- **Fix**: in `enroll_crp`, build the gate inputs from state (parcel eligibility, timely acreage report, `signupOpen: fsaSignupOpen(state.clock.day) || state.clock.day <= FSA_ENROLMENT_DEADLINE_DAY`) and pass them to `crpEnrollmentEffects`; on a closed gate return a specific non-destructive `SIGNUP_WINDOW_CLOSED` / `MISSED_ENROLMENT` code with `enablingTool`, deadline day and window. Do not hard-code a day-30 cutoff without also fixing CR-02.
+- **Positive regression**: fixed-seed run; `enroll_crp` on day 31 (after deadline, outside window) → rejected `MISSED_ENROLMENT`, state byte-identical. `enroll_crp` on day 20 with a timely report → `OK`.
+- **Negative regression**: legitimate late-window enrolment (day 260 inside the Sep–Dec window, if the chosen policy allows) must not be rejected by the day-30 branch.
 
-**Exact fix.** In `engine/finance/transfers-night.ts#crpRentalNight`, replace/augment `crpCoverCashCropBreached(state, parcelId)` with a state-derived predicate that also returns true when the parcel-year has a persisted `crp_planting` violation (`state.extendedSystems.compliance.violations` filtered by `fieldId` on that parcel and current `yearIndex`) or a current-year cash-crop harvest record for a field on the parcel (`state.harvestLog` / field history), in addition to a live non-conforming stand. Keep the conforming `cover_mix` exemption. Withhold, fine/clawback and unenroll through the existing once-keyed path (`transfers-night.ts:380-419`) and mark the violation `inspected`/settled so the inspection lottery cannot double-fine the same breach (add a `settlement:crp-breach` marker check).
+## CR-02 — High — source-derived impossibility: the only eligible parcel is unreachable before the day-30 enrolment deadline
 
-- **Positive regression:** enroll `crp_ready_strip_35`, plant and harvest a cash crop before day 275, run the sweep → rental withheld, one 25,000c fine (or lease clawback), parcel unenrolled, one `CRP_BREACH` notice.
-- **Negative regression:** parcel left fallow or standing in conforming `cover_mix` → full capped rental posts once and no breach notice.
+- **Where**: `src/farmbench/catalog/data/land-auctions/auctions.json` (`auction_crp_ready_sale`: `opens_day: 120`, `closes_day: 135`) and `src/farmbench/engine/programs.ts#FSA_ENROLMENT_DEADLINE_DAY` (30); opening state from `buildStartingState` holds only the leased, non-`program_eligible` `home_place_40`.
+- **Reality**: with CR-01 fixed at face value, an agent cannot meet the day-30 enrolment deadline because the only `program_eligible` parcel can only be purchased on days 120–135. This is an arithmetic impossibility, not a runtime observation.
+- **Fix**: align the program calendar — either move the CRP-eligible auction before day 30 (e.g. `opens_day: 5`, `closes_day: 25`), give the opening lease a `program_eligible` parcel, or publish a distinct CRP enrolment window that matches the auction.
+- **Positive regression**: fixed-seed 365-day run: acquire `crp_ready_strip_35` and enrol successfully in the same year, then receive the rental.
+- **Negative regression**: an attempt to enrol a non-eligible parcel still fails; an attempt before acquiring the parcel still fails.
 
----
+## CR-03 — High — provider schema for `enroll_crp` omits `leaseId`, so the documented leased-parcel path cannot be expressed
 
-## CRP-02 — Medium — Published CRP signup window is never enforced
+- **Where**: `src/farmbench/tools/registry/leases.ts` (`enroll_crp` description + handler read of `leaseId`/`lease_id`); `src/farmbench/tools/input-schema-fallbacks.json` (`tools.enroll_crp` key list); `exportToolSchemas()`.
+- **Reality**: the exported `enroll_crp` schema contains `parcelId` only. It does **not** contain `leaseId` (nor `lease_id`), although the handler requires `signedLease !== undefined` for leased parcels and the description says "A leased parcel needs an active leaseId". A schema-constrained provider cannot supply it; the handler then returns `VALIDATION_ERROR` ("CRP enrollment requires an owned parcel or a leased parcel with an active leaseId").
+- **Fix**: add `leaseId`/`lease_id` to the generated `enroll_crp` arg surface (`input-schema-fallbacks.json` `tools.enroll_crp`) and declare the conditional requirement (leaseId required when the parcel's tenure is leased) in `REQUIRED_TOOL_ARGS`/`CONDITIONAL_REQUIRED_TOOL_ARGS` in `src/farmbench/tools/registry.ts`.
+- **Positive regression**: `validateToolArgs(enroll_crp, { parcelId, leaseId })` accepted; enrolling a leased eligible parcel with an active lease returns `OK` and returns `leaseId` in data.
+- **Negative regression**: a leased parcel without `leaseId` is refused with an explicit `LEASE_REQUIRED` rejection that names the missing enabling action, and no state changes.
 
-**Evidence.** `engine/programs.ts#crpEnrollmentGateCode:722-752` defines `PARCEL_NOT_PROGRAM_ELIGIBLE`, `MISSING_ACREAGE_REPORT`, `ACREAGE_REPORT_LATE`, `SIGNUP_WINDOW_CLOSED` and `CrpEnrollmentGateInput`, but `tools/registry/leases.ts#enroll_crp:2249-2254` calls `crpEnrollmentEffects(...)` with only four positional arguments and no `gates`, so its `gateCode` is unconditionally `'OK'` (`programs.ts:767`). The handler re-implements only the catalog-feature and timely-acreage checks (`leases.ts:2143-2188`) and never calls `programSignupOpen(state.clock.day)` (`programs.ts:286-288`; window days 259–345 at `calibrated-finance.ts:286-295`). `SIGNUP_WINDOW_CLOSED` is not a registered tool result code (`tools/tool-codes.ts`). A parcel can be enrolled on any M/A/E day.
+## CR-04 — High — CRP cover-breach check is snapshot-only, so harvest/failure before the sweep escapes withholding, fine and unenrolment
 
-**Exact fix.** In `leases.ts#enroll_crp`, build `CrpEnrollmentGateInput` from `crpCatalogParcelEligible(catalogParcel)`, a parcel/crop-scoped timely acreage report (see CRP-03), and `programSignupOpen(state.clock.day)`; call `crpEnrollmentGateCode` and return its code with unchanged state before appending `crp:<parcelId>`. Register `SIGNUP_WINDOW_CLOSED`, `PARCEL_NOT_PROGRAM_ELIGIBLE` and `ACREAGE_REPORT_LATE` in `tools/tool-codes.ts#TOOL_RESULT_CODES`/`DOMAIN_REJECTION_CODES`, and pass the same `gates` object into the `crpEnrollmentEffects` call so its emitted `gateCode` is truthful. Add the signup window to `get_programs`'s pre-enrollment disclosure (CRP-05).
+- **Where**: `src/farmbench/engine/finance/transfers-night.ts#crpCoverCashCropBreached` (returns `false` when `field.cropStand === undefined` or `stage === 'failed'`); `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestFieldChanges` (harvest removes `cropStand` upstream of the sweep).
+- **Reality**: the breach is evaluated only at the single payment sweep (day 200/275). A cash crop planted on an enrolled parcel that is harvested (stand deleted) or fails before the sweep leaves `cropStand` empty, so the parcel is treated as compliant: rental paid, no 25,000¢ fine, not unenrolled — while a `crp_planting` violation sits on record.
+- **Fix**: in `crpRentalNight`, consult the persisted violation record for the parcel-year (e.g. `extendedSystems.compliance.violations.some(v => v.kind === 'crp_planting' && v.yearIndex === clock.yearIndex && filedFieldBelongsTo(parcelId))`) rather than the instantaneous `cropStand`; or stamp a persisted breach marker at planting time.
+- **Positive regression**: plant a cash crop on `crp_ready_strip_35`, harvest it before day 200, tick the sweep → rental withheld, 25,000¢ fine, parcel unenrolled, `CRP_BREACH` notice.
+- **Negative regression**: a conforming `coverMixCatalog` cover stand present at the sweep (or no stand at all, e.g. an idle enrolled parcel) receives the rental.
 
-- **Positive regression:** enroll on day 300 (inside 259–345) with a timely report → success with `gateCode: 'OK'`.
-- **Negative regression:** enroll on day 100 → `SIGNUP_WINDOW_CLOSED`, unchanged state, no cash; a late report yields `ACREAGE_REPORT_LATE` before the signup check.
+## CR-05 — Medium — the CRP acreage report is not tied to the enrolled parcel; the 5% spot-check tolerance is never applied
 
----
+- **Where**: `src/farmbench/tools/registry/leases.ts` (`enroll_crp` `timelyAcreageReport` — checks only that *some* current-year report exists); `src/farmbench/engine/programs.ts#acreageSpotCheck` / `#FSA_ACREAGE_SPOT_TOLERANCE_PCT` (used only by `postFsaArcPlc`/`fsaPaymentReadout`).
+- **Reality**: any crop's report of any acreage satisfies the CRP enrolment prerequisite. No CRP-specific record of filed acreage versus the parcel's acres is ever produced or checked.
+- **Fix**: require a current-year report for the CRP parcel (or the `cover_mix` crop) and apply `acreageSpotCheck({filedAcres, plantedAcres: parcelAcres, tolerancePct: FSA_ACREAGE_SPOT_TOLERANCE_PCT})` on CRP enrolment/settlement; failure returns `ACREAGE_SPOT_CHECK_FAILED` non-destructively.
+- **Positive regression**: filed 35 ac for the 35 ac parcel → accepted. Negative: filed 10 ac (or 400 ac) → rejected with `ACREAGE_SPOT_CHECK_FAILED` and a `get_programs` readout.
 
-## CRP-03 — Medium — Acreage gate is not parcel/crop-scoped and ignores the 5% tolerance
+## CR-06 — Medium — one CRP breach is priced twice (Night fine + inspection-lottery fine)
 
-**Evidence.** `leases.ts:2167-2175` accepts any `acreage_report:` entry whose `yearIndex` matches, with no crop or parcel linkage; a filed corn report for the home field therefore unlocks the 35-acre CRP strip. `programs.ts#FSA_ACREAGE_SPOT_TOLERANCE_PCT = 5:923` and `#acreageSpotCheck:1748-1796` are consumed only by `fsa.ts#fsaPaymentReadout` and `postFsaArcPlc:1588-1592` (ARC/PLC); no CRP caller exists.
+- **Where**: `src/farmbench/engine/finance/transfers-night.ts#crpRentalNight` (25,000¢ `fines` posting) and `src/farmbench/engine/compliance.ts#INSPECTION_FINE_CENTS.crp_planting = 25000` consumed by `inspectionLotteryNight`.
+- **Reality**: planting on an enrolled parcel records a `crp_planting` violation *and* triggers a 25,000¢ Night fine at the sweep; the same violation also enters the 10% nightly inspection lottery and can be fined 25,000¢ (× repeat multiplier) again.
+- **Fix**: choose one pricing authority — e.g. remove `crp_planting` from `INSPECTION_FINE_CENTS` (or skip the Night fine when an uninspected `crp_planting` violation exists for the parcel-year).
+- **Positive regression**: breach → exactly one 25,000¢ `fines` debit across the year. Negative: a non-CRP violation still fines only through the lottery.
 
-**Exact fix.** In `leases.ts#enroll_crp`, resolve the crops of the fields on `parcelId`, require `filedAcreageFor(applications, yearIndex, crop) !== null && acreageReportTimely(...)` for at least one such crop, and run `acreageSpotCheck({filedAcres: report.filedAcres, plantedAcres: <parcel cover acres>, tolerancePct: FSA_ACREAGE_SPOT_TOLERANCE_PCT})`; reject a failed check with a specific code and `enablingTool: 'file_acreage_report'`. Reuse the same helpers in the `CrpEnrollmentGateInput` built for CRP-02.
+## CR-07 — Medium — `get_programs` hides CRP entirely until after enrolment and omits eligibility, enrolled acres, signup/enrolment/report deadlines and the rate
 
-- **Positive regression:** a timely report naming the parcel's crop/acres enrolls successfully.
-- **Negative regression:** a report for an unrelated crop, or a filed-vs-cover variance above 5%, returns a specific rejection with unchanged state.
+- **Where**: `src/farmbench/tools/registry/observe.ts` `get_programs`, CRP block gated by `crpParcels.length > 0`; `namedDeadlines` gated by `apps.some(a => a.startsWith('crp:'))`.
+- **Reality**: before enrolment, neither `get_programs` nor `buildObservation` discloses that CRP exists, which parcels are eligible (only `get_land_auctions` incidentally flags `programEligible`), the signup window, the enrolment deadline, the acreage-report deadline, or the per-acre rate. After enrolment, the block returns parcel ids (no acres) and no deadlines beyond the rental day.
+- **Fix**: always emit the CRP block with `eligibleParcels`, `enrolledParcels`, `enrolledAcres`, `signupWindow`, `enrolmentDeadlineDay`, `acreageReportDeadlineDay`, `annualPaymentCentsPerAcre`, and a `crp_enrollment` deadline pointing at `enroll_crp`.
+- **Positive regression**: fresh state `get_programs` includes the CRP terms and `eligibleParcels`; an un-enrolled agent can plan the enrolment. Negative: a non-eligible parcel never appears in `eligibleParcels`.
 
----
+## CR-08 — Medium — the 10–15-year "land commitment" is readout metadata only; `unenroll_crp` exits for free
 
-## CRP-04 — Medium — No 10–15 year term; enrollment is an indefinite annuity
+- **Where**: `src/farmbench/engine/calibrated-finance.ts#crpContractYears`, `CALIBRATED_PROGRAMS.crp.min/maxContractYears`; `src/farmbench/tools/registry/leases.ts` `unenroll_crp`; `src/farmbench/engine/state/invariants-extra.ts#assertProgramsState`.
+- **Reality**: no term/enrolment year is persisted with `crp:<parcelId>`, there is no expiry and `unenroll_crp` removes the key with no clawback or notice. `crpContractYears()` has zero callers and is never exposed in `get_programs` (which publishes only min/max).
+- **Fix**: persist a contract record (e.g. `crp_contract:<parcelId>:<startYear>` in `programsState.applications` or a `crpTerms` field on the parcel), enforce or price early exit in `unenroll_crp` (return `CRP_CONTRACT_ACTIVE` unless a clawback is posted), and expose the remaining term in `get_programs`.
+- **Positive regression**: enrolled in year 0 → `get_programs` shows term 10–15 with 1 year elapsed; `unenroll_crp` in year 1 returns the penalty. Negative: after the contract term expires, `unenroll_crp` succeeds with no penalty.
 
-**Evidence.** `engine/calibrated-finance.ts#CALIBRATED_PROGRAMS.crp.minContractYears/maxContractYears:359-360` and `#crpContractYears:402-408` are published through `get_programs` (`observe.ts:1390-1393`), but the only persisted enrollment key is the unscoped `crp:<parcelId>` (`leases.ts:2221`). `crpRentalNight` has no start-year or expiry check (`transfers-night.ts:361-470`), so the rental repeats for every future year. `lat.md/information-programs.md:41` documents this as metadata-only, and `lat.md/scoring.md` has no CRP bucket/liability.
+## CR-09 — Low — the published CRP payment day (275) disagrees with actual settlement (day 200)
 
-**Exact fix.** Persist a typed CRP enrollment record (or a `crp:<parcelId>:<startYearIndex>` marker) with `startYearIndex`, `contractYears = crpContractYears()` and an `expiresAtYearIndex`; read it in `crpRentalNight` to skip/expire parcels past the term and emit a `CRP_CONTRACT_EXPIRED` notice; publish `startYearIndex`, `remainingYears` and `expiresAtYearIndex` in `get_programs`. Keep `unenroll_crp` as the early-exit path with the existing clawback. Mirror the marker key in `crpConservationConflict`, `assertProgramsState` and the `observe-views.ts` hint.
+- **Where**: `src/farmbench/engine/finance/transfers-night.ts#crpRentalNight` (`clock.day === crpPaymentDay() || clock.day === CRP_PAYMENT_DAY`); `src/farmbench/engine/calibrated-finance.ts#CRP_PAYMENT_DAY = 200`; `lat.md/finance-night.md` ("calibrated October sweep").
+- **Reality**: `crpPaymentDay()` = 275, but the legacy alias 200 fires first, so in a fresh run the rental posts on day 200 (≈ July 20), 75 days before the date `get_programs`, `enroll_crp` (`nextPaymentDay`) and `namedDeadlines` publish. Docs call it an October sweep.
+- **Fix**: keep the day-200 alias only for legacy persisted state (e.g. gate it on a persisted marker), or publish day 200 / adjust the month; update the doc comment.
+- **Positive regression**: fresh run posts the rental on the advertised due day and `get_programs` shows the same day. Negative: a legacy saved state that only understands day 200 still settles.
 
-- **Positive regression:** rental posts in each contracted year and stops after `crpContractYears()` with an expiry notice and cleared marker.
-- **Negative regression:** one parcel's expiry does not affect another parcel's independently started contract; `unenroll_crp` still clears only the named parcel.
+## CR-10 — Low — observation emits a permanent "pending review" notice and non-actionable enabling tools
 
----
+- **Where**: `src/farmbench/engine/finance/compliance-night.ts:142` (regex includes `crp`); `src/farmbench/tools/registry/observe.ts` CRP deadline `enablingTool: 'get_programs'`; `observe-alerts.ts:1246` `enablingTool: 'enroll_crp'`; `observe-views.ts:2504`.
+- **Reality**: every Night while enrolled emits `PROGRAM_APPLICATION_PENDING: "Program applications are pending review: crp:<parcel>"` although enrolment is live and pays, and the enabling tool on the rental deadline/hint points back at `enroll_crp`/`get_programs` rather than a useful next action.
+- **Fix**: exclude settled `crp:` keys from the pending-review regex (or replace with a `CRP_ENROLLED` status), and set the rental deadline's enabling tool to `get_programs`/`unenroll_crp` as appropriate.
+- **Positive regression**: after `enroll_crp` returns `OK`, no `PROGRAM_APPLICATION_PENDING` notice is emitted for the CRP key. Negative: a genuinely pending `arc_plc:` election still emits the notice.
 
-## CRP-05 — Medium — Late enrollment silently forfeits the year; eligibility/timing undisclosed before enrollment
+## CR-11 — Low — doc/source drift: `fsaEligibility` "payment limits", wrong `crpEnrollmentEffects` readout, dead helpers
 
-**Evidence.** `crpRentalNight` stamps `crp_paid:<year>` inside the sweep-day branch even when no parcels are enrolled or all amounts are zero (`transfers-night.ts:358-359,464-470`), so an enrollment after day 275 (or 200) yields no payment that year. `enroll_crp` has no payment-day gate (`leases.ts:2127-2256`). Before enrollment, `get_programs` emits no CRP row (`observe.ts:1375-1407`), `buildObservation` adds no `crp:rental` deadline (`observe-alerts.ts:1014-1016`), and the only eligible-parcel list is the `apply_grant` redirect response (`tools/registry/programs.ts:521-542`) — which an agent discovers only by attempting a CRP application. The published signup window (days 259–345) extends past the sweep day 275, so a window-valid enrollment can be too late to pay.
+- **Where**: `lat.md/information-programs.md:37` says `fsaEligibility` "checks the FSA_AGI_CEILING_CENTS and payment limits"; source `fsaEligibility` checks AGI, base acres, deadlines and conservation compliance only — payment limits live in `arcPaymentCents`/`plcPaymentCents`. `crpEnrollmentEffects` returns `rentObligationAcres = totalAcres` for an owned parcel (owned parcels have no rent obligation); `landlordStandingDelta` is never applied; `crpCatalogParcelEligible` and `crpContractYears` have zero callers; `CALIBRATED_PROGRAMS.crp.noCommercialUseWithoutEmergency` is never read.
+- **Fix**: reword the doc to name the actual payment-limit owners; fix `rentObligationAcres` to return `rented ? totalAcres - excludedFromRent : 0`; either consume or delete the zero-caller helpers/constants.
+- **Positive regression**: doc claim matches source symbol behaviour; owned parcel run returns `rentObligationAcres: 0`. Negative: a rented, consented parcel still returns `0`; a rented, unconsented parcel still returns `totalAcres`.
 
-**Exact fix.** (a) Publish a pre-enrollment CRP discovery row in `get_programs` (eligible held parcels via `crpCatalogParcelEligible`, `paymentDay: crpPaymentDay()`, `signupWindow`, `acres`, `annualPaymentCents(parcel.acres)`) and add a `crp:eligibility` deadline/observation row before enrollment. (b) Do not stamp `crp_paid:<year>` when no CRP rental was due; or, if the sweep marker must remain for hash stability, gate `enroll_crp` after the sweep with `TOO_LATE_FOR_CR_PAYMENT` naming the next year, and disclose that in the same row. Register any new code in `tool-codes.ts`.
+## CR-12 — Low — `enroll_crp` tool description is stale ("provisional annual rental", "blocks cash-crop planting")
 
-- **Positive regression:** before day 275 an agent reads the eligible parcel, payment day and expected rent, enrolls, and receives one payment.
-- **Negative regression:** an enrollment after the sweep returns a specific late code with unchanged state (or a clearly disclosed deferral), not a silent zero-payment enrollment.
-
----
-
-## CRP-06 — Low — Once-guard/payment readout gaps; read-tool enabling hint
-
-**Evidence.** `get_programs` spreads `programsState.funds` untyped (`observe.ts:1382`) but publishes no `crpPaidForYear`, `annualPaymentCents`, `paidCents` or `remainingCapCents` for enrolled parcels (`1385-1406`). Its `crp_rental` deadline declares `enablingTool: 'get_programs'`, a read-only tool (`1397-1402`), while `buildObservation` correctly uses `enroll_crp` (`observe-alerts.ts:1015`).
-
-**Exact fix.** In `observe.ts#get_programs`, add `paidThisYear: crpPaidForYear(funds, state.clock.yearIndex)`, `annualPaymentCents: crpAnnualPaymentCents(parcel.acres)` and `remainingCapCents = CALIBRATED_PROGRAMS.crp.annualCapCents - sum(paid amounts)` to each CRP parcel row; set the `crp_rental` deadline `enablingTool` to `enroll_crp` (or to `get_programs` only as a status read alongside an actionable tool).
-
-- **Positive regression:** after the sweep the readout shows `paidThisYear: true` and the exact posted amount/cap remainder.
-- **Negative regression:** before the sweep `paidThisYear: false` and `remainingCapCents` equals the full annual cap; no notice points only at a read tool.
-
----
-
-## CRP-07 — Low — Orphan eligibility authority and dead provisional rate
-
-**Evidence.** `engine/programs.ts#crpCatalogParcelEligible:300-304` has zero callers; `leases.ts:2143-2145` and `tools/registry/programs.ts#apply_grant:524-529` duplicate `.features.includes('program_eligible')`. `tools/registry/leases.ts#CRP_PAYMENT_CENTS_PER_ACRE:85-86` exports a 15,000c/acre "provisional" constant that is never read and contradicts the live 26,750c/acre calibrated band (`calibrated-finance.ts:385-390`).
-
-**Exact fix.** Replace both inline feature checks with `crpCatalogParcelEligible(catalogParcel)`; delete `CRP_PAYMENT_CENTS_PER_ACRE` (or, if an operator read needs it, alias it to `crpRentalCentsPerAcre()` with a comment that it is derived, not provisional). Add a small doc/source parity check that no `15000` CRP rate literal remains in `leases.ts`.
-
-- **Positive regression:** both tools accept/reject the same parcels through one helper; any rate readout equals the calibrated midpoint.
-- **Negative regression:** an unknown or non-`program_eligible` parcel is still rejected, and no file still advertises 15,000c/acre as the CRP rate.
-
----
-
-## CRP-08 — Low — Provider schema omits the advertised `leaseId`
-
-**Evidence.** `leases.ts#enroll_crp:2126` says "A leased parcel needs an active leaseId" and the handler reads `leaseId`/`lease_id` (`:2133`), but the generated provider schema derives keys from `tools/input-schema-fallbacks.json` where `enroll_crp` lists `parcelId` but no `leaseId`. `registry.ts#mutationToolArgKeys:392-413` further narrows to description words, so `leaseId` cannot be expressed by a native tool caller even though dispatch's domain key vocabulary contains it.
-
-**Exact fix.** Add `leaseId`/`lease_id` to `enroll_crp` in `tools/input-schema-fallbacks.json`/`TOOL_ARG_KEYS_BY_NAME` (and to `AUDITED_TOOL_ARG_KEYS` as `honoured`), or give `enroll_crp` a hand-written closed schema declaring `parcelId`, `leaseId` and `action`; add a required alternative for the leased branch in `registry.ts#REQUIRED_TOOL_ARGS`.
-
-- **Positive regression:** a provider call with `parcel_id` + `lease_id` for a leased eligible parcel reaches the handler and enrolls with a `CRP_COVER` restriction.
-- **Negative regression:** an unknown/inactive `leaseId` returns a specific `VALIDATION_ERROR` with unchanged state; schema parity test enumerates `leaseId` for this tool.
-
----
-
-## CRP-09 — Low — Stale planting-block description and enrolled-parcel hint
-
-**Evidence.** `leases.ts:2126` claims enrollment "blocks cash-crop planting", but `tools/registry-work-order-planting.ts:897-909` allows planting and records a `crp_planting` violation. `engine/observe-views.ts:1695-1705` maps an already-enrolled `crp:` application to `enablingTool: 'enroll_crp'` again.
-
-**Exact fix.** Rewrite the `enroll_crp` description as "records a `crp_planting` violation and forfeits the rental when cash-cropped"; change the `crp:` branch of `observe-views.ts#programHints` to `unenroll_crp` for an enrolled parcel (or `get_programs` for a status read).
-
-- **Positive regression:** description and hints match the reactive-violation/penalty behavior; a doc test forbids "blocks" for this tool.
-- **Negative regression:** the hint never suggests `enroll_crp` for a parcel already carrying `crp:<id>`.
+- **Where**: `src/farmbench/tools/registry/leases.ts` `enroll_crp` description; comment in `transfers-night.ts` ("a provisional $150/acre cannot persist").
+- **Reality**: enrolment does not pay anything (Night does), the rate is calibrated (26,750¢/ac), and planting is allowed (recorded as `crp_planting`, penalised at the sweep).
+- **Fix**: update the description to state the calibrated rate, the payment day, and the free-will + penalty behaviour.
+- **Positive regression**: tool description/doc snapshot matches `crpRentalCentsPerAcre` and the day-200/275 sweep. Negative: no test asserts a "provisional" rate.
 
 ---
 
-## Resolved since prior audit (do not re-report as open)
+## Summary
 
-- **`crpEnrollmentEffects` production caller** — `leases.ts:2249-2254`; prompt note confirmed `source-verified` (stage 4/6). The remaining issue is that its `gateCode` is forced OK (CRP-02), not that it is dead.
-- **CRP cash posts once at Night under the calibrated band** — `transfers-night.ts:358-359,420-451`, `calibrated-finance.ts:416-422`; prompt note confirmed. The once-guard itself is sound; only its readout is weak (CRP-06).
-- **`apply_grant` CRP `UNSUPPORTED` + `enrollingTool: enroll_crp`** — intentional redirect at `tools/registry/programs.ts:520-543`; prompt note confirmed, not re-reported.
-- **`get_programs` publishes the CRP payment day for enrolled state** — `observe.ts:1395-1400`; prompt note confirmed. Pre-enrollment/typed-readout gaps are CRP-05/CRP-06.
-- **Prior F-05 (doc routing claim)** — current `lat.md/information-programs.md:37` and `programs.ts#allocateExtendedPrograms:673-705` are accurate; not re-opened (`source-verified`).
-- **Prompt caveat "provisional rate"** — the live rate is calibrated; only a dead 15,000c constant remains, re-registered as the low-severity CRP-07.
-- **Prompt caveat "unknown-parcel eligibility"** — handled non-destructively at runtime (`leases.ts:2151-2165`), but through duplicated inline logic, re-registered as CRP-07 rather than an open blocker.
-- Prior folder IDs **F-01, F-02, F-03, F-04** were re-derived against current source and re-registered as CRP-02, CRP-04, CRP-09 and CRP-03 respectively; they are treated as `historical` leads, not evidence of current status.
+| ID | Severity | One-line |
+|---|---|---|
+| CR-01 | High | Day-30 enrolment deadline / signup window never enforced |
+| CR-02 | High | Only eligible parcel auctioned day 120–135 vs day-30 deadline (impossibility) |
+| CR-03 | High | `enroll_crp` schema omits `leaseId` |
+| CR-04 | High | Breach check snapshot-only; harvest escapes withholding/fine/unenrolment |
+| CR-05 | Medium | Acreage report not tied to parcel; 5% tolerance unused for CRP |
+| CR-06 | Medium | Breach fined twice (Night + inspection lottery) |
+| CR-07 | Medium | `get_programs` hides CRP until enrolled; no eligibility/acres/deadlines/rate |
+| CR-08 | Medium | 10–15-year commitment not persisted; free unenrol |
+| CR-09 | Low | Advertised payment day 275 vs actual day 200 (legacy alias) |
+| CR-10 | Low | Nightly pending-review notice + non-actionable enabling tools |
+| CR-11 | Low | Doc/source drift + wrong `crpEnrollmentEffects` readout + dead helpers |
+| CR-12 | Low | Stale `enroll_crp` description |

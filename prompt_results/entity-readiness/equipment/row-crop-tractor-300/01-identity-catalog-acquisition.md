@@ -1,45 +1,37 @@
-# Stage 1: Identity, catalog and acquisition
+# 1. Identity, catalog and acquisition
 
-**Stage verdict: Partially functional** — evidence class **source-verified** (catalog row is **committed-artifact**; no runtime probe).
+## Scope
+
+`row_crop_tractor_300` = "Row-crop tractor (300 hp)", a T3, 300-hp, self-propelled tractor with `transport_machine`, absent from the starting fleet. Trace catalog load, validation, the three acquisition paths, the 21-day lead, the used-mint condition and the starting-fleet omission.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `buy_machine`, `lease_machine`, `get_machinery_status` registered once, provider-visible (`tools/registry/machinery.ts`); schema admits `used`, `options`, `recommendationId` via `input-schema-fallbacks.ts#fallbackArgKeysFor`. |
-| Reachable | PARTIAL | Tier gate `machineTierAllowedFor` requires an employed worker with `equipment_training` cert (or `operatorQualifiedTiers`, which has no writer); on a no-labour opening the agent must hire+certify first. Reachable, but material friction. |
-| Executed | PASS | Buy/lease handlers resolve the catalog row and route to `buyMachine` with `cashAlreadyPosted: true`. |
-| Effective | PARTIAL | Cash/inventory/machines post once; used-unit NAV ≈59% below price (RT3-USED-NAV). |
-| Observable and recoverable | PASS | `get_machinery_status` lists owned machines only; catalog row shows prices/lead; `LEAD_TIME_EXCEEDS_HORIZON`, `TIER_NOT_QUALIFIED`, `INSUFFICIENT_CASH` name enabling tools. |
-| Settled and durable | PASS | One ledger posting (equipment debit / cash credit), `recordPurchaseBasis`, dispatcher invariant check. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run; idempotent replay via `equipment_order` marker is source-wired. |
+| Gate | Tool / action (schema) | Engine symbol | Predicate / branch | Persisted state | Observation / alert | Ledger / NAV | Evidence |
+|---|---|---|---|---|---|---|---|
+| Catalog identity | n/a (catalog load) | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | `equipment.json` row: id `row_crop_tractor_300`, name `Row-crop tractor (300 hp)`, kind `tractor`, tier `T3`, power 300, `fuel_l_per_hour` 26, `fuel_capacity_l` 500, `capabilities:["transport_machine"]`, purchase 16,000,000, used 8,400,000, lease 360,000, lead 21 | `LoadedCatalogBundle.equipment.machines` | `get_machinery_status.equipmentCatalog` (pre-purchase) | n/a | `source-verified` (equipment.json + catalog reader) |
+| Operation list | n/a | `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` | array includes `transport_machine`; `assertOperationCoverage` passes | — | — | — | `source-verified` |
+| Machine validation | n/a | `src/farmbench/catalog/equipment.ts#validateMachine` | power > 0, working_speed positive, tractor not required to carry `required_power_hp`; `assertNoOrphanImplements` sees the 300-hp tractor as a compatible power unit | — | — | — | `source-verified` |
+| Absent from starting fleet | n/a | `equipment.json.starting_fleet` | 10 rows; none is `row_crop_tractor_300`; opening `farm` therefore owns zero 300-hp tractors | `state.machinery.machines` (10 units) | `get_machinery_status.machines` omits the ID | — | `source-verified` |
+| New purchase | `buy_machine` (generated schema: `equipmentId`, `used`, `options`, `financed`, aliases; `recommendationId` admitted via `DEALER_HANDLER_ARG_KEYS`) | `src/farmbench/tools/registry/machinery.ts` `machineryToolEntries` -> `buy_machine`; `src/farmbench/engine/equipment-acquisition.ts#buyMachine` | cost 16,000,000 c; `leadTimeDays` 21; availability ordinal = day+21; `LEAD_TIME_EXCEEDS_HORIZON` past day 365; `TIER_NOT_QUALIFIED` without T3 operator; `DUPLICATE_EQUIPMENT`; `INSUFFICIENT_CASH` (standard opening cash 10,000,000 < 16,000,000; `financed: true` uses `dealer_financing`) | machine record: `condition:100`, `engineHours:0`, `lastServiceEngineHours:0`, `fullConditionValueCents:cost`, `resaleValueCents:cost`, `availableDay/availableYearIndex` (+21) | `get_machinery_status` shows owned row; `MACHINE_DELIVERED` notice via `applyDeliveryNotices` on the arrival tick | one `post`: debit `equipment` 16,000,000 / credit `cash`; `recordPurchaseBasis` tax basis | `source-verified` |
+| Used purchase | `buy_machine { used: true }` | same handler; `USED_MACHINE_CONDITION` 58, `USED_MACHINE_ENGINE_HOURS` 2000 | cost 8,400,000 c; `leadTimeDays` 0 (immediate); `fullConditionBasisCents` = catalog new price (16,000,000); `resaleValueCents` = `realisticResaleValueCents` | `condition:58`, `engineHours:2000`, `lastServiceEngineHours:2000` | status shows condition 58 / 2000 h | one `post`: debit equipment 8,400,000 / credit cash; NAV books **3,480,000** (see F-05) | `source-verified` |
+| Lease | `lease_machine` (generated schema: `equipmentId`, `options`; `machineId` ignored) | `machineryToolEntries` -> `lease_machine`; `leaseMachineCostCents` | 360,000 c month 1 + 11 scheduled at 360,000 = 4,320,000; lead 21 days; `leased: true`; `resaleValueCents: 0`; cannot be sold/auctioned/repossessed at expiry | `leased`, `leaseExpiryYearIndex/Day`, scheduled `lease_payment` rows | status shows lease flag/expiry; `repossessExpiredLeases` at Night | debit `rent` / credit `cash` month 1 | `source-verified` |
+| Lead cannot be bypassed | `get_action_capacity`, `machineCapabilityVerdict`, `availableToolsForState` | `machineDelivered` (`machinery.ts:755`) read by `capacityResourcesForState` (`scheduler/capacity.ts:385`) and `machineCapabilityVerdict` (`machine-capability.ts:256`) | undelivered unit is excluded from capacity and refused with `MACHINE_NOT_DELIVERED` | `availableYearIndex/Day` | status `delivered:false` | — | `source-verified` |
+| Tier gate | `buy_machine` / `lease_machine` | `machineTierAllowedFor` (`equipment-acquisition.ts:36`) | T2/T3 require `state.machinery.operatorQualifiedTiers` or an employed worker with `equipment_training`; opening state has neither, so first acquisition returns `TIER_NOT_QUALIFIED` with `enablingTool: manage_workforce` | — | rejection payload names the enabling tool | — | `source-verified` (see F-09 note) |
+| Status disclosure | `get_machinery_status` (phase `*`) | `machineryToolEntries` | owned list is state-derived; `equipmentCatalog` is the full pre-purchase catalogue | — | both blocks published | — | `source-verified` (see F-04) |
 
-## Trace
+## Derived arithmetic (source-verified)
 
-- **Public tools / exact schema.** `buy_machine` (`machinery.ts#machineryToolEntries` line 831, phase `M/A/E`, domain `machinery`, action `buy`) reads `equipmentId`, `used`, `options`, `machineId` (ignored), `financing`, `recommendationId`. `lease_machine` (line 1681) reads `equipmentId`, `options`. `get_machinery_status` (line 638, phase `*`) is a read.
-- **Registration / availability.** All three are in `TOOL_REGISTRY`; uniqueness asserted at `tools/registry.ts:911–913`; `providerVisibleTools` filters `placeholder`/`agentSafe`. Machinery tools have no `prerequisite` domain gate in `availableToolsForState`.
-- **Handler.** `buy_machine` resolves `context.catalog.equipment.machines` by `equipmentId`; applies `machineTierAllowedFor`; `costCents = used ? used_price_cents : purchase_price_cents` (catalog 16,000,000¢ / 8,400,000¢; no caller price); `leadTimeDays = used ? 0 : equipmentLeadTimeDays(equipment)` → 21 for new/lease; refuses `LEAD_TIME_EXCEEDS_HORIZON` when arrival ordinal > day 365. Used mint: `condition = USED_MACHINE_CONDITION` 58, `engineHours = 2000`, `fullConditionValueCents = purchase_price_cents`, `resaleValueCents = realisticResaleValueCents(...)` (lines 1162–1196). `lease_machine` uses catalog `lease_cents_per_month` 360,000¢ and the same 21-day lead.
-- **Engine mutation.** `buyMachine`/`sellMachine`/`leaseMachineCostCents` in `engine/equipment-acquisition.ts`; `recordPurchaseBasis` for tax.
-- **Scheduler/Night caller.** `machinery-system.ts#applyDeliveryNotices` emits `MACHINE_DELIVERED` at arrival ordinal; `machineDelivered` gates binding (predicate-based).
-- **Persisted state / invariants.** Machine record added to `state.machinery.machines`; unique machine ids and work-order machine references checked in `state/invariants.ts` (lines 1363, 934–940); `assertStateInvariants` invoked post-invoke at `runner/dispatcher.ts:1620`.
-- **Observation/alert.** `get_machinery_status.machines` maps only `state.machinery.machines`; `equipmentCatalog` publishes catalog rows incl. this ID's prices/lead; `MACHINE_DELIVERED` enabling tool `get_machinery_status`.
-- **Ledger/NAV.** One `post` of `equipment` debit / `cash` credit for `costCents`; `buyMachine(..., {cashAlreadyPosted: true})` avoids a second cash debit; `scoring.ts#computeDetailedNav` sums `machine.resaleValueCents`.
-- **Exact symbols.** `catalog/equipment.ts#parseEquipmentCatalog`, `#validateMachine`, `#EQUIPMENT_OPERATIONS`; `catalog/data/equipment.json#row_crop_tractor_300` and `starting_fleet`; `equipment-acquisition.ts#machineTierAllowedFor`, `#buyMachine`; `tools/registry/machinery.ts#machineryToolEntries`; `machinery.ts#equipmentLeadTimeDays`, `#USED_MACHINE_CONDITION`, `#realisticResaleValueCents`; `input-schema-fallbacks.ts#fallbackArgKeysFor`.
+- Used purchase price: 8,400,000 c. Used NAV at mint:
+  - `resaleValueAtCondition` = 16,000,000 x 58/100 = 9,280,000 c.
+  - `appraisalResaleCents`: wear `min(0.6, 2000/5000) = 0.4`, age `floor(2000/1000)=2 -> min(0.4, 0.1) = 0.1`; `9,280,000 x (1 - 0.4 - 0.1) = 4,640,000`; less 25% haircut = **3,480,000 c**.
+  - Immediate NAV shortfall = **4,920,000 c** (58.6% of the cash paid). See F-05.
+- Opening standard cash is 10,000,000 c, so a new 16,000,000 c unit is unreachable without `financed: true`, a lease, or a used unit.
+- 21-day lead ordered on day 345 resolves to ordinal 366 > 365, so `buy_machine` refuses with `LEAD_TIME_EXCEEDS_HORIZON`.
 
-## Entity-specific checks
+## Stage verdict
 
-- Catalog row: `id=row_crop_tractor_300`, `name=Row-crop tractor (300 hp)`, `kind=tractor`, `tier=T3`, `power_hp=300`, `working_speed_kph=30`, `fuel_l_per_hour=26`, `fuel_capacity_l=500`, `capabilities=["transport_machine"]`, `lead_time_days=21`, prices 16M/8.4M/360k — **committed-artifact**, source-verified.
-- `parseEquipmentCatalog` rejects duplicate ids, validates via `MachineSchema` and `validateMachine`, and checks `starting_fleet` references; `row_crop_tractor_300` is absent from `starting_fleet` (10 machines, none this ID) — source-verified. `EQUIPMENT_OPERATIONS` includes `transport_machine`; `assertOperationCoverage` admits it.
-- Used unit minted at condition 58 / 2000 engine hours — source-verified.
-- 21-day lead delays `availableYearIndex/Day` by 21 from order day and cannot be bypassed (used units are the only immediate path, at 8.4M). Ordering after day 344 is refused with `LEAD_TIME_EXCEEDS_HORIZON` — source-verified.
-- Tier gate: T3 requires `operatorQualifiedTiers` (no writer in `src/`) or an employed worker with `equipment_training`; `manage_workforce action=certify` (via `CERT_EXAM_IDS`) is the live enabling path — source-verified.
+**Fully functional (source-verified)** for identity, catalog load, acquisition pricing and lead enforcement. The used-market NAV gap is recorded as F-05; the T3 operator gate is a real, disclosed prerequisite.
 
-## Resolved since prior audit
+## Runtime probe
 
-COMMON-06 (`recommendationId` schema) and the starting-fleet/certification/lead claims are resolved; see `findings-and-fixes.md#Resolved-since-prior-audit`.
-
-## Findings
-
-- `RT3-USED-NAV` **Medium** — used purchase mints NAV far below its price (Open).
-
-Back to the [pack index](README.md).
+Not performed (no operator authorisation); the reported paths are source-derived.

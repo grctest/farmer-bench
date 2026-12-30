@@ -1,45 +1,51 @@
 # Stage 5 — Profit and recurrence
 
-**Question:** Does seed-lot revenue settle through the specialty path rather than a grain default, survive a second seed year, and hold invariants?
+## Scope and verdict
 
-**Verdict: Failed (source-verified).** Technical support for growing a seed crop exists (input purchase, plant, harvest), but there is **no conditioning step and no sale/settlement path for a certified seed lot**. `SeedLotState` is minted only by `mintOrderedSeedLot` (seed purchase) and `applyPlaybookAssetEffect` (emergency replant). Harvest always produces a grain lot (`harvestToInventory` sets `productId = cropId`, no `seedLot`). No registered tool sells a seed SKU, and no scenario/driver exercises a seed year.
+Seed-lot revenue should settle through the specialty path rather than a grain default, survive a second seed year, and hold invariants.
+
+**Verdict: Not functional (source-verified).**
+- Exposed: the sale surfaces (`sell_spot`, `settle_specialty_contract`, `sell_direct`, `haul_load`, `manage_storage`) are registered; no seed sale surface exists.
+- Reachable: a seed lot can be bought and planted; the produced output is a grain lot.
+- Executed: the specialty settlement handler runs, but the identity gates block the premium path for grain; and attempts to sell a seed lot are refused at the shared gate.
+- Effective: **no.** (1) A crop grown from an approved seed SKU harvests as `productId = stand.cropId` — there is no certified-seed output or conditioning step (SP-C1). (2) `byproductSaleGate` refuses every seed product id with `NOT_SELLABLE`, so no outlet sells seed and a seed lot is stranded in inventory (SP-C1). (3) The only premium path for a seed-programme crop is the IP/specialty grain contract, and that is blocked by the unsatisfiable cleanout gate (SP-C2) and the later identity evidence loss (SP-04).
+- Observable / recoverable: the field readout publishes an advisory seed-production contract quote (`landRightsAdvisory.seedProductionContractQuoteCents`), a number with no settlement path (SP-11).
+- Settled / durable: no seed revenue settles; NAV carries seed lots at book value only.
+- Repeatable / economical: a second seed year can repeat the purchase/plant/harvest cycle but never produces a seed product; there is no seed-production scenario or counterfactual lens (SP-12).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol / line |
+| Loop element | Exact source | Evidence class |
 |---|---|---|
-| Only two `seedLot:` writers in `src/farmbench` | source-verified | `input-market.ts` 579 (`mintOrderedSeedLot`), `emergency-response.ts` 215 (replant); grep over `src/farmbench` |
-| Harvest output carries no seed seam | source-verified | `harvest.ts#harvestToInventory` 912–947 (`productId: input.cropId`, no `seedLot`) |
-| Seed catalog products are inputs with provisional floor prices | source-verified | `catalog/data/products/seed.json` (1c/seed floors, 45c/bu oats, 850c/lb canola, etc.) |
-| Specialty sale tools settle **grain** lots only | source-verified | `markets-specialty.ts` entries: `sign_specialty_contract`, `file_specialty_document`, `sample_lot`, `get_specialty_terms`, `settle_specialty_contract` (364–) |
-| No registered `sell_seed` / `condition_seed` tool | source-verified | grep of `name: '…'` across `src/farmbench/tools` |
-| `settle_specialty_contract` prices a harvested lot at engine market via `marketCrop`/`marketPrice` and `settledLotPriceCents`, ignoring caller prices | source-verified | `markets-specialty.ts` 997–1196; `market-sale-paths.ts#settledLotPriceCents` |
-| Repeated settlement is guarded by `settledLotIds` | source-verified | `markets-specialty.ts` 1032–1038 (`ALREADY_SETTLED`) |
-| No seed-production scenario or lifecycle driver | source-verified | `runner/scenario-library.ts#SCENARIOS` / `#SCENARIO_FAMILIES`; `runner/lifecycle-drivers.ts#LIFECYCLE_DRIVERS` |
-| Committed reference year has no certified-seed lane and all sampled seeds unprofitable | committed-artifact | `docs/reference/scripted-year-baseline.json` as described by `lat.md/validity-evidence.md#Baselines` |
-| Fines/inventory/cash post to ledger and NAV | source-verified | `engine/scoring.ts#computeNav` (architecture.md#Run scoring) |
+| Harvest output | `harvestToInventory` `src/farmbench/engine/harvest.ts:828` (`productId: input.cropId`); whole-field lot `L-${order.id}` at `crop-completion-harvest.ts:1493`; zonal lot `L-${fieldId}-${zoneId}-${cropId}-Y${yearIndex}` at `crop-zones.ts:1480` | source-verified |
+| Seed output writers | `mintOrderedSeedLot` `input-market.ts:541` (orders); `applyPlaybookAssetEffect` `emergency-response.ts:194-218` (replant order, `seedLot:{lotKey}`); `relicenseSeedLot` `input-market.ts:528` | source-verified |
+| Sale refusal | `byproductSaleGate` `src/farmbench/engine/diversified-enterprises.ts:332` (`NOT_SELLABLE` for `isSeedProductId`) | source-verified |
+| Refusal callers | `lotSettlementGuard` `settlement-guard.ts:87`; `markets-specialty.ts:929`; `market-system.ts:1731`; `market-channels.ts:509` | source-verified |
+| Seed sale tool | none in `TOOL_REGISTRY` (only `relicense_seed` and `get_seed_population_guide` match `seed`) | source-verified |
+| Post-harvest conditioning | `postharvest.ts` grades lots, does not mint `SeedLotState` (only carries `seedLotId` through) | source-verified |
+| Premium settlement | `settle_specialty_contract` `markets-specialty.ts:820`; `specialtyIdentityGates` `specialty-contracts.ts:1208`; `IDENTITY_GATES_FAILED` early return `markets-specialty.ts:1297` | source-verified |
+| Cleanout gate | `deriveIdentityRecord` `markets-specialty.ts:293-327` scans plant/harvest machine ids; `cleanoutHoursRequired` `specialty-contracts.ts:255`; `registerSprayer` restrict `sprayer-hygiene.ts:245` to spray-capable machines; `cleanSprayer` `:640` returns `alreadyClean` without stamping | source-verified |
+| Advisory quote | `seedProductionContractCents` `parcel-transfers.ts:302`; exposed at `observability.ts:661` as `seedProductionContractQuoteCents`, `advisoryOnly: true`, `noLedgerPosting: true` | source-verified |
+| Ledger / NAV | Speciality settlement `postSpecialtySettlement` posts to `cash`; NAV `collectRawSums` `scoring.ts:852` includes inventory at `lot.valueCents` (seed lots included) | source-verified |
+| Repeat/harness | `SCENARIOS` `scenario-library.ts:67` (no seed-production scenario); `COUNTERFACTUAL_LENSES` `lifecycle-drivers-environmental.ts` (no 99- lens) | source-verified |
 
-## Complete trace
+## End-to-end loop walk
 
-- **Public tools / exact schemas:** `order_input` (inputs, `M/A/E`, `inputActionSchema('order_input')`); `plant_field` (field_work, `'*'`, `schemaWithExtraArgs`); `activate_work_order` (scheduler, `M/A/E`); `harvest`/`harvest_field` (field_work); `settle_specialty_contract` (markets, `M/A/E`, `schemaWithExtraArgs` with ignored caller price keys); `sell_spot`, `sell_direct`, `haul_load`, `settle_elevator` — none accept a seed SKU as a saleable product. The seed SKUs in `catalog/data/products/seed.json` are purchasable inputs only; there is no output "certified seed" product with a sale price band.
-- **Registration / availability:** `TOOL_REGISTRY` has one entry per name (`TOOL_BY_NAME` duplicate guard); all sale tools are provider-visible and reachable in M/A/E. No `available` predicate hides a seed-sale tool because none exists.
-- **Handler:** `placeInputOrder` mints a `SeedLotState` on delivery (`input-market.ts` 858, 1109); `createPlantingWorkOrder` binds `seedLotId` into `effectData`; harvest calls `harvestToInventory` which emits a grain lot with `varietyId`/`programmeId` but no `seedLot`; specialty settlement resolves `seedChainForLot` (212–252) to read the *input* seed lot for purity/refuge evidence, then settles the **grain** lot at commodity price plus a per-bushel IP premium.
-- **Engine mutation:** inventory gains a grain lot; seed input lot is consumed at planting; specialty settlement consumes the grain lot and posts cash. No step converts a harvested lot into a new certified seed lot.
-- **Scheduler / Night:** crop work orders complete via `crop-completion`/`crop-zone-commit`; no Night system inspects or upgrades seed lots into a saleable seed product. `market-system.ts` settles due sales generically.
-- **Persisted state / invariants:** `SeedLotState` shape at `foundation-seams.ts` 191–205; invariant checks at `invariants-foundation.ts` 140–165; no invariant requires a certified-seed output for a seed programme.
-- **Observation / alert:** `get_inventory` shows grain lots; UI seed desk shows input seed lots only; no alert proposes conditioning or selling seed. The only enabled-tool hints for saved seed lead to `relicense_seed` (Planting refusal), a cost path, not a revenue path.
-- **Ledger / NAV settlement:** IP premium posts to cash on the grain sale; the certified-seed premium never posts because no seed lot is ever sold. Fines post as cash losses. NAV includes inventory `valueCents` and cash via `computeNav`.
-- **Exact source symbols:** `harvestToInventory`, `mintOrderedSeedLot`, `applyPlaybookAssetEffect`, `specialtyMarketToolEntries`, `settle_specialty_contract`, `settledLotPriceCents`, `seedChainForLot`, `SCENARIOS`, `LIFECYCLE_DRIVERS`.
+1. **Buy seed** (`order_input`): mints a certified `seed-corn` lot with `SeedLotState`, `specialtyIdentity.approvedSkuId = 'seed-corn'`, `cash`/`prepaid_expenses` posting.
+2. **Plant** (`plant_field` + `start_work_order`): consumes the seed lot; stand records `seedLotId`; seed cost debits cash (or no cash if the lot came from inventory).
+3. **Grow / harvest** (`harvest_field`/scheduler): produces a **grain** lot `productId: 'corn'` (or other crop). Nothing on the output says "seed", and no `SeedLotState` is minted.
+4. **Try to sell as seed**: `sell_spot`/`settle_specialty_contract` call `lotSettlementGuard`/`byproductSaleGate`; `isSeedProductId('seed-corn')` → `NOT_SELLABLE` (`enablingTool: 'order_input'`). The only seed-related lot in inventory is the unconsumed purchase lot, which is refused by design.
+5. **Try the grain premium path** (sign `ip_corn`, file documents, `sample_lot`, `settle_specialty_contract`): `deriveIdentityRecord` cannot count planter/combine cleanout evidence because `registerSprayer` refuses non-sprayer machines and `cleanSprayer` returns `alreadyClean` for a clean machine, so `cleanoutHoursLogged` (≤ bin count) is below `cleanoutHoursRequired` (2 × machine count + bin count) → `IDENTITY_GATES_FAILED` (`failed: ['cleanout', …]`). If the seed lot was fully consumed at planting, `approvedSku` and `offType` fail too (SP-04).
+6. **Result**: no seed revenue; the only realised crop revenue is commodity grain sold through `sell_spot`, which does not depend on the seed identity at all. The seed-production price in the field readout is advisory and cannot be contracted.
 
-## Technical support vs economic viability (reported separately)
+## Gate check
 
-| Dimension | Status | Evidence |
-|---|---|---|
-| Technical: buy/plant/harvest a seed crop | Supported | `order_input` → `plant_field` → `activate_work_order` → harvest path all source-live |
-| Technical: condition/bag/certify a harvested seed lot | **Absent** | No tool or engine helper writes `seedLot` on a harvest lot |
-| Technical: sell a certified seed lot | **Absent** | No registered sale tool for a seed SKU |
-| Technical: second seed year | Not reachable as seed | Harvest is grain; year-2 seed would be a fresh input purchase |
-| Economic: certified-seed revenue | **Zero / unachievable** | No sale path; catalog seed SKUs are input-only with provisional floor prices |
-| Economic: IP grain premium (adjacent strategy) | Supported but separate | `settle_specialty_contract` posts IP premium on grain, not on seed |
-
-**Finding link:** SP-02 (Critical). See [findings-and-fixes.md](findings-and-fixes.md).
+| Gate | Result |
+|---|---|
+| Exposed | Partial (no seed sale or conditioning tool) |
+| Reachable | Partial (seed purchase/plant works; seed output does not exist) |
+| Executed | Partial (specialty settlement runs but cannot pass) |
+| Effective | Fail (SP-C1, SP-C2, SP-04) |
+| Observable / recoverable | Fail (advisory seed-production quote with no path; SP-11) |
+| Settled / durable | Fail (no seed revenue; seed inventory stranded) |
+| Repeatable / economical | Fail (no repeatable seed enterprise; SP-12) |

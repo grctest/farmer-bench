@@ -1,116 +1,204 @@
-# Findings and fixes — advanced-reproduction farmer
+# Findings and fixes
 
-All findings below are **source-verified** unless labelled otherwise. No runtime dispatcher probe or live provider was authorized; no claim of runtime success is made. Severity: Critical = core-loop blocker/state corruption/money mint; High = advertised capability dead, materially misleading, economically exploitable, or major compliance gap; Medium = partial mechanic/hidden state/material agent friction; Low = localized schema/document/helper drift.
+Re-derived 2026-12-29 from current `src/farmbench` for
+`prompts/scenario-prompts/70-advanced-reproduction-farmer.md`. Evidence class
+`source-verified` only; no runtime probe.
 
-## Ranked findings
+Rank: **Critical** (core-loop blocker / corruption / crash / money mint),
+**High** (advertised capability dead / materially misleading / exploitable /
+major compliance gap), **Medium** (partial mechanic / hidden state / material
+friction), **Low** (localized schema/doc/helper drift).
 
-### ARF-H1 — High — `embryoDonorGenetics` stamp is never cleared; every later calf inherits false donor parentage
+## Open findings
 
-**What:** `src/farmbench/engine/advanced-reproduction.ts#transferEmbryo` sets `embryoDonorGenetics: stamp` on a successful recipient (line 444). A grep for that symbol over `src/` finds exactly one write (line 444) and one read — `src/farmbench/engine/livestock-cohorts.ts#writeHerdCalvingGenetics` (line 1433), which applies the donor EPDs, `damId = donor.herdId` and `inbreedingPct` to **every** offspring row it writes. No caller clears the seam after the transferred embryo's own calving. A subsequent natural-service or timed-AI calf from the same recipient therefore carries the donor's genetics and false dam id. This is state corruption / materially misleading and directly changes the persona's herd value. It is corroborated as a historical lead by the sibling `breeding-genetics-farmer` audit (BG-H1), re-derived here from current source.
+### AR-03 — High — Embryo-transfer donor genetics are never applied on the live Night calving path
 
-**Impact:** False parentage on all post-transfer calves; inbreeding and EPD-based value can drift from the real pedigree. Within the assisted-breeding persona's scope because it is a direct consequence of an embryo transfer.
+- **Evidence (source-verified):** `transferEmbryo` stamps
+  `herd.embryoDonorGenetics` (`engine/advanced-reproduction.ts#transferEmbryo`),
+  but the automatic calving path (`engine/livestock-breeding.ts#advanceHerdGestation`)
+  clears that stamp without writing any genetics record. The default
+  `individual` detail birth (`engine/livestock-detail-tick.ts#...calveAnimals`)
+  does not pass the donor EPDs, and the only caller of
+  `engine/livestock-cohorts.ts#writeHerdCalvingGenetics` is the manual
+  `manage_livestock action=calving` handler
+  (`tools/livestock/registry-livestock-husbandry.ts:1564`).
+- **Impact:** `lat.md/livestock-systems.md` claims the eventual calf inherits
+  the donor's EPDs/inbreeding; on the default automatic path it does not.
+- **Fix:** pass `embryoDonorGenetics` through the Night calving path — e.g. add
+  donor EPDs to the `calveAnimals` input in `livestock-detail-tick.ts`, and
+  route the herd-detail birth through `writeHerdCalvingGenetics`; keep clearing
+  the stamp once consumed.
+- **Regression (positive):** ET success then Night calving yields a calf
+  genetics record with donor EPDs, `damId = donorHerdId`, and
+  `inbreedingCoefficient = donor.inbreedingPct`.
+- **Regression (negative):** a naturally bred calf does not receive donor EPDs;
+  a timed-AI calf without a sire does not either.
 
-**Exact fix:** In `src/farmbench/engine/livestock-cohorts.ts#writeHerdCalvingGenetics`, return `donorConsumed: boolean` and build the patched herd with `embryoDonorGenetics: undefined` once the stamp has been applied to the transferred embryo's litter. Apply the same clearing in `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation`'s Night calving patch (the authoritative assisted-birth path). Key the stamp to the originating transfer id (e.g. `donorTransferId` from `ET-*` / the `forecastOnly` parturition id) so only that litter consumes it; leave `embryoDonorGenetics` untouched on a failed transfer (it is never set there). Update `lat.md/livestock-systems.md#Advanced reproduction` to state the one-lifetime-use semantics.
+### AR-04 — Medium — Embryo transfers have a global lifetime cap of 8, no pruning, and a one-sided donor trail
 
-**Positive regression:** One successful transfer on recipient R → R's first calving produces an offspring row with donor EPDs/`damId`; a later `schedule_sync_protocol` + timed AI (or breed) + calving on R produces offspring with the new sire's EPDs and R's own dam id, and no donor stamp remains in state.
+- **Evidence (source-verified):** `engine/advanced-reproduction.ts#transferEmbryo`
+  rejects `globalTransfers >= FOUNDATION_BOUNDS.maxEmbryoTransfers` (8) across
+  all herds, with no archival/pruning (unlike sync protocols). The transfer
+  record is appended only to the recipient; the donor herd gets no record and no
+  use gate (can be bred/lactating), and no flush/embryo cost. In
+  `engine/state/invariants-extra.ts` the `transfers` array has no length or
+  uniqueness bound.
+- **Impact:** a second season/cycle cannot use ET; donor use is invisible and
+  unconstrained; invariants do not protect the cap.
+- **Fix:** prune/archive completed transfers like `scheduleSyncProtocol` and
+  enforce the bound per herd (or per year) in both writer and
+  `invariants-extra.ts`; record a donor-side usage entry and a donor readiness
+  gate; add a sibling fix covering `transfers` ids.
+- **Regression (positive):** a 9th transfer succeeds after pruning; the donor
+  shows the usage and a non-ready donor is refused.
+- **Regression (negative):** an invariant sweep rejects a persisting >cap
+  transfer list and a duplicate transfer id.
 
-**Negative regression:** A failed transfer (`succeeded:false`) never sets `embryoDonorGenetics`; a herd with no transfer produces no donor-stamped calves; two consumptions of one stamp cannot occur.
+### AR-01 — Medium — Advertised `cosynch` id is rejected and no tool publishes the protocol catalogue
 
----
+- **Evidence (source-verified):** `SYNC_PROTOCOLS` keys are `ovsynch`,
+  `presynch`, `co_synch`; `isSyncProtocolId` uses `Object.hasOwn`. The tool
+  description in `tools/registry/advanced-reproduction.ts` and
+  `lat.md/livestock-systems.md` say `cosynch`. Passing `cosynch` returns
+  `UNKNOWN_PRODUCT`. `get_advanced_reproduction_status` returns only recorded
+  protocols, not `SYNC_PROTOCOLS` (ids, days, cost, efficacy).
+- **Impact:** an agent following discoverable help fails to book; costs/interval
+  cannot be learned from the tool surface.
+- **Fix:** accept `cosynch` as an alias in `isSyncProtocolId` (or fix the
+  description/doc to `co_synch`), and include a `protocols` catalogue with cost
+  and `daysToAi` in `get_advanced_reproduction_status`.
+- **Regression (positive):** `cosynch` is accepted (or the description matches
+  the accepted id) and the status tool returns cost/interval/efficacy for all
+  three ids.
+- **Regression (negative):** an unknown id still returns `UNKNOWN_PRODUCT`.
 
-### ARF-H2 — High — Assisted births add head without book value; purchased breedable herd's calf crop does not settle in NAV
+### AR-02 — Medium — Timed AI never receives a sire/semen/nitrogen selection; `syncProtocolSireSelection` is inert
 
-**What:** `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` returns `head: herd.head + litter` but no `valueCents` (lines 323–337); `src/farmbench/engine/livestock-nutrition.ts#recordHerdBirth` (441–462) only stamps colostrum. NAV's herd authority `src/farmbench/engine/zone-observability.ts#livestockNavValueCents` (321–362) rescales the opening baseline by head/health/condition but returns raw `herd.valueCents` when no opening herd with that id exists (lines 326, 334). `src/farmbench/engine/scoring.ts#scoreFarmRun` (672–677) consumes that value. The opening `src/farmbench/engine/scenario.ts#LIVESTOCK` is layer-only (`H-001`), so every breedable cow/ewe herd must be bought (`buy_livestock`); its calves add head but zero NAV. The persona's whole economic edge — conception → calf crop — does not settle into the scored asset. Corroborated by sibling audit BG-H4, re-derived from current source.
+- **Evidence (source-verified):** `scheduleSyncProtocol` accepts no
+  insemination parameters, and `labor-system.ts` calls
+  `advanceReproductionNight(next, clock, seed)` without an `insemination`
+  argument. `advanceReproductionNight` calls `syncProtocolConception({args:{}, tMaxC})`,
+  fixing `semenSku='standard'`, `sireId=''`, tank `100`. No
+  `SEMEN_FEES_CENTS` posting is made and `herd.breedingInputs` is left unset
+  (so calving has no sire to resolve). The provider schema for
+  `schedule_sync_protocol` includes `semen_sku` (raw fallback table) but the
+  handler never reads it — a silent ignore.
+- **Impact:** agent choice over semen tier/sire/nitrogen has no effect; genetics
+  heredity is lost for timed-AI calves; no straw cost.
+- **Fix:** add `sireId`/`semenSku`/`nitrogenTankLevelPct` to
+  `schedule_sync_protocol`, persist them (e.g. on the protocol record or
+  `herd.breedingInputs`), charge the appropriate `SEMEN_FEES_CENTS`, pass an
+  `insemination` into `advanceReproductionNight`, and write `breedingInputs` on
+  conception.
+- **Regression (positive):** a premium-SKU protocol books a semen fee, raises
+  the conception chance, and records `breedingInputs.sireId`.
+- **Regression (negative):** a bargain SKU lowers chance; a zero tank level
+  lowers chance; omitting the field keeps the generous `standard` default only
+  when explicitly documented.
 
-**Impact:** Economically material and misleading: the assisted-reproduction tech tree has real costs (26,000–38,000¢ per protocol; 250,000¢ per transfer) but its output is not reflected in NAV for the persona's core herd.
+### AR-05 — Medium — Readiness, protocol outcome and the eligible herd set are under-observed
 
-**Exact fix:** Add a state-derived newborn book value at both calving sites: in `advanceHerdGestation` and in `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#parturitionLivestock`, compute `calfValueCents = litter * (species birth-weight/cull-price basis × condition factor, with `DEFAULT_CULL_WEIGHT_KG` fallback)`, include `valueCents: herd.valueCents + calfValueCents` in the patch, and post a balanced `inventory`/`livestock` value-conservation entry. Alternatively, extend `livestockNavValueCents` to resolve a species baseline for herds absent from the opening snapshot instead of returning raw value. Keep the loss path (no calf minted) value-neutral.
+- **Evidence (source-verified):** `get_advanced_reproduction_status` filters to
+  `herd.advancedReproduction !== undefined`, so an eligible herd is invisible
+  before its first record. `scheduleSyncProtocol` and `transferEmbryo` return
+  `BREEDING_NOT_READY` with no reason (age vs condition vs open). Failed
+  protocols produce no alert/notice, and `advancedReproductionAlerts` only
+  emits for incomplete records and omits the AI date.
+- **Impact:** material agent friction; the agent cannot tell whether a herd is
+  eligible or why a call failed, and must poll after a failed conception.
+- **Fix:** return a readiness block for all breedable herds (species, age,
+  condition, open, readiness reason, enabling tool) in status; include
+  `{condition, ageDays, required}` on `BREEDING_NOT_READY`;
+  add a completion notice/alert with `succeeded` and a retry enabling tool.
+- **Regression (positive):** status lists a fresh herd as ready with a next
+  action; a too-thin herd refuses with the failing condition named; a failed
+  protocol raises a recovery alert.
+- **Regression (negative):** an already-bred herd is reported not open and a
+  ready herd does not raise a failure alert.
 
-**Positive regression:** Buy a breedable herd, book a protocol, reach calving, then `get_nav_breakdown` shows the herd NAV bucket rise by one state-derived calf value with a balanced ledger posting; a later sale of that calf does not double count.
+### AR-06 — Low — Calving forecast rows associate by species, not herd
 
-**Negative regression:** A lost pregnancy (`gestationLossProbability` draw) mints no head and no value; a zero/unknown species price basis cannot mint NAV.
+- **Evidence (source-verified):** `transferEmbryo` writes a scheduled
+  `parturition` row with `productId: recipient.speciesId`, not the herd id. The
+  purge (`engine/livestock.ts:783`) and calving alert
+  (`engine/observe-alerts.ts:2234`) resolve a single herd via
+  `livestock.find(c => c.speciesId === item.productId)`.
+- **Impact:** with more than one herd of a species, a forecast row can be
+  cleared while the recipient is still bred, or retained after it calved.
+- **Fix:** store `sourceHerdId` on `parturition` forecast rows (the schema
+  already has it) and match on it in the purge and alert paths.
+- **Regression (positive):** two cow herds — one bred, one open — keep/drop the
+  correct forecast row; the alert names the recipient.
+- **Regression (negative):** one herd still behaves as before.
 
----
+### AR-07 — Low — Reproduction provider schemas have no required args and admit unrelated keys
 
-### ARF-M1 — Medium — Timed AI never receives sire/semen/nitrogen selection; `syncProtocolSireSelection` is inert on the live path
+- **Evidence (source-verified):** `REQUIRED_TOOL_ARGS` does not name
+  `schedule_sync_protocol` or `transfer_embryo`; `TOOL_ARG_KEYS_BY_NAME`
+  inherits the broad raw migration table, so `transfer_embryo` admits
+  `protocol_id` and `schedule_sync_protocol` admits `semen_sku`, plus unrelated
+  `animal_id`/`colony_id`/etc. Empty calls return domain codes
+  (`UNKNOWN_PRODUCT`/`UNKNOWN_HERD`) instead of named required-argument
+  validation.
+- **Fix:** narrow the provider surface to the handler keys per tool and add
+  required alternatives in `REQUIRED_TOOL_ARGS`
+  (`schedule_sync_protocol`: `herdId` + `protocolId`; `transfer_embryo`:
+  `donorHerdId` + `recipientHerdId`); remove `semen_sku` from the schema until
+  AR-02 is wired.
+- **Regression (positive):** an empty call returns `VALIDATION_ERROR` naming
+  the missing paths; a valid alias call passes.
+- **Regression (negative):** a key on the wrong tool (e.g. `protocol_id` on
+  `transfer_embryo`) is rejected.
 
-**What:** `src/farmbench/engine/labor-system.ts#runNightDomainPasses` calls `advanceReproductionNight(next, clock, seed)` with no `insemination` (line 532). `advanceReproductionNight` (advanced-reproduction.ts:281–285) calls `syncProtocolConception({args:{}, tMaxC, ...(insemination === undefined ? {} : {insemination})}).probability` and discards the returned `sireId`. `src/farmbench/engine/livestock-genetics.ts#syncProtocolSireSelection` (852–868) has no other caller than `syncProtocolConception` (893); `SyncConceptionInput` (871–875) is never populated by any tool or persisted protocol record. So `semenSku` always defaults to `'standard'`, `sireId` to `''`, and nitrogen to the 100% baseline on the live route, despite `conceptionProbability`'s documented SKU/tank/THI sensitivities. A grep confirms no tool exposes `sireId`/`semenSku`/`nitrogenTankLevelPct` for `schedule_sync_protocol`.
+### AR-08 — Low — `schedule_sync_protocol` description says "Timed AI resolves on the next Night"
 
-**Exact fix:** Thread an optional insemination selection from `scheduleSyncProtocol` arguments (`sireId`, `semenSku`, `nitrogenTankLevelPct`) into the persisted `SyncProtocolRecord`, and have `advanceReproductionNight` pass that record's selection as `insemination` to `syncProtocolConception`. Persist the chosen `sireId` on the resulting `breeding` record and/or genetics ledger so the sire is not discarded. Declare the new keys in `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME.schedule_sync_protocol` and in the tool description so provider-facing schemas admit them; validate SKU against the published `SemenSku` set and nitrogen to 0..100.
+- **Evidence (source-verified):** the description in
+  `tools/registry/advanced-reproduction.ts` contradicts the published
+  `daysToAi` (7/10/14). The resolver compares the recorded AI ordinal, so it
+  does not resolve on the next Night.
+- **Fix:** describe the actual 7/10/14-day resolution.
+- **Regression (positive):** the schema description names the published
+  intervals; (negative) a doc assertion that the description mentions "next
+  Night" fails.
 
-**Positive regression:** Booking with `semenSku:'premium', nitrogenTankLevelPct:20` yields a different seeded conception probability than the `standard`/100 baseline on an identical AI day, and the resulting bred record carries the chosen sire.
+### AR-09 — Medium — Embryo transfer is uneconomical within 365 days (and timed AI is for sheep)
 
-**Negative regression:** Omitting the optional args keeps today's `standard`/no-nitrogen baseline (bit-identical for a given seed/date); a forged SKU or out-of-range tank level is rejected rather than silently altering conception.
+- **Evidence (source-verified arithmetic):** `EMBRYO_TRANSFER_COST_CENTS`
+  250,000 vs a newborn head valued at ≈111,840 c (cow) / ≈25,408 c (sheep) at
+  the default cull quote, success 0.5 → ≈−194,080 c / ≈−237,296 c expected NAV
+  per transfer in one year. Sheep sync at 26,000 c is ≈−7,859 c expected per
+  attempt. Cow timed AI at `presynch` is ≈+53,854 c.
+- **Impact:** the persona cannot profit from the advertised embryo-transfer
+  edge within a season; sheep herds cannot profit from timed AI.
+- **Fix (calibration decision):** reprice `EMBRYO_TRANSFER_COST_CENTS` relative
+  to head value, value donor-genetics pedigree in NAV, or make embryotransfer
+  a per-scenario ruleset knob; calibrate protocol fees by species.
+- **Regression (positive):** with the chosen calibration, one successful ET (and
+  one sheep protocol) yields a positive expected NAV delta on a fixed seed.
+- **Regression (negative):** a failed ET still costs the published fee and the
+  negative case is reported, not hidden.
 
----
+## Resolved or not reproducible (do not re-report as open)
 
-### ARF-M2 — Medium — Sync-protocol cap is a lifetime cap; completed records are never pruned
+- **AR-01/AR-02 alias defects (`protocolId`, `donorHerdId`, `recipientHerdId`)
+  — not reproducible:** provider key tables (`REPRODUCTION_ID_ARG_KEYS`,
+  `TOOL_ARG_ALIASES`, fallback JSON) admit them.
+- **Protocol id/year rollover — fixed:** `scheduleSyncProtocol` computes
+  `aiYearIndex`/`aiDay` from `aiOrdinal`.
+- **Unique transfer id — fixed:** `ET-<year>-<day>-<recipient>-<global+1>`.
+- **ET forecast dueDay "clamped to day 365" — not reproducible:** current code
+  derives `dueYearOffset`, 1-based `dueDay` and `dueYearIndex`.
+- **8-protocol lifetime cap — fixed:** completed protocols are pruned before
+  append.
+- **ET recipient age/condition check — fixed:** `transferEmbryo` calls
+  `isBreedingReady(recipient)`.
 
-**What:** `src/farmbench/engine/advanced-reproduction.ts#scheduleSyncProtocol` rejects when `protocols.length >= FOUNDATION_BOUNDS.maxSyncProtocols` (8, `state/foundation-seams.ts:12`) at line 179 and refuses a second *unfinished* protocol at 182. `advanceReproductionNight` marks protocols `completed:true` (305–309) but never removes completed records. `invariants-extra.ts#assertExpansionState` (655) enforces the same length cap. After eight protocols (including failed/completed ones) a herd can never book a ninth, even though all are terminal — a dead advertised capability for a season that cycles protocols.
+## Other non-findings
 
-**Exact fix:** In `scheduleSyncProtocol`, prune terminal completed records before the cap check (preserve ids still referenced by pending AI alerts, i.e. only `completed === true`), and cap *active* (unfinished) protocols by the existing `some(!completed)` guard. Apply the same pruning in `advanceReproductionNight` right after marking a protocol completed. Keep `assertExpansionState`'s retained-history cap consistent (pruned arrays always ≤ 8), and use a monotonic sequence (not `protocols.length + 1`, which can repeat after pruning) for `SYNC-*` ids — e.g. `state.genetics`/`foundation-seams#nextSequence` high-water or parse the highest existing suffix.
+- Cold `schedule_sync_protocol` on the standard opening: no breedable herd at
+  opening (layer only); the agent must `buy_livestock`, which is reachable
+  (opening cash 10,000,000 c). Recorded as friction, not a defect.
+- `get_herd_status` does not print `daysSinceBirth`; bought animals lack it and
+  `isBreedingReady` defaults to the minimum age, so this is lenient rather than
+  blocking.
 
-**Positive regression:** After eight completed protocols on a herd, a ninth `schedule_sync_protocol` succeeds, the oldest completed record is pruned, and its `SYNC-*` id does not collide with a retained id.
-
-**Negative regression:** A second unfinished protocol is still refused with `PRECONDITION_FAILED`; pruning never removes an unfinished protocol or breaks a pending alert.
-
----
-
-### ARF-M3 — Medium — `transferEmbryo` skips the age/condition breeding-readiness check
-
-**What:** `scheduleSyncProtocol` calls `isBreedingReady` (advanced-reproduction.ts:175), which enforces species window, age and condition (`#isBreedingReady` 97–125 via `breedingReady`/`BREEDING_WINDOWS`). `transferEmbryo` (362–394) checks only species compatibility, distinct herds and recipient `status === 'open'`; it never calls `isBreedingReady` on either donor or recipient. An immature, thin or overconditioned donor/recipient can therefore be used, contradicting the "open, old enough and in condition" readiness standard published for reproduction and undermining the persona's herd management.
-
-**Exact fix:** In `src/farmbench/engine/advanced-reproduction.ts#transferEmbryo`, after the species checks call `isBreedingReady(donor)` and `isBreedingReady(recipient)` and return `BREEDING_NOT_READY` when either fails. Preserve the existing recipient-open check (a bred recipient is already refused). Optionally require the donor to be `bred` with a persisted genetics ledger, so an unimplanted open donor cannot supply an embryo.
-
-**Positive regression:** Two mature, conditioned, open herds of the same breedable species complete a transfer and the recipient becomes `bred`.
-
-**Negative regression:** An under-age or thin donor/recipient is refused with `BREEDING_NOT_READY` before any fee is posted; a bred recipient is still refused.
-
----
-
-### ARF-M4 — Medium — Embryo transfers are unbounded and leave a one-sided donor trail
-
-**What:** `transferEmbryo` appends `transfers: [...transfers, record]` only to the recipient herd (advanced-reproduction.ts:447–450). No `maxTransfers` guard exists (contrast the sync cap at 179), and `invariants-extra.ts#assertExpansionState` (666–671) checks only per-record field validity, not array length or id uniqueness. The donor herd's `advancedReproduction.transfers` is never updated, so a donor that produces many embryos has no local record of them and the "compatible owned herds / records on both sides" expectation in stage 4 is only half met.
-
-**Exact fix:** Add `maxEmbryoTransfersPerHerd` to `FOUNDATION_BOUNDS`, refuse a new transfer with `RECORD_CAP_EXCEEDED` (or prune oldest terminal records) and enforce the same length cap in `assertExpansionState`. Append the same transfer id to the donor's `advancedReproduction.transfers` as a donor-side row (or add a `role:'donor'` field on a shared record), keeping the seeded success and fee semantics unchanged. Add a uniqueness assertion for `ET-*` ids.
-
-**Positive regression:** A bounded number of transfers complete; both donor and recipient status reads list the same `ET-*` id; older records prune so season-long transfers remain possible.
-
-**Negative regression:** A caller cannot grow transfer history without bound or evade the cap by varying ids; a failed transfer still records on both sides with `succeeded:false`.
-
----
-
-### ARF-L1 — Low — ET forecast parturition row clamps `dueDay` to day 365 of the same year
-
-**What:** On a successful transfer, `src/farmbench/engine/advanced-reproduction.ts#transferEmbryo` appends a `scheduled` row with `dueDay: Math.min(365, clock.day + gestationDays)` and `dueYearIndex: clock.yearIndex` (lines 459–471). A transfer after `365 - gestationDays` is projected as due on day 365 of the same year even though gestation crosses the year boundary; `scheduleSyncProtocol` already handles the analogous rollover correctly with `aiYearIndex`/`aiDay`. The row is `forecastOnly: true`, so no settlement or birth is corrupted — this is localized schema/observation drift. **This is the still-open item named in the prompt's post-remediation notes, confirmed at its current symbol owner.**
-
-**Exact fix:** In `transferEmbryo`, compute the absolute ordinal from `clock.yearIndex`/`clock.day` + `gestationDays` (via `calendarDateFromRunDay`/`monthDayToOrdinal`/`DAYS_PER_CROP_YEAR`, already imported at lines 8–11), then set `dueYearIndex = floor((ordinal-1)/365)` and `dueDay = ordinal - dueYearIndex*365` (or use `absoluteRunDay`), mirroring `scheduleSyncProtocol`'s AI-date rollover. Add a regression assertion that an ET on day 360 with a 283-day gestation forecasts into the next year.
-
-**Positive regression:** A day-360 transfer forecasts `dueYearIndex = year+1`, `dueDay ≈ 278` (283-day cow) and matches the real calving path's due date.
-
-**Negative regression:** An early-season transfer keeps the current-year due date; the `forecastOnly` row never triggers a birth on its own.
-
----
-
-### ARF-L2 — Low — `get_advanced_reproduction_status` has no herd filter and returns all herds' seams
-
-**What:** The status handler (`advancedReproductionToolEntries[2].invoke`, lines 98–110) maps every herd with an `advancedReproduction` seam and returns the whole seam (`...herd.advancedReproduction`) plus a `pending` count. The current exported schema has no `herd_id` (introspected props `cursor`, `days`, `dry_run`, `from_day`, `limit`, `protocol_id`, `to_day`, `year_index`, `zone_id`). Payload grows with herd count (not with protocol count, which is capped at 8), creating material read friction for a large assisted-breeding operation. Corroborated by sibling audit BG-L3, re-derived from current source.
-
-**Exact fix:** In `advancedReproductionToolEntries[2].invoke`, accept `herdId`/`herd_id` and `cursor`/`limit`, filter herds by id when supplied and page the result; declare those keys in `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME.get_advanced_reproduction_status` and in the tool description so the provider schema admits them. Keep the all-herds summary as the default when no filter is supplied.
-
-**Positive regression:** `get_advanced_reproduction_status{herd_id:'H-002'}` returns only that herd's protocols/transfers with a total and next cursor.
-
-**Negative regression:** Omitting filters preserves today's all-herds summary; an unknown herd id returns a specific `UNKNOWN_ID` without mutating state.
-
----
-
-## Resolved since prior audit
-
-The prompt's "Current implementation notes (post-remediation)" and sibling audits are treated as **historical leads only**; each item below was re-derived from current source:
-
-- **Prior missing unique embryo-transfer id: RESOLVED (source-verified).** `advanced-reproduction.ts#transferEmbryo` line 414 builds `ET-${clock.yearIndex}-${clock.day}-${recipientHerdId}-${globalTransfers+1}` from a global high-water count. Do not re-report as open.
-- **Private-settlement concern: OUT OF PERSONA SCOPE.** Not audited (scope guardrails).
-- **AR-01 (protocolId / donorHerdId / recipientHerdId missing from provider schema): NOT REPRODUCIBLE (source-verified).** `input-schema-fallbacks.ts#REPRODUCTION_ID_ARG_KEYS` (244–256) lists `protocolId`, `protocol_id`, `donorHerdId`, `recipientHerdId`, `recipient_id`; `registry-types.ts#GENERATED_TOOL_ARG_ALIASES` adds `protocol_id→protocolId`, `donor_herd_id→donorHerdId`, `recipient_herd_id→recipientHerdId`, and `normalizeToolArgKeys` mirrors them at invoke. Deterministic schema introspection of the current `exportToolSchemas()` shows `schedule_sync_protocol` exposes `protocol_id`/`herd_id` and `transfer_embryo` exposes `donor_herd_id`/`recipient_herd_id`/`recipient_id`; all are read by the handlers via `stringArgAny` after normalization.
-- **AR-02 (scheduleSyncProtocol does not roll `aiDay` into the next year): NOT REPRODUCIBLE (source-verified).** `advanced-reproduction.ts#scheduleSyncProtocol` lines 190–201 compute `aiOrdinal`, then `aiYearIndex = floor((aiOrdinal-1)/DAYS_PER_CROP_YEAR)` and a normalized `aiDay`; `advanceReproductionNight` (267–273) compares due dates using `protocol.aiYearIndex`. This is not re-opened.
-- **Low F6 (ET forecast row clamps `dueDay` to day 365 of the same year): STILL OPEN (source-verified).** Confirmed at its current symbol owner `advanced-reproduction.ts#transferEmbryo` lines 459–471. Tracked as ARF-L1.
-- **Sibling-audit Medium findings confirmed at current symbol owners (source-verified):** inert sire selection → ARF-M1; lifetime protocol cap → ARF-M2; ET readiness skip → ARF-M3; unbounded/one-sided transfers → ARF-M4. Additional corroborated defects (donor stamp never cleared → ARF-H1; calf crop NAV undercount → ARF-H2) are re-derived from current source, not assumed from the sibling report.

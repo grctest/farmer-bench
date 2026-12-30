@@ -1,33 +1,24 @@
-# Stage 11 - Byproducts and hive value
+# Stage 11 — Byproducts and hive value
 
-**Verdict: partial.** A split creates a genuine daughter colony record with its own id, population, health, mite load and value, and the shared invariants reject duplicate colony ids and negative colony values. No manure-style stream is fabricated for bees. But hive value in the ledger is never reconciled against colony `valueCents` (HB-08), and the split-recovery gate is dead (HB-02).
+**Verdict: Fully functional (source-verified).**
+
+Evidence class: `source-verified` only.
 
 ## Evidence matrix
 
-| Seam | Exact source symbol | Evidence class | Result |
+| Gate | Evidence | Source symbol | Class |
 |---|---|---|---|
-| Split writer | `registry-livestock-bees-actions.ts#manageBeesSplit` (`:977-1218`) | source-verified | daughter gets half population/honey/syrup/deficit and proportional value; `queenStatus:'queenless'`; parent keeps the rest; high-water persisted
-| Split readiness | `apiary-gates.ts#splitGate` - queenright, ≥10,000 pop, ≥50 health, no withdrawal, ≥5 kg syrup, recovery, season | source-verified | recovery blocker cannot fire (HB-02)
-| Split supply | `colony-split` product lot required, 6,000¢ catalog | committed-artifact | one lot per split
-| Products | `animals.json` bees `products:["honey_extracted","pollination"]`, `daily_manure_kg_per_head:0` | committed-artifact | honey + pollination only
-| Manure facility | `animals.json` `facility_apiary_yard` (`species_id:"bees"`, `stage:"apiary_not_regulated"`, `design_head_capacity:0`) | committed-artifact | zero-capacity registration, no manure stream
-| Apiary NAV | `src/farmbench/engine/scoring.ts#computeNav` apiary bucket = Σ `valueCents` (`:805-808`), haircut 0.85 forced (`:1050-1092`)
-| Ledger reconciliation | none - the `apiary` ledger account is never compared with Σ `valueCents` | source-verified | HB-08
-| Id uniqueness | `invariants.ts:1383` includes apiary colony ids; high-water check `invariants-livestock.ts:626-638` | source-verified | duplicates rejected
-| Value bounds | non-negative sweep `invariants.ts:1590-1597`; `valueCents` recomputed each tick from population/health/siting + syrup value (`bees.ts:1550-1557`) | source-verified | negative value rejected
-| Double count | NAV sums each colony once; honey-grade bucket is separate from apiary bucket | source-verified | no double count in NAV
+| Exposed | `manage_bees action=split`, `action=dispose_colony`, `action=sell_hive`; NAV read via scoring | `registry-livestock-bees-actions.ts`, `scoring.ts` | source-verified |
+| Reachable | Split requires the shared `splitGate`, capacity < 30, a `colony-split` lot and an unreserved colony | `manageBeesSplit` | source-verified |
+| Executed | Split creates a real daughter record (`colony.id`, halved population/honey/syrup/deficit/value) with `queenless` status and its own `lastSplitTick` recovery; id from `allocateColonyId` and persisted high-water | `manageBeesSplit`, `apiary-gates.ts#allocateColonyId` | source-verified |
+| Executed | No manure stream exists for bees: the apiary tick does not produce manure, and the bees catalog `daily_manure_kg_per_head` is 0 (no mercure-style path) | `engine/bees.ts#createApiarySystem`, `catalog/data/apiary` | source-verified |
+| Executed | Hive value is recomputed each tick from population share × health × (1 − sitingHazard) + syrup reserve value, and posted to NAV via `state.apiary[].valueCents` | `createApiarySystem`, `scoring.ts` | source-verified |
+| Effective | `assertStateInvariants` rejects duplicate colony ids (`UNIQUE_ID_COLLECTIONS` 'apiary colony'), negative `valueCents`/population (`assertNonNegative`), and high-water below the highest live id | `invariants.ts`, `invariants-livestock.ts` | source-verified |
+| Observable | `get_apiary_quality` publishes per-colony `hiveValueCents`, `population`, `healthPct`; NAV breakdown includes apiary | `foundation.ts#apiaryQuality`, `scoring.ts` | source-verified |
+| Settled | Establish/split post asset; dispose/sell write off/settle once; winter loss writes off removed colony values | handlers, `createApiarySystem` | source-verified |
+| Durable | Colony records, high-water and seams live in `FarmState` snapshots and are re-validated on every read | `persistence/snapshot-storage.ts` | source-verified |
 
-## Complete trace
+## Findings
 
-- **Tool/schema.** `manage_bees action=split` (`colonyId`, `inventoryLotId`), `action=dispose_colony`, `action=sell_hive`.
-- **Handler.** `manageBeesSplit`; removal through `bees.ts#disposeColony`/`#sellHiveColony`.
-- **Engine mutation.** New `ApiaryState` appended; parent halved; `apiaryColonyHighWater` raised; inventory lot decremented; veterinary/inventory ledger entry.
-- **Scheduler/Night caller.** The Night tick advances the daughter (queenless decline, no recovery cap until requeened) and recomputes both values.
-- **Persisted state/invariants.** Colony ids unique, high-water ahead of ids, value/population/health/mite bounded, `queenStatus` closed set and recovery pairing.
-- **Observation.** `inspect` lists both colonies; `get_apiary_quality` publishes `splitReady`/`splitBlockers`.
-- **Ledger/NAV.** Split posts veterinary debit / inventory credit; the daughter's value is a reallocation inside the apiary bucket, so NAV is conserved to rounding (`floor` on the daughter, remainder to the parent).
-
-## Stage findings
-
-- **HB-08 (Medium):** the apiary ledger account holds a residual after a colony is sold or disposed below its 25,000¢ cost basis, and no invariant reconciles ledger balance to colony value.
-- **HB-02 (High):** repeated splits with no recovery cooldown.
+- **F-08 (Low):** establishing a hive charges 25000¢ cash but books `valueCents = 25000 × 80% = 20000`, so opening a hive causes an immediate ~5000¢ NAV drop. This is the documented health-weighted valuation (same formula runs each tick), but an agent comparing "hive value 25000" to NAV will see a mismatch. Fix: document the health-weighted basis in the observation or book the full value at acquisition.
+- Split creates a genuinely independent colony record; `splitGate` prevents unready splits.

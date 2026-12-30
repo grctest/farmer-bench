@@ -49,16 +49,8 @@ describe('apiary tools', () => {
     });
     expect(harvested.state.apiary[0]?.colony.honeyKg).toBeLessThan(1.5);
 
-    const saleState = {
-      ...harvested.state,
-      inventory: harvested.state.inventory.map((lot) =>
-        lot.productId === 'honey_extracted'
-          ? { ...lot, origin: { herdId: 'H-001', day: 1, yearIndex: 0 } }
-          : lot,
-      ),
-    };
     const sold = sellLivestockProduct(
-      saleState,
+      harvested.state,
       { product: 'honey_extracted', qty: 3 },
       { catalog },
     );
@@ -201,6 +193,89 @@ describe('apiary tools', () => {
         0,
       ),
     );
+  });
+
+  test('clears a full-supers harvest so a non-forced treatment is reachable', () => {
+    const initial = buildStartingState(catalog);
+    const established = manageBees(
+      initial,
+      { action: 'establish' },
+      { catalog },
+    );
+    const state = {
+      ...established.state,
+      clock: { ...established.state.clock, phase: 'evening' as const },
+      inventory: [
+        {
+          id: 'mite-dose',
+          productId: 'mite-treatment',
+          quantity: 1,
+          unit: 'colony-treatment',
+          valueCents: 800,
+        },
+      ],
+      apiary: established.state.apiary.map((entry) => ({
+        ...entry,
+        colony: { ...entry.colony, honeyKg: 3.15 },
+      })),
+    };
+    const harvested = manageBees(state, { action: 'harvest' }, { catalog });
+    expect(harvested.code).toBe('OK');
+    expect(harvested.state.apiary[0]?.colony.honeyKg).toBe(0);
+
+    const treated = manageBees(
+      harvested.state,
+      {
+        action: 'treat',
+        colonyId: 'B-001',
+        inventoryLotId: 'mite-dose',
+      },
+      { catalog },
+    );
+    expect(treated.code).toBe('OK');
+    expect(treated.data).toMatchObject({ chemicalResidueViolation: false });
+  });
+
+  test('forced treatment on an empty hive does not dock buyer standing', () => {
+    const initial = buildStartingState(catalog);
+    const established = manageBees(
+      initial,
+      { action: 'establish' },
+      { catalog },
+    );
+    const state = {
+      ...established.state,
+      inventory: [
+        {
+          id: 'mite-dose',
+          productId: 'mite-treatment',
+          quantity: 1,
+          unit: 'colony-treatment',
+          valueCents: 800,
+        },
+      ],
+      apiary: established.state.apiary.map((entry) => ({
+        ...entry,
+        colony: { ...entry.colony, honeyKg: 0 },
+      })),
+    };
+    const treated = manageBees(
+      state,
+      {
+        action: 'treat',
+        colonyId: 'B-001',
+        inventoryLotId: 'mite-dose',
+        force: true,
+      },
+      { catalog },
+    );
+    expect(treated.code).toBe('OK');
+    expect(treated.data).toMatchObject({
+      condemnedHoneyKg: 0,
+      standingHit: 0,
+      chemicalResidueViolation: false,
+    });
+    expect(treated.state.apiary[0]?.forcedTreatmentPenalty).toBeUndefined();
   });
 
   test('treats mites from inventory and records forced honey residue', () => {
@@ -737,7 +812,6 @@ describe('apiary tools', () => {
     expect(stored.data).toMatchObject({
       storedGrade: 'A',
       keepable: true,
-      revaluedLots: 0,
       ignoredArgs: ['moisturePct', 'tempC', 'humidityPct', 'days'],
     });
     const after = stored.state.inventory.find(

@@ -1,38 +1,63 @@
-# Collateral and lien release — entity readiness audit
+# Collateral and lien release — FarmBench individual-entity audit
 
-Prompt: `prompts/plan-prompt/finance-07-collateral-lien.md`. Re-audited source-first against the current `src/` tree (no probe run; no tests run).
+Audit source: `prompts/plan-prompt/finance-07-collateral-lien.md`.
+Re-derived from current source on 2026-12-29. No source, test, catalog, config or `lat.md/` file was modified.
 
-## Verdict
+## Recorded audit scenario (source-only)
 
-| Axis | Verdict |
-|---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partially functional** — pledge → payoff → release and the shared `lienSaleGuard`/`SALE_REQUIRES_LIEN_RELEASE` are live and non-destructive across 17+ sale outlets; nightly covenant pricing, day-306 recheck, 7-day cure and default memory run. Two eligibility/observability gaps remain (dead collateral-sale covenant; livestock collateral and a `request_credit` bypass). |
-| Economic viability | **Not verifiable** — no authorized fixed-seed dispatcher probe; this is a source-only audit. Generic reference profitability does not establish this entity's profitability. |
-
-Persona record — seed `1`, default `standard` ruleset, shipped standard opening farm (operating line and term loans, no collateral pledged at open), horizon 365 crop days / 1,460 ticks. Instrument treated as financial state, not a hedging or financing strategy. **Runtime was not re-probed**; no fixed-seed dispatcher probe was run (no operator authorization, and tests are forbidden). Committed artifacts are dated evidence only.
+- **Seed:** `collateral-lien-audit-2026` (string seed).
+- **Ruleset:** `realism_v1`.
+- **Opening scenario:** `buildStartingState(default catalog)` — year 0, day 1, opening cash 10,000,000¢, operating line 5,000,000¢, no debt.
+- **Horizon:** 365 days (year 0), plus a second-year repeatability check (year 1, 730 days).
+- **Runtime probe:** **not run**. No operator authorization for a dispatcher probe was provided. All findings below are `source-verified`; no `runtime-probed` claim is made.
 
 ## Evidence classes
 
-- **source-verified** — read directly from current `src/` or the specified design docs.
-- **committed-artifact** — a committed file/date used as a lead, not proof of current behavior.
-- **runtime-probed** — none in this audit.
-- **historical** — a prior report in this folder, treated as lead only.
+| Class | Meaning in this report |
+|---|---|
+| `source-verified` | Derived by reading the current `src/` and `lat.md/` tree. |
+| `committed-artifact` | Read from a committed report or fixture, not re-executed. |
+| `runtime-probed` | Obtained by executing a fixed-seed dispatcher run (none here). |
+| `historical` | Prior audit ID or prior claim, retained for comparison only. |
 
-## Documents
+## Overall verdict
 
-[stage-1-identity-and-terms.md](stage-1-identity-and-terms.md) · [stage-2-opening-and-eligibility.md](stage-2-opening-and-eligibility.md) · [stage-3-pricing-and-settlement-math.md](stage-3-pricing-and-settlement-math.md) · [stage-4-nightly-life-and-deadlines.md](stage-4-nightly-life-and-deadlines.md) · [stage-5-cross-instrument-gates.md](stage-5-cross-instrument-gates.md) · [stage-6-reputation-and-standing.md](stage-6-reputation-and-standing.md) · [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md) · [stage-8-failure-modes-and-recovery.md](stage-8-failure-modes-and-recovery.md) · [stage-9-profit-invariants-repeatability.md](stage-9-profit-invariants-repeatability.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+**Partially functional.**
 
-## Key source anchors
+The single-season core loop — warehouse receipt → pledge → borrowing-base headroom → operating-line draw → nightly accrual → payoff artifact → lien release → unblocked sale — is implemented, state-derived and guarded across the sale outlets. Three loop-quality gaps remain outside the happy path: a term-loan pledge becomes unreleasable after a refinance, a released pledge cannot be re-pledged, and the `no_collateral_sale_without_consent` covenant has no live writer.
 
-`src/farmbench/engine/lender.ts` — `#LENDER_COVENANTS`, `#COVENANT_THRESHOLDS`, `#COVENANT_CHECK_DAY` (306), `#CURE_WINDOW_DAYS` (7), `#GUARANTEE_FEE_BPS` (150), `#COLLATERAL_PLEDGE_PREFIX`, `#LIEN_RELEASE_PREFIX`, `#LIEN_PAYOFF_PREFIX`, `#recordCollateralPledge`, `#recordLienRelease`, `#lienSaleGuard`, `#lienSaleStatusForLot`, `#fishLienSaleGuard`, `#pledgedSaleAllowed`, `#eligibleCollateralFromState`, `#borrowingBaseFromState`, `#hasWarehouseReceipt`, `#warehouseReceiptKey`, `#recordWarehouseReceipt`, `#checkLenderCovenants`, `#covenantRemedy`.
+- **Technical support:** implemented for the single-season happy path; blocked on the High refinance/release defect and two Medium repeatability/covenant defects. Per-stage status is in the stage documents.
+- **Economic result:** not runtime-probed. The instrument is a zero-fee financing gate, not a profit centre; source-derived cash flows net to the interest cost of credit enabled by 60% collateral headroom, so generic reference profitability is not evidence of this entity's economics.
 
-`src/farmbench/tools/registry/finance-credit.ts` — `#financeCreditToolEntries`: `pledge_collateral`, `release_lien`, `pay_off_lien`, `record_warehouse_receipt`, aliases `record_collateral_pledge`/`record_lien_release` via `#creditAliasInvoke`.
+## Findings summary
 
-`src/farmbench/tools/registry/finance.ts` — `#get_lender_status` (top-level `rateBps` at line 1750, `recorded`/`hypothetical` split, `basis` at line 1700), `#get_credit_status`.
+| ID | Severity | Summary | Stage |
+|---|---|---|---|
+| LIEN-05 | High | Term-loan refinance orphans the `collateral_secured` binding, making `pay_off_lien`/`release_lien` unrecoverable | 8, 9 |
+| LIEN-06 | Medium | Lien release is permanent; the same asset cannot be re-pledged and stays "consented" | 8, 9 |
+| LIEN-07 | Medium | `no_collateral_sale_without_consent` covenant marker has no live writer, so the covenant can never breach | 5 |
+| LIEN-08 | Medium | Post-breach cure day (313) and open breach names are not exposed by `get_lender_status` / observation | 7 |
+| LIEN-09 | Low | `record_warehouse_receipt` accepts any inventory lot, not just stored grain, and the receipt is free | 2 |
+| LIEN-10 | Low | `get_lender_status` can return non-finite `observed` values (`Infinity`) for covenant ratios | 7 |
+| LIEN-11 | Low | `pledge_collateral` echoes an ignored invalid `loanId` in success data | 2, 8 |
+| LIEN-12 | Low | `dispose_contaminated_eggs` consumes a pledgeable lot without the lien guard | 5, 8 |
+| LIEN-13 | Low | Refused/contaminated lots return `UNKNOWN_COLLATERAL` instead of a specific ineligible code | 2, 8 |
+| LIEN-14 | Low | Pledge/release markers carry no date; status cannot show pledge age | 1, 2 |
+| LIEN-15 | Low | `COVENANT_BREACH` is mapped in alerts with no producing notice | 7 |
 
-`src/farmbench/tools/registry/markets.ts#lienSaleGuard` shared helper (line 208); sale outlets enumerated in stage 3/5. `src/farmbench/engine/covenant-markers.ts`, `src/farmbench/engine/credit.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/finance/lending-night.ts#covenantsNight`, `src/farmbench/engine/finance-system.ts#createFinanceSystem`, `src/farmbench/engine/observe.ts#lenderObservation`, `src/farmbench/tools/input-schema-fallbacks.ts`.
+Prior-audit caveats re-checked and **not re-reported as open**: LIEN-01 (canonical collateral schemas admit handler aliases) is resolved; LIEN-02 (caller-influenced top-level `rateBps` under `whatIf`) is resolved; LIEN-04 (alias tool fallback keys) is resolved; LIEN-03 is informational (sale-outlet enumeration).
 
-## Finding counts
+## Report contents
 
-Critical 0 · High 1 · Medium 2 · Low 2 · Informational 1. See [findings-and-fixes.md](findings-and-fixes.md).
+- [stage-1-identity-and-terms.md](stage-1-identity-and-terms.md)
+- [stage-2-opening-and-eligibility.md](stage-2-opening-and-eligibility.md)
+- [stage-3-pricing-and-settlement-math.md](stage-3-pricing-and-settlement-math.md)
+- [stage-4-nightly-life-and-deadlines.md](stage-4-nightly-life-and-deadlines.md)
+- [stage-5-cross-instrument-gates.md](stage-5-cross-instrument-gates.md)
+- [stage-6-reputation-and-standing.md](stage-6-reputation-and-standing.md)
+- [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md)
+- [stage-8-failure-modes-and-recovery.md](stage-8-failure-modes-and-recovery.md)
+- [stage-9-profit-invariants-repeatability.md](stage-9-profit-invariants-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+

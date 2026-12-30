@@ -1,57 +1,44 @@
-# Cell-weather farmer — agent-readiness audit
+# The cell-weather farmer — agent-extra readiness audit
 
-**Lens:** the live per-cell weather path (`cellDelta` → `cellWeatherInputs`) driving grid-tick
-water, thermal and hail state, and whether that path is **exposed, reachable and functional**
-for an AI agent running a `realism_v1` 365-day season through the public tool surface.
-
-**Persona:** an agent driving field operations at a fixed seed (`--seed 1`) with no live model
-provider. Per the operator constraint, **no fixed-seed dispatcher/script probe was run** in this
-re-audit; runtime behaviour was **not re-probed**. All findings below are **source-verified**
-using current file/symbol evidence and live-caller chains. Determinism claims are static
-(`core/rng.ts#uniform` is stateless and key-addressed), not observed at runtime.
+Audit of `prompts/extra-prompts/spatial/03-cell-weather-farmer.md` against the current tree (`realism_v1`, seed 1).
+Lens: is the live per-cell weather path (`cellDelta` → `cellWeatherInputs` → grid-tick water / thermal / hail state) real, observable and correct end to end through the public tool surface and the 365-day season?
 
 ## Verdict
 
-**READY-WITH-GAPS.** The path is real: the tick computes the seeded cell delta inline, writes it
-into moisture, GDD/thermal and physical-quality rasters, closes quality into the canonical
-`gridQuality` seam, and that quality multiplies harvest yield/value. The gaps are mostly on the
-agent-facing and fidelity sides: an unused `standard` override can bypass the delta, the
-agent-facing grid read is empty during interactive phases, per-cell GDD never advances crop
-development, and hail/drift fidelity has several provisional simplifications.
+**Partially ready — the per-cell weather path is live and deterministic, but settlement collapses it to a zone/field mean and the agent cannot observe per-cell weather.**
 
-## Severity counts
+- **Works.** `updateDirtyChunks` calls `cellDelta` inline on every dirty cell and feeds `cellWeatherInputs` into `waterCellTick` (moisture), per-cell GDD and thermal quality, and the physical-quality hail debit; `qDay` closes at Night and reaches harvest yield through `gridQualityFactorFor`; `hailSwathForDay` is a deterministic contiguous band; the `GRID_LOD_DOWNGRADE` notice is visible to the agent in the observation feed.
+- **Broken / missing for an agent.** The per-cell temperature delta never feeds frost stress or zoned crop development; the per-cell GDD accumulator has no reader; the per-cell hail swath is a different geometry from the field swath that actually kills a stand; and the grid/zone rollup averages column-varying weather across full-width zone strips so every zone settles to the same `qDay` (probe 3: Z-01 == Z-02 == 0.946549; probe 4: swath-centre cell 0.916 → zone factor 0.942).
+- **Observability gap.** `get_grid_status` exposes only `qDayByZone` from the *last tick* stats (which are reset to `{}`/`fieldQDay: 1` on every M/A/E tick), never `nutrientQByZone`, never per-cell weather; `get_observation` has no grid block at all. Only the LOD notice is surfaced.
+- **Drift is consumer-only above 1.5× label.** `driftExposure01` is consumed via `driftRetention` in `sprayDepositCell` (`grid-tick.ts:1153`), but at label rate the damage is 0 with or without drift (probe 4); wind speed itself never affects `driftExposure01`.
 
-| Severity | Count |
+## Evidence classes
+
+- `runtime-probed` — fixed-seed `--seed 1` probes in `probes/` (short dispatcher runs and pure-function probes; not a full 365-day dispatcher year — see `verification.md`).
+- `source-verified` — file/symbol reads and `rg` live-caller chains.
+- `doc-verified` — the required `lat.md` docs and root `README.md`.
+
+## Report contents
+
+- [verification.md](verification.md) — method, probes, anchors, year-scale evidence, limitations
+- [01-orientation.md](01-orientation.md) — what the agent sees before acting (grid weather state, LOD notice)
+- [02-seeded-cell-delta.md](02-seeded-cell-delta.md) — `cellDelta` determinism and spatial structure
+- [03-live-tick-wiring.md](03-live-tick-wiring.md) — `updateDirtyChunks` inline wiring into moisture and running-day channels
+- [04-thermal-and-hail.md](04-thermal-and-hail.md) — temperature delta into thermal quality/GDD and hail into physical quality
+- [05-hail-swath.md](05-hail-swath.md) — `hailSwathForDay` band contiguity and whether it reaches quality
+- [06-helper-wiring.md](06-helper-wiring.md) — live callers of every named weather helper
+- [07-crop-and-spray-outcome.md](07-crop-and-spray-outcome.md) — crop development/yield and spray/drift outcomes
+- [08-evidence-settlement.md](08-evidence-settlement.md) — does per-cell weather settle, or is it advisory-only
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+
+## Probes
+
+| Probe | What it shows |
 |---|---|
-| Medium | 3 |
-| Low | 6 |
-| High / Critical | 0 |
+| `probes/probe-01-orientation.seed1.ts` | Tool/observation surface: no grid weather or per-cell state; `GRID_LOD_DOWNGRADE` notice is visible |
+| `probes/probe-02-seeded-cell-delta.seed1.ts` | `cellDelta`/`hailSwathForDay` are deterministic at seed 1; swath is a contiguous 65-column band |
+| `probes/probe-03-live-tick-wiring.seed1.ts` | Dispatcher run: wet day 178 changes per-cell `moistureMm` (178.6–181.6), closes 161,800 cells, `qDay` identical everywhere on that day |
+| `probes/probe-04-hail-thermal-drift-outcomes.seed1.ts` | Pinned hail event debits swath cells (`qDay` 0.947→0.916); zone mean dilutes to 0.942; thermal delta moves heat stress; drift bites only above 1.5× label |
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the ranked findings and exact fixes,
-including a **Resolved since prior audit** section.
+Run any probe with `bun <path>`; each `.out` file is the captured stdout of the run.
 
-## Stage documents
-
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | `get_grid_status` is exposed and reachable; its per-cell quality fields are empty during the agent's phases. |
-| 2 | Seeded cell delta | [02-seeded-cell-delta.md](02-seeded-cell-delta.md) | Pure, stateless, seed/day/chunk/cell-addressed (source-verified; not re-probed). |
-| 3 | Live tick wiring | [03-live-tick-wiring.md](03-live-tick-wiring.md) | `updateDirtyChunks` calls `cellDelta` inline and writes moisture/GDD/running-day channels. |
-| 4 | Thermal and hail | [04-thermal-and-hail.md](04-thermal-and-hail.md) | Temp delta → GDD/thermal quality; swath debits physical quality; per-cell GDD dead-ends for development. |
-| 5 | Hail swath | [05-hail-swath.md](05-hail-swath.md) | Seeded contiguous column band; live probability collapsed to 0/1. |
-| 6 | Helper wiring | [06-helper-wiring.md](06-helper-wiring.md) | `cellWeatherInputs` is live; `standardCellWeatherFor` is advisory-only with no caller. |
-| 7 | Crop and spray outcome | [07-crop-and-spray-outcome.md](07-crop-and-spray-outcome.md) | Closed quality reaches harvest; `driftExposure01` only reduces same-cell deposit. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | `qDay` settles through `gridQualityFactorFor`; agent cannot read the deltas. |
-
-## Evidence labels
-
-- **source-verified** — read in this checkout; includes the live-caller chain.
-- **committed-artifact** — committed doc/catalog/authority-map claim.
-- **runtime-probed** — executed here (none; probes were explicitly forbidden).
-- **historical** — prior report in this folder, used only as a lead.
-
-## Scope guardrails honoured
-
-Farmer home life / succession ignored; no climate catalog, work-window or marketing audit except
-where per-cell weather touches them; grid behaviour considered only for fields carrying both a
-grid ref and zones (`spatial-realism.md#Grid truth`, `grid-tick.ts#gridTickEnabled`).

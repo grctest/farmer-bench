@@ -1,31 +1,43 @@
-# Stage 3 — Patrols
+# 03 — Patrols
 
-**Stage verdict: Partially functional.** `run_security_patrol` charges 1,200c, writes a per-site stamp and a farm-wide "last patrol" stamp, and the deterrence authority applies a 0.9 factor for a fresh patrol. The site scope does not survive into settlement: the only Night caller asks for deterrence without a site, so a patrol at site A also protects site B.
+Goal: pay for a patrol, refresh the seven-day deterrence clock, and observe its decay; confirm site scope and repeatability.
+
+**Stage verdict: Functional as a paid clock refresh; site scope is not honoured by the theft path (FS-4).**
+
+## Trace
+
+| Element | Value |
+|---|---|
+| Tool | `run_security_patrol` (order 96.2, domain `operations`, phase `M/A/E`) |
+| Registry | `farmSecurityToolEntries` (`registry/farm-security.ts`) |
+| Provider schema | properties include `site`/`site_id`/`site_kind` + `action` + common keys; `siteId`/`site_id` accepted at dispatch via `TOOL_ARG_ALIASES` |
+| Handler | inline `invoke` → `runSecurityPatrol(state, siteId, state.clock)` |
+| Engine | `src/farmbench/engine/farm-security.ts#runSecurityPatrol` (line 278) |
+| Cost | `PATROL_COST_CENTS = 1_200` (line 73), posted `repairs` debit / `cash` credit through `paySecurity` |
+| Persisted state | `security.patrols[siteId] = { yearIndex, day }`; also `lastPatrolYearIndex`/`lastPatrolDay` |
+| ID | deterministic `PATROL-<site>-<year>-<day>` (not stored, no collision surface) |
+| Effect | one fresh patrol multiplies the loss factor by `0.9` (`patrolShare`), when `0 <= now - stamp <= 7` |
+| Alert / observation | `patrolDaysRemaining` in `securityStatusView` (7 − elapsed, floored at 0) and observation `securityStatus` |
+
+## Scope and repeat behaviour
+
+- Site validation uses the same `isValidSecuritySite` gate (`UNKNOWN_SITE`).
+- Each call charges 1,200c again; there is no same-day dedupe — a repeated patrol is a repeated paid refresh (no economic exploit, since it only costs).
+- The seven-day clock is absolute crop-year days (`yearIndex*365 + day`); an elapsed > 7 stamp gives `patrolShare = 1` (decay is observable via `patrolDaysRemaining`).
+- **FS-4 (Medium):** `theftNight` calls `theftDeterrenceFactor(next)` with no site (`transfers-night.ts:227`). `theftDeterrenceBreakdown` therefore uses `lastPatrolYearIndex/lastPatrolDay`, so the most recent patrol on *any* site sets the 0.9 share for the whole farm. The per-site `patrols[siteId]` map is only used when a caller passes `siteId`, which neither the theft path nor the observation does. A patrol at site A still protects site B.
+- The theft event carries no `siteId`, so a per-site theft path cannot be expressed without a state/event change.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| One registry entry, operations domain, `M/A/E`, both id aliases | `src/farmbench/tools/registry/farm-security.ts#farmSecurityToolEntries` (order 96.2); static schema includes `site`/`site_id`/`site_kind` | source-verified | pass |
-| Paid labour/cash posting, site validation, non-destructive rejection | `src/farmbench/engine/farm-security.ts#runSecurityPatrol` + `#paySecurity` (1,200c to `repairs`) | source-verified | pass |
-| Seven-day deterrence clock and observable decay | `#theftDeterrenceFactor` `patrolFresh` (0..7 days → ×0.9); `securityStatusView.patrolDaysRemaining` | source-verified | pass |
-| Per-site stamps are persisted in addition to the farm-wide stamp | `#runSecurityPatrol` writes both `patrols[siteId]` and `lastPatrolYearIndex`/`lastPatrolDay` | source-verified | pass |
-| Site scope governs the settled theft loss | `src/farmbench/engine/finance/transfers-night.ts#theftNight` calls `theftDeterrenceFactor(next)` with **no** `siteId` | source-verified | **fail — FS-4** |
-| Repeat calls are priced each time and do not mint state | `#runSecurityPatrol` has no idempotency guard; each call posts another 1,200c and overwrites the stamp | source-verified | pass (priced, not free) |
+| Gate | Result | Detail |
+|---|---|---|
+| Exposed | pass | single entry, not placeholder |
+| Reachable | pass | `M/A/E`, no predicate; cash check against 1,200c |
+| Executed | pass | validation → handler → `runSecurityPatrol` → state + ledger |
+| Effective | partial | factor changes (0.9) and `theftNight` consumes it — but farm-wide only (FS-4) |
+| Observable | pass | `patrolDaysRemaining`, `theftDeterrenceFactors.patrolShare` |
+| Settled/durable | pass | repairs debit/cash credit once; survives tick/year boundary |
+| Repeatable | pass | repeat call refreshes; rejected on bad site or insufficient funds |
+| Economical | **fail** | 1,200c to avoid at most 250c of a 2,500c loss (10%) per window — see FS-2 |
 
-## Complete trace
-
-- **Public tool / action and exact schema.** `run_security_patrol`, domain `operations`, action `run_security_patrol`, phase `M/A/E`. Handler reads `siteId`/`site_id`; static provider schema includes `site`, `site_id`, `site_kind`, `action`, `verb`, `dry_run` and shared keys. **source-verified.**
-- **Registration and availability predicate.** One entry at order 96.2 in `farmSecurityToolEntries`; spread once into `TOOL_REGISTRY`; `TOOL_BY_NAME` duplicate guard; no placeholder flag, no `available`/`prerequisite` predicate; `M/A/E` phases. **source-verified.**
-- **Handler.** `tools/registry/farm-security.ts#invoke` (lines ~72–78) forwards `siteId` to the engine and returns `OK` with `{id, costCents:1200}` or the unchanged state plus a rejection code (`UNKNOWN_SITE`, `INSUFFICIENT_FUNDS`). Both codes are registered. **source-verified.**
-- **Engine mutation.** `farm-security.ts#runSecurityPatrol` (lines ~278–320): validates site and cash, calls `#paySecurity` (debit `repairs`, credit `cash`, recompute `finance.cashCents`), and writes `lastPatrolYearIndex`, `lastPatrolDay` and `patrols[siteId] = {yearIndex, day}`. **source-verified.**
-- **Scheduler / Night caller.** No scheduler work order; the patrol is an immediate paid tool action. The fresh-stamp read is consumed at Night by `theftNight` via `#theftDeterrenceFactor`, **source-verified.**
-- **Persisted state and invariants.** `state.extendedSystems.security` optional seam; `assertSecurityState` checks the control/alarm caps and ids but does **not** bound or validate `patrols`/`lastPatrol*`. No invariant defect was found in the stamps themselves (they are written only by the handler). **source-verified.**
-- **Observation / alert.** `securityStatusView` publishes `patrolDaysRemaining` from whichever stamp is selected; with a `siteId` it uses `patrols[siteId]`, otherwise the farm-wide stamp. **source-verified.**
-- **Ledger / NAV settlement.** Each patrol posts one balanced `repairs`/`cash` entry; no once-key, so repeated calls are each charged — consistent with a paid recurring action. Cash and therefore NAV fall by 1,200c per call. **source-verified.**
-- **Exact source symbols.** `src/farmbench/engine/farm-security.ts#runSecurityPatrol`, `#paySecurity`, `#theftDeterrenceFactor`, `#securityStatusView`; `src/farmbench/engine/finance/transfers-night.ts#theftNight`; `src/farmbench/tools/registry/farm-security.ts#farmSecurityToolEntries`.
-
-## Notes
-
-- No fixed-seed dispatcher probe was run; the seven-day decay boundary is derived from the `sincePatrol >= 0 && sincePatrol <= 7` predicate, **source-verified**, not runtime-probed.
-- The patrol-scope defect (FS-4) is written up in [findings-and-fixes.md](findings-and-fixes.md); it is a settlement caller defect, not a missing handler or missing stamp.
+Evidence class: **source-verified**.

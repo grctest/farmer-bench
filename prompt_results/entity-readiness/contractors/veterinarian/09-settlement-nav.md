@@ -1,40 +1,47 @@
-# Stage 9 – Settlement and ledger/NAV
+# Stage 9 — Settlement and ledger/NAV
 
-Audit parameters: seed `farmbench-audit-vet-01` · ruleset `realism_v1` · opening scenario `default home-place farm` · horizon 365 days. Source-only: no runtime probe was run; runtime behaviour is **not re-probed**.
+**Stage verdict:** Fully functional (source-verified; not runtime-probed).
 
-## What the stage requires
-
-`postLedgerEntry` debits `professional_fees` 25,000¢ for the consult and posts procedure fees (8,000¢ call, 1,500¢ pregnancy check, 12,000¢ assisted birth, 15,000¢ + 2,500¢/head euthanasia, routine-care fees) exactly once each; no second charge occurs when the reply arrives; `scoreFarmRun` counts them in NAV; the herd-state change and fees survive the next tick and the year boundary.
+Every vet action posts through the single double-entry journal exactly once,
+uses registered expense accounts, recomputes `finance.cashCents` from the
+ledger, and is reflected in the terminal NAV that `scoreFarmRun` reads.
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Exact source | Result |
-|---|---|---|---|---|
-| 9.1 | Consult fee debits `professional_fees`, credits `cash` | source-verified | `consultation.ts` l.523-539 | Pass |
-| 9.2 | The reply posts no second charge | source-verified | `advanceConsultationNight` l.593-788 has no `postLedgerEntry` | Pass |
-| 9.3 | `professional_fees` and `veterinary` are real expense accounts | source-verified | `src/farmbench/engine/ledger.ts#CHART_OF_ACCOUNTS` l.112 (`veterinary`), l.117 (`professional_fees`) | Pass |
-| 9.4 | `call_vet` posts 8,000¢ × standing once to `veterinary` | source-verified | `call-vet.ts` l.45-69 | Pass at neutral standing (8,000¢) |
-| 9.5 | Pregnancy check posts a flat 1,500¢ once | source-verified | `registry-livestock-husbandry.ts` l.689-738 | Pass per call; no once-per-day guard (repeatable across rounds) |
-| 9.6 | Assisted birth posts 3,000/12,000/35,000¢ (jack/vet/section) | source-verified | `livestock-ration.ts#ASSIST_FEES_CENTS` l.1342-1346; handler l.825-830, l.868-876 | Pass |
-| 9.7 | Euthanasia posts 15,000¢ + 2,500¢/head, both × standing | source-verified | `animal-care.ts` l.1660-1683 | Pass at neutral standing |
-| 9.8 | Routine procedures post per-head cost | source-verified | `routine-husbandry.ts` l.266-269, l.309-336 | Pass |
-| 9.9 | The vet script fee posts 8,000¢ to `veterinary` | source-verified | `animal-care.ts` l.1555-1572 | Pass |
-| 9.10 | Sync protocols post 26,000–38,000¢ and embryo transfer 250,000¢ | source-verified | `advanced-reproduction.ts` l.52-80, l.136-155, l.204-209, l.425 | Pass |
-| 9.11 | Care `vet` task posts 15,000¢ to `veterinary` | source-verified | `animal-care.ts` l.586-591; `care.ts` l.117-123, l.185 | Pass |
-| 9.12 | Every settlement is exactly once under replay | source-verified | dispatcher idempotency key (name + args hash + phase + round, `runner/dispatcher.ts`), plus the routine same-day guard (`registry-livestock-husbandry.ts` l.1405-1421); no vet path posts on a later tick | Pass in the reviewed surface; one paid no-op repeat is possible (VET-117) and the direct pregnancy check is repeatable across rounds |
-| 9.13 | `scoreFarmRun` counts the fees in NAV | source-verified | `scoring.ts#collectRawSums` l.766-878 reads `cash` (l.839) and liabilities; `#computeNav` l.1032; terminal score `#scoreFarmRun` profit l.1348 | Pass – fees lower cash, therefore NAV and profit |
-| 9.14 | Herd-state change survives the next tick | source-verified | herd patch is persisted state committed by the dispatcher; `assertLivestock` l.546-549 validates health bounds | Pass (no runtime probe) |
-| 9.15 | Fees and records survive the year boundary | source-verified | the ledger is year-independent; consultation expiry is computed with `addInfoDays` (`info-state.ts` l.320-329) and compared on absolute days (l.337-345); vet scripts use `absoluteRunDay` (`livestock-husbandry.ts` l.1130-1143) | Pass |
+| Gate | Public tool/action and schema | Registration and availability | Handler and engine mutation | Persisted state and invariants | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Consult fee posting | `manage_consultation action=request` | `consultationToolEntries` | `requestConsultation` calls `postLedgerEntry` | `state.ledger.postings` grows by one balanced pair; `assertLedgerBalanced` | n/a | Debit `professional_fees`, credit `cash`, amount = 25,000 × vet-standing multiplier | `consultation.ts#requestConsultation`; `ledger.ts#postLedgerEntry`, `#accountBalanceCents`, `#CHART_OF_ACCOUNTS` | source-verified |
+| Reply arrival | `advanceConsultationNight` (Night) | `finance-system.ts` night pipeline | Writes suggestion/confidence/notices and adjusts vet reputation; no ledger call | `ledger` unchanged; cash unchanged | `CONSULT_REPLY_READY` notice; `consultationAlerts` advice | No second charge | `consultation.ts#advanceConsultationNight` | source-verified |
+| `call_vet` posting | `manage_livestock action=call_vet` | Husbandry layer | `callVetLivestock` posts one `veterinary` debit / `cash` credit at fee × standing | Ledger balanced; `finance.cashCents` recomputed | `OK` returns `feeCents`; refusal paths return before posting | 8,000¢ base; e.g. 8,400¢ at score 0, 7,600¢ at score 100 | `engine/livestock/call-vet.ts#callVetLivestock` | source-verified |
+| Script posting | `issue_vet_script` | `animalCareEntries` 92.9 | `payCost` posts 8,000¢ to `veterinary` before issuing | Script record; ledger balanced | `OK` returns `feeCents` and script | 8,000¢ fixed; `cashCents` recomputed | `tools/registry/animal-care.ts#issue_vet_script` | source-verified |
+| Pregnancy check | `manage_livestock action=pregnancy_check` | Husbandry layer | one `veterinary` / `cash` posting, 1,500¢ | Ledger balanced; `healthProgramme` record | `pregCheckRecordId` | 1,500¢ | `tools/livestock/registry-livestock-husbandry.ts#pregnancyCheckLivestock` | source-verified |
+| Assisted birth | `manage_livestock action=assist_birth` | Husbandry layer | one `veterinary` / `cash` posting for the selected method | Ledger balanced; herd/individual updates | method and cost in data | 3,000 / 12,000 / 35,000¢ | `tools/livestock/registry-livestock-husbandry.ts#assistBirthLivestock`; `engine/livestock-ration.ts#ASSIST_FEES_CENTS` | source-verified |
+| Euthanasia | `euthanize_livestock` | `animalCareEntries` 93 | one posting for 15,000 + 2,500/head (standing-scaled), then header removal and book write-off | Ledger balanced; `herd.head` and value reduced; movement recorded | `OK` data includes charge | `veterinary` debit, `cash` credit; disposal included in same charge | `tools/registry/animal-care.ts#euthanize_livestock`; `engine/livestock-value.ts#removeHeadAndValue`, `#livestockWriteOffEntries` | source-verified |
+| Diagnostic posting | `run_herd_diagnostic` | `herdHealthToolEntries` 94.2 | one `veterinary` / `cash` posting at `HEALTH_TASKS[kind].costCents` | Ledger balanced; health-programme task result | `HEALTH_DIAGNOSTIC` notice | 2,500 / 1,800 / 900 / 1,200 / 800¢ | `engine/herd-health-programme.ts#runHealthDiagnostic` | source-verified |
+| NAV scoring | terminal settlement | `scoreFarmRun` | `profitCents = terminalNav.total − openingNav.total` | Terminal state read by `computeNav`; fees reduce cash/increase no asset | `get_nav_breakdown` / finance readouts | All fees reduce NAV via cash; `professional_fees`/`veterinary` are expense accounts | `scoring.ts#scoreFarmRun`; `ledger.ts#CHART_OF_ACCOUNTS` | source-verified |
 
-**Loop dimensions** – Tool/schema: every vet fee path (`manage_consultation`, `manage_livestock`, `husbandry_task`, `issue_vet_script`, `euthanize_livestock`, `schedule_sync_protocol`, `transfer_embryo`, `run_herd_diagnostic`). Registration/availability: as in the stage-6 table. Handler: the individual handlers named in the matrix. Engine mutation: ledger postings plus herd/inventory/script changes. Scheduler/Night: no fee settles on a later tick; the reply posts nothing. Persisted state/invariants: journal balanced (`assertLedgerBalanced`), cash/ledger summary each tick (`tick.ts` l.105-118), consult fee band (`invariants-extra.ts` l.1587-1592). Observation/alert: not applicable to the postings themselves. Ledger/NAV: `professional_fees`/`veterinary` expense vs `cash`; NAV cash line (`scoring.ts` l.839), terminal profit l.1348. Source symbol: `postLedgerEntry`, `accountBalanceCents`, `collectRawSums`. Evidence class: source-verified (no runtime probe).
+## Trace
 
-## Full trace
+1. **Double-entry discipline.** `postLedgerEntry` validates balance and
+   appends a monotonic `POST-` sequence; all vet handlers use it rather than
+   editing cash directly. `finance.cashCents` is then read back with
+   `accountBalanceCents(ledger, 'cash')` rather than inferred.
+2. **Exactly once.** The consultation fee is only posted in
+   `requestConsultation`; `advanceConsultationNight` never touches the ledger.
+   Procedure fees are posted once in their handlers; guarded refusals return
+   before the ledger call. Euthanasia computes one combined fee and posts once.
+3. **Accounts.** Consultation uses the `professional_fees` account
+   (`CHART_OF_ACCOUNTS`: expense). All procedure paths use `veterinary`
+   (expense). Both accounts are part of the chart and reduce terminal NAV
+   through cash.
+4. **Year boundary.** All these mutations are synchronous and persisted on
+   `FarmState`; the consultation expiry date is `arrival + 90` days and uses
+   the shared 365-day helper. No vet-specific cash or herd field is reset at
+   the year rollover (the annual budget simply reads `requestedYearIndex`).
+5. **No double charge on reply.** Only the reply's suggestion/confidence and
+   reputation change at Night; cash and ledger stay untouched.
 
-- **Consult.** `requestConsultation` → `postLedgerEntry(professional_fees debit, cash credit)` (l.523-539) → `finance.cashCents = accountBalanceCents(ledger,'cash')` (l.545). Reply: no posting.
-- **Call vet / euthanasia / routine / script / care / sync / ET.** Each handler posts a balanced `veterinary`/`cash` (or `wages` for milking) entry and re-derives cash from the posted ledger: `call-vet.ts` l.79-83; `animal-care.ts` l.1567-1572, l.1678-1683, husbandry care l.586-591; `routine-husbandry.ts` l.355-363; `advanced-reproduction.ts` l.143-154. The emergency dose path in `registry-livestock-followups.ts` l.785-813 posts a poisoning vet bill to `veterinary` too.
-- **NAV.** `collectRawSums` sums assets and subtracts `debt`/`obligations` (l.830-877); cash is an asset line (l.839). There is no consultation or prepaid-advice asset, so a paid consult is a pure NAV cost until the advice changes a later decision. No double count exists between `professional_fees`/`veterinary` expenses and NAV buckets.
-- **Invariants.** `assertLedgerBalanced` guards the journal; `assertSummaryInvariants` runs every tick (`tick.ts` l.105-118); `assertConsultationState` validates the fee band for the vet (0.9–1.1 × 25,000, `invariants-extra.ts` l.1587-1592).
+## Findings touching this stage
 
-## Verdict
-
-**Pass.** Every vet fee named by the prompt is posted once per action to a real expense account, the reply is free of a second charge, and NAV reads the resulting cash/liabilities from the same ledger. The only settlement-quality caveats are the repeatable paid no-op (VET-117) and the repeatable pregnancy check, not double counting.
+- None for posting/NAV accounting. Guard-path code faults are classified in
+  stages 6–8 (`VETR-01`, `VETR-02`).

@@ -1,44 +1,52 @@
-# Stage 8 — Evidence and settlement (365-day year)
+# 8. Evidence and settlement — does a fixed-seed year prove the protections hold?
 
-**Question:** does a fixed-seed 365-day year produce observable evidence that the protections
-hold, or is it cosmetic?
+**Question:** does a fixed-seed 365-day year produce observable evidence that the protections hold, or is it cosmetic?
 
-**Answer:** the engine/runner has a real 365-day, fixed-seed settlement and artifact chain, and
-the protections are wired into that path. Per operator constraint this audit did **not** execute a
-fixed-seed dispatcher probe (`--seed 1`) or any test; runtime behavior is therefore not
-re-probed here, and verdicts rest on static file/symbol evidence plus committed artifacts.
+**Verdict:** the protections are real at the operation level, but the committed year-scale evidence does not measure them. A full live 365-day dispatcher run was not executed (environment cost); the committed seed-1 `scripted-year-baseline.json` completes 365 days but contains no lock/deadline/dry-run counters, and `scripted.ts` never calls dry runs or intentionally failing calls.
 
-## The settlement/evidence chain (source-verified / committed-artifact)
+## Documented contract
 
-- Calendar horizon: `core/calendar.ts#DAYS_PER_CROP_YEAR` = 365, `PHASES_PER_DAY` = 4,
-  `TICKS_PER_CROP_YEAR` = 1460 (`lat.md/simulation.md:41–47`, `lat.md/core-primitives.md:33–39`);
-  four interactive phases (10 rounds each) plus 10 reflection rounds = 40 rounds/day
-  (`lat.md/tools.md` / `lat.md/simulation.md#Phase clock`).
-- Fixed seed: `settings.ts#resolveSeed` returns fallback `'1'` in the default `fixed` seed mode
-  (`lat.md/public-api.md:39–41`); season plans expand seeds into attempts
-  (`season/manager.ts#planSeasonAttempts`, `lat.md/season-workflows.md:9–17`).
-- Dispatcher/no-op driver: `runner/dispatcher-scripted.ts#runDispatcherNoopYears` requests
-  `years * 1460` steps and stops on bankruptcy (`lat.md/runner-internals.md:55–61`).
-- Reference year: `docs/reference/scripted-year-baseline.json` records fixed-seed 365-day
-  results and is verified by `scripts/check-reference-year.ts` (committed artifacts;
-  `lat.md/validity-evidence.md:7–13`). Profits are negative in that artifact — the benchmark is
-  deliberately not trivially profitable, so "profitable year" is not the lens here.
-- Protection evidence on the live path: lock returns `LIMIT_REACHED` + recovery metadata and
-  clears at phase advance (`dispatcher.ts:1153–1165,1331–1343,824–825,1504–1505`);
-  `get_observation` results carry `phaseLocks` (`:1644–1649`); deadlines are settlement-backed
-  observation inputs (`observe.ts:4688,4693–4696`); dry runs return the original state with a
-  digest (`dry-run.ts:27–57`, test `dry-run-safety.test.ts:14–37`).
+- `lat.md/season-workflows.md` / `lat.md/simulation.md` — 365 days, 4 phases per day, 1,460 ticks; scoring on net asset value.
+- `lat.md/tools.md#Observations` — deadlines and lock metadata are agent-visible state.
+- `lat.md/tool-domains.md#Dry run` — dry-run previews are the agent's safe plan validation.
 
-## Coverage gap
+## Source trace (live callers)
 
-- **F8 [Low]** No committed test asserts the agent-visible lock `phaseLocks` on a
-  `get_observation` result, no observation-level deadline diff test exists, and the lock test
-  pins the literal `'next phase'` (`tests/unit/runner/m6-hardening.test.ts:26`) while no test
-  checks the horizon-`LIMIT_REACHED` distinction. A grep of `tests/**/*.ts` for `phaseLocks`,
-  `clearingPhase` or `expectedRecoveryTick` returns only the `m6-hardening` literal assertion.
-  Fix: add a dispatcher test that (a) provokes the lock and asserts `get_observation` data
-  carries `phaseLocks` with `clearingPhase`/`expectedRecoveryTick`, (b) diffs observations across
-  a phase boundary for deadlines, and (c) distinguishes horizon `LIMIT_REACHED` from lock.
+- Year driver: `runScriptedFarmYears` / `runSalesMechanicScenario` in `src/farmbench/runner/scripted.ts` (`invoke = ... invokeTool(session, name, args)` at lines 191-193, 967).
+- The scripted driver references neither `dry_run` nor `lockedUntilPhase` / `phaseLocks` (grep over `scripted.ts` returns no hits), so it only exercises happy-path tool calls.
+- The committed reference artifact `docs/reference/scripted-year-baseline.json` has `kind: "reference-year-baseline"`, `schemaVersion: 2`, `days: 365`, `ruleset: "standard"` (legacy) and per-seed `{outcome, openingNavCents, terminalNavCents, profitCents, profitable, harvestedCropLots, finalHash}`. No lock, deadline or dry-run counts.
+- Season scoring: `scoreFarmRun` (`src/farmbench/engine/scoring.ts`) uses only NAV; lock/dry-run behaviour never enters the score.
 
-**Evidence:** source-verified (`dispatcher.ts`, `observe.ts`, `dry-run.ts`, `calendar.ts`, `settings.ts`);
-committed-artifact for baseline/tests. **Runtime not re-probed** (no tests, no `--seed 1` run).
+## Runtime evidence (`seed: "1"`)
+
+From `probes/probe-settlement.seed1.out` (short fixed-seed loop: observe → dry-run hire → 3 failing calls → observe → end_phase → retry → real hire), run twice:
+
+- Both runs produced the identical trace and final hash `12c21a712e375e3cbf003209763b4a872f63f1b1305a3b06cb5b8a854fd6682a` (`deterministic: true`, `firstTraceMatchesSecond: true`).
+- Dry run never mutated state (`dryRunNeverMutated: true`).
+- Lock/failed calls never mutated state (`lockDidNotMutateState: true`).
+- `end_phase` moved the hash; after clearing, the retried call returned `UNKNOWN_MACHINE` instead of `LIMIT_REACHED`.
+
+From `docs/reference/scripted-year-baseline.json` (legacy artifact, seed 1): `outcome: "completed"`, `openingNavCents: 35110638`, `terminalNavCents: 12064668`, `profitCents: -23045970`, `finalHash: "362bcd64…"` — a completed 365-day year, but with no evidence for this lens.
+
+## What works
+
+- Locks, deadline rows and dry-run isolation are deterministic under a fixed seed and settle through the same dispatcher/state machinery as real actions.
+- The short probe shows a locked call, a phase advance and a real mutation all settle consistently in the same state sequence.
+
+## What is broken or missing
+
+- **F8:** there is no year-scale or per-round counter of locks, deadline reads reached, or dry-run previews, and the scripted-year driver never exercises any of them. "Evidence that the protections hold" is therefore limited to unit/interactive probes, not the committed year artifact.
+- The reference artifact is legacy `ruleset: "standard"` with no `artifactHash`, so it cannot validate current realism-v1 behaviour for this lens either.
+
+## Fixes
+
+- Add `phaseLocks` / `deadlineCount` / `dryRunCount` (or event counters) to the reference-year output and/or a dedicated seed-1 operations scenario that exercises a 3-strike lock + dry-run + deadline read.
+- Regenerate the seed-1 reference artifact under the current ruleset before using it as evidence.
+
+## Limitation
+
+A 365-day live dispatcher year was not run (a single `end_phase` / `advance_one_day` takes ~5–20 s in this environment; 1,460 ticks would take hours). See [verification.md](verification.md#limitations).
+
+## Evidence classes
+
+- `source-verified`, `runtime-probed` (`probes/probe-settlement.seed1.out`), `reference-artifact` (`docs/reference/scripted-year-baseline.json`).

@@ -1,49 +1,48 @@
 # Stage 7 — Failure modes and recovery
 
-Result: **partially functional**. Gates: E pass · R pass · X pass · F pass · O pass · S pass · P pass (S clarity reduced by CP-2; see note). Evidence class: **source-verified**.
+## Scope
+
+Enumerate insufficient inventory or cash, an out-of-window application, a wrong crop or unit, a caller-forged rate and a duplicate application. Verify each rejection is specific, non-destructive and recoverable.
+
+## Verdict
+
+**Partially functional.** Nearly every refusal is specific, returns the original state unchanged and names the enabling tool. Two paths are weaker: a duplicate application is not blocked if an identical order is not yet complete (F-CP3), and an insufficient-inventory spray returns `code: QUEUED` / `workOrderStatus: 'queued'` while creating nothing (F-CP4).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Insufficient inventory → `QUEUED` with `enablingTool: order_input`, no debit | `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` (2152–2180) | source-verified |
-| Insufficient cash → `INSUFFICIENT_FUNDS`/`COD_REQUIRED`, no posting | `src/farmbench/engine/input-market.ts#placeInputOrder` (840–849); `inputs.ts` (419–428) | source-verified |
-| Out-of-window / PHI / REI / plant-back / buffer → `LABEL_VIOLATION` with reasons | `work-order-label-checks.ts#checkStandardSprayBlocks` (484–500); `field-work.ts` (385–415) | source-verified |
-| Wrong crop → `CROP_UNLABELED`; wrong unit → `VALIDATION_ERROR` (per-L only) | `work-order-label-checks.ts` (339–347); `registry-work-orders.ts` (1970–1982) | source-verified |
-| Caller-forged rate → specific `LABEL_RATE_EXCEEDED` only for `rateLPerAcre`; `rate_l_ac` gets `LABEL_VIOLATION` | `field-work.ts` (422–439); `registry-work-orders.ts` (1983–1988, 2233–2252) | source-verified |
-| Duplicate application → `DUPLICATE_SPRAY` within 7 days | `application-constraints.ts#DUPLICATE_SPRAY` / `#DUPLICATE_SPRAY_WINDOW_DAYS` (1138–1140); `field-work.ts` (440–460) | source-verified |
-| Incomplete strict ticket → `INCOMPLETE_TICKET` registered and emitted | `tool-codes.ts` (667, 906); `registry-work-orders.ts` (2098–2109); `spray-ticket-terms.ts#INCOMPLETE_TICKET` (119, 154) | source-verified |
-| Rejections are non-destructive (return original `state`) | all refusal branches in the handlers above | source-verified |
-| Expired-stock override is self-approved | `registry-work-orders.ts` (2076–2078, 2181–2194); `work-order-label-checks.ts` (231–233) | source-verified |
+| Failure | Expected refusal | Source symbol / file | Evidence class | Result |
+|---|---|---|---|---|
+| Insufficient inventory | `QUEUED` with `reason: INSUFFICIENT_INVENTORY`, `enablingTool: order_input` | `createSprayWorkOrder` (~line 2245) | source-verified | **Partial** — F-CP4 (queued status, no order) |
+| Insufficient cash | `INSUFFICIENT_FUNDS` / `INSUFFICIENT_CASH` with `enablingTool: borrow_operating_line` | `createSprayWorkOrder` funding check; `placeInputOrder` `cashCents < costCents` | source-verified | Pass |
+| Out-of-window (PHI/REI/plant-back/buffer/crop-unlabeled) | `LABEL_VIOLATION` with per-zone `blocks` | `checkZoneSprayBlocks` (`:365`); `checkStandardSprayBlocks` (`:525`); `BLOCKING_LABEL_REASONS` (`:283`) | source-verified | Pass (hard block in all policies) |
+| Stage cutoff / annual cap / pollinator under strict | `LABEL_VIOLATION` | `STRICT_BLOCKING_LABEL_REASONS` (`:298`); `strictLabelPolicy` | source-verified | Pass (strict only; standard prices) |
+| Wrong crop | `CROP_UNLABELED` block for a labelled-only product (e.g. `fungicide-blight` on non-potato) | `CROP_PROTECTION_LABELS.crops`; `cropLabeledForProduct` | source-verified | Pass |
+| Wrong unit | `VALIDATION_ERROR` (`productId` not `crop_protection` or unit not `L`) | `createSprayWorkOrder` lines ~2018-2030 | source-verified | Pass |
+| Caller-forged rate (non-finite/≤0) | `VALIDATION_ERROR` (`rate must be finite and positive`) | `createSprayWorkOrder` | source-verified | Pass |
+| Caller-forged rate (over max, camelCase) | `LABEL_RATE_EXCEEDED` with `maxRateLPerAcre` | `field-work.ts:400` | source-verified | Pass |
+| Caller-forged rate (over max, `rate_l_ac`) | `LABEL_RATE_EXCEEDED` | `field-work.ts:400` reads only `rateLPerAcre` | source-verified | **Fail** — F-CP1 |
+| Duplicate application | `DUPLICATE_SPRAY` | `duplicateSprayForField` (`application-constraints.ts:1181`) checks `status === 'complete'` only | source-verified | **Partial** — F-CP3 |
+| Unknown field/machine/operator | `UNKNOWN_FIELD`, `UNKNOWN_MACHINE`, `MACHINE_NOT_DELIVERED`, `UNKNOWN_ID`, `UNKNOWN_SPRAYER` | `createSprayWorkOrder`; `activateOperationWorkOrder` | source-verified | Pass |
+| Unclean changeover | `UNCLEANED_CHANGEOVER`; override logs a violation | `changeoverReason` (`sprayer-hygiene.ts:331`); `uncleanOverride` | source-verified | Pass |
+| Missing certification | rejection at activation naming `sprayer_applicator`/`spray_hand` | `registry-work-order-activation.ts:415-507` | source-verified | Pass |
+| Expired stock | `EXPIRED_STOCK` unless `expiredStockOverride` | `createSprayWorkOrder` `EXPIRED` substring check | source-verified | Pass for marked stock; F-CP2 |
+| Rejection is non-destructive | Every guard returns the same `state` reference | handler return shapes in `createSprayWorkOrder`, `placeInputOrder` | source-verified | Pass |
+| Recovery path | `enablingTool` names `order_input`, `borrow_operating_line`, `scout_field`, `manage_sprayer`, `activate_work_order` | response `data.enablingTool`; `ACTIVATION_*` hints | source-verified | Pass |
 
-## Enumerated cases, source shape and recovery
+## Trace
 
-| Case | Result code | Non-destructive? | Recovery / enabling tool |
-|---|---|---|---|
-| Insufficient inventory | `QUEUED` (`INSUFFICIENT_INVENTORY`) | yes — no order, no debit | `order_input`, then `activate_work_order` |
-| Insufficient cash | `INSUFFICIENT_FUNDS` / `COD_REQUIRED` | yes — unchanged `state` | earn cash or improve standing; retry `order_input` |
-| Out-of-window / PHI / REI / plant-back / buffer | `LABEL_VIOLATION` with `blocks[]` (legal-mirror reasons) | yes | `advance_one_day`; `scout_field`; re-check `get_crop_protection_label` |
-| Wrong crop | `CROP_UNLABELED` (zone path) or `VALIDATION_ERROR` (growth stage mismatch) | yes | choose a labelled crop/product pair |
-| Wrong unit | `VALIDATION_ERROR` — spray requires a crop-protection product priced per L | yes | use a per-litre SKU |
-| Caller-forged over-rate | `LABEL_RATE_EXCEEDED` via `rateLPerAcre`; `LABEL_VIOLATION` via `rate_l_ac`/`rateLPerAc`/`rate` (CP-1) | yes | pass a rate within `CROP_PROTECTION_LABELS[id].maxRateLPerAcre` |
-| Duplicate within 7 days | `DUPLICATE_SPRAY` | yes | wait past the window or use a different product |
-| Incomplete strict ticket | `INCOMPLETE_TICKET` with `missing[]`, `enablingTool`, `advice` | yes | supply the missing ticket fields |
-| Expired stock | `EXPIRED_STOCK` unless `expiredStockOverride: true` (CP-2) | yes on refusal | rotate stock or pass the override — **no state-backed supervisor check** |
-| Empty/unknown field or product | `UNKNOWN_FIELD` / `UNKNOWN_ID` | yes | `get_fields` / `get_inventory` |
+- **Cash.** Both purchase and spray fail closed on cash; the spray also credits the operating line into the available funding.
+- **Legal windows.** `sprayLegalContextWithBuffer` derives PHI/REI/plant-back/setback from persisted state when available, so a caller cannot waive them by omitting a claim. `CROP_UNLABELED` blocks a mislabelled crop.
+- **Form.** Non-positive/non-finite rates fail with `VALIDATION_ERROR`. Over-rate for `rateLPerAcre` returns `LABEL_RATE_EXCEEDED`; the `rate_l_ac` alias skips that boundary refusal (F-CP1) and is only caught later as a `MAX_RATE` violation (standard) or strict block.
+- **Duplication.** `duplicateSprayForField` only inspects completed orders; two identical bookings before the first completes both proceed (F-CP3).
+- **Inventory.** The reservation math (`requestedL + reservedL > availableL`) refuses when stock is short, but does so with `code: 'QUEUED'` and `workOrderStatus: 'queued'` (F-CP4).
+- **Recovery.** Responses carry a machine-readable `reason` and an `enablingTool`; no refusal mutates state, so the agent can immediately retry the named enabling call.
 
-## Complete trace
+## Findings touching this stage
 
-- **Public tool/action and exact schema:** all refusals surface through `spray_field`, `order_input`, `activate_work_order` and their read companions; codes are in `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES` / `#DOMAIN_REJECTION_CODES`, with `toolStatusForCode` mapping to `rejected`/`queued`.
-- **Registration and availability:** single registration per tool (`TOOL_BY_NAME` duplicate guard), no shadow handlers; `maybeActivateCropWorkOrder` keeps a proposal with `workOrderId`, `workOrderStatus`, `enablingTool: activate_work_order` when resources cannot bind (`lat.md/tool-domains.md#Work-order tools`).
-- **Handler:** each validation branch returns `{ state, code, data }` with the unchanged state before any mutation; `reservedInventoryQuantity` prevents double-reservation across queued orders.
-- **Engine mutation:** only successful paths reach `createOperationWorkOrder` and later `applySprayWorkOrderCore`; rejected paths post nothing.
-- **Scheduler/Night caller:** queued proposals become runnable through `activateOperationWorkOrder`, which re-derives machine capability and rebuilds legal context through `sprayLegalContextWithBuffer` so a caller-supplied plant-back interval or seed cannot relax a persisted stamp (`lat.md/tool-plumbing.md#Work-order variants`).
-- **Persisted state and invariants:** on success, `state.workOrders`, `state.inventory`, `state.ledger`, field stamps; on failure, none. `assertStateInvariants` runs after commit.
-- **Observation/alert:** each refusal includes a specific `reason`, `enablingTool`, and often `actualStage`, `missing`, `blocks`, `requiredDays`/`elapsedDays`; `noticeEnablingTool` normalizes hints.
-- **Ledger/NAV settlement:** no posting on rejection; no partial cash or inventory movement.
-- **Exact source symbols:** `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder`; `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`; `src/farmbench/tools/tool-codes.ts`; `src/farmbench/engine/application-constraints.ts#DUPLICATE_SPRAY`.
-- **Evidence class:** source-verified.
+- F-CP1 (Medium) — `rate_l_ac` bypasses `LABEL_RATE_EXCEEDED`.
+- F-CP3 (Medium) — duplicate gate only sees completed orders.
+- F-CP4 (Medium) — insufficient-inventory returns `QUEUED` with no order.
+- F-CP5 (Low) — annual cap priced under standard policy.
+- F-CP6 (Low) — `expiredStockOverride` on in-date stock records a violation.
 
-## Why S is qualified
-
-`INCOMPLETE_TICKET` and `LABEL_RATE_EXCEEDED` are now registered (prior PRO-1/PRO-2 resolved). The remaining settlement-side concern is CP-2: the expired-stock bypass is a caller self-attestation rather than a state-backed supervisor decision, so the compliance record is weaker than the tool description claims.

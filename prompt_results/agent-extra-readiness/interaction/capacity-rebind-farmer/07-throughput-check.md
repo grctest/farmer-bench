@@ -1,66 +1,31 @@
-# Stage 7 — Throughput check
+# 07 Throughput check — more orders dispatch after purchase
 
-**Verdict:** WORKS-WITH-GAPS
-**Evidence:** source-verified; runtime-probed: none.
+**Verdict:** works for the reviewed path, but only when crew, qualification and machine supply all move; buying a machine alone changes nothing on the seed-1 farm.
 
-Question: do more orders actually dispatch and settle after a purchase, or is a
-larger displayed slot count cosmetic?
+**Evidence:** `source-verified`, `runtime-probed` (`probe-02`).
 
-## What works
+## Same-window comparison
 
-- **Dispatch consults the same live resources.** In
-  `src/farmbench/engine/scheduler/index.ts#runScheduler`, the booking budget is
-  `bookingCrewSlots = crewHoursBudget > 0 ? crewAfterReserve.slots : 0`
-  (`index.ts:708-716`) and each candidate order is gated by
-  `availableSlotsFor(effectiveResources, usedMachines, usedOperators, bookingCrewSlots)`
-  (`index.ts:1264-1271`; also `:1346-1350` on the second pass), where
-  `effectiveResources = capacityResourcesForState(...)` (`index.ts:676-680`).
-- **Real binding follows the slot count.** A free capable machine is chosen from
-  `capableMachineIds(order)` (`index.ts:1272-1274`) and a qualified operator from
-  `operatorIds` through `operatorQualifiedForOperation`
-  (`index.ts:1279-1294`); unavailable hands are refused at that point.
-- **Truck work is capacity-bound, not displayed.** `isTruckOperation` orders
-  dispatch only while `boundTruckSlots(workingOrders, state) < truckSlots`
-  (`index.ts:1254-1262`, `truckSlots` at `:798`), and resume obeys the same gate
-  (`:1729, 1784-1792`).
-- **Activation agrees with dispatch.** `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`
-  derives `effectiveResources` (`:155`), then uses `resolveOverheadReserveHours`
-  and `crewSlotsAfterReserves` (`:1007-1013`) and only declares crew saturated
-  when the schedulable budget is positive (`:1044-1045`). This is the documented
-  "crop-work tools bind a runnable machine/operator or queue work" seam
-  (`lat.md/scheduler.md#Crew capacity caveat`).
-- **Work that is dispatched settles.** Completed orders are recorded through
-  `recordCompletedWorkOrder` and costed (fuel/wear ledger) in
-  `src/farmbench/engine/scheduler/index.ts:2537-2560`, so dispatch is not a
-  notice-only result.
+`probe-02-dispatch-rebind.seed1.out`, seed 1, day 1 morning, two `till` orders on `F-001`, one `end_phase`:
 
-## What is broken or missing
+| Branch | Capacity before | Dispatch result | Progress after one phase |
+|---|---|---|---|
+| Baseline (owner only) | crew 1 / machines 10 | 1 active, 1 `proposed` (`MACHINE_BUSY`) | 1 order at 72.1%, 1 at 0 |
+| Buy-only (used roller + utility tractor configured) | crew 1 / machines 11 | 1 active, 1 `proposed` (`MACHINE_BUSY`) | 1 order progressed, 1 at 0 |
+| Hire + specialty + cert + PPE + used tractor300 + subsoiler | crew 2 / machines 12 | **2 active** | **2 orders at 72.1% and 72.3%** |
 
-- **Slots ≠ completions, and no funnel is published (finding M1).** An order can
-  bind and then pause on trafficability, fuel or capability (`index.ts:1250-1319`),
-  so a larger slot count does not by itself prove more settled work. The agent has
-  no per-phase `slotsAvailable → slotsBound → ordersCompleted →
-  ordersSkippedByGate{reason}` signal. `capacityTruthView.dispatchSlots`
-  (`capacity.ts:1031, 1057-1062`) already computes the binding truth, but no tool
-  exposes it.
-- **The engine's own explanation of a bound order is unreachable (finding M1).**
-  `capacity.ts#governingConstraintForWorkOrder` (`:968-1013`) and
-  `capacityTruthView`'s `governingConstraint` (`:1064-1082`) are published with no
-  live caller; `lat.md/scheduler.md:55` claims "The UI reads the label; it never
-  recomputes it," but grep across `src/**/*.{ts,tsx}` and `*.astro` finds only
-  test callers.
-- **Crew-slot overstatement (finding M3).** The slot budget is set from
-  `crew = 1 + employed` at pass start; a hand who becomes ill/injured/exhausted is
-  refused at assignment (`index.ts:1283-1290`), so a reported slot can go unused.
+The expansion is a real settlement, not just a displayed number: both work orders are bound to distinct machines and operators and the phase tick advances both to ~72% progress with fuel/wear posting through the normal scheduler path (`createSchedulerSystem`, `scheduler/index.ts`).
 
-## Fix
+## Where throughput does not increase
 
-- Wire `capacityTruthView(state, context?.catalog?.equipment, orderReadout)` into
-  `get_action_capacity` and publish `dispatchSlots` plus a per-phase dispatched/
-  settled/skipped funnel (`src/farmbench/tools/registry/scheduler.ts:265-334`,
-  `src/farmbench/engine/scheduler/index.ts:2528-2560`).
-- Either expose `governingConstraint` through the tool/UI or correct
-  `lat.md/scheduler.md:55` so it does not claim a live UI consumer that does not
-  exist.
-- Publish `unavailableCrew` with reasons next to `schedulableCrew`
-  (`src/farmbench/tools/registry/scheduler.ts:297`).
+1. **Buying a machine alone is crew-bound.** `availableSlotsFor` (capacity.ts:665) takes `min(machines - used, crewSlots - used)`. Baseline has 10 machine slots and 1 crew slot, so the crew bound is the ceiling. The buy-only branch shows 1 dispatched order before and after. An agent that reads "hiring or buying kit raises binding capacity" (`lat.md/scheduler.md:98`) and buys kit without hiring sees no throughput change.
+2. **A bare hire is not enough.** The expanded branch needed `manage_workforce specialty`, `manage_workforce certify` (equipment_training), and PPE stock before `activate_work_order` would bind the new hand; otherwise the order remains `proposed` (probe 02 `hireOnly`: `REGULATORY_BLOCK`). Throughput stays at 1 until the qualification chain is completed (F-03).
+3. **`proposed` orders are inert.** `start_work_order` returns `status: 'proposed'`; `runScheduler` only processes `active`/`queued`, so a proposal that is never activated yields zero dispatch regardless of capacity. The baseline branch's second order sat at 0% for this reason (F-05).
+4. **Winter lay-up can erase the gain.** A purchase made on day 1 and left idle at Night is laid up for the year; the next-morning `machines` reading is 0 and activation returns `MACHINE_LAID_UP` (probe 03, F-04).
+
+## Fixes
+
+- Document the binding constraint explicitly (surface `governingConstraint`) so an agent knows to hire crew before buying machines on the seed-1 start.
+- Require the qualification chain only after making it discoverable, or auto-grant the specialty/certification for a role that is hired as `machine_operator` (or publish the exact expected tool sequence in the hire response).
+- Make `start_work_order` bind/queue by default like `plant_field`, or state clearly in its result that a second call to `activate_work_order` is required.
+- Add a post-purchase readiness check to the agent workflow (or a `plan_capacity_purchase` advice tool) that warns about the winter lay-up deadline.

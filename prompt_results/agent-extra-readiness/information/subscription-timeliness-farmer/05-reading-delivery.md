@@ -1,42 +1,75 @@
-# Stage 5 — Reading delivery
+# 05 — Reading delivery
 
-**Question:** does the subscribed reading actually change value, or only the reported metadata?
+Question: does the subscribed reading actually change value, or only the reported metadata?
 
-## Documented contract
+## Contract
 
-`lat.md/information-programs.md#Sensors and subscriptions`: the `info` slice's precision/expiry fields are "advisory projection ... settlementInput: false: reading material for the next call, never a sale or settlement input." `lat.md/tools.md#Observations` and `lat.md/providers.md#Fidelity and perturbation`: observability changes what the model sees, never canonical state; readings must be bounded and dated.
+`lat.md/information-programs.md#Sensors and subscriptions` says the `info`
+slice is advisory projection (`settlementInput: false`), and `get_advice`
+publishes a provisional same-day read (`decisionUsable: false`) and a delayed
+delivered signal (`observedAt = dueAt`). The delivered signal is the reading an
+agent can consume.
 
-## Traced live chain
+## What the source does
 
-The **value** of a paid read is produced by `src/farmbench/engine/info-network.ts#adviceObservation` (lines 429–468):
+- `get_advice` computes the observation from the same noise draw with
+  `fidelityMultiplier = sensor * subscription * adviceQuality * knowledgeFlags`
+  (`info-advice.ts:592–601`) and builds the immediate `AdviceRead` with
+  `decisionUsable: false` (`info-advice.ts:802`).
+- The pending request stores `noise` and `fidelity`
+  (`market-advice.ts#makePendingAdviceRequest`), and
+  `advanceAdviceNight` recomputes `adviceObservation(request.sourceId,
+  grounded.truth, request.noise, request.fidelity)` at delivery
+  (`market-advice.ts:426–435`), so the delivered value carries the subscribed
+  fidelity rather than only a metadata label.
+- `get_advice` with `signalRef` resolves the stored delivered signal through
+  `adviceSaleDecision` (`info-advice.ts:331–372`).
 
-```
-value = truth * (1 + bias) + noise * spread * |noiseScale|
-errorBand = ceil((|bias| + spread) * max(1,|rounded|) * 1.5 * fidelity * 4) / 4
-```
+## Runtime probe (seed 1)
 
-`noise` and `fidelity` come from `src/farmbench/tools/registry/info-advice.ts#get_advice`:
+`probes/probe-subscription-loop.seed1.out`:
 
-- `subscriptionMultiplier = adviceSubscriptionMultiplier(records, source.kind, current, source.id)` (551–556)
-- `fidelityMultiplier = clamp(0.15, 1, sensorMultiplier * subscriptionMultiplier * adviceQualityMultiplier * adjustedRiskRate)` (560–569)
-- `noise = (uniform('advice', seed, day, phaseCoord, 0)*2 - 1) * fidelityMultiplier * stalenessMultiplier` (580–597)
-- `observation = adviceObservation(source.id, truth, noise, fidelityMultiplier)` (598–603), stored as `read.value` in `adviceReads` (615–627, 723).
+| Reading | Without subscription | With `market_news` |
+|---|---|---|
+| immediate value | `454.54` | `476.92` |
+| immediate error band | `170.5` | `116.25` |
+| delivered value (day 1) | not delivered | `476.92 ± 116.25` |
+| delivered value (day 2) | `454.54 ± 170.5` | n/a (already delivered) |
+| `get_advice(signalRef)` | `NOT_FOUND` (not delivered yet) | `OK`, `value: 476.92`, `truthObservedAt: day 1`, `capBps: 100` |
 
-So a covering subscription (e.g. `market_news` on `market_analyst`, multiplier 0.65) shrinks the noise amplitude and the error band of the actual stored value — not merely a label. The same `noise` and `fidelity` are persisted on the pending request (`makePendingAdviceRequest`, market-advice.ts lines 314–352) and reused at delivery (`adviceObservation(request.sourceId, grounded.truth, request.noise, request.fidelity)`, market-advice.ts lines 381–386).
+Scouting (`probe-subscription-loop.seed1.out` → `scouting*`): the delivered
+observation values differ and the subscribed read is closer to the engine
+truth on all three keys (see [03-fidelity-effect.md](03-fidelity-effect.md)).
 
-Scouting is analogous: `info-economy.ts#scout_field_visit` and `field-work.ts#scout_field` pass the subscription-tightened `noiseMultiplier` into `createScoutingRecord` / `noiseFor`, which scale the seeded noise draw that sets `record.observation.values`.
+## What is broken or missing
 
-**Important boundary:** the immediate `get_advice` observation is explicitly `decisionUsable: false` (info-advice.ts line 744) and its metadata fields live under `ADVISORY_PROJECTION_BASIS` (`observe.ts` ~4124). The prompt's rule — never accept improved metadata as proof a reading changed — is satisfied because `read.value` itself changes and is persisted; but the *decision-usable* value is the delayed signal (stage 7).
+- **F-01 (High)** — Weather-topic paid reads never deliver: `get_advice` for
+  `paid_weather_service` returns `VALIDATION_ERROR` /
+  `INVARIANT_VIOLATION: weather advice request is invalid` with or without
+  `weather_premium` (`probes/probe-subscription-variants.seed1.out` →
+  `weatherWithoutSubscription.adviceError`,
+  `weatherWithSubscription.adviceError`). The `weatherSignalRequests` state
+  cannot pass `assertAdviceState`, so the weather reading (and its subscribed
+  fidelity/timeliness) never reaches the agent.
+- `weather_premium` does change a different read: `get_weather_forecast`
+  returns detailed central 80% bands instead of coarse bands
+  (`bandDetail: 'coarse'` → detailed, `tMaxC` p10–p90 `10.4–14.8 → 11.5–13.7`).
+  That is a real reading change, but it is not the paid weather-advice read.
+- **F-04 (Medium)** — Retained reads are displayed with recalculated
+  `chargedCostCents`/`deliveredLagDays` after a subscription purchase (the
+  persisted read does not store what was actually charged/lagged).
 
-## What works
+## Verdict
 
-The subscription changes the persisted numeric reading value (advice and scouting) and narrows its band, with a 0.15 floor. The delivered signal reuses the same fidelity parameters, so the improvement survives delivery.
+**Works for the covered price/scouting paths; blocked for weather advice.**
+The subscribed reading changes value (not just metadata) and the delivered
+signal is retrievable. Weather advice cannot be delivered at all (F-01).
 
-## What is broken / missing
+## Evidence class
 
-- **F1 (MEDIUM, cross-stage):** the "only the delayed signal is decision-usable" contract is only wired for one source. `get_advice` stages a pending signal for market topics unconditionally (`pending`, lines 648–665) but stages a weather signal only under `weather !== null && source.id === 'paid_weather_service'` (`weatherPending`, lines 666–680); `staged = pending ?? weatherPending` (681). Weather topics (`weather`, `heat`, `cold`, `storm`, `frost`) are accepted from **any** source (no source restriction at lines 345–361, 436–446), but buying a weather read from, e.g., `market_analyst` (50,000¢) or `herd_veterinarian` (25,000¢) yields a changed `read.value` that can **never** become decision-usable, because no pending signal is created. The channel remains `decisionUsable: false` permanently — a paid reading with no usable effect. This is exactly the "changed value with no landing" edge the lens targets.
-- Note: for the intended weather source (`paid_weather_service` + `weather_premium`), delivery is fine; F1 is about the other sources the tool happily charges.
+- `doc-verified` — `lat.md/information-programs.md#Sensors and subscriptions`.
+- `source-verified` — `info-advice.ts#get_advice`, `market-advice.ts:346–445`,
+  `adviceSaleDecision` (`market-advice.ts:527`).
+- `runtime-probed` — `probes/probe-subscription-loop.seed1.ts`,
+  `probes/probe-subscription-variants.seed1.ts` (seed 1).
 
-## How to fix
-
-In `info-advice.ts#get_advice`, either (a) restrict weather topics to `paid_weather_service` with an explicit `INVALID_TOPIC`/enabling-tool rejection before any charge, or (b) create a `weatherPending` for **every** source that supports a weather topic, preserving that source's `lagDays`, `visitCostCents` and `fidelityMultiplier`. Option (b) best matches the tool's published promise that "paid weather reads stage a decision-usable storm/heat/frost signal."

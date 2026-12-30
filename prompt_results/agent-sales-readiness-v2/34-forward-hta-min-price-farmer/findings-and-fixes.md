@@ -1,188 +1,100 @@
-# Findings and fixes — forward HTA min-price
+# Findings and fixes
 
-Verdict **NOT-READY**. The clean-delivery core is real (all four variants settle at distinct engine
-prices on seed 1), but the documented signing, moisture, exit and default paths are broken or
-misattributed. Severity is for the forward-hta-min-price persona loop.
+Re-derived from the current tree plus a fixed-seed `--seed 1` dispatcher probe (`run/probe-forward-hta.ts`, 365 days) on 2026-12-29. Every finding cites a file/symbol with its live-caller chain or the probe output.
 
-## F1 [Blocker] `sign_marketing_contract` provider schema omits the arguments its handler requires
+## Severity summary
 
-- **Where:** `src/farmbench/tools/registry.ts#mutationToolArgKeys` (`:391-413`) →
-  `#fallbackInputSchema` (`:435-465`); `src/farmbench/tools/registry/markets.ts` sign entry
-  (`:434-676`); `src/farmbench/tools/registry.ts#exportToolSchemas` (`:1157-1218`).
-- **Why:** the schema is narrowed to argument words named in the description. `buyer`, `quantity`,
-  `type`, `paymentDay`, `capacityBu` and `maxMoisturePct` are dropped (`delivery_day`/
-  `delivery_slot` survive only in snake_case) and `required` is `[]`, so a schema-following
-  provider cannot sign any contract; the handler
-  rejects with "buyer does not offer a contract for this crop". Probe:
-  `TOOL_REGISTRY['sign_marketing_contract'].inputSchema.properties` has `-buyer -quantity -type
-  -deliveryDay -paymentDay -maxMoisturePct` and `+delivery_day +basis +floor +signalRef +crop`.
-- **Fix:** give the tool a hand-written closed `inputSchema`, or add a `REQUIRED_TOOL_ARGS` entry
-  (`['buyer','buyerId']`, `['quantity','qty']`, `['type']`, `['deliveryDay','delivery_day']`) and a
-  `MARKETING_CONTRACT_HANDLER_ARG_KEYS` entry listing every handler read.
-- **Evidence:** source-verified + runtime registry probe.
+| ID | Severity | One-line defect |
+|---|---|---|
+| F-01 | High | `Observation.contracts` slice is gated by `marketSalePaths.contracts`, which is never incremented |
+| F-02 | High | No read exposes the four variants or fee bands before signing |
+| F-03 | Medium | Contract-delivery deadline names `schedule_delivery`, which does not settle a forward contract |
+| F-04 | Medium | Minimum-price fee band (26.5c/bu) is always capped by 150 bps; agent is charged ~7c/bu |
+| F-05 | Medium | "Locked" contract price is still multiplied by buyer standing at settlement |
+| F-06 | Medium | Severe-gate moisture lots become shortfall instead of `moistureRejectedQuantity` |
+| F-07 | Medium | `basePriceCentsPerUnit` is required by `signForwardContract` but never prices and is never disclosed as ignored |
+| F-08 | Low | `forwardSettlementReceipt` omits signing fees from `netCents` |
+| F-09 | Low | `CONTRACT_DEFAULT` notice says "posted to payable" even when `payOrAccrue` paid cash |
+| F-10 | Low | Engine `evening` delivery slot is unreachable through `sign_marketing_contract` |
+| F-11 | Low | `get_market_offers` does not publish the 450 bps `FORWARD_PREMIUM_BPS` basis |
+| F-12 | Info | Buyer-default collection path unreachable (no public writer of `buyer_default:`) |
 
-## F2 [Blocker] Moisture-spec rejection writes a contract the invariant hub rejects
+---
 
-- **Where:** `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` (`:1218-1225`,
-  `:1318-1329`) vs `src/farmbench/engine/state/invariants.ts#assertMarket` (`:1838-1851`).
-- **Why:** excused bushels are neither delivered nor short, and `deliveredQuantity` is reset to
-  `quantity - excusedQuantity`; a settled contract then has `deliveredQuantity < quantity`, so the
-  next validated tick throws `forward contract ... is invalid`. Probe (seed 1): maxMoisturePct 15
-  with a 20% lot → delivered 0, shortfall 0, status settled, invariant THROW.
-- **Fix:** set `shortfallQuantity = remaining + excusedQuantity` (or keep `deliveredQuantity =
-  quantity` and carry `excusedQuantity` separately) and reconcile shrink in `assertMarket`.
-- **Evidence:** runtime engine probe.
+## F-01 (High) — `Observation.contracts` is permanently gated off
 
-## F3 [Blocker] Wet-grain shortfall is invariant-invalid (`delivered + shortfall ≠ quantity`)
+- **Evidence:** `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (line 2822) emits `slices.contracts` only when `(marketPaths?.contracts ?? 0) > 0 || defaultMarkers.length > 0 || appealEvidenceReady`. `marketSalePaths.contracts` is never incremented in `src/`: every write preserves `prior?.contracts ?? 0` (e.g. `src/farmbench/tools/registry/market-channels.ts:1203,1434`, `community.ts:840`, `markets-tool-sell-spot.ts:895`, `markets-specialty.ts:1838,1979`, `food-safety-residue-lab.ts:367`, `engine/market-system.ts:1137`).
+- **Probe:** `get_observation` `contracts` slice is `null` on day 1 and remains `null` after seven contracts were signed (`results.observationDay1.contractsSlice`, `results.observationAfterSign.contractsSlice`).
+- **Fix:** in `src/farmbench/engine/marketing-contracts.ts#signForwardContract` (line 451), on success write `extendedSystems.marketSalePaths.contracts = (state.extendedSystems?.marketSalePaths?.contracts ?? 0) + 1`; or change the gate in `buildSalesObservationSlices` to `(state.market?.contracts?.length ?? 0) > 0`.
 
-- **Where:** `marketing-contracts.ts#settleDueForwardContracts` (`:1311`, `:1322-1326`) vs
-  `invariants.ts#assertMarket` (`:1846-1851`).
-- **Why:** shortfall is derived from gross delivered while `deliveredQuantity` is paid
-  (post-shrink). Probe: 40 bu @20% vs 100 bu → delivered 37.3, shrink 2.7, shortfall 60 → THROW.
-- **Fix:** derive `remaining` from `quantity - deliveredQuantity - excusedQuantity`, or store gross
-  delivered and add `shrink` to the invariant equation.
-- **Evidence:** runtime engine probe with `catalog.grainHandling`.
+## F-02 (High) — no pre-sign visibility of variants or fee bands
 
-## F4 [Blocker] `cancel_forward_contract` and `claim_force_majeure` can never commit
+- **Evidence:** `src/farmbench/tools/registry/observe.ts` → `get_market_offers` (`name: 'get_market_offers'`, line 1832) returns only `forwardOffers[].forwardPriceCents` (= `forwardOfferPriceCents(spot)`), `buyers` and `deliverySlotsByBuyer`. `get_contract_terms` (`src/farmbench/tools/registry/quotes.ts:763`) returns `feeBands` only on each contract row, so with zero contracts it returns `contracts: []` and no fee menu.
+- **Probe:** `offersHasVariantField: false`, `offersHasFeeBands: false`, `termsAfterSign.hasTopLevelFeeBands: false`.
+- **Fix:** add to `get_market_offers` a per-crop `variants` map (forward offer, HTA spot quote, basis range, min-price floor band) plus `feeBands: contractFeeBandMenu()`, and return `feeBands` top-level from `get_contract_terms` regardless of contract count.
 
-- **Where:** `src/farmbench/tools/registry/advanced-systems.ts` cancel (`:1779-1948`), claim
-  (`:1950-2041`); `src/farmbench/engine/marketing-plan.ts#cancelledForwardTerms` (`:728-731`) and
-  `#relievedForwardTerms` (`:723-726`); `invariants.ts#assertMarket` (`:1805-1807`, `:1846-1851`).
-- **Why:** excused statuses `cancelled`/`relieved` are not in the invariant's accepted status set
-  and have zero delivered/shortfall, so the dispatcher rejects the tool result with
-  `VALIDATION_ERROR`/`INVARIANT_VIOLATION`. Probe (seed 1, play CLI): cancel returned
-  `INVARIANT_VIOLATION` and the contract stayed `open`.
-- **Fix:** accept `EXCUSED_CONTRACT_STATUSES` in `assertMarket` (skip the delivered+shortfall rule,
-  require `settlementCents !== null`) and widen `ForwardMarketingContractStatus`; or write a
-  settled zero-delivery record instead.
-- **Evidence:** runtime dispatcher probe (cancel) + source chain (claim).
+## F-03 (Medium) — wrong enabling tool on contract-delivery deadline
 
-## F5 [High] Seller shortfall is re-read as a buyer default: 50% receivable haircut + buyer blacklist
+- **Evidence:** `src/farmbench/engine/observe-alerts.ts#namedDeadlines` (line 827-839) publishes `contract:delivery:<id>` with `enablingTool: 'schedule_delivery'`. `schedule_delivery` (`src/farmbench/tools/registry/logistics.ts:1371`) only books elevator receiving capacity; contract settlement is automatic in `settleDueForwardContracts` (`src/farmbench/engine/market-system.ts:569`). There is no `settle_forward_contract` tool to call.
+- **Probe/source:** no tool mutation is required for settlement; the probe's contracts settled solely on the market tick. A text-only agent following the hint would book an irrelevant elevator slot.
+- **Fix:** in `namedDeadlines`, point the contract deadline at `get_contract_terms` (or drop `enablingTool`), and add an informational notice at signing stating that settlement is automatic in the `<deliverySlot>` phase of `<deliveryDay>`.
 
-- **Where:** writer `marketing-contracts.ts#settleDueForwardContracts` (`:1367-1377`); reader
-  `:863-884`; blacklist/standing `:968-1037`; appeal clearing
-  `src/farmbench/tools/registry/market-channels.ts` (`:360-376`).
-- **Why:** the farm's own under-delivery writes `buyer_default:<contractId>`. The deferred-payment
-  pass has no status guard, so it applies `BUYER_DEFAULT_HAIRCUT_PCT` (50%) to the farm's
-  receivable, blacklists the buyer, docks standing 25 and records a default. Probe: deferred_pay
-  40/100 → "buyer default haircut 9200c", blacklist `["spot_elevator"]`. This contradicts
-  `lat.md/marketing-channels.md` line 37.
-- **Fix:** write `seller_shortfall:<id>` (or no marker); reserve `buyer_default:` for real buyer
-  nonpayment; add `contract.status === 'pending_payment'` to `duePayments`.
-- **Evidence:** runtime engine probe.
+## F-04 (Medium) — minimum-price fee menu overstates the capped charge
 
-## F6 [High] A roll re-prices the contract to spot without settling the old-price spread
+- **Evidence:** `contractFeeBandMenu` (`marketing-contracts.ts:56`) publishes `minimum_price_premium 22.5c` + `minimum_price_service 4c`. `signForwardContract` (line 668) charges `min(22.5 + 4, priceCentsPerUnit × MIN_PRICE_FEE_BPS / 10_000)`; with `MIN_PRICE_FEE_BPS = 150` the cap is 1.5% of notional, i.e. 7.005c at 467c.
+- **Probe:** day-120 min_price 400 bu @ 467 → `cashDeltaCents: -2802` (400 × 7.005), not 10,600 (400 × 26.5). Receipt/terms show the 22.5c/4c menu.
+- **Fix:** publish the effective capped cents/bu alongside the band (e.g. `effectiveMinimumPriceFeeCents` in `contractFeeBandMenu`, or a `capBps` field), or raise `MIN_PRICE_FEE_BPS` if the 26.5c band is the intended price.
 
-- **Where:** `src/farmbench/tools/registry/advanced-systems.ts#roll_forward_contract` (`:1478-1486`,
-  `:1502-1533`, `:1550-1555`, `:1569-1580`).
-- **Why:** only the fee posts; the price delta is reported `spreadSettled: false` yet the new price is persisted. Rolling a forward when spot > locked price mints the spread at delivery (the buyback is never charged); rolling at unchanged spot drops the 4.5% forward premium.
-- **Fix:** settle the roll like `contractCancelOutcome` (post the old/new spread), or preserve `priceCentsPerUnit` on every variant.
-- **Evidence:** source-verified.
+## F-05 (Medium) — "locked" price is still standing-adjusted at settlement
 
-## F7 [Medium] HTA lock, basis lock and deferred-pay storage fees are display-only
+- **Evidence:** `settleDueForwardContracts` (`marketing-contracts.ts:1288-1304`) computes `reputationBasePrice = Math.max(1, Math.round(effectiveBasePrice * standing.priceMultiplier))` then `qualityAdjustedPriceCents(...)`. `getBuyerStanding` (`src/farmbench/engine/buyer-standing.ts`) derives `priceMultiplier` from `reputationPriceMultiplier` (`engine/reputation.ts:103`).
+- **Probe:** `price_hta` locked 474 on day 130; the HTA settled at 475 (400 × 475 = 190,000) because the prior forward sale had raised the elevator score to 52 (×1.002). The forward contract at 517 settled exactly at 517 only because standing was then 50.
+- **Fix:** either freeze the standing multiplier when the contract is signed (`priceCentsPerUnit` becomes the actual payable price), or add `standingMultiplier` and `standingAdjustedPriceCents` to `get_contract_settlement` and `ForwardSettlementReceipt` so the agent can predict the paid price.
 
-- **Where:** `marketing-contracts.ts#contractFeeBandMenu` (`:57-90`); `observe-views.ts`
-  (`:1770-1786`, `:1922-1938`); `src/farmbench/engine/market-advice.ts` (`:253-282`);
-  `src/farmbench/engine/calibrated-finance.ts#deferredPayStorageFeeCents` (`:109-122`).
-- **Why:** no ledger path charges them. Probe (seed 1): cash delta after four signings is 750c, all
-  min-price; HTA (3c/bu) and basis (1c/bu) would have added 400c. `deferredPayStorageFeeCents` has
-  no caller.
-- **Fix:** post the fees at their actions or remove them from the menu/observation/advice truth.
-- **Evidence:** runtime play probe + `grep` showing no settlement caller.
+## F-06 (Medium) — severe-gate moisture becomes shortfall
 
-## F8 [Medium] The fee menu is not settlement authority
+- **Evidence:** in `settleDueForwardContracts` the severe-gate check (`marketing-contracts.ts:1348-1353`) `continue`s before the contract `maxMoisturePct` check (line 1358-1365). A lot above `elevator_severe_moisture_pct` (corn 22%) is never counted in `moistureRejectedQuantity`, so it is charged as `shortfallQuantity` at spot+15.
+- **Probe:** the 20% lot (below the 22% severe gate) is correctly rejected (`moistureRejectedQuantity: 400`, shortfall 0); a 23% lot would follow the shortfall branch per the code. Verified by `source-verified` ordering.
+- **Fix:** move the `contract.maxMoisturePct` rejection test above the severe-gate skip, or record a `severeMoistureRejectedQuantity` field and excuse those bushels too when a spec exists.
 
-- **Where:** `marketing-contracts.ts#contractFeeBandMenu` (`:57-90`) vs
-  `#signForwardContract` min-price block (`:623-655`).
-- **Why:** the menu shows 22.5 + 4 = 26.5c/bu premium/service, but the charge is capped at
-  `MIN_PRICE_FEE_BPS` 150 bps (7.5c/bu on the probe). An agent cannot reconcile the quote with cash.
-- **Fix:** publish `appliedFeeCents` per band and derive the menu from the charging functions.
-- **Evidence:** runtime play probe.
+## F-07 (Medium) — `basePriceCentsPerUnit` is a required input with no pricing effect
 
-## F9 [Medium] Severe elevator moisture rejection is silent and becomes shortfall
+- **Evidence:** `signForwardContract` validates `input.basePriceCentsPerUnit` (line 480) but `spotPrice = marketPrice(...)` (line 580) and `offerPriceCents` drive the price; `basePriceCentsPerUnit` is never added to `ignoredArgs`. The tool always passes the catalog base (`markets.ts:1010`).
+- **Fix:** remove the input from `SignForwardContractInput`, or keep it as `catalogBasePriceCentsPerUnit` and echo it in `ignoredArgs` when it differs from the engine quote.
 
-- **Where:** `marketing-contracts.ts#settleDueForwardContracts` (`:1204-1214`).
-- **Why:** a lot above the severe gate (corn 22%) is skipped with no counter, notice or drying hint,
-  so the agent eats the buyback and never learns why. `lat.md/environmental-systems.md` line 83
-  documents the penalty but not the silence.
-- **Fix:** count rejected bushels and emit a notice with `enablingTool: 'dry_batch'` (or
-  `manage_storage`); optionally offer drying before default.
-- **Evidence:** source-verified.
+## F-08 (Low) — settlement receipt omits signing fees
 
-## F10 [Medium] `price_hta`'s documented `signalRef` is not on the provider schema
+- **Evidence:** `forwardSettlementReceipt` (`marketing-contracts.ts:118`) reports `grossCents`, `penaltyCents`, `netCents` and the *menu* as `feeBands`, but the basis lock / HTA lock / min-price fee were charged at signing and are not in `netCents`.
+- **Probe:** `FWD-0-120-0004` receipt net 188,000 while the contract charged 2,802 at signing (`min-price floor fee` ledger memo).
+- **Fix:** add `feeCents` to the receipt and to the persisted contract, populated from the signing ledger once-key.
 
-- **Where:** `src/farmbench/tools/registry/markets.ts#price_hta` (`:678-696`);
-  `src/farmbench/tools/input-schema-fallbacks.ts#MARKETING_CONTRACT_HANDLER_ARG_KEYS` (`:259-263`).
-- **Why:** the handler reads `signalRef` but the generated schema does not list it (probe:
-  `-signalRef`), so a native caller cannot use the HTA advice lock documented in
-  `lat.md/events-markets.md`.
-- **Fix:** add `price_hta: ['signalRef']` to the handler-key map.
-- **Evidence:** runtime registry probe.
+## F-09 (Low) — `CONTRACT_DEFAULT` notice says "posted to payable" when paid from cash
 
-## F11 [Medium] The buyback lien is dead state
+- **Evidence:** `settleDueForwardContracts` line 1533 uses `buyback ${penaltyCents}c posted to payable ${buybackPayableId}` after `payOrAccrue`, which pays from cash when possible.
+- **Probe:** ledger posting "Forward shortfall buyback settled BUYBACK-FWD-0-120-0006" shows `marketing` debit / `cash` credit 465,600; notice still says payable.
+- **Fix:** branch the notice on whether `payOrAccrue` used cash or accrued to `accounts_payable`.
 
-- **Where:** `marketing-contracts.ts` (`:1412-1427`, removal `:843-862`);
-  `src/farmbench/engine/finance/obligations-night.ts#PAYABLE_SCHEDULED_KINDS` (`:52-57`).
-- **Why:** no consumer reads `contract_buyback_lien`; it is never enforced by `lienSaleGuard`, never
-  in the payable wall, and is deleted on the next settlement pass. It also duplicates the penalty
-  already posted by `payOrAccrue`.
-- **Fix:** wire it into the lien guard/payable wall with a payoff key, or delete the record.
-- **Evidence:** repository grep (only this file) + source-verified payable-kind set.
+## F-10 (Low) — engine `evening` slot unreachable through the tool
 
-## F12 [Low] Signing checks the buyer blacklist by raw id, settlement by canonical standing
+- **Evidence:** `signForwardContract` defaults `deliverySlot` to `'evening'` and accepts it; `sign_marketing_contract` rejects any slot not in `channel.delivery_slots` (morning/afternoon) and defaults to the first slot (`markets.ts:896-925`).
+- **Fix:** document the tool-side restriction or permit `evening` when the channel advertises it.
 
-- **Where:** `marketing-contracts.ts#signForwardContract` (`:486-498`) vs
-  `#settleDueForwardContracts` (`:1118-1135`); `src/farmbench/engine/buyer-standing.ts#standingKeyForBuyer` (`:62-79`).
-- **Why:** a score-band-blacklisted buyer or an alias (`elevator-staff` vs `spot_elevator`) can be
-  signed with but is blocked at delivery.
-- **Fix:** call `buyerStandingBlock(state, buyer)` at signing.
-- **Evidence:** source-verified.
+## F-11 (Low) — forward offer premium basis not disclosed
 
-## F13 [Low] `basePriceCentsPerUnit` is required but unused for pricing
+- **Evidence:** `get_market_offers` returns `forwardPriceCents` without stating it is `spot × (10,000 + FORWARD_PREMIUM_BPS) / 10,000` (`marketing-contracts.ts:425-437`).
+- **Fix:** include `forwardPremiumBps: FORWARD_PREMIUM_BPS` in the offer row.
 
-- **Where:** `marketing-contracts.ts#signForwardContract` (`:373-392`, `:427-428`, `:538-548`).
-- **Why:** the engine prices from persisted market spot; the catalog base only appears in the
-  `NO_MARKET_QUOTE` echo. It reads as a caller price knob that does nothing.
-- **Fix:** rename to `catalogReferenceCentsPerUnit` or drop it from the input.
-- **Evidence:** source-verified.
+## F-12 (Info, scope note) — buyer-default collection unreachable
 
-## F14 [Low] Co-op channel premium is display-only on the contract path
+- **Evidence:** `buyerDefaultKey`/`settleDueCollections` require `buyer_default:<id>`; `lat.md/marketing-channels.md` states no public workflow writes that marker.
+- **Fix (out of this lens):** add a reachable buyer-default event or remove the dead collection path from the agent surface.
 
-- **Where:** `src/farmbench/catalog/data/markets/markets.json` (`coop_contract` 2% premium) vs
-  `marketing-contracts.ts#signForwardContract` (no channel premium); `quotes.ts#get_market_channels`
-  (`:342-357`) reports `enablingTool: 'sell_spot'` for it.
-- **Why:** the channel advertises a premium and a sale tool the contract path does not honour.
-- **Fix:** apply the channel premium to contract pricing or label it direct-sale-only; point
-  contract channels at `sign_marketing_contract`.
-- **Evidence:** source-verified.
+---
 
-## F15 [Low] Appeal reports a seeded draw that never decides, and clears seller-shortfall markers
+## What is verified working (no fix needed)
 
-- **Where:** `src/farmbench/tools/registry/market-channels.ts` (`:319-338`, `:360-376`).
-- **Why:** `granted` is hard-coded true while `reviewDraw` is returned as if it mattered; the granted
-  appeal also clears `buyer_default:` markers produced by the farm's own shortfall (F5), letting the
-  farm restore reputation it caused.
-- **Fix:** drop `reviewDraw` from the result, and scope marker clearing to genuine buyer-default
-  records.
-
-## F16 [Info] The scenario's v6 persona lens is test-only and does not exercise contracts
-
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts` (`:1338-1344`);
-  `src/farmbench/runner/scenario-library.ts#runV6PersonaCounterfactuals` (`:954`).
-- **Why:** the lens is a market-price comparison (`550` vs `300`) labelled
-  `min-price-held`/`min-price-breached`; it never signs or settles a contract, and its runner is
-  called only from `tests/unit/v6-counterfactual-docs.test.ts`.
-- **Fix:** add a contract-settlement step (sign + deliver + price variants) to the lens so the
-  scenario's published counterfactual prices the mechanic it names.
-
-## Verified working
-
-- `signForwardContract` is exposed as `sign_marketing_contract`, persists each variant as
-  `pricingVariant`, and rejects caller prices (seed-1 play probe).
-- `contractPricingType` resolves variants and settlement honours locked HTA, unpriced-HTA spot,
-  basis spread and min-price floor (seed-1 engine probe).
-- `priceHtaContract` is live via `price_hta`, one-shot, crop-checked, and rejects a second lock.
-- `MIN_PRICE_FEE_BPS` reduces cash at signing; `FORWARD_PREMIUM_BPS` shapes the forward offer.
-- `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT` is part of a real cash/payable buyback.
-- Settlement posts cash or receivables per variant through `sellSpotLot` and runs every phase from
-  `market-system.ts:548`.
+- `signForwardContract` and the `sign_marketing_contract` dispatcher route persist every variant (probe: 7 contracts).
+- `priceHtaContract` is on the settlement path: `htaPriced` + locked price flow into `settleDueForwardContracts` (probe: 474 → 190,000).
+- `FORWARD_PREMIUM_BPS`, `MIN_PRICE_FEE_BPS`, basis-lock and HTA-lock fees are charged through balanced ledger postings (probe cash deltas −2,802 / −400 / −1,200).
+- `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT` is applied in `settleDueForwardContracts` as a real spot+adder buyback (probe: 465,600 on 400 bu short).
+- `contractPricingType` resolves the variant correctly; caller-supplied `price`/`priceCents` are rejected; `price_hta` is one-shot.

@@ -1,31 +1,35 @@
-# Stage 4 - Timeliness and dedupe
+# Stage 4 — Timeliness and dedupe
 
-- Status: **partial** (dedupe holds; timeliness basis and remedy do not).
-- Probe: no dispatcher probe; seed convention `--seed 1`; arithmetic calendar probe only.
-- Design docs: [[information-programs#Insurance]], [[finance-night#Insurance and payroll]], [[finance#Ledger]].
-- Symbols inspected: `insurance-engine.ts#rmaClaimTimeliness` (:255-272), `#reportCropLossNotice` (:1068-1114), `#cropClaimReadiness` (:1133-1159), `#preventedPlantingClaimKey` (:574-580), `#settleDuePreventedPlanting` (:654-800), `#insuranceAppealDecision` (:803-853), `#coverageVoidForFilings` (:1181-1200); `insurance.ts#insuranceToolEntries` `report_crop_loss` (:413-685), `claim_prevented_planting` (:687-940), `appeal_insurance_denial` (:942-1104); `insurance-night.ts#insuranceSettlementNight` (:178-455); `finance-system.ts:164`.
+## Question
+
+Does `rmaClaimTimeliness` and the policy claim key allow exactly one earned indemnity per year across a multi-day loss?
 
 ## What works
 
-- Exactly one claim per policy-year: `report_crop_loss` refuses a second report with `ALREADY_FILED` when `policy.claimYearIndex === yearIndex` (`insurance.ts:484-495`), and the notice id `NOTICE-INS-CLAIM-<policy>-<year>-<day>` is checked for an existing twin (:584-600). `reportCropLossNotice` also refuses a settled policy (`insurance-engine.ts:1090-1092`).
-- Exactly one settlement per policy-year: `insuranceSettlementNight` skips `policy.settledYear === clock.yearIndex` and stamps `settledYear`/`settledCents` on every branch, and the invariant hub refuses `settledCents > 0` without `claimNoticeMet`, complete documents and `claimYearIndex === settledYear` (`invariants-insurance.ts:109-120`).
-- Multi-day losses collapse into the one persisted claim clock: `claimLossDay`, `claimReportedDay`, `adjusterHoldUntilDay`, and readiness re-checks notice, documents and hold (`insurance-engine.ts:1133-1159`).
-- Prevented planting is deduped on three pools: per policy/event/year (`preventedPlantingClaimKey`), per claim identity (`preventedPlantingPaidKey`), cumulative crop-year acres (`preventedPlantingCumulativeKey`) and per-policy acres (:867-888). A duplicate scheduled item is dropped with a notice instead of paying (`settleDuePreventedPlanting` :672-698). Settlement is wired in `lending-night.ts` (settlementSweepsNight -> `settleDuePreventedPlanting`).
+`rmaClaimTimeliness` is a live authority, not an orphan:
 
-## What is broken or missing
+- `src/farmbench/engine/insurance-engine.ts#reportCropLossNotice` calls it with the derived/validated `lossDay` and `reportedDay`.
+- A loss after the Dec 10 run-day cutoff (`rmaDeadlineRunDay(RMA_DEADLINES.dec10CutoffDay)`) is late even if reported within 72 hours.
+- A report more than three days after loss is late with reason `late_72_hour_notice`.
+- `report_crop_loss` rejects a second claim for the same policy-year with `ALREADY_FILED` (`policy.claimYearIndex === yearIndex`), so a multi-day weather event cannot produce a second crop-loss notice.
+- It also rejects a cancelled or lapsed policy, a loss before coverage starts, a future loss, and a claim with missing acreage/proof-of-loss documents.
+- The 7-day adjuster hold is persisted on the policy (`adjusterHoldUntilDay`) and checked by `cropClaimReadiness` before settlement.
+- At the year-end pass, `insuranceSettlementNight` consumes a `settledCropYears` set and marks `settledYear`/`settledCents` on each policy, so duplicate policies or repeated settlement scans cannot pay the same crop-year twice.
 
-1. **Deadline basis (F70-3, High).** `rmaClaimTimeliness` compares run-day `lossDay` with the Jan-based `dec10CutoffDay` 344 (`insurance-engine.ts:265`), and `claim_prevented_planting` compares run-day `state.clock.day`/`eventStart.day` with the Jan-based Dec 10 (344) and final-planting (151 corn / 166 soybean) values (`insurance.ts:733`, `:748`). Arithmetic probe: day 344 is Feb 7 and day 151 is Jul 29. A loss or claim on run days 286-344 is accepted as before the "Dec 10" cutoff; a prevented-planting event through Jul 29 passes the "May 31" final-planting gate.
-2. **Loss day is caller-asserted (F70-6, Medium).** `report_crop_loss` takes `lossDay` from the caller (`insurance.ts:504-515`, default today), constrained only by `1..currentDay` and the coverage start (:556-582). No persisted evidence (harvest day, event window, failed-stand stamp) anchors it, so an agent that discovers a loss weeks later can report `lossDay = today` and satisfy `rmaClaimTimeliness`'s 72-hour window.
-3. **72-hour notice is refused when documents are missing (F70-5, Medium).** `report_crop_loss` returns `MISSING_DOCUMENT` before recording the notice (:601-617), although `reportCropLossNotice` accepts `documentsComplete: false` and `cropClaimReadiness` checks documents separately at settlement (:1149-1151). A real, timely loss filed without a pre-existing proof-of-loss is permanently late.
-4. **Appeal is a dead end for most losses (F70-7, Medium).** The 60-day window starts at `lossDay` (`insuranceAppealDecision` :816), but the denial notice an appeal must cite is only written at Day-365 settlement (`insurance-night.ts#claimDenialNotice` :35-59). A loss before day 305 can never be appealed in time, even though the denial is not visible until day 365.
-5. **Coverage-void trap (F70-4, High).** Indemnity is withheld when `filed:insurance_sales_closing:<day>` is missing or after day 15 (`coverageVoidForFilings` :1181-1200; `insurance-night.ts:326-358`). The only writer is `file_report` (`compliance.ts:554-605`), but the deadline hint names `enroll_insurance` (`observe-alerts.ts:705-712`), and enrollment is allowed until run day 74 (`insurance.ts:329`). An agent that enrolls after day 15 and files the report honestly gets zero indemnity at settlement.
-6. **Prevented-planting notice is an unenforced requirement (F70-15, Low).** `COMPLIANCE_FILING_REQUIREMENTS` declares `prevented_planting_notice` with `missedOutcome: 'programme_payment_forfeited'` (`compliance-system.ts:73-80`), but no code reads that filing; `settleDuePreventedPlanting` pays regardless.
+The state-backed evidence requirements match `lat.md/information-programs.md#Insurance`: a timely documented report is required, and caller-provided document claims cannot substitute for an acreage report and a proof-of-loss document.
 
-## Fix
+## Gaps
 
-- Convert all RMA days through `runDayFromJanDayOfYear` before any comparison or deadline observation (F70-3).
-- Derive `lossDay` from persisted evidence (`harvestLog.day`, a failed-stand stamp, or the event window) and reject a caller value earlier than that evidence (F70-6).
-- Accept the notice with `documentsComplete: false` and let document completion satisfy `cropClaimReadiness` later; keep the `MISSING_DOCUMENT` response but as a warning field (F70-5).
-- Anchor the appeal window to the denial notice day, or write the denial at claim-block time rather than only at settlement (F70-7).
-- Auto-file or prominently require `insurance_sales_closing` at enrollment, and point the deadline's `enablingTool` at `file_report` (F70-4).
-- Gate `settleDuePreventedPlanting` on the prevented-planting notice filing, or remove the declared forfeiture (F70-15).
+1. **Crop-loss dedupe is field-based, not a persistent ledger key.** For crop loss the only "claim key" is the mutable `InsurancePolicy.claimYearIndex` plus the day-365 `settledYear`/`settledCropYears` scan. The explicit persistent claim keys in `programsState.funds` are for prevented planting (`preventedPlantingClaimKey`) and non-crop claims. If a duplicate policy of the same crop is created by a non-tool state path, the first policy consumes the settlement and the second gets an `INSURANCE_CROP_YEAR_ONCE` notice; the current single-policy gate prevents this through the tool, so this is a defense-in-depth gap rather than a currently exploitable duplicate payout.
+2. **The deadline readout is only partially surfaced.** `rmaDeadlines` includes Dec 10, but the three-day notice window and adjuster hold are not in the structured pre-purchase status payload (see stage 1). A text-only agent must read tool descriptions to know the 72-hour rule.
+3. **`rmaClaimTimeliness` treats Dec 10 as a loss-date cutoff, not a report-by cutoff.** The code rejects a loss discovered after Dec 10 but allows a Dec 10 loss to be reported on Dec 13 if it is within three days. That matches the implementation comment and is not a duplicate-payment bug, but the README/status wording should state which event the deadline binds.
+
+## Live caller chain
+
+`report_crop_loss` (`src/farmbench/tools/registry/insurance.ts#insuranceToolEntries`) → `reportCropLossNotice` (`src/farmbench/engine/insurance-engine.ts#reportCropLossNotice`) → `rmaClaimTimeliness` (`src/farmbench/engine/calibrated-finance.ts#rmaClaimTimeliness`) and `cropClaimReadiness` (`src/farmbench/engine/insurance-engine.ts#cropClaimReadiness`) → `insuranceSettlementNight` (`src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight`).
+
+## Status
+
+- Evidence class: `source-verified`; duplicate and late-notice behavior is covered by the seed-1 probe in [verification.md](verification.md).
+- Outcome: **Timely notice, one-claim-per-policy-year and single-settlement behavior work.**
+

@@ -1,0 +1,192 @@
+{
+  "seed": "1",
+  "dayOfHail": 178,
+  "swath": {
+    "active": true,
+    "centreU": 0.804,
+    "halfWidthU": 0.163,
+    "peak": 0.559
+  },
+  "hailSamples": [
+    {
+      "col": 0,
+      "hailSwath01": 0,
+      "qDayBefore": 0.947,
+      "qDayAfterHail": 0.947,
+      "qDayDrop": 0.0002
+    },
+    {
+      "col": 25,
+      "hailSwath01": 0,
+      "qDayBefore": 0.947,
+      "qDayAfterHail": 0.947,
+      "qDayDrop": 0.0002
+    },
+    {
+      "col": 50,
+      "hailSwath01": 0,
+      "qDayBefore": 0.947,
+      "qDayAfterHail": 0.947,
+      "qDayDrop": 0.0002
+    },
+    {
+      "col": 75,
+      "hailSwath01": 0,
+      "qDayBefore": 0.947,
+      "qDayAfterHail": 0.947,
+      "qDayDrop": 0.0002
+    },
+    {
+      "col": 100,
+      "hailSwath01": 0,
+      "qDayBefore": 0.947,
+      "qDayAfterHail": 0.947,
+      "qDayDrop": 0.0002
+    },
+    {
+      "col": 125,
+      "hailSwath01": 0,
+      "qDayBefore": 0.947,
+      "qDayAfterHail": 0.947,
+      "qDayDrop": 0.0002
+    },
+    {
+      "col": 150,
+      "hailSwath01": 0.386,
+      "qDayBefore": 0.947,
+      "qDayAfterHail": 0.927,
+      "qDayDrop": 0.0202
+    },
+    {
+      "col": 175,
+      "hailSwath01": 0.302,
+      "qDayBefore": 0.947,
+      "qDayAfterHail": 0.931,
+      "qDayDrop": 0.0155
+    },
+    {
+      "col": 199,
+      "hailSwath01": 0,
+      "qDayBefore": 0.947,
+      "qDayAfterHail": 0.947,
+      "qDayDrop": 0.0002
+    }
+  ],
+  "qDayRangeBefore": [
+    0.947,
+    0.947
+  ],
+  "qDayRangeAfter": [
+    0.916,
+    0.947
+  ],
+  "centerCell": {
+    "column": 160,
+    "index": 20160,
+    "qDayAfter": 0.916,
+    "zoneQualityFactor": 0.942
+  },
+  "qualityBefore": {
+    "qDay": 0.9469575881958008,
+    "qDayByZone": {
+      "Z-01": 0.946958,
+      "Z-02": 0.946958
+    },
+    "yearIndex": 0,
+    "day": 178,
+    "checksum": "225d8773",
+    "burn": {
+      "cells": 161800,
+      "burnedCells": 0,
+      "floorCells": 0,
+      "worstFactor": 1,
+      "byZone": {
+        "Z-01": {
+          "cells": 81000,
+          "burnedCells": 0,
+          "floorCells": 0,
+          "worstFactor": 1
+        },
+        "Z-02": {
+          "cells": 80800,
+          "burnedCells": 0,
+          "floorCells": 0,
+          "worstFactor": 1
+        }
+      }
+    }
+  },
+  "qualityAfter": {
+    "qDay": 0.9420884177088737,
+    "qDayByZone": {
+      "Z-01": 0.942088,
+      "Z-02": 0.942088
+    },
+    "yearIndex": 0,
+    "day": 178,
+    "checksum": "136acbf7",
+    "burn": {
+      "cells": 161800,
+      "burnedCells": 0,
+      "floorCells": 0,
+      "worstFactor": 1,
+      "byZone": {
+        "Z-01": {
+          "cells": 81000,
+          "burnedCells": 0,
+          "floorCells": 0,
+          "worstFactor": 1
+        },
+        "Z-02": {
+          "cells": 80800,
+          "burnedCells": 0,
+          "floorCells": 0,
+          "worstFactor": 1
+        }
+      }
+    }
+  },
+  "thermalTempDeltaProbe": [
+    {
+      "tempDeltaC": -1,
+      "tMaxC": 32.2,
+      "heatStress": 0.98,
+      "gddTick": 4.4
+    },
+    {
+      "tempDeltaC": 0,
+      "tMaxC": 33.2,
+      "heatStress": 0.88,
+      "gddTick": 4.65
+    },
+    {
+      "tempDeltaC": 1,
+      "tMaxC": 34.2,
+      "heatStress": 0.78,
+      "gddTick": 4.9
+    }
+  ],
+  "driftConsumptionProbe": [
+    {
+      "label": "in-band cell, 1.0x label",
+      "deposit": 0.92,
+      "damageWithDrift": 0,
+      "damageWithoutDrift": 0,
+      "physicalQualityWithDrift": 1
+    },
+    {
+      "label": "in-band cell, 2.0x label",
+      "deposit": 1.84,
+      "damageWithDrift": 0.136,
+      "damageWithoutDrift": 0.2,
+      "physicalQualityWithDrift": 0.864
+    },
+    {
+      "label": "no-drift cell, 2.0x label",
+      "deposit": 2,
+      "damageWithDrift": 0.2,
+      "damageWithoutDrift": 0.2,
+      "physicalQualityWithDrift": 0.8
+    }
+  ]
+}

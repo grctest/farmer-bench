@@ -1,0 +1,242 @@
+{
+  "seed": "1",
+  "days": [
+    {
+      "day": 1,
+      "deadlineCount": 7,
+      "approaching": {
+        "id": "lease_rent:lease-rent-home_place_40-0-1",
+        "daysUntil": 0,
+        "dueDay": 1,
+        "enablingTool": "get_upcoming_obligations",
+        "inPrompt": true,
+        "enablingToolInToolLine": true
+      },
+      "deadlines": [
+        {
+          "id": "lease_rent:lease-rent-home_place_40-0-1",
+          "daysUntil": 0,
+          "overdue": false,
+          "inPrompt": true
+        },
+        {
+          "id": "filing:insurance_sales_closing",
+          "daysUntil": 14,
+          "overdue": false,
+          "inPrompt": true
+        },
+        {
+          "id": "insurance:rma:sales_closing",
+          "daysUntil": 14,
+          "overdue": false,
+          "inPrompt": true
+        },
+        {
+          "id": "lender:review:0",
+          "daysUntil": 29,
+          "overdue": false,
+          "inPrompt": true
+        },
+        {
+          "id": "filing:property_tax_installment_1",
+          "daysUntil": 30,
+          "overdue": false,
+          "inPrompt": true
+        },
+        {
+          "id": "labour_filing:minimum_wage_report:0",
+          "daysUntil": 59,
+          "overdue": false,
+          "inPrompt": true
+        },
+        {
+          "id": "insurance:rma:dec10_cutoff",
+          "daysUntil": 284,
+          "overdue": false,
+          "inPrompt": true
+        }
+      ],
+      "window": {
+        "promptChars": 11999,
+        "maxPromptChars": 12000,
+        "overflow": false,
+        "truncated": true,
+        "trimmedSections": [
+          "infrastructure",
+          "externalities",
+          "tool-transcript",
+          "opportunities",
+          "weather",
+          "reputation"
+        ]
+      }
+    },
+    {
+      "day": 260,
+      "deadlineCount": 23,
+      "approaching": {
+        "id": "tax:estimated:0:270",
+        "daysUntil": 10,
+        "dueDay": 270,
+        "enablingTool": "pay_estimated_tax",
+        "inPrompt": false,
+        "enablingToolInToolLine": true
+      },
+      "deadlines": [
+        {
+          "id": "filing:acreage_report",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": true
+        },
+        {
+          "id": "filing:insurance_sales_closing",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": true
+        },
+        {
+          "id": "filing:lease_notice",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": true
+        },
+        {
+          "id": "filing:property_tax_installment_1",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": true
+        },
+        {
+          "id": "filing:property_tax_installment_2",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": true
+        },
+        {
+          "id": "insurance:rma:acreage_report",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": true
+        },
+        {
+          "id": "insurance:rma:premium_due",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": true
+        },
+        {
+          "id": "insurance:rma:sales_closing",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": true
+        },
+        {
+          "id": "labour_filing:guest_worker_plan:0",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": false
+        },
+        {
+          "id": "labour_filing:minimum_wage_report:0",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": false
+        },
+        {
+          "id": "labour_filing:pesticide_applicator_filing:0",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": false
+        },
+        {
+          "id": "lease:home_place_40:notice",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": false
+        },
+        {
+          "id": "lease:home_place_40:renewal",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": false
+        },
+        {
+          "id": "lease_rent:lease-rent-home_place_40-0-1",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": false
+        },
+        {
+          "id": "lease_rent:lease-rent-home_place_40-0-215",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": false
+        },
+        {
+          "id": "lender:review:0",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": false
+        },
+        {
+          "id": "safety:inspection:0",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": false
+        },
+        {
+          "id": "tax:estimated:0:180",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": false
+        },
+        {
+          "id": "tax:estimated:0:90",
+          "daysUntil": -7,
+          "overdue": true,
+          "inPrompt": false
+        },
+        {
+          "id": "tax:estimated:0:270",
+          "daysUntil": 10,
+          "overdue": false,
+          "inPrompt": false
+        },
+        {
+          "id": "lender:line:0",
+          "daysUntil": 15,
+          "overdue": false,
+          "inPrompt": false
+        },
+        {
+          "id": "insurance:rma:dec10_cutoff",
+          "daysUntil": 25,
+          "overdue": false,
+          "inPrompt": false
+        },
+        {
+          "id": "lender:covenant:0",
+          "daysUntil": 46,
+          "overdue": false,
+          "inPrompt": false
+        }
+      ],
+      "window": {
+        "promptChars": 11999,
+        "maxPromptChars": 12000,
+        "overflow": false,
+        "truncated": true,
+        "trimmedSections": [
+          "infrastructure",
+          "externalities",
+          "tool-transcript",
+          "opportunities",
+          "weather",
+          "reputation",
+          "yesterday"
+        ]
+      }
+    }
+  ]
+}

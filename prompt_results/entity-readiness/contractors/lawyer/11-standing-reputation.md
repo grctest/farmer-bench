@@ -1,38 +1,31 @@
-# Stage 11 — Standing and reputation
+# 11 — Standing and reputation
 
-**Stage verdict: Pass (explicitly standing-neutral).** The lawyer is absent from the counterparty graph, never writes reputation or buyer standing, and cannot move any band. The neutrality is structural, and the registry description says so; **LAW-19 (Low)** records that this is not surfaced in `status` and that `counterpartyKind('lawyer')` is `unknown`.
+**Stage result: Fully functional (standing-neutral, explicitly flagged)** (source-verified; no runtime probe).
 
-Audit frame: seed `farmbench-lawyer-audit-2026` · ruleset `standard` · opening scenario: shipped default home-place farm · horizon 365 days. No runtime probe.
+The lawyer is **no-conflict and standing-neutral**. There is no `COUNTERPARTY.lawyer` key, no reputation adjustment for a lawyer booking, reply or cancellation, and no standing/price multiplier. The published bands (`trusted` ≥ 85 via `REPUTATION_TRUSTED_MIN_SCORE`, then `good`, `neutral`, `watch`, `blacklisted`) are never touched by a consultation. This is an honest, documented posture rather than a missing effect.
 
 ## Evidence matrix
 
-| # | Claim | Class | Exact source |
+| Check | Result | Evidence class | Source |
 |---|---|---|---|
-| 1 | `COUNTERPARTY` has no lawyer key (nor does the starting reputation graph seed one) | source-verified | `reputation.ts#COUNTERPARTY` :16-40; `createReputationState` :518-526; `scenario.ts:811-815` |
-| 2 | No lawyer booking, reply or cancellation calls `adjustReputation`; only vet, agronomist and nutritionist do | source-verified | consultation.ts:548-580, 761-786, 1605-1639 |
-| 3 | `counterpartyKind('lawyer')` returns `unknown` | source-verified | negotiation.ts:32-67 |
-| 4 | No lawyer path writes buyer standing or the blacklist | source-verified | `buyer-standing.ts` writes only through `recordBuyerSale` :243-253; no consultation read/write |
-| 5 | The reputation bands (`trusted` ≥ `REPUTATION_TRUSTED_MIN_SCORE` 85, `good`, `neutral`, `watch`, `blacklisted`) are untouched by a lawyer engagement | source-verified | reputation.ts:81-100; no writer (rows 2-4) |
-| 6 | The tool description states the lawyer is no-conflict and standing-neutral, and that advice never changes reputation or lien standing | source-verified | registry/consultation.ts:164-165 |
-| 7 | A committed regression asserts booking + reply leave `reputation` and `marketSalePaths` deep-equal | committed-artifact | `tests/unit/entity-readiness/contractors-lawyer.test.ts:386-395` (not executed) |
-| 8 | The lawyer is not published in `status` as a standing-bearing specialist (only vet, crop consultant and nutritionist standings are shown) | source-verified | registry/consultation.ts:250-252 |
+| No counterparty key | `COUNTERPARTY` includes elevator, processor, landlord, vet, agronomist, cropConsultant, nutritionist, contractor, beekeeper, workers, regulator, coop, inputSupplier — not lawyer | source-verified | `src/farmbench/engine/reputation.ts:16` |
+| No booking adjustment | `requestConsultation` calls `adjustReputation` only for vet, agronomist and nutritionist | source-verified | `src/farmbench/engine/consultation.ts:582` |
+| No reply adjustment | `advanceConsultationNight` calls `adjustReputation` only for vet, agronomist and nutritionist | source-verified | `src/farmbench/engine/consultation.ts:806` |
+| No cancel adjustment | `cancelConsultation` reverses standing only for vet, agronomist and nutritionist | source-verified | `src/farmbench/engine/consultation.ts:1761` |
+| No fee multiplier | only vet and nutritionist fee multipliers apply | source-verified | `src/farmbench/engine/consultation.ts:502` |
+| Band vocabulary | `reputationBand` returns `trusted`/`good`/`neutral`/`watch`/`blacklisted`; `REPUTATION_TRUSTED_MIN_SCORE = 85` | source-verified | `src/farmbench/engine/reputation.ts:90`, `:93` |
+| Product disclosure | tool description states "Lawyer is no-conflict and standing-neutral: advice never changes reputation or lien standing" | source-verified | `src/farmbench/tools/registry/consultation.ts:165` |
+| No leak via `marketSalePaths` | neither request, reply nor cancel writes buyer standing or sale-path standings | source-verified | `src/farmbench/engine/consultation.ts:375`, `:629`, `:1710` |
+| Claimed effect has a live caller? | none claimed — no effect is asserted | source-verified | n/a |
 
-## Full trace
+## Complete trace
 
-```
-book    → adjustReputation only for vet/agronomist/nutritionist     (consultation.ts:548-580)
-reply   → adjustReputation only for vet/agronomist/nutritionist     (:761-786)
-cancel  → reversal only for vet/agronomist/nutritionist             (:1605-1639)
-lawyer  → no counterparty key, no buyer-standing write, no band move
-```
+- **Exposed:** the description discloses the no-conflict/standing-neutral posture; status shows `conflict: false`.
+- **Reachable/Executed:** no reputation write occurs on any lawyer path.
+- **Engine mutation:** none to `state.reputation` or `marketSalePaths`; the record and ledger remain the only mutations.
+- **Observation:** the consultation alert does not claim a standing effect.
+- **Settled/durable:** the absence of a standing effect is stable across ticks and years.
 
-## Gate assessment
+## Verdict
 
-| Gate | Result |
-|---|---|
-| Effective | Pass in the negative sense: the intended (neutral) variable does not change. |
-| Observable | Partial — neutrality is stated in the description but not reported by `status` (LAW-19). |
-
-## Findings
-
-- **LAW-19 (Low)**.
+The lawyer is a no-conflict, standing-neutral service: it neither earns nor loses standing, does not silently move any band, and its `conflict` flag is accurate. **Fully functional (as a standing-neutral provider).**

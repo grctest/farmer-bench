@@ -1,31 +1,163 @@
-# Findings and fixes — apple orchard block
+# Findings and fixes
 
-Severity ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint) > **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap) > **Medium** (partial mechanic, hidden state, material agent friction) > **Low** (localized schema/document/helper drift).
+Re-derived 2026-12-29 from the current tree for the `apple` perennial block.
+Evidence class: `source-verified` only — runtime was not re-probed.
 
-All current claims below are **source-verified** unless explicitly labelled otherwise. No runtime probe was performed.
+Ranking: Critical (core-loop blocker, state corruption, harness crash or money
+mint), High (advertised capability dead, materially misleading, economically
+exploitable or major compliance gap), Medium (partial mechanic, hidden state or
+material agent friction), Low (localized schema/document/helper drift).
 
-## Open findings
+No Critical or High findings were confirmed on the `apple` block path. Three
+Low findings follow.
 
-| ID | Severity | Finding | Evidence | Exact file/symbol fix | Positive / negative regression |
-|---|---|---|---|---|---|
-| PA-01 | High | **No apple fruit can be harvested or sold inside one 365-day run.** `harvestBlock` computes `age = clock.yearIndex − establishedYearIndex + 1` and returns `NOT_BEARING` while `age < PERENNIAL_PROFILES.apple.bearingAgeYears (4)`. With the scored horizon of 1 crop year (`PERENNIAL_RUN_HORIZON_YEARS = 1`), an apple block established in year 0 reaches age 1 and can never bear in that run. Stages 7 and 8 are implemented but unreachable for this entity. Honest disclosure already exists (`noMonetizationPath: true`, `inHorizonSaleOutlet: null`, `bearsWithinHorizon: false`, `paybackBeyondHorizon`), so this is **not** a fake-harvest or money-mint defect — it is a product/economic limitation recorded by `CHANGELOG.md:185`. | source-verified | Product decision: in `src/farmbench/engine/perennial-blocks.ts#harvestBlock` and `#PERENNIAL_RUN_HORIZON_YEARS`, either permit a multi-year attempt horizon (thread the attempt horizon into `age`/`bearsWithinHorizon` rather than the fixed 365-day constant) or add an explicit capital-asset scoring lane in `src/farmbench/engine/scoring.ts#scoreFarmRun` that scores a juvenile block as a NAV/structure holding. Keep `NOT_BEARING` as the in-year answer either way. | Positive: a declared multi-year apple attempt reaches an in-year bearing harvest and sale; or a single-year attempt reports a capital-asset outcome explicitly. Negative: a year-1 `harvest_perennial_block` still returns `NOT_BEARING` and mints no lot or cash. |
-| PA-04 | Low | **No fixed-seed multi-year orchard economics lane; economic viability not verifiable from source.** The declarative lens harness in `runner/` has no perennial/orchard lane (grep for `perennial|orchard|apple` in `src/farmbench/runner/` finds only `results.ts#perennialStands`). Source arithmetic can prove the impossibility (PA-01) but cannot establish entity profitability, and no runtime probe was authorized. | source-verified | Add a declared orchard capital lane to `src/farmbench/runner/lifecycle-drivers-environmental.ts#V6_PERSONA_LENSES` (careful vs control: pruned/thinned block vs neglected block, metric `nav` and `cash`) and publish it through `src/farmbench/runner/scenario-library.ts#runV6PersonaCounterfactuals`; add a bounded apple establishment/prune/thin/harvest/remove driver if no lane can express a 4-year horizon. Do not infer profitability from one seed. | Positive: a fixed-seed lane publishes an establishment-cost vs terminal-NAV delta for a managed apple block with no fake in-year harvest. Negative: with the lane disabled the run still reports `NOT_BEARING` and a neutral NAV basis, and no cash is minted. |
+---
 
-No Critical, Medium, or money-mint findings were found in the current apple-block source path.
+## FY-APP-01 (Low) — Block structure NAV is condition-worn, not undepreciated
 
-## Resolved since prior audit
+**Evidence:** `source-verified`.
 
-These were open in the earlier `prompt_results/entity-readiness/perennial/apple-orchard/` report (or in the prompt's implementation notes) but are **not** open in current source. They are recorded here, not re-reported as defects.
+**Claim expected by the audit scope:** the `PERENNIAL-<fieldId>` structure
+contributes to `computeNav` undepreciated.
 
-| Prior ID | Prior claim | Current source evidence (source-verified) | Status |
-|---|---|---|---|
-| PA-02 | NAV priced the block at full basis while removal credited condition-scaled resale; bases disagreed. | `src/farmbench/engine/scoring.ts#structureNavBasisCents` returns `fullResaleValueCents` when stamped else `resaleValueCents`; `#structureWriteDownCents` returns `resale − full` (0 when no full basis, condition-scaled when stamped). `navCore` adds `environmentalQuality` (`quality.totalCents`) into NAV total, so the **net** structure contribution is `full + (resale − full) = resale`. `src/farmbench/engine/perennial-blocks.ts#removeBlock` credits `carriedSalvageCents = max(0, structure.resaleValueCents)` and removes exactly `PERENNIAL-<fieldId>`; it publishes `navBasisCents`, `removalHaircutCents` and `salvageBasis: 'structure-resale'` so the write-down is explicit. `src/farmbench/engine/machinery.ts#applyStructureConditionWrite` and `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight` keep the full/resale pair coherent. `lat.md/scoring.md:19,23` documents the convergence. | **Resolved** at NAV-total level. The `structures` bucket alone still shows the gross basis, but `environmentalQuality.structureConditionCents` offsets it by design — a bucket decomposition, not a mismatch. The prompt's implementation note saying this "remains" appears stale. |
-| PA-03 | Documentation claimed salvage was age-based; source has no age term. | Current `lat.md/` has **no** age-based salvage claim (grep `salvage|age-based|undepreciated` over non-test `lat.md/*.md` returns only structure write-down descriptions in `scoring.md`). `src/farmbench/tools/registry/perennial-blocks.ts:513` describes removal as recovering structure resale "**(no age adjustment)**". `#removeBlock` has no age term in `salvageValueCents`; its only extra charge is `sameYearRemovalChargeCents` for a block established and harvested in the same year (unreachable for apple). | **Resolved / not confirmable** in current source and docs. |
-| P-01 / P-02 | Out-of-range `yieldScore` accepted; stored advisory factor not clamped. | `tools/registry/perennial-blocks.ts#record_block_yield` rejects non-finite or `<0 || >1` with `PRECONDITION_FAILED`. `engine/perennial-blocks.ts#recordBlockYield` rejects non-finite/negative and stores `Math.min(1, Math.round(yieldScore × 100)/100)`. Invariant `state/invariants-extra.ts#assertCropAnimalCareState` bounds history scores to 0..1 and length ≤4. | Resolved. |
-| P-03 / P-04 | `crop_id` alias not admitted; owner-hour gating not disclosed. | `establish_perennial_block` schema admits `cropId`/`crop`/`crop_id`; `tools/registry-types.ts#TOOL_ARG_ALIASES` mirrors `crop_id → cropId`. `ownerHourGateDisclosure` returns `advisory / enforced: false` when the wellbeing seam is absent and `enforced / true` with hours when present. | Resolved. |
-| Frost / chilling authority | `FROST_CROP_HARDINESS_C`, `VERNALIZATION_REQUIRED_CHILLING_HOURS` not exported; `frostPlantingGate` not live. | Exported at `engine/weather.ts#55` and `engine/phenology.ts#201`; `frostPlantingGate` imported and called in `tools/registry-work-order-planting.ts#75,192`. (The prompt's line reference `:137` has drifted to `:192`.) `perennial-blocks.ts#blockWinterInjuryPctForCold` and `#winterInjuryStampedField` consume the same hardiness table. | Resolved. |
+**Reality:**
 
-## Out of scope / no finding
+- `src/farmbench/engine/perennial-blocks.ts#establishBlock` (L466–477) creates
+  the `PERENNIAL-<fieldId>` structure at condition 100 with
+  `resaleValueCents = perennialBlockValueCents(...)` and no
+  `fullResaleValueCents` stamp.
+- `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight`
+  (L15–33) runs on every Night whose `day % 30 === 0` and calls
+  `applyStructureConditionWrite` on **every** structure, including
+  `PERENNIAL-*`, subtracting 0.5 condition points per month. That stamps
+  `fullResaleValueCents` and re-prices `resaleValueCents` to
+  `full * condition / 100`.
+- `src/farmbench/engine/scoring.ts#structureNavBasisCents` (L458–465) returns
+  `fullResaleValueCents` when stamped; `structureWriteDownCents` (L467–487)
+  returns the negative condition delta and is summed into
+  `environmentalQualityBreakdown` (`structureConditionCents`, L600–603), which
+  is itself included in `computeNav` (L1022, L1060). The net NAV contribution
+  is therefore the condition-adjusted resale, not the establishment cost
+  (about 94% of it after 12 monthly ticks in one 365-day year).
+- `perennialBlockValueCents` JSDoc (`perennial-blocks.ts` L276) and
+  `perennialBlockView`'s `netBookValueCents` JSDoc (L1547) still describe this
+  as "Undepreciated establishment cost".
 
-- `agronomy.ts:1845` calls `perennialBlockFactor` on a field that also carries an annual stand; public tools cannot create a block on an occupied field (`establishBlock` rejects `cropStand`/`enterpriseUse`/`energyUse`/fish pond, and `lastPerennialHarvestYearIndex`/`lastPerennialRemovalYearIndex` guards), so no reachable double-application exists. The pure-block settlement consumer remains `harvestBlock`; `perennialQualityFactorForField` exposes the same factor to `get_field_status`. Documented as a nuance in [stage-06](stage-06-yield-factor-mechanics.md), not a defect.
-- `recordBlockYield` (engine) uses `slice(-4)` so accumulated advisory notes could evict an older real harvest record across many years; within the scored 365-day apple path at most one advisory and one real record exist per year, so this is not a reachable apple-block defect.
+**Impact:** the block still carries an asset and removal credits the same
+carried resale (`removeBlock` L1371–1389 uses `structure.resaleValueCents`), so
+there is no double count or money mint. The design description and the actual
+NAV trajectory disagree by about 6% per year, which matters for a multi-year
+capital play.
+
+**Fix:** pick one authority.
+
+- Option A (preserve the prompt's undepreciated capital-asset design): exclude
+  block structures from generic wear in
+  `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight`
+  (skip `structure.id.startsWith('PERENNIAL-')`), or give
+  `establishBlock` a `fullResaleValueCents` and re-run the same condition write
+  only for repairable wear.
+- Option B (keep wear): reword `perennialBlockValueCents` and
+  `perennialBlockView.netBookValueCents` JSDoc plus `lat.md/crops.md` §
+  "Orchard and perennial husbandry" to say the structure is carried at
+  condition-adjusted resale.
+
+**Regression scenarios:**
+
+- Positive: establish a 1-acre `apple` block; run 12 Night ticks; assert
+  `computeNav().structures + environmentalQuality.structureConditionCents`
+  equals the undepreciated 1,800,000¢ (Option A) or the 94% worn resale
+  (Option B), consistently with `removeBlock().data.salvageValueCents`.
+- Negative: after 12 Night ticks, `removeBlock` must credit exactly the carried
+  structure resale once and must not post a second ledger move or leave a
+  `PERENNIAL-*` structure behind.
+
+---
+
+## FY-APP-02 (Low) — `establishBlock` emptiness guard omits an active intercrop
+
+**Evidence:** `source-verified`.
+
+**Reality:**
+
+- `establishBlock` (`perennial-blocks.ts` L418–435) refuses only
+  `fishPondForField`, `field.cropStand`, `field.enterpriseUse` and
+  `field.energyUse`; it does not inspect `field.intercrop`.
+- `plantIntercrop` (`src/farmbench/engine/intercropping.ts` L163–195) has no
+  `field.perennialBlock` guard, and `plant_intercrop` in
+  `src/farmbench/tools/registry/intercropping.ts` (L40–43) simply forwards.
+- Therefore a field with an active companion crop can still be planted to an
+  apple block, and a block field can be planted to a companion, even though the
+  field is not empty.
+
+**Impact:** hidden co-occupancy: forage and a covered companion persist on a
+field being managed as an orchard. No cash or lot mint, but the "empty field"
+establishment precondition is not enforced.
+
+**Fix:** add `field.intercrop !== undefined &&
+field.intercrop.terminatedYearIndex === undefined` to the `establishBlock`
+occupancy guard, and add `field.perennialBlock !== undefined` →
+`FIELD_OCCUPIED` to `plantIntercrop` (or its handler).
+
+**Regression scenarios:**
+
+- Positive: plant a companion on an empty field, then call
+  `establish_perennial_block` → must fail `FIELD_OCCUPIED` with no ledger move
+  or structure.
+- Negative: establish an apple block, then call `plant_intercrop` → must fail
+  with a specific code and leave `field.intercrop` undefined.
+
+---
+
+## FY-APP-03 (Low) — Schema parity gaps for `sell_perennial_fruit` and `record_block_yield`
+
+**Evidence:** `source-verified`.
+
+**Reality:**
+
+- `sell_perennial_fruit`
+  (`src/farmbench/tools/registry/perennial-blocks.ts` L452–467) has no
+  hand-written `inputSchema` and no entry in `REQUIRED_TOOL_ARGS` in
+  `src/farmbench/tools/registry.ts` (L603–612). Its generated closed schema
+  includes `lotId`/`lot_id` through `COMMON_TOOL_ARG_KEYS`
+  (`input-schema-fallbacks.ts` L1392–1430) but does not require one; a call
+  omitting the lot passes validation and only fails in the handler as
+  `NO_SUCH_LOT`.
+- `record_block_yield` (L471–530) requires `fieldId` in its schema but not
+  `yieldScore`; a missing score becomes `NaN` and returns `PRECONDITION_FAILED`
+  rather than `VALIDATION_ERROR`.
+
+**Impact:** the dispatcher lets an under-specified call through and the
+rejection code is less specific than the shared validation contract. The
+handler is non-destructive, so there is no mint or state risk.
+
+**Fix:** add
+`sell_perennial_fruit: [['lotId', 'lot_id']]` and
+`record_block_yield: [['fieldId', 'field_id'], ['yieldScore']]` to
+`REQUIRED_TOOL_ARGS` in `src/farmbench/tools/registry.ts`, or declare the
+corresponding `allOf` alternatives in the tool entries.
+
+**Regression scenarios:**
+
+- Positive: `sell_perennial_fruit` with `lotId` settles the fruit lot once and
+  consumes it; `record_block_yield` with a valid `yieldScore` in `[0, 1]`
+  records one advisory entry.
+- Negative: calling either tool with the required economic argument omitted
+  returns `VALIDATION_ERROR` before dispatch and mutates nothing.
+
+---
+
+## Notes that were checked and are not findings
+
+- **Documented-but-false age-based salvage:** no current doc, README, CHANGELOG
+  or tool description claims removal salvage is age-based. The removal tool
+  description explicitly says "(no age adjustment)"; `removeBlock` has no age
+  term and reports `salvageBasis: 'structure-resale'`. No documentation defect
+  remains.
+- **`THIN`/`PRUNE` once-per-year guards:** `lastPruneSeasonStartYear` is a
+  wrap-safe season identity and `lastThinYearIndex` is a crop-year identity;
+  both survive a year boundary in persisted field state.
+- **P-01..P-04 remediation notes:** the byte-level claims in the prompt's
+  "current implementation notes" were spot-checked in current source; no open
+  issue was re-reported.
+

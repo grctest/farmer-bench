@@ -1,58 +1,36 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-**Question (prompt §3.1):** under `--seed 1`, does the agent see snapshot ids,
-checksums and a replay path before it acts?
+**Stage question:** under `--seed 1`, does the agent see snapshot ids, checksums and a replay path before it acts?
 
-## Docs consulted
+**Outcome: partial.** At tick 0 the agent can obtain a `snapshotId` from `get_grid_status`, but no field raster is live, no snapshot layer/dirty-chunk record exists yet, and neither the observation nor the tool exposes a replay path. This is a real orientation gap for an agent trying to establish a baseline before acting.
 
-- `lat.md/spatial-realism.md#Grid snapshots` — snapshot/restore round-trip, FNV +
-  `checksumV2`, `gridLiveChecksum` lets operators compare live state across
-  sessions, fixed `GRID_TICKS_PER_YEAR` cadence.
-- `lat.md/persistence-formats.md#Grid snapshots` — records bound to phase commits,
-  `getGridStatus` reports dirty chunk ids without decoding rasters.
-- `lat.md/cli-commands.md#Replay, timeline, and diff` — `replay` / `--resume` /
-  `--strict` / `--until-day` flags.
-- `lat.md/tool-plumbing.md` / `lat.md/tool-catalog.md` — the public tool registry.
+## Evidence
 
-## What works
+### Probe 01 — `get_grid_status` before any action (seed 1, `runtime-probed`)
 
-- `get_grid_status` is a registered public tool: `src/farmbench/tools/registry.ts:135`
-  spreads `gridToolEntries`; `src/farmbench/tools/registry/grid.ts:134-256` defines
-  it with `phase: '*'`, `readOnly: true`, and description promising "the persisted
-  snapshot id, layer, delta checksum and dirty-chunk ids when a run store is attached."
-- Its `invoke` binds `snapshot` from `getGridStatus(db, runId)` (`grid.ts:167-172`)
-  and emits, per field, `snapshotId`, `layer`, `deltaChecksum` (from
-  `record.deltas[].delta.checksum`, `grid.ts:178-185`), and `dirtyChunkIds`
-  (`grid.ts:231-240`), plus top-level `snapshotId` (`grid.ts:251`). The live branch
-  also exposes `liveChecksum`, `checksum`, LOD/tick telemetry (`grid.ts:98-131`).
-- A replay path exists on the CLI surface: `src/farmbench/cli.ts#runCli` routes
-  `replay <dir>` with `--resume`, `--until-day`, `--strict`, `--frames`, `--offset`,
-  `--limit` (see `lat.md/cli-commands.md:43`, implemented in
-  `src/farmbench/cli/commands/replay.ts`).
+Command: `bun /tmp/probe-delta2.ts` (first call, immediately after `createRun({ seed: '1' })` and `createSession(..., { runId, store })`).
 
-## What is broken or missing for an agent
+```
+ORIENT0 {"snapshotId":1,"layers0":0,"liveGrid":null}
+```
 
-- **No proactive orientation.** `buildBriefing` in `src/farmbench/engine/observe.ts:4715`
-  has no grid-snapshot id, checksum, or replay-path line (source-wide grep for
-  `grid|snapshot|replay|checksum` in that module returns only NAV "snapshot"
-  mentions). The agent must discover and call `get_grid_status` itself; the
-  snapshot/replay seam is on-demand, not part of "before it acts" orientation.
-- **`get_grid_status` needs a store attached.** `grid.ts:169-172` returns
-  `snapshot = null` unless both `gridContext.db` and `gridContext.runId` are set;
-  with no store the snapshot/layer/chunk/checksum block is empty. A plain in-memory
-  session sees live telemetry only.
-- **Codec identity/geometry is not exposed (L2).** The tool reports a checksum and
-  dirty-chunk ids but not `kind`, `cellsPerChunk`, `chunkLens`, or the record hash.
-  The committed UX spec calls this out: `ux_playwright/specs/extra-prompts/spatial/15-field-delta-codec-farmer.e2e.ts:60,112,134`.
-  An agent cannot name the writing codec or count chunks from the tool.
+- `snapshotId: 1` is the opening snapshot inserted by `createRun`.
+- `snapshotLayers: []` — no `grid_snapshot` rows exist at tick 0 for snapshot 1.
+- `liveGrid: null` — `gridEntryFor` finds no entry because no field grid has been allocated yet.
 
-## Fix
+### Source trace (`source-verified`)
 
-- Add a short "grid truth" line to the Morning briefing (snapshot id, live grid
-  checksum, replay command hint) sourced from `sessionSpatialTelemetry`/`gridSnapshotStatus`.
-- In `get_grid_status` (`tools/registry/grid.ts:231-240`), add `kind`, `cells`,
-  `cellsPerChunk`, `chunkLens`, and the persisted `record_hash` from the
-  `grid-chunk-delta-v1` record so a codec mismatch or lost chunk is observable in a
-  seeded run.
+- `src/farmbench/tools/registry/grid.ts#gridToolEntries` (`get_grid_status`) reads the persisted status through `getGridStatus` / `readLatestGridSnapshots` and the live summary through `gridEntryFor`/`gridLiveChecksum`; both are `null`/empty until the first tick.
+- `src/farmbench/cli/commands/run.ts` writes the opening snapshot with `opened.store.writeSnapshot(runId, opening.state)` — no `gridSnapshots` argument — so the opening `state_snapshot` has **zero** `grid_snapshot` rows. The first grid record appears only at the first `commitSessionPhase` (`src/farmbench/runner/phase-advance.ts` → `session-commit.ts#snapshotSessionGrid`).
+- `src/farmbench/runner/observability.ts` and the observation/briefing builders contain no mention of replay, snapshot ids, grid checksums or `get_grid_status`; an agent only discovers them by calling the observe tool by name (verified by `rg -n "replay|snapshot|grid_status"` over `runner/`).
 
-**Evidence label:** source-verified (runtime smoke probe skipped per operator).
+### What the agent sees once a run store is attached
+
+After one phase resolution (probe 02 STEP0), `get_grid_status` returns a populated `snapshotLayers` array with `snapshotId`, `layer`, `deltaChecksum` and `dirtyChunkIds`, and a non-null `liveGrid` carrying `cellM`, `checksum`, `liveChecksum`, `lod`, `cache` and `strips`. So the observability contract works — it is simply unavailable *before* the first action and is never advertised.
+
+## Works / broken / fix
+
+- **Works:** `snapshotId` is returned before acting; after the first tick, `snapshotLayers` and the live-grid checksum are exposed, and `liveChecksum` lets a caller compare live vs persisted state.
+- **Broken for an agent:** there is no pre-action raster baseline (opening snapshot carries no grid record), no replay path in any observation, and `record_hash`/`checksumV2` are not exposed (only the inner `delta.delta.checksum` FNV digest).
+- **Fix (see F-05):** in `run.ts`/`createRun`, snapshot the grid world on the opening state (`snapshotSessionGrid`) so snapshot 1 has layer rows; add a one-line replay/snapshot hint to the morning observation; expose `record_hash` and `checksumV2` in `getGridStatus` alongside `deltaChecksum`.
+

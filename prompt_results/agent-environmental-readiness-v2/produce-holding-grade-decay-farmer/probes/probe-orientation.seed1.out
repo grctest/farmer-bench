@@ -1,0 +1,140 @@
+{
+  "seed": "1",
+  "flow": "harvest day 280 -> 5 Night holds -> readout on morning of day 286",
+  "orientationReadout": {
+    "observationStorageLotRow": {
+      "lotId": "L-PROBE-PUMPKIN",
+      "productId": "pumpkin",
+      "quantity": 5000,
+      "unit": "lb",
+      "grade": null,
+      "storageLossPct": 0.07857142857142857,
+      "holdingTempC": 11.5,
+      "holdingRhPct": 72.5,
+      "enablingTool": "hold_produce",
+      "elapsedHoldingDays": 6,
+      "holdingWindowDays": 14,
+      "holdingWindowExceeded": false,
+      "storedYearIndex": 0,
+      "storedDay": 280
+    },
+    "observationStorageLotRowKeys": [
+      "lotId",
+      "productId",
+      "quantity",
+      "unit",
+      "grade",
+      "storageLossPct",
+      "holdingTempC",
+      "holdingRhPct",
+      "enablingTool",
+      "elapsedHoldingDays",
+      "holdingWindowDays",
+      "holdingWindowExceeded",
+      "storedYearIndex",
+      "storedDay"
+    ],
+    "observationStorageKeys": [
+      "active",
+      "structures",
+      "lots",
+      "binEntrySafety"
+    ],
+    "observationTopLevelKeysWithHoldingOrProduce": [
+      "storage"
+    ],
+    "observationHasProjectedProduceGrade": false,
+    "observationHasHoldingHours": false,
+    "observationHasClampCondition": false,
+    "observationHasHoldingCondition": true
+  },
+  "storageStatusReadout": {
+    "code": "OK",
+    "topLevelKeys": [
+      "airTemperatureC",
+      "relativeHumidityPct",
+      "airSource",
+      "equilibriumMoisturePct",
+      "mycotoxinSampleGradeThreshold",
+      "provisionalGrainTemperatureC",
+      "grainTemperatureBasis",
+      "lots",
+      "intakeRules",
+      "rootLots",
+      "flowerLots"
+    ],
+    "grainLotRows": [
+      {
+        "lotId": "L-PROBE-PUMPKIN",
+        "moisturePct": null,
+        "wetHoldingHours": 0,
+        "mycotoxinRiskIndex": 0,
+        "siloHeatingRisk": false,
+        "sampleGradeSuspected": false
+      }
+    ],
+    "rootLotRows": 0,
+    "flowerLotRows": 0,
+    "produceLotRows": 0,
+    "hasProduceSection": false
+  },
+  "holdProduceResponse": {
+    "code": "OK",
+    "dataKeys": [
+      "lotId",
+      "cropId",
+      "holdingTempC",
+      "holdingRhPct",
+      "safeTemperatureC",
+      "safeRelativeHumidityPct",
+      "holdingWindowHours",
+      "projectedLossPct",
+      "projectedGrade",
+      "basis"
+    ],
+    "data": {
+      "lotId": "L-PROBE-PUMPKIN",
+      "cropId": "pumpkin",
+      "holdingTempC": 11.5,
+      "holdingRhPct": 72.5,
+      "safeTemperatureC": {
+        "min": 10,
+        "max": 13
+      },
+      "safeRelativeHumidityPct": {
+        "min": 70,
+        "max": 75
+      },
+      "holdingWindowHours": {
+        "min": 168,
+        "max": 336
+      },
+      "projectedLossPct": 0.09428571428571428,
+      "projectedGrade": null,
+      "basis": "catalog produce holding profile; conditions recorded, not caller-priced"
+    }
+  },
+  "lotAfterHold": {
+    "id": "L-PROBE-PUMPKIN",
+    "productId": "pumpkin",
+    "quantity": 5000,
+    "unit": "lb",
+    "valueCents": 18430,
+    "grade": null,
+    "storageLossPct": 0.078571,
+    "chillingPct": 0,
+    "holdingTempC": 11.5,
+    "holdingRhPct": 72.5,
+    "clampCondition": null,
+    "storedDay": 280,
+    "storedYearIndex": 0
+  },
+  "alerts": {
+    "observationAlertCount": 30,
+    "observationAlertCodes": [],
+    "v6Keys": [
+      "storageCondition",
+      "rootHolding"
+    ]
+  }
+}

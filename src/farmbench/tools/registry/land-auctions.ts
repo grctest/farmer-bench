@@ -24,11 +24,16 @@ import {
 import { landlordReputationKey } from '../../engine/reputation.ts';
 import { createSoil, type SoilTexture } from '../../engine/soil.ts';
 import { initialStoneLoadForTexture } from '../../engine/soil-grading.ts';
+import { buildFieldGridRef } from '../../engine/spatial/field-grid-ref.ts';
 import type {
   FarmState,
   LandAuctionLotState,
   RentRenegotiationState,
 } from '../../engine/state/types.ts';
+import {
+  fieldLocationFromId,
+  microclimateForIdentity,
+} from '../../engine/weather.ts';
 import {
   asRecord,
   hasLeaseBindingAuthority,
@@ -50,10 +55,11 @@ function fieldForParcel(input: {
   readonly parcelId: string;
   readonly acres: number;
   readonly soilClass: string;
+  readonly soilTexture?: SoilTexture;
   readonly fieldId: string;
 }) {
   const sideM = Math.max(10, Math.round(Math.sqrt(input.acres * 4046.8564224)));
-  const texture = soilTextureForClass(input.soilClass);
+  const texture = input.soilTexture ?? soilTextureForClass(input.soilClass);
   return {
     id: input.fieldId,
     parcelId: input.parcelId,
@@ -64,10 +70,18 @@ function fieldForParcel(input: {
     trafficable: true,
     gddAccrued: 0,
     soil: createSoil(texture),
+    gridRef: buildFieldGridRef({
+      fieldId: input.fieldId,
+      widthM: sideM,
+      lengthM: sideM,
+    }),
     stoneLoad: initialStoneLoadForTexture(
       texture,
       uniform(input.parcelId, 'land', 0, `stone-load:${input.fieldId}`, 0),
     ),
+    // An acquired field joins the same seeded per-field microclimate world as
+    // the opening lease, so two fields can differ under identical regional sky.
+    microclimate: microclimateForIdentity(input.fieldId, input.parcelId),
   };
 }
 
@@ -105,9 +119,7 @@ function rentAuctionReserveCentsPerAcre(input: {
 }): number {
   const raw =
     input.purchasePriceCentsPerAcre === null
-      ? (input.catalogRentCentsPerAcre ??
-        input.engineReserveCentsPerAcre ??
-        0)
+      ? (input.catalogRentCentsPerAcre ?? input.engineReserveCentsPerAcre ?? 0)
       : (input.engineReserveCentsPerAcre ?? 0);
   return Math.min(
     LEASE_RENT_PER_ACRE_BAND_CENTS.max,
@@ -250,8 +262,11 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             lot.closesDay,
           );
           const isOpen = lot.status === 'open' && windowCode === 'OK';
+          const prospectiveFieldId = nextFieldId(state);
           return {
             ...lot,
+            prospectiveFieldId,
+            prospectiveLocationM: fieldLocationFromId(prospectiveFieldId),
             ...(parcel === undefined
               ? {}
               : {
@@ -562,6 +577,9 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
           parcelId: parcel.id,
           acres: parcel.acres,
           soilClass: parcel.soil_class,
+          ...(parcel.soil_texture === undefined
+            ? {}
+            : { soilTexture: parcel.soil_texture }),
           fieldId,
         });
         if (isRent) {
@@ -803,8 +821,7 @@ export const landAuctionsToolEntries: readonly OrderedToolDefinition[] = [
             bidSource: 'first_price_sealed_bid',
             cashAfterCents: accountBalanceCents(ledger, 'cash'),
             maxBidCents: Math.floor(
-              state.finance.cashCents /
-                (1 + PARCEL_CLOSING_COST_PCT / 100),
+              state.finance.cashCents / (1 + PARCEL_CLOSING_COST_PCT / 100),
             ),
             ignoredArgs,
             ...auctionOutcome,

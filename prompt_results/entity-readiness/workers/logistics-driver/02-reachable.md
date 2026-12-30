@@ -1,23 +1,51 @@
-# Gate 2 — Reachable (refreshed)
+# 02 — Reachable
 
-**Gate:** `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+Gate: `availableToolsForState`, active-domain/opening-state prerequisites, phase
+locks, capacity, inventory, cash, certifications and enabling tools let a correct
+agent arrive without hidden state or caller-forged values.
+
+## Reachability chain (agent-authored state)
+
+1. `hire_worker role=logistics` — `available: externalLaborAllowed`; requires
+   cash ≥ hiring cost and a catalog wage band; rejects `WAGE_OUT_OF_BAND`,
+   `HEADCOUNT_EXCEEDED`, `DUPLICATE_WORKER`, `CATALOG_REQUIRED`.
+2. `manage_workforce action=specialty specialty=machine_operator` — requires
+   skill ≥ 0.6 (`setWorkerSpecialty`); otherwise `SKILL_TOO_LOW`.
+3. `manage_workforce action=certification certification=cdl` (only meaningful if
+   LOG-02 is fixed) — `attemptCertification`, 6,000 c, seeded pass, cooldown.
+4. `buy_ppe` — `PPE_REQUIRED` gate on any machine-operator binding.
+5. Own a haul-capable truck — `haulLoadGate` returns `NO_CAPABLE_EQUIPMENT`
+   without one; capacity also needs a serviceable truck
+   (`capacityResourcesForState` → `serviceableTrucks`).
+6. `schedule_delivery` — same-day delivery booking; `haul_load` returns
+   `SLOT_REQUIRED` without it.
+7. `haul_load` — `INSUFFICIENT_INVENTORY`, `PRECONDITION_FAILED`,
+   `INSUFFICIENT_FUNDS`, then activation.
+8. `activate_work_order` / `delegate_work_order` — binds the driver via
+   `operatorQualifiedForOperation`.
+9. `settle_elevator` — requires `storageStructureId === 'elevator'` (only after
+   the haul) and passes the sale gates.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| HAUL_MIN_SKILL = 0.5 | `scheduler/index.ts:200,374`; activation `registry-work-order-activation.ts:404-415` | source-verified |
-| CDL/exemption gate engine-side | `cdlGateForHaul` (`task-assignments.ts:311-342`), `FARM_CDL_EXEMPT_MILES = 150` (`:210`) | source-verified |
-| Driver cannot forge distance/CDL | caller `distanceKm` ignored (`registry-work-order-activation.ts:541-575`); certs earned only (`labor.ts:499-515`, `workforce.ts:1032`) | source-verified |
-| Payload/GVW/frost gates | `haulLoadGate` (`crop-haul.ts:387-455`), `axleLimitLb` (`calibrated-livestock.ts:699-713`) | source-verified |
-| CDL unreachable in normal play | max distance 42 km ≪ 150 mi → LOG-02 | source-verified |
-| Real gate is 0.6 machine_operator specialty | `SPECIALTY_FOR_OPERATION.haul`, `WORKER_SPECIALTIES` 0.6 → LOG-04 | source-verified |
-| 56 lb/bu for all crops | `DEFAULT_BUSHEL_WEIGHT_LB` → LOG-01 | source-verified |
+| Check | Source | Evidence | Result |
+|---|---|---|---|
+| Tool availability predicates | `registry/labor.ts` (`externalLaborAllowed`), `registry/delegation.ts` (needs an employed worker) | source-verified | Pass |
+| Wage band gate | `labour.json` (logistics 1700–3000), `ROLE_WAGE_BAND`, `hire_worker` | source-verified | Pass |
+| Specialty floor | `WORKER_SPECIALTIES.machine_operator.minSkill = 0.6` | source-verified | Pass (but shadows 0.5, LOG-05) |
+| PPE prerequisite | `registry-work-order-activation.ts` `PPE_REQUIRED` | source-verified | Pass |
+| Truck prerequisite | `haulLoadGate` / `machinery.ts` capability | source-verified | Pass |
+| Booking prerequisite | `bookedDeliveryBu` + `SLOT_REQUIRED` | source-verified | Pass |
+| Cash prerequisite | `INSUFFICIENT_FUNDS` with `borrow_operating_line` | source-verified | Pass |
+| No caller economic forgery | caller `priceCentsPerBu`/`basisCentsPerBu` ignored; `cdlExemptMiles` ignored | source-verified | Pass |
+| CDL reachable in agent state | all destinations ≤ 42 km | source-verified | **Fail — LOG-02** |
 
-## Trace
+## Notes
 
-- Tool: `create_work_order`/`haul_load`, `activate_work_order`; Handler: `operatorQualifiedForOperation`, `cdlGateForHaul`, `haulLoadGate`; Mutation: bound haul order; Symbols: `HAUL_MIN_SKILL`, `cdlGateForHaul`, `FARM_CDL_EXEMPT_MILES`, `TRUCK_PAYLOAD_SHORT_TONS`; Class: source-verified.
+- `capacityResourcesForState` derives `crew`, `bindableCrew`, `trucks` (serviceable
+  truck count) and `effectiveCrewHoursFactor` from persisted state; no phantom
+  crew or truck floor.
+- Route to a legal haul exists today for skill ≥ 0.6 drivers with the specialty,
+  PPE stock, a truck and a same-day booking.
 
-## Assessment
-
-**Partial.** LOG-01, LOG-02, LOG-04 remain open. See [stage-02](stage-02-assignment-and-conditions.md) and [stage-03](stage-03-skills-certifications-training.md).
+**Gate result: Reachable (with CDL gate unreachable in agent-authored state, LOG-02).**

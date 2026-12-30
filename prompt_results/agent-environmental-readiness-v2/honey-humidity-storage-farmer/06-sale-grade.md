@@ -1,48 +1,41 @@
-# Stage 6 - Sale and grade
+# 06 — Sale and grade
 
-## What works (source-verified)
+## Scope
 
-- `sell_product` (`markets.ts`, 912+; dispatch 1077-1079) settles honey through
-  `sellLivestockProduct` (`registry-livestock-sales.ts`, 476+): catalog-controlled
-  base price (no caller price), canonical grade discounts (A 0, B 0.1, C 0.28,
-  processing 0.6 - `grade-discounts.ts`), buyer-band gate and channel capacity
-  (1078-1154), honey withdrawal block (547-550), lot hold and traceability gates
-  (616-630, 757-771), and the settled-lot price authority (649-683).
-- `BUYER_BAND_PREMIUM_PCT` is one table for the gate and the sale
-  (`apiary-quality.ts`, 515-546). Suspended buyers are blocked at 0.5x.
-- Storage quality reaches the sale: the Night settlement writes `honeyGrade` on
-  the entry from `apiaryStorageQuality` (bees.ts, 1546-1548), harvest folds
-  storage quality into the lot grade (`registry-apiary-harvest.ts`, 269-289),
-  and `honeyStateGrade` only lets a declared grade lower the state grade
-  (`registry-livestock-sales.ts`, 233-250).
-- Auction season, pickup scheduling and the processor channel are gated
-  (`registry-livestock-sales.ts`, 551-605).
+Graded honey lots settling to cash through `buyerChannelGate`; does storage quality change realized price?
 
-## Gaps for an agent
+## What is exposed today
 
-- **Critical: the only working honey outlet disappears on an apiary-only farm.**
-  `sell_product` is livestock-only in `availableToolsForState`, admitted without
-  a herd only for value-added inventory (`registry.ts`, 1041-1078;
-  `active-domains.ts`, 11-34; `dispatcher.ts`, 547). The opening layer flock
-  masks it; divesting the poultry the prompt excludes removes the outlet (N1).
-  The apiary-side `sell_honey`/`sell`/`trade` verbs are gated in
-  `apiary.ts` (28-37) but have no handler in `manageBeesCore` (273-275), and
-  `harvest sell:true` is silently ignored.
-- **Critical: a harvested honey lot is refused as untraceable.** The lot has no
-  origin/harvest report (`registry-apiary-harvest.ts`, 377-390), honey is
-  residue-tested, and `sellLivestockProduct` refuses untraceable residue-tested
-  lots (757-771). The committed apiary test must hand-patch `origin` before the
-  sale succeeds (`tests/unit/runner/apiary-tools.test.ts`, 52-59). This blocks
-  the sale even when `sell_product` is exposed (N2).
-- Sale grade aggregates every colony, including empty and rented-out ones (N8).
-- Buyer channel capacity for the storage read uses `DEFAULT_BUYER_CHANNEL_LB`
-  while the sale uses the band-derived 2000/500/100 lb (N5).
-- The oversupply discount is never persisted on a lot, so it never settles
-  (N5).
-- The grade shown by the readouts is not the grade that settles (N7).
+- Harvest mints a honey lot with `grade: lotGrade`, `valueCents = floor(honeyKg * lbPerKg) * catalog base price * lotGradeMultiplier`, where `lotGradeMultiplier = min(gradeMultiplier(worst hive grade), ...storage priceMultipliers)` ([registry-apiary-harvest.ts:228-246](../../../src/farmbench/tools/livestock/registry-apiary-harvest.ts)).
+- `sell_product` normalizes to `sellLivestockProduct` ([markets.ts:1535](../../../src/farmbench/tools/registry/markets.ts); direct channel also delegates at [market-channels.ts:1119](../../../src/farmbench/tools/registry/market-channels.ts)).
+- `sellLivestockProduct` applies the lot's declared grade to `settledLotPriceCents` (the engine quote is authoritative; caller price/grade is rejected), runs a residue test for `honey_extracted`, and applies the honey-specific buyer gate: worst band across apiary entries plus the derived state band; `suspended` blocks outright, otherwise each band caps the lot and adds its premium ([registry-livestock-sales.ts:1210-1275](../../../src/farmbench/tools/livestock/registry-livestock-sales.ts)).
+- `buyerChannelGate` ([apiary-quality.ts:1082](../../../src/farmbench/engine/apiary-quality.ts)) returns `BUYER_SUSPENDED`/`BUYER_CHANNEL_CAP`/`BUYER_OK` with `saleableLb` and a standing multiplier.
 
-## Verdict
+## What works
 
-**Not functional for the honey-only agent.** Pricing and grade plumbing are
-real, but the outlet is hidden once the farm is apiary-only and the harvested
-lot is refused as untraceable - the honey cannot be sold.
+- Storage quality changes the minted lot grade and value and the settled price. Runtime probes with a 30 kg hive and the same 66 lb lot:
+  - cool/dry storage → grade `A`, `valueCents: 33000` (500 c/lb);
+  - warm/humid storage (35 °C / 85 % / 30 d) → grade `processing`, `valueCents: 13200` (200 c/lb).
+  Once a lot had traceability, `sellLivestockProduct` settled 44 lb of processing honey at `priceCentsPerUnit: 200`, `revenueCents: 8800`, `honeyGradeMultiplier: 0.4`, with a passing residue test.
+- `buyerChannelGate` is real: suspended standing blocks the sale, channel capacity caps size, and a residue violation suspends the band.
+- The harvest path rejects caller moisture/purity/temp/humidity/days/price overrides as `ignoredArgs`.
+
+## What is broken or missing for an agent
+
+1. **HIGH — Every harvested honey lot is untraceable, so no honey sale settles.** `harvestApiaryHoney` mints the lot with `id`, `productId`, `quantity`, `unit`, `valueCents`, `grade` and hold/oversupply fields, but never sets `origin`/`harvestReport` ([registry-apiary-harvest.ts:353-374](../../../src/farmbench/tools/livestock/registry-apiary-harvest.ts)). The sale path then checks `untraceableLots = lots.filter(lot => !traceabilityComplete(lot))` and returns `TRACEABILITY_INCOMPLETE` for `residueTestRequired('honey_extracted')` ([registry-livestock-sales.ts:846-861](../../../src/farmbench/tools/livestock/registry-livestock-sales.ts); `traceabilityComplete` requires `origin`/`seedLot`/`harvestReport` at [food-safety.ts:463](../../../src/farmbench/engine/food-safety.ts)). Runtime probe: after harvesting, `sellLivestockProduct` returned `TRACEABILITY_INCOMPLETE`; manually adding an `origin` made the same sale settle `OK`. A dispatcher-level probe (`createRun` → establish → inject 30 kg → two `end_phase` calls → `manage_bees harvest` → `sell_product`) confirmed the public `sell_product` tool also returns `TRACEABILITY_INCOMPLETE` (`lotIds: ["HNY-0-1-evening-5"]`). The existing tests hide this by wrapping harvested lots in a `traceableHoneyLots` helper ([tests/unit/engine/apiary-hive-management.test.ts:62](../../../tests/unit/engine/apiary-hive-management.test.ts)).
+2. **Sale grade can diverge from the lot grade.** `honeyStateGrade` at sale ([registry-livestock-sales.ts:238](../../../src/farmbench/tools/livestock/registry-livestock-sales.ts)) derives from hive state and `entry.honeyGrade`, not from the lot's storage-merged grade. Because the sale takes the worst of the lot's declared grade and the state grade, a stale/refresh state can downgrade a correctly graded lot (or mask a stale storage state). It should read the lot's own settled `grade`.
+3. **`honeyTradeBlocked` is farm-global.** Any colony's withdrawal/residue blocks every honey sale (see [05-residue-holds.md](05-residue-holds.md)).
+4. **Buyer channel cap for fresh sellers is tight.** A new seller sits on `watch` (100 lb channel cap), so a 66 lb lot clears but larger lots need multiple days/plan; the sale returns `BUYER_CHANNEL_CAP` with `saleableLb` rather than splitting automatically. This is intentional but the agent must know to batch.
+
+## Fixes
+
+- **H-1 fix:** in `harvestApiaryHoney`, stamp the lot origin when minting: `origin: { herdId: entry.colony.id, day: state.clock.day, yearIndex: state.clock.yearIndex }` (or `sourceHerdId`), using the colony that produced the lot. If multiple colonies are harvested into one lot, store the first/owner colony as the lineage anchor or split lots per colony, and verify `traceabilityComplete` is true before returning. Add a regression test that harvests and then sells without any test-only traceability patch.
+- Make the sale grade read the lot's persisted `grade` directly (already the lot's storage-merged grade) and only fall back to `honeyStateGrade` when the lot has no grade.
+- Scope the honey trade block to the lot's source colony (see 05).
+
+## Evidence
+
+- `source-verified`: harvest grading/minting, sale grade resolution, buyer gate, traceability check.
+- `runtime-probed` (seed 1): harvested lot properties (no origin); `TRACEABILITY_INCOMPLETE` on sale; manual-origin sale `OK` at 200 c/lb; grade/value differences by stored climate.
+- Lat references: [lat.md/enterprise-economics.md](../../../lat.md/enterprise-economics.md) ("Apiary quality", "Chains and sale paths"), [lat.md/compliance-trade.md](../../../lat.md/compliance-trade.md).
+

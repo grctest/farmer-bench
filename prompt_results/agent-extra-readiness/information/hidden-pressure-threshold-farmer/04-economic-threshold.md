@@ -1,37 +1,71 @@
 # Stage 4 — Economic threshold
 
-**Question:** does `economicThresholdPressure` actually feed a treatment decision, or is it only published?
+## Contract from the docs
 
-**Stage verdict: PARTIAL.** It feeds three real decision points (install payback, spray refusal, damage floor), but the install gate reads hidden pressure when a sighting is stale.
+- `lat.md/precision-agronomy.md#Pest pressure`: `economicThresholdPressure`
+  "sets the vertebrate-pressure floor" and `pestTreatmentDecision` drives the
+  live `pestObservationAlerts`.
+- `lat.md/precision-agronomy.md#Vertebrate pests`: `installWildlifeControl`
+  enforces target-only payback by default in the public tool; high observed
+  pressure raises an agent alert.
 
-## Design intent
+## Code path verified (live-caller chains)
 
-`lat.md/precision-agronomy.md#Pest pressure` (line 51): `economicThresholdPressure` sets the vertebrate-pressure floor; `pestTreatmentDecision` drives live alerts; `pestLossBand` prices settlement. The threshold must be decision-relevant, not advisory-only.
+- `economicThresholdPressure` (`src/farmbench/engine/pests.ts:1146`) computes
+  `cost / (cropValue × maxYieldLossPct × efficacy)` clamped to `[0,1]`,
+  returning 1 when preventable loss is zero.
+- Live callers:
+  1. `pestTreatmentDecision` (`src/farmbench/engine/pests.ts:1097`, call at
+     `:1122`), itself called by
+     - `pestObservationAlerts` (`pests.ts:808`),
+     - `observe-alerts.ts:4620` (observation pest pressure),
+     - `field-work-advisory.ts:184` (scouting advice),
+     - `info-economy.ts:825` (`scout_field_visit`, writes
+       `treatment: { treat, economicThreshold, ... }`).
+  2. `economicThresholdForSpecies` (`src/farmbench/engine/wildlife.ts:411`, call
+     at `:419`), called by `wildlifeTreatmentDecision` (`:434`) and by
+     `wildlifeFieldFactor` (`:613`) as the damage floor.
+- Spray booking gate: `sprayThresholdBlock`
+  (`src/farmbench/tools/registry/field-work-resistance.ts:118`) reads the
+  latest scouting record's `treatment.treat` and refuses with
+  `BELOW_ACTION_THRESHOLD` (`:196`) when it is false — so the threshold does
+  refuse a real `spray_field` booking, not just a notice.
+- Wildlife install gate: `installWildlifeControl` (`wildlife.ts:752`) computes
+  `wildlifeTreatmentDecision` and returns `BELOW_ECONOMIC_THRESHOLD` when
+  `requireEconomicPayback === true`; the public tool passes
+  `requireEconomicPayback: input['advisoryOnly'] !== true`
+  (`tools/registry/wildlife.ts:160`).
 
-## Source evidence — the helper and its two live callers
+## What works (seed 1 evidence, `probes/probe-05-threshold-settlement.seed1.out`)
 
-| Symbol | Role | Citation |
-|---|---|---|
-| `economicThresholdPressure({cropValueCentsPerAcre, maxYieldLossPct, treatmentCostCentsPerAcre, treatmentEfficacy})` | returns `clamp(cost / (cropValue × maxLoss × efficacy), 0, 1)`; validations fail closed | `src/farmbench/engine/pests.ts#economicThresholdPressure` lines 1124–1161 |
-| Caller A — `economicThresholdForSpecies` | supplies crop value 100,000¢/ac, `maxYieldLossPct = min(0.18, damagePerAnimalDay × exposureDays)`, cheapest targeting control's cost/efficacy | `src/farmbench/engine/wildlife.ts#economicThresholdForSpecies` lines 320–337 |
-| Caller B — `pestTreatmentDecision` | computes `treat = pressure >= threshold && preventableLoss > cost` | `src/farmbench/engine/pests.ts#pestTreatmentDecision` lines 1098–1120 |
+- Published thresholds (crop value 100,000¢/ac, cheapest targeted control):
+  `deer 0.132`, `goose 0.132`, `rabbit 0.132`, `vole 0.125`, `crow 0.27`.
+- `wildlifeTreatmentDecision` with bird netting flips from `treat:false`
+  (goose 0.1 < 0.27, net benefit 9,200¢/ac > 0) to `treat:true` at goose 0.5.
+- The same helper drives real work: `install_wildlife_control` on day 110 with
+  the noisy sighting (`goose 0.30`) passes the 0.27 threshold and books the
+  netting; `deer_fence` (deer observed 0.01 < 0.37) is refused with
+  `BELOW_ECONOMIC_THRESHOLD` before any ledger posting
+  (`probes/probe-03-dispatcher-loop.seed1.out`).
+- Crop pests use the same helper: corn_rootworm direct threshold `0.139`;
+  pressure 0.05 → `treat:false, netBenefitCentsPerAcre:-1660`; pressure 0.6 →
+  `treat:true, netBenefitCentsPerAcre:8650`.
+- The threshold also gates settlement damage: day 300 deer 0.13 is below the
+  0.1316 floor and the wildlife factor stays 1 (`probe-05`).
 
-## Live-caller chains to real decisions
+## What is broken or missing
 
-1. **Install payback (real refusal):** `install_wildlife_control` tool (`tools/registry/wildlife.ts:154–163`, default `requireEconomicPayback: input['advisoryOnly'] !== true`) → `engine/wildlife.ts#installWildlifeControl` (661–765) → `wildlifeTreatmentDecision` (696–702) → `economicThresholdForSpecies` → `economicThresholdPressure` → `BELOW_ECONOMIC_THRESHOLD` refusal before any ledger write (703–705).
-2. **Damage floor (real yield effect):** `createAgronomySystem` (`engine/agronomy.ts:1742`) → `wildlifeFieldFactor` (`wildlife.ts#wildlifeFieldFactor` 504–530) → `economicThresholdForSpecies` as `pressureFloor` (522–523): species below the economic threshold contribute no damage.
-3. **Spray action threshold (real refusal):** `pestTreatmentDecision` → field-work-advisory `#pestEpidemiologyAdvice` (lines 176–181, 271) writes `treatment.treat` into scouting history → `sprayThresholdBlock` (`tools/registry/field-work-resistance.ts#sprayThresholdBlock` 118–219, refusal at 195–208) → `spray_field` handler (`tools/registry/field-work.ts:418–420`) refuses with `BELOW_ACTION_THRESHOLD`. This path is advisory at generation time (`advisoryOnly: true`, field-work-advisory.ts:267) but the stored decision is enforced at spray time — so the metric **can** change a work order.
-4. **Advisory publication:** `wildlife` catalogue in `buildObservation` publishes each species' static `economicThreshold` (`engine/observe.ts:641–651`), and `get_wildlife_status` publishes decision economics (see stage 6).
+- The threshold decisions in `get_wildlife_status` are computed from the
+  **hidden** pressure once the sighting is stale (see
+  [06-leak-check.md](06-leak-check.md), F-01/F-02). That is a hidden-truth
+  oracle, not a bad threshold.
+- The wildlife threshold is also a hard damage floor (a step at 0.1316), so
+  sub-threshold pressure has zero economic footprint at settlement while
+  remaining a live sighting risk. See F-06.
 
-## What works
+## Fixes
 
-`economicThresholdPressure` is not a dead helper: every named caller has a live chain to a gate that refuses work or to settlement damage. A single published authority is reused for pest and vertebrate economics.
-
-## What is broken
-
-- **F3 (Medium):** the install decision falls back to hidden `wildlifePressure` when there is no fresh observation (`engine/wildlife.ts:691–695`), so the default payback gate can refuse `BELOW_ECONOMIC_THRESHOLD` on a draw the agent was never shown. The threshold is decision-relevant, but not *actionable* from noisy evidence in the stale case.
-- **F5 (Low):** `enforcePayback`/`enforce_payback` are declared in the provider schema but not read by the handler, so an agent cannot reliably relax the gate through an advertised alias.
-
-## Fix
-
-Remove the hidden-pressure fallback in `installWildlifeControl` (lines 695) and require a fresh sighting for the enforced gate (`ENABLING_TOOL_REQUIRED` with `enablingTool: 'scout_wildlife'`), or apply the gate only with `economicPaybackAdvisoryOnly: true` and an explicit `basis: 'stale-observation'`. Keep `economicThresholdPressure` as the single economics authority; it needs no arithmetic change. For F5, honour or echo the declared aliases as described in stage 5.
+- Never compute recommendations/enforcement from `wildlifePressure`; require a
+  fresh sighting (return `recommendations` only when `freshWildlifeObservation`
+  is defined, otherwise return an explicit "stale / rescout" state).
+- Document the floor semantics or smooth the settlement curve.

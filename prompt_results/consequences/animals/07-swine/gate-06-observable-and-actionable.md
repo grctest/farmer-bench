@@ -1,56 +1,44 @@
-# Gate 6 - Observable and actionable
+# Gate 6 — Observable and actionable
 
-Prompt `07-swine` | Evidence: **source-verified** | No runtime probe.
+**Verdict: Partially functional (source-verified).** `get_herd_status`, `careStatus`,
+`herdRationStatus`, disease and sale-gate codes disclose cause, severity, ids, deadline and an
+enabling tool in time; one readout seam (bunk default, F-02) and the alias schema seam (F-03)
+remain.
 
 ## Trace tuple
 
-- **Public tool/action**: `get_herd_status`, `get_observation`, `get_notices`,
-  `get_manure_status`, `get_mmp_status`, sale tools (their refusal data).
-- **Schema**: read-only tools with `herd_id`/`detail`/`cursor`/`limit` (`get_herd_status`
-  declares exactly those four handler arguments).
-- **Availability**: `get_herd_status` is in every phase (`'*'`) when a herd exists.
-- **Handler**: `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`
-  (`get_herd_status`), observation assembly in `src/farmbench/engine/observe.ts#buildObservation`.
-- **Engine mutation**: none - pure projections of persisted state.
-- **Scheduler/Night caller**: notices and alerts are produced by the Night tick and read later.
-- **Persisted state**: read only.
-- **Observation sources**: `care.ts#careStatus` (due feed/water/bedding/vet/inspection/pen
-  cleaning, reserve-empty reasons), `livestock-ration.ts#herdRationStatus` (completeness, feed
-  and water days), `assessBunkSpace`, `assessColdWetNewborn`, `livestock-welfare.ts#herdWelfare`
-  (band, issues), `herd-health-programme.ts#dueHealthTasks`, `compliance.ts#sweepMmpDeadlines`,
-  `livestock-sale-gate.ts#livestockSaleGate` codes, `observe-alerts.ts` environmental alerts.
-- **Recovery action surfaced**: enabling-tool hints (`manage_livestock`, `manage_water_ops`,
-  `give_colostrum`, `get_advice`, `activate_work_order`, `pay_off_lien`, ...).
-- **Buyer/disposal gate**: refusal payloads carry code, reason, enabling tool and, where
-  relevant, `daysRemaining`/`withdrawalTicksRemaining`/`blockedIds`.
-- **Ledger/NAV settlement**: none (read path).
+| Element | Swine truth |
+|---|---|
+| Public tool/action | `get_herd_status` (read-only), `manage_livestock action:inspect/standstill_status/processor_queue`, `get_cull_quote`, `get_livestock_guide` |
+| Handler | `foundation.ts#get_herd_status`, `registry-livestock.ts#inspect` |
+| Engine mutation | none (pure observations), with `cachedObservation` by state identity |
+| Scheduler / Night caller | observations read `state` after tick |
+| Persisted state | none |
+| Observation / alert | `careStatus` (`neglected`, `healthPenaltyPerDay`, `reasons`), `herdRationStatus` (completeness, feed/water days), `bunk` (`assessBunkSpace`), `newborn.coldWetRisk` (`assessColdWetNewborn`), `withdrawal`, `standstill`, `processorPickupRisk`, notices (`HERD_INFECTION`, `DISEASE_OUTBREAK`, `WATER_AVAILABILITY_LOW`, `FEED_HAZARD_LOT`, `HUSBANDRY_DISCIPLINE`, `MMP_ANNUAL_UPDATE_LATE`, `HERD_SPILL_INCIDENT`) |
+| Recovery action (named) | `enablingTool` on gate refusals; `careStatus.reasons` names `feed`, `water`, `bedding`, `pen_cleaning_due`, `vet`, `feed_reserve_empty`, `water_reserve_empty` |
+| Buyer / disposal | `livestockSaleGate` codes (`LIVESTOCK_SALE_GATE_CODES`) + `livestockSaleEnablingTool` |
+| Ledger / NAV | none |
+| Source symbol & evidence | `foundation.ts` (`care`, `herdRationStatus`, `bunk`, `withdrawal`, `standstill`, `newborn`), `care.ts#careStatus`, `livestock-sale-gate.ts#livestockSaleEnablingTool`; **source-verified** |
 
-## Gate verdict
+## Earliest actionable observations (verified)
 
-**PARTIAL.**
+- **Due feed / water:** `care.lastFedDays` / `lastWaterDays`; `reasons` include `feed`/`water`;
+  `feed_reserve_empty`/`water_reserve_empty` are surfaced even without a care ledger.
+- **Pen cleaning:** `penCleaningDueDays` → reason `pen_cleaning_due`; overdue notice names
+  `enablingTool: 'manage_livestock action=pen_cleaning'`.
+- **Ration gap:** `get_herd_status.herdRationStatus.rationComplete/completeness` and
+  `herdDiscipline` notice; `feed` returns `RATION_INCOMPLETE` with `missingComponents`.
+- **Disease / quarantine:** `HERD_INFECTION`/`DISEASE_OUTBREAK` notices; `get_herd_status`
+  `standstill`; gate `QUARANTINE_BLOCK` names `enablingTool: 'manage_livestock action:standstill_status'`.
+- **Cold-wet piglets:** `newborn.coldWetRisk` (assessColdWetNewborn) + `HUSBANDRY_DISCIPLINE` message (creep chilled).
+- **Manure / field risk:** `apply_manure` warnings (`winter_ban`, `frozen_ground`, `heavy_rain`,
+  `setback_unknown`, `unsafe_freeboard`) and violation records; `get_mmp_status`.
+- **Bunk readout gap:** `get_herd_status` uses `feedLot?.bunkCmPerHead ?? 0` → false
+  `BUNK_CROWDED` (F-02). Fix restores parity with `herdWelfare`.
 
-Working disclosure (source-verified):
-- `get_herd_status` publishes care status with reasons, ration completeness and cover days,
-  withdrawal with blocking treatment id, standstill, colostrum window, cold-wet risk, water
-  frozen share/heater, and reserve alerts. Sale refusals name the gate code and enabling tool.
-- Notices `HERD_INFECTION`, `HERD_PREVALENCE`, `HERD_ATTRITION`, `WATER_AVAILABILITY_LOW`,
-  `COLD_STRESS_DANGER`, `MATERIAL_VECTOR_EXPOSURE`, `MANURE_OVERFLOW`, `MMP_ANNUAL_UPDATE_LATE`,
-  `HERD_FIRE_INCIDENT` all carry an id and most an enabling tool.
+## Resolves enabling tool
 
-Gaps (source-verified):
-- **No pre-farrow creep warning.** `creepZoneWarmed` is not published by `get_herd_status` or the
-  observation alerts; the first notice (`no creep warmth: chilled piglets crushed and starved`)
-  arrives on the Night the loss is taken. Meanwhile `herdWelfare` treats an unset creep zone as
-  adequate for confinement housing (`creepAdequate = !default || herd.creepZoneWarmed !== false`),
-  while the tick requires `=== true` - the readout says fine and the tick kills (SW-01).
-- **Bunk false alarm.** `get_herd_status` calls `assessBunkSpace(species, head, feedLot?.
-  bunkCmPerHead ?? 0)`, which returns `BUNK_CROWDED` with a 0.35 intake discount for every herd
-  with no recorded bunk width; the Night tick applies no bunk penalty unless
-  `bunkCmPerHead` was persisted (SW-10).
-- **Water quality is caller-shaped.** `manage_livestock water waterAction=test` writes the
-  caller's `nitratePpm`/`salinityPpt` (default 12/0.4) into `waterQuality`, so the readout can be
-  made clean or dirty by argument; `treat` changes no quality field (SW-04).
-- **Pen cleaning due is silent for a never-bedded herd**: `penCleaningDueDays` returns null when
-  no bedding stamp exists, so the first `pen_cleaning_due` reason can only appear after a
-  bedding/clean task has been recorded.
-- **Sow count is not surfaced**: `sowHead` appears in no `get_herd_status` field.
+Each sale-gate refusal includes `enablingTool`; `livestockSaleEnablingTool` maps codes:
+`CLINICAL_SICK → manage_livestock action:treat`, `STANDSTILL_BLOCK`/`QUARANTINE_BLOCK →
+manage_livestock action:standstill_status`, `CERTIFICATE_REQUIRED → manage_livestock action:movement`,
+`DEADSTOCK_NOT_SALEABLE → husbandry_task action:dispose`, `IMMATURE_BATCH → manage_livestock action:feed`.

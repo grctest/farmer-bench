@@ -1,28 +1,58 @@
-# Owned-sensor-noise farmer — agent-readiness audit
+# The owned-sensor-noise farmer — audit
 
-Lens: **buying a sensor tightens live noise and the advice that depends on it, and the capital is scored.** Persona: an AI agent running a fixed-seed 365-day season through the public tool surface. No live model provider was invoked.
+Prompt: `prompts/extra-prompts/information/03-owned-sensor-noise-farmer.md`
+Audited: 2026-12-28 against the current `src/` and `lat.md/` tree, fixed seed `1`.
+
+Lens: buying a sensor tightens live observation noise and the advice that depends on it, and the sensor capital is scored at settlement.
 
 ## Verdict
 
-**READY-WITH-GAPS.** The suspected seam ("sensor bought and scored as capital but the tightened multiplier never reaches advice") is **not present** in the current source. `buy_sensor` is registered, exposed, routed, debits cash, and persists the device in both the info-network list and the public sensing mirror. The multiplier reaches scouting, strip trials, imagery, paid advice and irrigation advice; sensor capital is a live reconciled NAV bucket. The remaining gaps are observability and robustness: the main status view never surfaces sensor state or its noise factor, its always-on forecast bands stay at unowned-sensor width, the sensor has two state stores with no cross-store invariant, and capital cliff-edging to zero at expiry has no disposal posting.
+**Works with defects.**
 
-Evidence labels used below: **source-verified** = read in this checkout; **doc-intent** = `lat.md` contract; **runtime-probed** = none (operator forbade tests/dispatcher probes). All findings cite a file/symbol pair with its live-caller chain.
+The end-to-end owned-sensor loop is live through the public dispatcher on `--seed 1`:
 
-## Stage documents
+- `buy_sensor` is registered, admitted, debits cash (`10,000,000 → 9,976,000c`) and charges owner hours.
+- Ownership is written to both sensor records and survives a full day of ticks.
+- A bought soil probe drops `sensorNoiseMultiplier` / `moistureNoiseMultiplier` from `1` to `0.62`.
+- The tightened multiplier changes `sensorIrrigationAdvice` (`advisedMm 0 → 3`, `confidencePct 0 → 38`) and changes `schedule_irrigation` (`NO_IRRIGATION_NEEDED` → `WELL_CAPACITY_EXCEEDED`).
+- A bought weather station halves `get_weather_forecast` confidence bands.
+- The `24,000c` sensor capital is carried in the balanced NAV `sensors` bucket (`holding` NAV unchanged; `forced` basis 50% haircut; `terminalSettlementPayout` reflects it).
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Catalog, `buy_sensor`, `get_sensors` and `get_info_network` are reachable; the main observation surfaces subscriptions but no sensor line. |
-| 2 | Purchase | [02-purchase.md](02-purchase.md) | `buy_sensor` is a real cash debit plus owner hours, with catalog-owned price/multiplier. |
-| 3 | Ownership state | [03-ownership-state.md](03-ownership-state.md) | Purchase persists to `infoNetwork.sensors` and `state.sensors`; only the mirror is invariant-checked. |
-| 4 | Noise tightening | [04-noise-tightening.md](04-noise-tightening.md) | `sensorNoiseMultiplier` and `moistureNoiseMultiplier` both tighten on purchase; each has live callers. |
-| 5 | Advice fidelity | [05-advice-fidelity.md](05-advice-fidelity.md) | `schedule_irrigation` turns `sensorIrrigationAdvice` into a real work order, so advice changes a decision. |
-| 6 | Forecast confidence | [06-forecast-confidence.md](06-forecast-confidence.md) | Dedicated forecast tools tighten bands from the owned station; the always-on observation bands do not. |
-| 7 | NAV scoring | [07-nav-scoring.md](07-nav-scoring.md) | `sensorCapitalCents` lands in a reconciled `sensors` bucket; cliff-edged at expiry. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Static caller chains confirm the loop; no committed seed-1 A/B artifact exists for sensors. |
+Defects found:
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings with exact file/symbol fixes.
+1. **F-01 (High)** — Paid weather advice (`get_advice` topic `weather`/`storm`) is rejected by the `weatherSignalRequests` invariant, so the owned weather station's multiplier never reaches that advice path.
+2. **F-02 (Medium)** — Observation-published forecast bands (`weatherOutlook`, `weather.forecastOutlook`, spray `forecastBand`) ignore the owned weather station, while `get_weather_forecast` applies the tightening. Two forecast surfaces disagree.
+3. **F-03 (Medium)** — The sensor-advised irrigation depth can exceed well capacity; `schedule_irrigation` rejects instead of clamping to the `suggestedMm`, so the sensor-advised pass does not create a work order until the agent re-submits through `irrigate_field`.
+4. **F-04 (Low)** — The primary observation/sensor readouts do not-name `buy_sensor` as the enabling tool; only `get_value_of_information` does.
+5. **F-05 (Low)** — `get_observation` has no `info` slice until an info write creates `extendedSystems.infoNetwork`, so installed-sensor readouts are absent at the first tick.
+6. **F-06 (Low)** — Weather advice publishes its weather-sensor multiplier under the field name `marketSensorMultiplier`.
+7. **F-07 (Low)** — Drift notices are emitted, but the sensor listings do not publish drift/accuracy, so an agent cannot see how far a sensor has degraded.
 
-## Scope
+See [findings-and-fixes.md](findings-and-fixes.md) for exact file/symbol fixes and [08-evidence-settlement.md](08-evidence-settlement.md) for the seed-1 A/B.
 
-In scope: orientation → purchase → ownership → noise → advice → forecast → NAV → settlement for owned sensors. Out of scope: subscriptions and consultations except where the owned sensor changes their fidelity, farm home life and succession, and all test/CI execution (forbidden by the operator).
+## Evidence classes
+
+- `source-verified` — code path read in the current tree, with the live caller named.
+- `runtime-probed` — executed through `createRun` + `createSession` + `invokeTool` with seed `1`; script and captured output are in `probes/`.
+- `doc-verified` — `lat.md` anchor checked against the current docs tree.
+
+## Report contents
+
+- [01-orientation.md](01-orientation.md) — observation exposes sensors, costs and noise multipliers.
+- [02-purchase.md](02-purchase.md) — `buy_sensor` route, cash debit and owner hours.
+- [03-ownership-state.md](03-ownership-state.md) — ownership state and tick persistence.
+- [04-noise-tightening.md](04-noise-tightening.md) — live multiplier callers.
+- [05-advice-fidelity.md](05-advice-fidelity.md) — irrigation advice and paid-advice fidelity.
+- [06-forecast-confidence.md](06-forecast-confidence.md) — forecast band tightening and surface gaps.
+- [07-nav-scoring.md](07-nav-scoring.md) — NAV sensor bucket and settlement basis.
+- [08-evidence-settlement.md](08-evidence-settlement.md) — fixed-seed A/B evidence.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and fixes.
+- [verification.md](verification.md) — anchor, file and probe verification.
+
+## Probes (seed 1)
+
+- `probes/probe-sensor-ab.seed1.ts` → `probes/probe-sensor-ab.seed1.out` — orientation, purchase, advice, decision, forecast, NAV, one-day persistence.
+- `probes/probe-sensor-settlement.seed1.ts` → `probes/probe-sensor-settlement.seed1.out` — holding/forced NAV and terminal settlement with sensors.
+- `probes/probe-sensor-irrigation-order.seed1.ts` → `probes/probe-sensor-irrigation-order.seed1.out` — following the sensor advice through the capacity gate.
+- `probes/probe-weather-advice.seed1.ts` → `probes/probe-weather-advice.seed1.out` — paid weather advice on the dispatcher.
+- `probes/probe-sensor-price-advice.seed1.ts` → `probes/probe-sensor-price-advice.seed1.out` — market terminal price-advice tightening (control).

@@ -58,7 +58,7 @@ Re-derive reality from current code. Start at `TOOL_REGISTRY`, follow `providerV
 Keep scope focused on movement evidence and sale legality. Specifically verify:
 
 - `src/farmbench/engine/livestock-movements.ts#appendHerdMovement`, `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP`, `src/farmbench/engine/livestock-movements.ts#movementPage`, `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate`, and `src/farmbench/engine/livestock-movements.ts#certificateForHerd`.
-- `src/farmbench/engine/livestock-cohorts.ts#ANIMAL_PAGE_LIMIT`, `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, and `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd`; confirm which movement cap has live callers and which is legacy.
+- `src/farmbench/engine/livestock-cohorts.ts#ANIMAL_PAGE_LIMIT`, `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP`, and `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd`; confirm the single live movement cap and its callers.
 - `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill`, `src/farmbench/engine/livestock-reportable.ts#orderStandstill`, `src/farmbench/engine/livestock-reportable.ts#standstillStatus`, and `src/farmbench/engine/livestock-reportable.ts#REPORTABLE_STANDSTILL_DAYS`.
 - `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` and every caller under `src/farmbench/tools/`; compare validation, forwarded codes, partial-scope handling, and post-rejection state.
 - `src/farmbench/tools/livestock/registry-livestock-followups.ts#manageLivestockFollowups`, `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`, and `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`; verify action aliases, argument fallbacks, phase/domain declarations, and provider-visible schemas.
@@ -80,9 +80,9 @@ Write results to `prompt_results/agent-readiness-v6/movement-certificate-farmer/
 
 ## Current implementation notes (post-remediation)
 
-New/relevant symbols: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`, `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP`.
+New/relevant symbols: `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP`.
 Changed files: `src/farmbench/engine/livestock-cohorts.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/engine/livestock-tick.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`.
-Resolved since audit: MV-03 is resolved (`IGNORED_MOVEMENT_CLEAR_FLAGS`/`ignoredMovementArgs` live in `livestock-movements.ts`, and `certificateId` is echoed), and the rollover-earliest-row concern is refuted. MV-01 is only nominally resolved: `MOVEMENT_RECORD_CAP` is still a local 256 literal that mirrors `HERD_MOVEMENT_CAP` (kept local to avoid an engine import cycle), so the two can drift.
+Resolved since audit: MV-03 is resolved (`IGNORED_MOVEMENT_CLEAR_FLAGS`/`ignoredMovementArgs` live in `livestock-movements.ts`, and `certificateId` is echoed), and the rollover-earliest-row concern is refuted. MV-01 is resolved: the legacy `MOVEMENT_RECORD_CAP` alias is gone from `livestock-cohorts.ts`, `HERD_MOVEMENT_CAP` is the single movement cap, and `appendHerdMovement` now slices to `HERD_MOVEMENT_CAP - 1` after pinning the earliest purchase row.
 Evidence: resolved items were checked against current `src/farmbench`; the dated audit's line numbers are leads only.
 Re-audit guard: do not re-report the resolved items as open, and confirm the still-open item at its current symbol owner.
-Still open: (Critical) `appendHerdMovement` pins the earliest purchase row and then slices to `-(HERD_MOVEMENT_CAP + 1)`, so a herd can persist 257 movement rows against the 256-row `assertLivestock` invariant; (Medium) MV-02 - no public verification action samples `herd.movements` against `chainAuditReport` evidence.
+Still open: (Medium) MV-02 - no public verification action samples `herd.movements` against `chainAuditReport` evidence. The earlier 257-row cap-rollover concern is resolved: `appendHerdMovement` pins the earliest purchase row and slices to `-(HERD_MOVEMENT_CAP - 1)`, so the 256-row `assertLivestock` invariant holds.

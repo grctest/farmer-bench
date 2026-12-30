@@ -1,21 +1,38 @@
-# Stage 6 — Crop history and rotation memory (`home_place_40`)
+# Stage 6 — Crop history and rotation memory
 
-Verdict: **Fully functional**. History is persisted, bounded, merged across zone and field stores, priced into the next planting's seed quality, and repeated corn is penalised at harvest. Evidence: **source-verified**. Runtime **not re-probed** (seed 1, standard opening, 365 days).
+**Verdict: Functional at source level (runtime not re-probed).**
+Four-season history, rotation penalty, legume predecessor credit, diversity index and per-zone history persist and reach the next crop's quality; the two planting entry points apply the penalty. `withPlantingHistoryQuality` is unused, but the same helper is called directly in the tool layer.
 
 ## Evidence matrix
 
-| Gate | Tool/schema | Registration/availability | Handler | Engine mutation | Night/scheduler | Persisted state/invariants | Observation | Ledger/NAV | Exact symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Executed | history write | via planting and harvest completion | `withPlantingHistoryQuality`, `withHarvestHistoryOncePerCropYear` | appends `{cropId, yearIndex, yieldPerAcre?}`; one row per crop-year; replaces a same-year row; keeps the last four seasons | crop completion (`crop-completion.ts`), field operations (`crop-operations.ts`), zone commit (`crop-zone-commit.ts`) | `assertHistoryAndGradedLots` bounds the series; `invariants-extra.ts` validates `zoneHistories` | history visible through field detail | continuous-corn ceiling prices harvest yield | `src/farmbench/engine/field-history.ts#withFieldHistory`, `#withFieldHistoryOncePerCropYear` | source-verified |
-| Effective | rotation acceptance | no hard gate (strict policy is opt-in) | `rotationAcceptance` | `penaltyFactor = max(0.7, 1 − 0.12·intervalShortfallShare − min(0.15, 0.04·consecutive))` | planting booking | reads `yearsSinceHistoryCrop` and consecutive seasons | result carries reasons + advice | seed quality = `min(1, seedbedQuality × plantingRotationQuality)` | `field-history.ts#rotationAcceptance`, `#yearsSinceHistoryCrop` | source-verified |
-| Effective | zoned memory | zone work orders | `plantingRotationQuality` → `rotationPenaltyForZonedStore` when zones and `zoneHistories` exist, else field-level × legume credit | acre-weighted zone penalty | zone completion merges `zoneHistories` into field history | keyed `fieldId:zoneId`, last four seasons, latest record per year wins | `describeFieldZones` publishes zone rows | same seed-quality path | `field-history.ts#plantingRotationQuality`, `#rotationPenaltyForZonedStore`, `#zoneHistoryKey`, `#mergeFieldZoneHistoriesToField` | source-verified |
-| Effective | diversity advisory | `get_field_status` / advice | `rotationDiversityIndex` | 0 for monoculture, 1 for all distinct, `undefined` for empty history | read-only | no write | `rotationDiversityAdvisory` reports seasons, distinct crops and basis `observed-history`/`empty-history` | none | `field-history.ts#rotationDiversityIndex`, `#rotationDiversityAdvisory` | source-verified |
-| Effective | interval table | reads at planting and in the daily quality pass | `ROTATION_INTERVAL_YEARS` | potato/beet/dry bean/alfalfa 3, canola/sunflower 2, corn/soybean 1, cover mix 0 | — | closed crop set | reasons name the wait | `refinedRotationQualityFactor` prices rotation into daily stand quality in the agronomy pass | `src/farmbench/engine/crop-quality.ts#ROTATION_INTERVAL_YEARS`, `#refinedRotationQualityFactor` | source-verified |
-| Effective | continuous corn | harvest | `continuousCornFactorForHistory` | 5–15% yield ceiling loss for 2+ corn seasons | harvest settlement (`crop-completion-harvest.ts`) | history sequence from the bounded store | harvest explain block lists the limiter | reduces harvested bushels | `src/farmbench/engine/yield.ts#consecutiveCornSeasons`, `#continuousCornFactorForHistory`, `#continuousCornYieldFactor` | source-verified |
-| Effective | legume credit | harvest / zone commit | `legumeNCreditForCrop` | banks the catalog N credit into soil once per crop-year (soybean harvest and zoned harvest commit read the same helper); intercropped cover termination uses `coverCropNitrogenCredit` | harvest completion | no double credit on consecutive soybean | field status N | raises next crop's nutrient sufficiency | `src/farmbench/engine/crop-zones.ts#legumeNCreditForCrop` | source-verified |
+| Gate | Evidence | Class |
+|---|---|---|
+| `withFieldHistory` keeps last 4 seasons, year-authoritative | `src/farmbench/engine/field-history.ts:24-52` | source-verified |
+| `withFieldHistoryOncePerCropYear` prevents double rows | `field-history.ts:92-100` | source-verified |
+| `cropHistorySequence`, `yearsSinceHistoryCrop` | `field-history.ts:102-118` | source-verified |
+| `rotationAcceptance`: interval 0.12·gap, consecutive 0.04/yr capped 0.15, 0.7 floor | `field-history.ts:153-236` | source-verified |
+| `rotationDiversityIndex` returns `undefined` for empty history | `field-history.ts:238-257` | source-verified |
+| `plantingRotationQuality` combines rotation penalty and legume credit | `field-history.ts:662-685` | source-verified |
+| `ROTATION_INTERVAL_YEARS` (corn/soybean/wheat 1 yr, potato/sugar beet/dry bean/alfalfa 3, cover_mix 0) | `src/farmbench/engine/crop-quality.ts:1778-1794` | source-verified |
+| Rotation penalty reaches seed quality | `registry-work-order-planting.ts:1598-1603,2173-2183` (`seedQuality: ... × rotationQuality`) | source-verified |
+| History written at harvest/cover termination | `crop-completion.ts:1621`; `crop-completion-harvest.ts:468`; `crop-operations.ts:1549` | source-verified |
+| Zone histories persist | `field-history.ts:617-650`; `crop-zone-commit.ts:323` (`withFieldZoneHistories`) | source-verified |
+| Legume/alfalfa/cover N credit reaches soil | `coverCropNitrogenCredit` (`soil.ts:963-972`), `applyCoverTerminationNitrogen`; crop-quality predecessor quality 1.02 (`field-history.ts:64-80,702-712`) | source-verified |
+| History survives year boundary | bounded store in `field.fieldHistory` / `field.zoneHistories`; no year reset | source-verified |
+| `withPlantingHistoryQuality` has no caller | declared `field-history.ts:687-700`; only direct `plantingRotationQuality` calls in work-order planting | source-verified |
 
-## Notes
+## Trace
 
-- At opening there is no history, so the first season is unpenalised; the memory starts paying from season two. The opening field already carries two zones but no `zoneHistories`, so `plantingRotationQuality` uses the field-level path until the first zone commit seeds the zone store (`createFieldZones` → `withFieldZoneHistories`).
-- Neither `rotationDiversityIndex` nor `rotationAcceptance` decides field work; they price and advise. That matches the documented "never refuses a planting" intent, and the strict policy is an explicit opt-in.
-- No finding.
+| Element | Evidence |
+|---|---|
+| Public write | `plant_field` (`createPlantingWorkOrder`) reads history; harvest/termination completion writes it |
+| Engine | `rotationAcceptance`, `plantingRotationQuality`, `withFieldHistory`, `withFieldHistoryOncePerCropYear`, `zonedRotationPenaltyFactor`, `coverCropNitrogenCredit` |
+| Persisted state | `field.fieldHistory`, `field.zoneHistories`, stand `initialQuality` (planting), soil N |
+| Invariants | `assertHistoryAndGradedLots` caps 4/season, ordering, uniqueness, non-negative yield (`invariants-extra.ts:2619-2677`) |
+| Observation | `get_field_status` publishes `fieldHistory` (last 4), `rotationPathogenPressure`; zone rows expose zone stage/crop |
+| Ledger/NAV | No direct posting; history changes yield/quality → crop value and harvest revenue |
+
+## Findings
+
+- No dead rotation path found. Repeated corn on `home_place_40` yields `consecutivePenalty = 0.04` on the second season and up to `0.15`, matching the documented caps; soybean/alfalfa/cover predecessor returns 1.02 quality and a real N credit.
+- **HP-13 (Low): `withPlantingHistoryQuality` is dead.** It encodes the same state write the tool layer performs piecewise; keeping an unused alternate writer invites drift. Fix: call it from the planting completion path or delete it. Regression: a plant followed by a harvest produces exactly one history row per crop-year via either path.

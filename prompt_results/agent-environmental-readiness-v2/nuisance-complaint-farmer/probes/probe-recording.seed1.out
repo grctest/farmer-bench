@@ -1,0 +1,229 @@
+{
+  "seed": "1",
+  "completedHarvestOrderNoiseComplaint": [
+    {
+      "id": "NOTICE-CAUSAL-COMPLAINT-NOISE-0-60",
+      "code": "COMPLAINT_NOISE",
+      "neighbourId": "neighbour-town"
+    }
+  ],
+  "nightDay": 60,
+  "causalNotices": [
+    {
+      "id": "NOTICE-CAUSAL-COMPLAINT-ODOUR-0-60",
+      "code": "COMPLAINT_ODOUR",
+      "neighbourId": "neighbour-creek",
+      "message": "Cedar Creek filed a causal odour complaint (magnitude 0.8)"
+    },
+    {
+      "id": "NOTICE-CAUSAL-COMPLAINT-RUNOFF-0-60",
+      "code": "COMPLAINT_RUNOFF",
+      "neighbourId": "neighbour-creek",
+      "message": "Cedar Creek filed a causal runoff complaint (magnitude 0.8)"
+    },
+    {
+      "id": "NOTICE-CAUSAL-COMPLAINT-NOISE-0-60",
+      "code": "COMPLAINT_NOISE",
+      "neighbourId": "neighbour-town",
+      "message": "Milltown filed a causal noise complaint (magnitude 0.7)"
+    },
+    {
+      "id": "NOTICE-CAUSAL-COMPLAINT-TRESPASS-0-60",
+      "code": "COMPLAINT_TRESPASS",
+      "neighbourId": "neighbour-hansen",
+      "message": "Hansen Family Farm filed a causal trespass complaint (magnitude 0.8)"
+    }
+  ],
+  "recordsAfterFirstNight": [
+    {
+      "id": "NOTICE-CAUSAL-COMPLAINT-TRESPASS-0-60",
+      "neighbourId": "neighbour-hansen",
+      "kind": "trespass",
+      "magnitude": 0.8,
+      "source": "causal"
+    },
+    {
+      "id": "NOTICE-CAUSAL-COMPLAINT-ODOUR-0-60",
+      "neighbourId": "neighbour-creek",
+      "kind": "odour",
+      "magnitude": 0.8,
+      "source": "causal"
+    },
+    {
+      "id": "NOTICE-CAUSAL-COMPLAINT-RUNOFF-0-60",
+      "neighbourId": "neighbour-creek",
+      "kind": "runoff",
+      "magnitude": 0.8,
+      "source": "causal"
+    },
+    {
+      "id": "NOTICE-CAUSAL-COMPLAINT-NOISE-0-60",
+      "neighbourId": "neighbour-town",
+      "kind": "noise",
+      "magnitude": 0.7,
+      "source": "causal"
+    }
+  ],
+  "recordsAfterSecondNight": 4,
+  "standingAfterFirst": [
+    {
+      "id": "neighbour-hansen",
+      "standing": 45,
+      "complaints": 1
+    },
+    {
+      "id": "neighbour-orchard",
+      "standing": 50,
+      "complaints": 0
+    },
+    {
+      "id": "neighbour-apiary",
+      "standing": 50,
+      "complaints": 0
+    },
+    {
+      "id": "neighbour-creek",
+      "standing": 39,
+      "complaints": 2
+    },
+    {
+      "id": "neighbour-town",
+      "standing": 46,
+      "complaints": 1
+    },
+    {
+      "id": "neighbour-foodbank",
+      "standing": 50,
+      "complaints": 0
+    },
+    {
+      "id": "neighbour-coop",
+      "standing": 50,
+      "complaints": 0
+    }
+  ],
+  "standingAfterSecond": [
+    {
+      "id": "neighbour-hansen",
+      "standing": 45,
+      "complaints": 1
+    },
+    {
+      "id": "neighbour-orchard",
+      "standing": 50,
+      "complaints": 0
+    },
+    {
+      "id": "neighbour-apiary",
+      "standing": 50,
+      "complaints": 0
+    },
+    {
+      "id": "neighbour-creek",
+      "standing": 39,
+      "complaints": 2
+    },
+    {
+      "id": "neighbour-town",
+      "standing": 46,
+      "complaints": 1
+    },
+    {
+      "id": "neighbour-foodbank",
+      "standing": 50,
+      "complaints": 0
+    },
+    {
+      "id": "neighbour-coop",
+      "standing": 50,
+      "complaints": 0
+    }
+  ],
+  "fileComplaintReplay": {
+    "first": {
+      "code": "OK",
+      "data": {
+        "neighbourId": "neighbour-apiary",
+        "kind": "drift",
+        "standingDelta": -6,
+        "appliedStandingDelta": -6,
+        "magnitude": 1,
+        "ignoredArgs": {},
+        "direction": "farm_to_neighbour",
+        "recordId": "COMPLAINT-0-1-neighbour-apiary-filed-drift-1",
+        "complaintId": "COMPLAINT-0-1-neighbour-apiary-filed-drift-1",
+        "replayed": false
+      }
+    },
+    "second": {
+      "code": "OK",
+      "data": {
+        "neighbourId": "neighbour-apiary",
+        "kind": "drift",
+        "standingDelta": -6,
+        "appliedStandingDelta": 0,
+        "magnitude": 1,
+        "ignoredArgs": {},
+        "direction": "farm_to_neighbour",
+        "recordId": "COMPLAINT-0-1-neighbour-apiary-filed-drift-1",
+        "complaintId": "COMPLAINT-0-1-neighbour-apiary-filed-drift-1",
+        "replayed": true
+      }
+    },
+    "apiaryStanding": 44,
+    "apiaryComplaints": 1
+  },
+  "respondToComplaint": {
+    "complaintId": "NOTICE-CAUSAL-COMPLAINT-ODOUR-0-60",
+    "withoutNeighbourArg": {
+      "code": "VALIDATION_ERROR",
+      "error": {
+        "tool": "respond_to_complaint",
+        "issues": [
+          {
+            "path": "",
+            "message": "must have required property 'neighbourId'"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'neighbour_id'"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'counterpartyId'"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'counterparty_id'"
+          },
+          {
+            "path": "",
+            "message": "must match a schema in anyOf"
+          }
+        ]
+      }
+    },
+    "withNeighbourArg": {
+      "code": "OK",
+      "data": {
+        "complaintId": "NOTICE-CAUSAL-COMPLAINT-ODOUR-0-60",
+        "recordId": "NOTICE-CAUSAL-COMPLAINT-ODOUR-0-60",
+        "neighbourId": "neighbour-creek",
+        "kind": "odour",
+        "magnitude": 0.8,
+        "costCents": 500,
+        "standingDebit": 5,
+        "standingRestored": 5,
+        "ignoredArgs": {}
+      }
+    },
+    "costCents": 500,
+    "neighbourStandingAfter": 44,
+    "secondResponse": {
+      "code": "UNKNOWN_NOTICE",
+      "data": {
+        "complaintId": "NOTICE-CAUSAL-COMPLAINT-ODOUR-0-60"
+      }
+    }
+  }
+}

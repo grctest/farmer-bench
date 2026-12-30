@@ -1,0 +1,73 @@
+{
+  "seed": "1",
+  "runId": "memory-audit-seed1-run",
+  "beforePersist": {
+    "sections": {
+      "plans": "legacy plan"
+    },
+    "entryIds": [
+      "p1"
+    ],
+    "archiveLength": 2,
+    "archiveReasons": [
+      "overwritten",
+      "deleted"
+    ]
+  },
+  "persistedSnapshot": {
+    "snapshotCount": 2,
+    "sectionPlans": "legacy plan",
+    "entryIds": [
+      "p1"
+    ],
+    "entryP1": {
+      "text": "second"
+    },
+    "archiveLength": 2,
+    "archive": [
+      {
+        "archivedAt": {
+          "day": 1,
+          "yearIndex": 0
+        },
+        "entryId": "p1",
+        "reason": "overwritten",
+        "section": "plans",
+        "value": {
+          "text": "first"
+        }
+      },
+      {
+        "archivedAt": {
+          "day": 1,
+          "yearIndex": 0
+        },
+        "entryId": "p2",
+        "reason": "deleted",
+        "section": "plans",
+        "value": {
+          "text": "keep"
+        }
+      }
+    ]
+  },
+  "memorySnapshotRow": {
+    "present": true,
+    "sections": {
+      "plans": "legacy plan"
+    },
+    "entryIds": [
+      "p1"
+    ],
+    "archiveLength": 2
+  },
+  "restoredSession": {
+    "readCode": "OK",
+    "sections": {
+      "plans": "legacy plan"
+    },
+    "archiveLength": 2,
+    "archivePageCode": "OK",
+    "archivePageItems": 2
+  }
+}

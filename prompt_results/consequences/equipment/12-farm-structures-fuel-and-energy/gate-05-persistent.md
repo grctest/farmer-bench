@@ -1,28 +1,60 @@
-# Gate 5 - Persistent
+# Gate 5 — Persistent
 
-Condition, storm/flood stamps, spoilage, contamination, outage debt and
-damaged output must survive documented boundaries.
+Evidence class: **source-verified**. No runtime probe.
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | Any state mutation followed by `advance_one_day`/`end_day` across day 365; `sell_structure`; `settle_energy_contracts` in a second year. [source-verified] |
-| Registration/availability predicate | Year-crossing tools stay registered; `settle_energy_contracts` is year-keyed and becomes due again in a new year (`lastSettledYearIndex !== clock.yearIndex`). [source-verified] |
-| Handler | `clock.ts#advancePhase` is the only rollover; no structure/fuel/power handler runs at rollover. [source-verified] |
-| Engine mutation | `advancePhase` at day 365 returns `{yearIndex + 1, day: 1, phase: 'morning', ticks + 1}` and touches no other state. `structuresWearNight`, storm stamps and `applyYardTankLeak` use `yearIndex` only for notice/once-key identity, not for resetting condition. [source-verified] |
-| Scheduler/Night caller | Rollover happens between ticks; the next Night passes read the carried state. [source-verified] |
-| Persisted state | Carried across: structure condition/resale/`stormDamagePct`/`cause`/`floodProtected*`; lot grade/contamination/quantity; power `gridUp`/`outageDaysRemaining`/fuel/export meter; incidents list; infrastructure failed stamps; protected structures and greenhouse climate; energy sites and decommission payables. No rollover writer resets them (only `advancePhase` runs). [source-verified] |
-| Observation/alert | Year-stamped notices (`...-${yearIndex}-${day}`) recur; the observation reads the carried state. [source-verified] |
-| Recovery action | Repair/refuel/service in the new year; energy settlement due again. [source-verified] |
-| Buyer/disposal gate | Sale in year 2 quotes the carried condition. [source-verified] |
-| Ledger/NAV settlement | Ledger postings persist with year-scoped once keys (`fuel-tank-leak:tank:year:day`, `energy-settlement:<site>:<year>`, `power-export-settlement:<year>:<seq>`, decommission book/discharge keys). `computeNav` prices carried state. [source-verified] |
-| Exact source symbol | `src/farmbench/engine/clock.ts#advancePhase`; `diversified-enterprises.ts#decommissionBookingOnceKey`/`#decommissionDischargeOnceKey`; `fuel-pricing.ts#fuelTankLeakOnceKey`. [source-verified] |
-| Evidence class | source-verified |
+## Persisted fields that survive ticks / phases / years
 
-**Verdict: PASS.**
+| State | Field | Persists across |
+|---|---|---|
+| Structure condition & resale | `StructuresState.condition`, `resaleValueCents`, `fullResaleValueCents` | tick, phase, year (no reset path) |
+| Storm stamp | `stormDamagePct`, `lastStormDamageDay`, `cause` | tick, phase, year; reset only when a repair/construct reaches 100 |
+| Flood stamp | `floodProtected`, `floodProtectedThroughDay`, `floodProtectedYearIndex`; `lastFloodDamageEventId/YearIndex` on machines | cleared only at the next exposure night / by protection consume |
+| Grain spoilage | lot `quantity`, `grade`, `storageQuality.storageLossPct`, `wetHoldingHours` | tick, phase, year |
+| Fuel grade / contamination | lot `fuelGrade`, `fuelContaminationPct`, `fuelQualityStamp` | tick, phase, year |
+| Fuel reserve | machine `fuelTankL`, `winterDiesel`, `coldStartRiskPct`; `power.generatorFuelL` | tick, phase, year |
+| Outage state & debt | `power.gridUp`, `outageDaysRemaining`, `outageNights`, `outageFuelUsedL`, `outageFuelCostCents`, `lastOutage` | tick, phase, year |
+| Incident & loss | `incidents[]` (status, actions, `lossDeadlineKeys`, `lossCount`, `lossKeysDropped`) | tick, phase, year |
+| Greenhouse fault | `greenhouseClimate.fault {kind, untilDay}` (absolute ordinal) | absolute year*365+day |
+| Protected structure | `extendedSystems.protectedStructures[]`, `field.protectedStructure.conditionPct` | tick, phase, year |
+| Energy sites | `extendedSystems.diversified.energySites[]`, `lastSettledYearIndex` | tick, phase, year |
+| Structure `constructReady` / construct order link | `constructReady`, `lastConstructWorkOrderId`, `constructYearIndex` | tick, phase; cleared on repair |
 
-No year-boundary reset of condition, storm/flood stamps, spoilage,
-contamination, outage debt, fuel grade or damaged output was found. Two
-qualifications: `floodProtectedThroughDay`/`floodProtectedYearIndex` are
-never read, so a stale protection can survive into a later year until a flood
-night consumes it (F-12-07); and a lay-up stamps `layUpThroughYearIndex:
-year + 1`, so protection spans two winters by design (`machinery-system.ts#layUpProtectionActive`).
+## Year boundary
+
+- The only year-rollover write is the clock advancing `yearIndex + 1` (`clock.ts:140`); there is
+  no reset of structure condition, storm/flood stamps, spoilage fields, fuel grade/contamination,
+  outage state/debt or incident records anywhere in `src/`.
+- `greenhouseClimate.fault.untilDay` is an absolute ordinal (`yearIndex*365 + day`), so a fault
+  crossing Dec 31 stays active after rollover; `activeFault` compares against the absolute ordinal
+  (`greenhouse-climate.ts:88-98`).
+- Protected structure condition is re-synced each Night from the structure row
+  (`syncProtectedStructureConditions`), so the field seam cannot drift out of persistence.
+- Construction/repair stamps (`constructYearIndex`) are year-scoped by design: a construct job
+  cannot double-apply in the same crop year but re-arms the next year
+  (`applyStructureConstruction` at 1760-1802).
+
+## Idempotency / replay
+
+- Night yard-tank leak cost is once-keyed per tank-year-day
+  (`fuelTankLeakOnceKey`, `postFuelTankLeakCostOnce`).
+- Machine fire cash loss is once-keyed (`machine-fire-loss:${fireEventId}`,
+  `settleMachineFireLoss` 1841); fire-site cleanup is once-keyed
+  (`settleMachineFireCleanup` 965).
+- Incident response action costs are once-keyed (`incidentResponseOnceKey`, 489);
+  unmitigated-incident losses are once-keyed per deadline (`incidentLossOnceKey`, 695).
+- Energy contract settlement is once-keyed per site-year (`settleEnergyContracts` 1061);
+  power export is once-keyed per year/credit-sequence (`settlePowerExport` 741).
+
+## Persistence gaps / caveats
+
+- **F-04:** structure-level storm damage has no per-event dedupe key. Assets carry
+  `lastStormDamageEventId`; structures do not. Re-running the same event tick would compound damage.
+- `floodProtected` survives repair to 100% (`machinery-repair.ts:611-618`) until the next exposure
+  night clears it; this is bounded (one night) but is a persistence nuance, not a leak.
+- No runtime replay/year-boundary new-year simulation was executed; these are code-path claims.
+
+## Evidence
+
+`source-verified`: `clock.ts:140`; `infrastructure-assets.ts:1455-1660,1865-2090`;
+`machinery-system.ts:2314-2375`; `machinery-system.ts:1841`; `emergency-response.ts:489-580,695-800`;
+`power-system.ts:427-520`; `greenhouse-climate.ts:88-98`; `state/invariants.ts:887-1010`.

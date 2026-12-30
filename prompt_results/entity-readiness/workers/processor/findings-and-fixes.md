@@ -1,76 +1,200 @@
-# Findings and fixes — `COUNTERPARTY.processor`
+# Findings and fixes
 
-Severity ranking: Critical (core-loop blocker, state corruption, harness crash, money mint) → High (advertised capability dead, materially misleading, economically exploitable, major compliance gap) → Medium (partial mechanic, hidden state, material agent friction) → Low (localized schema/document/helper drift).
+Re-derived source-first from the current tree on **2026-12-30** for
+`prompts/plan-prompt/workers-20-processor.md`. Every finding below is `source-verified` unless it
+names a committed test, which is `committed-artifact`. **No runtime probe was performed.**
 
-**Counts: 0 Critical · 0 High · 2 Medium · 2 Low.** Every finding is source-verified; none is runtime-probed.
+Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint/leak),
+**High** (advertised capability dead, materially misleading, economically exploitable, major
+compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low**
+(localized schema/document/helper drift).
 
----
+## Critical
 
-## PROC-M1 (Medium) — Catalog per-processor reputation keys are read but never seeded or written
+None found on the `send_to_processing` path.
 
-- **Evidence (source-verified):**
-  - `src/farmbench/catalog/data/markets/markets.json` declares `processors[].reputation_key` = `processor:prairie_processing` and `processor:county_lockup`; the loader validates the shape at `src/farmbench/catalog/markets.ts:52–54` and `catalog/schemas.ts:498`.
-  - `send_to_processing` reads standing through exactly those keys: `src/farmbench/tools/registry/markets.ts:1426–1429` (`processorReputationKey(processorId)` → `getBuyerStanding`), and observation mirrors it at `src/farmbench/engine/observe-views.ts:2016–2019`.
-  - `src/farmbench/engine/reputation.ts#resolveProcessorReputationKey` (345–354) returns base `COUNTERPARTY.processor` whenever `state.reputation.counterparties[processor:<id>]` is absent.
-  - No runtime seed/writer creates the per-id key: `src/farmbench/engine/scenario.ts#buildStartingState` (811–815) seeds only `Object.values(COUNTERPARTY)`, `NAMED_LANDLORD_ID` and `neighbour:<id>`; both live `recordProcessorStanding` calls omit `processorId` (`markets.ts:1915–1919` via `recordWelfareReputation`; `tools/registry/programs.ts:1812–1816`). `reputation.ts#getProcessorReputationScore` (356–364) has no source caller — only tests (`tests/unit/engine/enh-slice-17b.test.ts`).
-  - This is the open caveat carried from the matching audit as **PR-M1**; current source confirms it.
-- **Why Medium:** the base `COUNTERPARTY.processor` loop is fully live, so this is not a core-loop blocker; it is a partial mechanic with hidden state — two catalog processors with distinct slot-ledger keys (`livestock-processing.ts#processorSlotLedgerKey` 179–185) share one reputation standing, and a documented catalog field is validated but inert.
-- **Exact fix (source):**
-  1. In `src/farmbench/engine/scenario.ts#buildStartingState`, extend the `createReputationState([...])` list (811–815) with the catalog processors' `reputation_key` values (pass the catalog into the builder or use `marketsCatalog.processors.map(p => p.reputation_key)`), so each key is seeded at `DEFAULT_REPUTATION_SCORE = 50`.
-  2. Thread `processorId` through the writers: change `reputation.ts#recordWelfareReputation` to accept an optional `processorId` and forward it to `#recordProcessorStanding`; call it from `markets.ts:1915` with the resolved `processorId` (from `markets.ts:1426`). Keep `programs.ts:1812` passing the clawback's processor id when one exists. `recordProcessorStanding` already seeds a missing per-id key from the base record (317–329) and mirrors the delta to the base key (330–336), so no new state shape is needed.
-  3. Remove the silent fallback for *written* processors: in `reputation.ts#resolveProcessorReputationKey`, keep the fallback only for genuinely unknown ids, and have the read-side (`buyer-standing.ts#standingKeyForBuyer` 68–77) publish the resolved key in `get_processor_queue`/`buyerTerms` so an agent can tell which processor it is priced against. If per-processor differentiation is *not* intended, the alternative fix is to delete `reputation_key` from `markets.json` and collapse all `processorReputationKey(...)` reads to the base key — but the catalog currently validates the field as authoritative, so seeding is the consistent choice.
-- **Positive regression:** with two seeded processors, deliver to `prairie_processing` (welfare gain) then read `get_reputation('processor:prairie_processing')` and `get_reputation('processor:county_lockup')`; the first score rises, the second stays at 50, and a later `send_to_processing` prices against the first score.
-- **Negative regression:** `get_reputation('processor:unknown_id')` (no such key) still resolves to base `processor` without throwing, and a forged `processor:<id>` argument cannot create or price a standing (processor id remains catalog-derived at `markets.ts:1426`).
+## High
 
----
+### PR-H1 — Two other processor outlets bypass processor standing, blacklist and welfare-reputation write; `sell_product` credits the processor key for unrelated sales
 
-## PROC-M2 (Medium) — Band-caused `BUYER_SUSPENDED` names a tool that cannot disclose the band
+- **Where**:
+  - `src/farmbench/tools/livestock/registry-livestock-sales.ts` (`sell_product`; `channel:'processor'`
+    / `schedulePickup:true` branch around the `processorPickupFromSale` call; the final
+    `recordSaleReputation(..., 'processor', revenueCents)`).
+  - `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth`
+    (`action === 'processor_delivery'` branch).
+  - `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` (`manage_livestock`
+    description) and `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS`
+    (action not listed).
+- **Evidence**:
+  - `sell_product` imports neither `getBuyerStanding` nor `buyerStandingBlock`; no standing
+    multiplier or settlement lag from processor standing is applied; no `recordWelfareReputation`.
+    Its return always runs `recordSaleReputation(..., 'processor', revenueCents)`, including for
+    honey auction/spot and other non-processor channels.
+  - `manageLivestockDepth` has a live `processor_delivery` branch that removes head, books a
+    `receivables` item and writes the slot ledger, but never calls `getBuyerStanding`,
+    `buyerStandingBlock`, `processorStanding.priceMultiplier`, `processorStanding.termsMultiplier`
+    or `recordWelfareReputation`. The action is also absent from the advertised action table,
+    description and generated action enum, so it is an undocumented back door.
+  - `send_to_processing` (the only outlet that applies standing) demonstrates the intended gates:
+    `buyerStandingBlock` before mutation, `processorStanding.priceMultiplier` on payout,
+    `processorStanding.termsMultiplier` on lag, and `recordWelfareReputation` after success.
+- **Impact**: a blacklisted or low-standing processor is accepted through two public outlets, and
+  the farm can avoid the standing price cut and pickup-lag increase. Conversely, non-processor
+  livestock-product sales and every `sell_product` call inflate the processor score, corrupting the
+  standing signal and making the `send_to_processing` gate meaningless. This breaks the "every sale
+  outlet enforces the same gates" requirement.
+- **Fix**: introduce one engine helper (e.g. `resolveProcessorDeliveryTerms(state, processorId)`
+  plus `settleProcessorDelivery`) in `src/farmbench/engine/livestock-processing.ts` that returns
+  the resolved standing, block result, price multiplier, terms lag and `recordWelfareReputation`
+  write; route `send_to_processing`, `sell_product` channel processor and `processor_delivery`
+  through it. Change `sell_product`'s reputation write to happen only for the actual processor
+  channel and use the one authority. Either add `processor_delivery` to
+  `MANAGE_LIVESTOCK_ACTIONS` + description (if it is meant to exist) or remove the unreachable
+  branch.
+- **Regression**:
+  - Positive — with `processor` standing 100, all three outlets settle a +5% payout and lag 13 days;
+    with standing 10, all return `BUYER_SUSPENDED` and leave head/ledger unchanged.
+  - Negative — a `sell_product` honey auction sale leaves the processor reputation score unchanged;
+    a blacklisted processor cannot book a `sell_product` pickup or a `processor_delivery`.
 
-- **Evidence (source-verified):**
-  - `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock` (222–235): when `blacklistCause === 'band'` it returns `{ code:'BUYER_SUSPENDED', enablingTool:'get_market_standing' }`; when `'list'` it returns `'appeal_contract_default'`. Its own comment (217–220) concedes a band blacklist has no appeal path and merely points at a readout.
-  - `src/farmbench/tools/registry/market-channels.ts#get_market_standing` (442–460) returns only `defaults`, `blacklistedBuyers`, `counterpartyStanding` (delivery standing) and `directSales` — never a reputation score or `reputationBand`.
-  - `src/farmbench/tools/registry/community.ts#get_reputation` (419–485) is the tool that publishes `band` for every counterparty.
-  - The band block is reachable for a processor: `reputationBand(score) = 'blacklisted'` below 15 (`reputation.ts#reputationBand` 93–100); negative writers include `programs.ts:1812` (−1..−25) and `recordWelfareReputation` (down to −5, `reputation.ts:436–440`). `send_to_processing` returns the block unchanged at `markets.ts:1429–1436`.
-- **Why Medium:** material agent friction and a misleading enabling tool — the rejection is specific and non-destructive, but the prescribed next step cannot explain the cause or the recovery. A positive recovery writer exists (`animal-care.ts#rehome_livestock` +2 at 1841–1847) but is never named.
-- **Exact fix (source):** in `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock`, change the band branch to `enablingTool: 'get_reputation'` and include the counterparty in the result data where callers allow it (e.g. add `counterpartyId: standing.buyerId` to the block object and echo it at `markets.ts:1430–1436`). Keep `'appeal_contract_default'` for `'list'`. Optionally add `'rehome_livestock'` as a second hint in `send_to_processing`'s rejection data when the buyer is a processor, since it is the only non-processing positive writer.
-- **Positive regression:** drive a processor to score 10, call `send_to_processing`; the rejection is `BUYER_SUSPENDED` with `enablingTool:'get_reputation'`, and calling `get_reputation('processor')` shows `band:'blacklisted'` and `score:10`; `rehome_livestock` raises the score and unblocks the next sale once it exceeds 14.
-- **Negative regression:** a buyer on the persisted blacklist (`blacklistCause:'list'`) still returns `enablingTool:'appeal_contract_default'`; a neutral-score processor (50) is not blocked at all.
+## Medium
 
----
+### PR-M1 — Catalog per-processor reputation key is never seeded or written; observation advertises it (PR-M1 remains open)
 
-## PROC-L1 (Low) — Advertised `pickup_day` alias for `send_to_processing` is silently ignored
+- **Where**: `src/farmbench/engine/reputation.ts#processorReputationKey`,
+  `#resolveProcessorReputationKey`, `#recordWelfareReputation`,
+  `src/farmbench/engine/observe-views.ts` (`processorStandingKey`),
+  `src/farmbench/tools/registry/community.ts#get_reputation`.
+- **Evidence**: `processorReputationKey('prairie_processing')` returns
+  `'processor:prairie_processing'`, and `markets.json` declares `reputation_key:
+  "processor:prairie_processing"`; neither key is in `createReputationState`'s seed list
+  (`Object.values(COUNTERPARTY)` only) and no live writer passes a `processorId` to
+  `recordProcessorStanding`/`recordWelfareReputation`. `resolveProcessorReputationKey` therefore
+  always falls back to the base `processor`. Observation still publishes
+  `processorStandingKey: 'processor:prairie_processing'`, and `get_reputation` on that id returns
+  `getCounterpartyReputation` with the neutral default 50, not the persisted base score.
+- **Impact**: per-processor identity is cosmetic; a provider that trusts the published key sees
+  neutral standing and can mis-price its sale. Multi-processor standing is impossible.
+- **Fix**: seed `processor:<id>` for every catalog processor in `buildStartingState` (or stop
+  advertising per-id keys). Pass the resolved `processorId` into `recordWelfareReputation` and
+  `recordProcessorStanding`, and make `get_reputation` resolve the requested key through
+  `standingKeyForBuyer`. Remove the validated-but-unused `reputation_key` field or use it.
+- **Regression**:
+  - Positive — after one welfare-compliant delivery, `get_reputation('processor:prairie_processing')`
+    and observation `buyerTerms.processorReputationScore` agree with the base score and move
+    together.
+  - Negative — an unknown processor id still resolves to the base `processor` (never creates
+    `processor:undefined`), and the base key remains the neutral fallback.
 
-- **Evidence (source-verified):**
-  - `src/farmbench/tools/input-schema-fallbacks.ts` lists both `pickupDay` and `pickup_day` (865–866) inside `ENV_READINESS_HANDLER_ARG_KEYS`, spread into `V3_HANDLER_ARG_KEYS` (1119) → `COMMON_TOOL_ARG_KEYS` (1200–1201) → `fallbackArgKeysFor` (1401–1412), so the provider schema for `send_to_processing` advertises `pickup_day` (corroborated by committed artifact `input-schema-fallbacks.json`, which is dated evidence only).
-  - `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES` has no `pickup_day` entry (compare `herd_id: 'herdId'` at 272 and `head`/`head_count: 'headCount'` at 305–306); `#normalizeToolArgKeys` therefore does not mirror it.
-  - The handler reads only camel case: `src/farmbench/tools/registry/markets.ts:1451–1455` `numberArg(input,'pickupDay', state.clock.day + processorSettlementLagDays)`.
-- **Why Low:** localized schema/handler drift; a caller using the documented snake_case spelling gets the default pickup day with no `ignoredArgs` echo.
-- **Exact fix (source):** add `pickup_day: 'pickupDay'` to `TOOL_ARG_ALIASES` in `src/farmbench/tools/registry-types.ts` (near lines 305–308), or change `markets.ts:1451` to `numberArgAny(input, 'pickupDay', 'pickup_day', default)` if the alias table is kept minimal. No schema bump is needed because the key is already advertised.
-- **Positive regression:** `send_to_processing` with `pickup_day: 30` books a `PROC-<year>-<day>-<n>` item with `dueDay: 30` (or the 365-rollover equivalent) and returns the chosen day.
-- **Negative regression:** `pickup_day: -1` or a non-integer returns `VALIDATION_ERROR` with `pickupDay`/`earliestDay`, leaving state unchanged.
+### PR-M2 — Processor low-standing alert absent and advertised `enablingTool` does not show standing; queue tool omits standing
 
----
+- **Where**: `src/farmbench/engine/observe-views.ts` (`buyerTerms`/`buyerStanding` `enablingTool`),
+  `src/farmbench/engine/observe-alerts.ts#buildAlerts` (blacklist alert only),
+  `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageProcessorQueue` (no standing in
+  its result).
+- **Evidence**: `enablingTool` is `get_market_standing`, whose handler returns only
+  `marketSalePaths.counterpartyStanding`/`blacklistedBuyers`/`directSales`; it has no reputation
+  score/band or multiplier. `buildAlerts` loops over `marketPaths.blacklistedBuyers` only; a
+  score-derived `blacklisted` or `watch` band is silent until the next rejected call.
+  `get_processor_queue` publishes slots/remainingHead but no standing.
+- **Impact**: hidden state / material agent friction: the agent is sent to a tool that cannot
+  answer why the price changed or why the next sale may be blocked.
+- **Fix**: add a `processorStanding` view to `buildObservation` (score, band, `processorStandingKey`
+  resolved, price/terms multipliers, next enabling tool `get_reputation`) and emit a watch/blacklist
+  alert from the same resolver. Point `enablingTool` at `get_reputation`. Add the standing fields to
+  `get_processor_queue`.
+- **Regression**:
+  - Positive — with processor standing 10, observation includes a watch/blacklisted alert and
+    `enablingTool: 'get_reputation'`; `get_processor_queue` reports score/band.
+  - Negative — neutral standing emits no alert and the observation bytes for an untouched farm
+    stay unchanged.
 
-## PROC-L2 (Low) — Observation `buyerTerms` omits the processor standing band and under-declares processor fields
+### PR-M3 — Standing gain is not volume-scaled: split deliveries farm the trust band
 
-- **Evidence (source-verified):**
-  - `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (2015–2034) publishes `processorStandingKey`, `processorPriceMultiplier`, `processorTermsMultiplier`, `processorReputationScore`, `processorDeliveryStanding`, but no processor band; `standingBand = reputationBand(elevatorScore)` (2021) is the elevator's band.
-  - `src/farmbench/engine/observe.ts#ObservationSales.buyerTerms` (2526–2531) declares only `standingBand`, `blacklisted`, `priceMultiplier`, `enablingTool` — none of the processor fields are typed.
-  - `get_reputation` (`community.ts:437–475`) does publish `band` for the processor, so the information exists but is not in the daily observation slice.
-- **Why Low:** localized observation/type drift; the standing *change* is visible via the score and multipliers, but the band/threshold is not, adding a status-tool round trip.
-- **Exact fix (source):** add `processorStandingBand: reputationBand(appliedProcessor.score)` to the `buyerTerms` object at `observe-views.ts:2020–2033`, and extend the `buyerTerms` interface at `observe.ts:2526–2531` with the processor fields actually emitted (`processorStandingKey`, `processorPriceMultiplier`, `processorTermsMultiplier`, `processorReputationScore`, `processorDeliveryStanding`, `processorStandingBand`). Leave `standingBand` as the elevator band with its existing meaning.
-- **Positive regression:** after a welfare gain that crosses 85, `observation.sales.buyerTerms.processorStandingBand === 'trusted'` and `processorReputationScore >= 85` in the same projection.
-- **Negative regression:** with an untouched farm (score 50), the band is `'neutral'` and no processor field throws or appears under a mislabeled elevator basis; `settlementBasis.persistedIds` remains disjoint from advisory slices.
+- **Where**: `src/farmbench/engine/reputation.ts#recordWelfareReputation`,
+  `#recordSaleReputation`, live call sites in
+  `src/farmbench/tools/registry/markets.ts` (send) and
+  `src/farmbench/tools/livestock/registry-livestock-sales.ts` (sell_product).
+- **Evidence**: `recordWelfareReputation` adds `min(3, 1 + floor((welfare - 50) / 20))` per call
+  regardless of `head`; `recordSaleReputation` adds 2 (revenue ≥ 50,000c) or 1 per call regardless
+  of size. There is no once-per-day or volume-scaled cap. The base score starts at 50 and clamps at
+  100, so 17 one-head welfare-≥90 deliveries reach the cap vs +3 for a single 60-head delivery; tiny
+  repeated `sell_product` calls add +1 each.
+- **Impact**: the standing that gates price and terms can be manufactured cheaply and arbitrarily
+  via transaction splitting; the published economics of `0.95..1.05`/`0.90..1.10` are no longer a
+  reliable record of delivery reliability.
+- **Fix**: scale the delta by head/revenue (or require a minimum per-delivery head) and make it
+  at most one adjustment per counterparty per day; share one helper between the welfare and sale
+  paths.
+- **Regression**:
+  - Positive — ten one-head deliveries produce the same score outcome as one ten-head delivery;
+    a score is moved at most once per day.
+  - Negative — a zero-head or duplicated same-tick call is a no-op; the base 50 score is unchanged
+    for an untouched run.
 
----
+## Low
 
-## Resolved since prior audit (current source confirms; do not re-report as open)
+### PR-L1 — `recordWelfareReputation` negative branch is unreachable through its only live caller
 
-- **Prior stage documents (historical)** claimed generic "Pass" on exposure, reachability, execution, effectiveness, durability and repeatability with thin evidence. Current source confirms the base loop, but this audit adds the four concrete findings above and downgrades stage 5 to Partially functional; the prior "Not verifiable" stage 5 is preserved as the runtime caveat.
-- **`recordProcessorStanding` has a live clawback writer** — confirmed at `tools/registry/programs.ts:1812–1816` (ecosystem permanence clawback). No open finding.
-- **`reputationTermsMultiplier` has four live callers** — `buyer-standing.ts:206`, `credit.ts:904`, `consultation.ts:601`, `elevator.ts:1316` (plus `reputation.ts:188`). No open finding.
-- **`send_to_processing` books a dated receivable collected on the agreed pickup day** — receive at `markets.ts:1891–1901`, Night collection at `market-system.ts#settleDueProcessing` (1124–1133, called at 549–550). No open finding.
-- **`VALUE_ADDED_PENDING_EXPIRY_DAYS` exposes pending-spoilage state on the alert path** — `observe-alerts.ts:2226` → `valueAddedAlerts` filter (2241–2249). No open finding.
-- **New/renamed symbols present:** `observe-alerts.ts#VALUE_ADDED_PENDING_EXPIRY_DAYS`, `value-added-processing.ts#FinishedGoodSaleBlockWithSpoilage` (41, 629), `reputation.ts#regulatorStandingView` (492–515, consumed at `observe-views.ts:6055`). Confirmed; not findings.
-- **Prior PROC-A1 ("processor is a reputation key, not a named person")** — not a defect under this prompt's framing: "The stakeholder is reputation and relationship state, not a persona with a home life." The abstract `COUNTERPARTY.processor` key with catalog `reputation_key` variants is the intended identity. Closed as accepted-by-design.
-- Runtime was not re-probed; no fixed-seed dispatcher probe was authorized. All findings are source-verified or explicitly marked historical/committed-artifact.
+- **Where**: `src/farmbench/engine/reputation.ts#recordWelfareReputation`;
+  `src/farmbench/tools/registry/markets.ts` (`send_to_processing`);
+  `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`;
+  `src/farmbench/engine/livestock-welfare.ts#WELFARE_MINIMUM_STANDARD` (50).
+- **Evidence**: `send_to_processing` rejects `welfare.score < 50` (`welfare below processor floor`)
+  before `recordWelfareReputation`; the negative branch (`welfareScore < 50`) has no other caller.
+- **Impact**: no live path can dock processor standing for a below-standard welfare delivery; the
+  helper's documented negative consequence is dead (the admission gate has no standing consequence).
+- **Fix**: either remove the unreachable branch / document that the gate is the only consequence,
+  or record a negative standing event on a refused below-standard delivery through the same
+  one-per-day authority.
+- **Regression**:
+  - Positive — a refused welfare-40 delivery produces the specified rejection and (if enabled) one
+    bounded standing dock, not a second dock on retry.
+  - Negative — a welfare-50 delivery produces the positive minimum gain, not a dock.
+
+### PR-L2 — Catalog `reputation_key` is dead data; `counterpartyKind` misclassifies per-id keys
+
+- **Where**: `src/farmbench/catalog/markets.ts#parseMarketCatalog`;
+  `src/farmbench/engine/reputation.ts#processorReputationKey`;
+  `src/farmbench/engine/negotiation.ts#counterpartyKind`.
+- **Evidence**: the validator enforces `reputation_key === processor:${id}`, but no runtime reader
+  uses it; callers re-derive it in `processorReputationKey`. `counterpartyKind` compares only
+  `COUNTERPARTY.processor` and returns `unknown` for `processor:prairie_processing`.
+- **Impact**: dead catalog field; a per-id processor key (when PR-M1 is fixed) loses buyer terms.
+- **Fix**: consume `reputation_key` from the catalog (or drop the field), and make
+  `counterpartyKind` accept the `processor:<id>` prefix.
+- **Regression**:
+  - Positive — `counterpartyKind('processor:prairie_processing') === 'buyer'`; the key used by
+    tools equals the catalog value.
+  - Negative — `counterpartyKind('processor:unknown')` stays `unknown` when no catalog match.
+
+### PR-L3 — Second catalog processor (`county_lockup`) is unreachable
+
+- **Where**: `src/farmbench/tools/registry/markets.ts` (`send_to_processing`:
+  `catalog.markets.processors?.[0]?.id`), `src/farmbench/tools/livestock/registry-livestock-depth.ts`
+  (`deliveryProcessorId`), `src/farmbench/tools/registry/observe-views.ts` (`marketRows().processors?.[0]?.id`).
+- **Evidence**: all reader paths select index 0; no tool accepts a processor id.
+- **Impact**: only one of two catalog processors can ever be interacted with; `county_lockup` is
+  dead catalog data and per-processor capacity/preferences cannot be exercised.
+- **Fix**: accept an optional `processorId` in the processor tools (validated against the catalog),
+  default to index 0, and key the slot ledger and reputation on it.
+- **Regression**:
+  - Positive — `send_to_processing` with `processorId: 'county_lockup'` prices, slots and moves the
+    matching processor key.
+  - Negative — an unknown `processorId` returns `UNKNOWN_PROCESSOR` with no head removed.
+
+## Resolved items (confirmed in current source; not re-reported as open)
+
+- `recordProcessorStanding` has a live writer in `src/farmbench/tools/registry/programs.ts`
+  (ecosystem permanence clawback) and `reputationTermsMultiplier` has live callers
+  (`engine/elevator.ts`, `engine/credit.ts`, `engine/consultation.ts`,
+  `engine/buyer-standing.ts`).
+- `send_to_processing` books a dated `receivables` item and `settleDueProcessing` collects it on
+  the agreed pickup day (`engine/market-system.ts`).
+- `VALUE_ADDED_PENDING_EXPIRY_DAYS` is exposed on the observation alert path
+  (`engine/observe-alerts.ts`); `FinishedGoodSaleBlockWithSpoilage` exists in
+  `engine/value-added-processing.ts` (both file anchors resolve).
+- `recordWelfareReputation` does move the processor score, and a later `send_to_processing` reads
+  the updated base score on the normal path.
+

@@ -96,10 +96,10 @@ Write results to `prompt_results/entity-readiness/animals/swine/` under `prompt_
 
 ## Current implementation notes (post-remediation)
 
-New/renamed symbols: `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP` is newly exported; `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty` and `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability` now consume day weather; `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents` is live.
+New/renamed symbols: `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP` is the single herd movement cap; `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty` and `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability` now consume day weather; `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents` is live.
 Changed files: `src/farmbench/engine/livestock-cohorts.ts`, `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/engine/calibrated-livestock.ts`, `src/farmbench/engine/livestock-husbandry.ts`.
 Resolved (verified in current source; do not re-report as open):
 - SW-01 (formerly High, ASF/PRRS standstill and trace-back) is resolved by `livestock-reportable.ts` plus `livestockSaleGate`'s persisted-radius `STANDSTILL_BLOCK`.
 - Catalog and engine agree on 114-day gestation; the 115-day drift premise is historical.
 - The four-part `SPECIES_RATIONS.swine` and `evaluateRation` omission penalty are live; `cullClassForHerd` derives an aged-sow cull from persisted age.
-Remaining caveat: SW-02 (nursery/sow alias collapse) is still open. `MOVEMENT_RECORD_CAP` is a cap alias; bought-in quarantine is now its own bounded authority (`quarantine_herd`, 14-day default clamped to 90, blocking sale outlets until the persisted deadline). No runtime probe.
+Remaining caveat: SW-02 (nursery/sow alias collapse) is still open. `HERD_MOVEMENT_CAP` is the single movement cap; bought-in quarantine is now its own bounded authority (`quarantine_herd`, 14-day default clamped to 90, blocking sale outlets until the persisted deadline). No runtime probe.

@@ -1,0 +1,91 @@
+{
+  "seed": "1",
+  "cycle": {
+    "activateFirstCode": "OK",
+    "endPhase": "OK",
+    "lowReserveCountAfterDry": 1,
+    "machineryFuelAfterDry": [
+      {
+        "machineId": "utility_tractor_75",
+        "fuelL": 70,
+        "reserveL": 5,
+        "usableFuelL": 65,
+        "lowReserve": false,
+        "alertCode": null
+      },
+      {
+        "machineId": "row_crop_tractor_150",
+        "fuelL": 5,
+        "reserveL": 5,
+        "usableFuelL": 0,
+        "lowReserve": true,
+        "alertCode": "FUEL_RESERVE_LOW"
+      },
+      {
+        "machineId": "combine_class7",
+        "fuelL": 500,
+        "reserveL": 5,
+        "usableFuelL": 495,
+        "lowReserve": false,
+        "alertCode": null
+      },
+      {
+        "machineId": "grain_truck_25t",
+        "fuelL": 300,
+        "reserveL": 5,
+        "usableFuelL": 295,
+        "lowReserve": false,
+        "alertCode": null
+      }
+    ],
+    "fuelNoticesAfterDry": [
+      {
+        "code": "FUEL_RESERVE_LOW",
+        "enablingTool": "refuel"
+      }
+    ],
+    "machineryStatusFuelRowAfterDry": [
+      {
+        "fuelTankL": 5,
+        "usableFuelL": 0,
+        "lowFuelReserve": true
+      }
+    ],
+    "refuelCode": "OK",
+    "refuelData": {
+      "machineId": "row_crop_tractor_150",
+      "litres": 100,
+      "costCents": 12000,
+      "source": "yard",
+      "grade": "summer",
+      "yardDrawnL": 100,
+      "delivery": null,
+      "quotedDeliveryCents": 0,
+      "consumedBookCents": 12000,
+      "effectiveCentsPerL": 120,
+      "ledgerPostingId": "POST-000004",
+      "fuelReserveL": 5,
+      "usableL": 100,
+      "fuelTankL": 105,
+      "winterDiesel": false
+    },
+    "activateAfterRefuelCode": "OK",
+    "cashDeltaAcrossBurnAndRefuel": -500
+  },
+  "referenceArtifact": {
+    "path": "docs/reference/scripted-year-baseline.json",
+    "kinds": "reference-year-baseline",
+    "attemptCount": 3,
+    "attemptKeys": [
+      "seed",
+      "outcome",
+      "openingNavCents",
+      "terminalNavCents",
+      "profitCents",
+      "profitable",
+      "harvestedCropLots",
+      "finalHash"
+    ],
+    "fuelMentions": 0
+  }
+}

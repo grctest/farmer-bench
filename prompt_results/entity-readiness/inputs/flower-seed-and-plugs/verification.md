@@ -1,81 +1,127 @@
-# Verification — flower seed and plugs
+# Verification
 
-## Scope of this run
+Re-verification of the flower seed-and-plug audit against the current `src/` and `lat.md/`
+tree on 2026-12-29. No runtime probe was run; no `bun test`, full check chain, or live model
+provider was invoked. No source, test, catalog, config, or `lat.md/` file was modified.
 
-Source-first audit of the current codebase at `/workspace/farmer-bench`, under
-the single input entity `flower_seed_and_plugs`. All findings are derived from
-current source/docs; the prior report in this folder was read as a historical
-lead only.
+## Evidence classes used
 
-## Read (current source and docs)
+| Class | Use in this report |
+|---|---|
+| `source-verified` | All findings, traces and arithmetic derived by reading current `src/` |
+| `committed-artifact` | Test files and docs inspected to note coverage (e.g. `tests/unit/flowers.test.ts`, `tests/precision-inputs.test.ts`) |
+| `historical` | Prior `prompt_results` not used to assert current status |
+| `runtime-probed` | **none** — no fixed-seed dispatcher probe was authorized or run |
 
-- Prompt in full: `prompts/plan-prompt/inputs-09-flower-seed-and-plugs.md`.
-- Design docs: all non-test Markdown directly under `lat.md/` (notably
-  `catalog.md`, `catalog-domains.md`, `catalog-loaders.md`, `crops.md`,
-  `flowers.md`, `events-markets.md`, `finance.md`, `enterprise-economics.md`,
-  `nutrient-herd-detail.md`, `scheduler.md`, `machinery-labor.md`,
-  `marketing-channels.md`, `tool-catalog.md`, `tool-domains.md`,
-  `tool-plumbing.md`, `tools.md`, `lat.md`), plus root `README.md` and
-  `CHANGELOG.md`. `lat.md/tests/**` and `lat.md/.cache/**` were excluded.
-- Source anchors verified by direct read:
-  - `catalog/data/products/seed.json` (four flower SKUs, lines 246–308)
-  - `catalog/data/crops/cut_flowers.json`, `sunflower_flowers.json`
-  - `catalog/schemas.ts#CROP_IDS`/`#FLOWER_CROP_IDS`; `catalog/products.ts#ProductCatalogSchema`/`#loadProductCatalog`
-  - `catalog/seed-populations.ts#SEED_POPULATION_BANDS`, `#seedPopulationForCrop`, `#seedRateSeedsPerAcre`, `#assertSeedPopulations`, `#SEED_BUSHEL_CROP`
-  - `catalog/economics.ts#seedCostCentsPerAcre`, `#grossRevenueCentsPerAcre`, `#cropEconomicIndicators`, `#provenanceGaps`
-  - `catalog/varieties.ts` and `catalog/data/varieties/varieties.json`
-  - `engine/input-market.ts` (ordering, pricing, deposit, delivery, lot minting, identity, consumption, refuge, observation)
-  - `engine/phenology.ts#createCropStand`, `#flowerCutCycleForYear`, `#stageForStandGdd`, `#solarGddModifier`
-  - `engine/crop-completion.ts#applyPlantCompletion`, `#applyCropWorkOrderCompletion`
-  - `engine/scheduler/index.ts#runScheduler` seed settlement block
-  - `tools/registry-work-order-planting.ts` (seed inventory resolution, population, expense, identity gate)
-  - `tools/registry.ts#availableToolsForState`, `tools/registry/inputs.ts#inputsToolEntries`
-  - `engine/observe.ts`/`observe-views.ts` `pendingInputs`; `engine/flower-contract.ts#isFlowerCropId`
-  - `engine/yield.ts#waterStressCropIdFor`; `engine/ledger.ts#CHART_OF_ACCOUNTS`; `engine/scoring.ts#computeNav`/`#scoreFarmRun`
-- Prior report files in the target folder were read for continuity and are
-  labelled `historical`.
+## Source symbol anchors
 
-## Configuration / persona
+| Anchor | File present | Symbol present | Exported | Read for finding |
+|---|---|---|---|---|
+| `src/farmbench/catalog/schemas.ts#CROP_IDS` | yes | yes | yes | FLW-01 / identity |
+| `src/farmbench/catalog/crops.ts#loadCropCatalog` | yes | yes | yes | identity / population |
+| `src/farmbench/catalog/products.ts#loadProductCatalog` | yes | yes | yes | identity |
+| `src/farmbench/catalog/products.ts#ProductCatalogSchema` | yes | yes | yes | identity |
+| `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop` | yes | yes | yes | FLW-02 / populations |
+| `src/farmbench/catalog/seed-populations.ts#seedRateSeedsPerAcre` | yes | yes | yes | populations |
+| `src/farmbench/catalog/seed-populations.ts#SEED_BUSHEL_CROP` | yes | yes | no (internal) | FLW-05 alias check |
+| `src/farmbench/engine/varieties.ts#varietiesForCrop` | yes | yes | yes | FLW-08 |
+| `src/farmbench/engine/varieties.ts#rankVarieties` | yes | yes | yes | FLW-08 |
+| `src/farmbench/engine/phenology.ts#createCropStand` | yes | yes | yes | FLW-02 |
+| `src/farmbench/engine/phenology.ts#solarGddModifier` | yes | yes | yes | current-note check |
+| `src/farmbench/engine/phenology.ts#stageForStandGdd` | yes | yes | yes | current-note check |
+| `src/farmbench/engine/input-market.ts#supplierQuotedUnitPriceCents` | yes | yes | yes | ordering |
+| `src/farmbench/engine/input-market.ts#macroAdjustedUnitPriceCents` | yes | yes | yes | ordering |
+| `src/farmbench/engine/input-market.ts#supplierRequiresCashOnDelivery` | yes | yes | yes | ordering |
+| `src/farmbench/engine/input-market.ts#bulkDiscountCents` | yes | yes | yes | ordering |
+| `src/farmbench/engine/input-market.ts#SEED_ORDER_DEPOSIT_PCT` | yes | yes | yes | deposit |
+| `src/farmbench/engine/input-market.ts#seedOrderDepositCents` | yes | yes | yes | deposit |
+| `src/farmbench/engine/input-market.ts#placeInputOrder` | yes | yes | yes | ordering/deposit |
+| `src/farmbench/engine/input-market.ts#inputDeliveryEtaTick` | yes | yes | yes | delivery |
+| `src/farmbench/engine/input-market.ts#deliverDueInputOrders` | yes | yes | yes | delivery |
+| `src/farmbench/engine/input-market.ts#INPUT_STOCK_CAPS` | yes | yes | yes | constraints |
+| `src/farmbench/engine/input-market.ts#supplierConstrainedQuantity` | yes | yes | yes | constraints |
+| `src/farmbench/engine/input-market.ts#inputAvailability` | yes | yes | yes | constraints |
+| `src/farmbench/engine/input-market.ts#mintOrderedSeedLot` | yes | yes | yes | inventory |
+| `src/farmbench/engine/input-market.ts#inputOrdersInTransitCents` | yes | yes | yes | inventory |
+| `src/farmbench/engine/input-market.ts#cancelInputOrder` | yes | yes | yes | failure modes |
+| `src/farmbench/engine/input-market.ts#requireSeedInventoryForPlantOrder` | yes | yes | yes | identity |
+| `src/farmbench/engine/input-market.ts#consumeSeedInventoryForPlantOrder` | yes | yes | yes | expense/idempotency |
+| `src/farmbench/engine/input-market.ts#refugeOrderGate` | yes | yes | yes | refuge |
+| `src/farmbench/engine/input-market.ts#relicenseSeedLot` | yes | yes | yes | FLW-03 |
+| `src/farmbench/engine/input-market.ts#isSeedProductId` | yes | yes | yes | FLW-04 |
+| `src/farmbench/engine/input-market.ts#SAVED_SEED_PRICE_SHARE` | yes | yes | yes | FLW-03 |
+| `src/farmbench/engine/input-market.ts#seedProductIdForCrop` | yes | yes | no (internal) | FLW-01 |
+| `src/farmbench/engine/yield.ts#waterStressCropIdFor` | yes | yes | yes | alias check |
+| `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | yes | yes | yes | completion |
+| `src/farmbench/engine/crop-zones.ts#plantZone` | yes | yes | yes | FLW-02 |
+| `src/farmbench/engine/crop-zone-commit.ts` (zone commit) | yes | yes | n/a | FLW-02 |
+| `src/farmbench/catalog/economics.ts#seedCostCentsPerAcre` | yes | yes | yes | expense |
+| `src/farmbench/catalog/economics.ts#grossRevenueCentsPerAcre` | yes | yes | yes | bunch basis |
+| `src/farmbench/catalog/economics.ts#cropEconomicIndicators` | yes | yes | yes | budget |
+| `src/farmbench/catalog/economics.ts#provenanceGaps` | yes | yes | yes | provenance |
+| `src/farmbench/tools/registry.ts#availableToolsForState` | yes | yes | yes | observation |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | FLW-06 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | settlement loop |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | expense |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | scoring |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | FLW-09 |
 
-- Fixed seed: `1` (declared; no run executed).
-- Ruleset: `realism_v1`.
-- Opening scenario: canonical `standard` opening (40-acre starting lease,
-  standard fleet).
-- Horizon: 365 days, 4 phases/day.
+## Source files cited
 
-## Explicitly not done (per operator constraints)
+- `src/farmbench/catalog/crops.ts`
+- `src/farmbench/catalog/economics.ts`
+- `src/farmbench/catalog/products.ts`
+- `src/farmbench/catalog/schemas.ts`
+- `src/farmbench/catalog/seed-populations.ts`
+- `src/farmbench/catalog/data/products/seed.json`
+- `src/farmbench/catalog/data/products/manifest.json`
+- `src/farmbench/catalog/data/crops/cut_flowers.json`
+- `src/farmbench/catalog/data/crops/sunflower_flowers.json`
+- `src/farmbench/catalog/data/varieties/varieties.json`
+- `src/farmbench/engine/crop-completion.ts`
+- `src/farmbench/engine/crop-zone-commit.ts`
+- `src/farmbench/engine/crop-zones.ts`
+- `src/farmbench/engine/input-market.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/phenology.ts`
+- `src/farmbench/engine/scenario.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/varieties.ts`
+- `src/farmbench/engine/yield.ts`
+- `src/farmbench/engine/market-system.ts`
+- `src/farmbench/tools/registry-inputs.ts` (`registry/inputs.ts`)
+- `src/farmbench/tools/registry-work-order-planting.ts`
+- `src/farmbench/tools/registry/field-work.ts`
+- `src/farmbench/tools/registry/market-input-read.ts`
+- `src/farmbench/tools/registry/markets.ts`
+- `src/farmbench/tools/registry.ts`
 
-- No tests or test command (`bun test`, `npm test`, check chain, CI).
-- No live model provider / LLM API call.
-- No subagents, nested helpers or delegated work.
-- No source, test, catalog, config or `lat.md/` modification.
-- **Fixed-seed dispatcher probe skipped** (no explicit operator authorization).
-  Runtime behavior was **not re-probed**; no claim of runtime success is made.
-  Committed artifacts (CHANGELOG reference/regeneration notes) are dated
-  evidence only.
-- No file written outside
-  `prompt_results/entity-readiness/inputs/flower-seed-and-plugs/`. The stale
-  combined `stages.md` from the prior run was removed so the folder follows the
-  prompt's required one-document-per-stage structure.
+## lat.md references checked
 
-## Evidence classification
+`lat.md/flowers.md`, `lat.md/crops.md`, `lat.md/catalog.md`,
+`lat.md/catalog-domains.md`, `lat.md/catalog-loaders.md`, `lat.md/events-markets.md`,
+`lat.md/finance.md`, `lat.md/enterprise-economics.md`, `lat.md/nutrient-herd-detail.md`,
+`lat.md/scheduler.md`, `lat.md/machinery-labor.md`, `lat.md/tool-catalog.md`,
+`lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/lat.md`,
+root `README.md`, `CHANGELOG.md`.
 
-| Class | Used here? | Notes |
-|---|---|---|
-| source-verified | yes | All 10 stage matrices and all 6 findings. |
-| committed-artifact | limited | Reference/regeneration notes in `CHANGELOG.md`, cited only as dated evidence in stage 10. |
-| runtime-probed | no | No dispatcher seed was run. |
-| historical | limited | Prior report in this folder, used only as a lead and in "Resolved since prior audit". |
+## What could not be verified
 
-## Result
+- Independent runtime behavior of the dispatcher on a fixed seed
+  (`flower-plugs-audit-2026`, standard ruleset, canonical opening, 365 days) — no probe was
+  authorized.
+- Actual profitability of flower seed or plug SKUs — the catalog provenance is
+  `estimate`/`low`, so source arithmetic is a sanity check only.
+- Whether any engine consumer outside the audited path silently reinterprets the new
+  `plug-*` SKUs (broader grep confirmed no other consumer; not runtime-exercised).
+- Performance/uptime characteristics of repeated flower plantings across a second season.
 
-- **Overall: Partially functional.**
-- **Technical support: Partially functional** — seed SKU loop live; plug SKUs
-  unplantable (FLW-01) and flower population bands not persisted to the stand
-  (FLW-02); identity binding, ordering, deposit, delivery, lot creation and
-  single seed-expense posting all source-live.
-- **Economic viability: Not verifiable** — all flower economics are
-  `estimate`/`low`; no fixed-seed run establishes input profitability.
-- Findings: 1 Critical (FLW-01), 1 High (FLW-02), 2 Medium (FLW-03, FLW-04),
-  2 Low (FLW-05, FLW-06). Each has an exact file/symbol fix and positive and
-  negative regression scenarios in `findings-and-fixes.md`.
+## Summary
+
+- Anchors checked: 46, all present
+- Unresolved lat.md references: 0
+- Runtime-probed claims: none
+- Modified files: none outside `prompt_results/entity-readiness/inputs/flower-seed-and-plugs/`

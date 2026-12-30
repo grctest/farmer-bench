@@ -1,0 +1,74 @@
+{
+  "seed": "1",
+  "tools": [
+    {
+      "name": "get_observation",
+      "registered": true,
+      "providerVisible": true,
+      "available": true
+    },
+    {
+      "name": "get_upcoming_obligations",
+      "registered": true,
+      "providerVisible": true,
+      "available": true
+    },
+    {
+      "name": "activate_work_order",
+      "registered": true,
+      "providerVisible": true,
+      "available": true
+    },
+    {
+      "name": "repair_machine",
+      "registered": true,
+      "providerVisible": true,
+      "available": true
+    },
+    {
+      "name": "manage_livestock",
+      "registered": true,
+      "providerVisible": true,
+      "available": true
+    },
+    {
+      "name": "file_report",
+      "registered": true,
+      "providerVisible": true,
+      "available": true
+    },
+    {
+      "name": "enroll_insurance",
+      "registered": true,
+      "providerVisible": true,
+      "available": true
+    }
+  ],
+  "dispatch": {
+    "get_observation": {
+      "ok": true,
+      "code": "OK",
+      "alerts": 18,
+      "deadlines": 7,
+      "notices": 0
+    },
+    "get_upcoming_obligations": {
+      "ok": true,
+      "code": "OK",
+      "keys": [
+        "asOfDay",
+        "asOfYearIndex",
+        "deadlineBasis",
+        "deadlines",
+        "electionDeadlineDay",
+        "horizonDays",
+        "items",
+        "overdueCents",
+        "planningDeadlines",
+        "programSignupWindow",
+        "totalCents"
+      ]
+    }
+  },
+  "availableToolCount": 520
+}

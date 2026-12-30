@@ -1,33 +1,33 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-**Gate verdict: PASS WITH GAPS** - egg and head settlement posts once through the ledger and
-survives replay, with one unresolved contaminated-lot disposal mismatch.
+Verdict: **Partially functional** (source-verified).
 
-| Trace field | Evidence |
+Dozen/head removal, lot provenance, cash, receivables, indemnity and fines post; one ledger seam remains.
+
+| Trace element | Current source |
 |---|---|
-| Public tool/action and schema | `manage_livestock action=collect\|sell`, `sell_product`, `send_to_processing`, `process_livestock`, `dispose_contaminated_eggs`, `manage_livestock action=depopulate`. |
-| Registration/availability predicate | Livestock domain present. |
-| Handler | `collectLivestock`, `sellLivestockProduct`, `depopulateFollowup`, `disposeContaminatedEggs`, `settleProcessingItems`. |
-| Engine mutation | Inventory lot add/remove; `removeHeadAndValue`; `postLedgerEntry`; `postOnceKeyedLedgerEntry`; `scheduled` add/remove. |
-| Scheduler/Night caller | `src/farmbench/engine/market-system.ts#settleDueProcessing` on the Night market pass; `advanceDisposalCompounding` on the Night finance pass. |
-| Persisted state | Ledger postings, `finance.cashCents`, inventory, `livestock[].valueCents/head`, `scheduled[]` processing rows, `extendedSystems.livestockEvasionFines`, `disposalCompoundedMovementIds`. |
-| Observation/alert | Sale receipts (`revenueCents`, `bookValueCents`, `productQualityMultiplier`, `ignoredCallerArgs`); `DEPOPULATION_ORDER`; `DISPOSAL_COMPOUND`. |
-| Recovery action | Disposal, withdrawal completion, pickup scheduling. |
-| Buyer/disposal gate | `livestockSaleGate`; `lotFoodSafetyBlock`; once-keyed fine/disposal guards. |
-| Ledger/NAV settlement | Egg collect: `inventory` debit / `livestock_sales` credit at catalog value; sale: proceeds debit, inventory book-value credit, `losses`/`livestock_sales` balance. Live-head sale: proceeds against removed herd book value. Depopulation: indemnity cash/gov_payments plus livestock write-off. Processor pickup: proceeds to `receivables`, later `cash`/`receivables` at par. |
-| Exact source symbol | `postLedgerEntry`, `postOnceKeyedLedgerEntry`, `hasLedgerOnceKey`, `livestockSaleBookValueEntries`, `livestockWriteOffEntries`, `removeHeadAndValue`, `weanedPremiumCentsFromLot`, `processorPickupFromSale`, `settleDueProcessing`, `livestockEvasionFineOnceKey`, `disposalSettlementKey`. |
-| Evidence class | source-verified. |
+| Public tools / actions and schema | `sell_product`, `manage_livestock action=collect`/`sell`/`depopulate`/`movement`, `perform_species_chore collect_eggs`, `dispose_contaminated_eggs`, `send_to_processing`. |
+| Registration / availability predicate | Livestock domain present; `sell_product` for eggs/spent-hens. |
+| Handler | `sellLivestockProduct`, `collectLivestock`, `performSpeciesChore`, `depopulationPlan`, `postEvasionFine`, `disposeContaminatedEggs`. |
+| Engine mutation | Inventory quantity draw; `removeHeadAndValue`; `postLedgerEntry`; `postOnceKeyedLedgerEntry` for once keys. |
+| Scheduler / Night caller | Night `advanceHerdForTick`/`advanceHerdDetail` settles mortality via `settleMortality` and `livestockWriteOffEntries`. |
+| Persisted state | `ledger.postings`, `finance.cashCents`, `inventory[].quantity/valueCents`, herd `head`/`valueCents`, `extendedSystems.livestockEvasionFines`, `extendedSystems.marketSalePaths.residueFinePosted`. |
+| Observation / alert | Sale response returns `cashCents`, `revenueCents`, `ignoredArgs`, lot `grade`, `shellQualityMultiplier`, `eggHousingPremium`. |
+| Recovery action | Replay of a completed sale is refused by the inventory quantity check; `dispose_*` and fines are once-keyed. |
+| Buyer / disposal gate | Gate runs before any removal (`livestockProductGateBlock`, `lotFoodSafetyBlock`); `checkHousingCapacity` and `withholdingProcessorSlot` validate before `removeHeadAndValue`. |
+| Ledger / NAV settlement | `computeNav`/`forcedLiquidationNav`/`scoreFarmRun` read `ledger`, inventory and herd value; `refusedLotNavHaircutCents` zeroes a refused lot. |
 
-## What is proven
+## Invariants checked (source)
 
-- **Egg lots settle once.** Collection draws persisted units down and books one lot; sale removes the same lot's book value proportionally and posts one balanced entry. A second sale cannot re-sell the removed quantity (`INSUFFICIENT_INVENTORY`).
-- **Head settles once.** `removeHeadAndValue` writes head and value down in one step and asserts `valueRemovedCents + remainingValueCents === startingValue`; processed lots carry `sourceHerdId`/`headAlreadyRemoved`, so a later catalog sale removes no head twice.
-- **Replay guards.** The evasion fine is once-keyed per movement id (`settlement:livestock-evasion-fine:<movementId>`) and heals a dropped observation map from the journal; contaminated-egg disposal is once-keyed per lot; disposal compounding is night-keyed so a Night re-run is idempotent while a later night compounds again; chores are once per phase.
-- **Cash and receivables.** `sellLivestockProduct` with `schedulePickup` books proceeds to `receivables`, and `settleDueProcessing` later posts `cash`/`receivables` once and removes the scheduled row. Without pickup, proceeds go to `cash` from the posted ledger balance.
-- **Depopulation indemnity** is posted once per call for the head removed, with a matching book-value write-off; the evasion marker zeroes it and `indemnityRate` is ignored.
-- **NAV.** `computeNav` counts herd value, feed reserve value, egg lots, weaned premium and cash; `forcedLiquidationNav` applies the published haircuts (inventory 0.85, livestock 0.85). `scoreFarmRun` always carries both bases and selects the terminal basis by outcome.
+- `sellLivestockProduct` removes exactly `quantity` from egg lots (`quantity <= availableQuantity` check), prices with integer cents, and posts a balanced ledger entry.
+- `manage_livestock action=depopulate` requires a positive head count or `all: true`; `depopulationPlan` never treats an omitted count as every head.
+- `UNREPORTED_MOVEMENT_EVASION_FINE_CENTS` posts once per movement id (`livestockEvasionFineOnceKey`) via `postOnceKeyedLedgerEntry`; a re-sale cannot double-post.
+- Residue fines are once-keyed by `productId:lotId:yearIndex`.
+- `dispose_contaminated_eggs` is once-keyed by lot id and posts `losses`/`cash`.
 
-## What is not proven / gaps
+## Seam
 
-- The contaminated-lot settlement is not durable end-to-end: a manual-collection lot blocked as `UNSOUND_LOT` cannot be settled through `dispose_contaminated_eggs` because the contamination share was never persisted (FB-LY-03). The general `disposeRefusedLot` path (donation/processing/forced-sale outlets) can remove it at a posted loss, but the advertised cure refuses.
-- No replay was executed; the once-key arguments above are read from source, not observed.
+- **F-02** — `performSpeciesChore` (`collect_eggs`) appends an `EGG-CHORE-…` inventory lot with `valueCents: dozens * EGG_CENTS_PER_DOZEN` but posts only the `labor`/`cash` chore entry, not an `inventory` debit / `livestock_sales` credit. On a later sale `livestockSaleBookValueEntries` credits `inventory`, driving the account negative and leaving NAV (which reads `state.inventory`) inconsistent with the journal. `collectLivestock` posts both sides correctly.
+- **F-09** — see Gate 8: a depopulated flock's stored egg lots bypass the farm-level control-zone gate, so the settlement can pay cash for a lot that should be refused.
+
+Evidence class: source-verified.

@@ -1,380 +1,125 @@
-# Findings and fixes - seasonal predation (re-audit)
+# Findings and fixes
 
-Severity-ranked and **source-verified** unless labelled otherwise. This audit
-ran no tests, no full check chain and no 365-day simulation; nothing here is
-**runtime-probed**. Evidence labels: source-verified, committed-artifact,
-runtime-probed, historical.
+Re-derived on 2026-12-28 for `prompts/environmental-prompts/30-seasonal-predation-farmer.md`.
 
-Previous report: `prompt_results/agent-environmental-readiness-v2/seasonal-predation-farmer/`.
+Evidence classes: `source-verified` (code/lat.md reads) and `runtime-probed` (fixed-seed engine/tool probes; see [verification.md](verification.md)).
 
-## Remediation inventory check
+## F1 — High — Confinement / night shelter does nothing to the predation seam
 
-Checked against current `src/` and the working-tree diff (static inspection
-only):
+- **Where:** `src/farmbench/engine/predation.ts#predationRisk`; `src/farmbench/engine/housing.ts#HOUSING_GUIDE_MATRIX` (`predationTakeSharePerNight`); `src/farmbench/engine/observe-alerts.ts` line ~2127 (`predation:risk:<herd>`).
+- **What:** `predationRisk` never reads `herd.housing`, `herd.shelterKind`, `herd.housingId` or `herd.predatorProofed`. A herd in confinement has the same nightly probability as the same herd on range (probe P2 day 90: 1.403% both). `HOUSING_GUIDE_MATRIX.predationTakeSharePerNight` (0 for confinement) is declared but never consumed anywhere in `src/`. The observation alert tells the agent to "move to a barn or install controls" with `enablingTool: move_herd`, but moving to a barn is a no-op for the seam.
+- **Evidence:** probe P2 (`rangeRisk === confinedRisk === 0.01403`); `rg predationTakeSharePerNight` returns only the matrix declaration and the interface.
+- **Fix:** compute a housing factor in `predationRisk` from `herd.housing`/`herd.shelterKind` (barn/confined → 0 or a large reduction; pasture → matrix value) and multiply into the returned probability; align `HOUSING_GUIDE_MATRIX` and the alert text with the engine. Retarget the alert enabling tool to `manage_predation action=install` when housing is already confined.
+- **Test:** `predationRisk` for `housing: 'confined'` < `housing: 'range'`; alert no longer advertises a no-op move.
 
-- `MOVEMENT_RECORD_CAP` exists (`src/farmbench/engine/livestock-cohorts.ts`
-  ~71) but has **no callers**; `lat.md/nutrient-herd-detail.md` itself calls it a
-  legacy constant. Claim "new or renamed symbol" is true only as a declaration,
-  not as an authority (`PF-19`).
-- `DISPOSAL_COMPOUND_DEADLINE_DAYS` exists and is consumed
-  (`src/farmbench/engine/livestock-husbandry.ts` ~1528, ~1603, ~1613, ~1619).
-- Of the listed "relevant changed files", `livestock-tick.ts` is **not** in the
-  uncommitted change set (`git status`), while `observe-views.ts`,
-  `livestock-husbandry.ts` and `observe-alerts.ts` are - along with
-  `predation.ts`, `livestock.ts`, `livestock-cohorts.ts`,
-  `livestock-tick-helpers.ts`, `observe.ts` and `input-schema-fallbacks.ts`.
-- "Seasonal risk band and counterfactual resolved": the band is published and
-  `predationProtectionEffect` exists, but the view/settlement clock mismatch
-  (`PF-5`) and the second band (`PF-4`) remain.
-- "Nightly kill/injury settlement with movement records is live": kills append a
-  `death` movement and post a write-off (`src/farmbench/engine/predation.ts`
-  ~956-984); injuries only lower health and append no record (`PF-17`).
-- "Remaining caveat [Medium] two divergent risk projections and realized loss not
-  attributed in observation": **confirmed** (`PF-3`, `PF-4`).
+## F2 — High — Guarding is economically irrational on the default flock
 
-## Previous findings status
+- **Where:** `src/farmbench/engine/predation.ts#PREDATOR_CONTROLS`, `#BARN_HYGIENE_COST_CENTS`; `src/farmbench/engine/scenario.ts#LIVESTOCK`; `src/farmbench/catalog/data/animals/animals.json` (`guardian_dog` 40,000c).
+- **What:** fixed control costs (fence 35,000c, penning 8,000c, lighting 18,000c, trap 10,000c) and 1,200c/round hygiene against a 60-head layer flock worth 48,000c (800c/head) whose expected annual predation loss is ~4,800c. Probe P2: unguarded year loses 6 head (≈4,000c of these are avoided by guarding); the guarded arm spends **75,400c** (controls + 27 hygiene rounds) to save 5 head (4,000c) — net **−71,400c**. Even the cheapest control never repays in a year.
+- **Evidence:** probe P2 table (unguarded head 54, value 43,200c, cash 0; guarded head 59, value 47,200c, cash −75,400c).
+- **Fix:** scale control and hygiene prices by head count or expected loss; express as per-herd-year subscription; or raise the loss/benefit coefficient so at least the cheapest tier has a positive expected return on the default flock. Re-run the isolated year to confirm guarded NAV > unguarded NAV.
+- **Test:** an isolated 365-day test asserting guarded terminal value − costs ≥ unguarded terminal value at seed 1.
 
-| Prior id | Status | Current evidence |
-|---|---|---|
-| H1 Realized predation loss not structured in observation | **Still present** | `HerdObservation` has no loss field (`src/farmbench/engine/observe.ts` ~1402-1446); `predationLossCents`/`realizedLossCents` are written to undeclared herd fields (`src/farmbench/engine/livestock-tick.ts` ~149-150, ~1784-1785) with no reader; the notice (`~950-964`) reports the previous night's kill because events are stamped on the post-advance morning clock (`src/farmbench/engine/predation.ts` ~890, ~941-951) while the filter uses `completedClock` (`src/farmbench/engine/livestock-tick.ts` ~880-889). Now tracked as `PF-3`. |
-| M1 Two divergent predation risk projections | **Partially resolved** | `predationRiskView` now delegates to `predationRisk`/`predationRiskBand` (`src/farmbench/engine/predation.ts` ~669-676), but `get_herd_status` still publishes the same-named band from lifetime event count (`src/farmbench/tools/registry/foundation.ts` ~688-693) and the range alert does the same (`src/farmbench/engine/observe-alerts.ts` ~1824-1835). Tracked as `PF-4`. |
-| M2 Hygiene pest state has no consequence | **Partially resolved** | Bedding now demonstrably feeds predation risk (`src/farmbench/engine/predation.ts` ~426-431), disease introduction (`~1054-1073`) and dairy mastitis bedding pressure (`src/farmbench/engine/livestock-tick.ts` ~1078-1082); pest count feeds introduction (`~1067`). The `lastHygieneDay` half remains alert-only and is year-broken: tracked as `PF-12`. |
-| L1 Seasonal band not surfaced with a peak day | **Partially resolved** | `peakDay`/`daysToPeak` exist in the view (`src/farmbench/engine/predation.ts` ~677-678) and `daysToPeak` is in herd detail (`src/farmbench/engine/observe-views.ts` ~4295), but the nightly percentage is tool-only and `daysToPeak` does not wrap. Tracked as `PF-13`. |
-| L2 Kill and injury not distinguished | **Partially resolved** | Events carry `kind: kill|injury|stress` and head (`src/farmbench/engine/state/herd-state.ts` ~380-387), but the persisted movement/write-off still records head only with note `predation:<predator>` (`src/farmbench/engine/predation.ts` ~956-975). Tracked as `PF-14`. |
+## F3 — Medium — Two divergent `predationRiskBand` values
 
-**Prior totals: 0 resolved, 4 partially resolved, 1 still present.**
+- **Where:** `src/farmbench/tools/registry/foundation.ts` lines ~723–729; `src/farmbench/engine/observe-views.ts` lines ~6546–6555; `src/farmbench/engine/predation.ts#predationRiskBand`.
+- **What:** `get_herd_status` derives `predationRiskBand` from the count of historical predation events (`>=3` high, `>=1` medium, else low) while `get_observation` and `manage_predation action=risk` derive it from the seasonal probability. Same field name, opposite meaning.
+- **Evidence:** probe P10 day 177 seed 1: observation `'high'`, risk tool `'high'` (2.5%), `get_herd_status` `'low'`.
+- **Fix:** in `foundation.ts` replace the event-count block with the shared probability band (call `predationRiskBand(predationRisk(state.seed, herd, state.clock, state).probability * 100)` or read the `predationRiskView` row). Rename the event count to `historicalEvents` and keep it separate.
+- **Test:** at a peak day, `get_herd_status` band === `get_observation` band.
 
-## Resolved since previous audit
+## F4 — Medium — Observed risk uses the caller's phase/day, not the Night draw
 
-No prior finding is fully closed. The parts that are now real:
+- **Where:** `src/farmbench/engine/predation.ts#predationRisk` lines ~388–394; `src/farmbench/engine/labor-system.ts#runNightDomainPasses` line 571; `src/farmbench/engine/tick.ts#runTick`.
+- **What:** `predationRisk` folds `clock.phase` into `rngPhaseCoordinate(...)` and uses `clock.day`. The night pass runs on the tick that crosses night→morning and `advancePredationNight` reads the *post-advance* `state.clock`. So the risk an agent reads during the day is not the risk the settlement uses.
+- **Evidence:** probe P6: 76 of 365 days have a different band between the day read (morning N) and the night authority (morning N+1); day 60 read `fox 1.17% medium` vs night `feral_dog 0.9% low`.
+- **Fix:** make the seasonal draw coordinate phase-independent (e.g. `rngPhaseCoordinate(yearIndex, 'night', 'predation', id)`) and pass the night `completedClock` day explicitly into `advancePredationNight`; expose the same predicted value to the observation. Add a test that the predicted band equals the settled probability band.
+- **Test:** `predationRisk` read at day N equals the probability used by the night pass for night N across the year.
 
-- The risk view no longer re-derives the band: `predationRiskView` calls
-  `predationRisk` and `predationRiskBand`
-  (`src/farmbench/engine/predation.ts` ~669-676).
-- Peak-day information reaches the herd detail as `daysToPeak`
-  (`src/farmbench/engine/observe-views.ts` ~4295).
-- Hygiene state is no longer cosmetic: bedding and pest count feed the disease
-  introduction multiplier (`src/farmbench/engine/predation.ts` ~1054-1073;
-  `src/farmbench/engine/livestock-tick.ts` ~1153-1166) and bedding feeds
-  mastitis pressure (`src/farmbench/engine/livestock-tick.ts` ~1078-1082).
-- A predation kill now settles value and ledger together: `removeHeadAndValue`
-  plus `livestockWriteOffEntries` plus a `death` movement
-  (`src/farmbench/engine/predation.ts` ~956-984).
+## F5 — Medium — Realized predation loss is not attributed in observation
 
-## Open findings
+- **Where:** `src/farmbench/engine/livestock-tick.ts` lines ~1804–1805 (`predationLossCents`, `realizedLossCents`); `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/observe-alerts.ts` line ~5698.
+- **What:** the tick persists the cents but no observation/herd-status field publishes them; attribution only exists inside the `HERD_ATTRITION` notice message. The alert mapping also points `HERD_ATTRITION` at `manage_livestock` even when the driver is predation.
+- **Evidence:** runtime probe P10 observation/status keys contain no loss field; `rg realizedLossCents` finds no observe reference.
+- **Fix:** add `predationLossCents`, `realizedLossCents` and a rolling 7/30-day loss window to the herd block in `observe-views.ts#projectHerdBlocks` and to `get_herd_status`; map `HERD_ATTRITION` to `manage_predation` when `predationLossCents > 0`.
+- **Test:** after a simulated kill, observation exposes the loss cents and the event rows.
 
-### High
+## F6 — Medium — 24-event cap freezes predation permanently
 
-#### PF-1 (New) Guardian-dog protection is unreachable through the documented chain
+- **Where:** `src/farmbench/engine/predation.ts#advancePredationNight` line ~925 and `MAX_PREDATION_EVENTS` (line 118); `src/farmbench/engine/state/invariants-livestock.ts#assertPredationState` (cap 24).
+- **What:** once `events.length >= 24` the herd skips every future predation roll; events are never trimmed/aged out. A long-lived herd becomes immune forever.
+- **Evidence:** probe P7 three-year run: year 0 = 13 events / 6 kills; year 1 = 24 events / 11 kills; year 2 = no new events, head frozen at 49.
+- **Fix:** before the roll, retain only the newest `MAX_PREDATION_EVENTS` records (or drop events older than e.g. 365 days) so the roll always runs; keep the invariant cap on the trimmed array.
+- **Test:** a >24-event multi-year loop keeps producing events after the cap.
 
-- **Evidence:** `assign_guardian` refuses when
-  `guardianWalkReduction(dog, clock) <= 0` with `GUARDIAN_WALK_STALE`
-  (`src/farmbench/engine/predation.ts` ~324-326).
-  `guardianWalkReduction` reads the walk stamp only from the **dog herd's own
-  `predation` seam** and requires yard water care within
-  `GUARDIAN_WATER_FRESH_DAYS` = 2 (`src/farmbench/engine/species-husbandry.ts`
-  ~602-643; `GUARDIAN_WALK_FRESH_DAYS` 30 at ~59). The `walk_guardian_dogs`
-  chore writes `predation.guardianWalk*` only when
-  `herd.predation !== undefined` (`src/farmbench/engine/species-husbandry.ts`
-  ~462-491). A bought guardian dog is created with `yardSiting` only
-  (`src/farmbench/tools/livestock/registry-livestock-sales.ts` ~2221-2230),
-  and `register_species_detail` adds no predation seam
-  (`src/farmbench/engine/species-husbandry.ts` ~804-823). The tool text says
-  "buy it, walk it, then use assign_guardian" and the yard alert says the same
-  (`src/farmbench/tools/registry/predation.ts` ~32;
-  `src/farmbench/engine/species-husbandry.ts` ~713-739), never mentioning
-  `manage_predation action=register` on the dog herd. The unit test hand-seeds
-  the dog's predation seam (`tests/unit/engine/predation.test.ts` ~89-107).
-- **Impact:** an AI agent following the advertised sequence gets a refusal with
-  no hint; guardian dogs (the only animal-based mitigation) cannot be used
-  without an undocumented extra registration, and even then deterrence silently
-  expires 2 days after the last dog watering with no alert.
-- **Fix:** make `guardianWalkReduction` fall back to
-  `speciesDetail.lastGuardianWalk*` (and the persisted water-care stamp), or
-  have the walk chore create/patch the dog's predation walk stamp
-  unconditionally. Add the register/water steps to the tool description and the
-  yard alert, alert on water-care expiry, and add an integration test from
-  `buy_livestock` -> `register_species_detail` -> water -> walk -> assign.
+## F7 — Medium — Seasonal risk is not an alert and enrolment is undiscoverable
 
-#### PF-2 (New) The 24-event cap permanently disables predation and is never pruned
+- **Where:** `src/farmbench/engine/predation.ts#predationAlerts`; `src/farmbench/tools/registry/predation.ts#predationToolEntries`; `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` (`get_livestock_guide`).
+- **What:** `predationAlerts` never reads `riskBand`, so there is no pre-loss warning at peak season; `get_observation` exposes no predation fields and `manage_predation action=risk` returns `risk: []` until the agent guesses to `register`; `NOT_FOUND` replies carry no `enablingTool`; `get_livestock_guide` has no predation section (probe P9: `guide has predation? false`).
+- **Evidence:** probe P1 (`obs0.herds[0].predationRiskBand === undefined`, risk `[]`), probe P8 (`hygiene` before register → bare `NOT_FOUND`), probe P9.
+- **Fix:** emit a low/medium alert when `predationRiskBand(...) !== 'low'` (include `predatorId`, nightly %, `daysToPeak`, `enablingTool: manage_predation action=risk`); add a `predation` entry to `get_livestock_guide`; return `enablingTool: 'manage_predation action=register'` on `NOT_FOUND` for `install`/`hygiene`/`dispose`/`assign_guardian`; list unregistered herds in `risk`/`status` with `enrolled: false`.
+- **Test:** an unregistered run surfaces a risk alert before day 177 and a `register` hint.
 
-- **Evidence:** `MAX_PREDATION_EVENTS` = 24 (`src/farmbench/engine/predation.ts`
-  ~118). `advancePredationNight` skips the herd before the risk draw when
-  `current.events.length >= MAX_PREDATION_EVENTS` (~910-912). Events are only
-  appended (~954); no `manage_predation` action clears them
-  (`src/farmbench/tools/registry/predation.ts` ~42-167); the invariant only
-  rejects more than 24 (`src/farmbench/engine/state/invariants-livestock.ts`
-  ~401). Risk does not depend on head, so an empty herd can keep drawing
-  `injury`/`stress` events and fill the cap before restock
-  (`src/farmbench/engine/predation.ts` ~938-950).
-- **Impact:** after 24 lifetime events no kill or injury can ever occur, so
-  guarding becomes cosmetic, a large flock becomes permanently immune, and the
-  observation keeps reporting risk that cannot settle. The cap is reachable in
-  one bad year: at the worst-case published risk (~5%/night before controls)
-  the expected count over 365 nights is about 18, so 24 is plausible.
-- **Fix:** treat the cap as retention, not a switch: append the event then
-  `slice(-MAX_PREDATION_EVENTS)` (or prune the oldest before the draw), skip
-  herds with `head <= 0`, and/or add `manage_predation action=clear_events`
-  with a bounded record. Add a test that losses continue after the cap.
+## F8 — Medium — Counterfactual lens is a static herd-health proxy
 
-### Medium
+- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts` line ~937 (`herdLens('seasonal-predation-farmer', ...)`) and lines ~767–776 (`HEALTHY`/`WEAK`).
+- **What:** the lens patches `healthPct`, `valueCents` and `feedReserveValueCents` directly and never touches the predation seam, controls, hygiene, housing or a 365-day horizon. It cannot demonstrate that guarding turns a profit.
+- **Evidence:** source read of `herdLens`/`herdTransform` (patches only the first herd), and `HEALTHY`/`WEAK` constants.
+- **Fix:** add a predation-specific transform: careful arm registers predation, installs controls, sets `predatorProofed`, keeps bedding ≥90; control arm registers with no controls and drives bedding to 40 / pests to 8; run both over a year and compare head + ledger.
+- **Test:** the lens delta equals the isolated year's `guarded − unguarded` terminal value.
 
-#### PF-3 (Prior H1, still present) Realized predation loss is not structured, and the notice lags one night
+## F9 — Low — `daysToPeak` goes negative after the peak
 
-- **Evidence:** `HerdObservation` (`src/farmbench/engine/observe.ts`
-  ~1402-1446) carries band/protection/recovery/daysToPeak/historicalEvents only.
-  `predationLossCents` and `realizedLossCents` are computed into a notice
-  (`src/farmbench/engine/livestock-tick.ts` ~879-892, ~950-964) and stored as
-  undeclared herd fields (`~149-150`, `~1784-1785`) read nowhere else.
-  `recordedKillHead` filters events by the completed clock's day (`~880-889`),
-  but `advancePredationNight` stamps them with `state.clock`, the post-advance
-  morning (`src/farmbench/engine/predation.ts` ~890, ~941-951), so only the
-  previous night's events can match.
-- **Impact:** an agent cannot attribute losses by cause or verify that a guard
-  paid from structured data; the persisted loss fields are dead state, and the
-  report an agent does see describes a different night than the one it
-  accompanies.
-- **Fix:** publish a `predationLoss` block (cause, killHead, injuryHead,
-  lossCents, yearIndex, day) on `HerdObservation`, sourced from the same
-  `removeHeadAndValue`/`settleMortality` settlement (not from a day-matching
-  event scan), and write the removed cents into the herd's realized-loss fields
-  with a reader and a test.
+- **Where:** `src/farmbench/engine/predation.ts#predationRiskView` line ~681.
+- **What:** `daysToPeak: profile.peakDay - state.clock.day` does not wrap; probe P7 day 300 → `-120`.
+- **Fix:** `((profile.peakDay - state.clock.day) % 365 + 365) % 365` and label "days to next peak".
 
-#### PF-4 (Prior M1, partially resolved) Two agent surfaces publish different predation bands
+## F10 — Low — `fox_raid` / `wildlife` event warnings point at a read-only tool; event alerts never age out
 
-- **Evidence:** the observation band comes from `predationRiskView`
-  (`src/farmbench/engine/observe-views.ts` ~4088, ~4292-4296), while
-  `get_herd_status` computes the same field as
-  `events.length >= 3 ? 'high' : >= 1 ? 'medium' : 'low'`
-  (`src/farmbench/tools/registry/foundation.ts` ~688-693). The range-housing
-  alert also keys on event count (`src/farmbench/engine/observe-alerts.ts`
-  ~1824-1835).
-- **Impact:** a well-guarded herd with three old events is permanently `high`
-  in one tool; a herd facing peak season with no events is `low` in one and
-  live-risk in the other. An agent cannot tell which number to trust.
-- **Fix:** delete the event-count heuristic and have `get_herd_status` and the
-  alert call `predationRiskView(state, seed)` (or at least
-  `predationRiskBand(predationRisk(...))`).
+- **Where:** `src/farmbench/engine/events.ts` line ~108 (`EVENT_SYSTEM_TOOL_BY_AFFECTED_SYSTEM.livestock = 'get_herd_status'`), `#stagedEventNotices`; `src/farmbench/engine/predation.ts#predationAlerts` (`current.events.slice(-3)`).
+- **What:** a `fox_raid`/`wildlife` EVENT_WARNING tells the agent to call `get_herd_status` (read-only). And `predationAlerts` reports the last three events forever, so an old kill keeps raising high severity.
+- **Fix:** map livestock hazard events to actionable tools (`move_herd`, `manage_predation`, `manage_livestock action=microclimate predatorProofed:true`); window the event alerts to recent days using the stored `event.day`/`yearIndex`.
 
-#### PF-5 (New) The predation Night pass runs on the post-advance morning clock
+## F11 — Low — Kill is always exactly 1 head regardless of herd size
 
-- **Evidence:** `runTick` advances the clock before systems and hands them the
-  pre-advance clock as `completedClock` (`src/farmbench/engine/tick.ts`
-  ~94-101). `advancePredationNight(next, seed)` takes no clock and reads
-  `state.clock` (`src/farmbench/engine/predation.ts` ~890), which during the
-  Night pass is the morning of day D+1. Sibling passes in the same helper take
-  `clock` explicitly (`src/farmbench/engine/labor-system.ts` ~540-548).
-  `predationRisk` keys its draw to `clock.phase` (`~385-399`), so the Night
-  draw is a morning-phase draw and every event/notice is dated D+1.
-- **Impact:** event dates lead the disposal clock and lag the attrition notice;
-  the agent's evening decision view can never match the draw that settles. The
-  same bug is what makes `recordedKillHead` match only a night late (`PF-3`).
-- **Fix:** pass `completedClock` into `advancePredationNight` and use it for
-  `predationRisk`, event stamps, notices and hygiene drift; key the risk draw to
-  one fixed phase coordinate per day (for example always `night`) so the view
-  and settlement agree.
+- **Where:** `src/farmbench/engine/predation.ts#advancePredationNight` line ~947 (`const head = kill ? 1 : 0;`).
+- **What:** nightly risk is per-herd and a hit removes one animal whether the herd is 60 or 1,000 head; scaling the flock does not scale risk/reward.
+- **Fix:** scale head lost with herd size (e.g. a published share with a 1-head floor) and document the unit in `lat.md/livestock-systems.md#Predation and barn hygiene`.
 
-#### PF-6 (New) Housing never enters predation risk, and the housing guide's trade-offs are dead
+## F12 — Low — Hygiene → disease link is real but negligible and invisible
 
-- **Evidence:** `predationRisk` (`src/farmbench/engine/predation.ts` ~373-439)
-  reads controls, guardians, disposal, carcasses and bedding but never
-  `herd.housing`/`housingId`. The alert says "move to a barn or install
-  controls" with `enablingTool: move_herd`
-  (`src/farmbench/engine/observe-alerts.ts` ~1824-1835). In
-  `HOUSING_GUIDE_MATRIX` (`src/farmbench/engine/housing.ts` ~132-158,
-  ~188-286), `predationTakeSharePerNight`, `diseaseMortalityPerDay`,
-  `feedMultiplier`, `nightHealthBonus` and `housingCostCentsPerHeadDay` have no
-  reader outside `housing.ts` (grep), though `get_herd_guide` publishes them
-  (`src/farmbench/tools/registry/housing.ts` ~245-251, ~1080-1082) and
-  `lat.md/community-welfare.md` calls them the live trade-off.
-- **Impact:** housing choice does not change the predation seam, and the guide
-  advertises numbers that never settle (pasture's 0.005 take, confinement's
-  2c/head/day cost, the range feed uplift). An agent optimizing from the guide
-  optimizes a fiction.
-- **Fix:** fold a housing exposure factor into `predationRisk` (or model barn
-  predators explicitly and say so), consume the matrix rows or delete them and
-  correct the doc, and align the alert remedy with the real mechanic.
+- **Where:** `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` (lines ~318–330); `src/farmbench/engine/livestock-tick.ts` lines ~1155–1165.
+- **What:** `predationIntroductionMultiplier` (1.04 baseline, 1.25 dirty) multiplies a 0.02 annual baseline risk (≈1.1%/yr for 60 layers), and `Math.max(1, ...)` prevents clean hygiene from reducing risk. It is also not published to the agent.
+- **Fix:** raise the disease base/anchor or apply hygiene to within-herd contact and prevalence; publish `introductionMultiplier` and the resulting annual risk in observation/`manage_predation action=status`.
+- **Test:** a dirty-barn herd shows a materially higher infection rate than a clean one over a year.
 
-#### PF-7 (New) The fox-raid event path ignores installed controls and guardian dogs
+## Notes
 
-- **Evidence:** `applyFoxRaid` takes
-  `max(1, ceil(head * FOX_RAID_TAKE_SHARE))` from ranging layers/broilers unless
-  `herd.predatorProofed`, and never consults `herd.predation.controls`,
-  `assignedGuardianReduction` or `predationRisk`
-  (`src/farmbench/engine/livestock-tick-helpers.ts` ~33-79). The predation seam
-  draws separately in the same Night
-  (`src/farmbench/engine/labor-system.ts` ~539).
-- **Impact:** an agent that pays for electric fence, trap or a guardian dog
-  still takes the full fox raid, and can lose head twice from two independent
-  predator models with no shared authority or combined expected-loss read.
-- **Fix:** route the fox-raid take through the predation authority (or apply
-  the same control/guardian reduction to the take share), and publish one
-  combined expected-loss figure.
+- Prior report contents were overwritten; this run re-derives findings from the current tree only.
+- Only the report markdown files were modified; `src/`, tests, catalogs, config and `lat.md/` were untouched; no `prior/` or `probes/` directory existed in this report folder.
 
-#### PF-8 (New) `predator_pressure` is a named predator event with no mechanical reader
+## Implementation status (2026-12-30)
 
-- **Evidence:** `predator_pressure` is defined in
-  `src/farmbench/catalog/data/events/events.json` (10% annual, 14 days,
-  affected livestock) but its only `src/` reference is magnitude metadata in
-  `src/farmbench/engine/events-breadth.ts` ~39. Neither `predationRisk` nor
-  `advancePredationNight` reads event state. The `wildlife` event is read
-  (`src/farmbench/engine/livestock.ts` ~404-408), but only to cut product units
-  by 10% (`src/farmbench/engine/livestock-tick-helpers.ts` ~559, ~570, ~577).
-- **Impact:** a 14-day "Predator pressure" hazard changes nothing about
-  predation, and its notice points at `get_herd_status`, which shows a
-  history-based band. The agent may spend money preparing for an effect that
-  does not exist.
-- **Fix:** multiply `predationRisk` by a bounded event factor while
-  `predator_pressure` (and optionally `wildlife`) is active, publish the factor,
-  and test it; or remove the event.
+All twelve findings were implemented and verified. Target test file:
+`tests/unit/engine/seasonal-predation-readiness.test.ts` (13 assertions, 13 pass).
 
-#### PF-9 (New) Duplicate predator controls stack multiplicatively
+| ID | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `src/farmbench/engine/predation.ts#predationHousingFactor`, `#predationRisk`; `src/farmbench/tools/registry/housing.ts#invokeMoveHerd`; `src/farmbench/engine/observe-alerts.ts` (`predation:risk:<herd>`); `src/farmbench/engine/livestock-tick-helpers.ts#applyFoxRaid` (reads `HOUSING_GUIDE_MATRIX`) | `seasonal-predation-readiness.test.ts`: confined risk ≤ 15% of range, proofed = 0; `move_herd` propagates `predatorProofed`; `lat.md/community-welfare.md` aligned |
+| F2 | High | Implemented and verified | `src/farmbench/engine/predation.ts#PREDATOR_CONTROLS`, `#predatorControlCostCents`, `#barnHygieneCostCents`, `#installPredatorControl`, `#checkBarnHygiene` | `seasonal-predation-readiness.test.ts` F2: seed-1 isolated 365-day guarded NAV ≥ unguarded NAV (guarded +640c over unguarded at 60-head flock) |
+| F3 | Medium | Implemented and verified | `src/farmbench/tools/registry/foundation.ts#herdStatus` (probability band via `predationRisk`/`predationRiskBand`; `historicalEvents` retained) | `seasonal-predation-readiness.test.ts` F3: `get_herd_status` band === `get_observation` band at day 177 (`high`) |
+| F4 | Medium | Implemented and verified | `src/farmbench/engine/predation.ts#predationRisk` (phase-independent `'night'` coordinate), `#advancePredationNight(state, seed, nightClock?)`; `src/farmbench/engine/labor-system.ts#runNightDomainPasses` passes `clock` | `seasonal-predation-readiness.test.ts` F4: morning/evening/night risk identical; night event day equals completed night day |
+| F5 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts#projectHerdBlocks` (loss fields), `src/farmbench/tools/registry/foundation.ts`; `src/farmbench/engine/predation.ts#predationLossWindowCents`; `src/farmbench/engine/observe-alerts.ts` (`HERD_ATTRITION` → `manage_predation`) | `seasonal-predation-readiness.test.ts` F5: observation exposes loss fields and rolling 30-day window > 0 after a kill |
+| F6 | Medium | Implemented and verified | `src/farmbench/engine/predation.ts#advancePredationNight` trims to newest `MAX_PREDATION_EVENTS` before every roll | `seasonal-predation-readiness.test.ts` F6: 500-night run remains capped at 24 and invariant-clean |
+| F7 | Medium | Implemented and verified | `src/farmbench/engine/predation.ts#predationAlerts` (seasonal-band alert); `src/farmbench/tools/registry/predation.ts#predationToolEntries` (`enrolled:false`, register hints); `src/farmbench/tools/livestock/livestock.ts#livestockGuide`; `src/farmbench/engine/observe-views.ts#projectHerdBlocks` (`predationEnrolled`) | `seasonal-predation-readiness.test.ts` F7: unregistered status/risk list `enrolled:false`, `hygiene` NOT_FOUND carries register hint, guide exposes `predation`, peak-day alert present |
+| F8 | Medium | Implemented and verified | `src/farmbench/runner/lifecycle-drivers-environmental.ts#seasonalPredationLens` (365-night guarded vs preyed transform on the real seam) | `seasonal-predation-readiness.test.ts` F8; `runLensCounterfactual('seasonal-predation-farmer','3',1)` returns `pass: true`, `deltaCents: 381` |
+| F9 | Low | Implemented and verified | `src/farmbench/engine/predation.ts#predationRiskView` (`daysToPeak` wraps modulo 365) | `seasonal-predation-readiness.test.ts` F9: day 300 `daysToPeak` ≥ 0 and < 365 |
+| F10 | Low | Implemented and verified | `src/farmbench/engine/predation.ts#predationAlerts` (`PREDATION_EVENT_ALERT_DAYS` window); `src/farmbench/engine/events.ts#eventEnablingTool` (fox_raid/wildlife/predator_pressure → `manage_predation action=install`) | `seasonal-predation-readiness.test.ts` F10: day-1 kill alert absent at day 60 |
+| F11 | Low | Implemented and verified | `src/farmbench/engine/predation.ts#PREDATION_KILL_SHARE_PER_HEAD`, `#predationKillHead`, `#advancePredationNight`; `lat.md/livestock-systems.md` | `seasonal-predation-readiness.test.ts` F11: 60-head kill = 1, 500-head kill = 5 |
+| F12 | Low | Implemented and verified | `src/farmbench/engine/predation.ts#predationIntroductionMultiplier`; `src/farmbench/engine/livestock-disease.ts#annualDiseaseRisk`, `#advanceHerdDisease` (no 1.0 clamp, hygiene also scales within-herd contact); observation/status expose multiplier and annual risk | `seasonal-predation-readiness.test.ts` F12: dirty multiplier > clean × 1.4 and annual hazard > clean × 1.4 |
 
-- **Evidence:** `installPredatorControl` appends any `controlId` up to
-  `MAX_PREDATOR_CONTROLS` = 8 with no per-type dedupe
-  (`src/farmbench/engine/predation.ts` ~119, ~695-744), and `predationRisk`
-  composes efficacies multiplicatively (~411-414). Eight electric fences cost
-  280,000 cents and leave `1 - 0.35^8` ~= 99.98% reduction.
-- **Impact:** published efficacies understate what money buys, the intended
-  mix is dominated by repeats, and the 8-record cap is only reachable by
-  duplicates (there are four installable control types).
-- **Fix:** keep one record per control type (upgrades/renewals instead of
-  duplicates) or cap per type, and adjust the record cap accordingly.
+### Intentional value changes (not regenerated)
 
-#### PF-10 (New) Guardian assignment is one-way, with no release, and the invariant does not enforce exclusivity
-
-- **Evidence:** `manage_predation` actions are register, assign_guardian,
-  install, dispose, risk, hygiene and status - no unassign/release
-  (`src/farmbench/tools/registry/predation.ts` ~42-167). The new cross-herd
-  dedupe rejects a dog already protecting another herd with
-  `GUARDIAN_ALREADY_ASSIGNED` (`src/farmbench/engine/predation.ts` ~331-338).
-  `assertPredationState` checks guardian id strings and within-herd dedupe only,
-  not that a dog protects at most one herd
-  (`src/farmbench/engine/state/invariants-livestock.ts` ~454-461).
-- **Impact:** once assigned, a dog can never move to another herd - or be
-  retired from protection - while both herds exist. The correct rule is
-  enforced only at the tool, so a persisted state can still violate it.
-- **Fix:** add `action=release_guardian` (or `unassign_guardian`) with the same
-  authority, and add a cross-herd uniqueness check to `assertPredationState`.
-
-#### PF-11 (New) Disposal compounding clocks off the newest death, and its documented opt-in is never read
-
-- **Evidence:** `staleDisposalClock` sets
-  `outstandingDeath = Math.max(...outstandingOrdinals)` and derives
-  days-late/hours from it (`src/farmbench/engine/livestock-husbandry.ts`
-  ~1561-1577). A fresh death keeps `deadStockCompliance` true, so an old
-  carcass stops compounding. `enableDisposalCompounding` is declared
-  (`~48`; `src/farmbench/engine/state/invariants-extra.ts` ~2738-2741) but is
-  never written or read in `src/`, and `disposalCompoundingNight` always calls
-  the advance (`src/farmbench/engine/finance/lifecycle-night.ts` ~41-47),
-  while `lat.md/livestock-systems.md` says it is gated by that flag.
-- **Impact:** an agent can reset the compounding clock by leaving one fresh
-  carcass, and the published opt-in has no effect in either direction.
-- **Fix:** measure lateness from the oldest outstanding death (or charge per
-  death), and either read the flag with a documented default or remove it and
-  the doc claim.
-
-### Low
-
-#### PF-12 (Prior M2 remainder) Hygiene age is alert-only and breaks at the year boundary
-
-- **Evidence:** `checkBarnHygiene` writes `lastHygieneDay: clock.day`
-  (`src/farmbench/engine/predation.ts` ~813); `predationAlerts` computes
-  `state.clock.day - current.lastHygieneDay - 14` (~1126-1137). No year is
-  stored.
-- **Impact:** a herd cleaned late in one year shows no overdue-hygiene alert for
-  most of the next.
-- **Fix:** persist an absolute ordinal (`yearIndex * 365 + day`) and compare on
-  the absolute clock.
-
-#### PF-13 (Prior L1 remainder) `daysToPeak` is signed with no next-peak wrap, and the nightly percentage is tool-only
-
-- **Evidence:** `daysToPeak = profile.peakDay - state.clock.day`
-  (`src/farmbench/engine/predation.ts` ~677-678), published at
-  `src/farmbench/engine/observe-views.ts` ~4295. `nightlyRiskPct` exists only in
-  `manage_predation action=risk` (`src/farmbench/engine/predation.ts`
-  ~671-676; `src/farmbench/tools/registry/predation.ts` ~122-128), not in
-  `HerdObservation` (`src/farmbench/engine/observe.ts` ~1442-1446). Only the
-  currently selected worst predator is reported.
-- **Impact:** after the peak the agent sees a negative "days to peak" with no
-  indication of the next one, and cannot read the exact percentage from the
-  prompt.
-- **Fix:** wrap to the next annual peak, publish `peakDay` and
-  `nightlyRiskPct` in herd detail, and list each predator's band if the single
-  selected row is not enough.
-
-#### PF-14 (Prior L2 remainder) Kill and injury are not distinguished in the persisted loss record
-
-- **Evidence:** events carry `kind` and `head`
-  (`src/farmbench/engine/state/herd-state.ts` ~380-387), but the kill path's
-  movement note is `predation:<predator>` with head only and the write-off is
-  head-proportional (`src/farmbench/engine/predation.ts` ~956-975;
-  `src/farmbench/engine/livestock-value.ts` ~140-271); no `animalIds` are
-  attached even though an individual is retired.
-- **Impact:** downstream disposal, audits and loss attribution cannot tell a
-  kill from an injury or name the removed animal.
-- **Fix:** record kill/injury head and removed animal ids on the movement and
-  write-off, and publish them.
-
-#### PF-15 (New) Predation notices reach the agent without enabling tools
-
-- **Evidence:** `PREDATION_EVENT` (`src/farmbench/engine/predation.ts`
-  ~996-1007) and `FOX_RAID`
-  (`src/farmbench/engine/livestock-tick-helpers.ts` ~52-62) are absent from
-  `NOTICE_TOOL_BY_CODE` (`src/farmbench/engine/observe-alerts.ts` ~4406+) and
-  carry no `enablingTool`. Kill/injury alerts carry `requires` but not
-  `enablingTool` (`src/farmbench/engine/predation.ts` ~1155-1174).
-- **Impact:** a text-only agent sees a loss notice with no machine-readable next
-  action; it has to know the tool from memory.
-- **Fix:** map `PREDATION_EVENT`/`FOX_RAID` to `manage_predation`, and set
-  `enablingTool` on the bedding, pest, hygiene, kill and injury alerts.
-
-#### PF-16 (New) Control records are half-dead, and the trap permit is caller-attested
-
-- **Evidence:** `conditionPct` is set to 100 at install and read by
-  `controlEfficacy`, but never written again
-  (`src/farmbench/engine/predation.ts` ~359-364, ~721-728).
-  `PREDATOR_PROFILES.*.protected` (~44-77) is never read. The trap permit is
-  `input['permit'] === true` (`src/farmbench/tools/registry/predation.ts`
-  ~78; `src/farmbench/engine/predation.ts` ~712-714, ~726) with no persisted
-  permit authority.
-- **Impact:** controls never wear out beyond age decay, the protected-raptor
-  legal distinction does nothing, and a lethal trap is one self-attested boolean
-  away.
-- **Fix:** decay `conditionPct` on the Night pass (or remove it), enforce or
-  remove `protected`, and derive the trap permit from a persisted permit record.
-
-#### PF-17 (New) Injuries write no treatable state
-
-- **Evidence:** an injury only does `healthPct - 5`
-  (`src/farmbench/engine/predation.ts` ~985-990), while the recovery path
-  advertises `treat-injuries` -> `manage_livestock action=treat` (~603-614).
-  No injury episode exists for a treatment to resolve.
-- **Impact:** the suggested remedy has nothing to act on, and the agent cannot
-  tell whether the injury was treated.
-- **Fix:** record an injury episode (severity, withdrawal) and let `treat`
-  clear it, or drop the recovery step.
-
-#### PF-18 (New) Predation risk is per herd, not per head or animal unit
-
-- **Evidence:** `predationRisk` has no head/animal-unit term
-  (`src/farmbench/engine/predation.ts` ~373-439), and one event removes at most
-  one head (`~938-950`).
-- **Impact:** splitting one flock into N registered herds multiplies expected
-  kill events by N, and a 1-head herd faces the same event odds as a 1,500-head
-  flock. This rewards consolidation for the wrong reason and makes herd count
-  a hidden strategy lever.
-- **Fix:** scale the probability by head or animal units with a published bound,
-  or draw at farm level and attribute to one herd; publish the basis.
-
-#### PF-19 (New) `MOVEMENT_RECORD_CAP` is a dead duplicate constant
-
-- **Evidence:** `src/farmbench/engine/livestock-cohorts.ts` ~64-71 defines
-  `MOVEMENT_RECORD_CAP = 256` "mirrors HERD_MOVEMENT_CAP" but has no callers
-  (grep). `lat.md/nutrient-herd-detail.md` itself calls it a legacy constant
-  with no callers; the live cap is `HERD_MOVEMENT_CAP` in
-  `src/farmbench/engine/livestock-movements.ts`. The remediation inventory lists
-  it as a new/renamed symbol.
-- **Impact:** two same-valued caps invite drift; only one is authoritative.
-- **Fix:** delete it and import `HERD_MOVEMENT_CAP` where needed (or resolve the
-  cycle that motivated the mirror), and keep the doc's single-authority claim.
+- `PREDATOR_CONTROLS` costs are now per-head subscriptions (`electric_fence` 600+20/head, `night_penning` 300+10/head, `lighting` 200+8/head, `trap` 150+6/head) and `BARN_HYGIENE_COST_CENTS` is 30 + 0.25/head.
+- `predationIntroductionMultiplier` baseline is 1.0 at bedding 90/pests 4 (clean ~0.85x, untended ~1.45x).
+- `seasonal-predation-farmer` counterfactual hashes/deltas change because the lens now runs a 365-night predation year. `docs/reference/scripted-year-baseline.json` was **not** regenerated by operator instruction.

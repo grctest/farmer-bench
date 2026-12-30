@@ -1,61 +1,84 @@
-# Stage 5 - Default recording: does a default mutate standing durably?
+# Stage 5 — Default recording
 
-**Intent (docs).** `lat.md/community-welfare.md#Counterparty reputation`: scores are "moved on
-defaults by `recordDefaultReputation`". `lat.md/compliance-trade.md#Finance, certification and
-program authority`: "Credit defaults persist a rating band and lender standing through
-`recordLoanDefaultConsequences`."
+## Scope
 
-## Implementation
+Call `recordDefaultReputation`; does a default mutate standing durably?
 
-`src/farmbench/engine/reputation.ts#recordDefaultReputation` (lines 262-274):
+## What the helper does
+
+`src/farmbench/engine/reputation.ts#recordDefaultReputation` (line 262):
 
 ```ts
 const hit = lostCents > 100_000 ? 30 : 25;
 return adjustReputation(state, counterpartyId, -hit, 'forward contract defaulted');
 ```
 
-`adjustReputation` (196-249) clamps the score to 0..100, increments `defaults` because the reason
-contains `default`, stamps the clock and reason, and returns a new `FarmState.reputation` map. The
-write is durable state guarded by `assertReputation` at the Night close.
+It is a pure state write through `adjustReputation`: score moves by −25 or −30,
+`defaults` increments (because the reason contains `default`), `lastReason` is
+set, and the record is persisted under `state.reputation.counterparties[key]`.
+It does **not** write `marketSalePaths.blacklistedBuyers` and does **not**
+consult `buyerStandingBlock`.
 
-Live callers (source-verified):
+## Live callers
 
-- `src/farmbench/engine/marketing-contracts.ts` line 1037 - buyer-default branch of
-  `settleDueForwardContracts`.
-- `src/farmbench/engine/marketing-contracts.ts` line 1407 - seller-shortfall branch of the same
-  function.
-- `src/farmbench/engine/credit.ts#recordLoanDefaultConsequences` (667-677) - loan default.
+`rg recordDefaultReputation src/farmbench`:
 
-There is no agent tool that calls it directly; the agent's contract and credit actions cause it.
+| Call site | Counterparty | Publicly reachable? |
+|---|---|---|
+| `src/farmbench/engine/credit.ts:689` (`recordLoanDefaultConsequences`) | `lender` | Yes (loan default) |
+| `src/farmbench/engine/marketing-contracts.ts:1179` | contract buyer | **No** — inside the buyer-default branch |
 
-## Does a default blacklist the buyer?
+The buyer call site is guarded by a persisted marker:
 
-Not by itself. One hit takes 50 to 20-25 (`watch`); a second takes it to 0, which is the
-`blacklisted` band (`reputationBand`, score < 15). The *persisted* blacklist
-(`extendedSystems.marketSalePaths.blacklistedBuyers`) is written only by the buyer-default branch
-of `settleDueForwardContracts` (`marketing-contracts.ts` lines 979-983), not by
-`recordDefaultReputation`.
-
-## Write-key defect (probe, `seed 1`)
-
-`recordDefaultReputation(next, contract.buyer, ...)` writes the literal buyer id, while every read
-folds aliases through `src/farmbench/engine/buyer-standing.ts#standingKeyForBuyer` (62-79:
-`spot_elevator` and `elevator-staff` -> `elevator`).
-
-Deferred-pay probe after delivery shortfall and payment settlement:
-
-```
-spotElevatorReputation: { score: 0, defaults: 2, lastReason: 'forward contract defaulted' }
-elevatorReputation:     { score: 50, defaults: 0, lastReason: 'no history' }
+```ts
+// marketing-contracts.ts:1016-1022
+const buyerDefaults = (next.programsState?.applications ?? []).includes(
+  buyerDefaultKey(contract.id),
+);
+...
+if (buyerDefaults) { ... next = recordDefaultReputation(next, contract.buyer, haircutCents); }
 ```
 
-The default counter and score are persisted, but under a key the live standing/pricing read does
-not consult - so the recorded hit is invisible to the buyer whose terms it is supposed to move
-(finding F3). `counterpartyStanding` has the same split (`spot_elevator: 20` written directly,
-while `getBuyerStanding('spot_elevator')` reads `elevator`).
+`rg "buyer_default:" src/farmbench` finds only readers
+(`marketing-contracts.ts:345, 1020`, `observe-views.ts:2809`) and the
+`appeal_contract_default` clearer (`marketing-contracts.ts#clearBuyerDefaultMarkers`).
+**No writer exists**, which matches the published docs: "no current public
+workflow writes that marker, so buyer nonpayment is not yet a reachable
+end-to-end event" (`lat.md/marketing-channels.md`, section on forward offers).
+
+There is also no tool named for default recording; `get_market_standing`,
+`get_reputation`, `get_contract_terms` and `get_contract_settlement` are all
+read-only.
+
+## Fixed-seed evidence (`--seed 1`)
+
+`run/probe-reputation-loop.ts` calls `recordDefaultReputation` directly on
+`state` (an engine-level state injection, not a public tool):
+
+```json
+DEFAULTS_AND_BLACKLIST {"scoreSteps":[25,0],
+  "standing":{"score":0,"band":"blacklisted",...},
+  "buyerStandingBlock":{"code":"BUYER_SUSPENDED","enablingTool":"get_market_standing"},
+  "blacklistedBuyersPersisted":null,
+  "sellSpotCode":"BUYER_SUSPENDED"}
+ONE_DEFAULT {"scoreAfterOne":25,"band":"watch","blacklisted":false,
+  "buyerStandingBlock":null,"sellSpotCode":"OK"}
+```
+
+- One default: 50 → 25 (`watch`), **not blocked**, `sell_spot` sells.
+- Two defaults: 50 → 25 → 0 (`blacklisted`), `buyerStandingBlock` returns
+  `BUYER_SUSPENDED`, `sell_spot` is refused.
+- `marketSalePaths.blacklistedBuyers` is still `null` — the default helper never
+  adds the buyer to the persisted list.
+
+During the 365-day season and the deferred-pay probe, `marketSalePaths.defaults`
+stayed `0` and `blacklistedBuyers` stayed `[]`; `appeal_contract_default`
+answered `VALIDATION_ERROR / buyer is not blacklisted`.
 
 ## Verdict
 
-**Partial.** Defaults durably mutate the graph and the defaults counter, but the write key
-bypasses the single standing authority, and the blacklist is produced by a different branch than
-the doc implies.
+**Durable mutation: yes. Reachable through play: no.** `recordDefaultReputation`
+works when called, but no public workflow triggers it for a buyer, and it
+blacklists by score band only (two defaults), never via the persisted list.
+
+See F3 and F4 in [findings-and-fixes.md](findings-and-fixes.md).

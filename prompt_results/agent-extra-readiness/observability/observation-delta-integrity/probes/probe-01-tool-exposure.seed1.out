@@ -1,0 +1,48 @@
+{
+  "seed": "1",
+  "registry": {
+    "registered": true,
+    "providerVisible": true,
+    "phase": "*",
+    "readOnly": null,
+    "declaredInputKeys": [
+      "cursor",
+      "days",
+      "from_day",
+      "limit",
+      "mode",
+      "to_day",
+      "year_index",
+      "zone_id"
+    ],
+    "schemaAdmitsMode": true
+  },
+  "modeParser": {
+    "delta": "delta",
+    "full": "full",
+    "bogus": "full"
+  },
+  "dispatcher": {
+    "full": {
+      "ok": true,
+      "code": "OK",
+      "hasNoticeCount": true
+    },
+    "deltaAccepted": {
+      "ok": true,
+      "code": "OK",
+      "keys": [
+        "yearIndex",
+        "day",
+        "phase",
+        "date",
+        "fromTick",
+        "toTick"
+      ]
+    },
+    "bogusMode": {
+      "ok": true,
+      "code": "OK"
+    }
+  }
+}

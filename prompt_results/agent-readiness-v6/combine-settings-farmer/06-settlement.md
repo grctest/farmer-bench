@@ -1,35 +1,43 @@
-# Stage 6 — Settlement
+# 06. Settlement
 
-**Run record.** seed = not run (source-only; no dispatcher probe authorized) · rulesetId = `realism_v1` · opening scenario = `standard` · horizon = 365 days (1,460 ticks). All claims below are **source-verified** unless labelled otherwise.
+**Evidence class:** source-verified (no runtime probe).
+**Probe parameters (not executed):** seed = run seed, `rulesetId` = `realism_v1`, opening scenario = default starting farm, horizon = 365 days / 1,460 ticks.
 
-**Stage verdict: Fully functional.** Loss-adjusted yield, test weight/grade, cracked-grain dockage, lot quantity/value, fuel/wear/repair ledger and NAV are all persisted and consumed by sale outlets. Every applicable sale outlet routes through the shared `settledLotPriceCents`, so cracked-grain and header consequences reach cash; rock damage reaches cash via its own ledger posting. The single-writer stamp prevents a Night double count (V32-02). One low-severity drift remains: a shadowed Night combine-loss copy uses fraction units and a different loss model (`CSF-03`).
+## Stage verdict
+
+**Fully functional.** Loss-adjusted yield, grade ceilings, cracked-grain grade downgrade and dockage all land on the persisted lot, the ledger and NAV; every sale outlet prices the same persisted lot through `effectiveGradeForLot` and `settledLotPriceCents` rather than a caller attestation.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (exact symbol) | Evidence class |
-| --- | --- | --- | --- |
-| Exposed | Pass | Sale tools (`markets`, `market-channels`, `markets-specialty`, `markets-tool-sell-spot`, `logistics`) each carry a closed schema; caller price keys are rejected/ignored (`tool-validation.ts#CALLER_ATTESTATION_ARG_KEYS`, `REJECTED_PRICE_ARG_KEYS`). | source-verified |
-| Reachable | Pass | A harvest lot `L-${order.id}` with positive quantity is required; unsellable/handling-class crops refused (`harvest.ts#808-816`); grade refusals pay zero (`market-sale-paths.ts#saleRefusalFor`, `CROP_QUALITY_REFUSED_CODE`). | source-verified |
-| Executed | Pass | `applyHarvestCompletion` settles the lot (`crop-completion-harvest.ts#1407+`); sale outlets call `settledLotPriceCents` (`registry/markets.ts#807`, `market-channels.ts#1204`, `markets-specialty.ts#1266`, `markets-tool-sell-spot.ts#632`, `logistics.ts#1757`, `engine/markets.ts#874`). | source-verified |
-| Effective | Pass | Lot quantity = `harvestedYieldPerAcre × acres × quality × (1−stoneDockage) × combineQuantityFactor × exposure − shatter` (#1421-1430); per-unit value = `base_price × settledValueFactor − dockageCentsPerUnit` (#1465-1469); header mismatch further cuts quantity/value (`harvest.ts#839-846,905-908`). | source-verified |
-| Observable/recoverable | Pass | Harvest report carries `rotorLossPct`, `crackedGrainPct`, `dockageCentsPerBu`, test weight, grade, sprout/DON (#1470-1504); `get_inventory`/`get_nav_breakdown` expose settled lots. | source-verified |
-| Settled/durable | Pass | `combineLossApplied: true` stamped at `crop-completion-harvest.ts#1433` and `crop-zones.ts#1408`; `hasCombineLossApplied` (`harvest.ts#42`) guards the Night copy at `machinery-system.ts#1570`; NAV counts `lot.valueCents` (`scoring.ts#771-773`) and machine resale (#780-781). | source-verified |
-| Repeatable/economical | Pass | Ledger postings keyed by order id; caller-supplied grade/moisture/price cannot raise cash (`settledLotPriceCents` uses lot value as cost basis only, #694-708). | source-verified |
+| Gate | Evidence | Source | Class |
+|---|---|---|---|
+| Loss-adjusted yield | `applyHarvestCompletion` computes `harvestedYieldPerAcre` from `harvestedYield(biological, (1 - harvestLossPct/100) × shatterFactor)`, then the lot quantity multiplies `quality.quantityFactor`, `(1 - stoneDockage)`, `combineQuantityFactor`, `exposureQuantityFactor`, minus dry-bean shatter | `src/farmbench/engine/crop-completion-harvest.ts:900-940`, `:1485-1510` | source-verified |
+| Moisture / delay loss | `moistureCoupledHarvestLossPct` is applied via `harvestLossPct` and the calibrated `harvestShatterFactor`; branch disabled for produce and null moisture | `src/farmbench/engine/crop-completion-harvest.ts:880-905` | source-verified |
+| Test weight & grade | `harvestTestWeightLbPerBu` gives realized test weight; `worstGrade([crackedDowngrade, maltingGrade, combinedGrade, sproutGrade, quality.grade, harvestGradeForCrop])` sets `grade`; `crackedGrainPct > 0.08` forces `sample` | `src/farmbench/engine/crop-completion-harvest.ts:1440-1560` | source-verified |
+| Cracked-grain + dockage report | `harvestReport` carries `rotorLossPct`, `crackedGrainPct`, `dockageCentsPerBu`; a `COMBINE_SETTINGS_LOSS` notice is emitted | `src/farmbench/engine/crop-completion-harvest.ts:1560-1575`, `:1830-1850` | source-verified |
+| Lot value | `valueCentsPerUnit = max(0, round(base × settledValueFactor) - dockageCentsPerUnit)`; `harvestToInventory` multiplies `quantity × price`, and `headerMismatch` also cuts quantity 18% and docks 5%/bu | `src/farmbench/engine/crop-completion-harvest.ts:1545-1555`; `src/farmbench/engine/harvest.ts:828-965` | source-verified |
+| Fuel / wear / repairs | Scheduler posts fuel and wear per tick; harvest completion posts rock (25,000¢) and repair debits / cash credits; repair_machine and shop bits post via once-keyed ledger guards; maintenance debits repairs/cash at Night | `src/farmbench/engine/scheduler/index.ts` (`createSchedulerSystem`), `src/farmbench/engine/crop-completion-harvest.ts:630-665`, `src/farmbench/engine/machinery-system.ts:2895-2930` | source-verified |
+| NAV | `computeNav` values inventory at persisted `valueCents` on the holding basis and applies `FORCED_LIQUIDATION_HAIRCUTS` on the liquidation basis; machinery condition drives resale/NAV | `src/farmbench/engine/scoring.ts:1141`, `:1163` | source-verified |
+| Sale outlet parity | Spot, elevator settle, direct/contract, specialty and lease paths all price the persisted lot through `settledLotPriceCents` (which reads `effectiveGradeForLot`); the outlet count includes `markets.ts`, `markets-tool-sell-spot.ts`, `market-channels.ts`, `logistics.ts`, `markets-specialty.ts`, plus flower/lease/animal paths | `src/farmbench/engine/market-sale-paths.ts`; `src/farmbench/tools/registry/markets.ts:1267`, `logistics.ts:1886`, `market-channels.ts:1305`, `markets-specialty.ts:1395` | source-verified |
+| Caller economics blocked | Sale handlers ignore caller price/grade/premium args (echoed in `ignoredArgs`); `validateToolArgs` rejects/echoes attestation keys, and settlement reads persisted lot quality | `src/farmbench/runner/tool-validation.ts:70-140`; `src/farmbench/tools/registry/logistics.ts:1886-1945` | source-verified |
+| Harvest summary durability | `upsertHarvestSummary` persists one row per field/crop-year; `assertHarvestSummaryState` (called from `assertStateInvariants`) rejects duplicate keys, bad years, negative values and non-reconciling `netCents` | `src/farmbench/engine/harvest-summary.ts`; `src/farmbench/engine/state/invariants.ts:256` | source-verified |
+| Unique IDs | Work-order ids come from a persisted high-water sequence (`allocateWorkOrderId`); harvest lot id derives from the order id (`L-<order.id>`), zoned from field/zone/crop/year; the combine loss stamp prevents re-minting | `src/farmbench/engine/scheduler/work-orders.ts`; `src/farmbench/tools/registry-work-order-harvest.ts`; `src/farmbench/engine/crop-zones.ts:1478` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool / action + schema.** Spot/coop/direct/specialty/logistics sale tools; `harvest_field` (source of the lot); `get_inventory`, `get_nav_breakdown`.
-- **Registration / availability predicate.** `TOOL_REGISTRY` (`tools/registry.ts`), `providerVisibleTools`, `exportToolSchemas`; sale tools phase-gated; `availableToolsForState` requires an existing lot.
-- **Handler.** `harvestToInventory` (`engine/harvest.ts#808`) builds the canonical lot; sale handlers call `settledLotPriceCents` (`market-sale-paths.ts#476`) and post balanced cash/inventory/income entries.
-- **Engine mutation.** `combineLossFromSettings` → `combineQuantityFactor` + `dockageCentsPerUnit` (`crop-completion-harvest.ts#1047-1071,1421-1469`); rock `repairs`/`cash` posting (#553-569); stone-damage condition write (#498-551); fuel/wear from `createMachinerySystem` (Stage 2).
-- **Scheduler / Night caller.** `applyHarvestCompletion` invoked from work-order completion; Night `machinery-system.ts#1535-1582` combine-loss copy is skipped because the lot is stamped (#1570).
-- **Persisted state / invariants.** `lot.valueCents`, `lot.quantity`, `lot.grade`, `lot.testWeight`, `lot.moisturePct`, `lot.harvestReport`, `lot.combineLossApplied`; unique lot id `L-${order.id}` validated by `assertStateInvariants` (`engine/state/invariants.ts`) and `invariants-foundation.ts`.
-- **Observation / alert.** `harvestReport` fields; `readGrainLotQuality` exposes persisted test weight/grade; `get_nav_breakdown`, `get_inventory`.
-- **Ledger / NAV settlement.** Single cash credit per sale at the engine quote (lot value is a cost basis, never a price claim above market: `settledLotPriceCents#694-708`); rock damage posts a separate `repairs`/`cash` pair; `computeNav` buckets inventory and machinery (`scoring.ts#771-781`).
-- **Exact source symbols.** `harvestToInventory`, `settledLotPriceCents`, `lotQualityPricingInputs`, `saleRefusalFor`, `GRADE_DISCOUNTS`, `hasCombineLossApplied`, `combineLossAppliedOnOrder`, `computeNav`, `assertStateInvariants`, `applyHarvestCompletion`.
+1. `applyCropWorkOrderCompletion` → `applyHarvestCompletion` (or `settleZonedHarvest` per zone).
+2. Biological yield × (1 − moisture/delay/shatter) → quantity × `combineQuantityFactor` → `harvestToInventory` (header mismatch applied there) → inventory lot with grade, moisture, test weight, `valueCents`, `combineLossApplied`.
+3. Ledger: fuel/wear per tick; rock and repair postings; harvest cost terms folded into `harvestSummary.costCents`.
+4. NAV: inventory at `valueCents`, machinery at condition-scaled resale; forced liquidation haircuts.
+5. Sale: every outlet re-reads the lot grade (`effectiveGradeForLot`) and price (`settledLotPriceCents`), so cracked-grain `sample` grade and header/rock-degraded lots cannot be sold at a clean price.
+6. Invariants: `assertStateInvariants` validates inventory uniqueness, harvest summaries and ledger balances each tick.
 
-## CSF-03 detail (shadowed Night copy)
+## Status
 
-`engine/machinery-system.ts#1559-1582` computes `rawLoss = combineRotorLossPct(settings)` and `dockPct = crackedGrainDockPct(settings)` (`engine/machinery.ts#1724,1753`) and applies `quantity × (1−lossPct)` and `value × (1−lossPct) × (1−dockPct)`. Both helpers return **fractions (0..1)** despite their `Pct` names (`combineRotorLossPct` divides by 100 at #1749; `crackedGrainDockPct` caps at 4 then divides by 100 at #1768). The live authority `combineLossFromSettings` instead returns `rotorLossPct` in **percent points (0..25)**, `crackedGrainPct` in 0..0.5, and `dockageCentsPerBu` in **cents**. Thus two divergent unit/model authorities coexist: the Night copy's cracked dock is ≤4 % while the live path's dockage can be up to 25 % of price. The copy is currently **dead** because both lot creators stamp `combineLossApplied: true` (`crop-completion-harvest.ts#1433`, `crop-zones.ts#1408`) and the Night pass skips stamped lots (#1570 — V32-02). It is a latent drift/hazard, not a live loss.
-
-**Not re-probed.** No sale or Night tick was executed; cash routing and the double-count guard are derived from current source and the `lat.md/finance.md`/`lat.md/crop-operations.md` maps.
+- Exposed: yes
+- Reachable: yes
+- Executed: yes
+- Effective: yes (quantity, grade, dockage and cost all reach persisted truth)
+- Observable: yes (harvestReport, notices, lot fields)
+- Settled / durable: yes (lot + summary + ledger; invariants)
+- **Outcome:** fully functional.

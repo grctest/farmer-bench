@@ -1,54 +1,37 @@
-# Stage 4 - Stage-weighted sensitivity
+# 04 — Stage-weighted sensitivity
 
-Re-audit against the current tree. Evidence **source-verified**; no runtime
-probe or season run was executed.
+## Scope
 
-## What works (source-verified)
+Is the deficit converted to yield loss through a stage-weighted Ky factor rather than one flat drought penalty?
 
-- `src/farmbench/engine/yield.ts#WATER_STRESS_KY` (~199-221) is a per-crop table
-  of stage entries; `#waterStressStageFor` (~253-295) maps a stand stage onto a
-  calibrated entry; `#kyForCropStage` (~298-309) falls back to the crop's
-  `overall`; `#etDeficitYieldFactor` (~312-328) applies
-  `max(0, 1 - Ky * (1 - ETa/ETm))`.
-- Stage weighting is real in the table: corn flowering Ky 1.5 vs vegetative
-  0.4; soybean grain fill 1.1 vs flowering 0.5; sorghum deliberately shallow at
-  0.65.
-- `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics` (~205-216)
-  publishes the resolved Ky and the fallback flag, and `get_field_status` and
-  the field observation both surface it.
-- The whole-field chain applies the table: `waterQuality` -> daily quality ->
-  `cumulativeQuality` -> `biologicalYield` -> `harvestedYield`.
+## What works
 
-## Gaps for an agent
+- `src/farmbench/engine/yield.ts#WATER_STRESS_KY` publishes per-crop, per-stage Ky values from the `1 - Y/Ym = Ky × (1 - ETa/ETm)` relation:
+  - `corn: { overall: 1.3, V6_V12: 0.4, VT_R1: 1.5, R2_R5: 0.8 }`
+  - `soybean: { overall: 0.85, R1_R2: 0.5, R3_R5: 1.1 }`
+  - `small_grain: { overall: 1.0, boot_anthesis: 1.3 }`, plus potato, sugar_beet, alfalfa, canola, sunflower, sorghum, dry_bean, pumpkin and cut flowers.
+- `waterStressCropIdFor` maps catalog ids (including `corn_early` → `corn`, winter wheat → `small_grain`), `waterStressStageFor` maps the machine stage to the Ky stage (`vegetative` → `V6_V12`, `flowering` → `VT_R1`, `grain_fill` → `R2_R5`), and `kyForCropStage` falls back to `overall`.
+- With `ETa/ETm = 0.8`, the pure-function probe gives: corn emergence 0.74 (overall fallback), vegetative 0.92, flowering 0.70, grain_fill 0.84, mature 0.74. The stage weighting is therefore real and observable.
+- `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics` returns `{ky, kyStageFallback}` for a crop+stage; `etWaterQualityCounterfactual` returns `{rainfedFactor, irrigatedFactor, ky, kyStageFallback}`.
+- `lat.md/crops.md#Yield and harvest` documents `WATER_STRESS_KY` / `etDeficitYieldFactor` as the live path and `waterStressFactor` as an advisory legacy calculator with no production caller.
 
-- **Not applied where the default crop settles.** Zone stands get
-  `waterQuality: 1` because the agronomy zone pass supplies no quality
-  (`src/farmbench/engine/crop-zones.ts#advanceZoneTick` ~800-820,
-  `src/farmbench/engine/agronomy.ts` ~2123-2169). The canonical opening is
-  zoned, and zoned harvest settles from zone stands
-  (`src/farmbench/engine/crop-zone-commit.ts#settleZonedHarvest`). The table is
-  therefore bypassed for the default run (Critical, **C1**; the gap is already
-  documented for the kill gate in
-  `tests/unit/engine/enh-zone-kill-gates.test.ts` ~239-256).
-- **The applied factor is not the Ky factor.** `etWaterQualityFactor` returns
-  `min(1 - waterStress(soil), Ky branch)` (`agronomy.ts` ~182-197, ~1949), so in
-  a dry spell the uncalibrated linear available-water index overrides the
-  calibrated Ky curve - exactly when stage weighting should matter. The
-  published `waterStressKy` and `etDeficitFactor` are different numbers
-  (Medium, **M4**).
-- **Kc artifact.** At high-Kc stages the ratio is capped below 1 even when wet
-  (High, **H2**).
-- **No critical-stage calendar.** The agent sees Ky but not the days when Ky
-  peaks, and Kc is not published, so it cannot plan planting dates around the
-  sensitive window (Medium, **M3**).
-- **Unmapped crops.** Pumpkin resolves to Ky 0 with `kyStageFallback: true`
-  (Medium, **M7**).
-- **Stale test.** `tests/unit/engine/v3-water-irrigation-fixes.test.ts` ~329
-  expects canola to be unmapped while the source maps it (Low, **L3**).
+## What is broken or missing
 
-## Verdict
+1. **The stage-weighted factor is bypassed for zoned (default) stands.** The Ky path runs only in the whole-field stand block; `qualityForZone` never calls it (see [03-deficit-formation.md](03-deficit-formation.md)). Runtime: a zoned corn stand in `flowering` with soil water at wilting point showed `waterQuality = 1` and no `etDeficitFactor` on the zone stand.
+2. **Diagnostics are not projected to the agent.** `waterStressKyDiagnostics` is called in `observe.ts#buildObservation` only for `source.cropStand` (field-level) → `null` on zoned fields; `get_field_status` and `get_observation` zones never carry `etDeficitFactor`, `waterStressKy`, or `waterStressKyStage`.
+3. **`emergence` and `mature` fall back to `overall`.** `waterStressStageFor` returns `undefined` for corn on both stages, and `kyForCropStage` then uses `overall` = 1.3. A dry seedbed at emergence is therefore priced at 1.3 (higher than V6_V12's 0.4) and a dry spell during maturity at 1.3 (higher than grain-fill's 0.8). This is not a "stage-weighted sensitive period" — it is a flat fallback with a stage flag, and it can over-penalize the least sensitive stages. The runtime probe's telemetry confirmed `waterStressKyStage: 'overall'` whenever the stage was unmapped.
+4. **The irrigation counterfactual is not an irrigation model.** `etWaterQualityCounterfactual.irrigatedFactor` applies `etPotentialMm × 0.85` (a demand discount), not the water actually delivered. `agronomy.ts` selects it when `state.water?.irrigationEvents` contains any event in the current year, independent of whether the soil is wet. In the rainfed seed-1 run `state.water` is undefined so `irrigated` is always false; the counterfactual is never exercised.
+5. **The yield-water overlay is offset by the legacy channel.** `etWaterQualityFactor` takes `Math.min(legacyWaterQuality, rainfedFactor)` where `legacyWaterQuality = 1 − waterStress(soil)`. The legacy channel drops linearly to 0 at wilting point, so the Ky-weighted curve rarely drives the result (in the whole-field dry run `waterQuality` was 0 whenever the soil was at WP regardless of stage).
 
-**Calibrated table, incomplete wiring.** Stage-weighted sensitivity exists and
-is consumed, but only by whole-field stands; in the default zoned run the
-calibrated curve is not what settles yield, and in dry spells it is capped by
-a linear index even where it does.
+## How to fix
+
+- Wire `etWaterQualityFactor`/`etDeficitYieldFactor` into `qualityForZone` (see 03) and persist zone telemetry.
+- Map `emergence` and `mature` to explicit low-Ky entries in `WATER_STRESS_KY` (e.g. corn `emergence: 0.4`, `mature: 0.2`), rather than letting them fall to `overall`.
+- Retire the `× 0.85` counterfactual or re-document it as an `irrigatedSupplyFactor`; compute the irrigated counterfactual from an actual soil-water scenario sent through `updateSoilWithFlux`.
+- Decide whether the legacy soil-fraction channel should cap the Ky factor; if the Ky relation is canonical, remove the `min()` with `legacyWaterQuality` for crops with a Ky table.
+- Add per-stage unit tests for the full map (including emergence/mature) and an integration test that a zoned corn stand exposed at flowering loses more than one at V6_V12.
+
+## Evidence classes
+
+`source-verified` (`yield.ts#WATER_STRESS_KY`, `#etDeficitYieldFactor`, `#waterStressStageFor`, `#kyForCropStage`, `agronomy.ts#waterStressKyDiagnostics`), `runtime-probed` (pure-function table; zoned telemetry probe).
+

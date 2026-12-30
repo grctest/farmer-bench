@@ -1,83 +1,41 @@
-# Stage 6 — Tamper evidence
+# 06 — Tamper evidence
 
-**Lens question:** when a stored row is altered, does integrity verification fail and block the
-read, or is the change silently accepted / merely logged?
+Check that an altered row fails integrity verification rather than being silently accepted.
 
-**Evidence label:** source-verified.
+**Verdict:** Yes at the read boundary — altered snapshot, ledger and event rows are blocked with typed errors, and integrity failures propagate as hard failures (not logs). The caveat is that the verification command does not recompute ledger/event row hashes, and the agent cannot observe integrity state.
 
-## Contract
+## Docs that define intent
 
-- [[lat.md/persistence.md#Run store]]: "Verification happens on read, not on write alone: a
-  changed state cannot match its stored digest, a changed ledger or event row cannot match its
-  per-row hash."
-- [[lat.md/provenance-integrity.md#Snapshot integrity]]: a mismatch raises `PersistedDataError`
-  instead of returning suspect state.
-- [[lat.md/validity.md#Publication gates]]: V3 ("Archive integrity") requires each archive to carry
-  `checksumValid`, `requiredRecordsPresent` and `reportMatchesSavedScore`, and an independent
-  verifier to match the submitted root.
+- [[lat.md/provenance-integrity.md#Snapshot integrity]]: "A mismatch raises `PersistedDataError` instead of returning suspect state."
+- [[lat.md/persistence-formats.md#Persisted JSON]]: `PersistedDataError` carries `INVALID_PERSISTED_DATA`, `STATE_HASH_MISMATCH` or `ROW_HASH_MISMATCH`; "a NULL hash now fails closed."
+- [[lat.md/validity.md]]: integrity is surfaced on read.
 
-## Implementation trace
+## Implementation (`source-verified`)
 
-| Evidence | Write digest | Read verification | Failure mode |
-|---|---|---|---|
-| `state_snapshot.state_json` | `snapshot-storage.ts:72–73` plain SHA-256 | `parseSnapshotRow:345–352` | `STATE_HASH_MISMATCH` (unless hash NULL) |
-| `state_snapshot` invariants | — | `parseSnapshotRow:353–358` | `INVALID_PERSISTED_DATA` |
-| `ledger.payload_json` | `snapshot-storage.ts:185–189` | `parseHashedRow:238–258` via `readLedgerRows` | `ROW_HASH_MISMATCH` |
-| `events.payload_json` | `snapshot-storage.ts:204–208` | `parseHashedRow` via `readEventRows` / `readEventEvidenceWithSeqImpl` | `ROW_HASH_MISMATCH` |
-| `run_opening` | `run-store.ts:944–956` | `readOpeningStateImpl` → `parseSnapshotRow` | `STATE_HASH_MISMATCH` / `INVALID_PERSISTED_DATA` |
-| `grid_snapshot.record_json` | `grid-snapshots.ts:52–64` | `readLatestGridSnapshots:106–111` | `INVALID_PERSISTED_DATA` |
-| `archive.json` tree | `archive.ts:139–160` | `verifyRunArchive:252–259` | boolean false → CLI exit 1 |
-| `manifest.json` | `run-manifest.ts:83–104` | `verifyRunManifest:107–149` | boolean false → CLI exit 1 |
+- Snapshot: `parseSnapshotRow` recomputes SHA-256 over the canonical state; a mismatch or null hash throws `PersistedDataError('STATE_HASH_MISMATCH', ...)` (`src/farmbench/persistence/snapshot-storage.ts:356-383`).
+- Ledger/event: `parseHashedRow` recomputes SHA-256 over the canonical decoded payload; a mismatch or null hash throws `PersistedDataError('ROW_HASH_MISMATCH', ...)` (`snapshot-storage.ts:253-275`).
+- Fail-closed propagation: `commitPhaseImpl` wraps writes in `db.transaction` and smoke path has no catch around `commitSessionPhase` (`src/farmbench/runner/session-commit.ts`, `src/farmbench/runner/phase-advance.ts` — no `try/catch`), so a write-time guard throws out of the live dispatcher loop. On the read side, `runRunCommand`/`replay`/`verify-run` catch and return a non-zero exit (`src/farmbench/cli/commands/replay.ts:118,550`, `verify-run.ts:58`), never silently accepting.
 
-`verify-run` (`src/farmbench/cli/commands/verify-run.ts:9–68`) reads the latest snapshot (state
-hash + invariant hub), verifies the manifest against it, then verifies the archive manifest.
+## Runtime evidence (`runtime-probed`)
 
-## What works
+`probes/probe-postcommit.seed1.ts` (seed 1; each tamper applied to an isolated copy of the committed SQLite store):
 
-- Ledger and event row tampering with a stale digest **blocks** the read with
-  `PersistedDataError('ROW_HASH_MISMATCH')`; the unit suite pins it
-  (`tests/unit/p0-canonical-persistence.test.ts:185–226`).
-- Snapshot tampering with a stale digest blocks the read with `STATE_HASH_MISMATCH`
-  (`integrity.test.ts:62–96`).
-- Integrity failures are thrown, never logged-and-ignored, on these paths.
-- The archive root is recomputed from the directory rather than trusted (`verifyRunArchive`), the
-  WAL is folded before hashing (`archive.ts:120–135`), and size limits fail closed.
-- `run_opening.state_hash` is NOT NULL and its read path verifies + invariant-checks, protecting
-  the scoring baseline.
-- Migration v10 backfills every historical row digest inside the same transaction as the column
-  addition (`run-store.ts:1068–1091`), so a NULL digest afterwards is tampering by construction.
+| Tamper | Detection | Result |
+|---|---|---|
+| `UPDATE ledger SET payload_json = ...` (changed memo) | `store.readLedgerEvidence(runId)` | **blocked: `ROW_HASH_MISMATCH`** |
+| `UPDATE state_snapshot SET state_json = json_set(...cashCents, 999999999)` | `store.readLatestSnapshot(runId)` | **blocked: `STATE_HASH_MISMATCH`** |
+| `UPDATE events SET payload_json = ...` (`name: 'TAMPERED'`) | `store.readEventEvidence(runId)` | **blocked: `ROW_HASH_MISMATCH`** |
 
-## What is broken or missing
+None of the altered rows were accepted silently.
 
-1. **Null `state_hash` bypasses the state check** (F1). A row whose hash column is nulled is
-   accepted after invariants, and `parseSnapshotRow` even reports the recomputed value as
-   `stateHash`, so downstream evidence looks verified.
-2. **Metadata columns are outside every digest** (F4): `state_snapshot.tick/year_index/day/phase`,
-   `ledger.tick`, `events.start_tick`, `ledger.posting_id`, `events.event_id`,
-   `grid_snapshot.field_id/seed`. An edit to any of these passes verification.
-3. **No reconciliation between the two copies of the ledger/events** (F3). The snapshot state and
-   the normalized tables are verified independently; disagreement is not an error anywhere.
-4. **Day logs, transcripts, provider turns and the stored score have no per-row digest** (F12).
-   `listDayLogs` returns `payload_json` and `timeline` decodes it without a hash check
-   (`run-store.ts:803–826`, `cli/commands/timeline.ts`). Only the archive root covers them, and
-   `timeline`/`replay` do not verify the archive first.
-5. **The outer seal is rewritable** (F10): `archive-run` can replace `manifest.json` and
-   `archive.json` with a fresh seal after a store edit. The season manifest's `archiveSeal` is the
-   remaining backstop, and it exists only for season-managed attempts.
-6. **Residual limitation, not a bug:** the digests are unkeyed SHA-256 with no signature or chain
-   between snapshots. An attacker who can rewrite both the payload and its digest (and re-seal the
-   archive) is not detectable by these mechanisms; only the season-level seal or an external
-   commitment resists that. The docs call the system tamper-evident, not tamper-proof, so this is
-   recorded for scope rather than as a finding.
+## Gaps
+
+1. **`verify-run` does not recompute ledger/event row hashes (F4).** `runVerifyRun` (`src/farmbench/cli/commands/verify-run.ts`) calls `store.readRun` (latest snapshot), `verifyRunManifest`, and `verifyRunArchiveManifest`. A tampered `ledger`/`events` row is caught by `readLedgerEvidence`/`readEventEvidence`, but `verify-run` never calls them; it only benefits from the whole-file archive digest when an archive manifest exists.
+2. **The agent cannot observe integrity state (F2).** No tool returns a `verified` flag, row hash, or `PersistedDataError` code. Integrity failures are surfaced to the operator/server, not to the agent's tool envelope, so an agent cannot confirm a committed record is intact.
+3. **Snapshot/ledger cross-check runs only on migration (F1).** `snapshotRowHashes` / `backfillRowHashes` are migration-only; normal reads never reconcile snapshot-embedded postings with the normalized rows.
 
 ## Fix
 
-- Fail closed on NULL `state_hash`/`row_hash` for any schema ≥ 5 and make the columns NOT NULL
-  (F1).
-- Bind every persisted column to the digest, or derive and assert the columns from the payload on
-  read (F4).
-- Reconcile normalized rows against the newest snapshot on read (F3).
-- Add `payload_hash` to day_log/transcript/run_score and verify it in their readers (F12).
-- Make run seals exclusive or require an explicit re-seal (F10).
-- Keep the two hash families explicitly named and typed so evidence cannot compare them by
-  accident (F2).
+1. In `src/farmbench/cli/commands/verify-run.ts`, add `store.readLedgerEvidence(runId)` and `store.readEventEvidence(runId)` plus a snapshot/ledger reconciliation check; report any `PersistedDataError` code in the failure output.
+2. Add an agent-visible integrity summary (see `01-orientation.md` F2) that exposes `verified` and row counts without exposing raw payloads unnecessarily.
+3. Add a runtime reconciliation check on snapshot read (see `findings-and-fixes.md` F1).

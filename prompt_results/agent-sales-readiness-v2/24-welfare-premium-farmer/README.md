@@ -1,61 +1,115 @@
-# 24 - The welfare-premium farmer: agentic sales readiness audit
+# The welfare-premium farmer — sales-readiness audit
 
-**Prompt:** `prompts/sales-prompts/24-welfare-premium-farmer.md`
-**Codebase:** FarmBench (`/workspace/farmer-bench`)
-**Lens:** welfare scores above 65 pay a premium and below 50 penalize, including processor acceptance.
+Audit of `prompts/sales-prompts/24-welfare-premium-farmer.md` against the current
+tree.
+Re-derived 2026-12-29 with source verification and a fixed-seed (`--seed 1`)
+dispatcher probe.
 
 ## Verdict
 
-**WORKS WITH GAPS - conditional pass.**
+**Works end-to-end — the welfare score→price→cash chain is live; the penalty
+band below 50 is weak and two observability gaps remain.**
 
-The welfare-to-price mechanism is **not cosmetic and the suspected dead seam is disproven**: `welfarePremiumMultiplier` has live callers in the product sale, live-animal sale, auction, and processor-delivery paths, and a fixed-seed probe shows the multiplier landing in posted cents. `WELFARE_MINIMUM_STANDARD` (50) is enforced at the processor doors, not just displayed.
+- **What works.**
+  - `get_observation` shows the welfare score, band, 65 premium floor, 50 minimum
+    standard, per-herd `premiumMultiplier`, covered products and processor
+    outlets before any sale (seed-1 `OBSERVE`).
+  - Care actions are reachable and move the score: feed + water + bedding +
+    vaccinate + vet took the layer flock 80 → 87, multiplier 1.034 → 1.05
+    (`CARE`).
+  - `welfarePremiumMultiplier` is **not** advisory; it is multiplied into the
+    settled amount on product sales, live-head sales, auctions and processor
+    payouts. A 12-egg sale at score 87 returned 336c vs 320c base, cash +335c
+    (`SELL_HIGH`). Over a 365-day season it landed **4,980c of premium** on
+    121,766c of egg revenue across 136 sales (welfare 76–87, multiplier
+    1.025–1.05); the flock declined 60 → 0 head so the premium stream ends around
+    day 140.
+  - Below 50 is a real penalty: score 43 settled at multiplier 0.986, revenue
+    316c vs 320c base (`SELL_LOW`), and `send_to_processing` rejected the load
+    with `DELIVERY_REJECTED` "welfare below processor floor" while head and cash
+    stayed unchanged (`PROCESSOR_LOW`).
+  - `WELFARE_MINIMUM_STANDARD` is enforced on delivery: it gates
+    `processorDeliveryAcceptance` / `processorTransportSettlement`, the broiler
+    grade (`meatChickenGrade`), processor pickup risk/penalty
+    (`processorPickupRisk`/`processorPickupOutcome`) and welfare-certification
+    readiness (`certificationPracticeReady`).
+  - Public sale uses the engine quote only: `sell_product` with a caller
+    `priceCentsPerUnit` returns `INVALID_SALE` ("product price is
+    catalog-controlled"); `grade`, `buyerStanding`, weight and transport
+    attestations are ignored (`CALLER_PRICE`).
+- **Broken / missing.**
+  1. **HIGH — the below-50 penalty is nearly flat.** 0.9 + score/50×0.1 gives
+     0.998 at 49 and 0.986 at 43; a herd one point below the standard is
+     discounted 0.2%. ([04-penalty-band.md](04-penalty-band.md))
+  2. **HIGH — a quarantined egg lot returns an unregistered result code.** A
+     welfare-driven floor-egg contamination makes `sell_product` return
+     `HARNESS_ERROR ... unregistered result code LOT_QUARANTINED` instead of a
+     usable refusal; `dispose_contaminated_eggs` has the same problem with
+     `LOT_NOT_CONTAMINATED`. ([findings-and-fixes.md](findings-and-fixes.md) H-2)
+  3. **MEDIUM — `get_herd_status` has no welfare block.** The natural per-herd
+     read tool reports the care ledger and pickup risk but not the score or
+     multiplier; only `get_observation` shows it.
+     ([01-orientation.md](01-orientation.md))
+  4. **MEDIUM — `manage_livestock action=processor_delivery` is undocumented.**
+     It is live (rejects below 50, pays 1.05 above 65) but absent from
+     `MANAGE_LIVESTOCK_ACTIONS`, the tool description and `lat.md`; the
+     documented `processor_queue` is read-only. `send_to_processing` is the
+     published outlet. ([05-minimum-standard.md](05-minimum-standard.md))
+  5. **MEDIUM — the 50 floor is unreachable through care neglect alone.** A
+     60-head, properly spaced layer flock floors at exactly 50 even with no care;
+     crossing below requires overstocking, high SCC or a negative procedure score.
+     ([04-penalty-band.md](04-penalty-band.md))
+  6. **MEDIUM — duplicate egg-collection paths disagree.** The
+     `perform_species_chore collect_eggs` description says "counting only, no
+     saleable lot" (the engine books a saleable lot) and the chore returns
+     `PRECONDITION_FAILED` without a poultry laying batch, while
+     `manage_livestock action=collect` works without one.
+     ([07-public-sale.md](07-public-sale.md))
+  7. **LOW — sales quotes lack the welfare-adjusted price**, the
+     `welfareCertification.premiumPct: 8` (certification) is not distinguished
+     from the score premium, `premiumPct` caller args are silently dropped, and
+     two processor rejections share the `DELIVERY_REJECTED` code.
 
-The gaps are about *uniformity and fidelity*, not liveness:
+## Evidence summary
 
-- a processed lot's frozen welfare score is only consulted for `meat-chicken`, so the band silently disappears once the source herd is gone (High);
-- the processor welfare floor is not applied on the `sell_product` processor-pickup branch (High);
-- product-sale welfare is priced from the species average, not the lot's source herd (Medium);
-- `cull_livestock` pays no welfare band at all (Medium);
-- the six alternate milk outlets are unreachable because `outlet` is not in any tool schema (Medium);
-- pre-sale cull quotes/readouts omit the welfare and procedure multipliers that settlement applies (Medium);
-- the 65/50 thresholds are not published anywhere on the tool surface (Low).
+| Check | Evidence class | Result |
+|---|---|---|
+| Observation shows welfare score / 65 floor / 50 minimum / sale terms | `runtime-probed` (seed 1) | pass (`welfareCertification` + `herds[].welfare`) |
+| `get_herd_status` shows welfare | `runtime-probed` (seed 1) | **fail** (no `welfare` field) |
+| Care actions move welfare score upward | `runtime-probed` (seed 1) | pass (80 → 87) |
+| `welfarePremiumMultiplier` has live cash callers | `source-verified` + `runtime-probed` | pass (not advisory) |
+| Score > 65 raises cash | `runtime-probed` (seed 1) | pass (1.05, +16c on 12 eggs) |
+| Score < 50 applies a real penalty | `runtime-probed` (seed 1) | pass (0.986 at 43) — weak (H-1) |
+| `WELFARE_MINIMUM_STANDARD` enforced on delivery | `runtime-probed` (seed 1) | pass (processor `DELIVERY_REJECTED`) |
+| `processorDeliveryAcceptance` rejects/reprises | `runtime-probed` (seed 1) | pass (reject at 43; 1.05 at 87) |
+| `sellLivestockProduct` engine quote used | `runtime-probed` (seed 1) | pass |
+| Caller-supplied prices rejected | `runtime-probed` (seed 1) | pass (`INVALID_SALE`, ignored args) |
+| Quarantined egg lot refusal | `runtime-probed` (seed 1) | **fail** (`HARNESS_ERROR`, unregistered `LOT_QUARANTINED`) |
+| 365-day season settlement | `runtime-probed` (seed 1) | pass — 136 egg sales, 4,980c premium on 121,766c revenue; flock 60 → 0 head |
 
-Full severity ranking and exact file/symbol fixes: [findings-and-fixes.md](findings-and-fixes.md).
+## Report contents
 
-## Stage map
+- [01-orientation.md](01-orientation.md) — is welfare visible before marketing?
+- [02-care-actions.md](02-care-actions.md) — care actions move the score
+- [03-premium-helper.md](03-premium-helper.md) — live callers of `welfarePremiumMultiplier`
+- [04-penalty-band.md](04-penalty-band.md) — below 50 at settlement
+- [05-minimum-standard.md](05-minimum-standard.md) — `WELFARE_MINIMUM_STANDARD` enforcement
+- [06-processor-acceptance.md](06-processor-acceptance.md) — `processorDeliveryAcceptance`
+- [07-public-sale.md](07-public-sale.md) — `sellLivestockProduct` + caller prices
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — 365-day cash/NAV evidence
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and fixes
+- [verification.md](verification.md) — anchors, contracts and probe transcript
+- [probes/probe-welfare-premium-season.ts](probes/probe-welfare-premium-season.ts) — seed-1 dispatcher probe
+- [probes/probe-welfare-premium-season.arms.jsonl](probes/probe-welfare-premium-season.arms.jsonl) — raw arm output
+- [probes/probe-welfare-premium-season.season.jsonl](probes/probe-welfare-premium-season.season.jsonl) — 365-day season output
 
-| # | Stage | Document | Status |
-|---|-------|----------|--------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Partial - welfare score/band/multiplier shown; 65/50 thresholds not shown |
-| 2 | Care actions | [02-care-actions.md](02-care-actions.md) | Works - care moves real welfare components |
-| 3 | Premium helper | [03-premium-helper.md](03-premium-helper.md) | Works - live callers, real cash |
-| 4 | Penalty band | [04-penalty-band.md](04-penalty-band.md) | Partial - applied in most outlets, missing on `cull_livestock` |
-| 5 | Minimum standard | [05-minimum-standard.md](05-minimum-standard.md) | Partial - enforced at processor doors, bypassable via product pickup |
-| 6 | Processor acceptance | [06-processor-acceptance.md](06-processor-acceptance.md) | Partial - rejects < 50 and reprices above; one bypass |
-| 7 | Public sale | [07-public-sale.md](07-public-sale.md) | Works - engine quote used, caller prices rejected |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Works in micro-probes; full 365-day run not executed (operator constraint) |
+## Method
 
-## Method and evidence rules
-
-- Static evidence: `file` + symbol, plus its live-caller chain, as the prompt requires.
-- Runtime evidence: small fixed-seed (`seed 1`) dispatcher probes only. **No test suite, golden test, or full 365-day run was executed** - the operator forbids it for compute reasons. Section 8 reasons about the full year from code plus bounded probes and states what a full-year run should assert.
-- All probes use `createRun({ seed: '1' })` and the real tool dispatcher (`createSession` / `invokeTool`), not handlers in isolation, except where a note says otherwise.
-
-### Reproducible probes
-
-Each probe was a one-liner run from the repo root with `bun -e` (Bun 1.3.14). The abbreviated observed results:
-
-| Probe | Calls | Observed |
-|-------|-------|----------|
-| P1 orientation | `buildObservation(createRun(seed 1).state)` | herd H-001 welfare `{score:80, band:'good', premiumMultiplier:1.034, eligible:true, components:{space:25,housing:12,health:20,bedding:6,scc:10,care:7,procedure:0.5,facility:10}}`; `welfareCertification` card with `premiumPct:8`, two processor outlets, `recordCount:0`; the strings `premiumFloor`, `minimumStandard`, `welfareFloor` do **not** appear anywhere in the observation |
-| P2 care | `husbandry_task {herdId:'H-001', task:'bedding'}` | `OK`; welfare 80 -> 87 (`bedding` 6 -> 10, `care` 7 -> 10) |
-| P3 production + sale | `husbandry_task feed` + `water`, 2 nights, `manage_livestock action:collect product:eggs`, `sell_product {product:'eggs', qty:10}` | `productUnits` 0 -> 45.5 -> 93.0; egg lot 93 units / 2480c; sale `OK`, 10 eggs at 320c/dozen, `revenueCents:277` (base would be 267 at 1.0) |
-| P4 processed-lot band | `process_livestock {headCount:1}`, then `sell_product spent-hens`; then process remaining 59, then `sell_direct spent-hens` | 1 head with herd alive: `welfareScore:80, welfareMultiplier:1.034`, revenue `155c` vs 150c book. After the herd is gone: revenue `9000c` for 60 head (= 150c/head, multiplier 1.0) |
-| P5 tool visibility | after processing the last head: `sell_product spent-hens` | rejected `PHASE_NOT_ALLOWED` (`TOOL_NOT_AVAILABLE` alias), phase `morning`; `sell_direct {channel:'direct_local'}` on the same lot returns `OK` |
-| P6 processor delivery | `send_to_processing {species:'layer', headCount:10}` | `OK`; `welfareScore:80`, `welfareMultiplier:1.034`, `publishedWelfareMultiplier:1.034`, `basePayoutCents:1500` -> `welfareBasePayoutCents:1504`; processor standing 50 -> 52; receivable `PROC-0-1-1` due day 15 |
-| P7 caller prices | `sell_product {priceCentsPerUnit:9999}`; `manage_livestock {action:'sell', priceCentsPerHead:999999}` | first: `INVALID_SALE` "product price is catalog-controlled"; second: `OK`, `priceCentsPerHead:124` (engine), caller value in `ignoredArgs` |
-| P8 cull outlet parity | `cull_livestock {headCount:1}` on a fresh seed-1 run | `OK`, `priceCentsPerHead:120`, `payoutCents:116` - no welfare term. Same herd via `manage_livestock action:sell`: `welfareMultiplier:1.034`, price 124c/head, net 118c |
-
-## Documentation consulted
-
-`README.md`, plus the non-test `lat.md` docs most relevant to the lens, read in full: `livestock.md`, `livestock-systems.md` (Welfare and husbandry; Movement, processing, and reportables; Weaning), `compliance-trade.md`, `community-welfare.md` (Animal care; Housing and pasture), `marketing-channels.md` (Direct channels), `tools.md`, `tool-domains.md`, `simulation.md`, `state-model.md`, `finance.md`. The prompt's three focus docs were read first, per section 1.
+- Docs read: all non-test `lat.md` docs plus `README.md`; focus on
+  `lat.md/livestock.md`, `lat.md/livestock-systems.md#Welfare and husbandry`,
+  `lat.md/compliance-trade.md`, `lat.md/community-welfare.md#Animal care`.
+- Runtime probe: `bun prompt_results/agent-sales-readiness-v2/24-welfare-premium-farmer/probes/probe-welfare-premium-season.ts <ARM>`
+  with `--seed 1`; arms `OBSERVE`, `CARE`, `SELL_HIGH`, `SELL_LOW`,
+  `PROCESSOR_HIGH`, `PROCESSOR_LOW`, `PROCESSOR_DELIVERY`, `CALLER_PRICE` and
+  a 365-day `SEASON` loop. Every sale/care/collect call is real dispatcher work
+  on unchanged engine code.

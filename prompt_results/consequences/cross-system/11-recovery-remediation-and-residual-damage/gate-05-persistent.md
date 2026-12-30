@@ -1,36 +1,36 @@
-# Gate 5 - Persistent
+# Gate 5 — Persistent
 
-**Verdict: PARTIAL**
-
-**Evidence class: source-verified** for the writers and readers; the day-365 behaviour is derived from `advancePhase`.
-
-Residual grade, hold, residue debit, wear/replacement history and liability markers survive the documented boundaries (next tick, phase, crop-year rollover, snapshot/replay), with three named exceptions.
+**Verdict: Functional (source-verified).** Residual grade, holds, withdrawal, contamination, wear/replacement history, perennial yield history and liability markers are persisted state read by the new-year paths. Nothing at the crop-year boundary clears them.
 
 ## Trace tuple
 
-| Residual state | Writer | Persisted carrier | Survives day 365? | Reader in the new year | Source symbol | Evidence |
-|---|---|---|---|---|---|---|
-| Treatment withdrawal | `recordTreatment` | `herd.treatments[].startedTick + withdrawalTicks` (absolute ticks) | Yes - absolute ticks, no year reset | `checkLivestockSaleAllowed` | `src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining` | source-verified |
-| Clinical hold | `advanceHerdForTick` | `herd.clinicalSick` | Yes until a recovery clears it (M-02 makes it sticky) | `isClinicallySick` | `src/farmbench/engine/livestock-health.ts#deriveClinicalSick` | source-verified |
-| Lot hold | honey withdrawal / lot stamps | `lot.lotHoldUntilTick` absolute ticks | Yes | `lotHoldActive` | `src/farmbench/engine/food-safety.ts#lotHoldActive` | source-verified |
-| Residue result | sale outlet / paid lab | `inventory[].residueTestResult` | Yes (immutable; no re-test) | `lotConsumptionBlock`; `environmentalQualityBreakdown` | `src/farmbench/engine/food-safety.ts#withPersistedResidueResults` | source-verified |
-| Egg contamination | collection | `storageQuality.eggContaminationPct` | Yes | `eggLotContaminationShare` | `src/farmbench/engine/food-safety.ts#eggLotContaminationShare` | source-verified |
-| Heat damage | drying | `heatDamageShare`, `heatDamageApplied` | Yes | `grainGradeAfterDrying`; grade ladder | `src/farmbench/engine/drying.ts#dryGrainLot` | source-verified |
-| Wet-holding history | wet clock | `wetHoldingHours`/`wetHoldingLimitHours` | **Deleted by drying** | none | `src/farmbench/engine/drying.ts#clearWetClockIfDry` (L-03) | source-verified |
-| Machine wear/hours | Night wear / repairs | `condition`, `engineHours`, `odometerKm`, `fullConditionValueCents` | Yes | `realisticResaleValueCents`; NAV | `src/farmbench/engine/machinery.ts#withRecomputedResale` | source-verified |
-| Repair history | repair/shop | ledger `repair:<machine>:<job>` once keys | Yes (ledger retained) | `isRepairSettled` | `src/farmbench/engine/ledger.ts#repairLedgerOnceKey`, `#isRepairSettled` | source-verified |
-| Perennial yield history | `recordBlockYield` | `block.yieldHistory` (four bounded observations) | Yes | `perennialBlockFactor` | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` | source-verified |
-| Perennial removal | `removeBlock` | `fieldHistory` row + `lastPerennialRemovalYearIndex` | Yes | `orchardReplantSuccessorPressure` | `src/farmbench/engine/perennial-blocks.ts#orchardReplantSuccessorPressure` | source-verified |
-| Apple/orchard disease | `recordBlockDiseasePressure` | block disease pressure on the stand | Yes | `perennialBlockFactor` | `src/farmbench/engine/perennial-blocks.ts#recordBlockDiseasePressure` | source-verified |
-| Liability markers | waste/Night | `extendedSystems.waste`, `programsState.funds`, ledger once keys | Yes | Night inspection, `hasLedgerOnceKey` | `src/farmbench/engine/waste-system.ts#chargeWasteDuty` | source-verified |
-| Snapshot durability | `commitPhase` | SQLite `state_snapshot` with `state_hash` | Yes | `parseSnapshotRow` re-hashes and runs invariants | `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`, `#parseSnapshotRow` | source-verified |
+| Element | Evidence (source-verified) |
+|---|---|
+| Public tool/action and schema | `advance_phase` / `advance_one_day` (clock advance); `get_observation`, `get_nav_breakdown`, `get_food_safety_status`, `get_machinery_status`, `get_storage_status`, `get_work_order_resume` |
+| Registration/availability predicate | All read tools phase `*` or available M/A/E; clock tools registered in `clock.ts` |
+| Handler | `clock.ts#advancePhase`; observation/read handlers |
+| Engine mutation | `advancePhase` increments `ticks` and `day`, and on day 365 rolls to `YearIndex+1, day 1`; no other clearing |
+| Scheduler/Night caller | `engine/tick.ts` advances systems, `scheduler/index.ts` maintain paused orders across years using absolute days; `carryOverFieldMarkers` reads `fieldHistory`; `inventory` aging uses absolute stored dates |
+| Persisted state | `herd.treatments` (never pruned), `herd.clinicalSick`; `inventory[].grade`, `moisturePct`, `residueTestResult`, `dryingFeePaidCents`, `storageQuality`; `machinery.machines[].condition`, `engineHours`, `fullConditionValueCents`, `readyTick`; `fields[].fieldHistory`; `perennialBlock.yieldHistory`; `extendedSystems.sprayerHygiene`; `extendedSystems.waste` / `programsState` liability markers |
+| Observation/alert | `buildObservation` carry-over alerts (`carryOverFieldMarkers`), environmental quality block, `get_nav_breakdown` |
+| Recovery action | Recovery remains available after rollover; no free year reset; `manage_sprayer clean`, `repair_machine`, `manage_storage dry`, `plant_field`, `remove_perennial_block` all still operate |
+| Buyer/disposal gate | `settledLotPriceCents` uses `effectiveGradeForLot` on persisted lot fields; `livestockSaleGate` uses persisted `treatments` and tick clock; `machineSaleQuoteCents` uses persisted condition/hours |
+| Ledger/NAV settlement | `computeNav` and `environmentalQualityBreakdown` read the same persisted state in the new year; `stateHash` re-derived canonically; once keys remain consumed |
+| Exact source symbol(s) | `core/clock.ts#advancePhase`; `carry-over.ts#carryOverFieldMarkers`, `#pausedDays` (absolute run-day); `field-history.ts#hasUnharvestedHistoryMarker`; `livestock-health.ts#withdrawalTicksRemaining` (absolute ticks); `scoring.ts#computeNav`; `facade.ts#stateHash` |
+| Evidence class | `source-verified` |
 
-## Year-boundary proof
+## Year-boundary assertions
 
-`src/farmbench/engine/clock.ts#advancePhase` rolls `day 365` to `yearIndex + 1, day 1` and returns only a clock object - it touches no farm state. There is no year-boundary clearing pass for treatments, holds, grade, residue results, wear, block history or funds markers. Each reader above keys on absolute ticks, a persisted yearIndex stamp, or a once key, so it reads the same residual state in the new year.
+1. **Withdrawal and treatments:** `treatments` are stored on the herd and never removed at rollover. `herdWithdrawalActive` and `withdrawalTicksRemaining` compare `startedTick + withdrawalTicks > currentTick`, where `currentTick` is monotonically increasing across years.
+2. **Residual grade/moisture:** `advancePhase` does not touch inventory. `effectiveGradeForLot` reads `grade`, `moisturePct`, `wetHoldingHours`, `grainTemperatureC`, `donRiskPct`, `refusalReason` directly; they persist.
+3. **Residue test and hold:** `residueTestResult` and `residueTestRetests` live on the lot and persist; `environmentalQualityBreakdown` reads them each call; no clearing branch exists in `advancePhase`.
+4. **Sprayer residue/contamination:** `extendedSystems.sprayerHygiene` persists; `assertSprayerHygieneState` validates it across saves; `drainSprayerForLayUp` only clears via the paid lay-up pass, not a silent boundary reset.
+5. **Machine wear/repair history:** condition, engine hours, `fullConditionValueCents`, `readyTick`, `repairVendor`, `partsStatus` and `repairResumeWorkOrderIds` persist; `applyMachineWear` accumulates.
+6. **Perennial yield history:** `yieldHistory` is retained (bounded) and read by `perennialBlockFactor`; `lastPerennialRemovalYearIndex` persists.
+7. **Liability markers:** waste/duty stamps in `programsState.applications`/`funds`, disposal care tasks and death movements persist; no year-boundary clearing.
+8. **No duplicate settlement:** once keys inside `ledger.postings` persist, and `snapshot-storage.ts#writeSnapshotImpl` stores canonical JSON with a content hash; same state hashes to the same snapshot.
 
-## Gaps
+## Caveats
 
-- **H-01 (High):** a failed residue result is persisted but not recoverable; persistence without a lawful exit strands the lot.
-- **L-02 (Low):** `herd.treatments` is never pruned and is not bounded by any invariant; residual history is durable but unbounded.
-- **L-03 (Low):** drying deletes the wet-holding clock and its history instead of retaining a bounded stamp.
+- `yieldHistory` and `fieldHistory` are bounded arrays; very old entries can roll off by design. That is a bounded history cap, not a year-boundary reset.
+- No runtime 730-day replay was executed; the statements are read from the code paths above.

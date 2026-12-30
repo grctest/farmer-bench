@@ -1,0 +1,13 @@
+available automation tools: [ "set_automation", "buy_automation", "sell_automation", "service_automation",
+  "get_automation_status", "manage_water_ops"
+]
+set_automation available: true
+get_automation_status available: true
+before rules: 0 ruleKinds: ["irrigation_timer","frost_heater","auto_feeder","security","overnight_work_continuation","set_milking"]
+set_automation irrigation_timer: OK {"id":"AUTO-irrigation_timer","kind":"irrigation_timer","fieldId":"F-001","enabled":true,"triggerPct":55,"amount":8,"createdYearIndex":0,"createdDay":1}
+set_automation auto_feeder: OK {"id":"AUTO-auto_feeder","kind":"auto_feeder","herdId":"H-001","enabled":true,"createdYearIndex":0,"createdDay":1}
+set_automation snake_case: OK {"id":"R-snake","kind":"frost_heater","herdId":"H-001","enabled":true,"createdYearIndex":0,"createdDay":1}
+get_automation_status rules: [{"id":"AUTO-irrigation_timer","kind":"irrigation_timer","fieldId":"F-001","enabled":true,"triggerPct":55,"amount":8,"createdYearIndex":0,"createdDay":1},{"id":"AUTO-auto_feeder","kind":"auto_feeder","herdId":"H-001","enabled":true,"createdYearIndex":0,"createdDay":1},{"id":"R-snake","kind":"frost_heater","herdId":"H-001","enabled":true,"createdYearIndex":0,"createdDay":1}]
+after rules: [{"ruleId":"AUTO-irrigation_timer","kind":"irrigation_timer","enabled":true,"fieldId":"F-001","triggerPct":55,"amount":8,"createdYearIndex":0,"createdDay":1},{"ruleId":"AUTO-auto_feeder","kind":"auto_feeder","enabled":true,"herdId":"H-001","createdYearIndex":0,"createdDay":1},{"ruleId":"R-snake","kind":"frost_heater","enabled":true,"herdId":"H-001","createdYearIndex":0,"createdDay":1}]
+after ruleKinds: ["irrigation_timer","frost_heater","auto_feeder","security","overnight_work_continuation","set_milking"]
+observation business_state rules on top-level? []

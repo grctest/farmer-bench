@@ -1,39 +1,35 @@
-# Gate 2 — Immediate and stateful (canola)
+# Gate 2 — Immediate and stateful — canola
 
-Verdict: **Pass** (source-derived; not re-probed).
+Run identity: seed `1`, ruleset `standard`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon 365 days. Evidence: **source-verified**; no runtime probe.
 
-The first effect of each omission is a persisted mutation on stand, field, work order or lot state, not a transient readout.
+**Verdict: Pass (source-verified).**
 
 ## Trace tuple
 
-| Tuple field | Evidence |
+| Field | Evidence |
 |---|---|
-| Public tool/action and schema | `plant_field`, `harvest_field`, `manage_bees`, `store_grain`, `manage_storage` (see Gate 1). |
-| Registration and availability predicate | `TOOL_REGISTRY` / `availableToolsForState` (`src/farmbench/tools/registry.ts`). |
-| Handler | `createPlantingWorkOrder`, `createHarvestWorkOrder`, `store_grain` (`storage.ts:2416`). |
-| Engine mutation | Plant: `applyPlantCompletion` writes `field.cropStand` (`src/farmbench/engine/crop-completion.ts:784-1738`) with `targetPlantsPerAcre: 393_250` (`canolaTargetPlantsPerAcre`, :1045-1050) and a `yieldPotentialPerAcre` that already carries the 0.65 stand (`yieldPopulationFactor`, :1022-1026). Crust: `cropWeatherStress` updates `crustLossPct`, `emergedPlantsPerAcre`, `replantRecommended` through `withStandTelemetry` (`src/farmbench/engine/crop-zones.ts:1782-1813`, `:1848-1958`; written at `agronomy.ts:1960-1988`). Pollination: the daily record's `pollinationFactor` is folded into `biologicalYieldPerAcre` (`src/farmbench/engine/phenology.ts:792-824`). Harvest: mints the lot and clears the stand (`crop-completion-harvest.ts:1407-1574`, `:453`). Storage: writes `storageQuality`/`wetHoldingHours`/`wetHoldingLimitHours` on the lot (`storage.ts:2525-2760`). |
-| Scheduler/Night caller | `scheduler/index.ts:2689`; `market-system.ts:433` Night. |
-| Persisted state | stand fields above; lot fields above; `fieldHistory` row written at planting (`field-history.ts#withPlantingHistoryQuality`). |
-| Observation/alert | Gate 6 alerts; `harvestExplainView` (`src/farmbench/engine/observe-views.ts`) reads the same helpers. |
-| Recovery action | Gate 7. |
-| Buyer/disposal gate | Gate 8. |
-| Ledger/NAV settlement | Gate 9. |
-| Exact source symbol | See rows. |
-| Evidence class | source-verified. |
+| Public tool/action and schema | `plant_field` (`ZONE_SCOPE_PROPERTIES`, `phase:'*'`), `spray_field` (`M/A/E`), `harvest_field` (`phase:'*'`), `manage_storage` (`M/A/E`), `manage_bees` (`M/A/E`). Schemas via `exportToolSchemas` (`registry.ts:1208`). |
+| Registration and availability predicate | `fieldWorkToolEntries`, `apiaryToolEntries`, `storageToolEntries` registered in `TOOL_REGISTRY`; `isToolAvailableInPhase` gating (`registry.ts:1033`). |
+| Handler | `createPlantingWorkOrder`; `applyPlantCompletion`; `cropWeatherStress`; `applyHarvestCompletion`; `applyHarvestFieldChanges`; `grainNightShrinkLoss`. |
+| Engine mutation | First persisted mutation on planting is `field.cropStand` (stage `planted`, `plantingDay`, `populationFactor`, `seedQuality`, `targetPlantsPerAcre`, `yieldPotentialPerAcre`). First persisted mutation on frost is `effectData.frostStandFailed` then `populationFactor` thinning in `applyPlantCompletion` (`crop-completion.ts:910-965`). First persisted mutation on crusting is `stand.crustLossPct` / `stand.emergedPlantsPerAcre` / `stand.replantRecommended` (`agronomy.ts:1992-2005`). First persisted mutation on shatter is `stand.shatterPct` (`phenology.ts:862`). First persisted mutation on damp storage is `lot.quantity`, `lot.valueCents`, `lot.grade`, `lot.storageQuality.storageLossPct` in `market-system.ts` Night. |
+| Scheduler/Night caller | `runTick` → `agronomy` per-field tick; `market-system` Night; `scheduler/index.ts` completion. |
+| Persisted state | `field.cropStand` fields listed in gate 1 (`stage`, `gddAccrued`, `populationFactor`, `emergedPlantsPerAcre`, `crustLossPct`, `replantRecommended`, `shatterPct`, `infectionPressure`), `field.soil`, `field.compaction`, `field.weedSeedbank`, `field.fieldHistory`, `inventory` lot fields, `notices`, `ledger`. |
+| Observation/alert | `crop:canola_crust:<fieldId>` (enablingTool `plant_field`, deadline), `crop:replant`, `crop:crust`, `crop:population_gap`, `crop:frost`, `crop:flowering_heat`, `crop:water_stress`, `crop:shatter:<fieldId>`, `crop:standing_shatter` excluded for canola, `storage:aeration:<lot>`, `SILO_HEATING` notice after the Night loss. |
+| Recovery action | `plant_field` with `replant:true` (allowed only when stand `stage === 'failed'` or `replantRecommended === true`), `spray_field`, `manage_storage` action `dry`/`aerate`, `manage_bees`. |
+| Buyer/disposal gate | `settledLotPriceCents` enforces persisted grade/moisture/refusal; soil contamination/off-type gates via specialty identity; `sell_spot` and `settle_elevator` use `buildSettlementTicket`. |
+| Ledger/NAV settlement | Seed debit posts via planting `seedCostCents` (`postPlantingSeedExpense`); harvest sale posts to cash/inventory; Night storage shrink posts a realized storage loss (`postMarketRealizedLoss`); `computeNav` reads cash, inventory, receivables, liabilities. |
+| Exact source symbols | `applyPlantCompletion` (stand write, `frostStandFailed`), `cropWeatherStress` (crust, emerged, replant), `advanceCropStandTick` / `advanceStandDayWithClimate` (`shatterPct`), `market-system.ts` Night (`grainNightShrinkLoss`, `siloHeatingRisk`), `withFieldHistory`. |
+| Evidence class | source-verified; committed-artifact catalog values. |
 
-## First effects by trigger
+## Stateful first effects (source-verified)
 
-| Trigger | First persisted mutation |
-|---|---|
-| Early frost | `failedStandRisk` stamped on the plant effect (`registry-work-order-planting.ts:1577-1589`); `planterPopulationFactor` multiplies by `1 - failedStandRisk` when the seeded draw failed (`crop-completion.ts:946-954`), or `stage:'failed'`/`deathCause:'frost'` from `evaluateCropKillGates` (`agronomy.ts:1922-1935`). |
-| Crust | `stand.crustLossPct` and lowered `emergedPlantsPerAcre` (agronomy telemetry, `agronomy.ts:1961-1971`). |
-| No hives | lower `pollinationFactor` in `qualityHistory`; lower `biologicalYieldPerAcre` (`phenology.ts:798-824`). |
-| Drought/heat | `stand.waterStressKyStage`/`etDeficitFactor` and `floweringHotDays` (`agronomy.ts:1960-1988`); daily quality product drop. |
-| Never harvest | mature stand stays on the field; `stand.shatterPct` written each Night (`phenology.ts:804-817`). |
-| Damp bin | lot `wetHoldingHours`/`wetHoldingLimitHours`, `storageQuality`, moisture unchanged; Night updates `quantity`, `valueCents`, `grade` (`market-system.ts:665-751`). |
-| Legume predecessor | no canola-specific mutation is added: `rotationQualityCreditEligibleSuccessor('canola')` is false (`crop-quality.ts:636-640`), and `legumeNCreditForCrop` has no canola key (`crop-zones.ts:174-179`, `:1532`). |
+1. **Frost at early planting:** `frostPlantingGate` returns `failedStandRisk` 0.65 (severe ≤0 C) or 0.3; `plantingFrostStandFails` is seeded per field/day; when true `planterPopulationFactor = populationFactor × (1 − failedStandRisk)` and the stand is created with that reduced population. The effect is persisted on `field.cropStand`; it is not a transient notice.
+2. **Crusting on small seed:** `crustingEmergenceLossFraction` (20–35% loss on loam/clay_loam, 25–75 mm rain in 48 h) reduces `emergedPlantsPerAcre`; below `REPLANT_TRIGGERS.canola.thresholdPlantsPerAcre = 270,000` (target 393,250) it sets `replantRecommended = true`.
+3. **No hives at flowering:** `canonicalPollinationFactor` uses `CROP_POLLINATION.canola=[0.5,0.5]`; the flowering tick records a `pollinationFactor` in `qualityHistory` and `pollinationFactorSum`, which persists and lowers `biologicalYieldPerAcre` via `growthSufficiency`/quality.
+4. **Pod shatter:** `standingShatterPct` persists on `stand.shatterPct`; harvest also recomputes `canolaShatterPct` from `daysDelayed` and `leafWetnessHours` and applies it to `exposureQuantityFactor` and the US No. 2 grade ceiling.
+5. **Damp bin:** Night `grainNightShrinkLoss` and `siloHeatingLossBu` mutate `lot.quantity` and `lot.valueCents` once per lot per Night; grade ages via `grainGradeAfterAging`.
 
-## Notes
+## Negative/positive assertions
 
-- Crust and pollination effects are persisted in stand telemetry and `qualityHistory`, not recomputed at sale; harvest reads the persisted stand (`crop-completion-harvest.ts:589-654`).
-- No dispatcher call was executed.
+- **Positive:** after a spring frost event on a planted canola stand, `field.cropStand.populationFactor` is strictly less than the booked value and remains so across ticks (no silent reset in `advanceCropStandTick`).
+- **Negative:** a canola stand never replaces its `populationFactor` with a row-crop default; the 0.65 final-stand fraction is applied once in `yieldPopulationFactor` and is not overwritten by `applyPlantCompletion`.

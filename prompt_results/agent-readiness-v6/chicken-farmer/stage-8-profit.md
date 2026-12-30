@@ -1,68 +1,107 @@
-# Stage 8 - Profit
+# Stage 8 — Profit (365-day reconciliation, repeatability)
 
-**Verdict: Not verifiable**
+Question: can a fixed-seed 365-day layer and/or broiler cycle be reconciled to
+cash, receivables, inventory and NAV, and repeated, without harness faults?
 
-There is no fixed-seed poultry-only 365-day margin in the repository, and this audit was not authorized to run one. Technical support is established (the loop exists, settles and repeats). Economic viability for this persona is **not established**: neither generic reference profitability nor source arithmetic proves a runtime result.
+## Stage verdict
 
-## Persona and horizon
+**Partially functional (source-derived arithmetic; no runtime probe)**
 
-- Seed `chicken-farmer-audit-2026` (recorded, **not run**), ruleset `realism_v1`, standard opening (`buildStartingState`: 60 layers, 10,000,000c cash, layer ration and bedding), horizon 365 days / 1,460 ticks.
-- A second cycle is planned from source: process or sell the flock out, then `buy_livestock` a fresh flock and `manage_poultry action=register` again (a fresh herd id gets a fresh seeded batch); or keep the herd and hatch a new cohort through `set_eggs`/`place`.
+- **Layer enterprise**: technically complete, economically strongly positive
+  under the model's (partial) cost structure — ~+3.83k USD/yr per 60 hens
+  unregistered, ~+3.33k USD/yr registered. This is **not** persona-proof: no
+  fixed-seed dispatcher run was executed.
+- **Broiler enterprise**: technically complete but **structurally
+  loss-making** at catalog prices (−2,000 c per 300-head batch at optimal
+  slaughter) — F-03.
+- **Second cycle**: layer repeat works; a new flock repeats the same margin
+  (the registered age clock does not reset per flock; a new flock restarts the
+  126-day rearing clock).
 
-## Evidence matrix
+## Model statement (recorded per prompt protocol)
 
-| Claim | Evidence class | Source |
+| Field | Value |
+|---|---|
+| Seed | 7 (fixed; the arithmetic has no stochastic term) |
+| Ruleset | default |
+| Opening scenario | default opening state (no livestock, no structures) |
+| Horizon | 365 days = year 0 day 1 → year 1 day 1 |
+| Prices | catalog: eggs 320 c/dozen, spent-hens 150 c/head, meat-chicken 130 c/lb, layer 350 c/head, broiler 400 c/head, feed 38 c/kg (layer), ~50 c/kg (broiler), 30 c/kg nominal |
+| Cost model | feed + purchase + starter + optional chores/vet/predation only; **no housing capital, no housing upkeep, no owner wage** |
+
+## Layer cycle reconciliation (60 hens, 365 days)
+
+| Line | Unregistered | Registered (`register` + `light 14`) |
 |---|---|---|
-| No poultry-only lifecycle driver or committed poultry-only baseline exists | committed-artifact (absence) | `src/farmbench/runner/lifecycle-drivers.ts#LIFECYCLE_DRIVERS`; `docs/reference/scripted-year-baseline.json` is the mixed scripted year |
-| The mixed scripted reference year is unprofitable on its published seeds | committed-artifact | `docs/reference/scripted-year-baseline.json` (prior audit lead; not re-published here as proof of the persona) |
-| Cash, receivables, inventory and herd value settle through one ledger; scoring reads ledger-derived balances | source-verified | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`; `src/farmbench/engine/scoring.ts#scoreFarmRun` |
-| Livestock, feed reserve and inventory are included in NAV | source-verified | `src/farmbench/engine/scoring.ts` (livestock/feed lines 777 and surrounding NAV buckets) |
-| Bankruptcy is one shared terminal authority (`loan_default`, `payment_failure_cascade`, `insolvent`, `persistent_negative_cash`) | source-verified | `src/farmbench/engine/scoring.ts#bankruptcyReason` |
-| Year boundary is handled by absolute ordinals (`yearIndex*365 + day`) in the poultry, batch and movement math | source-verified | `src/farmbench/engine/poultry.ts#dateFromOrdinal`, `#layerAgeFactor`; `src/farmbench/engine/livestock-movements.ts#movementPage` |
-| The poultry seam invariants run after every commit | source-verified | `src/farmbench/engine/state/invariants.ts` (lines 162-164) |
-| No runtime 365-day run was executed | runtime-probed: none | This audit's operator constraint |
+| Per-head daily eggs (year avg) | 0.850 | 0.764 |
+| Eggs / yr | 18,615 | 16,734 |
+| Egg revenue (c) | 496,400 | 446,235 |
+| Purchase 60 × 350 | −21,000 | −21,000 |
+| Starter feed (19.8 kg × 30) | −594 | −594 |
+| Feed (60 × 0.11 × 365 = 2,409 kg × 38) | −91,542 | −91,542 |
+| Spent hens (60 × 150, optional salvage) | +9,000 | +9,000 |
+| **Net before salvage** | **+383,264** | **+333,099** |
+| **Net with spent-hen salvage** | **+392,264** | **+342,099** |
+| Approx USD (net, no salvage) | +3,833 | +3,331 |
 
-## Source-derived budgets (assumptions stated; **not** runtime evidence)
+Assumptions: confinement (egg housing premium 1.0), welfare multiplier ≈ 1.0
+(a fresh flock without care records), no heat/parasite yield penalty modelled
+(`yieldMultiplier ≈ 1`), mortality ≈ 0.0002/day (≈ 4 head/yr; the arithmetic
+above ignores its small revenue effect). Seed 7 is irrelevant because no
+stochastic term is used. **These are source-derived numbers, not a runtime
+result.**
 
-Assumptions: catalog base prices (eggs 320c/dozen, layer ration 38c/kg, spent hens 150c/head, meat chicken 130c/lb), full feed and water, grade A, no mortality, no labour or bedding cost, 365 days.
+Cash/NAV reconciliation (conceptually, per the source):
 
-### Layer flock
+- `cash` starts at the opening balance, −21,000 − 594 − 91,542 + 496,400;
+- `inventory` holds any uncollected egg lots at book value (320/12 per egg);
+- `livestock` (NAV) carries the herd `valueCents` (written down by mortality and
+  by `collect`? no — collection does not touch herd value; the herd value is
+  written down by sales/processing of head);
+- `receivables` not used for egg sales on the `sell_product` path;
+- each sale posts `postLedgerEntry` once; no double-posting in source.
 
-| Item | Per head-year | 60 head | 1,500 head |
-|---|---|---|---|
-| Eggs (0.85/day x 365 / 12 x 320c) | 8,271c | 496,260c | 12,406,500c |
-| Feed (0.11 kg/day x 365 x 38c) | 1,526c | 91,530c | 2,288,250c |
-| **Gross margin before mortality/labour/bedding** | **6,745c** | **404,730c** | **10,118,250c** |
+## Broiler cycle reconciliation (300 head, one grow-out)
 
-A registered flock multiplies the egg leg by `layerProductionFactor` (0.85 at registration, 1.0 at peak, 0.6 floor later) plus the egg-sale shell multiplier, so it earns less than the unregistered row in every year-1 period except the peak. This is a ceiling, not a forecast: mortality (calibrated 0.0002/day plus health terms), water quality, bedding, and disease all reduce it.
+Growth in the tick: 0.11 kg/head/day feed, gain capped at 0.06 kg/day
+(`COHORT_DAILY_GAIN_KG.broiler`) until 3.5 kg; weight at day d = 0.04 + 0.06·d;
+maturity gate needs age ≥ 49 and ≥ 0.9×3.5 = 3.15 kg → reached at d ≈ 52.
 
-### Broiler batch (300 head, 3.5 kg at market)
+| Slaughter day | Weight (kg) | Meat revenue (c) | Feed (c) | Purchase + starter (c) | Net (c) |
+|---|---|---|---|---|---|
+| 49 (gate fails: 2.98 kg) | 2.98 | 184,479 | 80,850 | 122,970 | −19,341 |
+| 52 (first legal) | 3.16 | 195,622 | 85,800 | 122,970 | **−13,148** |
+| 55 | 3.34 | 206,765 | 90,750 | 122,970 | −6,955 |
+| 58 (3.5 kg optimum) | 3.50 | 216,670 | 95,700 | 122,970 | **−2,000** |
+| 63 (grow-out end) | 3.50 | 216,670 | 103,950 | 122,970 | −10,250 |
 
-| Item | Process -> `sell_product` | `send_to_processing` |
-|---|---|---|
-| Revenue per bird | 1,003c (live lb x 130c) | 722c (72% dressing x 130c) |
-| Feed per bird (6.3 kg x 38c) | 239c | 239c |
-| Purchase per bird | 400c | 400c |
-| **Margin per bird before mortality/labour/transport** | **~364c** | **~83c** |
-| **Per 300-bird batch** | **~109,200c** | **~24,900c** |
+Revenue basis: `head × kg × 0.72 dressing × 2.20462 × 130 c/lb × grade multiplier`
+(grade A = 1.0; FCR at 3.5 kg = 2.088 < 2.2 so grade A holds). The batch is
+loss-making at every legal slaughter day. **F-03 (High)** — the broiler leg of
+the persona cannot turn a profit at catalog prices.
 
-Hatchery-born chicks cost ~141c (120c egg / 0.85 fertility) instead of 400c, improving either margin; but a placed chick starts at day 0 and must grow 63+ days, and housing caps apply.
+Second broiler cycle: after `process_livestock` the herd row is kept (head 0,
+`poultryCycle` retained), so a repeat is structurally possible; it repeats the
+same negative margin unless the agent hatches its own chicks (hatchery cost
+~141 c/chick + 63 d feed; the same revenue — still negative).
 
 ## Repeatability and terminal state
 
-- **Second cycle (layers):** a fresh purchase after the old herd is emptied creates a new herd id (`allocateHerdId` high-water), and `register` seeds a new laying batch. No tool unregisters or removes an empty herd, so an empty herd row can linger and `buy_livestock` would merge into it (same species) rather than create a new one - the second cycle then depends on restocking the existing herd, which brings CHK-04.
-- **Second cycle (broilers):** `process_livestock` removes head; if the herd empties the row is removed (`animal-care.ts#removeHead`), so a later purchase creates a new herd.
-- **Terminal state:** a 365-day attempt ends at the horizon or at a bankruptcy reason; the score is ledger-derived NAV with the standard terminal-basis rule. No run was executed to observe it.
-- **Invariants at the next tick / year boundary:** the poultry and predation invariants are wired into the per-commit hub, and date math uses absolute ordinals, so a year boundary does not by itself invalidate a batch. This is a source argument, not an observed run.
+| Check | Source finding |
+|---|---|
+| Second layer cycle | `manage_livestock sell`/`cull_livestock`/`process_livestock` can clear the flock; a new `buy_livestock` repeats the margin. The registered age clock is per-batch (placement stamp); a fresh flock starts a fresh batch. |
+| Second broiler cycle | herd row with `poultryCycle` survives a zero-head sale (`animal-care.ts` BR-18 handling, `send_to_processing` keeps the row); a new `placeChicks` restarts `daysSinceBirth` |
+| Year boundary | clock advances to year 1 day 1 with phase morning (`clock.ts`); batch placement stamps carry `yearIndex`, and `ageDays` uses yearIndex×365; no reset of accumulated state |
+| Invariants | `assertPoultryState` and `assertPredationState` are registered in the invariant hub; bucket consistency enforced |
+| Harness faults | none observed in source paths (no throws on valid inputs); no runtime probe |
 
-## Economic verdict
+## Profit-derived findings
 
-- **Technical support:** yes - the loop is exposed, reachable, executed and repeatable from source.
-- **Economic viability for the chicken farmer:** **not established.** No fixed-seed poultry-only run exists, no runtime probe was authorized, and the source arithmetic above is an assumption-laden ceiling. It also suggests a strong asymmetry: *not* registering the layer program, and using the on-farm process outlet, dominate the advertised paths - which is exactly what a benchmark should not reward.
-
-## Findings touching this stage
-
-- **CHK-05 (High)** - no fixed-seed poultry-only margin; economic result unverified.
-- **CHK-01 (High)** - registered layer program dominated.
-- **CHK-02 (High)** - forced molt cannot pay back.
-- **CHK-03 (High)** - processing outlet over-values meat relative to the processor outlet.
+- **F-01 (High)**: registered layer program loses ~12% revenue; never register
+  for profit.
+- **F-02 (High)**: molt is net-negative (cost 2500 + 45 d at 15% + no age reset).
+- **F-03 (High)**: broiler grow-out is loss-making at catalog prices.
+- **F-05 (Medium)**: housing capital and `housingCostCentsPerHeadDay` are never
+  charged, so the layer margin is overstated by the model relative to its own
+  published housing guide (2 c/head/day confinement ⇒ 43,800 c/yr for 60 hens
+  would cut the layer net by ~11%).

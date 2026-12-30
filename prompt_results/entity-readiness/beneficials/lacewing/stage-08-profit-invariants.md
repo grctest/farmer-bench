@@ -1,59 +1,128 @@
-# Stage 8 - Profit, invariants and repeatability
+# Stage 8 — Profit, invariants and repeatability
 
-Scope: reconcile a fixed-seed year for `lacewing` at 2,200¢/acre against saved yield/grade on `soybean_aphid`/`corn_rootworm`, repeat a second season, and check `assertStateInvariants`. Report technical support and economics separately.
+**Verdict: Technical support verified on source; economics not verified at
+runtime. One High NAV defect (LW-01) remains.**
 
-Scenario: `beneficial-02-lacewing`, ruleset `realism_v1`, F-001 40 acres soybean (day 130 stand, day 140 release), control counterfactual, horizon 365 days. **Not run** - this is a source-derived reconciliation, not a measured season.
+## Audited entity and scenario
+
+`lacewing` release at `2,200¢/ac` on a soybean or corn field; seed
+`lacewing-audit-2026`, ruleset `realism_v1`, opening `standard`, horizon 365
+days. No fixed-seed dispatcher probe was run.
+
+## Required trace summary
+
+| Trace item | Value |
+|---|---|
+| Public tool / action | `release_beneficials`; outcome via harvest and NAV tools |
+| Exact schema | stage-2 schema |
+| Registration / availability | stage 2 |
+| Handler | `field-work.ts:1876` → `beneficials.ts#releaseBeneficials` → agronomy settlement |
+| Engine mutation | ledger post, inventory decrement, release append, harvest yield/grade |
+| Scheduler / Night caller | `createAgronomySystem().run`; `runTick` invariant gate |
+| Persisted state / invariants | ledger, cash, inventory, `field.beneficials`, `cumulativeQuality` |
+| Observation / alert | `get_nav_breakdown`, scouting quality, expiry alerts |
+| Ledger / NAV settlement | balanced `crop_protection` debit / `cash` credit; inventory value leak (LW-01) |
+| Evidence class | `source-verified`; economics **not runtime-probed** |
+
+## Technical support
+
+| Requirement | Evidence | Result |
+|---|---|---|
+| Cash posts once | `beneficials.ts:184` → `postLedgerEntry`; `finance.cashCents = accountBalanceCents(ledger, 'cash')` | one balanced posting per success |
+| Ledger account exists | `src/farmbench/engine/ledger.ts:94` (`crop_protection`, expense) | yes |
+| Rejected calls post nothing | all `ok:false` returns precede the ledger | yes |
+| Inventory decremented | `consumeBeneficialLot` — `beneficials.ts:211` | quantity −1, **value not written down** (LW-01) |
+| State invariants | `assertStateInvariants` (`invariants.ts`) → `assertCropAnimalCareState` (`invariants-extra.ts:518`) and `assertHistoryAndGradedLots` (`:2620`) | checks active cap ≤ 6, unique ids, valid ids, `untilDay` bounds, non-negative beneficial lot quantity; **does not** bound `releasedDay`/`releasedYearIndex` (LW-10) |
+| Invariant runs at commit/tick/snapshot | `dispatcher.ts:1660`; `tick.ts:122`; `persistence/snapshot-storage.ts:378` | yes |
+| Survives tick / phase | `runTick` does not rewrite `field.beneficials`; liveness is the lazy clock predicate | persists |
+| Survives year boundary | `isActiveBeneficialRelease` requires matching `yearIndex`; prior-year records go inactive | second season not cap-blocked |
+| Second cycle repeatable | active-only cap; new unique id per release (`core/ids.ts#uniqueBeneficialReleaseId`) | supported (source) |
+| Scoring includes relevant assets/liabilities | release expense reduces cash/NAV; crop-quality effect realised at harvest; no phantom asset bucket | expense correct; **consumed lot value remains in inventory NAV** (LW-01) |
+
+## NAV defect (LW-01)
+
+`consumeBeneficialLot` (`beneficials.ts:211-220`) updates only `quantity`:
+
+```ts
+next[lotIndex] = { ...lot, quantity: Math.max(0, lot.quantity - 1) };
+```
+
+`scoring.ts#collectRawSums` (line 853) sums `lot.valueCents` for every
+inventory lot with no quantity factor. A purchased `beneficial:lacewing` lot
+(`valueCents = 2,200`) that is consumed to `quantity = 0` therefore keeps its
+full book value in NAV forever. The canonical `consumeInventoryQuantity`
+(`storage-logistics.ts:1036`) removes a fully consumed lot and pro-rates a
+partial one; the beneficial path diverges from that authority.
+
+## Economics (source-derived, not runtime-probed)
+
+Inputs (catalog + engine):
+
+- `BENEFICIAL_PROFILES.lacewing`: cost `2,200¢/ac`, efficacy `0.30`,
+  persistence 35 days.
+- Soybean catalog: `70 bu/ac` × `1,150 c/bu` = `80,500 c/ac` ceiling gross.
+- Corn catalog: `220 bu/ac` × `460 c/bu` = `101,200 c/ac` ceiling gross.
+- `soybean_aphid`: `maxYieldLossPct = 0.20`, susceptible `vegetative`/`flowering`.
+- `corn_rootworm`: `maxYieldLossPct = 0.25`, susceptible `emergence`/`vegetative`.
+
+Source arithmetic (upper bound, full-season max pressure, pest quality
+binding):
+
+| Crop / pest | Max pest loss / ac | Lacewing saving (30%) | Cost / ac | Break-even loss share |
+|---|---|---|---|---|
+| Soybean / aphid | `0.20 × 80,500 = 16,100¢` | `4,830¢` (≈$48.30) | `2,200¢` ($22) | `2,200 / 0.30 = 7,333¢` → **9.1%** of gross ceiling |
+| Corn / rootworm | `0.25 × 101,200 = 25,300¢` | `7,590¢` (≈$75.90) | `2,200¢` ($22) | `7,333¢` → **7.25%** of gross ceiling |
+
+Interpretation:
+
+- The release is profitable in source arithmetic **only if** the pest-quality
+  channel is the binding limiter (daily growth sufficiency) and pressure is
+  near its published maximum for the whole 35-day window; at typical seeded
+  pressure the realized saving is below the ceiling.
+- The beneficial factor applies to the pest-quality channel only; a spray that
+  resets pest quality toward 1 makes the release add nothing on top.
+- Cost is charged per field acre (`field.acres`), while the purchasable
+  `beneficial:lacewing` lot is priced per `each` (LW-04): buying the lot and
+  then releasing pays both the lot price and the per-acre band.
+- A late-season release is truncated at day 365 while the full band is charged
+  (LW-05).
+- The NAV leak (LW-01) and zero-quantity-lot block (LW-02) distort the
+  book/economics of the lot route.
+- This is a generic source-arithmetic ceiling, not a claim about any specific
+  seed or a profitability verdict for the entity.
+
+## Repeatability
+
+- A second release on a later day inside the window is allowed and charged in
+  full, but contributes no additional suppression (strongest wins) unless its
+  efficacy is higher (LW-07).
+- A second season is reachable because the cap counts only active records;
+  winter kill at the year boundary clears the cap, and a new release receives
+  a fresh unique id.
+- `assertStateInvariants` holds for any state produced by
+  `releaseBeneficials` on the normal path: ids are unique across all fields,
+  `untilDay` is bounded to 1..365, the active cap is 6, and the lot quantity is
+  non-negative.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-|---|---|---|---|
-| Exposed | `release_beneficials`, `scout_field`, ledger, `computeNav` | source-verified | Pass |
-| Reachable | release posts to `crop_protection`/`cash`; NAV reads the ledger cash and inventory | source-verified | Pass |
-| Executed | `assertStateInvariants` after every dispatch and tick | source-verified | Pass |
-| Effective | suppression reaches `cumulativeQuality` and harvest yield | source-verified (path); magnitude unproven | Partial |
-| Observable | cost, price basis, acres, release id, lot id, provenance, suppression; days remaining later | source-verified | Pass |
-| Settled | one balanced ledger entry per successful release; NAV cash follows the ledger invariant | source-verified | Pass |
-| Inventory | consumed lot keeps `valueCents`; NAV inventory sums `valueCents` | source-verified | Fail (BEN-W5) |
-| Repeatable | second season release allowed; ids unique across retained records; invariants hold | source-verified | Pass (logic) |
-| Profitable | 2,200¢/acre vs quality-channel upside | arithmetic only | Not established (bounded negative on the quality channel) |
+| Claim | Class | File / symbol |
+|---|---|---|
+| Single balanced cash posting | `source-verified` | `beneficials.ts:184`; `ledger.ts:94` |
+| Cash mirrors ledger | `source-verified` | `accountBalanceCents(ledger, 'cash')` |
+| Invariants reject cap/duplicate/bad date | `source-verified` | `invariants-extra.ts:537-565` |
+| Invariants run at commit/tick/snapshot | `source-verified` | `dispatcher.ts:1660`; `tick.ts:122`; `snapshot-storage.ts:378` |
+| Year-boundary rollover deactivates releases | `source-verified` | `beneficials.ts:75` |
+| Consumed lot value remains in NAV | `source-verified` | `beneficials.ts:211-220`; `scoring.ts:853` |
+| Soybean/corn yield and price inputs | `source-verified` | `src/farmbench/catalog/data/crops/soybean.json`, `corn.json` |
+| Fixed-seed economic result | **not verified** | no runtime probe authorized |
 
-## Trace
+## Technical vs economic separation
 
-| Field | Reading |
-|---|---|
-| Tool / schema | `release_beneficials` |
-| Registration / availability | M/A/E |
-| Handler | `release_beneficials.invoke` |
-| Engine mutation | `releaseBeneficials`; `consumeBeneficialLot` |
-| Scheduler / Night caller | agronomy tick accumulates pest quality; harvest settles `biologicalYield(potential, cumulativeQuality)` |
-| Persisted state / invariants | `assertStateInvariants` -> `assertCropAnimalCareState` (cap, ids, window), `assertHistoryAndGradedLots` (beneficial lot quantity >= 0); cash equals the ledger cash balance |
-| Observation | `get_observation`, `scout_field`, expiry alerts |
-| Ledger / NAV settlement | `postLedgerEntry` debit `crop_protection` / credit `cash`; `computeNav` -> `collectRawSums` inventory = `sum(lot.valueCents)`; profit = terminal NAV - opening NAV |
-| Exact source symbols | `releaseBeneficials`, `consumeBeneficialLot`, `assertStateInvariants`, `assertCropAnimalCareState`, `assertHistoryAndGradedLots`, `computeNav`, `collectRawSums`, `biologicalYield`, `grainTestWeightBand` |
-| Evidence class | source-verified + source-derived arithmetic; no runtime probe |
-
-## One-year reconciliation (source-derived, not measured)
-
-- Cost: 40 acres × 2,200¢ = 88,000¢ ($880) for one release; up to 528,000¢ ($5,280) for six.
-- Upside on the quality channel: bounded in stage 4 at roughly 0.8% (soybean) / 0.5% (corn) of seasonal yield in the most generous case. At the soybean catalog ceiling that is about $6/acre, or $240 on 40 acres, against $880.
-- Downside: the full release cost is expensed immediately; there is no refund on expiry, spray kill or year rollover.
-- The only discontinuous upside would be a grade or test-weight band crossing at harvest. `grainTestWeightBand` moves continuously with `cumulativeQuality` (6 lb/bu across the 0..1 range), so a 0.8% quality change is ~0.05 lb/bu; a crossing is possible only when the stand sits exactly on a threshold. Nothing establishes one for this entity.
-
-Therefore the economic result is **not viable on the measured-by-source quality channel**, and **not established** as an entity verdict because no fixed-seed run was performed and threshold effects are unmodelled here.
-
-## Invariants and second season
-
-- After a successful release: active releases <= 6, ids unique across fields, `beneficialId` published, `releasedDay <= untilDay <= 365`; the consumed lot stays non-negative.
-- At the year boundary `isActiveBeneficialRelease` returns false for prior-year records; the cap is free; the records remain in state but are pruned on the next successful release on that field. A second-season release therefore works and gets a fresh id.
-- `assertStateInvariants` accepts the persisted records; it does not check that a zero-quantity lot has zero `valueCents` (BEN-W5) or that a release is bound to a stand (BEN-W8).
-
-## Findings
-
-- **BEN-W1 (Medium)** - no committed end-to-end regression and no fixed-seed reconciliation artifact for this entity; the economics above are arithmetic, not a run.
-- **BEN-W5 (High)** - a consumed lot keeps its book value, so terminal NAV (and therefore profit) is overstated by the consumed input value, and the input expense is never recognised.
-
-## Verdict
-
-- **Technical support: Partially functional.** The loop is wired end to end in source (release -> suppression -> quality -> harvest -> NAV -> invariants -> second season), with the lot-accounting defect and the disclosure gaps above.
-- **Economic result: Not established; source-bounded to a likely loss.** One 40-acre lacewing release costs $880 and the quality channel returns at most a few hundred dollars in the most generous source-derived case. A fixed-seed 365-day run with a same-field counterfactual is required before claiming either profitability or loss.
+- **Technical:** supported on source (release → ledger → settlement →
+  invariants → second season); two lot-path defects (LW-01, LW-02) and one
+  observation gap (LW-03).
+- **Economic:** not re-probed; source arithmetic suggests a positive ceiling
+  on aphid and rootworm but a break-even baseline loss of ≈9.1% / ≈7.3% of the
+  gross crop ceiling, and the lot/truncation drifts reduce the effective
+  margin.

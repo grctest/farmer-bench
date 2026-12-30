@@ -1,58 +1,68 @@
-# Stage 2 — Field risk: does a head-blight-timing adjustment persist onto the harvested lot?
+# Stage 2 — Field risk
 
-**Question (prompt §3.2):** does a head-blight-timing adjustment from the growing season persist
-onto the harvested lot?
+## Scope
 
-**Verdict: WORKS for the small-grain persona (barley/wheat); incomplete for corn (finding F3).**
+Does a head-blight-timing adjustment from the growing season persist onto the
+harvested lot?
 
-## What works (source-verified)
+## What the design docs promise
 
-- `applyHarvestCompletion` (`src/farmbench/engine/crop-completion-harvest.ts`) resolves
-  `completedHarvestSprays` (`:1100`) and for `winter_wheel`/`barley` (`:1121`) computes
-  `sprayedAtHead = fungicideSprayedAtHead({ sprays, headingOrdinal })` (`:1124-1132`). The
-  heading ordinal is derived from the stand's persisted `predictedFloweringDay`, so a fungicide
-  booked at the head stage inside the window earns protection — this is the "timing adjustment"
-  from the growing season surviving to harvest.
-- Field pressure is persisted truth, not a caller label: `diseasePressure = clamp(infectionPressure
-  × leafWetnessShare)` (`:1133-1150`), using `PEST_PROFILES['fusarium_head_blight']` and the
-  stand's `leafWetnessHours`.
-- `fusariumTimingAdjustment` (`src/farmbench/engine/crop-quality.ts:2006-2031`) is the single
-  authority: unsprayed pressure ≥0.5 → grade `sample` and value factor ≤0.70; sprayed-at-head →
-  no downgrade. The result sets `diseaseGrade`/`diseaseFactor` on the lot
-  (`crop-completion-harvest.ts:1156-1157`).
-- For **barley**, `donRiskPct = round(diseasePressure × 100)` is stamped onto the lot
-  (`:1158-1163`) and persisted in the minted lot (`:1438`). `maltingBarleyQuality` rejects
-  `donRiskPct ≥ 50` or `fusariumRejected` to feed (`crop-quality.ts:1955-1959`).
-- Zoned harvest mirrors the same rule: `crop-zone-commit.ts:473-499` stamps per-zone `donRiskPct`
-  for `winter_wheat`/`barley`, so a zoned field carries the field risk into each zone lot.
-- Pests compose through the single profile authority `profileForCropState`; spray-window advice
-  (`CROP_SPRAY_WINDOWS`) and `spray_field` alerts are documented in
-  `lat.md/precision-agronomy.md#Pest pressure` and `lat.md/crops.md#Yield and harvest`.
+- `lat.md/precision-agronomy.md#Pest pressure` — `fusarium_head_blight` is the
+  wheat/barley head-blight profile (base 5 °C, upper 30 °C, 400 GDD, 15 h leaf
+  wetness, susceptible at `flowering`); `donAdjustedMycotoxinRisk` is the single
+  DON-composition authority and is invoked inside `mycotoxinRiskIndex` when the lot
+  carries `donRiskPct`; "a cool dry bin cannot hide a head-blight risk".
+- `lat.md/crops.md#Yield and harvest` — harvest grade and moisture come from
+  `harvestGrade`, and the lot is created by `harvestToInventory`.
+- `lat.md/crop-operations.md#Hauling and storage` — hauling carries the harvest
+  report, wet-holding hours and drying-fee provenance onto the received lot.
 
-## What is broken (finding F3, Medium)
+## What the code does (source-verified)
 
-`donRiskPct` has only two harvest writers driven by disease pressure:
-`crop-completion-harvest.ts:1159` (barley only) and `crop-zone-commit.ts:498`
-(`winter_wheat || barley`). **Corn** — the canonical DON/vomitoxin-susceptible grain — never gets
-a field Fusarium/DON stamp; `fusariumTimingAdjustment` returns neutral for any crop other than
-winter wheat/barley (`crop-quality.ts:2011-2013`). A corn-focused "mycotoxin-susceptible grain"
-enterprise therefore gets **no field-risk composition**: its mycotoxin index is driven only by
-storage conditions, and the persona's stage-2 promise ("field Fusarium risk composes into the
-index") is not met for corn.
+- `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion`:
+  - Reads `stand.infectionPressure` and `stand.leafWetnessHours`; `wetnessShare =
+    min(1, leafWetnessHours / 15)`; `diseasePressure = infectionPressure × wetnessShare`
+    (lines ~1200–1220).
+  - Calls `fusariumTimingAdjustment` (`src/farmbench/engine/crop-quality.ts:2190`):
+    unsprayed ≥ 0.5 pressure → `valueFactor 0.55–0.7`, grade `sample`; ≥ 0.25 →
+    `US No. 3`; sprayed → `US No. 1`/`US No. 2`.
+  - `donRiskPct = Math.round(diseasePressure * 100)` is stamped **only when
+    `crop.id === 'barley'`** (`crop-completion-harvest.ts:1226–1228`); the lot carries
+    `donRiskPct` when set (line 1523).
+- `src/farmbench/engine/crop-zone-commit.ts` (`settleZonedHarvest`) stamps
+  `donRiskPct = diseasePressure > 0 ? Math.round(diseasePressure * 100) : undefined`
+  for **both `winter_wheat` and `barley`** (line 615).
+- `src/farmbench/engine/crop-haul.ts:618` copies `donRiskPct` onto the hauled
+  elevator lot, so the field risk survives hauling.
+- `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` composes it as
+  `donAdjustedMycotoxinRisk(storageIndex, donRiskPct)` (a floor, never an inflator).
 
-This is a completeness/scope seam, not a blocker for a barley or wheat enterprise, which the
-lens can fully exercise. It is reported because the prompt asks for a "mycotoxin-susceptible
-grain enterprise" and corn is the most obvious such crop.
+## Runtime evidence (runtime-probed)
 
-## How to fix
+`probes/probe-field-risk.seed1.out` (seed 1, harvest clock day 280; heavy stand
+`infectionPressure 0.75`, `leafWetnessHours 30` → expected pressure 0.75; low stand
+0.1 / 5 h → 0.033):
 
-Extend the harvest paths to stamp field DON for corn (Gibberella/Fusarium ear rot) using the
-existing `PEST_PROFILES` + `leafWetnessHours` + `infectionPressure` authority in
-`crop-completion-harvest.ts` and `crop-zone-commit.ts`, then route the corn value/grade through
-`fusariumTimingAdjustment` (or a published corn band). Alternatively, scope the tool-surface
-guidance and counterfactual lens (F2) explicitly to `barley`/`winter_wheat` so the persona is not
-invited to run corn expecting field-DON composition.
+| Crop / path | Heavy `donRiskPct` | Grade | Low `donRiskPct` | Grade |
+|---|---|---|---|---|
+| winter_wheat whole-field | **absent (`null`)** | `sample` | absent | `high moisture` |
+| winter_wheat zoned | 75 | `sample` | 3 | null |
+| barley whole-field | 75 | `sample` (`fusariumRejected: true`) | 3 | `feed` |
+| barley zoned | 75 | `sample` (`fusariumRejected: true`) | 3 | `feed` |
 
-**Intent cited:** `lat.md/precision-agronomy.md#Pest pressure` ("`donAdjustedMycotoxinRisk` is the
-single DON-composition authority"), `lat.md/crops.md#Yield and harvest`.
-**Evidence:** source-verified; no runtime probe.
+- **Works:** the head-blight timing adjustment is computed and reaches the lot's
+  grade on every path; barley stamps `donRiskPct` on both whole-field and zoned
+  settlements, and a cool dry barley lot with `donRiskPct 75` still grades `sample`
+  through `effectiveGradeForLot` (probe `persistence.coolDryBarleyWithDon`).
+- **Broken:** whole-field `winter_wheat` does not stamp `donRiskPct` at all. The
+  heavy stand still reaches `grade: 'sample'` at harvest, so an immediate sale is
+  still graded sample — but the field DON floor is lost from the lot. Any later path
+  that reads persisted quality (a re-grade, a blend, a stored-lot check, or the sales
+  readout's `donRiskPct` field) cannot see the head-blight risk. The zoned and
+  whole-field paths also disagree on the same stand (probe `parity`).
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: **live for barley and all zoned crops; whole-field winter wheat loses the
+  DON stamp** (F-05)

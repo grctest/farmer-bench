@@ -1,48 +1,81 @@
-# Stage 6: Condition decay and service
+# 6. Condition decay and service
 
-**Stage verdict: Fully functional** - evidence class **source-verified** (no runtime probe was performed).
+## Scope
 
-Declared replay context (not executed): seed `auto-scraper-audit-01`, ruleset `realism_v1`, opening `standard`, horizon 365 days.
+Wear per working Night, worn-out execution stop, service repair pricing, the
+10% service-due threshold and the alert that tells the agent to service.
+
+## Source trace
+
+- **Wear:** `executeAutomationAsset` (`automation.ts`) evaluates the effect,
+  appends notes, computes `didWork` (state changed or a non-no-op note) and only
+  when `didWork` calls `useAutomationAsset(next, asset.id)`
+  (`automation-assets.ts:268`). The per-Night `wornAssets` set ensures one wear
+  per asset regardless of how many rules bind it.
+- **Decay:** `useAutomationAsset` rejects a missing or already worn
+  (`conditionPct <= 0`) asset, otherwise rewrites the asset with
+  `conditionPct - 1` and returns the new state. **Worn-out stop:** `assetForRule`
+  filters `conditionPct > 0`, and `assetsForRuleKind` does the same, so a
+  0%-condition scraper can no longer satisfy a rule; the Night loop records
+  `no_execution_seam` and the advisory tells the agent to call
+  `service_automation`.
+- **Service:** `serviceAutomationAsset` (`automation-assets.ts:549`) refuses an
+  unknown id (`UNKNOWN_ID`), an asset already at 100% (`NO_REPAIR_NEEDED`) and
+  insufficient cash (`INSUFFICIENT_FUNDS`). Otherwise it posts a balanced
+  debit `equipment` / credit `cash` (`automationRepairCostCents`) and sets
+  `conditionPct: 100`.
+- **Repair price:** `automationRepairCostCents` in
+  `automation-profiles.ts` is
+  `round(annualMaintenanceCents × (100 − conditionPct) / 100)`. For the scraper
+  the 240,000¢ profile is the **full-wear** price (condition 0 → 240,000¢); a
+  50% asset costs 120,000¢ and a 90% asset costs 24,000¢. It is pro-rated, not a
+  flat 240,000¢ per service call.
+- **Service-due threshold:** `AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10`
+  (`automation-assets.ts:700`). `automationServiceObservation`
+  (`automation-assets.ts:725`) marks `serviceDue` at `conditionPct <= 10`,
+  computes `serviceCostCents` and an optimistic `serviceDueDay`, and reports
+  `lowestConditionPct` and `nextServiceCostCents`. `automationAssetConditionAlerts`
+  (`automation-assets.ts:844`) emits `AUTOMATION_ASSET_WORN_OUT` at 0% and
+  `AUTOMATION_SERVICE_DUE` at 1–10%; **both** name `enablingTool:
+  service_automation`. The notice map `NOTICE_TOOL_BY_CODE`
+  (`observe-alerts.ts`) also maps both codes to `service_automation`, so the
+  earlier "buy a replacement" alert defect (A-F2) is resolved.
+- **Observation:** `buildObservation` consumes
+  `automationServiceObservation` in `projectInfrastructureView` (via
+  `projectAutomationView`) and `automationAssetConditionAlerts` in the alert
+  fan-in (`observe-views.ts:7643`).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Evidence | Anchor |
 |---|---|---|
-| Exposed | PASS | `service_automation` registered once (order 77, `M/A/E`); condition and service alerts are on `get_automation_status` and the observation tail. |
-| Reachable | PASS | No predicate or prerequisite; any installed asset id can be serviced. |
-| Executed | PASS | Handler validates the asset and calls `serviceAutomationAsset`. |
-| Effective | PASS | Wear -1 per executed Night; worn-out assets stop executing; service restores 100 at a pro-rated price. |
-| Observable and recoverable | PASS | `AUTOMATION_SERVICE_DUE` / `AUTOMATION_ASSET_WORN_OUT` alerts at `<= 10%`, each naming `service_automation`; `get_automation_status` publishes `serviceDueDay` and `serviceCostCents`. |
-| Settled and durable | PASS | Condition persists on the asset; service posts one equipment/cash entry and re-derives cash from the ledger. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run was executed. |
+| One condition point per executed Night, once per asset | source-verified | `executeAutomationAsset`; `useAutomationAsset` |
+| Worn-out asset is excluded by `assetForRule`/`assetsForRuleKind` | source-verified | `automation-assets.ts#assetForRule`, `#assetsForRuleKind` |
+| Service restores to 100 and charges pro-rated cost | source-verified | `automation-assets.ts#serviceAutomationAsset`, `automationRepairCostCents` |
+| Full-wear cost equals the 240,000¢ annual-maintenance basis | source-verified | `automationRepairCostCents(profile, 0)` |
+| Service-due threshold is 10% | source-verified | `automation-assets.ts#AUTOMATION_SERVICE_DUE_CONDITION_PCT` |
+| Both condition alerts name `service_automation` | source-verified | `automationAssetConditionAlerts`; `NOTICE_TOOL_BY_CODE` |
+| Status and observation surface condition/service | source-verified | `get_automation_status`; `projectAutomationView`; `observe-views.ts` |
 
-## Trace
+## Finding carried in this stage
 
-| Field | Value |
-|---|---|
-| Public tool / action | `service_automation` (`operations.ts` 817-874). Exported schema (artifact `operations-7.json`) declares `assetId`. |
-| Registration / availability | Order 77, phase `M/A/E`, no predicate. |
-| Handler | Reads `assetId`, calls the engine, maps `NO_REPAIR_NEEDED` to `PRECONDITION_FAILED` with the current condition and annual fee. |
-| Engine mutation | `src/farmbench/engine/automation-assets.ts#serviceAutomationAsset` (499-549): unknown id -> `UNKNOWN_ID`; condition >= 100 -> `NO_REPAIR_NEEDED`; cost = `automationRepairCostCents(profile, condition)` (170-180); cash gate -> `INSUFFICIENT_FUNDS`; posts `equipment` debit / `cash` credit; sets condition 100. |
-| Wear | `automation-assets.ts#useAutomationAsset` (247-270): returns `undefined` at condition <= 0, otherwise -1 point, called once per executed asset per Night (`automation.ts` 257-260). |
-| Stop gate | `assetForRule`/`assetsForRuleKind` filter `conditionPct > 0` (334-338, 351), so a worn asset cannot execute or be bound. |
-| Published threshold | `automation-assets.ts#AUTOMATION_SERVICE_DUE_CONDITION_PCT = 10` (622). |
-| Alert producer / consumers | `#automationAssetConditionAlerts` (766-793); consumed by `get_automation_status.conditionAlerts` (`operations.ts` 918) and the observation fan-in (`observe-views.ts` 5080-5083). |
-| Persisted state / invariants | `conditionPct` bounded 0..100 by `invariants-extra.ts#assertLeverageState` (356-366). |
-| Ledger / NAV | Service postings hit `equipment`/`cash`; NAV is condition-scaled (`scoring.ts#automationCapitalCents` 349-359). |
-| Evidence class | source-verified. |
+**AS-M2 (High) — the "annual maintenance" profile is also used as a per-wear
+repair fee.** One condition point is lost per working Night, so a scraper that
+works every Night loses 100 points in 100 Nights and would pay 240,000¢ for a
+full restore; over 365 nights that is ≈876,000¢ of repair on top of the
+240,000¢ annual charge (≈1,116,000¢/yr, ≈4.65× the published 240,000¢/yr
+service figure). See [findings-and-fixes.md](findings-and-fixes.md) and
+[12-profit-repeatability.md](12-profit-repeatability.md).
 
-## Entity-specific checks
+## Judgement
 
-- The brief's "restores to 100 at 240,000c" is the endpoint: at condition 0 the cost is the full 240,000c; at 10% it is 216,000c; at 99% it is 2,400c. The cost is always pro-rated from the annual maintenance fee, never a caller value.
-- A worn-out asset is not returned by `assetForRule`, so the Night rule reports the advisory path instead of executing (the reason text is wrong for this case - stage 4, AS-F04).
-- A serviced asset re-enters `assetsForRuleKind` on the next Night; the recovery is a same-phase tool call because service is allowed in `M/A/E`.
-- The alert threshold and the executable floor differ (alert at 10, stops at 0), so the agent gets a warning window before the asset dies.
-- Condition only falls on a Night where the asset did real work, so an idle or unpowered asset never wears out. This interacts with AS-F05: an idle asset still returns a labour saving.
+**Functional mechanically; economically misstated.** Condition decay, the
+worn-out stop, service restoration, the 10% alert and the fixed alert tool all
+resolve to live source. The published 240,000¢/yr service figure does not match
+the wear-cycle billing (AS-M2).
 
-## Findings
+## Validation status
 
-- None specific to wear/service. See AS-F04 for the advisory text and AS-F15 for the missing recovery hint when cash is short.
-- [AS-F15](findings-and-fixes.md#as-f15-low-refusals-omit-actionable-enabling-tools) - a service refusal for cash names no borrowing path.
-
-Back to the [pack index](README.md).
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Stage verdict: functional mechanics / High pricing defect (AS-M2)

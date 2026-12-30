@@ -1,44 +1,114 @@
-# Verification and limits — field zones
+# Verification
 
-## Checked (source only)
+Static verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+Evidence class for this whole pass is `source-verified`; no fixed-seed dispatcher probe, `bun test`
+run or live provider call was executed (no operator authorization was supplied).
 
-- **Design docs (read first):** root `README.md`, `CHANGELOG.md` (zone mentions), and all non-test Markdown directly under `lat.md/`, with focus on `land-water.md`, `crops.md`, `engine-support.md`, `scoring.md`, `finance.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `core-primitives.md`, `state-model.md`, `invariants.md`, `simulation.md`, `spatial-realism.md`, `spatial-internals.md`, `precision-agronomy.md`. `plans/` and `deferred/` were not used for status.
-- **Registry/dispatch:** `tools/registry.ts#TOOL_REGISTRY`, `#TOOL_BY_NAME`, `#isAgentAdmitted`, `#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`; `runner/dispatcher.ts#invokeTool`, `#invokeToolInternal`, `#invokeToolDispatch`, `#invokeToolCore` (phase, prerequisite, night, horizon, validation, normalization, idempotency, invariant checks).
-- **Zone core:** `engine/field-zones.ts` (all), `field-history.ts` (history/rotation/zone writers), `crop-zones.ts` (`plantZone:485`, `zoneStandPlanterParity:603`, `harvestZone:1229`, `appendZoneHistory:1489`, microclimate helpers), `crop-zone-commit.ts` (`writeZones:211`, `mirrorHarvestZoneHistories:242`, `settleZonedHarvest:307`, zonal irrigate case `:1496`), `zone-fanout.ts`, `realism/zone-nav.ts#zoneCropValues`, `realism/zone-observation.ts` (all), `zone-observability.ts#buildZoneAlerts`, `observe-views.ts:4861,5034`, `observe.ts:3538-3539,4822-4824`.
-- **Land/soil/water:** `engine/soil.ts` (all named symbols), `tile-drainage.ts` (all named symbols), `agronomy-field-weather.ts:180-329`, `agronomy.ts` (zone/soil/rotation call sites), `scenario.ts:370-435`, `catalog/data/parcels.json`, `state/field-state.ts`, `state/land-state.ts`.
-- **Lease:** `lease-engine.ts` (`createLeaseAgreement:236`, `splitLeaseRent:306`, `leaseRentDueToday:421`, `cropShareSettlement:512`, `leaseStructureSettlement:557`, `flexLeaseRentCents:624`, `settleLeaseAuction:909`, `renegotiateLeaseRent:999`, `RENT_RENEGOTIATION_EXPIRY_DAYS:1075`, `settleDueCropShare:1160`, `renewLeasesOnNoticeDay:1583`, `expireRentRenegotiationsForState:1861`), `lease-shared.ts`, `leases.ts:7-45`, `finance/lending-night.ts:130-131`, `finance/obligations-night.ts:401`, `tools/registry/land-auctions.ts:124-189,429,675-727`.
-- **Scoring/invariants:** `scoring.ts#SOIL_QUALITY_CENTS_PER_ACRE:406`, `#environmentalQualityBreakdown:569-626`, `#collectRawSums:766-839`, `#computeNav:1032`, `#cropAssetValues:1462-1494`, `#assertNavBreakdownReconciles:1450`, `#computeDetailedNav:1922`; `state/invariants.ts:127,212`; `state/invariants-advanced-systems.ts:332-413`; `state/invariants-extra.ts#assertHistoryAndGradedLots:2318-2376`.
-- **Call-site greps (ripgrep over `src/**/*.ts`):** `createFieldZones`, `buildFieldZonesFrom*`, `describeFieldZones`, `zoneStandPlanterParity`, `withZonedHistory`/`rotationPenaltyForZonedStore`/`withFieldAndZoneHistory`/`mergeZonedStoreToFieldHistory`/`historyForZone`, `withFieldZoneHistories`, `zoneHistoryContributionsFromZones`, `rollupSoilWeighted`, `rollupZoneScalars`, `fieldZonesYieldFactor`, `zoneSpray`, `checkZoneSprayBlocks`, `BLOCKING_LABEL_REASONS`, `zoneWorkOrderSlice`, `zoneBriefingAlerts`, `microclimateForField`, tile-drainage and lease helper callers.
-- **Commit comparison:** `git diff --stat 04d291f4c..HEAD -- src/farmbench/engine/` returned no changes; `4c62961e3` is a direct descendant of the prior audit snapshot `04d291f4c`.
+## Verification parameters
 
-## Not run
+- Seed: `land07-zone-audit-2026`
+- Ruleset: `realism_v1`
+- Cell size: `cellM: 5`
+- Opening scenario: `standard`
+- Horizon: 365 days (second year for persistence reasoning only)
+- Field studied: `F-001` (40 ac, opening `Z-01`/`Z-02` strip zones via `buildOpeningStripZonesForField`)
 
-- No `bun test`, `npm test`, check chain, CI, or test harness of any kind (operator prohibition).
-- No live model provider / LLM API call.
-- No fixed-seed dispatcher probe (no explicit operator authorization); runtime behavior **not re-probed**. Persona record only: seed `1`, `realism_v1`, `--cellM 10`, default opening scenario, 365-day horizon.
-- No source, test, catalog, config or `lat.md/` file was modified; only the 15 markdown files in `prompt_results/entity-readiness/land/field-zones/` were written/overwritten.
+## Source symbol anchors
 
-## Evidence classes
+| Anchor | File present | Symbol present | Exported | Engine/production occurrence |
+|---|---|---|---|---|
+| `field-zones.ts#createFieldZones` | yes | yes | yes | 2 (`define_management_zones`, `applyFieldZones`) |
+| `field-zones.ts#assertFieldZones` | yes | yes | yes | 2 (`createFieldZones`, `buildFieldZonesFromPlan`) |
+| `field-zones.ts#FIELD_ZONES_MIN/MAX` | yes | yes | yes | registry parser + invariants |
+| `field-zones.ts#ZONE_YIELD_POTENTIAL_MIN/MAX` | yes | yes | yes | registry parser |
+| `field-zones.ts#ZONE_ACRES_TOLERANCE` | yes | yes | yes | registry parser |
+| `field-zones.ts#buildFieldZonesFromSamples` | yes | yes | yes | 1 (`createFieldZones`) |
+| `field-zones.ts#buildFieldZonesFromPlan` | yes | yes | yes | 1 (`createFieldZones`) |
+| `field-zones.ts#rollupZoneScalars` | yes | yes | yes | 1 (`describeFieldZones`) |
+| `field-zones.ts#fieldZonesYieldFactor` | yes | yes | yes | 1 (`describeFieldZones`) |
+| `field-zones.ts#rollupSoilWeighted` | yes | yes | yes | **0 production callers** |
+| `crop-zones.ts#plantZone` | yes | yes | yes | zone plant commit |
+| `crop-zones.ts#advanceAllZones` | yes | yes | yes | `agronomy.ts:2156` |
+| `crop-zones.ts#harvestZone` | yes | yes | yes | zoned harvest commit |
+| `crop-zones.ts#zoneStandPlanterParity` | yes | yes | yes | **0 production callers** (tests only) |
+| `crop-zones.ts#microclimateForField` | yes | yes | yes | **0 callers** in `src/` or `tests/` |
+| `field-history.ts#withFieldHistory` | yes | yes | yes | `crop-completion-harvest.ts:468` |
+| `field-history.ts#rotationAcceptance` | yes | yes | yes | `crop-zones.ts:1660`, `registry-work-order-planting.ts:1569` |
+| `field-history.ts#rotationPenaltyForZonedStore` | yes | yes | yes | **0 production callers** |
+| `crop-zones.ts#rotationPenaltyForZone` | yes | yes | yes | `agronomy.ts:2295` |
+| `soil.ts#createSoil` | yes | yes | yes | scenario + tests |
+| `soil.ts#SOIL_NITROGEN_BASELINES` | yes | yes | yes | `createSoil` |
+| `soil.ts#SOIL_TEXTURES` | yes | yes | yes | soil model |
+| `soil.ts#isTrafficable` | yes | yes | yes | `agronomy.ts:1491`, `registry-work-orders.ts:1100` |
+| `soil.ts#soilTrafficabilityReason` | yes | yes | yes | `registry-work-order-planting.ts:921/1901`, `observability.ts:672` |
+| `soil.ts#waterStress` | yes | yes | yes | `agronomy.ts:1982` |
+| `soil.ts#updateSoilWithFlux` | yes | yes | yes | `agronomy-field-weather.ts:313` |
+| `soil.ts#erosionLossKgHaPerYear` | yes | yes | yes | `agronomy.ts:1541` |
+| `soil.ts#phosphorusPotassiumRunoffKgHa` | yes | yes | yes | `observe-views.ts:5622` (readout) |
+| `soil.ts#nutrientMassBalance` | yes | yes | yes | **0 production callers** (tests only) |
+| `tile-drainage.ts#DEFAULT_TILE_SYSTEM` | yes | yes | yes | `installTile` |
+| `tile-drainage.ts#tileDrainageForSoilWater` | yes | yes | yes | `agronomy-field-weather.ts:306` |
+| `tile-drainage.ts#drainedWaterloggingFactor` | yes | yes | yes | `agronomy.ts:1858`, `spatial-nutrients-spray-health.ts:466` |
+| `tile-drainage.ts#drainageTrafficabilityGain` | yes | yes | yes | `tile-drainage.ts:363/502/922` |
+| `tile-drainage.ts#drainageNightEffects` | yes | yes | yes | `automation.ts:363` |
+| `tile-drainage.ts#tileBlowoutProbability` | yes | yes | yes | `agronomy-field-weather.ts:103` |
+| `tile-drainage.ts#applyTileBlowout`/`repairTileBlowout` | yes | yes | yes | `agronomy-field-weather.ts:199`, `crop-interventions.ts:189`, `infrastructure.ts:1193` |
+| `lease-shared.ts#LEASE_NOTICE_DAY` | yes | yes | yes | `lease-engine.ts` renewal |
+| `lease-engine.ts#LEASE_INSTALLMENT_DAYS` | yes | yes | yes | night rent + scoring liability |
+| `lease-engine.ts#leaseRentDueToday` | yes | yes | yes | `lease-engine.ts:468` |
+| `lease-engine.ts#splitLeaseRent` | yes | yes | yes | `lease-engine.ts:280/351` |
+| `lease-engine.ts#flexLeaseRentCents` | yes | yes | yes | `lease-engine.ts:606` |
+| `lease-engine.ts#cropShareSettlement`/`settleDueCropShare` | yes | yes | yes | `lending-night.ts:177`, `leases.ts` |
+| `lease-engine.ts#leaseStructureSettlement` | yes | yes | yes | `registry/leases.ts:2024` |
+| `lease-engine.ts#renewLeasesOnNoticeDay` | yes | yes | yes | `lending-night.ts:178` |
+| `lease-engine.ts#renegotiateLeaseRent` | yes | yes | yes | `registry/land-auctions.ts:872` |
+| `lease-engine.ts#expireRentRenegotiations` | yes | yes | yes | `financial-lifecycle.ts:354`, `obligations-night.ts:401` |
+| `lease-engine.ts#RENT_RENEGOTIATION_EXPIRY_DAYS` | yes | yes | yes | 14 days, expiry sweep |
+| `scoring.ts#SOIL_QUALITY_CENTS_PER_ACRE` | yes | yes | yes | `environmentalQualityBreakdown` |
+| `scoring.ts#computeNav`/`computeDetailedNav` | yes | yes | yes | scoring + `state/nav.ts` |
+| `scoring.ts#zoneCropValues` (via `cropAssetValues`) | yes | yes | yes | `scoring.ts:1586` |
+| `realism/zone-nav.ts#zoneCropValues` | yes | yes | yes | `scoring.ts:1586` |
+| `realism/zone-observation.ts#zoneBriefingAlerts` | yes | yes | yes | `observe-views.ts:7597` |
+| `realism/zone-observation.ts#zoneWorkOrderSlice` | yes | yes | yes | `observe-views.ts:7424` |
+| `invariants-advanced-systems.ts#assertRealismContracts` | yes | yes | yes | `assertStateInvariants` |
+| `invariants-extra.ts#assertHistoryAndGradedLots` | yes | yes | yes | `assertStateInvariants` |
 
-| Class | Used for |
-|---|---|
-| source-verified | Every stage verdict, evidence-matrix row and finding (current `src/` and current `lat.md/`) |
-| committed-artifact | none (prior report read only as a historical lead; not treated as current evidence) |
-| runtime-probed | none |
-| historical | Prior field-zones audit findings ZONE-A/ZONE-C and caveats L-01/L-05/L-06, cross-checked against current source; see "Resolved since prior audit" in `findings-and-fixes.md` |
+## Tool surface checks (`TOOL_REGISTRY` → `availableToolsForState`)
 
-## Findings summary
+| Tool | Action | Phase | Prerequisite | Admits zone arguments |
+|---|---|---|---|---|
+| `define_management_zones` | `define_zones` | `*` | none (`domain: management_zones`) | `fieldId/field_id`, `plan[]`, `samples[]`, `maxZones` |
+| `get_management_zones` | `get_zones` | `*` | none | `fieldId/field_id`, `cursor/offset`, `limit` |
+| `get_zone_detail` | `get_zone_detail` | `*` | none | `zoneId/zone_id`, `fieldId/field_id` |
+| `get_field_status` | `get_field_status` | `*` | none | `include_zones`, cursor/limit |
+| `get_field_microclimate` | `get_field_microclimate` | `*` | none | `fieldId/field_id` |
+| `plant_field` / `spray_field` / `harvest_field` / `irrigate_field` / `fertilise_field` | field work | interactive | none | `zoneId`, `zones[]`/`zoneIds[]`, `zoneAcres` |
 
-| ID | Severity | One-line |
-|---|---|---|
-| ZONE-A | Medium | `zoneStandPlanterParity` unwired |
-| ZONE-B | Medium | `createFieldZones` discards mirrored `fieldHistory` on zone re-plan |
-| ZONE-C | Low | no field/zone history mirror invariant |
-| ZONE-D | Low | advertised `zoneSpray` symbol absent; actual binding is `acresForZoneCreate`/`resolveZoneRequest` |
-| ZONE-E | Low | rollup helpers are reader-side, not lot/sale settlement authorities |
-| ZONE-F | Medium | 8,000¢/acre NAV soil-quality bucket ignores `zoneSoils` |
-| ZONE-G | Low | `microclimateForField` unwired |
+## lat.md references read
 
-## Confidence
+`land-water.md`, `crops.md`, `engine-support.md`, `scoring.md`, `finance.md`, `finance-night.md`,
+`tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `core-primitives.md`,
+`state-model.md`, `invariants.md`, `simulation.md`, `spatial-realism.md`, `spatial-internals.md`,
+`precision-agronomy.md`, plus root `README.md` and `CHANGELOG.md`. All resolved; no unresolved path
+or heading was found in the cited sections.
 
-High on ZONE-A, ZONE-C, ZONE-D, ZONE-E, ZONE-G (direct grep/definition evidence). Medium-high on ZONE-B (exact discarded assignment at `field-zones.ts:517-523`) and ZONE-F (`scoring.ts:580-583` iterates `field.soil`; `rollupSoilWeighted` has no caller). Low on economics: source-only audit cannot establish profitability or second-season runtime persistence; those remain **Not verifiable**.
+## Runtime-probe note
+
+No dispatcher probe was executed. No claim in this report asserts that a dispatcher path succeeds
+at runtime; every behavioural statement is `source-verified`. Re-running `bun test` or a fixed-seed
+`realism_v1` driver was outside this pass's authorization.
+
+## Summary
+
+- Source anchors checked: 55
+- Missing anchors: 0
+- Unwired anchors (0 production callers): 5
+  (`rollupSoilWeighted`, `zoneStandPlanterParity`, `microclimateForField`,
+  `rotationPenaltyForZonedStore`, `nutrientMassBalance`)
+- Stage verdicts: all 12 stages are **partially functional** — no stage fails a core exposure,
+  reachability or execution gate, and no stage is fully clean because the shared defects
+  (zone soil not rolled into field/NAV, `zoneSpray` unwritten, zone water stale, re-plan history
+  reset) touch every stage that reads zone state.
+- Overall verdict: **Partially functional**
+- Economic result: not verified (no fixed-seed run executed)
+

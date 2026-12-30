@@ -1,111 +1,130 @@
 # Findings and fixes
 
-Severity-ranked. Every finding is source-verified in this checkout with a file/symbol pair and, where it is a live path, its caller chain. No tests or season probes were run (operator constraint), so nothing here is labelled runtime-probed.
+Re-derived on 2026-12-29 from the current tree for `prompts/extra-prompts/integrity/04-safe-integer-quantity-farmer.md`.
 
-**Counts: 2 High, 7 Medium, 6 Low.**
+Evidence classes: `lat.md`, `source-verified`, `runtime-probed` (seed 1), `committed-reference`.
 
----
+## Summary
 
-## High
-
-### H1 — `t` is a US short ton in post-harvest math and a metric tonne in root storage
-
-- **Where:** `src/farmbench/engine/postharvest.ts#lotQuantityKg` (229-262; `'t'` grouped with `'short_ton'` at 242-244) and `#kgToLotUnit` (265-298; 278-280) use `shortTonsToKilograms`/`kilogramsToShortTons` (`core/units.ts` 113-120, 907.18474 kg). `src/farmbench/engine/storage-logistics.ts#rootQuantityCwt` (141-145) and `#rootQuantityFromCwt` (148-152) use `CWT_PER_TONNE = 22.046226` (line 132), i.e. 1,000 kg. `src/farmbench/engine/crop-completion.ts#residueKgHaForHarvest` (534-553) treats any other unit as a short ton (line 550). `CANONICAL_UNITS.mass` omits `t` (`core/units.ts` 13-20), and `invariants.ts#isFractionalInventoryUnit` special-cases it (1514-1521).
-- **Live caller chain:** `process_harvest_lot` (`tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` 103-133) → `processHarvestLot` → `lotQuantityKg`/`kgToLotUnit`; versus `store_root_crop` (`tools/registry/storage.ts#storageToolEntries` 2797-2808) → `rootQuantityCwt` (`storage.ts` 2963, 3022).
-- **Impact:** a 35 `t` sugar-beet lot is 31,751.47 kg to processing but ≈34,999.98 kg to storage: trim loss, labour, energy and line capacity are priced on 9.3% less mass than the store's capacity and decay read. `t` is a live catalog unit (`catalog/data/crops/sugar_beet.json`, `yield_ceiling.unit = "t/ac"`, `base_price.unit = "t"`).
-- **Fix:** declare `t` as the metric tonne in `CANONICAL_UNITS.mass`; replace the `'t'` cases in `lotQuantityKg`/`kgToLotUnit` with `tonnesToKilograms`/`kilogramsToTonnes`; make `residueKgHaForHarvest` switch explicitly on unit; derive `CWT_PER_TONNE` from `100 / 0.45359237` and export it from `core/units.ts`.
-
-### H2 — Fractional `cwt`/`t`/`tonne`/`short_ton` lots are minted but cannot be sold
-
-- **Where (writers):** `src/farmbench/engine/postharvest.ts#processHarvestLot` stores `keptUnits` (605, 647) and the raw remainder (662-669); `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` stores `outputKg` (1011, 1117); `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity` stores `candidate.quantity - take` (890-915).
-- **Where (sale gate):** `src/farmbench/engine/markets.ts#sellSpotLot` (932) → `assertSaleAmounts` (990, 1141-1159) → `assertNonNegativeInteger` (1155) for every unit except `kg`/`lb`/`L` (1150-1156).
-- **Live caller chain:** writers are reached by the `process_harvest_lot`, `process_value_added_batch` and every inventory-consuming tool. Sellers funnel through `sellSpotLot`: `sell_spot` (`markets-tool-sell-spot.ts` 769), `market-channels.ts` 1259, `community.ts` 1102, `markets.ts` 869, `logistics.ts` 1923, `marketing-contracts.ts` 1281, `market-system.ts` 1785.
-- **Failure surface:** `sell_spot` and `sell_direct` catch everything and return `INVALID_SALE` with a message (`markets-tool-sell-spot.ts` 978-984; `market-channels.ts` 1377-1383); the rejection rests on that catch-all, not on a quantity contract. Other outlets pre-check (`trade_with_neighbour` requires a positive safe integer at `community.ts` 915-922; `sell_forage` requires finite/positive at `markets.ts` 716-731) or pass engine-derived integers.
-- **Impact:** a graded potato (`cwt`) or sugar-beet (`t`) lot has no legal sale outlet: the integer part can be sold leaving a stranded fraction no outlet accepts, and the whole lot is refused as `INVALID_SALE` with no structured lot/quantity reason. Contradicts `lat.md/marketing-channels.md` line 133.
-- **Fix:** share one sale-precision table between the hub, `assertSaleAmounts` and observation; either admit all continuous mass/volume units or round native quantities at the writers. Replace catch-alls with typed handling that maps caller-caused refusals to `ToolInputError`/`INVALID_SALE` with structured data and lets genuine faults surface.
+| ID | Severity | Finding | Evidence |
+|---|---|---|---|
+| F1 | Critical | Mass/volume inventory quantities are exempt from the integer invariant and live tools store fractional quantities | `isFractionalInventoryUnit`; P3, P6, P8b |
+| F2 | High | `assertNonNegativeInteger` (the documented physical-quantity guard) has one live caller | `markets.ts:1171`; static |
+| F3 | High | `assertSafeInteger` is never used by the invariant hub; the hub re-implements the check inline | `invariants.ts` 0 occurrences; static |
+| F4 | Medium | Per-acre application rates are not rounded before reservation or consumption | `crop-operations.ts:554`; P3 |
+| F5 | Medium | `processHarvestLot` stores unrounded `kgToLotUnit` results as lot quantities | `postharvest.ts:266,597,628,666,687`; P8b |
+| F6 | Low | Post-harvest capacity residual (~1e-12 kg) can produce a zero-cost ledger posting → `HARNESS_ERROR` | `postharvest.ts:508` + `ledger.ts:664`; P8b |
+| F7 | Low | Published money helpers have no engine caller (`applyRatioHalfEven`, `allocateMoney`; `fromScaledInteger`) | static caller trace |
+| F8 | Low | `fertilise_field` rejects `rateLbPerAcre`; observation omits inventory quantity/unit | P3, P1; `observe.ts:443` |
+| F9 | Info | Committed seed-1 365-day artifact records no quantity-integrity evidence and has 0 harvested lots | `docs/reference/scripted-year-baseline.json` |
 
 ---
 
-## Medium
+## F1 — Critical — Mass/volume quantities are exempt; fractional quantities are stored by live tools
 
-### M1 — The hub's non-negative sweep exempts every mass/volume inventory quantity
+**Finding.** The invariant hub's `isFractionalInventoryUnit` (`src/farmbench/engine/state/invariants.ts:1693`) returns true for every `CANONICAL_UNITS.mass` (`g, kg, lb, cwt, short_ton, tonne`), every `CANONICAL_UNITS.volume` (`mL, L, US_gal`) and `'t'`. `assertNonNegative` (`invariants.ts:1702`, final check at `1819`) then only requires finite and non-negative for those labels instead of `Number.isSafeInteger`. Two live public-tool paths write fractional values:
 
-- **Where:** `src/farmbench/engine/state/invariants.ts#isFractionalInventoryUnit` (1514-1521) and `#assertNonNegative` (1524-1657; weaker predicate at 1641-1645). Mass, volume and `t` labels are collected at 1558-1567.
-- **Live chain:** `assertStateInvariants` (127-240) runs after every state-changing tool call (`dispatcher.ts` 1618-1620), at Night close (`facade.ts` 329-346) and on persisted reads.
-- **Impact:** `97.97 kg`, `9.7 cwt`, `0.045 t`, `0.0001 L` lots are valid state. `lat.md/invariants.md` line 15 advertises "non-negative safe-integer sweeps", while `lat.md/crop-operations.md` lines 108/119 say continuous mass may be fractional. The documented guarantee is ambiguous, and the fractional sale dead end (H2) is invisible to the hub.
-- **Fix:** settle the contract; if continuous, document the exact exempt units and require a bounded decimal grid (or exact scaled integers); if integer, round at the writers. Update `lat.md/invariants.md`.
+- **Fertilise:** `fertilise_field` → `createFertilizerWorkOrder` (`src/farmbench/tools/registry-work-orders.ts:1407`, unrounded `requestedQuantityLb = rateValue * acres` at `1811`) → `applyFertilizerWorkOrder` (`src/farmbench/engine/crop-operations.ts:528`, `quantityLb = rateLbPerAcre * order.acres` at `554`) → `consumeFertilizerInventory` (`crop-operations.ts:798`, raw float subtraction). **P3:** rate 12.345 lb/ac on 40 ac leaves `4506.2 lb` and the hub passes.
+- **Post-harvest:** `process_harvest_lot` → `processHarvestLot` (`src/farmbench/engine/postharvest.ts:508`) uses `kgToLotUnit` (`postharvest.ts:266`) without rounding and stores the result in `gradedLot.quantity` and `rawLot.quantity`. **P8b:** a 1000 cwt lot on an 8000 kg/day line yields `823.6301902520979 cwt` and `169.31501735798597 cwt`; the hub passes. **P6:** injecting `0.5` into `kg`, `cwt`, `short_ton`, `tonne` or `L` passes `assertStateInvariants`.
 
-### M2 — `assertSafeInteger`/`assertNonNegativeInteger` are absent from every inventory write
+This contradicts `lat.md/core-primitives.md#Money and rounding` ("physical quantities must instead pass `assertNonNegativeInteger`, which rejects unsafe or negative amounts") and the lens's premise.
 
-- **Where:** `assertSafeInteger` callers are limited to money code, `core/units.ts`, `ledger.ts`, `nav.ts` and `financial-report.ts`. `assertNonNegativeInteger` has exactly one production caller, `markets.ts` 1155, which itself exempts `kg`/`lb`/`L`.
-- **Docs contradicted:** `lat.md/core-primitives.md` line 23 ("physical quantities must instead pass assertNonNegativeInteger"), `lat.md/persistence.md` line 31.
-- **Unguarded choke points:** `consumeInventoryQuantity` (`storage-logistics.ts` 873-917), `processHarvestLot`, `processValueAddedBatch` (1117), `care.ts` 675, `consultation.ts` 1010, seed draw-down (`registry-work-order-planting.ts` 566-581).
-- **Fix:** call a unit-aware guard at those choke points and at the dispatcher for `quantity`/`qty`.
+**Caller chain.** `invokeTool('fertilise_field')` → `createFertilizerWorkOrder` → `applyFertilizerWorkOrder` → `consumeFertilizerInventory` → `assertStateInvariants`; `invokeTool('process_harvest_lot')` → `processHarvestLot` → `kgToLotUnit` → `assertStateInvariants`.
 
-### M3 — Night bin shrink rounds to the lot's native unit, so `t`/`short_ton` root lots never lose anything
+**Fix (choose the contract, then make code and docs agree):**
 
-- **Where:** `market-system.ts` 665-683; `drying.ts#grainNightShrinkLoss` (726-757, `Math.round` at 754) → `storage-logistics.ts#binSpoilageLossByUnit` (1289-1310) → `rootQuantityFromCwt` (148-152).
-- **Worked example:** 35 `t` → 771.61791 cwt → 1 cwt loss → 0.04536 t → rounds to 0; the lot never shrinks, so the same rounded result repeats every night. `short_ton` gives 0.05 → 0. Small `kg` lots round to 0 as well.
-- **Impact:** storage spoilage is silently disabled for tonne-denominated root lots; no `storageLossCents` is posted (`market-system.ts` 702).
-- **Fix:** carry loss in a fine internal unit or persist the residual; round only at money/display boundaries.
+- Option A (enforce the prompt): remove mass/volume/`'t'` from the exemption in `isFractionalInventoryUnit`; round at the writers: `quantityLb = Math.round(rateLbPerAcre * acres)` in `applyFertilizerWorkOrder`, `Math.round` on `consumedUnits`/`keptUnits` in `processHarvestLot`; add an `assertQuantityUnit` rule where mass needs fractional in intermediate kg math only.
+- Option B (keep fractional mass): update `lat.md/core-primitives.md#Money and rounding` and the lens expectation to say inventory mass/volume are fractional-safe (only count/area units and money are safe integers), and document the fractional allowlist in `lat.md/invariants.md#Invariant hub`.
 
-### M4 — `consumeInventoryQuantity` leaves dust lots and accepts fractional takes without a unit-aware guard
-
-- **Where:** `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity` (873-917): full consumption requires exact `take >= lot.quantity` (891-892), otherwise the fractional remainder is written (904).
-- **Live chain:** called by `markets.ts` 1053, `value-added-processing.ts` 1050, `forage.ts` 821/853, `perennial-blocks.ts` 1216/1300, `flower-enterprise.ts` 731, `diversified-enterprises.ts` 1603, `markets-specialty.ts` 1186/1552/1601.
-- **Impact:** sub-epsilon lots accumulate across the season; inventory has no hub length cap and observation slices are bounded, so dust can crowd live lots out of visible slices.
-- **Fix:** epsilon-based full consumption, drop sub-epsilon lots, and add an invariant that positive lots exceed a published epsilon.
-
-### M5 — The per-tick summary tier checks almost nothing
-
-- **Where:** `src/farmbench/engine/state/invariants.ts#assertSummaryInvariants` (243-273); `tick.ts` 109/116-118; `facade.ts` 329-346.
-- **Impact:** every tick checks only schema, cash/ledger equality, cash safe-integer-ness and four non-negative counters. Day-phase engine mutations to inventory or other money fields are unchecked until Night close. Tool commits are still fully checked (`dispatcher.ts` 1618-1620), so this targets engine writers, not agent calls.
-- **Fix:** add inventory quantity/value and finance debt/obligations to the summary tier.
-
-### M6 — `programsState.funds` is money-adjacent but only checked as finite non-negative numbers
-
-- **Where:** `src/farmbench/engine/state/invariants-extra.ts#assertProgramsState` (2009-2022). Only co-op call keys are stricter (`invariants.ts#assertCoopState` 323-368). Writers: `programs.ts` 674-675, 727-728, 1093-1094; `finance.ts` 2299-2300; `finance-credit.ts` 528-529, 708-709; `waste-system.ts` 581; `lender.ts` 788; `community.ts` 667.
-- **Impact:** fractional cents can enter a map that later feeds program pools, prepaid tax and delivery-miss counters.
-- **Fix:** validate by typed key: money keys non-negative safe integers, sequence keys positive safe integers.
-
-### M7 — `quantity`/`qty` are unbounded numbers in the generated schemas, and the sale catch-all mislabels faults
-
-- **Where:** `quantity: { type: 'number' }` (`src/farmbench/tools/input-schema-fallbacks.ts` 1787 via `toolArgSchema` 1841-1858; `qty` via `NUMERIC_KEY_SUFFIX` 1422-1423). `numberArg` accepts any finite number and defaults to 0 (`tools/registry-types.ts` 405-412). Handler checks are ad hoc: `community.ts` 915-922 (safe integer, positive), `markets.ts` 716-731 (finite, positive), `market-channels.ts` 585-591 (finite, positive), `input-market.ts` 617-623 (safe integer, positive), `registry-work-order-planting.ts` 968-991 (safe integer for seed). `sellSpotLot` throws `RangeError` for non-positive (`markets.ts` 967), over-sale (982-989), fractional discrete units (990) and over-reserved quantities (1003-1012).
-- **Live chain:** dispatcher Ajv validation (`runner/tool-validation.ts#validateToolArgs` 252-327) → handler → `sellSpotLot`. `sell_spot`'s catch-all (`markets-tool-sell-spot.ts` 978-984) relabels even a genuine programming `TypeError` as `INVALID_SALE`, hiding a harness fault from attempt scoring, and its rejection carries no `lotId`/`requestedQuantity`/`lotQuantity`.
-- **Impact:** there is no single safe-integer authority at the tool boundary; correctness depends on each handler remembering its own check, and a future quantity-reading tool inherits an unbounded input. The catch-all also hides genuine faults from attempt scoring, while any handler without its own check would expose the `RangeError` → `HARNESS_ERROR` path. `lat.md/error-model.md` line 15 promises a different classification.
-- **Fix:** add `exclusiveMinimum: 0` (and unit-aware integer constraints) to the schema fragments; introduce one shared unit-aware quantity parser; replace the catch-all with typed handling that returns structured `INVALID_SALE` for caller errors and rethrows genuine faults.
+Either way the docs and the invariant should state one allowlist in one place.
 
 ---
 
-## Low
+## F2 — High — The published physical-quantity guard has only one live caller
 
-### L1 — Published helpers with no live caller
+**Finding.** `assertNonNegativeInteger` (`src/farmbench/core/money.ts:27`) is named by the docs as the guard that physical quantities must pass. `rg` shows exactly one production call: `assertSaleAmounts` at `src/farmbench/engine/markets.ts:1171`. That function is reached only from `sellSpotLot` (`markets.ts:951`), and it skips the guard for `kg`/`lb`/`L` (`markets.ts:1170`). No call exists in `applyFertilizerWorkOrder`, `processHarvestLot`, `consumeInventoryQuantity` (`storage-logistics.ts:1036`) or the invariant hub.
 
-- **Where:** `applyRatioHalfEven`, `allocateMoney`, `moneyFromCents` (only called by `allocateMoney`), `roundHalfEvenRatio` (only by `applyRatioHalfEven`) in `core/money.ts` 49-154; `acresToSquareMetres`, `squareMetresToAcres`, `hectaresToAcres`, `usGallonsToLitres`, `litresToUsGallons`, `fahrenheitToCelsius`, `celsiusToFahrenheit`, `fahrenheitDaysToCelsiusDays`, `celsiusDaysToFahrenheitDays`, `fromScaledInteger` in `core/units.ts` 53-210.
-- **Reachable only through:** `src/farmbench/public/core.ts` (73-127) and tests.
-- **Fix:** wire them into the conversion/allocation paths (this would also address M1/M3/M4) or mark them `@intentional-unwired` and stop presenting them as live primitives.
+**Caller chain.** `sellSpotLot` → `assertSaleAmounts` → `assertNonNegativeInteger`.
 
-### L2 — Plain converters never round or guard
+**Fix.** Call `assertNonNegativeInteger` on every integer-required inventory write: `consumeInventoryQuantity`, `consumeFertilizerInventory`, `processHarvestLot`, and the `rawLot` remainder; or introduce `assertInventoryQuantity(unit, value)` that branches on the documented fractional allowlist and use it in all four. Add a unit test asserting a fractional `bu`/`lot` write throws from each writer.
 
-- **Where:** `src/farmbench/core/units.ts#convertByFactor` (213-218) asserts only finiteness; all mass converters return binary64 fractions and none uses `toScaledInteger` (184-196).
-- **Fix:** route stored conversions through `toScaledInteger` or a unit-aware integer helper.
+---
 
-### L3 — Money is signed, not non-negative
+## F3 — High — `assertSafeInteger` is not the guard the invariant hub uses (or calls at all)
 
-- **Where:** `core/money.ts#assertSafeInteger` (15-20) accepts negatives; `finance.cashCents` is only safe-integer-checked (`invariants.ts` 1646-1648); overdraft is modelled. `lat.md/core-primitives.md` line 23 says negative totals are valid money.
-- **Fix:** document the signed-cash contract; keep `assertNonNegativeInteger` for physical quantities and asset-like balances.
+**Finding.** `assertSafeInteger` (`src/farmbench/core/money.ts:15`) has 32 textual occurrences in `src/` (imports, helpers, reporting, NAV, ledger sums) but **0** in `src/farmbench/engine/state/invariants.ts`. The hub inlines the integer test at `invariants.ts:1819`:
+`!Number.isSafeInteger(value) || value < 0`.
+That means the documented "fail-fast guard" is not the live guard at the commit boundary, so any future fix to `assertSafeInteger` will not affect the hub.
 
-### L4 — `pendingInputs` quantities have no unit
+**Caller chain.** `assertStateInvariants` (`invariants.ts:256`) → `assertNonNegative` (`1702`) → inline safe-integer check (`1819`).
 
-- **Where:** `src/farmbench/engine/observe.ts` 2799-2805.
-- **Fix:** publish `unit` alongside `quantity`.
+**Fix.** In `assertNonNegative`, replace the inline expression with a call to `assertSafeInteger` (catching/re-throwing with the labelled message), so the hub and the published helper share one implementation. Also add `assertSafeInteger` usage or document why the hub re-implements it.
 
-### L5 — Forward-contract quantities are finite, not safe integers
+---
 
-- **Where:** `invariants.ts` 1787-1851: `quantity`, `deliveredQuantity`, `shortfallQuantity` are finite-only, while `priceCentsPerUnit` and `settlementCents` are safe integers.
-- **Fix:** validate per unit, matching inventory.
+## F4 — Medium — Per-acre rate application never rounds
 
-### L6 — Truncated tonne constant
+**Finding.** `createFertilizerWorkOrder` stores the raw `rateLbPerAcre` and computes `requestedQuantityLb = rateValue * acres` without rounding (`registry-work-orders.ts:1811`); `applyFertilizerWorkOrder` repeats `rateLbPerAcre * order.acres` (`crop-operations.ts:554`). **P3** proves `rate_lb_ac: 12.345` on 40 ac yields `493.8 lb` consumed and `4506.2 lb` left (not a safe integer).
 
-- **Where:** `src/farmbench/engine/storage-logistics.ts` 132: `CWT_PER_TONNE = 22.046226` vs the exact `100 / 0.45359237`.
-- **Fix:** derive it from the shared pound constant.
+**Caller chain.** `fertilise_field` → `createFertilizerWorkOrder` → `applyFertilizerWorkOrder` → `consumeFertilizerInventory`.
+
+**Fix.** Round once at the reservation boundary (`Math.round(rateValue * acres)`) and reuse the same integer at application; or restrict the schema to integer `rate_lb_ac` (`type: 'integer', minimum: 1`). Assert the stored remainder is a non-negative safe integer.
+
+---
+
+## F5 — Medium — Post-harvest conversion stores unrounded unit quantities
+
+**Finding.** `processHarvestLot` (`postharvest.ts:508`) computes `consumedUnits = kgToLotUnit(...)` and `keptUnits = kgToLotUnit(targetKeptKg, ...)` (`postharvest.ts:266`) and writes them directly to `gradedLot.quantity` and `rawLot.quantity` (`postharvest.ts:597,628,666,687`). **P8b** shows fractional cwt stored.
+
+**Caller chain.** `process_harvest_lot` tool → `processHarvestLot` → `kgToLotUnit`.
+
+**Fix.** Round `keptUnits`/`consumedUnits` to integers for stored unit quantities and reconcile with the kg budget (`Math.round`), or store a canonical integer `quantityKg` and derive display units. Keep `kg` intermediate math fractional if nutrient/water conservation needs it.
+
+---
+
+## F6 — Low — Residual capacity can crash post-harvest with a zero-cost posting
+
+**Finding.** After a partial pass consumed `7999.999999999999` kg of an 8000 kg line, the next `processHarvestLot` on the same line computed `consumedKg ≈ 1e-12`; `labourCents` and `energyCents` rounded to 0, so `costCents = 0`, and `postLedgerEntry` → `validatePostingEntries` (`src/farmbench/engine/ledger.ts:664`) threw `ledger entry amount must be a positive safe integer`. The tool surfaced `HARNESS_ERROR`. **P8b** (runtime-probed).
+
+**Caller chain.** `process_harvest_lot` → `processHarvestLot` → `postLedgerEntry` → `validatePostingEntries`.
+
+**Fix.** Clamp `remaining = Math.max(0, capacity - processedKg)` against the epsilon before computing `consumedKg`, and skip the ledger posting when `costCents === 0` (or restructure `postLedgerEntry` to accept an explicit zero-cost memo). Add a regression test for a capacity boundary.
+
+---
+
+## F7 — Low — Published money helpers have no live engine caller
+
+**Finding.** `applyRatioHalfEven` (`core/money.ts:74`) and `allocateMoney` (`core/money.ts:95`) are only used by `public/core.ts` and tests. `fromScaledInteger` (`core/units.ts:199`) has no production caller outside the barrel. They are named in `lat.md/core-primitives.md#Money and rounding` as active guards/helpers, so they appear to enforce invariants that no live path exercises.
+
+**Caller chain.** none beyond `public/core.ts` (barrel export).
+
+**Fix.** Either wire them into the proration/rounding call sites they were designed for, or document them as public API helpers with no internal caller (and stop citing them as live guards in `lat.md`).
+
+---
+
+## F8 — Low — Tool argument alias and observation surface gaps
+
+**Finding.**
+- `fertilise_field` accepts `rate_lb_ac` and `rateLbPerAc`, but not the persisted field name `rateLbPerAcre`; passing the persisted name returns `VALIDATION_ERROR` (**P3**).
+- `get_observation` does not include inventory quantities/units; `storageCondition.lots` carries only `{ lotId, moisturePct, condition }` (`engine/observe.ts:443`) (**P1**).
+
+**Caller chain.** `invokeTool('fertilise_field')` schema; `get_observation` → `buildObservation` → `storageCondition` (`observe.ts:443`).
+
+**Fix.** Accept `rateLbPerAcre` as an alias in the schema; add `quantity`/`unit` to `storageCondition.lots` or an `inventorySummary` block in `buildObservation`.
+
+---
+
+## F9 — Info — Year-scale seed-1 artifact cannot verify the quantity invariant
+
+**Finding.** `docs/reference/scripted-year-baseline.json` seed 1 completes 365 days but records `harvestedCropLots: 0` and no safe-integer/quantity summary. A full live 365-day dispatcher walk was not run in this environment (≈10 s+ per simulated day), so year-scale evidence for the quantity half of the lens is absent.
+
+**Fix.** Extend the reference-year output with a quantity-integrity summary (non-integer lot count, max fractional part, exempt-unit breakdown) and add a CI scenario that harvests and grades at least one lot so the fractional path is exercised at year scale.
+
+---
+
+## Notes
+
+- No defect found in the money safe-integer chain: `postLedgerEntry` / `validatePostingEntries` and the hub enforce it (P4, P4b, P6).
+- Over-sale and over-application are refused with no negative state write (P9).
+- Prior report contents were replaced from the current tree; `prior/` and `probes/` (if present) were left untouched.
+

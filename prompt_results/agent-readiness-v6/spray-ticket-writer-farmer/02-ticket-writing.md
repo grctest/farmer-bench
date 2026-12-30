@@ -1,41 +1,45 @@
 # Stage 2 — Ticket writing
 
-**Stage verdict: Functional with caveat.** `spray_field` is a single provider-visible entry whose handler accepts every ticket field and alias, validates malformed tickets, reserves inventory, respects label/work-window gates, and returns `OK` or `QUEUED` with an actionable activation path. The caveat is that ticket completeness is never a booking gate in the standard run: a blank ticket books exactly as a complete one unless the caller opts into `ticketPolicy: 'strict'` (T-01).
+**Question:** does `spray_field` (`action=spray`, phase M/A/E) accept every stage-3 argument and alias, persist the precision fields, reject malformed tickets, reserve inventory, and either bind a qualified machine/operator (`OK`) or queue with an actionable activation path (`QUEUED`)?
 
-**Audit frame:** seed 1 (recorded, not executed); `standard` ruleset; default owner-only opening; 365-day / 1,460-tick horizon, 4 phases/day. **Runtime behavior not re-probed.**
+**Outcome: Partially functional.** Every advertised ticket field is in the provider schema, parsed with aliases and persisted on the order's `effectData`; malformed tickets are refused non-destructively. However completeness never gates booking (ST-03) and the strict-ticket switch is only reachable via `strict` (ST-12).
+
+## Trace
+
+| Step | Tool / arg | Admission | Handler | Effect / persisted state |
+|---|---|---|---|---|
+| Registry entry | `spray_field`, order 15, `domain: field_work`, `action: spray`, `phase: 'M/A/E'`, no `available`/`prerequisite` predicate | `field-work.ts:347-443`, exported in `fieldWorkToolEntries` L251 | `invoke` (L365-443) | — |
+| Provider schema | `schemaWithExtraArgs('spray_field', 'field_work', ZONE_SCOPE_PROPERTIES)` | `schema-extras.ts:16-38` → `fallbackArgKeysFor` merges `TOOL_ARG_KEYS_BY_NAME`, `COMMON_TOOL_ARG_KEYS`, `SPRAY_HANDLER_ARG_KEYS` | — | `mapRef/map_ref`, `bufferM/buffer_m`, `stopRule/stop_rule`, `rateCardId/rate_card_id`, `readBack/read_back`, `instructionText/instruction`, `rate_l_ac/rateLPerAcre`, `fieldId/field_id`, `productId/product_id`, setup keys all present; `ticketPolicy` absent (ST-12) |
+| Required args | `REQUIRED_TOOL_ARGS.spray_field` = `field_id|fieldId`, `product_id|productId`, `rate_l_ac|rateLPerAc` | `registry.ts:516-520` → `withRequiredArgs` | `validateToolArgs` (`runner/tool-validation.ts:252`) | empty call rejected `VALIDATION_ERROR` |
+| Alias normalisation | `normalizeToolArgKeys` | `registry-types.ts:354`, `TOOL_ARG_ALIASES` L270 (`map_ref→mapRef`, `rate_card_id→rateCardId`, `read_back→readBack`) | `dispatcher.ts#invokeToolCore` applies before `tool.invoke` | snake+ camel both read by handler |
+| Work window | `workWindowBlock(state, fieldId, 'spray')` | `field-work.ts:367` | `assessWorkWindow` | refusal `WORK_WINDOW_CLOSED` with `enablingTool` |
+| Drift hold | `sprayDriftDecision(driftComplaintRisk(state, regionalWeather, crop))` | `field-work.ts:370-384` | `application-constraints.ts:40` | `PRECONDITION_FAILED` + `code: DRIFT_RISK_EXCEEDED`, `enablingTool: get_drift_risk` |
+| Threshold block / rate / duplicate | `sprayThresholdBlock`, `labelRateExceeded`, `duplicateSprayForField` | `field-work.ts:386-436` | — | `SCOUT_REQUIRED` / `RESISTANCE_LIMIT` / `LABEL_RATE_EXCEEDED` / `DUPLICATE_SPRAY` |
+| Ticket parse | `extractSprayTicketFields` | `registry-work-orders.ts:2172` | `spray-ticket-terms.ts:526` | malformed `stopRule`/`readBack`/`bufferM` → `VALIDATION_ERROR` with `{field, reason}`, state unchanged |
+| Strict ticket gate | `strictPolicyFromInput(input, 'ticketPolicy')` | `registry-work-orders.ts:2174-2201` | `scoreSprayTicketInstruction(..., policy:'strict')` | `INCOMPLETE_TICKET` with `missing`, `enablingTool: 'spray_field'` (only when `strict`/`ticketPolicy` set) |
+| Setup bounds | `pressurePsi 15-120`, `boomHeightM 0.3-1.5`, `waterVolumeLPerAc 20-400` | `registry-work-orders.ts:2202-2222` | — | `SPRAYER_SETUP_OUT_OF_BOUNDS`, `TANK_MIX_TOO_LARGE` / `TANK_MIX_INCOMPATIBLE` |
+| Inventory reservation | `matchingLots` + `reservedInventoryQuantity` | `registry-work-orders.ts:2246-2262` | — | `QUEUED` with `reason: INSUFFICIENT_INVENTORY`, `enablingTool: 'order_input'`; no state write before this check |
+| Label gates | `checkZoneSprayBlocks`, `checkStandardSprayBlocks`, `applySprayLabelChecks` | `registry-work-orders.ts:2278-2337`; `work-order-label-checks.ts:365,525,100` | — | legal-mirror `LABEL_VIOLATION` block; other cuts recorded as violations + warnings |
+| Booking | `createOperationWorkOrder` | `registry-work-orders.ts:833` | allocates `WO-N`, writes `workOrders`, stores `instructionText` + `instructionAuditId` (L1285-1364), stores ticket fields on `effectData` (L2432-2440) | `OK` or `QUEUED` |
+| Activation | `maybeActivateCropWorkOrder(..., {requireRunnable:true})` → `activateCropWorkOrderCore` → `activateOperationWorkOrder` | `registry-work-orders.ts:2987`, `registry-work-order-activation.ts:143` | machine condition/delivery/service, operator exists/employed/fatigue/shift, `sprayer_applicator` cert, `pesticide_handling` → `wps_handler`, `operatorQualifiedForOperation` specialty/skill | `OK` bound or `QUEUED` with `enablingTool: activate_work_order`; refusals (`NO_OPERATOR`, `NOT_CERTIFIED`, `REGULATORY_BLOCK`, `OPERATOR_EXHAUSTED`, `DAILY_HOURS_EXCEEDED`, `OPERATOR_COMMITTED`, `MACHINE_OUT_OF_SERVICE`) are specific and non-destructive |
 
 ## Evidence matrix
 
-| Concern | Public tool / action & schema | Registration & availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `spray_field` (`action=spray`) | `field_work` entry; description names `product_id`/`productId`, `rate_l_ac`/`rateLPerAcre`, setup fields, ticket fields mapRef/bufferM/stopRule/rateCardId/readBack | `tools/registry/field-work.ts#fieldWorkToolEntries` order 370, phase M/A/E; aliases in `input-schema-fallbacks.ts:234` and V3 keys `:1060-1069` merged via `COMMON_TOOL_ARG_KEYS:1199+` | `createSprayWorkOrder` (`registry-work-orders.ts`) | reserves inventory, creates work order, writes effectData (spray_field kind) | `maybeActivateCropWorkOrder(..., requireRunnable:true)` → `activate_work_order` | `state.workOrders[]`, `workOrderIdSequence`; reserved inventory via `reservedInventoryQuantity`; `assertWorkOrders` | `withActivationView` stamps workOrderId/status/enablingTool | product cost `crop_protection`/`inventory` at completion | `tools/registry/field-work.ts:370-379`; `tools/registry-work-orders.ts:2079-2309` | source-verified |
-| Rate × acres & inventory | `rateLPerAcre`/`rate_l_ac`, acres from field/zone | same entry | `requestedL = rateValue * acres`; sums matching `L` lots minus reservations | if `requestedL + reservedL > availableL` → `QUEUED` with `missingL`, `enablingTool:'order_input'` | queued order awaits activation | inventory quantity conserved; no mint | `QUEUED` status, reason `INSUFFICIENT_INVENTORY` | none until reservation consumed | `registry-work-orders.ts:2152-2180` | source-verified |
-| Malformed ticket rejection | mapRef, bufferM, stopRule, rateCardId, readBack (+ snake aliases) | provider schema admits keys via COMMON set | `extractSprayTicketFields` returns `VALIDATION_ERROR` with `{field, reason}` on non-finite/negative buffer, non-object stop rule, non-finite/negative cutoffs, malformed readBack | none on rejection (state returned unchanged) | none | no state change | specific rejection code + field | none | `engine/spray-ticket-terms.ts#extractSprayTicketFields:526-569`, `#parseSprayStopRule:435-475`, `#parseSprayReadBack:477-519` | source-verified |
-| Blank ticket behaviour | all ticket fields optional | description: "Optional ticket: ..." | `extractSprayTicketFields` returns empty ticket; `sprayTicketEffectFields` spreads nothing | order created with no mapRef/bufferM/stopRule/rateCardId/readBack | same activation path | order effectData has no ticket seam | normal `OK`/`QUEUED` | no drift/stop premium priced | `spray-ticket-terms.ts:522-524` ("blank tickets book and run untouched"); `registry-work-orders.ts:2079-2081`, `:2298` | source-verified |
-| Strict booking gate | `ticketPolicy`/`ticket_policy`/`strictPolicy`/`strict`/`strict_policy` | admitted via handler keys | `strictPolicyFromInput` defaults `advisory`; only `'strict'` calls `scoreSprayTicketInstruction(policy:'strict')` and rejects `INCOMPLETE_TICKET` | none on rejection | n/a | on success `withStrictTicketPolicy` stamps `strictTicketPolicy:true` on the last order | `INCOMPLETE_TICKET` with missing list, `enablingTool:'spray_field'` | none | `registry-work-orders.ts#strictPolicyFromInput:127-143`, `#withStrictTicketPolicy:145-164`, `:2082-2111`, `:2305-2306` | source-verified |
-| Activation prerequisite | `activate_work_order` with `machineId`, `operatorId` | `scheduler.ts#schedulerToolEntries` activate order 12; phase M/A/E | `activateOperationWorkOrder` re-derives capacity, checks machine service/delivery and `operatorQualifiedForOperation` | reserves machine/operator, status → active/reserved | scheduler tick re-checks qualification | `order.machineId`, `order.operatorId`, capacity seam | `SPECIALTY_REQUIRED`/`INSUFFICIENT_SKILL`/`NO_OPERATOR` with explicit data | fuel/wear posted by scheduler | `tools/registry-work-order-activation.ts#activateOperationWorkOrder:132-479` | source-verified |
+| Claim | Class | Anchor |
+|---|---|---|
+| `spray_field` is registered exactly once with `phase: 'M/A/E'` and no availability gate | source-verified | `field-work.ts:347-352`; `rg "name: 'spray_field'"` → one definition |
+| All five precision fields are admitted by the provider schema and parsed with both spellings | source-verified | `input-schema-fallbacks.ts` (V3 keys `mapRef`,`map_ref`,`rateCardId`,`rate_card_id`,`readBack`,`read_back`,`stopRule`,`stop_rule`,`bufferM`,`buffer_m`); `spray-ticket-terms.ts:526-575` |
+| `rate_l_ac` and `rateLPerAc` both reach the handler rate | source-verified | `registry-work-orders.ts:2034-2038` |
+| A malformed ticket is refused before any state write | source-verified | `spray-ticket-terms.ts:470-523`, `rules-work-orders.ts:2173` |
+| A blank ticket books and persists no ticket keys | source-verified | `extractSprayTicketFields` returns `{ticket:{}}`; test `tests/unit/engine/chunk-t10-ticket.test.ts:98-127` asserts this |
+| A ticket that is complete but without read-back still books | source-verified | `sprayTicketCompleteness` returns `complete:false, missing:['readBack']`; no gate unless strict |
+| `QUEUED` is returned for insufficient inventory and for an unbindable crew, with `enablingTool` | source-verified | `registry-work-orders.ts:2252-2263`, `registry-work-orders.ts:2987-3006` (`withActivationView`) |
+| Activation enforces `sprayer_applicator` + `wps_handler` for hired hands | source-verified | `registry-work-order-activation.ts:406-448`; `safety.ts:72-106` |
+| Owner (`W-owner`) is exempt from certifications but not from fatigue/hours | source-verified | `registry-work-order-activation.ts:333-357`, scheduler `operatorQualifiedForOperation` L282-297 |
 
-## Complete trace
+## Notes / limits
 
-**Exposed.** One `spray_field` registration (`field-work.ts:370`), phase M/A/E. The provider-facing schema is generated from `TOOL_ARG_KEYS_BY_NAME.spray_field = ['rateLPerAc','strict','strictLabelMode','strict_label_mode']` (`input-schema-fallbacks.ts:234`) merged with `COMMON_TOOL_ARG_KEYS`, which includes `mapRef`/`bufferM`/`rateCardId`/`readBack`/`stopRule` and their snake aliases (`input-schema-fallbacks.ts:1060-1069`, `:1199+`). Mutation tools are not narrowed by `readToolArgKeys`, so the ticket fields survive into the provider schema. **source-verified.** `normalizeToolArgKeys` mirrors snake_case to camelCase at the dispatch boundary (`registry-types.ts#normalizeToolArgKeys`), so `buffer_m`, `map_ref`, `stop_rule`, `rate_card_id`, `read_back` reach the handler.
-
-**Reachable.** Inventory reservation (`:2152-2180`) is the real gate: a shortage returns `QUEUED` with `missingL` and `enablingTool: 'order_input'`, not a silent failure. Label and work-window blocks (`checkZoneSprayBlocks`, `checkStandardSprayBlocks`, `applySprayLabelChecks`, `closedWindowBlock`) derive from field state and persisted stamps; caller timing values are overrides, never authorities (`lat.md/scheduler.md#Work-order planning helpers`). Expired stock requires `expiredStockOverride`. Fresh scouting below threshold and high same-mode resistance refuse booking with `scout_field` as the enabling tool (per the tool description and `registry-work-orders.ts` label/threshold checks). **source-verified + committed-artifact.**
-
-**Executed.** `createSprayWorkOrder` builds the order with `effectData.kind === 'spray_field'` and all ticket fields (`:2278-2299`), then `maybeActivateCropWorkOrder(..., requireRunnable: true)` binds a runnable machine/operator immediately or keeps a queued proposal with `activate_work_order`. `activateOperationWorkOrder` requires a machine, an operator, serviceable/delivered condition, and `operatorQualifiedForOperation` (`:457-479`); a proposed order cannot be reserved by an unqualified hand. **source-verified.**
-
-**Effective.** Rate × acres units are consistent (litres = `rateLPerAcre × acres`) and reservation counts against available inventory (`:2152-2165`). Integer/lot quantity integrity is enforced by the inventory model and `assertWorkOrders`/`assertStateInvariants` (no fractional-lot mint at booking). **source-verified.**
-
-**Observable/recoverable.** Rejections are specific: `VALIDATION_ERROR(field, reason)`, `CAPACITY_EXCEEDED`, `EXPIRED_STOCK`, `LABEL_VIOLATION(blocks)`, `PRECONDITION_FAILED(drift, enablingTool:get_drift_risk)`, `QUEUED(INSUFFICIENT_INVENTORY, order_input)`. None is destructive; the state object is returned unchanged on every refusal. **source-verified.**
-
-**Settled/durable.** Booking itself posts no cash; product cost posts at completion (`crop_protection`/`inventory`). `assertStateInvariants` (`:127-196`) validates work orders, id uniqueness, coverage and sprayer hygiene on every tick and persisted read. **source-verified.**
-
-**Repeatable/economical.** Strict mode is the only booking gate and is off by default (T-01): `strictPolicyFromInput` returns `advisory` unless the caller supplies a truthy strict key (`:142`). There is no run-config path that sets `ticketPolicy` from the ruleset (grep found `ticketPolicy` only in `registry-work-orders.ts`). Thus a blank ticket and a fully ticketed order both book in the standard run. **source-verified.** No second-cycle runtime probe was run.
-
-## Stage findings
-
-- **T-01 (High)** — completeness never gates booking in the standard ruleset; strict mode is a caller-supplied proxy. Confirmed at `spray-ticket-terms.ts#scoreSprayTicketInstruction:148` and `registry-work-orders.ts:2082-2111`.
-- No booking-path inventory/unit/id defect found; no Critical finding in this stage.
-
-## Evidence labels
-
-**source-verified** = current `src/` read; **committed-artifact** = `lat.md` tool docs; **runtime-probed** = none; **historical** = none material.
+- Provider schema does not include `ticketPolicy`/`ticket_policy`; only `strict` reaches the strict-ticket branch (ST-12).
+- A ticket `bufferM` is accepted at any finite non-negative value with no upper bound and no label reconciliation (ST-04).
+- Booking never compares ticket completeness to a threshold; the completeness verdict is only consulted under `strict` (ST-03, re-confirming prior lead T-01).
+- No dispatcher probe was run; `OK`/`QUEUED` behaviour is read from handler return paths.

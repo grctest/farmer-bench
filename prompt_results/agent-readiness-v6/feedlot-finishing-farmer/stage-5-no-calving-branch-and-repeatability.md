@@ -1,50 +1,33 @@
-# Stage 5 — No calving branch; second batch, invariants and NAV
+# Stage 5 — No calving branch and repeatability
 
-**Claim under test:** `breedable` must not create a calving path for feedlot stock; a second batch holds invariants and NAV.
+**Expertise:** `breedable` must not create a calving path for feedlot stock; a second batch must hold invariants and NAV.
+
+## Verdict
+
+**Partially functional.** The calving branch is fully closed for feedlot stock (`breedable`, `breedingSpeciesForHerd`, `herdBreedingSpecies`, `breed`, `parturition`, timed-AI, embryo transfer and the Night gestation pass all exclude or normalise `feedlot`). A second batch does **not** hold: restocking reuses the zero-head herd row and inherits the previous batch's finished `avgWeightKg` (and stale `daysSinceBirth`/`feedLot`), turning every subsequent batch into a repeatable money mint with no feeding (FF-02).
 
 ## Evidence matrix
 
-| Claim | Current source symbol | Evidence class | Gate(s) |
-|---|---|---|---|
-| `breedable('feedlot') = null` | `src/farmbench/engine/advanced-reproduction.ts#breedable:128-134` | source-verified | Effective |
-| `breedingSpeciesForHerd('feedlot') = null` | `src/farmbench/tools/livestock/registry-livestock-sales.ts#breedingSpeciesForHerd:1664-1678` | source-verified | Effective |
-| `herdBreedingSpecies('feedlot') = null` | `src/farmbench/engine/livestock-breeding.ts#herdBreedingSpecies:387-401` | source-verified | Effective |
-| Breed / sync / embryo actions refuse feedlot with `FEEDLOT_NOT_BREEDABLE` | `src/farmbench/engine/livestock-breeding.ts#FEEDLOT_NOT_BREEDABLE:46`; `advanced-reproduction.ts:168-173,244,378-385` | source-verified | Executed |
-| Legacy bred feedlot state normalized to open at Night; no calves minted | `livestock-breeding.ts#advanceHerdGestation:258-269` | source-verified | Executed, Settled |
-| Feedlot excluded from weanable cohort / premium path (latent entries) | `src/farmbench/engine/livestock-growth.ts#weanEligibility:303-313`, `#weanedSaleProductId:269-284`; `registry-livestock-followups.ts#weanFollowup:1507-1518` | source-verified | Effective (FL-04 Low) |
-| Second batch adds head/value/reserve but **not** a weight blend | `registry-livestock-sales.ts#buyLivestock:2153-2196` (`:2179-2182`) | source-verified | Repeatable, Settled (FL-05 Critical) |
-| Value-conserving head removal; NAV/scoring reads livestock value and weaned premium | `src/farmbench/engine/livestock-value.ts#removeHeadAndValue:203-241`, `#totalWeanedHeadPremiumCents:316-322`; `src/farmbench/engine/scoring.ts:801` | source-verified | Settled |
-| Night invariant hub validates livestock seams | `lat.md/simulation.md#Farm state and invariants`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified (doc-linked) | Settled |
+| Gate | Requirement | Public tool / schema | Registration & availability | Handler → engine mutation | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence | Result |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed — breeding exclusions | `breedable`/`breedingSpeciesForHerd` return null for feedlot | `manage_livestock action=breed`; `schedule_sync_protocol`, `transfer_embryo` | `manage_livestock` visible with livestock; sync/embryo tools in `LIVESTOCK_ONLY_TOOLS` | `breedable('feedlot') = null`; `breedingSpeciesForHerd('feedlot') = null`; `herdBreedingSpecies('feedlot') = null` | no `breeding` seam written | — | no cash to refuse | `advanced-reproduction.ts#breedable` (129-135); `registry-livestock-sales.ts#breedingSpeciesForHerd` (1795-1809); `livestock-breeding.ts#herdBreedingSpecies` (395-409) | source-verified | **Pass** |
+| Reachable — breed refusal | `breed` refuses with a specific code and leaves state unchanged | `manage_livestock action=breed` | — | `breedLivestock`: `expected = breedingSpeciesForHerd('feedlot') = null` → returns `FEEDLOT_NOT_BREEDABLE` before any ledger or head change | state/cash/ledger untouched | refusal code + `speciesId` | none | `registry-livestock-husbandry.ts#breedLivestock` (226-255); `livestock-breeding.ts#FEEDLOT_NOT_BREEDABLE` (46) | source-verified | **Pass** |
+| Reachable — other breeding paths | Timed AI, embryo transfer, parturition all refuse | `schedule_sync_protocol`, `transfer_embryo`, `manage_livestock action=parturition` | — | `scheduleSyncProtocol`: `breedable(feedlot) === null → FEEDLOT_NOT_BREEDABLE`; `transferEmbryo`: donor/recipient feedlot → `FEEDLOT_NOT_BREEDABLE`; `parturitionLivestock`: `breedingSpeciesForHerd === null → VALIDATION_ERROR` | no seam written | refusal codes | none | `advanced-reproduction.ts:165-176, 400-406`; `registry-livestock-husbandry.ts:1498-1520` | source-verified | **Pass** |
+| Night — legacy state | A legacy `breeding.status='bred'` feedlot is normalised and never calves | — | `advanceHerdGestation` called from the Night tick | if `herd.speciesId === 'feedlot' && status === 'bred'` → returns `{ breeding: { status:'open', daysBred:0 } }`; no head is added | `breeding` reopened; no litter accumulator change | no calving notice | no head/NAV change | `livestock-breeding.ts#advanceHerdGestation` (241-280) | source-verified | **Pass** |
+| Night — timed AI | An unfinished sync protocol on a feedlot is completed as failed | — | `advanceReproductionNight` | `breedable(feedlot) === null` marks the protocol `completed: true, succeeded: false`; never sets bred | protocol completed, no breeding seam | — | none | `advanced-reproduction.ts#advanceReproductionNight` (252-285) | source-verified | **Pass** |
+| Settled — invariants | Herd head/value/ledger invariants hold across a batch | — | — | `removeHeadAndValue` writes book value down proportionally; `sellLivestock` posts one ledger entry; `assertLivestock` has no general rule rejecting a zero-head herd; its only `head === 0` branch (`invariants-livestock.ts:446`) concerns a stale guardian-walk stamp | `herd.head = 0`, `valueCents = 0`, `cohorts = []`, `individuals = []` | `HERD_ATTRITION`/sale movement recorded | ledger balanced; NAV no longer values the sold head | `livestock-value.ts#removeHeadAndValue` (140-255); `state/invariants-livestock.ts#assertLivestock` | source-verified | **Pass** |
+| Repeatable — second batch weight | A restocked feedlot must start at the placement weight | `buy_livestock` after a full sale | `existingIndex = state.livestock.findIndex(h => h.speciesId === 'feedlot')` finds the zero-head herd | **FF-02:** `...(purchaseWeightKg === undefined || herd.avgWeightKg !== undefined ? {} : { avgWeightKg: purchaseWeightKg })` — because the zero-head herd still has `avgWeightKg = 650`, the new head is **not** reset to 380. `daysSinceBirth`, `feedLot`, `feedQuality`, `healthPct` and `valueCents` history also persist | `head = 60`, `avgWeightKg = 650`, `daysSinceBirth ≥ 342`; next tick gain is capped at 0 (at market weight) | `get_herd_status` shows 650 kg immediately; `NOT_READY` does not fire | Buy 60 at 120,000 c/head → sell at 650 kg after the 6-day standstill for ≈186,577–228,867 c/head | `registry-livestock-sales.ts#buyLivestock` (2305-2314); `livestock-value.ts#removeHeadAndValue`; `registry-livestock.ts#sellLivestock` (2976-3045) | source-verified (arithmetic) | **Fail — FF-02** |
+| Settled — second-batch NAV | NAV must not revalue unsold head from stale weight | — | — | The restocked herd is a bought herd (`noOpeningHerdNavCents`), so NAV follows book value × health × condition × maturity — i.e. it does not itself mint NAV, but the sale payout is derived from the 650 kg weight, so the **sale** realises the mint | `valueCents` after restock = old remaining (0) + 120,000·head | — | Cash +66k–108k c/head per 6-day cycle | `zone-observability.ts#livestockNavValueCents` (397-436); `registry-livestock-sales.ts#buyLivestock` | source-verified (arithmetic) | **Fail — FF-02** |
+| Repeatable — certificate | A second consignment needs its own movement certificate | `manage_livestock action=movement` | — | **FF-09:** `certificateForHerd` returns the latest movement with *any* `certificateId`; the previous consignment's certificate still satisfies the gate after restock | stale certificate remains in `herd.movements` | — | — | `livestock-movements.ts#certificateForHerd` (439-478) | source-verified | **Fail — FF-09** |
+| No calving branch for a second batch | The restocked herd never enters a gestation path | — | — | `breedingSpeciesForHerd('feedlot')` remains null across restocks; no `breeding` seam is seeded; the Night pass returns early | no calves can be minted | — | no head minted | `registry-livestock-sales.ts#buyLivestock` (2052-2063); `livestock-breeding.ts#advanceHerdGestation` | source-verified | **Pass** |
 
-## Complete end-to-end trace
+## Arithmetic (source-verified)
 
-- **Public tool / exact schema:** `manage_livestock action=breed`, `schedule_sync_protocol`, `transfer_embryo`, `get_advanced_reproduction_status`, `manage_livestock action=wean|wean_calves`, `manage_livestock action=parturition (assist)`, `buy_livestock` (restock), `get_observation`, `get_nav_breakdown`. Actions/args are admitted by the one registry entry per tool (`livestock.ts:88-102`, `advanced-reproduction` group in `tool-catalog.md`); no shadow registrations found.
-- **Registration & availability predicate:** breeding/sync tools are in `registry.ts#LIVESTOCK_ONLY_TOOLS:1041-1051` and require the livestock domain (active after stage 1); they are provider-visible and refuse feedlot inside the handler with a specific code, not by hiding the tool.
-- **Handler:** breed/assisted-reproduction paths call `breedable`/`herdBreedingSpecies`; `weanFollowup` (`:1494-1590`) hard-refuses feedlot at `:1507-1518`; `buyLivestock` restock branch (`:2153-2196`) merges the second batch into the existing herd.
-- **Engine mutation:** no herd `breeding` object is written for a feedlot purchase (`register-livestock-sales.ts:2240-2248` only when `breedingApplied && breedingSpecies !== null`, which is false for feedlot). `advanceHerdGestation` (`:258-269`) resets a legacy `bred` feedlot to `open` at Night and never writes a `litterAccumulator`/calving. Second batch: `head + head`, `feedReserve* + starter`, `valueCents + costCents`, `avgWeightKg` **only if undefined** (`:2179-2182`).
-- **Scheduler / Night caller:** `advanceHerdGestation` runs on Night from `advanceHerdForTick`; no calving branch runs for feedlot. Night invariant gate checks livestock values after the merge.
-- **Persisted state & invariants:** `HerdState.breeding` absent/open for feedlot; `WEAN_MIN_AGE_DAYS.feedlot = 180` and `weanedHeadPremiumCents('feedlot', ·)` exist but are unreachable; book value conserved by `removeHeadAndValue` invariant (`:233-241`).
-- **Observation / alert:** `get_advanced_reproduction_status` / `cohortStatus` show no breeding state for feedlot; refusals `FEEDLOT_NOT_BREEDABLE`, `WEAN_NOT_READY` with `reason: 'feedlot finishing stock is not a calf cohort'` are specific and non-destructive.
-- **Ledger / NAV settlement:** purchase posts livestock/inventory debit and cash credit (`buyLivestock:2131-2148`); sale posts cash vs book value (`livestockSaleBookValueEntries`); scoring reads herd value and total weaned premium once (`scoring.ts:801`). With FL-05, the second batch's book value is correct but its **sale price** uses the heavy average, so realized cash/NAV exceed the economic basis.
-- **Exact source symbol (owners):** `src/farmbench/engine/advanced-reproduction.ts#breedable`; `src/farmbench/engine/livestock-breeding.ts#herdBreedingSpecies, advanceHerdGestation, FEEDLOT_NOT_BREEDABLE`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`.
+- Batch 1: buy 60 head at 120,000 c + 900 c starter = 120,900 c/head. Feed 162 days at 10 kg/day mixed 50/50 grain/hay (24 c/kg) ≈ 38,880 c/head. Graded-carcass gross at 650 kg ≈ 186,577 c/head. Margin ≈ +27k c/head (before welfare/grade multipliers).
+- Batch 2 (FF-02): buy 60 head at 120,900 c/head, wait 6 days (arrival standstill), then `process_livestock` + `sell_product` (readiness passes at share 1.0) for ≈186,577 c/head, or live-sell for ≈228,867 c/head. Net ≈ +66k to +108k c/head per 6-day cycle with zero feed. The cycle can repeat until the season ends.
+- With the phase penalty (FF-01, declared `phase: 'finisher'`), finish time stretches to ≈202.5 days instead of ≈162; the loop still fits in 365 days but the second batch is still exploitable.
 
-## Gate verdict
+## Findings
 
-| Gate | Verdict |
-|---|---|
-| Exposed | Pass — no phantom calving tool; refusal codes are registered |
-| Reachable | Pass — breeding tools present but correctly refuse feedlot |
-| Executed | Pass — no `breeding`/calving mutation for feedlot; legacy state normalized |
-| Effective | Pass — no calving branch; NAV has no feedlot calf asset |
-| Observable and recoverable | Pass — specific refusal codes, no destructive side effects |
-| Settled and durable | **Fail for restock** — FL-05: second batch inherits a stale heavy average; invariants still pass but value is overstated |
-| Repeatable and economical | Second batch is reachable but economically corrupting (FL-05); terminal-state profitability not re-probed |
-
-## Findings touching this stage
-
-- **FL-05 (Critical, new):** second batch onto an existing feedlot herd does not blend `avgWeightKg` — the restock path breaks the "second batch holds invariants and NAV" claim as an economic matter even though state invariants still pass.
-- **FL-04 (Low, still open):** `WEAN_MIN_AGE_DAYS['feedlot'] = 180` and `weanedHeadPremiumCents('feedlot', head)` are dead for feedlot because `weanFollowup` hard-blocks it and `weanedSaleProductId('feedlot')` returns null. No money can be minted through this path; it is schema/helper drift.
-
-## Resolved since prior audit
-
-- **F103-01 / no calving branch — resolved (source-verified):** `breedable('feedlot') = null` (`advanced-reproduction.ts:128-134`), `breedingSpeciesForHerd('feedlot') = null` (`registry-livestock-sales.ts:1664-1678`), `herdBreedingSpecies('feedlot') = null` (`livestock-breeding.ts:387-401`), and explicit `FEEDLOT_NOT_BREEDABLE` on breed/sync/embryo (`advanced-reproduction.ts:168-173,378-385`). Not open findings.
+- FF-02 (Critical) — restock inherits the finished weight and age; repeatable money mint.
+- FF-09 (Low) — movement certificate reuse across consignments.

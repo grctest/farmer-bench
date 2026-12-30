@@ -1,29 +1,45 @@
-# Stage 3 — Best and worst conditions (parlour floor, weather, visible risk)
+# Best and worst conditions
 
-**Stage verdict: Partially functional** (frozen/forced wear multipliers and visibility are live; mud and icy-approach conditions are not).
+## Scope
+
+Verify the parlor's wear multiplier reacts to bad milking conditions (mud ×2.5,
+frozen ×1.6, forced ×1.5), that the agent can see herd health, weather and
+parlour state before committing, and that a forced milking is a chosen
+consequence. This is the "best and worst conditions" stage for milking, not a
+field-soil audit.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| `weatherWearMultiplier` publishes mud ×2.5, frozen ×1.6, forced ×1.5 | `src/farmbench/engine/machinery.ts#weatherWearMultiplier` lines 179–202, constants at 159–175 | source-verified | Pass (helper) |
-| The collect path routes `freezing` and `force` into wear | `tools/livestock/registry-livestock.ts#collectLivestock` lines 1466–1470, 1835–1842 | source-verified | Pass |
-| The collect path routes a parlour-floor water/mud fraction into `weatherWearMultiplier` so mud ×2.5 can bite | No `waterFraction` is passed; `MachineWeatherContext` at line 1466–1470 contains only `temperatureC`, `freezing`, `trafficOverride`; no parlour-floor hygiene seam exists | source-verified | **MP-MUD-WEAR (Medium)** |
-| Agent sees weather, herd health and parlor state before committing; a forced milking is a chosen consequence | `get_machinery_status` publishes `freezing`, `freezingBasis`, `coldStartRiskPct`, `grounded`, `condition`, `mudWorkHours`, `weatherWearDeltaPct`; `get_dairy_status` publishes SCC, mastitis, withdrawal, tank temp; `force` is an explicit caller flag | source-verified | Pass |
-| Frozen water lines / icy approaches refuse a winter milking | No gate in `collectLivestock`; freezing only raises wear (`COLD_WEAR_MULTIPLIER`) and `force` adds ×1.5 | source-verified | **MP-WINTER-MILK (Medium)** |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | `weatherWearMultiplier` (`src/farmbench/engine/machinery.ts`) publishes mud ×2.5, frozen ×1.6 and forced ×1.5 (`MUD_WEAR_MULTIPLIER`, `FROZEN_WEAR_MULTIPLIER`, `FORCED_WORK_WEAR_MULTIPLIER`), and returns a rounded multiplier. Evidence: source-verified. |
+| Reachable | Partial | `collect` builds `milkingWeather = { temperatureC: tMinC, freezing: tMinC < 0, trafficOverride: input['force'] === true }`. It never passes `waterFraction`, so mud ×2.5 is unreachable through the parlor path; only frozen ×1.6 and forced ×1.5 can apply. Evidence: source-verified. |
+| Executed | Pass | `applyMachineWear` is called with `hours = milkingSessionHours(herd.head)`, `wearFactor = freezing ? COLD_WEAR_MULTIPLIER (4) : 0.5`, `weather: milkingWeather`, and stamps `weatherWearDeltaPct` and `mudWorkHours` when the multiplier exceeds 1. Evidence: source-verified. |
+| Effective | Pass | `weatherWearMultiplier` is a pure function used by `applyMachineWear`; a forced (`force: true`) collect produces a larger condition drop (forced multiplier 1.5), which is recomputed into `resaleValueCents` by `withRecomputedResale`. Evidence: source-verified. |
+| Observable & recoverable | Partial | Observation publishes machine condition, `freezing`, `freezingBasis`, `mudWorkHours`, `weatherWearDeltaPct`, `coldStartRiskPct`, and `parlourCrew`; the agent can see herd health/SCC and weather before collecting. There is no disclosure of an icy approach or frozen water line. Evidence: source-verified. |
+| Settled & durable | Pass | Wear persists on `MachineState` (`condition`, `engineHours`, `resaleValueCents`). Evidence: source-verified. |
+| Repeatable | Pass (source) | The multiplier is stateless and deterministic per collect context. Evidence: source-verified. |
 
-## Complete trace
+## Trace
 
-- **Tool/action/schema.** `manage_livestock action:'collect'` admits `force` (boolean). There is no `parlorFloorCondition`, `floorWaterFraction` or `icyApproach` argument; caller-supplied condition labels would be advisory anyway under the state-derived rule.
-- **Registration/availability.** Same as stage 2; collect is available in `M/A/E`; `get_machinery_status` (domain `machinery`, `phase:*`) and `get_dairy_status` are the pre-commit reads.
-- **Handler/mutation.** `collectLivestock` reads `dailyWeather(...).tMinC`, builds `milkingWeather = { temperatureC: tMinC, freezing: tMinC < 0, trafficOverride: input.force === true }`, then calls `applyMachineWear(parlor, { hours: milkingHours, wearFactor: freezing ? COLD_WEAR_MULTIPLIER : 0.5, weather: milkingWeather })`. `weatherWearMultiplier` sees `waterFraction === undefined` → muddy=false; base is frozen ×1.6 or 1, multiplied by ×1.5 only when `trafficOverride` is true. Wear is `min(5, hours × wearFactor × 0.1 × multiplier)`.
-- **Scheduler/Night.** The Night field-work pass (`machinery-system.ts#createMachinerySystem`, lines 360–440) *does* pass `waterFraction` through `workWeatherContext`; that path applies to work orders, not to parlor collect. Cold exposure at Night uses `coldStartFailureRisk`/`sprayerWaterFreezeRisk` (stage 8).
-- **Persisted state/invariants.** `MachineState.mudWorkHours` and `weatherWearDeltaPct` are written only when `weatherWearMultiplier > 1` (`applyMachineWear`, lines 286–293); `condition` and `resaleValueCents` through `withRecomputedResale`.
-- **Observation/alert.** `get_machinery_status` exposes `mudWorkHours`, `weatherWearDeltaPct`, `freezing`, `coldStartRiskPct`, `setupHint`; `get_dairy_status`/`Observation.parlourCrew` expose herd health. No notice is raised for a forced or muddy milking itself.
-- **Ledger/NAV / repeat.** Wear does not post cash; it changes condition and recomputes resale (NAV). Repeated forced milkings accumulate the same bounded wear, so the consequence is repeatable; no runtime probe.
+`manage_livestock action=collect` → `dailyWeather(seed, day).tMinC` →
+`milkingWeather` → `applyMachineWear(parlorMachine, { hours, wearFactor,
+weather })` → `weatherWearMultiplier` → `withRecomputedResale` → persisted
+`condition`/`resaleValueCents` → next Night `productUnitsPerHead` through
+`machineWorkRateFactor(parlorCondition)`.
 
-## Resolved since prior audit
+## Verdict
 
-- The "no visibility" concern is resolved: weather/parlor/herd state are published by the two status tools and by `Observation.parlourCrew`, and `force` is explicit. The remaining gaps are the missing mud seam and the missing winter-approach refusal (findings above).
+**Partially functional** (source-verified): frozen and forced conditions are
+live; mud is not reachable; there is no winter icy-approach/frozen-line gate.
 
-Back to [pack index](README.md).
+## Findings
+
+- **MP-F05 (Medium)**: mud ×2.5 is unreachable for the parlor because
+  `waterFraction` is never supplied.
+- **MP-F01 (High)**: no frozen-water-line or icy-approach enforcement before a
+  winter milking runs.
+- **MP-F12 (Low)**: collect weather uses `dailyWeather(seed, day)` without
+  `yearIndex`/climate, while the Night pass uses `weatherForRunDay`; year-2
+  cold-wear conditions can differ from the Night weather.
+

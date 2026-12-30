@@ -1,42 +1,38 @@
-# Stage 7 - Cancellation, penalties and failure modes
+# Stage 7 — Cancellation, penalties and failure modes
 
-**Gate:** `CONTRACTOR_CANCELLATION_PCT = 0.25` and `cancellationPenaltyCents` charge 25% of the locked cost; the cancelling party's standing drops by 3; no stand, cash or crew-days are minted. Specific paths must exist for peak exhaustion, missing field, wrong phase, below-quote rate, immediate use without `plant_field`, no seed, cold soil, external labour disallowed, and a harness-survivable `RangeError` with a rebooking path.
+Evidence class for this stage: **source-verified** only.
 
-**Basis:** seed `farmbench`, ruleset `realism_v1`, canonical `standard` opening, 365 days / 1,460 ticks. Source-only; runtime not re-probed.
+## Verdict
+
+**Fully functional** (source-verified). The 25% forfeiture, −3 standing, single settlement and every named failure path exist with specific, non-destructive codes and a recovery tool.
 
 ## Evidence matrix
 
-| # | Claim | Evidence (current source) | Class |
-|---|---|---|---|
-| 7.1 | The cancellation rate is 25% | `CONTRACTOR_CANCELLATION_PCT = 0.25` (`src/farmbench/engine/contractor-capacity.ts:122-123`); duplicate literal `CONTRACTOR_BOOKING_CANCELLATION_PCT = 0.25` (`src/farmbench/engine/coop-system.ts:722-723`) | source-verified |
-| 7.2 | The live penalty is 25% of locked cost | `cancel_contractor_booking` uses `cancellationPenaltyFromCostCents(item.amountCents)` (`src/farmbench/tools/registry/machinery.ts:2005-2006`); `cancellationPenaltyFromCostCents(cost) = cancellationPenaltyCents(cost, 1)` (`contractor-capacity.ts:496-500`); Night forfeiture uses `contractorBookingCancellationCents(item.amountCents)` (`coop-system.ts:728-733, 746-748`) | source-verified |
-| 7.3 | The public helper's units are wrong for its documented purpose | `cancellationPenaltyCents(rateCents, crewDays) = round(rateCents * crewDays * 0.25)` (`contractor-capacity.ts:480-491`) treats a per-acre rate as per-crew-day; for a 40-acre field (`crewDays = 4`) it returns one tenth of the true penalty. The alias is exported publicly (`src/farmbench/public/engine-operations.ts:32`) | source-verified (finding CP-13) |
-| 7.4 | Cancelling docks 3 standing | `settleBookingForfeiture` ends with `adjustReputation(..., COUNTERPARTY.contractor, -3, reason, clock)` (`coop-system.ts:785-815`) | source-verified |
-| 7.5 | No stand, cash or crew-days are minted | The forfeiture debits `contractor_expense` and credits `cash` (or books an uncovered payable) (`coop-system.ts:752-784`); it removes the scheduled item (790-792); no crop write | source-verified |
-| 7.6 | Insufficient cash for the cancellation is refused | `INSUFFICIENT_FUNDS` with `enablingTool: 'borrow_operating_line'` (`machinery.ts:2007-2016`); the Night lapse path instead books an uncovered obligation (`coop-system.ts:776-784`) | source-verified |
-| 7.7 | Peak exhaustion path | `CONTRACTOR_UNAVAILABLE` from `bookContractor` (`contractor-capacity.ts:418-435`) |
-| 7.8 | Missing-field path | `UNKNOWN_FIELD` (`hire-contractor.ts:285-288`) |
-| 7.9 | Wrong-phase path | `PHASE_NOT_ALLOWED` from the dispatcher's interactive-clock gate (`dispatcher.ts:1242-1262`) |
-| 7.10 | Below-quote path | `VALIDATION_ERROR` with `quotedRatePerAcre` (`hire-contractor.ts:586-601, 756-771`) |
-| 7.11 | Immediate-use path | `ENABLING_TOOL_REQUIRED` + `plant_field` (`hire-contractor.ts:261-284`) |
-| 7.12 | No-seed path | `INSUFFICIENT_INVENTORY` + `order_input` (`input-market.ts:1457-1471`) |
-| 7.13 | Cold-soil path | Warning, or `COLD_SEEDBED_ZERO_YIELD` at zero predicted quality (`registry-work-order-planting.ts:1442-1465`) |
-| 7.14 | External-labour path | Tool hidden (`registry.ts:1071-1073`) and call rejected `EXTERNAL_LABOR_DISABLED` (`dispatcher.ts:1190-1207`) |
-| 7.15 | The `RangeError` path is not harness-survivable | `contractorRate` throws a bare `RangeError('CONTRACTOR_UNAVAILABLE')` at ≤0 remaining (`commercial-helpers.ts:20-22`); `classifyToolError` maps an unexpected throw to `HARNESS_ERROR` (`src/farmbench/tools/tool-codes.ts`), not a domain rejection with a rebooking path. No live caller reaches it (all guard remaining > 0: `machinery.ts:436-438`, `hire-contractor.ts:162-168`, `tile-drainage.ts:152-156`) | source-verified (finding CP-18) |
+| Path | Observed behaviour in source | Basis |
+|---|---|---|
+| Cancellation penalty | `CONTRACTOR_CANCELLATION_PCT = 0.25` (`contractor-terms.ts:8`); `cancellationPenaltyCents` / `contractorForfeitureCents` = `Math.round(lockedCost × 0.25)` (`contractor-terms.ts:17-24`; `contractor-capacity.ts:522-539`) | source-verified |
+| Cancelling party standing −3 | `CONTRACTOR_BOOKING_CANCEL_STANDING = -3` (`contractor-terms.ts:14`); `settleBookingForfeiture` calls `adjustReputation(..., -3, reason, clock)` (`coop-system.ts:820-867`) | source-verified |
+| No stand/cash/crew minted | forfeiture removes the scheduled item, debits `contractor_expense` (or books an unpaid obligation when cash is short), and touches no field, inventory or crew-day marker (`coop-system.ts:807-867`) | source-verified |
+| Cancel tool | `cancel_contractor_booking` (`machinery.ts:2118-2165`) returns `OK` with `lockedCostCents`, `penaltyCents`, `cancellationPct`; unknown id → `UNKNOWN_BOOKING` | source-verified |
+| Peak exhaustion | `CONTRACTOR_UNAVAILABLE` with `weekIndex`, `neededCrewDays`, `availableCrewDays` in the multi-week window check (`hire-contractor.ts:606-633`), and via `bookContractor` (`:928-951`) with `nextAvailableWeek` | source-verified |
+| Missing field | `UNKNOWN_FIELD` (`:313-315`) | source-verified |
+| Wrong phase | dispatcher `PHASE_NOT_ALLOWED` for `phase: 'M/A/E'` (`hire-contractor.ts:237`, `dispatcher.ts:1218-1231`) | source-verified |
+| Below-quote rate | `VALIDATION_ERROR` (`hire-contractor.ts:876-890` immediate, `:670-690` booked) | source-verified |
+| Immediate use without `plant_field` | `ENABLING_TOOL_REQUIRED` with `enablingTool: 'plant_field'` (`:283-310`) | source-verified |
+| No seed | `plant_field` → `INSUFFICIENT_INVENTORY` with `enablingTool: 'order_input'`, `requiredQuantity`, `availableQuantity` (`input-market.ts:1448-1469`); scheduler emits `SEED_INVENTORY_SHORTFALL` with `order_input` (`scheduler/index.ts:1488-1500`) | source-verified |
+| Cold soil | warning `cold_seedbed:<temp>C` below `coldGateC`; hard `COLD_SEEDBED_ZERO_YIELD` at zero predicted quality with `minGerminationTempC` and an advice string (`registry-work-order-planting.ts:1500-1516`) | source-verified |
+| External labour disallowed | tool removed by `available: externalLaborAllowed` and `availableToolsForState`; direct call rejected `EXTERNAL_LABOR_DISABLED` (`registry.ts:1109-1111`, `dispatcher.ts:1234-1244`) | source-verified |
+| Harness-survivable `RangeError` | `contractorRate(..., <=0)` throws `RangeError('CONTRACTOR_UNAVAILABLE')` (`commercial-helpers.ts:20-22`), which `classifyToolError` would map to `HARNESS_ERROR` + `harness: true` (`tool-codes.ts:1090-1110`) — **but no live tool path reaches it**: every tool caller guards `remaining > 0` (`machinery.ts:435`, `foundation.ts:1014`, `advanced-systems.ts:3195`, `markets.ts:427`, `observe-views.ts:8124+`). The 0% bell is a structured `CONTRACTOR_UNAVAILABLE` result, not a throw. | source-verified |
+| Rebooking path | `nextAvailableWeek` + `get_contractor_market` (`observe-alerts.ts:5568`); `nextAvailableWeekForService` re-verifies crew-day capacity, not just nonzero pct (`hire-contractor.ts:204-229`) | source-verified |
 
-## Full trace
+## Trace
 
-- **Public tool / action / schema:** `cancel_contractor_booking { bookingId | booking_id | id }` (`machinery.ts:1983-2037`, phase M/A/E); Night forfeiture through the labor Night pass.
-- **Registration / availability predicate:** `machineryToolEntries`; no external-labour gate on cancellation.
-- **Handler:** `cancel_contractor_booking` invoke; `settleBookingForfeiture` (`coop-system.ts:740-816`); `settleDueContractorBookings` (`1138-1457`).
-- **Engine mutation:** `contractor_expense`/`cash` (or payable) posting; `scheduled` item removal; `reputation.counterparties.contractor` -3.
-- **Scheduler / Night caller:** `runNightDomainPasses` (`labor-system.ts:550-555`).
-- **Persisted state / invariants:** ledger balanced (`assertLedger`), reputation 0..100 (`invariants-community.ts:199-229`), notice/scheduled id uniqueness (`invariants.ts:1394-1401`).
-- **Observation / alert:** forfeiture notice with service enabling tool (`coop-system.ts:793-808`); cancel result data (`machinery.ts:2023-2034`).
-- **Ledger / NAV settlement:** 25% penalty debited; remaining 75% of the booked liability released.
-- **Exact source symbols:** `CONTRACTOR_CANCELLATION_PCT`, `CONTRACTOR_BOOKING_CANCELLATION_PCT`, `cancellationPenaltyCents`, `cancellationPenaltyFromCostCents`, `contractorBookingCancellationCents`, `settleBookingForfeiture`, `cancel_contractor_booking`.
-- **Evidence class:** source-verified.
+- Public tools: `cancel_contractor_booking`, `hire_contractor`, `get_contractor_market`, `plant_field`.
+- Engine: `settleBookingForfeiture` (`coop-system.ts:807`), `settleDueContractorBookings` (`:1208`).
+- Persisted state: scheduled item removed, ledger posting or `obligations` entry (`postUncoveredObligation`), reputation score updated.
+- Observation: `CONTRACTOR_BOOKING_FORFEITED` / `CONTRACTOR_BOOKING_EXPIRED` / `CONTRACTOR_BOOKING_WINDOW_MISSED` notices, each carrying the enabling tool and the 25% figure.
 
-## Assessment
+## Notes
 
-**Partial.** On every live path the penalty is exactly 25% of the locked cost, the cancelling party loses 3 standing, and nothing is minted - the booking's remaining liability is released and the crew-days become available again. The exported `cancellationPenaltyCents(rate, crewDays)` helper is dimensionally wrong (CP-13), and the zero-capacity `RangeError` is a harness error rather than a typed, recoverable rejection (CP-18), though no live caller reaches it.
+- The forfeiture path when cash is short posts an unpaid obligation rather than skipping the penalty (`settleBookingForfeiture` `coop-system.ts:834-846`), so lapsing is never cheaper than paying.
+- The only thrown error reachable from the exported pure helper is the deliberate `RangeError('CONTRACTOR_UNAVAILABLE')`; that helper is not a tool handler.

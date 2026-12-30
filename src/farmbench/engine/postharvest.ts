@@ -19,6 +19,7 @@ import {
   tonnesToKilograms,
 } from '../core/units.ts';
 import type { SimClock } from './clock.ts';
+import { produceGradeForLoss } from './crop-quality.ts';
 import {
   FLOWER_NET_WEIGHT_LB_PER_BUNCH,
   FLOWER_SALE_UNIT,
@@ -121,9 +122,7 @@ export function postharvestProduceGrade(
   );
   const eff = Math.max(loss, bruise, chill);
   if (chill > 0 && eff === chill) return 'chilled';
-  if (eff >= 0.25) return 'C';
-  if (eff >= 0.1) return 'B';
-  return lineGrade;
+  return produceGradeForLoss(eff) ?? lineGrade;
 }
 
 /** One installed line. */

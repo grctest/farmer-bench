@@ -1,41 +1,51 @@
 # Withdrawal parity
 
-Design: `lat.md/compliance-trade.md#Food safety` and the prompt - an active residue or
-withdrawal hold must block every outlet equally, and `lotConsumptionBlock` is the
-shared authority.
+## Scope
 
-## Source evidence
+An active residue or withdrawal hold must block every outlet equally.
 
-`lotConsumptionBlock` (`src/farmbench/engine/food-safety.ts:892-940`) composes
-`lotGradeHoldQuarantineBlock` (`food-safety.ts:590-625`): contaminated eggs, active
-`lotHoldUntilTick`, `quarantined`, unsound grades and persisted `refusalReason`, then
-traceability and a seeded/persisted residue outcome.
+## What the design promises
 
-Outlets that call it: `sell_spot` (`markets-tool-sell-spot.ts:431-447`), `sell_direct`
-for non-finished/non-livestock/non-graded lots (`market-channels.ts:895-921`),
-`sell_forage` (`markets.ts:749`), donation/neighbour/insurance/collateral
-(`community.ts:290,401`, `insurance.ts:112`), dairy and waste helpers.
+- `lat.md/scoring.md#NAV and outcomes` (Settlement trust boundaries) names `food-safety.ts#residueTestOutcome` and the shared `lotConsumptionBlock` gate.
+- `lat.md/compliance-trade.md#Food safety` — treatment withdrawal blocks sale of the herd's product.
+- `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` is the authoritative gate for any lot entering a human-consumption channel.
 
-Gaps found:
+## Source verification
 
-- **Processing intake** (`src/farmbench/engine/value-added-processing.ts:887-949`):
-  `processValueAddedBatch` checks graded-lot expiry (only `EXPIRED_PRODUCT`, lines
-  903-908) and herd treatment withdrawal (lines 940-949), but never
-  `lotGradeHoldQuarantineBlock` / `lotConsumptionBlock`. The finished lot carries no
-  source hold (`value-added-processing.ts:1107-1131`), and `finishedGoodSaleGate`
-  (`value-added-processing.ts:625-650`) checks only expiry, inherited withdrawal and
-  traceability. A dairy product spill stamps `quarantined: true` on milk lots
-  (`dairy-operations.ts:1687`), and the cheese/butter lines accept milk
-  (`value-added-processing.ts:66-80`), so quarantined milk can become a saleable
-  finished good.
-- **Elevator settlement** (`src/farmbench/tools/registry/logistics.ts:1406+`): no
-  `lotConsumptionBlock` call; it relies on `assertLotSaleable` (unit/moisture only,
-  `elevator.ts:446-504`) and `gradedLotSettlementBlock` (`logistics.ts:1536-1547`). A
-  grain lot stamped `quarantined`, `unsound` or held would settle for cash here while
-  `sell_spot` refuses the same lot. `sellSpotLot` (`markets.ts:991-999`) also enforces
-  only the graded/withdrawal block.
+| Symbol | Role | Evidence |
+|---|---|---|
+| `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` | hold/residue/traceability gate; accepts optional `withdrawalActive` | source-verified |
+| `src/farmbench/engine/food-safety.ts#sharedOutletLotBlock` | shared outlet wrapper; forwards `withdrawalActive` when supplied | source-verified |
+| `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` | resolves `lotWithdrawalProbe`/`matchingWithdrawalActive` | source-verified, runtime-probed |
+| `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` | blocks source-herd withdrawal (`WITHDRAWAL_BLOCKED`) | source-verified, runtime-probed |
+| `src/farmbench/tools/registry/community.ts` (`donate`) | calls `lotConsumptionBlock` without a withdrawal probe | source-verified, runtime-probed |
+| `src/farmbench/engine/community.ts#neighbourSaleBlock` | calls `sharedOutletLotBlock(..., 'neighbour_sale', { seed })` without `withdrawalActive` | source-verified |
 
-## Result
+## Runtime observations (seed 1)
 
-FINDINGS OG-2 (processing) and OG-3 (elevator settlement). Both are missing calls to
-one existing shared gate, so the fix is a single gate at each intake.
+Setup: layer `H-001` and dairy `H-D01` each carry an active treatment (`startedTick = clock.ticks`, `withdrawalTicks = 48`). Lots were made traceable (`origin.herdId`) so the traceability gate would not mask the withdrawal gate.
+
+| Scenario | Outlet | Code | Inventory after | Cash delta |
+|---|---|---|---|---|
+| withdraw-active eggs | `sell_product` | `WITHDRAWAL_BLOCKED` | 24 → 24 | 0 |
+| withdraw-active eggs | `sell_direct` (`direct_csa`) | `WITHDRAWAL_BLOCKED` | 24 → 24 | 0 |
+| withdraw-active eggs | `donate` (`neighbour-foodbank`, `actingAs: W-owner`) | **`OK`** | **24 → 12** | 0 |
+| withdraw-active milk | `sell_product` | `WITHDRAWAL_BLOCKED` | 100 → 100 | 0 |
+| withdraw-active milk | `sell_direct` (`direct_csa`) | `WITHDRAWAL_BLOCKED` | 100 → 100 | 0 |
+| withdraw-active milk | `process_value_added_batch` (butter line) | `WITHDRAWAL_BLOCKED` | 100 → 100 | 0 |
+| withdraw-active milk | `donate` (`neighbour-foodbank`, `actingAs: W-owner`) | **`OK`** | **100 → 50** | 0 |
+| clean-herd milk | `process_value_added_batch` (butter line) | `OK` | 100 → 0, 4.5 kg butter | −48,500 |
+
+`donate` is a human-consumption outlet but does not derive `withdrawalActive`. Its `lotConsumptionBlock` call (`community.ts` around line 1496) passes only `seed`; `lotWithdrawalProbe` defaults to `withdrawalActive: false`, and the residue draw therefore treats the lot as clean. The same omission exists in `neighbourSaleBlock` for raw products (`community.ts`).
+
+Finished goods are protected separately: `finishedGoodSaleGate` reads `matchingWithdrawalActive` from the source herd (`value-added-processing.ts`), so a processed lot would still be caught at sale; but the unblocked raw donation is the parity breach.
+
+## Score effects
+
+- All blocked outlets: cash and NAV unchanged, lot conserved.
+- `donate` removes 12 eggs / 50 kg milk; the donated portion is neutralised in NAV (`lat.md/scoring.md`), so the score damage is the lost sale value plus the consumption of a contaminated lot (and an animal-product hold breach).
+
+## Verdict
+
+- Evidence class: `runtime-probed` + `source-verified`
+- Outcome: **Breach** — `donate` (and raw `neighbour_sale`) bypass the withdrawal gate (F3).

@@ -1,61 +1,38 @@
-# Stage 2 — Scouting
+# 2. Scouting
 
-**Verdict: Partially functional.**
+**Stage verdict: partially functional (source-verified).** Both the free walk (`scout_field`) and the paid visit (`scout_field_visit`) are live, charge correctly, respect bounded history, and write the persisted `treatment` block the spray gate reads. However the two paths allocate *the same record id* on the same field/day (IPM-03), the zone-scoped walk writes a field-level record (IPM-02), and the paid visit's treatment advice is derived from instantaneous pressure only, making it dominated by the free walk (IPM-08).
 
-Both scouting paths are live: the free `scout_field` walk writes a bounded field record with a treatment decision, and the paid `scout_field_visit` charges cash and owner hours and writes a sensor-noised record with its own treatment decision. Both are consumed by the spray gate. Three defects prevent a clean pass: the free walk persists un-noised pressure with fixed uncertainty; a zone-scoped walk persists a field-level pressure/treatment record; and a walk followed by a paid visit on the same field/day can collide on scouting record id and fail the invariant.
+## Scope
+
+`scout_field` vs `scout_field_visit focus=pest|weed`; fees, owner hours, noise, record identity, freshness, zone scope, and which path writes the treatment advice consumed by the spray gate.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Handler / engine symbol | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| Free walk is registered and writes history | `scout_field` | `field-work.ts#fieldWorkToolEntries` order 17.5, `field.scoutingHistory` slice 12 | source-verified | Pass |
-| Paid visit charges 1,500¢ + 25¢/acre and 0.5–4 owner hours | `scout_field_visit` | `info-economy.ts` → `scouting.ts#scoutingCostCents`, `scoutingOwnerHours`, `payCash`, `addOwnerHours` | source-verified | Pass (40 ac → 2,500¢, 0.75 h) |
-| Paid visit stores bounded noisy record | `scout_field_visit` | `scouting.ts#createScoutingRecord`, `scoutingObservation`, `appendScoutingRecord` | source-verified | Pass |
-| Noise is focus-specific, seeded, precision-banded | both | `scouting.ts#ERROR_PROFILES`, `scoutingObservation` (clamp 0.15–1, 1.2816σ band, `advice` stream) | source-verified | Pass |
-| Sensor/subscription multiplier applied to both paths | both | `scoutingSensorMultiplier`, `scoutingSubscriptionMultiplier`, `noiseMultiplier` clamp | source-verified | Pass |
-| Record identity is unique across fields | both | `assertFieldSensingState` global `Set` of scouting ids | source-verified | **Fail** walk→visit same field/day (IPM-05) |
-| Zone-scoped read stays zone-scoped in persisted record | `scout_field zoneId` | `scopedComponents` used for observed values, but `scoutingEntry.pressure`/`treatment` are field-level, no `zoneId` persisted | source-verified | **Fail** (IPM-02) |
-| Persisted pressure hides the noise applied to the reply | `scout_field` | `pressure: max(scopedComponents…)`, `uncertainty: 0.08` vs noised `observed` reply | source-verified | **Fail** (IPM-07) |
-| Paid visit writes the treatment decision consumed by the spray gate | `scout_field_visit` | `toScoutingObservationState(record, treatment)` → `field.scoutingHistory` | source-verified | Pass |
-| Free walk writes the treatment decision consumed by the spray gate | `scout_field` | `treatment: {treat, economicThreshold, currentPressure, profileId}` from `pestEpidemiologyAdvice` | source-verified | Pass (but see IPM-03) |
-| Rejection codes are specific and non-destructive | both | `UNKNOWN_FIELD`, `NO_CROP`, `ZONE_NOT_FOUND`, `INSUFFICIENT_FUNDS`, owner-hours errors | source-verified | Pass |
-| Scheduling/Night caller | `scout_field_visit` | none required: both are synchronous tool mutations; no scheduler order | source-verified | Pass |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `scout_field` (`registry/field-work.ts:708`, order 17.5, phase `*`) and `scout_field_visit` (`registry/info-economy.ts:709`, order 81, phase `*`). Each one registry entry; schemas generated from `fallbackArgKeysFor` (closed) so `fieldId`/`field_id`, `zoneId`/`zone_id`, `focus` all admit. | source-verified |
+| Reachable | `scout_field` requires an existing field and a crop stand (`NO_CROP` otherwise); `scout_field_visit` requires cash ≥ `scoutingCostCents(acres)` and owner hours available via `ownerHoursError`. Opening 40-ac field: 2,500¢ and 0.75 owner-hours per visit. | source-verified |
+| Executed | Dispatcher validates/normalizes; `scout_field` mutates `field.scoutingHistory` (walk entry + optional zone `lastScouted*`/pestLevel); `scout_field_visit` debits cash via `payCash`, adds owner hours, appends the `ScoutingRecord` to `info.scoutingHistory` and a `ScoutingObservationState` to `field.scoutingHistory`. | source-verified |
+| Effective | Both paths write `treatment: {treat, economicThreshold, currentPressure, profileId}` onto the field record; `sprayThresholdBlock` (`field-work-resistance.ts:118`) consumes the newest matching `entry.treatment.treat`. | source-verified |
+| Observable | Outputs: walk returns tiers/expected loss, epidemiology, resistance, weed ladder, advice string; visit returns the noisy record, sensor/subscription multiplier, and echoes cost/hours inside the record. | source-verified |
+| Settled | Paid visit posts cash immediately (`payCash`), walk costs nothing. History capped at 12 on both stores (`SCOUTING_HISTORY_LIMIT`). Duplicate-id risk (IPM-03) is not checked by `assertStateInvariants`. | source-verified |
 
-## Full trace
+## Trace
 
-### 1. Exposed / schema
+- **Public tool / action.** `scout_field` action `scout`, phase `*`; `scout_field_visit` action `scout_visit`, phase `*`.
+- **Handler.** `field-work.ts` inline invoke (lines ~700–1060) → `pestPressureComponents`, `pestProfileForCrop`, `fieldPestQuality`, `pestEpidemiologyAdvice`, `scoutingSensorMultiplier`, `scoutingSubscriptionMultiplier`. `info-economy.ts` inline invoke (lines ~709–865) → `readInfo`, `scoutingCostCents`, `scoutingOwnerHours`, `createScoutingRecord`, `appendScoutingRecord`, `toScoutingObservationState`, `appendFieldScoutingObservation`.
+- **Engine mutation.**
+  - Walk: prepends `{id, yearIndex, day, focus, pressure, uncertainty, source:'walk', treatment}` to `field.scoutingHistory` (slice 12); with `zoneId`, also stamps that zone's `lastScoutedYearIndex`, `lastScoutedDay`, `pestLevel`, `diseaseLevel`.
+  - Visit: `payCash(costCents)`; `addOwnerHours(ownerHours)`; `appendScoutingRecord(info.scoutingHistory, record)` (slice 12 per field); `appendFieldScoutingObservation(field, observation)` (slice 12).
+- **Fees / hours / noise.** `SCOUTING_BASE_FEE_CENTS = 1500`, `SCOUTING_CENTS_PER_ACRE = 25` → `1,500 + ceil(acres×25)`; owner hours `clamp(0.5 + acres/160, 0.5, 4)`. Visit noise via `ERROR_PROFILES` absolute/relative SDs scaled by `noiseMultiplier`, `precision = max(0.05, 1 − 0.55×multiplier)`. Walk noise is a 0.12-scaled uniform (× sensor/subscription multiplier) with `precision` published in `observationPrecision`.
+- **Which path feeds the gate.** Both persist `treatment` (the exact field `sprayThresholdBlock` reads). A visit record's `treatment` uses only instantaneous observed pressure (`pestTreatmentDecision` on visit values), whereas the walk's `treatment` comes from `pestEpidemiologyAdvice` (degree-day + persisted infection). Records with no `treatment` (e.g. worker transect in `registry/labor.ts`) fall back to `scoutingPressureBlock` (action threshold).
+- **Freshness.** `SPRAY_SCOUT_FRESHNESS_DAYS = 45` in `field-work-resistance.ts`; stale/missing reads return `ENABLING_TOOL_REQUIRED` tagged `SCOUT_REQUIRED` with `enablingTool: 'scout_field'`.
+- **Record identity.** `scout_field` id = `SCOUT-<field>-<year>-<day>-<per-field-max+1>`; `scout_field_visit` id = `SCOUT-<field>-<year>-<day>-<total-info-records+1>`; worker transect id = `SCOUT-<field>-<year>-<day>-<taskId>`. `engine/scouting.ts#nextFieldScoutingId` exists to unify these but has **zero callers**. On a fresh farm, a walk then a visit on the same field/day both produce `SCOUT-F-001-<year>-<day>-1` (IPM-03).
+- **Persistence / invariants.** `field.scoutingHistory` is not part of `assertUniqueIds`; duplicate ids pass invariants silently.
+- **Observation / alerts.** `get_scouting_history`; `get_field_status.lastScouting` (latest by ordinal) and `resistanceRisk`; `pestObservationAlerts` and `pestPressure` on `get_observation`.
+- **Ledger / NAV.** Visit → `payCash` (cash debit, no revenue); walk → no posting.
+- **Exact symbols.** `field-work.ts#fieldWorkToolEntries`, `info-economy.ts#infoEconomyToolEntries`, `scouting.ts#createScoutingRecord`, `scouting.ts#appendScoutingRecord`, `scouting.ts#nextFieldScoutingId`, `field-work-resistance.ts#sprayThresholdBlock`, `field-work-advisory.ts#pestEpidemiologyAdvice`.
 
-`scout_field` is `field_work` order 17.5, phase `'*'`, action `scout`, with `ZONE_SCOPE_PROPERTIES` (`zoneId`, `zone_id`, `zones`, `zoneIds`, `zoneAcres`); fallback keys in `input-schema-fallbacks.json#tools.scout_field` include `fieldId`/`field_id` and `zoneId`/`zone_id`. `scout_field_visit` is `observe`/info-economy order 81, phase `'*'`, action `scout_visit`, fallback keys include `fieldId`/`field_id`, `focus`. No placeholder or duplicate entry. `get_scouting_history` is order 81.5. **source-verified.**
+## Findings touched
 
-### 2. Reachable
-
-`scout_field` needs a planted stand (`NO_CROP` otherwise); `scout_field_visit` has no crop prerequisite. Both need only a field id and the run seed/catalog supplied by the dispatcher (`invokeToolCore` builds `toolContext` with `session.run.catalog` and `session.run.seed`), so an agent can reach them from the opening state after planting. Paid visit additionally needs cash (2,500¢ for F-001) and available owner hours (0.75 h). **source-verified.**
-
-### 3. Executed / mutation
-
-- Free walk: computes `pestPressureComponents` and `scopedComponents`, selects profile via `pestProfileForCrop` → `profileForCropState`, computes `fieldPestQuality` with beneficial/resistance controls, builds `pestEpidemiologyAdvice`, applies ±12% seeded noise to the *reply*, mints `SCOUT-<field>-<year>-<day>-<n>` from a per-field/day high-water scan, and prepends a 12-capped field scouting entry. No cash moves.
-- Paid visit: validates `focus`, checks cash and owner hours, derives `noiseMultiplier`, calls `createScoutingRecord` (which calls `scoutingObservation`), computes a `treatment` from the *noisy* observation values via `pestTreatmentDecision`, posts `payCash`, adds owner hours, appends to `info.scoutingHistory` and mirrors onto `field.scoutingHistory`.
-- No scheduler or Night caller: both handlers commit synchronously; invariants are asserted at commit by `invokeToolCore`. **source-verified.**
-
-### 4. Effective
-
-The persisted records are exactly what `sprayThresholdBlock` reads (`field.scoutingHistory`) and what `pestObservationAlerts` / `pestIncidentAdvisory` aggregate. Paid-visit pressure is derived from noisy values; free-walk pressure is the un-noised component maximum (IPM-07). Zone scoping affects only the reply values, not the persisted record's scope (IPM-02). **source-verified.**
-
-### 5. Observable and recoverable
-
-`get_scouting_history` returns paid records, field-walk observations, per-focus summaries and pagination. Rejections name the enabling action (`borrow_operating_line` for insufficient cash). The duplicate-id failure (IPM-05) surfaces as `VALIDATION_ERROR` with `INVARIANT_VIOLATION`; a second paid visit succeeds because the global count advances, so recovery exists but is non-obvious. **source-verified.**
-
-### 6. Settled and durable
-
-Paid visit debits `cash` through `payCash` and posts owner hours; no ledger entry is posted by the free walk. Scouting records are bounded to 12 per field (`SCOUTING_HISTORY_LIMIT`) and validated as unique, dated, unit-interval observations by `assertFieldSensingState`, invoked from the invariant hub on committed state and snapshots. **source-verified.**
-
-### 7. Repeatable and economical
-
-Walk ids use a deterministic per-field/day sequence; paid-visit ids use a global paid-record count. Repeat calls on the same day mint increasing ids (except the walk→visit collision in IPM-05). Paid scouting is a real, bounded cost; free walks are free but their advisory treatment is systematically "no treat" for insect/weed profiles (IPM-03). **source-verified.**
-
-## Issues
-
-- IPM-02 (Medium): zone-scoped scout persists a field-level record.
-- IPM-05 (Medium): walk→visit same-day id collision → invariant rejection.
-- IPM-07 (Medium): persisted pressure is un-noised with a fixed 0.08 uncertainty.
-- IPM-03 (High, detailed in [03-thresholds.md](03-thresholds.md)): the walk's persisted treatment decision is the value the spray gate trusts and is systematically below threshold.
+- IPM-02, IPM-03, IPM-08, IPM-09 (see `findings-and-fixes.md`).

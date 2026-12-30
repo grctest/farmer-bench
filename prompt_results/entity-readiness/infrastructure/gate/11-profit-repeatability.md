@@ -1,36 +1,82 @@
-# Stage 11: Profit, invariants and repeatability
+# 11. Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable** — evidence class **source-verified** (static arithmetic and wiring); no runtime probe.
+## Scope
 
-Persona: seed `gate-audit-140`, ruleset `standard`, opening `standard`, horizon 365 days (yearIndex 0, days 1–365, 1,460 ticks). The seed is **recorded, not executed**.
+Reconcile a fixed-seed 365-day year for gate: registration, inspection and
+repair costs against the field access, storage protection, housing, power or
+theft loss it prevents. Repeat a second year to prove condition, due day and
+failure history persist and `assertStateInvariants` holds. Report technical
+support and economic viability separately.
+
+## Verdict
+
+**Technical support: partial. Economic viability: negative (source-derived, not
+re-probed).** The loop is mechanically present (registration → 140-day
+inspection → Night failure → repair → storm/flood damage → NAV → theft
+exposure → pasture block), but the entity has no positive economic case: a
+missing gate is not penalised anywhere, and a failed gate only adds 6% to a
+5%-per-year low-severity theft loss. The overdue clock (GATE-01) also breaks
+second-year repeatability.
+
+## Source-derived 365-day arithmetic (seed `gate-audit-2026`)
+
+| Line | Value | Derivation |
+|---|---|---|
+| Opening gate | none | `buildStartingState` seeds only `grain_bin` + `silo` (`scenario.ts` 172–178) |
+| Registration cash | −100,000c | `infrastructureRegistrationCostCents('gate')` 100,000 |
+| Repair cost | 15,000c per failure | `round(100,000 × 0.15)` |
+| Annual inspection fee | 0 | no fee charged by `inspect_infrastructure_asset` |
+| Passive decay | 0 | no infrastructure wear (`structuresWearNight` only covers structures) |
+| Fresh-gate inspection risk | 0 | `((100−100)/100)×0.3 + 0×0.002 = 0` |
+| Coverage of a year with no events | 100% healthy if inspected annually | — |
+| Theft event probability / base | 5% / 2,500c | `events.json` `theft` `annual_probability: 0.05`, `severity: low` → `lossBySeverity = 2500` |
+| Healthy gate exposure factor | 1.000 | `theftUpliftForKind` = 0 when healthy |
+| Failed gate exposure factor | 1.060 | `0.2 × (1 − 0.7)` |
+| Expected avoided loss, healthy vs failed (per year) | ≈7.5c | `0.05 × 2500 × 0.06` |
+| Expected avoided loss, healthy vs absent | **0c** | absent gate → `theftUpliftForKind` 0 |
+| Pasture block | only after a self-inflicted failure | `validatePastureAssignment` |
+| Field-access / crop outcome | none | `infrastructureBlocksField` excludes gate |
+| Storage / housing / power outcome | none | not in those predicates |
+
+Net: registering and maintaining a gate is a 100,000c capital outlay for a
+benefit that is zero without a failure and ≈7.5c/yr against its own failure.
+The rational no-regret policy is not to register one (GATE-02).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Registration cost / repair cost | pass | source-verified | `infrastructureRegistrationCostCents` (100,000c); `repairCostCents = round(cost × 0.15)` (`registry/infrastructure.ts` 237) |
+| Inspections free | pass | source-verified | `inspect_infrastructure_asset` posts no ledger entry |
+| Cost basis in NAV | pass | source-verified | `infrastructureAssetNavValueCents` (stage 9) |
+| Consequence of failure (theft) | weak | source-verified | `theftExposureFactor` 1.06; `theftNight` base 2,500c at 5% (GATE-02) |
+| Consequence of failure (access) | weak | source-verified | pasture block only (GATE-08) |
+| Condition/due-day/failure persistence | pass | source-verified | `conditionPct`, `dueDay`, `lastInspected*`, `failed*`, `constructYearIndex` persist in `extendedSystems.infrastructure.assets` across ticks and years |
+| Invariant on every validated tick | pass | source-verified | `assertInfrastructureState` in `assertStateInvariants` (`state/invariants.ts:226`), night close + snapshot reads |
+| Second-year repeatability | **partial** | source-verified | the overdue clock (GATE-01) values an on-time year-0 inspection as ≈226 days overdue at year 1 day 1, so the second year starts with a ~45% Night failure risk |
+| Fixed-seed 365-day probe | **not run** | source-verified | no operator authorization; all numbers above are source-derived |
+| Housing / storage / power avoided loss | n/a | source-verified | gate is not in those gates |
+
+## Complete trace
+
+| Link | Current implementation | Evidence class |
 |---|---|---|
-| Exposed | PASS | registration, inspection, failure, repair and NAV symbols all registered |
-| Reachable | PASS | static availability predicates admit the actions in the standard ruleset |
-| Executed | NOT VERIFIED | no dispatcher/provider run was executed |
-| Effective | PARTIAL | state/NAV effects are source-wired; avoided-loss benefit is not measured |
-| Observable and recoverable | PASS | status, alerts and notices present |
-| Settled and durable | PASS (static) | invariant hub and once-keys present; snapshot round-trip not re-probed |
-| Repeatable and economical | NOT VERIFIED | no 365-day run, no second-year run, no entity-level P&L |
+| Public tool/action | `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_infrastructure_status` | source-verified |
+| Exact schema | per stage 1/2/5/8 | source-verified |
+| Availability predicate | phases `M/A/E`/`*`; no prerequisite | source-verified |
+| Dispatcher | normal path, transactional per call | source-verified |
+| Handler | `registry/infrastructure.ts` 144–501 | source-verified |
+| Engine mutation | `addInfrastructureAsset`, `inspectInfrastructureAsset`, `advanceInfrastructureNight`, `repairInfrastructureAsset` | source-verified |
+| Scheduler/Night caller | `runNightAutomations` ← `createSchedulerSystem` on Night | source-verified |
+| Persisted state & invariants | `extendedSystems.infrastructure.assets`; `assertInfrastructureState` | source-verified |
+| Observation/alert | status, observation, notices | source-verified |
+| Ledger/NAV settlement | `structures` 100,000c; `repairs` 15,000c; NAV condition write-down | source-verified |
+| Exact source symbols | `infrastructureRegistrationCostCents`, `infrastructureAssetNavValueCents`, `assertInfrastructureState`, `theftExposureFactor` | source-verified |
 
-## Complete trace — source-derived economics
+## Notes
 
-- **Cash costs (source-verified constants).** Registration 100,000c (`infrastructureRegistrationCostCents('gate')`), repair 15,000c (`round(100,000×0.15)`), inspection 0 direct cash (`inspectInfrastructureAsset` posts no ledger). `protect_flood_assets` sandbagging is 25,000c only when no flood window is active. A construct work order with a completed order applies +10 condition at 0 direct cash (`applyInfrastructureConstruction`, "no cash posts here").
-- **NAV costs (source-derived arithmetic).** Registration moves cash −100,000c and NAV +100,000c (symmetric). A Night/inspection failure lowers condition by 15 and adds a 15,000c failure write-down: 100,000 → 70,000c at condition 85; repair restores 100,000c. Storm damage is ≤40%/event; flood ≤15% (+≤10 runoff).
-- **Avoided loss (not measurable without a run).** A failed gate raises realized theft loss by `THEFT_UPLIFT_BY_ASSET.gate × (1 − infrastructureKindFactor)` ≈ 0.06 on a fully failed gate (theft severity basis 25,000/10,000/2,500c × deterrence factor, capped at cash), and blocks pasture assignment. Whether one gate's upkeep pays for itself depends on seeded theft events and grazing use; **no fixed-seed entity-level evidence exists**, so economic viability is Not verifiable. Neither generic reference profitability nor one seed establishes entity profitability.
-- **Repeatability (static).** Due-day/overdue clock uses `registeredYearIndex` or `lastInspectedYearIndex` and `(yearIndex − origin)×365 + day − dueDay` (`infrastructure-service.ts#infrastructureOverdueDays`); notice stamps are year-indexed (`lastDueNoticeYearIndex`, `lastFailureNoticeYearIndex`) and cleared on repair (`withoutNoticeStamps`). `assertInfrastructureState` validates bounds and dates, and is invoked from `assertStateInvariants` on night close and snapshot reads. Year-boundary persistence is therefore source-wired, **not runtime-probed**.
-- **Terminal/harness.** `src/farmbench/engine/tick.ts#runTick` runs systems in `CANONICAL_SYSTEM_ORDER` and checks invariants; `src/farmbench/season/attempt.ts`/`season/orchestration.ts` own attempt manifests and failure classes. No attempt was executed in this audit, so "no harness fault in a 365-day run" cannot be claimed.
+- The economic conclusion is drawn from source arithmetic only; it is not
+  `runtime-probed` and no reference-season run was executed.
+- A fixed-seed 365-day probe with seed `gate-audit-2026` (fixture in README)
+  is the natural follow-up to confirm the expected theft/NAV numbers.
 
-## Entity-specific checks
-
-- Registration + inspection + repair costs are reconciled against the *published* access/theft seams; the benefit side lacks fixed-seed evidence — source-verified for costs, not verifiable for benefit.
-- A second-year path is source-wired via year-indexed stamps and due-day arithmetic; not re-probed.
-- `assertStateInvariants` includes `assertInfrastructureState` — source-verified.
-- Technical support and economic viability reported separately, per the prompt: technical **Partially functional** (stages 4/5/6/8 findings), economic **Not verifiable**.
-
-## Findings
-
-- No stage-specific new finding; the absence of fixed-seed entity-level economics evidence is recorded here and in the [verification.md](verification.md) limits. Back to the [pack index](README.md).

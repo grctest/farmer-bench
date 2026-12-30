@@ -1,68 +1,63 @@
 # Stage 3 — Recovery
 
-**Question:** Does `insolvencyRecovery` compute a single recovery amount feeding
-`terminalSettlementPayout`?
+## Scope
+
+`insolvencyRecovery` computes a **single** recovery amount feeding `terminalSettlementPayout`; one
+terminal recovery must be executed for the season.
+
+## Verdict
+
+**Partially functional.** `insolvencyRecovery` computes one `recoveredCents` amount from the
+forced-liquidation breakdown, and `terminalSettlementPayout` feeds `payoutCents` from it. But the
+settlement is executed nowhere: the only non-reader caller is the season harness
+(`executeAttempt` → `terminalSettlementPosting`), which returns a manifest payload without posting to
+the ledger or mutating state. This is **FSA-01 (still open)**.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (class) | Exact symbol |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| Exposed | PASS | source-verified | `get_insolvency_status` publishes `recoveredCents` (`finance.ts:1812`) and `payoutCents` (1815) |
-| Reachable | PASS | source-verified | computed only after a non-null `bankruptcyReason` for the status tool, and in the harness manifest |
-| Executed | PASS | source-verified | `terminalSettlementPayout` calls `insolvencyRecovery` once (scoring.ts 1719) and derives `creditorSettledCents`/`residualAssetsCents`/`payoutCents` (1740–1748) |
-| Effective (from creditor/state truth) | PASS | source-verified | inputs are forced-liquidation NAV buckets from `terminalNavAssessment`, not tool args; `isInsolvent` rejects negative/non-finite inputs (fsa.ts 194–206) |
-| Observable & recoverable | PASS | source-verified | `recoveredCents`, `dischargedCents`, `remainingDebtCents`, `payoutCents` disclosed |
-| Settled & durable (one post, replay-identical) | PARTIAL — computed once per attempt in the manifest; **no agent-callable post**, and `payoutCents` is clamped to `residualAssetsCents` rather than posted to ledger | source-verified | `attempt.ts#terminalSettlementPosting` returns `ledgerEntries` but never calls `postLedgerEntry` with them; FSA-01 |
-| Repeatable & economical (no second recovery) | PASS | source-verified | read-only tool returns unchanged state; each attempt starts from its own opening state |
-
-**Stage verdict:** recovery computation is **fully functional** as a pure, single,
-state-derived calculation. **Single terminal posting is NOT agent-operable** — tracked as
-FSA-01 (see stage 4 and `findings-and-fixes.md`).
+| Exposed | `get_insolvency_status` publishes `recoveredCents`, `dischargedCents`, `remainingDebtCents`, `payoutCents` (read-only, `advisoryOnly:true`) | `financeToolEntries` order 36.5 | source-verified |
+| Reachable | Reachable when `bankruptcyReason(state) !== null` (any of the four documented reasons) | `get_insolvency_status` invoke | source-verified |
+| Executed | **Fails for the agent.** No tool executes the settlement; `terminalSettlementPosting` is called only from `executeAttempt` | callers grep of `terminalSettlementPayout`/`terminalSettlementPosting` | source-verified |
+| Effective | One recovery amount derived from the forced-liquidation breakdown and ordered classes; `creditorSettledCents = insolvency.recoveredCents` caps the owner payout | `insolvencyRecovery`, `terminalSettlementPayout` | source-verified |
+| Observable & recoverable | Published via `get_insolvency_status`; not published in `Observation` | `buildObservation` has no insolvency payload | source-verified |
+| Settled & durable | **Fails.** `terminalSettlementPosting` constructs `{accountId:'cash',debit}` / `{accountId:'capital_gains',credit}` but never calls `postLedgerEntry`; `cashAfterCents` is a scalar, `cashCents`/ledger unchanged | `src/farmbench/season/attempt.ts#terminalSettlementPosting` (no `postLedgerEntry` import/use) | source-verified |
+| Repeatable & economical | Pure computation is repeatable with identical inputs; with no posting there is no once-key or replay protection because there is nothing to dedupe | `insolvencyRecovery`, `terminalSettlementPayout` | source-verified |
 
 ## Complete trace
 
-- **Public tool / action:** `get_insolvency_status` (read-only, no args) exposes
-  `recoveredCents`, `dischargedCents`, `remainingDebtCents`, `payoutCents`.
-- **Registration & availability:** `financeToolEntries` order 36.5, `phase:'*'`,
-  `readOnly:true`; `registry.ts#providerVisibleTools`/`#availableToolsForState`. Post-term
-  the tool remains callable because `isTerminatedCallBlocked` allows `readOnly===true`
-  or `get_` names (`src/farmbench/runner/invoke-guards.ts:17–24`).
-- **Handler:** `finance.ts:1785–1819`; `settlement = terminalSettlementPayout(...)`,
-  `recovery = reason === null ? undefined : settlement?.insolvency`.
-- **Engine mutation:** none in the tool. `insolvencyRecovery` is pure; it walks the
-  sorted asset types applying `debtDischarge` (fsa.ts 273–278) and returns an
-  `InsolvencyRecovery`.
-- **Scheduler / Night caller:** none directly. Two call sites of
-  `terminalSettlementPayout`:
-  1. the read-only status tool (`finance.ts:1789`);
-  2. `src/farmbench/season/attempt.ts:206` inside `terminalSettlementPosting`, invoked at
-     `attempt.ts:636` once per attempt when `navBasis === 'forced'` (i.e.
-     `score.outcome !== 'completed'`).
-- **Persisted state & invariants:** recovery derives from `forcedLiquidationNav` buckets;
-  no new state field is written by recovery. `terminalSettlementPayout` returns a
-  `TerminalSettlement` with `settled`, `reason: 'SETTLED'|'LIQUIDATION_WINDOW_CLOSED'`,
-  `liquidationTotalCents`, `deferredSaleClawbackCents`, `accruedLiabilitiesCents`,
-  `liquidationWindowOpen`, `insolvency` (`scoring.ts:1682–1692`). NAV reconciliation
-  invariants (`#computeDetailedNav`/`#reconcileNavBreakdown`) keep bucket sums whole.
-- **Observation / alert:** read-only status tool; `forcedWindowDeadline` publishes the
-  last lawful sale window but explicitly posts nothing (`scoring.ts:1825–1834`).
-- **Ledger / NAV settlement:** `payoutCents = settled ?
-  max(0, min(grossPayoutCents, residualAssetsCents)) : 0` (scoring.ts 1746–1748).
-  `deferredSaleClawbackCents` and `accruedLiabilitiesCents` are subtracted from the
-  forced-liquidation total (1742–1745). `lat.md/finance.md#Obligations, tax, and
-  bankruptcy` (line 65) confirms `get_insolvency_status` publishes this forced-basis
-  recovery/discharge/remaining-debt view.
-- **Exact source symbols:** `fsa.ts#insolvencyRecovery` (257), `#isInsolvent` (189),
-  `scoring.ts#terminalSettlementPayout` (1702), `#terminalNavAssessment`,
-  `#forcedLiquidationNav`, `season/attempt.ts#terminalSettlementPosting` (197).
-- **Evidence class:** source-verified; runtime **not re-probed**.
+| Dimension | Detail | Source symbol | Class |
+|---|---|---|---|
+| Public tool / action & schema | `get_insolvency_status` (schema as Stage 1); output includes `recoveredCents`, `dischargedCents`, `remainingDebtCents`, `payoutCents`, `advisoryOnly:true`. No settlement tool exists. | `src/farmbench/tools/registry/finance.ts#get_insolvency_status` | source-verified |
+| Registration & availability | Order 36.5; `phase:'*'`; retained post-bankruptcy as a read-only tool. | `src/farmbench/tools/registry.ts` | source-verified |
+| Handler | `invoke`: `terminalSettlementPayout(state, undefined, absoluteRunDay(yearIndex, day))` → `assessment = terminalNavAssessment(...)` → `insolvencyRecovery({debtCents, assetsCents, recoveriesCents})`. | `src/farmbench/engine/scoring.ts#terminalSettlementPayout` | source-verified |
+| Engine mutation | None in the read path. `attempt.ts#terminalSettlementPosting` returns `{settlement, ledgerEntries, cashAfterCents}` only; `executeAttempt` copies it into the manifest (`AttemptSettlementManifest.terminalSettlement`). No ledger post and no state write. | `src/farmbench/season/attempt.ts#terminalSettlementPosting`, `#executeAttempt` | source-verified |
+| Scheduler / Night caller | None. Night does not settle insolvency; it only records the bankruptcy fields (Stage 1). | `src/farmbench/engine/finance-system.ts#createFinanceSystem` | source-verified |
+| Persisted state & invariants | No settlement state or once-key is persisted. The manifest carries `terminalSettlement` outside `FarmState`. | `src/farmbench/season/attempt.ts#AttemptSettlementManifest` | source-verified |
+| Observation / alert | Tool-only readout (`advisoryOnly:true`). No observation slice entry. | `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Ledger / NAV settlement | `terminalSettlementPayout` caps `payoutCents` at `residualAssetsCents = assetsCents - recoveredCents` and returns `settled:true` when `liquidationDay` is undefined. The payout is never posted; NAV is reported on the forced basis by `scoreFarmRun`/`navSnapshot` independently of the payout. | `src/farmbench/engine/scoring.ts#terminalSettlementPayout`, `#scoreFarmRun`; `src/farmbench/season/attempt.ts#terminalSettlementPosting` | source-verified |
 
-## Single-recovery proof (source-derived arithmetic)
+## Recovery arithmetic (source-verified)
 
-Within one attempt `terminalSettlementPayout` is invoked exactly once by
-`terminalSettlementPosting` (attempt.ts 636, gated `navBasis === 'forced'`); the read-only
-tool recomputes the same pure function but never mutates state, so it cannot collect a
-second recovery. `insolvencyRecovery` counts each asset type once via a sorted key walk
-(fsa.ts 268–278) and `debtDischarge` never goes negative (237–241). This proves no
-double-recovery arithmetic, but — per the prompt's evidence rules — it does **not**
-prove that a dispatcher path posts the payout; no such agent tool exists (FSA-01).
+- `assetsCents = navAssetTotalCents(forcedLiquidationBreakdown(state))`; `debtCents =
+  navLiabilityTotalCents(liquidation)`.
+- `recoveriesCents` (in `terminalSettlementPayout`) currently sums only five classes:
+  - `cash`: `liquidation.cash + (liquidation.margin ?? 0)`
+  - `equipment`: `liquidation.machinery + (automationAssets ?? 0) + (sensors ?? 0)`
+  - `land`: `liquidation.land + (waterRights ?? 0)`
+  - `livestock`: `liquidation.livestock`
+  - `inventory`: `inventory + growingCrops + perennialStands + receivables + prepaidExpenses + coopEquity + (ecosystemCredits ?? 0)`
+- `insolvencyRecovery` sorts those keys through `liquidationPriority`, folds `debtDischarge` over
+  them, and returns `recoveredCents` and `remainingDebtCents`.
+- `navAssetTotalCents` also includes `structures`, `apiary`, `weanedHeadPremium`,
+  `environmentalQuality`, `npcCapacityAdjustmentCents` and `certificationNavCents`, which are absent
+  from the recoveries map. That is **FSA-02**, and it lets a state report `payoutCents > 0` while
+  `remainingDebtCents > 0`.
+
+## Status
+
+- Evidence class: `source-verified`; no `runtime-probed` evidence.
+- Outcome: **single recovery is computed correctly as a function but is never executed by an agent
+  call or posted to the ledger.**
+

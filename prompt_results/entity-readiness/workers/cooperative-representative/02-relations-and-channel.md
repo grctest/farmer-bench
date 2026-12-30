@@ -1,52 +1,24 @@
 # Stage 2 — Best and worst relations and channel assignment
 
-Persona/seed: co-op representative, `farmbench-audit-coop-01`, `standard`, default opening farm, 365-day/4-phase horizon. Method: source-only; no runtime probe.
+**Verdict:** Partially functional · **Evidence class:** source-verified · **Runtime probe:** not performed
 
-## Requirement
+## Scope
 
-Best relations = high standing, on-time deliveries, paid calls; worst = missed deliveries, unpaid calls, low standing. Verify `communityStandingBand` maps standing to a visible band and that standing changes the premium, contract access and terms in `coop_contract`; a low-standing member must face worse terms or exclusion, not the same deal.
-
-## Gate assessment
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass (premium gate) | source-verified |
-| Effective | Partial | source-verified (COOP-H1) |
-| Observable and recoverable | Partial | source-verified (COOP-H1) |
-| Settled and durable | Pass (structure) | source-verified |
-| Repeatable and economical | Partial | source-verified |
-
-## End-to-end trace
-
-- **Public tool/action and schema.** `get_community` and `get_reputation('neighbour:neighbour-coop')` publish neighbour standing and band; `deliver_to_coop` (`domain: 'community'`, `action: 'deliver_to_coop'`, `phase: 'M/A/E'`) is the only co-op settlement action; `coop_contract` has no sign/enroll tool — access is via `join_coop` membership plus the channel id.
-- **Registration and availability predicate.** `communityToolEntries` order 84.5; no available/prerequisite gate.
-- **Handler.** `deliver_to_coop` computes `coopNeighbourStanding = findNeighbour(...).standing ?? COMMUNITY_DEFAULT_STANDING`, `coopNeighbourBand = communityStandingBand(...)`, `premiumEligible = bandOrder.indexOf(band) >= bandOrder.indexOf('friendly')`, `premiumPct = premiumEligible ? channel.price_premium_pct : 0` (lines 677–687). Caller `standing`/`premium`/`price` args are echoed in `ignoredArgs` (561–566).
-- **Engine mutation.** On-time delivery: `mirrorNeighbourStanding(..., standingDelta, ...)` (835–840) moves neighbour standing + reputation. `deliveryWindowStandingDelta(0) = +2`; late `= -min(15, 5+ceil(daysLate))`. Capital-call default/failure: `coop-system.ts#applyCoopCallDefault` / `#writeDownCoopFailure` apply −10/−15 to neighbour standing and `COUNTERPARTY.coopContract` reputation.
-- **Scheduler/Night caller.** `market-system.ts#applyDeliveryWindowMisses` lowers `counterpartyStanding[buyer]` on a missed window; `lending-night.ts#settlementSweepsNight` drives default/failure standing hits.
-- **Persisted state and invariants.** Neighbour standing clamped 0..100 (`community.ts#clampStanding`), `lastInteractionYearIndex/Day` stamped by `#adjustNeighbourStanding`; reputation score bounded `REPUTATION_MIN/MAX_SCORE`.
-- **Observation/alert.** `communityReport.neighbours[].band`; `get_reputation` neighbour branch; `observe.ts#buildObservation` `coop.standing` (blended buyer score — see COOP-H1).
-- **Ledger/NAV settlement.** Premium enters `quotedPrice` (2% over graded quote) on conforming bushels; low-standing member gets 0% premium (materially worse terms). `communityTermsMultiplier` exists in `community.ts` but is **not** applied to `coop_contract` settlement (used by neighbour trades and the NAV hint).
-- **Exact source symbols.** `community.ts#communityStandingBand`, `#communityTermsMultiplier`, `#adjustNeighbourStanding`; `tools/registry/community.ts#COOP_PREMIUM_NEIGHBOUR_BAND`, `#COOP_PREMIUM_MIN_NEIGHBOUR_STANDING`, `#deliver_to_coop`; `direct-channels.ts#deliveryWindowStandingDelta`, `#clampStanding`; `coop-system.ts#applyCoopCallDefault`, `#writeDownCoopFailure`.
+Verify `communityStandingBand` maps standing to a visible band, standing changes the co-op premium/terms, and a low-standing member faces worse terms or exclusion rather than the same deal.
 
 ## Evidence matrix
 
-| Claim | Class | Source | Result |
-|---|---|---|---|
-| Standing maps to visible ally/friendly/neutral/strained/hostile | source-verified | `community.ts#communityStandingBand` (85/65/35/15) | Confirmed |
-| Standing changes premium | source-verified | `deliver_to_coop` lines 682–687; `markets.json price_premium_pct: 2` | Confirmed (gate) |
-| Standing changes contract access/terms | source-verified | Membership precondition `join_coop`; buyer suspension via `#buyerStandingBlock`; but `communityTermsMultiplier` not wired to `coop_contract` | Partial |
-| Low-standing member gets worse deal | source-verified | Band below `friendly` ⇒ `premiumPct = 0` | Confirmed |
-| Best/worst relations observable | source-verified | `get_community`, `get_reputation`, `observe.ts#buildObservation` | Confirmed but inconsistent (COOP-H1) |
-| Missed delivery lowers the premium gate | source-verified | `#applyDeliveryWindowMisses` touches only delivery store/cash; no `delivery_miss:` writer | Refuted (COOP-H1, COOP-M4) |
+| Gate | Public tool / action | Registration / schema | Handler | Engine mutation | Night / scheduler | Persisted state / invariants | Observation / alert | Ledger / NAV / scoring | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Standing band | `get_community` | phase `*` | `communityReport` → `communityStandingBand` (`community.ts:135-142`: ally≥85, friendly≥65, neutral≥35, strained≥15, hostile) | none | none | `state.neighbours[].standing` clamped 0..100 (`community.ts:553-576`) | `get_community.neighbours[].band`; `buildObservation().coop.band` is the buyer-standing band, not the neighbour band | none | source-verified |
+| Premium gate | `deliver_to_coop` | phase `M/A/E` | `premiumEligible` from `findNeighbour(COOP_NEIGHBOUR_ID).standing` band ≥ `friendly` (`registry/community.ts:711-721`); `premiumPct = channel.price_premium_pct` (2) | premium applied in `quotedPrice` passed to `sellSpotLot` | none | standing is persisted; no per-member contract state | response includes `premiumEligible`, `premiumBand`, `coopNeighbourBand` | premium enters cash through `sellSpotLot` → `postLedgerEntry` | source-verified |
+| Best relations | `deliver_to_coop` | as above | `standingDelta = deliveryWindowStandingDelta(0)` = +2 (`direct-channels.ts:205-211`) | +2 to delivery store and to `neighbour-coop` via `mirrorNeighbourStanding` | none | `marketSalePaths.counterpartyStanding['coop_contract']`, `neighbours[neighbour-coop].standing`, `reputation['neighbour:neighbour-coop']` | response echoes standing | no direct NAV effect | source-verified |
+| Worst relations | missed booking Night | `applyDeliveryWindowMisses` (`market-system.ts:1049-1143`) | per-day Night sweep | docks delivery-store standing only; 8 c/bu cash loss | yes (`market-system.ts`) | `marketSalePaths.counterpartyStanding`; does NOT touch `neighbour-coop` | `DELIVERY_WINDOW_MISSED` notice | `postMarketRealizedLoss` posts `losses`/`cash` | source-verified |
+| Exclusion | blacklisted buyer | `buyerStandingBlock` (`buyer-standing.ts:208-221`) | `deliver_to_coop` returns `BUYER_SUSPENDED` if `score < 15` or listed | read-only gate | - | `marketSalePaths.blacklistedBuyers` | notice via `observe-alerts.ts` | none | source-verified |
 
 ## Findings
 
-- COOP-H1 (High) — premium credential divergence; missed delivery does not downgrade premium.
-- COOP-L1 (Low) — published numeric threshold is not the applied authority.
-- COOP-N1 (Low) — year-end patronage path unreachable (weakens the "paid calls improve" loop's bookkeeping).
-
-## Verdict
-
-**Partially functional.** Premium gate and standing bands are real and consequential, but the standing credential is split and the "terms" lever is not wired to the co-op channel.
+- A low-standing member does **not** get the same deal: below the `friendly` band (65) the 2% premium drops to 0. A standing collapse well past `blacklisted` (score < 15) yields `BUYER_SUSPENDED`.
+- However, the standing that gates the premium is the **neighbour community store**, which a missed delivery never reduces (COOP-H1). So the "worst relations" path (missed deliveries) does not degrade premium terms.
+- `get_community` reports the neighbour band, while `buildObservation().coop.band` reports the buyer-standing band (`reputationBand` of the averaged store) — two different bands for the same relationship (COOP-H1).
+- "Worse terms" is only the loss of the premium; there is no standing-scaled discount or surcharge on the co-op quote (unlike neighbour trades via `communityTermsMultiplier`).

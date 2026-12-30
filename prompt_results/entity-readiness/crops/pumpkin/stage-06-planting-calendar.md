@@ -1,31 +1,28 @@
 # Stage 6 — Planting calendar: right, too early, too late
 
-**Verdict: fully functional.** All claims source-verified.
+Verdict: **Fully functional (source-verified).** The calendar is published, priced and has a replant path.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class |
+| Gate | Result | Evidence (source-verified) |
 |---|---|---|
-| Full window May 10–Jun 10, optimum May 15–30 | `catalog/data/crops/pumpkin.json:11-31`; `cropCalendarWindow` (lat.md/scheduler.md:118) | source-verified |
-| Final planting day 160 published | `timing-curves.ts#NON_RMA_FINAL_PLANTING_DAYS.pumpkin = 160:960-975`, merged into `#FINAL_PLANTING_DAYS:982-991`; `finalPlantingDayForCrop:994` | source-verified |
-| Slope optimum mid-May, early loss, steeper late loss | `timing-curves.ts#PLANTING_SLOPES.pumpkin` = optimum day 142, early 0.003/day, late 0.006/day (`:127-134`) | source-verified |
-| `plantingDateYieldFactor` / `calibratedPlantingYieldFactor` live | `timing-curves.ts#plantingDateYieldFactor`, `#calibratedPlantingYieldFactor`; consumed `crop-completion.ts:855` | source-verified |
-| 12 °C soil gate | `timing-curves.ts#soilTemperatureGate:214`, `#calibratedPlantingSoilTempGate`; `PLANTING_SLOPES.pumpkin.minSoilTempC = 12` | source-verified |
-| `finalPlantingCoverage` + `FINAL_PLANTING_VOID_FACTOR = 0.7` live | `timing-curves.ts:1019-1033`; applied `crop-completion.ts:861-868` | source-verified |
-| Planting tool derives coverage from state, rejects caller overrides | `registry-work-order-planting.ts:395-412` warns past-deadline; `crop-completion.ts:861-868` uses persisted `finalPlantingOverride` only | source-verified |
-| Replant work order rebinds seed/labour/machine | `timing-curves.ts#replantTriggered:559`, `#replantEconomics:891`; `registry-work-order-planting.ts`, `scheduler/index.ts#runScheduler` seed consumption | source-verified |
-| Insurance prevented-planting uses same calendar | `insurance-engine.ts#policyDeadlineDay`, `finance/insurance-night.ts#insuranceSettlementNight` (lat.md/finance.md:97) | source-verified |
+| Exposed | PASS | `get_crop_guide` publishes `plantingWindow` (May 10–Jun 10), `optimalWindow` (May 15–30), `finalPlantingDay` 160, harvest window; `plant_field` accepts `replant` |
+| Reachable | PASS | seed, field, planter, operator; window advisory, price is the fail-safe |
+| Executed | PASS | `crop-completion.ts` applies `plantingDateYieldFactor`/`calibratedPlantingYieldFactor`, `finalPlantingCoverage`, `FINAL_PLANTING_VOID_FACTOR`; `soilTemperatureGate` gates seedbed acceptance |
+| Effective | PASS | too-early: season quality/stand loss via `plantingDateYieldFactor` early slope 0.003/day; too-late: 0.006/day, GDD lost, harvest stage misses; > day 160 voids coverage × 0.7 |
+| Observable | PASS | planting window, soil temp, final planting day, warnings (`past_final_planting`, `planting_outside_window`) |
+| Settled | PASS | plantingFitness recorded on stand, used at harvest; replant spawns a new work order/stand |
+| Repeatable | PASS | season calendar repeats; `PLANTING_SLOPES.pumpkin` fixed |
 
-## End-to-end trace
+## Complete trace
 
-| Gate | Trace |
-|---|---|
-| **Exposed** | `plant_field`, `start_work_order`/`activate_work_order`, `get_crop_guide`, `get_field_status`, `schedule_insurance` / prevented-planting claim tools. `PlantingWindowView` (`tools/work-order-planning.ts#plantingWindowsForCrop`) carries `finalPlantingRunDay`, `minSoilTempC`, `soilTempGateSource: 'pumpkin'` and late tiers. |
-| **Reachable** | Planting requires catalog crop id, seed inventory and a bound/implicit machine; ordering seed pays a deposit and checks refuge. `availableToolsForState` gates by phase/domain. |
-| **Executed** | `createPlantingWorkOrder` → bind/queue → `crop-completion.ts#applyPlantCompletion` stamps `plantingDay`, `plantingFitness`, target population and effect data. |
-| **Effective** | Too-early cold seedbed (`soilTemperatureGate` 12 °C) reduces predicted germination, can trigger `CRUSTING_EMERGENCE` loss and a replant trigger; too-late planting takes the 0.006/day late slope and `FINAL_PLANTING_VOID_FACTOR = 0.7` uninsured fitness if past day 160, leaving less GDD before the Oct 1–20 window. |
-| **Observable / recoverable** | `plantingWindowDeadlines` emits `planting_window` deadlines with `enablingTool: plant_field`; `outsideCatalogWindowWarning` is non-blocking; a past-deadline order still commits by free will with a warning. `replantEconomics` provides the rescue path. |
-| **Settled / durable** | `plantingFitness` product (date × soil × herbicide × unharvested-carryover) persists on the stand; `finalPlantingOverride` is persisted effect data, not caller-forged. |
-| **Repeatable** | Same seed/day gives identical slope, gate and coverage verdict; repeat seasons read fresh clock and history. |
+- `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES.pumpkin`: optimalDay 142, early 0.003, late 0.006, `minSoilTempC: 12`.
+- `plantingDateYieldFactor` / `calibratedPlantingYieldFactor` (`crop-completion.ts:853-868`); `plantingFitness` multiplies `yieldPotential`.
+- `soilTemperatureGate('pumpkin', soilTempC)` in `crop-zones.ts:381-383` and planting validation; 12 °C gate published in the crop guide (`work-order-planning.ts` notes 12 °C).
+- `finalPlantingCoverage(cropId, plantingJanDay)`; `FINAL_PLANTING_DAYS.pumpkin = 160` (Jan-based); `FINAL_PLANTING_VOID_FACTOR = 0.7` on `void_uninsured`; `finalPlantingOverride` honoured.
+- Replant: `REPLANT_TRIGGERS.pumpkin` (threshold 2,678, target 4,463, deadline 155); `replantTriggered` → `replantRecommended` in field status; replant work order binds seed/labour/machine and re-mints a stand.
+- Insurance: prevented planting reads the same `FINAL_PLANTING_DAYS`/`finalPlantingCoverage` authority.
 
-No open finding specific to this stage.
+## Outstanding
+
+- No runtime probe; the calendar window is advisory (fail-safe is priced, not a hard block), which is documented design.

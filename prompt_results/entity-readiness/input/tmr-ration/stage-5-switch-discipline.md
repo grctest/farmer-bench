@@ -1,49 +1,56 @@
 # Stage 5 — Switch discipline
 
-**Stage result: Partially functional.** The nightly `rationSwitchPenalty` is
-state-derived (7-day window, 0.6 health/day), and relabelling cannot hide a real
-component change. However the feed handler still reads a caller-declared
-`transitionDays`; passing `>= 7` suppresses both the acidosis hazard and the
-persisted change stamp, so the nightly penalty sees `null` and never fires (TMR-01).
+## Claimed reality
 
-## Gate classification
+Changing to or from the TMR incurs the published penalty on the documented
+transition days and cannot be evaded by relabelling.
 
-| Gate | Result | Evidence |
+## Trace
+
+| Link | Where | Evidence class |
 |---|---|---|
-| Exposed | pass | `manage_livestock action=feed` accepts `transitionDays`/`transition_days` (tool description l.97; schema key in `input-schema-fallbacks.json`) |
-| Reachable | pass | `rationChanged` is derived from persisted `herd.feedLot` vs requested ration/components |
-| Executed | partial | stamp written **only** when `abrupt` (caller `transitionDays < 7`); otherwise omitted |
-| Effective | partial | nightly penalty/observation read the stamp; caller can prevent it being written |
-| Observable | pass | switch card publishes `daysLeft`, `daysOnRation`, `healthPenaltyPerDay` when a stamp exists |
-| Settled / durable | pass | stamp persisted on `FeedLotIdentityState`, invariant-checked |
-| Repeatable | partial | same evasion repeats on every later switch |
-
-## Complete trace
-
-| Public tool | Handler | Mutation | Night caller | Observation | Ledger effect | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|
-| `manage_livestock action=feed` | `registry-livestock.ts` l.676–725, l.970–989 | `rationChanged` from `priorLot`; `transitionDays` from caller; `abrupt = rationChanged && transitionDays < 7`; stamp written only if `abrupt` | `livestock-husbandry.ts#herdDiscipline` l.355–370 computes `lastChange` from `feedLot.lastRationChangeYearIndex/Day` and applies `rationSwitchPenalty` | `observe-alerts.ts#herdRationProjection` l.4090–4113 publishes `switchPenalty` | none directly; health/gain effect only | `livestock-ration.ts#rationSwitchPenalty` (l.444–456), `#RATION_TRANSITION_DAYS=7` (l.438) | source-verified |
-| acidosis hazard | `registry-livestock.ts#assessFeedHazard` call l.720–725 | applies `healthPenalty` 4 / `valueFactor` 0.85 when `abruptSwitch` | n/a | hazard code in feed result | none | `livestock-ration.ts#assessFeedHazard` l.409–416 | source-verified |
+| Published transition window | `src/farmbench/engine/livestock-ration.ts#RATION_TRANSITION_DAYS` = `7` (`:438`) | source-verified |
+| Penalty authority | `src/farmbench/engine/livestock-ration.ts#rationSwitchPenalty` (`:444-458`): active while `0 <= elapsed < 7`, `healthPenaltyPerDay = 0.6` | source-verified |
+| Change detection | `registry-livestock.ts:690-702`: `rationChanged` compares prior `feedLot.components` (and `rationId`); `abrupt = rationChanged && transitionDays < 7` | source-verified |
+| Caller input | `transitionDays` read from tool args (`registry-livestock.ts:695-698`), default `0`, advertised in the `manage_livestock` description | source-verified |
+| Stamp write | only when `abrupt`: `feedLot.lastRationChangeYearIndex/Day = clock` (`registry-livestock.ts:988-994`) | source-verified |
+| Night consumer | `herdDiscipline` reads `lastRationChange*`, calls `rationSwitchPenalty`, adds `0.6` health/day and an acidosis notice (`livestock-husbandry.ts:356-375`) | source-verified |
+| Observation | `herd.ration.switchPenalty` with `active`, `daysOnRation`, `daysLeft`, `endsYearIndex/Day`, `healthPenaltyPerDay` (`observe-alerts.ts:4925-4950`) | source-verified |
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
+| Gate | Result | Evidence | Evidence class |
 |---|---|---|---|
-| Transition window is published (7 days) | source-verified | `livestock-ration.ts#RATION_TRANSITION_DAYS` l.438 | **supports** |
-| Nightly penalty uses persisted ordinal, not a caller value | source-verified | `rationSwitchPenalty({lastChangeOrdinal, clockOrdinal})` l.444–456; `livestock-husbandry.ts` l.355–366 | **supports** |
-| Relabelling cannot hide a component change | source-verified | `registry-livestock.ts` l.678–688 compares requested `rationId` and component set against `priorLot.components`; either difference sets `rationChanged` | **supports** |
-| Caller can evade the penalty by declaring a 7-day transition | source-verified | `registry-livestock.ts` l.689–696 `transitionDays = numberArg(...)`; `abrupt = rationChanged && transitionDays < 7`; l.983–988 stamp only when `abrupt`; with no stamp `rationSwitchPenalty(null, …)` returns `{active:false}` (l.448–450) | **contradicts discipline** (TMR-01) |
-| Switch days are observable | source-verified | `observe-alerts.ts` l.4096–4113 (`daysLeft`, `daysOnRation`, `endsYearIndex/endsDay`) | **supports** |
-| No double-charge of the acidosis penalty | source-verified | acidosis is a one-time feed-time health/value haircut; nightly `rationSwitchPenalty` is a bounded 7-day health drain; both depend on the same `abrupt` stamp | **supports** |
+| Switch to a mixed TMR from hay stamps the change | yes when `transitionDays < 7` (default) | `registry-livestock.ts:690-702`, `:988-994` | source-verified |
+| Published 7-day window enforced | yes — from persisted stamp | `livestock-ration.ts:438-458`, `livestock-husbandry.ts:356-375` | source-verified |
+| Penalty cannot be evaded by relabelling the ration | mostly — a new `rationId` or component set counts as a change (`:690-702`) | source-verified |
+| Penalty cannot be evaded by caller argument | **no** — passing `transitionDays: 7` (or greater) suppresses the stamp entirely | `registry-livestock.ts:695-702` | source-verified (TMR-01) |
+| Penalty reaches yield/gain | **no** — only health (`0.6/day`, `rationSwitchPenalty`); no gain or yield multiplier | `livestock-ration.ts:444-458`, `livestock-husbandry.ts:365-375` | source-verified |
+| Transition state disclosed | yes — `herd.ration.switchPenalty.daysLeft` etc. | `observe-alerts.ts:4925-4950` | source-verified |
 
-## Resolved since prior audit
+## Defect detail (TMR-01)
 
-- The prior "caller `transitionDays` evades the switch penalty" finding is **partly
-  resolved**: `rationSwitchPenalty` itself no longer accepts `transitionDays` and
-  reads only persisted dates. The evasion survives because the persisted change
-  stamp is still gated on the caller arg in `registry-livestock.ts`. TMR-01 is
-  therefore re-reported with the exact current mechanism.
+`manage_livestock` feed derives `abrupt` from the caller's own
+`transitionDays` number: `const abrupt = rationChanged && transitionDays < 7`
+(`registry-livestock.ts:702`). A caller who switches a dairy herd from a forage
+ration to a TMR and passes `transitionDays: 7` gets `abrupt = false`, nothing is
+written to `feedLot.lastRationChange*`, and the Night pass sees no active
+switch. No persisted transition-in-progress record exists to validate the
+caller's claim, so the published 7-day acidosis penalty is purely
+self-reported. The engine already treats `lastRationChange*` as the single
+authority in `herdDiscipline`; the only missing seam is making the write
+state-derived.
 
-## Findings touching this stage
+## Verdict
 
-TMR-01 (Medium). See [findings-and-fixes.md](findings-and-fixes.md).
+**Not functional.** The published discipline exists in the engine and is
+observable, but it cannot be enforced because the only writer of the transition
+stamp is a caller-supplied number. A correct caller passes the default and
+receives the penalty; any caller that supplies `transitionDays >= 7` does not.
+See TMR-01 in [findings-and-fixes.md](findings-and-fixes.md).
+
+## Next enabling tool
+
+`manage_livestock action=feed` (the one write path for `lastRationChange*`),
+`get_observation` (`herd.ration.switchPenalty`).
+

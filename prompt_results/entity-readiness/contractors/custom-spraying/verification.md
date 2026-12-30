@@ -1,44 +1,108 @@
-# Verification - custom spraying (`spraying`)
+# Verification
 
-> Audit record: seed `subq-audit-spraying-2026` (chosen, not run) · ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks · source-only, runtime not re-probed.
+Source re-verification on 2026-12-28 against the current `src/`, `lat.md/`, `README.md` and `CHANGELOG.md` tree. **No runtime fixed-seed dispatcher probe was authorised or executed.** Evidence class for every current status claim in this report is `source-verified`; the existing test file `tests/unit/entity-readiness/contractors-custom-spraying.test.ts` was inspected only as a committed artifact and is not treated as proof of today's runtime behavior.
 
-## What was done
+## Method
 
-1. Read the full audit prompt (`prompts/plan-prompt/contractors-02-custom-spraying.md`).
-2. Read the design corpus first, as instructed: every non-test Markdown file directly under `lat.md/` (including the focused pages `machinery-labor`, `scheduler`, `simulation`, `crop-operations`, `compliance-trade`, `community-welfare`, `events-markets`, `finance`, `finance-night`, `tool-catalog`, `tool-domains`, `tool-plumbing`, `tools`), plus root `README.md` and `CHANGELOG.md`. The two UI pages (`web-client.md`, `operator-dashboard.md`) were read for contractor/spraying relevance only, since the audit scope is the engine/tool surface.
-3. Derived the current implementation from source, starting at the registry: `hire_contractor` (`hire-contractor.ts`), `get_contractor_market`/`get_machinery_status` (`machinery.ts`), `get_shared_market` (`foundation.ts`), `spray_field` (`field-work.ts` -> `registry-work-orders.ts#createSprayWorkOrder`), then the engine: `contractor-capacity.ts`, `commercial-helpers.ts#contractorRate`, `coop-system.ts#settleDueContractorBookings`/`boundSprayApplication`/`settleBookingForfeiture`, `crop-operations.ts#applySprayWorkOrder`, `work-order-label-checks.ts`, `application-constraints.ts`, `crop-completion.ts`, `registry-work-order-activation.ts`, `registry-work-order-zones.ts`, `scheduler/index.ts`, `labor-system.ts#runNightDomainPasses`, `observe.ts`/`observe-views.ts`/`observe-alerts.ts`, `scoring.ts#outstandingObligationsCents`, `reputation.ts`, `invariants-extra.ts#assertScheduledItems`, `registry.ts#availableToolsForState`, `dispatcher.ts` external-labour gate, `tool-codes.ts`.
-4. Followed callers and writers for every named helper, and checked success and rejection paths, duplicate registrations, schema parity, caller-controlled economics, integer quantities, ids, phase/horizon bounds, persistence across a tick and year boundary.
-5. Read committed tests as artifacts (not executed) where they pin intent: `tests/unit/entity-readiness/contractors-custom-spraying.test.ts`, `tests/contractor-quote.test.ts`, `tests/unit/engine/contractor-forfeiture.test.ts`.
+1. Read the non-test Markdown directly under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`) plus root `README.md` and `CHANGELOG.md`, focusing on `machinery-labor.md`, `scheduler.md`, `simulation.md`, `crop-operations.md`, `compliance-trade.md`, `community-welfare.md`, `events-markets.md`, `finance.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md` and `tools.md`.
+2. Starting at `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, traced `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState`/`isToolAvailableInPhase` → `validateToolArgs` → `invokeTool` → `hireContractorToolEntry`/`getContractorMarketToolEntry`/`getMachineryStatus`/`getSharedMarket`/`spray_field` → engine helpers → scheduler/Night → observation → ledger/scoring → invariants.
+3. Verified the published constants and formulas by reading the exact exported symbols and their callers; re-derived the key arithmetic by hand (not by executing the engine).
+4. Ran only static inspection commands (source reads, ripgrep, JSON schema key inspection) plus one in-process schema introspection of `exportToolSchemas()` to confirm the exported `hire_contractor` input surface. No `bun test`, no full check chain, no model provider, no dispatcher run.
 
-## Evidence classes used
+## Source symbol anchors (prompt section 4)
 
-| Class | Meaning here | Count |
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/farmbench` |
+|---|---|---|---|---|
+| `engine/contractor-capacity.ts#ContractorService` | yes | yes | yes | 1 file |
+| `engine/contractor-capacity.ts#BASE_RATE_CENTS` | yes | yes | yes | 1 file |
+| `engine/contractor-capacity.ts#PEAK_WEEK` | yes | yes | yes | 1 file |
+| `engine/contractor-capacity.ts#SEASON_SPREAD_WEEKS` | yes | yes | yes | 1 file |
+| `engine/contractor-capacity.ts#BASE_POOL_CREW_DAYS` | yes | yes | yes | 1 file |
+| `engine/contractor-capacity.ts#contractorPoolCrewDays` | yes | yes | yes | 1 file |
+| `engine/contractor-capacity.ts#contractorBookedShare` | yes | yes | yes | 1 file |
+| `engine/commercial-helpers.ts#contractorRate` | yes | yes | yes | 1 file |
+| `engine/contractor-capacity.ts#CONTRACTOR_RATE_CEILING_MULTIPLE` | yes | yes | yes | 1 file |
+| `engine/contractor-capacity.ts#contractorQuotedRateCents` | yes | yes | yes | 1 file |
+| `engine/contractor-capacity.ts#bookContractor` | yes | yes | yes | 1 file |
+| `engine/contractor-capacity.ts#nextWeekWithCapacity` | yes | yes | yes | 1 file |
+| `engine/contractor-capacity.ts#CONTRACTOR_CANCELLATION_PCT` | yes | yes | yes | 1 file |
+| `engine/contractor-capacity.ts#cancellationPenaltyCents` | yes | yes | yes | 1 file |
+| `engine/contractor-capacity.ts#reputationAdjustedContractorCapacityPct` | yes | yes | yes | 1 file |
+| `tools/registry/machinery.ts#CONTRACTOR_SERVICES` | yes | yes | no (module-private) | 3 uses in file |
+| `tools/registry/machinery.ts#hireContractorToolEntry` | yes | yes | yes (re-export) | 1 definition |
+| `tools/registry/machinery.ts#getContractorMarketToolEntry` | yes | yes | yes | 1 |
+| `tools/registry.ts#exportToolSchemas` | yes | yes | yes | 1 |
+| `engine/tick.ts#runTick` | yes | yes | yes | 1 |
+| `engine/observe.ts#buildObservation` | yes | yes | yes | 2 |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 1 |
+| `engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 1 |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 1 |
+| `engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` | yes | yes | yes | 1 |
+| `engine/application-constraints.ts#sprayDriftDecision` | yes | yes | yes | 2 |
+| `engine/application-constraints.ts#carryoverPlantBackDays` | yes | yes | yes | 2 |
+
+Additional symbols verified by reading (not all in the prompt's anchor list): `contractorAvailableCrewDays`, `contractorAdjustedRemainingPct`, `contractorWeekQuote`, `nextWeekWithCapacityFor`, `contractorServiceEnablingTool`, `bookedCrewDaysForWeek`, `contractorContext`, `contractorMarketView`, `contractorBookingWorkOrder`, `contractorBookingFieldEffect`, `deferAwaitingEnablement`, `settleDueContractorBookings`, `settleBookingForfeiture`, `boundSprayApplication`, `applySprayWorkOrder`, `applySprayWorkOrderCore`, `createSprayWorkOrder`, `bindRunnableCropWorkOrder`, `activateCropWorkOrderCore`, `checkStandardSprayBlocks`, `applySprayLabelChecks`, `operatorQualifiedForOperation`, `CONTRACTOR_SERVICE_IDS`, `CONTRACTOR_SERVICE_LABELS`, `contractorForfeitureCents`, `CONTRACTOR_BOOKING_SETTLE_STANDING`, `CONTRACTOR_BOOKING_CANCEL_STANDING`.
+
+## Source files cited
+
+- `src/farmbench/engine/contractor-capacity.ts` — present
+- `src/farmbench/engine/contractor-terms.ts` — present
+- `src/farmbench/engine/commercial-helpers.ts` — present
+- `src/farmbench/engine/coop-system.ts` — present
+- `src/farmbench/engine/crop-operations.ts` — present
+- `src/farmbench/engine/crop-interventions.ts` — present
+- `src/farmbench/engine/labor-system.ts` — present
+- `src/farmbench/engine/ledger.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/reputation.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/observe-views.ts` — present
+- `src/farmbench/engine/observe-alerts.ts` — present
+- `src/farmbench/engine/application-constraints.ts` — present
+- `src/farmbench/engine/community.ts` — present
+- `src/farmbench/engine/labour-management.ts` — present
+- `src/farmbench/engine/competitor-arena.ts` — present
+- `src/farmbench/engine/scheduler/index.ts` — present
+- `src/farmbench/engine/scheduler/work-orders.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/state/invariants-extra.ts` — present
+- `src/farmbench/tools/registry.ts` — present
+- `src/farmbench/tools/registry/machinery.ts` — present
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts` — present
+- `src/farmbench/tools/registry/field-work.ts` — present
+- `src/farmbench/tools/registry/foundation.ts` — present
+- `src/farmbench/tools/registry-work-orders.ts` — present
+- `src/farmbench/tools/registry-work-order-zones.ts` — present
+- `src/farmbench/tools/work-order-label-checks.ts` — present
+- `src/farmbench/tools/work-order-planning.ts` — present
+- `src/farmbench/tools/input-schema-fallbacks.ts` — present
+
+## Stage verdict summary
+
+| Stage | Status | Findings |
 |---|---|---|
-| source-verified | Claim re-derived from current source at the cited symbol/line | All findings and most matrix rows |
-| committed-artifact | Claim supported by a committed test or doc artifact, read but not executed | CS-01..CS-10, contractor-quote, contractor-forfeiture pins |
-| runtime-probed | Claim supported by an executed dispatcher/engine run | **None** - no probe was authorized or run |
-| historical | Prior report content or changelog context | Prior custom-spraying report (superseded), CHANGELOG entries |
+| 1 Identity/discovery | functional with gaps | F3, F5, F7, F9 |
+| 2 Effect vs record | partial | F0, F1, F4 |
+| 3 Seasonal capacity | functional with gaps | F7, F11 |
+| 4 Booking/capacity | functional with gaps | F4, F7, F10, F11 |
+| 5 Pricing/reputation | partial | F2, F9 |
+| 6 Enabling gates | partial | F1, F8 |
+| 7 Cancellation/failures | functional with gaps | F4, F10 |
+| 8 Dependencies | partial | F0 |
+| 9 Settlement/NAV | functional (source-verified) | — |
+| 10 Standing | functional (source-verified) | F2 side-effect |
+| 11 Observation | partial | F3, F5, F6 |
+| 12 Profit/repeatability | technical partial; economic not re-probed | F0, F10 |
 
-Source-derived arithmetic is used only to prove bounded facts (pool sizes, booked shares, rate values, window arithmetic). It is not used to claim that a dispatcher path succeeds.
+## Evidence class ledger
 
-## What was NOT run
+| Claim class | What it is based on | What it does not prove |
+|---|---|---|
+| `source-verified` | Current `src/` symbols and callers read on 2026-12-28 | It does not prove a dispatcher path succeeds at runtime |
+| `committed-artifact` | Existing tests/CHANGELOG referencing behavior | It is not proof that today's tree behaves identically |
+| `runtime-probed` | None in this audit | No run was executed |
+| `historical` | Prior partial reports/README from interrupted run (reviewed, superseded) | Prior claims were re-derived, not trusted |
 
-- No `bun test` and no check chain (`check`, `typecheck`, lint, cycles, size gates).
-- No dispatcher/engine probe, no fixed-seed 365-day run, no `createRun`/`invokeTool` execution.
-- No live model provider.
-- No file outside `prompt_results/entity-readiness/contractors/custom-spraying/` was modified. Source, tests, catalogs, configuration and `lat.md/` were read-only.
+## Guards not runtime-probed
 
-## Citation resolution
-
-Every `src/farmbench/...ts#symbol` named in the audit prompt was resolved against the current tree: `ContractorService`, `BASE_RATE_CENTS`, `PEAK_WEEK`, `SEASON_SPREAD_WEEKS`, `BASE_POOL_CREW_DAYS`, `contractorPoolCrewDays`, `contractorBookedShare`, `contractorRate`, `CONTRACTOR_RATE_CEILING_MULTIPLE`, `contractorQuotedRateCents`, `bookContractor`, `nextWeekWithCapacity`, `CONTRACTOR_CANCELLATION_PCT`, `cancellationPenaltyCents`, `reputationAdjustedContractorCapacityPct`, `CONTRACTOR_SERVICES`, `hireContractorToolEntry`, `getContractorMarketToolEntry`, `exportToolSchemas`, `runTick`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants` - all exist; some are private or live in different modules than the prompt's path suggests (for example `CONTRACTOR_SERVICES` is a private local in `machinery.ts` and the published service ids are `CONTRACTOR_SERVICE_IDS` in `contractor-capacity.ts`; `settleDueContractorBookings` is in `coop-system.ts`).
-
-## Limits of this audit
-
-- Runtime behavior (dispatch, booking, settlement, observation) is reasoned from source only and is explicitly **not re-probed**. A claim that a path "works" at runtime would be unsupported; the verdicts therefore separate "implemented and wired" from "observed working".
-- Economic viability is not established by one seed (and no seed was run). The economic section reasons from the published rate curve and pool arithmetic. The 900¢ base rate is a reference, not a profitability proof.
-- The standard opening includes `sprayer_pull_60ft`; the prompt's "does not own a qualified rig" persona is a counterfactual on the same state. Both are discussed.
-- Committed tests are dated evidence of intent; they were read, not executed, so they are not proof that today's source passes them.
-
-## How to reproduce the audit
-
-Read the cited symbols in the listed files at the recorded lines; the evidence matrix in each stage document gives one row per check. For a runtime promotion of any finding, an authorized fixed-seed dispatcher probe would be required (e.g., `createRun({seed: 'subq-audit-spraying-2026'})` -> `hire_contractor {service:'spraying', bookOnly:true, startDay:...}` -> `spray_field {bookingId:..., productId:..., rateLPerAcre:...}` -> Night -> assert the settlement and standing), which this audit was not authorized to run.
+The following paths were proven only by source reading and must be re-checked with a fixed-seed public dispatcher probe if one is later authorised: peak-week `CONTRACTOR_UNAVAILABLE`; productless `ENABLING_TOOL_REQUIRED`; booked-window no-rig failure (F0); `spray_field` PHI/REI/pollinator/drift blocks; 25% cancellation and −3; +2 settlement; cross-year booking settlement; quote/rate divergence (F2).

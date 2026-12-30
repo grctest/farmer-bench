@@ -1,37 +1,91 @@
-# Stage 5: Build, repair and condition restoration
+# 5. Build, repair and condition restoration
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe).
+## Scope
+
+Verify `repairInfrastructureAsset` restores condition 100 and `failed:false`,
+`clearLinkedStorageFailure` does the same for a linked asset, `CONSTRUCT_CONDITION_GAIN_PCT = 10`
+and the construct-work-order path restore condition, idempotency holds, and a failed/uncompleted
+job grants no condition.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `repair_infrastructure_asset` registered once (order 59.93, `M/A/E`); `build_structure`/`construct` work-order path exposed elsewhere |
-| Reachable | PASS | asset must exist; repair needs cash unless a completed bound construct work order is supplied |
-| Executed | PASS | direct cash repair or idempotent construct restoration routes to engine writers |
-| Effective | PASS | condition → 100, `failed:false`, notice stamps cleared; construct gain +10 with idempotency |
-| Observable and recoverable | PASS | specific `NO_REPAIR_NEEDED`/`PRECONDITION_FAILED`/`INSUFFICIENT_CASH`/`NO_CONSTRUCT_REMAINING` codes with enabling tools |
-| Settled and durable | PASS | one ledger posting for cash repair; construct repair posts no second cash charge; invariants hold |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+| Check | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Cash repair restores 100 / not failed | `src/farmbench/engine/infrastructure-assets.ts#repairInfrastructureAsset` | pass | source-verified |
+| Repair charges recorded `repairCostCents` once | `repairInfrastructureAsset` posts one `repairs`/`cash` entry; handler refuses when no repair is needed or cash is short | pass | source-verified |
+| Linked storage repair clears asset failure | `src/farmbench/engine/infrastructure-assets.ts#clearLinkedStorageFailure` called from `src/farmbench/tools/registry/machinery-repair.ts` on `repair_structure` | pass | source-verified |
+| `CONSTRUCT_CONDITION_GAIN_PCT = 10` | `src/farmbench/engine/infrastructure-assets.ts#CONSTRUCT_CONDITION_GAIN_PCT` | pass | source-verified |
+| Construct work order binds the asset | `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` requires `assetId`, writes `effectData.kind:'construct_infrastructure'` and `conditionGain:10` | pass | source-verified |
+| Completion applies condition | `repair_infrastructure_asset` with `work_order_id` calls `applyInfrastructureConstruction` (only when order is `complete`, `operation:'construct'`, and bound to the asset) | pass | source-verified |
+| Idempotent on work order id / one gain per year | `applyInfrastructureConstruction` checks `lastConstructWorkOrderId` and `constructYearIndex` | pass | source-verified |
+| No free condition from a failed/uncompleted job | handler requires `candidate.status === 'complete'`; no completion hook applies `construct_infrastructure` on a failed job | pass | source-verified |
+| Structure path equivalent | `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction` is for `construct_structure` (barns/sheds/coolers), not the generator asset | note | source-verified |
+| Restored generator re-enables power | `generatorInfrastructureFactor` returns 1 after condition > 20 and `failed:false` | pass (caveat F-GEN-02) | source-verified |
 
-## Complete trace (source-verified)
+## End-to-end trace
 
-- **Public tool / action + exact schema.** `infrastructure.ts#infrastructureToolEntries` order 59.93 `name: 'repair_infrastructure_asset'`, `action: 'repair_infrastructure'`, `phase: 'M/A/E'`; provider keys include `assetId`/`asset_id`, `work_order_id`/`order_id` (`input-schema-fallbacks.json#tools.repair_infrastructure_asset`).
-- **Handler.** `infrastructure.ts:307–412`: unknown asset → `UNKNOWN_ID`; with a work-order id it requires a `complete` order with `operation: 'construct'` and `effectData.kind === 'construct_infrastructure'` bound to that `assetId`, else `PRECONDITION_FAILED` with `start_work_order`; calls `#applyInfrastructureConstruction` and maps `!applied` to `NO_CONSTRUCT_REMAINING`. Without a work order: `NO_REPAIR_NEEDED` guard, cash check (`INSUFFICIENT_CASH`), then `repairInfrastructureAsset(state, assetId, state.clock)`.
-- **Engine mutation.** `infrastructure-assets.ts#repairInfrastructureAsset` (1003–1060): restores `conditionPct:100`, `failed:false`, clears notice stamps, stamps inspection date and optional construct/machine ids, posts `repairs` debit / `cash` credit for `repairCostCents`, reapplies service derates. `#applyInfrastructureConstruction` (1066–1152): idempotent on `lastConstructWorkOrderId`, condition gain `CONSTRUCT_CONDITION_GAIN_PCT = 10` (111), keeps `failed` if restored condition remains ≤ `STRUCTURE_FAILED_CONDITION_PCT` (20), emits `INFRASTRUCTURE_CONSTRUCTED`, posts no cash. `#applyStructureConstruction` (1540–...) is the structure-side canonical write used for `barn`/`shed` construct work orders (`crop-operations.ts:1607`). `#clearLinkedStorageFailure` (975–1000) restores a linked bin/silo/flower-cooler asset to condition 100 / `failed:false` when its structure is repaired (`machinery-repair.ts:639`).
-- **Scheduler/Night caller.** Construct work orders become `complete` through the scheduler (`scheduler/index.ts#runScheduler`, `recordCompletedWorkOrder`) with `effectData.kind: 'construct_infrastructure'` and `assetId` (post-remediation F-01/F-02/F-05 resolved — see verification.md).
-- **Persisted state and invariants.** `lastConstructWorkOrderId` / `lastConstructMachineId` / cleared notice stamps on the asset, ledger posting and recomputed cash; `#assertInfrastructureState` validates the asset shape and failure dates.
-- **Observation/alert.** `get_infrastructure_status` enables `repair_infrastructure_asset` when failed, `inspect_infrastructure_asset` when overdue; Night `INFRASTRUCTURE_FAILED` notice carries the same hint.
-- **Ledger/NAV settlement.** Direct repair posts exactly `repairCostCents` once; construct repair posts zero cash; NAV returns to full registration-cost basis on condition 100 with no failure write-down.
+### Cash repair
 
-## Entity-specific checks
+- **Public tool/action:** `repair_infrastructure_asset` (`domain: operations`,
+  `action: repair_infrastructure`, phase M/A/E). Input schema:
+  `{assetId, work_order_id, order_id}` with `required:['assetId']`; aliases `asset_id` and
+  `work_order_id`/`order_id`.
+- **Availability:** always registered. Handler checks asset existence, `NO_REPAIR_NEEDED` when
+  already healthy, and `INSUFFICIENT_CASH` before posting.
+- **Handler:** `src/farmbench/tools/registry/infrastructure.ts` entry at order 59.93.
+- **Engine mutation:** `repairInfrastructureAsset(state, assetId, clock)` sets
+  `conditionPct:100`, `failed:false`, stamps `lastInspectedYearIndex/Day`, clears notice stamps,
+  and posts `repairCostCents` (15% of registration = 15,000c for a generator) once.
+- **Night caller:** none; this is a synchronous mutation. The repaired state is picked up by the
+  power gate on the next `powerAvailable`/`powerUsable` read.
+- **Persisted state / invariants:** `InfrastructureAssetState`; `assertInfrastructureState`
+  remains valid (failure dates may linger; only required when `failed === true`).
+- **Observation / alert:** `get_infrastructure_status` immediately shows condition 100,
+  `failed:false`, `enablingTool:null` when not overdue; asset watch shows `ok`.
+- **Ledger / NAV:** one `repairs` debit, one `cash` credit; NAV recomputes from `basis × 100/100`
+  with no failed haircut, so the write-down is restored.
 
-- A failed job grants no free condition: the handler refuses a non-complete or unbound work order and `#applyInfrastructureConstruction` refuses a duplicate work-order id or a fully restored asset.
-- `CONSTRUCT_CONDITION_GAIN_PCT = 10` is the published gain; a failed generator at very low condition may remain failed after one construct job (still ≤ 20) — the tool reports the resulting `conditionPct`, so this is visible rather than hidden. Repeated jobs or a cash repair restore full service.
-- A rejected repair returns `state` unchanged, mints no cash and no condition — source-verified at infrastructure.ts:330–343, 377–393.
+### Construct work order
 
-## Findings
+- **Public tool/action:** `start_work_order` (operation `construct`) with `assetId` (or `asset_id`).
+  `createOperationWorkOrder` validates the asset exists, sets `fieldId` from the asset or first
+  trafficable field, and records `effectData {kind:'construct_infrastructure', assetId, conditionGain:10}`.
+- **Completion:** the scheduler completes the order; `applyFieldOperationCompletion` intentionally
+  returns the state unchanged for `construct_infrastructure`. The agent must then call
+  `repair_infrastructure_asset` with `work_order_id`.
+- **Engine mutation:** `applyInfrastructureConstruction` adds 10 points (cap 100), rejects when
+  `conditionPct >= 100`, `lastConstructWorkOrderId` matches, or `constructYearIndex` equals the
+  current year, and clears `failed` only when the resulting condition exceeds the 20% threshold.
+  It posts no cash.
+- **Observation:** emits `INFRASTRUCTURE_CONSTRUCTED` notice. The tool returns
+  `conditionGainApplied` and `conditionPct`.
+- **Ledger / NAV:** no ledger entry; NAV follows the restored condition.
 
-- No stage-specific finding.
+## Finding interplay
 
-Back to the [pack index](README.md).
+- F-GEN-02: neither repair path calls `applyPowerAvailabilityBucket`. With
+  `runConfig.enablePowerAvailabilityBucket`, repairing a failed generator while `gridUp === false`
+  leaves `availabilityFactor` stale, and the dispatcher's `assertStateInvariants` rejects the call
+  (F-GEN-02).
+- A failed generator at condition 0 needs at least 3 construct jobs in 3 separate years to reach
+  30% and clear `failed` (10/year cap), while cash repair clears it at once for 15,000c. That is
+  intentional cost/pacing, not a bug.
+
+## Gate assessment
+
+| Gate | Result |
+|---|---|
+| Exposed | pass |
+| Reachable | pass |
+| Executed | pass |
+| Effective | pass for condition/failed, except F-GEN-02 stale availabilityFactor on opt-in runs |
+| Observable/recoverable | pass — both `repair_infrastructure_asset` and construct→repair are named |
+| Settled/durable | pass — one repair cash posting |
+| Repeatable/economical | pass for repair; second-year construct blocked by annual cap |
+
+## Status
+
+**Partially functional.** Construction/repair state transitions are implemented and idempotent; the
+opt-in power-bucket refresh gap (F-GEN-02) can reject the repair path during an outage.
+
+**Evidence class:** `source-verified`. **Runtime probe:** none.

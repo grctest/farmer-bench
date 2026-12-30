@@ -1,0 +1,92 @@
+{
+  "legacyShape": {
+    "fields": 1,
+    "zonesInState": 0,
+    "gridRefs": 0,
+    "herds": 1,
+    "cohorts": 0,
+    "individuals": 0,
+    "treatments": 0
+  },
+  "clean": {
+    "buildZoneAlerts": 0,
+    "zoneBriefingAlerts": 0,
+    "observationAlertIds": [
+      "reserve:feed:H-001",
+      "farmplan:unfiled",
+      "machine:condition_service:chisel_plow_12ft",
+      "machine:condition_service:combine_class7",
+      "machine:condition_service:corn_header_8row",
+      "machine:condition_service:field_cultivator_15ft",
+      "machine:condition_service:grain_header_20ft",
+      "machine:condition_service:grain_truck_25t",
+      "machine:condition_service:planter_8row",
+      "machine:condition_service:row_crop_tractor_150",
+      "machine:condition_service:sprayer_pull_60ft",
+      "machine:condition_service:utility_tractor_75",
+      "nutrient:status:F-001",
+      "poultry:next:register:H-001",
+      "species:H-001:check_brooder",
+      "species:H-001:collect_eggs",
+      "species:H-001:manage_litter",
+      "species:H-001:mortality_pickup"
+    ],
+    "observationHasCauseChainAlerts": false,
+    "observationJsonBytes": 93497
+  },
+  "legacyOrderWithCoverage": {
+    "zoneWorkOrderSlice": {
+      "doneAcres": 20
+    },
+    "observationOrderDoneAcres": 20,
+    "observationOrderKeys": [
+      "acres",
+      "automation",
+      "basePriority",
+      "bumpCap",
+      "bumpsRemaining",
+      "coverageNote",
+      "createdTick",
+      "daylightLegal",
+      "doneAcres",
+      "dueDay",
+      "dueYearIndex",
+      "fieldId",
+      "id",
+      "machineId",
+      "nextBumpPriority",
+      "operation",
+      "operatorId",
+      "overdueBumps",
+      "pausedDay",
+      "pausedReason",
+      "pausedYearIndex",
+      "priority",
+      "progressPct",
+      "startedTick",
+      "status"
+    ]
+  },
+  "legacyTreatedHerdNoIndividuals": {
+    "buildZoneAlerts": [
+      {
+        "id": "WITHDRAWAL_ACTIVE:H-001",
+        "type": "WITHDRAWAL_ACTIVE",
+        "severity": "critical",
+        "causeChain": [
+          "group-level treatment record present",
+          "sale blocked with WITHDRAWAL_BLOCKED until ticks clear",
+          "per-head isolation available when individuals are tracked"
+        ]
+      }
+    ],
+    "zoneBriefingAlerts": [
+      {
+        "id": "WITHDRAWAL_ACTIVE:H-001",
+        "nativeSeverity": "critical",
+        "zoneAlertType": "WITHDRAWAL_ACTIVE"
+      }
+    ]
+  },
+  "zonedObservationHasZoneAlerts": false
+}

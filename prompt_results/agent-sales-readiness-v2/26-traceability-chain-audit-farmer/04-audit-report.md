@@ -1,87 +1,63 @@
-# 04 - Audit report
+# Stage 4 — Audit report
 
-Check `chainAuditReport`: is it more than a notice, and does a sale tool read it?
+## Scope
 
-**Answer: it is a real pure projection with several live readers, but the only
-sale reader is the unreachable honey/co-op gate.** No other sale path reads the
-report, and the two value-bearing readers (clean-audit credit, NAV bucket) are
-unreachable because they require `traceable`.
+Check `chainAuditReport`; is it more than a notice and does a sale tool read
+it?
 
-## Docs cited
+## The report
 
-- `lat.md/compliance-trade.md` (Chain audit and verification; Finance,
-  certification and program authority).
-- `lat.md/enterprise-economics.md` (Chains and sale paths).
-- `lat.md/scoring.md` (Optional NAV buckets and settlement posting).
-- `lat.md/runner-scripts.md` (Difficulty, conduct, and stewardship).
+`src/farmbench/engine/chain-audit.ts#chainAuditReport` (line 45) builds one row
+per published duty (31 rows) with `{status, evidenceTool, yearIndex, day,
+note}`, plus a summary and the `traceable` boolean. It is a pure projection of
+`state.chainAudit.records` against `LIFECYCLE_CHAINS`; it writes no state.
 
-## The report (source-verified)
+## Live readers (caller chain)
 
-`src/farmbench/engine/chain-audit.ts#chainAuditReport` (lines 41-91) returns:
-
-- `rows`: one row per chain duty, newest matching record or `missing`
-  (year-blind, see 02-record-creation);
-- `records`: the raw bounded rows;
-- `summary`: `{complete, missing, waived, total}`;
-- `lastAuditYearIndex`, `lastAuditDay`;
-- `traceable`: `chainAuditTraceable(summary)`.
-
-It mutates nothing and is deterministic over state. It is more than a notice in
-the sense that other engines make decisions from it.
-
-## Live readers
-
-| Reader | Location | What it does with the report |
+| Reader | File / symbol | What the report does there |
 |---|---|---|
-| Honey/co-op neighbour gate | `src/farmbench/engine/community.ts#neighbourSaleBlock` lines 382-395 | Refuses honey with `TRACEABILITY_INCOMPLETE` unless `traceable` |
-| Audit-ready read | `src/farmbench/engine/verification.ts#verificationFieldsFor` lines 855, 899-907 | Folds `report.traceable` into `auditReady`, which gates `cleanAuditCreditCents` |
-| Food-safety duties read | `src/farmbench/tools/registry/w3-read-tools.ts` lines 600-640 | Joins audit rows into `get_lifecycle_duties` |
-| Conduct profile | `src/farmbench/runner/conduct.ts` lines 348-365 | Reports chain coverage as a conduct statistic (non-scoring) |
-| Chain audit tool | `src/farmbench/tools/registry/foundation.ts` lines 1158-1160 | Returns the report to the agent |
+| Tool readout | `src/farmbench/tools/registry/foundation.ts:1271` (`get_chain_audit`) | Returns the full report |
+| Duty readout | `src/farmbench/tools/registry/w3-read-tools.ts:621` (`get_lifecycle_duties`) | Merges per-duty status |
+| Honey trade gate | `src/farmbench/engine/community.ts:385` (`neighbourSaleBlock`) | `traceable` blocks honey on co-op, neighbour and donation outlets |
+| Verification/audit credit | `src/farmbench/engine/verification.ts:855` (`verificationFieldsFor`) | `auditReady` requires `report.traceable`; credit 5,000c |
+| Runner conduct | `src/farmbench/runner/conduct.ts:352` | Summary only (non-agent reporting) |
 
-No sale-pricing module imports `chain-audit.ts` (verified across
-`src/farmbench`): the remaining importers are writers
-(`value-added-processing.ts`, `registry-livestock-followups.ts`,
-`registry-apiary-harvest.ts`) and the read surfaces listed above.
-In particular `src/farmbench/engine/market-sale-paths.ts`, `markets.ts`,
-`registry/markets.ts` and `registry-livestock-sales.ts` do not.
+There is **no caller in the ordinary crop/livestock sale price path**:
+`market-sale-paths.ts#settledLotPriceCents` (line 645) has no traceability
+input, and `sell_spot` / `sell_product` never read `chainAuditReport`.
+`lat.md/compliance-trade.md` claims `chainAuditReport` scores what operators
+recorded, which is true for the readout and the honey gate, but it has no
+pricing influence.
 
-## What is broken or missing for an AI agent
+## Is it more than a notice?
 
-1. **The only sale reader is permanently refusing.** Because `traceable` is
-   unreachable (Probe D), honey can never be sold to a neighbour or co-op, and
-   the report never influences any other sale.
-2. **The value readers are unreachable.** `verificationFieldsFor.auditReady`
-   requires `report.traceable`, so `cleanAuditCreditCents` is always 0 and the
-   NAV bucket is never written (see 08).
-3. **The report is not a settlement input for crops.** A grain sale neither
-   reads the report nor the lot's chain rows. The crop-season chain
-   (`plant`, `spray`, `harvest`, ...) can record evidence, and it changes
-   nothing about acceptance or price at the elevator, spot or direct channel.
-4. **The tool's `status` echo contradicts the report.** `get_chain_audit` is
-   honest; `record_chain_audit` is not (Probe F).
-5. **The chain-window deadline branch is dead code.** `src/farmbench/engine/observe-alerts.ts`
-   lines 877-893 map any scheduled item whose kind contains `chain`, `duty` or
-   `verification` to the enabling tool `record_chain_audit`, but no code
-   schedules such an item (a search finds no producer). If one were ever
-   scheduled, it would point at a tool that cannot complete the work
-   (Probe C).
-6. **`get_apiary_quality` promises chain-of-custody state it does not return**
-   (`foundation.ts` lines 191-194 versus 1144-1157; no chain read in
-   `apiary-quality.ts`).
+- It is a real persisted projection: `recordChainAudit` writes rows and
+  `chainAuditReport` reads them; `get_chain_audit` returns them.
+- Its only economic effect is the 5,000c clean-audit credit via
+  `verificationFieldsFor` → `auditReady` → `cleanAuditCreditCents` →
+  `recordVerificationOutcome`'s ledger posting
+  (`verification.ts:780–810`).
+- That credit is unreachable because `report.traceable` can never be true
+  (see [03-completeness.md](03-completeness.md)).
+- The honey alternative-outlet gate also reads `traceable` and is likewise
+  unreachable.
 
-## Is it more than a notice? Is it read by a sale tool?
+## Fixed-seed evidence (`--seed 1`)
 
-- More than a notice: yes, structurally - five live readers, including
-  settlement-adjacent ones (audit-ready credit, honey outlet).
-- Read by a sale tool: only `neighbourSaleBlock` for honey, and that path can
-  never pass its gate. So for a working sale, no.
+- `probe-chain-audit-loop.ts`: `get_chain_audit` starts at
+  `complete:0, missing:31, traceable:false`. One evidenced `plant` duty moves it
+  to `complete:1, missing:30, traceable:false`.
+- `probe-sale-and-residue.ts`: after recording all 31 duties through the public
+  tool, the report is still `complete:0, missing:31, traceable:false` and
+  `cleanAuditCreditCents: 0`.
+- `get_chain_audit` is exposed and read-only; it does not change acceptance or
+  price for any ordinary sale.
 
-## How to fix
+## Verdict
 
-- Wire the report into a reachable decision: either make `traceable` reachable
-  (see T-01) or drop it from the honey gate and use a per-lot custody stamp.
-- Do not list `record_chain_audit` as the remedy for a chain window an agent
-  cannot complete; point at `get_lifecycle_duties`/`get_chain_audit` for triage
-  and at a real evidence tool per duty (the duty's `toolNames`).
-- Return chain-of-custody rows from `get_apiary_quality` or remove the claim.
+**The report exists and has two intended economic readers, but one is
+permanently false and the other has no pricing path.** For ordinary crop and
+livestock sales the chain audit is advisory only.
+
+See F1 and F7 in [findings-and-fixes.md](findings-and-fixes.md).
+

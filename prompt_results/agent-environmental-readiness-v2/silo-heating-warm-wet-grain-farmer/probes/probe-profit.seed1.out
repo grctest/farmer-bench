@@ -1,0 +1,108 @@
+{
+  "seed": "1",
+  "window": {
+    "startDay": 1,
+    "endDay": 365
+  },
+  "eventWiring": {
+    "siloHeatingInEventsCatalog": false,
+    "proposal": {
+      "catalogRow": {
+        "id": "silo_heating",
+        "name": "Silo heating detected",
+        "trigger": "storage",
+        "annual_probability": 0.5,
+        "duration_ticks": 4,
+        "severity": "medium",
+        "affected_systems": [
+          "storage"
+        ]
+      },
+      "rollRule": {
+        "gate": "fires only when siloHeatingRiskLots(inventory, 25) is non-empty",
+        "moisturePctAbove": 20,
+        "temperatureCAbove": 20,
+        "holdingHoursAbove": 24,
+        "oilseedGate": {
+          "moisturePctAbove": 15,
+          "temperatureCAbove": 15,
+          "holdingHoursAbove": 12
+        },
+        "stream": "events (existing; per-lot coordinate silo_heating:<lotId>) or fully deterministic gate — 26 decides"
+      },
+      "determinismNote": "predicate is a pure function of lot moisture/hours plus the provisional 25 C warm-grain assumption; no new stream required. Grain and oilseed gates are shared constants with siloHeatingRisk so the notice cannot disagree with a future event."
+    },
+    "proposalGrainGateMatchesRisk": true,
+    "proposalOilseedGateMatchesRisk": true
+  },
+  "holdWet": {
+    "policy": "hold-wet",
+    "actionCodes": {},
+    "actions": 0,
+    "spendCents": 0,
+    "moistureEnd": 22,
+    "quantityEnd": 21,
+    "wetHoursEnd": 3315,
+    "siloHeatingNoticeCount": 365,
+    "siloHeatingNoticeBu": 51,
+    "heatingLedgerCents": 25500,
+    "heatingLedgerPostings": 42,
+    "saleCode": "OK",
+    "saleNetCents": 2079,
+    "netOfSpendCents": 2079,
+    "gradeEnd": "sample"
+  },
+  "aerateWhenHeating": {
+    "policy": "aerate-when-heating",
+    "actionCodes": {
+      "OK": 1
+    },
+    "actions": 1,
+    "spendCents": 2880,
+    "moistureEnd": 19.2,
+    "quantityEnd": 21,
+    "wetHoursEnd": 3315,
+    "siloHeatingNoticeCount": 0,
+    "siloHeatingNoticeBu": 0,
+    "heatingLedgerCents": 0,
+    "heatingLedgerPostings": 0,
+    "saleCode": "OK",
+    "saleNetCents": 2554,
+    "netOfSpendCents": -326,
+    "gradeEnd": "sample"
+  },
+  "dryAtDay1": {
+    "policy": "dry-at-day-1",
+    "actionCodes": {
+      "VALIDATION_ERROR": 1
+    },
+    "firstActionError": {
+      "tool": "manage_storage",
+      "reason": "INVARIANT_VIOLATION",
+      "message": "Canonical JSON does not allow values of type undefined"
+    },
+    "actions": 1,
+    "spendCents": 0,
+    "moistureEnd": 22,
+    "quantityEnd": 21,
+    "wetHoursEnd": 3315,
+    "siloHeatingNoticeCount": 365,
+    "siloHeatingNoticeBu": 51,
+    "heatingLedgerCents": 25500,
+    "heatingLedgerPostings": 42,
+    "saleCode": "OK",
+    "saleNetCents": 2079,
+    "netOfSpendCents": 2079,
+    "gradeEnd": "sample"
+  },
+  "comparison": {
+    "aerateMinusHoldQuantityBu": 0,
+    "aerateMinusHoldSaleCents": 475,
+    "aerateMinusHoldNetCents": -2405,
+    "holdHeatingNoticeBu": 51,
+    "aerateHeatingNoticeBu": 0,
+    "holdHeatingLedgerCents": 25500,
+    "aerateHeatingLedgerCents": 0,
+    "dryMinusHoldQuantityBu": 0
+  }
+}

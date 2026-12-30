@@ -1,0 +1,100 @@
+{
+  "seed": "1",
+  "committedReference": {
+    "path": "docs/reference/scripted-year-baseline.json",
+    "seed1Attempt": {
+      "seed": "1",
+      "outcome": "completed",
+      "openingNavCents": 35110638,
+      "terminalNavCents": 12064668,
+      "profitCents": -23045970,
+      "profitable": false,
+      "harvestedCropLots": 0,
+      "finalHash": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"
+    },
+    "mechanicScenarioNames": [
+      "pulse_grain_sale",
+      "limit_order_fill",
+      "futures_options_settlement",
+      "grade_moisture_settlement",
+      "specialty_ip_malting_sale",
+      "certification_welfare_sale",
+      "livestock_cull_auction",
+      "machinery_resale_auction",
+      "structure_land_sale",
+      "energy_biogas_ecosystem_credits",
+      "custom_hire",
+      "forage_byproduct_sale"
+    ],
+    "imageryOrSensorScenarios": []
+  },
+  "determinism": {
+    "orderA": {
+      "confidence": 0.808,
+      "values": {
+        "vigour": 0.03,
+        "moisture": 1,
+        "nitrogen": 0.529
+      },
+      "expiresAt": {
+        "yearIndex": 0,
+        "day": 15
+      }
+    },
+    "orderB": {
+      "confidence": 0.808,
+      "values": {
+        "vigour": 0.03,
+        "moisture": 1,
+        "nitrogen": 0.529
+      },
+      "expiresAt": {
+        "yearIndex": 0,
+        "day": 15
+      }
+    },
+    "identical": true
+  },
+  "persistedReadingShape": {
+    "keys": [
+      "id",
+      "fieldId",
+      "productId",
+      "orderedYearIndex",
+      "orderedDay",
+      "validUntilDay",
+      "validUntilYearIndex",
+      "values",
+      "confidence"
+    ],
+    "hasStaleFlag": false,
+    "hasValidUntilYearIndex": true
+  },
+  "clockDerivedOnly": {
+    "stateUnchangedByClockMove": true,
+    "observationAfterDay20": {
+      "orderId": "IMG-F-001-0-1-1",
+      "productId": "satellite_ndvi",
+      "orderedYearIndex": 0,
+      "orderedDay": 1,
+      "validUntilDay": 15,
+      "validUntilYearIndex": 0,
+      "confidence": 0.808,
+      "fresh": false,
+      "daysToExpiry": -5,
+      "nitrogenFactor": 0.888,
+      "irrigationFactor": 0.7,
+      "enablingTool": "order_imagery"
+    },
+    "alertsAfterDay20": [
+      {
+        "id": "imagery:IMG-F-001-0-1-1",
+        "kind": "event",
+        "message": "Imagery reading for F-001 is stale",
+        "severity": "medium",
+        "enablingTool": "order_imagery",
+        "daysToExpiry": -5
+      }
+    ]
+  }
+}

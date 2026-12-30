@@ -1,38 +1,85 @@
-# Stage 3 — Method choice: two disposal vocabularies and which one clears the clock
+# 03 — Method choice
 
-**Stage verdict: Partial.** Both paths now record the shared `dispose` duty and both clear the Night compounding clock (DS-01 resolved). However, the primary `husbandry_task` path cannot express a method through its provider-facing schema, and the two paths diverge on price, prerequisites and sale-gate clearance.
+Compare `husbandry_task task=dispose` (`renderer|compost`, compost needs fresh
+bedding) with `manage_predation action=dispose` (`render|compost|bury`, requires
+predation registration); verify which path records completion and clears the
+clock.
 
-## Evidence matrix
+Evidence class: **source-verified**. Runtime not re-probed.
 
-| Claim | Label | Source |
+## The two disposal tools
+
+| | `husbandry_task` (`task=dispose`) | `manage_predation` (`action=dispose`) |
 |---|---|---|
-| `husbandry_task task=dispose` accepts `method`/`disposalMethod`, maps `renderer`→`render`, allows only `render|compost`, and rejects `COMPOST_COLD` without bedding within 30 days | source-verified | `src/farmbench/tools/registry/animal-care.ts:677-752` |
-| Provider-facing `husbandry_task` schema declares `task`, `herd_id`, `instructionText` but **not** `method`/`disposalMethod` | source-verified | `src/farmbench/tools/registry.ts#mutationToolArgKeys:392-413,#fallbackInputSchema:435-465`; committed shard `docs/reference/tools/livestock-4.json:9-219` |
-| Dispatch validation uses the broad domain schema, so a caller that knows the hidden key can still pass `method` | source-verified | `registry.ts:882-885`, `#validationSchemaFor:260-279`, `#VALIDATION_ARG_KEYS:637-651` |
-| `manage_predation action=dispose` accepts `render|compost|bury`, requires a predation seam (`NOT_FOUND` otherwise) and calls `chooseDisposalMethod` | source-verified | `src/farmbench/tools/registry/predation.ts:98-121`; `src/farmbench/engine/predation.ts#chooseDisposalMethod:746-779` |
-| `chooseDisposalMethod` records the shared duty via `recordDisposalCareTask` and stores `disposalMethod` on the seam | source-verified | `predation.ts:761-777` |
-| `husbandry_task` dispose filters dead individual rows; `manage_predation` dispose does not | source-verified | `animal-care.ts:775-789` vs `predation.ts:746-779` |
-| `DISPOSAL_METHODS` prices render 1,800 / compost 400 / bury 600 and scales predation (0.85/0.9/1) and disease (0.75/0.85/1) exposure | source-verified | `predation.ts#DISPOSAL_METHODS:138-167` |
-| Both paths' dispose ordinals feed `pairedDisposalClear`, which clears the compounding clock | source-verified | `care.ts#recordDisposalCareTask:746-752`, `#pairedDisposalClear:724-743`; `livestock-husbandry.ts#staleDisposalClock:1556-1560` |
+| Registration | `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` (order 90) | `src/farmbench/tools/registry/predation.ts#predationToolEntries` (order 95.4) |
+| Domain / phase | livestock / `M/A/E` | livestock / `M/A/E` |
+| Availability | `available: state.livestock.length > 0`, prerequisite `livestock` | always listed; handler requires a registered herd (`chooseDisposalMethod` → `NOT_FOUND` unless `herd.predation !== undefined`) |
+| Vocabulary | `method` / `disposalMethod`, normalising `renderer`→`render`; allowed `render`, `compost` | `method`; allowed `render`, `compost`, `bury`; anything else `VALIDATION_ERROR` |
+| Precondition | herd exists; fresh bedding within 30 days for `compost` (`COMPOST_COLD`); cash ≥ cost | herd exists and registered; for zero carcasses returns free standing set; cash ≥ fee |
+| Cost | `CARE_TASK_SPECS.dispose` 2 500 + render 5 000 / compost 1 500 (+ bound crew wage) | `DISPOSAL_METHODS`: render 1 800 / compost 400 / bury 600 |
+| Late fine | 15 000 + `-2` health if `disposalClock.code === 'DISPOSAL_LATE'` | none |
+| Records completion | via `recordCareTask(wagePaid, herdId, 'dispose', clock)` (generic handler path) | `recordDisposalCareTask` → `recordCareTask(..., 'dispose', ...)` |
+| Clears clock | yes via `pairedDisposalClear` on `care.recentTasks` | yes, same authority |
+| Clears dead individual rows | yes (`individuals` filtered of `status/healthStatus === 'dead'`) | **no** (F4) |
+| Rejection is non-destructive | yes: `VALIDATION_ERROR` / `COMPOST_COLD` return the original `state`, discarding the already-computed `wagePaid`/`next` | yes: rejects before `pay`/`record` |
 
-## Complete trace
+## The shared pairing authority
 
-- **Public tools/exact schemas.** `husbandry_task` (order 90, domain livestock, phase `M/A/E`, `available: state.livestock.length>0`, `prerequisite:'livestock'`), provider keys include `task`, `action`, `verb`, `herd_id`, `instructionText`; dispatch keys are the broad livestock domain set. `manage_predation` (order 95.4, phase `M/A/E`, no availability gate), provider keys `action`/`verb`, `herd_id`, `method`, `control_id`, `permit`.
-- **Registration/availability.** `TOOL_REGISTRY` assertion rejects duplicate names (`registry.ts:907-917`); exactly one entry each for `husbandry_task` and `manage_predation`. `availableToolsForState` hides nine other livestock mutations until `hasDomain(state,'livestock')`; neither disposal path is in that set (`registry.ts:1041-1051`).
-- **Handler.** `animal-care.ts#invoke` `rawTask==='dispose'` branch; `predation.ts#invoke` `case 'dispose'`.
-- **Engine mutation.** `animal-care.ts`: `payCost` 2,500 care + 1,500 compost or 5,000 render (+15,000 late), optional −2 health, remove dead individuals. `predation.ts`: `pay` 1,800/400/600 to `veterinary`, `recordDisposalCareTask`, set `predation.disposalMethod`.
-- **Scheduler/Night caller.** Neither tool runs at Night; both are synchronous `M/A/E` handlers. Night just consumes the recorded duty via `staleDisposalClock`/`uncollectedCarcassCount`/`deadStockDisposalGate`.
-- **Persisted state/invariants.** `herd.care.recentTasks` (`dispose`, bounded 20 per herd by `care.ts#MAX_CARE_TASK_RECORDS`), `herd.predation.disposalMethod` validated by `invariants-livestock.ts#assertPredationState:429-432`, `herd.individuals`, ledger once keys.
-- **Observation/alert.** `get_observation.sales.disposal.disposed` uses `>=` (`observe-views.ts:1597-1600`) while `pairedDisposalClear` uses `>`; `predation.ts#deadStockDisposalGate` publishes `DEAD_STOCK_OVERDUE` naming `manage_predation`.
-- **Ledger/NAV.** Both paths post balanced expense/cash entries; deadstock write-offs already occurred at death (`livestock-value.ts#livestockWriteOffEntries`).
-- **Exact symbols.** `animal-care.ts:677-790`, `predation.ts:98-121,746-779,138-167`, `care.ts:724-752`, `registry.ts:392-413,435-465,622-624,738-785`, `docs/reference/tools/livestock-4.json:9-219`.
+`src/farmbench/engine/care.ts#pairedDisposalClear` pairs each disposed ordinal
+with the earliest later death ordinal (`ordinal > death`, one disposal clears
+one carcass). `deadStockDeadlineHours` / `deadStockCompliance` are reused from
+`waste-system.ts`. `staleDisposalClock` and `disposalClock` both call it.
 
-## Verdict on "which path clears the clock"
+Two facts follow that the agent cannot see:
 
-- **Compounding clock:** both paths clear it by writing a `dispose` care task; this is DS-01 resolved.
-- **Sale gate:** only the `husbandry_task` path removes dead individual rows, so `livestockSaleGate`'s `DEADSTOCK_NOT_SALEABLE` check (`livestock-sale-gate.ts:668-685`) can reopen after that path; the predation path leaves the gate blocked (DS-11).
-- **Method choice:** only the predation path is provider-advertised with `method` on the primary surface; `husbandry_task` defaults to `render` when the hidden key is omitted (DS-05).
+1. **The ledger is bounded at 20 records** (`MAX_CARE_TASK_RECORDS = 20`,
+   `care.ts`; `recentTasks.slice(-20)`), while death movements are retained for
+   256 rows (`HERD_MOVEMENT_CAP = 256`, `livestock-movements.ts`). After 20
+   care records (e.g. ~10 days of `feed`+`water`), the `dispose` record is
+   evicted and every historical death row becomes "outstanding" again. This is
+   F1.
+2. **One disposal record per phase** — `recordCareTask` returns unchanged when
+   `careTaskClaimedThisTick(herd, 'dispose', clock)` is true. So a herd with
+   two carcasses can only clear one per phase in either tool; a second call in
+   the same phase is a silent no-op (no rejection code). This is F5/part of F4
+   recovery friction.
 
-## Residual findings
+## Which path clears the clock?
 
-DS-01 resolved (do not re-report). Open: DS-05 (Medium provider-schema gap), DS-11 (Low sale-gate divergence), DS-02 (wrong remedy hints).
+Both. `recordDisposalCareTask` and the generic `recordCareTask` write the same
+`CareTaskRecord` with `task: 'dispose'`; `pairedDisposalClear` cannot tell the
+paths apart. The cheaper path is `manage_predation` (1 800 vs 7 500 for render)
+but it requires the free `manage_predation action=register` first, which also
+turns on the predation seam (deaths become possible from predators). Also note
+`chooseDisposalMethod` charges `state.finance.cashCents < profile.costCents`
+without clamping; the `husbandry_task` path checks `totalCostCents` including
+the crew wage.
+
+## Findings at this stage
+
+- **F4 (High):** `chooseDisposalMethod` (`predation.ts`) never removes dead
+  `individuals`, so after `manage_predation action=dispose` the herd's
+  `DEADSTOCK_NOT_SALEABLE` gate (`livestock-sale-gate.ts`) still blocks every
+  live sale, while `livestock-systems` claims a paid disposal retires the dead
+  rows and clears the gate. Recovery requires a second, separately-charged
+  `husbandry_task task=dispose`.
+- **F1 (Critical):** completion is not durable — the dispose care record is
+  evicted after 20 care records and the clock restarts on already-disposed
+  carcasses.
+- **F5 (Medium):** the disposal method is a free, permanent risk multiplier even
+  with no carcass pending (`chooseDisposalMethod` returns cost 0 and stores
+  `disposalMethod`; `predationRisk` multiplies by 0.85 render). See 05.
+- **F10 (Medium):** the two tools offer materially different vocabularies and
+  price ladders for the same state change, with no readout comparing them;
+  `husbandry_task` has no `bury`, `manage_predation` has no late fine.
+
+## Gate assessment
+
+- Exposed: pass.
+- Reachable: pass, with hidden prerequisite (registration) for the second tool
+  and hidden bedding age for compost.
+- Executed: pass (state mutates, money is posted, clock clears at the moment
+  of the call).
+- Effective: **partial** (clock cleared, but pairing is not durable and the
+  deadstock sale gate is not cleared by one of the two paths).
+- Repeatable: **fail** (F1 makes a second cycle re-charge disposed stock).

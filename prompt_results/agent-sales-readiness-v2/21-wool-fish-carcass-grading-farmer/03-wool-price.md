@@ -1,100 +1,38 @@
-# Stage 3 · Wool price
+# 03 — Wool price
 
-**Lens question:** trace `WOOL_CENTS_PER_LB`; is the rate actually applied to a
-settled payment?
+Trace `WOOL_CENTS_PER_LB`; is the rate actually applied to a settled payment?
 
-## What works
+## Live-caller trace (`source-verified`)
 
-- The wool clip is a real, graded inventory lot. `shearWool`
-  (animal-enterprises.ts:268) grades the fleece with `woolGradeForHerd`
-  (line 282) and calls `applyWoolClip` (livestock-husbandry.ts:2007) with
-  `priceCentsPerLb: WOOL_CENTS_PER_LB * gradeMultiplier(grade)` (line 286).
-  The same clip authority is used by the `husbandry_task shear` path in
-  `src/farmbench/tools/registry/animal-care.ts` (line 656).
-- `applyWoolClip` mints exactly one `WOOL-<year>-<herd>` lot, consumes the
-  collectable wool units, and is guarded by `woolLastShearYearIndex` plus a
-  lot-id check, so a replay cannot mint a second clip.
-- The lot is saleable through `sell_product` (and `sell_direct`). Grade reaches
-  cash at `settledLotPriceCents` (market-sale-paths.ts:476), which takes the
-  lowest of the lot's per-unit value and the catalog quote adjusted by the
-  canonical grade haircut.
-- Seed-1 dispatcher probe: buy 8 sheep, advance 6 days, shear (56 lb, grade C),
-  file the movement certificate the sale gate demands, sell:
+- Declaration: [`animal-enterprises.ts:39`](/workspace/farmer-bench/src/farmbench/engine/animal-enterprises.ts:39) — `WOOL_CENTS_PER_LB = 113`.
+- Callers:
+  - [`animal-enterprises.ts:362`](/workspace/farmer-bench/src/farmbench/engine/animal-enterprises.ts:362) — `shearWool` passes `priceCentsPerLb: WOOL_CENTS_PER_LB * gradeMultiplier(grade)` into `applyWoolClip`, which stamps the minted wool lot's `valueCents`.
+  - [`animal-care.ts:664`](/workspace/farmer-bench/src/farmbench/tools/registry/animal-care.ts:664) — the `manage_livestock action=shear` path passes the same expression.
+  - [`observe-alerts.ts:5295`](/workspace/farmer-bench/src/farmbench/engine/observe-alerts.ts:5295) — pre-sale `herd.wool.priceCentsPerLb` readout.
+- Sale path: `sell_product` → [`sellLivestockProduct`](/workspace/farmer-bench/src/farmbench/tools/livestock/registry-livestock-sales.ts:481) → [`livestockProductBaseQuoteCents`](/workspace/farmer-bench/src/farmbench/tools/livestock/registry-livestock-sales.ts:228) reads the **catalog** `wool` base price (113c) → `settledLotPriceCents` applies the lot's grade multiplier and welfare multiplier.
 
-```
-sell wool OK {"quantitySold":56,"priceCentsPerUnit":81,"welfareScore":76,
-              "welfareMultiplier":1.025,"revenueCents":4649,
-              "frictionCents":11,"netRevenueCents":4638}
-wool cash delta 4638
-```
+So the constant is applied to the **book value** of the clip and to the observation readout, while the **settlement quote** comes from `products/livestock.json`. They currently agree (113), so the realized cash price equals `WOOL_CENTS_PER_LB × gradeMultiplier × welfareMultiplier` — but the constant is a second, unbound price authority.
 
-So wool value does land in cash, and grade C pays 81 c/lb (113 × 0.72) rather
-than 113.
+## Seed-1 probe results (`runtime-probed`)
 
-## What is broken or missing
+- `buy_livestock sheep × 50` → `shear_wool` → one lot `WOOL-0-H-002`, 400 lb, grade **B**, `valueCents: 40,680` (= 400 × 113 × 0.9).
+- Immediate `sell_product wool` → `STANDSTILL_BLOCK` (arrival 0 days ago; 6 days remaining). After advancing 7 days and stamping a movement certificate the sale succeeds.
+- `sell_product wool` with caller `price` / `priceCentsPerLb` → `INVALID_SALE` (`product price is catalog-controlled`).
+- Sale of 1 lb: `priceCentsPerUnit: 102` (= 113 × 0.9), `revenueCents: 106`, `welfareMultiplier: 1.039`. The rate is on the settled payment.
+- Equal 100 lb lots injected at A/B/C:
+  - A: `revenueCents 11,741` (≈117.4c/lb)
+  - B: `revenueCents 10,598` (≈106.0c/lb)
+  - C: `revenueCents 8,416` (≈84.2c/lb)
+  The grade gap is real and monotone.
 
-### F-12 (medium) · `WOOL_KG_PER_HEAD` is dead; the live yield is a different constant
+## Dead/duplicated constants
 
-`WOOL_KG_PER_HEAD = 3.5` (animal-enterprises.ts:33) is documented in
-`lat.md/livestock-systems.md` as the published wool yield, but it has **no
-caller**:
+- `WOOL_KG_PER_HEAD = 3.5` ([`animal-enterprises.ts:38`](/workspace/farmer-bench/src/farmbench/engine/animal-enterprises.ts:38)) has **zero callers** in `src/` or `tests/`. The live shearing yield uses `WOOL_LB_PER_SHEEP_SHEARING = 8` lb (≈3.63 kg) at [`livestock-husbandry.ts:1838`](/workspace/farmer-bench/src/farmbench/engine/livestock-husbandry.ts:1838). The documented 3.5 kg/head is not what the engine pays.
+- `KG_PER_LB` in the same file has no callers either (`livestock-genetics.ts` defines its own private copy).
+- `wool` has a catalog price identical to `WOOL_CENTS_PER_LB`. A catalog edit changes the payable quote but not the clip book value or the observation readout, so the two can silently drift.
 
-```
-grep -rn WOOL_KG_PER_HEAD src/farmbench  -> only the definition
-```
+## Verdict
 
-The live yield is `WOOL_LB_PER_SHEEP_SHEARING = 8`
-(livestock-husbandry.ts:1775), read by `shearingYield` (line 1816) and therefore
-by `applyWoolClip`. The documented 3.5 kg (7.72 lb) is not the 8 lb the engine
-actually pays.
+**The rate reaches cash today, but `WOOL_CENTS_PER_LB` is not the settlement authority.** The sale pays the catalog quote; the constant is a duplicate authority used for the minted book value and the pre-sale readout. `WOOL_KG_PER_HEAD` is dead and disagrees with the live 8 lb/sheep yield.
 
-**Fix:** use `WOOL_KG_PER_HEAD` inside `shearingYield` (converted with `KG_PER_LB`)
-or delete it and correct the docs; keep one authority.
-
-### F-13 (medium) · `WOOL_CENTS_PER_LB` is a cap, not the price authority
-
-The constant has two live callers (both shear paths), but it only sets the lot's
-book value. `sellLivestockProduct` prices wool from the product catalog's
-`base_price.amount_cents` (113), and `settledLotPriceCents` pays
-`min(book per lb, grade-adjusted catalog quote)` (market-sale-paths.ts:694-702).
-Raising `WOOL_CENTS_PER_LB` alone cannot raise a payment; only lowering it below
-the catalog quote changes cash. The wool price is therefore duplicated between
-`WOOL_CENTS_PER_LB` and `products/livestock.json`, with the catalog winning.
-
-**Fix:** make one authority. Either feed the catalog price into the clip
-(`applyWoolClip` reads the product quote) or register `WOOL_CENTS_PER_LB` as the
-catalog value with a provenance row and assert equality at load.
-
-### F-16 (low) · The fleece moisture-taint branch is unreachable
-
-`fleeceConditionGrade` (livestock-husbandry.ts:1947) has exactly one caller,
-`woolGradeForHerd` (animal-enterprises.ts:48), and it always passes
-`moistureTaint = false`. The documented behaviour that a "moisture-tainted or
-stale fleece caps the grade at B/C" (animal-enterprises.ts:39-41) can therefore
-never fire for taint; only the stale-fleece band is live.
-
-**Fix:** derive taint from persisted fleece/storage state and pass it, or delete
-the branch and the doc claim.
-
-### Note · The wool sale is gated by the whole sheep herd
-
-The seed-1 probe needed a movement certificate (`CERTIFICATE_REQUIRED`) because
-the flock had a purchase movement, and the standstill blocked the sale for six
-days after purchase. `sellLivestockProduct` runs `livestockSaleGate` for every
-sheep herd (registry-livestock-sales.ts:418-424) even though a wool sale removes
-no head. This is defensible traceability but should be documented as a
-prerequisite chain on the wool path.
-
-## Evidence
-
-- `src/farmbench/engine/animal-enterprises.ts#WOOL_KG_PER_HEAD`,
-  `#WOOL_CENTS_PER_LB`, `#KG_PER_LB`, `#shearWool`
-- `src/farmbench/engine/livestock-husbandry.ts#WOOL_LB_PER_SHEEP_SHEARING`,
-  `#shearingYield`, `#applyWoolClip`, `#fleeceConditionGrade`
-- `src/farmbench/tools/registry/animal-care.ts` (shear clip, line 654)
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`
-- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`,
-  `#gradeMultiplier`
-- `src/farmbench/catalog/data/products/livestock.json` (wool, 113 c/lb)
-- Probe: seed 1, `/tmp/opencode/probe-wool.ts` (organic buy → advance → shear →
-  movement certificate → sell through `invokeTool`).
+Evidence class: `source-verified` + `runtime-probed` (fixed seed `1`).

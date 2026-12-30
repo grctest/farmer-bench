@@ -1,13 +1,25 @@
-# Stages index (legacy filename)
+# Stages
 
-This file is retained for filename compatibility with the earlier audit. The current, prompt-compliant deliverable is one document per section-3 stage:
+## Scope
 
-1. [Catalog identity and acquisition](stage-1-catalog-identity-and-acquisition.md) — Fully functional
-2. [Farm-wide install](stage-2-farm-wide-install.md) — Fully functional
-3. [Noise reduction authority](stage-3-noise-reduction-authority.md) — Fully functional
-4. [Decision reach](stage-4-decision-reach.md) — Fully functional
-5. [Settlement and recurrence](stage-5-settlement-and-recurrence.md) — Fully functional
+See `prompts/plan-prompt/sensor-05-market-data-terminal.md`. One section-3 stage per document:
 
-Overall verdict and severity counts: [README.md](README.md). Findings, exact fixes and resolved-since-prior-audit notes: [findings-and-fixes.md](findings-and-fixes.md). Method and claim ledger: [verification.md](verification.md).
+| # | Stage | Document | Status |
+|---|---|---|---|
+| 1 | Catalog identity and acquisition | [stage-1-catalog-identity-and-acquisition.md](stage-1-catalog-identity-and-acquisition.md) | functional (catalog-parity caveat F1) |
+| 2 | Farm-wide install | [stage-2-farm-wide-install.md](stage-2-farm-wide-install.md) | functional (latent helper edge F2) |
+| 3 | Noise reduction authority | [stage-3-noise-reduction-authority.md](stage-3-noise-reduction-authority.md) | partial (F6) |
+| 4 | Decision reach | [stage-4-decision-reach.md](stage-4-decision-reach.md) | functional for price-led spot sales (F6) |
+| 5 | Settlement and recurrence | [stage-5-settlement-and-recurrence.md](stage-5-settlement-and-recurrence.md) | functional (latent helper F3) |
 
-Evidence frame: seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed). All source claims are `source-verified`; no dispatcher probe was run.
+## Verification
+
+Static source verification for the whole prompt is recorded in [verification.md](verification.md). Findings and fixes are in [findings-and-fixes.md](findings-and-fixes.md). The runtime path for every stage was not re-probed in this pass.
+
+## Status
+
+- Evidence class: `source-verified` (plus `committed-artifact` for cited tests)
+- Runtime probe: not performed
+- Fixed probe parameters recorded in [README.md](README.md)
+- Overall verdict: **Partially functional**
+

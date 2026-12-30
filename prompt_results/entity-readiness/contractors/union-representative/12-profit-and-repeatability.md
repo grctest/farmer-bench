@@ -1,50 +1,63 @@
-# Stage 12 - Profit and repeatability
+# 12 — Profit and repeatability
 
-**Stage question (section 3.12):** reconcile the 5,000c cost against the value of correct wage/condition advice in a fixed-seed season; a second engagement must work with a fresh 1-day lag. Report technical support and economic viability separately; do not infer value from a scripted reference or a single seed.
+## Scope
 
-**Fixed context:** seed `contractors-union-representative`; ruleset `realism_v1`; opening `buildStartingState(loadCatalogBundle())` (opening cash 10,000,000c, no workers); horizon 365 days. Source-only; runtime **not re-probed**, so this is an analytic reconciliation, not a measured season P&L.
+Reconcile the 5,000¢ cost against the value of correct wage/condition advice in
+a fixed-seed season; a second engagement must work with a fresh 1-day lag;
+report technical support and economic viability separately; do not infer value
+from a scripted reference or a single seed.
 
 ## Evidence matrix
 
-| Gate | Check | Evidence | Class |
+| Check | Result | Evidence class | Source |
 |---|---|---|---|
-| Executed | First engagement | Books, resolves at Night, persists (`consultation.ts` :367-788) | source-verified |
-| Executed | Second engagement | Works with a fresh arrival after the 90-day duplicate window or with a different brief; the 6/specialist/year cap bounds it (:103, :429-462) | source-verified |
-| Executed | Same brief twice | Refused within 90 days with `DUPLICATE_CONSULT` (:429-448); same `requestKey` refused until the record is gone (:417-427) | source-verified |
-| Effective | Positive value path | **None found.** No scoring, conduct, reputation, wage, condition, compliance or production variable reads a union consultation (stages 2, 7, 9, 10, 11) | source-verified |
-| Effective | Negative value path | A reply with confidence < 0.6 or `seek_second_opinion` blocks `pay_payroll` (`consultation.ts` :1293-1318; `labor-payroll.ts` :51-62). Overdue payroll compounds at `PAYROLL_LATE_RATE_PER_DAY = 0.02` (`labour-management.ts` :575, :770-783) and late pay raises resignation risk (`crew-morale.ts#resignationRisk`) | source-verified |
-| Effective | Probability of a block | `q = briefQuality`; for union `P(block) = clamp(3.8 - 4q, 0, 1)`. 12-char brief (q=0.66): 1.0. 40-char (q=0.8): 0.6. 80+-char (q=1): 0. A padded brief guarantees no block | source-verified arithmetic |
-| Settled | Fee is sunk at request | The fee posts before the reply (`consultation.ts` :523-539); NAV falls 5,000 immediately | source-verified |
-| Observable | Value is reported anywhere | No union value/standing/outcome readout exists; status reports only the record and caps (`registry/consultation.ts` :211-278) | source-verified |
+| Fixed seed / ruleset / scenario recorded | not exercised — source-only pass | source-verified (documentation) | this report |
+| Cost | 5,000¢ per accepted request | source-verified | `consultation.ts:83-90`, `:557-576` |
+| Value (positive) | **none**: a confident union reply changes no wage, no working condition, no compliance/capacity variable | source-verified | `consultation.ts:1430-1500` |
+| Value (negative) | adverse/stale advice blocks `pay_payroll`; late payroll compounds `payrollPenaltyNight` | source-verified | `labor-payroll.ts:51-62`; `finance/payroll-night.ts:95-140` |
+| Repeatability | a second engagement works with a fresh 1-day lag (records retained up to 6/specialist/year, 24/year) | source-verified | `consultation.ts:476-491` |
+| Repeat cap | 7th union request in a year → `RECORD_CAP_EXCEEDED` | source-verified | `consultation.ts:483-489` |
+| Rebooking after expiry | stale advice → rebook; the identical brief is deduped for 90 days, so a reworded brief is required | source-verified | `consultation.ts:455-475`, `:1486-1490` |
+| Second opinion cost | `resolve_second_opinion` costs 0 (extension bulletin) or a second paid consult; it clears no union gate | source-verified | `consultation.ts:1243-1345`, `:1476-1500` |
+| Profit measurement | fee flows into NAV via cash; no consultation asset | source-verified | `scoring.ts:944`, `:1408-1468` |
 
-## Complete trace
+## Analysis
 
-- **Public tool:** `consult_union_rep`, `manage_consultation`, `pay_payroll`, `pay_bonus`, `hire_worker`.
-- **Handler:** `requestConsultation`, `advanceConsultationNight`, `unionRepLabourBlock`, `pay_payroll` invoke.
-- **Engine mutation:** record + fee; reply fields; payroll posting/accrual.
-- **Night caller:** `advanceConsultationNight` (`finance-system.ts` :184); `payrollPenaltyNight` (`finance/payroll-night.ts` :19-60).
-- **Persisted state/invariants:** consultation seam; ledger; `wagesPayableCents`.
-- **Observation/alert:** consultation cards; payroll penalty notices.
-- **Ledger/NAV:** fee posting; payroll posting; penalty posting; `scoreFarmRun`.
-- **Symbols:** `SPECIALISTS.union_rep`, `unionRepLabourBlock`, `payrollPenaltyCents`, `PAYROLL_LATE_RATE_PER_DAY`, `resignationRisk`, `scoreFarmRun`.
+Source-derived expected value (no runtime probe):
 
-## Reality vs intent
+- **Cost:** 5,000¢ each time.
+- **Benefit:** the union reply has no positive branch. Every "good" reply
+  produces only the same state the farmer had before booking (payroll allowed).
+- **Risk:** a low confidence (< 0.6) yields `seek_second_opinion` →
+  `BELOW_ACTION_THRESHOLD` on `pay_payroll`. Given `briefQuality = clamp(0.6 +
+  len/200, 0.6, 1.0)` and `confidence ∈ [accuracy*briefQuality − bias − 0.1,
+  ... + 0.1]`, short briefs clear 0.6 only rarely; a long brief (≥ ~80 chars)
+  clears typically. A block near the 7-day payroll deadline compounds
+  `payrollPenaltyCents = (1 + rate)^days − 1` on the overdue bill.
+- **Conclusion:** the engagement is negative expected value for an unconstrained
+  agent. It becomes sensible only if a benchmark strategy requires a labour
+  consult (e.g. to demonstrate the consultation path) or if URN-02 is fixed to
+  add a real positive outcome.
 
-**Technical support: yes.** A second engagement is mechanically possible: a new brief (or the same brief after 90 days) books a new record with a fresh 1-day arrival, the record resolves at the next Night, and the annual/specialist caps bound repetition. Nothing in the repetition path double-charges or corrupts state.
+## Repeatability
 
-**Economic viability: no, on current source.** The engagement is strictly dominated by not engaging:
+- Booking a second union consult in the same year works (up to 6/year),
+  with a fresh 1-day lag and its own record/id.
+- Booking the *same* brief within 90 days is rejected (`DUPLICATE_CONSULT`);
+  the agent must change the brief.
+- Expiry is 90 days from arrival (inclusive on expiry day); a stale record
+  yields the payroll block and a new booking is required to clear it.
 
-- Cost: 5,000c, certain, sunk at booking.
-- Benefit: zero - no engine variable improves.
-- Risk: a block on payroll with compounding penalties and turnover risk, whose probability is 1.0 for short briefs, 0.6 for a 40-character brief, and 0 for a padded 80+ character brief.
+## Verdict
 
-Even in the best case (padded brief, no block) the terminal NAV is exactly 5,000c lower than the no-consult counterfactual. In the worst case it is 5,000c plus the late-payroll penalty and morale/resignation cost. One seed cannot establish a positive value because the value is structurally absent; this is an impossibility argument from source, not a profitability inference from a reference run.
+**Partially functional** (source-verified; not runtime-probed).
+
+Technical support is functional (booking/resolution/ledger), but economic
+viability is negative as currently implemented; value cannot be inferred from
+a reference/scripted run or a single seed, and no such run was performed.
 
 ## Findings
 
-- **UR-03 (High)** - the 5,000c fee buys no benefit and can only block payroll; negative expected value.
-- **UR-11 (Low)** - retention can drop a still-blocking record, and ids are not globally monotonic.
-
-## Stage verdict
-
-**Repeatable technically; not economically viable.** The second cycle works, but the fixed-seed 365-day reconciliation shows a non-positive payoff for every brief length.
+- URN-02 (Medium): no wage/condition value; only a payroll gate.
+- URN-03 (Medium): advertised second-opinion recovery does not clear the gate.
+- URN-04 (Medium): published 1-day lag is one day optimistic.

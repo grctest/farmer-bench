@@ -1,34 +1,42 @@
-# Stage 7 — Growth and monitoring (oats)
+# Stage 07 — Growth and monitoring
 
-**Stage result: fully functional.**
-Persona: seed `1`, `realism_v1`, `standard`, 365 d. Source-verified; runtime not re-probed.
+## Scope checked
 
-## Complete trace
-
-| Gate | Current reality | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `get_field_status` and `get_observation` publish stand stage, GDD accrued/target, population, predicted flowering, water/N stress, Ky diagnostics, hail/frost/heat damage and next enabling tools. | `observability.ts#getFieldStatus` ~700–950; `observe.ts#buildObservation`; `observe-views.ts` ~3850 | source-verified |
-| Reachable | Stand creation occurs at planting completion (whole-field and zoned) with catalog-derived GDD base/target and valuation terms. | `phenology.ts#createCropStand` (442); `crop-completion.ts` ~1122; `crop-zone-commit.ts` ~812/887 | source-verified |
-| Executed | `advanceCropStandTick` is the live per-day authority (called by `crop-completion.ts` 1896 and `crop-zones.ts` 821). The prompt-named `advanceStandDayWithClimate` is test-only and has no production caller, consistent with the prompt note. | `phenology.ts#advanceCropStandTick` (700), `#advanceStandDayWithClimate` (1212, no callers); `agronomy.ts` per-tick pass | source-verified |
-| Effective | `gddForDay`, `stageForGdd`, `stageForStandGdd`, `solarGddModifier`, `effectiveGddForDay`, `photoperiodFactor` are current stage authorities; maturity requires 1,100 GDD at 4.4 °C base. | `phenology.ts#gddForDay` (508), `#stageForGdd` (534), `#stageForStandGdd` (650), `#effectiveGddForDay` (1147), `#solarGddModifier` (1186), `#photoperiodFactor` (1095) | source-verified |
-| Effective | `vernalizationProgress` is correctly irrelevant for oats: `vernalization_included:false` and `photoperiodResponseClassForStand` returns `day_neutral`. | `oats.json#gdd.vernalization_included`; `phenology.ts#stageForStandGdd` 665–673; `agronomy.ts#photoperiodResponseClassForStand` 293–299 | source-verified |
-| Effective | `dailyQualityProduct` is stage-gated and folds stress into a persistent geometric daily product; `yieldPotential × cumulativeQuality` is the settlement basis. | `phenology.ts#dailyQualityProduct` (831); `yield.ts#biologicalYield`; `crop-completion-harvest.ts` biological yield | source-verified |
-| Effective | `predictedFloweringDayFor` publishes an advisory date; anthesis p10/p50/p90 and frost-margin projections are advisory observability views, not settlement. | `phenology.ts#predictedFloweringDayFor` (22), `#projectedAnthesisDayPercentiles`, `#frostEscapeProjectionFor`; `observability.ts` 713–722 | source-verified |
-| Observable / recoverable | A lagging stand is visible via `emergedPlantsPerAcre`/`targetPlantsPerAcre`/`populationFactor`; approaching boot–anthesis drought is visible via `waterStressKyStage` and `waterStressKyDiagnostics`; alerts enable `irrigate_field`/`replant`. | `w3-read-tools.ts#establishmentBlockFor` (85); `observability.ts` 910–950; `agronomy.ts#waterStressKyDiagnostics` (205) | source-verified |
-| Settled | Standing-crop value scales by `gddAccrued/gddTarget` capped at 1; failed/non-annual stands value zero; included in NAV holding mark. | `crop-valuation.ts#growingCropValueCents`; `scoring.ts#scoreFarmRun`; `state/nav.ts#navFor` | source-verified |
+Stages planted → emergence → vegetative → flowering/boot → grain fill → mature;
+`createCropStand`, `gddForDay`, `stageForGdd`/`stageForStandGdd`,
+`advanceCropStandTick`, `photoperiodFactor`, `vernalizationProgress` irrelevance;
+`dailyQualityProduct` stage-gating; `get_field_status` population, stage, predicted
+flowering, water/N stress and next enabling tool.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| 1,100 GDD @ 4.4 °C drives stage | source-verified | `oats.json`, `phenology.ts#gddForDay/#stageForStandGdd` |
-| no vernalization / day-neutral | source-verified | `oats.json`, `agronomy.ts#photoperiodResponseClassForStand` |
-| live stand tick is `advanceCropStandTick` | source-verified | `crop-completion.ts` 1896, `crop-zones.ts` 821 |
-| stage-gated daily quality | source-verified | `phenology.ts#dailyQualityProduct` |
-| lagging stand / drought visible in field status | source-verified | `establishmentBlockFor`, `observability.ts` Ky block |
-| flowering date observable | source-verified | `predictedFloweringDayFor`, `observability.ts` |
+| Gate | Surface | Registration / availability | Handler / mutation | Persisted state | Observation / ledger | Source symbol | Class | Result |
+|---|---|---|---|---|---|---|---|---|
+| Stand creation | `plant_field` completion | planting | `createCropStand` sets stage `planted`, GDD, `predictedFloweringDay`, empty history | `cropStand` | field status | `engine/phenology.ts#createCropStand` | source-verified | Pass |
+| Daily advance | agronomy tick | every stand | `advanceCropStandTick` updates `gddAccrued`, stage, quality, history | `cropStand.qualityHistory` | field status | `engine/phenology.ts#advanceCropStandTick` | source-verified | Pass |
+| Stage ladder | stand read | — | `stageForGdd` / `stageForStandGdd` from GDD fraction; boot–anthesis maps `flowering` → `boot_anthesis` Ky | `cropStand.stage` | get_field_status | `engine/phenology.ts#stageForGdd`, `yield.ts#waterStressStageFor` | source-verified | Pass |
+| Vernalization | stand | — | oats `vernalization_included: false`; `vernalizationProgress` does not gate oats | — | — | `catalog/data/crops/oats.json`, `phenology.ts#vernalizationProgress` | source-verified | Pass (not applicable) |
+| Photoperiod | stand | — | `photoperiodFactor` day-neutral for oats (winter wheat only light-sensitive) | `solarGddModifier` | — | `engine/phenology.ts#photoperiodFactor` | source-verified | Pass |
+| Daily quality | tick | — | `dailyQualityProduct` geometrically folds stress; stage-gated sensitivities | `cropStand.dailyQuality`, `cumulativeQuality` | field explain block | `engine/phenology.ts#dailyQualityProduct` | source-verified | Pass |
+| Observation | `get_field_status` | read-only | builds observation with population, stage, predicted flowering, water/N stress, next enabling tool | — | observation payload | `engine/observe.ts#buildObservation`, `observe-views.ts` | source-verified | Pass |
 
-## Notes
+## End-to-end trace
 
-No missing observation for oats found; the agent can see stand progress and the
-boot–anthesis drought profile before deciding to irrigate or replant.
+1. **Exposed** — `get_field_status` and `get_crop_guide` are read-only and available in
+   every phase.
+2. **Reachable** — every field with a stand exposes its GDD, stage and stress; a failed
+   stand exposes `replantRecommended`.
+3. **Executed** — per-tick agronomy calls `advanceCropStandTick`, which resolves the
+   stage and folds daily stress; `get_field_status` reads the same persisted stand.
+4. **Effective** — the 1,100 GDD target and 4.4 °C base drive real stage transitions;
+   drought at boot–anthesis and N deficiency reduce the realized quality product; no
+   vernalization gate suppresses oats.
+5. **Observable** — population, stage, predicted flowering date, water/N stress and
+   limiters are published; `harvestExplainView` uses the same settlement helpers.
+6. **Settled/durable** — stand and history persist across phases and the year boundary.
+7. **Repeatable** — each new stand rebuilds the history from planting.
+
+## Assessment
+
+Source-verified pass. One prompt-symbol drift: `advanceStandDayWithClimate` is test-only
+(F-08); the live per-day authority is `advanceCropStandTick`.

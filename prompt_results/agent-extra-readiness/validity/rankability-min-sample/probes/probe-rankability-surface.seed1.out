@@ -1,0 +1,116 @@
+{
+  "orientation": {
+    "observationCode": "OK",
+    "observationMentionsRankability": false,
+    "observationHasCompactNav": false,
+    "rankingToolsOnSurface": [
+      "enroll_ecosystem_market_season",
+      "get_variety_ranking",
+      "get_season_manifest"
+    ],
+    "getSeasonManifestTool": "Return the persisted season attempt manifest bundle for a season id (default cli-season), or NOT_FOUND when none has been committed.",
+    "minRankedAttemptsExported": 5
+  },
+  "outcomeClassification": {
+    "rankableOutcomeList": [
+      "completed",
+      "bankrupt"
+    ],
+    "outcomeMatrix": {
+      "completed": {
+        "isRankableOutcome": true,
+        "isRankable": true
+      },
+      "bankrupt": {
+        "isRankableOutcome": true,
+        "isRankable": true
+      },
+      "agent_failure": {
+        "isRankableOutcome": false,
+        "isRankable": false
+      },
+      "provider_failure": {
+        "isRankableOutcome": false,
+        "isRankable": false
+      },
+      "interrupted": {
+        "isRankableOutcome": false,
+        "isRankable": false
+      },
+      "undefined": {
+        "isRankableOutcome": null,
+        "isRankable": false
+      }
+    },
+    "failureClassExcluded": true,
+    "explicitFlagExcluded": true,
+    "delegatedReviewBad": {
+      "consequence": {
+        "excludedFromRanking": true,
+        "reason": "UNVERIFIED_DELEGATED_WORK"
+      },
+      "reason": "UNVERIFIED_DELEGATED_WORK",
+      "isRankable": false
+    },
+    "unverifiedDelegated": false,
+    "verifiedDelegated": true
+  },
+  "smallSample": {
+    "min": 5,
+    "isSmall4": true,
+    "isSmall5": false,
+    "leastLossRanking": [
+      {
+        "runId": "c",
+        "modelKey": "m",
+        "terminalNavCents": 120,
+        "lossCents": -20,
+        "rank": 1
+      }
+    ],
+    "leastLossSummary": {
+      "attempts": 2,
+      "minimumRankedSamples": 5,
+      "smallSample": true,
+      "bestLossCents": 0,
+      "worstLossCents": 60,
+      "medianLossCents": 30
+    },
+    "sameSeedReplacement": {
+      "harness": true,
+      "contextOverflow": false,
+      "agentFailure": false
+    },
+    "configurationKey": "{\"catalogHash\":\"c\",\"difficulty\":null,\"engineBuildHash\":\"e\",\"horizonDays\":null,\"inspectionProbability\":null,\"livestockDetail\":null,\"observability\":null,\"perturbation\":null,\"rulesHash\":\"r\",\"rulesetId\":null,\"scoringHash\":\"s\",\"seasonCommitment\":\"k\",\"spatialCellM\":null,\"stance\":null}",
+    "isRankableBoardMatch": true,
+    "isRankableBoardMismatch": false,
+    "isRankableBoardMissingConfiguration": false
+  },
+  "seasonManifestTool": {
+    "missingCode": "NOT_FOUND",
+    "missingData": {
+      "seasonId": "probe-season-seed1",
+      "poultryNextActions": [
+        {
+          "id": "poultry:next:register:H-001",
+          "kind": "event",
+          "message": "H-001 has no poultry lifecycle: register to unlock incubation and layer programs",
+          "severity": "low",
+          "enablingTool": "manage_poultry action=register"
+        }
+      ]
+    },
+    "presentCode": "OK",
+    "rankability": {
+      "rankable": 2,
+      "excluded": 2,
+      "minRankedAttempts": 5
+    },
+    "manifestKeys": [
+      "schemaVersion",
+      "seasonId",
+      "generatedAt",
+      "attempts"
+    ]
+  }
+}

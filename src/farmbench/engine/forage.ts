@@ -6,6 +6,7 @@
 import grainHandlingCatalog from '../catalog/data/grain-handling.json' with {
   type: 'json',
 };
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import {
   canonicalForageInventoryLotId,
   canonicalForageLotId,
@@ -16,7 +17,7 @@ import { acresToHectares } from '../core/units.ts';
 import { balerCalibrationLossPct, calibrationOverdue } from './calibration.ts';
 import type { SimClock } from './clock.ts';
 import { harvestQualityOverlay } from './crop-quality.ts';
-import { isEventActive } from './events.ts';
+import { droughtActiveForState } from './events.ts';
 import {
   FORAGE_STORAGE,
   FORAGE_STORAGE_CAPACITY_KG,
@@ -28,6 +29,7 @@ import { foragePriceFactor } from './harvest.ts';
 import {
   applyBaleGradeCap,
   baleMustinessGradeCap,
+  estimateHayHarvestMoisturePct,
 } from './harvest-moisture.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { HERD_HOUSING_CAPS } from './livestock-constants.ts';
@@ -45,21 +47,26 @@ import {
   siloHeatingRisk,
   storageCapacityAvailable,
 } from './storage-logistics.ts';
-import { dailyWeather } from './weather.ts';
+import type { ForecastInterval } from './weather.ts';
+import { dailyWeather, forecastWeatherWithConfidence } from './weather.ts';
 
 /** Alfalfa handling profile that publishes the safe-storage and cut bands. */
 const ALFALFA_HANDLING = grainHandlingCatalog.profiles.find(
   (profile) => profile.crop_id === 'alfalfa',
 );
 export const FORAGE_EMERGENCY_FEED_LOT_PREFIX = 'FORAGE-EMERGENCY-FEED-';
-const MAX_FORAGE_BUDGET_HEAD_DAYS =
-  Math.floor(
-    Number.MAX_SAFE_INTEGER /
-      (Math.max(
-        ...Object.keys(HERD_HOUSING_CAPS).map(dailyForageAllowanceKgPerHead),
-      ) *
-        NOMINAL_FEED_VALUE_CENTS_PER_KG),
-  ) - 1;
+/** Largest safe head-day budget; resolved lazily to avoid a module-init cycle. */
+function maxForageBudgetHeadDays(): number {
+  return (
+    Math.floor(
+      Number.MAX_SAFE_INTEGER /
+        (Math.max(
+          ...Object.keys(HERD_HOUSING_CAPS).map(dailyForageAllowanceKgPerHead),
+        ) *
+          NOMINAL_FEED_VALUE_CENTS_PER_KG),
+    ) - 1
+  );
+}
 
 // @lat: [[crops#Crops and soil#Forage enterprise]]
 /**
@@ -101,13 +108,12 @@ export function isForageCropId(value: string): value is ForageCropId {
   return Object.hasOwn(FORAGE_CROPS, value);
 }
 
-/** Cover-crop stands whose biomass uses the cover-mix handling profile. */
-const COVER_FORAGE_STANDS = new Set([
-  'cover_mix',
-  'clover',
-  'vetch',
-  'cereal_rye',
-]);
+/**
+ * Stands whose biomass uses the cover-mix handling profile. Only plantable
+ * catalog crops belong here: `cover_mix` is the one catalog cover stand, so a
+ * clover/vetch/cereal id could never match a real crop stand.
+ */
+const COVER_FORAGE_STANDS = new Set(['cover_mix']);
 
 /** A forage profile must match a real forage stand or measured pasture biomass. */
 function forageSourceMatches(
@@ -231,6 +237,11 @@ export interface ForageLotRecord {
   readonly combustionRiskPct?: number | undefined;
   /** Applied early-cut/delay/rain pricing multiplier, kept for sale-side truth. */
   readonly foragePriceFactor?: number | undefined;
+  /**
+   * Sub-kilogram spoilage carried between Nights so a small lot decays at the
+   * published monthly rate instead of flooring to zero loss forever.
+   */
+  readonly spoilageRemainderKg?: number | undefined;
   readonly unsaleable?: boolean | undefined;
   readonly depleted: boolean;
 }
@@ -406,6 +417,103 @@ function pay(
   };
 }
 
+export interface ForageCuttableStand {
+  readonly fieldId: string;
+  readonly cropId: ForageCropId;
+  readonly acres: number;
+  readonly standingKgHa: number;
+  readonly source: 'pasture' | 'stand';
+  readonly enablingTool: 'manage_forage';
+  readonly operation: 'mow_forage';
+}
+
+/**
+ * Fields a mow can legally start on right now. Purpose: the status read can
+ * name the cover-mix/pasture route before any windrow exists, so an agent
+ * without an alfalfa stand still sees a reachable cut. Owner: engine/forage.
+ */
+export function forageCuttableStands(
+  state: FarmState,
+): readonly ForageCuttableStand[] {
+  const live = (forageFor(state)?.fields ?? []).filter(
+    (record) => record.status !== 'baled',
+  );
+  const stands: ForageCuttableStand[] = [];
+  for (const field of state.fields) {
+    const stand = field.cropStand;
+    let cropId: ForageCropId | null = null;
+    let acres = 0;
+    if (stand === undefined) {
+      const pasture = field.pastureAcres ?? 0;
+      if (
+        pasture > 0 &&
+        Number.isFinite(field.forageKgHa) &&
+        (field.forageKgHa ?? 0) > 0
+      ) {
+        cropId = 'cover_mix';
+        acres = pasture;
+      }
+    } else if (
+      stand.stage !== 'failed' &&
+      (stand.cropId === 'alfalfa' || COVER_FORAGE_STANDS.has(stand.cropId))
+    ) {
+      cropId = stand.cropId === 'alfalfa' ? 'alfalfa' : 'cover_mix';
+      acres = field.acres;
+    }
+    if (cropId === null || acres <= 0) continue;
+    if (field.lastForageCutYearIndex === state.clock.yearIndex) continue;
+    if (
+      live.some(
+        (record) =>
+          record.fieldId === field.id ||
+          (record.cutYearIndex === state.clock.yearIndex &&
+            record.fieldId === field.id),
+      )
+    ) {
+      continue;
+    }
+    stands.push({
+      fieldId: field.id,
+      cropId,
+      acres,
+      standingKgHa: Math.max(0, field.forageKgHa ?? 0),
+      source: stand === undefined ? 'pasture' : 'stand',
+      enablingTool: 'manage_forage',
+      operation: 'mow_forage',
+    });
+  }
+  return stands;
+}
+
+/**
+ * Clears a ruined windrow with no hay lot. Purpose: an over-rained windrow
+ * currently can only be baled or abandoned; this gives the agent a resumable
+ * disposal path that frees the field record without minting inventory.
+ */
+export function discardForageWindrow(
+  state: FarmState,
+  fieldId: string,
+): ForageResult {
+  const current = forageFor(state);
+  const index =
+    current?.fields.findIndex(
+      (item) => item.fieldId === fieldId && item.status !== 'baled',
+    ) ?? -1;
+  if (current === undefined || index < 0) {
+    return { ok: false, state, code: 'NOT_FOUND' };
+  }
+  return {
+    ok: true,
+    state: withForage(state, {
+      fields: current.fields.filter((_, itemIndex) => itemIndex !== index),
+      lots: current.lots,
+      tests: current.tests,
+      ...(current.budget === undefined ? {} : { budget: current.budget }),
+    }),
+    data: { id: fieldId, costCents: 0 },
+  };
+}
+
 /** Starts a cut: standing forage becomes a curing windrow. */
 export function forageCutBlockReason(
   state: FarmState,
@@ -466,6 +574,37 @@ export function forageCutBlockReason(
   return null;
 }
 
+/** Days of pre-cut weather the hay moisture model integrates. */
+export const FORAGE_CUT_WEATHER_DAYS = 4;
+
+/**
+ * Weather-derived cut moisture inside the published cut band. Purpose: a cut
+ * reads the last days of rain, heat and humidity instead of one day's RH, so
+ * the advertised cut band is reachable and rain before the cut rewets it.
+ * Owner: engine/forage. Sync: bands come from `FORAGE_CROPS`, the physics from
+ * `estimateHayHarvestMoisturePct`.
+ */
+export function forageCutMoisturePct(
+  seed: string,
+  cutDay: number,
+  cropId: ForageCropId,
+): number {
+  const profile = FORAGE_CROPS[cropId];
+  const weatherDays = [];
+  for (let back = FORAGE_CUT_WEATHER_DAYS - 1; back >= 0; back -= 1) {
+    weatherDays.push(dailyWeather(seed, forageForecastDay(cutDay - back)));
+  }
+  return Math.round(
+    estimateHayHarvestMoisturePct({
+      idealMoisturePct: profile.safeMoistureBandPct[0],
+      safeMoisturePct: profile.safeMoistureBandPct[1],
+      typicalMoisturePct: profile.cutMoistureBandPct[1],
+      weatherDays,
+      relativeHumidityPct: weatherDays.map((day) => day.relativeHumidityPct),
+    }),
+  );
+}
+
 function beginForageCut(
   state: FarmState,
   fieldId: string,
@@ -487,7 +626,6 @@ function beginForageCut(
   const current = forageFor(state);
   const existingFields = current?.fields ?? [];
   const fields = existingFields.filter((item) => item.status !== 'baled');
-  const weather = dailyWeather(seed, clock.day);
   const profile = FORAGE_CROPS[cropId];
   const standQuality = Math.max(
     0,
@@ -506,9 +644,7 @@ function beginForageCut(
   if (cutYieldKgHa <= 0 || standQuality <= 0) {
     return { ok: false, state, code: 'NO_FORAGE_STAND' };
   }
-  const moisturePct = Math.round(
-    Math.min(88, Math.max(55, 68 + (weather.relativeHumidityPct - 70) * 0.25)),
-  );
+  const moisturePct = forageCutMoisturePct(seed, clock.day, cropId);
   const record: ForageFieldRecord = {
     fieldId,
     cropId,
@@ -554,12 +690,119 @@ function beginForageCut(
   };
 }
 
+/** Days of seed-based forecast a forage read publishes. */
+export const FORAGE_FORECAST_HORIZON_DAYS = 7;
+
+/** Wraps a crop-year day ordinal into 1..365 so a year-end read never throws. */
+export function forageForecastDay(day: number): number {
+  return (
+    ((((day - 1) % DAYS_PER_CROP_YEAR) + DAYS_PER_CROP_YEAR) %
+      DAYS_PER_CROP_YEAR) +
+    1
+  );
+}
+
+/** Confidence bands published beside one forecast day (central 80%). */
+export interface ForageForecastConfidence {
+  readonly tMaxC: ForecastInterval;
+  readonly tMinC: ForecastInterval;
+  readonly relativeHumidityPct: ForecastInterval;
+  readonly precipMm: ForecastInterval;
+}
+
 /** One forecast day used to project a curing windrow. */
 export interface ForageForecastDay {
+  readonly day?: number;
   readonly tMaxC: number;
   readonly tMinC: number;
   readonly relativeHumidityPct: number;
   readonly precipMm: number;
+  readonly confidence?: ForageForecastConfidence;
+}
+
+/**
+ * Bounded seed-based forage forecast. Purpose: one authority for the windrow
+ * projection, the cut window and the pre-cut alerts so no caller can feed
+ * exact future weather or an out-of-range day ordinal to `dailyWeather`.
+ * Owner: engine/forage. Sync: every day is drawn through
+ * `forecastWeatherWithConfidence`, so the published p10/p90 bands widen with
+ * the forecast horizon instead of exposing the settlement weather.
+ */
+export function forageForecastDays(
+  seed: string,
+  clockDay: number,
+  horizonDays: number = FORAGE_FORECAST_HORIZON_DAYS,
+): readonly ForageForecastDay[] {
+  const days: ForageForecastDay[] = [];
+  for (let offset = 0; offset < horizonDays; offset += 1) {
+    const targetDay = forageForecastDay(clockDay + offset);
+    // The published forecast API prices a horizon of `targetDay - issuedDay`;
+    // a wrapped year-end target keeps the widest horizon the calendar allows.
+    const horizon = Math.min(offset, targetDay - 1);
+    const forecast = forecastWeatherWithConfidence(
+      seed,
+      targetDay,
+      horizon,
+      targetDay - horizon,
+    );
+    days.push({
+      day: targetDay,
+      tMaxC: forecast.point.tMaxC,
+      tMinC: forecast.point.tMinC,
+      relativeHumidityPct: forecast.point.relativeHumidityPct,
+      precipMm: forecast.point.precipMm,
+      confidence: {
+        tMaxC: forecast.confidence.tMaxC,
+        tMinC: forecast.confidence.tMinC,
+        relativeHumidityPct: forecast.confidence.relativeHumidityPct,
+        precipMm: forecast.confidence.precipMm,
+      },
+    });
+  }
+  return days;
+}
+
+/** Dry-optimistic and wet-pessimistic arms of a forecast confidence band. */
+function forecastConfidenceArms(forecast: readonly ForageForecastDay[]): {
+  readonly optimistic: readonly ForageForecastDay[];
+  readonly pessimistic: readonly ForageForecastDay[];
+} {
+  const optimistic: ForageForecastDay[] = [];
+  const pessimistic: ForageForecastDay[] = [];
+  for (const day of forecast) {
+    if (day.confidence === undefined) {
+      optimistic.push(day);
+      pessimistic.push(day);
+      continue;
+    }
+    optimistic.push({
+      ...day,
+      tMaxC: day.confidence.tMaxC.p90,
+      tMinC: day.confidence.tMinC.p90,
+      relativeHumidityPct: day.confidence.relativeHumidityPct.p10,
+      precipMm: day.confidence.precipMm.p10,
+    });
+    pessimistic.push({
+      ...day,
+      tMaxC: day.confidence.tMaxC.p10,
+      tMinC: day.confidence.tMinC.p10,
+      relativeHumidityPct: day.confidence.relativeHumidityPct.p90,
+      precipMm: day.confidence.precipMm.p90,
+    });
+  }
+  return { optimistic, pessimistic };
+}
+
+/** Drying a windrow gets on one day: the updater the Night cure and the cut window share. */
+export function windrowDryingPctPerDay(weather: {
+  readonly tMaxC: number;
+  readonly tMinC: number;
+  readonly relativeHumidityPct: number;
+}): number {
+  return (
+    Math.max(0, (weather.tMaxC + weather.tMinC) / 2 - 8) * 0.45 +
+    (100 - weather.relativeHumidityPct) * 0.12
+  );
 }
 
 /** One day of the curing model: the same drying, rain and quality step the Night pass runs. */
@@ -567,9 +810,7 @@ function cureWindrowDay(
   record: ForageFieldRecord,
   weather: ForageForecastDay,
 ): ForageFieldRecord {
-  const drying =
-    Math.max(0, (weather.tMaxC + weather.tMinC) / 2 - 8) * 0.45 +
-    (100 - weather.relativeHumidityPct) * 0.12;
+  const drying = windrowDryingPctPerDay(weather);
   const rained = weather.precipMm > 1;
   const moisturePct = Math.round(
     Math.min(90, Math.max(12, record.moisturePct - drying + (rained ? 9 : 0))),
@@ -620,8 +861,27 @@ export interface ForageWindrowProjection {
   readonly cureAdvice: string;
   /** Estimated days to the safe bale band; null when not dry inside the forecast. */
   readonly daysToBaleWindow: number | null;
+  /** Dry-optimistic and wet-pessimistic ends of the confidence band. */
+  readonly daysToBaleWindowBest: number | null;
+  readonly daysToBaleWindowWorst: number | null;
   readonly rainRiskDays: number;
+  readonly rainRiskDaysBest: number;
+  readonly rainRiskDaysWorst: number;
   readonly horizonDays: number;
+}
+
+/** First forecast day that reaches the crop's safe bale band. */
+function daysToReadyInForecast(
+  record: ForageFieldRecord,
+  forecast: readonly ForageForecastDay[],
+): number | null {
+  if (record.status === 'ready') return 0;
+  let probe = record;
+  for (const [offset, day] of forecast.entries()) {
+    probe = cureWindrowDay(probe, day);
+    if (probe.status === 'ready') return offset + 1;
+  }
+  return null;
 }
 
 /**
@@ -634,58 +894,120 @@ export function projectForageWindrows(
   forecast: readonly ForageForecastDay[],
   todayOrdinal: number,
 ): readonly ForageWindrowProjection[] {
+  const { optimistic, pessimistic } = forecastConfidenceArms(forecast);
   // A baled record is finished history, not a live windrow: every other
   // consumer filters it, so the shared projection must too.
   return records
     .filter((record) => record.status !== 'baled')
     .map((record) => {
-    const profile = FORAGE_CROPS[record.cropId];
-    const [bandMin, bandMax] = profile.safeMoistureBandPct;
-    const moistureBandReason =
-      record.moisturePct > bandMax
-        ? `above the ${bandMin}-${bandMax}% safe band; keep curing`
-        : record.moisturePct < bandMin
-          ? `below the ${bandMin}-${bandMax}% safe band; over-dry`
-          : `inside the ${bandMin}-${bandMax}% safe band`;
-    let daysToBaleWindow: number | null = record.status === 'ready' ? 0 : null;
-    if (record.status === 'curing') {
-      let probe = record;
-      for (const [offset, day] of forecast.entries()) {
-        probe = cureWindrowDay(probe, day);
-        if (probe.status === 'ready') {
-          daysToBaleWindow = offset + 1;
-          break;
-        }
-      }
+      const profile = FORAGE_CROPS[record.cropId];
+      const [bandMin, bandMax] = profile.safeMoistureBandPct;
+      const moistureBandReason =
+        record.moisturePct > bandMax
+          ? `above the ${bandMin}-${bandMax}% safe band; keep curing`
+          : record.moisturePct < bandMin
+            ? `below the ${bandMin}-${bandMax}% safe band; over-dry`
+            : `inside the ${bandMin}-${bandMax}% safe band`;
+      const daysToBaleWindow = daysToReadyInForecast(record, forecast);
+      return {
+        fieldId: record.fieldId,
+        cropId: record.cropId,
+        status: record.status,
+        moisturePct: record.moisturePct,
+        qualityPct: record.qualityPct,
+        rainHits: record.rainHits,
+        cutDay: record.cutDay,
+        ...(record.cutAcres === undefined ? {} : { cutAcres: record.cutAcres }),
+        daysCuring: Math.max(
+          0,
+          todayOrdinal - (record.cutYearIndex * 365 + record.cutDay),
+        ),
+        targetMoisturePct: profile.targetMoisturePct,
+        safeMoistureMinPct: bandMin,
+        safeMoistureMaxPct: bandMax,
+        cutMoistureMinPct: profile.cutMoistureBandPct[0],
+        cutMoistureMaxPct: profile.cutMoistureBandPct[1],
+        moistureBandReason,
+        cureAdvice:
+          record.status === 'ready'
+            ? `ready to bale at ${record.moisturePct}% (safe band ${bandMin}-${bandMax}%)`
+            : `cure to ${bandMin}-${bandMax}% (${moistureBandReason}); rain raises moisture and lowers quality`,
+        daysToBaleWindow,
+        daysToBaleWindowBest: daysToReadyInForecast(record, optimistic),
+        daysToBaleWindowWorst: daysToReadyInForecast(record, pessimistic),
+        rainRiskDays: forecast.filter((day) => day.precipMm > 1).length,
+        rainRiskDaysBest: optimistic.filter((day) => day.precipMm > 1).length,
+        rainRiskDaysWorst: pessimistic.filter((day) => day.precipMm > 1).length,
+        horizonDays: forecast.length,
+      };
+    });
+}
+
+/** One arm of the paired hay-weather counterfactual. */
+export interface ForageWeatherOutcome {
+  readonly id: 'hay_dry_cured' | 'hay_rained_on';
+  readonly moisturePct: number;
+  readonly qualityPct: number;
+  readonly rainHits: number;
+  readonly daysCured: number;
+  readonly valueCentsPerKg: number;
+}
+
+/**
+ * Paired `hay_dry_cured` vs `hay_rained_on` outcome for one windrow. Purpose:
+ * prices the rain/humidity/heat lens through the real cure + bale-value chain
+ * so the feed and cash delta of a dry cut window is published instead of
+ * asserted. Owner: engine/forage. Sync: both arms run `cureWindrowDay` and
+ * `forageBaleValueCentsPerKg`, the same updater and price the Night pass uses.
+ */
+export function forageWeatherCounterfactual(input: {
+  readonly record: ForageFieldRecord;
+  readonly dryForecast: readonly ForageForecastDay[];
+  readonly rainedForecast: readonly ForageForecastDay[];
+}): {
+  readonly dry: ForageWeatherOutcome;
+  readonly rained: ForageWeatherOutcome;
+  readonly deltaValueCentsPerKg: number;
+} {
+  const run = (
+    id: ForageWeatherOutcome['id'],
+    forecast: readonly ForageForecastDay[],
+  ): ForageWeatherOutcome => {
+    let probe = input.record;
+    let daysCured = 0;
+    for (const [offset, day] of forecast.entries()) {
+      probe = cureWindrowDay(probe, day);
+      daysCured = offset + 1;
+      if (probe.status === 'ready') break;
     }
+    const profile = FORAGE_CROPS[probe.cropId];
+    const salvage =
+      probe.status !== 'ready' &&
+      (probe.rainHits >= 2 || probe.qualityPct <= 60);
+    const { valueCentsPerKg } = forageBaleValueCentsPerKg({
+      moisturePct: probe.moisturePct,
+      safeMoistureMaxPct: profile.safeMoistureBandPct[1],
+      qualityPct: probe.qualityPct,
+      rainHits: probe.rainHits,
+      daysDelayed: daysCured,
+      salvage,
+    });
     return {
-      fieldId: record.fieldId,
-      cropId: record.cropId,
-      status: record.status,
-      moisturePct: record.moisturePct,
-      qualityPct: record.qualityPct,
-      rainHits: record.rainHits,
-      cutDay: record.cutDay,
-      ...(record.cutAcres === undefined ? {} : { cutAcres: record.cutAcres }),
-      daysCuring: Math.max(
-        0,
-        todayOrdinal - (record.cutYearIndex * 365 + record.cutDay),
-      ),
-      targetMoisturePct: profile.targetMoisturePct,
-      safeMoistureMinPct: bandMin,
-      safeMoistureMaxPct: bandMax,
-      cutMoistureMinPct: profile.cutMoistureBandPct[0],
-      cutMoistureMaxPct: profile.cutMoistureBandPct[1],
-      moistureBandReason,
-      cureAdvice:
-        record.status === 'ready'
-          ? `ready to bale at ${record.moisturePct}% (safe band ${bandMin}-${bandMax}%)`
-          : `cure to ${bandMin}-${bandMax}% (${moistureBandReason}); rain raises moisture and lowers quality`,
-      daysToBaleWindow,
-      rainRiskDays: forecast.filter((day) => day.precipMm > 1).length,
-      horizonDays: forecast.length,
+      id,
+      moisturePct: probe.moisturePct,
+      qualityPct: probe.qualityPct,
+      rainHits: probe.rainHits,
+      daysCured,
+      valueCentsPerKg,
     };
-  });
+  };
+  const dry = run('hay_dry_cured', input.dryForecast);
+  const rained = run('hay_rained_on', input.rainedForecast);
+  return {
+    dry,
+    rained,
+    deltaValueCentsPerKg: dry.valueCentsPerKg - rained.valueCentsPerKg,
+  };
 }
 
 function applyForageBudgetClosure(
@@ -836,10 +1158,12 @@ export function advanceForageNight(
       Math.max(0, lot.quantityKg),
       Math.max(0, held?.quantity ?? 0),
     );
-    const lossKg = Math.max(
-      0,
-      Math.min(Math.floor(trackedKg), Math.floor(trackedKg * dailyLossRate)),
-    );
+    const rawLossKg =
+      trackedKg * dailyLossRate + (lot.spoilageRemainderKg ?? 0);
+    const lossKg = Math.max(0, Math.min(trackedKg, Math.floor(rawLossKg)));
+    // Carry the sub-kilogram remainder instead of flooring it away, so a
+    // small lot still loses mass at the published monthly rate.
+    const spoilageRemainderKg = Math.max(0, rawLossKg - lossKg);
     if (lossKg > 0 && held !== undefined) {
       inventory = consumeInventoryQuantity(inventory, held.id, lossKg);
       // Storage spoilage is a real inventory loss; post it like the
@@ -945,6 +1269,7 @@ export function advanceForageNight(
       ...lot,
       quantityKg: remainingKg,
       qualityPct,
+      spoilageRemainderKg,
       heatingRisk: heating,
       unsaleable: heating && qualityPct < 60,
       depleted: remainingKg <= 1e-9,
@@ -989,9 +1314,7 @@ export function advanceForageNight(
     }
     return { ...lot, testedRfv: rfv, valueCentsPerKg };
   });
-  const drought =
-    isEventActive(state.events, 'drought', clock.ticks) ||
-    state.climate?.regime?.kind === 'drought';
+  const drought = droughtActiveForState(state, clock);
   const grazedFields = drought
     ? state.fields.map((field) =>
         (field.pastureAcres ?? 0) > 0
@@ -1050,6 +1373,61 @@ export function forageBaleQualityFactor(
   return Math.round(factor * 10_000) / 10_000;
 }
 
+/**
+ * Baled-hay value per kg from state-derived moisture, quality and cut timing.
+ * Purpose: the bale writer and the weather counterfactual price one authority.
+ * Owner: engine/forage. Sync: base price matches the catalog baled-hay price
+ * (18¢/kg); quality/moisture/salvage/delay only discount it.
+ */
+export function forageBaleValueCentsPerKg(input: {
+  readonly moisturePct: number;
+  readonly safeMoistureMaxPct: number;
+  readonly qualityPct: number;
+  readonly rainHits: number;
+  readonly daysDelayed: number;
+  readonly salvage: boolean;
+  readonly qualityFactor?: number;
+}): {
+  readonly valueCentsPerKg: number;
+  readonly pricingFactor: number;
+  readonly windrowQualityFactor: number;
+} {
+  const basePrice = 18;
+  const qualityFactor = input.qualityFactor ?? 1;
+  const windrowQualityFactor =
+    Math.max(0, Math.min(100, input.qualityPct * qualityFactor)) / 100;
+  const moistureFactor =
+    input.moisturePct <= input.safeMoistureMaxPct ? 1 : 0.75;
+  const salvageFactor = input.salvage ? 0.5 : 1;
+  const pricingFactor = foragePriceFactor({
+    daysDelayed: Math.max(0, input.daysDelayed),
+    rainedOn: input.rainHits > 0,
+  });
+  return {
+    valueCentsPerKg: Math.max(
+      6,
+      Math.round(
+        basePrice *
+          windrowQualityFactor *
+          moistureFactor *
+          salvageFactor *
+          pricingFactor,
+      ),
+    ),
+    pricingFactor,
+    windrowQualityFactor,
+  };
+}
+
+/** Baled grade from a windrow's state-derived quality, for crops with no stand overlay. */
+function forageWindrowGrade(qualityPct: number): string {
+  return qualityPct >= 85
+    ? 'US No. 1'
+    : qualityPct >= 65
+      ? 'US No. 2'
+      : 'sample';
+}
+
 /** Bales one ready windrow into inventory and a provenance lot. */
 function baleForage(
   state: FarmState,
@@ -1068,10 +1446,17 @@ function baleForage(
   if (windrow.moisturePct >= WET_BALING_SEVERE_MOISTURE_PCT) {
     return { ok: false, state, code: 'WET_BALING_COMBUSTION_RISK' };
   }
+  const profile = FORAGE_CROPS[windrow.cropId];
+  // A damp windrow above the safe band but below the catalog severe gate is a
+  // real decision: the agent may bale it and accept the state-derived nightly
+  // combustion risk instead of losing the crop to forecast rain.
+  const damp =
+    windrow.moisturePct > profile.safeMoistureBandPct[1] &&
+    windrow.moisturePct < WET_BALING_SEVERE_MOISTURE_PCT;
   const salvage =
     windrow.status !== 'ready' &&
     (windrow.rainHits >= 2 || windrow.qualityPct <= 60);
-  if (windrow.status !== 'ready' && !salvage)
+  if (windrow.status !== 'ready' && !salvage && !damp)
     return { ok: false, state, code: 'PREREQUISITE' };
   if (!isForageStorageId(storageId))
     return { ok: false, state, code: 'UNKNOWN_ID' };
@@ -1081,13 +1466,11 @@ function baleForage(
   }
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) return { ok: false, state, code: 'UNKNOWN_FIELD' };
-  const profile = FORAGE_CROPS[windrow.cropId];
   const storage = FORAGE_STORAGE[storageId];
   // Matches the catalog baled-hay price (18¢/kg); quality/moisture discount it.
   // The early-cut premium then prices the state-derived cut timing: a day-0
   // dry cut earns 1.08, a delayed cut loses 1.5%/day, and rain on the windrow
   // takes a further haircut. No caller-supplied economics enter this path.
-  const basePrice = 18;
   // Settlement quality is applied once to the windrow's state-derived quality
   // before both pricing and yield; it can only discount, never inflate.
   const settledQuality = Math.max(
@@ -1095,29 +1478,21 @@ function baleForage(
     Math.min(100, windrow.qualityPct * Math.max(0, Math.min(1, qualityFactor))),
   );
   const windrowQualityFactor = settledQuality / 100;
-  const moistureFactor =
-    windrow.moisturePct <= profile.safeMoistureBandPct[1] ? 1 : 0.75;
-  const salvageFactor = salvage ? 0.5 : 1;
   const daysDelayed = Math.max(
     0,
     clock.yearIndex * 365 +
       clock.day -
       (windrow.cutYearIndex * 365 + windrow.cutDay),
   );
-  const pricingFactor = foragePriceFactor({
+  const { valueCentsPerKg, pricingFactor } = forageBaleValueCentsPerKg({
+    moisturePct: windrow.moisturePct,
+    safeMoistureMaxPct: profile.safeMoistureBandPct[1],
+    qualityPct: windrow.qualityPct,
+    rainHits: windrow.rainHits,
     daysDelayed,
-    rainedOn: windrow.rainHits > 0,
+    salvage,
+    qualityFactor,
   });
-  const valueCentsPerKg = Math.max(
-    6,
-    Math.round(
-      basePrice *
-        windrowQualityFactor *
-        moistureFactor *
-        salvageFactor *
-        pricingFactor,
-    ),
-  );
   const cutAcres = windrow.cutAcres ?? acres;
   const cutYieldKgHa = windrow.cutYieldKgHa ?? profile.yieldKgHa;
   const quantityKg = Math.floor(
@@ -1198,6 +1573,13 @@ function baleForage(
   // The graded `harvest_crop` loop takes stand age and rain through
   // harvestQualityOverlay; the bale loop stamps that same state-derived grade on its
   // single hay row so sell_forage prices identical provenance. Windrow rain hits are the cut-side proxy for pre-cut rain damage (two hits saturate the 0..1 band); no extra row, cash move or NAV change is made.
+  const curingDays = Math.max(
+    0,
+    clock.yearIndex * 365 +
+      clock.day -
+      (windrow.cutYearIndex * 365 + windrow.cutDay),
+  );
+  const mustinessCap = baleMustinessGradeCap(windrow.moisturePct, curingDays);
   const hayGrade =
     windrow.cropId === 'alfalfa' && field.cropStand !== undefined
       ? applyBaleGradeCap(
@@ -1211,17 +1593,9 @@ function baleForage(
             harvestMoisturePct: windrow.moisturePct,
             rainDamagePct: Math.min(1, windrow.rainHits * 0.5),
           }).grade,
-          baleMustinessGradeCap(
-            windrow.moisturePct,
-            Math.max(
-              0,
-              clock.yearIndex * 365 +
-                clock.day -
-                (windrow.cutYearIndex * 365 + windrow.cutDay),
-            ),
-          ),
+          mustinessCap,
         )
-      : null;
+      : applyBaleGradeCap(forageWindrowGrade(windrow.qualityPct), mustinessCap);
   const lot: ForageLotRecord = {
     id: canonicalForageLotId(inventoryLotId),
     inventoryLotId,
@@ -1344,18 +1718,98 @@ export function isForageBaleBlockedResult(
   );
 }
 
-/** True only when a three-day forecast offers a dry cutting window. */
-export function forageCutWindow(
-  forecast: readonly { readonly precipMm: number }[],
-): { readonly canCut: boolean; readonly detail: string } {
-  const window = forecast.slice(0, 3);
+/** Days of forecast a cut-window verdict scores. */
+export const FORAGE_CUT_WINDOW_DAYS = 3;
+
+/** Nominal windrow moisture at cutting for the drying projection. */
+const FORAGE_CUT_DRYING_START_MOISTURE_PCT = 30;
+
+/** One forecast day the cut window reads; temperature and humidity are optional. */
+export interface ForageCutWindowDay {
+  readonly tMaxC?: number;
+  readonly tMinC?: number;
+  readonly relativeHumidityPct?: number;
+  readonly precipMm: number;
+}
+
+function cutWindowDayHasDrying(day: ForageCutWindowDay): boolean {
+  return (
+    typeof day.tMaxC === 'number' &&
+    Number.isFinite(day.tMaxC) &&
+    typeof day.tMinC === 'number' &&
+    Number.isFinite(day.tMinC) &&
+    typeof day.relativeHumidityPct === 'number' &&
+    Number.isFinite(day.relativeHumidityPct)
+  );
+}
+
+/**
+ * First forecast day a fresh cut reaches the safe bale band, using the same
+ * updater `cureWindrowDay` runs. Null when the forecast never dries it or
+ * carries no temperature/humidity to score.
+ */
+function cutWindowDaysToSafeBand(
+  forecast: readonly ForageCutWindowDay[],
+): number | null {
+  let probe: ForageFieldRecord = {
+    fieldId: 'cut-window',
+    cropId: 'cover_mix',
+    cutYearIndex: 0,
+    cutDay: 0,
+    moisturePct: FORAGE_CUT_DRYING_START_MOISTURE_PCT,
+    qualityPct: 100,
+    rainHits: 0,
+    status: 'curing',
+  };
+  for (const [offset, day] of forecast.entries()) {
+    if (!cutWindowDayHasDrying(day)) return null;
+    probe = cureWindrowDay(probe, day as ForageForecastDay);
+    if (probe.status === 'ready') return offset + 1;
+  }
+  return null;
+}
+
+/**
+ * Cutting window verdict from rain *and* projected drying. Purpose: a dry
+ * high-humidity winter forecast cannot dry hay, so the advice must not send
+ * the agent into a window whose windrow can never reach the safe bale band.
+ * Owner: engine/forage. Sync: uses the same drying step as `cureWindrowDay`
+ * and `windrowDryingPctPerDay`.
+ */
+export function forageCutWindow(forecast: readonly ForageCutWindowDay[]): {
+  readonly canCut: boolean;
+  readonly detail: string;
+  readonly rainRiskDays: number;
+  readonly daysToSafeBand: number | null;
+} {
+  const window = forecast.slice(0, FORAGE_CUT_WINDOW_DAYS);
   const rainDays = window.filter((day) => day.precipMm > 1).length;
+  const scored = window.every(cutWindowDayHasDrying);
+  const daysToSafeBand = scored ? cutWindowDaysToSafeBand(forecast) : null;
+  const dryable = !scored || daysToSafeBand !== null;
+  const dryingMean =
+    scored && window.length > 0
+      ? Math.round(
+          (window.reduce(
+            (sum, day) =>
+              sum + windrowDryingPctPerDay(day as ForageForecastDay),
+            0,
+          ) /
+            window.length) *
+            10,
+        ) / 10
+      : null;
+  const detail =
+    rainDays > 0
+      ? `${rainDays} wet day(s) in the next three days; defer mowing`
+      : !dryable
+        ? `forecast drying (${dryingMean ?? 0}%/night) cannot reach the 15-18% safe band inside ${forecast.length} day(s); defer mowing`
+        : 'next three days are dry enough to cut';
   return {
-    canCut: rainDays === 0,
-    detail:
-      rainDays === 0
-        ? 'next three days are dry enough to cut'
-        : `${rainDays} wet day(s) in the next three days; defer mowing`,
+    canCut: rainDays === 0 && dryable,
+    detail,
+    rainRiskDays: rainDays,
+    daysToSafeBand,
   };
 }
 
@@ -1531,11 +1985,12 @@ export function setForageBudget(
 ): ForageResult {
   const current = forageFor(state);
   const budgetHeadDays = Math.floor(targetHeadDays);
+  const maxHeadDays = maxForageBudgetHeadDays();
   if (
     !Number.isFinite(targetHeadDays) ||
     targetHeadDays < 0 ||
     !Number.isSafeInteger(budgetHeadDays) ||
-    budgetHeadDays > MAX_FORAGE_BUDGET_HEAD_DAYS
+    budgetHeadDays > maxHeadDays
   ) {
     return {
       ok: false,
@@ -1543,7 +1998,7 @@ export function setForageBudget(
       code: 'VALIDATION_ERROR',
       data: {
         targetHeadDays,
-        maximumHeadDays: MAX_FORAGE_BUDGET_HEAD_DAYS,
+        maximumHeadDays: maxHeadDays,
       },
     };
   }
@@ -1773,13 +2228,44 @@ export function forageAlerts(state: FarmState): readonly {
     severity: 'low' | 'medium' | 'high';
     enablingTool?: string;
   }[] = [];
+  const seed = state.runConfig?.weatherSeed ?? 'farmbench';
+  const forecast = forageForecastDays(seed, state.clock.day);
+  const cutWindow = forageCutWindow(forecast);
   for (const field of current.fields) {
+    // A baled record is finished history: its rain/ready alerts would fire
+    // forever after the windrow is retired.
+    if (field.status === 'baled') continue;
     if (field.status === 'ready') {
       alerts.push({
         id: `forage:ready:${field.fieldId}`,
         kind: 'event',
         message: `Forage ready to bale on ${field.fieldId}`,
         severity: 'medium',
+        enablingTool: 'manage_forage',
+      });
+      if (cutWindow.rainRiskDays > 0) {
+        alerts.push({
+          id: `forage:rain-deadline:${field.fieldId}`,
+          kind: 'event',
+          message:
+            `Ready windrow on ${field.fieldId} faces ${cutWindow.rainRiskDays} wet day(s) in the next three days; ` +
+            'bale before the rain resets the cure',
+          severity: 'high',
+          enablingTool: 'manage_forage',
+        });
+      }
+    }
+    if (
+      field.status === 'curing' &&
+      daysToReadyInForecast(field, forecast) === null
+    ) {
+      alerts.push({
+        id: `forage:cure-stalled:${field.fieldId}`,
+        kind: 'event',
+        message:
+          `Windrow on ${field.fieldId} cannot reach the safe bale band in the next ${forecast.length} day(s); ` +
+          'the forecast drying is too weak to cure it',
+        severity: 'high',
         enablingTool: 'manage_forage',
       });
     }
@@ -1792,6 +2278,16 @@ export function forageAlerts(state: FarmState): readonly {
         enablingTool: 'manage_forage',
       });
     }
+  }
+  const cuttable = forageCuttableStands(state);
+  if (cuttable.length > 0 && !cutWindow.canCut) {
+    alerts.push({
+      id: 'forage:cut-window',
+      kind: 'event',
+      message: `Cut window closed on ${cuttable[0]?.fieldId ?? 'the ready stand'}: ${cutWindow.detail}`,
+      severity: 'medium',
+      enablingTool: 'manage_forage',
+    });
   }
   const today = state.clock.yearIndex * 365 + state.clock.day;
   for (const lot of current.lots) {

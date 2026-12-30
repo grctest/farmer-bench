@@ -1,52 +1,43 @@
-# Stage 4 - Hash check
+# 04 — Hash check
 
-## Contract (docs)
+**Stage question:** is the recomputed `finalHash` compared to the supplied `finalHash`, with mismatch detected?
 
-`lat.md/validity-evidence.md#Baselines` (line 11): the committed reference artifact records hashes
-and `scripts/check-reference-year.ts` verifies them against a fresh dispatcher run. For the
-operator baseline, the doc says the supplied evidence is independently recomputed before it can
-pass.
+## Code path
 
-## What the code does
+`src/farmbench/validity/baselines.ts:265-272`:
 
-**Operator baseline path.** `src/farmbench/validity/baselines.ts#evaluateRecomputedBaselineReleaseGate`
-(lines 265-272) compares the rerun's `finalHash` with the supplied `finalHash` by strict string
-equality and records a mismatch naming both values:
-
+```ts
+if (
+  measured.navCents !== baseline.navCents ||
+  measured.finalHash !== baseline.finalHash
+) {
+  mismatches.push(
+    `${baseline.driverId}:${baseline.seed} evidence mismatch (supplied nav=…; recomputed nav=…)`,
+  );
+}
 ```
-${baseline.driverId}:${baseline.seed} evidence mismatch
-(supplied nav=... hash=...; recomputed nav=... hash=...)
-```
 
-`finalHash` is `stateHash(session.run.state)` over the whole canonical state
-(`src/farmbench/runner/lifecycle-drivers.ts#runPhaseLoop`, lines 1718-1729), produced by
-`src/farmbench/engine/facade.ts#stateHash` -> `src/farmbench/core/canonical.ts#canonicalHash`.
-There is no tolerance for the operator hash.
+`measured` comes from a fresh `runLifecycleDriver` invocation with the row's own `driverId`/`seed`/`days` (lines 260-264). The comparison is exact string equality on the canonical `finalHash`; `mismatches` is folded into `pass` at line 288 and printed in `failures` (289).
 
-**Heuristic path.** `recomputeHeuristicNavs` compares only NAV, with
-`HEURISTIC_NAV_TOLERANCE_CENTS = 1` (line 104, used at 324-329). No finalHash or outcome is
-recorded or compared for the survivalist rerun.
+## Probes (`--seed 1`, `days: 5`, `null` driver)
 
-**Scripted-year path.** `scripts/check-reference-year.ts` (lines 151-230) compares each attempt's
-`finalHash`, `outcome`, `profitable`, opening/terminal NAV, profit and harvested-lot count against
-a fresh `runScriptedFarmYears` run, and fails on any drift. It has a live caller in
-`package.json` (`reference:check`) and in `scripts/release.ts#RELEASE_COMMANDS` (line 184).
+| Supplied | Result |
+|---|---|
+| real `2e2fe27e…` | no hash failure; `pass: true` with a beating heuristic |
+| `f`×64 | `pass: false`; `null:1 evidence mismatch (supplied nav=22052086 hash=ffff…; recomputed nav=22052086 hash=2e2fe27e…)` |
+| wrong outcome (`bankrupt` for a `completed` run) | `pass: false`; `null:1 outcome mismatch` (lines 273-277) |
 
-## Verdict
+`runtime-probed`; the mismatch text names both hashes, so a tampered hash is detected and reported.
 
-**Hash checking works on both paths that exist.** A tampered operator hash is detected by the
-recompute, and a drifted reference-year hash is detected by the checker. The weaknesses are that
-the heuristic rerun has no hash identity, and that the committed operator hashes cannot be
-independently checked statically - they are only ever compared at release time.
+## Edge cases
 
-## Findings
+- `parseBaselineGateInput` does not check hash shape (`src/farmbench/validity/baselines.ts:185` accepts any string), so a malformed hash survives parsing and is only caught at recompute. Fail-closed overall, but the mismatch message is the only place the malformed value is surfaced.
+- The gate compares only hashes it was *supplied*; it does not pin the expected hash to a committed artifact (see 03).
+- For the committed seed-1 `null` row the hash comparison currently fails because the engine no longer produces `26d5020f…` (measured `3ccd631d…`), not because of tampering.
 
-- **L7** (Low): the survivalist heuristic is accepted within one cent and carries no
-  `finalHash`/`outcome`, so one cent of nondeterminism or a different run with the same rounded NAV
-  would be masked.
+## Verdict for this stage
 
-## Fix
+- **Works:** recomputed hash is compared exactly to the supplied hash; mismatch is detected, named and fails the gate.
+- **Broken / missing:** no hash-shape validation at parse; expected hashes are not pinned to any committed artifact, so the check can only detect *disagreement with the supplied claim*, never *staleness relative to a committed record* (which is how the current drift went unnoticed).
+- **Fix:** validate `^[0-9a-f]{64}$` in `parseBaselineGateInput`; add the committed artifact so the expected hash has a second authority (see F1/F4).
 
-Extend `OperatorBaseline`-style verification to the heuristic: record the survivalist
-`finalHash`/`outcome` beside its NAV and compare them exactly, then keep the 1-cent tolerance only
-for the NAV field.

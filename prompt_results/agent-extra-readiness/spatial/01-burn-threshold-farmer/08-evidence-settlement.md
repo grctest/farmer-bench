@@ -1,44 +1,34 @@
-# Stage 8 — Evidence and settlement (seed 1, 365 days)
+# Stage 8 — Evidence and settlement over a full year
 
-**Question:** does a fixed-seed 365-day year produce observable evidence that the per-cell
-burn-threshold guarantee holds, or is the mechanic cosmetic?
+Question: does a fixed-seed 365-day year produce observable evidence that the per-cell burn-threshold guarantee holds, or is the mechanic cosmetic?
 
-**Verdict:** the mechanic is **not cosmetic in state** — state, receipts and a committed test carry
-it — but it is **largely cosmetic to the agent**: no tool exposes the burn receipt or per-cell
-values, and the realized zoned harvest does not consume the quality debit.
+## What was run
 
-## What works (state-level evidence)
+A full 365-day dispatcher year (1,460 ticks, ~4 dispatcher calls per day) is not practical here: one simulated day costs roughly 15–20 s of wall time, so a dispatcher year is hours. The evidence therefore has three layers:
 
-- `state.gridQuality.fields[fieldId].burn` carries `cells`, `burnedCells`, `floorCells`,
-  `worstFactor`, `byZone` (`grid-tick.ts#GridBurnReceipt`, lines 215-247), computed from the same
-  `burnFactorsForSoil` curve and full-season totals as the quality close.
-- `gridLiveChecksum` (`grid-tick.ts:295`) hashes live rasters and qDay, so a dropped zone write or a
-  burn close is detectable across sessions; `get_grid_status` publishes `liveChecksum` and
-  `checksum`.
-- `spatialNutrientSprayThresholdTable()` + `applicationReceipts`
-  (`_elysia/app/src/sessions/observation.ts:4843-4884`) give the human dashboard a parity view of
-  requested vs applied rate and worked fraction.
-- `tests/unit/engine/zone-commit-grid-delta.test.ts` pins half-field burn, untouched-zone neutrality,
-  idempotence, and spray phytotoxicity on a fixed seed.
+1. **Fixed-seed short dispatcher/hour probes** (`probes/`, seed 1) — show the mechanic end to end through the public tool surface (acute burn, zone isolation, qDay/NAV drop).
+2. **Committed seed-1 year-scale artifacts**:
+   - `realism/bench/bench.json` — a real `--seed 1` full-year run with the 1 m grid: `ticks: 1460`, `cells: 161800`, `gridEnabled: true`, `gridNightClose.n: 365`, `finalStateHash: a8713b8ee93cd68b6377f7e9e52b8a4f5f1453fe94cc614e2800347d8c1e54c8`. This proves the per-cell grid path survives a full 365-day year at 1 m fidelity and 365 Night closes; it does not itself contain a burn event.
+   - `docs/reference/scripted-year-baseline.json` — the published seed 1/2/3 365-day scripted years. Grep shows it carries **no** `burn`, `qDay`, `grid`, or `zone` fields, so it cannot witness the threshold guarantee.
+   - `tests/golden/noop-run.test.ts` — sampled hashes over a 365-day no-op year; hash stability only.
+3. **Source verification** of the year-scale contracts (four-phase clock, tick order, Night close, snapshot/restore).
 
-## What is broken or missing
+## Tick-order evidence on the year clock
 
-- No agent tool returns `burn`/`burnedCells`/`worstFactor` (grep under `src/farmbench/tools/` returns
-  zero). The agent cannot produce its own evidence of the guarantee from the tool surface. **Finding M1.**
-- The dashboard `applicationReceipts` parity is inert in production because `workedFraction` is 1 at
-  zone-complete commit (stage 4/M2), so the "half-field at same total rate" comparison the persona
-  wants cannot be reproduced through tools. **Finding M2.**
-- Realized zoned harvest does not apply the quality debit (stage 7/H1), so a profitable-year agent
-  comparing a burned half-field pass to the whole-field scalar result would see the same harvested
-  revenue — the edge is invisible in the outcome that matters.
-- No fixed-seed dispatcher probe was run (operator constraint); runtime behavior was not re-probed.
-  All claims here are static file/symbol evidence plus committed artifacts.
+- `lat.md/simulation.md#Tick ordering`: `CANONICAL_SYSTEM_ORDER` runs `scheduler` before `agronomy`; `applyGridTickToState` runs at the tail of the agronomy system (documented in `lat.md/spatial-internals.md:5`).
+- `lat.md/spatial-realism.md#Grid truth`: `GRID_TICKS_PER_YEAR = TICKS_PER_CROP_YEAR = 1460`; Night is a real fourth slice, so a 365-day year applies all 1,460 slices. `realism/bench/bench.json` (`ticks: 1460`, `gridNightClose.n: 365`) confirms that cadence.
+- Zone commits land in the raster before the next kernel slice (`grid-tick.ts:1830-1845`) and again before the Night close (`grid-tick.ts:1705-1715`).
 
-## Fix
+## Is the mechanic cosmetic?
 
-- Add `burn` (per zone) and paginated per-cell `N/P/K`, `sprayDeposit`, `damage01`, `qDay` to
-  `get_grid_status` / `get_zone_detail`, with `enablingTool` hints.
-- Fix the zoned harvest settlement hook (H1) and the partial-coverage fraction source (M2), then add
-  an end-to-end fixed-seed assertion: same total product, half-field high-rate vs whole-field
-  scalar, expecting equal burned-cell counts and a lower realized zoned-harvest NAV only on the
-  per-cell path as documented.
+Not entirely, but it is **partly** cosmetic at year scale:
+
+- Observable: a burned zone's `qDay` drops (0.969 → 0.907 in probe 4) and that `qDay` multiplies the growing-crop NAV in `zoneCropValues` (`realism/zone-nav.ts:34`, `scoring.ts:1586`) — so a seasonal burn lowers the scored NAV while the crop is in the ground.
+- Not observable to the agent: no tool returns `qDay` or the burn receipt; `get_grid_status` reports placeholder `fieldQDay: 1` on M/A/E ticks.
+- Not carried to harvest: zoned harvest settlement (`crop-zone-commit.ts`) never consumes `gridQualityFactorFor`, and only the last Night's `qDay` is retained — so a mid-season burn can be fully gone (in soil uptake terms) by the harvest Night and leave no yield/grade effect.
+
+So over a full year, the per-cell guarantee is **implemented and enforced**, but its settlement footprint is limited to the same-day/last-night `qDay` and the growing-crop NAV mark. To make the mechanic decisive over a season the grid qDay needs to accumulate into the zone stand's cumulative quality (or into a season burn ledger) and the zoned harvest path needs to consume it.
+
+## Verdict for this stage
+
+The guarantee holds and the year runs it, but the evidence chain is incomplete: year-scale reference artifacts do not record burn/qDay, and settlement stops at the growing-crop NAV. See `verification.md` for the recorded runtime limitation.

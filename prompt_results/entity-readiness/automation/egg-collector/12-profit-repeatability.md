@@ -1,70 +1,50 @@
-# Stage 12: Profit, invariants and repeatability
+# 12 — Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable** (runtime), with a **negative source-derived economic result** at the 200-head minimum - evidence class **source-verified** arithmetic on **committed-artifact** catalog constants; no runtime probe was performed.
+## Verdict
 
-## Evidence matrix
+- **Technical support: fully supported** (the loop executes every Night; a second crop year preserves the asset, condition, service state and rule binding; invariants are checked every Night close).
+- **Economic viability: negative in a 365-day season.** The collector's cash upkeep exceeds the labour value it frees, and the 3,200,000¢ capital cannot pay back inside the horizon.
 
-| Gate | Status | Evidence |
+## Reconciliation (fixed scenario: 200 layer head, 365 days, seed `farmbench`, standard)
+
+| Line | Source of truth | Value/yr |
 |---|---|---|
-| Exposed | PASS | All purchase/rule/service/status/sale tools are registered. |
-| Reachable | PASS | Gates admit a 200-head layer flock with cash. |
-| Executed | PASS | The Night effect mutates real state (stage 5). |
-| Effective | PASS | The lot, wear and service are consequential. |
-| Observable and recoverable | PASS | Stage 9. |
-| Settled and durable | PASS | Stage 10 plus the invariant hub below. |
-| Repeatable and economical | NOT VERIFIED / NEGATIVE | No fixed-seed run executed; the arithmetic below shows the upkeep exceeds the modelled value at 200 head. |
+| Layer daily production | `catalog/data/animals/animals.json` `layer.daily_product_units_per_head = 0.85` | 200 × 0.85 = 170 eggs/day |
+| Collector cap | `AUTO_EGG_DOZENS_PER_HEAD = 0.08` → 0.96 eggs/head/day cap; capped by accrued `productUnits` | collects the 170 accrued eggs/day (≈62,050/yr) |
+| Egg value | catalog `eggs` 320¢/dozen; `EGG_CENTS_PER_DOZEN`; `round(collected/12 × 320)` | ≈1,653,500¢ |
+| Capital | profile `capitalCents` | 3,200,000¢ (one-time; residual NAV at 100% = 3,200,000¢) |
+| Annual maintenance | `chargeAutomationAnnualMaintenance` | −200,000¢ |
+| Condition service | 1 pt/Night × 365 = 365 pts × 2,000¢/pt (`automationRepairCostCents`) | ≈−720,000 to −730,000¢ |
+| Labour upkeep | `chargeAutomationLabourNight`: 0.5 h/day × 1,800¢/h (`DIRECT_LABOUR_CENTS_PER_HOUR`) | −328,500¢ |
+| **Cash upkeep before capital** | | **≈−1,250,000¢/yr** |
+| Owner hours freed | 1.25 h/day → `overheadReserveHoursForState` (schedulable reserve, not cash) | 1.25 × 365 = 456 h (worth ≈821,250¢ only if valued at 1,800¢/h) |
 
-## Trace
+### Incremental economics (correct basis)
 
-| Element | Record |
-|---|---|
-| Tool/schema | `buy_automation`, `set_automation`, `service_automation`, `sell_automation`, `get_automation_status`, `get_power_status`, `report_grid_outage`, `sell_product`, `perform_species_chore`. |
-| Registration/availability | `operationsToolEntries`, livestock groups; phases as documented per stage. |
-| Handler | `operations.ts`; `performSpeciesChore`; `sellLivestockProduct`. |
-| Engine mutation | `buyAutomationAsset`, `runNightAutomations`, `autoEggCollection`, `useAutomationAsset`, `serviceAutomationAsset`, `chargeAutomationAnnualMaintenance`, `chargeAutomationLabourNight`, `sellAutomationAsset`. |
-| Scheduler/Night caller | `createSchedulerSystem` -> `runNightAutomations`; `advanceSpeciesChoresNight` for floor eggs and cold chain. |
-| Persisted state/invariants | `assertStateInvariants` composes `assertLeverageState` (assets, power), `assertAdvancedSystemsState` (rules), `assertAutomationAndAnimalSeams` (`lastAutomationNight`), livestock and inventory checks. It does not validate `lastMaintenanceYearIndex`, install dates, asset-id uniqueness or rule↔asset kind consistency. |
-| Observation | Stages 9-10. |
-| Ledger/NAV settlement | Stages 5-10. |
-| Exact source symbol | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeNav`; the automation symbols above. |
-| Evidence class | **source-verified**; egg price and lay rate **committed-artifact**; no **runtime-probed** claim. |
+Eggs are produced and manually collectable without the asset (`manage_livestock action=collect`, owner hours only). The collector therefore adds no new egg revenue; its incremental benefit is 1.25 h/day of owner time (never booked as cash) against ≈1,250,000¢/yr of cash upkeep. Even valuing the freed hours at the direct rate (≈821,250¢/yr), the asset is **net negative ≈−437,000¢/yr**, and the 3,200,000¢ capital never pays back in the year.
 
-## Fixed-scenario reconciliation (200-head flock, 365 days)
+### Naive gross-revenue view (for completeness)
 
-Inputs: layer lay rate 0.85 eggs/head/day and egg base price 320c/dozen (catalog, committed-artifact); `AUTO_EGG_DOZENS_PER_HEAD = 0.08`; `DIRECT_LABOUR_CENTS_PER_HOUR = 1,800`; repair 2,000c per condition point; annual fee 200,000c; manual `collect_eggs` chore 700c/day.
+Crediting the collector with the full egg value gives ≈1,653,500 − 1,250,000 = ≈403,500¢/yr; payback on 3,200,000¢ is ≈8 years, far beyond 365 days.
 
-| Line | Cents per year | Basis |
-|---|---:|---|
-| Eggs accrued (200 × 0.85 × 365 = 62,050 eggs = 5,170.8 dozen) | 1,654,667 | value at 320c/dozen - produced with or without the collector |
-| Egg cap (192/night) vs lay (~170/night) | - | the lay rate binds, the collector gathers the real production |
-| Annual maintenance fee | -200,000 | `chargeAutomationAnnualMaintenance`, day 1 Night |
-| Wear repair (365 points × 2,000c) | -730,000 | `automationRepairCostCents`, condition 100→0 over 365 executed nights |
-| Residual-labour charge (0.5 h × 1,800c × 365) | -328,500 | `chargeAutomationLabourNight` |
-| Power on the grid | 0 | no per-kWh grid charge; outage fuel is sized by generator kW |
-| **Automated upkeep** | **-1,258,500** | sum of the three cost lines |
-| Capacity value of net 0.75 h/day at 1,800c/h | +492,750 | `automationLabourHoursForState` -> `overheadReserveHoursForState`; notional, only worth it if the hours are used |
-| **Automated upkeep minus capacity value** | **-765,750** | before capital |
-| Manual alternative (`collect_eggs` 700c × 365) | -255,500 | same eggs, one call per day, no capital |
-| **Automation increment vs manual** | **-1,003,000/yr** | capacity value not included; break-even needs > 3,664c per saved hour |
-| Capital | -3,200,000 | recovered only as NAV/resale; 0.6 forced haircut |
+## Repeatability check (second crop year in the same continuous run)
 
-Attributing the egg revenue to the collector (which is not incremental - the manual chore captures the same eggs) gives 1,654,667 - 1,258,500 = +396,167c/yr, an 8.1-year payback on 3.2M before any labour value. The minimum scale of 200 head is therefore a purchase the agent may rationally refuse; at larger flocks the per-head revenue grows while the upkeep stays fixed, so the entity is scale-dependent rather than uniformly viable. The 2 kW load and generator fuel add no line here because grid energy is unbilled and outage fuel is charged by generator capacity, not by this load.
+| Check | Source | Result | Evidence |
+|---|---|---|---|
+| Year rollover | `clock.ts#advancePhase` (day 365 → `yearIndex + 1`, day 1) | asset, condition, rule binding persist in state | source-verified |
+| Second-year maintenance | `chargeAutomationAnnualMaintenance` (`lastMaintenanceYearIndex !== clock.yearIndex`) | re-charges once in the new year | source-verified |
+| Service state after year roll | condition keeps decaying; `automationServiceObservation.serviceDue` recomputed from persisted `conditionPct` | service due persists | source-verified |
+| Rule binding after roll | `state.automation.rules` unchanged; `assetForRule` reads the same list | binding persists | source-verified |
+| Invariants | `runTick` → `assertStateInvariants`; `assertLeverageState`; `assertAutomation` | state valid across the boundary | source-verified |
+| Second season as a new run | `buildStartingState` builds a fresh opening state | a new run does not inherit automation assets (by design) | source-verified |
 
-## Invariants and repeatability
+## Ordering and invariants
 
-- The Night effect maintains herd and lot validity: `productUnits` is floored at zero, the lot quantity is a positive integer, the ledger balances (inventory debit = livestock_sales credit), and cash is untouched by the collection.
-- Condition stays within 0..100 (invariant), the asset count within the cap, and rules keep unique ids and known kinds.
-- Second season: the run clock rolls day 365 Night -> `yearIndex + 1`, day 1 morning (`advancePhase`); the asset, its condition, `lastMaintenanceYearIndex` and the bound rule are carried in farm state, and the day-1 Night re-arms the annual charge. No runtime run was executed to demonstrate it; this is the state-model reading.
-- A second collector linked to a different herd is allowed (duplicate gate compares `linkedId`), each with its own `AUTO-EGG-<herd>` lot and its own wear.
+- `runNightAutomations` runs in `createSchedulerSystem` before dispatch; it first runs infrastructure/drainage/waste night passes, then `chargeAutomationAnnualMaintenance`, then `chargeAutomationLabourNight`, then rule execution, then `advancePowerNight`, then stores `lastAutomationNight`.
+- `autoEggCollection` is idempotent per day by lot id; the ledger entry is one inventory/livestock_sales pair; the herd's `productUnits` is decremented by exactly the collected units.
+- Every Night closes with `assertStateInvariants` (full hub) / `assertSummaryInvariants` (cheap tier).
 
-## Result
+## Evidence class
 
-- **Technical support:** yes in source - the full loop (identity, purchase gate, rule binding, powered Night execution, real egg lot, wear/service, observation, NAV/resale, persistence) is traceable to exact symbols; no runtime path was probed.
-- **Economic result:** not established and negative at the minimum scale on source arithmetic; the collector is dominated by the manual chore unless saved hours are worth more than ~3,664c/h, and the 200,000c published maintenance understates the operating upkeep by 4.65x.
+source-verified (arithmetic derived from catalog constants and published rates; no runtime probe).
 
-## Findings
-
-- [EC-F2 (Medium)](findings-and-fixes.md#ec-f2).
-- [EC-F3 (Medium)](findings-and-fixes.md#ec-f3).
-
-Back to the [pack index](README.md).

@@ -1,0 +1,1 @@
+{"label":"cross_crop_capacity","corn500":{"code":"OK","remaining":100},"soybean500":{"code":"CAPACITY_EXCEEDED","data":{"channel":"direct_csa","crop":"soybean","requested":500,"remaining":100,"reason":"channel daily capacity is filled for this channel and day","enablingTool":"end_day"}},"soybean100":{"code":"OK","remaining":0}}

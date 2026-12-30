@@ -1,48 +1,37 @@
-# Stage 9: NAV, write-down and scoring
+# 09 — NAV, write-down and scoring
 
-**Stage verdict: Fully functional (source-verified).** A registered lane is priced once into the structures NAV bucket from the published basis and persisted condition, with one failure write-down restored on repair. No runtime probe was performed.
+## Scope
 
-## Persona / frame
-
-Seed `lane-audit-1`, ruleset `standard`, opening `standard`, horizon 365 days. A failed lane must reduce NAV once and repair must restore it; the audit bucket must be enumerable but not double-counted.
+Verify `computeNav` / `computeDetailedNav` carry the single-authority infrastructure NAV (`infrastructureAssetNavValueCents`), that the failed-asset write-down is applied once and restored on repair, that storm damage feeds the same write-down, and that `FAILED_BIN_SPOILAGE_STEP` reaches the sale side.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (source-verified) |
-|---|---|---|
-| Exposed | PASS | `infrastructureAssetNavValueCents`, `infrastructureAssetNavCents`, `computeNav`/`computeDetailedNav`, `NavBreakdownSchema` optional bucket. |
-| Reachable | PASS | `computeNav`/`computeDetailedNav` call the pricer on every scoring pass; no opt-in flag. |
-| Executed | PASS | Pruner fold runs over every registered asset. |
-| Effective | PASS | Condition and `failed` change the priced value; repair restores it; both NAV bases carry it. |
-| Observable and recoverable | PASS | `get_nav_breakdown` exposes `infrastructureAssetNavCents`; status shows condition; repair recovers value. |
-| Settled and durable | PASS | Integer/NAV reconciliation and safe-integer checks; audit bucket excluded from totals to avoid double count. |
-| Repeatable and economical | Not re-probed | No fixed-seed dispatcher run; arithmetic is source-derived. |
+| Gate | Source | Formula / behaviour | Status | Evidence |
+|---|---|---|---|---|
+| NAV basis | `src/farmbench/engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents` | `round(basis × condition/100) − (failed ? repairCostCents : 0)`, basis = `registrationCostCents ?? infrastructureRegistrationCostCents(kind)` | **pass** | source-verified |
+| Lane basis | `infrastructureRegistrationCostCents('lane') = 100_000` | register records cost; failed lane at condition 85 → `85_000 − 15_000 = 70_000` | **pass** | source-verified |
+| NAV totals | `scoring.ts#rawNavSums` line ~877 | added once into the `structures` bucket via `unlinkedInfrastructureAssetNavCents` (linked bin/cooler assets excluded to avoid double count); `infrastructureAssetNavCents` reported separately outside the sums | **pass** | source-verified |
+| Partial / forced NAV | `scoring.ts` `NAV_BUCKET_BASES` + `computeDetailedNav` | both bases include the structures bucket | **pass** | source-verified |
+| Storm write-down | `applyStructureWeatherDamage` lowers `conditionPct` → NAV reprices on next `computeNav` | single authority (no separate NAV write) | **pass** | source-verified |
+| Repair restore | `repairInfrastructureAsset` sets condition 100 and `failed:false` | NAV returns to 100,000 for 15,000 cash | **pass** | source-verified |
+| `failedStorageSpoilageFactor` | `FAILED_BIN_SPOILAGE_STEP = 0.25`, cap 2 | consumed in `market-system.ts#nightShrink` (line 652), `crop-quality.ts` (line 1401), `registry/storage.ts` (line 2686), `observe-views-slices.ts` (line 375) | **pass** (not lane — bin/silo/cooler only, correct) | source-verified |
+| `infrastructureAssetNavCents` helper | `infrastructure-service.ts` line 356 delegates to the nav helper | single pricer | **pass** | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool / action + schema.** `get_nav_breakdown` and `get_infrastructure_status`; `NavBreakdownSchema` declares `infrastructureAssetNavCents` as `Type.Optional(MoneySchema)` in a `NavBreakdown` with `additionalProperties:false` (`scoring.ts:93,144,220,334`), so the audit bucket can be present or absent without validation error.
-- **Registration / availability predicate.** Registration basis from `infrastructureRegistrationCostCents('lane') = 100_000` cents; none optional.
-- **Handler / engine mutation.** `scoring-nav-helpers.ts#infrastructureAssetNavValueCents` (27–40): for each asset, `basis = infrastructureRegistrationCostCents(asset.kind)`, `condition = bounded(conditionPct,0,100,100)/100`, `writeDown = failed ? repairCostCents : 0`, contributes `max(0, round(basis*condition) − round(writeDown))`. `infrastructure-service.ts#infrastructureAssetNavCents` (336–342) delegates to it — the single NAV pricer.
-- **Scheduler / Night caller.** Scoring is the reserved `scoring` tick slot (`tick.ts:41`) and runs at Night close; Night failures/repairs change condition before scoring consumes it.
-- **Persisted state and invariants.** `reconcileNavBreakdown`/`assertNavBreakdownReconciles` and safe-integer sweep (`scoring.ts:1008–1012`) keep every bucket an integer; `navBasisLabels` publishes basis labels.
-- **Observation / alert.** `get_nav_breakdown` publishes the bucket; `get_infrastructure_status` publishes the condition that drives it.
-- **Ledger / NAV settlement.** `computeDetailedNav` folds infrastructure into `structures` once (788–796) and repeats the same value as `infrastructureAssetNavCents` for audit readers (858); the total uses `structures` (949–971), and the comment at 1004–1007 confirms the audit buckets are excluded from totals to prevent double counting. Forced-liquidation basis applies the published structure haircut to the same priced value.
-- **Exact source symbols.** `infrastructureAssetNavValueCents` (`scoring-nav-helpers.ts:27`), `infrastructureAssetNavCents` (`infrastructure-service.ts:336`), `computeDetailedNav` (`scoring.ts:788`), `NAV_BUCKET_BASES` / `NAV_BUCKET_PRODUCERS` (`scoring.ts:144,220`).
-- **Evidence class.** source-verified.
-
-## Entity-specific checks
-
-- Single-authority structure write-down: structures (barn/shed) are priced by `applyStructureWeatherDamage` condition/resale (`scoring.ts:19–23`); infrastructure assets are priced by `infrastructureAssetNavValueCents` — one pricer, not a second authority — PASS.
-- `FAILED_BIN_SPOILAGE_STEP = 0.25` (`infrastructure-assets.ts:1188`) and `failedStorageSpoilageFactor` (1203–1231) reach the sale/night-shrink side (`market-system.ts:631`, `storage.ts:2435`) but apply only to a linked grain bin/silo/flower cooler — not a lane; correct per scope.
-- Failed lane reduces NAV once (condition 100→85 = −15,000c plus `repairCostCents` 15,000c write-down on the 100,000c basis) and repair restores basis × 100 with no write-down — PASS (source-derived arithmetic; no runtime probe).
-- No double count: the audit bucket is inside `structures` and excluded from `total`/`navAssetTotalCents` — PASS (1004–1007).
-
-## Resolved since prior audit
-
-- Confirmed current: `infrastructureAssetNavCents` delegates to the single NAV pricer (`infrastructure-service.ts:336–342`); registration's `conditionPct:100` closes the cash/NAV asymmetry (stage 1).
+1. Registration debits `cash` and credits `structures` for 100,000c and records `registrationCostCents` on the asset; the asset is unlinked (no structure carries `infrastructureAssetId`), so `rawNavSums` includes it in the `structures` NAV via `unlinkedInfrastructureAssetNavCents`.
+2. Failure (inspection/Night) reduces `conditionPct` by 15 and sets `failed`, which lowers NAV from 100,000 to 70,000 (85% of basis minus the 15,000 repair write-down) — one condition write and one failure write-down.
+3. `repairInfrastructureAsset` restores condition to 100, clears `failed`, charges 15,000c cash → NAV returns to 100,000.
+4. Storm/flood damage lowers condition via `applyStructureWeatherDamage` / `applyFloodAssetExposure` → NAV follows the same `infrastructureAssetNavValueCents` pricer (no parallel write-down ledger).
+5. `computeDetailedNav` and the reconciliation breakdown expose `infrastructureAssetNavCents` as an audit sub-bucket without double counting (already inside `structures`).
+6. `failedStorageSpoilageFactor` and `FAILED_BIN_SPOILAGE_STEP` are correct but apply to linked bins/silos/flower coolers, not lanes; they do not create a lane spoilage path.
 
 ## Findings
 
-- No stage-specific finding; see the pack-wide findings in `findings-and-fixes.md`.
+- No NAV or scoring defect specific to lane.
+- Architectural note: the source-derived NAV math is verified, but no fixed-seed run confirms an observed NAV move (**runtime-probed: none**).
 
-Back to the [pack index](README.md).
+## Verdict
+
+- **Fully functional** at the source level.
+- Evidence class: `source-verified`; `runtime-probed`: none.

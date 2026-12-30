@@ -1,74 +1,52 @@
-# Stage 3 — Ground truth
+# 3. Ground truth
 
-**Verdict: Partially functional.**
+## Scope
 
-Scouting, paid scouting visits, soil sampling with seeded turnaround, precision-grid zone/prescription creation, variable-rate persistence and the Night nitrate-credit settlement all exist and are wired. Two honesty defects keep the stage from passing: pending precision-grid prescriptions are readable through `get_fields` before the lab result is available, and the free scouting walk persists exact un-noised pressure into history.
+`scout_field`, `scout_field_visit`, `soil_test`; trace sampling conditions, turnaround, nitrate credit, composite/grid modes, management-zone creation, `buildManagementZones`, `variableRatePrescription`, and `variable_rate_apply` without presenting engine helpers as public tools.
+
+Evidence class: **source-verified**. Runtime probe: **not performed**.
+
+## Persona configuration
+
+Seed `scenario-crops-only`, ruleset `standard`, opening scenario `crops-only-year`, horizon 365 days / 1,460 ticks. See [README.md](README.md).
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Handler / engine symbol | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| Free scouting walk | `scout_field` | `field-work.ts` `scout_field` | source-verified | Pass (no cash charge) |
-| Paid visit | `scout_field_visit` | `info-economy.ts` handler → `scouting.ts#createScoutingRecord`, `scoutingCostCents`, `scoutingOwnerHours` | source-verified | Pass (cash + owner hours, 1,500¢ + 25¢/acre) |
-| Sensor/subscription noise applies to visits | `scout_field_visit` | `sensorNoiseMultiplier` × `scoutingSubscriptionMultiplier`, floor 0.15 | source-verified | Pass, with kind-list drift (PAF-08) |
-| Soil test prices composites | `soil_test` | `createSoilTestRecord` → `soilTestCompositeCount` × 1,500¢; standard ceil(acres/20), grid ceil(acres/2.5) | source-verified | Pass |
-| Seeded turnaround and business days | `soil_test` | `soilTestTurnaroundDays` (25/60/15 split) + `addSoilTestBusinessDays` (skips weekends) | source-verified | Pass |
-| Caller samplingConditions ignored | `soil_test` | handler validates then discards, derives from `field-work-advisory.ts#soilTestSamplingConditions`, echoes `ignoredArgs: ['samplingConditions']` | source-verified | Pass |
-| Bad sampling conditions fail closed | `soil_test` | `assessSoilTestSamplingConditions` voids analytes (fertilizer/manure <28 d → all; WFPS >0.9 or >50 mm rain → nitrate), uncertainty ×2 | source-verified | Pass |
-| Nitrate credit settles once at Night | Night pass | `settleSoilTestNitrateCredits` (called from `strip-trials.ts#settleStripTrialsNight` in the finance Night chain) stamps `nitrateCreditSettlement` | source-verified | Pass |
-| Precision grid builds management zones | `soil_test` | `field-work-advisory.ts#precisionGridPrescription` → `persistVariableRateToField` → `buildManagementZones` + `variableRatePrescription` | source-verified | Pass |
-| Pending prescriptions are withheld from status | `get_field_status`, `get_zone_detail` | `prescriptionsPending` check via `soilTestResultAvailable` | source-verified | Pass |
-| Pending prescriptions are withheld everywhere | `get_fields` | `observe.ts#get_fields` strips `soilTests`, `cropStand`, `soil` only; `prescriptions`/`managementZones` are returned | source-verified | **Fail** (PAF-03) |
-| VRA persists audited plans | `variable_rate_apply` | `observability-variable-rate.ts#variableRateApply` writes `field.prescriptions` + `zoneApplicationLogs` with `RX-VRA-*`/`VRA-*` ids | source-verified | Pass |
-| VRA lime is a priced order path | `variable_rate_apply` | exact `lime` entries → `createLimeVraWorkOrders` from state-derived zone pH; `lime:*` redirected to `apply_lime` | source-verified | Pass |
-| VRA does not match unpublished rates | `variable_rate_apply` | `hasPendingGridTest` suppresses planned-prescription matching | source-verified | Pass |
-| Fertiliser order consumes planned prescriptions | `fertilise_field` | `registry-work-orders.ts#createFertilizerWorkOrder` → `prescriptionRatePerAcre`; suppressed while a grid test is pending; caller rate still allowed and capped by `fertilizerMaxRateLbPerAcre` | source-verified | Pass |
-| Caller rates bounded by label ceiling | `fertilise_field` | `RATE_ABOVE_MAX` above the per-product/crop maximum | source-verified | Pass |
-| Scouting history does not leak hidden truth | `scout_field` → `get_scouting_history` | persisted `pressure` uses un-noised `scopedComponents`; `uncertainty` is a fixed 0.08 | source-verified | **Fail** (PAF-06) |
-| IDW surface is available | `get_soil_report` | `observe.ts` calls `interpolateSoilTestIdw` with grid composites | source-verified | Pass |
-| Helpers are not presented as public tools | registry | `buildManagementZones`/`variableRatePrescription` are not registry entries (only `variable_rate_apply` is) | source-verified | Pass |
+| Gate | Public tool / action (schema) | Registration & availability | Handler → mutation | Scheduler/Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `scout_field` (`field_work`, action `scout`, phase `*`) | `fieldWorkToolEntries` order 17.5; generated schema | free noisy walk: `pestPressureComponents`, `fieldPestQuality`, `pestEpidemiologyAdvice`, seeded noise; appends `field.scoutingHistory` (12 max, unique ids) | none | `field.scoutingHistory`; optional zone `pestLevel`/`diseaseLevel`/`lastScouted` | observed weeds/insects/disease/quality, `expectedLossPct`, `recentlyTreated`, resistance, beneficial releases, weed ladder | none | `src/farmbench/tools/registry/field-work.ts` line 708 | source-verified |
+| Exposed | `scout_field_visit` (`observe`, action `scout_visit`, phase `*`) | `infoEconomyToolEntries` order 81 | `scoutingCostCents` (1,500¢ + 25¢/acre) + `scoutingOwnerHours`; `createScoutingRecord` with sensor×subscription noise; appends both `info.scoutingHistory` and the field observation | none | `info.scoutingHistory`, `field.scoutingHistory` | noisy values with precision/error band + economic `treatment` | debit `professional_fees`, credit `cash` | `src/farmbench/engine/scouting.ts#createScoutingRecord`; `info-economy.ts` line 709 | source-verified |
+| Exposed | `get_scouting_history` (`observe`, phase `*`, read) | order 81.5 | pure read, merges walks + paid visits, paginated | none | none | summaries + latest reads | none | `info-economy.ts` line 873 | source-verified |
+| Exposed | `soil_test` (`field_work`, action `soil_test`, phase `*`) | order 18; hand-written `schemaWithExtraArgs` including `samplingConditions`, `samplingMode`, `zoneId`, `workerId` | validates field/mode/zone; `soilTestSamplingConditions` derived from state (caller conditions echoed as ignored); `createSoilTestRecord`; `precisionGridPrescription`; posts ledger; optional worker hours | `settleSoilTestNitrateCredits` on Night (`finance-system.ts` → `settleStripTrialsNight`) | `field.soilTests`; `managementZones`/`prescriptions` written on submission (see PA6-08); `nitrateCreditSettlement` stamp | return includes `compositeCount`, `turnaroundBusinessDays`, `availableAt`, `warnings`, `appliedNitrateCreditKgHa`, `prescriptionsPending` | debit `professional_fees`, credit `cash` | `src/farmbench/engine/soil-test.ts#createSoilTestRecord` (355), `#soilTestResultAvailable` (446), `#addSoilTestBusinessDays` (328), `#interpolateSoilTestIdw` (593); `field-work.ts` line 1072 | source-verified |
+| Exposed | `variable_rate_apply` (`field_work`, action `variable_rate`, phase `M/A/E`) | `variableRateApply` order 16.6 | validates batch ≤25, unknown field/zone, duplicate lime zone; non-lime writes `prescriptions` + `zoneApplicationLogs`; lime routes to `createLimeVraWorkOrders` | none (lime creates work orders) | `field.prescriptions` (id `RX-VRA-...`, status `applied`), `zoneApplicationLogs` | per-entry results + `prescriptionIds` + `applicationLog` | fertilizer entry has **no** ledger/inventory movement | `src/farmbench/tools/registry/observability-variable-rate.ts#variableRateApply` (line 23) | source-verified |
+| Reachable | `soil_test` precision mode | `samplingMode: 'precision_grid'`; `NO_MANAGEMENT_ZONES` names `soil_test` with `samplingMode:'precision_grid'` | — | — | `soilTestCompositeCount` = `max(1, ceil(acres/2.5))`, 7 cores | pending zones withheld | — | `soil-test.ts#soilTestCompositeCount` (229) | source-verified |
+| Executed | soil test result gating | `soilTestResultAvailable` checks `clock >= availableAt`; `addSoilTestBusinessDays` skips weekends (25/60/15 split) | — | Night settles credit once (stamped) | nitrate credit `soilTestNitrateCredit` (30-day half-life under crop, null when invalidated) | pending result code + `availableAt` | credit applied to `field.soil.nitrogenKgHa` via `applyNutrientFlux` | `soil-test.ts` lines 320–593; `soil-test.ts#settleSoilTestNitrateCredits` (533) | source-verified |
+| Effective | management zones & prescriptions | `buildManagementZones` (deterministic sort, 1–6 equal-acre quantile groups, default 3) → `variableRatePrescription` (P/K/N tiers; `kgHaToLbAc` 0.892179) → `prescriptionToFieldLines` (`status:'planned'`, `unit:'lb/ac'`) | — | — | `field.managementZones`, `field.prescriptions` | `get_field_status`/`get_zone_detail` disclose once available | — | `src/farmbench/engine/soil-variable-rate.ts#buildManagementZones` (74), `#variableRatePrescription` (216) | source-verified |
+| Effective | normal `fertilise_field` consumption | `createFertilizerWorkOrder` filters `status === 'planned'` and computes one `prescriptionRatePerAcre` field-weighted mean; `variable_rate_apply` lines are `status === 'applied'` | — | activation via `maybeActivateCropWorkOrder(..., requireRunnable:true)` | work order `effectData` carries `prescriptionIds` (planned only) | `rateSource` `manual`/`prescription` | inventory reserved/consumed at completion | `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder` (1407), lines 1488–1520 | source-verified |
+| Observable / Recoverable | invalid sample conditions | `assessSoilTestSamplingConditions` flags fertilizer/manure <28 d (voids all), WFPS >0.9 or >50 mm rain (voids nitrate); doubles uncertainty | — | — | `invalidatedAnalytes` persisted | `warnings` returned; nitrate credit returns `null` not a fabricated number | — | `soil-test.ts#assessSoilTestSamplingConditions` (260) | source-verified |
+| Settled / Durable | invariants | `assertSoilTestRecord` validates dates, settlement timing, expected cores; `assertStripTrials`; `infoNotExpired` calendar | — | — | bounded history; `nitrateCreditSettlement` once | — | nitrate credit changes soil N | `soil-test.ts#assertSoilTestRecord` (659) | source-verified |
 
-## Full trace
+## Trace
 
-### 1. Discovery
+- **Scouting.** `scout_field` produces a same-day noisy read of weeds/insects/disease and quality; `scout_field_visit` charges 1,500¢ + 25¢/acre and 0.5–4 owner hours and returns a precision-scored observation plus an economic treatment flag. Sensor/subscription noise feeds both. Neither writes settlement inputs directly.
+- **Soil test.** `createSoilTestRecord` derives `compositeCount`, seeded 1/2/3-business-day turnaround (`soilTestTurnaroundDays`), per-composite analyte draws and state-derived sampling-condition warnings. The `soil_test` handler ignores caller `samplingConditions` (echoed) and uses `soilTestSamplingConditions` from application history, soil water and rainfall.
+- **Precision grid.** `precision_grid` builds 2.5-acre grid composites, `precisionGridPrescription` groups them via deterministic quantile zones (addresses `Z-01…`) and `persistVariableRateToField` writes `managementZones` + `prescriptions` (status `planned`, `unit:'lb/ac'`, `kgHaToLbAc` conversion). Pending-zone reads are withheld (`get_field_status` `prescriptionsPending`; `get_zone_detail` `SOIL_TEST_PENDING`).
+- **VRA application.** `variable_rate_apply` validates a batch, writes idempotent `RX-VRA-...` prescriptions with **status `applied`** and `zoneApplicationLogs`, and returns per-zone `prescriptionIds`. Lime entries create priced spreader-gated work orders from zone pH. Non-lime entries post no ledger entry and draw no inventory.
+- **Consumption gap.** `createFertilizerWorkOrder` only reads `status === 'planned'` lines. A `variable_rate_apply` line is therefore invisible to a subsequent `fertilise_field` with no explicit rate, and even planned lines are reduced to one field-weighted `prescriptionRatePerAcre` value rather than the requested zone's own rate. See **PA6-01**.
+- **Nitrate credit.** `settleSoilTestNitrateCredits` runs from `settleStripTrialsNight` on every Night tick (`finance-system.ts` line ~187), applying credit once and stamping the record so it cannot double-apply. Decision use is advisory (`get_corn_mrtn_n_rate_band`, `createFertilizerWorkOrder` warning).
 
-`scout_field` is a `field_work` entry (order 18-group), `scout_field_visit` is an info-economy entry (order 81), `soil_test` is a field-work entry (order 18), and `variable_rate_apply` is a field-work entry at order 16.6. `get_scouting_history` (order 81.5) and `get_soil_report` (observe order 20) are the read side. All are provider-visible and phase-gated only by `M/A/E` (mutations) or `*` (reads).
+## Stage verdict
 
-### 2. Reachability
+**Partially functional.**
 
-All are reachable on the opening field: `F-001` has a crop only after planting, so `scout_field` returns `NO_CROP` until a stand exists; `scout_field_visit` has no crop prerequisite (it scouts the field and records focus-specific reads); `soil_test` needs only a field id and the run seed, which the dispatcher supplies. Zones `Z-01`/`Z-02` exist at opening.
+- Exposed / Reachable / Executed: yes — sampling, grid mode, turnaround, nitrate credit and pending-result handling all exist.
+- Effective: **fails** — VRA plans are not consumed by `fertilise_field` (PA6-01); and free field status already publishes the exact soil truth the test is meant to reveal (PA6-02).
+- Observable / Recoverable: yes — specific warnings, `SOIL_TEST_PENDING`, core counts and `availableAt`.
+- Settled / Durable: yes — nitrate credit is applied once on Night and stamped; records validated by invariants.
+- Repeatable: yes — new tests can be submitted; history is bounded.
 
-### 3. Execution and mutation
+### Related findings
 
-- `scout_field` computes seeded pressure components for the field/crop, applies profile selection through `field-work-advisory.ts#pestProfileForCrop` → `pests.ts#profileForCropState`, computes `fieldPestQuality`, applies a ±12% noise scaled by the sensor/subscription multiplier to the *returned* values, and appends an entry to `field.scoutingHistory` (12-entry cap). Cash: none.
-- `scout_field_visit` charges `scoutingCostCents(acres)` and `scoutingOwnerHours(acres)` (cash via `payCash`, hours via `addOwnerHours`), constructs a noisy `ScoutingRecord` (`createScoutingRecord`), appends it to `info.scoutingHistory`, and mirrors it onto the field's public scouting history with a treatment decision from the noisy values (`pestTreatmentDecision`).
-- `soil_test` builds the lab record (`createSoilTestRecord`), posts the composite fee (`professional_fees`/`cash`), and for precision grid immediately writes `managementZones` and `prescriptions` from the derived zone plan. `resultsAvailable` is normally false at submission (turnaround ≥ 1 business day), so the response says `prescriptionsPending: true`.
-
-### 4. Settlement
-
-- At Night, `settleSoilTestNitrateCredits` walks each field's tests, applies the 30-day-half-life credit under active growth once, and stamps `nitrateCreditSettlement`; `assertSoilTestRecord` rejects a settlement dated before availability.
-- `variable_rate_apply` reports per-zone outcomes before mutating; `zoneRates[]` is capped at 25, zones resolve across realism and management-zone seams (`fieldZoneIds`), and duplicate lime zones return `DUPLICATE_ZONE`.
-- `fertilise_field` binds the planned rate per acre, converts to nutrients at completion (`fertilizer.ts#fertilizerNutrientApplication`), and posts fuel/input costs through the scheduler.
-
-### 5. Observation
-
-`get_field_status`/`get_zone_detail` append establishment factors, water budget, irrigation window, predicted harvest moisture and weed/resistance/carryover alerts; pending grid tests hide the zone/prescription rows. `get_scouting_history` returns paid records plus field-walk observations, summaries and pagination. `get_soil_report` renders the composite table and the IDW surface.
-
-### 6. Ledger and NAV
-
-Soil-test fees debit `professional_fees`; VRA persistence posts no cash by itself (it is a plan) except lime, which creates spreader-gated work orders that settle soil pH through `apply_lime` mechanics. Nitrate credit changes soil nitrogen (a NAV input through crop value), posted once.
-
-### 7. Invariants
-
-`assertSoilTestRecord` validates dates, model version, cores, uncertainty multiplier, warning consistency, turnaround, composite count/area, cost, and grid locations. `assertImageryState` and the sensing invariant bound the info seams. The pending prescription leak does not violate an invariant, because the field record is structurally valid; it is a disclosure-policy gap.
-
-### 8. Repeatability
-
-Tests are idempotent by id (`ST-<field>-<year>-<day>-<n>`) and replayed ids are detected; VRA ids are deterministic per field/zone/product/day so a replay is a no-op. A second grid test in the same year overwrites the management zones and prescriptions (a new plan), which is legal but destroys the earlier zone plan (see PAF-03 notes).
-
-## Issues
-
-- **PAF-03** (Medium): pending precision-grid prescriptions readable via `get_fields`.
-- **PAF-06** (Medium): exact un-noised pressure persisted by `scout_field`.
-- **PAF-08** (Medium): moisture sensor-kind list drift between walk and visit.
-- **PAF-11** (Low): `soil_test` cash write by subtraction.
+- **PA6-01** (High): `variable_rate_apply` plans are inert to `fertilise_field`.
+- **PA6-02** (High): free field status publishes exact soil truth.
+- **PA6-08** (Low): precision-grid submission clobbers previous management zones before the lab result is available.

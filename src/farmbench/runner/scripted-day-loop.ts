@@ -239,6 +239,7 @@ export interface ScriptedDayLoopContext {
   readonly cropSaleAttempts: Map<string, number>;
   readonly planted: boolean;
   readonly harvestStarted: boolean;
+  readonly onDay?: (invoke: ScriptedInvoke, state: FarmState) => Promise<void>;
 }
 
 export interface ScriptedDayLoopResult {
@@ -705,6 +706,9 @@ export async function runScriptedFarmYearDays(
   for (let day = 1; day <= 365; day += 1) {
     if (bankruptcyReason(loop.session.run.state) !== null) {
       break;
+    }
+    if (loop.onDay !== undefined) {
+      await loop.onDay(loop.invoke, loop.session.run.state);
     }
     progress = await runScriptedDay(loop, day, progress);
   }

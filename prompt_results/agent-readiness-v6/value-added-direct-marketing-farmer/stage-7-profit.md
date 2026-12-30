@@ -1,64 +1,104 @@
-# Stage 7 - Profit, NAV and repeatability
+# Stage 7 — Profit
 
-## Question
-Reconcile raw cost, capital, labour/energy, spoilage, channel friction, receivables, inventory and NAV over a fixed-seed 365-day year; repeat a second batch/sale cycle; check traceability/withdrawal gates and invariants; make no payback claim without evidence.
+**Verdict: Partially functional** (source-verified; economics are source-derived arithmetic, not
+runtime-probed).
 
-## Run status
-No fixed-seed run was dispatched. The recorded configuration is seed `'1'`, ruleset `realism_v1`, opening `standard` (40 leased acres, cash 10,000,000c, operating line 5,000,000c), horizon 365 days, difficulty `standard`, observability `full`, perturbation `baseline`. Every number below is arithmetic over source constants - `source-verified` - not a simulated outcome.
+Scope: identify every public outlet that can sell a finished-good lot, reconcile raw cost,
+capital, labour/energy, spoilage, channel friction, receivables, inventory and NAV over a
+fixed-seed 365-day year, repeat a second batch/sale cycle, verify traceability/withdrawal gates
+and invariants, and avoid claiming payback without evidence.
 
-## Register economics (per raw kg, before raw-input cost)
+## Public finished-good outlets
 
-`revenue = yieldRatio x salePriceCentsPerKg`; `cost = labourMinutesPerKg x 25c + energyCentsPerKg` (all from `PROCESSING_LINES` and `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE`).
-
-| Line | Capital | kg/day | Revenue/raw kg | Cost/raw kg | Margin before raw |
-|---|---:|---:|---:|---:|---:|
-| cheese | 9,000,000 | 120 | 935.0 | 870 | +65.0 |
-| butter | 4,500,000 | 180 | 427.5 | 485 | **-57.5** |
-| canning | 3,200,000 | 240 | 1,080.0 | 660 | +420.0 |
-| freezing | 5,600,000 | 300 | 1,455.0 | 630 | +825.0 |
-| curing | 6,800,000 | 90 | 2,160.0 | 1,090 | +1,070.0 |
-| bouquet | 1,800,000 | 160 | 3,864.0 | 1,060 | +2,804.0 |
-| wreath | 1,500,000 | 120 | 3,060.0 | 1,415 | +1,645.0 |
-| dried flowers | 1,200,000 | 200 | 2,030.0 | 770 | +1,260.0 |
-
-## Raw costs
-- Milk: catalog `42c/lb` (`src/farmbench/catalog/data/products/livestock.json`) = `92.6c/kg` at `LB_PER_KG`, before the component/SCC multiplier.
-- Meat: pork `75c/lb` = 165c/kg; chicken `130c/lb` = 286.6c/kg; graded carcass `210c/lb` = 463c/kg.
-- Produce: the raw lot carries its harvest cost basis, not a market purchase price; no produce purchase market exists.
-
-## Line-level conclusions
-- **Butter destroys value at every current outlet (VA-04).** `sell_product` pays 427.5c per raw kg with no channel premium. The best direct case is CSA's 22% premium plus the 9% transitional certification premium: `427.5 x 1.22 x 1.09 = 568.6c` against `485 + 92.6 = 577.6c`. It only turns positive if the milk component multiplier is near its floor and both premiums apply at once.
-- **Cheese loses at `sell_product`** (`935 - 870 - 92.6 = -27.6c`) and earns `+178c` per raw kg at the CSA premium. At 120 kg/day that is `21,360c/day`; recovering the 9,000,000c line needs ~421 full-capacity days, beyond 365. The structure's resale value keeps NAV from collapsing, but operating profit alone cannot pay it back in the horizon.
-- **Produce and flower lines are the viable core.** Canning at 240 kg/day and +420c before produce cost, freezing at +825c, curing at +1,070c before meat cost, and the flower lines at +1,260..+2,804c before flower cost all clear their processing cost from the register alone.
-- **Capital and cash.** The opening is 10,000,000c. A cheese line alone leaves 1,000,000c and still needs a dairy herd, parlor and tank; butter leaves 5,500,000c. Canning (3,200,000c) or freezing (5,600,000c) leaves working capital to grow and process.
-
-## Spoilage, channel friction and receivables
-- Spoilage is a 60% haircut of the finished lot's book value, posted cash-neutrally to `losses`; it never mints cash. A well-run batch sold inside its shelf life avoids it.
-- `sell_product` charges no spot friction on finished goods (the friction block at `markets.ts:1095-1134` runs only for the livestock branch). `sell_direct` charges packing labour (1,800c/h) but no bid/ask spread.
-- Direct sales settle in cash. Only forward/deferred-pay contracts produce receivables; `settleDueCollections` releases them at the evening phase with a marketing credit, and the buyer-default haircut is a permanent loss when a default marker exists.
-
-## NAV and durability
-- A processing line is a `structures` row under the line id; `computeNav` values it through `structureNavBasisCents` (holding) and a 0.5 forced-liquidation haircut. The capital ledger debit sits in `equipment`, which NAV does not read, so there is no double count between the ledger and the structure row.
-- Finished lots are ordinary inventory rows, valued at booked value (raw consumed value + costs), so processing is NAV-neutral at booking and profit appears only when the register sale price exceeds cost.
-- Batch shelf-life ordinals are absolute (`yearIndex x 365 + day`), so expiry survives the year boundary; capacity day keys include the year index and reset correctly.
-- `assertValueAddedState` runs every state check (`invariants.ts:158`) and enforces the line/batch caps, unique line ids, a known kind and the batch high-water mark, but it does not validate daily capacity, batch `lineId` references, `producedYearIndex`, or output-lot uniqueness (VA-12).
-
-## Repeatability
-A second cycle is mechanically available: capacity resets with the day key, the batch sequence is monotonic across pruned batches, and the same line can process another lot. A second line of the same kind is refused (`ALREADY_INSTALLED`), so expansion means another kind, not another copy. Selling a batch frees the active-batch slot once the Night pass prunes it (or immediately for the cap count, which filters by active output lots).
-
-## Evidence matrix
-
-| Gate | Verdict | Evidence | Class |
+| Outlet | Accepts `processed_*`? | Price authority | Notes |
 |---|---|---|---|
-| Exposed | Pass | all processing/sale/disposal tools registered | source-verified |
-| Reachable | Partial | produce/flower viable; dairy needs a large extra capital stack | source-verified |
-| Executed | Pass | handlers mutate through the engine | source-verified |
-| Effective | Partial | register and gates work; butter margin is negative | source-verified |
-| Observable | Partial | status/alerts exist; expected revenue drifts from settlement | source-verified |
-| Settled and durable | Pass | balanced entries, absolute expiry, NAV reads structures and lots | source-verified |
-| Repeatable | Pass | second batch/cycle supported; duplicate line refused | source-verified |
-| Economical | **Not established** | no dispatched seed; arithmetic shows butter negative and cheese payback > horizon | source-verified arithmetic / no runtime |
+| `sell_product` | yes | `finishedGoodPriceCentsPerKg` | flat register price; flower goods get persisted-grade adjustment; caller price ignored |
+| `sell_direct` | yes | register price × channel standing premium (via `settledLotPriceCents`) | requires direct channel, capacity, labour cost, certification; caller price ignored |
+| `settle_specialty_contract` | gate exists, price does not | none (`marketPrice` = 0) | always `INVALID_SALE` for processed lots (VA-06) |
+| `donate` | yes | 0 (donation) | gate enforced, pays zero |
+| `place_limit_order` Night fill | no effective path | `spotQuoteForLot` = 0 | unnamed processed orders rest and expire (VA-08) |
+| `sell_spot` / `settle_elevator` / `haul_load` | no | bushel-only | no market quote exists for `processed_*` |
+| `send_to_processing` | no | livestock carcass path | not a finished-good outlet |
 
-## Persona verdict
-- Technical support: **Partially functional** (the loop executes and settles; gate parity and audit evidence gaps remain).
-- Economic viability: **Not viable on current evidence** for the dairy-processing variant; **plausible but unproven** for the produce/flower variant.
+## Source-derived unit economics
+
+Raw price reference: milk 19 c/lb = 41.89 c/kg; potato 1,200 c/cwt = 26.46 c/kg;
+graded-carcass 210 c/lb = 462.97 c/kg; all at catalog base price, before channel friction or
+spoilage. Labour is 25 c/min (`VALUE_ADDED_LABOUR_CENTS_PER_MINUTE`).
+
+| Line | Input | Yield | Output kg per kg input | Cost per kg input (labour+energy+raw) | Revenue per kg input at register | Contribution margin |
+|---|---|---|---|---|---|---|
+| cheese | milk | 0.11 | 0.11 | 450 + 420 + 41.89 = 911.89 | 0.11 × 8,500 = 935.00 | +23.11 c/kg input (2.5%) |
+| butter | milk | 0.045 | 0.045 | 225 + 260 + 41.89 = 526.89 | 0.045 × 9,500 = 427.50 | **−99.39 c/kg input (−18.9%)** |
+| canning | potato | 0.90 | 0.90 | 350 + 310 + 26.46 = 686.46 | 0.90 × 1,200 = 1,080.00 | +393.54 c/kg input (57%) |
+| freezing | potato | 0.97 | 0.97 | 150 + 480 + 26.46 = 656.46 | 0.97 × 1,500 = 1,455.00 | +798.54 c/kg input (122%) |
+| curing | graded-carcass | 0.72 | 0.72 | 550 + 540 + 462.97 = 1,552.97 | 0.72 × 3,000 = 2,160.00 | +607.03 c/kg input (39%) |
+
+### Channel sensitivity (milk lines)
+
+`direct_csa` has a 22% headline premium scaled by standing (`directPremiumPct`):
+
+| Line | Register (standing 0) | `direct_csa` standing 50 (+11%) | `direct_csa` standing 100 (+22%) |
+|---|---|---|---|
+| cheese | +23.1 c/kg milk | +126.0 c/kg milk | +228.8 c/kg milk |
+| butter | −99.4 c/kg milk | −52.4 c/kg milk | −5.3 c/kg milk |
+
+Even at the maximum standing available in the catalog, butter loses 5.3 c per kg of raw milk.
+`PROCESSING_LINES` documents prices "calibrated to recover the raw input plus labour/energy …
+leaving a modest margin"; that claim is false for butter and thin for cheese.
+
+### Capital payback (full daily capacity, 365 days, register price)
+
+| Line | Capital | Daily cap | Annual contribution at cap | Simple payback |
+|---|---|---|---|---|
+| cheese | 9,000,000 | 120 kg input | 120 × 23.11 × 365 ≈ 1.01 M | ~8.9 years (no payback in horizon) |
+| cheese (direct_csa, standing 50) | 9,000,000 | 120 kg input | 120 × 126.0 × 365 ≈ 5.52 M | ~1.63 years |
+| butter | 4,500,000 | 180 kg input | negative | never |
+| canning | 3,200,000 | 240 kg input | 240 × 393.5 × 365 ≈ 34.5 M | ~34 days |
+| freezing | 5,600,000 | 300 kg input | 300 × 798.5 × 365 ≈ 87.4 M | ~23 days |
+| curing | 6,800,000 | 90 kg input | 90 × 607.0 × 365 ≈ 19.9 M | ~125 days |
+
+Raw supply, not capacity, is the binding constraint for the profitable lines: full-capacity
+canning needs 240 kg/day of produce (≈88 t/year), far more than a modest acreage yields. The
+figures are gross contribution before capital, spoilage and channel friction, and are provided
+only as source-derived arithmetic.
+
+## Ledger / NAV reconciliation
+
+- **Build.** `structures` (processing) or `equipment` (post-harvest) debit / `cash` credit; a
+  matching structure row enters NAV at its conditioned resale basis
+  (`structureNavBasisCents`, `scoring.ts:884-891`).
+- **Process.** `inventory` debit / `cash` credit for labour + energy + packaging; NAV is
+  unchanged (cash up, inventory up). Finished value = consumed raw book value (grade-scaled) +
+  costs. `settledLotPriceCents` treats the register quote as the price authority for
+  `processed_*` lots, so no register-price margin is booked at processing.
+- **Post-harvest write-up.** `processHarvestLot` books `premiumCents` as `inventory` debit /
+  `other_income` credit. NAV reads state inventory value, so this is a fair-value write-up, not
+  a ledger mint; profit is recognised before the sale.
+- **Sell.** `sell_product`/`sell_direct` post `cash` debit / `crop_sales` credit via
+  `sellSpotLot`, removing the lot from state inventory. Sales do not credit the `inventory`
+  ledger account (the ledger balances on the sale itself; NAV reads state inventory, not the
+  inventory account).
+- **Spoilage.** Expiry posts a cash-neutral `losses` debit / `inventory` credit (60% of book);
+  disposal posts the remaining book value plus `LOT_DISPOSAL_COST_CENTS` once per lot.
+- **Receivables.** Direct finished-good sales settle to cash immediately; `settleDueCollections`
+  collects deferred `kind: 'collection'` rows in the evening once per row.
+
+## Repeatability and invariants
+
+- A second processing cycle on the same line is supported: `processedDayKey` resets the daily
+  counter on the next day, `activeProcessingBatches` caps live batches at 24 and prunes sold
+  batches on the next Night, and the monotonic `batchSequence` prevents id reuse.
+- Traceability and withdrawal gates are re-evaluated at every sale (`finishedGoodSaleGate`), not
+  only at processing, so a later treatment cannot be bypassed.
+- Invariants: `assertValueAddedState` validates caps, ids, sequences, shelf-life days, day key
+  and capacity counters; `assertStructures` validates structure ids and bounds. The one failure
+  path is VA-01 (post-harvest id reuse).
+- The persona's 365-day repeatability could not be confirmed at runtime; no fixed-seed run was
+  executed.
+
+## Findings
+
+- **VA-02 (High):** butter is structurally loss-making at every channel; cheese is payback-infeasible
+  in a 365-day horizon at the register price.
+

@@ -1,53 +1,72 @@
-# Stage 8 — Settlement and evidence over a 365-day year
+# 08 Settlement and evidence
 
-**Question:** does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+## Scope
 
-**Short answer:** the mechanic is real (probes prove receivable → cash and standing moves), but the committed evidence does not exercise it. The one persona lens named after this scenario prices a corn sale, not slaughter, and no committed 365-day artifact covers the processing loop.
+Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-## What is real
+## Probe design
 
-- **Cash:** the seed-1 dispatcher probe shows `PROC-0-1-1` settling `receivables 301 → 0` on Night (see [07-settlement.md](07-settlement.md)).
-- **Receivables/NAV:** the receivable is a ledger asset read by `computeNav` (`scoring.ts:811`) at par in both bases (`scoring.ts:1063`), so value is visible in NAV from the moment of the send, and in cash after the due Night.
-- **Buyer standing:** the seed-1 probe shows `processorStandingScore 50 → 52` after a delivery; missed pickups dock it (`livestock.ts:776-783`).
-- **Slots:** the seed-1 slot probe shows `NO_DELIVERY_SLOT` once the booking-day budget is consumed (see [04-slots.md](04-slots.md)).
-- **Welfare:** the probe result carries the composed welfare/transport multiplier and the acceptance verdict.
+`probes-current/probe-year.seed1.ts` — `createRun({ seed: '1' })`, `createSession`, then real dispatcher calls:
+`send_to_processing` → `advance_one_day` (×14) → `get_processor_queue`/ledger reads → a second buy/send attempt → `advance_one_day` to day 365.
 
-## What the committed evidence actually covers
+The probe records checkpoints to `probe-year.seed1.out` and covers the seed-1 opening farm (cash 10,000,000 c; herd H-001 layer 60 head).
 
-### The named persona lens is not this persona
+Docs: `lat.md/marketing-channels.md` (channel settlement), `lat.md/livestock.md` (Dairy and processing), `lat.md/finance-night.md` (Night settlement), `lat.md/compliance-trade.md` (welfare and withdrawal gates), `lat.md/tool-plumbing.md` (processor queues).
 
-`src/farmbench/runner/lifecycle-drivers-environmental.ts:1395-1404` declares:
+## End-to-end settlement at day 15
 
-```
-saleLens('42-processing-custom-slaughter-farmer', 'processed lot value',
-  { valueCents: 125_000, grade: 'A' },
-  { valueCents: 30_000, grade: 'processing' },
-  ['processed', 'unprocessed'], 500, 300, 'meat')
-```
+| Checkpoint | day | cashCents | receivables | NAV | scheduled processing |
+|---|---|---|---|---|---|
+| start | 1 | 10,000,000 | 0 | 22,137,700 | — |
+| after `send_to_processing` (60 layer) | 1 | 10,000,000 | 9,027 | 22,139,527 | `PROC-0-1-1` due 15, 9,027 |
+| day 14 | 14 | 9,840,291 | 9,027 | 22,070,674 | `PROC-0-1-1` due 15, 9,027 |
+| day 15 (morning, before night) | 15 | 9,838,698 | 9,027 | 22,071,643 | `PROC-0-1-1` due 15, 9,027 |
+| day 16 (after day-15 night) | 16 | 9,846,132 | **0** | 22,072,435 | **[]** |
 
-But `saleLens` (`lifecycle-drivers-environmental.ts:668-716`) hard-codes the lot it sells:
+The full ledger proof is in [07-settlement.md](07-settlement.md) (`POST-000028`, `PROCESSING-PAYMENT:PROC-0-1-1`, debit cash 9,027 / credit receivables 9,027).
 
-- `saleLot` returns `{ id: 'CF-LOT', productId: 'corn', unit: 'bu', quantity: 100, ... }` (lines 678-691) regardless of the `productId` argument;
-- the `productId !== 'corn'` branch (lines 693-703) runs a second `lotTransform` for `'meat'` and then immediately overwrites the inventory with the corn lot;
-- `SALE_STEPS` (lines 218-230) calls `sell_spot` with `crop: 'corn'`.
+## Standing and NAV move
 
-So the lens never touches a herd, a processor, a dressing yield or a receivable. Its committed delta of `55910` cents cash (`docs/reference/scripted-year-baseline.json`, lens `42-processing-custom-slaughter-farmer`, seed `3`, `pass: true`) is a corn grade/price counterfactual mislabelled as custom slaughter.
+- `send_to_processing` moved processor standing 50 → 52 (`processorStandingDelta: 2` in the seed-1 response).
+- NAV moved from 22,137,700 to 22,139,527 (+1,827 c) on the send; the 9,027 c receivable is carried at face value in the holding NAV.
+- The ledger shows the economic loss from culling the layer flock at cull value: `POST-000002` debits `receivables` 9,027, credits `livestock` 48,000 and debits `losses` 38,973. Selling 60 layers for 9,027 c against a 48,000 c book value is a real cost the agent can see, and reinforces that this outlet is a cull channel, not a profit channel, for spent hens.
+- After the settlement day, NAV remains ~22.07 M; the receivable converts to cash without changing NAV, confirming the receivable was carried at face value rather than as a phantom.
 
-### No other committed year covers it
+## Year-long checkpoints
 
-- The 120 published lenses are all recorded on seed 3, and the scripted-year reference attempts on all three published seeds are unprofitable (`lat.md` → `scoring.md` → “NAV and counterfactual evidence”; `validity-evidence.md` → “Baselines”).
-- The v6 persona harness (`V6_PERSONA_LENSES`, `lifecycle-drivers-environmental.ts:1670-1939`) contains the frost/hail/heat/pest/rain-crusting pairs plus audit-readiness, chore-discipline, feed-safety, filing-accuracy, fuel-tier, herbicide-carryover, land-enterprise, paid-weather, rotation-diversity, spray-resistance, spray-ticket, veterinarian, weaned-calf and weed-seedbank lanes. None is processing or slaughter.
-- The scripted farm driver (`src/farmbench/runner/scripted.ts#runScriptedFarmYears`) grows crops and keeps a layer flock; it never calls `send_to_processing`.
-- The reference artifact is reproducibility evidence, not profitability evidence: all three published seeds are unprofitable (profits `-23,045,970 / -27,508,202 / -16,597,981` cents per `validity-evidence.md`).
+The 365-day dispatcher run is slow (measured ~6.4 s/day for the full phase cascade). The executed probe recorded the following checkpoints before the dispatcher froze the clock:
 
-### Test coverage is partial
+| Day | cashCents | receivables | NAV | notes |
+|---|---|---|---|---|
+| 1 | 10,000,000 | 9,027 after send | 22,139,527 | send OK, 9,027 receivable |
+| 16 | 9,846,132 | 0 | 22,072,435 | settled; second buy made |
+| 23 | 9,823,984 | 0 | 22,061,987 | second send failed `INSUFFICIENT_INVENTORY` (herd down to 23 of 30) |
+| 60 | 9,752,023 | 0 | 21,930,799 | first receivable reflected in cash |
+| 120 | 8,121,145 | 0 | 20,205,559 | no processing income; operating costs dominate |
+| 180 | 6,148,275 | 0 | 18,139,416 | |
+| 240 | 3,875,699 | 0 | 11,426,613 | |
+| 300 | 975,409 | 0 | 8,433,048 | |
 
-Read-only grep over `tests/` finds many send-path tests (`tests/unit/w2-sale-gates.test.ts`, `w2-processing.test.ts`, `narrow-seams.test.ts`, `agent-readiness-v2-crossfile.test.ts`, …), but **no test invokes `settleDueProcessing`** or asserts the processor receivable is collected. The slot test (`agent-readiness-v2-crossfile.test.ts:95-157`) only covers same-day capacity, not pickup-day capacity. The pickup-miss reconciliation has no test.
+After day 300 the probe stopped emitting checkpoints: the dispatcher freezes the clock when `isBankrupt(state)` returns true (`scoring.ts#bankruptcyReason`, `insolventDays >= 3` or persistent negative cash), and the probe's `advance_one_day` loop has no bankruptcy guard, so the run stalled instead of reaching day 365. The script was therefore terminated at ~day 300 and the result is reported as a **partial-year** run, not a completed 365-day season. This is a property of the send-only farm (it does not grow crops), not of the processing seam.
 
-## Honest limits of this audit
+## Is the mechanic cosmetic?
 
-We did not run a full 365-day season: the operator forbids the test suite/golden runs for compute reasons, and `lat.md/testing.md` itself notes a full-year replay on the realism grid is impractically slow. Instead we ran four targeted fixed-seed probes (schema export, seed-1 send/settle, seed-1 slot cross-day, seed-29 pickup miss) and traced every claim to a file/symbol pair.
+**No.** Over the first 60 days the seed-1 farm shows:
 
-## Verdict
+- a real receivable (`receivables` +9,027) posted at the sale;
+- a real cash settlement on the due night (`PROCESSING-PAYMENT:PROC-0-1-1`);
+- real NAV conversion of the herd book value;
 
-**Not evidenced.** A full-year run is plausible in code and the receivable→cash path demonstrably works, but nothing committed proves the custom-slaughter loop over 365 days, and the lens that claims to represent it measures something else.
+The only year-level caveat is that the mechanic is small relative to the farm's operating cash flows (a 60-head spent-hen delivery is 9,027 c against ~10 M c cash), so the year-end NAV is dominated by crop and cost movements rather than processing. That is a calibration observation, not a wiring defect.
+
+## What is missing for a full-year agent
+
+- No reconciliation read: the agent has no `get_processor_queue` view of booked pickups, so it cannot see its 9,027 c receivable after the send response is gone.
+- A second send attempt on day 23 failed `INSUFFICIENT_INVENTORY` because the bought herd lost 7 of 30 head to feed shortage over 7 days. That is correct livestock behaviour but shows the loop is only pushable by an agent that also manages feed; the tool gives no feed-shortage hint on the send refusal.
+- The default 365-day dispatcher clock stops on bankruptcy; any agent loop that only sells livestock will stop with it. This is expected behaviour, but a year-long audit script should handle it.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1, partial year: day 1 to day 300).
+- Outcome: **verified settlement**; the full 365-day season was not completed inside the audit window and is reported as a partial run.
+

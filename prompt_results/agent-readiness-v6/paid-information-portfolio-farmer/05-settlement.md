@@ -1,56 +1,68 @@
-# Stage 5 — Settlement
+# 05 — Settlement
 
-**Header:** seed `farmer-bench-110-audit` (declared, not executed) · ruleset `realism_v1` ·
-opening `standard` · horizon 365 days / 1,460 ticks · source-only audit, runtime not
-re-probed.
+**Stage goal (prompt §3.5):** information costs and any resulting marketing
+decision post once and reconcile with NAV; a read-only value-of-information
+readout is a finding if it never changes a decision.
 
-**Stage verdict: Partially functional.** Information costs post exactly once and survive
-tick/year boundaries, reconciling with cash and the NAV `sensors` bucket. The generic
-advice signal can move a `sell_spot` price inside a published ±1% cap, and basis/HTA
-signals can lock contract terms. But there is no handler that turns the *purchased
-portfolio* into a state-priced sale-timing or input decision, and the value-of-information
-readout is explicitly descriptive only (F110-01).
+**Audit header:** seed `farmer-bench-110-audit` (declared, not executed) ·
+ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks.
+No dispatcher probe was run.
+
+**Stage verdict: PARTIAL** — costs post once and reconcile with NAV; the only
+decision settlement fed by a purchased asset is the generic, capped paid-advice
+rail. The strip-trial CI and `get_value_of_information` remain read-only
+(F110-01). The repeated-trial defect is F110-02/INF-02 (Low).
 
 ## Evidence matrix
 
-| Gate | Public tool / action | Schema & registration | Handler (source symbol) | Engine mutation / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Evidence class | Verdict |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Executed / Settled | `buy_sensor` | `infoEconomyToolEntries` 79, phase `*` | `payCash(state, cost, 'Sensor purchase: <id>', 'equipment')` | Debit `equipment`, credit `cash`; `finance.cashCents` recomputed from `accountBalanceCents` | One posting per accepted call; duplicate guard prevents a second active unit | `get_sensors` echoes cost and `catalogAuthority` | Cash down once; `scoring.ts#sensorCapitalCents` adds the same catalog cost to the `sensors` NAV bucket while active | source-verified | Functional |
-| Executed / Settled | `subscribe`, `run_strip_trial`, `get_advice` | Orders 80 / 82 / 54, phase `*` | `payCash(...,'professional_fees')` (subscribe/trial); `postLedgerEntry` direct in `get_advice` | Debit `professional_fees`, credit `cash` | One posting each; `get_advice` dedupes same-day source/topic via `adviceRequestKey` | Result reports `costCents`, `publishedCostCents`, `subscriptionWaiver` | Cash down once; subscriptions/trials are expensed, no NAV asset | source-verified | Functional |
-| Settled / durable | tick and year boundary | — | `finance-system.ts#createFinanceSystem` calls `settleStripTrialsNight`, `advanceAdviceNight`, `advanceConsultationNight` | Information records persist in `extendedSystems.infoNetwork` and `state.sensors`/`state.stripTrials`/`state.forecasts` | `assertStateInvariants` validates sensors, trials, advice reads; inclusive `infoNotExpired` drives expiry | — | NAV assembled by `scoring.ts#computeNav` → `#collectRawSums` → `#assembleNav`; `sensors` is a published bucket with `NAV_BUCKET_BASES` basis | source-verified | Functional |
-| Marketing settlement (generic advice rail) | `sell_spot(signalRef)`, `sign_marketing_contract(signalRef)`, `price_hta(signalRef)` | `markets-tool-sell-spot.ts#sellSpotToolEntries` order 22 phase `E`; `markets.ts#marketsToolEntries` basis rail; `marketing-contracts.ts#priceHtaContract` | `adviceSaleDecision` → `adviceSalePriceMultiplier` (bounded by `ADVICE_SALE_PRICE_CAP_BPS = 100`); `adviceBasisLockDecision`; `adviceHtaDecision` | `sell_spot` applies the multiplier to `baseEffectivePrice` before quantity × price settlement; contract rails apply persisted `appliedValue` | Signal must be freshly delivered (`adviceSignalFresh`), correct crop (`ADVICE_SUBJECT_MISMATCH`), and topic-matched; stale/unknown → `STALE_ADVICE`/`UNKNOWN_ID` | Result echoes memo `signal=<ref> topic=… value=…±…` and `appliedCapBps` | Sale books through `sellSpotLot`; price move is inside the published cap | source-verified | Functional for the generic rail |
-| Decision consequence (portfolio) | `get_value_of_information`, planting inputs | `infoValueToolEntries` order 85.5, phase `*`, description ends "This is descriptive only." | `get_value_of_information.invoke` publishes sensors, subscriptions, scouting precision, `trialEstimates`, `forecastCalibration` (with price `actual`) and a `pricing` block of costs/enabling tools; no handler reads its output | None | No persisted decision record; `buildObservation` info slice is `ADVISORY_PROJECTION_BASIS`, `settlementInput: false` | VOI readout names enabling tools but never chooses a sale day, quantity share, variety or input rate | No information-specific settlement line or NAV bucket | source-verified | **Partial (F110-01)** |
-| Reconciliation | `get_nav_breakdown`, `get_balance_sheet` | observability/finance reads, phase `*` | `scoring.ts#reconcileNavBreakdown`, `#assertNavBreakdownReconciles`; `financial-report.ts` | — | `sensorCapitalCents` uses the catalog lifetime as the single expiry authority; `sensorResidualCents` caps value at purchase cost | `NAV_BUCKET_BASES.sensors = 'basis'` | Cash decrease and sensors bucket increase balance; subscriptions/trials reduce cash with no asset minted | source-verified | Functional |
-| Repeatability / economics | second season | — | `subscribe` must be re-bought after 365 days; sensors carry over; trial conclusions are frozen once | — | VOI reports no expected-return delta tied to a decision | — | No run executed; generic committed artifacts are not proof of this persona's profitability | source-verified / committed-artifact | Not established |
+| Gate | Claim | Evidence class | Source |
+| --- | --- | --- | --- |
+| Post once | `payCash` posts one `postLedgerEntry` debit (account `equipment` for sensors, `professional_fees` for subscriptions/trials/advice) and credits `cash`; cash is re-derived from the ledger (`accountBalanceCents`). | source-verified | `src/farmbench/tools/registry/info-common.ts:55-78`; `src/farmbench/engine/ledger.ts:150,418` |
+| Post once (idempotency) | Dispatcher validates tool args (`normalizeToolArgKeys` + `validateToolArgs`) before invoke; a duplicate purchase is rejected by the handlers (duplicate sensor / `ALREADY_ACTIVE`). | source-verified | `src/farmbench/runner/dispatcher.ts:1398-1405`; `src/farmbench/runner/tool-validation.ts:252`; `src/farmbench/tools/registry-types.ts:354`; `src/farmbench/tools/registry/info-economy.ts:340-357,592-608` |
+| Survives tick/year | `payCash` mutates `state.ledger` and `state.finance`, which are part of persisted state; subscriptions expire date-derived (`infoNotExpired`), not by an unsafe billing sweep; sensor residual uses the catalogue lifetime. | source-verified | `src/farmbench/engine/info-state.ts:342`; `src/farmbench/engine/info-sensors.ts:174-200`; `src/farmbench/engine/scoring.ts:389-409` |
+| NAV reconciliation | `computeNav` includes the `sensors` bucket valued by `sensorCapitalCents` at catalogue cost while unexpired; forced liquidation applies haircut 0.5. | source-verified | `src/farmbench/engine/scoring.ts:389-409,1130-1200` |
+| Sell timing/price rail | `sell_spot` accepts a `signalRef`, calls `adviceSaleDecision` and applies `adviceSalePriceMultiplier` to `effectivePrice` (bounded by `ADVICE_SALE_PRICE_CAP_BPS = 100`); the settlement uses that effective price once. | source-verified | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:150-192,702-720`; `src/farmbench/engine/market-advice.ts:527-580` |
+| Basis / HTA rails | `sign_marketing_contract` price/basis uses `adviceBasisLockDecision`; HTA pricing uses `adviceHtaDecision`; neither reads caller prices. | source-verified | `src/farmbench/tools/registry/markets.ts:977`; `src/farmbench/engine/marketing-contracts.ts:822,872`; `src/farmbench/engine/market-advice.ts:710-719` |
+| Weather gate | `storm`/`frost` advice signals gate work orders through `frostHarvestGate` / lightning window; `heat`/`cold` are advisory only. | source-verified | `src/farmbench/tools/registry-work-orders.ts:1019,1076-1145` |
+| Information cost is not refunded | Subscriptions have no refund (`refundCents: 0` on cancel); sensors can only be valued at ≤ purchase cost. | source-verified | `src/farmbench/tools/registry/info-economy.ts:541-560`; `src/farmbench/engine/info-sensors.ts:272-284` |
+| **Read-only value of information** | `get_value_of_information` description ends "This is descriptive only."; it reports portfolio/confidence/cost/enabling tools and never posts a decision or ledger entry. | source-verified | `src/farmbench/tools/registry/info-value.ts:46,80-90` |
+| **No trial input settlement** | `stripTrialVarietyDecision` writes `recommendedVarietyId`/mirrors `varietyId` at Night, but no planting or input handler reads `state.stripTrials`; there is no settled trial-driven input decision. | source-verified | `src/farmbench/engine/strip-trials.ts:329-404`; `rg 'stripTrials' src/farmbench --glob '*.ts'` |
+| **Repeat purchase across seasons** | Subscription terms are inclusive 365 days and `activeSubscriptions` excludes expired records; a second season must re-subscribe. Sensor hardware persists for its catalogue lifetime. | source-verified | `src/farmbench/engine/info-subscriptions.ts:103-149`; `src/farmbench/engine/info-sensors.ts:34-79,174-200` |
 
-## Trace
+## Complete trace
 
-1. **Exposure.** Information purchases settle through the same tool entries as stage 1;
-   the generic advice sale rail is exposed through `sell_spot` and the contract tools.
-2. **Reachability.** `sell_spot(signalRef)` requires a delivered, fresh, crop-matched
-   signal (`adviceSaleDecision`), which a paid `get_advice` read stages and
-   `advanceAdviceNight` delivers.
-3. **Execution.** Each information purchase posts one balanced ledger entry. `sell_spot`
-   applies `adviceSalePriceMultiplier` to the engine quote inside ±1%; basis/HTA rails
-   apply bounded, state-derived values rather than caller prices.
-4. **Effectiveness.** The advice rail is generic: its signal value is derived with the
-   purchased fidelity (`get_advice` → `fidelityMultiplier` → `adviceObservation`), but the
-   resulting decision is only a bounded *price* adjustment. It does not select a sale
-   time or quantity share from the portfolio's expected return, and no input/variety
-   decision consumes the strip-trial recommendation.
-5. **Observation and recovery.** `get_value_of_information` discloses portfolio costs and
-   calibration, and `get_nav_breakdown` discloses where the money went. Stale or unknown
-   signal references are rejected with explicit codes before state changes.
-6. **Settlement and durability.** Information expenses survive ticks and year boundaries
-   as ledger postings; sensor residual value is carried in the `sensors` NAV bucket under
-   one catalog lifetime authority. No double posting was found for purchases or trial
-   settlement.
-7. **Repeatability and economics.** Feeds require re-purchase each season; trials settle
-   once per record. The missing decision bridge (F110-01) means the information edge is
-   not priced into a repeatable, settled marketing or input decision. No runtime run was
-   executed, so profitability of this narrow strategy is not established.
+| Field | Information purchase | Marketing decision fed by advice |
+| --- | --- | --- |
+| Public tool / action | `buy_sensor`, `subscribe`, `run_strip_trial`, `get_advice` | `sell_spot`, `sign_marketing_contract`, `price_hta_contract` (`priceHtaContract`), `start_work_order` |
+| Exact schema | see stages 1 and 4 | `sell_spot`: `signalRef`; contract/HTA rails: `signalRef`; work order gate: `adviceSignalRef` |
+| Registration / predicate | `infoEconomyToolEntries` phase `*` | `marketsToolEntries`, `marketsToolEntries#sell_spot` (order 22), work-order entries |
+| Handler | `info-economy.ts` invoke methods | `markets-tool-sell-spot.ts:150-192,702-720`; `markets.ts:977`; `marketing-contracts.ts:822,872`; `registry-work-orders.ts:1019` |
+| Engine mutation | `payCash` + `withInfo` | `adviceSaleDecision` → multiplier → `effectivePrice`; contract rate lock via basis/HTA decision |
+| Scheduler / Night caller | sensor/subscription expiry is date-derived; `advanceAdviceNight` delivers signals; `settleStripTrialsNight` settles years | no Night settlement for sale — the sale handler posts at the call tick |
+| Persisted state & invariants | ledger, finance, `info.sensors`, `info.subscriptionRecords`, `info.adviceReads`, `info.stripTrials` | sale/inventory/contracts state; advice reads validated by invariant (`invariants-sensing-marketing-water.ts:604-630`) |
+| Observation / alert | stale advice alert `advice:stale_signal:<signalRef>` with `enablingTool: 'get_advice'`; expired subscription in `get_advice` response | signal decision result; `adviceSaleMemo` |
+| Ledger / NAV settlement | `postLedgerEntry` once; `computeNav` sensor bucket; no subscription asset | sale/cash/ledger post once at the effective price; the advice effect is capped at ±1% |
+| Exact source symbol | `payCash`, `postLedgerEntry`, `sensorCapitalCents`, `settleStripTrialsNight` | `adviceSaleDecision`, `adviceSalePriceMultiplier`, `adviceBasisLockDecision`, `adviceHtaDecision` |
+| Evidence class | source-verified | source-verified |
 
-## Stage findings
+## Gate findings
 
-- **F110-01 / INF-01 (High)** — no state-priced sale-timing or input decision consumes the
-  purchased portfolio; the VOI readout is descriptive only.
+- **Settled and durable:** PASS for costs. Every information purchase posts one
+  ledger entry, cash is derived from the ledger, costs survive tick and year
+  boundaries, and sensor cost reconciles into NAV at catalogue cost with the
+  published haircut.
+- **Economic effect on marketing:** PARTIAL. A fresh price signal can move the
+  `sell_spot` unit price inside the server-owned cap and a basis/HTA signal can
+  lock a contract band; a storm/frost signal can gate a work order. These are
+  generic paid-advice rails, capped and independent of the portfolio's expected
+  return. They do not choose sale timing, quantity, variety or input rate.
+- **Read-only value of information:** FAIL as an economic loop.
+  `get_value_of_information` never changes a decision; it is a finding under
+  F110-01.
+- **Trial input settlement:** FAIL. The state-bound `recommendedVarietyId` /
+  `varietyId` written by Night has no consumer handler (F110-01).
+- **Repeatability / economy:** PARTIAL. Second-season subscription re-purchase
+  works (inclusive 365-day term). Identical trials can be restarted repeatedly
+  (INF-02, `src/farmbench/tools/registry/info-economy.ts:1053-1076`), so the
+  farm can pay repeatedly for the same conclusion.
+

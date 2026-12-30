@@ -1,0 +1,33 @@
+{
+  "seed": "1",
+  "species": "layer",
+  "head": 60,
+  "dailyManureKg": 2,
+  "dayAccrual": {
+    "herdBefore": 0,
+    "herdAfter": 1.48125,
+    "herdDelta": 1.48125,
+    "storageLevelAfterDay": 1
+  },
+  "apply": {
+    "code": "OK",
+    "herdBeforeApply": 1.48125,
+    "herdAfterApply": 0.48124999999999996,
+    "herdDelta": -1,
+    "levelBeforeApply": 1,
+    "levelAfterApply": 0,
+    "levelDelta": -1,
+    "recordStorageDrawn": true,
+    "recordManureKg": 1,
+    "efficacyFactor": 0.25,
+    "warnings": [
+      "winter_ban_window:Dec21-Apr1",
+      "setback_breach:house"
+    ],
+    "remainingManureKg": 0.48124999999999996
+  },
+  "nightAfterApply": {
+    "levelAfterNight": 0,
+    "doubleDebited": false
+  }
+}

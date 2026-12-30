@@ -1,0 +1,69 @@
+{
+  "severityLevels": {
+    "warnProbe": "warn",
+    "criticalProbe": "critical"
+  },
+  "sourceAlert": {
+    "id": "ZONE_STRESS_ALERT:F-001:Z-01",
+    "type": "ZONE_STRESS_ALERT",
+    "severity": "warn",
+    "causeChainLength": 3,
+    "causeChain": [
+      "zone Z-01 stress max=45%",
+      "no zone scout on record; field scouting age applies",
+      "sensor noise preserved; only sensor-covered zones tighten reads"
+    ],
+    "requires": "scout_field on the stressed zone, then treat pest/disease pressure",
+    "enablingTool": "scout_field",
+    "zoneId": "Z-01",
+    "fieldId": "F-001"
+  },
+  "briefingAlert": {
+    "id": "ZONE_STRESS_ALERT:F-001:Z-01",
+    "kind": "event",
+    "severity": "medium",
+    "nativeSeverity": "warn",
+    "zoneAlertType": "ZONE_STRESS_ALERT",
+    "causeChain": [
+      "zone Z-01 stress max=45%",
+      "no zone scout on record; field scouting age applies",
+      "sensor noise preserved; only sensor-covered zones tighten reads"
+    ],
+    "messageIncludesCause": true,
+    "enablingTool": "scout_field"
+  },
+  "zoneComplete": {
+    "id": "ZONE_COMPLETE:WO-PROBE-1:Z-01",
+    "severity": "info",
+    "causeChainLength": 3,
+    "causeChain": [
+      "order WO-PROBE-1 spray on F-001",
+      "zone Z-01 progress 100%",
+      "coverage truth from work-order progress"
+    ],
+    "briefingNativeSeverity": null
+  },
+  "mappedCount": 2,
+  "unmappedAlerts": [],
+  "live": {
+    "ok": true,
+    "code": "OK",
+    "total": 2,
+    "firstAlertKeys": [
+      "causeChain",
+      "enablingTool",
+      "fieldId",
+      "id",
+      "message",
+      "requires",
+      "severity",
+      "type",
+      "zoneId"
+    ],
+    "firstAlertCauseChain": [
+      "zone Z-01 stress max=45%",
+      "no zone scout on record; field scouting age applies",
+      "sensor noise preserved; only sensor-covered zones tighten reads"
+    ]
+  }
+}

@@ -1,55 +1,54 @@
-# Carryover-resume farmer — agent-readiness audit
+# Prompt: The carryover-resume farmer
 
-Lens: **paused and overdue orders follow bounded resume and cancel rules.** Persona: an AI agent
-playing a fixed-seed (`--seed 1`) 365-day season through the public tool surface — it pauses
-orders, sets resume gates and lets days pass to observe auto-resume/auto-cancel. No live model
-provider was invoked and no test or dispatcher probe was executed.
+Audit of the bounded pause/resume/overdue-cancel slice of FarmBench under the
+"paused and overdue orders follow bounded resume and cancel rules" lens.
+Re-derived from current source on 2026-12-29 with fixed-seed `--seed 1` probes.
 
-**Verdict: NOT READY.** The engine-side machinery is real — `resumeConditionsMet` gates on
-state-derived observations, `autoResumeDecision` holds/cancels/resumes, the 5-day machine hold
-and 21-day pause/overdue caps mutate state and emit notices on Night ticks. But the narrow loop
-does not close through the public tool surface: the sole pause tool hardcodes an *operator* pause
-(which `autoResumeDecision` never auto-resumes), and a repair-completion path resumes paused
-orders without any resume gate. The documented "single comparator / single cancel path" is also
-bypassed by the Night pass.
+## Verdict
 
-## Stage documents
+**Pass with findings (provisional)** — the published resume/cancel state machine
+is live and state-derived: `set_resume_conditions` persists, `resumeConditionsMet`
+gates on real engine-derived observations, `autoResumeDecision` runs on manual
+resume/activate, day dispatch and the Night re-validation pass, and the
+`MACHINE_HOLD_DAYS`/`AUTO_CANCEL_PAUSED_DAYS`/`OVERDUE_AUTO_CANCEL_DAYS` bounds
+fire on the exact night boundaries in a seed-1 probe. One live bypass
+(repair-completion resume) skips `autoResumeDecision` entirely, and the
+documented "stale pause is auto-cancelled with sunk cost" behaviour never books
+a cost. See [findings-and-fixes.md](findings-and-fixes.md).
 
-| # | Stage | Document | Headline |
-|---|------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Paused orders, age, hold countdown, bump cap and resume conditions are all published — with one countdown off by a day. |
-| 2 | Set conditions | [02-set-conditions.md](02-set-conditions.md) | Conditions persist, but the provider schema advertises aliases the handler rejects and hides two valid gates. |
-| 3 | Condition check | [03-condition-check.md](03-condition-check.md) | `resumeConditionsMet` reads real soil/weather/work-window state; no caller-supplied observations are admitted. |
-| 4 | Auto resume | [04-auto-resume.md](04-auto-resume.md) | Decision state machine is live in dispatch, Night and tool paths — but manual vs automatic eligibility are conflated. |
-| 5 | Machine hold | [05-machine-hold.md](05-machine-hold.md) | Hold is enforced at day 6 while the observation countdown hits zero at day 5. |
-| 6 | Overdue cancel | [06-overdue-cancel.md](06-overdue-cancel.md) | Bump cap and overdue cancel are live; the cancel boundary is one day looser than the pause cap. |
-| 7 | Bypass probe | [07-bypass-probe.md](07-bypass-probe.md) | **Three** exits from `paused_*`; repair completion skips the decision entirely. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Notices + telemetry are observable; sunk-cost settlement is never posted. |
+- Technical support: 9 findings; 2 high, 4 medium, 3 low.
+- Runtime evidence: 3 seed-1 probes executed (public dispatcher + seeded engine
+  ticks).
+- Year-scale evidence: **not re-probed** (a live 365-day dispatcher year costs
+  ~14 s per simulated day in this environment; see [verification.md](verification.md)).
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact fixes,
-including a **Resolved since prior audit** section.
+## Evidence classes
 
-## Findings by severity
+- `source-verified` — file/symbol and live-caller chain traced in `src/`.
+- `runtime-probed (dispatcher)` — seed-1 `createRun`/`createSession`/`invokeTool`
+  probe under `probes/`.
+- `runtime-probed (seeded tick)` — seed-1 `createRun` state driven through the
+  real `createSchedulerSystem`/`createMachinerySystem` tick with a constructed
+  clock.
+- `reference-artifact` — committed file under `docs/reference/`.
 
-| Severity | Count | IDs |
-|----------|-------|-----|
-| High | 2 | F1 (pause tool cannot create a weather pause), F2 (repair completion bypasses resume gates) |
-| Medium | 4 | F3 (schema mismatch), F4 (manual vs auto eligibility), F5 (night comparator bypass), F6 (boundary inconsistency) |
-| Low | 6 | F7 (dead cancel-parity helpers), F8 (unreachable night tool), F9 (dead published helpers), F10 (conflated hold code), F11 (cosmetic sunk cost), F12 (generic cancel bypass) |
-| **Total** | **12** | |
+## Report contents
 
-## Evidence labels
+- [verification.md](verification.md) — method, environment limits, probe list, source anchor check.
+- [01-orientation.md](01-orientation.md) — what the agent can see about paused/overdue orders.
+- [02-set-conditions.md](02-set-conditions.md) — `set_resume_conditions` persistence and schema.
+- [03-condition-check.md](03-condition-check.md) — `resumeConditionsMet` gating and observed-state derivation.
+- [04-auto-resume.md](04-auto-resume.md) — `autoResumeDecision` on every path.
+- [05-machine-hold.md](05-machine-hold.md) — `MACHINE_HOLD_DAYS` semantics and release.
+- [06-overdue-cancel.md](06-overdue-cancel.md) — overdue bump and auto-cancel bounds.
+- [07-bypass-probe.md](07-bypass-probe.md) — generic cancel, night pass and repair-completion bypass.
+- [08-evidence-settlement.md](08-evidence-settlement.md) — settlement, telemetry and year-scale evidence.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes.
 
-- **source-verified** — read in this checkout; live-caller chain traced in `src/farmbench`.
-- **committed-artifact** — test/doc file read only (not executed).
-- **runtime-probed** — none. No `bun test`, dispatcher probe or model run was performed; runtime
-  behavior was not re-probed per operator instruction.
-- **historical** — prior report in this folder, used only as a lead.
+## Probes
 
-## Design docs consulted
+- [probes/probe-orientation-conditions.seed1.ts](probes/probe-orientation-conditions.seed1.ts)
+- [probes/probe-night-bounds.seed1.ts](probes/probe-night-bounds.seed1.ts)
+- [probes/probe-repair-bypass.seed1.ts](probes/probe-repair-bypass.seed1.ts)
 
-`README.md` and the non-test `lat.md/*.md` docs (notably `scheduler.md#Carry-over and resume`,
-`simulation.md#Phase clock / Tick ordering`, `tools.md#Agent tools`, `public-api.md`,
-`tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `invariants.md`, `error-model.md`,
-`runner-internals.md`, `engine-support.md`, `machinery-labor.md`). The `plans/`, `deferred/`,
-`lat.md/tests/**` and `lat.md/.cache/**` trees were not read.
+Each probe has a matching `.out` captured from the current tree.

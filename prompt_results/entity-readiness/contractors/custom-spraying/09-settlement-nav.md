@@ -1,48 +1,41 @@
-# Stage 9 - Settlement and ledger/NAV
+# Stage 9 — Settlement and ledger/NAV
 
-> Audit record: seed `subq-audit-spraying-2026` (chosen, not run) · ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks · source-only, runtime not re-probed.
-
-**Verdict: Fully functional** for the settlement mechanics. The fee posts once, the enabling application does not post the contractor fee a second time, the booked cost is carried as a NAV payable until settlement, and the honouring standing gain is applied once. The economic defects of the surrounding loop are recorded in stages 2-8 and 12.
+Status: **functional on the source-verified ledger/NAV path**. The booking locks a cost without posting cash; the enabling application posts only the chemical cost; Night settlement posts the contractor fee once; and the booked liability is carried in NAV until settled. No runtime probe was executed to confirm a multi-year run.
 
 ## Evidence matrix
 
-| Check | Evidence | Class | Result |
-|---|---|---|---|
-| `postLedgerEntry` debits `contractor_expense`, credits `cash` | Booked: (`src/farmbench/engine/coop-system.ts:1414-1426`); immediate: (`src/farmbench/tools/registry/machinery/hire-contractor.ts:1211-1223`); account exists (`src/farmbench/engine/ledger.ts:95`) | source-verified | Pass |
-| Amount is `ratePerAcre × acres` | Locked at hire `Math.round(ratePerAcre * acres)` (`hire-contractor.ts:613`); settled from `item.amountCents` (`coop-system.ts:1156`) | source-verified | Pass |
-| Exactly once | Item removed after posting (`coop-system.ts:1435-1437`) plus notice-id dedupe (`:1154-1155`); committed test replays the Night and asserts no new posting (`tests/unit/engine/contractor-forfeiture.test.ts:112-119`) and CS-01/CS-04 (`tests/unit/entity-readiness/contractors-custom-spraying.test.ts:101-118, 225-248`) | source-verified / committed-artifact | Pass |
-| Enabling application does not charge the contractor fee again | `contractorBookingFieldEffect` returns state for spraying (`coop-system.ts:1021-1026`); the spray posts product/inventory only (`crop-operations.ts:946-982`) | source-verified | Pass |
-| `scoreFarmRun` counts the expense and crop-quality change | Expense flows through cash; NAV reads the ledger (`src/farmbench/engine/scoring.ts:827-837`); booked cost is an outstanding obligation (`scoring.ts:1554-1585`); crop quality reaches NAV through lot/stand valuation (`scoring.ts`, `src/farmbench/engine/crop-valuation.ts`) | source-verified | Pass |
-| Booking is a NAV liability until Night removes it | `outstandingObligationsCents` includes `contractor_booking` items with `settled !== true` (`scoring.ts:1565-1575`) | source-verified | Pass |
-| +2 honour applied once | `adjustReputation(..., +2)` after settlement (`coop-system.ts:1427-1454`); CS-04 asserts a replay adds nothing (`contractors-custom-spraying.test.ts:234-238`) | source-verified / committed-artifact | Pass |
-| Booking, application and expense survive the next tick and year boundary | Scheduled items carry `dueYearIndex` and settle on absolute day `yearIndex*365+day` (`coop-system.ts:1144-1151`); reputation is persisted (`reputation.ts:196-249`); spray stamps are on `FieldState` (`crop-operations.ts:1118-1214`) | source-verified | Pass |
-| Forfeiture settles once and does not double-post | Committed test `contractor-forfeiture.test.ts:112-119`; notice removal path (`coop-system.ts:1154-1155`) | committed-artifact | Pass |
+| Field | Evidence | Class |
+|---|---|---|
+| Booking cost formula | `lockedCostCents = Math.round(ratePerAcre × acres)` with `acres = field.acres`; stored as `amountCents` and reported in the payload | source-verified |
+| No cash at booking | The booking branch returns a new `state` with only `scheduled` appended; no ledger or cash change | source-verified |
+| Night settlement | `settleDueContractorBookings` posts `postLedgerEntry(..., 'Contractor booking <id>', [{accountId:'contractor_expense', debit, amountCents: costCents}, {accountId:'cash', credit, amountCents: costCents}])`, then sets `finance.cashCents = accountBalanceCents(ledger, 'cash')` | source-verified |
+| Once-only guard | The settled row is removed from `scheduled` and a `NOTICE-CONTRACTOR-BOOKING-<id>` notice is guarded; a replay skips it | source-verified |
+| Enabling application | `contractorBookingFieldEffect` returns `state` unchanged for `spraying`; Night does not apply a second field effect. The enabling `spray_field` posts only the `crop_protection`/inventory chemical cost and any shortfall payable | source-verified |
+| Immediate path posting | Immediate `hire_contractor` posts `contractor_expense`+`cash` at the locked cost and appends a completed `-C` work order; `applySprayWorkOrder` posts the chemical drawdown. Each leg posts once | source-verified |
+| Booking liability | `scoring.ts#outstandingObligationsCents` adds any unsettled `contractor_booking.amountCents` so NAV does not overstate while the cost is locked | source-verified |
+| NAV / score | `scoreFarmRun` → `computeNav` includes cash and the growing-crop/field value that `applySprayWorkOrder` mutates; the expense reduces cash and therefore NAV | source-verified |
+| Honouring standing | Night settlement applies `CONTRACTOR_BOOKING_SETTLE_STANDING` (+2) via `adjustReputation` once; the immediate path applies +2 once at success | source-verified |
+| Year boundary | `dueYearIndex` is persisted on the row; settlement compares `(dueYearIndex ?? clock.yearIndex) * 365 + dueDay <= now`; a next-year booking is created with `bookingYearIndex = clock.yearIndex + 1` when `startDay < clock.day` | source-verified |
+| Tick survival | `state.scheduled` and `state.ledger` are in the persisted core; `assertStateInvariants`/`assertScheduledItems` run on every tick | source-verified |
+| Tiling / recorded-only branches | Tiling debits `structures`; recorded-only services (`baling`, `hauling`, `trucking`) settle cash/standing with no grain movement. Not part of spraying but settles through the same ledger path | source-verified |
 
-## Full trace
+## Trace
 
-- **Public tool/action and schema**: `hire_contractor`, `cancel_contractor_booking`; settlement is engine-side in the Night pass.
-- **Registration and availability**: machinery orders 72 and 72.5.
-- **Handler/settler**: `settleDueContractorBookings` (`coop-system.ts:1138-1457`); `settleBookingForfeiture` (`:740-816`).
-- **Engine mutation**: ledger postings, `finance.cashCents` recomputed from `accountBalanceCents(ledger, 'cash')` (`coop-system.ts:1429-1434`), scheduled removal, notice append, reputation update.
-- **Scheduler/Night caller**: `runNightDomainPasses` (`src/farmbench/engine/labor-system.ts:520-559`), which runs for owner-only and hired-crew farms; the finance composer also carries contractor settlement wiring (`lat.md/finance-night.md`).
-- **Persisted state and invariants**: `ledger.postings` (monotonic `POST-` sequence), `finance.cashCents`, `scheduled[]`, `reputation`, `notices`; `assertLedgerBalanced`, `assertStateInvariants`.
-- **Observation/alert**: `CONTRACTOR_BOOKING_SETTLED` / `CONTRACTOR_BOOKING_FORFEITED` notices and the `contractor` observation block.
-- **Ledger/NAV settlement**: debit `contractor_expense` (or `structures` for tile), credit `cash`; forfeiture posts 25% to cash or `accounts_payable` through `postUncoveredObligation`.
-- **Exact symbols**: `settleDueContractorBookings`, `settleBookingForfeiture`, `contractorBookingCancellationCents`, `postLedgerEntry`, `outstandingObligationsCents`, `adjustReputation`.
-- **Evidence class**: source-verified; committed-artifact for the replay/standing expectations.
-
-## Gate classification
-
-| Gate | Result |
+| Layer | Detail |
 |---|---|
-| Exposed | Pass |
-| Reachable | Pass |
-| Executed | Pass - settlement runs Night |
-| Effective | Pass - cash and standing change |
-| Observable/recoverable | Pass - notices with codes; `get_contractor_market` hint |
-| Settled/durable | Pass - once-only, survives replay and year boundary |
-| Repeatable/economical | Partial - the accounting is sound but the service value is not (stage 12) |
+| Public tool/action & schema | `hire_contractor`, `spray_field`, `cancel_contractor_booking`, `get_contractor_market`; settle happens in Night. |
+| Registration / availability predicate | M/A/E for mutations; read tools `'*'`; external labour required for `hire_contractor`. |
+| Handler | `hireContractorToolEntry`; `settleDueContractorBookings`; `postLedgerEntry`. |
+| Engine mutation | `state.ledger` balanced entry, `finance.cashCents` recompute, `scheduled` row removal, notice, reputation. |
+| Scheduler / Night caller | `createLaborSystem` → `runNightDomainPasses` → `settleDueContractorBookings(next, clock, seed, contractorBookingEffectInput(...))`. |
+| Persisted state & invariants | `ledger`, `finance.cashCents`, `reputation.counterparties.contractor`, `scheduled` (removed), `workOrders`; `assertStateInvariants` and ledger invariants. |
+| Observation / alert | `CONTRACTOR_BOOKING_SETTLED` notice; `contractor.bookings` disappears after settlement; the locked booking is visible until then; `enablingApplied` shows a bound application. |
+| Ledger / NAV settlement | `contractor_expense` / `cash` once; liability in `outstandingObligationsCents` while pending; NAV includes cash and crop value. |
+| Exact source symbols | `engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`; `engine/coop-system.ts#settleDueContractorBookings`, `#settleBookingForfeiture`, `#boundSprayApplication`, `#contractorBookingFieldEffect`; `engine/crop-operations.ts#applySprayWorkOrder`; `engine/scoring.ts#scoreFarmRun`, `#outstandingObligationsCents`; `engine/state/invariants.ts#assertStateInvariants`; `engine/state/invariants-extra.ts#assertScheduledItems`. |
+| Evidence class | source-verified |
 
-## Assessment
+## Notes / residual risks
 
-Settlement is the cleanest layer: one balanced posting per booking, a persisted liability in between, no double charge from the spray, and a replay-safe forfeiture. Note that the 25% forfeiture only charges a quarter of the liability, so NAV rises by the unpaid remainder when a booking lapses; that is the intended consequence of carrying the full locked cost as a payable, but it makes cancel-after-use economically attractive (`CSP-04`).
+- Source-consistent reconciliation is: booking locks `amountCents`; enabling `spray_field` consumes chemical and posts `crop_protection`/`inventory`; Night posts the exact locked `amountCents` to `contractor_expense`/`cash`; no second contractor fee is charged.
+- The source guarantees a ledger entry only when settlement reaches the ledger; the F0 no-rig failure means the same path instead reaches `settleBookingForfeiture` (25% penalty, −3) — see stage 8.
+- Because no runtime 365-day season was executed, cross-year persistence is source-verified (`dueYearIndex`, absolute-day arithmetic, core persistence) but not runtime-probed.

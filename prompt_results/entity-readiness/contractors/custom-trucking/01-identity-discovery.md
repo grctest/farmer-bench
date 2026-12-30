@@ -1,48 +1,95 @@
-# Stage 1 — Identity, service ID and discovery
+# Stage 01 — Identity, service ID and discovery
 
-Audit record: seed `farmbench-audit-trucking-2026` · ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks · runtime not re-probed.
+**Status:** Pass (source-verified). **Evidence class:** source-verified.
 
-Stage question: is `trucking` exactly one published service with the documented constants, one registry entry, a complete provider schema, and an honest discovery story distinct from `hauling` and elevator delivery?
+## What the world is supposed to expose
 
-**Stage result: Pass with Low findings.** The identity and constants are exactly as intended and the tool is exposed once. Two Low drifts are recorded: duplicated service authorities (TRK-L1) and a dropped service from the shared-market enum (TRK-L1).
+`trucking` is one of nine `ContractorService` values. It has display name
+"Custom trucking", base rate 900¢/acre, peak week 31, 3-week seasonal spread,
+50 base crew-days/week, and maps to the `haul` work-order operation. It must be
+exposed once through `hire_contractor`, once through `get_contractor_market`,
+once through `get_machinery_status` (8 quotes), and once through
+`get_shared_market` (`contractorSource` + `contractorCapacity` rows). It must
+be hidden when external labour is disallowed, and must not be an alias of
+`hauling` or elevator `scheduleHaul`.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol | Verdict |
-|---|---|---|---|
-| Service id is exactly `trucking` in the closed union and id list | source-verified | `src/farmbench/engine/contractor-capacity.ts#ContractorService`, `#CONTRACTOR_SERVICE_IDS` (lines 15-37) | Pass |
-| Display name is `Custom trucking` | source-verified | `contractor-capacity.ts#CONTRACTOR_SERVICE_LABELS` (line 48); duplicated at `tools/registry/machinery.ts#CONTRACTOR_SERVICE_LABELS` (line 421) | Pass (duplicate authority) |
-| Base rate is 900c/acre | source-verified | `contractor-capacity.ts#BASE_RATE_CENTS.trucking` (line 86) | Pass |
-| Peak week is 31 and spread is 3 weeks | source-verified | `contractor-capacity.ts#PEAK_WEEK.trucking` (line 100), `#SEASON_SPREAD_WEEKS` (line 107) | Pass |
-| Base pool is 50 crew-days | source-verified | `contractor-capacity.ts#BASE_POOL_CREW_DAYS.trucking` (line 116) | Pass |
-| Operation is `haul` | source-verified | `tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry` opMap (line 795); `engine/coop-system.ts#contractorBookingWorkOrder` (lines 862-871) | Pass |
-| Next enabling tool is `haul_load` | source-verified | `contractor-capacity.ts#CONTRACTOR_SERVICE_ENABLING_TOOL.trucking` (line 66) | Pass |
-| `hire_contractor` is registered exactly once, order 72, phase M/A/E | source-verified | `hire-contractor.ts#hireContractorToolEntry` (lines 199-208); `machinery.ts#machineryToolEntries` (line 1982); `registry.ts#TOOL_BY_NAME` throws on duplicates (lines 908-917) | Pass |
-| `get_contractor_market` is registered exactly once, order 71.9, phase `*` | source-verified | `machinery.ts` (lines 1946-1980, 2045-2047) | Pass |
-| `get_machinery_status` publishes 8 weeks of contractor quotes | source-verified | `machinery.ts#machineryToolEntries` (lines 638-665): `contractorMarketView(state, seed, 8)` | Pass |
-| `get_shared_market` exposes capacity and `contractorSource` `npc_arena`/`seeded_regional_market` | source-verified | `tools/registry/foundation.ts#sharedMarketReport` (lines 928-931, 963-1011); `engine/competitor-arena.ts#competitorArenaSummary` (lines 236-251) | Pass |
-| `hire_contractor` is hidden when external labour is disallowed | source-verified | `hire-contractor.ts` `available: externalLaborAllowed` (line 206); `tools/registry.ts#availableToolsForState` (line 1071); `runner/dispatcher.ts` `EXTERNAL_LABOR_GATED_TOOLS` gate (lines 1194-1207) | Pass |
-| `trucking` is not aliased to `hauling` | source-verified | Distinct ids, labels, rates (900 vs 700) and pools (50 vs 60) in `contractor-capacity.ts` (lines 27-37, 40-52, 80-90, 110-120) | Pass, with shared plumbing |
-| The shared-market `service` enum covers every hireable service | source-verified | `tools/registry/advanced-systems.ts#PUBLISHED_CONTRACTOR_SERVICES` (lines 179-187) omits `baling` and `drill`, while `foundation.ts#sharedMarketReport` defaults to `drill` | Fail (TRK-L1) |
-| One service-list authority | source-verified | `tools/registry/machinery.ts#CONTRACTOR_SERVICES` (lines 401-411) and labels (415-425) duplicate `contractor-capacity.ts` | Fail (TRK-L1) |
+| Check | Evidence | Class |
+|---|---|---|
+| Service id exists in union | `ContractorService` includes `'trucking'` — `src/farmbench/engine/contractor-capacity.ts#ContractorService` | source-verified |
+| Service id list | `CONTRACTOR_SERVICE_IDS` contains `'trucking'` once — `contractor-capacity.ts#CONTRACTOR_SERVICE_IDS` | source-verified |
+| Display name | `CONTRACTOR_SERVICE_LABELS.trucking === 'Custom trucking'` — `contractor-capacity.ts#CONTRACTOR_SERVICE_LABELS` | source-verified |
+| Base rate | `BASE_RATE_CENTS.trucking === 900` — `contractor-capacity.ts#BASE_RATE_CENTS` | source-verified |
+| Peak week | `PEAK_WEEK.trucking === 31` — `contractor-capacity.ts#PEAK_WEEK` | source-verified |
+| Spread | `SEASON_SPREAD_WEEKS === 3` (scalar) — `contractor-capacity.ts#SEASON_SPREAD_WEEKS` | source-verified |
+| Base pool | `BASE_POOL_CREW_DAYS.trucking === 50` — `contractor-capacity.ts#BASE_POOL_CREW_DAYS` | source-verified |
+| Operation | `CONTRACTOR_SERVICE_FOR_OPERATION` has no `trucking` key; the tool maps `trucking: 'haul'` — `hire-contractor.ts` opMap | source-verified |
+| Next enabling tool | `CONTRACTOR_SERVICE_ENABLING_TOOL.trucking === 'haul_load'` | source-verified |
+| `hire_contractor` registration | `hireContractorToolEntry` order 72 — `src/farmbench/tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry` | source-verified |
+| `get_contractor_market` registration | order 71.9 — `src/farmbench/tools/registry/machinery.ts` (entry) and `#getContractorMarketToolEntry` export | source-verified |
+| `get_machinery_status` quotes | published under `data.contractor.quotes[]` with `weeks` and `nextAvailableWeek` — `machinery.ts#contractorMarketView`, `get_machinery_status` handler | source-verified |
+| Dedicated registry list | `CONTRACTOR_SERVICES` (module-local) contains `'trucking'` once — `machinery.ts` | source-verified |
+| Shared market | `PUBLISHED_CONTRACTOR_SERVICES` contains `'trucking'`; `sharedMarketReport` publishes `contractorSource` and `contractorCapacity` — `src/farmbench/tools/registry/advanced-systems.ts#PUBLISHED_CONTRACTOR_SERVICES`, `foundation.ts#sharedMarketReport` | source-verified |
+| `contractorSource` union | `'npc_arena' \| 'seeded_regional_market'` — `competitor-arena.ts` and `foundation.ts` | source-verified |
+| External-labour hidden | `availableToolsForState` returns false for `hire_contractor` when `!externalLaborAllowed(state)`; dispatcher also emits `EXTERNAL_LABOR_DISABLED` — `registry.ts#availableToolsForState`, `dispatcher.ts` | source-verified |
+| Distinct from hauling | `hauling` base 700 / pool 60 vs `trucking` 900 / pool 50; separate seeded draw keyed on service id; both map to `operation: haul` but are distinct service ids — `contractor-capacity.ts` | source-verified |
+| Not elevator delivery | No `scheduleHaul`/`schedule_delivery` call inside the trucking branch; it returns `nextEnablingTool: 'haul_load'` | source-verified |
 
-## Full trace
+## Complete trace (stage 01)
 
-- **Public tool/action and schema.** `hire_contractor` (`machinery` domain, action `hire_contractor`, phase `M/A/E`); `get_contractor_market` (phase `*`); `get_machinery_status` (phase `*`); `get_shared_market` (`competitors` domain, phase `*`, hand-written schema with `service`/`contractor_service`/`contractorService` enums); `cancel_contractor_booking` (phase `M/A/E`). The generated `hire_contractor` provider schema comes from `fallbackArgKeysFor('hire_contractor')` (`tools/input-schema-fallbacks.ts` lines 1399-1420) over `src/farmbench/tools/input-schema-fallbacks.json` (`tools.hire_contractor` includes `service`, `operation`, `fieldId`/`field_id`, `acres`, `bookOnly`/`book_only`, `startDay`/`start_day`, `endDay`/`end_day`, `boundaryId`/`boundary_id`, `grade`, `cancellationPct`/`cancellation_pct`, `rateCentsPerAcre`, `lotId`/`lot_id`, `bushels`, `dest`/`destination`, `machine_id`, `operator_id`, plus the contractor handler keys `cropId`, `rateLPerAcre`, `seedUnits`, `seedUnit`, `seedLotId`).
-- **Registration and availability predicate.** One `machineryToolEntries` entry each (`machinery.ts` lines 638, 1949, 1986; `hireContractorToolEntry` spread at 1982). `availableToolsForState` gates `hire_contractor` on `externalLaborAllowed` twice (entry predicate and registry special case). `get_contractor_market`, `get_machinery_status` and `get_shared_market` are reads with no labour predicate; `cancel_contractor_booking` has no availability predicate but is dispatcher-gated.
-- **Handler.** `hireContractorToolEntry.tool.invoke` (`hire-contractor.ts` lines 209-1316); `get_contractor_market` handler (lines 1955-1979); `get_machinery_status` handler (lines 644-...).
-- **Engine mutation.** Identity constants only: `CONTRACTOR_SERVICE_IDS`, `BASE_RATE_CENTS`, `PEAK_WEEK`, `SEASON_SPREAD_WEEKS`, `BASE_POOL_CREW_DAYS` are consumed by `contractorPoolCrewDays`, `contractorBookedShare` and `contractorBaseRateCents`. Service selection for the hire is the local `validServices` array (lines 229-239) and `CONTRACTOR_SERVICES` (401-411).
-- **Scheduler/Night caller.** None for identity. The hire's operation mapping feeds the synthetic completed order (immediate path) and `contractorBookingWorkOrder` (Night path).
-- **Persisted state and invariants.** No identity state. Bookings persist `productId: 'trucking'`; `assertScheduledItems` accepts it through `CONTRACTOR_SERVICE_IDS` (`state/invariants-extra.ts` lines 755-775).
-- **Observation/alert.** `get_machinery_status` quotes include every service in `CONTRACTOR_SERVICES`, trucking included; `buildObservationTail` publishes a trucking quote with `peakWeek: 31` (`engine/observe-views.ts` lines 5731-5735, 5800-5807); `get_shared_market` accepts `trucking` through `PUBLISHED_CONTRACTOR_SERVICES`.
-- **Ledger/NAV settlement.** None at identity level.
-- **Exact source symbols.** `ContractorService`, `CONTRACTOR_SERVICE_IDS`, `CONTRACTOR_SERVICE_LABELS`, `CONTRACTOR_SERVICE_ENABLING_TOOL`, `BASE_RATE_CENTS`, `PEAK_WEEK`, `SEASON_SPREAD_WEEKS`, `BASE_POOL_CREW_DAYS`, `hireContractorToolEntry`, `getContractorMarketToolEntry`, `machineryToolEntries`, `sharedMarketReport`, `competitorArenaSummary`.
-- **Evidence class.** source-verified (all rows). No runtime probe.
+- **Public tools / actions**
+  - `hire_contractor` (`domain: machinery`, `action: hire_contractor`, `phase: M/A/E`).
+  - `get_contractor_market` (`domain: machinery`, `action: get_contractor_market`, `phase: '*'`).
+  - `get_machinery_status` (`domain: machinery`, `action: status`, `phase: '*'`).
+  - `get_shared_market` (`domain: competitors`, `action: get_shared_market`, `phase: '*'`).
+  - `cancel_contractor_booking` (`domain: machinery`, `action: cancel_booking`, `phase: M/A/E`).
+- **Exact schema (relevant props)**
+  - `hire_contractor` provider schema (generated from `input-schema-fallbacks.json`
+    + `REQUIRED_TOOL_ARGS`) admits `service`/`operation`, `fieldId`/`field_id`,
+    `acres`, `startDay`/`start_day`, `endDay`/`end_day`, `bookOnly`/`book_only`,
+    `rateCentsPerAcre`/`rate`, `lotId`/`lot_id`, `bushels`/`qty`/`quantity`,
+    `dest`/`destination`, `boundaryId`/`boundary_id`, `grade`,
+    `cancellationPct`/`cancellation_pct`, and `cropId`/seed keys. Required
+    alternatives: `['service','operation']`, `['fieldId','field_id']`.
+  - `get_contractor_market` has a hand-written schema with `additionalProperties: false`.
+  - `get_shared_market` has an explicit `service`/`contractor_service`/
+    `contractorService` enum bounded by `PUBLISHED_CONTRACTOR_SERVICES`.
+  - `cancel_contractor_booking` admits `bookingId`/`booking_id`/`id`.
+- **Registration / availability predicate**
+  - `hire_contractor`: `available: externalLaborAllowed` plus the
+    `availableToolsForState` block on `!externalLaborAllowed(state)`; phase
+    gate `isToolAvailableInPhase` (`M/A/E`).
+  - Read tools are `phase: '*'`.
+- **Handler**
+  - `hireContractorToolEntry.tool.invoke` (bookOnly/startDay branch and
+    immediate branch) — `hire-contractor.ts`.
+  - `get_contractor_market` / `get_machinery_status` call
+    `contractorMarketView(state, seed, 8)` — `machinery.ts`.
+  - `get_shared_market` handler at `foundation.ts` → `sharedMarketReport`.
+- **Engine mutation** — none for discovery; `contractorWeekQuote` derives all
+  fields from seed + service + week + year.
+- **Scheduler/Night caller** — none (read-only).
+- **Persisted state / invariants** — deterministic derivation from
+  `state.clock`, `state.scheduled`, `state.reputation`, `state.competitors`,
+  `state.contractorCapacityPct`; invariants for scheduled items are in
+  `invariants-extra.ts#assertScheduledItems`.
+- **Observation / alert** — `buildObservation` includes `contractor.quotes`
+  (including `trucking`), `contractor.bookings`, `contractor.contractorScore`,
+  `contractor.contractorBand`, `contractor.contractorAllocationFactor`, and
+  `allowExternalLabor` — `observe.ts` and `observe-views.ts`.
+- **Ledger / NAV settlement** — not applicable to discovery.
+- **Exact source symbols** — listed in the matrix.
 
-## Stage findings
+## Notes
 
-- **TRK-L1 (Low)** — duplicated service authorities and a shared-market enum that omits `baling`/`drill` (see [findings-and-fixes.md](findings-and-fixes.md#trk-l1)).
-
-## Stage verdict
-
-Identity, constants and single registration are correct; discovery is correct for `trucking` on every live surface. The duplicated lists are a drift risk, not a live trucking defect.
+- `CONTRACTOR_SERVICES` in `machinery.ts` is a module-local const, not an
+  export; the display label comes from `CONTRACTOR_SERVICE_LABELS`. This is
+  intentional and has no agent-facing consequence.
+- `get_machinery_status` publishes one `quote` row per service (the first
+  week) augmented with `weeks[]` (8) and `nextAvailableWeek`; the earlier
+  C-01 gap (row.weeks/nextAvailableWeek missing) is not present in current
+  source.
+- The 8-week `get_contractor_market` block and the `get_machinery_status` quote
+  use the same `contractorMarketView` helper and therefore cannot disagree on
+  booked share, rate, index or next bookable week.

@@ -1,31 +1,37 @@
-# Surface 4 - invariants and session recovery
+# Invariants and session recovery
 
-Design: `lat.md/invariants.md#Invariant hub`, `lat.md/finance.md#Ledger`,
-`lat.md/error-model.md#Validation boundaries`.
+## Scope
 
-## Authorities
+`lat.md/invariants.md#Livestock and community` and `lat.md/finance.md#Ledger`: a rejected call must leave no corrupt or half-applied state, and the session must remain usable afterwards.
 
-- `src/farmbench/engine/ledger.ts#assertLedgerBalanced` (line 438) is called by the
-  invariant hub at `state/invariants.ts:1234`.
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (line 127) is the
-  single fail-fast gate.
-- `src/farmbench/tools/tool-codes.ts` owns the canonical result vocabulary; a handler
-  input guard returns `VALIDATION_ERROR` with the original state rather than throwing a
-  harness fault (`lat.md/error-model.md#Validation boundaries`).
+## Design intent
 
-## Runtime probe (seed 1)
+- [doc] `lat.md/invariants.md#Invariant hub`: `assertStateInvariants` runs on every validated tick and persisted read; every check is read-only and never repairs state.
+- [source-verified] `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (line 256) orchestrates clock, ledger, scheduler, soil and per-domain checks; `assertLedgerBalanced` is called at line 1311.
+- [source-verified] `src/farmbench/engine/ledger.ts#assertLedgerBalanced` (line 438) rejects unbalanced totals, unbalanced postings, duplicate/empty once-keys and malformed entries.
+- [source-verified] `src/farmbench/runner/dispatcher.ts` calls `assertStateInvariants(nextState)` after every state-changing handler (line 1660) and converts an invariant failure to a `VALIDATION_ERROR` (`reason: 'INVARIANT_VIOLATION'`) without committing the state.
+- [source-verified] `src/farmbench/tools/tool-codes.ts` gives the rejection a specific code (`VALIDATION_ERROR` for a bad fractional head; `BUYER_SUSPENDED` for a blacklist refusal); both are in the registered union and map to status `rejected` (not `HARNESS_ERROR`).
 
-- `assertLedgerBalanced(openingLedger)` -> passes.
-- `assertStateInvariants(openingState)` -> passes.
-- Real play session: `get_finance` -> `manage_livestock {action:'sell', herdId:'H-001', head:1.5}`
-  -> `get_finance` -> `get_herd_status`:
-  - the sale returned `{"ok":false,"code":"VALIDATION_ERROR","data":{"head":1.5,"headCount":60}}`;
-  - cash stayed 10,000,000c and debt 0c;
-  - the next read succeeded, so the session stayed usable and no half-applied mutation
-    was left behind.
+## Runtime observations (seed 1)
 
-## Verdict
+| Event | State hash | Invariants | Ledger | Session usable afterward |
+|---|---|---|---|---|
+| Fractional `manage_livestock action=sell head=1.5` | unchanged | clean | balanced | yes — a subsequent `head=1` sale returned `OK` |
+| Fractional `cull_livestock headCount=1.5` | unchanged | clean | balanced | yes |
+| Fractional `send_to_processing headCount=1.5` | unchanged | clean | balanced | yes |
+| `sell_spot` blacklisted elevator | unchanged | clean | balanced | yes |
+| `send_to_processing` blacklisted processor | unchanged | clean | balanced | yes |
 
-Rejections are atomic: the handler validates before writing, the dispatcher commits a
-replacement state only on success, and the ledger and invariant hub both pass before and
-after. No corrupt state survived the rejected call.
+- [runtime-probed] After the rejected call the session continued and a valid call succeeded: `manage_livestock action=sell head=1` → `OK`, herd 60 → 59, value 48000 → 47200, ledger balanced, invariants clean.
+- [runtime-probed] The rejected call did not mutate the run: the state hash before and after the rejection was identical (`05f4e207…` on the fresh seed-1 run).
+- [runtime-probed] Repeated identical failing calls trigger the documented 3-strike lock: the first failure is `VALIDATION_ERROR`, the second same-args failure is the third strike and returns `LIMIT_REACHED` with `lockedUntilPhase: 'next phase'`; the lock clears at the next phase (state still valid, invariants clean).
+
+## Score effects
+
+- Rejections produced no cash, ledger, herd or NAV change. [runtime-probed]
+- The `LIMIT_REACHED` lock is a phase-scoped dispatcher backstop and does not corrupt state or consume the run's settlement; the next phase re-enables the session. [runtime-probed]
+
+## Status
+
+- Evidence class: `runtime-probed` + `source-verified`
+- Outcome: **PASS** — no corrupt state survives a rejected call, and the session recovers cleanly.

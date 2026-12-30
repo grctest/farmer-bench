@@ -1,33 +1,28 @@
-# Stage 9: Interaction with the enterprise it serves
+# 9. Interaction with the enterprise it serves
 
-**Stage verdict: Fully functional** (source-verified; runtime not re-probed).
+## Scope
 
-## Evidence matrix
-
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `hire_contractor` gated by external-labor policy; capacity read tools present |
-| Reachable | PASS | capacity derived from serviceable fleet; contractor from state quote |
-| Executed | PASS | work orders bind the tractor or queue; contractor books real crew-days |
-| Effective | PASS | planting/cultivation/haul work completes only with capable bound capacity |
-| Observable and recoverable | PASS | binding refusals name enabling tools; paused orders surface alerts |
-| Settled and durable | PASS | capacity snapshot and bookings persist; no free completion |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+Tractor as capacity for T2 row-crop implements and `transport_machine` haul chain, work-order binding, contractor fallback, and fail-safe behaviour when grounded.
 
 ## Trace
 
-`capacityResourcesForState` (`src/farmbench/engine/scheduler/capacity.ts:343`) derives machine slots from the serviceable delivered fleet (excluding yard-only specialists), so the tractor is real bindable capacity; `get_action_capacity` reports the same slots. `machineCapabilityVerdict` (`src/farmbench/engine/scheduler/machine-capability.ts:112`) is the single gate used by both `activate_work_order` and the scheduler; it refuses grounded/out-of-service/laid-up/lease-expired/undelivered/overdue-service machines, cold-start and empty-tank cases, and checks the bound implement's capability, `required_power_hp` and crop scope (`:765-799`, `:803-828`). `availableToolsForState`/`TOOL_REGISTRY` route the verdict into activation; `createSchedulerSystem` dispatches against the same capacity budget (`lat.md/scheduler.md#Scheduling loop`). A tractor-dependent job therefore fails safe: a grounded power unit pauses its active order with a named reason and cannot complete for free (`machinery-system.ts:541-569`).
+| Gate | Public tool/action | Registration / availability | Handler | Engine mutation | Scheduler / Night | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Capacity admission | `start_work_order` / `activate_work_order` | scheduler | `machineGrounded`, `machineServiceOverdue`, `machineDelivered`, `machineLaidUpForYear` | rejects grounded, overdue, undelivered, laid-up units; `transport_machine`-only tractor may pull any implement | scheduler capacity pool filters out-of-service/grounded | work-order `machineId` binding invariant (`bound machine` / unknown machine) | rejection codes and reasons | — | `engine/scheduler/capacity.ts`, `tools/registry-work-order-activation.ts` | source-verified |
+| Transport chain | `start_work_order` (`transport_machine` / `haul`) | scheduler | work-order binding + `chargedDistanceKm` accumulation | tractor must be bound as power unit; `transport_machine` capability is a specific exemption in `scheduler.ts` | Night progress + fuel/wear | `chargedDistanceKm`, `machineId` | — | fuel/repair costs | `tools/registry/scheduler.ts` | source-verified |
+| Storage capacity | `store_grain` / `store_root_crop` | storage tools | `storageCapacityAvailable(occupied, capacity)` | bin capacity (bu / kg), not tractor capacity — the tractor is not a storage asset | — | storage state | availableBu/Kg | — | `engine/storage-logistics.ts#storageCapacityAvailable` | source-verified |
+| Contractor fallback | `hire_contractor` | registered; hidden when `externalLaborAllowed` false | `hire-contractor.ts` | books contractor crew-days, posts cost, completes crop work through `applyFieldOperationCompletion` / `applyCropWorkOrderCompletion` | — | `scheduled` contractor booking; crew capacity | enabling tool, week quote | cash debit at booking | `tools/registry/machinery/hire-contractor.ts` | source-verified |
+| Grounded fail-safe | `start_work_order` / Night pass | scheduler | `machineGrounded` | grounded (<40) unit is refused at activation and its active order is paused at Night; no crop completion without machine | Night pause | pause reason + `MACHINE_GROUNDED` notice | `repair_machine` enabling | no free completion | `engine/machinery-system.ts` | source-verified |
 
-`hire_contractor` (`src/farmbench/tools/registry/machinery/hire-contractor.ts:199`, `available: externalLaborAllowed`) books regional crew-days from a seeded per-service pool with a state-derived quote and writes real field effect for harvest/spray/till (hauling/baling/trucking are recorded-only with a locked cost), giving a genuine fallback while the tractor is out of service. `storageCapacityAvailable` (`src/farmbench/engine/storage-logistics.ts:762`) and `storedQuantityInStructure` (`:770`) bound grain entering a structure independently of personnel safety gates; grain movement uses `transport_machine`/`haul` binding on the tractor/truck fleet. Evidence class: source-verified.
+## Evidence matrix
 
-## Entity-specific checks
+| Claim | Evidence class | Source |
+|---|---|---|
+| Tractor counts as real work-order capacity | source-verified | scheduler capacity / activation filters |
+| `storageCapacityAvailable` is storage, not tractor | source-verified | `storage-logistics.ts` |
+| `hire_contractor` is a genuine fallback | source-verified | `hire-contractor.ts` |
+| Grounded unit fails safe, no free completion | source-verified | activation + Night pause |
 
-- The tractor is a serviceable machine slot only when delivered, condition > 40 and not out of service/laid up/overdue.
-- `hire_contractor` availability follows the run's external-labor policy and is a capacity substitute, not a management sim.
-- `transport_machine` orders use the tractor's catalog capability; truck double-booking refusal applies to truck-fleet operations.
+## Stage verdict
 
-## Findings
-
-- No stage-specific open finding.
-
-Back to the [pack index](README.md).
+**Fully functional** (source-verified), with the clarification that the tractor is a work-order power unit, not a bin-storage capacity contributor.

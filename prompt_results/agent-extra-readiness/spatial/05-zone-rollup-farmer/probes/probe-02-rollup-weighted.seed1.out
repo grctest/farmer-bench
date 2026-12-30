@@ -1,0 +1,50 @@
+{
+  "cellQuality": {
+    "qDayForCellValue": 0.858374218932557,
+    "qDayForCellBounded": true,
+    "qDayFromHighGdd": 0.33144540173399867,
+    "qDayFromLowGdd": 0.8325532074018731,
+    "gddWeightedThermalMean": 0.406,
+    "plainThermalMean": 0.7,
+    "gddWeightedBelowPlain": true,
+    "sensitivityGuard": "RangeError"
+  },
+  "zoneMeans": {
+    "rollup": {
+      "byZone": {
+        "Z-BIG": 0.2,
+        "Z-SMALL": 1
+      },
+      "field": 0.28
+    },
+    "arithmeticMeanOfZoneMeans": 0.6,
+    "expectedAcreWeighted": 0.28,
+    "fieldMatchesAcreWeighted": true,
+    "fieldIsNotArithmeticMean": true,
+    "smallZoneDidNotDominate": true
+  },
+  "zoneScalars": {
+    "pestLevel": 0.28,
+    "expectedAcreWeighted": 0.28,
+    "weighted": true
+  },
+  "rollupCache": {
+    "fresh": 120,
+    "first": 120,
+    "second": 120,
+    "matchFresh": true,
+    "hitCount": 1,
+    "versionBefore": 0,
+    "versionAfter": 1,
+    "afterBumpMatchesFresh": true,
+    "stats": {
+      "version": 1,
+      "entries": 1,
+      "hits": 1,
+      "misses": 2,
+      "bumps": 1,
+      "lastBumpReason": "probe",
+      "staleEntries": 1
+    }
+  }
+}

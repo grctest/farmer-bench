@@ -1,27 +1,63 @@
-# Stage 2 — Seeded seasonal pressure (`deer`)
+# Stage 2 — Seeded seasonal pressure
 
-**Verdict: Fully functional** (source-verified; reproducibility is a source property, not a runtime probe).
+## Stage verdict
+
+**Fully functional (source-verified) for determinism and seasonality; runtime replay not re-probed.** `deer` pressure is a pure function of `(seed, fieldId, day, phase/year)` using the dedicated `wildlife` stream and a baseline-free triangular band.
 
 ## Evidence matrix
 
-| Gate | Evidence (exact source symbol) | Class | Verdict |
-|---|---|---|---|
-| Exposed | `wildlife.ts#wildlifePressure(seed, clock, field)` exported and called by `wildlifeObservation`, `wildlifeFieldFactor`, `installWildlifeControl`, `get_wildlife_status` | source-verified | pass |
-| Reachable | Dedicated RNG stream `'wildlife'` in `src/farmbench/core/rng.ts#RNG_STREAMS`; `uniform(seed, 'wildlife', clock.day, phase, index)` | source-verified | pass |
-| Executed | `wildlife.ts:221-226` — `raw = uniform(...)`, `seasonal = max(0, 1 − |day − peakDay| / spreadDays)`, `values[id] = round(raw × seasonal × 100)/100` | source-verified | pass |
-| Effective | No baseline term: a non-host crop yields `0`, and out-of-band days yield `0` (`wildlife.ts:217-226`); comment at `wildlife.ts:223-224` confirms the absence of a 0.25 baseline | source-verified | pass |
-| Observable | `wildlife.ts#wildlifeObservation` adds bounded noise `clamp((raw−0.5)×0.5×noiseMultiplier, …)` with `noiseMultiplier ∈ [0.5, 2]`, keeps an all-zero draw exactly zero, and never returns the hidden `wildlifePressure` map | source-verified | pass |
-| Repeatable | Draw address = `(seed, 'wildlife', clock.day, rngPhaseCoordinate(yearIndex,'wildlife','field',field.id), WILDLIFE_IDS index)`; no mutable RNG state (`core/rng.ts#uniform` is stateless hash draw) | source-verified | pass |
+| Gate / field | Evidence |
+|---|---|
+| Exposed — function | `wildlifePressure` in [`wildlife.ts`](/workspace/farmer-bench/src/farmbench/engine/wildlife.ts:239). Signature: `(seed: string, clock: SimClock, field: FieldState) => Readonly<Record<string, number>>`. Evidence: `source-verified`. |
+| Exposed — stream | `'wildlife'` is declared in `RNG_STREAMS` (`core/rng.ts:74`). The phase coordinate is `rngPhaseCoordinate(clock.yearIndex, 'wildlife', 'field', field.id)`; the draw is `uniform(seed, 'wildlife', clock.day, phase, index)` (`wildlife.ts:242-257`). Evidence: `source-verified`. |
+| Seeded draw and seasonal band | For each `id` in `WILDLIFE_IDS` (stable insertion order), a non-host crop yields `0`; days outside `vulnerableFromDay..vulnerableToDay` yield `0`; otherwise `seasonal = max(0, 1 - |clock.day - peakDay| / spreadDays)` and `values[id] = Math.round(raw * seasonal * 100) / 100`. For `deer`, this is exactly `day 210`, `spread 150`, window `0..365`. Evidence: `source-verified`. |
+| No baseline | There is no additive constant or non-zero floor. A non-season species is genuinely `0`; an all-zero field (fallow or fully out of season) is returned as `0` for every species by `wildlifeObservation` (`wildlife.ts:278-299`). Evidence: `source-verified`. |
+| Determinism / isolation | Draws are stateless and addressed by seed, stream, day, phase coordinate and species index; no state is mutated and no shared RNG counter is advanced. The same seed/day/field replays identically; a different seed changes the draw. Evidence: `source-verified`. |
+| Observation noise | `wildlifeObservation` computes `truth = wildlifePressure(...)`; if all truth entries are zero it returns zero for every species; otherwise it draws noise on a separate `scout` phase coordinate at indices `20 + index`, uses `(raw - 0.5) * 0.5 * clampedNoise` with `clampedNoise` in `0.5..2`, clamps to `0..1` and rounds to 2 dp. It never returns the truth map. Evidence: `source-verified`. |
+| Persistence / caller | Pressure is not persisted; it is recomputed from seed, clock and field. `obs` and status use the same function; `fieldPestQuality`/`wildlifeFieldFactor` use it in the agronomy tick. No scheduler/Night caller is required. Evidence: `source-verified`. |
+| Ledger / NAV | Not applicable; no money moves in pressure generation. Evidence: `source-verified`. |
 
-## Complete trace
+## Exact deer formula
 
-- **Public tool/action & schema:** `scout_wildlife` (`registry/wildlife.ts:28-130`, order 91.1, `field_work`, phase `M/A/E`, generated schema with `fieldId`/`field_id` plus `noiseMultiplier`/`noise_multiplier` from `input-schema-fallbacks.ts:104`; `noiseMultiplier` is echoed in `ignoredArgs` because the handler fixes it at 1 — `registry/wildlife.ts:46,123-125`). `get_wildlife_status` (order 91.3) re-computes hidden pressure for its fallback path (see stage 6 / WLD-DEER-01).
-- **Registration & availability predicate:** single spread at `registry.ts:155`; duplicate-name throw at `registry.ts:908-917`; no phase/domain prerequisite beyond `'M/A/E'` for `scout_wildlife`; `'*'` for the status read; provider-visible (not a placeholder); `field_work` is a dry-run domain, so both tools are wrapped by `withDryRunEntries`.
-- **Handler:** `scout_wildlife.invoke` → `wildlifeObservation(field, state.clock, seed, 1)` → `recordWildlifeObservation(...)` (`registry/wildlife.ts:60-71`).
-- **Engine mutation:** `recordWildlifeObservation` appends a bounded `WildlifeObservationRecord` (id `WS-*`) and creates the `field.wildlife` seam only when the noisy draw is non-zero (`wildlife.ts:771-826`). Scouting fee = `scoutingCostCents(acres) = 1500 + ceil(acres×25)` (`scouting.ts:20-38`), charged via a `crop_protection`/`cash` ledger pair (`registry/wildlife.ts:94-106`).
-- **Scheduler/Night caller:** none — pressure is recomputed on demand from seed/clock/field; `agronomy.ts:1742` calls `wildlifeFieldFactor(field, context.completedClock, seed)` on each tick's field pass, which calls `wildlifePressure` again.
-- **Persisted state & invariants:** the noisy per-species map is stored as `WildlifeObservationRecord.values`; `state/invariants-extra.ts:584-595` requires each value finite, `0 ≤ value ≤ 1`, and day 1..365. Hidden pressure is never persisted, only addressed by seed.
-- **Observation/alert:** `wildlife.ts#wildlifeObservation` is the sole agent-facing sighting generator; `observe-alerts.ts:3931-3970` publishes it as `wildlifeObservation` with `basis: 'advisory-projection'`, `settlementInput: false`, `stale`/`confidencePct`; `wildlife.ts#wildlifeAlerts` raises pressure alerts.
-- **Ledger/NAV settlement:** pressure itself posts nothing; the only money movement at this stage is the scouting fee. Damage settlement is stage 4.
+For a corn/corn_early/soybean/alfalfa/wheat stand on day `d`:
 
-For a fixed seed, `uniform` is a deterministic hash of `(seed, 'wildlife', day, phase, index)`; deer pressure is therefore reproducible by construction. This is **source-verified**, not `runtime-probed`. No defect recorded at this stage.
+```text
+raw        = uniform(seed, "wildlife", d, rngPhaseCoordinate(yearIndex, "wildlife", "field", fieldId), deerIndex)
+seasonal   = max(0, 1 - |d - 210| / 150)
+deer       = round(raw * seasonal * 100) / 100
+```
+
+Consequences:
+
+- Day 1: `seasonal = max(0, 1 - 209/150) = 0` → deer pressure `0`.
+- Day 210 (peak): `seasonal = 1` → pressure is the seeded uniform draw rounded to 2 dp.
+- Day 360: `seasonal = 0`; days 361–365 are `0`.
+- A fallow field or a crop outside `deer.crops` returns `0` for deer before the draw.
+
+This matches the prompt formula and `lat.md/precision-agronomy.md#Seeded pressure`.
+
+## Observation noise sample formula
+
+```text
+raw_noise  = uniform(seed, "wildlife", d, rngPhaseCoordinate(yearIndex, "wildlife", "scout", fieldId), 20 + deerIndex)
+noise      = (raw_noise - 0.5) * 0.5 * clamp(noiseMultiplier, 0.5, 2)
+observed   = clamp(round((truth + noise) * 100) / 100, 0, 1)
+```
+
+`noiseMultiplier` is fixed to `1` by `scout_wildlife`; a caller-supplied value is echoed under `ignoredArgs`, not applied.
+
+## Gate checklist
+
+| Gate | Result |
+|---|---|
+| Exposed | Pass — one pure exported function and one stream. |
+| Reachable | Pass — called by the live agronomy tick and observation tools. |
+| Executed | Pass by source trace; runtime replay not probed. |
+| Effective | Pass — pressure feeds damage and observations. |
+| Observable | Pass for noisy pressure; hidden-truth leak is in Stage 3/4 (DEER-02). |
+| Settled / durable | Pass — deterministic recomputation, no mutable state. |
+| Repeatable / economical | Deterministic by construction; no runtime proof of a 365-day replay. |
+
+## Findings tied to this stage
+
+- None specific to the seeded pressure formula. The published observation path's hidden-truth leak is **DEER-02**.

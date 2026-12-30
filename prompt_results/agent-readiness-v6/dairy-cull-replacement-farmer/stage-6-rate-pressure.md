@@ -1,30 +1,73 @@
 # Stage 6 — Rate pressure
 
-**Gate verdict: Partially functional.** Replacement rate/target calculations are live and observable through two public reads, but they do not drive any production or cull decision — they are advisory only (F4, Low). This is explicitly downgraded from the prior "no live caller" finding because current source has real read callers.
+Trace the replacement-rate/target calculations and determine whether they drive
+real decisions or only advice; balance turnover cost against lost production
+and empty-stall time.
 
-## Evidence matrix
+Evidence class: `source-verified`. Runtime: not re-probed.
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| `replacementRate` pure function published | source-verified | `engine/livestock-genetics.ts#replacementRate` (line 358) |
-| `replacementTargetForHerd` published and returns rate/target/due | source-verified | `engine/livestock-genetics.ts#replacementTargetForHerd` (line 609), rate call line 620, result line 630 |
-| Live caller #1 — `get_herd_status` | source-verified | `tools/registry/foundation.ts:470` `replacement: replacementTargetForHerd({...})` |
-| Live caller #2 — `get_genetics` | source-verified | `tools/livestock/registry-livestock-depth.ts:955` `replacementTargetForHerd({...})`, published at 988-990 |
-| Defaults published per species | source-verified | `DEFAULT_REPLACEMENT_RATES`: beef 0.15, dairy 0.3, sheep 0.2, swine 0.4 (`livestock-genetics.ts`; `lat.md/livestock-systems.md#Genetics and breeding`) |
-| No mutation/production caller | source-verified | repository-wide search of `replacementTargetForHerd` → only `foundation.ts`, `registry-livestock-depth.ts`, its own definition; `replacementRate` → internal `livestock-genetics.ts`, `livestock-growth.ts` (different function), local variable at `livestock-cohorts.ts:1577` |
-| Advisory projection explicitly labelled | source-verified | `lat.md/livestock-systems.md:17`: `projectHerdStructure` and `replacementRate` are projections with no live caller; `ADVISORY_PROJECTION_BASIS` in `observe.ts` |
+## Calculation
 
-## Complete trace
+- `livestock-genetics.ts#replacementRate` (`:360`):
+  `round4(cullRate + mortalityRate − growthRate)`, each bounded 0..1.
+- `DEFAULT_REPLACEMENT_RATES` (`:19`): `beef_cow_calf 0.15`, `dairy_cow 0.30`,
+  `sheep 0.20`, `swine 0.40`.
+- `livestock-genetics.ts#replacementTargetForHerd` (`:611`):
+  `replacementTargetHead = min(head, round(head × rate))`;
+  `replacementDue = replacementTargetHead > 0`.
 
-- **Public tools / schema.** `get_herd_status` publishes `replacement` (`replacementRate`, `replacementTargetHead`, `replacementDue`); `get_genetics` accepts optional bounded `cullRate`/`mortalityRate`/`growthRate` (0..1) and publishes the same projection.
-- **Registration / availability.** `get_herd_status` (`foundation.ts`, phase `*`, livestock read); `get_genetics` (depth tool, phase `*`, readOnly).
-- **Handler / engine mutation.** Both call `replacementTargetForHerd`; **no handler consumes the result to buy, cull, breed or allocate feed**. The `cullClassForHerd` aged-sow floor uses a locally computed `replacementRate` (`livestock-cohorts.ts:1577-1585`) but that is a classification input, not a turnover decision.
-- **Scheduler / Night caller.** None for the replacement projection; Night breeding is `advanceHerdGestation` (`livestock-tick.ts:783`), independent of `replacementDue`.
-- **Persisted state / invariants.** The projection reads `HerdState.head`, species and optional rates; it writes nothing.
-- **Observation / alert.** Published as a plain field on herd/genetics reads with no alert or deadline; `buildObservation` advisory projections carry `settlementInput:false`.
-- **Ledger / NAV.** None — advisory only.
-- **Exact source symbols.** `livestock-genetics.ts#replacementRate` / `#replacementTargetForHerd`, `foundation.ts:470`, `registry-livestock-depth.ts:955`.
+For a 100-cow dairy herd with no caller rates: rate 0.30, target 30 head, due
+true. `replacementDue` is simply `target > 0`, so it is true for any non-empty
+herd of a species with a non-zero default rate and is not a threshold signal.
 
-**Gates:** Exposed ✓, Reachable ✓, Executed ✓ (as reads), Effective ✗ as a decision driver (by design, F4), Observable ✓, Settled N/A, Repeatable ✓.
+## Callers (live-loop check)
 
-**Open finding:** F4 (Low). **Resolved item:** DC-02 "no live caller" no longer holds — see "Resolved since prior audit" in `findings-and-fixes.md`.
+`rg replacementTargetForHerd` over `src/farmbench` (excluding tests) finds:
+
+- `tools/registry/foundation.ts:504` — `get_herd_status` answer field
+  `replacement`.
+- `tools/livestock/registry-livestock-depth.ts:971` — `get_genetics` answer
+  fields `replacementRate`, `replacementTargetHead`, `replacementDue`.
+- internal `replacementRate` calls in `replacementPressureView` (`:677`) and
+  `replacementTargetForHerd` (`:622`).
+
+No Night pass, scheduler, cull handler, `buy_livestock` path or scoring path
+reads `replacementTargetForHerd`. `replacementPressureView` has no tool caller
+outside the read surface.
+
+`DC-02` status: the prompt's prior "no live caller" is **resolved** — the
+symbol has live read callers. The residual advisory concern is **Low (F4)**:
+replacement pressure is advice printed in two reads, not a driver of any
+production decision. An agent must itself implement the cadence (cull on value,
+buy replacements from its own plan).
+
+## Balancing cost against lost production
+
+Source-derived (no runtime):
+- A cow at 30 % turnover default means 30 replacements per 100 cows per year,
+  i.e. a cull-and-buy cycle every ~12 days for a 100-head herd if spread evenly.
+- Empty-stall cost is real in this model: a culled cow returns to average herd
+  head immediately, and milk production is computed from `herd.head` and
+  `lactationDay`. Buying a replacement into the same herd row adds head at the
+  herd's persisted lactation day; an open heifer contributes 0 until Night
+  advances `lactationDay` to 1, then follows the Wood curve.
+- Lost production from overholding past dry-off (`lactationDay >= 245`, should
+  dry off): milk falls to 0 by day 305 while feed (~22 kg/day at 30 c/kg = 660
+  c/day) continues. The engine prices this loss through `shouldDryOff` and
+  `dryOffEconomics` (refuses dry-off before 200 days).
+- Turnover cost is the replacement purchase price (200,000 c/head) plus starter
+  feed, minus the cull receipt and the marginal milk value of the replaced
+  cow. At calibrated values the per-cow-cycle arithmetic is positive (stage 7).
+
+## Gate verdicts
+
+| Gate | Result |
+|---|---|
+| Exposed | pass — `replacement` in `get_herd_status`, `replacement*` in `get_genetics` |
+| Reachable | pass — both reads phase `*` |
+| Executed | n/a (pure calculation) |
+| Effective | **advice only** — no production caller (DC-02 residual, Low) |
+| Observable | pass — numbers published |
+| Settled / durable | n/a |
+| Repeatable | pass — deterministic from state |
+

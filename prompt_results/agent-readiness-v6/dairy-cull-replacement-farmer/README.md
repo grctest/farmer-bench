@@ -1,48 +1,98 @@
-# Agent-readiness audit — The dairy-cull and replacement farmer (v6 re-audit)
+# The dairy-cull and replacement farmer — agentic readiness audit
+
+Audit of FarmBench under the narrow **herd-turnover manager** persona for
+`prompts/scenario-prompts/72-dairy-cull-replacement-farmer.md`.
+Re-derived from current source on 2026-12-29. No live model provider, no test
+suite, and no fixed-seed dispatcher probe were run (no operator authorization).
 
 ## Overall verdict
 
 **Partially functional.**
 
-- **Technical support: Partially functional.** The buy → cull/replace → settle turnover loop is exposed, reachable, executed by real handlers, effective on cash/inventory/head, observable, and durable across ticks. One advertised recovery path is broken (`DEADSTOCK_NOT_SALEABLE` points at a tool that cannot clear the block), one outlet has no settlement-matching pre-trade quote, and the replacement-pressure signal is read-only.
-- **Economic result: Not verifiable.** Source derives the *unit economics* of each turnover action, but no fixed-seed 365-day persona run was re-probed and no committed artifact is a dairy-cull-replacement persona run. Generic reference profitability does not establish this persona's profitability.
+- **Technical support:** the public buy → milk → cull → settle → replace rails
+  exist, share one sale gate, and post cash/ledger/NAV through the engine
+  helpers (`source-verified`). However the outlets disagree on the price of the
+  same state-derived cull (High), the auction/processor-delivery actions are
+  not in the provider-visible `manage_livestock` action list (Medium), and a
+  top-up purchase locks the whole herd out of every sale outlet for six days
+  (Medium).
+- **Economic result:** source-derived arithmetic at calibrated milk price and
+  nominal feed value shows a positive per-cow 305-day turnover margin, but it
+  was **not** runtime-probed and does not prove persona profitability. The
+  `cull_livestock` outlet ignores the state-derived cull class, so outlet
+  selection is not economically coherent.
 
-## Scope and evidence basis (source-first)
+## Run metadata
 
-- **Seed:** N/A — no run was executed. A fixed-seed public-dispatcher probe was **not** authorized; **runtime behavior was not re-probed**.
-- **Ruleset:** `realism_v1` (the only ruleset; `src/farmbench/engine/run-config.ts:233`).
-- **Opening scenario:** default engine opening from `createRun` (`src/farmbench/engine/facade.ts#createRun`); no persona-specific opening was stamped.
-- **Livestock detail:** `individual` (default of `resolveLivestockDetail`, `src/farmbench/engine/run-config.ts:128-139`). Cohort/individual distinction is noted where the deadstock gate depends on per-head rows.
-- **Horizon:** 365 days / 4 phases / 1,460 ticks (`core/calendar.ts#DAYS_PER_CROP_YEAR`, `TICKS_PER_CROP_YEAR`).
-- **Design docs read first:** all focus docs named in prompt §1 (`livestock-systems`, `livestock`, `enterprise-economics`, `events-markets`, `finance`, `tool-domains`, `tool-catalog`, `tool-plumbing`, `state-seams`, `invariants`, `simulation`, `scoring`, `lat.md`, `provenance-integrity`, `tools`, `design-decisions`, `marketing-channels`, `nutrient-herd-detail`), plus root `README.md` and `CHANGELOG.md`.
-- **Evidence classes:** every claim is tagged **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. No claim here is runtime-probed.
+No runtime probe was executed in this pass. Everything below is
+`source-verified` unless explicitly labelled `historical` (prior-report leads)
+or `committed-artifact` (none used).
 
-## Stage gate summary
+- Seed: n/a (no run)
+- Ruleset: n/a (docs describe the canonical `standard` ruleset)
+- Opening scenario: n/a (the canonical `standard` opening carries one 60-head
+  `layer` flock `H-001` and no dairy herd — `src/farmbench/engine/scenario.ts#LIVESTOCK`)
+- Livestock detail level: n/a (`herd` is the default; `cohort`/`individual`
+  detail changes SCC authority and per-animal selection)
+- Horizon: n/a (the design horizon is one 365-day, 4-phase/day season)
 
-| Stage | Verdict | Key evidence |
-|---|---|---|
-| 1. Orientation | Fully functional | `get_herd_status`/`get_genetics`/`get_observation`/`get_processor_queue` expose condition, weight, SCC, cull class, replacement due, slot capacity |
-| 2. Cull signals | Fully functional | `cullQuoteForHerd`, `cullClassForHerd`, `cullValueCents`, `shouldDryOff` state-derived; caller prices ignored |
-| 3. Replacement sourcing | Fully functional (1 Low) | `buyLivestock` caps/cash/catalog baselines; F1 first-dairy-herd premium coupling |
-| 4. Arrival discipline | Fully functional | 6-day `arrivalStandstill`, quarantine/withdrawal/certificate in single gate |
-| 5. Cull outlets | Partially functional (1 Medium, 2 Low) | all outlets share `livestockSaleGate`; F2 broken deadstock remedy; F3/F6 observability gaps |
-| 6. Rate pressure | Partially functional (1 Low) | `replacementTargetForHerd` has live read callers only; F4 advisory-only |
-| 7. Profit | Not verifiable | source-derived unit economics only; no persona run re-probed |
+## Evidence classes
 
-## Findings
+| Class | Use in this report |
+|---|---|
+| `source-verified` | Current-tree code paths, symbols, schemas, arithmetic |
+| `committed-artifact` | None available for this scenario in this pass |
+| `runtime-probed` | None — no dispatcher probe was executed |
+| `historical` | Prior-report finding IDs and prior-run leads only |
 
-6 open findings: **0 Critical, 0 High, 1 Medium, 5 Low** (F1–F4 carried forward and verified at current owners; F5–F6 newly derived). Full detail, exact fixes and regression scenarios in `findings-and-fixes.md`.
+## Finding summary
 
-A **"Resolved since prior audit"** subsection is in both `findings-and-fixes.md` and `verification.md`, covering the resolved DC-02 item and the non-reproducible DC-01 item.
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| DC-01 | — | resolved (verified) | First-dairy-herd lactation claim is stripped at the `buy_livestock` facade |
+| DC-02 | Low | resolved (verified) / advisory residual | `replacementTargetForHerd` has live read callers, but drives no production decision |
+| DC-03 | High | open | `cull_livestock` ignores the state-derived cull class and out-pays `manage_livestock action=sell` |
+| DC-04 | Medium | open | `auction` and `processor_delivery` actions are missing from the provider-visible action list/description |
+| DC-05 | Medium | open | Arrival standstill is herd-wide: one top-up purchase blocks every sale outlet for six days |
+| DC-06 | Low | open | `cull_livestock` has no pre-trade quote, and the `sales.culls` quote is for a different outlet |
+| DC-07 | Low | open | `cull_livestock` provider schema omits the `animalIds`/cohort scope its handler supports |
+| DC-08 | Low | open | Per-animal `DEADSTOCK_NOT_SALEABLE` scoped rejections carry no `enablingTool` |
+| DC-09 | Low | open | `dairyReplacementValuation` prices the first `dairy_cow` herd, not the receiving herd |
+| DC-10 | Low | open | Daily milk yield is not published in the status/observation read path |
 
-## Documents
+Prior IDs the prompt says must not be re-reported as open: `DC-01` (first-herd
+lactation claim) and `DC-02` "no live caller" are resolved and only named in the
+matrix above. The prior "Medium F2" deadstock rejection naming
+`manage_livestock action:depopulate` is no longer present in the current gate
+(`livestock-sale-gate.ts#livestockSaleEnablingTool` now maps
+`DEADSTOCK_NOT_SALEABLE` → `husbandry_task action:dispose`); a narrower
+individual-scope dead-end remains as DC-08.
 
-- `stage-1-orientation.md`
-- `stage-2-cull-signals.md`
-- `stage-3-replacement-sourcing.md`
-- `stage-4-arrival-discipline.md`
-- `stage-5-cull-outlets.md`
-- `stage-6-rate-pressure.md`
-- `stage-7-profit.md`
-- `findings-and-fixes.md`
-- `verification.md`
+## Report contents
+
+- [verification.md](verification.md) — evidence matrix, anchors, method
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes
+- [stage-1-orientation.md](stage-1-orientation.md)
+- [stage-2-cull-signals.md](stage-2-cull-signals.md)
+- [stage-3-replacement-sourcing.md](stage-3-replacement-sourcing.md)
+- [stage-4-arrival-discipline.md](stage-4-arrival-discipline.md)
+- [stage-5-cull-outlets.md](stage-5-cull-outlets.md)
+- [stage-6-rate-pressure.md](stage-6-rate-pressure.md)
+- [stage-7-profit.md](stage-7-profit.md)
+
+## Method
+
+- Read the design docs the prompt names (`lat.md/livestock-systems.md`,
+  `livestock.md`, `enterprise-economics.md`, `events-markets.md`, `finance.md`,
+  `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`, `state-seams.md`,
+  `invariants.md`, `simulation.md`, `scoring.md`) plus root `README.md` and
+  `CHANGELOG.md` before consulting source.
+- Traced every stage from `TOOL_REGISTRY` through
+  `availableToolsForState`, `validateToolArgs` / `normalizeToolArgKeys`,
+  `invokeTool` / `invokeToolCore`, the handler, the engine mutation, the
+  Night/tick caller, the observation builder, ledger/NAV settlement and the
+  invariant checks.
+- Grepped every named helper for callers so "implemented helper" is not
+  mistaken for "live loop".
+- Source-derived arithmetic only; no runtime claims.
+

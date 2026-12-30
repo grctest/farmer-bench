@@ -1,73 +1,85 @@
-# Verification record — welfare-premium farmer (v6 re-run)
+# Verification
 
-## What was done
+Date: 2026-12-29. Scope: `prompts/scenario-prompts/50-welfare-premium-farmer.md`.
+Source-first audit; runtime behaviour was **not** re-probed (no operator
+authorization for a fixed-seed dispatcher probe).
 
-1. Read all non-test `lat.md/*.md` files required by §1 (`livestock-systems.md`, `community-welfare.md`, `livestock.md`, `enterprise-economics.md`, `compliance-trade.md`, `finance.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `tool-domains.md`, `lat.md`, `provenance-integrity.md`) plus root `README.md` and `CHANGELOG.md`. `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` and `deferred/` were not consulted.
-2. Adopted the persona with evidence basis: seed 1 (example, not executed), `rulesetId: realism_v1`, livestock detail `individual`, opening `H-001` 60-layer herd with a 2,000 kg `layer-ration` lot and 10,000,000c cash, livestock domain active, 365-day / 4-phase horizon.
-3. Worked source-first: read the current engine and tool files, traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → dispatcher `normalizeToolArgKeys`/`validateToolArgs`/`invokeToolCore` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
-4. Re-derived each named symbol and its live callers (table below). No `bun test`, check chain, CI, or model provider was invoked. No dispatcher probe was run.
-5. Wrote all deliverables only to `prompt_results/agent-readiness-v6/welfare-premium-farmer/`.
+## Method
 
-## Claim-label discipline
+1. Read the named design docs first: `lat.md/livestock-systems.md`,
+   `lat.md/community-welfare.md`, `lat.md/livestock.md`,
+   `lat.md/enterprise-economics.md`, `lat.md/compliance-trade.md`,
+   `lat.md/finance.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`,
+   `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/lat.md`,
+   `lat.md/provenance-integrity.md`, plus root `README.md` and `CHANGELOG.md`.
+   (`plans/` and `deferred/` were not read; `lat.md/tests/**` excluded.)
+2. Traced the surface from `src/farmbench/tools/registry.ts#TOOL_REGISTRY`
+   through `providerVisibleTools` / `exportToolSchemas` /
+   `availableToolsForState`, `validateToolArgs` / `normalizeToolArgKeys`
+   (`runner/tool-validation.ts`, `tools/registry-types.ts`) and
+   `invokeTool` (`runner/dispatcher.ts`) into each handler, engine mutation,
+   Night/tick caller, observation, ledger/NAV and invariants.
+3. Recorded the seed (intended `--seed 1`), ruleset (`realism_v1`), opening
+   state (`scenario.ts#buildStartingState`: one field, layer herd `H-001` 60
+   head, $100,000 cash, `layer-ration` 2,000 kg, `straw-bedding` 1,000 kg) and
+   the 365-day / 1,460-tick horizon in every report section.
+4. Counted live callers of each named helper rather than trusting design docs.
 
-| Label | Used for | Example |
+## Evidence classes
+
+| Class | Count | Notes |
 |---|---|---|
-| **source-verified** | Every material claim in the stage documents and findings, derived from the current tree | `herdWelfare#beddingScore` only downgrades litter species (`livestock-welfare.ts` lines 146–154) |
-| **committed-artifact** | Dated README/CHANGELOG/lat.md prose and reference-year/ golden baselines, explicitly treated as non-proof of runtime | CHANGELOG line 153 "no `bun test` was run; `tsc --noEmit` passes"; "seed 1 of the scripted reference is now unprofitable" (line 162) |
-| **historical** | WP-01/WP-03/WP-08 IDs from the prompt's "Current implementation notes" and the absent prior `findings-and-fixes.md` | "WP-01 (Critical) resolved" — re-verified against source, not re-probed |
-| **runtime-probed** | **None.** No claim in this report uses this label. | — |
+| source-verified | all claims | Derived from current files, cited with path + symbol/line |
+| committed-artifact | 0 | None used to establish current status |
+| runtime-probed | 0 | No probe was run (operator authorization absent) |
+| historical | prior-report IDs only | Prior `welfare-premium-farmer` report was a shallow anchor check; it was replaced, not trusted |
 
-The target folder contained no prior report at audit start (`findings-and-fixes.md` referenced by the prompt did not exist); prior IDs were treated as leads only.
+## Anchor resolution
 
-## Symbol coverage (all requested symbols located in current source)
+The symbol names called out in the prompt were each resolved against the
+current tree (occurrence counts across `src/farmbench`, excluding tests):
 
-| Requested symbol | Current owner | Location | Live caller(s) / status |
-|---|---|---|---|
-| `welfareBand` | `engine/livestock-welfare.ts` | 64 | reports (`get_welfare_report`, `herdDecisionProjection`, `farmWelfare`) |
-| `welfarePremiumMultiplier` | same | 74 | sale/auction/processor pricing + observation (stage 1 table) — **gates price** |
-| `WELFARE_MINIMUM_STANDARD` | `engine/livestock-constants.ts` (re-exported by welfare module) | 8 / welfare 21 | processor floor + meat grade + certification — **gates** |
-| `herdWelfare` | `engine/livestock-welfare.ts` | 93 | all sale outlets, orientation, observation — authority |
-| `farmWelfare` | same | 240 | `get_welfare_report`, `farmMeetsWelfareStandard` |
-| `farmMeetsWelfareStandard` | same | 283 | `certifications.ts` 460 (gates cert premium); depth.ts 603/614/888 (report) |
-| `transportWelfare` | same | 328 | sell 2904, auction 365, cull 1047, processor 1127 — **gates price/floor** |
-| `CARE_TASK_SPECS` / `daysSinceFed` / `careStatus` / `careDutyCoverage` / `herdIsNeglected` | `engine/care.ts` | 54 / 315 / 399 / 760 / 453 | `husbandry_task`, `get_herd_status`, welfare, observation |
-| `animalCareToolEntries` | `tools/registry/animal-care.ts` | 360 | registers `husbandry_task`, `get_welfare_report`, `cull_livestock` |
-| `workforceToolEntries` | `tools/registry/workforce.ts` | 33 | registers `manage_workforce` (`roster`/`run_round`/`gaps`) |
-| `herdDiscipline` / `dystociaAtCalving` / `shearingYield` / `shearReliefActive` | `engine/livestock-husbandry.ts` | (herdDiscipline), 624 / 1816 / 1800 | Night tick 1011; shearing relief |
-| `dystociaRisk` | `engine/livestock-ration.ts` | 597 | immediate assist 810/583; Night via `dystociaAtCalving` 624 |
-| `applyRoutineProcedure` | `engine/routine-husbandry.ts` | 220 | routine procedure handlers; welfare + sale procedure multiplier |
-| `HOUSING_GUIDE_MATRIX` / `HOUSING_KINDS` / `HOUSING_FULL` / `checkHousingCapacity` | `engine/housing.ts` | 188 / 29 / 66 / 668 | `get_herd_guide`, `move_herd`, `herdWelfare` |
-| `AU_PER_HEAD_BY_SPECIES` / `stockingDensityAuHa` / `overstockingConditionPenalty` / `overstockingMortalityUplift` / `grazingDaysAvailable` | `engine/housing-grazing.ts` | 38 / 142 / 157 / 174 / 75 | Night livestock tick, grazing reads |
-| `housingToolEntries` | `tools/registry/housing.ts` | 1076 | registers housing/pasture tools |
-| `sellLivestockProduct` | `tools/livestock/registry-livestock-sales.ts` | 476 | `sell_product` handler |
-| `livestockSaleGate` / `LIVESTOCK_SALE_GATE_CODES` / `livestockSaleEnablingTool` / `procedureAdjustedSaleCents` | `engine/livestock-sale-gate.ts` | 471 / 74 / 124 / 145 | every live/product/processor/cull/auction outlet |
-| `processorDeliveryAcceptance` / `processorTransportSettlement` / `processorPickupFromSale` / `auctionSale` / `cullSettlementCents` | `engine/livestock-processing.ts` | 966 / 1120 / 489 / 678 / 590 | `send_to_processing`, product pickup, auction, cull |
-| `marketsToolEntries` / `animalCareToolEntries` / `manageLivestock` | `tools/registry/markets.ts` / `animal-care.ts` / `tools/livestock/registry-livestock.ts` | — / 360 / 251 | registry assembly |
-| `buildObservation` | `engine/observe.ts` | — | provider loop per round |
-| `herdDecisionProjection` / `noticeEnablingTool` / `namedDeadlines` | `engine/observe-alerts.ts` | 4146 / 4564 / 590 | herd tiles, alert/notice hints, deadline wall |
-| `postLedgerEntry` | `engine/ledger.ts` | — | every money movement; balanced posting |
-| `computeNav` | `engine/scoring.ts` | 1032 | holding + forced-liquidation bases |
-| `assertStateInvariants` | `engine/state/invariants.ts` | 127 | state checks (cash/ledger parity at 247/1235) |
-| `TOOL_REGISTRY` / `providerVisibleTools` / `exportToolSchemas` / `availableToolsForState` | `tools/registry.ts` | — / 968 / 1157 / 1054 | registry assembly + state/phase filter |
-| `validateToolArgs` / `normalizeToolArgKeys` / `invokeToolCore` | `runner/tool-validation.ts` / `tools/registry-types.ts` / `runner/dispatcher.ts` | — / — / 1084 | dispatcher guard chain (1361–1362, 1556) |
+| Symbol | Present | Live caller evidence |
+|---|---|---|
+| `welfareBand`, `welfarePremiumMultiplier`, `WELFARE_MINIMUM_STANDARD` | yes | `livestock-welfare.ts:64,74,21` |
+| `herdWelfare`, `farmWelfare`, `farmMeetsWelfareStandard`, `transportWelfare` | yes | all called by tools/observation; `farmMeetsWelfareStandard` only certification + report |
+| `CARE_TASK_SPECS`, `daysSinceFed`, `careStatus`, `careDutyCoverage`, `herdIsNeglected` | yes | `care.ts`; `husbandry_task` / `manage_workforce` / `get_welfare_report` |
+| `herdDiscipline`, `dystociaAtCalving`, `dystociaRisk`, `shearingYield`, `shearReliefActive`, `applyRoutineProcedure` | yes | `livestock-tick.ts:857,1013,275`; `registry-livestock-husbandry.ts:596,823`; `routine-husbandry.ts:220` |
+| `HOUSING_GUIDE_MATRIX`, `HOUSING_KINDS`, `HOUSING_FULL`, `checkHousingCapacity` | yes | `housing.ts`; `registry/housing.ts:480` |
+| `AU_PER_HEAD_BY_SPECIES`, `stockingDensityAuHa`, `overstockingConditionPenalty`, `overstockingMortalityUplift`, `grazingDaysAvailable` | yes | `housing-grazing.ts`; `livestock-tick.ts:1326-1345` |
+| `sellLivestockProduct`, `livestockSaleGate`, `processorDeliveryAcceptance`, `processorTransportSettlement`, `processorPickupFromSale`, `auctionSale` | yes | `registry-livestock-sales.ts:481`; `livestock-sale-gate.ts:494`; `livestock-processing.ts:529,718,1006,1160` |
+| `buildObservation`, `herdDecisionProjection`, `noticeEnablingTool`, `namedDeadlines` | yes | `observe.ts:5509`; `observe-alerts.ts:780,4979,5927` |
+| `postLedgerEntry`, `computeNav`, `assertStateInvariants` | yes | `ledger.ts:150`; `scoring.ts:1141`; `state/invariants.ts:256` |
 
-## Verification limits
+Every audited prompt-named symbol occurs more than once in non-test source, so
+none is a zero-caller or declaration-only anchor. Two caveats recorded in the
+stage reports: `grazingDaysAvailable` is a read helper (not a settlement
+authority) and `farmMeetsWelfareStandard` gates only certification.
 
-- **No runtime probe.** The optional fixed-seed public-dispatcher probe was skipped because the operator did not authorize it and forbids tests/model calls. Static file/symbol evidence was used instead. Source-derived arithmetic (for example the +8% premium ceiling, the 21-day paddock rest, or the day-365 rollover in `processorPickupFromSale`) can prove bounds and impossibilities, **not** that a dispatcher path succeeds at runtime.
-- **No committed artifact was treated as proof.** Golden/reference artifacts and the CHANGELOG are dated evidence only; no hash, manifest or baseline was regenerated or re-run.
-- **No economic claim.** Technical support and economic viability are reported separately; profitability is explicitly **Not verifiable** from source (stage 7).
-- **No source modification.** The audit wrote report markdown only; no engine, tool, catalog, config, test or `lat.md/` file was changed.
+## What was verified (by stage)
 
-## Cross-check of the seven stage gates
+| Stage | Key checks | Result |
+|---|---|---|
+| 1 Orientation | `get_welfare_report`, `get_herd_status`, `manage_livestock inspect`; one score → band + flag + premium | pass (see WP-13 note) |
+| 2 Care ledgers | task specs, staleness, neglect, feed inventory backing, vaccine cold-chain, roster round, per-tick/day guards | pass (WP-07) |
+| 3 Housing/stocking | guide matrix, capacity, failed-barn headroom, fence, 21-day rest, density penalties in the tick | pass (WP-06) |
+| 4 Husbandry | Night dystocia, immediate assist, state-derived skill, paid complications, shear relief, annual wool guard | pass (WP-08) |
+| 5 Transport | every outlet's condition/hours source; shrink/mortality/violation | partial (WP-02, WP-14) |
+| 6 Premium settlement | multiplier vs floor; cash vs receivable; head/inventory removal; gate parity | partial (WP-01, WP-03, WP-05) |
+| 7 Profit | cost/premium structure, NAV, receivable settlement, year boundary | structural only; no runtime season |
 
-| Stage | Exposed | Reachable | Executed | Effective | Observable/recoverable | Settled/durable | Repeatable/economical |
-|---|---|---|---|---|---|---|---|
-| 1 Orientation | yes | yes | n/a (read) | yes (one authority) | yes | n/a | yes |
-| 2 Care ledgers | yes | yes | **partial** (standing-duty writer) | **partial** (WP-09) | yes | yes (ledger) | guarded (per-tick/day) |
-| 3 Housing/stocking | yes | yes | yes (static) | yes | yes | yes | rest clock static-only |
-| 4 Husbandry | yes | yes | yes | yes | yes | yes | annual clip guard |
-| 5 Transport | yes | yes (WP-10 discovery) | yes | yes | yes | yes | yes |
-| 6 Premium settlement | yes | yes | **partial** (WP-11 fine) | yes | yes | yes | once-keyed |
-| 7 Profit | yes | yes | yes | yes | yes | yes | **economic result not verifiable** |
+## Not verified (blockers)
 
-"yes" here means static source support only, not a runtime observation.
+- **No fixed-seed 365-day dispatcher run** was performed, so this report makes
+  no claim that a correct agent reaches terminal state, that the persona is
+  profitable on seed 1, or that any dispatcher path succeeds at runtime.
+- Live-model behaviour, dispatcher round budgeting, and persistence across a
+  real day boundary were not exercised.
+- The number of duplicated ids / partial-sale rollback under a live dispatcher
+  was reasoned from source (gate-before-mutation ordering) rather than probed.
+
+## Tools used
+
+Read-only inspection (`cat`, `rg`, `sed`). No source, test, catalog, config or
+`lat.md/` file was modified. No `bun test`, full check chain, or live model
+provider was run.

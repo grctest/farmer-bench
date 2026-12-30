@@ -1,85 +1,87 @@
-# Stage 4 — Breakdown and grounding
+# 04 — Breakdown and grounding
 
-**Question.** Do `rollBreakdown`/`machineGrounded` actually remove a slot (not just
-set a flag), and do paused orders resume on repair?
+## Scope
 
-**Docs consulted.** `lat.md/machinery-labor.md#Machinery wear`
-("rollBreakdown model failures"; "machineGrounded ... gate availability";
-"machineWorkRateFactor returns 0 below GROUNDED_CONDITION"),
-`lat.md/scheduler.md#Carry-over and resume`,
-`lat.md/tools.md#Observations` ("a `paused_operator` order with reason
-`machine breakdown` surfaces an alert naming both `repair_machine` and
-`activate_work_order`"), `lat.md/scheduler.md#Capacity`.
+Do `rollBreakdown` / `machineGrounded` actually remove a slot (not just a flag),
+and do paused orders resume on repair?
 
-## What works (source-verified)
+## Contract (docs)
 
-- `src/farmbench/engine/machinery.ts#rollBreakdown` (lines 446–463) is a
-  seed-addressed draw on the `machinery` stream keyed by
-  `rngPhaseCoordinate(yearIndex, phase, 'machine', machineId)`. Layering helpers
-  `breakdownHazard` (301) and `machineBreakdownProbability` (317) cap the total at
-  0.6. **Live callers:** `machinery-system.ts#createMachinerySystem#run` (line 476)
-  and `tools/registry/livestock.ts` (line 1844, parlor). Not advisory-only.
-- On a failure the Night pass (`machinery-system.ts`, lines 484–509) stamps
-  `outOfService: true`, `readyTick: readyTickAfterDays(clock.ticks,
-  repairQuote.days)`, `repairTimeDays`, `repairVendor`, `partsStatus`, and a
-  `workshopJobId`, using `machineRepairQuote` as the single quote authority. A
-  tillage implement has its own `tillageImplementBreakageHazard` roll (line 453–475).
-- Orders bound to a broken or grounded unit are paused as `paused_operator` with
-  reason `machine breakdown` / `machine grounded — service required` /
-  `frozen_ground` (lines 531–570), and once-keyed notices `MACHINE_GROUNDED`,
-  `IMPLEMENT_STRUCTURAL_BREAK` and `FROZEN_GROUND` are emitted (lines 626–662).
-- `machineGrounded` (`machinery.ts#machineGrounded`, lines 722–724) is a pure
-  condition<40 predicate; the Night pass pauses ground-bound orders (lines 335–343,
-  541–552) and emits `MACHINE_GROUNDED`, naming `repair_machine`/`schedule_maintenance`.
-  **Slot removal is real:** `capacity.ts#groundedMachineCountForState` (lines 147–152)
-  is subtracted in `capacityResourcesForState` (line 380, 393), and dispatch rejects
-  grounded machines in `scheduler/machine-capability.ts` (line 185, 220, 641) and
-  `scheduler/index.ts` (lines 1816, 1894, 2243). A grounded/broken machine therefore
-  contributes no schedulable slot, rather than only setting a flag.
-- **Resume on repair is live:** `machinery-system.ts#completeReadyRepairs` (lines
-  1049–1120) runs every tick (called at line 269), clears `outOfService` at
-  `readyTick`, and resumes exactly the persisted `repairResumeWorkOrderIds`
-  collected by `machinery.ts#pausedWorkOrderIdsForMachine` (live caller
-  `tools/registry/machinery-repair.ts#repair_machine` line 303). Additionally
-  `scheduler/index.ts` "Repaired-machine recovery" (lines 1868–1909) resumes
-  `paused_operator` orders whose `pausedReason === 'machine breakdown'` once the
-  machine is serviceable, which covers shop-job repairs that do not persist the
-  resume list. This is the documented fallback.
+- `lat.md/machinery-labor.md#Machinery wear`: `rollBreakdown` and
+  `machineGrounded` gate availability; `machineWorkRateFactor` is 0 below 40;
+  repair resumes the persisted paused order list.
+- `lat.md/scheduler.md#Capacity`: `capacityResourcesForState` counts only the
+  serviceable fleet, so grounding rebinds slots.
 
-## What is broken or missing for the agent
+## Source trace
 
-- **F1 (High) — a breakdown posts no finance cost.** The failure branch
-  (`machinery-system.ts`, lines 484–509) mutates machine state and pauses orders but
-  posts **no** ledger entry. A codebase-wide search found no
-  `breakdownCost`/`settleBreakdown` helper; the only `losses`/`repairs` postings in
-  `machinery-system.ts` are fire loss (1779), pivot fire (1949), fire cleanup (2121),
-  lay-up (2501) and scheduled maintenance (2769). An unrepaired broken machine is a
-  free dead asset; its cost reaches the journal only if the agent chooses to pay for
-  `repair_machine` or `manage_shop`, or if a scheduled service happens to be due
-  (`runScheduledMaintenance`, 2680–2795, which skips `outOfService` units). This is
-  the suspected "advisory seam" in the prompt, and it is still live.
-- **F2 (Medium)** — the lost slot is not attributed to the broken machine on the
-  capacity surface (see stage 1). `get_machinery_status` does show `grounded`,
-  `outOfService` and `readyTick`, so the agent can still diagnose it.
-- The breakdown branch does **not** stamp `repairResumeWorkOrderIds`; recovery relies
-  on the scheduler's `pausedReason === 'machine breakdown'` check. A pause for a
-  different reason (e.g. `frozen_ground` or `machine grounded — service required`)
-  will not auto-resume under that recovery and needs an explicit
-  `resume_work_order`. This is consistent with the docs ("operator pause is never
-  auto-resumed"), so it is noted, not scored as a defect.
+- `src/farmbench/engine/machinery.ts#rollBreakdown` (L433) — live caller
+  `src/farmbench/engine/machinery-system.ts#createMachinerySystem` L502
+  (breakdown block L502-560) and `registry-livestock.ts` L1862.
+- `src/farmbench/engine/machinery.ts#breakdownHazard` (L288) — live caller
+  `machinery-system.ts` L465 (plus cold-start and neglect uplifts).
+- On a breakdown the system (L502-560) writes `outOfService: true`,
+  `readyTick`, `repairTimeDays`, `repairVendor`, `partsStatus`,
+  `workshopJobId`, and pauses the bound order via
+  `pauseWorkOrder(order, 'operator', 'machine breakdown', ...)`.
+- `src/farmbench/engine/machinery.ts#machineGrounded` (L767) — live callers in
+  `capacity.ts`, `machine-capability.ts`, `scheduler/index.ts`,
+  `observe-views.ts`, etc.
+- `src/farmbench/engine/machinery-system.ts#completeReadyRepairs` (L1122) clears
+  `outOfService` when `readyTick <= completedClock.ticks` and emits
+  `REPAIR_COMPLETED`.
+- Resumption: `src/farmbench/engine/scheduler/index.ts` L1891 ("Repaired-machine
+  recovery") re-queues a `paused_operator` order with `pausedReason ===
+  'machine breakdown'` once the machine is serviceable again.
 
-## How to fix
+## Runtime evidence (seed 1)
 
-- **F1:** in `machinery-system.ts#createMachinerySystem#run`, inside the
-  `structuralBreak || brokeDown` branch (line 484), add a once-keyed posting guarded
-  by `hasLedgerOnceKey(state.ledger, key)` /
-  `postOnceKeyedLedgerEntry` with a key such as
-  `breakdown:${machine.machineId}:${clock.yearIndex}:${clock.day}:${workshopJobId}`,
-  debiting `losses` (or `repairs`) and crediting `cash`/`accounts_payable` for
-  `repairQuote.totalCents` (or a published breakdown-accrual fraction). Emit a notice
-  with `enablingTool: 'repair_machine'` and an insurance-eligible loss record if a
-  policy covers it, so the event is observable and chargeable exactly once.
-- **F2:** apply the stage-1 `excludedMachines` fix.
+`probes/probe-02-wear-breakdown.seed1.ts`:
 
-**Verdict for this stage:** slot removal and resume WORK; finance at failure does
-not (F1) → the highest-severity finding of this audit.
+- A real breakdown occurred naturally on the first `end_phase` (seed 1, tick 0):
+  `row_crop_tractor_150` → `outOfService: true`, `readyTick: 8`,
+  `repairTimeDays: 2`, `partsStatus: 'in_stock'`, `repairVendor: 'dealer'`,
+  `workshopJobId: 'WS-row_crop_tractor_150-0'`.
+- The bound order paused with `status: 'paused_operator'`,
+  `pausedReason: 'machine breakdown'`, `progressPct: 65.5`.
+- Slot effect: `get_action_capacity` `machines` 10 → **9**
+  (`schedulableMachines: 8`, `boundMachines: 1`).
+- Repair completion (after shortening `readyTick` to the current tick and one
+  more `end_phase`): `outOfService: false`, `readyTick: null`, capacity back to
+  **10**, notice `REPAIR_COMPLETED`.
+- Grounding (`condition: 30` injection): `grounded: true`, capacity drops to 8,
+  `get_observation` row `available: false`, activation refused with
+  `MACHINE_OUT_OF_SERVICE` `reason: 'grounded_until_serviced'`.
+
+## What works
+
+- Breakdown removes a real machine slot via `outOfService` (not a cosmetic flag).
+- Grounding removes a real slot and blocks activation.
+- Downtime is enforced by `readyTick` (2 days for this breakdown), not by the
+  cash ledger.
+- `REPAIR_COMPLETED` is emitted and the slot returns.
+
+## Gaps
+
+1. **No breakdown notice.** The notices array after the breakdown tick was empty
+   (`breakdownNoticePresent: false`). Grounding emits `MACHINE_GROUNDED`, but a
+   breakdown never does. The agent only sees it via
+   `get_machinery_status.outOfService` or the order's `pausedReason`.
+2. **No repair charge for breakdown.** The `machineRepairQuote` computed in the
+   breakdown block is used only for `days`; no `postLedgerEntry` is made at
+   breakdown or at `completeReadyRepairs`. Probe-02 shows repairs delta of only
+   500c (the work-order wear debit) and 0c at completion. This contradicts the
+   docs' "repairs price … into one record … is exactly the repairs-account debit
+   `repair_machine` posts". See F2.
+3. **Resume is deferred.** Immediately after `REPAIR_COMPLETED` in the same tick,
+   the order was still `paused_operator`; the `scheduler/index.ts` L1891 recovery
+   loop runs on a subsequent scheduler pass. An agent inspecting right after the
+   notice may believe the order is stuck.
+4. `repairResumeWorkOrderIds` is empty for a breakdown (only manual `repair_machine`
+   captures `pausedWorkOrderIdsForMachine`). This is why resumption relies on the
+   pausedReason branch instead of the deterministic list.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1)
+- Outcome: slot removal is real; breakdown is silent and free

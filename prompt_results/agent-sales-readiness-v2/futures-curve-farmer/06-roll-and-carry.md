@@ -1,61 +1,95 @@
-# Stage 6 - Roll and carry
+# 06 — Roll and carry
 
-**Stage question:** can the agent roll from a near to a deferred contract and
-realize a different price?
+**Question:** can the agent roll from a near to a deferred contract and realize a
+different price?
 
-## Design intent (docs)
+**Verdict:** **Working**, with transparency gaps. `roll_futures` closes the near
+leg at the engine mark, opens the deferred leg at `futuresQuoteCents`, settles
+the near-leg P&L and posts a balanced ledger; the reported spread is unrealized
+and the tool does not say so.
 
-`lat.md/events-markets.md#Contracts and futures`: deferred quotes accrue 0.6
-bps/day; the nightly mark uses the same term-structure quote as entry; the
-quote equals spot on expiry day. A carry position is therefore a position whose
-mark converges to spot over the hold.
+## Design intent
 
-## Evidence (source-verified)
+`lat.md/events-markets.md#Contracts and futures` describes the futures curve and
+nightly marks; `lat.md/marketing-channels.md` requires caller terms to be clamped
+or ignored, and `src/farmbench/tools/registry/advanced-systems.ts#rollFuturesTool`
+advertises "close the near leg at its mark, open the deferred leg with one
+balanced margin/P&L posting and report the captured spread. Prices are never
+caller-supplied."
 
-`src/farmbench/tools/registry/advanced-systems.ts#rollFuturesTool` (order 122.7,
-markets, phase `*`):
+## Source trace
 
-1. resolves the position by `positionId`/`position`;
-2. requires `deliveryDay` 1..365 and derives `expiryYearIndex`;
-3. prices the near leg with `futuresMarkPriceCents` (`exitPriceCents`) and the
-   deferred leg with `futuresQuoteCents` (`entryPriceCents`);
-4. realizes `pnlCents` on the near leg through
-   `futuresSettlementEntries` + `postLedgerEntry`, posts the new 8% margin, and
-   charges one exchange fee (`:roll`);
-5. replaces the position with a rolled one (new expiry, entry, margin; marks
-   and margin-call fields dropped) and reports `spreadCents`.
+`src/farmbench/tools/registry/advanced-systems.ts#rollFuturesTool` (`roll_futures`):
 
-`futuresQuoteCents` and `futuresMarkPriceCents` share one formula, so the near
-leg's exit and the deferred leg's entry are both engine quotes at the same
-instant. A short deferred position earns the carry as its mark decays toward
-spot; a long pays it.
+1. finds the `positionId` in `market.positions`,
+2. validates `deliveryDay` 1..365 and computes `expiryYearIndex`,
+3. `exitPriceCents = futuresMarkPriceCents(market, position, clock.yearIndex,
+   clock.day)` — the engine mark of the near leg,
+4. `entryPriceCents = futuresQuoteCents(market, marketCrop(position.crop),
+   deliveryDay, clock.day, clock.yearIndex, expiryYearIndex)` — the deferred
+   quote,
+5. realizes near-leg `pnlCents`, computes new `marginCents` (8% of deferred
+   notional) and one `exchangeFeeCents`,
+6. posts `futuresSettlementEntries` (near leg) then margin for the new leg, then
+   the fee,
+7. removes the old position and appends the rolled position with the new
+   `expiryDay`/`expiryYearIndex` and `entryPriceCents`, clearing stale marks and
+   margin-call fields.
+
+## Runtime evidence (seed 1)
+
+From `probes/probe-futures-curve.seed1.ts`:
+
+- `ROLL_NEAR_TO_DEFERRED` — d90 short (entry 470, 5,000 bu) rolled to d180:
+  - `exitPriceCents: 470`, `entryPriceCents: 458`
+  - `pnlCents: 0` (same instant, so the near leg settles flat)
+  - `spreadCents: 60,000` = `(458 - 470) × 5000 × -1`
+  - `feeCents: 229`, `marginCents: 183,200`
+  - `cashDeltaCents: +4,571` = margin refund `188,000 - 183,200 = 4,800`
+    minus `229`
+  - new position `FUT-0-1-003` carries `expiryDay: 180`,
+    `entryPriceCents: 458`, `markCents: 458`.
+- `LEDGER_AFTER_ROLL` — `assertLedgerBalanced` passed; cash ledger equals cash
+  mirror (9,815,878c); margin ledger equals open-position margin (183,200c).
+- `ROLL_CLEAN_ARGS` — a later roll (opened day 181) rolled d220 → d300, reporting
+  `exitPriceCents: 419`, `entryPriceCents: 456`, `spreadCents: -37,000` on 1,000
+  bu; the engine quote wins and the ledger balances.
+- `AFTER_EXPIRY_NIGHT` / `rolledPostings` — the rolled d180 position did not reach
+  expiry: it was margin-called on day 7 and liquidated with
+  `cash debit 103,200 / margin credit 183,200 / marketing debit 80,000`. The
+  curve exposure is real, but the 8%/6% margin model can terminate carry before
+  the deferred leg converges.
 
 ## What works
 
-- The roll exists and is a real state mutation with balanced postings.
-- Carry is a real, deterministic term premium: entry includes
-  `(1 + carry)` for the days to expiry and the expiry mark excludes it, so a
-  held position's P&L contains the carry (positive for shorts, negative for
-  longs) plus the spot move.
+- Rolling is a genuine state mutation: the old position is retired, a new
+  position with the deferred expiry and entry is stored, the near-leg P&L is
+  booked, and cash/margin move with a balanced ledger.
+- The deferred entry is a different price from the near entry (470 → 458),
+  proving the roll changes the price basis as intended.
 
 ## What is broken or missing
 
-- **FC-04:** `spreadCents` is sign-inverted. For a long rolling up the curve it
-  reports a positive "captured spread" although the new long starts with an
-  equal, negative carry; for a short it reports negative although the higher
-  deferred entry is favorable. Only one fee side posts, and rolling to the
-  same or an earlier delivery day is accepted despite the "later delivery"
-  description.
-- **FC-02:** a margin call is never cleared by a favorable mark, so a carried
-  position that dips and recovers can be liquidated on the stale deadline.
-- **FC-12:** no committed seed-1 artifact demonstrates a carry position held
-  across days; the only scripted futures scenario opens and closes same-day.
-- **FC-06:** the curve readout does not report the contract year, which makes
-  comparing near and deferred across a year boundary ambiguous.
+1. **Spread wording (low):** `spreadCents` is the difference between the two
+   quotes times quantity times direction; it is *not* settled cash. With a
+   same-instant roll the near-leg `pnlCents` is 0, and the spread is unrealized
+   until the new leg settles. `roll_futures` returns no `spreadSettled: false`
+   or `unrealizedSpreadCents` field, unlike `roll_forward_contract`, which does.
+2. **Backward rolls (low):** the description says "to a later delivery", but the
+   handler only validates `1..365` and accepts same-day or earlier deliveries
+   (the unit test even asserts a zero-spread same-day roll). There is no guard or
+   notice.
+3. **Carry is not a fee-adjusted certainty:** the roll into d180 moved from a
+   470 quote to a 458 quote for a short (a 12c/bu lower lock), and the position
+   was margin-liquidated at a loss before expiry. The agent must weigh term
+   structure against margin maintenance, and the observation that shows margin
+   risk is pruned (F-02).
 
 ## Fixes
 
-1. Correct the spread sign (or rename it), post both roll fee sides, and
-   require a different, later delivery day (FC-04).
-2. Clear margin calls on recovery (FC-02).
-3. Add a held-carry seed-1 artifact (FC-12).
+- Add `spreadSettled: false` and `unrealizedSpreadCents: spreadCents` to the
+  `roll_futures` result (mirroring `roll_forward_contract`).
+- Reject or warn on `deliveryDay <= position.expiryDay` (or document same-day
+  rolls explicitly) to match the "later delivery" description.
+- Surface the rolled position and its margin risk in the observation (F-02 fix).
+

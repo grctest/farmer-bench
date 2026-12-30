@@ -1,43 +1,62 @@
-# Stage 6 - Reputation and collections
+# Stage 6 — Reputation and collections
 
-Persona record: seed `1` (fixed; **no run executed**), ruleset `realism_v1`, `standard` opening, 365-day horizon.
-Verdict: **Partially functional** - reputation is a live settlement input and collections settle, but a seller shortfall is recorded against the buyer and later haircuts the farm's own receivable (CH-04), the buyer-default path is only reachable through that misattribution, and the delivery-miss leg has no writer (CH-19).
+**Audit header:** seed 1 (not executed), ruleset `realism_v1`, opening `standard`,
+horizon 365 days. Evidence class: **source-verified** only. Runtime probe: not
+performed.
 
 ## Scope
 
-Trace completed sales/defaults into `recordSaleReputation`/`recordDefaultReputation`, price/terms multipliers, scheduled collections, appeals and `get_reputation`; verify reputation affects live settlement rather than only a readout.
+Trace completed sales/defaults into `recordSaleReputation` /
+`recordDefaultReputation`, price/terms multipliers, scheduled collections,
+appeals, and `get_reputation`; verify reputation affects live settlement rather
+than only a readout.
 
 ## Evidence matrix
 
-| Gate | Public tool/action | Registration and availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV | Source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `get_reputation` | `community.ts:423`, order 83, phase `*`, read-only | `reputationReport` / per-counterparty record | none | none | reads `state.reputation.counterparties` | score, band, defaults, violations, last reason; neighbour branch overrides with community standing | none | `src/farmbench/engine/reputation.ts#reputationReport` | source-verified |
-| Exposed | `get_market_standing` | `market-channels.ts:442`, order 80, phase `*`, read-only | dumps the persisted `marketSalePaths` seam | none | none | reads `defaults`, `blacklistedBuyers`, `counterpartyStanding`, `directSales` | raw counters only; no blended standing or multipliers | none | `src/farmbench/engine/buyer-standing.ts#getBuyerStanding` (not called here) | source-verified |
-| Executed | sale reputation | forward delivery and negotiated/direct/elevator sales call `recordBuyerSale` | `recordSaleReputation` (+1, or +2 at >= 50,000c) | writes the reputation record under the resolved standing key | in settlement | `assertReputation` bounds the record | report shows it | changes the next price multiplier | `src/farmbench/engine/reputation.ts#recordSaleReputation` | source-verified |
-| Executed | seller shortfall | `settleDueForwardContracts` shortfall branch | docks `marketSalePaths.counterpartyStanding` and calls `recordDefaultReputation(next, contract.buyer, netLoss)`; writes `buyer_default:<contractId>` | both buyer-keyed | market phase | marker read by deferred-pay settlement | `CONTRACT_DEFAULT` notice | buyback payable through `payOrAccrue` | `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` | source-verified |
-| Executed | deferred-pay haircut | payment-day branch reads `buyer_default:<id>` | 50% haircut, blacklists the buyer, docks standing 25, files `BUYER_DEFAULT` + write-off notices, calls `recordDefaultReputation` | writes `marketSalePaths` and reputation | evening phase | marker + blacklist; no invariant reconciles them | notices | cash paid = receivable - haircut; marketing debit | `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` | source-verified |
-| Executed | collections | `settleDueCollections` runs inside forward settlement in the evening phase | pays each due `collection` scheduled item | cash debit / marketing credit | market evening pass | scheduled id consumed once | `COLLECTION_RECEIVED` | cash | `src/farmbench/engine/marketing-contracts.ts#settleDueCollections` | source-verified |
-| Exposed | `appeal_contract_default` | `market-channels.ts:269`, order 79, phase `M/A/E` | evidence gate then fee, standing +10, blacklist cleared, default markers cleared, reputation restored | writes `marketSalePaths`, reputation | none | evidence may be the farm's own default marker | `APPEAL_GRANTED` | 25,000c fee | `src/farmbench/engine/marketing-contracts.ts#appealEvidenceSatisfied` | source-verified |
-| Effective | price multiplier | `getBuyerStanding` price/terms multipliers feed forward delivery base price, elevator and direct channels, option premium, futures floor and negotiation | - | - | - | neutral 50 = 1.0 | - | changes cash received | `src/farmbench/engine/reputation.ts#reputationPriceMultiplier` | source-verified |
-| Settled | NAV | reputation and standing are intentionally not NAV assets | - | - | - | - | - | no bucket | `src/farmbench/engine/scoring.ts#computeNav` | source-verified |
+| Loop step | Tool / engine path | How recorded | Live settlement effect | Persisted state / invariants | Observation / readout | Exact source | Evidence |
+|---|---|---|---|---|---|---|---|
+| Completed forward delivery | `settleDueForwardContracts` | `recordBuyerSale(next, contract.buyer, revenueCents)` when revenue > 0 and no shortfall | next settlement uses `getBuyerStanding` → `reputationPriceMultiplier` in `effectiveBasePrice` and `reputationTermsMultiplier` in the shortfall adder | `reputation.counterparties[buyer].score/defaults`; no NAV bucket | `get_reputation`; observation `reputation` | `marketing-contracts.ts`; `buyer-standing.ts#recordBuyerSale`; `reputation.ts#reputationPriceMultiplier`, `reputationTermsMultiplier` | source-verified |
+| Completed spot/direct/elevator/negotiated sale | `sell_spot`, `sell_direct`, elevator, `settle_negotiated_sale` | `recordBuyerSale` in `markets-tool-sell-spot.ts`, `market-channels.ts`, `logistics.ts`, `advanced-systems.ts` | `settledLotPriceCents` applies `reputationPriceMultiplier` once; direct channel uses standing/100; `getBuyerStanding` folds regulator compliance | same reputation graph; `assertMarket`/state invariants | `get_reputation` reports score/band/defaults | `buyer-standing.ts`; `market-sale-paths.ts`; `reputation.ts#recordSaleReputation` | source-verified |
+| Seller shortfall | `settleDueForwardContracts` | marks `seller_shortfall:<id>`, posts buyback through `payOrAccrue`; does **not** call `recordDefaultReputation` or blacklist the buyer | shortfall adder uses `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT × (2 − termsMultiplier)` | `programsState.applications`; contract `defaulted`; `assertMarket` | `CONTRACT_DEFAULT` notice; `get_contract_settlement` | `marketing-contracts.ts` (shortfall block) | source-verified |
+| Buyer default | deferred-pay branch (if marker exists) | `recordDefaultReputation(next, contract.buyer, haircutCents)`; blacklist, standing -25 | history: no public writer for `buyer_default:<id>`; `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0` means no `collection` row is created | marker + `marketSalePaths`; `collection` only if recovery > 0 | `BUYER_DEFAULT` / write-off notices only if reached | `marketing-contracts.ts#buyerDefaultKey`, `settleDueForwardContracts`; M-03 | source-verified |
+| Loan default | `credit.ts#recordLoanDefaultConsequences` | calls `recordDefaultReputation` on the lender key | future credit terms read reputation | reputation graph | `get_reputation` | `credit.ts#recordLoanDefaultConsequences` | source-verified |
+| Scheduled collections | `settleDueCollections` | evening, reads `state.scheduled` kind `collection`; posts `cash` debit / `marketing` credit with `COLLECTION:<id>` once key | never reached in the current catalogue because the only writer requires recovery > 0 (M-03) | scheduled row removed | `COLLECTION_RECEIVED` notice | `marketing-contracts.ts#settleDueCollections` | source-verified |
+| Appeal | `appeal_contract_default` (M/A/E) | requires a blacklisted buyer plus `appealEvidenceSatisfied` (buyer_default marker, safety inspection sign-off, or recorded force majeure); costs 25,000c; seeded 50/50 grant | granted appeal clears blacklist + reputation/standing + buyer default markers; denied leaves blacklist | `extendedSystems.marketSalePaths.blacklistedBuyers`; `programsState` markers | response `APPEAL_DENIED`, data | `market-channels.ts` entry; `marketing-contracts.ts#appealEvidenceSatisfied`, `restoreDefaultReputation` | source-verified |
+| Readout | `get_reputation` (`*`) | `reputationReport` over persisted graph; community/neighbour branch reads standing | read-only | no asset; `reputation` is not a NAV bucket | `get_reputation`; observation `reputation` / `regulatorStandingView` | `community.ts` entry; `reputation.ts` | source-verified |
 
-## Full trace
+## Does reputation change live settlement?
 
-1. **Write.** A settled sale calls `recordBuyerSale(next, contract.buyer, revenue)`, which resolves the buyer to one standing key (`spot_elevator`, `elevator-staff` and `elevator` are one buyer) and calls `recordSaleReputation`, raising the 0-100 score.
-2. **Read.** `getBuyerStanding` resolves the same key, blends the reputation score with persisted delivery standing (average), folds regulator compliance at 25% weight, and reports the price/terms multipliers and any blacklist.
-3. **Price.** Forward delivery multiplies its engine base price by the standing price multiplier; elevator, direct and option paths do the same through their own readers. Neutral 50 is exactly 1.0.
-4. **Collections.** A deferred-pay delivery posts to `receivables`. On the payment day the receivable settles to cash; a buyer-default marker applies the published 50% haircut and blacklists the buyer. A `collection` row (recovery share 0 by default) would settle in the evening pass.
-5. **Appeal.** An appeal needs an evidence string plus a recorded marker (buyer default, safety inspection or force majeure), charges a 25,000c fee, clears the blacklist and the buyer's default markers, and restores 30 reputation points.
+Yes, from persisted state:
 
-## Defects and notes
+- Forward settlement: `getBuyerStanding` multiplies the contract price by the
+  standing `priceMultiplier` (bounded 0.95–1.10 via reputation plus the 0.25
+  regulator weight). The shortfall adder uses `2 − termsMultiplier`, so a better
+  record reduces the buyback cost.
+- Option quotes: `standingPriceFactor` uses persisted processor reputation.
+- Futures maintenance floor: `futuresMaintenanceFloorCents` widens the floor for
+  lower broker standing; a low-standing broker cannot defer a call.
+- Every sale outlet resolves the same counterparty key through
+  `buyer-standing.ts#buyerStandingKey` / `standingKeyForBuyer` (elevator,
+  elevator-staff and `spot_elevator` unify).
 
-- **CH-04 (High):** the seller-shortfall branch writes `buyer_defaultKey(contract.id)` and calls `recordDefaultReputation` on the **buyer**. Deferred-pay settlement later reads that marker as a buyer default: the farm's own receivable is haircut 50%, the buyer is blacklisted, and the farm loses access to that buyer. The only writer of the buyer-default marker is the seller's shortfall, so the "buyer nonpayment" path is not an independent event.
-- **CH-19 (Low):** `delivery_miss:<buyer>` has no positive writer; `deliveryMissPenaltyCents` is always 0 and missed-window bushels are only charged as a direct cash loss in `applyDeliveryWindowMisses`.
-- **CH-16 (Low):** `appeal_contract_default` computes a seeded draw and then hard-codes `granted = true`; the evidence gate accepts the farm's own `buyer_default:` marker, so a defaulting seller can self-corroborate an appeal and net reputation/standing.
-- **Note (Low):** `get_reputation` alone shows the reputation graph, and `get_market_standing` only dumps the raw `marketSalePaths` seam; no tool publishes the blended `BuyerStanding` (price/terms multipliers, regulator blend, blacklist cause) that actually prices deals. A band-blacklisted buyer is pointed at `get_market_standing`, which cannot resolve it.
-- **Note (Low):** the buyer-default collection row is unreachable in practice because the published recovery rate is 0 (`BUYER_DEFAULT_COLLECTION_RECOVERY_PCT`), so the "delayed collection" branch never books.
+## Collection / default reachability blockers
 
-## Residual risk
+- **M-03 (Medium):** buyer default is unreachable from the public surface (no
+  `buyer_default:` writer); `recordDefaultReputation` for buyer default and
+  `collection` scheduled rows cannot be reached (recovery pct 0), and the buyer
+  appeal cannot be exercised end-to-end. This is disclosed in `lat.md` but means
+  the stage-6 collection loop is only partially demonstrated.
+- **M-01 (Medium):** `get_reputation` provider schema requires a counterparty id,
+  so the no-argument full-graph readout is blocked; per-id reads work.
 
-- No run executed: the shortfall -> marker -> haircut chain is a source trace; no committed test drives it end to end.
-- Only the standard opening and seed 1 are recorded; other counterparties and the regulator blend were read but not exercised.
+## Gate verdict (this pass)
+
+- Exposed: pass (read and mutation entries exist); **M-01** affects
+  `get_reputation`.
+- Reachable: **partial** (M-03: buyer-default collections/appeals unreachable).
+- Executed: pass for completed-sale reputation; **partial** for buyer default.
+- Effective: pass — reputation affects live pricing/terms.
+- Observable: pass (`get_reputation`, observation, notices).
+- Settled/durable: reputation graph persists and is bounded (`0..100`).
+- **Stage status: source-verified; partial capability (M-01, M-03) and not
+  runtime-probed.**

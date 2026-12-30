@@ -1,31 +1,39 @@
-# Stage 2 — Acquisition and tenure (`hill_quarter_160`)
+# Stage 2 — Acquisition and tenure
 
-**Stage verdict: Partially functional.** `buy_land` closes at the catalog price plus a 2% engine closing cost, records basis, enforces the LTV floor on financed buys, flips tenure to `owned` and posts one ledger entry. `computeNav` books owned parcels at market value and leased parcels at contracted rent only. The defect is field-state parity: the new field omits `stoneLoad` and `parcelFeatures` (HQ-01), so a purchased C quarter is treated as stone-free in NAV and stone dockage while an auction-won quarter is not.
+Run identity: `seed = "1"`, `rulesetId = "realism_v1"`, opening scenario `standard`, horizon 365 days. Evidence class: **source-verified** (no probe run).
+
+## Gate assessment
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | pass | `buy_land` order 29, `domain: leases`, `phase: 'M/A/E'`, closed schema with required `parcelId`/`parcel_id` |
+| Reachable | pass | `hill_quarter_160` is absent from `state.land.parcels` at opening, has a catalog purchase price, and the `buy_land` schema accepts the needed args |
+| Executed | source-verified only | handler posts ledger and writes `land.parcels` + `fields`; not run |
+| Effective | pass (with caveat) | tenure flips to `owned`; `computeNav` charges owned market value; leased parcels contribute nothing to land value and only contracted rent to obligations |
+| Observable & recoverable | pass | refusal codes `UNKNOWN_PARCEL`, `ALREADY_HELD`, `NOT_FOR_SALE`, `INSUFFICIENT_FUNDS`; finance down-payment override is echoed in `ignoredArgs` |
+| Settled & durable | **finding F1** | purchase posts once; mortgage repayment does not reduce NAV debt; see below |
+| Repeatable & economical | not established | closing costs capitalised into market value; carry costs are source-derived in stage 12 |
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| `PARCEL_CLOSING_COST_PCT = 2`; closing charged to buyer and deducted from seller | source-verified | `engine/parcel-transfers.ts:11,83-88,146-151` |
-| Buy posts land/cash/term_loan once, records basis, revalues market value, flips tenure | source-verified | `tools/registry/leases.ts#buy_land:844-978` |
-| Financed buy enforces 80% LTV minimum down payment; caller `amountCents` may only raise it | source-verified | `parcel-transfers.ts#parcelMinimumDownPaymentCents:61-80`; `leases.ts:851-881` |
-| `computeNav` counts only `owned` parcels' `marketValueCents`; leased parcels contribute rent liability | source-verified | `engine/scoring.ts#landMarketValueCents:1505-1516`, `#contractedLeaseRentCents:1523-1538` |
-| New field from `buy_land` has no `stoneLoad`, no `parcelFeatures`, no `drainage` | source-verified | `leases.ts:983-995` |
-| Auction-won field seeds `stoneLoad` from `initialStoneLoadForTexture` | source-verified | `tools/registry/land-auctions.ts#fieldForParcel:44-69` |
-| Parcel↔field parity not asserted | source-verified | `engine/state/invariants.ts#assertLand:1660-1673` |
+| Step | Public tool/action | Schema / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Buy out-of-tenure parcel | `buy_land` | `parcelId`/`parcel_id`, `financed`, `amountCents`, `dry_run`; phase M/A/E; no price key | `leases.ts#buy_land` | `parcelClosingCostsCents` (2%), `parcelMinimumDownPaymentCents` (80% LTV), `revaluedLandQuoteCents`, `createSoil('clay_loam')`; writes `land.parcels` (`tenure: owned`, `marketValueCents`) and appends a `FieldState` | — | `LandParcelState` with `marketValueCents`; `owned` must have market value (`state/invariants.ts:1839`) | result returns `fieldId`, `totalCents`, `quoteSource`, `downPaymentOverridden` | ledger: `land` debit total, `cash` credit down payment, `term_loan` credit mortgage | `tools/registry/leases.ts:931-1203` | source-verified |
+| Closing costs | — | — | `parcelClosingCostsCents` | `Math.round(price * 2 / 100)` | — | — | quoted in result | included in `land` debit | `engine/parcel-transfers.ts#PARCEL_CLOSING_COST_PCT`, `#parcelClosingCostsCents` | source-verified |
+| Basis / gain helpers | — | — | `parcelCostBasisCents`, `parcelSaleQuoteCents`, `parcelCapitalGainCents`, `parcelSaleNetCashCents` | — | — | — | returned in sale readout | sale ledger | `engine/parcel-transfers.ts` | source-verified |
+| Tenure in NAV | — | — | `scoring.ts#landMarketValueCents` | — | — | — | — | sums only `tenure === 'owned'` `marketValueCents`; leased parcels contribute no land bucket | `engine/scoring.ts:1623-1633` | source-verified |
+| Leased rent obligation | — | — | `contractedLeaseRentCents` | — | — | reads non-terminated non-flex/crop-share agreements | — | charged in `outstandingObligationsCents` | `engine/scoring.ts:1641-1664` | source-verified |
+| Mortgage liability in NAV | — | — | `outstandingObligationsCents` | — | — | reads `parcel.mortgageBalanceCents` | — | `termLoanDebt` excludes `isLandMortgageLoanId` loans to avoid double counting | `engine/scoring.ts:931-943, 1678-1680` | source-verified |
+| Repay land mortgage | `repay_term_loan` | `loanId`/`loan_id`, `amountCents`/`amount`; phase M/A/E | `finance.ts` | reduces `finance.termLoans[].balanceCents`; **does not update `parcel.mortgageBalanceCents`** | — | parcel record keeps original mortgage balance | — | cash decreases, NAV obligations unchanged → NAV drops by the repayment | `tools/registry/finance.ts:697+`, `scoring.ts:936`, `leases.ts:1109` | source-verified |
 
-## Complete trace
+## Findings
 
-- **Public tool/action + exact schema.** `buy_land` (domain `leases`, phase `M/A/E`, order 29.1). Declared closed schema: `parcelId|parcel_id` (required alternative via `anyOf`), `financed: boolean`, `amountCents: number`, `dry_run: boolean`; unknown properties rejected (`leases.ts:776-800`). `sell_land` (order 29.2) has a generated closed schema; ignored caller keys `salePriceCents`/`costBasisCents` are echoed in `ignoredArgs` (`leases.ts:1081-1089`). No seed/caller price key is admitted as authoritative.
-- **Registration and availability predicate.** Single registration in `leasesToolEntries`; no prerequisite, no `available`; admitted in `M/A/E` via `availableToolsForSession`. Dry-run is injected into the `leases` domain schema (`tool-domains.md` and `registry.ts#TOOL_REGISTRY:844-905`).
-- **Handler.** `buy_land` resolves `context.catalog.parcels` by id, refuses unknown/already-held parcels, computes `priceCents = pricePerAcre * acres`, `closingCostsCents`, `totalCents`, `minimumDownPaymentCents`, and a single `postLedgerEntry` with `land` debit and `cash`/`term_loan` credits (`leases.ts:801-918`). `ownedParcel.marketValueCents` uses `revaluedLandQuoteCents` (bounded 3%/yr over 10 years, floor at book), not a caller price (`leases.ts:941-945`; `parcel-transfers.ts:34-59`).
-- **Engine mutation.** Tenure flips to `owned`, `annualRentCents: null`, optional `mortgageBalanceCents`; a new field is appended with `createSoil(soilTextureForClass('C'))` → `clay_loam` (`leases.ts:146-150,983-995`). Purchase basis is recorded under `landBasisKey(parcel.id)` (`leases.ts:921-925`). No lease is created for a non-starting-lease parcel, so `hill_quarter_160` is not double-booked.
-- **Scheduler/Night caller.** None at purchase time. The resulting owned parcel's market value is read by the Night covenant check via `computeNav` (`engine/finance-system.ts#createFinanceSystem` → `covenantsNight`).
-- **Persisted state and invariants.** `LandParcelState` + `FieldState` persisted. `assertLand` requires owned parcels to carry `marketValueCents` and forbids a leased parcel with a mortgage (`invariants.ts:1660-1673`), but does not require a matching field, acreage, soil class or feature parity (HQ-02).
-- **Observation/alert.** Insufficient cash returns `INSUFFICIENT_FUNDS` with `enablingTool: 'borrow_operating_line'` (`leases.ts:882-891`). Rejection codes are specific; no state is mutated on refusal.
-- **Ledger/NAV settlement.** One `land` debit of `totalCents`; cash credit is the down payment; `term_loan` credit is the mortgage (`leases.ts:893-918`). `computeNav` adds owned market value; soil quality is a separate signed NAV bucket over `state.fields` (`scoring.ts#environmentalQualityBreakdown:580-626`).
-- **Exact symbols.** `parcel-transfers.ts#PARCEL_CLOSING_COST_PCT`, `#parcelClosingCostsCents`, `#parcelMinimumDownPaymentCents`, `#revaluedLandQuoteCents`; `leases.ts#buy_land`; `scoring.ts#landMarketValueCents`.
+- **F1 (High)** — The NAV land obligation is sourced from the static `parcel.mortgageBalanceCents` populated only by `buy_land`, while the live land-mortgage `TermLoanState` is deliberately excluded from `termLoanDebt` (`scoring.ts:936`). Nothing updates `parcel.mortgageBalanceCents` on `repay_term_loan` or `refinance_loan`. A principal repayment therefore lowers cash without lowering the liability, so NAV falls by the repayment amount. Fix and regression in `findings-and-fixes.md`.
+- The purchase itself is NAV-neutral: the `land` account is debited `totalCents` (price + closing) and the parcel's `marketValueCents` is set to `revaluedLandQuoteCents(totalCents)` (equal at year 0), so the 2% closing cost is capitalised rather than expensed. This is internally consistent but makes the buy closing cost a recoverable carrying amount rather than a loss.
+- A financed purchase with `amountCents` below the 80% LTV floor is silently raised to the minimum and the override is reported in `ignoredArgs`; a caller cannot finance more than 80% of the total price.
+- `sell_land` is the only exit; it pays off `landMortgageLoans(state, parcelId)`, retires the parcel, and cannot be called twice (`UNKNOWN_PARCEL` on the second call).
 
-## Economics note
+## Stage verdict
 
-At 54,400,000¢ price + 1,088,000¢ closing = 55,488,000¢ total, an all-cash buy is impossible from opening cash. A financed buy needs a 20% down payment (~11,097,600¢ on the total basis; `parcelMinimumDownPaymentCents` uses `marketValueCents = totalCents`) and a 44,390,400¢ term loan. The rent auction is the reachable first-season path. No fixed-seed run was authorized, so this is a static arithmetic observation, not a profitability claim.
+**Partially functional** — acquisition and tenure are live and state-derived, but NAV does not follow a mortgage principal repayment (F1). No dispatcher execution was performed.
+

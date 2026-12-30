@@ -1,53 +1,139 @@
-# Findings and fixes — warehouse receipt (source-only re-audit)
+# Findings and fixes
 
-Re-derived from current `src/`; no tests and no live dispatcher run. Severity rubric per the prompt: Critical (core-loop blocker / state corruption / harness crash / money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state or material agent friction), Low (localized schema/document/helper drift).
+Re-derived from current source on 2026-12-29 for `prompts/plan-prompt/finance-09-warehouse-receipt.md`. All findings are `source-verified`; no dispatcher probe was run.
 
-## WR-2026-01 — High [source-verified] — `sell_spot` guards one lot id but settles a different one under delivery enforcement
+## Ranking
 
-- **Where:** `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` — guard block lines 218–248 builds `resolvedLotId` from `inventory.find(productId === crop && quantity > 0)` with **no** delivery-storage filter; `preflightLot` (lines 294–309) and the settlement `lot` (lines 404–417) apply `storageStructureId === 'elevator' || === deliveryDest`. Settlement calls `sellSpotLot(state, lot.id, …)` at lines 769–785.
-- **Why:** with enforcement on (`hasDeliveryInfrastructure` at lines 84–100 or `enforceDelivery: true`) and two same-crop lots, the guard can check an unpledged first lot (and the bare `crop` key) while the consumed lot is a different, pledged lot at the elevator/delivery destination. A pledged grain lot can be sold without a recorded release — the hard sale guard is bypassed and cash/inventory move on encumbered collateral. This is a source-derived reachable branch, not a runtime proof.
-- **Fix:** resolve the sale lot **once** using the settlement predicate (including `enforceDelivery`, `deliveryDest` and `storageStructureId`), then call `lienSaleGuard(state.programsState?.applications ?? [], resolvedLot.id)` on that exact id immediately before `sellSpotLot`; delete the second, differently-filtered `resolvedLotId` lookup at lines 221–231. Keep `enablingTool: lien.enablingTool` in the refusal.
-- **Positive regression:** two corn lots, the earlier unpledged and not at the elevator, a later pledged lot at `deliveryDest`, `enforceDelivery: true`, `sell_spot` with only `crop`/`quantity` → `SALE_REQUIRES_LIEN_RELEASE`, cash and inventory unchanged.
-- **Negative regression:** same setup with the later lot unpledged → one `OK` sale, only that lot's quantity removed, cash debited once.
+| ID | Severity | Title | Stage |
+|---|---|---|---|
+| [WR-05](#wr-05) | High | Warehouse receipt accepts any inventory lot, not stored grain | 1, 2, 7 |
+| [WR-06](#wr-06) | High | `sell_spot` lien precheck can miss the lot actually sold under delivery enforcement | 4 |
+| [WR-07](#wr-07) | Medium | `request_credit` records a pending pledge without validating collateral or receipt | 3 |
+| [WR-08](#wr-08) | Medium | A released lot cannot be re-pledged; the call returns `OK` with no lien and no headroom | 3, 7 |
+| [WR-09](#wr-09) | Medium | Lender observation/readout omits per-lot next tool and payoff amount; absent before any pledge | 6 |
+| [WR-10](#wr-10) | Low | Night limit-order lien refusal hard-codes `release_lien` | 4 |
+| [WR-11](#wr-11) | Low | `lat.md` has no warehouse-receipt contract or tool entry | docs |
+| [WR-12](#wr-12) | Low | Invariants do not validate receipt/pledge/payoff/release markers; sold-lot markers persist | 7 |
+| [WR-13](#wr-13) | Low | Repeated `release_lien` appends a duplicate notice instead of an idempotent response | 5 |
 
-## WR-2026-02 — High [source-verified] — a warehouse receipt can be filed for any inventory lot, not stored grain
+Resolved prior findings confirmed in current source: WR-01 (`eligibleCollateralFromState` is receipt-gated), WR-02 (`pledge_collateral` returns `INELIGIBLE_COLLATERAL` with `record_warehouse_receipt` for un-receipted lots; unknown receipt lot rejected). WR-03's enabling-tool half is present (`lienSaleDecision` adds `pay_off_lien`/`release_lien`), though the crop-key/lot-selection gap remains as WR-06. WR-04's receipt status is now present in the lender observation (`warehouseReceipt`, `receiptedGrainCents`) but the pre-pledge visibility gap remains as WR-09.
 
-- **Where:** `src/farmbench/engine/lender.ts#recordWarehouseReceipt` (lines 178–198) checks only non-blank id and `state.inventory.find(...)`; `src/farmbench/tools/registry/finance-credit.ts#record_warehouse_receipt` (lines 1362–1404) likewise only rejects `UNKNOWN_LOT`. `eligibleCollateralFromState` prices every receipted lot through `#collateralOutletLotDecision` (lines 242–248), and `collateralAdvanceCents` advances 60% of `grainWithReceiptsCents`.
-- **Why:** the instrument is documented as a receipt "on stored grain", but a clean diesel lot (`fuelLotCollateralValueCents` returns full `lot.valueCents`), flower lot, forage lot or finished-good lot can be receipted and pad the borrowing base. Materially misleading and economically exploitable; it also makes non-grain outlets relevant to the receipt path.
-- **Fix:** in `recordWarehouseReceipt`, after resolving the lot require a grain/oilseed handling class (e.g. catalog `grainHandling.profiles` `handling_class === 'grain' | 'oilseed'`, or `isOilseedWeightLot`) and a positive stored quantity with a storage structure; throw a typed error. In the tool handler, catch it and return `INELIGIBLE_RECEIPT_LOT` with `enablingTool: 'get_inventory'` before appending any `WAREHOUSE_RECEIPT_PREFIX` marker. Keep the existing idempotence check.
-- **Positive regression:** a stored corn lot receives a receipt; `grainWithReceiptsCents` and `borrowingBaseFromState` rise by `lot.valueCents` and `round(0.6 * lot.valueCents)`.
-- **Negative regression:** a diesel or flower lot is refused; `programsState.applications` and the borrowing base are byte-identical to pre-call state (the dispatcher exposes `stateHashBefore`).
+<a id="wr-05"></a>
+## WR-05 (High) — Warehouse receipt accepts any inventory lot, not stored grain
 
-## WR-2026-03 — Medium [source-verified] — receipt state is hidden until a pledge/breach/default exists, and absent from `get_lender_status`
+**Where:** `src/farmbench/engine/lender.ts#recordWarehouseReceipt`, `#eligibleCollateralFromState`; `src/farmbench/tools/registry/finance-credit.ts#record_warehouse_receipt`.
 
-- **Where:** `src/farmbench/engine/observe.ts#lenderObservation` returns `undefined` when there are no pledge ids, breaches and no defaulted loan (lines 3964–3970), so `receiptedGrainCents`, `pledgedLots[].warehouseReceipt` and `advanceCents` are never emitted for a receipted-but-unpledged lot; `src/farmbench/tools/registry/finance.ts#get_lender_status` (lines 1647–1770) publishes `pledgedCollateral`, payoff/released ids and the borrowing base but no receipt flag or next-tool hint.
-- **Why:** the agent files a receipt and cannot observe it or the next enabling tool (`pledge_collateral`) until it guesses the pledge call; this is material hidden state on the instrument's first stage.
-- **Fix:** change the early return to also consider `state.inventory.some((lot) => hasWarehouseReceipt(applications, lot.id))`; add `receiptedLotIds` with per-lot value to `LenderObservation`; in `get_lender_status` add `receiptedGrainCents`, `warehouseReceipt` per pledged/receipted lot, and `enablingTool: 'pledge_collateral'` when a receipt is unfiled-as-pledge, `pay_off_lien`/`release_lien` after pledge.
-- **Positive regression:** after `record_warehouse_receipt` with no pledge, `buildObservation(state).lender` is present, shows the lot and `receiptedGrainCents`, and names `pledge_collateral`.
-- **Negative regression:** a farm with no receipt, pledge, breach and no default still has `lender === undefined` and `get_lender_status` reports a zero receipt bucket.
+**Problem:** `recordWarehouseReceipt` only checks that the id exists in `state.inventory`; `eligibleCollateralFromState` only checks `hasWarehouseReceipt`. Neither checks the product is stored grain (or even positive quantity / not a finished good). The standard opening inventory contains diesel (`L-001`), layer ration, straw bedding and spare parts and no grain. Receipting diesel and calling `get_lender_status` raises `grainWithReceiptsCents` by its full book value (120,000 cents) and the 60% borrowing base by 72,000 cents. With a filed package that also raises the persisted line limit; with pledge it raises draw headroom.
 
-## WR-2026-04 — Low [source-verified] — non-grain sale outlets drop `enablingTool` on `SALE_REQUIRES_LIEN_RELEASE`
+**Fix:**
+1. Add a single `isStoredGrainLot(lot, catalog?)` predicate (crop product with a bushel/oilseed handling class and `quantity > 0`), used by `recordWarehouseReceipt`, `resolveCollateralValueCents` and `eligibleCollateralFromState`.
+2. Reject non-grain lots in `record_warehouse_receipt` with a specific code (e.g. `NOT_STORED_GRAIN`, `enablingTool` not needed), leaving state unchanged.
+3. Keep `collateralOutletLotDecision` for refusal/quarantine/contamination handling.
 
-- **Where:** `src/farmbench/tools/registry/markets.ts#sellFinishedGoodLot` (lines 208–211), `#sell_forage` (lines 764–773) and `#sell_product` (lines 1006–1015) return the refusal code and `reason` but omit `lien.enablingTool`, although `lienSaleGuard` supplies it via `lienSaleDecision`. The grain outlets (`markets-tool-sell-spot.ts` line 244, `market-channels.ts#pledgedLotRefusal`, `marketing-contracts.ts#settleDueContract` line 1447) do publish it.
-- **Fix:** add `enablingTool: lien.enablingTool ?? 'pay_off_lien'` to those three refusal `data` objects (or spread the guard result), so every outlet's refusal carries the same next tool as the badge.
-- **Positive regression:** a receipted-and-pledged forage/finished-good lot sold through those tools returns `SALE_REQUIRES_LIEN_RELEASE` with `pay_off_lien` (then `release_lien` after payoff).
-- **Negative regression:** an unpledged lot still sells and no `enablingTool` appears on an `OK` result.
+**Regression scenarios:**
+- Positive: a harvested, stored corn lot with `quantity > 0`; `record_warehouse_receipt` returns `OK`, `grainWithReceiptsCents` equals the lot value, borrowing base rises by 60%.
+- Negative: standard opening `L-001` (diesel) and `L-002` (layer-ration); `record_warehouse_receipt` returns `NOT_STORED_GRAIN`, `grainWithReceiptsCents` stays 0, and no `warehouse_receipt:` marker is written.
 
-## WR-2026-05 — Low [source-verified] — public `pledgedSaleAllowed` still omits the enabling tool
+<a id="wr-06"></a>
+## WR-06 (High) — `sell_spot` lien precheck can miss the lot actually sold
 
-- **Where:** `src/farmbench/engine/lender.ts#pledgedSaleAllowed` (lines 945–957) returns only `{allowed, code, reason}`; `#lienSaleDecision` (lines 856–871) is the only caller that adds `enablingTool`. The helper is exported through `src/farmbench/public/engine.ts#…` and `engine-finance.ts`, so an external caller of the raw helper gets a block with no next step.
-- **Fix:** derive the enabling tool inside `pledgedSaleAllowed` from `(pledged, lenderConsent)` plus the payoff/release flags, or make the public export point at `lienSaleDecision` and keep `pledgedSaleAllowed` engine-private.
-- **Positive regression:** direct call of the exported helper on a pledged, unpaid lot returns `pay_off_lien`.
-- **Negative regression:** an unpledged or released lot returns `{allowed: true}` with no hint field.
+**Where:** `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` (lien block around lines 214–240 vs later lot selection around lines 394–415).
 
-## Resolved since prior audit
+**Problem:** The lien precheck picks the first inventory lot for the crop ignoring `storageStructureId`; actual lot selection with `enforceDelivery` on prefers an elevator/delivery-destination lot. If the first crop lot is unpledged and a later elevator lot is pledged, the precheck passes on `[firstLotId, crop]` and settlement sells the pledged lot. A second bypass shape is a crop key that differs from the pledged lot id when no named lot is supplied. The lot badge/query and the actual settlement can therefore disagree.
 
-- **WR-01 (resolved, source-verified):** `eligibleCollateralFromState` (lines 238–311) filters inventory by `hasWarehouseReceipt` before pricing; an unreceipted lot contributes zero to `grainWithReceiptsCents`.
-- **WR-02 (resolved, source-verified):** `pledge_collateral` returns `INELIGIBLE_COLLATERAL` with `enablingTool: 'record_warehouse_receipt'` for a stored lot without a receipt (lines 808–829); `record_warehouse_receipt` returns `UNKNOWN_LOT` for an invented id (lines 1378–1381).
-- **WR-03 (mostly resolved, source-verified):** `lienSaleGuard` results do carry `enablingTool` because `lienSaleDecision` adds it; `sell_spot` also checks the crop key. Residual items are WR-2026-01/04/05 above. Exact-id-only `isCollateralPledged` remains, but the documented pending-pledge alias path records under a caller id that is never a real lot id, so no normal grain lot is missed.
-- **WR-04 (partially resolved, source-verified):** `LenderObservation` now carries `warehouseReceipt`, `receiptedGrainCents`, `advanceCents`, `enablingTool` and `payoffEnablingTool` (observe.ts 3720–3737, 3985–3999). The gating/exposure gap is WR-2026-03.
-- **Verified present (source-verified):** `resolveCollateralValueCents` (state-derived value, receipt-required for lots), idempotent `recordCollateralPledge`, payoff-gated `recordLienRelease`, once-only `sellSpotLot` settlement, and the single NAV inventory bucket in `collectRawSums` (scoring.ts 771–779).
+**Fix:** Resolve the candidate lot once (same predicate as settlement: named id, then the delivery-aware crop selection), then call `lienSaleStatusForLot(state, resolvedLot.id)` before settlement. As defense in depth, repeat the guard on the final `lot.id` immediately before `sellSpotLot`. Drop the bare `crop` id from the guard list unless no lot exists (it is not a collateral id).
 
-## Verdicts
+**Regression scenarios:**
+- Positive: two corn lots, both unpledged, delivery enforcement on; `sell_spot` succeeds and removes one lot.
+- Negative: two corn lots — first unpledged, second pledged and stored at `elevator`; `sell_spot` with `enforceDelivery` returns `SALE_REQUIRES_LIEN_RELEASE`, `lotId` names the pledged lot, `enablingTool: pay_off_lien`, and state is unchanged.
 
-Technical support: **Partially functional**. Economic viability: **Not verifiable** (no authorized fixed-seed run; runtime not re-probed).
+<a id="wr-07"></a>
+## WR-07 (Medium) — `request_credit` records a pending pledge without validating collateral
+
+**Where:** `src/farmbench/tools/registry/finance-credit.ts#request_credit` (pending-pledge block) and `src/farmbench/engine/finance.ts#settleDueCreditDisbursements`.
+
+**Problem:** `request_credit` accepts a caller-supplied `collateralId`, calls `recordPendingPledge` with no existence/receipt check, and at disbursement `settleDueCreditDisbursements` records a real `collateral_pledge:` marker. An invented id or an un-receipted lot becomes a binding pledge, bypassing the `INELIGIBLE_COLLATERAL` gate in `pledge_collateral` and locking a lot the agent never intended to pledge.
+
+**Fix:** Before `recordPendingPledge`, validate `collateralId` through `resolveCollateralValueCents` (which requires a live receipt for lots) and require the lot to be a stored-grain lot; return `UNKNOWN_COLLATERAL` or `INELIGIBLE_COLLATERAL` (with `enablingTool: record_warehouse_receipt`) before any schedule is created. Re-validate in `settleDueCreditDisbursements` in case state changed between approval and disbursement.
+
+**Regression scenarios:**
+- Positive: `request_credit` with a receipted stored-grain lot id schedules and pledges exactly that lot.
+- Negative: `request_credit` with `collateralId: 'L-NOT-A-LOT'` returns `UNKNOWN_COLLATERAL`; with an un-receipted stored lot returns `INELIGIBLE_COLLATERAL`; no scheduled disbursement and no `collateral_pledge_pending:` marker is written.
+
+<a id="wr-08"></a>
+## WR-08 (Medium) — Released lot cannot be re-pledged
+
+**Where:** `src/farmbench/engine/lender.ts#recordCollateralPledge`, `#isCollateralPledged`, `#pledgedCollateralIds`; `src/farmbench/tools/registry/finance-credit.ts#pledge_collateral`.
+
+**Problem:** `recordLienRelease` leaves both `collateral_pledge:<id>` and `lien_release:<id>` in `applications`. A later `pledge_collateral` sees `isCollateralPledged === true`, so `recordCollateralPledge` does not add a new marker and the old release marker keeps the id in `pledgedCollateralIds` excluded and `pledgedCollateralValueCents` filtered out. The handler still returns `OK` (with `alreadyPledged: true` and zero headroom), and `lienSaleGuard` still allows a sale. The agent believes the lot is pledged while it is not.
+
+**Fix:** Treat re-pledge as a state transition: in `recordCollateralPledge` (or the `pledge_collateral` handler) when `hasLienRelease(applications, id)` is true, remove the old `lien_release:<id>`, `lender_payoff:<id>` and stale `collateral_secured:<id>:*` markers and add a fresh pledge (optionally resetting the notice). Alternatively refuse explicitly with `ALREADY_RELEASED` and an `enablingTool` that re-records the receipt/pledge, so the state never silently disagrees with the response.
+
+**Regression scenarios:**
+- Positive: receipt → pledge → payoff → release → `pledge_collateral` again; the call returns `OK`, a new active pledge is recorded, `lienSaleGuard` is blocked again and headroom is 60% of the lot.
+- Negative: receipt → pledge → `release_lien` without a payoff still returns `PAYOFF_REQUIRED`; a second pledge before release still leaves exactly one `collateral_pledge:` marker and no doubled headroom.
+
+<a id="wr-09"></a>
+## WR-09 (Medium) — Lender observation omits per-lot next tool/payoff amount and pre-pledge receipt visibility
+
+**Where:** `src/farmbench/engine/observe.ts#lenderObservation`; `src/farmbench/tools/registry/finance.ts#get_lender_status`.
+
+**Problem:** When a pledge exists, `lenderObservation` returns a global `payoffEnablingTool: 'pay_off_lien'` but no per-lot `enablingTool` (`release_lien` after payoff) and no payoff amount. `get_lender_status` reports `lienPayoff`/`lienRelease` booleans and `payoffReadyIds` but no next action. Before any pledge, `lenderObservation` returns `undefined` (only breaches/defaults keep it), so a receipted but unpledged lot is invisible in the observation even though its value already moves the borrowing base. The saleable-lot slice does expose `lienTool`, so the data exists in only one of the three read surfaces.
+
+**Fix:** In `lenderObservation` always emit a receipted-lot summary (or at least the aggregate) when any `hasWarehouseReceipt` lot exists; add per-pledged-lot `enablingTool: hasLienPayoff ? 'release_lien' : 'pay_off_lien'` and `payoffCents` (operating line balance or bound loan balance) using the same `lienSaleDecision` authority. Mirror those fields into `get_lender_status.pledgedCollateral`.
+
+**Regression scenarios:**
+- Positive: after receipt + pledge, `buildObservation().lender.pledgedLots[0].enablingTool` is `pay_off_lien` and `payoffCents` equals the operating-line principal; after payoff it becomes `release_lien`; a receipted unpledged state publishes the grain/collateral value without listing a lien.
+- Negative: no receipted lots and no pledge → no phantom `receiptedGrainCents`, no `pledgedLots`, no false block.
+
+<a id="wr-10"></a>
+## WR-10 (Low) — Night limit-order lien refusal hard-codes `release_lien`
+
+**Where:** `src/farmbench/engine/market-system.ts` (`settleLimitOrdersNight`, block result around line 1742).
+
+**Problem:** The refusal sets `enablingTool: 'release_lien'` unconditionally. Before a payoff artifact exists (`lienSaleGuard` would return `pay_off_lien`), the agent is told the wrong next step and a `release_lien` call returns `PAYOFF_REQUIRED`.
+
+**Fix:** `enablingTool: lien.enablingTool ?? 'release_lien'`.
+
+**Regression scenarios:**
+- Positive: a pledged lot with no payoff blocked at Night reports `pay_off_lien`; after `pay_off_lien` it reports `release_lien`.
+- Negative: an unpledged lot is not blocked and no enabling tool is returned.
+
+<a id="wr-11"></a>
+## WR-11 (Low) — `lat.md` has no warehouse-receipt contract or tool entry
+
+**Where:** `lat.md/finance.md` (lender covenants/collateral section), `lat.md/tool-catalog.md`, `lat.md/tools.md`, `lat.md/tool-plumbing.md`.
+
+**Problem:** A full grep of `lat.md/*.md` for `warehouse` returns no hits. The agent-facing knowledge graph does not mention `record_warehouse_receipt`, `grainWithReceiptsCents`, or the receipt→pledge→payoff→release loop, so a design-doc-driven agent cannot discover the instrument from the required reading.
+
+**Fix:** Add a `Warehouse receipts` subsection to `lat.md/finance.md#Lender covenants and collateral` citing `WAREHOUSE_RECEIPT_PREFIX`, `recordWarehouseReceipt`, `hasWarehouseReceipt`, `eligibleCollateralFromState` and `record_warehouse_receipt`; add the tool name to the finance group in `tool-catalog.md`/`tools.md`.
+
+**Regression scenarios:**
+- Positive: a `lat locate`/grep for `record_warehouse_receipt` and `grainWithReceiptsCents` resolves in the doc tree plus source.
+- Negative: doc links cannot point at an unregistered tool name (reuse the existing schema/coverage check).
+
+<a id="wr-13"></a>
+## WR-13 (Low) — Repeated `release_lien` appends a duplicate notice
+
+**Where:** `src/farmbench/tools/registry/finance-credit.ts#release_lien`.
+
+**Problem:** When `hasLienRelease(applications, collateralId)` is already true, the handler still falls through to `recordLienRelease` and unconditionally appends a `LIEN_RELEASED` notice (with `uniqueNoticeId` suffix) and increments `credit_request_seq`. State money and markers are not duplicated, but a repeated call is not side-effect-free as required for idempotency, and no `alreadyReleased` flag is returned.
+
+**Fix:** After validating the pledge and payoff, if `hasLienRelease(applications, collateralId)` is true, return `{ state, code: 'OK', data: { collateralId, released: true, alreadyReleased: true } }` before building a notice.
+
+**Regression scenarios:**
+- Positive: first `release_lien` writes one `lien_release:` marker and one notice; a second call returns `alreadyReleased: true`, adds no notice, and leaves applications and funds byte-identical.
+- Negative: `release_lien` without a payoff still returns `PAYOFF_REQUIRED` and writes nothing.
+
+<a id="wr-12"></a>
+## WR-12 (Low) — Invariants do not validate collateral markers; sold-lot markers persist
+
+**Where:** `src/farmbench/engine/state/invariants-extra.ts#assertProgramsState` (called by `invariants.ts#assertStateInvariants`).
+
+**Problem:** `programsState.applications` validates only string shape and uniqueness. It never checks that a `warehouse_receipt:` id is a live grain lot, that a `collateral_pledge:` id resolves to a live asset, or that a `lien_release:` is backed by a payoff and pledge. After a released lot is sold, its `collateral_pledge:` marker remains and `get_lender_status` continues to list it in `pledgedCollateralIds`/`pledgedCollateral` with a null value.
+
+**Fix:** Add a marker validators pass in `assertProgramsState`: require `warehouse_receipt:<lot>` to match a live stored-grain lot, `collateral_pledge:<id>` to match a live lot/machine/structure, and `lien_release:<id>` to have both a pledge and a payoff marker; reject duplicates (already rejected). Prune or filter sold-lot markers in `lenderObservation` and `get_lender_status`.
+
+**Regression scenarios:**
+- Positive: a valid receipted/pledged/payoff/released state passes `assertStateInvariants`.
+- Negative: manually injecting `warehouse_receipt:NOPE` or `lien_release:L-1:` without pledge+payoff throws a named `TypeError`; a sold pledged lot no longer appears in `pledgedCollateralIds`.

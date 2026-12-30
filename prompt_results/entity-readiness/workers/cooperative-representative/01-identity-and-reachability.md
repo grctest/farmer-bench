@@ -1,50 +1,28 @@
-# Stage 1 — Identity, role and reachability: co-op vs competitor
+# Stage 1 — Identity, role and reachability (co-op vs competitor)
 
-Persona/seed: co-op representative, `farmbench-audit-coop-01`, `standard`, default opening farm, 365-day/4-phase horizon. Method: source-only; no runtime probe.
+**Verdict:** Functional · **Evidence class:** source-verified · **Runtime probe:** not performed
 
-## Requirement
+## Scope
 
-Verify `loadCommunityCatalog` loads `neighbour-coop` with kind `coop`, 4.2 km north, standing 50; `findNeighbour` resolves it uniquely; `get_community` exposes it; `npc-prairie` is a separate competing NPC farm, not the co-op; no tool/alias conflates them; `coop_contract` is reachable and provider-visible without hidden prerequisites.
-
-## Gate assessment
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | source-verified + committed-artifact |
-| Reachable | Pass | source-verified |
-| Executed | Pass (structure) | source-verified |
-| Effective | Pass | source-verified |
-| Observable and recoverable | Pass | source-verified |
-| Settled and durable | Pass (structure) | source-verified |
-| Repeatable and economical | Pass (structure) | source-verified |
-
-## End-to-end trace
-
-- **Public tool/action and schema.** `get_community` (`domain: 'community'`, `action: 'get_community'`, `phase: '*'`, generated read schema narrowed to identity/filter keys); `get_reputation` (`action: 'get_reputation'`, `phase: '*'`, required alias group `[[counterpartyId, counterparty_id, id]]`). Co-op identity is exposed through these reads; no dedicated `get_coop_neighbour` tool exists.
-- **Registration and availability predicate.** `src/farmbench/tools/registry/community.ts#communityToolEntries` registers each once (orders 83/84). No `placeholder`, `available` or `prerequisite` on either; `src/farmbench/tools/registry.ts#providerVisibleTools`/`#exportToolSchemas` admit them through `isAgentAdmitted`.
-- **Handler.** `get_community` invokes `communityReport(state)` and `buyerStaffView`; `get_reputation` resolves `neighbour:<id>` via `findNeighbour` and returns `neighbour.standing`, `kind`, `band`.
-- **Engine mutation.** None (read-only). Catalogue load is `src/farmbench/catalog/community.ts#loadCommunityCatalog` → `parseCommunityCatalog` → `#assertCommunityReferences` (unique ids, non-empty names).
-- **Scheduler/Night caller.** None for identity; `src/farmbench/engine/scenario.ts#buildStartingState` maps `catalog.community.neighbours` through `createNeighbourState` at opening (lines 752–765) and pre-seeds `reputation` with `Object.values(COUNTERPARTY)` plus `neighbour:<id>` keys (811–815).
-- **Persisted state and invariants.** `NeighbourState` rows in `state.neighbours`; `assertNeighbourState`/`assertCommunityReferences` guard shape and uniqueness.
-- **Observation/alert.** `communityReport.neighbours[]` publishes `id`, `name`, `kind`, `standing`, `band`, `distanceKm`, `bearing`.
-- **Ledger/NAV settlement.** None.
-- **Exact source symbols.** `src/farmbench/catalog/community.ts#loadCommunityCatalog`, `#assertCommunityReferences`; `src/farmbench/catalog/data/community/neighbours.json`; `src/farmbench/catalog/data/competitors/competitors.json`; `src/farmbench/engine/community.ts#findNeighbour`, `#communityReport`, `#createNeighbourState`; `src/farmbench/engine/negotiation.ts#counterpartyKind`; `src/farmbench/tools/registry/community.ts#communityToolEntries`; `src/farmbench/tools/registry.ts#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`, `#TOOL_BY_NAME` duplicate guard.
+Verify `loadCommunityCatalog` loads `neighbour-coop` with kind `coop`, 4.2 km north and standing 50, that `findNeighbour` resolves it uniquely, `get_community` exposes it, `npc-prairie` is a separate competing NPC farm and no tool/alias conflates them, and `coop_contract` is reachable and provider-visible.
 
 ## Evidence matrix
 
-| Claim | Class | Source | Result |
-|---|---|---|---|
-| `neighbour-coop` loads once, kind `coop`, 4.2 km north, standing 50 | committed-artifact + source-verified | `neighbours.json:73-82`; `loadCommunityCatalog`, `#assertCommunityReferences` | Confirmed |
-| `findNeighbour` resolves uniquely | source-verified | `community.ts#findNeighbour` (single `.find`), unique-id assert at load | Confirmed |
-| `get_community` exposes the neighbour and band | source-verified | `communityToolEntries` order 84; `#communityReport` neighbours map | Confirmed |
-| `npc-prairie` is a separate competing NPC farm | committed-artifact + source-verified | `competitors.json:32-42` (`Prairie Grain Partners`); `counterpartyKind` returns `npc_farm` for `npc-` prefix | Confirmed |
-| No tool/alias conflates co-op with competitor | source-verified | `deliver_to_coop` hard-codes `COOP_DELIVERY_BUYER_ID`; `counterpartyKind` branches `coop_buyer` vs `npc_farm`; no alias maps `npc-prairie` to co-op | Confirmed |
-| `coop_contract` channel reachable and provider-visible | source-verified + committed-artifact | `markets.json:43-61` channel_type `coop`; `deliver_to_coop` registered once, no availability/prerequisite predicate | Confirmed |
+| Gate | Public tool / action | Registration / schema / availability | Handler | Engine mutation | Night / scheduler | Persisted state / invariants | Observation / alert | Ledger / NAV / scoring | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Identity | `get_community` | `communityToolEntries` order 84, domain `community`, phase `*`, no `available` predicate | `registry/community.ts:get_community` → `communityReport(state)` | read-only | none | `state.neighbours` seeded from catalog | `communityReport.neighbours[]` includes id/name/kind/standing/band/distanceKm/bearing | none | source-verified |
+| Catalog load | (loader) | `catalog/community.ts#loadCommunityCatalog` → `parseCommunityCatalog` | `assertCommunityReferences` rejects duplicate ids | none | none | `catalog/data/community/neighbours.json` | - | - | source-verified |
+| Co-op entry | (data) | `neighbours.json` entries[6]: `id: neighbour-coop`, `name: Prairie Growers Co-op`, `kind: coop`, `acres: 0`, `distance_km: 4.2`, `bearing: north`, `standing: 50` | - | - | - | seeded in `scenario.ts:746-758` | - | - | source-verified |
+| Unique lookup | (helper) | `community.ts#findNeighbour` returns first by id | `findNeighbour` | read-only | - | - | - | - | source-verified |
+| Competitor separation | `get_community` / competitor arena | `catalog/data/competitors/competitors.json` `npc-prairie` "Prairie Grain Partners", 1120 ac, behaviour aggressive | `counterpartyKind('npc-prairie') === 'npc_farm'` (`negotiation.ts:41`) | none | `competitor-arena.ts` | competitors are not `state.neighbours` | not in `get_community` | none | source-verified |
+| Co-op channel | `get_marketing_channels` / `get_elevator_matrix` | `catalog/data/markets/markets.json:43-57` channel `coop_contract`, `channel_type: coop` | channel readouts; `deliver_to_coop` | none on read | - | - | appears in channel readouts | none | source-verified |
+| Delivery tool visible | `deliver_to_coop` | `communityToolEntries` order 84.5, domain `community`, phase `M/A/E`, `acceptsDryRun: true`, no `available` predicate; fallback args `lotId, lot_id, bushels, quantity` | `registry/community.ts:516` | see stages 5/7 | - | - | - | - | source-verified |
 
 ## Findings
 
-None in this stage. (The recorded-facts caveat: catalogue rows are `committed-artifact` evidence, not a runtime probe of the loader.)
+- No identity or reachability defect found. `neighbour-coop` is loaded once (duplicate ids rejected by `assertCommunityReferences`), is kind `coop` at 4.2 km north with standing 50, and is exposed by `get_community`.
+- `npc-prairie` is a distinct competing farm in the competitors catalog and resolves to `counterpartyKind === 'npc_farm'`; `coop_contract`/`coop`/`neighbour-coop` resolve to `coop_buyer`. No alias or tool conflates them.
+- `deliver_to_coop` is registered once, agent-admitted, provider-visible, and offered in morning/afternoon/evening.
+- Minor reachability friction: `deliver_to_coop` has no `available` predicate, so it is offered to non-members (returns `PRECONDITION_FAILED { enablingTool: 'join_coop' }`).
 
-## Verdict
-
-**Fully functional** at source level for identity, uniqueness, distinctness and reachability. Runtime not re-probed.
+Related findings: none blocking at this stage (see COOP-H4 for readout gating and COOP-C2 for the membership gate).

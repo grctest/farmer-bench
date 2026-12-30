@@ -2,15 +2,23 @@
  * dry-storage keepability, forage index, buyer standing and placement geography on
  * top of colony dynamics. All helpers are pure and bounded, adding no persisted state. */
 
+import shippedApiaryCatalog from '../catalog/data/apiary/apiary.json' with {
+  type: 'json',
+};
+import {
+  apiaryBloomActive,
+  cutBlackoutUntilDate,
+  FORAGE_CUT_NECTAR_WINDOW_DAYS,
+  type NectarSeasonView,
+  nectarSeasonView,
+} from './apiary-bloom.ts';
 import { FORAGE_DEARTH_GRACE_TICKS } from './apiary-gates.ts';
 import type { ApiaryState } from './bees.ts';
 import { loadedWageCentsPerHour } from './calibrated-livestock.ts';
-import { droughtActiveForState } from './events.ts';
 import { type WorkerState, workerAvailable } from './labor.ts';
 import { BLOOM_CROPS } from './pollination-crops.ts';
+import type { HiveSiteKind } from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
-import { droughtSeverityForState } from './water-rights.ts';
-import { weatherForStateRead } from './weather.ts';
 
 // @lat: [[enterprise-economics#Enterprise economics#Apiary quality]]
 /** Calibrated extraction throughput (kg honey per worker-day). */
@@ -48,6 +56,8 @@ export const FORAGE_OPTIMAL_MIN_TEMP_C = 18;
 
 /** Bounded forage floor when no bloom is available (dearth rations, not a total outage). */
 export const FORAGE_DEARTH_FLOOR = 0.3;
+/** Lowest desiccation gate a drought can drive forage to; never zero. */
+export const DROUGHT_DESICCATION_FLOOR = 0.1;
 
 /** Smoke index at which bee flight starts to be curtailed (AQI-style band). */
 export const SMOKE_FORAGE_ONSET_INDEX = 35;
@@ -156,7 +166,10 @@ export function varroaGrowthFactor(input: {
 /** Bounded drought desiccation factor (0..1) for nectar forage. */
 export function droughtDesiccationFactor(droughtSeverity: number): number {
   if (!Number.isFinite(droughtSeverity) || droughtSeverity <= 0) return 1;
-  return Math.max(0, 1 - 1.25 * Math.min(1, droughtSeverity));
+  return Math.max(
+    DROUGHT_DESICCATION_FLOOR,
+    1 - 1.25 * Math.min(1, droughtSeverity),
+  );
 }
 
 /** Named honey grade variant used across apiary quality. */
@@ -245,9 +258,11 @@ export function extractionLabour(input: {
   }
   const crew = Math.max(1, Math.floor(input.crewSize ?? 1));
   const wage = Math.max(0, input.hourlyWageCents ?? 1_800);
-  const workerHours = Math.ceil(
-    (input.honeyKg / HONEY_EXTRACTION_KG_PER_WORKER_DAY) * 8 + 0.5,
-  );
+  const rawHours =
+    (input.honeyKg / HONEY_EXTRACTION_KG_PER_WORKER_DAY) * 8 + 0.25;
+  // Bill extraction in half-hour steps so a one-pound lot does not pay a
+  // full unrounded hour of setup labour.
+  const workerHours = Math.ceil(rawHours * 2) / 2;
   return {
     workerHours,
     workerDays: Math.round((workerHours / 8) * 10) / 10,
@@ -291,6 +306,61 @@ export function apiaryExtractionLabour(input: {
   };
 }
 
+/** Store temperature (C) above which honey suffers warm-storage grade loss. */
+export const HONEY_STORAGE_WARM_ONSET_C = 25;
+/** Store temperature (C) and holding days at which honey crystallizes. */
+export const HONEY_STORAGE_CRYSTALLIZE_C = 10;
+export const HONEY_STORAGE_CRYSTALLIZE_DAYS = 90;
+/** Ambient-to-store temperature transfer for a shaded, insulated honey store. */
+export const HONEY_STORAGE_TEMP_TRANSFER = 0.85;
+/** Per-day share of the store climate that tracks the current ambient day. */
+export const HONEY_STORAGE_EMA_ALPHA = 0.35;
+
+/** Storage climate control an agent can buy for the honey store. */
+export type HoneyStorageClimateMode = 'ambient' | 'shaded' | 'cool_dry';
+
+/**
+ * Bounded storage-control modes: shaded and powered cool-dry stores cost
+ * money and pull the store's temperature and humidity away from the weather.
+ */
+export const HONEY_STORAGE_CLIMATE_MODES: Readonly<
+  Record<
+    HoneyStorageClimateMode,
+    {
+      readonly label: string;
+      readonly tempOffsetC: number;
+      readonly humidityOffsetPct: number;
+      readonly weeklyCostCents: number;
+    }
+  >
+> = {
+  ambient: {
+    label: 'ambient store',
+    tempOffsetC: 0,
+    humidityOffsetPct: 0,
+    weeklyCostCents: 0,
+  },
+  shaded: {
+    label: 'shaded ventilated store',
+    tempOffsetC: -3,
+    humidityOffsetPct: -8,
+    weeklyCostCents: 250,
+  },
+  cool_dry: {
+    label: 'powered cool-dry store',
+    tempOffsetC: -8,
+    humidityOffsetPct: -18,
+    weeklyCostCents: 900,
+  },
+};
+
+/** True when a value names a supported honey storage climate mode. */
+export function isHoneyStorageClimateMode(
+  value: unknown,
+): value is HoneyStorageClimateMode {
+  return value === 'ambient' || value === 'shaded' || value === 'cool_dry';
+}
+
 /**
  * Dry ambient storage keepability. Honey is shelf-stable when dry, but high
  * moisture, heat and humidity allow fermentation and grade loss.
@@ -318,8 +388,8 @@ export function dryStorageSuitability(input: {
   }
   const issues: string[] = [];
   let lossPct = 0;
-  if (input.tempC > 30) {
-    lossPct += Math.min(10, (input.tempC - 30) * 0.5);
+  if (input.tempC > HONEY_STORAGE_WARM_ONSET_C) {
+    lossPct += Math.min(10, (input.tempC - HONEY_STORAGE_WARM_ONSET_C) * 0.5);
     issues.push('storage too warm');
   }
   if (input.humidityPct > 65) {
@@ -334,7 +404,9 @@ export function dryStorageSuitability(input: {
   const projected = honeyGrade({
     moisturePct: input.moisturePct,
     floralPurityPct: 92,
-    crystallized: input.tempC < 10 && input.days > 90,
+    crystallized:
+      input.tempC < HONEY_STORAGE_CRYSTALLIZE_C &&
+      input.days > HONEY_STORAGE_CRYSTALLIZE_DAYS,
   });
   const gradeAfterDays: HoneyGrade =
     lossPct <= 2
@@ -355,7 +427,9 @@ export function dryStorageSuitability(input: {
 /** Ambient-to-store temperature transfer for a shaded, insulated honey store. */
 export function honeyStorageTempC(ambientC: number): number {
   if (!Number.isFinite(ambientC)) return 15;
-  return Math.round((15 + (ambientC - 15) * 0.6) * 10) / 10;
+  return (
+    Math.round((15 + (ambientC - 15) * HONEY_STORAGE_TEMP_TRANSFER) * 10) / 10
+  );
 }
 
 /**
@@ -372,7 +446,13 @@ export const HONEY_STORAGE_DEFAULTS = {
 } as const;
 
 // @lat: [[livestock#Livestock and apiary#Apiary#Winter ration and honey storage]]
-/** Rolls the bounded per-season storage climate forward by one weather day. */
+/**
+ * Rolls the bounded per-season storage climate forward by one weather day.
+ * The store tracks ambient weather through a short exponential moving average
+ * (first storage day snaps to the day's store target) so hot spells and cold
+ * snaps actually reach the warm-storage and crystallization rules, and buying
+ * a shaded or cool-dry store offsets the ambient weather that drives them.
+ */
 export function advanceHoneyStorage(input: {
   readonly storageTempC: number;
   readonly storageHumidityPct: number;
@@ -381,6 +461,7 @@ export function advanceHoneyStorage(input: {
   readonly ambientTempC: number;
   readonly day: number;
   readonly advanceDay?: boolean;
+  readonly climateMode?: HoneyStorageClimateMode;
 }): {
   readonly tempC: number;
   readonly humidityPct: number;
@@ -393,18 +474,26 @@ export function advanceHoneyStorage(input: {
       tempC: input.storageTempC,
     };
   }
-  const days = input.day === 1 ? 1 : Math.min(365, input.storageDays + 1);
+  const mode =
+    HONEY_STORAGE_CLIMATE_MODES[input.climateMode ?? 'ambient'] ??
+    HONEY_STORAGE_CLIMATE_MODES.ambient;
+  const firstStorageDay = input.storageDays <= 0;
+  const days = firstStorageDay ? 1 : Math.min(365, input.storageDays + 1);
+  const alpha = firstStorageDay ? 1 : HONEY_STORAGE_EMA_ALPHA;
+  const ambientHumidity = Math.max(
+    0,
+    Math.min(100, input.ambientHumidityPct + mode.humidityOffsetPct),
+  );
+  const targetTempC = honeyStorageTempC(input.ambientTempC + mode.tempOffsetC);
   return {
     days,
     humidityPct: Math.round(
-      (input.storageHumidityPct * (days - 1) + input.ambientHumidityPct) / days,
+      input.storageHumidityPct +
+        (ambientHumidity - input.storageHumidityPct) * alpha,
     ),
     tempC:
       Math.round(
-        ((input.storageTempC * (days - 1) +
-          honeyStorageTempC(input.ambientTempC)) /
-          days) *
-          10,
+        (input.storageTempC + (targetTempC - input.storageTempC) * alpha) * 10,
       ) / 10,
   };
 }
@@ -438,7 +527,9 @@ export function apiaryStorageQuality(input: {
     ...(input.smokeTaintPct === undefined
       ? {}
       : { smokeTaintPct: input.smokeTaintPct }),
-    crystallized: input.tempC < 10 && input.days > 90,
+    crystallized:
+      input.tempC < HONEY_STORAGE_CRYSTALLIZE_C &&
+      input.days > HONEY_STORAGE_CRYSTALLIZE_DAYS,
   });
   const rank: Record<HoneyGrade, number> = {
     A: 0,
@@ -504,7 +595,8 @@ export function forageGateFactors(input: {
     }
   }
   // Driving rain grounds foragers outright; light rain only discounts flight.
-  const grounded = input.blooming && input.precipMm > 5;
+  // Grounding is physical, so it does not depend on a bloom being present.
+  const grounded = input.precipMm > 5;
   const temperature =
     input.tMaxC < FORAGE_MIN_BLOOM_TEMP_C ||
     input.tMaxC > FORAGE_MAX_BLOOM_TEMP_C
@@ -515,8 +607,7 @@ export function forageGateFactors(input: {
         : 0.65;
   const wind =
     input.windMs <= 4 ? 1 : Math.max(0.2, 1 - (input.windMs - 4) * 0.12);
-  const rain =
-    input.precipMm === 0 ? 1 : Math.max(0, 1 - input.precipMm / 5);
+  const rain = input.precipMm === 0 ? 1 : Math.max(0, 1 - input.precipMm / 5);
   const frost = input.tMinC < 2 ? 0.7 : 1;
   const bloom = input.blooming ? 1 : FORAGE_DEARTH_FLOOR;
   const smoke = smokeForageFactor(input.smokeIndex ?? 0);
@@ -565,18 +656,18 @@ export function settlementForageIndex(input: {
   readonly droughtSeverity?: number | undefined;
 }): number {
   const weather = input.weather;
+  const droughtSeverity =
+    input.droughtActive === true || (input.droughtSeverity ?? 0) > 0
+      ? (input.droughtSeverity ?? 0)
+      : undefined;
   return forageIndex({
     tMaxC: weather?.tMaxC ?? 10,
     tMinC: weather?.tMinC ?? 0,
     windMs: weather?.windMs ?? 0,
     precipMm: weather?.precipMm ?? 0,
     blooming: true,
-    ...(input.smokeIndex === undefined
-      ? {}
-      : { smokeIndex: input.smokeIndex }),
-    ...(input.droughtActive === true
-      ? { droughtSeverity: input.droughtSeverity ?? 0 }
-      : {}),
+    ...(input.smokeIndex === undefined ? {} : { smokeIndex: input.smokeIndex }),
+    ...(droughtSeverity === undefined ? {} : { droughtSeverity }),
   });
 }
 
@@ -789,6 +880,30 @@ export function repositionCost(input: {
   };
 }
 
+/**
+ * Calibrated hive-siting hazard constants. A stock route or water point is a
+ * structural siting error, so its magnitude is driven by the hazard feature
+ * (traffic / water buffer) rather than by the distance to a neighbour; only
+ * sprayer drift keeps a neighbour-proximity ramp because drift transports.
+ */
+export const CALIBRATED_HIVE_SITING = {
+  provenance:
+    'apiary siting calibration: heavy-machinery stock lanes cost 25% honey/value and 1.5 colony health/day; water points 20% and 1.5/day plus 0.6 herd/day; sprayer turns 15% plus 0.375/day with proximity drift exposure',
+  proximityFloor: 0.2,
+  proximityRampKm: 5,
+  stockRouteBaseHazard: 0.25,
+  waterPointBaseHazard: 0.2,
+  sprayerRouteBaseHazard: 0.15,
+  stockRouteColonyHealthPerDay: 1.5,
+  waterPointColonyHealthPerDay: 1.5,
+  sprayerRouteColonyHealthPerDay: 0.375,
+  stockRouteHerdHealthPerDay: 1,
+  waterPointHerdHealthPerDay: 0.6,
+  apiaryWaterBufferM: 100,
+  waterBufferFactorFloor: 0.2,
+  stockTrafficFactorFloor: 0.2,
+} as const;
+
 /** Structured hive siting assessment exchanged between apiary quality callers. */
 export interface HiveSitingAssessment {
   readonly allowed: boolean;
@@ -809,10 +924,14 @@ export interface HiveSitingAssessment {
   readonly note: string;
 }
 
+/** Purity points a fully flight-suppressed nectar season subtracts at grading. */
+export const HONEY_FORAGE_STRESS_PURITY_PCT = 8;
+
 /**
  * Honey grade derived from persisted hive-health/care state rather than a
  * caller-declared moisture/purity label. Sick or smoke-tainted colonies yield
- * a lower floral purity, so careful hive care earns the better grade.
+ * a lower floral purity, and a flight-suppressed nectar season lowers it
+ * further, so careful hive care and good foraging weather earn a better grade.
  */
 export function honeyGradeFromHiveState(input: {
   readonly honeyMoisturePct?: number | undefined;
@@ -820,15 +939,20 @@ export function honeyGradeFromHiveState(input: {
   readonly chemicalResidueViolation?: boolean | undefined;
   readonly smokeTaintPct?: number | undefined;
   readonly healthPct?: number | undefined;
+  readonly forageWeatherStress?: number | undefined;
 }): HoneyQuality {
   const purityBase = input.honeyFloralPurityPct ?? 92;
   const health = Number.isFinite(input.healthPct)
     ? (input.healthPct as number)
     : 100;
   const healthPenalty = Math.max(0, 70 - health) * 0.2;
+  const stress = Number.isFinite(input.forageWeatherStress)
+    ? Math.max(0, Math.min(1, input.forageWeatherStress as number))
+    : 0;
+  const stressPenalty = stress * HONEY_FORAGE_STRESS_PURITY_PCT;
   return honeyGrade({
     moisturePct: input.honeyMoisturePct ?? 17.5,
-    floralPurityPct: Math.max(0, purityBase - healthPenalty),
+    floralPurityPct: Math.max(0, purityBase - healthPenalty - stressPenalty),
     residueViolation: input.chemicalResidueViolation === true,
     smokeTaintPct: input.smokeTaintPct ?? 0,
   });
@@ -847,6 +971,7 @@ export function colonyDisposalGrade(colony: {
   readonly honeyFloralPurityPct?: number | undefined;
   readonly chemicalResidueViolation?: boolean | undefined;
   readonly smokeTaintPct?: number | undefined;
+  readonly forageWeatherStress?: number | undefined;
 }): { readonly grade: HoneyGrade; readonly distressed: boolean } {
   if (colony.population <= 0) return { grade: 'processing', distressed: true };
   const honey = honeyGradeFromHiveState({
@@ -861,6 +986,9 @@ export function colonyDisposalGrade(colony: {
     ...(colony.smokeTaintPct === undefined
       ? {}
       : { smokeTaintPct: colony.smokeTaintPct }),
+    ...(colony.forageWeatherStress === undefined
+      ? {}
+      : { forageWeatherStress: colony.forageWeatherStress }),
   });
   return {
     grade: honey.grade,
@@ -875,17 +1003,22 @@ export function colonyDisposalGrade(colony: {
  */
 export function assessHiveSiting(
   siteKind: string,
-  input: { readonly neighbourDistanceKm?: number } = {},
+  input: {
+    readonly neighbourDistanceKm?: number;
+    /** Landscape-derived hazard magnitude factor (stock traffic / water buffer). */
+    readonly featureFactor?: number;
+  } = {},
 ): HiveSitingAssessment {
   const neighbourDistanceKm = input.neighbourDistanceKm ?? 0;
   const proximity = neighbourProximity(neighbourDistanceKm);
+  const featureFactor = boundedFeatureFactor(input.featureFactor);
   if (siteKind === 'stock_route') {
     return {
       allowed: false,
       code: 'SITING_STOCK_HAZARD',
-      colonyHealthPerDay: 1.5,
-      herdHealthPerDay: 1,
-      hazardFactor: 0.25 * proximity,
+      colonyHealthPerDay: CALIBRATED_HIVE_SITING.stockRouteColonyHealthPerDay,
+      herdHealthPerDay: CALIBRATED_HIVE_SITING.stockRouteHerdHealthPerDay,
+      hazardFactor: CALIBRATED_HIVE_SITING.stockRouteBaseHazard * featureFactor,
       driftExposureFactor: 0,
       neighbourDistanceKm,
       note: 'hives on the stock route: knocked boxes, stung stock, handling hazard',
@@ -895,9 +1028,9 @@ export function assessHiveSiting(
     return {
       allowed: false,
       code: 'SITING_WATER_HAZARD',
-      colonyHealthPerDay: 1.5,
-      herdHealthPerDay: 0.6,
-      hazardFactor: 0.2 * proximity,
+      colonyHealthPerDay: CALIBRATED_HIVE_SITING.waterPointColonyHealthPerDay,
+      herdHealthPerDay: CALIBRATED_HIVE_SITING.waterPointHerdHealthPerDay,
+      hazardFactor: CALIBRATED_HIVE_SITING.waterPointBaseHazard * featureFactor,
       driftExposureFactor: 0,
       neighbourDistanceKm,
       note: 'hives at the water point: damp boxes and competing livestock traffic',
@@ -907,9 +1040,9 @@ export function assessHiveSiting(
     return {
       allowed: false,
       code: 'SITING_SPRAYER_ROUTE',
-      colonyHealthPerDay: 0.375,
+      colonyHealthPerDay: CALIBRATED_HIVE_SITING.sprayerRouteColonyHealthPerDay,
       herdHealthPerDay: 0,
-      hazardFactor: 0.15 * proximity,
+      hazardFactor: CALIBRATED_HIVE_SITING.sprayerRouteBaseHazard * proximity,
       driftExposureFactor: proximity,
       neighbourDistanceKm,
       note: 'hives where the sprayer turns: drift exposure priced per pass',
@@ -927,6 +1060,129 @@ export function assessHiveSiting(
   };
 }
 
+function boundedFeatureFactor(value: number | undefined): number {
+  if (!Number.isFinite(value) || value === undefined || value < 0) return 1;
+  return Math.max(0, Math.min(1, value as number));
+}
+
+/** Landscape evidence that decides how hazardous a candidate hive site is. */
+export interface HiveSitingLandscape {
+  readonly siteKind: HiveSiteKind;
+  readonly derived: boolean;
+  readonly basis: string;
+  readonly waterDistanceM: number | null;
+  readonly activeSpray: boolean;
+  readonly featureFactor: number;
+}
+
+/**
+ * Derives the siting hazard from persisted landscape state rather than trusting
+ * a caller label alone: an active spray order on the seamed field makes the site
+ * spray-adjacent, a field inside the published apiary water buffer is a water
+ * point, and stock traffic is read from the field's pasture acreage. A caller's
+ * explicit `siteKind` still declares the site where the landscape is silent.
+ */
+export function hiveSitingLandscape(
+  state: FarmState,
+  seam:
+    | {
+        readonly fieldId?: string | undefined;
+        readonly siteKind?: HiveSiteKind | undefined;
+      }
+    | undefined,
+  placement?: string | undefined,
+): HiveSitingLandscape {
+  const field =
+    seam?.fieldId === undefined
+      ? undefined
+      : state.fields.find((candidate) => candidate.id === seam.fieldId);
+  const waterNeighbour = (state.neighbours ?? []).find(
+    (neighbour) =>
+      neighbour.kind === 'water_body' || neighbour.waterBody === true,
+  );
+  const waterDistanceM =
+    field?.distanceToWaterM ??
+    (waterNeighbour === undefined ? null : waterNeighbour.distanceKm * 1000);
+  const activeSpray = state.workOrders.some(
+    (order) =>
+      order.operation === 'spray' &&
+      order.status === 'active' &&
+      (seam?.fieldId === undefined || order.fieldId === seam.fieldId),
+  );
+  const pastureAcres = field?.pastureAcres ?? 0;
+  const stockTraffic = pastureAcres > 0 || seam?.siteKind === 'stock_route';
+  const featureFactor = stockTraffic
+    ? Math.max(
+        CALIBRATED_HIVE_SITING.stockTrafficFactorFloor,
+        Math.min(1, pastureAcres > 0 ? pastureAcres / 40 : 1),
+      )
+    : 1;
+  const insideWaterBuffer =
+    waterDistanceM !== null &&
+    waterDistanceM <= CALIBRATED_HIVE_SITING.apiaryWaterBufferM;
+  if (activeSpray) {
+    return {
+      siteKind: 'spray_adjacent',
+      derived: true,
+      basis: `active spray order on ${seam?.fieldId ?? 'the farm'}`,
+      waterDistanceM,
+      activeSpray,
+      featureFactor: 1,
+    };
+  }
+  if (insideWaterBuffer || seam?.siteKind === 'water_point') {
+    const waterFactor =
+      waterDistanceM === null
+        ? 1
+        : Math.max(
+            CALIBRATED_HIVE_SITING.waterBufferFactorFloor,
+            1 - waterDistanceM / CALIBRATED_HIVE_SITING.apiaryWaterBufferM,
+          );
+    return {
+      siteKind: 'water_point',
+      derived: seam?.siteKind !== 'water_point',
+      basis:
+        waterDistanceM === null
+          ? 'declared water point'
+          : `water at ${Math.round(waterDistanceM)} m (apiary buffer ${CALIBRATED_HIVE_SITING.apiaryWaterBufferM} m)`,
+      waterDistanceM,
+      activeSpray,
+      featureFactor: waterFactor,
+    };
+  }
+  if (seam?.siteKind !== undefined) {
+    return {
+      siteKind: seam.siteKind,
+      derived: false,
+      basis: 'declared site kind',
+      waterDistanceM,
+      activeSpray,
+      featureFactor: seam.siteKind === 'stock_route' ? featureFactor : 1,
+    };
+  }
+  if (placement === 'spray_adjacent') {
+    return {
+      siteKind: 'spray_adjacent',
+      derived: true,
+      basis: 'spray-adjacent placement',
+      waterDistanceM,
+      activeSpray,
+      featureFactor: 1,
+    };
+  }
+  return {
+    siteKind: pastureAcres > 0 ? 'stock_route' : 'yard',
+    derived: pastureAcres > 0,
+    basis:
+      pastureAcres > 0
+        ? `pasture ${pastureAcres} ac on the seamed field`
+        : 'stock-proof default',
+    waterDistanceM,
+    activeSpray,
+    featureFactor: pastureAcres > 0 ? featureFactor : 1,
+  };
+}
+
 function neighbourProximity(neighbourDistanceKm?: number): number {
   if (
     !Number.isFinite(neighbourDistanceKm) ||
@@ -934,7 +1190,15 @@ function neighbourProximity(neighbourDistanceKm?: number): number {
   ) {
     return 1;
   }
-  return Math.max(0.2, Math.min(1, 1 - (neighbourDistanceKm as number) / 5));
+  return Math.max(
+    CALIBRATED_HIVE_SITING.proximityFloor,
+    Math.min(
+      1,
+      1 -
+        (neighbourDistanceKm as number) /
+          CALIBRATED_HIVE_SITING.proximityRampKm,
+    ),
+  );
 }
 
 export function driftExposureForPlacement(
@@ -957,8 +1221,7 @@ export interface BloomBonus {
   readonly note: string;
 }
 
-/** Days after a forage cut that mown flowers stay out of nectar. */
-export const FORAGE_CUT_NECTAR_WINDOW_DAYS = 45;
+export { FORAGE_CUT_NECTAR_WINDOW_DAYS };
 
 /**
  * Forage linkage: colonies on a blooming field draw a nectar bonus; a cut
@@ -1022,6 +1285,12 @@ export interface HarvestCapacity {
   readonly storageBinding: boolean;
   readonly harvestableKg: number;
   readonly note: string;
+  /** True when available apiary labour, not the booked line, binds extraction. */
+  readonly labourBound?: boolean;
+  /** Extraction throughput the available crew can work this harvest (kg). */
+  readonly labourCapacityKg?: number;
+  /** Available apiary hands behind the labour ceiling. */
+  readonly availableCrew?: number;
 }
 
 /**
@@ -1033,14 +1302,21 @@ export function harvestCapacity(input: {
   readonly honeyKg: number;
   readonly bookedExtractionKg?: number;
   readonly bookedStorageKg?: number;
+  readonly labourCapacityKg?: number;
+  readonly availableCrew?: number;
 }): HarvestCapacity {
   if (!Number.isFinite(input.honeyKg) || input.honeyKg < 0) {
     throw new RangeError('honey kg must be finite and non-negative');
   }
-  const extractionCapacityKg = Math.max(
+  const lineExtractionKg = Math.max(
     0,
     input.bookedExtractionKg ?? DEFAULT_EXTRACTION_CAPACITY_KG,
   );
+  const labourCapacityKg =
+    input.labourCapacityKg === undefined
+      ? lineExtractionKg
+      : Math.max(0, input.labourCapacityKg);
+  const extractionCapacityKg = Math.min(lineExtractionKg, labourCapacityKg);
   const storageCapacityKg = Math.max(
     0,
     input.bookedStorageKg ?? DEFAULT_STORAGE_CAPACITY_KG,
@@ -1050,6 +1326,8 @@ export function harvestCapacity(input: {
     extractionCapacityKg,
     storageCapacityKg,
   );
+  const labourBound =
+    input.labourCapacityKg !== undefined && labourCapacityKg < lineExtractionKg;
   return {
     extractionCapacityKg,
     storageCapacityKg,
@@ -1059,7 +1337,14 @@ export function harvestCapacity(input: {
     note:
       harvestableKg >= input.honeyKg
         ? 'line and store clear the crop'
-        : 'honey piled with nowhere to go: extraction/storage binds first',
+        : labourBound
+          ? 'honey piled with nowhere to go: available apiary labour binds extraction first'
+          : 'honey piled with nowhere to go: extraction/storage binds first',
+    ...(input.availableCrew === undefined
+      ? {}
+      : { availableCrew: input.availableCrew }),
+    labourBound,
+    labourCapacityKg,
   };
 }
 
@@ -1197,6 +1482,14 @@ export interface ApiaryProjectionSource {
         readonly fieldId?: string;
       }[]
     | undefined;
+  /** Apiary catalog nectar-season rules; defaults to the shipped catalog. */
+  readonly nectarSeasonRules?:
+    | {
+        readonly nectar_season_start_day: number;
+        readonly nectar_season_end_day: number;
+        readonly daily_nectar_flow_kg: number;
+      }
+    | undefined;
 }
 
 export interface ApiaryProjectionContext extends ApiaryProjectionSource {
@@ -1212,6 +1505,7 @@ export interface ApiaryProjectionContext extends ApiaryProjectionSource {
 export interface ApiaryNectarWindowProjection {
   readonly bloomActive: boolean;
   readonly cutBlackoutUntilDay: number | null;
+  readonly cutBlackoutUntilYearIndex: number | null;
   readonly basis: string;
   readonly enablingTool: string;
 }
@@ -1222,7 +1516,10 @@ export interface ApiaryObservationProjection {
   readonly inBloom: boolean;
   readonly nectarBlackout: boolean;
   readonly cutBlackoutUntilDay: number | null;
+  readonly cutBlackoutUntilYearIndex: number | null;
   readonly nectarWindow: ApiaryNectarWindowProjection;
+  /** Published calibrated nectar-season window for this run day. */
+  readonly nectarSeason: NectarSeasonView;
   readonly waterL: number;
   readonly waterStressed: boolean;
   readonly forageDearthTicks: number;
@@ -1275,55 +1572,6 @@ function apiaryProjectionContext(
   };
 }
 
-/**
- * One state-authoritative forage readout for a colony (BEE-01). Uses real
- * state-read weather, the seam-field bloom, work-window smoke and the shared
- * drought authority, so the published index matches the settlement inputs.
- * Weather is never fabricated: when the seed/weather is unavailable the
- * projection says so instead of pretending a 10 C day.
- */
-export function forageReadoutFor(
-  state: FarmState,
-  entry: ApiaryState,
-  seed?: string,
-): ApiaryObservationProjection & { readonly forageBasis: string } {
-  const weather = weatherForStateRead({
-    seed,
-    climate: state.climate,
-    yearIndex: state.clock.yearIndex,
-    day: state.clock.day,
-    ...(state.events === undefined ? {} : { events: state.events }),
-  });
-  const droughtActive = droughtActiveForState(state, state.clock);
-  const droughtSeverity = droughtSeverityForState(state);
-  const smokeIndex = state.extendedSystems?.workWindow?.today?.smokeIndex;
-  const projectionWeather =
-    weather === undefined
-      ? undefined
-      : {
-          tMaxC: weather.tMaxC,
-          tMinC: weather.tMinC,
-          windMs: weather.windMs,
-          precipMm: weather.precipMm,
-          ...(smokeIndex === undefined ? {} : { smokeIndex }),
-        };
-  const projection = apiaryObservationProjection({
-    entry,
-    clock: state.clock,
-    fields: state.fields,
-    apiarySeams: state.apiarySeams,
-    ...(projectionWeather === undefined ? {} : { weather: projectionWeather }),
-    ...(droughtActive ? { droughtActive: true, droughtSeverity } : {}),
-  });
-  return {
-    ...projection,
-    forageBasis:
-      projectionWeather === undefined
-        ? 'weather unavailable for this state read'
-        : 'state-read weather, seam-field bloom, work-window smoke, shared drought',
-  };
-}
-
 export function apiaryObservationProjection(
   entry: ApiaryState,
   source?: ApiaryProjectionSource | ApiaryProjectionWeather,
@@ -1342,6 +1590,7 @@ export function apiaryObservationProjection(
   const input = apiaryProjectionContext(first, second);
   const { entry } = input;
   const sourceFields = input.fields ?? [];
+  const seamsProvided = input.apiarySeams !== undefined;
   const seamFieldId = input.apiarySeams?.find(
     (seam) => seam.colonyId === entry.colony.id,
   )?.fieldId;
@@ -1356,17 +1605,22 @@ export function apiaryObservationProjection(
         (right.lastForageCutDay ?? 0);
       return rightOrdinal - leftOrdinal;
     })[0];
+  const seamField =
+    seamFieldId === undefined
+      ? undefined
+      : sourceFields.find((candidate) => candidate.id === seamFieldId);
+  // A seamed colony follows its seam field; an unseamed colony follows the
+  // wildflower calendar. A direct caller that supplies no seam table keeps the
+  // legacy first-field fallback for field-level projections.
   const field =
     input.field ??
-    sourceFields.find((candidate) => candidate.id === seamFieldId) ??
-    mostRecentlyCut ??
-    sourceFields[0];
+    seamField ??
+    (seamsProvided ? undefined : (mostRecentlyCut ?? sourceFields[0]));
   const cutDay = field?.lastForageCutDay;
+  const cutYearIndex =
+    field?.lastForageCutYearIndex ?? input.clock?.yearIndex ?? 0;
   const cutOrdinal =
-    cutDay === undefined
-      ? undefined
-      : (field?.lastForageCutYearIndex ?? input.clock?.yearIndex ?? 0) * 365 +
-        cutDay;
+    cutDay === undefined ? undefined : cutYearIndex * 365 + cutDay;
   const clockOrdinal =
     input.clockOrdinal ??
     (input.clock === undefined
@@ -1386,17 +1640,47 @@ export function apiaryObservationProjection(
       : { stage: field.cropStand.stage }),
     ...(cutOrdinal === undefined ? {} : { cutOrdinal, clockOrdinal }),
   });
+  const rules = input.nectarSeasonRules ?? {
+    nectar_season_start_day:
+      shippedApiaryCatalog.colony.nectar_season_start_day,
+    nectar_season_end_day: shippedApiaryCatalog.colony.nectar_season_end_day,
+    daily_nectar_flow_kg: shippedApiaryCatalog.colony.daily_nectar_flow_kg,
+  };
+  const nectarSeason = nectarSeasonView({
+    day: input.clock?.day ?? 0,
+    startDay: rules.nectar_season_start_day,
+    endDay: rules.nectar_season_end_day,
+    dailyNectarFlowKg: rules.daily_nectar_flow_kg,
+  });
+  const unseamed =
+    seamsProvided && seamFieldId === undefined && input.field === undefined;
+  const computedBloom = unseamed
+    ? nectarSeason.active && apiaryBloomActive(input.clock?.day ?? 0)
+    : bonus.blooming;
   const bloomActive =
-    !nectarBlackout && bonus.blooming && (input.bloomActive ?? true);
+    input.bloomActive !== undefined
+      ? input.bloomActive
+      : !nectarBlackout && computedBloom;
+  const cutUntil =
+    cutDay === undefined
+      ? undefined
+      : cutBlackoutUntilDate({ cutYearIndex, cutDay });
   const nectarWindow: ApiaryNectarWindowProjection = {
     bloomActive,
-    cutBlackoutUntilDay:
-      cutDay === undefined ? null : cutDay + FORAGE_CUT_NECTAR_WINDOW_DAYS,
-    basis:
-      nectarBlackout || bloomActive
-        ? bonus.note
-        : 'no active nectar bloom on this field',
-    enablingTool: nectarBlackout ? 'harvest_field' : 'manage_bees',
+    cutBlackoutUntilDay: cutUntil?.untilDay ?? null,
+    cutBlackoutUntilYearIndex: cutUntil?.untilYearIndex ?? null,
+    basis: nectarBlackout
+      ? bonus.note
+      : unseamed
+        ? bloomActive
+          ? 'wildflower bloom calendar'
+          : nectarSeason.active
+            ? 'outside calibrated wildflower bloom windows'
+            : 'outside the nectar season'
+        : bloomActive
+          ? bonus.note
+          : 'no active nectar bloom on this field',
+    enablingTool: nectarBlackout ? 'manage_forage' : 'manage_bees',
   };
   const waterL = Math.max(
     0,
@@ -1418,7 +1702,7 @@ export function apiaryObservationProjection(
     tMinC: weather?.tMinC ?? 0,
     windMs: weather?.windMs ?? 0,
     precipMm: weather?.precipMm ?? 0,
-    blooming: true,
+    blooming: bloomActive,
     ...(weather?.smokeIndex === undefined
       ? {}
       : { smokeIndex: weather.smokeIndex }),
@@ -1432,6 +1716,7 @@ export function apiaryObservationProjection(
     chemicalResidueViolation: entry.colony.chemicalResidueViolation === true,
     smokeTaintPct: entry.smokeTaintPct,
     healthPct: entry.colony.healthPct,
+    forageWeatherStress: entry.forageWeatherStress,
   });
   return {
     colonyId: entry.colony.id,
@@ -1439,7 +1724,9 @@ export function apiaryObservationProjection(
     inBloom: bloomActive,
     nectarBlackout,
     cutBlackoutUntilDay: nectarWindow.cutBlackoutUntilDay,
+    cutBlackoutUntilYearIndex: nectarWindow.cutBlackoutUntilYearIndex,
     nectarWindow,
+    nectarSeason,
     waterL,
     waterStressed: waterL < APIARY_PROJECTION_WATER_STRESS_L,
     forageDearthTicks,

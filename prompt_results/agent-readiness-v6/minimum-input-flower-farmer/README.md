@@ -1,48 +1,84 @@
-# Agent readiness — the minimum-input flower farmer (v6 re-audit)
+# Prompt: The minimum-input flower farmer (low-cost cut-stem min/max)
 
-**Audit scope.** One narrow strategy: a shoestring cut-flower enterprise that min/maxs on the cheapest eligible seed, direct-seeds (no plugs), withholds spray and fertilizer, pulls weeds and cuts stems by hand, and uses no cooler (or the smallest possible holding space), accepting a lower stem grade for the lowest cash outlay. The question is whether this *narrow* enterprise works end-to-end through the public tool surface over a full 365-day season — not whether the whole farming life works. Grain, livestock, protected structures and a premium contracts desk are out of scope except as a margin baseline.
+Static, source-first audit for `prompts/scenario-prompts/93-minimum-input-flower-farmer.md`.
+Re-derived from the current tree on 2026-12-29. No `bun test`, no full check chain, no live
+model provider, and no public-dispatcher probe were run (no operator authorization for a probe).
 
-**Run context for every claim in this folder.** Source-only re-audit of current `src/farmbench` plus the focused non-test design docs under `lat.md/` and root `README.md`/`CHANGELOG.md`. **No run was executed:** seed = N/A, rulesetId = N/A, opening scenario = N/A, horizon = 365 days / 4 phases a day / 1,460 ticks as the frozen design constant (`lat.md/simulation.md`; `core/calendar.ts`). A fixed-seed public-dispatcher probe was **not** run — **runtime behavior was not re-probed** — because the operator forbids tests and probes. No live model provider was invoked. Material claims are labelled **source-verified** (current `src`/docs read in this audit), **committed-artifact** (dated repo artifact such as `CHANGELOG.md`, used as dated evidence only), **runtime-probed** (none here), or **historical** (prior report/finding ids, never current-status proof). No runtime-probed claims appear in this report.
+## Audit header (recorded on every evidence matrix)
 
-**Overall verdict: Partially functional.**
-- **Technical support: Partially functional.** The flower enterprise is fully wired when a cooler is owned: direct seeding, seed-gated planting, no-input quality degradation, hand-cut labour with once-per-cut posting, graded lots, settled-price sales and NAV reconciliation all have live callers. The persona's *defining* constraint — no paid cooler — is unsupported on the documented path: `flowerCoolingGate` queues whole-field harvest, refuses `hold_flowers`, and refuses every `sell_direct` flower sale. A no-cooler end-to-end path exists only through a zoned-harvest bypass plus `settle_florist_demand`, which is a parity hole rather than a designed tier. The flower-specific flowering-heat grade branch is dead at the live harvest call site.
-- **Economic viability: Not verifiable for this persona from source alone.** Source arithmetic shows the strategy is not impossible (cheap seed, avoided cooler capital/operating cost, positive provisional bunch gross), but no source-only argument can prove a fixed-seed 365-day persona run reaches a profitable terminal NAV. Neither generic reference profitability nor seed-1 results establish this persona's economics.
+| Field | Value |
+|---|---|
+| Seed | `--seed 1` (recorded profile; **not re-probed**) |
+| Ruleset id | `realism_v1` (`src/farmbench/runner/run-provenance.ts#Provenance`) |
+| Opening scenario | canonical `createOpeningState` (`src/farmbench/engine/scenario.ts`): F-001 40 ac, cash 10,000,000c (100,000 USD), opening fleet (`utility_tractor_75`, `row_crop_tractor_150`, `planter_8row`, `combine_class7`, `grain_header_20ft`), structures (`barn`, `machine_shed`, `grain_bin_hopper`), one laying-hen herd `H-001` |
+| Active domains at open | `farm`, `livestock` (H-001), `machinery` (fleet), `storage` (structures) — `src/farmbench/engine/active-domains.ts#activeDomains` |
+| Horizon | 365 days × 4 phases = 1,460 ticks, 1 crop year |
+| Persona | no plugs, direct seeding, skip spray and fertilizer, hand cutting, lean/absent cooler, low-grade direct sale |
 
-## Stage documents (one per prompt §3 stage)
+## Overall verdict
 
-| Stage | File | Verdict | Open findings |
-|---|---|---|---|
-| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional | — (MI-14 doc/guidance caveat) |
-| 2. Cheap establishment | [stage-2-cheap-establishment.md](stage-2-cheap-establishment.md) | Fully functional | — |
-| 3. No-spray / no-fert tending | [stage-3-no-input-tending.md](stage-3-no-input-tending.md) | Partially functional | MI-12 |
-| 4. Hand cutting | [stage-4-hand-cutting.md](stage-4-hand-cutting.md) | Partially functional | MI-13 |
-| 5. Lean grading | [stage-5-lean-grading.md](stage-5-lean-grading.md) | Fully functional | — |
-| 6. Frugal holding | [stage-6-frugal-holding.md](stage-6-frugal-holding.md) | Not functional for a no-cooler farm | MI-10, MI-11 |
-| 7. Low-price direct sale | [stage-7-low-price-direct-sale.md](stage-7-low-price-direct-sale.md) | Partially functional | MI-10, MI-11 |
-| 8. Profit and repeatability | [stage-8-profit-repeatability.md](stage-8-profit-repeatability.md) | Partially functional / economically not verifiable | MI-10..MI-14 |
+**Partially functional** — source-verified only.
 
-## Cross-cutting
+- **Technical support: partial.** The cut-flower enterprise loop (seed → direct-seed → cut → grade →
+  hold → direct sell → ledger/NAV) exists end to end, but every cut is gated on a **serviceable
+  4,000 USD flower cooler** (`flowerCoolingGate`). A *no-cooler / lean-holding* minimum-input
+  operation is logically impossible on the current source: harvest is queued forever, `hold_flowers`
+  refuses, and every sale outlet refuses. The defining half of this persona therefore cannot complete
+  a season. The remainder of the loop (no-spray, no-fert, low-grade direct sale) is reachable once a
+  cooler is built.
+- **Economic result: not re-probed and not favourable on source arithmetic.** The persona's savings
+  lever (skip N fertilizer and spray) is roughly **0.7–1.5%** of the one-acre cost stack, while the
+  mandatory cooler (400,000c capital + ~1,710c/day operating) and seed (360,000c/ac) dominate it.
+  Realised profitability was not computed by execution and no seed-1 outcome may be claimed.
 
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings, each with an exact file/symbol fix and positive/negative regression scenarios, plus the "Resolved since prior audit" subsection.
-- [verification.md](verification.md) — gate-by-gate verification, evidence classes, the still-open item's current symbol owner, and the limits of this source-only audit.
+## Report contents
 
-## Finding summary
+- [stage-1-orientation.md](stage-1-orientation.md)
+- [stage-2-cheap-establishment.md](stage-2-cheap-establishment.md)
+- [stage-3-no-input-tending.md](stage-3-no-input-tending.md)
+- [stage-4-hand-cutting.md](stage-4-hand-cutting.md)
+- [stage-5-lean-grading.md](stage-5-lean-grading.md)
+- [stage-6-frugal-holding.md](stage-6-frugal-holding.md)
+- [stage-7-low-price-direct-sale.md](stage-7-low-price-direct-sale.md)
+- [stage-8-profit-repeatability.md](stage-8-profit-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-| ID | Severity | Title |
+## Method and evidence classes
+
+| Class | Use in this report |
+|---|---|
+| `source-verified` | Symbol exists, is exported, and is called by the claimed caller in the current tree |
+| `committed-artifact` | Claim rests on a dated artifact outside `src/` (none used to establish current status) |
+| `runtime-probed` | **none** — no dispatcher probe was authorised |
+| `historical` | Prior audit ID/lead only; every current claim re-derived from source |
+
+Every material claim in this report is **source-verified** unless labelled otherwise.
+Source-derived arithmetic is used only for cost/ceiling bounds and impossibilities, never to prove a
+dispatcher path succeeds.
+
+## Headline findings (details in [findings-and-fixes.md](findings-and-fixes.md))
+
+| Id | Severity | Finding |
 |---|---|---|
-| MI-10 | Critical | No cooler-free flower path: `flowerCoolingGate` blocks whole-field harvest, `hold_flowers` and every `sell_direct` flower sale |
-| MI-11 | High | Zoned flower harvest bypasses the cooler gate; sale outlets disagree (`sell_direct` vs `settle_florist_demand`) |
-| MI-12 | High | Flower flowering-heat grade branch is dead at the live harvest call site (AUD-02, current owner) |
-| MI-13 | Medium | Solo owner-only hand-cut is blocked; an employed hand plus cut gloves is an unadvertised prerequisite |
-| MI-14 | Low | No low-input flower preset/strategy driver and no discoverable lean/no-cooler tier |
+| MF-01 | Critical | No cooler-free harvest/holding path — `flowerCoolingGate` blocks cut settlement, holding and sale |
+| MF-02 | High | Un-held whole-field lot is stamped with cooler setpoints and decays at cold-chain rates |
+| MF-03 | High | No hand-weeding path — only spray or a machine hoe/weeder work order |
+| MF-12 | High | `flower_grading` bench is loss-making at published rates (130.6c/bunch labour vs 97.5c premium) |
+| MF-04 | Medium | Hand cut requires a pre-paid custom harvest crew (and still binds a machine) |
+| MF-05 | Medium | Zoned flower cuts stamp no holding setpoints (whole-field/zoned decay parity gap) |
+| MF-06 | Medium | No no-line grading path; `process_harvest_lot` needs an owned `flower_grading` line |
+| MF-07 | Medium | `settle_specialty_contract` uses the farm-level cooler gate, not the lot-level gate |
+| MF-08 | Medium | Two independent clocks on a graded flower lot; 7-day shelf life ignores cooler/vase life |
+| MF-09 | Low | `holdFlowers` never persists `holdingMode` (mode is only inferred at decay time) |
+| MF-10 | Low | `supplierOrderFill` has no production caller (inline duplicate in `placeInputOrder`) |
+| MF-11 | Low | `get_storage_status` flower rows omit structure id, cooler gate and graded shelf life |
 
-Counts by severity: **Critical 1, High 2, Medium 1, Low 1.**
+## Prior-audit guard (what is no longer true)
 
-## Resolved since prior audit (do not re-report open)
-
-- **MI-04 (resolved).** Per-cut labour posts a real `labor`/`cash` ledger line: `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` (`:1684-1721`) and `src/farmbench/engine/labor.ts#postFlowerCutLabour` (`:253-361`); confirmed at current symbols.
-- **MI-06 (resolved).** `flower_cull` admits cull bunches: catalog `markets.json` `flower_cull.accepted_grades = ['cull']`, enforced by `src/farmbench/tools/registry/market-channels.ts#gradeAccepted` (`:669-681`) via `isCullChannel`.
-- **AUD-03 (resolved).** `buyerStandingBlock` runs before pricing: `src/farmbench/tools/registry/market-channels.ts#sell_direct` (`:490-501`).
-- **HI-04 (resolved).** Both flower ids are in `TRANSPLANT_CROPS`: `src/farmbench/engine/transplants.ts:51-66`.
-- **MI-05 (resolved at current owner).** `holdFlowers` still does not literally stamp `holdingMode`, but `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (`:1302-1312`) derives the mode from the lot's cooler link, so ambient (`no_cooler`) decay is reachable for unheld lots; the effect the old finding asked for is present. Not re-reported open.
-- **AUD-02 (partly resolved; still-open residue re-reported as MI-12).** The rule table `FLOWERING_HEAT_RULES` (`timing-curves.ts:657-674`) and `floweringHeatGroup` (`crop-zones.ts:1776-1778`) now do carry flower branches — the old "no flower heat branch" premise is false in current source. The remaining defect is that the *live harvest call site* (`crop-quality.ts#harvestQualityOverlay:920-932`) never passes `floweringHotDays` into `evaluateFlowerQuality`, so the flower heat grade branch has no production caller. Reported as MI-12 at that current symbol owner.
+Verified against current source and **not** re-reported as open: prior MI-04 (per-cut labour now reaches a
+real `labor`/`cash` ledger line in `applyFlowerHarvestCompletion` / `postFlowerCutLabour`), prior MI-06
+(`flower_cull` accepts cull bunches), AUD-03 (`buyerStandingBlock` runs before pricing), HI-04
+(flower ids are in `TRANSPLANT_CROPS`), AUD-02 (flower heat branch exists:
+`crop-zones.ts#floweringHeatGroup` → `FLOWERING_HEAT_RULES.cut_flowers|sunflower_flowers`), and the
+zoned-harvest cooler bypass (zoned commit now calls `flowerCoolingGate`).

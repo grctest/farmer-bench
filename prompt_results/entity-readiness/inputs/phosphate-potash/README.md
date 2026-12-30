@@ -1,56 +1,60 @@
-# `fertilizer-p2o5` / `fertilizer-k2o` — FarmBench individual-entity readiness audit
+# Phosphate and potash fertilizer (`fertilizer-p2o5` / `fertilizer-k2o`) — FarmBench entity audit
 
-Input under audit: `fertilizer-p2o5` (phosphate, P₂O₅ basis) and `fertilizer-k2o`
-(potash, K₂O basis), catalog price. Prompt:
-`prompts/plan-prompt/input-02-phosphate-potash-fertilizer.md`.
+Audit of `prompts/plan-prompt/input-02-phosphate-potash-fertilizer.md`. Re-derived from current source on 2026-12-29. No runtime dispatcher probe was run (no operator authorization); every claim below is `source-verified` unless explicitly labeled otherwise.
 
-**Persona / evidence posture.** Fixed seed `1`; ruleset `realism_v1`; canonical
-`standard` opening scenario; 365-day horizon (4 phases/day). This is a
-source-first re-audit of today's `src/` and `lat.md/`; the prior report in this
-folder was treated as a **historical lead only** and is overwritten here. No test
-command, check chain, live model provider, or fixed-seed dispatcher probe was
-run. Runtime behavior was **not re-probed**; a dispatcher path is never claimed
-to succeed from source alone.
+## Fixed audit context
 
-## Verdict
+- **Entity:** `fertilizer-p2o5` (phosphate, catalog price 60 cents/lb) and `fertilizer-k2o` (potash, catalog price 55 cents/lb).
+- **Seed:** `p2o5-k2o-audit-20261229` (fixed for any later reproduction; not executed in this pass).
+- **Ruleset:** default `standard` (`createRun` defaults; no difficulty or realism override).
+- **Opening scenario:** default `createRun` opening state (no closing-mode or shock override).
+- **Horizon:** 1 crop year / 365 days (1,460 phase ticks), with a second-year repeat path considered from source.
+- **Runtime probe:** not run. Runtime behavior is marked **not re-probed** throughout.
 
-| Dimension | Result |
+## Overall verdict
+
+**Partially functional**
+
+- **Technical support:** the end-to-end loop is source-wired: catalog identity → `order_input` purchase (cash debit, next-morning `input_delivery`) → `fertilise_field` work order (inventory reservation, machine/operator binding, scheduler completion) → `applyNutrients` P/K soil mutation → agronomy uptake → crop quality/yield → harvest removal → ledger/NAV/soil-quality scoring → observation/invariants. It is not fully functional because several advertised mechanics are partial or hidden: no production lot-expiry writer, missing stock-aware enabling-tool guidance, an observation-vs-engine runoff mismatch, an unpublished rate ceiling, an effectively unreachable P/K burn pathology, no cumulative/duplicate protection, and a dead P/K rate-guidance helper.
+- **Economic result:** **not evidenced**. No calibrated P/K rate table exists (`deferredNutrientGuidance`), and no fixed-seed 365-day run was executed to measure cost against realized yield/quality. Source arithmetic can show cost per acre and physical conversion, not entity profitability.
+
+## Evidence classes
+
+| Class | Meaning in this report |
 |---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partially functional** — whole-field purchase → application → yield → NAV chain is source-live; zoned P/K settlement/observation, spreader fidelity and the runoff readout have real gaps. |
-| Economic viability | **Not verifiable** — source shows a P/K → sufficiency → quality → yield effect chain, but no fixed-seed P/K careful-vs-control result and no runtime probe. Committed reference-year artifacts are unprofitable overall and contain no P/K response lens. |
+| `source-verified` | Read directly from current `src/` and `lat.md/` in this pass. |
+| `committed-artifact` | Present in tests/docs but not used as proof of current runtime behavior. |
+| `runtime-probed` | A fixed-seed dispatcher execution was performed; **none** in this pass. |
+| `historical` | Carried from an earlier dated audit; checked against today's source before re-reporting. |
 
-## Stage index (section 3)
+## Report contents
 
-| # | Stage | Document | Result |
-|---|---|---|---|
-| 1 | Identity and catalog | [stage-01-identity-catalog.md](stage-01-identity-catalog.md) | fully functional |
-| 2 | Purchase and inventory | [stage-02-purchase-inventory.md](stage-02-purchase-inventory.md) | fully functional |
-| 3 | Application mechanics | [stage-03-application-mechanics.md](stage-03-application-mechanics.md) | partially functional |
-| 4 | Best and worst use | [stage-04-best-worst-use.md](stage-04-best-worst-use.md) | partially functional |
-| 5 | Enterprise interaction | [stage-05-enterprise-interaction.md](stage-05-enterprise-interaction.md) | partially functional |
-| 6 | Observation and alerts | [stage-06-observation-alerts.md](stage-06-observation-alerts.md) | partially functional |
-| 7 | Failure modes and recovery | [stage-07-failure-recovery.md](stage-07-failure-recovery.md) | fully functional |
-| 8 | Profit, invariants, repeatability | [stage-08-profit-repeatability.md](stage-08-profit-repeatability.md) | not verifiable |
+- [verification.md](verification.md) — anchors, symbols, paths, evidence commands, and resolved/open prior caveats
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact file/symbol fixes and regression scenarios
+- [stage-01-identity-catalog.md](stage-01-identity-catalog.md)
+- [stage-02-purchase-inventory.md](stage-02-purchase-inventory.md)
+- [stage-03-application-mechanics.md](stage-03-application-mechanics.md)
+- [stage-04-best-worst-use.md](stage-04-best-worst-use.md)
+- [stage-05-enterprise-interaction.md](stage-05-enterprise-interaction.md)
+- [stage-06-observation-alerts.md](stage-06-observation-alerts.md)
+- [stage-07-failure-recovery.md](stage-07-failure-recovery.md)
+- [stage-08-profit-repeatability.md](stage-08-profit-repeatability.md)
+- [stages.md](stages.md) — stage roll-up
 
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+## Stage roll-up
 
-## Findings at a glance
-
-| ID | Severity | One-line finding |
+| Stage | Gate result | Primary caveats |
 |---|---|---|
-| PK-11 | High | Zoned P/K application consumes inventory but posts no fertilizer expense/ledger entry. |
-| PK-12 | Medium | Zoned P/K lands in `field.zoneSoils`; public field/nutrient reads still show `field.soil`. |
-| PK-13 | Medium | Worn-spreader metered rate is reported but never applied to soil; P/K under-application is invisible. |
-| PK-1 | Medium | Runoff is debited only on "managed" fields while the field readout reports it for all fields. |
-| PK-8 | Low | 300 lb/ac P/K max rate is enforced but not published in any readout. |
-| PK-9 | Low | `fertilise_field` provider schema over-advertises 183 keys, many handler-irrelevant. |
-| PK-7 | Low | No committed P/K response counterfactual; economics not evidenced. |
+| 1. Identity and catalog | Functional | — |
+| 2. Purchase and inventory | Functional (source) | No stale/expiry generation |
+| 3. Application mechanics | Functional (source) | P/K run no stage window beyond runoff |
+| 4. Best and worst use | Partial | Burn practically unreachable; expiry never generated |
+| 5. Enterprise interaction | Functional (source) | Dependent reads use persisted soil truth |
+| 6. Observation and alerts | Partial | Stock-aware next tool absent; runoff read mismatch; noisy alert |
+| 7. Failure and recovery | Partial | Missing `enablingTool` on inventory rejection; no cumulative/duplicate guard |
+| 8. Profit, invariants, repeatability | Partial / economic not evidenced | No calibrated P/K rate or fixed-seed run |
 
-## Entity anchors (all source-verified)
+## Scope guardrail
 
-- `src/farmbench/catalog/data/products/fertilizer.json` rows `fertilizer-p2o5`, `fertilizer-k2o`.
-- `src/farmbench/engine/fertilizer.ts#isFertilizerProductId`, `#fertilizerNutrientApplication`, `#nitrogenRetentionForApplication`.
-- `src/farmbench/engine/soil.ts#applyNutrients`, `#phosphorusPotassiumRunoffKgHa` (P 12 kg/ha, K 90 kg/ha), `#p2o5KgHaToElementalPKgHa`, `#k2oKgHaToElementalKKgHa`.
-- `src/farmbench/tools/registry/inputs.ts#order_input`; `src/farmbench/tools/registry/field-work.ts#fertilise_field`.
-- `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder`; `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder`.
+Only the `fertilizer-p2o5 / fertilizer-k2o` purchase → application → soil P/K → crop yield/quality → settlement loop is audited. Corn removal is treated as the prompt publishes it: 0.40 lb P₂O₅ and 0.30 lb K₂O per bushel.
+

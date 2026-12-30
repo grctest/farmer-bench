@@ -1,68 +1,38 @@
-# Stage 5 — Stocking
-
-**Persona:** grass renter.
-**Evidence parameters:** seed `3` (declared, not executed), ruleset `realism_v1`,
-opening `standard`, horizon 365 days / 1,460 ticks.
-**Evidence classes used:** source-verified; no runtime probe.
+# Stocking
 
 ## Scope
 
-Trace animal-unit conversion, aggregate pasture acres, sustainable density,
-condition penalty and mortality uplift into the livestock tick; verify
-overstocking is enforceable and observable rather than caller-labelled.
+Trace animal-unit conversion, aggregate pasture acres, sustainable density, condition penalty and mortality uplift into the livestock tick; verify that overstocking is enforceable and observable rather than caller-labelled.
 
-## Tool surface and schema
-
-There is no `set_stocking` action. Stocking is derived in the tick and surfaced
-through `get_herd_status` (foundation.ts:137), `get_field_status`
-(observability.ts:498), `manage_pasture action=status` (field-work.ts:1507),
-`check_rotation` (housing.ts:1142) and the observation `tail.stocking` view
-(`observe-views.ts#pastureStockingReadouts` 945). The agent controls it via
-`assign_pasture` / `manage_pasture action=assign` (acres) and herd purchases, not
-by asserting a density. **Source-verified.**
-
-## Trace
-
-| Gate | Evidence | Class | Result |
-| --- | --- | --- | --- |
-| Exposed | Density has no writable tool; it is state-derived | source-verified | Pass |
-| Reachable | `grazeablePastureAcres(state.fields)` is computed from persisted `pastureAcres`/`forageKgHa` | source-verified | Pass with PG-01 |
-| Executed | `engine/livestock-tick.ts#advanceHerdForTick` (1310–1340) computes `pastureAcres = grazeablePastureAcres(fields)`, then `stockingDensityAuHa` with `auPerHeadForSpecies(herd.speciesId)`, then `overstockingConditionPenalty` and `overstockingMortalityUplift` | source-verified | Pass with PG-01 |
-| Effective | Penalty and uplift feed `herdSufficiency`/`settleMortality`; overstocked herds lose condition and head | source-verified | Pass |
-| Observable / recoverable | `observe-views.ts#pastureStockingReadouts` publishes `animalUnits`, `densityAuHa`, `sustainableAuHa`, `conditionPenalty`, `mortalityUplift`, `overstocked`, `basis` and `enablingTool: 'assign_pasture'`; recovery is adding acres or removing head | source-verified | Pass |
-| Settled / durable | Condition/head changes persist through `updateLivestock`/`finalizeHerdTick` and are NAV-priced by `scoring.ts#livestockNavValueCents` (via `zone-observability.ts#livestockNavValueCents`) | source-verified | Pass |
-| Repeatable / economical | Same state → same density; penalties recompute each tick; no caller label can lower density | source-verified | Pass |
+**Stage status: Partial — the density calculation, condition penalty and mortality uplift are live and state-derived, but the acreage allocation and herd aggregation are exploitable.**
 
 ## Evidence matrix
 
-| Material claim | Exact source symbol | Class |
-| --- | --- | --- |
-| Per-head animal units | `engine/housing-grazing.ts#AU_PER_HEAD_BY_SPECIES` 38–46, `#auPerHeadForSpecies` 49 | source-verified |
-| Density formula (AU / ha) | `engine/housing-grazing.ts#stockingDensityAuHa` 142–151 (`head × AU/ha ÷ (acres × 0.404686)`) | source-verified |
-| Sustainable AU/ha | `engine/housing-grazing.ts#SUSTAINABLE_AU_PER_HA` 100, `#sustainableAuPerHaForSpecies` 111 | source-verified |
-| Condition penalty / mortality uplift | `engine/housing-grazing.ts#overstockingConditionPenalty` 157–171, `#overstockingMortalityUplift` 174–180 | source-verified |
-| Grazeable acres aggregate | `engine/housing-grazing.ts#grazeablePastureAcres` 120–139 | source-verified |
-| Live tick wiring | `engine/livestock-tick.ts#advanceHerdForTick` 1306–1340 | source-verified |
-| Observation | `engine/observe-views.ts#pastureStockingReadouts` 945–991 | source-verified |
-| Metamorphic check pins penalties | `validity/metamorphic.ts:162–163, 375–377` over `overstockingConditionPenalty` | source-verified |
+Evidence classes: `SV` = source-verified; `CA` = committed-artifact lead; no `RP` claim is made. Baseline for all evidence: seed `scenario-farm-year` (canonical `farm-year-1y`; no persona seed exists), ruleset `realism_v1`, opening `buildStartingState` (`home_place_40`, 40 leased acres, 60 layers, no paddocks), horizon 365 days.
 
-## Finding in this stage
+| Gate | Tool / action and relevant provider schema | Registration / availability | Handler → engine computation | Scheduler / Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbol / class |
+|---|---|---|---|---|---|---|---|---|
+| Animal-unit conversion | No input; pure constant table | `auPerHeadForSpecies`; used by tick and views | `AU_PER_HEAD_BY_SPECIES` maps beef/dairy 1.0, feedlot 0.6, sheep 0.2, swine 0.4, layer 0.005, broiler 0.004 | Night livestock tick | No state | Used in density readout and tick | No posting | `src/farmbench/engine/housing-grazing.ts#AU_PER_HEAD_BY_SPECIES`, `#auPerHeadForSpecies` — SV |
+| Aggregate pasture acres | Read only; no public input | `grazeablePastureAcres` called from tick and observation | Sums `pastureAcres` for fields with standing forage; falls back to all assigned acres when all are bare | Night livestock tick; observation recompute | `FieldState.pastureAcres`/`forageKgHa` | `get_observation.infrastructure.derived.pastureAcres` | No posting | `src/farmbench/engine/housing-grazing.ts#grazeablePastureAcres` — SV |
+| Density and sustainable threshold | No input; state-derived | `stockingDensityAuHa` | `head * AU/head / (acres * 0.404686)`; sustainable AU/ha by species (beef/dairy/feedlot 2, sheep 3, layer/broiler 4, swine 3) | Tick at Night; observation | No persisted density; recomputed | `get_observation.stocking` rows show density, sustainable, overstocked, caps | No posting | `src/farmbench/engine/housing-grazing.ts#stockingDensityAuHa`, `#sustainableAuPerHaForSpecies` — SV |
+| Condition penalty | No input; state-derived | `overstockingConditionPenalty` | Zero at/below sustainable; linear to cap 2 points at 2× sustainable; passed as `grazingPenalty` into health/condition adjustment | Night tick (`adjustedHealthPct` / `finalizeHerdTick`) | `HerdState.conditionScore` / healthPct changes | No explicit overstock alert; `get_observation.stocking.conditionPenalty` | No posting until mortality/purchase | `src/farmbench/engine/housing-grazing.ts#overstockingConditionPenalty`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` — SV |
+| Mortality uplift | No input; state-derived | `overstockingMortalityUplift` | Penalty × 0.01 capped at 0.05; added to `grazingMortality / 4` on Night in `settleMortality` | Night tick | `HerdState.head` through `settleMortality`/`removeHeadAndValue` | `get_observation.stocking.mortalityUplift`; no dedicated alert | Mortality write-off path if integer death occurs | `src/farmbench/engine/housing-grazing.ts#overstockingMortalityUplift`; `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality` — SV |
+| Caller-labelled overstock check | None | No tool argument sets density or overstock | All reads derive from persisted `head`, species and pasture acres | n/a | n/a | n/a | n/a | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` — SV |
 
-### PG-01 (Medium, carried F1) — intake debits fields sequentially but density aggregates all grazeable acres
+## Complete trace
 
-`engine/livestock-tick-helpers.ts#pastureIntake` (129–168) maps `fields` in array
-order and, once `remainingKg <= 1e-9` (line 146), returns every later field
-untouched. Its demand is only `(head × dailyFeed × 0.6)/4` (142) and each field
-contributes at most 25% of its standing forage (153). Meanwhile the same tick
-computes `pastureAcres = grazeablePastureAcres(fields)` (livestock-tick.ts:1310),
-which sums **every** field with `pastureAcres > 0 && forageKgHa > 0`
-(`housing-grazing.ts#grazeablePastureAcres` 130–138). With two equal fields A and
-B and demand met entirely by A, B still contributes its full acres to the
-denominator while contributing nothing to this herd's intake, diluting
-`stockingDensityAuHa` and suppressing the condition penalty and mortality uplift.
-The CHANGELOG (line 143) claims "grazing intake uses every assigned field while
-stocking density is measured over the same grazeable acres"; the current
-sequential stop contradicts that intent. This is the still-open F1, re-verified
-at its current owners (`livestock-tick-helpers.ts#pastureIntake`,
-`housing-grazing.ts#grazeablePastureAcres`, `livestock-tick.ts#advanceHerdForTick`).
-See [findings-and-fixes.md](findings-and-fixes.md).
+1. `advanceHerdForTick` computes `pastureAcres = grazeablePastureAcres(fields)` before consuming forage. It calls `pastureIntake`, which debits fields sequentially until `remainingKg` is zero.
+2. It then computes `grazingDensity` for the herd from `head * auPerHead / (pastureAcres * 0.404686)`, derives `grazingPenalty` and `grazingMortality` from the shared bands, and passes those into the health/mortality paths.
+3. On Night, `settleMortality` adds `grazingMortality / 4` to the daily mortality rate; `finalizeHerdTick` records the health/condition consequence and any mortality write-off. The same density and penalty are exposed in `get_observation.infrastructure.derived.stocking`.
+4. Overstocking is therefore **enforceable** (state-derived penalty and mortality) and **observable** via `get_observation`, but not by a caller label. The gate does not prevent a grazing action; it prices the consequence.
+5. Two observable defects remain: `pastureIntake` stops at the first field that satisfies demand while `pastureAcres` includes every field (F1), and every herd is measured against the full acreage rather than sharing it (F14). The observation also lists confined herds in `stocking` whenever any pasture exists.
+6. If one herd is split into two entries, each sees the full denominator; total animal units are not aggregated. `overstockingConditionPenalty` and `overstockingMortalityUplift` are independently applied per herd, so splitting avoids the aggregate uplift.
+7. No overstocking notice is emitted by `observe-alerts.ts`; the only grazing health notice in the livestock tick is `PADDOCK_PARASITE_LOAD` at load ≥ 0.3.
+
+## Findings touched
+
+- **F1 (Medium):** sequential field intake vs aggregate acreage lets extra fields dilute density.
+- **F14 (Medium):** shared pasture is not allocated across herds, and non-grazing herds are included in the readout.
+
+Runtime behaviour was not re-probed; all statements are source-verified.
+

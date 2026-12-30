@@ -1,41 +1,70 @@
-# Stage 1 — Orientation (get_herd_status / get_livestock_movements / manage_livestock inspect / standstill_status)
+# Stage 1 — Orientation
 
-**Stage verdict:** **Fully functional** (technical). All orientation reads are registered, provider-visible, phase `'*'` or `M/A/E`, and return persisted truth. No finding is raised at this stage; the enabling-tool quality of disease notices is tracked in BF-BIO-05.
+Question: can a disease-containment officer read disease, quarantine,
+arrival-standstill, certificate, treatment and withdrawal state consistently,
+and does every read name the next containment action?
 
-Evidence basis: source-verified; runtime not re-probed. Seed 1 / `realism_v1` / `individual` detail / opening herd `H-001` (60 layers) / 365-day horizon as recorded in `README.md`.
+## Stage verdict
 
-## Evidence matrix
+**Fully functional (source-verified)** for reads. No runtime probe was run.
 
-| Gate | Public tool / action | Exact schema / args | Registration + availability | Evidence class | Result |
-|---|---|---|---|---|---|
-| Exposed | `get_herd_status` | Hand-written closed schema: `herd_id`, `detail` enum `herd|cohort|individual` default `herd`, `cursor` ≥0 default 0, `limit` 1..25 default 25; `additionalProperties:false` implied by declared schema | `src/farmbench/tools/registry/foundation.ts#PLACEHOLDER_TOOLS` order 130; phase `'*'`; `invokeE2` maps to live reader; re-export at `foundation.ts` lines 1062-1106 | source-verified | Pass — one registry entry, provider-visible, declared schema admits all handler args |
-| Exposed | `get_livestock_movements` | Generated read schema: `herd_id`→`herdId` alias, `cursor`, `limit` (handler defaults 50) | `foundation.ts` order 131; phase `'*'`; handler lines 1108-1140 | source-verified | Pass |
-| Exposed | `manage_livestock action=inspect` | Generated mutation schema, `action` free string (`input-schema-fallbacks.ts#toolArgSchema` line 1846); `herdId`, `cohortId`, `animalIds`, `tag` | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` order 81, `M/A/E`, `available: state.livestock.length>0`, prerequisite `livestock` | source-verified | Pass |
-| Exposed | `manage_livestock action=standstill_status` / `standstill` | Same `manage_livestock` schema; aliases in `FOLLOWUP_ACTION_HANDLERS` lines 1603-1604 | `livestock.ts` order 81 | source-verified | Pass |
-| Reachable | All four | Livestock domain active at open (`H-001`); no cash/inventory/certification gate on reads | `registry.ts#availableToolsForState` line 1054 | source-verified | Pass |
-| Executed | Dispatcher | `normalizeToolArgKeys` → `validateToolArgs` → `invokeToolCore` → handler | `src/farmbench/runner/dispatcher.ts` lines 1361-1362, 1084; `tool-validation.ts#validateToolArgs` line 252 | source-verified | Pass (static) |
-| Effective | Reads | Return persisted `HerdState`, `movementPage`, `standstillStatus` | see trace below | source-verified | Pass |
-| Observable | Alerts | `biosecurity:standstill` alert names `get_livestock_movements`; withdrawal alert names `get_herd_status` | `observe-alerts.ts` lines 3172-3175, 3226-3236 | source-verified | Pass |
-| Settled/durable | n/a | Read-only tools do not mutate state or ledger | handler bodies | source-verified | Pass |
-| Repeatable | n/a | Idempotent reads | handler bodies | source-verified | Pass |
+## Gate matrix
 
-## Complete trace
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | yes — `get_herd_status` (`*`), `get_livestock_movements` (`*`), `manage_livestock` (`M/A/E`, inspect / standstill_status / standstill) | `foundation.ts:148,184`; `livestock.ts:127`; `registry-livestock.ts:3660` |
+| Reachable | yes — reads have no herd predicate; `manage_livestock` requires `state.livestock.length > 0` and the `livestock` prerequisite, which the canonical opening satisfies | `livestock.ts:137-138`; `scenario.ts:205` |
+| Executed | yes — the handlers project persisted state; none mutates | `foundation.ts:1161,1221`; `registry-livestock-followups.ts:541` |
+| Effective | yes — `standstill` comes from `standstillStatus`; `withdrawal` from the same `checkLivestockSaleAllowed` authority the sale gate uses | `livestock-reportable.ts:359`; `livestock-health.ts:214`; `foundation.ts:508` |
+| Observable & recoverable | partial — reads disclose state and refusal `enablingTool`, but disease standstill expiry is not published in `namedDeadlines` (no deadline row) | `observe-alerts.ts:780`; `observe-alerts.ts:5382` (outbreak object only) |
+| Settled & durable | n/a (read stage); state is persisted `HerdState`, validated by `assertLivestock` | `invariants-livestock.ts:514` |
+| Repeatable | yes — pure reads | — |
 
-- **Public tool/action and exact schema:** as in matrix. `manage_livestock` description (`livestock.ts` line 97) advertises `inspect`, `standstill_status`, `movement`, `report_disease`, `depopulate`; the handler alias table also accepts `standstill` (`registry-livestock-followups.ts` line 1603).
-- **Registration and availability predicate:** `manage_livestock` is `M/A/E`, `available: state.livestock.length > 0`, `prerequisite: 'livestock'` (`livestock.ts` 98-100). The two `get_*` tools are `phase '*'`, no availability predicate (`foundation.ts` 140, 176).
-- **Handler:** `manageLivestock` (`registry-livestock.ts` line 251) short-circuits `inspect` before herd lookup (lines 262-299) and hands `standstill`/`standstill_status` to `manageLivestockFollowups` (line 404) → `standstillFollowup` (line 537). `get_herd_status` is `herdStatus` (`foundation.ts` line 304); `get_livestock_movements` is inlined at `foundation.ts` 1108-1140.
-- **Engine mutation:** none — all four are read-only. `manageLivestock`'s `inspect` path calls `parseAnimalScope` for optional scoping but returns `{state}` unchanged.
-- **Scheduler/Night caller:** none (reads). Night writers that populate the state these reads expose: `advanceHerdForTick` (`livestock-tick.ts` 1140), `advancePredationNight` (`labor-system.ts` 539), `deriveClinicalSick` writer (`livestock-tick.ts` 1742).
-- **Persisted state and invariants:** `herd.disease`, `herd.movements`, `herd.purchaseOnFile`, `herd.treatments`, `herd.clinicalSick`, `herd.individuals`/`herd.cohorts`; validated by `assertStateInvariants` (`invariants.ts` 127) which calls `assertLivestock`, `assertPredationState`, `assertFoodSafetyState`, `assertUniqueIds`.
-- **Observation/alert:** `get_herd_status` publishes `standstill: standstillStatus(herd)` (pathogen, daysRemaining, reportable, movementBlocked, controlZoneMiles, standstillRadiusMiles), `withdrawal` with `ticksRemaining`/`blockingTreatmentId`/`treatments`, `certifications`, `movements` count (`foundation.ts` 463-488). `get_livestock_movements` returns `premisesId`, `standstill`, `certificates`, paged `movements`, `nextCursor`, `total` (`foundation.ts` 1117-1136). `herdDecisionProjection.standstill` reports arrival days + quarantine flag (`observe-alerts.ts` 4314-4317).
-- **Ledger/NAV settlement:** read-only; no postings. NAV consumes `herd.valueCents` via `computeNav` (`scoring.ts` 797-800, 1032).
-- **Exact source symbols:** `livestock.ts#livestockToolEntries`; `registry-livestock.ts#manageLivestock`; `registry-livestock-followups.ts#standstillFollowup`, `#FOLLOWUP_ACTION_HANDLERS`; `foundation.ts#herdStatus`, `#PLACEHOLDER_TOOLS`; `livestock-movements.ts#movementPage`, `#movementReport`; `livestock-reportable.ts#standstillStatus`; `observe-alerts.ts#herdDecisionProjection`.
-- **Evidence class:** source-verified throughout; runtime not re-probed.
+## Traces
 
-## Consistency check required by the prompt
+### `get_herd_status` (`*`)
 
-- **Disease / quarantine:** `standstillStatus(herd)` reads `herd.disease.quarantined` and `daysRemaining` (`livestock-reportable.ts` 281-305); `herdQuarantined` reads the same flag (`livestock-disease.ts` 183-185). Consistent.
-- **Arrival standstill:** `herdDecisionProjection.standstill.daysRemaining` uses `arrivalStandstill(herd.movements, ordinal)` (`observe-alerts.ts` 4166-4169); the authoritative sale gate uses the same helper plus `purchaseOnFile` (`livestock-sale-gate.ts` 516-520). Consistent.
-- **Certificate:** `get_herd_status` lists certificate ids from movement rows; `certificateForHerd` (`livestock-movements.ts` 439-478) derives the actually-accepted newest certificate from the same rows plus `purchaseOnFile`. Consistent.
-- **Treatment / withdrawal:** `get_herd_status.withdrawal` uses `checkLivestockSaleAllowed` (`foundation.ts` 415-419, 478-487); `herdDecisionProjection.withdrawal` uses `herdWithdrawalTicks`; the gate uses `saleGateForHerd` (`livestock-sale-gate.ts` 648-653). All resolve `max(startedTick + withdrawalTicks - currentTick, 0)`. Consistent.
-- **Next containment action:** withdrawal and arrival-standstill alerts name read tools; disease-notice enabling tools are missing (tracked as BF-BIO-05), but `get_herd_status` + `standstill_status` provide the next action (`manage_livestock action:standstill_status` is the gate's `enablingTool` for STANDSTILL/CONTROL_ZONE/QUARANTINE blocks, `livestock-sale-gate.ts` 124-137).
+| Field | Value |
+|---|---|
+| Schema | `{herd_id?, detail:'herd'|'cohort'|'individual', cursor?, limit?}` (`foundation.ts:150-181`); read-only, no `dry_run` |
+| Availability | `foundationToolEntries` maps `PLACEHOLDER_TOOLS` with phase `'*'` and no state predicate (`foundation.ts:1428`) |
+| Handler | `invokeE2` → `herdStatus` (`foundation.ts:1161`, `:315`) |
+| Persisted fields | `standstill: standstillStatus(herd)` (`foundation.ts:508`); `withdrawal` from `checkLivestockSaleAllowed`; `care`, `colostrum`, `minerals`, `reserves` |
+| Observation | `get_observation` publishes `herdDecisionProjection` (`observe-alerts.ts:4979`) with `standstill`, `outbreak` (pathogen/severity/daysRemaining/withinHerdPrevalencePct) and `saleGate`; alerts at `observe-alerts.ts:2209` name `manage_livestock` |
+| Invariants | `assertLivestock` + `assertHerdDepth` bound movement/vaccination arrays (`invariants-livestock.ts:238,338,514`) |
+| Evidence class | source-verified |
+
+### `get_livestock_movements` (`*`)
+
+| Field | Value |
+|---|---|
+| Schema | described arguments `{herdId?, cursor?, limit?}`; default limit 50, page clamped 1..200 | 
+| Handler | `foundation.ts:1221` → `movementReport` + `movementPage` (`livestock-movements.ts:413`) |
+| Rendering | `standstill: report.standstill` (quarantine only), page-local `certificates`, `nextCursor`, `total` |
+| Limits | `HERD_MOVEMENT_CAP = 256` (`livestock-movements.ts:57`), earliest purchase retained (`appendHerdMovement`, `:128`) |
+| Gaps | movement page does not publish the disease `daysRemaining` or the farm-level control zone; the officer must call `standstill_status` or `get_herd_status` for those |
+| Evidence class | source-verified |
+
+### `manage_livestock` `inspect` / `standstill_status` / `standstill`
+
+| Field | Value |
+|---|---|
+| Schema | `MANAGE_LIVESTOCK_ACTIONS` advertises `inspect` and `standstill_status` (and not `standstill`) (`registry-livestock.ts:3660`) |
+| Handler | inspect handled by `manageLivestock`; `standstill_status` and `standstill` both map to the read-only `standstillFollowup` (`registry-livestock-followups.ts:541,1607-1608`) |
+| Data | `{...standstillStatus(herd)}`: `active`, `pathogen`, `daysRemaining`, `reportable`, `movementBlocked`, optional `controlZoneMiles` / `standstillRadiusMiles` |
+| Consistency | `standstillStatus` reads `disease.quarantined`, which is the same flag the sale gate checks through `herdQuarantined` (`livestock-disease.ts:215`) |
+| Evidence class | source-verified |
+
+## Consistency check across reads
+
+- The sale gate is stricter than `get_herd_status`: the gate additionally checks
+  a persisted `quarantineUntilDay`, material-vector episodes, control/standstill
+  radius, deadstock, certificate and broiler maturity, and the clinical-sick
+  flag (`livestock-sale-gate.ts:528-799`). Those are visible in
+  `get_herd_status` (`standstill`, `withdrawal`, `care`) or in the gate refusal
+  `enablingTool`.
+- A quarantined herd reports `standstill.quarantined: true` in
+  `herdDecisionProjection` (`observe-alerts.ts:5376`) and `STANDSTILL_ORDER` in
+  `state.notices` (written by `reportDiseaseFollowup`, `followups.ts:489`).
+- No missing cross-read contradiction was found in source.
+

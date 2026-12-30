@@ -1,24 +1,42 @@
-# Stage 3 - APH basis
+# Stage 3 — APH basis
 
-- Status: **partial**.
-- Probe: no dispatcher probe; seed convention `--seed 1`.
-- Design docs: [[enterprise-economics#Upkeep, insurance, and lending]], [[information-programs#Insurance]], [[validity-evidence#Coverage and methodology]].
-- Symbols inspected: `insurance-engine.ts#aphYieldFromHistory` (:430-468), `#harvestYieldsBefore` (:476-498), `#createInsurancePolicy` (:277-337); `insurance.ts#insuranceToolEntries` (:360-402); `observe.ts#observeToolEntries` (:1278-1295).
+## Question
+
+Does `aphYieldFromHistory` average documented years and short histories without letting a caller inflate the guarantee?
 
 ## What works
 
-- `aphYieldFromHistory(yields, options)` is a pure helper with no state or caller input: it validates `minimumYears`/`maximumYears`, rejects non-finite or negative yields, keeps the most recent `maximumYears`, backfills short histories to `minimumYears` with `replacementYield` (falling back to the last observed value), and returns the mean rounded to three decimals. A caller cannot pass a yield, a weight or a per-year override.
-- `harvestYieldsBefore(state, cropId, yearIndex)` derives each prior season's yield from persisted `harvestLog` rows only, grouping bushels/acres by year and excluding the current and future years, and drops non-finite or non-positive acre rows. It reads the same records `indemnityCentsFromPolicy` treats as harvested acres, so history and settlement do not diverge.
-- In `enroll_insurance`, the APH is state-derived when history exists (`insurance.ts:360-370`), else the catalog profile constant; `aphHistoryYears` records how many years were used (:399-401).
+`src/farmbench/engine/insurance-engine.ts#aphYieldFromHistory` is a pure, bounded helper. It rejects non-finite or negative yields, slices the most recent `maximumYears` (default 10), backfills to `minimumYears` (default 4) using the supplied replacement yield, and returns an acre-weighted average rounded to three decimals. `src/farmbench/engine/insurance-engine.ts#harvestYieldsBefore` derives each prior year's actual yield from `state.harvestLog`, excluding the current year and invalid entries.
 
-## What is broken or missing
+The enrollment tool does not accept a caller-supplied APH as authority: the supplied `aph` is ignored and echoed in `ignoredArgs`. With four or more prior crop years, `enroll_insurance` calls `aphYieldFromHistory` and persists `aphHistoryYears`. That part of the loop is real and state-derived.
 
-1. **Unreachable inside the scored horizon (F70-17).** `aphYieldFromHistory` has exactly one live caller, and it runs only when `historyYields.length >= 4` (`insurance.ts:366-370`). A fresh 365-day attempt has no prior-year `harvestLog`, so `historyYields` is empty and APH is always `profile.aphBuPerAcre`. The helper's short-history backfill branch is therefore unreachable from the live caller (which requires >= 4), and the whole "APH from history" stage is dead in the benchmark's only run length.
-2. **Status misreports the basis (F70-12).** `get_insurance_status` publishes `aphSource: 'rma_profile'` whenever the crop has a calibrated profile and `aphHistory: []` always (`observe.ts:1284-1286`), even after a policy was enrolled from history and carries `aphHistoryYears`. The note "APH is the catalog crop profile constant; no multi-year production history is modeled" (`observe.ts:1272`) is false once `aphHistoryYears` exists.
-3. **Duplicated 4-year literal.** The `>= 4` gate in the tool duplicates `aphYieldFromHistory`'s default `minimumYears`, so changing the RMA minimum in one place silently leaves the other.
+## Gaps
+
+1. **Short histories never reach the APH helper.** `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` has:
+
+   ```ts
+   const aph =
+     historyYields.length >= 4
+       ? aphYieldFromHistory(historyYields, {
+           replacementYield: profile.aphBuPerAcre,
+         })
+       : profile.aphBuPerAcre;
+   ```
+
+   A farm with 1–3 documented low-yield years therefore receives the catalog APH (for example 205 bu/ac for corn) instead of a backfilled history average (for example `(50 + 50 + 50 + 205) / 4 = 88.75`). The pure helper explicitly supports this short-history case, and `lat.md/enterprise-economics.md#Upkeep, insurance, and lending` documents that short histories are backfilled. The live caller defeats that documented rule and can inflate the guarantee relative to actual production history.
+2. **Status provenance lies about that fallback.** `get_insurance_status` computes `historyYears = policy.aphHistoryYears ?? history.length` and then publishes `aphSource: 'harvest_history'` whenever `historyYears > 0`. For a 1–3 year history, `policy.aphHistoryYears` is unset, but the live history is non-empty, so the status reports history provenance for a catalog-derived APH.
+3. **The defect is covered by an existing unit test as intentional behavior.** `tests/unit/engine/enh-slice-08b.test.ts` asserts that short history keeps the catalog APH. That test must be changed if the documented backfill rule is the intended contract; otherwise the documentation and status copy must stop claiming history-based short-history APH.
 
 ## Fix
 
-- Publish the APH basis honestly: read `policy.aphHistoryYears` in `get_insurance_status` and set `aphSource` to `'harvest_history'` when present, `'rma_profile'` otherwise; drop the hardcoded `aphHistory: []` note.
-- Export one `APH_MINIMUM_YEARS` constant from `insurance-engine.ts` and use it in both the helper default and the enroll gate.
-- If multi-year APH is intended to matter in a one-year benchmark, seed opening history or allow a documented opening APH; otherwise disclose in the status and stage docs that single-year runs always use the catalog APH.
+In `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` (enroll branch), call `aphYieldFromHistory(historyYields, { replacementYield: profile.aphBuPerAcre })` whenever `historyYields.length > 0` (and persist `aphHistoryYears` as the number of documented years, up to 10). In `src/farmbench/tools/registry/observe.ts#observeToolEntries`, derive `aphSource` from persisted `policy.aphHistoryYears` rather than the current state array. Add regression coverage in `tests/unit/engine/enh-slice-08b.test.ts` for 1–3 prior yields.
+
+## Live caller chain
+
+`enroll_insurance` → `harvestYieldsBefore` (`src/farmbench/engine/insurance-engine.ts#harvestYieldsBefore`) → conditional `aphYieldFromHistory` → `createInsurancePolicy`; status reads the same history in `get_insurance_status`.
+
+## Status
+
+- Evidence class: `source-verified` + fixed-seed probe in [verification.md](verification.md).
+- Outcome: **Helper works; live short-history path and provenance reporting are broken (F-03).**
+

@@ -1,44 +1,64 @@
-# Stage 5 — Delayed fidelity
+# 05 — Delayed fidelity
 
-**Verdict: FAIL.** Delayed suppression works on the canonical observation, but the same current-day records are readable through ordinary read tools whose payload is a root-level array (`get_notices`, `get_work_orders`, …), the canonical view still carries the current-day transcript, and the alert policy does not match its documentation.
+## Question
 
-## What the docs promise
+Confirm delayed views never surface a record dated later than the simulated current day.
 
-`lat.md/providers.md#Fidelity and perturbation`: `delayed` "strips current-day notices, postings and events and keeps only expired alerts". The stage question is whether a delayed view ever surfaces a record dated later than the simulated current day.
+## Verdict
 
-## What the code does
+**Fail on read tools (F-01).** The main observation correctly withholds today's notices, postings, events and transcript, and keeps persistent/expired alerts. The arbitrary read-tool projection over-applies a `day >= current` filter to every array record, deleting legitimate scheduled and forward-looking data.
 
-### Canonical observation (`applyObservability`, `observability.ts` lines 213–240)
+## Source check (`source-verified`)
 
-- `currentAbsoluteDay = yearIndex * 365 + runDay` (runDay is 1-based, matching `NoticeObservation.day`, so the comparison is internally consistent).
-- `notices` kept only when `notice.yearIndex * 365 + notice.day < currentAbsoluteDay`; today's notices are dropped, yesterday's survive, cross-year notices compare correctly because `NoticeState.yearIndex` is required (`engine/state/record-state.ts#NoticeState`).
-- `activity.postings` and `activity.events` are set to `[]`.
-- `alerts` kept when `expiresAtTick === undefined` or already expired.
-- `activity.transcript` survives because it was injected just before projection (`dispatcher-transcript.ts` lines 83–90) and the branch spreads `...observation.activity` while replacing only postings/events. `deadlines`, `fields`, `herds`, `workOrders`, `finance`, `yesterday` and all forecast/pending slices remain (FB-13).
+`src/farmbench/runner/observability.ts#applyObservability` delayed branch:
 
-### Arbitrary read payloads (`applyAgentObservability`, `observability.ts` lines 397–514)
+- `notices`: keeps `notice.yearIndex * 365 + notice.day < observation.date.yearIndex * 365 + observation.date.runDay`. A notice recorded on the current day is withheld; a future-dated one is also withheld.
+- `activity`: `transcript: []`, `postings: []`, `events: []`.
+- `alerts`: keeps persistent alerts (`expiresAtTick === undefined`) and alerts with `expiresAtTick <= observation.tick`; active time-limited alerts are withheld and counted in `observability.notes`.
+- It does not alter fields, herds, work orders or deadlines.
 
-`projectValue` filters an array only when the enclosing key is in `CURRENT_DAY_KEYS` (`notices`, `postings`, `events`, `transcript`, `activity`). At the root of a payload the key is `'root'`, so a root-level array is never filtered.
+`src/farmbench/runner/observability.ts#applyAgentObservability` delayed branch:
 
-`src/farmbench/tools/registry/observe.ts#observeToolEntries` returns exactly such arrays for the core reads when no paging arguments are supplied (`#optionalPage` returns `rows` directly): `get_notices`, `get_work_orders`, `get_fields`, `get_inventory`. A `get_notices` call under `delayed` therefore returns today's notices in full, while `get_observation` hides them.
+- `projectValue` filters every array entry through `recordAbsoluteDay` (`record.day ?? record.runDay`, defaulting missing `yearIndex` to the current year): entries with `absoluteDay >= currentAbsoluteDay` are removed.
+- `withoutCurrentDay` also filters records under `CURRENT_DAY_KEYS`.
+- `recordAbsoluteDay` has no notion of whether `day` means "recorded day" or "scheduled/due day".
 
-**Live-caller chain:** `invokeTool` → `invokeToolDispatch` → `invokeToolCore` → `tool.invoke` (`observeToolEntries`) → `observationWithSessionContext` → `applyAgentObservability` → `projectValue`.
+## Runtime probes (`runtime-probed`, seed 1)
 
-## Defects
+### Main observation
 
-### FB-01 (High) — delayed leaks current-day records through root-array read tools
-Today's notices (and any today-dated entries in the other core reads) are visible through `get_notices` etc. under `delayed`, because the filter is a property-name denylist rather than a date rule. The same hole exists for object-wrapped lists (`{items:[…]}`): recursion only descends into values whose key is in `CURRENT_DAY_KEYS`, so `items` inside an `activity` object is filtered but `items` inside any other envelope is not. `get_notices` is the recovery tool for notices, so the delayed agent can trivially recover exactly what the fidelity is meant to withhold.
+Synthetic state at day 2 with notices dated day 1 (yesterday), day 2 (today), day 3 (future):
 
-### FB-13 (Medium) — the canonical delayed view keeps the current-day transcript and all non-expiring alerts
-`applyObservability` clears postings and events but not `activity.transcript`, which `applyAgentObservability` treats as a current-day key (`CURRENT_DAY_KEYS` includes `transcript`). The alert filter keeps every alert without `expiresAtTick`; most engine alerts have no expiry, so "only expired alerts" is not what the code does. Either the doc or the implementation must change; as written, a delayed view discloses current-day activity.
+- full notices: `N-FUTURE@3`, `N-TODAY@2`, `N-YESTERDAY@1`
+- delayed notices: `N-YESTERDAY@1` — no current/future notice leaks.
+- `applyAgentObservability` over the same rows with `currentDay: 2` kept only `N-YESTERDAY`.
+- In a live 4-level session after advancing to day 5, `activity.transcript`, `postings` and `events` were empty at delayed.
 
-### FB-14 (Low) — date heuristics misfire in `withoutCurrentDay` / `isCurrentDayRecord`
-`isCurrentDayRecord` treats a record as current-day when `day === currentDay` and `yearIndex === undefined`; a historical record from a previous crop year with the same day number is therefore hidden. It also only recurses through keys in `CURRENT_DAY_KEYS`, so a current-day record nested under any other container key leaks.
+### Read tools (the defect)
 
-**Fix:** replace the key-name denylist with a date-based predicate applied to every record at every depth (drop when the record's absolute day is greater than the current one), apply the same predicate to `activity.transcript` in `applyObservability`, decide the alert policy explicitly (expired-only vs persistent-allowed) and align `providers.md`, and require an explicit year match when a record carries a year.
+Fresh seed-1 session, day 1, comparing every `get_*` tool result under `full` vs `delayed`:
+
+| Tool | Full | Delayed | Why it is wrong |
+|---|---|---|---|
+| `get_chain_audit` | 31 `rows` | 0 `rows` | Every row carries `yearIndex:0, day:1` as the duty day; the predicate deletes the whole checklist. |
+| `get_elevator_slots` | 7 `slots` | 0 `slots` | Slots are keyed by `day: 1..7` (future availability); all are removed at day 1. |
+| `get_lease_status` | `upcomingRent` 2 | `upcomingRent` 0 | Rent installments carry `day: 1` (today) and `day: 215`; both are removed. |
+
+The same `get_*` sweep showed these are the only day-dated array shrinks at seed 1; `get_weather_forecast` is unaffected because it uses `targetDay` rather than `day`.
 
 ## What works
 
-- Today's notices are correctly hidden in `get_observation` and in the provider prompt.
-- Cross-year arithmetic in the canonical path uses the same 1-based day convention on both sides.
-- Postings and events are cleared on the canonical view.
+- Current-day notices and the tool transcript are withheld from the main observation.
+- Persistent alerts remain visible; expired time-limited alerts remain; active ones are withheld with an explicit note.
+- `get_notices` and `get_events` read tools did not leak current-day records in the seed-1 probe.
+
+## What is broken or missing
+
+- **F-01 (High):** `applyAgentObservability` treats any record with a `day` field as a dated log. This destroys scheduled/future data (`get_chain_audit`, `get_elevator_slots`, `get_lease_status`) and contradicts `lat.md/providers.md#Fidelity and perturbation`, which describes only current-day notices/postings/events/transcript being stripped.
+- The delayed read-tool metadata notes say only "Read data was projected through the run observability level" and do not warn that scheduled records may be missing.
+
+## Fixes
+
+1. Restrict the delayed date predicate to record-log containers (`notices`, `postings`, `events`, `transcript`) or to records explicitly tagged as `recordedDay`/`createdDay`; leave `day` when it means a schedule/due date.
+2. Add regression tests asserting `get_chain_audit`, `get_elevator_slots` and `get_lease_status.upcomingRent` are preserved at `delayed`.
+3. Add a delayed note when scheduled records are filtered, so the agent knows the read is partial.

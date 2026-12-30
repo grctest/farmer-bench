@@ -38,9 +38,7 @@ import {
 } from './scheduler/work-orders.ts';
 import { runoffForField, waterStress } from './soil.ts';
 import type { FarmState } from './state/types.ts';
-import {
-  TILE_CONDITION_DECAY_PER_YEAR,
- drainageNightEffects } from './tile-drainage.ts';
+import { drainageNightEffects } from './tile-drainage.ts';
 import {
   collectionMissed,
   SPILL_REPORT_THRESHOLD_QUANTITY,
@@ -53,6 +51,7 @@ import {
   type WasteDutyKind,
   wasteInspectionOutcome,
 } from './waste-system.ts';
+import { controlledDrainageRetention } from './water-operations.ts';
 import { dailyWeather, weatherForStateRead } from './weather.ts';
 import { WORKER_SPECIALTIES } from './workforce.ts';
 
@@ -360,6 +359,14 @@ function advanceDrainageNight(
       runoffAuthority === undefined
         ? undefined
         : runoffAuthority.phosphorusKgHa + runoffAuthority.potassiumKgHa;
+    const drainageRetentionFactor = controlledDrainageRetention(
+      field.drainage,
+      clock.day,
+      {
+        waterMm: field.soil.waterMm + weather.precipMm,
+        fieldCapacityMm: field.soil.fieldCapacityMm,
+      },
+    );
     const effects = drainageNightEffects(field.drainage, {
       waterMm: field.soil.waterMm,
       fieldCapacityMm: field.soil.fieldCapacityMm,
@@ -369,6 +376,8 @@ function advanceDrainageNight(
       rainMm: weather.precipMm,
       yardRunoffTowardDitch: containment?.yardRunoffTowardDitch ?? false,
       contained: containment?.contained ?? true,
+      drainageRetentionFactor,
+      currentDay: clock.day,
       ...(runoffNutrientLossKgHa === undefined
         ? {}
         : { runoffNutrientLossKgHa }),
@@ -377,24 +386,12 @@ function advanceDrainageNight(
     changed = true;
     annualMaintenanceCents += effects.annualMaintenanceCents;
     if (effects.yardRunoff.routedToDitch) routedFieldIds.push(field.id);
-    // The day-1 charge is upkeep, not a pure tax: it offsets the year's wear
-    // on the tile and the waterway through the same persisted condition seam.
-    const upkeepDay = clock.day === 1;
-    const upkeep = (condition: number | undefined): number | undefined =>
-      upkeepDay
-        ? Math.min(1, (condition ?? 1) + TILE_CONDITION_DECAY_PER_YEAR)
-        : condition;
-    const upkeptTile = upkeep(effects.decayed.tileCondition);
-    const upkeptWaterway = upkeep(effects.decayed.waterwayCondition);
+    // The day-1 charge buys the maintenance visit only; the annual wear from
+    // roots, silt and traffic must persist instead of being cancelled by the
+    // same upkeep add-back.
     return {
       ...field,
-      drainage: {
-        ...effects.decayed,
-        ...(upkeptTile === undefined ? {} : { tileCondition: upkeptTile }),
-        ...(upkeptWaterway === undefined
-          ? {}
-          : { waterwayCondition: upkeptWaterway }),
-      },
+      drainage: effects.decayed,
     };
   });
   if (!changed) return state;
@@ -675,6 +672,7 @@ export function runNightAutomations(
               code: 'IRRIGATION_POWER_UNAVAILABLE',
               message:
                 'Irrigation automation skipped: power unavailable; install or refuel a generator with buy_automation',
+              enablingTool: 'buy_automation',
             },
           ],
         };
@@ -748,7 +746,7 @@ export function runNightAutomations(
           activated === undefined
             ? `needs_activation: ${order.id} is proposed; ${
                 pivot === undefined
-                  ? `no free irrigation pivot machine is available for ${field.id}; install or configure one, or call `
+                  ? `no free irrigation pivot machine is available for ${field.id}; buy_machine a pivot (or configure an existing irrigation pivot), then call `
                   : 'no qualified operator is free; call '
               }activate_work_order with machine_id and operator. An irrigation_controller tuning the pivot is a separate asset effect and does not deliver field water`
             : `auto_activated: ${activated.id} is active on ${activated.machineId} with ${activated.operatorId}`,
@@ -890,7 +888,14 @@ export function runNightAutomations(
         posting.memo.includes('Protected-structure energy'),
     )
   ) {
-    next = advanceProtectedNight({ ...next, clock });
+    // Bill against the completed Night clock but keep the advanced clock:
+    // advanceProtectedNight returns the state it was handed, so a bare
+    // `{ ...next, clock }` call would rewind the simulation to Night.
+    const tickedClock = next.clock;
+    next = {
+      ...advanceProtectedNight({ ...next, clock }),
+      clock: tickedClock,
+    };
   }
   // The outage advances after rule evaluation so every reported night is seen
   // as down by consumers; fuel is charged for the night actually carried.

@@ -1,65 +1,52 @@
 # Stage 4 — Live settlement path
 
-**Verdict: Partially functional.** A real aphid haircut reaches the harvested lot
-through daily `cumulativeQuality`, but the dedicated harvest `pestSettledValueFactor`
-/ `pestSettlementEconomics` block is fed the disease-pressure variable, so pure
-aphid outbreaks get no extra factor and the published `pestEconomics` is misleading
-(SA-02, High). Evidence class: **source-verified** (static; no runtime probe).
+**Status: Partially functional (source-verified).** The seeded pressure reaches persisted crop
+state and harvested yield through the quality integral, but the harvest/zone *profile loss band*
+path is gated on the disease channel (F-01).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence | Class |
+| Path | Live caller | Effect on persisted state | Class |
 |---|---|---|---|
-| Exposed — live path symbols exist | Pass | `pests.ts#advancePestPressure:87`, `#pestSettlementEconomics:820`, `#pestSettledValueFactor:713`; `crop-completion-harvest.ts:1348–1398` | source-verified |
-| Reachable — nightly agronomy caller | Pass | `agronomy.ts:1650–1755`; `tick.ts#runTick:102–104` runs agronomy before finance/scoring | source-verified |
-| Executed — mutation persists | Pass | `advanceFieldCrop` (`crop-completion.ts:1848–1916`) compounds pest quality into `stand.cumulativeQuality`; harvest builds lot at `crop-completion-harvest.ts:1407–1469` | source-verified |
-| Effective — aphid pressure changes lot value | Partial | Yes via `quality.valueFactor` and `harvestedYieldPerAcre` → `valueCentsPerUnit` (1465–1469); **no** via `pestValueFactor` because it uses `diseasePressure` (1358–1366) | source-verified |
-| Effective — economics named correctly | **Fail** | `pestEconomics` (1389–1398, 1580) uses `pressure: diseasePressure` for an aphid profile | source-verified |
-| Observable | Pass | `harvestReport.cumulativeDailyQuality:1474`; `pestEconomics` persisted on lot (`storage-state.ts:111`); advisory `pestPressure` block | source-verified |
-| Settled / durable | Pass | Lot appended to `state.inventory` (`crop-completion-harvest.ts:1661–1666`); grain tank tracks bushels (1687–...); sale reads `valueCentsPerUnit` (`market-sale-paths.ts:643–660`) | source-verified |
-| Repeatable / economical | Not probed | No fixed-seed harvest run (SA-05) | source-verified (limitation) |
+| `advancePestPressure` (`pests.ts:87`) | `agronomy.ts:966` inside `pestPressureComponents`, called by `createAgronomySystem` Night (`agronomy.ts:1688-1806`) | `fieldPestQuality` → `cropQuality.pestQuality` (`agronomy.ts:2066`) → `cumulativeQuality` (`phenology.ts`) → `biologicalYield` at harvest (`crop-completion-harvest.ts:755`) | source-verified |
+| `diseaseInfectionPressure` (`pests.ts:1002`) | `crop-zones.ts:2086` (`cropWeatherStress`) | sets `stand.infectionPressure` only for disease profiles; aphid is excluded by `kind` | source-verified |
+| `sclerotiniaDiseasePressure` (`pests.ts:683`) | `crop-completion-harvest.ts:335` | dry bean / sunflower only; not applied to soybean | source-verified |
+| `pestSettledValueFactor` (`pests.ts:727`) | `crop-completion-harvest.ts:1448`, `crop-zone-commit.ts:679` | `settledValueFactor` → `valueCentsPerUnit` | source-verified (gated, see F-01) |
+| `pestSettlementEconomics` (`pests.ts:852`) | `crop-completion-harvest.ts:1477` | lot `pestEconomics` | source-verified (gated, see F-01) |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and schema:** `harvest_crop` work order via
-  `createHarvestWorkOrder`/scheduler; `manage_harvest action=status` publishes
-  `harvestSummaries` (`lat.md/crops.md:70`); no caller supplies a lot value factor
-  or pest pressure at harvest.
-- **Registration and availability:** work-order tools registered once in the
-  `field_work`/`operations` groups (`lat.md/tool-catalog.md:76–82`).
-- **Handler:** `crop-completion-harvest.ts#applyHarvestCompletion` (1100–1574)
-  builds `diseasePressure` from `stand.infectionPressure` for soybean (1189–1213),
-  resolves `settlementProfile` with `persistedProfileId` (1348–1357), computes
-  `pestValueFactor` (1358–1366) and `pestEconomics` (1389–1398).
-- **Engine mutation:** the nightly agronomy pass stamps
-  `field.cropQuality.settledPestProfileId` (`agronomy.ts:2066–2080`); harvest
-  creates the graded lot (`harvestToInventory` choke point,
-  `lat.md/crops.md:82`) and posts the harvest ledger (`postHarvestLedger`).
-- **Scheduler/Night caller:** `tick.ts#runTick:102–104` canonical order —
-  scheduler completes work orders, agronomy advances pressure/quality, finance
-  and scoring read the settled lot.
-- **Persisted state and invariants:** lot `valueCentsPerUnit`, `grade`,
-  `pestEconomics`, `harvestReport.cumulativeDailyQuality`; `assertStateInvariants`
-  runs after the tick (`tick.ts:117`); harvest-summary invariant
-  (`lat.md/crops.md:70`) reconciles `netCents`.
-- **Observation/alert:** `harvestReport` fields; `get_field_status` / pest desk
-  advisory reads; no hidden pressure (scouting history persists).
-- **Ledger/NAV settlement:** `market-sale-paths.ts#settledLotPriceCents:639–709`
-  uses the lot's `valueCentsPerUnit` (book value) capped by the grade-adjusted
-  market quote; `scoring.ts#computeNav` prices inventory from persisted lots.
-- **Exact source symbols:** `agronomy.ts:940,1691–1755,2066–2080`;
-  `crop-completion-harvest.ts:1095,1147,1197,1348,1363,1389,1465,1580`;
-  `pests.ts#pestSettledValueFactor:713`, `#pestSettlementEconomics:820`;
-  `tick.ts#runTick:83–120`.
+- **Tool/action:** no direct tool; the Night tick drives the pressure.
+- **Registration/availability:** scheduler Night runs `createAgronomySystem` regardless of state
+  (n/a for availability).
+- **Handler → engine:** `fieldPestQuality` (`agronomy.ts:1047`) receives
+  `settledProfile` = `profileForCropState(..., {stage})` and `degreeDays = stand.gddAccrued`.
+- **Persisted state:** `field.cropQuality.pestQuality`,
+  `field.cropQuality.settledPestProfileId`, `field.cropStand.cumulativeQuality`,
+  `field.cropStand.qualityHistory`.
+- **Observation:** `observe-alerts.ts:4622` (advisory `pestPressure`), `observe-views.ts:4611`
+  (advisory band).
+- **Ledger/NAV:** the `pestQuality` channel reaches yield → sale quantity; the `pestValueFactor`
+  channel reaches lot price. Both are persisted at harvest.
+- **Invariants:** `qualityAccumulator.pestQualitySum` finite (`invariants.ts:1262`).
 
-## Finding
+## The gap
 
-**SA-02 (High).** See [findings-and-fixes.md](findings-and-fixes.md). Fix: derive a
-per-guild pressure at harvest and pass the guild matching `settlementProfile.kind`
-to `pestSettledValueFactor`/`pestSettlementEconomics`; keep `diseasePressure` only
-for disease profiles. Positive: severe aphid outbreak lowers `pestValueFactor`
-and `pestEconomics` names aphid pressure. Negative: disease pressure no longer
-moves an insect profile's value factor; zero aphid pressure leaves factor 1.
+`crop-completion-harvest.ts:1261-1292`:
 
-Not a re-opening of V-05: `pestSettledValueFactor` is live and applies the aphid
-profile's `0.2` loss — it is the *pressure argument* (disease-derived) that is wrong.
+```
+} else if ((crop.id === 'corn' || crop.id === 'corn_early' || crop.id === 'soybean') &&
+           (stand.infectionPressure ?? 0) > 0) {
+  diseasePressure = Math.max(0, Math.min(1, stand.infectionPressure ?? 0));
+  ...
+}
+```
+
+`pestValueFactor` (`:1443`) is `1` when `diseasePressure <= 0`, and uses the disease pressure as
+the aphid pressure when it is not. `stand.infectionPressure` is disease-only. Therefore a pure
+aphid-outbreak soybean harvest books no profile band (detailed in F-01).
+
+## Zone parity
+
+`crop-zone-commit.ts:636-686` repeats the same `diseasePressure` gate. Both paths share F-01; the
+duplication is F-09.

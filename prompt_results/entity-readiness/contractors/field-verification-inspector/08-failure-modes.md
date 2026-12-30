@@ -1,34 +1,34 @@
-# Stage 8 — Cancellation, penalties and failure modes
+# 08 — Cancellation, penalties and failure modes
 
-**Verdict: Pass with findings.** Re-runs, unknown ids, phase/state failures and ISSUE outcomes are specific and non-destructive; the advertised rework→clean recovery path is nevertheless dead (VER-H2).
+**Stage verdict: Partial.** Rejections are specific and pre-state-change for most guard paths. `ISSUE_FOUND` has a defined outcome record and rework hours, but its rework path is not actionable for most kinds, the stand_count follow-up causes an invariant rejection that rolls back the check (FVI-02), and a failed ecosystem claim locks the record for the year (FVI-11).
 
 ## Evidence matrix
 
-| Rejection / outcome | Code / reason | Source | Evidence class |
+| Gate | Result | Evidence (source symbol) | Class |
 |---|---|---|---|
-| Unknown/non-complete prior order | `UNKNOWN_WORK_ORDER`, `WORK_ORDER_NOT_COMPLETE` (+ `requiredStatus`) | `scheduler.ts:669-683` | source-verified |
-| Unknown zone | `ZONE_NOT_FOUND` with `fieldId`, `zoneId` | `scheduler.ts:694-699` | source-verified |
-| Invalid check kind | `VALIDATION_ERROR` + `validCheckKinds` | `scheduler.ts:713-722` | source-verified |
-| Machine missing/out of service | `UNKNOWN_ID`, `MACHINE_OUT_OF_SERVICE` | `scheduler.ts:751-760` | source-verified |
-| Operator missing/exhausted | `NO_OPERATOR` (+ `manage_workforce`), `OPERATOR_EXHAUSTED` | `scheduler.ts:775-791` | source-verified |
-| Capacity | `OVER_CAPACITY` + `end_phase` | `scheduler.ts:884-897` | source-verified |
-| Bad condition / low skill / wet grain / no evidence | `worn_machine:`, `low_skill_setup`, `high_moisture_storage`, `missing_record:`, `NO_MOISTURE_READING`, `NO_RATION_RECORD`, `no_filed_practice:` | `verification.ts:293-577`, `:613-625`; `ecosystem-markets.ts:657-662` | source-verified |
-| Duplicate same-day check | `OK` with `duplicate: true`, unchanged state | `scheduler.ts:723-740` | source-verified |
-| ISSUE notice and priced cure | `NOTICE-VERIFY-<id>`, `downstreamCode` | `scheduler.ts:956-1135` | source-verified |
+| Exposed | Pass | `verify_field` codes/handler; `verify_ecosystem_credits` handler | source-verified |
+| Reachable | Pass | All failure paths reachable from normal state (missing work order, bad kind, out of service, exhausted operator, missing evidence) | source-verified |
+| Executed | Partial | Most guards return before mutation; stand_count issue succeeds in logic but its state fails invariants and is rejected by dispatcher | source-verified (no runtime probe) |
+| Effective | Partial | `ISSUE_FOUND` → notice + rework hours + kind-specific charges/docks; no cancel/refund tool; no rework completion writer (FVI-06); later-day repeats re-charge (FVI-08) | source-verified |
+| Observable and recoverable | Partial | Rejection codes are specific (`UNKNOWN_WORK_ORDER`, `WORK_ORDER_NOT_COMPLETE`, `ZONE_NOT_FOUND`, `VALIDATION_ERROR`, `UNKNOWN_ID`, `MACHINE_OUT_OF_SERVICE`, `NO_OPERATOR`, `OPERATOR_EXHAUSTED`, `OVER_CAPACITY`); `get_verification_status`/notices report outcomes; recoverable rework path missing for most kinds | source-verified |
+| Settled and durable | Partial | Failed preconditions leave state unchanged; successful outcomes persist; stand_count failure loses the outcome; ecosystem rejection persists year lock | source-verified |
+| Repeatable and economical | Partial | Re-run same day idempotent; later days re-charge penalties; no credit mint on failure | source-verified |
 
-## Complete trace
+## Trace
 
-- **Tool/action & schema:** `verify_field`; `verify_ecosystem_credits` returns `REJECTED` with `reasons` for a failed claim (`advanced-systems.ts:2280-2289`); `recordChainAudit` downgrades unevidenced `complete` to `missing` (`chain-audit.ts:138-146`).
-- **Registration/availability:** as stage 1.
-- **Handler:** all early returns carry the original `state` unchanged except `OVER_CAPACITY` (returns `activated.state`, stage 5).
-- **Engine mutation:** ISSUE downstream effects are priced once; no failure path posts a credit (`verification.ts:800-804` requires all gates clean).
-- **Scheduler/Night:** no cancellation tool for a verify check; the `-V` order is completed inline, so there is no dangling charge with no result.
-- **Persistence/invariants:** failed checks still persist an ISSUE outcome; `assertVerificationState` validates it.
-- **Observation/alert:** specific reason strings and enabling tools are returned; no harness-crash path for the listed guards (all handler-level returns).
-- **Ledger/NAV:** a failed path cannot mint the clean credit; correction postings are balanced.
-- **Evidence class:** source-verified.
-
-## Findings
-
-- VER-H2 (High): recheck PASS cannot clear an earlier ISSUE because no caller sets `reworkComplete`.
-- VER-C1 (Critical): even a fully clean record cannot mint the credit.
+- **Rejection codes / guards.** 
+  - unknown prior → `UNKNOWN_WORK_ORDER`; not complete → `WORK_ORDER_NOT_COMPLETE`
+  - zone mismatch → `ZONE_NOT_FOUND`; unknown check kind → `VALIDATION_ERROR` with `validCheckKinds`
+  - non-standalone: unknown machine → `UNKNOWN_ID`; condition ≤ 0 or out of service → `MACHINE_OUT_OF_SERVICE`
+  - missing/unknown operator → `NO_OPERATOR`; fatigue ≥ 90 → `OPERATOR_EXHAUSTED`
+  - capacity refusal → `OVER_CAPACITY` with `enablingTool: 'end_phase'`
+  - unknown field → `UNKNOWN_FIELD`
+  - invariant failure → `VALIDATION_ERROR` with reason `INVARIANT_VIOLATION` (dispatcher)
+  - ecosystem: `UNKNOWN_RECORD`, `UNKNOWN_PROGRAM`, `PROGRAM_CONFLICT`, `REJECTED` (with `reasons: ['invalid_evidence']` etc.)
+- **ISSUE_FOUND consequences.** Notice `NOTICE-VERIFY-<verifyId>`; `reworkHours: 1`; missing record → `priceMissingRecord` (ledger debit labor / credit cash, up to 5,000¢ + wellbeing hours); stand_count → re-plant order (invalid); spray_card → neighbour `-5` standing + complaint; feed_audit → 1,500¢ plateau; bin_probe → 5% value cut on matching crop lots; calibration_check → 5,000¢ recalibration ledger charge.
+- **Actionable rework path.** Only `stand_count` tries to create a follow-up order; it is rejected by invariants (FVI-02). Other issue kinds leave the agent to find enabling tools (`repair_machine`, re-calibrate, etc.) without a persisted rework record; the clearing predicate has no writer (FVI-06).
+- **Failed path cannot mint credit.** `auditReady` requires `outcomes.every(PASS)`; `ISSUE_FOUND` also sets `openIssue`; `cleanAuditCreditCents` returns 0. No charge-without-result path for pre-state rejections; the stand_count path is rejected atomically by dispatcher.
+- **Cancellation.** No cancellation tool. Re-running same day returns the recorded outcome; a check cannot be "cancelled" without doing it.
+- **Ecosystem failure.** A missing-evidence call returns `REJECTED` and stamps `status: 'rejected'` for the year; retry with evidence in the same year is refused (`record_not_active`) (FVI-11).
+- **Findings.** FVI-02, FVI-06, FVI-08, FVI-11.
+- **Runtime status.** Not re-probed.

@@ -1,51 +1,103 @@
-# Stage 7 - Profit
+# 07 — Profit: does a fixed-seed 365-day year reward close-out?
 
-Question: does a fixed-seed 365-day year reward timely close-out and punish neglect?
+**Verdict: the live mechanic is consequential (6,000 c vs 65,000 c + 21 days out of service),
+but the published counterfactual lens does not price winterisation at all — it is a 1-day
+soil-fertility transform (F-01).** There is therefore no 365-day end-to-end evidence from the
+benchmark's own profit lane; the reward/punish result below comes from the direct probe
+arithmetic, not from the lens.
+
+## The lens as shipped
+
+`src/farmbench/runner/lifecycle-drivers-environmental.ts:1072`:
+
+```ts
+soilLens(
+  'irrigation-winterisation-farmer',
+  'soil.waterMm + N',
+  FERTILE,
+  DEPLETED,
+  ['winterised', 'burst'],
+),
+```
+
+- `soilLens` builds a `lensSpec` over `soilTransform(...)`, which patches `first.soil` with
+  `FERTILE`/`DEPLETED` (`nitrogenKgHa`, `nitrateNitrogenKgHa`, `ammoniumNitrogenKgHa`,
+  `phosphorusKgHa`, `potassiumKgHa`, `organicMatterPct`, lines 751–766). It does **not** set
+  `waterMm` despite the seam name, and it does **not** touch `winterisedYearIndex` or
+  `burstUntilDay`.
+- `soilLens` sets no `horizonDays`; `runLensCounterfactual` uses
+  `days ?? spec.horizonDays ?? 1` (`src/farmbench/runner/scenario-library.ts:runLensCounterfactual`),
+  so the audit runs **1 day**, not a 365-day year, and even that day has no winterise action in
+  the arm steps (`steps` undefined).
+
+## Runtime evidence (seed 1)
+
+`probes/probe-winterisation.seed1.out` → `profitLensSpec` / `profitLensRun`:
+
+- `seam: "soil.waterMm + N"`, `arms: ["winterised","burst"]`, `metric: "nav"`, `proxy: false`,
+  `horizonDays: null` (defaults to 1).
+- Arm state after the transform:
+
+| | careful (`winterised`) | control (`burst`) |
+|---|---|---|
+| `soil.waterMm` | **140** | **140** |
+| `nitrogenKgHa` | 95 | 20 |
+| `phosphorusKgHa` | 38 | 8 |
+| `potassiumKgHa` | 200 | 70 |
+| `winterisedYearIndex` touched | **false** | **false** |
+| `burstUntilDay` touched | **false** | **false** |
+
+- `computeNav` opening delta: 22,137,700 − 22,009,700 = **128,000 c**, entirely from soil
+  fertility value.
+- `runLensCounterfactual('irrigation-winterisation-farmer', '1')`:
+  `carefulNavCents: 22053421`, `controlNavCents: 21921633`, `navDeltaCents: 131788`,
+  `pass: true`, `proxy: false`. The passing flag proves only that soil fertility adds NAV.
+
+## The real mechanic's economics (seed 1, runtime-probed)
+
+| Decision | Cost | Consequence |
+|---|---|---|
+| Winterise before day 280 | **6,000 c** (`utilities` debit, `cash` credit) | Field stamped; burst check stands down for the crop year |
+| Skip and meet a freeze night | **65,000 c** (`repairs` debit, `cash` credit) + **21 days** `PIPE_BURST_ACTIVE` | Irrigation refused until `repair_burst_pipe` (or day 306) |
+
+Net close-out saving: **59,000 c** per irrigated field per crop year, plus the 21-day irrigation
+outage avoided. The burst fires even on a field with no crop stand (`F-001` had no stand in the
+probe) — it is a property of the system, not of the crop. A full 365-day scripted year was not
+replayed in this pass because a single day of the full dispatcher cascade costs several
+seconds; the 365-day reward claim is therefore `source-verified` (constants/wiring) plus the
+`runtime-probed` day-275/day-285 loop above.
 
 ## What works
 
-- **source-verified** the asymmetry is priced in state: 6,000c (`WINTERISATION_COST_CENTS`) to
-  winterise versus 65,000c (`BURST_PIPE_REPAIR_COST_CENTS`) posted at the burst plus a 21-day
-  irrigation lock (`BURST_REPAIR_WINDOW_DAYS`). The 65,000c is a real ledger `repairs` debit and a
-  `cash` credit, so it reaches NAV.
-- **source-verified** the burst also gates real irrigation orders (`pipeBurstIrrigationGate`), so
-  the lock is not just a notice.
-- **committed-artifact** `docs/reference/scripted-year-baseline.json` records the standard 365-day
-  scripted year as unprofitable on all three seeds (profit -23,045,970 / -27,508,202 / -16,597,981
-  cents) with zero harvested crop lots. The baseline is a generic scripted year, not a
-  winterisation strategy, but it means a profitable year is not demonstrated by any committed
-  artifact.
-- **committed-artifact** the baseline does contain an `irrigation-winterisation-farmer` lens entry
-  (seed 3, metric `nav`, `deltaCents: 142_479`, `pass: true`), so the lens exists in the artifact.
+- The actual decision has a clear asymmetric price and a real cash consequence; the prompt's
+  "cosmetic or consequential" question is answered **consequential** for the *mechanic*.
+- The 6,000 c fee is posted once per crop year and the burst is once per crop year, so the
+  incentive is stable and not farmable.
 
-## Gaps
+## What is broken
 
-- **F2 (Medium, partially resolved):** the lens is nominal only. `soilLens('irrigation-winterisation-farmer',
-  'soil.waterMm + N', FERTILE, DEPLETED, ['winterised', 'burst'])` at
-  `src/farmbench/runner/lifecycle-drivers-environmental.ts:1067-1073` goes through `soilLens`
-  (`427-441`), which only patches the first field's soil with `FERTILE`/`DEPLETED`
-  (`746-761`). Nothing in the transform reads or writes `winterisedYearIndex`, `winterisedDay`,
-  `burstUntilDay`, `pivotUniformityPct`, the repair cost or the irrigation lock; there is no forced
-  freeze and no day advance. It is mechanically the same lens as `rainfall-regime-farmer` with
-  different arm labels, so the committed +142,479c says nothing about the 6,000c-vs-65,000c
-  payoff. No winterisation lens exists in `PAIRED_ENVIRONMENTAL_LENSES`
-  (`1827-1860`, the 365-day paired list), and the baseline has no winterisation mechanic
-  scenario or band.
-- **W8 (Low, new):** even with the real mechanic, the 21-day lock begins after day 280
-  (early October). Ames-normal October minima are about 6 C and the freeze that triggers the
-  burst is more likely in November/December (`src/farmbench/engine/weather.ts:240-257`), i.e. after
-  the irrigation season. The lock's yield consequence is uncalibrated and probably small; the
-  dominant penalty is the flat 65,000c bill.
-- Because the repair is flat (F5), a 40-acre pivot and a 160-acre pivot have identical economics.
+**F-01 (High) — the profit lens is mislabelled and does not exercise the mechanic.**
+It is titled `irrigation-winterisation-farmer` with `winterised`/`burst` arms and `proxy: false`,
+yet it prices soil N/P/K on a 1-day horizon. An agent or auditor reading the lens result would
+conclude the winterisation edge is "priced" when the delta is unrelated to winterisation, and no
+arm actually winterises or bursts a field.
 
-## Fix
+## How to fix
 
-- Replace the soil patch with a real winterisation transform: stamp
-  `winterisedYearIndex`/`winterisedDay` in the careful arm versus leaving them absent in the
-  control, force a post-day-280 freezing night (or run `PAIRED_ENVIRONMENTAL_LENSES` with a
-  365-day horizon and a seeded frost), and measure NAV including the 65,000c repair and lost
-  irrigation days. Publish repair cash, irrigation days lost and yield deltas, and regenerate
-  the reference artifact.
-- Add a winterisation mechanic scenario/band so the payoff is measured rather than inferred from
-  constants, and consider a deadline tied to the freeze forecast (F3) so the lock overlaps the
-  irrigation season.
+1. Replace the `soilLens('irrigation-winterisation-farmer', ...)` entry in
+   `src/farmbench/runner/lifecycle-drivers-environmental.ts` with a paired winterisation
+   transform:
+   - `careful` arm: set `winterisedYearIndex: 0, winterisedDay: 270` on an irrigated field
+     (water right or pivot) and post the 6,000 c `utilities`/`cash` ledger entry.
+   - `control` arm: leave `winterisedYearIndex` unset, set `burstUntilDay: 306` and
+     `burstCostPosted: true`, and post the 65,000 c `repairs`/`cash` ledger entry.
+   - Add `horizonDays: 365` (or a smaller `days` override) and, if keeping the `soil.waterMm + N`
+     seam for another prompt, keep that prompt's own entry (there is a separate
+     `drought-well-capacity-irrigation-supply-farmer` / `dryland-water-stress-farmer` family).
+2. Set `proxy: true` if the lane is intentionally a stand-in, or rename the id to
+   `soil-fertility-farmer` for the existing soil lens so the `irrigation-winterisation-farmer`
+   id is not double-booked.
+3. Regression test: run the lens on a seed where the field is irrigated; assert the careful arm
+   has `winterisedYearIndex` set and the control arm has `burstUntilDay` set, and that the
+   `deltaCents` equals the winterise-vs-burst ledger difference (59,000 c) at minimum.
+

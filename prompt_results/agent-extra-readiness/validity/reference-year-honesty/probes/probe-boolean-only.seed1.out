@@ -1,0 +1,34 @@
+{
+  "probe": "numeric drift (NAV/profit/lots) with a consistent profitable boolean",
+  "mutations": {
+    "seed": "1",
+    "before": {
+      "seed": "1",
+      "outcome": "completed",
+      "openingNavCents": 35110638,
+      "terminalNavCents": 12064668,
+      "profitCents": -23045970,
+      "profitable": false,
+      "harvestedCropLots": 0,
+      "finalHash": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"
+    },
+    "after": {
+      "openingNavCents": 35110638,
+      "terminalNavCents": 12064669,
+      "profitCents": -23045969,
+      "profitable": false,
+      "harvestedCropLots": 7,
+      "finalHash": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b",
+      "outcome": "completed"
+    }
+  },
+  "command": "bun /tmp/ryh-boolean-only-QguvRJ/scripts/check-reference-year.ts --seeds 1 --explain",
+  "exitCode": 1,
+  "stderrLines": [
+    "Reference year drift detected:",
+    "  - terminalNavCents drift for seed 1: 12064669 != 12064668",
+    "  - profitCents drift for seed 1: -23045969 != -23045970",
+    "  - harvestedCropLots drift for seed 1: 7 != 0"
+  ],
+  "verdict": "failed (numeric drift caught)"
+}

@@ -8,6 +8,7 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
+- `lat.md/flowers.md` — ornamental flower enterprise: catalog identity and bunch units, repeat-cut lifecycle, quality/storage/postharvest, cooler capacity and enterprise budget, markets and settlement.
 - `lat.md/land-water.md` — parcel/field state, zones, soil texture, field capacity, trafficability, drainage and irrigation timing.
 - `lat.md/spatial-realism.md`, `lat.md/precision-agronomy.md`, `lat.md/spatial-internals.md` — management zones, zone fan-out, zone commit and heterogeneous-field rollup.
 - `lat.md/crops.md`, `lat.md/crop-operations.md` — bloom/cut windows, stem/bunch yield, grade, cut counters and field history.

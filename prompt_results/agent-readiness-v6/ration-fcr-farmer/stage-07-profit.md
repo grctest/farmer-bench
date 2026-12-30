@@ -1,53 +1,32 @@
 # Stage 7 — Profit
 
-Persona question: reconcile feed purchases, storage loss, treatment cost, weight/condition, mortality, product/cull settlement and NAV across a full season and a second feeding cycle; separate technical support from economic viability.
+**Verdict: Not verifiable for economic viability (source-verified only).**
 
-## Evidence matrix
+## Accounting trace
 
-| Gate | Result | Evidence class | Source |
+| Money / asset leg | Source symbol | Behaviour | Evidence |
 |---|---|---|---|
-| Exposed | Pass | source-verified | Sales/settlement tools: `sell_product`, `manage_livestock action=sell`, `cull_livestock`, `send_to_processing`, `manage_processor_queue`, `sell_forage`; observation `get_nav_breakdown`, `get_balance_sheet`, `get_cash_flow_statement`. |
-| Reachable | Pass | source-verified | Sale gates and processor slot capacity (`livestock-processing.ts#withProcessorSlotBooking`) bounded by state; `sell_product` also available with processed inventory without livestock. |
-| Executed | Pass | source-verified | `postLedgerEntry` (`ledger.ts#postLedgerEntry`) rejects unbalanced postings; Night finance composer (`finance.ts#createFinanceSystem`) sequences >20 passes; `settleDueProcessing` in market-system. |
-| Effective | Pass | source-verified | Every sale debits inventory/head and credits cash/receivable through one path; caller prices ignored/echoed (`PRODUCT_PRICE_ARGS`, `IGNORED_SALE_PRICE_ARGS`); `procedureAdjustedSaleCents` and state-derived grades apply once. |
-| Observable / recoverable | Pass | source-verified | `get_nav_breakdown`/`get_balance_sheet`/`get_cash_flow_statement` from `buildFinancialReport` family; obligations wall in `Observation.cashFlow`; deadline enabling tools. |
-| Settled / durable | Pass | source-verified | `assertStateInvariants` on every dispatch commit (dispatcher.ts L1620), each tick (tick.ts L117), and snapshot load (`persistence/*`); `computeNav` reads posted ledger (`scoring.ts#computeNav` L1032), `profitCents` reconciles opening/terminal NAV (`persisted-json.ts#parsePersistedScore`). |
-| Repeatable / economical | **Not verifiable** | stated setup | No 365-day persona run and no dispatcher probe executed. Source shows the mechanics are repeatable; a second feeding cycle is supported by the same handler/idempotency paths. Profitability cannot be established from source. |
+| Feed purchase | `order_input` → `placeInputOrder` (`registry/inputs.ts:157-470`) | catalog-priced, ledger cash/inventory | source-verified |
+| Feed consumption | `finalizeHerdTick` (`livestock-tick.ts:681-701`) | posts `feed` debit / `inventory` credit for consumed reserve value each tick; ¼-day need per tick so no double book | source-verified |
+| Winter forage top-up | `topUpWinterReserve` (`livestock-tick.ts:1369-1395`) | unconsumed top-up stays in reserve; only consumed value charged | source-verified |
+| Storage loss | `serveInventory`/storage run | inventory lot value reduced on consumption; NAV reads `lot.valueCents` (`scoring.ts:806, 854`) | source-verified |
+| Treatment cost | `postLedgerEntry` veterinary/cash (`registry-livestock.ts:770-795`, `livestock-followups.ts:820-845`) | booked to vet account; copper vet cost `COPPER_POISONING_VET_*` | source-verified |
+| Herd value / mortality | `settleHerdBookValue`, `livestockNavValueCents` (`livestock.ts`; `scoring.ts:698-710, 892`) | head loss writes down `valueCents`; mortality ledger write-off posted (`livestock.ts:657-668`) | source-verified |
+| Feed reserve NAV | `scoring.ts:854-858` | `feedReserveValueCents` carried in the inventory bucket (not double-counted with lot value) | source-verified |
+| Product / cull settlement | `livestockSaleGate`, `sell_product`, `cull_livestock` | gate before cash; `procedureAdjustedSaleCents` applies persisted procedure history at listed outlets | source-verified |
+| NAV | `computeNav` (`scoring.ts:1141`) / `navCore` | sums cash, inventory, livestock, structures, receivables, less liabilities, with holding + forced-liquidation marks | source-verified |
+| Invariants | `assertStateInvariants` (`state/invariants.ts`) | unique ids, finite bounds (`livestock.${id}.feedReserveValueCents` at `:1764`), livestock state invariants (`invariants-livestock.ts:536-562`) | source-verified |
 
-## Technical reconciliation (source-derived, per mechanism)
+## What was and was not done
 
-| Mechanism | Where it posts | Evidence class |
-|---|---|---|
-| Feed purchase / input delivery | `inputs.ts#inputsToolEntries` `order_input` posts at catalog price with `dueDay`/`etaTick` | source-verified |
-| Feed value into herd, then charged on consumption | `registry-livestock.ts#feedLivestock` L904-938 → `livestock.ts#updateLivestock` L285-293, L332-335 | source-verified |
-| Storage loss | `forage.ts` L821/L853 `consumeInventoryQuantity` for spoilage/burn; `storage-logistics.ts#consumeInventoryQuantity` L873 | source-verified |
-| Treatment cost | copper vet ledger (registry-livestock.ts L774-793), routine procedures (`routine-husbandry.ts#applyRoutineProcedure`), vet calls (`call-vet.ts#callVetLivestock`) | source-verified |
-| Weight/condition | `finalizeHerdTick` gain (tick.ts L549-563), `conditionDrift` (reserves.ts L136 → livestock.ts L305-313) | source-verified |
-| Mortality | `settleMortality` (`livestock-tick-helpers.ts`) on Night with book value write-off (`livestock-value.ts#livestockWriteOffEntries`) | source-verified |
-| Product / cull settlement | `sellLivestockProduct`, `sellLivestock`, `cull_livestock`, `send_to_processing` → cash + receivables, book value removal (`livestock-value.ts#livestockSaleBookValueEntries`) | source-verified |
-| NAV | `computeNav` (`scoring.ts#computeNav`), livestock bucket par (holding) / 0.85 (forced), `profitCents` reconciliation | source-verified |
+- **Not done:** no fixed-seed 365-day run, no `bun test`, no full check chain, no live provider, no dispatcher probe. Therefore no profitability claim can be made.
+- **Source-only economic observations:**
+  - The loop conserves value across the purchase → reserve → consumption → NAV chain: feed is an asset transferred from inventory to `feedReserveValueCents`, expensed on consumption, and not counted twice.
+  - The 4×-per-day tick divides the daily requirement by four (`livestock-tick.ts:404-405, 1345, 1370`), so a day's rations are not consumed four times.
+  - Ration incompleteness and hazards produce output multipliers that lower gain/yield and raise health cost, so the economic downside is real in source.
+  - **RF-03** means the advisory feed/water cover the agent sees is not the species need, which could mislead ration planning decisions; that is an economic decision-quality risk even though settlement math is state-driven.
+- **Second feeding cycle:** no code path resets or reuses a feed lot after its quantity reaches zero; a fresh `mix_tmr`/`order_input` starts a new lot with a new id. Repeatability is plausible from source but not runtime-probed.
 
-## Economic viability — separate result
+## Stage verdict
 
-**Not verifiable.** No runtime 365-day run of the ration-FCR strategy was performed (operator forbade tests; no live model provider; fixed-seed dispatcher probe not authorized). Committed artifacts are dated evidence only:
-
-- `CHANGELOG.md` L157 (committed-artifact): the scripted reference lens left "only seed 3 ... profitable".
-- `CHANGELOG.md` L162 (committed-artifact): "seed 1 of the scripted reference is now unprofitable".
-- These are generic/scripted-reference facts, **not** the ration-FCR persona; the prompt explicitly forbids inferring persona profitability from seed 1 or the generic reference year.
-- `lat.md/scoring.md` / `lat.md/provenance-integrity.md` (committed-artifact): NAV basis, forced-liquidation haircuts and portable seals are documented; source-verified implementations exist, but no persona outcome was measured.
-
-A credible profitability test would require a fixed-seed (`--seed 1`) 365-day tool-call run restricted to feed/water/mix actions, recording NAV, feed spend, treatments, mortality and product/cull receipts, then a second cycle — explicitly out of scope for this source-only audit.
-
-## Full trace
-
-- **Public tool/action + schema:** settlement sales + finance reads (above).
-- **Registration/availability predicate:** sales gated by domain/inventory; finance reads phase `*` or M/A/E as declared.
-- **Handler:** sale handlers in `registry-livestock*.ts`, `animal-care.ts`, `markets.ts`; finance reads in `finance.ts`/`observability.ts`.
-- **Engine mutation:** `postLedgerEntry`, `removeHeadAndValue`, `consumeInventoryQuantity`, `settleMortality`.
-- **Scheduler/Night caller:** Night finance composer (`finance-system.ts#createFinanceSystem`), market settlement (`market-system.ts#settleDueProcessing`), livestock Night tick.
-- **Persisted state/invariants:** ledger journal, `finance.cashCents`, receivables, inventory, livestock value, NAV; `assertStateInvariants` across tick/phase/year boundary.
-- **Observation/alert:** `buildObservation` (`observe.ts#buildObservation`), `get_nav_breakdown`, deadlines/obligations.
-- **Ledger/NAV settlement:** double-entry with monotonic `POST-` ids surviving replay (`lat.md/finance.md#Ledger`); `assertLedgerBalanced` each invariant pass.
-- **Exact source symbols:** `ledger.ts#postLedgerEntry`/`#postOnceKeyedLedgerEntry`/`#assertLedgerBalanced`, `scoring.ts#computeNav`/`#bankruptcyReason`, `state/invariants.ts#assertStateInvariants`, `observe.ts#buildObservation`, `observe-alerts.ts#herdDecisionProjection`/`#noticeEnablingTool`/`#namedDeadlines`, `livestock-value.ts#removeHeadAndValue`/`#livestockSaleBookValueEntries`/`#livestockWriteOffEntries`.
-
-**Stage verdict: technically fully supported; economically not verifiable** from a source-only audit. **Evidence class: source-verified** for mechanics; **committed-artifact** for dated profitability prose; no runtime-probed claims.
+The accounting chain is single-source and consistent across ledger, NAV and invariants by source inspection. Economic viability is **not verifiable** without a fixed-seed 365-day run.

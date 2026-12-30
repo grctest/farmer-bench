@@ -1,59 +1,72 @@
-# Stage 3 — Storage composition: does `mycotoxinRiskIndex` combine moisture, temperature and hours into a bounded index from state?
+# Stage 3 — Storage composition
 
-**Question (prompt §3.3):** does `mycotoxinRiskIndex` combine moisture, temperature and hours into
-a bounded index from state, with field DON composing into one grade?
+## Scope
 
-**Verdict: WORKS (source-verified).**
+Does `mycotoxinRiskIndex` combine moisture, temperature and wet-holding hours into a
+bounded index derived from state?
 
-## What works
+## What the design docs promise
 
-- `mycotoxinRiskIndex` (`src/farmbench/engine/drying.ts:1330-1374`) is bounded to `[0,100]`:
-  `index = clamp(wetness × warmth × storageHours × coefficient, 0, 100)` where
-  `wetness = max(0, moisture − 14)` and `warmth = max(0, grainTemperatureC − 10)`. It validates
-  inputs (`assertPercentage`, temperature ∈ [−40,70], finite non-negative hours).
-- The **single composition authority** is explicit: the function ends with
-  `return donAdjustedMycotoxinRisk(index, context?.donRiskPct)` (`:1370-1373`).
-  `donAdjustedMycotoxinRisk` (`crop-quality.ts:1915-1927`) returns
-  `clamp(max(baseRiskIndex, fieldRiskPct), 0, 100)`, so a cool dry bin cannot hide field DON and
-  a clean field cannot inflate a warm storage index. This matches
-  `lat.md/precision-agronomy.md#Pest pressure` and `lat.md/crop-operations.md#Hauling and storage`.
-- Catalog-awareness: `mycotoxinRiskContextForLot` (`drying.ts:1272-1292`) resolves the
-  grain-handling profile by `grainHandlingCropIdFor` (corn_early → corn, `:424`) and carries
-  `equilibriumMoisturePct` (from aeration) and `donRiskPct`. `mycotoxinCoefficientForProfile`
-  (`:1301-1321`) derives the mould coefficient from `safe_storage_moisture_pct.max` and
-  `test_weight_lb_per_bu.max`, clamped to `[0.9,1.25]×[1,1.6]`; corn resolves to exactly the
-  legacy `MYCOTOXIN_RISK_COEFFICIENT = 0.02`, while lighter grains (e.g. oats) are higher.
-  Equilibrium moisture can only lower realized moisture (`:1347-1354`).
-- State-driven clocks: `advanceWetHoldingClocks` (`storage-logistics.ts:796-846`) increments
-  `wetHoldingHours`; `applyCoStoredRiskIndexesNight` (`drying.ts:1607`, wired at
-  `market-system.ts:755`) stamps each lot's bounded co-stored mate indexes nightly;
-  `ownMycotoxinRiskIndexForCoStorage` (`drying.ts:1561-1575`) derives each lot's own index from the
-  same persisted moisture, bin temperature, wet hours and DON that the sale gate reads.
-  `coStoredMycotoxinRisk` (`drying.ts:1541-1552`) adds a capped contagion share (25 % of the
-  wettest mate, cap 25 points) — moving the wet lot out for
-  `CO_STORAGE_ISOLATION_COST_CENTS` removes it.
-- Aeration/dried resolution: `aeratedMoisturePct` (`drying.ts:1209`) and `clearWetClockIfDry`
-  (`:435`) give the agent a real cool-dry action path; drying conserves dry matter and clears the
-  wet clock only at a published safe-moisture ceiling.
+- `lat.md/crop-operations.md#Hauling and storage` — `MYCOTOXIN_RISK_COEFFICIENT` is
+  0.02 against wetness over 14% and warmth over 10 °C; at index 50
+  (`SAMPLE_GRADE_MYCOTOXIN_THRESHOLD`) `effectiveGradeForLot` grades the lot
+  `sample` at every grain outlet; an aerated equilibrium moisture can only lower the
+  index while its stamp stays valid.
+- `lat.md/precision-agronomy.md#Pest pressure` — the DON floor composes inside
+  `mycotoxinRiskIndex` via `donAdjustedMycotoxinRisk`.
 
-## What is weak (findings F4, F5; not broken)
+## What the code does (source-verified)
 
-- **F4 (Low):** the gate is a hard step — `risk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD (50)` →
-  `sample` (`drying.ts:1472`), with no graduated dockage band below the threshold. A lot scoring
-  49 is priced as top grade.
-- **F5 (Low):** `MYCOTOXIN_RISK_COEFFICIENT = 0.02` (`drying.ts:1236`), the 14 % moisture base and
-  10 °C warmth base (`:1355-1356`) are not registered in `PROVISIONAL_REGISTER`
-  (`catalog/provisional.ts`) and have no calibration band (`validity/calibration.ts`) — the
-  mechanics are deterministic but their calibration is unattested.
+`src/farmbench/engine/drying.ts#mycotoxinRiskIndex`:
 
-## How to fix
+```
+wetness = max(0, effectiveMoisturePct - 14)
+warmth  = max(0, grainTemperatureC - 10)
+index   = clamp(0, 100, wetness * warmth * storageHours * coefficient(profile))
+return donAdjustedMycotoxinRisk(index, donRiskPct)
+```
 
-- F4: introduce a single published risk→dockage band (e.g. linear haircut from 30→50) inside
-  `settlementGradeCapForLot` / `effectiveGradeForLot` so the index degrades price continuously,
-  keeping one authority.
-- F5: register the coefficient and bases as provisional estimates with source rows and a
-  `CALIBRATION_BANDS` entry.
+- `effectiveMoisturePct = min(moisture, equilibriumMoisturePct)` when a valid
+  aeration equilibrium exists (can only lower).
+- `mycotoxinCoefficientForProfile` derives the coefficient from the catalog
+  `safe_storage_moisture_pct.max` and `test_weight_lb_per_bu.max`
+  (e.g. wheat 15/13.5 × 50/60 ⇒ 0.02222).
+- `donAdjustedMycotoxinRisk` (`src/farmbench/engine/crop-quality.ts:2099`) returns
+  `clamp(0, 100, max(baseIndex, donRiskPct))` — a floor, never an inflator.
+- `ownMycotoxinRiskIndexForCoStorage` (drying.ts:1653) builds the same context from
+  lot state; `effectiveGradeForLot` (drying.ts:1474) adds the co-storage contagion
+  uplift and compares to `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD` (50).
 
-**Intent cited:** `lat.md/crop-operations.md#Hauling and storage`,
-`lat.md/precision-agronomy.md#Pest pressure`, `lat.md/environmental-systems.md#Environmental
-readiness integration`. **Evidence:** source-verified; no runtime probe.
+## Runtime evidence (runtime-probed)
+
+`probes/probe-orientation-composition.seed1.out` → `composition`:
+
+| Check | Result |
+|---|---|
+| Cool dry (12%, 8 °C, 0 h) | `0` |
+| Moisture sweep (16→22 at 25 °C, 48 h) | `0 → 28.8 → 57.6 → 100` (monotone) |
+| Temperature sweep (5→40 °C at 20%, 48 h) | `0 → 0 → 57.6 → 100 → 100` (monotone) |
+| Hours sweep (0→72 at 20%, 20 °C) | `0 → 14.4 → 28.8 → 57.6 → 86.4` (monotone) |
+| Extreme (100%, 70 °C, 1000 h) | `100` (bounded) |
+| At/below safe moisture, 60 °C, 1000 h | `0` (no risk without wetness) |
+| DON floor on a cool dry bin (`12%, 15 °C, 0 h, DON 75`) | `75` |
+| `donAdjustedMycotoxinRisk` checks | floor 80, clean 20, clamps 200 → 100 |
+| Profile context at 16%, 30 °C, 60 h | `48` without profile, `53.33` with wheat profile |
+| Aeration equilibrium cap (eq 13%) | `0` (equilibrium only lowers) |
+
+- **Works:** the index is a pure state composition, bounded 0–100, monotone in all
+  three drivers, cleared by aeration equilibrium, and floored by field DON.
+- **Caveat (readout, not composition):** the sales readout computes the same inputs
+  with a hardcoded 25 °C and no profile, so its published index can disagree with the
+  composition above (see Stage 1 and F-04).
+- **Caveat (temperature source):** `grainTemperatureC` is not stamped at harvest — it
+  is only written by `bin_entry` (air temperature) and carried through haul
+  (`src/farmbench/engine/bin-entry.ts:227`, `src/farmbench/engine/crop-haul.ts:603`).
+  Absent that, the gate uses the 20 °C default from `lotBinTemperatureC` and the
+  storage readout uses 25 °C (`PROVISIONAL_GRAIN_TEMPERATURE_C`).
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: **works as designed** (bounded, monotone, DON-floored); reader temperature
+  default mismatch is reported as F-09.

@@ -1,39 +1,51 @@
-# Stage 5 — Settings, calibration: best and worst
+# 05 — Settings and calibration
 
-**Stage verdict: Fully functional (no fake roller calibration)**
-**Evidence class: source-verified** (static). No runtime probe was performed; no dispatcher success is claimed.
-
-## Scenario / provenance
-Seed / ruleset / opening scenario / horizon: **none used** (source-only). The roller has no planter/sprayer/combine calibration surface; only tyre-pressure calibration and the `wheel_ballast_package` factory option are modelled where applicable.
-
-## Requirement
-`CALIBRATION_KINDS`/`CALIBRATION_INTERVAL_DAYS` must not silently apply a fake roller overdue; `applyCalibrationConsequences` changes real state only for a genuinely out-of-tolerance configured implement; stale settings disclosed via observation.
+**Verdict: Fully functional (source-verified)**
 
 ## Evidence matrix
 
-| Gate | Verdict | Source symbol | Evidence |
-|---|---|---|---|
-| No roller calibration kind | Pass | `calibration.ts#CALIBRATION_KINDS` (39-55) | Exactly `['planter','sprayer','combine','tyres']`; no `roller`/`roll`. `CALIBRATION_INTERVAL_DAYS` = planter 365, sprayer 180, combine 365, tyres 365 — none keyed to the roller. |
-| No fake overdue stamped at purchase | Pass | `machinery.ts registry:1238-1248` `kitCalibrationDays`/`deliveredCalibrationDays` keyed by `equipment.capabilities` | Roller capabilities `['roll']` → no calibration kind → `calibrationDays` not stamped. |
-| Consequences live caller | Pass | `machinery-system.ts:665` calls `applyCalibrationConsequences`, defined at 1215 | Changes state (e.g. sprayer over-apply, planter seed error, tyre fuel uplift) only when a valid kind is overdue; `calibrate` tool requires a catalog-applicable kind. |
-| Tyre/ballast where exposed | Pass | `calibration.ts#tyreFuelUpliftPct` (352-354), `machinery-configure.ts` factory options incl. `wheel_ballast_package` | Tyre pressure is a publication (`SOFT_TYRE_FUEL_UPLIFT_PCT` 8%) consumed in fuel/draft uplift; ballast is a priced/stamped weight option, not a fake roller calibration. |
-| Stale setting disclosed | Pass | `observe-alerts.ts` `CALIBRATION_STATUS` notice (machinery-system.ts:709-726), `get_machinery_status` `combineSettings`/calibration status | Observation publishes calibration status; overdue consequences carry notices, not silent yield loss only. |
+| # | Check | Source symbol | Evidence class | Result |
+|---|---|---|---|---|
+| 1 | Calibration kinds are the authored set | `CALIBRATION_KINDS` (`src/farmbench/engine/calibration.ts`) | source-verified | PASS — planters/sprayer/combine/tyres/cultivator_depth/irrigation/tmr_mixer/thermostat/milking_parlor/mower/baler/mulcher; **no** roller kind |
+| 2 | Intervals are the published set | `CALIBRATION_INTERVAL_DAYS` | source-verified | PASS — planter 365, sprayer 180, combine 365, tyres 365, etc. |
+| 3 | A roller has no calibration routine | `calibrationKindsForMachine` (`machinery-logistics.ts`) → `byKind[entry.kind] ?? []` — no `roller` mapping | source-verified | PASS — returns `[]`; `calibrate_equipment` refuses with `CALIBRATION_NOT_APPLICABLE`, `validKinds: []`, `reason: 'this implement has no calibration routine'` |
+| 4 | Buying a roller does not mint a fake calibration stamp | `deliveredCalibrationDays` (only `plant`/`spray`/`harvest` capabilities stamp a kind) | source-verified | PASS — the roller's `capabilities: ["roll"]` stamps nothing, so no phantom overdue |
+| 5 | `applyCalibrationConsequences` skips a roller | `applyCalibrationConsequences` (`machinery-system.ts`) dispatches only on `spray`/`plant`/`irrigate_run`/`till` operations | source-verified | PASS — a roll order is not in any of those branches |
+| 6 | Tyre / ballast configured settings are modeled where exposed | `configure_machine` (`ballastKg`), `machineWeightFuelUpliftPct` (fuel uplift), `tyrePressureKpa` in the fallback schema | source-verified | PASS — ballast is a real `configure` stamp that lifts fuel burn; the roller catalog publishes no tyre/track setting so none is invented for it |
+| 7 | Configure is gated early (service / laid-up) | `checkMachineConfigure`; `configureMachineToolEntry` binding preflight | source-verified | PASS |
+| 8 | Stale calibration is disclosed, not silently lost | `CALIBRATION_STATUS` notice in `createMachinerySystem`; `get_machinery_status.calibration` (`rows`, `overdueKinds`) | source-verified | PASS — for an implement with no kinds this reads an empty row set |
 
-## Complete trace
-- **Public tool/action + schema:** `calibrate` tool (machinery-logistics.ts `calibrateToolEntry`) requires a catalog-applicable `kind`; roller has none so no valid roller calibration call exists.
-- **Registration / availability predicate:** calibration kinds are a closed const union; `applyCalibrationConsequences` runs on real ticks in the machinery system.
-- **Handler:** `applyCalibrationConsequences` gates on persisted `calibrationDays` and `CALIBRATION_INTERVAL_DAYS`, writes only for configured implements with a valid kind.
-- **Engine mutation:** condition/NAV/fuel-uplift state for genuine overdue kinds; none for the roller.
-- **Scheduler/Night caller:** `machinery-system.ts:665` every phase.
-- **Persisted state / invariants:** `state.extendedSystems.calibration`, `machine.calibrationDays`; invariants at effect/tick boundaries.
-- **Observation / alert:** `CALIBRATION_STATUS` notice; `get_machinery_status` calibration fields; enabling tools disclosed.
-- **Ledger / NAV settlement:** a genuine calibration consequence can alter resale/uplift through shared seams; none for the roller.
-- **Exact source symbols:** `engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#tyreFuelUpliftPct`; `engine/machinery-system.ts#applyCalibrationConsequences`; `tools/registry/machinery-logistics.ts#calibrateToolEntry`.
+## Trace
 
-## Resolved since prior audit
-- **ROLL-NO-CALIBRATION (historical):** resolved — current `CALIBRATION_KINDS` has no roller kind, and purchase stamping is capability-keyed, so no fake roller overdue is created. Confirmed from current source.
+- **Public tools / actions / schemas.** `calibrate_equipment` (order 69, phase `M/A/E`, generated
+  schema with `machineId`/`kind`/`workerId`); `configure_machine` (order 47.5, phase `M/A/E`);
+  `get_machinery_status` (phase `*`) exposes `calibrationDays` and the projected `calibration` rows.
+- **Registration and availability predicate.** `machineryToolEntries` → `TOOL_REGISTRY`; phase gate
+  only.
+- **Handlers.** `calibrateToolEntry` (`src/farmbench/tools/registry/machinery-logistics.ts`),
+  `configureMachineToolEntry` (`src/farmbench/tools/registry/machinery-configure.ts`).
+- **Engine mutation.** `calibrate_equipment` writes `machine.calibrationDays[kind]` and consumes
+  worker hours; `configure_machine` writes `machine.configure` (`ballastKg`, options) and
+  `machine.attachmentId`.
+- **Scheduler / Night caller.** `applyCalibrationConsequences` runs on the per-tick machinery pass
+  (calibrated consequences for sprayer/plant/irrigation/till only); `machineWeightFuelUpliftPct`
+  runs in the fuel burn path (see 06).
+- **Persisted state and invariants.** `machine.calibrationDays`, `machine.configure`,
+  `machine.attachmentId`; `assertStateInvariants` bounds `configure.ballastKg`.
+- **Observation / alert.** `get_machinery_status` publishes `calibration` and `installOptions`;
+  the `CALIBRATION_STATUS` notice is emitted each tick when a calibration seam is present.
+- **Ledger / NAV settlement.** Calibration does not post cash directly (worker hours settle through
+  payroll); ballast changes fuel burn → fuel ledger debit.
+- **Exact source symbols.** `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`,
+  `src/farmbench/engine/calibration.ts#CALIBRATION_INTERVAL_DAYS`,
+  `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences`,
+  `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`,
+  `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`.
+- **Evidence class:** `source-verified`; `tests/unit/entity-readiness/equipment-roller.test.ts`
+  (R-01/R-13) asserts a roller refuses calibration with `CALIBRATION_NOT_APPLICABLE` and
+  `validKinds: []` and leaves state untouched (`committed-artifact`).
 
-## Findings
-None at this stage.
+## Findings raised
 
-Back to the [pack index](README.md).
+None for the roller. (Carried open: ROLLER-R-02 `crustingStandFactor` deprecated alias — not a
+calibration item; it is tracked in `findings-and-fixes.md` and stage 10.)

@@ -1,47 +1,47 @@
-# Stage 5 — Bin entry
+# 05 — Bin entry
 
-**Stage verdict: Partially functional.** Both public paths (`bin_entry` and `manage_storage action=enter_bin`) converge on `engine/bin-entry.ts#performBinEntry`, with state-derived oxygen/harness/observer/crust gates, denial notices, unique entry ids, dust/fire loss posting and an invariant. Two gaps: the two paths feed *different air inputs* into the shared engine (WS-05), and the oxygen gate can never fire from agent-reachable state (WS-10). The `bin_entry` description also overstates the denied-entry consequence (WS-08).
+## Persona intent checked here
+
+Gate confined-space grain-bin entry on oxygen, crusting, harness and a live standby observer, record denied entries safely, price dust/fire loss, and keep both public entry surfaces at parity.
+
+## Tools, schema and registration
+
+| Public tool / action | Provider schema keys | Phase | Handler |
+|---|---|---|---|
+| `bin_entry` | `lot_id`/`lotId`, `oxygenPct`, `crustedGrain`, `harnessUsed`, `standbyObserver`, `grainTemperatureC`, `structure_id`, … | M/A/E | `operationsToolEntries` (`tools/registry/operations.ts:727`) |
+| `manage_storage action=enter_bin` | same shared keys plus `action` | M/A/E | `storageToolEntries` (`tools/registry/storage.ts:2593`, `enterBin` at 1039) |
+| `manage_storage action=assign_bin_observer` | `worker_id`/`workerId` | M/A/E | `assignBinObserver` (`storage.ts:1135`) |
+| `get_bin_safety_status` | `lot_id`/`lotId`, `structure_id` | `*` | `infrastructureToolEntries` (`infrastructure.ts:539`) |
+
+## Shared engine path
+
+- `resolveBinEntryInput` (`tools/registry/infrastructure.ts:92`) validates caller attestation shapes for both tools, then `resolveBinEntrySafety` (`engine/bin-entry.ts:62`) derives `oxygenPct` from a persisted probe or the fresh-air default `21`, harness from a persisted harness lot or `fall_harness` PPE stock, and the observer from the persisted `standbyObserverId` (must be an available, non-owner employed hand). Caller `oxygenPct`/`crustedGrain`/`harnessUsed`/`standbyObserver` are echoed in `ignoredArgs`, never trusted.
+- `binEntryAllowed` (`engine/drying.ts:1946`) denies oxygen < 19.5 %, crusted grain, missing harness or missing observer; `performBinEntry` (`bin-entry.ts:177`) derives crusting from the lot's `wetHoldingHours > wetHoldingLimitHours`, persists the entry atmosphere, emits a `BIN_ENTRY_DENIED` notice on refusal (not a `recordSafetyIncident` charge) and records the attempt via `recordBinEntry` (`bin-entry.ts:345`).
+- `recordBinEntry` allocates a per-day sequence id `BIN-ENTRY-<year>-<day>-<n>`, caps history at `MAX_BIN_ENTRIES = 40`, and when the dust/fire index exceeds `60` destroys 2 % of bushels and 10 % of lot value, regrades `smoke_damaged`, and posts a balanced `losses`/`inventory` ledger entry. `binDustFireRisk` (`bin-entry.ts:158`) reuses the mycotoxin moisture/temperature/wet-hours curve with a humidity multiplier.
+- `assertBinEntryState` (`bin-entry.ts:445`) is registered in `assertStateInvariants` (`engine/state/invariants.ts:227`) and runs after every tool mutation and tick.
+
+## Parity defect
+
+- **F-01**: `manage_storage action=enter_bin` calls `authorizeStorageEntry` (`engine/infrastructure-assets.ts:2335`) for lots that carry a `storageStructureId` — refusing at/above `STORAGE_DUST_REFUSAL_THRESHOLD` and warning when advisory — before entering `performBinEntry`. The `bin_entry` handler jumps straight to `performBinEntry`, so the structure dust-load gate and dust warning are **not** enforced on that surface. Everything else (safety resolution, record, loss, invariant) is shared.
+- **F-08**: the `bin_entry` tool description says "a denied entry records a safety incident", but the engine deliberately records a denial notice without calling `recordSafetyIncident` (no incident increment and no 5,000c cost). `get_safety_status.recentNotices` also filters out `BIN_ENTRY_DENIED` and `BIN_DUST_FIRE_LOSS`.
 
 ## Evidence matrix
 
-| Claim | Source symbol / line | Evidence class | Status |
-|---|---|---|---|
-| `bin_entry` registered once, operations domain, order 59.8, M/A/E | `src/farmbench/tools/registry/operations.ts#operationsToolEntries` (line 666) | source-verified | pass |
-| `manage_storage action=enter_bin` dispatches to the same engine path | `src/farmbench/tools/registry/storage.ts#storageToolEntries` line 2382 → `#enterBin` line 1026 | source-verified | pass |
-| Both paths validate caller shapes through `resolveBinEntryInput` before entry | `src/farmbench/tools/registry/infrastructure.ts#resolveBinEntryInput` (line 83); `operations.ts` line 674; `storage.ts` line 1032 | source-verified | pass |
-| Oxygen/crust/harness/observer derives from persisted state; caller attestations ignored and echoed | `src/farmbench/engine/bin-entry.ts#resolveBinEntrySafety` (lines 61–126), `#BIN_ENTRY_SAFE_OXYGEN_PCT` (line 39) | source-verified | pass |
-| Gate implementation requires oxygen ≥19.5%, no crust, harness and standby observer | `src/farmbench/engine/drying.ts#binEntryAllowed` (line 1863) | source-verified | pass |
-| Standby observer must be an available, non-owner hired worker; assigned through `manage_storage action=assign_bin_observer` | `src/farmbench/tools/registry/storage.ts#assignBinObserver` (lines 1056–1113) | source-verified | pass |
-| Harness gate satisfiable by stocked `fall_harness` PPE (public `buy_ppe`) | `bin-entry.ts#resolveBinEntrySafety` lines 80–85 | source-verified | pass |
-| Crusting derived from persisted lot `wetHoldingHours > wetHoldingLimitHours` | `bin-entry.ts#performBinEntry` lines 207–215 | source-verified | pass |
-| Denied entry records `BIN_ENTRY_DENIED` notice (no incident cost/count) | `bin-entry.ts` lines 242–263 | source-verified | pass (code) / **WS-08** (doc drift) |
-| High-risk allowed entry posts 10% value + 2% bushels loss, regrades `smoke_damaged`, unique id, 40-record cap | `bin-entry.ts#recordBinEntry` (line 344), `#BIN_DUST_FIRE_LOSS_THRESHOLD` (line 143), `#MAX_BIN_ENTRIES` (line 140) | source-verified | pass |
-| Invariant validates entry state and is called from the hub | `bin-entry.ts#assertBinEntryState` (line 444); `engine/state/invariants.ts` lines 12, 234 | source-verified | pass |
-| `bin_entry` uses live weather `tMaxC` / `relativeHumidityPct` as air | `operations.ts` lines 679–694 | source-verified | **WS-05** |
-| `enter_bin` and `get_bin_safety_status` use `storageAirForDay` = mean(tMin,tMax) / weather RH | `storage.ts#enterBin` line 1041; `infrastructure.ts` line 537; `engine/storage-logistics.ts#storageAirForDay` lines 282–312 | source-verified | **WS-05** |
-| No public tool writes `binEntrySafety.oxygenPct`; gate always falls back to 21% fresh air | grep of `src/farmbench` finds writers only for `standbyObserverId` (`storage.ts` line 1106); `resolveBinEntrySafety` lines 65–73 | source-verified | **WS-10** |
-| `get_bin_safety_status` discloses per-lot pre-entry gates and dust/fire risk | `infrastructure.ts` lines 550–585 | source-verified | pass |
+| Claim | Exact symbol | Evidence class |
+|---|---|---|
+| Caller oxygen/harness/observer attestations are ignored and echoed | `engine/bin-entry.ts#resolveBinEntrySafety` (62) | source-verified |
+| Oxygen/gate thresholds (21 % default, <19.5 deny) | `engine/bin-entry.ts#BIN_ENTRY_SAFE_OXYGEN_PCT`, `engine/drying.ts#binEntryAllowed` | source-verified |
+| Both tools share `performBinEntry` / `recordBinEntry` | `operations.ts` (727), `storage.ts` (1039), `engine/bin-entry.ts` (177, 345) | source-verified |
+| `manage_storage` alone applies the structure dust gate | `storage.ts#enterBin` (1039) → `infrastructure-assets.ts#authorizeStorageEntry` (2335) | source-verified |
+| Dust/fire loss threshold, shares and ledger posting | `engine/bin-entry.ts#recordBinEntry` (345) | source-verified |
+| Bin-entry invariants are registered | `engine/state/invariants.ts` (227) | source-verified |
+| Denied entry is a notice, not a `security` incident | `engine/bin-entry.ts#performBinEntry` (177) | source-verified |
 
-## Complete trace
+## Stage assessment
 
-**Public tool / action + schema.** `bin_entry` (`action:'bin_entry'`, M/A/E; provider keys include `lotId`/`lot_id`, `oxygenPct`, `crustedGrain`, `harnessUsed`, `standbyObserver`, `grainTemperatureC`, `days`, plus generic identity keys). `manage_storage` (`action:'manage'`, order 25, M/A/E) supports `enter_bin`, `assign_bin_observer`, `bin_prep_status` (`storage.ts` line 2353). `get_bin_safety_status` (`*`, keys `lotId`, `structureId`). Exact key lists: `input-schema-fallbacks.json#tools.{bin_entry,manage_storage,get_bin_safety_status}`.
+- **Exposed / reachable**: pass for both handlers.
+- **Executed / effective**: pass on the safety gates and loss path; **partial parity** because of F-01.
+- **Observable / recoverable**: partial — denials name `manage_storage`, but `get_safety_status` does not surface them and the tool description overclaims an incident (F-08).
+- **Settled / durable**: pass — balanced ledger entry, bounded state, invariant coverage.
+- **Runtime**: not probed.
 
-**Registration and availability predicate.** `registry.ts#TOOL_REGISTRY` (line 844), `TOOL_BY_NAME` (line 908), `availableToolsForState` (line 1054). Neither entry has a domain prerequisite; both are admitted in M/A/E. Source-verified.
-
-**Handler.** `operations.ts` line 672 (`resolveBinEntryInput` → `weatherForRunDay` → `performBinEntry`) and `storage.ts#enterBin` line 1026 (`resolveBinEntryInput` → `storageAirForDay({}, storageWeather(...))` → `performBinEntry`). Source-verified.
-
-**Engine mutation.** `performBinEntry` stamps missing grain atmosphere on the lot, emits a denial notice when the gate fails, always calls `recordBinEntry`, and for allowed high-risk entries posts the dust/fire ledger loss and regrades the lot. `recordBinEntry` derives its unique id from the persisted high-water suffix for the year/day. Source-verified.
-
-**Scheduler / Night caller.** No scheduler or Night caller is required: entry is a synchronous tool mutation. Persisted atmosphere is consumed later by Night heating and the sale-grade gate (`bin-entry.ts` lines 222–241 comment; `lat.md/environmental-systems.md` line 49). Source-verified.
-
-**Persisted state and invariants.** `extendedSystems.binEntries` (≤40) and `extendedSystems.binEntrySafety.{oxygenPct,harnessLotId,standbyObserverId}`; `invariants.ts#assertStateInvariants` calls `assertBinEntryState` (line 234). Source-verified.
-
-**Observation / alert.** `get_bin_safety_status` reports `entrySafety` (oxygen source, harness, observer) and per-lot `binEntry` verdict plus dust/fire risk and `enablingTool: 'bin_entry'` (`infrastructure.ts` lines 558–584); denial notice carries `enablingTool: 'manage_storage'`. Source-verified.
-
-**Ledger / NAV settlement.** Dust/fire loss posts `losses` debit / `inventory` credit (`bin-entry.ts` lines 403–411) and reduces lot `quantity`/`valueCents`, so NAV inventory and cash accounts stay reconciled through `ledger.ts#postLedgerEntry` (line 150) / `scoring.ts#scoreFarmRun` (line 1291). Denied entry posts no ledger cost. Source-verified.
-
-**Exact source symbols (index):** `tools/registry/operations.ts#bin_entry`; `tools/registry/storage.ts#enterBin#assignBinObserver#storageToolEntries`; `tools/registry/infrastructure.ts#resolveBinEntryInput#get_bin_safety_status`; `engine/bin-entry.ts#performBinEntry#recordBinEntry#resolveBinEntrySafety#binDustFireRisk#assertBinEntryState`; `engine/drying.ts#binEntryAllowed`; `engine/storage-logistics.ts#storageAirForDay`; `engine/state/invariants.ts#assertStateInvariants`.
-
-## Resolved since prior audit (this stage)
-
-- **Bin-entry parity via `performBinEntry`** — both public handlers now call the same engine function with the same gate resolution. Source-verified. The remaining split is the *air input* passed into that function (WS-05), not the gate logic.

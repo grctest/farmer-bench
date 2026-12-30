@@ -1,36 +1,49 @@
 # Gate 1 — Triggerable and reachable
 
-**Verdict: Partially functional.** Every core block action is reachable through a registered
-public tool, and winter injury is reachable through the live Night agronomy path. Disease
-pressure, the block-aware frost *harvest* gate and skipped-year marking have no live writer /
-caller, so their scenarios are not reachable end-to-end.
+Verdict: **PASS (source-verified; runtime not re-probed)**. The public perennial surface reaches establishment, both care actions, harvest, sale, paid disposal, removal and observation. Two helper-only consequence paths (`recordBlockSkippedYear`, `recordBlockDiseasePressure`) are registered in no public tool and have no live caller — reported as findings F1 and F3.
 
-| Trace field | Current source |
+## Trace tuple
+
+| Element | Source-verified value |
 |---|---|
-| Public tool / schema | `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `sell_perennial_fruit`, `record_block_yield`, `remove_perennial_block`, `get_perennial_status`, `get_perennial_profiles` in `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` (lines 138–707). Mutations require `fieldId`/`field_id`; thin requires `cropLoadPct`; establish requires a crop id and training system. Read tools are `phase:'*'`, `readOnly:true`. |
-| Registration / availability | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` imports and spreads `perennialBlockToolEntries` (lines 89, 159). `perennialBlockToolEntries` occupy orders 146.6–150.85. No enterprise prerequisite gates them; phase `'M/A/E'` for mutations. `TOOL_BY_NAME` rejects duplicate registration (`lat.md/tools.md`, committed-artifact). |
-| Handler | Tool handlers map aliases, call `perennialCapacityGate`, then the engine function; success wraps with `chargePerennialHours` (registry file lines 42–87, 201–236, 271–293, 333–355, 390–419, 474–501, 537–549). |
-| Engine mutation | `establishBlock`, `pruneBlock`, `thinFruit`, `harvestBlock`, `recordBlockYield`, `sellPerennialFruitLot`, `disposePerennialFruitLot`, `removeBlock` in `src/farmbench/engine/perennial-blocks.ts`. |
-| Scheduler / Night caller | Winter injury: `src/farmbench/engine/agronomy.ts#winterInjuryStampedField` called at line 1370 inside the Night field loop, then the stamped block is carried into tick state at lines 2082–2088. Structure wear: `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight` (every 30th day, 0.5 condition points) includes `PERENNIAL-*` structures. |
-| Persisted state | `FieldState.perennialBlock`, `FieldState.lastPerennialHarvestYearIndex`, `FieldState.lastPerennialRemovalYearIndex`, `structures[]` entry `PERENNIAL-<fieldId>`, `inventory[]` lot `FRUIT-<fieldId>-<year>`, `ledger[]`, `wellbeing.workedHoursToday`. |
-| Observation / alert | `perennialBlockAlerts`, `perennialBlockView`, `get_perennial_status`, `perennialPaybackAlerts` (see gate 6). |
-| Recovery / buyer / disposal | Paid prune/thin/harvest/sell/remove/dispose (gates 7–9). `lienSaleGuard` at sale and removal; `lienSaleStatusForLot` at forced-sale disposal. |
-| Ledger / NAV settlement | Balanced double entry via `src/farmbench/engine/ledger.ts#postLedgerEntry` (line 150); block priced by `#perennialBlockValueCents` (line 279); NAV via `src/farmbench/engine/scoring.ts#computeNav` (line 1032) / `#forcedLiquidationNav` (line 1242) with `perennial` haircut 0.85. |
-| Exact source symbols | `PERENNIAL_PROFILES`, `isPerennialCropId`, `isTrainingSystem`, `establishBlock`, `pruneBlock`, `thinFruit`, `harvestBlock`, `sellPerennialFruitLot`, `removeBlock`, `recordBlockWinterInjury`, `winterInjuryStampedField`, `perennialBlockToolEntries` (all above). |
-| Evidence class | **source-verified** for live callers; **committed-artifact** for registry assembly description; no runtime probe. |
+| Public tools / actions and schema | `establish_perennial_block` (requires `fieldId`/`field_id`, `cropId`/`crop`/`crop_id`, `trainingSystem`/`training_system`; closed `additionalProperties:false`), `prune_perennial_block`, `thin_perennial_fruit` (`cropLoadPct` number, 0–100 in engine), `harvest_perennial_block`, `sell_perennial_fruit` (`lotId`/`lot_id`; generated schema), `record_block_yield`, `remove_perennial_block`, `get_perennial_profiles`, `get_perennial_status` (`src/farmbench/tools/registry/perennial-blocks.ts:144,244,301,363,452,471,535,582,639`). |
+| Registration / availability predicate | All nine are in `perennialBlockToolEntries`, spread into `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:160`). None has `available`/`prerequisite`/`placeholder`; `isAgentAdmitted` is true for all. Care/harvest/sell/remove/record run in phases `'M/A/E'`; the two reads run in `'*'`. `sell_perennial_fruit` is not phase-gated to `'E'` alone (unlike `sell_spot`). |
+| Handler | `establish_perennial_block` → `establishBlock`; `prune_perennial_block` → `pruneBlock`; `thin_perennial_fruit` → `thinFruit`; `harvest_perennial_block` → `frostHarvestGateForField` then `harvestBlock`; `sell_perennial_fruit` → `sellPerennialFruitLot`; `record_block_yield` → `recordBlockYield(..., advisory=true)`; `remove_perennial_block` → `removeBlock` (`src/farmbench/tools/registry/perennial-blocks.ts:210,279,341,414,461,522,556`). |
+| Engine mutation | `establishBlock` writes `field.perennialBlock`, appends `PERENNIAL-<fieldId>` to `state.structures`, posts equipment/cash ledger; `pruneBlock`/`thinFruit` write care stamps via `applyBlockWork` (labor/cash ledger); `harvestBlock` appends the fruit lot and a yield record; `sellPerennialFruitLot`/`disposePerennialFruitLot` consume the lot and post cash/crop_sales or losses/cash; `removeBlock` removes block + structure, appends field history, posts cash/equipment salvage. |
+| Scheduler / Night caller | No work order: all perennial tools are synchronous handlers. Live night/agronomy callers are `winterInjuryStampedField` from `createAgronomySystem` (`src/farmbench/engine/agronomy.ts:1402`), `structuresWearNight` from the finance Night composer (`src/farmbench/engine/finance/structure-wear-night.ts:15,21`), and alert fan-in `perennialBlockAlerts` + `perennialPaybackAlerts` from `buildObservationTail` (`src/farmbench/engine/observe-views.ts:7612`). |
+| Persisted state | `PerennialBlockState` fields in `src/farmbench/engine/state/field-state.ts:302`: `cropId`, `trainingSystem`, `establishedYearIndex`, `establishedDay`, `lastPruneYearIndex`, `lastPruneDay`, `lastPruneSeasonStartYear`, `lastThinYearIndex`, `lastThinDay`, `cropLoadPct`, `yieldHistory` (≤4), plus module-augmented `frostInjuryPct`/`lastFrostInjuryYearIndex`, `diseasePressurePct`/`lastDiseaseYearIndex`; field-level `lastPerennialHarvestYearIndex` and `lastPerennialRemovalYearIndex`. |
+| Observation / alert | `perennial:prune:<fieldId>`, `perennial:thin:<fieldId>`, `perennial:frost:<fieldId>`, `perennial:disease:<fieldId>`, `perennial:harvest:<fieldId>` (`perennialBlockAlerts`), `perennial:<fieldId>:payback` (`perennialPaybackAlerts`), `perennialBlockView` in `get_field_status`, `get_perennial_status`/`get_perennial_profiles`. |
+| Recovery action | `prune_perennial_block` (clears frost injury inside the dormant window), `thin_perennial_fruit` (inside the thin window, once/year), `harvest_perennial_block` (bearing years only), `sell_perennial_fruit`, `remove_perennial_block`; refused sample-grade lots only via paid disposal through the outlet tools. |
+| Buyer / disposal gate | `sellPerennialFruitLot` checks `FRUIT_REFUSED_GRADES` (`sample`), `isFruitInstantSaleBasis`, `lienSaleGuard(lot.id)`, positive integer price/value; disposal costs `FRUIT_DISPOSAL_COST_CENTS = 2_500` and posts `losses/cash`. |
+| Ledger / NAV settlement | `postLedgerEntry` balanced double entry (`src/farmbench/engine/ledger.ts:150`); NAV reads the structure via `structureNavBasisCents` and forced liquidation applies `FORCED_LIQUIDATION_HAIRCUTS.structures = 0.5` (`src/farmbench/engine/scoring.ts:458,1163,1358`). |
+| Exact source symbols | `PERENNIAL_PROFILES`, `isPerennialCropId`, `establishBlock`, `pruneBlock`, `thinFruit`, `applyBlockWork`, `harvestBlock`, `sellPerennialFruitLot`, `disposePerennialFruitLot`, `removeBlock`, `perennialBlockAlerts`, `perennialBlockView`, `perennialQualityFactorForField`, `perennialBlockToolEntries`, `PERENNIAL_OWNER_HOURS`, `perennialCapacityGate`, `chargePerennialHours`. |
+| Evidence class | source-verified (file + symbol read at commit `412ab859d…`). |
 
-### Reachable scenarios
+## Reachability notes
 
-1. **Establish** — `establish_perennial_block {fieldId:'F-001', cropId:'cherry', trainingSystem:'open_center'}` → `establishBlock`. Reaches the five-year asset and its NAV structure. At shipped capital this returns `INSUFFICIENT_FUNDS` (finding F-01), which is itself a reachable, persisted-no-op outcome.
-2. **Neglected prune** — omit `prune_perennial_block` through a dormancy season. `perennialBlockFactor` applies ×0.85 at harvest; `perennial:prune:<fieldId>` alert is emitted. **source-verified**.
-3. **Delayed / late prune or thin** — call outside the window: `pruneBlock` / `thinFruit` return `PRECONDITION_FAILED` with `careWindowData` (`expectedWindow`, `windowOpen`, `nextOpenDay`). Once-per-season/year guards (`lastPruneSeasonStartYear`, `lastThinYearIndex`) reject duplicate care. **source-verified**.
-4. **Overload** — `thin_perennial_fruit {cropLoadPct:100}` inside days 105–165 is accepted (`thinFruit` permits 0–100), persisting load 100 and an overload haircut at harvest. **source-verified**.
-5. **Skipped harvest** — omit `harvest_perennial_block` in a bearing year. No lot and no immediate marker; `perennial:harvest:<fieldId>` alert appears after day 165. The skipped marker is only written by a later `harvestBlock` backfill (finding F-05). **source-verified**.
-6. **Frost/winter exposure** — a Night cold below −2 °C reaches `blockWinterInjuryPctForCold` → `recordBlockWinterInjury` → factor drag and a `perennial:frost:<fieldId>` alert. `FROST_CROP_HARDINESS_C.cherry = -2` (`src/farmbench/engine/weather.ts#...`, line 81) and provisional flag (`water-rights.ts#FROST_HARDINESS_PROVISIONAL_CROP_IDS`, line 1286). **source-verified**.
-7. **Bypass attempts** — `plant_field`/annual path with `cherry` is blocked by the catalog-validated crop identity (`CROP_IDS` membership; `isCatalogCropId`) and by `establishBlock`'s `FIELD_OCCUPIED`/precondition guards; `record_block_yield` is advisory-only; relabelled lots are rejected by `#isFruitInstantSaleBasis`; pledged lots are refused at sale/removal/forced-sale. **source-verified** for guards, **not runtime-probed**.
-8. **Not reachable** — disease pressure (`recordBlockDiseasePressure` has no caller), `frostHarvestGateForField` (no caller outside its definition), `recordBlockSkippedYear` at the year boundary (no caller), and any chill-hour-driven bearing delay (`chillHours` unconsumed). **source-verified**.
+- The profile `cherry` is in `PERENNIAL_PROFILES` (`src/farmbench/engine/perennial-blocks.ts:161`) as `Cherry orchard`, and is **absent** from `CROP_IDS` (`src/farmbench/catalog/schemas.ts:44`); `plant_field` rejects it as `UNKNOWN_CROP` (`src/farmbench/tools/registry-work-order-planting.ts:731`).
+- A field with a live `perennialBlock` refuses annual planting with `PRECONDITION_FAILED` / `BLOCK_FIELD_OCCUPIED` (`src/farmbench/tools/registry/field-work.ts:277`).
+- The `thin_perennial_fruit` handler enforces `0 ≤ cropLoadPct ≤ 100` (`thinFruit`, `src/farmbench/engine/perennial-blocks.ts:578`) and the thinning window `105–165`.
+- `perennialCapacityGate` caps synchronous care at `OWNER_OPERATOR_BANDS.maxHoursPerDay = 12` when `extendedSystems.wellbeing` exists (the default opening state seeds it); absent seam is disclosed as `ownerHourGate: 'advisory'` (`src/farmbench/tools/registry/perennial-blocks.ts:44-110`, `src/farmbench/catalog/data/labour/labour.json:25`).
+- Helper-only paths: `recordBlockSkippedYear` (`src/farmbench/engine/perennial-blocks.ts:853`) and `recordBlockDiseasePressure` (`:789`) have no callers outside the module (repository-wide search); `recordBlockWinterInjury` is live only through `winterInjuryStampedField` (`:759`, `agronomy.ts:1402`).
 
-### Positive / negative regression pair
+## Failed-reach / refusal semantics (source-verified)
 
-- **Positive:** at seed 1, `establish_perennial_block` on an affordable small field with `cropId:'cherry'` succeeds, appends `PERENNIAL-<fieldId>` at condition 100, and `get_perennial_status` reports `paybackBeyondHorizon: true`. A dormancy-window `prune_perennial_block` posts one labour/cash pair and stamps `lastPruneSeasonStartYear`.
-- **Negative:** `plant_field` with `cropId:'cherry'` is rejected as non-catalog; `prune_perennial_block` on day 200 returns `PRECONDITION_FAILED` with `expectedWindow {355,65}`; a second prune in the same season returns `PRECONDITION_FAILED`; `harvest_perennial_block` on a juvenile block returns `NOT_BEARING` with no lot.
+| Attempt | Code | State change |
+|---|---|---|
+| `establish_perennial_block` on field with block | `PRECONDITION_FAILED` | none |
+| `establish_perennial_block` with `cropId: 'cherry'` and invalid training system | `UNKNOWN_PRODUCT` | none |
+| `establish_perennial_block` without cash for 2,000,000¢/acre | `INSUFFICIENT_FUNDS` | none (cost check precedes posting) |
+| `plant_field` with `cherry` | `UNKNOWN_CROP` | none |
+| `harvest_perennial_block` on juvenile block | `NOT_BEARING` | none; no fruit lot |
+| `harvest_perennial_block` second time in year | `ALREADY_HARVESTED` | none |
+| `prune_perennial_block` outside 355–65 or repeat in the same dormant season | `PRECONDITION_FAILED` | none |
+| `thin_perennial_fruit` outside 105–165 or second time in year | `PRECONDITION_FAILED` | none |
+| `sell_perennial_fruit` on sample lot | `QUALITY_REFUSED` | none |
+| `sell_perennial_fruit` on liened lot | `SALE_REQUIRES_LIEN_RELEASE` | none |
+| `sell_perennial_fruit` second call | `NO_SUCH_LOT` | none (lot consumed once) |
+| `remove_perennial_block` on liened structure | `SALE_REQUIRES_LIEN_RELEASE` | none |
+
+## Gate verdict
+
+All public consequences are triggerable. Two documented consequences are not reachable from a public tool (skipped-year marker; disease pressure write) and are recorded as findings. **Pass with gaps.**

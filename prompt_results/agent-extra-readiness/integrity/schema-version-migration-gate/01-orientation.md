@@ -1,39 +1,55 @@
-# Stage 1 — Orientation
+# Orientation
 
-**Prompt stage:** read the persistence docs; does the agent see the store's current schema version and the latest supported version?
+## Scope
 
-**Verdict: MISSING for the agent, and the operator readout that exists is tautological.** Findings: [FB-SV-02](findings-and-fixes.md#fb-sv-02--medium-the-only-schema-version-readout-is-unreachable-for-exactly-the-stores-that-are-not-current-so-it-always-reports-10--10), [FB-SV-04](findings-and-fixes.md#fb-sv-04--medium-versiontsschema_version-is-a-published-constant-with-no-live-caller-and-public-apimd-claims-it-gates-store-migrations-while-the-stores-truth-is-migrationsat-1version-10).
-
-## What the docs promise
-
-- `lat.md/persistence-formats.md#Migrations module` (lines 59-67): one forward-only table, v1..v10, "the array index *is* the schema version recorded in `PRAGMA user_version`", readers gate legacy behaviour on `readSchemaVersion`.
-- `lat.md/persistence-formats.md#Snapshot storage module` (lines 69-75): `parseSnapshotRow` verifies stored hashes on read; `readSchemaVersion` gates the legacy full scan.
-- `lat.md/persistence.md#Run store` (lines 11-17): `openRunStore` opens a versioned store with forward migrations and read-only support; read-only handles "assert the current schema through `PRAGMA user_version`".
-- `lat.md/public-api.md#Versioning` (lines 27-33): `version.ts#SCHEMA_VERSION` "versions persisted artifact shapes" and "The schema version gates migrations".
-
-## Evidence traced
-
-**The store does expose both values.** `RunStore`/`RunStoreReader` declare `readSchemaVersion()` and `expectedSchemaVersion()` (`src/farmbench/persistence/run-store.ts`, 236-239; implementations 828-834). `readSchemaVersion` reads `PRAGMA user_version` (`src/farmbench/persistence/snapshot-storage.ts`, 23-27); `expectedSchemaVersion` returns `MIGRATIONS.at(-1)?.version ?? 0` (currently 10).
-
-**The agent tool surface does not expose either value.** The closest tool is `get_run_config` (`src/farmbench/tools/registry/foundation.ts`, 203-210), which reports difficulty/observability/perturbation provenance only. A search of `src/farmbench/tools` for `readSchemaVersion` or `user_version` yields nothing; the `schemaVersion` fields there belong to tool descriptors (`TOOL_SCHEMA_VERSION`), not to the store. The values are reachable only through the Elysia HTTP route `GET /api/runs/:runRef/integrity` (`src/_elysia/app/src/routes/runs.ts`, 735-808; fields at 784-786), rendered by `src/_astro/src/islands/RunDetail.tsx` (887-912).
-
-**That readout cannot report anything but "current".** The route calls `openRun` (`runs.ts`, 129-136) → `inspectRun` (`src/farmbench/persistence/run-manager.ts`, 175-193) → `openRunStore(..., { readonly: true })`, whose `assertCurrentSchema` (`run-store.ts`, 895-908) throws for both a legacy (`< latest`) and a future (`> latest`) version. Only when the store is exactly at the latest version is `RunIntegrityView` built, so `schemaVersion` and `latestSchemaVersion` are always `10`/`10`. The UI's mismatch branch (`RunDetail.tsx`, 906-911: "A save from a newer schema is refused rather than read with guessed fields") is unreachable; a non-current store surfaces as a `BAD_REQUEST` error instead.
-
-**The published constant points the wrong way.** `src/farmbench/version.ts` line 8 exports `SCHEMA_VERSION = 1` with the comment "Current persisted-state schema version for migration gating", re-exported by `src/farmbench/public/ops-config.ts` line 9. Nothing reads it for gating; the store's authority is `MIGRATIONS.at(-1)?.version` (10) at `run-store.ts` 833, 886 and 897. `lat.md/public-api.md` line 33 attributes migration gating to it.
+Read the persistence docs and check whether the agent can see the store's current
+schema version and the latest supported version.
 
 ## What works
 
-- The store object carries both numbers, and the latest version is derived from one source (`MIGRATIONS`).
-- A season created in a fresh run directory is always fully migrated, so an agent never has to reason about the version to play (see stage 3 and stage 7).
+- `lat.md/persistence-formats.md#Migrations module` and `lat.md/persistence.md#Run store`
+  document that `MIGRATIONS` is an ordered, forward-only table whose array index
+  is the schema version recorded in `PRAGMA user_version`, and that write-side
+  `openRunStore` applies missing versions while read-only handles assert the
+  current schema.
+- `lat.md/persistence-formats.md#Snapshot storage module` documents
+  `readSchemaVersion` gating the legacy full scan before v5 added watermarks.
+- The stored contract is exposed programmatically on the store facade:
+  `src/farmbench/persistence/run-store.ts#RunStore.readSchemaVersion` and
+  `RunStore.expectedSchemaVersion` (lines 262 and 264), implemented at lines
+  883-890 (`expectedSchemaVersion` returns `MIGRATIONS.at(-1)?.version`).
 
-## What is broken or missing for an AI agent
+## What is broken or missing
 
-- No in-session orientation: an agent cannot ask "what schema is this store, and what does this build support?" through any tool.
-- The operator-facing answer is circular: stores that are not current are rejected before the version can be displayed, so the badge and its warning can never show a mismatch.
-- The public `SCHEMA_VERSION = 1` contradicts the store's actual latest version (10) and is documented as the migration gate.
+1. **Docs state the wrong latest version (F-01).** `lat.md/persistence-formats.md:65`
+   says "The list currently runs from v1 (base tables) to v10", and
+   `lat.md/persistence.md:17` enumerates only v5/v8/v10. The shipped
+   `src/farmbench/persistence/migrations.ts#MIGRATIONS` has 11 entries; v11
+   (line 206) adds `transcript_entry.deltas_json`. An agent reading only the docs
+   would think the supported ceiling is v10 while runtime reports 11.
+2. **The AI agent tool surface cannot see the schema version (F-03).**
+   `readSchemaVersion`/`expectedSchemaVersion` are surfaced only on the operator
+   dashboard integrity view (`src/_elysia/app/src/routes/runs.ts:929-930`) and
+   the store API. No tool in the agent `TOOL_REGISTRY` exposes them
+   (`rg schemaVersion src/farmbench/tools` returns only the unrelated
+   `TOOL_SCHEMA_VERSION` descriptor field). The farming agent therefore cannot
+   orient on, or observe a rejection of, the store schema version through its
+   public tools.
 
-## Fixes
+## Fix
 
-1. Add a version-tolerant read-only inspect path (raw `Database` + `PRAGMA user_version`, compared with `MIGRATIONS.at(-1)?.version`) and use it for the integrity route's version fields before any strict `inspectRun`.
-2. Expose the same pair to the agent, either on an existing read tool or as a small `get_persistence_status` tool.
-3. Separate the version domains: rename/redocument `version.ts#SCHEMA_VERSION` and derive a distinct `STORE_SCHEMA_VERSION` from `MIGRATIONS`; fix `lat.md/public-api.md` line 33.
+- Update both `lat.md` pages to list v11 (`transcript_entry.deltas_json`), or
+  phrase the ceiling as "the last entry of `MIGRATIONS`".
+- Add a read-only tool (e.g. `get_store_integrity`) that returns
+  `{ schemaVersion, latestSchemaVersion }` from the same store facts used by
+  `runs.ts:929-930`.
+
+## Evidence
+
+- `source-verified`: `src/farmbench/persistence/migrations.ts#MIGRATIONS`,
+  `src/farmbench/persistence/run-store.ts#RunStore`,
+  `src/_elysia/app/src/routes/runs.ts`.
+- `runtime-probed`: Probe C reports `schemaVersion: 11`,
+  `expectedSchemaVersion: 11` for a `--seed 1` store (see
+  [verification.md](verification.md)).
+

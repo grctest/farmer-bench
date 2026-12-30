@@ -1,60 +1,63 @@
-# Output-feeds-enterprise farmer — agent-readiness audit
+# Prompt: The output-feeds-enterprise farmer
 
-**Lens:** one enterprise's output is minted once, consumed once and settled. The
-question is whether that narrow slice works end-to-end through the public tool
-surface over a 365-day season — not whether the whole farm is profitable.
+Audit of the narrow systems lens **"one enterprise's output is minted once, consumed
+once and settled"** for `prompts/extra-prompts/interaction/09-output-feeds-enterprise-farmer.md`.
 
-**Persona:** an AI agent on a fixed seed (`--seed 1`) routes a harvest/raw lot
-through value-added processing, specialty post-harvest and diversified sinks
-(digestate, field-to-energy), then sells the processed output and tries to
-re-sell the source, reconciling inventory and cash.
+Method: read the specified design docs (`lat.md/crop-operations.md`,
+`lat.md/enterprise-economics.md`, plus `lat.md/simulation.md`, `lat.md/invariants.md`,
+`lat.md/state-model.md`, `lat.md/provenance-integrity.md` and `README.md`), traced every
+live caller, and executed fixed-seed `--seed 1` dispatcher probes (short fixtures,
+because a full 365-day live dispatcher year is impractical in this environment).
 
-**Verdict: READY-WITH-GAPS.** The mint/consume core is live, keyed and real:
-`processValueAddedBatch`, `processHarvestLot`, `applyDigestate` and
-`consumeInventoryQuantity` all mutate real balances and settle with once keys.
-The remaining gaps are at the **sale gate / provenance** seam: one settlement
-outlet (`settle_specialty_contract`) never checks the graded-lot gate, and the
-source-herd identity is dropped on both the value-added and graded paths, so
-withdrawal checks widen to unrelated herds (or go inert). One published helper
-(`creditStandalonePowerSurplus`) has no live caller.
+## Verdict
 
-**Runtime probing:** skipped by operator instruction. No tests or dispatcher
-probes were run; every finding below is a source-verified file/symbol pair with
-a live-caller chain. A committed end-to-end `--seed 1` probe is absent (L5).
+**Conditionally ready.** The mint-once / consume-once / settled mechanics are live and
+correct end-to-end at `--seed 1` for value-added batches, specialty post-harvest,
+field-to-energy, biogas digestate, energy contracts and inventory consumption. The
+remaining defects are agent-facing: several normal engine refusals surface as
+`HARNESS_ERROR` because their codes are unregistered at the tool boundary, source-herd
+provenance is lost once a source lot is fully consumed, and
+`process_value_added_batch` does not return the minted output lot id.
+
+- Evidence classes: `source-verified`, `caller-verified`, `runtime-probed` (`--seed 1`).
+- Full-year limitation recorded in [verification.md](verification.md).
 
 ## Stage documents
 
-| # | Stage | Document | Headline |
-|---|------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Lots, outputs, lineage and enabling tools are observable. |
-| 2 | Value-added processing | [02-value-added-processing.md](02-value-added-processing.md) | Source consumed once; one keyed output. Provenance dropped. |
-| 3 | Specialty post-harvest | [03-specialty-post-harvest.md](03-specialty-post-harvest.md) | One `*-GRADED` lot; no duplicate; no herd stamp. |
-| 4 | Diversified sinks | [04-diversified-sinks.md](04-diversified-sinks.md) | Digestate and energy are once-keyed; one dead helper. |
-| 5 | Inventory consumption | [05-inventory-consumption.md](05-inventory-consumption.md) | Real balance, over-draw throws; no shortfall contract. |
-| 6 | No-double-mint | [06-no-double-mint.md](06-no-double-mint.md) | Regrade/reprocess refusals hold; withdrawal laundering seam. |
-| 7 | Zero-quantity residue | [07-zero-quantity-residue.md](07-zero-quantity-residue.md) | Zero raw lot refused; full consumption removes the row. |
-| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Settlement once-keyed; no committed cross-enterprise probe. |
+- [01-orientation.md](01-orientation.md) — observation tools expose source lots, lines, batches and outputs before transformation.
+- [02-value-added-processing.md](02-value-added-processing.md) — `processValueAddedBatch` consumes one raw lot once and mints one settled output.
+- [03-specialty-post-harvest.md](03-specialty-post-harvest.md) — `processHarvestLot` mints one graded lot, clears the source, refuses a second pass.
+- [04-diversified-sinks.md](04-diversified-sinks.md) — `convertFieldToEnergy`, `applyDigestate`, `settleBiogasRevenue`, `settleEnergyContracts`.
+- [05-inventory-consumption.md](05-inventory-consumption.md) — `consumeInventoryQuantity` decrements real balances once and rejects over-draws.
+- [06-no-double-mint.md](06-no-double-mint.md) — source cannot be reprocessed; output cannot be re-sold; sale-gate parity; provenance seam.
+- [07-zero-quantity-residue.md](07-zero-quantity-residue.md) — no zero-quantity residue after full or partial processing.
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md) — observable evidence at seed 1 and the year-scale reference limitation.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings
-and exact file/symbol fixes, including the "Resolved since prior audit" section.
+## Findings
 
-## Design sources read
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes.
+- [verification.md](verification.md) — anchors, caller chains, probe inventory and limitations.
 
-`README.md`; all non-test `lat.md/*.md` docs, chiefly
-`lat.md/crop-operations.md#Value-added processing`,
-`lat.md/crop-operations.md#Specialty post-harvest and protected cultivation`,
-`lat.md/crop-operations.md#Hauling and storage`,
-`lat.md/enterprise-economics.md#Diversified enterprises`,
-`lat.md/enterprise-economics.md#Final energy settlement guards`,
-`lat.md/tools.md`, `lat.md/tool-catalog.md`, `lat.md/simulation.md`,
-`lat.md/state-seams.md`, `lat.md/marketing-channels.md`,
-`lat.md/community-welfare.md`, `lat.md/design-decisions.md`,
-`lat.md/api-barrels.md`. (`lat.md/tests/**`, `lat.md/.cache/**`, `plans/` and
-`deferred/` were not used.)
+## Probes
 
-## Evidence labels
+Fixed-seed probes and JSON output live in `probes/`:
 
-- **source-verified** — read in this checkout, with file/symbol and live-caller chain.
-- **committed-artifact** — committed doc/artifact (e.g. reference baseline).
-- **runtime-probed** — none; the operator forbade tests and dispatcher probes.
-- **historical** — prior report in this folder, treated only as a lead.
+| Probe | Entry point | JSON |
+|---|---|---|
+| 01 orientation | `probe-01-orientation.seed1.ts` | `probe-01-orientation.seed1.json` |
+| 02 value-added | `probe-02-value-added.seed1.ts` | `probe-02-value-added.seed1.json` |
+| 03 post-harvest | `probe-03-postharvest.seed1.ts` | `probe-03-postharvest.seed1.json` |
+| 04 diversified | `probe-04-diversified.seed1.ts` | `probe-04-diversified.seed1.json` |
+| 05 inventory consumption | `probe-05-inventory-consumption.seed1.ts` | `probe-05-inventory-consumption.seed1.json` |
+| 06 no-double-mint/gates | `probe-06-no-double-mint.seed1.ts` | `probe-06-no-double-mint.seed1.json` |
+| 07 loop reconciliation | `probe-07-loop-reconciliation.seed1.ts` | `probe-07-loop-reconciliation.seed1.json` |
+
+Run any probe with `bun prompt_results/agent-extra-readiness/interaction/output-feeds-enterprise-farmer/probes/<file>.ts`.
+
+## Provenance of edits
+
+This pass overwrote the prior stub reports in this directory. It did not modify `src/`,
+tests, catalogs, config or `lat.md/`. Probe fixtures (added inventory lots, built lines,
+and clock jumps to published settlement days) are documented in each probe file and are
+not claims about an unfixtured opening state.
+

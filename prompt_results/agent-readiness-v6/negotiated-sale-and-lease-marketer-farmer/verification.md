@@ -1,157 +1,106 @@
-# Verification — negotiated sale and lease marketer
+# Verification
 
-This document records what was checked, the exact source path followed, and what remains unproven.
-All checks are **source-verified** (current checkout) unless labelled committed-artifact or
-historical. No test command, check chain, fixed-seed dispatcher probe or live model provider was
-used. Runtime behavior was **not re-probed**.
+Static verification on 2026-12-28 against the current `src/farmbench/` source and
+the non-test `lat.md/` design surface. No runtime probe was run and no test suite
+or live provider was invoked.
 
-## Evidence basis
+## Reviewed design baseline
 
-| Field | Value |
-| --- | --- |
-| seed | none executed; nominal framing seed `3` only |
-| rulesetId | `realism_v1` |
-| opening scenario | `standard` |
-| horizon | 365 days / 1,460 ticks |
-| probe | none (operator forbade tests; no dispatcher probe authorized) |
+- Read the root `README.md` and `CHANGELOG.md`.
+- Read all 59 non-test Markdown files directly under `lat.md/` (excluding
+  `lat.md/tests/**` and `lat.md/.cache/**`), with focused source tracing for:
+  - `lat.md/enterprise-economics.md#Options and negotiation`
+  - `lat.md/tool-domains.md#Negotiation session redaction`
+  - `lat.md/land-water.md#Leases`
+  - `lat.md/marketing-channels.md#Direct channels`
+  - `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`
+  - `lat.md/simulation.md`, `lat.md/scoring.md`, `lat.md/finance-night.md`
+- No `plans/` or `deferred/` material was used to establish current status.
 
-## 1. Documents read first (as the prompt required)
+## Source anchor checks
 
-- All non-test Markdown directly under `lat.md/`, with emphasis on
-  `enterprise-economics.md#Options and negotiation`, `tool-domains.md#Negotiation session redaction`,
-  `land-water.md#Leases` and `marketing-channels.md#Direct channels`, plus the implementation-map
-  docs `tool-catalog.md`, `tool-plumbing.md`, `tools.md`.
-- Root `README.md` and `CHANGELOG.md`.
-- `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` and `deferred/` were not read.
-- **Documentation finding (source-verified):** `lat.md/marketing-channels.md` still has no
-  negotiation section despite being named in the prompt as a sale-path doc; the negotiated-sale path
-  is documented only in `enterprise-economics.md#Options and negotiation` and
-  `tool-domains.md#Negotiation session redaction`. `tool-domains.md` describes the redaction helper
-  but does not mention the disclosed `markCents`/`acceptedBand` or the stale-band risk (NSL-06).
+| Anchor | File | Exported | Current-source result |
+|---|---|---:|---|
+| `src/farmbench/engine/negotiation.ts#submitNegotiationOffer` | yes | yes | exists; consumed by `make_negotiation_offer` and tests |
+| `src/farmbench/engine/negotiation.ts#seededReservationPriceCents` | yes | yes | exists; called from open, submit, reopen, counterquote |
+| `src/farmbench/engine/negotiation.ts#negotiationRelationshipFactor` | yes | yes | exists; called from open, submit, reservation, counterquote, reopen |
+| `src/farmbench/tools/registry/advanced-systems.ts#negotiationToolEntries` | yes | yes | exists as filtered view; registered through `advancedSystemsToolEntries` |
+| `src/farmbench/tools/registry/advanced-systems.ts#catalogSubjectMarkCents` | yes | no (file-local) | has `subjectKind === 'lease'` branch (prior NEG-01 resolved) |
+| `src/farmbench/tools/registry/advanced-systems.ts#settle_negotiated_sale` | yes | no (entry) | exists; invokes `sellSpotLot` directly |
+| `src/farmbench/tools/registry/leases.ts#settle_negotiated_lease` | yes | no (entry) | exists; consumes total as per-acre rent, no expiry check |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | exists; includes lease-rent obligation fold |
+| `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` | yes | yes | exists (85); relationship standing read path exists |
+| `src/farmbench/engine/credit.ts#lenderStandingTermFactor` | yes | yes | exists; not on the negotiation path |
 
-## 2. Registration and provider surface (Exposed)
+## Public surface verified from `TOOL_REGISTRY`
 
-| Check | Result | Evidence |
-| --- | --- | --- |
-| `TOOL_REGISTRY` assembled once | `registry.ts:150-213` spreads `leasesToolEntries` (177) and `advancedSystemsToolEntries` (207) once; `negotiationToolEntries` is a filter view (`advanced-systems.ts:3104-3106`), not a second registration. | source-verified |
-| Provider visibility | `providerVisibleTools():968-970` = registry + aliases filtered by `isAgentAdmitted` (`:962-964`); no negotiation tool is `placeholder`/`agentSafe:false`. | source-verified |
-| Exported schemas | `exportToolSchemas():1157` uses cached `providerVisibleTools()`; manifests `docs/reference/tools/negotiation*.json` and `leases-2.json` corroborate the current shapes. | source-verified + committed-artifact |
-| Exact entries and phases | `get_negotiation_status` 109 `*`, `open_negotiation` 119 `*`, `make_negotiation_offer` 120 `*`, `settle_negotiated_sale` 120.5 `*`, `withdraw_negotiation` 120.2 `M/A/E`, `settle_negotiated_lease` 28.5 `M/A/E`, `reopen_negotiation` 28.6 `M/A/E`. | source-verified |
-| Schema fidelity | `open_negotiation` and `settle_negotiated_sale` use `schemaWithExtraArgs` (all fallback keys + extras); `make_negotiation_offer` uses narrowed generated schema missing `quantity`/`unit` with `priceCents` `readOnly` → NSL-04. | source-verified |
+`TOOL_REGISTRY` is assembled in `src/farmbench/tools/registry.ts` from the
+ordered domain arrays, then filtered by `providerVisibleTools`,
+`availableToolsForState`, and `exportToolSchemas`. None of the negotiation tools
+is a placeholder or has a shadow duplicate.
 
-## 3. Availability and reachability (Reachable)
+| Tool | Domain / order / phase | Relevant accepted arguments | Availability |
+|---|---|---|---|
+| `get_negotiation_status` | negotiation / 109 / `*`, read-only | `sessionId` (optional), common filters | admitted; no state predicate |
+| `open_negotiation` | negotiation / 119 / `*` | `profileId`, `counterpartyKind`, `counterpartyId`, `subjectKind`, `subjectId`, `sessionId`, `fairPriceCents`, `relationshipScore`, `reserve`; schema also admits the standard fallback surface and reports caller price/score/reserve as ignored for the engine fields | admitted; no state predicate |
+| `make_negotiation_offer` | negotiation / 120 / `*` | `sessionId`, `priceCents`, `quantity`, `unit`; fallback surface | admitted; no state predicate |
+| `settle_negotiated_sale` | negotiation / 120.5 / `*` | `sessionId`, `lotId`, `quantity`, `priceCents` (echoed as ignored); fallback surface | admitted; no state predicate |
+| `withdraw_negotiation` | negotiation / 120.2 / `M/A/E` | `sessionId` / `session_id` | admitted; no state predicate |
+| `settle_negotiated_lease` | leases / 28.5 / `M/A/E` | `sessionId`; generated fallback also includes `leaseId`, `parcelId`, `managerId` aliases | admitted; no state predicate |
+| `reopen_negotiation` | leases / 28.6 / `M/A/E` | `sessionId` / `session_id` | admitted; no state predicate |
 
-- `availableToolsForState` (`registry.ts:1054-1088`) filters by phase, `available`, `prerequisite`,
-  `hire_contractor` labour flag and the livestock-only set. Negotiation tools have none of these
-  gates, so a correct agent can reach them from the standard opening with no hidden state, cash or
-  certification prerequisite.
-- Landlord profile `neg-landlord-standard` exists (`catalog/data/negotiation/profiles.json:34-48`,
-  5 rounds, 14-day expiry); buyer `neg-buyer-standard` (4 rounds, 5-day expiry) at `:19-33`.
-- Lease subject resolution: `catalogSubjectMarkCents` lease branch (`advanced-systems.ts:154-164`) plus
-  catalog parcels (`catalog/data/parcels.json`) make a lease session openable — the NEG-01
-  missing-branch form is resolved.
-- Authority: `hasLeaseBindingAuthority` (`registry-types.ts:24-28`) defaults an absent `managerId`
-  to the owner, so a provider can bind; `UNAUTHORIZED_BINDING` remains reachable for a delegated id.
+The registry validates the accepted surface through
+`normalizeToolArgKeys`, `validateToolArgs`, and the dispatcher's
+`invokeToolCore` path. Hand-written schemas are closed with
+`additionalProperties: false`; generated schemas are narrowed or use the broad
+domain validation schema according to the registry rules.
 
-## 4. Dispatch and execution (Executed)
+## State and settlement anchors
 
-- `runner/dispatcher.ts#invokeToolCore:1084` → shape check (`:1348`) → `normalizeToolArgKeys`
-  (`:1361`, `registry-types.ts#TOOL_ARG_ALIASES`) → `validateToolArgs` (`:1362`,
-  `runner/tool-validation.ts`) → handler invoke → invariant check `assertStateInvariants`
-  (`:1618-1640`) → commit. No negotiation-specific bypass found.
-- Handlers verified: `advanced-systems.ts#openNegotiationTool:378-518`,
-  `#makeNegotiationOfferTool:520-604`, `#settleNegotiatedSaleTool:606-833`,
-  `#withdrawNegotiationTool:835-...`; `leases.ts#settleNegotiatedLeaseTool:532-678`,
-  `#reopenNegotiationTool:679-766`.
-- Engine mutations verified: `negotiation.ts#createNegotiationSession:372-432`,
-  `#submitNegotiationOffer:462-587`, `#reopenNegotiationSession:611-670`,
-  `#withdrawNegotiationSession:679-684`, `#expireNegotiationSession:687-698`.
-- Idempotency: `note:'settled'` once-guard in both settlement handlers;
-  `ALREADY_SETTLED` re-call result.
-- Invariants: `engine/state/invariants-advanced-systems.ts#assertNegotiations:534-549`,
-  `#assertNegotiationSession:551-590`, `#assertNegotiationOffer:592-613` (unique ids, bounded
-  offers, valid kinds/dates). Duplicate ids fail only here → NSL-08.
+| Concern | Current-source path | Evidence class |
+|---|---|---|
+| Session creation and seeded reservation | `src/farmbench/engine/negotiation.ts#createNegotiationSession` → `seededReservationPriceCents` | source-verified |
+| Hidden-price redaction | `src/farmbench/tools/registry/advanced-systems-negotiation.ts#publicNegotiationSessions` maps sessions and omits `reservationPriceCents`, `runSeed`, and raw persisted fair-price fields; it exposes `markCents` and `acceptedBand` | source-verified |
+| Counterquote | `src/farmbench/engine/negotiation.ts#submitNegotiationOffer` → `counterQuoteForRound` / `negotiationAcceptancePriceCents` | source-verified |
+| Relationship memory | `submitNegotiationOffer` persists `relationshipScore + 2` after a countered round; `open_negotiation` reads buyer standing or landlord reputation | source-verified |
+| Crop-sale settlement | `settle_negotiated_sale` → `sellSpotLot` → `postLedgerEntry` → `recordBuyerSale`; `note: 'settled'` prevents replay | source-verified |
+| Lease settlement | `settle_negotiated_lease` → `createLeaseAgreement`; later `leaseRentNight` posts rent on days 1 and 215 | source-verified |
+| Night expiry | `src/farmbench/engine/financial-lifecycle.ts#advanceFinancialLifecycles` calls `expireNegotiationSessions`; `finance-system.ts` calls `financialLifecyclesNight` | source-verified |
+| Deadline observation | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` pushes `get_negotiation_status` for open sessions only | source-verified |
+| NAV liability | `src/farmbench/engine/scoring.ts#contractedLeaseRentCents` contributes `remainingContractedLeaseRentCents` to obligations; its paid inference is clock-based | source-verified |
 
-## 5. Night / scheduler wiring
+## Prior finding re-checks
 
-- `finance-system.ts:160` → `finance/lifecycle-night.ts#financialLifecyclesNight:30-39` →
-  `financial-lifecycle.ts#advanceFinancialLifecycles:63-67`, sessions at `:214-244` →
-  `negotiation.ts#expireNegotiationSessions:701-709` → `#expireNegotiationSession:687-698`
-  (expires `open` and `accepted`, never `note:'settled'`). **Resolved since prior audit.**
-- Notice `NOTICE-NEGOTIATION-EXPIRED-<id>` / `NEGOTIATION_EXPIRED` with enabling tool
-  `reopen_negotiation` (`financial-lifecycle.ts:226-233`).
-- Lease rent reaches settlement through `finance/obligations-night.ts:408` calling
-  `lease-engine.ts#payableLeaseInstallmentCents:441-451`; negotiated lease agreement supplies
-  `installments` via `createLeaseAgreement:236-298`.
-- No work-order binding is involved in negotiation itself; capacity/inventory gates are the lot
-  reservation checks inside `sellSpotLot:1000-1013`.
+| Prior item | Current result | Evidence |
+|---|---|---|
+| NEG-01: lease negotiation cannot be opened | **Resolved** | `advanced-systems.ts:165-174` has the lease branch; `open_negotiation` accepts `subjectKind: 'lease'` and creates a session |
+| NEG-02: accepted sessions never go stale before settlement | **Partially resolved** | `settle_negotiated_sale` checks expiry; `advanceFinancialLifecycles` sweeps sessions; `settle_negotiated_lease` does not check expiry and remains open |
+| Reservation redaction centralized | **Resolved** | `publicNegotiationSessions` is the single projection and no reservation field is returned |
+| Night expiry sweep wired | **Present** | `financial-lifecycle.ts:214-242`; called by `finance-system.ts:158` → `financial-lifecycles-night.ts:30-38` |
+| Caller-forged fair price/standing/price/reserve ignored | **Present for engine-backed open/offer paths** | `open_negotiation` ignores `fairPriceCents`/`relationshipScore`/`reserve`; `make_negotiation_offer` ignores caller fair price and uses the persisted session fair price |
 
-## 6. Observation, alerts and recovery
+## Arithmetic checks (source-derived)
 
-- `get_negotiation_status` → `publicNegotiationSessions:13-55`: redacted shape, `markCents` +
-  `acceptedBand`, offers filtered to farmer offers and the latest counterparty offer,
-  `agreedPriceCents` from `negotiationAgreedPriceCents`. No `reservationPriceCents`/`runSeed`.
-- `observe-alerts.ts#namedDeadlines:802-818` emits `negotiation_expiry` for `open` sessions only →
-  NSL-05/NSL-10.
-- Recovery codes verified: `UNKNOWN_SESSION`, `PRECONDITION_FAILED`, `EXPIRED`,
-  `ALREADY_SETTLED`, `INVENTORY_SHORT`, `UNKNOWN_LOT`, `UNKNOWN_PARCEL`, `ALREADY_HELD`,
-  `SESSION_NOT_LAPSED`, `UNAUTHORIZED_BINDING`, `UNKNOWN_PROFILE`, `VALIDATION_ERROR`,
-  and the out-of-band refusal with `enablingTool:'reopen_negotiation'`.
-- `market-system.ts#...:1510-1572` and `markets-tool-sell-spot.ts:431` enforce the shared sale gates
-  that the negotiation sale omits → NSL-02.
+1. **Lease unit mismatch.** `catalogSubjectMarkCents` for `subjectKind === 'lease'`
+   returns `parcel.acres * catalogLeaseRentPerAcreCents(...)`. For
+   `home_place_40` (40 acres, `22,500` cents/acre) that is `900,000` cents. The
+   settlement path clamps `900,000` as a per-acre number to `33,000` and then
+   `createLeaseAgreement` multiplies by `40`, yielding `1,320,000` cents annual
+   rent. This is source arithmetic, not a runtime observation.
+2. **Relationship direction.** The landlord profile has 35% relationship weight
+   and 8% reservation spread. At score 50, `factor = 1` and the buy-side
+   reservation is `0.92 × fair`; at score 85, `factor = 0.878` and the
+   reservation is `0.92976 × fair`. The hidden acceptance threshold therefore
+   worsens as standing improves.
+3. **Installment omission.** Fixed leases have installment days `[1, 215]`.
+   `leaseRentNight` only posts on those exact days; `settle_negotiated_lease`
+   does not post a missed first installment. `contractedLeaseRentCents` treats
+   every installment day before the current day as paid.
 
-## 7. Settlement, ledger, NAV and durability
+## Limits
 
-- Sale: `markets.ts#sellSpotLot:932-1051` posts one balanced cash/crop-sales ledger entry, consumes
-  the lot and refreshes cash; `recordBuyerSale` (`buyer-standing.ts:243-252`) moves standing on the
-  resolved key (`buyerStandingKey:27-31`, `standingKeyForBuyer:62-79`).
-- Lease: `createLeaseAgreement` supplies a unique `leaseId` (`nextLeaseSequenceId` +
-  `leaseIdentityConflict` at `leases.ts:603-616`), two installments, notice/renewal days and a new
-  field/leased parcel.
-- NAV: `scoring.ts#computeNav` counts only owned parcel market value (`:1510-1515`), carries the
-  remaining lease rent as a memo liability excluded from the total (`:102-103`, `:825`, `:948`) and
-  consumes cash from the ledger. No double count found; negotiated price/rent each reach one
-  settlement.
-- Standing consumers: `reputation.ts#REPUTATION_TRUSTED_MIN_SCORE:90`,
-  `credit.ts#lenderStandingTermFactor:902` and `finance.ts:458` price terms from persisted reputation;
-  they are downstream of standing, not negotiation counterquote inputs.
+- The fixed-seed 365-day dispatcher probe was **not** executed; no runtime claim
+  is made about actual terminal cash, NAV, or harness faults.
+- No `bun test`, full check chain, or live model provider was run.
+- Committed artifacts were not used as proof of current behavior.
 
-## 8. Re-confirmation of still-open items at current symbol owners
-
-- **NEG-01 (High, originally "no `lease` branch").** The missing branch is **resolved** at
-  `advanced-systems.ts#catalogSubjectMarkCents:154-164` and `open_negotiation:403`. The still-open
-  economic defect is at the **current owner** `leases.ts#settleNegotiatedLeaseTool:600-601`:
-  annual-total agreed price clamped as per-acre rate. Reported as **NSL-01**, not as a re-report of
-  the resolved form.
-- **NEG-02 (Low, originally "accepted sessions never go stale").** Resolved at
-  `negotiation.ts#expireNegotiationSession:693-697` and `advanced-systems.ts:626-650`. Residual at
-  the current owner `leases.ts#settleNegotiatedLeaseTool:538-678` (no live re-check) plus
-  `observe-alerts.ts:802-818` (accepted-session deadline missing) is reported as **NSL-05**.
-- **F108-01 (resolved).** `negotiation.ts:567-581` updates `relationshipScore`/`relationshipFactor`
-  on conceded rounds; verified in stage 3, not re-reported as open.
-
-## 9. What remains unproven (explicitly not run)
-
-- No fixed-seed 365-day run was executed: terminal-state reachability, invariant survival across the
-  year boundary, and persona profitability are **not verified**. Source arithmetic proves the
-  lease-rent impossibility (NSL-01), but cannot prove the sale path is profitable on any seed.
-- No dispatcher probe: that a provider actually sends `quantity`/`unit` (NSL-04) or that a
-  schema-conforming provider reaches `settle_negotiated_lease` end to end was **not re-probed**; only
-  static file/symbol evidence is claimed.
-- The committed `44-negotiated-sale-farmer` lens (`scripted-year-baseline.json:1294-1302`) is a
-  `marketLens` price proxy (`lifecycle-drivers-environmental.ts:1412-1418`), not evidence that the
-  negotiation tools work in a full season.
-- Reference-year profitability figures in `CHANGELOG.md`/docs are committed artifacts for a
-  different persona and do not establish this strategy's profitability; seed 1 is not assumed
-  profitable.
-
-## 10. Deliverable index
-
-- `README.md` — index, verdict, evidence basis, finding summary, resolved-since-prior-audit section.
-- `stage-1-session-opening.md` … `stage-5-expiry.md` — one document per section-3 stage, each with
-  an evidence matrix, full trace and gate assessment.
-- `findings-and-fixes.md` — 11 severity-ranked findings, exact file/symbol fixes, positive and
-  negative regression scenarios per finding.
-- `verification.md` — this file.
-
-No source, test, catalog, config or `lat.md/` file was modified during this audit.

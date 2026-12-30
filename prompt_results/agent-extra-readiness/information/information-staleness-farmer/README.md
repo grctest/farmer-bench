@@ -1,33 +1,43 @@
-# Information-staleness farmer — agent-readiness audit
+# The information-staleness farmer
 
-**Lens:** stale advice and imagery are flagged *before* expiry, with an enabling tool that refreshes them.
-**Persona:** an AI agent running one fixed-seed (`--seed 1`) 365-day season through the public tool surface.
-**Method:** source-verified static audit of the current checkout. Per operator constraint, **no tests were run and no fixed-seed dispatcher probe was executed**; runtime behavior was not re-probed. Every claim below is anchored to a file/symbol pair and, where relevant, its live-caller chain.
+Audit of FarmBench agentic readiness through one narrow systems lens: **stale advice and imagery are flagged before expiry, with an enabling tool that refreshes them.**
 
-**Verdict: READY-WITH-GAPS.** The core mechanic is live, observable and correct: both advice and imagery use one 365-day date algebra (`info-state.ts`), expiry is consulted *before* a record is used by real settlement gates (`applyImageryPrescription`, `activeAdviceReads` frost gate, `adviceSaleDecision`, `buy_machine`), and both alert families name callable refresh tools (`order_imagery`, `get_advice`) that are registered and provider-visible. The suspected dead/advisory seam ("alerts name no enabling tool" / "`infoNotExpired` consulted only after expiry") is **not present** in this checkout. Seven residual findings remain (2 medium, 5 low), all inherited from or adjacent to the prior audit; none were resolved in this checkout.
+Source of the audit prompt: `prompts/extra-prompts/information/05-information-staleness-farmer.md`.
+Re-derived from the current tree on 2026-12-28. Runtime probes used a fixed seed (`--seed 1` / `seed: '1'`) through the public dispatcher surface.
 
-## Stage documents
+## Verdict
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Observation and status reads surface dated records, expiry and enabling refresh tools; advice alerts are capped at 8 of 16. |
-| 2 | Dating primitives | [02-dating-primitives.md](02-dating-primitives.md) | `addInfoDays`/`compareInfoDates` wrap correctly across 365 days; `offsetInfoDays` has one display-only caller. |
-| 3 | Expiry check | [03-expiry-check.md](03-expiry-check.md) | `infoNotExpired` is consulted live, before use, by imagery, advice, sensors, subscriptions and consultations. |
-| 4 | Pre-expiry imagery alerts | [04-pre-expiry-imagery-alerts.md](04-pre-expiry-imagery-alerts.md) | `imageryAlerts` fires at ≤2 days and after expiry and names `order_imagery`, but has no deadline row. |
-| 5 | Enabling tool | [05-enabling-tool.md](05-enabling-tool.md) | `order_imagery`, `get_advice`, `apply_imagery_prescription`, `get_imagery_status` are registered and resolvable. |
-| 6 | Advice and imagery | [06-advice-and-imagery.md](06-advice-and-imagery.md) | Same clock basis and 2-day warning, different freshness spans (advice 3 days vs 7/14-day revisit); dual clocks on delivered signals. |
-| 7 | Decision effect | [07-decision-effect.md](07-decision-effect.md) | Refreshing genuinely changes VRI settlement, harvest/work-order gates and sale quotes. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Deterministic, but no committed fixed-seed staleness counterfactual; mechanic proven live in code, not by artifact. |
+**Partial pass — the staleness flagging and expiry gates are live, but the refresh lifecycle is defective.**
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked findings and exact symbol-level fixes.
+- Pre-expiry alerts fire on the published schedule (`IMAGERY_EXPIRY_WARNING_DAYS = 2`, `ADVICE_FRESHNESS_WARNING_DAYS = 2`) and name a callable tool (`order_imagery` / `get_advice`). Verified on seed 1.
+- `infoNotExpired` is consulted live before a dated record is consumed (imagery prescription refused on the expiry day+1; stale advice read refused; stale equipment recommendation refused).
+- Refreshing an item does **not** retire the old record: the old expired imagery order keeps emitting a stale alert forever (seed-1 probe), and `MAX_IMAGERY_ORDERS = 12` locks the agent out of further refreshes within one 365-day season (`order #13 → RECORD_CAP_EXCEEDED`).
+- Expired advice reads produce duplicate observation alerts (the released test `an already-expired read appears once as the stale alert, not as pre-expiry` fails).
+- The registry refusal for a stale imagery prescription drops the `enablingTool`/`reason` the engine computed.
 
-## Evidence labels
+Full detail: [findings-and-fixes.md](findings-and-fixes.md).
 
-- **source-verified** — read directly in this checkout (all findings).
-- **committed-doc** — cited `lat.md` contract.
-- **runtime-probed** — none (fixed-seed probe skipped per operator).
-- **historical** — prior report in this folder, treated as a lead only.
+## Evidence classes
 
-## Design-doc basis
+- `source-verified` — traced a symbol to its live caller chain in `src/`.
+- `runtime-probed` — observed through the dispatcher with `seed: '1'` on 2026-12-28.
+- `test-verified` — an existing unit test exercises the path (and its current pass/fail state).
 
-Read per the prompt: `lat.md/information-programs.md#Information dating`, `lat.md/crops.md#Precision imagery and decision support`, plus the other non-test `lat.md` docs and root `README.md`. Plans/, deferred/, `lat.md/tests/**` and `lat.md/.cache/**` were not read.
+## Report contents
+
+- [verification.md](verification.md) — anchor table, evidence-class ledger and raw probe results
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes
+- [01-orientation.md](01-orientation.md) — observation and info reads
+- [02-dating-primitives.md](02-dating-primitives.md) — `addInfoDays` / `offsetInfoDays`
+- [03-expiry-check.md](03-expiry-check.md) — `infoNotExpired` gates
+- [04-pre-expiry-imagery-alerts.md](04-pre-expiry-imagery-alerts.md) — `imageryAlerts`
+- [05-enabling-tool.md](05-enabling-tool.md) — alert tool callability and refresh
+- [06-advice-and-imagery.md](06-advice-and-imagery.md) — schedule parity
+- [07-decision-effect.md](07-decision-effect.md) — effect on work orders / settlement
+- [08-evidence-settlement.md](08-evidence-settlement.md) — fixed-seed 365-day season evidence
+
+## Design references read first
+
+- `lat.md/information-programs.md#Information dating`
+- `lat.md/crops.md#Precision imagery and decision support`
+- `lat.md/information-programs.md#Advice and rumours`

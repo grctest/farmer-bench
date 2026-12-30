@@ -281,7 +281,9 @@ describe('P0 ecosystem-credit integrity', () => {
       yearIndex: 0,
       day: 1,
     });
-    expect(enrolled.endsYearIndex).toBe(1);
+    expect(enrolled.endsYearIndex).toBe(0);
+    expect(enrolled.endsDay).toBe(365);
+    expect(ecosystemRecordExpired(enrolled, 0, 365)).toBe(true);
     expect(ecosystemRecordExpired(enrolled, 1, 1)).toBe(true);
     const verified = verifyEcosystemCredits({
       record: enrolled,

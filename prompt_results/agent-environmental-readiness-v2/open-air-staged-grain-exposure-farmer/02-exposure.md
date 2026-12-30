@@ -1,76 +1,111 @@
 # Stage 2 — Exposure
 
-Question: does `openAirExposureLossBu` apply the uncovered and vermin multipliers from persisted
-stage state?
+## Scope
 
-Docs first: `lat.md/crops.md#Yield and harvest` (harvest-to-inventory hand-off),
-`lat.md/machinery-labor.md#Machinery, labor, and stores` (bin prep/bait is the only persisted
-vermin-adjacent state, and it applies to structures, not staged lots),
-`lat.md/crop-operations.md#Hauling and storage` (bin prep multipliers and spoilage authorities).
+Does `openAirExposureLossBu` apply the uncovered and vermin multipliers from
+persisted stage state?
 
-Verdict: **FUNCTIONAL BUT HARD-CODED** — the multipliers reach settlement, but never from state.
+## What exists (source-verified)
 
-## What works (source-verified)
+- `OPEN_AIR_UNCOVERED_MULTIPLIER = 1.5` and `OPEN_AIR_VERMIN_MULTIPLIER = 1.4`
+  (`src/farmbench/engine/drying.ts:579,581`) are module constants.
+- `openAirExposureLossBu(quantity, days, rate, prepMultiplier, coverMultiplier,
+  verminMultiplier)` (`drying.ts:621`) compounds `1 - (1 - rate)^days` and
+  multiplies by all four factors.
+- `grainNightShrinkLossBase` (`drying.ts:725`) calls it for `stagedOutdoor` lots
+  with `days = 1`, `rate = 0.001`, `prepMultiplier` from the bin, and the two
+  published multipliers hard-coded (lines 762–769).
+- `grainNightShrinkLoss` (`drying.ts:803`) then applies the crop's
+  `storage_sensitive` flag (×1.25). Corn, wheat, barley, soybean, canola and
+  sorghum are all flagged, so the effective staged rate for corn is
+  `0.1% × 1.5 × 1.4 × 1.25 = 0.2625%` per Night.
+- `stagedOutdoor` is **derived** in `market-system.ts:667` as "no structure, or
+  structure missing, or structure capacity unit incompatible". It is not a
+  persisted lot field and no cover/vermin control state exists.
+- `grainNightShrinkLoss` has one production caller
+  (`market-system.ts:686`); `openAirExposureLossBu` has no other production
+  caller.
 
-- `src/farmbench/engine/drying.ts#openAirExposureLossBu` (lines 560–595) computes
-  `round(quantityBu * (1 - (1 - lossRatePerDay)^days) * prepMultiplier * coverMultiplier *
-  verminMultiplier)`, validates quantity/days/rate and all three multipliers (0..3 via
-  `assertSpoilageMultiplier`), and returns a safe integer ≥ 0.
-- `src/farmbench/engine/drying.ts#OPEN_AIR_UNCOVERED_MULTIPLIER = 1.5` (line 518) and
-  `#OPEN_AIR_VERMIN_MULTIPLIER = 1.4` (line 520) are published constants.
-- The production call site `src/farmbench/engine/drying.ts#grainNightShrinkLossBase` staged branch
-  (lines 683–695) passes both constants:
-  `openAirExposureLossBu(input.lot.quantity, 1, 0.001, input.prepMultiplier,
-  OPEN_AIR_UNCOVERED_MULTIPLIER, OPEN_AIR_VERMIN_MULTIPLIER)`.
-- `src/farmbench/engine/market-system.ts` lines 646–650 derive `stagedOutdoor` from persisted lot
-  state (no structure / unknown structure / capacity-unit mismatch) and lines 665–671 feed it to
-  `grainNightShrinkLoss`. So the staged condition itself is state-derived; only the multipliers are
-  not.
-- The aliases `openAirSpoilageBu` / `openAirLossBu` (drying.ts lines 768–771) point to the same
-  function, and `storageDecayBu` (lines 778–785) delegates to the storage-logistics authority — no
-  divergent second formula.
-- For a 100,000 bu dry staged lot the settled loss is
-  `100000 * 0.001 * 1.5 * 1.4 = 210 bu` (0.21%/night), before the optional 1.25
-  `storage_sensitive` multiplier in `grainNightShrinkLoss` (lines 749–756).
+## Runtime evidence (`runtime-probed`, seed 1)
+
+Source: `probes/probe-exposure.seed1.ts` / `.out`. Night pass on day 210 at
+night phase, 10,000 bu corn lots, cold wet lots (10 °C) so the silo-heating
+path is not in play.
+
+| Lot | Before → after (bu) | Loss | Effective rate | Grade |
+|---|---|---|---|---|
+| staged dry | 10,000 → 9,974 | 26 | 0.26% | US No.1 → US No.3 |
+| staged dry, `covered: true` + `binBaited: true` claimed | 10,000 → 9,974 | 26 | 0.26% | US No.1 → US No.3 |
+| staged wet (24 h clock) | 10,000 → 9,704 | 296 | 2.96% | US No.1 → `feed` |
+| binned dry, unprepped | 10,000 → 9,987 | 13 | 0.125% | US No.1 → US No.2 |
+| binned dry, prepped | 10,000 → 9,992 | 8 | 0.08% | US No.1 |
+| binned dry with `storageQuality` record | 10,000 → 9,987 | 13 | 0.125% | US No.1, `storageLossPct` 0.0013 |
+| binned wet (own bin, 24 h) | 10,000 → 9,704 | 296 | 2.96% | US No.1 → `feed` |
+
+- Rain vs dry night: day 210 had 6.2 mm precipitation, day 211 had 0 mm; the
+  soil/shrink output is byte-identical per lot (probe flag `rainEqualsDry:
+  true`).
+- Math check from the helper: `openAirExposureLossBu(10000, 1, 0.001, 1, 1.5,
+  1.4) = 21` bu before the ×1.25 storage-sensitive multiplier; the Night pass
+  applies the extra 1.25 (26 bu).
+- One storage ledger posting per Night (`Market realized loss:storage: 0-210`,
+  172,350c on the mixed probe state; isolated 2-lot probe 23,400c), which equals
+  the NAV drop to the cent (see [04-night-writer.md](04-night-writer.md)).
+
+## What works
+
+- The multipliers are really applied on the staged path and really reduce lot
+  quantity, lot value and NAV.
+- The uncovered and vermin coefficients (1.5 / 1.4) are visible published
+  constants, and the storage-sensitive ×1.25 acceleration is applied from the
+  catalog flag.
+- Staged lots and binned lots are distinguished correctly by structure
+  membership: the same dry lot loses 26 bu outside versus 13 bu in an unprepped
+  bin.
 
 ## What is broken or missing for an AI agent
 
-1. **[High] Both multipliers are unconditionally forced.** The staged branch always passes 1.5 and
-   1.4; there is no `covered` flag, tarp record, or vermin-control state on any lot, and no tool
-   writes one (`grep` of `src/farmbench/tools` and `engine/state` finds none). `manage_storage
-   action=bait` operates on a *structure* (`storage-logistics.ts#baitStoragePests` via
-   `storage.ts` lines 2361–2378) and cannot reach an unstored staged lot. `wildlife.ts#rodent_control`
-   targets field voles on standing crops, not staged grain. The agent can avoid exposure only by
-   binning immediately; it can never make staging safe. (F1)
-2. **No weather term.** `days = 1` and `lossRatePerDay = 0.001` are literals; the day's
-   precipitation, RH and temperature (available via `weather.ts#dailyWeather` /
-   `#weatherForStateRead`) never enter the staged loss. A rain night and a dry night are identical.
-   The prompt's "rain night" premise is not represented. (F3)
-3. **No staged-hours term.** Unlike wet lots (which carry `wetHoldingHours`), staged lots carry no
-   exposure-hours clock. Every Night charges a whole day regardless of whether the lot was staged
-   for one phase or twenty-four hours. (F3)
-4. **Wet-clock precedence hides the staged branch.** `grainNightShrinkLossBase` checks
-   `wetHoldingLimitHours !== undefined` (lines 671–682) **before** `stagedOutdoor` (lines 683–695),
-   so a damp staged lot is priced as wet-bin (≈2.38%/night at 24 h) and never pays the uncovered or
-   vermin multipliers. The prompt's "staged outdoor lots always pay both multipliers" holds only
-   for *dry* staged lots; the agent cannot tell which branch will run. (F4)
-5. **Constants are uncalibrated.** `WET_BIN_SPOILAGE_RATE_PER_HOUR`, `OPEN_AIR_UNCOVERED_MULTIPLIER`
-   and `OPEN_AIR_VERMIN_MULTIPLIER` have no row in `src/farmbench/catalog/provisional.ts` and no
-   calibration band (grep confirmed). They behave as provisional literals with no provenance. (F6)
+1. **The multipliers never read stage state.** They are hard-coded constants and
+   the only stage predicate is "is there a compatible `storageStructureId`".
+   There is no cover state, no vermin-control state, and no tool that can set
+   either (probe `coverOrVerminTools: []`; a lot carrying `covered: true` loses
+   exactly the same 26 bu). This is the prompt's named "dead/advisory seam":
+   the two multipliers are an advisory pair that can never be turned off.
+2. **A damp staged lot never pays the open-air multipliers.** In
+   `grainNightShrinkLossBase` the wet-clock branch (`line 748`) is tested before
+   `stagedOutdoor` (`line 760`), so `LOT-STAGED-WET` pays the wet-bin rate
+   (296 bu) and no 1.5/1.4 uplift. Outside grain and inside grain are identical
+   for a wet lot.
+3. **No weather coupling.** Rain, humidity and temperature are not inputs; a
+   wet evening at 6.2 mm and a dry evening produce the same shrink. The
+   `weather.md#Daily weather` seam is not read by the storage path.
+4. **The rate is fixed at 0.1%/day.** No catalogue or `grain-handling`
+   `field_drydown`/`field_rewet` value feeds it, unlike the drydown path.
 
-## Exact fixes
+## Evidence class
 
-- Add a persisted, bounded `stagedCover`/`stagedVerminControl` seam to `InventoryLotState`
-  (`src/farmbench/engine/state/storage-state.ts` + `state/types.ts`) with a state invariant.
-- Add a tool action (e.g. `manage_storage action=cover_staged` with `lotId`, `covered: true`,
-  optional pest-control spend) in `src/farmbench/tools/registry/storage.ts#storageToolEntries`,
-  priced like `BIN_PREP_COST_CENTS` / `STORAGE_PEST_BAIT_COST_CENTS`, and persisted across save/load.
-- In `src/farmbench/engine/drying.ts#grainNightShrinkLossBase` staged branch, pass
-  `coverMultiplier = covered ? 1 : OPEN_AIR_UNCOVERED_MULTIPLIER` and
-  `verminMultiplier = verminControlled ? 1 : OPEN_AIR_VERMIN_MULTIPLIER` from state, never from
-  caller-supplied numbers; keep the 0..3 guards.
-- In `src/farmbench/engine/market-system.ts` night block, thread `weatherForState(...)` precipitation
-  and RH into the staged rate and a persisted `stagedHours` clock into `days` (F3).
-- Register the rate and multipliers in `src/farmbench/catalog/provisional.ts` with calibration bands.
+- `runtime-probed` for the loss table, rain equality, ignored cover claim and
+  ledger total (`probes/probe-exposure.seed1.out`).
+- `source-verified` for constants, helper and branch ordering.
 
-Evidence: source-verified. No runtime dispatcher probe was run.
+## How to fix
+
+- Persist a small `stagedExposure` sub-record on the lot (or a structure-like
+  `StageState` record): `{ covered: boolean, verminControlled: boolean,
+  coveredSinceDay?, baitedSinceDay? }`, exposed by a new
+  `manage_storage action=cover_grain` / `cover_pile` (price it from a published
+  cost) and by `store_grain` (entering a bin implies covered).
+- In `grainNightShrinkLossBase`, replace the hard-coded multipliers with
+  `coverMultiplier = stage.covered ? 1 : OPEN_AIR_UNCOVERED_MULTIPLIER` and
+  `verminMultiplier = stage.verminControlled ? 1 :
+  OPEN_AIR_VERMIN_MULTIPLIER`. Keep the published constants as the "uncovered,
+  uncontrolled" defaults so the stated multiplier remains true.
+- Resolve `stagedOutdoor` from the persisted stage record as well as the
+  structure membership so it can be published on `get_storage_status`.
+- Feed a rain/humidity factor from `weatherForStateRead` at the Night clock into
+  the per-day loss rate (e.g. `rate × (1 + k × precipShare)`), with a default
+  of 1 for dry nights.
+- Decide and document the precedence: either charge the wet-bin rate inside a
+  structure only and stage a wet lot under open-air rules, or compose both
+  rates. Today neither rule makes the outdoor damp pile worse than the bin.
+

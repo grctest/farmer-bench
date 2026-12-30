@@ -1,52 +1,30 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-Verdict: **PARTIAL.** One sick cow does reach her calf and pen-mates through the live SEIR and
-aggregate disease paths, and a sick herd raises the neighbouring herd's introduction hazard. The
-shared-water contact input has no live caller, and there is no herd-to-herd path from a shared hay
-lot or crew.
+## Verdict
 
-## Trace tuple - `beef_cow_calf`
+**Functional with coupling caveats.** A sick herd can expose its own newborn calves, raise within-herd prevalence, share water with a co-located herd, receive neighbour pressure, and create contaminated-feed and material-vector holds. The paddock daily-intake seam is not yet the same authority as the rotation/parasite seam (F-06).
 
-| Element | Evidence |
+## Trace tuple
+
+| Required element | Current evidence |
 |---|---|
-| Public tool/action and schema | `manage_livestock` (`feed`, `breed`, `treat`, `movement`, `report_disease`), `buy_livestock`, `quarantine_herd`, `manage_predation`, `send_to_processing` [source-verified] |
-| Registration/availability predicate | Livestock domain active [source-verified] |
-| Handler | `manageLivestock` -> feed/breed/treat/movement handlers; `buyLivestock` [source-verified] |
-| Engine mutation | `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` -> `src/farmbench/engine/livestock-cohorts.ts#withinHerdIncidencePct`; `src/farmbench/engine/livestock-detail-tick.ts#advanceHerdDetail` -> `src/farmbench/engine/livestock-cohorts.ts#advanceAnimalsSeir`/`#penSeirPrevalencePct`; `src/farmbench/engine/livestock-disease.ts#neighbourIntroductionMultiplier`; `src/farmbench/engine/predation.ts#predationIntroductionMultiplier` [source-verified] |
-| Scheduler/Night caller | `advanceHerdForTick` Night path (SEIR only when `night`, `livestockDetail` individual/cohort, or a detail seam exists) [source-verified] |
-| Persisted state | `disease` (severity, daysRemaining, quarantined, `withinHerdPrevalencePct`), `individuals[].healthStatus` (healthy/exposed/infected/treated/recovered/dead), `vaccinations[]`, `materialVectorEpisodeIds`, `healthEpisodes` [source-verified] |
-| Observation/alert | `HERD_INFECTION`, `HERD_PREVALENCE`, `PREDATION_EVENT`, `MATERIAL_VECTOR_EXPOSURE`, herd observation `welfare.issues` [source-verified] |
-| Recovery action | `call_vet` with vet script (clears disease), `treat` (halves within-herd spread while withdrawal is active), vaccination (`vaccinateHerd`), quarantine (halves spread), disposal/hygiene, `register_predation` + controls [source-verified] |
-| Buyer/disposal gate | `livestockSaleGate` `QUARANTINE_BLOCK` for disease and material-vector episodes; `movement` refuses under standstill (`issueMovementCertificate`) [source-verified] |
-| Ledger/NAV settlement | Disease cuts value through condition/health/welfare and mortality write-off, not a separate posting [source-verified] |
-| Evidence class | Source-verified; no runtime probe |
+| Public tool/action and schema | `manage_livestock` `treat`, `colostrum`, `call_vet`, `movement`, `clean_incident`, `remove_manure`; `buy_livestock` with `daysBred`; `move_herd`/`rotate_pasture`; `manage_predation`; `run_herd_diagnostic`; `get_herd_health_status` and `get_herd_status`. |
+| Registration / availability | All require a live herd; movement and sale are date/current-tick gated by `livestockSaleGate`; diagnostics require cash/skill/certification. |
+| Handler | `advanceHerdDisease`, `advanceAnimalsSeir`, `herdSharesWaterWith`, `neighbourIntroductionMultiplier`, `withinHerdIncidencePct`, `advanceHerdDetail`, `damDiseaseNeonatal` in `advanceHerdForTick`, `resolveMaterialVectorExposure`, and `migrateHerdHealthStamps`. |
+| Engine mutation | `advanceHerdDisease` increments `withinHerdPrevalencePct` through `withinHerdIncidencePct`, with quarantine/treated/vaccination reductions; `advanceHerdDetail` runs pen-scoped SEIR and rolls `perHeadPrevalencePct`/`disease.withinHerdPrevalencePct`; `colostrumMortalityInputs` drives newborn mortality; `neighbourIntroductionMultiplier` multiplies a herd's hazard; `herdSharesWaterWith` raises contact when two live herds share a paddock. |
+| Scheduler / Night caller | `createLivestockSystem` calls `advanceHerdForTick`; inside it `advanceHerdDisease` runs each Night, and `advanceHerdDetail` runs when a detail seam/table exists; `advanceHerdIncidentsNight` consumes contaminated events. |
+| Persisted state | `disease.pathogen`, `severity`, `daysRemaining`, `quarantined`, `withinHerdPrevalencePct`, `perHeadPrevalencePct`, `individuals[].healthStatus`, `treatments`, `care.diagnostics`, `materialVectorEpisodeIds`, `paddockId`, `premisesId`, `movements`, and `vaccinations`. |
+| Observation / alert | `get_herd_status`, `get_herd_health_status`, `buildObservation` disease/contact/neighbour details, `NOTICE-HERD-ATTRITION`, `NOTICE-MATVEC`, `NOTICE-DISPOSAL*`, and `herdHealthAlerts`. |
+| Recovery action | `call_vet` clears non-reportable disease only after a paid vet script; quarantine cannot be bypassed by transfer because `migrateHerdHealthStamps` carries disease/quarantine/withdrawal; movement certs and standstills survive into the next herd. |
+| Buyer / disposal gate | `livestockSaleGate` refuses `QUARANTINE_BLOCK`, `STANDSTILL_BLOCK`, `CONTROL_ZONE_BLOCK`, and withdrawal; `advanceDisposalCompounding` seeds an enteric outbreak from stale dead stock; `processorDeliveryAcceptance` rejects quarantined/withdrawn/clinical loads. |
+| Ledger / NAV settlement | Disease treatment costs and vet fees post to veterinary/cash; mortality write-downs post to ledger and NAV; a contaminated feed lot has `feedHazardHealthFactor` and a food-safety hold before sale. |
+| Exact source symbols | `src/farmbench/engine/livestock-disease.ts#HERD_PATHOGENS`, `#advanceHerdDisease`, `#herdSharesWaterWith`, `#neighbourIntroductionMultiplier`; `src/farmbench/engine/livestock-cohorts.ts#advanceAnimalsSeir`, `#withinHerdIncidencePct`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/livestock-movements.ts#migrateHerdHealthStamps`; `src/farmbench/engine/livestock-nutrition.ts#colostrumMortalityInputs`. |
+| Evidence class | `source-verified`; no runtime probe. |
 
-## Real coupling
+## Propagation chain
 
-1. **Cow to calf and pen-mates.** At a new herd infection `advanceHerdDetail` seeds the first pen at
-   pressure `0.9` and affected pens at `0.3`; `advanceAnimalsSeir` rolls exposure per animal on the
-   registered `herd.individual` stream. A newborn calf is appended to its dam's cohort
-   (`calveAnimals` copies `dam.cohortId`), so it shares the dam's pen pressure. Pen isolation is
-   structural: an outbreak in one pen never touches a clean pen.
-2. **Herd-wide prevalence.** `advanceHerdDisease` grows `withinHerdPrevalencePct` by
-   `withinHerdIncidencePct` from prevalence, head and bounded contact (`WITHIN_HERD_CONTACT_CAP = 2`),
-   less a 0.1 recovery decay; `livestock-tick.ts#withinHerdMortalityFor` converts it to a capped
-   mortality share and raises `HERD_PREVALENCE`.
-3. **Neighbour herd.** `neighbourIntroductionMultiplier` adds `severity x proximity x 0.25` per
-   diseased herd (proximity 1 on shared premises, 0.5 otherwise, seeded draw, cap 1.5) and is folded
-   into `introductionMultiplier` with the predation hygiene multiplier.
-4. **Predation/hygiene.** Uncollected carcasses and stale bedding raise `predationRisk` and
-   `predationIntroductionMultiplier`; a killed animal appends a `death` movement that feeds the
-   disposal clock.
-5. **Material vector.** Feeding a hazardous lot stamps the herd marker and (from the feed tool only)
-   a farm-level `HealthEpisodeState` that blocks the sale gate; the marker blocks for
-   `MATERIAL_VECTOR_MARKER_FRESH_DAYS = 14`.
-
-## Gaps
-
-- `advanceHerdDisease` accepts `sharedWater` for `withinHerdContactFactor`, but no live caller passes
-  it; the shared water/mineral point is not a spread input (FB-21).
-- A shared hay lot does not couple herds: `feedHazard` is evaluated per herd from the active lot, but
-  there is no herd-to-herd transmission from a common lot, and the Night marker never materializes
-  the farm episode (FB-20).
-- Crew-borne spread is not modelled: worker illness/availability affects labour, not herd disease.
+1. A newly infected herd gets `disease` with `quarantined:true`; `advanceHerdDetail` writes `healthy → exposed → infected` per animal, and the pen's per-head prevalence is rolled back onto the herd `disease.withinHerdPrevalencePct` (the pen SEIR authority replaces the aggregate incidence).
+2. The next Night's `settleMortality` includes disease mortality, within-herd mortality, and `damDiseaseNeonatal`; a newborn with no colostrum coverage receives both the colostrum-mortality and dam-disease newborn terms. This is the cow-to-calf coupling.
+3. `neighbourIntroductionMultiplier` and `herdSharesWaterWith` provide real cross-herd coupling into `advanceHerdDisease`; material-vector exposure is persisted as an episode and sale block.
+4. **F-06 gap:** daily `pastureIntake` and `stockingDensityAuHa` read the farm's `fields`, while `rotate_pasture`/`graze_paddock`/`checkRotation` update `paddocks`. A herd assigned to a bare paddock can still draw forage from other fields, and resting a paddock does not change daily intake. The parasite load from the assigned paddock does feed `parasiteLoadForHerd`, so the propagation and feed legs are not one authority.
+5. A sick cow also taints shared water/hay through the state-derived `feedQuality`/`sharedWater` terms and the `feedHazardHealthFactor` on a hazardous lot, so one neglected animal can affect pen-mates through real callers rather than a caller label.

@@ -1,48 +1,77 @@
-# The combine (used class 7) (`combine_class7`) — entity readiness audit
+# Combine (used class 7) — individual-entity audit
 
-**Overall verdict: Partially functional**
+Prompt: `prompts/plan-prompt/equipment-05-combine-class7.md`.
+Audit date: 2026-12-29. Source re-derived from the current tree only.
 
-| Result | Summary |
+## Overall verdict
+
+**Partially functional** — source-verified. The class-7 combine's loop is
+implemented end to end in current source (catalog row → `buy_machine`/`lease_machine` →
+configure/calibrate → harvest → combine loss → grain tank → `unload_grain` →
+storage → wear/service/breakdown/repair → winter lay-up/cold exposure →
+`sell_machine`/auction → NAV and scoring), but three real defects and several
+documented-versus-implemented drifts remain. No fixed-seed dispatcher probe was
+executed, so no runtime success is claimed.
+
+- **Technical support: Partially supported.** All named anchor symbols resolve
+  in `src/`, the dispatcher/Night observers and invariants are wired, but the
+  prompt's combine-window loss authority (`COMBINE_SETTING_WINDOWS`,
+  `combineRotorLossPct`, `crackedGrainDockPct`, `applyCombineLoss`) is shadowed
+  by a different live settlement formula (`combineLossFromSettings`), the grain
+  tank level is persisted but not observable through `get_machinery_status`, and
+  the starting `5,500,000¢` resale anchor does not match the `825,000¢` NAV mark.
+- **Economic result: not established.** No 365-day run was executed. Source
+  arithmetic shows the opening combine carries `825,000¢` NAV against a
+  `5,500,000¢` catalog anchor, and a used purchase at `4,987,500¢` mints a
+  `2,066,250¢` asset, so the advertised economics are not reproduced by the
+  shipped valuation path.
+
+## Assumed scenario for this audit
+
+| Field | Value |
 |---|---|
-| Technical support | The class-7 combine is source-wired end to end: catalog identity/T1 tier and three capabilities, 14-day new lead, used mint, header crop-scope gate, concave/fan/speed loss posted to graded lots, ground/weather wear and cold-start risk, 32 L/h burn against a 500 L tank and 350 bu tank, service/breakdown/repair/lay-up, storage/handling chain, and sale/auction with lien gate. No runtime probe was performed. |
-| Economic viability | **Not established.** No fixed-seed 365-day run was executed, and source-derived valuation gaps are material: the opening fleet advertises 5,500,000¢ resale while the same record marks NAV/sale quote at about 825,000¢; a used unit bought at 4,987,500¢ mints at about 2,066,250¢ NAV. |
+| Seed | not fixed — no runtime probe run |
+| Ruleset | `standard` (default) |
+| Opening scenario | `buildStartingState(catalog)` — one `combine_class7` at condition 60, 4,100 h, `resale_value_cents` 5,500,000 |
+| Horizon | 365 days / 1,460 ticks (not exercised) |
+| Evidence classes used | `source-verified` (all claims), `committed-artifact` (none relied on) |
 
-## Scope and persona (recorded for any evidence used)
+## Evidence summary
 
-- **Entity:** one machine, `combine_class7` — "Combine (used class 7)", kind `combine`, tier `T1`, 4 ac/h, 32 L/h, 500 L on-board tank, 350 bu grain tank, capabilities `harvest`, `unload_grain`, `transport_machine`.
-- **Opening scenario:** canonical `starting_fleet` row — condition 60, 4,100 engine hours, catalog resale anchor 5,500,000¢ (derived full-condition basis 9,166,667¢; engine appraisal 825,000¢).
-- **Seed / ruleset / horizon:** no seed was consumed by this audit; the audit is static source evidence only. A fixed-seed dispatcher probe was **not authorized** and was **not run**; runtime behavior is **not re-probed**. Any "365-day" claim here is a static horizon/date-ordinal argument, not a completed run.
+| Check | Result |
+|---|---|
+| Cited source anchors resolved | 55+ / 55+ (all listed in verification.md) |
+| Cited source files present | 32 / 32 |
+| `lat.md` references resolved | 23 / 23 |
+| Runtime probes | 0 (not authorized; runtime not re-probed) |
+| Findings | 2 High, 1 Medium, 4 Low |
 
-## Findings summary
+## Report contents
 
-Open: **High 1, Medium 2, Low 0** (see [findings-and-fixes.md](findings-and-fixes.md)).
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-identity-catalog-acquisition.md](01-identity-catalog-acquisition.md)
+- [02-work-enabled-compatibility.md](02-work-enabled-compatibility.md)
+- [03-field-conditions.md](03-field-conditions.md)
+- [04-settings-calibration.md](04-settings-calibration.md)
+- [05-operation-capacity-refuel.md](05-operation-capacity-refuel.md)
+- [06-wear-service-breakdown.md](06-wear-service-breakdown.md)
+- [07-repair-parts.md](07-repair-parts.md)
+- [08-winter-layup-cold-start.md](08-winter-layup-cold-start.md)
+- [09-enterprise-interaction.md](09-enterprise-interaction.md)
+- [10-resale-auction-nav.md](10-resale-auction-nav.md)
+- [11-failure-modes-recovery.md](11-failure-modes-recovery.md)
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)
 
-- `C7-OPEN-RESALE` (High) — opening catalog resale anchor of 5,500,000¢ is ~6.7× the engine appraisal (825,000¢) consumed by NAV and the sale quote.
-- `C7-USED-NAV` (Medium) — used purchase price 4,987,500¢ mints about 2,066,250¢ of appraised NAV (~2.9M¢ instant NAV loss) although the mint basis is now internally consistent.
-- `C7-TANK-OBS` (Medium) — grain-tank capacity (350 bu) and onboard bushels are written to state but exposed by no status, observation or alert producer.
+## Method
 
-Resolved since the prior audit are the cold-exposure cap, the used-unit basis consistency, the lay-up tool, post-invoke invariants, odometer in every ruleset, and graded-lot loss writes; see the "Resolved since prior audit" subsection in [findings-and-fixes.md](findings-and-fixes.md).
+- Docs read first: every non-test Markdown file directly under `lat.md/`,
+  plus root `README.md` and `CHANGELOG.md` (spot-checked).
+- Then current `src/` was traced from `TOOL_REGISTRY` through
+  `providerVisibleTools` → `availableToolsForState` → `validateToolArgs` →
+  `invokeTool` → handler → engine mutation → Night/scheduler caller →
+  observation → ledger/NAV → invariants.
+- All material claims are labelled **source-verified**; no
+  **runtime-probed** claim is made. Arithmetic is source-derived.
+- No source, test, catalog, config or `lat.md/` file was modified.
 
-## Stage index
-
-| # | Stage document | Verdict |
-|---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Partially functional |
-| 2 | [Work enabled and compatibility](02-work-enabled-compatibility.md) | Fully functional |
-| 3 | [Best and worst field conditions](03-field-conditions.md) | Fully functional |
-| 4 | [Settings and calibration](04-settings-calibration.md) | Fully functional |
-| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Partially functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
-| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Fully functional |
-| 9 | [Interaction with the enterprise](09-enterprise-interaction.md) | Fully functional |
-| 10 | [Resale, auction and NAV](10-resale-auction-nav.md) | Partially functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
-
-## Companion documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked open findings, exact file/symbol fixes, paired regression scenarios, and resolved-since-prior-audit list.
-- [verification.md](verification.md) — evidence classes, sources inspected, probes and limits.
-
-Back to top.

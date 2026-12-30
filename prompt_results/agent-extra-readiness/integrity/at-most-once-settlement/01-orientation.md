@@ -1,52 +1,51 @@
-# Stage 1 — Orientation
+# Orientation
 
-Question: from the docs and the public surface, which verified ecosystem records are eligible for a one-time credit payment, and can an agent see that state honestly?
+## Scope
 
-## What the design documents say
+From the docs, identify which verified ecosystem records are eligible for a one-time credit payment and which public tools expose the loop.
 
-- `lat.md/marketing-channels.md#Ecosystem markets` (line 69): settlement "stamps typed year/day fields alongside the note once-guard"; `ecosystemNavCents` counts only verified records net of the registry fee; stacking and duplicate guards enforce "one claim per field-year and one enrollment per program-field-year".
-- The same section says `ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS` (one year) exists "so settlement is reachable in a season".
-- `lat.md/finance-night.md#Lifecycle and structure wear` (line 15): `financialLifecyclesNight` forwards the optional ecosystem-program seam "so the opening state and the tick agree on maturities".
+## What the docs promise
 
-## What the code actually exposes
+`lat.md/marketing-channels.md#Ecosystem markets` says carbon, water-quality and biodiversity programs enroll land for credits. It names `ecosystemPracticeEligible` as the enrollment gate, `ecosystemCreditUnits` for credit volume, `verifyEcosystemCredits` for issuance after practice and evidence checks, `ecosystemCreditPaymentCents` and `ecosystemRegistryFeeCents` for cash, `ecosystemPermanenceClawback` for early exits, `expireEcosystemRecords` for retirement, and `ecosystemNavCents` for NAV.
 
-Read tool: `get_ecosystem_markets` (`src/farmbench/tools/registry/advanced-systems.ts#ecosystemTool`, registered at order 117, phase `*`, `readOnly: true`). For each record it returns the raw record plus `navCents` from `ecosystemNavCents` and `pendingClawbackCents` from `ecosystemPendingClawbackCents`. Because the record is spread, an agent can see `status`, `creditsIssued`, `settlementQuoteCents`, `note`, `settledYearIndex`/`settledDay`, `endsYearIndex`/`endsDay` and `lastVerificationYearIndex`.
+The published rates are 0.35 carbon, 12 water-quality, 1 biodiversity and 8 nitrogen credits per acre-year, reduced by measurement uncertainty. Eligibility requires the program's exact practice and crop id. The docs also state that a catalog contract term can be shortened to the one-year `ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS` option “so settlement is reachable in a season”, and that settlement stamps typed year/day fields alongside the note once-guard.
 
-Eligibility for the explicit settlement tool (`src/farmbench/tools/registry/advanced-systems.ts#settleEcosystemTool`) is an AND of:
+## What the public tool surface exposes
 
-1. record exists (`UNKNOWN_RECORD`),
-2. `record.status === 'verified'` (`NOT_VERIFIED`),
-3. `ecosystemCreditsSettled(record) === false` (`ALREADY_SETTLED`),
-4. no CRP conservation conflict on the claim year (`PROGRAM_CONFLICT`),
-5. the programme resolves in the catalog (`UNKNOWN_PROGRAM`),
-6. `hasLedgerOnceKey(state.ledger, ecosystemSettlementOnceKey(record)) === false` (`ALREADY_SETTLED`),
-7. `ecosystemSettlementCents(record, program) > 0` (`NOTHING_TO_SETTLE`).
+`src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries` registers the ecosystem tools, all phase `*`:
 
-The same conditions, minus the programme lookup, gate the two Night passes (`src/farmbench/engine/financial-lifecycle.ts#advanceFinancialLifecycles`; `src/farmbench/engine/ecosystem-markets.ts#expireEcosystemRecordsForState`).
+- `get_ecosystem_markets` — read-only status (records, NAV, pending clawback).
+- `enroll_ecosystem_market` — catalog-term enrollment (3–5 years). It returns `pendingEvidence` when field practice is not yet filed, but it still enrolls and charges the registry fee.
+- `verify_ecosystem_credits` — state-backed verification via `verifyEcosystemCreditsFromState`.
+- `settle_ecosystem_credits` — explicit one-time settlement.
+- `src/farmbench/tools/registry/programs.ts` adds `enroll_ecosystem_market_season` (1-year option) and `cancel_ecosystem_enrollment`.
 
-## How a record gets to `verified`
+The shipped catalog `src/farmbench/catalog/data/ecosystem-markets/programs.json` defines:
 
-- Enroll: `enroll_ecosystem_market_season` (`src/farmbench/tools/registry/programs.ts`, order 24.4, phase `M/A/E`) or `enroll_ecosystem_market` (`src/farmbench/tools/registry/advanced-systems.ts#enrollEcosystemTool`, order 123, phase `*`). Both charge a registry fee to `professional_fees`/`cash`.
-- Practice evidence: `ecosystemFieldPracticeEligible` (`src/farmbench/engine/ecosystem-markets.ts`) reads `state.extendedSystems.operationsLog` and requires `filedByAgent` entries with the practice's required actions (`ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS`: cover_crop → `plant`, nutrient_management → `fertilize`, habitat_strip → `plant`+`terminate`).
-- The agent can create those entries with `file_log_entry` (`src/farmbench/tools/registry/records.ts`, order 99.1, phase `M/A/E`) → `fileOperationsLog` (`src/farmbench/engine/operations-log.ts`).
-- Verify: `verify_ecosystem_credits` (`src/farmbench/tools/registry/advanced-systems.ts#verifyEcosystemTool`, order 124, phase `*`) → `verifyEcosystemCreditsFromState` (`src/farmbench/engine/ecosystem-markets.ts`) → `verifyEcosystemCreditsForYear` issues exactly one year of credits and sets `settlementQuoteCents`.
+| Program | Practice | Contract term | Price | Measurement | Eligible crops |
+|---|---|---|---|---|---|
+| `eco-carbon-cover` | `cover_crop` | 5 y | 1800 c/credit | model | corn, soybean, winter_wheat |
+| `eco-water-quality` | `nutrient_management` | 3 y | 900 c/credit | soil_test | corn, soybean, winter_wheat, oats |
+| `eco-biodiversity` | `habitat_strip` | 5 y | 2200 c/credit | remote_sensing | corn, soybean, pumpkin, alfalfa |
 
-So the loop is reachable: file a matching operation, enroll, verify, settle. The catalog has three programmes (`src/farmbench/catalog/data/ecosystem-markets/programs.json`): carbon cover-crop at 1,800 c/credit, water-quality at 900, biodiversity at 2,200; registry fees 250–400 c/acre.
+## What the probe observed
 
-## What works
+- `get_ecosystem_markets` returned `OK` with empty state on a fresh seed-1 run, and the catalog programs above.
+- A completed work-order path (`WO-001`, `fertilize`, 1 acre) produced an operations log entry with `filedByAgent: false`; manual `file_log_entry` against the same order was refused with `ALREADY_FILED`.
+- `enroll_ecosystem_market_season` rejected the enrollment with `FIELD_PRACTICE_INELIGIBLE` because no filed practice is visible.
+- `enroll_ecosystem_market` accepted the enrollment with `pendingEvidence`, but `verify_ecosystem_credits` then returned `REJECTED` with `no_filed_practice:nutrient_management` and `missing_practice_action:fertilize`.
 
-- An agent can discover the record inventory, per-record NAV and pending clawback in one read.
-- The settlement precondition is observable: `status` plus the marker fields are in the read payload.
-- Eligibility is decision-relevant: a settled record has `navCents: 0` and the explicit tool returns `ALREADY_SETTLED` on retry.
+## Eligibility finding
 
-## What is broken or missing for an agent
+The eligibility contract requires a verified record with the program's exact practice, eligible crop id, state-backed evidence, and settlement once-guard. The identity and rate tables are coherent. The problem is not catalog data; it is that the required `filedByAgent` evidence cannot be produced after a completed recordable work order (finding F1 in [findings-and-fixes.md](findings-and-fixes.md)).
 
-- **F-05 (Medium): the read surface never says "settled".** `get_ecosystem_markets` shows `status: 'verified'` after settlement (the explicit tool does not change status), and the sales slice (`src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`) and externalities block (`projectExternalities`) count every `status === 'verified'` record, settled or not. The agent's orientation view therefore says a settled record is still a verified credit. See [findings-and-fixes.md](findings-and-fixes.md) (F-05).
-- **F-03 (Medium): two enrollment tools with different guards.** `enroll_ecosystem_market` checks only CRP conflict, while `enroll_ecosystem_market_season` checks `ecosystemEnrollmentDuplicate` and `ecosystemStackingConflict` as well. The unguarded tool also enrolls on the multi-year catalog term instead of the one-season term.
-- **F-06 (Medium): the evidence the orientation loop relies on is self-attested.** A `file_log_entry` call without a work order accepts any action string against any field, and that is exactly what `ecosystemEvidenceValid` trusts.
+Additionally, even with a verified record, no public enrollment path can create a record that expires inside the 365-day season:
 
-## How to fix
+- `ecosystemEnrollmentRecord` sets `endsYearIndex = startedYearIndex + contractYears`, and `contractYears >= 1`.
+- `enroll_ecosystem_market_season` uses `ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS = 1`, so it ends on the same day of the **next** crop year, never inside year 0.
+- The probe's catalog enrollment ended at `endsYearIndex: 3, endsDay: 2`.
 
-- Add a derived `settled: boolean` (or `settlementState`) to every ecosystem projection (`get_ecosystem_markets`, the sales slice, `projectExternalities`) using `ecosystemCreditsSettled` plus `hasLedgerOnceKey`.
-- Add the duplicate/stacking guards and the one-season programme to `enrollEcosystemTool`, or retire the duplicate tool in favour of `enroll_ecosystem_market_season`.
-- Bind practice evidence to completed work orders (or an inspection outcome) rather than free-text log entries; see F-06.
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (`--seed 1`)
+- Outcome: **orientation is clear, but the public loop is blocked at the evidence seam; in-season auto-settlement is unreachable**

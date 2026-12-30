@@ -1,38 +1,62 @@
-# Stage 2 — Cheap establishment (cheapest seed, direct seeding, deposit / short fill / seed units)
+# Stage 2 — Cheap establishment
 
-**Verdict: Fully functional.** Evidence class: **source-verified**. Seed/ruleset/opening scenario/active domains: N/A (no run). Horizon: 365 days / 4 phases / 1,460 ticks. Runtime behavior **not re-probed**.
+**Prompt scope:** `order_input` for the lowest-cost seed, `plant_field` with direct seeding,
+`seedRateSeedsPerAcre` and `requireSeedInventoryForPlantOrder`; verify deposit, short fill, seed units,
+and that skipping plugs is a real path rather than an unmodelled convenience.
 
-## Public tools and exact surface
+## Audit header
 
-| Tool / action | Phase | Domain | Registration | Availability predicate | Evidence |
-|---|---|---|---|---|---|
-| `order_input` (seed) | M/A/E | `inputs` | `src/farmbench/tools/registry/inputs.ts:158` (`inputsToolEntries`) | none beyond phase; needs cash for deposit | source-verified |
-| `plant_field` (direct seed) | M/A/E | `field_work` | `src/farmbench/tools/registry/field-work.ts:291` | `availableToolsForState` phase gate; seed inventory gate at activation | source-verified |
-| `start_work_order` / `activate_work_order` | M/A/E | `scheduler` | `registry/scheduler.ts:342`, `:388` | phase; resources re-derived at activation | source-verified |
+| Field | Value |
+|---|---|
+| Seed | `--seed 1` (recorded profile; not re-probed) |
+| Ruleset id | `realism_v1` |
+| Opening scenario | canonical `createOpeningState`: F-001 40 ac (two ~20 ac zones), cash 10,000,000c |
+| Active domains | `farm`, `livestock`, `machinery`, `storage` |
+| Horizon | 365 days / 1,460 ticks / 1 crop year |
 
-Schema admission for `plant_field` is recorded in `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME:1391`; generated/alias keys are normalized by `registry-types.ts#normalizeToolArgKeys` and validated by `runner/tool-validation.ts#validateToolArgs`. Dispatcher applies normalization immediately before `invokeToolCore` (`dispatcher.ts:1361`). One registration each; no placeholder/shadow (source-verified).
+## End-to-end trace (complete)
+
+| Gate | Detail | Source symbol | Evidence |
+|---|---|---|---|
+| Registration | `order_input` — domain `inputs`, action `order_input`, phase `M/A/E`, `inputSchema: inputActionSchema('order_input')`; `plant_field` — domain `field_work`, action `plant`, phase `*`, `schemaWithExtraArgs('plant_field', 'field_work', ZONE_SCOPE_PROPERTIES)` (admits `seedUnits`/`seed_units`, `crop`/`cropId`, `varietyId`, `zoneId`/`zones`, `seedRate`, `acres`) | `src/farmbench/tools/registry/inputs.ts` (L158); `src/farmbench/tools/registry/field-work.ts` (L255) | source-verified |
+| Availability predicate | `order_input` needs no domain; `plant_field` needs no `prerequisite` domain and has no `available(state)`. Both are admitted whenever the registry admits them | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Schema parity | `normalizeToolArgKeys` + `validateToolArgs` run before the handler; `TOOL_ARG_KEYS_BY_NAME` covers `plant_field`/`order_input` aliases, and `createPlantingWorkOrder` reads `crop`, `seedUnits`, `varietyId`, `zoneId` | `src/farmbench/runner/tool-validation.ts#validateToolArgs`; `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`; `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | source-verified |
+| Handler — seed order | `placeInputOrder`: prices the product from the catalog/quote, applies the **10% non-refundable seed deposit** (`seedOrderDepositCents`), computes the fillable quantity inline from `inputAvailability` + `supplierConstrainedQuantity`, and returns `PARTIAL_FILL` when the supplier fills short | `src/farmbench/engine/input-market.ts#placeInputOrder` (L595), `#seedOrderDepositCents` (L313), `#inputAvailability` (L176), `#supplierConstrainedQuantity` (L186) | source-verified |
+| Dead helper | `supplierOrderFill` (L144) is imported by tests only (`tests/unit/engine/input-macro-stockout.test.ts`); `placeInputOrder` re-implements the fill math — **MF-10** | `src/farmbench/engine/input-market.ts#supplierOrderFill` | source-verified |
+| Engine mutation | `order_input` writes a prepaid/seed order + deposit into `state`, and inventory arrives on the next-morning delivery tick (returned `dueDay`, `dueYearIndex`, `etaTick`) | `input-market.ts#placeInputOrder` | source-verified |
+| Handler — planting | `createPlantingWorkOrder` resolves `seedRateSeedsPerAcre`, checks `requireSeedInventoryForPlantOrder` (refuses `INSUFFICIENT_INVENTORY` with `enablingTool: 'order_input'`; requires whole-number `seedUnits`), builds the order, and `maybeActivateCropWorkOrder` binds or queues resources | `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` (L668); `src/farmbench/engine/input-market.ts#requireSeedInventoryForPlantOrder` (L1420); `src/farmbench/catalog/seed-populations.ts#seedRateSeedsPerAcre` (L203) | source-verified |
+| Crop identity | `CROP_IDS` includes `cut_flowers` and `sunflower_flowers`; catalog JSON carries one seed rate (45,000 seeds/ac / 18,000 seeds/ac), `typical_final_stand_fraction` 0.82 / 0.86, and a 12,000 / 5,400 bunch/ac ceiling | `src/farmbench/catalog/schemas.ts#CROP_IDS`; `src/farmbench/catalog/data/crops/cut_flowers.json` | source-verified |
+| Completion | `applyCropWorkOrderCompletion` → planting branch creates the stand, annual yield potential, and the persisted `FlowerCuttingState` via `createFlowerCuttingState` (rejects a non-positive cut count or empty windows) | `src/farmbench/engine/crop-completion.ts` (L1060-1160; `createFlowerCuttingState`); `src/farmbench/engine/flower-contract.ts#createFlowerCuttingState` | source-verified |
+| Skipping plugs | `plant_field` consumes **seed** inventory only (`seedInventoryForPlantOrder`), never plug cells. Plugs (`plug-cut_flowers`, 45c/cell) are a separate seed SKU and the transplant path (`TRANSPLANT_CROPS` now includes both flower ids) is optional, not required | `src/farmbench/catalog/data/products/seed.json`; `src/farmbench/engine/transplants.ts#TRANSPLANT_CROPS`; `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` | source-verified |
+| Scheduler / Night caller | `runScheduler` activates/advances the plant order and `applyCropWorkOrderCompletion` fires on completion; planting ticks run in the agronomy/phenology systems | `src/farmbench/engine/scheduler/index.ts#runScheduler` (L662) | source-verified |
+| Persisted state & invariants | Stand + `flowerCutting` persisted; `assertAdvancedSystems` requires `flowerCutting` on any flower stand (`isFlowerCropId` → missing `flowerCutting` throws) | `src/farmbench/engine/state/invariants-advanced-systems.ts` (L354) | source-verified |
+| Observation / alert | `get_observation` field slice exposes stage, cuts-this-year, quality history; `get_field_status` shows per-zone soil/stand; seed gate refusal returns `INSUFFICIENT_INVENTORY` with `order_input` | `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/tools/registry/observability.ts#get_field_status` | source-verified |
+| Ledger / NAV | Deposit and seed cost debit `cash`/`inventory` through `postLedgerEntry` at order time; seed inventory enters NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry` (L150) | source-verified |
+
+## Affordability note (source-derived arithmetic)
+
+- 40 ac × 45,000 seeds/ac × 8c = **14,400,000c** (144,000 USD) — more than the 10,000,000c opening
+  cash. The whole opening field cannot be seeded at open; the minimum-input farmer must scope a
+  single ~20 ac zone (7,200,000c) or a partial-zone booking. `source-verified` arithmetic.
+- Cheapest variety (`cut_flowers_mixed_early`, −3%) lowers the seed bill to 349,200c/ac without
+  runtime confirmation that the cheaper variety's −6-day maturity and 94% yield are worth it.
 
 ## Evidence matrix
 
-| Gate | Source evidence | Result |
+| Check | Result | Class |
 |---|---|---|
-| **Exposed** | `inputs.ts#inputsToolEntries`, `field-work.ts#fieldWorkToolEntries`, `TOOL_ARG_KEYS_BY_NAME`, `providerVisibleTools`, `exportToolSchemas` | Pass |
-| **Reachable** | no opening-state domain prerequisite for flowers; `requireSeedInventoryForPlantOrder` returns `INSUFFICIENT_INVENTORY` with `enablingTool: 'order_input'` when short (`input-market.ts:1457-1471`) | Pass |
-| **Executed** | `placeInputOrder` (`input-market.ts:596`) mutates state; planting binds through `maybeActivateCropWorkOrder` and consumes seed once (`consumeSeedInventoryForPlantOrder`, `input-market.ts:1489`); `runScheduler` consumes at binding (`scheduler/index.ts:1448`) | Pass |
-| **Effective** | `seedRateSeedsPerAcre` (`seed-populations.ts:203`) converts catalog rates to whole seeds; `settleCropNutrientsAtHarvest`, stand population/establishment use real seed | Pass |
-| **Observable/recoverable** | `get_input_market` shows seed vs plug prices and ETAs; shortage alert `SEED_INVENTORY_SHORTAGE` names `order_input` (`marketing-channels.md:121-125`) | Pass |
-| **Settled/durable** | deposit posted and forfeitable; `ALREADY_CONSUMED` guard keyed by work-order id (`input-market.ts:1495-1506`); invariant checks safe-integer seed quantities | Pass |
-| **Repeatable** | unique work-order ids via `allocateWorkOrderId`; consumption seam persists across cycles | Pass |
+| `order_input` refusable only with named enabling tool | yes (`INSUFFICIENT_FUNDS`, `UNKNOWN_PRODUCT`) | source-verified |
+| Seed deposit applied and non-refundable | yes — `seedOrderDepositCents` 10%, on seed category only | source-verified |
+| Short fill reported | yes — `PARTIAL_FILL` / `STOCK_OUT` from the inline fill | source-verified |
+| Seed units integer-checked | yes — `requireSeedInventoryForPlantOrder` | source-verified |
+| Direct seeding without plugs | yes — seed inventory is the only establishment input | source-verified |
+| Plugs optional (not silent substitute) | yes — `plug-*` SKU is separate; transplant path is optional | source-verified |
+| Full 40 ac affordable at open | **no** (144,000 USD > 100,000 USD cash) | source-verified arithmetic |
+| Runtime reachability (seed 1) | **not re-probed** | — |
 
-## Complete trace
+## Status
 
-- **Cheapest eligible seed:** catalog `products/seed.json` — `seed-cut_flowers` 8c/seed (45,000 seeds/ac reference) vs `plug-cut_flowers` 45c/cell; `seed-sunflower_flowers` 12c/seed vs `plug-sunflower_flowers` 60c/cell. Direct seed is strictly cheaper. `seedPopulationBandFor`/`seedRateSeedsPerAcre` are the unit authorities (source-verified; catalog values are `estimate`/`low` — committed-artifact provenance in `lat.md/flowers.md:17`).
-- **Deposit:** `SEED_ORDER_DEPOSIT_PCT = 0.1`, `seedOrderDepositCents` (`input-market.ts:311-321`) returns `max(1, round(cost × 0.1))` for `category === 'seed'`, 0 otherwise; charged inside the prepaid order and forfeited on cancellation (source-verified).
-- **Short fill:** `supplierOrderFill` (`input-market.ts:144-172`) floors `(min(stock, qty) × availabilityPct)/100`, returning `OK`/`PARTIAL_FILL`/`STOCK_OUT`; `placeInputOrder` passes persisted stock, supplier standing and shock state (`:596-740`, `:1011`, `:1021`). Caller stock keys are ignored/echoed (source-verified; consistent with historical SS-04 in the sibling seed-supply audit, used only as a lead).
-- **Seed units:** `requireSeedInventoryForPlantOrder` requires a whole-number `seedUnits` (`:1440-1455`), resolves the real inventory lot and enforces `available >= required` (`:1457-1471`). `consumeSeedInventoryForPlantOrder` deducts proportional `valueCents` and stamps `inputMarketSeedConsumption.workOrderIds` once (`:1507-1547`).
-- **No plugs needed:** planting does not require a transplant batch; `TRANSPLANT_CROPS` (`transplants.ts:18-67`, includes both flower ids — HI-04 resolved) is an *optional* establishment bonus path behind `raise_transplants`/`useTransplantBatch` (`lat.md/crops.md:128`). Direct seeding is the default, real path (source-verified).
-- **Handler → engine mutation → scheduler/Night:** `order_input` → `placeInputOrder` (prepaid + scheduled `input_delivery`); `market-system.ts` delivers at the morning tick; `createPlantingWorkOrder` (`registry-work-order-planting.ts`) persists `WorkOrderEffectData`; `runScheduler` consumes seed when the order first binds (source-verified).
-- **Ledger/NAV:** deposit and order cash post through `postLedgerEntry`; seed inventory carries book value at par into NAV; no mint path (source-verified).
-- **Invariants:** `assertStateInvariants` enforces safe-integer quantity and cash/ledger parity; `assertHistoryAndGradedLots` is unaffected here.
-
-No open finding at this stage. The only caveat is the generic guidance gap MI-14 (Low), recorded in `findings-and-fixes.md`.
+- Evidence class: `source-verified` only.
+- Runtime probe: not performed.
+- Outcome: **functional with an affordability constraint** — the cheap direct-seed path exists
+  end-to-end; the whole opening field is unaffordable at open, which pushes the persona onto one zone.

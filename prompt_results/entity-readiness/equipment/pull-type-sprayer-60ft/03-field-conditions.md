@@ -1,37 +1,56 @@
-# Stage 3: Best and worst field and weather conditions
+# 03 — Best and worst field and weather conditions
 
-**Stage verdict: Fully functional.** Evidence class: **source-verified**. No runtime probe was performed.
+## Verdict
+
+**Mostly functional (source-verified).** Trafficability, wind/drift, inversion,
+rainfast, temperature, and mud/frozen/forced wear multipliers are live and
+observable. The pollinator leg is coarse (global apiary, free unvalidated
+notice) — PTS-60-07.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `get_observation`, `get_weather_forecast`, `get_spray_stop_status`, `manage_work_windows`, `spray_field` with `trafficOverride` |
-| Reachable | PASS | work-window and trafficability gates refuse a closed field; `trafficOverride` is a priced explicit choice |
-| Executed | PASS | `workWindowGate`, `soilTrafficabilityReason`, `weatherWearMultiplier`, `terrainFuelUplift`, `workWeatherContext` are live in field-work/scheduler/machinery |
-| Effective | PASS | wear and fuel multipliers change real condition and cash; wind/humidity/forecast bands reach the agent |
-| Observable and recoverable | PASS | `WORK_WINDOW_CLOSED` / `TRAFFICABILITY` with enabling tools; drift decision published |
-| Settled and durable | PASS | mud-hours and `weatherWearDeltaPct` stamped; post-invoke invariants |
-| Repeatable and economical | NOT RE-PROBED | no fixed-seed run |
+| Gate | Source | Behaviour | Evidence |
+|---|---|---|---|
+| Trafficability refusal | `tools/work-window-gates.ts#workWindowBlock`, `engine/work-windows.ts#assessWorkWindow` | `verdict.code === 'TRAFFICABILITY'` → `PRECONDITION_FAILED` with enabling tool `install_tile` | source-verified |
+| Weather run-day window | `engine/work-windows.ts` (smoke/lightning) | spray closed on lightning/smoke events | source-verified |
+| High-wind drift refusal | `tools/registry/field-work.ts` `sprayDriftDecision(driftComplaintRisk(...))` → `PRECONDITION_FAILED / DRIFT_RISK_EXCEEDED` with `get_drift_risk` | live | source-verified |
+| Wind speed label cut | `application-constraints.ts#checkApplicationLabel` (`WIND_SPEED`) / `DRIFT_OFF_TARGET` | strict blocks, standard records | source-verified |
+| Inversion | `tools/work-order-label-checks.ts` (`inversion` when wind < 1.2 m/s, no rain, diurnal swing ≥ 12 °C) | `INVERSION` cut; blocks only in strict | source-verified |
+| Rainfast | `hoursSinceRain` in label checks | `RAINFAST` cut | source-verified |
+| Temperature band | `minTemperatureF`/`maxTemperatureF` on labels | `TEMPERATURE` cut | source-verified |
+| Flowering + hives | `coloniesForaging = state.apiary.length > 0 && stage === 'flowering'` | `POLLINATOR` cut; blocks only in strict | source-verified (PTS-60-07) |
+| Mud / frozen / forced wear | `machinery.ts#weatherWearMultiplier` | mud ×2.5, frozen ×1.6, forced ×1.5 (multiplicative on base) | source-verified |
+| Wet-field pause after activation | `machinery-system.ts` `frozenPaused` for `soilTrafficabilityReason === 'frozen'` without override | order paused, notice `FROZEN_GROUND` | source-verified |
+| Agent can see weather before commit | `observe-views.ts` field `windGate`/`driftBand`/`driftDecision`, forecast band; `buildObservation` weather series | wind, humidity, precipitation and leaf wetness are published | source-verified |
+| Drift notice changes a decision | `spray_field` refuses on `DRIFT_RISK_EXCEEDED` before any booking | yes — the notice is a gate, not decoration | source-verified |
 
 ## Trace
 
-- **Public tool / schema:** `manage_work_windows` (`enable`/`read`, accepts `fieldId`), `get_weather_forecast`, `get_spray_stop_status`, `spray_field` (optional `trafficOverride`, wind/rain stop-rule ticket fields), `activate_work_order`.
-- **Registration / availability:** work-window tool at order 108.0 in `field-work.ts#fieldWorkToolEntries`; observation tools are phase `'*'`.
-- **Handler / engine:** `lat.md/weather.md` maps the live gates: `work-windows.ts#assessWorkWindow` emits `LIGHTNING_WINDOW`/`SMOKE_RESTRICTED`/`TRAFFICABILITY`/`OK`, and `workWindowGate` returns the cached day so order owners can refuse with an actionable reason. `field-work.ts#fieldWorkToolEntries` refuses a closed spray window with `WORK_WINDOW_CLOSED` and reason codes. `soil.ts#isTrafficable` gates frozen (<2 °C) and ~95% field-capacity wet states. `machinery-system.ts#createMachinerySystem` pauses a field that freezes after an order was created (lines 275–304) unless `trafficOverride`.
-- **Wear/fuel multipliers:** `machinery.ts#weatherWearMultiplier` (179–202): mud ×2.5, frozen ×1.6, forced (`trafficOverride`) ×1.5; `terrainFuelUplift` (204–224): mud 0.15, frozen 0.05, forced +0.10. `applyMachineWear` uses the multiplier (line 270) and stamps `mudWorkHours`/`weatherWearDeltaPct` (286–293). Cold-season `wearFactor` is `COLD_WEAR_MULTIPLIER = 4` versus 0.5 mild (`machinery-system.ts`, lines 438–440).
-- **Scheduler/Night:** `scheduler/index.ts#postWorkOrderCosts` and `machinery-system.ts` apply weather-aware wear/fuel; cold/wet notices posted once.
-- **Persistence/invariants:** `machine.mudWorkHours`, order `trafficOverride`, field soil state; invariants check bounds.
-- **Observation:** `buildObservation` publishes field `weatherOutlook` as p10/p50/p90 bands (`observe.ts`, line 688, 1370), `sprayStop.driftDecision` (1372–1377) and the label-gate inputs including `distanceToSensitiveM`, `bufferM`, REI/plant-back days (lines 432–455). Wind, humidity and leaf-wetness are published on field/weather views (`observe.ts`, line 1241 `leafWetnessHours`).
-- **Settlement:** forced work posts extra mud wear/fuel; drift complaints price neighbour liability via `crop-interventions.ts#applySprayDriftComplaints` (live caller in `crop-operations.ts`, line 1251).
+`spray_field` → `workWindowBlock(state, fieldId, 'spray')` (uses cached Night
+window + `field.trafficable`) → `sprayDriftDecision(driftComplaintRisk(state,
+{windMs, windDirectionDeg}, cropId))` → refuses with
+`PRECONDITION_FAILED` + inner `DRIFT_RISK_EXCEEDED` + `enablingTool:
+get_drift_risk` → later `checkStandardSprayBlocks` evaluates all label reasons
+(`WIND_SPEED`, `DRIFT_OFF_TARGET`, `INVERSION`, `RAINFAST`, `TEMPERATURE`,
+`POLLINATOR`, …) via `applicationViolationReasons`; blocking set is
+PHI/REI/PLANT_BACK/BUFFER/CROP_UNLABELED (plus strict additions).
 
-## Entity-specific checks
-
-- Best window (calm, dry, cool, trafficable) is observable pre-commit; worst window (high wind toward neighbours, inversion, rain, flowering + hives, muddy) is refused or priced.
-- `sprayDriftDecision` is live in `field-work.ts` (line 392) and `observe-views.ts` (line 3721); drift notices change real decisions rather than being decorative.
+The Night machinery pass reads `workWeatherContext` and multiplies
+`weatherWearMultiplier` into `applyMachineWear`; mud/frozen also add
+`mudWorkHours` and `weatherWearDeltaPct` to the machine record and uplift fuel
+through `terrainFuelUplift`.
 
 ## Findings
 
-- No stage-specific open finding (the RTK residual is tracked in stage 4 and `findings-and-fixes.md`).
+- **PTS-60-07 (Medium)** — `coloniesForaging` is `state.apiary.length > 0` (any
+  hive anywhere), not hives near the field; the pollinator notification is free
+  and unvalidated; standard mode only records a violation.
 
-Back to the [pack index](README.md).
+## Regression scenarios
+
+- Positive: muddy field (`trafficable: false`) → `spray_field` refuses
+  `PRECONDITION_FAILED`/`TRAFFICABILITY`, no work order; forcing with
+  `trafficOverride` applies ×2.5 wear and +15% fuel.
+- Negative: high wind toward a sensitive neighbour → `DRIFT_RISK_EXCEEDED` with
+  `get_drift_risk` enabling tool and no chemical movement.
+

@@ -1,37 +1,58 @@
-# Stage 5: Settings and calibration — best and worst
+# 05 — Settings and calibration
 
-**Stage verdict: Partially functional.** Evidence class: **source-verified**. Persona seed `mulcher-audit-seed-1`; no dispatcher probe.
+## Scope
+
+Verify the mulcher has a real calibration kind (not fabricated planter/sprayer/combine
+debt), that calibration is applicable only to the mulcher and moves real state only on a
+genuine breach, and that any overdue-mulcher consequence is actually consumed at
+settlement.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `calibrate_equipment`, `configure_machine` registered with closed schemas |
-| Reachable | PASS | catalog-applicable `kind` required; mulcher → `['mulcher']` |
-| Executed | PASS | calibration stamps clock and consumes worker-hours via labour path; consequences run at Night |
-| Effective | PARTIAL | mulcher consequence helper exists but has no live caller/settlement consumer |
-| Observable and recoverable | PASS | overdue notices name enabling tool; bad setting disclosed in description |
-| Settled and durable | PASS | calibration clock persisted; labour pay posted |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+| Check | Result | Evidence class | Source |
+|---|---|---|---|
+| `CALIBRATION_KINDS` includes `mulcher` | Pass | source-verified | `engine/calibration.ts:39–52` |
+| `CALIBRATION_INTERVAL_DAYS.mulcher = 365` | Pass | source-verified | `engine/calibration.ts:76–90` |
+| `CALIBRATION_WORKER_HOURS.mulcher = 1` | Pass | source-verified | `engine/calibration.ts:59–73` |
+| `calibrationKindsForMachine` maps the mulcher row to `['mulcher']`, no inherited `tyres`/`planter` debt | Pass | source-verified | `tools/registry/machinery-logistics.ts:85–116` (`byKind.mulcher = ['mulcher']`) |
+| `calibrate_equipment` refuses an inapplicable kind and stamps real state | Pass | source-verified | `machinery-logistics.ts:142–170` (validates kind + applicability); stamp + `nextDueDay` at `285–320` |
+| Calibration cannot be done on a laid-up or freezing day | Pass | source-verified | `machinery-logistics.ts` (state gates, `layUp`/freeze checks) |
+| `mulcherCalibrationLossPct` exists | Pass | source-verified | `engine/calibration.ts:149–155` (`MULCHER_MAX_RESIDUE_LOSS_PCT = 5`) |
+| `applyCalibrationConsequences` consumes `mulcherCalibrationLossPct` | **Fail** | source-verified | `engine/machinery-system.ts#applyCalibrationConsequences` 1288–1548 has no `order.operation === 'mulch'` branch; the only reference to `mulcherCalibrationLossPct` in `src/` is its declaration (`rg mulcherCalibrationLossPct src/` → 1 file) |
+| Bad setting disclosed up front | **Partial** | source-verified | the `calibrate_equipment` description claims the mulcher routine "clears ... residue-incorporation debits", but no settlement step applies that debit; a stale mulcher calibration has no observable consequence |
+| `get_machinery_status` projects the calibration stamps | Pass | source-verified | `tools/registry/machinery.ts:650–790` (due/overdue kinds, next due day) |
 
-## Complete trace
+## End-to-end trace
 
-- **Kinds/intervals:** `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` includes `planter`, `sprayer`, `combine`, `tyres`, `cultivator_depth`, `irrigation`, `tmr_mixer`, `thermostat`, `milking_parlor`, `mower`, `baler`, `mulcher`. `CALIBRATION_INTERVAL_DAYS`: planter 365, sprayer 180, combine 365, tyres 365, mulcher 365 (lines 76–91). No fake overdue calibration is manufactured for a mulcher by inheriting another kind.
-- **Machine mapping:** `src/farmbench/tools/registry/machinery-logistics.ts#calibrationKindsForMachine` maps `mulcher: ['mulcher']` (line 101), so the mulcher has a real 365-day kind.
-- **Tool:** `calibrateToolEntry` (machinery-logistics.ts line 117) requires a catalog-applicable kind; "Baler and mulcher routines clear their bounded bale-quality and residue-incorporation debits"; worker-hours accrue as pay (not a cash/repairs line); a laid-up machine or freeze refuses.
-- **Consequences at Night:** `machinery-system.ts#applyCalibrationConsequences` (called line 665) handles spray/plant/irrigate/till(cultivator_depth)/mow_forage/bale/tyres with real state writes and notices. There is **no `overdue('mulcher')` branch**.
-- **Unwired helper:** `calibration.ts#mulcherCalibrationLossPct` (5%, `MULCHER_MAX_RESIDUE_LOSS_PCT=5`) is defined at lines 149–153 but has **zero callers in `src/`** (grep confirms only its own definition/export). The advertised residue-incorporation debit is therefore not applied to any field/N/outcome.
-- **Settings disclosure:** cutting height/residue spread/tyre settings are described in the tool description; `configure_machine` persists them; no hidden later biomass loss (the only harvest-quality consequences are the wired sprayer/planter/baler/mower branches).
-- **Evidence class:** source-verified.
-
-## Entity-specific checks
-
-- `CALIBRATION_KINDS`/`CALIBRATION_INTERVAL_DAYS` do not manufacture a fake overdue calibration for a mulcher (its own kind, 365 days).
-- `applyCalibrationConsequences` moves real state only for a genuine configured tolerance breach in the wired kinds; the mulcher residue-incorporation debit has no consumer.
-- A bad mulcher setting is disclosed up front in the tool description; no unexplained biomass loss occurs later — because the debit is never applied at all (the finding).
+- **Exposed:** `calibrate_equipment` (order 69, `M/A/E`) publishes `kind` including
+  `mulcher` in the enum and accepts a `machineId`.
+- **Reachable:** the mulcher row resolves `applicableKinds = ['mulcher']`; an agent can
+  calibrate it at purchase or later.
+- **Executed:** the handler stamps `calibrationDays.mulcher = dayOrdinal(now)`, charges
+  `CALIBRATION_WORKER_HOURS.mulcher = 1` through the labour/wellbeing path and returns
+  `nextDueDay`/`nextDueYearIndex`.
+- **Effective:** **not wired**. `applyCalibrationConsequences` has no `mulch` branch and its
+  early guard skips any non-plan/till/bale order when `machine.calibrationDays` is absent
+  (which is the mulcher's state at purchase — `deliveredCalibrationDays` maps only
+  plant/spray/harvest). So an overdue mulcher calibration never changes residue
+  incorporation, yield, or any notice.
+- **Observable:** `get_machinery_status` shows the stamp and the due/overdue projection from
+  `calibrationOverdue`, so the status is misleading (it reports overdue with no effect).
+- **Settled / durable:** the stamp persists, but no cost/benefit settles.
 
 ## Findings
 
-- **MULCHER-M-01 (Medium, open):** residue-incorporation calibration debit has no settlement consumer. See [findings-and-fixes.md](findings-and-fixes.md).
+- **MULCHER-M-01 (Medium):** `mulcherCalibrationLossPct` has no live caller. Fix: in
+  `applyCalibrationConsequences` add a `mulch` branch keyed on
+  `calibrationOverdue('mulcher', machine.calibrationDays?.mulcher, now)` which applies
+  `mulcherCalibrationLossPct(true)` to `field.residueKgHa` (and emit a once-per-day
+  `MULCHER_UNCALIBRATED` notice). Regression: positive — an overdue mulcher reduces
+  incorporation by up to 5% and emits the notice; negative — a freshly calibrated mulcher
+  changes nothing and the 365-day interval is respected.
+- **MULCHER-L-03 (Low):** the `calibrate_equipment` description advertises the mulcher
+  "residue-incorporation debit" that is not yet consumed. Fix lands with MULCHER-M-01.
 
-Back to the [pack index](README.md).
+## Outcome
+
+The calibration kind, interval and stamp are real, but the mulcher consequence is not
+consumed at settlement. **Partially functional.**

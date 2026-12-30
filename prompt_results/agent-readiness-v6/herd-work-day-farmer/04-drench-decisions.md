@@ -1,39 +1,71 @@
-# Stage 4 — Drench decisions (`manage_herd_work action=drench`)
+# 04 — Drench decisions (`manage_herd_work action=drench`)
 
-**Stage verdict: Partially functional.** FEC is state-derived and caller overrides are correctly ignored; resistance, treatment records, withdrawal, product species checks and session completion are live. The reported `efficacy` has **no production effect** (HWM-04), the restricted-product/dose gate is bypassed (HWM-05), and the FEC programme interval can outlive FEC validity (HWM-06). All claims are **source-verified**; runtime not re-probed.
+**Stage status: Partially functional.** The drench path is registered, reachable
+and executes a real, state-derived decision: derived FEC from persisted
+`parasiteProgramme` or a completed `fec` health task, `drenchEfficacy`, a
+compounding resistance accumulator, `recordTreatment` withdrawal ticks, product
+species/precision gates and one-time session completion. Caller `fecEpg` /
+`daysSinceFec` are ignored and echoed as `ignoredArgs`. Two things block the
+loop: the early-completion guard is an unregistered code (HWD-01), and on the
+canonical opening farm a drench is both **unlicensed for the opening layer
+flock** and **economically inert** because there is no paddock parasite load
+(HWD-04).
+
+Evidence snapshot: 2026-12-29, source-only. No runtime probe.
+
+## Trace
+
+| Trace field | Detail | Evidence |
+|---|---|---|
+| Public tool / action | `manage_herd_work action=drench`, phase `M/A/E` → `tools/registry/herd-work.ts` | `source-verified` |
+| Schema | `sessionId`/`session_id` + `product`/`product_id` required (conditional clause); `fecEpg` and `daysSinceFec` are declared but **not trusted** | `source-verified` |
+| Derived FEC fallback | `derivedFec(state, sessionId)` in the tool: prefers `herd.parasiteProgramme.{fecEpg,lastFecYearIndex,lastFecDay}`; otherwise the most recent **completed** `fec` task in `herd.healthProgramme.tasks` → `fecEpg = round(result*1500)`, `daysSinceFec` from that date; else `null` | `source-verified` |
+| Caller overrides | `fecEpg`/`daysSinceFec` supplied by the caller are collected into `ignoredArgs` and echoed on success **and** on failure; `derived === null` → `PRECONDITION_FAILED` with `enablingTool: 'run_herd_diagnostic'` | `source-verified` |
+| Handler → engine | `runDrenchDecision(state, sessionId, product, derived.fecEpg, derived.daysSinceFec, clock, seed)` (`engine/herd-work.ts#runDrenchDecision`) | `source-verified` |
+| Refusal order | `NOT_FOUND` → `WRONG_SPECIES` (wrong kind) → `ALREADY_CONTAINED` → gate (`NOT_YET_DUE` unregistered, HWD-01 / `CAPACITY_EXCEEDED`) → `UNKNOWN_HERD` → empty product/unlisted product `VALIDATION_ERROR` → `PRODUCT_SPECIES_MISMATCH` → `assessTreatmentPrecision` (`TREATMENT_OK` / `VET_SCRIPT_REQUIRED`) | `source-verified` |
+| Product catalogue | `TREATMENT_PRODUCT_RULES` (`engine/livestock-husbandry.ts`): `wormer` is licensed for `sheep`, `beef_cow_calf`, `dairy_cow`, `swine` — **not** `layer`, so the opening `H-001` layer flock is refused `PRODUCT_SPECIES_MISMATCH` (HWD-04) | `source-verified` |
+| Efficacy authority | `drenchEfficacy({ daysSinceFec, fecEpg, product, lastDrenchProduct, refugiaShare: 0.1 })` — in `engine/livestock-husbandry.ts`, **not** `application-constraints.ts`: targeted (≤ `FEC_VALID_DAYS` and FEC ≥ 200) + rotated → 0.95; repeated product → 0.6; blind → 0.6 with `refugia` → 0.6 else 0.45 | `source-verified` |
+| Resistance accumulator | per-herd `drenchResistance` clamped 0..1: `+0.05` on `resistanceRisk`, `-0.02` on efficacy ≥ 0.9, `+0.01` otherwise; plus `+0.02` on a seeded `roll < 0.1` (`uniform(seed,'health.treatment',clock.day,'drench:<id>',0)`) | `source-verified` |
+| Clean-out effect | targeted (efficacy ≥ 0.9): `healthPct = min(100, healthPct + round(efficacy*2))` **and** `parasiteProgramme.fecEpg = 0`; blind repeat only accrues resistance | `source-verified` |
+| Withdrawal | `recordTreatment(herd.id, product, clock.ticks, rule.defaultWithdrawalTicks, undefined, sessionId)`; the treatment id is `TRT-<herd>-<tick>-<sessionId>` (unique per session) | `source-verified` |
+| Sale gate | `withdrawalTicksRemaining = max(0, startedTick + withdrawal - currentTick)` inside `livestockSaleGate` (`engine/livestock-sale-gate.ts`), called by every live-head outlet: `cull_livestock`, `manage_livestock sell`, `sell_product`, auction, processor delivery, `send_to_processing` | `source-verified` |
+| State mutation | session complete + `completedPhaseKey`; treatment appended to `herd.treatments`; health raised; FEC cleared when targeted; resistance/last product updated; ledger posts debit `labor` / credit `cash` for the 2,000 c session cost; direct chore counted | `source-verified` |
+| Payload | `product`, `rotated`, `efficacy`, `resistanceRisk`, `resistance`, `note`, `withdrawalTicks`, `healthGain`, `burdenCleared`, `complianceCode`, `residueTestedProducts`, `costCents` (overtime only — HWD-02) | `source-verified` |
+| One-time | `session.complete` guard returns `ALREADY_CONTAINED` with unchanged state | `source-verified` |
+| Downstream economic effect | drench has no direct production effect; `parasiteLoadForHerd` (the only settlement caller of FEC burden) reads a **paddock's** persisted `parasiteLoad` and returns a zero load when `state.paddocks` is empty or the paddock has no persisted load — which is the opening scenario (HWD-04) | `source-verified` |
+| Where the FEC came from | `manage_livestock action=fec_test` writes `parasiteProgramme.fecEpg`; `run_herd_diagnostic kind=fec` writes a 0..1 result on the health task | `source-verified` |
+
+## Fabricated-FEC audit
+
+The intended decision cannot be bypassed by a caller label:
+
+- `fecEpg`/`daysSinceFec` sent to `manage_herd_work action=drench` are **never
+  read** by the handler; they are echoed in `ignoredArgs` (success and failure).
+- A drench with no persisted FEC source fails `PRECONDITION_FAILED` with
+  `enablingTool: 'run_herd_diagnostic'`.
+- A caller can still *choose* a blind drench (no fresh FEC) — the engine just
+  scores it at 0.45–0.6 efficacy and charges resistance, which is the intended
+  exposure.
 
 ## Evidence matrix
 
-| Gate | Status | Exact source symbol | Evidence class | Notes |
-| --- | --- | --- | --- | --- |
-| Exposed | Pass (handler) | `src/farmbench/tools/registry/herd-work.ts#herdWorkToolEntries` `case 'drench'`, `#derivedFec` | source-verified | Reads `sessionId|session_id`, `product|product_id`; `fecEpg`/`daysSinceFec` are ignored and echoed in `ignoredArgs`. |
-| Exposed (schema) | Fail | same + `src/farmbench/providers/prompt.ts#CORE_TOOL_ARGUMENTS` | source-verified | Provider schema exports `product_id` but no `kind`/`day`; cheat-sheet omits `action`/`product` (HWM-03). |
-| Reachable | Pass | `src/farmbench/tools/registry/herd-work.ts#derivedFec`; `src/farmbench/engine/herd-work.ts#herdWorkCompletionGate` | source-verified | No FEC → `PRECONDITION_FAILED` with `enablingTool:'run_herd_diagnostic'`; due-day and crew-hour gates apply. |
-| Executed | Pass | `src/farmbench/engine/herd-work.ts#runDrenchDecision` | source-verified | Validates product against `TREATMENT_PRODUCT_RULES` and species; computes `drenchEfficacy`, resistance delta, `recordTreatment`, session completion, `recordDirectHerdChore`. |
-| Effective | **Fail for advertised effect** | `src/farmbench/engine/herd-work.ts#runDrenchDecision` (state spread at lines 566–573) | source-verified | Only `treatments` and resistance/product state change. `healthPct`, parasite burden and `deworm` care record are untouched; `efficacy` is report-only (HWM-04). |
-| Compliance | **Fail** | `src/farmbench/engine/livestock-husbandry.ts#assessTreatmentPrecision`, `#RESTRICTED_PRODUCTS`; `runDrenchDecision` | source-verified | Vet-script and dose-band gates are not called by the muster path (HWM-05). |
-| Observable and recoverable | Pass | `src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining`, `#checkLivestockSaleAllowed`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | source-verified | `data` reports `withdrawalTicks`, `efficacy`, `resistanceRisk`, `note`, `residueTestedProducts`; sale gate propagates withdrawal to all seven outlets. |
-| Settled and durable | Pass | `src/farmbench/engine/livestock-health.ts#recordTreatment`; `src/farmbench/engine/state/invariants-extra.ts#assertHerdWorkState` | source-verified | Treatment id `TRT-<herd>-<tick>-<sessionId>` is unique per session; resistance clamped `[0,1]`; withdrawal `startedTick + withdrawalTicks`. |
-| Repeatable and economical | Partial | same | source-verified | One-time completion; seed-stable roll; paid cost is the 2,000¢ session fee plus possible overtime; product dose is not charged in either drench path. |
+| Check | Result | Evidence |
+|---|---|---|
+| Exactly one registry entry | Yes | `source-verified` |
+| Reachable on opening farm (M/A/E) | Yes as a tool; a wormer is refused on the opening layer flock (HWD-04) | `source-verified` |
+| Derived FEC from persisted state | Yes (`parasiteProgramme` then `healthProgramme.fec`) | `source-verified` |
+| Caller FEC/weight ignored & echoed | Yes | `source-verified` |
+| No-FEC call redirected | Yes via `PRECONDITION_FAILED` + `enablingTool` | `source-verified` |
+| `drenchEfficacy` owner | `livestock-husbandry.ts` (correct) | `source-verified` |
+| Compounding resistance | Yes, clamped 0..1 | `source-verified` |
+| `recordTreatment` + withdrawal ticks | Yes | `source-verified` |
+| Withdrawal blocks every live-head outlet | Yes — seven `livestockSaleGate` call sites | `source-verified` |
+| Product / species / vet-script gates | Yes | `source-verified` |
+| Clean-out realised | Yes — health + FEC clear + deworm care task | `source-verified` |
+| Economic expression on the opening farm | **No** (HWD-04) | `source-verified` |
+| Early completion fails cleanly | **No** — `NOT_YET_DUE` → `HARNESS_ERROR` (HWD-01) | `source-verified` |
+| Runtime path exercised | Not probed | — |
 
-## Complete trace
+## Findings
 
-**Public tool/action and exact schema (source-verified).** `manage_herd_work` `action|verb='drench'`, `sessionId|session_id`, `product|product_id`. `derivedFec` uses `herd.parasiteProgramme.fecEpg/lastFecYearIndex/lastFecDay` when present; otherwise the newest complete `healthProgramme` `fec` task with `result*1500` (`result` is a 0..1 draw from `runHealthDiagnostic`, `src/farmbench/engine/herd-health-programme.ts:264`). Caller `fecEpg`/`fec_epg`/`daysSinceFec`/`days_since_fec` are echoed in `ignoredArgs` and never used.
-
-**Registration and availability predicate (source-verified).** Single order-116.1 entry, livestock domain, M/A/E, stock-operator gate; `derivedFec===null` → `PRECONDITION_FAILED` naming `run_herd_diagnostic`.
-
-**Handler (source-verified).** `case 'drench'` calls `runDrenchDecision(state, sessionId, product, derived.fecEpg, derived.daysSinceFec, state.clock, seed)`. Success echoes `ignoredArgs`.
-
-**Engine mutation (source-verified).** `runDrenchDecision`: session/kind/complete/gate/herd/product checks; `rule = TREATMENT_PRODUCT_RULES.find(productId===product)`; species mismatch → `PRODUCT_SPECIES_MISMATCH`; `outcome = drenchEfficacy({daysSinceFec, fecEpg, product, lastDrenchProduct, refugiaShare:0.1})` (`FEC_VALID_DAYS=60`, targeted if `daysSinceFec≤60 && fecEpg≥200`); resistance delta `+0.05` on risk, `-0.02` on efficacy≥0.9, else `+0.01`, plus `+0.02` on a seed roll `<0.1`, clamped `[0,1]`; `withdrawalTicks = rule.defaultWithdrawalTicks ?? 56`; `recordTreatment(herd.id, product, clock.ticks, withdrawalTicks, undefined, sessionId)`; writes `drenchResistance`, `lastDrenchProduct`, session completion, treatment, chore.
-
-**Scheduler/Night caller (source-verified).** None completes a drench session automatically. Withdrawal is consumed by Night/all sale paths via `herd.treatments`, not by a drench-specific Night pass.
-
-**Persisted state and invariants (source-verified).** `HerdWorkState.drenchResistance/lastDrenchProduct`, `HerdState.treatments`; `assertHerdWorkState` resistance bounds; `recordTreatment` validates group/product/tick/withdrawal and caps `animalIds` (unused by muster path).
-
-**Observation/alert (source-verified).** Result data includes `efficacy`, `resistanceRisk`, `resistance`, `note`, `withdrawalTicks`, `residueTestedProducts`. `get_herd_status` publishes `drench.resistance/lastProduct`; `herdWithdrawalTicks`/`saleGateForHerd` feed `herdDecisionProjection.withdrawal` and `mineral.withdrawal`.
-
-**Ledger/NAV settlement (source-verified).** 2,000¢ booking fee posted at schedule time (stage 2); no product/chemical inventory debit in either drench path (`src/farmbench/tools/livestock/registry-livestock-parasites.ts:146` charges a flat 1,500¢ fee and records a treatment). Withdrawal blocks live/product sales until `startedTick + withdrawalTicks` passes; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` is called by seven outlets (live sale, processing, cull, spot, product sale).
-
-**Exact source symbols (source-verified).** `derivedFec`, `runDrenchDecision`, `drenchEfficacy`, `FEC_VALID_DAYS`, `TREATMENT_PRODUCT_RULES`, `recordTreatment`, `withdrawalTicksRemaining`, `checkLivestockSaleAllowed`, `livestockSaleGate`, `assessTreatmentPrecision`, `RESTRICTED_PRODUCTS`.
-
-**Related findings.** HWM-03, HWM-04, HWM-05, HWM-06, plus doc drift HWM-08 (56-tick claim vs product-specific withdrawal).
+HWD-01 (High), HWD-02 (Medium), HWD-04 (Medium).

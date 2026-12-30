@@ -21,7 +21,11 @@ import {
   scoreTaskInstruction,
   VAGUE_HOURS_MULTIPLIER,
 } from './task-assignments.ts';
-import { dailyWeather, fieldWeather } from './weather.ts';
+import {
+  dailyWeather,
+  type FieldWeatherProfile,
+  fieldWeather,
+} from './weather.ts';
 
 type SprayTicketEffect = Extract<
   WorkOrderEffectData,
@@ -246,12 +250,14 @@ export function weatherForSprayStop(input: {
   readonly seed: string;
   readonly fieldId: string;
   readonly day: number;
+  readonly profile?: FieldWeatherProfile;
 }): SprayStopWeather {
   const local = fieldWeather(
     dailyWeather(input.seed, input.day),
     input.seed,
     input.fieldId,
     input.day,
+    input.profile,
   );
   return { windKph: local.windMs * 3.6, precipMm: local.precipMm };
 }

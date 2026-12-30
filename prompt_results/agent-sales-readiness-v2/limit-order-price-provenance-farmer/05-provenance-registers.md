@@ -1,89 +1,36 @@
-# Stage 5 — Provenance registers (`PROVISIONAL_REGISTER`, `SOURCE_REGISTER`)
+# Provenance registers
 
-Question: do `PROVISIONAL_REGISTER` and `SOURCE_REGISTER` actually back the
-quoted base prices, or are they dead data? Is any provisional estimate used to
-quote base prices?
+## Scope
 
-Design references: [[catalog-domains#Registers and realism data]],
-[[provenance-integrity#Cross-linking]],
-[[marketing-channels#Fish price catalog authority]],
-[[validity-evidence#Coverage and methodology]].
+Do `PROVISIONAL_REGISTER` and `SOURCE_REGISTER` actually back the quoted base prices, or are they dead data?
+
+## Evidence
+
+- `source-verified`: neither register is dead in general. `PROVISIONAL_REGISTER` is asserted by `src/farmbench/catalog/loader.ts` (`assertProvisionalRegister`, `assertProvisionalCoverage`) and projected by `src/farmbench/catalog/evidence-status.ts` and `src/farmbench/validity/catalog-provenance.ts`. `SOURCE_REGISTER` is asserted by `assertSourceRegister` / `assertSourceRegisterRequired` / `assertSourceRegisterCitationsResolve`, consumed by calibration and exposed in evidence status.
+- `source-verified`: no row in `PROVISIONAL_REGISTER` or `SOURCE_REGISTER` has a constant ID for a crop base price. `PROVISIONAL_REGISTER` covers weather, soil, GDD, drying, FSA reference prices and similar quantities; `SOURCE_REGISTER` covers those same constants. Neither contains `corn-base-price`, `crop-base-price`, or any per-crop quote row.
+- `source-verified`: `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER` and `src/farmbench/catalog/source-register.ts#SOURCE_REGISTER` are therefore live registers, but they do not back the quoted base prices.
+- `runtime-probed`: `catalogProvenanceRegister({limit: 500})` returns `{"total":103,"sourced":17,"decision":2,"provisional":84,"untagged":0}` with **zero** rows whose ID contains `base` or `price` that correspond to a crop base price; no crop quote ID is registered or inventoried. `catalogConstantIds()` (`src/farmbench/catalog/constant-inventory.ts#CATALOG_CONSTANT_BINDINGS`) inventories only `EXCHANGE_FEE_BPS`, `AUCTION_COMMISSION_RATE` and `MALTING_PREMIUM_CENTS_PER_BU`.
+- `runtime-probed`: the price provenance emitted by the engine for corn is `sourceId: "catalog:corn#provenance.economics"` with `confidence: "low"` — it points into crop JSON, not to any `SOURCE_REGISTER` row. `catalogProvenanceRegister` never sees it because crop base prices are not among its constant IDs.
+- `source-verified`: `src/farmbench/tools/registry/observe.ts#observeToolEntries` exposes `evidenceStatusSummary` and, only with `includeProvenanceGapReport`, a `provenanceGapReport`; neither includes a crop-base-price entry. `src/farmbench/catalog/economics.ts#provenanceGaps` only reports `economics` as an untagged/low-confidence field, not as a bounded quote value.
 
 ## What works
 
-- The registers are real and validated, not decorative:
-  `SOURCE_REGISTER` (94 rows, `src/farmbench/catalog/source-register.ts`,
-  line 65) is asserted at catalog assembly
-  (`src/farmbench/catalog/loader.ts#buildCatalogBundle`, lines 357–369) and
-  `PROVISIONAL_REGISTER` (94 rows, `src/farmbench/catalog/provisional.ts`,
-  line 54) is hashed into catalog provenance
-  (`loader.ts#hashCatalogProvenance`, lines 336–342).
-- One base price is fully backed: the fish price.
-  `fish-cents-per-lb` exists in `PROVISIONAL_REGISTER`, in
-  `SOURCE_REGISTER` (line 1410) and in `REQUIRED_SOURCE_CONSTANT_IDS`
-  (line 1576), has a calibration band, and is resolved at runtime by
-  `src/farmbench/engine/animal-enterprises.ts#fishProvisionalPrice`
-  (lines 81–104), whose result is used at lines 1352, 1602 and 1614. Probe
-  P6: `fish provisional row: 500`, `fish source row present: true`.
-- Evidence-status reporting is honest about what it covers:
-  `evidenceStatusFor` (`src/farmbench/catalog/evidence-status.ts`, lines
-  52–63) returns `untracked` for an id not in the register, and
-  `provenanceGapReport` (lines 99–109) lists provisional gaps.
+- Both registers are loaded, validated, and projected into evidence; the provenance infrastructure itself is live.
+- The catalog provenance projection correctly classifies inventory constants and reports untagged/provisional gaps.
 
-## What is broken or missing for an AI agent
+## What is broken or missing
 
-1. **No crop base price is in either register (High, F03).** Probe P6:
+- The documented contract in `lat.md/catalog-domains.md#Registers and realism data` says provisional estimates and source records make modeling assumptions auditable; crop base prices are an exception: they are `estimate`/`low` in catalog JSON and absent from both registers.
+- A `priceSourceId` returned to an agent implies a registered source. In fact it resolves to a catalog path whose `provenance.economics` block has no `SOURCE_REGISTER` or `PROVISIONAL_REGISTER` row, so an agent cannot tell whether the quote has an owner, tolerance, issue or evidence file.
 
-   ```
-   seed=1 live corn quote: 460 cents
-   corn provenance: catalog:corn#provenance.economics | confidence: low
-   PROVISIONAL_REGISTER price rows: []
-   SOURCE_REGISTER price rows: []
-   evidenceStatusFor(catalog:corn#provenance.economics): untracked
-   ```
+## Fix
 
-   The register rows that mention prices are RMA/FSA reference prices,
-   ecosystem carbon/registry fees and the supply-shock multiplier
-   (`source-register.ts` `constantId`s at lines 620, 695, 738, 1174, 1193,
-   1425) — none is the spot base price a crop quote is built from.
-2. **Coverage checks cannot see it (Medium, F10).**
-   `assertProvisionalCoverage` is called only from
-   `scripts/calibration-report.ts` (lines 1264–1269) with the low-confidence
-   rows *of the source register*, so it can only detect a source row missing
-   from the provisional inventory. `buildCatalogBundle` never calls it.
-   `assertProvisionalRegister` (lines 940–953) has only test callers
-   (`tests/unit/v6-counterfactual-docs.test.ts:41`,
-   `tests/unit/catalog/source-register.test.ts:119`). A crop base price that
-   appears in neither register is therefore invisible to every gate.
-3. **The evidence report only iterates the source register.** `evidenceStatusReport`
-   (`evidence-status.ts`, lines 65–97) counts statuses over `SOURCE_REGISTER`
-   only, so the `untracked` bucket is never populated for crop prices, and
-   `get_observation`'s `evidenceStatusSummary` (`observe.ts`, lines 347–350)
-   cannot reveal them. `provenanceGaps(crop)`
-   (`src/farmbench/catalog/economics.ts`, lines 198–211) does flag
-   `economics` as a gap, but its only consumer is
-   `scripts/catalog_lint.ts` (line 27) — a report, not a gate.
-4. **The provenance gap report is undiscoverable (Low, F15).**
-   `get_observation` supports `includeProvenanceGapReport`
-   (`observe.ts`, lines 323–329) but the key is absent from the provider
-   schema (`src/farmbench/tools/input-schema-fallbacks.json`,
-   `"get_observation":[...]`), so a model cannot discover it; only a direct
-   API caller can pass it.
-5. **Confidence is not carried into the compact sales slice.** The sales row
-   publishes only `priceSourceId` (`observe-views.ts`, line 1353), not the
-   `confidence`/`citation` fields that `marketPriceProvenance` returns.
-   `get_market_prices` does expose the full record.
+- Add one `SOURCE_REGISTER` or `PROVISIONAL_REGISTER` row per crop base price (for example `crop-base-price-corn`, `crop-base-price-soybean`) and add the same IDs to `CATALOG_CONSTANT_BINDINGS`.
+- Include crop base-price constant IDs in `REQUIRED_SOURCE_CONSTANT_IDS`, or add a dedicated `assertCropBasePricesRegistered` check in `src/farmbench/catalog/loader.ts` so a catalog quote with no register row fails bundle assembly.
+- Make `catalogProvenanceRegister` return the registered entry and status for each `catalog:*#provenance.economics` source so the evidence surface and agent price read agree.
 
-## How to fix
+## Status
 
-- Add one constant per crop base price (e.g. `crop-base-price-corn`) to both
-  `PROVISIONAL_REGISTER` and `SOURCE_REGISTER`, list it in
-  `REQUIRED_SOURCE_CONSTANT_IDS`, and add a `CALIBRATION_BANDS` entry, exactly
-  as `fish-cents-per-lb` is wired.
-- In `buildCatalogBundle`, call `assertProvisionalRegister(PROVISIONAL_REGISTER)`
-  and `assertProvisionalCoverage(...)` (not only in the calibration script).
-- Extend `evidenceStatusReport` (or `catalogProvenanceRegister`) to enumerate
-  every catalog `provenance.*` tag that is not a register id, so `untracked`
-  is populated and reported.
-- Add `includeProvenanceGapReport` to the `get_observation` fallback key set
-  (and to `TOOL_ARG_KEYS_BY_NAME`) so the report is reachable by a model.
+- Evidence class: `runtime-probed` + `source-verified`
+- Runtime probe: `catalogProvenanceRegister`, register scan, seed-1 provenance output
+- Outcome: **registers are live but do not back crop base prices**

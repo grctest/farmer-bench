@@ -1,79 +1,104 @@
-# Verification — potato re-audit
+# Verification
 
-## What was read (source-first)
+Source re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
 
-Design docs (non-test Markdown directly under `lat.md/`, excluding `lat.md/tests/**`
-and `lat.md/.cache/**`), in phase of emphasis:
+## Method and limits
 
-- `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/land-water.md`,
-  `lat.md/weather.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/scheduler.md`,
-  `lat.md/machinery-labor.md`, `lat.md/marketing-channels.md`,
-  `lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/tool-catalog.md`,
-  `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`,
-  `lat.md/compliance-trade.md`, `lat.md/scoring.md`;
-- plus the remaining non-test `lat.md/*.md` pages scanned for potato adjacency,
-  root `README.md` and `CHANGELOG.md`.
-- `prompts/plan-prompt/crops-12-potato.md` read in full.
+- **Evidence class:** `source-verified` only. No `runtime-probed` claim is made.
+- **Runtime probe:** not performed. No fixed seed, ruleset, opening scenario or horizon was chosen (requires operator authorization for a minimal public-dispatcher probe). No `bun test` or full check chain was run.
+- **Docs read:** all non-test Markdown files directly under `lat.md/`, plus `README.md` and `CHANGELOG.md`. `lat.md/tests/**` and `lat.md/.cache/**` excluded.
+- **Scope:** potato only; other crops/livestock/orchard/greenhouse/processing were read only where potato depends on them (crop-scoped machine, sprayer, buyer, storage, plow).
+- **No files modified** outside this report folder (`prior/` and `probes/` do not exist and were not touched).
 
-Current source files read/grepped (exact symbols are cited in the stage documents):
+## Anchor verification
 
-- Catalog: `catalog/data/crops/potato.json`, `catalog/data/equipment.json`,
-  `catalog/data/grain-handling.json`, `catalog/data/markets/markets.json`,
-  `catalog/crops.ts`, `catalog/schemas.ts`, `catalog/seed-populations.ts`,
-  `catalog/loader.ts`, `catalog/data/realism/calibration.json`.
-- Timing/phenology/yield: `engine/timing-curves.ts`, `engine/phenology.ts`,
-  `engine/yield.ts`, `engine/agronomy.ts`, `engine/pests.ts`, `engine/weather.ts`,
-  `engine/crop-kill-gates.ts`.
-- Quality/nutrients/soil: `engine/crop-quality.ts`, `engine/crop-nutrients.ts`,
-  `engine/nutrient-demand.ts`, `engine/soil.ts`, `engine/soil-grading.ts`,
-  `engine/field-history.ts`, `engine/bees.ts`, `engine/specialty-contracts.ts`.
-- Harvest/storage/sale: `engine/harvest.ts`, `engine/harvest-moisture.ts`,
-  `engine/crop-completion.ts`, `engine/crop-completion-harvest.ts`,
-  `engine/storage-logistics.ts`, `engine/market-sale-paths.ts`, `engine/markets.ts`,
-  `engine/elevator.ts`, `engine/grade-discounts.ts`.
-- Plumbing: `tools/registry.ts`, `tools/tool-codes.ts`,
-  `runner/dispatcher.ts`, `runner/tool-validation.ts`, `engine/tick.ts`,
-  `engine/observe.ts`, `engine/observe-alerts.ts`, `engine/ledger.ts`,
-  `engine/scoring.ts`, `engine/state/invariants.ts` (+ sensing/marketing/water
-  sub-invariant), `engine/scheduler/machine-capability.ts`,
-  `engine/scheduler/carry-over.ts`, `tools/registry/observability.ts`,
-  `tools/registry/storage.ts`, `tools/registry/markets-tool-sell-spot.ts`,
-  `tools/registry/markets-specialty.ts`, `tools/registry/market-channels.ts`,
-  `tools/registry-work-order-planting.ts`.
+`occurrences` = non-test references in `src/` (`rg`), with the live caller noted where relevant.
 
-Historical leads consulted **after** forming source findings: the four files that
-were in `prompt_results/entity-readiness/crops/potato/` before the re-run
-(`README.md`, `stages.md`, `findings-and-fixes.md`, `verification.md`). They were
-used only to check supersession, not to establish current status.
+| Anchor | Present | Exported | Live caller? | Evidence |
+|---|---|---|---|---|
+| `catalog/crops.ts#loadCropCatalog` | yes | yes | yes (loader) | source-verified |
+| `catalog/crops.ts#findCropDefinition` | yes | yes | yes (`get_crop_guide`, `store_root_crop`) | source-verified |
+| `catalog/crops.ts#SPECIALTY_CROP_IDS` | yes | yes | yes (`isSpecialtyCrop`) | source-verified |
+| `catalog/schemas.ts#CROP_IDS` | yes | yes | yes (catalog validation) | source-verified |
+| `catalog/seed-populations.ts#seedPopulationForCrop` | yes | yes | yes (planting) | source-verified |
+| `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | yes | yes | yes (`get_specialty_terms`, `sign_specialty_contract`) | source-verified |
+| `engine/timing-curves.ts#PLANTING_SLOPES` | yes | yes | yes (plant completion, booking, seedbed assessment) | source-verified |
+| `engine/timing-curves.ts#soilTemperatureGate` | yes | yes | zoned path + canola alert only (F-08) | source-verified |
+| `engine/timing-curves.ts#calibratedPlantingSoilTempGate` | yes | yes | zoned path only (F-08) | source-verified |
+| `engine/timing-curves.ts#FINAL_PLANTING_DAYS` | yes | yes | yes (plant booking + completion) | source-verified |
+| `engine/timing-curves.ts#FINAL_PLANTING_VOID_FACTOR` | yes | yes | yes (finalPlantingCoverage) | source-verified |
+| `engine/timing-curves.ts#CONTRACT_GATED_CROPS` | yes | yes | yes (harvestReport) | source-verified |
+| `engine/timing-curves.ts#CONTRACT_SALE_STRICT_CROPS` | yes | yes | yes (contractSaleMode → settledLotPriceCents) | source-verified |
+| `engine/timing-curves.ts#contractSettlementMode` | yes | yes | yes (harvest) | source-verified |
+| `engine/timing-curves.ts#contractSaleMode` | yes | yes | yes (sale settlement) | source-verified |
+| `engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR` | yes | yes | yes (harvest factor; docs) | source-verified |
+| `engine/phenology.ts#createCropStand` | yes | yes | yes (plant completion) | source-verified |
+| `engine/phenology.ts#gddForDay` | yes | yes | yes (agronomy) | source-verified |
+| `engine/phenology.ts#stageForGdd` | yes | yes | yes (`stageForStandGdd`) | source-verified |
+| `engine/phenology.ts#stageForStandGdd` | yes | yes | yes (stand advance) | source-verified |
+| `engine/phenology.ts#advanceCropStandTick` | yes | yes | yes (live per-day) | source-verified |
+| `engine/phenology.ts#advanceStandDayWithClimate` | yes | yes | **test-only** (no `src/` caller) | source-verified |
+| `engine/phenology.ts#dailyQualityProduct` | yes | yes | yes (agronomy) | source-verified |
+| `engine/phenology.ts#photoperiodFactor` | yes | yes | yes (agronomy) | source-verified |
+| `engine/phenology.ts#predictedFloweringDayFor` | yes | yes | yes (createCropStand) | source-verified |
+| `engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS` | yes | yes | yes | source-verified |
+| `engine/yield.ts#WATER_STRESS_KY` | yes | yes | yes (`etDeficitYieldFactor`) | source-verified |
+| `engine/yield.ts#waterStressFactor` | yes | yes | **advisory only** (documented) | source-verified |
+| `engine/yield.ts#nitrogenStressFactor` | yes | yes | yes (`crop-nutrients`) | source-verified |
+| `engine/crop-nutrients.ts#applyCropNutrientUptake` | yes | yes | yes (agronomy) | source-verified |
+| `engine/crop-nutrients.ts#settleCropNutrientsAtHarvest` | yes | yes | yes (harvest) | source-verified |
+| `engine/nutrient-demand.ts#cumulativeBetaUptake` | yes | yes | yes (nutrient demand) | source-verified |
+| `engine/nutrient-demand.ts#betaUptakePeak` | yes | yes | yes (diagnostics) | source-verified |
+| `engine/crop-quality.ts#potatoBlightPressure` | yes | yes | yes (agronomy) | source-verified |
+| `engine/crop-quality.ts#potatoBlightQuality` | yes | yes | yes (agronomy daily quality) | source-verified |
+| `engine/crop-quality.ts#potatoCureOutcome` | yes | yes | yes (harvest overlay, forecast) | source-verified |
+| `engine/crop-quality.ts#potatoExcessNitrogenGradeFactor` | yes | yes | yes (harvest overlay) | source-verified |
+| `engine/crop-quality.ts#rotationPathogenPressure` | yes | yes | yes (refinedRotationQualityFactor / harvest) | source-verified |
+| `engine/crop-quality.ts#advanceStoredCropQuality` | yes | yes | yes (agronomy Night) | source-verified |
+| `engine/crop-quality.ts#potatoCellarRotSharePct` | yes | yes | yes (Night decay, sale overlay) | source-verified |
+| `engine/crop-quality.ts#rootCellarConditionMultiplier` | yes | yes | yes (Night decay) | source-verified |
+| `engine/crop-quality.ts#potatoOutletGradeDecision` | yes | yes | yes (specialty sale) | source-verified |
+| `engine/crop-quality.ts#potatoHoldingProfile` | yes | yes | yes (storage status/crop guide) | source-verified |
+| `engine/storage-logistics.ts#binMixingSpoilageShare` | yes | yes | grain only (not root) | source-verified |
+| `engine/harvest.ts#harvestToInventory` | yes | yes | yes (harvest completion) | source-verified |
+| `engine/harvest.ts` `diggerTypeId` / `stoneStatePct` inputs | yes | — | **no production caller** (F-05) | source-verified |
+| `engine/market-sale-paths.ts#settledLotPriceCents` | yes | yes | yes (all sale paths) | source-verified |
+| `engine/market-sale-paths.ts#GRADE_DISCOUNTS` | yes | yes | yes (grade discount helper) | source-verified |
+| `engine/market-sale-paths.ts#rootStorageSettlementDock` | yes | yes | yes (settledLotPriceCents) | source-verified |
+| `engine/elevator.ts#buildSettlementTicket` | yes | yes | yes (elevator settlements) | source-verified |
+| `tools/registry.ts#exportToolSchemas` | yes | yes | yes (provider schemas) | source-verified |
+| `engine/tick.ts#runTick` | yes | yes | yes | source-verified |
+| `engine/observe.ts#buildObservation` | yes | yes | yes | source-verified |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | yes | source-verified |
+| `engine/scoring.ts#scoreFarmRun` | yes | yes | yes | source-verified |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes (tick) | source-verified |
+| `engine/agronomy.ts#waterStressKyDiagnostics` | yes | yes | yes (observe/views/registry) | source-verified |
+| `engine/agronomy.ts#etWaterQualityCounterfactual` | yes | yes | yes (agronomy) | source-verified |
+| `engine/weather.ts#cropCoefficient` / `#CROP_COEFFICIENT_STAGE_BANDS` | yes | yes | yes (ET) | source-verified |
+| `engine/weather.ts#dailyWeather` / `#weatherYearFor` | yes | yes | yes | source-verified |
+| `engine/scheduler/machine-capability.ts#machineCapabilityVerdict` | yes | yes | yes (dispatch/activation) | source-verified |
+| `engine/machinery.ts#headerCoversCrop` | yes | yes | yes (capability verdict) | source-verified |
 
-## Configuration recorded for any evidence used
+Additional anchors verified from the prompt section 4 list: `engine/soil.ts#isTrafficable`, `#soilTrafficabilityReason`, `#phQualityFactor`, `#dailyDenitrificationLossKgHa`, `#nutrientMassBalance`; `engine/soil-grading.ts#soilClassYieldMultiplier`; `engine/pests.ts#potato_late_blight`, `#potato_pvy`, `#potato_blackleg`, `#CROP_SPRAY_WINDOWS`, `#cropSprayWindowAlert`; `engine/field-history.ts#PLOW_OBLIGATION_HISTORY_MARKERS`, `#plowObligationFromHistory`; `engine/crop-completion.ts#potatoBlightProtectantWindow`; `engine/crop-completion-harvest.ts` potato branches; `tools/harvest-gates.ts#harvestWindowBlock`.
 
-| Field | Value |
-|---|---|
-| Seed | `3` (fixed, published reference seed) |
-| Ruleset | `realism_v1` |
-| Opening | canonical `buildStartingState` / standard 365-day opening |
-| Horizon | 365 days / 1,460 ticks, 4 phases/day |
-| Provider | none (no live model/LLM API call) |
+## Commands run (read-only)
 
-## Deliberately not done
+- `rg -n "potato" src/farmbench` (catalog, engine, registry, tests excluded where noted)
+- `rg -n "potatoCureOutcome|potatoBlightPressure|..." src/farmbench`
+- `rg -n "settledLotPriceCents|contractSettlementMode|contractSaleMode|CONTRACT_FALLBACK_FACTOR" src/farmbench`
+- `rg -n "advanceStoredCropQuality" src/farmbench`
+- `rg -n "diggerTypeId|stoneStatePct" src/farmbench`
+- direct reads of `catalog/data/crops/potato.json`, `catalog/data/grain-handling.json`, `catalog/data/equipment.json`, `catalog/data/markets/markets.json`, the quality/harvest/sale/storage/timing modules.
+- `ls` / `cat` of `lat.md/*.md` (design docs).
 
-- No `bun test`, `npm test`, check chain, CI, or test harness of any kind
-  (explicit operator prohibition to save compute).
-- No fixed-seed dispatcher probe or runtime invocation (no explicit operator
-  authorization). Runtime behavior was **not re-probed**; every claim is
-  `source-verified` or `committed-artifact`, never `runtime-probed`.
-- No source, test, catalog, config or `lat.md/` file was modified; only the report
-  markdown files in `prompt_results/entity-readiness/crops/potato/` were written.
+## Things not verified
 
-## Result
+- No runtime probe: dispatcher validation, `availableToolsForState`, phase locks, capacity/cash gates, scheduler binding, terminal state in a 365-day run, and realised economics were not exercised.
+- No `bun test` / full check chain (prompt forbids).
+- No committed-artifact claim was used for any statement.
 
-- Overall: **Partially functional**.
-- Technical support: **Partially functional** — core loop wired end to end, with
-  a Critical result-code registration defect (POT-C1) and a High advisory-only
-  potato outlet refusal gap (POT-H1).
-- Economic viability: **Not verifiable** — no fixed-seed 365-day potato run or
-  economics lane was executed; the 550 cwt/ac × 1,200¢/cwt reference is a paper
-  gross.
-- Findings: 1 Critical, 1 High, 4 Medium, 2 Low. Exact fixes and positive/negative
-  regression scenarios are in `findings-and-fixes.md`.
+## Summary
+
+- Anchors checked: 64; missing: 0; unexported: 0.
+- Zero live callers: `advanceStandDayWithClimate` (documented test-only), `diggerTypeId`/`stoneStatePct` harvest inputs (F-05), `waterStressFactor` (documented advisory).
+- Unresolved lat.md references: 0 (all cited docs exist).

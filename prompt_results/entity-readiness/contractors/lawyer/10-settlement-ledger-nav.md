@@ -1,50 +1,35 @@
-# Stage 10 — Settlement, ledger and NAV
+# 10 — Settlement, ledger and NAV
 
-**Stage verdict: Pass** for the 30,000¢ debit, its NAV effect and its persistence. Two caveats are carried: the refund trusts the consultation record rather than the ledger posting (**LAW-14**), and retention pruning can remove the record behind a previously filed document key (**LAW-13**).
+**Stage result: Fully functional** (source-verified; no runtime probe).
 
-Audit frame: seed `farmbench-lawyer-audit-2026` · ruleset `standard` · opening scenario: shipped default home-place farm · horizon 365 days. No runtime probe.
+The fee posts exactly once through the single shared ledger path, `finance.cashCents` is updated from the resulting ledger balance, NAV reads that cash figure, and `scoreFarmRun` scores terminal NAV against opening NAV. No second path recharges a consultation. The consultation's persistence and the ledger posting survive the next tick and the year boundary.
 
 ## Evidence matrix
 
-| # | Claim | Class | Exact source |
+| Check | Result | Evidence class | Source |
 |---|---|---|---|
-| 1 | The fee posts exactly once per accepted request: one balanced posting, `professional_fees` debit / `cash` credit | source-verified | consultation.ts:523-539; ledger.ts:150-266 |
-| 2 | `cash` is an asset account and `professional_fees` an expense account | source-verified | ledger.ts:64-119 (`cash` :65, `professional_fees` :117) |
-| 3 | Cash is updated from the ledger in the same returned state as the posting | source-verified | consultation.ts:540-547; ledger.ts:418-435 |
-| 4 | NAV prices cash from `state.finance.cashCents`, so the 30,000¢ fee reduces NAV in the same tick | source-verified | scoring.ts:839; `#scoreFarmRun` :1291-1367 |
-| 5 | `scoreFarmRun` has no separate consultation asset/liability bucket; the fee is fully reflected through cash | source-verified | scoring.ts:1291-1367, 838-900 |
-| 6 | `advanceConsultationNight` posts nothing: it only updates records/notices | source-verified | consultation.ts:593-788 |
-| 7 | No second path recharges a consultation: only `requestConsultation` posts the fee; `resolveSecondOpinion` and `apply_advice` are free | source-verified | consultation.ts:367-586, 1084-1177; registry/consultation.ts:316-351 |
-| 8 | Refund reverses the exact posting; forfeiture reclassifies the expense to `losses` without changing cash | source-verified | consultation.ts:1546-1577 |
-| 9 | The fee posting has no ledger `onceKey`; idempotency rests on the retained consultation record | source-verified | consultation.ts:523-539 (no onceKey argument); ledger.ts:169-174 |
-| 10 | The consultation seam is persisted across ticks and the year boundary; nothing resets it | source-verified | consultation.ts:268-320; persisted-json.ts:139-140 |
-| 11 | After a tool mutation the dispatcher runs `assertStateInvariants` (which includes `assertConsultationState`) before committing | source-verified | dispatcher.ts:1618-1640; invariants.ts:198; invariants-extra.ts:1565-1648 |
+| Single posting primitive | `postLedgerEntry(ledger, clock, memo, entries, onceKey?)` validates balancing and (optional) once-keys | source-verified | `src/farmbench/engine/ledger.ts:150` |
+| Fee posting | `{professional_fees: debit 30000, cash: credit 30000}` | source-verified | `src/farmbench/engine/consultation.ts:559` |
+| Cash updated at the same tick | `finance.cashCents = accountBalanceCents(ledger, 'cash')` | source-verified | `src/farmbench/engine/consultation.ts:573` |
+| Account classification | `professional_fees` is an `expense`, `cash` is an `asset` (credit reduces it) | source-verified | `src/farmbench/engine/ledger.ts:110`, `:117`, `:418` |
+| NAV consumes it | `navCore` sets `cash: state.finance.cashCents`; `scoreFarmRun` uses `terminal.total − opening.total` | source-verified | `src/farmbench/engine/scoring.ts:944`, `:1408`, `:1464` |
+| Duplicate charge impossible | duplicate request rejected before posting; `requestKey` and 90-day identical brief both block | source-verified | `src/farmbench/engine/consultation.ts:445`, `:455` |
+| Second disciplinary path? | no other handler merges `consultation` into the ledger; cancel only compensates | source-verified | search for `Consultation` ledger memos |
+| Observation of the debit | ledger postings surface as day postings; `get_finance` reads the same ledger | source-verified | `src/farmbench/engine/consultation.ts:559`; observation `dayPostings` |
+| Tick durability | ledger and `extendedSystems` are immutable state fields carried across `runTick` | source-verified | `src/farmbench/engine/tick.ts:83` |
+| Year-boundary durability | no year rollover edits ledger or consultation records; records carry year/day indices | source-verified | `src/farmbench/engine/consultation.ts:543`; `src/farmbench/engine/state/invariants-extra.ts:1786` |
+| Cancellation accounting | refund posts the exact opposite legs; forfeiture posts `losses` debit / `professional_fees` credit with no cash leg | source-verified | `src/farmbench/engine/consultation.ts:1710` |
 
-## Full trace
+## Complete trace
 
-```
-Request:
-  postLedgerEntry(ledger, clock,
-    'Consultation: Lawyer',
-    [professional_fees debit 30000, cash credit 30000])         (consultation.ts:523-539)
-  finance.cashCents = accountBalanceCents(ledger,'cash')         (:540-547)
-  → NAV(cash) drops 30000 in the same state                      (scoring.ts:839)
-Night:
-  no ledger change                                               (consultation.ts:593-788)
-Cancel before arrival:
-  [professional_fees credit, cash debit]                         (:1546-1564)
-Cancel on/after arrival:
-  [losses debit, professional_fees credit]                       (:1565-1576)
-```
+- **Exposed:** `manage_consultation action=request` returns `{id, costCents: 30000, specialistId: 'lawyer', arrivalDay}`.
+- **Reachable/Executed:** valid request → `postLedgerEntry` → `withConsultations` → `finance.cashCents` assignment.
+- **Engine mutation:** ledger account balances and postings list; `finance.cashCents`; consultation request array.
+- **Scheduler/Night caller:** no settlement at Night; the reply resolution writes no ledger entry. A stale review changes only the derived gate.
+- **Persisted state and invariants:** `assertStateInvariants` runs after every tick; the consultation array and ledger balances are validated (ledger balancing is a separate invariant). `assertConsultationState` enforces the record schema.
+- **Observation/alert:** `get_finance`/ledger postings reflect the debit; the consultation alert carries `costCents`.
+- **Ledger/NAV:** cash reduces by 30,000 and NAV reduces by 30,000 at the same tick. `scoreFarmRun`'s `profitCents = terminal.total − opening.total` therefore counts the fee once.
 
-## Gate assessment
+## Verdict
 
-| Gate | Result |
-|---|---|
-| Settled and durable | Pass — single balanced posting, cash and NAV at the same tick, persisted seam, invariant hub after the mutation. |
-| Repeatable | Pass with the caps. |
-
-## Findings
-
-- **LAW-13 (Medium)** — pruning can invalidate a record that backed a filed document key.
-- **LAW-14 (Medium)** — refund derives from the record, not the ledger; a record without its charge would mint cash on cancel.
+The fee is posted once, cash and NAV move together, and the scoring and persistence paths read the same ledger truth. **Fully functional.**

@@ -1,48 +1,135 @@
 # Stage 6 — Verifier
 
-**Question:** does an independent verifier recompute roots and fail closed on a canonical mismatch between profiles?
+**Question:** does an independent verifier recompute roots and fail closed on a
+canonical mismatch between profiles?
 
-## Documented intent
+## What the contract says
 
-- `lat.md/validity.md#Independent verifiers` (line 67–69): "Gates accept verifiers so published evidence is recomputed, not trusted"; `ValidityVerifiers` supplies "an optional `verifyProfileParity` for baseline-versus-renamed canonical hashes."
-- `lat.md/design-decisions.md` (line 63): missing evidence sections fail closed; V1/V3 require independently recomputed commitment/root.
+`lat.md/validity.md#Independent verifiers`:
 
-## Source trace (source-verified)
+> `ValidityVerifiers` supplies an independent seed-commitment recomputation,
+> archive verifier and optional `verifyProfileParity` for
+> baseline-versus-renamed canonical hashes.
 
-- `src/farmbench/validity/gates.ts#ValidityVerifiers` (lines 131–162) declares:
-  - `verifyProfileParity?: (baselineHash, perturbedHash) => boolean` (lines 138–141)
-  - `requireProfileParity?: boolean` (line 161)
-- `src/farmbench/validity/gates.ts#evaluateValidityGates` (lines 478–603) wires V12 only when `evidence.disclosure` is supplied, passing `verifiers.verifyProfileParity` and `verifiers.requireProfileParity` to `evaluateDisclosure` (lines 590–601).
-- `src/farmbench/validity/gates.ts#evaluateDisclosure` (lines 670–710):
-  - `let profilePass = !requireProfileParity;` and `profileDetail = requireProfileParity ? 'profile missing' : 'not supplied'` (lines 691–692).
-  - The verifier is consulted **only** when `disclosure.profile` is present (line 693). Otherwise the gate passes with `profileParity=not supplied`.
-  - Even when a profile object is present, a missing verifier sets `profilePass = false` / `'verifier missing'` (lines 695–697) — the one genuinely fail-closed branch.
-- `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers` (lines 95–172): the returned `verifiers` object (lines 138–155) includes seed, archive, rules, scoring, security, coverage, exploits, nightly, executedCoverage, fairness and dominance — but **not** `verifyProfileParity` and **not** `requireProfileParity`.
-- Repo-wide grep: `verifyProfileParity` appears only in `gates.ts` (type + evaluateDisclosure) and no `requireProfileParity` is set by any caller, including `scripts/`.
-- Live caller chain on the release path: `scripts/release.ts` / `scripts/validity-gates.ts` → `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` → `evaluateValidityGates` (`gates.ts:478`) → V12 `evaluateDisclosure` (`gates.ts:595`) → `verifyProfileParity` = `undefined`.
+The doc further says gates recompute evidence rather than trusting a reported
+result and that missing verifier results fail closed. `lat.md/validity.md`
+(publication and validity) repeats that V12 is evaluated when disclosure
+evidence is present and that the optional profile-parity verifier is recomputed.
 
-## What works
+## What the type and gate do
 
-- The hook exists in the type and `evaluateDisclosure` fails closed *if* a profile object is supplied without a verifier. That is the correct shape for independent recomputation.
-- All other production verifiers (V1 seed commitment, V3 archives, V9 security, V13 coverage) are supplied and fail closed when absent, so the general "recompute, don't trust" pattern is real.
+- `src/farmbench/validity/gates.ts#ValidityVerifiers` (lines 145–160) declares:
 
-## What is broken or missing
+```ts
+readonly verifyProfileParity?: (
+  baselineHash: string,
+  perturbedHash: string,
+) => boolean;
+```
 
-**F1 (HIGH): the profile-parity verifier has no production implementation and V12 passes vacuously.**
-- Without a `disclosure.profile` object and with `requireProfileParity` defaulting to false, `profilePass` is true and the evidence string says `profileParity=not supplied`.
-- No module defines `verifyProfileParity`; the release path cannot compare a baseline hash to a renamed hash at all.
-- Consequence: a canonical mismatch between `baseline` and `renamed` profiles would **not** be caught by any publication gate. This is precisely the guarantee the prompt asks stage 6 to verify.
+- `evaluateValidityGates` (lines 683–692) passes
+  `verifiers.verifyProfileParity` and `verifiers.requireProfileParity` to
+  `evaluateDisclosure`.
+- `evaluateDisclosure` (lines 771–809):
+  - defaults `requireProfileParity = true`, so a missing profile is a failure;
+  - when `disclosure.profile` is present, calls
+    `verifyProfileParity(baselineHash, perturbedHash)` and passes only when it
+    returns `true`;
+  - fails closed with `profileParity=verifier missing` when no hook is supplied.
 
-## Fix (exact)
+## What is broken
 
-1. In `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers`, add to the returned `verifiers` object:
-   ```ts
-   verifyProfileParity: (baselineHash, perturbedHash) =>
-     baselineHash.length > 0 &&
-     perturbedHash.length > 0 &&
-     baselineHash === perturbedHash,
-   ```
-   sourcing the two hashes from a deterministic paired probe (see F8) rather than trusting submitted labels. Add an optional input such as `profileHashes?: { baseline: string; renamed: string }` to `ProductionVerifierInput` and return `null`/false when absent so it fails closed.
-2. Set `requireProfileParity: true` on the release path when a run config declares a perturbation profile pair; keep the library default false only for unit tests.
-3. Ensure `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` forwards the production verifier into `evaluateValidityGates` and that `productionVerifiersSatisfied` checks the parity result when V12 evidence is present.
-4. Add a committed `--seed 1` artifact that supplies `disclosure.profile = { baselineHash, perturbedHash }` (F8).
+### H1 — production verifiers never supply `verifyProfileParity`
+
+`createProductionVerifiers` (`src/farmbench/validity/production-verifiers.ts#createProductionVerifiers`,
+lines 166–187) builds a `ValidityVerifiers` object with
+`recomputeCommittedSeedSetHash`, `verifyArchive`, `recomputeCommittedRulesHash`,
+`recomputeCommittedScoringHash`, `verifySecurity`, `verifyCoverage`,
+`verifyExploits`, `verifyNightly`, `verifyExecutedCoverage`, `verifyFairness`,
+`verifyDominance`, `verifyOperatorEvidence` and `verifyReference`.
+
+It never supplies `verifyProfileParity` or `requireProfileParity`.
+A repository-wide search finds no implementation of `verifyProfileParity`
+outside the gate call site (`src/farmbench/validity/gates.ts`) and no test for
+it. The only way to satisfy the gate is for an external caller to pass an
+ad-hoc closure; the production/ship path cannot.
+
+There is also no producer for `ValidityEvidence.disclosure.profile`:
+no function in `src/` constructs the `{ baselineHash, perturbedHash }` object,
+and the season evidence collector does not emit one. So the documented
+"baseline-versus-renamed canonical hashes" check has neither inputs nor a
+verifier in production.
+
+**Fix:** implement a production `verifyProfileParity` that independently
+recomputes or re-reads both profile runs and compares `stateHash`;
+populate `disclosure.profile` in the season/validity evidence collector; fail
+closed when either hash is unavailable.
+
+### H1 — `memoizeVerifiers` discards verifier arguments
+
+`memoizeVerifiers` (`src/farmbench/validity/gates.ts`, lines 545–562) wraps
+**every** function-valued hook in a zero-argument closure:
+
+```ts
+memoized[key] = () => {
+  if (!computed) {
+    result = (value as () => unknown)();
+    computed = true;
+  }
+  return result;
+};
+```
+
+That is correct for zero-argument hooks such as `recomputeCommittedSeedSetHash`,
+but `verifyProfileParity` takes two arguments and `verifyArchive` takes a
+`runId`. The wrapper calls the original with no arguments.
+
+`probes/probe-04-profile-parity-gate.seed1.out` shows the result:
+
+```json
+"mismatchHashes": {
+  "pass": true,
+  "evidence": "seedDisclosure=true; parity=true; compared=1; profileParity=verified",
+  "received": [null, null]
+}
+```
+
+The supplied verifier was `(a, b) => a === b`, the input hashes were
+`h-base` and `h-other`, and V12 nevertheless passed because both arguments
+arrived as `undefined`. This means even a correctly supplied parity verifier
+cannot see the compared hashes, and a naive `a === b` checker silently passes
+a mismatch.
+
+The same wrapper breaks `verifyArchive(runId)`: `evaluateArchives`
+(`gates.ts`, line 1012) calls `verifyArchive(archive.runId)`, which receives
+`undefined`; `productionVerifiers.verifyArchive` then indexes
+`archiveRoots[undefined]` and returns `null`. Existing tests hide this because
+they pass zero-argument stubs (`tests/unit/validity/validity-gates.test.ts`,
+lines 156–166).
+
+**Fix:** memoize only hooks whose arity is zero, or key the cache by the
+arguments (for `verifyArchive` key by `runId`; for `verifyProfileParity` key by
+the pair of hashes). Do not wrap argument-taking hooks in a zero-arg closure.
+
+### What still works
+
+- With a valid disclosure input, V12 fails closed when no verifier is supplied
+  (`profileParity=verifier missing`, probe 4).
+- If an external caller supplies a boolean result (ignoring the arguments) the
+  gate distinguishes `verified` from `mismatch` textually, as seen in probe 4.
+- The gate's `requireProfileParity` default of `true` prevents an omitted
+  profile from passing silently.
+
+## Missing test coverage
+
+There is no test in `tests/` for `verifyProfileParity`, `requireProfileParity`,
+a mismatch hash, or the argument-passing behavior of `memoizeVerifiers`.
+`tests/unit/validity/validity-gates.test.ts` covers archive and fairness hooks
+with zero-argument stubs only.
+
+## Verdict for this stage
+
+**FAIL (H1).** The gate fails closed when a verifier is missing, but the
+production verifier layer neither supplies the profile-parity verifier nor
+passes its arguments correctly. The documented independent profile-parity
+recomputation does not work end to end.

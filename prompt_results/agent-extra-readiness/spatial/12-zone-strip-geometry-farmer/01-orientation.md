@@ -1,55 +1,88 @@
-# Stage 1 — Orientation
+# 01 — Orientation: see zone acres, grid dimensions and strip ranges before acting
 
-**Question (prompt §3.1).** Under `--seed 1`, does the agent see each zone's acres, grid dimensions
-and strip row ranges before it acts?
+## Intent
 
-## What works (source-verified)
+`lat.md/spatial-realism.md#Field zones` defines 1..6 zones per field with
+explicit acreage, `FIELD_ZONES_MAX = 6`, tolerance `ZONE_ACRES_TOLERANCE = 0.01`
+and tail headland. `lat.md/tool-plumbing.md#Live grid summary` promises the
+`get_grid_status` tool resolves `gridEntryFor` → `zoneStripsForField` →
+`cachedZoneMean` and returns cell/grid telemetry to the agent. The audit brief
+requires the agent to see per-zone strip row ranges, covered-cell counts and
+headland exclusions **before `end_phase`**.
 
-- The public tool surface can author uneven zones. `define_management_zones`
-  (`src/farmbench/tools/registry/advanced-systems.ts#DEFINE_MANAGEMENT_ZONES` :2398, entry :2658–2763)
-  accepts an explicit `plan` of `1..6` zones with per-zone `acres`, commits through
-  `createFieldZones` (:2743) and returns `zoneCount`, `headlandAcres` and the described zones
-  (:2751–2760). This is the reachable path for the persona's 70/30 setup; the default opening is
-  two *equal* thousandth-acres strips (`src/farmbench/engine/scenario.ts#buildOpeningStripZonesForField`
-  :322–375), so an agent must call this tool to create uneven acreage.
-- Opening fields carry both realism seams: `scenario.ts` :425–435 sets `zones` and `gridRef`
-  (`buildGridRefForField`). `gridRef` geometry (`cellM`, `widthCells`, `heightCells`, `chunkCells`) is
-  published by `get_grid_status` at
-  `src/farmbench/tools/registry/grid.ts#gridToolEntries` :187–217, field `grid` :216. The tool is
-  `phase: '*'`, `readOnly: true` (:136–144), so it is callable in Morning before mutations.
-- In an established dispatcher session the live context always carries the three inputs the strip
-  readout needs: `src/farmbench/runner/dispatcher.ts` :1537–1554 sets `seed` (:1543),
-  `gridWorld` (:1546) and `rollupCache` (:1547). `ToolInvocationContext` declares them
-  (`src/farmbench/tools/registry-types.ts` :52–54). `createSession` builds an empty grid world
-  (:431) and restores persisted field grids when snapshots are supplied (:432–434).
+## Source trace
 
-## What is broken / missing for the agent
+- `src/farmbench/engine/spatial/grid-tick.ts#gridTickEnabled` (612) gates the
+  tick on `field.gridRef !== undefined && field.zones !== undefined`.
+- `src/farmbench/tools/registry/grid.ts#liveGridSummary` (52) returns `null`
+  unless the invocation context has `gridWorld`, `seed` and `rollupCache`, then
+  resolves `gridEntryFor(seed, fieldId, world)` (grid-tick.ts:811). If no entry
+  has been allocated, the summary is `null` — even though the field already
+  carries `gridRef` and `zones`.
+- `liveGridSummary` builds `strips` with `zoneStripsForField` (grid.ts:69):
+  each zone exposes `startRow`, `startCol`, `rows`, `cols`, `coveredCells`, and
+  the top level computes `headlandRows = rows - coveredRows`.
+- `src/farmbench/engine/scenario.ts#buildStartingState` (725–744) already
+  attaches `buildOpeningStripZonesForField` and `attachRealismZonesToField` to
+  every opening field, so zone acres and `gridRef` are in opening state.
+- `src/farmbench/engine/observe.ts#buildObservation` (5509) does not carry
+  `strips`, `headlandRows` or `gridRef` (probe 4 confirms).
 
-- **Strip row ranges are `null` on the opening phase.** `liveGridSummary`
-  (`src/farmbench/tools/registry/grid.ts#liveGridSummary` :49–63) returns `null` when the live grid
-  entry does not exist: `gridEntryFor(context.seed, field.id, world)` at :62 is `undefined` for a
-  fresh run (no `gridSnapshots` on `createSession`), so :63 returns `null`. A fresh `--seed 1`
-  session has no grid entry until the first agronomy tick calls `ensureFieldGrid`
-  (`src/farmbench/engine/spatial/grid-tick.ts#ensureFieldGrid` :729–800, store write :799) via
-  `applyGridTickToState`. Therefore on day-1 Morning, before the agent can call `end_phase`,
-  `get_grid_status` returns grids with `liveGrid: null` — no strip rows, no `headlandRows`, no
-  per-zone moisture. This directly defeats the "before it acts" requirement in the prompt.
-- **Zone acres are not in the strip readout.** `liveGridSummary` builds `strips.zones[zoneId]` with
-  `startRow/startCol/rows/cols/coveredCells` (`grid.ts` :81–92) and `zoneMoistureMm` (:69–80), but
-  does not echo `acres`, the acreage share, or `weightTotal`. An agent verifying a 70/30 mapping
-  must cross-reference a separate zone reader (`get_management_zones` /
-  `src/farmbench/tools/registry/advanced-systems.ts#get_management_zones` :2766+), so proportionality
-  is not verifiable in one call.
+## Probe evidence (seed 1)
 
-## How to fix
+`probes/probe-01-orientation.seed1.ts` / `.out`:
 
-1. In `createSession` (`src/farmbench/runner/dispatcher.ts` ~431) eagerly call `ensureFieldGrid`
-   for each field carrying `gridRef` and `zones`, or make `liveGridSummary` fall back to deriving
-   strips from `field.gridRef` geometry (`src/farmbench/engine/spatial/grid.ts#gridGeometryFor`)
-   when no live entry exists, returning `strips` with a `live: false` marker instead of `null`.
-2. Add `acres`, `share` and `headlandCells` to each `strips.zones[zoneId]` row in
-   `src/farmbench/tools/registry/grid.ts#liveGridSummary` so orientation is self-contained.
+- Opening field `F-001`: `acres: 40`, `widthM: 200`, `lengthM: 809`,
+  `gridRef { cellM: 1, widthCells: 200, heightCells: 809 }`, zones
+  `Z-01 20 ac`, `Z-02 20 ac` (equal split).
+- `get_grid_status` **before any tick**: `code: OK`, `gridRef` present,
+  **`liveGrid: null` and `strips: null`**.
+- `get_grid_status` after `advance_one_day`: `liveGrid` populated,
+  `strips.zones = { Z-01: [{ startRow: 0, rows: 405, cols: 200, coveredCells: 81000 }], Z-02: [{ startRow: 405, rows: 404, cols: 200, coveredCells: 80800 }] }`,
+  `headlandRows: 0`.
+- `probes/probe-05-public-zone-config.seed1.ts` shows the agent can configure
+  deliberate uneven acreage through the public surface: `define_management_zones`
+  with `plan: [{id: 'Z-01', acres: 28}, {id: 'Z-02', acres: 12}]` returns
+  `code: OK`, `headlandAcres: 0`; `get_management_zones` reports `sharePct`
+  70/30; after one day `get_grid_status` reports `566/243` rows.
 
-**Docs:** `lat.md/tool-plumbing.md#Grid observability tool` (:95–113),
-`lat.md/spatial-realism.md#Field zones` (:7–13), `lat.md/tools.md#Observations`.
-**Runtime:** not re-probed (operator instruction).
+## What works
+
+- Zone acreage, yield potential and `gridRef` dimensions are observable at the
+  opening state through `get_management_zones` and `get_grid_status`.
+- After the first tick, per-zone strip ranges, `coveredCells` and `headlandRows`
+  are surfaced by `get_grid_status` and are seeded from the exact same
+  `zoneStripsForField` code the tick uses.
+- The public `define_management_zones` path works for setting uneven acreage.
+
+## What is broken or missing
+
+1. **F-01 (Medium) — strips are invisible before the first tick.** The grid
+   entry is allocated lazily in `applyGridTickToState` (via `ensureFieldGrid`),
+   not at session start. `gridEntryFor` returns `undefined` during the opening
+   Morning phase, so `liveGridSummary` returns `null` and no strip rows,
+   covered-cell counts or headland rows are available before the agent's first
+   `end_phase`. That violates the prompt's explicit observability requirement.
+2. **F-05 (Low) — docs drift.** `lat.md/tool-plumbing.md#Live grid summary`
+   lists `cellM`, `checksum`, `moistureMm` and `zoneMoistureMm` but does not
+   mention the `strips` payload (`zones[*].coveredCells`, `headlandRows`) that
+   the tool actually returns.
+3. **F-07 (Low) — proposed harness is a no-op.** `bun run farmbench smoke
+   --seed 1` emits `m0_noop_clock_smoke` ("does not run farm mechanics") and has
+   no zone configuration argument; the agent has to use
+   `define_management_zones` or a dispatcher probe.
+
+## Fix
+
+- In `src/farmbench/tools/registry/grid.ts#liveGridSummary`, when
+  `gridEntryFor(...)` is `undefined` but `field.gridRef` and `field.zones`
+  exist, derive `zoneStripsForField` from the persisted geometry (refactor it
+  to accept `{ rows, cols }` or wrap the `gridRef`; no raster allocation
+  required) and report the strip rows, `coveredCells` and `headlandRows`; leave
+  `moistureMm`/`zoneMoistureMm` nullable until the entry exists. Alternatively
+  allocate the grid entry during session initialization.
+- Add the `strips` payload to `lat.md/tool-plumbing.md#Live grid summary` and
+  add a regression test that invokes `get_grid_status` before the first
+  `end_phase` and asserts non-null strip rows for a 70/30 field.
+- Update the prompt/CLI docs to point at `define_management_zones` (or extend
+  `smoke`) instead of claiming `smoke` configures zones.

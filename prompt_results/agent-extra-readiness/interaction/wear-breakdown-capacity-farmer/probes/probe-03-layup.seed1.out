@@ -1,0 +1,260 @@
+{
+  "seed": "1",
+  "before": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0
+    },
+    "capacity": {
+      "code": "OK",
+      "machines": 10,
+      "schedulableMachines": 10
+    },
+    "cashCents": 10000000,
+    "frozenByTemperature": false
+  },
+  "afterLayUpNight": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 2,
+      "phase": "morning",
+      "ticks": 4
+    },
+    "laidUpCount": 10,
+    "layUpNotices": [
+      {
+        "code": "MACHINE_LAID_UP",
+        "message": "Machine utility_tractor_75 laid up for winter (8500 cents storage prep)"
+      },
+      {
+        "code": "MACHINE_LAID_UP",
+        "message": "Machine row_crop_tractor_150 laid up for winter (8500 cents storage prep)"
+      },
+      {
+        "code": "MACHINE_LAID_UP",
+        "message": "Machine planter_8row laid up for winter (8500 cents storage prep)"
+      },
+      {
+        "code": "MACHINE_LAID_UP",
+        "message": "Machine combine_class7 laid up for winter (8500 cents storage prep)"
+      },
+      {
+        "code": "MACHINE_LAID_UP",
+        "message": "Machine grain_header_20ft laid up for winter (8500 cents storage prep)"
+      },
+      {
+        "code": "MACHINE_LAID_UP",
+        "message": "Machine corn_header_8row laid up for winter (8500 cents storage prep)"
+      },
+      {
+        "code": "MACHINE_LAID_UP",
+        "message": "Machine grain_truck_25t laid up for winter (8500 cents storage prep)"
+      },
+      {
+        "code": "MACHINE_LAID_UP",
+        "message": "Machine sprayer_pull_60ft laid up for winter (8500 cents storage prep)"
+      },
+      {
+        "code": "MACHINE_LAID_UP",
+        "message": "Machine chisel_plow_12ft laid up for winter (8500 cents storage prep)"
+      },
+      {
+        "code": "MACHINE_LAID_UP",
+        "message": "Machine field_cultivator_15ft laid up for winter (8500 cents storage prep)"
+      }
+    ],
+    "repairsDebitTotalCents": 86593,
+    "layUpPostings": [
+      {
+        "memo": "Winter lay-up utility_tractor_75",
+        "entries": [
+          {
+            "account": "repairs",
+            "dir": "debit",
+            "cents": 8500
+          },
+          {
+            "account": "cash",
+            "dir": "credit",
+            "cents": 8500
+          }
+        ]
+      },
+      {
+        "memo": "Winter lay-up row_crop_tractor_150",
+        "entries": [
+          {
+            "account": "repairs",
+            "dir": "debit",
+            "cents": 8500
+          },
+          {
+            "account": "cash",
+            "dir": "credit",
+            "cents": 8500
+          }
+        ]
+      },
+      {
+        "memo": "Winter lay-up planter_8row",
+        "entries": [
+          {
+            "account": "repairs",
+            "dir": "debit",
+            "cents": 8500
+          },
+          {
+            "account": "cash",
+            "dir": "credit",
+            "cents": 8500
+          }
+        ]
+      },
+      {
+        "memo": "Winter lay-up combine_class7",
+        "entries": [
+          {
+            "account": "repairs",
+            "dir": "debit",
+            "cents": 8500
+          },
+          {
+            "account": "cash",
+            "dir": "credit",
+            "cents": 8500
+          }
+        ]
+      },
+      {
+        "memo": "Winter lay-up grain_header_20ft",
+        "entries": [
+          {
+            "account": "repairs",
+            "dir": "debit",
+            "cents": 8500
+          },
+          {
+            "account": "cash",
+            "dir": "credit",
+            "cents": 8500
+          }
+        ]
+      },
+      {
+        "memo": "Winter lay-up corn_header_8row",
+        "entries": [
+          {
+            "account": "repairs",
+            "dir": "debit",
+            "cents": 8500
+          },
+          {
+            "account": "cash",
+            "dir": "credit",
+            "cents": 8500
+          }
+        ]
+      },
+      {
+        "memo": "Winter lay-up grain_truck_25t",
+        "entries": [
+          {
+            "account": "repairs",
+            "dir": "debit",
+            "cents": 8500
+          },
+          {
+            "account": "cash",
+            "dir": "credit",
+            "cents": 8500
+          }
+        ]
+      },
+      {
+        "memo": "Winter lay-up sprayer_pull_60ft",
+        "entries": [
+          {
+            "account": "repairs",
+            "dir": "debit",
+            "cents": 8500
+          },
+          {
+            "account": "cash",
+            "dir": "credit",
+            "cents": 8500
+          }
+        ]
+      },
+      {
+        "memo": "Winter lay-up chisel_plow_12ft",
+        "entries": [
+          {
+            "account": "repairs",
+            "dir": "debit",
+            "cents": 8500
+          },
+          {
+            "account": "cash",
+            "dir": "credit",
+            "cents": 8500
+          }
+        ]
+      },
+      {
+        "memo": "Winter lay-up field_cultivator_15ft",
+        "entries": [
+          {
+            "account": "repairs",
+            "dir": "debit",
+            "cents": 8500
+          },
+          {
+            "account": "cash",
+            "dir": "credit",
+            "cents": 8500
+          }
+        ]
+      }
+    ],
+    "capacity": {
+      "code": "OK",
+      "machines": 0,
+      "schedulableMachines": 0
+    },
+    "cashCents": 9859347
+  },
+  "afterUnlay": {
+    "unlayAtReflection": {
+      "code": "PHASE_NOT_ALLOWED",
+      "data": {
+        "tool": "unlay_machine",
+        "phase": "reflection",
+        "declaredPhase": "M/A/E",
+        "enablingTool": "advance_one_day"
+      }
+    },
+    "clock": {
+      "yearIndex": 0,
+      "day": 2,
+      "phase": "morning",
+      "ticks": 4
+    },
+    "code": "PHASE_NOT_ALLOWED",
+    "data": {
+      "tool": "unlay_machine",
+      "phase": "reflection",
+      "declaredPhase": "M/A/E",
+      "enablingTool": "advance_one_day"
+    },
+    "capacity": {
+      "code": "OK",
+      "machines": 0,
+      "schedulableMachines": 0
+    },
+    "repairsDebitTotalCents": 86593,
+    "cashCents": 9859347,
+    "machine": true
+  }
+}

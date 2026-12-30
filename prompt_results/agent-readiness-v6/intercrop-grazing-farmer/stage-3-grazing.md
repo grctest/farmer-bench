@@ -1,68 +1,69 @@
 # Stage 3 — Grazing
 
-**Stage verdict: Partially functional.** The handler, rest gates and direct mutation are live; the **Exposed** gate fails on `days` (F-60-04) and the **Effective/Settled** gates fail on unbacked feed value and double-counted manure (F-60-01, Critical).
+## Scope
 
-The agent calls `graze_cover_crop` (`M/A/E`) with `fieldId`/`field_id`, `herdId`/`herd_id`, integer `days` 1–30. It requires an existing ruminant herd, honours the 21-day rest and 800 kg/ha residual floor, checks `checkRotation`, calls `grazePaddock`, credits feed reserve, returns manure, and posts a labor cost. It is a direct mutation with no work-order capacity accounting.
+`graze_cover_crop` (`M/A/E`) with `fieldId`/`field_id`, `herdId`/`herd_id`, integer `days` 1–30;
+requires an existing herd and a ruminant species. Trace the 21-day rest, residual/forage floor,
+`checkRotation`, `grazePaddock`, feed-reserve credit, manure return, labor cost and record cap.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Tool registered once, `field_work`, `M/A/E`, order 152, `available: livestock.length>0`, `prerequisite: 'livestock'` | source-verified | `src/farmbench/tools/registry/intercropping.ts` lines 46–85 |
-| Provider schema keys | source-verified (static schema import) | `graze_cover_crop`: `action, crop, cropLoadPct, crop_id, crops, field_id, forageTarget, guardianHerdId, guardian_herd_id, herd_id, manureKg, neighbouringCrop, reserveCentsPerHead, snow_cover_cm, verb, dry_run`. **`days` absent.** |
-| Days parsed with default 1; handler rejects non-integer/out of 1..30 | source-verified | `registry/intercropping.ts` line 61 `numberArg(input,'days',1)`; `engine/intercropping.ts` lines 279–281 |
-| Rest = 21 days, residual = 8 cm, post-graze residual target 10 cm, parasite decay 0.95/rest-day | source-verified | `src/farmbench/engine/grazing.ts#PADDOCK_REST_DAYS_REQUIRED` 68, `RESIDUAL_MIN_CM` 70, `RESIDUAL_AFTER_GRAZE_CM` 72, `PARASITE_DECAY_PER_REST_DAY` 101, `#restPaddockGrowth` 335–369 |
-| Companion adapter: year-aware elapsed rest via `coverPaddockFor` | source-verified | `src/farmbench/engine/intercropping.ts#coverPaddockFor` lines 211–247 (`(yearIndex-last.yearIndex)*365 + day-last.day`); `#grazeCoverCrop` rest check lines 284–295 |
-| Rotation and residual gates | source-verified | `#grazeCoverCrop` lines 318–331 (`checkRotation`, `MIN_COVER_FORAGE_KG_HA`), `grazing.ts#checkRotation` 512–535, `#grazePaddock` 256–321 |
-| Feed and manure figures | source-verified | `FORAGE_KG_PER_HEAD_DAY=25`, `MANURE_KG_PER_HEAD_DAY=12`, `MIN_COVER_FORAGE_KG_HA=800` at `engine/intercropping.ts` 91–97; `consumedKgHa` 332–336; `forageIntakeFraction`/`manureKgHa` 355–361 |
-| Feed reserve and manure credit are written to the herd | source-verified | `#grazeCoverCrop` lines 392–404 (`feedReserveKg`, `feedReserveValueCents`, `manureKg`) |
-| Labor cost posted | source-verified | `pay()` lines 405–411, cost `consumedKgHa * 0.4` at line 340 |
-| `feedReserveValueCents` is a NAV asset; `forageKgHa` is not | source-verified | `src/farmbench/engine/scoring.ts#collectRawSums` lines 771–779; no `forageKgHa` reference in scoring |
-| Night tick also accrues manure per head | source-verified | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` line 1650 `manureKgPerHead: animal.daily_manure_kg_per_head / 4` |
-| No work-order capacity accounting | source-verified | `grazeCoverCrop` never calls the scheduler; `lat.md/scheduler.md` confirms direct chores use a separate phase allowance |
-| Record cap 8 | source-verified | `MAX_GRAZING_RECORDS=8` line 85; rejection line 337–339; invariant `invariants-extra.ts` 554 |
-| Committed behavior evidence | committed-artifact | `tests/unit/engine/intercropping.test.ts` lines 60–114 (graze into feed/rest/low-forage ratio). Not a runtime claim for this audit. |
+| Gate | Evidence | Source symbol | Class |
+|---|---|---|---|
+| Exposed (registry) | one entry, order 152, domain `field_work`, phase `M/A/E`, `available: state => state.livestock.length > 0`, `prerequisite: 'livestock'` | `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries` | source-verified |
+| Exposed (schema) | generated closed field_work schema admits `fieldId`/`field_id`, `herdId`/`herd_id`, `days`; `days` is a numeric arg; handler enforces integer 1..30 | `src/farmbench/tools/registry.ts#validationSchemaFor`; `src/farmbench/engine/intercropping.ts#grazeCoverCrop` | source-verified |
+| Reachable (availability) | `availableToolsForState` gates on `hasDomain(state,'livestock')` (true when `livestock.length > 0`) and `state.livestock.length > 0`; opening `H-001` is a `layer` flock, so the tool is **offered but always rejects** `UNSUPPORTED_SPECIES` until a ruminant is bought | `src/farmbench/engine/active-domains.ts#activeDomains`; `src/farmbench/engine/intercropping.ts#RUMINANT_SPECIES` | source-verified |
+| Reachable (standing cover) | field must have an active intercrop (or a `cover_mix` `cropStand`), `available > 800 kg/ha`, integer days 1..30, ≥21 days since the last graze record, herd present and head ≥ 1, ruminant species | `src/farmbench/engine/intercropping.ts#grazeCoverCrop`, `#MIN_COVER_FORAGE_KG_HA` | source-verified |
+| Executed (validation/normalization) | rejects `days` non-integer/out-of-range with `VALIDATION_ERROR`; reports `UNKNOWN_HERD` (`enablingTool: buy_livestock`), `UNSUPPORTED_SPECIES` (handler adds `enablingTool: buy_livestock`), `PRECONDITION_FAILED` (rest/floor/empty herd), `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` | `src/farmbench/engine/intercropping.ts#grazeCoverCrop`; `src/farmbench/tools/registry/intercropping.ts` | source-verified |
+| Executed (rest) | `since = (yearIndex - last.yearIndex)*365 + day - last.day`; refuses `< PADDOCK_REST_DAYS_REQUIRED` (21) with enabling `get_intercrop_status`; `coverPaddockFor` also rest-advances the paddock for `elapsed > 0` | `src/farmbench/engine/intercropping.ts#coverPaddockFor`; `src/farmbench/engine/grazing.ts#PADDOCK_REST_DAYS_REQUIRED` | source-verified |
+| Executed (rotation/water) | `checkRotation(paddock, { tMinC: dailyWeather(seed, clock.day).tMinC })` → `rotationGate` refuses `FENCE_DOWN`, `WATER_FROZEN` (frozen share ≥ 0.5), `PASTURE_REST_REQUIRED` | `src/farmbench/engine/grazing.ts#checkRotation`, `#rotationGate`; `src/farmbench/engine/intercropping.ts#grazeCoverCrop` | source-verified |
+| Executed (graze engine) | `grazePaddock` takes `dailyForageKgPerAu = round(consumedKgHa*areaHa*100/(head*auPerHead*days))/100`; `demandKg = head*auPerHead*dailyForageKgPerAu*days*waterShare`; `intakeKg = min(demandKg, standingKg)`; writes `forageKgHa`, `residualCm`, `parasiteLoad`, `forageCeilingKgHa`, `restDays: 0` | `src/farmbench/engine/grazing.ts#grazePaddock`; `src/farmbench/engine/grazing.ts#PARASITE_GAIN_PER_GRAZE_DAY` | source-verified |
+| Effective (feed credit) | `addedFeedKg = consumedKgHa * areaHa`; `herd.feedReserveKg += addedFeedKg`; `herd.feedReserveValueCents += addedFeedKg * 30`; result reports `feedValueCents` | `src/farmbench/engine/intercropping.ts#grazeCoverCrop`; `src/farmbench/engine/livestock-reserves.ts#NOMINAL_FEED_VALUE_CENTS_PER_KG` | source-verified |
+| Effective (manure/N) | `manureKgHa = 12 * head * days * min(1, consumedKgHa / (25*head*days))`; soil gets `manureKgHa * 0.02` N (kg/ha); herd gets `manureKgHa * areaHa` kg | `src/farmbench/engine/intercropping.ts#grazeCoverCrop`; `#MANURE_KG_PER_HEAD_DAY`; `src/farmbench/engine/soil.ts#applyNutrients` | source-verified |
+| Effective (cost) | `costCents = max(1, round(consumedKgHa * 0.4))` debited to `labor` / credited to `cash`; **not** multiplied by `areaHa` | `src/farmbench/engine/intercropping.ts#grazeCoverCrop`, `pay` | source-verified |
+| Scheduler/Night | no work order, no capacity hours, no machine; the companion graze is a direct mutation. Night `pastureIntake` only eats fields with `pastureAcres > 0` and can share the same `field.forageKgHa` pool | `src/farmbench/engine/livestock-tick-helpers.ts#pastureIntake` | source-verified |
+| Persisted state/invariants | records appended to `intercrop.grazing` (or `coverGrazingHistory` for a cover_mix stand); `coverGrazingPaddock` stored; invariants cap grazing records at `MAX_GRAZING_RECORDS` (8) and check record day/forage | `src/farmbench/engine/state/invariants-extra.ts`; `src/farmbench/engine/intercropping.ts#MAX_GRAZING_RECORDS` | source-verified |
+| Observation/alert | `get_intercrop_status` returns graze record, `restDays`, `parasiteLoad`; alerts include the graze-floor message urging "wait for regrowth" | `src/farmbench/engine/intercropping.ts#intercropAlerts` | source-verified |
+| Ledger/NAV | only the labor expense posts to the ledger; feed credit raises `feedReserveValueCents`, which `collectRawSums` adds to the `inventory` NAV bucket; no expense or revenue offsets the foraged feed | `src/farmbench/engine/scoring.ts#collectRawSums` (line ~858); `src/farmbench/engine/livestock.ts#updateLivestock` | source-verified |
+| Durable | on consumption, `advanceHerdForTick` → `updateLivestock` reduces `feedReserveKg` and `feedReserveValueCents` proportionally without a cash/ledger entry | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/livestock.ts#updateLivestock` | source-verified |
+| Repeatable | after a graze, `coverPaddockFor` calls `restPaddockGrowth` with `rainMm: 0` and `nitrogenKgHa: 0` → `paddockGrowthKgHa` returns 0, so **no forage regrows** even after 21+ days | `src/farmbench/engine/intercropping.ts#coverPaddockFor`; `src/farmbench/engine/grazing.ts#restPaddockGrowth`, `#paddockGrowthKgHa` | source-verified |
 
-## Complete trace
+## Source-derived arithmetic (source-verified, NOT runtime)
 
-- **Public tool/action and exact schema.** `graze_cover_crop`, `field_work`, `M/A/E`, action `graze_cover_crop`. Handler uses `stringArgAny(fieldId/field_id)`, `stringArgAny(herdId/herd_id)`, `numberArg(days, 1)`. Provider schema admits `field_id`, `herd_id`, `guardian_herd_id`, `manureKg`, … but **not** `days`; no required alternatives are declared. Dispatch validation is the broad `validationSchemaFor('field_work', true)`, so a caller that guesses `days` is admitted — but a schema-driven agent sees no duration argument.
-- **Registration and availability predicate.** One entry. `available: state.livestock.length > 0` and `prerequisite: 'livestock'`; opening layers satisfy both, but the handler additionally rejects non-ruminants (`RUMINANT_SPECIES`, line 100–105), so the persona must buy a ruminant herd first.
-- **Handler.** `registry/intercropping.ts` lines 57–83 passes `context.seed` (string) into `grazeCoverCrop`, defaulting to `'farmbench'`; refusals echo `fieldId`/`herdId` and add `enablingTool: 'buy_livestock'` for `UNSUPPORTED_SPECIES`.
-- **Engine mutation.** `engine/intercropping.ts#grazeCoverCrop`:
-  1. Requires a standing companion or a whole-field `cover_mix` stand (else `PRECONDITION_FAILED` + `plant_intercrop`).
-  2. Validates days, rest interval, herd existence/head, and ruminant species.
-  3. Builds the paddock view (`coverPaddockFor`), calls `checkRotation` with the seeded day's `tMinC` (`dailyWeather(seed, clock.day).tMinC`), enforces the 800 kg/ha graze floor and the 8-record cap.
-  4. `consumedKgHa = min(available - 800, 25 × head × days)`; cost `= consumedKgHa × 0.4`; `areaHa = acresToHectares(field.acres)`.
-  5. `grazePaddock(...)` lowers `field.forageKgHa`, degrades/resets residual, parasite load and ceiling, and sets `restDays = 0`; a `CoverGrazingRecord` is appended with a unique `GRAZE-<field>-<year>-<day>-<n>` id.
-  6. `applyNutrients(field.soil, { nitrogenKgHa: manureKgHa × 0.02 })` — immediate soil N from grazed manure.
-  7. Herd update: `feedReserveKg += consumedKgHa × areaHa`, `feedReserveValueCents += addedFeedKg × NOMINAL_FEED_VALUE_CENTS_PER_KG (30¢/kg)`, `manureKg += manureKgHa × areaHa`.
-  8. `pay()` posts `labor` debit / `cash` credit and recomputes cash.
-- **Scheduler/Night caller.** None for the mutation. Night `advanceHerdForTick` separately consumes feed (`src/farmbench/engine/livestock.ts#updateLivestock` lines 244–268, 285–335) and accrues `manureKgPerHead` every tick (line 1650), then posts `feed` debit / `inventory` credit for consumed feed value (`livestock-tick.ts#finalizeHerdTick` lines 679–700).
-- **Persisted state and invariants.** `field.intercrop.grazing` / `field.coverGrazingHistory`, `field.coverGrazingPaddock`, `field.forageKgHa`, `field.soil`, `herd.feedReserveKg`, `herd.feedReserveValueCents`, `herd.manureKg`, ledger, `finance.cashCents`. Invariants check grazing-record shape and cap, nonnegative forage and day bounds; there is no invariant tying feed value to an inventory lot or preventing duplicate manure credit.
-- **Observation/alert.** `get_intercrop_status` reports `restDays`, `parasiteLoad`, `forageKgHa`; refusals name `get_intercrop_status`, `buy_livestock`, `plant_intercrop`; `intercropAlerts` warns when forage is below the graze floor or no herd exists.
-- **Ledger/NAV settlement.** Only the labor cost is posted at graze time. The 30¢/kg feed credit is written directly to a NAV asset with no matching ledger debit or inventory-lot consumption (F-60-01). Soil N is written directly to the field soil pool; the same manure kilograms remain in `herd.manureKg` and can be spread again through `apply_manure` / `manage_manure`, so N is credited twice.
-- **Exact source symbols.** `src/farmbench/tools/registry/intercropping.ts#graze_cover_crop`; `src/farmbench/engine/intercropping.ts#grazeCoverCrop`, `#coverPaddockFor`, `#RUMINANT_SPECIES`, `#FORAGE_KG_PER_HEAD_DAY`, `#MANURE_KG_PER_HEAD_DAY`, `#MIN_COVER_FORAGE_KG_HA`, `#MAX_GRAZING_RECORDS`; `src/farmbench/engine/grazing.ts#checkRotation`, `#grazePaddock`, `#restPaddockGrowth`, `#PADDOCK_REST_DAYS_REQUIRED`, `#PARASITE_DECAY_PER_REST_DAY`; `src/farmbench/engine/housing-grazing.ts#auPerHeadForSpecies`; `src/farmbench/engine/livestock-reserves.ts#NOMINAL_FEED_VALUE_CENTS_PER_KG`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, `#finalizeHerdTick`; `src/farmbench/engine/scoring.ts#collectRawSums`.
-- **Evidence class.** source-verified (schema obtained by static import of `exportToolSchemas`, not a dispatcher probe).
+40-acre opening field (`16.187 ha`), clover (2400 kg/ha), 10 beef cows, `days = 30`:
 
-## Source arithmetic (source-verified, not runtime)
+- `consumedKgHa = min(2400 - 800, 25*10*30) = 1600` kg/ha taken by the *field*, so
+  actual removal = `1600 × 16.187 = 25,899.9 kg`.
+- `feedReserveKg += 25,899.9`; `feedReserveValueCents += 776,997 c (~$7,770)`.
+- Herd intake = `10 × 12 kg/day × 30 = 3,600 kg`; `22,300 kg` (~$6,690) of un-needed reserve
+  remains as NAV.
+- Labor cost = `round(1600 × 0.4) = 640 c ($6.40)` — the same for a 4-acre or a 400-acre field.
+- Herd `manureKg += 12 * 10 * 30 * 16.187 = 58,274 kg`, versus actual beef manure
+  `10 × 25 kg/day × 30 = 7,500 kg` (a 7.8× overstatement).
+- Soil N from grazing = `3,600 × 0.02 = 72 kg N/ha` (true value given the actual 3,600 kg/ha, but
+  it should be the ~0.46 t/ha actually deposited).
 
-For a 40-acre field (`areaHa ≈ 16.19`), clover at 2,400 kg/ha, a 60-head ruminant herd:
-- `requestedForageKgHa = 25 × 60 × days`. At `days = 1` that is 1,500 kg/ha; `consumedKgHa = min(2400−800, 1500) = 1,500` kg/ha → `addedFeedKg ≈ 24,280` kg.
-- `feedReserveValueCents` rises by `24,280 × 30 = 728,400¢`; the only posted cost is `1,500 × 0.4 = 600¢`. Net unbacked NAV increase ≈ **727,800¢** per one-day graze before any feed is consumed.
-- `manureKgHa = 12 × 60 × days × (consumed/requested) = 0.48 × consumedKgHa ≈ 720` kg/ha → `herd.manureKg += 720 × 16.19 ≈ 11,657` kg **and** `field.soil.nitrateNitrogenKgHa += 720 × 0.02 = 14.4` kg/ha in the same call. Those 11,657 kg remain spendable via `apply_manure`, a second N credit path.
+## Gate result
 
-## Gate assessment
+**Not functional for the repeatable graze loop; Critical for settlement.**
 
-- **Exposed — FAIL** (F-60-04: `days` absent; also unrelated schema keys, F-60-06).
-- **Reachable — pass** after buying a ruminant herd; field/forage/rest/cash gates are state-derived.
-- **Executed — pass** (direct mutation, specific rejection codes, no partial mutation — all guards precede writes).
-- **Effective — FAIL** for settlement correctness (F-60-01): feed value and manure/N are written to persisted assets without a matching ledger/inventory authority and are double-counted with the nightly tick / later manure application.
-- **Observable and recoverable — pass** (rest, parasite and refusal reasons disclosed; overgrazing degrades the ceiling and recovers after rest).
-- **Settled and durable — FAIL** (F-60-01): NAV can rise without a debit; the `inventory` ledger account is credited on consumption for feed that was never debited into inventory.
-- **Repeatable and economical — pass mechanically** (21-day rest + 8-record cap + year-aware math); economically distorted by F-60-01.
+- Exposed/reachable/executed: pass (once a ruminant herd is bought).
+- Effective/observable: partial — the state changes and reads publish it, but the credits are
+  mis-scaled.
+- Repeatable and economical: fail — F-60-03 (no regrowth) and F-60-01 (NAV mint) mean a second
+  productive graze and honest economics are impossible.
 
-## Findings raised here
+## Findings touched
 
-- **F-60-01 (Critical)** — feed/manure NAV mint and reconciliation failure. See [findings-and-fixes.md](findings-and-fixes.md).
-- **F-60-04 (Medium)** — `days` omitted from provider schema. See [findings-and-fixes.md](findings-and-fixes.md).
-- **F-60-06 (Low)** — schema noise. See [findings-and-fixes.md](findings-and-fixes.md).
+- **F-60-01 (Critical)** — unit conflation and NAV mint in `grazeCoverCrop` (detail in
+  `findings-and-fixes.md`).
+- **F-60-03 (High)** — `coverPaddockFor` passes zero rain/N to `restPaddockGrowth`, so regrowth is
+  always zero and the alert's "wait for regrowth" is impossible.
+- **F-60-06 (High)** — a `cover_mix` stand's `forageKgHa` is overwritten by
+  `createAgronomySystem` from `coverMixBiomassKgHa` each tick after a graze (the graze depletion is
+  undone while the feed credit persists).
+- **F-60-11 (Low)** — `dailyWeather(seed, clock.day)` ignores `yearIndex`/climate regime for the
+  rotation gate.
+- **F-60-07 (Medium)** — the alert omits `graze_cover_crop`, and the availability predicate admits
+  a non-ruminant opening flock.
+

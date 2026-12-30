@@ -1,81 +1,34 @@
-# Stage 2 - Conservative sizing
+# Stage 2 — Conservative sizing
+
+## Scope
+
+Does the estimator over-count before serialization so an under-cap estimate guarantees an under-cap payload?
 
 ## Contract
 
-The estimator must over-count before serialization, so that an estimate under
-the cap guarantees the serialized payload is under the cap.
-
-Docs:
-- `lat.md/runner-internals.md#Observation and result caching` -
-  "`estimateJsonBytes` over-counts keys, quotes and structural punctuation and
-  returns `limit + 1` for cycles or BigInt, so an estimate under the cap
-  guarantees the serialized form is also under it - this avoids serializing
-  every read just to size it."
-- `lat.md/providers.md#Agent observability` - "Bounded results first use
-  `estimateJsonBytes` (conservative over-count; `limit + 1` for cycles or
-  BigInt) ... under a 512 KiB cap."
+`lat.md/runner-internals.md#Observation and result caching`: "`estimateJsonBytes` over-counts keys, quotes and structural punctuation and returns `limit + 1` for cycles or BigInt, so an estimate under the cap guarantees the serialized form is also under it — this avoids serializing every read just to size it." `src/farmbench/runner/dispatcher-transcript.ts#estimateJsonBytes` (lines 391-441).
 
 ## What works
 
-`src/farmbench/runner/dispatcher-transcript.ts#estimateJsonBytes`
-(`dispatcher-transcript.ts:118-159`) walks the value iteratively and counts:
-
-- strings: `Buffer.byteLength(JSON.stringify(s), 'utf8')` - exact JSON length,
-  including escapes (line 130);
-- keys: the same exact measure plus one for the colon (line 148);
-- numbers: a flat 24 bytes (line 132). A finite IEEE-754 double never serializes
-  to more than 24 JSON characters, so this is a strict over-count;
-- booleans: 5 (line 133) against at most 5 (`false`), null: 4 (line 127) exact;
-- arrays/objects: 2 for the delimiters plus one comma between entries
-  (lines 140-147);
-- `undefined`/function/symbol: 4 (line 154), though a JSON object omits them.
-
-For the plain, acyclic JSON the tool handlers return, the estimate is therefore
-an upper bound on `Buffer.byteLength(JSON.stringify(value))`, and the early
-`limit + 1`/early-return paths (lines 136, 138, 156) only make it more
-conservative. `boundToolResultData` additionally re-checks the real byte length
-after serializing (`dispatcher-transcript.ts:249-261`), so an over-estimate can
-only cost CPU, never a wrong truncation decision. The unit contract is covered
-by `tests/unit/runner/dispatcher-transcript.test.ts` ("estimates multibyte
-strings conservatively", lines 32-37) - read, not run.
+- The estimator is conservative for every serializable value shape probed (`probe-02`): empty object/array (2/2), nested (78/31), multi-byte UTF-8 (55/55), JSON escapes (50/50), non-finite numbers (59/19), `undefined` values (48/10), shared refs and cycles (limit+1).
+- Cycles and BigInt return `limit + 1`; unserializable payloads are caught in `boundToolResultData` (JSON.stringify try/catch, lines 551-561) and returned as `{truncated, bytes, limit, reason}`.
+- A false positive estimate does not truncate: when `estimate > limit` but `bytes <= limit`, `boundToolResultData` returns the original data (day-1 observation 100,625 B confirmed, `probe-01`).
+- The fast path is bypassed safely and the actual UTF-8 size is measured before deciding to truncate.
 
 ## What is broken or missing for an AI agent
 
-### F11 (Low) - Two accounting edges weaken the "under estimate implies under limit" proof
-
-Evidence, source-verified:
-- **`toJSON` under-count.** The walker sizes objects from
-  `Object.entries(current)` (`dispatcher-transcript.ts:145-150`). A value with a
-  `toJSON` method (the canonical example is `Date`) has no enumerable own
-  properties, so it is counted as `{}` (2 bytes) while `JSON.stringify` calls
-  `toJSON` and can emit an arbitrarily longer string. A `Date` alone
-  under-counts by ~24 bytes. `toJSON` does not exist anywhere under
-  `src/farmbench` today (`grep toJSON src/` returns nothing) and no `new Date(`
-  is constructed under `src/farmbench/tools/`, so this is latent rather than
-  live. But nothing in `boundToolResultData`'s contract requires JSON-plain
-  input, and tool data is typed `unknown`.
-- **Shared references are treated as cycles.** `seen` is a single `WeakSet` for
-  the whole traversal rather than the current path
-  (`dispatcher-transcript.ts:123, 138-139`). A DAG that references the same
-  object twice returns `limit + 1` and forces a full serialization. That is
-  safe (the real byte check still runs at lines 260-261) but it defeats the
-  "avoid serializing every read just to size it" purpose for shared subtrees.
-
-Impact on the agent: in both cases the failure mode is benign today - the
-serialize-and-recheck path decides correctly. The concern is that the
-documented guarantee rests on an implicit "plain JSON only" assumption that is
-not asserted at the boundary.
+- **Shared references are reported as cycles, defeating the estimator on every real observation.** `estimateJsonBytes` adds every visited object to a single `WeakSet` and returns `limit + 1` on the second encounter (lines 401-404), even when the reference is a DAG, not a cycle. The seed-1 observation reuses objects by identity in 86 places (e.g. `herds[0].welfare` === `herds[0].detail.welfare`; `probe-02`). Result: a 100,625-byte day-1 observation estimates as `524,289` (`limit + 1`) and a 68-byte payload with two references to one object also estimates as `524,289`. This makes the documented optimization ("avoids serializing every read just to size it") false for real observations — `boundToolResultData` falls back to `JSON.stringify` on every call.
+- **`toJSON` values can under-count.** The estimator walks own enumerable entries (`Object.entries`, line 409), not the serialized form. A `Date` or custom `toJSON` object with no enumerable keys estimates as `{}` (2 bytes) while `JSON.stringify` emits a 24+ byte string. Nothing in today's observation uses `toJSON`, but the guarantee "estimate under cap ⇒ serialized under cap" is not structural. This is a latent correctness gap (F8).
+- **The estimator's `limit + 1` path is the only way a >cap read is detected; and detection then hits the digest bug.** Because every real observation trips `limit + 1`, the bound path runs, and `canonicalHash(data)` throws on the `undefined` optional fields (Stage 3, F1). So the estimator's over-count is not just a missed optimization: it routes every read into the failing code path.
 
 ## How to fix
 
-1. In `estimateJsonBytes`, special-case values whose prototype has an own
-   `toJSON` (or simply treat any non-plain prototype as `limit + 1`, matching
-   `canonicalStringify`'s rejection of non-plain prototypes), so the estimator
-   can only over-count.
-2. Replace the global `seen` set with path tracking (add on descent, delete on
-   ascent) or a `WeakSet` of *active* ancestors, so a shared reference is
-   counted twice like `JSON.stringify` does instead of being mistaken for a
-   cycle.
-3. Add a unit case for a shared-reference DAG asserting it is *not* reported as
-   a cycle, and a `Date` case asserting the estimate is at least the serialized
-   length.
+- In `estimateJsonBytes`, track the active recursion path (`Set<object>`) and pop after visiting, instead of a permanent `WeakSet`: return `limit + 1` only for a true cycle, and let shared references be counted (they serialize twice, so they must be).
+- For the `toJSON` guarantee, either reject/serialize values with `toJSON` through `JSON.stringify` on that subtree, or state the guarantee only for plain JSON data and check `typeof (value as {toJSON?: unknown}).toJSON === 'function'` to fall back to `JSON.stringify(value)` for sizing.
+- Once the DAG false positive is fixed, the genuine day-1 observation (~100 KB) stays on the fast path and only true over-cap reads pay for `JSON.stringify`.
+
+## Evidence
+
+- `probe-02-conservative-sizing.seed1.ts` / `.out` — estimate vs actual for 10 shapes, natural observation DAG, forced over-cap.
+- `src/farmbench/runner/dispatcher-transcript.ts:391-441` (`estimateJsonBytes`), `548-577` (`boundToolResultData`).
+

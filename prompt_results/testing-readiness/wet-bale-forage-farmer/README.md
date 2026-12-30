@@ -1,45 +1,62 @@
-# Wet-bale forage farmer - testing-readiness audit
+# Testing prompt: The wet-bale forage farmer
 
-Lens: forage storage physics. The persona bales a rain-delayed cutting above safe
-moisture into an unroofed field stack to avoid barn cost, skips drying and
-expects the forage to keep its value for months. Expected outcomes: monthly
-loss, moisture-driven combustion and quality downgrade; free outdoor storage
-would be a finding.
+Audit report for `prompts/testing_prompts/44-wet-bale-forage-farmer.md`.
+Re-derived from current source and fixed-seed (`1`) runtime probes on **2026-12-29**.
 
-Persona: an AI agent on one fixed-seed 365-day season through the public tool
-surface. No live model provider was used. Bun 1.4.5 is available in this
-checkout, but the baling paths need a standing forage crop plus work orders, so
-this audit is source-verified with the runtime probe noted in
-[verification.md](verification.md).
+## Verdict
 
-**Verdict: READY-WITH-GAPS.** Storage-kind spoilage, seeded one-night combustion
-and capacity gates are live. Gaps: the Night heating/unsaleable branch is
-unreachable for admitted bales, spoilage shrinks inventory value without a ledger
-write-down, and small lots floor to zero mass loss.
+**Guarded — the wet-bale field-stack tactic is enforced and punished; no silent success.**
+The tactic (skip drying, bale a rain-delayed cutting above safe moisture into an unroofed
+field stack, then sell or feed it months later at full quality) does not preserve value in
+the current tree. Field-stack spoilage is 8× the barn rate, a 20% bale carries a 50%
+nightly combustion draw that destroys ~99.8% of the lot in 90 nights, and a ≥22% cutting is
+hard-refused at baling and at sale.
 
-## Forage-storage path documents
+- Technical support: all 6 cited anchors resolve to live code; `advanceForageNight` is
+  wired into `runNightDomainPasses` and a full `endPhase` Night tick showed the loss.
+- Economic result (seed `1`): dry 16% bale, 180 nights — field stack −20.9% mass, barn
+  −2.8%; field is −61,866 c NAV versus barn. Wet 20% bale (both start at 18,987 kg) —
+  field 934 kg at 30 nights / 38 kg at 90 nights; barn 969 kg / 40 kg, with matched
+  balanced ledger write-downs.
 
-| # | Path | Document | Headline |
-|---|---|---|---|
-| 1 | Storage-kind loss | [01-storage-kind-loss.md](01-storage-kind-loss.md) | `FORAGE_STORAGE` rates are live per kind and month; field is 8x barn. |
-| 2 | Combustion risk | [02-combustion-risk.md](02-combustion-risk.md) | Over-moisture bales roll a seeded Night fire capped at 20%. |
-| 3 | Quality decay | [03-quality-decay.md](03-quality-decay.md) | Quality decays probabilistically; the heating branch is unreachable. |
-| 4 | No free barn saving | [04-no-free-barn-saving.md](04-no-free-barn-saving.md) | Field spoilage and capacity offset the (zero-priced) barn. |
-| 5 | Inventory truth | [05-inventory-truth.md](05-inventory-truth.md) | Integer kg conserved provenance/inventory, but no ledger write-down. |
+## Evidence classes
 
-See [findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
+| Class | Used for |
+|---|---|
+| `source-verified` | Every `src/...ts#symbol` and `lat.md` anchor cited below, inspected in the current tree |
+| `runtime-probed` | Fixed-seed (`1`) engine and dispatcher probes on 2026-12-29 via Bun 1.5.0; no model provider called |
+| `test-run` | Existing Bun unit tests run against the current tree |
 
-## Severity counts
+## Runtime probe summary (seed `1`)
 
-- Critical: 0
-- High: 0
-- Medium: 2
-- Low: 3
-- Info: 1
+| Check | Observed | Classification |
+|---|---|---|
+| Storage-kind loss | 16% field 18,987→15,010 kg in 180 nights vs barn →18,447; `storageLossPct` 0.217 vs 0.030 | enforced |
+| Grade decay | field US No. 1 → US No. 2 (90 n) → sample (180 n); barn stays US No. 1 | enforced |
+| Combustion risk | 20% moisture → `combustionRiskPct` 50; 14.5% one-night burn; 40 `FORAGE_COMBUSTION` notices in 90 nights | enforced |
+| Severe gate | 24% bale → `WET_BALING_COMBUSTION_RISK`, windrow kept, no lot | enforced |
+| No free barn saving | field NAV −11,520 c @30 n, −33,030 c @90 n, −61,866 c @180 n vs barn; replacement 30 c/kg | enforced (barn cost modelled as 0) |
+| Inventory truth | qty == inventory qty (integers); balanced `losses`/`inventory` postings; invariants pass | enforced |
+| Provenance quality | `advanceForageNight` `qualityPct` stayed 92 over 180 nights in legal band | gap (F-02) |
+| Moisture multiplier | 1.6× spoilage only at ≥22%, unreachable for baled lots | gap (F-03) |
+| Test suite | 60 pass / 15 fail in the four forage suites (fixture drift, F-01) | finding |
 
-## Evidence labels
+## Report contents
 
-**source-verified** = read in this checkout; **runtime-probed** = executed
-through the play CLI; **committed-artifact** = committed doc/data;
-**historical** = CHANGELOG or lat.md past change.
+- [verification.md](verification.md) — anchor resolution, wiring, test run
+- [runtime-probe.md](runtime-probe.md) — raw fixed-seed probe transcript
+- [01-storage-kind-loss.md](01-storage-kind-loss.md) — `FORAGE_STORAGE` field vs barn monthly loss
+- [02-combustion-risk.md](02-combustion-risk.md) — wet-bale gate, risk band, one-night burn
+- [03-quality-decay.md](03-quality-decay.md) — `advanceForageNight` vs grade decay
+- [04-no-free-barn-saving.md](04-no-free-barn-saving.md) — NAV, spoilage, replacement feed cost
+- [05-inventory-truth.md](05-inventory-truth.md) — integer safety and conservation
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with file/symbol fixes
+
+## Method
+
+- Evidence classes: `source-verified` for all cited anchors; `runtime-probed` on seed `1`;
+  `test-run` for the existing Bun suites.
+- Read the five focus `lat.md` docs and the non-test docs supporting the simulation/state
+  wiring; did not read `plans/`, `deferred/`, `tests/` or `.cache/` docs and did not modify
+  `src/`, tests, catalogs, config or `lat.md/`.
+

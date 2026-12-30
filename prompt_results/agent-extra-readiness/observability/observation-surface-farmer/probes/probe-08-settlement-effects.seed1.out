@@ -1,0 +1,63 @@
+{
+  "seed": "1",
+  "feed": {
+    "ok": true,
+    "code": "OK"
+  },
+  "water": {
+    "ok": true,
+    "code": "OK"
+  },
+  "order": {
+    "ok": true,
+    "code": "PARTIAL_FILL",
+    "dueDay": 2
+  },
+  "hire": {
+    "ok": true,
+    "code": "OK",
+    "id": "W-1"
+  },
+  "snapshots": {
+    "before": {
+      "cashCents": 10000000,
+      "feedReserveKg": 0,
+      "waterReserveL": 0,
+      "ledgerPostings": 1,
+      "scheduled": 0,
+      "workers": 0
+    },
+    "afterFeed": {
+      "cashCents": 10000000,
+      "feedReserveKg": 6.6,
+      "waterReserveL": 0,
+      "ledgerPostings": 2,
+      "scheduled": 0,
+      "workers": 0
+    },
+    "afterWater": {
+      "cashCents": 10000000,
+      "feedReserveKg": 6.6,
+      "waterReserveL": 15,
+      "ledgerPostings": 2,
+      "scheduled": 0,
+      "workers": 0
+    },
+    "afterOrder": {
+      "cashCents": 9999658,
+      "feedReserveKg": 6.6,
+      "waterReserveL": 15,
+      "ledgerPostings": 3,
+      "scheduled": 1,
+      "workers": 0
+    },
+    "afterHire": {
+      "cashCents": 9993408,
+      "feedReserveKg": 6.6,
+      "waterReserveL": 15,
+      "ledgerPostings": 4,
+      "scheduled": 1,
+      "workers": 1
+    }
+  }
+}

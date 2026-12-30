@@ -1,33 +1,44 @@
-# Stage 8: Failure modes and recovery
+# Stage 8 — Failure modes and recovery
 
-Verdict: **Partial** · Evidence class: **source-verified**
+## Question
+
+Enumerate insufficient raw lot, the six-line cap, a caller-supplied price, a stale lot, a
+blocked lien sale and a duplicate batch; verify each rejection is specific, non-destructive
+and recoverable without minting cash or lots.
 
 ## Evidence matrix
 
-| Failure mode | Rejection (exact code) | Non-destructive? | Recovery / enabling tool | Symbol |
+| Failure | Refusal code and source | State effect | Recovery / next tool | Evidence |
 |---|---|---|---|---|
-| Insufficient raw lot | `INVALID_QUANTITY` / `NO_PROVENANCE` / `INSUFFICIENT_INVENTORY` at collect | Yes (original state returned) | collect more milk (`manage_livestock action:collect`) | `value-added-processing.ts:909,918,1036`; `registry-livestock.ts:1537-1543` |
-| Six-line cap | `RECORD_CAP_EXCEEDED` | Yes | decommission an owned line (see F-01 — no public tool) | `value-added-processing.ts:288,752-754` |
-| Caller-supplied price | accepted but ignored, echoed in `ignoredArgs` | Yes (no price used) | omit price keys | `registry/value-added-processing.ts:159-164`; `markets.ts:942-947` |
-| Stale lot (expired, spoiled) | `EXPIRED_PRODUCT` at intake and sale | Yes | `dispose_expired_finished_good` | `value-added-processing.ts:903-908,634-640`; `registry/value-added-processing.ts:146-148` |
-| Blocked lien sale | `SALE_REQUIRES_LIEN_RELEASE` | Yes | `pay_off_lien` / `release_lien` | `markets.ts:208-211`; `market-channels.ts:766,818,1010` |
-| Duplicate batch | **No idempotency key** — second call mints a new batch | Partially (no forged cash, but extra capacity/lots consumed) | retry with distinct `batchKey` (F-03) | `value-added-processing.ts:887-893` |
-| Phantom decommission path | `sell_structure` refuses with `enablingTool: 'decommission_processing_line'` which is unregistered | Yes (refusal is safe) but **unrecoverable** | register the tool (F-01) | `structures.ts:73-84` |
+| Insufficient / missing raw lot | `UNKNOWN_ID` (missing line or lot), `INVALID_QUANTITY` (`quantity <= 0` or an output ≤ 0) — `value-added-processing.ts:949`, `:961` | unchanged; no ledger, no batch | supply or collect a raw kg milk lot; a short lot is simply consumed in part with `remainingCapacityKg` reported | source-verified |
+| Six-line cap | `RECORD_CAP_EXCEEDED` (`:801`) | unchanged; built before ledger | decommission a line (`decommission_processing_line`) and `sell_structure` | source-verified |
+| 24 live-batch cap | `RECORD_CAP_EXCEEDED` (`:1089`) | unchanged | sell or dispose live finished batches | source-verified |
+| Duplicate build of the same kind | `ALREADY_INSTALLED` (`:798`) | unchanged | use the existing line (`get_value_added_status`) | source-verified |
+| Caller-supplied price / grade | Not a rejection: echoed in `ignoredArgs` (`value-added-processing.ts` tool handler; `market-channels.ts:963`; `markets.ts:1418`); `REJECTED_PRICE_ARG_KEYS` includes price shapes | unchanged price; settlement prices from the register | remove the key; the response tells the caller it was ignored | source-verified |
+| Stale (expired) finished lot | `EXPIRED_PRODUCT` from `finishedGoodSaleGate` at `sell_direct` (`market-channels.ts:916`) and `sell_product` (`markets.ts:248`) | sale refused before any inventory/cash move; lot remains in inventory | `dispose_expired_finished_good` (once-keyed, writes off remaining value + 2,500¢) | source-verified |
+| Stale graded raw lot into processing | `EXPIRED_PRODUCT` at intake (`value-added-processing.ts:955`) | unchanged; refuses before any mutation | `dispose_expired_finished_good` for the graded lot | source-verified |
+| Blocked lien sale | `SALE_REQUIRES_LIEN_RELEASE` at processing intake (`:985`), `sell_direct` (`market-channels.ts:806`), `sell_product` (`markets.ts:181`), and disposal (`:1420`) | unchanged | release the lien through the lender tool named by `lienSaleStatusForLot` | source-verified |
+| Duplicate batch on retry | **No persisted batch idempotency key.** Dispatcher `idempotencyKey` includes `session.roundsUsed` when no `callId` is given, so a retry in a later round re-executes | a second batch can be minted from the remaining raw lot (bounded by inventory and the 120 kg/day capacity; no money mint) | caller must pass a stable `callId`; otherwise check `get_value_added_status` before retrying | source-verified (F-01) |
+| Wrong input product | `UNKNOWN_PRODUCT` (`:1029`) | unchanged | collect `milk` with `manage_livestock` (`unit: 'kg'`) | source-verified |
+| Withdrawal / residue / quarantine / unsound | `WITHDRAWAL_BLOCKED`, `RESIDUE_HOLD_ACTIVE`, the `lotGradeHoldQuarantineBlock` code, `UNSOUND_LOT` (`:968`–`:1057`) | unchanged | wait out the withdrawal / resolve the hold | source-verified |
+| Insufficient cash | `INSUFFICIENT_FUNDS` (`:804`, `:1160`) | unchanged | borrow or sell down inventory | source-verified |
+| Direct sale spans two lots | Generic `INVALID_SALE` (caught `RangeError` from `sellSpotLot`, `market-channels.ts:1491`) | sale refused; no mutation | sell each lot separately or name a `lotId`; result lacks a specific code/available total | source-verified (F-04) |
+| Bad lot id in a refusal probe | Handler validates the line **before** any refused-lot disposal (`tools/registry/value-added-processing.ts:128`) | unchanged | correct the line id | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool / action & schema:** `process_value_added_batch`, `sell_direct`, `sell_product`, `sell_structure`, `dispose_expired_finished_good`; all handler failure paths return the original state object (e.g. `registry/value-added-processing.ts:139-150`, `:102-104`).
-- **Registration & availability:** as in stages 2–5; failure codes are registered in `tool-codes.ts#TOOL_RESULT_CODES`/`DOMAIN_REJECTION_CODES`; `toolStatusForCode` maps them to `rejected` not `HARNESS_ERROR`.
-- **Handler:** guard order and codes as enumerated in the matrix; every guard returns before any consume/ledger/mint.
-- **Engine mutation:** none on rejection; `consumeInventoryQuantity` throws on overdraw but handlers pre-check quantity (`:909,981-1010`); `postLedgerEntry` only after all guards (`:1086-1105`).
-- **Scheduler / Night caller:** Night spoilage is recoverable via `dispose_expired_finished_good` whose enabling tool appears in alerts and status (stage 7).
-- **Persisted state & invariants:** no state write on rejection; invariants (`assertValueAddedState`, unique ids) protect against duplicate minting once a key is added.
-- **Observation / alert:** each rejection carries `code` and often `enablingTool`/`data` reasons; e.g. `CAPACITY_EXCEEDED` includes `remainingKg`, `EXPIRED_PRODUCT` names disposal, lien refusal names pay-off tools.
-- **Ledger / NAV settlement:** no cash/inventory movement on any enumerated rejection; the only "duplicate" gap consumes real inputs but posts its own balanced cost entry, so it is not a money mint.
-- **Exact source symbol:** `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch`, `#finishedGoodSaleGate`, `#disposeExpiredFinishedGood`; `src/farmbench/tools/registry/structures.ts#structureInUse`.
+- Every refusal returns the original `state` except the one explicit refusal exit
+  (`QUALITY_REFUSED` for a culled perennial/flower lot, which remains only reachable after a
+  valid line id).
+- The dispatcher adds `cashBeforeCents` / `cashAfterCents` to failures and, when the state hash
+  is unchanged, `stateHashBefore` / `navCentsBefore`, so a refusal proves it moved nothing.
+- No failure path posts a ledger entry or mints an inventory lot; the only stateful failure
+  exit is the costed disposal of a refused lot (losses/cash), which is a removal, not a mint.
 
-## Notes
+## Status
 
-- Prior CF1–CF5 and CL-01/CL-02 recovery claims are confirmed resolved in source (see `findings-and-fixes.md#Resolved since prior audit`).
-- Two recovery defects remain open: **F-01 (High)** phantom decommission tool blocks structure salvage/line release; **F-03 (Medium)** missing batch idempotency key permits double-processing on retry. **F-06 (Low)** makes line-vs-lot rejection ambiguous.
-- No runtime probe was run, so the "non-destructive" classification is derived from handler code paths returning the original `state`, not from dispatched calls.
+- **Outcome: partially functional (source-verified)**.
+- Most refusals are specific, non-destructive and name an enabling tool.
+- Gap: duplicate-batch retry (F-01) and the generic `INVALID_SALE` on a multi-lot direct sale
+  (F-04).
+

@@ -1,41 +1,61 @@
-# Stage 1 - Identity, service ID and how the agent discovers it
+# 01 — Identity, service ID and discovery
 
-**Gate (Exposed):** exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias and required alternative; no placeholder or shadow registration.
+## Scope
+
+Verify the service ID is exactly `combine_harvest`, that `CONTRACTOR_SERVICES` carries its display name, 3500¢/acre `BASE_RATE_CENTS`, `PEAK_WEEK = 30`, `SEASON_SPREAD_WEEKS = 3`, `BASE_POOL_CREW_DAYS = 24` and operation `harvest`, and that `hireContractorToolEntry` plus `getContractorMarketToolEntry` expose it once with a complete schema. Check `get_machinery_status` publishes 8 weeks of quotes and that `get_shared_market` exposes capacity with `contractorSource` `npc_arena` or `seeded_regional_market`. Confirm `hire_contractor` is hidden when `externalLaborAllowed(state)` is false, so discovery and booking agree rather than advertising an unusable service.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Service id is exactly `combine_harvest` | `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_SERVICE_IDS` (lines 27-37) includes `combine_harvest`; `ContractorService` union lines 15-24 | source-verified |
-| Display name | `CONTRACTOR_SERVICE_LABELS.combine_harvest = 'Custom combine harvest'` (`contractor-capacity.ts:40-52`); a second identical table exists at `src/farmbench/tools/registry/machinery.ts:415-425` | source-verified |
-| Base rate 3,500c/acre | `BASE_RATE_CENTS.combine_harvest = 3500` (`contractor-capacity.ts:80-90`) | source-verified |
-| Peak week 30 | `PEAK_WEEK.combine_harvest = 30` (`contractor-capacity.ts:94-104`) | source-verified |
-| Spread 3 weeks | `SEASON_SPREAD_WEEKS = 3` (`contractor-capacity.ts:107`) | source-verified |
-| Base pool 24 crew-days | `BASE_POOL_CREW_DAYS.combine_harvest = 24` (`contractor-capacity.ts:110-120`) | source-verified |
-| Operation is harvest | `opMap.combine_harvest = 'harvest'` (`src/farmbench/tools/registry/machinery/hire-contractor.ts:789-799`); Night maps it in `contractorBookingWorkOrder` (`src/farmbench/engine/coop-system.ts:861-871`) | source-verified |
-| One booking registration | `hireContractorToolEntry` (`hire-contractor.ts:199`) appears once in `machineryToolEntries` at order 72 (`machinery.ts:1982`, `:2050`); `TOOL_BY_NAME` is a frozen index that throws on a duplicate at construction (`src/farmbench/tools/registry.ts`) | source-verified |
-| One market registration | `getContractorMarketToolEntry` at order 71.9 (`machinery.ts:1947-1985`, `:2045-2047`) | source-verified |
-| Phase/domain | `hire_contractor` is `domain: 'machinery'`, `phase: 'M/A/E'` (`hire-contractor.ts:203-205`); `get_contractor_market` and `get_machinery_status` are phase `'*'` | source-verified |
-| Availability predicate | `available: externalLaborAllowed` (`hire-contractor.ts:206`) plus the registry gate `if (tool.name === 'hire_contractor' && !externalLaborAllowed(state)) return false` (`src/farmbench/tools/registry.ts:1071`) plus the dispatcher `EXTERNAL_LABOR_GATED_TOOLS` gate (`src/farmbench/runner/dispatcher.ts:1190-1210`) | source-verified |
-| Provider schema admits handler args | Generated from `src/farmbench/tools/input-schema-fallbacks.json` `tools.hire_contractor`, which lists `service`, `operation`, `fieldId`/`field_id`, `acres`, `startDay`, `bookOnly`, `rateCentsPerAcre`, `headerId`, combine settings, `productId`, `rateLPerAcre`, `cropId`, seed spec keys; `REQUIRED_TOOL_ARGS.hire_contractor` (`registry.ts:516-519`) adds `anyOf` required alternatives for `service`/`operation` and `fieldId`/`field_id` through `withRequiredArgs` (`registry.ts:738-782`) | source-verified |
-| Provider-visible, not a placeholder | No `placeholder`/`agentSafe: false` on the entry; `providerVisibleTools` filters only those (`registry.ts:962-970`) | source-verified |
-| 8-week quote surface | `get_machinery_status` calls `contractorMarketView(state, seed, 8)` (`machinery.ts:659`); `get_contractor_market` uses `weekCount = 8` (`machinery.ts:1955-1959`) | source-verified |
-| `contractorSource` discriminator | `competitorArenaSummary` returns `npc_arena` when competitors exist, else `seeded_regional_market` (`src/farmbench/engine/competitor-arena.ts:208-245`); `get_shared_market` spreads it at top level and inside `contractor` (`src/farmbench/tools/registry/foundation.ts:913-1012`, `:1239-1261`) | source-verified |
-| `get_shared_market` service enum | Provider schema enum is `PUBLISHED_CONTRACTOR_SERVICES` (`foundation.ts:213-236`); handler repeats the check and returns `allowedServices` (`foundation.ts:1240-1260`) | source-verified |
+| Claim | Evidence class | Source | Result |
+|---|---|---|---|
+| Service id is `combine_harvest` | source-verified | `src/farmbench/engine/contractor-capacity.ts#ContractorService`; `CONTRACTOR_SERVICE_IDS` | PASS — present in both |
+| Display name "Custom combine harvest" | source-verified | `contractor-capacity.ts#CONTRACTOR_SERVICE_LABELS` | PASS |
+| Base rate 3500¢/acre | source-verified | `contractor-capacity.ts#BASE_RATE_CENTS.combine_harvest` | PASS |
+| Peak week 30 | source-verified | `contractor-capacity.ts#PEAK_WEEK.combine_harvest` | PASS |
+| Spread 3 weeks | source-verified | `contractor-capacity.ts#SEASON_SPREAD_WEEKS` | PASS (3) |
+| Base pool 24 crew-days | source-verified | `contractor-capacity.ts#BASE_POOL_CREW_DAYS.combine_harvest` | PASS |
+| Operation `harvest` | source-verified | `contractor-capacity.ts#CONTRACTOR_SERVICE_FOR_OPERATION.harvest`; `hire-contractor.ts#opMap` | PASS |
+| Exposed once by `hireContractorToolEntry` | source-verified | `tools/registry/machinery/hire-contractor.ts:232-1580`; `machinery.ts:2114` | PASS — one registration (order 72) |
+| Exposed once by `getContractorMarketToolEntry` | source-verified | `tools/registry/machinery.ts:2081-2112`; `export const getContractorMarketToolEntry` at `:2167` | PASS |
+| Provider-visible | source-verified | `registry.ts#providerVisibleTools` → `isAgentAdmitted` (no placeholder/agentSafe=false) | PASS |
+| Complete exported schema | source-verified | `registry.ts#exportToolSchemas`; `REQUIRED_TOOL_ARGS.hire_contractor` at `registry.ts:531`; schema introspection confirmed required `service`/`operation` and `fieldId`/`field_id` alternatives, and accepted camel+snake booking args | PASS |
+| `get_machinery_status` publishes 8 weeks | source-verified, runtime-probed | `tools/registry/machinery.ts:666` (`contractorMarketView(state, seed, 8)`); probe `machineryStatusWeekCount: 8`, `firstWeek: 0` | PASS |
+| `get_shared_market` exposes `contractorSource` | source-verified, runtime-probed | `tools/registry/foundation.ts:978-981`, `:1062-1065`; probe `contractorSource: npc_arena` | PASS — `npc_arena` vs `seeded_regional_market` |
+| `get_shared_market`'s two capacity blocks agree | runtime-probed | probe `contractorCapacityCombine.remainingCapacityPct: 100` / `quotedRateCents: 3500` vs `contractorWeeksCombineFirst.remainingCapacityPct: 45.45` / `quotedRateCents: 5070` | **FAIL — CH-04** |
+| `get_shared_market` schema admits `combine_harvest` | source-verified | `foundation.ts:224-249` enum `PUBLISHED_CONTRACTOR_SERVICES` (includes `combine_harvest`) | PASS |
+| `hire_contractor` hidden when external labour is false | source-verified | `hire-contractor.ts:248` (`available: externalLaborAllowed`); `registry.ts:1109`; dispatcher `EXTERNAL_LABOR_DISABLED` | PASS — three layers agree |
+| `get_contractor_market` / `get_contractor_rate` also expose the service | source-verified | `machinery.ts:2081`; `markets.ts:382` | PASS |
 
-## Trace
+## End-to-end trace
 
-- **Tool/schema:** `hire_contractor` (machinery, M/A/E, order 72); readouts `get_machinery_status` (order 43), `get_contractor_market` (order 71.9), `get_contractor_rate` (markets, order 38), `get_shared_market`.
-- **Registration/availability predicate:** single registration; `available: externalLaborAllowed` plus the registry and dispatcher external-labour gates.
-- **Handler:** `hireContractorToolEntry.invoke` (`hire-contractor.ts:209`); `contractorMarketView` (`machinery.ts:448-498`).
-- **Engine mutation:** none on readout; `bookContractor` (`contractor-capacity.ts:363-436`) on hire.
-- **Scheduler/Night caller:** Night settlement `settleDueContractorBookings` (`coop-system.ts:1138`) from `runNightDomainPasses` (`src/farmbench/engine/labor-system.ts:550-555`).
-- **Persisted state/invariants:** `scheduled[]` `contractor_booking` validated by `assertScheduledItems` (`src/farmbench/engine/state/invariants-extra.ts:757-778`); `CONTRACTOR_SERVICE_IDS` is the accepted product set.
-- **Observation:** `contractor` slice with quotes/bookings/score (`src/farmbench/engine/observe-views.ts:5429-5820`); `allowExternalLabor` (`src/farmbench/engine/observe.ts:4376`).
-- **Ledger/NAV settlement:** locked booking is a NAV payable from hire time (`src/farmbench/engine/scoring.ts:1565-1575`).
-- **Exact source symbols:** `CONTRACTOR_SERVICE_IDS`, `CONTRACTOR_SERVICE_LABELS`, `BASE_RATE_CENTS`, `PEAK_WEEK`, `SEASON_SPREAD_WEEKS`, `BASE_POOL_CREW_DAYS`, `hireContractorToolEntry`, `getContractorMarketToolEntry`, `PUBLISHED_CONTRACTOR_SERVICES`.
-- **Evidence class:** source-verified.
+- **Tool surface**: `hire_contractor` (domain `machinery`, action `hire_contractor`, phase `M/A/E`, order 72) and `get_contractor_market` (phase `*`, order 71.9) plus `get_contractor_rate` (phase `*`, order 38) and `get_machinery_status` (phase `*`, order 43).
+- **Registration/availability**: `TOOL_REGISTRY` → `providerVisibleTools()` → `availableToolsForState(state, phase)` applies `isAgentAdmitted`, `tool.available` (`externalLaborAllowed`), and the explicit `hire_contractor` external-labour filter at `registry.ts:1109`; dispatch repeats the check with `EXTERNAL_LABOR_GATED_TOOLS` (`dispatcher.ts`).
+- **Handler**: `hireContractorToolEntry.tool.invoke` (`hire-contractor.ts`); read side `contractorMarketView`/`sharedMarketReport`.
+- **Engine mutation**: none for read tools; `hire_contractor` writes a `contractor_booking` scheduled item (booked) or applies the field effect and posts the ledger (immediate), see stages 2/4.
+- **Persisted state**: service id is written on the `ScheduledItemState.productId` and `contractorSpec.service`; observation reads both.
+- **Observation**: `buildObservation().contractor` publishes `quotes.combineHarvest`, `contractorScore`, `contractorBand`, `contractorAllocationFactor`, `allowExternalLabor` and `bookings` (`observe-views.ts:8360+`, `observe.ts:6038`).
+- **Ledger/NAV**: read tools post nothing.
+- **Source symbols**: `contractor-capacity.ts#ContractorService`, `#BASE_RATE_CENTS`, `#PEAK_WEEK`, `#SEASON_SPREAD_WEEKS`, `#BASE_POOL_CREW_DAYS`, `#CONTRACTOR_SERVICE_IDS`, `#CONTRACTOR_SERVICE_LABELS`; `machinery.ts#CONTRACTOR_SERVICES`, `#contractorMarketView`, `#getContractorMarketToolEntry`; `foundation.ts#sharedMarketReport`.
 
-## Assessment
+## Runtime probe
 
-Pass. The service is exposed exactly once with a complete generated schema and the correct phase/domain/availability gate. The only drift is cosmetic: `CONTRACTOR_SERVICE_LABELS` is declared twice (CCH-L3), and the readout tools stay visible when external labour is disabled (informational, not a booking path).
+`probes/probe-cch-audit.seed-cch-audit-01.ts` (seed `cch-audit-01`, day 1 morning):
+
+- `get_machinery_status` → `contractor.quotes[service=combine_harvest].weeks.length = 8`, `firstWeek = 0`,
+  first row `poolCrewDays: 27`, `remainingCapacityPct: 45.45`, `quotedRateCents: 5070`,
+  `availableCrewDays: 12`.
+- `get_shared_market { service: combine_harvest }` → `contractorSource: npc_arena`;
+  `contractorCapacity` combine row says `remainingCapacityPct: 100`, `quotedRateCents: 3500`
+  while `contractor.weeks[0]` says `45.45` / `5070` (CH-04, reproducible).
+- Registry scan inside the probe confirmed one registration each for `hire_contractor`,
+  `cancel_contractor_booking`, `get_contractor_market`, `get_contractor_rate`,
+  `get_machinery_status`, `get_shared_market`.
+
+## Stage verdict
+
+**Partially functional (source-verified, runtime-probed).** Service identity, constants, one-shot registration, schema and external-labour gating all verify. Two discovery defects remain: `get_shared_market`'s two capacity blocks disagree when an NPC arena exists (`CH-04`, runtime-reproduced), and the local `CONTRACTOR_SERVICES` list is a private duplicate of the exported service-id list (`CH-08`, low).
+
+## Findings
+
+- `CH-04` — `get_shared_market` `contractorCapacity` ignores `npcBookedSharePct` while `contractor.weeks` applies it.
+- `CH-08` — `machinery.ts#CONTRACTOR_SERVICES` duplicates `CONTRACTOR_SERVICE_IDS`.

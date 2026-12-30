@@ -211,7 +211,6 @@ describe('E30-2: published calculator delegates to the canonical ticket', () => 
       gradeDiscountCents: 5_000,
       crackedDockageCents: 1_000,
       mixingDockageCents: 2_000,
-      mycotoxinDockageCents: 750,
       inspectionDockageCents: 400,
       queueCostCents: 450,
       handlingCents: 300,

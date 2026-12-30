@@ -1,0 +1,10 @@
+{
+  "seed": "1",
+  "runCatalogHash": "052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822",
+  "liveProvenanceHash": "7b4dd9e89c439b16160d70c412924f450d52846043064c4557f52613ff11ed73",
+  "files": [
+    "/workspace/farmer-bench/prompt_results/agent-extra-readiness/validity/catalog-provenance-register/probes/evidence-live-provenance.json",
+    "/workspace/farmer-bench/prompt_results/agent-extra-readiness/validity/catalog-provenance-register/probes/evidence-stale-provenance.json",
+    "/workspace/farmer-bench/prompt_results/agent-extra-readiness/validity/catalog-provenance-register/probes/evidence-untagged-count.json"
+  ]
+}

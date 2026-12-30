@@ -1,0 +1,54 @@
+{
+  "seed": "1",
+  "code": "OK",
+  "plannedResumes": 0,
+  "gate": {
+    "code": "OK",
+    "enablingTool": "manage_work_windows",
+    "day": 2,
+    "restartDelayHours": 0
+  },
+  "plan": [
+    {
+      "order": {
+        "id": "WO-001",
+        "operation": "haul",
+        "fieldId": "F-001",
+        "acres": 20,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "machineId": "grain_truck_25t",
+        "operatorId": "W-owner",
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 0,
+        "status": "paused_operator",
+        "progressPct": 0,
+        "totalDistanceKm": 28.166,
+        "remainingDistanceKm": 28.166,
+        "areaRateAcH": 7.116634986335999,
+        "startedTick": 0,
+        "lastProgressTick": 0,
+        "lastProgressHours": 0,
+        "pausedReason": "storm warning",
+        "pausedDay": 1,
+        "pausedYearIndex": 0,
+        "resumeConditions": {
+          "min_soil_temp": 50
+        }
+      },
+      "decision": {
+        "action": "hold",
+        "code": "FIELD_NOT_TRAFFICABLE",
+        "reason": "resume conditions are not met"
+      }
+    }
+  ],
+  "alerts": [],
+  "withoutGate": {
+    "plannedResumes": 1,
+    "decision": {
+      "action": "resume"
+    }
+  }
+}

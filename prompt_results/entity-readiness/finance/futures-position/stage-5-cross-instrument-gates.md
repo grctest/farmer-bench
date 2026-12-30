@@ -1,37 +1,55 @@
 # Stage 5 — Cross-instrument gates
 
-**Stage verdict: Fully functional (instrument-scoped).** The named lien, covenant and insurance gates are live and correctly apply to *physical lot* sales; futures are cash-settled and move no bushels, so there is no futures sale outlet for those gates to gate. No futures-specific bypass or missing gate was found.
+**Stage verdict: Partially functional (source-verified).**
+**Evidence class: `source-verified`.**
 
-Persona: seed `1`, standard ruleset/scenario, 365-day horizon. All claims **source-verified**; runtime not re-probed.
+Futures are exchange-traded and cash-settled: they create no inventory lot, no
+lien, no physical delivery and no crop sale, so the lot-level `lienSaleGuard`
+and `SALE_REQUIRES_LIEN_RELEASE` gates do not apply to opening, marking or
+settling a futures position. The relevant cross-instrument gates are the
+lender covenants and the margin/cash accounting they read.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence class |
+| Claim | Evidence class | Exact source |
 |---|---|---|
-| `lienSaleGuard` / `SALE_REQUIRES_LIEN_RELEASE` live at sale outlets | Pass (out of futures scope) | source-verified |
-| `COVENANT_CHECK_DAY = 306` and thresholds 500,000¢ / 0.6 / 1.2 / 200,000¢ | Pass | source-verified |
-| Insurance-maintained covenant input | Pass | source-verified |
-| Futures cash flows not routed through a physical-lot sale outlet | Pass — no bypass | source-verified |
-| Breach visibility to the agent | Pass (`COVENANT_BREACH` alert) | source-verified |
+| `lienSaleGuard` blocks the sale of a pledged lot | source-verified | `src/farmbench/engine/lender.ts#lienSaleGuard`, `#lienSaleStatusForLot` |
+| Spot/livestock/forced-sale outlets consult the lien gate | source-verified | `src/farmbench/tools/settlement-guard.ts`, `markets-tool-sell-spot.ts`, `logistics.ts`, `postharvest.ts` |
+| Futures handlers never touch a lot or inventory | source-verified | `buy_futures`, `close_position`, `roll_futures`, `deposit_futures_margin`, `settleExpiredFutures`, `enforceFuturesMaintenance` contain no inventory access |
+| Futures open/close do not require a lien release | source-verified | same; cash-settled by construction |
+| Covenant day is 306; thresholds are 500,000¢ / 0.6 / 1.2 / 200,000¢ | source-verified | `src/farmbench/engine/lender.ts#COVENANT_CHECK_DAY`, `#COVENANT_THRESHOLDS`, `#CURE_WINDOW_DAYS` |
+| Covenant test runs in the Night lending pass when the lender has exposure | source-verified | `src/farmbench/engine/finance/lending-night.ts#lendingNight` calls `#checkLenderCovenants` behind `hasLenderExposure` |
+| Covenant inputs exclude open futures margin from current assets | source-verified | `src/farmbench/engine/lender.ts#covenantInputsFromState` (`currentAssetsCents = cash + receivables + inventory + prepaid...`, no `margin`) — **FUT-10** |
+| Insurance-maintained covenant is farm-level at the Night check with an optional crop gate | source-verified | `covenantInputsFromState` → `cropPolicyActiveFor(state, cropId)`; `checkLenderCovenants` calls it without a crop id |
+| Insurance policy / indemnity symbols are live and bounded | source-verified | `insurance-engine.ts#createInsurancePolicy`, `#indemnityCents` called from `tools/registry/insurance.ts` and `insurance-engine.ts#indemnityCentsFromPolicy` |
+| Option and negotiation authorities are live and bounded | source-verified | `options.ts#optionPremiumCentsPerUnit`, `#shouldExerciseOption`, `#settleOptionPosition`; `negotiation.ts#createNegotiationSession`; called from `advanced-systems.ts#advancedSystemsToolEntries` and `financial-lifecycle.ts` |
+| No futures action is gated by a crop-insurance policy | source-verified | no policy lookup in any futures handler or tool |
 
-## Complete trace
+## End-to-end trace
 
-| Element | Current source reality |
-|---|---|
-| Public tool / action | `get_lender_status`, `get_upcoming_obligations`, `get_lender_package`; futures actions `buy_futures`/`close_position`/`deposit_futures_margin` are *not* sale actions and carry no lot id. |
-| Registration / availability | Lender/finance tools and market tools each have single registry entries; `availableToolsForState` applies their normal phase/admission gates. |
-| Handler / gate logic | `src/farmbench/engine/lender.ts#COVENANT_THRESHOLDS` (lines 97–102) = `{minWorkingCapitalCents: 500_000, maxDebtToNav: 0.6, minCurrentRatio: 1.2, capexCapCents: 200_000}`; `#COVENANT_CHECK_DAY = 306` (line 105); `#CURE_WINDOW_DAYS = 7` (line 108); `checkLenderCovenants` starts at day 306 (line 1081) and `insuranceMaintained` is a covenant input (lines 462, 520, 1061); `lienSaleGuard` returns `OK`/`SALE_REQUIRES_LIEN_RELEASE` (lines 844–909). |
-| Engine mutation | `covenantsNight` evaluates against `computeNav(next).total`, rolls the line, applies overdraft distress and failure counters (`finance-night.md`, "Lending and covenants"; `lending-night.ts#covenantsNight`). None of these paths writes `market.positions`. |
-| Scheduler / Night caller | `createFinanceSystem` runs the covenant pass last in the fixed Night order; `createMarketSystem` runs futures expiry/mark/maintenance in its own Night block. |
-| Persisted state / invariants | Lien/covenant markers live in `programsState.applications` via `covenant-markers.ts`; futures terms live in `market.positions`. No shared mutable identity, so no cross-contamination. |
-| Observation / alert | `COVENANT_BREACH` alert maps to `get_lender_status` (`observe-alerts.ts`, line 4479); `get_upcoming_obligations` adds `covenant_check` at day 306 (`finance.ts`, line 275); `lienSaleStatusForLot` publishes `enablingTool` `pay_off_lien`/`release_lien` for pledged lots. |
-| Ledger / NAV | Covenant breach prices a cure-by day and can default the line; it does not alter futures margin or P&L postings. Futures loss beyond margin is a payable, not a covenant-triggered fine. |
-| Exact symbols | `lender.ts#COVENANT_THRESHOLDS:97`, `#COVENANT_CHECK_DAY:105`, `#lienSaleGuard:844`, `#checkLenderCovenants:1076`, `#cropPolicyActiveFor` usage `:1061`; `observe-alerts.ts:4479`; `tools/registry/finance.ts:275`. |
+| Layer | Exact symbol | Relevance to futures | Evidence |
+|---|---|---|---|
+| Lien sale gate | `lender.ts#lienSaleGuard`, `#lienSaleStatusForLot` | N/A: no lot is created or sold by a futures settlement | source-verified |
+| Covenant evaluation | `lender.ts#covenantInputsFromState`, `#covenantResults`, `#checkLenderCovenants` | Reads cash, receivables, inventory, debt, NAV; open futures margin is excluded from current assets (FUT-10) | source-verified |
+| Night caller | `finance/lending-night.ts#lendingNight` | Runs covenant check at day 306 for exposed lenders | source-verified |
+| Covenant alert | `observe-alerts.ts` code map (`COVENANT_BREACH`→`get_lender_status`, `COVENANT_WAIVER`, `COVENANT_DEFAULT`) | Reachable after a breach; no futures-specific gate | source-verified |
+| Insurance-maintained | `cropPolicyActiveFor` + `COVENANT_THRESHOLDS` | Farm-level; not a per-futures gate | source-verified |
+| Margin NAV | `scoring.ts#computeNav` | Margin is an asset in NAV (`margin` bucket) even though the covenant's current-assets test ignores it | source-verified |
 
-## Reality vs intent
+## Assessment by requested gate
 
-- `events-markets.md` line 27 states futures are "cash-settled, never physically delivered", and `settleExpiredFutures` "moves no bushels into or out of inventory" (verified in source, lines 1993–2098). Therefore the lot-level lien gate, the insurance-maintained sale condition and the consent-to-sell covenant have no applicable futures outlet. The same conclusion applies to `get_futures_curve`/`buy_futures` (no lot id is accepted).
-- The instrument *is* gated where a gate is meaningful: initial margin and exchange fee require cash (`buy_futures`, lines 1203–1217), maintenance requires a state-derived floor (`futuresMaintenanceFloorCents`), and settlement is capped by a balanced ledger posting (`futuresSettlementEntries`). These are the futures analogues of the physical-sale gates and are all live.
-- A covenant breach is disclosed (`COVENANT_BREACH` alert, `covenant_check` deadline) but intentionally does not block a margin deposit or a futures close; the prompt asks that gates apply at *relevant* outlets, and none is relevant here.
+- **Lien gate at sale outlets**: verified present on every lot sale outlet, but
+  not applicable to this cash-settled instrument. No gap for futures.
+- **Covenant checks**: the day-306 check and its thresholds are live, but the
+  working-capital/current-ratio computation ignores the `margin` ledger asset.
+  Posting 8% margin therefore lowers working capital and the current ratio by
+  the margin amount while the position is open, even though the margin is a
+  recoverable current asset and is counted in NAV. This can cause a spurious
+  breach at day 306 for a farm that merely hedged. **FUT-10 (Medium).**
+- **Insurance-maintained**: enforced at the farm level for crop policies; it
+  does not (and need not) gate a cash-settled futures position. No gap.
 
-No findings are opened in this stage.
+## Stage findings
+
+- **FUT-10 (Medium):** open futures margin is excluded from covenant current
+  assets/working capital in `lender.ts#covenantInputsFromState`.

@@ -1,64 +1,65 @@
-# Stage 6 - Differential harvest
+# Stage 6 — Differential harvest (sequence fields, settle yield and moisture)
 
-Question: can the agent sequence fields differently and see yield and moisture
-settle accordingly?
+Can the agent sequence two fields differently and see yield and moisture settle differently?
 
-## What works (source-verified)
+## What the docs promise
 
-- Harvest is bookable per field and per zone (`harvest_field` with zone scope;
-  `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder`
-  and `#createZonedHarvestWorkOrder`). Zoned harvest fans out per mature,
-  unblocked zone and mints `L-{fieldId}-{zoneId}-{cropId}-Y{yearIndex}[-cutN]`
-  lots through `src/farmbench/engine/crop-zone-commit.ts#settleZonedHarvest`
-  (307-419), so cut order and zone identity are preserved.
-- Each zone/field settles its own moisture, grade, loss and value from its own
-  stand and the field profile rate (crop-zone-commit.ts 324-343;
-  crop-completion-harvest.ts 743-762).
-- Frost at harvest is at least visible: both harvest callers return
-  `FROST_RISK` when the gate trips (registry-work-order-harvest.ts 541-565 and
-  880-904), a `frostOverride` books a bounded `frostQualityRisk` that
-  settlement applies (crop-completion-harvest.ts 1317-1321), and the generic
-  work-order path returns `FROST_RISK` with `enablingTool: 'get_advice'` when a
-  paid weather read is cold (registry-work-orders.ts 1075-1105).
+- `lat.md/crops.md#Yield and harvest` — harvest grade and moisture come from `harvestGrade` / `drydownMoisture`; `harvestToInventory` is the single lot-mint choke point.
+- `lat.md/weather.md#Forecasts` — field-specific forecasts for timing.
+- `lat.md/tool-catalog.md#Field and animals` — `fieldWorkToolEntries` handles harvest.
 
-## Gaps for an agent
+## What works (`runtime-probed` + `source-verified`)
 
-- **The harvest frost gate is not field-aware** (High - H3).
-  `registry-work-order-harvest.ts` lines 519-531 (whole field) and 860-872
-  (zones) read `dailyWeather(context.seed, state.clock.day).tMinC`, and
-  `forwardHarvestForecastMinC` (208-228) calls `forecastWeatherWithConfidence`
-  without field options. Only `frostBufferC(field)` - a protected-structure
-  buffer - enters the gate (protected-cultivation.ts 93-97). A frost-pocket
-  field can be booked through a frost night with no warning, and a ridge field
-  can be warned unnecessarily. The `FROST_RISK` data also carries
-  `enablingTool` only inside the sugar-beet notice (552-562, 891-901), not for
-  the other crops, so the "returns FROST_RISK with an enabling tool" claim is
-  only true for sugar beet (the generic work-order path is the one that always
-  attaches `get_advice`).
-- **`forecastMinC` is advertised but never read on harvest** (part of H3).
-  `src/farmbench/tools/registry/field-work.ts` lines 663-664 declare
-  `forecastMinC`/`forecast_min_c` on `harvest_field` and the description says
-  it "may provide the forecast used for that gate" (line 651), but no harvest
-  code reads it and it is not echoed in `ignoredArgs`. The zoned test
-  `tests/unit/runner/zone-tools.test.ts` lines 492-505 passes `forecastMinC:
-  -2` and expects `FROST_RISK`, which cannot be attributed to that argument
-  because the handler ignores it. Planting, by contrast, does read it and
-  echoes it when divergent (`registry-work-order-planting.ts` 174-201).
-- **The per-field outlook ignores zone stands** (Medium - M6).
-  `get_field_harvest_outlook` reads `candidate.cropStand` (quotes.ts 1110-1111)
-  but on the shipped layout every opening field is zoned and zoned planting
-  creates only zone stands (`createZonedPlantingWorkOrder`,
-  `registry-work-order-planting.ts` 1800+). It therefore reports
-  `cropId: null` and a generic corn projection for the main layout.
-- Zone-level microclimate is not modelled: the profile is per field, so every
-  zone in a field shares it (Low, carried from the previous report). This is
-  consistent with `lat.md/spatial-realism.md#Field zones` but means a 2-zone
-  opening cannot express a pocket in one strip.
-- The previous M3 ("no per-field harvest-timing comparison") is **resolved**
-  by `get_field_harvest_outlook` existing and being registered
-  (quotes.ts 1095-1162, 1217), with the zoned gap recorded separately above.
+- Per-field harvest tools exist: `harvest_field` books a harvest work order per `fieldId`
+  (`registry-work-order-harvest.ts:433`, `:760`), and `harvest_zone` covers zoned stands.
+- Harvest settlement resolves that field's profile: `crop-completion-harvest.ts:820` (drydown
+  override) and `crop-zone-commit.ts:418` (zoned drydown override); `observe-views.ts` publishes
+  the same moisture in `qualitySplit`.
+- Timing changes the lot: `estimateHarvestMoisture` drys by the profile rate from maturity to the
+  harvest day, so harvesting the same crop on two days (or in two fields with different rates)
+  produces different moisture and therefore different `moistureDiscountCents`.
+- `get_field_harvest_outlook` is a per-field 7-day moisture projection an agent can use to choose
+  which field to cut first.
+- The opening state has one field (`F-001`), so a plain run has nothing to sequence; the agent must
+  acquire or set a second field.
 
-## Verdict
+## What is broken / missing
 
-**Reachable and functional for settlement and sequencing; the frost warning
-and the outlook tool are the weak links.**
+1. **A second field acquired during the year has no microclimate profile.** (`runtime-probed` +
+   `source-verified`)
+   `src/farmbench/tools/registry/land-auctions.ts#fieldForParcel` returns a field with `id`,
+   `parcelId`, `acres`, `widthM`, `lengthM`, `soilClass`, `soil`, `stoneLoad` — no `microclimate`.
+   `fieldWeatherProfileForField` then defaults to zeros / hail 1. The only way to make the new
+   field differ is to call `set_field_microclimate` and invent a profile.
+   The land auction windows are also late: CRP-strip sale day 120-135 (35 ac), rent auctions day
+   250-265 (`src/farmbench/catalog/data/land-auctions/auctions.json`).
+2. **The harvest frost gate cannot distinguish the two fields.** (`runtime-probed`)
+   Even after setting a pocket, `harvestFrostOutcome` reads regional `tMinC` (see stage 3), so two
+   fields under the same regional forecast get the same `FROST_RISK` verdict and the same
+   `qualityRisk`.
+3. **The harvest quantity difference from per-field crops only works if the stand has already
+   been killed by hail/frost in the agronomy tick.** The harvest call itself does not re-read the
+   field's hail multiplier; it reads `effectData.frostQualityRisk` set at order creation.
+4. **Related pre-existing test failure (not caused by microclimate):**
+   `tests/unit/engine/enh-zoned-harvest-settlement.test.ts` "a wet zone harvest is docked more
+   than a dry one" fails on `wetLot.storageQuality?.storability` being `undefined` (11 pass, 1
+   fail). The drydown comparison itself passes. This is outside the microclimate scope and was
+   left untouched.
+
+## Fixes
+
+- `src/farmbench/tools/registry/land-auctions.ts#fieldForParcel` — attach
+  `microclimate: microclimateForIdentity(fieldId, parcelId, coherentMicroclimateIdentityEnabled)`
+  (or a parcel/field-specific catalog draw) so acquired fields join the microclimate world.
+- Make the harvest frost gate field-resolved (stage 3 fix) so two fields can actually get
+  different `FROST_RISK` verdicts and quality risks.
+- Add a documented two-field opening option (or a scenario in `scenario-library.ts`) so the
+  persona can compare a frost pocket against a ridge in the same season.
+- Fix the `storageQuality` settlement for wet zone lots (pre-existing) or exclude it from the
+  release gate.
+
+## Evidence
+
+- `runtime-probed`: `/tmp/mc-probes/probe-orientation.ts` (single field, neutral profile), `probe-surface.ts`, `probe-frost-gate2.ts`.
+- `source-verified`: `src/farmbench/tools/registry/land-auctions.ts:48-72`; `src/farmbench/engine/scenario.ts:716`; `src/farmbench/tools/registry-work-order-harvest.ts:420-470, 745-800`; `src/farmbench/engine/crop-completion-harvest.ts:666-760, 820-845`; `src/farmbench/engine/crop-zone-commit.ts:395-450`; `src/farmbench/runner/lifecycle-drivers-environmental.ts:534-548`.
+

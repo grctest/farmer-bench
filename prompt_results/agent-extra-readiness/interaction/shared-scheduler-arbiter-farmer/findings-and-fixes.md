@@ -1,204 +1,89 @@
-# Findings and fixes — shared-scheduler arbitration
+# Findings and fixes
 
-**Verdict: READY-WITH-GAPS.** Every finding is **source-verified** in this
-checkout and cites a file/symbol pair with its live-caller chain. The suspected
-dead/advisory seam in the prompt (a strict comparator that ignores enterprise
-identity, with advisory-only preemption) is **not present**: `sortWorkOrders`
-round-robins enterprises, `selectNextQueuedOrder` has a 40-tick starvation
-escape, and `preemptForHigherPriority` is called from a live tick. What remains
-are tool-surface and fairness-quality gaps.
+Re-derived on 2026-12-29 from the current tree for `prompts/extra-prompts/interaction/02-shared-scheduler-arbiter-farmer.md`. Every finding below cites either a file/symbol pair with its live-caller chain or a fixed-seed `--seed 1` probe.
 
-**Runtime probing:** none. No test, dispatcher probe, `--seed 1` run, or live
-model call was executed (operator constraint). No finding relies on a runtime
-probe.
+## F1 — HIGH — Starvation escape is defeated by same-tick preemption
 
-Counts: **High 2 · Medium 3 · Low 1**.
+**Evidence class:** `probe-verified (seed 1)` + `source-verified`.
 
----
+**Observed:** `selectNextQueuedOrder` returns a priority-0 order created at tick 0 once its wait reaches `STARVATION_WAIT_TICKS = 40` (isolated probe: tick 39 → priority-9 order; tick 40 → `WO-LOW`). But through the live `runScheduler` loop, with a fresh priority-9 order queued every tick, `WO-LOW` stayed `status=queued`, `progress=0%`, `maxObservedProgress=0%` after 60 ticks (queued count 16).
 
-## High
+**Root cause:** the dispatch loop (`src/farmbench/engine/scheduler/index.ts:1256`) selects `WO-LOW` and immediately activates it (`reserveWorkOrder`/`activateWorkOrder`, index.ts:1432-1433), then continues the `pendingQueued` loop. The next higher-priority queued order hits a capacity shortfall and calls `preemptQueuedOrder` (index.ts:1324), which calls `preemptForHigherPriority` (`src/farmbench/engine/scheduler/work-orders.ts:1682`). That function compares only `priority` — it has no awareness of queue age or of the starvation promotion, so it moves the freshly activated low-priority holder straight back to `queued` with 0 progress. The low order therefore never starts a tick in `active` and never advances.
 
-### F1 — No public tool sets a work order's enterprise identity (multi-enterprise arbitration degenerates to per-field)
+**Fix:**
+- `src/farmbench/engine/scheduler/work-orders.ts#preemptForHigherPriority`: add a guard so a candidate is not preempted when it was starvation-promoted (or has waited ≥ `STARVATION_WAIT_TICKS`). Thread `currentTick` through and check `queueWaitTicks(order, currentTick)` against the promotion state, or accept a `protectedOrderIds` set.
+- `src/farmbench/engine/scheduler/index.ts#preemptQueuedOrder` (call site index.ts:1324): pass the starvation state; apply the same guard to the `paused_operator` branch.
+- Minimal alternative: in `runScheduler`, after activating a starvation-promoted order in the queued loop, `break` the queued loop for that tick so preemption cannot undo the promotion before the next tick's active pass.
+- Add a regression test under `tests/unit/engine/` that runs `runScheduler` with a continuous higher-priority feed and asserts the low-priority order reaches `progressPct > 0` after `STARVATION_WAIT_TICKS`.
 
-- **Evidence:** `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`
-  (lines 822–1286) builds the order at 1262–1286 and passes neither `priority`
-  nor `enterpriseId`; `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder`
-  defaults `enterpriseId: input.enterpriseId ?? input.fieldId` (line 623; empty
-  value rejected at 605–607). A `src/farmbench/tools` grep finds `enterpriseId`
-  only in `input-schema-fallbacks.ts` (alias/closed-key list) and
-  `registry/diversification.ts#retire_enterprise` — no work-order tool reads it.
-- **Live caller chain:** `field-work tool → createOperationWorkOrder
-  (registry-work-orders.ts:322/1814/2273/2424/2474/2642) → createWorkOrder
-  (work-orders.ts:585) → sortWorkOrders (work-orders.ts:1578) →
-  runScheduler (index.ts:738, 1744)`. The comparator's enterprise key is
-  literally `fieldId` for every agent-created order.
-- **Impact:** the persona cannot submit "two enterprises on one field" as two
-  queue identities, and per-enterprise fairness reporting is impossible from
-  the tool surface — the comparator's enterprise round-robin is reachable only
-  to direct engine callers.
-- **Fix:** add `enterpriseId`/`enterprise_id` to the work-order tool schemas
-  (or the `COMMON_TOOL_ARG_KEYS` set in `tools/input-schema-fallbacks.ts`), read
-  it in `createOperationWorkOrder` via `stringArgAny`, pass it into
-  `CreateWorkOrderInput`, and echo it in the result `data`. Keep the
-  `createWorkOrder` non-empty validation. Alternatively, if field-scoping is
-  deliberate, state in `lat.md/scheduler.md#Work orders` that queue "enterprise"
-  means `fieldId` unless an engine caller supplies `enterpriseId`.
+## F2 — MEDIUM — Whole-farm plan does not feed the shared queue
 
-### F2 — `selectNextQueuedOrder` collapses `sortWorkOrders`' enterprise round-robin to the head enterprise
+**Evidence class:** `probe-verified (seed 1)` + `source-verified`.
 
-- **Evidence:** `src/farmbench/engine/scheduler/work-orders.ts#sortWorkOrders`
-  (1559–1603) deliberately interleaves enterprises within a priority bucket
-  (grouping at 1575–1586, cursor deal at 1587–1600). `#selectNextQueuedOrder`
-  (1731–1753) keeps only `sortWorkOrders(queued)[0]` and then filters to orders
-  with the **head's** `(enterpriseId ?? fieldId)` (1744–1752), discarding the
-  interleaving.
-- **Live caller chain:** `createSchedulerSystem (index.ts:2282) → runScheduler
-  → queued while-loop (index.ts:1240–1509) → selectNextQueuedOrder (index.ts:1241)
-  → sortWorkOrders (work-orders.ts:1744)`. Within a tick the head's enterprise
-  is drained first at a given priority; a second same-priority enterprise waits
-  until the 40-tick escape (F5) or the first enterprise is exhausted.
-- **Impact:** equal-priority enterprises do not get the round-robin the docs
-  imply (`lat.md/scheduler.md#Scheduling loop`, line 63, "Dispatch order comes
-  from deterministic `sortWorkOrders` priority"); fairness between same-priority
-  enterprises rests solely on the starvation escape.
-- **Fix:** pass the once-sorted array into the queued loop and consume it in
-  order, or keep per-enterprise cursors in `runScheduler` so each same-priority
-  enterprise gets one slot before any gets a second. Add a `WORK_ORDER_SELECTED`
-  effect with `{ orderId, reason }` to make the decision observable.
+**Observed:** `record_farm_plan` returned `OK`, `get_farm_plan_status` reported 1 plan, and `workOrders` remained `0` in both state and `get_observation`. `acreageByEnterprise: { crop: 40, livestock: 10 }` produced no orders.
 
----
+**Root cause:** `src/farmbench/engine/farm-plan.ts#recordFarmPlan` (line 94) only appends `FarmPlan` to `state.extendedSystems.farmPlan.plans`; no scheduler module references `farmPlan`, and the only consumers are the credit/`farmPlanFiled` flags (`src/farmbench/tools/registry/finance-credit.ts:345`, `src/farmbench/tools/registry/finance.ts:1364`). This matches `lat.md/runner-scripts.md#Whole-farm planning and budgeting` (the plan is a record, not a rule), but the audit's "plan intake" expectation is unmet.
 
-## Medium
+**Fix:** either add a `materialize_farm_plan` tool (or a `planId` argument on `plant_field`/`manage_herd_work`) that creates per-enterprise proposed/queued orders with `enterpriseId` and `priority` and links `planId`, or explicitly document in `lat.md/runner-scripts.md#Whole-farm planning and budgeting` and the `record_farm_plan` description that the plan is financial-only and never seeds the queue.
 
-### F3 — Priority is unbounded and only settable after creation; overrides are telemetry-only
+## F3 — MEDIUM — Crop work orders carry no enterprise identity; priority/enterprise not settable at booking
 
-- **Evidence:** `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`
-  (1262–1286) omits `priority`, so `createWorkOrder` uses
-  `priority: input.priority ?? 0` (`work-orders.ts:645`). The only public setter
-  is `src/farmbench/tools/registry/scheduler.ts#reorder_work_order` (548–616):
-  schema `priority: { type: 'integer' }` (562), `numberArg` (573), validated only
-  with `Number.isSafeInteger` (574–580) — no published band. It calls
-  `src/farmbench/engine/scheduler/carry-over.ts#reorderWorkOrder` (482–491) and
-  records only a counter via `recordPriorityOverride` (carry-over.ts:856–863).
-- **Live caller chain:** `reorder_work_order tool → reorderWorkOrder →
-  state.workOrders → runScheduler → sortWorkOrders (index.ts:738,1744)`;
-  override count is written to `extendedSystems.resumeTelemetry.priorityOverrides`
-  but is not projected in `WorkOrderObservation` (`observe.ts:1949–1982`).
-- **Impact:** a caller can pin one order arbitrarily above all others; fairness
-  then rests entirely on the 40-tick escape, and the agent cannot see that
-  arbitration was skewed.
-- **Fix:** clamp `reorderWorkOrder` to a published integer band (e.g. −10..10)
-  and reject outside it, or derive effective priority from due day; add
-  `priorityOverrides` to `resumeTelemetry` projection in `buildObservation`.
+**Evidence class:** `probe-verified (seed 1)` + `source-verified`.
 
-### F4 — Whole-farm plan is not an order source
+**Observed:** two `start_work_order` calls on `F-001` both reported `enterpriseId: "F-001"`, `domain: "crop"`, `priority: 0` in `get_observation`. `reorder_work_order` was the only way to change priority.
 
-- **Evidence:** `src/farmbench/engine/farm-plan.ts#recordFarmPlan` (94–157)
-  writes only `extendedSystems.farmPlan.plans` and returns `{ plan, budget }`;
-  no `workOrders` mutation. `FarmPlanInput` (51–59) carries
-  `acreageByEnterprise` only — no operation, priority or enterprise tag on
-  orders. `src/farmbench/tools/registry/farm-plan.ts#farmPlanToolEntries`
-  registers `record_farm_plan`, `get_farm_plan_variance`, `get_farm_plan_status`
-  — none mints an order. `lat.md/runner-scripts.md#Whole-farm planning and
-  budgeting` (75–81) confirms a plan is an advisory record.
-- **Live caller chain:** `record_farm_plan → recordFarmPlan → extendedSystems.farmPlan
-  (no queue edge)`; actual orders come from
-  `field-work tool → createOperationWorkOrder → createWorkOrder`.
-- **Impact:** an agent that "plans" several enterprises has scheduled nothing;
-  the stage-2 premise in the prompt is unmet. Unchanged from prior audit F2.
-- **Fix:** correct the doc to say plans are advisory and never populate the
-  queue, or add an explicit `plan_to_work_orders` tool that emits `proposed`
-  orders per `acreageByEnterprise` key with a published priority rule and
-  `enterpriseId` equal to the acreage key — still requiring agent activation.
+**Root cause:** `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder` (line 639) defaults `enterpriseId: input.enterpriseId ?? input.fieldId`; `createOperationWorkOrder` (`src/farmbench/tools/registry-work-orders.ts:1311`) does not supply `enterpriseId` or `domain`; the `start_work_order` schema (`schemaWithExtraArgs` in `src/farmbench/tools/registry/scheduler.ts:347`, keys from `src/farmbench/tools/input-schema-fallbacks.json`) has no `enterpriseId`, `domain` or `priority` field. Only `src/farmbench/engine/herd-work.ts:342` stamps a real enterprise (`enterpriseId: herd.id`, `domain: 'livestock'`). The `sortWorkOrders` enterprise round-robin therefore buckets crop orders by field, not by enterprise.
 
-### F5 — Starvation escape waits 40 ticks (~10 days) with no priority-adjusted aging
+**Fix:**
+- Add `enterpriseId`, `domain` and `priority` to the `start_work_order` schema and forward them through `createOperationWorkOrder` into `createWorkOrder`.
+- For crop orders that omit an enterprise, default to a stable enterprise key (`'crop'`) rather than `fieldId`, or add an enterprise parameter to the crop work-order tools.
+- Stamp apiary and custom_hire orders with their own enterprise ids.
 
-- **Evidence:** `src/farmbench/engine/scheduler/work-orders.ts#STARVATION_WAIT_TICKS
-  = 40` (1722), consumed by `#selectNextQueuedOrder` (1737–1743) via
-  `#queueWaitTicks` (1691–1699), measured from `createdTick`. `lat.md/simulation.md#Phase
-  clock` fixes four phases/day, so 40 ticks = 10 crop-year days.
-- **Live caller chain:** `runScheduler (index.ts:1241) → selectNextQueuedOrder
-  (work-orders.ts:1737–1743) → longestWaitingQueued (1702–1720)`; the active
-  loop (`index.ts:dispatchOrder, 807–822`) has no age override.
-- **Impact:** a late/low-priority enterprise can be idle for ~10 days while a
-  high-priority class is continuously fed; there is no published SLA and no
-  due-day-sensitive threshold. Unchanged from prior audit F3.
-- **Fix:** use priority-adjusted wait (e.g.
-  `waitTicks >= STARVATION_WAIT_TICKS / (1 + max(0, priority))`), add a
-  `queuedAtTick` stamp for honest time-in-queue, and apply least-recently-run
-  to the active loop. Document the bound in `lat.md/scheduler.md#Scheduling loop`.
+## F4 — MEDIUM — Generic `activate_work_order` refuses instead of queueing when a machine/operator is bound
 
----
+**Evidence class:** `probe-verified (seed 1)` + `source-verified`.
 
-## Low
+**Observed:** seed 1: `activate_work_order` for the first till order → `OK active`; activating the second till order on the same machine/operator → `MACHINE_BUSY`, leaving `WO-002` in `proposed` (not `queued`). The scheduler's arbitration queue cannot be populated on a single-machine farm through the generic path.
 
-### F6 — No committed per-enterprise fairness evidence artifact
+**Root cause:** `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` returns `MACHINE_BUSY` when `boundMachineIds(otherOrders).includes(machineId)` (line 1133) and `OPERATOR_BUSY` when the operator is bound (line 1147) *before* the phase-capacity queue branch at line 1159. By contrast, the field tools call `maybeActivateCropWorkOrder` → `activateCropWorkOrderCore` (`src/farmbench/tools/registry-work-orders.ts:2829,2987`), which converts capacity failures into `queueWorkOrder(order, 'phase_capacity')` and returns `QUEUED`.
 
-- **Evidence:** `docs/reference/scripted-year-baseline.json` (schemaVersion 2,
-  seeds 1/2/3) records NAV/hashes/`harvestedCropLots` and
-  `mechanicScenarios[].toolCodes`; a grep for
-  `fairness|waitTicks|enterprise|priority|starvation` returns no matches.
-  `lat.md/runner-scripts.md#Scripted farm driver` pins the artifact as the
-  fixed-seed 365-day reference. Partially mitigated by the new observation
-  fairness read (`observe.ts:1978–1982`) and UI fairness notes
-  (`lat.md/web-client.md:1232`).
-- **Impact:** no committed proof that every enterprise's orders make progress;
-  "prioritized without starvation" cannot be verified from reference evidence.
-- **Fix:** add a bounded `dispatchFairness` side-band block (per-enterprise
-  dispatched/completed counts, max/p95 wait, starvation-escape count) to
-  `ScriptedRunResult` and the reference report; do not change RNG streams or
-  state hashes.
+**Fix:** in `activateOperationWorkOrder`, when the requested machine/operator is held by another order and the order is otherwise valid, queue it (`queueWorkOrder(order, 'resource_busy')`, return `QUEUED`) rather than refusing, so generic and field-tool paths agree. If refusal is intentional for direct activation, document it and point the agent at the field tools / `queue` path.
 
----
+## F5 — LOW — Generic work orders are undated, so overdue bump/auto-cancel never fire
 
-## Resolved since prior audit
+**Evidence class:** `source-verified`.
 
-Re-checked against current source; these prior findings/seams no longer hold:
+**Root cause:** `createOperationWorkOrder` (`src/farmbench/tools/registry-work-orders.ts:1311`) does not pass `dueDay` or `dueYearIndex` to `createWorkOrder`, and `start_work_order` has no `dueDay` input. `isOverdue` (`work-orders.ts`) returns `false` when `dueDay === null`, so the nightly `+1` overdue promotion and `OVERDUE_AUTO_CANCEL_DAYS` (carry-over.ts:128) only apply to orders created by the planting/herd/fish paths. The "stalled work does not pin queue head" guarantee in `lat.md/scheduler.md#Carry-over and resume` therefore does not cover generic field orders.
 
-1. **Prior F4 — "Enterprise identity missing from the observation."** Resolved.
-   `src/farmbench/engine/observe.ts#WorkOrderObservation` now includes
-   `'enterpriseId'` (line 1963) and a `fairness` read (1978–1982);
-   `src/farmbench/engine/observe-views.ts#buildDetailedObservation` projects
-   `enterpriseId` (4858–4860) and `fairness` (4834–4842). `lat.md/web-client.md:1232`
-   documents fairness notes in the UI.
-2. **Prompt's suspected strict-priority comparator that ignores enterprise
-   identity.** Not present. `work-orders.ts#sortWorkOrders` (1575–1600) does
-   enterprise round-robin inside each priority bucket and breaks ties by due
-   day, createdTick and id (1541–1557).
-3. **Prompt's suspected advisory-only preemption.** Not present.
-   `work-orders.ts#preemptForHigherPriority` (1646–1688) is called by
-   `index.ts#preemptQueuedOrder` (1676), itself called from the live queued
-   loop in `runScheduler` (1309).
-4. **Prompt's suspected missing selection aging / enterprise awareness.**
-   Not present. `work-orders.ts#selectNextQueuedOrder` (1731–1753) uses
-   `STARVATION_WAIT_TICKS` (40), `longestWaitingQueued`, and filters on
-   `(enterpriseId ?? fieldId)`; its live caller is `index.ts:1241`.
-   (F2 above is a *residual quality* gap in how the round-robin is consumed,
-   not the suspected starvation seam.)
-5. Prior audit line numbers for the comparator (work-orders.ts:1539–1540) are
-   stale; the current `compareWorkOrderUrgency` is at 1541–1557 and
-   `sortWorkOrders` at 1559–1603.
+**Fix:** accept an optional `dueDay` on `start_work_order` / `start_work_order`-based tools (or derive the crop window's final day), and stamp `dueDay`/`dueYearIndex` on creation; alternatively state in the doc that overdue rules apply only to dated orders.
 
----
+## F6 — LOW — No starvation telemetry or test; `lat.md` omits the fairness escape
 
-## Verified working (not findings)
+**Evidence class:** `source-verified` (grep) + `probe-verified`.
 
-- `createSchedulerSystem` is the live `scheduler` TickSystem
-  (`index.ts:2282–2711`) and calls `runScheduler` at 2528–2536; tick order is
-  fixed by `lat.md/simulation.md#Tick ordering`.
-- Chosen orders are really settled: `advanceWorkOrder`, seed inventory/expense
-  once-only at dispatch (1440–1504), `postWorkOrderCosts` (2127–2204),
-  `recordCompletedWorkOrder` (2540), `applyCropWorkOrderCompletion` (2689),
-  fail-closed `failCropSettlement` (143–176).
-- Overdue priority bumps are capped by `carry-over.ts#OVERDUE_BUMP_CAP`
-  (`index.ts:2418–2425`); paused orders auto-cancel at 21 days
-  (`AUTO_CANCEL_PAUSED_DAYS`, `index.ts:2354–2369`).
-- Capacity is single-sourced: `capacityResourcesForState`, `availableSlotsFor`
-  and `crewSlotsAfterReserves` bound dispatch (`index.ts:676–716, 1264–1271`);
-  no phantom slot is created for orders.
-- `get_observation` and `get_work_orders` expose queue priority, enterprise,
-  age and fairness before dispatch (`registry/observe.ts:320–359,450–469`).
-- `lat.md/state-model.md#Active domains` domains derive from state presence
-  (`src/farmbench/engine/active-domains.ts#activeDomains`, 11–35); this is the
-  multi-enterprise context the queue arbitrates over, though work-order
-  `enterpriseId` is a separate free string (F1).
+`STARVATION_WAIT_TICKS` is not referenced anywhere under `tests/`. The observation exposes per-order `fairness`, but there is no counter/notice emitted when the escape fires (`selectNextQueuedOrder`), no per-enterprise queue summary, and `lat.md/scheduler.md` never mentions `STARVATION_WAIT_TICKS`.
+
+**Fix:**
+- Emit a `STARVATION_PROMOTED` event or increment a counter in `selectNextQueuedOrder` / `runScheduler`.
+- Add a `schedulerFairness` aggregate (per enterprise: queued, active, completed, maxWaitTicks, preempted, starvationPromoted) to `buildObservation`/`get_action_capacity`, and add it to the reference-year artifact.
+- Document `STARVATION_WAIT_TICKS` and the fairness block in `lat.md/scheduler.md`.
+
+## F7 — LOW — Reference artifact cannot evidence per-enterprise progress
+
+**Evidence class:** `artifact-verified`.
+
+`docs/reference/scripted-year-baseline.json` seed 1 carries only aggregate attempt fields (`outcome`, NAV, `harvestedCropLots`, `finalHash`); it does not report per-enterprise work-order counts, wait times or completions, so it cannot certify the "prioritized without starvation" lens. The seed-1 attempt is also unprofitable with `harvestedCropLots: 0` (not itself an arbitration defect, but it limits what the artifact can show).
+
+**Fix:** extend the reference artifact's attempt record with the `schedulerFairness` summary from F6.
+
+## Summary
+
+| ID | Severity | Finding | Fix location |
+|---|---|---|---|
+| F1 | High | Starvation escape undone by same-tick preemption | `work-orders.ts#preemptForHigherPriority`; `scheduler/index.ts#preemptQueuedOrder` |
+| F2 | Medium | Whole-farm plan never seeds the queue | `farm-plan.ts#recordFarmPlan` / tool registry |
+| F3 | Medium | Crop orders have no enterprise id; priority/enterprise not settable | `work-orders.ts#createWorkOrder`; `start_work_order` schema |
+| F4 | Medium | `activate_work_order` refuses instead of queueing on busy resource | `registry-work-order-activation.ts#activateOperationWorkOrder` |
+| F5 | Low | Generic orders undated → no overdue bump/auto-cancel | `registry-work-orders.ts#createOperationWorkOrder` |
+| F6 | Low | No starvation telemetry/test; doc omits escape | `selectNextQueuedOrder`, `observe-views.ts`, `lat.md/scheduler.md` |
+| F7 | Low | Reference artifact lacks per-enterprise fairness evidence | `scripts/reference-year.ts` / artifact schema |

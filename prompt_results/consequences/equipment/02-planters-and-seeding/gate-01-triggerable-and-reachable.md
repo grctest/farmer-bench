@@ -1,58 +1,30 @@
-# Gate 1 - Triggerable and reachable
+# Gate 1 — Triggerable and reachable
 
-Can public planting/configuration/maintenance/Night paths reach every omission, delay, wrong
-setup, contamination and failure for all three planters?
+Requirement: public planting/configuration/maintenance/Night paths reach every omission, delay, wrong setup, contamination and failure for all three planters.
 
-## Trace record
+## Trace tuple
 
-| Trace field | Evidence |
+| Element | Source-verified trace |
 |---|---|
-| Public tool/action and schema | `plant_field` (order 11, phase `*`), `activate_work_order`, `configure_machine` (47.5), `calibrate_equipment` (69, kind `planter`), `clean_implement` (69.5), `repair_machine` (46), `schedule_maintenance` (47, phase E), `lay_up_machine`/`unlay_machine`/`draw_machine_from_layup` (72.8/72.85/72.86), `order_input`, `buy_machine`/`lease_machine`, `sell_machine`, `list_machine_auction`/`settle_machine_auction`/`relist_machine_auction` **[source-verified]** (`src/farmbench/tools/registry/*`, `tools/registry-work-order-planting.ts`) |
-| Registration/availability predicate | phase gate plus `availableToolsForState`; binding by `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` (plant capability, planter `crop_scope`, `required_power_hp`, delivery, grounding, service, lay-up, lease expiry); attach by `tools/registry-work-order-activation.ts#resolveMachineBinding` |
-| Handler | `tools/registry/field-work.ts#fieldWorkToolEntries` -> `tools/registry-work-order-planting.ts#createPlantingWorkOrder` / `#createZonedPlantingWorkOrder`; `tools/registry/machinery-logistics.ts#calibrateToolEntry`, `#cleanImplementToolEntry`; `tools/registry/machinery-repair.ts#repairToolEntries` |
-| Engine mutation | `engine/crop-completion.ts#applyCropWorkOrderCompletion` -> `#applyPlantCompletion`; `engine/crop-interventions.ts#plantingSeedbedFactor`, `#downForceEstablishmentFactor`; `engine/crop-operations.ts#compactionAfterPass`; `engine/machinery-system.ts#applyCalibrationConsequences`; `engine/machinery.ts#applyMachineWear` |
-| Scheduler/Night caller | `engine/scheduler/index.ts#createSchedulerSystem` (dispatch, completion settlement, `machineWorkRateFactor`); `engine/machinery-system.ts#createMachinerySystem` (wear, breakdown, service, fire, spill, cold, lay-up, calibration notices) |
-| Persisted state | `FieldState.cropStand` (populationFactor, seedQuality, planting fitness, yieldPotentialPerAcre), `field.compaction`, seed-lot inventory, `MachineState.calibrationDays`, condition, engineHours, `WorkOrderEffectData` (seed terms, plate/meter/depth/downforce/weight), `extendedSystems.inputMarketSeedConsumption.workOrderIds` |
-| Observation/alert | planting-window deadlines (`tools/work-order-planning.ts#plantingWindowDeadlines`), `PLANTER_UNCALIBRATED`, `SERVICE_DUE`, `MACHINE_GROUNDED`, `SEED_INVENTORY_SHORTAGE`, crust/replant alerts (`engine/observe-alerts.ts`) |
-| Recovery action | `calibrate_equipment`, `repair_machine`, `schedule_maintenance`, `clean_implement`, `refuel`, replant via `plant_field` (`replant: true`), `order_input`, `lay_up_machine`, `activate_work_order` |
-| Buyer/disposal gate | harvested lot grade/price (`engine/market-sale-paths.ts#settledLotPriceCents`); planter `sell_machine`/auction with `engine/lender.ts#lienSaleGuard` and in-use guard |
-| Ledger/NAV settlement | seed expense at first bind (`engine/input-market.ts#consumeSeedInventoryForPlantOrder`), fuel/repair/cleanout postings, growing-crop NAV (`engine/crop-valuation.ts#growingCropValueCents`), machinery NAV (`engine/scoring.ts#computeNav`) |
-| Exact source symbol | `engine/crop-completion.ts#applyPlantCompletion`; `engine/scheduler/machine-capability.ts#machineCapabilityVerdict`; `engine/machinery-system.ts#applyCalibrationConsequences` |
-| Evidence class | source-verified |
+| Public tools / actions | `plant_field` (order in `registry-work-order-planting.ts#plantFieldToolEntry`); `start_work_order`, `cancel_work_order`; `configure_machine` (`machinery-configure.ts#configureMachineToolEntry`); `calibrate_equipment` and `clean_implement` (`machinery-logistics.ts#calibrateToolEntry`, `#cleanImplementToolEntry`); `repair_machine` (`machinery-repair.ts#repairToolEntries`); `schedule_maintenance` (`machinery.ts` order 47); `manage_shop` (`registry/shop.ts#shopToolEntries`); `lay_up_machine` / `unlay_machine` / `draw_machine_from_layup` (`machinery-logistics.ts`); `sell_machine` (`machinery.ts`); Night `createMachinerySystem` (`machinery-system.ts`) |
+| Registration / availability | All above are in `TOOL_REGISTRY`; `plant_field` availability requires crop/field/catalog; `calibrate_equipment` requires `calibrationKindsForMachine` match (planter→`planter`); `clean_implement` restrict `CLEANABLE_KINDS = {tillage, planter}`; `manage_shop` actions `due/order/open/complete/upgrade/status` |
+| Handler → engine mutation | `plant_field` validates seed plate/meter substring (`PLATE_MISMATCH`/`METER_MISMATCH`), prior-crop cleanout (`TENDER_CLEANOUT_REQUIRED`), frost (`FROST_RISK` or `failedStandRisk`), cold soil (`COLD_SEEDBED_ZERO_YIELD` at predictedSeedQuality<=0) and creates a `plant` work order; completion is `crop-completion.ts#applyCropWorkOrderCompletion`; `configure_machine` mutates `machine.configure` (attachment/options/weight/plate); `calibrate_equipment` stamps `calibrationDays[kind] = dayOrdinal`; `clean_implement` stamps `lastCleanoutDay/Year`, `foulingPct=0`; `lay_up_machine` stamps `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex`; `repair_machine` stamps `outOfService`, `readyTick`, `workshopJobId`; Night applies wear, breakdown, fuel, fire, spills, cold exposure |
+| Scheduler / Night caller | `createSchedulerSystem` dispatches `plant` via `machineCapabilityVerdict` + `operatorQualifiedForOperation`; `runScheduler` → `postWorkOrderCosts`; Night: `createMachinerySystem` (`deliverDueFuel`, `completeReadyRepairs`, `rollMachineFireIgnition`, wear/breakdown, fuel draw, `applyCalibrationConsequences`, `settleMachineSpills`, `runScheduledMaintenance`, `applyMachineLayUp`, `applyMachineColdExposure`, `repossessExpiredLeases`) |
+| Persisted state | `MachineState` (`condition`, `engineHours`, `calibrationDays`, `configure`, `laidUp`, `spill`, `outOfService`, `readyTick`), `FieldState` (`cropStand`, `compaction`, `frostRiskFlag`), `InventoryLotState` (`seedLot`), `WorkOrderState`, `NoticeState`, ledger |
+| Observation / alert | `PLANTER_UNCALIBRATED`, `SERVICE_DUE`, `TYRES_UNCALIBRATED`, `MACHINE_SPILL`, `MACHINE_FIRE`, `cold_seedbed`, `outside_catalog_window`, `plantingWindowDeadlines` |
+| Recovery | `calibrate_equipment`, `clean_implement`, `repair_machine`, `manage_shop`, `schedule_maintenance`, `plant_field` replant (`replant:true`), `buy_machine`/`sell_machine` |
+| Buyer / disposal gate | `sell_machine` (lease, lien, in-use, sprayer residue/spill); crop sale/grade path does not consume seed contamination because the producer/gate is dead |
+| Ledger / NAV | `postLedgerEntry` (seed, repairs, fuel, losses), `repairLedgerOnceKey`/`postOnceKeyedLedgerEntry`, `computeNav` |
+| Evidence class | source-verified (catalog values committed-artifact) |
 
 ## Per-planter reachability
 
-| Path | `planter_8row` | `planter_16row` | `potato_planter_4row` |
-|---|---|---|---|
-| Plant order | yes, opening fleet | yes once bought/leased; 21 d lead; T2 cert required (`engine/equipment-acquisition.ts#machineTierAllowedFor`) | yes once bought/leased; 28 d lead; T2 cert; `crop_scope ["potato"]` enforced by `machineCapabilityVerdict` `CROP_SCOPE_MISMATCH` |
-| Bind power unit | 75 hp tractor (opening) | 150 hp tractor (opening) | 150 hp tractor (opening) |
-| Underpowered refusal | yes, power < 75 | yes, power < 150 | yes, power < 150 |
-| No calibration | yes - missing stamp is overdue from day one (`engine/calibration.ts#calibrationOverdue`) | same | same |
-| Calibration routine | yes - `calibrationKindsForMachine` maps kind `planter` to `['planter']` | same | same |
-| Wrong plate/meter | yes - `PLATE_MISMATCH`/`METER_MISMATCH` from order args | same | same |
-| Wet/cold misuse | yes - trafficability refusal, frost gate, cold-seedbed zero-yield, compaction | same | same |
-| Seed-lot contamination | read at establishment only; no writer | same | same |
-| Breakdown | yes - planter is a machine with condition/hours | same | same |
-| Fire | yes - Night per-machine ignition roll | same | same |
-| Machine spill | **no producer** - `recordMachineSpill` has no caller | same | same |
-| Lay-up / winter | yes - `lay_up_machine`, automatic Night lay-up, cold exposure | same | same |
-| Sale/auction | yes - engine quote, lien, in-use | same | same |
+| Asset | Wrong setup | Omission / delay | Failure | Contamination |
+|---|---|---|---|---|
+| `planter_8row` | Underpowered power unit refused (`IMPLEMENT_INCOMPATIBLE`, `machineCapabilityVerdict`); wrong plate substring refused | Skip `calibrate_equipment` → overdue (missing stamp) → 12% seed error; skip service → 100 h `SERVICE_DUE` | Breakdown (`rollBreakdown`), wet soil compaction, frost stand fail (`plantingFrostStandFails`), fire (0.02/yr night), spill on breakdown | **Not reachable** — no producer of `SeedLotState.contamination`; `seedLotExitGate` has zero callers |
+| `planter_16row` | Same + T2 tier gate (`machineTierAllowedFor`) on `buy_machine`/`lease`; 150 hp binding refusal | Same | Same + larger 4500 kg compaction | **Not reachable** |
+| `potato_planter_4row` | `crop_scope: [potato]` refusal via `CROP_SCOPE_MISMATCH` (`machineCapabilityVerdict`) | Same | Same + potato window/replant trigger | **Not reachable** |
 
-## Gate-specific proof
+## Gate result
 
-- Omission (skip calibration): reachable; the 12% population thinning is read in
-  `crop-completion.ts#applyPlantCompletion` from `calibrationSource.calibrationDays?.['planter']`.
-- Delay (late planting): reachable; `calibratedPlantingYieldFactor` and
-  `finalPlantingCoverage` price lateness and void cover.
-- Wrong setup (underpowered / wrong crop / missing attach): reachable and refused before
-  dispatch.
-- Contamination: only the tender-cleanout path is reachable
-  (`TENDER_CLEANOUT_REQUIRED`, 0.97 establishment and +0.05 weed seedbank on
-  `tenderCleanoutVerified: false`). The persisted seed-lot contamination stamp is not
-  writable anywhere in `src/farmbench`.
-- Failure: planter-level breakdown, fire and service blocks are reachable; row-unit,
-  meter, hydraulic and drive component failures are not separately modeled.
-
-**Verdict: Partially functional.** Every planter reaches planting, calibration, wear,
-breakdown, service, fire, lay-up and sale. Contamination-buyer refusal, component-specific
-failure and machine spills are not reachable through shipped callers.
+**Partially functional.** All setup, timing, wear, breakdown and maintenance triggers are reachable through public tools/Night. The required contamination trigger (N4) is not reachable: no writer stamps `SeedLotState.contamination` and `seedLotExitGate` is uncalled. Fouling refusal is reachable only after one `clean_implement` call establishes the `lastCleanoutDay` baseline.

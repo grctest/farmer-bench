@@ -1,66 +1,129 @@
-# Findings and fixes - crash-consistent WAL replay probe
+# Findings and fixes — crash-consistent write-ahead replay probe
 
-Severity-ranked. No guard weakened, no fixture edited, no source changed.
+Executed 2026-12-29 against the current tree, seed `1`, no provider.
+Evidence classes: `runtime-probed` (scenarios A/B/C) and `source-verified`.
+Ranked by severity.
 
-## F1 - MEDIUM (integrity): transcript rows are not deduplicated on re-commit
+## What passed (for context)
 
-- Evidence: runtime-probed (`/tmp/opencode/probe55.ts`) + source-verified.
-- Where: `src/farmbench/persistence/run-store.ts#appendTranscriptEntriesImpl`
-  (1114-1136) always inserts; the same phase committed twice produced 2
-  transcript rows while day log, snapshot and ledger stayed at 1.
-- Why it matters: the store's own contract says a reflection resolution or a
-  retry may re-commit identical state at the same tick, which is why day logs
-  and snapshots dedupe. Transcript rows have no such key, so a re-commit
-  duplicates them and inflates derived timeline ids on replay.
-- Fix: add a unique key such as `(run_id, tick, phase, round, seq)` (or a row
-  hash with `ON CONFLICT DO NOTHING`) and migrate existing stores. Regression:
-  commit one phase twice with the same transcript slice, assert one row per
-  entry.
+- SIGKILL after Night mutation, before commit → replay reproduces the clean
+  run exactly (hash `23f7d9e4…`).
+- SIGKILL inside a commit transaction → SQLite WAL rolls the partial transaction
+  back; no torn state.
+- SIGKILL after the Night commit → the committed frame is durable and is not
+  re-posted.
+- Exactly-once: 19 postings, unique, identical to the clean run; idempotent
+  re-commit leaves snapshots at 5 and ledger rows at 19.
+- Chain validity: 5 snapshots revalidate, manifest + archive verify, tampered
+  snapshot → `STATE_HASH_MISMATCH`, tampered ledger row → `ROW_HASH_MISMATCH`.
+- Determinism: recovered = clean = fresh seed-1 run (same hash, same score
+  `22,056,774` cents).
 
-## F2 - LOW (contract): durability granularity is the phase, not the Night pass
+---
 
-- Evidence: source-verified.
-- Where: `src/farmbench/engine/tick.ts#runTick` mutates in memory;
-  `src/farmbench/persistence/run-store.ts#commitPhaseImpl` (1274-1307) persists
-  only at the phase boundary; no Night-pass journal exists
-  (`lat.md/finance-night.md` describes in-memory ordered passes).
-- Why it matters: the prompt's first criterion - a journal entry before a
-  Night pass mutates committed state - is not how the system works. Correctness
-  is preserved (deterministic re-run), but a crash loses the whole uncommitted
-  Night rather than resuming at the interrupted pass.
-- Fix: document the phase-granular recovery contract explicitly in
-  `lat.md/persistence.md` and `lat.md/finance-night.md`, or add per-pass
-  checkpoints if partial-Night recovery is ever required.
+## F1 — High — No write-ahead journal exists for a Night pass
 
-## F3 - LOW: the pre-archive WAL checkpoint ignores a busy result
+**Prompt requirement 1 ("Journal exists") is not met.**
 
-- Evidence: source-verified.
-- Where: `src/farmbench/persistence/archive.ts#checkpointSqlite` (116-135)
-  executes `PRAGMA wal_checkpoint(TRUNCATE)` through `db.exec` and discards the
-  returned `(busy, log, checkpointed)` row; `buildRunArchive` (139-160) then
-  hashes the tree while excluding `-wal`/`-shm` as transient.
-- Why it matters: if another connection holds a read lock, the checkpoint can
-  return busy and committed rows may still live only in the WAL, so the archive
-  can be silently incomplete. It still self-verifies against what it contains.
-- Fix: query the pragma result and throw (or retry) when `busy != 0`, and
-  document that archiving requires a quiescent store.
+`src/farmbench/runner/phase-advance.ts#advanceSessionPhase` (L109) calls
+`endPhase(...)` — which mutates state in memory through
+`src/farmbench/engine/tick.ts#runTick` — and only afterwards calls
+`commitSessionPhase` (`src/farmbench/runner/session-commit.ts#commitSessionPhase`,
+L77) → `commitPhaseImpl` (`src/farmbench/persistence/run-store.ts`, L1408).
+`PRAGMA journal_mode = WAL` (`run-store.ts`, L349) is SQLite's transaction
+journal for the *commit*, not a record of the Night pass before mutation.
+Observed: after the SIGKILL, the store had no row anywhere for the in-memory
+Night tick (only 3 snapshots and 2 day-logs).
 
-## F4 - LOW (durability): atomic file write does not fsync the parent directory
+**Impact.** Durability rests entirely on determinism: the Night tick is re-run
+from the last committed snapshot. Any non-deterministic or out-of-band Night
+effect would be silently lost with no journal to replay.
 
-- Evidence: source-verified.
-- Where: `src/farmbench/persistence/atomic-write.ts#writeFileAtomic` (14-40)
-  fsyncs the temp file and renames it, but never fsyncs the containing
-  directory.
-- Why it matters: on POSIX filesystems a power loss after the rename can lose
-  the directory entry even though the file data was synced; the header comment
-  promises "durable file writes".
-- Fix: after `rename`, open the parent directory and `fsync` it (best effort on
-  platforms that allow it), or soften the comment to "atomic replacement".
+**Fix (if the write-ahead contract is wanted):**
+1. `src/farmbench/persistence/migrations.ts` — add version 12 creating
+   `phase_journal (run_id, tick, phase, state TEXT CHECK(state IN ('started','committed')), payload_json, created_at)` plus an index on `(run_id, tick)`.
+2. `src/farmbench/runner/phase-advance.ts#advanceSessionPhase` — before
+   `endPhase(...)`, call a new `store.beginPhaseJournal(runId, tick, phase, payload)`;
+   after `commitSessionPhase`, mark it `committed` (or delete it inside the same
+   transaction in `commitPhaseImpl`).
+3. `src/farmbench/persistence/run-store.ts` — expose
+   `listPendingPhaseJournal(runId)` and clear/complete the row inside
+   `commitPhaseImpl`; on resume, reject or finish a `started` row explicitly.
+4. Update `lat.md/persistence.md` so the durability story names the journal.
 
-## F5 - INFO: stale comment in the bundle writer
+**Alternative (cheaper, if the design is intentional):** record in
+`lat.md/persistence.md` that the durability mechanism is atomic commit +
+deterministic re-tick, and drop the "journal exists" acceptance criterion.
 
-- Evidence: source-verified.
-- Where: `src/farmbench/persistence/archive.ts` (285) says values are lazy
-  `BunFile` blobs, while `collectBundleFiles` (445-470) materializes bytes with
-  `readFile` precisely because some Bun versions do not stream them.
-- Fix: update the comment.
+---
+
+## F2 — Medium — `replay --resume` without `--until-day` verifies nothing
+
+`src/farmbench/cli/commands/replay.ts#runReplayResume` (L253–257) sets
+`resumeIndex = snapshots.length - 1` when `untilDay === undefined`, so
+`resumeFrom` is the newest snapshot and `targetTick = run.state.clock.ticks` is
+the same tick. `replayPerformed` is then `false` and `equal: true` compares a
+state with itself.
+
+**Observed:**
+```
+bun src/farmbench/cli.ts replay <recoveredDir> --resume --strict
+→ resumeTick 4, verifiedTick 4, replayPerformed false, advancedPhases 0, equal true
+```
+An operator checking crash recovery after a SIGKILL can therefore get a green
+"equal" without any replay having occurred.
+
+**Fix:** in `runReplayResume`, when `untilDay === undefined`, either pick a
+target older than the newest snapshot (e.g. `snapshots.length - 2`, replaying the
+last committed phase), or return `exit 2` / a warning when no replay is
+performed (`replayPerformed === false`) — and never report `equal: true`
+against the same frame.
+
+---
+
+## F3 — Medium — No persisted marker distinguishing an interrupted Night pass
+
+`run_meta.status` stays `'running'` whether the process died mid-Night or was
+closed cleanly between phases; there is no `pending_phase` field. Recovery has
+no way to tell whether the last Night pass was interrupted.
+
+**Fix:** same journal as F1, or add `pending_phase_tick INTEGER`,
+`pending_phase TEXT` to `run_meta` in a new migration, set them before the tick
+and clear them in `commitPhaseImpl`; surface them in `readRun` / replay output.
+
+---
+
+## F4 — Low — Snapshot dedupe is a SELECT-then-INSERT over a non-unique index
+
+`src/farmbench/persistence/migrations.ts` v10 creates
+`idx_state_snapshot_dedup ON state_snapshot (run_id, tick, state_hash)` (not
+`UNIQUE`), and `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`
+(L62) selects the existing row then inserts. Correctness currently depends on
+the single-writer run lock (`src/farmbench/persistence/run-directory.ts`) plus
+the enclosing transaction.
+
+**Fix:** make the index `UNIQUE` (after a dedupe/backfill step) and switch the
+insert to `INSERT … ON CONFLICT (run_id, tick, state_hash) DO NOTHING` + read-back,
+mirroring the ledger/event dedupe.
+
+---
+
+## F5 — Low — `truncateRunAfter` resets append watermarks to 0
+
+`src/farmbench/persistence/run-store.ts#truncateRunAfterImpl` (L1306) sets
+`posting_watermark = 0, event_watermark = 0`, forcing a full ledger/event rescan
+on the next commit (documented and idempotent, but O(n) per rollback).
+
+**Fix:** restore the watermarks to the checkpointed state's
+`ledger.postings.length` / `events.length` instead of 0 when the truncated state
+is available to the caller.
+
+---
+
+## Info — `day_log.tick` stores the completed clock, not the produced tick
+
+`advanceSessionPhase` commits `completedClock.ticks` (e.g. 0 and 1 for the
+morning/afternoon commits that produce ticks 1 and 2; 2 for the Night commit
+that produces tick 3). Deliberate, but the timeline can look off-by-one to an
+operator; `lat.md/cli-and-operations.md#Replay and reporting` should state the
+convention explicitly.

@@ -9,10 +9,6 @@ import {
   weedToolForOrder,
 } from '../engine/application-constraints.ts';
 import { axleLimitLb } from '../engine/calibrated-livestock.ts';
-import {
-  SPRAY_REQUIRED_CERTIFICATION,
-  WPS_REQUIRED_CERTIFICATION,
-} from '../engine/scheduler/index.ts';
 import { recordViolation } from '../engine/compliance.ts';
 import { cropOrdinal } from '../engine/crop-operations.ts';
 import {
@@ -59,6 +55,8 @@ import {
   haulComplianceVerdict,
   operatorQualifiedForOperation,
   SPECIALTY_FOR_OPERATION,
+  SPRAY_REQUIRED_CERTIFICATION,
+  WPS_REQUIRED_CERTIFICATION,
 } from '../engine/scheduler/index.ts';
 import {
   type MachineCapabilityVerdict,
@@ -228,7 +226,13 @@ export function activateOperationWorkOrder(
     ],
     [operatorId === null || operatorId.length === 0, 'NO_OPERATOR', { id }],
     [
-      new Set(['active', 'queued', 'reserved']).has(order.status),
+      // A queued order with no machine/operator binding is genuinely unbound:
+      // let the caller bind it instead of returning a no-op OK (F06).
+      order.status === 'active' ||
+        (order.status === 'reserved' && order.machineId !== null) ||
+        (order.status === 'queued' &&
+          order.machineId !== null &&
+          order.operatorId !== null),
       'OK',
       { id, alreadyScheduled: true },
     ],

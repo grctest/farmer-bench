@@ -1,0 +1,1 @@
+PROGRESS day=125 clock={"yearIndex":0,"day":124,"phase":"morning","ticks":492}

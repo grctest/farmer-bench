@@ -1,38 +1,123 @@
-# Verification — livestock worker (`livestock` role)
+# Verification
 
-## Method
+Re-verified from the current tree on **2026-12-30** against `src/` and `lat.md/`. No runtime
+probe, no `bun test`, no full check chain and no live provider were used. Every row below is
+`source-verified`.
 
-Source-first audit of the current codebase. Read the non-test `lat.md/*.md` design docs (excluding `lat.md/tests/**`, `lat.md/.cache/**`), root `README.md` and `CHANGELOG.md` first; then re-derived each stage from current source starting at the tool registry and following handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Every named helper was searched for live callers. The prior report in this folder was treated as a historical lead only, not as evidence of current status.
+## Evidence classes
 
-## Evidence basis
+| Class | Meaning | Used for |
+|---|---|---|
+| `source-verified` | read directly in the current tree on 2026-12-30 | every stage claim in this report |
+| `committed-artifact` | committed tests / prior reports | pointers only; never proof of today's behaviour |
+| `historical` | the 2026-12-28 report and the prompt's implementation notes | prior finding ids only |
+| `runtime-probed` | **none** | — |
 
-- **Seed / ruleset / opening / horizon:** source-resolved run config `rulesetId = 'realism_v1'`, livestock detail `individual`, difficulty default `standard` (difficulty tier), canonical opening `standard` with no `state.labour` hands, 365-day / 4-phase / 1,460-tick horizon (`engine/run-config.ts`, `engine/scenario.ts`, `core/calendar.ts`, `engine/clock.ts`). The prior seed `farmbench-audit-livestock-01` is a **historical lead**; it was not replayed.
-- **Evidence classes:** all six current findings are **source-verified** (current file/symbol reads). Resolved items and the prior ledger are **historical**. Nothing in this report is **runtime-probed**. Committed artifacts and `lat.md` prose are dated evidence, not proof of today's behavior.
+Audit metadata: seed = none used (no probe); ruleset = standard; opening scenario = canonical
+`standard`; horizon = 365 days for source arithmetic only.
 
-## Checked (source-verified)
+## Source symbol anchors
 
-- Identity: `role: 'livestock'` accepted by `hire_worker`; band 1600–2800¢/hr keyed by `ROLE_WAGE_BAND.livestock → 'livestock'` band in `catalog/data/labour/labour.json`; caller wage outside band refused (`tools/registry/labor.ts:342-356,430-486`).
-- Specialties: `WORKER_SPECIALTIES.milker/stockperson.minSkill = 0.5`; `setWorkerSpecialty` gate; `SKILL_REQUIRED_FOR_CARE_TASK`/`SPECIALTY_FOR_CARE_TASK`/`SPECIALTY_TASK_REQUIREMENTS`/`SPECIALTY_FOR_OPERATION.milking`; `FIELD_WORK_MIN_SKILL = 0.5`.
-- Duties: all 11 duty kinds accepted by `isCareTask`; `setStandingDuty` and `runDutyRound` eligibility, cash, ledger and care stamp; `advanceStandingDuties` attendance, pay deduction, morale/reliability, `DutyCompletionRecord` statuses and `DUTY_*` notices.
-- Welfare: 7-day bedding window in `careStatus`/`beddingStalenessPenaltyPerDay` applied nightly in `livestock-tick.ts:564-578`; welfare index reads the same care signal.
-- Muster work: `night_check`/`lambing_watch` specs (critical, escalation below 0.8, 1.25 night premium), `planChore` gates and pay, `nightWorkExposure`/recovery consumption in `labor-system.ts`.
-- Skills/certs/training: `train_worker` cost + gain; `attemptCertification` fee/pass/cooldown; `CERT_EXAM_IDS` (incl. `livestock_safety`, `vet_assistant`); `vet_assistant` gate in `runHealthDiagnostic` when a named worker is passed.
-- Payroll/retention: `updateWorkerDay`, `settleWorkerPay`, `wagesPayableCents`, `pay_payroll` once-only semantics, `payrollPenaltyCents`, `workersCompPremiumCents`, `moraleBand`, `resignationRisk`, Night quit lottery.
-- Safety/PPE: `rollInjury` (module-private, live via Night), `rollWorkerIllness`, `workerAvailable` injury/illness gates, `ppeHazardFactor`.
-- Performance/review: `workerPerformanceTier`, `coachWorker`, `warnWorker`, `setAutonomyPolicy`, `taskReviewScore`, `verifyTask`, `FOREMAN_TASK_ALLOWLIST` (`feeding_assist` in, vaccinate/vet not task kinds), `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`.
-- Observation: `buildObservation` → `readiness[]`/`herdCare[]` fields, `standingDutyAlerts`, enabling-tool hints and non-destructive rejection codes.
-- Durability/scoring: `assertStateInvariants`, `assertStandingDutiesState`, `assertWithholdingReconciled`, `assertLedgerBalanced`, `outstandingObligationsCents` wage liability, snapshot round-trip of standing keys.
+| Anchor | File | Symbol | Exported | Occurrences in file |
+|---|---|---|---|---|
+| `src/farmbench/engine/labor.ts#WorkerState` | yes | yes | yes | 12 |
+| `src/farmbench/engine/labor.ts#workerAvailable` | yes | yes | yes | 2 |
+| `src/farmbench/engine/labor.ts#updateWorkerDay` | yes | yes | yes | 2 |
+| `src/farmbench/engine/labor.ts#settleWorkerPay` | yes | yes | yes | 1 |
+| `src/farmbench/engine/labor-system.ts#createLaborSystem` | yes | yes | yes | 1 |
+| `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | yes | yes | no (module-internal) | 4 |
+| `src/farmbench/engine/labor-system.ts#rollInjury` | yes | yes | no (module-internal) | 2 |
+| `src/farmbench/engine/workforce.ts#WORKER_SPECIALTIES` | yes | yes | yes | 10 |
+| `src/farmbench/engine/workforce.ts#CERT_EXAM_IDS` | yes | yes | yes | 2 |
+| `src/farmbench/engine/workforce.ts#attemptCertification` | yes | yes | yes | 2 |
+| `src/farmbench/engine/workforce.ts#setStandingDuty` | yes | yes | yes | 1 |
+| `src/farmbench/engine/workforce.ts#workerSkillFactor` | yes | yes | yes | 1 |
+| `src/farmbench/engine/labour-management.ts#hireWorker` | yes | yes | yes | 1 |
+| `src/farmbench/engine/labour-management.ts#trainWorker` | yes | yes | yes | 1 |
+| `src/farmbench/engine/task-assignments.ts#TASK_KIND_SPECS` | yes | yes | yes | 3 |
+| `src/farmbench/engine/task-assignments.ts#noShowProbFor` | yes | yes | yes | 2 |
+| `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` | yes | yes | yes | 2 |
+| `src/farmbench/engine/delegation.ts#delegateWorkOrder` | yes | yes | yes | 1 |
+| `src/farmbench/engine/delegation.ts#verifyTask` | yes | yes | yes | 1 |
+| `src/farmbench/engine/crew-morale.ts#moraleBand` | yes | yes | yes | 1 |
+| `src/farmbench/engine/crew-morale.ts#resignationRisk` | yes | yes | yes | 1 |
+| `src/farmbench/engine/worker-performance.ts#workerPerformanceTier` | yes | yes | yes | 5 |
+| `src/farmbench/engine/worker-performance.ts#coachWorker` | yes | yes | yes | 1 |
+| `src/farmbench/engine/worker-performance.ts#warnWorker` | yes | yes | yes | 1 |
+| `src/farmbench/engine/worker-performance.ts#setAutonomyPolicy` | yes | yes | yes | 1 |
+| `src/farmbench/engine/labour-management.ts#payrollPenaltyCents` | yes | yes | yes | 1 |
+| `src/farmbench/engine/labour-management.ts#workersCompPremiumCents` | yes | yes | yes | 1 |
+| `src/farmbench/tools/registry/labor.ts#laborToolEntries` | yes | yes | yes | 1 |
+| `src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries` | yes | yes | yes | 1 |
+| `src/farmbench/tools/registry/labor-performance.ts#laborPerformanceToolEntries` | yes | yes | yes | 1 |
+| `src/farmbench/tools/registry/workforce.ts#workforceToolEntries` | yes | yes | yes | 1 |
+| `src/farmbench/tools/registry/delegation.ts#delegationToolEntries` | yes | yes | yes | 1 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 2 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 4 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 5 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 1 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 1 |
+| `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` | yes | yes | yes | 2 |
+| `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS` | yes | yes | yes | 2 |
+| `src/farmbench/engine/reputation.ts#regulatorStandingView` | yes | yes | yes | 1 |
+| `src/farmbench/engine/work-windows.ts#workWindowGateForOrder` | yes | yes | yes | 1 |
 
-## Not run (operator constraints)
+`runNightDomainPasses` and `rollInjury` are module-internal helpers in `labor-system.ts`; being
+unexported is expected and is not a defect (the prior report's F-01/F-02 are therefore
+withdrawn). Their live callers are `createLaborSystem` and the Night injury hook.
 
-- No `bun test`, full check chain, CI, or any test harness.
-- No live model provider / LLM API call.
-- No fixed-seed public-dispatcher probe (not authorized). **Runtime behavior was not re-probed**; source-derived arithmetic can prove the cost/settlement asymmetry in LW-01 and the exposure bookkeeping in LW-13, but cannot prove a seeded dispatcher path succeeds.
-- No source, test, catalog, config or `lat.md/` file was modified. Only the ten report markdown files in this folder were written.
+## Source files cited (all present)
 
-## Confidence and limitations
+- `src/farmbench/engine/labor.ts`
+- `src/farmbench/engine/labor-system.ts`
+- `src/farmbench/engine/workforce.ts`
+- `src/farmbench/engine/labour-management.ts`
+- `src/farmbench/engine/task-assignments.ts`
+- `src/farmbench/engine/scheduler/capacity.ts`
+- `src/farmbench/engine/scheduler/index.ts`
+- `src/farmbench/engine/delegation.ts`
+- `src/farmbench/engine/crew-morale.ts`
+- `src/farmbench/engine/worker-performance.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/work-windows.ts`
+- `src/farmbench/engine/care.ts`
+- `src/farmbench/engine/herd-health-programme.ts`
+- `src/farmbench/engine/routine-husbandry.ts`
+- `src/farmbench/engine/dairy-operations.ts`
+- `src/farmbench/engine/livestock-tick.ts`
+- `src/farmbench/engine/safety.ts`
+- `src/farmbench/tools/registry/labor.ts`
+- `src/farmbench/tools/registry/labor-payroll.ts`
+- `src/farmbench/tools/registry/labor-performance.ts`
+- `src/farmbench/tools/registry/workforce.ts`
+- `src/farmbench/tools/registry/delegation.ts`
+- `src/farmbench/tools/registry/animal-care.ts`
+- `src/farmbench/tools/livestock/registry-livestock.ts`
 
-- The evidence is static. `rollInjury` is module-private (live only through `createLaborSystem`), and some gates are enforced in several maps (`SPECIALTY_FOR_OPERATION`, `SPECIALTY_FOR_CARE_TASK`, `SPECIALTY_TASK_REQUIREMENTS`) rather than one — see LW-16.
-- LW-01 and LW-15 are derived from the absence of a `pay()`/`creditCareReserves()` call on the Night path while the same calls exist on the manual path; this is a source-level absence proof, not a measured cash delta.
-- Economic viability is explicitly **not** established. No profitability figure is inferred from the scripted reference, one seed, or generic reference economics.
-- The prompt's historical LW-02..LW-12 were not individually archived in the target folder; findings were re-derived from source and numbered LW-13 onward.
+## lat.md references
+
+All of the focus documents named in the prompt resolve in `lat.md/`: `machinery-labor.md`,
+`livestock.md`, `livestock-systems.md`, `nutrient-herd-detail.md`, `core-primitives.md`,
+`state-model.md`, `invariants.md`, `scheduler.md`, `simulation.md`, `finance.md`,
+`finance-night.md`, `scoring.md`, `compliance-trade.md`, `community-welfare.md`,
+`tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, plus root `README.md`
+and `CHANGELOG.md`.
+
+## What was not run
+
+- No fixed-seed dispatcher probe (so no `runtime-probed` claims).
+- No `bun test`, no full check chain, no live model provider.
+- No 365-day or second-season run; repeatability and economic claims are source arithmetic
+  only.
+
+## Summary
+
+- Anchors checked: 41, missing: 0.
+- Anchors unexported: 2 (expected module-internal helpers, not defects).
+- Findings raised: LW-01..LW-07 (2 High, 4 Medium, 1 Low).
+- Runtime probes: 0.

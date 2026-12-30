@@ -1,38 +1,52 @@
-# Stage 12 — Profit, invariants and repeatability (`dads_place_240`)
+# Stage 12 — Profit, invariants and repeatability
 
-**Claim audited**: reconcile a 365-day ownership through purchase/rent, closing, improvement, rent/revenue and sale/renewal; repeat a second season to prove soil/history/zone/tenure persist and `assertStateInvariants` holds; report technical support and economic viability separately.
-
-**Stage verdict**: **Partially functional** — technical repeatability is supported by source; economic viability is **not verifiable** and source arithmetic indicates the entity is not self-funding from the standard opening.
+**Verdict: Partially functional (source-derived; runtime not re-probed).**
+The ownership carry loop is wired end to end: purchase/finance, closing, property tax, tile and amenity investment, lease/revenue, and sale/renewal all persist and settle; NAV reconciles through `computeNav`/`computeDetailedNav`/`forcedLiquidationBreakdown`; and `assertStateInvariants` runs at night close and on snapshot reads. No fixed-seed 365-day or second-season run was executed, so runtime repeatability and economic viability are unproven (DP-12). Source arithmetic shows two economic distortions (DP-01 interest invisibility, DP-10 soil write-down).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| Tick/invariant cadence | `tick.ts#runTick`, `facade.ts#endPhase` (night-only invariant check by default), `state/invariants.ts#assertStateInvariants` on night close and snapshot reads | source-verified | Pass |
-| Land buckets survive | `scoring.ts#landMarketValueCents`, `#outstandingObligationsCents`, `#environmentalQualityBreakdown`; `assertNavBreakdownReconciles` | source-verified | Pass |
-| History persistence | `field-history.ts` 4-season bound; `withFieldHistoryOncePerCropYear`; zone histories bounded 4 seasons | source-verified | Pass |
-| Zone/soil/tenure persistence | zones on `FieldState.zones`, soil on `FieldState.soil`, tenure on `LandParcelState.tenure`; all canonical state | source-verified | Pass |
-| Year rollover | `clock.ts#advancePhase` rolls day 365 → next `yearIndex`; `water-rights.ts#normalizeWater` annual reset; `renewLeasesOnNoticeDay` day-185 renewal | source-verified | Pass |
-| Cash invariant | `assertLedgerBalanced` and `finance.cashCents = accountBalanceCents(ledger,'cash')` after every sale/buy | source-verified | Pass |
-| Guard paths fail safely | below-reserve bid, insufficient funds, lien, crop-stand block, duplicate lease ids, already-held parcel all return specific codes without mutation | source-verified | Pass |
+| Gate | Evidence | Class |
+|---|---|---|
+| `computeNav` / `computeDetailedNav` / `forcedLiquidationBreakdown` cover land, obligations, leases, quality | `engine/scoring.ts:1141,1486,2045` | source-verified |
+| Owned parcel market value in NAV; leased contributes contracted rent only | `scoring.ts:1620-1665` | source-verified |
+| Property tax accrues on day 1 at 3,700¢/owned acre/yr → 888,000¢ for dads | `engine/property-tax.ts:9-60`; `calibrated-finance.ts:452` | source-verified |
+| Land mortgage: 154,713,600¢ at 6.25%, 3,650-day term; interest accrues to the excluded twin | `leases.ts:93-112`; `finance.ts:560` | source-verified (DP-01) |
+| `assertStateInvariants` land/mortgage/finance checks | `state/invariants.ts:1690-1715,1839-1848` | source-verified |
+| Tile/amenity investment persists in `field.drainage`/`field` and survives tick | `tile-drainage.ts`; `automation.ts` | source-verified |
+| Soil, history, zones, tenure persist across a crop-year rollover (`advancePhase` day 365 → yearIndex+1) | `clock.ts#advancePhase`; `simulation#Phase clock` | source-verified |
+| Year-end sale gain re-derived from persisted basis and holding period | `tax.ts:1108-1200` | source-verified |
+| No fixed-seed runtime / second-season evidence | verification process | source-verified (DP-12) |
 
-## Full trace (365-day ownership, source-derived)
+## Trace
 
-1. **Day 0 / opening**: standard opening has 10,000,000¢ cash, 5,000,000¢ operating line, one 40-ac home lease. `dads_place_240` is not held; its field does not exist.
-2. **Acquire**: `create_lease` (rent ~STORY_COUNTY default) or `buy_land`. `buy_land` requires 38,678,400¢ down in cash (F-01); auction sale (days 120–135) requires ~193,392,000¢ cash.
-3. **Improve**: `install_tile` = 22,800,000¢; `apply_soil_amendment`/lime/plan tools available.
-4. **Produce**: field soil (silt_loam from B+), history, rotation acceptance, trafficability, drainage all feed agronomy and harvest; no crusted/compacted/stony write-down beyond the published NAV soil-quality rule.
-5. **Settle**: lease rent days 1/215 via Night; crop sale posts cash; land NAV = market value if owned, liability if leased; capital gain posts on sale.
-6. **Repeat**: second season reads the same persisted field/parcel/history/soil/zone/tenure; ring buffers capped at four seasons; invariants run at each night close. `assertStateInvariants` is a single fail-fast gate reached on every night close and snapshot read.
-7. **Terminal**: scoring returns holding and forced-liquidation bases; forced basis applies land haircut 0.9; `terminalSettlementPosting` posts payouts only on the forced basis.
+| Element | Evidence |
+|---|---|
+| Public tools | `buy_land`, `install_tile`, `plant_field`, `harvest_field`, `sell_land`, `get_lease_status`, `get_land_auctions` |
+| Engine mutation | state persists across `runTick` and year rollover; `assertStateInvariants` at night close |
+| Night caller | finance composer (`finance-system.ts`), `lending-night.ts`, `obligations-night.ts`, `automation.ts` |
+| Persisted state | `land.parcels`, `leases`, `fields`, `drainage`, `fieldHistory`, `zones`, `finance`, `ledger` |
+| Observation | `buildObservation` each round; `get_nav_breakdown` (reconciled) |
+| Ledger/NAV | dual-basis NAV; terminal forced-liquidation settlement posting |
+| Invariants | single `assertStateInvariants` gate |
 
-## Economic reconciliation (source-derived, not runtime)
+## Source-derived economics (`dads_place_240`, 365 days, cash, no crop)
 
-- Outlay to own: 193,392,000¢ purchase+closing (+ optional 22,800,000¢ tile). Annual interest on an 80% LTV land mortgage at `fsaDirectOwnership.ratePct = 6.25` would be ≈9.7M¢/yr on 154,713,600¢ principal — before principal.
-- Revenue is bounded by 240 acres of B+ corn/soy at catalog yields/prices; the published scripted reference year is not a proxy for parcel profitability (and the committed reference attempts are marked `profitable: false` per `scoring.md`). No authorized fixed-seed run was performed.
-- **Conclusion**: technical support is verifiable; economic viability is **not verifiable** and the standard-opening cash gap makes self-funded acquisition implausible within one 365-day season. Do not read the scripted reference as proof of profitability.
+| Item | cents |
+|---|---|
+| Purchase price + 2% closing | 193,392,000 |
+| Property tax (240 ac × 3,700) | 888,000 |
+| 80% LTV land mortgage | 154,713,600 |
+| Mortgage interest accrued (6.25%, invisible to NAV today) | ≈ 9,669,600 |
+| Fresh-loam soil-quality NAV write-down | −848,640 |
+| Default tile install | 22,800,000 |
+| Engine lease rent (B+ 25,533¢/ac × 240) | 6,127,920 |
 
-## Findings carried here
+**Technical support:** all twelve stages are wired at source; defects DP-01/DP-02/DP-03 are material. **Economic viability: not established** — no runtime evidence; generic reference profitability was not used as evidence.
 
-- **F-01 (High)** — economic unreachability from the standard opening.
-- **F-02 (Medium)** — `assertLand` does not assert field existence/acreage/feature parity, so a forged parcel↔field mismatch would pass the invariant gate on both seasons.
+## Findings
+
+- **DP-01 (High)** — land-mortgage interest invisible to NAV.
+- **DP-02 (Medium)** — auction purchase basis not recorded.
+- **DP-03 (Medium)** — post-185 lease notice deadline.
+- **DP-12 (Medium)** — no 365-day or second-season runtime probe.
+

@@ -1,38 +1,52 @@
-# Stage 9 — Settlement and ledger/NAV
+# Stage 09 — Settlement and ledger / NAV
 
-**Verdict: Partial.** The posting mechanics are sound (one debit, one credit, no second charge), but the cross-year booking-id defect (CT-08) breaks year-boundary settlement durability for a repeated booking.
+**Verdict: Fully functional (source-verified).**
+The immediate and booked paths each post one `contractor_expense` debit and one
+`cash` credit for `ratePerAcre × acres`, the work-order path does not charge a
+second time, and the expense and durable field change both flow into NAV via
+`scoreFarmRun`. The +2 stand is applied once and persists in state.
 
 ## Evidence matrix
 
-| # | Material claim | Evidence class | Source |
-|---|---|---|---|
-| 9.1 | `contractor_expense` is a real expense account in the chart of accounts | source-verified | `src/farmbench/engine/ledger.ts#CHART_OF_ACCOUNTS` L95 |
-| 9.2 | Immediate settlement posts one entry: debit `contractor_expense` (or `structures` for tiling), credit `cash`, amount `round(ratePerAcre × acres)` | source-verified | `hire-contractor.ts` L1211–1226 |
-| 9.3 | Booked settlement posts the same entry once from the persisted `amountCents` and then deletes the booking | source-verified | `src/farmbench/engine/coop-system.ts#settleDueContractorBookings` L1414–1454 |
-| 9.4 | The completed contractor work order does not trigger a second charge: no settlement consumer prices completed `till` orders, and the only cash writes are the two above | source-verified | `hire-contractor.ts` L1232–1271 (order appended after the ledger); `coop-system.ts` L1414–1437 |
-| 9.5 | NAV counts the expense through cash and counts a live booking as an outstanding obligation until Night removes it, so booking → settlement is NAV-neutral except for the field effect | source-verified | `src/farmbench/engine/scoring.ts#outstandingObligationsCents` L1549–1585; `#scoreFarmRun` L1291–1367 |
-| 9.6 | The only field-state channels that price into NAV are soil-quality (compaction, deep compaction, stone, N/P/K) and structure/standing-style buckets; residue and organic matter are not NAV buckets | source-verified | `scoring.ts#environmentalQualityBreakdown` L569–755, `SOIL_QUALITY_CENTS_PER_ACRE` L406 |
-| 9.7 | Honouring a booking applies +2 standing once; the immediate path applies +2 once per hire | source-verified | `coop-system.ts` L1427–1454; `hire-contractor.ts` L1262–1276 |
-| 9.8 | Booking, field effect, expense and reputation are persisted in `state.scheduled`, `state.fields`, `state.ledger`/`finance` and `state.reputation`, and are carried across the year boundary via `dueYearIndex` | source-verified | `record-state.ts#ScheduledItemState` L64–119; `coop-system.ts` L1144–1151; `hire-contractor.ts` L614, L641–644 |
-| 9.9 | Invariants validate the persisted booking and the ledger balance after each tick | source-verified | `src/farmbench/engine/state/invariants-extra.ts#assertScheduledItems` L754–774; `src/farmbench/engine/tick.ts#runTick` L105–119 |
+| Requirement | Path | Engine | Persisted state | Observation | Source symbol | Class |
+|---|---|---|---|---|---|---|
+| Immediate till posts once at `ratePerAcre × acres` | `hire_contractor` | `postLedgerEntry(..., contractor_expense debit, cash credit, amountCents=costCents)`; `finance.cashCents = accountBalanceCents(ledger,'cash')` | `ledger`, `finance.cashCents` | `data.costCents`, `ratePerAcre` | `hire-contractor.ts:1433-1447`; `ledger.ts#postLedgerEntry` | source-verified |
+| Booked till posts once at locked cost | Night `settleDueContractorBookings` | posts `item.amountCents` to `contractor_expense`/`cash`; guarded by notice id and item removal | `ledger`, `finance.cashCents` | `CONTRACTOR_BOOKING_SETTLED` | `coop-system.ts#settleDueContractorBookings` | source-verified |
+| County units / integer money | both | `ratePerAcre` is whole dimes; `costCents = round(ratePerAcre * acres)` with integer acres | — | `costCents` | `hire-contractor.ts:893` | source-verified |
+| Work-order completion does not charge again | immediate | complete order is appended with no effectData/machine; scheduler skips complete orders; no second ledger entry | `state.workOrders` | — | `scheduler/index.ts`, `hire-contractor.ts` | source-verified |
+| +2 honouring applied once | immediate and booked | `adjustReputation(..., COUNTERPARTY.contractor, 2, ...)` once at the end; booked path guarded by notice id + removal | `state.reputation.counterparties.contractor` | `reputationDelta: 2`, `contractorReputationScore` | `hire-contractor.ts:1486`; `coop-system.ts:1583` | source-verified |
+| Expense and field change counted in NAV | `scoreFarmRun` | `computeNav` sums cash (reduced by the debit) plus `environmentalQuality` (soil strength/compaction) | terminal state | breakdown | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeNav`, `#environmentalQualityBreakdown` | source-verified |
+| State invariant gate runs | Night close | `assertStateInvariants` includes `assertScheduledItems` (validates contractor booking rows, unique composite ids, positive amounts/quantities, known service, existing field) and `contractorCapacityPct` 0..100 | — | — | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `invariants-extra.ts#assertScheduledItems` | source-verified |
+| Persists across tick and year boundary | all | ledger, finance, reputation, fields, scheduled items, programsState funds markers are all part of `FarmState`; no in-memory cache | yes | — | `FarmState` (`src/farmbench/engine/state/types.ts`) | source-verified |
 
-## Full trace
+## Trace
 
-- **Public tool/action and exact schema.** `hire_contractor`; settlement at Night.
-- **Registration and availability predicate.** As Stage 1.
-- **Handler.** `hireContractorToolEntry.tool.invoke`; `settleDueContractorBookings`.
-- **Engine mutation.** Ledger + cash; booking removal; reputation.
-- **Scheduler/Night caller.** `runNightDomainPasses` → `settleDueContractorBookings` (`labor-system.ts` L550–555).
-- **Persisted state and invariants.** Ledger entries, cash, scheduled items, reputation; validated each tick.
-- **Observation/alert.** `CONTRACTOR_BOOKING_SETTLED` notice; ledger and cash readable in finance views.
-- **Ledger/NAV.** One debit/credit pair per job; booking liability until settled.
-- **Exact source symbol.** `postLedgerEntry`, `accountBalanceCents`, `settleDueContractorBookings`.
-- **Evidence class.** source-verified.
+1. **Immediate path.** The handler computes `costCents = round(ratePerAcre*acres)`,
+   refuses if `cashCents < costCents`, applies the till effect, posts one balanced
+   `journal` entry, writes back `finance.cashCents` from the ledger balance, appends
+   a complete contractor order (which the scheduler ignores because it is already
+   complete), adds the current-week crew-day marker and adjusts reputation +2.
+   There is no second charge in the same file or in the scheduler at completion.
+2. **Booked path.** `createLaborSystem`'s Night pass calls
+   `settleDueContractorBookings`. On success it applies the till effect, posts
+   `item.amountCents` to `contractor_expense`/`cash`, removes the scheduled row and
+   applies +2. The `noticeId` guard prevents double processing on a replayed state.
+3. **NAV.** `scoreFarmRun` computes opening and terminal NAV. The `cash` drop from
+   the fee lowers terminal NAV; the `environmentalQualityBreakdown` bucket prices
+   soil quality and compaction (and the residue compliance bucket for lab results),
+   so a durable field-state change is represented in NAV rather than vanishing into
+   the expense. The `contractor_expense` ledger entry itself is not re-priced as an
+   asset.
+4. **Durability.** Everything that changes lives in `FarmState` (`ledger`,
+   `finance`, `fields`, `reputation`, `scheduled`, `programsState.funds`,
+   `workOrders`). `assertStateInvariants` runs at night close; the contractor
+   booking invariant accepts the persisted row's shape. The year boundary is
+   handled by `dueYearIndex` on scheduled rows and by the year-scoped seeded pool
+   and marker keys.
 
 ## Findings
 
-- **CT-08 (Medium)** cross-year booking-id reuse can strand a booking permanently (detailed in Stage 7).
-
-## Assessment
-
-The double-charge worry is closed: the immediate path posts at hire, the booked path posts at Night, and no other consumer prices a completed contractor till order. NAV is coherent (`cash` falls by the cost, the booking liability disappears), and the booking survives ticks and the year boundary through `dueYearIndex`. The only durability defect is the id/notice collision in CT-08, which belongs to the settlement failure path.
+- None specific to this stage. Two adjacent items: F-04 (capacity release after
+  settlement) and the note in Stage 07 that booked till settlement does not leave
+  a `till` work-order record in `state.workOrders` (the field state, ledger and
+  notice are the durable evidence).

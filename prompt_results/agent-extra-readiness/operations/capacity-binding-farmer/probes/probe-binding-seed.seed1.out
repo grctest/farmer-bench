@@ -1,0 +1,79 @@
+{
+  "scenarioA_unconfiguredQueue": {
+    "plantCode": "QUEUED",
+    "workOrderStatus": "queued",
+    "queuedReason": "phase_capacity",
+    "enablingTool": "activate_work_order",
+    "seedBefore": 3600,
+    "seedAfterQueue": 3600,
+    "seedUntouchedByQueue": true,
+    "activateQueued": {
+      "code": "OK",
+      "data": {
+        "id": "WO-001",
+        "alreadyScheduled": true
+      }
+    },
+    "explicitAttachmentFieldCall": {
+      "code": "FIELD_CROP_WORK_PENDING",
+      "seedAfterCall": 3600
+    }
+  },
+  "scenarioB_boundCancelSeam": {
+    "configureCode": "OK",
+    "plantCode": "OK",
+    "workOrderStatus": "active",
+    "seedBefore": 3600,
+    "seedAfterBind": 0,
+    "seedDrop": 3600,
+    "seedSettled": true,
+    "postingsAtBind": [
+      "Order input seed-barley",
+      "Crop seed expense barley (zones Z-01,Z-02)"
+    ],
+    "progressPctWhenCancelled": 0,
+    "cancelCode": "OK",
+    "cancelStatus": "cancelled",
+    "seedAfterCancel": 0,
+    "postingsAfterCancel": [
+      "Order input seed-barley",
+      "Crop seed expense barley (zones Z-01,Z-02)"
+    ],
+    "seedReversedOnCancel": false
+  },
+  "scenarioC_queuePromotion": {
+    "tillActivateCode": "OK",
+    "plantCode": "QUEUED",
+    "workOrderStatusAtCreation": "queued",
+    "seedBeforeQueue": 3600,
+    "seedAfterQueue": 3600,
+    "seedUntouchedWhileQueued": true,
+    "afterTick": {
+      "status": "active",
+      "machineId": "utility_tractor_75",
+      "operatorId": "W-owner",
+      "seedSettled": true,
+      "seedQuantity": 0,
+      "seedConsumedOnce": true,
+      "postings": [
+        "Order input seed-barley",
+        "Crop seed use barley (work order WO-002)"
+      ]
+    }
+  },
+  "scenarioD_explicitAttachmentDropped": {
+    "code": "NO_CAPABLE_EQUIPMENT",
+    "workOrderStatus": "proposed",
+    "enablingTool": "configure_machine",
+    "seedBefore": 3600,
+    "seedAfter": 3600,
+    "ordersAfter": [
+      {
+        "id": "WO-001",
+        "status": "proposed",
+        "machineId": null,
+        "operatorId": null
+      }
+    ]
+  }
+}

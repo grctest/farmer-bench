@@ -1,43 +1,68 @@
 # Stage 8 — Profit and repeatability
 
-**Header:** seed `--seed 1` (no dispatcher probe); ruleset `realism_v1`; opening `scenario.ts#buildStartingState` (10,000,000c cash, 40-acre base field, two zones, fleet/structures/herds); active domains `farm, livestock, machinery, storage`; horizon 365 days / 4 phases / 1,460 ticks. Claims are `[source-verified]` unless otherwise tagged; arithmetic is `[source-derived]`.
+## Scope
 
-**Stage verdict: Partially functional (source-verified wiring; economic viability conditional; runtime not re-probed).** Cash, receivables, inventory and NAV are post-once through real ledger call sites, the invariant hub runs on each tick and persisted read, and a second batch/sale cycle plus a year boundary are mechanically supported. No permanent profitability is established: the flower finished-good prices are in-code provisional estimates (VA-06), profitability depends on the harvest-value haircut `flowerCutHoursValueFactor`, and per-line capacity/cooler capacity bound the plot size.
+Reconcile raw stems, line capital, labour/energy, spoilage, packaging and value-added revenue into
+cash, receivables, inventory and NAV; repeat a second batch/sale cycle and a year boundary, keeping
+technical support separate from economic viability.
+
+## Audit record
+
+- Seed: `1` (not executed) · Ruleset: `realism_v1` · Opening: `standard` ·
+  Active domains: `farm`, `livestock`, `machinery`, `storage` · Horizon: 365 d × 4 phases
+- Evidence class: `source-verified` only · runtime: not re-probed
 
 ## Evidence matrix
 
-| Gate | Public tool / exact schema | Registration & availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger/NAV settlement | Exact source symbol | Evidence class | Status |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed / executable | `build_processing_line`, `process_value_added_batch`, `sell_product`, `sell_direct`, `get_value_added_status`, `dispose_expired_finished_good`, `get_nav_breakdown` | Phase `M/A/E` mutations, `*` reads; `sell_product` exposed on value-added inventory | Synchronous handlers returning replacement state | Ledger postings + inventory + structures + valueAdded seams | Night: `advanceProcessingNight`, `advancePostharvestNight`, `advanceFlowerEnterpriseNight` | `assertStateInvariants` hub → `assertValueAddedState`, `assertHistoryAndGradedLots`, `assertCertifications` (invariants.ts:144,158,209) | `get_value_added_status` + `get_observation` alerts | `postLedgerEntry`, `postOnceKeyedLedgerEntry`; `computeDetailedNav` inventory/structures buckets | `engine/state/invariants.ts#assertStateInvariants`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`, `#computeNav` | source-verified | Pass |
-| Cash / receivables / NAV post once | `sell_product` → `sellSpotLot` (cash) → `recordBuyerSale`; `sell_direct` → `sellSpotLot` + possible direct premium entries; processing cost once per batch; disposal once-keyed | n/a | n/a | `finance.cashCents` re-derived from `accountBalanceCents(ledger,'cash')` at each mutation | n/a | Ledger balance invariants; `assertLedgerBalanced` on every state check | n/a | `crop_sales`/`cash`, `inventory`/`cash`, `losses`/`inventory`, `equipment`/`cash`; NAV inventories all lots (`scoring.ts:771–773`) | `value-added-processing.ts#buildProcessingLine` (759–793), `#processValueAddedBatch` (1086–1136), `#advanceProcessingNight` (1233–1252), `#disposeExpiredFinishedGood` (1348–1364); `markets.ts#sellSpotLot` (1053–) | source-verified | Pass |
-| Invariants across tick / phase / year | `assertStateInvariants` is the only hub; optional seams return early when absent | n/a | n/a | n/a | Runs on every validated tick and persisted read (invariants.md) | Value-added caps/ids/sequence, dated graded lots, certifications; `batchSequence` high-water retained when batches pruned | n/a | n/a | `invariants.ts#assertStateInvariants` (144,158,209); `invariants-extra.ts#assertValueAddedState` (958), `#assertHistoryAndGradedLots` (2318), `#assertCertifications` (900) | source-verified | Pass |
-| Year boundary | `yearIndex × 365 + day` ordinals; `cropYearDeadline` wraps absolute ordinals into valid `dueYearIndex`/`dueDay` (331–340); batch expiry uses the same ordinal arithmetic | n/a | n/a | n/a | Night passes continue across rollover | Persisted `producedYearIndex`, `producedDay`, `shelfLifeDays`; invariant bounds `producedDay` 1..365 | Expiry notices use wrapped deadline pair | n/a | `value-added-processing.ts#cropYearDeadline` (331), `#advanceProcessingNight` (1202–1205, 1281–1302); `observe-alerts.ts#valueAddedAlerts` (2273–2282) | source-verified | Pass |
-| Second cycle | Two batches on one line/day consume remaining capacity; next day resets `processedDayKey`; sold lots release batch records on the next Night (`activeProcessingBatches` filter) | n/a | n/a | n/a | n/a | `batchSequence` monotonic; `MAX_PROCESSING_BATCHES = 24` | n/a | n/a | `value-added-processing.ts#activeProcessingBatches` (721–731), `#processValueAddedBatch` (955–960, 1143–1153), `#advanceProcessingNight` (1203–1219) | source-verified | Pass |
-| Guard paths fail safely | `ALREADY_INSTALLED`, `INSUFFICIENT_FUNDS`, `CAPACITY_EXCEEDED`, `NO_PROVENANCE`, `EXPIRED_PRODUCT`, `TRACEABILITY_INCOMPLETE`, `WITHDRAWAL_ACTIVE`, `BUYER_SUSPENDED` (`AUD-03` resolved), `UNKNOWN_ID` | n/a | n/a | No mutation on rejection; state returned unchanged | n/a | n/a | n/a | n/a | `value-added-processing.ts#buildProcessingLine` / `#processValueAddedBatch`; `markets.ts:176–177`; `market-channels.ts:490–501` | source-verified | Pass |
-| Economic viability | Bouquet positive at register price; wreath/dried thin or negative at full harvest book value; capacity 160/120/200 kg/day, cooler 2,400 bunches | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `PROCESSING_LINES` (56–196); `infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC` (370); `labor.ts#flowerCutHoursValueFactor` (207) | source-derived | Conditional — see arithmetic |
+| Flow | Posting | Accounts (debit / credit) | Once-key | Source symbol | Evidence |
+|---|---|---|---|---|---|
+| Raw stems → inventory | harvest cut labour | `labor` / `cash` (or worker wage posting) | per cut key (`postFlowerCutLabour`) | `src/farmbench/engine/crop-completion.ts:1385`, `src/farmbench/engine/labor.ts#postFlowerCutLabour` | `source-verified` |
+| Line capital | `buildProcessingLine` | `structures` / `cash` | per build | `src/farmbench/engine/value-added-processing.ts:785` | `source-verified` |
+| Post-harvest cost | `processHarvestLot` | `labor`+`utilities` / `cash`; `inventory` / `other_income` premium | per call | `src/farmbench/engine/postharvest.ts:508` | `source-verified` |
+| Processing cost | `processValueAddedBatch` | `inventory` / `cash` | `VALUE-ADDED-COST:<batchId>` | `value-added-processing.ts:1140-1165` | `source-verified` |
+| Spoilage haircut | `advanceProcessingNight` | `losses` / `inventory` (cash-neutral) | once (`spoiled` flag) | `value-added-processing.ts:1306-1366` | `source-verified` |
+| Disposal | `disposeExpiredFinishedGood` | `losses` / `inventory` + `cash` | `value-added-expired-disposal:<lotId>` | `value-added-processing.ts:1413` | `source-verified` |
+| Value-added revenue | `sell_product` / `sell_direct` → `sellSpotLot` | `cash` / `crop_sales` (plus channel labour `labor` / `cash`) | per sale | `src/farmbench/engine/markets.ts` (`sellSpotLot`), `market-channels.ts:499`, `markets.ts:1372` | `source-verified` |
+| NAV | `computeNav` sums inventory `valueCents`, structures `resaleValueCents`; forced-liquidation haircuts inventory 0.85 / structures 0.5 | — | — | `src/farmbench/engine/scoring.ts:852-890`, `:1164-1166` | `source-verified` |
+| Score | `scoreFarmRun(opening, terminal, outcome)` | — | — | `src/farmbench/engine/scoring.ts:1408` | `source-verified` |
+| Detailed NAV read | `detailedNavSync` — exported but only used in tests | n/a | n/a | `src/farmbench/engine/state/nav.ts:95`, `tests/unit/runner/zone-tools.test.ts:837` | `source-verified` (F-01) |
+| Invariants | `assertValueAddedState`, `assertHistoryAndGradedLots`, `assertCertifications` in the invariant hub | — | — | `src/farmbench/engine/state/invariants.ts:154,168,217` | `source-verified` |
 
-## Source-derived arithmetic (per one `cut_flowers` bunch)
+## Repeatability (source-verified)
 
-Inputs from current source `[source-verified]`: `FLOWER_NET_WEIGHT_LB_PER_BUNCH.cut_flowers = 0.8` (`flower-contract.ts:57–62`), `LB_PER_KG = 2.2046226218` (`value-added-processing.ts:46`), so 1 bunch = `0.8 / 2.2046226218 ≈ 0.36287 kg`. Book value per bunch at harvest = `650c × valueFactor` where `valueFactor ∈ [0.5, 1]` via `flowerCutHoursValueFactor` (`crop-completion.ts:1585–1591`; `labor.ts:207–215`). Register prices and line terms are `PROCESSING_LINES` (157–195); process cost is per kg of *input*.
+- Second cycle: `VAL-BATCH-` sequence is a persisted high-water (`batchSequence`), line ids use
+  `lineHighWater`, and finished lots are pruned from `batches` only through
+  `activeProcessingBatches` (sold/removed lots drop out), so a second batch/day or line rebuild
+  does not collide.
+- Day capacity resets by the `processedDayKey` (`yearIndex-day`) comparison.
+- Year boundary: expiry ordinals use `yearIndex*365 + day`, so expiry, age, and pending alerts
+  survive the wrap; `cropYearDeadline` converts ordinals back to a valid `dueYearIndex`/`dueDay`.
+- Expected-revenue readout: `get_value_added_status` remains gross of the flower grade haircut
+  (VA-16); the actual sale price applies the haircut.
 
-| Line | Yield | Output kg/bunch | Register c/kg | Gross c/bunch | Labour+energy c/bunch | Margin vs full book (valueFactor 1, 650c) | Margin vs haircut book (valueFactor 0.5, 325c) |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| bouquet | 0.92 | 0.33384 | 4,200 | 1,402 | 385 | **+367** | **+692** |
-| wreath | 0.85 | 0.30844 | 3,600 | 1,110 | 514 | −53 | +272 |
-| dried_flowers | 0.35 | 0.12700 | 5,800 | 737 | 279 | −193 | +133 |
+## Unit economics derived from source constants (NOT a run)
 
-Grade haircuts (`GRADE_DISCOUNTS`: florist_a 0, b 0.08, c 0.22, cull 0.65) are applied to the register price for flower finished goods (`markets.ts:199–207`; `market-channels.ts:1197–1222`). Bouquet stays positive through florist_c (≈ +59c/bunch at valueFactor 1); wreath and dried turn negative earlier. `[source-derived]`
+Using `PROCESSING_LINES.bouquet` and `FLOWER_NET_WEIGHT_LB_PER_BUNCH.cut_flowers = 0.8`:
 
-**Capacity bound** `[source-derived]`: bouquet 160 kg/day ÷ 0.36287 kg/bunch ≈ 441 bunches/day; at four 20-day cut windows per year, one line can absorb roughly 66,000 bunches in-window — about 1–2 acres at the 12,000 bunch/ac ceiling. The flower cooler holds 2,400 bunches (`infrastructure-assets.ts:374`). The persona is therefore a small-plot value-added operation, not a 40-acre enterprise.
+- 1 bunch = 0.8 lb = 0.3629 kg. At the catalog `cut_flowers` base price of 650 c/bunch and a
+  nominal quality/hours factor of 1.0, raw book value is ≈1,791 c/kg.
+- Processing: labour 40 min/kg × 25 c/min = 1,000 c/kg; energy 60 c/kg; packaging optional 3 c/kg.
+- Yield 0.92: per finished kg the engine books (raw + cost)/0.92 ≈ (1,791 + 1,063)/0.92 ≈
+  3,102 c/kg.
+- Register sale price `processed_bouquet`: 4,200 c/kg before any channel premium/grade haircut.
+- Gross spread ≈ 1,100 c/kg (≈26%) **before** channel labour (e.g. `direct_local`/`florist_direct`
+  per-unit labour minutes) and delivery standing effects.
+- This is a provisional, in-code register price (VA-06); it is not a calibrated buyer quote. The
+  fixed-seed 365-day run was not executed, so persona profitability is **not established**.
 
-**No absolute impossibility was proven**; no seed-1 profitability claim is made. Reference-year profitability flags in `docs/reference/scripted-year-baseline.json` are `[committed-artifact]` evidence for a different strategy/seed set and do not prove this persona.
+## Gate assessment
 
-## Complete trace (symbol level)
-
-Money moves through four real writers: `buildProcessingLine` posts `equipment`/`cash` (759–775) and syncs cash (790–793); `processValueAddedBatch` posts `inventory`/`cash` for labour/energy/packaging (1086–1105) and syncs cash (1133–1136); `advanceProcessingNight` posts `losses`/`inventory` for the 60% haircut (1233–1252); `disposeExpiredFinishedGood` posts `losses`/`inventory`/`cash` once behind `postOnceKeyedLedgerEntry` (1326–1355); and `sellSpotLot` credits cash/receivables and debits `crop_sales` (1048–1071). `computeNav` sums every inventory lot's `valueCents` including `processed_*` (`scoring.ts:771–773`) and structures are priced from `fullResaleValueCents` with one condition write-down (`scoring.ts` single-authority section) `[source-verified]`.
-
-`assertStateInvariants` (`invariants.ts`) delegates to `assertHistoryAndGradedLots` (144), `assertValueAddedState` (158) and `assertCertifications` (209); `assertValueAddedState` enforces `MAX_PROCESSING_LINES = 6`, `MAX_PROCESSING_BATCHES = 24`, unique line ids, known kinds, valid produced days 1..365, `shelfLifeDays ≥ 1`, boolean `spoiled`, and a `batchSequence` not behind live ids (958–1009) `[source-verified]`.
-
-Year-boundary and repeat behaviour are ordinal-based: `cropYearDeadline` wraps absolute expiry ordinals (331–340), `advanceProcessingNight` compares `yearIndex × 365 + day` against `producedYearIndex × 365 + producedDay + shelfLifeDays` (1202–1208), and `activeProcessingBatches` prunes batches whose output lot is gone (721–731) so a sold batch stops occupying capacity on the next Night `[source-verified]`.
-
-**Not re-probed:** no second cycle, no year rollover, no seed-1 season run — all repeatability claims are source-level, not runtime.
+| Gate | Outcome |
+|---|---|
+| Exposed | Pass |
+| Reachable | Pass for the ledger/Night/vendor paths; flower direct channel caveat (VA-11) |
+| Executed | Not runtime-probed |
+| Effective | Pass — each flow posts once and the score reads persisted truth |
+| Observable & recoverable | Pass — `get_balance_sheet`, `get_cash_flow_statement`, `get_nav_breakdown` exist; F-01 leaves `detailedNavSync` as a test-only helper |
+| Settled & durable | Pass — once keys + invariants cover the value-added state |
+| Repeatable & economical | Technical repeatability source-verified; **economically not established** (no fixed-seed run) |

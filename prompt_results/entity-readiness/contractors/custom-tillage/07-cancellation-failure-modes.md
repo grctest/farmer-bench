@@ -1,41 +1,65 @@
-# Stage 7 — Cancellation, penalties and failure modes
+# Stage 07 — Cancellation, penalties and failure modes
 
-**Verdict: Partial.** The 25% forfeiture and −3 standing are real and posted once, but the Night no-till skip is a free cancellation, and a cross-year booking-id collision can strand a booking forever.
+**Verdict: Fully functional (source-verified).**
+The 25% forfeiture, −3 standing, once-only settlement, no-effect-on-cancel and the
+list of failure paths are all implemented. No money is minted, and cancellation
+leaves no field effect.
 
 ## Evidence matrix
 
-| # | Material claim | Evidence class | Source |
-|---|---|---|---|
-| 7.1 | `CONTRACTOR_CANCELLATION_PCT = 0.25` | source-verified | `src/farmbench/engine/contractor-capacity.ts` L123; duplicate literal `src/farmbench/engine/coop-system.ts#CONTRACTOR_BOOKING_CANCELLATION_PCT` L723 |
-| 7.2 | `cancellationPenaltyCents(rate, crewDays) = round(rate × crewDays × 0.25)`; `cancellationPenaltyFromCostCents(cost) = round(cost × 0.25)` | source-verified | `contractor-capacity.ts` L480–500 |
-| 7.3 | `cancel_contractor_booking` finds the persisted booking, refuses if the penalty exceeds cash, and calls `settleBookingForfeiture` | source-verified | `src/farmbench/tools/registry/machinery.ts` L1983–2037 |
-| 7.4 | Forfeiture debits `contractor_expense` and credits cash when affordable, else posts an once-keyed accounts-payable obligation; it removes the booking and applies −3 standing | source-verified | `coop-system.ts#settleBookingForfeiture` L740–816; `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation` L342–389 |
-| 7.5 | Forfeiture writes no field state and mints no crew-days; it releases the held capacity by deleting the item | source-verified | `coop-system.ts` L785–815 |
-| 7.6 | Honouring a booking (Night settlement) posts +2 standing once and deletes the item | source-verified | `coop-system.ts#settleDueContractorBookings` L1414–1454 |
-| 7.7 | Failure paths return specific codes: `CONTRACTOR_UNAVAILABLE`, `TILLAGE_SYSTEM_CONFLICT`, `FIELD_NOT_TRAFFICABLE`, `UNKNOWN_FIELD`, `PHASE_NOT_ALLOWED`, `VALIDATION_ERROR` (below quote), `EXTERNAL_LABOR_DISABLED`, `INSUFFICIENT_FUNDS` | source-verified | `hire-contractor.ts` L285–332, L558–601, L726–788; `src/farmbench/tools/registry.ts` L1071; `dispatcher.ts` L1178–1207; `tool-codes.ts` L94–100 |
-| 7.8 | The `RangeError('CONTRACTOR_UNAVAILABLE')` from `contractorRate` is guarded at every tool call site; `get_contractor_rate` catches it into a code | source-verified | `commercial-helpers.ts` L16–29; `contractor-capacity.ts` L350–353; `machinery.ts` L436–439; `foundation.ts` L957–960, L993–999; `observe-views.ts` L5600–5705; `markets.ts` L328–352 |
-| 7.9 | The no-till Night skip deletes the booking with **no** 25% penalty and **no** −3 standing | source-verified | `coop-system.ts` L1247–1270 |
-| 7.10 | Booking ids are `CONTRACTOR-${service}-${startDay}-${sequence}` with the sequence derived only from *currently scheduled* bookings; the Night settlement dedupes on `NOTICE-CONTRACTOR-BOOKING-${item.id}` from the persistent notices array | source-verified | `hire-contractor.ts` L615–621; `coop-system.ts` L1154–1155, L1440–1448 |
-| 7.11 | Consequence of 7.10: if a booking with the same service/startDay settled in an earlier year, a new booking reusing that id is skipped forever at settlement (never charged, never applied, never expired), remaining a NAV liability until manually cancelled | source-verified (deduction from 7.10) | same |
+| Requirement | Public tool / action | Handler / engine | Persisted state | Observation / alert | Source symbol | Class |
+|---|---|---|---|---|---|---|
+| 25% cancellation percentage | `cancel_contractor_booking`; booking response | `CONTRACTOR_CANCELLATION_PCT = 0.25`; `cancellationPenaltyCents(lockedCost)` and `contractorForfeitureCents` | — | `cancellationPct: 0.25`, `cancellationPenaltyCents` | `src/farmbench/engine/contractor-terms.ts#CONTRACTOR_CANCELLATION_PCT` | source-verified |
+| Cancelling standing −3 | `cancel_contractor_booking` | `settleBookingForfeiture` → `adjustReputation(..., COUNTERPARTY.contractor, −3, ...)` once | `state.reputation` | notice `CONTRACTOR_BOOKING_FORFEITED` | `coop-system.ts#settleBookingForfeiture` | source-verified |
+| Honouring standing +2 | Night settlement | `adjustReputation(..., +2, 'contractor booking honoured', clock)` once, after effect and ledger | `state.reputation` | `CONTRACTOR_BOOKING_SETTLED` | `coop-system.ts#settleDueContractorBookings` | source-verified |
+| Penalty charges once, cash or payable | `cancel_contractor_booking`; Night expiry | `postLedgerEntry` (`contractor_expense` debit / `cash` credit) when affordable, else `postUncoveredObligation`; removes the scheduled item | ledger / obligations | notice says paid or unpaid | `coop-system.ts#settleBookingForfeiture` | source-verified |
+| Cancel mints no field effect or crew-days | `cancel_contractor_booking` | removes scheduled item; no `applyFieldOperationCompletion`; no marker increment | scheduled item gone | `UNKNOWN_BOOKING` for missing id | `src/farmbench/tools/registry/machinery.ts` (cancel handler) | source-verified |
+| Unknown booking non-destructive | `cancel_contractor_booking {bookingId}` | `UNKNOWN_BOOKING`, state unchanged | unchanged | code | machinery.ts:2118 | source-verified |
+| Peak exhaustion safe | `hire_contractor` | `CONTRACTOR_UNAVAILABLE` + `nextAvailableWeek`; no state change | unchanged | notice | `#bookContractor` | source-verified |
+| No-till refusal safe | `hire_contractor` | `TILLAGE_SYSTEM_CONFLICT`; `set_tillage_system` | unchanged | code + enabling tool | `hire-contractor.ts:338` | source-verified |
+| Untrafficable safe | `hire_contractor` | `FIELD_NOT_TRAFFICABLE`; enabling tool | unchanged | code | `hire-contractor.ts:350` | source-verified |
+| Missing field safe | `hire_contractor` | `UNKNOWN_FIELD` | unchanged | code | `hire-contractor.ts` | source-verified |
+| Wrong phase safe | `hire_contractor` | `PHASE_NOT_ALLOWED` (phase M/A/E only) | unchanged | code | dispatcher | source-verified |
+| Below-quote rate safe | `hire_contractor` | `VALIDATION_ERROR` | unchanged | `quotedRatePerAcre` | `hire-contractor.ts:876` | source-verified |
+| External labour disallowed safe | — | `available: externalLaborAllowed`; dispatcher `EXTERNAL_LABOR_DISABLED` | unchanged | code | `registry.ts`, dispatcher | source-verified |
+| Harness-survivable RangeError | `contractorRate` | throws `RangeError('CONTRACTOR_UNAVAILABLE')` at ≤0 remaining; `bookContractor` pre-checks and returns structured failure; `contractorWeekQuote` returns 0 quote | — | — | `commercial-helpers.ts#contractorRate` | source-verified |
 
-## Full trace
+## Trace
 
-- **Public tool/action and exact schema.** `cancel_contractor_booking` (`action: 'cancel_booking'`, `domain: 'machinery'`, phase `M/A/E`, args `bookingId|booking_id|id`); `hire_contractor`.
-- **Registration and availability predicate.** `cancel_contractor_booking` is in `EXTERNAL_LABOR_GATED_TOOLS`; it is refused with `EXTERNAL_LABOR_DISABLED` when external labour is off.
-- **Handler.** `machinery.ts` L1983–2037; `hire-contractor.ts`; `coop-system.ts`.
-- **Engine mutation.** Reputation −3/+2, ledger, cash/accounts-payable, `scheduled` removal, notices.
-- **Scheduler/Night caller.** `settleDueContractorBookings` (Night) for honour/expiry; the cancel tool for voluntary forfeiture.
-- **Persisted state and invariants.** Booking removal, `state.reputation`, `state.ledger`, `state.finance.cashCents`, `state.obligations`/`accounts_payable`, notices.
-- **Observation/alert.** `CONTRACTOR_BOOKING_FORFEITED`, `CONTRACTOR_BOOKING_EXPIRED`, `CONTRACTOR_BOOKING_WINDOW_MISSED`, `CONTRACTOR_BOOKING_DEFERRED`, `CONTRACTOR_BOOKING_SETTLED`, `CONTRACTOR_TILLAGE_CONFLICT`; the till booking alert states the penalty and the cancel/rebook tools (`observe-alerts.ts` L2898–2919).
-- **Ledger/NAV.** Penalty posts once; NAV carries the booking as an obligation until it is removed.
-- **Exact source symbol.** `cancellationPenaltyCents`, `settleBookingForfeiture`.
-- **Evidence class.** source-verified.
+1. **Cancel path.** `cancel_contractor_booking` finds the `contractor_booking`
+   item and calls `settleBookingForfeiture`. The penalty is
+   `round(lockedCost * 0.25)`. If cash is sufficient the handler posts one ledger
+   entry (`contractor_expense` debit, `cash` credit) and updates `finance.cashCents`
+   from the ledger. If cash is insufficient it posts an uncovered obligation
+   instead, so cancelling is never cheaper than paying. The scheduled item is
+   removed and the contractor's reputation is decremented by 3 exactly once. No
+   field effect, crew-days or cash are minted.
+2. **Honour path.** At Night the settlement applies the till effect, then posts
+   the locked cost once and increments standing by 2 once. The `noticeId` guard and
+   removal of the scheduled item make a replay a no-op.
+3. **Lapse paths.** Unsettled bookings past the window, past 7 days overdue, or
+   after 3 cash/trafficability deferrals go through the same
+   `settleBookingForfeiture` 25% path; all carry specific codes
+   (`CONTRACTOR_BOOKING_EXPIRED`, `CONTRACTOR_BOOKING_WINDOW_MISSED`).
+4. **Failure paths observed in handlers.**
+   - `CONTRACTOR_UNAVAILABLE`: peak exhaustion / capacity too small; returns a
+     crew-day-verified `nextAvailableWeek` where computable.
+   - `TILLAGE_SYSTEM_CONFLICT`: no-till / strip-till.
+   - `FIELD_NOT_TRAFFICABLE`: frozen/saturated ground.
+   - `UNKNOWN_FIELD`: bad `fieldId`.
+   - `PHASE_NOT_ALLOWED`: dispatcher phase gate.
+   - `VALIDATION_ERROR`: bad acres, bad `startDay`, below-quote offer, wrong
+     cancellation pct.
+   - `EXTERNAL_LABOR_DISABLED`: run config.
+   - `RangeError('CONTRACTOR_UNAVAILABLE')`: only reachable through direct calls
+     to `contractorRate` at ≤0% remaining; the tool path returns a structured code.
+   Every one of these returns the input state unchanged, so the agent can rebook.
 
 ## Findings
 
-- **CT-07 (Medium)** no-till Night skip waives the cancellation term.
-- **CT-08 (Medium)** cross-year booking-id reuse can strand a booking permanently.
-
-## Assessment
-
-Every named failure path is specific and non-destructive; no path mints crew-days or field effect on a refusal. The cancellations that matter are the two exceptions: the no-till skip (free exit from a locked term) and the notice-id collision (a booking that can never settle or expire).
+- No critical or high defect in this stage. F-04 (capacity release) is adjacent
+  but is about rebooking after a successful settlement.
+- **Note:** the Night settlement of a booked till has no `till` work-order record
+  left in `state.workOrders` (unlike the immediate path). The evidence is the
+  field state plus the `CONTRACTOR_BOOKING_SETTLED` notice and ledger entry; no
+  double charge occurs.

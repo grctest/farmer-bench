@@ -1,64 +1,63 @@
-# Stage 6 — Cell cap
+# 06 — Cell cap (100,000 cells)
 
-**Question:** past `WORK_ORDER_MASK_CELL_CAP` (100000), does `coverageGridForOrder` return `null`
-silently while the advance path logs a cell-count reason? Where does the `cellM = 1` boundary fall?
+## Question
 
-## Design intent
+Push total cells past `WORK_ORDER_MASK_CELL_CAP` (100000): does `coverageGridForOrder` return `null` silently while the advance path logs a cell-count fallback note?
 
-`lat.md/scheduler.md#Coverage and zones`: the grid returns null once cells exceed
-`WORK_ORDER_MASK_CELL_CAP = 100,000`, forcing the permille fast path; the cap is a risk control,
-not a semantic change — progress stays acres-exact. `lat.md/spatial-internals.md#Cell addressing
-and hashing`: geometry uses `ceil`, so grid cells are `ceil(width/cellM) * ceil(length/cellM)`.
+## Contract in the docs
 
-## What works — source-verified
+- `lat.md/scheduler.md#Coverage and zones`: "`coverageGridForOrder` synthesizes a square grid from `order.acres` at `cellM` of 1, 5, or 10 (default 10) and returns null once cells exceed `WORK_ORDER_MASK_CELL_CAP` = 100,000 ... forcing the permille fast path."
+- Prompt note: "the 100000-cell boundary is where `coverageGridForOrder` returns `null` and the advance path logs a cell-count reason; verify where the `cellM = 1` cell-cap boundary falls (100000 cells is about 24.7 acres)."
 
-- **Cap constant and grid refusal.** `work-orders.ts:896` `WORK_ORDER_MASK_CELL_CAP = 100_000`;
-  `coverageGridForOrder` (:930) returns `null` for unsupported `cellM` (:950), non-positive/non-finite
-  acres (:951–953), invalid geometry (:968–974) and `grid.cells > WORK_ORDER_MASK_CELL_CAP`
-  (:975–977). The synthesised-square case uses `sideM = sqrt(acres * 4046.8564224)` (:957).
-- **Advance path re-derives the reason and notes it.** `advanceWorkOrder` null branch
-  (:1291–1306): if `cellM` is not 1/5/10 → `noteMaskFallback('unsupported cellM …')` +
-  `maskDetail = 'unsupported-resolution'`; else if `cells = areaSqM / (cellM²) > cap` →
-  `noteMaskFallback('<n> cells over cap')` + `maskDetail = 'cell-cap'`. In both cases
-  `doneRuns = permilleBandsForProgress(...)` (:1305). The sink is the live effect emitter
-  (`scheduler/index.ts:1124–1130`), so the note reaches `WORK_ORDER_MASK_FALLBACK`.
-- **Durable read.** `workOrderCoverageNote` (:1426) maps `cell-cap` to
-  `{ mapState: 'unavailable', reason: 'cell-cap', capValue: 100000 }` (:1440–1444).
-- **Boundary arithmetic.** 1 m cells: 100000 m² / 4046.8564224 m²-per-acre ≈ **24.71 acres**.
-  The prompt's ~24.7-acre figure matches the source constant. A 40-acre order at 1 m yields
-  `areaSqM ≈ 161874`, `cells > cap`, and is correctly refused. `tests/unit/engine/work-orders-zones.test.ts:725–762`
-  (committed, not executed) pins the 40-acre → `null` → note → permille → `maskDetail: 'cell-cap'`
-  behavior; `assertCoverageInvariants` also caps per-run and total cells (:1495–1502) so an
-  oversize mask cannot be persisted.
+## Source trace
 
-## Gaps / findings
+- `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_CELL_CAP = 100_000` (L932).
+- `#coverageGridForOrder` (L966–1014): `if (grid.cells > WORK_ORDER_MASK_CELL_CAP) return null;` — no `onNote`, no logging; the function is a pure read so the null is by design.
+- `#advanceWorkOrder` (L1328–1341): when `grid === null`, it recomputes `cells = areaSqM / (cellM * cellM)` and then reports:
+  - `unsupported cellM` → `maskDetail = 'unsupported-resolution'`, and
+  - `cells > WORK_ORDER_MASK_CELL_CAP` → `noteMaskFallback(order.id, `${Math.round(cells)} cells over cap`, onNote); maskDetail = 'cell-cap'`.
+  - `doneRuns` falls back to `permilleBandsForProgress`.
+- `#workOrderCoverageNote` (L1459): `cell-cap` → `{ mapState: 'unavailable', reason: 'cell-cap', capValue: 100000 }`; `unsupported-resolution` → `{ mapState: 'unavailable', reason: 'unsupported-resolution' }`.
+- `#coverageGridForOrder` derives columns/rows through `gridGeometryFor` (`ceil(widthM/cellM)`, `ceil(heightM/cellM)`), so the effective boundary is the largest square whose `ceil(side)^2 <= 100000`, not the naive `100000 m² / 4046.856 acres` ratio.
 
-- **F2 — note silently dropped in the boundary band.** `coverageGridForOrder` compares
-  `grid.cells = ceil(sqrt(A)/cellM)²` to the cap (:975), while the advance path compares
-  `cells = A / cellM²` (:1294–1295). These disagree whenever rounding pushes the grid just over
-  the cap while the raw area count does not. At `cellM = 1`: `316² = 99856 ≤ 100000`,
-  `317² = 100489 > 100000`, so for `A ∈ (99856, 100000]` m² (≈ 24.672–24.710 acres) the grid is
-  `null` but `cells = A ≤ 100000`, so **no `noteMaskFallback` fires and `maskDetail` stays
-  `'unavailable'`** with no reason. The same band exists at 5 m and 10 m (e.g. 10 m:
-  `A ∈ (9,922,500, 10,000,000]` m²). This is exactly the cap-vs-resolution observability seam the
-  prompt asks about: at the documented boundary the agent sees an unexplained unavailable map.
-- **F3 — bare `null`.** A direct caller of `coverageGridForOrder` gets `null` for five distinct
-  reasons with no discriminator; only `advanceWorkOrder` re-derives the reason. Other live
-  callers (none today) could not tell a cap from bad geometry.
+## Probe observations (`--seed 1`)
 
-## Fix
+Boundary scan at `cellM = 1` (`coverageGridForOrder({fieldId:'F-001', acres, coverage:{cellM:1,...}})`):
 
-- **F2:** in `advanceWorkOrder`'s null branch, derive the reason from the same authority as the
-  grid. Export a helper (e.g. `coverageGridRefusalReason(order, geometry)`) used by both
-  `coverageGridForOrder` and the advance path, or recompute `createGridRef(...).cells > cap` at
-  :1294 instead of `A / cellM²`. Then every null grid emits the correct note.
-- **F3:** return a discriminated result
-  `{ ok: true, grid } | { ok: false, reason: 'cell-cap' | 'unsupported-resolution' | 'invalid-geometry' }`
-  (or add the shared helper above) and have both call sites use it. Keep the existing overloads as
-  a compatibility wrapper if the public barrel pins them.
+| acres | grid cells | result |
+|---|---|---|
+| 24.5 | 99,225 | grid |
+| 24.6 | 99,856 | grid |
+| 24.67 | 99,856 | grid |
+| 24.68 | — | `null` |
+| 24.8 | — | `null` |
+| 40 | — | `null` |
+
+- Largest accepted square is 316×316 = 99,856 cells → `316² / 4046.8564224 = 24.675` acres. The next integer side is 317 → 317² = 100,489 > 100,000. So the practical boundary is **≈24.675 acres at cellM 1** (the prompt's "about 24.7 acres" is right to one decimal; the exact boundary is 316² m²).
+- `coverageGridForOrder` returns `null` silently (probe: `cellCapGrid === null`; no note is attached to the call itself).
+- Real 40-acre whole-field order at `cellM = 1` (zones `Z-01`+`Z-02`): `coverageGridForOrder` → null; `advanceWorkOrder` emitted `[work-orders] mask cap exceeded; falling back to permille bands: WO-CELLCAP (161874 cells over cap)`; `maskDetail: "cell-cap"`; `coverageNote: { mapState: "unavailable", reason: "cell-cap", capValue: 100000 }`; `doneRuns` 1 run (permille band); `doneAcres: 20`, `progressPct: 50`; invariants ok.
+  - Note the reported count `161874` is `acres*4046.856/(cellM²)` (unrounded), while the actual square grid would be `ceil(403.9)² = 162,409` cells. The number is diagnostic, not an allocation.
+- Resolution control (same 40 acres, `cellM = 5`): grid 81×81 = 6,561 cells → `maskDetail: "full"`.
+- Unsupported `cellM = 7` (direct helper state, not reachable through the tool because `planForZoneRequest` coerces invalid `cellM` to 10): `coverageGridForOrder` → null, advance note `unsupported cellM 7`, `maskDetail: "unsupported-resolution"`, `coverageNote: { mapState: "unavailable", reason: "unsupported-resolution" }` — distinct from a cap.
+
+## Live dispatcher confirmation (`--seed 1`, public tools)
+
+`probes/probe-dispatcher.seed1.ts`:
+
+- Whole 40-acre field at `cellM = 1`: activation OK, one `end_phase` advanced to `doneAcres 26.199` (65.5%; the tractor then broke down and the order moved to `paused_operator`), `maskDetail: "cell-cap"`, `runCount: 2`, `zoneProgress: {Z-01:100, Z-02:31.0}`, observation `coverageNote: { mapState: "unavailable", reason: "cell-cap", capValue: 100000 }`, and exactly one `WORK_ORDER_MASK_FALLBACK` notice `"... WO-001 (161874 cells over cap)"`.
+- Single 20-acre zone at `cellM = 1` (81,225 cells ≤ cap): completes in one phase, `maskDetail: "full"`, `runCount: 1`, no fallback note.
+- 40-acre whole field at `cellM = 5` (6,561 cells): `maskDetail: "full"`, `coverageNote: { mapState: "full" }`, no fallback note.
+
+So the cell cap is **reachable in ordinary play on the shipped 40-acre field** by asking for `cellM = 1` on a whole-field zoned order, and it is observable through both the notice stream and the observation `coverageNote`.
+
+## Verdict for this stage
+
+**Pass.** The 100,000-cell boundary behaves as documented, `coverageGridForOrder` returns `null` silently, and the advance path emits a `cell-cap` reason note. The cell cap is reachable in normal play on the 40-acre field at `cellM = 1`; the exact boundary is ≈24.675 acres (316×316 cells), and the notice's cell count is area-derived rather than grid-derived.
 
 ## Evidence
 
-source-verified: `work-orders.ts#coverageGridForOrder` (:930/975) vs
-`#advanceWorkOrder` (:1291–1305), live caller `scheduler/index.ts:1120`. Arithmetic derived from
-`ACRES_TO_SQM` (:889) and `gridGeometryFor` (`spatial/grid.ts:43`). No runtime probe.
+- `probes/probe-sorting-rasterization.seed1.ts` → `.out` (`cellCapBoundary`, `cellCap`, `cellCapResolutionControl`, `unsupportedResolution`).
+- `probes/probe-dispatcher.seed1.ts` → `.out` (`liveDispatch.cellCapWholeField`, `.singleZoneFullMask`, `.coarseWholeField`).
+- Source: `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_CELL_CAP`, `#coverageGridForOrder`, `#advanceWorkOrder`, `#workOrderCoverageNote`; `src/farmbench/engine/spatial/grid.ts#gridGeometryFor`, `#createGridRef`.
+- Test: `tests/unit/engine/work-orders-zones.test.ts` ("above the cell cap falls back to permille bands with a note") passes.
+

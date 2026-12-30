@@ -1,0 +1,81 @@
+{
+  "clock": {
+    "yearIndex": 0,
+    "day": 6,
+    "phase": "evening"
+  },
+  "honestQuote": {
+    "unitPriceCents": 56,
+    "commodityMovePct": 3.26
+  },
+  "readTool": {
+    "forgedMove": {
+      "code": "VALIDATION_ERROR",
+      "ignoredArgs": null
+    },
+    "forgedPrice": {
+      "code": "VALIDATION_ERROR",
+      "ignoredArgs": [
+        "priceCents"
+      ],
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        },
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ]
+    }
+  },
+  "orderTool": {
+    "priceCentsOnly": {
+      "code": "PARTIAL_FILL",
+      "unitPriceCents": 56,
+      "costCents": 4536,
+      "cashDelta": -4536,
+      "ignoredArgs": [
+        "priceCents"
+      ]
+    },
+    "forgedMove": {
+      "code": "VALIDATION_ERROR",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ]
+    },
+    "forgedUnit": {
+      "code": "VALIDATION_ERROR",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        },
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ]
+    }
+  },
+  "saleTool": {
+    "forgedPrice": {
+      "code": "INVALID_SALE",
+      "rejectionCode": "CALLER_PRICING_IGNORED",
+      "cashDelta": 0,
+      "ignoredArgs": [
+        "priceCents"
+      ]
+    },
+    "honestSale": {
+      "code": "OK",
+      "priceCentsPerUnit": 475,
+      "cashDelta": 45885
+    }
+  }
+}

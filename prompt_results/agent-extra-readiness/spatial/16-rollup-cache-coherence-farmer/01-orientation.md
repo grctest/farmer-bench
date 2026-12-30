@@ -1,62 +1,66 @@
 # Stage 1 — Orientation
 
-**Question.** Under `--seed 1`, does the agent see zone means, cache version and field
-quality *before* it acts?
+**Question:** under `--seed 1`, does the agent see zone means, cache version and
+field quality before it acts?
 
-## What works (source-verified)
+## What the design says
 
-- The session owns a run-scoped grid world with its own cache:
-  `src/farmbench/runner/dispatcher.ts#createSession:431` calls
-  `src/farmbench/engine/spatial/grid-tick.ts#createGridWorld:349-357`, whose default
-  `rollupCache` is `src/farmbench/engine/spatial/parallel/rollup-cache.ts#createRollupCache:44-57`
-  (version 0, empty `entries`, scope `world-N`). `dispatcher.ts:1546-1547` passes both
-  `gridWorld` and `rollupCache` into every tool invocation context.
-- One public read tool does publish the required trio:
-  `src/farmbench/tools/registry/grid.ts#liveGridSummary:49-132` (reached by
-  `gridToolEntries`' `get_grid_status`, order 1.7, `phase:'*'`, `readOnly:true`,
-  `grid.ts:134-256`) returns:
-  - per-zone moisture means via `cachedZoneMean` (`grid.ts:69-80`),
-  - cache `{ scope, version, bumps }` (`grid.ts:97,122-126`),
-  - field quality `lod.fieldQDay` and `lod.qDayByZone` (`grid.ts:118-119`), sourced from
-    `lastGridTickStats().find(...)` (`grid.ts:96`).
-  The live caller chain is
-  `dispatcher.ts#invokeTool:1537-1556` → `tools/registry/grid.ts#get_grid_status.invoke:145`
-  → `liveGridSummary:49` → `rollupCacheStats:97` / `cachedZoneMean:72`.
+- `lat.md/spatial-realism.md#Parallel determinism and caching` promises that
+  `createRollupCache` memoizes zone means, `cachedZoneMean` is keyed by scope,
+  field, zone, layer and dirty version, and `notifyZoneCommits` / dirty ticks
+  keep session caches from returning stale means.
+- `lat.md/engine-support.md#Zones and spatial readers` says zone readers and
+  spatial health readers connect realism data to reports and that
+  `zoneBriefingAlerts` / zone observation surface alerts.
 
-## Gaps
+## What the code does
 
-- **The tool the prompt names does not expose any of it.** `get_field_status`
-  (`src/farmbench/tools/registry/observability.ts#getFieldStatus:495-1219`) publishes
-  scalar `field.soil.*`, zone rows from `describeManagementZoneSeam`, and
-  `derivedForField:2341-2363` (nectar/vernalization/drainage/population/drift only). A
-  grep of `observability.ts` for `rollupCache|zoneMean|fieldQuality|qDay` returns **no
-  matches**. So the agent's primary field-status read cannot warm a memo or see a version.
-- **The dispatcher status payload the prompt names does not reach the agent.**
-  `src/farmbench/runner/session-commit.ts#sessionSpatialTelemetry:42-52` computes
-  `checksum`, `rollupCache` and `scopes`; `src/farmbench/runner/dispatcher.ts#sessionOperatorTelemetry:611-663`
-  attaches them (`rollupCache` at `:653`, `spatial` at `:654`). But the only agent-facing
-  use is `dispatcher.ts:1644-1650`, which passes the telemetry to
-  `src/farmbench/tools/tool-codes.ts#withObservationRounds:111-132`; that function consumes
-  only `roundsUsed`, `roundsLeft`, `phaseLocks` and `phase` and **drops `rollupCache` and
-  `spatial` entirely**. The full telemetry survives only in the offline attempt manifest
-  (`src/farmbench/season/attempt.ts:697`) and the human dashboard
-  (`src/_elysia/app/src/sessions/observation.ts#spatialView:5024-5180`).
-- `hits`, `misses`, `entries` and `lastBumpReason` are computed by
-  `rollup-cache.ts#rollupCacheStats:88-104` but only `version` and `bumps` are emitted by
-  `get_grid_status` (`grid.ts:122-126`).
+- `src/farmbench/engine/spatial/parallel/rollup-cache.ts#createRollupCache`
+  (line 49) starts a cache at `version: 0` with empty `entries` and
+  `staleEntries`; `GlobalRollupCache` is created at module load.
+- A session gets its own cache in `createSession`
+  (`src/farmbench/runner/dispatcher.ts` → `createGridWorld()`), and the
+  dispatcher passes it to tools as `context.rollupCache`
+  (`dispatcher.ts:1587`).
+- The live grid entry is allocated lazily by
+  `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState` on the first
+  tick. Before that, `get_grid_status` returns `liveGrid: null`
+  (`src/farmbench/tools/registry/grid.ts#liveGridSummary` requires
+  `gridEntryFor(...) !== undefined`).
+- `get_field_status` (`src/farmbench/tools/registry/observability.ts`) has no
+  `qDay` / `gridQuality` / cache fields at all (no `qDay` occurrences in the
+  registry file). `get_observation` (`src/farmbench/engine/observe.ts`) also
+  has no grid quality; the dispatcher attaches `withObservationRounds`, which
+  copies only `rounds` and `phaseLocks` from
+  `sessionOperatorTelemetry` (`src/farmbench/tools/tool-codes.ts#withObservationRounds`,
+  lines 113-134) — the `rollupCache` block is dropped.
+
+## Evidence — probe 1 (`probes/probe-01-orientation.seed1.out`)
+
+- `rulesetId: realism_v1`, `gridTickEnabled: true`.
+- Zones: `Z-01` 20 ac (yieldPotential 113), `Z-02` 20 ac (87).
+- `cacheBeforeActing`: `version 0, entries 0, hits 0, misses 0, bumps 0`.
+- `get_grid_status`: `grid` ref present (1 m, 200×809 cells) but
+  `liveGrid: null`; no `zoneMoistureMm`, no `qDayByZone`, no cache `version`.
+- `get_field_status`: `mentionsQDay: false`, `mentionsCache: false`.
+- `get_observation`: `mentionsQDay: false`, `mentionsGridQuality: false`,
+  `mentionsCacheVersion: false`.
+- `get_management_zones`: `mentionsQDay: false`.
+- `get_nav_breakdown`: `totalCents 22102280`, `growingCrops 0`.
+
+## Verdict for this stage
+
+**Partially working / not visible before acting.** The agent can orient on zone
+layout and acreage, but before the first tick there is no live grid, so zone
+means, cache version and field quality are all invisible. After the first tick
+`get_grid_status` exposes them (see stage 2 and 5); `get_field_status` and
+`get_observation` never expose `qDay`.
 
 ## Fix
 
-- In `observability.ts#getFieldStatus`, add a `spatialQuality` block sourced from
-  `state.gridQuality.fields[fieldId]` (`qDay`, `qDayByZone`) and, when
-  `context.rollupCache` is present, `rollupCacheStats(context.rollupCache)` (version,
-  bumps, hits, misses, lastBumpReason) plus the cached zone means.
-- In `tool-codes.ts#withObservationRounds`, accept and emit `rollupCache` and `spatial`
-  from `SessionOperatorTelemetry` on the `get_observation` payload so the dispatcher status
-  payload actually reaches the agent before `end_phase`.
-- In `grid.ts#liveGridSummary.cache`, publish the full `rollupCacheStats` shape rather than
-  only `version`/`bumps`.
-
-**Evidence labels:** source-verified (caller chains above); committed-artifact
-(`ux_playwright/.../16-rollup-cache-coherence-farmer.e2e.ts:120-127` marks the missing
-zone-card version/day chip as an accepted gap). Runtime not re-probed.
+- Either allocate the live grid at session start (`createSession` / first
+  `get_grid_status` call) so zone means and cache version exist at orientation,
+  or document that they appear after the first tick.
+- Add `fieldQuality: { qDay, qDayByZone, day }` to `get_field_status` field
+  rows from `state.gridQuality?.fields[fieldId]`, and a `grid` summary to
+  `buildObservation` (`src/farmbench/engine/observe.ts`).

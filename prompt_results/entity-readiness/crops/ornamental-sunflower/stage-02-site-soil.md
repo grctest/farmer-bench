@@ -1,46 +1,43 @@
-# Stage 2 — Site and soil: best and worst ground
+# Stage 02 — Site and soil: best and worst ground
 
-Evidence class: **source-verified** (no runtime probe). Gates E/R/X/F/O/S/P.
+**Stage verdict:** Partially functional (F-09, Low).
+**Evidence class:** source-verified. No runtime probe.
 
-## Gate summary
+## Scope
 
-| Gate | Result | Note |
+Verify that the crop decision path reads soil-class multipliers, pH, drainage,
+trafficability, compaction and stone penalties before commitment, that the
+rotation interval is enforced and that a preceding `sunflower` /
+`sunflower_flowers` raises `rotationPathogenPressure` (shared Sclerotinia seam),
+and that the agent is shown the hive option.
+
+## Trace
+
+| Element | Detail | Evidence |
 |---|---|---|
-| Exposed | pass | soil/trafficability/rotation facts published by `get_field_status`, `get_soil_report`, `get_drainage_risk` |
-| Reachable | pass | available in M/A/E phases; no hidden gate |
-| Executed | pass | soil-class ceiling, pH, compaction, stone, moisture are read by planting/harvest settlement |
-| Effective | pass | yield potential, stand quality and Sclerotinia pressure move |
-| Observable/recoverable | pass | field status publishes compromised, crust, water, frost and enabling tools |
-| Settled/durable | pass | soil amendments/compaction/residue persist through the year |
-| Repeatable/economical | pass (static) | `typical_final_stand_fraction` 0.86 now reaches yield |
+| Soil truth | `src/farmbench/engine/soil.ts#createSoil`, `#waterStress`, `#phQualityFactor`, `#isTrafficable`, `#soilTrafficabilityReason`; texture → field capacity / wilting point | source-verified |
+| Yield ceiling | `src/farmbench/engine/yield.ts#yieldPotential` applies `soilClassMultiplier`; compaction/stone paths are generic and reach `field.plowRequiredNext` / `field.stoneLoad` | source-verified |
+| Rotation pathogen | `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` gives `sunflower_flowers` the `sclerotinia` group with `sunflower`, `dry_bean`, `canola`, `cut_flowers`; `#rotationPathogenPressure` reads the host group; priced at `1 - 0.08 * pressure` in `soilMemoryYieldFactor`; published in `get_field_status` as `rotationPathogenPressure` | source-verified |
+| Rotation interval | `src/farmbench/engine/crop-quality.ts#ROTATION_INTERVAL_YEARS` has **no** `sunflower_flowers` (or `cut_flowers`) row → `?? 1` fallback | source-verified (F-09) |
+| Planting warnings | `src/farmbench/tools/registry-work-order-planting.ts#collectPlantingWarnings` emits `rotation_interval_short` and `plow_required` warnings; `diseaseIntervalInoculum` at order time | source-verified |
+| Sclerotinia stage | `src/farmbench/engine/pests.ts#sclerotiniaAffectsCrop` includes the flower old-hand (via host table/catalog) and `sclerotiniaDiseasePressure` feeds the field readout | source-verified |
+| Hive option | `get_field_status` publishes `pollinationPlan` before bloom and `pollination` at bloom, both with `enablingTool: manage_bees` (`src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`) | source-verified |
+| Observation | `get_field_status` exposes `soil`, `soilClass`, `trafficable`, `soilWaterMm`, `soilTempC`, `trafficabilityReason`, `compaction`, `limeStatus`, `rotationPathogenPressure`, `sclerotiniaPressure` | source-verified |
+| Ledger / NAV | Soil/rotation costs post through normal field operations; no site-specific ledger row | n/a |
+| Invariants | Field/stand invariant checks cover soil, zone and crop stand | source-verified |
 
-## Evidence matrix
+## Verified reality
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Soil-class multiplier prices the stand | `crop-completion.ts#applyPlantCompletion` → `soilClassYieldMultiplier(field.soilClass)`; `engine/soil.ts#soilClassYieldMultiplier` | source-verified |
-| pH/lime quality factor | `engine/soil-grading.ts#soilGradingQualityFactor` (uses `field.lime`, soil test) | source-verified |
-| Trafficability gate and reason | `engine/soil.ts#isTrafficable`, `#soilTrafficabilityReason`; used by work-order/planting paths | source-verified |
-| Compaction / stone penalties | `crop-completion.ts#applyPlantCompletion` (`compactionAfterPass`), `crop-quality.ts#harvestQualityOverlay` (stone bruise for lifted roots only) | source-verified |
-| Wet/crusted seedbed loses GDD/stand | `lat.md/crops.md` (GDD accrues only while trafficable); `timing-curves.ts#crustingStandFactor`, `calibratedPlantingYieldFactor` | source-verified |
-| Rotation interval & pathogen pressure | `crop-quality.ts#ROTATION_INTERVAL_YEARS`, `#ROTATION_PATHOGEN_HOST_GROUPS`, `#rotationPathogenPressure` | source-verified |
-| Shared Sclerotinia seam is live | `ROTATION_PATHOGEN_HOST_GROUPS`: `sunflower`, `dry_bean`, `sunflower_flowers`, `cut_flowers` → `sclerotinia`; consumer `crop-quality.ts#refinedRotationQualityFactor` | source-verified |
-| Hive option shown to agent | `engine/bees.ts#requiredHivesPerAcre` (0.5/ac for `sunflower_flowers`); observation limiter `observe-views.ts` pollination row | source-verified |
-
-## Complete trace
-
-- **Public tool/action + schema:** `get_field_status` (`fieldId`/`fieldIds`), `get_soil_report`, `get_drainage_risk`, `get_grid_status`, `get_replant_advice`, `manage_work_windows`.
-- **Registration & availability:** registered once; M/A/E availability; no flower-specific hidden field prerequisite.
-- **Handler:** field-status view derives `soilClass`, `compaction`, `WFPS`, `saturation`, `stoneLoad`, lime status, `crustLossPct`, `emergedPlantsPerAcre`, `replantRecommended`, `waterStressKy`.
-- **Engine mutation:** `applyPlantCompletion` folds `soilClassMultiplier`, `plantingSeedbedFactor`, planter/down-force and final-stand fraction into `yieldPotentialPerAcre` and `soilCeiling`; compaction and weed seedbank are written to the field.
-- **Scheduler/Night caller:** agronomy tick consumes trafficability/GDD gates; `advanceStoredCropQuality`/Night pass persists soil state across the year via `withFieldHistoryOncePerCropYear`.
-- **Persisted state & invariants:** field history and soil state survive phase/year boundary; `assertStateInvariants` validates stand valuation and cut ledger.
-- **Observation/alert:** crust alert (`observe-alerts.ts#canolaCrustAlertDeadlineRunDay` plus generic stand alerts), pollination limiter, drought/water-stress diagnostics (`waterStressKyDiagnostics`, resolved).
-- **Ledger/NAV settlement:** lime/fertilizer postings via their work orders; no direct cash at site stage.
-- **Exact source symbols:** `soil.ts#soilClassYieldMultiplier`/`#isTrafficable`; `crop-quality.ts#rotationPathogenPressure`/`#ROTATION_PATHOGEN_HOST_GROUPS`/`#ROTATION_INTERVAL_YEARS`.
+- Best ground (well-drained, trafficable, adequate depth, correct pH) beats
+  waterlogged, compacted, crusted, shallow, stony ground through the shared
+  soil multipliers and `isTrafficable`.
+- The shared Sclerotinia pathogen seam is live: a preceding `sunflower`,
+  `dry_bean`, `canola` or `sunflower_flowers` raises
+  `rotationPathogenPressure` and the readout.
+- The crop has no declared rotation interval, so the "minimum years between host
+  crops" rule cannot be expressed for it (F-09).
+- The agent can see the hive requirement and the `manage_bees` enabling tool.
 
 ## Findings
 
-- OS-05 (Low): no `ROTATION_INTERVAL_YEARS` row for `sunflower_flowers`, so the Sclerotinia interval defaults to 1 instead of the oilseed's 2; host pressure itself is live.
-
-**Stage verdict: fully functional** (soil/trafficability/pH/rotation reads are live and observable; interval drift is Low).
+- F-09 (Low) — `ROTATION_INTERVAL_YEARS` missing the flower row.

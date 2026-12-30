@@ -1,57 +1,119 @@
-# Verification — pollination-service apiary
+# Verification
 
-## 1. Method and probe status
+Re-verification on **2026-12-28** against the current `src/farmbench/` and `lat.md/` tree.
+Evidence class for every claim below is **source-verified** unless explicitly marked otherwise.
+No fixed-seed dispatcher probe was executed; no `bun test`, full check chain or live provider was
+run; no source, test, catalog, configuration or `lat.md/` file was modified.
 
-- **Source-first:** current findings were formed from current source/docs before consulting any prior report; the prior report's finding ids were used only as leads. **source-verified**
-- **No tests / no live provider:** per operator constraint, no `bun test`, check chain, CI check, fixed-seed dispatcher probe, or LLM API call was run. **runtime-probed: none.**
-- **Static evidence only:** all behavioral conclusions are derived from file/symbol reads and source arithmetic. A source-derived argument can prove an impossibility (e.g., a field-less contract can never record delivery) but cannot prove that a dispatcher path succeeds; those cases are explicitly marked as not re-probed. **source-verified**
-- **No modifications:** source, tests, catalogs, config and `lat.md/` were untouched; only the eight markdown files in this report folder were written.
+## Fixed configuration for a future probe
 
-## 2. Label legend
+| Setting | Value |
+|---|---|
+| Seed | `pollination-service-apiary-audit-2026-12-28` |
+| Ruleset | `realism_v1` |
+| Opening scenario | Default `createRun` standard opening (10,000,000¢ cash, one 40-acre field `F-001`, empty apiary, no crop stand) |
+| Difficulty / observability | `standard` / `full` |
+| Spatial / detail | 1 m spatial defaults; `individual` livestock detail |
+| Horizon | 365 days / 1,460 ticks |
 
-| Label | Meaning used here |
-| --- | --- |
-| **source-verified** | Derived from current `/workspace/farmer-bench/src/farmbench` symbols or current non-test docs read in this audit |
-| **committed-artifact** | Read-only committed artifact (e.g., `apiary.json`, `input-schema-fallbacks.json`) used as an input to a source-derived claim |
-| **historical** | Prior-report/lead status; not treated as proof of current behavior |
-| **runtime-probed** | Would require executing a dispatcher/model run — **no such evidence in this audit** |
+The opening facts are from `src/farmbench/engine/scenario.ts` (`STARTING_CASH_CENTS`, `fields`,
+`apiary: []`) and `src/farmbench/engine/run-config.ts` (`resolveRunConfig` → `realism_v1`,
+`SPATIAL_DEFAULTS`, `resolveLivestockDetail`).
 
-## 3. Claim-by-claim verification roll-up
+## Method and evidence classes
 
-| Prompt check | Verification (current source symbol) | Result | Evidence class |
-| --- | --- | --- | --- |
-| `manageApiaryContracts` exposes offers/accept/inspect (+cancel) with offer id, field id, positive-integer hives; no missing alias | `apiary.ts#invokeApiaryTool:20-27`; `registry-apiary-contracts.ts#manageApiaryContracts:212+`; `input-schema-fallbacks.ts#fallbackArgKeysFor:1401-1420`, `#COMMON_TOOL_ARG_KEYS:1199-…`, `TOOL_ARG_ALIASES` `registry-types.ts:275-289`; generated keys in `input-schema-fallbacks.json` `tools.manage_bees` | Pass | source-verified + committed-artifact |
-| `activePollinationContractColonyIds` reserves living colonies and frees on cancel | `bees.ts:749-765`; `registry-apiary-contracts.ts:436-451` (select), `:287-290`, `:331-333` (release); `reconcileApiaryContractsAfterColonyLoss` `bees.ts:1892-1908` | Pass | source-verified |
-| `calibratedPollinationFeeCentsPerHive` is live and immune to caller/channel override | `calibrated-livestock.ts:551-557` (band `:515`); `registry-apiary-contracts.ts:168-175`; settlement `bees.ts:1803`, `:1806-1808`; no fee arg in schema | Pass | source-verified + committed-artifact |
-| `pollinationFactor`/`pollinationSensitivity` read rented colonies at bloom; no-delivery settles only booking fee | `bees.ts:647-649`, `:688-713`; `agronomy.ts:1286-1291`, `:1393-1412`; `agronomy-field-weather.ts:8-28`; `crop-completion-harvest.ts:217-249`; `bees.ts:1788`, `:1805-1818` | Pass (field-timed) / **Fail for PS-01 (calendar fallback)** | source-verified |
-| `assertApiaryContracts` and fresh offers hold across tick/year with one contract per year and no double credit | `invariants-livestock.ts:763-864`; `invariants.ts:165`; `registry-apiary-contracts.ts:144-152`, `:380-392`, `:452-466`; `apiary-booking-fee.ts:10-88`; `bees.ts:1912-1949` | Pass | source-verified |
-| Resolved F100-01 / F100-02 confirmed at current symbols | `bees.ts:1819`, `:1923-1947`, `:1805-1809`, `:1912-1949`; `registry-apiary-contracts.ts:574`, `:507-519`; `apiary.ts:20-27`; `registry-apiary-contracts.ts:255-345`; `apiary-booking-fee.ts:31-88` | Pass (resolved) | source-verified |
-| Still-open PS-01 confirmed at current symbol owner | `registry-apiary-contracts.ts:194-207` (no field on fallback offer), `:509` (seam skip); `bees.ts:815-826`, `:1568-1571`, `:1712-1716`, `:1788` | **Open (Low)** | source-verified |
-| New/relevant post-remediation symbols live | `bees.ts#WATER_HAUL_CENTS_PER_L:97` → `colonyWaterHaulCostCents:159-163` → `registry-livestock-bees-actions.ts:473`; `bees.ts#DROUGHT_DEARTH_SEVERITY:96` → `bees.ts:1273-1277`; `apiary-quality.ts#driftExposureForPlacement:866-873` → `foundation.ts:888`, `observe-views.ts:4358` | Pass | source-verified |
+- Read all non-test Markdown directly under `lat.md/` plus root `README.md` and `CHANGELOG.md`,
+  with emphasis on:
+  - `lat.md/livestock.md#Apiary`
+  - `lat.md/livestock.md#Shared apiary gates`
+  - `lat.md/livestock.md#Pollination booking-fee fallback`
+  - `lat.md/runner-scripts.md#Stress packs and scenario families`
+  - `lat.md/validity-evidence.md#Coverage and methodology`
+  - `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`
+  - `lat.md/lat.md`
+- Traced from `TOOL_REGISTRY` through `providerVisibleTools`, `exportToolSchemas`,
+  `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, `invokeTool`,
+  `invokeApiaryTool`, `manageApiaryContracts`, `bees.ts`, `agronomy.ts`,
+  `crop-completion-harvest.ts`, `observe-views.ts`, `scoring.ts`, ledger once-key helpers and
+  `assertApiaryContracts`.
+- Inspected the exported `manage_bees` schema by importing `exportToolSchemas` locally (static
+  schema read, not a dispatcher probe).
+- **Evidence classes:** `source-verified` for all substantive claims; no `committed-artifact` claim
+  is used as current proof; no `runtime-probed` claim is made; prior finding IDs are historical
+  leads only and were re-checked.
 
-## 4. Stage gate summary
+## Prompt symbol anchors
 
-| Stage | Exposed | Reachable | Executed | Effective | Observable/recoverable | Settled/durable | Repeatable/economical | Classification |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 Contract exposure | Yes | Yes (M/A/E, no hidden prereq) | Yes (4 live handler verbs) | n/a | Yes (inspect + result codes) | n/a | Yes | Fully functional |
-| 2 Colony reservation | Yes | Yes (living/unreserved) | Yes (contract + seam writes) | Yes (hives removed from honey pool) | Yes (harvest/bees gates, standing) | Yes (invariant + once-keys) | Yes (cancel + winter reconciliation) | Fully functional |
-| 3 Fee authority | Yes | Yes | Yes (calibrated midpoint + seed bid) | Yes (fee persisted, no caller price) | Yes (offer fee readout) | Yes (deposit/refund/settlement once-keys) | Yes | Fully functional |
-| 4 Yield contribution | Yes | Yes (field-timed path) | Yes (flowering + harvest factor) | **Partial (calendar fallback)** | Yes (pollination factor readout) | Yes (booking vs delivery once-keyed) | No for calendar fallback (PS-01) | Partially functional |
-| 5 Recurrence/invariants | Yes | Yes | Yes (Night settlement) | Yes | Yes (standing, notices) | Yes (phase-boundary invariant, year rollover) | Yes (one/year, no double credit) | Fully functional |
+| Anchor | File | Symbol | Exported | Live callers / occurrences | Evidence |
+|---|---|---|---|---|---|
+| `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts` | yes | yes | yes | `apiary.ts` route | source-verified |
+| `src/farmbench/engine/bees.ts#activePollinationContractColonyIds` | yes | yes | yes | `bees.ts`, `agronomy.ts`, `crop-completion-harvest.ts`, `apiary-harvest-capacity.ts`, observability | source-verified |
+| `src/farmbench/engine/bees.ts#pollinationFactor` | yes | yes | yes | `agronomy-field-weather.ts`, `crop-completion-harvest.ts`, readouts | source-verified |
+| `src/farmbench/engine/bees.ts#pollinationSensitivity` | yes | yes | yes | `agronomy`, `registry-apiary-contracts.ts`, observability | source-verified |
+| `src/farmbench/engine/calibrated-livestock.ts#calibratedPollinationFeeCentsPerHive` | yes | yes | yes | `bees.ts#pollinationOfferFeeCentsPerHive`, settlement readout | source-verified |
+| `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` | yes | yes | yes | `invariants.ts` domain row 175 | source-verified |
+| `src/farmbench/engine/bees.ts#WATER_HAUL_CENTS_PER_L` | yes | yes | yes | `colonyWaterHaulCostCents` → water handler | source-verified |
+| `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY` | yes | yes | yes | `createApiarySystem` forage-dearth test | source-verified |
+| `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement` | yes | yes | yes | `observe-views.ts`, `registry/foundation.ts` | source-verified |
 
-"Repeatable and economical" is reported as **static support only** for every stage: no 365-day fixed-seed run was executed, so a terminal-state reachability claim is **not** made. **runtime-probed: none.**
+## Other source anchors and current-remediation checks
 
-## 5. Evidence limitations and non-finding notes
+| Symbol / path | Current role | Result |
+|---|---|---|
+| `src/farmbench/tools/livestock/apiary.ts#invokeApiaryTool` | Routes `offers`, `accept_contract`, `cancel_contract`, `inspect_contracts` | confirmed; F100-02 resolved |
+| `src/farmbench/engine/bees.ts#pollinationContractIsInternal` | Classifies farm-owned fields as internal | confirmed; causes PS-02 |
+| `src/farmbench/engine/bees.ts#rentedHivesForField` | Weighted rented-hive credit for one field | confirmed |
+| `src/farmbench/engine/bees.ts#effectiveHives` | Farm-wide hive count; accepts excluded set | confirmed |
+| `src/farmbench/engine/bees.ts#createApiarySystem` | Night apiary tick and contract settlement | confirmed |
+| `src/farmbench/engine/bees.ts` `rentedOut` branch | Income vs expense direction and cash sync | confirmed; F100-01 resolved |
+| `src/farmbench/engine/apiary-booking-fee.ts#POLLINATION_BOOKING_FEE_SHARE` | Fixed 0.25 booking share | confirmed |
+| `src/farmbench/engine/apiary-booking-fee.ts#pollinationDepositOnceKey` / `#pollinationDepositRefundOnceKey` / `#pollinationSettlementOnceKey` | Once-keyed ledger guards | confirmed |
+| `src/farmbench/engine/agronomy.ts` `onFarmHiveCount` / `rentedHivesForField` | Flowering tick and zoned tick | confirmed |
+| `src/farmbench/engine/crop-completion-harvest.ts#harvestPollinationValueFactor` | Harvest pollination recomputation | confirmed |
+| `src/farmbench/engine/scoring.ts` `apiary` NAV bucket | Colony asset value in NAV | confirmed |
+| `src/farmbench/engine/profit-opportunities.ts` `pollination_contract` | Opportunity text says "rent your colonies out for bloom" | confirmed; advertises PS-02 |
+| `src/farmbench/engine/observe-views.ts` contract block | Contract countdown, settlement due, direction | confirmed |
+| `src/farmbench/runner/scenario-library.ts` `apiary-fortnight` | Runs `apiary_season_loop` | confirmed; only `inspect` (PS-05) |
+| `src/farmbench/runner/lifecycle-drivers.ts` `apiary_season_loop` | Day loop calls `manage_bees action=inspect` | confirmed; no accept/settle |
 
-1. **Horizon/profitability not probed.** The persona uses seed `100-pollination-apiary`, `realism_v1`/`individual`, standard opening (`apiary: []`, `scenario.ts:790`), 365-day horizon. The 25% booking fee, 7,750-cent calibrated midpoint, 25,000-cent hive basis and 30-colony cap (`apiary.json`) show a coherent economy, but no seed-specific profit is asserted. **source-verified arithmetic; runtime-probed: none.**
-2. **Sweep lens does not exercise contracts.** `lat.md/runner-scripts.md#Stress packs and scenario families` lists the apiary lens as scenario `apiary-fortnight` (family `S-O9`, `scenario-library.ts:119-125`, `:446-451`), whose driver `apiary_season_loop` only calls `manage_bees action=inspect` for 14 days (`lifecycle-drivers.ts:919-927`). The shipped sweep therefore cannot verify the rented-colony settlement loop; this is an evidence limitation, not a core-loop defect. **source-verified**
-3. **Stale-offer friction after cancellation.** `pollinationOffers` re-advertises a cancelled current-year offer while `accept_contract` refuses it with `DUPLICATE_YEAR` because the deposit once-key persists (`apiary-booking-fee.ts:26-30`). Documented in stage 5; not counted as a finding because re-booking in the same year is intentional. **source-verified**
-4. **Status tool depth.** `get_diversified_status` publishes contract `{id, status}` only (`diversification.ts:448-451`) and the apiary accept result carries `settlementDueDay` (`registry-apiary-contracts.ts:574`); no separate recurring deadline card for pollination settlement was found in the audited tool surface. This is an observation-depth note; the deadline readout required by the prompt is present at acceptance. **source-verified**
+## `lat.md` references
 
-## 6. Confirmation of still-open item at current symbol owner
+| Reference | Resolved | Notes |
+|---|---|---|
+| `lat.md/tool-catalog.md` | yes | apiary tool group and `manage_bees` coverage read |
+| `lat.md/tool-plumbing.md` | yes | bees/apiary plumbing and handlers read |
+| `lat.md/tools.md` | yes | registry/dispatcher/observation model read |
+| `lat.md/runner-scripts.md#Stress packs and scenario families` | yes | stress packs and scenario families read; no paid apiary scenario |
+| `lat.md/validity-evidence.md#Coverage and methodology` | yes | calibration/coverage/methodology read |
+| `lat.md/livestock.md#Apiary` | yes | colony/contract design intent read |
+| `lat.md/livestock.md#Shared apiary gates` | yes | colony-id, split and spray gates read |
+| `lat.md/livestock.md#Pollination booking-fee fallback` | yes | 0.25 booking-share rule read |
+| `lat.md/lat.md` | yes | index read; no animal-audit heading exists, so the animal entity contract is read from the `livestock.md` sections above |
 
-PS-01 is confirmed at its current symbol owner, `src/farmbench/tools/livestock/registry-apiary-contracts.ts#pollinationOffers` (fallback branch `:194-207`) together with the seam-stamp guard in `#manageApiaryContracts` (`:509`) and the field-dependent delivery gates in `src/farmbench/engine/bees.ts#rentedHivesForField:815-826`, `createApiarySystem:1568-1571` and the Night settlement `:1712-1716`, `:1788`. No other open findings were identified in the five stages. **source-verified**
+## Stage verdict summary
 
-## 7. Reproduction commands deliberately not run
+| Stage | Verdict | Main evidence |
+|---|---|---|
+| 01 Contract exposure | Fully functional | one `manage_bees` registration; closed schema admits all contract actions/args; routed to `manageApiaryContracts` |
+| 02 Colony reservation | Functional with caveats | accept writes seams and contracts; cancel/winter-loss release; PS-03/PS-04 cross-year/reposition gaps |
+| 03 Fee authority | Blocked for revenue | calibrated 7750¢ midpoint + seeded 0.9–1.1 offer; caller-immune; **every public contract is internal** (PS-02) |
+| 04 Yield contribution | Partially functional | `pollinationFactor` live at flowering and harvest; honey suppressed while rented; no reachable booking fee |
+| 05 Recurrence & invariants | Mostly functional | `assertApiaryContracts` live; once keys; offer year-skip; invariant omits one-per-year/fieldId (PS-06); seam unsafe (PS-03) |
 
-`bun test`, `bun run reference:year`, `bun run reference:check`, any `*-smoke`/CI check, fixed-seed dispatcher probe, and any provider/model API call. All were excluded by the operator constraint. **runtime-probed: none.**
+## Limitations
+
+- No fixed-seed 365-day dispatcher probe was authorized, so no runtime registration, dispatcher,
+  scheduler, Night or NAV result is claimed as executed today. The source trace proves the
+  structural reachability gaps (`PS-02`, `PS-03`) without running the harness.
+- The economic result of the narrow strategy is not measured. `PS-02` blocks the service-fee
+  revenue before any economic comparison could be meaningful.
+- No tests were run. Existing tests may fail or pass independently of this report; no test result
+  is claimed.
+- If the operator later authorizes a minimal probe, use the fixed configuration at the top of this
+  file and record the seed, ruleset, opening and horizon with the result.
+
+## Working-tree discipline
+
+Only this report directory was written. No `src/`, `tests/`, catalog, configuration or `lat.md/`
+file was changed, and no `prior/` or `probes/` directory was touched.
+

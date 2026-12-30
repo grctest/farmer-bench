@@ -1,0 +1,296 @@
+{
+  "seed": "contractors-custom-hauling-probe-2026-12-28",
+  "ruleset": "standard",
+  "discovery": {
+    "marketCode": "OK",
+    "marketWeekCount": 8,
+    "haulingWeeks": 8,
+    "firstWeek": 0,
+    "firstWeekSnapshot": {
+      "weekIndex": 0,
+      "poolCrewDays": 56,
+      "seededBookedCrewDays": 0,
+      "bookedCrewDays": 0,
+      "remainingCapacityPct": 45.45,
+      "availableCrewDays": 25,
+      "quotedRateCents": 1020
+    },
+    "nextWeekWithCapacity": 0,
+    "machineryStatusCode": "OK",
+    "machineryHaulingWeeks": 8,
+    "machineryHaulingFirstWeek": {
+      "weekIndex": 0,
+      "poolCrewDays": 56,
+      "seededBookedCrewDays": 0,
+      "bookedCrewDays": 0,
+      "remainingCapacityPct": 45.45,
+      "availableCrewDays": 25,
+      "quotedRateCents": 1020
+    },
+    "sharedCode": "OK",
+    "contractorSource": "npc_arena",
+    "sharedService": "hauling",
+    "sharedWeeks": 8,
+    "sharedHaulingCapacity": {
+      "service": "hauling",
+      "weekIndex": 0,
+      "poolCrewDays": 56,
+      "bookedCrewDays": 0,
+      "remainingCapacityPct": 100,
+      "baseRateCents": 700,
+      "quotedRateCents": 700,
+      "index": 0
+    },
+    "contractScore": 50
+  },
+  "bookedHire": {
+    "code": "OK",
+    "data": {
+      "booked": true,
+      "bookingId": "CONTRACTOR-hauling-0-F-001-3-1",
+      "service": "hauling",
+      "fieldId": "F-001",
+      "acres": 40,
+      "startDay": 3,
+      "endDay": 10,
+      "dueYearIndex": 0,
+      "crewDays": 4,
+      "recordedOnly": true,
+      "nextEnablingTool": "haul_load",
+      "quotedRatePerAcre": 700,
+      "ratePerAcre": 700,
+      "lockedCostCents": 28000,
+      "weekIndex": 0,
+      "remainingCapacityPct": 45.45,
+      "cancellationPct": 0.25,
+      "cancellationPenaltyCents": 7000
+    },
+    "scheduledItem": {
+      "id": "CONTRACTOR-hauling-0-F-001-3-1",
+      "effectKind": "recorded_only",
+      "productId": "hauling",
+      "supplierId": "F-001",
+      "acres": 40,
+      "quantity": 4,
+      "weekIndex": 0,
+      "amountCents": 28000,
+      "ratePerAcreCents": 700,
+      "contractorSpec": {
+        "service": "hauling",
+        "fieldId": "F-001",
+        "weekIndex": 0,
+        "crewDays": 4,
+        "acres": 40,
+        "startDay": 3,
+        "endDay": 10,
+        "ratePerAcreCents": 700
+      }
+    },
+    "observationBooking": {
+      "id": "CONTRACTOR-hauling-0-F-001-3-1",
+      "kind": "contractor_booking",
+      "dueDay": 3,
+      "dueYearIndex": 0,
+      "amountCents": 28000,
+      "service": "hauling",
+      "fieldId": "F-001",
+      "weekIndex": 0,
+      "weekEndIndex": 1,
+      "crewDays": 4,
+      "crewDaysByWeek": [
+        {
+          "weekIndex": 0,
+          "crewDays": 2
+        },
+        {
+          "weekIndex": 1,
+          "crewDays": 2
+        }
+      ],
+      "ratePerAcre": 700,
+      "status": "locked",
+      "quotedRatePerAcre": 700,
+      "lockedCostCents": 28000,
+      "standStage": null,
+      "enablingTool": null,
+      "nextEnablingTool": "haul_load",
+      "remainingCapacityPct": 92.86,
+      "recordedOnly": true,
+      "cancellationPenaltyCents": 7000,
+      "standingOnSettle": 2,
+      "standingOnCancel": -3,
+      "enablingApplied": false
+    },
+    "observationAllowExternalLabor": true,
+    "observationHaulingWeeks": 8,
+    "observationContractorScore": 50,
+    "observationAllocationFactor": 1
+  },
+  "cancellation": {
+    "code": "OK",
+    "data": {
+      "bookingId": "CONTRACTOR-hauling-0-F-001-3-1",
+      "service": "hauling",
+      "fieldId": "F-001",
+      "lockedCostCents": 28000,
+      "penaltyCents": 7000,
+      "cancellationPct": 0.25
+    },
+    "standingBefore": 50,
+    "standingAfter": 47,
+    "scheduledRemaining": 0,
+    "ledgerPostingsDelta": 1,
+    "cashAfter": 9993000
+  },
+  "productlessImmediateHaul": {
+    "code": "ENABLING_TOOL_REQUIRED",
+    "data": {
+      "service": "hauling",
+      "enablingTool": "schedule_delivery",
+      "reason": "contractor hauling needs a booked grain lot (lotId) and bushels to move"
+    }
+  },
+  "immediateHaul": {
+    "code": "OK",
+    "data": {
+      "service": "hauling",
+      "fieldId": "F-001",
+      "acres": 40,
+      "costCents": 28000,
+      "ratePerAcre": 700,
+      "weekIndex": 0,
+      "reputationDelta": 2,
+      "contractorReputationScore": 52,
+      "recordedOnly": true,
+      "nextEnablingTool": "haul_load",
+      "recordedLotId": "L-PROBE-HAUL",
+      "recordedBushels": 500,
+      "dest": "elevator",
+      "distanceKmBasis": 18,
+      "distanceChargeCount": 1,
+      "effect": "recorded",
+      "fuelCents": 0,
+      "wearHours": 0,
+      "machineId": null,
+      "booking": {
+        "crewDays": 4,
+        "quotedRateCents": 700
+      }
+    },
+    "inventoryUnchanged": true,
+    "receivedLotMinted": false,
+    "ledgerPostingsDelta": 1,
+    "cashDelta": -28000,
+    "elevatorTicketsDelta": 0,
+    "contractorCashAccount": 9972000
+  },
+  "quoteConsistency": {
+    "clockDay": 218,
+    "firstHireCode": "OK",
+    "standingAfterFirstHire": 52,
+    "marketWeek0": {
+      "weekIndex": 31,
+      "poolCrewDays": 65,
+      "seededBookedCrewDays": 47,
+      "bookedCrewDays": 51,
+      "remainingCapacityPct": 9.87,
+      "availableCrewDays": 6,
+      "quotedRateCents": 1560
+    },
+    "bookingCode": "OK",
+    "bookingData": {
+      "booked": true,
+      "bookingId": "CONTRACTOR-hauling-0-F-001-219-1",
+      "service": "hauling",
+      "fieldId": "F-001",
+      "acres": 40,
+      "startDay": 219,
+      "endDay": 226,
+      "dueYearIndex": 0,
+      "crewDays": 4,
+      "recordedOnly": true,
+      "nextEnablingTool": "haul_load",
+      "quotedRatePerAcre": 1250,
+      "ratePerAcre": 1250,
+      "lockedCostCents": 50000,
+      "weekIndex": 31,
+      "remainingCapacityPct": 9.87,
+      "cancellationPct": 0.25,
+      "cancellationPenaltyCents": 12500
+    },
+    "marketQuoteCents": 1560,
+    "chargedQuoteCents": 1250,
+    "chargedRateCents": 1250
+  },
+  "npcShare": {
+    "weekIndex": 1,
+    "poolCrewDays": 56,
+    "publishedRemainingCapacityPct": 45.45,
+    "publishedAvailableCrewDays": 25,
+    "npcBookedSharePct": 54.55,
+    "remainingWithoutNpcShare": 100,
+    "bookingAttemptCrewDays": 26,
+    "bookingAttemptOk": true,
+    "bookingAttemptCode": "OK"
+  },
+  "horizon": {
+    "beyondEightWeeks": {
+      "code": "CONTRACTOR_UNAVAILABLE",
+      "data": {
+        "service": "hauling",
+        "weekIndex": 8,
+        "requestedWeek": 8,
+        "horizonEndWeek": 8,
+        "nextAvailableWeek": 0,
+        "reason": "booking window exceeds the eight-week horizon"
+      }
+    },
+    "endDayOverhang": {
+      "code": "OK",
+      "data": {
+        "booked": true,
+        "bookingId": "CONTRACTOR-hauling-0-F-001-8-1",
+        "service": "hauling",
+        "fieldId": "F-001",
+        "acres": 40,
+        "startDay": 8,
+        "endDay": 120,
+        "dueYearIndex": 0,
+        "crewDays": 4,
+        "recordedOnly": true,
+        "nextEnablingTool": "haul_load",
+        "quotedRatePerAcre": 700,
+        "ratePerAcre": 700,
+        "lockedCostCents": 28000,
+        "weekIndex": 1,
+        "remainingCapacityPct": 45.45,
+        "cancellationPct": 0.25,
+        "cancellationPenaltyCents": 7000
+      },
+      "scheduledWindow": {
+        "service": "hauling",
+        "fieldId": "F-001",
+        "weekIndex": 1,
+        "crewDays": 4,
+        "acres": 40,
+        "startDay": 8,
+        "endDay": 120,
+        "ratePerAcreCents": 700
+      }
+    }
+  },
+  "nightSettlement": {
+    "bookingCode": "OK",
+    "bookedId": "CONTRACTOR-hauling-0-F-001-5-1",
+    "bookedCostCents": 28000,
+    "settleCode": "OK",
+    "standingBefore": 50,
+    "standingAfter": 52,
+    "expenseDelta": 28000,
+    "cashDelta": -114653,
+    "ledgerPostingsDelta": 15,
+    "scheduledRemaining": 0,
+    "settledNoticeMessage": "Contractor booking CONTRACTOR-hauling-0-F-001-5-1 settled for 28000c: recorded only — no grain moved; deliver through schedule_delivery/scheduleHaul/haul_load/sell_spot",
+    "inventoryCount": 4
+  }
+}

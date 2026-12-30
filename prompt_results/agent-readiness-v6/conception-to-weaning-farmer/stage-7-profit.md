@@ -1,42 +1,68 @@
 # Stage 7 — Profit
 
-**Verdict:** **Not verifiable.** The technical chain is implemented, but the persona's economic result cannot be established from current source: calving does not add book value and NAV returns raw value for bought herds (CW-H1); a caller can buy near-term bred stock at catalog price and bypass conception entirely (CW-H2); colostrum is free at the cash layer (CW-M2); and there is no fixed-seed calf-crop reference driver. The only committed 365-day reference is a mixed scripted farm, unprofitable on all three published seeds. **No runtime 365-day dispatcher run was authorized or performed**, so no seed-1 profitability claim is made.
+Target run context: seed `1`, ruleset `realism_v1`, opening scenario
+`buildStartingState`, horizon 365 days / 1,460 ticks. Evidence class:
+**source-verified**; no runtime probe, so no profitability claim is made.
 
-**Evidence frame:** seed `1`; `realism_v1`; `individual`; layer-only opening; 365-day / 1,460-tick horizon; no probe.
+## Scope
 
-## Managed vs neglected — source-derived comparison inputs
+Compare managed versus neglected reproduction under the same fixed seed
+through service/assist/neonatal costs, surviving head, growth, sale receipts,
+herd NAV, and forced-liquidation value. Verify a second reproductive cycle
+where the horizon permits, cohort/individual consistency, year-boundary births,
+invariants, and terminal settlement without assuming profitability.
 
-| Lever | Managed path | Neglected path | Source |
-|---|---|---|---|
-| Service fee | AI 1,500/3,500/6,000¢ by semen tier; natural free; sync 26,000–38,000¢ | none | `livestock-ration.ts#SEMEN_FEES_CENTS`, `advanced-reproduction.ts#SYNC_PROTOCOLS` |
-| Conception | seeded `conceptionProbability` × heat/tank/THI | same authority; no skill advantage | `livestock-ration.ts#conceptionProbability` |
-| Gestation loss | `gestationLossProbability` 0.01 baseline, up to 0.25 when thin/sick/diseased/hot | higher when condition/health drift | `livestock-breeding.ts#gestationLossProbability` |
-| Dystocia | `assist_birth` jack/vet/section with fees; skill from worker | Night `dystociaAtCalving` can lose calf/dam | `registry-livestock-husbandry.ts#assistBirthLivestock`, `livestock-husbandry.ts#dystociaAtCalving` |
-| Neonatal survival | colostrum within 2 days raises `neonatalCover`; minerals, shelter, copper-free sheep mineral | `colostrumMortalityInputs` + `dailyMortality` raise loss | `livestock-nutrition.ts`, `livestock-tick-helpers.ts#settleMortality` |
-| Calf value | **head +1, valueCents unchanged** | no calf | `advanceHerdGestation:328`, `livestock-tick.ts:1829` |
-| Wean/sale | `weanedHeadPremiumCents` + catalog sale | none | `livestock-growth.ts#weanedHeadPremiumCents`, `registry-livestock-sales.ts` |
+## Evidence matrix
 
-## NAV and terminal settlement
+| Requirement | Public tool/action | Handler / engine | Persisted state | NAV / settlement | Evidence |
+|---|---|---|---|---|---|
+| Service costs | `manage_livestock action=breed` (AI), `schedule_sync_protocol` | `breedLivestock`; `scheduleSyncProtocol` | `ledger`, `finance.cashCents` | debit `veterinary` / credit `cash`: semen 1500/3500/6000c; sync 26000/32000/38000c | source-verified |
+| Assist costs | `manage_livestock action=assist_birth` | `assistBirthLivestock` | `ledger`, `finance.cashCents` | debit `veterinary` / credit `cash`: jack 3000 / vet 12000 / section 35000c | source-verified |
+| Neonatal costs | `manage_livestock action=minerals\|microclimate\|shelter`; `give_colostrum` | `mineralsFollowup`, `shelterFollowup`, `giveColostrum` | `herd.minerals`, `herd.shelterKind`, `herd.colostrum`; ledger | shelter 8000/22000/60000c; mineral dose depends on product; colostrum uses the birth reserve (no extra cash) | source-verified |
+| Surviving head | `get_herd_status.head`, `get_observation` | `advanceHerdGestation`, `settleMortality` (`dailyMortality` + `colostrumMortalityInputs`) | `herd.head`, `tickMortalityDebt`, death movements | head × value writes down via `removeHeadAndValue`; `assertStateInvariants` | source-verified |
+| Growth | `growth_curve`, weaned sale gate | `weightAtAgeKg`, `weanEligibility`, `weanFollowup` | `herd.weanedHead`; lot `weanedPremiumCents` | weaned premium 5000c/beef head | source-verified; path broken by F-01 |
+| Sale receipts | `sell_product`, `send_to_processing`, `manage_livestock action=sell` | `sellLivestockProduct`, `markets` inline, `sellLivestock` | `ledger` cash + inventory | engine price authority; proceeds `proceedsAccountId`; book value removed once | source-verified |
+| Herd NAV | `get_observation` `environmentalQuality` / `nav` | `livestockNavValueCents`; `environmentalQualityBreakdown` | `herd.valueCents` vs opening | `livestock` bucket = sum `herd.valueCents`; `weanedHeadPremium` bucket = `totalWeanedHeadPremiumCents` (herd + lots); `herdConditionCents` adds live-vs-book delta | source-verified |
+| Forced liquidation | `scoreFarmRun` terminal basis | `forcedLiquidationBreakdown` | — | forced haircuts applied to livestock + weaned premium; terminal payout via `terminalSettlementPosting` | source-verified |
+| Second cycle | `manage_livestock action=breed` again after calving | `breedLivestock` `rebreedingStatus` | `breeding` | — | source-verified; cow needs 283+180 = 463 days per cycle → no second cycle in 365 days |
+| Cohort/individual consistency | `get_herd_status detail=individual` | `advanceHerdDetail` | `individuals[]`, cohorts, `weanedHead` | newborn `AnimalState` age 0; but aggregate `weanedHead` is herd-level (not per-calf) | source-verified |
+| Year-boundary births | `advanceHerdGestation` (day 365→1) | `daysBred` persists | `breeding`; `state.scheduled` `dueYearIndex` | `resetColostrumForYear` clears newborn counts; `breeding` survives | source-verified |
+| Invariants | every validated tick | `assertStateInvariants` → `assertLivestock` | `herd.feed/water/productUnits`, `healthPct`, `conditionScore`, `colostrum`, `newbornHead` (≥0) | runs in `tick.ts` and dispatcher; `weanedHead` itself not validated (F-10) | source-verified |
+| Terminal settlement | `scoreFarmRun` | `terminalSettlementPosting` only on forced basis | — | profit = terminal total − opening total | source-verified |
 
-| Gate | Detail | Source symbol | Evidence class |
-|---|---|---|---|
-| Scoring | `scoreFarmRun` returns both holding and forced-liquidation bases; `computeNav` sums raw `herd.valueCents`; `environmentalQualityBreakdown` adds `livestockNavValueCents(herd, openingHerd) - herd.valueCents`. | `engine/scoring.ts#scoreFarmRun`, `#navAssetTotalCents` (798), `#environmentalQualityBreakdown` (670–678) | source-verified |
-| Herd authority | `livestockNavValueCents` caps head ratio 1.5× and health/condition 1.2×, but **returns raw `herd.valueCents` when no opening herd with that id exists**; the only opening herd is layer-only `H-001`. | `engine/zone-observability.ts#livestockNavValueCents` (321–362) | source-verified |
-| Weaned NAV | `weanedHerdNavCents` = book value + premium on `liveWeanedHead` (capped at current head); premium released proportionally on sale. | `livestock-value.ts#weanedHerdNavCents`, `#weanedPremiumCentsFromLot` | source-verified |
-| Forced basis | `forcedLiquidationNav` applies `FORCED_LIQUIDATION_HAIRCUTS`; `terminalSettlementPayout` posts only on forced basis via `season/attempt.ts#terminalSettlementPosting`. | `engine/scoring.ts`, `season/attempt.ts` | source-verified |
-| Invariants | `assertStateInvariants` (night close + snapshot reads) checks ledger cash ↔ `finance.cashCents`, unique ids, bounds; `assertLivestock` bounds herd/newborn/copperm seams; `assertLedgerBalanced` every state check. | `state/invariants.ts` (162, 1234), `state/invariants-livestock.ts` | source-verified |
-| Second cycle | Reopen → rebreed works in `breedLivestock` and Night `advanceHerdGestation`; `rebreedingStatus` enforces voluntary wait; dairy dry-off/`shouldDryOff` handled. | `livestock-breeding.ts`, `livestock-dairy` paths | source-verified |
-| Year boundary | Split in `breed` `dueOrdinal`/`dueYearIndex`, sync `aiYearIndex`/`aiDay`, `forecastOnly` rows and `calvingDue` are rolled; `resetColostrumForYear` clears newborn cover; **only `calvingDate` is unrolled (CW-L3)**. | `breedLivestock` (566–580), `advanced-reproduction.ts` (189–203), `livestock-nutrition.ts#resetColostrumForYear` | source-verified |
-| Committed economics | `docs/reference/scripted-year-baseline.json` holds 3 attempts, all `profitable:false` (**committed-artifact**); no `wean`/`calf`/`breed` driver in `runner/lifecycle-drivers.ts`, and `scenario-library.ts#S-O8` is dairy/apiary, not calf-crop. | `runner/scenario-library.ts` (440–445), `runner/scripted.ts` | committed-artifact + source-verified |
+## Source-derived economics (no runtime claim)
 
-## Why profitability is not verifiable
+- AI standard: 0.68 baseline conception × heat factor × tank factor × THI;
+  premium 0.75; natural service 0.68 × 0.6 (heat `none`) = 0.408.
+- Cost ladder: AI semen 1500/3500/6000c; assist 3000/12000/35000c; sync
+  26000–38000c.
+- Weaned premium: beef `250 kg × 20c` = 5000c/head; dairy 3600c; sheep 500c;
+  piglet 140c.
+- **Bovine horizon arithmetic:** fresh breeding on day 1 → calving day ~283 →
+  weaning floor 180 days later → day ~463 > 365. A freshly bred cow cannot
+  reach weaned head inside the season. A pre-bred purchase (`buy_livestock`
+  `daysBred`) can compress the gestation leg, and sheep
+  (`147 + 90 = 237`) and swine (`114 + 21 = 135`) can fit a full cycle.
+- Manure/genetics/feed costs and milk/other enterprise revenue were not
+  modelled; no profitability conclusion is asserted.
 
-1. **No value settlement on the output.** Extra live head from calving never increases `herd.valueCents`, and the bought herd has no opening baseline for the NAV rescale. The economic object the persona creates is invisible to the score (CW-H1).
-2. **The chain can be bypassed.** `buy_livestock` accepts unbounded caller `daysBred` at the same catalog price, so a near-term bred cow calves on the next Night with no service fee, conception roll or gestation management (CW-H2).
-3. **A key intervention is unpriced.** Colostrum feeding consumes a reserve stamped for free at birth and posts no ledger entry (CW-M2), so managed-vs-neglected deltas overstate the intervention's value.
-4. **No persona-specific evidence.** There is no fixed-seed calf-crop driver/band or committed profitable reference; the only committed reference is unprofitable on all three seeds.
-5. **No runtime probe.** Per the operator constraint, no fixed-seed dispatcher run was performed; source arithmetic can show an impossibility or a missing settlement, but cannot prove a 365-day run reaches a profitable terminal state.
+## Technical vs economic result
 
-## Gate result
+- **Technical support:** the managed-vs-neglected comparison is *mechanically
+  wired* (dystocia rolls, colostrum mortality and weaned premium all consume
+  persisted state), but the weaning gate is blocked for the ordinary purchased
+  cow herd (F-01), so the managed arm cannot realise the weaned premium.
+- **Economic result:** not established. Do not infer profitability from seed 1
+  or the generic reference year.
 
-Exposed **FAIL** (see CW-C1) · Reachable **PASS** · Executed **PASS** (engine level) · Effective **PARTIAL** (biology yes, value no) · Observable **PASS** · Settled **FAIL** · Repeatable **NOT VERIFIABLE** · Economic viability **NOT ESTABLISHED**.
+## Functional gates
+
+| Gate | Result |
+|---|---|
+| Exposed | yes, with the weaning gaps from stage 6 |
+| Reachable | partial — breeding through neonatal is reachable; weaning is not for a standard herd |
+| Executed | yes (source) for all Night/ledger paths |
+| Effective | yes for head/mortality/NAV; broken for weaned premium |
+| Observable and recoverable | partial — due/colostrum alerts; no wean/assist alert |
+| Settled and durable | yes — ledger posts once, NAV reconciles, invariants run, snapshots survive |
+| Repeatable and economical | not demonstrated; cow horizon arithmetic prevents a fresh second cycle |

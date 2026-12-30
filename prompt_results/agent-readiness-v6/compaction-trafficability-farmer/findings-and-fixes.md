@@ -1,211 +1,126 @@
-# Findings and fixes — compaction-and-trafficability farmer
+# Findings and fixes
 
-Ranked from the current source only. Finding IDs preserve the prior audit's
-naming where applicable (CT-01/CT-02/CT-03); CT-04/CT-05 are new Low drift items
-re-derived from current source. Every claim below is **source-verified** unless
-explicitly labelled. No runtime probe was run.
+Re-derived from the current tree on 2026-12-29. Evidence class: `source-verified` (no runtime probe). Severity: Critical (core-loop blocker, state corruption, harness crash, money mint) · High (advertised capability dead, materially misleading, economically exploitable, major compliance gap) · Medium (partial mechanic, hidden state, material agent friction) · Low (localized schema/document/helper drift).
 
----
+No Critical finding was identified.
 
-## CT-01 (High) — No single shared trafficability gate; drainage reopening ignored by `plant_field` and `start_work_order` booking
+## High
 
-**Severity rationale.** The prior audit rated this Medium. It is escalated here
-because source re-derivation shows the split is not merely stylistic: the exact
-capability the persona buys — tile drainage reopening a saturated field sooner —
-is honoured by harvest and dispatch but **refused by planting and by generic
-till/spray booking**. That is an advertised, paid capability that is dead on two
-of the three field-pass verbs, which meets the High bar ("advertised capability
-dead / materially misleading"). Prior severity is retained in the index note.
+### CT-04a — Drainage design is caller-chosen at a flat per-acre price (economically exploitable)
 
-**What is broken (source-verified).**
+- **Where:** `src/farmbench/tools/registry/field-work.ts` (`install_tile` → `design` block and `tileInstallationCostCents(field.acres, system)`), `src/farmbench/engine/tile-drainage.ts#installTile`, `#validateTileSystem`, `#TILE_DESIGN_BOUNDS`.
+- **What:** `install_tile` accepts `drainageCoefficientMmPerDay` from 1 to 50 and `spacingM`/`depthM` within bounds, but prices every design at `DEFAULT_TILE_SYSTEM.installCostCentsPerAcre` (95,000 c/ac). `validateTileSystem` only checks the physical bounds. An agent can request 50 mm/day — 4.17× the 12 mm/day default — for the same cost, getting ~4× daily drainage (via `dailyTileDrainageMm`) and the full 0.25 `drainageTrafficabilityGain` immediately. The description says "at catalog cost".
+- **Evidence:** `field-work.ts` lines where `design` is built from `DEFAULT_TILE_SYSTEM` and the loop overrides only `spacingM`, `depthM`, `drainageCoefficientMmPerDay`; `tileInstallationCostCents` = `acres * system.installCostCentsPerAcre`.
+- **Fix:** In `install_tile`, price the design rather than only the acreage. Options, in order of preference: (a) remove `drainageCoefficientMmPerDay`/`spacingM`/`depthM` from the tool surface and use the published catalog design (the prompt asks for the catalog path); (b) scale `installCostCentsPerAcre` monotonically with the chosen coefficient, e.g. `baseRate * (0.6 + 0.4 * coefficient / 12)`, and expose the quoted cost in the result and `get_drainage_risk`; (c) publish a small closed catalog of tile systems with distinct prices. Also record the chosen `system` in the `structures` NAV valuation (already uses `drainage.tile.installCostCentsPerAcre`, so pass the priced system into `installTile`).
+- **Positive regression:** a `install_tile` call with `drainageCoefficientMmPerDay: 50` is either refused (`VALIDATION_ERROR`) or quotes a proportionally higher `costCents` than the default 12; the ledger debit and NAV valuation match the quoted price; `get_drainage_risk.effectiveDrainageMmPerDay` reflects the bought design.
+- **Negative regression:** the default `install_tile` (no design args) still charges 95,000 c/ac and installs the 12 mm/day design; a non-finite or out-of-bounds coefficient still returns `VALIDATION_ERROR` without a ledger posting or state change.
 
-1. `src/farmbench/engine/agronomy.ts#createAgronomySystem` L1457–1472 computes
-   `soilTrafficable = isTrafficable(soil) || (field.drainage !== undefined &&
-   tileReopensField(...))`, then `trafficable = !floodActive && (soilTrafficable
-   || field.trafficOverride === true)`, and persists it as `trafficable,` at
-   L1562. This is the single writer of `field.trafficable`.
-2. `field.trafficable` is read by `tools/registry/field-work.ts#closedWindowBlock`
-   L195 (spray/harvest window), `tools/registry-work-order-harvest.ts` L298/L685,
-   `engine/scheduler/index.ts#workWindowGateForDispatch` L604 and dispatch guards
-   L971/L1249/L1811/L1889, `tools/registry/work-windows.ts#manage_work_windows`
-   L48, and `tools/registry/observability.ts` L588/L2395/L2831.
-3. **Divergent signal A:** `tools/registry-work-order-planting.ts#createPlantingWorkOrder`
-   L886–889 refuses when `(!field.trafficable || soilTrafficabilityReason(field.soil)
-   !== 'trafficable') && !trafficOverride`. `soilTrafficabilityReason`
-   (`engine/soil.ts` L466–476) knows nothing about `tileReopensField`, so a
-   drained/reopened yet still-saturated field is refused by `plant_field` even
-   though `field.trafficable === true`.
-4. **Divergent signal B:** `tools/registry-work-orders.ts#createOperationWorkOrder`
-   L1058–1062 calls `workWindowGateForOrder(state, operation,
-   isTrafficable(field.soil) || trafficOverride)` with **no** `activeEvents`/
-   `completedTick` options, so `start_work_order operation=till` and
-   `spray_field` booking return `TRAFFICABILITY` on a reopened field and omit
-   event smoke that spray/harvest's `closedWindowBlock` (L196–200) includes.
-5. `tools/registry/observability.ts` publishes `trafficable: field.trafficable`
-   (L588) beside `trafficabilityReason: soilTrafficabilityReason(field.soil)`
-   (L639) with no deciding input, so an agent can read `trafficable: true` and
-   `reason: 'saturated'` for the same field.
+### CT-04 — Tile-reopened trafficability is not honoured by `plant_field` or `start_work_order operation=till`
 
-**Exact fix.** Add one exported authority in `src/farmbench/engine/soil.ts`
-(next to `isTrafficable`/`soilTrafficabilityReason`, L466–486), e.g.
+- **Where:** `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` (both whole-field and zoned checks), `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` (the `workWindowGateForOrder` call), `src/farmbench/engine/agronomy.ts` (the `trafficable` assignment), `src/farmbench/engine/tile-drainage.ts#tileReopensField`.
+- **What:** the agronomy tick sets `field.trafficable = !floodActive && (isTrafficable(soil) || tileReopensField(...))`, and the observation/scheduler use that persisted boolean. But `plant_field` requires `soilTrafficabilityReason(field.soil) === 'trafficable'` *in addition* to `field.trafficable`, and `start_work_order` passes raw `isTrafficable(field.soil)` into `workWindowGateForOrder`. A field that a tile has reopened (exactly the 0.85–0.95 PAW band the persona is trying to exploit) is reported `trafficable:true` yet refused at booking with `FIELD_NOT_TRAFFICABLE` / `TRAFFICABILITY`. Planting and tillage — the two passes that create the seedbed — can never benefit from drainage reopening. `harvest_field` and `spray_field` do honour `field.trafficable`.
+- **Evidence:** planting gate `(!field.trafficable || soilTrafficBlock !== 'trafficable') && !trafficOverride`; generic gate `workWindowGateForOrder(state, operation, isTrafficable(field.soil) || trafficOverride)`.
+- **Fix:** replace both raw-soil predicates with the single persisted `field.trafficable` (the scheduler's own gate) and expose the assessment reason from `soilTrafficabilityReason` only as an explanation. Add one shared helper, e.g. `trafficabilityForField(field)` in `src/farmbench/engine/soil.ts`, and call it from planting, harvest, spray, generic order booking and the scheduler dispatch path.
+- **Positive regression:** build a field with a tile whose excess water is within one design-day (`tileReopensField` true) — `plant_field` and `start_work_order operation=till` succeed (or queue), not `FIELD_NOT_TRAFFICABLE`; `get_field_status.trafficable` and `trafficabilityReason` agree.
+- **Negative regression:** a genuinely saturated untied field (no tile) still returns `FIELD_NOT_TRAFFICABLE` for plant and `TRAFFICABILITY` for till; frozen ground (`temperatureC < 2`) is still refused even with tile.
 
-```ts
-export function fieldTrafficabilityFor(state: FarmState, field: FieldState): {
-  trafficable: boolean;
-  code: 'OK' | 'TRAFFICABILITY' | 'FROZEN' | 'SATURATED' | 'FLOODED';
-  reason: string;
-  enablingTool: string;
-  reopenedByTile: boolean;
-  flooded: boolean;
-  overridden: boolean;
-}
-```
+## Medium
 
-that computes `floodActive`, `isTrafficable(soil)`, `tileReopensField(...)`,
-`soilTrafficabilityReason(soil)` and `trafficOverride` once, and returns the
-canonical code plus the deciding input. Then **replace** the raw reads with
-calls to it:
+### CT-01 — No single shared trafficability gate covers every operation (remains open)
 
-- `tools/registry-work-order-planting.ts` L886–889 — use
-  `fieldTrafficabilityFor(state, field).trafficable` instead of the second raw
-  `soilTrafficabilityReason` check.
-- `tools/registry-work-orders.ts` L1058–1062 — pass the shared flag and the
-  `{activeEvents: state.events, completedTick: state.clock.ticks}` options to
-  `workWindowGateForOrder`.
-- `tools/registry/field-work.ts#closedWindowBlock` L193–205,
-  `tools/registry-work-order-harvest.ts` L298/L685,
-  `engine/scheduler/index.ts#workWindowGateForDispatch` L604 and guards
-  L971/L1249/L1811/L1889, `tools/registry/work-windows.ts` L48 — all read the
-  shared result.
-- `tools/registry/observability.ts` L588/L639 and `get_drainage_risk` L2510 —
-  publish `trafficable`, `trafficabilityReason`, `trafficableBecause`, and the
-  `reopenedByTile`/`flooded`/`overridden` flags from that one result.
-- Keep `agronomy.ts` L1457–1472/L1562 as the writer but have it call the same
-  helper so producer and consumers cannot drift.
+- **Where:** `registry-work-order-planting.ts`, `registry-work-order-harvest.ts`, `registry-work-orders.ts#createOperationWorkOrder`, `tools/work-window-gates.ts#workWindowBlock`, `engine/scheduler/index.ts#workWindowGateForDispatch`.
+- **What:** four different predicates decide the same question (see stage 02). The prompt explicitly asks to verify a shared gate; it does not exist.
+- **Fix:** as CT-04 — one `trafficabilityForField(field)` predicate consumed by every booking and dispatch path, with `workWindowBlock` delegating to it.
+- **Positive regression:** for the same field state, `plant_field`, `harvest_field`, `spray_field` and `start_work_order operation=till` all return the same trafficability refusal code and data shape.
+- **Negative regression:** changing soil/tile state changes all four identically; the scheduler pause reason matches the booking refusal reason.
 
-**Positive regression scenario.** On a saturated-but-not-frozen field, install
-tile, advance one Night so the persisted gain/drainage act, then call
-`plant_field`, `start_work_order operation=till` and `harvest_field` without
-override: all three accept (or queue) using the same shared verdict, and
-`get_field_status` reports `trafficable: true` with
-`trafficableBecause: 'tile_reopen'` and `reason: 'saturated'`.
+### CT-02 — `trafficOverride:true` has no capability or variance prerequisite (remains open)
 
-**Negative regression scenario.** On a frozen field (`temperatureC < 2`) with a
-tile installed, all three verbs still refuse without `trafficOverride`,
-`workWindowGateForOrder` returns `TRAFFICABILITY` with `enablingTool:
-'manage_work_windows'`/`'get_field_status'` (not `install_tile`, which cannot
-thaw), and an active `wildfire_smoke` event closes generic work-order booking as
-it already closes spray harvest.
+- **Where:** `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`, `registry-work-order-planting.ts`, `registry-work-order-harvest.ts`, `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder` (persists the flag), `src/farmbench/engine/machinery.ts#weatherWearMultiplier`, `#terrainFuelUplift`.
+- **What:** any agent can pass `trafficOverride:true` on any ground; the only consequence is extra wear/fuel. There is no capability gate (e.g. track-laying / low-ground-pressure configuration, an operator specialty, or a documented variance), so the decision is never bounded by the operator's kit.
+- **Fix:** in `createOperationWorkOrder` (single place), require a small state-derived prerequisite (for example an operator with a published `low_ground_pressure` capability or a machine configuration flag) before honouring `trafficOverride`; otherwise return a refusal naming the enabling tool/configuration, and echo the flag in `ignoredArgs`.
+- **Positive regression:** a standard opening fleet with `trafficOverride:true` is refused with a specific code and an enabling hint; wear/fuel are unchanged.
+- **Negative regression:** a field with the prerequisite configuration still takes the ×1.5 wear / +10% fuel and is allowed to work saturated ground.
 
----
+### CT-03 — `spray_field` advertises but silently ignores `trafficOverride`
 
-## CT-02 (Medium) — `trafficOverride:true` has no capability or variance prerequisite
+- **Where:** `src/farmbench/tools/registry/field-work.ts` (the `spray_field` invoke calling `workWindowBlock(state, fieldId, 'spray')` without the override), `src/farmbench/tools/input-schema-fallbacks.ts` (shared `COMMON_TOOL_ARG_KEYS` makes `trafficOverride` appear in the provider schema).
+- **What:** the provider schema presents `trafficOverride` for `spray_field`, but the handler never reads it and returns `PRECONDITION_FAILED / WORK_WINDOW_CLOSED / TRAFFICABILITY` with no `ignoredArgs`. That breaks the project's ignored-argument policy and silently ignores an explicit acknowledgement.
+- **Fix:** either thread `input['trafficOverride'] === true` into `workWindowBlock` (and into `createSprayWorkOrder` → `createOperationWorkOrder`, so it is priced and persisted like the others), or declare it unsupported for `spray_field` and echo it as `ignoredArgs` when present.
+- **Positive regression:** with the flag wired, a spray on saturated ground with `trafficOverride:true` books (with the override cost) or, if not wired, returns `ignoredArgs: ['trafficOverride']`.
+- **Negative regression:** omitting the flag still refuses with `WORK_WINDOW_CLOSED` and no cost posting.
 
-**What is broken (source-verified).** `trafficOverride` is read at
-`tools/registry-work-orders.ts` L830, `tools/registry-work-order-planting.ts`
-L672/L886–889, `tools/registry-work-order-harvest.ts` L239/L298, and
-`tools/registry/field-work.ts` L191/L687. It is stamped into orders
-(`planTillEffect` L449–457; planting L1421/L2153; harvest L162) and priced by
-`engine/machinery.ts#weatherWearMultiplier` L199–200 (×1.5 forced on top of 2.5×
-mud / 1.6× frozen) and `#terrainFuelUplift` L220–222 (+0.10 forced). No
-certification, approval, variance record, logged reason or cash reserve is
-required: any caller can force a frozen or saturated pass for the published
-wear/fuel price, and the order carries no auditable justification.
+### CT-13 — Harvest re-applies a hidden wet compaction uplift
 
-**Exact fix.** Gate the override on a persisted, state-derived prerequisite and
-record the decision:
+- **Where:** `src/farmbench/engine/soil-grading.ts#soilGradingQualityFactor` (the `wetUplift` branch calling `compactionUplift`), `src/farmbench/engine/crop-completion-harvest.ts` (harvest settlement), `src/farmbench/engine/observe-views.ts` (explain).
+- **What:** when a field has `compaction > 0`, the harvest grading factor adds a second `compactionUplift` derived from live WFPS, so the drag is not fully visible from `get_field_status.compaction`. It is bounded (yield factor floors at 0.75) but an agent cannot reconcile the grade to the published field state.
+- **Fix:** either publish the settlement uplift field explicitly in the field observation (e.g. `compactionSettlementUplift` beside `compaction`), or remove the second application and keep compaction as the single persisted term.
+- **Positive regression:** `get_field_status` publishes the exact factor used at harvest; a hand-computed `compactionYieldFactor` matches the settlement.
+- **Negative regression:** a dry field's grading factor is unchanged; the 0.75 floor still holds.
 
-- In `tools/registry.ts#withRequiredArgs`/`REQUIRED_TOOL_ARGS`, keep
-  `trafficOverride` but add a `varianceId` alternative for each field-work verb
-  that admits the override; validate in `tools/registry-work-orders.ts`,
-  `tools/registry-work-order-planting.ts` and
-  `tools/registry-work-order-harvest.ts` against a new bounded seam (e.g.
-  `extendedSystems.managementVariances` holding `{id, fieldId, kind:'wet'|'frozen',
-  approvedDay, expiresDay}`), or against an existing certification id.
-- Refuse with a registered code `TRAFFIC_VARIANCE_REQUIRED` naming
-  `enablingTool: '<the variance tool>'` when absent or expired; echo any
-  caller-supplied variance reason/cost label in `ignoredArgs`.
-- Persist the accepted variance id on `WorkOrderEffectData` and stamp it into
-  the machinery context so `weatherWearMultiplier` still applies the forced
-  multiplier only to an approved forced pass.
-- Register the new code in `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES`
-  and `#DOMAIN_REJECTION_CODES` (status `rejected`, not `HARNESS_ERROR`).
+### CT-10 — `start_work_order operation=till` uses the raw-soil gate (sub-case of CT-04)
 
-**Positive regression scenario.** With an approved, in-date `wet` variance for
-`F-001`, `plant_field trafficOverride:true` on a saturated field succeeds, the
-order carries the variance id, and the completion posts the forced 1.5× wear
-and +0.10 fuel uplift exactly once.
+- **Where:** `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` line with `isTrafficable(field.soil) || trafficOverride`.
+- **Fix / regressions:** same as CT-04.
 
-**Negative regression scenario.** The same call without a variance is refused
-with `TRAFFIC_VARIANCE_REQUIRED` and a named enabling tool; an expired variance
-or a variance for a different field is refused; replaying the same order id does
-not post a second wear/fuel charge.
+## Low
 
----
+### CT-05 — `trafficabilityReason` contradicts `trafficable` after tile reopening
 
-## CT-03 (Resolved since prior audit) — Tile blowout is live and recoverable
+- **Where:** `src/farmbench/tools/registry/observability.ts#getFieldStatus` and `#getDrainageRisk` (`trafficabilityReason: soilTrafficabilityReason(field.soil)`), `src/farmbench/engine/observe.ts#buildObservation`.
+- **Fix:** derive the reason from the same tile-aware predicate (e.g. `soilTrafficabilityReason` plus a `tileReopened: true` note), or return reason `'trafficable'` whenever `field.trafficable` is true.
+- **Positive regression:** a tile-reopened field returns `trafficable:true`, `trafficabilityReason:'trafficable'` (and optionally `reopenedByTile:true`).
+- **Negative regression:** an untied saturated field still returns `trafficable:false`, `trafficabilityReason:'saturated'`.
 
-**Resolution (source-verified).** `engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`
-L173–248 calls `tile-drainage.ts#applyTileBlowout` (L573), emits one deduped
-`NOTICE-TILE-BLOWOUT-<field>-<year>-<day>` with code `TILE_BLOWOUT`, and queues a
-`construct`/`repair_tile` work order with an engine-derived `repairCostCents`.
-`repairTileBlowout` lives in `tile-drainage.ts#repairTileBlowout` L592 and is
-called by `tools/registry/infrastructure.ts#repair_tile` L1044–1130 and
-`engine/crop-interventions.ts#applyTileRepairCompletion` L178–214. Condition and
-coefficient restoration are persisted; cost posts once. No action required.
+### CT-06 — `get_field_microclimate` omits the harvest window
 
----
+- **Where:** `src/farmbench/tools/registry/observability.ts#getFieldMicroclimate`.
+- **Fix:** include `harvest` alongside `spray` and `outdoor` (both are already produced by `assessWorkWindow`).
+- **Positive regression:** the read returns `workWindow.harvest.status/code/enablingTool`.
+- **Negative regression:** existing spray/outdoor fields are unchanged.
 
-## CT-04 (Low) — `compactionUplift` "advisory, not read by settlement" comment contradicts live callers
+### CT-08 — Tile condition never degrades across years
 
-**What is broken (source-verified).** `src/farmbench/engine/soil-grading.ts`
-L125–131 says `compactionUplift` "is advisory and not read by settlement", but
-the same file's `soilGradingQualityFactor` calls it at L528 for a wet uplift
-when `compaction > 0 && waterFilledPoreSpace !== undefined`, and
-`engine/crop-operations.ts#compactionAfterPass` L460 calls it to produce the
-persisted increment. The doc/handler parity is stale (harvest settlement itself
-does not pass WFPS — `crop-completion-harvest.ts` L918–944 — so there is no
-double-count defect, only a comment defect).
+- **Where:** `src/farmbench/engine/automation.ts#advanceDrainageNight` (the `upkeep` helper adding `TILE_CONDITION_DECAY_PER_YEAR` back on day 1), `src/farmbench/engine/tile-drainage.ts#decayTileCondition`.
+- **Fix:** charge maintenance as a decision or gate the condition restoration on the maintenance payment actually clearing; otherwise do not offset the decay.
+- **Positive regression:** an unpaid or declined maintenance year leaves the persisted condition decayed.
+- **Negative regression:** a paid day-1 maintenance restores the decayed point as documented.
 
-**Exact fix.** Rewrite the `soil-grading.ts` L125–131 comment to name the live
-callers: "`compactionUplift` is a bounded state increment; `compactionAfterPass`
-persists it on `field.compaction`, `soilGradingQualityFactor` may add a live wet
-uplift for advisory reads, and harvest settlement consumes the persisted value
-without re-deriving it." Update `lat.md/enterprise-economics.md` "Varieties and
-soil grading" if it repeats the advisory wording.
+### CT-09 — Inconsistent missing-field error codes
 
-**Positive regression scenario.** A doc/source parity check that scans
-`@lat:` comments naming `compactionUplift` finds the named live call sites and
-passes.
+- **Where:** `install_tile` (`VALIDATION_ERROR`), `repair_tile` (`NOT_FOUND`), `manage_water_ops` (`NOT_FOUND`/`UNKNOWN_FIELD`).
+- **Fix:** use `UNKNOWN_FIELD` for a missing field and `NOT_FOUND` only for a missing sub-record (e.g. no drainage seam), and test all three.
+- **Positive regression:** all three tools return `UNKNOWN_FIELD` for an unknown `fieldId`.
+- **Negative regression:** existing known-field drain ≥ behaviour is unchanged.
 
-**Negative regression scenario.** A comment that still claims "not read by
-settlement" while `grep` finds `compactionUplift(` in `soil-grading.ts` or
-`crop-operations.ts` fails the check.
+### CT-11 — `set_tillage_system` has no friction against policy churn
 
----
+- **Where:** `src/farmbench/tools/registry/field-work.ts#set_tillage_system`.
+- **Fix:** if policy churn is undesirable, record a dated change and cap or price the change; otherwise document the free switch in the description.
+- **Positive regression:** changing policy twice in one phase is either recorded or refused as documented.
+- **Negative regression:** the first set of a policy still succeeds with no cost.
 
-## CT-05 (Low) — `field.trafficOverride` is read but never written
+### CT-12 — Field read does not publish the active tillage system
 
-**What is broken (source-verified).** `engine/state/field-state.ts#FieldState`
-declares `trafficOverride?: boolean` (L46) and
-`engine/agronomy.ts#createAgronomySystem` reads it at L1471
-(`(field as {readonly trafficOverride?: boolean}).trafficOverride === true`).
-No tool, scenario or runner writes it: the only `trafficable: true` writes are
-the opening (`scenario.ts#buildStartingState` L715) and new lease/auction fields
-(`leases.ts`, `land-auctions.ts`). Per-order `trafficOverride` is the only live
-override. The field-level branch is unreachable except by hand-edited state.
+- **Where:** `src/farmbench/tools/registry/observability.ts#getFieldStatus`, `observe.ts`.
+- **Fix:** include `tillageSystem` in the field row.
+- **Positive regression:** after `set_tillage_system`, `get_field_status` returns the chosen system.
+- **Negative regression:** fields without a policy report `undefined`/`conventional` as documented.
 
-**Exact fix.** Either (a) delete `field.trafficOverride` from
-`state/field-state.ts#FieldState` and remove the L1471 branch, relying solely on
-`trafficOverrideFor(order)` (`scheduler/index.ts` L588–592) as CT-02 is fixed;
-or (b) expose and persist it through a field tool with the same variance gate as
-CT-02. Update `lat.md/crops.md#Soil` / `lat.md/scheduler.md#Work orders` to name
-the chosen owner.
+### CT-14 — `manage_work_windows action=enable` is a no-op on default runs
 
-**Positive regression scenario.** After (a), no orphan read of
-`field.trafficOverride` remains and a forced pass still settles through the
-order-level override with its variance id.
+- **Where:** `src/farmbench/tools/registry/work-windows.ts#workWindowToolEntries`, `src/farmbench/engine/weather.ts#createClimateSystem`.
+- **Fix:** report `enabled` in the read and align the description: enabled by default; `enable` is an idempotent opt-in for runs where `workWindows` was disabled.
+- **Positive regression:** `manage_work_windows action=read` reports whether the seam is active.
+- **Negative regression:** `enable` on an already-enabled seam still returns `OK` with no state change.
 
-**Negative regression scenario.** A forced pass with no order-level override is
-refused on untrafficable ground; no code path can revive work by hand-setting a
-field flag.
+### CT-15 — Annual tile maintenance is unconditional and can drive cash negative
+
+- **Where:** `src/farmbench/engine/automation.ts#advanceDrainageNight` (the `postLedgerEntry` for `Drainage annual maintenance`).
+- **Fix:** settle maintenance through the standard obligation/affordability path (or record an obligation on insufficient cash) rather than an unconditional ledger debit.
+- **Positive regression:** a cash-short farm records an obligation instead of an unrestricted negative balance.
+- **Negative regression:** a funded farm still pays the same maintenance on day 1.
+
+## Historical note
+
+`CT-03` (previously: `applyTileBlowout` not called from `agronomy-field-weather.ts` and `repairTileBlowout` living in `tile-drainage.ts`) is **resolved** in current source: `settleFieldWeatherAndSoil` calls `applyTileBlowout`, stamps the once-per-season key, emits `NOTICE-TILE-BLOWOUT` and queues a repair work order; `repairTileBlowout` is exported from `tile-drainage.ts`. That earlier finding ID has been reused here for the spray silent-ignore issue — the previous `CT-03` is closed.

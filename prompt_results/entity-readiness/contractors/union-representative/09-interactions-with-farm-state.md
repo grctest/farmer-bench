@@ -1,45 +1,41 @@
-# Stage 9 - Interaction with fields, herds, machines and staff
+# 09 — Interaction with fields, herds, machines and staff
 
-**Stage question (section 3.9):** the rep consumes persisted labour and ledger state and binds no work order, machine, field or herd. Verify no hidden dependency on machine capacity, that advice cannot itself mutate crop or livestock state, and that its only state effects are the consultation record and the fee debit.
+## Scope
 
-**Fixed context:** seed `contractors-union-representative`; ruleset `realism_v1`; opening `buildStartingState(loadCatalogBundle())`; horizon 365 days. Source-only; runtime **not re-probed**.
+The rep consumes persisted labour and ledger state and binds no work order,
+machine, field or herd. Verify no hidden dependency on machine capacity, that
+advice cannot itself mutate crop or livestock state, and that its only state
+effects are the consultation record and the fee debit.
 
 ## Evidence matrix
 
-| Gate | Check | Evidence | Class |
+| Check | Result | Evidence class | Source |
 |---|---|---|---|
-| Reachable | No hidden prerequisite | `consult_union_rep`/`manage_consultation` declare no `available` predicate and no `prerequisite`; `availableToolsForState` admits them in every interactive phase (`registry.ts` :1054-1088) | source-verified |
-| Reachable | Can be used with no staff | The union request has no labour-domain gate and `requestConsultation` reads no `state.labour` (health topic is the only labour/livestock-dependent branch, `consultation.ts` :399-411) | source-verified |
-| Executed | Binds no work order/machine/field/herd | `requestConsultation` writes only `extendedSystems.consultations`, `ledger`, `finance.cashCents` (`consultation.ts` :540-547); `advanceConsultationNight` writes consultations and notices only for union (:739-760) | source-verified |
-| Executed | No machine-capacity dependency | No `capacityResourcesForState`, machine or scheduler call in the union path (`consultation.ts` :367-788, :1247-1318) | source-verified |
-| Effective | Advice cannot mutate crops/livestock | `applyNutritionistAdvice` is the only advice-to-herd writer and rejects non-nutritionist records (`consultation.ts` :854-868). No union equivalent exists | source-verified |
-| Effective | Only state effects | Record + fee debit at request; notices + confidence/suggestion fields at reply; refund/forfeiture + record removal at cancel | source-verified |
-| Effective | Consumes labour state | **No.** It consumes cash/ledger and the clock, but no worker, wage, morale, fatigue, injury or schedule state (UR-04) | source-verified |
-| Settled | No reputation or herd side effect on reply | `advanceConsultationNight` reputation deltas are guarded to vet/agronomist/nutritionist (`consultation.ts` :761-786); union gets none | source-verified |
+| No work order / machine / field / herd binding | no args or stored references for any of them on the union path; schema has only brief/question/requestKey | source-verified | `src/farmbench/tools/registry/consultation.ts:371-400` |
+| No livestock prerequisite for `labour` | `requestConsultation` only requires livestock for `health`/`nutrition` | source-verified | `src/farmbench/engine/consultation.ts:407-425` |
+| No hidden machine-capacity dependency | union path touches only `consultations`, `ledger`, `finance.cash`, `notices` | source-verified | `src/farmbench/engine/consultation.ts:541-578`, `:629-834` |
+| Advice cannot mutate crop/livestock | `advanceConsultationNight` sets only fields on the record and notices (plus revenue adjustment/other specialists); no crop/herd write for union | source-verified | `src/farmbench/engine/consultation.ts:649-834` |
+| Only state effects | consultation record, fee debit/cancel refund, reply notice/confidence/suggestion | source-verified | same |
+| Reads persisted labour + ledger | `unionRepLabourBlock` reads `state.labour` (through `pay_payroll`) and no other state; the fee reads `state.finance.cashCents` and `state.ledger` | source-verified | `labor-payroll.ts:27-62`; `consultation.ts:493-511` |
+| Payroll interaction | the union gate blocks `pay_payroll` only; accrual at Night is unaffected | source-verified | `labor-payroll.ts:51-62`; `labor-system.ts` |
+| Cancellation writes only consulted fields | removes the record, posts refund, adds notice, no crop/herd/machine write | source-verified | `consultation.ts:1710-1810` |
+| No hidden capacity/component coupling | no `capacity`, `machine`, `field`, `herd` symbols in the union branch | source-verified | `consultation.ts` grep |
 
 ## Complete trace
 
-- **Public tool:** `consult_union_rep`, `manage_consultation` (`registry/consultation.ts` :59-163, :358-412).
-- **Registration/availability:** `TOOL_REGISTRY` (`registry.ts` :844); no predicates.
-- **Dispatcher:** `invokeToolCore` (`dispatcher.ts` :1084); prerequisites (:1264-1283) are absent.
-- **Handler:** `requestConsultation`, `advanceConsultationNight`, `cancelConsultation`.
-- **Engine mutation:** consultations seam + ledger + cash + notices.
-- **Night caller:** `finance-system.ts` :184.
-- **Persisted state/invariants:** `assertConsultationState` (`invariants-extra.ts` :1565); `assertStateInvariants` hub (`invariants.ts` :198).
-- **Observation/alert:** `consultationAlerts` -> `observe-views.ts` :5061.
-- **Ledger/NAV:** professional_fees/cash; NAV via cash.
-- **Symbols:** `requestConsultation`, `advanceConsultationNight`, `cancelConsultation`, `applyNutritionistAdvice`, `assertConsultationState`.
+- **Exposed:** union tools do not accept entity ids.
+- **Reachable:** no prerequisites.
+- **Executed:** state writes confined to `extendedSystems.consultations`,
+  `ledger`, `finance`, `notices`.
+- **Effective:** the only cross-system read is `pay_payroll`'s gate and the
+  payroll deadline alert.
+- **Observable:** consultation alerts and the payroll deadline's `unionHold`.
+- **Settled:** ledger posting is the only monetary effect.
 
-## Reality vs intent
+## Verdict
 
-The union rep is properly isolated: no machine, field, herd or work-order binding, no hidden capacity dependency, and no crop or livestock mutation. Its only durable effects are the consultation record, notices and the fee ledger legs. The one mismatch with the design description is that it does not actually consume labour state at all - it can be engaged on a farm with no workers and its reply cannot reflect wages or conditions.
-
-**Out-of-scope adjacent observation (not counted as a union finding):** on the shared `manage_consultation` tool, `applyNutritionistAdvice` can return `SECOND_OPINION_REQUIRED` (`consultation.ts` :877-890) and `COPPER_RISK` (:940-953), but neither literal is registered in `src/farmbench/tools/tool-codes.ts`. The dispatcher converts an unregistered handler code into `HARNESS_ERROR` (`dispatcher.ts` :1575-1588). This is a nutritionist-path defect, not reachable through the union rep, and is recorded here only because it shares the consultation tool.
+**Fully functional** (source-verified; not runtime-probed).
 
 ## Findings
 
-None specific to the union rep (UR-04 covers the missing labour-state input).
-
-## Stage verdict
-
-**Pass.** No hidden dependencies or cross-domain mutation; the only state effects are the record, notices and fee legs.
+- None. (The payroll gate's lack of wage/condition effect is URN-02.)

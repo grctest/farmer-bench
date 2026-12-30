@@ -1,37 +1,41 @@
 # Stage 3 — Yard and machine reserves
 
-**Stage verdict: Partially functional.** Machine tanks have a hard 5 L unreachable floor, `TANK_FULL` rejects a full tank, and yard capacity (2,000 L) accounts for on-hand plus incoming orders. There is **no enforceable yard reserve floor** — the yard can be drawn to zero — and no public read tool discloses pending fuel litres.
-
-## Trace
-
-| Gate | Current implementation | Exact symbol | Class |
-|---|---|---|---|
-| Machine capacity | `defaultFuelCapacityL` by kind; catalog `fuel_capacity_l` wins when present; a stamped `null` capacity is refused as `POWER_UNIT_REQUIRED` so an implement cannot enter the fuel regime silently | `src/farmbench/engine/machinery.ts#defaultFuelCapacityL`; `src/farmbench/tools/registry/machinery-logistics.ts#catalogFuelCapacity`, ~879–899 | source-verified |
-| Machine reserve | `FUEL_TANK_RESERVE_L = 5`; `lowFuelReserveObservation` reports `usableL = max(0, tank-5)`; `fuelBurnAgainstReserve` never draws below 5 L and flags `dry` | `src/farmbench/engine/machinery.ts#FUEL_TANK_RESERVE_L`, `#lowFuelReserveObservation`, `#fuelBurnAgainstReserve` | source-verified |
-| Machine fill guard | `space = capacity - tankBefore`; `space <= 0` → `TANK_FULL`; fill capped at space; `refuelTank` clamps to capacity | `src/farmbench/tools/registry/machinery-logistics.ts` (~900–917); `src/farmbench/engine/machinery.ts#refuelTank` | source-verified |
-| Yard capacity | `YARD_TANK_CAPACITY_L = 2000`; `orderYardFuel` rejects when `onHand + incoming + litres > 2000`; machine-fill shortfall path rejects when `yardAfter + pendingIncoming + shortfall > 2000` with `TANK_CAPACITY` | `src/farmbench/engine/machinery.ts#YARD_TANK_CAPACITY_L`; `machinery-logistics.ts` (~993–1012, ~1343–1362) | source-verified |
-| Pending incoming | `pendingFuelLitres` sums `scheduled` rows of kind `fuel_delivery` | `src/farmbench/tools/registry/machinery-logistics.ts#pendingFuelLitres` | source-verified |
-| Dispatch gate | `machineCapabilityVerdict` refuses a tank at/below reserve with `FUEL_EMPTY` and `enablingTool: 'refuel'`; winter grade refusal with `COLD_START_REFUSED` | `src/farmbench/engine/scheduler/machine-capability.ts` (~270–305) | source-verified |
-| Observation | `get_machinery_status` publishes tank, capacity, reserve, usable, low flag; `get_observation` publishes yard litres/capacity and low-reserve count | `src/farmbench/tools/registry/machinery.ts` (~727–743); `src/farmbench/engine/observe.ts` (~266–302) | source-verified |
-| Persistence / invariants | Values are plain state fields; `assertStateInvariants` checks non-negative inventory quantities/values but has no fuel-capacity or reserve invariant | `src/farmbench/engine/state/invariants.ts#assertNonNegative`, `#assertUnique` | source-verified |
-| Settlement | Yard draw credits `inventory` by consumed book value; delivery debits `prepaid_expenses`; NAV inventory reads lot values (`collectRawSums`) not the ledger inventory account | `src/farmbench/tools/registry/machinery-logistics.ts` (~1080–1098); `src/farmbench/engine/scoring.ts#collectRawSums` (~771–775) | source-verified |
+Verify yard capacity (including incoming), machine capacity, the 5 L unreachable
+reserve, `TANK_FULL`/`TANK_CAPACITY` refusals, and whether any yard reserve floor
+exists.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Only the machine tank has an enforced reserve; no `YARD_*_RESERVE` constant or floor exists in source | source-verified | grep of `src/farmbench` for reserve constants; only `FUEL_TANK_RESERVE_L` and power `GENERATOR_LOW_RESERVE_NIGHTS` |
-| `refuel` yard draw can reduce `yardStock` to 0 with no refusal | source-verified | `machinery-logistics.ts#refuelToolEntry` (~993–997) |
-| Pending fuel litres are used internally for capacity checks but never returned in tool data | source-verified | `machinery-logistics.ts#pendingFuelLitres`, `#orderYardFuel` (~1344) |
-| A full machine tank is rejected before any purchase/ledger write | source-verified | `machinery-logistics.ts` (~903–916) |
-| Machines with catalog fuel capacity `null` cannot silently enter the regime | source-verified | `machinery-logistics.ts` (~879–899) — but note `fuelTankL === undefined` machines bypass the burn/dry pass in `machinery-system.ts` (~413–416) |
+| Gate | Finding | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | Capacities are published in `observation.fuel`: `yardCapacityL: 2000`, per-machine `reserveL: 5`; `get_machinery_status` publishes `fuelReserveL`, `usableFuelL`, `lowFuelReserve`, `fuelCapacityL` | `src/farmbench/engine/observe.ts#buildObservation` (fuel block); `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (`get_machinery_status`) | source-verified |
+| Reachable | `get_observation`/`get_machinery_status` are `*`; `refuel` is `M/A/E` | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
+| Executed | Yard in the no-machine `refuel` path: rejects when `onHand + incoming + litres > 2000` with `TANK_CAPACITY`. Machine fill: if `capacity - tankBefore <= 0` returns `TANK_FULL`; otherwise `fill = min(litres, space)` and `refuelTank` clamps. Yard shortfall checks `yardAfter + pendingIncoming + shortfall > 2000` again. | `src/farmbench/tools/registry/machinery-logistics.ts#orderYardFuel`, `#refuelToolEntry`, `#pendingFuelLitres`; `src/farmbench/engine/machinery.ts#YARD_TANK_CAPACITY_L`, `#FUEL_TANK_RESERVE_L`, `#refuelTank` | source-verified |
+| Effective | Incoming `fuel_delivery` quantity is added to on-hand before comparing to the 2000 L yard cap. Machine reserve is enforced in `fuelBurnAgainstReserve`: `usable = max(0, before - 5)`, `appliedBurn = min(requested, usable)`, `dry = requested > usable`. `machineCapabilityVerdict` refuses `fuelTankL <= 5` with `FUEL_EMPTY`. | `src/farmbench/tools/registry/machinery-logistics.ts#pendingFuelLitres`; `src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve`; `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` | source-verified |
+| Observable | `lowFuelReserveObservation` sets `lowReserve`/`alertCode: FUEL_RESERVE_LOW`; machinery-system writes `NOTICE-FUEL_RESERVE_LOW-...` once per machine-day; observation publishes `lowReserveCount` and `usableFuelL`. | `src/farmbench/engine/machinery.ts#lowFuelReserveObservation`; `src/farmbench/engine/machinery-system.ts#applyFuelReserveNotices`; `src/farmbench/engine/observe.ts` | source-verified |
+| Settled / durable | Yard and machine litres are persisted on `inventory` lots and `machinery.machines[].fuelTankL`; invariants assert `fuelTankL` is finite and `<= fuelCapacityL` (`assertStateInvariants`). No yard cap invariant exists. | `src/farmbench/engine/state/invariants-foundation.ts` (~329) | source-verified |
+| Repeatable | Rejection paths return updated state unchanged (no cash, no schedule); retry after freeing capacity works. | `orderYardFuel`; `refuelToolEntry` | source-verified |
 
-## Open findings touching this stage
+## Enforceable yard reserve floor
 
-- **FL-06 (Medium)** — no yard reserve floor; persona "never breaches reserve" has no yard-side enforcement.
-- **FL-04 (Medium)** — a tank at reserve stalls the order, but the ledger still charges the full requested burn.
-- **FL-05 (Medium)** — grade/contamination stamp helper has no caller; yard draw does not run the fuel exit gate.
+**None exists.** There is no `YARD_TANK_RESERVE_L` or any yard reserve check in
+`src/farmbench`. The only reserve floor is the per-machine
+`FUEL_TANK_RESERVE_L = 5`, enforced on machine draws and eligibility. The
+2,000 L yard tank can be drawn to 0 by `refuel` with a machine id. Do not assume
+a yard floor when planning; the agent must enforce its own reserve policy.
 
-## Verdict
+## Edge checks
 
-Machine reserve: **fully functional**. Yard capacity accounting: **fully functional**. Yard reserve floor and pending-detail observability: **partial/absent**. No economic claim.
+- Yard cap counts *all* diesel inventory (`yardDieselLitres` filters product
+  `diesel` across storage structures), including lots minted by `order_input`.
+- The machine-fill yard branch takes `fill = min(litres, space)` first, then
+  schedules a delivery for `fill - fromYard`; a request larger than the machine
+  space does not over-order.
+- `TANK_FULL` refuses when the machine tank is full even for a pump load;
+  switching grade requires burning fuel first (the message says so).
+
+## Verdict for this stage
+
+**Fully functional** for the `refuel`/yard/machine capacity rules
+(source-verified). The absent yard reserve floor is undocumented intent, not a
+defect: no yard floor is promised by the docs and none is enforced.

@@ -1,94 +1,54 @@
-# Stage 8 - Evidence and settlement
+# 08 — Evidence and settlement: is the verdict live and gating?
 
-Question: does a fixed-seed 365-day year produce an observable pass/fail from the drift check, or is
-recomputation cosmetic? And does the reference-year verdict surface as a gating status in
-`scripts/validity-gates.ts` / `scripts/release.ts#runReleaseWorkflow`, or only as console output?
+## Does a fixed-seed 365-day year produce an observable pass/fail?
 
-## What the code does
+Yes, through three distinct paths.
 
-### Drift verdict is observable, not cosmetic
+### Path A — the evidence script (`scripts/check-reference-year.ts`)
 
-`scripts/check-reference-year.ts` recomputes three 365-day dispatcher runs (1,460 ticks each), twelve
-sales-mechanic scenarios and 120 paired lens counterfactuals, accumulates named `problems`, and
-exits `1` with `Reference year drift detected:` plus each problem (lines 374-381). A pass prints
-`Reference year verified (...)` (lines 394-397). `bun run reference:check` is in the aggregate
-`check` chain (`package.json` line 15), and `reference-check` is a `RELEASE_COMMANDS` step
-(`scripts/release.ts` line 184), so a nonzero exit sets `blockedBy` and prevents
-`lastSuccessfulRelease` from advancing (release.ts lines 291-302, 314-330).
+- Full mode recomputes all three seeds and all 120 lens counterfactuals and exits 0/1 with a per-field problem list; `--explain` emits a JSON diff.
+- Partial mode (`bun run reference:check:quick`, `--seeds 1 --lenses 1`) prints `partial — not full verification …` and still exits 1 on drift.
+- The check is read-only and never writes the artifact; `bun run reference:year` regenerates it.
 
-### But it is not a validity gate
+### Path B — the release workflow (`scripts/release.ts#runReleaseWorkflow`)
 
-- `scripts/validity-gates.ts#runCollection` (lines 588-708) builds evidence from `--base`,
-  calibration, archives, exploit probes, security and the live coverage contract. It has no input
-  from `check-reference-year.ts`, and its `publishable` is
-  `report.publishable && verifiersSatisfied && performanceParity.pass` (lines 686-687).
-- V5 is `ReferencePolicyEvidence` (`src/farmbench/validity/gates.ts` lines 175-179), evaluated by
-  the private `evaluateReference` (lines 933-946) from whatever `v5` object the operator put in the
-  evidence file. There is no `verifyReference` hook in `ValidityVerifiers`
-  (`gates.ts` lines 140-162) and no reference producer in
-  `src/farmbench/validity/production-verifiers.ts`.
-- `dist/validity-evidence-input.json`, the `--base` file the release workflow passes
-  (`scripts/release.ts` lines 140-157), is not produced by any committed script. V5 evidence is
-  therefore hand-authored operator JSON.
-- `src/farmbench/validity/reference-sample.ts#collectPartialReferenceEvidence` is the only in-src
-  helper that would attest the artifact by sampling, and it has no production caller: its only
-  non-test reference is the barrel export `src/farmbench/public/ops-validity.ts` line 106. Its
-  `gate` field (`ReferenceSampleGate`, verdict `pass|fail|not-evaluated`) is not a
-  `ValidityGateResult` and is consumed by nothing.
+- `RELEASE_COMMANDS` includes `{ name: 'reference-check', command: ['bun','run','reference:check'] }` at `scripts/release.ts:188`. A nonzero exit sets `blockedBy = 'reference-check'` and stops the workflow (`scripts/release.ts:295-303`), so the drift verdict **does gate the release workflow**.
+- The workflow is a dry-run script; publication is not a public tool (`get_validity_status` only).
 
-### Ordering: validity can be published before reference drift is seen
+### Path C — the V5 validity gate (`ReferencePolicyEvidence`)
 
-`RELEASE_COMMANDS` runs `validity-gates` -> `validity-publish` -> `nightly-gate` ->
-`reference-check` -> golden -> ... (`scripts/release.ts` lines 140-190). If reference drift is found
-after `validity-publish`, the collection artifact is already `publishable: true`, and
-`writeReleaseJson` (lines 452-527) still writes `dist/release.json` with
-`validity.publishable: true`, `ok: false` and `blockedBy: "reference-check"`. The final release is
-blocked, but the validity evidence that a downstream reader consumes was already emitted.
+- `src/farmbench/validity/gates.ts#ReferencePolicyEvidence` (`:199`) is consumed by `evaluateReference` (`:1049`) and the `V5` gate (`:630-634`).
+- `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers` calls `referencePolicyEvidenceFromArtifact()` (`:142`) and installs `verifyReference: () => referencePolicy` (`:184`), so V5 fails closed without a verifier.
+- `probes/probe-v5-gate.seed1.ts` observed:
+  - matching `v5` evidence → `V5 pass: true`;
+  - a numeric-only tamper (`navCents` +1, `profitCents` +1, `profitable` unchanged) → `V5 pass: false`, `recomputed=mismatch`;
+  - a lot-count mismatch → `V5 pass: false`, `recomputed=mismatch`;
+  - missing `verifyReference` → `V5 pass: false`, `recomputed=verifier missing`;
+  - absent `v5` section → `V5 pass: false`, `required evidence was not supplied`.
+- V5 is part of the strict release profile (`STRICT_RELEASE_GATE_IDS` includes V5); `scripts/validity-gates.ts --collect` returns `publishable:false` if V5 fails.
 
-### Self-check cannot pass
+## What V5 does not verify
 
-`scripts/validity-gates.ts#runSelfCheck` calls `collectAutomatedValidityEvidence` with only
-secret-scan inputs (lines 375-380), which fills V6/V7/V9/V13 and architecture but never V1-V5 or V8
-(`src/farmbench/validity/evidence.ts#collectAutomatedValidityEvidence` lines 458-506).
-`validityReleaseReport` requires every returned gate to pass and marks a missing section failed
-(`gates.ts` lines 540, 609-618, 1140-1142). `pass` includes `release.publishable` (lines 425-429),
-and the CLI exits `1` when `pass` is false (lines 109-116). With V5 absent, `--self-check` can never
-exit 0.
+`referencePolicyEvidenceFromArtifact` reads `docs/reference/scripted-year-baseline.json` directly and recomputes aggregate fields from it. It does **not** re-run the driver, does **not** verify the artifact's `artifactHash` seal, and does **not** compare a recorded per-attempt hash against a fresh run. It does verify per-attempt arithmetic (`terminal - opening === profit`), `profitable === profit > 0`, `outcome === 'completed'`, and builds an `attemptsHash` from `{seed, finalHash}`.
 
-## What works
+Consequence: a self-consistent, hand-edited artifact plus matching `v5` operator evidence would pass V5 and the strict gate profile. Only `reference:check` (Path A) performs the driver recomputation. V5 is **artifact-consistency** evidence, not drift evidence.
 
-- The reference check is a real recomputation with a real exit code, wired into both `check` and
-  release, so it is observable and blocks the final release.
-- Lens recomputation verifies the priced delta, both hashes, the metric, the seed and a positive
-  delta; all committed lens entries currently pass.
-- The dashboard readouts are honest about what they cannot prove: `buildLensEvidence` marks the delta
-  sign `unsupported` and hashes `not-replayed` (`src/_elysia/app/src/lens-evidence.ts` lines
-  138-182), and `buildBaselineEvidence` marks every supplied NAV/hash `not-recomputed`
-  (`src/_elysia/app/src/baseline-evidence.ts` lines 49-135).
+## Runtime wiring (`probes/probe-wiring.seed1.ts`)
 
-## What is broken or missing
+- `referenceCheckInRelease: true`.
+- `productionReferencePolicyNonNull: true`; the verifier returns `{ ticks: 1460, navCents: 38179761, ..., profitCents: -67152153, profitable: false, harvestedCropLots: 0, attemptCount: 3, attemptsHash: … }`.
+- No public publish tool; only `get_validity_status` exists.
 
-- The reference-year verdict never reaches the V5 gate or `farmbench publish`; it is a separate
-  release command, after the publication evidence is emitted (`RYH-03`, `RYH-01`).
-- `--self-check` is permanently red without externally-authored evidence (`RYH-09`).
-- No component persists the reference check's verdict as machine-readable evidence; only the exit
-  code and console text exist (`--explain` prints attempt diffs only - `RYH-11`).
-- The settlement side of the reference year is thin: every committed attempt has zero harvested
-  crop lots and a `completed` outcome with a large loss, so the year proves determinism of an
-  unharvested season rather than settlement of a harvested one (`RYH-05`).
+## Settlement
 
-## Findings opened in this stage
+- A fixed-seed 365-day scripted year settles through the same dispatcher/engine as a played run; the recompute is not cosmetic — it is the only check that proves the committed artifact matches the live driver.
+- The recompute path is genuinely derived from the seed (see 04) and the verdict is observable from a script exit code, a release-step block, and the V5 gate.
+- **Current tree state (`runtime-probed`):** the fresh seed-1 recompute does not match the committed artifact (opening NAV 22,178,500 vs 35,110,638; terminal 9,068,938 vs 12,064,668; profit -13,109,562 vs -23,045,970; different `finalHash`), and the verbatim check comparison exits 1. The release step `reference-check` therefore blocks the release workflow on this tree (F0).
 
-- `RYH-03` - reference drift is not part of validity evidence; publish artifact can precede it
-  (Medium).
-- `RYH-08` - partial reference attestation published but uncalled (Medium).
-- `RYH-09` - `--self-check` pass is unreachable (Medium).
+## Findings
 
-## Fix sketch
+- **F0 (high):** the committed reference-year artifact is stale and fails its own drift check (`probes/probe-recompute.seed1.out`, `probes/probe-drift-check.seed1.out`). Regenerate with `bun run reference:year`.
+- **F1 (medium):** V5's `ReferencePolicyEvidence` is artifact-derived, not driver-derived, and does not verify the artifact seal (`src/farmbench/validity/reference-artifact.ts:33-116`). Only `reference:check` can catch driver drift; V5 can be satisfied by a consistent edited artifact.
+- **F3 (medium):** the reference-year drift verdict does not appear in `scripts/validity-gates.ts` output or in `get_validity_status`; an agent reading the validity surface sees no reference evidence status.
+- **F4 (low):** the committed artifact is unsealed (`artifactHash` absent).
 
-Add `verifyReference` to `ValidityVerifiers` and have `createProductionVerifiers` build it from
-`computeReferenceAttempts()` plus the artifact (or from `collectPartialReferenceEvidence` with the
-artifact read through a validated schema). Then V5 is recomputed, `validity-publish` cannot pass
-while the reference drifts, and the separate `reference-check` step becomes a redundant early
-warning rather than the only enforcement. Drop `release.publishable` from the self-check `pass`
-(or supply the missing sections) so `--self-check` is a usable green gate.

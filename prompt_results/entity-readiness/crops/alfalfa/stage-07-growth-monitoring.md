@@ -1,49 +1,60 @@
 # Stage 7 — Growth and monitoring
 
-Verdict: **partially functional**. Evidence: source-verified.
+**Stage verdict:** Partially functional. The perennial stand advances, persists across cuts and
+years, ages at −8%/yr, and is observable; but the published four-cut/forage-stage narrative is
+not the live model (F-02, F-12) and the 0.65 age floor is unreachable (F-10).
 
-## Gates
+## Public tools and schema
 
-| Gate | Result | Basis |
+| Tool | Read-back |
+|---|---|
+| `get_field_status` | `crop.stage`, `gddAccrued`, `standAgeYears`, `standAgeFactor`, `expectedCutsPerYear`, `standLifeYears`, `cutIndex`, `forageStage`, `waterStressKyDiagnostics`, `predictedFloweringDay` |
+| `get_crop_guide` | gdd, months, stages, handling profile |
+| `get_field_forecast` / `get_forecast` | weather forecast |
+| `get_advice` | (outside alfalfa growth loop) |
+
+## Closed loop trace
+
+| Step | Symbol | Evidence |
 |---|---|---|
-| Exposed | pass | `get_field_status`, `get_observation`, `get_crop_guide`, `get_grid_status`. |
-| Reachable | pass | stands seeded at planting; no hidden prerequisite. |
-| Executed | pass | `advanceCropStandTick` is the live per-day authority (`phenology.ts#700`); `advanceStandDayWithClimate` is test-only. |
-| Effective | partial | GDD/stage/quality advance and stand-age factor is live, but the default zoned stand never ages or regrows (AF-26-01) and decay is outside the horizon (AF-26-06). |
-| Observable | partial | age/stage/cut index published, but no `standAgeFactorNextYear` or cure outlook. |
-| Settled/durable | pass | quality history and cutIndex persist across ticks. |
-| Repeatable | partial | second cycle blocked in default mode. |
+| Stand creation | `createCropStand` (`phenology.ts`) via `applyPlantCompletion` / `plantZone` | source-verified |
+| GDD accrual | `gddForDay` → `effectiveGddForDay` (photoperiod/solar) → `advanceCropStandTick` in `agronomy.ts` | source-verified |
+| Live authority | `advanceCropStandTick` (`phenology.ts:751`) — the prompt-named `advanceStandDayWithClimate` has a test-only caller (F-14) | source-verified |
+| Stage ladder | `stageForStandGdd` → `stageForGdd`: planted → emergence → vegetative → flowering → grain_fill → mature (mature at 95% of target) | source-verified |
+| Published forage stage | `alfalfaForageStageForGdd` (establishment/vegetative/bud/bloom/dormancy) — read-only display; `dormant` when `day >= 330` | source-verified |
+| Daily quality | `dailyQualityProduct` at Night, geometric product of stress channels | source-verified |
+| Cut reset | `applyHarvestFieldChanges`: perennial branch resets GDD/dailyQuality/cumulativeQuality, increments `cutIndex`, keeps stand | source-verified |
+| Zoned cut reset | `harvestZone`/`settleZonedHarvest` keeps `standStatus: 'active'`, resets GDD, increments `cutIndex` | source-verified |
+| Age decay | `alfalfaStandAgeFactor(yearIndex - plantingYear + 1)` applied in `agronomy.ts:2080` and `:2331` (and in the harvest quality overlay) | source-verified |
+| Stand expiry | `advanceFieldCrop` removes a perennial stand at end of year when age ≥ `standLifeYears` (4) | source-verified |
+| Prediction | `predictedFloweringDayFor` (CALIBRATED_DAILY_GDD, advisory) refreshed each tick | source-verified |
+| Water stress | `waterStressKyDiagnostics` from `etDeficitYieldFactor` | source-verified |
+
+## Observation completeness
+
+`get_field_status` publishes the alfalfa block exactly as the prompt expects (`standAgeYears`,
+`standAgeFactor`, `expectedCutsPerYear`, `standLifeYears`, `cutIndex`, `forageStage`) plus
+`gddAccrued`, `crop.stage`, ET water-stress diagnostics, and the next enabling actions.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Class |
+| Requirement | Result | Evidence class |
 |---|---|---|
-| Stand creation with valuation terms | `phenology.ts#createCropStand:442`; `crop-completion.ts:1117-1182` (perennial kind, expectedCuts 4, standLife 4) | source-verified |
-| GDD per day and stages | `phenology.ts#gddForDay:508`, `#stageForGdd:534`, `#stageForStandGdd:650`, `#stageForStandGdd` authority | source-verified |
-| Forage stages planted→establishment→vegetative→bud→bloom→dormancy | `phenology.ts#alfalfaForageStageForGdd:551`; published `observability.ts:1998-2006` | source-verified |
-| Stand advances per day with climate | `phenology.ts#advanceCropStandTick:700` (called `crop-completion.ts:1896`, `crop-zones.ts:821`); `agronomy.ts#effectiveGddForDay:1196` | source-verified |
-| Photoperiod / vernalization gates | `phenology.ts#photoperiodFactor:1095`, `#vernalizationProgress:1063`; only long-day wheat uses them | source-verified |
-| `dailyQualityProduct` stage/quality gating | `phenology.ts#dailyQualityProduct:831` | source-verified |
-| `predictedFloweringDayFor` advisory | `phenology.ts:22`, `CALIBRATED_DAILY_GDD:12`, field status annotation as advisory | source-verified |
-| Establishment factor year 1 | `crop-quality.ts#alfalfaEstablishmentFactor`, applied at `crop-completion.ts:1066` | source-verified |
-| Stand-age decay live | `crop-quality.ts#alfalfaStandAgeFactor:595`; `agronomy.ts:2047-2052`, `crop-quality.ts#alfalfaForageQuality:611` | source-verified |
-| Field status publishes population/age/stage/bloom/water stress/next tool | `observability.ts#getFieldStatus` alfalfa block 1005-1025; `observe-views.ts#fieldDecisionProjection` | source-verified |
-| Zoned stand is annual 1-cut | `crop-zones.ts#zoneValuationFor:461-477`, `#plantZone:574` | source-verified |
+| Stand created, GDD advances, stage changes | pass | source-verified |
+| `dailyQualityProduct` stage-gated | pass | source-verified |
+| Stand persists after cut (perennial) | pass | source-verified |
+| `cutIndex` increments per cut | pass | committed-artifact (ALF-12) |
+| Stand age published and applied | pass | source-verified |
+| −8%/yr decay to 0.65 floor | partial — floor unreachable live (F-10) | source-verified |
+| `alfalfaEstablishmentFactor` in year 1 | pass (whole-field only — F-07) | source-verified |
+| `alfalfaForageStageForGdd` stages bud/bloom/dormancy | partial — display only (F-12) | source-verified |
+| Cut count = 4 per year | **fail (F-02)** | committed-artifact + source-verified |
+| `predictedFloweringDay` published | pass | source-verified |
+| Water stress published | pass | source-verified |
 
-## Complete trace
+## Notes
 
-- **Exposed/schema**: read-only status tools; phase `'*'`.
-- **Reachable/executed**: `createAgronomySystem` walks stands at each tick,
-  accrues quarter-day GDD through `effectiveGddForDay`, and closes the daily
-  quality accumulator at Night.
-- **Effective**: `cumulativeQuality` and `biologicalYieldPerAcre` persist;
-  `alfalfaStandAgeFactor` enters `managementQuality` every tick and the forage
-  grade at harvest. In the default zoned path the stand is annual and is
-  removed after one harvest, so ageing/regrowth are not exercised.
-- **Observable/recoverable**: `standAgeYears`, `standAgeFactor`,
-  `expectedCutsPerYear`, `cutIndex`, `forageStage`, predicted bloom, water
-  stress and enabling tools are published; grid status for precision views.
-- **Settlement/NAV**: growing vs perennial bucket chosen by `stand.valuation.kind`
-  (`scoring.ts:1487-1498`); zoned annual stands use `growingCropValueCents`.
-- **Repeatability**: AF-26-01/AF-26-06 limit perennial repetition.
-- **Findings**: AF-26-01 (Critical), AF-26-06 (Medium).
+- `advanceCropStandTick` enforces that a stand's daily quality day is closed at Night before the
+  next day begins; a skipped Night throws rather than silently resetting.
+- `gddTarget` is 1,000 °C-days per cut (catalog), so `yieldPotentialPerAcre` is 6 / 4 = 1.5 t/ac
+  per cut on both whole-field and zoned stands.

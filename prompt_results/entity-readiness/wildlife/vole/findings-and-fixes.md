@@ -1,161 +1,151 @@
-# Findings and fixes — `vole` vertebrate pressure
+# Findings and fixes — vole pressure
 
-Severity counts: **Critical 0 · High 1 · Medium 2 · Low 2** (total 5).
+Re-derived from current source on 2026-12-30. Evidence class is `source-verified` unless marked `source-derived arithmetic`. No runtime probe was performed. No source, test, catalog, config or `lat.md/` file was modified.
 
-These are current-source findings re-derived from the code; the prior report in this
-folder was used only as a historical lead. No source, test, catalog, config or lat.md
-file was modified during the audit.
+## Severity legend
 
-## WLD-VOL-01 — Stale sighting falls back to hidden pressure and status publishes an exact hidden-derived factor (Medium)
+- **Critical** — core-loop blocker, state corruption, harness crash or money mint.
+- **High** — advertised capability dead, materially misleading, economically exploitable or major compliance gap.
+- **Medium** — partial mechanic, hidden state or material agent friction.
+- **Low** — localized schema/document/helper drift.
 
-- **Evidence class:** source-verified.
-- **Current behavior:** `src/farmbench/tools/registry/wildlife.ts#get_wildlife_status.invoke`
-  returns `fieldDamageFactor: wildlifeFieldFactor(field, state.clock, seed)` as a
-  full-precision unlabelled number (line 219). When the latest sighting is stale,
-  `freshWildlifeObservation` returns `undefined`, `observedWildlifePressureStatus`
-  correctly reports `pressure:null`/`stale:true`, yet lines 204–208 set
-  `decisionValues = observation?.values ?? wildlifePressure(seed, state.clock, field)`,
-  so the `recommendations` block is recomputed from the hidden seeded draw. This
-  contradicts the design intent in `precision-agronomy.md#Vertebrate pests` that a
-  stale sighting reports null rather than stale numbers and that observation noise
-  never publishes hidden truth, and it weakens the "no free oracle" promise.
-- **Impact:** an agent can recover exact hidden pressure/damage information from a
-  read-only tool on a field whose only sighting is stale; economic recommendations
-  are based on truth the agent was not meant to observe. Settlement is unaffected
-  (the number is observation-only), so this is honesty/friction, not a money bug.
-- **Exact fix:** in `src/farmbench/tools/registry/wildlife.ts#get_wildlife_status.invoke`,
-  (1) when `pressureStatus.stale === true`, set `decisionValues` to `undefined` and
-  omit the `recommendations` block instead of calling `wildlifePressure`; (2) replace
-  the exact `fieldDamageFactor` with a coarse band (e.g. `{damageBand:'none'|'low'|
-  'medium'|'high', basis:'advisory-projection', settlementInput:false}`) derived from
-  the fresh noisy observation, and keep the exact `wildlifeFieldFactor` call only in
-  the engine path `agronomy.ts#fieldPestQuality`. Optionally carry `basis` through
-  `observe.ts#FieldObservation.wildlifeObservation`'s existing advisory projection.
-- **Positive regression:** on a field whose sole sighting is >30 days old,
-  `get_wildlife_status` returns `observedPressure:null`, `stale:true`, no
-  `recommendations`, and a labelled band rather than a precise factor.
-- **Negative regression:** a field with a fresh sighting and no active control still
-  returns the same `recommendations` shape and a non-oracle band; a never-scouted
-  field still returns `fieldDamageFactor` equivalent to 1 (absent seam).
+No Critical finding was established. The two High findings are VOLE-01 (economic mispricing) and VOLE-02 (hidden truth leak).
 
-## WLD-VOL-02 — Payback guard prices the 0.18 cap, producing inflated, pressure-independent Economics (Low)
+Already resolved in current source and intentionally not re-reported as open: `install_wildlife_control` declares `advisoryOnly` and defaults to payback enforcement; `economicThresholdForSpecies` is the single threshold authority; `wildlifeTreatmentDecision` reports acre-scaled totals; an all-zero scout on an unseamed field returns unchanged state.
 
-- **Evidence class:** source-verified (source arithmetic).
-- **Current behavior:** `src/farmbench/engine/wildlife.ts#economicThresholdForSpecies`
-  (lines 330–333) and `#wildlifeTreatmentDecision` (364–375) set
-  `maxYieldLossPct = min(MAX_WILDLIFE_DAMAGE_SHARE, damagePerAnimalDay * exposureDays)`.
-  For `vole`, `0.05 × 120 = 6` so the cap 0.18 always binds. Every pressure that
-  clears the ≈0.125 floor therefore yields `preventableLossCentsPerAcre = 100000×0.18×0.62 = 11,160`
-  and `netBenefitCentsPerAcre = 9,760`, regardless of the actual observed pressure.
-  The same cap-derived number sets the damage floor in `wildlifeFieldFactor` (line 522).
-- **Impact:** an agent comparing control cost to avoided damage is shown a constant,
-  best-case figure; low-pressure fields look as profitable to treat as peak fields.
-  The `treat` boolean is still gated by the ≥0.125 floor, so this is misleading
-  economics rather than an exploit.
-- **Exact fix:** in `src/farmbench/engine/wildlife.ts#economicThresholdForSpecies`,
-  replace the cap-based `maxYieldLossPct` with an expected seasonal loss
-  `E[uniform] × damagePerAnimalDay × Σ_{d=1..365} max(0,1-|d-peakDay|/spreadDays)`,
-  divided by the horizon (or by the species exposure days), then clamp at
-  `MAX_WILDLIFE_DAMAGE_SHARE`; keep `pests.ts#economicThresholdPressure` as the
-  formula authority. Mirror the same expected-loss input in
-  `#wildlifeTreatmentDecision.maxLossPct` so `preventableLossCentsPerAcre` scales with
-  observed pressure. Preserve the 0.18 cap as the upper bound.
-- **Positive regression:** a scouted `vole` pressure of 0.13 yields a preventable loss
-  near `0.13 × 0.05 × exposure × 100000` (not 11,160), and a below-floor sighting
-  produces `treat:false` with a small `preventableLossCentsPerAcre`.
-- **Negative regression:** a peak-day pressure (≈1.0) is still capped at 0.18 and
-  still returns `treat:true` for `rodent_control`; the 0.18 constant remains the
-  ceiling in `wildlifeFieldFactor`.
+---
 
-## WLD-VOL-03 — No paired careful-vs-control proof of `vole` profitability (High, evidence gap)
+## VOLE-01 — High: threshold/payback prices an 18% loss the live per-day quality path never approaches
 
-- **Evidence class:** source-verified absence; **not runtime-probed**.
-- **Current behavior:** the wiring is present (control cost posts, damage reduces
-  `cropStand.cumulativeQuality`, harvest reads that quality), but no paired artifact
-  in the audited source demonstrates that installing `rodent_control` on a `vole`
-  host field yields a higher harvested lot value than not installing it on the same
-  seed/year, and no `vole` counterfactual was run here. Generic reference profitability
-  and one seed cannot establish entity profitability.
-- **Impact:** economic viability is **Not verifiable**; the benchmark cannot claim an
-  agent that reasons about the threshold is rewarded for `vole` specifically.
-- **Exact fix:** add a fixed-seed paired regression under
-  `tests/unit/engine/wildlife-vole-economics.test.ts` (or extend the sanctioned
-  `docs/reference/scripted-year-baseline.json` lens harness) that runs the same
-  seeded alfalfa/corn/soybean stand for 365 days with and without `rodent_control`,
-  installs via `installWildlifeControl` with `requireEconomicPayback:true`, and
-  asserts the treated run has higher `cropStand.cumulativeQuality` and harvested-lot
-  `valueCents` net of the control cost on a peak-season seed. Publish both NAVs and
-  the delta in the reference artifact; do not infer a universal profit claim.
-- **Positive regression:** paired seed where untreated `cumulativeQuality` is lower and
-  treated net value exceeds untreated by the control cost.
-- **Negative regression:** the same test with a bird-netting control shows no `vole`
-  suppression (target-only), and a low-pressure seed shows the payback guard refusing
-  the install with `BELOW_ECONOMIC_THRESHOLD`.
+**Status:** open. **Evidence:** `source-verified` + `source-derived arithmetic`.
 
-## WLD-VOL-04 — `scout_wildlife` bypasses the owner-hour capacity that `scout_field` enforces (Medium)
+**Symptom.** `economicThresholdForSpecies` (`src/farmbench/engine/wildlife.ts:411`) sets `maxYieldLossPct = min(0.18, damagePerAnimalDay × wildlifeExposureDaysForSpecies('vole')) = min(0.18, 0.05 × 120) = 0.18`. `wildlifeTreatmentDecision` (`wildlife.ts:434`) reports `preventableLossCentsPerAcre = 100000 × 0.18 × efficacy` — 11,160¢/acre and `netBenefitCentsPerAcre = 9,760¢/acre` for `rodent_control` — and the cap makes those values **independent of observed pressure** for any pressure ≥ 0.03. The guard's `treat` therefore reduces to `pressure ≥ 0.125` with a large advertised benefit.
 
-- **Evidence class:** source-verified.
-- **Current behavior:** `src/farmbench/tools/registry/wildlife.ts#scout_wildlife.invoke`
-  charges `scoutingCostCents(field.acres)` and returns `INSUFFICIENT_FUNDS` when cash
-  is short (lines 48–59), but it never calls `ownerHoursToday`/`addOwnerHours` nor
-  checks `MAX_OWNER_WORK_HOURS_PER_DAY`. In contrast
-  `src/farmbench/tools/registry/info-economy.ts#scout_field` computes
-  `ownerHours = scoutingOwnerHours(field.acres)` (line 663), checks
-  `ownerHoursError` → `NO_OPERATOR` (675–678) and calls `addOwnerHours` (760).
-  `precision-agronomy.md` states scouting "consumes owner hours" generally.
-- **Impact:** an agent can scout an unlimited number of wildlife fields in one
-  phase/day for cash alone, bypassing the daily owner-hour budget and booking no
-  labor. This is a capacity/economic inconsistency between two advertised scouting
-  tools, not a state-corruption bug.
-- **Exact fix:** in `src/farmbench/tools/registry/wildlife.ts`, import
-  `scoutingOwnerHours` from `../../engine/scouting.ts` and `addOwnerHours`,
-  `ownerHoursToday`, `MAX_OWNER_WORK_HOURS_PER_DAY` from `./info-common.ts`; compute
-  `ownerHours = scoutingOwnerHours(field.acres)`; refuse with `NO_OPERATOR` and
-  `{ownerHoursToday, requestedHours, limitHours}` when
-  `ownerHoursToday(state) + ownerHours > MAX_OWNER_WORK_HOURS_PER_DAY`; and wrap the
-  committed cash-posting state with `addOwnerHours(...)` before returning `OK`.
-  Keep the zero-draw/no-charge branch free of any hour charge.
-- **Positive regression:** after the daily owner-hour budget is nearly consumed,
-  `scout_wildlife` returns `NO_OPERATOR` with published hours and cash is unchanged;
-  a successful scout increases `workedHoursToday` by `scoutingOwnerHours(acres)`.
-- **Negative regression:** a paid wildlife scout with ample hours posts the same cash
-  and observation values as before, and an all-zero scout on an unseamed field still
-  charges neither cash nor hours.
+The live `wildlifeFieldFactor` (`wildlife.ts:595`) instead produces a one-day quality factor `1 − pressure × 0.05 × remaining`, which feeds `fieldPestQuality` → `advanceFieldCrop` → `seasonQualityIndex` (average of the daily pest category, raised to the crop sensitivity exponent: corn 0.15, soybean 0.22, potato 0.26, `phenology.ts:927`). At pressure 1.0 every day, the corn season factor is `0.95^0.15 = 0.9923` (0.77% yield loss); even with no control the 18% share is never approached. With `rodent_control`, the avoided loss at the absolute ceiling is ≈ 0.48% (~487¢/acre), below the 1,400¢/acre cost. Typical spring planting further reduces it because vole's band is days 0–149.
 
-## WLD-VOL-05 — `enforcePayback` is advertised by the schema but silently ignored (Low)
+**Exact fix.**
+- Introduce one seasonal-loss authority in `src/farmbench/engine/wildlife.ts` (e.g. `wildlifePreventableLossPct(pressure, profile, efficacy)`) that integrates the same per-day quality model `wildlifeFieldFactor` settles through (or convert `wildlifeFieldFactor` to a documented cumulative-loss model and keep the cap semantics identical).
+- Use that authority in `economicThresholdForSpecies` (`wildlife.ts:411`), `wildlifeTreatmentDecision` (`wildlife.ts:434`), and the recommendations emitted by `get_wildlife_status` (`src/farmbench/tools/registry/wildlife.ts:226-270`).
+- Define the `0.18` cap once and apply it to the same quantity in threshold and damage paths; do not let `damagePerAnimalDay × exposureDays` re-multiply a per-day rate into a season total.
+- Update `lat.md/precision-agronomy.md#Vertebrate pests` calibration note if the model semantics change.
 
-- **Evidence class:** source-verified.
-- **Current behavior:** `src/farmbench/tools/input-schema-fallbacks.ts` lines 112–117
-  list `enforcePayback`/`enforce_payback` for `install_wildlife_control`, and these
-  keys are in `COMMON_TOOL_ARG_KEYS` (1202–1203) with a generated snake→camel alias
-  (`registry-types.ts` 233–262). `schemaWithExtraArgs` therefore exposes them to
-  providers. The handler at `registry/wildlife.ts#install_wildlife_control.invoke`
-  (147–177) reads only `advisoryOnly` (line 160) and does not echo `enforcePayback` in
-  `ignoredArgs`, violating the ignored-argument policy in `tool-domains.md` for this
-  tool. The failure direction is fail-safe (guard stays enforced), so severity is Low.
-- **Impact:** an agent following the advertised alias to waive or reinforce the payback
-  guard sees no effect and no explanation; material agent friction and schema drift.
-- **Exact fix:** in `registry/wildlife.ts#install_wildlife_control.invoke`, either
-  (a) honor the mirrored alias with
-  `requireEconomicPayback: input['advisoryOnly'] !== true && input['enforcePayback'] !== false`,
-  or (b) keep semantics unchanged and add `enforcePayback`/`enforce_payback` to the
-  result's `ignoredArgs` alongside the documented `advisoryOnly` route. Update the
-  tool description to name a single authority.
-- **Positive regression:** `enforcePayback:false` (or the documented `advisoryOnly:true`)
-  records a below-threshold install when intended, or is explicitly echoed as ignored.
-- **Negative regression:** an omitted flag still enforces payback by default and a
-  below-threshold `rodent_control` install returns `BELOW_ECONOMIC_THRESHOLD`.
+**Positive regression.** Fixed corn stand + seed + deterministic pressure series: compute harvest yield with and without an active `rodent_control`; assert `wildlifeTreatmentDecision(...).preventableLossCentsPerAcre` is within a documented tolerance of the harvest-value difference, and that a control whose cost exceeds the realized difference reports `treat: false`.
 
-## Resolved since prior audit (do not re-report as open)
+**Negative regression.** At pressure 0 on a fallow field, `treat` is false with zero preventable loss; at pressure 1.0 the guard never reports more preventable loss than the live path can realize.
 
-Current source confirms the post-remediation notes in the audit prompt:
+---
 
-| Prior id | Resolution verified in current source |
-| --- | --- |
-| WLD-*-09 / WLD-*-05 | `registry/wildlife.ts#install_wildlife_control` declares `advisoryOnly:{type:'boolean'}` (lines 140–146) and passes `requireEconomicPayback: input['advisoryOnly'] !== true` (default enforcement, line 160). |
-| WLD-*-03 / WLD-*-04 | `wildlife.ts#economicThresholdForSpecies` is the single species threshold authority (320–337) and `#wildlifeTreatmentDecision` reports acre-scaled `preventableLossCents` and `netBenefitCents` (387–400). |
-| WLD-*-08 | `wildlife.ts#recordWildlifeObservation` returns `{ok:true, state, recorded:false}` for an all-zero observation on an unseamed field (796–803); `scout_wildlife` returns `NO_WILDLIFE_OBSERVATION` with `costCents:0` and no seam/charge (registry/wildlife.ts 78–93). |
+## VOLE-02 — High: public status/observation/install surface leaks hidden seeded pressure and an exact damage factor
 
-The vole-specific prior findings WLD-V1 and WLD-V2 remain open as WLD-VOL-01 and
-WLD-VOL-02 respectively; prior WLD-V3 remains open as an evidence gap WLD-VOL-03.
-All other prior claims were re-derived from current source rather than carried over.
+**Status:** open. **Evidence:** `source-verified`.
+
+**Symptom.**
+1. `get_wildlife_status` (`src/farmbench/tools/registry/wildlife.ts:204-224`) sets `decisionValues = observation?.values ?? (field.wildlife === undefined ? undefined : wildlifePressure(seed, state.clock, field))` and emits per-control recommendations from that hidden map whenever no fresh observation exists; it also returns `fieldDamageFactor: wildlifeFieldFactor(field, state.clock, seed)` — the exact hidden-derived factor.
+2. `installWildlifeControl` (`src/farmbench/engine/wildlife.ts:783-787`) falls back to `wildlifePressure(options.seed ?? 'farmbench', clock, field)` when the seam exists but the observation is absent or stale; the default payback guard then succeeds or fails on hidden truth.
+3. The per-field observation block (`src/farmbench/engine/observe-alerts.ts` ~:4678) publishes exact `fieldFactor: wildlifeFieldFactor(field, state.clock, seed)` whenever the dispatcher passes a seed (always, via `toolContext.seed`, `dispatcher.ts`).
+
+The noisy scouting value itself (`wildlifeObservation`) is honest, but these three sibling projections violate "observation noise must never publish hidden truth" and the `lat.md/precision-agronomy.md` statement that sightings never publish hidden truth.
+
+**Exact fix.**
+- In `get_wildlife_status`, stop deriving `decisionValues` from `wildlifePressure`. If the seam exists and there is no fresh observation, omit `recommendations` (or return an explicit `staleObservation: true` with no hidden-derived thresholds) and require a re-scout.
+- In `installWildlifeControl`, when `freshWildlifeObservation` is absent on an active seam, refuse with `BELOW_ECONOMIC_THRESHOLD` or a dedicated `STALE_OBSERVATION` code instead of falling back to hidden pressure.
+- Remove exact `fieldDamageFactor`/`fieldFactor` from agent-visible responses; if a readout is needed, expose the noisy observed pressure with age/confidence already returned, not the hidden factor.
+- Keep `scout_wildlife`'s advertised behaviour consistent (its description currently advertises a damage factor; reword to the bounded observed estimate if exact values are removed).
+
+**Positive regression.** With a fresh observation, `get_wildlife_status` returns only the observed noisy values and recommendations consistent with `wildlifeTreatmentDecision` on those values, no `fieldDamageFactor`; with a stale observation it reports `stale: true`, `observedPressure: null`, no hidden-derived recommendation; `install_wildlife_control` refuses without a fresh observation.
+
+**Negative regression.** Two runs with identical field/clock but different seeds and a stale observation return identical status (apart from the honest observation record), proving no seed-derived truth leaks through status or recommendations.
+
+---
+
+## VOLE-03 — Medium: live spatial-grid pest-quality channel omits wildlife
+
+**Status:** open. **Evidence:** `source-verified`.
+
+**Symptom.** Standard openings have `zones` + `gridRef` (`scenario.ts`), so `gridTickEnabled` is true. In `src/farmbench/engine/spatial/grid-tick.ts` (~:982), `fieldPestQuality = hasPestData ? clampQuality(pestQuality(pestPressure)) : 1`; `wildlifeFieldFactor` is not imported or multiplied. `gridQualityFactorFor` then multiplies harvest `cumulativeQuality` and `biologicalYieldPerAcre` (`crop-completion-harvest.ts` ~:735; `crop-completion.ts` ~:1434), and the harvest explain view uses the same factor. The scalar path includes wildlife (`agronomy.ts:1700`, `:2196`), so wildlife damage is not lost, but the grid channel disagrees with the scalar truth and can double-count other pests through two channels.
+
+**Exact fix.** Pass `wildlifeFieldFactor(field, clock, seed)` into the grid cell quality computation in `grid-tick.ts` (seed and clock are available in `applyGridTickToState`), or clamp the grid quality against the field scalar; ensure `harvestExplainView` and grid observability present the same combined quality. Document which channel is the authority in `lat.md/precision-agronomy.md`.
+
+**Positive regression.** On a standard opening with a planted host crop, a seeded wildlife seam and no other pest pressure: scalar `cumulativeQuality` and grid `gridQualityFactorFor` agree and both reflect the wildlife damage.
+
+**Negative regression.** With no wildlife seam and no pest pressure, `gridTickEnabled` stays live and `qDay` remains 1; adding a seam changes only the pest channel.
+
+---
+
+## VOLE-04 — Low: `enforcePayback` / `advisory_only` admitted in schema but ignored by the handler
+
+**Status:** open. **Evidence:** `source-verified`.
+
+**Symptom.** The provider schema for `install_wildlife_control` accepts `enforcePayback`, `enforce_payback` and `advisory_only` (via `input-schema-fallbacks.ts`, `TOOL_ARG_KEYS_BY_NAME.install_wildlife_control`, widened by `schemaWithExtraArgs`). The handler reads only `input['advisoryOnly']` (`registry/wildlife.ts:160`). A caller sending `advisory_only: true` or `enforcePayback: false` passes validation and is silently ignored — enforcement stays on with no `ignoredArgs` notice.
+
+**Exact fix.** Either read the aliases in the handler (resolve `advisoryOnly`/`advisory_only` and `enforcePayback`/`enforce_payback` with a documented precedence, rejecting contradictory pairs), or remove the unused keys from the wildlife schema and add a negative-schema test. If kept, echo unused keys in `ignoredArgs`.
+
+**Positive regression.** `install_wildlife_control({ ..., advisory_only: true })` and `{ ..., enforcePayback: false }` behave as advisory-only; `enforcePayback: true` with `advisoryOnly: true` is rejected as contradictory or follows the documented precedence.
+
+**Negative regression.** An unsupported key still returns `VALIDATION_ERROR`; a below-threshold call with default arguments still returns `BELOW_ECONOMIC_THRESHOLD`.
+
+---
+
+## VOLE-05 — Low: install result overwrites the product `controlId` with the record id
+
+**Status:** open. **Evidence:** `source-verified`.
+
+**Symptom.** `installWildlifeControl` returns `data.controlId = control.id` where `control.id` is the `WC-*` record id (`wildlife.ts:828-846`). The handler builds `{ fieldId, controlId, costCents, targets, ...(result.data ?? {}) }` (`registry/wildlife.ts`), so the spread replaces the published product id with the record id. A caller feeding the returned `controlId` back gets `UNKNOWN_PRODUCT`, and the same field name means different things in input and output.
+
+**Exact fix.** Rename the record id in the result to `recordId`/`controlRecordId` in both `installWildlifeControl` and the handler; keep `controlId` as the published profile id (`rodent_control`). Align `get_wildlife_status` controls entries (`id` = record, `controlId` = profile) with the same split.
+
+**Positive regression.** `install_wildlife_control` returns `controlId: 'rodent_control'` and a distinct `recordId: 'WC-…'`.
+
+**Negative regression.** Unknown product still returns `UNKNOWN_PRODUCT`; duplicate detection still keys on the profile id.
+
+---
+
+## VOLE-06 — Low: out-of-season all-zero scout charges on an existing seam and points at `plant_field`
+
+**Status:** open. **Evidence:** `source-verified`.
+
+**Symptom.** `scout_wildlife` returns `NO_WILDLIFE_OBSERVATION` with `enablingTool: 'plant_field'` only when `recordWildlifeObservation` reports `recorded: false`, which happens only when `field.wildlife === undefined`. Once a seam exists (after any install), an all-zero out-of-season scout (e.g. days 150–365 for vole) is recorded and the standard scouting fee is posted (`scout_wildlife`, `registry/wildlife.ts`). The `plant_field` hint is also wrong for a planted out-of-season field.
+
+**Exact fix.** Return the guidance only when `field.cropStand === undefined`; otherwise say the species is out of season / the pressure is below threshold. Decide and document whether a zero-draw scout on an active seam is fee-free (align with the unseamed no-op contract) and implement it in `scout_wildlife`/`recordWildlifeObservation`.
+
+**Positive regression.** A planted field in day 200 with all-zero vole truth returns `NO_WILDLIFE_OBSERVATION`, `costCents: 0` (if the no-op contract is chosen) and no `plant_field` hint.
+
+**Negative regression.** A planted in-season field with non-zero pressure still records the observation and charges the standard fee.
+
+---
+
+## VOLE-07 — Low: wildlife tools have no required-argument alternatives; status lacks an enabling-tool hint
+
+**Status:** open. **Evidence:** `source-verified`.
+
+**Symptom.** `REQUIRED_TOOL_ARGS` in `src/farmbench/tools/registry.ts` has no entries for `scout_wildlife`, `install_wildlife_control` or `get_wildlife_status`; `schemaWithExtraArgs` has no `required`/`allOf`. Empty calls `{}` therefore pass `validateToolArgs` and fall through to `UNKNOWN_FIELD`/`UNKNOWN_PRODUCT` instead of a named `VALIDATION_ERROR` with a path. Separately, `get_wildlife_status` returns recommendations but no top-level `enablingTool`, and `install_wildlife_control`'s `INSUFFICIENT_FUNDS` result lacks the `enablingTool: 'borrow_operating_line'` and `requiredCents` that `scout_wildlife` returns.
+
+**Exact fix.** Add required-argument alternatives (`fieldId|field_id` for scout/status; `fieldId|field_id` and `controlId|control_id` for install) to `REQUIRED_TOOL_ARGS` and ensure the generated `allOf` accepts both alias spellings. Add `enablingTool: 'scout_wildlife'` or `get_wildlife_status` as appropriate to status output; mirror scout's insufficient-cash detail in install.
+
+**Positive regression.** `scout_wildlife({})`, `install_wildlife_control({})` and `get_wildlife_status({})` return `VALIDATION_ERROR` naming the missing argument.
+
+**Negative regression.** A call with a valid `fieldId` but unknown `controlId` still returns `UNKNOWN_PRODUCT`, and a valid install still succeeds.
+
+---
+
+## VOLE-08 — Low: installing a control silently activates the hidden damage model; alerts ignore control targeting
+
+**Status:** open. **Evidence:** `source-verified`.
+
+**Symptom.**
+- `installWildlifeControl` writes `field.wildlife = { controls, observations }`, creating the seam. `wildlifeFieldFactor` then applies hidden seeded pressure for **all** species on the field even though the agent never scouted. Only `scout_wildlife`'s description discloses activation; the install description does not mention it. There is also no planted-stand check, so `advisoryOnly: true` can install on a fallow field and create a seam with zero observations.
+- `wildlifeAlerts` (`wildlife.ts:920`) sets `enablingTool = hasActiveControls ? 'scout_wildlife' : 'install_wildlife_control'`, where `hasActiveControls` is any active control on the field, not necessarily one targeting the top species; an unfitted control suppresses the install hint. The alert message omits the economic threshold and active-control list.
+
+**Exact fix.** State in the `install_wildlife_control` description that installing creates the wildlife seam (and require a planted stand via `daysPlantedFor >= 0` or refuse with a specific code). In `wildlifeAlerts`, compute `hasTargetingControl = controls.some(c => efficacy(c) > 0 && WILDLIFE_CONTROLS[c.controlId].targetIds.includes(topSpeciesId))`; add the threshold and controls summary to the message or an alert data block.
+
+**Positive regression.** Installing `rodent_control` on a planted corn field discloses seam activation in the response description/notice; an alert for a field with only a `deer_fence` still points at `install_wildlife_control` for vole.
+
+**Negative regression.** A field with an active, targeting `rodent_control` still alerts with `scout_wildlife`; a fallow field refuses an install with a specific rejection instead of creating an empty seam.
+
+---
+
+## Notes
+
+- Prior report contents were replaced; this pass re-derives findings from the current tree only.
+- Runtime probes (fixed-seed dispatcher runs) were not performed (no operator authorization). All magnitudes are source-derived arithmetic.
+- `lat.md/precision-agronomy.md` already states the intended contracts; no documentation change is claimed as done.

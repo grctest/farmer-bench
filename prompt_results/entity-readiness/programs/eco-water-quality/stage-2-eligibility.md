@@ -1,39 +1,53 @@
-# Stage 2: Eligibility — `eco-water-quality`
+# Stage 2 — Eligibility
 
-Verdict: **Fully functional** · Evidence class: **source-verified** (runtime not re-probed).
-
-The question: does `ecosystemPracticeEligible` accept only documented nutrient-management practice on eligible crops and reject a cover-crop or habitat label aimed at this program?
+Status: **Pass on practice/crop matching (source-verified); partial on crop
+authority (EWQ-05)**. `ecosystemPracticeEligible` admits only the documented
+practice on eligible crops and rejects a cover-crop or habitat label aimed at
+this program. The eligible-crop check trusts the caller's `cropId` string.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (current source) | Exact symbol | Class |
-|---|---|---|---|---|
-| Exposed | Pass | Pure exported predicate `ecosystemPracticeEligible(program, cropId, practice)` | `ecosystem-markets.ts:142-154` | source-verified |
-| Reachable | Pass | Called by `ecosystemEnrollmentRecord` (both enrollment tools) and via `ecosystemFieldPracticeEligible` in both tool handlers | `ecosystem-markets.ts:191-195, :279-312`; `advanced-systems.ts:2071-2086`; `programs.ts:1561-1572` | source-verified |
-| Executed | Pass | Returns `program.practice === practice && program.eligible_crop_ids.includes(cropId)` | `ecosystem-markets.ts:148-153` | source-verified |
-| Effective | Pass | `nutrient_management` + `corn/soybean/winter_wheat/oats` passes; `cover_crop`/`habitat_strip` label against this row fails; record creation throws `RangeError` on mismatch | `programs.json:26-27`; `ecosystem-markets.ts:191-195` | source-verified |
-| Observable | Pass | Ineligible enrollment returns coded `FIELD_PRACTICE_INELIGIBLE` (season) or `VALIDATION_ERROR` (advanced) with reasons | `programs.ts:1566-1571`; `advanced-systems.ts:2127-2132` | source-verified |
-| Settled | Pass | Rejection returns unchanged state; no fee posts | same sites | source-verified |
-| Repeatable | Pass | Pure and deterministic over the catalog row | `ecosystem-markets.ts:142-154` | source-verified |
-| Practice evidence behind the label | Pass | `nutrient_management` requires a filed agent `fertilize` action on the field (`ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS`), evaluated from persisted operations log | `catalog/ecosystem-markets.ts:20-26`; `ecosystem-markets.ts:266-276, :300-311`; `verification.ts:599-626` | source-verified |
+| Check | Source symbol / path | Evidence class |
+|---|---|---|
+| Exact practice + crop gate | `ecosystemPracticeEligible` (`engine/ecosystem-markets.ts`) returns `program.practice === practice && program.eligible_crop_ids.includes(cropId)` | source-verified |
+| `nutrient_management` on four crops is admitted | `ecosystemPracticeEligible` with the `eco-water-quality` row | source-verified |
+| `cover_crop` / `habitat_strip` rejected for this program | same predicate (`program.practice === practice` fails) | source-verified |
+| Rejection is enforced on the enrollment boundary | `ecosystemEnrollmentRecord` throws `RangeError('practice … is not eligible …')`; both enrollment handlers catch it and return `VALIDATION_ERROR` | source-verified |
+| Required practice evidence set | `ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS.nutrient_management = ['fertilize']` (`catalog/ecosystem-markets.ts`), read by `requiredActionsForPractice` | source-verified |
+| Field existence and acreage bound | `ecosystemFieldPracticeEligible` (`no_field`/`unknown_field`/`acres_exceed_field`) | source-verified |
+| Eligible-crop value is caller-labelled | `enroll_ecosystem_market` passes `cropId: stringArg(input, 'cropId')`; `enroll_ecosystem_market_season` passes `cropId` from args; neither reads `field.cropStand?.cropId` | source-verified — **EWQ-05** |
+| Stacking guard is separate from `programStackingAllowed` | `ecosystemEnrollmentGuards` / `ecosystemStackingConflict`; `programStackingAllowed` (`engine/programs.ts`) only gates FSA/CRP/disaster applications | source-verified |
 
 ## Complete trace
 
-- **Public tool / action and exact schema:** `enroll_ecosystem_market` (order 123, phase `*`, description-based/fallback schema accepting `programId`, `fieldId`, `cropId`, `practice`, `acres`, `loggedActions`, `measurementUncertaintyPct`, `recordId`) and `enroll_ecosystem_market_season` (order 24.4, domain `programs`, phase `M/A/E`, `schemaWithExtraArgs('enroll_ecosystem_market_season','programs',{recordId, measurementUncertaintyPct})`). Both call `ecosystemFieldPracticeEligible`, which invokes the practice/crop gate through `requiredActionsForPractice`.
-- **Registration and availability predicate:** one entry per name (`TOOL_BY_NAME` duplicate throw), no `placeholder`/`agentSafe` gating, no `prerequisite` domain; admitted by `providerVisibleTools()` and `availableToolsForState()` (`tools/registry.ts:962-970, :1054-1088`).
-- **Handler:** eligibility is checked before any ledger write. Season tool: full `eligibility.ok` required (`programs.ts:1566`). Advanced tool: only `no_field`/`unknown_field` block; practice/crop mismatch still throws inside `ecosystemEnrollmentRecord` and becomes `VALIDATION_ERROR` (`advanced-systems.ts:2077-2086, :2127-2132`).
-- **Engine mutation:** none on rejection; on success the record stores the validated `practice` and `programId`.
-- **Scheduler / Night caller:** no scheduler dependency for the predicate; the filed-evidence half reads `state.extendedSystems.operationsLog`, which the `file_log_entry` tool writes (`tools/registry/records.ts:20-41`).
-- **Persisted state and invariants:** `EcosystemMarketRecordState.practice` and `programId` are non-empty and checked at every tick by `assertEcosystemRecord` (`invariants-advanced-systems.ts:1043-1094`).
-- **Observation / alert:** rejection codes are specific (`FIELD_PRACTICE_INELIGIBLE`, `VALIDATION_ERROR`) and non-destructive; `pendingEvidence` reasons are echoed on the advanced path (`advanced-systems.ts:2185`).
-- **Ledger and NAV settlement:** nothing settles on an eligibility failure.
-- **Repeatability / economics:** pure gate; no seed or money dependence.
+1. **Exposure.** The eligibility predicate is reachable only through
+   `enroll_ecosystem_market` (annual) and `enroll_ecosystem_market_season`
+   (in-season); there is no standalone eligibility probe tool, but
+   `get_ecosystem_markets` does not publish eligible crops either — the
+   catalog list is published in `Observation.ecosystemPrograms`
+   (`ecosystemProgramCatalogue`).
+2. **Enrollment handler.** `enroll_ecosystem_market` reads `programId`,
+   `fieldId`, `practice`, `acres`, `cropId`, rejects a missing field, then runs
+   `ecosystemFieldPracticeEligible` (field/acres) and
+   `crpConservationConflict`, then `ecosystemEnrollmentGuards`.
+   `ecosystemEnrollmentRecord` performs the `ecosystemPracticeEligible` gate.
+3. **Season handler.** `enroll_ecosystem_market_season` runs
+   `ecosystemFieldPracticeEligible`, then the same enroll guard; the crop and
+   practice gate happens inside `ecosystemEnrollmentRecordForSeason` →
+   `ecosystemEnrollmentRecord`.
+4. **Engine mutation.** Only on a passing gate does
+   `ecosystemEnrollmentRecord` build the persisted record and the handler debit
+   `professional_fees` / credit `cash` for the registry fee.
+5. **Observation.** `Observation.ecosystemPrograms[].eligibleCropIds` exposes
+   the eligible crop set and `enablingTool: enroll_ecosystem_market`.
+6. **Failure safety.** An inadmissible practice/crop yields `VALIDATION_ERROR`
+   from the tool and leaves state unchanged (the record is built inside a
+   `try`/`catch` before any ledger write).
 
-## Notes and caveats (not defects in the label gate)
+## Findings for this stage
 
-- The gate validates the *declared* `cropId` against the catalog list; it does not compare `cropId` to the field's actual planted crop. A false crop label cannot by itself earn credits, because verification separately requires a filed agent `fertilize` action on the named field plus a current-year soil test (`ecosystemEvidenceValid` with state, `ecosystem-markets.ts:237-263`; soil test `:583-594`). Source-verified, no runtime success claimed.
-- Advanced enrollment does not require the filed-practice evidence at enrollment (`pendingEvidence` only); it is enforced at verification. That is recorded under stage 3 / F-02 as agent friction, not an eligibility-gate failure.
-
-## Resolved since prior audit
-
-- Prior stage 2 passed on the same predicate. No open eligibility finding was carried forward.
+- **EWQ-05 (High)** — the eligible-crop gate is satisfied by a caller-supplied
+  `cropId` label and is never checked against the field's actual
+  `cropStand?.cropId`. A field growing an ineligible crop can be enrolled in
+  `eco-water-quality` by naming an eligible crop. Exact fix and regression
+  scenarios are in [findings-and-fixes.md](findings-and-fixes.md).

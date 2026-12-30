@@ -1,47 +1,70 @@
-# Stage 4 - Phase caps
+# Stage 4 — Phase and season caps
 
-Are the per-phase caps in `cappedAncillaryIncomeCents` enforced at settlement?
+Question: `cappedAncillaryIncomeCents` — are per-phase caps really enforced at
+settlement?
 
-## What the design docs say
+## What works (`runtime-probed`, seed 1)
 
-- `src/farmbench/engine/ancillary-income.ts` (lines 11-29): a per-phase cap and a season ceiling exist so off-farm work "can buffer a bad crop year but never dominate the benchmark".
-- `lat.md/enterprise-economics.md`: "It enforces the published cap cumulatively within a phase: a capped or loss-making job still posts the real cash movement and returns `OK`".
-- `lat.md/invariants.md` and `lat.md/state-seams.md`: persisted seams are structurally validated.
+- `PHASE_CAP_CENTS = { morning: 6000, afternoon: 9000, evening: 4500, night: 3000 }`
+  and `SEASON_ANCILLARY_CAP_CENTS = 4_000_000`
+  (`src/farmbench/engine/ancillary-income.ts:17,29`).
+- `cappedAncillaryIncomeCents` (`ancillary-income.ts:67`) has live callers:
+  `tools/registry/finance.ts:3189` (`record_ancillary_income`) and
+  `engine/diversified-enterprises.ts:704` (agritourism).
+- `record_ancillary_income` keeps a cumulative per-phase ledger on
+  `extendedSystems.ancillary` (`incomeCents`, `capYearIndex`, `capDay`,
+  `capPhase`, `recordedThisPhaseCents`) and clamps settlement with
+  `Math.min(capped.incomeCents, remainingCap, remainingSeasonCap)`
+  (`finance.ts:3183-3195`). The state invariant
+  `src/farmbench/engine/state/invariants-extra.ts:3130` rejects a seam whose
+  `recordedThisPhaseCents` exceeds `phaseAncillaryCapCents(phase)`.
+- Probe proof of the phase caps:
+  - `RECORD_WITH_EVIDENCE_AND_FAKE_PRICE` (afternoon): gross 18 000 →
+    `recordedCents: 9000`, `cappedCents: 9000`, `phaseCapCents: 9000`.
+  - Replay in the same afternoon: `recordedCents: 0`, `remainingPhaseCapCents: 0`.
+  - Divergent next phase (evening): `recordedCents: 4500`, `phaseCapCents: 4500`.
+  - Day 2 morning: `recordedCents: 6000`, `phaseCapCents: 6000`.
+  - `RECORD_WAGE_ONLY` / `RECORD_WAGE_OVER_OWNER_HOURS`: 8 h × 2500 c/h is
+    capped to the phase ceiling, and 20 owner hours is refused
+    `CAPACITY_EXCEEDED` against `OWNER_ANCILLARY_HOURS_AVAILABLE = 12`
+    (`finance.ts:182`).
+- Season ceiling is enforced at settlement: with the seam seeded at
+  `3 999 000` on day 3 morning, a 18 000-cent job recorded only
+  `recordedCents: 1000` and closed the season at `4 000 000`
+  (`SEASON_CAP_CLAMP`); the next call recorded `0` with
+  `remainingSeasonCapCents: 0` (`SEASON_CAP_EXHAUSTED`).
+- `accept_custom_job` shares the same seam and caps
+  (`custom-job-market.ts:688-706`): probe `ACCEPT_CUSTOM_JOB_TILLAGE` recorded
+  9000 of a 13 500-cent gross with `cappedCents: 4500`, and the season headroom
+  in the probe moved from 3 991 000 to 3 971 500 across the accepted job.
 
-## What the code does
+## What is broken or missing for an agent
 
-The record path (`record_ancillary_income`) is cumulative and persisted:
+1. **`night` cap is unreachable.** `record_ancillary_income` and
+   `accept_custom_job` are both gated to `M/A/E` (`finance.ts:2931`,
+   `market-channels.ts:1538`), and the handler maps `night → evening`. The
+   published `night: 3000` cap and the whole season-cap arithmetic are fine, but
+   the `night` bucket can never settle.
+2. **The cap truncates revenue silently, with no error and no preflight.**
+   A caller learns the cap only after settlement by reading `cappedCents` in
+   `data`; no read tool or observation slice publishes the current phase's
+   remaining room (Stage 1, F57-04).
+3. **The season cap is nearly unreachable from custom work alone.** Neighbour
+   offers are 3 per week × ~52 weeks × mid-band 4750 c × 3 units ≈ 2.2 M cents
+   maximum gross across the season, less than the 4 000 000-cent ceiling. The
+   cap that actually binds is the per-phase cap.
+4. **No dominance gate beyond the clamp.** `ancillaryDominanceGuard` is computed
+   (`finance.ts:3171`) but `dominanceBlocked` is only echoed in `data`; the code
+   never branches on it. See Stage 6.
 
-- `PHASE_CAP_CENTS` morning 6,000 / afternoon 9,000 / evening 4,500 / night 3,000 (`ancillary-income.ts:17-22`), season 4,000,000 (`:29`).
-- `alreadyRecorded` is read from `extendedSystems.ancillary.recordedThisPhaseCents` when the phase/day/year match (`finance.ts:2998-3012`), `remainingCap` and `remainingSeasonCap` are derived (`:3013-3016`), `recordedCents = min(capped, remainingCap, remainingSeasonCap)` (`:3020-3024`), and the seam is written back (`:3192-3201`).
-- `src/farmbench/engine/state/invariants-extra.ts:2789-2835` validates `incomeCents <= SEASON_ANCILLARY_CAP_CENTS` and `recordedThisPhaseCents <= phaseAncillaryCapCents(capPhase)`.
+## How to fix
 
-The market path (`accept_custom_job`) is not:
-
-- Its season total is computed from its own seam `extendedSystems.customJobMarket.settled` (`custom-job-market.ts:388-400`), never from `extendedSystems.ancillary`.
-- Its phase cap is applied to each job independently (`:407-411`): there is no `recordedThisPhaseCents`, so two 9,000-cent jobs in one afternoon pay 18,000.
-- It never writes `extendedSystems.ancillary`, so the record path and its invariant do not see this income.
-
-Consequences:
-
-- The same season can collect up to 4,000,000 cents through `record_ancillary_income` (including wages) **and** up to 4,000,000 cents through `accept_custom_job`.
-- In one phase an agent can collect the phase cap from each path, and multiple times on the accept path.
-- The observation `capCents` (`observe-views.ts:1846-1851`) reports only the record-path ledger, so the agent sees the wrong remaining cap after any accept-path income.
-- `ancillaryDominanceGuard` (`ancillary-income.ts:183-193`) only returns a boolean; the handler uses it to set `dominanceBlocked` and to append a notice (`finance.ts:3001-3018`, `:3165-3182`) - it never rejects. The dominance notice is pinned as notice-only by `tests/unit/engine/waste-rumour-ancillary.test.ts:197-232`, while `lat.md/enterprise-economics.md` says the guard "stops ancillary income from dominating the score".
-- The night phase cap (3,000) is unreachable: both tools are `M/A/E` and coerce `night` to `evening` (`finance.ts:2995-2997`; `custom-job-market.ts:388`).
-
-## Verdict
-
-Broken. The record path enforces the cap; the market path has a second, independent cap ledger, so the effective ceiling is double and the phase cap is not cumulative there.
-
-## Findings
-
-- F57-02 (critical): two independent ancillary cap ledgers.
-- F57-18 (low): dominance guard is notice-only.
-
-## Fixes
-
-1. Delete the `customJobMarket` season accounting and have `acceptCustomJob` reserve phase/season room through the same `extendedSystems.ancillary` seam (shared helper `reserveAncillaryIncome(state, gross, phase)`), so one invariant covers both paths.
-2. Make the phase cap cumulative on the accept path (`recordedThisPhaseCents` keyed by year/day/phase).
-3. Either make `ancillaryDominanceGuard` a rejection or correct the doc to "advisory tripwire; the phase/season caps bound income".
-4. Publish `phaseAncillaryCapCents` and remaining caps in the custom-hire observation and in both settlement results.
+- Publish `remainingPhaseCapCents` and `seasonRemainingCents` in the `customHire`
+  observation slice and in `quote_custom_job` (the offer might be larger than
+  the remaining cap — the quote should say so).
+- Add a `CAP_TRUNCATED` notice or explicit `cappedCents > 0` warning line in the
+  settlement `data`, and document the `night` cap or drop it from the published
+  table.
+- Consider lowering `SEASON_ANCILLARY_CAP_CENTS` to the realistic custom-work
+  envelope (or expose it as a per-year custom-work ceiling that the 156 weekly
+  offers can actually reach).

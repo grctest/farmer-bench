@@ -1,55 +1,110 @@
 # Findings and fixes — manure pit (`pit`)
 
-Evidence class for every finding below: **source-verified** (current `src/`). No runtime probe, no `bun test`. Severity per prompt §6: Critical / High / Medium / Low.
+Re-derived from current source on 2026-12-29. Evidence classes: `source-verified` unless stated. No runtime probe was run.
+
+Ranking: **Critical** (core-loop blocker, state corruption, harness crash or money mint) · **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap) · **Medium** (partial mechanic, hidden state or material agent friction) · **Low** (localized schema/document/helper drift).
+
+## Critical
+
+None found.
+
+## High
+
+### PIT-01 — Required initial MMP filing has no deadline or penalty
+
+- **Evidence:** `source-verified`. `sweepMmpDeadlines` (`src/farmbench/engine/compliance.ts`) returns immediately when `plan.initialFiledAt === undefined`; `complianceRequirements` only adds `mmp:annual_update` rows once a plan exists. `get_mmp_status` reports `initialFilingStatus: 'required_not_filed'` and `initialFilingFeeQuoteCents: 25_000`, but nothing charges a late an unfiled plan. A >500 AU pit can stay unfiled for the full 365-day run at zero cost.
+- **Fix:** in `manureManagementStatus`/`complianceRequirements`, publish an initial-filing due day (e.g. a published `MMP_INITIAL_FILING_DUE_DAYS` constant, or the anniversary of the first day over threshold), and make `sweepMmpDeadlines` evaluate applicability from persisted state (or pass catalog-derived `mmpRequired` into the Night sweep) so a required-but-unfiled plan posts a dated `MMP_INITIAL_FILING_LATE` penalty through `postLedgerEntry` with `enablingTool: 'file_report'`. Do not change the initial fee for timely filers.
+- **Positive regression:** register a 13,000 kg pit, advance past the due day without filing, assert a single dated penalty, a `file_report` notice, and no double charge on the next night.
+- **Negative regression:** file via `file_report report_type=mmp` before the due day; assert the penalty is never posted and the initial $250 fee is posted once.
+
+## Medium
+
+### PIT-02 — Annual MMP fee and late penalty unreachable in one 365-day run
+
+- **Evidence:** `source-verified`. `mmpCadenceWindow` (`src/farmbench/engine/manure-management.ts`) starts `dueYears` at `filedAt.yearIndex + 1`; the opening state has no plan, the invariant requires `initialFiledAt.yearIndex >= 0`, and the scored horizon is year 0. `manureManagementAnnualFeeDueYears` therefore returns `[]` and `mmpCadenceView`/`sweepMmpDeadlines` never produce a due year in a one-season run.
+- **Fix:** allow a scenario/opening-state preset to carry a pre-existing `manureManagementPlan` filed in the prior crop year (or add a published `MMP_ANNUAL_FEE_PRE_ACCRUED` hook), and update `assertManureManagementPlanState` to permit `initialFiledAt.yearIndex === -1` for seeded running farms. Alternatively document the first-year annual fee as out of scope in `get_mmp_status.annualUpdateEnforcement` so the agent is not promised an in-horizon gate.
+- **Positive regression:** seed a plan filed in the prior year with anniversary inside the horizon; assert `manureManagementAnnualFeeDueYears` includes the current year and a missed update posts the 10% / cap penalty once.
+- **Negative regression:** file the annual update on the anniversary; assert no penalty and `lastAnnualFeePaidYearIndex` advances.
+
+### PIT-03 — `get_mmp_status.facilities` omits registered storage facilities
+
+- **Evidence:** `source-verified`. `manureManagementStatus` (`src/farmbench/engine/manure-management.ts`) adds `manureStorageAnimalUnits(state)` to `animalUnitCapacity`, but its `facilities` array is built only from catalog `manureFacilities` and housings. Registering a 13,000 kg pit raises `animalUnitCapacity` to 520 AU while `facilities` still lists only the catalog barns.
+- **Fix:** append registered `extendedSystems.manureStorage.facilities` to the returned `facilities` array (with `instanceId`, `kind`, `designHeadCapacity` or `capacityKg`, `contributingAu`) or expose a sibling `storageFacilities` array; add it to the observation `manureReadinessObservation` if not already there.
+- **Positive regression:** register a 13,000 kg pit and call `get_mmp_status`; assert the row appears with 520 AU contribution and the pricing fields.
+- **Negative regression:** with no storage seam, assert `facilities` contains only catalog facilities.
+
+### PIT-04 — Land application has no spread work order or spreader-capacity gate
+
+- **Evidence:** `source-verified`. `apply_manure` (`src/farmbench/tools/registry/manure.ts`) mutates field soil directly; there is no work order, no machine/spreader binding, and the result states `laborMachineryAndSpreadingCost: 'not_modeled'`. The prompt's "insufficient spreader capacity" failure mode has no code path.
+- **Fix:** either (a) create a spread work order through the scheduler, binding a spreader with capacity like lime/fertilizer orders, or (b) add a state-derived spreader check to `apply_manure` (reject or cut efficacy with `PREREQUISITE`/`CAPACITY_EXCEEDED` naming `buy_machine`/`configure_machine`) and book a `spreading` cost through `postLedgerEntry`. Pick one authority and keep the them in `applicationRules`.
+- **Positive regression:** with a claimed spreader and capacity, a manure application succeeds and debits the cost; without a spreader it fails with an enabling tool.
+- **Negative regression:** reject a capacity request above the bound spreader; assert field soil and cash unchanged.
+
+### PIT-05 — Second same-day compost windrow bypasses the amendment charge
+
+- **Evidence:** `source-verified`. `applyFinishedCompost` (`src/farmbench/engine/manure-storage.ts`) calls `applySoilAmendment(state, fieldId, 'compost', clock)`. For a second windrow on the same field on the same day, `applySoilAmendment` returns `{ ok: true, state unchanged, data: { costCents: 0 } }` because of its same-day idempotency record, but `applyFinishedCompost` does not inspect that result; it continues and adds the second windrow's N/P/K through `applyNutrients` and removes the windrow.
+- **Fix:** have `applySoilAmendment` distinguish a fresh record from the idempotent re-hit (e.g. return `applied: true|false` or compare `applied.state !== state`), and make `applyFinishedCompost` treat a same-day re-hit on that field as `ALREADY_APPLIED` (or charge a new record) before adding nutrients. Keep the windrow unconsumed on refusal.
+- **Positive regression:** two cured windrows applied to different fields on one day each charge the amendment cost and each add nutrients; two on the same field on the same day: second returns `ALREADY_APPLIED`, cost 0, no additional soil nutrient delta.
+- **Negative regression:** apply the same windrow twice; second returns `NOT_FOUND` and changes no state.
+
+## Low
+
+### PIT-06 — Waste duty is caller-selected and `get_waste_status` hides duty/regulation data
+
+- **Evidence:** `source-verified`. `collect_waste` (`src/farmbench/tools/registry/operations.ts`) defaults `dutyKind` to `container_return` when omitted; the `manure_storage` duty (8,000¢) is charged only if the caller names it or a seeded `wasteInspectionOutcome` sample happens to include it. `get_waste_status` exposes no duty list, cost or regulation (the `WASTE_DUTY_REGULATIONS` table is used only inside `wasteInspectionOutcome`, whose notice prints counts only).
+- **Fix:** publish `WASTE_DUTY_REGULATIONS`/`wasteDutyCostCents` in `get_waste_status`, and derive a default duty from persisted state (a facility over the freeboard threshold or an uncontained spill → the relevant duty) instead of always `container_return`; validate the named duty against the state-derived candidate.
+- **Positive regression:** with a full pit, `get_waste_status` lists the `manure_storage` duty/cost and `collect_waste` with no `duty` charges `manure_storage`.
+- **Negative regression:** a clean state with no pit still defaults to `container_return`; unknown duty still returns `VALIDATION_ERROR` with the allowed list.
+
+### PIT-07 — Feedlot daily-manure estimator maps to the beef-cow baseline
+
+- **Evidence:** `source-verified`. `calibratedSpecies` in `src/farmbench/engine/manure-storage.ts` maps `layer`/`broiler`/`sheep`/`swine`/`guardian_dog` but falls through to `beef_cow_calf` for `feedlot`; the calibrated `beef_feedlot` baseline is 20 kg/head/day versus `beef_cow_calf` 25. `dailyManureKg` and the `daysToFull` fallback overstate feedlot generation by 25%.
+- **Fix:** add `if (speciesId === 'feedlot') return 'beef_feedlot'`.
+- **Positive regression:** 100 feedlot head → `dailyManureKg` = 2,000 kg, not 2,500.
+- **Negative regression:** 100 swine → still 150 kg; 100 beef cow-calf → 2,500 kg.
+
+### PIT-08 — `manage_manure` handler aliases are rejected by its closed schema
+
+- **Evidence:** `source-verified`. `manureStorageToolEntries` declares a closed `MANURE_ARG_SCHEMA` without `facility_id`/`windrow_id`/`field_id`, while the handler reads them via `stringArgAny`. `validateToolArgs` uses the closed `inputSchema` for hand-written tools, so those aliases return `VALIDATION_ERROR` before `normalizeToolArgKeys` runs (`field_id` is in the global alias map, not in the closed schema).
+- **Fix:** either add the snake_case alias properties to `MANURE_ARG_SCHEMA` and to `TOOL_ARG_ALIASES`, or remove the alias reads from the handler. Add a schema parity test.
+- **Positive regression:** `manage_manure action=register facility_id=X kind=pit capacityKg=13000` is accepted.
+- **Negative regression:** an undeclared key is still rejected with `VALIDATION_ERROR` at the named path.
+
+### PIT-09 — Facility condition decays with no repair path or operational effect
+
+- **Evidence:** `source-verified`. `structuresWearNight` lowers `facility.conditionPct` by 0.5 on day%30, and `manureFacilityNavValueCents` values the facility at `registrationCost × condition/100`. No `manage_manure` action or other tool restores condition, and capacity/overflow do not depend on condition. After 12 months the pit loses 6% of basis and the agent has no recovery action.
+- **Fix:** add a bounded `repair` action to `manage_manure` (or link to `repair_infrastructure_asset`) that prices restoration through `postLedgerEntry`, and surface it with an enabling tool in `manureAlerts`.
+- **Positive regression:** repair restores condition toward 100 and debits a bounded cost once; condition never exceeds 100.
+- **Negative regression:** with condition 0, repair is still allowed at the published cost (or returns `INSUFFICIENT_FUNDS` without state change).
+
+### PIT-10 — `apply_manure` declares no required argument groups
+
+- **Evidence:** `source-verified`. `apply_manure` is a generated-schema tool and has no entry in `REQUIRED_TOOL_ARGS`/`CONDITIONAL_REQUIRED_TOOL_ARGS` (`src/farmbench/tools/registry.ts`), while the handler requires `herd_id`, `field_id`, `manure_kg` and `application_method`. An empty call falls through to `UNKNOWN_FIELD`/`UNKNOWN_ID` instead of a boundary `VALIDATION_ERROR`.
+- **Fix:** add `apply_manure` to `REQUIRED_TOOL_ARGS` with groups `[['fieldId','field_id']]`, `[['herdId','herd_id']]`, `[['manureKg','manure_kg']]`, `[['applicationMethod','application_method']]`.
+- **Positive regression:** empty `apply_manure` returns `VALIDATION_ERROR` naming the first missing group.
+- **Negative regression:** a fully specified call still succeeds through dispatch.
+
+### PIT-11 — Missed waste collection is notice-only
+
+- **Evidence:** `source-verified`. `advanceWasteNightTick` (`src/farmbench/engine/waste-system.ts`) emits a `COLLECTION_MISSED` notice and marker but posts no ledger entry; the missed-duties list used by `wasteInspectionOutcome` contains only `spill_cleanup` and `dead_stock`, so a missed pickup never prices a fine.
+- **Fix:** either add `manure_storage`/`container_return` to the missed-duty sampling when the persisted collection is overdue, or post a bounded once-per-due-event fine through `postLedgerEntry` (with the due ordinal as its once-key).
+- **Positive regression:** leave the pickup overdue one cadence, assert one dated fine/notice and `enablingTool`; a repeat night does not add another.
+- **Negative regression:** `collect_waste` on the due day posts no missed-collection penalty and resets `lastCollectionDay`.
 
 ## Summary
 
-| Severity | Count | Open IDs |
-|---|---:|---|
-| Critical | 0 | — |
-| High | 1 | H-01 |
-| Medium | 0 | — |
-| Low | 1 | L-01 |
+| ID | Severity | Area | Status in current source |
+|---|---|---|---|
+| PIT-01 | High | Compliance | missing initial-filing deadline/penalty |
+| PIT-02 | Medium | Compliance / horizon | annual fee unreachable in 365 days |
+| PIT-03 | Medium | Observation / MMP | storage facility omitted from MMP facilities |
+| PIT-04 | Medium | Application | no spread work order / spreader gate |
+| PIT-05 | Medium | Composting | same-day duplicate cost bypass |
+| PIT-06 | Low | Waste duty | duty hidden + caller default |
+| PIT-07 | Low | Generation estimator | feedlot mapping |
+| PIT-08 | Low | Schema parity | snake_case aliases rejected |
+| PIT-09 | Low | Facility upkeep | condition decays with no repair |
+| PIT-10 | Low | Schema | missing required-arg groups |
+| PIT-11 | Low | Waste collection | notice-only miss |
 
----
-
-## H-01 (High) — Advertised winter-spread exemption has no in-run writer
-
-**Where.** `src/farmbench/engine/manure-application.ts#manureVarianceActive` (`:182-192`) reads `state.extendedSystems.manureVariances` and matches `kind === 'emergency_dnr_variance'` with `issuedYearIndex === currentYear`. The state seam is declared at `manure-application.ts:166-173` and `manure-storage.ts:54,80-86`, and validated at `state/invariants-extra.ts:2983-3004`. Both live applicants consult it: `tools/registry/manure.ts#applyManure` (`:483-494`, and echoes a caller `emergencyDnrVariance` as ignored at `:479-482`) and `manure-storage.ts#applyFinishedCompost` (`:1072-1097`).
-
-**Why it matters.** `lat.md/environmental-systems.md#Manure application` and the `apply_manure` tool description call the state-issued DNR variance the *sole* exemption from the snow-covered/frozen-ground ban for liquid CFO manure above 500 AU — exactly the profile a slurry `pit` feeds. A repository-wide search of `src/` finds **no assignment** to `manureVariances` (only the type declarations, the two readers and the invariant). No registered tool issues one, and no Night/scenario path seeds one. The capability is therefore dead in a 365-day agent run: a compliant agent cannot lift the 0.5 efficacy cut or clear the `manure_window` violation, while the tool description advertises the input. This is an advertised capability dead / materially misleading case (High), not a core-loop blocker because the ban is otherwise "free will with fines".
-
-**Exact fix.** Add a state-issued writer plus a registered agent path:
-1. In `src/farmbench/engine/manure-application.ts`, export `issueManureVariance(state: FarmState, clock: SimClock, id: string): FarmState` that appends `{ id, kind: 'emergency_dnr_variance', issuedYearIndex: clock.yearIndex, issuedDay: clock.day }` to `extendedSystems.manureVariances`, rejecting duplicate ids and out-of-year stamps (matching `state/invariants-extra.ts:2983-3004`).
-2. In `src/farmbench/tools/registry/compliance.ts#file_report` invoke (near `:503-517`), add `report_type='manure_variance'` that verifies a regulator-evidence condition from persisted state, calls `issueManureVariance`, and returns `OK` with the variance id and an `enablingTool:'get_mmp_status'` reference on failure.
-3. In `src/farmbench/engine/observe.ts#manureReadinessObservation` and `tools/registry/manure.ts` `applicationRules.winterSpread`, disclose `varianceActive` so the agent can see whether the exemption is in force.
-4. Optionally seed a scenario variance through `scenario.ts` for campaign coverage, but do not rely on a caller boolean.
-
-**Positive regression.** State with a current-year `emergency_dnr_variance` → `manureVarianceActive(state, yearIndex) === true`; `manureWinterSpreadAssessment({..., emergencyDnrVariance:true})` yields `prohibited:false`; `apply_manure`/`applyFinishedCompost` on a frozen, >500-AU liquid field leave efficacy at 1 and record no `manure_window` violation; the variance id is visible in observation.
-
-**Negative regression.** With no persisted variance, passing `emergency_dnr_variance:true` (or `emergencyDnrVariance:true`) to `apply_manure` is echoed in `ignoredArgs`, efficacy is halved, a `manure_window` violation is recorded, and `manureVariances` remains absent; duplicate-id issuance is rejected and the state hash is unchanged.
-
----
-
-## L-01 (Low) — `manage_manure` snake-case id aliases are unreachable through the exported schema
-
-**Where.** `src/farmbench/tools/registry/manure-storage.ts#MANURE_ARG_SCHEMA` (`:36-48`) declares `type:'object', additionalProperties:false` with camelCase properties only (`facilityId`, `windrowId`, `fieldId`). The handler's `case 'register'`, `'haul'`, `'sell'`, `'pile'`, `'turn'` call `stringArgAny(input, 'facilityId', 'facility_id')` / `'windrowId','windrow_id'` / `'fieldId','field_id'` (`:186`, `:263`, `:305`, `:331`, `:345-346`). `field_id` is normalized by `TOOL_ARG_ALIASES` (`tools/registry-types.ts:276`), but `facility_id` and `windrow_id` are **not** in that table. `validationInputSchema = aliasExpandedSchema(inputSchema)` (`tools/registry.ts:416-432,873`) expands only table aliases, and `normalizeToolArgKeys` (`:354-378`) mirrors only table entries. Dispatcher validation (`runner/dispatcher.ts:1361-1381`) therefore rejects `facility_id`/`windrow_id` as additional properties before the handler runs, making those two fallbacks dead code and violating the Exposed gate's "schema admits every handler alias".
-
-**Why it matters.** Low, localized schema/handler drift: canonical camelCase calls work, so this is not a core-loop blocker, but an agent following the handler's accepted spellings gets `VALIDATION_ERROR` with no state change.
-
-**Exact fix.** Add `facility_id: { type:'string', minLength:1 }` and `windrow_id: { type:'string', minLength:1 }` to `MANURE_ARG_SCHEMA` (so both the exported and validation schemas admit them), and add `facility_id:'facilityId'`, `windrow_id:'windrowId'` to `TOOL_ARG_ALIASES` in `tools/registry-types.ts` so `normalizeToolArgKeys` mirrors them consistently with `field_id`. Alternatively, delete the dead fallbacks from `manure-storage.ts` if the aliases are intentionally unsupported; the fix must be applied consistently to both files.
-
-**Positive regression.** `invokeTool('manage_manure', { action:'register', facility_id:'pit-a', kind:'pit', capacityKg:13000 })` validates and registers; `action:'status'` with no args still works; `action:'turn', windrow_id:'COMPOST-...'` validates and turns the windrow.
-
-**Negative regression.** An unknown key (e.g., `facilityIdx`) is still rejected with `VALIDATION_ERROR` and an unchanged state hash; an explicit camelCase id still wins when both spellings are supplied.
-
----
-
-## Resolved since prior audit
-
-Prior report (historical) contained two Low findings; both are resolved in current source and are **not** re-reported as open:
-
-- **Prior F-01 (cap drift):** `state/manure-invariants.ts:7-11,357-364` and `state/invariants-extra.ts:70-74,1397-1404` now import and assert the exported `MAX_MANURE_FACILITIES`, `MAX_COMPOST_WINDROWS`, `MAX_MANURE_HAULS`. **source-verified current.**
-- **Prior F-02 (no days-to-full readout):** `tools/registry/manure-storage.ts:237` and `engine/observe.ts:3897` now publish `daysToFull` (plus fill/freeboard/condition/fine), computed at `manure-storage.ts:703-722`. **source-verified current.**
-
-Dated corroboration: `CHANGELOG.md:151` records a processing/manure remediation pass (**committed-artifact**). It is not proof of current behavior; the two items above were re-derived from `src/` independently.
+None of these is a state-corruption or money-mint path; the existing double-credit guards (`saleSettled`, `storageDrawn`, `curedOnYearIndex`, `mmp_penalized:*`, `waste_*` markers) are `source-verified`.

@@ -1,51 +1,35 @@
 # Gate 4 — Propagating
 
-**Verdict: Partially functional.** Propagation to NAV, shared owner hours, fruit lots,
-liens and successor field use is real; propagation between standing blocks and in-season
-disease spread are not implemented.
+**Verdict: PARTIAL** (source-verified; runtime not re-probed).
 
-## Propagation paths (all source-verified)
+Peach consequences do propagate through real callers: the NAV structure bucket, shared owner-hour capacity, inventory/lien collateral, and `orchard_replant` field history. There is no in-season disease spread path (the only writer is replant succession and the disease stamping helper has zero callers) and no shared machinery/labour coupling beyond the owner-hour cap.
 
-| From | To | Real caller chain | Notes |
-|---|---|---|---|
-| Establish / wear / remove | NAV structure | `establishBlock:480-494` appends `PERENNIAL-<fieldId>`; `computeNav → collectRawSums → assembleNav` (`scoring.ts:766-773,1027`); `forcedLiquidationNav:1242-1248` applies haircuts; `structuresWearNight → applyStructureConditionWrite` (`finance/structure-wear-night.ts:21-31`, `machinery.ts:540-552`) stamps resale/full basis | A 40-ac block adds 60,000,000¢ structure at condition 100; monthly wear lowers resale 0.5% |
-| Any paid action | Shared owner-hour cap | `perennialCapacityGate(state, action)` before handler; `chargePerennialHours` after success (`tools/registry/perennial-blocks.ts:42-87`) | Hours 4/2/2/3/2 (`PERENNIAL_OWNER_HOURS:31-33`) against `OWNER_OPERATOR_BANDS.maxHoursPerDay = 12` (`catalog/data/labour/labour.json:25`) |
-| Care/load | Fruit lot quantity & grade | `perennialBlockFactor` → `harvestBlock:1004-1027` → grade/value → inventory | Missed prune and overload propagate into lot economics |
-| Fruit lot | Cash / crop_sales | `sell_perennial_fruit` → `sellPerennialFruitLot:1198-1247` | Book value settles once; lot removed via `consumeInventoryQuantity` |
-| Fruit lot / structure | Lien holders | `lienSaleGuard(state.programsState?.applications ?? [], lot.id|structureId)` in sale (`:1182`) and removal (`:1353`); enables `pay_off_lien`/`release_lien` via `lender.ts:856-871` | Same truth at both outlets |
-| Removal | Successor field use | `removeBlock:1395-1415` writes `fieldHistory` row with `diseasePressurePct` and `lastPerennialRemovalYearIndex`; `establishBlock:442-464` calls `orchardReplantSuccessorPressure` and stamps successor disease | `peach` is in `ROTATION_PATHOGEN_HOST_GROUPS` under `orchard_replant` (`crop-quality.ts:1672-1676`) |
-| Frost exposure | Factor / alert / recovery | Night `winterInjuryStampedField` (`agronomy.ts:1370-1375,2082-2088`) → `frostInjuryPct` → factor + `perennial:frost:<fieldId>` alert → paid prune clears | No ledger move at stamp |
-| Care stamps | Other blocks | Shared `workedHoursToday` seam only; no cross-block disease/water path | A second block competes for the 12 h/day cap, not for care state |
+## Trace tuple
 
-## Broken or absent propagation
+- **Public tool / action and schema.** `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `establish_perennial_block`, `remove_perennial_block` — each consumes/charges shared owner hours through `perennialCapacityGate` / `chargePerennialHours`.
+- **Registration and availability predicate.** `perennialBlockToolEntries` (`registry/perennial-blocks.ts:140`); the owner-hour gate depends on the `extendedSystems.wellbeing` seam (absent seam → `advisory`, no cap).
+- **Handler.** `perennialCapacityGate` (line 44) and `chargePerennialHours` (line 69) wrap the engine calls.
+- **Engine mutation.** `wellbeing.workedHoursToday += PERENNIAL_OWNER_HOURS[action]` (establish 4, prune 2, thin 2, harvest 3, remove 2); `OWNER_OPERATOR_BANDS.maxHoursPerDay = 12` (`src/farmbench/catalog/data/labour/labour.json:25`).
+- **Scheduler / Night caller.** `structuresWearNight` (finance Night, day%30) writes condition/resale; agronomy Night writes frost stamps.
+- **Persisted state.** `PERENNIAL-<fieldId>` structure; `fieldHistory` (≤ 4 entries) with `diseasePressurePct`; inventory lot; `workedHoursToday`.
+- **Observation / alert.** `perennialBlockView` / alerts show out-of-window/rejection and owner-hour cap; `get_field_status` exposes the block factor.
+- **Recovery action.** Prune clears frost; thin resets load; remove clears the block and leaves a history row.
+- **Buyer / disposal gate.** `sellPerennialFruitLot` and `removeBlock` both call `lienSaleGuard(state.programsState?.applications ?? [], …)`.
+- **Ledger / NAV settlement.** Structure value in the `structures` NAV bucket (`scoring.ts`); removal relocation to cash; fruit inventory in the inventory bucket (with F3 NAV overstatement on `sample`).
+- **Exact source symbols.** `perennialCapacityGate`, `chargePerennialHours`, `PERENNIAL_OWNER_HOURS`, `lienSaleGuard`, `orchardReplantSuccessorPressure`, `blockStructureId`, `structuresWearNight`, `applyStructureConditionWrite`.
+- **Evidence class.** source-verified.
 
-1. **P4 (High)** — `recordBlockDiseasePressure` has no caller, so
-   `diseasePressurePct` is never set in play. `removeBlock` writes 0 into
-   `fieldHistory`, and `orchardReplantSuccessorPressure` returns 0; the
-   `orchard_replant` host group and the disease alert are dead code paths.
-   The prompt's N5 "in-season spread" is explicitly absent; only replant succession
-   exists, and even that cannot start.
-2. **P6 (Medium)** — donation, forced-sale and processing disposal fallbacks
-   (`registry/community.ts:226-265`, `registry/market-channels.ts:209-249`,
-   `registry/value-added-processing.ts:54-56`) call `disposePerennialFruitLot` without
-   `lienSaleGuard`; a pledged fruit lot can lose its collateral through a zero-revenue
-   outlet while `sell_perennial_fruit` alone blocks it.
-3. **P12 (Medium)** — `remove_perennial_block` failure branch returns only
-   `{ fieldId }` (`registry/perennial-blocks.ts:548`), discarding `structureId`,
-   `reason` and `enablingTool` produced by `removeBlock:1357-1367`.
+## Propagation paths verified
 
-## Propagation arithmetic (source-derived, seed 1, noise midpoint unprobed)
+1. **NAV structure bucket.** `PERENNIAL-<fieldId>` is a `structures[]` entry; `collectRawSums` adds `structureNavBasisCents` (`scoring.ts:884`) and `structureWriteDownCents` subtracts the condition write-down into `environmentalQuality`, so holding NAV tracks the worn resale. Forced liquidation applies the `structures` haircut 0.5.
+2. **Shared owner-hour cap.** All five paid actions fail with `OWNER_HOURS_EXCEEDED` when `workedHoursToday + requested > 12`, and refund nothing; other systems reading `wellbeing.workedHoursToday` see the same budget (e.g. structures/storage own similarly capped actions).
+3. **Fruit lot / lien collateral.** `sellPerennialFruitLot` and `removeBlock` refuse sale under a pledge (`SALE_REQUIRES_LIEN_RELEASE`, `enablingTool: pay_off_lien|release_lien`). Residual gap: `disposePerennialFruitLot` has no lien guard and can be reached from donation/processing before their lien checks (F7).
+4. **Successor field use.** `removeBlock` writes a `fieldHistory` row with `cropId: 'peach'` and `diseasePressurePct`; a later `establish_perennial_block` calls `orchardReplantSuccessorPressure` (`perennial-blocks.ts:818`), which uses `ROTATION_PATHOGEN_HOST_GROUPS.peach = 'orchard_replant'` and scales by the recorded disease. A clean removal writes 0 and stays neutral.
+5. **Structure wear.** `structuresWearNight` runs every 30th day and rewrites every structure, including orchard blocks, through `applyStructureConditionWrite`.
 
-- One unpruned bearing block transmits ×0.85 into quantity and (0.767 → US No. 2)
-  ×0.85 grade factor: roughly 27,090,000¢ → 19,558,500¢, a 7,531,500¢ difference.
-- Overload to load 100 with a missed prune drives factor to 0.614 → `sample`,
-  grade refused; the lot can only exit via the 2,500¢ disposal charge.
-- Owner hours: establishing (4 h) + pruning (2 h) + thinning (2 h) + harvesting (3 h)
-  = 11 h, so a fourth action (2 h) on the same day exceeds the 12 h cap and is refused
-  with `OWNER_HOURS_EXCEEDED` and `enablingTool: end_day` — but only when the
-  `wellbeing` seam exists (`ownerHourGateDisclosure:89-107` publishes `enforced: false`
-  otherwise).
+## Propagation gaps
 
-**Technical support:** partially functional (real NAV/labour/lien/successor coupling;
-no block-to-block disease path). **Economic:** care neglect propagates materially into
-lot value and NAV; the lien/collateral leak and dead disease path are the gaps.
+- **No in-season disease accrual.** `recordBlockDiseasePressure` (`perennial-blocks.ts:789`) has **zero callers in `src/` or `tests/`**. In-season block disease therefore cannot be created by any public tool; replant succession carries only disease already present in seeded state. (`ROTATION_PATHOGEN_HOST_GROUPS.peach` is live only through removal→replant.) F5.
+- **No cross-block spread.** Disease pressure is per-block; there is no adjacent-block or shared-tool vector for peach (unlike annual rotation pressure).
+- **Owner-hour cap only when `wellbeing` exists.** On a run without the seam, all paid perennial actions are uncapped (`ownerHourGate: 'advisory'`), so the shared-cap propagation is conditional.
+- **NAV does not read fruit health.** The `sample` lot sits at full book value in the inventory bucket (F3), so the refused lot does not propagate a write-down into NAV.

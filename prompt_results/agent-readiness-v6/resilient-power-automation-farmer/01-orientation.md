@@ -1,27 +1,82 @@
 # Stage 1 — Orientation
 
-**Evidence metadata:** seed `'farmbench'` · rulesetId `'realism_v1'` · opening scenario `buildStartingState` / `farm-year-1y` · horizon 365 days (1,460 ticks) · **evidence class: source-verified** (static only; runtime not re-probed).
+Verdict: **Fully functional (source-verified; runtime not re-probed)**
 
-**Stage verdict: Fully functional.** Every grounding read the persona needs is provider-visible and phase `'*'`: power state, rule/asset condition, infrastructure deadlines, machinery/fuel status, and the NAV/outage notices. No open finding lands at this stage; the previously reported `get_power_status` switch-condition gap is resolved in current source.
+The four orientation reads are admitted, available in every phase, and derive their
+answers from persisted state rather than caller labels.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Registration & availability | Handler → engine mutation | Observation / alert | Ledger/NAV | Evidence class |
-|---|---|---|---|---|---|---|
-| Grid state, kW/fuel/autoTransfer, outage days, installed load, switch condition, low-reserve alert | `get_power_status`, phase `'*'`, hand-written `inputSchema` (`generatedKwh`) | `operations.ts#operationsToolEntries` order 80 (L975–1043); no `available`/`prerequisite`/placeholder; provider-visible | Read-only; `powerAvailable`, `powerExportQuoteCents`, `lowGeneratorReserveAlert`, `standalonePowerSurplusKwh`, and switch condition from automation assets (L1001–1039) | `lowReserveAlert`, `outageHazard`, `lastNightExecutions`, `enablingTool:'settle_power_export'` | None (read-only) | source-verified |
-| Standing rules, assets, condition/service-due, total load, backup capacity | `get_automation_status`, phase `'*'` | `operations.ts` order 78 (L878–929); generated schema, provider-visible, unguarded | Read-only; `automationLoadKw`, `automationLoadWithinBackup`, `automationServiceObservation`, `automationAssetConditionAlerts`, `boundAssetIdsForRules` | `conditionAlerts`, `service` days, load-vs-backup, camera note | None | source-verified |
-| Infrastructure inventory, condition, due day, failed status, repair cost, enabling tool | `get_infrastructure_status`, phase `'*'` | `infrastructure.ts#infrastructureToolEntries` order 59.94 (L415–471); provider-visible | Read-only; `infrastructureOverdueDays`, `infrastructureFieldGate`, `infrastructureServiceFactor` | `daysUntilDue`, `serviceAvailable`, `waterServiceAvailable`, `blockingCode`/`enablingTool` for failed field assets | None | source-verified |
-| Machine condition/hours, service countdown, fuel/cold regime, contractor quotes | `get_machinery_status`, phase `'*'` | `machinery.ts#machineryToolEntries` (L638–~730); provider-visible | Read-only; `machineHoursUntilService`, `contractorMarketView`, `machineGrounded`, `machineDelivered` | `hoursUntilService`, `dueInKm`, `grounded`, `delivered`, seasonal cold exposure | None | source-verified |
-| Asset/inventory status, deadlines, alerts, opportunities | `get_observation`, `get_notices`, `get_work_orders`, `get_nav_breakdown` | `observe.ts`/`observability.ts`/`observability.ts#getNavBreakdown` (order 6.6), phase `'*'` (tool-catalog.md L15) | Read-only projections of persisted state | `buildObservation` merges payables, deadlines, alerts, notices, opportunities | Reconciled holding/forced NAV | source-verified |
+| Tool / action | Exact provider schema (from `exportToolSchemas`) | Registry / domain / phase | Availability predicate | Handler | Engine read | Observation / alert | Evidence |
+|---|---|---|---|---|---|---|---|
+| `get_power_status` | Generated from `schemaWithExtraArgs('get_power_status','operations', { generatedKwh: number>=0 })`; admits `generatedKwh` (plus the unscoped fallback union — F-03) | `operations.ts#operationsToolEntries` (order 80) / `operations` / `*` | `isAgentAdmitted` true; no `prerequisite`/`available`; no placeholder | `operations.ts` invoke (line ~1060) | `extendedSystems.power`; `powerAvailable`; `lowGeneratorReserveAlert`; `powerExportQuoteCents` | readiness (`powerAvailable`), `lowReserveAlert`, `lastNightExecutions`, `standaloneSurplus`, `lastExportDay` | source-verified |
+| `get_automation_status` | Generated read schema: `action`, `assetId`, `days`, `fromDay`, `limit`, `mode`, `toDay`, `yearIndex`, `zone_id`, `dry_run` | `operations.ts` (order 78) / `operations` / `*` | same | `operations.ts` invoke (line ~947) | `automation.rules`; `automationAssets.assets`; `automationLoadKw`; `automationLabourHoursForState`; `installedSecurityCameras`; `theftDeterrenceFactor` | per-asset `wornOut`, `serviceDue`, `enablingTool`; `totalLoadKw`, `backupCapacityKw`, `loadWithinBackup`, `backupCoversLoad`, `conditionAlerts` | source-verified |
+| `get_infrastructure_status` | Generated read schema: `days`, `fromDay`, `inventoryLotId`, `limit`, `mode`, `toDay`, `yearIndex`, `zone_id`, `dry_run` | `infrastructure.ts` (order 59.94) / `operations` / `*` | same | `infrastructure.ts` invoke (line ~446) | `extendedSystems.infrastructure.assets`; `infrastructureKindFactor`; `infrastructureServiceFactor`; `infrastructureFieldGate` | per-asset condition, `failed`, `overdueDays`, `daysUntilDue`, `serviceFactor`, `serviceAvailable`, `waterServiceAvailable`, `enablingTool` (`repair_infrastructure_asset` / `inspect_infrastructure_asset`), field `blockingCode` | source-verified |
+| `get_machinery_status` | Generated read schema: `cursor`, `days`, `fromDay`, `implement_id`, `limit`, `machine_id`, `mode`, `to_day`, `year_index`, `zone_id`, `dry_run` | `machinery.ts` (order 43) / `machinery` / `*` | same | `machinery.ts` invoke (line ~655) | `state.machinery.machines`; `machineGrounded`; `machineHoursUntilService`; `lowFuelReserveObservation`; `coldStartFailureRisk`; `contractorMarketView` | condition, engine hours, out-of-service, service due, fuel/cold regime, lease countdown, repair state | source-verified |
 
-## Complete trace
+## Full end-to-end trace
 
-1. `TOOL_REGISTRY` (`tools/registry.ts#TOOL_REGISTRY` L844–905) sorts domain entries and asserts unique names (L908–917). `providerVisibleTools` (L968–970) admits entries with `placeholder !== true && agentSafe !== false` (`isAgentAdmitted` L962–964). `availableToolsForState` (L1054–1088) filters phase `'*'` reads into all five windows; none of the five orientation tools has an `available` or `prerequisite` predicate.
-2. `get_power_status` reads `state.extendedSystems?.power` and derives `available` from `powerAvailable` (power-system.ts:233–242), `lowReserveAlert` from `lowGeneratorReserveAlert` (power-system.ts:803–826), and `installedSwitchConditionPct` from persisted `generator_auto_transfer` assets (operations.ts:1001–1005, 1015) — the previously drifting switch condition is now published from truth, **resolved**.
-3. `get_automation_status` publishes the asset/rule layer from the same helpers the Night pass uses: `boundAssetIdsForRules`, `automationServiceObservation`, `automationLoadKw`, `automationLoadWithinBackup` (`automation-assets.ts:378–394, 647–690, 276–286`). No caller-supplied value can change what is shown.
-4. `get_infrastructure_status` projects persisted `extendedSystems.infrastructure.assets` with per-kind `serviceFactor`/`serviceAvailable`, and names `repair_infrastructure_asset` or `inspect_infrastructure_asset` as the next enabling tool (infrastructure.ts:427–467).
-5. `buildObservation` (`engine/observe.ts#buildObservation`) + `projectAutomationView`/`projectInfrastructureView` (`observe-views.ts:2706–2775, 2778+`) surface the desk cards; `enabling-tool-integrity.ts` validates every hint against provider-visible names. `get_nav_breakdown` reconciles holding/forced bases (`observability.ts:1472–1506`).
+1. **Registration** — every tool is an ordered entry in its domain group; the group
+   arrays are assembled into `TOOL_REGISTRY` in `src/farmbench/tools/registry.ts`
+   (line 882). `TOOL_BY_NAME` asserts no duplicate names at construction
+   (lines ~965–970). No placeholder or shadow registration exists for these names
+   (`PLACEHOLDER_TOOL_NAMES` at line 1187; no `placeholder: true` entries exist in
+   `src/farmbench/tools/`).
+2. **Provider visibility** — `providerVisibleTools()` (line 1006) returns
+   `TOOL_REGISTRY` plus agent-admitted aliases through `isAgentAdmitted` (line 1000).
+   `exportToolSchemas()` (line 1208) exports exactly that set.
+3. **Availability** — `availableToolsForState(state, phase)` (line 1092) filters by
+   phase (`toolsForPhase`), `isAgentAdmitted`, optional `tool.available`, optional
+   domain `prerequisite`, the external-labour gate, and the livestock-only set. None
+   of the four orientation tools declares a `prerequisite` or `available` predicate
+   and none is in `LIVESTOCK_ONLY_TOOLS`; all declare phase `*`, so they are
+   available in Morning, Afternoon, Evening, Night and Reflection.
+   `toolsForPhase` (line 1075) normalises phase codes through `PHASE_NAMES_BY_CODE`.
+4. **Dispatch** — `invokeTool` (`src/farmbench/runner/dispatcher.ts`, line 961)
+   keys idempotency, freezes the pre-call snapshot, and calls `invokeToolCore`
+   (line 1124). `invokeToolCore` validates the tool name through `findTool` +
+   `isAgentAdmitted`, enforces phase (`isToolAvailableInPhase`), rejects Night
+   mutations, enforces `tool.prerequisite` and `availableToolsForSession`, then
+   validates shape and the declared schema through `validateToolArgs`
+   (`src/farmbench/runner/tool-validation.ts`, line 252) after
+   `normalizeToolArgKeys` (`registry-types.ts`, line 354). Read-only tools are
+   admitted in reflection by `availableToolsForSession`.
+5. **Handler → engine** — each handler reads persisted state only; no caller value
+   can supply power state, asset condition, or fuel. They do not mutate state.
+6. **Persisted truth** — power seam (`extendedSystems.power`), automation assets
+   (`extendedSystems.automationAssets.assets`), automation rules
+   (`automation.rules`), and infrastructure assets
+   (`extendedSystems.infrastructure.assets`). Invariants are asserted after every
+   mutating tool via `assertStateInvariants`
+   (`src/farmbench/engine/state/invariants.ts`, line 256), which also calls
+   `assertInfrastructureState` (`infrastructure-assets.ts`, line 3230) and
+   `assertLeverageState` (`invariants-extra.ts`, line 393).
+7. **Observability** — `buildObservation` (`src/farmbench/engine/observe.ts`) plus
+   `observe-alerts.ts` publish power-outage alerts, generator-fuel deadlines and
+   automation advisories; the asset watch maps a `generator` row to the `power`
+   affect and points a healthy row at `get_power_status`.
+8. **Settlement** — these are read-only; no ledger or NAV posting occurs in this
+   stage.
 
-## Findings at this stage
+## Gate assessment
 
-- None open. Resolved: `get_power_status` installed-switch condition and purchase-install note (see `findings-and-fixes.md` → Resolved since prior audit).
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | One registry entry each; correct `operations`/`machinery` domains; phase `*`; provider-visible |
+| Reachable | Pass | No prerequisite/availability gate; admitted on the opening farm |
+| Executed (read path) | Pass | Dispatcher routes to the real handler; copies state unchanged |
+| Effective | Pass | Reads persisted truth (`power`, `automationAssets`, `infrastructure.assets`, fleet) |
+| Observable and recoverable | Pass | Enabling tools named for failed/worn assets and low fuel |
+| Settled and durable | n/a | Read-only |
+| Repeatable and economical | n/a for reads | — |
+
+## Notes / findings
+
+- **F-03**: `get_power_status` uses `schemaWithExtraArgs`, which builds from
+  `fallbackArgKeysFor` and therefore exports the ~230-property global fallback union
+  rather than the documented read-only narrowed surface
+  (`lat.md/tool-catalog.md` — "Provider schema surface").
+- `get_machinery_status` accepts `machine_id` rather than the bare `machine_id`
+  alias set; handler ignores unknown args and the read path is advisory.
+- `get_automation_status` correctly discloses `security.cameraEffect` and the
+  `notice_only` truth from `AUTOMATION_ASSET_EFFECTS`.

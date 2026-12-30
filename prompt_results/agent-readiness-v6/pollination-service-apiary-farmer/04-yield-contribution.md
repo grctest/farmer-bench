@@ -1,37 +1,76 @@
-# Stage 4 — Yield contribution
+# 4. Yield contribution
 
-**Classification: partially functional.** Rented colonies are counted at bloom through `pollinationFactor`/`pollinationSensitivity` and at harvest through the same canonical factor, and a no-delivery contract settles only the 25% booking fee. One **Low** finding remains open: **PS-01** — a calendar-fallback contract (no field stand bloom window) reserves colonies but carries no `fieldId`, so no delivery can be recorded and the rented colonies contribute no yield anywhere.
+**Stage verdict: partially functional — the pollination yield factor is live on the crop path,
+but the only reachable contracts are internal and the paid booking-fee fallback is unreachable.**
 
-## Complete trace
-
-| Step | Current reality (exact symbol / line) | Evidence class |
-| --- | --- | --- |
-| Public tool / action | `manage_bees action=offers` (field-timed via `pollinationOffers`, `registry-apiary-contracts.ts:71-135`, or calendar fallback `:136-207`), `action=accept_contract` (`:346-579`), and `get_field_status` pollination read (`tools/registry/observability.ts:765-807`). | source-verified |
-| Exact schema | `fieldId`/`field_id`, `cropId`/`crop_id`, `offerId`, `hiveCount` admitted by `fallbackArgKeysFor`; pollination factor read is read-only. `fieldId` selects real `state.fields` (`registry-apiary-contracts.ts:71-73`) so a caller cannot stamp a fabricated field. | source-verified |
-| Registration / availability | `manage_bees` (`apiary.ts:42-55`) M/A/E; `get_field_status` is a foundation read available in all phases (`tool-plumbing.md#Time and foundation`). | source-verified |
-| Handler | `accept_contract` stamps `fieldId`/`cropId` on the contract and each colony's `apiarySeams` entry only when `offer.fieldId !== undefined` (`:502-519`). | source-verified |
-| Engine mutation (yield) | `src/farmbench/engine/bees.ts#pollinationSensitivity` (`:647-649`) and `#pollinationFactor` (`:688-713`) convert effective hives + forage weather to a bounded yield factor. Flowering tick: `src/farmbench/engine/agronomy.ts:1286-1291` computes `onFarmHiveCount = effectiveHives(apiary, rentedColonyIds)` (rented excluded) and `:1393-1412` adds `rentedHivesForField(state, field.id, year, day)` before `canonicalPollinationFactor`. Harvest: `src/farmbench/engine/crop-completion-harvest.ts#harvestPollinationValueFactor:217-249` uses the same `effectiveHives + rentedHivesForField` basis, capped at 1 for root crops. `canonicalPollinationFactor` at `agronomy-field-weather.ts:8-28` is the single bridge. | source-verified |
-| Reservation-to-field mapping | `src/farmbench/engine/bees.ts#rentedHivesForField:803-829` builds `fieldByColony` from `state.apiarySeams` and credits only rented colonies whose seam field equals the target field (`:815-826`). `activePollinationContractColonyIds` (`:749-765`) supplies the reserved set. | source-verified |
-| Scheduler / Night caller | Apiary system runs each tick (`systems.ts:186`, `bees.ts#createApiarySystem:1063+`); `bloomOverlapDays` increments only when a reserved colony's seam field is flowering (`bees.ts:1559-1580`). Settlement at Night when `day >= endDay && phase === 'night'` (`:1703-1711`). | source-verified |
-| Persisted state / invariants | `bloomOverlapDays`, `fulfilledColonies`, `settlementKind`, `settlementCents` on contract; `assertApiaryContracts` re-derives settlement (`invariants-livestock.ts:823-847`). | source-verified |
-| Observation / alert | `get_field_status` publishes `factor`/`pollinationFactor`, `hives`, `requiredHivesPerAcre`, deficit and spray risk (`observability.ts:803-...`); `observe-views.ts:3122-3131` and `observe-alerts.ts:3452-3460` publish the same rented-hive basis; `qualityHistory.pollinationFactor` is read at `observability.ts:787`. | source-verified |
-| Ledger / NAV settlement | Delivery: `nightPayableCents = round(fee × fulfilled × feeFactor) − depositAppliedCents`, posted `debit cash / credit custom_work` for `rent-out` (`bees.ts:1800-1832`, `:1912-1951`). No delivery: `settlementKind='booking'`, `settlementCents = round(fee × colonyIds.length × 0.25)`, so `nightPayableCents = 0` because the deposit already equals the booking share (`:1805-1809`, `:1791-1799`, `:1815-1818`). | source-verified |
+`pollinationSensitivity` and `pollinationFactor` are live authorities; `rentedHivesForField`
+reads contracted colonies through their field seams; the flowering tick and harvest completion
+both call the same `canonicalPollinationFactor`; and rented colonies are excluded from nectar flow
+(honey) and farm-wide hive counts. The no-delivery fallback (`settlementKind: 'booking'`,
+`settlementCents = round(fee × colonies × 0.25)`) is correctly computed in settlement, but since
+`PS-02` makes every reachable contract internal, no booking fee can be collected either.
 
 ## Evidence matrix
 
-| Claim | Check | Result | Class |
-| --- | --- | --- | --- |
-| `pollinationFactor`/`pollinationSensitivity` read rented hives at bloom | `agronomy.ts:1393-1412` → `canonicalPollinationFactor` → `pollinationFactor` | Pass | source-verified |
-| Harvest uses same factor | `crop-completion-harvest.ts:230-245` | Pass | source-verified |
-| Rented colonies excluded from farm-wide pool | `effectiveHives(apiary, rentedColonyIds)` at `agronomy.ts:1291` and `crop-completion-harvest.ts:233` | Pass | source-verified |
-| No-delivery settles only as booking fee | `settlementKind` branch and once-keyed zero night payable | Pass | source-verified |
-| Field-timed contracts deliver | seam stamped at accept, `bloomOverlapDays` gated on seam field, delivery branch reachable | Pass | source-verified |
-| **Calendar-fallback contracts deliver** | fallback offer has no `fieldId`; seam loop skips; `rentedHivesForField` returns 0; `bloomOverlapDays` stays 0 | **Fail (PS-01)** | source-verified |
+| Gate | Public tool / action | Schema / registration | Handler | Engine mutation | Scheduler / Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | crop pollination readouts | `get_field_status`, `get_observation`, `get_apiary_quality` | read-only projection | none | — | reads stand quality history and apiary state | `pollinationFactor`, `pollinationDeficit`, hive need, shortfall | crop value/yield at harvest | `src/farmbench/tools/registry/observability.ts`; `src/farmbench/engine/observe-views.ts` | source-verified |
+| Exposed | `manage_bees` `offers` / `accept_contract` | offer and accept schema as in section 1 | `manageApiaryContracts` | contract and seam write | — | `apiaryContracts` + `apiarySeams` drive the yield path | offer carries `requiredHives`/`acres` | none | `src/farmbench/tools/livestock/registry-apiary-contracts.ts` | source-verified |
+| Reachable | bloom yield effect | no caller-supplied pollination label admitted | `canonicalPollinationFactor` → `pollinationFactor` | computes `1 + 0.15 * sensitivity * (2 * coverage * forage - 1)`, clamped to `1 ± 0.15 * sensitivity` | `agronomy` daily tick during `stage === 'flowering'` | stand `qualityHistory[].pollinationFactor` and `pollinationFactorSum` | field observation reports realized factor and deficit | biological yield accumulation multiplies by the factor | `src/farmbench/engine/bees.ts#pollinationFactor`; `#pollinationSensitivity`; `src/farmbench/engine/agronomy-field-weather.ts#canonicalPollinationFactor`; `src/farmbench/engine/agronomy.ts` | source-verified |
+| Reachable | rented hive credit | — | `rentedHivesForField` + `effectiveHives` | farm-wide count excludes active rented colonies; contracted field receives their weighted service | `agronomy` flowering tick; `crop-completion-harvest`; `crop-zone-commit` | `apiarySeams[].fieldId`, contract window, colony health/population | observation's field pollination block uses the same effective count | crop yield at harvest | `src/farmbench/engine/bees.ts#effectiveHives`; `#rentedHivesForField`; `src/farmbench/engine/crop-completion-harvest.ts#harvestPollinationValueFactor` | source-verified |
+| Effective | no honey while rented | — | `createApiarySystem` nectar-flow gate | `nectarFlow: 0` when the colony id is in `rentedColonyIds` | Night apiary system | colony `honeyKg` does not accrue on rented ticks | observation shows the contract and honey state | harvested honey excluded from capacity for reserved colonies | `src/farmbench/engine/bees.ts#createApiarySystem`; `src/farmbench/engine/apiary-harvest-capacity.ts` | source-verified |
+| Effective | rented colonies stop on-farm credit | — | `effectiveHives(state.apiary, rentedColonyIds)` | rented colonies excluded from the farm-wide count for other fields | `agronomy` | no state mutation; derived per tick | field shortfall readouts reflect it | no direct ledger | `src/farmbench/engine/agronomy.ts` (`onFarmHiveCount`) | source-verified |
+| Executed | no-delivery booking-fee share | — | Night contract settlement | `settlementKind = fulfilledColonies > 0 ? 'delivery' : 'booking'`; delivery is floored at booking | `createApiarySystem` at `endDay` night | `assertApiaryContracts` recomputes `bookingSettlement = round(fee × colonyIds × 0.25)` | `settlementNote` names booking-only; `deliveryBasis` gives the reason | non-internal: 25% deposit posted at acceptance; net night payment zero; internal: zero | `src/farmbench/engine/bees.ts` settlement; `src/farmbench/engine/apiary-booking-fee.ts#POLLINATION_BOOKING_FEE_SHARE` | source-verified |
+| Observable & recoverable | aliveness / risks | `get_apiary_quality`, `get_observation` | observation alerts | reads persisted colonies and contracts | ticks | `deriveWinterRisk`, `splitGate`, contract countdown | alerts name `manage_bees`; contract settlement notice | none | `src/farmbench/engine/bees.ts#deriveWinterRisk`; `src/farmbench/engine/apiary-quality.ts#apiaryObservationProjection` | source-verified |
+| Settled & durable | harvest / NAV | `harvest_field` | crop completion | yield value multiplied by the canonical pollination factor; apiary value included in NAV | Night harvest | `qualityHistory` + harvest yield; `scoreFarmRun` includes `apiary` bucket | harvest readout and field observation | apiary asset value in NAV; crop revenue at sale | `src/farmbench/engine/crop-completion-harvest.ts`; `src/farmbench/engine/scoring.ts` (`apiary` bucket) | source-verified |
+| Repeatable | multi-year | — | fresh offers after year rollover | contracts removed from farm-wide exclusion after settlement | Night | invariant retains settled history | next-year offers recomputed | once keys prevent double settlements | `src/farmbench/engine/bees.ts#activePollinationContractColonyIds` | source-verified |
 
-## PS-01 — calendar-fallback rental reserves colonies with no delivery field (Low, open)
+## Trace detail
 
-- **Evidence (source-verified):** `pollinationOffers` builds the calendar fallback `POLL-<year>-<startDay>-<endDay>` with no `fieldId`/`cropId` (`registry-apiary-contracts.ts:194-207`). `accept_contract` skips seam stamping when `offer.fieldId === undefined` (`:509`). The contract still gets `colonyIds` and `direction: 'rent-out'` (`:436-451`, `:491`). `rentedHivesForField` requires a seam mapping to the field (`bees.ts:815-826`), so it returns 0 for every field; `contractsWithOverlap` requires a seam field to be flowering (`bees.ts:1568-1571`), so `bloomOverlapDays` stays 0; `deliveredColonyIds` rejects a colony with `seam.fieldId === undefined` (`bees.ts:1712-1716`). Settlement therefore takes the `booking` branch (`bees.ts:1788`, `:1805-1809`).
-- **Consequence:** the agent loses the colonies' on-farm pollination contribution (they are excluded from `effectiveHives`) and receives only the 25% booking fee, with no path to record delivery. This is a genuine but localized edge case: it requires a calendar-fallback offer (no field stand bloom window), i.e. contracting outside the field-timed offer path.
-- **Evidence class:** source-verified (derived from current code); historically recorded as PS-01 in the prompt's "Still open" note, confirmed at its current symbol owner.
+- **Crop authority.** `CROP_POLLINATION` maps a crop to `[requiredHivesPerAcre, sensitivity]`.
+  `pollinationSensitivity(cropId)` returns the second value; `requiredHivesPerAcre` the first.
+  `pollinationFactor` returns neutral `1` for a zero-sensitivity crop. For a sensitive crop with
+  positive acres, `coverage = min(1, effectiveHives / (acres × required))`,
+  `forage = clamp(forageWeather, 0, 1)` and the factor is `1 + 0.15 × sensitivity × (2 × coverage ×
+  forage − 1)`, bounded to `1 ± 0.15 × sensitivity`. `canonicalPollinationFactor` composes the
+  factor with the shared weather-only `forageWeatherFactor`, so bloom and harvest use one weather
+  basis.
+- **Bloom tick.** In `agronomy.ts` the field-level and zone-level settlement compute
+  `onFarmHiveCount = effectiveHives(state.apiary, rentedColonyIds)` and add
+  `rentedHivesForField(state, field.id, year, day)`. The resulting factor is supplied to
+  `advanceFieldCrop` and persists into the stand's `qualityHistory` on every flowering tick.
+- **Harvest.** `harvestPollinationValueFactor` in `crop-completion-harvest.ts` recomputes the same
+  canonical factor with the harvest day's active contract ids and the field seam; the zoned commit
+  and whole-field harvest paths use it. Root crops (`potato`, `sugar_beet`) are capped at `1`.
+- **No honey.** `createApiarySystem` sets `nectarFlow` to zero for colonies in
+  `activePollinationContractColonyIds`; `apiary-harvest-capacity.ts` excludes the same reserved
+  colonies from harvestable honey. The colony's honey grade and stored honey lot are unaffected by
+  the contract, but no fresh nectar accrues while reserved.
+- **No-delivery booking fallback.** At Night settlement, `fulfilledColonies` is derived from live
+  colonies whose seam field has a live pollination-sensitive stand with matching crop and
+  `bloomOverlapDays > 0`. When zero, `settlementKind` is `booking` and `settlementCents` is the
+  25% booking share of the contracted fee. The invariant re-derives this number from the persisted
+  kind and fee factor, so the share cannot drift between settlement and validation.
+- **Caveat.** The reachable path is internal-only (`PS-02`), so the booking-fee fallback is
+  observation-only for cash. Also, a calendar-fallback contract bound to a field without a bloom
+  stand can reserve colonies with no possible delivery (`PS-01`).
 
-Exact fix, severity, and regression scenarios are in [findings-and-fixes.md](findings-and-fixes.md).
+## Stage gates
+
+- Exposed: **yes** — pollination readouts and contract offers are provider-visible.
+- Reachable: **yes for internal crop pollination**; **no for paid pollination income**.
+- Executed: **yes** — bloom tick, harvest completion, honey exclusion and settlement run.
+- Effective: **partial** — the yield factor changes crop growth and harvest; honey is suppressed
+  while rented; the cash fee leg is dead.
+- Observable & recoverable: **yes** — field/apairy observations expose factor, deficit and contract
+  state.
+- Settled & durable: **yes** — persisted quality history, crop yield and NAV.
+- Repeatable & economical: **no for the narrow strategy** — without revenue, the economic thesis
+  is unproven and structurally blocked.
+
+## Findings touching this stage
+
+- [PS-01 — Low](findings-and-fixes.md#ps-01--low--calendar-fallback-has-no-bloom-stand)
+- [PS-02 — Critical](findings-and-fixes.md#ps-02--critical--paid-pollination-rent-out-is-unreachable)
+- [PS-05 — Low](findings-and-fixes.md#ps-05--low--no-shipped-scenario-or-driver-exercises-the-paid-loop)
+

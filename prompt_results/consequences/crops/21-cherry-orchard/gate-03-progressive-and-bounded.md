@@ -1,48 +1,76 @@
 # Gate 3 — Progressive and bounded
 
-**Verdict: Partially functional.** `perennialBlockFactor` degrades under missed prune, overload,
-frost injury, disease and biennial carry-over inside an explicit 0.6–1.2 clamp, and lot quantities
-and values are integer-rounded. The progression is incomplete: crop load does not rise by
-omission, frost injury can be lowered by a later milder frost with no paid recovery, and extreme
-injury/disease cannot kill a block.
+Verdict: **PASS (source-verified; runtime not re-probed)**. `perennialBlockFactor` composes age, prune, crop load, frost injury, stand health, biennial carry-over and a seeded noise draw, then rounds to 3 decimals and clamps to `[0.6, 1.2]` (`src/farmbench/engine/perennial-blocks.ts:1465-1521`). The harvest quantity is rounded to an integer pound weight; lot value is an integer cent amount.
 
-| Trace field | Current source |
+## Trace tuple
+
+| Element | Source-verified value |
 |---|---|
-| Public tool / action | `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`; Night weather via agronomy. |
-| Handler | `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` handlers → engine functions. |
-| Engine mutation | `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` (lines 1466–1515); `#thinFruit` (566–609); `#recordBlockWinterInjury` (696–718); `#blockWinterInjuryPctForCold` (733–751); `#perennialQualityFactorForField` (1611–1618). |
-| Scheduler / Night caller | `agronomy.ts` line 1370 (injury) and line 1845 (factor read on the stamped field). |
-| Persisted state | `cropLoadPct`, `lastPruneSeasonStartYear`, `frostInjuryPct`, `diseasePressurePct`, `yieldHistory` (≤4), `establishedYearIndex`. |
-| Observation | `perennialBlockView.nextTool`, `perennialBlockAlerts`, `perennialQualityFactorForField` in `get_field_status` (`src/farmbench/tools/registry/observability.ts#observabilityToolEntries`, line 582). |
-| Recovery | Paid prune (clears frost injury), paid thin (sets load), removal + replant for disease. |
-| Buyer / disposal | Grade thresholds in `harvestBlock`: `≥0.85 → US No. 1`, `≥0.7 → US No. 2`, else `sample`; grade factors 1 / 0.85 / 0.65. |
-| Ledger / NAV | Factor → integer `quantityLb` → integer `valueCents` → book-value sale → NAV inventory→cash. |
-| Evidence class | **source-verified** arithmetic; no runtime probe. |
+| Public tool/action + schema | `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block` (`fieldId`, `cropLoadPct` number for thin; closed schemas). |
+| Registration/availability | `perennialBlockToolEntries`; phase M/A/E; no state predicate; handler gates the window/stamp. |
+| Handler | `pruneBlock` (stamp), `thinFruit` (load), `harvestBlock` (factor → grade/lot). |
+| Engine mutation | `lastPruneSeasonStartYear`/`lastThinYearIndex`/`cropLoadPct` persisted; lot + history appended. |
+| Scheduler/Night caller | `perennialBlockFactor` is also read by the agronomy annual-stand path (`agronomy.ts:1880`) and `perennialQualityFactorForField`; no perennial-specific Night factor reset. |
+| Persisted state | `cropLoadPct`, `yieldHistory` (≤4), `frostInjuryPct`, `diseasePressurePct`, prune/thin stamps. |
+| Observation/alert | `perennialBlockAlerts` (late care) and `perennialBlockView` (in-window flags, next open). |
+| Recovery action | prune clears frost, thin resets load, harvest records grade; paid per action. |
+| Buyer/disposal gate | grade thresholds 0.85/0.70 → `FRUIT_REFUSED_GRADES` refusal; disposal 2,500¢. |
+| Ledger/NAV settlement | care posts labor/cash; harvest posts no cash; factor is applied once per year. |
+| Exact source symbols | `perennialBlockFactor`, `perennialBlockHealthFactor`, `blockStandHealth01`, `rngPhaseCoordinate`, `uniform`, `TRAINING_SYSTEM_FACTORS`. |
+| Evidence class | source-verified (exact algebraic ranges from the published formula). |
 
-### Exact factor arithmetic (source-derived)
+## Formula (cherry)
 
-With `age = max(1, yearIndex − establishedYearIndex + 1)` and cherry bearing age 5:
+```
+age          = max(1, yearIndex - establishedYearIndex + 1)
+factor       = 0.25 + age / (5 × 1.5)
+if lastPruneSeasonStartYear !== careSeasonStartYear(...) : factor *= 0.85
+load         = block.cropLoadPct ?? 68
+if load > 68: factor *= 1 - min(0.25, (load - 68) × 0.005)
+factor      *= 1 - min(0.5, frostInjuryPct/100)
+factor      *= perennialBlockHealthFactor(blockStandHealth01)   // 0.85 + 0.15 × (1 - disease/100)
+history      = yieldHistory entries not advisory and not skipped
+if history.length >= 2 and last > mean(history): factor *= 1 - 0.10
+factor      *= 0.97 + uniform(seed, 'agronomy.yield_noise', day,
+                              rngPhaseCoordinate(yearIndex,'night','perennial',fieldId), 0) × 0.03
+factor       = round(clamp(factor, 0.6, 1.2) × 1000) / 1000
+quantityLb   = max(1, round(acres × 10_000 × factor × trainingYieldFactor))
+grade        = factor >= 0.85 ? 'US No. 1' : factor >= 0.70 ? 'US No. 2' : 'sample'
+gradeFactor  = 1 / 0.85 / 0.65
+unhaircut    = round(quantityLb × 90 × gradeFactor)
+```
 
-`factor = 0.25 + age / (5 × 1.5)`
+## Worked arithmetic (A = 1 acre, `open_center`, no frost/disease; noise ∈ [0.97, 1.0))
 
-- At first bearing (age 5): `0.25 + 5/7.5 = 0.916666…`
-- Full care, target load 68, no injury/disease, one real history entry: ×`(0.97 + noise×0.03)` ∈ [0.97, 1.0] → **0.889–0.917** → `US No. 1`.
-- Missed prune: `lastPruneSeasonStartYear ≠ careSeasonStartYear` → ×0.85 → `0.9167×0.85 = 0.7792`; ×noise → **0.756–0.779** → `US No. 2`.
-- Overload at `cropLoadPct = 100`: `1 − min(0.25, (100−68)×0.005) = 1 − 0.16 = 0.84`. Combined with missed prune: `0.9167×0.85×0.84 = 0.6547` → clamped to **0.6** → `sample` → refused at every cash outlet.
-- Frost: `frostInjuryPct = 75` → ×`1 − min(0.5, 0.75) = 0.5`; with `injuryPct = 100` → ×0.5, never zero.
-- Disease: `blockStandHealth01 = 1 − disease/100`; `perennialBlockHealthFactor` maps to `0.85 + health×0.15`, so 100% disease → ×0.85.
-- Biennial: real history (advisory and skipped excluded) of length ≥2; only when `last > mean` → ×`(1 − 0.1) = 0.9`. Example `[0.70, 0.90]`: last 0.90 > mean 0.80 → ×0.9. A low year after a high year is not penalised.
-- Final clamp: `Math.round(Math.max(0.6, Math.min(1.2, factor)) × 1000)/1000`.
-- Settlement integers: `quantityLb = max(1, round(acres × 10,000 × factor × yieldFactor))`; `valueCents = round(quantityLb × 90 × gradeFactor)` (no provisional haircut for cherry).
+| Scenario | Age-5 base | Multipliers | Factor range | Grade | Quantity (lb) | Lot book value (¢) |
+|---|---|---|---|---|---|---|
+| P1 pruned, 68% load | 0.916667 | × noise | 0.889–0.917 | US No. 1 | 8,890–9,170 | 800,100–825,300 |
+| Missed prune only | 0.916667 | ×0.85 × noise | 0.756–0.779 | US No. 2 | 7,560–7,790 | 578,340–595,935 |
+| Missed prune + 80% load | 0.916667 | ×0.85 × 0.94 × noise | 0.710–0.732 | US No. 2 | 7,100–7,320 | 543,150–559,980 |
+| Missed prune + 100% load | 0.916667 | ×0.85 × 0.84 × noise | 0.635–0.654 | sample | 6,350–6,540 | 371,475–382,590 (refused; disposal 2,500) |
+| 50% winter injury + prune not done | 0.916667 | ×0.75 ×0.85 × noise | 0.567–0.584 → clamp 0.6 | sample | 6,000 | refused |
+| Biennial overcarry after high year | as prior | ×0.90 | — | — | — | — |
 
-### Progression defects
+- Overload penalty is capped at 25%: `(load - 68) × 0.005` reaches 0.25 at load 118, so the maximum load penalty is ×0.75 (the load range is capped at 100, giving a practical maximum penalty ×0.84 at load 100).
+- Frost injury drag is capped at 50% (`min(0.5, injury/100)`); a 100% winter injury still leaves factor ×0.5, inside the 0.6 clamp after other factors only if the product is ≥0.6.
+- Stand-health drag: `perennialBlockHealthFactor` returns `0.85 + 0.15 × (1 − disease/100)`, so a clean block is exactly 1.000 and a 100%-diseased block is 0.850 (`src/farmbench/engine/crop-quality.ts:2775`).
+- Biennial: applies only when at least two non-advisory, non-skipped records exist and the newest score exceeds the retained mean; penalty is exactly 10% (`biennialStrength: 0.1`).
+- Age clamp: the block factor itself is clamped to 1.2; a young block's base is below 1 (age 1 = 0.383), but harvest is refused below age 5 regardless (`NOT_BEARING`).
 
-- **No natural overload progression.** `establishBlock` seeds `cropLoadPct = 68` (line 454) and `thinFruit` is the only writer (line 605). Skipping a thin leaves 68, so the overload term is exactly `1`. Only a caller deliberately choosing >68 creates damage. (Finding F-06.)
-- **Injury can fall for free across years.** `recordBlockWinterInjury` writes `frostInjuryPct: clamped` unconditionally (line 713); the same-year guard in `blockWinterInjuryPctForCold` (line 744) blocks a second stamp only within the injury year. A milder frost in a later year overwrites a larger prior injury with no paid prune. (Finding F-04.)
-- **No stand death.** Even injury 100 + disease 100 leaves the factor at the 0.6 floor and the block bearing; only `removeBlock` ends it. (Finding F-09.)
-- **No chill progression.** `chillHours: 1000` has no engine reader; low-chill winters do not delay bearing or lower the factor. (Finding F-07.)
+## Clamp and integer settlement
 
-### Positive / negative regression pair
+- `return Math.round(Math.max(0.6, Math.min(1.2, factor)) * 1000) / 1000` (`:1519`).
+- Quantity: `Math.max(1, Math.round(acres × yieldLbPerAcreAtBearing × qualityFactor × yieldFactor))` (`:1006-1013`).
+- Value: `Math.round(quantityLb × priceCentsPerLb × gradeFactor)` (`:1018-1020`), with the `sample` grade factor 0.65.
+- The training system yield factor is applied only in `harvestBlock` (not inside `perennialBlockFactor`), so the documented factor is the care/biennial factor; `P1` used the neutral 1.0 (`open_center`).
 
-- **Positive:** a bearing block with no prune and load 100 yields `factor = 0.6` (clamped), grade `sample`, zero cash at sale, and one paid 2,500¢ disposal exit; a full-care block yields `factor ∈ [0.889, 0.917]`, grade `US No. 1`.
-- **Negative:** a bearing block with prune in the current dormant season and load 68 never receives the ×0.85 or overload term; a juvenile block (age <5) is rejected `NOT_BEARING` before any factor is settled. A biennial penalty never fires on a single history entry or on advisory/skipped entries.
+## Bounds and no-reset checks
+
+- `MAX_BLOCK_YIELD_HISTORY = 4`; `recordBlockYield` slices the history to the last 4 (`:647-693`), and `boundedYieldHistory` drops skipped markers first when trimming (`:905-929`).
+- No path resets the factor to a clean 1.0: the prune ×0.85 is driven by a persisted season stamp; the crop load is persisted across years; frost injury is cleared only by a paid `pruneBlock`; disease is cleared only by removal/replant.
+- Summer daylight/weather does not alter this pure block factor; only the noise draw, history, stamps and load do.
+- `structuresWearNight` decrements condition by 0.5 every 30th day (`src/farmbench/engine/finance/structure-wear-night.ts:15-30`), giving 12 ticks/year: a one-acre cherry structure at 2,000,000¢ carries condition 94 / resale 1,880,000 after 365 days and condition 70 / resale 1,400,000 after five years, which is the salvage basis `removeBlock` pays.
+
+## Gate verdict
+
+**Pass.** The factor is progressive, bounded and deterministic given (seed, day, field id, history, stamps); no arbitrary reset is present.

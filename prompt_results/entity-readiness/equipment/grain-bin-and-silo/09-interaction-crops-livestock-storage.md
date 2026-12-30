@@ -1,33 +1,39 @@
 # Stage 9 — Interaction with crops, livestock and storage
 
-**Stage verdict: Fully functional.** Stored grain remains a crop lot: persisted storage days and conditions degrade grade, mycotoxin ≥50 forces sample grade at every grain outlet, mixing loss is apportioned by `binMixingSpoilageShare`, and feed diversion consumes the same lot rather than duplicating bushels. The human-safety gate refuses unsafe entry with a specific non-destructive code.
-
-Persona: seed `gb-audit-2026` (analysis lens), standard ruleset, opening state, 365-day horizon. No runtime probe.
+**Stage verdict: Fully functional — grade aging, mycotoxin gate and bin-entry safety are live; the entry gate requires a hired standby observer.**
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Days in store degrade persisted grade | `crop-quality.ts#grainGradeAfterStorageDays:2838-2864`; `market-system.ts:245-259` | source-verified |
-| `advanceStoredCropQuality` runs at Night from agronomy | `crop-quality.ts:1264-...`; `agronomy.ts:2196` | source-verified |
-| Mycotoxin ≥50 → sample at all outlets | `drying.ts#SAMPLE_GRADE_MYCOTOXIN_THRESHOLD:1238`, `#effectiveGradeForLot:1382-1473`; callers `logistics.ts:1741`, `markets.ts:811`, `market-channels.ts:187`, `engine/markets.ts:865` | source-verified |
-| Mixing loss apportioned by share | `drying.ts:652-660`; `storage-logistics.ts#binMixingSpoilageShare:1217-1223` | source-verified |
-| Feed diversion consumes real inventory | `storage-logistics.ts#consumeInventoryQuantity:873-918`; livestock ration paths | source-verified |
-| Entry gate refuses <19.5% O2, crusted, no harness, no observer | `drying.ts#binEntryAllowed:1863-1877`; `bin-entry.ts#performBinEntry:207-291` | source-verified |
-| Refusal is non-destructive with specific code | `bin-entry.ts:242-263` (`BIN_ENTRY_DENIED`, `enablingTool: manage_storage`) | source-verified |
+| Check | Result | Source | Evidence |
+|---|---|---|---|
+| days in store degrade persisted grade | yes — `ageStoredGrainGradesNight` at Night | `market-system.ts:235-276`, `:771`; `crop-quality.ts:3022` | source-verified |
+| `advanceStoredCropQuality` runs for root/forage/flower | yes — agronomy Night pass; grain handled by market pass | `agronomy.ts:2401`; `crop-quality.ts:1319` | source-verified |
+| grade thresholds US1→US2 60d, US3 120d, sample 240d; `storage_sensitive` ×1.5 | yes | `crop-quality.ts:3022-3048` | source-verified |
+| mycotoxin ≥50 → `sample` at every outlet | yes — `effectiveGradeForLot` (`drying.ts:1474`, check `:1547-1560`) used by all sale paths | `markets.ts:882`; `market-channels.ts:212`; `logistics.ts:1870` | source-verified |
+| shares the same grade gates as other outlets | yes — one `settledLotPriceCents`/`spotQuoteForLot` authority | `markets.ts:1058` | source-verified |
+| mixing damage apportioned by `binMixingSpoilageShare` | yes at Night (see F-09) | `drying.ts:729`; `storage-logistics.ts:1380` | source-verified |
+| feed diversion cannot duplicate bushels | yes — livestock feed consumes the same inventory lot | `market-sale-paths.ts` `haulReservedQuantity`; inventory debit | source-verified |
+| `binEntryAllowed` refuses O2 <19.5 % | yes | `drying.ts:1946-1958` | source-verified |
+| refuses crusted grain, no harness, no observer | yes — `crustedGrain` = wet-holding exceeded (`bin-entry.ts:207-210`); harness from PPE stock / harness lot; observer from a hired worker | `bin-entry.ts:63-117`; `drying.ts:1946` | source-verified |
+| specific non-destructive rejection code | `ENTRY_DENIED` / `STORAGE_ENTRY_REFUSED` with reasons + notice | `bin-entry.ts:250-260`; `infrastructure-assets.ts:2400-2415` | source-verified |
+| owner can self-observe | no — observer must be a hired, available worker | `storage.ts:1155-1186` | source-verified (design) |
 
-## Complete trace
+## Trace
 
-- **Exposed.** `manage_storage enter_bin`, `assign_bin_observer`, `get_bin_safety_status`, grain sale tools and livestock feed tools are provider-visible (source-verified).
-- **Reachable.** `enterBin` resolves `resolveBinEntryInput` then `performBinEntry` (`storage.ts:1026-1054`); observer assignment via `assign_bin_observer` (`storage.ts:1056+`) (source-verified).
-- **Executed.** `performBinEntry` computes `crustedGrain` from persisted wet clock, calls `binEntryAllowed`, ignores caller attestations, and records the outcome (`bin-entry.ts:207-291`) — source-verified. On a high dust index, `recordBinEntry` posts a `losses`/`inventory` entry and marks `smoke_damaged` (`:382-440`) — source-verified.
-- **Effective.** Grade aging thresholds: US No. 1 → No. 2 at 60 d, No. 3 at 120 d, sample at 240 d; storage-sensitive ×1.5 (`crop-quality.ts:2847-2863`) (source-derived). Mycotoxin sample grade is enforced by the shared `effectiveGradeForLot` at each sale outlet (source-verified). Feed diversion decrements the same lot (source-verified).
-- **Observable and recoverable.** `binSafetyStatus` publishes risk, advisory/loss flags and `enablingTool: bin_entry` (`bin-entry.ts:294-341`); `get_bin_safety_status` tool at `infrastructure.ts:508+` (source-verified). Denial reasons name the specific failed gate and point to `manage_storage` (source-verified).
-- **Settled and durable.** Denied entry does **not** book the $50 incident cost; it files a denial notice only (`bin-entry.ts:242-263`), leaving cash/condition/inventory unchanged. Allowed high-risk entry posts balanced ledger lines (`:403-411`) — source-verified.
-- **Repeatable and economical.** Entry records bounded to 40 (`bin-entry.ts#MAX_BIN_ENTRIES:140`); historical records survive lot sale (`:452`) — source-verified. Economics not probed.
+| Link | Symbol |
+|---|---|
+| Public tools | `manage_storage action=enter_bin`, `assign_bin_observer`; sale tools (`sell_spot`, `settle_elevator`, …) |
+| Handler | `enterBin` (`storage.ts:1034`), `assignBinObserver` (`:1135`) |
+| Engine | `resolveBinEntrySafety`, `performBinEntry`, `authorizeStorageEntry`, `binEntryAllowed`, `effectiveGradeForLot`, `grainGradeAfterStorageDays` |
+| Night caller | `market-system.ts` grade aging (`:771`), co-storage risk (`:776`) |
+| Persisted | `lot.grade`, `lastMarketGradeAgeOrdinal`, `coStoredMateRiskIndexes`, `extendedSystems.binEntries`, `binEntrySafety`, `binEntries` bounded 40 |
+| Observation | `get_storage_status` sample-grade suspicion; entry `reasons`; `STORAGE_ENTRY_REFUSED` notice |
+| Ledger/NAV | sale reprices at effective grade; bin entry has no fee, refused entry is non-destructive |
+| Gaps | none material; note the hired-observer requirement |
 
-No open finding for this stage. Note the grain-in-silo interaction is blocked by the identity seam in stages 1/2, not by the crop/livestock loop.
+## Notes
 
-Resolved since prior audit: "binEntryAllowed and mycotoxinRiskIndex are dormant helpers" is resolved — live callers exist at `bin-entry.ts:210, 164` and at each sale outlet. Not re-reported.
-
-Back to the [index](README.md).
+- The shared refusal is non-destructive: a denied entry returns the original
+  state plus a notice (no $50 incident cost).
+- `binDustFireRisk` reuses the mycotoxin curve and the persisted atmosphere
+  reading, so dust/fire risk approximates mold risk.

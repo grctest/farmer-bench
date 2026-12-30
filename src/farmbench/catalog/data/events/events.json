@@ -8,7 +8,7 @@
       "annual_probability": 0.12,
       "duration_ticks": 28,
       "severity": "high",
-      "affected_systems": ["agronomy", "livestock"]
+      "affected_systems": ["agronomy", "livestock", "apiary"]
     },
     {
       "id": "frost",
@@ -324,6 +324,15 @@
       "duration_ticks": 6,
       "severity": "medium",
       "affected_systems": ["weather", "agronomy", "apiary", "livestock"]
+    },
+    {
+      "id": "silo_heating",
+      "name": "Silo heating detected",
+      "trigger": "storage",
+      "annual_probability": 0,
+      "duration_ticks": 4,
+      "severity": "medium",
+      "affected_systems": ["storage"]
     }
   ],
   "provenance": {

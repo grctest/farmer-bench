@@ -1,68 +1,34 @@
-# Stage 8 — Evidence and settlement
+# Evidence and settlement
 
-**Question:** does a fixed-seed 365-day year produce observable evidence that persisted replay holds,
-or was only the in-memory round-trip verified?
+## Question
 
-**Contract from docs.** `lat.md/spatial-realism.md#Grid truth` (`:23`): closed quality reaches
-scoring through `gridQualityFactorFor`, so grid truth is score-bearing. `lat.md/persistence-formats.md#Grid snapshots`
-(`:55-57`): `getGridStatus` exposes dirty chunk ids for replay/observability.
-`lat.md/cli-commands.md#Replay, timeline, and diff` (`:37-43`): replay emits JSON artifacts and
-`--resume --strict` gates exit status on stateHash equality.
+Does a fixed-seed 365-day year produce observable evidence that persisted replay holds, or was only the in-memory round-trip verified?
 
-## What works (source-verified)
+## Contracts (docs)
 
-- **Persisted replay is implemented and verifiable:** `commitPhase` →
-  `persistGridSnapshots` → `readLatestGridSnapshots` → `restoreGridSnapshotsForReplay` /
-  `createSession` → `gridLiveChecksum` / `stateHash` comparison is a complete chain
-  (`grid-snapshots.ts:40-69,86-114,228-267`; `replay.ts:214-285,355-389`).
-- **Operator evidence artifacts are observable:** `runReplay` emits `kind: 'run_replay'` with
-  `gridStatus` and `gridReplay` (restored fields, checksum, `resumedMatches`); `runReplayResume`
-  emits `kind: 'run_replay_resume'` with both state hashes and `equal`
-  (`replay.ts:266-285,370-393`). `lat.md/web-client.md:636,660` shows a run-detail replay tab, but
-  that reads recorded evidence only and "marks unpublished seams instead of claiming a restore"
-  (`lat.md/web-client.md:918`).
-- **Committed static evidence exists for the round-trip:**
-  `tests/unit/engine/grid-tick-wiring.test.ts:783-836` (mid-season commit → resume → equal `stateHash`
-  and `gridLiveChecksum` after 16 phases) and
-  `tests/unit/engine/p1-spatial-realism.test.ts:618-637` (`commitPhase` → `gridSnapshotStatus` →
-  `restoreGridSnapshotsForReplay` → checksum equality). These are committed-artifacts read, not
-  executed.
-- **Grid truth does change settlement:** `src/farmbench/engine/spatial/grid-tick.ts#gridQualityFactorFor`
-  (`:274`) feeds per-cell closed quality into NAV (`lat.md/state-model.md#State-level NAV helpers`),
-  so an incorrect restore could change a score. The replay machinery is therefore load-bearing,
-  not decorative.
+- [lat.md/architecture.md#Run lifecycle](../../../../lat.md/architecture.md) — `scoreFarmRun` turns settled state into the score; snapshots and archives carry the evidence.
+- [lat.md/simulation.md#Phase clock](../../../../lat.md/simulation.md) — 4 phases/day, 1,460 ticks per crop year.
+- [lat.md/spatial-realism.md#Grid snapshots](../../../../lat.md/spatial-realism.md) — `GRID_TICKS_PER_YEAR = TICKS_PER_CROP_YEAR = 1,460`.
 
-## What is broken or missing for the agent
+## What was verified at runtime (short-horizon, seed 1)
 
-1. **Persisted replay is not agent-observable evidence.** None of the replay artifacts are exposed
-   through `get_grid_status` or `buildObservation`; the agent sees snapshot id and FNV delta
-   checksums, but neither the SHA-256 `record_hash`, `checksumV2`, `stateHash`, nor a boolean
-   "replay matched". The persona cannot produce or consume the equality result through tools.
-2. **Only the in-memory/short-horizon round-trip is verified in committed tests.** There is no
-   committed 365-day `--seed 1` run that stops, replays from SQLite and compares the final
-   `stateHash`; `lat.md/scripts-and-tooling.md:73` records that 1,460-tick golden replay shards were
-   removed as impractically slow. Under the operator constraint this audit did **not** re-probe a
-   fixed-seed dispatcher run, so "persisted replay holds for a full season" remains a static
-   expectation rather than an observed result.
-3. **Replay does not itself settle anything.** `runReplay`/`runReplayResume` are read-only
-   (`withSingleRun(dir, { readonly: true }, ...)`) and never write a score or transcript; the
-   persona's "settlement" is just a JSON equality report, and it exists only for an operator CLI
-   caller.
-4. **`readLatestGridSnapshots` fragility (stage 6) can make the evidence vacuous.** If the newest
-   snapshot is gridless, `restoredFields` is `[]` and checksums compare trivially; the CLI currently
-   reports no warning for an empty restore (`replay.ts:275-280`).
+- Persisted restore at the **newest** committed frame reproduces the live grid checksum exactly (probes 04/05: `c0730ab2`, `checksumV2 = c716e28d`).
+- 4 real `grid_snapshot` rows were written across snapshots by real `end_phase` commits (probe 04).
+- Cross-frame replay diverges (probe 05, scenario A) while `stateHash` stays equal.
 
-## Fix
+## Does settlement observe grid replay?
 
-- Publish a bounded `replay_evidence` tool/observation block: snapshot id, restored field count,
-  SHA-256 `record_hash`, `checksumV2`, live checksum, `resumedStateHash`, `uninterruptedStateHash`
-  and `equal`, with an explicit `restoredFields.length === 0` warning.
-- Add a committed full-season (or nightly-cadence) `--seed 1` replay evidence artifact that stops
-  and resumes from SQLite and pins the final `stateHash`, so the persona's guarantee is test-backed
-  rather than inferred from 16-phase tests.
-- Make `runReplayResume` fail (or flag) when `records.length === 0` but the run has a grid seam,
-  so a vacuous replay cannot be mistaken for a passing fidelity check.
+- Scoring uses `FarmState` (`src/farmbench/engine/scoring.ts#scoreFarmRun`); grid truth enters only through `gridQualityFactorFor` at harvest (`src/farmbench/engine/crop-completion.ts:1434`, `crop-completion-harvest.ts:735`, `observe-views.ts:4306`) and through `environmentalQualityBreakdown`. A restored-but-diverged grid (probe 5) therefore alters future quality/settlement but **not** `stateHash`.
+- No persisted artifact records a terminal `gridLiveChecksum`, so a later replay cannot prove that its restored rasters match the uninterrupted run's final rasters. The replay output only compares two restores of the same records (`replay.ts:540`).
 
-## Evidence
+## Year-scale evidence
 
-source-verified + committed-artifact; runtime-probed: none (fixed-seed probe skipped by operator).
+A full 365-day dispatcher year is impractical in this environment (one simulated day costs ~10-15 s even for the no-op loop; 365 days is hours), so it was not run. The committed reference artifacts are:
+
+- `realism/bench/bench.json` — full-year `--seed 1`, `ticks: 1460`, `gridEnabled: true`, `cellM: 1`, `cells: 161800`, `gridNightClose.n: 365`, `finalStateHash: a8713b8ee93cd68b6377f7e9e52b8a4f5f1453fe94cc614e2800347d8c1e54c8`. This proves the 1 m grid runs all 1,460 slices and 365 Night closes over a full year on seed 1, but it carries **no grid snapshot/replay evidence**.
+- `docs/reference/scripted-year-baseline.json` — 365-day scripted-year baseline for seeds 1-3 (`finalHash` only; no grid/snapshot fields).
+- `tests/golden/noop-run.test.ts` — sampled phase hashes for a full-year no-op run; a hash-stability check, not a grid replay check.
+
+## Verdict for this stage
+
+**No year-scale evidence that persisted grid replay holds.** Only short-horizon persisted replay was observed, and the multi-frame case fails. A proper year-scale test would need a live full-year run (or a committed artifact containing the terminal `gridLiveChecksum`) plus a replay that compares that checksum, which currently does not exist.

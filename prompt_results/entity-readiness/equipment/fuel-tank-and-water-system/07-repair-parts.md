@@ -1,38 +1,40 @@
-# Stage 7 — Repair and parts
+# 7. Repair and parts.
 
-**Stage verdict: Partially functional** (repair restores condition once from a priced basis; hidden opening prerequisite chain is Low drift FS-REPAIR-PREREQUISITE).
+## Scope
 
-## Public tool / action and schema
-
-- `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` is a filter of `repairToolEntries` keeping exactly the `repair_structure` entry (order 46.5, domain `machinery`, action `repair_structure`, phase `M/A/E`); it is provider-visible (not `placeholder`), and the committed `src/farmbench/tools/input-schema-fallbacks.json` row for `repair_structure` includes `structureId`, `structure_id` and `conditionGain`. The two utilities are addressed by literal id (`'fuel_tank'`, `'water_system'`), not a fixed enum, so the single entry covers both.
-- Enabling chain: `start_work_order`/`activate_work_order` with `operation:'construct'` and `structureId`; `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` (lines ~839–895) builds `effectData.kind:'construct_structure'` with the published `CONSTRUCT_CONDITION_GAIN_PCT` gain and ignores a caller `conditionGain`.
-
-## Handler → engine mutation → persisted state
-
-- `#repair_structure` (lines ~508–645) requires `constructReady === true`, a `complete` construct work order with `lastConstructWorkOrderId`, a delivered, non-grounded, non-laid-up loader with catalog `construct` capability; then bounds `conditionGain` (default 20) by `STRUCTURE_REPAIR_MAX_CONDITION_GAIN_PCT`, computes the price from `assetFullConditionValueCents(structure) × gain / 100`, refuses if cash is short, writes condition through `#applyStructureConditionWrite`, clears `constructReady`, prorates `stormDamagePct`, and posts one balanced `repairs`/`cash` entry.
-- `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction` stamps `constructReady`/`lastConstructWorkOrderId`/`lastConstructMachineId` on completion and clears failed linked pump/generator assets; `src/farmbench/engine/crop-completion.ts` explicitly leaves `construct_structure` to that path.
-- Double claim: a second `#repair_structure` in the same tick either finds `constructReady: false` → `PRECONDITION_FAILED`, or condition 100 → `STRUCTURE_AT_FULL_CONDITION`; the once-key guard `src/farmbench/engine/ledger.ts#hasLedgerOnceKey`/`#postOnceKeyedLedgerEntry` backs the repair posting. A completed construct work order with the same id is refused by `applyStructureConstruction` (`lastConstructWorkOrderId === workOrderId`).
-
-## Scheduler / Night caller
-
-Construct work orders run through `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (the delay/prerequisite); repair itself is synchronous at the tool invoke (no `readyTick` for structures). `src/farmbench/engine/tick.ts#runTick` validates state after the phase.
-
-## Observation / alert / ledger / NAV
-
-`STRUCTURE_CONSTRUCTED` notice names the restored utility and resale uplift; repair publishes `structureId`, `condition`, `costCents` and the ledger posting. NAV uses the same recomputed basis (`scoring.ts#structureNavBasisCents`), so repair cannot mint NAV from a written-down value.
-
-## Exact source symbol
-
-`src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries`/`repair_structure` · `src/farmbench/engine/machinery.ts#assetFullConditionValueCents`/`#applyStructureConditionWrite` · `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction` · `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`.
+Restore a failed utility through real repair. Verify `repairStructureToolEntries` exposes the tank and water system with matching provider-visible schemas, repair restores condition and clears damage for a real price and delay, parts and labour post to the ledger once, availability is gated, and a second claim in the same tick cannot mint condition.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source | Evidence class | Result |
 |---|---|---|---|
-| Exactly one provider-visible repair entry with matching schema | source-verified | `repairStructureToolEntries`, `input-schema-fallbacks.json` | Pass |
-| Repair restores condition once for a real price | source-verified | `repair_structure` handler + ledger | Pass |
-| Damage cleared and NAV not minted | source-verified | `#applyStructureConditionWrite`, `scoring.ts` | Pass |
-| Reachable from a fresh opening | source-verified | no opening `constructReady`, no opening construct loader | **Partial — FS-REPAIR-PREREQUISITE (Low)** |
-| Parts and labour post once | source-verified | one balanced `repairs`/`cash` posting; no separate parts leg for structures | Pass (single repair line, by design) |
+| `repairStructureToolEntries` exposes `repair_structure` | `src/farmbench/tools/registry/machinery-repair.ts:742` filters the one entry | source-verified | Present and exported; the live registry registers `repairToolEntries`, which includes it |
+| Schema admits structure ids | `repairToolEntries` handler reads `structureId`/`structure_id`, `conditionGain`; generated schema includes them (no hand-written schema) | source-verified | Passes |
+| Repair works for the opening tank/water system | Handler requires `structure.constructReady === true` + completed `construct_structure` work order + loader | source-verified | **Fails** for both opening utilities until a construct work order is run (FTW-03) |
+| Repair restores condition for a real price | `costCents = max(1, round(basis * gainApplied / 100))`; gain capped 25 pts; `applyStructureConditionWrite` | source-verified | Passes when reachable |
+| Repair clears storm damage | `stormDamagePct` scaled down; cleared at 100 | source-verified | Passes |
+| Parts/labour post to the ledger once | `applyEffects` posts `repairs`/`cash` once; `constructReady` set false prevents a second claim | source-verified | Passes (no parts account; a single cash debit) |
+| Delay is modelled | `repair_structure` itself is immediate; time delay lives in the `construct` work order (loader dispatch) not in `repair_structure` | source-verified | **Partial** — no explicit repair downtime for the utility |
+| Water system alternate repair | `manage_livestock action=water waterAction=repair` restores `water_system` to 100 at `basis * gain` (min fee), no construct order | source-verified | Passes, but bypasses the published `repair_structure` schema and the 25-pt cap |
+| Double-claim guard | `constructReady` cleared after repair; precondition requires it | source-verified | Passes for `repair_structure` |
 
-Back to the [pack index](README.md).
+## End-to-end trace
+
+- **Exposed**: `repair_structure` (machinery, `M/A/E`, order 46.5); `manage_livestock action=water waterAction=repair`; `get_structure_status` names `repair_structure` as enabling tool.
+- **Reachable**: the handler's `PRECONDITION_FAILED` path requires the agent to `start_work_order`/`activate_work_order` a loader `construct` on the structure first. The opening utilities have no `constructReady`.
+- **Executed**: `repair_structure` validates the bound construct order, caps gain at 25, charges the basis-proportional cost, writes condition and posts `repairs`/`cash` once.
+- **Effective**: condition and resale rise from the stable basis; storm damage falls; `constructReady` is cleared so no double claim.
+- **Observable**: return data `{ structureId, condition, costCents }`; `get_structure_status` updates the condition/enablingTool.
+- **Settled**: one ledger posting. No receivables. Rejected paths return input state.
+- **Repeatable**: the once-per-crop-year `constructYearIndex` caps construction; repair itself can be repeated in later phases while `constructReady` remains true only until the first repair (then false).
+
+## Findings
+
+- FTW-03 (High): opening utilities cannot be repaired via the published tool until a construct order exists.
+- FTW-09 (Medium): failed-water prerequisite names the wrong enabling tool.
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: **partially functional** — the repair handler is priced and once-keyed, but its precondition blocks the two opening utilities.

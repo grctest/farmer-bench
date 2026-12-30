@@ -1,38 +1,48 @@
-# Gate 1 - Triggerable and reachable
+# Gate 1 — Triggerable and reachable
 
-Public structure/incident/fuel/power/Night paths must reach every decay, storm,
-flood, leak, contamination, outage and repair-delay case.
+Evidence class: **source-verified** (no runtime probe).
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `repair_structure`, `sell_structure`, `build_structure` (`machinery`/`operations`, phase M/A/E; `build_structure` closed schema: `structureKind` barn/machine_shed/grain_bin_hopper/flower_cooler, optional `sqFt`, `capacityBu`, `contractorId`); `protect_flood_assets` (operations, M/A/E, `assetId` comma list, `payForSandbags`); `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset` (operations, M/A/E); `refuel` (machinery, M/A/E), `refuel_generator` (machinery, M/A/E); `report_grid_outage`, `get_power_status` (operations, phase `*`); `manage_greenhouse` (field_work, M/A/E: enable/disable/climate/scout/beneficials/service/status); `build_protected_structure`, `get_protected_structure_status`; `convert_field_to_energy`, `settle_energy_contracts`, `sell_power_export`/`settle_power_export`, `build_digester`, `settle_biogas_revenue`, `retire_enterprise`; `respond_to_incident`; `manage_livestock` water thaw/repair; `manage_water_ops`. [source-verified] |
-| Registration/availability predicate | Entries are registered by `tools/registry/structures.ts#structuresToolEntries` (46.6/46.7), `machinery-repair.ts#repairStructureToolEntries`, `infrastructure.ts#infrastructureToolEntries` (59.9x/60), `machinery-logistics.ts#refuelToolEntry` (73), `greenhouse.ts#greenhouseToolEntries` (110.1), `crop-animal-expansion.ts#cropAnimalExpansionToolEntries` (build/get protected 144.x), `diversification.ts#diversificationToolEntries`, `operations.ts#operationsToolEntries` (report outage 79, power status 80), `emergency-response.ts#emergencyResponseToolEntries`. `registry.ts#availableToolsForState` narrows by phase and domain prerequisites; no structure/fuel/power tool is a hidden placeholder. [source-verified] |
-| Handler | `structures.ts#structuresToolEntries` (sell/build), `machinery-repair.ts#repairStructureToolEntries` (`repair_structure`), `infrastructure.ts#infrastructureToolEntries` (inspect/repair/register/refuel_generator/protect_flood_assets), `machinery-logistics.ts#refuelToolEntry`, `operations.ts#operationsToolEntries`, `greenhouse.ts#greenhouseToolEntries`, `diversification.ts#diversificationToolEntries`, `emergency-response.ts#emergencyResponseToolEntries`. [source-verified] |
-| Engine mutation | `infrastructure-assets.ts#applyStructureWeatherDamage`, `#protectAssetsFromFlood`, `#applyFloodAssetExposure`, `#applyStorageExplosion`, `#applyStorageCombustionNight`, `#buildFixedStructure`, `#buildGrainBinStructure`, `#applyStructureConstruction`, `#failedStorageSpoilageFactor`, `#barnCapacityLossHead`; `machinery.ts#applyStructureConditionWrite`, `#fuelTankLeakLitres`, `#applyFuelTankLeakReserve`; `fuel-pricing.ts#fuelTankLeakSettlement`, `#postFuelTankLeakCostOnce`; `machinery-system.ts#applyYardTankLeak`, `#applyMachineLayUp`, `#applyMachineColdExposure`, `#rollMachineFireIgnition`, `#settleMachineFireLoss`; `power-system.ts#reportGridOutage`, `#reportStormGridOutage`, `#advancePowerNight`; `greenhouse-climate.ts#advanceGreenhouseNight`, `#enableGreenhouseClimate`, `#serviceGreenhouseClimate`; `protected-cultivation.ts#buildProtectedStructure`, `#advanceProtectedNight`; `emergency-response.ts#openIncident`, `#respondToIncident`, `#advanceIncidentsNight`; `diversified-enterprises.ts#settleEnergyContracts`, `#buildDigester`, `#retireDiversifiedEnterprise`. [source-verified] |
-| Scheduler/Night caller | `finance-system.ts#createFinanceSystem` -> `finance/structure-wear-night.ts#structuresWearNight` (every day % 30 === 0); `machinery-system.ts#createMachinerySystem` Night branch -> lay-up, cold exposure, spills, `applyYardTankLeak`, fire; `automation.ts#runNightAutomations` (scheduler Night, `scheduler/index.ts` line 2309) -> `advanceInfrastructureNight`, automation rules, `advanceProtectedNight`, `advancePowerNight`; `labor-system.ts` Night -> `advanceIncidentsNight`, `advanceGreenhouseNight`, `advanceWaterOpsNight`, `advanceHerdWorkNight`; `events.ts#createEventSystem` -> `applyStructureWeatherDamage`, `applyMachineStormDamage`, `applyFloodAssetExposure`, `reportStormGridOutage`; `market-system.ts` Night grain shrink; `infrastructure-assets.ts#advanceInfrastructureNight` -> dust/explosion/combustion tail. [source-verified] |
-| Persisted state | `structures[]` condition/resale/full basis/storm stamp/cause/flood stamps; `fuel_tank` lot quantity/value/grade/quality; `extendedSystems.power` grid/outage/fuel/cause/export meter; `extendedSystems.incidents`; `extendedSystems.infrastructure.assets` condition/failed/stamps; `fields[].protectedStructure`/`greenhouseClimate`; `extendedSystems.protectedStructures`; `extendedSystems.diversified.energySites`/`digesters` and decommission payables; `machinery.machines` lay-up/fuel/cold-exposure/spill/fire stamps. [source-verified] |
-| Observation/alert | `STRUCTURE_STORM_DAMAGE`, `FLOOD_ASSET_DAMAGE`, `FUEL_TANK_LEAK`, `INFRASTRUCTURE_FAILED`/`INFRASTRUCTURE_INSPECTION_DUE`, `INCIDENT_*`, `MACHINE_COLD_EXPOSURE`, `MACHINE_FIRE`, `OUTAGE_FUEL_EXHAUSTED`, `GENERATOR_LOW_RESERVE` via `power-system.ts#lowGeneratorReserveAlert`, `waterSystemStatus`, greenhouse alerts, `get_structure_status`, asset watch. [source-verified] |
-| Recovery action | `repair_structure` after construct order; `repair_infrastructure_asset` (recorded cost or construct order); `protect_flood_assets`; `respond_to_incident`; `refuel`/`refuel_generator`; `manage_greenhouse service`; `service_automation`; `retire_enterprise`; `manage_livestock water repair/thaw`. [source-verified] |
-| Buyer/disposal gate | `structures.ts#structureInUse` + `lender.ts#lienSaleGuard` for structure sale; stored-lot grade path `market-sale-paths.ts#settledLotPriceCents`; `fuel-pricing.ts#fuelLotOutletGate` at sale/collateral/insurance. [source-verified] |
-| Ledger/NAV settlement | `ledger.ts#postLedgerEntry`/`#postOnceKeyedLedgerEntry`; `scoring.ts#computeNav`, `#scoreFarmRun`; repair/cleanup/energy postings; `invariants.ts#assertStateInvariants`. [source-verified] |
-| Exact source symbol | `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` (representative); reachability gaps in `#perimeter_fence` (no consumer), `machinery-system.ts#applyYardTankLeak`, `fuel-pricing.ts#tankLeakLossLitres`. [source-verified] |
-| Evidence class | source-verified; catalog values committed-artifact; prior claims historical |
+## Public surfaces and handlers
 
-**Verdict: PARTIAL.**
+| Case | Tool / action | Registration & availability | Handler | Engine mutation | Night/scheduler caller |
+|---|---|---|---|---|---|
+| Storm/flood structure damage | event system (no direct tool) | `systems.ts#standardSystemNames` includes `events` when events option present | `events.ts#createEventSystem` | `applyStructureWeatherDamage`, `applyMachineStormDamage`, `applyFloodAssetExposure` | `events` tick (night) |
+| Protect flood assets | `protect_flood_assets` | phase `M/A/E`, `tools/registry/infrastructure.ts:925` | `protectAssetsFromFlood` (`infrastructure-assets.ts:1865`) | stamps `floodProtected`/`floodSafe` + through-day | event night consumes exposure |
+| Repair structure | `repair_structure` | phase `M/A/E`, `machinery-repair.ts:502`; requires `constructReady` bound to a completed construct work order | `applyStructureConditionWrite` | condition + resale; clears `stormDamagePct` at 100 | none |
+| Build structure | `build_structure` | phase `M/A/E`, `structures.ts:453` | `buildFixedStructure` / `buildGrainBinStructure` / `buildFlowerCoolerStructure` | appends structure + asset | none |
+| Sell structure | `sell_structure` | phase `M/A/E`, `structures.ts:219` | `auctionSettlement` | removes structure/asset/pond, ledger | none |
+| Repair infrastructure | `repair_infrastructure_asset` | phase `M/A/E`, `infrastructure.ts:319` | `repairInfrastructureAsset` | condition → 100, clears `failed` | none |
+| Inspect infrastructure | `inspect_infrastructure_asset` | phase `M/A/E`, `infrastructure.ts:273` | `inspectInfrastructureAsset` | defect roll | none |
+| Refuel / order yard fuel | `refuel` | phase `M/A/E`, `machinery-logistics.ts:791` | `refuelToolEntry` | tank litres, grade stamp, delivery schedule | `deliverDueFuel` (morning) |
+| Fuel leak settlement | no direct tool; derives from tank condition | `machinery-system.ts#applyYardTankLeak` (called at line 733) | `fuelTankLeakSettlement`, `postFuelTankLeakCostOnce` | ledger containment/cleanup + `FUEL_TANK_LEAK` | machinery Night |
+| Generator refuel | `refuel_generator` | phase `M/A/E`, `infrastructure.ts:788` | `refuelGenerator` inline | `power.generatorFuelL` | none |
+| Grid outage | `report_grid_outage` (+ storm path in events) | `operations.ts:1013`, `events.ts:1148` | `reportGridOutage`, `reportStormGridOutage` | `power.gridUp=false`, `outageDaysRemaining` | `advancePowerNight` |
+| Greenhouse climate | `manage_greenhouse` | `tools/registry/greenhouse.ts:45` | `enableGreenhouseClimate`, `setGreenhouseClimate`, `serviceGreenhouseClimate` | field climate seam | `advanceGreenhouseNight` (labor Night) |
+| Greenhouse structure | `build_protected_structure` path in `crop-animal-expansion.ts:218` | field-level gate | `buildProtectedStructure` | structure row + field cover | `advanceProtectedNight` |
+| Digester | `build_digester` in `diversification.ts:368` | phase, herd-scale + `powerAvailable` gate | `buildDigester` | structure + ledger + liability | `settleBiogasRevenue` |
+| Energy contracts | `settle_energy_contracts` | `diversification.ts:316` | `settleEnergyContracts` | ledger + export meter | `systems.ts` energy auto-settle |
 
-Per-asset reachability (source-verified unless noted):
+## Reachability verdicts
 
-| Asset | Decay | Storm/fire/flood | Shelter/service loss | Repair cost | Insurance/refusal | Year-boundary persistence |
-|---|---|---|---|---|---|---|
-| `barn` | 0.5/30d | yes, caps 40/15 | housing capacity -20 head/failed barn at move; creation refuses failed barn | construct order + up to 25 pts at basis% | insurable as structure; claim needs incident/event evidence | condition, storm stamp and failed asset persist |
-| `machine_shed` | 0.5/30d | yes | lay-up cover lost at <=20 -> cold exposure | construct order + up to 25 pts | insurable; claim needs evidence | persists; lay-up spans two winters |
-| `grain_bin_hopper` | 0.5/30d | yes | spoilage only via linked asset (opening link missing, F-12-04) | construct order + up to 25 pts | insurable; stored lot graded at sale | condition and asset failure persist |
-| `fuel_tank` | 0.5/30d | yes | leak below condition 50; still stores/dispenses at 0; contamination never produced | construct order + up to 25 pts | insurable; claim needs evidence; fuel lot refused at sale/collateral/insurance when contaminated | condition, leak once keys and lot persist |
-| `water_system` | 0.5/30d | yes | supply fails only at condition 0; pump asset can fail; freeze/heater | construct order + up to 25 pts | insurable; claim needs evidence | condition and stamps persist |
-| `perimeter_fence` | 0.5/30d | yes | none - no escape/predation/theft reader (F-12-05) | construct order + up to 25 pts | insurable; no service to refuse | condition persists; no service effect |
-| protected kinds | 0.5/30d | yes | climate fault/disease; yield/frost ignore condition (F-12-11) | construct order + up to 25 pts (structure id `PROTECTED-*`) | sale clears protected seams; climate service 2,500c | condition and climate seams persist |
-| energy assets | 0.5/30d | yes | condition derates kWh; outage does not stop settlement | retire_enterprise (decommission discharge) | energy sale via retire; decommission payable | site meters and payables persist |
+- Opening structures, protected structures, energy sites and the power seam are all reachable from
+  the public dispatcher: `scenario.ts#STRUCTURES` (111), `#OPENING_DIESEL_LOT` (68),
+  `#OPENING_INFRASTRUCTURE` (166), `buildStartingState` (522).
+- Storm / flood / fire / breakdown events are reachable through `systems.ts#standardSystemNames` →
+  `events` tick; `STRUCTURE_DAMAGE_EVENT_IDS` (`infrastructure-assets.ts:121`) is consumed at
+  `events.ts:1182`.
+- **Gap (F-02):** no writer sets a diesel `fuelContaminationPct`/`fuelQualityStamp` to contaminated
+  after the opening clean lot (`scenario.ts:77`); `stampMachineFuelQuality` (`machinery.ts:2350`) has
+  zero callers. So the `FUEL_CONTAMINATED` branch of `fuelLotExitGate` (`fuel-pricing.ts:103`) is only
+  reachable from a forged save, not from live play. `requireWinter` grade refusal is reachable
+  through `refuel` (`machinery-logistics.ts:1010`).
+- **Gap (F-01):** `perimeter_fence` (`scenario.ts:154`) is never read by any caller; its condition
+  cannot trigger an escape, predation or compliance consequence.
+- `fuelTankLeakLitres` (`machinery.ts:2375`) and `applyFuelTankLeakReserve` (`machinery.ts:2390`)
+  are dead helpers; the live leak path is `tankLeakLossLitres` → `fuelTankLeakSettlement` →
+  `applyYardTankLeak` (`findings-and-fixes.md#F-05`).
 
-Unreachable or unwired cases: fuel contamination and winter-grade yard lots
-(no writer in `src/farmbench`), `perimeter_fence` service effects, and
-protected-cultivation condition effects (see findings F-12-04/05/06/11).
+## Evidence
+
+`source-verified`: `events.ts:1182-1223`, `infrastructure-assets.ts:1495-1650`, `1865-2090`,
+`machinery-system.ts:2314-2375`, `power-system.ts:281-460`, `greenhouse-climate.ts:113-180,470-600`,
+`protected-cultivation.ts:267-430`.

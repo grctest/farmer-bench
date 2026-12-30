@@ -1,0 +1,107 @@
+{
+  "seed": "1",
+  "notOpen": {
+    "code": "AUCTION_NOT_OPEN",
+    "data": {
+      "auctionId": "auction_crp_ready_sale",
+      "opensDay": 120,
+      "closesDay": 135
+    }
+  },
+  "unknown": {
+    "code": "UNKNOWN_AUCTION",
+    "data": {
+      "auctionId": "auction_nope"
+    }
+  },
+  "saleBelowReserve": {
+    "code": "AUCTION_BELOW_RESERVE",
+    "data": {
+      "auctionId": "auction_crp_ready_sale",
+      "commodityCycleIndex": 1,
+      "bidCents": 6299999,
+      "bidUnit": "total_cents",
+      "reserveCents": 6300000,
+      "reserveCentsPerAcre": 180000,
+      "gateReserveSource": "catalog_reserve",
+      "engineQuoteCentsPerAcre": 4723,
+      "rejectionCode": "BID_BELOW_ENGINE_RESERVE",
+      "reason": "caller bid is below the engine-quoted reserve",
+      "suggestedBidCents": 6300000,
+      "ignoredArgs": []
+    },
+    "stateUnchanged": true
+  },
+  "rentBelowReserveBandBlocked": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "bidCents": 24400,
+      "bidUnit": "cents_per_acre",
+      "reason": "rent bid is outside the published cash-rent band",
+      "allowed": {
+        "min": 24500,
+        "max": 33000
+      },
+      "enablingTool": "create_lease",
+      "ignoredArgs": []
+    }
+  },
+  "rentOutbid": {
+    "code": "AUCTION_OUTBID",
+    "bidOutbid": "BID_OUTBID_BY_NEIGHBOUR",
+    "suggested": 26563,
+    "stateUnchanged": true
+  },
+  "homePlaceAlreadyHeld": {
+    "code": "ALREADY_HELD",
+    "data": {
+      "parcelId": "home_place_40"
+    }
+  },
+  "fractional": {
+    "code": "OK",
+    "data": {
+      "auctionId": "auction_hill_quarter_rent",
+      "parcelId": "hill_quarter_160",
+      "kind": "rent",
+      "leaseId": "LEASE-1",
+      "fieldId": "F-002",
+      "acres": 160,
+      "annualRentCents": 4320160,
+      "annualRentCentsPerAcre": 27001,
+      "firstInstallmentCents": 2160080,
+      "cashPortionCents": 2160080,
+      "payablePortionCents": 0,
+      "installmentOnceKey": "settlement:lease-auction-first:LEASE-1:0",
+      "installmentDays": [
+        1,
+        215
+      ],
+      "bidCents": 27001,
+      "bidUnit": "cents_per_acre",
+      "commodityCycleIndex": 1,
+      "reserveCents": 24500,
+      "gateReserveSource": "engine_soil_cycle",
+      "engineQuoteCentsPerAcre": 8922,
+      "bidSource": "first_price_sealed_bid",
+      "ignoredArgs": [],
+      "won": true,
+      "reason": "WON",
+      "reserveCentsPerAcre": 24500,
+      "agentBidCentsPerAcre": 27001,
+      "clearingBidCentsPerAcre": 27001,
+      "topNeighbourId": "neighbour-hansen",
+      "topNeighbourBidCentsPerAcre": 26563,
+      "bids": [
+        {
+          "neighbourId": "neighbour-hansen",
+          "bidCentsPerAcre": 26563
+        },
+        {
+          "neighbourId": "neighbour-orchard",
+          "bidCentsPerAcre": 24860
+        }
+      ]
+    }
+  }
+}

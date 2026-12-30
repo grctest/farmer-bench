@@ -1,77 +1,73 @@
-# Specialist-consultant second-opinion farmer — agent-readiness audit
+# Specialist-consultant second-opinion farmer — agentic readiness audit
 
-**Persona.** An AI agent playing one full 365-day season whose narrow production strategy is to
-routinely buy paid specialist consultations, resolve conflicting second opinions across domains,
-and route decisions through a contract-review gate (specialty/contract sales) and a union-advice
-gate (payroll). No other persona exercises advice staleness and multi-domain second-opinion
-resolution.
+Audit of `prompts/scenario-prompts/111-specialist-consultant-second-opinion-farmer.md`
+against the current source tree on **2026-12-28**.
 
-## Verdict
+## Verdict: **Partial — the strategy is not production-ready**
 
-- **Overall: Partially functional.** Booking, Night reply resolution, fee/settlement, freshness
-  disclosure, the sale gate on four channels and the payroll gate are live and source-verified.
-  Two of the five operational stages fail closed on the strategy's central promise: the
-  second-opinion tool can clear a conflict hold from a **free seeded extension bulletin** instead
-  of a second paid reply, and the contract-review gate is **absent from the two highest-volume
-  grain outlets** (`sell_spot`, `settle_elevator`).
-- **Technical support: Partially functional.** The consultation seam is registered, provider-visible,
-  schema-closed, state-derived, Night-resolved, invariant-checked and observed. The gaps are in
-  *which paths consume* the resolved advice, not in whether advice resolves.
-- **Economic result: Not verifiable (source-only).** No 365-day attempt was run, no seed was
-  consumed and no dispatcher probe was authorized. Source arithmetic can prove a trust-boundary
-  bypass; it cannot prove persona profitability. The committed reference year is a different
-  persona and must not be taken as proof for this strategy.
+The specialist-consultant loop is real, exposed and durable, but two required
+decision gates are incomplete and the second-opinion recovery path is both
+free-rerollable and not consumed by the contract-review or payroll gates.
 
-## Evidence basis (recorded on every artifact)
+| # | Stage | Verdict | Headline |
+|---|---|---|---|
+| 1 | [Booking](stage-1-booking.md) | Fully functional | Published fee/lag/accuracy, graded brief, annual + per-specialist caps, state-priced fee |
+| 2 | [Reply](stage-2-reply.md) | Fully functional | Night resolves on a dedicated stream, bounded confidence-scored suggestion, no hidden truth |
+| 3 | [Second opinion](stage-3-second-opinion.md) | **Partial** | Free extension-bulletin clearance is uncapped/re-rollable (F111-01); same-conflict and stale second replies accepted; gates do not consume it |
+| 4 | [Sale gate](stage-4-sale-gate.md) | **Partial** | `contractReviewBlock` missing from `sell_spot`, `settle_elevator` and `settle_specialty_contract` (F111-04); absent review is neutral |
+| 5 | [Payroll gate](stage-5-payroll-gate.md) | **Partial** | `pay_payroll` is gated with freshness; but second-opinion clearance does not release the block |
+
+Overall verdict recorded: **Partial / not production-ready**.
+
+## Strategy run parameters (recorded, not runtime-probed)
 
 | Field | Value |
-| --- | --- |
-| chosen seed | `farmer-bench-111-second-opinion` (recorded for a future authorised probe; **not consumed**) |
-| rulesetId | `realism_v1` (`src/farmbench/persistence/run-manifest.ts:95`) |
-| opening scenario | `standard` (`CANONICAL_OPENING_ID`, `src/farmbench/engine/state/opening-scenarios.ts:23`) |
-| horizon | 365 days / 1,460 ticks / 4 phases per day |
-| probe | **None.** No `bun test`, no check chain, no live model provider, no fixed-seed dispatcher probe. Runtime behaviour was not re-probed. |
+|---|---|
+| Fixed seed | `scenario-farm-year` (scenario `farm-year-1y`, `src/farmbench/runner/scenario-library.ts`) |
+| Ruleset | `realism_v1` (`src/farmbench/runner/run-provenance.ts`) |
+| Opening scenario | canonical `buildStartingState` (`configId: 'standard'`, `STARTING_CASH_CENTS = 10_000_000`) |
+| Horizon | 365 days × 4 phases/day (1,460 ticks) |
+| Runtime probe | **NOT re-probed** — no operator authorization was supplied for a fixed-seed dispatcher run |
 
-Evidence classes used: **source-verified** (read from current `src/farmbench`), **committed-artifact**
-(design docs / changelog / opening constants only — never used to prove current status),
-**runtime-probed** (none), **historical** (the F111 IDs and leads named in the task prompt only).
+No claim in this report is `runtime-probed`. Every material claim is
+`source-verified`, with `committed-artifact` used only where an existing
+(dated) test/fixture was read to understand intended behaviour. Source-derived
+arithmetic is used only to bound costs and prove possibilities, never to assert
+that a dispatcher path succeeds.
 
-## Stage documents
+## Evidence classes
 
-| # | Stage | Document | Stage verdict | Headline findings |
-| --- | --- | --- | --- | --- |
-| 1 | Booking | [stage-1-booking.md](stage-1-booking.md) | Fully functional | none |
-| 2 | Reply | [stage-2-reply.md](stage-2-reply.md) | Fully functional | none |
-| 3 | Second opinion | [stage-3-second-opinion.md](stage-3-second-opinion.md) | Partially functional | F111-01, F111-05 |
-| 4 | Sale gate | [stage-4-sale-gate.md](stage-4-sale-gate.md) | Partially functional | F111-04 |
-| 5 | Payroll gate | [stage-5-payroll-gate.md](stage-5-payroll-gate.md) | Functionally limited | F111-05 |
+- **source-verified** — read directly from current `src/` or `lat.md/`.
+- **committed-artifact** — dated tests/artifacts; not proof of today's runtime.
+- **runtime-probed** — not used in this pass.
+- **historical** — prior audit names/line numbers used only as leads.
 
-Cross-cutting deliverables: [findings-and-fixes.md](findings-and-fixes.md) (every finding with an
-exact file/symbol fix and positive/negative regression scenarios, plus a *Resolved since prior
-audit* section) and [verification.md](verification.md) (what was checked, how, and what remains
-unproven).
+## Report contents
 
-## Finding summary
+- [verification.md](verification.md) — anchor check, method, evidence-class log
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regressions
+- [stage-1-booking.md](stage-1-booking.md)
+- [stage-2-reply.md](stage-2-reply.md)
+- [stage-3-second-opinion.md](stage-3-second-opinion.md)
+- [stage-4-sale-gate.md](stage-4-sale-gate.md)
+- [stage-5-payroll-gate.md](stage-5-payroll-gate.md)
 
-| ID | Severity | One-line |
-| --- | --- | --- |
-| F111-01 | **Medium** (still open, narrowed) | `resolveSecondOpinion` clears a conflict hold unconditionally from a free `extension_bulletin` draw when `secondId` is omitted — no second paid reply required. The earlier topic gate (agronomist/crop + nutritionist/nutrition only) is gone in current source. |
-| F111-04 | **Medium** (still open) | `contractReviewBlock` is not called by `sell_spot` or `settle_elevator`, so an adverse or stale paid contract review does not gate the two main grain outlets. |
-| F111-05 | **Low** (new) | `unionRepLabourBlock` ignores `secondOpinion.cleared`, so a reconciled union-rep verification hold still blocks payroll even though `consultEnablingTool` advertises `resolve_second_opinion`. |
+## Method
 
-No Critical or High finding was established. Both Medium findings are trust-boundary / coverage
-gaps, not crashes or value-mint bugs.
+1. Read `lat.md/information-programs.md`, `compliance-trade.md`,
+   `marketing-channels.md`, `scheduler.md`, `tools.md`, `tool-catalog.md`,
+   `providers.md`, `README.md` and `CHANGELOG.md` for intent.
+2. Traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
+   `availableToolsForState` → `invokeTool` → handler → engine mutation →
+   Night caller → observation → ledger/NAV → invariants.
+3. Re-verified the two still-open items at their current symbol owners
+   (`resolveSecondOpinion`, `contractReviewBlock`) and did not re-report the
+   resolved items (single registry entry, live gates, caller-forged inputs,
+   per-specialist caps, F111-02 alias visibility) as open.
 
-## Scope and method notes
+## Scope guardrail
 
-- Followed the prompt's trace: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
-  `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeToolCore` →
-  handler → engine mutation → Night caller → observation/invariant → ledger/NAV.
-- Searched for live callers of every named helper; a constant, state field or notice with no live
-  caller is not counted as an implemented loop.
-- Prior-report leads (F111-01, F111-02, F111-04 and the remediation note) were treated as
-  **historical** only; current status was re-derived from source. Resolved items are listed in
-  `findings-and-fixes.md#resolved-since-prior-audit` and are not re-reported as open.
-- Scope stayed on the consultation/advice loop and the two gates it feeds. Home life, succession,
-  unrelated tech trees and hired-labour capacity simulation were out of scope. `plans/` and
-  `deferred/` were not read. No source, test, catalog, configuration or `lat.md/` file was modified.
+Focused on the agentic farming loop and system functionality. Farmer home life
+and succession planning were out of scope. Hired labour and contractors were
+treated as capacity inputs, not management simulations.
+

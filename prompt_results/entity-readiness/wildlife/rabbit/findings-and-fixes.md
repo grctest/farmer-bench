@@ -1,66 +1,318 @@
-# Findings and fixes — rabbit
+# Findings and fixes
 
-Ranking: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead, materially misleading, economically exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift. All evidence below is **source-verified** (no runtime probe). Fixes are proposed only — no source, test, catalog, config or `lat.md` file was modified.
+Re-derived from the current tree on 2026-12-30 for `prompts/plan-prompt/wildlife-05-rabbit.md`.
+Evidence class for every item below: `source-verified` (no runtime probe).
 
-## RAB-01 — Payback floor and reported net benefit use the 0.18 cap, not the 0.035/animal-day path (High)
+Severity scale: Critical / High / Medium / Low.
 
-- **Evidence:** `src/farmbench/engine/wildlife.ts#economicThresholdForSpecies` (318–337) computes `maxLossPct = min(MAX_WILDLIFE_DAMAGE_SHARE, damagePerAnimalDay × exposureDays) = 0.18` for rabbit; `economicThresholdPressure` (`src/farmbench/engine/pests.ts:1124–1159`) then yields `900 / (100,000 × 0.18 × 0.38) ≈ 0.132`. `wildlifeTreatmentDecision` (364–386) prices `preventableLossCentsPerAcre` from that same 0.18 cap. The live damage path `wildlifeFieldFactor` (515–529) applies `pressure × 0.035 × remaining` per call. Single-day break-even is `900 / (100,000 × 0.035 × 0.38) ≈ 0.677` — about 5× the published floor. The default-on install guard (`tools/registry/wildlife.ts:160`, engine 703–705) spends cash at the lower floor and the status surface publishes inflated `netBenefitCents*`.
-- **Fix:** in `wildlife.ts#economicThresholdForSpecies` and `#wildlifeTreatmentDecision`, derive `maxLossPct` from the actual per-day damage integrated over `wildlifeExposureDaysForSpecies` with `controlEfficacy` decay and the **per-call** meaning of `MAX_WILDLIFE_DAMAGE_SHARE` (e.g., expected avoided share per day × exposure days, capped consistently), not from `min(0.18, damagePerAnimalDay×exposureDays)`. If the cap-based figure is retained as a deliberately provisional floor, label it `basis:'provisional-cap'` and stop presenting `netBenefitCents` as damage actually prevented.
-- **Positive regression:** on a planted alfalfa field at day 60 with a fresh rabbit sighting of 0.5, recomputed `economicThreshold` equals the modelled per-day/season break-even and `netBenefitCents` equals the damage the paired field actually avoids.
-- **Negative regression:** a control whose preventable loss cannot cover its cost still returns `BELOW_ECONOMIC_THRESHOLD` with cash unchanged; a rabbit-only field does not credit a `deer_fence` rabbit payback.
+---
 
-## RAB-02 — Stale sighting falls back to hidden pressure; exact hidden-derived `fieldDamageFactor` published (High)
+## RAB-01 — High — Hidden pressure leaks through status and observation
 
-- **Evidence:** `get_wildlife_status` handler `src/farmbench/tools/registry/wildlife.ts:204–208` sets `decisionValues = observation?.values ?? (field.wildlife === undefined ? undefined : wildlifePressure(seed, state.clock, field))`, and line 219 publishes `fieldDamageFactor: wildlifeFieldFactor(field, state.clock, seed)` — a precise multiplier derived from hidden seeded pressure. `installWildlifeControl` (`engine/wildlife.ts:691–695`) repeats the hidden fallback when deciding default payback. The observation slice (`observe-alerts.ts:3931–3969`) is honest (`pressure:null`, `stale:true`, `settlementInput:false`), so the leak is specifically in the status/install surface.
-- **Fix:** in `get_wildlife_status`, compute `recommendations` and `controls[].economicPayback` only from `freshWildlifeObservation(...).values`; when stale, omit them (or tag `basis:'hidden-pressure'`, `settlementInput:false`) and replace `fieldDamageFactor` with a coarse `pressureBand`/advisory factor. In `installWildlifeControl`, treat a missing fresh observation as below-threshold under `requireEconomicPayback` (return `STALE_OBSERVATION`/`BELOW_ECONOMIC_THRESHOLD` with `enablingTool:'scout_wildlife'`) instead of reading `wildlifePressure`.
-- **Positive regression:** fresh scout → recommendations derived from the noisy values and advisory-labelled band present.
-- **Negative regression:** stale (>30-day) or absent sighting → no hidden-derived numbers, no exact factor, and a default install is refused until `scout_wildlife` is re-run; unseen seeded pressure cannot be inferred from status output.
+**Where**
+- `src/farmbench/tools/registry/wildlife.ts#get_wildlife_status` (lines 181–285), field
+  `fieldDamageFactor: wildlifeFieldFactor(field, state.clock, seed)` (line 219).
+- `src/farmbench/tools/registry/wildlife.ts` lines 208–214: `decisionValues =
+  observation?.values ?? (field.wildlife === undefined ? undefined :
+  wildlifePressure(seed, state.clock, field))`.
+- `src/farmbench/engine/observe-alerts.ts` line 4678:
+  `fieldFactor: wildlifeFieldFactor(field, state.clock, seed)` inside the per-field
+  `wildlifeObservation` block.
 
-## RAB-03 — Rabbit seasonal band runs ~79 days past the vulnerable window (High)
+**Why it matters**
+`wildlifeFieldFactor` is the hidden seeded truth. Publishing it as
+`fieldDamageFactor`/`fieldFactor` hands an agent the exact per-day damage multiplier
+(and, because rabbit is the only host-effective species on a rabbit crop, the hidden
+rabbit pressure up to rounding). When a sighting is stale (>30 days) or absent while
+the seam exists, `get_wildlife_status` also recomputes the recommendation table and
+`economicPayback` from exact `wildlifePressure` instead of refusing to answer. This
+violates the "observation noise must never publish hidden truth" and "no hidden state
+or free oracle" gates.
 
-- **Evidence:** `wildlife.ts#wildlifePressure:225` band `max(0,1−|d−60|/110)` is positive for run days 1–169; `WILDLIFE_PROFILES.rabbit.vulnerableToDay = 90` (line 80) and `wildlifeVulnerableOnDay` (486–498) gate damage to days 0–90. On days 91–169 `scout_wildlife` can report rabbit pressure, `wildlifeAlerts` (829–876) can fire, and a default install can pass payback, while `wildlifeFieldFactor:519` applies zero rabbit damage.
-- **Fix:** make the band and window share one coordinate — in `wildlifePressure`, zero the seasonal term when `clock.day < profile.vulnerableFromDay || clock.day > profile.vulnerableToDay` (mirroring `wildlifeVulnerableOnDay`); or, if damage through day 170 is intended, raise `vulnerableToDay` and `lat.md` together. Add a shared helper so the two cannot drift.
-- **Positive regression:** day 60 on alfalfa → nonzero rabbit observation and nonzero damage.
-- **Negative regression:** day 100 on the same field → observation 0, no wildlife alert/complaint, and an install cannot pass payback or change damage.
+**Fix**
+- In `get_wildlife_status`, drop `fieldDamageFactor`.
+- In the `decisionValues` fallback, only use `freshWildlifeObservation(field,
+  clock)?.values`; omit `recommendations` and per-control `economicPayback` when there
+  is no fresh sighting (surface `staleObservation: true` and
+  `enablingTool: 'scout_wildlife'` instead).
+- In `observe-alerts.ts`, omit `fieldFactor` from `wildlifeObservation` or replace it
+  with a bounded noisy estimate derived from the fresh observation only.
 
-## RAB-04 — Only rabbit control is multi-target, short-lived and decays to ~0.11 efficacy (Medium)
+**Regression scenarios**
+- Positive: `get_wildlife_status` after a fresh scout returns noisy
+  `observedPressure`, no `fieldDamageFactor`, and recommendations derived from the
+  stored noisy values only.
+- Negative: age the sole observation past 30 days; the status tool returns
+  `pressure: null`, `staleObservation: true`, no recommendations, and does not vary
+  when the seed changes.
 
-- **Evidence:** `WILDLIFE_CONTROLS.repellent` targets `['deer','rabbit','goose']`, `persistenceDays:30`, `efficacy:0.38`, `habituationPerDay:0.009` (`wildlife.ts:113–121`); `controlEfficacy` (271–291) gives 0.11 at elapsed 30 and 0 at ~43. `targetObservedPressure` (293–306) and `wildlifeTreatmentDecision:376–381` take the **max across all targets**, so a deer/goose sighting can drive rabbit-control payback. One install cannot span the 90-day rabbit window; ~3 renewals are required.
-- **Fix:** add a rabbit-specific control (single target, longer persistence / lower habituation), or parameterise `wildlifeTreatmentDecision` with an explicit `speciesId` and restrict `targets`/`targetObservedPressure` to that species so cross-target sightings cannot justify or mask the rabbit decision. Keep the 4-control cap counting only active records.
-- **Positive regression:** high rabbit pressure day 1 → a rabbit-targeted install measurably lowers rabbit damage for the full vulnerable window; renewals at ~day 43/85 keep it suppressed.
-- **Negative regression:** high deer but zero rabbit sighting → rabbit control refused (`BELOW_ECONOMIC_THRESHOLD`); `rodent_control` never targets rabbit.
+---
 
-## RAB-05 — Advertised `noiseMultiplier` is ignored by `scout_wildlife` (Low)
+## RAB-02 — High — Install payback gate reads hidden pressure on a stale sighting
 
-- **Evidence:** `input-schema-fallbacks.ts:104` advertises `noiseMultiplier`/`noise_multiplier`; handler `tools/registry/wildlife.ts:46` hardcodes `const noiseMultiplier = 1` and only echoes `ignoredArgs:['noiseMultiplier']` for the camel key (123–125). `TOOL_ARG_ALIASES` mirrors `noise_multiplier → noiseMultiplier` (`registry-types.ts:346`).
-- **Fix:** read `noiseMultiplier`/`noise_multiplier` with `numberArgAny` and pass the clamped value to `wildlifeObservation`, or remove both keys from `TOOL_ARG_KEYS_BY_NAME.scout_wildlife`; echo whichever key was actually supplied in `ignoredArgs` when discarding it.
-- **Positive regression:** `noise_multiplier:0.5` changes the published sighting noise and is reflected in result data.
-- **Negative regression:** non-finite/out-of-range multiplier returns `VALIDATION_ERROR`, not a silently fixed ±0.25 band.
+**Where**
+- `src/farmbench/engine/wildlife.ts#installWildlifeControl` lines 799–814:
+  `observations = freshWildlifeObservation(...)?.values ?? (field.wildlife === undefined
+  ? undefined : wildlifePressure(options.seed ?? 'farmbench', clock, field))`.
 
-## RAB-06 — `install_wildlife_control` advertises aliases the handler does not read (Low)
+**Why it matters**
+With a seam already present but no fresh sighting, `install_wildlife_control` (default
+`requireEconomicPayback: true`) evaluates `decision.treat` against the hidden draw.
+That makes success/refusal of the purchase a side channel for hidden state and can
+refuse a rational purchase or approve an unjustified one based on truth the agent has
+not observed. By contrast a never-scouted field passes `observations = undefined` and
+is refused as below threshold — so the gate's meaning differs by hidden history.
 
-- **Evidence:** `input-schema-fallbacks.ts:112–117` lists `enforcePayback`, `enforce_payback`, `advisoryOnly`, `advisory_only`; handler reads only `input['advisoryOnly']` (`tools/registry/wildlife.ts:160`). `advisory_only`/`enforce_payback` are absent from `TOOL_ARG_ALIASES` (`registry-types.ts:330–347`) and are not echoed as ignored.
-- **Fix:** add `advisory_only → advisoryOnly` and `enforce_payback → enforcePayback` to `TOOL_ARG_ALIASES` and honour them in the handler, or remove the unused keys from the advertised table; classify every remaining key as honoured/echoed/rejected per the ignored-argument policy (`tool-domains.md#Ignored argument policy`).
-- **Positive regression:** `advisory_only:true` disables payback enforcement and is echoed in result data.
-- **Negative regression:** an unknown payback alias is rejected or echoed as `ignoredArgs`, never silently accepted as enforcement.
+**Fix**
+- Require `freshWildlifeObservation`; when absent, take the "no evidence" branch and
+  return `BELOW_ECONOMIC_THRESHOLD` with `{ reason: 'NO_FRESH_OBSERVATION',
+  enablingTool: 'scout_wildlife' }` (or a dedicated registered code) unless
+  `advisoryOnly: true`.
+- Remove the `wildlifePressure` fallback from the install decision entirely.
 
-## RAB-07 — Wildlife scouting omits the scouting owner-hour cost (Low)
+**Regression scenarios**
+- Positive: fresh scout with pressure above threshold permits installation and the
+  decision's threshold/totals are echoed.
+- Negative: a field with a stale observation and seed-dependent hidden pressure does
+  not change install outcome when the seed changes; result is
+  `BELOW_ECONOMIC_THRESHOLD` with `enablingTool: 'scout_wildlife'` and no ledger
+  entry.
 
-- **Evidence:** `scout_wildlife` posts only `scoutingCostCents` (`tools/registry/wildlife.ts:48,94–106`); `scout_field` also charges `scoutingOwnerHours` (`tools/registry/info-economy.ts:662–663`), matching `lat.md/precision-agronomy.md#Scouting`.
-- **Fix:** in `scout_wildlife`, compute `scoutingOwnerHours(field.acres)`, check the daily owner-hour capacity, and add it to `wellbeing.workedHoursToday` alongside the cash posting; return `CAPACITY_EXCEEDED` with an `enablingTool` when over budget.
-- **Positive regression:** scouting a 160-acre field consumes 4 owner hours and the published fee.
-- **Negative regression:** scouting beyond the daily owner-hour cap is refused with no cash movement.
+---
 
-## RAB-08 — Rabbit economics and second-season repeatability not established (High, evidence gap)
+## RAB-03 — Medium — Threshold/payback arithmetic contradicts the live damage path
 
-- **Evidence:** source shows the settlement path and state shape (`scoring.ts#computeNav`, `phenology.ts#advanceStand`, `WildlifeControlRecord.installedYearIndex`, year-indexed `rngPhaseCoordinate`) but no paired treated-vs-untreated lot-quality result and no deterministic 365-day terminal-state probe. The operator forbids tests/runtime probes for this audit.
-- **Fix (proposed, not executed):** add a fixed-seed regression with two identical planted rabbit-host fields — one scouted + `repellent` with renewals, one scouted only — asserting the treated field's `cumulativeQuality`/`biologicalYieldPerAcre`/lot value exceed the untreated by more than the summed control cost, that each cost posts once, and that a season-2 re-scout/re-install reproduces the year-indexed pressure and decay. Negative case: an unseamed field's factor is exactly 1 and no charge occurs.
-- **Positive regression:** treated net of control cost > untreated NAV at terminal state for the committed seed.
-- **Negative regression:** untreated field without a seam has no damage and no charge; a season-2 control from season 1 has zero efficacy and does not suppress damage.
+**Where**
+- `src/farmbench/engine/wildlife.ts#economicThresholdForSpecies` lines 411–432
+  (`maxYieldLossPct: Math.min(MAX_WILDLIFE_DAMAGE_SHARE, profile.damagePerAnimalDay *
+  wildlifeExposureDaysForSpecies(speciesId))`).
+- `src/farmbench/engine/wildlife.ts#wildlifeTreatmentDecision` lines 434–498.
+- `src/farmbench/engine/wildlife.ts#wildlifeFieldFactor` lines 595–629 (per-day
+  `speciesPressure * damagePerAnimalDay * remaining`, capped at 0.18 per tick).
 
-## Resolved since prior audit (do not re-report as open)
+**Why it matters**
+For rabbit, `damagePerAnimalDay * exposureDays = 0.035 × 90 = 3.15`, so
+`maxYieldLossPct = 0.18`. The threshold is therefore
+`cost / (cropValue × 0.18 × efficacy) = 900 / 6840 ≈ 0.132` for the repellent. But the
+live path applies `0.035 × pressure` every day for up to 90 days (and compounds
+through `dailyQualityProduct`), subject only to a per-tick 0.18 cap that rabbit alone
+can never reach (`0.035 < 0.18`). The advertised `preventableLossCentsPerAcre` and
+`netBenefitCentsPerAcre` (at most `$68.40/acre`) therefore do not match either the
+season-long avoided loss or the 30-day life of the repellent. A conservative
+threshold and a wrong `netBenefit` reported to the agent is materially misleading
+economics.
 
-- **WLD-*-09 / WLD-*-05:** `install_wildlife_control` declares `advisoryOnly` and passes `requireEconomicPayback: input['advisoryOnly'] !== true` by default — verified at `tools/registry/wildlife.ts:140–163`. RAB-06 is a separate alias-drift issue, not this fix.
-- **WLD-*-03 / WLD-*-04:** `economicThresholdForSpecies` (`wildlife.ts:318–337`) is the single threshold authority and `wildlifeTreatmentDecision` (343–402) reports acre-scaled `preventableLossCents`/`netBenefitCents`. RAB-01 concerns the *inputs* to that authority, not its existence.
-- **WLD-*-08:** an all-zero scout on an unseamed field returns unchanged state and is not charged (`wildlife.ts:796–803`, tool 78–93).
-- Prior-report finding mapping: WLD-R1 → **RAB-02**; WLD-R2 → **RAB-01** (escalated Low→High); WLD-R3 → **RAB-08**. The historical report was used only to locate probes; all verdicts above were re-derived from current source.
+**Fix**
+- Give `economicThresholdForSpecies` one season-integrated authority: sum the
+  triangular band over the vulnerable window (or over the chosen control's
+  `persistenceDays` for benefit) of `band(day) × damagePerAnimalDay × efficacy(day)`,
+  then apply whichever cap represents the intended settlement loss.
+- Reuse that same function inside both `wildlifeTreatmentDecision` and
+  `wildlifeFieldFactor` so the break-even and `netBenefit` figures are the values the
+  settlement path actually uses.
+
+**Regression scenarios**
+- Positive: compute the threshold for rabbit + repellent and check that the
+  cumulative rabbit damage factor built from the same `wildlifeFieldFactor` at the
+  break-even pressure equals one repellent purchase cost.
+- Negative: raising `MAX_WILDLIFE_DAMAGE_SHARE` changes both the threshold and the
+  reported avoided loss in lockstep; a control whose `persistenceDays` is 30 is not
+  credited with 90 days of exposure.
+
+---
+
+## RAB-04 — Medium — Only rabbit control is short-lived, multi-target and decays to 11%
+
+**Where**
+- `src/farmbench/engine/wildlife.ts#WILDLIFE_CONTROLS` lines 131–172 (`repellent` is
+  the only profile listing `rabbit` in `targetIds`: `['deer','rabbit','goose']`,
+  `costCentsPerAcre: 900`, `efficacy: 0.38`, `persistenceDays: 30`,
+  `habituationPerDay: 0.009`).
+- `src/farmbench/engine/wildlife.ts#controlEfficacy` lines 363–384.
+
+**Why it matters**
+Rabbit has no exclusion fence, netting or durable physical option. The only available
+suppression starts at 38% and decayed efficacy at day 30 is
+`0.38 − 30 × 0.009 = 0.11` (about 11%), then expires at day 31. Even in the first
+instance the control covers less than a third of the 90-day vulnerable window, so
+most of the seasonal pressure is uncontrolled and reapplication is both necessary and
+capped at four active controls. This is a partial mechanic, not a rabbit control
+programme.
+
+**Fix**
+- Add a rabbit-targeted, longer-lived control to `WILDLIFE_CONTROLS` (for example a
+  rabbit-specific exclusion fence with 180–365 day persistence) and publish it in
+  `wildlifeControlCatalogue` and the observation catalogue automatically (both read the
+  same table).
+- Keep `habituationPerDay` and persistence honest and re-derive
+  `economicThresholdForSpecies` from the new table.
+
+**Regression scenarios**
+- Positive: a rabbit exclusion control appears in the observation catalogue with its
+  cost, targets, efficacy and 180+ day persistence, and installs at the published cost.
+- Negative: attempting to install `deer_fence` or `rodent_control` on a rabbit-only
+  observation does not suppress rabbit damage (`wildlifeDamageRemainingForSpecies`
+  returns 1).
+
+---
+
+## RAB-05 — Low — `enforcePayback` alias declared but ignored by the handler
+
+**Where**
+- `src/farmbench/tools/input-schema-fallbacks.ts` lines 113–118
+  (`install_wildlife_control: ['enforcePayback','enforce_payback','advisoryOnly','advisory_only']`),
+  merged into the generated schema by `fallbackArgKeysFor` (lines 1590–1613).
+- `src/farmbench/tools/registry/wildlife.ts` lines 151–163: the handler reads only
+  `input['advisoryOnly']`; it never reads `enforcePayback`.
+
+**Why it matters**
+The tool advertises an argument that has no effect and is not echoed in `ignoredArgs`,
+which breaks the registry's "every declared tool argument is honoured or rejected"
+policy and invites an agent to believe it can opt out of the guard with
+`enforcePayback: false`.
+
+**Fix**
+- In `install_wildlife_control`, read `enforcePayback` when present with explicit
+  precedence (`advisoryOnly` wins) and echo the resolution in `data`, or remove
+  `enforcePayback`/`enforce_payback` from the `CROSSFIX_HANDLER_ARG_KEYS` entry for
+  `install_wildlife_control`.
+
+**Regression scenarios**
+- Positive: calling with `enforcePayback: false` on a below-threshold field records
+  the control only if that is the documented semantic (and reports it), or is
+  rejected by schema validation if removed.
+- Negative: `ignoredArgPolicyReport` lists no unclassified argument for
+  `install_wildlife_control`.
+
+---
+
+## RAB-06 — Low — Rabbit seasonal band outruns its vulnerable window by 79 days
+
+**Where**
+- `src/farmbench/engine/wildlife.ts#WILDLIFE_PROFILES` lines 73–87:
+  `peakDay: 60`, `spreadDays: 110`, `vulnerableFromDay: 0`, `vulnerableToDay: 90`.
+- `src/farmbench/engine/wildlife.ts#wildlifePressure` lines 260–269 (window gate) and
+  `#wildlifeFlockPhase` lines 95–118.
+
+**Why it matters**
+`peakDay + spreadDays = 170`, but the pressure gate zeroes anything after day 90.
+The two published season descriptors disagree: a UI or agent consuming `spreadDays`/
+`peakDay` alone would believe rabbit season runs 79 days longer than the damage model
+allows. `wildlifeFlockPhase` masks this by checking the window first, so no current
+runtime error results; it is a calibration/documentation drift.
+
+**Fix**
+- Set rabbit `spreadDays` to 90 (the half-window) or `90 − 60 = 30` for the
+  symmetric active half-width, and update the `WILDLIFE_PROFILES` sync comment plus
+  `lat.md/precision-agronomy.md` prose; alternatively document that `spreadDays` is a
+  pre-clip band and expose an explicit `bandEndDay`.
+
+**Regression scenarios**
+- Positive: for `rabbit`, `peakDay + spreadDays` equals `vulnerableToDay` (or the
+  published band-end field matches), and `wildlifeFlockPhase` reports `absent` on day
+  91 and `leaving` on day 90.
+- Negative: an out-of-window day (day 91) still yields zero pressure for every seed.
+
+---
+
+## RAB-07 — Low — Insufficient-cash and cap rejections lack recovery detail
+
+**Where**
+- `src/farmbench/tools/registry/wildlife.ts` lines 176–178: install failure returns
+  `{ state, code: result.code, data: { fieldId, controlId } }`.
+- Compare `scout_wildlife` lines 56–66, which returns
+  `enablingTool: 'borrow_operating_line'`, `requiredCents`, `cashCents`.
+
+**Why it matters**
+For `INSUFFICIENT_FUNDS` the agent is not told how much cash is missing or which tool
+can supply it; `DUPLICATE_CONTROL`, `RECORD_CAP_EXCEEDED` and
+`BELOW_ECONOMIC_THRESHOLD` give no next-step hint. All are non-destructive and
+recoverable in principle, but the recovery path is harder to reach than in the sibling
+scout handler.
+
+**Fix**
+- Have `installWildlifeControl` return structured rejection metadata (required cost,
+  active controls, threshold/pressure comparison) and have the registry handler attach
+  `enablingTool: 'borrow_operating_line'` on `INSUFFICIENT_FUNDS` and
+  `enablingTool: 'scout_wildlife'` on `BELOW_ECONOMIC_THRESHOLD`, matching the scout
+  handler.
+
+**Regression scenarios**
+- Positive: install with `cashCents` below cost returns `INSUFFICIENT_FUNDS` with
+  `requiredCents`, `cashCents` and `enablingTool: 'borrow_operating_line'`; state and
+  ledger are unchanged.
+- Negative: install without a fresh scout returns `BELOW_ECONOMIC_THRESHOLD` with
+  `enablingTool: 'scout_wildlife'` and no ledger entry.
+
+---
+
+## RAB-08 — Low — Scout noise can erase low pressure and skip seam activation; `noiseMultiplier` is ignored
+
+**Where**
+- `src/farmbench/engine/wildlife.ts#wildlifeObservation` lines 278–320
+  (`noise = (raw - 0.5) * 0.5 * clampedNoise`, values clamped at 0), and
+  `#recordWildlifeObservation` lines 878–886 (all-zero on an unseamed field returns
+  `recorded: false`).
+- `src/farmbench/tools/registry/wildlife.ts` lines 51–52 (`const noiseMultiplier = 1;
+  ...`) and lines 91–101 (returns `ignoredArgs: ['noiseMultiplier']`).
+
+**Why it matters**
+Noise spans ±0.25, so a hidden pressure of 0.2 on a host crop can round to observed
+zero; on an unseamed field that returns `NO_WILDLIFE_OBSERVATION` without activating
+the damage model, even though the hidden pressure is above the 0.132 threshold. The
+model is `0.035` per animal-day and the observation is designed to be noisy, but the
+all-zero short-circuit makes activation a coin flip for low pressures. Separately the
+declared `noiseMultiplier` argument is accepted and silently overridden to 1; it is
+echoed as ignored, which is at least honest but the schema advertises it.
+
+**Fix**
+- Keep the all-zero no-op (it is the resolved WLD-*-08 contract), but decouple
+  activation from the noisy draw: `NO_WILDLIFE_OBSERVATION` should still record the
+  sighting whenever the hidden pressure is above the species threshold, or return an
+  explicit `lowConfidence` flag when a sampled value clamps to zero.
+- Remove `noiseMultiplier`/`noise_multiplier` from the `scout_wildlife` schema (or
+  honour it within the 0.5–2 clamp).
+
+**Regression scenarios**
+- Positive: a host field with hidden pressure just above the threshold still activates
+  the seam on the first scout even if the noisy value rounds to zero, or the response
+  states `belowDetection`.
+- Negative: an out-of-season host field still returns `NO_WILDLIFE_OBSERVATION` with no
+  charge and no seam.
+
+---
+
+## RAB-09 — Low — Expired controls are dropped from persisted state on reinstall
+
+**Where**
+- `src/farmbench/engine/wildlife.ts#installWildlifeControl` lines 765–768: `const
+  controls = (field.wildlife?.controls ?? []).filter((control) =>
+  controlEfficacy(control, clock) > 0);` and the rewritten `wildlife.controls` at
+  lines 829–838.
+
+**Why it matters**
+Installing a new control silently purges every expired record from `field.wildlife`,
+so an agent cannot see the history of what was installed and when. The cap is correctly
+active-only, but history is lost without an explicit notice.
+
+**Fix**
+- Persist expired controls separately (e.g. a bounded `controlHistory`) or keep records
+  and count only active ones against `MAX_WILDLIFE_CONTROLS_PER_FIELD`; also emit a
+  notice when an expired record is retired.
+
+**Regression scenarios**
+- Positive: an expired control remains readable (with `expired: true`) in
+  `get_wildlife_status` and the observation controls list after a reinstall.
+- Negative: the active-control cap of four still counts only controls with
+  `controlEfficacy > 0`.
+
+---
+
+## Notes on resolved items (not open)
+
+- WLD-*-09/05: `install_wildlife_control` declares `advisoryOnly` and the handler
+  passes `requireEconomicPayback: input['advisoryOnly'] !== true` (lines 132–163).
+- WLD-*-03/04: `economicThresholdForSpecies` is the single threshold authority and
+  `wildlifeTreatmentDecision` reports acre-scaled totals (lines 411–498).
+- WLD-*-08: an all-zero scout on an unseamed field returns unchanged state and charges
+  no fee (`scout_wildlife` lines 78–92; `recordWildlifeObservation` lines 878–886).

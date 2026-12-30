@@ -1,26 +1,26 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-- Status: **partial**.
-- Probe: no dispatcher probe; seed convention `--seed 1`. One arithmetic probe of `core/calendar.ts` (no simulation).
-- Design docs: [[information-programs#Insurance]], [[enterprise-economics#Upkeep, insurance, and lending]], [[finance#Ledger]], [[validity-evidence#Coverage and methodology]].
-- Symbols inspected: `src/farmbench/tools/registry/observe.ts#observeToolEntries` (`get_insurance_status`, :1192-1299), `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` (:173-1681), `src/farmbench/engine/calibrated-finance.ts#RMA_CROP_PROFILES` (:134), `#RMA_DEADLINES` (:212), `src/farmbench/engine/observe-alerts.ts` (:705-735).
+## Question
+
+Does status expose the coverage ladder, producer premium, projected price, APH basis and the claim deadline before purchase?
 
 ## What works
 
-- `get_insurance_status` is a phase-`'*'` read that returns the adjuster service descriptor, the RMA deadline table, every crop policy (spread verbatim, including `projectedPriceCents`, `harvestPriceCentsPerBu`, `aph`, `coverageLevel`, `premiumCents`, `subsidyPct`, `dec10CutoffDay`, claim fields, `holdActive`/`holdCleared`), premium totals, decoded non-crop policies and a `coverageBasis` block.
-- `coverageBasis.coverageLadder` publishes the four accepted coverage levels and each policy row publishes `guaranteeBuPerAcre = aph * coverageLevel`.
-- The RMA deadlines also reach the deadline wall through `observe-alerts.ts` (:705-735), so sales closing, acreage report, premium due and the Dec 10 cutoff are visible without a dedicated call.
-- Deadline values themselves are registered provenance: `rma-crop-profiles` is an operator-dataset row in `source-register.ts` (:1174-1191) with `confidence: 'low'`, `tolerancePct: 5`, no URL, and a provisional register row in `provisional.ts` (:695-703).
+`get_insurance_status` is a phase-agnostic read registered by `src/farmbench/tools/registry/observe.ts#observeToolEntries` and available before any policy exists. Its response is built unconditionally from `RMA_CROP_PROFILES`: `coverageBasis.coverageLadder` publishes the 65/75/80/85 levels, each `quotes[]` row carries `projectedPriceCentsPerBu`, `harvestPriceCentsPerBu`, `aphBuPerAcre`, `premiumCentsPerAcreByCoverage` and `guaranteeBuPerAcreByCoverage`, and the note states how APH is selected. The same response publishes `rmaDeadlines` from `RMA_INSURANCE_DEADLINES` (sales closing, acreage report, premium due and Dec 10 cutoff) and the adjuster service descriptor with its expected tools.
 
-## What is broken or missing
+This is enough for an agent to price the coverage ladder and identify the key purchase and claim dates before writing a check. The docs match the source intent: `lat.md/information-programs.md#Insurance` says enrollment derives APH, price, premium, subsidy and RMA deadlines from `RMA_CROP_PROFILES`, and `lat.md/enterprise-economics.md#Upkeep, insurance, and lending` documents the 4–10-year APH window.
 
-1. **No pre-purchase quote.** Before a policy exists, nothing exposes `producerPremiumCentsPerAcre`, `projectedPriceCentsPerBu`, `harvestPriceCentsPerBu` or the resulting guarantee. The only pre-purchase surfaces are `coverageBasis.coverageLadder` (the four integer keys taken from `RMA_CROP_PROFILES.corn`, `observe.ts:1269-1272`) and the `enroll_insurance` description. An agent cannot compare 65 vs 85 coverage cost, or see the APH and price it will be enrolled at, without reading source. The insurance lever in `profit-opportunities.ts` (:251-255) says only "an insurable field and cash for premium".
-2. **APH basis is misreported.** `coverageBasis` hardcodes `aphSource: calibrated === undefined ? 'policy_term' : 'rma_profile'` (`observe.ts:1284-1285`) and `aphHistory: []` (:1286), even though `enroll_insurance` can store a history-derived APH and stamps `aphHistoryYears` (`insurance.ts:399-401`). After a history-based enrollment the status lies about both.
-3. **Deadlines are shown on the wrong calendar basis.** The same Jan-based numbers are pushed as run-day deadlines (:705-735), so an agent sees "sales closing day 74" while day 74 is May 13, not the March 15 the source dataset names (see stage 4 / F70-3).
-4. **`insurance_sales_closing` compliance is invisible here.** `get_insurance_status` and the deadline wall never mention that indemnity is voided without `file_report report_type=insurance_sales_closing`; that requirement is only readable through `get_nmp_status` (`compliance.ts:749`).
+## Gaps
 
-## Fix
+1. **No structured notice window or final-planting date.** `rmaDeadlines` exposes only four run-day deadlines. `noticeOfLossDays` (3), `adjusterHoldDays` (7) and crop-specific `finalPlantingDay` are absent from the structured status payload, although the tool description mentions the 72-hour report rule and the policy write path shows final planting day after enrollment. An agent must infer those terms from prose or after buying.
+2. **APH provenance is not reliable for short histories.** `coverageBasis.policies[].aphSource` uses `policy.aphHistoryYears ?? history.length`, so a policy enrolled with 1–3 prior harvests is reported as `harvest_history` even when the APH came from the catalog fallback. See [stage 3](stage-3-aph-basis.md) and finding F-03.
 
-- Extend `get_insurance_status` (or add a read-only `quote_insurance` action to `insuranceToolEntries`) to publish, for each `RMA_CROP_PROFILES` crop and each coverage level: producer premium per acre and for N acres, projected price, harvest price, APH, guarantee per acre and the final-planting/claim dates converted with `runDayFromJanDayOfYear`.
-- Replace the hardcoded `aphSource`/`aphHistory` with reads of `policy.aphHistoryYears` and the persisted `aph`, and label the catalog-constant fallback explicitly.
-- Surface the coverage-voiding compliance filings beside the policy (filed day, due day, enable `file_report`) before the sales-closing window.
+## Live caller chain
+
+`get_insurance_status` (`src/farmbench/tools/registry/observe.ts#observeToolEntries`) → `RMA_CROP_PROFILES` (`src/farmbench/engine/calibrated-finance.ts#RMA_CROP_PROFILES`) + `RMA_INSURANCE_DEADLINES` (`src/farmbench/engine/insurance-engine.ts#RMA_INSURANCE_DEADLINES`).
+
+## Status
+
+- Evidence class: `source-verified`, with the pre-purchase payload checked in the seed-1 probe in [verification.md](verification.md).
+- Outcome: **Works in substance; orientation is incomplete on notice/final-planting details and misleading on short-history APH provenance.**
+

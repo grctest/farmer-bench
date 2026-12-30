@@ -1,62 +1,63 @@
-# Stage 7 — Action
+# 07 — Action
 
-**Question:** can the agent act on a critical alert through a real tool and settle it?
+**Question:** can the agent act on a critical alert through a real tool and
+settle it?
 
-## Critical alert types and their remedy paths
+## What the design says
 
-Only three alert ids can be `critical` (see stage 2). Each is checked below against the registry and the engine.
+`lat.md/tools.md#Tool contracts and perception` says `noticeEnablingTool`
+normalises every alert/notice hint so a text-only agent never follows a phantom
+tool; `lat.md/tools.md#Observations` says an alert carries `enablingTool` and
+`requires`. `lat.md/engine-support.md#Zones and spatial readers` says
+`WITHDRAWAL_ACTIVE` is sale-blocking.
 
-### `PEN_HEALTH_ALERT` — resolvable
+## Source (source-verified)
 
-- Guidance: `requires: 'manage_livestock action:treat for the low-health cohort'`, `enablingTool: 'manage_livestock'` (`src/farmbench/engine/zone-observability.ts:523-526`).
-- Tool: `manage_livestock` is registered (`src/farmbench/tools/livestock/livestock.ts:92`) and `treat` is in `MANAGE_LIVESTOCK_ACTIONS` (`src/farmbench/tools/livestock/registry-livestock.ts:3597-3602`).
-- Settlement: `treatLivestock` (`src/farmbench/tools/livestock/registry-livestock-husbandry.ts:987-1170`) posts the treatment, records per-head `withdrawalUntilDay` on treated animals and appends the herd treatment record. The alert's health input can therefore improve.
-- Side effect worth knowing: the treatment creates a withdrawal, which raises `WITHDRAWAL_ACTIVE` `critical` for the withdrawal period (`zone-observability.ts:696-726`). Fixing one critical creates another for a bounded time; that is medically correct, but an agent that only minimizes alert count will see a paradox.
+- `src/farmbench/tools/livestock/livestock.ts:131` registers `manage_livestock`
+  with actions including `treat` (Handled by
+  `registry-livestock-husbandry.ts:1003` `treatLivestock`), and
+  `available` requires `state.livestock.length > 0` (`prerequisite:
+  'livestock'`).
+- `zoneBriefingAlerts` attaches `enablingTool: 'manage_livestock'` for
+  `WITHDRAWAL_ACTIVE` (`zone-observability.ts:610-616` guidance table).
+- Every alert's `enablingTool` is validated at read time; the resolution path is
+  `enabling-tool-integrity.ts#validateRegisteredToolReference`.
 
-### `WITHDRAWAL_ACTIVE` — time-resolved, not tool-resolved
+## Live evidence (runtime-probed, `--seed 1`)
 
-- Guidance: `requires: 'wait out withdrawal ticks or sell only clean head'`, `enablingTool: 'get_herd_status'` (`zone-observability.ts:527-530`).
-- `get_herd_status` is a read-only foundation tool (`src/farmbench/tools/registry/foundation.ts:137`). Nothing in the tool registry clears a withdrawal; `withdrawalTicksRemaining` is clock-derived (`src/farmbench/engine/livestock-health.ts`).
-- The real resolution is waiting, or selling animals that are not under withdrawal (`sell_product` / `manage_livestock`), which the sale gate enforces.
-- This is defensible domain design, but the published `enablingTool` is an *explaining* tool, not an enabling one. See F-14.
+**The hint resolves to a live tool.** On the 36-alert day-3 observation, all
+`enablingTool` references resolved through
+`validateRegisteredToolReference`: `invalidEnablingRefs: []`.
+The critical row's tool is `manage_livestock` (plain, action-less) and its
+`requires` is `"wait out withdrawal ticks or sell only clean head"`.
 
-### `ZONE_STRESS_ALERT` — dead end
+**The agent can mutate state through it.**
+`manage_livestock { action: 'treat', herdId: 'H-002', product: 'wormer',
+doseMlPerHead: 4, route: 'oral', withdrawalTicks: 48 }` returned `OK` with
+`{ withdrawalTicks: 48, doseAssessment: 'on_label', directCharge: true,
+choreCount: 1 }`, persisted a treatment record on the herd, and created the
+critical `WITHDRAWAL_ACTIVE:H-002` alert.
 
-- Guidance: `requires: 'scout_field on the stressed zone, then treat pest/disease pressure'`, `enablingTool: 'scout_field'` (`zone-observability.ts:518-522`).
-- `scout_field` is registered (`src/farmbench/tools/registry/field-work.ts:699`) but is a read: it computes pressure components and advice, returning the same state.
-- The zone pressure it reports is monotone and survives harvest (`src/farmbench/engine/crop-zone-commit.ts:1739-1787`, `src/farmbench/engine/crop-zones.ts:1429-1480`), so no tool in the surface can move it back below the 0.7 critical threshold. See F-01 in stage 6.
+**The alert settles (is not cosmetic).** Calling
+`end_phase { wake_in_days: 12, interrupt: 'none' }` advanced from day 1 to day
+13 (48 ticks), and the following `get_observation` returned:
+`criticalAfter []` and `withdrawalAfter []`. The 48-tick withdrawal cleared via
+the same agent-visible clock tool.
 
-## Non-critical but high-consequence alerts
+**No shortcut tool.** Delivery is time-based by design (`withdrawalTicks`
+minimum 48 for `wormer`; trying `withdrawalTicks: 1` returned
+`WITHDRAWAL_TOO_SHORT` with `minimumWithdrawalTicks: 48`). The agent cannot
+clear a withdrawal early; it waits or sells clean head. This is an intentional
+gate, not a dead end.
 
-Spot-checked enabling tools exist and settle:
+**The fresh-observation loop closes.** Each `get_observation` re-derives alerts
+from persisted state (`buildObservation` is pure over state); after the in-game
+clock advanced, the alert vanished without any cache invalidation.
 
-| Alert | enablingTool | Tool exists |
-|---|---|---|
-| `cash_flow:payable_wall` (`observe-views.ts:5311-5321`) | `project_cash_flow` | `src/farmbench/tools/registry/finance.ts:1197` |
-| incident alerts (`src/farmbench/engine/emergency-response.ts:737`) | `respond_to_incident` | `src/farmbench/tools/registry/emergency-response.ts:47` |
-| work-order breakdown (`observe-views.ts:4927-4929`) | `repair_machine` then `activate_work_order` | registered machinery/scheduler groups |
-| queued order (`observe-views.ts:4939-4940`) | `get_action_capacity` | registered |
+## Status
 
-So the general pattern "alert → named tool → real settlement" holds for most alerts; the exception is the only *critical* zone-pressure alert.
+- **Pass.** The critical alert names a registered, callable tool; the tool
+  mutates state; the alert clears when the underlying condition elapses and the
+  agent re-reads the observation.
+- Evidence class: `runtime-probed`.
 
-## Multi-day sleep
-
-`wake_in_days` sleeps are interrupted only by `criticalWakeAlerts`: critical `ZONE_STRESS_ALERT`, critical `PEN_HEALTH_ALERT`, or any `WITHDRAWAL_ACTIVE` (`src/farmbench/engine/realism/zone-observation.ts:89-117`, consulted at `src/farmbench/runner/phase-advance.ts:294,336`). Since no other producer emits `critical`, this is currently the complete critical set. It also means an unrelated future critical alert would not wake a sleep unless the wake helper is extended.
-
-## What is broken or missing
-
-### F-01 (High) the only critical pressure alert has no resolving action
-
-See stage 6 for the full chain. In action terms: the alert names `scout_field`, the suggested treatment does not write zone pressure, and harvest does not clear it. The agent can only watch it forever or replace the zone plan through an unrelated path.
-
-**Fix:** as in stage 6 (decay/clear on harvest and treatment; exclude fallow zones), plus a regression test that a treated or harvested zone drops below the warning threshold.
-
-### F-14 (Low) `WITHDRAWAL_ACTIVE` names a read-only enabling tool
-
-`ZONE_ALERT_GUIDANCE.WITHDRAWAL_ACTIVE.enablingTool` is `get_herd_status` (`zone-observability.ts:527-530`); the guidance's own `requires` text names the real remedies (wait or sell clean head). A text-only agent may call `get_herd_status`, see the same block, and loop.
-
-**Fix:** keep `get_herd_status` as an explainer but add `resolvingTools: ['sell_product', 'manage_livestock']` to the guidance (or rename the field to `explainingTool`), and surface the sale-gate code so the agent knows which head is blocked.
-
-## Assessment
-
-Critical alerts act-able: **2 of 3** (pen health and withdrawal have real or clock-bound exits; zone stress does not). Named enabling tools that are only reads: **2** (`ZONE_STRESS_ALERT`, `WITHDRAWAL_ACTIVE`). No critical alert is a no-op notice in the cheap sense; the zone one is a genuine dead end.

@@ -1,48 +1,54 @@
-# Farm security controls (infrastructure asset entity) — entity readiness audit
+# Farm security controls — entity readiness audit
 
-**Overall verdict: Partially functional**
+Static audit report for `prompts/plan-prompt/infra-10-farm-security-controls.md`, re-derived from current source on 2026-12-29.
 
-| Result | Summary |
+## Verdict
+
+**Partially functional**
+
+- **Technical support:** Live end to end by source trace — `SECURITY_CONTROLS` is the single control catalog, the five-tool family is registered, `installSecurityControl` writes bounded records and posts a cost, and `theftNight` calls `theftDeterrenceFactor`, so controls change a realised cash loss and an accrued payable rather than a notice. However: expired controls stay permanently in the retained list and block repurchase (`F-S4`), distinct controls stack across sites down to the 0.05 floor (`F-S5`), the published `get_security_status` schema omits `site_id` (`F-S6`), and alarms never change the theft path (`F-S7`).
+- **Economic result:** Not viable in a 365-day horizon (`F-S2`). With the theft base loss at 2,500c and the cheapest control at 45,000c, no single control or patrol recovers its cost, and the full 605,000c control basket still leaves an annual loss above 950c. The theft event also ignores the catalog `annual_probability` of 0.05 and fires once every year (`F-S3`).
+- **Runtime:** Not re-probed (no fixed-seed dispatcher probe was run; operator authorization was not supplied).
+
+## Fixed audit scenario
+
+| Field | Value |
 |---|---|
-| Technical support | Source-verified end to end: one closed control catalog, five registered tool entries, a single `theftDeterrenceFactor` authority, a once-keyed Night theft posting, observation/alerts and invariant validation. Install rejects duplicates specifically; patrol/investigation costs post once. |
-| Economic viability | **Fails by construction.** The published theft event is low severity (2,500c) at 5% annual probability, so gross expected loss is ≤125c/year (≤312.5c at stress difficulty), while the cheapest control is 45,000c and a camera 400,000c + 30,000c/year. No control can pay back inside a 365-day horizon. |
+| Seed | `security-audit` |
+| Ruleset | `standard` difficulty (shock frequency multiplier 1) |
+| Opening scenario | `buildStartingState` (year 0, day 1, 10,000,000c cash) |
+| Horizon | 365 days / 1,460 ticks (4 phases per day) |
+| Seeded theft day (year 0) | day 218 (source-derived from `uniform(seed, 'events', 0, 'theft-day', 0)`) |
 
-## Audit frame (recorded before evidence)
+## Evidence classes
 
-| Choice | Value | Reason |
-|---|---|---|
-| Seed | `3` | Committed reference fallback seed (`lat.md/scoring.md` NAV/counterfactual evidence); not used as a profitability assumption. |
-| Ruleset | `realism_v1` | The only ruleset (`src/farmbench/engine/run-config.ts#resolveRunConfig`). |
-| Opening scenario | `standard` (canonical, empty seed) | `src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`. |
-| Horizon | 365 days / 1,460 ticks / 4 phases per day | `src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `lat.md/simulation#Phase clock`. |
-| Runtime probe | **Not re-probed** | No fixed-seed dispatcher probe authorized. All dynamic claims are source-derived or committed-artifact; none is runtime-probed. |
+- **source-verified** — read and traced in current `src/` or `lat.md/`.
+- **committed-artifact** — committed test or doc artifact; not proof of today's runtime.
+- **runtime-probed** — not used in this pass.
+- **historical** — carried finding ID / note from a prior report.
 
-No seed-1 or generic reference profitability was assumed. Source-derived arithmetic is used only to prove impossibility/defects, never to claim a dispatcher path succeeds.
+## Stage verdicts
 
-## Stage index
+| # | Stage | Verdict | Evidence |
+|---|---|---|---|
+| 1 | Catalog identity | Fully functional (source) | [01-catalog-identity.md](01-catalog-identity.md) |
+| 2 | Install | Partially functional | [02-install.md](02-install.md) |
+| 3 | Patrol and alarm | Partially functional | [03-patrol-alarm.md](03-patrol-alarm.md) |
+| 4 | Deterrence | Partially functional | [04-deterrence.md](04-deterrence.md) |
+| 5 | Settlement | Partially functional | [05-settlement.md](05-settlement.md) |
 
-| # | Stage document | Stage verdict |
-|---|---|---|
-| 1 | [Catalog identity](01-catalog-identity.md) | Fully functional |
-| 2 | [Install](02-install.md) | Fully functional |
-| 3 | [Patrol and alarm](03-patrol-alarm.md) | Fully functional |
-| 4 | [Deterrence](04-deterrence.md) | Partially functional |
-| 5 | [Settlement](05-settlement.md) | Fully functional (settlement mechanics); economic gate fails — see findings |
+## Report contents
 
-## Findings summary
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-catalog-identity.md](01-catalog-identity.md)
+- [02-install.md](02-install.md)
+- [03-patrol-alarm.md](03-patrol-alarm.md)
+- [04-deterrence.md](04-deterrence.md)
+- [05-settlement.md](05-settlement.md)
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 2 |
-| Medium | 1 |
-| Low | 2 |
+## Method
 
-Top findings: `SEC-ECON-INFEASIBLE` (High), `SEC-STACK-FLOOR` (High), `SEC-ALARM-NO-LOSS-PATH` (Medium).
-
-## Companion documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regression scenarios, and the "Resolved since prior audit" subsection.
-- [verification.md](verification.md) — evidence classes, sources inspected, probes and limits.
-
-Back to top.
+- Every claim is `source-verified` unless explicitly labelled `historical` or `committed-artifact`.
+- The only arithmetic performed outside a text read is the seeded theft-day derivation: `1 + floor(uniform('security-audit','events',0,'theft-day',0) * 365) = 218`, using `src/farmbench/core/rng.ts#uniform`.
+- No source, test, catalog, config or `lat.md/` file was modified.

@@ -1,0 +1,10 @@
+opportunities mentioning negotiation: []
+sales.saleableLots ids: [ "L-001:diesel:sell_spot" ]
+observation mentions open_negotiation: false
+observation mentions settle_negotiated_sale: false
+spot quote for US No. 3 lot: {"lotId":"LOT-GRADE3","crop":"corn","saleCropId":"corn","priceCentsPerUnit":437,"marketPriceCentsPerUnit":460,"gradeAdjustedMarketPriceCents":437,"grade":"US No. 3","buyerId":"elevator","source":"lot-value"}
+negotiation markCents (grade-blind market price): 460
+engine reservation: 515
+offer at reservation -> ACCEPTED
+settled at agreed: {"sessionId":"NEG-0-1-1","lotId":"LOT-GRADE3","crop":"corn","quantity":100,"unit":"bu","priceCents":515,"dryingService":false,"dryingFeeCents":0,"ignoredPriceCents":null,"ignoredQuantity":null,"revenueCents":51500,"counterpartyId":"elevator-staff"}
+grade-3 lot sold for (cents/bu): 515 vs spot grade-discounted quote: 437

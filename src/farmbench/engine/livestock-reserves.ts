@@ -7,6 +7,7 @@
 
 /** Derived quality of the feed and water a group can actually use. */
 import { compareCodeUnits } from '../core/canonical.ts';
+import { droughtActiveForState } from './events.ts';
 import {
   type GrazingHerd,
   grazingDaysAvailable,
@@ -61,6 +62,18 @@ export interface DailyMortalityResult {
 export const NOMINAL_FEED_VALUE_CENTS_PER_KG = 30;
 /** Extra daily stock-water need during an active drought. */
 export const LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER = 1.5;
+/** Multi-day stock-water reserve ceiling, expressed in current-day needs. */
+export const MAX_STOCK_WATER_RESERVE_DAYS = 7;
+
+/** Daily per-head water need with the declared-drought multiplier applied. */
+export function dailyWaterNeedLPerHead(
+  baseDailyWaterLPerHead: number,
+  drought: boolean,
+): number {
+  return drought
+    ? baseDailyWaterLPerHead * LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER
+    : baseDailyWaterLPerHead;
+}
 
 /** Productive feed value multiplier from stored value per kg. */
 export function feedQualityFromValue(
@@ -755,7 +768,7 @@ export interface ReserveAlert {
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
   readonly enablingTool: string;
-  readonly action?: 'feed';
+  readonly action?: 'feed' | 'fill';
 }
 
 export interface ReserveAlertOptions {
@@ -764,6 +777,18 @@ export interface ReserveAlertOptions {
   readonly heatedWater?: boolean;
   readonly dailyFeedKgPerHead?: number;
   readonly dailyWaterLPerHead?: number;
+  /** Per-herd tMinC override, so alerts use the resolved day weather. */
+  readonly tMinCPerHerd?: (
+    herd: FarmState['livestock'][number],
+  ) => number | undefined;
+  /** Per-herd feed-need override (species + winter ration aware). */
+  readonly dailyFeedKgPerHerd?: (
+    herd: FarmState['livestock'][number],
+  ) => number;
+  /** Per-herd heating authority (shared stock-water round). */
+  readonly heatedWaterPerHerd?: (
+    herd: FarmState['livestock'][number],
+  ) => boolean;
 }
 
 function conditionSlopePerEntry(scores: readonly number[] | undefined): number {
@@ -806,14 +831,21 @@ export function reserveAlerts(
     0,
     options.dailyWaterLPerHead ?? DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
   );
+  const droughtActive = droughtActiveForState(state, state.clock);
   const alerts: ReserveAlert[] = [];
   for (const herd of state.livestock ?? []) {
+    const herdTMinC = options.tMinCPerHerd?.(herd) ?? tMinC;
+    const herdDailyFeedKg = options.dailyFeedKgPerHerd?.(herd) ?? dailyFeedKg;
+    const herdHeated =
+      options.heatedWaterPerHerd?.(herd) ??
+      options.heatedWater ??
+      herd.waterQuality?.heated === true;
     const report = reserveQualityReport({
       feedReserveKg: herd.feedReserveKg ?? 0,
       feedReserveValueCents: herd.feedReserveValueCents ?? 0,
       waterReserveL: herd.waterReserveL ?? 0,
-      tMinC,
-      heatedWater: options.heatedWater ?? herd.waterQuality?.heated === true,
+      tMinC: herdTMinC,
+      heatedWater: herdHeated,
       ...(herd.waterQuality?.qualityScore === undefined
         ? {}
         : { waterQualityScore: herd.waterQuality.qualityScore }),
@@ -823,8 +855,8 @@ export function reserveAlerts(
       ...(herd.waterQuality?.flowLpm === undefined
         ? {}
         : { flowLpm: herd.waterQuality.flowLpm }),
-      dailyFeedKg,
-      dailyWaterL,
+      dailyFeedKg: herdDailyFeedKg,
+      dailyWaterL: dailyWaterNeedLPerHead(dailyWaterL, droughtActive),
       head: herd.head,
     });
     if (report.feedDaysRemaining < alertDays) {
@@ -835,6 +867,16 @@ export function reserveAlerts(
         severity: report.feedDaysRemaining < 1 ? 'high' : 'medium',
         enablingTool: 'manage_livestock',
         action: 'feed',
+      });
+    }
+    if (report.waterDaysRemaining < alertDays) {
+      alerts.push({
+        id: `reserve:water:${herd.id}`,
+        kind: 'event',
+        message: `${herd.id} water cover ${report.waterDaysRemaining}d is under ${alertDays}d${droughtActive ? ' (drought 1.5x demand)' : ''}`,
+        severity: report.waterDaysRemaining < 1 ? 'high' : 'medium',
+        enablingTool: 'manage_water',
+        action: 'fill',
       });
     }
     if (report.frozenWaterFraction > 0) {

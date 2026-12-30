@@ -1,43 +1,43 @@
 # Stage 7 — Failure modes and recovery
 
-**Verdict: Partially functional.** Every enumerated guard is specific and non-destructive; two paths are materially misleading (out-of-season pressure, stale hidden-pressure fallback).
+## Scope
 
-## Evidence matrix
+Enumerate and verify: an out-of-season sighting, a stale observation, the four-control
+cap, insufficient cash, habituation, and a duplicate control. Each rejection must be
+specific, non-destructive and recoverable.
 
-| Failure | Source behaviour | Code / source | Class | Verdict |
+## Failure-mode matrix
+
+| Failure | Trigger in source | Result | Specific / non-destructive / recoverable | Evidence |
 |---|---|---|---|---|
-| Out-of-season sighting | Band positive days 91–169, but `wildlifeVulnerableOnDay` false → zero damage | `wildlifePressure:225`, `wildlifeVulnerableOnDay:486–498`, `wildlifeFieldFactor:519` | source-verified | **misleading — RAB-03** |
-| Stale observation | `pressure:null`, `stale:true` in observation, but hidden pressure used by status/install | `observedWildlifePressureStatus:595–621`; tool 204–208; `installWildlifeControl:691–695` | source-verified | **misleading — RAB-02** |
-| Four-control cap | Refused before charge | `installWildlifeControl:681–683` → `RECORD_CAP_EXCEEDED` | source-verified | recoverable |
-| Insufficient cash | Refused before ledger; enabling tool published | tool 49–58 (`INSUFFICIENT_FUNDS`, `enablingTool:'borrow_operating_line'`); install 688–690 | source-verified | recoverable |
-| Habituation / expiry | Efficacy decays 0.009/day, expires ~day 43; renewal frees cap slot | `controlEfficacy:271–291`; cap filter 675–677 | source-verified | recoverable |
-| Duplicate control | Refused before charge | `installWildlifeControl:678–680` → `DUPLICATE_CONTROL` | source-verified | recoverable |
-| Below-threshold purchase | Refused before charge by default | `installWildlifeControl:703–705` → `BELOW_ECONOMIC_THRESHOLD` | source-verified | recoverable |
-| 12-observation cap / bad species / unknown field | Specific codes, no state change | `recordWildlifeObservation:780–803` (`UNKNOWN_FIELD`, `UNKNOWN_PRODUCT`, `RECORD_CAP_EXCEEDED`) | source-verified | recoverable |
+| Out-of-season sighting | `wildlifePressure` gates day 0–90; on an unseamed field an all-zero draw short-circuits | `NO_WILDLIFE_OBSERVATION`, zero charge, seam not created; `damageModelActivated: false`, `enablingTool: 'plant_field'` | Specific yes; non-destructive yes; recoverable by planting a host / waiting for season. (On an already-seamed field a zero draw is recorded and charged — see RAB-08.) | `wildlife.ts` lines 260–269, 878–886; `registry/wildlife.ts` lines 78–92; `tool-codes.ts` line 293 |
+| Stale observation | `freshWildlifeObservation` rejects records older than 30 days | Alerts stop; `observedWildlifePressureStatus` returns `pressure: null`, `stale: true`, confidence 0 | Specific yes; non-destructive yes; recoverable by re-scouting. **But** `get_wildlife_status` and `installWildlifeControl` fall back to hidden pressure instead of disclosing staleness (RAB-01/RAB-02). | `wildlife.ts` lines 632–659, 695–730; `registry/wildlife.ts` lines 199–246 |
+| Four-control cap | `controls.length >= MAX_WILDLIFE_CONTROLS_PER_FIELD` after filtering active controls | `RECORD_CAP_EXCEEDED` before any ledger write | Specific yes; non-destructive yes; recoverable after controls expire (at most 4 active). Expired records are silently dropped on reinstall (RAB-09). | `wildlife.ts` lines 765–774; `tool-codes.ts` line 542 |
+| Insufficient cash | `state.finance.cashCents < costCents` | `INSUFFICIENT_FUNDS` before any ledger write | Specific code; non-destructive yes; recoverable via operating line. Handler omits `requiredCents`/`cashCents`/`enablingTool` (RAB-07). | `wildlife.ts` lines 780–782; `registry/wildlife.ts` lines 176–178 |
+| Habituation | linear decay `efficacy - elapsed * habituationPerDay` | At day 30 efficacy 0.11, day 31 expired (0) | Non-destructive; recoverable by reinstall after expiry; no notice when efficacy decays to near zero. | `wildlife.ts#controlEfficacy` lines 363–384 |
+| Duplicate control | same `controlId` still active | `DUPLICATE_CONTROL` before ledger write | Specific yes; non-destructive yes; recoverable after expiry. | `wildlife.ts` lines 765–771; `tool-codes.ts` line 220 |
+| Below economic threshold | default `requireEconomicPayback` | `BELOW_ECONOMIC_THRESHOLD` before ledger write (unless `advisoryOnly: true`) | Specific yes; non-destructive yes; recoverable by scouting higher pressure or passing `advisoryOnly`. | `wildlife.ts` lines 819–821; `registry/wildlife.ts` line 160 |
+| Ignored argument | `enforcePayback`/`enforce_payback` declared but not read | Silently ignored (no `ignoredArgs` echo) | Not specific; non-destructive; violates argued-argument policy (RAB-05). | `input-schema-fallbacks.ts` lines 113–118 |
 
-All rejection codes used by the handlers are registered in `src/farmbench/tools/tool-codes.ts` (`BELOW_ECONOMIC_THRESHOLD:201`, `DUPLICATE_CONTROL:214`, `NO_WILDLIFE_OBSERVATION:282`, `RECORD_CAP_EXCEEDED:530`, `UNKNOWN_PRODUCT:443`), so the dispatcher does not reclassify an agent-side refusal as `HARNESS_ERROR` (`dispatcher.ts:1555–1584`, `tools.md#Dispatcher sessions`).
+## Trace of an out-of-season / low-pressure scout
 
-## Complete trace
+1. Field has no `wildlife` seam and a non-host crop (e.g. corn) or day > 90.
+2. `wildlifeObservation` returns all zeros (special-case return, no noise).
+3. `recordWildlifeObservation` sees `field.wildlife === undefined` and all-zero →
+   `{ ok: true, recorded: false }`, state unchanged.
+4. Handler returns `NO_WILDLIFE_OBSERVATION`, `costCents: 0`, `enablingTool:
+   'plant_field'`, and never posts a ledger entry.
 
-- **Public tool/action + schema:** `scout_wildlife` / `install_wildlife_control` mutations (M/A/E) and `get_wildlife_status` read (`*`), as in stages 5–6. No new registrations in this stage.
-- **Registration/availability:** unchanged; guards live in handlers, not availability predicates, so the agent can discover the refusal reason.
-- **Handler:** each guard returns `{state, code, data}` with the **original** state (tool lines 41–58, 72–93, 151–176; engine 672–705, 780–803) — no partial mutation, no ledger posting, no capacity consumed.
-- **Engine mutation:** none on rejection; on success the bounded seam/ledger updates described in stages 4–6 apply.
-- **Scheduler/Night caller:** none for rejects; a stale observation is pruned only when a new scout runs (`recordWildlifeObservation` 788–792), not automatically at Night — a stale record remains in state but is ignored for freshness.
-- **Persisted state + invariants:** rejected calls leave state bit-identical; invariants at `invariants-extra.ts:566–595` still hold.
-- **Observation/alert:** refusals carry `data` with `fieldId`, `controlId`, `requiredCents`, `cashCents`, `enablingTool` where relevant; the agent sees a specific next action.
-- **Ledger/NAV settlement:** no posting on any rejection; cash/NAV unchanged. `invokeTool` commits state only after validation/idempotency (`tools.md:21–23`; `dispatcher.ts:1361–1381`).
-- **Exact source symbols:** `installWildlifeControl`, `recordWildlifeObservation`, `controlEfficacy`, `wildlifeVulnerableOnDay`, `observedWildlifePressureStatus`, `tool-codes.ts#TOOL_RESULT_CODES`, `dispatcher.ts#invokeToolCore`.
+## Gate result
 
-## Recovery notes for the persona
+- **Recoverable** — Pass for all six enumerated failures (specific codes, no state
+  destroyed), with the caveats in RAB-01/02 (hidden fallback) and RAB-07 (missing
+  recovery metadata).
+- **Safe** — Every refusal occurs before the ledger posting; `postLedgerEntry` is
+  only reached on a valid, funded, non-duplicate, under-cap install.
+- **Fails closed** — `wildlifeFieldFactor` returns 1 when the seam is absent and does
+  not throw.
 
-- **Day-91+ sighting:** re-scout in the next season or on a newly planted host before day 91; a control installed now cannot suppress anything (RAB-03).
-- **Stale sighting:** re-run `scout_wildlife` to restore a fresh noisy observation; until then, do not trust `get_wildlife_status` recommendations or a default install's payback verdict (RAB-02).
-- **Cap reached:** wait for an active control to expire (efficacy → 0) or use a different control id; expired records no longer occupy the active cap.
-- **Cash short:** `borrow_operating_line` then retry; the refusal reports the exact shortfall.
-- **Habituation:** schedule a renewal around day 30–42; three repellent installs (cap 4 with expiry freeing slots) are needed to span days 1–90.
-- **Duplicate:** choose another control id or wait for expiry.
+## Findings
 
-## Resolved since prior audit
-
-The historical stage-7 table is unchanged in the mechanics it listed (zero after day 90, cap, funds, habituation, duplicate) but added no recovery nuance; current source adds the explicit `enablingTool: borrow_operating_line` on insufficient funds and the cap-counts-only-active rule (`installWildlifeControl:675–677`), both verified as recoverable paths.
+- RAB-01 (High), RAB-02 (High), RAB-05 (Low), RAB-07 (Low), RAB-08 (Low), RAB-09 (Low).

@@ -1,69 +1,116 @@
-# Verification — `COUNTERPARTY.processor`
+# Verification
 
-## Method
+Static re-verification on **2026-12-30** against the current `src/` and `lat.md/` tree for
+`prompts/plan-prompt/workers-20-processor.md`. **No runtime probe was executed** (no operator
+authorization; `bun test` was not run).
 
-- Source-first: design intent read from non-test `lat.md/*.md`, `README.md`, `CHANGELOG.md` only (`lat.md/tests/**` and `lat.md/.cache/**` excluded from intent; `.cache` was not used as authority). Focus docs: `community-welfare.md`, `land-water.md`, `marketing-channels.md`, `compliance-trade.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`.
-- Current findings re-derived from source before consulting the prior report in the target folder; that report was read only as a `historical` lead.
-- Symbol resolution performed by direct reads and ripgrep over `src/farmbench` and the catalog data. No semantic/live-model search was used.
-- Persona parameters recorded: seed `farmbench-audit-processor-01`, ruleset `standard`, opening `default home-place farm`, horizon 365 days / 4 phases / 1,460 ticks. The seed is a recorded lens, not evidence of an executed run.
+## Fixed probe specification recorded for this audit (not executed)
 
-## What was and was not run
-
-| Action | Status |
+| Field | Value |
 |---|---|
-| Source reads / grep of current tree | Done — basis of every source-verified claim |
-| `bun test`, `npm test`, check chain, CI | **Not run** (operator forbids tests) |
-| Fixed-seed public-dispatcher probe | **Skipped** — no operator authorization; runtime behavior not re-probed |
-| Live model provider / LLM API | **Not invoked** |
-| Source / test / catalog / config / `lat.md/` edits | **None** — only report markdown written |
-| Prior report in target folder | Read as `historical`; files overwritten per re-run instruction |
+| Seed | `processor-audit-2026-12-30` |
+| Ruleset | `realism_v1` (sole ruleset, `resolveRunConfig` forces it) |
+| Opening scenario | `buildStartingState` standard opening (`configId: 'standard'`; 60-head `layer` herd `H-001`) |
+| Horizon | 365 days / 1,460 ticks |
+| Livestock detail | `individual` (default) |
+| Evidence class of runtime claims | none — `runtime-probed` is empty |
 
-## Prompt citation resolution (all source-verified unless noted)
+## Source symbol anchors
 
-| Citation in prompt | Resolved in current tree |
-|---|---|
-| `catalog/data/community/neighbours.json` | Exists; 7 neighbour rows with `distance_km`, `bearing`, `sensitive_crop`, `water_body`, `standing`; no `processor` row (correct — processor is a counterparty key) |
-| `catalog/data/community/landlords.json` | Exists; one row `landlord-hansen` |
-| `engine/reputation.ts#COUNTERPARTY` | 16-key object; `processor:'processor'` (line 26) |
-| `#DEFAULT_REPUTATION_SCORE` | 50 (line 65) |
-| `#reputationBand` | 93–100 (trusted 85 / good 65 / neutral 35 / watch 15 / else blacklisted) |
-| `#reputationPriceMultiplier` | 103–106 (`0.95 + score/1000`, neutral 1.0) |
-| `#reputationTermsMultiplier` | 109–111 (`0.9 + score/500`, neutral 1.0) |
-| `#adjustReputation` | 196–249; clamps through `#clampScore`, persists `state.reputation.counterparties[id]` |
-| `#recordCommunityReputation` | 444–458; writes `neighbour:<id>` |
-| `#landlordReputationKey` | 161–177; resolves lease → `landlordId`, with base fallback for NAV |
-| `#recordWelfareReputation` | 423–441; calls `recordProcessorStanding` (live writer in `markets.ts:1915`) |
-| `#recordProcessorStanding` | 307–337; per-id branch exists but no live caller passes `processorId` (PROC-M1) |
-| `#regulatorStandingView` | 492–515; consumed at `observe-views.ts:6055` |
-| `engine/observe.ts#buildObservation` | Projects `sales.buyerTerms` via `observe-views.ts#buildSalesObservationSlices` (2015–2034); declared type at `observe.ts:2526–2531` under-declares processor fields (PROC-L2) |
-| `engine/tick.ts#runTick` | 83–120; runs canonical 16-system order, `assertSummaryInvariants` + `assertStateInvariants` |
-| `engine/scoring.ts#scoreFarmRun` | 1305–1313 (opening/terminal on selected basis); `computeDetailedNav` includes receivables (811, 849) |
-| `engine/state/invariants.ts#assertStateInvariants` | Calls `assertReputation` at line 194 (import at 60); bounds at `invariants-community.ts#assertReputation` 200–232 |
-| `tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState` | Present; `TOOL_BY_NAME` throws on duplicate (908–912); placeholders derived from `tool.placeholder` (1136–1140); `send_to_processing` livestock-gated (1041–1051) |
-| `runner/dispatcher.ts#invokeTool` / `#invokeToolCore` | Present; guard chain + normalization (`registry-types.ts#normalizeToolArgKeys`) before `tool.invoke` |
-| `tools/registry/community.ts#communityToolEntries` | `get_reputation` at order 83, phase `*` (419–428) |
-| `tools/registry/markets.ts#marketsToolEntries` | `send_to_processing` at order 66, phase `M/A/E`, domain `markets` (1415–1422) |
-| `engine/buyer-standing.ts#getBuyerStanding` | 153–214; single standing accessor, processor-aware resolver at 68–77 |
-| Changed files in prompt notes (`workforce.ts`, `delegation.ts`, `labor-system.ts`, `work-windows.ts`, `scheduler/capacity.ts`, `community.ts`) | Present in tree; reviewed only for working-capacity reachability, which is out of this entity's scope beyond the livestock-domain gate |
+Checked for file presence, exported symbol presence, and identifier occurrences in `src/`
+(`rg -c '\bSYMBOL\b' src --glob '*.ts'`, summed across files).
 
-## Evidence-label ledger
+| Anchor | File | Exported | Occurrences | Status |
+|---|---|---|---|---|
+| `reputation.ts#COUNTERPARTY` | `src/farmbench/engine/reputation.ts` | yes | 127 | resolved |
+| `reputation.ts#DEFAULT_REPUTATION_SCORE` | same | yes | 5 | resolved |
+| `reputation.ts#reputationBand` | same | yes | 17 | resolved |
+| `reputation.ts#reputationPriceMultiplier` | same | yes | 16 | resolved |
+| `reputation.ts#reputationTermsMultiplier` | same | yes | 12 | resolved |
+| `reputation.ts#adjustReputation` | same | yes | 53 | resolved |
+| `reputation.ts#recordCommunityReputation` | same | yes | 6 | resolved |
+| `reputation.ts#recordWelfareReputation` | same | yes | 3 | resolved |
+| `reputation.ts#recordViolationReputation` | same | yes | 6 | resolved |
+| `reputation.ts#recordProcessorStanding` | same | yes | 5 | resolved |
+| `reputation.ts#processorReputationKey` | same | yes | 7 | resolved |
+| `reputation.ts#resolveProcessorReputationKey` | same | yes | 5 | resolved |
+| `reputation.ts#landlordReputationKey` | same | yes | 15 | resolved |
+| `reputation.ts#regulatorStandingView` | same | yes | 3 | resolved |
+| `buyer-standing.ts#buyerStandingKey` | `src/farmbench/engine/buyer-standing.ts` | yes | 8 | resolved |
+| `buyer-standing.ts#standingKeyForBuyer` | same | yes | 5 | resolved |
+| `buyer-standing.ts#getBuyerStanding` | same | yes | 39 | resolved |
+| `buyer-standing.ts#buyerStandingBlock` | same | yes | 21 | resolved |
+| `elevator.ts#applyReputationTermsToSettlement` | `src/farmbench/engine/elevator.ts` | yes | 4 | resolved |
+| `livestock-processing.ts#processorDeliveryAcceptance` | `src/farmbench/engine/livestock-processing.ts` | yes | 5 | resolved |
+| `livestock-processing.ts#processorDeliverySlots` | same | yes | 6 | resolved |
+| `livestock-processing.ts#withProcessorSlotBooking` | same | yes | 5 | resolved |
+| `livestock-processing.ts#processorSlotLedgerKey` | same | yes | 4 | resolved |
+| `market-system.ts#settleDueProcessing` | `src/farmbench/engine/market-system.ts` | no (module-private) | 2 | resolved |
+| `observe.ts#buildObservation` | `src/farmbench/engine/observe.ts` | yes | 34 | resolved |
+| `tick.ts#runTick` | `src/farmbench/engine/tick.ts` | yes | 8 | resolved |
+| `scoring.ts#scoreFarmRun` | `src/farmbench/engine/scoring.ts` | yes | 26 | resolved |
+| `state/invariants.ts#assertStateInvariants` | `src/farmbench/engine/state/invariants.ts` | yes | 30 | resolved |
+| `state/invariants-community.ts#assertReputation` | `src/farmbench/engine/state/invariants-community.ts` | yes | 3 | resolved |
+| `state/invariants-standing-reload.ts#assertStandingReloadRoundTrip` | `src/farmbench/engine/state/invariants-standing-reload.ts` | yes | 3 | resolved |
+| `observe-alerts.ts#VALUE_ADDED_PENDING_EXPIRY_DAYS` | `src/farmbench/engine/observe-alerts.ts` | yes | 2 | resolved |
+| `value-added-processing.ts#FinishedGoodSaleBlockWithSpoilage` | `src/farmbench/engine/value-added-processing.ts` | yes | 2 | resolved |
+| `market-system.ts#futuresMaintenanceFloorCents` | `src/farmbench/engine/market-system.ts` | yes | 8 | resolved |
+| `livestock-processing.ts#processorDailyCapacity` | same | yes | — (definition) | resolved |
 
-- **source-verified:** all stage matrices, arithmetic for multiplier neutral points and band thresholds, writer/reader call graphs, resolver fallback behavior, schema alias lists, settlement and invariant wiring.
-- **committed-artifact:** `src/farmbench/tools/input-schema-fallbacks.json` (generated schema keys), `lat.md/scoring.md` reference-lens artifact comments, prior report files — read only as corroboration/dated evidence.
-- **historical:** prior README/stage/findings claims in the target folder; used to locate probes, never to establish current status.
-- **runtime-probed:** none.
-- **not verified:** fixed-seed 365-day terminal reach without harness faults; entity economics/profitability; rejection round-trips through a live dispatcher.
+## Source files and records inspected
 
-## Cross-checks performed
+- Catalog: `src/farmbench/catalog/data/markets/markets.json`,
+  `src/farmbench/catalog/data/community/neighbours.json`,
+  `src/farmbench/catalog/data/community/landlords.json`,
+  `src/farmbench/catalog/markets.ts`, `src/farmbench/catalog/schemas.ts`,
+  `src/farmbench/catalog/loader.ts` (loader path).
+- Engine: `reputation.ts`, `buyer-standing.ts`, `community.ts`, `livestock-processing.ts`,
+  `livestock-welfare.ts`, `livestock.ts`, `market-system.ts`, `scenario.ts`, `tick.ts`,
+  `observe.ts`, `observe-views.ts`, `observe-alerts.ts`, `scoring.ts`, `negotiation.ts`,
+  `ledger.ts`, `state/invariants.ts`, `state/invariants-community.ts`,
+  `state/invariants-extra.ts`, `state/invariants-standing-reload.ts`, `state/types.ts`.
+- Tools: `tools/registry.ts`, `tools/registry/markets.ts`, `tools/registry/community.ts`,
+  `tools/registry/market-channels.ts`, `tools/registry/foundation.ts`,
+  `tools/registry/observe.ts`, `tools/registry/programs.ts`, `tools/registry/animal-care.ts`,
+  `tools/livestock/livestock.ts`, `tools/livestock/registry-livestock.ts`,
+  `tools/livestock/registry-livestock-sales.ts`,
+  `tools/livestock/registry-livestock-depth.ts`, `tools/input-schema-fallbacks.ts`,
+  `tools/input-schema-fallbacks.json`, `tools/registry-types.ts`.
+- Runner: `runner/tool-validation.ts`, `runner/dispatcher.ts` (invoke path).
 
-1. Exactly one `send_to_processing` registration; no `placeholder:true`; duplicate names impossible at module load.
-2. `COUNTERPARTY.processor` seeded at opening, bounded and persisted; survives `runTick` invariant hub.
-3. Processor standing changes cash-facing payout (`markets.ts:1832`) and pickup-day terms (`markets.ts:1439`); both read persisted state, not caller labels.
-4. `recordWelfareReputation`, `recordProcessorStanding` (clawback), `rehome_livestock` and regulator/neighbour/landlord writers all have live callers and matching readers.
-5. `send_to_processing` receivable is once-keyed, Night-collected, value-conserving and reaches NAV.
-6. Every advertised failure mode was traced to a specific, non-destructive rejection; two recovery/observation gaps were found and assigned exact fixes.
-7. No tests, builds, check chains, or provider calls were executed.
+## `lat.md` and root docs read
 
-## Verdict cross-check
+All non-test Markdown files directly under `lat.md/` were opened and surveyed (excluding
+`lat.md/tests/**` and `lat.md/.cache/**`), plus `README.md` and `CHANGELOG.md`; the focus documents
+below were read end-to-end:
+`community-welfare.md`, `land-water.md`, `marketing-channels.md`, `compliance-trade.md`,
+`finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`,
+`tools.md`, `livestock.md`, `livestock-systems.md`, `crops.md`, `finance.md`, `crop-operations.md`.
 
-Overall **Partially functional**: technical support partially functional (base loop live; PROC-M1, PROC-M2, PROC-L1, PROC-L2 open), economics not established. This matches the stage results in `README.md` and the findings in `findings-and-fixes.md`.
+## Committed artifacts consulted (not executed)
+
+- `tests/standing-pricing.test.ts` — neutral no-op, processor per-id key resolution, terms lag
+  (sets `processor:prairie_processing` itself, so it does not prove PR-M1 is seeded in normal play).
+- `tests/unit/engine/enh-slice-07b.test.ts` — processor standing delta scale, ledger balance.
+- `tests/unit/engine/enh-slice-17b.test.ts` — welfare reputation gain thresholds.
+- `tests/unit/w2-sale-gates.test.ts`, `tests/unit/anti-mint.test.ts`, `tests/unit/narrow-seams.test.ts`
+  — `send_to_processing` transport and settlement expectations.
+
+## Commands run (static only)
+
+- `rg` searches over `lat.md/` and `src/farmbench/` for `processor`, `reputation`, `standing`,
+  `send_to_processing`, `processor_delivery`, `recordWelfareReputation`, `buyerStandingBlock`.
+- `sed`/`cat` reads of the files/symbols listed above.
+- `rg -c` counts for the anchor table.
+- No `bun test`, no full check chain, no live model provider, no dispatcher probe.
+
+## Summary
+
+- Anchors checked: 33 (prompt-required + processor-specific); missing: 0; unexported except the
+  module-private `settleDueProcessing` (2 occurrences): 0 unexpected.
+- `lat.md` references unresolved: 0.
+- Runtime probe: **not performed**; runtime behaviour is not claimed.
+- Findings: 1 High (PR-H1), 3 Medium (PR-M1, PR-M2, PR-M3), 3 Low (PR-L1, PR-L2, PR-L3).
+- Overall verdict: **Partially functional** (technical support partially functional; economic
+  result not re-probed).
+

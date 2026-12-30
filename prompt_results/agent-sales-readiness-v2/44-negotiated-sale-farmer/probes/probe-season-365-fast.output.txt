@@ -1,0 +1,23 @@
+PROGRESS day=125 clock={"yearIndex":0,"day":125,"phase":"morning","ticks":496}
+PROGRESS day=150 clock={"yearIndex":0,"day":150,"phase":"morning","ticks":596}
+PROGRESS day=175 clock={"yearIndex":0,"day":175,"phase":"morning","ticks":696}
+PROGRESS day=200 clock={"yearIndex":0,"day":200,"phase":"morning","ticks":796}
+PROGRESS day=225 clock={"yearIndex":0,"day":225,"phase":"morning","ticks":896}
+PROGRESS day=250 clock={"yearIndex":0,"day":250,"phase":"morning","ticks":996}
+PROGRESS day=275 clock={"yearIndex":0,"day":275,"phase":"morning","ticks":1096}
+PROGRESS day=300 clock={"yearIndex":0,"day":300,"phase":"morning","ticks":1196}
+PROGRESS day=325 clock={"yearIndex":0,"day":325,"phase":"morning","ticks":1296}
+PROGRESS day=350 clock={"yearIndex":0,"day":350,"phase":"morning","ticks":1396}
+SEASON {
+  "crashed": null,
+  "events": [
+    "plant:SMOKE_RESTRICTED@110"
+  ],
+  "finalDay": 1,
+  "cashCents": 3586867,
+  "navTotal": 19263570,
+  "harvested": false,
+  "negotiated": false,
+  "cornLots": [],
+  "workOrders": []
+}

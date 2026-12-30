@@ -1,34 +1,35 @@
-# Stage 4 — Settings and calibration
+# 4. Settings and calibration
 
-**Verdict: Partially functional**
-
-## Claim under test
-
-Cure temperature, hold temperature, humidity and ventilation are persisted settings read at Night; the 13–16 °C cure band, 4–10 °C / 90–95 % RH hold band and the 10–14 d / 7–14 d timers come from configuration; a drifted setting is visible and correctable; a caller cannot submit a setting the state then pretends was maintained.
-
-## Complete trace
-
-| Gate | Finding | Evidence class |
-|---|---|---|
-| Exposed (set) | `store_root_crop` accepts `temperatureC`, `relativeHumidityPct`, `ventilationOn`; `configure_root_store` accepts `temperatureC`/`holdingTempC`, `relativeHumidityPct`/`humidityPct`, `ventilationOn` (`storage.ts#store_root_crop:2807–2822`, `#configure_root_store:3272–3315`). | source-verified |
-| Reachable | `configure_root_store` validates physical ranges (−30…50 °C, 0–100 % RH), requires a root handling profile, and returns a `ROOT_STORAGE_SETTING_OUT_OF_BAND` medium alert when readings fall outside the catalog band or ventilation is off (`storage.ts:3282–3363`). | source-verified |
-| Executed (catalog truth) | Potato `safe_storage_temperature_c = 4–10`, `safe_storage_relative_humidity_pct = 90–95` are persisted in `catalog/data/grain-handling.json` and read by `configure_root_store` via `profile.safe_storage_temperature_c` / `safe_storage_relative_humidity_pct`. Sugar-beet profile has `null` safe temperature/RH (clamp-based, not cellar-band). | source-verified |
-| Effective | Stored `holdingTempC` / `holdingRhPct` / `ventilationOn` are consumed by `rootCellarConditionMultiplier` and `ventilationFactor = 1.5` when off (`crop-quality.ts#advanceStoredCropQuality:1474–1497`); `buildObservation` republishes the same fields (`observe-views-slices.ts:210–222`). | source-verified |
-| Recoverable | A drifted setting can be corrected by `configure_root_store`; the out-of-band alert plus `enablingTool: sell_spot` gives a next step. | source-verified |
-
-## Defects
-
-- **RC-CURE-TIMERS (Medium):** only the **hold** band (4–10 °C / 90–95 % RH) is a persisted catalog setting. The 13–16 °C cure band is absent from `grain-handling.json` (the potato profile's `handling_notes` says 10–15 °C), and no cure timer is persisted — `rootHoldingDays` collapses catalog holding hours to one 10–30 d number and `advanceStoredCropQuality`/`rootHoldingWindowStatus` do plain elapsed-day arithmetic. A completed "cure" therefore does not depend on 10–14 d of 13–16 °C exposure.
-- **RC-SCHEMA-CLAMP (Medium):** the dispatcher validation schema (`registry.ts#VALIDATION_ARG_KEYS`) does not admit `clampCondition`, `clampHoldDays`, `frostProtection`, `holdingTempC` or `holdingRhPct`; the provider-visible schema for `store_root_crop` omits `temperatureC`, and `configure_root_store` has no per-tool key entry in `input-schema-fallbacks.json`, so its generated closed schema exposes generic `airTemperatureC`/`relativeHumidityPct` that the handler does not read (it reads `temperatureC`/`holdingTempC`). An agent following the published schema cannot explicitly set the 10–30 d clamp hold, report an observed warm/wet/frozen clamp, or reliably correct a drifted temperature.
+## Verdict: Partially functional
 
 ## Evidence matrix
 
-| Symbol | Role | Class |
+| Gate | Result | Evidence (source-verified) |
 |---|---|---|
-| `configure_root_store` | setting correction + out-of-band alert | source-verified |
-| `grain-handling.json` potato/sugar-beet profiles | persisted hold band; no cure band | source-verified |
-| `rootHoldingDays` | single catalog-derived window, not 10–14 d cure | source-verified |
-| `VALIDATION_ARG_KEYS` / `fallbackArgKeysFor` | closed schema omits clamp/settings keys | source-verified |
-| `rootCellarConditionMultiplier` | Night consumption of readings | source-verified |
+| Cure temp band is a setting read at Night | FAIL | No cure band exists; 13–16 °C is neither declared nor read. **RC-02** |
+| Hold temp/humidity settings persisted and consumed | PASS | `store_root_crop` stores `holdingTempC`/`holdingRhPct` (`storage.ts:3306-3317`); `configure_root_store` updates them (`:3577-3600`); `advanceStoredCropQuality` reads them via `rootCellarConditionMultiplier` (`crop-quality.ts:1543`). |
+| Ventilation is a persisted setting with consequence | PASS | `ventilationOn` persisted; `ventilationFactor = quality.ventilationOn === false ? 1.5 : 1` in Night (`crop-quality.ts:1572`). |
+| Agent can see and correct a drifted setting | PASS | `get_storage_status` lot row publishes `holdingTempC`, `holdingRhPct`, `ventilationOn`; `configure_root_store` accepts corrections and returns `withinCatalogBand` + `ROOT_STORAGE_SETTING_OUT_OF_BAND` alert when out of band. |
+| Drifted setting visibly changes decay | PASS | Night reads the persisted values; warm/dry/cold multipliers change real cwt loss. |
+| Caller cannot submit a setting the state pretends was maintained | FAIL | The state records the caller's declared number as the "maintained" condition with no system simulation or energy/equipment check; omitting the reading leaves a neutral 7 °C/92 % default. **RC-01** |
+| 7–14 day timer | PARTIAL | `rootholdingDays` collapses the 7–14 day band to 11 d (`crop-quality.ts:383-405`); no separate timer per band. **RC-04** |
+| 10–30 day clamp timer | PARTIAL | `clampHoldDays` validated 10–30 and published; overrun alert at `clampDays > clampHoldDays` (`observe.ts:688`). Not a hard expiry (intended as overrun). |
 
-Back to the [pack index](README.md).
+## Complete trace
+
+- Public tools: `store_root_crop` (initial readings), `configure_root_store` (correction), `manage_storage action=protect_clamp` (protection), `get_storage_status` (readback).
+- Schema: no `inputSchema` on `store_root_crop`/`configure_root_store`; `exportToolSchemas` derives from fallback keys and admits `temperatureC`, `holdingTempC`, `relativeHumidityPct`, `humidityPct`, `ventilation_on`, `lot_id`, `clampCondition`, `clampHoldDays`.
+- Night consumer: `crop-quality.ts#advanceStoredCropQuality` (`:1527-1580`) reads `quality.holdingTempC`, `holdingRhPct`, `ventilationOn`, `clampCondition`.
+- Observation: `observe-views-slices.ts` lot rows; `observe.ts#rootLotQuality`; `ROOT_STORAGE_SETTING_OUT_OF_BAND` alert from `configure_root_store`.
+
+## Findings
+
+- **RC-01** (High) — settings are caller declarations, not simulated, and can be left neutral by omission.
+- **RC-02** (High) — no cure settings/timer.
+- **RC-04** (Medium) — band collapsed.
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: hold settings wired; cure settings absent; source of truth is caller

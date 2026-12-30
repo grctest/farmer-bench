@@ -1,77 +1,269 @@
-# Findings and fixes: soil test → nitrate credit → recommendation
+# Findings and fixes
 
-Evidence frame: seed 1, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed). All findings below are **source-verified** static findings; no runtime probe was performed. Prior-audit text is **historical**.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/plan-prompt/seams-04-soil-test-nitrate-credit-recommendation.md`.
 
-Severity counts: **1 Critical, 2 High, 2 Medium, 1 Low.**
+Method: source-only verification. Every finding below is
+`source-verified` unless marked otherwise. No runtime probe was performed.
 
----
+Prior-audit mapping: STN-01 ↔ prior F1, STN-02 ↔ prior F2 / V29-04,
+STN-03 ↔ prior F3, STN-04 ↔ prior F4, STN-09 ↔ prior F5,
+STN-07 ↔ prior F6. STN-05, STN-06, STN-08 and STN-10 are additional
+source-verified findings from this pass.
 
-## F-01 (Critical) — Night settlement re-adds the measured nitrate to the pool and no consumer honours the settlement stamp
+| Id | Severity | Finding | Evidence class |
+|---|---|---|---|
+| STN-01 | High | The same measured nitrate is credited twice: `settleSoilTestNitrateCredits` tops the soil pool toward `credit.measuredKgHa` and `authoritativeCreditedNRecommendation` subtracts the same measured value from the MRTN band. | source-verified |
+| STN-02 | High | One test yields two freshness-weighted credits: advice and settlement use `field.cropStand !== undefined`, while `createFertilizerWorkOrder` always applies `nitrateCreditDecay`. | source-verified |
+| STN-03 | Medium | `soil_test` sampling labour is optional and no work order binds it; owner hours are only recorded when `workerId` is supplied. | source-verified |
+| STN-04 | Medium | The `soil_test` handler mutates `finance.cashCents` directly after posting the ledger, bypassing `applyEffects` and its invariant check. | source-verified |
+| STN-05 | Medium | A `zoneId`-scoped soil test still measures and credits the whole field; `zoneId` is observability-only. | source-verified |
+| STN-06 | Medium | `get_soil_report`'s generated read schema drops `fieldId`/`field_id` even though the handler reads them. | source-verified |
+| STN-07 | Low | A dead immediate-credit branch in the `soil_test` handler would add `creditedKgHa` to the pool without stamping `nitrateCreditSettlement`, creating a latent second credit. | source-verified |
+| STN-08 | Low | The settlement outcome (`nitrateCreditSettlement`) is never exposed and `appliedKgHa` is not recorded. | source-verified |
+| STN-09 | Low | Citation precision: `yield.ts#biologicalYield` does not read nutrient quality; the quality authority is `cumulativeQuality`. | source-verified |
+| STN-10 | Low | Soil-test settlement is owned by `settleStripTrialsNight` in the strip-trial module. | source-verified |
 
-- **Where:** `src/farmbench/engine/soil-test.ts#settleSoilTestNitrateCredits` (`:552-556`: `nitrateGapKgHa = max(0, credit.measuredKgHa − soil.nitrateNitrogenKgHa)`; `appliedKgHa = min(credit.creditedKgHa, nitrateGapKgHa)`; `applyNutrientFlux` at `:557-563`). Consumer gap: `soilTestNitrateCredit` (`:485-526`) has no `nitrateCreditSettlement` guard; `observe.ts:771,953` and `registry-work-orders.ts:1620` also do not check it.
-- **Why it matters:** `measureComposite` reads `soil.nitrateNitrogenKgHa` at sampling (`:791-794`), so the measurement is already in the pool. Topping the pool back up to the measured value re-credits N the crop took up or that leached. Because the stamp is per record, a second test that measures the topped-up pool opens the same gap again at the next Night. Meanwhile the same measurement is still subtracted from the N rate by both advice and the order. This is the exact multi-count failure the seam exists to detect and can inflate yield/quality via the stage-5 pool consumers.
-- **Exact fix:** In `settleSoilTestNitrateCredits`, stop treating the measurement as an application: replace the `nitrateGapKgHa` top-up with a stamp-only reconciliation that records the credited amount without mutating `field.soil` (or, if a physical credit is genuinely intended, apply only a separately derived, non-measurement amount and add an invariant that `soil.nitrateNitrogenKgHa` never increases as a result of settling a test). Make `soilTestNitrateCredit` return `null`/zero when `record.nitrateCreditSettlement !== undefined`, and have `authoritativeCreditedNRecommendation`'s callers derive `soilNitrateLbNPerAcre` from the settled, stamped credit exactly once. Add a ledger/invariant assertion in `state/invariants.ts` that settlement cannot increase field N above the recorded measurement.
-- **Positive regression:** A test whose current pool equals its measured value applies zero and leaves `field.soil` byte-identical; the advice rate nets one credit once.
-- **Negative regression:** A test sampled before 20 days of crop uptake cannot lift the pool back to its measured value after uptake; a second test on the same nitrate adds no credit and the recommendation is unchanged.
+## STN-01 — Measured nitrate credited twice (High)
 
-## F-02 (High) — The same test is credited into the soil pool and again into the N recommendation after settlement
+**Where.** `src/farmbench/engine/soil-test.ts#settleSoilTestNitrateCredits`
+(`:533-585`, top-up at `:556-566`) and
+`src/farmbench/tools/registry/observe.ts:839-868` /
+`src/farmbench/tools/registry-work-orders.ts:1667-1710` (recommendation
+credit from the same record).
 
-- **Where:** `soil-test.ts#settleSoilTestNitrateCredits:528-578` (pool write + stamp) vs `soil-test.ts#soilTestNitrateCredit:485-526` (no stamp check); consumers `src/farmbench/tools/registry/observe.ts:771,789-798,953` and `src/farmbench/tools/registry-work-orders.ts:1620,1652-1660`.
-- **Why it matters:** After the Night applies/stamps the credit, the MRTN tool and the fertilizer-order guidance still subtract that test's nitrate from the rate. The no-double-count rule in `cornNitrogenRecommendation:643-650` protects only the soybean-embedded credit; there is no analogous guard for a settled soil test.
-- **Exact fix:** Add a single `creditedNitrateForTest(state, field, test, clock): number` helper that returns `0` once `nitrateCreditSettlement` is stamped, and use its output for `soilNitrateLbNPerAcre` in both `observe.ts` and `registry-work-orders.ts`. Fold the helper into the F-01 fix so one credit has exactly one consumer (either the pool or the rate, never both).
-- **Positive regression:** After settlement, the MRTN credit reflects only unsettled tests; the recommendation rate is unchanged by a second settlement.
-- **Negative regression:** An unsettled test still produces a non-zero `adjustmentsApplied: ['soil_test_nitrate']` credit; a settled test produces exactly zero.
+**What happens.** Settlement computes
+`nitrateGapKgHa = max(0, credit.measuredKgHa − soil.nitrateNitrogenKgHa)` and
+adds `min(credit.creditedKgHa, nitrateGapKgHa)` to the soil pool. The
+recommendation path separately subtracts `credit.creditedKgHa` (converted to
+lb/ac) from the MRTN band. A record measuring 80 kg/ha on the 55 kg/ha
+opening pool produces a 25 kg/ha pool rise **and** a 71.4 lb N/ac credit.
+The same measured nitrogen is represented once as physical supply and once
+as a rate reduction.
 
-## F-03 (High) — Freshness/credit authority is split three ways for the same test
+**Fix.** Give the measurement one accounting authority. In
+`soil-test.ts#settleSoilTestNitrateCredits`, record `appliedKgHa` on
+`nitrateCreditSettlement`, and make the two recommendation callers compute
+their credit from a shared helper, e.g.
+`soilTestNitrateCreditForRecommendation(record, clock, active)`:
+- if `record.nitrateCreditSettlement` exists, credit only
+  `max(0, measuredKgHa − settlement.appliedKgHa)` (or zero if the settle
+  already represented the stock); or
+- stop using `credit.measuredKgHa` as the settlement ceiling and apply only
+  the freshness-weighted `creditedKgHa` above a baseline with no
+  recommendation subtraction of the same value.
 
-- **Where:** advice `observe.ts:768-777` (`soilTestNitrateCredit(..., field.cropStand !== undefined)`, uses `creditedKgHa`, 30-day half-life, local `KG_HA_TO_LB_ACRE` `:167`); order `registry-work-orders.ts:1617-1632` (`soilTestNitrateCredit(..., false)`, uses `measuredKgHa`, then `nitrateCreditDecay` with default `halfLifeDays = 60` from `nutrient-timing.ts:129-144`); settlement `soil-test.ts:546-550` (`field.cropStand !== undefined`, 30-day). `authoritativeCreditedNRecommendation` (`:463-483`) takes the credit as a caller input, so it cannot enforce one authority.
-- **Why it matters:** For one 30-day-old test on a growing field, advice nets `0.5×measured` while the order nets `0.5^(30/60) ≈ 0.707×measured` — a ~41% relative discrepancy that changes the authoritative rate the agent acts on. A non-growing field is decayed on one path but not another.
-- **Exact fix:** Introduce one exported authority in `soil-test.ts`, e.g. `creditedNitrateLbPerAcreFor(state, field, test, clock)`, that computes the freshness-weighted, growth-gated, single-half-life (30-day) credit in lb/ac and applies the `nitrateCreditSettlement` guard. Have `settleSoilTestNitrateCredits`, `observe.ts:771/953` and `registry-work-orders.ts:1620` all call it, delete the separate `nitrateCreditDecay` call in the work-order path (or pass the shared 30-day half-life and growth flag), and convert units with `core/units.ts#kilogramsPerHectareToPoundsPerAcre` instead of the local constant.
-- **Positive regression:** Advice, order and settlement report the same `creditedKgHa` for one test and clock.
-- **Negative regression:** A non-growing field is not decayed on any path; the order no longer uses the raw `measuredKgHa`.
+Whichever policy is chosen, the helper must be the single consumer for
+`observe.ts:839`, `registry-work-orders.ts:1667` and
+`settleSoilTestNitrateCredits`.
 
-## F-04 (Medium) — Latent second credit-to-soil mutation in the `soil_test` handler
+**Regression scenarios.**
+- Positive: a settled 80 kg/ha test on a 55 kg/ha pool adds 25 kg/ha; the
+  recommendation credit is `measured − applied` (55 kg/ha worth), so the
+  total N accounted for never exceeds the measurement.
+- Negative: a second settlement returns the same state; a record with a
+  `nitrateCreditSettlement` already present adds no pool N and its
+  recommendation credit stays unchanged.
 
-- **Where:** `src/farmbench/tools/registry/field-work.ts#soil_test` (`:1268-1279` computes `creditedKgHa`; `:1305-1312` applies it to `candidate.soil` with `applyNutrientFlux`).
-- **Why it matters:** This is a second writer of the nitrate credit to `field.soil` besides `settleSoilTestNitrateCredits`. It is currently unreachable because `resultsAvailable` is false at submission (turnaround ≥1 business day) and `replay` nulls the credit, but any future same-day/express result or refactor would double-apply the credit with no guard.
-- **Exact fix:** Remove the `creditedKgHa` soil mutation from the `soil_test` handler (keep `appliedNitrateCreditKgHa` as an advisory disclosure sourced from the single authority) and delegate all pool writes to `settleSoilTestNitrateCredits`.
-- **Positive regression:** The `soil_test` handler changes only `soilTests`, cash, ledger and optional worker state — never `field.soil.nitrateNitrogenKgHa`.
-- **Negative regression:** A forced-available test result cannot change the soil pool through `soil_test`; only the Night settlement can, and it is one-shot.
+## STN-02 — Two freshness rules for one test (High)
 
-## F-05 (Medium) — Sampling labour is skippable when no worker is bound
+**Where.** `src/farmbench/tools/registry/observe.ts:839-848` vs
+`src/farmbench/tools/registry-work-orders.ts:1667-1681`; the settlement uses
+the advice predicate at `src/farmbench/engine/soil-test.ts:551-556`.
 
-- **Where:** `src/farmbench/tools/registry/field-work.ts#soil_test:1167-1231` (`boundWorkerId === ''` → `sampledWorker = undefined` → no hours charged; the tool description explicitly says "instead of free owner time").
-- **Why it matters:** Unlike scouting (which charges owner hours), a test can be submitted with zero labour cost, weakening the "costs money and time" premise and the "a work order binds the sampling labour" gate.
-- **Exact fix:** In the `soil_test` invoke, default to owner hours when `boundWorkerId === ''`: add `workerHours` to `extendedSystems.wellbeing.workedHoursToday` (clamped by the owner daily cap) and disclose it in the result, mirroring `scout_field`. Keep worker-bound behaviour unchanged.
-- **Positive regression:** A test with no `workerId` charges the published owner-hour default against the daily owner-hour budget.
-- **Negative regression:** A bound worker charges only that worker's hours/fatigue/pay, never owner hours in addition.
+**What happens.** Advice and settlement set
+`activeGrowingConditions = field.cropStand !== undefined`, so on bare ground
+`freshnessFactor` stays `1` for any age. The fertiliser order builder calls
+`soilTestNitrateCredit(latest, clock, false)` and then unconditionally applies
+`nitrateCreditDecay(...)`. With a 60-day-old test and no stand the readout
+says the full credit and the order warns with half of it.
 
-## F-06 (Low) — Imprecise quality-consumer citation
+**Fix.** Add one shared helper in `src/farmbench/engine/soil-test.ts`
+(e.g. `soilTestNitrateCreditForDecision(record, clock, activeGrowingConditions)`
+returning `{ measuredKgHa, freshnessFactor, creditedKgHa, ageDays,
+halfLifeDays, lbPerAcre }`), route `observe.ts:839` and
+`registry-work-orders.ts:1667` through it with the same predicate, and
+delete the inline `nitrateCreditDecay` branch in
+`createFertilizerWorkOrder`.
 
-- **Where:** Prompt `§4` cites `src/farmbench/engine/yield.ts#biologicalYield` as the N→quality consumer (`yield.ts:29-34` is only `potential × dailyQualityProduct`). The direct N couplings are `src/farmbench/engine/crop-nutrients.ts#nitrogenFruitSetFactor` (`:89-122`), `#barleyProteinPctFromNitrogen` (`:129-147`), the `nitrogenStressFactor` call (`:260`) and `src/farmbench/engine/crop-quality.ts#potatoExcessNitrogenGradeFactor` (`:122`).
-- **Why it matters:** A reader following the cited symbol cannot locate the credit-to-quality coupling; documentation-only, no engine defect.
-- **Exact fix:** Update the prompt/design citation for this seam to name `crop-nutrients.ts#applyCropNutrientUptake`, `#nitrogenFruitSetFactor` and `#barleyProteinPctFromNitrogen` (with `yield.ts#biologicalYield` as the final quality multiplier). No source change is needed in the engine.
-- **Positive regression:** The cited symbol exists and contains the N-quality coupling it claims.
-- **Negative regression:** A doc-link/symbol check against the old citation fails, prompting the correction.
+**Regression scenarios.**
+- Positive: with a 60-day-old completed test and no stand, `get_corn_mrtn_n_rate_band`
+  and `fertilise_field`'s `decayedNitrateCreditLbPerAcre` are equal; with a
+  stand, both halve at 30 days.
+- Negative: a pending test (`soilTestResultAvailable === false`) and a test
+  with `invalidatedAnalytes: ['nitrateNitrogenPpm']` yield zero in both
+  paths.
 
----
+## STN-03 — Optional sampling labour, no work order (Medium)
 
-## Resolved since prior audit (do not re-report as open)
+**Where.** `src/farmbench/tools/registry/field-work.ts:1207-1272`
+(`soil_test` handler, `workerId` optional) — no `WorkOrderOperation` exists
+for sampling (`src/farmbench/engine/scheduler/work-orders.ts:71-105`).
 
-All entries below are **source-verified** in the current tree; prior text is **historical**.
+**What happens.** A `soil_test` without `workerId` charges no owner hours and
+creates no work order; sampling labour is free. With a `workerId`, hours are
+recorded directly on the worker rather than through a schedulable order.
 
-- `createSoilTestRecord` derives composites from `field.soil` with no caller nitrate input (`soil-test.ts:353-437`, `measureComposite:777-891`); freshness weighting is live (`:516-518`). **Holds.**
-- `stripTrialAlerts` publishes the Night-coupled cadence — called from `observe-alerts.ts:3013` (definition `strip-trials.ts:409`). **Holds.**
-- `zoneStandPlanterParity` is defined in `crop-zones.ts:603` and has no caller outside its module (grep across `src/`). **Holds.**
-- "Ledger-bypassing cash update" (prior F-4-class caveat): **not substantiated in current source.** `field-work.ts:1243-1259` posts a balanced `professional_fees`/`cash` debit-credit for `test.costCents`, and `:1283-1286` mirrors `finance.cashCents` by the same amount, satisfying `state/invariants.ts:247,:1235` (`accountBalanceCents(ledger,'cash') === finance.cashCents`, `ledger.ts:418-435`). The same pattern is used by `water.ts`, `compliance.ts` and others. No finding.
-- One-shot settlement stamp invariant (`soil-test.ts:540-545`, `assertSoilTestRecord:661-672`) — confirmed working per record; the remaining issues are in the top-up arithmetic and consumers (F-01/F-02), not the stamp.
+**Fix.** In the `soil_test` handler, record owner hours with
+`recordOperatorHoursWorked` when no worker is bound (using the same
+`workerHours` already computed), or introduce a `soil_sample` work-order
+operation. If sampling is meant to require hired labour, drop the optional
+path and return `ENABLING_TOOL_REQUIRED` with `enablingTool: 'hire_worker'`.
 
-## Prior-report mapping (historical → current)
+**Regression scenarios.**
+- Positive: a `soil_test` call with no `workerId` still records owner hours
+  (or is refused with an enabling tool); a call with a `workerId` charges
+  that worker's hours and respects the daily cap.
+- Negative: a worker already at their daily cap is refused with
+  `OPERATOR_EXHAUSTED` and no state or cash change occurs.
 
-- prior F-01 (settlement tops pool to measurement) → current **F-01** (Critical).
-- prior F-02 (test credited to pool and recommendation) → current **F-01/F-02**.
-- prior F-03 (freshness differs by caller) → current **F-03** (High).
-- prior F-04 (optional sampling labour) → current **F-05** (Medium).
-- prior F-05 (stale quality-consumer citation) → current **F-06** (Low).
-- prompt-note F4 "ledger-bypassing cash update" → not a current finding (see Resolved).
-- prompt-note F6 "latent second credit mutation" → current **F-04** (Medium).
+## STN-04 — Ledger-bypassing cash update (Medium)
+
+**Where.** `src/farmbench/tools/registry/field-work.ts:1283-1326` and the
+return state `:1335-1368`; contrast `src/farmbench/engine/effects.ts:108-143`.
+
+**What happens.** The handler calls `postLedgerEntry` directly and then
+writes `finance: { cashCents: state.finance.cashCents - test.costCents }`
+instead of letting the effect layer derive cash from the ledger. The
+post-write invariant check in `applyEffects` is skipped.
+
+**Fix.** Replace the manual ledger/cash block with
+`applyEffects(state, [{ type: 'post', memo: 'Soil testing', entries: [...] }])`
+(and spread the remaining field mutation after it), so cash is always
+`accountBalanceCents(ledger, 'cash')`.
+
+**Regression scenarios.**
+- Positive: after `soil_test`, `get_finance().cashCents === accountBalanceCents(state.ledger, 'cash')`.
+- Negative: with `cashCents < test.costCents` the handler returns
+  `INSUFFICIENT_FUNDS` and neither ledger nor cash changes.
+
+## STN-05 — Zone-scoped test is field-wide (Medium)
+
+**Where.** `src/farmbench/tools/registry/field-work.ts:1185-1205` (uses
+`field.acres` and `field.soil` regardless of `zoneId`);
+`src/farmbench/engine/soil-test.ts:355-443` stores `zoneId` only.
+
+**What happens.** `soil_test` advertises "Optional zoneId scopes the read to
+one zone", but the composite count, measured soil, and the resulting
+`soilTestNitrateCredit` are all field-wide. A zone test cannot produce a
+zone-level credit.
+
+**Fix.** In the `soil_test` handler, resolve the zone record and size
+composites from `zone.acres` and the zone soil aggregate; or, if zone-level
+credit is out of scope, reject `zoneId` with an `UNSUPPORTED` code and remove
+the claim from the description.
+
+**Regression scenarios.**
+- Positive: a `zoneId` test reports `compositeAreasAcres` summing to the
+  zone's acres and the credit is bounded to the zone.
+- Negative: an unknown `zoneId` returns `ZONE_NOT_FOUND` with no charge
+  (current behaviour must be preserved).
+
+## STN-06 — `get_soil_report` drops `fieldId`/`field_id` (Medium)
+
+**Where.** `src/farmbench/tools/registry/observe.ts:976-982` (no explicit
+`inputSchema`, description omits "field"); filter at
+`src/farmbench/tools/registry.ts:331-390` (`readToolArgKeys`).
+
+**What happens.** `get_soil_report`'s description never names a field, so
+the generated read schema removes `fieldId`/`field_id`. Supplying a field
+filter fails provider validation even though the handler reads it.
+
+**Fix.** Give `get_soil_report` an explicit
+`inputSchema: schemaWithExtraArgs('get_soil_report', 'observe', { fieldId: {...}, field_id: {...} })`,
+or add "field" to its description so `readToolArgKeys` keeps the keys.
+Apply the same to the `get_soil_status` alias.
+
+**Regression scenarios.**
+- Positive: `get_soil_report({ fieldId: 'F-001' })` returns only that
+  field's tests.
+- Negative: `get_soil_report({ fieldId: 'NOPE' })` returns
+  `VALIDATION_ERROR`.
+
+## STN-07 — Latent second credit mutation (Low)
+
+**Where.** `src/farmbench/tools/registry/field-work.ts:1307-1356`
+(`resultsAvailable ? soilTestNitrateCredit(...) : null` then
+`applyNutrientFlux(...)` without stamping `nitrateCreditSettlement`).
+
+**What happens.** `soilTestResultAvailable` is always false immediately after
+`createSoilTestRecord` (turnaround ≥ 1 business day), so the branch is dead.
+If a record's `availableAt` ever resolved to the sampling tick (or the
+predicate changed), the handler would add `creditedKgHa` at submission and
+`settleSoilTestNitrateCredits` would add it again at Night.
+
+**Fix.** Delete the unreachable credit branch in the `soil_test` handler and
+always return `appliedNitrateCreditKgHa: 0` at sampling; if same-day results
+are ever wanted, stamp `nitrateCreditSettlement` in that branch.
+
+**Regression scenarios.**
+- Positive: a synthetic record whose `availableAt <= clock` gets its credit
+  exactly once across the handler and Night settlement.
+- Negative: a normal record returns `appliedNitrateCreditKgHa: 0` and the
+  Night pass applies the credit once.
+
+## STN-08 — Settlement outcome not disclosed (Low)
+
+**Where.** `src/farmbench/engine/soil-test.ts:171-174` and `:571-575`;
+`src/farmbench/tools/registry/observe.ts:1023-1160`.
+
+**What happens.** `nitrateCreditSettlement` carries only `creditedKgHa` and
+`settledAt`. The actual `appliedKgHa` is a local variable; no read tool
+exposes the settlement. An agent cannot tell whether the pool moved or
+whether the top-up was zero.
+
+**Fix.** Extend `nitrateCreditSettlement` with `appliedKgHa`, `poolBeforeKgHa`
+and `poolAfterKgHa`, update `assertSoilTestRecord` to validate them, and
+surface the record in `get_soil_report`.
+
+**Regression scenarios.**
+- Positive: after Night settlement the soil report shows the applied kg/ha
+  and the pool delta.
+- Negative: when the pool is already ≥ the measurement, `appliedKgHa` is 0.
+
+## STN-09 — Quality-consumer citation (Low)
+
+**Where.** `src/farmbench/engine/yield.ts:29-34`.
+
+**What happens.** `biologicalYield(potential, dailyQualityProduct)` is a
+scalar multiply; it never reads `nutrientQuality`. The nutrient path enters
+through `cumulativeQuality`, produced by `dailyQualityProduct` in
+`phenology.ts:882`. The prompt's endpoint citation is accurate but the
+intermediate authority should be named.
+
+**Fix.** No code change. Document the chain (or correct the citation) to
+`crop-nutrients.ts#applyCropNutrientUptake` → `phenology.ts#dailyQualityProduct`
+→ `seasonQualityIndex` → `yield.ts#biologicalYield` /
+`crop-quality.ts#grainTestWeightBand`.
+
+**Regression scenarios.**
+- Positive: raising nitrogen sufficiency raises `cumulativeQuality` and
+  `biologicalYield` for the same `yieldPotentialPerAcre`.
+- Negative: a zero-nitrate-stress stand yields identically to the baseline;
+  no double-multiplication appears.
+
+## STN-10 — Settlement ownership in the strip-trial module (Low)
+
+**Where.** `src/farmbench/engine/strip-trials.ts:329-336`
+(`settleStripTrialsNight` calls `settleSoilTestNitrateCredits`).
+
+**What happens.** Soil-test settlement is coupled to the strip-trial Night
+function. A refactor that returns early from that function would silently
+disable the credit.
+
+**Fix.** Call `settleSoilTestNitrateCredits` from its own Night step in
+`src/farmbench/engine/finance-system.ts` (next to `settleStripTrialsNight`)
+and remove it from `settleStripTrialsNight`.
+
+**Regression scenarios.**
+- Positive: a Night tick with no strip trials still settles an available
+  soil test.
+- Negative: the settlement remains idempotent and unchanged for runs with
+  strip trials.
+
+## Severity summary
+
+- Critical: 0
+- High: 2 (STN-01, STN-02)
+- Medium: 4 (STN-03, STN-04, STN-05, STN-06)
+- Low: 4 (STN-07, STN-08, STN-09, STN-10)

@@ -1,0 +1,152 @@
+{
+  "seed": "1",
+  "trials": [
+    {
+      "durationYears": 1,
+      "harvestDayForYear0": 300,
+      "settlementDueAtDay300": true,
+      "year0": {
+        "completedYears": 1,
+        "annualMeanDifference": 21.441,
+        "confidence": "low",
+        "decisionVarietyId": null
+      },
+      "later": [
+        {
+          "yearIndex": 1,
+          "completedYears": 1,
+          "annualMeanDifference": 21.441,
+          "standardError": 4.912,
+          "confidence80": {
+            "low": 15.146,
+            "high": 27.736
+          },
+          "confidence": "low",
+          "decisionVarietyId": null
+        },
+        {
+          "yearIndex": 2,
+          "completedYears": 1,
+          "annualMeanDifference": 21.441,
+          "standardError": 4.912,
+          "confidence80": {
+            "low": 15.146,
+            "high": 27.736
+          },
+          "confidence": "low",
+          "decisionVarietyId": null
+        },
+        {
+          "yearIndex": 3,
+          "completedYears": 1,
+          "annualMeanDifference": 21.441,
+          "standardError": 4.912,
+          "confidence80": {
+            "low": 15.146,
+            "high": 27.736
+          },
+          "confidence": "low",
+          "decisionVarietyId": null
+        }
+      ]
+    },
+    {
+      "durationYears": 2,
+      "harvestDayForYear0": 300,
+      "settlementDueAtDay300": true,
+      "year0": {
+        "completedYears": 1,
+        "annualMeanDifference": 15.461,
+        "confidence": "low",
+        "decisionVarietyId": null
+      },
+      "later": [
+        {
+          "yearIndex": 1,
+          "completedYears": 1,
+          "annualMeanDifference": 15.461,
+          "standardError": 8.603,
+          "confidence80": {
+            "low": 4.435,
+            "high": 26.487
+          },
+          "confidence": "low",
+          "decisionVarietyId": null
+        },
+        {
+          "yearIndex": 2,
+          "completedYears": 2,
+          "annualMeanDifference": 5.478,
+          "standardError": 5.649,
+          "confidence80": {
+            "low": -1.762,
+            "high": 12.717
+          },
+          "confidence": "moderate",
+          "decisionVarietyId": null
+        },
+        {
+          "yearIndex": 3,
+          "completedYears": 2,
+          "annualMeanDifference": 5.478,
+          "standardError": 5.649,
+          "confidence80": {
+            "low": -1.762,
+            "high": 12.717
+          },
+          "confidence": "moderate",
+          "decisionVarietyId": null
+        }
+      ]
+    },
+    {
+      "durationYears": 3,
+      "harvestDayForYear0": 300,
+      "settlementDueAtDay300": true,
+      "year0": {
+        "completedYears": 1,
+        "annualMeanDifference": 30.568,
+        "confidence": "low",
+        "decisionVarietyId": null
+      },
+      "later": [
+        {
+          "yearIndex": 1,
+          "completedYears": 1,
+          "annualMeanDifference": 30.568,
+          "standardError": 3.937,
+          "confidence80": {
+            "low": 25.522,
+            "high": 35.614
+          },
+          "confidence": "low",
+          "decisionVarietyId": null
+        },
+        {
+          "yearIndex": 2,
+          "completedYears": 2,
+          "annualMeanDifference": 25.669,
+          "standardError": 3.766,
+          "confidence80": {
+            "low": 20.843,
+            "high": 30.495
+          },
+          "confidence": "moderate",
+          "decisionVarietyId": null
+        },
+        {
+          "yearIndex": 3,
+          "completedYears": 3,
+          "annualMeanDifference": 21.13,
+          "standardError": 3.283,
+          "confidence80": {
+            "low": 16.922,
+            "high": 25.338
+          },
+          "confidence": "high",
+          "decisionVarietyId": "corn_full_110rm"
+        }
+      ]
+    }
+  ]
+}

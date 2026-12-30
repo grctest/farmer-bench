@@ -1,45 +1,61 @@
 # Stage 3 — Capital timing
 
-Persona action: time `buy_machine`, `sell_machine`, `sell_structure`, `buy_land`,
-`sell_land` and `order_input` into recorded purchase basis, prepaid-expense
-accounting, depreciation and cash; verify asset identity/cost/basis persist once
-and a rejected purchase leaves no residue.
-
-Public tools: `buy_machine` (`M/A/E`), `sell_machine` (`M/A/E`),
-`build_structure`/`sell_structure` (`M/A/E`), `buy_land`/`sell_land` (`M/A/E`),
-`order_input` (`M/A/E`).
+Persona action: time purchases to the election; verify asset identity, cost and tax
+basis persist once; verify a rejected purchase leaves no basis or ledger residue.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | Single entries: `buy_machine` order 44 / `sell_machine` 45 (`machinery.ts:831, 1460`), `sell_structure` 46.6 (`structures.ts:191`), `buy_land`/`sell_land` (`leases.ts:770, 1044`), `order_input` 51 (`inputs.ts:158`). No duplicate registrations. **source-verified** |
-| Reachable | PASS | Phase `M/A/E`; cash/capacity gates are inside handlers and return domain codes, not hidden availability; no `available`/`prerequisite` gate blocks these tools. **source-verified** |
-| Executed | PASS (tools) / FAIL (basis parity) | `buy_machine` posts `Equipment purchase <equipmentId>` (`machinery.ts:1250–1267`) and calls `buyMachine` → `recordPurchaseBasis` under `machineId` (`equipment-acquisition.ts:48–75`). `buy_land` records `landBasisKey(parcel.id)` basis (`leases.ts:921–925`). `build_structure` posts `Build structure/…` but **no `Structure purchase` memo** (`infrastructure-assets.ts:592–605, 798–813, 859–875`) — see TAX-07. **source-verified** |
-| Effective | FAIL (partial) | Machines and land produce recorded basis and feed `recordedPurchaseBasisCents` (`tax.ts:78–107`); structures do not. `order_input` books prepaid expenses through `input-market.ts` (`supplierOrderFill` etc., 448/927/1089), which `stateDerivedTaxPosition` caps at 50% of ordinary income via `prepaidInputCapCents`. **source-verified** — TAX-07 |
-| Observable & recoverable | PARTIAL | Insufficient cash returns `INSUFFICIENT_CASH`/`INSUFFICIENT_FUNDS` with `enablingTool:'borrow_operating_line'` (`machinery.ts:1146–1155`; `finance-tax.ts:63–72`); rejected purchase returns original state (no basis/ledger residue) — verified in `buy_machine` (`machinery.ts:1146–1156`). Machine disposal basis-gap notice `BASIS_MISSING` is emitted (`tax.ts:1382–1389`). **source-verified** |
-| Settled & durable | FAIL | A sold machine leaves its `tax_basis:<machineId>` in funds, and the Night `recordPurchaseBasesFromLedger` re-records a second basis under the catalog `equipmentId` after the machine is removed, so `recordedPurchaseBasisCents` counts both → inflated §179/MACRS basis (TAX-06). Structure disposals never find a recorded basis (TAX-07). **source-verified** |
-| Repeatable & economical | NOT VERIFIABLE | No runtime season; double-basis and structure-gap effects are source-derived, not probed. **source-verified / not verifiable** |
+| Gate | Tool / action | Schema (provider) | Availability | Handler | Engine mutation | Night caller | Persisted truth | Observation | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `buy_machine` (machinery / `buy`, `M/A/E`, order 45) | catalog machine args | phase `M/A/E`; cash check | `machinery.ts` | `buyMachine` (`equipment-acquisition.ts`) posts `Equipment purchase <equipment.id>` with `equipment` debit / cash-or-loan credit | `postTaxDepreciationNight` (Night) | `machinery.machines[].machineId`, `ledger`, `funds['tax_basis:<machineId>']` | purchase receipt includes `machineId`/`equipmentId` | `equipment` + cash | `buyMachine`; `recordPurchaseBasis` (`tax.ts:55`) | source-verified |
+| Exposed | `sell_machine` (machinery / `sell`, `M/A/E`, order 45) | machine selector | phase `M/A/E`; machine exists & off-farm | `machinery.ts` | posts `Equipment sale <equipmentId ?? machineId>`: cash debit, `equipment` credit (book value), `other_income` credit (gain) or `equipment_disposal_loss` debit | `applyPendingAssetSaleGains` (Night) | `ledger`, `asset_sale_tax:<postingId>` marker | `BASIS_MISSING` notice if no basis | cash + equipment | `sell_machine`; `applyPendingAssetSaleGains` (`tax.ts:1359`) | source-verified |
+| Exposed | `sell_structure` (machinery / `sell_structure`, `M/A/E`) | structure selector | phase `M/A/E`; structure exists | `structures.ts` | posts `Structure sale <structureId>`: cash debit, `structures` credit (booked cost), `other_income` gain or `losses` debit | `applyPendingAssetSaleGains` | `asset_sale_tax:<postingId>` marker | `BASIS_MISSING` notice | cash + structures | `sell_structure`; `applyPendingAssetSaleGains` | source-verified |
+| Exposed | `build_structure` (structures, `M/A/E`) | structure build args | phase/cash | `structures.ts` | posts `Build structure <id>` / `Build grain bin <id>` (no `Structure purchase ` memo) | none for basis | structure state only | none | `structures` + cash | `build_structure`; `recordPurchaseBasesFromLedger` (`tax.ts:541`) | source-verified |
+| Exposed | `buy_land` (leases / `buy_land`, `M/A/E`) | parcel/quote args | phase/cash/down-payment | `leases.ts:1059` | posts `Buy land <parcelId>` (`land` debit / cash + mortgage credit); `recordPurchaseBasis(landBasisKey(parcelId), totalCents)` | `applyPendingLandSaleGains` | `funds['tax_basis:land_basis:<id>']` | receipt `totalCents` | `land` + cash/mortgage | `buy_land`; `recordPurchaseBasis` | source-verified |
+| Exposed | `sell_land` (leases / `sell_land`, `M/A/E`) | parcel selector | phase | `leases.ts:1337` | posts `Sell land <id> (gain <g>c)` (`cash`/`prof_fees`/`rent`/`term_loan` debit, `land`/`other_income` credit) | `applyPendingLandSaleGains` -> `postLandSaleGain` | `land_sale_tax:<postingId>`, `funds['capital_gains']` | `CAPITAL_GAIN_RECORDED` notice | `other_income` -> `capital_gains` | `sell_land`; `postLandSaleGain` (`tax.ts:1078`) | source-verified |
+| Exposed | `order_input` (inputs / `order_input`, `M/A/E`, order 51) | `inputActionSchema('order_input')` | phase, stock, supplier standing, cash | `inputs.ts:158` -> `placeInputOrder` | posts `Order input <product>`: `prepaid_expenses` debit / cash credit; scheduled delivery | input delivery settle (separate) | `scheduled` item, `prepaid_expenses` | order receipt | `prepaid_expenses` asset | `placeInputOrder` (`input-market.ts:595`) | source-verified |
+| Reachable | all six | — | no hidden state; `buy_machine`/`buy_land` require cash (or financing), `set_tax_election` requires recorded basis | — | — | — | — | rejections named (`INSUFFICIENT_FUNDS`, `NO_BASIS`, …) | — | — | source-verified |
+| Executed | `buy_machine`, `buy_land` | — | — | — | basis persisted **once** under `tax_basis:<machineId>` / `tax_basis:land_basis:<parcelId>`; rejected purchase returns original `state` (no ledger/basis residue) | — | yes | — | — | `recordPurchaseBasis` idempotent on equal value | source-verified |
+| Effective | machine/structure disposal tax parity | — | — | — | **FAILS**: `sell_machine` memo uses `machine.equipmentId ?? machineId`; basis is stored under `tax_basis:<machineId>`. `applyPendingAssetSaleGains` looks up `tax_basis:<equipmentId>` → `0` → `BASIS_MISSING`, gain stays ordinary. `sell_structure` looks up `tax_basis:<structureId>`, but `build_structure` never records basis (no `Structure purchase ` memo) → `BASIS_MISSING`. Only land disposals actually reclassify | — | marker is still written so it is not retried | `BASIS_MISSING` notice | — | `applyPendingAssetSaleGains`, `recordPurchaseBasesFromLedger` | source-verified |
+| Effective | land capital gain | — | — | — | works only when held ≥365 days (`LONG_TERM_CAPITAL_GAIN_HOLDING_DAYS`); a same-season parcel flip stays ordinary income by design | — | — | `CAPITAL_GAIN_RECORDED` | `capital_gains` account (in `CHART_OF_ACCOUNTS`, `ledger.ts:90`) | `postLandSaleGain` | source-verified |
+| Observable | basis visibility | — | — | — | `get_tax_forms` shows `election.eligibleSpendCents` (aggregate basis) but no per-asset basis listing | — | — | `BASIS_MISSING` notice points at nothing (no enabling tool) | — | — | source-verified |
+| Settled/durable | basis survives tick/year | — | — | — | `funds` survive; **not consumed** (TAX-AF-01) | — | yes | — | — | `recordedPurchaseBasisCents` | source-verified |
+| Repeatable | second purchase | — | — | — | new asset id adds a new `tax_basis:` entry, so basis is added but never retired | — | — | — | — | — | source-verified |
 
-## Complete trace
+## Trace notes
 
-| Item | Detail | Evidence class |
-|---|---|---|
-| Public tool / action / schema | `buy_machine` reads `equipmentId`/`machineId`/`used`/`financed`/`optionIds`; `sell_machine` reads `machineId`; `sell_structure` reads `structureId` and echoes eight price/two transport keys as `ignoredArgs` (`structures.ts:245–248`); `buy_land`/`sell_land` read `parcelId` and ignore caller `salePriceCents`/`costBasisCents`; `order_input` reads product/quantity/delivery/refuge keys | source-verified |
-| Registration / availability | orders 44/45/46.6/51 etc.; domains `machinery`, `operations`, `leases`, `inputs`; M/A/E; `availableToolsForState` has no domain gate for them | source-verified |
-| Handler → engine mutation | `buy_machine`: `applyEffects` posts `Equipment purchase` debit `equipment`/credit `cash`, then `buyMachine(..., cashAlreadyPosted:true)` records basis. `buy_land`: `postLedgerEntry` debit `land`, credit cash/term_loan, `recordPurchaseBasis(state, landBasisKey(parcel.id), totalCents)`. `build_structure`: `buildFixedStructure`/`buildGrainBinStructure`/`buildFlowerCoolerStructure` post `Build …` memos, no basis. `order_input`: catalog price via `supplierOrderFill`, prepaid via `input-market.ts` | source-verified |
-| Scheduler / Night caller | `postTaxDepreciationNight` → `recordPurchaseBasesFromLedger` scans `Equipment purchase` and `Structure purchase` memos (`tax.ts:539–578`), called from `advanceFinancialLifecycles` (`financial-lifecycle.ts:394`), which runs first in the Night composer (`finance-system.ts:160` via `lifecycle-night.ts:34`). **source-verified** |
-| Persisted state & invariants | `programsState.funds['tax_basis:<id>']`; `tax_depreciation:<asset>`; `finance.cashCents`; ledger accounts `equipment`, `structures`, `land`, `prepaid_expenses`, `cash`. Invariants: ledger cash = finance cash, safe-integer sweeps, ID uniqueness (`state/invariants.ts#assertStateInvariants` 127). **source-verified** |
-| Observation | `get_nav_breakdown` prices `machinery`/`structures`/`land`/`prepaidExpenses` (`scoring.ts:812–814, 842–848`); `order_input` reports `dueDay`/`etaTick` | source-verified |
-| Ledger / NAV settlement | `postLedgerEntry` balanced posting (`ledger.ts:150–179`); NAV `computeNav` (`scoring.ts:1032`); land gain reclassified in `postLandSaleGain` (`tax.ts:1108–1224`) | source-verified |
-| Exact symbols | `equipment-acquisition.ts#buyMachine` 48 / `#sellMachine` 78; `tax.ts#recordPurchaseBasis` 55, `#recordedPurchaseBasisCents` 78, `#recordPurchaseBasesFromLedger` 539, `#applyPendingAssetSaleGains` 1359; `infrastructure-assets.ts#buildFixedStructure` 794 / `#buildGrainBinStructure` 855 / `#buildFlowerCoolerStructure` 592; `parcel-transfers.ts#parcelClosingCostsCents` 83 / `#parcelCapitalGainCents` 91 | source-verified |
+1. `buy_machine` calls `recordPurchaseBasis(state, machine.machineId, costCents)`
+   in `equipment-acquisition.ts` after a successful purchase; `sell_machine` emits
+   `Equipment sale ${machine.equipmentId ?? machineId}`. Because the sale memo
+   embeds the **catalog** id while the basis is keyed by the **instance** id,
+   `applyPendingAssetSaleGains` (`tax.ts:1359`) finds `basisCents = 0`, writes a
+   `BASIS_MISSING` notice and marks the posting processed. Net effect: a
+   catalog-purchased machine (`equipmentId` set, which is the normal `buy_machine`
+   path) is taxed as ordinary income on disposal, never capital gain.
+2. `build_structure` never emits a `Structure purchase ` memo, and
+   `recordPurchaseBasesFromLedger` (`tax.ts:541`) only reads that prefix (or
+   `Equipment purchase `); so structure basis is never recorded on either path.
+   `recordPurchaseBasesFromLedger`'s structure branch is dead code (TAX-AF-10).
+3. `buy_land` records the total cost (price + closing costs) keyed by
+   `tax_basis:land_basis:<parcelId>`; the sale memo `Sell land <parcelId> (gain …)`
+   matches that key in `postLandSaleGain`. The held-long-term gate uses the
+   `Buy land ` memo tick, so a parcel bought and sold in the same crop year stays
+   ordinary income (capital gain 0) and the `land_sale_tax:` marker still records it.
+4. `order_input` posts `prepaid_expenses` (an asset), not the tax
+   `prepaidInputCapCents` deduction. The tax "prepaid-input cap" in
+   `taxElectionState` is `prepaidInputCapCents(ordinaryIncome)` = 50 % of ordinary
+   income, with no link to `prepaid_expenses` at all (TAX-AF-11) — so ordering inputs
+   never changes the deduction.
+5. `postTaxDepreciationNight` (Night) computes `depreciationCents` from the acquired
+   `election`, caps it at the `equipment` ledger balance, and posts
+   `losses`/`equipment`; it returns early when `amountCents <= 0` (no marker, evaluated
+   every Night). It never posts the §179 expensing deduction to the ledger — the
+   expense exists only in the return math.
+6. Rejected purchases (`INSUFFICIENT_FUNDS`, `UNKNOWN_ID`, quote failure) return the
+   original state; no basis or ledger residue was found on those paths.
 
 ## Stage verdict
 
-**Partially functional.** Machine and land acquisitions record basis once and
-a rejected purchase returns untouched state, but (a) a sold machine can double
-its basis (TAX-06), (b) structures never create a depreciable basis because the
-only producers post `Build …` memos while the Night reader keys on
-`Structure purchase ` (TAX-07), and (c) machine/structure sale memo ids do not
-match the recorded basis key, making disposal-gain treatment timing-dependent
-(TAX-09). Runtime behavior was not re-probed.
+**Partially functional.** Purchase basis recording and land gain treatment are
+consistent and reject cleanly. Equipment and structure disposals cannot reach the
+capital-gain path, and the §179 basis is never consumed across years.

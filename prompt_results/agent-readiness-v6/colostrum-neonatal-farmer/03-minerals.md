@@ -1,33 +1,66 @@
-# Stage 3 — Minerals (`manage_livestock action=minerals` and deficiency aliases)
+# 03 — Minerals
 
-**Gate result:** Exposed ✓ / Reachable ✓ / Executed ✓ / Effective ✓ / Observable ✓ / Settled ✓ / Repeatable ✓ — **fully functional** for the mineral mechanic itself, with one Low hint drift. Claims **source-verified**.
+Trace `manage_livestock action=minerals`, the deficiency-recording aliases,
+inventory lots, quantity units, Night balancing and real correction of flags.
 
-## Full trace
+Evidence class: **source-verified**.
 
-| Field | Detail |
-|---|---|
-| Public tool / action | `manage_livestock action=minerals` (also aliases `mineral`, `mineral_supplement`, `supplement_minerals`); deficiency-recording aliases `set_mineral_deficiencies`, `set_deficiencies`, `record_deficiencies`, `assess_mineral_status` (follow-up layer); read-only `assess_mineral_status` tool. |
-| Exact schema | `manage_livestock` provider schema declares `inventoryLotId`/`lot_id`, `quantityKg`/`quantity`, `deficiencyFlags`/`deficiency_flags`, `clearDeficiencies` via `fallbackArgKeysFor('manage_livestock')` and `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts` lines 967–970, 1200–1276, `fallbackArgKeysFor` 1401–1420). `assess_mineral_status` is read-only `observe` order 2.01 (`w3-read-tools.ts#assessMineralStatusTool`). |
-| Registration / availability | `manage_livestock` is `livestockToolEntries` order 81, `M/A/E`, `available: state.livestock.length>0`, `prerequisite:'livestock'`; aliases are handler-table entries in `registry-livestock-followups.ts` lines 1608–1616, not duplicate registrations. |
-| Handler | `mineralsFollowup` (`registry-livestock-followups.ts` lines 688–891): resolves `inventoryLotId`, requires lot product `mineral-mix` or `sheep-mineral` and unit `kg`; validates finite positive `quantityKg <= lot.quantity`; debits the inventory lot; calls `supplementMinerals(herd, quantityKg, clock, [], mineralProductId)`; computes `mineralBalancingDose`; clears at most the single oldest real flag; `setMineralDeficiencies`. `deficienciesFollowup` derives flags from state (`deriveMineralDeficiencies`) and echoes caller flags as ignored. |
-| Engine mutation | `supplementMinerals` (`livestock-nutrition.ts#supplementMinerals`, lines 238–269) adds `quantityKg` to `herd.minerals.inventoryKg`, stamps `lastSupplementedYearIndex/Day`, `lastProductId`, retains remaining flags, +0.5 health. `applyMineralTick` (lines 163–195) consumes one daily need each tick and clears one flag at night when covered; `mineralBalancingDose` (lines 316–333) publishes that rule. |
-| Scheduler / Night caller | `livestock-tick.ts#advanceHerdForTick` calls `applyMineralTick` at lines 321–325 and publishes `MINERAL_BALANCED` notices at 326–338 when a flag clears. |
-| Persisted state & invariants | `HerdMineralState.inventoryKg` finite ≥0, `deficiencyFlags` array capped at 16 (`invariants-livestock.ts` lines 311–322). `MINERAL_KG_PER_HEAD_DAY = 0.02` (`livestock-nutrition.ts` line 34). |
-| Observation / alert | `mineralStatus` published by `get_herd_status` (CN-B resolved); `observe-alerts.ts` lines 3176–3186 publishes `mineral:deficiency` alert. **The alert names `supplement_minerals`, which is an action alias but not a registered tool** — CN-I (Low). The read tool `assess_mineral_status` publishes `coverDays` and state-derived severity. |
-| Ledger / NAV | Mineral lot value is debited from inventory (`quantityKg`/`valueCents` proportional) and credited into the herd reserve; no cash ledger post for the supplement itself (the lot already carries book value). Copper-vet cost is posted when poisoning occurs (stage 4). |
-| Exact source symbols | `livestock-nutrition.ts#mineralBalancingDose`, `#applyMineralTick`, `#supplementMinerals`, `#deriveMineralDeficiencies`, `#mineralStatus`, `#deficiencySeverity`; `registry-livestock-followups.ts#mineralsFollowup`, `#deficienciesFollowup`; `livestock-tick.ts` line 321; `w3-read-tools.ts#assessMineralStatusTool`; `observe-alerts.ts` lines 3176–3186. |
-| Evidence class | `source-verified` |
+## Gate matrix
 
-## Evidence matrix
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | `manage_livestock` action enum includes `minerals`; follow-up aliases `mineral`, `mineral_supplement`, `supplement_minerals`, `set_mineral_deficiencies`, `set_deficiencies`, `record_deficiencies`, `assess_mineral_status` | `MANAGE_LIVESTOCK_ACTIONS` (`registry-livestock.ts:3660`); follow-up table (`registry-livestock-followups.ts:1612–1620`) — source-verified |
+| Reachable | `manage_livestock` `phase:'M/A/E'`; needs an existing livestock lot (`inventoryLotId`) with product `mineral-mix` or `sheep-mineral` and `unit:'kg'` | source-verified |
+| Executed | `mineralsFollowup` (`:692`) → consume lot → `supplementMinerals` → `mineralBalancingDose` → `setMineralDeficiencies` | source-verified |
+| Effective | `herd.minerals.inventoryKg` grows; the oldest non-`minerals low` flag clears only when cover ≥ 2× daily need; Night tick `applyMineralTick` consumes and balances | source-verified |
+| Observable | `get_herd_status.minerals`, observation `mineral` block, `mineral:deficiency` alert, `MINERAL_BALANCED` notice | source-verified |
+| Settled | inventory lot value is reduced (no cash posting: the original purchase was posted); no separate expense | source-verified |
+| Recoverable | missing/invalid lot → `INSUFFICIENT_INVENTORY` or `VALIDATION_ERROR` with `accepted` list; caller `clearDeficiencies` is echoed as `ignoredArgs` | source-verified |
+| Repeatable | flags re-derived by `deriveMineralDeficiencies` on each assessment; day-over-day inventory math | source-verified |
 
-| Material claim | Evidence class | Source | Result |
-|---|---|---|---|
-| Deficiency flags are state-derived, not caller-forged | source-verified | `deriveMineralDeficiencies`; caller flags echoed ignored | Confirmed |
-| Dose units kg and lot quantity consumed | source-verified | `mineralsFollowup` lines 722–742 | Confirmed |
-| Night balancing clears a real flag | source-verified | `applyMineralTick`; `livestock-tick.ts` 321–338 | Confirmed |
-| Mineral correction changes health/deficiency state | source-verified | `supplementMinerals` + `setMineralDeficiencies` | Confirmed |
-| Alert enabling tool resolves to a registered tool | source-verified | `observe-alerts.ts` 3178/3183 | **No — CN-I (Low)** |
+## Trace
 
-## Stage verdict
+- **`mineralsFollowup`** (`registry-livestock-followups.ts:692`):
+  - lot gate: `lot.productId ∈ {mineral-mix, sheep-mineral}` and `unit === 'kg'`;
+    otherwise `INSUFFICIENT_INVENTORY` with `accepted`.
+  - `quantityKg` must be positive and ≤ `lot.quantity`; otherwise
+    `VALIDATION_ERROR {quantityKg, availableKg}`.
+  - consumes the lot (value prorated), calls `supplementMinerals(herd, qty,
+    clock, [], productId)` (`livestock-nutrition.ts:238`) → adds `inventoryKg`,
+    stamps `lastSupplementedYearIndex/Day`, `lastProductId`, +0.5 health.
+  - `mineralBalancingDose` (`:316`) returns `doseKg = round(dailyNeed*1000)/1000`
+    and `clearsFlag = oldest real flag` only when `flags.length>0 && dailyNeed>0
+    && inventoryKg >= dailyNeed*2`; otherwise `doseKg 0`.
+  - `setMineralDeficiencies` filters the cleared flag; caller flags are never
+    accepted (`clearDeficiencies` echoed in `ignoredArgs`).
+  - Returned `minerals` + `balance` are re-derived via `mineralStatus` /
+    `mineralBalanceReport`.
+- **Deficiency recording (`deficienciesFollowup`, `:898`)**: ignores any caller
+  `deficiencyFlags`/`flags`/`deficiencies` (echoed as `ignoredArgs`) and writes
+  `deriveMineralDeficiencies(herd)` (`livestock-nutrition.ts:288`): `minerals low`
+  when `inventoryKg < 2×dailyNeed`, `low condition` when `conditionScore < 2.5`,
+  `poor health` when `healthPct < 60`; deduped and capped at 16.
+- **Daily/Night effect (`applyMineralTick`, `:163`, called from
+  `livestock-tick.ts:326` → `thermalReserveForHerd`):** subtracts
+  `head × 0.02 / 4` per phase; sets/clears `minerals low` at
+  `inventoryKg < dailyNeed×2`; on `night`, if cover ≥ 2× daily need and a real
+  flag exists, consumes one extra daily need and clears the oldest flag, emitting
+  a `MINERAL_BALANCED` notice (`livestock-tick.ts:329`). `deficiencySeverity`
+  (`:196`) excludes `minerals low` and counts real flags /3 (capped 1) → the
+  Night health penalty at `herdSufficiency` (`livestock-tick-helpers.ts:303`).
+- **Persistence/invariants:** `HerdMineralState` (`herd-care-state.ts:57`);
+  `deficiencyFlags` bounded to 16 (`invariants-livestock.ts:317–320`);
+  `inventoryKg >= 0`; `copperDoseStamps` bounded to 16 and unique (`:167–178`).
+- **Caller-controlled economics:** `clearDeficiencies` cannot settle; `quantityKg`
+  cannot exceed the lot; the lot's own `valueCents` prices the consumption.
 
-Fully functional for the mechanic. One Low drift (CN-I) in the agent-facing hint; no core-loop blocker.
+## Outcome
+
+The mineral stage is **functional**: state-derived deficiencies, lot-bound dosing,
+Night consumption and the balancing loop all persist and are visible. Remaining
+friction is Low: flags other than `minerals low` are only refreshed when
+`assess_mineral_status` is called, so the *Night* health penalty can stay applied
+to a stale flag until the agent re-assesses. No blocking defect.
+
+Open findings: none blocking; see CN-M (invariant coverage) and the stale-flag
+note in `findings-and-fixes.md` (CN-P).

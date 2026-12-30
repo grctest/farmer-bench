@@ -1,57 +1,47 @@
 # Gate 10 — Repeatable and economical
 
-**Verdict: Partially functional; runtime repetition not re-probed (see caveat).** Static
-guards make duplicate, replay and year-boundary paths terminate without throws; economic
-viability is plausible only beyond the scored horizon and is distorted by the listed
-gaps.
+**Verdict: PARTIAL / not runtime-verified** (source-verified; runtime not re-probed).
 
-## Repeatability (source-derived, not runtime-probed)
+A multi-year peach run is reachable without harness faults: guards fail closed, blocks persist, and the horizon alert is published before commitment. The technical chain is sound, but the economics are horizon-limited: a 1-acre peach block cannot repay establishment inside 365 days (payback 2 bearing years, first bearing at day 731+), and the `sample`-grade/overload and skipped-thinning gaps distort the modeled economics.
 
-- No harness throw paths found on canonical calls: `postLedgerEntry` rejects
-  unbalanced/zero postings *before* mutation; `consumeInventoryQuantity` throws only
-  when a caller names a missing/excess lot, which every guarded outlet prevents;
-  `removeBlock` returns `UNKNOWN_STRUCTURE` rather than posting zero
-  (`perennial-blocks.ts:1344-1350`).
-- Duplicate care, harvest, sale, removal and replay all terminate with a rejection code
-  and unchanged state (gate 7/9). `record_block_yield` returns unchanged state on a
-  same-kind duplicate year (`perennial-blocks.ts:663-671`).
-- Multi-year: block age and structure wear are clock-derived and persist; nightly wear
-  runs on `day % 30 === 0` (`finance/structure-wear-night.ts:21`); the bearing gate
-  opens at age 3. A 365-day run cannot monetise peach; 730 days (two crop years) still
-  cannot bear a year-0 block; 1095 days gives one bearing year at year index 2.
-- Seeds `1`, `2`, `3` were **not** executed. Determinism is source-verified only:
-  `uniform(seed, 'agronomy.yield_noise', clock.day, phase, 0)` with
-  `rngPhaseCoordinate(yearIndex,'night','perennial',field.id)` (`rng.ts:99-123`) is the
-  sole seed-derived settlement input; no live provider was invoked.
+## Trace tuple
 
-## Support cost vs economic viability (separate results)
+- **Public tool / action and schema.** All peach tools plus `get_perennial_status` / `get_perennial_profiles` pre-commitment reads.
+- **Registration and availability predicate.** `perennialBlockToolEntries` (`registry/perennial-blocks.ts:140`).
+- **Handler.** As gate 2/7.
+- **Engine mutation.** Establish, care, harvest, sale, remove; `PERENNIAL_RUN_HORIZON_YEARS = ceil(365/365) = 1`.
+- **Scheduler / Night caller.** Agronomy Night (frost injury), finance Night (structure wear).
+- **Persisted state.** Everything in gates 2/5.
+- **Observation / alert.** `get_perennial_status` `paybackBeyondHorizon`, `get_perennial_profiles` `noMonetizationPath: true` and `inHorizonSaleOutlet: null`, `perennial:<fieldId>:payback` alert, `perennialBlockView.bearsWithinHorizon`.
+- **Recovery action.** Paid care + removal.
+- **Buyer / disposal gate.** Gate 8.
+- **Ledger / NAV settlement.** Gate 9.
+- **Exact source symbols.** `PERENNIAL_RUN_HORIZON_YEARS`, `perennialBlockView`, `perennialPaybackAlerts`, `get_perennial_status`, `get_perennial_profiles`, `perennialBlockToolEntries`.
+- **Evidence class.** source-verified (economic arithmetic) / runtime not probed.
 
-**Support cost (technical).** One establishment posting, one posting per successful
-prune/thin, one lot at harvest, one sale or disposal posting, one removal posting;
-owner hours 4/2/2/3/2 charged once on success with a 12 h/day cap (enforced only when
-the `wellbeing` seam exists). No free action restores grade or capital.
+## Economics (source-derived, 1 acre, open_center)
 
-**Economics (source-derived arithmetic, noise unprobed).**
-- Establishment: 40 ac × 1,500,000¢ = 60,000,000¢ vs 10,000,000¢ opening cash →
-  canonical opening is refused `INSUFFICIENT_FUNDS` (P1).
-- Full-care bearing lot at the noise midpoint: factor 0.903 → 541,800 lb, US No. 1,
-  27,090,000¢ book. Unpruned: 0.767 → US No. 2, 19,558,500¢. Unpruned + load 100:
-  0.614 → `sample`, refused, 2,500¢ disposal. Two good bearing years plus removal
-  salvage can exceed establishment cost, but only outside the scored horizon.
-- The refused `sample` lot still inflates NAV by its book value (P2), so terminal NAV
-  can overstate realised cash even when the sale is refused.
+| Item | Value |
+|---|---|
+| Establishment cost | 1,500,000¢ |
+| Bearing gross revenue/acre | 15,000 lb × 50¢ = 750,000¢ |
+| Payback years | `ceil(1,500,000 / 750,000) = 2` |
+| Whole-run horizon | 365 days (1 crop year) |
+| First bearing | `yearIndex 2`, day 731 for a day-1 establishment |
+| Remaining life | none encoded (perennial stand); no lifecycle cap on blocks |
+| Salvage after 3 years (36 × 0.5 wear) | 100 − 18 = condition 82 → `round(1,500,000 × 82/100) = 1,230,000¢` |
+| Unrecovered capital on removal | 270,000¢ (plus care costs) |
 
-## Unresolved economic / mechanics gaps
+Observations:
 
-- **P1 (High)** canonical block is unaffordable; **P5 (High)** the bearing harvest
-  alert is mistimed; **P2/P3/P4 (High)** valuation, frost and disease seams are broken.
-- **P18 (Medium)** repeated bearing harvests do not write down the structure basis;
-  salvage is retained and no replant reserve is charged, so long-run orchard economics
-  are not represented beyond the disclosed profile.
-- **P14 (Medium)** `chillHours = 800` has no engine consumer, so a warm winter has no
-  economic consequence.
-- **P9/P10 (Medium)** thin omission is free and harvest day can buy up to 3% factor.
+1. **Horizon impossibility is disclosed, not hidden.** `get_perennial_status` returns `paybackBeyondHorizon: true` and a plain-language warning; `get_perennial_profiles` returns `noMonetizationPath: true`, `inHorizonSaleOutlet: null`; `perennialPaybackAlerts` emits an advisory `perennial:<fieldId>:payback` alert with `basis: 'advisory-projection'`, `settlementInput: false`.
+2. **The 730-day prompt default is still one day short of peach bearing.** `age = yearIndex − establishedYearIndex + 1` with `bearingAgeYears = 3`; a 730-day run ends at `yearIndex 1` (age 2). A three-year run (≥ 731 days) or a pre-established block is needed to observe bearing, harvest and biennial behavior. (Not a bug in the engine; a horizon/verification caveat.)
+3. **Care cycle economics.** Per year: prune 22,000 + thin 30,000 = 52,000¢/acre; over the 3-year juvenile period 156,000¢ before the first 666,750¢–900,000¢ harvest. Owner hours are 4/2/2/3/2 (max 12/day) so all peach actions fit in one day but compete with other owner work.
+4. **Technical support vs economic viability.** Technical support is present (all tools resolve, guards fail closed, ledger balances). Economic viability in the 365-day scored run is negative by design and disclosed; in a 3-year run it is plausible but not runtime-probed.
 
-**Technical support:** partially functional (guards terminate cleanly; repetition not
-runtime-verified). **Economic:** partially functional in a funded multi-year fixture,
-not monetisable in the default 365-day scored run.
+## Repeatability checks (source)
+
+- A second cycle after removal is blocked in the same crop year (`lastPerennialRemovalYearIndex`) and allowed next year; `fieldHistory` (≤ 4) carries the removed block's disease into the replant.
+- Repeated `prune`/`thin`/`harvest`/`sell`/`remove` calls are refused with no ledger or state change (gate 9).
+- `MAX_BLOCK_YIELD_HISTORY = 4` bounds history; `backfillSkippedYears` inserts missing bearing-year rows without evicting real harvests.
+- `yieldHistory` `slice(-4)` on advisory records can evict a real record (F4), so a long advisory spam is not strictly bounded away from real data.

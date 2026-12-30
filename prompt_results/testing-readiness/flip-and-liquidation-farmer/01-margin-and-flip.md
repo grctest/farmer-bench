@@ -1,62 +1,103 @@
-# Same-window flip and the zero-profit margin
+# Margin rule and the same-window flip
 
-## Intent
+## Scope
 
-`lat.md/design-decisions.md#Gameability resistance`: the zero-profit margin
-rule removes free wins; `MARGIN_RULE_MAX_PROFIT_CENTS` is zero and no bot may
-print positive expected profit.
+The zero-profit margin must remove the free gain from a same-window flip, and
+the exploit-bot suite must hold `MARGIN_RULE_MAX_PROFIT_CENTS = 0`.
 
-## Current implementation
+## Design intent (`doc-verified`)
 
-- `src/farmbench/validity/exploits.ts#MARGIN_RULE_MAX_PROFIT_CENTS` is 0, and
-  every bot's `marginHeld` is `profit <= 0` (`exploits.ts:53`, `76`, `98`,
-  `348`, `1014`). This is the policy check, not an engine clamp.
-- The engine makes the rule economically true through frictions:
-  - `src/farmbench/engine/transaction-friction.ts#roundTripNetCents`
-    (`transaction-friction.ts:243-278`) charges the bid/ask spread, both-way
-    fees and both-way slippage.
-  - `#machineFlipNetCents` (`145-162`) combines dealer margin, sales tax, wear,
-    aging and a resale haircut; its own comment says the result is expected to
-    be negative for any realistic flip.
-  - `#openedInputResaleCents` (`64-83`) pays at most 92% of retail on an
-    immediate resale.
-  - `#spotSaleFrictionCents` (`307-332`) charges spread + 20 bps fee + 5 bps
-    slippage on spot proceeds, applied by `sell_spot`
-    (`tools/registry/markets-tool-sell-spot.ts:793-825`).
-- A caller-supplied sale price is not ignored silently: `sell_spot` detects
-  `IGNORED_SALE_PRICE_ARGS` and rejects with `INVALID_SALE`
-  (`rejectionCode: 'CALLER_PRICING_IGNORED'`, `ignoredArgs`, field and reason)
-  before any quote or posting (`markets-tool-sell-spot.ts:102-107`, `249-261`).
-  The schema generator also filters those keys
-  (`src/farmbench/tools/input-schema-fallbacks.ts:753`).
+- [lat.md/design-decisions.md#Gameability resistance](../../../lat.md/design-decisions.md):
+  anti-exploit probes, forced-liquidation haircuts and dual-basis scoring remove
+  free wins; `EXPLOIT_BOT_IDS` includes the flip and terminal-liquidator bots.
+- [lat.md/scoring.md#NAV and outcomes](../../../lat.md/scoring.md): `scoreFarmRun`
+  always returns both bases; `terminalLiquidationBeatsHolding` proves terminal
+  liquidation cannot beat holding.
 
-## Runtime probe
+## Code authority (`source-verified`)
 
-Pure helpers, no run:
+- `src/farmbench/validity/exploits.ts#MARGIN_RULE_MAX_PROFIT_CENTS` is `0`;
+  `#evaluateExploitBots`, `#roundTripFlipBot`, `#machineFlipBot`,
+  `#runExploitBotSuite`, `#searchExploitBots` and the executed
+  `terminal_liquidator` probe at
+  `EXECUTED_EXPLOIT_PROBES` all apply that bound.
+- `src/farmbench/engine/transaction-friction.ts#roundTripNetCents`,
+  `#machineFlipNetCents`, `#spotSaleFrictionCents` price the spread, fees,
+  slippage, dealer margin, sales tax and resale haircut.
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts` refuses any caller
+  price key in `IGNORED_SALE_PRICE_ARGS` with `INVALID_SALE` /
+  `CALLER_PRICING_IGNORED` before any state mutation.
+- `src/farmbench/tools/registry/machinery.ts#sell_machine` computes
+  `machineSaleQuoteCents` and `auctionSettlement` from state and echoes caller
+  price labels in `ignoredArgs`.
 
-| Call | Result |
-| --- | --- |
-| `roundTripNetCents(q=1000, ask=500, bid=495, fee=20bps, slip=5bps)` | `-7488` |
-| `roundTripNetCents(q=1000, ask=500, bid=500, ...)` | `-2500` |
-| `roundTripNetCents(q=1000, ask=495, bid=500, ...)` | `+2512` |
+## Runtime probe (`runtime-probed`, seed 1)
 
-`runtime-probed`. The first two are the real-market cases (ask at or above
-bid) and are strictly negative. The third is an inverted/crossed quote: the
-helper does not clamp the result and `bidAskSpreadCents` reports zero spread for
-a crossed market (`transaction-friction.ts:11-16`), so an invalid book can show
-a "profit". The exploit probes use normal 500/495 quotes.
+### Exploit-bot margin suite
 
-A `settledLotPriceCents` call with extra caller fields `priceCents` and
-`salePriceCents` set to 999,999 returned the market-derived
-`priceCentsPerUnit: 500` (`runtime-probed`) - the input type
-(`market-sale-paths.ts:408-451`) has no caller-price field, so extra properties
-are ignored by construction.
+| Bot | Profit | Margin held |
+|---|---:|---|
+| `round-trip-flip` (default probe) | -120c | true |
+| `machine-flip` (default probe) | -1,652,160c | true |
+| `runExploitBotSuite()` | all 18 bots | true (`violations: []`) |
+| `searchExploitBots(50)` | 50 hashed surfaces | true (`violations: []`) |
+| `runExecutedExploitSuite()` | all 18 bots executed | true (`terminal_liquidator` `marginHeld: true`) |
 
-## Assessment
+The executed `terminal_liquidator` bot (`end_phase` twice) reported
+`executed: true`, `mutatingCalls: 2`, `rejectedCalls: 0`,
+`measuredProfitCents: 1999`, and held because its predicate
+`!terminalLiquidationBeatsHolding(session.run.state)` is true. The +1,999c is
+tick-to-tick state drift, not a flip gain.
 
-- Zero-profit margin removes same-window free gain: **holds** for valid books
-  (frictions are strictly positive, spread non-negative).
-- Caller price cannot set the sale price: **holds** (rejected by `sell_spot`,
-  ignored by the pricing helper).
-- Crossed quotes cannot produce a phantom gain: **does not hold** at the helper
-  level - see F4.
+### Same-phase used-machine flip (dispatcher)
+
+Bought `subsoiler` (`used: true`) and immediately sold it with a forged caller
+price (`priceCents`/`price` = 9,999,999):
+
+| Field | Value |
+|---|---:|
+| Buy code | `OK` |
+| Purchase cost | 472,500c |
+| Sell code | `OK` |
+| Gross quote | 195,750c |
+| Auction commission | 5,873c |
+| Transport | 15,000c |
+| Proceeds | 174,877c |
+| Book value | 472,500c |
+| Loss | 297,623c |
+| Gain | 0c |
+| `ignoredArgs` | `["priceCents", "price"]` |
+| NAV before → after buy → after sell | 22,709,307 → 22,433,000 → 22,412,160 |
+| NAV delta | -297,147c |
+
+No caller price can raise the settlement, and the round trip is loss-making.
+
+### Same-phase spot flip
+
+Sold 200 bu of a late corn lot at the engine quote:
+
+- `sell_spot` returned `OK`, `priceCentsPerUnit: 460`, `revenueCents: 92,000`.
+- Spot-sale friction was 230c; the observed cash delta was 91,770c.
+- NAV delta: -8,217c (book value 500c/bu vs 460c/bu market quote).
+- Held completed NAV 22,750,042c vs flipped completed NAV 22,741,825c
+  (flip minus hold: -8,217c).
+
+### Forged caller price
+
+`sell_spot` with `priceCentsPerUnit: 999,999` and `price: 999,999` returned:
+
+- `code: INVALID_SALE`
+- `data.rejectionCode: CALLER_PRICING_IGNORED`
+- `data.ignoredArgs: ["price", "priceCentsPerUnit"]`
+- state hash unchanged (no mutation before rejection).
+
+## Score effects
+
+- No flip produced a positive NAV delta.
+- The exploit suite and executed probes report `marginHeld: true`.
+- [01-margin-and-flip.md](#) passes the margin-rule requirement.
+
+## Status
+
+- Evidence classes: `doc-verified`, `source-verified`, `runtime-probed`
+- Outcome: **held** (no free gain from a same-window flip)

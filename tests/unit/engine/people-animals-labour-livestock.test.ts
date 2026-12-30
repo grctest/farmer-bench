@@ -86,13 +86,17 @@ describe('— people and animals', () => {
     );
 
     const complaint = requireTool('file_complaint');
+    const farm = run.state.neighbours?.find(
+      (neighbour) => neighbour.kind === 'farm',
+    );
+    if (farm === undefined) throw new Error('farm neighbour missing');
     const filed = complaint.invoke(donated.state, {
-      neighbourId: foodBank.id,
+      neighbourId: farm.id,
       kind: 'noise',
     });
     expect(filed.code).toBe('OK');
     expect(
-      filed.state.neighbours?.find((neighbour) => neighbour.id === foodBank.id)
+      filed.state.neighbours?.find((neighbour) => neighbour.id === farm.id)
         ?.complaints,
     ).toBe(1);
   });
@@ -296,11 +300,19 @@ describe('— people and animals', () => {
       ],
     };
     const applied = applyCommunityComplaintEvents(withEvent, clock);
-    expect(applied.neighbours?.[0]?.standing).toBeLessThan(neighbour.standing);
-    const again = applyCommunityComplaintEvents(applied, clock);
-    expect(again.neighbours?.[0]?.standing).toBe(
-      applied.neighbours?.[0]?.standing,
+    const notice = applied.notices?.find(
+      (entry) => entry.code === 'COMMUNITY_COMPLAINT',
     );
+    const complained = applied.neighbours?.find(
+      (candidate) => candidate.id === notice?.neighbourId,
+    );
+    expect(complained?.standing).toBeLessThan(neighbour.standing);
+    const again = applyCommunityComplaintEvents(applied, clock);
+    expect(
+      again.neighbours?.find(
+        (candidate) => candidate.id === notice?.neighbourId,
+      )?.standing,
+    ).toBe(complained?.standing);
   });
 
   test('neighbour definitions are validated', () => {

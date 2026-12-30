@@ -1,0 +1,2 @@
+{"label":"partial enrollment 39/40 acres","code":"OK","amountCents":253500,"fieldEnterpriseUse":null,"fieldEnrolledAcres":39,"statusEnrolledAcresByField":{"fieldId":"F-001","enrolledAcres":39,"croppableAcres":1}}
+{"label":"plant 40 acres on a 39-acre easement","code":"INSUFFICIENT_INVENTORY","data":{"workOrderId":"WO-001","productId":"seed-corn","requiredQuantity":400000,"availableQuantity":0,"enablingTool":"order_input"}}

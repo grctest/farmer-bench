@@ -1,47 +1,78 @@
-# Stage 5: Settlement
+# Stage 5 — Settlement
 
-**Stage verdict: Fully functional** — every source-verifiable gate passes for a feed-mill hauled lot. Evidence class: **source-verified**. No runtime probe was performed.
+## Scope
 
-Entity-specific question: does delivery consume capacity once, post freight and proceeds once, and does NAV count the lot once?
+Delivery consumes capacity once, posts freight and proceeds once, and NAV counts the lot once.
+
+## Verdict
+
+**Partially functional (source-verified; economic result not re-probed).**
+
+- **Freight once:** `haul_load` computes `freightCents` from `haulsDistanceKm(dest)` and posts
+  `Haul freight: <orderId> to <dest>` as a `marketing` debit / `cash` credit in the same call
+  (`src/farmbench/tools/registry/logistics.ts:1282-1325`).
+- **Handling once:** `applyHaulWorkOrder` posts the handling fee and mints the received lot behind
+  `hasHaulReceipt(state, order.id)` (`src/farmbench/engine/crop-haul.ts:474-478,559-600`), so a
+  second completion hook in the same tick cannot double-post.
+- **Proceeds once:** `settle_elevator` derives `ticketId = elevatorSettlementTicketId(...)`, checks
+  existing `state.elevator.settlements` for either the derived or echoed id before any lookup/post
+  (`logistics.ts:1510-1553`), reconciles the ticket to posted cash with
+  `settlementCashReconciliation` (`line 2137`), and records the ticket with
+  `persistElevatorSettlement` (`line 2154`). Partial settlements get a settled-bushel/ticket
+  suffix and their own replay guard (`lines 1744-1778`).
+- **NAV once:** `sellSpotLot` consumes the settled quantity from inventory
+  (`src/farmbench/engine/markets.ts:951+`), and `collectRawSums` sums `lot.valueCents` over the
+  remaining inventory (`src/farmbench/engine/scoring.ts:847-856`). The received lot carried the
+  source lot's value, so the haul does not change inventory value and settlement removes the lot
+  while crediting cash — no double count.
+- **Feed-mill-specific gap:** because `feed_mill` is not a market channel, `rankHaulDestinations`
+  returns no feed-mill offer, so `destinationRealizedPriceCents` has no selected offer and pays
+  the raw market quote with 0 premium and 0 basis (`src/farmbench/engine/elevator.ts:1232-1265`;
+  `settle_elevator` passes `ranked.some(...) ? ranked : []` at `logistics.ts:1680-1684`). The
+  settlement still names `feed_mill` as the buyer via `lot.buyerId`, and buyer standing/reputation
+  still move (`recordBuyerSale` at `line 2092`), but there is no feed-mill grade premium.
+- **Durability:** the ledger is persisted in `state.ledger`, the settlement record in
+  `state.elevator.settlements`, and neither is reset on the year boundary; `applyDeliveryWindowMisses`
+  removes a booking exactly once (`market-system.ts:1049`). Freight is posted when the haul is
+  *scheduled*, not when the work order completes; a failed/cancelled haul keeps the freight charge
+  (documented behavior; see `NOTICE-HAUL-SOURCE-UNAVAILABLE` in `crop-haul.ts`).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (class) |
-|---|---|---|
-| Exposed | PASS | `settle_elevator` (order 54, phase `M/A/E`), `haul_load` (order 18) and `schedule_delivery` (order 53) are registered tools (source-verified). |
-| Reachable | PASS | A bushel lot booked with `schedule_delivery dest=feed_mill`, hauled by `haul_load` and settled by `settle_elevator dest=feed_mill` is admitted by the handlers; the lot's `buyerId` carries the dest through Night (source-verified). |
-| Executed | PASS | `haul_load` consumes the same-day booking exactly once and posts freight once; `applyHaulWorkOrder` mints one received lot with a deterministic receipt id; `settle_elevator` posts proceeds once under a state-derived replay key (source-verified). |
-| Effective | PASS | Cash is posted by `sellSpotLot` at the state-derived `settledLotPriceCents` price; caller price/basis/premium are ignored and echoed in `ignoredArgs`; the ticket is reconciled to posted cash and fails closed on variance (source-verified). |
-| Observable and recoverable | PASS | `settle_elevator` returns `ticketId`, `settlementTicket`, `ticketLines`, `settlementCents`, `revenueCents`, `queuedBu`, `ignoredArgs`; a replay returns `ALREADY_SETTLED` with the receipt id (source-verified). |
-| Settled and durable | PASS | `persistElevatorSettlement` stores one record per ticket id in `state.elevator.settlements`; `elevatorSettlementTicketId` binds lot, year, day and work order, so retries and echoed ids cannot double-post. Ledger entries are monotonic `POST-` rows that survive the tick and year rollover (source-verified). |
-| Repeatable and economical | NOT VERIFIED (no probe) | Source proves one-shot posting and NAV identity; no fixed-seed second-truck season was re-probed. |
-
-## Complete trace
-
-| Field | Value |
+| Item | Evidence |
 |---|---|
-| Public tool | `schedule_delivery` → `haul_load` → `settle_elevator` (also `sell_spot` with `scheduleHaul: true` as the booking preflight) |
-| Handler | `logisticsToolEntries` → `schedule_delivery.invoke`, `haul_load.invoke`, `settle_elevator.invoke`; `markets-tool-sell-spot` preflight calls `scheduleHaulBooking` |
-| Mutation | `state.scheduled` booking consumed once by `haul_load`; one received lot minted by `applyHaulWorkOrder`; lot removed and cash/ledger posted by `sellSpotLot`; `state.elevator.settlements` appended once |
-| Night caller | `crop-completion.ts#applyHaulWorkOrder` (via `completeCropWorkOrder`) — posts the handling fee, moves bushels/value to a received lot with `storageStructureId: 'elevator'` and `buyerId: dest`, and removes the fulfilled booking |
-| Observation | `settlementTicket`/`ticketLines`, `settlementCents`, `revenueCents`, `queueWaitHours`, `queuedBu`, `buyerId`, `buyerReputationScore`, `ignoredArgs`, `ALREADY_SETTLED` on replay |
-| Ledger effect | Freight: `marketing` debit / `cash` credit once in `haul_load` (lines 1230–1246). Handling fee: `storage` debit / `cash` credit in `applyHaulWorkOrder` (crop-haul.ts lines 555–564). Proceeds: `sellSpotLot` posts `crop_sales`/`cash`; queue idle and grade dockage post once with balanced contra legs (lines 1945–1985). Reputation applied once per ticket by `applyReputationTermsToSettlement` |
-| Exact source symbols | `src/farmbench/tools/registry/logistics.ts#settle_elevator.invoke` (lines 1409–2165), `#scheduleHaulBooking` (advisory, line 593), `#persistElevatorSettlement` call (line 2027), reconciliation (lines 2007–2025); `src/farmbench/engine/elevator.ts#buildSettlementTicket` (line 922), `#elevatorSettlementTicketId` (line 1215), `#persistElevatorSettlement` (line 1237), `#settlementCashReconciliation` (line 1197), `#applyReputationTermsToSettlement` (line 1307), `#destinationRealizedPriceCents` (line 1270); `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (line 476), `#gradeDiscountFromPriceCents` (line 384); `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` (line 463); `src/farmbench/engine/scoring.ts#computeNav` (line 1032), `#collectRawSums` (line 766) |
-| Evidence class | source-verified |
+| Public tool | `settle_elevator` (M/A/E), `haul_load` (M/A/E) |
+| Handler | `settle_elevator` invoke (`logistics.ts:1486`); `haul_load` invoke (`logistics.ts:1019`) |
+| Mutation | inventory consumed by `sellSpotLot`; `state.elevator.settlements` appended; `state.finance.cashCents` recomputed from ledger |
+| Night caller | `applyDeliveryWindowMisses` (`market-system.ts:1049`); `futuresSettlementEntries` (`market-system.ts:1257`) is a separate futures seam near the same ledger, unchanged by this path |
+| Observation | settlement result `ticketLines`, `settlementCents`, `dest`, `buyerId`, `realizedPriceCentsPerBu`, `ignoredArgs` |
+| Ledger effect | haul: marketing debit / cash credit (freight); haul completion: storage debit / cash credit (handling); settlement: cash debit / crop_sales credit (proceeds) plus dockage adjustments |
+| Exact source symbol | `buildSettlementTicket` (`src/farmbench/engine/elevator.ts:884`), `computeNav` (`src/farmbench/engine/scoring.ts:1141`), `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:645`) |
+| Evidence class | `source-verified`; economic result not `runtime-probed` |
 
-## Entity-specific checks
+## End-to-end trace
 
-- Capacity consumed once at the canonical key: `schedule_delivery` writes `productId: dest` (canonical), `haul_load` reduces that scheduled quantity once (lines 1148–1168), and `applyHaulWorkOrder` removes the fulfilled booking by `dest` (crop-haul.ts lines 670–695) — **PASS** (source-verified).
-- Freight posts once: `haul_load` calls `postLedgerEntry` exactly once on the success path, after work-order creation and only when activation succeeds (rejected activation returns before the post, lines 1198–1228) — **PASS** (source-verified).
-- Proceeds post once: `settle_elevator` checks `state.elevator.settlements` for the derived `ticketId` or an echoed `suppliedTicketId` before any lot lookup or ledger write, returning `ALREADY_SETTLED` on a hit (lines 1449–1465), and `persistElevatorSettlement` refuses a duplicate id (elevator.ts lines 1241–1244) — **PASS** (source-verified).
-- Ticket authority: `buildSettlementTicket` prints each line and sums exactly to net; `settlementCashReconciliation` requires the ticket net to equal posted cash or the handler returns the unchanged state with `SETTLEMENT_RECONCILIATION_FAILED` (lines 2003–2026) — **PASS** (source-verified).
-- NAV counts the lot once: `applyHaulWorkOrder` reduces the source lot's quantity and value by `takeRatio` and adds one received lot carrying `takeValue`; `computeNav`'s `collectRawSums` sums `lot.valueCents` once over `state.inventory`; after sale the received lot is removed and cash rises — **PASS** (source-verified).
-- Grade and price are state-derived: `settledLotPriceCents` is the pricing authority and `gradeDiscountFromPriceCents` is the live rate-based haircut; caller `priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu`/`inspect` are echoed in `ignoredArgs` (lines 2108–2113) — **PASS** (source-verified).
-- Cross-year durability: the ticket id includes `yearIndex`/`day`/`workOrderId`; persisted settlement records and ledger postings are part of hashed farm state, so a year boundary does not reset the replay guard — **PASS** (source-verified).
-- Economic caveat: a feed-mill haul receives no channel premium/basis because it has no ranked offer (`destinationRealizedPriceCents` falls back to zero premium). This is tracked under `FM-NO-MATRIX-ROW`, not a separate settlement defect.
+1. `schedule_delivery dest='feed_mill' bushels=N` creates the day's delivery row, subject to the
+   6000 bu/day band and `SLOT_FULL` gate.
+2. `haul_load dest='feed_mill'` (or a booking-derived destination) requires a covering same-day
+   booking, debits freight, creates a `haul` work order, consumes the booking, and (when a machine
+   is bound) activates it.
+3. On work-order completion, `applyHaulWorkOrder` moves the bushels into a received lot
+   `L-<order>-ELEV` with `storageStructureId: 'elevator'`, `buyerId: 'feed_mill'`, carries quality
+   facts, posts the handling fee once, and clears any matching delivery booking
+   (`crop-haul.ts:467-700`).
+4. `settle_elevator lotId=L-...` resolves `dest = requestedDest || lot.buyerId || 'elevator'`
+   (`logistics.ts:1644-1652`), checks replay/standing/lien/graded/quality gates, computes
+   `settledLotPriceCents` (raw market quote with the counterparty multiplier;
+   `market-sale-paths.ts:645+`), applies drying/grade/DON dockage, posts proceeds via
+   `sellSpotLot`, reconciles the ticket against posted cash, and persists the record.
+5. NAV/end-of-run reads `collectRawSums` → `computeNav` (`scoring.ts:847,1141`): the settled lot is
+   gone from inventory; the cash proceeds remain in `state.finance.cashCents` through the year
+   boundary.
 
-## Findings
+## Assessment
 
-- No stage-specific finding beyond the pack-wide items in [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](README.md).
+- **Settled and durable:** passes for once-only posting and NAV counting.
+- **Buyer economics:** fails to price a buyer-specific feed-mill premium/basis (FM-01); source
+  arithmetic shows 24 km versus 18 km freight with no offset.
+- **Runtime:** not claimed; no fixed-seed dispatcher probe executed.

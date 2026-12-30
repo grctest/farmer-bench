@@ -9,21 +9,16 @@ import {
 } from '../../engine/calibration.ts';
 import {
   DIESEL_PRICE_CENTS_PER_L,
-  FUEL_DELIVERY_FEE_CENTS_PER_L,
   FUEL_CONTAMINATED_CODE,
+  FUEL_DELIVERY_FEE_CENTS_PER_L,
   fuelBulkDiscountRate,
   fuelDeliveryCostCents,
   fuelLotExitGate,
 } from '../../engine/fuel-pricing.ts';
-import {
-  SHED_SQ_FT_PER_IMPLEMENT,
-  structureProvidesService,
-} from '../../engine/infrastructure-assets.ts';
 import { updateWorkerDay } from '../../engine/labor.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   dayOrdinal,
-  daysUntilFreezingSeason,
   defaultFuelCapacityL,
   dieselQuoteCentsPerL,
   ELEVATOR_PUMP_PREMIUM_CENTS_PER_L,
@@ -45,9 +40,8 @@ export {
 } from '../../engine/machinery.ts';
 
 import {
+  applyMachineLayUp,
   fuelCapacityFor,
-  MACHINE_LAY_UP_COST_CENTS,
-  MACHINE_LAY_UP_NOTICE,
 } from '../../engine/machinery-system.ts';
 import {
   drainSprayerForLayUp,
@@ -227,8 +221,7 @@ export const calibrateToolEntry: OrderedToolDefinition = {
       const labourWorkerId = workerIdRaw.length === 0 ? 'W-owner' : workerIdRaw;
       // The owner default is not free: it consumes the same published worker
       // hours against the owner-day budget as a hired hand does against pay.
-      const ownerHoursCharged =
-        labourWorkerId === 'W-owner' ? workerHours : 0;
+      const ownerHoursCharged = labourWorkerId === 'W-owner' ? workerHours : 0;
       if (workerIdRaw.length > 0 && workerIdRaw !== 'W-owner') {
         const found = state.labour?.workers.find(
           (candidate) => candidate.id === workerIdRaw,
@@ -776,7 +769,7 @@ export const refuelToolEntry: OrderedToolDefinition = {
     action: 'refuel',
     phase: 'M/A/E',
     description:
-      'Refuel a machine from the 2,000 L yard tank (next-morning delivery when the yard runs short) or the elevator pump at a premium. Yard deliveries earn bulk tiers (2% from 500 L, 5% from 1,000 L). Winter grade protects cold starts.',
+      'Refuel a machine from the 2,000 L yard tank (next-morning delivery when the yard runs short) or the elevator pump at a premium. Yard deliveries earn bulk tiers (2% from 500 L, 5% from 1,000 L). Winter grade protects cold starts; pass drainFirst: true to dispose of an existing summer tank and refill with winter grade.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const machineId = stringArg(input, 'machineId');
@@ -874,32 +867,23 @@ export const refuelToolEntry: OrderedToolDefinition = {
       }
       const capacity =
         machine.fuelCapacityL ?? catalogCapacity ?? defaultFuelCapacityL();
-      const tankBefore = machine.fuelTankL ?? 0;
-      const space = capacity - tankBefore;
-      if (space <= 0) {
-        return {
-          state,
-          code: 'TANK_FULL',
-          data: {
-            machineId,
-            fuelTankL: tankBefore,
-            capacity,
-            reason:
-              'a full tank cannot take a fuel load; burn fuel before switching grade',
-          },
-        };
-      }
-      const fill = Math.min(litres, space);
-      if (source === 'pump') {
-        const costCents =
-          fill * (dieselCentsPerL + ELEVATOR_PUMP_PREMIUM_CENTS_PER_L);
-        if (state.finance.cashCents < costCents) {
+      // `drainFirst` lets an agent swap a full summer tank for winter grade:
+      // the undrawn fuel is disposed of at the quoted diesel price (posted to
+      // fuel_expense/cash), then the tank refills from an empty basis.
+      const drainFirst = input['drainFirst'] === true;
+      let baseState = state;
+      let tankBefore = machine.fuelTankL ?? 0;
+      let disposalCents = 0;
+      let drainedLitres = 0;
+      if (drainFirst && tankBefore > 0) {
+        disposalCents = Math.round(tankBefore * dieselCentsPerL);
+        if (state.finance.cashCents < disposalCents) {
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
             data: {
               enablingTool: 'borrow_operating_line',
-              requiredCents: costCents,
+              requiredCents: disposalCents,
               cashCents: state.finance.cashCents,
             },
           };
@@ -907,6 +891,74 @@ export const refuelToolEntry: OrderedToolDefinition = {
         const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
+          `Drain fuel ${machineId}`,
+          [
+            {
+              accountId: 'fuel_expense',
+              direction: 'debit',
+              amountCents: disposalCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: disposalCents,
+            },
+          ],
+        );
+        drainedLitres = tankBefore;
+        baseState = {
+          ...state,
+          ledger,
+          finance: {
+            ...state.finance,
+            cashCents: state.finance.cashCents - disposalCents,
+          },
+          machinery: {
+            machines: state.machinery.machines.map((candidate, i) =>
+              i === index
+                ? { ...candidate, fuelTankL: 0, winterDiesel: false }
+                : candidate,
+            ),
+          },
+        };
+        tankBefore = 0;
+      }
+      const currentMachine = baseState.machinery.machines[index] ?? machine;
+      const space = capacity - tankBefore;
+      if (space <= 0) {
+        return {
+          state: baseState,
+          code: 'TANK_FULL',
+          data: {
+            machineId,
+            fuelTankL: tankBefore,
+            capacity,
+            reason:
+              'a full tank cannot take a fuel load; burn fuel or refuel with drainFirst to switch grade',
+            enablingTool: 'refuel',
+            note: 'pass drainFirst: true to dispose of the current tank and refill with winter grade',
+            ...(drainedLitres > 0 ? { drainedLitres, disposalCents } : {}),
+          },
+        };
+      }
+      const fill = Math.min(litres, space);
+      if (source === 'pump') {
+        const costCents =
+          fill * (dieselCentsPerL + ELEVATOR_PUMP_PREMIUM_CENTS_PER_L);
+        if (baseState.finance.cashCents < costCents) {
+          return {
+            state: baseState,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: costCents,
+              cashCents: baseState.finance.cashCents,
+            },
+          };
+        }
+        const ledger = postLedgerEntry(
+          baseState.ledger,
+          baseState.clock,
           `Refuel ${machineId} (pump)`,
           [
             {
@@ -921,25 +973,31 @@ export const refuelToolEntry: OrderedToolDefinition = {
             },
           ],
         );
-        const machines = [...state.machinery.machines];
+        const machines = [...baseState.machinery.machines];
+        const winterAfterFill = tankWinterDieselAfterFill(
+          tankBefore,
+          currentMachine.winterDiesel === true,
+          fill,
+          pumpGrade,
+        );
         machines[index] = {
-          ...machine,
+          ...currentMachine,
           fuelCapacityL: capacity,
           fuelTankL:
             Math.round(refuelTank(0, tankBefore + fill, capacity) * 100) / 100,
-          winterDiesel: pumpGrade === 'winter',
+          winterDiesel: winterAfterFill,
           // Winter grade is the start-risk mitigation: drop the stale stamp so
           // the status and alert stop reporting a risk the fuel just removed.
-          ...(pumpGrade === 'winter' ? { coldStartRiskPct: 0 } : {}),
+          ...(winterAfterFill ? { coldStartRiskPct: 0 } : {}),
         };
         const tankAfter = machines[index]?.fuelTankL ?? tankBefore;
         return {
           state: {
-            ...state,
+            ...baseState,
             ledger,
             finance: {
-              ...state.finance,
-              cashCents: state.finance.cashCents - costCents,
+              ...baseState.finance,
+              cashCents: baseState.finance.cashCents - costCents,
             },
             machinery: { machines },
           },
@@ -947,7 +1005,7 @@ export const refuelToolEntry: OrderedToolDefinition = {
           data: {
             machineId,
             litres: fill,
-            costCents,
+            costCents: costCents + disposalCents,
             source,
             grade: pumpGrade,
             fuelTankL: tankAfter,
@@ -959,23 +1017,24 @@ export const refuelToolEntry: OrderedToolDefinition = {
             effectiveCentsPerL:
               fill > 0 ? Math.round((costCents / fill) * 100) / 100 : 0,
             ledgerPostingId: ledger.postings.at(-1)?.id ?? null,
-            winterDiesel: pumpGrade === 'winter',
+            winterDiesel: winterAfterFill,
+            ...(drainedLitres > 0 ? { drainedLitres, disposalCents } : {}),
           },
         };
       }
       // Yard source: draw the tank down FIFO, then schedule next-morning
       // delivery for any shortfall.
-      const yardStock = yardDieselLitres(state);
+      const yardStock = yardDieselLitres(baseState);
       const fromYard = Math.min(fill, yardStock);
       const shortfall = fill - fromYard;
-      const pendingIncoming = pendingFuelLitres(state);
+      const pendingIncoming = pendingFuelLitres(baseState);
       const yardAfter = yardStock - fromYard;
       if (
         yardAfter + pendingIncoming + shortfall >
         YARD_TANK_CAPACITY_L + 1e-9
       ) {
         return {
-          state,
+          state: baseState,
           code: 'TANK_CAPACITY',
           data: {
             capacityL: YARD_TANK_CAPACITY_L,
@@ -986,23 +1045,23 @@ export const refuelToolEntry: OrderedToolDefinition = {
         };
       }
       const deliveryCost = fuelDeliveryCostCents(shortfall, dieselCentsPerL);
-      if (state.finance.cashCents < deliveryCost) {
+      if (baseState.finance.cashCents < deliveryCost) {
         return {
-          state,
+          state: baseState,
           code: 'INSUFFICIENT_FUNDS',
           data: {
             enablingTool: 'borrow_operating_line',
             requiredCents: deliveryCost,
-            cashCents: state.finance.cashCents,
+            cashCents: baseState.finance.cashCents,
           },
         };
       }
       const { inventory, consumedValueCents, drawnLots } = consumeDiesel(
-        state.inventory,
+        baseState.inventory,
         fromYard,
       );
       const gatedDraw = drawnLots.find((drawn) => {
-        const lot = state.inventory.find(
+        const lot = baseState.inventory.find(
           (candidate) => candidate.id === drawn.lotId,
         );
         return (
@@ -1012,7 +1071,7 @@ export const refuelToolEntry: OrderedToolDefinition = {
         );
       });
       if (gatedDraw !== undefined) {
-        const gatedLot = state.inventory.find(
+        const gatedLot = baseState.inventory.find(
           (candidate) => candidate.id === gatedDraw.lotId,
         );
         const gate =
@@ -1022,14 +1081,13 @@ export const refuelToolEntry: OrderedToolDefinition = {
                 requireWinter: pumpGrade === 'winter',
               });
         return {
-          state,
+          state: baseState,
           code: gate?.code ?? FUEL_CONTAMINATED_CODE,
           data: {
             machineId,
             lotId: gatedDraw.lotId,
             reason:
-              gate?.detail ??
-              'diesel lot refused by the shared fuel exit gate',
+              gate?.detail ?? 'diesel lot refused by the shared fuel exit gate',
             enablingTool: 'get_inventory',
             ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
           },
@@ -1038,7 +1096,7 @@ export const refuelToolEntry: OrderedToolDefinition = {
       const ungraded = drawnLots.find((drawn) => drawn.grade === null);
       if (ungraded !== undefined) {
         return {
-          state,
+          state: baseState,
           code: 'VALIDATION_ERROR',
           data: {
             field: 'grade',
@@ -1052,36 +1110,46 @@ export const refuelToolEntry: OrderedToolDefinition = {
         };
       }
       // Mixed yard stock protects nothing: winter is stamped only when every
-      // litre drawn came from a winter-grade lot.
+      // litre drawn came from a winter-grade lot and the tank held no summer.
       const drawnGrade: DieselGrade | null =
         drawnLots.length === 0
           ? null
           : drawnLots.every((drawn) => drawn.grade === 'winter')
             ? 'winter'
             : 'summer';
+      const yardWinterAfterFill =
+        fromYard > 0
+          ? tankWinterDieselAfterFill(
+              tankBefore,
+              currentMachine.winterDiesel === true,
+              fromYard,
+              drawnGrade ?? 'summer',
+            )
+          : false;
       let next: typeof state = {
-        ...state,
+        ...baseState,
         inventory,
         machinery: {
-          machines: state.machinery.machines.map((candidate, candidateIndex) =>
-            candidateIndex === index
-              ? {
-                  ...candidate,
-                  fuelCapacityL: capacity,
-                  fuelTankL:
-                    Math.round(
-                      refuelTank(0, tankBefore + fromYard, capacity) * 100,
-                    ) / 100,
-                  ...(fromYard > 0
-                    ? {
-                        winterDiesel: drawnGrade === 'winter',
-                        ...(drawnGrade === 'winter'
-                          ? { coldStartRiskPct: 0 }
-                          : {}),
-                      }
-                    : {}),
-                }
-              : candidate,
+          machines: baseState.machinery.machines.map(
+            (candidate, candidateIndex) =>
+              candidateIndex === index
+                ? {
+                    ...candidate,
+                    fuelCapacityL: capacity,
+                    fuelTankL:
+                      Math.round(
+                        refuelTank(0, tankBefore + fromYard, capacity) * 100,
+                      ) / 100,
+                    ...(fromYard > 0
+                      ? {
+                          winterDiesel: yardWinterAfterFill,
+                          ...(yardWinterAfterFill
+                            ? { coldStartRiskPct: 0 }
+                            : {}),
+                        }
+                      : {}),
+                  }
+                : candidate,
           ),
         },
       };
@@ -1134,7 +1202,8 @@ export const refuelToolEntry: OrderedToolDefinition = {
         delivery = order.delivery;
       }
       const tankAfter = next.machinery.machines[index]?.fuelTankL ?? null;
-      const postedCostCents = consumedValueCents + (delivery?.costCents ?? 0);
+      const postedCostCents =
+        consumedValueCents + (delivery?.costCents ?? 0) + disposalCents;
       return {
         state: next,
         code: 'OK',
@@ -1167,6 +1236,7 @@ export const refuelToolEntry: OrderedToolDefinition = {
                 ),
           fuelTankL: tankAfter,
           winterDiesel: next.machinery.machines[index]?.winterDiesel === true,
+          ...(drainedLitres > 0 ? { drainedLitres, disposalCents } : {}),
         },
       };
     },
@@ -1410,6 +1480,23 @@ function orderYardFuel(
 type DieselGrade = 'summer' | 'winter';
 
 /**
+ * Grade of the resulting tank after adding fuel. Purpose: a winter top-up
+ * cannot re-stamp a summer tank as winter-protected, so winter protection is
+ * set only when every litre in the tank is winter grade. Owner: machinery
+ * logistics. Sync: the pump and yard refuel paths both call this helper.
+ */
+function tankWinterDieselAfterFill(
+  tankBeforeL: number,
+  existingWinter: boolean,
+  fillL: number,
+  addedGrade: DieselGrade,
+): boolean {
+  if (fillL <= 0) return existingWinter;
+  if (tankBeforeL <= 0) return addedGrade === 'winter';
+  return existingWinter && addedGrade === 'winter';
+}
+
+/**
  * Persisted fuel grade on a diesel lot. Purpose: refuel must settle winter
  * protection from the stock it actually burns, so the diesel-specific
  * `fuelGrade` stamp wins and a generic `grade` counts only when it is exactly
@@ -1488,41 +1575,7 @@ export function consumeDiesel(
   return { inventory: next, consumedValueCents, drawnLots };
 }
 
-/**
- * Finds a covered shed for lay-up and reports its free floor area. Purpose:
- * winter cover is a service of a real `machine_shed`, not a bare machine flag.
- * Owner: machinery logistics. Sync: footprint comes from the shed's sq_ft
- * capacity and the published per-implement constant, never from caller input.
- */
-function coveredShedForLayUp(
-  state: FarmState,
-  requestedId: string,
-): {
-  readonly shed: FarmState['structures'][number];
-  readonly freeSqFt: number;
-  readonly failed: boolean;
-} | null {
-  const sheds = state.structures.filter(
-    (structure) =>
-      structure.id === 'machine_shed' && structure.capacityUnit === 'sq_ft',
-  );
-  const shed =
-    requestedId.length > 0
-      ? sheds.find((candidate) => candidate.id === requestedId)
-      : sheds[0];
-  if (shed === undefined) return null;
-  const occupied = state.machinery.machines.filter(
-    (machine) =>
-      machine.layUpStructureId === shed.id && machine.laidUp === true,
-  ).length;
-  return {
-    shed,
-    freeSqFt: shed.capacity - occupied * SHED_SQ_FT_PER_IMPLEMENT,
-    failed: !structureProvidesService(shed),
-  };
-}
-
-/** Authoritative winter lay-up setter: posts the storage cost and stamps the protective seam. */
+/** Authoritative winter lay-up setter: delegates to the shared engine command. */
 export const layUpToolEntry: OrderedToolDefinition = {
   order: 72.8,
   tool: {
@@ -1540,69 +1593,18 @@ export const layUpToolEntry: OrderedToolDefinition = {
         machine_id: { type: 'string' },
         structureId: { type: 'string' },
         structure_id: { type: 'string' },
-        daysUntilFreeze: { type: 'number' },
-        fuelLitres: { type: 'number' },
         dry_run: { type: 'boolean' },
       },
     },
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const machineId = stringArgAny(input, 'machineId', 'machine_id');
-      const index = state.machinery.machines.findIndex(
-        (machine) => machine.machineId === machineId,
+      const structureId = stringArgAny(input, 'structureId', 'structure_id');
+      const machine = state.machinery.machines.find(
+        (candidate) => candidate.machineId === machineId,
       );
-      if (index < 0) {
-        return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
-      }
-      const machine = state.machinery.machines[index];
       if (machine === undefined) {
         return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
-      }
-      if (
-        machine.laidUp === true &&
-        machine.layUpYearIndex === state.clock.yearIndex
-      ) {
-        return {
-          state,
-          code: 'ALREADY_LAID_UP',
-          data: { machineId, layUpYearIndex: machine.layUpYearIndex },
-        };
-      }
-      const requestedShedId = stringArgAny(
-        input,
-        'structureId',
-        'structure_id',
-      );
-      const covered = coveredShedForLayUp(state, requestedShedId);
-      if (covered === null) {
-        return {
-          state,
-          code: 'NO_COVERED_STORAGE',
-          data: { machineId, structureId: requestedShedId || null },
-        };
-      }
-      if (covered.failed) {
-        return {
-          state,
-          code: 'SHED_FAILED',
-          data: {
-            machineId,
-            structureId: covered.shed.id,
-            condition: covered.shed.condition,
-          },
-        };
-      }
-      if (covered.freeSqFt < SHED_SQ_FT_PER_IMPLEMENT) {
-        return {
-          state,
-          code: 'SHED_FULL',
-          data: {
-            machineId,
-            structureId: covered.shed.id,
-            freeSqFt: covered.freeSqFt,
-            requiredSqFt: SHED_SQ_FT_PER_IMPLEMENT,
-          },
-        };
       }
       if (
         context?.catalog !== undefined &&
@@ -1617,145 +1619,26 @@ export const layUpToolEntry: OrderedToolDefinition = {
           data: { machineId, equipmentId: machine.equipmentId },
         };
       }
-      if (state.finance.cashCents < MACHINE_LAY_UP_COST_CENTS) {
-        return {
-          state,
-          code: 'INSUFFICIENT_FUNDS',
-          data: {
-            enablingTool: 'borrow_operating_line',
-            requiredCents: MACHINE_LAY_UP_COST_CENTS,
-          },
-        };
-      }
-      const busy = state.workOrders.some(
-        (order) =>
-          order.machineId === machineId &&
-          (order.status === 'active' || order.status === 'reserved'),
-      );
-      if (busy) {
-        return { state, code: 'MACHINE_BUSY', data: { machineId } };
-      }
-      if (input['dry_run'] === true) {
-        return {
-          state,
-          code: 'PREVIEW_ONLY',
-          data: {
-            machineId,
-            costCents: MACHINE_LAY_UP_COST_CENTS,
-            layUpDay: state.clock.day,
-            daysUntilFreeze: daysUntilFreezingSeason(state.clock.day),
-            dryRun: true,
-          },
-        };
-      }
-      const ledger = postLedgerEntry(
-        state.ledger,
-        state.clock,
-        `Winter lay-up ${machineId}`,
-        [
-          {
-            accountId: 'repairs',
-            direction: 'debit',
-            amountCents: MACHINE_LAY_UP_COST_CENTS,
-          },
-          {
-            accountId: 'cash',
-            direction: 'credit',
-            amountCents: MACHINE_LAY_UP_COST_CENTS,
-          },
-        ],
-      );
-      const machines = [...state.machinery.machines];
-      machines[index] = {
-        ...machine,
-        laidUp: true,
-        // The tool posts the single annual charge; the Night pass must not
-        // post it again next year. Protection still runs through the following
-        // spring via the stored through-year stamp.
-        layUpRequested: false,
-        layUpStructureId: covered.shed.id,
-        layUpYearIndex: state.clock.yearIndex,
-        layUpThroughYearIndex: state.clock.yearIndex + 1,
-        layUpDay: state.clock.day,
-        ...(machine.equipmentId?.includes('sprayer') === true
-          ? {
-              sprayerLayUp: {
-                tankDrained: true,
-                chemicalSegregated: true,
-                layUpYearIndex: state.clock.yearIndex,
-              },
-            }
-          : {}),
-      };
-      const stored = {
-        ...state,
-        ledger,
-        finance: {
-          ...state.finance,
-          cashCents: accountBalanceCents(ledger, 'cash'),
-        },
-        machinery: { machines },
-        notices: [
-          ...state.notices,
-          {
-            id: uniqueNoticeId(
-              `NOTICE-LAY-UP-TOOL-${state.clock.yearIndex}-${state.clock.day}-${machineId}`,
-              state.notices,
-            ),
-            day: state.clock.day,
-            yearIndex: state.clock.yearIndex,
-            phase: state.clock.phase,
-            code: MACHINE_LAY_UP_NOTICE,
-            message: `Machine ${machineId} stored for winter (${MACHINE_LAY_UP_COST_CENTS} cents)`,
-          },
-        ],
-      };
-      const hadResidue = (hygieneFor(stored)?.machines ?? []).some(
-        (record) =>
-          record.machineId === machineId &&
-          record.residueProductId !== undefined,
-      );
-      const drained = hadResidue
-        ? drainSprayerForLayUp(stored, machineId, state.clock)
-        : stored;
+      const result = applyMachineLayUp(state, state.clock, {
+        machineId,
+        structureId,
+        dryRun: input['dry_run'] === true,
+        reason: 'manual',
+        ...(context?.seed === undefined ? {} : { seed: context.seed }),
+      });
       return {
-        state: hadResidue
-          ? {
-              ...drained,
-              notices: [
-                ...drained.notices,
-                {
-                  id: uniqueNoticeId(
-                    `NOTICE-SPRAYER-DRAIN-TOOL-${state.clock.yearIndex}-${state.clock.day}-${machineId}`,
-                    drained.notices,
-                  ),
-                  day: state.clock.day,
-                  yearIndex: state.clock.yearIndex,
-                  phase: state.clock.phase,
-                  code: 'SPRAYER_BOOM_DRAINED',
-                  message:
-                    `Boom residue on ${machineId} was drained at lay-up; ` +
-                    'manage_sprayer clean is available for a separate cleanout',
-                },
-              ],
-            }
-          : drained,
-        code: 'OK',
-        data: {
-          machineId,
-          structureId: covered.shed.id,
-          costCents: MACHINE_LAY_UP_COST_CENTS,
-          layUpDay: state.clock.day,
-          daysUntilFreeze: daysUntilFreezingSeason(state.clock.day),
-        },
+        state: result.state,
+        code: result.code,
+        data: result.data,
       };
     },
   },
 };
 
 /**
- * Priced reversal of a winter lay-up, clearing every stamp the dispatch gate reads
- * at the storage-prep price; an unlaid machine is untouched on rejection.
+ * Return-to-service alias of `draw_machine_from_layup`: clears every stamp the
+ * dispatch gate reads without charging a second storage fee; an unlaid
+ * machine is untouched on rejection.
  */
 export const unLayUpToolEntry: OrderedToolDefinition = {
   order: 72.85,
@@ -1765,7 +1648,7 @@ export const unLayUpToolEntry: OrderedToolDefinition = {
     action: 'unlay_machine',
     phase: 'M/A/E',
     description:
-      'Bring a laid-up machine back into service at the published storage-prep price. Clears the laidUp stamp and its year for this machine only, so a winter roll order can be dispatched again; a machine that is not laid up is refused without a charge.',
+      'Bring a laid-up machine back into service without a second storage charge. Clears the laidUp stamp and its year for this machine only, so a winter roll order can be dispatched again; a machine that is not laid up is refused.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -1795,44 +1678,17 @@ export const unLayUpToolEntry: OrderedToolDefinition = {
           data: { machineId, reason: 'machine is not laid up' },
         };
       }
-      if (state.finance.cashCents < MACHINE_LAY_UP_COST_CENTS) {
-        return {
-          state,
-          code: 'INSUFFICIENT_FUNDS',
-          data: {
-            enablingTool: 'borrow_operating_line',
-            requiredCents: MACHINE_LAY_UP_COST_CENTS,
-          },
-        };
-      }
       if (input['dry_run'] === true) {
         return {
           state,
           code: 'PREVIEW_ONLY',
           data: {
             machineId,
-            costCents: MACHINE_LAY_UP_COST_CENTS,
+            costCents: 0,
             dryRun: true,
           },
         };
       }
-      const ledger = postLedgerEntry(
-        state.ledger,
-        state.clock,
-        `Return laid-up machine ${machineId} to service`,
-        [
-          {
-            accountId: 'repairs',
-            direction: 'debit',
-            amountCents: MACHINE_LAY_UP_COST_CENTS,
-          },
-          {
-            accountId: 'cash',
-            direction: 'credit',
-            amountCents: MACHINE_LAY_UP_COST_CENTS,
-          },
-        ],
-      );
       const {
         laidUp: _laidUp,
         layUpRequested: _layUpRequested,
@@ -1855,11 +1711,6 @@ export const unLayUpToolEntry: OrderedToolDefinition = {
       return {
         state: {
           ...state,
-          ledger,
-          finance: {
-            ...state.finance,
-            cashCents: accountBalanceCents(ledger, 'cash'),
-          },
           machinery: { machines },
           notices: [
             ...state.notices,
@@ -1872,12 +1723,12 @@ export const unLayUpToolEntry: OrderedToolDefinition = {
               yearIndex: state.clock.yearIndex,
               phase: state.clock.phase,
               code: 'MACHINE_UNLAID_UP',
-              message: `Machine ${machineId} returned to service (${MACHINE_LAY_UP_COST_CENTS} cents)`,
+              message: `Machine ${machineId} returned to service`,
             },
           ],
         },
         code: 'OK',
-        data: { machineId, costCents: MACHINE_LAY_UP_COST_CENTS },
+        data: { machineId, costCents: 0 },
       };
     },
   },

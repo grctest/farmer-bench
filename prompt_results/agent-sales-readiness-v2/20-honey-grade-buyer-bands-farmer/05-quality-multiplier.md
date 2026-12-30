@@ -1,54 +1,33 @@
-# Stage 5 — Quality multiplier
+# Quality multiplier
 
-**Prompt stage:** find live callers of `gradeMultiplier` on the persisted honey grade; does it reach
-the settlement price?
+Find live callers of `gradeMultiplier` on the persisted honey grade; does it reach the settlement price?
 
-**Stage verdict: PARTIAL.** `honeyGradeMultiplier` in the sale result is a readout, not the priced
-multiplier. The same grade does reach settlement through `productGrade` → `settledLotPriceCents`,
-so grade-to-price transmission is real, but the reported multiplier can disagree with the one paid.
+## Live caller chain
 
-## What the docs intend
+1. `honeyStateGrade(state)` in [`registry-livestock-sales.ts:238`](/workspace/farmer-bench/src/farmbench/tools/livestock/registry-livestock-sales.ts:238) derives the worst persisted honey grade from `honeyGradeFromHiveState` and any declared `entry.honeyGrade`.
+2. `sellLivestockProduct` sets `apiaryHoneyGrade` ([`registry-livestock-sales.ts:740-741`](/workspace/farmer-bench/src/farmbench/tools/livestock/registry-livestock-sales.ts:740)), folds it into `productGrade = worstGrade([settledLotGrade, apiaryHoneyGrade])`, and calls `settledLotPriceCents` ([`registry-livestock-sales.ts:769-782`](/workspace/farmer-bench/src/farmbench/tools/livestock/registry-livestock-sales.ts:769)).
+3. `settledLotPriceCents` ([`market-sale-paths.ts:645`](/workspace/farmer-bench/src/farmbench/engine/market-sale-paths.ts:645)) applies `qualityAdjustedPriceCents` → `gradeDiscountRate` → canonical `GRADE_DISCOUNTS` (A 0, B 0.10, C 0.28, processing 0.60), and `market-sale-paths.ts:930` `gradeMultiplier` maps those to 1 / 0.9 / 0.72 / 0.4.
+4. `harvestApiaryHoney` also uses `gradeMultiplier` to size the lot's `valueCents` and the `honeyGradeMultiplier` readout ([`registry-apiary-harvest.ts:243-245`](/workspace/farmer-bench/src/farmbench/tools/livestock/registry-apiary-harvest.ts:243), [`397`](/workspace/farmer-bench/src/farmbench/tools/livestock/registry-apiary-harvest.ts:397)).
+5. The sale response's `honeyGradeMultiplier: gradeMultiplier(apiaryHoneyGrade)` ([`registry-livestock-sales.ts:1682`](/workspace/farmer-bench/src/farmbench/tools/livestock/registry-livestock-sales.ts:1682)) is a readout, **but it reports the same value that already fed `settledLotPriceCents`**, so it is not merely cosmetic.
 
-- `lat.md/enterprise-economics.md` (Apiary quality): a grade downgrade always cuts payable cash.
-- `lat.md/marketing-channels.md` (Direct channels): the channel price is handed to
-  `settledLotPriceCents`, so standing is applied once and grade is priced there.
+## Probe (seed 1, traceable lot, 100 lb)
 
-## Traced reality
+| Harvest grade | Lot `valueCents` | `honeyGradeMultiplier` | Sale price | Revenue | Cash delta |
+|---|---|---|---|---|---|
+| A | 110,000 | 1 | 500c/lb | 50,000c | 49,875c |
+| B | 99,000 | 0.9 | 450c/lb | 45,000c | 44,887c |
+| C | 79,200 | 0.72 | 360c/lb | 36,000c | 35,910c |
+| processing | 44,000 | 0.4 | 200c/lb | 20,000c | 19,950c |
 
-- Readout: `src/farmbench/tools/livestock/registry-livestock-sales.ts` 1550–1552 publishes
-  `honeyGradeMultiplier: gradeMultiplier(apiaryHoneyGrade)` in the result `data`. Nothing reads that
-  field back (`grep honeyGradeMultiplier` → only the harvest result and this line).
-- Priced path: the same `apiaryHoneyGrade` is folded into `productGrade` at 673–676, passed to
-  `settledLotPriceCents` (678–683), and the returned `priceCentsPerUnit` becomes `settledUnitCents`
-  (701), which enters `baseRevenueCents` (1242–1245).
-- `src/farmbench/engine/market-sale-paths.ts#gradeMultiplier` (744–748) reads
-  `GRADE_MULTIPLIERS` (729–737), which is derived from `GRADE_DISCOUNTS`.
-- The harvest result also publishes `honeyGradeMultiplier: lotGradeMultiplier`
-  (`registry-apiary-harvest.ts` 405–415), where the value is used for the lot book value (285–289).
+The multiplier is live and reaches cash. This stage works.
 
-## What works
+## Caveats
 
-- Grade reaches the cash price: the grade haircut is applied inside `settledLotPriceCents` before
-  the band premium is applied by the caller.
-- Caller grades cannot upgrade the settled grade (see Stage 2).
-
-## What is broken or missing for an AI agent
-
-- **F6c The advertised multiplier is not the settled multiplier.** `honeyGradeMultiplier` reports
-  `gradeMultiplier(apiaryHoneyGrade)` while settlement prices
-  `worstGrade([settledLotGrade, apiaryHoneyGrade])`. If the stored lot is C and the hive is A, the
-  result says 1.0 while the price is 0.72×. An agent tuning hive health to improve the reported
-  number may see no cash change.
-- **F6a Table duplication** (also in Stage 2): the honey grade factor table exists in
-  `apiary-quality.ts` 205–210, `grade-discounts.ts` 28–46 (via `market-sale-paths.ts` 729–737) and
-  `scoring.ts` 418–424.
+- The grade fed to the multiplier is re-derived at sale from hive health ([`registry-livestock-sales.ts:238`](/workspace/farmer-bench/src/farmbench/tools/livestock/registry-livestock-sales.ts:238)), so a lot harvested at A can settle at B if the colony got sick in between (probe `sickHive` paid 450c for a lot stored as A).
+- `honeyStateGrade` takes the worst grade over all colonies, so the multiplier can be dragged down by an unrelated hive.
+- `GRADE_DISCOUNTS` has honey grade labels mixed into the shared crop/livestock table; a future honey grade label must be added there or it will take the 5% unknown-grade default.
 
 ## Fix
 
-- Report the multiplier actually used: compute `pricedGrade = worstGrade([settledLotGrade,
-  apiaryHoneyGrade])` once, publish `honeyGradeMultiplier: gradeMultiplier(pricedGrade)` and
-  `honeyGrade: pricedGrade`, and pass the same value to `settledLotPriceCents`.
-- Export one multiplier table and consume it from both the sale and scoring.
-
-**Evidence:** source-verified; probe confirmed `gradeMultiplier` = 1/0.9/0.72/0.4 for
-A/B/C/processing.
+- Snapshot the per-lot grade at harvest and have the sale use the lot's persisted grade (or at least the source colony's grade) rather than the apiary-wide worst and current health.
+- Keep the readout but derive it from the same resolved `productGrade` passed to `settledLotPriceCents` so response and payment cannot diverge.

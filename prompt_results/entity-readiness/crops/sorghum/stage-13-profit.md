@@ -1,57 +1,40 @@
 # Stage 13 — Profit, invariants and repeatability
 
-**Result: not verifiable** (no runtime run executed). Gates E/R/X/F/O/S pass;
-P not verifiable.
+**Outcome:** partially functional (source-verified). The full cost/revenue chain and the
+rotation/invariant seams are present and wired; no fixed-seed 365-day run was executed,
+so economic viability is unverified rather than proven.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class |
-|---|---|---|
-| Per-acre costs reconcile through work orders | `scheduler/index.ts#postWorkOrderCosts`, `machinery.ts#dieselQuoteCentsPerL`, `input-market.ts#placeInputOrder`, `crop-operations.ts#applyFertilizerWorkOrder`/`#applyLimeWorkOrder` | source-verified |
-| Graded 450¢/bu sale, receivables, inventory, NAV | `market-sale-paths.ts#settledLotPriceCents`, `elevator.ts#buildSettlementTicket`, `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun` / `#collectRawSums` | source-verified |
-| Single-source tick + invariant sweep | `tick.ts#runTick` → `assertSummaryInvariants`, `assertStateInvariants`, `assertLedgerBalanced` | source-verified |
-| Survival across tick/phase/year boundary | `state/invariants.ts`, `harvest-summary.ts#assertHarvestSummaryState` (4-year retention), `scenario.ts` year rollover | source-verified |
-| Rotation memory / pathogen pressure durable | `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS`, `#rotationPathogenPressure`, `field-history.ts#rotationAcceptance` (4-season bound) | source-verified |
-| Guard paths fail safely | `elevator.ts#assertLotSaleable`, `tillage-policy.ts#tillageConflictReason`, `machine-capability.ts#machineCapabilityVerdict`, `market-sale-paths.ts#saleRefusalFor` | source-verified |
-| Hot/dry sorghum beats corn; good-site corn wins | Structural support from `WATER_STRESS_KY` (0.65 vs 1.3/1.5) and 38 °C vs 30 °C ceiling; **no measured economic comparison** | not verifiable |
-| Second 365-day season replay | No run executed; no season-level economic artifact for sorghum | not verifiable |
+| Check | Evidence class | Source symbol / path | Status |
+|---|---|---|---|
+| Seed / fertiliser / lime / crop-protection / planting / fuel / drying / freight costs | source-verified | `crop-completion.ts`, `fertilizer.ts`, `crop-operations.ts`, `crop-haul.ts`, `drying.ts` | pass |
+| 70,000 seeds/ac, 100 lb/ac N, 35 L/ha planting input terms | source-verified | `sorghum.json`; `seed-populations.ts`; `fertilizer.ts` | pass |
+| 450¢/bu graded sale, receivables, inventory, NAV | source-verified | `market-sale-paths.ts#settledLotPriceCents`; `elevator.ts#buildSettlementTicket`; `ledger.ts#postLedgerEntry`; `scoring.ts#scoreFarmRun` | pass |
+| Ledger post once / idempotency | source-verified | `ledger.ts#postLedgerEntry`; `drying.ts#dryerBatchOnceKey` | pass |
+| Invariants after each tick | source-verified | `state/invariants.ts#assertStateInvariants`; `engine/tick.ts#runTick` | pass |
+| Rotation memory / pathogen pressure persists | source-verified | `field-history.ts#rotationAcceptance`; `crop-quality.ts#rotationPathogenPressure` | pass |
+| Stubble/residue state persists across year boundary | source-verified | `crop-operations.ts`; `soil.ts` residue handling | pass |
+| Guard paths (late planting, untrafficable, broken combine, wet bin) | source-verified | `finalPlantingCoverage`, `isTrafficable`, `machinery.ts`, `drying.ts` | pass |
+| Sorghum beats corn on hot/dry site (thesis check) | source-verified (mechanism) | 0.65 vs 1.3 Ky and 38 vs 30 °C ceiling; no numeric run | partial |
+| Fixed-seed 365-day run / second season | not executed | no runtime probe authorised | **not verified** |
 
-## Full trace
+## End-to-end trace
 
-- **Public tools.** The whole sorghum-relevant surface participates: `order_input`,
-  `start_work_order`/`activate_work_order`, `plant_field`, `fertilise_field`,
-  `spray_field`, `manage_storage`/`dry_batch`, `harvest_field`, `sell_spot`,
-  `settle_elevator`, `get_nav_breakdown`, `end_phase`/`end_day`.
-- **Registration/availability.** `tools/registry.ts#TOOL_REGISTRY` →
-  `providerVisibleTools` → `availableToolsForState` → `runner/dispatcher.ts#invokeTool`
-  (call-id length, serializability, size, three-strike lock, phase/interactive gates,
-  external-labor/dry-run, prerequisites, bankruptcy, closed schema, idempotency).
-- **Handlers.** Every mutation handler returns a replacement `FarmState`; dispatcher
-  commits only after validation and once-key checks.
-- **Engine mutation.** `runTick` advances the clock and runs the 16 systems in
-  `CANONICAL_SYSTEM_ORDER`; `agronomy`, `scheduler`, `markets`, `finance`, `scoring`
-  and `observation` carry the sorghum loop.
-- **Scheduler/Night caller.** `createSchedulerSystem`, `createMarketSystem`,
-  `createFinanceSystem`, `phenology#advanceCropStandTick` Night closer; Night finance
-  order is part of run identity (`finance-system.ts#createFinanceSystem`).
-- **Persisted state/invariants.** Ledger journal, `finance.cashCents`, receivables,
-  inventory lots, `HarvestSummaryRecord` (key `fieldId:cropId:yearIndex`,
-  `HARVEST_SUMMARY_RETENTION_YEARS = 4`), `FieldHistoryRecord` (4 seasons);
-  `assertStateInvariants` after every tick (or Night-close cadence with `validate:false`).
-- **Observation/alert.** `buildObservation` publishes cash runway, payable wall,
-  opportunities, deadlines, alerts and NAV basis each round; `get_nav_breakdown`
-  publishes the component table.
-- **Ledger/NAV.** `postLedgerEntry` is the only money authority;
-  `scoreFarmRun` reads ledger-derived balances plus inventory/standing crop.
+- **Tools**: full `plant_field` → `harvest_field` → `sell_spot` path plus `manage_storage`.
+- **Handler**: `registry.ts#invokeTool` → work-order completion → engine mutation.
+- **Engine mutation**: ledger postings and lot state updates.
+- **Scheduler/Night**: `tick.ts#runTick`; Night market/drying/storage passes.
+- **Persisted state**: ledger, inventory, field history, stands.
+- **Observation**: `get_observation` with financial and production readouts.
+- **Ledger/NAV**: `postLedgerEntry`; `scoreFarmRun` NAV.
+- **Invariants**: `assertStateInvariants` after tick.
 
-## Verdict split
+## Findings
 
-- **Technical support:** functional in source — the full 365-day loop, guard paths,
-  invariants and multi-year persistence have live callers for sorghum.
-- **Economic viability:** **not established**. No fixed-seed 365-day sorghum run was
-  executed, and no sorghum-vs-corn hot/dry-site pair was measured. The central thesis
-  (sorghum outperforms corn on hot/dry ground, corn wins on a good site) is a
-  structural consequence of the shallower Ky and higher heat ceiling, but no
-  profitability number can be claimed from source alone. Reference profitability
-  and the scripted reference lane are explicitly not evidence for this entity.
-- **Not re-probed by operator instruction:** dispatcher probe, tests, live provider.
+- **Economic viability is unverified.** No fixed-seed dispatcher probe was run
+  (runtime probing not authorised). The central drought-hedge thesis is supported by
+  the source arithmetic (0.65 Ky vs 1.3; 38 °C vs 30 °C upper ceiling), but it is not a
+  profitability claim.
+- Reported separately per the prompt: technical support is incomplete because of F-01
+  through F-07; economic viability cannot be established from source alone.

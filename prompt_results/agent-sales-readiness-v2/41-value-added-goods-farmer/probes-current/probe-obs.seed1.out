@@ -1,0 +1,124 @@
+{
+  "observationKeys": [
+    "yearIndex",
+    "day",
+    "phase",
+    "tick",
+    "date",
+    "cashCents",
+    "opportunities",
+    "sales",
+    "welfareCertification",
+    "domains",
+    "capabilities",
+    "systems",
+    "lineage",
+    "capacity",
+    "allowExternalLabor",
+    "crewHired",
+    "crewHint",
+    "fieldCount",
+    "workOrderCount",
+    "noticeCount",
+    "notices",
+    "storage",
+    "workOrderIds",
+    "cashFlow",
+    "pendingInputs",
+    "finance",
+    "fields",
+    "herds",
+    "poultryNextActions",
+    "speciesChoreView",
+    "perennialPayback",
+    "reputation",
+    "regulatorStanding",
+    "diversified",
+    "v6",
+    "catalogues",
+    "wildlife",
+    "weather",
+    "climate",
+    "infrastructure",
+    "externalities",
+    "contractor",
+    "readiness",
+    "foremanAllowlist",
+    "foremanBlockedOperations",
+    "taskKindMinSkill",
+    "owner",
+    "valueAdded",
+    "tax",
+    "labourComplianceView",
+    "labourReserveView",
+    "workOrders",
+    "alerts",
+    "deadlines",
+    "settlementBasis",
+    "advisoryProjection",
+    "activity"
+  ],
+  "hasValueAdded": true,
+  "valueAddedKeys": [
+    "hasLines",
+    "lineCount",
+    "maxLines",
+    "batchCount",
+    "batchesInFlight",
+    "spoiledBatches",
+    "lines",
+    "batches",
+    "finishedLots",
+    "lineCatalog"
+  ],
+  "valueAddedFinishedLots": [
+    {
+      "lotId": "VAL-LOT-VAL-cheese-0-1-1-0-1-1",
+      "registerPriceCentsPerKg": 8500,
+      "estimatedRevenueCents": 93500
+    }
+  ],
+  "salesKeys": [
+    "saleableLots",
+    "gradeDiscountLadder",
+    "assetSales",
+    "elevator"
+  ],
+  "saleableLotIds": [
+    "L-001"
+  ],
+  "opportunities": [
+    {
+      "id": "sell_spot",
+      "tool": "sell_spot"
+    },
+    {
+      "id": "poultry",
+      "tool": "manage_poultry"
+    },
+    {
+      "id": "crop",
+      "tool": "plant_field"
+    },
+    {
+      "id": "value_added_batch",
+      "tool": "process_value_added_batch"
+    },
+    {
+      "id": "livestock_processing",
+      "tool": "send_to_processing"
+    },
+    {
+      "id": "herd",
+      "tool": "manage_livestock"
+    },
+    {
+      "id": "health",
+      "tool": "schedule_health_programme"
+    },
+    {
+      "id": "bootstrap_herd",
+      "tool": "buy_livestock"
+    }
+  ]
+}

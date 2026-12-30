@@ -1,47 +1,59 @@
-# Stage 6 - Quality of service and enabling-tool gates
-
-Fixed audit parameters: seed `farmbench-audit-nutritionist-01` · ruleset `realism_v1` ·
-canonical `standard` opening · 365-day horizon · runtime **not re-probed**.
+# 6. Quality of service and enabling-tool gates
 
 ## Scope
 
-Are the 12-character brief, `nutrition` scope and out-of-scope `VALIDATION_ERROR`
-enforced? Is the conflict surfaced before accepting `treat`/`change_plan`? Does a ration
-change respect feed inventory and enabled tools? Can a caller-supplied diagnosis bypass
-the gates?
+Verify `MIN_BRIEF_CHARS = 12`, `nutrition` topic scope and out-of-scope
+`VALIDATION_ERROR` are enforced by `requestConsultation`; the conflict is
+surfaced before the agent accepts `treat`/`change_plan`; any ration change
+respects feed inventory and enabled tools; and a caller-supplied diagnosis
+cannot bypass those gates.
 
 ## Evidence matrix
 
-| Gate | Evidence | Result | Class |
-|---|---|---|---|
-| Brief floor | `trimmed.length < MIN_BRIEF_CHARS` -> `VALIDATION_ERROR` (`consultation.ts:412-415`) | Pass | source-verified |
-| Topic scope | `SPECIALIST_TOPICS[nutritionist]` is `['nutrition']`; a mismatched topic returns `VALIDATION_ERROR` with field/reason (`:386-398`) | Pass | source-verified |
-| Conflict surfaced | Alert message appends `(conflict disclosed)` (`:1492`); status carries `conflictOfInterest`/`conflictNoted` (`registry/consultation.ts:265-266`); apply refuses without a cleared second opinion (`consultation.ts:877-890`) | Pass | source-verified |
-| Conflict changes reply | Suggestion is not held for a conflicted nutrition reply; the crop topic is the only override (NUT-H3) | Gap | source-verified |
-| Feed inventory | Apply requires at least one backed feed lot (`INSUFFICIENT_INVENTORY`, `:912-919`) and a whole kilogram (`:992-999`) | Pass | source-verified |
-| Ration completeness | Apply does not call `evaluateRation`; the normal feed tool refuses incomplete rations (`registry-livestock.ts:640-675`) (NUT-H2) | Gap | source-verified |
-| Enabled tools | Apply requires only `manage_consultation`; it does not invoke a second tool and does not bypass a domain prerequisite | Pass | source-verified |
-| Caller diagnosis | `applyNutritionistAdvice(state, consultationId)` accepts no herd, ration, product or dose from the caller (`:840-843`) | Pass | source-verified |
+| Check | Tool / schema | Handler | Mutation | Persistence / invariant | Observation | Symbol | Evidence |
+|---|---|---|---|---|---|---|---|
+| Minimum brief | request `brief|question` | `requestConsultation` | rejects `< 12` trimmed chars | no record | `VALIDATION_ERROR` (no data field) | `MIN_BRIEF_CHARS` | source-verified |
+| Topic scope | request `topic|subject` | `requestConsultation` | rejects topic not in `SPECIALIST_TOPICS.nutritionist` | no charge | `VALIDATION_ERROR` with `field: 'topic'` | `SPECIALIST_TOPICS` | source-verified |
+| Livestock prerequisite | request nutrition | `requestConsultation` | requires `state.livestock.length > 0` | no charge | `VALIDATION_ERROR` | `requestConsultation` | source-verified |
+| Conflict surfaced before action | status/alert | `advanceConsultationNight` sets `conflictNoted`; `consultationAlerts` message notes conflict | — | `conflictOfInterest` invariant | status row + alert | `consultationAlerts` | source-verified |
+| Ration feed inventory gate | `apply_advice` | `applyNutritionistAdvice` | requires kg lots for required components; `INSUFFICIENT_INVENTORY` | state unchanged on refusal | `enablingTool` | `applyNutritionistAdvice` | source-verified |
+| Ration completeness gate | `apply_advice` | `applyNutritionistAdvice` | `evaluateRation`; `PRECONDITION_FAILED` / `RATION_INCOMPLETE` | state unchanged | `missingComponents`, `enablingTool` | `evaluateRation` | source-verified |
+| Feed hazard gate | `apply_advice` | `applyNutritionistAdvice` | `assessFeedHazard`; `PRECONDITION_FAILED` / `FEED_HAZARD_REFUSED` | state unchanged | `hazard`, `enablingTool` | `assessFeedHazard` | source-verified |
+| Copper gate | `apply_advice` | `applyNutritionistAdvice` | `assessCopperRisk` → `COPPER_RISK` (but unreachable; NUTR-04) | state unchanged | `enablingTool: assess_copper_risk` | `assessCopperRisk` | source-verified |
+| No caller diagnosis bypass | schema `additionalProperties:false` | `apply_advice` reads only `consultationId` | — | — | — | `consultationToolEntries` | source-verified |
+| Qualified specialist separation | vet=health, agronomist=crop, nutritionist=nutrition | `requestConsultation` | topic mismatch rejects | — | — | `SPECIALIST_TOPICS` | source-verified |
 
-## Full trace
+## Trace
 
-1. Request-side gates are all in `requestConsultation` and precede any charge.
-2. The reply records the conflict but does not force verification for nutrition (only
-   crop), so a `treat` suggestion can be shown with `conflictNoted: true`.
-3. The apply tool takes only a consultation id. It resolves the herd from state, selects
-   feed lots from inventory, and gates mineral lots through `assessCopperRisk`.
-4. Because the herd and lots are engine-chosen, the agent cannot aim the advice - but
-   neither can it bypass a gate with a forged diagnosis. The missing gate is the ration
-   completeness/hazard check the normal feed path has.
+- **Booking gates:** `requestConsultation` checks specialist id, `CONSULT_TOPICS`
+  membership, `SPECIALIST_TOPICS[specialist]` membership (so `nutritionist`
+  only accepts `nutrition`), livestock presence for `nutrition`, brief length
+  ≥ 12 and ≤ 4,000, duplicates, caps, funds and arrival horizon. All returns
+  before the ledger.
+- **Conflict surfacing:** a conflicted reply gets `conflictNoted: true`
+  persisted; status and `consultationAlerts` publish `conflictOfInterest: true`
+  and the advice alert text reads `(conflict disclosed)`. `apply_advice`
+  refuses to act on a conflicted reply until `secondOpinion.cleared === true`
+  (`SECOND_OPINION_REQUIRED`).
+- **Enabling gates at execution:** `applyNutritionistAdvice` re-derives
+  everything from state: feed lots (`unit === 'kg'`, `quantity > 0`, allowed
+  SKUs), `evaluateRation` completeness (species ration card; dairy TMR), and
+  `assessFeedHazard` (mycotoxin / copper / cross-use / acidosis). Caller
+  arguments only supply `consultationId`; there is no diagnosis, feed,
+  quantity or outcome field.
+- **Specialist distinctness:** `nutritionist` cannot answer `health` or `crop`
+  topics; `vet` cannot answer `nutrition`; the handler rejects cross-topic
+  requests with `VALIDATION_ERROR`.
 
-## Findings
+## Notes
 
-- **NUT-H3** (High): conflict does not change the advertised suggestion.
-- **NUT-H2** (High): ration completeness/hazard gates bypassed.
-- **NUT-M1** (Medium): mineral flags cleared without mineral supply.
+- The `MIN_BRIEF_CHARS` rejection returns `VALIDATION_ERROR` with no `data`
+  payload identifying the field (minor observability gap, not a blocker).
+- The `COPPER_RISK` gate exists but is unreachable from real selection
+  (NUTR-04).
 
-## Stage result
+## Stage outcome
 
-**Partial.** Scope, brief and caller-trust gates pass; the conflict is surfaced but not
-allowed to change the recommendation, and the ration application skips the feed-quality
-gate.
+**Exposed / Reachable / gates: mostly functional (source-verified).** Topic
+scope, brief gate, livestock prerequisite and execution gates are enforced;
+copper is defensive-only (NUTR-04).

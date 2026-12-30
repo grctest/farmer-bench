@@ -1,109 +1,74 @@
-# Stage 3 — Registry report
+# 03 — Registry report
 
-Trace building the calibration report from claims; is a release verdict produced?
+**Loop stage:** trace building the calibration report from claims; is a release verdict produced?
 
-**Yes, a verdict is produced, and it does gate a release — but only as a process exit
-code. The verdict is never persisted into the evidence artifact.**
-
-## Mechanics
-
-`src/farmbench/engine/calibration-registry.ts#buildCalibrationReport` (line 175):
-
-1. `summarizeCalibrationClaims` counts total/low/medium/high/incomplete.
-2. For each claim: source and confidence tallies, metadata gaps, and
-   `claimBlockers` (missing-id, missing-source, estimate-source, low-confidence,
-   out-of-band).
-3. `status = blockers.length === 0 ? (medium > 0 ? 'provisional' : 'verified') : 'blocked'`
-   (lines 205-210).
-4. `publishable = status === 'verified' || status === 'provisional'` (line 214).
-
-`#calibrationReleaseGate` (line 226) wraps the report:
-
-- `report.publishable` → `{ ok: true, status: report.status }`.
-- Otherwise, with `acceptProvisional: true` **and** no hard blockers (everything
-  except `low-confidence`) → `{ ok: true, status: 'provisional-accepted' }`.
-- Otherwise `{ ok: false, status: 'blocked' }`.
-
-`CalibrationGateOptions.acceptProvisional` is the only weakening switch, and it cannot
-clear missing id/source, estimate source or out-of-band blockers.
-
-## Live callers
+## Live chain
 
 ```
-scripts/release.ts#RELEASE_COMMANDS['calibration-report'] (129-139)
-  → bun run calibration:report -- --evidence-out dist/calibration-evidence.json
-  → package.json "calibration:report" (line 40)
-  → scripts/calibration-report.ts#runCalibrationReport (1382; entry at import.meta.main 1450)
-  → #buildCalibrationRelease (1386)
-  → engine/calibration-registry.ts#calibrationReleaseGate (1290 per buildCalibrationRelease)
+bun run calibration:report
+  └─ scripts/calibration-report.ts#runCalibrationReport (1463)
+       └─ #buildCalibrationRelease (1319)
+            ├─ collectCalibrationClaims() + collectSourceRegisterClaims()   → 357 claims
+            ├─ buildCalibrationReport(claims)                               → report (192)
+            ├─ calibrationReleaseGate(claims, {acceptProvisional})          → registry verdict (245)
+            ...
 ```
 
-`scripts/release.ts#runReleaseWorkflow` stops at the first non-zero step (lines
-291-298), so a failed registry gate blocks the release workflow. There is **no**
-engine tick, season attempt or tool caller; tests and this script are the only
-consumers (`tests/unit/engine/land-auctions-rent-renegotiation.test.ts`,
-`tests/unit/engine/implementation-gaps-closure-phase5.test.ts`,
-`tests/unit/scripts/calibration-report.test.ts`).
+`calibrationReleaseGate` is no longer a zero-caller symbol: its live caller is `scripts/calibration-report.ts:1349` (plus `tests/unit/engine/land-auctions-rent-renegotiation.test.ts`, `tests/unit/scripts/calibration-report.test.ts`). The prior placeholder finding is stale.
 
-## Current verdict
+## `buildCalibrationReport` verdict (runtime probe)
 
-The committed test `tests/unit/engine/land-auctions-rent-renegotiation.test.ts:321-335`
-asserts that the real catalog claims produce `status: 'blocked'`,
-`publishable: false`, `calibrationReleaseGate(claims).ok === false`, and that
-`acceptProvisional: true` yields `ok: true` with `status: 'provisional-accepted'`.
-The calibration-report test (`tests/unit/scripts/calibration-report.test.ts:104-110`)
-asserts `runCalibrationReport([]) === 1` and `runCalibrationReport(['--accept-provisional']) === 1`
-for the full release, because the band gate still blocks.
+| Metric | Value |
+|---|---|
+| `summary.total` | 357 |
+| `summary.low / medium / high` | 354 / 3 / 0 |
+| `summary.incomplete` | 355 |
+| `status` | **blocked** |
+| `publishable` | **false** |
+| `blockers` length | 592 |
 
-So in the current tree the release workflow can never get past the calibration step
-(see H-3).
+Blocker reason histogram (from `claimBlockers`):
 
-## Findings
+| Reason | Count |
+|---|---|
+| `low-confidence` | 354 |
+| `estimate-source` | 221 |
+| `missing-source` | 17 |
 
-- **H-3 (High)** The release workflow is dead-ended at this step. Because
-  `calibrationReleaseGate` is blocked by low-confidence claims and the band gate is
-  blocked by three registered bands, `runCalibrationReport` returns 1; `release.ts`
-  then breaks out of `RELEASE_COMMANDS`, so `validity-gates`, `publish`, `nightly`,
-  `reference-check`, `golden`, `cli-help` and `smoke` never run. The docs describe the
-  three red bands as deliberate, but do not state that the whole release sequence is
-  consequently unreachable.
-- **M-2 (Medium)** `runCalibrationReport` returns 0 under `--report-only` even when
-  `release.ok` is false, and it still writes the `--evidence-out` artifact first
-  (lines 1387-1407 write, 1442-1446 exit). No live caller passes `--report-only`
-  today (only tests do), but it is a one-flag bypass of this gate.
-- **M-1 (Medium)** The registry verdict is not in the artifact. `--evidence-out`
-  writes `{ v8: { metrics, documented, accepted, rejected, acceptanceGate } }`
-  (lines 1394-1400) but no `catalogGate` result and no `v8.blockers`. A downstream
-  consumer cannot tell whether the registry path ran or what it decided.
-- **L-4 (Low)** `calibrationReleaseGate` returns the reason "all calibration values
-  meet the confidence gate" for a `provisional` (medium-confidence) report
-  (lines 231-237). The status vocabulary also conflates medium confidence
-  (`provisional`) with operator acceptance (`provisional-accepted`).
-- **L-5 (Low)** `buildCalibrationRelease` calls `assertProvisionalCoverage` and
-  `assertCalibrationBands` (lines 1264-1270) before building the report; a throw
-  escapes `runCalibrationReport` (no try/catch) as a stack trace instead of a
-  structured blocked report.
-- **L-6 (Low)** `CombinedCalibrationRelease.status` is `ok ? catalogGate.status : 'blocked'`
-  (line 1362), so it can only ever describe the registry gate; there is no status
-  value for "band-blocked" or "paths disagree".
+`summarizeCalibrationClaims` (175) also counts 355 incomplete because `calibrationClaimComplete` (104) rejects `low` confidence and `estimate` sources.
 
-## What works
+## `calibrationReleaseGate` verdict (runtime probe)
 
-- The registry gate is fail-closed on hard blockers; `acceptProvisional` cannot
-  clear them.
-- `buildCalibrationReport` is actually consumed by a decision (`report.publishable`
-  in the gate), not merely printed.
-- The release workflow treats a non-zero calibration step as blocking.
+| Call | `ok` | `status` | `reason` |
+|---|---|---|---|
+| `calibrationReleaseGate(claims)` | false | blocked | `238 hard calibration blocker(s) cannot be provisionally accepted` |
+| `calibrationReleaseGate(claims, { acceptProvisional: true })` | false | blocked | same (238 hard blockers) |
 
-## Probe substitute (live-caller chain)
+The provisional path can only clear `low-confidence`; the 221 `estimate-source` and 17 `missing-source` blockers are hard, so the registry gate is structurally **permanently blocked** on the current catalog.
+
+## Is this verdict consumed by a decision?
+
+- In the standalone CLI (`bun run calibration:report`), yes: `runCalibrationReport` returns 1 when `release.ok` is false and `--report-only` is absent.
+- In the release workflow, **no**: `scripts/release.ts:137` runs the command with `--report-only`, which forces the exit code to 0; and as of this tree that combination with `--evidence-out` throws (see [06-skip-probe.md](06-skip-probe.md) / [07-release-attempt.md](07-release-attempt.md)).
+- No validity gate calls `calibrationReleaseGate`, `buildCalibrationReport`, or reads its status.
+
+## Claim↔band join (inside `buildCalibrationRelease`)
+
+`buildCalibrationRelease` joins claims to band results at lines 1375–1397. Live output produces 3 `claimBandFailures`, but the join is mis-keyed:
 
 ```
-scripts/release.ts#runReleaseWorkflow
-  → RELEASE_COMMANDS['calibration-report']
-  → scripts/calibration-report.ts#runCalibrationReport
-  → #buildCalibrationRelease
-  → engine/calibration-registry.ts#calibrationReleaseGate
-  → #buildCalibrationReport → #claimBlockers
+claim source-register:waterlogging-wfps-threshold band flowering-heat-onset is out of band without an accepted review
+claim source-register:flowering-heat-threshold-c band flowering-heat-onset is out of band without an accepted review
+claim source-register:market_analyst band market-analyst-bias is out of band without an accepted review
 ```
 
-No `--seed` enters this chain: `collectCalibrationClaims` takes only a filesystem root.
+`bandByTestId` is a `Map` built by `.map(band => [band.testId, band])`; duplicate testIds overwrite, keeping the **last** band. 17 testIds are shared by 2–7 bands (`stress-threshold-band`, `harvest-drydown-band`, `timing-curve-band`, …), so `waterlogging-*` claims are attributed to `flowering-heat-onset`. The fallback `CALIBRATION_BANDS.find(candidate => candidate.sourceId === claim.id)` can never match because `claim.id` is `source-register:<constantId>` and no band's `sourceId` equals a constant id. See [findings-and-fixes.md](findings-and-fixes.md) F-03.
+
+## Verdict
+
+**The registry report is live and produces a clear fail-closed verdict, and it is blocked permanently on the current catalog.** But the verdict does not gate the release path, and its claim↔band attribution names the wrong bands.
+
+## Evidence
+
+- `source-verified`: `calibration-registry.ts#buildCalibrationReport` (192), `#calibrationReleaseGate` (245), `#claimBlockers` (120), `scripts/calibration-report.ts#buildCalibrationRelease` (1319, 1348–1360, 1375–1397).
+- `runtime-probed`: `/tmp/probe-calibration-registry-gate.ts` and `/tmp/probe2.ts`; `bun run scripts/calibration-report.ts` (exit 1, 600 blockers).

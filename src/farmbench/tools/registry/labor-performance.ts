@@ -1,6 +1,8 @@
 /** Tools for worker performance feedback, autonomy policy and conduct readouts. */
 import { failedReviewWithholdingCents } from '../../engine/labor.ts';
 import { injuryRiskFor } from '../../engine/labor-system.ts';
+import { heatInjuryFactor } from '../../engine/safety-system.ts';
+import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   coachWorker,
   delegationQuality,
@@ -130,6 +132,18 @@ export const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = [
             task.status === 'failed' &&
             task.reviewState !== 'reviewed_ok',
         );
+        const todayWeather = weatherForRunDay({
+          seed: state.runConfig?.weatherSeed ?? 'farmbench',
+          climate: state.climate,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          events: state.events,
+          tick: state.clock.ticks,
+        });
+        const heatFactor = heatInjuryFactor(
+          todayWeather.tMaxC,
+          todayWeather.relativeHumidityPct,
+        );
         return {
           state,
           code: 'OK',
@@ -147,9 +161,16 @@ export const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = [
             ...(worker === undefined
               ? {}
               : {
-                  injuryRiskPct: Math.round(
-                    injuryRiskFor(state, worker, worker.shiftHours) * 10000,
-                  ) / 100,
+                  injuryRiskPct:
+                    Math.round(
+                      injuryRiskFor(
+                        state,
+                        worker,
+                        worker.shiftHours,
+                        heatFactor,
+                      ) * 10000,
+                    ) / 100,
+                  heatFactor,
                   injuryRiskBasis: 'advisory-projection',
                   injuryRiskSettlementInput: false,
                 }),

@@ -1,38 +1,73 @@
-# Stage 1: Identity, registration and discovery
+# 1. Identity, registration and discovery
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe).
+## Scope
+
+`generator` is an infrastructure asset kind (backup power with an auto-transfer seam). Verify the
+kind is registered, the inventory assigns the 100-day due date and published registration cost,
+the state invariant bounds it, the asset id is unique, no caller can forge a longer due day, and
+`get_infrastructure_status` / `get_power_status` expose its condition, due day and fuel.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `register_infrastructure_asset`, `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `get_infrastructure_status` each registered once, provider-visible, no placeholder/shadow |
-| Reachable | PASS | `phase: 'M/A/E'` for mutations, `'*'` for the status read; no domain/prerequisite gate; cash and field-id checks are explicit |
-| Executed | PASS | handler → `postLedgerEntry` → `addInfrastructureAsset` → `installGenerator` for a generator |
-| Effective | PASS | persisted `InfrastructureAssetState` with condition 100, due day 100, published repair cost, 20 kW / 100 L power seam |
-| Observable and recoverable | PASS | `get_infrastructure_status` discloses condition, due day, overdue, enabled tool; `get_power_status` discloses fuel |
-| Settled and durable | PASS | ledger debit `structures` / credit `cash`, cash recomputed from ledger, invariant-checked at night close |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run executed; source arithmetic only |
+| Check | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Kind registered | `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` (includes `'generator'`) | pass | source-verified |
+| Due day = 100 | `src/farmbench/engine/infrastructure-service.ts#infrastructureDueDay` → `INSPECTION_DUE_DAY.generator = 100` | pass | source-verified |
+| Published registration basis | `src/farmbench/engine/infrastructure-service.ts#infrastructureRegistrationCostCents` → 100,000c default for `generator` | pass | source-verified |
+| Registration assigns due day | `src/farmbench/engine/infrastructure-assets.ts#addInfrastructureAsset` → `dueDay: input.dueDay ?? infrastructureDueDay(input.kind)` | pass | source-verified |
+| Caller cannot forge due day | `src/farmbench/tools/registry/infrastructure.ts` `register_infrastructure_asset` passes `dueDay: infrastructureDueDay(assetKind)` and echoes supplied `dueDay` in `ignoredArgs` | pass | source-verified |
+| Unique asset id | `addInfrastructureAsset` throws on duplicate id; tool catches and returns `VALIDATION_ERROR` before committing the funded state | pass | source-verified |
+| Inventory bound ≤ 100 | `src/farmbench/engine/infrastructure-assets.ts#MAX_INFRASTRUCTURE_ASSETS = 100`, enforced in tool and `addInfrastructureAsset` | pass | source-verified |
+| Condition bound 0–100 / due day 1–365 | `src/farmbench/engine/infrastructure-assets.ts#assertInfrastructureState` (via `condition()` and due-day check) | pass | source-verified |
+| Condition / due / failed / repair readout | `src/farmbench/tools/registry/infrastructure.ts` `get_infrastructure_status` maps every asset with `conditionPct`, `dueDay`, `overdueDays`, `daysUntilDue`, `failed`, `repairCostCents`, `serviceFactor`, `serviceAvailable`, `enablingTool` | pass | source-verified |
+| Fuel / capacity readout | `src/farmbench/tools/registry/operations.ts` `get_power_status` returns `generatorKw`, `generatorFuelL`, `autoTransfer`, `lowReserveAlert`, `available` | pass | source-verified |
+| Generator installs capacity/fuel | `src/farmbench/tools/registry/infrastructure.ts` calls `installGenerator(..., GENERATOR_REGISTRATION_KW=20, GENERATOR_REGISTRATION_FUEL_L=100, {grantAutoTransfer:false})` | pass | source-verified |
 
-## Complete trace (source-verified)
+## End-to-end trace
 
-- **Public tool / action + exact schema.** `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries` order 59.91 `name: 'register_infrastructure_asset'`, `domain: 'operations'`, `action: 'register_infrastructure'`, `phase: 'M/A/E'`. Description advertises `kind`, `assetId`, `fieldId`; caller `conditionPct`/`dueDay`/`repairCostCents` are ignored and echoed in `ignoredArgs`. Provider keys from `src/farmbench/tools/input-schema-fallbacks.json#tools.register_infrastructure_asset` include `assetId`/`asset_id`, `kind`, `fieldId`, `conditionPct`, `dueDay`, `repairCostCents`; `normalizeToolArgKeys` mirrors snake/camel aliases. Read tool `get_infrastructure_status` (order 59.94, `phase: '*'`) is schema-less read-only with the standard identity/filter/paging keys.
-- **Registration and availability predicate.** `src/farmbench/tools/registry.ts#TOOL_BY_NAME` throws on duplicate names; `#providerVisibleTools` and `#availableToolsForState` admit these tools by phase only (no `available`/`prerequisite` predicate). No `placeholder: true` on any generator tool.
-- **Handler.** `infrastructure.ts:142–255` validates `kind` against `INFRASTRUCTURE_ASSET_KINDS`, resolves `id = assetId || generator-<day>`, checks field existence, `MAX_INFRASTRUCTURE_ASSETS`, and `state.finance.cashCents >= costCents`, then posts the ledger and calls `addInfrastructureAsset(funded, {... conditionPct:100, dueDay: infrastructureDueDay(kind), repairCostCents: max(1, round(cost*0.15))})`; for `generator` it calls `installGenerator(registered, GENERATOR_REGISTRATION_KW, GENERATOR_REGISTRATION_FUEL_L)`. `catch` returns the *original* `state`, so a failed registration never posts cash.
-- **Engine mutation.** `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` (162–176) includes `'generator'`; `#addInfrastructureAsset` (730–781) rejects unknown kind, duplicate id, over-cap inventory, unknown field, non-integer negative repair cost; sets `registeredYearIndex` and `dueDay: input.dueDay ?? infrastructureDueDay(kind)`; `#infrastructure-service.ts#INSPECTION_DUE_DAY.generator = 100` (53) and `#infrastructureRegistrationCostCents('generator') = 100_000` (69–78). `src/farmbench/engine/power-system.ts#installGenerator` (477–521) adds 20 kW (`GENERATOR_REGISTRATION_KW`, 103) and 100 L (`GENERATOR_REGISTRATION_FUEL_L`, 104), sets `autoTransfer: true`, preserves grid/outage/export state, and calls `#applyPowerAvailabilityBucket`.
-- **Scheduler/Night caller.** None at registration; the asset is consumed by Night via `automation.ts#runNightAutomations`.
-- **Persisted state and invariants.** `InfrastructureAssetState` (183–214) and `InfrastructureState.assets` (217–221) under `extendedSystems.infrastructure`; `PowerState` under `extendedSystems.power`. `#assertInfrastructureState` (3021–3164) bounds `dueDay` to 1..365 safe integer, `condition()` to 0..100, `repairCostCents` non-negative safe integer, asset count ≤ `MAX_INFRASTRUCTURE_ASSETS` (100), unique non-empty ids, valid field/kind references, paired inspection and failure dates. Called from `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (233), reached from `#runTick` (`tick.ts:83–120`) at night close and on snapshot reads.
-- **Observation/alert.** `get_infrastructure_status` (infrastructure.ts:424–468) maps every asset to `{...asset, overdueDays, daysUntilDue, enablingTool, serviceFactor, serviceAvailable}`. `get_power_status` (operations.ts:976–1043) exposes `generatorKw`, `generatorFuelL`, `autoTransfer`.
-- **Ledger/NAV settlement.** Single registration posting `structures` debit / `cash` credit; `finance.cashCents = accountBalanceCents(ledger,'cash')`. NAV carries the paid basis via `src/farmbench/engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents` (registration cost × condition), folded into `structures` by `scoring.ts#collectRawSums` (788, 795).
+- **Public tool/action:** `register_infrastructure_asset` (`domain: operations`, `action: register_infrastructure`, `phase: M/A/E`).
+  Tool schema is the generated closed fallback from `src/farmbench/tools/input-schema-fallbacks.json` and
+  `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`; it admits `assetId`/`asset_id`,
+  `kind`, `fieldId`/`field_id`, plus the ignored `conditionPct`/`dueDay`/`repairCostCents`.
+- **Availability predicate:** infrastructure tools have no state availability gate; they are always
+  in `TOOL_REGISTRY` and provider-visible. `register_infrastructure_asset` is phase M/A/E.
+- **Handler:** `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`,
+  entry at order 59.91. Validates kind, field existence, cash, cap; posts one ledger entry; then
+  `addInfrastructureAsset`; then `installGenerator` for `generator`.
+- **Engine mutation:** `src/farmbench/engine/infrastructure-assets.ts#addInfrastructureAsset` appends
+  `InfrastructureAssetState {id, kind:'generator', conditionPct:100, dueDay:100, repairCostCents:
+  max(1, round(cost*0.15)), registeredYearIndex}`. `src/farmbench/engine/power-system.ts#installGenerator`
+  adds 20 kW and 100 L to `extendedSystems.power`, with `autoTransfer:false`.
+- **Scheduler/Night caller:** no Night caller is needed for registration. The asset is consumed by
+  `advanceInfrastructureNight` and the power seam thereafter.
+- **Persisted state and invariants:** `extendedSystems.infrastructure.assets[]` and
+  `extendedSystems.power`; `assertInfrastructureState` runs in
+  `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (hub domain `infrastructure`).
+  The dispatcher validates the resulting state on every tool call.
+- **Observation / alert:** `get_infrastructure_status`; `projectAssetWatch` maps generator to watch
+  kind `power` (`ASSET_WATCH_KIND_BY_INFRASTRUCTURE_KIND.generator = 'power'`); `get_power_status`
+  reports power state.
+- **Ledger / NAV settlement:** one capital debit to `structures` and credit to `cash` for 100,000c;
+  `infrastructureAssetNavValueCents` prices the asset from the published basis × condition, minus
+  `repairCostCents` when failed.
+- **Repeatability:** registration is idempotence-by-refusal (duplicate id / duplicate day-generated id
+  rejected); due day is recomputed from kind, never persisted from caller input.
 
-## Entity-specific checks
+## Gate assessment
 
-- `generator` is in `INFRASTRUCTURE_ASSET_KINDS`; `infrastructureDueDay('generator') = 100`; registration cost is the published 100,000c basis (1,000.00 dollars), repair cost 15,000c derived from `cost × 0.15`.
-- Id uniqueness: `addInfrastructureAsset` throws on duplicate id; the default `generator-<day>` id means two same-day registrations without explicit `assetId` collide and are refused non-destructively — an agent can supply `assetId` (schema admits it).
-- No caller can forge a longer due day: the handler ignores `dueDay` and passes `infrastructureDueDay(kind)`; `assertInfrastructureState` bounds any persisted `dueDay` to 1..365. Source-verified.
+| Gate | Result |
+|---|---|
+| Exposed | pass — one registry entry, provider-visible, closed fallback schema admits handler aliases |
+| Reachable | pass — opening cash 10,000,000c covers 100,000c |
+| Executed | pass — real handler mutates inventory + power seam |
+| Effective | pass — 20 kW / 100 L installed, NAV basis created |
+| Observable/recoverable | pass (with caveat F-GEN-09) |
+| Settled/durable | pass — single ledger posting and inventory persists |
+| Repeatable/economical | pass for registration; economic value not verified |
 
-## Findings
+## Status
 
-- No stage-specific finding. Related: GN-03 (observation rows thinner than status) is recorded in stage 8; GN-01/GN-02 are not registration defects.
+**Fully functional** for registration and discovery, with the low-severity prerequisite
+disclosure finding F-GEN-09.
 
-Back to the [pack index](README.md).
+**Evidence class:** `source-verified`. **Runtime probe:** none.

@@ -1,0 +1,496 @@
+{
+ "seed": "1",
+ "daysSimulated": 5,
+ "finalClock": {
+  "yearIndex": 0,
+  "day": 6,
+  "phase": "morning",
+  "ticks": 20
+ },
+ "totalOrders": 18,
+ "completedOrders": 1,
+ "stillActive": 0,
+ "phaseLog": [
+  {
+   "day": 1,
+   "phase": "morning",
+   "expectedPhase": "morning",
+   "windowHours": 6,
+   "crewHours": 6,
+   "availableCrewHours": 5.66,
+   "overheadReserveHours": 1.36,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "WO-001",
+     "ok": true,
+     "code": "OK",
+     "status": "active"
+    },
+    {
+     "id": "WO-002",
+     "ok": false,
+     "code": "MACHINE_BUSY"
+    }
+   ]
+  },
+  {
+   "day": 1,
+   "phase": "afternoon",
+   "expectedPhase": "afternoon",
+   "windowHours": 5,
+   "crewHours": 5,
+   "availableCrewHours": 4.717,
+   "overheadReserveHours": 1.36,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "WO-003",
+     "ok": false,
+     "code": "MACHINE_OUT_OF_SERVICE"
+    },
+    {
+     "id": "WO-004",
+     "ok": false,
+     "code": "MACHINE_OUT_OF_SERVICE"
+    }
+   ]
+  },
+  {
+   "day": 1,
+   "phase": "evening",
+   "expectedPhase": "evening",
+   "windowHours": 4,
+   "crewHours": 4,
+   "availableCrewHours": 3.773,
+   "overheadReserveHours": 1.36,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "WO-005",
+     "ok": false,
+     "code": "MACHINE_OUT_OF_SERVICE"
+    },
+    {
+     "id": "WO-006",
+     "ok": false,
+     "code": "MACHINE_OUT_OF_SERVICE"
+    }
+   ]
+  },
+  {
+   "day": 1,
+   "phase": "morning",
+   "expectedPhase": "night",
+   "windowHours": 6,
+   "crewHours": 6,
+   "availableCrewHours": 5.661,
+   "overheadReserveHours": 1.357,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "PHASE_NOT_ALLOWED"
+    },
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "PHASE_NOT_ALLOWED"
+    }
+   ]
+  },
+  {
+   "day": 2,
+   "phase": "morning",
+   "expectedPhase": "morning",
+   "windowHours": 6,
+   "crewHours": 6,
+   "availableCrewHours": 5.661,
+   "overheadReserveHours": 1.357,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "WO-007",
+     "ok": false,
+     "code": "MACHINE_OUT_OF_SERVICE"
+    },
+    {
+     "id": "WO-008",
+     "ok": false,
+     "code": "MACHINE_OUT_OF_SERVICE"
+    }
+   ]
+  },
+  {
+   "day": 2,
+   "phase": "afternoon",
+   "expectedPhase": "afternoon",
+   "windowHours": 5,
+   "crewHours": 5,
+   "availableCrewHours": 4.717,
+   "overheadReserveHours": 1.357,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "WO-009",
+     "ok": false,
+     "code": "MACHINE_OUT_OF_SERVICE"
+    },
+    {
+     "id": "WO-010",
+     "ok": false,
+     "code": "MACHINE_OUT_OF_SERVICE"
+    }
+   ]
+  },
+  {
+   "day": 2,
+   "phase": "evening",
+   "expectedPhase": "evening",
+   "windowHours": 4,
+   "crewHours": 4,
+   "availableCrewHours": 3.774,
+   "overheadReserveHours": 1.357,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "WO-011",
+     "ok": false,
+     "code": "MACHINE_OUT_OF_SERVICE"
+    },
+    {
+     "id": "WO-012",
+     "ok": false,
+     "code": "MACHINE_OUT_OF_SERVICE"
+    }
+   ]
+  },
+  {
+   "day": 2,
+   "phase": "morning",
+   "expectedPhase": "night",
+   "windowHours": 6,
+   "crewHours": 6,
+   "availableCrewHours": 5.662,
+   "overheadReserveHours": 1.354,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "PHASE_NOT_ALLOWED"
+    },
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "PHASE_NOT_ALLOWED"
+    }
+   ]
+  },
+  {
+   "day": 3,
+   "phase": "morning",
+   "expectedPhase": "morning",
+   "windowHours": 6,
+   "crewHours": 6,
+   "availableCrewHours": 5.662,
+   "overheadReserveHours": 1.354,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "NOT_FOUND"
+    },
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "NOT_FOUND"
+    }
+   ]
+  },
+  {
+   "day": 3,
+   "phase": "afternoon",
+   "expectedPhase": "afternoon",
+   "windowHours": 5,
+   "crewHours": 5,
+   "availableCrewHours": 4.718,
+   "overheadReserveHours": 1.354,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "NOT_FOUND"
+    },
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "NOT_FOUND"
+    }
+   ]
+  },
+  {
+   "day": 3,
+   "phase": "evening",
+   "expectedPhase": "evening",
+   "windowHours": 4,
+   "crewHours": 4,
+   "availableCrewHours": 3.774,
+   "overheadReserveHours": 1.354,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "NOT_FOUND"
+    },
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "NOT_FOUND"
+    }
+   ]
+  },
+  {
+   "day": 3,
+   "phase": "morning",
+   "expectedPhase": "night",
+   "windowHours": 6,
+   "crewHours": 6,
+   "availableCrewHours": 5.663,
+   "overheadReserveHours": 1.35,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "PHASE_NOT_ALLOWED"
+    },
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "PHASE_NOT_ALLOWED"
+    }
+   ]
+  },
+  {
+   "day": 4,
+   "phase": "morning",
+   "expectedPhase": "morning",
+   "windowHours": 6,
+   "crewHours": 6,
+   "availableCrewHours": 5.663,
+   "overheadReserveHours": 1.35,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "NOT_FOUND"
+    },
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "NOT_FOUND"
+    }
+   ]
+  },
+  {
+   "day": 4,
+   "phase": "afternoon",
+   "expectedPhase": "afternoon",
+   "windowHours": 5,
+   "crewHours": 5,
+   "availableCrewHours": 4.719,
+   "overheadReserveHours": 1.35,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "NOT_FOUND"
+    },
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "NOT_FOUND"
+    }
+   ]
+  },
+  {
+   "day": 4,
+   "phase": "evening",
+   "expectedPhase": "evening",
+   "windowHours": 4,
+   "crewHours": 4,
+   "availableCrewHours": 3.775,
+   "overheadReserveHours": 1.35,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "NOT_FOUND"
+    },
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "NOT_FOUND"
+    }
+   ]
+  },
+  {
+   "day": 4,
+   "phase": "morning",
+   "expectedPhase": "night",
+   "windowHours": 6,
+   "crewHours": 6,
+   "availableCrewHours": 5.664,
+   "overheadReserveHours": 1.346,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "PHASE_NOT_ALLOWED"
+    },
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "PHASE_NOT_ALLOWED"
+    }
+   ]
+  },
+  {
+   "day": 5,
+   "phase": "morning",
+   "expectedPhase": "morning",
+   "windowHours": 6,
+   "crewHours": 6,
+   "availableCrewHours": 5.664,
+   "overheadReserveHours": 1.346,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "WO-013",
+     "ok": false,
+     "code": "MACHINE_LAID_UP"
+    },
+    {
+     "id": "WO-014",
+     "ok": false,
+     "code": "MACHINE_LAID_UP"
+    }
+   ]
+  },
+  {
+   "day": 5,
+   "phase": "afternoon",
+   "expectedPhase": "afternoon",
+   "windowHours": 5,
+   "crewHours": 5,
+   "availableCrewHours": 4.72,
+   "overheadReserveHours": 1.346,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "WO-015",
+     "ok": false,
+     "code": "MACHINE_LAID_UP"
+    },
+    {
+     "id": "WO-016",
+     "ok": false,
+     "code": "MACHINE_LAID_UP"
+    }
+   ]
+  },
+  {
+   "day": 5,
+   "phase": "evening",
+   "expectedPhase": "evening",
+   "windowHours": 4,
+   "crewHours": 4,
+   "availableCrewHours": 3.776,
+   "overheadReserveHours": 1.346,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "WO-017",
+     "ok": false,
+     "code": "MACHINE_LAID_UP"
+    },
+    {
+     "id": "WO-018",
+     "ok": false,
+     "code": "MACHINE_LAID_UP"
+    }
+   ]
+  },
+  {
+   "day": 5,
+   "phase": "morning",
+   "expectedPhase": "night",
+   "windowHours": 6,
+   "crewHours": 6,
+   "availableCrewHours": 5.664,
+   "overheadReserveHours": 1.343,
+   "schedulableCrew": 1,
+   "active": 0,
+   "queued": 0,
+   "attempts": [
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "PHASE_NOT_ALLOWED"
+    },
+    {
+     "id": "undefined",
+     "ok": false,
+     "code": "PHASE_NOT_ALLOWED"
+    }
+   ]
+  }
+ ]
+}

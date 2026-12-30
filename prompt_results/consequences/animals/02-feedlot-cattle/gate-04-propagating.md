@@ -1,40 +1,33 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-**Verdict: Pass (source-verified).** One pen's disease, contaminated ration or water outage reaches
-pen-mates and neighbouring herds, and the shared crew/queue couples enterprises. Spread is
-deterministic and seeded, never caller-labelled.
+**Verdict: Partial.**
 
-## Trace tuple
+Pen-wide spread of one BRD case is real and source-backed. Cross-pen coupling is limited to
+a seeded neighbour introduction multiplier; shared bunk, water, crew and scale do not
+couple separate feedlot herds (finding F-04).
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action and schema | `manage_livestock feed/water/treat`, `manage_predation register/check_barn_hygiene`, `apply_manure`, `move_herd` |
-| Registration/availability predicate | livestock domain present (day 1 via `H-001`) |
-| Handler | As gate 2, plus `registry-livestock-followups.ts` disease actions and `registry-livestock-parasites.ts` |
-| Engine mutation | `livestock-disease.ts#advanceHerdDisease` (introduction multiplier), `#neighbourIntroductionMultiplier`, `#withinHerdContactFactor`; `livestock-cohorts.ts#advanceAnimalsSeir`; `livestock-detail-tick.ts#penSeirPrevalencePct`; `livestock-movements.ts#transferMaterialVectorExposure`/`#resolveMaterialVectorExposure` |
-| Scheduler/Night caller | Livestock system Night tick; material-vector resolution after each herd tick |
-| Persisted state | `disease` on the source and the exposed herd, `individuals[].healthStatus` per pen, `materialVectorEpisodeIds` on herd, farm-level `HealthEpisodeState`, `vaccinations`, `withinHerdPrevalencePct` |
-| Observation/alert | `HERD_INFECTION` (source), `HERD_PREVALENCE` (rising spread), `MATERIAL_VECTOR_EXPOSURE`, `DISEASE_OUTBREAK` event, quarantine blocks in `get_herd_status` |
-| Recovery action | Treat (halves spread), quarantine (halves), vaccinate (coverage), call_vet (clear), clean the material lot, pay incident cleanup |
-| Buyer/disposal outlet | Quarantined/clinical herds are refused at every outlet |
-| Ledger/NAV settlement | Vet/vaccine/cleanup costs; mortality write-downs on both herds |
-| Source and evidence class | Symbols above; **source-verified** |
+| Propagation path | Feedlot evidence | Bounded? | Evidence |
+|---|---|---|---|
+| Within-pen (aggregate) | `advanceHerdDisease` computes `withinHerdIncidencePct` from own `withinHerdPrevalencePct`, `densityRatio` via `withinHerdContactFactor` (cap 2), `sharedWater`, and vaccination/quarantine/treated reductions | Yes, `WITHIN_HERD_INCIDENCE_CAP_PCT = 2` | `source-verified` |
+| Within-pen (individual) | `advanceAnimalsSeir` exposes healthy animals from `penPressure[cohortId]`; sorted by id, addressed `herd.individual` draws | Yes, per-head cap | `source-verified` |
+| Pen → pen (same herd) | A new infection seeds the first pen at 0.9 and affected pens at 0.3; clean pens keep zero pressure (`advanceHerdDetail`), so spread is pen-scoped within the herd | Yes | `source-verified` |
+| Herd → neighbouring herd | `neighbourIntroductionMultiplier` adds `severity * proximity * 0.25` (proximity 1 same `premisesId`, 0.5 otherwise), seeded draw, folded into the capped `introductionMultiplier` | Yes | `source-verified` |
+| Shared water | `herdSharesWaterWith` returns true only when another live herd shares `paddockId` | Yes | `source-verified` |
+| Shared bunk / equipment / truck / scale | No feedlot cross-herd shared-resource exposure exists; equipment and crew affect action capacity (`HERD_CHORE_PHASE_CAP` / `herdChoreOvertimeCostCents`), not a disease-contact term | n/a | `source-verified` |
+| Ration lot / feed hazard | `feedHazardHealthFactor` acts on the herd whose active `feedLot` components contain the contaminated lot; no neighbouring herd is automatically exposed | Yes | `source-verified` |
+| Processing stall | One diseased/quarantined herd is refused by `livestockSaleGate` (`QUARANTINE_BLOCK`) and `cullClassForHerd` (`not_ready`); `processorDeliverySlots` shares daily head capacity across herds | Yes | `source-verified` |
 
-## Real coupling paths
+## Why this is partial
 
-| Path | Mechanism |
-|---|---|
-| Pen-mate to pen-mate | Per-head SEIR: a new infection gives its pen `penPressure 0.9`, affected pens 0.3; `advanceAnimalsSeir` transitions healthy -> exposed -> infected -> recovered/dead; `penSeirPrevalencePct` becomes the single herd prevalence authority |
-| Aggregate fallback (`herd` detail / no seam) | `advanceHerdDisease` computes annual risk `0.02 x housingRisk x (0.5 + density) x (1 - vaccinationCoverage) x programmeMultiplier x max(1, introductionMultiplier)` and `withinHerdIncidencePct` grows prevalence under the 2-point cap |
-| Herd to neighbouring herd | `neighbourIntroductionMultiplier`: each diseased herd contributes `severity x proximity x 0.25` (proximity 1 on shared premises, 0.5 otherwise), capped 1.5; folded into the same introduction multiplier as predation hygiene |
-| Shared ration lot / equipment | `resolveMaterialVectorExposure` from persisted inventory lot state; `transferMaterialVectorExposure` stamps the herd marker and the farm-level `HealthEpisodeState`; both block the sale gate for the freshness window (`MATERIAL_VECTOR_MARKER_FRESH_DAYS = 14`) |
-| Shared water/bunk | `withinHerdContactFactor` uses density and `sharedWater`; frozen trough cuts drinkable share for every head |
-| Shared crew and queue | `herd-work.ts#recordDirectHerdChore` caps direct chores per herd per phase (`HERD_CHORE_PHASE_CAP = 8`) and charges overtime; `processorDailyCapacity`/`processorCapacityGate` share the finite processor slots |
-
-## Pen isolation note
-
-Within one herd the SEIR exposure uses only that animal's own cohort pressure, so an outbreak
-cannot leak into a clean pen of the same herd. That is deliberate isolation, not a missing
-spread: cross-herd spread is the `neighbourIntroductionMultiplier` path above, and cross-pen
-spread inside a herd still occurs because a new infection seeds the first pen and all already
-affected pens.
+- The prompt requires "one sick pen must make neighbouring cattle sick" and "shared bunk and
+  water, manure and ammonia, shared crew, ration lot, scale and processing truck". For
+  feedlot the only working cross-herd disease route is
+  `neighbourIntroductionMultiplier` (a probability uplift on new-infection draws), not an
+  exposure relationship; `advanceAnimalsSeir` is deliberately pen-isolated.
+- Manure/ammonia pressure is per herd (`ammoniaPpmForHerd` reads own head and bedding); it
+  does not diffuse across pens.
+- A diseased pen does stall the farm's processor slot plan because `processorDeliverySlots`
+  is computed from all herd heads and capacity, and the quarantined herd itself is refused.
+- `withinHerdContactFactor` is capped at 2 and reads density, ranging and shared water; a
+  shared-water term only activates when two herds share a `paddockId`, which feedlot pens
+  do not use.

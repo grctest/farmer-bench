@@ -42,6 +42,7 @@ import type {
   StructureState,
 } from './state/types.ts';
 import { rootStructureConditionFactor } from './storage-logistics.ts';
+import { weatherForStateRead } from './weather.ts';
 
 declare module './state/storage-state.ts' {
   interface InventoryStorageQualityState {
@@ -90,6 +91,14 @@ export function potatoBlightPressure(input: {
   readonly precipMm: number;
   readonly stage: CropStage;
   readonly priorPotatoSeasons?: number;
+  /** A completed fungicide inside the protection window suppresses new infection. */
+  readonly recentFungicide?: boolean;
+  /**
+   * Variety disease-resistance rating 0..1. The catalog's standard potato is
+   * the 0.5 neutral reference; a resistant variety (e.g. 0.85) suppresses the
+   * weather term, while rotation memory is unaffected.
+   */
+  readonly varietyResistance?: number;
 }): number {
   assertFinite(input.tMinC, 'minimum temperature');
   assertFinite(input.tMaxC, 'maximum temperature');
@@ -118,8 +127,13 @@ export function potatoBlightPressure(input: {
     0.25,
     Math.max(0, input.priorPotatoSeasons ?? 0) * 0.08,
   );
+  const treatmentSuppression = input.recentFungicide === true ? 0.3 : 1;
+  const resistanceFactor =
+    1 - 0.6 * Math.max(0, clamp(input.varietyResistance ?? 0.5, 0, 1) - 0.5);
   return clamp(
-    (0.75 * temperature * moisture + rotation) * canopy[input.stage],
+    (0.75 * temperature * moisture * treatmentSuppression * resistanceFactor +
+      rotation) *
+      canopy[input.stage],
     0,
     1,
   );
@@ -488,17 +502,89 @@ export function rootHoldingAlerts(
 }
 
 /**
+ * Holding-window alerts for produce lots that have passed their catalog cool
+ * window. Purpose: a held vegetable/fruit lot must raise an agent-visible
+ * alert exactly like a root clamp, instead of exceeding its window silently.
+ * Owner: crop quality; Sync: `produceHoldingWindowStatus` is the only clock.
+ */
+export function produceHoldingAlerts(
+  lots: readonly InventoryLotState[],
+  clock: SimClock,
+): readonly {
+  readonly id: string;
+  readonly kind: 'alert';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: string;
+  readonly code?: string;
+}[] {
+  return lots.flatMap<{
+    readonly id: string;
+    readonly kind: 'alert';
+    readonly message: string;
+    readonly severity: 'low' | 'medium' | 'high';
+    readonly enablingTool: string;
+    readonly code?: string;
+  }>((lot) => {
+    if (lot.storageQuality?.handlingClass !== 'produce') return [];
+    const status = produceHoldingWindowStatus(lot, clock);
+    if (status === undefined) return [];
+    if (!status.exceeded) return [];
+    return [
+      {
+        id: `produce-holding:${lot.id}`,
+        kind: 'alert' as const,
+        code: 'PRODUCE_HOLDING_WINDOW_EXCEEDED',
+        message:
+          `${lot.productId} lot ${lot.id} has been held ${status.elapsedDays}d ` +
+          `past its ${status.windowDays}d produce holding window; sell before further loss`,
+        severity: 'medium' as const,
+        enablingTool: 'sell_spot',
+      },
+    ];
+  });
+}
+
+/**
  * One-night frost exposure loss for an unprotected root lot. Purpose: binds a
  * sub-zero night to a bounded, catalog-provisional cwt/grade haircut so a frost
  * event reaches stored roots instead of only field work. Owner: crop quality;
  * Sync: zero for a protected clamp or a non-freezing night; never caller-set.
  */
+/** Overnight minimum (C) at or below which an unprotected root clamp frosts. */
+export const ROOT_FROST_THRESHOLD_C = 0;
+
 export function rootFrostExposureLossPct(
   tMinC: number,
   protectedClamp: boolean,
 ): number {
-  if (protectedClamp || !Number.isFinite(tMinC) || tMinC >= 0) return 0;
+  if (
+    protectedClamp ||
+    !Number.isFinite(tMinC) ||
+    tMinC >= ROOT_FROST_THRESHOLD_C
+  ) {
+    return 0;
+  }
   return clamp(-tMinC * 0.005, 0, 0.05);
+}
+
+/** Read-only tonight preview of a root lot's frost loss share (percent). */
+export function rootFrostExposurePreview(
+  tMinC: number,
+  clampCondition: InventoryStorageQualityState['clampCondition'] | undefined,
+): {
+  readonly thresholdC: number;
+  readonly tMinC: number;
+  readonly frostProtected: boolean;
+  readonly exposurePct: number;
+} {
+  const frostProtected = clampCondition === 'protected';
+  return {
+    thresholdC: ROOT_FROST_THRESHOLD_C,
+    tMinC,
+    frostProtected,
+    exposurePct: rootFrostExposureLossPct(tMinC, frostProtected) * 100,
+  };
 }
 
 /** Frost-exposed root lots and their recoverable Night notices. */
@@ -535,10 +621,10 @@ export function applyRootFrostExposure(
       code: 'ROOT_FROST_EXPOSURE',
       // The alert surface already maps this code to its recovery tool; the
       // notice itself must name it too.
-      enablingTool: 'configure_root_store',
+      enablingTool: 'manage_storage',
       message:
         `${lot.productId} lot ${lot.id} lost ${(lossPct * 100).toFixed(1)}% to ` +
-        `${input.tMinC}C frost exposure; re-clamp or sell before further loss`,
+        `${input.tMinC}C frost exposure; protect the clamp (manage_storage action=protect_clamp) or sell before further loss`,
     });
     const shrunkQuantity = Math.max(0, Math.round(lot.quantity * keep));
     const shrunkValueCents = Math.max(0, Math.round(lot.valueCents * keep));
@@ -567,6 +653,7 @@ export function applyRootFrostExposure(
       storageQuality: {
         ...quality,
         storageLossPct: clamp(previousLoss + lossPct, 0, 0.95),
+        settledLossPct: clamp(previousLoss + lossPct, 0, 0.95),
       },
     };
   });
@@ -826,6 +913,47 @@ export interface ProduceHoldingOutcome {
 export const PUMPKIN_CHILLING_INJURY_MAX_C = 10;
 
 /**
+ * Ambient produce holding conditions from the run's weather authority.
+ * Purpose: a lot with no coil-owned cooler sits at the day's air temperature
+ * and humidity rather than the catalog optimum. Owner: crop quality; Sync:
+ * `weatherForStateRead` is the one regime-aware authority.
+ */
+export function ambientProduceHoldingConditions(
+  state: FarmState | undefined,
+  clock: SimClock,
+):
+  | { readonly temperatureC: number; readonly relativeHumidityPct: number }
+  | undefined {
+  if (state === undefined) return undefined;
+  const weather = weatherForStateRead({
+    seed: state.runConfig?.weatherSeed ?? 'farmbench',
+    climate: state.climate,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+  });
+  if (weather === undefined) return undefined;
+  return {
+    temperatureC: (weather.tMinC + weather.tMaxC) / 2,
+    relativeHumidityPct: weather.relativeHumidityPct,
+  };
+}
+
+/**
+ * Shared produce grade ladder for a cumulative loss/injury share. Purpose: the
+ * Night holding writer, the `hold_produce` projection and the post-harvest
+ * line all quote one scale, so a held lot steps B then C then unsound instead
+ * of jumping from sound straight to rotted. Owner: crop quality; Sync:
+ * `postharvestProduceGrade` consumes this helper rather than its own ladder.
+ */
+export function produceGradeForLoss(share: number): string | null {
+  if (!Number.isFinite(share)) return null;
+  if (share >= 0.35) return 'rotted';
+  if (share >= 0.25) return 'C';
+  if (share >= 0.1) return 'B';
+  return null;
+}
+
+/**
  * Prices a produce lot's holding conditions from the catalog window and the
  * recorded temperature/RH. Purpose: the pumpkin cool chain has real rot and
  * chilling-injury consequences rather than an advisory catalog profile.
@@ -847,8 +975,13 @@ export function produceHoldingLoss(input: {
   const timeFactor = Math.min(1, hours / 48);
   const tempC = input.temperatureC;
   const rhPct = input.relativeHumidityPct;
+  // A zero-hour reading has lost nothing yet: sub-band cold only projects a
+  // chilled grade once the lot has actually spent time in the cold chain.
   const chilled =
-    tempC !== undefined && temperature !== null && tempC < temperature.min;
+    timeFactor > 0 &&
+    tempC !== undefined &&
+    temperature !== null &&
+    tempC < temperature.min;
   const chill =
     chilled && temperature !== null
       ? Math.min(0.3, (temperature.min - (tempC as number)) * 0.04) * timeFactor
@@ -879,7 +1012,7 @@ export function produceHoldingLoss(input: {
           ) * 100,
         ) / 100
       : 0;
-  const grade = chilled ? 'chilled' : lossPct >= 0.2 ? 'rotted' : null;
+  const grade = chilled ? 'chilled' : produceGradeForLoss(lossPct);
   return { lossPct, grade, chilled, chillingPct };
 }
 
@@ -1198,11 +1331,9 @@ export function harvestQualityOverlay(input: {
         handlingClass: 'produce',
         storability: 1,
         storageLossPct: 0,
-        holdingTempC: rangeMidpoint(produce.safe_storage_temperature_c, 12),
-        holdingRhPct: rangeMidpoint(
-          produce.safe_storage_relative_humidity_pct,
-          72,
-        ),
+        // Holding temperature/RH stay unrecorded until the agent actually
+        // calls `hold_produce`; the Night pass falls back to ambient weather
+        // instead of the catalog optimum.
       },
     };
   }
@@ -1240,7 +1371,7 @@ export function fieldCropQuality(
 }
 
 /** Multiplier on the storability-derived monthly loss for a root lot held outside
- * the potato cellar band (4-10 C / 90-95% RH): warm or dry holding accelerates rot.
+ * the catalog cellar band (4-10 C / 90-95% RH): warm or dry holding accelerates rot.
  * Absent readings return exactly 1 (neutral storability-only path). */
 export function rootCellarConditionMultiplier(
   temperatureC: number | undefined,
@@ -1364,8 +1495,7 @@ export function advanceStoredCropQuality(
           ? linkedCooler === undefined
             ? undefined
             : linkedCooler.condition > STRUCTURE_FAILED_CONDITION_PCT
-          : linkedCooler !== undefined &&
-            flowerLotCoolingGate(state, lot).ok;
+          : linkedCooler !== undefined && flowerLotCoolingGate(state, lot).ok;
       const holdingMode =
         linkedCooler === undefined
           ? undefined
@@ -1481,15 +1611,17 @@ export function advanceStoredCropQuality(
         quality.cropId ?? lot.productId,
       );
       if (profile === undefined) return lot;
+      // Without a recorded reading the lot sits at ambient weather: an
+      // unrecorded produce lot must not silently hold at the catalog optimum.
+      const ambient = ambientProduceHoldingConditions(state, clock);
+      const temperatureC = quality.holdingTempC ?? ambient?.temperatureC;
+      const relativeHumidityPct =
+        quality.holdingRhPct ?? ambient?.relativeHumidityPct;
       const outcome = produceHoldingLoss({
         profile,
         holdingHours: elapsed * 24,
-        ...(quality.holdingTempC === undefined
-          ? {}
-          : { temperatureC: quality.holdingTempC }),
-        ...(quality.holdingRhPct === undefined
-          ? {}
-          : { relativeHumidityPct: quality.holdingRhPct }),
+        ...(temperatureC === undefined ? {} : { temperatureC }),
+        ...(relativeHumidityPct === undefined ? {} : { relativeHumidityPct }),
       });
       // Bruise stamped at harvest/handling sets a growing loss floor: a
       // bruised lot rots faster in holding and no caller label clears it.
@@ -1507,11 +1639,15 @@ export function advanceStoredCropQuality(
       const keep = (1 - bruisedLoss) / (1 - previousLoss);
       return {
         ...lot,
+        // Mass loss shrinks quantity and value together, matching the root and
+        // grain branches so haul math and harvest summaries agree.
+        quantity: Math.max(0, Math.round(lot.quantity * keep)),
         valueCents: Math.round(lot.valueCents * keep),
         ...(outcome.grade === null ? {} : { grade: outcome.grade }),
         storageQuality: {
           ...quality,
           storageLossPct: bruisedLoss,
+          settledLossPct: bruisedLoss,
           chillingPct:
             Math.round(
               Math.max(quality.chillingPct ?? 0, outcome.chillingPct) * 100,
@@ -1540,14 +1676,12 @@ export function advanceStoredCropQuality(
           }),
         )
       : 0;
-    const cellarMultiplier = isPotatoRoot
-      ? rootCellarConditionMultiplier(
-          quality.holdingTempC,
-          quality.holdingRhPct,
-          lot.bruisePct ?? 0,
-          rotSharePct,
-        )
-      : 1;
+    const cellarMultiplier = rootCellarConditionMultiplier(
+      quality.holdingTempC,
+      quality.holdingRhPct,
+      lot.bruisePct ?? 0,
+      rotSharePct,
+    );
     const clampMultiplier =
       quality.clampCondition === undefined
         ? 1
@@ -1659,6 +1793,7 @@ export function advanceStoredCropQuality(
     let nextStorageQuality = {
       ...quality,
       storageLossPct: targetLoss,
+      settledLossPct: targetLoss,
       ...(isPotatoRoot
         ? { cellarRotPct: Math.round(rotSharePct * 10) / 10 }
         : {}),
@@ -2258,13 +2393,23 @@ export function potatoBlightTimingAdjustment(input: {
 /**
  * Bee-hazard yield outcome for spraying bloom with colonies foraging:
  * midday bloom insecticide kills pollinators and the yield boost they carry.
+ *
+ * The loss scales with the live effective-hive density exposed to the spray
+ * (one full-weighted hive is the published 12% ceiling) and halves when a
+ * pollinator notice coordinated the application.
  */
 export function beeHazardYieldFactor(input: {
   readonly sprayedAtBloom: boolean;
   readonly coloniesForaging: boolean;
+  readonly effectiveHives?: number;
+  readonly coordinated?: boolean;
 }): number {
-  if (input.sprayedAtBloom && input.coloniesForaging) return 0.88;
-  return 1;
+  if (!input.sprayedAtBloom || !input.coloniesForaging) return 1;
+  const effectiveHives = Math.max(0, input.effectiveHives ?? 1);
+  const density = Math.min(1, effectiveHives);
+  const baseLoss = 0.12 * density;
+  const loss = input.coordinated === true ? baseLoss * 0.5 : baseLoss;
+  return Math.round((1 - loss) * 1000) / 1000;
 }
 
 /**
@@ -2856,7 +3001,10 @@ export function publishedTestWeightBandForCrop(cropId: string):
       readonly max: number;
     }
   | undefined {
-  const profileCropId = marketCrop(cropId);
+  // Grain-handling profiles are keyed by the harvested crop id (`winter_wheat`,
+  // `corn`), not the market register alias (`wheat`), so use the same alias the
+  // drying path does instead of `marketCrop`.
+  const profileCropId = cropId === 'corn_early' ? 'corn' : cropId;
   const profile = grainHandlingCatalog.profiles.find(
     (candidate) =>
       candidate.crop_id === profileCropId &&
@@ -2894,13 +3042,14 @@ export function settlementGradeCapForLot(
     profileAwareRiskIndex,
     lot.donRiskPct ?? undefined,
   );
-  const band = publishedTestWeightBandForCrop(lot.productId);
   const bushelLot = lot.unit === undefined || lot.unit === 'bu';
   const failClosed =
     bushelLot &&
     typeof lot.moisturePct !== 'number' &&
     ((lot.wetHoldingHours ?? 0) > 0 || (lot.donRiskPct ?? 0) > 0);
-  const suspect = band !== undefined && mycotoxinRisk >= sampleGradeThreshold;
+  // Suspicion follows the published sample threshold regardless of whether the
+  // crop publishes a test-weight band; a missing band must not disable the gate.
+  const suspect = mycotoxinRisk >= sampleGradeThreshold;
   const capped = suspect || failClosed;
   const persistedDiscount =
     GRADE_DISCOUNTS[persistedGrade] ?? DEFAULT_GRADE_DISCOUNT;

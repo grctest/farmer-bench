@@ -1,31 +1,54 @@
 # Stage 3 — Feasibility gates
 
-Verdict: **Fully functional**. Evidence class: **source-verified**; runtime not re-probed.
-
-Every published rejection code is produced by one shared order-time gate and is specific, non-destructive, and carries an actionable next tool (or an explicit remedy list).
+**Prompt scope.** Verify `parcelSupportsIrrigation` (needs `irrigation_pivot` or `home_yard`),
+`checkIrrigationFeasibility` and every rejection code — `NO_WATER_RIGHT`,
+`WATER_RIGHT_ACREAGE_EXCEEDED`, `WATER_RIGHT_EXCEEDED`, `WELL_CAPACITY_EXCEEDED`, `PIPE_BURST_ACTIVE`,
+`SOIL_SATURATED`, `BELOW_WILTING_POINT` — is specific, non-destructive and leaves an actionable next
+tool.
 
 ## Evidence matrix
 
-| Code | Source symbol / line | Non-destructive / next tool | Result |
+| Element | Detail | Source symbol | Evidence |
 |---|---|---|---|
-| `NO_WATER_RIGHT` | `#checkIrrigationFeasibility` 749–762 via `#ensureFieldWater` | no state mutation; `buy_water_right` (via `WATER_REJECTION_SENTENCES` + `waterRejectionEnablingTool`) | Pass |
-| `WATER_RIGHT_ACREAGE_EXCEEDED` | 797–808 (`input.acres > right.acres`) | data names permitted/requested acres; `buy_water_right` | Pass |
-| `WATER_RIGHT_EXCEEDED` | 809–823 (`input.mm > remainingRightMm`) | data names remaining/requested mm; `buy_water_right` | Pass |
-| `WELL_CAPACITY_EXCEEDED` | 824–849 | `suggestedMm`, `remedies: [reduce_mm, split_across_days, end_drought]`, `enablingTool: irrigate_field` | Pass |
-| `PIPE_BURST_ACTIVE` | 731–748 via `#applyBurstFromField` (1190–1204) | `enablingTool: repair_burst_pipe`, `burstUntilDay` | Pass |
-| `SOIL_SATURATED` | 764–779 | data reports `waterMm`/`fieldCapacityMm` | Pass |
-| `BELOW_WILTING_POINT` | 780–796 | data reports `waterMm`/`wiltingPointMm`; only on a bare field | Pass |
-| Shared order-time gate for all irrigation tools | `tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates` (26–136), called by `irrigate_field` (`field-work.ts:482–487`) and the sensor/expansion paths | source-verified | Pass |
-| Failed well/pump asset gate | `assertIrrigationOrderGates:40–60` → `IRRIGATION_ASSET_FAILED`, `repair_infrastructure_asset` | source-verified | Pass |
+| Public tools | `irrigate_field`, `schedule_irrigation`, `schedule_fertigation` all route through the same gate | `field-work-irrigation-gates.ts#assertIrrigationOrderGates` | source-verified |
+| Registration/schema | all three registered once, `M/A/E`, closed schemas | `tools/registry.ts` | source-verified |
+| Handler gate | `assertIrrigationOrderGates` calls `checkIrrigationFeasibility` with state, field, mm, acres, clock and `droughtSeverityForState` | `field-work-irrigation-gates.ts` | source-verified |
+| Engine | `checkIrrigationFeasibility` returns `{ok:true, effectiveMm, remainingRightMm, capacityMm}` or a typed code | `engine/water-rights.ts#checkIrrigationFeasibility` | source-verified |
+| Order of checks | burst → right/expiry → `SOIL_SATURATED` → `BELOW_WILTING_POINT` → `WATER_RIGHT_ACREAGE_EXCEEDED` → `WATER_RIGHT_EXCEEDED` → capacity (`WELL_CAPACITY_EXCEEDED`) | `engine/water-rights.ts` | source-verified |
+| Non-destructive | `checkIrrigationFeasibility` is pure; the order gate returns the **original** state on refusal; no ledger entry and no permit debit | `field-work-irrigation-gates.ts` | source-verified |
+| Next tool | `PIPE_BURST_ACTIVE` → `enablingTool: 'repair_burst_pipe'`; `WELL_CAPACITY_EXCEEDED` → `enablingTool: 'irrigate_field'`, `remedies`; expiry/`NO_WATER_RIGHT` → `buy_water_right` (completion + observation) | `water-rights.ts`, `observe-alerts.ts` | source-verified |
+| Persisted | successful gate persistence writes `water` (resolved rights/wells) into state | `field-work-irrigation-gates.ts` | source-verified |
+| Observation | `waterService.nextRejectionCode` + `WATER_REJECTION_SENTENCES` (all codes mapped) | `observe-alerts.ts` | source-verified |
+| Reviewability | `assertWater` re-checked at every state boundary | `invariants-sensing-marketing-water.ts` | source-verified |
 
-## Complete trace
+## Named codes and what they check
 
-- **Exposed:** the gate is a helper, not a tool; it is invoked from the `irrigate_field` handler and from any work-order path that produces an `irrigate_field` effect (`automation.ts:699`, sensor `schedule_irrigation`, `schedule_fertigation`). It returns the original `ToolInvocationResult` unchanged on success (`code` OK/QUEUED only).
-- **Reachable:** `#checkIrrigationFeasibility` receives `droughtSeverity: droughtSeverityForState(state)` and `parcelFeatures` from catalog parcels (`field-work-irrigation-gates.ts:61–75`), so the gate sees real drought and real parcel tenure. `acres` is bounded to the field (`field.acres`) before the gate.
-- **Executed:** validation order is depth/acres → burst stamp → right resolution → soil saturation → wilting point → right acreage → annual volume → daily capacity. Depth non-finite/≤0 and acres off-field `throw RangeError` (not a silent pass). The 1 mm probe used by `fieldDecisionProjection` (observe-alerts.ts:3821–3832) executes the same helper.
-- **Effective:** on success the handler commits `feasibility.water` (which may include the lazily created provisional right/well) to state (`assertIrrigationOrderGates:129`); on refusal it returns `state` unchanged. `#applyIrrigateCompletion` re-reads the same burst gate and re-clamps volume/capacity at settlement (water-rights.ts:1745, 1814–1817).
-- **Observable and recoverable:** `WATER_REJECTION_SENTENCES` (observe-alerts.ts:3313–3330) maps all eight codes (including `WATER_RIGHT_EXPIRED`) to sentences and `waterRejectionEnablingTool` (3333–3345) to `buy_water_right`/`repair_burst_pipe`/`irrigate_field`/`manage_water_ops`. Rejections are non-destructive.
-- **Settled and durable:** the gate itself posts nothing; settlement posts once at completion. `#assertWater` keeps `usedMl ≤ annualLimitMl` and positive well capacity.
-- **Repeatable and economical:** repeated probes are pure apart from the lazily created right/well (idempotent by id); guard paths fail safely and suggest cheaper/smaller passes rather than minting water.
+| Code | Condition | Data returned |
+|---|---|---|
+| `PIPE_BURST_ACTIVE` | `applyBurstFromField` blocked while `burstUntilDay > now` | `fieldId`, `burstUntilDay`, `enablingTool: repair_burst_pipe` |
+| `NO_WATER_RIGHT` | no right and parcel does not support irrigation (or right expired) | `fieldId`, reason |
+| `SOIL_SATURATED` | `soil.waterMm ≥ soil.fieldCapacityMm` | `waterMm`, `fieldCapacityMm` |
+| `BELOW_WILTING_POINT` | below wilting point with no `cropStand` | `waterMm`, `wiltingPointMm` |
+| `WATER_RIGHT_ACREAGE_EXCEEDED` | requested acres > `right.acres` | permitted/requested acres |
+| `WATER_RIGHT_EXCEEDED` | requested mm > `remainingRightMm` | `remainingMm`, `requestedMm` |
+| `WELL_CAPACITY_EXCEEDED` | requested mm > drought-cut capacity minus already-pumped depth | remaining capacity, `suggestedMm`, `enablingTool: irrigate_field`, `remedies` |
 
-Finding raised at this stage: none. The free provisional right (WATER-A) is an acquisition-stage issue, not a missing gate; the gate correctly refuses when no right can be resolved.
+## `parcelSupportsIrrigation`
+
+`parcelSupportsIrrigation(features)` returns true only for `irrigation_pivot` or `home_yard`. It is
+consulted **only** inside `ensureFieldWater` when no right exists. It is **not** consulted by
+`buy_water_right`, and once a right exists `ensureFieldWater` returns it regardless of parcel features.
+A pivot-less parcel such as `hill_quarter_160` can therefore be irrigated after a purchase.
+**Finding: IEW-15 (Medium).**
+
+## Result
+
+**Pass with caveat.** All seven codes exist, are specific and non-destructive, and map to actionable
+tools/observations. Caveats: IEW-15 (`parcelSupportsIrrigation` is not enforced on purchase/order) and
+IEW-08 (an expired right is reported as `NO_WATER_RIGHT` at order time, refined to
+`WATER_RIGHT_EXPIRED` only at settlement/observation).
+
+Note: activating an `irrigate_run` order needs a machine with the `irrigate_run` capability and an
+operator. The catalog has one (`irrigation_pivot`, `catalog/data/equipment.json`) which is not in the
+starting fleet, so without buying it the order stays proposed/queued (visible in the tool description).
+This is an intended, disclosed prerequisite, not a hidden state. No runtime probe was executed.

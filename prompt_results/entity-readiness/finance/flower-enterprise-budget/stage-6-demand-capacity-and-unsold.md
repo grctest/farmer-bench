@@ -1,31 +1,74 @@
 # Stage 6 — Demand capacity and unsold bunches
 
-**Stage verdict:** Not functional as a market bound. A demand-cap helper, headroom reader and settlement tool exist, but the cap is enforced at one outlet only (FBE-01), its tool's published schema omits the needed arguments (FBE-05), it is annual while documented as daily and far below cut yield (FBE-08), and its auto-cull leaves stale lot value (FBE-07).
+## Scope
 
-**Persona:** seed `1`, default ruleset, standard opening scenario, 365-day horizon. Runtime not re-probed.
+Verify a demand/buyer-capacity gate limits how many bunches can actually sell,
+that over-capacity/unsold supply uses a documented fallback rather than minting
+cash, that `buildObservation` discloses demand headroom before the cut, and
+that unsold bunches still incur cooling/cull cost.
 
-## End-to-end trace
+## Verdict
 
-- **Public tool/action & schema:** `settle_florist_demand` (`diversification.ts:600`, phase `M/A/E`, domain markets); published schema in `docs/reference/tools/markets-18.json` omits `quantity`/`qty`/`cropId` (FBE-05). `get_flower_enterprise_budget` publishes `demandCapBunches`/`settledBunches`/`headroomBunches`.
-- **Registration/availability:** one registry entry; no placeholder; ignored caller args (`headroomBunches`, `demandCapBunches`, `capacityBunches`, `priceCents`, `price`) are echoed in `ignoredArgs`.
-- **Handler:** `settleFloristDemand` reads `flowerDemandHeadroom` → `floristDemandCapBunches` (uniform draw keyed by seed/marketing/yearIndex/`florist-demand:${cropId}`, **no day**, so annual). Rejects `CAPACITY_EXCEEDED` when `requestedBunches > headroomBunches`; one settlement per `${yearIndex}:${cropId}:${day}`; over-capacity inventory is regraded to `cull` (FBE-07) rather than minting cash; unsold/expired lots can be paid-disposed through `disposeFlowerLot` (25 c/bunch).
-- **Engine mutation:** cash/crop_sales posted once for the sold portion; leftover bunches regraded to cull; settlement record appended. Other outlets (`sell_direct` with `florist_direct` 2,400 bunch/day and `flower_cull` 900 bunch/day, `sell_spot`, `sell_product`, contracts) use channel capacity and never call the demand gate (FBE-01).
-- **Scheduler/Night:** `advanceFlowerEnterpriseNight` publishes `FLOWER_SETTLEMENT` and expiry notices; no Night demand reset (cap is annual).
-- **Persisted state/invariants:** `extendedSystems.flowerDemand.settlements`; `assertExtendedSubSeams` rejects duplicate keys/unknown crop; rollover snapshot `flowerDemandRolloverSnapshot` pins keys/cull totals for replay.
-- **Observation/alert:** budget/observation expose cap, settled and headroom; `CAPACITY_EXCEEDED` returns `enablingTool: 'hold_flowers'`.
-- **Ledger/NAV settlement:** sold revenue posts once; unsold culled bunches retain stale `valueCents` (FBE-07) and post no disposal cost unless the agent calls dispose. `contractSettlementMode`/`CONTRACT_FALLBACK_FACTOR` are not applied to flowers (non-contract-discounted), so no fake fallback cash is minted for an unsold lot.
-- **Exact source symbols:** `flower-enterprise.ts#floristDemandCapBunches/#flowerDemandHeadroom/#settleFloristDemand/#flowerDemandRolloverSnapshot/#FLORIST_DEMAND_MIN_BUNCHES/#FLORIST_DEMAND_MAX_BUNCHES`, `diversification.ts:600-640`, `market-channels.ts#sell_direct`, `markets.json` channel definitions, `timing-curves.ts#contractSettlementMode/#CONTRACT_FALLBACK_FACTOR`.
+**Partially functional** (`source-verified`). The annual florist demand cap is
+live at `settle_florist_demand` and disclosed in observation, but it is bypassed
+at `sell_direct`/finished-good outlets (**FBE-08**, High) and leftover cull has
+no cost (**FBE-10**, Medium). Runtime path not re-probed.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
+| Gate | Evidence | Class |
 |---|---|---|
-| Cap/headroom/settlement logic exists | `flower-enterprise.ts#settleFloristDemand` | source-verified |
-| Only one caller of the demand gate | grep of `flowerDemandHeadroom`/`settleFloristDemand` across `src/` | source-verified (FBE-01) |
-| Published schema omits real args | `markets-18.json` + `registry.ts#mutationToolArgKeys` | committed-artifact + source-verified (FBE-05) |
-| Cap keyed by year, not day | `floristDemandCapBunches` draw key | source-verified (FBE-08) |
-| Cap ≤480 vs 12,000 bunch/ac/cut | crop JSON + cap constants | source-verified (FBE-08) |
-| Buyer cannot invent demand (tool ignores caller cap args) | `diversification.ts:619-625` | source-verified |
-| Unsold lot incurs cooling cost but auto-cull posts no disposal cost | `market-system.ts:551`, `settleFloristDemand:583-613` | source-verified (FBE-07) |
+| Annual demand cap is seeded and bounded | `flower-enterprise.ts#floristDemandCapBunches` draws between `FLORIST_DEMAND_MIN_BUNCHES` 120 and `FLORIST_DEMAND_MAX_BUNCHES` 480 per crop/year from `flowerDemandSeed` (`runConfig.weatherSeed` or hash of climate+fields) | source-verified |
+| Headroom is persisted | `flowerDemandHeadroom` subtracts `flowerDemand.settlements[].soldBunches` for crop/year from the cap; `headroomBunches = max(0, cap - settled)` | source-verified |
+| Over-capacity refusal | `settleFloristDemand` returns `CAPACITY_EXCEEDED` before any mutation; tool adds `enablingTool: 'manage_storage action=hold_flowers'`; once-key `${yearIndex}:${crop}:${day}` prevents same-day double settlement (`ALREADY_SETTLED`) | source-verified |
+| Cull fallback | a refused/unsold lot returns `QUALITY_REFUSED` (`sell_direct`); the demand settlement re-grades partial leftovers to `cull`; `flower_cull` channel is the cull-only buyer (`-60%` of spot, 900 bunches/day) | source-verified |
+| Headroom disclosed before the cut | `flowerEnterpriseObservation` publishes `demandCapBunches`, `settledBunches`, `headroomBunches`; `buildObservation` includes `flowerEnterprise` when the enterprise has activity; `get_flower_enterprise_budget` exposes the same | source-verified |
+| Unsold bunches incur cooler cost | held lots are in `flowerCoolerLoadBunches` and the shared cooler operating pool is allocated by activity; warm/unheld lots decay via `advanceFlowerQuality` (`NO_COOLER` 24C/55% defaults) and lose quantity/value | source-verified |
+| Other outlets respect the cap | **No.** `sell_direct` with `florist_direct` (18% premium, 2,400 bunches/day) or `flower_cull` (900/day) does not read `flowerDemandHeadroom` and does not append to `flowerDemand.settlements`; `sell_product`/`sell_direct` finished-good outlets likewise do not use the annual cap | source-verified (defect) |
+| Buyer cannot invent unlimited demand | `sell_direct` daily capacity is catalog-bound (`channel.daily_capacity_units`), but the channel season total is not bounded (2,400 × 365 ≫ 480 annual cap) | source-verified (defect) |
 
-**Gates:** Exposed ✗ (FBE-05) · Reachable ✓ by guessing args · Executed ✓ · Effective ✗ as market bound (FBE-01) · Observable ✓ (headroom) · Settled ⚠ (FBE-07) · Repeatable ✗ for a bounded enterprise.
+## Complete trace
+
+- **Public tools / actions:** `settle_florist_demand` (order 136.6, phase
+  `M/A/E`), `sell_direct` (order 78), `sell_product` (finished goods),
+  `get_flower_enterprise_budget` (order 136.5, phase `*`), `get_observation`.
+- **Schema / registration / availability:** `settle_florist_demand` accepts
+  `cropId`/`quantity` and echoes `headroomBunches`, `demandCapBunches`,
+  `capacityBunches`, `priceCents`, `price`, `grade`; no caller demand field is
+  honoured. `sell_direct` accepts channel/crop/quantity/lotId; caller price is
+  ignored. No `available` predicate on either.
+- **Handler:** `settleFloristDemand` (cap, headroom, once-key, cooling, saleable
+  grade, pricing); `sell_direct` (grade/lien/cooling/capacity/certification).
+- **Engine mutation:** inventory quantity changes and cull re-grade;
+  `flowerDemand.settlements` append; ledger cash/crop_sales post; direct-channel
+  daily counter and standing update.
+- **Scheduler / Night:** Night flower-quality pass decays vase life under cooler
+  or no-cooler conditions; `advanceFlowerEnterpriseNight` emits expiry and
+  settlement notices; month/season rolls don't reset the annual cap (it is keyed
+  by `yearIndex`).
+- **Persisted state / invariants:** `flowerDemand.settlements` (unique key,
+  known crop, date, non-negative counts) in `state/invariants-extra.ts`;
+  `marketSalePaths.directSales` day/year stamping validated by
+  `invariants-extra.ts`.
+- **Observation / alert:** per-crop `demandCapBunches`/`settledBunches`/
+  `headroomBunches` in `flowerEnterprise`; expiry deadline alerts; cooler
+  headroom in the cooler alerts.
+- **Ledger / NAV:** florist sale = `cash` debit + `crop_sales` credit (single
+  posting); cull disposal = `losses` debit; unsold held lots stay in inventory
+  NAV at book value unless decayed.
+- **Exact source symbols:** `flower-enterprise.ts#floristDemandCapBunches`,
+  `#flowerDemandHeadroom`, `#settleFloristDemand`, `#flowerDemandRolloverSnapshot`;
+  `tools/registry/diversification.ts` order 136.6;
+  `tools/registry/market-channels.ts` `sell_direct`;
+  `direct-channels.ts#directCapacityRemaining`, `#channelSaleUnit`;
+  `observe.ts` flower-enterprise publication.
+
+## Finding
+
+- **FBE-08 (High):** the annual florist demand cap is only enforced at
+  `settle_florist_demand`; `sell_direct` on `florist_direct`/`flower_cull` and
+  finished-good outlets can sell unbounded bunches, so a buyer can "invent"
+  demand above the seeded 120–480 bunches/crop/year. Fix in
+  `market-channels.ts` `sell_direct` (consume and record `flowerDemandHeadroom`
+  for floral lots; refuse `CAPACITY_EXCEEDED` when cap would be exceeded; keep
+  cull channel accounting consistent).

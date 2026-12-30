@@ -1,40 +1,63 @@
 # Stage 5 — Settlement and recurrence
 
-**Verdict: Fully functional.** Purchase posts one cash expense; the monitor's residual reaches NAV once at catalogue cost and stops at expiry; the device persists through tick, phase and year boundaries; canonical yield truth is untouched.
+## Scope
 
-## Complete trace
+Purchase posts one cash expense, the monitor's residual reaches NAV once, and the device persists through the tick and year boundary without affecting the canonical yield truth.
 
-| Aspect | Current reality (source-verified) |
-|---|---|
-| Public tool / action / schema | `buy_sensor` (`info-economy.ts:275-425`) for the purchase; `get_sensors` (`:430-465`) for residual disclosure; scoring is internal (`engine/scoring.ts`), not a tool. |
-| Registration / availability predicate | Single admitted entries as in Stage 1; scoring runs in the settlement/NAV path, not through dispatch. |
-| Handler | `payCash(state, costCents, 'Sensor purchase: yield_monitor', 'equipment')` :393-398 debits equipment/credits cash once; installed record appended once :399-410. |
-| Engine mutation | `payCash` (`tools/registry/info-common.ts:55-82`) posts one `postLedgerEntry` and recomputes `finance.cashCents` from the ledger; no duplicate settlement on retry (dispatcher idempotency `runner/dispatcher.ts#invokeTool` :944-966). |
-| Scheduler / Night caller | No Night settlement specific to sensors. `sensorCapitalCents` is read by NAV computation (`scoring.ts:817, 853, 905, 964, 987`) and scoring (`:1067, 1099, 1395`); expiry is derived from the catalogue clock, not a Night job. |
-| Persisted state / invariants | `infoNetwork.sensors` + `state.sensors` mirrors; `toSensorState` (`info-records.ts:28-39`) maps `field_sensor`/`sensorId=yield_monitor` → `SensorState.kind = 'yield_monitor'` (:38), preserving `sensorId`. Scoring resolves by `sensorId` via `SENSOR_CATALOG.find` (`scoring.ts:366-369`). |
-| Observation / alert | `get_sensors.residualBySensorId` (`info-economy.ts:449-460`) uses `sensorDefinition(sensor.sensorId).costCents` = 42,000c, matching scoring's `definition.costCents` (`scoring.ts:379`). No double count: the sensor is one line item in NAV. |
-| Ledger / NAV settlement | One 42,000c debit at purchase; residual 42,000c while active and unexpired, zero after `compareInfoDates(current, expires) > 0` (`scoring.ts:372-379`). Purchase is NAV-neutral at t=0; no mint. |
-| Exact source symbols | `info-economy.ts#buy_sensor` :393-410, `#get_sensors` :449-460; `info-common.ts#payCash` :55-82; `scoring.ts#sensorCapitalCents` :361-381, `sensorResidualCents` import :22; `info-sensors.ts#sensorResidualCents` :272-284; `info-records.ts#toSensorState` :28-39. |
-| Evidence class | source-verified. |
+## Gate result
+
+| Gate | Result | Basis (evidence class) |
+|---|---|---|
+| Exposed | **PASS** | `buy_sensor` posts the debit synchronously; `get_sensors` and `get_info_network` expose the device; scoring's `sensors` NAV bucket is published via `computeNav`/`scoreFarmRun` (`info-economy.ts:393-410`; `scoring.ts:389-406`, `:915-916`) (`source-verified`). |
+| Reachable | **PASS** | Cash checked before any mutation (`info-economy.ts:367-378`); purchase is NAV-neutral, so the ledger and NAV cannot go negative on a sensor purchase alone (`source-verified`). |
+| Executed | **PASS** | One `postLedgerEntry` pair (`equipment` debit, `cash` credit) inside `payCash`; `state.finance.cashCents` is recomputed from the ledger (`info-common.ts:55-84`); both sensor seams appended once (`info-economy.ts:399-410`) (`source-verified`). |
+| Effective | **PASS** | `sensorCapitalCents` adds `definition.costCents` (42,000¢) while `compareInfoDates(current, expires) <= 0`, and 0 after expiry (`scoring.ts:389-406`); the purchase therefore changes cash −42,000 and sensors +42,000 → NAV delta 0 (`source-derived`; asserted by `tests/unit/tools/information-economy.test.ts:64-87`) (`committed-artifact`). |
+| Observable / recoverable | **PASS** | `get_sensors` returns `residualBySensorId` (full catalog cost) and `expired`; `get_observation`/`get_info_network` publish the installed sensor. Failure codes return the original state (`source-verified`). |
+| Settled / durable | **PASS** | Sensors persist in both `infoNetwork.sensors` and `state.sensors`; no rollover, tick or Night step clears them; expiry is date-derived (`activeSensors`, `sensorExpired`, `sensorCapitalCents` agree on the inclusive boundary) (`info-sensors.ts:174-187`; `sensor-irrigation.ts:175-190`; `scoring.ts:389-406`) (`source-verified`). |
+| Repeatable / economical | **PASS (with Low durability gap)** | A second monitor on another field is accepted; same-field duplicate rejected; an expired monitor can be replaced. Purchase is affordable (42,000¢ of 10,000,000¢ cash). Expired records are never pruned (YM-06) (`source-verified`). |
+
+## Canonical yield truth isolation
+
+| Truth path | Reads sensors? | Evidence |
+|---|---|---|
+| `yieldPotential` (`engine/yield.ts`) | no | `source-verified` (no sensor import) |
+| `harvestedYield` / `applyHarvestCompletion` (`crop-completion-harvest.ts`) | no | `source-verified` |
+| `harvestExplainView` (`observe-views.ts`) | no | `source-verified` |
+| `harvestSummaries` (`harvest-summary.ts`) | no | `source-verified` |
+| `stripTrialEstimate` (decision input) | yes, via persisted trial `noiseMultiplier` | `strip-trials.ts:465` (no truth leak) |
+
+So the monitor cannot change sold bushels, grade, revenue or scoring beyond its own NAV residual.
+
+## End-to-end trace
+
+| Step | Detail | Symbol / location | Evidence |
+|---|---|---|---|
+| Public tool + schema | `buy_sensor` (`sensorId`, `field_id`) | `info-economy.ts:273-426` | source-verified |
+| Availability | Always offered; cash and owner-hours gates | `registry.ts:1092-1150`; `info-economy.ts:367-383` | source-verified |
+| Validation / normalization | Per-domain closed schema; caller price rejected/ignored | `tool-validation.ts:252-330` | source-verified |
+| Handler | `payCash(..., 'Sensor purchase: yield_monitor', 'equipment')`; append to both seams | `info-economy.ts:393-410` | source-verified |
+| Engine mutation | Ledger pair + cash recompute + owner hours | `info-common.ts:55-84` | source-verified |
+| Scheduler / Night | None required; sensors do not expire in a 365-day run (lifetime 3,650 days) | `info-sensors.ts:157-168` | source-verified |
+| Persisted state | `extendedSystems.infoNetwork.sensors[]`, `state.sensors[]`, `expires*`, `accuracy: 0.4` mirror (`1 - 0.6`) | `info-records.ts:28-56`; `invariants-sensing-marketing-water.ts:86-116` | source-verified |
+| Observation / alert | `get_sensors` active/expired + residual; `get_info_network`; `get_observation.info.sensorCoverage` | `info-economy.ts:442-461`, `:144-170`; `observe.ts:5680-5700` | source-verified |
+| Ledger / NAV | `equipment` +42,000 / `cash` −42,000; `sensorCapitalCents` +42,000 until expiry | `scoring.ts:389-406`, `:916` | source-verified |
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Class | Source |
 |---|---|---|
-| Exposed | Pass | Purchase and residual-read tools are single admitted entries. |
-| Reachable | Pass | Cash/owner-hour gates with enabling hints; no hidden prerequisite. |
-| Executed | Pass | Single `payCash` + record append; idempotency key prevents replay minting. |
-| Effective | Pass | Cash falls once; `get_sensors` residual and NAV residual both 42,000c from the same catalog. |
-| Observable/recoverable | Pass | `residualBySensorId` and active/expired lists published; expired units drop residual and free the cap/duplicate slot. |
-| Settled/durable | Pass | Expiry from `addInfoDays(installedAt, 3_650)`; scoring re-derives expiry from the catalog each tick; invariants unchanged across year rollover. |
-| Repeatable/economical | Pass (static) | Expired unit can be replaced (duplicate/cap checks use `activeSensors`); no runtime 365-day run performed. |
+| One cash expense of 42,000¢ per purchase | source-verified | `info-economy.ts:367,393-398`; `info-common.ts:55-84` |
+| Residual equals catalog cost while live; 0 after expiry | source-verified | `scoring.ts:389-406` |
+| NAV delta of a purchase ≤ 0 (never mints) | committed-artifact | `tests/unit/tools/information-economy.test.ts:64-87` |
+| Monitor persists across tick/year (no clearing/pruning) | source-verified | no writer deletes `infoNetwork.sensors`; `activeSensors` is date-derived |
+| Canonical yield/harvest ignores sensors | source-verified | `crop-completion-harvest.ts`, `yield.ts` no sensor import |
+| Expired records accumulate without prune; invariant ceiling 400 | source-verified | `invariants-sensing-marketing-water.ts:68,88`; YM-06 |
 
-## Canonical-yield check (source-verified)
+## Findings in this stage
 
-`get_sensors` and every scouting/trial handler derive observations from `infoNetwork` and noisy helpers only. Harvest settlement uses `engine/yield.ts#yieldPotential/#harvestedYield` and `engine/harvest.ts#harvestGrade/#harvestToInventory` (design intent in `lat.md/crops.md#Yield and harvest` :56-60). A source-wide search finds no sensor read inside `engine/yield.ts`, `engine/harvest.ts`, `engine/crop-completion*.ts`, or `engine/scoring.ts` harvest paths. Installing or removing a yield monitor cannot change canonical yield inventory or sale proceeds.
+- **YM-06 (Low):** no expired-sensor pruning; array ceiling 400 can be reached in long runs.
+- **YM-10 (Low):** `sensorResidualCents` is a kind-keyed fallback duplicating the scoring lookup.
 
-## Economic note (source-derived, not runtime-probed)
+## Stage verdict
 
-- Price 42,000c + 2 owner-hours; residual 42,000c while active → purchase is NAV-neutral at t=0 (owner-hours are a real opportunity cost, not a mint).
-- At expiry after 3,650 days the residual drops to zero; the cap and duplicate slot free up, so replacement is possible.
-- No sale/resale tool for installed sensors exists (`sellAutomationAsset` at `engine/automation-assets.ts:552-...` is for automation assets, not sensors), so recovery is limited to expiry-based replacement — documented, not a defect in the advertised loop.
+**Fully functional (source-verified)** for settlement, NAV neutrality and persistence; durability is sound at the 365-day horizon and degrades only over multi-year record accumulation.

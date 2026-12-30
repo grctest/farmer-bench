@@ -1,39 +1,107 @@
 # Stage 3 — Call translation
 
-**Question:** does `translatePerturbedCall` restore the canonical tool name and every argument field name exactly?
+**Question:** does `translatePerturbedCall` restore the canonical tool name and
+every argument field name exactly?
 
-## Documented intent
+## What the contract says
 
-- `lat.md/providers.md#Fidelity and perturbation` (line 59–61): perturbation "rewrites names and field labels while translating calls back".
-- `lat.md/runner-internals.md#Replay timelines and perturbation` (line 101): `translatePerturbedCall` "strips the alias and converts hectare areas back through `translateMetricAreas` before the dispatcher sees the call, keeping canonical semantics intact".
+`lat.md/runner-internals.md#Session snapshots and perturbation` states that
+`translatePerturbedCall` maps calls back before dispatch and that "unknown
+names are preserved so `UNKNOWN_TOOL` still fires".
+`lat.md/providers.md#Fidelity and perturbation` says the perturbation rewrites
+names and field labels while translating calls back to canonical form.
 
-## Source trace (source-verified)
+## Live caller chain
 
-- `src/farmbench/runner/perturbation.ts#translatePerturbedCall` (lines 180–201):
-  - `name: canonicalToolName(call.name, id)` — exact suffix strip; no other name mapping exists.
-  - `args`: copied; only three transformations exist — `translateMetricAreas` when `profile.areaUnit === 'hectares'`, `reverseKeys` when `profile.reverseParameterOrder`, otherwise a shallow copy.
-  - `callId` preserved verbatim when defined; `args ?? {}` normalizes null.
-- `src/farmbench/runner/perturbation.ts#translateMetricAreas` (lines 150–174): converts only explicit `area_hectares`/`areaHectares` keys to `acres`, then (only when `unitsHint` is true) rescales the keys in `AREA_KEYS` (lines 271–282).
-- `src/farmbench/runner/perturbation.ts#reverseKeys` (lines 145–147): reverses JS object key insertion order.
-- **Live caller chains:**
-  1. Provider: `src/farmbench/providers/session.ts#runProviderDay` — `rawCalls.map(call => translatePerturbedCall(call, options.perturbation))` at lines 1117–1119; the resulting `canonicalCalls` go to `invokeBatch(session, canonicalCalls)` at line 1191.
-  2. Human play: `src/farmbench/runner/play.ts#submitPlayCalls` — `calls.map(call => translatePerturbedCall(call, play.options.perturbation))` at lines 221–227, then `invokeBatch(play.session, dispatched)` at line 227.
+- `translatePerturbedCall` (`src/farmbench/runner/perturbation.ts#translatePerturbedCall`,
+  lines 178–199) is called by:
+  - `runProviderDay` (`src/farmbench/providers/session.ts`, lines 1126–1128)
+    immediately before `invokeBatch`;
+  - `submitPlayCalls` (`src/farmbench/runner/play.ts`, lines 222–224) for the
+    human play surface.
+- `runProviderDay` is invoked from `executeAttempt`
+  (`src/farmbench/season/attempt.ts`, line 590), which forwards
+  `options.perturbation` through `OrchestrationOptions`.
 
-## What works
+## What works (runtime-probed)
 
-- Tool-name restoration is exact and symmetric with `perturbedToolName`; there is no rename map that could target the wrong tool.
-- **Argument field names are never renamed by any shipped profile.** `translatePerturbedCall` copies keys verbatim, so "restore every argument field name exactly" is trivially satisfied — there is nothing to undo. This is the key reason the suspected dead/advisory seam ("a translated call targets the wrong tool or field") does **not** manifest in current source.
-- `callId` and args reach the dispatcher unchanged in content; idempotency fingerprints are computed on the canonical form (`session.ts:1120–1122`, `dispatcher.ts:1013–1016`).
+`probes/probe-02-tool-list-reversibility.seed1.ts` shows:
 
-## What is broken or missing
+```json
+"translateExact": {
+  "name": "order_input",
+  "args": { "product": "seed-corn_early", "quantity": 100, "nested": { "fieldId": "F-001" } },
+  "callId": "call-1"
+}
+```
 
-1. **The field-label half of the contract is absent (F3, MEDIUM).** No profile rewrites argument labels, so `translatePerturbedCall`'s field-name restoration is a no-op for every shipped profile. A future field-rename profile would need an explicit inverse map; today the benchmark cannot detect a label mistranslation.
-2. **`unitsHint` is never enabled (F5, LOW).** Both live call sites call `translatePerturbedCall(call, perturbation)` without the third argument, so it defaults `false` (`perturbation.ts:183`). Under `units`, the prompt shows hectares (`prompt.ts:627`, `displayAreaFields`) and instructs the model to submit acres under the existing `acres` key; if the model instead emits a numeric hectare value under `acres`, no conversion occurs and settlement prices a 2.47× area. The explicit `area_hectares` path works, but nothing steers the model to it.
-3. **`reordered` is presentation-only (F7, LOW).** `reverseKeys` changes key insertion order, which JS handlers do not observe; `reorderSchemaProperties` (lines 305–315) reorders displayed properties. There is no semantic round trip to verify.
-4. **Baseline pass-through of a suffixed name (F4, MEDIUM).** `canonicalToolName('get_observation_v2', 'baseline')` returns the name unchanged. The committed parity test sends the literal `get_observation_v2` to a baseline session, which therefore gets `UNKNOWN_TOOL` — see [05-round-trip.md](05-round-trip.md).
+- The `_v2` suffix is stripped from the tool name.
+- Argument keys (including nested keys) are preserved byte-for-byte.
+- `callId` is preserved.
+- No field is renamed on the `renamed` profile, so `args` must equal the
+  original payload; it does.
+- `probes/probe-01-roundtrip-provider-day.seed1.out` confirms the dispatch
+  path: `_v2` calls arrive as canonical calls in `batchResults`
 
-## Fix
+## What is broken
 
-- Add a reversible field-label map (`perturbedFieldName` / `canonicalFieldName`) used at prompt/schema projection and inverted here, or correct the docs. See F3.
-- Pass `unitsHint = (perturbation === 'units')` at `session.ts:1118` and `play.ts:225`, or require an explicit `area_hectares` key and reject out-of-band `acres` values. See F5.
-- Label `reordered` display-only in docs. See F7.
+### M1 — translation evidence is not recorded on successful rounds
+
+`runProviderDay` reconstructs `toolCallTranslations` at
+`src/farmbench/providers/session.ts` lines 1129–1136:
+
+```ts
+const toolCallTranslations = rawCalls.flatMap((call, index) => {
+  const canonical = canonicalCalls[index]?.name;
+  return canonical !== undefined && canonical !== call.name
+    ? [{ requested: call.name, canonical }]
+    : [];
+});
+```
+
+The field is spread into the transcript entry only in the batch-error branch
+(lines 1254–1272). The successful transcript entry (lines 1300–1330) contains
+`toolCalls: toolNames` but not `toolCallTranslations`.
+
+Probe 1 confirms this: the renamed adapter emitted
+`['order_input_v2', …]`, the recorded transcript calls are canonical
+`['order_input', …]`, and `toolCallTranslations` is `[]` for every successful
+profile.
+
+**Impact:** the audit trail that should prove an alias was translated is
+discarded on every normal round. Only a dispatcher batch failure preserves it.
+
+**Fix:** add
+
+```ts
+...(toolCallTranslations.length === 0
+  ? {}
+  : { toolCallTranslations }),
+```
+
+to the successful transcript entry alongside `toolCalls` and `toolCallArgHashes`.
+
+### Note — canonical names are accepted under `renamed`
+
+`canonicalToolName` (`src/farmbench/runner/perturbation.ts`, lines 119–134)
+returns the input unchanged when it does not end in the suffix. Therefore a
+model that ignores the renamed prompt and calls `order_input` still succeeds
+under `renamed`. This is not a state mismatch, but it means the renamed
+profile cannot detect a model that ignores the aliasing. If the benchmark
+intends to test name translation strictly, the renamed profile should require
+the visible alias for agent-supplied calls (preserving `UNKNOWN_TOOL` for
+unseen names) rather than accepting both spellings.
+
+### Note — `units` hectare input is keyed to undeclared fields
+
+`translateMetricAreas` (`src/farmbench/runner/perturbation.ts`, lines 152–175)
+recognises only `area_hectares` and `areaHectares`. No live tool schema
+declares those field names; the profile's own prompt hint says to submit
+`acres`. This does not affect the `renamed` profile, but it means the hectare
+branch has no live input channel outside tests.
+
+## Verdict for this stage
+
+**Pass for exact name and argument restoration; FAIL for retained translation
+evidence (M1).** The translation itself is lossless; the evidence around it is
+not.

@@ -1,199 +1,160 @@
-# Findings and fixes - `farm_lender`
+# Findings and fixes
 
-Re-audit of the farm-lender credit relationship against current source. Every finding below was re-verified in the current tree; the earlier pass's `LEND-A1` is carried forward because it is still present. Severity: **Critical** = core-loop blocker, state corruption, harness crash or money mint; **High** = advertised capability dead, materially misleading, economically exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
+Re-derived from current source on 2026-12-28 for the `farm_lender` relationship. All evidence in this file is `source-verified` unless a finding explicitly notes a direct handler-level corroboration (not a dispatcher/provider run). No source file was modified.
 
-Counts: **0 Critical, 7 High, 13 Medium, 6 Low.**
+Severity scale: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
+
+---
+
+## Critical
+
+### C-1 — Duplicate package document input corrupts state and crashes invariants
+
+- **Evidence class:** source-verified (corroborated by a direct `file_lender_package` handler call; no dispatcher probe).
+- **Where:** `src/farmbench/tools/registry/finance-credit.ts` `file_lender_package` (around lines 760–870); `keys` / `nextApplications` construction.
+- **Reality:** `strings` is not deduplicated. Passing `documents: ['balance_sheet','balance_sheet']` pushes the same document twice into `documents`, then `keys.filter((key) => !applications.includes(key))` filters only against the pre-existing list, not against keys already emitted in this call. Result: duplicate `lender_doc:0:balance_sheet` entries in `programsState.applications`. `assertProgramsState` (`src/farmbench/engine/state/invariants-extra.ts:2271`) rejects duplicate application strings, and the dispatcher calls `assertStateInvariants` after each accepted tool call, so the harness throws on the next check.
+- **Fix:** de-duplicate at the source: `const uniqueDocuments = [...new Set(documents)]; const uniqueKeys = [...new Set(keys)];` and filter `uniqueKeys` against `applications`. Add `uniqueItems: true` to the `documents` array schema (both in `schemaWithExtraArgs` extras and the generated property) or dedupe in `normalizeToolArgKeys`-adjacent boundary.
+- **Regression (positive):** filing `{documents:['balance_sheet','balance_sheet']}` returns OK (or `VALIDATION_ERROR`) and leaves exactly one `lender_doc:0:balance_sheet`; `assertStateInvariants` passes.
+- **Regression (negative):** filing each document once across two calls still leaves exactly one marker per document; a distinct document is still added.
 
 ---
 
 ## High
 
-### LEND-01 - Lien release is not bound to the secured debt; one payoff unlocks every pledge
+### H-1 — Two sale outlets bypass the lien release gate
 
-- **Evidence:** `src/farmbench/tools/registry/finance-credit.ts#pay_off_lien` pays only the `operating_loan` ledger balance and records `lender_payoff:<collateralId>`. After the first payoff the operating balance is 0, so a second `pay_off_lien` for another collateral id returns `OK` with `payoffCents: 0` and records its own payoff marker. `src/farmbench/engine/lender.ts#recordLienRelease` then requires only `hasLienPayoff(applications, collateralId)` to write `lien_release:<id>`. Pledges carry no loan binding (`loanId` is only a notice string in `pledge_collateral`).
-- **Fix:** `src/farmbench/engine/lender.ts#recordCollateralPledge` should persist the secured loan id with the pledge (e.g. `collateral_pledge:<loanId>:<collateralId>` or a funds `collateral_secured:<collateralId>:<loanId>`), and `#recordLienRelease`/`finance-credit.ts#release_lien` should require that specific loan's payoff (or a pro-rata release amount posted to it). `pay_off_lien` should refuse to stamp a payoff when the collateral's secured balance is not fully discharged.
-- **Positive regression:** pledge two machines, borrow 100,000¢ on the line, pay it off, release machine A (succeeds); release machine B must still fail `PAYOFF_REQUIRED` until B's own secured share is paid.
-- **Negative regression:** release with no pledge returns `NOT_PLEDGED`; release with a pledge but no payoff returns `PAYOFF_REQUIRED` with `enablingTool: pay_off_lien`.
+- **Evidence class:** source-verified.
+- **Where:**
+  - `src/farmbench/tools/registry/advanced-systems.ts` `settle_negotiated_sale` (~line 813) — calls `sellSpotLot` with no `lienSaleGuard`/`lienSaleStatusForLot`.
+  - `src/farmbench/tools/registry/community.ts` `trade_with_neighbour` action `sell` (~line 1131) — `neighbourSaleBlock` has no lien check and then calls `sellSpotLot`.
+  - `src/farmbench/engine/markets.ts#sellSpotLot` performs no lien check.
+- **Reality:** a pledged grain/lot can be sold through accepted output negotiations or a neighbour trade without `pay_off_lien` + `release_lien`. The lender remains unpaid while proceeds enter cash, which defeats the "lender is co-payee" gate. The design doc lists the guarded outlets and omits these two.
+- **Fix:** guard both handlers before any settlement, using `lienSaleStatusForLot(state, lot.id)` (and `enabledTool`), returning `code: 'SALE_REQUIRES_LIEN_RELEASE'`. As a fail-closed backstop, have `sellSpotLot` refuse when the lot id is pledged without release unless the caller passes an explicit internal `lienChecked: true` (or make the guard the only authoritative entry point). Alternatively route both outlets through the same `lotSettlementGuard` used by other secondary outlets.
+- **Regression (positive):** with a lot pledged and no payoff, both `settle_negotiated_sale` and `trade_with_neighbour` return `SALE_REQUIRES_LIEN_RELEASE` and do not mutate inventory/cash; after payoff + release, both settle.
+- **Regression (negative):** an unpledged lot settles exactly as before; a released lien does not block.
 
-### LEND-02 - Pledged grain is double-counted in the draw ceiling
+### H-2 — Full lender terms are unreachable in year 0 (the benchmark season)
 
-- **Evidence:** `src/farmbench/engine/lender.ts#borrowingBaseFromState` counts stored grain with warehouse receipts at the 60% advance rate (`eligibleCollateralFromState` -> `grainWithReceiptsCents`; `COLLATERAL_ADVANCE_PCT = 60`). `src/farmbench/tools/registry/finance.ts#borrow_operating_line` adds `pledgedCollateralHeadroomCents(deriveCollateralFunds(state), applications)` - another 60% of the same pledged grain - on top of the persisted package limit. The engine `borrowOperatingLine` repeats the same headroom addition.
-- **Fix:** in `borrow_operating_line` (and `finance.ts#borrowOperatingLine`), compute collateral headroom only over pledged assets that the borrowing base does not already count, or exclude pledged lots from `eligibleCollateralFromState`. Add one shared helper so both call sites agree.
-- **Positive regression:** a receipted and pledged grain lot worth 100,000¢ contributes 60,000¢ of capacity once, not 120,000¢.
-- **Negative regression:** an unpledged receipted lot still contributes 60,000¢ to the base; a pledged machine (not in the base) still adds 60% headroom once.
+- **Evidence class:** source-verified (corroborated by a direct handler call: `packageComplete:false` with `missingEvidence: prior_year_tax_return`).
+- **Where:** `src/farmbench/tools/registry/finance-credit.ts#lenderDocumentEvidence` — `prior_year_tax_return` branch returns `{enablingTool:'advance_one_day'}` whenever `yearIndex < 1`.
+- **Reality:** the canonical run starts at `yearIndex 0` (`src/farmbench/engine/clock.ts:81`, `src/farmbench/engine/scenario.ts`). In a 365-day season, `prior_year_tax_return` can never resolve. `lenderPackageStatus` can therefore never be complete in the review window (day 1–30), so `operatingLineLimit` always applies the 80% limit and +1 pt spread, the standing band is always `WATCH`, and the day-275 rollover always refuses with `PACKAGE_INCOMPLETE`. The advertised full-terms reward is dead in the benchmark horizon.
+- **Fix (design choice):** either
+  1. add a first-year alternative evidence path for `prior_year_tax_return` (e.g. opening balance-sheet/opening-state attestation with a documented marker) when `yearIndex === 0`, or
+  2. make the benchmark horizon include a prior year and clearly document that year 0 is intentionally incomplete.
+  Whichever is chosen, update the `finance.md`/`enterprise-economics.md` copy and the rule matrix accordingly.
+- **Regression (positive):** in year 0 the six-document package resolves to `complete:true`, `operatingLineLimit` = full base, spread 0, rollover eligible at day 275.
+- **Regression (negative):** in year 0, omitting the first-year alternative keeps the package incomplete; in year 1 the ordinary `tax_filed:` marker is required and still enforced.
 
-### LEND-03 - `no_collateral_sale_without_consent` has no writer in current source
+### H-3 — Pledged collateral is double-counted in the draw ceiling after a post-filing pledge
 
-- **Evidence:** `COVENANT_COLLATERAL_SALE_MARKER` is only read (`lender.ts#covenantInputsFromState` line 1064), cleared (`lender.ts#recordLienRelease`, `#checkLenderCovenants` line 1113) and referenced in `borrow_operating_line` consent conditions. A full-tree search finds no `withCovenantMarker(... COVENANT_COLLATERAL_SALE_MARKER)` call. `lat.md/tool-plumbing.md` claims `sell_structure` writes it on refusal, but `src/farmbench/tools/registry/structures.ts#sell_structure` (lines 230-244) only returns `SALE_REQUIRES_LIEN_RELEASE`.
-- **Fix:** either make the refusal path in `structures.ts#sell_structure` (and the other lien-guarded sale handlers) return `withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER)` as documented, or remove the covenant from `LENDER_COVENANTS`/`covenantResults` and correct the docs. Also stop `recordLienRelease` from clearing markers for unrelated years.
-- **Positive regression:** attempting to sell a pledged structure without consent writes the year-scoped marker and produces a `no_collateral_sale_without_consent` breach at the next day-306 check.
-- **Negative regression:** a successful sale after payoff and release writes no marker and no breach.
-
-### LEND-04 - The donation outlet bypasses the lien guard
-
-- **Evidence:** `src/farmbench/tools/registry/community.ts#donate` (lines 1386-1524) resolves a lot, checks consumption/food-safety and removes quantity/value from `state.inventory`, but never calls `lienSaleGuard`/`lienSaleStatusForLot`. A pledged lot (which requires a warehouse receipt) can therefore be transferred out while the lender's pledge marker remains.
-- **Fix:** call `lienSaleStatusForLot(state, lot.id)` (or `lienSaleGuard` on the applications seam) immediately before the inventory update in `donate`, returning `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool: pay_off_lien|release_lien`. Audit the remaining inventory-moving outlets the same way.
-- **Positive regression:** donating a pledged grain lot is refused with `SALE_REQUIRES_LIEN_RELEASE` and inventory is unchanged.
-- **Negative regression:** an unpledged sound lot still donates and books the intake receipt.
-
-### LEND-05 - A complete filing can persist a zero draw ceiling; the package can only shrink the line
-
-- **Evidence:** `src/farmbench/tools/registry/finance-credit.ts#file_lender_package` computes `operatingLineLimit(state.finance.operatingLineCents, borrowingBaseFromState(state), ...)`. On the canonical opening farm the borrowing base is 0 (only a leased 40-acre parcel, an untagged herd, no prepaid inputs, no insured crops, no warehouse receipts - `scenario.ts` lines 198-237, 576-584), so a complete day-1 filing persists `lender_line_limit:0:cents = 0`. `borrow_operating_line` then refuses every positive draw against that persisted limit. No state writer raises `operatingLineCents`; the persisted limit can only be recomputed by another filing from the same base. `get_lender_status` shows the same computed `lineLimit` (0) even before any filing, although the draw path enforces nothing until a filing exists.
-- **Fix:** do not persist a limit below the current `operatingLineCents` unless the agent explicitly accepts it (require a `acceptReducedLine: true` argument and disclose the delta), or make the package set the limit to at least the current line and at most `tierCap + headroom`. In `get_lender_status`, label the computed `lineLimit` as prospective when `persistedLineLimitCents` is null.
-- **Positive regression:** a complete day-1 filing on the opening farm leaves the 5,000,000¢ line drawable (or returns a warning plus a required explicit acceptance).
-- **Negative regression:** an incomplete filing still applies the 0.8 limit and +1 pt spread, and a farm with eligible collateral still gets the 100%/80% distinction.
-
-### LEND-06 - Night automatic borrowing bypasses the persisted package limit
-
-- **Evidence:** `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` (lines 91-101) covers negative cash up to `operatingLineCents - debtCents`; `src/farmbench/engine/finance.ts#serviceDueTermLoans` (lines 667-681) does the same to cover a due term loan. Neither reads `lenderLineLimitCents`/`lenderLineSpreadPts`, while the agent-facing `borrow_operating_line` does.
-- **Fix:** introduce one `effectiveDrawCeiling(state)` helper (persisted package limit + eligible headroom, else `operatingLineCents`) in `lender.ts` and use it in `borrow_operating_line`, `borrowOperatingLine` callers in Night, and the overdraft-distress predicate.
-- **Positive regression:** with a persisted limit of 100,000¢ and cash at -500,000¢, the Night cover draws at most 100,000¢ and leaves the rest as negative cash.
-- **Negative regression:** with no package, the Night cover still draws to the full 5,000,000¢ line.
-
-### LEND-07 - A rollover freeze is irreversible; a later successful rollover is a no-op
-
-- **Evidence:** `src/farmbench/engine/lender.ts#rolloverOperatingLine` (lines 1264-1299) lowers `finance.operatingLineCents` to `min(line, debt)` on refusal and writes `line_frozen:<year>`. No code reads `line_frozen`, and the only state writer of `operatingLineCents` in `src/` is that same lowering assignment (`scenario.ts` sets the opening value; `runner/delegation.ts` only projects a worker observation). The `rollsForward` branch returns `state` unchanged, so a complete package and a clean covenant record in a later year cannot restore the line.
-- **Fix:** persist the approved line (e.g. `funds.lender_approved_line:<year>`) and, on a successful rollover, restore `operatingLineCents` to the approved limit; or add an explicit `renew_operating_line` action. Read `line_frozen` to expose recovery.
-- **Positive regression:** line frozen in year 0; a complete package plus clean covenants in year 1 restores the line at day 275.
-- **Negative regression:** no package still freezes and leaves the line at `min(line, debt)`.
+- **Evidence class:** source-verified (corroborated by a direct handler sequence: persisted limit 36,480¢ + headroom 45,600¢ = 82,080¢ on a 76,000¢ lot).
+- **Where:** `src/farmbench/tools/registry/finance-credit.ts#file_lender_package` (stores `lender_line_limit:<year>:cents` from `borrowingBaseFromState(state)`) + `src/farmbench/tools/registry/finance.ts#borrow_operating_line` (adds `pledgedCollateralHeadroomCents(deriveCollateralFunds(state), applications)` to the persisted limit).
+- **Reality:** `eligibleCollateralFromState` excludes currently pledged lots, so a pledge made *before* filing is single-counted. But a pledge made *after* filing was already included in the borrowing base at filing time (receipted unpledged lot at 60%). At draw time `borrow_operating_line` adds the same 60% again. The persisted limit is never recomputed when a pledge is added, so the effective ceiling reaches ~160% of the intended collateral-backed headroom.
+- **Fix:** make the draw ceiling derive from one live authority. Options:
+  1. compute `limit = min(tierCap, currentBorrowingBase) * packageFactor * bandFactor` plus eligible pledged-collateral headroom excluding any collateral already reflected in the persisted limit, or
+  2. recompute the persisted limit when a pledge is recorded or released, or
+  3. store the *unpledged* base snapshot at filing and compute draw ceiling as `min(persistedLimit, baseSnapshot*... + headroom)`.
+  Add a regression test that pledges before and after filing and asserts the ceiling is identical for the same collateral.
+- **Regression (positive):** filing with a receipted lot, then pledging it, yields the same effective ceiling as pledging then filing (single 60% advance).
+- **Regression (negative):** a total collateral set of value V never produces a ceiling above `tierCap * factor + 0.6 * V` (capped by band/package terms).
 
 ---
 
 ## Medium
 
-### LEND-08 - The review window is not enforced at rollover
+### M-1 — `no_collateral_sale_without_consent` covenant has no writer
 
-- **Evidence:** `file_lender_package` records `lender_filed_day:<year>` but nothing reads it (`grep lender_filed_day` -> one write, zero reads). `rolloverOperatingLine` checks only `lenderPackageStatus(lenderFiledDocuments(...))`, so documents filed on day 31-274 - outside the review window - still satisfy rollover. `lenderReviewWindowOpen` is used only at filing time and in the status readout.
-- **Fix:** in `rolloverOperatingLine`, treat the package as incomplete unless `lender_filed_day` is within `lenderReviewWindowOpen` (or refuse rollover when the persisted limit was never priced in-window). In `file_lender_package`, return a clear `OUTSIDE_REVIEW_WINDOW` warning when persisting an unpenalized package outside the window.
-- **Positive regression:** a complete package filed on day 100 does not roll the line at day 275.
-- **Negative regression:** a complete package filed on day 10 (or day 275, second window) rolls.
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/covenant-markers.ts#COVENANT_COLLATERAL_SALE_MARKER`; `src/farmbench/engine/lender.ts#covenantInputsFromState` reads it; grep shows no `withCovenantMarker(..., COVENANT_COLLATERAL_SALE_MARKER)` call anywhere.
+- **Reality:** `collateralSoldWithoutConsent` is always false, so the seventh published covenant can never breach. The tool-level sale guard still blocks the sale, so this is a dead covenant rather than a path. `lat.md/tool-plumbing.md:133` claims a refusal writes the marker — stale documentation.
+- **Fix:** when a sale of pledged collateral is refused (primary outlets), record `withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER)` before returning (or decide to drop the covenant from `LENDER_COVENANTS` and document it as advisory). If retained, make the marker year-scoped and clear on a granted consent/waiver.
+- **Regression (positive):** attempting to sell a pledged lot without consent then running the day-306 check reports a `no_collateral_sale_without_consent` breach and charges the waiver.
+- **Regression (negative):** an unpledged sale does not set the marker; a sale after release does not set it.
 
-### LEND-09 - `lender_consent:new_debt` is not year-scoped
+### M-2 — `no_new_debt` breach is cleared when waived, so the 7-day cure window never applies to it
 
-- **Evidence:** `src/farmbench/tools/registry/finance.ts#borrow_operating_line` (lines 435-454) uses the plain key `lender_consent:new_debt`; `consented = nextApplications.includes(consentKey)` is true for any later call in any later year, so no `new_debt_without_consent` marker is written even when consent conditions no longer hold. `tests/unit/engine/covenant-marker-cure.test.ts` asserts the marker persists.
-- **Fix:** stamp consent with the crop year (`lender_consent:new_debt:<year>`) and read only the current year, or clear it at the year boundary in `covenantsNight`.
-- **Positive regression:** consent granted in year 0 does not prevent the year-1 new-debt marker.
-- **Negative regression:** same-year consent still suppresses the marker.
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/lender.ts#checkLenderCovenants` — `waivedMarkers` includes `COVENANT_NEW_DEBT_MARKER` and is filtered out when the waiver is priced.
+- **Reality:** if `no_new_debt` is the only breach at day 306, the handler removes `new_debt_without_consent:<year>`, adds `covenant_breach_open:<year>:no_new_debt`, and sets the step-up. On day 307, `covenantInputsFromState` reads `hasCovenantMarker` on the now-cleared input marker, returns `false`, the breach list is empty, and the `breaches.length === 0` branch resets `lender_spread_step_up_pts` to 0 and clears breach markers. The violation is effectively excused overnight and cannot default after the cure window.
+- **Fix:** separate the "input condition" marker from the "recorded breach" state. Do not delete `COVENANT_NEW_DEBT_MARKER` at waiver; instead keep an `covenant_waiver:<year>:no_new_debt` marker to prevent re-charging, and let `covenantInputsFromState` read a persisted waiver/breach set to remain breached until cured. Or treat `no_new_debt` as a covenant that stays breached until the year ends.
+- **Regression (positive):** with only `no_new_debt` breached at day 306, the step-up persists through day 313 and the day-314 check records a default unless the underlying marker is corrected.
+- **Regression (negative):** a second identical draw in the same year does not double-charge the waiver fee.
 
-### LEND-10 - Covenant "default" has no line-default consequence; cure closes at 313, not 306
+### M-3 — Standing bands are mostly cosmetic: three of four have identical terms
 
-- **Evidence:** `checkLenderCovenants` writes `${COVENANT_DEFAULT_PREFIX}<year>` and a `NOTICE-COVENANT-DEFAULT` saying "line in default", applies `recordLoanDefaultConsequences` (rating down, reputation hit), but never sets `finance.defaultedLoanId` or `mandatoryPaymentFailure`; `bankruptcyReason` therefore does not treat it as a loan default. `covenantRemedy` sets `cureByDay = COVENANT_CHECK_DAY + CURE_WINDOW_DAYS = 313`, and default applies only when `clock.day > 313`. The audit contract states the breach is cured by day 306.
-- **Fix:** decide the contract: either set `defaultedLoanId` (or a dedicated lender-default state consumed by `bankruptcyReason`) on an uncured breach, or rename the notice and document that it is a soft default. Align `CURE_WINDOW_DAYS`/the contract text.
-- **Positive regression:** an uncured breach at day 314 makes `bankruptcyReason` return `loan_default`.
-- **Negative regression:** a breach cured at day 310 clears the step-up and produces no default.
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/lender.ts#LENDER_BAND_TERMS` — `STRONG`, `STABLE`, `WATCH` all `{limitPct:1, spreadPts:0}`; only `RESTRICTED` is `{limitPct:0.8, spreadPts:1}`.
+- **Reality:** the four-band readout moves on real events, but only `RESTRICTED` changes terms. The `WATCH` band (incomplete package) is already penalized by the separate incomplete-package haircut, and `STRONG` vs `STABLE` price identically.
+- **Fix:** differentiate the band terms (e.g. STRONG 1.05/0 or −5 bps, STABLE 1/0, WATCH 0.95/+0.5, RESTRICTED 0.8/+1) or document that the band is a label and reduce to a boolean restricted flag.
+- **Regression (positive):** an A-rated complete package prices better than a C-rated complete package through the published band table.
+- **Regression (negative):** a RESTRICTED farm is never cheaper than a STABLE farm.
 
-### LEND-11 - Three of four standing bands are term-identical; rating D never restricts the band on its own
+### M-4 — The six package documents and the review-window close day are not discoverable
 
-- **Evidence:** `src/farmbench/engine/lender.ts#LENDER_BAND_TERMS`: STRONG/STABLE/WATCH all `{limitPct: 1, spreadPts: 0}`; only RESTRICTED is `{0.8, 1}`. `lenderStandingBand` returns STABLE for rating D when the package is complete and there are no breaches; `get_lender_status` maps D to C before the band. `creditRatingFromApplications` can return D after a returned payment/default.
-- **Fix:** either publish distinct terms per band or collapse the table to the bands that actually differ and say so; treat `D` as RESTRICTED in `lenderStandingBand`.
-- **Positive regression:** a D-rated farm with a complete package reports RESTRICTED and 0.8/+1.
-- **Negative regression:** an A-rated farm with a complete package and no breaches reports STRONG and 1.0/0.
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/finance.ts#get_lender_status` (does not return `LENDER_PACKAGE_DOCUMENTS` or `REVIEW_WINDOW_CLOSE_DAY`); `file_lender_package` schema `documents` is an unconstrained `string[]`.
+- **Reality:** the agent must guess the exact document names to file; `missingEvidence` only reports unresolved ones after a call. `get_lender_status` returns `reviewWindowOpen` (boolean) but not the open/close days. The `lender:review` deadline alert gives day 30, but only when the alert collector runs.
+- **Fix:** add `requiredDocuments: LENDER_PACKAGE_DOCUMENTS` and `reviewWindow: {openDay, closeDay}` to `get_lender_status`, and constrain `file_lender_package`'s `documents.items` to the `LENDER_PACKAGE_DOCUMENTS` enum in `schemaWithExtraArgs`.
+- **Regression (positive):** an agent that reads `get_lender_status` can file all six documents on the first call and receives `packageComplete:true` (once H-2 is fixed).
+- **Regression (negative):** an unknown document name is rejected at validation with the allowed list.
 
-### LEND-12 - `record_returned_payment` is repeatable and charges every call
+### M-5 — A credit denial has no standing effect
 
-- **Evidence:** `src/farmbench/tools/registry/finance-credit.ts#record_returned_payment` (lines 1128-1204) always posts `RETURNED_PAYMENT_FEE_CENTS` (3,500) to `fines`/`cash`, always applies `applyReturnedPaymentEvent`, and writes the hold only once. There is no once-key, no cash check and no refusal when a hold already exists.
-- **Fix:** add a per-year (or per-hold) marker and return an idempotent result on replay; require cash or accrue the fee; refuse or no-op when the same hold is already open.
-- **Positive regression:** two identical calls in one year post the fee once and downgrade once.
-- **Negative regression:** a returned payment in a later year posts again after the earlier one was cleared.
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/finance-credit.ts#record_credit_denial` (explicitly `ADVISORY_ONLY`) and `request_credit` adverse branch (writes `commercial_denial:<product>` but no reputation/rating call).
+- **Reality:** neither denial path calls `adjustReputation` or `applyCreditRatingEvent`. The audit prompt asks that a denial have a live standing effect; today it is purely an underwriting unlock.
+- **Fix:** if intended, add a small `adjustReputation(state, LENDER_REPUTATION_KEY, -N, 'credit denial')` or rating consequence on an adverse authoritative decision (and keep the advisory claim path without effect). Otherwise document denials as advisory and remove the prompt's expectation.
+- **Regression (positive):** a denied `request_credit` reduces the lender standing factor and changes the next readout.
+- **Regression (negative):** a caller-claimed denial via `record_credit_denial` does not move standing.
 
-### LEND-13 - The accountant projection artifact is not year-bound
+### M-6 — Unbound pledges are not tied to a debt and the payoff marker can go stale
 
-- **Evidence:** `src/farmbench/engine/consultation.ts#resolveProjectionArtifact` (lines 1711-1732) checks specialist, topic, deliverable kind, document key and quality, but not `deliverable.basisYearIndex`/`basisDay`, even though the deliverable carries them. `file_lender_package` re-stamps a prior artifact with the current year (`lender_doc:<year>:cash_flow_projection:<consultId>`), so an old projection satisfies a new year.
-- **Fix:** require `basisYearIndex === state.clock.yearIndex` in `resolveProjectionArtifact` (and optionally a freshness window), and name the basis in the `MISSING_DOCUMENT` refusal.
-- **Positive regression:** a year-0 projection id is refused in year 1.
-- **Negative regression:** a current-year projection is accepted.
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/lender.ts#recordLienRelease` / `hasLienPayoff` / `pay_off_lien` in `finance-credit.ts`.
+- **Reality:** when a pledge has no `collateral_secured:<id>:<loanId>` binding, `release_lien` only checks `hasLienPayoff`. `pay_off_lien` writes that marker even when the operating principal balance is zero (`payoffCents: 0`). The marker is never cleared when a new operating line draw later recreates debt, so the lien can be released while debt is outstanding.
+- **Fix:** bind every pledge to a debt on creation (require a loan id or an operating-line reference), or clear `lender_payoff:<id>` on any new borrowing; optionally require the operating-line balance to be zero at release time rather than trusting a historic marker.
+- **Regression (positive):** after payoff → release → a new operating draw, a fresh `release_lien` returns `PAYOFF_REQUIRED`.
+- **Regression (negative):** the same collateral released once cannot be release-gated again until re-pledged.
 
-### LEND-14 - `request_credit` is only duplicate-guarded while a disbursement is pending
+### M-7 — Operating line is zeroed at day 275 for farms that never engaged the lender
 
-- **Evidence:** `src/farmbench/engine/credit.ts#hasPendingCreditDisbursement` checks `state.scheduled` only. `finance-credit.ts#request_credit` says "one pending credit disbursement per product per year", but after the disbursement is removed a second request for the same product in the same year is approved and creates a second loan.
-- **Fix:** persist a per-product request marker for the crop year (or key the existing `credit_request_seq` history) and refuse a second approved request for the same product in one year.
-- **Positive regression:** a second `equipment_term` request after the first disbursed is refused with `DUPLICATE_CREDIT_REQUEST`.
-- **Negative regression:** a different product is still allowed, and the next year is allowed.
-
-### LEND-15 - Five of six package documents are self-attested names
-
-- **Evidence:** `file_lender_package` accepts `balance_sheet`, `cash_flow_projection`, `prior_year_tax_return`, `insurance_proof`, `lease_copies`, `crop_plan`; only the projection is validated (`resolveProjectionArtifact`). The others are written as `lender_doc:<year>:<name>` with no supporting artifact (no balance-sheet report hash, no filed tax marker, no policy id, no lease id, no farm-plan id).
-- **Fix:** bind each document to persisted evidence - `insurance_proof` to an active policy id, `lease_copies` to `state.leases.agreements`, `crop_plan` to a farm plan id, `prior_year_tax_return` to the tax-filed marker, `balance_sheet` to `buildBalanceSheetReport` - or label the package as self-attested in the tool description and status.
-- **Positive regression:** filing without a real prior-year tax filing is refused with `MISSING_DOCUMENT` naming the evidence.
-- **Negative regression:** a package with all evidence present is accepted.
-
-### LEND-16 - The capex covenant tracks only machinery purchases
-
-- **Evidence:** `src/farmbench/engine/credit.ts#withCovenantCapex` has exactly one caller, `src/farmbench/tools/registry/machinery.ts#buy_machine` (line 1274). Land purchases, structure builds, improvements, drainage and other capital postings do not add to `capex_cents`, yet `covenantInputsFromState` reads it as the whole capex for the `capex_cap` covenant. It also reads the literal `'capex_cents'` instead of `COVENANT_CAPEX_FUNDS_KEY`.
-- **Fix:** accumulate capex from every capital posting (or derive it from ledger capital accounts over the year), and use the exported funds key.
-- **Positive regression:** a 300,000¢ land or structure purchase breaches `capex_cap` at the next check.
-- **Negative regression:** ordinary operating expenses do not.
-
-### LEND-17 - Collateral categories disagree between the borrowing base and pledgeable assets
-
-- **Evidence:** `eligibleCollateralFromState` counts tagged livestock (`livestockWithIdCents`) and owned-land equity (`ownedLandEquityCents`), but `resolveCollateralValueCents` only resolves machines, structures and inventory lots - a herd or parcel can never be pledged or lien-guarded. Conversely machinery/structures can be pledged but never enter `borrowingBaseFromState`. `EligibleCollateral` also declares ineligible fields (`failedQualityGrainCents`, `unapprovedBinGrainCents`, `endOfLifeMachineryCents`, `uninsuredCropCents`) that no builder ever populates.
-- **Fix:** add herd and owned-parcel branches to `resolveCollateralValueCents` (with the same outlet/value gates), include machinery/structures in the base if pledgeable, and remove or populate the dead ineligible fields.
-- **Positive regression:** a tagged herd can be pledged, is sale-guarded, and is counted once.
-- **Negative regression:** an untagged herd remains ineligible for the base.
-
-### LEND-18 - The credit rating has no improvement path
-
-- **Evidence:** `applyRatingEvent` has positive branches (`profitable_season`, `land_equity_gain`) but no caller in `src/`; the only writers are `recordLoanDefaultConsequences`, `applyOverdraftDistress` and `record_returned_payment`. `ratingFromSignals` has no live caller either. A farm can only fall from the default B to C/D.
-- **Fix:** apply positive events on a clean covenant check, a fully repaid line, or a profitable season, or expose an explicit recovery action; wire `ratingFromSignals` as the baseline when no persisted rating exists.
-- **Positive regression:** a year of clean covenants and full repayment moves C to B.
-- **Negative regression:** a returned payment still moves B to C.
-
-### LEND-19 - `cash_flow_projection` sent by name is rejected even with a valid artifact
-
-- **Evidence:** `file_lender_package` sets `nameOnlyProjection` from any `documents` entry equal to `cash_flow_projection` (or the bare prefixed name) and returns `MISSING_DOCUMENT` when true - even if `projectionArtifactId` is valid. `get_lender_status.package.missing` lists `cash_flow_projection`, so an agent following the tool's own readout is refused.
-- **Fix:** accept the name when a valid `projectionArtifactId` (or a full `lender_doc:cash_flow_projection:<id>` entry) is supplied; reject only when no verified artifact resolves.
-- **Positive regression:** all six document names plus a valid artifact id returns `OK`.
-- **Negative regression:** the name with no artifact returns `MISSING_DOCUMENT` with `enablingTool: manage_consultation`.
-
-### LEND-20 - Covenant checks and waiver fees run unconditionally on zero-debt, unfiled runs
-
-- **Evidence:** `lending-night.ts#covenantsNight` calls `checkLenderCovenants` every Night. On the opening farm with no insurance policy, `insurance_maintained` is false, so day 275 records a breach and day 306 posts a 25,000¢ waiver fee (the ledger accepts it even when cash cannot cover it), sets a spread step-up and eventually a soft default. New crop insurance is refused after sales-closing day 74 (`insurance.ts:329`), so the insurance breach is uncurable after that day. The farm may have zero debt and no filed package.
-- **Fix:** gate covenant pricing on actual lender exposure (debt > 0, a filed package or a drawn line) or make the insurance covenant a notice until exposure exists; disclose the uncurable-after-74 obligation in the day-1 observation.
-- **Positive regression:** a zero-debt, unfiled farm with no insurance posts no waiver fee.
-- **Negative regression:** a farm with a drawn line and no insurance still breaches.
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/finance/lending-night.ts#covenantsNight` calls `rolloverOperatingLine(next, clock)` unconditionally; `rolloverOperatingLine` sets `finance.operatingLineCents = min(line, debtCents)` when the package is incomplete.
+- **Reality:** a farm with no debt and no filed package has `min(5,000,000, 0) = 0`, so its operating line is frozen to zero and a `NOTICE-LINE-FROZEN` is emitted. The `hasLenderExposure` gate wraps `checkLenderCovenants` but not the rollover.
+- **Fix:** gate `rolloverOperatingLine` the same way (no debt and no filed package → return state unchanged), or explicitly treat the opening facility as lapse-on-no-filing and surface an earlier warning. If kept, document it in `lat.md/finance.md`.
+- **Regression (positive):** a no-debt, no-package farm retains its 5,000,000¢ line after day 275.
+- **Regression (negative):** a farm with debt but an incomplete package still freezes at the current debt.
 
 ---
 
 ## Low
 
-### LEND-21 - `file_lender_package` schema alternatives `doc`/`documentIds` are unread
+### L-1 — `lat.md/catalog.md` says `namedCatalogProvider: null`
 
-- **Evidence:** `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` declares `file_lender_package: [['documents', 'doc', 'documentIds']]`, but the handler reads only `input['documents']`; `normalizeToolArgKeys` has no `doc`/`documentIds` -> `documents` alias (`registry-types.ts#TOOL_ARG_ALIASES`).
-- **Fix:** read the alternatives in `file_lender_package` (or drop them from `REQUIRED_TOOL_ARGS`).
-- **Positive regression:** `{doc: ['balance_sheet']}` files the document.
-- **Negative regression:** an unknown document still returns `VALIDATION_ERROR`.
+- **Where:** `lat.md/catalog.md:15`.
+- **Reality:** `get_lender_status` now populates `namedCatalogProvider` from `context.catalog.lender`. Doc drift only.
+- **Fix:** update the catalog.md sentence to describe the catalog-identified display and the code-driven terms.
 
-### LEND-22 - `request_credit` silently discards declared arguments
+### L-2 — `lat.md/tool-plumbing.md` claims a lien refusal writes `COVENANT_COLLATERAL_SALE_MARKER`
 
-- **Evidence:** `request_credit` never reads or echoes `premiumCents`, `premiumRate`, `salesClosingDay`, `acreageReportDay` or `premiumDueDay`; `ignoredArgs` covers only rating, rate/tenor keys, filing booleans, storage/promotion/down-payment/guarantee. `src/farmbench/tools/input-schema-fallbacks.ts#PRICE_ARGS_USED_BY_TOOL` even lists `request_credit: ['premiumCents']`.
-- **Fix:** add the unread keys to `ignoredArgs` or reject them at the boundary, and correct the `PRICE_ARGS_USED_BY_TOOL` claim.
-- **Positive regression:** a caller sending `premiumCents` sees it in `ignoredArgs`.
-- **Negative regression:** real arguments still reach the handler.
+- **Where:** `lat.md/tool-plumbing.md:133`.
+- **Reality:** `structures.ts` and other outlets only return `SALE_REQUIRES_LIEN_RELEASE`; no code calls `withCovenantMarker` for the collateral-sale marker. See M-1.
+- **Fix:** either implement the write (M-1 fix) or correct the documentation.
 
-### LEND-23 - The lender review deadline names the wrong enabling tool
+### L-3 — `prior_year_tax_return` missing-evidence hint names `advance_one_day`
 
-- **Evidence:** `src/farmbench/engine/observe-alerts.ts` (lines 1066-1071) publishes `lender_review_window` with `enablingTool: 'file_report'`. `file_report` (`src/farmbench/tools/registry/compliance.ts:483`) has no lender-package branch; the package is filed with `file_lender_package`.
-- **Fix:** point the deadline at `file_lender_package` (or a validated composite reference).
-- **Positive regression:** the day-30 deadline names `file_lender_package`.
-- **Negative regression:** every enabling-tool reference still resolves through `validateRegisteredToolReference`.
+- **Where:** `finance-credit.ts#lenderDocumentEvidence` — `if (yearIndex < 1) return { enablingTool: 'advance_one_day' }`.
+- **Reality:** advancing one day never produces a tax return. In year 1+, the enabling tool should be `file_tax_return`.
+- **Fix:** return `enablingTool: 'advance_one_day'` with a reason explaining the year-0 impossibility, or for `yearIndex >= 1` use `file_tax_return`; keep the two cases separate.
 
-### LEND-24 - `get_upcoming_obligations` hides line/covenant deadlines without term loans
+### L-4 — `file_lender_package` required-arg rule blocks a projection-only call
 
-- **Evidence:** `src/farmbench/tools/registry/finance.ts#upcomingNamedDeadlines` adds `line_due` and `covenant_check` only inside `if ((state.finance.termLoans ?? []).length > 0)` (lines 273-280), although the operating line exists from opening and the covenants run regardless.
-- **Fix:** gate on `operatingLineCents > 0 || debtCents > 0 || package filed`, not term loans.
-- **Positive regression:** the opening farm's obligations readout lists the day-275 due and day-306 check.
-- **Negative regression:** no duplicate rows when term loans exist.
+- **Where:** `src/farmbench/tools/registry.ts` `REQUIRED_TOOL_ARGS.file_lender_package = [['documents','doc','documentIds']]`; the handler accepts a lone `projectionArtifactId`.
+- **Reality:** the handler can file a verified projection artifact without `documents`, but boundary validation rejects it.
+- **Fix:** include `projectionArtifactId` as a required alternative, or keep it required-with-documents and update the handler docs.
 
-### LEND-25 - Legacy unyear-stamped `lender_doc:<name>` markers satisfy every year
+### L-5 — Waiver fee is per breach; cure-by is 313, not 306
 
-- **Evidence:** `src/farmbench/engine/lender.ts#lenderFiledDocuments` (lines 592-626): when the segment after `lender_doc:` is not numeric it pushes the document even when a `yearIndex` was supplied. A legacy bare marker therefore counts for year 0, year 1, and so on.
-- **Fix:** when `yearIndex` is supplied, accept only year-stamped entries (keep the bare form for the diagnostics view when `yearIndex` is omitted).
-- **Positive regression:** a bare `lender_doc:balance_sheet` does not make year 1's package complete.
-- **Negative regression:** `lenderFiledDocuments(apps)` still shows legacy entries for diagnostics.
-
-### LEND-A1 - Lender advice and lender decisions are two different surfaces (carried from the earlier pass, re-verified)
-
-- **Evidence:** `farm_lender` is a free advice source (accuracy 0.72, bias 0.15, 2-day lag, 0.5 owner hours; `src/farmbench/engine/info-network.ts:93-101`) and a covered source of the advisory subscription (`info-subscriptions.ts:80`), while the real package/covenant gates live in `src/farmbench/engine/lender.ts`; the advice can contradict the numeric covenant readout and has no binding to it.
-- **Fix:** label the advice source explicitly non-authoritative and surface the covenant readout beside it (or bind the advice generation to `lender.ts` state); keep the subscription description honest.
-- **Positive regression:** a lender rumour that contradicts a covenant is displayed with the covenant number and a non-authoritative label.
-- **Negative regression:** following the advice alone never changes the covenant result or the persisted terms.
+- **Where:** `lender.ts#covenantRemedy` (`WAIVER_REQUEST_FEE_CENTS * breachCount`, `cureByDay = 306 + 7`).
+- **Reality:** the audit prompt says "a breach yields a 25,000¢ waiver fee ... cured by day 306". The implementation charges 25,000¢ for each breached covenant and sets the cure day to 313. The docs' 7-day cure window matches the code; the prompt's "306" is the check day, not the cure day.
+- **Fix:** clarify the intended economics (per-breach vs flat fee; cure window). If flat, cap `waiverFeeCents` at `WAIVER_REQUEST_FEE_CENTS`; if per-breach, document it. Keep the cure-day language consistent.

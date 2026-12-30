@@ -1,0 +1,352 @@
+{
+  "seed": "1",
+  "orientation": {
+    "code": "OK",
+    "herdHead": 60,
+    "obsHerds": [
+      {
+        "id": "H-001",
+        "head": 60
+      }
+    ],
+    "obsPower": null,
+    "obsEnergyExport": null,
+    "obsSalesKeys": [
+      "saleableLots",
+      "gradeDiscountLadder",
+      "assetSales",
+      "elevator"
+    ]
+  },
+  "enterpriseStatusBefore": {
+    "code": "OK",
+    "digesterStatus": {
+      "installed": false,
+      "digesterId": null,
+      "herdHead": 60,
+      "requiredHead": 100,
+      "headShortfall": 40,
+      "gateMet": false,
+      "flatRevenue": true,
+      "annualRevenueCents": 1000000,
+      "decommissionLiabilityCents": 0,
+      "condition": null,
+      "settlementDueDay": 365,
+      "lastSettledYearIndex": null,
+      "digestateLots": [],
+      "enablingTool": "buy_livestock"
+    }
+  },
+  "herdGate": {
+    "code": "SCALE_NOT_MET",
+    "data": {
+      "requiredHead": 100,
+      "currentHead": 60,
+      "navDeltaCents": 0,
+      "enablingTool": "buy_livestock"
+    }
+  },
+  "powerGate": {
+    "outageCode": "OK",
+    "buildCode": "PRECONDITION_FAILED",
+    "buildData": {
+      "reason": "power_unavailable",
+      "enablingTool": "buy_automation",
+      "secondaryEnablingTool": "refuel_generator"
+    },
+    "status": {
+      "power": {
+        "gridUp": false,
+        "generatorKw": 0,
+        "generatorFuelL": 0,
+        "autoTransfer": false,
+        "outageDaysRemaining": 2,
+        "cause": "unspecified",
+        "outageNights": 0,
+        "outageFuelUsedL": 0,
+        "outageFuelCostCents": 0
+      },
+      "available": false
+    }
+  },
+  "build": {
+    "herdHead": 110,
+    "code": "OK",
+    "data": {
+      "digesterId": "DIGESTER-0-1",
+      "capitalCents": 2000000,
+      "annualRevenueCents": 1000000,
+      "navDeltaCents": 0,
+      "decommissionLiabilityCents": 200000,
+      "decommissionLiabilityTotalCents": 200000
+    },
+    "cashDelta": -2000000,
+    "structureResaleValueCents": 1200000,
+    "navBeforeCents": 22158100,
+    "navAfterCents": 21158100,
+    "navDeltaCents": -1000000
+  },
+  "rebuild": {
+    "code": "ALREADY_BUILT"
+  },
+  "orientationAfterBuild": {
+    "obsEnergyExport": null,
+    "obsSalesKeys": [
+      "saleableLots",
+      "gradeDiscountLadder",
+      "assetSales",
+      "elevator"
+    ]
+  },
+  "enterpriseStatusAfterBuild": {
+    "code": "OK",
+    "digesterStatus": {
+      "installed": true,
+      "digesterId": "DIGESTER-0-1",
+      "herdHead": 110,
+      "requiredHead": 100,
+      "headShortfall": 0,
+      "gateMet": true,
+      "flatRevenue": true,
+      "annualRevenueCents": 1000000,
+      "decommissionLiabilityCents": 200000,
+      "condition": 100,
+      "settlementDueDay": 365,
+      "lastSettledYearIndex": null,
+      "digestateLots": [],
+      "enablingTool": "settle_biogas_revenue"
+    }
+  },
+  "settle110Head": {
+    "head": 110,
+    "code": "OK",
+    "data": {
+      "flatRevenue": true,
+      "annualRevenueCents": 1000000,
+      "feedstockHead": 110,
+      "digestateKg": 1100,
+      "digestateValueCents": 2200,
+      "digestateCostCents": 1100,
+      "digestateProductionCostCents": 2200,
+      "revenueCents": 1000000,
+      "flatCashCents": 1000000,
+      "digestateCoproductCents": 2200,
+      "coproductInventoryCents": 2200
+    },
+    "cashDelta": 996700,
+    "otherIncomeDelta": 1002200,
+    "livestockStateUnchanged": true,
+    "herdManureKgBeforeSettle": 0,
+    "herdManureKgAfterSettle": 0,
+    "digestateLots": [
+      {
+        "id": "DIGESTATE-DIGESTER-0-1-0",
+        "quantity": 1100,
+        "valueCents": 2200
+      }
+    ]
+  },
+  "settleReplay": {
+    "code": "ALREADY_SETTLED",
+    "data": {}
+  },
+  "settle150Head": {
+    "buySheep": "OK",
+    "buyBeef": "OK",
+    "head": 150,
+    "code": "OK",
+    "annualRevenueCents": 1000000,
+    "digestateKg": 1500,
+    "cashDelta": 995500
+  },
+  "resaleShare": {
+    "digesterId": "DIGESTER-0-1",
+    "structureResaleValueCents": 1200000,
+    "sellStructure": {
+      "code": "PRECONDITION_FAILED",
+      "data": {
+        "structureId": "DIGESTER-0-1",
+        "reason": "structure backs a digester",
+        "enablingTool": "retire_enterprise"
+      }
+    },
+    "retire": {
+      "code": "OK",
+      "data": {
+        "target": "digester",
+        "retired": 1,
+        "realizedProceedsCents": 1200000,
+        "releasedDecommissionLiabilityCents": 200000,
+        "decommissionCashPaidCents": 200000,
+        "unpaidDecommissionCents": 0
+      }
+    },
+    "retireCashDelta": 1000000
+  },
+  "digestateBeforeSettle": {
+    "code": "INVENTORY_SHORT",
+    "data": {
+      "enablingTool": "settle_biogas_revenue",
+      "engineCode": "NO_DIGESTATE_INPUT"
+    }
+  },
+  "digestate": {
+    "code": "OK",
+    "data": {
+      "fieldId": "F-001",
+      "digestateLotId": "DIGESTATE-DIGESTER-0-1-0",
+      "digestateKg": 40,
+      "consumedValueCents": 80,
+      "nitrogenKgHa": 3,
+      "lastDigestateDay": 1,
+      "lastDigestateYearIndex": 0
+    },
+    "soilBefore": {
+      "texture": "loam",
+      "organicMatterPct": 4.2,
+      "waterMm": 140,
+      "fieldCapacityMm": 200,
+      "wiltingPointMm": 80,
+      "temperatureC": 10,
+      "nitrogenKgHa": 95,
+      "activeOrganicNitrogenKgHa": 3750,
+      "nitrateNitrogenKgHa": 55,
+      "ammoniumNitrogenKgHa": 40,
+      "bulkDensityGcm3": 1.35,
+      "saturation": 0.4,
+      "phosphorusKgHa": 38,
+      "potassiumKgHa": 200,
+      "ph": 6.5
+    },
+    "soilAfter": {
+      "texture": "loam",
+      "organicMatterPct": 4.2,
+      "waterMm": 140,
+      "fieldCapacityMm": 200,
+      "wiltingPointMm": 80,
+      "temperatureC": 10,
+      "nitrogenKgHa": 98,
+      "activeOrganicNitrogenKgHa": 3750,
+      "nitrateNitrogenKgHa": 58,
+      "ammoniumNitrogenKgHa": 40,
+      "bulkDensityGcm3": 1.35,
+      "saturation": 0.4,
+      "phosphorusKgHa": 38,
+      "potassiumKgHa": 200,
+      "ph": 6.5
+    },
+    "nitrogenKgHaDelta": 3,
+    "residueBeforeKgHa": null,
+    "residueAfterKgHa": 10,
+    "sameDayReplay": {
+      "code": "ALREADY_APPLIED",
+      "data": {
+        "fieldId": "F-001",
+        "lastDigestateDay": 1,
+        "lastDigestateYearIndex": 0,
+        "enablingTool": "get_fields"
+      }
+    },
+    "nextDayApply": {
+      "code": "OK",
+      "data": {
+        "fieldId": "F-001",
+        "digestateLotId": "DIGESTATE-DIGESTER-0-1-0",
+        "digestateKg": 40,
+        "consumedValueCents": 80,
+        "nitrogenKgHa": 3,
+        "lastDigestateDay": 2,
+        "lastDigestateYearIndex": 0
+      }
+    }
+  },
+  "callerPrice": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "settle_biogas_revenue",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ],
+      "ignoredArgs": [
+        "priceCents"
+      ]
+    },
+    "cashDelta": 0
+  },
+  "validSettleAfterRejectedPrice": {
+    "code": "OK",
+    "data": {
+      "flatRevenue": true,
+      "annualRevenueCents": 1000000,
+      "feedstockHead": 110,
+      "digestateKg": 1100,
+      "digestateValueCents": 2200,
+      "digestateCostCents": 1100,
+      "digestateProductionCostCents": 2200,
+      "revenueCents": 1000000,
+      "flatCashCents": 1000000,
+      "digestateCoproductCents": 2200,
+      "coproductInventoryCents": 2200
+    },
+    "cashDelta": 996700
+  },
+  "callerDigestateAmount": {
+    "code": "OK",
+    "data": {
+      "fieldId": "F-001",
+      "digestateLotId": "DIGESTATE-DIGESTER-0-1-0",
+      "digestateKg": 40,
+      "consumedValueCents": 80,
+      "nitrogenKgHa": 3,
+      "lastDigestateDay": 1,
+      "lastDigestateYearIndex": 0
+    }
+  },
+  "digestateEngineAmount": {
+    "code": "ALREADY_APPLIED"
+  },
+  "buildCallerPrice": {
+    "code": "SCALE_NOT_MET",
+    "data": {
+      "requiredHead": 100,
+      "currentHead": 60,
+      "navDeltaCents": 0,
+      "enablingTool": "buy_livestock"
+    }
+  },
+  "yearEndSettlement": {
+    "day": 365,
+    "code": "OK",
+    "data": {
+      "flatRevenue": true,
+      "annualRevenueCents": 1000000,
+      "feedstockHead": 110,
+      "digestateKg": 1100,
+      "digestateValueCents": 2200,
+      "digestateCostCents": 1100,
+      "digestateProductionCostCents": 2200,
+      "revenueCents": 1000000,
+      "flatCashCents": 1000000,
+      "digestateCoproductCents": 2200,
+      "coproductInventoryCents": 2200
+    },
+    "cashDelta": 996700
+  },
+  "tickProbe": {
+    "ticks": 8,
+    "ms": 19695,
+    "clockAfter": {
+      "yearIndex": 0,
+      "day": 3,
+      "phase": "morning",
+      "ticks": 8
+    },
+    "digesterStillInstalled": true,
+    "lastSettledYearIndex": 0,
+    "digestateLotQuantity": 1100,
+    "autosettlementOccurred": false
+  }
+}

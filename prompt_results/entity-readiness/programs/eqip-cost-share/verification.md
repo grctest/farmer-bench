@@ -1,57 +1,96 @@
-# Verification record: EQIP cost-share (current-source re-verification)
+# Verification
 
-## Method and constraints
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/`
+tree for `prompts/plan-prompt/program-08-eqip-cost-share.md`. No fixed-seed
+dispatcher probe was run; every claim in this report is `source-verified` (plus
+`committed-artifact` where a test is cited).
 
-- Source-first static audit of the current `src/` tree and the designated design docs. Current findings were formed before consulting the prior report; prior files in this folder were read only as historical leads.
-- **No tests or test commands were run** (`bun test`, npm test, harnesses, CI/check chains). **No live model provider / LLM API** was called. **No subagents** were spawned. **No source, test, catalog, config or `lat.md/` file was modified.**
-- No fixed-seed dispatcher probe was authorized; runtime behavior was **not re-probed**. Any statement about a successful tool path is therefore **not** claimed as `runtime-probed`.
-- Committed artifacts (golden hashes, reference baselines) were not consulted as proof of today's behavior.
+## Source symbol anchors
 
-## Evidence frame (persona)
+Identifier occurrences count every occurrence in `src/` (declaration, imports,
+re-exports, callers).
 
-- Fixed seed: **7** (recorded only).
-- Ruleset: **standard**.
-- Opening scenario: **default opening**.
-- Horizon: **365 days, 4 phases/day, 1,460 ticks**.
-- No seed-1 or generic reference profitability is assumed; source arithmetic proves only the payment formula and the impossibility/gate shape, not run success.
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` | Live caller |
+|---|---|---|---|---|---|
+| `src/farmbench/engine/programs.ts#evaluateExtendedProgram` | yes | yes | yes | 8 | `apply_grant` (2 call sites), `allocateExtendedPrograms` (advisory) |
+| `src/farmbench/engine/programs.ts#programStackingConflict` | yes | yes | yes | 9 | `programStackingAllowed`, `apply_grant`, `enroll_crp` |
+| `src/farmbench/engine/calibrated-finance.ts#CALIBRATED_PROGRAMS` | yes | yes | yes | 24 | EQIP definition, CRP, FSA |
+| `src/farmbench/engine/programs.ts#allocateExtendedPrograms` | yes | yes | yes | 4 | **none** (public barrels + manifest only) → EQ-04 |
+| `src/farmbench/engine/infrastructure-service.ts#fieldInfrastructureServiceFactor` | yes | yes | yes | 2 | internal infrastructure-service only; no EQIP caller → EQ-05 |
+| `src/farmbench/engine/tax.ts#recordedTaxElectionAssetClass` | yes | yes | yes | 2 | n/a (out of scope) |
+| `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded` | yes | yes | yes | 2 | `certificationPracticeReady` (ucertification, out of scope) |
+| `src/farmbench/engine/calibrated-finance.ts#eqipReimbursementLagDays` | yes | yes | yes | 1 | **no live caller** (tests only) → EQ-01 |
+| `src/farmbench/engine/calibrated-finance.ts#eqipCoverCropRateCentsPerAcre` | yes | yes | yes | 3 | EQIP definition |
+| `src/farmbench/engine/finance/transfers-night.ts#grantReceiptsNight` | yes | yes | yes | 3 | `finance-system.ts:172` |
 
-## Evidence labels used
+## Source files cited
 
-- **source-verified** — every current claim in this report, derived from the files below.
-- **historical** — only text attributed to the previous report (`findings-and-fixes.md#Resolved-since-prior-audit` and stage notes marked "Historical").
-- **runtime-probed** / **committed-artifact** — none claimed.
+- `src/farmbench/tools/registry/programs.ts` — present
+- `src/farmbench/tools/registry/observe.ts` — present
+- `src/farmbench/tools/registry/leases.ts` — present
+- `src/farmbench/engine/programs.ts` — present
+- `src/farmbench/engine/calibrated-finance.ts` — present
+- `src/farmbench/engine/finance/transfers-night.ts` — present
+- `src/farmbench/engine/finance/compliance-night.ts` — present
+- `src/farmbench/engine/compliance.ts` — present
+- `src/farmbench/engine/infrastructure-service.ts` — present
+- `src/farmbench/engine/certifications.ts` — present
+- `src/farmbench/engine/tax.ts` — present
+- `src/farmbench/engine/observe-alerts.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/state/invariants-extra.ts` — present
+- `src/farmbench/tools/registry.ts` — present
 
-## Design docs read (non-test Markdown directly under `lat.md/`, plus root docs)
+## lat.md references
 
-Focus docs: `lat.md/information-programs.md`, `lat.md/compliance-trade.md` (Certifications), `lat.md/environmental-systems.md`, `lat.md/enterprise-economics.md` (Ancillary income), `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`; root `README.md`, `CHANGELOG.md`. `lat.md/tests/**` and `lat.md/.cache/**` were excluded; `plans/` and `deferred/` were not used to establish current status.
+| Reference | Resolved |
+|---|---|
+| `lat.md/information-programs.md` | yes |
+| `lat.md/compliance-trade.md#Certifications` | yes |
+| `lat.md/environmental-systems.md` | yes |
+| `lat.md/enterprise-economics.md#Ancillary income` | yes |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/finance-night.md` | yes |
 
-## Source files and symbols inspected
+## Tool-surface verification
 
-| File | Symbols / ranges | What it established |
-|---|---|---|
-| `src/farmbench/tools/registry/programs.ts` | `#COST_SHARE_DEFINITIONS:142-171`; EQIP helpers `:195-457`; `#programsToolEntries` / `apply_grant:502-1405` (EQIP branch `:792-1155`); `apply_eqip_preapproval:1406-1511`; `close_program_documents:1839-2011` | Program identity, gates, cost resolution, scheduled receivable, state-bound markers and rejection codes |
-| `src/farmbench/engine/programs.ts` | `#programApproved:29-35`; `#normalizeProgramId:54-63`; `#programStackingConflict:78-105`; `#crpConservationConflict:265-284`; `#ExtendedProgramCode:496-508`; `#evaluateExtendedProgram:557-652`; `#extendedProgramPaymentCents:655-670`; `#allocateExtendedPrograms:673-705`; `#postFsaArcPlc:1515-1745` | Stacking table, shared evaluator, payment formula, allocator liveness |
-| `src/farmbench/engine/calibrated-finance.ts` | `#eqipReimbursementLagDays:336-341`; `#CALIBRATED_PROGRAMS:346-365`; `#eqipCoverCropRateCentsPerAcre:368-373` | 50%-share inputs, rate band 3,400-4,200c, lag band 60-120 days, 45,000,000c cap |
-| `src/farmbench/engine/finance/transfers-night.ts` | `#grantReceiptsNight:260-326`; `#crpRentalNight:349-` | Once-keyed cash settlement and CRP rental separation |
-| `src/farmbench/engine/finance-system.ts` | Night chain call at `:174` | Confirms `grantReceiptsNight` is live |
-| `src/farmbench/tools/registry/observe.ts` | `get_programs:1301-1413` | Published applications/funds and FSA/CRP readouts; no derived EQIP section |
-| `src/farmbench/engine/observe-alerts.ts` | `#scheduledDeadline:545-572` | `grant_payment` due day and `get_programs` enabling tool |
-| `src/farmbench/engine/observe-views.ts` | `programHints:1695-1705` | EQIP application hints point at `get_programs` |
-| `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/tools/registry/schema-extras.ts`, `src/farmbench/tools/registry.ts` | `#COMMON_TOOL_ARG_KEYS:1199-1357`; `#fallbackArgKeysFor:1401-1420`; `#AUDITED_TOOL_ARG_KEYS.apply_grant:437-449`; `#schemaWithExtraArgs:17-43`; `TOOL_REGISTRY` construction `:844-905`; `exportToolSchemas:1157-1207` | `fieldId`/`practice` in the provider schema; caller-rate keys excluded; no required-args override for these tools |
-| `src/farmbench/engine/compliance.ts` | `#ViolationKind:780-809`; `#INSPECTION_FINE_CENTS:812-838`; `#recordViolation:1064` | Only `crp_planting` is checked by EQIP; other persisted violation kinds exist |
-| `src/farmbench/engine/infrastructure-service.ts` | `#fieldInfrastructureServiceFactor:210-233`; `#applyInfrastructureServiceDerates:242-248` | No EQIP caller |
-| `src/farmbench/engine/certifications.ts`, `src/farmbench/engine/tax.ts` | `#certificationHabitatWorkRecorded:399-` (used `:508`); `#recordedTaxElectionAssetClass:168-` (used `:184`) | Changed files from the post-remediation note are not on the EQIP payment path |
-| `src/farmbench/tools/registry/leases.ts`, `registry-work-order-planting.ts` | `enroll_crp:2121`, key write `:2189`; planting CRP gate `:902` | CRP marker form `crp:<parcelId>` and its downstream use |
-| Repository-wide symbol search | `eqipReimbursementLagDays`, `programPracticeCostKey`, `fieldInfrastructureServiceFactor` | Confirms dead/uncalled status claimed in EQ-01, EQ-05, EQ-08 |
+| Check | Result |
+|---|---|
+| `apply_grant` registered in `TOOL_REGISTRY` | yes (`registry.ts:176`, `programsToolEntries`, order 24) |
+| `apply_eqip_preapproval` registered | yes (order 24.2) |
+| `eqip` program definition present | yes (`COST_SHARE_DEFINITIONS.eqip`) |
+| Tool schema exposes `field_id`, `practice`, `acres` | yes (generated `docs/reference/tools/programs.json` / `programs-2.json`, 404-property shared schema) |
+| Phase availability | `M/A/E` (3 of 4 phases) for both tools |
+| Result codes registered in `tool-codes.ts` | yes (`PRACTICE_BEFORE_APPROVAL`, `CONSERVATION_NONCOMPLIANCE`, `PROGRAM_CONFLICT`, `FUNDS_EXHAUSTED`, `ALREADY_APPLIED`, `ALREADY_PREAPPROVED`, `INVALID_APPLICATION`) |
 
-## What source verification can and cannot establish
+## Evidence-class ledger
 
-- **Can** establish: the definition's share/rate/lag/pool; that caller amounts are ignored; that rejection codes are declared and returned; that a state-bound claim key and once-keyed settlement exist; that the cost basis is over-broad; that preapproval carries no chronology; that two lag helpers disagree; that the allocator and state-bound cost writer are uncalled; that the conservation gate checks one violation kind.
-- **Cannot** establish: that a seeded dispatcher run reaches these paths, that a 50% payment actually posts in a given run, or that any seed is profitable. No such claim is made.
+| Evidence | Class |
+|---|---|
+| Symbol/file/anchor resolution, call-site traces, arithmetic | `source-verified` |
+| `tests/programs-authority.test.ts`, `tests/unit/tools/enh-eqip-binding.test.ts`, `tests/unit/tools/enh-eqip-cost-basis.test.ts`, `tests/unit/engine/wave-i-certifications-programs.test.ts` | `committed-artifact` (dated evidence, not proof of today's runtime) |
+| Fixed-seed dispatcher run | **not performed** |
+| Prior matching audit findings EQ-01…EQ-07 | `historical` (re-verified against source here) |
 
-## Limits
+## Checks performed
 
-- No 365-day run proves repeatability, economics or recoverability at runtime.
-- Preapproval chronology and the over-broad cost basis were derived from key formats and handler checks, not from executed tool calls.
-- The over-broad CRP conflict is a conservative false-positive path; no acreage-level collision was executed.
-- All line numbers refer to the files as read on 2026-12-18; the report was rewritten from source, not from the earlier audit.
+- Direct reads and `rg` searches over `src/`, `lat.md/`, `tests/`, and the
+  generated `docs/reference/tools/` schemas.
+- Arithmetic re-derivation of the EQIP payment formula from the current
+  constants (3,800 c/ac midpoint; 50% share; 40-ac opening field cap 152,000 c).
+- No `bun test`, full check chain, or live model provider was run.
+
+## Summary
+
+- Anchors checked: 10
+- Missing anchors: 0
+- Unexported anchors: 0
+- Anchors with no live caller: 2 (`allocateExtendedPrograms`,
+  `eqipReimbursementLagDays`)
+- lat.md references unresolved: 0
+- Runtime-probed claims: 0
+- Finding IDs reported: EQ-01, EQ-02, EQ-03 (High), EQ-04, EQ-05, EQ-06, EQ-07,
+  EQ-08, EQ-09, EQ-10, EQ-11, EQ-12
+

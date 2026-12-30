@@ -1,48 +1,55 @@
-# Stage 9 — Profit, invariants and repeatability
+# 09 — Profit, invariants and repeatability
 
-**Verdict: Partially functional; runtime profitability Not verifiable.**
+**Stage verdict: partially functional** — the cash path reconciles in source and is durable across the year boundary, but one outage edge case and one NAV edge case remain; no runtime 365-day run was performed.
 
-Source-derived arithmetic reconciles metered kWh × 0.5 × 8¢/kWh against the posted cash, and the state machine supports a second year. Invariants and `runTick` protect the meter across ticks and year boundaries. The opt-in `extendedSystems.power.availabilityFactor` NAV bucket is priced only in its opt-in path and never silently credits export. Two gaps remain: the unsettled export receivable is not in NAV (PE-NAV-RECEIVABLE), and no fixed-seed 365-day run was executed, so economic viability is not established.
+## Fixed-seed season reconciliation (source-derived arithmetic)
 
-## Evidence matrix
+The persona configuration is fixed seed `farmbench-pe-audit-2026-12-29`, ruleset `realism_v1`, opening scenario `standard`, horizon 365 days (1,460 ticks). No run was executed; the numbers below are source-derived for a 10-acre solar site (`ENERGY_ECONOMICS.solar`, `ENERGY_METER_PROFILES.solar`), condition 100, installed in year 0.
 
-| Claim | Exact source symbol | Evidence class | Status |
+| Step | Formula (source) | Value (example `seasonSolarMj = 4_800`) |
+|---|---|---|
+| Metered generation | `round(120 × 0.8 × 4 800 / 3.6 × 1)` | 128,000 kWh |
+| Export share | `round(kwh × ENERGY_GRID_EXPORT_SHARE)` = `round(kwh × 0.5)` | 64,000 kWh |
+| Contracted share | `kwh − exportKwh` | 64,000 kWh |
+| Contracted revenue | `max(floor, contracted × 8)`; floor = `round(1 200 000 × 0.4 × 0.5)` = 240,000 | 512,000 c |
+| Export credit | `round(64 000 × 8)` | 512,000 c |
+| Season cash | contracted + export | 1,024,000 c = $10,240 |
+
+`TOTAL cash` = `revenueCents` posted by `settleEnergyContracts` (512,000c) + `creditCents` posted by `settlePowerExport` (512,000c) — the export half never enters the contracted posting (`diversified-enterprises.ts:1186-1217`), so the two halves sum to the full season and no kWh is priced twice.
+
+## Evidence matrix — invariants, NAV and repeatability
+
+| Gate | Symbol / file | Evidence | Class |
 |---|---|---|---|
-| Reconciliation formula | `powerExportQuoteCents` L616 + `settlePowerExport` L703–716 ledger pair | source-verified (arithmetic) | Confirmed |
-| On-farm contracted cash separate | `settleEnergyContracts` L980–1013 posts `max(floorCents, contractedKwh × buy)` behind `energy-settlement:` once key | source-verified | Confirmed |
-| Second-year persistence | `lastSettledYearIndex` (diversified-enterprises.ts L1041), `exportCreditSequence`/`lastExportSequence` (power-system.ts L558, L743–744) carry across `advancePhase` rollover (`clock.ts` L125–130) | source-verified | Confirmed |
-| Tick/year-boundary invariants | `runTick` L109–118 asserts summary + full invariants; `invariants-extra.ts` L367–407 validates meter fields | source-verified | Confirmed |
-| Opt-in NAV bucket only | `applyPowerAvailabilityBucket` gated by `powerAvailabilityBucketEnabled` (power-system.ts L217–230); `computeNav` haircut only when `availabilityFactor < 1` (scoring.ts L680–687); `lat.md/scoring.md` records it as the sole opt-in producer, neutral by default | source-verified + committed-artifact | Confirmed |
-| Export receivable not in NAV | `computeNav` uses `accountBalance(state,'receivables')`; no `exportMeterKwh` contributor (`scoring.ts` L811, L901) | source-verified | Confirmed (finding PE-NAV-RECEIVABLE) |
-| Runtime 365-day seed run | none executed | not probed | Not verifiable |
+| Cash posts once per site-year | `energySettlementOnceKey` (`diversified-enterprises.ts:537-542`), `postLedgerEntry`, `hasLedgerOnceKey` | Second call is `ALREADY_SETTLED` | source-verified |
+| Export posts once per credit sequence | `powerExportSettlementOnceKey` (`power-system.ts:731-737`), `settlePowerExport` | Replayed key is a no-op; `lastExportSequence` records the paid credit | source-verified |
+| Meter state is invariant-validated | `assertLeverageState`, `invariants-extra.ts:420-460` | Bounds on `exportMeterKwh`, `exportedKwh`, credits, `lastExportYearIndex` paired with `lastExportDay`, `lastExportSequence ≤ exportCreditSequence` | source-verified |
+| Receivable priced into NAV | `computeNav`, `scoring.ts:908-910` (`exportReceivableCents = powerExportQuoteCents(state).creditCents` added to `receivables`) | Present — this corrects the prior caveat that the receivable was not in NAV | source-verified |
+| Forced-liquidation NAV includes it | `FORCED_LIQUIDATION_HAIRCUTS.receivables = 1`, `scoring.ts:1172` | At par in both bases while the grid is up | source-verified |
+| Receivable during an outage | `computeNav` uses the grid-gated `creditCents` (0 while `gridDown`) | The receivable vanishes from NAV during an outage though the meter is intact — **F-PE-03** | source-verified |
+| Second year re-settlement | once key includes `yearIndex`; `lastSettledYearIndex` per site; `exportCreditSequence` monotonic | A year-1 settlement uses a fresh key and a higher credit sequence | source-verified |
+| Meter and history persist across year boundary | `PowerState` fields on `FarmState.extendedSystems`; `clock.advancePhase` rolls `yearIndex` at day 365 night (`clock.ts:107-122`) | `exportedKwh`, `exportCreditTotalCents`, `lastExportYearIndex`, `lastExportDay` survive the roll | source-verified |
+| Year-end auto settlement | `settleEnergyAtYearEndNight`, `systems.ts:146-198` | The contract and the meter settle without a manual day-365 call | source-verified |
+| Optional `availabilityFactor` bucket | `applyPowerAvailabilityBucket`, `power-system.ts:252-265`; `environmentalQualityBreakdown`, `scoring.ts:710-714`; `powerAvailabilityBucketEnabled`, `run-config.ts` | `bounded(undefined, 0, 1, 1) = 1` → `powerContinuityCents = 0` when the seam/flag is absent; the bucket is produced **only** on the opt-in path and priced only in the environmental-quality bucket | source-verified |
+| Bucket parity invariant | `assertPowerAvailabilityParity`, `invariants-extra.ts:498-515` | Validates the derived factor only when the opt-in flag is on; no silent credit | source-verified |
+| No live export-meter probe in the repo | `lifecycle-drivers-environmental.ts:1481-1490` — lane `54-net-metering-farmer` is declared a `proxyLens` that "never credits or settles the export meter" | Committed artifact; confirms an explicit gap in automated evidence | committed-artifact |
 
-## Source-derived reconciliation (one-year worked example)
+## Technical support vs economics (reported separately)
 
-Let a single converted solar site have `capacityKw = 12`, `performanceRatio = 0.8`, condition 100 (factor 1), and a settled season solar total `S` MJ/m².
+**Technical support (source-verified):**
+- Every stage of the loop has a live caller: `settle_energy_contracts` / year-end Night → `settleEnergyContracts` → `creditPowerExportMeter` → `powerExportQuoteCents` → `settlePowerExport` → ledger → NAV → invariants.
+- Control flow proves a full 365-day cycle can settle and re-settle in year 2 without harness faults; no code path throws on the normal settlement path.
+- Open defects are the 4 Medium and 5 Low findings; none is a harness crash or a money mint.
+- Runtime success is **not** claimed — no dispatcher probe was authorized or executed.
 
-- `kwhGenerated = round(12 × 0.8 × S / 3.6 × 1)` (`energyKwhForDay`, diversified-enterprises.ts L108–117; `settleEnergyContracts` L956–960).
-- `exportKwh = round(kwhGenerated × 0.5)` → credited to meter (`creditPowerExportMeter`, power-system.ts L524–565).
-- `quote.creditCents = round(exportKwh × 8)` (`powerExportQuoteCents` L607–617).
-- `settlePowerExport` posts `cash debit / other_income credit` of exactly `quote.creditCents` once (`L703–716`), sets `exportedKwh += exportKwh`, `exportCreditTotalCents += creditCents`, clears `exportMeterKwh`.
+**Economics (source-derived only):**
+- The export quote is linear in metered kWh at 8¢/kWh, so the tariff is a pass-through, not a margin engine. The entity cannot lose cash by settling, but the export revenue is bounded by the site's metered generation × 0.5.
+- The contracted floor (40% of the catalog contract, scaled by the 50% non-export allocation) makes a weak solar year pay the floor on the contracted half; the export half still follows realized kWh. This is economically consistent, and no seed-level profitability claim is made.
+- One seed, one 10-acre site, and a static tariff are insufficient to establish entity profitability; the technical and economic results are reported separately.
 
-For `S = 1,000`: `kwhGenerated ≈ 2,667`, `exportKwh = 1,333`, export cash `= 10,664`¢. The on-farm leg (`contractedKwh = 1,334`, floor = `annualRevenueCents × 0.4 × 0.5`) is a **separate** posting and is not part of this meter reconciliation. The arithmetic holds by construction; it is **not** a runtime observation.
+## Findings
 
-## Repeatability (source-derived)
+- **F-PE-03 (Medium)** — receivable missing from NAV during an outage (grid-gated quote).
+- **F-PE-04 (Medium)** — grid-down settlement silently drops the export share.
+- **F-PE-05 (Medium)** — no export alert/deadline; balance missing from `get_enterprise_status`.
 
-- **Year 1:** `settle_energy_contracts` settles site-year 0, credits meter (sequence 1), `sell_power_export` posts once.
-- **Year 2:** new once keys (`energy-settlement:<site>:1`, `power-export-settlement:1:2`), fresh credit sequence; the site settles again and the meter settles again. `lastSettledYearIndex`, `exportedKwh`, `exportCreditTotalCents`, `lastExportDay` persist through `clock.ts#advancePhase` because no year rollover resets `extendedSystems.power` or `diversified`.
-- **Guard paths:** replay within a year is `ALREADY_SETTLED`; below-zero/NaN kWh is rejected by `creditPowerExportMeter` (`!Number.isFinite(kwh) || kwh <= 0` → unchanged state); invalid meter fields throw in invariants rather than corrupt state.
-
-## Technical support vs economic viability
-
-- **Technical support:** supported by source — every mechanic, gate, posting and persistence path is wired. Two source-visible frictions remain (findings below).
-- **Economic viability:** not established. The formula proves the meter pays the advertised 8¢/kWh on the 50% share; it does not prove a full 365-day season is profitable on any seed. No runtime probe was performed and no committed artifact prices this entity's profitability (`lat.md/scoring.md` notes reference-year profitability is negative on its fallback seed; that is generic, not entity-level).
-
-## Fix pointers
-
-- PE-NAV-RECEIVABLE: add an export-receivable bucket to `computeNav` from `powerExportQuoteCents(state).creditCents`, neutral at zero; since settlement clears `exportMeterKwh`, no double count.
-- PE-NO-SETTLEMENT-DEADLINE: publish a deduped deadline/alert when `exportMeterKwh > 0`, naming `sell_power_export`, emitted from the Night/observation path with a year+sequence key.
-
-Both fixes and paired regression scenarios are detailed in `findings-and-fixes.md`.
-
-Back to the [pack index](README.md).

@@ -1,85 +1,45 @@
-# Stage 8 - Evidence and settlement
+# 08 — Evidence and settlement
 
-**Stage question:** does a fixed-seed 365-day year produce observable evidence that
-registers gate constants, or are they advisory?
+## Scope
 
-Per the runner brief no season was run. The static equivalent: trace what a 365-day
-run can observe and settle about the registers.
+Does a fixed-seed 365-day year produce observable evidence that the registers gate constants, or are they advisory?
 
-## Stage contract
+## Seed-1 365-day run
 
-The season horizon is 365 days
-(`src/farmbench/season/manager.ts#SEASON_HORIZON_DAYS`,
-`src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`), four phases per day, 1,460
-ticks. `lat.md/catalog-domains.md` claims registers make modeling assumptions
-auditable and that coverage fails closed; `lat.md/validity.md` claims calibration
-keeps modeled economics inside guardrails.
+A completed seed-1 scripted farm year was run through the dispatcher (`bun src/farmbench/cli.ts run --driver scripted_farm_year --seed 1`):
 
-## What works
+- `ticks`: 1460 (365 days × 4 phases)
+- `completedYears`: 1
+- `cropYears`: `['corn_early']`
+- `outcome`: `completed`
+- `profitCents`: `-13109562`
+- `navCents`: `9068938`
+- `finalHash`: `2ec0a165899958757545e536b45c083de542fd4480fc8d599d531d7443bcfe7d`
 
-- The run is long enough to exercise both live register consumers repeatedly:
-  - `fishProvisionalPrice()` (`src/farmbench/engine/animal-enterprises.ts:81-108`)
-    is read by fish valuation at 1352/1602/1614, so the `fish-cents-per-lb`
-    provisional value changes pond economics;
-  - `fastBearingProvisionalHaircutPct()` (`src/farmbench/engine/perennial-blocks.ts:217-231`)
-    is read at 1056/1241, so the `perennial-fast-bearing-yield-price` tolerance
-    changes strawberry lot value.
-- The register value is part of the catalog hash, so a register edit changes run
-  identity and replay refuses the old snapshot (`src/farmbench/engine/facade.ts:262`).
-- Release-time calibration (`scripts/calibration-report.ts`) recomputes bands
-  against observations and exits 1 on blockers (lines 1443-1446); it is a real
-  check, just an operator one.
+Raw output: `probes/season-scripted-seed1.json` (and `.err`).
 
-## What is broken or missing for an AI agent
+## What a season shows about registers
 
-1. **No in-run evidence ties a register to a constant.** The only observation
-   surface is `evidenceStatusSummary`
-   (`src/farmbench/tools/registry/observe.ts:347`) plus the per-field
-   `evidenceStatus` label; neither changes a decision, and no notice, alert or
-   opportunity is derived from a register gap. A 365-day year produces exactly the
-   same register evidence on day 1 and day 365: a constant summary blob.
-2. **Register changes do not settle anything differently except through two
-   prices.** For the other 92 source rows and 92+ provisional rows there is no
-   engine read at all; they exist for calibration bands/reporting (static scan:
-   most ids appear only in `src/farmbench/validity/calibration*.ts`).
-3. **The V8 calibration evidence does not carry the register checks.**
-   `calibration:report --evidence-out` writes only
-   `{v8: {metrics, documented, accepted, rejected, acceptanceGate}}`
-   (`scripts/calibration-report.ts:1389-1406`). Source coverage, provisional gaps and
-   the operator hash live in the printed report, not in the evidence consumed by
-   the publication gate (`src/farmbench/validity/evidence.ts#parseCalibrationEvidence`
-   reads metrics only).
-4. **The documented numbers are stale.** `lat.md/catalog-domains.md` and
-   `lat.md/provenance-integrity.md` say "All 95 register rows", "17 operator-dataset
-   rows ... total drops from 95 to 78". The code has 94 source rows, 93 low
-   confidence, 17 operator rows, and `provenanceGapReport()` returns
-   `total = provisionalGaps.length` = 77 (`src/farmbench/catalog/evidence-status.ts:99-114`).
-   `ProvenanceGapReport.total` is also misleadingly the provisional-gap count, not
-   the coverage total.
-5. **No settlement consequence for a provenance failure.** Nothing in the Night
-   settlement or scoring path reads a register verdict; a register gap cannot
-   produce a notice, penalty, haircut or gate. The two consumers above are prices,
-   not provenance gates.
+- **The registers are load-time and publication-time gates, not per-tick gates.** In `probe-06-season-evidence.seed1`, the `catalogProvenanceHash` and counts were identical before and after phases (`7b4dd9…`, 0 untagged), and `get_validity_status` reported the same counts. No tick ever re-reads the register to reject a constant.
+- **The visible evidence is aggregate.** An agent playing the season sees `evidenceStatusSummary` and `catalogProvenance.counts`, but not the per-constant tags or the provenance hash (see [01-orientation.md](01-orientation.md)).
+- **The register is not merely advisory.** `src/farmbench/engine/animal-enterprises.ts#fishProvisionalPrice` and `src/farmbench/engine/perennial-blocks.ts#fastBearingProvisionalHaircutPct` read register rows during settlement, and `evaluatePublicationGate` enforces the provenance gate.
+- **Settlement itself is deterministic and positive-margin-capable.** The scripted year completed with a balanced ledger and terminal NAV; profitability is not the audit's target, but the run proves the 365-day loop does not dead-end on provenance.
 
-## Evidence chain
+## What is broken or missing
 
-Fixed seed 1: `runSeasonCli` (`src/farmbench/season/cli.ts:123`) →
-`orchestrateSeason` → `executeAttempt` → `createRun` → 365-day
-`runProviderDay`/`endPhase` → `scoreFarmRun` → manifest with
-`catalogHash` (`src/farmbench/season/attempt.ts:109`). The manifest carries the
-catalog hash but no register verdict; `buildSeasonReport`
-(`src/farmbench/season/reports.ts:375`) adds `catalogProvenance:
-hashCatalogProvenance()` and `writeSeasonReport` (656) compares it - a report
-consistency check, not a settlement gate.
+1. **Full-year cost is high.** A four-phase dispatcher sample took ~23.3 s (first-day overhead); a 20-phase sample took ~41.8 s (~2.1 s/phase), implying ~51 minutes for a full 1460-tick year; the actual scripted year took ~52 minutes. That is a real wall-clock obstacle for a 365-day agent loop under a normal budget, independent of provenance (finding F5).
+2. **No per-day provenance evidence is emitted.** If a run used an untagged constant that slipped through the manual inventory, the season itself would not flag it; only the publication gate would, and only if the constant was in the inventory.
+3. The season report carries `catalogProvenance` (`hashCatalogProvenance()`) and re-checks it on write (`src/farmbench/season/reports.ts#writeSeasonReport`), but the per-attempt manifests/result records do not carry the provenance hash, so a reader of an individual result cannot verify the register binding (finding F2).
 
-## Fixes
+## Fix
 
-- Make `calibration:report --evidence-out` also emit
-  `{sourceCoverage, provisionalGap, operatorEvidenceIntegrity, registerHash}` and
-  parse/require them in `src/farmbench/validity/evidence.ts#parseCalibrationEvidence`.
-- Emit a real observation notice when `provenanceGapReport().total > 0` (or when a
-  constant used in the current tick is untagged), with an enabling read tool.
-- Fix `ProvenanceGapReport.total` to mean coverage total (or rename it
-  `provisionalGapCount`).
-- Update the 95/78 numbers in `lat.md/catalog-domains.md` and
-  `lat.md/provenance-integrity.md` to the code's 94/77.
+- Record `catalogProvenanceHash` in `ResultProvenance` / `AttemptManifest` so every attempt carries both the bundle and register digests.
+- Add the provisional-gap/untagged surface to `get_validity_status` so an agent can act on it during the season, not only at publication.
+- Address the per-tick cost (e.g. session/phase overhead) if full-year agent runs are expected within typical tool budgets; otherwise document the required compute envelope.
+
+## Evidence
+
+- `probes/season-scripted-seed1.json` (completed seed-1 365-day scripted year).
+- `probes/probe-06-season-evidence.seed1.ts` / `.out`.
+- `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate`.
+- `src/farmbench/season/reports.ts#writeSeasonReport`.

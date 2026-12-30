@@ -1,118 +1,66 @@
-# Stage 4 — Signal interpretation
+# 04 — Signal interpretation
 
-> Can the agent combine bid and advice into a concrete sell decision for a
-> specific lot?
+## Question
 
-**Answer: only by hand, and two of the published fields actively break the
-hand-off.** There is no combined decision object, the bid's `crop` cannot sell an
-aliased lot, and the weight advice's `species` cannot be forwarded to its own
-enabling tool.
+Can the agent combine bid and advice into a concrete sell decision for a
+specific lot?
 
-## What the design docs claim
+## The live path
 
-- `lat.md/events-markets.md#Market report rhythm`: the lot-bound bid returns
-  "the settleable quote, unit, spread and `sell_spot` action"; the herd-bound
-  weight read "points sell advice to `send_to_processing`".
-- `lat.md/marketing-channels.md#Advice-led spot decisions`: a fresh persisted
-  price signal can shift `sell_spot`'s quote by at most
-  `ADVICE_SALE_PRICE_CAP_BPS`; stale/forged/non-price references never move
-  settlement.
+1. `manage_markets action=bid lot_id=<lot>` returns the settleable
+   `spotQuoteForLot` quote (`priceCentsPerUnit`), `unit`, `bidCents`,
+   `spreadCentsPerUnit`, `bidBasis: 'lot-quote'` and `enablingTool: 'sell_spot'`.
+2. To execute, the agent calls `sell_spot` for that lot in the evening phase.
+   `sell_spot` settles at `spotQuoteForLot` (grade and buyer standing applied),
+   **not** the bid.
+3. Alternatively the agent can call `place_limit_order` with a threshold
+   derived from the bid; the Night executor fills at the engine quote when the
+   close crosses the threshold (`settleLimitOrdersNight`).
 
-## What the code actually does
+## Why the combination is only advisory
 
-- The bid and weight branches are separate `switch` cases of one tool
-  (`src/farmbench/tools/registry/market-rhythm.ts`, lines 79–171 and 173–267).
-  Each returns its own object; nothing joins them and no `signalRef` is written.
-- `src/farmbench/engine/market-advice.ts#adviceSaleDecision` resolves only
-  persisted information-network signals. `market-advice.ts` imports
-  `market-rhythm.ts` only for `supplyShockReadContext` (line 27); there is no
-  weight/bid signal writer. So `sell_spot { signalRef }` cannot consume either
-  market-rhythm output.
-- The lot-bound bid's `crop` is `spotQuoteForLot(...).crop`, and
-  `src/farmbench/engine/markets.ts#spotQuoteForLot` sets `crop =
-  marketCrop(lot.productId)` (line 862). `marketCrop` maps `corn_early → corn`
-  and `winter_wheat → wheat` (lines 770–774). But
-  `src/farmbench/engine/markets.ts#sellSpotLot` requires
-  `lot.productId === crop` (lines 980–989).
-- The weight branch normalizes species through `marketRhythmSpecies` and returns
-  that normalized value (lines 206, 249–266).
+- `cashBidCents` and `weightClassAdvice` never persist anything into
+  `extendedSystems.infoNetwork`. Searched: zero hits for `infoNetwork` or
+  `deliveredSignals` in both market-rhythm files.
+- `sell_spot` only honours a caller `signalRef` when it resolves through
+  `adviceSaleDecision` (`src/farmbench/engine/market-advice.ts`) to a stored
+  `deliveredSignals[signalRef]` (or the legacy `lastPriceSignal`) produced by
+  the paid `get_advice` info-economy path. It then applies a capped
+  `adviceSalePriceMultiplier` (bounded by `ADVICE_SALE_PRICE_CAP_BPS = 100`).
+  A cash bid cannot be passed as `signalRef` and cannot move the quote.
+- So the bid is a **decision aid** for timing and comparison only; it is not a
+  settlement authority, cannot be attached to the ledger memo, and the actual
+  sale price is always the engine quote.
 
-## Live-caller chain (the broken hand-off)
+## Fixed-seed probe (`--seed 1`)
 
 ```
-manage_markets action=bid lotId=L-PROBE-EARLY
-  -> spotQuoteForLot -> crop = marketCrop('corn_early') = 'corn'
-  -> returns { crop: 'corn', enablingTool: 'sell_spot' }
-sell_spot { crop: 'corn', lotId: 'L-PROBE-EARLY' }
-  -> sellSpotLot (engine/markets.ts:932) -> lot.productId 'corn_early' !== 'corn'
-  -> RangeError caught by the tool -> INVALID_SALE { message: 'insufficient corn inventory' }
+manage_markets action=bid lot_id=L-PROBE-CORN-1
+  -> bidCents: 466, spotQuoteCentsPerUnit: 460, spread: +6, enablingTool: sell_spot
+
+sell_spot lot_id=L-PROBE-CORN-1 quantity=100
+  -> OK, cash 10,000,000 -> 10,045,885 (+45,885 for 100 bu, ~458.85/bu net of friction)
 ```
 
-and
+The bid's +6 cents above spot did not appear in settlement; the client cannot
+turn the bid into proceeds.
 
-```
-manage_markets action=weight herdId=H-PROBE-CATTLE
-  -> { species: 'cattle', enablingTool: 'send_to_processing' }
-send_to_processing { herdId: 'H-PROBE-CATTLE', species: 'cattle' }
-  -> VALIDATION_ERROR { actualSpecies: 'beef_cow_calf' }
-```
+## Assessment
 
-## Fixed-seed probes (`--seed 1`)
+**Partial.** The agent can indeed read a lot-specific bid and then sell the
+same lot, so the *operational* loop is reachable. The *interpretation* edge the
+prompt describes — "cash bids and weight advice ... decides when to sell" — is
+a manual judgement with no persisted evidence trail. This is the documented
+design ("cash bids ... remain advisory, not settlement authorities"), but under
+the prompt's rule it is a finding.
 
-```
-bid on corn_early lot: crop 'corn', spotQuoteCentsPerUnit 400, bidCents 395
-sell_spot crop=corn       -> INVALID_SALE {"message":"insufficient corn inventory"}
-sell_spot crop=corn_early -> OK revenue 4000, price 460, effective 400
-
-weight advice: species 'cattle', advice 'sell', enablingTool 'send_to_processing'
-send {herdId, species:'cattle', headCount:1} -> VALIDATION_ERROR actualSpecies beef_cow_calf
-send {species:'cattle', headCount:1}         -> INSUFFICIENT_INVENTORY
-send {herdId, headCount:1}                   -> OK PROC-0-1-1
-```
-
-## What works
-
-- The lot-bound bid does return the settleable quote, unit, spread, lot id and
-  an enabling tool, so an agent that ignores `crop` and passes the lot's own
-  product id can sell.
-- The weight advice carries `herdId` and `weightSource: 'herd-state'` when a
-  herd was named, so the bare `herdId` hand-off works.
-- `sell_spot` rejects a `signalRef` that is stale, forged or grounded in a
-  different crop before cash moves (`markets-tool-sell-spot.ts`, lines 154–193).
-
-## What is broken or missing for an AI agent
-
-1. **No combined decision surface** (`F-SIGNAL-1`, medium). The agent must make
-   two calls, reconcile two vocabularies, invent a quantity and a limit, and
-   estimate net proceeds itself.
-2. **Bid `crop` is a market alias, not a sale id** (`F-SIGNAL-2`, medium). For
-   `corn_early`/`winter_wheat` lots the returned `crop` fails in `sell_spot`.
-   The same normalized field is returned by `get_spot_quote`, so the bug is not
-   unique to `manage_markets`.
-3. **Weight `species` is a marketing class, not a sale id** (`F-WEIGHT-1`).
-4. **No quantity, limit or net-proceeds recommendation** (`F-SIGNAL-3`, low).
-   The bid is not turned into an order; the advice is not turned into a head
-   count or payout.
+Evidence classes: `source-verified`, `runtime-probed`.
 
 ## Fix
 
-- Return a typed `decision` block from both branches:
-  `{ intent: 'sell'|'wait'|'finish', tool, args, expectedGrossCents,
-  expectedNetCents, basis: 'advisory', settlementAuthority: false }`, with
-  `args` using the outlet's real vocabulary (`crop: lot.productId`,
-  `species: herd.speciesId`).
-- Use the raw lot product id in every sale-facing quote field, or add
-  `saleCropId` beside the normalized `marketCropId`.
-- If the signals should feed the advice-led spot path, persist them as advice
-  signals with a bounded cap and let `adviceSaleDecision` resolve them.
-
-## Evidence
-
-| Claim | Evidence | Kind |
-|---|---|---|
-| Separate branches, no shared decision object | `tools/registry/market-rhythm.ts` 63–271 | source-verified |
-| No market-rhythm signal reaches `sell_spot` | `engine/market-advice.ts` imports only `supplyShockReadContext` (line 27) | source-verified |
-| Lot crop is normalized | `engine/markets.ts` 770–774, 862 | source-verified |
-| Sale requires the raw product id | `engine/markets.ts#sellSpotLot` 980–989 | source-verified |
-| Species mismatch | `tools/registry/markets.ts` 1489–1517 | source-verified |
-| Probe outputs | seed 1 dispatcher calls above | runtime-probed |
+- Accept `signalRef` values that point at the `manage_markets` bid (persist a
+  lightweight `cashBid` record keyed by year/day/crop and emit its reference),
+  or add a dedicated `priceBid` topic to `get_advice`; keep the same bounded
+  multiplier and memo so the bid becomes traceable evidence.
+- At minimum, add `signalPersisted:false` and `settlementBasis:'spotQuote'` to
+  the bid response so an agent cannot mistake the print for a fillable price.

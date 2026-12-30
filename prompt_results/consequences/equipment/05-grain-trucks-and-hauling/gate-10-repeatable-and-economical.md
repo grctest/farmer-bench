@@ -1,52 +1,45 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-Run identity: seed 1, standard (`realism_v1`), full observability, baseline,
-standard difficulty, pragmatist, 365 days; second-season assertions are
-source-derived only. Opening scenario `standard`. No runtime probe.
+**Status: Met (source-verified); not runtime-probed.** Guards fail closed, the haul ledger reconciles, and the
+support cost of the fleet is separable from the haul economics.
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | second season: haul, buy second truck, repair, settle |
-| Registration/availability predicate | unchanged across years; `buy_machine` refuses a new order whose 7-day lead passes day 365 (`LEAD_TIME_EXCEEDS_HORIZON`) |
-| Handler | same handlers as gates 1-9 |
-| Engine mutation | no year-boundary reset writer (`src/farmbench/engine/clock.ts#advancePhase`) |
-| Scheduler/Night caller | same systems; `capacityResourcesForState` recounts serviceable trucks each tick |
-| Persisted state | truck condition/hours/fuel/odometer, standing, receivables all persist |
-| Observation/alert | year-stamped notices; `get_machinery_status` |
-| Recovery action | all paid paths remain available in the next season |
-| Buyer/disposal gate | older truck quotes lower through `realisticResaleValueCents` hours/age factors |
-| Ledger/NAV settlement | `src/farmbench/engine/scoring.ts#scoreFarmRun` returns holding and forced-liquidation bases |
-| Exact source symbol | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun` |
-| Evidence class | source-verified (structure); runtime unverified |
+## Repeatability
 
-## Repeatability checks
+- All randomness in the truck path is seeded and coordinate-keyed:
+  `rollBreakdown` (`machinery` stream, day, phase, `machine:<id>`), `rollMachineFireIgnition` (`events` stream,
+  `machine-fire:<id>`), `settleMachineSpills` `spillDraw` (`machinery.spill` stream, `machine-spill:<id>`),
+  `inspectionDefectReveal` (`elevator` seeded by `context.seed`).
+- Deterministic idempotency keys (receipt lot id, ticket id, once-keys) make a replayed tick converge.
+- Calls with no owned truck fail closed: `haul_load` → `NO_CAPABLE_EQUIPMENT`; a sale of an in-use or pledged truck
+  is refused; no phantom truck slot exists (`capacityResourcesForState` counts only `isTruckMachine`).
+- `unavailable` tools are filtered by `availableToolsForState`; the haul/booking tools are always registered in
+  M/A/E.
 
-- A second season starts with the same persisted truck (no reset), so wear,
-  hours, fuel and service stamps carry in. `machineLaidUpForYear` is year-scoped,
-  so a prior-year lay-up does not hold a phantom slot.
-- The second truck adds exactly one serviceable truck slot after its 7-day lead;
-  `DEFAULT_CAPACITY_RESOURCES.trucks = 1` is a fallback only when state has no
-  fleet, never a floor.
-- No harness fault was found in the source of the year loop: rollover is a pure
-  clock step and every system compares absolute day/year indices.
-- Guards fail safely: over-cap arrival is refused (`LEAD_TIME_EXCEEDS_HORIZON`),
-  over-cap delivery is refused (`SLOT_FULL`), unpaid freight is refused
-  (`INSUFFICIENT_FUNDS`), and an unreceipted lot cannot settle
-  (`NOT_AT_ELEVATOR`).
+## Economics (source-derived, no probe)
 
-## Support cost versus economic viability
+- Support cost is real and separate:
+  - purchase `grain_truck_second` 4,500,000c, lease 101,250c/month;
+  - repair quote = conditionGain% × current carrying value; routine service = `machineMaintenanceCostCents` (floored
+    at the NAV uplift);
+  - fuel: `distanceKm × 0.35 L/km × loads × (1 + uplift)` at the delivered diesel price (catalog base + shocks +
+    macro + 15c/L delivery, with 2%/5% bulk tiers at 500/1,000 L);
+  - handling: 3c/bu; freight: `freightCostCents(distanceKm, truckLoads)`;
+  - insurance/premium and time cost are outside the truck path (no direct truck insurance seam).
+- Haul net: `paidQuantityBu × settledPriceCentsPerBu − freight − 3c/bu handling − drying/shrink/grade/mycotoxin
+  dockage − missed-window penalties`.
+- The `pragmatist` stance sees lower-round-cost trades without changing the rules.
 
-Support cost (the benchmark machinery: registration, schema, dispatch, replay
-guards) is separate from the farm economics. The haul support is cheap to repeat -
-deterministic ids and one ledger post per event. The farm economics are not
-healthy by construction: hauling only costs (freight 185c/km/load, 3c/bu handling,
-diesel, wear, repair), and grain revenue comes from the separate sale. The second
-truck is a 4.5M-cent capital outlay for one extra concurrent slot, which only pays
-if harvest throughput is the binding constraint.
+## Year-two termination
 
-## Verdict
+- Nothing in the machinery or haul path can throw on `yearIndex > 0`: ids are year-scoped where needed
+  (`NOTICE-*` include year), `machineLaidUpForYear` is a pure comparison, and no array is sized to one year.
+- The one open question is the 730-day carryover requirement: after a year rollover, a second harvest cycle reuses
+  the same trucks with their persisted wear, calibration, and service clocks; no reset path exists.
 
-**Not verifiable** at runtime (no probe authorized); source structure is
-repeatable and shows no year-boundary reset. Economically, hauling remains a cost
-centre whose measured costs are distorted by the field-geometry distance basis
-(F-05-03) and whose freight can be skipped on one public path (F-05-06).
+## Caveats
+
+- No fixed-seed dispatcher probe was authorised or run, so end-to-end profit is **not verified** — the economics
+  above are derived from the published constants and formulas only.
+- The unrouted paths (F-01, F-02) mean two of the required consequences cannot affect economics in a standard run.
+
+Evidence class: **source-verified**.

@@ -1,49 +1,73 @@
-# Stage 3 — Hail swath
+# 03 — Hail swath
 
-Question: does localized hail damage a field's panels and structures?
+## Scope
 
-Status vs previous audit: **partially resolved** for infrastructure assets; still absent for
-panels and every other structure.
+`hailSwathIntensity`, `hailDamageForField`; does localized hail damage a field's
+panels and structures?
 
-## What works
+## What the docs promise
 
-- **source-verified** `hailSwathIntensity`
-  (`src/farmbench/engine/weather.ts:1576-1625`) places a seeded band offset perpendicular to
-  storm motion (up to ±3,000 m), along it (±10,000 m), with a 600 m default width (minimum
-  50 m); it returns 0 outside the band and 0–1 inside. The wind direction and field centroid
-  default deterministically when omitted.
-- **source-verified** `hailDamageForField`
-  (`src/farmbench/engine/weather.ts:1628-1637`) multiplies regional intensity × swath
-  intensity × hail-risk multiplier.
-- **source-verified** the crop path is fully localized:
-  `src/farmbench/engine/agronomy.ts:1769-1804` passes the day's `windDirectionDeg` and the
-  persisted microclimate `locationM`, applies the field's `hailRiskMultiplier`, and falls
-  back to `HAIL_BACKGROUND_INTENSITY_SHARE` outside the swath.
-- **source-verified** infrastructure assets now get the swath too:
-  `src/farmbench/engine/infrastructure-assets.ts:1381-1391` scales hail severity by
-  `hailSwathIntensity` for assets with a `fieldId` when a seed is supplied.
+`lat.md/weather.md` says `hailSwathIntensity` places a seeded band offset
+perpendicular/along the storm motion (600 m default width) and returns 0 outside
+the band and 0–1 inside; `hailDamageForField` multiplies regional intensity by
+swath intensity and a per-field risk multiplier. "Hail and drift damage feed
+crop and spray outcomes."
 
-## Gaps
+## Source evidence (`source-verified`)
 
-- **F2 [High]** Panels (and every `state.structures` entry) still take the uniform event
-  severity. `events.ts:1189-1195` passes one global `severity`; the structures loop at
-  `infrastructure-assets.ts:1338-1365` damages all of them. The energy installation has id
-  `ENERGY-<year>-<n>` and name `<tech> energy installation`
-  (`diversified-enterprises.ts:800-810`), so it has no field linkage at all. `hailDamageForField`
-  has exactly one caller (`agronomy.ts:1791`).
-- **N3 [Medium]** Even the asset path disagrees with the crop path: it calls
-  `hailSwathIntensity({seed, day, fieldId})` with no `windDirectionDeg` and no `locationM`
-  (`infrastructure-assets.ts:1386-1390`), so it uses the seeded default wind direction and
-  the id-derived centroid rather than the live weather direction and persisted microclimate
-  location used by crops. It also omits `hailRiskMultiplier`.
+- `src/farmbench/engine/weather.ts#hailSwathIntensity` (line 1651) — seeded band
+  geometry keyed by `seed`, `day`, `fieldId`; 0 outside the band.
+- `src/farmbench/engine/weather.ts#hailDamageForField` (line 1703) —
+  `regional × swath × riskMultiplier`, clamped 0–1.
+- `src/farmbench/engine/agronomy.ts` (≈1804-1843) — crops use both helpers, then
+  `hailDamageFactor` and the `crop-kill-gates` threshold.
+- `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`
+  (line 1495):
+  - **structures[] loop**: takes `severity * MAX_STORM_STRUCTURE_DAMAGE_PCT`
+    with **no swath term at all**. Every structure is damaged even when the swath
+    intensity for its field is 0.
+  - **infrastructure assets loop**: computes
+    `localSeverity = severity * hailSwathIntensity({seed, day, fieldId})` when
+    `eventId === 'hail'`, `asset.fieldId !== undefined` and `seed` is present.
+    It does not use `hailDamageForField` or `microclimate.hailRiskMultiplier`.
+- No observation or tool surfaces `hailSwathIntensity` for a field (grep over
+  `observe*.ts` and `tools/` returns nothing).
 
-## Fix
+## Runtime probe (`runtime-probed`)
 
-- Extend `applyStructureWeatherDamage` with a per-structure severity map
-  (`structureSeverities?: ReadonlyMap<string, number>`) and use it in the structures loop.
-- In `events.ts`, for `hail`, map each energy site id (`site.id`) to
-  `eventSeverityMagnitude(event) * hailSwathIntensity({seed, day, fieldId: site.fieldId, windDirectionDeg, locationM})`
-  and pass the map; keep the background share for structures with no field.
-- Pass `windDirectionDeg` (and `locationM`/`hailRiskMultiplier` when available) into the
-  asset call at `infrastructure-assets.ts:1386`, or share one
-  `hailSeverityForField` helper between agronomy and infrastructure (N3).
+Seed `1`, real weather → `hailSwathIntensity` for `F-001`:
+
+| Day | swath | barn condition after `applyStructureWeatherDamage('hail', severity 0.7)` |
+|---|---|---|
+| 200 | 0.706 | 70 → 42 (28 % lost) |
+| 220 | 0.000 | 70 → 42 (28 % lost) |
+
+So the swath reaches crops and (partly) field infrastructure assets, but not
+`state.structures` — including the solar/wind installation structure recorded by
+`convertFieldToEnergy`.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`.
+- Outcome: **Broken for panels/structures.**
+
+## Gaps and fixes
+
+1. **Apply the swath to structures tied to a field.** In
+   `applyStructureWeatherDamage`, resolve a structure's field from
+   `structure.id`, `structure.name`, or an explicit `fieldId` field (the energy
+   site's `EnergySite.fieldId` is the authority). When `input.eventId === 'hail'`
+   and a field is known, multiply `damagePct` by
+   `hailSwathIntensity({seed, day, fieldId})`; leave field-less yard structures
+   on a small background share. Reuse `src/farmbench/engine/crop-kill-gates.ts#HAIL_BACKGROUND_INTENSITY_SHARE`
+   so the crop and structure paths agree.
+2. **Use `hailDamageForField`** (not raw multiplication) for both structures and
+   assets so `microclimate.hailRiskMultiplier` applies uniformly.
+3. **Surface the swath to the agent.** Add a read-only field block
+   (`hailSwathIntensity`, `hailDamagePct`) to `get_field_status`/observation when
+   a hail event is active, or expose the swath through `get_events` details.
+4. **Do not pass a missing `seed`**. `applyStructureWeatherDamage` skips swath
+   localization for assets when `seed` is undefined, silently making hail global
+   again. Make `seed` required for the hail branch (default to the system seed in
+   `events.ts`; it is already available).
+

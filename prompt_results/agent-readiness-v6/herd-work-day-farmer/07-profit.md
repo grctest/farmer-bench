@@ -1,55 +1,104 @@
-# Stage 7 — Profit (session, drench, treatment, power, follow-up costs vs weight, condition, mortality, withdrawal, NAV)
+# 07 — Profit
 
-**Stage verdict: Not verifiable** without a dispatcher run. Source-derived costs and gates are verified; technical support and economic viability are reported separately, and **no claim of seed-1 or persona profitability is made**. All cost/gate statements are **source-verified**; runtime outcomes are **not re-probed**.
+**Stage status: Not viable as a standalone 365-day strategy on the opening
+scenario (source-derived).** Every muster posts a real cash cost; the returns are
+information (weigh), a +1-health care task (trim), a temporary health bump plus
+a withdrawal block (drench), and cold-chain protection (no direct revenue). The
+drench leg is unlicensed for the opening layer flock and has no production
+effect without a paddock parasite load (HWD-04); the weigh leg changes book
+value by at most ±3 %; the cold chain has no recovery path (HWD-03).
+
+Evidence snapshot: 2026-12-29, source-only. No runtime probe, no seed-1 run.
+
+## Cost side (published prices)
+
+| Item | Cents | Hours | Source |
+|---|---:|---:|---|
+| `hoof_trim` session | 3,000 | 4 | `HERD_WORK_KINDS.hoof_trim` |
+| `weigh` session | 1,500 | 2 | `HERD_WORK_KINDS.weigh` |
+| `drench` session | 2,000 | 3 | `HERD_WORK_KINDS.drench` |
+| chore overtime (after 8 direct chores/herd/phase) | 2 h × loaded wage | — | `herdChoreOvertimeCostCents` |
+| vaccination (if used to test the cold chain) | 2,500 (diagnostic) / care-task cost | — | `HEALTH_TASKS.vaccinate` |
+
+Charge mechanics: `postHerdWorkSessionCost` posts debit `labor` / credit `cash`
+once-keyed `herdwork:<sessionId>` at completion; `recordDirectHerdChore` posts
+the overtime debit once-keyed
+`livestock-chore-overtime:<herd>:<phaseKey>:<count>`.
+
+## Return side (what each action can buy)
+
+- **Weigh.** The unweighed herd is already priced at `DEFAULT_CULL_WEIGHT_KG`.
+  A weigh session writes `avgWeightKg = round(baseline · (0.97 + noise·0.06))`,
+  so the sale value moves by at most ±3 % (a midpoint drift, not a step). The
+  real value is reading true condition before a cull/auction decision and
+  seeding `conditionScoreHistory`. For a 60-head layer flock worth 48,000 c, a
+  ±3 % band is roughly ±1,440 c of book value, at a 1,500 c cost — a wash.
+- **Hoof trim.** Records `foot_trim` care task (`healthDelta: 1` once per day).
+  That is a tiny health effect that the daily tick recovers anyway.
+- **Drench.** A targeted, rotated drench raises health by
+  `round(0.95·2) = 2` and clears `fecEpg`, plus the `deworm` care task
+  (`healthDelta: 1`). The only settlement that converts FEC burden into money
+  is `parasiteLoadForHerd`, which returns a zero load when `state.paddocks` is
+  empty or has no persisted `parasiteLoad`; the opening scenario has no
+  paddocks. `wormer` is also refused on the opening `layer` flock with
+  `PRODUCT_SPECIES_MISMATCH`. So a drench costs 2,000 c and buys ~3 temporary
+  health points and a 48-tick (12-day) withdrawal that blocks every live-head
+  outlet.
+- **Cold chain.** Protecting vaccine efficacy has value only if the agent also
+  runs a vaccination programme (`run_herd_diagnostic kind=vaccinate` costs
+  2,500 c/head-visit, and the opening flock is a layer flock whose vaccination
+  eligibility and disease hazard are part of the preventive-health persona, not
+  this one). A breach is permanent (HWD-03).
+
+## Ledger / NAV settlement
+
+- Every accepted session cost posts once into the ledger (debit `labor`, credit
+  `cash`); `finance.cashCents` is re-derived from the cash balance.
+- Herd value (`valueCents`), `avgWeightKg`, condition and treatments are inside
+  `computeNav`'s livestock bucket, so real weight/condition changes do move NAV
+  through valuation.
+- The `herd-work` seam itself adds no asset and no liability.
+- Withdrawal blocks are enforced by `livestockSaleGate` in all seven live-head
+  outlets before cash or head move; a blocked sale is a real economic cost (a
+  missed market) but is recoverable after the ticks elapse.
+- No year-boundary discontinuity: sessions keep `scheduledYearIndex` and
+  `scheduledDay`; `herdWorkCompletionGate` compares absolute ordinals
+  (`yearIndex*365 + day`), so a session booked in year 0 remains completable in
+  year 1; the session id is re-derived from the current `clock.yearIndex`.
+
+## Source-derived season arithmetic
+
+If an agent played this persona for one 365-day season on the opening farm:
+
+- Repeat `weigh` across 60 layers: ~1,500 c per session × any sane cadence, for
+  a ±3 % reading of an already-published baseline.
+- Repeat `hoof_trim`: 3,000 c per session for 1 health point/day.
+- To make a drench meaningful the agent must first buy a ruminant herd (extra
+  capital + feed) and create a paddock with a persisted `parasiteLoad` —
+  costs outside this persona's edge. Within the persona, the drench decision is
+  purely an expense.
+- No revenue line in the `manage_herd_work` loop can pay for its own sessions.
+  The realistic use is decision-support (weigh before cull, drench only on FEC
+  direction after a paddock exists), not a profit engine.
+
+This mirrors the preventive-herd-health finding that the adjacent programme is
+economically negative; it is an arithmetic conclusion, not a measured run.
 
 ## Evidence matrix
 
-| Gate | Status | Exact source symbol | Evidence class | Notes |
-| --- | --- | --- | --- | --- |
-| Exposed | Pass | stages 2–6 | source-verified | All cost-bearing actions are exposed as `manage_herd_work`/`refuel_generator`/`manage_livestock` etc. |
-| Reachable | Pass | stage gates | source-verified | Cash checks on booking (`INSUFFICIENT_FUNDS`) and refuel; operator/domain/phase gates. |
-| Executed | Partial | `src/farmbench/engine/herd-work.ts#scheduleHerdWorkDay`, `#runWeighSession`, `#runDrenchDecision` | source-verified | Cost posts at booking; weigh/drench apply state; drench effect is cosmetic (HWM-04). |
-| Effective | Partial | `src/farmbench/engine/livestock-breeding.ts#defaultCullPriceCentsPerHead`; `src/farmbench/engine/livestock-processing.ts#processingPayroll`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`; `src/farmbench/engine/scoring.ts#computeNav` | source-verified | Real weight reaches cull/processor value; withdrawal blocks sales; drench does not improve health (HWM-04). |
-| Observable and recoverable | Pass | `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/ledger.ts#profitAndLossCents`, `#balanceSheetCents` | source-verified | Ledger-derived statements and herd-work view available to the agent. |
-| Settled and durable | Pass | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#postOnceKeyedLedgerEntry`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/engine/scoring.ts#computeNav` | source-verified | Balanced postings, once-keys for overtime, invariants after tick/phase/year, NAV holding + liquidation bases. |
-| Repeatable and economical | Not verifiable | `src/farmbench/season/attempt.ts#runAttempt`; `src/farmbench/runner/dispatcher.ts#invokeToolCore` | not re-probed | No 365-day run executed by operator instruction; only one crop year fits the horizon, so no true year-boundary crossover. |
+| Check | Result | Evidence |
+|---|---|---|
+| Session costs post once to the ledger | Yes | `source-verified` |
+| Cash re-derived from ledger | Yes | `source-verified` |
+| Costs reconciled into completion payload | **No** — overtime only (HWD-02) | `source-verified` |
+| Withdrawal blocks all sale outlets | Yes | `source-verified` |
+| Weight/condition reach NAV via herd valuation | Yes | `source-verified` |
+| A drench pays for itself on the opening farm | **No** (HWD-04) | `source-verified` |
+| A weigh pays for itself | Marginal / information only | `source-verified` |
+| Cold-chain protection pays for itself | Only with a separate vaccine programme | `source-verified` |
+| Year-boundary sessions work | Yes (absolute ordinals) | `source-verified` |
+| Fixed-seed 365-day season measured | Not probed | — |
 
-## Source-derived arithmetic (source-verified, not a runtime outcome)
+## Findings
 
-| Item | Value | Source |
-| --- | --- | --- |
-| Hoof-trim session | 3,000¢, 4 h | `HERD_WORK_KINDS.hoof_trim` |
-| Weigh session | 1,500¢, 2 h | `HERD_WORK_KINDS.weigh` |
-| Drench session | 2,000¢, 3 h | `HERD_WORK_KINDS.drench` |
-| One full three-session muster | 6,500¢ booked, 9 h crew | sum of the above (source arithmetic) |
-| Chore overtime | `loadedWageCentsPerHour() * 2` per chore beyond 8/herd/phase, once-keyed | `herdChoreOvertimeCostCents`, `recordDirectHerdChore` |
-| Generator refuel | `fuelDeliveryCostCents(litres)` debited to `fuel_expense` | `src/farmbench/tools/registry/infrastructure.ts#refuel_generator` |
-| Outage fuel | `fuelDeliveryCostCents(litres)` debited to `utilities` per carried night | `src/farmbench/engine/power-system.ts#advancePowerNight` |
-| Drench chemical | no inventory debit in either drench path | `runDrenchDecision`; `registry-livestock-parasites.ts#drench` |
-| Withdrawal | `TREATMENT_PRODUCT_RULES[product].defaultWithdrawalTicks` (wormer/antibiotic 48, antibiotic-la 72, mastitis 96, sedative 120); 56 fallback unreachable | `runDrenchDecision:539` |
-| Efficacy ceiling | `max(0, 1 - 0.1*excursions)`; 10 excursions → 0 | `vaccine-efficacy.ts#vaccineEfficacy` |
-| Species cull baselines | dairy/beef 600 kg, feedlot 500, sheep 80, swine 100, poultry 2 | `DEFAULT_CULL_WEIGHT_KG` |
-
-## Complete trace
-
-**Public tool/action and exact schema (source-verified).** Stages 2–6 cover all cost-bearing actions. No `manage_fridge`, no caller price/weight/FEC override that settles value: `sell_spot` ignores caller `priceCents` (`src/farmbench/providers/prompt.ts#PROMPT_TEMPLATE_LINES`), `runWeighSession` ignores caller weight, `derivedFec` ignores caller FEC.
-
-**Registration and availability predicate (source-verified).** Cash-gated booking, operator-gated handling, domain-gated tools, phase-locked dispatcher (`M/A/E` for herd work; night non-interactive).
-
-**Handler / engine mutation (source-verified).** Booking debits `labor`, credits `cash`; weigh updates `avgWeightKg`/BCS; drench records treatment/resistance but not health (HWM-04); Night fridge and power passes post fuel only when a generator actually carries load.
-
-**Scheduler/Night caller (source-verified).** `createLaborSystem` Night → herd-work fridge; `createFinanceSystem` Night → obligations/payroll/tax; `runNightAutomations` (scheduler) → power countdown. Order fixed in `src/farmbench/engine/systems.ts#standardSystemNames`.
-
-**Persisted state and invariants (source-verified).** `assertStateInvariants` and split invariants (`state/invariants-extra.ts`, `invariants-livestock.ts`) check ledger balance, session bounds, treatment/withdrawal shapes, fridge bounds, resistance bounds. `postLedgerEntry` uses monotonic `POST-` sequence surviving replay.
-
-**Observation/alert (source-verified).** Ledger statements, NAV breakdown, herd-work view, alerts, and drench/fridge readouts.
-
-**Ledger/NAV settlement (source-verified).** `computeNav` includes livestock NAV lines, weaned-head premium, cash and liabilities; bankruptcy forces liquidation basis (`src/farmbench/README.md#Scoring`, `computeNav`). Herd-work costs are real `labor`/`fuel_expense` debits; no money is minted by any muster path (balanced postings, positive constants, no caller-controlled price).
-
-**Exact source symbols (source-verified).** `postLedgerEntry`, `postOnceKeyedLedgerEntry`, `accountBalanceCents`, `assertStateInvariants`, `assertHerdWorkState`, `computeNav`, `livestockNavValueCents`, `defaultCullPriceCentsPerHead`, `livestockSaleGate`, `withdrawalTicksRemaining`, `advancePowerNight`.
-
-**Technical support result (source-verified).** A muster can be booked, weighed, trimmed, drenched, observed, settled, repeated and pruned; withdrawal and sale gates propagate; the cold chain is a live Night path. Two material effectiveness gaps (HWM-04, HWM-05) and one schema/prompt gap (HWM-03) prevent calling the tree fully functional.
-
-**Economic viability result (not verifiable).** Session costs are positive and bounded; real weight reaches sale value; drench product is uncharged in both paths; withdrawal can block sales for 12–30 ticks. Whether a muster-day strategy can turn a profit on seed 1 (or any seed) requires a 365-day dispatcher run, which was not authorized. Generic reference-year profitability is not evidence for this persona.
-
-**Related findings.** HWM-01 (cost timing), HWM-04/HWM-05 (effectiveness/compliance), HWM-06 (FEC timing), HWM-08 (withdrawal doc drift).
+HWD-02 (Medium), HWD-03 (Medium), HWD-04 (Medium).

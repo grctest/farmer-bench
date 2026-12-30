@@ -1,37 +1,50 @@
-# Stage 1 - Orientation
+# 01 — Orientation
 
-Lens: can an AI agent discover which knobs alter what it observes, and which evidence pins them, before it acts?
+## Question
 
-Docs read for this stage: `lat.md/design-decisions.md`, `lat.md/validity.md`, `lat.md/validity-evidence.md`, `lat.md/providers.md`, `lat.md/runner-internals.md`, `lat.md/tools.md`, `README.md`.
+Does the agent see which knobs alter what a model observes and which evidence pins them?
 
-## What the docs promise
+## Design contract read
 
-- `lat.md/design-decisions.md#Evidence over claims`: publication requires collected artifacts, not prose; V1 fairness "pins the seed-set commitment and every knob the model can see (start state, prompt, rules, tools, settings, inspection, stance, difficulty, observability, perturbation)" and requires an independent verifier to recompute the commitment.
-- `lat.md/validity.md`: a missing gate section is rendered as a failing gate, not skipped; V1 requires the committed seed-set hash to be independently recomputed and all five run knobs non-null; `validityReleaseReport` sets `publishable` only when every gate passes.
-- `lat.md/validity-evidence.md`: `assertFairnessSettings` "pins seven hashes plus the inspection, stance, difficulty, observability and perturbation knobs against the first model"; V1-V5 and V8 stay opt-in while V6/V7/V9 are auto-collected.
-- `lat.md/providers.md#Fidelity and perturbation`: observability and perturbation change what the model sees, never canonical state; stance is a prompt-only conduct label.
+- `lat.md/design-decisions.md#Evidence over claims` — "Every V1–V9 evidence section is optional and a missing one fails closed with `pass: false` … V1 fairness pins the seed-set commitment and every knob the model can see (start state, prompt, rules, tools, settings, inspection, stance, difficulty, observability, perturbation)".
+- `lat.md/validity.md#Publication gates` — V1 is always evaluated; `validityReleaseReport` publishes only when every returned gate passes and the strict V1–V13 profile is present.
+- `src/farmbench/validity/gates.ts#FairnessModelEvidence` (line 60) is the record: `modelKey`, `seedSetHash`, `startStateHash`, `promptHash`, `rulesHash`, `toolsHash`, `settingsHash`, `inspectionProbability`, `stance`, `difficulty`, `observability`, `perturbation`.
 
-## What the code actually exposes
+## Agent-facing surface checked
 
-- The only agent-facing read of the run configuration is `get_run_config` (`src/farmbench/tools/registry/foundation.ts#foundationToolEntries`, order 135, phase `'*'`), whose handler `runConfigReport` returns `difficulty`, `observabilityLevel`, `perturbationProfile` and the raw `runConfig`.
-- `inspectionProbability` is never projected into any tool or observation. It is night-local scratch (`src/farmbench/engine/finance/night-context.ts#FinanceNightContext`, `resolveInspectionProbability`) consumed by `src/farmbench/engine/finance-system.ts#createFinanceSystem`.
-- `stance` is injected into the prompt by `src/farmbench/providers/prompt.ts#buildDayPrompt` through `src/farmbench/runner/stance.ts#stancePromptLine`, but `get_run_config` does not report it.
-- The observation itself carries no run-config block; the only observability metadata is the transform stamp added by `src/farmbench/runner/observability.ts#applyObservability` when a non-`full` level is active (`src/farmbench/engine/observe.ts#Observation.observability`).
+- `src/farmbench/tools/registry/observe.ts#get_validity_status` (line 385) is the only validity tool in the provider-visible registry (`providerVisibleTools()`, `src/farmbench/tools/registry.ts#providerVisibleTools`).
+- `src/farmbench/engine/observe.ts#buildObservation` (line 5509) is the single observation projection consumed by `get_observation`, prompts and scoring.
 
-## Assessment
+## Observed result (seed 1)
 
-| Question | Answer |
-| --- | --- |
-| Does the agent see a machine-readable inventory of knobs that change its observations? | Partially: three of five through `get_run_config`; stance only as a prose line; inspection probability never. |
-| Does the agent see which evidence pins each knob? | No tool exposes the fairness evidence or the season manifest's `runConfigIdentity`; `get_season_manifest` returns the raw bundle but nothing summarizes knobs or their pinning. |
-| Are the docs' claims about pinning matched by live helpers? | No. `assertFairnessSettings` is the helper named for pinning, and it has zero callers (see F-17). |
+`probes/probe-orientation-inventory.seed1.ts` → `probes/probe-orientation-inventory.seed1.out`:
 
-## Findings raised here
+- `availableTools(session)`: 520 tools, `get_validity_status` present, `get_observation` present.
+- `get_validity_status` payload keys: `gateIds`, `strictGateIds`, `schemaRollout`, `authority`, `catalogProvenance`, `publicationCommand`.
+- Knob-name scan of the payload: `mentionsObservability=false`, `mentionsDifficulty=false`, `mentionsPerturbation=false`, `mentionsStance=false`, `mentionsInspection=false`, `mentionsSeeds=true` (only because `"seed"` appears in no knob context).
+- `get_observation` top-level keys (59 keys) contain **no** `runConfig`, and `fairnessFields=[]`.
 
-- F-13 (Medium): `get_run_config` omits `stance` and `inspectionProbability`.
-- F-17 (Low): `assertFairnessSettings` is documented as the pinning helper but has no caller.
-- F-19 (Low): docs overstate what is pinned/recomputed.
+## What works
 
-## Fix direction
+- The gate set and the strict profile are visible to the agent, and the publication command is named.
+- The observation tool returns the state, markets, weather and catalogues the agent needs to act.
 
-Extend `runConfigReport` with a `knobs` block (`stance`, `inspectionProbability`, `difficulty`, `observability`, `perturbation`, plus `sessionSpanDays` and round/context budgets), and add a read-only `get_fairness_status` tool that returns the per-model knob table plus which values were recomputed versus attested. Details in `findings-and-fixes.md`.
+## What is broken or missing
+
+- The agent is never told which knobs change what it sees. `get_validity_status` lists gate ids but no observation-affecting knob (`observability`, `difficulty`, `perturbation`, `stance`, `inspectionProbability`) and no evidence mapping.
+- `get_observation` omits the run's own `runConfig` (probe: `hasRunConfig=false`), so the agent cannot see whether it is under a noisy/delayed projection or a reordered tool schema.
+- `src/farmbench/tools/input-schema-fallbacks.json` has no entry for `get_validity_status` or `get_observation` (both are zero-argument read tools), so the enabling-tool/schema surface offers the agent no fairness-specific enabling tool at all.
+- There is no fairness-evidence tool at all; `get_validity_status` does not report V1 status or where V1 evidence comes from.
+- `farmbench validity`/`publish` are CLI-only (`src/farmbench/cli.ts` lines 276-330); the model cannot publish or check its own fairness record.
+
+## Fixes
+
+- Add a `knobs`/`fairness` block to `get_validity_status`: `{ knobs: [{ id:'observability', value:'full', evidence:'V1.observability' }, ...], v1: 'not supplied' }`.
+- Project `runConfig` (`difficulty`, `observability`, `perturbationProfile`, `rulesetId`) into `get_observation`, or at least its observation projection identity.
+- Add a short `lat.md` paragraph to `tool-catalog#Observation and memory` naming the knob→evidence mapping so the docs and the tool agree.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1)
+- Outcome: orientation exposes gates, not knobs — finding F5
+

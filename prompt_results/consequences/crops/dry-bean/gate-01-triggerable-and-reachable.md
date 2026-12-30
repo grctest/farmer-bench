@@ -1,41 +1,84 @@
 # Gate 1 — Triggerable and reachable
 
-**Verdict: Partially functional.**
+**Verdict: Partially functional (source-verified).**
 
-The public planting, growth, harvest, storage, drying and sale verbs exist and are registered, but several required dry-bean failure classes cannot be reached from any public action: splits/foreign-material evidence, dry-bean-specific pod shatter on the zoned path, a safe (≤35 °C) dryer setting, and bin/shared-lot consequences for `lb` dry-bean lots. The `storage_sensitive` flag alone is not counted as proof; it is live only through the Night shrink multiplier for `bu` lots (`src/farmbench/engine/drying.ts#grainNightShrinkLoss` → `STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER`).
+A public tool can reach planting window, crusting, frost, wet harvest,
+skipped harvest, Sclerotinia spray window, dry-bean sale and disposal. Four
+prompt-named reachability paths fail:
 
-## Trace tuple (mandatory failure matrix)
+- **F1 (Critical)** — the "Bin/dryer" row is unreachable for a `dry_bean` lot
+  because the harvested lot's unit is `lb` while the storage/dryer handlers
+  require `bu`.
+- **F2 (High)** — split / foreign-material dock-and-refusal has readers but no
+  writer.
+- **F3 (High)** — a direct post-Oct-20 harvest is refused before the pod-shatter
+  curve can settle.
+- **F5 (Medium)** — no population replant trigger for `dry_bean`.
 
-| Field | Evidence |
+## Trace tuple
+
+| Link | Evidence |
 |---|---|
-| Public tool/action and schema | `plant_field`, `harvest_field`, `spray_field`, `manage_storage` (`store_grain`, `dry_batch`, `aerate`, `prep_bin`, `bait`, `enter_bin`), `manage_harvest`, `sell_spot`, `sell_direct`, `deliver_to_coop`, `haul_load`/`schedule_delivery`/`settle_elevator`, `get_field_status`, `get_storage_status`, `get_elevator_matrix` (`src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, `.../storage.ts#storageToolEntries`, `.../markets-tool-sell-spot.ts#sellSpotToolEntries`, `.../market-channels.ts#marketChannelsToolEntries`, `.../community.ts`, `.../logistics.ts#logisticsToolEntries`, `.../observability.ts#observabilityToolEntries`) |
-| Registration/availability predicate | All are phase-gated through `src/farmbench/tools/registry.ts#availableToolsForState`; `harvest_field` requires a mature stand (`src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder`); `deliver_to_coop` requires `join_coop` state; `settle_elevator` requires a same-day booking plus a hauled lot. |
-| Handler | `createPlantingWorkOrder`, `createHarvestWorkOrder`, `createSprayWorkOrder`, `dryBatch`/`estimateStorage`, `marketsToolEntries`, `marketChannelsToolEntries`, `deliverToCoop`, `settleElevator`. |
-| Engine mutation | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`, `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion`, `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit`/`settleZonedHarvest`, `src/farmbench/engine/drying.ts#dryGrainLot`, `src/farmbench/engine/market-system.ts#createMarketSystem`. |
-| Scheduler/Night caller | `src/farmbench/engine/scheduler/index.ts#runScheduler`; Night storage shrink in `src/farmbench/engine/market-system.ts#createMarketSystem`; Night quality sweep in `src/farmbench/engine/agronomy.ts#createAgronomySystem`. |
-| Persisted state | `field.cropStand`, `field.fieldHistory`, `inventory[].moisturePct/wetHoldingHours/wetHoldingLimitHours/grade/heatDamageShare/refusalReason?`, `dryingBatches`, `elevator.settlements`, ledger postings. |
-| Observation/alert | Dry-bean shatter alert (`src/farmbench/engine/observe-alerts.ts`, `crop:bean_shatter`), head-rot and spray-window alerts, wet-holding and silo-heating notices, `get_storage_status` risk rows. |
-| Recovery action | `manage_storage` `aerate` (reachable), `dry_batch` (bushel lots only), `bait`/`prep_bin` (stored lots only), feed diversion/`dispose` outlets, `plant_field` replant on a failed stand. |
-| Buyer/disposal gate | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `#cropQualityRefusal`, `#refusedSaleDisposal`; `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock`. |
-| Ledger/NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry`; NAV through `src/farmbench/engine/scoring.ts#computeNav`. |
-| Evidence class | source-verified (no runtime probe). |
+| Public tool/action & schema | `field_work` (`plant_field`, `harvest_field`, `spray_field`, `fertilise_field`, `irrigate_field`), `start_work_order` / `activate_work_order`, `manage_storage` (`store_grain`, `dry_batch`, `aerate`, `set_drying_temp`), `sell_spot`, `settle_elevator`, channel sale (`market-channels.ts`), `settle_specialty_contract`, `get_field_status`, `get_replant_advice`, `get_storage_status`, `terminate_crop`, `dispose_refused_lot`. Schemas in `src/farmbench/tools/registry/field-work.ts`, `registry-work-order-planting.ts`, `registry-work-order-harvest.ts`, `registry/storage.ts`, `registry/markets-tool-sell-spot.ts`, `registry/logistics.ts`, `registry/market-channels.ts`, `registry/markets-specialty.ts`, `registry/observability.ts`. |
+| Registration & availability predicate | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`; `availableToolsForState` narrows by phase. Field work is phase-gated (`M/A/E`/`E`), storage and read tools `'*'`. |
+| Handler | `registry-work-order-planting.ts#createPlantingWorkOrder`, `registry-work-order-harvest.ts#createHarvestWorkOrder`, `registry/storage.ts` (`store_grain`, `dryBatch`, `setDryingTemp`), `markets-tool-sell-spot.ts#sellSpot`, `logistics.ts#settle_elevator`, `market-channels.ts`, `markets-specialty.ts#settleSpecialtyContract`. |
+| Engine mutation | `engine/crop-completion.ts#applyPlantCompletion` (stand creation), `engine/crop-completion-harvest.ts#applyHarvestCompletion` (lot + shatter + sclerotinia), `engine/crop-zone-commit.ts#settleZonedHarvest` (zoned harvest, stamps the wet clock), `engine/agronomy.ts#createAgronomySystem` (tick stand/GDD/quality/infection), `engine/market-system.ts` Night pass (wet clocks, shrink, silo heating). |
+| Scheduler / Night caller | `engine/scheduler/work-orders.ts`, `engine/scheduler/carry-over.ts#writeCarryOverFieldMarker`, `engine/tick.ts#runTick` → agronomy + market systems. |
+| Persisted state | `field.cropStand` (`stage`, `gddAccrued`, `cumulativeQuality`, `infectionPressure`, `leafWetnessHours`, `shatterPct`, `crustLossPct`), `field.fieldHistory` (incl. `unharvested_dry_bean`), `inventory[]` lot (`quantity` lb, `moisturePct`, `grade`, `valueCents`, `wetHoldingHours`, `wetHoldingLimitHours`, `heatDamageShare`, `heatDamageApplied`, `storageQuality`), ledger, `dryer`. |
+| Observation / alert | `engine/observe.ts#buildObservation`; `engine/observe-alerts.ts` (`crop:head_rot`, crop protectant window, `crop:bean_shatter`, `field:unharvested`, `SILO_HEATING`); `observe-views.ts` field `explain.qualitySplit`, `sclerotiniaPressurePct`, `get_storage_status` readout. |
+| Recovery action | `manage_storage action=dry_batch` / `aerate` / `set_drying_temp`, `spray_field` fungicide inside the flowering window, failed-stand `plant_field replant:true`, `terminate_crop`, `dispose_refused_lot`. |
+| Buyer / disposal gate | `engine/market-sale-paths.ts#settledLotPriceCents` (→ `cropQualityRefusal`, `dryBeanDockCentsPerLb`), `markets-tool-sell-spot.ts` `ELEVATOR_REJECTED` at >22%, `engine/elevator.ts#buildSettlementTicket`, `food-safety.ts#disposeRefusedLot`. |
+| Ledger / NAV | `engine/crop-completion-harvest.ts` harvest ledger; `market-system.ts` `postMarketRealizedLoss`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#computeNav`; `engine/state/invariants.ts#assertStateInvariants`. |
+| Source symbols | `timing-curves.ts#PLANTING_SLOPES`, `#FINAL_PLANTING_DAYS`, `#CONTRACT_DISCOUNTED_CROPS`, `#CONTRACT_FALLBACK_FACTOR`; `crop-quality.ts#dryBeanPodShatterLb`, `#dryBeanDockCentsPerLb`, `#cropQualityRefusal`, `#sclerotiniaTimingGrade`; `drying.ts#DRY_BEAN_MAX_DRYING_AIR_TEMP_C`, `#maxDryingAirTempCForCrop`, `#cropHeatDamageShare`; `storage-logistics.ts#siloHeatingRisk`, `#clampDryBeanHeatRecovery`. |
+| Evidence class | source-verified (catalog values committed-artifact) |
 
-## Per-failure reachability
+## Reachability checks
 
-| Failure class | Reachable from a public action? | Proof / blocker |
-|---|---|---|
-| Wrong planting window | **Yes** | `plant_field` accepts dates outside the catalog window; `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` prices `PLANTING_SLOPES.dry_bean` (late slope 0.007/day, optimum run day 150, 10 °C soil gate), then `#finalPlantingCoverage` applies the 0.7 void factor after Jan day 170. Crusting is priced because the opening soil texture is `loam` (`src/farmbench/engine/scenario.ts#startingSoil`) and `CRUSTING_EMERGENCE.affectedSoils` includes it. Dry bean has no `REPLANT_TRIGGERS` row, so `replantRecommended` never comes from crusting, though a failed stand can be replanted with `replant: true`. |
-| Late planting → September frost/rain | **Yes** | Stand advance runs the shared kill gates (`src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates`) with `FROST_CROP_HARDINESS_C.dry_bean = 2` (`src/farmbench/engine/weather.ts`). Frost can fail the stand; the dry-bean stand has no flowering-heat rule (`FLOWERING_HEAT_RULES` has no `dry_bean` row), so heat loss is neutral for this crop. |
-| Skipped harvest / pod shatter | **Partial** | The stand persists across the year boundary (annual stands are not cleared at day 365; only expired perennials are, `src/farmbench/engine/crop-completion.ts#advanceFieldCrop`). Standing shatter is recorded (`src/farmbench/engine/phenology.ts#advanceCropStandTick` → `stand.shatterPct`) but nothing settles it. Zoned harvest never calls `#dryBeanPodShatterLb` (`src/farmbench/engine/crop-zone-commit.ts`, exposure block prices only canola/sunflower). Whole-field harvest does, but the opening field is zoned, so the specific curve is bypassed by default. |
-| Wet harvest and hot bin | **Partial** | Harvest stamps the wet clock (`src/farmbench/engine/crop-completion-harvest.ts#withWetHoldingClockAtHarvest`, safe max 15 %, 48 h window). The wet clock advances every phase (`src/farmbench/engine/market-system.ts`, `#advanceWetHoldingClocks`), and the Night wet-bin shrink runs only for `bu`/oilseed lots (`grainLot`/`oilseedLot` branch, `src/farmbench/engine/market-system.ts`). `lb` dry-bean lots are skipped for Night shrink and the `SILO_HEATING` notice; the sale-side mycotoxin index still consumes the hours. |
-| Overheated dryer | **No safe path / yes hot path** | `dry_batch` refuses non-`bu` lots (`src/farmbench/tools/registry/storage.ts#dryBatch`, `NON_GRAIN_LOT`), so the whole-field `lb` lot can never be dried. On a `bu` lot, `dryingTempC` is `effectiveDryingAirTempC(persistedDryer)`, which is 60 °C when `airTemperatureC` is absent, and no public handler writes `dryer.airTemperatureC`. The 35 °C bean ceiling is only used to compute the damage share, never as a cap. |
-| Sclerotinia spread from sunflower | **Yes** | `dry_bean_sclerotinia` is in `PEST_PROFILES` (`src/farmbench/engine/pests.ts`) and is **not** marked provisional, so `profileForCropState` selects it in `src/farmbench/engine/crop-zones.ts#cropWeatherStress`; `#sclerotiniaDiseasePressure` feeds the head-rot and spray-window alerts and `#sclerotiniaHarvestSettlement` settles grade. Rotation pressure is separate: `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure` reads the shared `sclerotinia` host group through `#refinedRotationQualityFactor` in `src/farmbench/engine/agronomy.ts`. |
-| Mycotoxin / sample grade | **Yes** | A wet, warm lot accumulates `wetHoldingHours`; at sale `src/farmbench/engine/drying.ts#effectiveGradeForLot` and `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` compute `#mycotoxinRiskIndex` and cap the grade at `sample` at threshold 50. The engine caps grade rather than refusing, except for dry bean moisture above 22 %. |
-| Splits / foreign material refusal | **No** | `splitsPct` and `foreignMaterialPct` are only read (`src/farmbench/engine/market-sale-paths.ts#lotQualityPricingInputs`, `src/farmbench/engine/crop-quality.ts#cropQualityRefusal`); no harvest, storage, drying or tool path writes them onto a lot. |
-| Bin mixing / shared-bin spread | **No for dry bean** | `store_grain` refuses a `lb` grain lot (`src/farmbench/tools/registry/storage.ts`, `NON_GRAIN_STORAGE_PROFILE` at the `oilseedLbPerBu === undefined` branch), and the 1,000-bu opening bin cannot hold a zoned dry-bean lot minted at ~80,000 bu. No two dry-bean lots can share a bin, so `#binMixingSpoilageShare` cannot be exercised on this crop. |
-| Coop / elevator outlet | **Conditional** | `deliver_to_coop` and `haul_load`/`settle_elevator` require `lot.unit === 'bu'`. Zoned dry-bean lots are `bu` and reach them; whole-field `lb` lots are refused (`VALIDATION_ERROR`). `sell_direct` refuses the `coop` channel type, so the coop outlet exists only through `deliver_to_coop`. |
+- **Wrong planting window.** `outsideCatalogWindowWarning` warns
+  (`tools/work-order-planning.ts#outsideCatalogWindowWarning`) and planting is
+  not blocked; `plantingDateYieldFactor` charges `PLANTING_SLOPES.dry_bean`
+  (optimalDay 150, 0.003/day early, 0.007/day late) and `finalPlantingCoverage`
+  voids insurance past Jan-DOY 170 (≈Jun 19) with `FINAL_PLANTING_VOID_FACTOR` 0.7.
+  `soilTemperatureGate` uses the 10 °C gate from `PLANTING_SLOPES.dry_bean`.
+- **Crusting / thinning.** `cropWeatherStress` computes
+  `crustingEmergenceLossFraction` on loam/clay-loam and persists `crustLossPct`,
+  but `replantRecommended` stays false because `dry_bean` is absent from
+  `REPLANT_TRIGGERS` (**F5**).
+- **Frost at pod fill.** `evaluateCropKillGates` uses
+  `FROST_CROP_HARDINESS_C.dry_bean = 2`; reachable.
+- **Skipped harvest.** The stand matures and a `crop:bean_shatter` alert fires
+  past day 234, but `harvestWindowBlock` returns `OUTSIDE_HARVEST_WINDOW` for
+  any `harvest_field` booking after day 234 — so a direct post-deadline harvest
+  is refused (**F3**). The shatter curve is still reachable through a harvest
+  order booked on/before day 234 that completes after it. The day-365
+  `unharvested_dry_bean` marker persists regardless.
+- **Wet harvest / hot bin.** Harvest above the 15% safe moisture sets a
+  `storageQuality` record with `storability`; a zoned harvest
+  (`settleZonedHarvest`) stamps `wetHoldingHours = 0` + `wetHoldingLimitHours =
+  short_term_holding_hours.min`. The Night pass then advances the wet clock.
+  The **bin storage** half (`store_grain`, `dry_batch`, `aerate`) is blocked by
+  **F1**: the lot's `unit` is `lb`.
+- **Overheated dryer.** `set_drying_temp` caps the requested value at
+  `maxDryingAirTempCForCrop(cropId)` (35 for dry beans) — but the persisted
+  `dryer.airTemperatureC` is single global state and `effectiveDryingAirTempC`
+  does not re-cap by crop, so a dryer set to 60 °C for corn then used on a bean
+  lot would exceed 35 °C. **However** `dry_batch` refuses a lb lot with
+  `NON_GRAIN_LOT` before the heat-damage branch, so in the current source the
+  over-temp path is **not reachable for dry bean** (**F1**).
+- **Sclerotinia.** `spray_field` reaches the flowering window through
+  `CROP_SPRAY_WINDOWS.dry_bean`; the unsprayed grade ceiling and the shared host
+  group exist, but the shared host group does not reach in-season
+  `infectionPressure` (**F4**).
+- **Split / foreign material.** Unreachable — no writer sets `splitsPct` or
+  `foreignMaterialPct` on any lot (they are not declared on
+  `InventoryLotState`) (**F2**).
 
-## Notes
+## Reachability gaps
 
-- Reachability is proven from source gates, not from an executed call: no dispatcher probe was authorized.
-- The dry-bean catalog row (`src/farmbench/catalog/data/crops/dry_bean.json`, committed-artifact) publishes `yield_ceiling.unit = lb/ac`, `base_price.unit = lb`, a 60 lb/bu test-weight band in `grain-handling.json`, and `flags: ["storage_sensitive"]`.
+- **F1 Critical** — `dry_bean` lots are `lb`-denominated and blocked from
+  `store_grain`, `move` and `dry_batch`.
+- **F2 High** — splits/FM dock and refusal have readers, no writer.
+- **F3 High** — harvest window closes on the shatter deadline, blocking a
+  direct shatter settlement.
+- **F5 Medium** — no `REPLANT_TRIGGERS`, `CALIBRATED_PLANTING_WINDOWS` or
+  `FLOWERING_HEAT_RULES` entry for `dry_bean`.

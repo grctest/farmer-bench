@@ -1,228 +1,170 @@
-# Findings and fixes - solar/wind electricity (re-run)
+# Findings and fixes
 
-Severity: **Critical** blocks the loop outright; **High** makes the lens
-unusable or value-destructive; **Medium** is a real defect with a workaround;
-**Low** is an honesty/consistency gap.
+Re-derived on 2026-12-29 from current `src/` + fixed-seed dispatcher probes for
+`prompts/sales-prompts/53-solar-wind-electricity-farmer.md`.
 
-Evidence is either a file/symbol caller chain (**source**) or a fixed-seed
-public-dispatcher probe (**probe**, `createRun({seed:'1'})` -> `createSession` ->
-`invokeTool`, Bun 1.4.5). No test suite was run. Re-run note: the Dec 16 F53-1
-(energy structure sellable through `sell_structure`) is fixed -
-`src/farmbench/tools/registry/structures.ts#structureInUse` now refuses with
-`retire_enterprise`, probed with `PRECONDITION_FAILED` "structure backs an
-energy site".
+No dead or advisory-only energy seam was found: `energy` revenue reaches cash
+via `settleEnergyContracts` from a weather-derived kWh meter, so the prompt's
+suspected "flat annual figure regardless of `dailyWeather`" is **not**
+reproduced. The findings below are reporting and calibration gaps.
 
-## Critical
+Evidence conventions:
 
-### F53-1 - `buildObservation` throws from day 360 to day 365, blocking the only settlement window
-- **Source:** `src/farmbench/engine/observe.ts#v6ObservationViews` lines 568-570
-  calls `dailyWeather(seed, clock.day + offset)` for offsets 0..6 with no year
-  wrap; `src/farmbench/engine/observe-alerts.ts#environmentalReadinessAlerts`
-  lines 1728-1733 passes `clock.day + 1` as `targetDay`; both are reached from
-  `src/farmbench/engine/observe.ts#buildObservation` and therefore from
-  `src/farmbench/providers/prompt.ts#buildDayPrompt` (line 523
-  `cachedObservation`).
-- **Probe (seed 1):** `get_observation` day 359 = OK; day 360 =
-  `HARNESS_ERROR: day must be between 1 and 365` (stack: `dailyWeather` ->
-  `v6ObservationViews`); day 365 = `HARNESS_ERROR: targetDay must be between 1
-  and 365` (stack: `forecastWeather` -> `forecastWeatherWithConfidence` ->
-  `environmentalReadinessAlerts`).
-- **Fix:** wrap to the next year with
-  `((clock.day + offset - 1) % 365) + 1` and
-  `yearIndex + floor((clock.day - 1 + offset) / 365)` (or use
-  `src/farmbench/engine/clock.ts#clockAtTick` / `src/farmbench/core/calendar.ts#absoluteRunDay`),
-  then pass the wrapped day/year into `weatherForRunDay`/`forecastWeatherWithConfidence`.
-  Add a day-359..365 `get_observation` regression.
+- `[runtime-probed]` = `probes/probe-energy-loop.seed1.ts` /
+  `probes/probe-energy-loop.seed1.out` (seed 1).
+- `[source-verified]` = traced live caller chain in `src/`.
 
-## High
+---
 
-### F53-2 - Annual energy revenue is a manual, day-365-only call with no deadline, alert or Night hook
-- **Source:** the only caller of
-  `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` is
-  `src/farmbench/tools/registry/diversification.ts#settle_energy_contracts`;
-  no system in `src/farmbench/engine/systems.ts` or the finance Night order calls
-  it, and no `DeadlineObservation` or alert names it
-  (`src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/observe.ts`
-  carry no energy deadline).
-- **Probe (seed 1):** before day 365 the tool returns `NOT_DUE`; at day 365 it
-  returns `OK` with 69,984c. Missing the day loses the whole year.
-- **Fix:** add a Night settlement pass on day 365, or a deadline row plus an
-  alert with `enablingTool: 'settle_energy_contracts'` and the export follow-up.
+## F-53-1 (Medium) — Settled `revenueCents` omits the export leg; quote covers both
 
-### F53-3 - Settlement pays a full 365-day season regardless of installation day
-- **Source:** `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts`
-  never reads `EnergySite.installedDay`; `src/farmbench/tools/registry/diversification.ts#settle_energy_contracts`
-  sums days 1..365 via `energySeasonSolarMjTotal(ENERGY_SETTLEMENT_DAYS)`.
-- **Probe (seed 1):** installing on day 1 and installing on day 365 both settled
-  `revenueCents: 69984` (solar total 6561.5 MJ). A same-day conversion collects a
-  whole season of resource.
-- **Fix:** prorate by elapsed days since installation (and average wind over
-  elapsed days), or refuse settlement until 365 days of operation.
+**Evidence:** `[runtime-probed]` + `[source-verified]`.
 
-### F53-4 - One-year NAV is always negative, contradicting the "this-year profit" claim
-- **Source:** `ENERGY_ECONOMICS` capital 900,000c/acre vs `ENERGY_METER_PROFILES`
-  and `catalogPowerPrices`; `DIVERSIFIED_RESALE_SHARE = 0.6`,
-  `DIVERSIFIED_DECOMMISSION_SHARE = 0.1`
-  (`src/farmbench/engine/diversified-enterprises.ts`, lines 83-102, 266-268).
-  `lat.md/enterprise-economics.md` (Diversified enterprises) calls these
-  "this-year profit enterprises".
-- **Probe (seed 1):** NAV -450,000c at conversion, +69,984c contract, +69,992c
-  export = **-310,024c** for one acre; `get_enterprise_status` reports
-  `paybackYears: 7.5`. A 365-day run cannot recover the capital.
-- **Fix:** rebalance capital/tariff or document energy as multi-year; stop
-  ranking it as a this-year lever.
+- The orientation quote publishes `annualRevenueCents: 120000` per acre of
+  solar.
+- `settle_energy_contracts` returns `revenueCents: 69984` on seed 1 (the
+  contracted on-farm share only) and routes the remaining 8,749 kWh to the
+  power-export meter, which pays another `69992` through `sell_power_export`
+  (8c/kWh). Total seed-1 energy cash is `139,976`.
+- Seed 2: contracted `59888`, export `59896`, total `119,784`.
+- Because `revenueCents` is the headline return field and is ~42% below the
+  quoted `annualRevenueCents`, an agent that does not read `exportKwh`, the
+  export meter and `sell_power_export` will conclude the contract
+  under-settled. The engine is correct; the reporting is split.
+- The automatic year-end Night pass avoids the gap by calling
+  `settlePowerExport` after `settleEnergyContracts` (probe `autoNightPass`
+  `otherIncome: 104176` for a 1-acre wind site = contracted + export).
 
-### F53-5 - A staged conversion idles the whole field and cannot be extended
-- **Source:** `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy`
-  sets `field.energyUse` unconditionally (lines 785-793) and refuses any later
-  call on the same field (lines 702-704); the agronomy gate
-  (`src/farmbench/engine/agronomy.ts`, lines 1332-1338 and 2091-2098) skips the
-  whole field.
-- **Probe (seed 1):** `acres: 1` on F-001 (40 acres) produced `site.acres: 1`,
-  `staged: true`, and `field.energyUse` on the whole 40-acre field; a second
-  conversion returned `ALREADY_CONVERTED`.
-- **Fix:** store `convertedAcres` on `energyUse` and skip only that share, or
-  refuse staging; allow capacity expansion on an existing site.
+**Impact:** misleading reconciliation / agent judgement about whether the
+energy lever met its advertised revenue. Not a money leak.
 
-## Medium
+**Fix:** in the `settle_energy_contracts` response
+(`src/farmbench/tools/registry/diversification.ts:289`) add explicit
+`exportCreditCents` and `totalEnergyRevenueCents = revenueCents +
+exportCreditCents` to `data` (the value is already computable as
+`exportKwh * exportTariffCentsPerKwh`). Optionally surface the same two fields
+in `observation.sales.energyExport` (`observe-views.ts:2637`). Keep the two
+ledger postings unchanged.
 
-### F53-6 - Conversion ignores competing field enterprises that refuse energy fields
-- **Source:** `convertFieldToEnergy` checks only `cropStand` and `energyUse`
-  (lines 692-708), while
-  `src/farmbench/engine/animal-enterprises.ts#buildFishPond` (line 321),
-  `src/farmbench/engine/perennial-blocks.ts#establishBlock` (lines 427-428),
-  `src/farmbench/engine/protected-cultivation.ts#buildProtectedStructure`
-  (line 224), `src/farmbench/engine/transplants.ts#useTransplantBatch`
-  (line 470) and `src/farmbench/engine/housing.ts#assignPasture` (line 600) all
-  refuse an energy field. `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise`
-  checks only `enterpriseUse` (line 230, selection line 810).
-- **Fix:** mirror those checks in `convertFieldToEnergy` with the same enabling
-  tools, or establish a single `assertFieldAvailableForEnterprise` authority.
+---
 
-### F53-7 - Retirement leaves the capital asset on the ledger and books proceeds as income
-- **Source:** conversion debits `equipment` (lines 757-766);
-  `src/farmbench/engine/diversified-enterprises.ts#retireDiversifiedEnterprise`
-  (lines 1407-1548) removes the structure, pays proceeds to `other_income` and
-  discharges the payable, but never credits `equipment`.
-- **Probe (seed 1):** after retire, `equipment` balance is still 900,000c, AP 0,
-  cash 9,550,000c, NAV unchanged at 22,169,000c.
-- **Fix:** credit `equipment` for the site's capital basis and book proceeds
-  against that basis, leaving only the real gain/loss in income.
+## F-53-2 (Medium) — `buildObservation` omits energy contract terms
 
-### F53-8 - The export half is a second manual call and is not priced in NAV
-- **Source:** `settleEnergyContracts` credits `creditPowerExportMeter`
-  (lines 1060-1065); cash comes only from
-  `src/farmbench/engine/power-system.ts#settlePowerExport` (lines 632-757),
-  which refuses `GRID_DOWN` and is not part of NAV
-  (`src/farmbench/engine/scoring.ts#computeNav` has no export-meter bucket).
-- **Probe (seed 1):** contract settlement paid 69,984c and left 8,749 kWh on the
-  meter worth a further 69,992c; only the explicit `sell_power_export` call
-  realized it.
-- **Fix:** settle the meter in the settlement transaction or price pending
-  meter kWh as a receivable in NAV, and alert when grid-down strands it.
+**Evidence:** `[runtime-probed]` (`contractTermsInObservation: false`).
 
-### F53-9 - Energy structures have no direct repair path
-- **Source:** `src/farmbench/tools/registry/machinery-repair.ts#repair_structure`
-  requires a completed construct order bound to the same structure and loader
-  (lines 522-560); energy sites are created without
-  `lastConstructWorkOrderId`/`constructReady`, and the construct order path
-  returns `FIELD_IS_ENERGY_SITE` on the energy field
-  (`src/farmbench/tools/registry-work-orders.ts`, lines 964-966). Wear is
-  `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight`
-  (0.5 points per 30 days).
-- **Fix:** let `repair_structure` price an energy site directly, or exempt
-  energy-structure construct orders from the field energy gate.
+**What is missing:** `buildObservation` (`src/farmbench/engine/observe.ts:5509`)
+surfaces `diversified.energyQuotes` and `weather.solarMj`/`windMs`, but not:
+- `ENERGY_CONTRACTED_FLOOR_SHARE` (0.4),
+- `ENERGY_GRID_EXPORT_SHARE` (0.5),
+- `ENERGY_SETTLEMENT_DAYS` (365),
+- `decommissionLiabilityCents`, or
+- per-site last-settled state (`lastSettledYearIndex`,
+  `lastSettledSolarMjTotal`, `lastSettledKwhGenerated`).
 
-### F53-10 - Energy discovery is incomplete and opportunity labels are wrong
-- **Source:** `src/farmbench/engine/observe.ts#buildObservation` publishes only
-  `{events, energySites, digesters}` counts (lines 3035-3039, 4590-4598) and an
-  `energyExport` slice only once a meter exists
-  (`src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`, lines
-  1790-1801); `src/farmbench/engine/profit-opportunities.ts#opportunityAvailable`
-  keeps `energy` available on any field (lines 587-589) and relevance 0 until active
-  (lines 871-874).
-- **Probe (seed 1):** opening top-eight opportunities
-  `sell_cull, poultry, crop, livestock_processing, herd, health, bootstrap_herd, buy_ppe`
-  - no energy; after conversion at day 200 the first row was
-  `{id: 'sell_power_export', tool: 'settle_energy_contracts'}` and `energy` was
-  still advertised with `convert_field_to_energy`.
-- **Fix:** add an energy observation slice with capacity, terms, settlement day
-  and decommission; gate the `energy` lever on an unconverted field; point
-  `sell_power_export` at `sell_power_export` once meter kWh exists and label the
-  contract step separately.
+These exist only in `get_enterprise_status` (`src/farmbench/tools/registry/diversification.ts:460`,
+`energySiteStatus`/`energyWeather`).
 
-## Low
+**Impact:** the prompt's stage 1 expects energy capacity, contract terms and
+solar radiation before conversion in orientation. The terms are *reachable*
+through another read tool, so this is an orientation-completeness gap, not a
+hard block.
 
-### F53-11 - Weather fallback is undisclosed and mislabelled as state weather
-- **Source:** `src/farmbench/tools/registry/diversification.ts#regimeWeatherForDay`
-  catches and returns `undefined` (lines 60-74);
-  `src/farmbench/engine/diversified-enterprises.ts#energySeasonSolarMjTotal`
-  substitutes `fallbackClearSkySolarMj` (lines 857-883); the tool still reports
-  `weatherSource: 'state'` (diversification.ts line 290).
-- **Fix:** return `weatherSource: 'state' | 'fallback'` and a fallback-day count.
+**Fix:** extend the `diversified` block in `observe.ts:6380` with a
+`contractTerms` object sourced from the same constants
+(`contractedFloorShare`, `gridExportShare`, `settlementDueDay`,
+`windReferenceMs`) and a bounded `energySiteIds`/`lastSettledYearIndex` entry.
+Keep `get_enterprise_status` as the detail read.
 
-### F53-12 - Metered payback and the shortfall note have no live callers
-- **Source:** `energyPaybackYears` is called only without a site
-  (`src/farmbench/tools/registry/diversification.ts`, line 458;
-  `diversified-enterprises.ts`, line 834), so its metered branch (lines 393-424)
-  is test-only; `energyShortfallLoadSheddingNote` (lines 1102-1120) has no caller
-  in `src/` or `tests/`; `lastSettledSolarMjTotal` is written (line 1048) and
-  validated but never read.
-- **Fix:** call the site-aware payback from `get_enterprise_status`, delete or
-  wire the shortfall note, and publish or drop `lastSettledSolarMjTotal`.
+---
 
-### F53-13 - Energy constants sit outside the provisional/source registers
-- **Source:** `src/farmbench/engine/diversified-enterprises.ts#ENERGY_ECONOMICS`,
-  `ENERGY_METER_PROFILES`, `ENERGY_CONTRACTED_FLOOR_SHARE`,
-  `ENERGY_GRID_EXPORT_SHARE`, `DIVERSIFIED_RESALE_SHARE`,
-  `DIVERSIFIED_DECOMMISSION_SHARE`, and `src/farmbench/engine/power-system.ts#POWER_BUY_CENTS_PER_KWH`/`POWER_EXPORT_CENTS_PER_KWH`
-  have no row in `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER` or
-  `src/farmbench/catalog/source-register.ts#SOURCE_REGISTER`.
-- **Fix:** register them with owner, tolerance and limitation notes.
+## F-53-3 (Low) — Conversion payload echoes pre-posting cash
 
-### F53-14 - A fallback alias claims a handler argument that does not exist
-- **Source:** `src/farmbench/tools/input-schema-fallbacks.ts#CROSSFIX_HANDLER_ARG_KEYS`
-  line 94 declares `convert_field_to_energy: ['technology', 'site']`, but
-  `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` reads
-  `fieldId`/`field_id`; the hand-written schema
-  (`src/farmbench/tools/registry/diversification.ts`, lines 199-227) rejects
-  `site`.
-- **Fix:** drop `site` or implement it in both handler and schema.
+**Evidence:** `[runtime-probed]`.
 
-### F53-15 - The diversified invariant does not cross-check the lifecycle
-- **Source:** `src/farmbench/engine/state/invariants-extra.ts#assertDiversifiedState`
-  (lines 261-348) bounds meter values but does not require unique energy-site
-  ids, a matching structure, or `field.energyUse` parity.
-- **Fix:** add those checks; a duplicate site id would otherwise share one
-  structure and one settlement stamp.
+- `convert_field_to_energy` returned
+  `data.cashCents: 10000000` while the returned state's
+  `finance.cashCents` was `9100000` after the 900,000c capital debit.
+- Source: `convertFieldToEnergy` builds its `data` block from the incoming
+  `state.finance.cashCents` (`src/farmbench/engine/diversified-enterprises.ts:823`,
+  near the `data:` return) rather than the post-ledger balance.
 
-### F53-16 - Wind is dominated by solar and floors at 40% in dead calm
-- **Source:** `ENERGY_ECONOMICS.wind` 1,400,000c vs solar 900,000c;
-  `ENERGY_METER_PROFILES.wind` 6 kW/acre at PR 0.35 versus solar 12 at 0.8;
-  `windResourceMultiplier` clamps to at least 0.4 (lines 144-147).
-- **Probe (seed 1):** the settlement reported `windMultiplier: 0.694`; wind
-  generation is 6 x 0.35 x 8,760 x 0.694 = 12,767 kWh (~102,136c at 8c) versus
-  solar's 139,976c on 64% of the capital.
-- **Fix:** rebalance wind capital/profile or use a real power curve that reaches
-  zero below cut-in.
+**Impact:** an agent that reads `cashCents` from the tool result to size the
+next purchase will overstate available cash by the capital cost.
 
-## Passing checks (no finding)
+**Fix:** in `convertFieldToEnergy`'s return `data`, report
+`cashCents: accountBalanceCents(ledger, 'cash')` (or add
+`cashAfterCents` and keep `cashCents` explicitly labelled pre-conversion).
 
-- Caller-supplied prices do not move cash: `convert_field_to_energy` and
-  `settle_energy_contracts` reject `priceCents` with `VALIDATION_ERROR`;
-  `sell_power_export` echoes `priceCents`/`tariffCentsPerKwh`/`exportKwh` in
-  `ignoredArgs` and pays the engine tariff (probed).
-- Radiation is consumed by settlement: `regimeWeatherForDay` ->
-  `energySeasonSolarMjTotal` -> `settleEnergyContracts`; a different
-  `weatherSeed` changed revenue 69,984c -> 59,888c (probed).
-- Contracted floor is real: zero season solar paid 24,000c (probed).
-- Contracted and export shares are disjoint and sum to generated kWh
-  (`contractedKwh + exportKwh === kwhGenerated`, probed 8,748 + 8,749 = 17,497).
-- Settlement is once per site-year behind a ledger once key; a replay returns
-  `ALREADY_SETTLED` (source and committed unit test).
-- Decommission is booked once, read once by NAV and discharged once by
-  `retire_enterprise` with real cash (probed).
-- The energy structure cannot be sold while the site is live (probed; prior
-  run's finding is fixed).
-- Crop development and field work stop on a converted field (source:
-  `agronomy.ts`, `registry-work-orders.ts`).
+---
+
+## F-53-4 (Low) — `revenueCents` accepted then silently ignored
+
+**Evidence:** `[runtime-probed]` (`settle_energy_contracts` with
+`{revenueCents: 1}` returned `OK`, settled the engine value, and reported no
+`ignoredArgs`).
+
+- Price-shaped arguments that are not in `PRICE_ARGS_USED_BY_TOOL` are echoed
+  in `ignoredArgs` by `assertSourceDerivedArgs`
+  (`src/farmbench/runner/dispatcher.ts:164`) only when the key is in
+  `REJECTED_PRICE_ARG_KEYS` (`src/farmbench/tools/input-schema-fallbacks.ts:941`).
+- `priceCents` was correctly flagged (`ignoredArgs: ["priceCents"]`), and
+  `priceCentsPerKwh`/`buyCentsPerKwh` were rejected at schema validation
+  (`VALIDATION_ERROR`). `revenueCents` is enumerated in the closed fallback key
+  list for the tool, so it is accepted and dropped without disclosure.
+
+**Impact:** no value override is possible (engine truth is used), but the
+"caller-supplied figure is disclosed as ignored" contract is bypassed for
+`revenueCents`.
+
+**Fix:** add `revenueCents` (and any other energy-money aliases) to
+`REJECTED_PRICE_ARG_KEYS`, or remove it from the generated fallback key list
+for `settle_energy_contracts` so the schema rejects it.
+
+---
+
+## F-53-5 (Low / design note) — No scheduled end-of-life; decommission is divestiture-only
+
+**Evidence:** `[runtime-probed]` + `[source-verified]`.
+
+- `convertFieldToEnergy` (`:823`) books 10% of capital to
+  `accounts_payable` under a `decommission-book:` once key; NAV reads that
+  payable.
+- `retireDiversifiedEnterprise` (`:1640`) is the only discharge path: our
+  probe showed `decommissionCashPaidCents: 90000`, cash delta `+450000`
+  (540,000 proceeds − 90,000 discharge), and `accounts_payable` back to 0.
+- No lifecycle/age trigger calls retirement automatically. Structures wear
+  0.5%/30 days (`finance/structure-wear-night.ts`) and derate generation, but
+  never force the end-of-life debit.
+
+**Impact:** the liability is real, not advisory; an agent that never calls
+`retire_enterprise` carries the payable into NAV at season end. The prompt's
+"at end of life" question is answered only if "end of life" is interpreted as
+divestiture.
+
+**Fix (if an EOL mechanic is intended):** add a published
+`ENERGY_LIFETIME_YEARS` and a Night check that auto-retires a site past life
+with the same `decommission-discharge:` once key and `INSUFFICIENT_FUNDS`
+refusal; otherwise document explicitly that decommission settles on
+divestiture only (the current `lat.md` wording is already consistent with
+dispensing on retirement).
+
+---
+
+## Non-findings verified (so they are not re-broken)
+
+- `ENERGY_ECONOMICS` is live: read by `energyConversionQuote`,
+  `convertFieldToEnergy`, `energyPaybackYears`, `observe.ts` quotes and
+  `get_enterprise_status`.
+- `settleEnergyContracts` posts balanced `cash`/`other_income` entries and
+  stamps `lastSettledYearIndex`/`lastSettledSolarMjTotal`; a replay returns
+  `ALREADY_SETTLED`.
+- The year-end Night pass (`systems.ts:146`, `settleEnergyAtYearEndNight`)
+  settles without a manual tool call and emits `ENERGY_AUTO_SETTLED`.
+- Caller price rejection works for `priceCents` (disclosed) and
+  `priceCentsPerKwh` (rejected at schema validation).
+- Export share is never double-paid: the settlement credits the export meter,
+  and `sell_power_export` settles that meter once (probe: 8,749 kWh @ 8c =
+  69,992c; meter back to 0).
+- `creditStandalonePowerSurplus` is intentionally advisory-only and has no
+  posting caller, matching `lat.md/enterprise-economics.md`.
+

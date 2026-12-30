@@ -1,307 +1,340 @@
-# Findings and fixes — mud trafficability machine wear (re-audit)
+# Findings and fixes — mud-trafficability machine-wear farmer
 
-Verdict **READY-WITH-GAPS**: the frozen/saturated block is real and dispatch pauses on it,
-forced work is priced, and the reason string now reaches the agent. The gaps that remain are
-that the work window is only enforced at booking/resume, every operation is folded into the
-trafficability-gated `outdoor` class, the documented GDD-on-trafficability gate is absent,
-and the wet half of the lens is under-exercised with several divergent wetness thresholds.
+Re-derived on 2026-12-28 from the current tree for
+`prompts/environmental-prompts/47-mud-trafficability-machine-wear-farmer.md`.
+Method: source reading plus fixed-seed runtime probes (`probes/probe-mud-trafficability.seed1.ts`,
+seed `"1"`). No live model provider was called.
 
-**No runtime probe was run in this re-audit** (per operator compute limits: no tests, no check
-chain, no season run). Every claim below is static: `[source-verified]` = read in this
-checkout, `[committed-artifact]` = committed doc/artifact, `[runtime-probed]` = none,
-`[historical]` = CHANGELOG/lat.md past change.
+Severity: **Critical** = breaks the loop or corrupts the economics; **High** = makes a
+documented mechanic unreachable or misreports a result; **Medium** = calibration or
+observability defect; **Low** = polish.
 
-Counts: previous audit 5 findings → **1 resolved, 2 partially resolved, 2 still present**;
-**17 new findings** (2 High, 9 Medium, 6 Low). Total open: 21.
+| ID | Severity | One-line finding |
+|---|---|---|
+| F-01 | Critical | `TRAFFICABILITY` is not a registered tool result code → `start_work_order` on frozen/saturated ground returns `HARNESS_ERROR` (`harness: true`) |
+| F-02 | High | `assessWorkWindow` ignores its `trafficable` argument for the `spray` verdict → spray reads open on frozen ground |
+| F-03 | High | The `mud-trafficability-machine-wear-farmer` lens is a 1-day opening-state patch with no tool calls and `proxy` unset |
+| F-04 | Medium | The WFPS 0.75 trafficability ceiling and the 0.85 compaction wet-base gate are unreachable on the opening loam (FC = 0.50 WFPS) |
+| F-05 | Medium | Mud uses `waterMm/fieldCapacityMm` while the gate uses plant-available fraction → a trafficable field can be "mud" at 2.5× wear; no multiplier on `get_field_status` |
+| F-06 | Medium | Mud has no direct breakdown-probability term (`machineBreakdownProbability` takes only regime/neglect/coldRisk) |
+| F-07 | Low | `lat.md/crops.md` claims GDD is gated on trafficability; `agronomy.ts` accrues GDD unconditionally |
+| F-08 | Low | The scheduler gates on the cached `field.trafficable` boolean while order creation gates on fresh `isTrafficable(field.soil)` |
+| F-09 | Low | Forcing frozen work still needs winter diesel; a full summer tank cannot take winter grade (`TANK_FULL`) — "push through frost" dead end |
+| F-10 | Low | `weatherWearDeltaPct` is a condition-point delta, not a percentage; pre-work wear is only in `get_observation`, not `get_field_status` |
 
-## Resolved since previous audit
+---
 
-- **F3 [Medium] Reason string is discarded → RESOLVED (agent-facing).** The reason is now
-  derived and published at every read: `get_field_status`
-  (`src/farmbench/tools/registry/observability.ts:639`), `get_drainage_status` (`:2510`),
-  the per-round field record (`src/farmbench/engine/observe-views.ts:3536`) and the
-  environmental derived block (`:2391`). `FieldState` still persists only the boolean, but
-  every reader recomputes from persisted soil, so no persisted copy is needed.
-  [source-verified]
+## F-01 (Critical) — `TRAFFICABILITY` is not a registered result code
 
-## Open findings
+**Where:** `src/farmbench/engine/work-windows.ts` (lines 224, 231, 254, 292 produce
+`code: 'TRAFFICABILITY'`), consumed by
+`src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` (line 1097-1107), checked
+by `src/farmbench/tools/tool-codes.ts#requireToolResultCode`.
 
-### High
+**What is wrong.** `workWindowGateForOrder(state, operation, ...)` returns
+`{code: 'TRAFFICABILITY'}` when the field is not trafficable. `TRAFFICABILITY` is **not** in
+`CANONICAL_TOOL_ERROR_CODES` / `TOOL_RESULT_CODES` (the table registers `LIGHTNING_WINDOW`,
+`SMOKE_RESTRICTED`, `WORK_WINDOW_CLOSED`, `FIELD_NOT_TRAFFICABLE`, `SOIL_SATURATED`,
+`FROZEN_GROUND`, but not `TRAFFICABILITY`). `requireToolResultCode` throws and the dispatcher
+classifies the call as a harness error.
 
-#### F6 [High] Work-window verdict is never enforced on initial dispatch or active work (new)
+`runtime-probed` (seed 1, F-001 frozen 0 °C):
 
-- **Where:** `src/farmbench/engine/scheduler/index.ts:969-1002` (active loop) and
-  `:1247-1253` (queued loop) vs `:1821, 1923` (resume only).
-- **Why:** `workWindowGateForDispatch` is called only on the two resume paths. Active and
-  queued orders are gated on `field.trafficable` alone, so smoke/lightning never pause or hold
-  them: a spray booked in the morning keeps running through a lightning window, and a queued
-  order can start in one. Booking checks (`field-work.ts:385`) cannot cover later phases.
-- **Fix:** call `workWindowGateForDispatch` in the active and queued loops; on a closed
-  verdict, pause/hold with its enabling tool exactly as the resume path does.
-- **Evidence:** [source-verified] (grep of `workWindowGate` call sites).
+```json
+start_work_order { operation: "till", fieldId: "F-001" }
+=> { "ok": false, "code": "HARNESS_ERROR", "harness": true,
+     "data": { "tool": "start_work_order",
+               "message": "tool start_work_order returned unregistered result code TRAFFICABILITY" } }
+```
 
-#### F8 [High] Documented GDD-on-trafficability gate is absent from the crop tick (new)
+Same result on saturated soil (water 200 mm). `plant_field` on the same frozen field returns
+the registered `FIELD_NOT_TRAFFICABLE` with `soilTrafficBlock: "frozen"`, so the two gates
+disagree.
 
-- **Where:** `src/farmbench/engine/agronomy.ts:1376-1392` (`cropGdd`),
-  `src/farmbench/engine/crop-completion.ts:1848-1903` (`advanceFieldCrop` →
-  `advanceCropStandTick`); `crop-zones.ts` and `phenology.ts` have no trafficability check.
-- **Why:** `lat.md/crops.md:48` states "GDD accrues only while the seedbed is trafficable and
-  the thermal gate is open". The code zeroes GDD only for no stand or a frost event, then
-  computes `quarterlyCropGdd` before trafficability is resolved (`agronomy.ts:1458-1472`).
-  Frozen or waterlogged days therefore bank heat units and grow the stand, so waiting for fit
-  has no development cost and the mud/frost consequence chain is weaker than documented.
-- **Fix:** pass the settled `trafficable` value (or `soilTrafficabilityReason(soil)`) into the
-  `cropGdd` calculation and zero/scale it when blocked; add a unit test that a frozen or
-  saturated day accrues no stand GDD.
-- **Evidence:** [source-verified] against the lat.md contract.
+**Why it matters.** Every operation that goes through `createOperationWorkOrder` — till,
+fertilize (via `createFertilizerWorkOrder` → `createOperationWorkOrder`), and any other
+non-plant/harvest booking — becomes a harness fault on the exact winter/wet states this lens
+exists to exercise. A harness fault is a non-rankable failure class in season scoring, so a
+trafficability-aware agent is punished for consulting the soil.
 
-### Medium
+**Fix.** In `src/farmbench/tools/tool-codes.ts`:
 
-#### F1 [Medium] Work-window mapping was narrow; it is now universal but only enforced at booking/resume (carried; partially resolved)
+```ts
+// CANONICAL_TOOL_ERROR_CODES / TOOL_RESULT_CODES / DOMAIN_REJECTION_CODES
+'TRAFFICABILITY',
+```
 
-- **Where:** `src/farmbench/engine/work-windows.ts:331-338`
-  (`workWindowOperationForOrder`), `src/farmbench/tools/registry-work-orders.ts:1058-1074`,
-  `src/farmbench/engine/scheduler/index.ts:1821, 1923`.
-- **Why:** the previous audit found that only spray and harvest mapped to a window verdict.
-  Now every operation maps (non-spray/harvest to `outdoor`) and `createOperationWorkOrder`
-  gates on live soil truth, so the mapping half is fixed. The enforcement half is not:
-  the verdict is not consulted on initial dispatch or active work (F6), and several order
-  creators still bypass it (`fertilise_field`, `apply_lime`, `terminate_crop`,
-  `irrigate_field`, `winterise_irrigation`). The prompt's caveat that "createWorkOrder still
-  maps only spray/harvest" is stale for this checkout.
-- **Fix:** finish the enforcement (F6) and route every field-work creator through one shared
-  window gate.
-- **Evidence:** [source-verified].
+or, better, map the code at the source in
+`src/farmbench/engine/work-windows.ts#assessWorkWindow`:
 
-#### F2 [Medium] Scheduler gates on a cached boolean (carried; previously High, still present)
+```ts
+const trafficCode = frozen ? 'FROZEN_GROUND' : 'SOIL_SATURATED';
+```
 
-- **Where:** `src/farmbench/engine/scheduler/index.ts:604` (`field?.trafficable ?? true`),
-  `:971, 1249, 1811, 1889`.
-- **Why:** dispatch never re-evaluates `isTrafficable(field.soil)`; it trusts the flag written
-  by the previous agronomy tick (scheduler runs before agronomy in `CANONICAL_SYSTEM_ORDER`,
-  `tick.ts:26-40`). Staleness is bounded to one phase and the machinery tick pauses frozen
-  work as a backstop (`machinery-system.ts:287-304`), which is why this re-audit rates it
-  Medium rather than High.
-- **Fix:** re-evaluate `isTrafficable(field.soil)` (plus the drainage reopen and flood check
-  used by agronomy) at dispatch and keep the persisted flag for reporting.
-- **Evidence:** [source-verified].
+with `assessWorkWindow` receiving the soil reason (or `workWindowGateForOrder` looking up
+`soilTrafficabilityReason(field.soil)` and substituting). Register `FROZEN_GROUND` /
+`SOIL_SATURATED` are already in the code table.
 
-#### F7 [Medium] Every non-spray/harvest operation is trafficability-gated, including non-soil work (new)
+**Regression test.** With F-001 at `temperatureC: 0`, `start_work_order {operation:'till'}`
+must return `ok: false`, a registered domain code, `harness: false`, and an `enablingTool`.
 
-- **Where:** `src/farmbench/engine/work-windows.ts:331-338`
-  (`workWindowOperationForOrder`), `:228-234, 278-295` (`outdoor` verdict);
-  `src/farmbench/tools/registry-work-orders.ts:1058-1074`.
-- **Why:** the mapping sends `construct`, `haul`, `transport_machine`, `unload_grain`,
-  `verify_field`, `milking`, `store_grain` and `draw_grain` (`WORK_ORDER_OPERATIONS`,
-  `scheduler/work-orders.ts:71-101`) to `outdoor`, which closes on trafficability. On frozen
-  ground `createOperationWorkOrder` refuses them all (e.g. hauling grain or building a
-  structure in winter) unless the caller forces with `trafficOverride`, which then applies a
-  mud/frozen wear uplift to a pass that never contacts soil. Dedicated tools exist for most of
-  these actions, which is why this is Medium rather than High.
-- **Fix:** map non-soil operations to a verdict class without the trafficability leg (or
-  only apply the field gate when the operation names a soil-contacting effect).
-- **Evidence:** [source-verified].
+**Evidence class:** `runtime-probed` + `source-verified`.
 
-#### F10 [Medium] Work-window readouts misreport the spray verdict (new)
+---
 
-- **Where:** `src/farmbench/engine/observe-views.ts:2254, 2387, 3720`;
-  `src/farmbench/tools/registry/observability.ts:2395, 2831`;
-  `src/farmbench/tools/registry/work-windows.ts` `read`; default at
-  `work-windows.ts:200` (`sprayTrafficable ?? true`).
-- **Why:** callers pass the field flag as the positional `trafficable` argument but not as
-  `sprayTrafficable`, so the spray verdict checks only smoke/lightning. On an untrafficable
-  field the observation/readout says spray is open while `spray_field`'s booking gate
-  (`field-work.ts:196-205`) refuses it.
-- **Fix:** pass `{ sprayTrafficable: trafficable }` (and the event window) in every
-  `assessWorkWindow` readout, or make `sprayTrafficable` default to the `trafficable`
-  argument instead of `true`.
-- **Evidence:** [source-verified].
+## F-02 (High) — `assessWorkWindow` ignores `trafficable` for the spray verdict
 
-#### F11 [Medium] Manual resume/activation and the Night resume plan are trafficability-blind (new)
+**Where:** `src/farmbench/engine/work-windows.ts#assessWorkWindow` (line 200:
+`const sprayTrafficable = resolvedOptions.sprayTrafficable ?? true;`), called without options
+from `src/farmbench/tools/registry/work-windows.ts:48`,
+`src/farmbench/engine/observe-views.ts:3231` (`projectWeatherView`) and
+`src/farmbench/tools/registry-work-orders.ts:1097`
+(`workWindowGateForOrder(state, operation, trafficable)`).
 
-- **Where:** `src/farmbench/tools/registry/scheduler.ts:409` (`activate_work_order`), `:1227`
-  (`get_work_order_resume`), `:1390` (`resume_work_order`), `:1492`
-  (`get_night_resume_plan`) → `resumeContextFor` `:1545-1568` →
-  `workWindowGate(state, 'outdoor')` with `trafficable` default `true`
-  (`work-windows.ts:191, 304-329`).
-- **Why:** the TRAFFICABILITY hold in `autoResumeDecision` (`carry-over.ts:665-691`) cannot
-  fire on these paths even when `field.trafficable` is false. The tool reports the order
-  resumed; the next dispatch tick pauses it again. The readout and the decision disagree.
-- **Fix:** pass `field?.trafficable ?? true` into the `workWindowGate` call in
-  `resumeContextFor`, and add a `trafficable` key to the resume-condition vocabulary
-  (`carry-over.ts:125-132`).
-- **Evidence:** [source-verified].
+**What is wrong.** The positional `trafficable` argument defaults the harvest and outdoor
+verdicts but is never used to default `sprayTrafficable`. `runtime-probed`: on a frozen field,
+`manage_work_windows {action:'read', fieldId:'F-001'}` reports harvest/outdoor `closed` /
+`TRAFFICABILITY`, but spray `marginal` / `OK`. The same wrong spray verdict is what
+`get_observation`'s `weather.workWindow` publishes and what `get_field_microclimate` returns.
+`createOperationWorkOrder`'s window gate therefore cannot close a `spray` booking on
+trafficability (the dedicated `workWindowBlock` in `spray_field` passes the option explicitly
+and does block, so the two gates disagree).
 
-#### F9 [Medium] Four different wetness thresholds define "too wet" (new)
+**Fix.**
 
-- **Where:** `src/farmbench/engine/soil.ts:404, 412` (PAW 0.85 / WFPS 0.75);
-  `src/farmbench/engine/tile-drainage.ts:412` (0.95 of available span);
-  `src/farmbench/engine/machinery.ts:159` (`waterMm/fieldCapacityMm` 0.85);
-  `src/farmbench/engine/soil-grading.ts:108` and `crop-operations.ts:459` (WFPS 0.85);
-  `lat.md/weather.md:80` ("~95% field-capacity wet threshold").
-- **Why:** the same physical concept is priced by four independent numbers. For loam
-  (FC 200, WP 80) the traffic gate blocks at 182 mm while mud wear starts at 170 mm, and the
-  doc's 95%-of-capacity description matches none of them. An agent cannot reason about "too
-  wet" from one number.
-- **Fix:** export one `fieldWetnessVerdict(soil)` authority in `soil.ts` and use it in the
-  gate, wear, tile reopen and compaction; update `lat.md/weather.md` to the real threshold
-  and register it as a provisional constant.
-- **Evidence:** [source-verified].
+```ts
+// src/farmbench/engine/work-windows.ts#assessWorkWindow
+const sprayTrafficable = resolvedOptions.sprayTrafficable ?? trafficable;
+```
 
-#### F12 [Medium] Mud/cold wear constants are unregistered and the seasonal swing is 8× (new)
+and add a unit test pinning `assessWorkWindow(state, false).spray.code === 'TRAFFICABILITY'`.
 
-- **Where:** `src/farmbench/engine/machinery.ts:158-175` (`MUD_WEAR_MULTIPLIER` 2.5,
-  `FROZEN_WEAR_MULTIPLIER` 1.6, `COLD_WEAR_MULTIPLIER` 4, the literal `0.5` at
-  `machinery-system.ts:439`), `machinery.ts:276-279` (5-point cap).
-- **Why:** none of these appears in `PROVISIONAL_REGISTER`, `SOURCE_REGISTER` or
-  `CALIBRATION_BANDS` (grep). The non-freezing base is `0.5` against `COLD_WEAR_MULTIPLIER` 4,
-  an 8× wear swing between summer and freezing weather from one magic literal plus one
-  exported constant, and the 5-point cap clips the 9.6× combined multiplier on ordinary
-  multi-hour passes.
-- **Fix:** name the non-freezing base constant, tag all wear/traffic values in the
-  provisional register with a calibration band, and re-check the cap against a full-day pass.
-- **Evidence:** [source-verified].
+**Evidence class:** `runtime-probed` + `source-verified`.
 
-#### F13 [Medium] Wear attribution fields are wrong or dead (new)
+---
 
-- **Where:** `src/farmbench/engine/machinery.ts:286-293`;
-  `src/farmbench/engine/machinery-system.ts:197-199, 499, 523`.
-- **Why:** `mudWorkHours` increments whenever `weatherMultiplier > 1` (frozen-only and
-  forced-only work included), so the alert "mud-work hours … check trafficability"
-  (`observe-alerts.ts:1687-1694`) misattributes frozen work. `weatherWearDeltaPct` is a
-  condition-point delta times 10,000, not a percent. `MachineWeatherContext.trafficabilityReason`
-  is written but never read, and `appliedWearMultiplier` is written but never read.
-- **Fix:** split counters by cause (`mudHours`, `frozenHours`, `forcedHours`), publish the
-  actual applied multiplier, scale percentage fields by 100, and delete or consume the dead
-  fields.
-- **Evidence:** [source-verified] (grep of readers).
+## F-03 (High) — the 365-day lens is a 1-day opening-state patch
 
-#### F4 [Medium] Uplift constants are private and cash uplift only applies to forced orders (carried; partially resolved)
+**Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts:1058-1066`
+(`fieldLens('mud-trafficability-machine-wear-farmer', ...)`),
+`#fieldLens` (448), `src/farmbench/runner/scenario-library.ts:902`
+(`horizonDays = days ?? spec.horizonDays ?? 1`), `src/farmbench/runner/lifecycle-drivers.ts:956-959`
+(`runPhaseLoop(driverId, seed, days, [], options)`).
 
-- **Where:** `src/farmbench/engine/machinery.ts:158-175`;
-  `src/farmbench/engine/scheduler/index.ts:2553-2569`.
-- **Why:** the soil-driven uplift now applies to *condition* wear on every pass
-  (`machinery-system.ts:360-366, 497-528`), which fixes half of the previous finding. But the
-  constants (except `COLD_WEAR_MULTIPLIER`) are still private, no readout quotes them, and
-  the scheduler's cash wear posting still only builds a weather context for forced orders
-  (`:2553`), so a wet-but-trafficable pass loses condition without the matching ledger cost.
-- **Fix:** export and publish the constants with a projected cents/wear quote on
-  `get_action_capacity`, and pass the soil context into `postWorkOrderCosts` for every pass.
-- **Evidence:** [source-verified].
+**What is wrong.**
 
-#### F14 [Medium] The committed mud lens's machine-wear arm is inert (new)
+1. The spec passes `{ compaction: 0, condition 95, resaleValueCents: 500_000 }` vs
+   `{ compaction: 0.95, condition 25, resaleValueCents: 150_000 }`; no tool steps, no
+   `horizonDays`.
+2. `runLensCounterfactual` runs `horizonDays = 1` with `chores = []` (zero tool calls).
+3. `proxy` is not set, so `runLensCounterfactual` reports the row as a real NAV delta.
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts:1053-1059`
-  (`fieldLens('mud-trafficability-machine-wear-farmer', 'field.compaction + machine wear',
-  { compaction: 0, ...SOUND }, { compaction: 0.95, ...WORN }, ...)`), with `SOUND`/`WORN`
-  at `:772-773` and `patchFirstField` at `:258-267`.
-- **Why:** `SOUND`/`WORN` carry `condition` and `resaleValueCents`, which are machine fields. `fieldLens` spreads them onto a *field*, and `FieldState` has neither member
-  (`state/field-state.ts:33-120`) and no reader prices a field `condition`. Only
-  `compaction` moves NAV, so the lens named after machine wear prices no machine wear.
-- **Fix:** compose the lens from `fieldTransform(compaction)` plus `machineTransform(SOUND|WORN)`
-  (or relabel the seam to `field.compaction` only) and regenerate the reference artifact.
-- **Evidence:** [source-verified] source + [committed-artifact] the recorded entry
-  (`docs/reference/scripted-year-baseline.json`, `deltaCents: 57414`, `pass: true`, seed 3).
+`runtime-probed` (seed 1):
 
-#### F15 [Medium] Zone-level trafficability is ignored (new)
+```json
+{ "carefulNavCents": 22053421, "controlNavCents": 21998036,
+  "navDeltaCents": 55385, "cashDeltaCents": 0, "pass": true }
+```
 
-- **Where:** `src/farmbench/engine/agronomy.ts:1458-1472` (field soil only);
-  `src/farmbench/engine/scheduler/index.ts` zone dispatch; `machinery-system.ts:159-202`
-  (field soil for wear).
-- **Why:** realism runs carry live `zoneSoils`, but there is no per-zone trafficable state and
-  no zone-scoped order gate. A wet zone inside a trafficable field is worked and worn at the
-  field mean, even though zone soils are the settlement truth for zoned crops
-  (`advanceAllZones`).
-- **Fix:** derive a per-zone trafficability verdict from `zoneSoils` and gate zone-scoped
-  orders and wear on the selected zones.
-- **Evidence:** [source-verified].
+The delta is the opening machine mark, not a season outcome. The 365-day reward/penalty
+question is unanswered.
 
-#### F16 [Medium] Work-order fuel and wear settle on two unreconciled channels (new, adjacent to lens)
+**Fix.** Immediately set `proxy: true` on the spec (last argument of `lensSpec`), or replace
+`fieldLens(...)` with a `pairedLens(...)` supplying `horizonDays: 365` and a chore set that
+(1) plants/tills, (2) forces one wet-day pass via `trafficOverride`, and (3) waits for
+trafficability in the careful arm. Add a 5-day regression test asserting careful NAV > control
+NAV from actual wear/fuel.
 
-- **Where:** `src/farmbench/engine/scheduler/index.ts:2159-2196` (wear cash to `repairs`,
-  fuel expense), `src/farmbench/engine/machinery.ts:1345-1375` (`fuel`/`inventory` posting),
-  `src/farmbench/engine/machinery-system.ts:402-408, 497-528` (tank draw + condition loss),
-  `src/farmbench/tools/registry/machinery-logistics.ts:1079-1097` (refuel books
-  `fuel_expense`/`inventory`).
-- **Why:** the same progressed hours both lower machine condition and book a repairs cash
-  expense, and the same litres are expensed at refuel and again at burn while the tank is
-  drawn separately. No reconciliation between the channels was found. This is a static
-  inference, not a measured net effect, and it is not traffic-specific.
-- **Fix:** pick one recognition point for fuel (purchase or consumption) and one for wear
-  (cash accrual or condition), reconcile tank/inventory/expense in an invariant, and add a
-  replay probe.
-- **Evidence:** [source-verified] code paths; net effect unproven without a run.
+**Evidence class:** `runtime-probed` + `source-verified`.
 
-#### F5 [Medium] No paired wait-vs-force lens (carried; still present)
+---
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`.
-- **Why:** the only mud entry (`mud-trafficability-machine-wear-farmer`) compares firm
-  versus muddy openings on a one-day NAV proxy; no lens prices waiting for fit against forcing
-  the pass, and the harness defaults to a one-day horizon (`scenario-library.ts:896-915`).
-- **Fix:** add a `traffic_wait`/`traffic_force` pair with a saturated-soil opening transform,
-  a multi-day horizon and a NAV metric; publish fuel, wear and yield deltas.
-- **Evidence:** [source-verified] registry + [committed-artifact] baseline.
+## F-04 (Medium) — WFPS ceilings are unreachable at the shipped texture
 
-### Low
+**Where:** `src/farmbench/engine/soil.ts#TRAFFICABILITY_MAX_WFPS` (412) and
+`#fieldWaterFilledPoreSpace` (417), vs `#saturationWaterMm` (344) which is
+`saturation × 1000`; `src/farmbench/engine/crop-operations.ts#compactionAfterPass` (460-467)
+uses `wfps > 0.85`.
 
-#### F17 [Low] `field.trafficOverride` is read but never written (new)
+**What is wrong.** For the opening loam (`saturation: 0.4`, `fieldCapacityMm: 200`), pore
+volume is 400 mm and WFPS at field capacity is 0.50. `TRAFFICABILITY_MAX_WFPS = 0.75` needs
+300 mm (1.5× field capacity); the compaction gate (`> 0.85`) needs 340 mm. Normal drainage and
+rain keep water below 200 mm, so neither fires; trafficability is then effectively
+`frozen || PAW >= 0.85`, contradicting `lat.md/crops.md#Soil`'s description of the "live
+WFPS ceiling" that stops a soaked profile.
 
-- **Where:** `src/farmbench/engine/agronomy.ts:1471`, `state/field-state.ts:46`.
-- **Why:** no tool, scenario or runner sets the field-level override; only per-order
-  `trafficOverride` exists. The branch is unreachable except by hand-edited state.
-- **Fix:** remove the field-level branch, or expose it on a field tool.
-- **Evidence:** [source-verified] (grep over `src/`).
+**Fix.** Scale the ceiling to the field's own capacity, e.g.
+`wfpsThreshold = 0.55` (≈ 220 mm here) or compare `waterMm / fieldCapacityMm` (0.85–0.95).
+Update `TRAFFICABILITY_MAX_WFPS`/tests together, and gate `compactionAfterPass` from the same
+helper.
 
-#### F18 [Low] `install_tile` is named as the enabling tool for frozen ground (new)
+**Evidence class:** `runtime-probed` + `source-verified`.
 
-- **Where:** `src/farmbench/engine/work-windows.ts:249, 274, 292`.
-- **Why:** any TRAFFICABILITY verdict names `install_tile`, but drainage cannot thaw frozen
-  ground; the agent is pointed at an irrelevant tool. The reason string is available at the
-  call sites but not passed.
-- **Fix:** name `advance_one_day`/`get_field_status` when `soilTrafficabilityReason` is
-  `frozen`, and `install_tile` only when saturated.
-- **Evidence:** [source-verified].
+---
 
-#### F19 [Low] `predictedClearTick` is not a usable forecast (new)
+## F-05 (Medium) — mud band and trafficability gate disagree; no multiplier on `get_field_status`
 
-- **Where:** `src/farmbench/tools/registry/scheduler.ts:146-185`,
-  `src/farmbench/engine/scheduler/carry-over.ts:506-530`.
-- **Why:** the forecast holds soil temperature and only adds precipitation (no ET or
-  drainage), and it returns the 0–6 array index as `tick`, not an absolute tick. A paused
-  order with no resume conditions reports tick 0 as "clear" immediately.
-- **Fix:** integrate the soil-water budget and return absolute ticks, or remove the field
-  until it is honest.
-- **Evidence:** [source-verified].
+**Where:** `src/farmbench/engine/machinery.ts#MUD_WEAR_WATER_FRACTION` (147) and
+`weatherWearMultiplier` (166), vs `src/farmbench/engine/soil.ts#soilTrafficabilityReason`
+(466); `src/farmbench/engine/observe-views.ts:5440` publishes `workWearMultiplier` only in
+`get_observation` field blocks.
 
-#### F20 [Low] `trafficableSourceTick` is stamped at read time (new)
+**What is wrong.** `MUD_WEAR_WATER_FRACTION = 0.85` is `waterMm / fieldCapacityMm`, whereas
+the gate uses `plantAvailableWaterFraction >= 0.85`. On the loam that means mud begins at
+170 mm and the block at 182 mm. `runtime-probed`: `waterMm 175` is `trafficable` yet pays
+2.5× wear (0.125 vs 0.050 pts/h) and `mudWorkHours: 5.66` with no override. `get_field_status`
+does not publish `workWearMultiplier`, so the agent cannot see the mud band before working.
 
-- **Where:** `src/farmbench/engine/observe.ts:4439-4440` (doc at `:1038-1041`).
-- **Why:** it claims to be the tick of the agronomy pass that wrote the flag, but it is the
-  current clock; `FieldState` persists no source tick, so a mid-phase read is off by one and
-  a restored state cannot know the true write tick.
-- **Fix:** persist the source tick on the field when agronomy writes the flag, or rename the
-  fields to observation time.
-- **Evidence:** [source-verified].
+**Fix.** Derive `muddy` from the same `plantAvailableWaterFraction(soil)` (or expose a
+`mudRisk` band on the field read), and add `workWearMultiplier` / `terrainFuelUpliftPct` to
+`get_field_status` (reusing the helpers already used in `observe-views.ts`).
 
-#### F21 [Low] Contradictory `trafficable`/`trafficabilityReason` pairs are unexplained (new)
+**Evidence class:** `runtime-probed` + `source-verified`.
 
-- **Where:** `src/farmbench/engine/agronomy.ts:1447-1472`,
-  `src/farmbench/tools/registry/observability.ts:588, 639`.
-- **Why:** `trafficable: true` with `reason: 'saturated'` (tile-reopen or field override) and
-  `trafficable: false` with `reason: 'trafficable'` (active flood) are both possible; the
-  tool publishes neither the deciding input nor `trafficOverride`.
-- **Fix:** publish `trafficableBecause` and the active flood/override flags beside the flag.
-- **Evidence:** [source-verified].
+---
 
-#### F22 [Low] `trafficOverride` is accepted only on some operations (new)
+## F-06 (Medium) — no direct mud contribution to breakdown probability
 
-- **Where:** `src/farmbench/tools/registry/field-work.ts` (spray `:385`, harvest `:683`);
-  `registry-work-orders.ts:830, 1279`; `registry-work-order-planting.ts:672`;
-  `registry-work-order-harvest.ts:239`.
-- **Why:** plant/harvest/generic operations can force a pass, but `spray_field`,
-  `fertilise_field`, `apply_lime`, `terminate_crop` and `irrigate_field` have no override, so
-  an agent cannot choose to accept the extra wear/fuel for those operations even though the
-  dispatch gate pauses them all the same.
-- **Fix:** accept and stamp `trafficOverride` consistently across field-work verbs (or
-  refuse it consistently), and echo it when ignored.
-- **Evidence:** [source-verified].
+**Where:** `src/farmbench/engine/machinery.ts#machineBreakdownProbability` (304-325),
+`src/farmbench/engine/machinery-system.ts:420-445` (uplift object) and
+`#tillageImplementBreakageHazard` (487-508).
+
+**What is wrong.** The uplift object has exactly `{ inRegime, neglectUplift, coldRisk }`.
+Muddy/frozen work only raises future `breakdownHazard` indirectly by lowering condition. A
+chance-based mud failure (shear pin, structural break) does not exist; the tillage implement
+break curve ignores `weatherWearMultiplier`.
+
+**Fix.** Add `trafficRiskUplift` to the uplift object and to `machineBreakdownProbability`,
+computed from `weatherWearMultiplier(weather)` (e.g. `0.05 × (multiplier − 1)`), and pass the
+same weather context into `tillageImplementBreakageHazard`. Pin with a `runtime-probed` test on
+a forced saturated pass.
+
+**Evidence class:** `source-verified` + `runtime-probed` (context reachable).
+
+---
+
+## F-07 (Low) — GDD is not gated on trafficability despite the doc
+
+**Where:** `src/farmbench/engine/agronomy.ts:1408-1422` (`const cropGdd = field.cropStand ===
+undefined || frost ? 0 : quarterlyCropGdd(...)`), `lat.md/crops.md#Crop development`.
+
+**What is wrong.** The doc says "GDD accrues only while the seedbed is trafficable and the
+thermal gate is open". `trafficable` is computed at line 1500 after `cropGdd` is computed and
+is never used by it. A waterlogged stand keeps accruing thermal time.
+
+**Fix.** Either gate: `const cropGdd = ... || !trafficable ? 0 : quarterlyCropGdd(...)`
+(move the `trafficable` computation above), or delete the sentence from the doc.
+
+**Evidence class:** `source-verified` + `doc-verified`.
+
+---
+
+## F-08 (Low) — scheduler reads the cached boolean; order tools read live soil
+
+**Where:** `src/farmbench/engine/scheduler/index.ts:986, 1264, 1834, 1912`
+(`!field.trafficable`), vs `src/farmbench/tools/registry-work-orders.ts:1100`
+(`isTrafficable(field.soil)`).
+
+**What is wrong.** The agronomy pass rewrites `field.trafficable` every quarter-day tick
+(`agronomy.ts:1497-1600`), so the cached flag is current to one tick. A tool that mutates
+`field.soil` (or a scheduler pass ordered before agronomy) can see a stale flag.
+`runtime-probed`: forcing `trafficable: false` while soil stayed moist was overwritten true by
+the agronomy pass and the order ran.
+
+**Fix.** Introduce one helper `isFieldWorkable(field) = field.trafficable ||
+isTrafficable(field.soil)` and use it in both the scheduler and the order tools; keep the
+agronomy write as the cached projection.
+
+**Evidence class:** `runtime-probed` + `source-verified`.
+
+---
+
+## F-09 (Low) — forcing frozen work has a winter-diesel dead end
+
+**Where:** `src/farmbench/engine/scheduler/machine-capability.ts` (`COLD_START_REFUSED`),
+`src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` (`TANK_FULL`).
+
+**What is wrong.** `runtime-probed`: frozen field + `trafficOverride: true` + the opening full
+summer tank → `activate_work_order` returns `COLD_START_REFUSED` ("summer diesel cannot start
+a cold machine"). The opening tank (250 L) is full and `refuel` refuses to switch grade
+(`TANK_FULL`) because no drain tool exists. The only way to work frozen ground is to have
+burned the tank down first (e.g. after summer work) and then refuel winter.
+
+**Fix.** Add a bounded `drainFirst` option to `refuel` (disposal charge) or a `drainTank`
+action, and mention the requirement in the `COLD_START_REFUSED` payload alongside
+`enablingTool: refuel`.
+
+**Evidence class:** `runtime-probed` + `source-verified`.
+
+---
+
+## F-10 (Low) — `weatherWearDeltaPct` name and publishing
+
+**Where:** `src/farmbench/engine/machinery.ts:271-274`; `observe-views.ts:4009, 5440`;
+`src/farmbench/tools/registry/machinery.ts:784-785`.
+
+**What is wrong.** The field is `wearPoints - baseWear` in condition points, not a percentage
+(runtime: 2.5049 for a 4.29-point loss). `workWearMultiplier`/`terrainFuelUpliftPct` are
+published only in `get_observation`'s field blocks, not `get_field_status`; the pre-work
+multiplier is also not scaled by an override an agent might pass.
+
+**Fix.** Rename to `weatherWearDeltaPoints` (keep the old key as alias), or multiply by 100;
+add the field-level multiplier to `get_field_status`.
+
+**Evidence class:** `runtime-probed` + `source-verified`.
+
+---
+
+## Resolved since the matching audit (recorded, not re-opened)
+
+- **F-03 (prior, partial) — harvest/work window trafficability**: `workWindowOperationForOrder`
+  now routes every operation into `spray`/`harvest`/`outdoor`, so a `till`/`fertilize`
+  booking on frozen ground reaches the window gate instead of bypassing it
+  (`runtime-probed`: `start_work_order` on frozen returns a trafficability verdict, not an
+  open window).
+- **Night frozen pause consults soil truth**: `createMachinerySystem` checks
+  `soilTrafficabilityReason(field.soil) === 'frozen'` at the wear pass and skips wear for a
+  paused frozen order (`machinery-system.ts:280-310`), so no wear is posted while frozen
+  (`runtime-probed`: frozen mid-order leaves condition/engine hours/fuel unchanged).
+- **Remaining high-priority caveat (confirmed)**: order creation still has no route-level
+  `TRAFFICABILITY` code (F-01) and the scheduler gates on the cached boolean (F-08).
+
+---
+
+## Implementation status (2026-12-30)
+
+All findings were implemented at the root cause in the current tree and verified with
+targeted checks. No full test suite or golden/reference regeneration was run.
+
+| ID | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F-01 | Critical | Implemented and verified | `src/farmbench/tools/tool-codes.ts` registers `TRAFFICABILITY` in `TOOL_RESULT_CODE_LITERALS` and `DOMAIN_REJECTION_CODES`; `workWindowGateForOrder` returns it with `enablingTool: install_tile`. | `bun test tests/unit/engine/w8-environmental-readiness.test.ts` → *frozen and saturated till bookings are registered domain rejections*: `code === 'TRAFFICABILITY'`, `isDomainRejectionCode(code)` true, `enablingTool` present. |
+| F-02 | High | Implemented and verified | `src/farmbench/engine/work-windows.ts#assessWorkWindow`: `sprayTrafficable = resolvedOptions.sprayTrafficable ?? trafficable`. | same test file → *spray work window honours trafficability*: `assessWorkWindow(state,false).spray.code === 'TRAFFICABILITY'` and `manage_work_windows read` reports spray closed. |
+| F-03 | High | Implemented and verified | `src/farmbench/runner/lifecycle-drivers-environmental.ts` marks the lens `proxy: true` and labels the seam `field.compaction + machine wear (opening-state proxy)`. | same test file → *mud-trafficability lens is flagged as an opening-state proxy*. |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/soil.ts#TRAFFICABILITY_MAX_WFPS` recalibrated `0.75 → 0.50` (reachable at field capacity); `src/farmbench/engine/crop-operations.ts#compactionAfterPass` uses plant-available fraction `>= 0.85` when capacity/wilting are present (WFPS `> 0.85` only as legacy fallback). | same test file → *mud wear shares the trafficability PAW basis and wet compaction is reachable* (loam at FC non-trafficable; `wetBase` 0.25). |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/machinery.ts#MachineWeatherContext.plantAvailableWaterFraction` + `weatherWearMultiplier`/`terrainFuelUplift` prefer PAW; `machinery-system.ts#workWeatherContext`, `observe-views.ts` wear context; `observability.ts#get_field_status` publishes `workWearMultiplier`, `terrainFuelUpliftPct`, `mudRisk`, thresholds and `daysToTrafficable`. | same test file → *get_field_status publishes pre-work wear and thresholds…* plus the mud PAW basis assertion. |
+| F-06 | Medium | Implemented and verified | `src/farmbench/engine/machinery.ts#trafficRiskUplift` and `machineBreakdownProbability` traffic-risk term; `machinery-system.ts` passes `trafficRiskUplift(weather)` into the roll and passes weather context to `tillageImplementBreakageHazard`. | same test file → *mud raises breakdown probability and tillage implement breakage*. |
+| F-07 | Low | Implemented and verified | `lat.md/crops.md#Crop development` aligned to behavior (GDD is thermal-gate only); `lat.md/weather.md` threshold wording updated. | doc-verified; no runtime change. |
+| F-08 | Low | Implemented and verified | `src/farmbench/engine/tile-drainage.ts#fieldWorkable` (live soil + tile reopen, flood blocks); used by `scheduler/index.ts#schedulerFieldWorkable` (all four gates + dispatch window), `tools/registry-work-orders.ts`, `tools/registry-work-order-planting.ts`, `tools/work-window-gates.ts`. | same test file → *fieldWorkable prefers live soil and respects flood*. |
+| F-09 | Low | Implemented and verified | `src/farmbench/tools/registry/machinery-logistics.ts#refuel` `drainFirst` disposal + `TANK_FULL` hint; `src/farmbench/engine/scheduler/machine-capability.ts` `COLD_START_REFUSED` `operationalHint`. | same test file → *forcing frozen work can swap a full summer tank for winter grade* (`drainFirst: true` → `OK` → activation `OK`). |
+| F-10 | Low | Implemented and verified | `src/farmbench/engine/machinery.ts` persists`weatherWearDeltaPoints` alongside the legacy `weatherWearDeltaPct` alias; `tools/registry/machinery.ts` publishes both; `observability.ts` publishes field-level multipliers. | same test file → *get_field_status publishes pre-work wear and thresholds…* asserts `weatherWearDeltaPoints === 0`. |
+
+### Behaviour changes recorded
+
+- The mud wear band now uses the same plant-available water fraction as the trafficability
+  gate: a trafficable loam at `waterMm = 175` (PAW ≈ 0.79) no longer pays the 2.5× mud wear;
+  saturated ground (PAW ≥ 0.85) does, and forced saturated passes pay 2.5 × 1.5 = 3.75×.
+- `TRAFFICABILITY_MAX_WFPS` is `0.50`, so the published `trafficabilityMaxWfps` field changed
+  from `0.75` to `0.5`.
+- `get_field_status` now includes `trafficabilityMaxWfps`, `trafficabilityMaxWaterFraction`,
+  `daysToTrafficable`, `workWindow`, `workWearMultiplier`, `terrainFuelUpliftPct`, `mudRisk`
+  and the wet-ground `dryBeforeWork` hint.
+- 21-day auto-cancel responses now include `fieldId` and `soilTrafficBlock` so the agent can
+  distinguish weather from a bug.
+
+### Design boundaries (stage-doc ideas, not findings)
+
+These are documented design choices rather than defects, so they were kept as-is to avoid
+changing unrelated seeded references: the work-window seam is opt-in per `lat.md/weather.md`;
+the queued-order notice and the 5-point per-tick wear cap retain their current shape; and the
+forced-pass penalty is machine-only (as `lat.md/machinery-labor.md` states).

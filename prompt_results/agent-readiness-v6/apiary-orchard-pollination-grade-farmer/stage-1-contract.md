@@ -1,90 +1,51 @@
 # Stage 1 — Contract
 
-**Strategy question:** can the agent expose a pollination contract that publishes a bloom
-window and required hive count, reserve colonies once, and charge the documented booking fee
-**for the perennial fruit block**?
+**Scope:** the pollination contract exposes its bloom window and required hive count, reserves colonies once, and charges the documented booking fee.
 
-**Stage verdict: NOT FUNCTIONAL for the orchard.** The public tool, handler, fee and once-key
-machinery are live and correct for annual flowering crops, but no contract offer can be
-generated for a block field, so no colonies are seamed to the orchard and settlement always
-takes the `booking` branch. Finding F106-03 (Critical); F106-05 (Medium) also blocks opening.
+Audit context: seed `apiary-orchard-audit-106`, ruleset `realism_v1`, default opening (`buildStartingState`, $100,000 cash, no apiary, no block), horizon 365 days / `yearIndex` 0, no runtime probe.
 
-All claims below are **source-verified** (static trace; dispatcher not re-probed).
+## Verdict
 
-## Evidence matrix
+**Partial — fully functional for annual `cropStand` fields; not functional for a perennial orchard block.**
 
-| Claim | Source symbol (current) | Class | Result |
-| --- | --- | --- | --- |
-| One provider-visible mutation tool carries every contract action | `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries` (`:42-54`), `#invokeApiaryTool` (`:13-38`) | source-verified | Pass — single `manage_bees` entry, order 82, domain `apiary`, phase `M/A/E`; `offers`/`accept_contract`/`cancel_contract`/`inspect_contracts` routed to `manageApiaryContracts` |
-| Schema admits contract arguments and aliases | `src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` (`:1199-1274`), `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (`:844-905`) | source-verified | Pass — `fieldId`, `cropId`, `colonyId`, `offerId`, `hiveCount`, `standPlanId`, `site` present; generated closed schema |
-| Tool reachable from a fresh opening | `src/farmbench/tools/registry.ts#availableToolsForState` (`:1053-1088`), `#isAgentAdmitted` (`:962-964`) | source-verified | Pass — no apiary prerequisite; `manage_bees` not in `LIVESTOCK_ONLY_TOOLS`; establishing colonies is catalog-gated but reachable (`registry-livestock-bees.ts:273-334`) |
-| Bloom window + required hive count are published | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#pollinationOffers` (`:71-135`, `:176-190`) | source-verified | **Fail for orchard** — window/acres/`requiredHives` come only from a field's annual `cropStand` with `pollinationSensitivity > 0`; a block field has no `cropStand` |
-| Calendar fallback can be targeted at a field | `registry-apiary-contracts.ts#pollinationOffers` (`:194-207`), `#manageApiaryContracts` (`:234-241`, `:507-519`) | source-verified | **Fail** — fallback has no `fieldId`/`cropId`/`requiredHives`/`acres`; `accept_contract` seams colonies only when `offer.fieldId !== undefined`; asking for a `fieldId` on the fallback path returns `[]` (`:192`) |
-| Colonies reserved once, fee charged once | `registry-apiary-contracts.ts:414-451` (`maxHives`/live-colony cap + reserved set), `:467-469` (25% deposit), `:520-551` (`pollinationDepositOnceKey`); `src/farmbench/engine/apiary-booking-fee.ts#POLLINATION_BOOKING_FEE_SHARE` (0.25) | source-verified | Pass — caller `hiveCount` cannot exceed living unreserved colonies; deposit once-keyed |
-| Settlement of the contract | `src/farmbench/engine/bees.ts#createApiarySystem` (`:1695-1877`, `:1912-1949`) | source-verified | Pass for fee, **fail for delivery on a block** — `deliveredColonyIds` (`:1712-1736`) requires a seam `fieldId`, a `cropStand` with `pollinationSensitivity > 0`, and a flowering stage |
-| Invariants survive the tick | `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` (`:763-842`) | source-verified | Pass — settled contracts no longer require live colonies; `settlementCents` recomputed from kind/fee factor |
-| Observation discloses offers | `registry-apiary-contracts.ts#manageApiaryContracts` `offers` (`:226-253`), `inspect_contracts` (`:219-225`); `get_perennial_status` (`registry/perennial-blocks.ts:609-706`) | source-verified | Partial — offers are queryable via `manage_bees`, but they never name the orchard field; perennial bearing/horizon is disclosed separately |
+The contract machinery is exposed, reachable, executed and settled for annual pollination-dependent stands. The prompt's narrow strategy requires a *perennial block* contract; a dedicated block field has no `cropStand`, block fields cannot be planted (`BLOCK_FIELD_OCCUPIED`), and `pollinationOffers` skips any field without a `cropStand`. No bloom window, `requiredHives`, or `accept_contract` path can therefore originate for the orchard block. (F106-03)
 
-## Complete trace
+## Gate evidence matrix
 
-- **Public tool / action and schema:** `manage_bees` (single registry entry), domain `apiary`,
-  order 82, phase `M/A/E`, `action` among `offers | accept_contract | cancel_contract |
-  inspect_contracts` (plus the bee chore actions). Arguments `fieldId`/`field_id`, `cropId`,
-  `offerId`, `hiveCount`, `colonyId`, `site` are admitted by the generated schema. Registered
-  once in `src/farmbench/tools/registry.ts:203` (`...apiaryToolEntries`); `TOOL_BY_NAME` throws
-  on duplicate names (`registry.ts:907-917`), so there is no shadow registration.
-- **Registration and availability predicate:** `TOOL_REGISTRY` is built once from ordered
-  domain entries and frozen (`registry.ts:844-905`); `providerVisibleTools()` filters by
-  `isAgentAdmitted` (`placeholder !== true && agentSafe !== false`, `:962-970`);
-  `availableToolsForState(state, phase)` filters by phase, `available`/`prerequisite` and the
-  livestock-only set (`:1053-1088`). `manage_bees` has no `prerequisite`, so it is visible even
-  on an apiary-free opening (`scenario.ts:790`, `apiary: []`).
-- **Handler:** `invokeApiaryTool` (`apiary.ts:13-38`) routes contract verbs to
-  `manageApiaryContracts` (`registry-apiary-contracts.ts:212-580`). `offers` returns
-  `pollinationOffers` (`:226-253`); `accept_contract` validates the offer, `hiveCount`,
-  capacity, living colonies and cash, then writes the contract, seams and deposit.
-- **Engine mutation:** the contract is appended to `state.apiaryContracts` with `status:
-  'accepted'`, `direction: 'rent-out'`, `feePosted: true`, `feeDepositCents`, and optional
-  `fieldId`/`cropId`/`acres`/`requiredHives` (`:481-505`). A 25% deposit posts
-  `debit cash / credit custom_work` behind `pollinationDepositOnceKey` (`:520-551`).
-- **Scheduler / Night caller:** settlement is in the apiary Night system
-  (`bees.ts#createApiarySystem`, `:1695-1877`); the clock gate requires `day >= endDay` and
-  `phase === 'night'` (`:1704-1710`). There is no work order for the contract itself.
-- **Persisted state and invariants:** `state.apiaryContracts`, `state.apiarySeams`, ledger
-  once keys; `assertApiaryContracts` (`invariants-livestock.ts:763-842`) recomputes the
-  settlement and requires live colonies only while `status === 'accepted'`.
-- **Observation / alert / recovery:** `manage_bees action=offers|inspect_contracts` reads
-  offers/contracts; `POLLINATION_WINDOW_ELAPSED` and `STALE_OFFER` give actionable hints
-  (`:369-412`); `DUPLICATE_YEAR`, `OVER_CAPACITY`, `NO_LIVING_COLONIES` and
-  `INSUFFICIENT_FUNDS` (with `enablingTool: sell_product` / `borrow_operating_line`) are
-  specific and non-destructive; `cancel_contract` refunds once-keyed
-  (`registry-apiary-contracts.ts:255-345`).
-- **Ledger / NAV settlement:** deposit at acceptance; final payment at Night once per
-  contract/year (`bees.ts:1912-1949`): `rent-out` posts income `debit cash / credit
-  custom_work`, `rent-in` posts expense `debit contractor_expense / credit cash`. `computeNav`
-  reads the resulting cash and colony basis (`scoring.ts:805-808`, `:838-877`).
-- **Cut-off for the orchard:** `pollinationOffers` (`:71-135`) derives bloom windows only from
-  `field.cropStand`; `establishBlock` refuses a field that already has a `cropStand`
-  (`perennial-blocks.ts:424-434`, `FIELD_OCCUPIED`). The two enterprises are mutually
-  exclusive on a field, so no offer can ever name a block field. The calendar fallback
-  (`:194-207`) is field-less and, on `accept_contract`, seams nothing (`:507-519`); the Night
-  `deliveredColonyIds` filter then rejects every colony because `seam.fieldId` is absent and
-  there is no annual stand. `targetFieldId` is also undefined, so
-  `contractBloomSpray` is never even called for the block (`bees.ts:1748-1751`).
-- **Repeatability:** the fee/deposit path is idempotent and replay-safe (once keys), but the
-  strategy cannot reach a second productive cycle: the first contract can only pay a 25%
-  booking fee and the orchard cannot bear (F106-01). Runtime repeatability was not probed.
+| Gate | Result | Evidence | Source (line) | Class |
+|---|---|---|---|---|
+| Exposed | pass (annual) | One registry entry `manage_bees`, order 82, domain `apiary`, phase `M/A/E`, `agentSafe` not false; actions `offers`, `accept_contract`, `cancel_contract`, `inspect_contracts` route to `manageApiaryContracts`; generated schema admits `action`, `offerId`, `hiveCount`, `fieldId`, `cropId`, `contractId` via `COMMON_TOOL_ARG_KEYS` | `src/farmbench/tools/livestock/apiary.ts:42`; `src/farmbench/tools/registry.ts:882`, `1006`, `1208`; `src/farmbench/tools/input-schema-fallbacks.ts:1392` (`offerId`, `hiveCount`) | source-verified |
+| Reachable | **fail for block** | `pollinationOffers` maps `state.fields`, returns `[]` when `field.cropStand === undefined`; `establishBlock` rejects a field that has a `cropStand` (`FIELD_OCCUPIED`); `plant_field` rejects a block field (`BLOCK_FIELD_OCCUPIED`). The block therefore has neither a stand nor an offer. A calendar-fallback offer can still be accepted with an arbitrary existing `fieldId`, but it can never deliver on a block. | `src/farmbench/tools/livestock/registry-apiary-contracts.ts:61`; `src/farmbench/engine/perennial-blocks.ts:397`; `src/farmbench/tools/registry/field-work.ts:276`; `src/farmbench/tools/registry/perennial-blocks.ts:144` | source-verified |
+| Executed | pass (annual) | `accept_contract` validates offer/window/capacity, allocates first `hiveCount` live unreserved colonies, writes `apiarySeams`, posts the once-keyed 25% booking deposit for a non-internal contract, and persists an `accepted` contract | `src/farmbench/tools/livestock/registry-apiary-contracts.ts:412-700`; `src/farmbench/engine/apiary-booking-fee.ts:4`, `31` | source-verified |
+| Effective | partial | Offer publishes `startDay`/`endDay`/`requiredHives` from the stand's GDD bloom projection (50–70%) and `ceil(acres * requiredHivesPerAcre(cropId))`; accepted contract's colony IDs are excluded from farm-wide `effectiveHives` and count through `rentedHivesForField`. No offer exists for a block. | `registry-apiary-contracts.ts:61-230`; `src/farmbench/engine/bees.ts:826`, `876`, `904` | source-verified |
+| Observable | pass (annual) | `inspect_contracts` returns `state.apiaryContracts`; colony observation publishes `contractId`, `contractFieldId`, `requiredHives`, `contractDaysRemaining`, `contractSettlementNotice`; spray work-order labels expose `POLLINATOR_ADJACENCY` | `registry-apiary-contracts.ts:240`; `src/farmbench/engine/observe-views.ts:6866-6960`; `src/farmbench/tools/work-order-label-checks.ts:225-250` | source-verified |
+| Settled & durable | pass (annual) | `assertApiaryContracts` validates id uniqueness, window bounds, live colony ids for accepted contracts, one settlement recomputation, and no overlap of accepted contracts on a colony; deposit/settlement once keys make cash post once | `src/farmbench/engine/state/invariants-livestock.ts:761`; `apiary-booking-fee.ts:31`, `74` | source-verified |
+| Repeatable & economical | partial | Only one offer/contract is generated per year-index slot (`contracts.some(yearIndex)` advances the year), so a second cycle cannot reuse the same year; `max_colonies` is 30 and each hive costs 25,000c. The strategy is economically impossible for the standard blocks because they cannot bear (F106-01). | `registry-apiary-contracts.ts:152-157`; `src/farmbench/catalog/data/apiary/apiary.json`; `perennial-blocks.ts:112-200` | source-verified |
 
-## Gate classification
+## End-to-end trace
 
-| Gate | Status | Note |
-| --- | --- | --- |
-| Exposed | Pass | Exactly one `manage_bees` entry; schema admits all contract args/aliases |
-| Reachable | **Fail for orchard** | Tool reachable, but no field-targeted offer exists for a block field |
-| Executed | Pass | Dispatcher validation and handler route are live; booking fee posts once |
-| Effective | **Fail for orchard** | No colony reservation on the orchard, no delivery, no bloom-window effect |
-| Observable / recoverable | Partial | Offers queryable, but never name the orchard; cancellation/refund work |
-| Settled / durable | Pass | Fee once-keyed; invariants accept settled contracts |
-| Repeatable / economical | **Fail** | Booking-only fee; no fruit inside the horizon; runtime not probed |
+| Trace field | Evidence |
+|---|---|
+| Public tool / action / schema | `manage_bees` (`manage` action) with `action:'offers'` → `accept_contract`; schema derived from `COMMON_TOOL_ARG_KEYS` (contains `action`, `offerId`, `hiveCount`, `fieldId`, `cropId`) |
+| Registration & availability | `apiaryToolEntries` order 82, domain `apiary`, phase `M/A/E`; no `available`/`prerequisite` predicate so it is provider-visible in `availableToolsForState` at M/A/E |
+| Dispatcher path | `validateToolArgs` (`runner/tool-validation.ts:252`) → `normalizeToolArgKeys` (`tools/registry-types.ts:354`) → `invokeTool` (`runner/dispatcher.ts:961`) → `invokeApiaryTool` → `manageApiaryContracts` |
+| Handler | `manageApiaryContracts` (`registry-apiary-contracts.ts:233`) → `pollinationOffers` (`:61`) and `accept_contract` (`:412`) |
+| Engine mutation | `offer` is derived (no mutation); `accept_contract` appends a contract, upserts `apiarySeams`, posts 25% booking deposit (non-internal), updates `cash` |
+| Scheduler / Night caller | Booking at acceptance; the apiary Night system (`bees.ts#createApiarySystem`) counts `bloomOverlapDays` while accepted and inside the window, and settles at `endDay` Night |
+| Persisted state / invariants | `state.apiaryContracts`, `state.apiarySeams`, `state.ledger` once-keys; `assertApiaryContracts` checks accepted/settled shape, per-colony non-overlap, and settlement recomputation |
+| Observation / alerts | `inspect_contracts`, colony observation contract fields, `POLLINATOR_ADJACENCY` work-order label, `BEEKEEPER_FALLOUT`, `APIARY_WINTER_LOSS`, `APIARY_CONTRACT_CANCELLED` |
+| Ledger / NAV | Non-internal booking deposit: cash debit / `custom_work` credit 25% (`POLLINATION_BOOKING_FEE_SHARE`); internal (farm's own field) contract posts no deposit (`feePosted: false`); NAV values colonies in `apiary` |
+| Exact source symbols | `pollinationOffers`, `manageApiaryContracts`, `pollinationOfferFeeCentsPerHive`, `POLLINATION_BOOKING_FEE_SHARE`, `pollinationDepositOnceKey`, `pollinationSettlementOnceKey`, `pollinationContractIsInternal` |
+| Evidence class | source-verified; no runtime re-probe |
 
-**Finding owners:** F106-03, F106-05.
+## Exact schema / public surface notes
+
+- The handler accepts `action` values `offers`, `accept_contract`, `cancel_contract`, `inspect_contracts`. The tool description renders these as `contracts (offers, accept_contract, cancel_contract, inspect_contracts)`; there is no `action: 'contracts'` branch.
+- `pollinationOffers` returns field-specific offers only when `bloomWindows.length > 0`; otherwise it falls back to a calendar window offer with no `fieldId`, which `accept_contract` can bind to an existing `fieldId`. It does not verify that the bound field has a pollination-sensitive stand, so a calendar offer can be bound to a block or an empty field and reserve colonies for a delivery that cannot occur (folded into F106-03).
+- Booking fee: `POLLINATION_BOOKING_FEE_SHARE = 0.25`; the fee is charged at acceptance on rent-out contracts only. The scenario's self-owned orchard + self-owned colonies is classified `internal` (`pollinationContractIsInternal`) and charges no booking fee/deposit by design (BEE-C1); its recorded `settlementCents` is book-only.
+
+## Findings referenced
+
+- F106-03 (Critical): no pollination contract path for perennial blocks.
+- F106-01 (Medium): standard orchard blocks cannot bear in 365 days, so even a valid contract cannot reach a fruit lot.
+

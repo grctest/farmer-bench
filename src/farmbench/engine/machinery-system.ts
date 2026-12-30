@@ -50,6 +50,7 @@ import {
   FUEL_RESERVE_LOW_ALERT_CODE,
   FUEL_TANK_RESERVE_L,
   foulingWearUpliftPct,
+  freezingForState,
   fuelBurnAgainstReserve,
   fuelQualityUpliftPct,
   headerBreakageHazard,
@@ -71,6 +72,7 @@ import {
   machineFireLossPct,
   machineFuelBurnL,
   machineGrounded,
+  machineLayUpWindowForState,
   machineMaintenanceCostCents,
   machineRepairQuote,
   machineryNeglectUpliftWithLedger,
@@ -85,6 +87,8 @@ import {
   rollBreakdown,
   sprayerWaterFreezeRisk,
   terrainFuelUplift,
+  trafficRiskUplift,
+  weatherWearMultiplier,
   withRecomputedResale,
 } from './machinery.ts';
 import {
@@ -94,7 +98,10 @@ import {
   type WorkOrderState,
 } from './scheduler/work-orders.ts';
 import { advanceSensorDriftNight } from './sensor-irrigation.ts';
-import { soilTrafficabilityReason } from './soil.ts';
+import {
+  plantAvailableWaterFraction,
+  soilTrafficabilityReason,
+} from './soil.ts';
 import { drainSprayerForLayUp, hygieneFor } from './sprayer-hygiene.ts';
 import { TILL_SETTINGS_DEFAULTS } from './state/foundation-seams.ts';
 import type { FarmState } from './state/types.ts';
@@ -197,8 +204,15 @@ function workWeatherContext(
     soil.fieldCapacityMm > 0
       ? Math.max(0, Math.min(1, soil.waterMm / soil.fieldCapacityMm))
       : undefined;
+  const plantAvailableFraction =
+    soil === undefined
+      ? undefined
+      : Math.max(0, Math.min(1, plantAvailableWaterFraction(soil)));
   return {
     ...(waterFraction === undefined ? {} : { waterFraction }),
+    ...(plantAvailableFraction === undefined
+      ? {}
+      : { plantAvailableWaterFraction: plantAvailableFraction }),
     ...(temperatureC === undefined || !Number.isFinite(temperatureC)
       ? {}
       : { temperatureC }),
@@ -373,12 +387,29 @@ export function createMachinerySystem(
           trafficOverride,
         );
         const freezing = isFreezingSeason(clock.day, weather.temperatureC);
-        const coldRisk =
+        // Cold-season wear is carried once, by COLD_WEAR_MULTIPLIER; drop the
+        // frozen-ground weather multiplier so the two do not stack into a
+        // double-counted 12.8x/19.2x ratio. Mud and trafficOverride still apply.
+        const {
+          temperatureC: _coldTemp,
+          freezing: _coldFlag,
+          ...warmWeather
+        } = weather;
+        const wearWeather: MachineWeatherContext = freezing
+          ? { ...warmWeather, freezing: false }
+          : weather;
+        // Cold start is a gate, not a breakdown roll: a tank machine with summer
+        // diesel is refused at the scheduler gate (`COLD_START_REFUSED`) before
+        // this wear pass, while a tankless implement carries no fuel decision and
+        // settles its residual water-freeze risk here.
+        const coldStartRisk =
           machine.fuelTankL !== undefined && machine.fuelTankL > 0
             ? coldStartFailureRisk(machine.winterDiesel === true, freezing)
             : machine.winterExposureEligible === true
               ? sprayerWaterFreezeRisk(freezing)
               : 0;
+        const breakdownColdRisk =
+          machine.fuelTankL === undefined ? coldStartRisk : 0;
         const inRegime =
           machine.fuelTankL !== undefined ||
           machine.calibrationDays !== undefined;
@@ -440,7 +471,8 @@ export function createMachinerySystem(
                   machineryLedgerDebtPoints(next),
                 )
               : 0,
-            coldRisk,
+            coldRisk: breakdownColdRisk,
+            trafficRiskUplift: trafficRiskUplift(weather),
           },
         );
         // Resolve the working implement before wear: the same binding drives the
@@ -498,6 +530,7 @@ export function createMachinerySystem(
               hours,
               machine.condition,
               tillageKind === 'deep_till',
+              weather,
             );
         const brokeDown = rollBreakdown(
           seed,
@@ -546,8 +579,14 @@ export function createMachinerySystem(
             clock.ticks,
           );
           return {
-            ...applyMachineWear(spilled, { hours, wearFactor, weather }),
-            ...(coldRisk > 0 ? { coldStartRiskPct: coldRisk * 100 } : {}),
+            ...applyMachineWear(spilled, {
+              hours,
+              wearFactor,
+              weather: wearWeather,
+            }),
+            ...(coldStartRisk > 0
+              ? { coldStartRiskPct: coldStartRisk * 100 }
+              : {}),
             ...(freezing ? { appliedWearMultiplier: wearFactor } : {}),
             outOfService: true,
             readyTick: readyTickAfterDays(clock.ticks, repairQuote.days),
@@ -563,13 +602,19 @@ export function createMachinerySystem(
         if (fuelDraw?.dry === true) {
           return {
             ...machine,
-            ...(coldRisk > 0 ? { coldStartRiskPct: coldRisk * 100 } : {}),
+            ...(coldStartRisk > 0
+              ? { coldStartRiskPct: coldStartRisk * 100 }
+              : {}),
             fuelTankL: fuelDraw.tankAfterL,
           };
         }
-        let worn = applyMachineWear(machine, { hours, wearFactor, weather });
-        if (coldRisk > 0) {
-          worn = { ...worn, coldStartRiskPct: coldRisk * 100 };
+        let worn = applyMachineWear(machine, {
+          hours,
+          wearFactor,
+          weather: wearWeather,
+        });
+        if (coldStartRisk > 0) {
+          worn = { ...worn, coldStartRiskPct: coldStartRisk * 100 };
         }
         if (freezing) {
           worn = { ...worn, appliedWearMultiplier: wearFactor };
@@ -726,7 +771,7 @@ export function createMachinerySystem(
       }
       // T8 lay-up (night pass always on).
       if (clock.phase === 'night') {
-        next = applyMachineLayUp(next, clock);
+        next = applyAutomaticMachineLayUp(next, clock, seed);
         next = applyMachineColdExposure(next, clock, seed);
         next = repossessExpiredLeases(next, clock);
         next = settleMachineSpills(next, clock);
@@ -1813,6 +1858,7 @@ export function tillageImplementBreakageHazard(
   workedHours: number,
   conditionPct: number,
   deepPass: boolean,
+  weather?: MachineWeatherContext,
 ): number {
   const hours = Number.isFinite(workedHours)
     ? Math.max(0, Math.min(12, workedHours))
@@ -1822,7 +1868,9 @@ export function tillageImplementBreakageHazard(
     : 100;
   if (hours <= 0 || condition <= 0) return 0;
   const wear = (100 - condition) / 100;
-  const raw = (hours / 8) * (0.005 + wear * 0.05) * (deepPass ? 1.5 : 1);
+  const weatherFactor = Math.max(1, weatherWearMultiplier(weather));
+  const raw =
+    (hours / 8) * (0.005 + wear * 0.05) * (deepPass ? 1.5 : 1) * weatherFactor;
   return (
     Math.round(
       Math.max(0, Math.min(TILLAGE_IMPLEMENT_BREAKAGE_MAX_PROBABILITY, raw)) *
@@ -2562,7 +2610,7 @@ function layUpProtectionActive(
  * structure id keep their existing behaviour; the threshold is the published
  * structure failure threshold.
  */
-function layUpCoverActive(
+export function layUpCoverActive(
   state: FarmState,
   machine: FarmState['machinery']['machines'][number],
   yearIndex: number,
@@ -2575,44 +2623,316 @@ function layUpCoverActive(
   return shed !== undefined && shed.condition > STRUCTURE_FAILED_CONDITION_PCT;
 }
 
-/**
- * Resolves a covered shed with room for one more implement in the Night pass.
- * Purpose: automatic lay-up must not grant cover when no shed exists or the
- * published shed is failed/full. Owner: machinery system. Sync: the same
- * footprint constant and structure id the tool path uses.
- */
-function coveredShedForNightLayUp(state: FarmState): string | null {
-  const shed = state.structures.find(
-    (structure) =>
-      structure.id === 'machine_shed' &&
-      structure.capacityUnit === 'sq_ft' &&
-      structure.condition > STRUCTURE_FAILED_CONDITION_PCT,
-  );
-  if (shed === undefined) return null;
-  const occupied = state.machinery.machines.filter(
-    (machine) =>
-      machine.layUpStructureId === shed.id && machine.laidUp === true,
-  ).length;
-  return occupied * SHED_SQ_FT_PER_IMPLEMENT < shed.capacity ? shed.id : null;
+/** One covered-storage candidate and its current free floor area. */
+export interface CoveredMachineShed {
+  readonly shed: FarmState['structures'][number];
+  readonly freeSqFt: number;
+  readonly failed: boolean;
 }
 
-function applyMachineLayUp(state: FarmState, clock: SimClock): FarmState {
-  // In freezing season the calendar lays up every idle machine. Outside it,
-  // only an explicit `lay_up_machine` request can, so the intent is not
-  // unreachable from the Night pass.
-  const freezing = isFreezingSeason(clock.day);
+/**
+ * Every structure that can provide covered machine storage (any intact or
+ * damaged `sq_ft` structure), with free floor area. Purpose: storage must not
+ * depend on a single hard-coded catalog id. Owner: machinery system.
+ */
+export function coveredMachineSheds(state: FarmState): CoveredMachineShed[] {
+  return state.structures
+    .filter((structure) => structure.capacityUnit === 'sq_ft')
+    .map((shed) => {
+      const occupied = state.machinery.machines.filter(
+        (machine) =>
+          machine.layUpStructureId === shed.id && machine.laidUp === true,
+      ).length;
+      return {
+        shed,
+        freeSqFt: shed.capacity - occupied * SHED_SQ_FT_PER_IMPLEMENT,
+        failed: shed.condition <= STRUCTURE_FAILED_CONDITION_PCT,
+      };
+    });
+}
+
+/**
+ * Resolves the shed a lay-up may use. A caller-requested id is honoured when
+ * it names a sq_ft structure; otherwise the first intact shed with room is
+ * preferred, falling back to any sq_ft structure so callers can report the
+ * exact failure (`SHED_FULL` / `SHED_FAILED`).
+ */
+export function resolveCoveredMachineShed(
+  state: FarmState,
+  requestedId = '',
+): CoveredMachineShed | null {
+  const sheds = coveredMachineSheds(state);
+  if (requestedId.length > 0) {
+    return sheds.find((entry) => entry.shed.id === requestedId) ?? null;
+  }
+  const usable = (entry: CoveredMachineShed): boolean =>
+    !entry.failed && entry.freeSqFt >= SHED_SQ_FT_PER_IMPLEMENT;
+  return (
+    sheds.find((entry) => entry.shed.id === 'machine_shed' && usable(entry)) ??
+    sheds.find(usable) ??
+    sheds.find((entry) => entry.shed.id === 'machine_shed') ??
+    sheds.find((entry) => !entry.failed) ??
+    sheds[0] ??
+    null
+  );
+}
+
+function autoCoveredShedId(state: FarmState): string | null {
+  const candidate = coveredMachineSheds(state).find(
+    (entry) => !entry.failed && entry.freeSqFt >= SHED_SQ_FT_PER_IMPLEMENT,
+  );
+  return candidate?.shed.id ?? null;
+}
+
+/** Options for the authoritative winter lay-up engine command. */
+export interface MachineLayUpCommandOptions {
+  readonly machineId?: string;
+  readonly structureId?: string;
+  readonly dryRun?: boolean;
+  readonly reason?: 'manual' | 'automatic';
+  readonly seed?: string;
+}
+
+/** Result envelope returned by the authoritative lay-up command. */
+export interface MachineLayUpCommandResult {
+  readonly state: FarmState;
+  readonly code: string;
+  readonly data: Record<string, unknown>;
+}
+
+/**
+ * Authoritative winter lay-up command shared by the public tool and the Night
+ * pass. Purpose: cash, shed, busy, sprayer and posting rules live in one place
+ * so the explicit action and automatic storage cannot diverge. Owner:
+ * machinery system. Sync: `lay_up_machine` maps its arguments and result codes
+ * straight from here.
+ */
+export function applyMachineLayUp(
+  state: FarmState,
+  clock: SimClock,
+  options: MachineLayUpCommandOptions = {},
+): MachineLayUpCommandResult {
+  const machineId = options.machineId ?? '';
+  const index = state.machinery.machines.findIndex(
+    (machine) => machine.machineId === machineId,
+  );
+  if (index < 0) {
+    return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+  }
+  const machine = state.machinery.machines[index];
+  if (machine === undefined) {
+    return { state, code: 'UNKNOWN_MACHINE', data: { machineId } };
+  }
+  if (machine.laidUp === true && machine.layUpYearIndex === clock.yearIndex) {
+    return {
+      state,
+      code: 'ALREADY_LAID_UP',
+      data: { machineId, layUpYearIndex: machine.layUpYearIndex },
+    };
+  }
+  const covered = resolveCoveredMachineShed(state, options.structureId ?? '');
+  if (covered === null) {
+    return {
+      state,
+      code: 'NO_COVERED_STORAGE',
+      data: { machineId, structureId: options.structureId || null },
+    };
+  }
+  if (covered.failed) {
+    return {
+      state,
+      code: 'SHED_FAILED',
+      data: {
+        machineId,
+        structureId: covered.shed.id,
+        condition: covered.shed.condition,
+      },
+    };
+  }
+  if (covered.freeSqFt < SHED_SQ_FT_PER_IMPLEMENT) {
+    return {
+      state,
+      code: 'SHED_FULL',
+      data: {
+        machineId,
+        structureId: covered.shed.id,
+        freeSqFt: covered.freeSqFt,
+        requiredSqFt: SHED_SQ_FT_PER_IMPLEMENT,
+      },
+    };
+  }
+  const busy = state.workOrders.some(
+    (order) =>
+      order.machineId === machineId &&
+      (order.status === 'active' ||
+        order.status === 'reserved' ||
+        order.status === 'paused_operator' ||
+        order.status === 'paused_weather' ||
+        order.status === 'paused_zone_blocked'),
+  );
+  if (busy) {
+    return { state, code: 'MACHINE_BUSY', data: { machineId } };
+  }
+  if (state.finance.cashCents < MACHINE_LAY_UP_COST_CENTS) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: MACHINE_LAY_UP_COST_CENTS,
+      },
+    };
+  }
+  const window = machineLayUpWindowForState(
+    { climate: state.climate, clock },
+    options.seed ?? 'farmbench',
+  );
+  if (options.dryRun === true) {
+    return {
+      state,
+      code: 'PREVIEW_ONLY',
+      data: {
+        machineId,
+        structureId: covered.shed.id,
+        costCents: MACHINE_LAY_UP_COST_CENTS,
+        layUpDay: clock.day,
+        freezing: window.freezing,
+        freezingBasis: window.basis,
+        daysUntilFreeze: window.daysUntilFreeze,
+        freezeWindowStartDay: window.freezeWindowStartDay,
+        dryRun: true,
+      },
+    };
+  }
+  const carriedResidue =
+    machine.equipmentId?.includes('sprayer') === true &&
+    (hygieneFor(state)?.machines ?? []).some(
+      (record) =>
+        record.machineId === machineId && record.residueProductId !== undefined,
+    );
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Winter lay-up ${machineId}`,
+    [
+      {
+        accountId: 'repairs',
+        direction: 'debit',
+        amountCents: MACHINE_LAY_UP_COST_CENTS,
+      },
+      {
+        accountId: 'cash',
+        direction: 'credit',
+        amountCents: MACHINE_LAY_UP_COST_CENTS,
+      },
+    ],
+  );
+  const machines = [...state.machinery.machines];
+  machines[index] = {
+    ...machine,
+    laidUp: true,
+    layUpRequested: false,
+    layUpStructureId: covered.shed.id,
+    layUpYearIndex: clock.yearIndex,
+    layUpThroughYearIndex: clock.yearIndex + 1,
+    layUpDay: clock.day,
+    ...(machine.equipmentId?.includes('sprayer') === true
+      ? {
+          sprayerLayUp: {
+            tankDrained: true,
+            chemicalSegregated: true,
+            layUpYearIndex: clock.yearIndex,
+          },
+        }
+      : {}),
+  };
+  const stored: FarmState = {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    machinery: { machines },
+    notices: [
+      ...state.notices,
+      {
+        id: uniqueNoticeId(
+          `NOTICE-LAY-UP-${clock.yearIndex}-${clock.day}-${machineId}`,
+          state.notices,
+        ),
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: MACHINE_LAY_UP_NOTICE,
+        message:
+          `Machine ${machineId} laid up for winter ` +
+          `(${MACHINE_LAY_UP_COST_CENTS} cents storage prep)`,
+      },
+    ],
+  };
+  const drained = carriedResidue
+    ? drainSprayerForLayUp(stored, machineId, clock)
+    : stored;
+  const finalState = carriedResidue
+    ? {
+        ...drained,
+        notices: [
+          ...drained.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-SPRAYER-DRAIN-${clock.yearIndex}-${clock.day}-${machineId}`,
+              drained.notices,
+            ),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'SPRAYER_BOOM_DRAINED',
+            message:
+              `Boom residue on ${machineId} was drained and segregated at lay-up; ` +
+              'manage_sprayer clean can be used for an out-of-season cleanout',
+          },
+        ],
+      }
+    : drained;
+  return {
+    state: finalState,
+    code: 'OK',
+    data: {
+      machineId,
+      structureId: covered.shed.id,
+      costCents: MACHINE_LAY_UP_COST_CENTS,
+      layUpDay: clock.day,
+      freezing: window.freezing,
+      freezingBasis: window.basis,
+      daysUntilFreeze: window.daysUntilFreeze,
+      freezeWindowStartDay: window.freezeWindowStartDay,
+    },
+  };
+}
+
+/** Automatic Night pass: the same command, applied to every eligible machine. */
+function applyAutomaticMachineLayUp(
+  state: FarmState,
+  clock: SimClock,
+  seed: string,
+): FarmState {
+  const window = machineLayUpWindowForState(
+    { climate: state.climate, clock },
+    seed,
+  );
   const requested = state.machinery.machines.some(
     (machine) => machine.layUpRequested === true,
   );
-  if (!freezing && !requested) return state;
-  const automatic = freezing;
+  if (!window.freezing && !requested) return state;
   let next = state;
   let noCoverNotified = false;
+  let fundsNotified = false;
   for (const machine of next.machinery.machines) {
-    if (!automatic && machine.layUpRequested !== true) continue;
+    if (!window.freezing && machine.layUpRequested !== true) continue;
     if (layUpProtectionActive(machine, clock.yearIndex)) continue;
-    const shedId = coveredShedForNightLayUp(next);
-    if (shedId === null) {
+    if (machine.outOfService === true) continue;
+    if (autoCoveredShedId(next) === null) {
       if (!noCoverNotified) {
         noCoverNotified = true;
         next = addNoticeOnce(next, {
@@ -2627,88 +2947,28 @@ function applyMachineLayUp(state: FarmState, clock: SimClock): FarmState {
       }
       continue;
     }
-    if (machine.outOfService === true) continue;
-    const busy = next.workOrders.some(
-      (order) =>
-        order.machineId === machine.machineId &&
-        (order.status === 'active' || order.status === 'reserved'),
-    );
-    if (busy) continue;
-    const carriedResidue =
-      machine.equipmentId?.includes('sprayer') === true &&
-      (hygieneFor(next)?.machines ?? []).some(
-        (record) =>
-          record.machineId === machine.machineId &&
-          record.residueProductId !== undefined,
-      );
-    const posted = applyEffects(next, [
-      {
-        type: 'post',
-        memo: `Winter lay-up ${machine.machineId}`,
-        entries: [
-          {
-            accountId: 'repairs',
-            direction: 'debit',
-            amountCents: MACHINE_LAY_UP_COST_CENTS,
-          },
-          {
-            accountId: 'cash',
-            direction: 'credit',
-            amountCents: MACHINE_LAY_UP_COST_CENTS,
-          },
-        ],
-      },
-    ]);
-    const laid = (
-      posted.machinery.machines as FarmState['machinery']['machines']
-    ).map((candidate) =>
-      candidate.machineId === machine.machineId
-        ? {
-            ...candidate,
-            laidUp: true,
-            layUpRequested: false,
-            layUpStructureId: shedId,
-            layUpYearIndex: clock.yearIndex,
-            layUpThroughYearIndex: clock.yearIndex + 1,
-            layUpDay: clock.day,
-            ...(candidate.equipmentId?.includes('sprayer') === true
-              ? {
-                  sprayerLayUp: {
-                    tankDrained: true,
-                    chemicalSegregated: true,
-                    layUpYearIndex: clock.yearIndex,
-                  },
-                }
-              : {}),
-          }
-        : candidate,
-    );
-    const stored = { ...posted, machinery: { machines: laid } };
-    const drained = carriedResidue
-      ? drainSprayerForLayUp(stored, machine.machineId, clock)
-      : stored;
-    next = addNoticeOnce(drained, {
-      id: `NOTICE-LAY-UP-${clock.yearIndex}-${clock.day}-${machine.machineId}`,
-      day: clock.day,
-      yearIndex: clock.yearIndex,
-      phase: clock.phase,
-      code: MACHINE_LAY_UP_NOTICE,
-      message:
-        `Machine ${machine.machineId} laid up for winter ` +
-        `(${MACHINE_LAY_UP_COST_CENTS} cents storage prep)`,
+    const result = applyMachineLayUp(next, clock, {
+      machineId: machine.machineId,
+      reason: 'automatic',
+      seed,
     });
-    if (carriedResidue) {
-      next = addNoticeOnce(next, {
-        id: `NOTICE-SPRAYER-DRAIN-${clock.yearIndex}-${clock.day}-${machine.machineId}`,
-        day: clock.day,
-        yearIndex: clock.yearIndex,
-        phase: clock.phase,
-        code: 'SPRAYER_BOOM_DRAINED',
-        message:
-          `Boom residue on ${machine.machineId} was drained and segregated at lay-up; ` +
-          'manage_sprayer clean can be used for an out-of-season cleanout',
-      });
+    if (result.code === 'INSUFFICIENT_FUNDS') {
+      if (!fundsNotified) {
+        fundsNotified = true;
+        next = addNoticeOnce(next, {
+          id: `NOTICE-LAY-UP-FUNDS-${clock.yearIndex}-${clock.day}`,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'INSUFFICIENT_FUNDS',
+          enablingTool: 'borrow_operating_line',
+          message:
+            'Winter lay-up skipped: cash cannot cover the storage-prep cost; borrow or draw out of storage',
+        });
+      }
+      continue;
     }
+    if (result.code === 'OK') next = result.state;
   }
   return next;
 }

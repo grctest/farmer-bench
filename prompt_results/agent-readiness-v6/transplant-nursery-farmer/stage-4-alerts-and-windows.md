@@ -1,32 +1,40 @@
-# Stage 4 — Alerts and windows (readiness/expiry with a next enabling tool)
+# Stage 4 — Alerts and windows
 
-**Stage verdict: fully functional** (all seven gates pass on current source).
+## Scope
 
-Recorded frame as in [`README.md`](README.md). All claims **source-verified** unless marked **historical**.
+`transplantAlerts` publishes readiness and expiry with the next enabling tool, and a missed window fails non-destructively.
 
-## Complete trace
+## Verdict
 
-| Gate | Current reality | Source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | Alerts are published through two provider-visible read surfaces: `get_greenhouse_status` returns `transplantAlerts[]` (`id`, `message`, `severity`, `requires`, `enablingTool`) and `get_observation` returns `transplantView.alerts[]` with `deadlineDay` and `freshAsOfDay`. No standalone alert tool is required. | `src/farmbench/tools/registry/greenhouse.ts` (~269–275); `src/farmbench/engine/observe-views.ts#buildObservation` (~6014–6028) | source-verified |
-| Reachable | `transplantAlerts(state)` reads live batch state and `state.clock`; no hidden gating. Read tools phase `*`; no active-domain prerequisite. | `src/farmbench/engine/transplants.ts#transplantAlerts` | source-verified |
-| Executed | Filter includes batches within 3 days of readiness **or** below 90% health. For each batch it computes `expired = now > readyThrough`, `readyNow = now >= ready && !expired`, `healthConcern = health < 90`, then emits one deterministic alert. | `#transplantAlerts` (~567–586) | source-verified |
-| Effective | Alert text and routing are mutually exclusive and correct: expired → "past its planting window; call raise_transplants" with `requires`/`enablingTool: 'raise_transplants'`; health concern not ready → `manage_greenhouse action=climate`; ready → "ready for N more day(s); call plant_transplants" with `plant_transplants`; otherwise `manage_greenhouse action=status`. Severity: high if expired or health < 60, medium if health < 90, low otherwise. | `#transplantAlerts` (~586–612) | source-verified |
-| Observable/recoverable | `get_observation` adds `deadlineDay` (absolute ready-through day) and `freshAsOfDay` (current day) to each alert, capped at 8, so an agent can see how much window remains. The card also publishes per-batch `daysToReady`, `windowDaysRemaining`, `readyNow`, `nightMinC`, `frostRequiresOverride` and a 6-night `windowForecast`. | `observe-views.ts` (~5962–5983, ~6014–6028); `src/farmbench/engine/transplants.ts#TRANSPLANT_WINDOW_FORECAST_DAYS`, `#transplantNightForecast` | source-verified |
-| Missed window non-destructive | `useTransplantBatch` refuses late batches with `TRANSPLANT_EXPIRED` + `enablingTool: 'raise_transplants'` and returns unchanged state. `raiseTransplants` prunes already-expired batches from the persisted list when a new batch is raised, while sequence/high-water marks prevent id reuse. | `#useTransplantBatch` (~460–466); `#raiseTransplants` (`existing` filter, `nextSequenceAfter`) | source-verified |
-| Settled/durable | Alerts are derived reads (no ledger/NAV write). Per the prompt's guardrail ("a notice without a live caller is not an implemented loop"), these notices **have** live callers. Invariant bounds keep `readyDay`/`readyThrough*` and health well-formed. | `invariants-extra.ts` (~176–196) | source-verified |
+**Implemented with a visibility gap (`source-verified`).** Alerts and windows carry the right message, severity, `requires` and `enablingTool`, and an expired/early batch fails without mutating state. The alerts are published only in the dedicated `transplants` observation slice and greenhouse status, not merged into the top-level observation `alerts` feed (F102-09).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Verdict |
-|---|---|---|---|
-| Alerts have provider-visible callers | source-verified | greenhouse status + `buildObservation` | Pass |
-| Readiness and expiry disclosed with next enabling tool | source-verified | `#transplantAlerts` message/requires/enablingTool | Pass |
-| Health concern surfaced with enabling tool | source-verified | `#transplantAlerts` severity + routing | Pass |
-| Missed window fails non-destructively | source-verified | `#useTransplantBatch` `TRANSPLANT_EXPIRED`; `#raiseTransplants` pruning | Pass |
-| Deadline observable | source-verified | `observe-views.ts` `deadlineDay`, `freshAsOfDay` | Pass |
+| Gate | Evidence |
+|---|---|
+| Alert builder | `transplantAlerts` (`transplants.ts:556-608`): includes any batch with `now >= readyDay - 3` or `healthPct < 90`. Messages distinguish expired (`call raise_transplants`), low health (`manage greenhouse humidity` / `plant now`), ready (`plant_transplants`), and not-yet-ready. Severity: `high` if expired or health `< 60`, `medium` if `< 90`, else `low`. `requires` and `enablingTool` are populated with the same tool (or `manage_greenhouse action=climate`). |
+| Observation surface | `transplantView.alerts` maps alerts, adds `deadlineDay = readyThroughYearIndex * 365 + readyThroughDay` and `freshAsOfDay` (`observe-views.ts:8795-8810`); the view is attached at `observe.ts:6547` as `observation.transplants`. `manage_greenhouse action=status` republishes `transplantAlerts` (`greenhouse.ts:270-280`). **Not** appended to `allAlerts`/`alertFanIn` (`observe-views.ts:7600-7670`), so it does not appear in the top-level alert list. |
+| Window gate | `useTransplantBatch` (`transplants.ts:451-465`): before ready → `TRANSPLANT_NOT_READY` with enabling tool `manage_greenhouse action=climate`; after `readyThroughDay` → `TRANSPLANT_EXPIRED` with enabling tool `raise_transplants`. Both return the original state. |
+| Non-destructive failure | The `plant_transplants` handler creates the work order first, but if `useTransplantBatch` rejects, it returns the pre-handler `state` (`crop-animal-expansion.ts:1033-1039`), discarding the newly created order and its reservations. The batch remains in `extendedSystems.transplants.batches` (no cash deduction; no bonus). |
+| Window mechanics | `raiseTransplants` computes `readyAbsolute = now + daysToReady`, `throughAbsolute = readyAbsolute + windowDays` and persists both as `(yearIndex, day)` pairs (`transplants.ts:292-298`); `useTransplantBatch` compares absolute days, so a year-boundary window works. |
+| Expired-batch lifecycle | Expired batches stay in state and are pruned only when a new batch is raised (`transplants.ts:264-267`, `:337`). No write-off posting, no refund. |
+| Scheduler / Night | `advanceTransplantNight` runs nightly (`labor-system.ts:577`) and drives health-based alerts; no window auto-expiry mutation. |
+| Ledger / NAV | Expired batch is a sunk `seed` expense already posted at raise; no further posting. |
 
-## Notes
+## Gate checklist
 
-- The UX reports (`frontend_reports/102-transplant-nursery-farmer/report.md`, `gameplay_ux_reports/...`) claim no batch surface and no alerts view. Those are **historical**, predate `transplantView`/`transplantAlerts` wiring, and are outside this audit's agentic-operations scope. The current source publishes both through `get_observation` and `get_greenhouse_status`.
-- This stage is unaffected by `F102-03`: the refusal is at planting, not at alert publication. An agent would see a correct "ready ... call plant_transplants" alert and then receive the population-floor `VALIDATION_ERROR` on acting — a discoverability friction that amplifies `F102-03` but is not a separate alert bug.
+| Gate | Result |
+|---|---|
+| Exposed | Pass (alerts object in transplant slice; greenhouse status) |
+| Reachable | Pass — the slice is present whenever `extendedSystems.transplants` exists |
+| Executed | Pass (builder called by observe-views and greenhouse) |
+| Effective | Pass (codes and enabling tools inform the agent; window enforced at use time) |
+| Observable and recoverable | Partial: visible in `get_observation.transplants` and `manage_greenhouse status`, not in top-level `observation.alerts` (F102-09); enabling tools are correct |
+| Settled and durable | Pass (no state mutation on failure; no ledger double-post) |
+| Repeatable | Pass (window logic is year-relative and reusable) |
+
+## Findings touching this stage
+
+- F102-09 (Low): transplant alerts are slice-only, not in top-level `allAlerts`.
+- F102-05 (Medium): queued orders bypass the window/consumption gate entirely after activation (handled in stage 2).
+

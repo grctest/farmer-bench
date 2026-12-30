@@ -2,34 +2,89 @@
 
 **Question:** do cash, NAV and outcomes match across all perturbation profiles?
 
-## Documented intent
+## What the contract says
 
-- `lat.md/tools.md#Observations` (lines 25–37): read tools project canonical farm truth; advisory numbers are labelled and excluded from settlement.
-- `lat.md/validity.md#Independent verifiers` (line 69): `verifyProfileParity` for "baseline-versus-renamed canonical hashes" is the intended cross-profile settlement check.
-- `lat.md/state-model.md` (line 29): the 14 models have an explicit canonical round-trip contract, so identical actions hash identically.
+`lat.md/providers.md#Fidelity and perturbation` promises perturbation changes
+what the model sees, never canonical state. `lat.md/runner-internals.md` adds
+that profiles are applied only at the provider boundary and that
+`translatePerturbedCall` restores canonical semantics. Therefore settlement
+(cash, NAV, work orders and farm outcome) must be identical for identical
+actions regardless of profile.
 
-## Source trace (source-verified)
+## What was probed
 
-- Settlement is performed by engine helpers behind tool handlers (`lat.md/tool-plumbing.md`, lines 5–7): the handler returns a replacement `FarmState`; the dispatcher commits it. Those helpers receive only canonical args produced by `translatePerturbedCall`, so identical canonical calls settle identically by determinism (README: "the same seed produces the same farm, byte for byte").
-- The three read tools named by the prompt all read canonical state:
-  - `src/farmbench/tools/registry/observability.ts#getFieldStatus` (line 495, registered name `get_field_status` at 498) — paginated field status, phase `'*'`.
-  - `src/farmbench/tools/registry/observe.ts#observeToolEntries` — `get_observation` (line 316) and `get_work_orders` (line 450, `readOnly: true` at 456).
-- `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext` (lines 63–98): for read tools it applies **only** `applyObservability`/`applyAgentObservability` using `session.observability` and `session.run.seed`. There is no perturbation argument here, so no `_v2` name and no hectare conversion is injected into tool results or alerts.
-- `src/farmbench/providers/prompt.ts` line 627 applies `displayAreaFields(view, perturbation)` **only to the prompt body**, not to dispatcher read results (the only caller of `displayAreaFields` in `src/`).
-- Enabling-tool hints remain canonical: `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` and `src/farmbench/engine/enabling-tool-aliases.ts` resolve to registered canonical names (`lat.md/tools.md` lines 49–51), independent of the profile.
+`probes/probe-01-roundtrip-provider-day.seed1.ts` compares `baseline` and
+`renamed` at seed `1` over a one-day provider-day loop with real mutations:
 
-## What works
+- `order_input` → `PARTIAL_FILL`
+- `start_work_order` (till) → `OK`, created `WO-001`
+- `get_field_status`, `get_work_orders`, `get_observation` → `OK`
 
-- Cash/NAV/outcomes for identical canonical calls are identical under `baseline` and `renamed` (static determinism argument).
-- `get_field_status`, `get_work_orders` and `get_observation` report the same canonical field/work-order state after a renamed run as after baseline: their data derives from state and observability, neither of which is perturbed.
-- A renamed tool name never appears in state or alerts: canonical names are the only names the registry and observation layer know; `_v2` exists solely in prompt text and provider schemas.
+| Settlement measure | baseline | renamed |
+|---|---|---|
+| outcome | `completed` | `completed` |
+| boot cash (cents) | `10,000,000` | `10,000,000` |
+| final cash (cents) | `9,859,266` | `9,859,266` |
+| NAV (cents) | `22,051,821` | `22,051,821` |
+| work orders | `1` | `1` |
+| work-order hash | `c6e8a8c09bcb3130…` | `c6e8a8c09bcb3130…` |
+| final state hash | `289a9b45862a7895…` | `289a9b45862a7895…` |
 
-## What is broken or missing
+All comparison booleans (`navEqual`, `cashEqual`, `workOrdersEqual`,
+`observationEqual`, `stateHashEqual`) are `true`.
 
-- There is no *evidence* that settlement matched across profiles in any published artifact. V12's `verifyProfileParity` is unimplemented (F1), and no committed `--seed 1` hash diff exists (F8). "Outcomes match" is therefore a structural guarantee, not an independently recomputed one.
-- The `units` profile could break settlement parity if a model emits hectares under the `acres` key (F5) — the prompt and tool-result units would disagree, and a 2.47× area could be priced. This is not a `renamed` defect but is a live cross-profile settlement risk.
+## Other profiles (source-verified)
 
-## Fix
+- `baseline`: no change.
+- `reworded`: adds an `Interface variant` line; tool names and args unchanged
+  (`src/farmbench/runner/perturbation.ts#applyPromptPerturbation`).
+- `reordered`: reverses displayed schema property order and injects a hint;
+  `reverseKeys` is applied back on call translation; arg values unchanged.
+- `units`: displays area fields in hectares via `displayAreaFields`; the prompt
+  tells the agent to submit acres. `translateMetricAreas` only rewrites the
+  undeclared `area_hectares` / `areaHectares` keys.
 
-- Feed paired baseline/renamed terminal `stateHash`, cash and NAV into `disclosure.profile` and the production verifier. See F1/F8.
-- Enable `unitsHint` or require an explicit hectare key. See F5.
+For identical canonical calls, none of these changes the tool dispatch
+payload, so settlement is expected to match. Only `renamed` changes the wire
+name, and the seed-1 probe confirms settlement parity for it.
+
+## What is broken
+
+### H2 — the public `run` CLI cannot reach the perturbation path for deterministic drivers
+
+`src/farmbench/cli/commands/run.ts#runRunCommand`:
+
+- `--driver noop_loop` passes `perturbation` to `runDispatcherNoopYears`, but
+  that runner only records `runConfig` provenance and repeats
+  `end_phase`/`end_day`. It never builds a prompt, never emits a provider call
+  and never calls `translatePerturbedCall`. The final hash is equal across
+  profiles because provenance is hash-exempt
+  (`src/farmbench/runner/run-provenance.ts#applyRunProvenanceToState`), so the
+  comparison is vacuous rather than evidence of parity.
+- `--driver scripted_farm_year` does not forward `perturbation` at all
+  (`run.ts` lines 318–329). `ScriptedRunOptions`
+  (`src/farmbench/runner/scripted.ts`) has no perturbation field.
+- Only `--driver ai` forwards perturbation to `runSeasonCli` and eventually
+  `runProviderDay`.
+
+Thus an operator following the prompt's `run --seed 1 --perturbation
+baseline|renamed` instruction gets two baseline-level deterministic runs with
+no provider calls; no settlement comparison is actually exercised.
+
+**Fix:** thread perturbation into the scripted driver and implement a
+deterministic scripted provider path (or a dedicated round-trip command) so
+baseline and renamed settlement can be compared without a live model.
+
+### Year-scale settlement not probed
+
+A full 365-day dispatcher season is not feasible in this environment (roughly
+10–20 seconds per simulated day). The committed
+`docs/reference/scripted-year-baseline.json` contains a seed-1 baseline
+scripted year (`finalHash 362bcd64b3167235…`, `terminalNavCents 12,064,668`,
+`harvestedCropLots 0`), but no renamed counterpart. It cannot be used as
+parity evidence; it only records the baseline reference.
+
+## Verdict for this stage
+
+**Pass for seed-1 one-day settlement parity between baseline and renamed;
+FAIL for CLI reachability (H2) and unverified at year scale.**

@@ -1,12 +1,14 @@
 /** Parasite-programme actions (split from registry-livestock-husbandry for file-size limits). */
 
 import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
+import { clearParasiteLoad } from '../../engine/grazing.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { recordTreatment } from '../../engine/livestock-health.ts';
 import {
   drenchEfficacy,
   FLY_WINDOW_DAYS,
   flyWindowId,
+  parasiteLoadForHerd,
   recordFootbath,
 } from '../../engine/livestock-husbandry.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
@@ -59,11 +61,20 @@ export function handleParasiteActions(
       ),
       2,
     );
-    // Burden scales with condition: thriving herds carry few worms.
-    const burden = Math.max(
-      0,
-      Math.round(draw * 1500 * (1 - (herd.healthPct ?? 100) / 200)),
-    );
+    // A grazing herd's FEC tracks its paddock's persisted parasite load (the
+    // same load the tick consumes), with a seeded lab jitter. Herds without a
+    // paddock keep the condition-scaled draw.
+    const paddockLoad = parasiteLoadForHerd(state, herd);
+    const burden =
+      paddockLoad.paddockId === null
+        ? Math.max(
+            0,
+            Math.round(draw * 1500 * (1 - (herd.healthPct ?? 100) / 200)),
+          )
+        : Math.max(
+            0,
+            Math.round(paddockLoad.load * 1500 * (0.85 + draw * 0.3)),
+          );
     const ledger = postLedgerEntry(
       state.ledger,
       state.clock,
@@ -166,9 +177,29 @@ export function handleParasiteActions(
         drenchPlanId: product.slice(0, 64),
       },
     };
+    // A successful drench clears the share of the standing paddock's burden
+    // through grazing's owner curve, so the pasture readout follows the remedy.
+    const paddockLoad = parasiteLoadForHerd(state, herd);
+    const paddockLoadBefore = paddockLoad.load;
+    const clearedPaddockId = paddockLoad.paddockId;
+    const paddockLoadAfter =
+      clearedPaddockId === null
+        ? null
+        : Math.round(
+            clearParasiteLoad(paddockLoadBefore, result.efficacy) * 1000,
+          ) / 1000;
+    const paddocks =
+      clearedPaddockId === null || paddockLoadAfter === null
+        ? state.paddocks
+        : (state.paddocks ?? []).map((paddock) =>
+            paddock.id === clearedPaddockId
+              ? { ...paddock, parasiteLoad: paddockLoadAfter }
+              : paddock,
+          );
     return {
       state: {
         ...state,
+        ...(paddocks === undefined ? {} : { paddocks }),
         ledger,
         finance: {
           ...state.finance,
@@ -184,6 +215,13 @@ export function handleParasiteActions(
         resistanceRisk: result.resistanceRisk,
         withdrawalTicks: 48,
         note: result.note,
+        ...(clearedPaddockId === null
+          ? {}
+          : {
+              paddockId: clearedPaddockId,
+              paddockLoadBefore,
+              paddockLoadAfter,
+            }),
       },
     };
   }

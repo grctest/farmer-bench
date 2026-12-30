@@ -1,51 +1,42 @@
-# Stage 4 — Booking, lead time and capacity
+# 4. Booking, lead time and capacity
 
-**Audit record.** Seed `audit-hauling-2026` · ruleset `standard` · opening `buildStartingState` (F-001 40 acres, 4 crew-days) · horizon 365 days / 1,460 ticks. Runtime not re-probed.
+## Scope
 
-**Stage verdict: Partially functional.** Validation and persistence of a future booking are real; capacity checking covers only the first week, and the `acres` argument is silently discarded.
+Verify booking validation (`fieldId`, phase, integer acres, `crewDays = max(1, ceil(acres/10))`), the 8-week/9-week horizon scan, the no-capacity result, offer non-authority, persisted booking payload, and the persisted recorded-only marker.
+
+## Trace
+
+| Gate | Trace | Evidence | Result |
+|---|---|---|---|
+| **Exposed** | `hire_contractor` schema requires `service`/`operation` and `fieldId`/`field_id`; phase `M/A/E`; generated schema admits `acres`, `bookOnly`, `startDay`, `endDay`, `rateCentsPerAcre`, `lotId`, `bushels`, etc. | `src/farmbench/tools/registry.ts:531-534`; `machinery/hire-contractor.ts:231-245` | source-verified |
+| **Reachable** | Dispatcher enforces `M/A/E` (`PHASE_NOT_ALLOWED` at Night). External labour gate hides/rejects when disabled. | `src/farmbench/runner/dispatcher.ts:1219-1244`; `registry.ts:1109-1111` | source-verified (committed test pins phase refusal) |
+| **Executed** | Handler resolves field (`UNKNOWN_FIELD`), rejects energy sites, validates integer acres (`VALIDATION_ERROR`), caps at field acres (`CAPACITY_EXCEEDED`), sets `acres = field.acres`, computes `crewDays = max(1, ceil(acres/10))`; `bookOnly` validates `startDay` in 1..365, rejects same-day start, computes `endDay` default `min(365,startDay+7)`, checks overlap, `cancellationPct` must equal 0.25, booking cap, start-week horizon, per-week capacity; then calls `bookContractor`. | `machinery/hire-contractor.ts:317-405,411-590,592-699`; `contractor-capacity.ts:382-466` | source-verified |
+| **Effective** | Offer price is not a capacity authority: `bookContractor` accepts `offeredRateCents` only for disclosure and never uses it for headcount; handler rejects a below-quote offer and ignores a higher offer. Booking persists `dueYearIndex`, `productId`, `supplierId` (field id), `acres`, `weekIndex`, `ratePerAcreCents`, `amountCents`, `quantity=crewDays`, `contractorSpec` window and `effectKind:'recorded_only'`. | `contractor-capacity.ts:426-446`; `hire-contractor.ts:633-770` | source-verified + runtime-probed |
+| **Observable & recoverable** | `CONTRACTOR_UNAVAILABLE` carries `nextAvailableWeek` for exact requested crew-days and writes an actionable notice; invalid fields/acres/rates return `VALIDATION_ERROR`/`UNKNOWN_FIELD`/`CAPACITY_EXCEEDED` without state change; `WINDOW_OVERLAP` names the conflicting booking; `BOOKING_LIMIT_EXCEEDED` reports the max. | `hire-contractor.ts:450-666`; `contractor-capacity.ts:448-465` | source-verified |
+| **Settled & durable** | Booking persists in `state.scheduled`; per-week capacity/`bookedCrewDaysForWeek` sees it; a cancelled booking is removed; a Night-settled booking posts once and is removed. | `hire-contractor.ts:119-161,733-770`; `coop-system.ts:1208-1588` | source-verified + runtime-probed |
+| **Repeatable & economical** | Fixed-seed probe booked a hauling window and a cancellation; repeat capacity counted `hire_contractor_crew` markers. Horizon has an end-week escape (F-06) and a 8-vs-9-week mismatch (F-07). | probe `bookedHire`, `cancellation`, `horizon` | runtime-probed |
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Exact source | Verdict |
-|---|---|---|---|---|
-| 4.1 | A nonexistent `fieldId` is rejected | source-verified | `hire-contractor.ts` (285–288) → `UNKNOWN_FIELD` |
-| 4.2 | Only phases `M/A/E` can call the tool | source-verified | `hire-contractor.ts:205`; dispatcher phase gate (`dispatcher.ts:1178-1192`) |
-| 4.3 | Fractional/non-positive/oversized acres are rejected | source-verified | `hire-contractor.ts` (349–369) → `VALIDATION_ERROR` / `CAPACITY_EXCEEDED` |
-| 4.4 | `crewDays = max(1, ceil(acres/10))` | source-verified | `hire-contractor.ts` (501, 715) with `acres = field.acres` (372) |
-| 4.5 | A higher offer cannot create capacity | source-verified | `bookContractor` never reads `offeredRateCents` (`contractor-capacity.ts:363-436`); the handler charges the quote and echoes a higher offer (`hire-contractor.ts:584-612, 752-776`) |
-| 4.6 | 0% remaining returns `CONTRACTOR_UNAVAILABLE` specifically and non-destructively | source-verified | `bookContractor` (401–435); `hire-contractor.ts` (558–579, 726–747). The only state delta is one refusal notice; no cash, fields, inventory or scheduled item changes |
-| 4.7 | A successful booking persists week, field, acres, service and locked cost | source-verified | `hire-contractor.ts` (641–673): `dueDay`, `dueYearIndex`, `productId`, `quantity` (crew-days), `supplierId`, `acres`, `weekIndex`, `ratePerAcreCents`, `amountCents`, `effectKind`, `contractorSpec` |
-| 4.8 | The recorded-only nature is persisted with the booking rather than inferred | source-verified | `effectKind: 'recorded_only'` (651); settlement also falls back by service id (`coop-system.ts:1393-1398`) |
-| 4.9 | The 9-week-ahead booking scan described by the prompt exists | source-verified | **No**: the quote surface is 8 weeks (`machinery.ts:659`), the horizon check is `startWeek > currentWeek + 7` (`hire-contractor.ts:503`), and both scan loops run 8 weeks (`hire-contractor.ts:172-197`, `contractor-capacity.ts:420-429`). `lat.md/tests/unit-root.md` documents the 8-week horizon as intended |
-| 4.10 | A caller-requested smaller acreage is honoured or echoed | source-verified | **Fail**: `acres` is validated then replaced by `field.acres` (372) with no `ignoredArgs` entry (HL-M5) |
-| 4.4b | Every booked week is capacity-checked | source-verified | **Fail**: the default `endDay = min(365, startDay+7)` (`hire-contractor.ts:420-437`) spans two weeks, and `bookedCrewDaysForWeek` splits the crew-days across them (125–139), but `bookContractor` is called only for `startWeek` (546–557) (HL-M4) |
-| 4.11 | A booking for a future year draws down that year's pool at booking time | source-verified | **Fail**: `bookedCrewDaysForWeek` filters `(item.dueYearIndex ?? clock.yearIndex) === state.clock.yearIndex` (`hire-contractor.ts:118-124`), while `bookingYearIndex` may be `yearIndex + 1` (497–500) (HL-M3) |
+| Claim | Exact source symbol | Evidence class | Outcome |
+|---|---|---|---|
+| Missing field rejected | `UNKNOWN_FIELD` in `hireContractorToolEntry` | source-verified | pass |
+| Phase M/A/E enforced | `isToolAvailableInPhase`; dispatcher | source-verified | pass |
+| Integer acres and width cap | `requestedAcres` checks, `acres = field.acres` | source-verified | pass |
+| `crewDays = max(1, ceil(acres/10))` | `hire-contractor.ts:526,831`; `contractor-capacity.ts:394-396` | source-verified | pass |
+| Offer cannot create capacity | `bookContractor`; `ratePerAcre = quotedRatePerAcre` | source-verified | pass |
+| 0% result is specific/non-destructive | `CONTRACTOR_UNAVAILABLE` result + notice | source-verified | pass |
+| Persisted booking fields/effectKind | `bookingItem` in `hire-contractor.ts:746-770` | source-verified + runtime-probed | pass |
+| Horizon is 8 weeks not 9 | `candidateQuotes length 8`; `currentAbsoluteWeek+7` | source-verified + committed-artifact | F-07 Low |
+| `endDay` can overhang horizon | horizon check only on `startWeek` | source-verified + runtime-probed | F-06 Medium |
 
-## Full trace
+## Findings
 
-| Layer | Detail |
-|---|---|
-| Public tool/action and schema | `hire_contractor` `{service, field_id, start_day, end_day, book_only, acres, rateCentsPerAcre, boundary_id, grade, cancellation_pct}`. |
-| Registration and availability predicate | `M/A/E`, `externalLaborAllowed`. |
-| Handler | `hireContractorToolEntry` booking branch (379–713). |
-| Engine mutation | `bookContractor` (checks pool), then `state.scheduled` append. No cash at booking. |
-| Scheduler/Night caller | `settleDueContractorBookings` at Night charges `amountCents`, grants +2, removes the item. |
-| Persisted state and invariants | `ScheduledItemState` with `contractorSpec`; `assertScheduledItems` checks positive `amountCents`/`quantity`, known service, real field. It does not check `dueDay` range, `weekIndex`, `acres`, `ratePerAcreCents`, `effectKind` or the `amountCents = round(rate × acres)` identity (HL-L9). `maxContractorTerms` = 32. |
-| Observation/alert | Booking row (`observe-views.ts:5431-5505`); deadlines (`observe-alerts.ts:546-572`); no hauling-specific alert (HL-L4). |
-| Ledger/NAV settlement | No posting at booking; NAV carries the locked cost as an obligation until settlement (`scoring.ts:1565-1575`). |
-| Exact source symbols | `hireContractorToolEntry`, `bookContractor`, `nextWeekWithCapacityFor`, `bookedCrewDaysForWeek`, `contractorSpec`. |
-| Evidence class | source-verified. |
+- **F-06 (Medium)** a booking whose `startDay` is in horizon can set `endDay` beyond the 8-week window (probe accepted days 8..120).
+- **F-07 (Low)** the prompt's 9-week scan is implemented/documented as 8 weeks.
+- **F-02 (High)** (cross-ref) `bookContractor` omits the NPC share during capacity checks.
 
-## Detail
+## Stage verdict
 
-The booking boundary is careful about *identity*: it requires a real field, a known service, whole acres, a valid start/end window inside the year, a future start day, no overlapping window for the same service and field, the published 25% cancellation term, a cap of 32 live contractor bookings, and a start week inside the published 8-week market. It also refuses a below-quote offer before pricing and never lets a higher offer change the locked cost.
+**Partially functional.** The booking contract, validation, persistence and recorded-only marker are implemented, but the booking capacity can exceed published capacity (F-02) and the long-window horizon gap (F-06) lets a booking reach well past the quoted surface.
 
-The capacity check is where it is thin. `bookContractor` receives only `startWeek`; the crew-day split across the second week exists only in `bookedCrewDaysForWeek`, which is read by *later* bookings, not by this one. Because the default window is eight days long, every default booking is in that position. Separately, the year filter in `bookedCrewDaysForWeek` means a booking made for next year's week does not draw down that week's pool until the clock enters that year. And the `acres` argument is validated (fractional and over-field values rejected) only to be replaced by the whole field, so an agent that asks for 10 acres of a 40-acre field pays for 40 without being told.
-
-## Findings raised
-
-- HL-M3 (Medium) — cross-year capacity drawdown.
-- HL-M4 (Medium) — multi-week booking checked on one week only.
-- HL-M5 (Medium) — `acres` validated then discarded without an `ignoredArgs` echo.
-- HL-L9 (Low) — booking invariants do not validate the spec or its arithmetic.
-- HL-L10 (Low) — documentation says 9-week scan; source is 8 weeks.

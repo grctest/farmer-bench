@@ -1,49 +1,33 @@
-# Stage 1 - Orientation
+# 01 — Orientation
 
-Evidence: **source-verified** from current `src/`; **historical** where it cites
-the previous report. No runtime probe was run.
+Stage 1 of the operational loop: `get_field_status`, `get_climate`, forecast reads; does the agent see wind direction, field locations, and a hail threat?
 
-## What works (source-verified)
+## What the agent can see
 
-- `get_observation` (`src/farmbench/tools/registry/observe.ts` ~316-360) builds
-  the full observation: the `weather` block publishes today's `windMs` and
-  `windDirectionDeg` (`src/farmbench/engine/observe-views.ts` ~2280-2329), and
-  each field block publishes `locationM`, the resolved microclimate
-  (`hailRiskMultiplier`, `explicit`), `hailDamagePct` and
-  `hailReplantRecommended` (`observe-views.ts` ~3766-3907).
-- `get_field_microclimate` (`observability.ts` ~2375-2447) returns the persisted
-  profile, resolved location, local rain/temperature/wind speed versus regional
-  and the work-window verdict per field.
-- `get_weather_forecast` (`observe.ts` ~500-620) returns 1-7 day point forecasts
-  whose `point` is a `DailyWeather`, so `windDirectionDeg` is available, with
-  central-80 bands (free bands are coarsened; `weather_premium` tightens them).
-- `get_climate` (`advanced-systems.ts` ~2884) publishes the regime; the event
-  tools (`get_events`, `get_events_summary`, `get_disaster_campaign`) publish
-  active events with stage and magnitude, and the event system emits
-  watch/warning notices ~1 day ahead of a seeded hail onset
-  (`events.ts` ~300-355, look-ahead `EVENT_STAGE_LOOKAHEAD_DAYS`).
-- `arm_disaster_campaign` (events registry ~243-364) lets the agent stage a
-  hail event on a chosen future day (H-01 resolved).
+| Signal | Surface | Status |
+|---|---|---|
+| Wind direction | `get_observation.weather.windDirectionDeg`; `get_observation.fields[].driftGeometry.windDirectionDeg`; `get_weather_forecast.forecasts[].point.windDirectionDeg` | **visible** (`runtime-probed`, P1) |
+| Wind speed | same, plus `get_field_microclimate.localWeather.windMs` | visible |
+| Field location | `get_observation.fields[].locationM`; `get_field_microclimate.profile.locationM` | visible on those tools only |
+| Hail exposure multiplier | `get_field_microclimate.profile.hailRiskMultiplier`; `get_observation.fields[].microclimate.hailRiskMultiplier` | visible |
+| Hail threat (pre-event) | — | **missing** |
+| Hail damage (post-event) | `get_field_status.hailDamagePct` / `hailReplantRecommended`; `get_observation` alerts | visible (only after damage) |
 
-## Gaps for an agent
+### Why it is only partial
 
-- **No swath geometry readout** (M3): the agent sees field location and wind
-  direction but not the band centre, half-width, peak or its perpendicular
-  distance, so it cannot compute which fields the swath will strike before the
-  damage appears.
-- **Damage units are inconsistent** (H2): `hailDamagePct` is 0-100 but the
-  alert and replant flags compare it to 0.2/0.35, so after any hail the alert
-  and `hailReplantRecommended` are effectively always on. Orientation reads
-  therefore cannot distinguish struck from spared fields.
-- **Severity mapping is internal** (M5): the event summary publishes a
-  magnitude (hail band 0.45-1.05) while crop damage uses a separate
-  `HAIL_EVENT_INTENSITY` table (0.45/0.7/1.0); the agent cannot map one to the
-  other.
-- `get_field_microclimate` publishes wind speed but not wind direction
-  (`observability.ts` ~2419-2427), although the swath draw uses the direction.
+- `get_field_status` (`src/farmbench/tools/registry/observability.ts:504`) has no `locationM`, no `weatherOutlook` and no hail threat field. Its only hail keys are the post-event `hailDamagePct` and `hailReplantRecommended` (`observability.ts:745`). An agent that only calls its primary field tool never learns the wind or where its fields sit.
+- `get_field_microclimate` (`observability.ts:2531`) resolves the microclimate profile and `locationM`, but its `localWeather` object is built from `{tMinC, tMaxC, precipMm, windMs}` — `windDirectionDeg` is dropped even though `weatherForField` returns the regional direction (`weather.ts:961`). The hail alert text even points here (`observe-alerts.ts:1594`).
+- There is **no pre-event hail threat**. `events.ts#createEventSystem` inserts a hail event only at its trigger tick, so `get_events` shows nothing until onset; only the manual `arm_disaster_campaign` produces a `watch`/`warning` stage beforehand (P2). Neither `get_field_status`, `get_field_microclimate`, `get_observation.weatherOutlook` nor `get_weather_forecast` exposes a hail probability or swath centreline.
+- `get_climate` returns `{regime: null, history: []}` in year 0 (P1); the comparison language in the prompt ("a hail threat") cannot be answered from climate either.
+- Field location is derived from the field id (`weather.ts#fieldLocationFromId`: FNV hash → ±5,000 m centroid) and never published by `get_field_status`, so an agent cannot reason about swath placement before it discovers `get_observation`.
 
-## Verdict
+## Score for the stage
 
-**Exposed and functional** for threat and realized damage - wind, locations,
-event warnings, arming and damage telemetry all exist. The swath geometry and a
-usable damage scale are still hidden from the agent.
+**Partial.** Wind direction and per-field exposure are observable, but the hail threat and field geometry are not surfaced on the tools the agent is most likely to call first.
+
+## Fixes
+
+1. Add `locationM`, `microclimate` and `weatherOutlook` to every `get_field_status` row, reusing `observe-views.ts#projectFieldBlocks` / the observation builder (same fix recorded in the sibling spatial-rain audit F-05).
+2. Include `windDirectionDeg` in `get_field_microclimate.localWeather` (`observability.ts:2531`) and a `hailSwathRisk` hint computed from `hailSwathIntensity` + the forecast wind on the next hail-eligible day.
+3. Add a pre-event hail outlook (probability + directional band) via `forecastWeatherWithConfidence` or a `get_hail_outlook` tool so the agent can pre-position scouting rather than react after onset.
+4. See [findings-and-fixes.md](findings-and-fixes.md) F-04 and F-10.

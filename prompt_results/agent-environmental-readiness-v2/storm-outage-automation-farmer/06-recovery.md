@@ -1,53 +1,39 @@
-# Stage 6 — Recovery
+# Recovery
 
-Question: does power restore and automation resume after the outage ends, with fuel accounted?
+## Scope
+
+Does power restore and automation resume after the outage ends, with fuel accounted?
 
 ## What works
 
-- **source-verified** `advancePowerNight` sets `gridUp: true` and removes `cause` when
-  `outageDaysRemaining` reaches zero (power-system.ts:369-400); the next Night's automation
-  pass then sees `powerAvailable` true and rules execute again.
-- **source-verified** fuel is debited per carried night and the remainder persisted on
-  `power.generatorFuelL` (power-system.ts:396-399); `refuel_generator` republishes the
-  power-availability bucket (`infrastructure.ts:816-831`).
-- **source-verified** an outage that outlives the fuel does not stop the clock: `remaining`
-  still decrements, the grid restores on schedule, and `OUTAGE_FUEL_EXHAUSTED` names
-  `refuel_generator` (power-system.ts:401-423).
-- **source-verified** export metering survives the outage and `settlePowerExport` refuses
-  settlement with `GRID_DOWN` while the meter stays intact
-  (power-system.ts:632-669; lat.md `machinery-labor#Automation and energy entities`).
-- **source-verified** the opt-in availability bucket is recomputed on every power mutation
-  (`applyPowerAvailabilityBucket` at report, burn, install, credit, settle, sell) and the
-  parity invariant `assertPowerAvailabilityParity` is wired into the invariant hub
-  (`invariants-extra.ts:446-463`, `invariants.ts:142`).
+- `advancePowerNight` decrements `outageDaysRemaining`; at zero it sets `gridUp: true`, clears
+  `cause`, writes `lastOutage` (`cause`, `nights`, `generatorFuelUsedL`, `fuelCostCents`,
+  `endedYearIndex`, `endedDay`) and resets the running counters. The next Night's
+  `runNightAutomations` then sees `powerAvailable: true`.
+- Runtime probe (seed 1): with a 1-day outage, night 1 logged the rule as `power_unavailable` and
+  the grid came back (`gridUp: true`, `outageDaysRemaining: 0`). Night 2 executed the rule
+  (`applied: true`) and created `WO-AUTO-AUTO-IRR-0-2` (proposed, `irrigate_run`). (`runtime-probed`)
+- With a generator installed, a 3-day outage ended with `lastOutage` populated and `gridUp: true`
+  on the next morning; the fuel ledger debit reflected the carried nights (`2 L / 270c`).
+  (`runtime-probed`)
 
-## Gaps
+## What is broken or missing for an AI agent
 
-- **source-verified** there is no outage-end notice. `advancePowerNight` emits only
-  `OUTAGE_FUEL_EXHAUSTED`; the restore is visible only by `gridUp` flipping in
-  `get_power_status`/the observation and by the `power:outage` alert disappearing.
-- **source-verified** fuel spent during an outage is not attributed. The ledger memo is the
-  generic `Generator fuel: outage night` (power-system.ts:381) and no per-outage litres or
-  cents are recorded on the power seam, so an agent cannot reconcile what a storm cost.
-- **source-verified** the restore is not reflected in the named deadline across a year
-  boundary: `power:outage_end` clamps to day 365 (`observe-alerts.ts:942-945`) even when
-  `outageDaysRemaining` carries into the next crop year.
-- **source-verified** selling the automation generator clears `generatorKw`,
-  `generatorFuelL` and `autoTransfer` unconditionally (`automation-assets.ts:585-605`).
-  With an infrastructure generator also installed, the sale destroys that generator's
-  capacity and fuel reserve as well, leaving the farm with no backup.
-- **source-verified** fuel cost can drive cash negative because the burn posting has no cash
-  gate (`advancePowerNight` posts regardless of `finance.cashCents`), unlike
-  `refuel_generator` which refuses on insufficient funds (`infrastructure.ts:789-801`).
+- **The recovery receipt under-reports when a generator is installed mid-outage (Medium F-05).**
+  In the probe, the outage lasted 3 nights across the install but `lastOutage.nights` was 2 because
+  `installGenerator` dropped `outageNights`/`outageFuelUsedL`/`outageFuelCostCents`. Same omission in
+  `creditPowerExportMeter`. So the agent's fuel/continuity accounting after recovery is wrong.
+- **Recovery of the irrigation rule is proposal-only on the shipped farm (Medium F-07).** The
+  40-acre `F-001` has no pivot, so the post-recovery execution reports
+  `needs_activation: WO-AUTO-AUTO-IRR-0-2 ... no free irrigation pivot machine is available for
+  F-001`. The enabling tool (`activate_work_order`) is named, but the storm-continuity edge cannot
+  actually water a field until the agent buys/configures a pivot. (`runtime-probed`)
+- No `lastOutage` field is exposed by `get_power_status` in a dedicated top-level block (it rides
+  inside `power` and `get_observation`), though both are readable. (`source-verified`)
 
 ## Fix
 
-- Emit one `GRID_RESTORED` notice on the transition with the outage cause, litres burned and
-  cents spent for that outage, and record `lastOutage: {cause, startDay, endDay, litres,
-  cents}` on the power seam.
-- Recompute `power:outage_end` from the absolute ordinal (`yearIndex*365 + day + remaining`)
-  and publish `dueYearIndex` alongside `dueDay`.
-- `sellAutomationAsset`: recompute capacity/fuel/transfer from the remaining generator
-  sources instead of zeroing; only clear when no generator record remains.
-- Decide the burn's cash semantics with the fuel-inventory fix in 03-fuel-burn.md; if the
-  burn is a prepaid draw it should not post cash at all.
+- Preserve the outage counters in `installGenerator` and `creditPowerExportMeter` by spreading
+  `...prior` (see F-05).
+- Document the pivot prerequisite for irrigation continuity in the storm-continuity scenario/tool
+  description, or seed a pivot for the scenario (see F-07).

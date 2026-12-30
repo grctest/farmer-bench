@@ -1,31 +1,59 @@
-# Stage 8 — Observation and alerts (`solar`)
+# 08 — Observation and alerts
 
-**Verdict: Fully functional for disclosure** (source-verified). The status reads disclose condition, capacity, floor, export share, settlement due day, `solarMjToday` and the next enabling tool. Proactive alerts are absent for settlement/export and are tracked in stages 5–6.
+## Scope
 
-## Evidence matrix
+Verify `get_enterprise_status`, `get_power_status`, `buildObservation` and
+`solarMjToday` disclose condition, capacity, contracted floor, export share,
+settlement due day and the next enabling tool (`settle_energy_contracts`,
+`sell_power_export`).
 
-| Claim | Source symbol | Evidence class | Gate |
+## Public surface
+
+| Tool / read | Domain | Phase | Discloses |
 |---|---|---|---|
-| Condition, capacity, PR, conditionFactor | `diversification.ts#get_enterprise_status.energySiteStatus` | source-verified | Observable |
-| Contracted floor + export share + due day + enabling tool | same (fields `contractedFloorShare`, `gridExportShare`, `settlementDueDay`, `enablingTool: 'settle_energy_contracts'`) | source-verified | Observable |
-| `solarMjToday` from regime weather | `diversification.ts#energyWeather.solarMjToday`; `observe-views.ts#solarMjToday` | source-verified | Observable |
-| Export quote + enabling tool | `operations.ts#get_power_status` (`exportQuote`, `gridExportShare`, `settlementDueDay`, `enablingTool: 'sell_power_export'`) | source-verified | Observable |
-| Alerts / deadlines exist for energy | `observe-alerts.ts#enterpriseAlerts`, `#namedDeadlines` — **no energy case** | source-verified | Gap (see stages 5/6) |
+| `get_enterprise_status` | markets | `*` | `energySiteStatus[]`, `energyEconomics`, `energyWeather`, `energyShortfallNote`, `decommissionLiabilityCents` |
+| `get_power_status` | operations | `*` | `exportQuote`, `gridExportShare`, `settlementDueDay`, `enablingTool: settle_power_export` |
+| `buildObservation` | (reporting) | — | `diversified` (counts/fieldIds/quotes), `energyExport` (meter, tariff, share, enabling tool), `weather.solarMj`, field `solarMjToday` |
 
 ## Complete trace
 
-- **Public tool/action and schema.** `get_enterprise_status` (order 136, phase `'*'`) and `get_power_status` (order 80, phase `'*'`), both read-only; the field observation (`buildObservation`/`observe-views.ts`) is the always-on provider view.
-- **Registration / availability predicate.** Both status tools are provider-visible with no availability predicate, so an agent can ground itself in every phase and before any conversion.
-- **Handler.** `get_enterprise_status` builds `energyWeather` via `regimeWeatherForDay(state, clock.day)` and `energySiteStatus` by joining each `EnergySite` to its `state.structures` entry; `get_power_status` calls `powerExportQuoteCents` and `standalonePowerSurplusKwh` for the optional advisory `generatedKwh`.
-- **Engine mutation.** None; observations are projections of persisted state.
-- **Scheduler/Night caller.** `buildObservation` is rebuilt per dispatcher round; Night notices feed `observation.notices` but no energy notice is produced by the current Night path.
-- **Persisted state and invariants.** All disclosed fields come from persisted `energySites`, `structures`, `extendedSystems.power` and `runConfig`; enabling-tool hints are checked by `enabling-tool-integrity.ts#validateRegisteredToolReference` once the registry installs its names, so no phantom tool is advertised.
-- **Observation/alert.** Disclosure is complete; the missing proactive alerts are SO-SETTLE-TIMING and SO-EXPORT-PROMPT (stages 5/6), not a disclosure defect. Opportunity discovery also lists `energy`/`sell_power_export` levers with their prerequisite tools through `profit-opportunities.ts#PROFIT_OPPORTUNITIES` and `visibleProfitOpportunities`, with a dynamic `tool` override when `exportMeterKwh > 0` (`visibleProfitOpportunities` lines 1050–1056).
-- **Ledger/NAV settlement.** No cash moves in observation; `settlementDueDay` is a presentation of `ENERGY_SETTLEMENT_DAYS = 365`.
-- **Exact source symbols.** `src/farmbench/tools/registry/diversification.ts#get_enterprise_status` (orders 136, 136.5), `#regimeWeatherForDay`; `src/farmbench/tools/registry/operations.ts#get_power_status`; `src/farmbench/engine/observe-views.ts#solarMjToday`, `#projectFieldBlocks`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/observe-alerts.ts#enterpriseAlerts`, `#namedDeadlines`, `#domainObservationAlerts`; `src/farmbench/engine/profit-opportunities.ts#PROFIT_OPPORTUNITIES`, `#visibleProfitOpportunities`; `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference`.
+| Link | Symbol / location | Evidence |
+|---|---|---|
+| Per-site status | `get_enterprise_status.energySiteStatus[]` exposes `condition`, `capacityKw`, `performanceRatio`, `conditionFactor`, `contractedFloorShare`, `gridExportShare`, `settlementDueDay`, `lastSettledYearIndex`, `lastSettledSolarMjTotal`, `decommissionLiabilityCents`, `enablingTool: 'settle_energy_contracts'` (`diversification.ts:530-560`) | source-verified |
+| Day weather | `get_enterprise_status.energyWeather = { day, solarMjToday, windMs, settlementDays: 365, source:'weatherForRunDay', enablingTool:'settle_energy_contracts' }` (`diversification.ts:517-528`) | source-verified |
+| Power read | `get_power_status` exposes `exportQuote` (`powerExportQuoteCents`) and `enablingTool: 'settle_power_export'` (`operations.ts:1045-1100`) | source-verified |
+| Observation · diversified | `buildObservation.diversified = { events, energySites, digesters, energySiteFieldIds, energyQuotes[0..7] }` (`observe.ts:6380-6410`) | source-verified |
+| Observation · export | `buildObservation.energyExport` when meter > 0 or digester exists: `exportMeterKwh`, `tariffCentsPerKwh`, `creditCents`, `exportSharePct`, `enablingTool` (`observe-views.ts:2634-2678`) | source-verified |
+| Observation · solar | per-field `solarMjToday` (`observe-views.ts:5695`); top-level `weather.solarMj` | source-verified |
+| Observation · alert | **none** for a due/unsettled energy year (`observe-alerts.ts` has no energy branch) | source-verified |
+| Notice | `ENERGY_AUTO_SETTLED` emitted by the year-end Night pass (`systems.ts:193-206`) | source-verified |
 
-## Findings
+## Gaps
 
-None at this stage for disclosure; the alert gaps are recorded as SO-SETTLE-TIMING and SO-EXPORT-PROMPT in `findings-and-fixes.md`.
+- `buildObservation.diversified` exposes only counts, field ids and a conversion
+  quote. Per-site `condition`, `capacityKw`, contracted floor, export share,
+  due day and the `settle_energy_contracts` enabling tool are only in
+  `get_enterprise_status`, not in the observation that the agent sees each
+  round. **SO-06** (Low).
+- `energyQuotes` in observation includes fields that cannot be converted
+  (`ALREADY_CONVERTED`/`FIELD_OCCUPIED`/`FIELD_HAS_CROP`). **SO-07** (Low).
+- Observation's `energyExport` sets `exportSharePct = 50` but arithmetic lives
+  in state (`powerExportQuoteCents`), so it cannot disagree with settlement.
 
-[Back to index](README.md).
+## Evidence matrix
+
+| Claim | Evidence class | Source |
+|---|---|---|
+| `get_enterprise_status` discloses condition, capacity, floor, export share, due day, enabling tool | source-verified | `diversification.ts:530-560` |
+| `get_power_status` discloses export quote, share, due day, enabling tool | source-verified | `operations.ts:1045-1100` |
+| `buildObservation` discloses counts, field ids, conversion quotes and export meter/tariff/share | source-verified | `observe.ts:6380-6410`, `observe-views.ts:2634-2678` |
+| `solarMjToday` is exposed per field and in enterprise status | source-verified | `observe-views.ts:5695`, `diversification.ts:522` |
+| No proactive settlement-due alert exists | source-verified | `observe-alerts.ts` search |
+| Year-end auto-settlement notice exists | source-verified | `systems.ts:193-206` |
+
+## Outcome
+
+- Evidence class: `source-verified` only
+- Runtime probe: not performed
+- Outcome: **state reads are complete in `get_enterprise_status`; observation
+  coverage is thin** — SO-06 and SO-07 (both Low)

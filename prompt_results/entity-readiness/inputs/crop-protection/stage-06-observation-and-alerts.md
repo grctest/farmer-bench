@@ -1,31 +1,41 @@
 # Stage 6 — Observation and alerts
 
-Result: **fully functional**. Gates: E pass · R pass · X pass · F pass · O pass · S pass · P pass. Evidence class: **source-verified**.
+## Scope
+
+Verify the status/scouting tools and `buildObservation` disclose inventory, rate, window and the next enabling tool; a hidden expiry or empty inventory is agent friction.
+
+## Verdict
+
+**Partially functional.** Inventory, labels, resistance, protectant window and most alerts are exposed with enabling tools. The hidden state that remains is shelf life: lots never carry an expiry and `get_inventory` does not disclose one, while the `EXPIRED` marker is only readable indirectly through a booking refusal (F-CP2).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Label table, REI modes and stage ladder are readable in every phase | `src/farmbench/tools/registry/w3-read-tools.ts#get_crop_protection_label` (225–260), `phase: '*'`, `readOnly: true` | source-verified |
-| Field observation discloses REI/plant-back/PHI hard-gate inputs | `src/farmbench/engine/observe.ts#buildObservation` (375–424) | source-verified |
-| Inventory, price and pending deliveries are observable | `src/farmbench/tools/registry/observe.ts#observeToolEntries` (`get_inventory`, `get_observation`); `lat.md/tools.md#Observations` (`pendingInputs`) | source-verified |
-| Sprayer hygiene, expiry and contamination alerts are live | `src/farmbench/engine/sprayer-hygiene.ts#sprayerHygieneAlerts` (927–967); `src/farmbench/engine/state/invariants-extra.ts#assertSprayerHygieneState` | source-verified |
-| Pest/resistance and field-decision reads carry confidence and enabling tools | `src/farmbench/engine/observe-alerts.ts#pestProfileDisclosure`, `#fieldDecisionProjection`; `lat.md/tools.md#Observations` | source-verified |
-| Alerts/notice hints resolve to registered tools | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`; `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference` | source-verified |
+| Gate | Claim | Source symbol / file | Evidence class | Result |
+|---|---|---|---|---|
+| Exposed | `get_inventory` is phase `*`, read-only, paginated | `src/farmbench/tools/registry/observe.ts:478` | source-verified | Pass |
+| Exposed | `get_crop_protection_label` exposes label table, stage ladder, REI modes | `w3-read-tools.ts:223` | source-verified | Pass |
+| Exposed | `get_observation` exposes field `sprayResistance` (`sameModeResistance`, `nextSameModeFactor`, gate, blocked) | `observe.ts:1254`, `:4807` | source-verified | Pass |
+| Exposed | `get_observation` exposes `protectantWindow` (start/deadline/status/verdict/enablingTool) and `herbicideCarryover`/plant-back | `observe.ts:1330-1404`; `fieldDecisionProjection` | source-verified | Pass |
+| Exposed | `get_work_orders` shows queued/active spray with enabling tool hints | `observe.ts:478-518` | source-verified | Pass |
+| Reachable | Alerts name the enabling tool (`spray_field`, `scout_field`, `manage_sprayer`, `manage_bees`, `get_spray_stop_status`) | `observe-alerts.ts:5567-5729` (`ENABLING_TOOL_REQUIRED`, `SPRAY_REQUIRED`, `SPRAY_STOP_BREACH`, `HYGIENE_OVERDUE`) | source-verified | Pass |
+| Executed | Pest/disease pressure alerts fire above threshold | `observe-alerts.ts:1664-1712`; `pestObservationAlerts` | source-verified | Pass |
+| Executed | Resistance and bloom-spray alerts fire from persisted state | `observe-alerts.ts:1880-1900`, `:2906` | source-verified | Pass |
+| Effective | Observation reads persisted work orders and field state, not caller labels | `buildObservation` (`observe.ts:5509`) | source-verified | Pass |
+| Observable | Inventory rate/units visible via `get_inventory`; label max visible via label tool | `get_inventory`, `get_crop_protection_label` | source-verified | Pass |
+| Observable | Expiry/shelf life is NOT disclosed and is not stored | `get_inventory` returns raw lots; lot `expiryDay` never set | source-verified | **Fail** — F-CP2 |
+| Observable | Empty inventory returns a specific refusal with `enablingTool: order_input` | `createSprayWorkOrder` insufficient-inventory branch | source-verified | Partially — F-CP4 (`QUEUED` status) |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and exact schema:** `get_crop_protection_label` (optional `productId`), `get_field_status`, `get_inventory`, `get_work_orders`, `get_notices`, `get_observation`, `get_safety_status`, `get_drift_risk` (via `registry/community.ts`), `get_crop_guide`. All are phase `'*'` read-only entries whose generated schemas keep only identity, filter and paging keys.
-- **Registration and availability:** `observeToolEntries` (order 0+), `observabilityToolEntries` (with `get_field_status` 1.5, `get_nav_breakdown` 6.6, `get_crop_guide` 7.5), `w3ReadToolEntries` spread at `observability.ts` line 2922. `providerVisibleTools` hides no placeholder here; `availableToolsForState` keeps all in every phase.
-- **Handler:** `get_crop_protection_label` maps `CROP_PROTECTION_LABELS` and returns `productLabel`, `stageLadder`, `reiModes`, `basis`, `enablingTool: spray_field`; `buildObservation` runs `checkApplicationLabel` against neutral conditions for the labelled product of field 0 and publishes derived REI/PHI/plant-back values with absent stamps left `null`.
-- **Engine mutation:** none; all reads are projections.
-- **Scheduler/Night caller:** alerts are rebuilt each round by the provider loop; Night notices with deadlines are mirrored into scheduled deadline rows (`lat.md/tools.md#Observations`).
-- **Persisted state and invariants:** observations read `field.rei`, `field.plantBack*`, `field.herbicideCarryover`, `state.inventory`, `state.workOrders`, hygiene storage records with `expiryYearIndex`/`expiryDay`; no observation writes state.
-- **Observation/alert:** `basis` labels distinguish advisory projections from persisted truth (`ObservationBasis`, `ADVISORY_PROJECTION_BASIS`, `FORECAST_BASIS`); sprayer hygiene alerts name the next enabling tool; `noticeEnablingTool` normalizes hints so text-only agents do not follow a phantom id.
-- **Ledger/NAV settlement:** none (read-only). `get_nav_breakdown` reconciles persisted values.
-- **Exact source symbols:** `src/farmbench/tools/registry/w3-read-tools.ts#get_crop_protection_label`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/sprayer-hygiene.ts#sprayerHygieneAlerts` / `#storageEfficacyFactor`.
-- **Evidence class:** source-verified.
+- **Inventory.** `get_inventory` pages `state.inventory` (lot id, productId, quantity, unit, valueCents). It does not show a shelf-life/expiry field and `deliverDueInputOrders` never writes one.
+- **Labels.** `get_crop_protection_label` publishes the same `CROP_PROTECTION_LABELS` table used by booking/settlement (`maxRateLPerAcre`, `phiDays`, `bufferM`, `stageCutoffStage`, `plantBackDays`, `annualMaxRateLPerAcre`, `restrictedUse`, `crops`) plus `stageLadder` and `reiModes`, with `enablingTool: spray_field`.
+- **Resistance readout.** `buildObservation` computes `FieldSprayResistanceObservation` from `fieldMoaResistance` and the latest completed spray; it includes the engine's next-pass preview (`nextSameModeFactor`) and the gate. A `sprayResistance` observation is published on the field.
+- **Window readout.** `protectantWindow` exposes opening day, deadline, status, verdict, `daysToOpen`, `daysRemaining` and `enablingTool`.
+- **Alerts.** Pest/disease pressure, bloom-pollinator risk, resistance, spray-stop, hygiene and enabling-tool alerts are derived from state; each message names the next enabling tool.
+- **Hidden gap.** Because stock never gains a real expiry, the agent cannot inspect "days of shelf life left"; it can only trip `EXPIRED_STOCK` at booking when a lot id contains `EXPIRED`.
 
-## Residual friction (CP-2, recorded in stage 7)
+## Findings touching this stage
 
-`storageEfficacyFactor` discloses aged/expired stock as an advisory efficacy factor, but the purchase-stock `EXPIRED_STOCK` gate in `createSprayWorkOrder` is keyed to the literal substring `EXPIRED` in a lot id and can be bypassed by a caller-supplied `expiredStockOverride`. The expiry fact is observable; the authorization for overriding it is not state-backed.
+- F-CP2 (Medium) — hidden stock expiry; `get_inventory` does not disclose shelf life.
+- F-CP4 (Medium) — empty inventory returns `QUEUED` rather than a rejected status.
+

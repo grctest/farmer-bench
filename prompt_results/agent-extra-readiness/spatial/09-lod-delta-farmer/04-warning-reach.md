@@ -1,49 +1,47 @@
-# Stage 4 — Warning reach
+# 4. Warning reach — does the LOD warning reach the agent's observation?
 
-**Question:** drive `lodBriefingWarning`; is the non-null warning actually embedded in observation,
-or lost before the agent sees it?
+## What the design says
 
-## What works (source-verified)
+`lat.md/spatial-internals.md#Level of detail`: `lodBriefingWarning` surfaces downgrades to the agent, the grid tick emits a `GRID_LOD_DOWNGRADE` notice into the Morning briefing, and "a fidelity loss can never be silent; `lodBriefingWarning` is projected verbatim."
 
-- `src/farmbench/engine/spatial/parallel/lod.ts#lodBriefingWarning` (`:66-68`) returns
-  `decision.warning` verbatim; `enforceLOD` calls it (`:83`) and throws if a degraded decision
-  yields `null` (`:84-86`).
-- The real reach path is: `decision.warning` → `src/farmbench/engine/spatial/grid-tick.ts:787`
-  `entry.lodWarning` → `:1614-1629` notice `NOTICE-GRID-LOD-<fieldId>` / code `GRID_LOD_DOWNGRADE`
-  / `message: entry.lodWarning` → `src/farmbench/engine/observe-views.ts:5184-5234` notice
-  projection → `src/farmbench/engine/observe.ts#buildObservation` (`:4013`, notices at `:4076`,`:4383`).
-- `get_grid_status` exposes `lod.warning` to an agent that asks for it
-  (`tools/registry/grid.ts:105-121`), with the dispatcher supplying `gridWorld`/`seed`/`rollupCache`
-  (`runner/dispatcher.ts:1537-1554`).
+## Source chain (source-verified)
 
-## What is broken or missing for the AI agent
+1. `grid-tick.ts#ensureFieldGrid` stores `lodWarning: decision.warning` on the `GridFieldEntry`.
+2. `grid-tick.ts#applyGridTickToState` checks `entry.lodWarning !== null`, marks `lodWarned = true`, and pushes a notice with id `NOTICE-GRID-LOD-<fieldId>`, code `GRID_LOD_DOWNGRADE`, message = `entry.lodWarning`, deduped against `state.notices`.
+3. `observe-views.ts#buildObservationTail` merges `state.notices` into `allNotices` (`mergeNoticesById`), classifies notices with an `enablingTool` as actionable and the rest as passive, then keeps actionable + the last `passiveRoom` of `MAX_OBSERVED_NOTICES` (100). `observe.ts#buildObservation` returns that `notices` array.
+4. `tools/registry/grid.ts#get_grid_status` also exposes `liveGrid.lod.{degraded, warning}` directly.
 
-- **`lodBriefingWarning` has no independent live caller (L1).** Its only caller is `enforceLOD`
-  inside `lod.ts`; `ensureFieldGrid` takes `enforceLOD(lodInput).decision` and discards the returned
-  `briefingWarning` (`grid-tick.ts:757`). There is no reference to `lodBriefingWarning` in
-  `observe.ts` or `observe-views.ts` (grep). `lat.md/spatial-internals.md:41` and the helper's own
-  docstring (`lod.ts:62-63`, "observe.ts / W2-I bulletins embed this verbatim in the Morning
-  briefing") are stale: the embedding is actually done from `decision.warning`, not by this helper.
-- **The notice is passive and droppable (H2).** `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE`
-  (`:4406-4532`) has **no** `GRID_LOD_DOWNGRADE` entry, so `noticeEnablingTool` (`:4562-4579`,
-  `mappedNoticeTool` `:4551-4559`) returns `undefined`. `observe-views.ts:5200-5234` classifies it
-  as passive: actionable notices fill `MAX_OBSERVED_NOTICES = 100` (`:30`) first and passive notices
-  only occupy leftover room (`providers.md:79` explicitly documents "passive notices only filling
-  the remainder"). `src/farmbench/providers/prompt.ts:703-707` further truncates the prompt's notice
-  list to the last 25. A busy 365-day farm can therefore drop the downgrade before the agent sees
-  it — exactly the "advisory-only record" the lens treats as a finding.
-- **`buildObservation` carries no grid telemetry at all.** No `lod`/`cellM`/`warning` field is
-  projected (Stage 1), so there is no non-notice path into the morning briefing.
-- **Not Morning-only (L2).** `grid-tick.ts:1614-1629` emits on every phase tick; dedupe by id
-  prevents repeats but does not gate the phase. `lat.md/spatial-internals.md:41` claims the notice
-  goes "into the Morning briefing", which the code does not enforce.
+**Important nuance:** `lod.ts#lodBriefingWarning` is **not** on this live chain. Its only caller is `enforceLOD` inside `lod.ts`; the observation path reads `decision.warning`/`entry.lodWarning`. The docs' "projected verbatim" claim holds for the message text (probe 03: `warningEqualsDecisionWarning=true`), but not for the named helper.
 
-## Fix
+## Probe evidence (seed 1)
 
-- Register `GRID_LOD_DOWNGRADE: 'get_grid_status'` in `NOTICE_TOOL_BY_CODE` and give it priority in
-  `observe-views.ts` so it survives the 100-notice slice (and the prompt's 25-notice slice).
-- Project `grid.lod` into `buildObservation` and have that projection call `lodBriefingWarning`,
-  making the named helper genuinely live; gate emission to `clock.phase === 'morning'` or correct
-  the docs.
+`probe-03-warning-reach.seed1.ts` constructs a 1600 m × 1600 m field (LOD downgrade to 5 m) and drives the real tick + observation + dispatcher:
 
-*Evidence: source-verified; no dispatcher probe was run.*
+- Tick result: `state.notices` has one `GRID_LOD_DOWNGRADE` notice, `id="NOTICE-GRID-LOD-F-BIG"`, `phase="morning"`, message exactly equals `lodBriefingWarning(decideLOD(...))`.
+- `buildObservation` returns the same notice in `observation.notices` (message verbatim).
+- Dispatcher: a session over the big state accepts `end_phase` (`OK`) and `get_grid_status` returns `lod.degraded=true`, `lod.warning=<the same string>`, `estMB=11.328125`, `cells=102400`.
+- **Notice-cap stress:** prepending 120 later-bearing passive notices gives 121 total; `buildObservation` returns 100 notices, drops 21, and the `GRID_LOD_DOWNGRADE` notice is among the dropped (`lodSurvives100Cap=false`).
+
+## Works
+
+- When a downgrade occurs, the warning is embedded in the agent's morning observation, verbatim and with a stable id.
+- It is also visible on demand through `get_grid_status.lod`.
+
+## Broken / fragile
+
+- **F-02 (medium) warning can be silently dropped by the 100-notice cap.** `buildObservationTail` treats `GRID_LOD_DOWNGRADE` as an ordinary passive notice and tail-slices it. If a long season pushes ≥100 passive notices, the warning disappears from the briefing (probe 03). A fidelity loss is then not visible in observation until the agent calls `get_grid_status` (which still shows `degraded=true`).
+- **F-05 (low) dead helper vs docs.** `lodBriefingWarning` has no caller outside `enforceLOD`; the docs name it as the briefing projection. Either wire it into `applyGridTickToState`/`buildObservation` or correct the docs.
+- **F-01 (high) no downgrade on the default seed-1 scenario.** Because the cap never binds (17.9 MB < 256 MB), the warning path is unexercised in the normal agent season; the only agent-visible LOD state is `degraded:false` from `get_grid_status`.
+
+## Fix directions
+
+1. Give `GRID_LOD_DOWNGRADE` a priority/id retention rule in `observe-views.ts#buildObservationTail` (like the pond notice priority set), or set `enablingTool: 'get_grid_status'` so it is classified actionable and retained ahead of passive filler.
+2. Use `lodBriefingWarning` as the single text projection in `applyGridTickToState`, or remove the helper and update `lat.md/spatial-internals.md#Level of detail`.
+3. To make the warning reachable, implement F-01 (surface grid sizing) and add a regression test that couples a downgrade tick to `buildObservation().notices`.
+
+## Evidence
+
+- `probes/probe-03-warning-reach.seed1.ts` / `.out`
+- `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState`, `#GRID_LOD_NOTICE_CODE`
+- `src/farmbench/engine/observe-views.ts#buildObservationTail` (`MAX_OBSERVED_NOTICES`), `src/farmbench/engine/observe.ts#buildObservation`
+- `src/farmbench/tools/registry/grid.ts#get_grid_status`

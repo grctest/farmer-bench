@@ -1,59 +1,62 @@
-# Stage 2: Sale gate
+# Stage 2 — Sale gate
 
-Verdict: **Partial** · Evidence class: **source-verified** (no runtime probe)
+**Scope:** `lienSaleGuard` returns the release requirement at every asset sale
+outlet, including aliases.
 
-Claim under test: `lienSaleGuard` returns the release requirement at every asset sale outlet, including aliases.
+**Outcome: fully functional (source-verified).**
+
+## Gates
+
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | pass | Sale outlets and the `record_lien_release` alias are provider-visible; `lienSaleGuard`/`lienSaleStatusForLot` are exported from `lender.ts`. |
+| Reachable | pass | A pledged asset reaches the guard on every outlet that consumes it; an unpledged lot is never blocked (`pledgedSaleAllowed`, `lender.ts:1013`). |
+| Executed | pass | Each outlet calls the one guard/query. `lienSaleGuard` (`lender.ts:912`) delegates to the private `lienSaleDecision` (`lender.ts:924`) used by `lienSaleStatusForLot` (`lender.ts:961`), so badge and refusal share one decision. |
+| Effective | pass | A pledged id without a `lien_release:` marker is refused with `SALE_REQUIRES_LIEN_RELEASE`; a forged release argument does not exist (handler re-reads state). A caller cannot choose another id to launder a pledged lot through `fishLienSaleGuard` (derives from lots). |
+| Observable and recoverable | pass | Refusal carries `code`, `reason` and `enablingTool` = `pay_off_lien` until a payoff is posted, then `release_lien` (`lienSaleDecision`, `lender.ts:924-945`). |
+| Settled and durable | pass | The pledge/release markers are persisted in `programsState.applications`; the refusal is a pure read that never mutates state. |
+| Repeatable and economical | pass | After `pay_off_lien` → `release_lien`, the guard allows the sale; a second release is a no-op (`recordLienRelease` short-circuits on an existing release). |
+
+## Outlet coverage (current source)
+
+| Outlet | Guard call site | Guard used |
+|---|---|---|
+| `sell_spot` | `markets-tool-sell-spot.ts:228,447` | `lienSaleGuard` + `lotSettlementGuard` |
+| `sell_direct` | `market-channels.ts:747,800,857,964,1108` | `lienSaleStatusForLot` + `lotSettlementGuard` |
+| `sell_forage` / `sell_product` | `markets.ts:1208,1234,1466` | `lienSaleGuard` + `lotSettlementGuard` |
+| `sell_perennial_fruit` | `perennial-blocks.ts:1183,1359` | `lienSaleStatusForLot` inside engine |
+| `sell_machine` | `machinery.ts:1541,1547` | `lienSaleGuard` |
+| `list_machine_auction` / `settle_machine_auction` / `relist_machine_auction` | `machinery-auction.ts:164,331,647` | `lienSaleGuard` |
+| `sell_structure` | `structures.ts:258` | `lienSaleGuard` |
+| `sell_land` | `leases.ts:1222` | `lienSaleGuard` |
+| `sell_fish` | `crop-animal-expansion.ts:696` | `fishLienSaleGuard` |
+| `sell_bulk_lot` | `manure.ts:91` | `lienSaleGuard` |
+| `deliver_to_coop` | `community.ts:617` | `lotSettlementGuard` (lien on by default) |
+| `donate` | `community.ts:1514` | `lotSettlementGuard` (lien on by default) |
+| `schedule_delivery` | `logistics.ts:1564,1631` | `lienSaleStatusForLot` + `lotSettlementGuard` |
+| `dispose_residue_failed_lot` | `food-safety-residue-lab.ts:556` | `lienSaleStatusForLot` |
+| `settle_energy_contracts` / `sell_power_export` / `settle_power_export` | `diversification.ts:92,115` | `lienSaleGuard` on each energy site |
+
+Assets that cannot be collateralized at all (e.g. automation assets, a
+power-export meter, infrastructure retired with no cash outlet) carry no pledge
+marker, so no guard is required.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence (exact symbol / line) |
-|---|---|---|
-| Exposed | Pass | `SALE_REQUIRES_LIEN_RELEASE` is a registered code (`core/errors.ts:45`, `tools/tool-codes.ts:388`); `enablingTool` values `pay_off_lien`/`release_lien` are registered tools. |
-| Reachable | Pass | A pledged lot id on `programsState.applications` (`collateral_pledge:<id>`) is reachable via `pledge_collateral`. |
-| Executed | **Partial** | Shared guard `lender.ts#lienSaleGuard:844` → `#lienSaleDecision:856` is called by most outlets (call-site matrix below), but **not** by three community outlets (F-01). |
-| Effective | Pass where used | `pledgedSaleAllowed` (`lender.ts:945`) refuses pledged-without-release with `SALE_REQUIRES_LIEN_RELEASE`; `lienSaleDecision` sets `enablingTool` to `release_lien` if `lender_payoff:` exists else `pay_off_lien` (`:867-869`). |
-| Observable / recoverable | Pass | `lienSaleStatusForLot` (`:893`) publishes `pledged`, `payoffReady`, `releaseRequired`, `saleBlocked`, `code`, `enablingTool`; the badge and the refusal share one decision. |
-| Settled / durable | Pass | A refused sale returns before any ledger/inventory mutation; blocked forced-sale disposal also refuses (market-channels `:715`, `:766`). |
-| Repeatable / economical | Pass | `pledgedSaleAllowed` allows any unpledged lot (`:949`); `LIEN_LOCK_MODE` stays `memo_only` (`engine/transaction-friction.ts:359-374`), so default-settlement liens alone never block. |
-
-## Complete trace
-
-- **Public tool / handler:** shared engine query `src/farmbench/engine/lender.ts#lienSaleStatusForLot` (`:893`), shared guard `#lienSaleGuard` (`:844`), fish alias `#fishLienSaleGuard` (`:924`).
-- **Mutation / settlement:** none on the blocked path; on the allowed path each outlet performs its own balanced cash/inventory posting.
-- **Night caller:** `market-system.ts:1561` uses `lienSaleGuard` for scheduled/forced market settlement; forced-sale disposal in `market-channels.ts:715/766` uses `lienSaleStatusForLot`.
-- **Observation:** lot badge from `lienSaleStatusForLot`; enabling-tool hints normalized by `observe-alerts.ts:4435`.
-- **Ledger effect:** no posting while blocked; `SALE_REQUIRES_LIEN_RELEASE` is classified as a registration code (`tools/tool-codes.ts:388`).
-- **Invariant:** one decision (`lienSaleDecision`) backs both guard and query, so a badge cannot disagree with a refusal where the guard is actually called.
-
-### Outlet call-site matrix (current source)
-
-Covered (call `lienSaleGuard` or `lienSaleStatusForLot`):
-
-| Outlet | Symbol |
+| Element | Trace |
 |---|---|
-| Spot (grain) | `tools/registry/markets-tool-sell-spot.ts:233`; `engine/markets.ts` sale path via `tools/registry/markets.ts:764` |
-| Direct / contract / specialty | `tools/registry/markets-specialty.ts:947`; `engine/marketing-contracts.ts:1187` |
-| Elevator / haul / logistics | `tools/registry/logistics.ts#...:1484` (`lienSaleStatusForLot`) |
-| Finished goods / livestock product / forced disposal | `tools/registry/market-channels.ts:715, 766, 818, 1010` (`lienSaleStatusForLot`) |
-| Perennial / orchard lots | `engine/perennial-blocks.ts:1182, 1353` |
-| Machinery & auction | `tools/registry/machinery.ts:1489`; `machinery-auction.ts:192, 456` |
-| Structures | `tools/registry/structures.ts:230` |
-| Fish / aquaculture | `engine/animal-enterprises.ts:1559`; `crop-animal-expansion.ts:672` (`fishLienSaleGuard`) |
-| Bulk manure lot | `tools/registry/manure.ts:90` |
-| Energy / power export | `tools/registry/diversification.ts#powerExportLienBlock:88` |
-| Lease-related asset sale | `tools/registry/leases.ts:1059` |
-| Night forced market sale | `engine/market-system.ts:1561` |
+| Public tools | all sell/deliver/donate outlets above; aliases `record_lien_release` (`finance-credit.ts:1735`) → `release_lien` |
+| Handler | each outlet's `invoke`; shared `lotSettlementGuard` (`tools/settlement-guard.ts:56`) |
+| Mutation | refusal is a pure read; release mutates `applications` only |
+| Night caller | none — enforcement is tool-time |
+| Observation | refusal data includes `code`, `reason`, `enablingTool`; lot badge via `lienSaleStatusForLot` |
+| Ledger effect | none on refusal |
+| Exact symbols | `lienSaleGuard` (`lender.ts:912`), `lienSaleDecision` (`lender.ts:924`), `lienSaleStatusForLot` (`lender.ts:961`), `fishLienSaleGuard` (`lender.ts:992`), `lotSettlementGuard` (`settlement-guard.ts:56`), `recordLienRelease` (`lender.ts:862`) |
+| Evidence class | `source-verified` |
 
-**Not covered (F-01, High):**
+## Re-verification of F1
 
-| Outlet | Symbol | Gate actually used |
-|---|---|---|
-| `deliver_to_coop` | `tools/registry/community.ts:511`, settlement `:732` | `neighbourSaleBlock` (`:589`) + `buyerStandingBlock` + moisture/capacity only |
-| `trade_with_neighbour` action `sell` | `tools/registry/community.ts:881`, sell branch `:987-1141` | `neighbourSaleBlock` (`:998`); `sellSpotLot` has no lien check |
-| `donate` | `tools/registry/community.ts:1386`, inventory write `:1482` | `lotConsumptionBlock`/`neighbourSaleBlock` (`:1467-1470`); `donationOutletDecision` (`engine/community.ts:278`) has no lien check |
+`deliver_to_coop` (`community.ts:516`) and `donate` (`community.ts:1415`) now
+call `lotSettlementGuard` (default `lien: true`) before consuming inventory, and
+that guard invokes `lienSaleGuard`. **F1 is closed in current source.**
 
-`engine/community.ts#neighbourSaleBlock:372` and `#donationOutletDecision:278` gate food-safety, residue, grade and traceability but never call `isCollateralPledged`/`lienSaleGuard`.
-
-**Doc drift:** `lat.md/finance.md#Credit and debt#...#lienSaleStatusForLot` states "donation ... paths ask the query"; the source does not call it from `donate`. This is an intent-vs-reality mismatch, not a second independent defect.
-
-Finding: **F-01 (High)** — see [findings-and-fixes.md](findings-and-fixes.md). Runtime behavior was not re-probed.

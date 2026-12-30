@@ -1,0 +1,331 @@
+{
+  "seed": "1",
+  "quotes": {
+    "100": {
+      "code": "OK",
+      "costCents": 13500,
+      "discountRate": 0,
+      "discountCents": 0,
+      "delivery": {
+        "id": "FUEL-YARD-0",
+        "dueDay": 2,
+        "dueYearIndex": 0,
+        "litres": 100,
+        "costCents": 13500,
+        "discountRate": 0,
+        "discountCents": 0
+      },
+      "cashDelta": -13500,
+      "ledgerTail": [
+        {
+          "id": "POST-000002",
+          "memo": "Order fuel delivery FUEL-YARD-0",
+          "entries": [
+            {
+              "accountId": "prepaid_expenses",
+              "direction": "debit",
+              "amountCents": 13500
+            },
+            {
+              "accountId": "cash",
+              "direction": "credit",
+              "amountCents": 13500
+            }
+          ]
+        }
+      ],
+      "dieselStock": [
+        {
+          "id": "L-001",
+          "quantity": 1000,
+          "valueCents": 120000,
+          "fuelGrade": "summer"
+        }
+      ]
+    },
+    "500": {
+      "code": "OK",
+      "costCents": 66150,
+      "discountRate": 0.02,
+      "discountCents": 1350,
+      "delivery": {
+        "id": "FUEL-YARD-0",
+        "dueDay": 2,
+        "dueYearIndex": 0,
+        "litres": 500,
+        "costCents": 66150,
+        "discountRate": 0.02,
+        "discountCents": 1350
+      },
+      "cashDelta": -66150,
+      "ledgerTail": [
+        {
+          "id": "POST-000002",
+          "memo": "Order fuel delivery FUEL-YARD-0",
+          "entries": [
+            {
+              "accountId": "prepaid_expenses",
+              "direction": "debit",
+              "amountCents": 66150
+            },
+            {
+              "accountId": "cash",
+              "direction": "credit",
+              "amountCents": 66150
+            }
+          ]
+        }
+      ],
+      "dieselStock": [
+        {
+          "id": "L-001",
+          "quantity": 1000,
+          "valueCents": 120000,
+          "fuelGrade": "summer"
+        }
+      ]
+    },
+    "1000": {
+      "code": "OK",
+      "costCents": 128250,
+      "discountRate": 0.05,
+      "discountCents": 6750,
+      "delivery": {
+        "id": "FUEL-YARD-0",
+        "dueDay": 2,
+        "dueYearIndex": 0,
+        "litres": 1000,
+        "costCents": 128250,
+        "discountRate": 0.05,
+        "discountCents": 6750
+      },
+      "cashDelta": -128250,
+      "ledgerTail": [
+        {
+          "id": "POST-000002",
+          "memo": "Order fuel delivery FUEL-YARD-0",
+          "entries": [
+            {
+              "accountId": "prepaid_expenses",
+              "direction": "debit",
+              "amountCents": 128250
+            },
+            {
+              "accountId": "cash",
+              "direction": "credit",
+              "amountCents": 128250
+            }
+          ]
+        }
+      ],
+      "dieselStock": [
+        {
+          "id": "L-001",
+          "quantity": 1000,
+          "valueCents": 120000,
+          "fuelGrade": "summer"
+        }
+      ]
+    }
+  },
+  "delivery": {
+    "beforeDelivery": {
+      "code": "OK",
+      "scheduled": [
+        {
+          "id": "FUEL-YARD-0",
+          "dueDay": 2,
+          "dueYearIndex": 0,
+          "kind": "fuel_delivery",
+          "amountCents": 13500,
+          "productId": "diesel",
+          "quantity": 100,
+          "unit": "L",
+          "inventoryLotId": "FUEL-LOT-0-YARD",
+          "supplierId": "fuel-depot"
+        }
+      ],
+      "stock": [
+        {
+          "id": "L-001",
+          "quantity": 1000,
+          "valueCents": 120000,
+          "fuelGrade": "summer"
+        }
+      ]
+    },
+    "phases": [
+      "1:morning->1:afternoon",
+      "1:afternoon->1:evening",
+      "1:evening->2:morning",
+      "2:morning->2:morning"
+    ],
+    "afterDelivery": {
+      "stock": [
+        {
+          "id": "L-001",
+          "quantity": 1000,
+          "valueCents": 120000,
+          "fuelGrade": "summer"
+        },
+        {
+          "id": "FUEL-LOT-0-YARD",
+          "quantity": 100,
+          "valueCents": 13500,
+          "fuelGrade": "summer"
+        }
+      ],
+      "scheduled": [],
+      "notices": [
+        {
+          "code": "FUEL_DELIVERED",
+          "message": "Yard diesel delivery arrived (100 L)",
+          "day": 2
+        }
+      ],
+      "deliveryLedger": [
+        {
+          "id": "POST-000009",
+          "memo": "Receive fuel delivery FUEL-YARD-0",
+          "entries": [
+            {
+              "accountId": "inventory",
+              "direction": "debit",
+              "amountCents": 13500
+            },
+            {
+              "accountId": "prepaid_expenses",
+              "direction": "credit",
+              "amountCents": 13500
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "machineRefuelShortfall": {
+    "code": "OK",
+    "data": {
+      "machineId": "row_crop_tractor_150",
+      "litres": 0,
+      "costCents": 13500,
+      "source": "yard",
+      "grade": null,
+      "yardDrawnL": 0,
+      "delivery": {
+        "id": "FUEL-row_crop_tractor_150-0",
+        "dueDay": 2,
+        "dueYearIndex": 0,
+        "litres": 100,
+        "costCents": 13500,
+        "discountRate": 0,
+        "discountCents": 0
+      },
+      "quotedDeliveryCents": 13500,
+      "consumedBookCents": 0,
+      "effectiveCentsPerL": 0,
+      "ledgerPostingId": "POST-000002",
+      "fuelReserveL": 5,
+      "usableL": 0,
+      "fuelTankL": 0,
+      "winterDiesel": false
+    },
+    "tankAfter": 0,
+    "delivery": {
+      "id": "FUEL-row_crop_tractor_150-0",
+      "dueDay": 2,
+      "dueYearIndex": 0,
+      "litres": 100,
+      "costCents": 13500,
+      "discountRate": 0,
+      "discountCents": 0
+    },
+    "scheduled": [
+      {
+        "id": "FUEL-row_crop_tractor_150-0",
+        "dueDay": 2,
+        "dueYearIndex": 0,
+        "kind": "fuel_delivery",
+        "amountCents": 13500,
+        "productId": "diesel",
+        "quantity": 100,
+        "unit": "L",
+        "inventoryLotId": "FUEL-LOT-0-row_crop_tractor_150",
+        "supplierId": "fuel-depot"
+      }
+    ],
+    "ledgerTail": [
+      {
+        "id": "POST-000001",
+        "memo": "Opening balance",
+        "entries": [
+          {
+            "accountId": "cash",
+            "direction": "debit",
+            "amountCents": 10000000
+          },
+          {
+            "accountId": "inventory",
+            "direction": "debit",
+            "amountCents": 308000
+          },
+          {
+            "accountId": "owner_equity",
+            "direction": "credit",
+            "amountCents": 10308000
+          }
+        ]
+      },
+      {
+        "id": "POST-000002",
+        "memo": "Order fuel delivery FUEL-row_crop_tractor_150-0",
+        "entries": [
+          {
+            "accountId": "prepaid_expenses",
+            "direction": "debit",
+            "amountCents": 13500
+          },
+          {
+            "accountId": "cash",
+            "direction": "credit",
+            "amountCents": 13500
+          }
+        ]
+      }
+    ]
+  },
+  "pumpRefuel": {
+    "code": "OK",
+    "data": {
+      "machineId": "row_crop_tractor_150",
+      "litres": 100,
+      "costCents": 14000,
+      "source": "pump",
+      "grade": "summer",
+      "fuelTankL": 100,
+      "fuelReserveL": 5,
+      "usableL": 95,
+      "effectiveCentsPerL": 140,
+      "ledgerPostingId": "POST-000002",
+      "winterDiesel": false
+    },
+    "ledgerTail": [
+      {
+        "id": "POST-000002",
+        "memo": "Refuel row_crop_tractor_150 (pump)",
+        "entries": [
+          {
+            "accountId": "fuel_expense",
+            "direction": "debit",
+            "amountCents": 14000
+          },
+          {
+            "accountId": "cash",
+            "direction": "credit",
+            "amountCents": 14000
+          }
+        ]
+      }
+    ]
+  }
+}

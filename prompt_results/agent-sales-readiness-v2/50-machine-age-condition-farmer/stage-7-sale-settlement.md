@@ -1,51 +1,72 @@
-# Stage 7 - Sale settlement
+# Stage 7 — Sale settlement
 
-**Question:** call the machine sale tool; confirm the engine-derived quote is authoritative and a caller-supplied price is rejected.
+## Scope
 
-**Status: engine quote is authoritative; the marks across sale surfaces disagree and a failed listing cannot be withdrawn.**
+Call the machine sale tool; confirm the engine-derived quote is authoritative and
+a caller-supplied price is rejected.
 
-## What the docs promise
+## Verdict
 
-`lat.md/machinery-labor.md#Acquisition and auctions` says `auctionSettlement` settles auctions, `auctionMeetsReserve` and `auctionRealisedGrossCents` decide the sale, and caller price labels are echoed rather than read. `lat.md/tool-domains.md#Ignored argument policy` says no argument may be silently ignored.
+**Works — the engine quote is authoritative and caller prices are ignored (and
+unknown keys fail validation).**
 
-## What the code does (live chain)
+`sell_machine` (`src/farmbench/tools/registry/machinery.ts`, order 45):
 
-- Direct sale: `src/farmbench/tools/registry/machinery.ts#sell_machine` (`machinery.ts:1460-1604`). It checks machine existence, lease, lien (`lienSaleGuard`), bound work orders, then `grossCents = machineSaleQuoteCents(machine, state.clock)` and `auctionSettlement(grossCents)` (`1520-1524`). Caller price keys are echoed via `IGNORED_SELL_MACHINE_PRICE_KEYS` (`619-630`), and the dispatcher centrally appends any `REJECTED_PRICE_ARG_KEYS` the handler missed through `src/farmbench/runner/dispatcher.ts#assertSourceDerivedArgs` (`dispatcher.ts:157-184`).
-- Auction: `list_machine_auction` (`machinery-auction.ts:31-127`), `settle_machine_auction` (`132-385`), `relist_machine_auction` (`390-511`). Settlement computes `bookCents = fullConditionValueCents(machine)` and `auctionRealisedGrossCents`, gates the reserve, posts the hammer net of 3% commission and 15,000c transport, removes the machine and marks the listing `sold`. A failed reserve marks `not_sold` and posts `AUCTION_RELIST_COST_CENTS` once (`237-290`). Relisting is free (`489-509`).
-- Preview: `get_auction_quote` (`quotes.ts:529-609`) uses the same `fullConditionValueCents` + acquisition date + `auctionRealisedGrossCents` as settlement; the observation preview does not (`observe-views.ts:1507-1518`).
-- No dealer counterparty exists in `src/farmbench/engine/reputation.ts#COUNTERPARTY`, and the auction tools never touch standing, so a machine sale is standing-neutral.
+- Computes `grossCents = machineSaleQuoteCents(machine, state.clock)` itself.
+- Nets `auctionSettlement(grossCents)` (3% commission + 15,000c transport).
+- Posts cash, credits `equipment`, books `other_income` gain or
+  `equipment_disposal_loss`.
+- Removes the machine and closes any open auction listing.
+- Collects caller price labels in `IGNORED_SELL_MACHINE_PRICE_KEYS` and echoes
+  them in `ignoredArgs`.
+
+Seed-1 probe (`chisel_plow_12ft`, condition 60, resale 450,000c):
+
+- `sell_machine { machineId, priceCents: 999999999 }` → `code: OK`,
+  `ignoredArgs: ["priceCents"]`, `grossCents: 450000`, `proceedsCents: 421500`.
+- Adding an unknown `proceedsCents` key returned `VALIDATION_ERROR` — the schema
+  rejects unknown arguments rather than silently accepting them.
+- Settlement: cash +421,500c, machinery bucket −450,000c, NAV −28,500c (exactly
+  commission 13,500c + transport 15,000c). The machine is removed.
+
+Guard rails confirmed in source: `LEASED_MACHINE`, pledged-lien
+`SALE_REQUIRES_LIEN_RELEASE`, `MACHINE_IN_USE` for bound work orders and herds,
+sprayer hygiene preconditions.
 
 ## What works
 
-- Caller price authority is rejected. Probe P2 called `sell_machine` with `salePriceCents: 99,999,999`; the result was `OK` with `proceedsCents: 413,106` and `ignoredArgs: ["salePriceCents"]`. The number never entered the quote.
-- Both outlets are engine-derived, post balanced ledger entries and remove the machine; the auction reserve only gates the engine hammer, it cannot set it.
-- Lien release, machine-in-use and leased-machine refusals are explicit with enabling tools.
-- The failed-sale fee is once-keyed by the listing stamp, so relisting cannot double-charge.
+- Engine-derived quote is the only price used; caller prices are ignored.
+- Cash, asset removal, and NAV all move consistently.
+- "Buy high, sell low" friction is real (commission + transport + haircut).
 
-## What is broken or missing for an AI agent
+## What is broken
 
-1. **Two outlets price the same machine ~2-2.6x apart.** `sell_machine` applies the 25% used-sale haircut through `machineSaleQuoteCents`; `settle_machine_auction` does not (`auctionRealisedGrossCents` has no haircut). Probe P1: auctioning `utility_tractor_75` produced 891,352c net cash and a measured +552,744c NAV profit, while that machine's carried resale was 337,500c (P2 readout). The direct sale of the same machine would realise 312,375c from source constants (`337,500 * 0.97 - 15,000`). A rational agent never uses `sell_machine` while auctions are available.
-2. **The observation preview and the settled hammer disagree for bought machines.** See stage 1; `machineBookValueCents` (purchase cost when stamped) is passed instead of `fullConditionValueCents`, and acquisition dates are omitted.
-3. **`get_machinery_status.saleQuoteCents` is not the sale quote.** It calls `machineSaleQuoteCents(machine)` without `state.clock` (`machinery.ts:816`) while `sell_machine` passes the clock (`1522`).
-4. **A failed listing is invisible and cannot be withdrawn.** The observation filters `status === 'open'` only (`observe-views.ts:1492-1495`), so a `not_sold` listing disappears; there is no withdraw/cancel tool, and `closeMachineAuctionListings` only fires when the machine leaves the fleet (`machinery-auction.ts:522-541`; `machinery.ts:1584`). The listing keeps occupying an auction slot and the machine cannot be listed again (`ALREADY_LISTED`, `machinery-auction.ts:64-77`).
-5. **`sell_machine` does not check delivery or repair state.** Probe P2 repaired `utility_tractor_75` (which set `outOfService: true` with a future `readyTick`) and immediately sold it in the same session with `OK`.
-6. **No buyer standing or receivable leg.** This is documented standing-neutral design, but it means the only settlement accounts are cash and equipment disposal gain/loss - worth stating because the prompt asks about buyer standing.
+- Direct-sale quote double-counts engine hours via the age proxy (see stage 2), so
+  the settlement price for a high-hour machine is much lower than the auction
+  path would give for the same machine.
+- Opening-fleet machines have no `equipment` ledger balance, so
+  `machineBookValueCents` caps book at 0 and the entire proceeds book as
+  `other_income` gain with no `equipment` credit (same defect class as the
+  machinery-auction audit).
+- `ageYears` advertised in the response is `machineAgeYearsAt(machine, clock)`
+  (0 for most unstamped machines), while the quote it was derived from used the
+  hours proxy — the response's `ageYears: 0` does not describe the price.
 
 ## Fixes
 
-- Introduce one machine sale quote used by direct sale, auction settlement and every preview, or publish an explicit channel spread constant with a reason (dealer wholesale vs auction retail).
-- Build the observation auction preview and `get_machinery_status.saleQuoteCents` from the same input builder as `get_auction_quote` (`quotes.ts:558-574`).
-- Add `withdraw_machine_auction` and include `open`, `relisted` and `not_sold` listings in the observation auctions slice with the correct enabling tool per status.
-- Refuse `sell_machine` while `outOfService` with a future `readyTick`, or state that sale during repair is allowed and settle the shop job.
-- If equipment standing is intended, add a dealer counterparty and a standing delta; otherwise record standing-neutral in the tool result.
+- Align the direct-sale age input with the auction path (0 when unstamped) as in
+  stage 2.
+- Seed an `equipment` ledger balance for opening-fleet machines in
+  `scenario.ts`, or book opening-fleet disposals as a gain only after a matching
+  opening basis.
+- Report the actual `ageYears` used to price the quote in the response.
 
 ## Evidence
 
 | Claim | Evidence |
 |---|---|
-| Caller price rejected | runtime-probed P2 (`ignoredArgs: ["salePriceCents"]`); source-verified `dispatcher.ts:157-184` |
-| Auction > NAV | runtime-probed P1: NAV +552,744 from one auction; source-verified `machinery-auction.ts:213-229` |
-| Preview mismatch | source-verified: `observe-views.ts:1507-1518` |
-| Status quote mismatch | source-verified: `machinery.ts:816` vs `1522` |
-| No withdraw / hidden not_sold | source-verified: `observe-views.ts:1492-1495`; `machinery-auction.ts:522-541` |
-| Sale during repair | runtime-probed P2 |
+| Caller `priceCents` ignored | `runtime-probed` (`--seed 1`) — `ignoredArgs: ["priceCents"]` |
+| Unknown price key rejected | `runtime-probed` (`--seed 1`) — `VALIDATION_ERROR` |
+| Engine quote gross 450,000 / proceeds 421,500 | `runtime-probed` (`--seed 1`) |
+| Cash +421,500, machinery −450,000, NAV −28,500 | `runtime-probed` (`--seed 1`) |
+| Guard rails | `source-verified` — `sell_machine` handler |

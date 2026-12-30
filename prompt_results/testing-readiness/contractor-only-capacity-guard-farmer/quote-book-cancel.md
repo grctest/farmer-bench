@@ -1,97 +1,116 @@
-# Quote, book, and cancel
+# Quote, book, crew-day pool, non-overlap and cancellation
 
-Docs: `lat.md/machinery-labor.md#Contractor capacity`,
-`lat.md/events-markets.md`, `lat.md/finance.md#Ledger`.
-Source: `src/farmbench/engine/contractor-capacity.ts`,
-`src/farmbench/tools/registry/machinery/hire-contractor.ts`,
-`src/farmbench/tools/registry/machinery.ts#cancel_contractor_booking`,
-`src/farmbench/tools/registry/markets.ts#get_contractor_rate`,
-`src/farmbench/engine/coop-system.ts#settleBookingForfeiture`.
+Fixed-seed (`1`) dispatcher probe with zero owned machines. Evidence classes:
+`runtime-probed` for observed numbers, `source-verified` for code paths,
+`doc-verified` for the published design claims.
 
-## Pool and quote - source-verified + runtime-probed
+## What the docs promise
 
-- `CONTRACTOR_SERVICE_IDS` (`contractor-capacity.ts:27`) is a closed set of nine
-  services with labels and enabling tools. `BASE_POOL_CREW_DAYS` (`:110`) is
-  per service (combine 24, spraying 40, hauling 60, tiling 12, baling 30,
-  trucking 50, till 30, plant 30, drill 20), varied 0.85-1.15 by a seeded
-  weekly draw in `contractorPoolCrewDays` (`:142`).
-- `contractorBookedShare` (`:171`) draws NPC demand as a seeded bell curve
-  around `PEAK_WEEK` (`:94`) over `SEASON_SPREAD_WEEKS = 3` (`:107`).
-  `contractorQuotedRateCents` (`:213`) feeds `contractorRate`, rising
-  quadratically with booked share toward `CONTRACTOR_RATE_CEILING_MULTIPLE`
-  (2.5x).
-- Runtime `get_contractor_market` with no arguments on seed 1 returned
-  `weekCount: 8` with per-service rows carrying `poolCrewDays`, `bookedCrewDays`,
-  `remainingCapacityPct`, `baseRateCents`, `quotedRateCents`,
-  `availableCrewDays` and `quotedRateCentsPerAcre` (e.g. combine week 0:
-  pool 25, available 25, quote 3,500c/acre).
+- `lat.md/machinery-labor.md#Contractor capacity`: the pool is a seeded physical
+  weekly crew-day pool per service (`BASE_POOL_CREW_DAYS` 24 combining, 40
+  spraying, 60 hauling, 12 tiling, …), varied 0.85–1.15 on a seeded draw;
+  demand follows a bell curve around `PEAK_WEEK`; the quoted rate rises as the
+  pool empties toward `CONTRACTOR_RATE_CEILING_MULTIPLE`.
+- `bookContractor` is the anti-exploit: an `offeredRateCents` never creates
+  crew-days; zero remaining capacity returns `CONTRACTOR_UNAVAILABLE` with a
+  capacity-verified `nextAvailableWeek`.
+- `CONTRACTOR_CANCELLATION_PCT` is `0.25`, forfeited on a locked booking
+  cancelled before use.
+- `applyContractorBookings` is the pure booked-share drawdown (posts nothing).
+- `lat.md/finance.md`: every money movement is a balanced posting; custom work
+  settles through `settleDueContractorBookings`.
 
-## Caller offers cannot buy capacity - source-verified
+## Observed results (seed 1)
 
-`bookContractor` (`:363`) accepts `offeredRateCents` only to prove it changes
-nothing; `hire_contractor` refuses an offer below the quote and echoes an
-above-quote offer as ignored, then charges the state-derived quote
-(`hire-contractor.ts`, immediate and booked branches). Runtime booked spraying
-was quoted and locked at 900c/acre with no offer supplied.
+### Quote and book
 
-## Booking - runtime-probed
+`get_contractor_market` week 0, zero bookings, score 50:
 
-Play session, seed 1, `hire_contractor {service:'spraying', fieldId:'F-001',
-startDay:10, bookOnly:true}`:
+| Service | pool crew-days | seeded booked | remaining % | quoted ¢/ac | available crew-days |
+|---|---|---|---|---|---|
+| `till` | – | – | 38.46 | 3930 | 9 |
+| `baling` | – | – | 45.45 | 2030 | 15 |
+| `plant` | – | – | 40.21 | 4920 | 10 |
+| `tiling` | – | – | 45.45 | 17360 | 6 |
+| `combine_harvest` | – | – | 45.45 | 5070 | 11 |
 
-```
-booked: true, bookingId: CONTRACTOR-spraying-10-1, acres: 40,
-startDay: 10, endDay: 17, crewDays: 4, quotedRatePerAcre: 900,
-lockedCostCents: 36000, weekIndex: 1, remainingCapacityPct: 100,
-cancellationPct: 0.25, cancellationPenaltyCents: 9000
-```
+Booking a 40-acre `combine_harvest` window (`startDay 40`, `endDay 47`, week 5):
 
-The booked branch appends a `contractor_booking` scheduled item with
-`amountCents = lockedCostCents`; no cash moves at booking. The item is settled
-by `coop-system.ts#settleDueContractorBookings` on its absolute due day
-(`yearIndex * 365 + day`), which posts the locked cost once (notice-keyed,
-deferring up to 3 times on insufficient cash and expiring stale/window-missed
-bookings with the same 25% forfeiture).
+- `bookingId` `CONTRACTOR-combine_harvest-0-F-001-40-1`
+- `crewDays` 4 (`ceil(acres / 10)`), `lockedCostCents` 140000
+- `quotedRatePerAcre` 3500, `ratePerAcre` 3500
+- `cancellationPenaltyCents` 35000 (25%)
 
-Non-overlapping windows are enforced (`WINDOW_OVERLAP` against an existing
-booking for the same service and field), same-day hire is refused, and the
-eight-week horizon is enforced (`CONTRACTOR_UNAVAILABLE` beyond it).
+Capacity drawdown is visible to the read tools: same-week `bookedCrewDays`
+0→2 and quoted rate 5070→5300 on booking; after cancellation `bookedCrewDays`
+returns to 0 and the quote is 5100 (still above the pre-booking 5070 because the
+cancel docked contractor standing by 3).
 
-## Cancellation - runtime-probed
+Non-overlapping windows are enforced:
+- a second `bookOnly` booking overlapping days 40–47 returns `WINDOW_OVERLAP`
+  (`src/farmbench/tools/registry/machinery/hire-contractor.ts`, overlap check
+  against `state.scheduled` contractor rows on absolute days).
+- same-day `startDay` is rejected (`VALIDATION_ERROR`), `cancellationPct` other
+  than `0.25` is rejected, and a booking beyond the eight-week horizon returns
+  `CONTRACTOR_UNAVAILABLE`.
 
-`cancel_contractor_booking {booking_id:'CONTRACTOR-spraying-10-1'}` returned:
+### Quote ≠ charge
 
-```
-penaltyCents: 9000, cancellationPct: 0.25, lockedCostCents: 36000
-```
+The published market quote is computed from the reputation- and NPC-arena-
+adjusted remaining capacity (`contractorAdjustedRemainingPct` in
+`get_contractor_market` / `get_contractor_rate`), while `bookContractor` prices
+the job from the **unadjusted** seeded `quote.remainingCapacityPct`
+(`src/farmbench/engine/contractor-capacity.ts#bookContractor`). Using the same
+week-0 state:
 
-`settleBookingForfeiture` (`coop-system.ts:740`) posts one
-`contractor_expense`/`cash` entry for the penalty (or an uncovered obligation
-when cash is short), removes the scheduled item, emits one
-`CONTRACTOR_BOOKING_FORFEITED` notice and applies contractor standing `-3`.
-A replay finds no booking and returns `UNKNOWN_BOOKING`, so the penalty is
-once-only. Reputation readout after the hire+cancel sequence was score 49
-(`50 + 2` honoured `- 3` cancelled).
+| Service | market quoted ¢/ac | charged ¢/ac | delta |
+|---|---|---|---|
+| `till` | 3930 | 2590 | −1340 |
+| `baling` | 2030 | 1400 | −630 |
+| `plant` | 4920 | 3270 | −1650 |
+| `combine_harvest` | 5070 | 3500 (week 5) | −1570 |
+| `tiling` | 17360 | 17360 | 0 |
 
-## Quote tool is not expressible - runtime-probed
+`tiling` matches because `tilingRatePerAcre` recomputes the rate with
+`contractorAdjustedRemainingPct`. Every other service charges a lower rate than
+the one the agent is shown. The booking gate does use the adjusted capacity, so
+the divergence is in price only — the agent is under-charged relative to the
+published quote, which breaks the "quote = charge" invariant the prompt asks to
+verify ("honouring quoted rates").
 
-`get_contractor_rate` is registered (`markets.ts:297`) and its handler reads
-`service`/`operation` (`:305-306`), but the provider schema generated for it
-has only `cursor, days, from_day, limit, rate_card_id, to_day, year_index,
-zone_id, dry_run`. A play call with `{"service":"combine_harvest"}` was refused:
+### Cancellation and postings
 
-```
-{"ok":false,"code":"VALIDATION_ERROR","data":{"tool":"get_contractor_rate",
- "issues":[{"path":"","message":"must NOT have additional properties"}]}}
-```
+- `cancel_contractor_booking` on the locked booking returned `penaltyCents`
+  35000, `cancellationPct` 0.25, matching
+  `cancellationPenaltyFromCostCents(140000)` / `cancellationPenaltyCents`.
+- Exactly one balanced ledger posting was added
+  (`contractor_expense` debit 35000 / `cash` credit 35000). A second cancel
+  returned `UNKNOWN_BOOKING` and added no posting (once-keyed guard
+  `contractor_booking_forfeiture:<bookingId>` in
+  `src/farmbench/engine/coop-system.ts`).
+- Contractor standing moved −3 on cancellation (`CONTRACTOR_BOOKING_CANCEL_STANDING`).
+- `applyContractorBookings` is pure and posts nothing (source-verified); actual
+  cash settlement happens in `hire_contractor` (immediate) or
+  `settleDueContractorBookings` at Night (booked window).
 
-`service` is not in `COMMON_TOOL_ARG_KEYS` and only `get_shared_market`
-declares it in `src/farmbench/tools/input-schema-fallbacks.ts`. The same read is
-available through `get_contractor_market` and `hire_contractor` responses, so
-the impact is a dead advertised tool, not a missing capability.
+### Dead booking-expiry path (source-verified)
 
-## Verdict
+Booked windows that miss their `endDay`, or are left unused past the deferral
+cap, forfeit 25% and dock contractor standing through
+`settleDueContractorBookings` + `settleBookingForfeiture`.
 
-**Guarded** for booking, pricing and cancellation: the pool is physical, the
-quote is state-derived, the offer cannot change the price, the 25% term is
-enforced once, and standing moves on both honour and cancellation.
+## Tool-surface defect blocking `get_contractor_rate`
+
+`get_contractor_rate` is registered (`src/farmbench/tools/registry/markets.ts:382`)
+and the handler reads `service`/`operation` and `weekIndex`. The published tool
+schema is a generated read-tool schema that drops both keys:
+
+- `invokeTool(session, 'get_contractor_rate', { service: 'combine_harvest', weekIndex: 0 })`
+  → `VALIDATION_ERROR` ("must NOT have additional properties").
+- `invokeTool(session, 'get_contractor_rate', {})` → `UNKNOWN_SERVICE` (`service: ""`).
+- Calling the handler directly with `{service:'combine_harvest', weekIndex:5}`
+  returns `OK` with `rateCents: 5070, remainingCapacityPct: 45.45`.
+
+So the quote tool is effectively unreachable through the dispatcher for the
+arguments it documents; only `get_contractor_market` works.
+

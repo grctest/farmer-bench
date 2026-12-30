@@ -1,0 +1,17 @@
+{
+  "seed": "1",
+  "phase": "morning",
+  "perturbation": "renamed",
+  "availableLineTail": "t_balance_sheet_v2, get_upkeep_v2, store_grain (+320 more in native schemas)_v2.",
+  "availableLineEndsWithRankedSuffixAfterV2": false,
+  "corruptedMoreMarker": true,
+  "coreLineSample": "Core tool args: plant_field(field_id,crop,seed_units,machine_id,operator); harvest_field(field_id,machine_id,operator); store_grain(lotId,structureId); manage_poultry(action,herdId,eggs,batchId); buy_",
+  "mentions": {
+    "get_observation_v2": true,
+    "get_observation_canonical": false,
+    "plant_field_canonical_in_core": true,
+    "plant_field_renamed_in_core": false,
+    "repair_machine_canonical_in_template": true,
+    "repair_machine_renamed_in_template": true
+  }
+}

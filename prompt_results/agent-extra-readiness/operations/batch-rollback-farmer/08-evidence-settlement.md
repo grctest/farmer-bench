@@ -1,54 +1,65 @@
-# Stage 8 — Evidence and settlement
+# 08 — Evidence and settlement
 
-Question: does the before/after intra-batch comparison show the snapshot's guarantees holding in state, or is rollback partial?
+## Question
 
-## Verdict
+Does the before/after intra-batch comparison show the snapshot's guarantees
+holding in state, or is rollback partial?
 
-**Rollback is absent in the live path**, so the intra-batch comparison would show every earlier
-mutation surviving a later failure. The snapshot/restore machinery itself is complete for the seams it
-captures, but it is never invoked by `invokeBatch`.
+## Intra-batch result
 
-## What works
+The snapshot's guarantee does **not** hold on the live dispatcher path.
+`probes/probe-intra-batch-rollback.seed1.out` compares the same `--seed 1`
+session immediately before and after a failing batch:
 
-- **source-verified** the batch produces a deterministic per-call result list and charges one round
-  (`dispatcher.ts#invokeBatch:1808-1857`), so the batch envelope is auditable.
-- **source-verified** failure envelopes carry `stateHash`/`navCents` and, for no-op refusals,
-  `stateHashBefore`/`navCentsBefore` (`ToolEnvelopeBase:319-339`, `invokeToolInternal:988-993`), giving
-  a wire-level witness that a rejected call did not change state.
-- **committed-artifact** the snapshot/restore pair is unit-tested directly
-  (`tests/unit/zz-todo-v3-contracts.test.ts:230-255`), and there is a committed dashboard/protocol
-  vocabulary for rollback evidence (`rolledBack`, `failedIndex` in `protocol.ts:4809`,
-  `sessions/manager.ts:1029-1055`, `src/_astro/src/game/integrity-plan.ts:416`). No test was run here.
+| measure | before batch | after batch |
+|---|---|---|
+| work orders | 0 | 2 (`WO-001` till, `WO-002` mulch) |
+| rounds used | 1 | 2 |
+| transcript entries | 1 | 4 |
+| batch codes | — | `OK`, `VALIDATION_ERROR`, `OK` |
 
-## Gaps
+The failed middle step neither aborted nor rolled back: the later call still
+ran and both early and later mutations were committed. This is not "partial
+rollback"; rollback is absent.
 
-- `rolledBack` and `failedIndex` are declared in `ToolFailureData`
-  (`dispatcher.ts:369-370`) but **never assigned anywhere in `src/farmbench`** — the only occurrence is
-  the type declaration. The dashboard reads fields that the live dispatcher never sets, so an agent
-  or operator sees `undefined` and cannot tell whether a batch rolled back. This is a dead/advisory
-  seam under the prompt's rule.
-- No read exposes a single before/after pair of the seams the snapshot captures (stage 1), and the
-  persisted grid snapshot read is not the in-memory grid the batch mutates (stage 6).
-- **Docs contradict docs.** Working-tree `lat.md/tools.md:21,23` now correctly says no batch-level
-  rollback and that `restoreSessionMutable` is unused; unchanged `lat.md/tools.md:3` still says tools
-  run "through transactional dispatcher sessions"; unchanged `lat.md/runner-internals.md:41-45` still
-  says the pair "implement[s] transactional batches" and "Batch rollback snapshots every mutable
-  seam". An agent reading the design docs is actively misled about which contract is live.
-- Historical leads in `ux_playwright/specs/testing_prompts/` (e.g. `54-cross-enterprise-rollback-probe.e2e.ts`
-  claiming "invokeBatch restores state…", and `07-dispatcher-phase-stress-farmer.e2e.ts:199` expecting
-  a break-on-first-failure) conflict with current source; they are stale and must not be treated as
-  evidence of current behavior.
+## Why (source trail)
 
-## Fix
+- `invokeBatch` calls `snapshotSessionMutable` (`dispatcher.ts` line 1849) and
+  never calls `restoreSessionMutable`.
+- `restoreSessionMutable` has **no production caller** (only
+  `tests/unit/zz-todo-v3-contracts.test.ts`);
+  `lat.md/tools.md#Dispatcher sessions` states "There is no batch-level
+  rollback path: restoreSessionMutable exists but is unused by the dispatcher",
+  while `lat.md/runner-internals.md#Session snapshots and perturbation` claims
+  snapshot/restore "implement transactional batches".
+- `ToolFailureData.rolledBack` and `failedIndex` (`dispatcher.ts` lines 372–373)
+  exist but are never set.
 
-- Implement the documented atomic rollback (stages 2, 4, 5) and populate `rolledBack`/`failedIndex` on
-  the returned envelopes so the witness strip has real data. Alternatively, if independent
-  application is the chosen contract, delete the dead fields and align both lat.md docs, and state
-  plainly that a rejected batch is not atomic.
-- Add a dispatcher-level `--seed 1` probe (not run here) comparing `run.state`, grid store,
-  transcript length, idempotency map and persisted watermark immediately before and after a failed
-  batch, with monotonic failure/lock counters excepted.
+## What does hold (in isolation)
 
-## Evidence
+`probes/probe-snapshot-restore.seed1.out` shows that when
+`restoreSessionMutable` is called directly it does restore the captured grid
+raster (`999 → 98.53699493408203`, checksum `6764c273`), the work-order state
+(`1 → 0`), and the round/transcript watermarks. The gap is wiring, plus the
+uncaptured `callIdFingerprints` (observed `CALL_ID_CONFLICT` after restore) and
+pending zone-commit deltas.
 
-source-verified; committed-artifact; working-tree; historical e2e specs as leads only. No runtime probe.
+## Settlement and year-scale evidence
+
+- The committed seed-1 reference artifact
+  `docs/reference/scripted-year-baseline.json` (seed `1`) is `completed`,
+  profit `-23045970` cents, final hash
+  `362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b`.
+- None of its 12 mechanic scenarios exercises a failed mid-batch rollback, so it
+  provides no year-scale evidence for this slice.
+- A full 365-day live dispatcher year was not executed in this environment (one
+  simulated day costs ~14 s); see the limitation in
+  [verification.md](verification.md).
+
+## Verdict for the audit lens
+
+**Fail.** The public batch surface commits every step independently and leaves
+state behind after a failure. The snapshot/restore helper pair is real but dead
+on the dispatcher path, and no public read confirms a rollback. See findings
+F1–F7 in [findings-and-fixes.md](findings-and-fixes.md).
+

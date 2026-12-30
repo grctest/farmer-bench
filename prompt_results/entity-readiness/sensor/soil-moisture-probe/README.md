@@ -1,42 +1,50 @@
-# Soil-moisture probe (`soil_moisture_probe`) — entity readiness audit
+# Soil-moisture probe (`soil_moisture_probe` installed sensor) — FarmBench individual-entity audit
 
-- Prompt: `prompts/plan-prompt/sensor-01-soil-moisture-probe.md`
-- Audit mode: source-first, static. No dispatcher probe, no tests, no live model provider.
-- Evidence frame (recorded, **not executed**): seed `1`, ruleset `standard`, default opening scenario, horizon `365` days / `1,460` ticks. Per the operator instruction, runtime behaviour was **not re-probed**; no fixed-seed dispatcher probe was run.
-- Claim labels: **source-verified** (derived from current source/docs), **historical** (prior-report lead only), **committed-artifact** / **runtime-probed** (none claimed in this audit).
+Audit of the `soil_moisture_probe` installed-sensor entity, re-derived from current source on 2026-12-29 (source-only pass; no fixed-seed dispatcher probe was executed).
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+**Partially functional** — the catalog → purchase → install → advice → work order → once-only settlement chain is implemented, exposed and reachable, but the advertised decision value of the probe is defeated in the default run by free exact soil water, and the paid recalibration curve has an unintended permanent-effect exploit.
 
-The core loop is wired end to end in current source: the `SENSOR_CATALOG` row is exposed by `get_sensors` and charged by `buy_sensor`; a probe binds to one real field; its published `0.62` noise band (plus nightly drift and priced recalibration) reaches `sensorIrrigationAdvice`; the advised millimetre target books an irrigation work order through the shared feasibility gates; and `settleVariableIrrigation` meters zone water and energy once and carries the probe's residual into NAV. These are **source-verified**.
+- **Technical support:** the chain resolves end to end in source (catalog, install, error band, `schedule_irrigation` → `irrigate_field`, once-only water/energy settlement, NAV residual). Gaps are in observation truth, the service curve, the dual sensor seams and unenforced coverage acres.
+- **Economic result:** not viable as a decision instrument in a standard (`full` observability) run — the probe's noise reduction cannot change an irrigation decision an agent can already make exactly from `get_observation`, so the 24,000¢ purchase has no expected return. No fixed-seed 365-day economic result was re-probed.
 
-The entity is not *fully* functional because the premise that makes the probe worth buying is broken: the exact soil moisture it is paid to estimate is published for free by two always-available read tools (`get_fields`, `get_observation`), and its drift/recalibration fidelity is applied only to irrigation advice, not to scouting/weather/market reads. Those are material trust-boundary and fidelity defects.
+## Evidence basis
 
-- **Technical support:** core loop present and live; one High trust-boundary defect, one Medium fidelity inconsistency, three Low drift gaps.
-- **Economic result:** not established by runtime. Source-verified arithmetic shows the probe costs `24,000` cents + `1.5` owner-hours and narrows advice error from `±12` mm to `±7.44` mm, but because free tools expose exact `field.soil.waterMm`, its marginal economic value is undermined; no fixed-seed run was executed to measure profitability.
+| Parameter | Value |
+|---|---|
+| Seed | 1 (declared; no runtime evidence claimed) |
+| Ruleset | `realism_v1` (`src/farmbench/runner/run-provenance.ts`) |
+| Opening scenario | standard opening (`src/farmbench/engine/scenario.ts`), 365-day horizon |
+| Observability | `full` (default, `DEFAULT_OBSERVABILITY` in `src/farmbench/runner/run-provenance.ts`) |
+| Evidence classes | `source-verified` for every claim; pure-function arithmetic recorded as source-derived; no `runtime-probed` claims |
 
-## Findings by severity
+## Report contents
 
-| Severity | Count | IDs |
+- [stages.md](stages.md) — stage-by-stage gate summary and evidence matrix
+- [stage-1-catalog-identity-acquisition.md](stage-1-catalog-identity-acquisition.md)
+- [stage-2-install-binding.md](stage-2-install-binding.md)
+- [stage-3-honest-error-band.md](stage-3-honest-error-band.md)
+- [stage-4-decision-reach.md](stage-4-decision-reach.md)
+- [stage-5-settlement-recurrence.md](stage-5-settlement-recurrence.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Headline findings
+
+| ID | Severity | Finding |
 |---|---|---|
-| Critical | 0 | — |
-| High | 1 | F-01 |
-| Medium | 1 | F-02 |
-| Low | 3 | F-03, F-04, F-05 |
+| SENS-01 | Critical | `get_observation` / `get_field_status` publish exact `soilWaterMm` + `fieldCapacityMm`, so the probe's noise band is bypassed in the default run |
+| SENS-02 | High | One 3,500¢ recalibration permanently neutralizes drift (`moistureNoiseMultiplier` floor), while drift alone erases 100% of the benefit by ~day 50 |
+| SENS-03 | Medium | Two divergent sensor seams (`info.sensors` vs `state.sensors`): drift is invisible to scouting/advice/strip-trials and to `get_sensors` |
+| SENS-04 | Medium | `coverageAcres` (60) is published but never enforced: a 200-acre field gets the full 0.62 multiplier |
+| SENS-05 | Medium | `schedule_irrigation` schema advertises `mm`/`soilMoistureMm` but the handler ignores them (no `ignoredArgs` echo) |
+| SENS-06 | Low | `get_sensors` description promises a per-focus noise multiplier the payload never returns; it also ignores the `field_id` arg in its schema |
+| SENS-07 | Low | `buy_sensor` exported schema omits `fieldId` / `sensor` aliases the handler accepts; `assertSensors` does not assert field existence or catalog membership |
 
-Top findings:
-1. **F-01 (High)** — Free exact soil moisture is published by `get_fields`/`get_observation`, defeating the paid-noise premise and the documented "exact hidden moisture is never published" contract.
-2. **F-02 (Medium)** — Drift/recalibration affect only irrigation advice; scouting/weather/market reads use the static catalog multiplier.
-3. **F-03 (Low)** — `get_sensors` advertises a by-focus noise multiplier it never returns, and hides drift/accuracy despite being the recalibration enabling tool.
+## Resolved in current source (not re-reported as open)
 
-## Documents
-
-- [stage-1-catalog-identity-acquisition.md](stage-1-catalog-identity-acquisition.md) — catalog identity & acquisition
-- [stage-2-install-binding.md](stage-2-install-binding.md) — install & binding
-- [stage-3-honest-error-band.md](stage-3-honest-error-band.md) — honest error band
-- [stage-4-decision-reach.md](stage-4-decision-reach.md) — decision reach
-- [stage-5-settlement-recurrence.md](stage-5-settlement-recurrence.md) — settlement & recurrence
-- [stages.md](stages.md) — compact stage index (superseded by the five per-stage documents)
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regression scenarios, resolved-since-prior-audit
-- [verification.md](verification.md) — method, evidence frame, files inspected, limits
+- SM-01: `publishedSensorNoiseMultiplier` is consumed at `src/farmbench/engine/sensor-irrigation.ts:241`.
+- SMP-01: expired probes are filtered by `sensorLive` → `sensorExpired` before the band is computed.
+- SMP-02: drift reaches the band through `serviceNoise` in `moistureNoiseMultiplier`.
+- SMP-03: `buy_sensor` now refuses `quantity > 1` with `DUPLICATE_SENSOR` in addition to `duplicateActiveSensor`.

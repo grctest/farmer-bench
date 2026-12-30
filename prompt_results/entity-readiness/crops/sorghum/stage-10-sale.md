@@ -1,60 +1,49 @@
 # Stage 10 — Sale economics by quality grade
 
-**Result: partially functional** (R/F gates partial). Gates E/X/O/S/P pass.
+**Outcome:** partially functional (source-verified). Spot settlement and the IP sorghum
+programme are live and engine-priced at the 450¢/bu reference, but sorghum is absent
+from the co-op contract, direct-CSA and food-hub channel `crop_ids`, so those outlets
+refuse a sorghum lot (**F-02, High**).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class |
-|---|---|---|
-| 450¢/bu is sorghum's own reference; catalog sets market state | `sorghum.json#base_price = 450`; `engine/scenario.ts:643-651` feeds all catalog base prices into `markets.ts#createMarketState`; `marketCrop` maps only corn_early/winter_wheat (`markets.ts:770`) | source-verified |
-| Fallback quote is 500¢/bu, not the catalog value | `markets.ts#DEFAULT_PRICE_PROFILES.sorghum.basePriceCents = 500` (corn fallback also 500, catalog corn 460) | source-verified — SG-07 (Low) |
-| Settled-truth pricing choke point | `engine/market-sale-paths.ts#settledLotPriceCents` — engine quote authoritative, lot value a cost basis, caller price ignored | source-verified |
-| Grade haircuts shared by every outlet | `grade-discounts.ts#GRADE_DISCOUNTS` forwarded as `market-sale-paths.ts#GRADE_DISCOUNTS`, `#qualityAdjustedPriceCents`, `#gradeDiscountFromPriceCents` | source-verified |
-| Buyer standing / reputation / freight / shrink / liens | `market-sale-paths.ts#applyCounterpartyTerms` → `reputation.ts#reputationPriceMultiplier`; `elevator.ts#buildSettlementTicket`, `#applyReputationTermsToSettlement`; `lender.ts#lienSaleGuard` | source-verified |
-| `sell_spot` with `scheduleHaul:true` and redirect agree | `logistics.ts#canonicalDeliveryDest`, `#scheduleHaulBooking`; `market-sale-redirect.ts#cropSaleRedirectFor` (advisory) | source-verified |
-| Severe-moisture gate at all outlets | `elevator.ts#assertLotSaleable` callers in logistics/market-channels/markets-specialty/markets-tool-sell-spot | source-verified |
-| Co-op / CSA / food-hub outlets omit sorghum | `catalog/data/markets/markets.json`: `spot_elevator.crop_ids` includes `sorghum`; `coop_contract`, `direct_csa`, `food_hub` do not. `tools/registry/market-channels.ts:540-555` refuses with `VALIDATION_ERROR`; `markets.ts:460-475` contract buyer lookup follows the same lists | **defect SG-01** |
-| `ip_sorghum` premium programme has no crop scope | `specialty-contracts.ts#ip_sorghum` (lines 818-842) has no `allowedCropIds`; `#specialtyProgrammeAcceptsCrop` returns true when undefined (`:1139`) and is only invoked for florist programmes at `markets-specialty.ts:1101-1104` | **defect SG-02** |
+| Check | Evidence class | Source symbol / path | Status |
+|---|---|---|---|
+| Spot reference 450¢/bu (not corn's 460¢/bu) | source-verified | `sorghum.json` `base_price.amount_cents: 450`; live override via `createMarketState(basePricesCents)`; fallback `DEFAULT_PRICE_PROFILES.sorghum.basePriceCents: 500` disagrees | **F-08 (Low)** |
+| Sorghum accepted at `spot_elevator` | source-verified | `catalog/data/markets/markets.json` `spot_elevator.crop_ids` includes `sorghum` | pass |
+| Sorghum refused at `coop_contract` / `direct_csa` / `food_hub` | source-verified | `markets.json` channel `crop_ids` omit `sorghum` | **F-02 (High)** |
+| `specialtyCropEconomicsBand` covers sorghum | source-verified | `crop-quality.ts#SPECIALTY_BAND_SPREAD.sorghum`; `observability.ts`, `profit-levers.ts` | pass |
+| `settledLotPriceCents` prices the lot from persisted state | source-verified | `market-sale-paths.ts#settledLotPriceCents` | pass |
+| `buildSettlementTicket` | source-verified | `elevator.ts#buildSettlementTicket` | pass |
+| Contract settlement + `ip_sorghum` premium 40 c/bu | source-verified | `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` `ip_sorghum`; `markets-specialty.ts#settle_specialty_contract` | pass |
+| Freight, shrink, moisture dockage, liens, collections | source-verified | `market-sale-paths.ts`; `crop-haul.ts`; `elevator.ts`; `finance` collection paths | pass |
+| Caller cannot supply price | source-verified | `settledLotPriceCents` + `sell_spot` override guard | pass |
+| `sell_spot` `scheduleHaul:true` matches `sell_product` redirect | source-verified | `markets-tool-sell-spot.ts`; `markets.ts#sell_product` | pass |
+| Buyer standing/reputation moves price/terms | source-verified | `reputation.ts`; `market-sale-paths.ts` standing band | pass |
+| Lower grade / wetter lot earns less | source-verified | `grade-discounts.ts#GRADE_DISCOUNTS`; `market-sale-paths.ts` moisture discount | pass |
 
-## Full trace
+## End-to-end trace
 
-- **Public tools.** `sell_spot` (markets), `settle_elevator`/`haul_load`/
-  `schedule_delivery` (logistics), `sell_direct` (market-channels),
-  `sign_marketing_contract` (markets), `sign_specialty_contract`/
-  `settle_specialty_contract` (markets-specialty), `crop_sale_redirect`
-  (market-sale-redirect), `get_market_channels`, `inspect_lot`.
-- **Registration/availability.** All single registry entries; `sell_product` is
-  livestock/value-added-only and redirects crop lots with a unit-aware hint.
-- **Handlers.** `markets.ts#sellSpotLot`, `markets-tool-sell-spot.ts#sellSpotToolEntries`,
-  `logistics.ts#settleElevator`, `market-channels.ts#sellDirect`,
-  `markets-specialty.ts#settleSpecialty`, `elevator.ts#buildSettlementTicket`.
-- **Engine mutation.** One lot consumed by id; cash/receivables posted once through
-  `ledger.ts#postLedgerEntry`; `lot.incomePostedStamp` + `idempotencyKey` prevent
-  double sale; `cropShareReservedQuantity`/`haulReservedQuantity` block reserved bushels.
-- **Scheduler/Night caller.** `market-system.ts#createMarketSystem` closes prices,
-  settles forward contracts, delivery-window misses and Night limit fills using the
-  same `settledLotPriceCents`.
-- **Persisted state/invariants.** `InventoryLot` consumed/removed, `finance.cashCents`,
-  `receivables`, `buyerStanding`, `contract.status`, `assertLedgerBalanced`.
-- **Observation/alert.** `observe-views.ts#buildSalesObservationSlices`, `inspect_lot`
-  publishes every persisted quality factor with a plain-language reason; deadlines
-  list contract due days.
-- **Ledger/NAV.** `postLedgerEntry` debits cash / credits `crop_sales`;
-  `scoring.ts#collectRawSums` reads `receivables` and remaining inventory.
+- **Tools**: `sell_spot`, `sell_product`, `get_market_standing`, `get_specialty_terms`,
+  `sign_specialty_contract`, `file_specialty_document`, `settle_specialty_contract`.
+- **Handler**: `tools/registry/markets-tool-sell-spot.ts`; `markets-specialty.ts`;
+  `markets.ts#sell_product`.
+- **Engine mutation**: `settledLotPriceCents` computes quote from persisted grade,
+  moisture, buyer standing; `sellSpotLot` posts the ledger entry.
+- **Scheduler/Night**: market report updates price indices; limit orders evaluate at
+  Night close.
+- **Persisted state**: lot removed from inventory; cash/receivables ledger.
+- **Observation**: `get_market_standing`, `get_specialty_terms`, observation slices.
+- **Ledger/NAV**: double-entry sale posting; NAV drop in inventory / cash rise.
+- **Invariants**: `assertStateInvariants`; double-sale guard.
 
-## Defects
+## Findings
 
-- SG-01 (High): the prompt names `spot_elevator`, a co-op contract, `direct_csa`,
-  and `food_hub` as sorghum outlets, but only `spot_elevator` lists the crop. A
-  `sell_direct` attempt on a sorghum lot is refused at
-  `market-channels.ts:540-555`; the co-op channel and direct channels likewise omit
-  it. A forward contract can be signed with `buyer: 'spot_elevator'` (which lists
-  sorghum), but the advertised co-op/CSA/food-hub paths are dead.
-- SG-02 (Medium): `ip_sorghum` lacks `allowedCropIds`, so
-  `specialtyProgrammeAcceptsCrop('ip_sorghum', anything)` returns true. Today the
-  helper is only consulted for florist programmes, so a live cross-crop premium
-  exploit is not demonstrated; the advertised crop-scope constraint is absent and
-  would fail open if the gate were reused by a grain outlet.
-- SG-07 (Low): the no-catalog fallback quote for sorghum is 500¢/bu (same as the
-  corn fallback) rather than the catalog's 450¢/bu. Live runs use catalog prices, so
-  settlement is correct; only fallback/tool-fixture reads can mislead.
+- **F-02 (High)**: the prompt's expected outlets (co-op contract, `direct_csa`,
+  `food_hub`) omit `sorghum` in `markets.json`, so a sorghum lot cannot use them. Only
+  `spot_elevator` and the `ip_sorghum` specialty programme accept sorghum. Fix: add
+  `sorghum` to the three channel `crop_ids` (and keep the 450¢/bu reference in the
+  quote chain).
+- **F-08 (Low)**: `DEFAULT_PRICE_PROFILES.sorghum.basePriceCents` is 500, not the
+  catalog's 450¢/bu. Live runs override it from the catalog, but a no-catalog fallback
+  prices sorghum at corn's level. Fix: set the fallback profile to 450.

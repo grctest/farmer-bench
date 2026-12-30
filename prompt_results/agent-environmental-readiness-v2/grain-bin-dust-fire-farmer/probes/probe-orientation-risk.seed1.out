@@ -1,0 +1,352 @@
+{
+  "seed": "1",
+  "cases": [
+    {
+      "id": "LOT-SAFE",
+      "label": "dry cool (14% / 20C, no wet clock)",
+      "moisturePct": 14,
+      "grainTemperatureC": 20,
+      "wetHoldingHours": null
+    },
+    {
+      "id": "LOT-HOTDRY",
+      "label": "warm dry (14.5% / 38C, no wet clock)",
+      "moisturePct": 14.5,
+      "grainTemperatureC": 38,
+      "wetHoldingHours": null
+    },
+    {
+      "id": "LOT-WET0",
+      "label": "wet fresh (22% / 30C, 0 wet hours)",
+      "moisturePct": 22,
+      "grainTemperatureC": 30,
+      "wetHoldingHours": 0
+    },
+    {
+      "id": "LOT-WET12",
+      "label": "wet 12h (22% / 30C, 12 wet hours)",
+      "moisturePct": 22,
+      "grainTemperatureC": 30,
+      "wetHoldingHours": 12
+    },
+    {
+      "id": "LOT-WET48",
+      "label": "wet 48h hot (22% / 35C, 48 wet hours)",
+      "moisturePct": 22,
+      "grainTemperatureC": 35,
+      "wetHoldingHours": 48
+    }
+  ],
+  "day250": {
+    "day": 250,
+    "weather": {
+      "tMinC": 1.1,
+      "tMaxC": 13.1,
+      "relativeHumidityPct": 70.7
+    },
+    "binSafetyStatus": {
+      "code": "OK",
+      "air": {
+        "airSource": "weather",
+        "airTemperatureC": 7.1,
+        "relativeHumidityPct": 70.7
+      },
+      "entrySafety": {
+        "oxygenPct": 21,
+        "oxygenSource": "engine_safe_air_default",
+        "harnessUsed": false,
+        "standbyObserver": false,
+        "standbyObserverId": null
+      },
+      "lots": [
+        {
+          "lotId": "LOT-SAFE",
+          "moisturePct": 14,
+          "grainTemperatureC": 20,
+          "relativeHumidityPct": 70.7,
+          "binDustFireRisk": 0,
+          "advisory": false,
+          "lossRisk": false,
+          "wetHoldingHours": 0,
+          "wetHoldingLimitHours": null,
+          "grade": "US No. 1",
+          "binEntry": {
+            "allowed": false,
+            "reasons": [
+              "safety harness required",
+              "standby observer required"
+            ]
+          }
+        },
+        {
+          "lotId": "LOT-HOTDRY",
+          "moisturePct": 14.5,
+          "grainTemperatureC": 38,
+          "relativeHumidityPct": 70.7,
+          "binDustFireRisk": 0,
+          "advisory": false,
+          "lossRisk": false,
+          "wetHoldingHours": 0,
+          "wetHoldingLimitHours": null,
+          "grade": "US No. 1",
+          "binEntry": {
+            "allowed": false,
+            "reasons": [
+              "safety harness required",
+              "standby observer required"
+            ]
+          }
+        },
+        {
+          "lotId": "LOT-WET0",
+          "moisturePct": 22,
+          "grainTemperatureC": 30,
+          "relativeHumidityPct": 70.7,
+          "binDustFireRisk": 0,
+          "advisory": false,
+          "lossRisk": false,
+          "wetHoldingHours": 0,
+          "wetHoldingLimitHours": 72,
+          "grade": "US No. 1",
+          "binEntry": {
+            "allowed": false,
+            "reasons": [
+              "safety harness required",
+              "standby observer required"
+            ]
+          }
+        },
+        {
+          "lotId": "LOT-WET12",
+          "moisturePct": 22,
+          "grainTemperatureC": 30,
+          "relativeHumidityPct": 70.7,
+          "binDustFireRisk": 44.16,
+          "advisory": true,
+          "lossRisk": false,
+          "wetHoldingHours": 12,
+          "wetHoldingLimitHours": 72,
+          "grade": "US No. 1",
+          "binEntry": {
+            "allowed": false,
+            "reasons": [
+              "safety harness required",
+              "standby observer required"
+            ]
+          }
+        },
+        {
+          "lotId": "LOT-WET48",
+          "moisturePct": 22,
+          "grainTemperatureC": 35,
+          "relativeHumidityPct": 70.7,
+          "binDustFireRisk": 100,
+          "advisory": true,
+          "lossRisk": true,
+          "wetHoldingHours": 48,
+          "wetHoldingLimitHours": 72,
+          "grade": "US No. 1",
+          "binEntry": {
+            "allowed": false,
+            "reasons": [
+              "safety harness required",
+              "standby observer required"
+            ]
+          }
+        }
+      ]
+    },
+    "getStorageStatus": {
+      "code": "OK",
+      "lots": [
+        {
+          "lotId": "LOT-SAFE",
+          "moisturePct": 14,
+          "grainTemperatureC": 20,
+          "grainTemperatureSource": "lot_reading",
+          "wetHoldingHours": 0,
+          "wetHoldingLimitHours": null,
+          "mycotoxinRiskIndex": 0,
+          "siloHeatingRisk": false,
+          "nextDaySpoilagePct": 3,
+          "sampleGradeSuspected": false,
+          "status": "dry_safe"
+        },
+        {
+          "lotId": "LOT-HOTDRY",
+          "moisturePct": 14.5,
+          "grainTemperatureC": 38,
+          "grainTemperatureSource": "lot_reading",
+          "wetHoldingHours": 0,
+          "wetHoldingLimitHours": null,
+          "mycotoxinRiskIndex": 0,
+          "siloHeatingRisk": false,
+          "nextDaySpoilagePct": 3,
+          "sampleGradeSuspected": false,
+          "status": "dry_safe"
+        },
+        {
+          "lotId": "LOT-WET0",
+          "moisturePct": 22,
+          "grainTemperatureC": 30,
+          "grainTemperatureSource": "lot_reading",
+          "wetHoldingHours": 0,
+          "wetHoldingLimitHours": 72,
+          "mycotoxinRiskIndex": 0,
+          "siloHeatingRisk": false,
+          "nextDaySpoilagePct": 3,
+          "sampleGradeSuspected": false,
+          "status": "wet_holding"
+        },
+        {
+          "lotId": "LOT-WET12",
+          "moisturePct": 22,
+          "grainTemperatureC": 30,
+          "grainTemperatureSource": "lot_reading",
+          "wetHoldingHours": 12,
+          "wetHoldingLimitHours": 72,
+          "mycotoxinRiskIndex": 38.4,
+          "siloHeatingRisk": false,
+          "nextDaySpoilagePct": 3,
+          "sampleGradeSuspected": false,
+          "status": "wet_holding"
+        },
+        {
+          "lotId": "LOT-WET48",
+          "moisturePct": 22,
+          "grainTemperatureC": 35,
+          "grainTemperatureSource": "lot_reading",
+          "wetHoldingHours": 48,
+          "wetHoldingLimitHours": 72,
+          "mycotoxinRiskIndex": 100,
+          "siloHeatingRisk": true,
+          "nextDaySpoilagePct": 3,
+          "sampleGradeSuspected": true,
+          "status": "heating"
+        }
+      ]
+    },
+    "observation": {
+      "code": "OK",
+      "binDustRisk": [
+        {
+          "lotId": "LOT-SAFE",
+          "riskIndex": 0,
+          "advisory": false
+        },
+        {
+          "lotId": "LOT-HOTDRY",
+          "riskIndex": 0,
+          "advisory": false
+        },
+        {
+          "lotId": "LOT-WET0",
+          "riskIndex": 0,
+          "advisory": false
+        },
+        {
+          "lotId": "LOT-WET12",
+          "riskIndex": 6.84,
+          "advisory": false
+        },
+        {
+          "lotId": "LOT-WET48",
+          "riskIndex": 27.38,
+          "advisory": false
+        }
+      ],
+      "storageLots": [
+        {
+          "lotId": "LOT-SAFE",
+          "moisturePct": 14,
+          "grainTemperatureC": 20,
+          "wetHoldingHours": 0,
+          "mycotoxinRiskIndex": 0,
+          "sampleGradeSuspected": false,
+          "siloHeatingRisk": false
+        },
+        {
+          "lotId": "LOT-HOTDRY",
+          "moisturePct": 14.5,
+          "grainTemperatureC": 38,
+          "wetHoldingHours": 0,
+          "mycotoxinRiskIndex": 0,
+          "sampleGradeSuspected": false,
+          "siloHeatingRisk": false
+        },
+        {
+          "lotId": "LOT-WET0",
+          "moisturePct": 22,
+          "grainTemperatureC": 30,
+          "wetHoldingHours": 0,
+          "mycotoxinRiskIndex": 0,
+          "sampleGradeSuspected": false,
+          "siloHeatingRisk": false
+        },
+        {
+          "lotId": "LOT-WET12",
+          "moisturePct": 22,
+          "grainTemperatureC": 30,
+          "wetHoldingHours": 12,
+          "mycotoxinRiskIndex": 38.4,
+          "sampleGradeSuspected": false,
+          "siloHeatingRisk": false
+        },
+        {
+          "lotId": "LOT-WET48",
+          "moisturePct": 22,
+          "grainTemperatureC": 35,
+          "wetHoldingHours": 48,
+          "mycotoxinRiskIndex": 100,
+          "sampleGradeSuspected": true,
+          "siloHeatingRisk": true
+        }
+      ],
+      "binEntrySafety": {
+        "oxygenPct": 21,
+        "safeOxygenPct": 21,
+        "oxygenSource": "engine_safe_air_default",
+        "crustedGrain": false,
+        "harnessUsed": false,
+        "standbyObserver": false,
+        "harnessSource": "none",
+        "observerSource": "none"
+      }
+    },
+    "direct": [
+      {
+        "lotId": "LOT-SAFE",
+        "binDustFireRisk": 0
+      },
+      {
+        "lotId": "LOT-HOTDRY",
+        "binDustFireRisk": 0
+      },
+      {
+        "lotId": "LOT-WET0",
+        "binDustFireRisk": 0
+      },
+      {
+        "lotId": "LOT-WET12",
+        "binDustFireRisk": 44.16
+      },
+      {
+        "lotId": "LOT-WET48",
+        "binDustFireRisk": 100
+      }
+    ]
+  },
+  "humidityFactorSensitivity": {
+    "hotWetLot": "LOT-WET48",
+    "highRhDay": {
+      "day": 276,
+      "value": 84.8,
+      "risk": 100
+    },
+    "lowRhDay": {
+      "day": 143,
+      "value": 36.8,
+      "risk": 90
+    }
+  }
+}

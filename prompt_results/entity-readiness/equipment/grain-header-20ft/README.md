@@ -1,38 +1,67 @@
-# The grain-header operator (`grain_header_20ft`) — entity-readiness audit
+# Grain header (20 ft) — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional**
+Source-first audit of the `grain_header_20ft` equipment entity for
+`prompts/plan-prompt/equipment-31-grain-header-20ft.md`, re-derived from the
+current tree on 2026-12-29.
 
-| Result | Summary |
-|---|---|
-| Technical support | The 6.1 m / 8 kph combine header is a distinct catalog entry with a live acquire → configure → work-order → loss → storage → wear/repair → lay-up → resale/auction loop. Every named engine helper has a live caller. One ownership guard is missing on the **activation** path, so a header that was never bought or delivered can be bound to a work order. |
-| Economic viability | **Not established.** No fixed-seed 365-day harvest was executed (runtime probe skipped by operator instruction). Source arithmetic shows a 1,470,000¢ used purchase mints a 609,000¢ resale (≈59% instant NAV drop), and the header's own rated 8 kph cut is priced inconsistently across the two loss authorities. |
+## Overall verdict
 
-**Entity under audit:** `grain_header_20ft` ("Grain header (20 ft)"), catalog `kind: header`, `mount: combine`, `working_width_m: 6.1`, `working_speed_kph: 8`, crop scope `soybean / winter_wheat / oats / barley / canola / dry_bean`, new 2,800,000¢ / used 1,470,000¢ / lease 63,000¢ per month, `lead_time_days: 7`. Opening fleet row: condition 60, catalog resale anchor 800,000¢ (`src/farmbench/catalog/data/equipment.json`).
+**Partially functional.**
 
-**Persona / evidence posture (recorded once, applies to every stage document):**
+- **Technical support: partly functional.** The catalog identity, acquisition
+  pricing and lead time, six-crop scope, combine-mount gate, one-hour switch,
+  width/speed capacity math, persisted combine settings, wear/breakdown,
+  repair, winter lay-up, storm exposure, storage gating, resale/auction and
+  invariants are all wired and consumed by live handlers or Night passes.
+  The remaining technical defects are the header-binding ownership hole
+  (GH-03, High), the non-catalog setting windows (GH-01, Medium) and the
+  weather-derived rather than persisted lodging stand state (GH-02, Medium).
+- **Economic result: not verified.** No fixed-seed 365-day dispatcher run was
+  executed in this pass, so header profitability, second-season repeatability
+  and terminal scoring on a realized run are not claimed. Source arithmetic
+  cannot prove a dispatcher path succeeds.
 
-- Fixed seed (notional, no run executed): `grain-header-20ft-audit-2026`
-- Ruleset: `standard`; opening scenario: standing small-grain farm, opening fleet header at condition 60; horizon: one 365-day crop year (1,460 ticks), with a second season (`yearIndex: 1`) considered for durability.
-- **No runtime probe was performed.** The optional fixed-seed public-dispatcher probe was skipped per operator instruction; runtime behavior was not re-probed. All claims are labelled **source-verified**, **committed-artifact**, or **historical**; none claim dispatcher success.
+No `runtime-probed` claims are made. Everything below is `source-verified`,
+except where an existing committed test is explicitly cited as
+`committed-artifact`.
 
-## Stage index
+## Audit configuration recorded for any future probe
 
-| # | Stage document | Verdict |
-|---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
-| 2 | [Capability and compatibility](02-work-enabled-compatibility.md) | Partially functional |
-| 3 | [Best and worst field conditions](03-field-conditions.md) | Fully functional |
-| 4 | [Settings and calibration](04-settings-calibration.md) | Partially functional |
-| 5 | [Operation and capacity](05-operation-capacity-refuel.md) | Fully functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
-| 8 | [Winter, cold and storm exposure](08-winter-layup-cold-start.md) | Fully functional |
-| 9 | [Interaction with crops, livestock and storage](09-enterprise-interaction.md) | Fully functional |
-| 10 | [Resale, auction and NAV](10-resale-auction-nav.md) | Fully functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
+- Seed: `grain-header-20ft-audit-1`
+- Ruleset: `standard`
+- Opening scenario: `standard` (40-acre F-001 lease, $100,000 opening cash,
+  opening fleet including `combine_class7` and `grain_header_20ft` at
+  condition 60)
+- Horizon: 365 days (two seasons = 730 days for repeatability)
+- Probe status: **not run** (no operator authorization; fixed-seed probe is
+  optional and was not performed)
 
-## Companion documents
+## Report contents
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regression scenarios, and "Resolved since prior audit".
-- [verification.md](verification.md) — evidence classes, sources inspected, probes (none) and limits.
+- [verification.md](verification.md) — source and documentation anchor check
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regressions
+- [01-identity-catalog-acquisition.md](01-identity-catalog-acquisition.md)
+- [02-work-enabled-compatibility.md](02-work-enabled-compatibility.md)
+- [03-field-conditions.md](03-field-conditions.md)
+- [04-settings-calibration.md](04-settings-calibration.md)
+- [05-operation-capacity-refuel.md](05-operation-capacity-refuel.md)
+- [06-wear-service-breakdown.md](06-wear-service-breakdown.md)
+- [07-repair-parts.md](07-repair-parts.md)
+- [08-winter-layup-cold-start.md](08-winter-layup-cold-start.md)
+- [09-enterprise-interaction.md](09-enterprise-interaction.md)
+- [10-resale-auction-nav.md](10-resale-auction-nav.md)
+- [11-failure-modes-recovery.md](11-failure-modes-recovery.md)
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)
+
+## Method
+
+- Read all non-test `lat.md/` Markdown, root `README.md` and `CHANGELOG.md`
+  before touching source.
+- Followed `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
+  `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` →
+  `invokeTool` → handler → engine mutation → scheduler/Night → observation →
+  ledger/scoring → invariants.
+- Evidence classes used: `source-verified` (current tree), `committed-artifact`
+  (existing tests under `tests/`), `historical` (nothing relied on for current
+  status). No `runtime-probed` evidence.
+- Existing `prior/` and `probes/` directories (if later added) were not touched.

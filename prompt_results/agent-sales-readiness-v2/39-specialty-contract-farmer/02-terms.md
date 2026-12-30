@@ -1,61 +1,39 @@
-# Stage 2 — Terms
+# Terms — are `SPECIALTY_PROGRAMME_TERMS` the real catalog terms the tool uses?
 
-Question: are `SPECIALTY_PROGRAMME_TERMS` the real catalog terms the tool uses, not a copied
-constant?
+## Answer
 
-## What works
+**Yes, they are the live authority — but they are a code constant, not catalog data.**
 
-- **source-verified** There is exactly one terms table:
-  `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` (`:667-1029`).
-  Every live consumer imports that same constant rather than a copy:
-  - `tools/registry/markets-specialty.ts` (`sign`, `file`, `sample`, `settle`, `get_specialty_terms`);
-  - `engine/market-system.ts#limitOrderFillHandling` (`:1586-1599`);
-  - `engine/input-market.ts#refugeRequirementForSeedProduct` (`:1182-1194`);
-  - `tools/registry/observability.ts` (`:1812-1818`).
-- **source-verified** Programme-specific derived values come from the table, not from caller
-  input: `specialtyProgrammePremiumCentsPerBu`, `specialtyProgrammeUnit`,
-  `specialtyProgrammeDeliverySlots`, `specialtyProgrammeRecurring`,
-  `specialtyShortfallCents`, `specialtyProgrammeAcceptsCrop` (`specialty-contracts.ts:1044-1146`).
-- **source-verified** Signing stores the engine premium on the contract
-  (`markets-specialty.ts:503`), and the settlement premium is re-read from the table
-  (`:1354-1358`), so the contract and the settlement cannot disagree through a caller mark.
+`SPECIALTY_PROGRAMME_TERMS` in `src/farmbench/engine/specialty-contracts.ts` is the single table consumed by every live specialty path:
 
-## What is broken or missing for an agent
+| Consumer | File / symbol | Use |
+|---|---|---|
+| `get_specialty_terms` | `tools/registry/markets-specialty.ts#specialtyMarketToolEntries` → `specialtyProgrammeTerms` | returns documents, approved SKUs, premium, deliveryDay, obligations, traps |
+| `sign_specialty_contract` | same | selects programme, stamps `premiumCentsPerBu`, `deliveryDay`, `unit`, `recurring`, `shortfall` |
+| `file_specialty_document` | same | validates the document against `terms.documents` |
+| `sample_lot` | same → `specialtyIdentityGates` | derives gates from `terms.documents`, `terms.approvedSkuIds`, `terms.requiresStewardshipAudit` |
+| `settle_specialty_contract` | same | premium via `specialtyProgrammePremiumCentsPerBu`, unit via `specialtyProgrammeUnit`, missing docs via `specialtyProgrammeTerms(...).documents` |
+| observation crop guide | `tools/registry/observability.ts:1962` | `specialtyProgrammes` names/premiums |
 
-- **source-verified** The terms are engine code, not catalog data. There is no specialty
-  programme domain under `src/farmbench/catalog/data/` (checked: animals, apiary, calendar,
-  certifications, chains, climate, community, competitors, crops, documents, ecosystem-markets,
-  equipment, events, finance, genetics, grain-handling, human-baselines, labour, land-auctions,
-  management-zones, markets, negotiation, options, parcels, products, realism, run-modes,
-  sensors, supply-shocks, varieties, water) and no schema validates the table. A premium or
-  document change is a code change, contrary to the catalog-as-data contract in
-  `lat.md/catalog-domains.md`.
-- **source-verified** Two derivative tables are hand-copied:
-  `tools/registry/observe.ts#SPECIALTY_CONTRACT_DOC_ROWS` (`:173-191`) repeats the documents of
-  3 of 14 programmes, and `engine/input-market.ts#REQUIRED_REFUGE_PCT` (`:1158`) repeats
-  `specialty-contracts.ts#REFUGE_REQUIRED_PCT` (`:408`) with a sync comment but no assertion.
-- **source-verified** `refuge_record` is the only document id that would activate the refuge
-  gate (`specialty-contracts.ts:1241-1249`), but no terms row lists it
-  (`SPECIALTY_PROGRAMME_TERMS` documents), so the 20% refuge requirement is never required by
-  any published programme; `engine/input-market.ts#refugeRequirementForSeedProduct`
-  (`:1167-1206`) therefore only fires if a document named `*refuge*` were filed, which
-  `file_specialty_document` cannot do.
-- **source-verified** `get_crop_guide` maps programmes to crops by substring
-  (`observability.ts:1812-1818`, `terms.programmeId.includes(catalogCrop.id)`), so the
-  `florist_recurring` programme never appears for `cut_flowers`, and any programme whose id
-  does not contain the crop id is silently omitted.
+## Probe (seed 1)
 
-## Fix
+- `get_specialty_terms {}` → `OK`, 14 programmes.
+- `get_specialty_terms { programmeId: 'ip_corn' }` → `OK`, `premiumCentsPerBu: 50`, `deliveryDay: 240`, documents `["approved_seed_sku","isolation_record","cleanout_log","off_type_sample"]`.
+- `sign_specialty_contract { programmeId: 'ip_corn', quantity: 1000 }` → contract `SPEC-0-1-ip_corn-1` with `premiumCentsPerBu: 50`, `deliveryDay: 240`, `deliveryYearIndex: 0`, `tolerancePct: 0.02`.
+- `settle_specialty_contract` paid 51,000c on 100 bu of corn at a 460c market quote: 46,000c + 50c × 100 = 51,000c. The terms table, not caller text, decided the price.
 
-1. Move `SPECIALTY_PROGRAMME_TERMS` into a versioned catalog domain
-   (`catalog/data/specialty/programmes.json`) with a TypeBox schema and bundle cross-reference
-   checks, or record the exception explicitly in `lat.md/catalog-domains.md`.
-2. Delete `SPECIALTY_CONTRACT_DOC_ROWS` and project document rows from the terms table; add an
-   assertion that `REQUIRED_REFUGE_PCT === REFUGE_REQUIRED_PCT` (or import the engine constant
-   from a dependency-free leaf).
-3. Decide whether refuge is a real programme obligation: either add `refuge_record` to the
-   trait-seed programmes' document lists, or drop the gate and the 20% readout.
-4. Replace the substring match with `allowedCropIds`/an explicit programme→crop map
-   (`observability.ts:1812-1818`).
+## Findings
 
-Evidence: **source-verified**.
+### T-1 (Low) — Programme terms are code, not catalog data
+
+The audit brief expects programme terms and identity records to be catalog-backed, and `lat.md/catalog-domains.md` describes the catalog as "the project's data contract: every balance number and price ultimately comes from here". Neither `lat.md/catalog-domains.md` nor any catalog JSON names the specialty programmes or their document lists: `src/farmbench/catalog/data/realism/specialty_contracts.json` only holds two placeholder realism rules. The live authority is the TypeScript constant `SPECIALTY_PROGRAMME_TERMS`.
+
+- Consequence: programme terms are not part of the catalog content hash or provenance register, cannot be edited without a code change, and `catalog` checks cannot catch a drifted term.
+- Fix: either move `SPECIALTY_PROGRAMME_TERMS` into a versioned catalog domain parsed at bundle assembly, or document `SPECIALTY_PROGRAMME_TERMS` as the code authority in `catalog-domains.md`. 
+
+### T-2 (Low) — `premiumCentsPerBu` is not per-bushel for every programme
+
+`fresh_pumpkin` is quoted per lb and `ware_potato` per cwt, yet the field is named `premiumCentsPerBu` and the settlement applies it `quantity × premium` on the lot unit. The docs and tool payload use `perBu` naming, which can mislead an agent quoting a pumpkin or potato programme.
+
+- Evidence: `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` (`fresh_pumpkin` unit `lb`, `ware_potato` unit `cwt`) and `markets-specialty.ts` (`ipPremiumCentsPerBu` computed from `specialtyProgrammePremiumCentsPerBu`).
+- Fix: rename the payload key to `premiumCentsPerUnit` (or add `premiumUnit`) and keep a compatibility alias.

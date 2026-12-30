@@ -1,46 +1,38 @@
-# Stage 11 — Failure modes and recovery
+# 11. Failure modes and recovery
 
-**Verdict: Fully functional**
-
-## Claim under test
-
-Distinct failures — duplicate build, overfill, interrupted cure, frost/heat, failed store, cwt-vs-bu unit mismatch, double sale — each have a specific, non-destructive rejection code and a recovery path; `assertStateInvariants` conserves root weight, prevents a failed cellar storing at healthy decay, and prevents double sale; a rejected operation leaves cash, condition and inventory unchanged.
-
-## Complete trace
-
-| Failure | Specific code | Recovery / enabling tool | Evidence class |
-|---|---|---|---|
-| Duplicate build | `DUPLICATE_ID` (explicit id) / next free `ROOT-STORAGE-n` (implicit) | re-outline with the next returned id | source-verified |
-| Overfill | `CAPACITY_EXCEEDED` with `capacityShortfallCwt`, `storageOverflowBu`, `enablingTool: build_root_storage` | build a larger store or split the lot | source-verified |
-| Non-root lot into cellar | `NON_ROOT_CROP` / `INVALID_ROOT_UNIT` | use `store_grain` for grain | source-verified |
-| Root lot into grain bin | `NON_GRAIN_STORAGE_PROFILE` | use `store_root_crop` | source-verified |
-| Interrupted/wrong cure | `ROOT_STORAGE_SETTING_OUT_OF_BAND` + `INVALID_CLAMP_HOLD_DAYS` for out-of-band hold | `configure_root_store` re-cure; `manage_storage protect_clamp`; sell | source-verified |
-| Clamp double-protection | `PRECONDITION_FAILED` (`clamp already protected`) with `enablingTool: manage_storage` | no second charge; continue holding | source-verified |
-| Frost event | `ROOT_FROST_EXPOSURE` notice (real cwt loss) | "re-clamp or sell before further loss" via `protect_clamp` / `sell_spot` | source-verified |
-| Failed store | condition ≤20; `rootStructureConditionFactor` ≥1.8× rot | construct work order → `repair_structure` | source-verified |
-| cwt-vs-bu mismatch | `sell_spot` prices non-`bu` lots from catalog `base_price.unit` (cwt/t); no silent reinterpretation | source-derived price | source-verified |
-| Double sale | `structureInUse` (`PRECONDITION_FAILED`) + `consumeInventoryQuantity` overdraw throw + invariant on dangling storage refs | draw/sell the inventory then re-list | source-verified |
-| Invariant breach | dispatcher `VALIDATION_ERROR` / `INVARIANT_VIOLATION` with original state returned | fix the tool call | source-verified |
-
-## Trace detail
-
-- **Non-destructive rejection:** every handler above returns the original `state` on failure; the dispatcher commits only after `assertStateInvariants(nextState)` succeeds (`dispatcher.ts:1618–1639`). A rejected operation therefore leaves cash, condition and inventory unchanged.
-- **Root weight conservation:** Night decay uses `keep = (1−targetLoss)/(1−previousLoss)` and rounds the new quantity; `consumeInventoryQuantity` caps at the lot quantity; `assertStorageAssignments` recomputes occupancy from persisted lots — no path mints cwt.
-- **Failed cellar:** `rootStructureConditionFactor` is applied to root lots in `advanceStoredCropQuality`, so a failed store cannot keep healthy decay rates (RC-04 closed).
-- **Double sale:** a lot sold via `sellSpotLot` leaves inventory, and `structureInUse` refuses to sell the cellar while stocked; the two assets cannot both be reported as live.
+## Verdict: Partially functional
 
 ## Evidence matrix
 
-| Symbol | Role | Class |
-|---|---|---|
-| `operations.ts#build_root_storage` | duplicate/id guard | source-verified |
-| `storage.ts#store_root_crop`, `#protectClampPaid` | overfill / protection codes | source-verified |
-| `applyRootFrostExposure` | frost notice + recovery hint | source-verified |
-| `rootStructureConditionFactor`, `repair_structure` | failed-store recovery | source-verified |
-| `structureInUse`, `consumeInventoryQuantity`, `assertStateInvariants` | double-sale / invariant guards | source-verified |
+| Failure | Code | Recovery | Evidence (source-verified) |
+|---|---|---|---|
+| Duplicate build | `DUPLICATE_ID` | choose a new id | `operations.ts:668` |
+| Overfill | `CAPACITY_EXCEEDED` / `UNSAFE_STORAGE` + `storageOverflowBu` | build more capacity / sell | `storage.ts:3290`, `:790` |
+| Interrupted cure | none | none | No cure state/timer exists — **RC-02** (nothing to interrupt) |
+| Frost / heat | `ROOT_FROST_EXPOSURE`; warm-holding multiplier | `protect_clamp`, `configure_root_store`, sell | `crop-quality.ts:505`, `:1245`; `agronomy.ts:2409` |
+| Failed store intake | none | `repair_structure` via construct | **RC-03** — no gate; **RC-06** reachability |
+| Unit mismatch (cwt vs bu) | `INVALID_ROOT_UNIT` / `INVALID_ROOT_STRUCTURE` / `NON_ROOT_CROP` | use a root unit / root store | `storage.ts:3116-3140`, `:3270`, `:760` |
+| Grain into root store | `NON_ROOT_CROP` | sell grain / use `store_grain` | `storage.ts:3120` |
+| Double sale of cellar | `UNKNOWN_STRUCTURE`; in-use `PRECONDITION_FAILED` | — | `structures.ts:239`, `:265` |
+| Double sale of lot | `INSUFFICIENT_INVENTORY` / `RangeError` from `sellSpotLot` | re-quote remaining lot | `engine/markets.ts:1011-1018` |
+| Out-of-band clamp hold | `INVALID_CLAMP_HOLD_DAYS` | choose 10–30 | `storage.ts:3206` |
+| Unpriced/refused lot | `CROP_QUALITY_REFUSED` | dispose/regrade | `market-sale-paths.ts` |
 
-## Gaps
+## Invariant coverage
 
-None material. Recovery from a failed store is indirect (construct work order first — see stage 7) but the rejection names both enabling tools.
+- `assertStateInvariants` runs on post-invoke state (`runner/dispatcher.ts:1660`) and on ticks (`engine/tick.ts:122`).
+- `assertStorageAssignments` (`invariants.ts:918`) conserves root weight by same-unit occupancy vs capacity, and refuses unknown structures.
+- There is **no** invariant that a failed cellar must decay at ≥ healthy rate, and no invariant preventing intake into a failed structure (**RC-03**).
+- Double sale is structurally prevented because the lot/structure is removed or decremented in the same mutation; no duplicate id path exists for auto IDs.
 
-Back to the [pack index](README.md).
+## Recovery paths that are missing / weak
+
+- Interrupted cure: impossible to trigger because no cure phase (**RC-02**).
+- Failed cellar: intake is allowed and observation says healthy, so an agent cannot see it needs repair (**RC-03**); repair friction (**RC-06**).
+- Fix by adding: a `STRUCTURE_FAILED` gate on `store_root_crop`, a failed-cellar observation status based on `structureProvidesService`, and a direct repair path.
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: most rejection codes are specific and non-destructive; cure and failed-cellar recovery gaps

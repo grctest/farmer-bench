@@ -1,0 +1,11 @@
+wean beef: OK {"herdId":"H-BEEF","productId":"beef-calf","weanedHead":6,"premiumCents":30000,"premiumPerHeadCents":5000,"gate":{"eligible":true,"reason":"eligible","minAgeDays":180,"minWeightKg":87.5},"saleProductId":"beef-calf"}
+wean swine: OK {"herdId":"H-SWINE","productId":"piglet","weanedHead":10,"premiumCents":1400,"premiumPerHeadCents":140,"gate":{"eligible":true,"reason":"eligible","minAgeDays":21,"minWeightKg":2.4},"saleProductId":"piglet"}
+process beef: OK {"herdId":"H-BEEF","productId":"beef-calf","headCount":6,"lotId":"PROC-H-BEEF-0-1-2","quantity":6,"unit":"head","valueCents":900000,"priceSource":"catalog","grade":"A","lateSaleFeedWaste":false,"lateSaleDiscountCents":0,"remainingHead":0}
+process swine: OK {"herdId":"H-SWINE","productId":"piglet","headCount":10,"lotId":"PROC-H-SWINE-0-1-3","quantity":10,"unit":"head","valueCents":50000,"priceSource":"catalog","grade":"A","lateSaleFeedWaste":false,"lateSaleDiscountCents":0,"remainingHead":0}
+inv lots: [{"id":"PROC-H-BEEF-0-1-2","product":"beef-calf","qty":6,"unit":"head","valueCents":900000,"grade":"A","weanedPremiumCents":30000},{"id":"PROC-H-SWINE-0-1-3","product":"piglet","qty":10,"unit":"head","valueCents":50000,"grade":"A","weanedPremiumCents":1400}]
+herds after process: [{"id":"H-001","species":"layer","head":60}]
+sell beef-calf: OK {"unit":150000,"revenue":900000,"book":930000,"weaned":30000,"ignored":["head","headCount"],"residuePassed":true}
+sell piglet: OK {"unit":5000,"revenue":50000,"book":51400,"weaned":1400,"ignored":["head","headCount"],"residuePassed":true}
+cash delta: 947625
+inv after: [{"id":"PROC-H-BEEF-0-1-2","qty":0},{"id":"PROC-H-SWINE-0-1-3","qty":0}]
+processor reputation: {"score":54,"defaults":0,"violations":0,"lastUpdateYearIndex":0,"lastUpdateDay":1,"lastReason":"sale settled"}

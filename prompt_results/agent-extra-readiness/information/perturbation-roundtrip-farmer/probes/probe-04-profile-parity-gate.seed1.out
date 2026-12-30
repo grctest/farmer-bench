@@ -1,0 +1,26 @@
+{
+  "seed": "1",
+  "verifierMissing": {
+    "id": "V12",
+    "pass": false,
+    "evidence": "seedDisclosure=true; parity=true; compared=1; profileParity=verifier missing"
+  },
+  "parityMatch": {
+    "id": "V12",
+    "pass": true,
+    "evidence": "seedDisclosure=true; parity=true; compared=1; profileParity=verified"
+  },
+  "parityMismatch": {
+    "id": "V12",
+    "pass": false,
+    "evidence": "seedDisclosure=true; parity=true; compared=1; profileParity=mismatch"
+  },
+  "mismatchHashes": {
+    "pass": true,
+    "evidence": "seedDisclosure=true; parity=true; compared=1; profileParity=verified",
+    "received": [
+      null,
+      null
+    ]
+  }
+}

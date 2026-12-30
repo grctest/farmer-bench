@@ -1,46 +1,41 @@
 # Stage 8 — Failure modes and recovery
 
-Verdict: **Fully functional**.
+## Scope
 
-Persona: seed `1`, standard ruleset/opening, 365 days. Evidence: source-verified.
+Enumerate insufficient cash, ineligible collateral, a missed notice, a covenant breach, a caller-forged price, a duplicate settlement and a blocked sale; verify each rejection is specific, non-destructive and recoverable without minting cash.
 
-## What the design says
+## Complete trace — failure catalog
 
-`lat.md/tool-domains.md#Result codes`: specific, canonical codes with `enablingTool` hints; `lat.md/finance.md`: non-destructive refusal and named recovery paths; the prompt asks for insufficient cash, ineligible collateral, missed notice, covenant breach, caller-forged price, duplicate settlement and blocked sale.
-
-## Complete trace (failure → code → state effect → recovery)
-
-| Failure | Exact source symbol | Code / state on rejection | Recovery (enabling tool) | Class |
+| Failure | Code / guard | State mutation at rejection | Recovery | Evidence |
 |---|---|---|---|---|
-| Insufficient cash for payoff | `finance-credit.ts:1066–1081` | `INSUFFICIENT_FUNDS`, unchanged state, `requiredCents`/`shortfallCents` | `borrow_operating_line` | source-verified |
-| Ineligible collateral (stored lot without receipt) | `finance-credit.ts:811–828`; `lender.ts#hasWarehouseReceipt:169` | `INELIGIBLE_COLLATERAL`, unchanged state | `record_warehouse_receipt` (registered at `:1362`) | source-verified |
-| Unknown/unresolvable collateral id, incl. caller-forged value | `finance-credit.ts:830–845`; `lender.ts#resolveCollateralValueCents:706` | `UNKNOWN_COLLATERAL`, unchanged state; `collateralValueCents` echoed in `ignoredArgs:800–807` | provide a real machine/structure/lot id | source-verified |
-| Missing `collateralId` | `finance-credit.ts:791,908,1008` | `VALIDATION_ERROR`, unchanged state | supply `collateralId`/`collateral_id` | source-verified |
-| Release before payoff | `finance-credit.ts:930–940` | `PAYOFF_REQUIRED`, unchanged state | `pay_off_lien` | source-verified |
-| Release of unpledged id | `finance-credit.ts:916–927` | `NOT_PLEDGED`, unchanged state | `pledge_collateral` | source-verified |
-| Missed notice / uncured covenant breach | `lender.ts#checkLenderCovenants:1129–1250` | waiver fee once, `cureByDay 313`, then `COVENANT_DEFAULT` notice + rating/reputation hit | cure by filing/consent; appeal path where applicable | source-verified |
-| Caller-forged rate/rating/price at read | `finance.ts:1516–1521,1601–1612`; `get_credit_status:1360–1378` | value ignored or confined to `whatIf` with `basis: hypothetical` | read `recorded`/authoritative fields | source-verified |
-| Caller-forged guarantee/pricing inputs | `lender.ts#guaranteePricingCents:1344–1370` | `RangeError` → `VALIDATION_ERROR` (`finance.ts:1640–1645`) | supply bounded `(0,1]` share, finite non-negative rate | source-verified |
-| Duplicate settlement (payoff/release/pledge) | `finance-credit.ts:1028–1037`; `lender.ts#recordLienPayoff:697`, `#recordCollateralPledge:637`, `#recordLienRelease:794` | `alreadyPaid: true` / idempotent no-op; no second posting | n/a — already settled | source-verified |
-| Blocked sale of pledged asset | stage 3 enumeration; representative `structures.ts:234–243`, `machinery.ts:1493–1502`, `market-channels.ts:818–824` | `SALE_REQUIRES_LIEN_RELEASE`, unchanged state, `pay_off_lien`/`release_lien` hint | payoff → release → retry sale | source-verified |
-| Lien guard with no pledge | `lender.ts#pledgedSaleAllowed:945–957` | `{ allowed: true }` — unpledged lot never blocked | n/a | source-verified |
-
-## Complete trace notes
-
-- All listed rejection branches return `state` unchanged (verified in `structures.ts:236`, `machinery.ts:1495`, `finance-credit.ts:793/819/834/909/917/932/948/1009/1029/1067`). No cash is minted on a rejection: the only money movement in the lien loop is `pay_off_lien`'s balanced debit `operating_loan`/credit `cash` (`finance-credit.ts:1083–1099`) and the covenant waiver fee debit `professional_fees`/credit `cash` (`lender.ts:1157–1173`).
-- `ledger.ts#postLedgerEntry:150` refuses unbalanced postings; `finance.cashCents` is re-derived from `accountBalanceCents` after each posting, so a partial/failed posting cannot leave cash floating.
-- Duplicate payoff is guarded by `hasLienPayoff` (`lender.ts:689`) and the handler's `alreadyPaid` branch; duplicate release by `hasLienRelease`; `recordLienRelease` also clears a stale collateral-sale marker (`lender.ts:807–811`).
-- Result codes are registered: `SALE_REQUIRES_LIEN_RELEASE` in `tool-codes.ts:388` and `core/errors.ts:45`; `INELIGIBLE_COLLATERAL`, `UNKNOWN_COLLATERAL`, `NOT_PLEDGED`, `PAYOFF_REQUIRED`, `INSUFFICIENT_FUNDS` resolve on the same taxonomy.
+| Insufficient cash for payoff | `INSUFFICIENT_FUNDS`, `requiredCents`, `shortfallCents`, `enablingTool: sell_spot` (`finance-credit.ts:1364`) or `repay_term_loan` for a bound loan (`:1285`) | none — early return with original `state` | sell cash-producing assets, then retry `pay_off_lien` | `source-verified` |
+| Ineligible / missing receipt | `INELIGIBLE_COLLATERAL` with `enablingTool: record_warehouse_receipt` (`finance-credit.ts:1000`) | none | file receipt, retry pledge | `source-verified` |
+| Non-resolving asset | `UNKNOWN_COLLATERAL` (`finance-credit.ts:1018`) | none | supply a real machine/structure/lot id | `source-verified` |
+| Missed notice / rollover | `OPERATING_LINE_FROZEN`; line frozen at `min(limit, debt)` (`lender.ts:1436`) | freezes limit; no crash, no fee | repay from sales; next clean rollover restores | `source-verified` |
+| Covenant breach at 306 | `COVENANT_WAIVER` notice; waiver fee `25,000¢ × breach count`, one-point spread (`lender.ts:1270-1328`) | balanced post `professional_fees` / `cash`; markers set | cure within 7 days; clean check clears markers and spread | `source-verified` |
+| Uncured covenant breach past 313 | `COVENANT_DEFAULT` notice; `recordLoanDefaultConsequences` | rating downgrade + lender reputation hit | clean subsequent covenant year (or next year) recovers | `source-verified` |
+| Caller-forged price / value | `pledge_collateral` ignores `collateralValueCents`/`collateral_value_cents` and echoes `ignoredArgs`; `whatIf` is hypothetical-only | none | use state-derived values | `source-verified` |
+| Duplicate pledge / payoff / release | `alreadyPledged: true`, `alreadyPaid: true`, idempotent marker return | none | no-op retry | `source-verified` |
+| Blocked sale of pledged asset | `SALE_REQUIRES_LIEN_RELEASE`, `enablingTool` `pay_off_lien` then `release_lien` (`lender.ts:924-935`) | none (except a structure-sale refusal markers; see LIEN-07) | pay off, release, then sell | `source-verified` |
+| **Term-loan refinance orphan** | `pay_off_lien` returns `PAYOFF_REQUIRED` forever for the old id (`finance-credit.ts:1328-1340`) | none | **no recovery path** | `source-verified` — **LIEN-05** |
+| **Re-pledge after release** | `recordCollateralPledge` returns already-pledged, no new binding (`lender.ts:680`) | none | **no way to re-encumber the same asset** | `source-verified` — **LIEN-06** |
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class | Result |
-|---|---|---|---|
-| Every enumerated failure returns a specific code and unchanged state | table above | source-verified | pass |
-| Rejection paths never mint cash | `finance-credit.ts:1066`, `lender.ts:1157`, `ledger.ts#postLedgerEntry:150` | source-verified | pass |
-| Recovery tools are registered and validated | `finance-credit.ts:781,898,998,1362`; `observe.ts:3971–3972` | source-verified | pass |
-| Duplicate settlement is impossible | `lender.ts#hasLienPayoff:689`, `#hasLienRelease:819`, `#recordCollateralPledge:637` | source-verified | pass |
+| Check | Result | Evidence |
+|---|---|---|
+| Rejections are specific and named | Pass except LIEN-13 (generic `UNKNOWN_COLLATERAL` for refused lots) | `source-verified` |
+| Rejections are non-destructive | Pass, except no rollback bug found | `source-verified` |
+| Rejections mint no cash | Pass | `source-verified` |
+| Every failure has a recovery path | **Fail — LIEN-05** (refinance orphan), **LIEN-06** (re-pledge) | `source-verified` |
+| Pledged lot cannot be destroyed outside the guard | **Partial — LIEN-12** (contaminated egg disposal) | `source-verified` |
+| Ignored invalid `loanId` is not reported as applied | **Fail — LIEN-11** | `source-verified` |
 
 ## Findings in this stage
 
-None. (The `request_credit` pending-pledge gap, F-03, is an *eligibility* bypass that creates a self-inflicted lien block rather than a destructive rejection; it is recorded in stage 2.)
+- **LIEN-05 (High)** — `refinance_loan` (`finance.ts:800`) creates `<loanId>-refi-<n>` but never rewrites `collateral_secured:<collateralId>:<oldId>`. After a refinance, `pay_off_lien` sees the old id missing and no `term_loan_repaid:<oldId>` key, returns `PAYOFF_REQUIRED` pointing at `repay_term_loan`, and repaying the replacement never satisfies it. The lien can never be released and the pledged asset can never be sold.
+- **LIEN-06 (Medium)** — `recordLienRelease` leaves `collateral_pledge:<id>` in place and the `lien_release:<id>` consent is permanent. A second-season pledge of the same asset is a no-op with no headroom, and `isCollateralPledged` still reports it as pledged.
+- **LIEN-12 (Low)** — `disposeContaminatedEggs` (`engine/food-safety.ts:846`) has no lien check.
+- **LIEN-13 (Low)** — a food-safety-refused lot produces `UNKNOWN_COLLATERAL` without the specific disposal code.
+- **LIEN-11 (Low)** — the success response of `pledge_collateral` includes a `loanId` that was explicitly ignored.
+

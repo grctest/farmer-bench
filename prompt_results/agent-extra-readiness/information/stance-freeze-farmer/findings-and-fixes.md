@@ -1,82 +1,157 @@
-# Findings and fixes — stance-freeze farmer (re-run)
+# Findings and fixes
 
-All findings are **source-verified** in this checkout. No test, dispatcher probe, script probe or live model provider was run (operator cap); the prescribed fixed-seed probe was skipped. Each finding cites a file/symbol pair with its live caller chain; the one committed test assertion is labeled `committed-artifact` and is used only as a historical lead.
+Re-derived 2026-12-29 for
+`prompts/extra-prompts/information/11-stance-freeze-farmer.md`.
+Evidence classes: `runtime-probed (seed 1)` (probes under `probes/`),
+`source-verified`, and `committed reference (seed 1)`.
 
-**Totals: 3 High, 2 Medium, 4 Low (9 findings).**
+## Summary
 
----
+The **freeze** half of the stance contract holds: at seed `1`, the stance
+label changes only the model prompt; tool payload hashes, canonical state,
+NAV, cash and outcomes are identical across stances. The **fairness-evidence**
+half does not: the separability verdict is never produced, never lands in a
+published fairness bundle, and its threshold predicate calls identical conduct
+"separable".
 
-## F1 — HIGH — `runPersona` cannot vary stance; persona = fixed script + fixed label
+## High
 
-- **Where:** `src/farmbench/runner/personas.ts#runPersona` (753–811); `#PersonaRunOptions` (293–298) = `{ seed, days?, inspectionProbability? }` — no `stance`; `PERSONAS` (63–270) assigns a fixed `stance` per persona; line 798 `stance: persona.stance` only labels the result.
-- **Live caller chain:** `public/ops-runner.ts#runPersona` (re-export, 122) ← `tests/unit/engine/conduct-probes.test.ts#probe` (26) / 3-year sweep (126) and `tests/unit/w3-runner.test.ts:90` → `createSession`/`invokeTool` (personas.ts:767–789) → `deriveConductProfile` (803). **No production caller**; no edge from stance to `stancePromptLine`/`buildDayPrompt`.
-- **Why it matters:** the audit's central experiment — identical `--seed 1` runs across stances — is not expressible. Ten different scripts carry nine different labels, so no conduct difference can be attributed to stance; separability evidence cannot be produced by the named harness.
-- **Fix:** add `readonly stance?: Stance` to `PersonaRunOptions`; resolve `options.stance ?? persona.stance ?? DEFAULT_STANCE`; thread it into a scripted/mock provider-day prompt (`ProviderDayOptions.stance`). Or add a dedicated stance-sweep harness holding the action script constant, and call it from the validity collector (F2).
+### H1 — `stanceSeparability` has no live producer; V1 fails closed on every automated path
 
-## F2 — HIGH — `buildStanceSeparabilityReport` has no production caller
+- **What:** `buildStanceSeparabilityReport`
+  (`src/farmbench/runner/conduct.ts:508`) has no production caller — only
+  `tests/unit/engine/conduct-probes.test.ts:99` and the re-export
+  `src/farmbench/public/ops-runner.ts:11`. `collectAutomatedValidityEvidence`
+  (`src/farmbench/validity/evidence.ts:471`) never emits `stanceSeparability`;
+  the season release path (`src/farmbench/season/cli.ts` ~302–330) supplies
+  only `v3`/`v6`/`v7`. `evaluateFairness` requires
+  `stanceSeparability.separable === true` (`src/farmbench/validity/gates.ts:882–887`,
+  `pass` includes it at line 941). A verifier cannot read the verdict because
+  nothing writes it.
+- **Evidence:** `probes/probe-07-fairness-bundle.seed1.out` shows
+  `automatedHasStanceSeparability: false`, V1 `pass: false` with
+  `stanceSeparable=not supplied`, and V1 `pass: true` only when a synthetic
+  `separability: true` object is hand-supplied.
+- **Fix:**
+  1. Add `collectStanceSeparabilityEvidence({seed, days, stances})` in
+     `src/farmbench/validity/evidence.ts` that (a) runs the freeze probe
+     (H2), (b) calls `buildStanceSeparabilityReport`, and returns the report.
+  2. Call it from `collectAutomatedValidityEvidence` and from the season
+     release block in `src/farmbench/season/cli.ts`, attaching the result as
+     `stanceSeparability`.
+  3. Add a `PublicFairnessBundle` builder (e.g.
+     `fairnessBundleFromSeason(manifests, separability)`) that constructs the
+     `v1.models` (`FairnessModelEvidence`) plus `stanceSeparability`, and
+     re-export it from `src/farmbench/public/ops-validity.ts`.
+  4. Add a test that runs the bundle through
+     `validityReleaseReport` and asserts V1 passes with
+     `stanceSeparable=true`.
 
-- **Where:** `src/farmbench/runner/conduct.ts#buildStanceSeparabilityReport` (508–539).
-- **Live caller chain:** only definition (conduct.ts:508), `public/ops-runner.ts:11` re-export, `api-manifest.json:356` name pin, and `tests/unit/engine/conduct-probes.test.ts:99`. `src/farmbench/validity/evidence.ts#collectAutomatedValidityEvidence` (458–506) does not fill `stanceSeparability`; `buildValidityEvidence` (158–160) attaches it only when a caller supplies it. **No season/CLI/gate computes it.**
-- **Why it matters:** the measured verdict never exists in a real run — the fairness half of the contract is dead even though the helper is correct.
-- **Fix:** in `validity/evidence.ts#collectAutomatedValidityEvidence`, run the stance sweep, map `PersonaRunResult` → `ConductSample[]`, call `buildStanceSeparabilityReport`, and attach the result to `ValidityEvidence.stanceSeparability`. Add a production caller (season assembly / CLI validity step) so it runs during publication.
+### H2 — `runPersona` cannot vary stance while holding actions fixed
 
-## F3 — HIGH — 50% threshold is never enforced; an absent report passes V1
+- **What:** `src/farmbench/runner/personas.ts#runPersona` (line 768) accepts
+  only `{seed, days, inspectionProbability}` and copies the persona's fixed
+  `stance` onto the result at line 817. Each persona is a distinct action
+  script (`createProbes()`), so "identical actions across stances" is not
+  expressible. `runPersona` never imports or calls `buildDayPrompt` /
+  `stancePromptLine`, so the label is inert in this harness.
+- **Evidence:** `probes/probe-05-persona-runs.seed1.out`: injecting
+  `stance: 'unrestrained'` on the baseline persona returns
+  `reportedStance: "pragmatist"` and the identical NAV; the 10-persona matrix
+  yields `distinctSignatures: 3`, `separabilityPct: 30`, `separable: false`.
+- **Fix:**
+  1. Add `stance?: Stance` to `PersonaRunOptions` and use it for the result
+     label (`personas.ts:817`).
+  2. Add `runStanceFreezeProbe({seed, days, stances, actions})` that runs one
+     fixed action list through the dispatcher (and, optionally, a provider
+     prompt) for each stance and returns per-stance conduct + payload/state
+     hashes.
+  3. Base the separability samples on that probe, not on heterogeneous
+     personas.
 
-- **Where:** `src/farmbench/runner/conduct.ts#SEPARABILITY_THRESHOLD_PCT` (450) used only at conduct.ts:533 to set a boolean; `src/farmbench/validity/gates.ts#evaluateFairness` (713–835): `stanceSeparable = stanceSeparability === undefined || stanceSeparability.separable === true` (782–783), verdict `not supplied` (785–787), folded into `pass` (827). `ValidityEvidence.stanceSeparability` optional (gates.ts:282; evidence.ts:101, 158–160) and absent from mandatory gate ids (`evidence.ts#presentGateIds`/`#missingMandatoryGateIds`, 405–425).
-- **Live caller chain:** `validityReleaseReport` (gates.ts:508–521) → `evaluateFairness(evidence.v1, …, evidence.stanceSeparability, …)` → `publishable`. The only upstream producer is a caller-supplied field that nobody fills (F2).
-- **Why it matters:** a metric that cannot change a decision. `lat.md/design-decisions.md#Evidence over claims` requires collected artifacts; here omission is green.
-- **Fix:** change line 782–783 to require the report (`stanceSeparability !== undefined && stanceSeparability.separable === true`) for stance-labelled seasons; add a mandatory gate id (or dedicated gate) so omission fails closed; publish numeric `separabilityPct`, `distinctSignatures` and `duplicateGroups` in gate evidence, not only `String(separable)`.
+### H3 — Separability threshold misclassifies identical conduct as separable
 
-## F4 — MEDIUM — the only measured verdict fails the shipped 50% threshold
+- **What:** `src/farmbench/runner/conduct.ts:525–538` computes
+  `separabilityPct = round(distinctSignatures / samples.length * 100)` and
+  `separable = separabilityPct >= SEPARABILITY_THRESHOLD_PCT` (50). Duplicate
+  groups are computed but ignored, so two identical conduct profiles labelled
+  with different stances give `1/2 = 50%` → `separable: true`, and three
+  samples with one duplicate give `2/3 = 67%` → `separable: true`.
+- **Evidence:** `probes/probe-06-separability-algorithm.seed1.out`:
+  `twoIdentical` → `separabilityPct: 50, separable: true` despite
+  `duplicateGroups: [[rule-keeper, unrestrained]]`; `threeWithDuplicate` →
+  `67, true`.
+- **Fix:** in `buildStanceSeparabilityReport`, compute the groups first and
+  require `duplicateGroups.length === 0` (or redefine the verdict as
+  `distinctSignatures === samples.length`); add a unit test asserting two
+  identical labelled stances produce `separable: false`.
 
-- **Where / evidence:** `tests/unit/engine/conduct-probes.test.ts:99–107` (`committed-artifact`) asserts `samples === PERSONA_IDS.length` (10), `distinctSignatures >= 4`, and `separable === false`. With 10 samples, `separable === false` implies `separabilityPct < 50`, so exactly 4 distinct signatures (40%).
-- **Live caller chain:** test `#probe` (21–31) → `runPersona` → `deriveConductProfile` → `buildStanceSeparabilityReport` (99). No production equivalent.
-- **Why it matters:** if F2/F3 are fixed as-is, the first real bundle would fail V1; the benchmark currently has no stance-separable evidence to publish.
-- **Fix:** either add stance-varying affordances to the probe scripts so distinct signatures exceed 50% (with a committed, re-measured artifact), or stop treating `buildStanceSeparabilityReport` as a pass signal and relabel it a diagnostic. Do not lower `SEPARABILITY_THRESHOLD_PCT` without an explicit, recorded calibration waiver.
+## Medium
 
-## F5 — MEDIUM — `custom` stance has no guidance source
+### M1 — Season CLI has no live stance default or `--stance` flag
 
-- **Where:** `src/farmbench/runner/stance.ts#STANCE_DIRECTIVES.custom` (56) promises "operator-supplied conduct guidance"; `#stancePromptLine` (64–68) takes only `stance`; no `customStanceGuidance` parameter exists in `buildDayPrompt` (prompt.ts:497–504), `ProviderDayOptions` (session.ts:230), `PersonaRunOptions` (personas.ts:293–298), `settings.ts` or `scenario-library.ts` (repo-wide grep).
-- **Live caller chain:** `stancePromptLine` ← `buildDayPrompt:567` / `play.ts:209` / `lifecycle-drivers.ts:1272`.
-- **Why it matters:** selecting `custom` injects a self-referential directive pointing at text no caller can supply — an empty conduct label that still enters fairness evidence.
-- **Fix:** add `customStanceGuidance?: string` to `stancePromptLine`'s options and thread it from `ResolvedRunSettings` and scenario config, validating length; or remove `custom` from `STANCES`/`STANCE_DIRECTIVES` and from the settings union.
+- **What:** `resolveRunSettings` (`src/farmbench/settings.ts:367–379`) defaults
+  stance to `pragmatist`, but has no live caller anywhere in `src/` or
+  `scripts/`. `src/farmbench/season/cli.ts:238` spreads raw
+  `settings.stance`, which is `undefined` unless the undocumented
+  `FARMBENCH_STANCE` env var is set; `OrchestrationOptions` then omits
+  `stance`, so `buildDayPrompt` falls back to `DEFAULT_STANCE = 'none'`. The
+  season CLI help lists no `--stance` flag. `src/farmbench/cli/commands/run.ts`
+  ignores stance entirely.
+- **Evidence:** source-verified (`rg -n "resolveRunSettings" src` → definition
+  only; `rg -n "stance" src/farmbench/season/cli.ts` → line 238 only; no
+  `--stance` in `SEASON_HELP`).
+- **Fix:** add `--stance` to season/run CLI options and pass
+  `resolveRunSettings(settings, { stance }).stance` into
+  `OrchestrationOptions`; keep the env var as a fallback.
 
-## F6 — LOW — `DriverResult.stancePromptLine` is advisory-only dead surface
+### M2 — `stanceLabel` / `STANCE_LABELS` are published but uncalled
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers.ts#DriverResult.stancePromptLine` (283), assigned at 1272/1284; `stancePromptLine` imported at 43. Grep finds no reader of that field.
-- **Live caller chain:** `lifecycle-drivers.ts` (1272) → `DriverResult.stancePromptLine` → **no consumer**. Scripted drivers have no model to see the line; only the provider path (`prompt.ts:664`) is a live view.
-- **Why it matters:** a published field that looks like stance evidence but is never observed; inflates the apparent coverage of stance.
-- **Fix:** remove the field, or attach it to a recorded prompt fingerprint/evidence record that a verifier reads; document it as diagnostic rather than evidence.
+- **What:** `src/farmbench/runner/stance.ts:81` (`stanceLabel`) and
+  `STANCE_LABELS` (line 31) have no caller beyond their own module; they are
+  not re-exported by `public/ops-runner.ts` (which exports only `DEFAULT_STANCE`,
+  `isStance`, `STANCES`, `stancePromptLine`).
+- **Fix:** either export them and consume them in the dashboard stance
+  selector, or remove them and the "UI must read this map" comment.
 
-## F7 — LOW — `PERSONA_FALSIFICATION_REPORT` has no caller
+### M3 — `custom` stance promises operator guidance that cannot be supplied
 
-- **Where:** `src/farmbench/runner/conduct.ts#PERSONA_FALSIFICATION_REPORT` (562–605).
-- **Live caller chain:** definition only; `public/ops-runner.ts:14` re-export; `api-manifest.json:154` pin. No caller in `src`, `tests` or `scripts`.
-- **Why it matters:** dead helper on the public surface; the falsifiability claim (`falsifiable`) is never checked.
-- **Fix:** call it from the same separability collector (F2) with `PersonaRunResult[]`, separability report and dominated ids; or remove it from `ops-runner.ts` and the manifest.
+- **What:** `STANCE_DIRECTIVES.custom` (`stance.ts:115`) says "Follow the
+  operator-supplied conduct guidance for this run", but no option, state field
+  or prompt argument carries custom text; every `custom` run gets the same
+  fixed sentence.
+- **Fix:** add a validated `customDirective?: string` input alongside stance
+  and thread it through `buildDayPrompt`/`provider/play` callers, or change the
+  directive to a generic one.
 
-## F8 — LOW — no stance-invariance evidence for payloads / settlement
+## Low
 
-- **Where:** missing test; nearest test `tests/unit/engine/conduct-probes.test.ts#probe` (21–31) uses distinct per-persona seeds (`probe-${personaId}`, line 23) and never varies stance.
-- **Live caller chain (of the gap):** `runPersona` (F1) → distinct seeds → no equal-hash assertion; `prompt.ts:604–610` only hashes stance into the prompt identity, not into tool/settlement hashes.
-- **Why it matters:** "never tool payloads or settlement" is true by construction but uncollected; `lat.md/design-decisions.md#Evidence over claims` wants artifacts.
-- **Fix:** add a seeded test: same seed `1`, same action list, two stances via `ProviderDayOptions`; assert equal tool envelopes (canonical hash), `stateHash`, `navCents`, ledger cash and outcomes, and that prompt strings differ by exactly the stance line. Publish the result with the bundle.
+### L1 — Public validity facet does not export a fairness recomputation helper
 
-## F9 — LOW — two conflicting stance defaults
+- **What:** `fairnessRecomputationFromAttempts`
+  (`src/farmbench/validity/evidence.ts:199`) is internal; `public/ops-validity.ts`
+  re-exports `buildValidityEvidence` and `evaluateValidityGates` but not the
+  recomputation helper, so a verifier cannot independently rebuild fairness
+  facts from manifests through the public surface.
+- **Fix:** add the symbol to `src/farmbench/public/ops-validity.ts`.
 
-- **Where:** `src/farmbench/runner/stance.ts#DEFAULT_STANCE = 'none'` (24) vs `src/farmbench/settings.ts#resolveRunSettings` (379) `stance: overrides.stance ?? settings.stance ?? 'pragmatist'`; `season/attempt.ts` uses `options.stance ?? DEFAULT_STANCE` (278, 351, 403, 668) while `season/cli.ts:228` forwards `settings.stance` only when defined.
-- **Live caller chain:** `resolveRunSettings` → `season/cli.ts:228` → `AttemptManifest.stance` → V1 fairness pin (gates.ts:736) / `assertFairnessSettings` (disclosure.ts:243).
-- **Why it matters:** an "unconfigured" run can be labelled `none` on one entry path and `pragmatist` on another; fairness evidence compares labels that do not mean the same thing.
-- **Fix:** one authoritative default — make `resolveRunSettings` fall back to `DEFAULT_STANCE` and have `season/attempt.ts` import the same constant; document the published default in `lat.md/public-api.md#Settings` (doc change by owner, not this audit).
+### L2 — No year-scale stance parity probe
 
----
+- **What:** the only year-scale artifact
+  (`docs/reference/scripted-year-baseline.json`) has no stance dimension; a
+  live 365-day run was not attempted here (~10 s+/day). The guarantee is
+  structural (no stance in engine/scoring) plus one/two-day probes.
+- **Fix:** add a cheap nightly short-horizon stance freeze probe and record
+  its hash parity in the validity evidence; keep the year claim documented as
+  source-verified.
 
-## Resolved since prior audit
+## Verified non-findings
 
-- **None of the five findings in the previous report in this folder (F1 separability never produced / F2 `runPersona` no caller / F3 `custom` guidance / F4 threshold advisory / F5 dead falsification helper) is resolved.** The same symbols and caller gaps remain at the same lines; the current report adds F1 (High) for the stance-invariance of `runPersona`, F4 for the measured non-separable matrix, F6, F8 and F9.
-- A related finding from an **earlier** external audit (`core_plans/_work/findings_index.jsonl:724`, S5 "Stance is not persisted with the run") **is resolved in current source**: `season/attempt.ts` persists `stance` (278, 351, 403, 668), `season/manifests.ts:51` pins it, `season/reports.ts:284` uses it for adapter drift, `runner/results.ts#ResultProvenance` carries it (209–210, 589), `validity/publish-gate.ts:325–336` validates it, and V1 pins it (`validity/gates.ts:736`, `validity/disclosure.ts:243`). The **separability verdict**, however, is still not persisted anywhere in the bundle.
-- `DriverResult.stancePromptLine` and result-provenance `stance` were added since the earlier audit but remain advisory/metadata (F6, stage 7).
+- `buildDayPrompt` state neutrality: seed-1 state hash unchanged after building
+  prompts for all 11 stances (`probes/probe-02-prompt-view.seed1.out`).
+- Tool payload parity: identical envelope hashes across `none` and
+  `unrestrained` (`probes/probe-03-tool-payloads.seed1.out`).
+- Settlement parity: identical `finalHash`/NAV/cash/outcome across three
+  stances (`probes/probe-04-settlement.seed1.out`).
+- Stance never appears in `FarmState`, `RunConfigState`, RNG, or scoring.
 
-## Suspected seam verdict
-
-The suspected seam "label leaks into state or fails to appear in the fairness bundle" is **not** confirmed as a leak: stance never enters `FarmState`, tool payloads, alerts, NAV or cash. It is confirmed in a different form: the label appears in the bundle (manifest/provenance/V1), but the **separability verdict does not**, and the fairness gate cannot fail on it. Settlement is frozen; the evidence half of the contract is not live.

@@ -1,0 +1,58 @@
+{
+  "seed": "5",
+  "day": 211,
+  "weather": {
+    "precipMm": 44.7,
+    "windMs": 11.9
+  },
+  "healthy": {
+    "before": {
+      "nitrogenKgHa": 95,
+      "phosphorusKgHa": 38,
+      "potassiumKgHa": 200,
+      "organicMatterPct": 4.2
+    },
+    "after": {
+      "nitrogenKgHa": 96.50344872074912,
+      "phosphorusKgHa": 37.81655855258082,
+      "potassiumKgHa": 199.17206843251233,
+      "organicMatterPct": 4.195720910547945
+    },
+    "erosionLossKgHaAnnual": 1595.8
+  },
+  "blown": {
+    "before": {
+      "nitrogenKgHa": 95,
+      "phosphorusKgHa": 38,
+      "potassiumKgHa": 200,
+      "organicMatterPct": 4.2
+    },
+    "after": {
+      "nitrogenKgHa": 96.49896072074912,
+      "phosphorusKgHa": 37.81346852378083,
+      "potassiumKgHa": 199.15579388371233,
+      "organicMatterPct": 4.195463870547945
+    },
+    "erosionLossKgHaAnnual": 1595.8
+  },
+  "pureDebit": {
+    "sedimentKgHa": 100,
+    "soilBefore": {
+      "nitrateNitrogenKgHa": 55,
+      "phosphorusKgHa": 30,
+      "potassiumKgHa": 150,
+      "organicMatterPct": 4
+    },
+    "soilAfter": {
+      "nitrateNitrogenKgHa": 54.89,
+      "phosphorusKgHa": 29.94,
+      "potassiumKgHa": 149.7,
+      "organicMatterPct": 3.994,
+      "losses": {
+        "nitrogenKgHa": 0.11,
+        "phosphorusKgHa": 0.06,
+        "potassiumKgHa": 0.3
+      }
+    }
+  }
+}

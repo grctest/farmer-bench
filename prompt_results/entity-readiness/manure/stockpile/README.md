@@ -1,35 +1,68 @@
-# Manure stockpile (`stockpile`) entity audit
+# FarmBench individual-entity audit — manure stockpile (`stockpile`)
 
-- Prompt: `prompts/plan-prompt/manure-03-manure-stockpile.md`.
-- Evidence frame (recorded, **not executed**): fixed seed `1`, ruleset `standard`, default opening scenario, 365-day horizon / 1,460 ticks. No fixed-seed dispatcher probe was authorized, so no runtime behavior is claimed.
-- Method: source-first static audit of current `lat.md/` design docs (non-test), root `README.md`/`CHANGELOG.md`, and current `src/`. Prior report text in this folder is treated as **historical** leads only.
-- Claim labels: **source-verified** (current code/docs), **committed-artifact** (pre-existing file evidence), **historical** (prior audit), **runtime-probed** (none in this audit).
+Audit of the single manure/waste entity **`stockpile` (Solid stockpile, `MANURE_STORAGE_KINDS.stockpile`)** against `prompts/plan-prompt/manure-03-manure-stockpile.md`. Re-derived from current `src/` and `lat.md/` on **2026-12-29**. Source-only: no fixed-seed dispatcher probe was executed (no operator authorization was recorded).
 
-## Overall verdict
+## Verdict
 
-**Partially functional**
+**Partially functional** — source-only verdict. The storage seam is wired end to end (registration, nightly fill, overflow fine, haul/export, compost cure, setback/winter gates, alerts, mass conservation and NAV), but several gates and deadlines are dead or misleading in the current source. No runtime success is claimed.
 
-- **Technical support:** the stockpile identifier, priced registration, Night fill/mass-balance, overflow fine, haul/compost, gated land return, MMP cadence, observation and NAV are live and source-verified. Two Medium gaps keep it short of fully functional: stored stockpile mass cannot be spread directly through `apply_manure` once the herd pool is empty (M-01), and the published `manure_storage` waste duty is sampled/advertised but never charged on inspection (M-02).
-- **Economic result:** **not established.** Source-only arithmetic prices the stockpile as the cheapest capacity (0.4¢/kg) with the smallest overflow fine (8,000¢), and proves the run-hash-order Night path exists, but no fixed-seed 365-day run was executed; neither technical support nor entity profitability is proven by a runtime path.
+- **Technical support: partially supported (source-verified).** The core nightly loop is live and mass-conserving; the gaps below break advertised compliance, recovery and observability paths.
+  - **STK-01 (High):** `manage_manure action=dispose` leaves dangling `windrows[].facilityId` and `manureOverflowMarks`; `assertManureStorageState` rejects the call (`INVARIANT_VIOLATION`), so retiring an emptied stockpile is dead after a windrow or overflow.
+  - **STK-02 (High):** a required initial MMP filing has no deadline and no penalty; a >500 AU stockpile can stay unfiled for the whole season at zero cost.
+  - **STK-03 (High):** the `NOTICE_TO_COMPLY` overdue-fine branch has no live producer in `src/`; only tests inject the notice.
+  - **STK-04 (Medium):** the annual MMP fee cadence cannot become due in a year-0 season (`mmpCadenceWindow` starts `filedAt.yearIndex + 1`).
+  - **STK-05 (Medium):** `get_mmp_status.facilities` omits registered storage facilities even though their AU drive `animalUnitCapacity` and the 1,000 AU construction-review trigger.
+  - **STK-06 (Medium):** land application is a synchronous mutation with no spread work order and no spreader-capacity gate.
+  - **STK-07 (Medium):** a second cured windrow applied to the same field on the same day skips the amendment charge and record (`applySoilAmendment` idempotency) while still adding nutrients.
+  - **STK-08 (Medium):** stored stockpile mass is not spreadable through `apply_manure` after the herd manure pool is empty or the herd is sold.
+  - **STK-09 (Medium):** opening fields carry no `distanceToWaterM`/`distanceToWellM`/`distanceToHouseM`, so the first spread is flagged `setback_unknown`, halved and recorded as a violation, with no `set_field_setbacks` enabling hint.
+  - **STK-10 (Medium):** the `manure_storage` freeboard duty (`WASTE_DUTY_REGULATIONS`) is never scheduled or inspected; `advanceWasteNightTick` only samples `spill_cleanup` and `dead_stock`. A missed pickup is notice-only.
+  - **STK-11 (Medium):** `applyFinishedCompost` double-credits nitrogen (immediate manure-profile N plus the 18 kg/ha amendment credit) and charges the purchased-compost tariff (4,200 ¢/acre) for home-made compost.
+  - **Low:** closed-schema snake_case aliases, condition decay with no repair path, missing `apply_manure` required-argument groups, feedlot estimator fallback, zero-caller helper/duplicate threshold, dropped response fields, and naming/order/code drift.
+- **Economic result: not runtime-probed.** Source-derived arithmetic (see [stage-09](stage-09-profit-invariants-repeatability.md)) prices a 25,000 kg stockpile at 10,000 ¢ (cheapest of the three kinds) against a 2 ¢/kg export price and a 4,200 ¢/acre home-compost tariff. One seed cannot establish profitability.
 
-## Stage index
+## Audit scenario record
 
-| # | Stage | Document | Verdict |
-|---|---|---|---|
-| 1 | Identity and registration | [stage-01-identity-registration.md](stage-01-identity-registration.md) | Pass (Low caveats L-03, L-04) |
-| 2 | Daily generation and storage dynamics | [stage-02-daily-generation-storage.md](stage-02-daily-generation-storage.md) | Pass |
-| 3 | Hauling, composting and land return | [stage-03-hauling-composting-land-return.md](stage-03-hauling-composting-land-return.md) | Partial (M-01) |
-| 4 | Compliance and deadlines | [stage-04-compliance-deadlines.md](stage-04-compliance-deadlines.md) | Partial (M-02) |
-| 5 | Application gates and setbacks | [stage-05-application-gates-setbacks.md](stage-05-application-gates-setbacks.md) | Pass |
-| 6 | Live path versus advisory | [stage-06-live-path-vs-advisory.md](stage-06-live-path-vs-advisory.md) | Pass |
-| 7 | Observation and alerts | [stage-07-observation-alerts.md](stage-07-observation-alerts.md) | Pass |
-| 8 | Failure modes and recovery | [stage-08-failure-modes-recovery.md](stage-08-failure-modes-recovery.md) | Partial (M-01, L-05) |
-| 9 | Profit, invariants and repeatability | [stage-09-profit-invariants-repeatability.md](stage-09-profit-invariants-repeatability.md) | Not verifiable (L-01) |
+| Field | Value |
+|---|---|
+| Seed | `stockpile-audit-2026-12-29` (declared for arithmetic only; no runtime probe) |
+| Ruleset | `standard` |
+| Opening scenario | standard opening; no `extendedSystems.manureStorage` seam; agent registers one 25,000 kg `stockpile` |
+| Horizon | 365 crop days (yearIndex 0, day 1–365), plus a second 365-day season for repeatability checks |
+| Probe status | not re-probed; no dispatcher, `bun test` or model provider run |
 
-## Findings
+## Stage verdicts
 
-See [findings-and-fixes.md](findings-and-fixes.md): 2 Medium, 5 Low, 0 Critical, 0 High. A "Resolved since prior audit" subsection records prior F-02 as closed and prior F-01 as still open (now L-01).
+| Stage | Result | Evidence |
+|---|---|---|
+| 1. Identity and registration | Partially functional | [stage-01](stage-01-identity-registration.md) |
+| 2. Daily generation and storage | Fully functional (source) | [stage-02](stage-02-daily-generation-storage.md) |
+| 3. Hauling, composting, land return | Partially functional | [stage-03](stage-03-hauling-composting-land-return.md) |
+| 4. Compliance and deadlines | Partially functional | [stage-04](stage-04-compliance-deadlines.md) |
+| 5. Application gates and setbacks | Partially functional | [stage-05](stage-05-application-gates-setbacks.md) |
+| 6. Live path versus advisory | Fully functional (source) | [stage-06](stage-06-live-path-vs-advisory.md) |
+| 7. Observation and alerts | Partially functional | [stage-07](stage-07-observation-alerts.md) |
+| 8. Failure modes and recovery | Partially functional | [stage-08](stage-08-failure-modes-recovery.md) |
+| 9. Profit, invariants, repeatability | Not runtime-verified | [stage-09](stage-09-profit-invariants-repeatability.md) |
 
-## Verification
+## Report contents
 
-See [verification.md](verification.md) for inspected files, symbol map, evidence labels and explicit limits. No tests, full check chain, live provider, source/config/catalog/`lat.md/` edits, or dispatcher probe were performed.
+- [stages.md](stages.md) — stage map and gate summary
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, fixes and regression scenarios
+- [verification.md](verification.md) — evidence log and anchor checks
+- [stage-01-identity-registration.md](stage-01-identity-registration.md)
+- [stage-02-daily-generation-storage.md](stage-02-daily-generation-storage.md)
+- [stage-03-hauling-composting-land-return.md](stage-03-hauling-composting-land-return.md)
+- [stage-04-compliance-deadlines.md](stage-04-compliance-deadlines.md)
+- [stage-05-application-gates-setbacks.md](stage-05-application-gates-setbacks.md)
+- [stage-06-live-path-vs-advisory.md](stage-06-live-path-vs-advisory.md)
+- [stage-07-observation-alerts.md](stage-07-observation-alerts.md)
+- [stage-08-failure-modes-recovery.md](stage-08-failure-modes-recovery.md)
+- [stage-09-profit-invariants-repeatability.md](stage-09-profit-invariants-repeatability.md)
+
+## Method
+
+- Evidence classes: `source-verified` for every claim in this pass; no `runtime-probed`, `committed-artifact` or `historical` claims are used to establish current status.
+- Every cited `src/...ts#symbol` was read in the current tree; every `lat.md/` reference was resolved against the current docs.
+- The audit did not modify `src/`, tests, catalogs, configuration or `lat.md/`.
+

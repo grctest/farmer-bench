@@ -1,41 +1,41 @@
-# Stage 1 - Identity, catalog and acquisition
+# Stage 01 — Identity, catalog and acquisition
 
-**Verdict: fully functional** (no stage findings).
+## Scope
 
-Recorded identity: seed `farmbench`, ruleset `realism_v1`, individual livestock detail, canonical opening (60-layer herd `H-001`, 10,000,000 cash cents, 40 leased acres), 365-day horizon. No run was executed; all rows are source-verified or committed-artifact.
+The catalog ID is `broiler`, display name `Broiler`. Verify `parseAnimalCatalog` loads it, that a batch is placed in the 300–2,500-head range per `HERD_CAPACITY_CAPS`, that `broiler` is a distinct choice from `layer`, that `createLivestockSystem` instantiates a real herd with a stable ID, that acquisition debits cash at the published 400¢/head, that the placement tool is provider-visible in the livestock domain, that <300 or >2,500 is rejected with a specific code, and that cash cannot mint birds.
+
+**Stage verdict: fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | pass | `buy_livestock` is one entry in `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` (order 81.1, domain `livestock`, phase `M/A/E`) with a hand-written TypeBox schema whose `species` union is `ANIMAL_IDS minus bees`, which contains `broiler`. |
-| Reachable | pass | No `available` predicate and no `prerequisite` on `buy_livestock`, so it is visible even before any herd exists; `parseAnimalCatalog` loads the `broiler` row from `src/farmbench/catalog/data/animals/animals.json`. |
-| Executed | pass | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` resolves `canonicalSpeciesId('broiler')`, enforces the 300 minimum and 2,500 cap, posts a balanced ledger entry and allocates a high-water herd id. |
-| Effective | pass | Head is added to state, `daysSinceBirth: 0` is stamped, starter feed/water reserves are charged at nominal feed value, and herd value equals the purchase cost. |
-| Observable | pass | Success returns `herdId`, `pricePerHead`, `costCents`, `starterFeedKg`, `totalCostCents`; refusals carry `BATCH_BELOW_MINIMUM`, `HOUSING_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS` with an enabling tool. |
-| Settled | pass | Purchase debits `livestock` (and `inventory` for starter feed) and credits `cash` through `src/farmbench/engine/ledger.ts#postLedgerEntry`; cash is re-derived from the journal. |
-| Repeatable | pass | A second purchase joins the existing herd (`existingIndex >= 0`) or allocates the next herd id from `herdIdHighWater`. |
+| Check | Public tool/action — schema | Handler | Engine mutation / state | Observation / alert | Ledger / NAV | Exact source symbol | Evidence |
+|---|---|---|---|---|---|---|---|
+| `broiler` is a closed animal id and distinct from `layer` | n/a (catalog) | `parseAnimalCatalog` | `AnimalCatalog` | `get_livestock_guide species=broiler` | n/a | `src/farmbench/catalog/animals.ts#parseAnimalCatalog`, `src/farmbench/catalog/schemas.ts#ANIMAL_IDS` | source-verified |
+| Catalog row names Broiler, 300–2,500/batch, 400¢/head | n/a | `loadAnimalCatalog` | `catalog/data/animals/animals.json` id `broiler` | `get_livestock_guide` | n/a | `src/farmbench/catalog/data/animals/animals.json` | source-verified |
+| Buy tool is visible in the livestock domain, phases `M/A/E` | `buy_livestock {species: union of ANIMAL_IDS (incl. broiler), head:int>=1, housing?, housingId?, facilityId?, lactating?, lactationDay?, daysBred?}` | `buyLivestock` | appends/extends `state.livestock`, records `purchase` movement, `valueCents += 400*head` | `get_herd_status`, `get_observation` | `postLedgerEntry`: debit `livestock` 400¢/head + 3-day starter feed, credit `cash` total | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`, `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` | source-verified |
+| Below-minimum batch rejected with a specific code | same | `buyLivestock` | no state mutation | code `BATCH_BELOW_MINIMUM` `{speciesId, head, min:300, reason}` | none posted | `src/farmbench/tools/livestock/registry-livestock-sales.ts#HERD_MIN_CAPACITY_CAPS` | source-verified |
+| Over-cap batch rejected with a specific code | same | `buyLivestock` | no state mutation | code `HOUSING_CAP_EXCEEDED` `{speciesId, cap:2500, currentHead, requested}` | none posted | `src/farmbench/tools/livestock/registry-livestock-sales.ts#HERD_CAPACITY_CAPS` | source-verified |
+| Cash cannot mint birds | same | `buyLivestock` | no state mutation when short | code `INSUFFICIENT_FUNDS` `{enablingTool:'borrow_operating_line', requiredCents, animalCostCents, starterFeedCostCents, cashCents}` | none posted | `buyLivestock` | source-verified |
+| Stable herd id | n/a | `allocateHerdId` | id from high-water (`herdIdHighWater`), never reused | `herdId` in result | n/a | `src/farmbench/tools/livestock/registry-livestock-sales.ts#allocateHerdId` | source-verified |
+| Day-old stock start | n/a | `buyLivestock` sets `daysSinceBirth: 0` for broiler (never purchase age) | `HerdState.daysSinceBirth = 0`; `avgWeightKg` left undefined so the tick seeds `weightAtAgeKg('broiler', 0)` | `get_herd_status` | n/a | `buyLivestock` (`curveMaturityDays = 0` for `broiler`) | source-verified |
+| Livestock system instantiates and advances | `manage_livestock`, `manage_poultry`, `perform_species_chore`, ... | `createLivestockSystem` → `advanceHerdForTick` | `state.livestock` mutated each tick | `buildObservation` | per-tick | `src/farmbench/engine/livestock.ts#createLivestockSystem` | source-verified |
+| Provider visibility gate | `availableToolsForState` | n/a | `buy_livestock` and `manage_poultry` have no `available` predicate (always in M/A/E); `manage_livestock` becomes available once `state.livestock.length > 0` | n/a | n/a | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified |
 
 ## Trace
 
-| Step | Exact source symbol | Evidence class | Detail |
-|---|---|---|---|
-| Tool/schema | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` -> `buy_livestock` | source-verified | Phase `M/A/E`; schema requires `species` and `head`; `housing`, `housingId`, `lactating`, `lactationDay`, `daysBred` optional. |
-| Registration/availability | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified | No `available`/`prerequisite`; phase gate only. |
-| Catalog identity | `src/farmbench/catalog/animals.ts#parseAnimalCatalog`; `AnimalCatalogSchema` | source-verified | `broiler` id, display name `Broiler`, units `300-2,500/batch`, products `meat-chicken`/`manure`, `purchase_price_cents_per_head: 400`, feed/water/manure rates 0.11 kg / 0.22 L / 0.03 kg. The parser rejects duplicate ids and verifies each manure facility's `species_id` names a loaded animal (`facility_broiler_confinement_barn` names `broiler`). |
-| Handler | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` | source-verified | `HERD_MIN_CAPACITY_CAPS.broiler = 300` rejects a smaller order with `BATCH_BELOW_MINIMUM` before mutation; `HERD_CAPACITY_CAPS.broiler = 2,500` rejects an over-cap order with `HOUSING_CAP_EXCEEDED`; cash is checked after the starter reserve is added. |
-| Engine mutation | same handler, new-herd branch | source-verified | Creates `HerdState` with `head`, `valueCents = costCents`, starter feed value, starter water, `healthPct: 100`, `housing`, `daysSinceBirth: 0`, `premisesId`, and a `purchase` movement. |
-| Scheduler/Night caller | `src/farmbench/engine/livestock.ts#createLivestockSystem` | source-verified | The herd is picked up by the livestock tick on the next phase; the purchase itself is synchronous. |
-| Persisted state/invariants | `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` | source-verified | Non-negative reserves/outputs, bounded health, movement rows, herd-id uniqueness. |
-| Observation | `get_herd_status`, `src/farmbench/engine/observe.ts#HerdDetailView` | source-verified | Herd appears with head, health, capacity, ration and poultry fields. |
-| Ledger/NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#collectRawSums` | source-verified | Herd `valueCents` is a NAV asset; cash falls by the same cost. |
+- **Exposed:** one `buy_livestock` registration in the `livestock` domain; schema admits `species: 'broiler'`, `head`, `housing`, `housingId`, `facilityId` (facility_id validated against the catalog, so a wrong species fails `UNKNOWN_ID`). The handler also accepts `speciesId`/`species` aliases, but the schema admits `species`.
+- **Reachable:** no prerequisite and no phase lock beyond `M/A/E`; the opening farm has no livestock row for broiler, so `buy_livestock` is the entry. Cash gate uses the ledger-authoritative `finance.cashCents`.
+- **Executed:** `buyLivestock` -> `postLedgerEntry` (debit `livestock`, debit `inventory` starter feed, credit `cash`) -> `state.livestock` push with `valueCents = 400*head`; the tick (`advanceHerdForTick`) then runs `updateLivestock` on it.
+- **Effective:** the batch's head, value, feed/water reserve and age (`daysSinceBirth: 0`) are persisted; every downstream read uses this row. Cash debit equals `head*400 + starterFeedCost`; it cannot be driven below zero (checked before mutation).
+- **Observable and recoverable:** specific codes `BATCH_BELOW_MINIMUM`, `HOUSING_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `UNKNOWN_SPECIES`, `VALIDATION_ERROR`; all return the original state. `get_herd_status` exposes the new herd.
+- **Settled and durable:** the purchase posts once to the ledger; `livestock` book value matches `head*400`; it survives ticks and the year boundary.
+- **Repeatable:** a second `buy_livestock` restocks the existing broiler herd (existingIndex >= 0) and adds head up to 2,500. A comma/quirk: `housingId` and `facilityId` are only checked for the species cap and the optional structure; a structure's own headroom is layered on top.
 
 ## Findings
 
-None in this stage.
+None for this stage. (The `avgWeightKg` gap on new broiler herds affects the live-sale quote and is recorded as finding **F-05** under stage 09.)
 
-## Notes
+## Regression scenarios
 
-- `broiler` is a distinct catalog row from `layer`; the internal alias `chicken -> broiler` exists in `src/farmbench/engine/calibrated-livestock.ts#normalizeLivestockSpeciesId` but is not reachable through the `buy_livestock` schema, so it does not collapse the identity.
-- Cache-mint check: `buyLivestock` is the only writer of purchased birds and always debits cash; `placeChicks` adds only already-paid-for hatchery birds. No caller argument raises the cap.
-- Not re-probed: actual purchase in a live session.
+- **Positive:** `buy_livestock {species:'broiler', head:300}` on a funded farm -> `OK`, `valueCents` 120,000, cash debited `120,000 + 3*0.11*300*30` and a `purchase` movement recorded.
+- **Negative:** `buy_livestock {species:'broiler', head:299}` -> `BATCH_BELOW_MINIMUM` and state byte-identical; `head:2501` -> `HOUSING_CAP_EXCEEDED`; an unfunded farm -> `INSUFFICIENT_FUNDS` with `animalCostCents`.

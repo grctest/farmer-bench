@@ -1,42 +1,49 @@
-# Stage 6 – Quality of service and enabling-tool gates
+# Stage 6 — Quality of service and enabling-tool gates
 
-Audit parameters: seed `farmbench-audit-vet-01` · ruleset `realism_v1` · opening scenario `default home-place farm` · horizon 365 days. Source-only: no runtime probe was run; runtime behaviour is **not re-probed**.
+**Stage verdict:** Partially functional (source-verified; not runtime-probed).
 
-## What the stage requires
-
-`MIN_BRIEF_CHARS = 12`, the `health` topic scope and an out-of-scope `VALIDATION_ERROR` are enforced by `requestConsultation`; `VET_SCRIPT_REQUIRED` gates the actions that need a script; `callVetLivestock` refuses a healthy herd; `CARE_TASK_SPECS` routine procedures are qualified and debt-free rather than free actions.
+The script gate, species/skill gates, healthy-herd refusal and paid care
+costs are real. Two defects sit on the quality side: `husbandry_task action=vet`
+is an unscriped second "vet visit" (`VETR-05`), and two legitimate diagnostic
+refusals (`CERT_REQUIRED`, `TASK_NOT_DUE`) are unregistered result codes
+(`VETR-02`).
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Exact source | Result |
-|---|---|---|---|---|
-| 6.1 | 12-character minimum brief is enforced | source-verified | `consultation.ts` l.412-415 | Pass |
-| 6.2 | `health` is the vet's only in-scope topic | source-verified | `consultation.ts#SPECIALIST_TOPICS` l.160-169 | Pass |
-| 6.3 | Out-of-scope topic returns `VALIDATION_ERROR` without charge | source-verified | `consultation.ts` l.383-398 | Pass |
-| 6.4 | `VET_SCRIPT_REQUIRED` is a registered result code | source-verified | `src/farmbench/tools/tool-codes.ts` (l.541) | Pass |
-| 6.5 | `call_vet` requires a persisted, procedure-specific `vet_visit` script | source-verified | `engine/livestock/call-vet.ts` l.31-37 → `livestock-husbandry.ts#vetScriptFor` l.1130-1143 | Pass |
-| 6.6 | Euthanasia requires a persisted `euthanasia` script | source-verified | `tools/registry/animal-care.ts` l.1619-1625 | Pass |
-| 6.7 | Restricted-product treatment requires a *persisted* script | source-verified | `registry-livestock-husbandry.ts` l.1013-1014 passes caller `vetScriptId`; `livestock-husbandry.ts#assessTreatmentPrecision` l.1244-1256 accepts any non-empty string | **Fail** (VET-103) |
-| 6.8 | `call_vet` refuses a healthy herd | source-verified | `call-vet.ts` l.38-44 | Pass (checked after the script gate – VET-118) |
-| 6.9 | The care `vet` task is priced, not free | source-verified | `src/farmbench/engine/care.ts#CARE_TASK_SPECS.vet` l.117-123 (15,000¢, 2 h, +5 health); expense account `veterinary` (`CARE_EXPENSE_ACCOUNTS` l.185) | Pass |
-| 6.10 | The care `vet` task is cash- and crew-qualified | source-verified | `animal-care.ts` l.443-562 (skill, specialty, phase crew hours, cash), pay l.586-591 | Pass |
-| 6.11 | Routine procedures post real cost and gate on skill/certification | source-verified | `routine-husbandry.ts#applyRoutineProcedure` l.220-368 (species l.240-242, skill l.243-245, cert l.246-251, cash l.270-272, ledger l.309-336) | Pass |
-| 6.12 | Routine procedures are bound to tools/equipment | source-verified | no equipment/work-order binding in `applyRoutineProcedure`; only skill/cert and cash | Gap (folded into VET-109; a Low observation) |
-| 6.13 | `assist_birth` (including `method: vet`) is script-gated | source-verified | `registry-livestock-husbandry.ts` l.771-937 – no `vetScriptFor` call | Not gated (observation; the prompt lists assist_birth as a separate fee, so this is recorded, not ranked) |
-| 6.14 | Sync protocols and embryo transfer are script-gated | source-verified | `advanced-reproduction.ts` l.157-220, l.390-480 – no script check | Not gated (observation) |
-| 6.15 | `issue_vet_script` is the priced script path | source-verified | `animal-care.ts` l.1527-1596 (8,000¢ to `veterinary`, 7-day validity via `livestock-husbandry.ts` l.1123) | Pass |
-| 6.16 | The script is procedure-specific | source-verified | `vetScriptFor(state, herdId, kind)` l.1130-1143; `kind` is `euthanasia` \| `vet_visit` | Pass for those two kinds; there is no treatment kind |
-| 6.17 | Pregnancy check is subject to the health-programme certification gate | source-verified | `registry-livestock-husbandry.ts#pregnancyCheckLivestock` l.680-768 calls `recordHealthTaskOutcome` directly, not `runHealthDiagnostic` (which enforces `VET_ASSISTANT_CERTIFICATION`, `herd-health-programme.ts` l.229-238) | **Fail** (VET-110) |
+| Gate | Public tool/action and schema | Registration and availability | Handler and engine mutation | Persisted state and invariants | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Brief minimum | `manage_consultation action=request` | phase `M/A/E` | trims the brief; < 12 characters → `VALIDATION_ERROR` before any write | No record/cash | n/a | none | `consultation.ts#MIN_BRIEF_CHARS`, `#requestConsultation` | source-verified |
+| Topic scope | same | same | `health` is the only topic allowed for `vet`; out-of-scope → `VALIDATION_ERROR` with `field: 'topic'` | No record | n/a | none | `consultation.ts#SPECIALIST_TOPICS`, `#requestConsultation` | source-verified |
+| Livestock prerequisite | same | same | `topic === 'health'` and no livestock → `VALIDATION_ERROR` with `reason: 'health consult requires livestock'` | No record | n/a | none | `consultation.ts#requestConsultation` | source-verified |
+| Vet script gate | `issue_vet_script` → `manage_livestock action=call_vet` / `euthanize_livestock` | `issue_vet_script` in `animalCareEntries` order 92.9, `manage_livestock` order 81; both `available: livestock.length > 0` | `vetScriptFor(state, herdId, kind)` requires a live script (7 days, 24 retained); missing → `VET_SCRIPT_REQUIRED` with `enablingTool: issue_vet_script`; script costs 8,000¢ | `extendedSystems.vetScripts`; invariant validates id, kind, dates and cap | `VET_SCRIPT_REQUIRED` data contains the enabling tool | `issue_vet_script` debits `veterinary`; `call_vet`/`euthanasia` debit `veterinary` | `engine/livestock-husbandry.ts#vetScriptFor`, `#issueVetScriptForState`, `#VET_VISIT_FEE_CENTS`; `tools/registry/animal-care.ts#issue_vet_script` | source-verified |
+| Healthy-herd refusal | `manage_livestock action=call_vet` | same handler | `(healthPct ?? 100) >= 100 && disease === undefined` → `VALIDATION_ERROR` with `reason: 'herd is already at full health'` | No state/cash change | Refusal data only | none | `engine/livestock/call-vet.ts#callVetLivestock` | source-verified |
+| Reportable-disease guard | `manage_livestock action=call_vet` | same handler | `isReportablePathogen(herd.disease.pathogen)` → `REPORTABLE_DISEASE_HOLD` with `enablingTool: manage_livestock action=report_disease` | No state/cash change | Intended refusal is lost at dispatch | none | `engine/livestock/call-vet.ts#callVetLivestock`; `engine/livestock-reportable.ts#isReportablePathogen` | source-verified; **VETR-01** |
+| Restricted treatment gate | `manage_livestock action=treat` (and herd-work drench) | Husbandry handler | `assessTreatmentPrecision` requires a live `vet_visit` script for restricted products; otherwise `VET_SCRIPT_REQUIRED` | Treatment not recorded | `complianceCode: VET_SCRIPT_REQUIRED` | none | `engine/livestock-husbandry.ts#assessTreatmentPrecision`; `tools/livestock/registry-livestock-husbandry.ts#treatLivestock` | source-verified |
+| Care-task cost and qualification | `husbandry_task` (`task`: feed/water/…/vet/dispose/…) | `animalCareEntries` order 90; `available: livestock.length > 0`; `prerequisite: livestock` | `CARE_TASK_SPECS[task]` gives cost, hours and `healthDelta`; crew hours checked against `phaseCapacity`; one per task per phase; worker skill/specialty checked for hired hands; `vet` costs 15,000¢ and adds +5 health | `herd.care.recentTasks` capped at 20; health clamp 0..100 | `careStatus` and care alerts | `postLedgerEntry` debits the task account (`veterinary` for `vaccinate`/`deworm`/`foot_trim`/`vet`), credits `cash` | `engine/care.ts#CARE_TASK_SPECS`, `#CARE_EXPENSE_ACCOUNTS`, `#recordCareTask`; `tools/registry/animal-care.ts#animalCareEntries` | source-verified; **VETR-05** for `vet` semantics |
+| Routine procedure gate | `manage_livestock action=dehorn` / `castrate` / `tag_id` / `hoof_trim` / `dental` / `pen_cleaning` | `HUSBANDRY_ACTION_HANDLERS` | `applyRoutineProcedure` checks `procedureAllowsSpecies`, `operatorSkill >= minSkill`, and `routineProcedureQualified` for `dehorn`/`castrate` (owner or a `livestock_safety`/`stockperson` hand) | `herd.procedures` capped at 20; complication adds 14-day withdrawal; `healthPct` delta | `OPERATOR_NOT_QUALIFIED` names `manage_workforce`; `SKILL_TOO_LOW` names `train_worker` | `veterinary` debit × head, `cash` credit; complication adds another 50% charge | `engine/routine-husbandry.ts#ROUTINE_PROCEDURES`, `#applyRoutineProcedure`, `#routineProcedureQualified`; `tools/livestock/registry-livestock-husbandry.ts#routineProcedureHusbandry` | source-verified |
+| Preventive diagnostic gate | `run_herd_diagnostic` (`kind`: vaccinate/preg_check/lameness_score/fec/scc) | `herdHealthToolEntries` order 94.2; `available: livestock.length > 0`; `prerequisite: livestock` | `runHealthDiagnostic` checks `operatorSkill >= minSkill`; `vaccinate`/`preg_check` need the `vet_assistant` credential for a named worker; task must be scheduled and due unless `allowEarly`; charges `HEALTH_TASKS[kind].costCents` | `herd.healthProgramme.tasks` cap 12; `result`, `scc`, `vaccineEffective`; care task stamp | `HEALTH_DIAGNOSTIC` notice; `get_herd_health_status`; overdue alerts | `veterinary` debit, `cash` credit; costs 2,500/1,800/900/1,200/800¢ | `engine/herd-health-programme.ts#HEALTH_TASKS`, `#runHealthDiagnostic`; `tools/registry/herd-health.ts#herdHealthToolEntries` | source-verified; **VETR-02** for unregistered codes |
 
-**Loop dimensions** – Tool/schema: `manage_consultation` (`specialistId`, `topic`, `brief`); `manage_livestock` actions `call_vet`, `treat` (`vetScriptId`), `dehorn|castrate|tag_id|hoof_trim|dental|pen_cleaning`, `pregnancy_check`, `assist_birth`; `husbandry_task task=vet`; `issue_vet_script` (`herdId`, `kind`); `euthanize_livestock` (`herdId`, `headCount`, `reason`); `run_herd_diagnostic` (`herdId`, `kind`). Registration/availability: consult (`registry.ts` l.149, no gate); livestock tools order 81 gated on a herd (`livestock.ts` l.98-99); `issue_vet_script`/`euthanize_livestock` order 92.9/93 gated on a herd (`animal-care.ts`); diagnostics order 94.2 (`herd-health.ts`). Handler: `requestConsultation`, `treatLivestock`, `routineProcedureHusbandry`, `pregnancyCheckLivestock`, `assistBirthLivestock`, `callVetLivestock`, `issue_vet_script`, `euthanize_livestock`, `runHealthDiagnostic`. Engine mutation: herd patches, care ledger, programme records, `vetScripts`. Scheduler/Night: herd-health tasks are on demand; disease and reproduction advance on Night (`livestock-tick.ts`, `advanced-reproduction.ts`). Persisted state/invariants: `assertLivestock` (scripts, health), `assertConsultationState`, herd programme bounds. Observation/alert: `herdHealthAlerts`, herd care rows. Ledger/NAV: all fees post to `veterinary`/`cash` (or `wages` for milking). Source symbol: `assessTreatmentPrecision`, `vetScriptFor`, `CARE_TASK_SPECS`, `ROUTINE_PROCEDURES`. Evidence class: source-verified (no runtime probe).
+## Trace
 
-## Full trace
+1. **Cheap, immediate gates.** MIN brief length, topic scope and livestock
+   presence reject before any state mutation in `requestConsultation`.
+2. **Script-mediated actions.** `issue_vet_script` is the only writer of
+   `extendedSystems.vetScripts`; `vetScriptFor` is the single read authority.
+   `call_vet` and `euthanize_livestock` cannot proceed without a matching
+   kind. Restricted treatment uses the same authority.
+3. **Routine procedures.** `ROUTINE_PROCEDURES` prices dehorn 2,200¢, castrate
+   1,800¢, tag_id 600¢, hoof_trim 1,400¢, dental 900¢ and pen_cleaning
+   1,200¢, per head for the invasive actions. They are not free; they also
+   create a complication roll and possible withdrawal.
+4. **Preventive diagnostics.** Scheduling is free; running is paid and
+   skill/cert gated. Their cost table matches the prompt's 2,500/1,800/900/
+   1,200/800¢ list.
+5. **Open problems.** (a) `husbandry_task action=vet` charges 15,000¢ for +5
+   health with no script and no disease clear — an unscriped side door to a
+   "vet visit" that does not meet the published `call_vet` contract
+   (VETR-05). (b) `CERT_REQUIRED` and `TASK_NOT_DUE` returned by
+   `runHealthDiagnostic` become `HARNESS_ERROR` at dispatch (VETR-02).
 
-- **Consultation quality gates.** `manage_consultation action=request` → `requestConsultation` (`consultation.ts`): topic vocabulary (l.383-385), specialist scope (l.386-398), health-without-livestock (l.399-411), brief length (l.412-415). No other quality gate exists; there is no vet-specific brief parser.
-- **Script gates.** `issue_vet_script` (`animal-care.ts` l.1527-1596) charges 8,000¢ to `veterinary` and stamps `extendedSystems.vetScripts` (`livestock-husbandry.ts#issueVetScriptForState` l.1146-1177). `call_vet` (`call-vet.ts` l.31) and `euthanize_livestock` (`animal-care.ts` l.1619) read it back with `vetScriptFor`. The restricted-product path instead trusts the caller string (`registry-livestock-husbandry.ts` l.1013, l.1032; `livestock-husbandry.ts` l.1244-1256).
-- **Care path.** `husbandry_task task=vet` (`animal-care.ts` l.360-...) → `CARE_TASK_SPECS.vet` → cash/crew checks → `payCost(..., 'veterinary')` (l.586-591) → `recordCareTask` (`care.ts` l.515-592) applies +5 health once per day and stamps the care ledger.
-- **Routine path.** `manage_livestock action=dehorn|castrate|tag_id|hoof_trim|dental|pen_cleaning` → `routineProcedureHusbandry` (`registry-livestock-husbandry.ts` l.1382-1466) → `applyRoutineProcedure` (`routine-husbandry.ts` l.220-368): species, skill, certification, cash, seeded complication on `husbandry.routine`, bounded record, `veterinary`/`cash` posting.
+## Findings touching this stage
 
-## Verdict
-
-**Partial.** The consultation's brief/scope gates and the persisted-script gates for `call_vet`/euthanasia are real. The restricted-product gate is forgeable, the pregnancy-check shortcut bypasses the programme's certification, and several priced vet procedures (assist birth, sync, ET) carry no script gate at all.
+- **VETR-01 (High)**, **VETR-02 (High)**, **VETR-05 (Medium)**.

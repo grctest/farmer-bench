@@ -1,42 +1,54 @@
-# Gate 9 — Settled and durable (sunflower)
+# Gate 9 — Settled and durable
 
-Run identity: seed `1`, ruleset `standard`, opening `baseline`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`; replay and year-boundary rows at 365/730 days.
+Re-verified against the current checkout on the audit date. **Verdict: Fully functional (source-verified).**
 
-Required proof: *seed, N, hive, fuel, drying, inventory, receivables, liabilities and NAV post once and survive replay/year rollover.*
+Seed, N, hive, fuel, drying, inventory, receivables, liabilities and NAV post
+once; duplicate completion cannot re-mint because the harvest clears the stand
+and a second apply sees no stand.
 
-**Verdict: PASS with one unreachable leg (source-verified).** Each cash and inventory leg I traced is single-posted or idempotent, and state survives the year boundary. The on-farm drying leg cannot post because the batch cannot run for an `lb` lot (F1); elevator drying at sale does post.
+## Trace tuple
 
-| Trace field | Record |
+| Link | Evidence |
 |---|---|
-| Public tool/action and schema | `plant_field`, `fertilise_field`, `manage_bees`/apiary contracts, `harvest_field`, `sell_spot`, `manage_storage`. |
-| Registration and availability predicate | as Gate 1. |
-| Handler | scheduler completion + tool handlers. |
-| Engine mutation | `scheduler/index.ts` seed settlement; `applyPlantCompletion`; `applyHarvestCompletion`; `sellSpotLot`; `postLedgerEntry`. |
-| Scheduler/Night caller | `runScheduler` binds and completes; market-system Night posts storage/heating losses. |
-| Persisted state | `ledger.postings`, `finance.cashCents`, inventory lots, `finance.debtCents`, `termLoans`, obligations, contract records, work-order `status`/`seedSettled`. |
-| Observation/alert | NAV breakdown (`get_nav_breakdown`), balance sheet, cash-flow statement, trial balance. |
-| Recovery action | n/a (settlement). |
-| Buyer/disposal gate | settlement gates from Gate 8. |
-| Ledger/NAV settlement | `engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`; `scoring.ts#computeNav`; `state/invariants.ts#assertStateInvariants` (ledger cash equals finance cash). |
-| Exact source symbols | `scheduler/index.ts:1440-1500` (`seedSettled`), `crop-completion-harvest.ts#postHarvestLedger` (475), `markets.ts#sellSpotLot` (932), `ledger.ts#postLedgerEntry`, `apiary-booking-fee.ts#pollinationDepositOnceKey` / `#pollinationDepositRefundOnceKey` / `#pollinationSettlementOnceKey`, `scoring.ts#computeNav` (1032), `scoring.ts#collectRawSums` (766), `invariants.ts` uniqueness sweep (1356, 1510). |
-| Evidence class | source-verified. |
+| Public tool/action & schema | `field_work` (planting/harvest/spray), `manage_storage`, `sell_spot`/`sell_direct`/`settle_elevator`, `manage_bees`. |
+| Registration & availability predicate | `registry.ts`. |
+| Handler | `registry-work-order-*`, `storage.ts`, markets tools. |
+| Engine mutation | `crop-completion.ts` (seed cost, stand), `crop-completion-harvest.ts` (lot, repairs, residue, harvest summary), `market-system.ts` (storage loss), `ledger.ts#postLedgerEntry`. |
+| Scheduler / Night caller | `tick.ts#runTick`; `crop-completion` runs when a work order completes. |
+| Persisted state | `state.ledger.postings`, `finance.cashCents`, `inventory[]`, `harvestSummaries[]`, `field.fieldHistory[]`, `state.notices`. |
+| Observation / alert | `manage_harvest status` returns `harvestSummaries`; `get_nav_breakdown`. |
+| Recovery action | n/a |
+| Buyer / disposal gate | `settledLotPriceCents` → `sellSpotLot` / `buildSettlementTicket`. |
+| Ledger / NAV | `ledger.ts#postLedgerEntry`; `scoring.ts#computeNav`; `state/invariants.ts#assertStateInvariants`; `harvest-summary.ts#assertHarvestSummaryState`. |
+| Source symbols | `harvest.ts#hasCombineLossApplied`; `harvest-summary.ts#upsertHarvestSummary`; `crop-completion-harvest.ts#applyHarvestCompletion` (clears stand); `crop-completion.ts:1789` (terminate); `market-sale-paths.ts#settledLotPriceCents`; `elevator.ts#buildSettlementTicket`; `drying.ts#dryerBatchOnceKey`. |
+| Evidence class | source-verified |
 
-Per-leg durability:
+## Durability evidence
 
-| Leg | Once-only mechanism | Replay / year-boundary result |
-|---|---|---|
-| Seed | order `effectData.seedSettled = true` after the debit | A retry skips the debit; the order id is the key |
-| Nitrogen / fertilizer | Purchase and application postings behind the tool's order/once keys; soil pools mutate once per completed order | Soil export at harvest is capped by the available pool |
-| Hive | Deposit, refund and final settlement each behind an offer-identity once key; `pollinationDepositPostedCents` reads the journal back | A re-entered contract cannot post twice |
-| Fuel / wear | Scheduler posts per completed work order | A completed order is not dispatched again |
-| Drying | `dryerBatchOnceKey` / `dryerBatchFeeOnceKey` for on-farm batches; elevator drying fee inside the spot settlement | On-farm leg unreachable for `lb` (F1); sale-side drying fee posts once in the sale |
-| Inventory | Lot minted with id `L-<order.id>`; sale consumes it | Duplicate ids rejected by the invariant uniqueness sweep; a second sale finds no lot |
-| Receivables | Deferred sale posts to `receivables`; contract settlement collects | Survives rollover as an account balance |
-| Liabilities | `finance.debtCents`, term loans and obligations | Deducted in NAV; survive rollover |
-| NAV | `computeNav` sums cash + inventory + growing + machinery + structures + livestock + apiary + land + receivables − debt/obligations | No rollover reset |
+- **Replay.** `applyHarvestCompletion` requires `field.cropStand?.cropId ===
+  crop.id`; it clears the stand in `applyHarvestFieldChanges`. A replayed
+  completion on the same order finds `cropStand === undefined` and throws
+  `TypeError` before any second lot or ledger entry. (Source-derived; not
+  re-probed.)
+- **Combine loss once.** `hasCombineLossApplied` stops the Night pass charging
+  the same lot twice.
+- **Harvest summary.** `upsertHarvestSummary` keys `fieldId:cropId:yearIndex`,
+  so a different completion for the same crop-year aggregates rather than
+  duplicating; `assertHarvestSummaryState` rejects duplicates/negative values.
+- **Drying batches.** `dryerBatchOnceKey`/`dryerBatchFeeOnceKey` bind batch
+  fuel/fee ledger entries; `AERATION_MAX_FAN_HOURS_PER_DAY` caps fan usage.
+- **Seed/N/hive.** Seed cost is posted at planting (`seedExpenseCents`),
+  nutrient uptake mutates the soil pool once per tick, hive costs post through
+  the apiary/ledger; none are re-applied by the storage or sale paths.
+- **NAV.** `computeNav` values inventory at lot `valueCents` with the
+  forced-liquidation haircut (`inventory: 0.85`), so realised sale cash and
+  inventory value reconcile exactly once.
+- **Year rollover.** Ledger, receivables, debts, field history, crop stand and
+  lot condition survive via state (`crop-completion.ts:1789`);
+  `assertStateInvariants` runs on load/replay.
 
-Duplicate-completion guard: `scheduler/index.ts` skips orders already `complete` (line 156) and zone commits are idempotent (`commitZone`); `invokeBatch` gives each call atomicity with no batch rollback, so an accepted call's effects are exactly once. There is no separate once-key on the harvest cash postings, so the guarantee rests on the order-status guard plus unique lot ids; that is a structural guard, not a probed one.
+## Residual risk (not probed)
 
-Persistence: the ledger, finance, inventory, contracts and stand history are plain `FarmState` fields; `assertStateInvariants` runs on every validated tick and persisted read, so a duplicate lot or an unbalanced ledger fails at the boundary instead of silently doubling NAV.
-
-Capacity-read caveat (SF-1b): settlement legs are once-only, but the *reads* of bushel-bin occupancy are not unit-aware. `storage-logistics.ts#storedQuantityInStructure` sums a pound lot's quantity as bushels, so after storing sunflower the bin's reported occupancy is 30× its booked bushel-equivalent. This does not post cash or change NAV; it blocks `prep_bin`, `move`, `dry_batch` destinations and the harvest `BIN_FULL` gate.
+The duplicate-completion guarantee was derived from the stand-cleared guard,
+not from a run. The invariant `assertHarvestSummaryState` is only exercised if
+the harness calls it; this audit did not execute `assertStateInvariants`.

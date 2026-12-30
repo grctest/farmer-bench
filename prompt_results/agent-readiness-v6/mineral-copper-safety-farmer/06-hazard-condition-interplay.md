@@ -1,34 +1,33 @@
-# Stage 6 — Hazard and condition interplay
+# 06 — Hazard and condition interplay
 
-**Gate result:** Exposed ✓ / Reachable ✓ / Executed ✓ / Effective ✓ / Observable ✓ / Settled ✓ / Repeatable ✓ — **fully functional**. The prior "hazard helpers have no live tick caller" finding is **refuted** at current source. **source-verified**; no runtime probe.
-
-## Full trace
-
-| Field | Detail |
-|---|---|
-| Public tool / action | `manage_livestock action=feed` with `components`, `inventoryLotId`, `quantityKg`, `moldRisk`, `rationId`, `transitionDays`, `allowHazard`; `manage_livestock action=manage_feed_safety` (sample/hold/release/dispose/replace); read-only `get_herd_status`, `get_welfare_report`, `track_condition`, `assess_mineral_status`. |
-| Exact schema | `manage_livestock` advertises feed args in `livestock.ts#manageLivestock` description (line 97) and provider keys via `fallbackArgKeysFor` (`moldRisk`, `inventoryLotId`, `quantityKg`, `rationId`, `transitionDays`). `allowHazard` is read by the handler (registry-livestock.ts 727, 747) but is **not declared in the provider schema or tool description** (Low drift; it still reaches the handler because undeclared keys pass validation — `tool-validation.ts#unsupportedToolArgs` line 151 skips undeclared keys). Careful balancers do not need it. |
-| Registration / availability | Same single `manage_livestock` registry entry; feed handled by `LIVESTOCK_ACTION_HANDLERS['feed'] = feedLivestock` (registry-livestock.ts 3634), with cohort scoping via `parseAnimalScope` (385-397). `manage_feed_safety` is a follow-up/husbandry action. |
-| Handler | `feedLivestock` (`registry-livestock.ts` 620-970): validates ration completeness (640-675), checks `feedSafetyAssay(lot)` and `assessFeedHazard` (697-725), refuses moldy/copper hazard unless `allowHazard:true` (726-745), applies copper poisoning on the opt-in hazard path (746-793), stamps `copperDoseStamps` (945-952), sets `feedQuality.sourceId` (962-970). |
-| Engine mutation | `livestock-ration.ts#assessFeedHazard` (called at 720) returns `MYCOTOXIN_RISK` / `COPPER_TOXICITY` / `abrupt-switch` outcomes; `livestock-depth.ts#feedHazard`/`#feedSafetyAssay`/`#feedHazardTrigger` (205-240, 468-...) cap nitrate/mold/cottonseed/urea per head and assay contamination at ≥18% moisture or ≤0.4 quality; `livestock-health.ts#feedHazardHealthFactor` (262-276) linearly cuts health contribution above tolerance. |
-| Scheduler / Night caller | Confirmed live chain: `livestock-depth.ts#feedHazardTrigger` → `#feedHazardLotNotice` (116-142) called from `livestock-tick.ts` line 1474; `feedHazardHealthFactor` called from `livestock-tick.ts` line 1464; the Night active-feed-lot path (`livestock-tick.ts` 1422-1483) reads the persisted lot, flags copper mismatch for sheep on `mineral-mix`, scales `feedQuality`, and sets `hazardHealthPenalty`/`hazardMortality`. `conditionDrift` (`livestock.ts` 305) and `dailyMortality` (`livestock-tick-helpers.ts` 448) consume the sufficiency/deficiency terms; `nextBcsHistory` appends nightly for tracked herds. |
-| Persisted state & invariants | Hazard outcomes are persisted on lots (`storageQuality`, `moisturePct`, `wetHoldingHours`) and herd feed reserve/quality (`feedQuality.sourceId`), never from caller grade labels; `feedReserveKg/ValueCents` finite ≥0; `copperDoseStamps` bounded/unique (invariants-livestock.ts 169-180). |
-| Observation / alert | `FEED_HAZARD_LOT` notice on first hazardous Night (`livestock-tick.ts` 1471-1482); refusal data in `feedLivestock` names `manage_feed_safety` (741); `get_herd_status` publishes feed quality/care/reserves and BCS trend; `observe-alerts.ts` publishes copper pre-feed warning (3205-3217). |
-| Ledger / NAV | Hazard downgrade reduces production/health/condition and adds mortality, feeding `livestockNavValueCents`; a refused hazard leaves state unchanged; a paid `manage_feed_safety` dispose/replace posts its own once-keyed entry. No gift/label path bypasses the mineral safeguards. |
-| Exact source symbols | `registry-livestock.ts#feedLivestock`, `#LIVESTOCK_ACTION_HANDLERS`; `livestock-ration.ts#assessFeedHazard`, `#SPECIES_RATIONS` / `#TMR_COMPONENTS` / `#evaluateRation`; `livestock-depth.ts#feedHazard`, `#feedSafetyAssay`, `#feedHazardTrigger`, `#feedHazardLotNotice`, `#nextBcsHistory`; `livestock-health.ts#feedHazardHealthFactor`; `livestock-reserves.ts#conditionDrift`, `#dailyMortality`, `#reserveQualityReport`; `livestock-tick.ts` 1422-1483, 1464, 1474; `livestock.ts` 305; `livestock-tick-helpers.ts` 448. |
-| Evidence class | **source-verified** |
+## Scope
+Trace `manage_livestock action=feed` hazard inputs and the Night active-feed-lot path; verify mycotoxin, abrupt-switch, species-cross-use and copper-mismatch hazards reach condition, mortality and observations without bypassing mineral safeguards.
 
 ## Evidence matrix
 
-| Material claim | Class | Source | Result |
-|---|---|---|---|
-| Mycotoxin/abrupt-switch hazards reach feed handler and Night downgrade | source-verified | `assessFeedHazard` caller 720; Night 1422-1483 | Confirmed |
-| Species cross-use / copper mismatch flagged for sheep on `mineral-mix` | source-verified | `copperSpeciesTolerance`, `SPECIES_RATIONS.sheep.forbidden`, Night 1451-1460 | Confirmed |
-| Hazard helpers have live tick callers | source-verified | `feedHazardTrigger` → `feedHazardLotNotice` → tick 1474; `feedHazardHealthFactor` tick 1464 | Confirmed (refuted prior finding) |
-| Hazards reach condition and mortality | source-verified | `hazardHealthPenalty` → `herdSufficiency` 1511; `hazardMortality` → mortality 1577; `conditionDrift`/`dailyMortality` callers | Confirmed |
-| Observations disclose the hazard | source-verified | `FEED_HAZARD_LOT` notice + refusal `enablingTool` + herd status | Confirmed |
-| Mineral safeguards cannot be bypassed by hazard inputs | source-verified | refusal path 726-745 requires opt-in; caller `moldRisk` only lowers/echoes, lot assay authoritative | Confirmed |
+| Sub-check | Public tool / exact schema | Registration & availability | Handler | Engine mutation | Night/scheduler caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Feed hazard inputs | `manage_livestock action=feed` with `components`, `rationId`, `inventoryLotId`, `quantityKg`, `bunkCmPerHead`, `transitionDays`, `moldRisk`, `allowHazard`; schema admits `inventoryLotId`, `quantity_kg`, `bunk_cm_per_head`, `components`; phase `M/A/E` | `LIVESTOCK_ACTION_HANDLERS.feed` | `feedLivestock` | see below | — | — | — | — | `registry-livestock.ts#feedLivestock` (519) | source-verified |
+| Feed hazard classification | `assessFeedHazard({speciesId, productId, moldRisk, abruptSwitch})` → `MYCOTOXIN_RISK` (moldy −8 health, ×0.4 value; suspect −2, ×0.7), `COPPER_TOXICITY` (−12, ×0.5), `ACIDOSIS_RISK` (−4, ×0.85), `SPECIES_CROSS_USE` (−1, ×0.8), else `null` | Engine | `assessFeedHazard` | — | — | — | `feedHazardCode` in result | — | `livestock-ration.ts#assessFeedHazard` (375) | source-verified |
+| Hazard refusal / opt-in | Moldy assay (`feedSafetyAssay`) or `COPPER_TOXICITY` code returns `PRECONDITION_FAILED` (`FEED_HAZARD_REFUSED`) unless `allowHazard: true`; the caller risk is max-merged with the lot assay (`assayRisk`). **`allowHazard` is not in the exported `manage_livestock` schema**, so the opt-in branch is unreachable via the public dispatcher (F-08) | Handler | `feedLivestock` | Nothing before refusal | — | — | Rejection carries `hazard`, `hazardNote`, `enablingTool: 'manage_livestock action=manage_feed_safety'` | — | `livestock-ration.ts#assessFeedHazard` | source-verified |
+| Feed commit | Debits the named lot(s), adds `feedReserveKg`, applies `healthPenalty` to `healthPct`, sets `feedQuality.sourceId` and `feedLot`; on `ALLOW` copper it runs `assessCopperPoisoning`/`applyCopperPoisoning` and posts the vet bill | Handler | `feedLivestock` | Persists feed lot, quality, health | — | Invariants bound health/inventory | `copperPoisoning`, `copperDeathsHead`, `hazard`, `hazardNote`, `materialVectorEpisodeId` in response | Vet `postLedgerEntry` when copper | `registry-livestock.ts#feedLivestock`, `livestock-nutrition.ts#applyCopperPoisoning` | source-verified |
+| Night active-feed-lot path | Night tick reads `herd.feedLot.feedLotId ?? herd.feedQuality.sourceId`; computes `feedHazard(...)`, wet-holding, damp, spoilage, copper mismatch; `feedHazardHealthFactor(risk===high||copperMismatch ? 4 : 2, 1)` scales feed quality and yields `hazardHealthPenalty`/`hazardMortality` | Engine tick | `advanceHerdForTick` (`livestock-tick.ts:1440–1477`) | Applies hazard health penalty; lower quality → lower condition/milk | `advanceHerdForTick` itself (Night) | Feed-quality seam persists | `feedHazardLotNotice` → `FEED_HAZARD_LOT` notice (`livestock-depth.ts:116`) | — | `livestock-tick.ts#advanceHerdForTick` (731), `livestock-depth.ts#feedHazardTrigger` (91), `livestock-health.ts#feedHazardHealthFactor` (271) | source-verified |
+| Condition / mortality | `conditionDrift({conditionScore, feedSufficiency, waterSufficiency, healthPct, thermalStress, diseaseSeverity, deficiencySeverity})`; `dailyMortality` adds feed/water/condition/health/thermal/crowding/disease/colostrum/deficiency causes; `herdSufficiency` passes `deficiencySeverity(flags)` | Engine | `conditionDrift`, `dailyMortality` | Writes `conditionScore`, health, mortality | Night tick (`herdSufficiency`, `settleMortality`) | Persisted condition/history; flags bounded | `HERD_ATTRITION` notice on head loss | `settleMortality` write-down | `livestock-reserves.ts#conditionDrift` (136), `#dailyMortality` (194) | source-verified |
+| Copper nightly dose | `applyNightlyCopperDose` reads a sheep herd's active feed lot that is `mineral-mix` and any standing `herd.minerals.inventoryKg`, stamps `copperDoseStamps` per `(lot, year, day)` | Engine tick | `applyNightlyCopperDose` | Re-applies poisoning; **does not debit the mineral inventory** (F-04) | `advanceHerdForTick` at `livestock-tick.ts:1967` | `copperDoseStamps` capped at 16, invariant checks uniqueness/length | Notices? No dedicated notice from this function; health/head change only | No vet bill posted in tick path (F-04) | `livestock-nutrition.ts#applyNightlyCopperDose` (926) | source-verified |
+| Prior lead re-check | "Hazard helpers have no live tick caller" is **refuted**: `feedHazardTrigger` is called by `feedHazardLotNotice` (used in the tick), `assessFeedHazard` by the feed handler, `feedHazardHealthFactor` directly in the tick | — | — | — | — | — | — | — | as above | source-verified |
 
-## Stage verdict
+## Trace
 
-Fully functional. The feed/hazard path is live, state-derived and observable. The undeclared `allowHazard` argument is a Low discoverability drift that does not affect the careful trace-mineral path.
+- **Exposed**: the feed action is on the single `manage_livestock` entry; hazard helper modules have live callers.
+- **Reachable**: feed needs a lot and a herd; `moldRisk`/`transitionDays`/`allowHazard` are admitted by the generated schema.
+- **Executed**: the handler classifies, optionally refuses, debits inventory, applies health penalty and persists the feed lot/quality; the Night tick re-reads the persisted lot.
+- **Effective**: mycotoxin/abrupt-switch/species-cross-use/copper-mismatch flow into health, condition drift, mortality and (copper) withdrawal; `mycotoxin` also zeroes dairy product units.
+- **Observable / recoverable**: `FEED_HAZARD_REFUSED` with an enabling tool; `FEED_HAZARD_LOT` notice; `COPPER_RISK` and `copper-inventory` alerts; `hazard`/`hazardNote` in the feed response.
+- **Settled/durable**: feed lot/quality and health persist; feed consumption is later expensed by the tick (`feedConsumedCents` posts `feed`/`inventory`).
+- **Repeatable**: the nightly hazard path repeats while the hazardous lot is active; the copper nightly path repeats without consuming the dose (F-04).
+
+## Stage result
+
+- **Partially functional** (source-verified): hazards are live and the default path refuses hazardous feed, but the `allowHazard` override is unreachable through the schema (F-08), and the nightly copper dose path re-poisons from standing inventory with no consumption and no vet ledger (F-04).
+- Runtime behaviour: **not re-probed**.
+

@@ -1,70 +1,49 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Planned season: seed `1`, ruleset `realism_v1`, opening scenario `standard`, horizon 365 days /
-1,460 ticks. No run was executed (source-only audit), so this stage is a source trace, not a session
-transcript.
+## Scope
 
-## Stage verdict
-
-**Partially functional.** The three orientation tools are registered once, provider-visible and
-read-only in every phase, and they disclose herd withdrawal clocks, lot holds and honey state from
-persisted state without previewing a seeded buyer-test outcome. The per-lot sale-block projection is
-incomplete: it can never report the withdrawal block that the sale gate enforces.
+`get_food_safety_status`, `get_herd_status`, and `get_observation`; verify withdrawal countdowns, lineage, holds, and enabling tools are visible without previewing a seeded buyer-test outcome.
 
 ## Evidence matrix
 
-| Gate | Public tool / action | Registration and availability | Handler and engine read | Persisted state | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Exposed | `get_food_safety_status` | `w3ReadToolEntries` (order 2.0) spread into `observabilityToolEntries`; domain `observe`, phase `*`, `readOnly: true`, no availability predicate, no placeholder | `foodSafetyStatusTool` | none | returns the readout itself | none | `src/farmbench/tools/registry/w3-read-tools.ts#foodSafetyStatusTool` | source-verified | Pass |
-| Exposed | `get_herd_status` | `foundationToolEntries` order 137; phase `*`; provider schema declares `herd_id`, `detail`, `cursor`, `limit` | `herdStatus` | none | herd withdrawal alert, care, reserves, standstill | none | `src/farmbench/tools/registry/foundation.ts#herdStatus` | source-verified | Pass |
-| Exposed | `get_observation` | `observeToolEntries` order 0; phase `*`, read-only | `buildObservation` | none | quality slice, apiary hold countdown, zone withdrawal alerts | none | `src/farmbench/engine/observe.ts#buildObservation` | source-verified | Pass |
-| Reachable | all three | no phase lock, no domain prerequisite, no capacity/cash/inventory gate; an empty herd list returns `herds: []` rather than an error | - | - | - | - | as above | source-verified | Pass |
-| Executed | `get_food_safety_status` | dispatcher validates the generated schema, normalizes aliases, invokes the handler | `foodSafetyStatusTool.invoke` | - | - | - | `src/farmbench/runner/dispatcher.ts#invokeToolCore` | source-verified | Pass |
-| Effective | herd withdrawal countdown | reads `checkLivestockSaleAllowed` over persisted `herd.treatments` | - | `treatments[]` | published per herd | none | `src/farmbench/engine/livestock-health.ts#checkLivestockSaleAllowed` | source-verified | Pass |
-| Effective | lot hold / traceability | reads `lotHoldActive`, `traceabilityComplete`, `traceabilityLotId` | - | `lotHoldUntilTick`, `origin`/`seedLotId`/`processedFromLotId` | published per lot | none | `src/farmbench/engine/food-safety.ts#traceabilityComplete` | source-verified | Pass |
-| Effective | lot `saleBlock` | `finishedGoodSaleBlock({ withdrawalActive: matchingWithdrawalActive(...) })` with **no source herd ids** | - | - | published per lot | none | `src/farmbench/tools/registry/w3-read-tools.ts` lines 455-475 | source-verified | **Fail** |
-| Observable | no seeded outcome preview | `residueTestOutcome` is not called anywhere in the status handler; the description states "no seeded residue outcome is previewed" | - | - | basis string | - | `w3-read-tools.ts#foodSafetyStatusTool` | source-verified | Pass (L-37-4 holds) |
-| Recoverable | enabling tool on a block | `lotGradeHoldQuarantineBlock` names `dispose_contaminated_eggs` / `get_food_safety_status` / `sample_lot`; herd alert names `get_observation` | - | - | - | - | `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock` | source-verified | Partial |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass (source-verified) | `get_food_safety_status` single registry entry in `src/farmbench/tools/registry/w3-read-tools.ts#foodSafetyStatusTool`, spread by `w3ReadToolEntries` into `observabilityToolEntries`; read-only, phase `*`, domain `observe`. |
+| Reachable | Pass (source-verified) | No domain prerequisite; `availableToolsForState` admits all phase-`*` read tools whose `placeholder !== true && agentSafe !== false`. |
+| Executed | Pass (source-verified) | Handler reads persisted herds/inventory/apiary; mutates nothing. |
+| Effective | Partial (source-verified) | Withdrawal countdowns/treatments and traceability flags are real; lot `saleBlock` is wrong for raw lots and always misses processed withdrawal (F-02). |
+| Observable | Partial (source-verified) | `get_herd_status` alerts and `buildObservation` expose withdrawal clocks; `get_food_safety_status` exposes no per-row `enablingTool` hint. |
+| Settled/durable | N/A (read-only) |  |
+| Repeatable | Pass (source-verified) | Pure read; same state yields same payload. |
 
-## What an agent can see at orientation
+## Complete trace
 
-- **Herd withdrawal**: per herd, `active`, `ticksRemaining`, `blockingTreatmentId` and every
-  treatment with its own remaining ticks (`get_food_safety_status`), plus a mirrored
-  `WITHDRAWAL_ACTIVE` alert in `get_herd_status`.
-- **Lot holds and lineage**: for every residue-tested lot, `traceable`, `traceabilityLotId`,
-  `holdActive`, `holdUntilTick` and a `saleBlock`.
-- **Honey**: whether the apiary sale is blocked (withdrawal clock or residue violation) and the
-  colony count; `get_observation` adds a per-colony hold countdown whose enabling tool resolves
-  through the legacy alias `get_apiary_status` to the registered `get_apiary_quality`.
-- **No seeded outcome**: the buyer-test draw is not previewed, so the status cannot be used as an
-  oracle for tomorrow's rejection.
+1. **Public tool/schema — `get_food_safety_status`** (`src/farmbench/tools/registry/w3-read-tools.ts#foodSafetyStatusTool`): `readOnly: true`, `phase: '*'`, `domain: 'observe'`. No hand-written `inputSchema`; schema is derived by `fallbackArgKeysFor`/`readToolArgKeys` from the description words plus handler-recorded keys (`herdId`/`herd_id`). `herd_id` is kept because the description names "herd". `herdId` unknown → `UNKNOWN_ID`.
+2. **Availability** (`src/farmbench/tools/registry.ts#availableToolsForState`, `#providerVisibleTools`): admitted because it is non-placeholder and has no prerequisite. `pHASE '*'` puts it in all five phase lists (`TOOLS_BY_PHASE`).
+3. **Handler** (`foodSafetyStatusTool.invoke`): filters `state.livestock` by optional `herdId`; computes `herdWithdrawalActive`, `checkLivestockSaleAllowed`, `traceabilityComplete`, `traceabilityLotId`, `lotHoldActive`, `apiarySaleBlocked`, and `finishedGoodSaleBlock` per residue-tested lot. Returns `basis: 'present withdrawal, lineage and hold state; no outcome preview'`. It does not call `residueTestOutcome`.
+4. **Engine mutation:** none (read-only).
+5. **Scheduler/Night caller:** none (read-only).
+6. **Persisted state and invariants:** reads `herd.treatments[]`, `lot.id/productId/origin/seedLotId/processedFromLotId/lotHoldUntilTick`, `apiary[].honeyWithdrawalUntilTick`, `apiary[].colony.chemicalResidueViolation`. These shapes are validated by `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (hub) and `#assertOperationsLogState`.
+7. **Observation/alert:** `get_herd_status` (see below) publishes a `WITHDRAWAL_ACTIVE` alert with ticks remaining; `src/farmbench/engine/observe.ts#buildObservation` publishes per-herd withdrawal clocks (`observe-views.ts#herdWithdrawalClocks`) and lineage (`observe.ts#observationLineage`).
+8. **Ledger/NAV:** none (read-only).
+9. **Evidence class:** source-verified.
 
-## Defects found in this stage
+## `get_herd_status`
 
-### FS-37-06 - lot `saleBlock` cannot report a withdrawal
+- **Exposed** (`src/farmbench/tools/registry/foundation.ts#foundationToolEntries`): single entry from `PLACEHOLDER_TOOLS`, phase `*`, with declared schema (`herd_id`, `detail`, `cursor`, `limit`). It is implemented in `invokeE2` (`get_herd_status`) so it is not a hidden placeholder.
+- **Reachable:** admitted; `detail` paging capped at 25, invalid `limit` → `BATCH_TOO_LARGE`/`VALIDATION_ERROR`.
+- **Executed/Effect:** `herdStatus` returns `withdrawal: { active, ticksRemaining, blockingTreatmentId, treatments[] }` derived by `checkLivestockSaleAllowed`, plus `standstill`, `diseases`, `care`, alerts. A `WITHDRAWAL_ACTIVE` alert names `get_observation` as enabling tool.
+- **Observable:** `UNKNOWN_ID` lists available herd ids and `get_herd_status` as enabling tool.
+- **Evidence class:** source-verified.
 
-`get_food_safety_status` builds each lot row as:
+## `get_observation`
 
-- `saleBlock: finishedGoodSaleBlock({ productId, withdrawalActive: matchingWithdrawalActive(state.livestock, productId, ticks), traceable })`.
+- **Exposed:** `observeToolEntries` read-only tool; `buildObservation` (`src/farmbench/engine/observe.ts#buildObservation`) assembles fields/herds/alerts/deadlines/notices/lineage.
+- **Effective:** herd detail includes withdrawal clocks and the sale-gate authority remains the source of truth; `observationLineage` publishes `sourceHerdIds` and persisted `residueTest` for value-added and graded lots.
+- **Gap (F-02):** `get_food_safety_status` computes each lot's `saleBlock` with `finishedGoodSaleBlock({ withdrawalActive: matchingWithdrawalActive(state.livestock, lot.productId, ticks) })` without passing `sourceHerdIds`. `finishedGoodSaleBlock` returns `null` immediately for any non-`processed_*` product, so a raw residue-tested lot shows `saleBlock: null` even when the sale gate will reject it; and because `matchingResidueHerds` returns `[]` for `processed_*` with empty `sourceHerdIds`, a finished good never reports `WITHDRAWAL_ACTIVE` there. The readout is honest about `traceable` and herds' clocks but its per-lot `saleBlock` is not the sale gate's answer.
+- **Evidence class:** source-verified.
 
-Two source facts make that field structurally incomplete:
+## Stage verdict
 
-1. `finishedGoodSaleBlock` returns `null` for every product that does not start with `processed_`
-   (`src/farmbench/engine/food-safety.ts` lines 464-474), so raw egg, milk and meat lots always show
-   `saleBlock: null` even while the herd withdrawal blocks their sale.
-2. For `processed_*` products, `matchingResidueHerds` returns `[]` when `sourceHerdIds` is empty
-   (lines 79-83), and the status tool never supplies source herd ids. `matchingWithdrawalActive`
-   therefore returns `false`, and a finished good can only ever show `TRACEABILITY_INCOMPLETE`,
-   never `WITHDRAWAL_ACTIVE`.
+**Partially functional.** Orientation tools are exposed and reachable and expose withdrawal/traceability truth, but the per-lot `saleBlock` projection is not parity with the sale gate, and the food-safety status payload carries no enabling-tool hints.
 
-The sale gate itself (`finishedGoodSaleGate`) additionally checks the batch's inherited withdrawal
-tick, which the status tool does not read at all. An agent that orients with this tool can believe a
-lot is clean while `sell_product` refuses it.
-
-Severity: Medium. Fix and regression scenarios: FS-37-06 in
-[findings-and-fixes.md](findings-and-fixes.md). Related: H-37-1.
-
-## Runtime status
-
-Not re-probed. Registration, schema generation and handler wiring are source-verified; actual
-envelopes, paging and phase behavior were not exercised.

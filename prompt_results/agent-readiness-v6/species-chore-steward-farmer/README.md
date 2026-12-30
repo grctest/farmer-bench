@@ -1,56 +1,69 @@
-# Agent-readiness v6 re-audit — The species-chore steward farmer
+# Prompt: The species-chore steward farmer
 
-**Overall verdict: Partially functional.**
-**Technical support:** partially functional (the narrow chore tree is live end-to-end through the public tool surface, with six source-verified defects below).
-**Economic viability:** **not established** in this audit. No runtime probe was authorized; a source-only audit must not claim runtime success. Generic scripted-year artifacts are not persona evidence (see Evidence classes).
+Static audit report for `prompts/scenario-prompts/76-species-chore-steward-farmer.md`. Re-derived from current source on 2026-12-29.
 
-This is a **source-first** audit of the CURRENT `src/farmbench` tree and the `lat.md/` implementation map. No tests, no check chain, no live model/provider, and no fixed-seed dispatcher probe were run. All material claims below are derived from current source reads.
+## Verdict
 
-## Scope and persona
+**Partially functional** — source-verified, runtime not re-probed.
 
-One narrow strategy: register eligible poultry / small-ruminant / guardian-dog herds and perform brooder, litter, egg-collection, hoof, parasite, and guardian-dog-walk chores on schedule across a 365-day season, turning a profit through the paid-chore seam (litter, eggs, care stamps, predation freshness) rather than growth diagnostics, rations, breeding, or marketing.
+- **Technical support**: the species-chore seam is exposed, registered, reachable through the public dispatcher, persists state, and its Night pass has live callers on both the hired-crew and owner-only labour paths. Several advertised capabilities are broken or half-wired: `mortality_pickup` is a paid no-op, the chore-minted contaminated egg lot has no lawful cure, run intervals are advisory, and chore execution bypasses the direct-chore capacity gate.
+- **Economic result**: not established. No fixed-seed 365-day run or public-dispatcher probe was executed in this pass; no profitability claim is made. Source arithmetic shows the layer-egg chore loop is only marginally positive at catalogue prices and cannot be evaluated without a runtime probe.
 
-## Parameters attached to every piece of evidence
+> A source-only audit can establish a defect or an impossibility. It does not establish that any dispatcher path succeeds at runtime.
 
-| Parameter | Value used / observed | Source |
-|---|---|---|
-| Ruleset | `realism_v1` (single mode) | `src/farmbench/engine/run-config.ts#resolveRunConfig`; `lat.md/livestock.md#Herds` |
-| Livestock detail | `individual` (single mode) | `run-config.ts#resolveLivestockDetail` |
-| Opening scenario | `src/farmbench/engine/scenario.ts#buildStartingState`, opening `LIVESTOCK` = one layer herd `H-001`, 60 head | `scenario.ts:223-237` |
-| Horizon | 365 days, 4 phases/day, 1,460 ticks | root `README.md`; `lat.md/scoring.md#Season orchestration` |
-| Seed | **none** for this audit — fixed-seed dispatcher probe skipped (no explicit operator authorization). Committed reference artifacts use seed `3` but are generic, not persona-specific | prompt §1/§2; `lat.md/validity-evidence.md#Baselines` |
-| Phases for mutation tools | `M/A/E`; Night pass is night-phase gated | `tools/registry/species-husbandry.ts`, `species-husbandry.ts#advanceSpeciesChoresNight` |
+## Fixed seed and run context recorded for this audit
 
-## Evidence classes (prompt §1)
-
-- **source-verified** — re-derived from current source/docs in this session; can establish a defect or an impossibility, not runtime success.
-- **committed-artifact** — a checked-in dated artifact (`docs/reference/scripted-year-baseline.json`); dated evidence, not proof that today's source behaves identically.
-- **runtime-probed** — an executed, seeded dispatcher run. **None in this audit.**
-- **historical** — a prior audit's claim used only as a lead.
-
-## Findings summary (full detail in `findings-and-fixes.md`)
-
-| ID | Severity | One-line | Current symbol |
-|---|---|---|---|
-| SC-01 | High | `mortality_pickup` charges 1,200¢ but is a paid no-op | `species-husbandry.ts:531,553-569` |
-| SC-02 | Medium | Chore intervals are advisory; single `lastChoreId` dedup allows same-phase repeats by alternation | `species-husbandry.ts:296-311,121-172` |
-| SC-03 | Medium | Species chores bypass the per-herd phase chore cap / overtime pricing | `species-husbandry.ts:275-595`; `herd-work.ts#recordDirectHerdChore` |
-| SC-04 | Medium | `collect_eggs` mints a valued egg lot without the inventory/livestock_sales ledger posting the parallel `collect` and automation paths make | `species-husbandry.ts:420-449` |
-| SC-05 | Low | Egg warm-storage haircut unreachable: minted lots carry no `holdingTempC` | `species-husbandry.ts:1040-1050`; `automation-effects.ts:294-312` |
-| SC-06 | Low | `perform_species_chore` description still says "counting only, no saleable lot" | `tools/registry/species-husbandry.ts:48` |
-
-**Resolved since prior audit** (do not re-report as open): the guardian-dog walk finding (no `guardian_dog` control written; `assignedGuardianReduction` consumes the persisted walk stamp) and the dead `advanceSpeciesChoresNight` caller (now live in `labor-system.ts#runNightDomainPasses`). See `findings-and-fixes.md#Resolved-since-prior-audit`.
-
-## Document index
-
-| File | Contents |
+| Item | Value |
 |---|---|
-| `stage-01-orientation.md` | Orientation: `get_species_status`, `get_herd_status`, `get_welfare_report`, `get_observation`, guardian-dog reachability |
-| `stage-02-registration.md` | `register_species_detail`: free enrollment, species gate, repeat refusal, implicit enablement |
-| `stage-03-chore-execution.md` | `perform_species_chore`: schema, phase/species/cash gates, intervals, direct postings |
-| `stage-04-state-effects.md` | Litter, brooder, egg lots, care stamps, health deltas and their consumers |
-| `stage-05-alerts-and-night.md` | Due-work alerts, `get_observation`, `advanceSpeciesChoresNight`, Night effects on owner-only and hired-crew farms |
-| `stage-06-predation-interplay.md` | `manage_predation` opt-in, `advancePredationNight`, guardian-walk freshness as persisted risk input |
-| `stage-07-profit-and-repeatability.md` | 365-day chore economy, duplicate safety, settlement/NAV, technical vs economic result |
-| `findings-and-fixes.md` | Severity-ranked findings, exact file/symbol fixes, positive + negative regressions, resolved items |
-| `verification.md` | What was verified statically, what was not re-probed, symbol/line evidence map, check coverage |
+| Seed | `farmbench` (opening-scenario seed, `engine/scenario.ts:295`); probe seed `1` planned, **not executed** (no operator authorisation) |
+| Ruleset | `realism_v1` (`engine/run-config.ts:236`) |
+| Opening scenario | canonical starting farm, `buildStartingState()` (`engine/scenario.ts:522`) |
+| Opening livestock | `H-001` layer herd, 60 head, `daysSinceBirth: 126`, **no `poultryCycle`** (`engine/scenario.ts:205-219`) |
+| Opening domain | `livestock` active |
+| Horizon | 365 days, four phase ticks per day (Morning/Afternoon/Evening/Night) |
+| Livestock detail | `individual` (`engine/run-config.ts:238`) |
+
+## Evidence classes used
+
+- **source-verified** — read from the current `src/` tree in this pass.
+- **committed-artifact** — none used for current status; no committed lens or reference artifact covers species chores.
+- **runtime-probed** — none. No `bun test`, check chain, model provider or dispatcher probe was run.
+- **historical** — the prior dated report and the post-remediation notes; used as leads only, then re-checked in source.
+
+## Rotate-and-fix summary
+
+| Stage | Verdict | Evidence class | Blocker |
+|---|---|---|---|
+| 1 Orientation | Partially functional | source-verified | SC-01, SC-09 |
+| 2 Registration | Functional (source) | source-verified | none blocking |
+| 3 Chore execution | Partially functional | source-verified | SC-01, SC-03, SC-04 |
+| 4 State effects | Partially functional | source-verified | SC-02, SC-06, SC-08 |
+| 5 Alerts and Night | Partially functional | source-verified | SC-03, SC-10 |
+| 6 Predation interplay | Partially functional | source-verified | SC-05 |
+| 7 Profit and repeatability | Not verifiable | source-verified (source only) | no runtime probe; SC-06 |
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-01-orientation.md](stage-01-orientation.md)
+- [stage-02-registration.md](stage-02-registration.md)
+- [stage-03-chore-execution.md](stage-03-chore-execution.md)
+- [stage-04-state-effects.md](stage-04-state-effects.md)
+- [stage-05-alerts-and-night.md](stage-05-alerts-and-night.md)
+- [stage-06-predation-interplay.md](stage-06-predation-interplay.md)
+- [stage-07-profit-and-repeatability.md](stage-07-profit-and-repeatability.md)
+
+## Resolved-since-audit re-check
+
+Re-checked against current source and **not** re-reported as open:
+
+- **Guardian walk writes no `guardian_dog` control** — confirmed. `performSpeciesChore` only stamps `speciesDetail.lastGuardianWalk*` and (when a predation seam exists) `predation.guardianWalk*` (`species-husbandry.ts:465-491`); `predationRisk` ignores legacy `guardian_dog` controls (`predation.ts:403-406`) and reads `assignedGuardianReduction` at `:416-423`.
+- **`advanceSpeciesChoresNight` has a live caller** — confirmed. `labor-system.ts:580` calls it inside `runNightDomainPasses`; that helper is called on the owner-only branch (`labor-system.ts:658-671`) and the hired-crew branch (`:1210-1218`).
+- **Egg-haircut item is still open** — confirmed. `collect_eggs` minted lots carry no `holdingTempC`, so the warm-storage branch in `advanceSpeciesChoresNight` is unreachable (SC-08).
+
+## Method
+
+- Evidence for every claim is `source-verified` (read in `src/` this pass), `historical` (prior report/notes, treated as leads), or "not probed".
+- No source, test, catalog, configuration or `lat.md/` file was modified by this audit. `prior/` and `probes/` were left untouched.
+- The prior stub report in this folder was replaced; it had only checked symbol-anchor presence and did not audit the loop.

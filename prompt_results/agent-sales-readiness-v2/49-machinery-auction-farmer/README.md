@@ -1,84 +1,81 @@
-# 49 - The machinery-auction farmer (agent-sales-readiness v2)
+# Prompt: The machinery-auction farmer
 
-Re-run of the machinery-auction lens: hammer from book, condition, hours, age and
-seeded noise; reserve failure and relist cost. Scope is one persona playing a
-full 365-day season through the public tool surface, not the whole farming life.
-
-- Prompt: `prompts/sales-prompts/49-machinery-auction-farmer.md`
-- Codebase: `/workspace/farmer-bench`
-- Fixed seed used for every live probe in this report: `--seed 1`
-- Result folder: `prompt_results/agent-sales-readiness-v2/49-machinery-auction-farmer/`
-- Operator constraint honoured: no test suite and no full-year run was executed
-  for this audit. Findings rest on source/caller traces plus short dispatcher
-  probes on the opening state, and on the committed seed-1 reference artifact
-  for the 365-day claim.
+Audit of `prompts/sales-prompts/49-machinery-auction-farmer.md` — hammer from book,
+condition, hours, age and seeded noise; reserve failure and relist cost — re-derived
+from the current tree on 2026-12-29 with fixed-seed (`--seed 1`) dispatcher probes.
 
 ## Verdict
 
-**NOT READY as an auction-driven agent loop, although the hammer/settlement core
-is real.** Listing, seeded hammer, reserve gating, relisting and cash settlement
-all have live dispatcher callers, and the sale posts real money
-(seed-1 probe: gross `934,384c`, net `891,352c`, machine removed). But the
-decision loop is not agent-ready:
+**Works with high-severity defects.** The auction value flow is real and reachable:
+`list_machine_auction` → `settle_machine_auction` → `relist_machine_auction` are
+registered, phase-open and dispatchable; the hammer is engine-derived (never a
+caller price); a failed reserve blocks settlement; the 7,500c failed-sale fee is
+charged exactly once; a sale posts cash, removes the machine, and moves the scored
+`machinery` NAV bucket. The suspected dead seam is **refuted** — every one of
+`auctionRealisedGrossCents`, `auctionMeetsReserve`, `auctionSettlement` and
+`AUCTION_RELIST_COST_CENTS` has a live caller on the settlement path.
 
-1. the only pre-listing estimate tool, `get_auction_quote`, rejects
-   `machineId`/`herdId`/`speciesId`/`head` at the dispatcher schema and with no
-   arguments silently returns a default livestock quote;
-2. the auction realises far more than the machinery NAV mark and more than the
-   direct-sale quote (seed-1 probe: `891,352c` net vs `337,500c` NAV on the
-   opening utility tractor, 2.64x), so liquidation is a NAV pump rather than a
-   market discount;
-3. a reserve failure makes the lot invisible in observation while it keeps
-   occupying one of the 32 lifetime auction slots, and the observation hammer
-   estimate can differ from settlement by nearly 2x for an in-run purchase
-   (`549,130c` shown vs `1,045,963c` settled on `M-1`).
+What fails is the agent-facing side and part of the accounting:
 
-## Stage documents
+- **Orientation is broken.** `get_observation` never surfaces a machine auction
+  listing. The `sales.auctions` slice is pruned by the 900-character
+  `SALES_SLICE_CHAR_BUDGET`; after listing `planter_8row` the observation returned
+  no `auctions` key and only `machineListingsDropped: 1`.
+- **The observation hammer estimate disagrees with settlement.** The slice builds
+  from `auctionHammerWithReserve` (uncapped) rather than the settlement authority
+  `machineryAuctionQuoteFor` (capped at persisted resale × 1.1). Seed-1
+  `grain_truck_25t`: estimate 626,538c vs settled 181,500c (3.45×).
+- **Opening-fleet accounting is wrong.** Opening machines carry no `equipment`
+  ledger balance, so `machineBookValueCents` caps their book at 0 and the entire
+  698,605c net proceeds of the `planter_8row` sale is booked as `other_income`
+  gain with no `equipment` credit (same defect class as prompt 48).
+- **Undelivered machines can be auctioned.** An ordered `subsoiler` (`M-1`,
+  `availableDay: 8`) listed successfully on day 1 and sold.
+- **Opening-fleet age never moves the hammer.** No opening machine carries
+  `acquisitionYearIndex`/`acquisitionDay`, so `machineAgeYearsAt` falls back to the
+  hours proxy (which is then replaced by a neutral 0 in the hammer), leaving the
+  age input inert for the whole starting fleet.
 
-| Stage | Document | Status |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | partial - no pre-listing auction guidance in observation; `get_auction_quote` schema-dead |
-| 2 Hammer inputs | [stage-2-hammer-inputs.md](stage-2-hammer-inputs.md) | works - book, condition, hours, age and noise all move the hammer |
-| 3 Reserve gate | [stage-3-reserve-gate.md](stage-3-reserve-gate.md) | works - failed reserve blocks settlement and keeps the machine |
-| 4 Settlement | [stage-4-settlement.md](stage-4-settlement.md) | works in cash; broken in accounting basis (equipment can go negative) |
-| 5 Relist cost | [stage-5-relist-cost.md](stage-5-relist-cost.md) | works; documentation contradicts itself |
-| 6 Auction tools | [stage-6-auction-tools.md](stage-6-auction-tools.md) | partial - list/settle/relist reachable; caller price rejected; quote tool unreachable |
-| 7 Determinism | [stage-7-determinism.md](stage-7-determinism.md) | works - same seed/day/machine reproduces the same hammer; same-day relist cannot redraw |
-| 8 Settlement evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | works for cash; NAV and buyer-standing evidence is one-sided |
+## Evidence summary
 
-All findings with severity and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+| Stage | Check | Result | Class |
+|---|---|---|---|
+| 1 | `get_observation` surfaces auction lots before/after listing | **Fail** — slice pruned, `machineListingsDropped: 1` | runtime-probed (seed 1) |
+| 1 | `get_auction_quote` pre-listing estimate + enabling tool | Pass | runtime-probed (seed 1) |
+| 2 | Book, condition, hours, seeded noise move hammer | Pass | runtime-probed (seed 1) |
+| 2 | Age moves hammer | Pass only with acquisition stamp; opening fleet has none | runtime-probed (seed 1) |
+| 3 | Failed reserve blocks settlement (`auctionMeetsReserve`) | Pass — `sold: false`, `reserveMet: false` | runtime-probed (seed 1) |
+| 4 | Sale posts cash, removes machine, moves NAV | Pass — +698,605c cash, machine gone, NAV −51,395c | runtime-probed (seed 1) |
+| 4 | Disposal gain/loss books against asset book value | **Fail on opening fleet** (book 0, gain = proceeds); pass on purchased kit | runtime-probed (seed 1) |
+| 5 | `AUCTION_RELIST_COST_CENTS` charged on failed reserve, once | Pass — −7,500c once; relist charges 0 | runtime-probed (seed 1) |
+| 5 | `relist_machine_auction` reachable | Pass | runtime-probed (seed 1) |
+| 6 | `auctionToolEntries` dispatchable; caller price rejected | Pass — engine gross used, `priceCents` echoed in `ignoredArgs` | runtime-probed (seed 1) |
+| 6 | `MACHINE_IN_USE` blocks bound work order / herd | Pass (work order probed; herd source-verified) | runtime-probed + source-verified |
+| 7 | Same seed reproduces quote and hammer | Pass — 735,675c both runs | runtime-probed (seed 1) |
+| 8 | Value lands in cash / ledger / NAV | Pass; direct ledger and NAV mutation, no nightly pass | runtime-probed (seed 1) |
+| 8 | Full 365-day fixed-seed season | **not evidenced** — probes capped at day 2 | gap |
 
-## Evidence legend
+## Report contents
 
-- **source-verified** - file/symbol read with its live-caller chain in this session.
-- **probe** - short fixed-seed (`--seed 1`) dispatcher-level script run outside the
-  repo during this audit; observed JSON is quoted in the stage document.
-- **committed-artifact** - checked-in reference data
-  (`docs/reference/scripted-year-baseline.json`), not re-executed here.
+- [verification.md](verification.md) — anchors, live-caller chains, probe inventory
+- `probes/` — `probe-auction-loop.seed1.ts` and `probe-auction-edge.seed1.ts` with `.out` captures
 
-## Design docs and code consulted
+- [stage-1-orientation.md](stage-1-orientation.md) — `buildObservation`, sales slice and pre-listing estimates
+- [stage-2-hammer-inputs.md](stage-2-hammer-inputs.md) — `auctionRealisedGrossCents` inputs and caps
+- [stage-3-reserve-gate.md](stage-3-reserve-gate.md) — `auctionMeetsReserve` gate
+- [stage-4-settlement.md](stage-4-settlement.md) — `auctionSettlement`, ledger, removal and NAV
+- [stage-5-relist-cost.md](stage-5-relist-cost.md) — `AUCTION_RELIST_COST_CENTS` and the relist tool
+- [stage-6-auction-tools.md](stage-6-auction-tools.md) — `auctionToolEntries`, dispatcher, caller-price rejection, guards
+- [stage-7-determinism.md](stage-7-determinism.md) — seeded noise reproducibility
+- [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) — cash/NAV/standing and season gap
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
 
-Read in full for this lens: `README.md`, `lat.md/machinery-labor.md`,
-`lat.md/events-markets.md`, `lat.md/scoring.md`, `lat.md/tools.md`,
-`lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`,
-`lat.md/scheduler.md`, `lat.md/simulation.md`, `lat.md/finance.md`,
-`lat.md/invariants.md`, `lat.md/architecture.md`, `lat.md/state-model.md`,
-`lat.md/state-seams.md`, `lat.md/provenance-integrity.md`,
-`lat.md/engine-support.md`, `lat.md/core-primitives.md`,
-`lat.md/design-decisions.md`, `lat.md/glossary.md`, `lat.md/season-workflows.md`.
+## Method
 
-Primary source files: `src/farmbench/engine/machinery.ts`,
-`src/farmbench/tools/registry/machinery-auction.ts`,
-`src/farmbench/tools/registry/machinery.ts`,
-`src/farmbench/tools/registry/quotes.ts`,
-`src/farmbench/tools/registry.ts`,
-`src/farmbench/tools/input-schema-fallbacks.ts`,
-`src/farmbench/engine/observe-views.ts`,
-`src/farmbench/engine/observe-views-slices.ts`,
-`src/farmbench/engine/observe.ts`,
-`src/farmbench/engine/scoring.ts`,
-`src/farmbench/engine/quote.ts`,
-`src/farmbench/engine/scheduler/work-orders.ts`,
-`src/farmbench/engine/state/invariants-foundation.ts`,
-`src/farmbench/engine/state/invariants-community.ts`,
-`src/farmbench/runner/dispatcher.ts`.
+- Read `README.md` and the non-test `lat.md` docs (`machinery-labor.md`,
+  `events-markets.md`, `scoring.md`, plus targeted `tool-catalog.md`/`tool-plumbing.md`
+  anchors) before tracing code.
+- Traced every prompt-named symbol to a live caller in `src/`.
+- Ran fixed-seed `--seed 1` dispatcher probes through `createRun`/`createSession`/
+  `invokeTool` (no model provider, no 365-day loop; clock advanced to day 2).
+

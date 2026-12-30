@@ -1,0 +1,77 @@
+bun test v1.5.0 (9749a871a)
+
+tests/unit/engine/enh-slice-24b.test.ts:
+(pass) slice 24b: season publication minimum > RANK-01 the primary board refuses a small ranked sample when publishing [14.23ms]
+(pass) slice 24b: season publication minimum > RANK-01 a five-run board still publishes and the audit view stays annotated [24.68ms]
+(pass) slice 24b: season publication minimum > RANK-01 the season report enforces publication only when asked [4.65ms]
+(pass) slice 24b: season errata annotations > F16-3 replaced, replacement and unreplaced harness rows are annotated [0.16ms]
+(pass) slice 24b: season errata annotations > F16-3 the report carries the annotations supplied by the caller [3.41ms]
+(pass) slice 24b: season archive evidence inputs > RPS-03 archive directories and saved-score agreement are derived [1.04ms]
+(pass) slice 24b: season archive evidence inputs > RPS-03 a missing saved record fails closed [0.09ms]
+(pass) slice 24b: season report replacement evidence > F16-1 an archived same-seed harness replacement writes [6.61ms]
+(pass) slice 24b: season report replacement evidence > F16-1 a non-harness replacement is refused [2.11ms]
+338 |                 replacementOfRunId: 'failed',
+339 |               }),
+340 |             ],
+341 |           },
+342 |         ),
+343 |       ).rejects.toThrow(/reuse the original seed/);
+                      ^
+error: expect(received).toThrow(expected)
+
+Expected pattern: /reuse the original seed/
+Received message: "Cannot write a season report with unreplaced harness failures: failed"
+
+      at <anonymous> (/workspace/farmer-bench/tests/unit/engine/enh-slice-24b.test.ts:343:17)
+(fail) slice 24b: season report replacement evidence > F16-1 a replacement on another seed is refused [4.37ms]
+364 |               }),
+365 |               attempt({ runId: 'replacement', replacementOfRunId: 'failed' }),
+366 |             ],
+367 |           },
+368 |         ),
+369 |       ).rejects.toThrow(/no retained archive or transcript/);
+                      ^
+error: expect(received).toThrow(expected)
+
+Expected pattern: /no retained archive or transcript/
+Received message: "Cannot write a season report with unreplaced harness failures: failed"
+
+      at <anonymous> (/workspace/farmer-bench/tests/unit/engine/enh-slice-24b.test.ts:369:17)
+(fail) slice 24b: season report replacement evidence > F16-1 an unarchived declared replacement is refused [4.06ms]
+
+tests/unit/season/orchestration-report.test.ts:
+473 |     (value as { schemaVersion?: unknown }).schemaVersion === 2
+474 |   ) {
+475 |     return asRunResultRecordView(verifySealedRunResultRecord(value));
+476 |   }
+477 |   if (!validateRunResultSchema(value)) {
+478 |     throw new TypeError(
+                    ^
+TypeError: Invalid run result record: /score/opening must NOT have additional properties; /score/opening must NOT have additional properties; /score/terminal must NOT have additional properties; /score/terminal must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties
+      at validateRunResultRecord (/workspace/farmer-bench/src/farmbench/runner/results.ts:478:15)
+      at map (1:11)
+      at buildSeasonLeaderboard (/workspace/farmer-bench/src/farmbench/season/reports.ts:265:27)
+      at <anonymous> (/workspace/farmer-bench/tests/unit/season/orchestration-report.test.ts:93:27)
+(fail) season orchestration and reporting > executes the declared matrix and persists manifests, leaderboard and costs [30318.37ms]
+(pass) season orchestration and reporting > executed manifests carry content hashes that seal the bundle [15578.09ms]
+(pass) season orchestration and reporting > automated archive checks verify every season run without re-executing [16.45ms]
+473 |     (value as { schemaVersion?: unknown }).schemaVersion === 2
+474 |   ) {
+475 |     return asRunResultRecordView(verifySealedRunResultRecord(value));
+476 |   }
+477 |   if (!validateRunResultSchema(value)) {
+478 |     throw new TypeError(
+                    ^
+TypeError: Invalid run result record: /score/opening must NOT have additional properties; /score/opening must NOT have additional properties; /score/terminal must NOT have additional properties; /score/terminal must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties
+      at validateRunResultRecord (/workspace/farmer-bench/src/farmbench/runner/results.ts:478:15)
+      at map (1:11)
+      at buildSeasonLeaderboard (/workspace/farmer-bench/src/farmbench/season/reports.ts:265:27)
+      at buildSeasonReport (/workspace/farmer-bench/src/farmbench/season/reports.ts:352:7)
+      at <anonymous> (/workspace/farmer-bench/tests/unit/season/orchestration-report.test.ts:196:20)
+(fail) season orchestration and reporting > report hashing projects non-plain manifest fields to plain JSON [15995.38ms]
+(pass) season orchestration and reporting > records provider failure once at stop-point NAV and never retries [361.04ms]
+
+ 12 pass
+ 4 fail
+ 42 expect() calls
+Ran 16 tests across 2 files. [65.72s]

@@ -1,67 +1,83 @@
-# Stage 3 - Best time to engage
+# Stage 3 — Best time to engage
 
-**Result: Fully functional** for freshness and disclosure, with one Low timing
-finding (MA-112): because delivery happens at Night and `sell_spot` is
-evening-only, a 1-day source is first usable at the *next* evening sale, i.e. an
-effective two-day decision lag even though `decisionUsableAt` equals the due day.
+## Question
 
-## Evidence matrix
+With a 1-day lag and `ADVICE_FRESHNESS_DAYS = 3`, advice is only useful if
+consumed within three days; best practice is to request it before a planned
+sale and act while fresh. Can the agent see the lag, fee and freshness, and
+can a stale report be treated as current?
 
-| # | Claim | Evidence class | Anchor | Verdict |
-|---|---|---|---|---|
-| 3.1 | The published freshness window is 3 days: `ADVICE_FRESHNESS_DAYS = 3` on the read clock and `ADVICE_SIGNAL_FRESHNESS_DAYS = 3` from delivery on the decision clock. | source-verified | `src/farmbench/tools/registry/info-advice.ts` line 71; `src/farmbench/engine/market-advice.ts` line 57 | Pass |
-| 3.2 | The lag, fee, owner-hours, accuracy, bias and conflict are visible before buying in the free read's `sources` list and in the compact observation's `adviceSources`. | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 362-378, 389-435; `src/farmbench/engine/observe.ts` lines 4157-4166 | Pass |
-| 3.3 | After buying, the result publishes the effective `lagDays`, `publishedLagDays`, `dueAt`/`decisionUsableAt`, `signalExpiry`, `freshnessDays` and the read `expiresAt`. | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 748-766 | Pass |
-| 3.4 | The lag is an integer number of calendar days applied through `addInfoDays`, which wraps the 365-day year; delivery resolves at Night when `dueAt <= clock`. | source-verified | `src/farmbench/engine/info-subscriptions.ts#advisedLagDays` lines 194-208; `src/farmbench/engine/info-state.ts#addInfoDays` lines 319-329; `src/farmbench/engine/market-advice.ts#advanceAdviceNight` lines 355-368 | Pass |
-| 3.5 | A stale report cannot be treated as current: `adviceSaleDecision` rejects expired signals, `activeAdviceReads` filters expired reads, `get_advice` returns `STALE_ADVICE` for an expired retained read, and a stale-signal alert is published. | source-verified | `src/farmbench/engine/market-advice.ts#adviceSignalFresh` lines 213-225, `#adviceSaleDecision` lines 484-508; `src/farmbench/engine/info-state.ts` lines 247-305; `src/farmbench/tools/registry/info-advice.ts` lines 213-231, 291-302; `src/farmbench/engine/observe-alerts.ts` lines 3090-3100; committed test `tests/market-advice-settlement.test.ts` lines 160-175 | Pass |
-| 3.6 | Read expiry and decision expiry are distinct and both published: read clock = purchase + 3 days, decision clock = delivery + 3 days. | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 612-614, 744-761; `src/farmbench/engine/market-advice.ts` lines 326-344, 402-408 | Pass |
-| 3.7 | An evening-only `sell_spot` cannot run at the Night instant named by `decisionUsableAt`; the first evening sale after a 1-day delivery is due+1, so the effective decision lag is two days. | source-verified | `src/farmbench/tools/registry/markets-tool-sell-spot.ts` line 131 (`phase: 'E'`); `src/farmbench/engine/finance-system.ts` line 185 (Night pass); `src/farmbench/engine/clock.ts#advancePhase` | Partial (MA-112, Low) |
-| 3.8 | `provisionalLabelDay = current - lagDays` is returned even though the comment says the lag is never carried by a backdated truth label. | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 609-614, 754 | Partial (MA-112, Low) |
-| 3.9 | Best practice is expressible: request before a planned sale and act while fresh; the alerts name `get_advice` as the enabling tool when a read is within 2 days of expiry. | source-verified | `src/farmbench/engine/info-state.ts` lines 263-305; `src/farmbench/tools/registry/info-advice.ts` line 765 | Pass |
+## Result
 
-## Full trace
+Gate **Observable: pass**. Gate **Recoverable: pass**. Evidence class:
+`source-verified`.
 
-1. **Public surface.** `get_advice {source:'market_analyst', topic:'price', crop_id}`
-   returns the terms; `sell_spot {crop, quantity, signalRef}` consumes the
-   delivered signal.
-2. **Registration/availability.** `get_advice` phase `*`; `sell_spot` phase `E`.
-3. **Handler.** `lagDays = advisedLagDays(source.lagDays, subscriptions, current,
-   source.id)`; `makePendingAdviceRequest` sets `dueAt = addInfoDays(current,
-   lagDays)` and decision expiry `dueAt + 3`.
-4. **Engine mutation.** Pending request and read persisted with both clocks.
-5. **Scheduler/Night caller.** Night resolves due requests; a request bought on
-   day D is delivered on Night D+1 (lag 1) and is readable/usable from then on.
-6. **Persisted state and invariants.** `expiresAt` (read) and
-   `expiresYearIndex/Day` (decision) are validated as dates; signed expiry before
-   due year is rejected by `assertAdviceState`.
-7. **Observation/alert.** Both clocks, cap, accuracy, freshness and alerts are
-   visible; `pendingAdvice.dueAt` shows the delivery day.
-8. **Ledger/NAV settlement.** Fee is sunk at purchase; freshness does not refund.
-9. **Repeat.** A later read gets a new snapshot and a new lag window.
+### Freshness constants
 
-## Findings in this stage
+| Constant | Value | Location |
+|---|---|---|
+| `ADVICE_FRESHNESS_DAYS` | 3 | `src/farmbench/tools/registry/info-advice.ts` |
+| `ADVICE_SIGNAL_FRESHNESS_DAYS` | 3 (decision clock, from `dueAt`) | `src/farmbench/engine/market-advice.ts` |
+| `ADVICE_FRESHNESS_WARNING_DAYS` | 2 (alert lead) | `src/farmbench/engine/info-state.ts` |
 
-- **MA-112 (Low)** - `decisionUsableAt` is a Night instant when no sale can run,
-  and `provisionalLabelDay` is a backdated label.
+- The retained read's `expiresAt` is `requestDay + 3`.
+- The delivered signal's `signalExpiry` is `dueAt + 3`; the read-side
+  `expiresAt` carried on the signal is the purchase-day read clock.
+- The contract shipped response publishes `lagDays`,
+  `publishedLagDays`, `dueAt`, `decisionUsableAt`, `provisionalLabelDay`,
+  `signalExpiry`, `expiresAt`, `freshnessDays`, `costCents`,
+  `publishedCostCents` and `subscriptionWaiver`, so the agent can see both
+  clocks and the fee before buying.
 
-## Gate summary
+### Visible staleness signals
 
-| Gate | Verdict |
-|---|---|
-| Exposed | Pass |
-| Reachable | Pass |
-| Executed | Pass (delivery on due day) |
-| Effective | Pass (signal usable while fresh) |
-| Observable and recoverable | Pass (terms, clocks, alerts) |
-| Settled and durable | Pass (expiry survives year boundary via `addInfoDays`) |
-| Repeatable and economical | Partial (effective 2-day lag for evening sales; see stage 12) |
+- `get_advice({signalRef})` resolves through `adviceSaleDecision` and returns
+  `STALE_ADVICE` once the signal is past `expiresYearIndex/expiresDay`.
+- `get_advice({adviceReadId})` returns `STALE_ADVICE` for an expired retained
+  read, with `expiresAt` and `enablingTool: 'get_advice'`.
+- `adviceAlerts` attaches expiring/expired alerts (within 2 days) to the
+  purchase response and to the `info` observation slice.
+- `src/farmbench/engine/observe-alerts.ts` emits an `advice:stale_signal:*`
+  medium alert for every delivered signal past its decision window, naming
+  `get_advice` as the re-buy tool.
+- `sell_spot`, `sign_marketing_contract`, `price_hta` all reject a stale or
+  unknown `signalRef` and leave state unchanged.
 
-## Stage verdict
+### Best practice implied by the source
 
-Fully functional. The agent can see cost, lag and freshness before and after
-buying, and stale reports are refused rather than silently treated as current.
-The one-day lag is integer-day and year-boundary safe; the only wrinkle is that
-the decision clock names a Night instant, so plan two days ahead for an evening
-sale.
+- Request on day d → `dueAt = d + 1` → delivered by the Night pass at the end
+  of the due day → usable from day d + 2 morning through `dueAt + 3 = d + 4`.
+  Requesting 1–2 days before the intended sale keeps the signal inside its
+  three-day decision window; see F1 for the one-day difference between the
+  published `decisionUsableAt` and the first day the signal is actually in
+  state.
+- With `market_news` active, `advisedLagDays` reduces the lag to 0 and waives
+  the fee, so the request is delivered at the end of the same day.
 
-Runtime status: **not re-probed** - no dispatcher probe, test run or live provider was authorized.
+### Evidence matrix
+
+| Gate | Evidence | Class | Verdict |
+|---|---|---|---|
+| Lag and fee visible before purchase | `info-advice.ts` response fields, `observe.ts` `adviceSources` | source-verified | pass |
+| Freshness visible on read | `adviceReads.expiresAt/ageDays`, `adviceAlerts` | source-verified | pass |
+| Delivered signal expiry visible | `adviceSignalView.signalExpiry` | source-verified | pass |
+| Stale report cannot be used as current | `STALE_ADVICE` in all 4 consumers | source-verified | pass |
+| Stale alert carries enabling tool | `observe-alerts.ts` | source-verified | pass |
+| Published `decisionUsableAt` equals first usable day | not equal — usable one day later | source-verified | **partial (F1)** |
+
+## Trace record
+
+- Public tools: `get_advice`, `sell_spot`, `sign_marketing_contract`,
+  `price_hta`.
+- Handler: `infoAdviceToolEntries`; `adviceSaleDecision`; `adviceContractDecision`.
+- Night caller: `finance-system.ts#advanceAdviceNight`.
+- State: `adviceReads[].expiresAt`, `deliveredSignals[].expiresYearIndex/Day`.
+- Observation: `adviceAlerts`, `adviceSignalView`, stale-signal alert.
+- Ledger: none until a sale/contract.
+- Evidence: `source-verified`; no runtime probe.
+
+## Status
+
+Passing on visibility and staleness enforcement; the published
+`decisionUsableAt` is one day optimistic relative to the Night resolver (F1).
+

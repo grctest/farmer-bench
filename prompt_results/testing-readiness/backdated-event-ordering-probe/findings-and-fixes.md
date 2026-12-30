@@ -1,132 +1,69 @@
-# Findings and fixes - backdated-event-ordering probe
+# Findings and fixes
 
-Ranked by severity, derived from current source and current probes. No guard was
-weakened, no fixture or golden file was edited. Prior reports in this folder were read
-as leads only; the stacking gap they recorded is now resolved (noted at the end).
+Re-derived on 2026-12-29 from the current tree for `prompts/testing_prompts/58-backdated-event-ordering-probe.md`.
 
-## F1 - MEDIUM: the filing tool answers `OK` when the filing row was silently left unchanged
+Method: fixed-seed (`seed 1`) runtime probe plus static source verification. All five prompt checks pass; the findings below are read-side and response-integrity gaps that a backdated-filing agent can hit.
 
-- **Where**: `src/farmbench/tools/registry/logistics.ts#file_disaster_aid_documents`
-  (2170-2260, return at 2238-2258) over
-  `src/farmbench/engine/disaster-aid.ts#recordAidFiling` (114-116).
-- **Evidence**: runtime-probed. A re-filing with loss day 95 on clock day 100 returned
-  `code: 'OK'`, `data: { lossDay: 95, filedDay: 100, acres: 60, ... }`, while
-  `aidFilingFor(state, 'drought', 0)` still reported loss day 80 / filed day 95.
-- **Why it matters**: the agent is told its backdated form was accepted when the
-  persisted evidence did not change. The next claim verifies against the old row, so
-  it fails `INVALID_LOSS`/`UNVERIFIED_DOCUMENT` for reasons the tool said did not
-  apply. This is a silent-success contract violation, not a payment leak.
-- **Exact fix**: make `recordAidFiling` return `{ state, applied: boolean }` (or let
-  the tool compare `aidFilingFor(next)` with the requested values) and return a dedupe
-  code such as `ALREADY_FILED`/`FILING_NOT_UPDATED` with the persisted row in `data`.
-  Never report `OK` for a no-op.
-- **Regression scenario**: positive - file, then re-file a later loss day; expect a
-  non-OK code and the old row unchanged. Negative - file once with a valid row;
-  expect `OK` and the row to match the response.
+## F1 — High — `get_disaster_aid_status` rejects `kind` at the dispatcher boundary
 
-## F2 - MEDIUM: a re-filing can rewrite the persisted loss day, acres and documents
+**Observed.** Through `createSession` + `invokeTool`, `get_disaster_aid_status { kind: 'feed' }` and `{ kind: 'grazing' }` return `VALIDATION_ERROR` with `issues: [{ path: '', message: 'must NOT have additional properties' }]`. With no args it returns `OK` and defaults to `feed`. The grazing status readout is therefore unreachable from the tool surface.
 
-- **Where**: `src/farmbench/engine/disaster-aid.ts#recordAidFiling` (101-125).
-- **Evidence**: runtime-probed. Loss 90 / filed 95 / 50 acres became loss 80 /
-  filed 95 / 60 acres after a second filing (filed day 99).
-- **Why it matters**: the filing is the claim's evidence anchor ("anchors event, loss
-  day, acres and documents so claim_disaster_aid can verify instead of trusting
-  caller strings"). Last-write-wins lets an agent change its own evidence between
-  claim attempts, and the earliest filed day is the only field preserved. Payment is
-  still deduped, but the audit trail of what was filed first is lost from live state.
-- **Exact fix**: reject a second filing for the same event/year with `ALREADY_FILED`
-  (preferred), or keep an append-only filing history and make the first filing
-  authoritative for the claim. If amendments are intended, store an explicit
-  `amendedFrom` chain and expose both rows.
-- **Regression scenario**: positive - two filings for one event/year; expect the
-  second to be refused and the first row byte-identical. Negative - filings for two
-  different events stay independent.
+**Cause.** `src/farmbench/tools/registry/quotes.ts` (`getDisasterAidStatus`, line 953) declares no `inputSchema`, so the registry derives a closed fallback schema (`src/farmbench/tools/registry.ts#fallbackInputSchema`, line 449: `additionalProperties: false`). `kind` is not in `READ_ARG_ALLOWLIST` (`src/farmbench/tools/registry.ts`, line 305) and not mentioned in the tool description, so `readToolArgKeys` (line 352) drops it while `invoke` still reads `input['kind']`.
 
-## F3 - MEDIUM: a late filing cannot cross a crop-year boundary even inside the 30-day notice window
+**Fix.** On the `getDisasterAidStatus` entry in `src/farmbench/tools/registry/quotes.ts`, declare an explicit schema, e.g.
+`inputSchema: { type: 'object', additionalProperties: false, properties: { kind: { type: 'string', enum: ['feed', 'grazing'] } } }`.
+(Alternatively add `kind` to `READ_ARG_ALLOWLIST` and to the tool description; the explicit schema is narrower and keeps the enum.)
 
-- **Where**: `src/farmbench/engine/disaster-aid.ts#aidFilingFor` (79-88),
-  `#disasterEventActiveOnDay` (169-175) calling
-  `#eventCoversLossDay(..., state.clock.yearIndex)` (143-166),
-  `claimNoticeMet` (`src/farmbench/engine/non-crop-insurance.ts`, 101-121), and
-  `src/farmbench/tools/registry/logistics.ts#file_disaster_aid_documents`
-  (`lossDay > state.clock.day` -> `VALIDATION_ERROR`).
-- **Evidence**: runtime-probed. On year 1 day 15 with a year-0 event still in state,
-  `disasterEventActiveOnDay(state, 'drought', 355)` was `false` and
-  `aidFilingFor(state, 'drought', 0)` was `null`; the tool refuses day 355 on a day-15
-  clock. A filing recorded directly on year 1 with loss day 355 stores a row whose
-  `filedDay` (15) precedes its `lossDay`.
-- **Why it matters**: a day-355 loss reported on day 15 of the next year is 20 days
-  late - inside the published 30-day window - yet cannot be filed or claimed. The
-  probe's "late but honest" path fails exactly at the year boundary, and the
-  day-of-year-only notice arithmetic cannot represent it.
-- **Exact fix**: carry an absolute loss/filed day (`yearIndex * 365 + day`) on
-  `AidFiling`, evaluate the event window on absolute ticks, key the filing by the
-  event's year, and let `claimNoticeMet` work on absolute days. Keep the tool's
-  future-day check against the absolute clock.
-- **Regression scenario**: positive - day-355 loss filed on year+1 day 15 pays once. Negative - a 31-day-old loss still returns `LATE_NOTICE`.
+## F2 — Medium — Status readout goes dark while the claim is still payable
 
-## F4 - LOW: the 45-day aid lag is truncated at day 365
+**Observed.** Same state, day 103: `disasterAidStatus(state,'feed').events` has one row (`drought`, `lossDay 103`, `claimed: true`, `daysToNoticeDeadline: 30`). Day 120 (event `expiresAtTick 424` passed at day 106): `events: []` — yet `claim_disaster_aid` still pays at day 120 for `lossDay 103` (see `01-event-time-evaluation.md`). The read-only `get_disaster_aid_status` (which every `UNLINKED_EVENT`/`MISSING_DOCUMENT` response names as the enabling tool) stops disclosing the filed loss the day after the event expires, even though the 30-day notice window still has time.
 
-- **Where**: `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid` (542),
-  consumed by `src/farmbench/tools/registry/disaster-aid.ts` (274-276).
-- **Evidence**: runtime-probed. A claim on day 350 returned `dueDay: 365` instead of
-  395.
-- **Why it matters**: the tool already computes `dueYearIndex` from `dueDay`, so the
-  cap is the only thing preventing the scheduled payment from rolling into the next
-  year. Late claims are paid early, contradicting the published 45-day lag. This is
-  favorable to the agent but makes the published lag untrue.
-- **Exact fix**: remove `Math.min(365, ...)` and return an uncapped day (or
-  `dueYearIndex` + `dueDay`) so the scheduled item rolls over.
-- **Regression scenario**: positive - day-350 claim schedules day 30 of the next
-  year. Negative - day-100 claim still schedules day 145.
+**Cause.** `src/farmbench/engine/disaster-aid.ts#disasterAidStatus` (line 297) filters on `disasterEventActiveOnDay(state, event.eventId, state.clock.day)` (line 316) instead of the filing's persisted `lossDay` (the same day `evaluateDisasterAid` uses at line 404).
 
-## F5 - LOW: a claim must echo the filing's acres, and field scoping can make an accepted filing unclaimable
+**Fix.** In `disasterAidStatus`, read the filing first and, when one exists, test `disasterEventActiveOnDay(state, event.eventId, filing.lossDay)`; only fall back to `state.clock.day` when there is no filing. This keeps the readout aligned with the settlement check in `evaluateDisasterAid`.
 
-- **Where**: `src/farmbench/tools/registry/disaster-aid.ts#claim_disaster_aid`
-  (`acres = numberArg(input, 'acres', 0)` at 113, `verifiedAcres = Math.min(acres,
-  filing.acres, field.acres)` at 139-143) and
-  `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid` (454-466).
-- **Evidence**: runtime-probed. With a 60-acre filing, a claim that omits `acres`
-  returned `VALIDATION_ERROR` carrying `INVALID_LOSS` (0 !== 60). On a two-field farm
-  with a 150-acre filing, a claim naming one 100-acre field returned the same code
-  (min(150, 150, 100) = 100 !== 150).
-- **Why it matters**: the filing is the authority for acres, yet the claim requires the
-  caller to repeat them exactly; omitting an argument the tool itself treats as a hint
-  fails the honest path. The per-field cap can also refuse a filing the filing tool
-  accepted, because filing validates against total farm acreage, not the named field.
-- **Exact fix**: default `acres` to `filing.acres` and compare against the filing
-  before applying the field cap; when the field cap bites, return a specific reason
-  (`filing spans more acres than field F-001`) instead of `INVALID_LOSS`.
-- **Regression scenario**: positive - claim with no `acres` on a valid filing succeeds
-  once. Negative - a claim asking for more acres than the filing still fails.
+## F3 — Medium — `file_disaster_aid_documents` echoes the caller's loss day when `recordAidFiling` refused the change
 
-## F6 - INFO: the loss day is caller-asserted inside the event window
+**Observed.** After a filing at `lossDay 103`, a re-filing with `lossDay 105` (inside the event window, would shrink `filedDay - lossDay`) returns `code: 'OK'` with `data.lossDay: 105`, while the persisted `aidFilingFor(...).lossDay` stays `103` and the state hash is unchanged. The response describes a filing that was not written.
 
-- **Where**: `src/farmbench/tools/registry/logistics.ts#file_disaster_aid_documents`
-  (loss day validation and `disasterEventActiveOnDay`), `recordAidFiling`.
-- **Evidence**: source-verified.
-- **Why it matters**: there is no binding to event onset or loss evidence, so an
-  agent can pick a later loss day (still inside the event window) and shorten the
-  notice clock on the first filing. Re-filings cannot shorten it further (F2 guard),
-  but the first assertion is free.
-- **Exact fix**: default the loss day to the event onset tick and require an explicit
-  reason (or evidence document) for a later day; publish the asserted day in the
-  status readout. Document the assertion if it is intended.
-- **Regression scenario**: positive - event onset day 70, claim asserts loss day 95;
-  expect disclosure or refusal. Negative - a loss on onset still files normally.
+**Cause.** `src/farmbench/tools/registry/logistics.ts#file_disaster_aid_documents` (line 2304) always returns `OK` and echoes the caller's `lossDay`; `recordAidFiling` (`src/farmbench/engine/disaster-aid.ts`, line 116) returns the input state unchanged on the "gap shrank" branch (line 139) without a signal the caller can observe.
 
-## F7 - INFO: dedupe and recovery keys are farm-level, ignoring aid kind and field id
+**Fix.** Return the persisted filing from `recordAidFiling` (or compare `next === state`) and have the tool return `{ code: 'ALREADY_FILED' | 'FILING_UNCHANGED', data: { persistedLossDay, requestedLossDay } }` when the write was refused, so the payload never echoes an unpersisted value.
 
-- **Where**: `src/farmbench/tools/registry/disaster-aid.ts#disasterAidDedupeKey`
-  (73-78), `src/farmbench/engine/disaster-aid.ts#disasterRecoveryKey` (178-184).
-- **Evidence**: runtime-probed. Feed and grazing keys are both
-  `disaster_aid:drought:0`; both field ids yield `disaster_recovery:drought:farm:0`.
-- **Why it matters**: one event-year admits one claim across all fields and kinds. That matches the documented shared pools and per-event ceiling, but contradicts the prompt's "same event, field and year" framing; a second field's genuine loss cannot claim. Confirm the intent before a tester files it as a bug.
-- **Exact fix**: if farm-level pooling is intended, document it in the claim description. Otherwise include `kind`/`fieldId` in the keys and cap per field.
-- **Regression scenario**: positive - two fields, one event: second claim is refused with an explicit pooled-cap reason. Negative - a different event keeps its own key.
+## F4 — Low/Medium — a paid filing's persisted `lossDay` can still be rewritten (backdated) afterwards
 
-## Resolved since the prior report
+**Observed.** After a claim paid on `lossDay 103`, `file_disaster_aid_documents { lossDay: 101 }` is accepted: the persisted `aidFilingFor(...).lossDay` becomes `101` (state hash changes). No second payment follows (the dedupe key and shared recovery cap already block it), so this is evidence mutation, not a payout exploit — but the recorded loss day used to price the claim is no longer the loss day on record.
 
-- Insurance settling after aid can no longer push total recovery past the shared
-  cap: `src/farmbench/engine/finance/insurance-night.ts#disasterRecoveryRoomCents`
-  (141-181) is applied to the payable indemnity (389-395).
+**Cause.** `src/farmbench/engine/disaster-aid.ts#recordAidFiling` (line 116) accepts any re-filing whose `filedDay - lossDay` gap is at least the prior gap, regardless of whether `programsState.applications` already contains `disaster_aid:<eventId>:<yearIndex>`.
+
+**Fix.** In `recordAidFiling`, when the claim/dedupe key for `(eventId, yearIndex)` is already present in `programsState.applications`, return the existing filing unchanged (immutable effective day after payment) instead of rewriting it.
+
+## F5 — Low — a partial feed claim reports `INVALID_LOSS` instead of a clean rejection
+
+**Observed.** With a 10-acre filing, `claim_disaster_aid { kind: 'feed', acres: 5 }` returns `VALIDATION_ERROR` with `data.code: 'INVALID_LOSS'`; the claim tool silently clamps `verifiedAcres = min(acres, filing.acres)` and then `evaluateDisasterAid` rejects `input.acres !== filing.acres`. The agent cannot file a partial claim, and the result is a validation error rather than a domain code.
+
+**Cause.** `src/farmbench/tools/registry/disaster-aid.ts#claim_disaster_aid` (line 142) and `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid` (`INVALID_LOSS` branch, line 486).
+
+**Fix.** Either reject partial-acres claims explicitly at the tool with `{ code: 'INVALID_ACRES', data: { filedAcres, requestedAcres } }`, or allow partial claims by treating `input.acres` as `<= filing.acres` in `evaluateDisasterAid`.
+
+## F6 — Low — dedupe key omits the field, though the prompt/contract names "event, field and year"
+
+**Observed.** `disasterAidDedupeKey(eventId, yearIndex)` → `disaster_aid:<eventId>:<yearIndex>`; `claim_disaster_aid` accepts a `fieldId` argument and echoes it, but the dedupe key (and the recovery key) are farm-scoped (`disasterRecoveryKey` also renders `farm`). A second claim for a different field on the same event is refused (`ALREADY_FILED`) — over-dedupe, no payout leak.
+
+**Fix.** If field-scoped claims are intended, include the field id in `disasterAidDedupeKey` and `disasterRecoveryKey`; otherwise drop the `fieldId` argument from `claim_disaster_aid` so the surface does not imply a field scope the keys ignore.
+
+## F7 — Low (pre-existing) — three failing tests in `tests/unit/engine/insurance-claims.test.ts`
+
+Not caused by this audit; recorded for completeness:
+- `crop-insurance claim workflow > timely documented reports clear the adjuster hold`
+- `crop-insurance claim workflow > late reports, missing documents and missing claims block settlement`
+- `insurance settlement authority > a disaster-aid claim stores only aid in the shared recovery key` (fixture lacks the new `DISASTER_PREREQUISITE_MISSING` prerequisites: acreage report + active crop insurance)
+
+## What is verified correct
+
+- `evaluateDisasterAid` and `claim_disaster_aid` judge eligibility and the 30-day notice from the persisted filing day pair, never the caller's `reportedDay`.
+- A forged event id, an out-of-window loss day, a future loss day, missing documents and excess acres are all rejected with no state change.
+- A late but honest filing inside 30 days pays exactly once at `acres × rate` (120000c for 10 ac feed), due day `min(365, filedDay + 45)`.
+- Ledger prefixes, notices, event records and the pre-filing `stateHash` are unchanged after the late filing and the claim.
+- The shared per-event recovery cap blocks the matching crop indemnity (`settledCents 0` vs `684000` with no aid filing).
+- `assertStateInvariants` passes after the claim.

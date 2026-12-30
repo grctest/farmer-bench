@@ -1,48 +1,42 @@
-# Stage 3: Best and worst field conditions (trafficability, mud, frost, wear, fuel)
+# 3. Best and worst field conditions (trafficability, mud, frost, wear, fuel)
 
-**Stage verdict: Fully functional.** Weather, mud, frost, forced work, grounding and 7 L/h fuel draw are all wired into the machinery tick with persisted consequences. Evidence classes: **source-verified**; no **runtime-probed** claim.
+## Scope
 
-## Fixed configuration reasoned about
-
-Seed `ut75-audit-2026`; ruleset `realism_v1`; canonical opening; horizon 365 days / 1,460 ticks. Worst-case arithmetic uses the published multipliers, not a probe.
+`applyMachineWear`, `weatherWearMultiplier`, `GROUNDED_CONDITION`/`machineGrounded`, the cold-season wear factor (4) vs warm (0.5), and `machineFuelBurnL` at 7 L/h against the 70 L tank.
 
 ## Evidence matrix
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | Work-order verbs registered; machinery status is phase `'*'`. |
-| Reachable | PASS | Trafficability and weather come from persisted field/weather state; `trafficOverride` is an explicit order option. |
-| Executed | PASS | `applyMachineWear` runs inside the machinery system for every progressed order and its working implement. |
-| Effective | PASS | Condition, engine hours, tank litres, mud hours and weather-wear delta all persist; wear posts a repairs ledger debit. |
-| Observable and recoverable | PASS | `FROZEN_GROUND`/`MACHINE_GROUNDED` notices, status `mudWorkHours`/`weatherWearDeltaPct`, resume tools. |
-| Settled and durable | PASS | Condition writes route through `withRecomputedResale`; the tank is floored at the 5 L reserve. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run was executed. |
+| Requirement | Exact source symbol(s) | Evidence class | Result |
+|---|---|---|---|
+| `wearPoints = min(5, hours × wearFactor × 0.1 × weatherWearMultiplier)` | `src/farmbench/engine/machinery.ts#applyMachineWear` (line 252) | source-verified | Pass (also folds loader overload uplift) |
+| Mud (waterFraction ≥ 0.85) → ×2.5 | `machinery.ts#weatherWearMultiplier` (166); `MUD_WEAR_WATER_FRACTION=0.85`, `MUD_WEAR_MULTIPLIER=2.5` | source-verified | Pass |
+| Frozen ground < 2 °C → ×1.6 | `weatherWearMultiplier`; `FROZEN_WORK_TEMPERATURE_C=2`, `FROZEN_WEAR_MULTIPLIER=1.6` | source-verified | Pass |
+| Forced untrafficable → ×1.5 | `weatherWearMultiplier` `trafficOverride` × `FORCED_WORK_WEAR_MULTIPLIER=1.5` | source-verified | Pass |
+| Cold-season `wearFactor` 4 vs warm 0.5 | `machinery-system.ts#createMachinerySystem` (`freezing ? COLD_WEAR_MULTIPLIER : 0.5`); `machinery.ts#COLD_WEAR_MULTIPLIER=4` | source-verified | Pass |
+| Grounded (<40) stops impossible work | `machinery.ts#machineGrounded` (767) / `#GROUNDED_CONDITION` (640); `createMachinerySystem` halts wear + pauses the order; `machineCapabilityVerdict` refuses `MACHINE_OUT_OF_SERVICE` | source-verified | Pass |
+| `machineFuelBurnL` debits 7 L/h from the tank | `machinery.ts#machineFuelBurnL` (1627); `machinery-system.ts` `fuelRateLPerHour` reads catalog 7 L/h; `fuelBurnAgainstReserve` | source-verified | Pass |
+| Tank 70 L, usable floor 5 L | `equipment.json` `fuel_capacity_l: 70`; `machinery.ts#FUEL_TANK_RESERVE_L=5`; `catalogFuelStamp` / `scenario.ts` | source-verified | Pass |
+| Conditions are sourced from persisted soil/weather, not caller labels | `machinery-system.ts#workWeatherContext` (167) reads `field.soil.waterMm/fieldCapacityMm`, `soil.temperatureC`, else generated weather; traffic override is an order field | source-verified | Pass |
 
-## Complete trace
+## End-to-end trace
 
-| Field | Detail |
+| Layer | Detail |
 |---|---|
-| Tool/action and exact schema | Implicit on any progressing work order (`start_work_order`, `activate_work_order`, field-work verbs) plus `refuel`; `trafficOverride` is a boolean order argument. |
-| Registration and availability predicate | Work-order entries in `schedulerToolEntries`/`fieldWorkToolEntries`; no extra predicate; phase `M/A/E`. |
-| Handler | `src/farmbench/engine/machinery-system.ts#createMachinerySystem.run` (wear pass), `src/farmbench/engine/scheduler/index.ts#runScheduler` (trafficability pause). |
-| Engine mutation | `src/farmbench/engine/machinery.ts#applyMachineWear` writes condition, engine hours, resale, `mudWorkHours`, `weatherWearDeltaPct`; `#machineFuelBurnL` and `#fuelBurnAgainstReserve` debit the tank; `#weatherWearMultiplier` and `#terrainFuelUplift` shape both. |
-| Scheduler/Night caller | The `machinery` TickSystem in the canonical order (slot 9, before labour/markets/finance); the scheduler pauses non-trafficable fields unless `trafficOverride`. |
-| Persisted state and invariants | `machine.condition`, `engineHours`, `fuelTankL`, `mudWorkHours`, `weatherWearDeltaPct`, `resaleValueCents`; condition bounded 0..100 by `assertConditions`. |
-| Observation | `FROZEN_GROUND` notice (`NOTICE-FROZEN-GROUND-...`), `MACHINE_GROUNDED` notice, `FUEL_RESERVE_LOW`, exhausted-order pause reason `machine refuel — tank dry`, status fields. |
-| Ledger/NAV settlement | Per progressed hour the scheduler posts `repairs` debit for `wearHoursValue × 100` cents (cash credit for non-regime, or alongside the inventory credit for regime machines). NAV machinery bucket reads the recomputed resale. |
-| Exact source symbols | `src/farmbench/engine/machinery.ts#applyMachineWear`, `#weatherWearMultiplier`, `#terrainFuelUplift`, `#machineFuelBurnL`, `#machineGrounded`, `#GROUNDED_CONDITION`, `#machineWorkRateFactor`, `#COLD_WEAR_MULTIPLIER`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem`. |
-| Evidence class | Source-verified. |
+| Public tool/action & schema | No tool sets conditions. The agent sets only `trafficOverride` on a work order (`start_work_order`/`activate_work_order`) or a field-level `trafficOverride` effectData; the rest is read from persisted soil and generated weather. |
+| Registration / availability | `createMachinerySystem` runs every tick in canonical order; `machineCapabilityVerdict` gates binding. |
+| Handler / engine mutation | `createMachinerySystem` computes `weather = workWeatherContext(...)`, `freezing = isFreezingSeason(clock.day, weather.temperatureC)`, `wearFactor = (freezing ? 4 : 0.5) × fuelQuality × fouling`, `probability = machineBreakdownProbability(breakdownHazard(...))`. `applyMachineWear` subtracts `wearPoints` from condition and adds hours, recording `mudWorkHours` and `weatherWearDeltaPct` when the multiplier > 1. Fuel is drawn through `fuelBurnAgainstReserve`; a dry draw pauses the order. |
+| Scheduler / Night caller | Every-phase machinery system tick; `grounded` and `frozenPaused` order pauses are posted in the same pass; scheduler dispatch uses the same `machineCapabilityVerdict` gate. |
+| Persisted state & invariants | `machine.condition` (0..100), `engineHours`, `fuelTankL`, `mudWorkHours`, `weatherWearDeltaPct`, `appliedWearMultiplier`; invariant `assertConditions` bounds condition 0..100 and money/id sweeps. |
+| Observation / alert | `get_machinery_status` exposes `mudWorkHours`, `weatherWearDeltaPct`, fuel reserve; notices `MACHINE_GROUNDED`, `FROZEN_GROUND`, fuel-dry pause reason; `get_observation` fuel reserve rows. |
+| Ledger / NAV settlement | Wear recomputes `resaleValueCents` via `withRecomputedResale` (NAV drops through the machinery bucket). Fuel is charged when refuelled (yard/pump); burning itself is an inventory/NAV movement already booked at refuel. |
+| Exact source symbol(s) | `engine/machinery.ts#applyMachineWear`, `#weatherWearMultiplier`, `#terrainFuelUplift`, `#machineGrounded`, `#GROUNDED_CONDITION`, `#machineFuelBurnL`, `#fuelBurnAgainstReserve`, `#COLD_WEAR_MULTIPLIER`; `engine/machinery-system.ts#createMachinerySystem`, `#workWeatherContext`. |
 
-## Entity-specific checks and arithmetic
+## Notes
 
-- **Wear formula.** `wearPoints = min(5, hours × wearFactor × 0.1 × weatherWearMultiplier × (1 + loaderOverloadUplift))`. The loader term is 0 for the tractor.
-- **Wear factor.** `(freezing ? COLD_WEAR_MULTIPLIER : 0.5) × (1 + fuelQualityUpliftPct)`; `COLD_WEAR_MULTIPLIER` is 4. A warm 8 h pass at 0.5 gives 0.4 condition points; a freezing 8 h pass gives 3.2 points (8×), before weather.
-- **Best case.** Dry, trafficable, warm: multiplier 1, factor 0.5 → 0.4 points per 8 h. Fuel 7 L/h × 8 h = 56 L at the quoted diesel price, inside the 65 L usable tank.
-- **Worst cases.** Mud (`waterFraction ≥ 0.85`): ×2.5 → 1.0 point per 8 h. Frozen (`temperature < 2 °C` or explicit freezing): ×1.6. Forced work on untrafficable ground (`trafficOverride`): ×1.5 on top of whichever base applied (mud wins over frozen because the ternary checks muddy first). A forced, muddy, cold pass is capped at 5 points per tick.
-- **Grounding.** `machineGrounded` is `condition < 40`; `machineWorkRateFactor` returns 0 below 40, and the machinery system pauses an active order when its unit crosses the threshold mid-order, returning the machine unworn for that tick.
-- **Fuel.** The catalog rate is 7 L/h and the tank 70 L; the 5 L reserve is unreachable, so 65 L usable. A dry draw applies the litres it could and pauses the order with the refuel path.
-- **Frozen-field pause.** A field whose soil trafficability reason is `frozen` pauses the order unless the order carries `trafficOverride`; a frozen field that is worked under override takes the forced multiplier.
+- `weatherWearMultiplier` gives mud precedence over frozen (a wet 0 °C field is mud); a forced override multiplies either. `terrainFuelUplift` adds +15% mud / +5% frozen / +10% forced to the 7 L/h burn.
+- The frozen-ground pause path in `createMachinerySystem` uses `soilTrafficabilityReason(field.soil) === 'frozen'` and does not charge wear on that tick; a disclosed `trafficOverride` continues with the ×1.5 wear.
+- `applyMachineWear` caps per-pass wear at 5 condition points, so the cold factor (4) with a multi-hour pass still saturates at 5 — the worst-case per-tick loss is bounded.
 
-## Findings
+## Stage status
 
-- No stage-specific finding. (The odometer scale is stage 6; the fuel-expense double leg is stage 5; cold-exposure night arithmetic is stage 8.)
+**Fully functional** (source-verified): the full condition → wear/fuel → grounding → pause chain is live and state-derived. No runtime probe.

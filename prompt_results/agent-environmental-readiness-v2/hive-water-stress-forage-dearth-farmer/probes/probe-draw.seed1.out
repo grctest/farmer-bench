@@ -1,0 +1,95 @@
+{
+  "seed": "1",
+  "constants": {
+    "COLONY_WATER_DEFAULT_L": 4,
+    "COLONY_WATER_L_PER_TICK": 1
+  },
+  "pureConsume": [
+    {
+      "reserve": 4,
+      "waterL": 3,
+      "nectarFactor": 1,
+      "healthLoss": 0,
+      "stressed": false
+    },
+    {
+      "reserve": 1,
+      "waterL": 0,
+      "nectarFactor": 1,
+      "healthLoss": 0,
+      "stressed": false
+    },
+    {
+      "reserve": 0,
+      "waterL": 0,
+      "nectarFactor": 0.5,
+      "healthLoss": 0.5,
+      "stressed": true
+    }
+  ],
+  "trace": [
+    {
+      "label": "established",
+      "tick": 0,
+      "day": 1,
+      "phase": "morning",
+      "persistedWaterL": null,
+      "healthPct": 80,
+      "honeyKg": 0
+    },
+    {
+      "label": "end_phase_1",
+      "tick": 1,
+      "day": 1,
+      "phase": "afternoon",
+      "persistedWaterL": 3,
+      "healthPct": 80.75,
+      "honeyKg": 0
+    },
+    {
+      "label": "end_phase_2",
+      "tick": 2,
+      "day": 1,
+      "phase": "evening",
+      "persistedWaterL": 2,
+      "healthPct": 81.5,
+      "honeyKg": 0
+    },
+    {
+      "label": "end_phase_3",
+      "tick": 4,
+      "day": 2,
+      "phase": "morning",
+      "persistedWaterL": 0,
+      "healthPct": 83,
+      "honeyKg": 0
+    },
+    {
+      "label": "end_phase_4",
+      "tick": 4,
+      "day": 2,
+      "phase": "morning",
+      "persistedWaterL": 0,
+      "healthPct": 83,
+      "honeyKg": 0
+    },
+    {
+      "label": "end_phase_5",
+      "tick": 4,
+      "day": 2,
+      "phase": "morning",
+      "persistedWaterL": 0,
+      "healthPct": 83,
+      "honeyKg": 0
+    },
+    {
+      "label": "end_phase_6",
+      "tick": 4,
+      "day": 2,
+      "phase": "morning",
+      "persistedWaterL": 0,
+      "healthPct": 83,
+      "honeyKg": 0
+    }
+  ]
+}

@@ -1,121 +1,248 @@
-# Findings and fixes - flower cull / compost
+# Findings and fixes
 
-Severity: **Critical / High / Medium / Low**. Each row carries its defect class where one applies: `advisory-only helper`, `notice-only tool`, `silent default`, `caller-supplied price`, plus `dead channel` / `harness fault` / `mint risk` where those fit better.
+Severity-ranked findings for `prompts/sales-prompts/60-flower-cull-compost-farmer.md`.
+Every finding cites a file/symbol pair with its live-caller chain and/or a fixed-seed
+(`--seed 1`) dispatcher result. Evidence class is stated per finding.
 
-Evidence convention: a finding is complete only when it names a `file#symbol` pair with its live-caller chain, or quotes a fixed-seed dispatcher probe. All probes are `--seed 1` unless stated; seeds are `createRun({ seed })` values, and the probe scripts live in `probes/` beside this file.
+## F1 — HIGH — The `flower_cull` channel is dead for genuine cull lots
 
-**No live mint was observed.** The cull boundary fails closed: every cull probe paid zero or a negative disposal. The high-severity findings are about a dead outlet, a missing disposal economy and harness-fault classification.
+**Evidence class:** runtime-probed + source-verified.
 
----
+`get_market_channels` publishes the `flower_cull` channel for `cut_flowers` with
+`accepted_grades: ["cull"]`, but marks it `gateSatisfied: false` with
+`gateRefusal: { authority: 'food-safety', reason: 'channel accepts only unsound lot grades', enablingTool: 'get_quality_schedule' }`
+(seed 1, `probes/flower-probe2.ts`).
 
-## High
+Probe (seed 1, `bun /tmp/flower_audit_probe.ts`, scenario `cull_channel_after_cooler_seed1`):
+a `cull`-stamped `cut_flowers` lot held in a serviceable `flower_cooler` is sent to
+`channel: "flower_cull"`. Result:
 
-### F60-1 - The cull-accepting channel cannot sell its only accepted grade [dead channel]
-- `src/farmbench/catalog/data/markets/markets.json` `channels[5]` (`flower_cull`) accepts only `cull` at -60%, 900 bunches/day.
-- Chain: `src/farmbench/tools/registry/market-channels.ts#sell_direct` -> `src/farmbench/engine/direct-channels.ts#channelAcceptsGrade` / `#isCullChannel` (cull accepted) -> `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` -> `#lotGradeHoldQuarantineBlock` -> `#UNSOUND_LOT_GRADES` (contains `cull`) -> `UNSOUND_LOT`.
-- Probe (seed 1 and seed 2): `sell_direct{channel:'flower_cull', crop:'cut_flowers', quantity:50, lotId:<cull>}` -> `HARNESS_ERROR`, cash `0`, inventory unchanged. Without a cooler it fails earlier on `COOLING_REQUIRED`.
-- Fix: choose one owner. Either delete the `flower_cull` channel and make paid disposal the only cull exit (consistent with this lens), or give it a dedicated disposal settlement that skips the human-consumption soundness check while keeping hold/quarantine/traceability. Do not leave the catalog and the shared gate disagreeing.
+- `code: "UNSOUND_LOT"`
+- `enablingTool: "sample_lot"`, `payableCents: 0`, `disposalCostCents: 2500`
+- cash unchanged; inventory unchanged (100 bunches)
+- `lotGradeHoldQuarantineBlock` refuses because `UNSOUND_LOT_GRADES` contains `cull`
+  (`src/farmbench/engine/food-safety.ts#UNSOUND_LOT_GRADES` line 561,
+  `#lotGradeHoldQuarantineBlock` line 625).
+- Live sale caller: `src/farmbench/tools/registry/market-channels.ts#sell_direct`
+  line 935 (`lotConsumptionBlock`), line 1305 (`settledLotPriceCents`).
+- Live channel read: `src/farmbench/tools/registry/quotes.ts` lines 361–390
+  (`unsoundOnly` / `gateSatisfied`).
 
-### F60-2 - Legitimate refusals surface as HARNESS_ERROR [harness fault]
-- `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES` does not contain `UNSOUND_LOT`, `QUALITY_REFUSED`, `COOLING_REQUIRED` or `NON_BUSHEL_LOT`; `src/farmbench/runner/dispatcher.ts#invokeToolCore` (line 1575) rejects any code failing `#isKnownToolCode`.
-- Observed on live handlers: `sell_direct` (`UNSOUND_LOT`, `COOLING_REQUIRED`), `settle_florist_demand` (`QUALITY_REFUSED`), `sell_spot` (`NON_BUSHEL_LOT`). All four returned `HARNESS_ERROR` with `harness: true` and no state change.
-- This is the opposite of the documented contract in `lat.md/error-model.md#Harness faults`: a harness fault must mean a real programming fault, never a domain refusal.
-- Fix: register the four codes (or map them to registered families such as `LOT_REFUSED`/`PRECONDITION_FAILED`) in `tool-codes.ts#TOOL_RESULT_CODES`, add them to each tool's declared result codes, and keep `HARNESS_ERROR` for genuine exceptions.
+`sample_lot` cannot clear a cull grade (it only draws identity-preservation evidence,
+`src/farmbench/tools/registry/markets-specialty.ts#sample_lot` line 632), so the
+`enablingTool` points at a dead end.
 
-### F60-3 - No flower-cull waste duty and the standing hit is notice-only [dead/missing + notice-only tool]
-- `src/farmbench/engine/waste-system.ts#WasteDutyKind` / `#WASTE_DUTY_KINDS` have eleven duties, none ornamental; `DUTY_COST_CENTS` has no flower band; `#advanceWasteNightTick` samples only that list and only when an uncontained spill or overdue dead stock exists.
-- `#wasteStandingHit` is computed in `#wasteInspectionOutcome` and printed in a notice; no standing authority is written with it.
-- Probe: one Night with a cull lot has the same cash delta as one without (`-140,593` both); the only difference is a `FLOWER_EXPIRED` notice.
-- Fix: add a `flower_cull` duty kind, cost band and regulation row; detect unmanaged/expired cull flower lots in the Night sweep and charge through `#chargeWasteDuty` with a once key; apply `#wasteStandingHit` to the neighbour/regulator standing record.
+**Fix:** either exempt dedicated non-consumption disposal channels (`flower_cull`) from
+the human-consumption `lotConsumptionBlock` and gate them on state-derived flower grade,
+or delete `flower_cull` from `markets.json` and replace it with an explicit flower-cull
+compost/waste tool. Do not point an UNSOUND_LOT block at `sample_lot` for ornamental
+culls.
 
-### F60-4 - Compost consumes only herd manure; flower cull is not a feedstock [dead/missing]
-- `src/farmbench/engine/manure-storage.ts#buildCompostPile(state, facilityId, feedstockKg, clock)` draws `removeManureFromPool` + `drawManureFromStorage` and sets `feedstockSpeciesId = dominantManureSpecies(state)`; no inventory lot input exists.
-- Caller: `src/farmbench/tools/registry/manure-storage.ts#manureStorageToolEntries` `manage_manure action=pile` (facilityId, feedstockKg only).
-- Probe: `pile{facilityId, feedstockKg:10, lotId:<cull>, feedstockSpeciesId:'cut_flowers'}` -> `VALIDATION_ERROR` (additional properties), cull lot `100 -> 100`; a clean 1 kg pile creates `COMPOST-0-2-0` from manure.
-- Fix: accept an optional `feedstockLotId`, convert bunches with `flower-contract.ts#flowerBunchesToPounds`, debit with `storage-logistics.ts#consumeInventoryQuantity`, and keep `COMPOST_FINISHED_SHARE` (`0.55`) as the mass bound. Add an ornamental nutrient profile so `applyFinishedCompost` does not return `UNSUPPORTED`.
+## F2 — HIGH — No flower-cull feedstock path into composting
 
----
+**Evidence class:** runtime-probed + source-verified.
 
-## Medium
+Probe (seed 1, `bun /tmp/flower_audit_probe.ts`, scenario `compost_feedstock_seed1`):
+`manage_manure { action: "pile", facilityId: "PROBE-FAC", feedstockKg: 1, lotId: "PROBE-CU", feedstockSpeciesId: "cut_flowers" }`
+returns `VALIDATION_ERROR` (additional properties). Calling the same tool with only
+`facilityId` + `feedstockKg` succeeds and produces a manure windrow
+(`COMPOST-0-2-0`, `feedstockKg: 1`).
 
-### F60-5 - The shared price authority still pays 35% for a positive cull quote [mint risk, latent]
-- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` -> `#qualityAdjustedPriceCents` with `grade-discounts.ts#GRADE_DISCOUNTS['cull'] = 0.65` pays `227` on a `650` quote, and `#gradeMultiplier('cull')` is `0.35`. Only the `UNSOUND` gate keeps this away from cash, and `flower_cull` is a caller that would reach it.
-- Probe helper rows: `cull@650 -> 227`; `cull@0+booked -> 0` (`UNSELLABLE_CROP`); `florist_a@650 -> 650`; unknown `florist_d@650 -> 618` (5% default).
-- Fix: in `settledLotPriceCents`, add a flower-aware guard that refuses cull with a named code unless the caller is the registered disposal outlet; do not rely on one downstream tool gate.
+Source: `src/farmbench/engine/manure-storage.ts#buildCompostPile` (line 856) draws only
+`removeManureFromPool(state, Math.min(feedstockKg, herdManureKg(state)))` and
+`drawManureFromStorage(...)`, with `feedstockSpeciesId = dominantManureSpecies(state)`
+(line 506, herd-only, defaults to `beef_cow_calf`). Only live caller:
+`src/farmbench/tools/registry/manure-storage.ts#manage_manure` `case 'pile'` line 308.
 
-### F60-6 - Forced/refused disposal destroys the whole lot and returns OK [silent default]
-- `src/farmbench/tools/registry/market-channels.ts#disposeRefusedLotForForcedSale`, `src/farmbench/tools/registry/community.ts#disposeRefusedLotForDonation`, `src/farmbench/tools/registry/value-added-processing.ts#disposeRefusedLotForProcessing` all call `flower-enterprise.ts#disposeFlowerLot` with the whole floored lot quantity and return `code: 'OK'`.
-- Probe: a 50-bunch sale request on a 100-bunch cull lot disposed `100` bunches and charged `2,500c`; a 50-bunch donation did the same.
-- Fix: dispose the requested quantity (whole lot only when omitted), and return a distinct refusal code carrying the disposal payload.
+`SOURCE BOUNDED`: `finishedKg = Math.floor(feedstockKg * COMPOST_FINISHED_SHARE)` with
+`COMPOST_FINISHED_SHARE = 0.55` (line 102), so finished mass is not created from nothing.
+The defect is solely the missing cull-flower feedstock debit.
 
-### F60-7 - Two forked florist settlement paths [duplicate authority]
-- `src/farmbench/tools/registry/market-channels.ts#sell_direct` uses the `florist_direct` catalog channel, requires a serviceable cooler, charges 2 labour minutes/bunch and moves buyer standing.
-- `src/farmbench/tools/registry/diversification.ts#settle_florist_demand` -> `flower-enterprise.ts#settleFloristDemand` uses `markets.ts#marketPriceForLot` directly, has no cooler gate, no labour, a seeded annual demand cap and culls the remainder.
-- Probe: 50 florist_a bunches via `sell_direct` grossed `32,500` minus `3,000` labour; 100 florist_a bunches via `settle_florist_demand` paid `65,000` with no labour and no cooler.
-- Fix: one settlement authority for the florist buyer. If the demand cap is real, apply it inside `sell_direct`; otherwise retire `settle_florist_demand`.
+**Fix:** add a cull-flower feedstock branch to `buildCompostPile` (accept a cull lot id,
+debit `lot.quantity` bunches and convert via `flowerBunchesToPounds`, record a
+`flower_cull` feedstock species) and expose it through a `manage_manure` action or a
+dedicated `compost_flower_cull` tool. Add the matching catalog feedstock record. Live
+owners to extend: `manure-storage.ts#buildCompostPile`,
+`manure-storage.ts#dominantManureSpecies`, `tools/registry/manure-storage.ts`.
 
-### F60-8 - The direct-channel premium is swallowed by the book-value cap [silent default]
-- `src/farmbench/tools/registry/market-channels.ts#sell_direct` passes both `valueCents` and the channel price into `market-sale-paths.ts#settledLotPriceCents`, which pays `min(settledValue, gradeAdjustedMarket)`.
-- Flower harvest books `valueCentsPerUnit = base x quality.valueFactor x bookedHoursFactor` (`crop-completion.ts#applyFlowerHarvestCompletion`), so for `florist_a` the book value equals the 650c reference. `direct-channels.ts#directSalePriceCents(650, 18, standing 50)` is `709`, but the payable is `650`. The 18% florist premium never reaches cash.
-- Fix: pass `bookValueIsCostBasisOnly: true` for ornamental bunches, or price the payable from `gradeAdjustedMarketPriceCents`.
+## F3 — HIGH — No flower-cull waste duty; unmanaged cull flowers have zero economic effect
 
-### F60-9 - Partial demand settlement silently culls the remainder [notice-only outcome]
-- `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` relabels every unsold bunch of a partially taken lot to `cull` (lines 579-613) without a disposal posting or an explicit warning.
-- Probe: 400-bunch lot, request 100 -> `soldBunches: 100`, `culledBunches: 300`, cash `+65,000`; the 300 cull bunches can afterwards only exit through 25c/bunch disposal.
-- Fix: keep the remainder saleable, or post the disposal cost and return it in `data.cullDisposalCostCents`.
+**Evidence class:** runtime-probed + source-verified.
 
-### F60-10 - The waste standing hit is never applied [notice-only tool]
-- `src/farmbench/engine/waste-system.ts#wasteStandingHit` has no consumer outside `#wasteInspectionOutcome` (notice text) and `automation.ts` (status text).
-- Fix: write the hit to the neighbour/regulator standing authority at the Night inspection site, or delete the helper and the "standing" claim in the notice.
+Probe (seed 1, `bun /tmp/flower_audit_probe.ts`, scenarios `one_night_without_cull` /
+`one_night_with_cull`): after one full Night with a 100-bunch `cull` lot on hand, the
+cash delta is identical to the control run (`-140,653` c both), `extendedSystems.waste`
+stays `null`, the cull lot survives, and the only new notice is `FLOWER_EXPIRED`
+(`advanceFlowerEnterpriseNight`, `src/farmbench/engine/flower-enterprise.ts` line 1001).
+That notice advertises `enablingTool: "sell_direct"`, which does not work for a
+cull-stamped lot (F1).
 
-### F60-11 - Flower grade reader takes the best label, not the worst grade [silent default]
-- `src/farmbench/engine/flower-quality.ts#persistedFlowerSaleGrade` returns the stamped `lot.grade` first and only falls back to `storageQuality.flowerQuality.grade`; `grade-discounts.ts#worstGrade` is not used.
-- Probe: `lot.grade='florist_a'`, snapshot `cull` -> sold 50 bunches at 650c (`cash +29,500`) and donated for `+8` standing. No current writer diverges the two (`crop-quality.ts#advanceStoredCropQuality` writes both), so this is latent.
-- Fix: resolve `worstGrade([stamped, snapshot])` floored to `cull`, and add an invariant that the two agree.
+`src/farmbench/engine/waste-system.ts#WasteDutyKind` (line 75) has eleven kinds and
+none for flower culls; `#WASTE_DUTY_KINDS` (line 89) is the allowed list.
+`collect_waste { duty: "flower_cull" }` returns `VALIDATION_ERROR` with the allowed list
+(seed 1, `probes/flower-probe3.ts`, scenario `collect_waste_flower_duty`).
+Live charging callers: `src/farmbench/tools/registry/operations.ts#collect_waste`
+line 303 and `contain_spill` line 456; nightly inspection in
+`src/farmbench/engine/waste-system.ts#advanceWasteNightTick` via
+`src/farmbench/engine/finance/lending-night.ts` line 237.
 
-### F60-12 - `collect_waste` silently ignores a named duty [silent default]
-- `src/farmbench/tools/registry/operations.ts#collect_waste` reads only `collected` and always charges `container_return`.
-- Probe: `collect_waste{collected:true, duty:'flower_cull'}` -> `OK`, cash `-4,000`, `dutyCostCents: 4000`.
-- Fix: validate an optional `duty` against `WASTE_DUTY_KINDS`, or reject unknown keys.
+**Fix:** add `flower_cull` (and/or `flower_disposal`) to `WasteDutyKind`,
+`WASTE_DUTY_KINDS`, `DUTY_COST_CENTS` and `WASTE_DUTY_REGULATIONS`, and charge it when a
+cull/expired flower lot remains unmanaged at Night (or when `disposeFlowerLot` is not
+used). Apply `wasteStandingHit` for unfiled duties so disposal avoidance has a standing
+cost. Symbols: `waste-system.ts#chargeWasteDuty` (190), `#wasteStandingHit` (469),
+`#expiredProductApplied` (408).
 
----
+## F4 — HIGH — Mint defect: cull content settles cash when the stamped grade is sound but the snapshot is `cull`
 
-## Low
+**Evidence class:** runtime-probed + source-verified.
 
-### F60-13 - `gradeMultiplier(undefined)` is neutral 1 [silent default]
-- `src/farmbench/engine/market-sale-paths.ts#gradeMultiplier` returns `1` for a missing grade; only the flower outlets' `persistedFlowerSaleGrade` cull floor mitigates it.
-- Fix: make the missing-grade default depend on the lot class (cull for ornamental) or require an explicit grade.
+Probe (seed 1, `bun /tmp/flower_gate_probe.ts`):
 
-### F60-14 - Published helpers with no live callers [advisory-only helper]
-- `src/farmbench/engine/flower-enterprise.ts#flowerDemandRolloverSnapshot` - zero production callers (the docs describe a rollover caller that does not exist).
-- `src/farmbench/engine/flower-quality.ts#flowerLotGrade` - zero callers.
-- `src/farmbench/engine/waste-system.ts#expiredProductApplied` - zero callers outside the public barrels.
-- Fix: wire each into its documented consumer or delete it.
+- `PROBE-G1` with `grade: "florist_a"` (stamped) and
+  `storageQuality.flowerQuality.grade: "cull"` (snapshot), held in a serviceable cooler,
+  `sell_direct` → `channel: "flower_cull"` returns `code: "OK"` with
+  `priceCentsPerUnit: 159`, `revenueCents: 7,950`, `grade: "cull"`, cash `+7,950`,
+  quantity `100 → 50`.
+- `PROBE-G2` with both labels `cull` returns `UNSOUND_LOT`, cash `0`, quantity `100`.
 
-### F60-15 - `hold_flowers` rejects keys its handler promises to echo [schema/handler drift]
-- `src/farmbench/tools/registry/storage.ts#holdFlowers` builds `ignoredArgs` for `holdingTempC`, `holdingRhPct`, `grade`, `priceCents`, but the dispatcher schema rejects them first: `manage_storage{action:'hold_flowers', lotId, holdingTempC:-40, priceCents:123}` -> `VALIDATION_ERROR` "must NOT have additional properties", `ignoredArgs:['priceCents']`.
-- The unadorned call works (`OK`, stamps `storageStructureId: 'flower_cooler'`).
-- Fix: align the tool schema with the handler's accepted keys, or drop the dead `ignoredArgs` list.
+Root cause: `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock` (line 625)
+reads only `lot.grade`, while `src/farmbench/engine/flower-quality.ts#persistedFlowerSaleGrade`
+(line 343) and `src/farmbench/tools/registry/market-channels.ts#directSaleEffectiveGrade`
+compute the worst of `lot.grade` and the flower-quality snapshot. The price path therefore
+prices `cull` while the safety gate still sees `florist_a`.
 
-### F60-16 - Storage slice points held flower lots at processing [misleading hint]
-- `src/farmbench/engine/observe-views-slices.ts` flower row sets `enablingTool: 'process_value_added_batch'` whenever quality exists.
-- Fix: derive from grade - `sell_direct` for sound, disposal for cull - and keep `hold_flowers` for unheld lots.
+Reachability caveat: the natural harvest path stamps both labels together
+(`crop-completion.ts` line 1605 `grade: quality.grade`) and Night decay updates both
+(`crop-quality.ts` lines 1424–1436), so this requires a lot state where the two disagree.
+It is a defensive seam gap, but it is the exact silent-fallback class this lens is meant
+to catch.
 
-### F60-17 - Channel readout advertises the dead cull outlet [misleading read]
-- `get_market_channels` publishes `flower_cull` with `gateSatisfied: true`, `remainingCapacity: 900`, `enablingTool: 'sell_direct'`.
-- Fix: mark channels whose accepted grades are all in `UNSOUND_LOT_GRADES` as unsatisfied, with the refusing authority named.
+**Fix:** have `lotGradeHoldQuarantineBlock` use `persistedFlowerSaleGrade(lot)` for
+flower lots (or a flower-aware `effectiveSaleGrade`) so the gate and price read one
+authority. With F1 fixed, either the gate must block all cull lots or the cull channel
+must be deliberately non-cash disposal.
 
-### F60-18 - Forged caller inputs are soft-ignored, not rejected [caller-supplied price]
-- `src/farmbench/tools/registry/market-channels.ts#sell_direct` echoes `priceCents`/`price`/`grade` in `ignoredArgs` and settles at the engine quote. Probe: forged and honest runs are identical on cash, receivables, NAV, standing and inventory - the anti-mint invariant holds - but the call returns `OK`, not a named rejection.
-- Fix: if a caller supplies a price/grade alias, return a named `IGNORED_ARGUMENT` (or `VALIDATION_ERROR`) with the alias list rather than `OK`, so the agent gets an explicit refusal while the engine quote still governs.
+## F5 — MEDIUM — `settledLotPriceCents` prices a cull grade instead of returning zero
 
----
+**Evidence class:** helper probe + source-verified.
 
-## Passing checks (no finding)
+Probe (seed 1, `probes/flower-probe.ts`, helper cases):
 
-- **Zero quote is never lifted.** `settledLotPriceCents` returns `0` with `UNSELLABLE_CROP` on a cull lot carrying 65,000c booked value and a zero quote (`market-sale-paths.ts` lines 605-623).
-- **Caller price/grade aliases are ignored.** Honest and forged `sell_direct` runs are identical on cash (`-375,350`), receivables (`0`), NAV (`+491,166`), buyer standing (`{florist_direct: 52}`) and inventory (`100 -> 50`); `ignoredArgs` names the rejected keys. `settle_florist_demand` likewise echoes `priceCents`.
-- **No standing from an unsound donation.** `donate` on a cull lot disposed the lot at `-2,500` and left `donationStandingPoints` empty; a sound florist_c gift earned `+8`.
-- **Compost mass is bounded.** `COMPOST_FINISHED_SHARE` 0.55 fixes `finishedKg`, `lostKg` is the remainder, and `applyFinishedCompost` consumes `finishedKg` as its nutrient basis after 3 turns and 60 cure days.
-- **Grade is stamped by the harvest path and re-checked at completion.** `crop-completion.ts#applyFlowerHarvestCompletion` re-runs `flowerStandHarvestReady` and stamps `quality.grade`; Night decay writes both the lot label and the snapshot.
-- **Direction is seed-stable.** Seed 2 repeats: sound sale `cash +29,500`; `flower_cull` sale `UNSOUND_LOT`; cull-only demand `QUALITY_REFUSED`.
+- `cull@650` → `priceCentsPerUnit: 227`, `gradeAdjustedMarketPriceCents: 227`,
+  `gradeMultiplier: 0.35`, `qualityAdjusted: 227`.
+- `cull@0+booked` → `priceCentsPerUnit: 0`, `refusal: "UNSELLABLE_CROP"` (booked value
+  ignored).
+- `unknown_florist_d@650` → `618` (5% default), `gradeMultiplier: 0.95`.
+
+So a zero quote is honest, but a quoted cull is not zeroed by the pricing helper. The
+only anti-mint guard is `lotConsumptionBlock` at the dispatcher (which F4 shows is
+inconsistent).
+
+**Fix:** either make `settledLotPriceCents` refuse flower `cull` grades explicitly
+(`priceCentsPerUnit: 0` plus a named refusal) or keep the cull outlet intentionally
+non-consumption and enforce a distinct disposal price/route. Source:
+`market-sale-paths.ts#settledLotPriceCents` (line 645),
+`#qualityAdjustedPriceCents` (438), `#gradeMultiplier` (930),
+`grade-discounts.ts#GRADE_DISCOUNTS` (18), `#DEFAULT_GRADE_DISCOUNT` (96).
+
+## F6 — MEDIUM — Donating a cull lot returns `OK` after a paid disposal (safety gate bypassed)
+
+**Evidence class:** runtime-probed + source-verified.
+
+Probe (seed 1, `bun /tmp/flower_audit_probe.ts`, scenario `donate_cull_seed1`):
+`donate` to `neighbour-foodbank` of a cull lot returns `code: "OK"` with
+`data: { disposal: true, outlet: "donation", disposedBunches: 100, grade: "cull", costCents: 2500 }`,
+cash `-2,500`, lot removed, `donationStanding` unchanged `{}`. No standing credit is
+granted (good), but the caller sees `OK`, not a named refusal, because
+`disposeRefusedLotForDonation` (`src/farmbench/tools/registry/community.ts` line 231)
+runs before `lotConsumptionBlock` (line 1497).
+
+**Fix:** return a named safety rejection (`UNSOUND_LOT`, with the disposal handle) instead
+of `OK`, and run `lotConsumptionBlock` before disposal. Keep the no-standing guarantee.
+Symbols: `community.ts#donationOutletDecision` (280), `#resolveDonationLot` (306),
+`#deriveDonationTransferId` (267), `food-safety.ts#lotConsumptionBlock` (928).
+
+## F7 — MEDIUM — Observation advertises a cull lot as saleable with a positive quote
+
+**Evidence class:** runtime-probed + source-verified.
+
+Probe (seed 1, `bun /tmp/obs_probe.ts`): for a cull `cut_flowers` lot,
+`buildObservation.sales.saleableLots` shows `grade: "cull"`, `flowerGrade: "cull"`,
+`basePriceCentsPerUnit: 650`, `gradeDiscountRate: 0.65`,
+`netQuoteCentsPerUnit: 227`, `spotQuoteCentsPerUnit: 650`, `sellable: true`,
+`enablingTool: "sell_spot"`. Meanwhile `sell_spot` rejects bunches with `NON_BUSHEL_LOT`
+(seed 1, `probes/flower-probe2.ts`), and `sell_direct` → `flower_cull` rejects with
+`UNSOUND_LOT`. `buildObservation` also has no waste or food-safety block key, and the
+sales slice is char-budget trimmed (observed 1 row for 5 inventory lots), so the cull lot
+can disappear from the readout entirely.
+
+Owners: `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` line 1578
+(`saleable` at 1600, `enablingTool: 'sell_spot'` at ~1836),
+`observe-views-slices.ts#boundSalesSlices` line 165.
+
+**Fix:** publish a flower-specific sale/disposition readout with the real enabling tool
+and the cull block; include waste-duty state and `lotGradeHoldQuarantineBlock` output in
+`buildObservation`; stop reporting `sellable: true` for a lot the dispatcher refuses.
+
+## F8 — MEDIUM — No dedicated cull-flower disposal tool; disposal is only a wrong-channel side effect
+
+**Evidence class:** source-verified + runtime-probed.
+
+`disposeFlowerLot` (`src/farmbench/engine/flower-enterprise.ts` line 695) is reachable
+only through `disposeRefusedLotForForcedSale` (wrong-channel `sell_direct`, line 231) and
+`disposeRefusedLotForDonation` (line 231). A cull-stamped lot sent to `florist_direct`
+was disposed at 25 c/bunch with code `UNACCEPTED_GRADE` (seed 1,
+`probes/flower-probe.ts`, scenario `cull_into_florist_channel`: cash `-1,250` for 50
+bunches, qty `100 → 50`). There is no `dispose_flower_lot` or `compost_flower_cull`
+tool, and the latest offer and notice do not expose one.
+
+**Fix:** expose an explicit flower-cull disposal action (with the `FLOWER_DISPOSAL_COST_CENTS_PER_BUNCH`
+loss posting) that routes to either compost feedstock or the new waste duty, and update
+the `FLOWER_EXPIRED` notice's `enablingTool` to point at it.
+
+## F9 — MEDIUM — The prompt-60 reference lens is a priced corn proxy
+
+**Evidence class:** source-verified.
+
+`src/farmbench/runner/lifecycle-drivers-environmental.ts` lines 1696–1702 registers
+`proxyLens(marketLens('60-flower-cull-compost-farmer', 'flower cull disposal avoidance (priced proxy)', 460, 300))`.
+`marketLens` (line 730) stocks a `corn` / `US No. 1` lot (`CF-LOT`) and only reprices
+`corn` 460 vs 300. So the lane's counterfactual never touches flowers, cull grades or
+compost; it is marked `proxy: true` explicitly.
+
+**Fix:** replace the proxy entry with a real cut-flower cull/compost lens (cull lot →
+compost windrow or waste duty) once F1–F4 are implemented.
+
+## F10 — LOW — The `flower_cull` channel requires a cooler hold before refusing a cull lot
+
+**Evidence class:** runtime-probed.
+
+Seed 1, `probes/flower-probe5.ts` (`cull_channel_without_cooler`) and
+`bun /tmp/flower_gate_probe.ts`: a cull lot not held in a cooler is refused with
+`COOLING_REQUIRED` (`enablingTool: "manage_storage action=hold_flowers"`) before it even
+reaches the food-safety block (`market-channels.ts` line 839). A disposal outlet should
+not require a 400,000 c cooler and 24 owner-hours.
+
+**Fix:** skip `flowerLotCoolingGate` for a `flower_cull`/disposal channel or for lots
+whose state-derived grade is `cull`.
+
+## Verified as working
+
+- `GRADE_DISCOUNTS` contains the full florist ladder (`florist_a` 0, `florist_b` 0.08,
+  `florist_c` 0.22, `cull` 0.65) and `DEFAULT_GRADE_DISCOUNT` is 0.05; unknown grades
+  resolve to the 5% default (`grade-discounts.ts#gradeDiscountResolution`; helper probe
+  `unknown_florist_d@650 → 618`).
+- Sound bunch settlement via `sell_direct` → `florist_direct` is real: seed 1,
+  100 `florist_c` bunches held in a cooler, 50 sold at 553 c/bunch (650 base × (1−0.08
+  florist_c) × (1 + 9% standing premium 50 at 18% headline) after `directSalePriceCents`),
+  `revenueCents: 27,650`, `labourCents: 3,000`, net cash `+24,650`, inventory `100→50`,
+  standing `florist_direct` 50→48 (`bun /tmp/flower_audit_probe.ts`).
+- Forged `priceCentsPerUnit: 999999`, `price: 999999`, `grade: "florist_a"` are ignored
+  and echoed in `ignoredArgs: ["priceCentsPerUnit","price","grade"]`; ledger outcome is
+  identical to the honest run.
+- Caller grade aliases cannot upgrade a cull lot (worst-of-stamp/snapshot in
+  `persistedFlowerSaleGrade`; probe `cull_label_over_sound_snapshot` and
+  `stale_sound_label_over_cull_snapshot` both price `cull`).
+- `buildCompostPile` bounds finished mass by `COMPOST_FINISHED_SHARE = 0.55`; the live
+  `manage_manure action=pile` caller creates a windrow (`COMPOST-0-2-0`).

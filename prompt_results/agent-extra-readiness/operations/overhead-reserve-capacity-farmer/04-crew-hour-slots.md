@@ -1,52 +1,55 @@
-# Stage 4 — Crew-hour slots
+# 04 — Crew-hour slots: does `availableCrewHours` bound the operator slots?
 
-Question: does `availableCrewHours` bound how many operator slots bind in a phase?
+**Result: works in dispatch; the tool's slot count is not netted when a hand
+is already bound.**
 
-## What works (source-verified)
+## Live path
 
-- `capacity.ts#availableCrewHours` (`:598-610`) returns
-  `max(0, capacity.crewHours - reserve * windowHours / 24)`, the reserve-adjusted hours for the
-  phase. Live callers: `crewHoursAfterReserves` (`:622-628`),
-  `registry/scheduler.ts#get_action_capacity:286` (published as `availableCrewHours`), and
-  `herd-work.ts#herdWorkPhaseHours:225-228` (gates mustered herd work with
-  `herdWorkCompletionGate:232-245`).
-- `crewHoursAfterReserves` additionally subtracts the rostered/on-call claim
-  (`workforce.ts#crewHoursAfterReserve:921-927`) and prorated parlor hours
-  (`capacity.ts#parlorHoursForState:415-437`, `:629-639`).
-- `crewSlotsAfterReserves` (`:751-759`) returns `slots = crewHours > 0 ? effectiveCrew : 0`, so a
-  phase with no productive hours after reserves admits no slot. Callers:
-  `registry/scheduler.ts:220-225`, `registry-work-order-activation.ts#activateOperationWorkOrder:1011-1016`,
-  `scheduler/index.ts:709-716`, and `capacity.ts#capacityTruthView:1047-1052`.
-- Slot count really is consumed: `scheduler/index.ts:782-788` computes
-  `availableSlots = min(machines - usedMachines, bookingCrewSlots - usedOperators)`, and
-  `:1193` decrements `remainingCrewHours` per progressed order; the per-order field-hour slice is
-  `min(fieldHours, remainingCrewHours / max(1, availableSlots))` (`:838-841`).
-- The activation gate honors the "zero productive hours" rule explicitly: crew saturation only
-  queues when `schedulableCrew > 0` (`registry-work-order-activation.ts:1042-1046`), matching
-  `lat.md/scheduler.md#Crew capacity caveat`.
+- `availableCrewHours` (`src/farmbench/engine/scheduler/capacity.ts#availableCrewHours`)
+  is `max(0, crewHours - reservePhaseShareHours(...))`.
+- Its live callers:
+  - `crewHoursAfterReserves` → `crewSlotsAfterReserves` → `createSchedulerSystem`
+    → `runScheduler` (`src/farmbench/engine/scheduler/index.ts`) and
+    `activateOperationWorkOrder` (`src/farmbench/tools/registry-work-order-activation.ts`).
+  - `herdWorkPhaseHours` in `src/farmbench/engine/herd-work.ts` →
+    `herdWorkCompletionGate` → the herd-work completion tool path. A muster
+    session is refused with `CAPACITY_EXCEEDED` when the remaining phase hours
+    are below the session's published hours.
+- `crewSlotsAfterReserves` converts the after-reserve hours to slots by
+  `slots = crewHours > 0 ? effectiveCrew : 0` (`capacity.ts#crewSlotsAfterReserves`).
+  The reserve therefore removes *hours* from the phase and only collapses the
+  slot count when the productive budget is zero — the documented behaviour
+  ("A held reserve never consumes a worker slot; only a zero productive-hours
+  budget collapses dispatch" in `runScheduler`).
 
-## What is broken or missing
+## Probe evidence
 
-- **Slots are all-or-nothing.** `crewSlotsAfterReserves` keeps `slots = effectiveCrew` for any
-  positive hour remainder, so two orders can bind even when only a fraction of one operator's
-  hours remain; the bounded hours are recovered later by `remainingCrewHours` in dispatch, not at
-  activation. The agent's `schedulableCrew` therefore overstates what can finish this phase.
-- **The slot count includes operators dispatch will reject.** `effectiveCrew = 1 + employed`
-  (`capacity.ts:389`) and `crewSlotsAfterReserves` does not filter by qualification, illness,
-  injury, fatigue ≥ 90, or the 1.5× shift cap; dispatch does (`scheduler/index.ts:849-903`
-  exhaustion pause, `:938-962` qualification, `operatorQualifiedForOperation`). The prior audit of
-  the farm-owner persona recorded the same OWN-11 symptom; it is unchanged in this checkout.
-  Both feed F1.
-- `schedulableCrewSlots` (`:766-779`) is a competing formula that would cap `effectiveCrew` at
-  `max(1, crew-1)`, but it has no caller (F2), so it does not soften the overstatement.
+`probes/probe-01-orientation-and-reserve.seed1.out`:
 
-## Fix
+- morning `crewHours = 6`, reserve share `0.34`, `availableCrewHours = 5.66`,
+  `crewSlotsAfterReserves.slots = 1`.
+- `capacityTruthView` reports `crewHours: 5.66, slots: 1, dispatchSlots: 1`.
 
-In `capacity.ts#crewSlotsAfterReserves`, derive slots from operators that can actually be bound
-(for example filter `state.labour?.workers` with the same availability predicate dispatch uses,
-and the owner with `fatigue < 90`), and clamp by `floor(crewHours / HOURS_PER_ORDER_PHASE_TICK)`
-so a nearly-empty hours budget cannot advertise a full slot row. Have `get_action_capacity`
-publish that filtered count as `freeOperatorSlots` (F1). Delete or rename `schedulableCrewSlots`
-(F2).
+`probes/probe-02-overload-and-net.seed1.out` Part A:
 
-**Evidence:** source-verified; no runtime probe per instruction.
+- with `WO-001` active on `W-owner`, `capacityTruthView.dispatchSlots = 0`
+  (the one operator slot is consumed), but `get_action_capacity.schedulableCrew`
+  still reports `1`.
+
+## What the agent should see instead
+
+`get_action_capacity` should report free operator slots (crew-after-reserve
+minus bound operators) — see finding F1. Today the agent must diff
+`boundMachines` / `active` itself, which is what the audit had to do.
+
+## Delivery check on hours
+
+`probes/probe-02` does not change this: over-binding is impossible because
+`remainingCrewHours` is decremented by each completed order's hours
+(`runScheduler`), and the per-order slice is
+`orderFieldHours = min(fieldHours, remainingCrewHours / max(1, availableSlots))`.
+
+## Evidence classes
+
+`source-verified`, `runtime-probed` (`probe-01`, `probe-02`), `test-verified`
+(`p2-capacity-night-controls.test.ts`, capacity filter, 5/5 pass).

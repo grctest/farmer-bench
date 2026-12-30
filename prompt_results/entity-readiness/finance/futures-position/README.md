@@ -1,42 +1,106 @@
-# Futures position — entity readiness audit
+# Futures position — FarmBench individual-entity audit
 
-Prompt: `prompts/plan-prompt/finance-05-futures-position.md`. Audit date: 2026-12-18. Re-derived source-first from the current `src/`, `lat.md/` design docs, root `README.md` and `CHANGELOG.md`. Prior content in this folder was treated as a historical lead only; no prior claim was accepted as current status.
+Audit of the single `futures position` instrument (`Futures`, a marked-to-market
+futures position with margin) for `prompts/plan-prompt/finance-05-futures-position.md`,
+re-derived from current source on 2026-12-29.
 
 ## Verdict
 
-| Axis | Verdict |
-|---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partially functional** — the full engine loop is live in current source: state-derived terms, cash-funded opening, engine-quote marks, `max(0, margin+P&L)` settlement, maintenance floor with a 3-night cure path and forced liquidation, cash-settled expiry, balanced ledger postings, NAV margin/payable buckets and dedicated readouts. Six source-verified gaps remain: count-based position ids, a dead `crop_id` alias on the opening tool, a margin-call cure-by deadline missing from the deadline wall, processor-vs-broker standing attribution, a `deliveryDays` argument omitted from a closed read schema, and observation-slice/type drift. |
-| Economic viability | **Not verifiable** — no authorized fixed-seed dispatcher probe was run and no runtime success is claimed. Source arithmetic only: a same-instant open/close is flat on the mark but pays two exchange fees (1 bp per side, 1c minimum), and a deferred quote accrues 0.6 bps/day of carry, so gross P&L must clear carry plus both fees to be positive. |
+**Partially functional**
 
-Persona record: seed `1`, default/standard ruleset, standard opening scenario, 365-day horizon (1,460 ticks). Fixed-seed dispatcher probe **skipped** (no operator authorization); runtime **not re-probed**. Committed scripts are dated artifacts, not current-behavior proof.
+- **Technical support:** the core instrument loop exists end to end in source —
+  six registered tools (`buy_futures`, `close_position`, `roll_futures`,
+  `deposit_futures_margin`, `get_futures_positions`, `get_futures_curve`),
+  term-structure entry/exit pricing, single-sourced margin/carry constants,
+  a balanced `futuresSettlementEntries` posting, nightly mark-to-market,
+  expiry settlement, a three-night margin-call cure window with a live
+  `deposit_futures_margin` path, NAV inclusion, and persisted-state invariants.
+  Three defects still break the advertised contract: the cure tool's ordinary
+  rejection code is unregistered (turning it into a `HARNESS_ERROR`), a
+  recovered position keeps a stale margin-call deadline, and the default
+  observation prunes the `marketPositions` slice so an active margin call is
+  not visible without an explicit read.
+- **Economic result:** not established by this pass. No fixed-seed
+  365-day dispatcher run was executed (source-only audit); committed 2026-12
+  probe artifacts are treated as historical and were not replayed.
+- **Evidence classes used:** `source-verified` for every current claim;
+  `committed-artifact` only where a historical probe is cited; no
+  `runtime-probed` claims.
 
-## Resolved since prior audit
+## Fixed persona, seed and horizon
 
-- **FUT-01** (displayed maintenance floor omitted the standing uplift) — **resolved**: `get_futures_positions` calls `futuresMaintenanceFloorCents` (`src/farmbench/tools/registry/quotes.ts#getFuturesPositions`, line 706).
-- **FUT-02** (cross-year expiry deadline) — **resolved**: `namedDeadlines` pushes expiry with absolute `expiryYearIndex`/`expiryDay` (`src/farmbench/engine/observe-alerts.ts#namedDeadlines`, lines 684–692). Do not re-report.
-- **Prior "FUT-C"** ("margin-call deadline ignores the year") — **resolved in current source**: `enforceFuturesMaintenance` now reads `marginCallYearIndex` and tests `clock.yearIndex !== position.marginCallYearIndex || clock.day >= position.marginCallDeadlineDay` (`src/farmbench/engine/market-system.ts#enforceFuturesMaintenance`, lines 1364–1367). Do not re-report.
-- **FUT-03** — confirmed caveat, not a defect: `_MAINTENANCE_MARGIN_RATE`, `_CARRY_BPS_PER_DAY`, `_CONVERGENCE_DAYS` are aliases forwarding to published constants (`src/farmbench/engine/markets.ts`, lines 156–158); `FUTURES_CONVERGENCE_DAYS` is published-compatibility only and has no live math caller.
-- **Verified present**: `futuresSettlementEntries` pays `max(0, margin+P&L)` and books loss past margin to `accounts_payable` (`src/farmbench/engine/market-system.ts`, lines 1180–1222).
+- Seed: `3` (the published fallback seed; `scenario-library.ts#LENS_COUNTERFACTUAL_FALLBACK_SEED`).
+- Ruleset: `standard` (`difficulty: standard`, no realism/perturbation seams).
+- Opening scenario: canonical `standard` (`buildOpeningState(catalog, 'standard')`;
+  clock `yearIndex 0, day 1, morning, ticks 0`; opening cash 10,000,000¢).
+- Horizon: 365 days = 1,460 ticks (morning/afternoon/evening interactive, night
+  close; 4 phases per day).
+- Agent loop: read terms → open a cash-margined hedge → honour the nightly
+  mark and any margin call → close, roll or let it expire → read NAV and
+  standing. The futures position is financial state, not a hedging strategy.
 
-## Findings summary
+## Stage verdicts
 
-| ID | Severity | Finding |
+| Stage | Document | Verdict |
 |---|---|---|
-| FUT-04 | Medium | Count-based futures position ids can collide after a close; no uniqueness invariant catches it |
-| FUT-05 | Medium | `buy_futures` ignores the `crop_id`/`cropId` spelling admitted by its schema |
-| FUT-06 | Medium | Margin-call cure-by deadline is absent from the deadline wall |
-| FUT-07 | Low | Maintenance floor attributed to processor standing; no futures-side standing writer |
-| FUT-08 | Low | `get_futures_curve` closed schema omits the handler's `deliveryDays` argument |
-| FUT-09 | Low | Observation slice/type drift plus a misleading `enablingTool` on open positions |
+| 1. Identity and terms | [stage-1-identity-and-terms.md](stage-1-identity-and-terms.md) | Fully functional (source) |
+| 2. Opening and eligibility | [stage-2-opening-and-eligibility.md](stage-2-opening-and-eligibility.md) | Partially functional |
+| 3. Pricing and settlement math | [stage-3-pricing-and-settlement-math.md](stage-3-pricing-and-settlement-math.md) | Fully functional (math); partial settlement edges |
+| 4. Nightly life and deadlines | [stage-4-nightly-life-and-deadlines.md](stage-4-nightly-life-and-deadlines.md) | Partially functional |
+| 5. Cross-instrument gates | [stage-5-cross-instrument-gates.md](stage-5-cross-instrument-gates.md) | Partially functional (margin/covenant accounting) |
+| 6. Reputation and standing | [stage-6-reputation-and-standing.md](stage-6-reputation-and-standing.md) | Partially functional |
+| 7. Observation and alerts | [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md) | Partially functional |
+| 8. Failure modes and recovery | [stage-8-failure-modes-and-recovery.md](stage-8-failure-modes-and-recovery.md) | Partially functional |
+| 9. Profit, invariants and repeatability | [stage-9-profit-invariants-repeatability.md](stage-9-profit-invariants-repeatability.md) | Not verifiable (economics); source-verified for invariants |
 
-Critical 0 · High 0 · Medium 3 · Low 3.
+## Severity summary
 
-## Documents
+| Id | Severity | Finding |
+|---|---|---|
+| FUT-04 | High | `deposit_futures_margin` returns unregistered `INVALID_DEPOSIT`, which the dispatcher converts to `HARNESS_ERROR` |
+| FUT-05 | Medium | `get_futures_curve` schema rejects the handler's `crop` and `deliveryDays` arguments |
+| FUT-06 | Medium | A futures position that recovers above maintenance keeps its stale margin-call deadline |
+| FUT-07 | Medium | Margin-call cure window is truncated at the crop-year boundary |
+| FUT-08 | Medium | Default observation prunes `sales.marketPositions`, hiding an active margin call |
+| FUT-09 | Medium | A forced futures liquidation records no reputation/default consequence |
+| FUT-10 | Medium | Open futures margin is excluded from covenant current assets / working capital |
+| FUT-11 | Low | Expiry and forced liquidation omit the close-side exchange fee |
+| FUT-12 | Low | Declared `priceCentsPerBu` is accepted and silently ignored on `buy_futures` |
+| FUT-13 | Low | `get_futures_positions` always points at `close_position`, even on an empty book |
+| FUT-14 | Low | The observation's per-position `enablingTool` is `buy_futures` even while a position is open |
+| FUT-15 | Low | `buy_futures` defaults `deliveryDay` to today, expiring the same Night |
+| FUT-16 | Low | Uncovered futures loss sits in `accounts_payable` with no payable-wall row or repayment path |
+| FUT-17 | Low | `buy_futures` declares `crop_id` but only reads `crop` |
+| FUT-18 | Low | `quantityBu` accepts fractional bushels (no integer check) |
+| FUT-19 | Low | Stale `FuturesPosition` docstring says 4% maintenance |
+| FUT-20 | Low | `nightlyPositionMarks` has only test callers |
 
-[stage-1-identity-and-terms.md](stage-1-identity-and-terms.md) · [stage-2-opening-and-eligibility.md](stage-2-opening-and-eligibility.md) · [stage-3-pricing-and-settlement-math.md](stage-3-pricing-and-settlement-math.md) · [stage-4-nightly-life-and-deadlines.md](stage-4-nightly-life-and-deadlines.md) · [stage-5-cross-instrument-gates.md](stage-5-cross-instrument-gates.md) · [stage-6-reputation-and-standing.md](stage-6-reputation-and-standing.md) · [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md) · [stage-8-failure-modes-and-recovery.md](stage-8-failure-modes-and-recovery.md) · [stage-9-profit-invariants-repeatability.md](stage-9-profit-invariants-repeatability.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+Full detail, exact fixes, and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
+Method and limitations: [verification.md](verification.md).
 
-## Key source anchors
+## Report contents
 
-`src/farmbench/engine/markets.ts#FUTURES_INITIAL_MARGIN_RATE` (0.08), `#FUTURES_MAINTENANCE_MARGIN_RATE` (0.06), `#FUTURES_CARRY_BPS_PER_DAY` (0.6), `#FUTURES_CONVERGENCE_DAYS` (120), `#futuresQuoteCents`, `#futuresMarkPriceCents`, `#postExchangeFee` · `src/farmbench/engine/market-system.ts#futuresSettlementEntries`, `#futuresMaintenanceFloorCents`, `#depositFuturesMargin`, `#FUTURES_MARGIN_CURE_DAYS`, `#FUTURES_MARGIN_ENABLING_TOOL`, `#enforceFuturesMaintenance`, `#settleExpiredFutures`, `#nightlyPositionMarks`, `#futuresMarginAssetCents` · `src/farmbench/tools/registry/markets.ts#buy_futures`, `#close_position`, `#deposit_futures_margin` · `src/farmbench/tools/registry/quotes.ts#get_futures_curve`, `#getFuturesPositions`.
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-1-identity-and-terms.md](stage-1-identity-and-terms.md)
+- [stage-2-opening-and-eligibility.md](stage-2-opening-and-eligibility.md)
+- [stage-3-pricing-and-settlement-math.md](stage-3-pricing-and-settlement-math.md)
+- [stage-4-nightly-life-and-deadlines.md](stage-4-nightly-life-and-deadlines.md)
+- [stage-5-cross-instrument-gates.md](stage-5-cross-instrument-gates.md)
+- [stage-6-reputation-and-standing.md](stage-6-reputation-and-standing.md)
+- [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md)
+- [stage-8-failure-modes-and-recovery.md](stage-8-failure-modes-and-recovery.md)
+- [stage-9-profit-invariants-repeatability.md](stage-9-profit-invariants-repeatability.md)
+
+## Method
+
+- Read all non-test Markdown under `lat.md/` (excluding `tests/**` and `.cache/**`),
+  root `README.md` and `CHANGELOG.md`; treated `lat.md/tool-catalog.md`,
+  `tool-plumbing.md` and `tools.md` as the current implementation map.
+- Re-derived the live path from `TOOL_REGISTRY` → `providerVisibleTools` /
+  `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` /
+  `normalizeToolArgKeys` → `invokeToolCore` → handler → engine mutation →
+  Night caller → observation → scoring → invariants.
+- Did not run `bun test`, the full check chain, or any live model provider, and
+  did not run a fixed-seed dispatcher probe (no operator authorization).
+- No source, test, catalog, configuration or `lat.md/` file was modified.

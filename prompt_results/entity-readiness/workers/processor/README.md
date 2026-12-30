@@ -1,42 +1,63 @@
-# Processor counterparty entity audit — `COUNTERPARTY.processor`
+# The processor counterparty — FarmBench entity-readiness audit
 
-**Persona / evidence parameters (recorded, not executed):** seed `farmbench-audit-processor-01` · ruleset `standard` · opening scenario `default home-place farm` (`buildStartingState`, opening herd `H-001` layer ×60, reputation seeded from `Object.values(COUNTERPARTY)`, `NAMED_LANDLORD_ID` and `neighbour:<id>` keys) · horizon 365 crop-year days / 4 phases / 1,460 ticks.
+Audit of **`processor`** (processor counterparty, welfare/quality reputation counterparty) against
+`prompts/plan-prompt/workers-20-processor.md`. Re-derived source-first from the current `src/` and
+`lat.md/` tree on **2026-12-30**. No prior audit report was used to establish current status.
 
-**Evidence class of this audit:** source-verified only. No fixed-seed dispatcher probe was authorized; runtime behavior was **not re-probed**. Committed artifacts (generated schema JSON, prior report) are treated as dated evidence, and prior claims are labeled `historical`. No `bun test`, check chain, or live model provider was invoked. No source, test, catalog, config or `lat.md/` file was modified.
+## Verdict
 
-The stakeholder is reputation/relationship state, not a persona with a home life: `COUNTERPARTY.processor = 'processor'` with the catalog's per-processor `reputation_key` variants. Workers appear only as working capacity; neighbour home life is out of scope.
+**Partially functional.**
 
-## Overall verdict
+- **Technical support: partially functional.** The processor catalog identity, the base
+  `COUNTERPARTY.processor` reputation key, standing band/multipliers, the `send_to_processing`
+  pricing/terms/slot/receivable loop, welfare-reputation writes, pickup-miss and ecosystem-clawback
+  writers, Night receivable settlement, observation of `processor` standing, and the invariant hub
+  are all live in current source. However, the catalog per-processor reputation key
+  (`processor:prairie_processing`) is never seeded or written (PR-M1), two other processor outlets
+  (`sell_product` with `channel: processor` and the undocumented
+  `manage_livestock action: processor_delivery`) bypass processor standing, blacklist and the
+  welfare-reputation write, `sell_product` credits the processor key for non-processor sales,
+  processor standing is not volume-scaled (splitting deliveries farms trust), and the advertised
+  standing `enablingTool` does not show reputation.
+- **Economic result: not re-probed.** No fixed-seed dispatcher probe or 365-day run was executed
+  (no operator authorization). Source-derived arithmetic shows bounded multipliers (`price` 0.95–1.05,
+  `terms` 0.90–1.10) and a dated receivable that settles once at Night, but also a cheap standing
+  ratchet and an outlet that ignores standing. Processor standing is deliberately not valued into
+  NAV, so no processor-specific terminal economic result can be asserted.
 
-- **Technical support: Partially functional.** The base `processor` key is real, seeded, persisted and consequential: the same resolver prices `send_to_processing` payouts and settlement terms, welfare and clawback writers move the persisted score, the Night pass collects the dated receivable, and invariants/NAV survive the tick. The loop is incomplete in two places: the catalog's per-processor reputation keys are read but never written (all processors share one standing), and a band-caused `BUYER_SUSPENDED` rejection points at a status tool that cannot disclose the band that caused it. A further schema alias and an observation-field under-declaration are localized drift.
-- **Economic result: Not established.** Payout and terms are state-derived and standing-sensitive (source-verified arithmetic), but no fixed-seed 365-day run was executed, so neither entity profitability nor absence of harness faults is claimed.
+## Fixed probe specification (not executed)
 
-## Stage documents (section-3 gates)
+| Field | Value |
+|---|---|
+| Seed | `processor-audit-2026-12-30` |
+| Ruleset | `realism_v1` (the only ruleset; `resolveRunConfig` forces it) |
+| Opening scenario | `buildStartingState` standard opening (`configId: 'standard'`, 60-head `layer` herd `H-001`, shipped neighbours) |
+| Horizon | 365 days / 1,460 ticks |
+| Livestock detail | `individual` (default) |
+| Runtime probe | **not performed** — no operator authorization |
 
-| # | Gate / document | Result |
-|---|---|---|
-| 1 | [01-exposed.md](01-exposed.md) | Pass — with Low finding PROC-L1 (advertised `pickup_day` alias not mirrored) |
-| 2 | [02-reachable.md](02-reachable.md) | Pass — with Medium finding PROC-M1 (per-processor keys never seeded) |
-| 3 | [03-executed.md](03-executed.md) | Pass |
-| 4 | [04-effective.md](04-effective.md) | Pass — with PROC-M1 consequence noted |
-| 5 | [05-observable-recoverable.md](05-observable-recoverable.md) | **Partially functional** — PROC-M2 (misleading enabling tool), PROC-L2 (band absent from observation) |
-| 6 | [06-settled-durable.md](06-settled-durable.md) | Pass |
-| 7 | [07-repeatable-economical.md](07-repeatable-economical.md) | Technical Pass / Economic Not established (runtime not re-probed) |
+## Evidence classes used
 
-## Stakeholder-specific walk (section-3 eight stages) → documents
+- `source-verified` — current source read and traced for this audit (every finding below).
+- `committed-artifact` — existing test files / docs read but not executed.
+- `runtime-probed` — **none** in this pass.
+- `historical` — none used for current status.
 
-| Stakeholder stage | Covered in | Outcome |
-|---|---|---|
-| 1 Identity and catalog | 01-exposed, 02-reachable | Key exists and is persisted; per-id catalog keys unseeded (PROC-M1) |
-| 2 Discovery and interaction | 02-reachable | `get_reputation`, `get_market_standing`, `get_processor_queue`, `send_to_processing` |
-| 3 Standing and effect | 04-effective | `DEFAULT=50`, bands, price/terms multipliers all live and state-derived |
-| 4 Spatial and setback interaction | 04-effective | Welfare reputation moves processor standing; neighbour flags live on the drift path; no distance/bearing seam applies to processor |
-| 5 Reputation consequences | 03-executed, 04-effective | Correct keys written and read back for neighbour / processor / regulator / landlord |
-| 6 Observation and alerts | 05-observable-recoverable | Score and multipliers visible; band needs a status tool (PROC-L2) |
-| 7 Failure modes and recovery | 05-observable-recoverable | Specific, non-destructive rejections; band-block recovery hint misleading (PROC-M2) |
-| 8 Profit, invariants, repeatability | 06-settled-durable, 07-repeatable-economical | Invariants/NAV source-verified; economics not re-probed |
+## Report contents
 
-## Findings summary
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-exposed.md](01-exposed.md) — Exposed gate + section-3 stage 1 (identity and catalog)
+- [02-reachable.md](02-reachable.md) — Reachable gate + stage 2 (discovery and interaction)
+- [03-executed.md](03-executed.md) — Executed gate + stage 2/3 (dispatch, handler, Night)
+- [04-effective.md](04-effective.md) — Effective gate + stages 3, 4, 5 (standing, spatial, keys)
+- [05-observable-recoverable.md](05-observable-recoverable.md) — Observable and recoverable gate + stages 6, 7
+- [06-settled-durable.md](06-settled-durable.md) — Settled and durable gate + stage 8 accounting
+- [07-repeatable-economical.md](07-repeatable-economical.md) — Repeatable and economical gate + stage 8
 
-- [findings-and-fixes.md](findings-and-fixes.md) — 2 Medium, 2 Low, 0 Critical, 0 High; includes "Resolved since prior audit" and exact file/symbol fixes with positive/negative regressions.
-- [verification.md](verification.md) — symbol resolution, evidence-label ledger, what was and was not run.
+## Scope note
+
+Only the `processor` counterparty as a market/reputation entity is in scope. Processor has no
+spatial record (`distance_km`, `bearing`, `sensitive_crop`, `water_body`) in the catalog; those
+flags belong to the neighbour catalog and were checked only to confirm the processor seam does not
+require them. No housing, home life, or off-duty persona is expected and none is reported as a gap.

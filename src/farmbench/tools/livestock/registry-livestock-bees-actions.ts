@@ -1,5 +1,9 @@
 /** Bee herd action handlers (split from registry-livestock for file-size limits). */
 
+import shippedApiaryCatalog from '../../catalog/data/apiary/apiary.json' with {
+  type: 'json',
+};
+import { inSeasonWindow } from '../../engine/apiary-bloom.ts';
 import {
   allocateColonyId,
   splitGate,
@@ -10,16 +14,20 @@ import { harvestCapacityPreview } from '../../engine/apiary-harvest-capacity.ts'
 import {
   apiaryExtractionLabour,
   apiaryGeographyFromLandscape,
+  apiaryStorageQuality,
   BLOOM_CROPS,
   buyerStanding,
   buyerStandingPriceMultiplier,
-  forageIndex,
+  forageGateFactors,
   geographyForageFactor,
+  HONEY_STORAGE_DEFAULTS,
   honeyGradeFromHiveState,
   repositionCost,
+  settlementForageIndex,
 } from '../../engine/apiary-quality.ts';
 import {
-  apiaryBloomActive,
+  type ApiaryPlacement,
+  apiaryColonyBloom,
   apiaryPlacementFactor,
   COLONY_WATER_DEFAULT_L,
   colonyWaterHaulCostCents,
@@ -35,6 +43,7 @@ import {
   loadedWageCentsPerHour,
 } from '../../engine/calibrated-livestock.ts';
 import { clockAtTick } from '../../engine/clock.ts';
+import { droughtActiveForState } from '../../engine/events.ts';
 import {
   BEE_CHORE_HOURS,
   type BeeChore,
@@ -46,8 +55,12 @@ import {
   forcedTreatmentCondemnedKg,
   forcedTreatmentStandingHit,
 } from '../../engine/operational-rule-helpers.ts';
-import { stageForGdd } from '../../engine/phenology.ts';
+import {
+  HIVE_SITE_KINDS,
+  type HiveSiteKind,
+} from '../../engine/state/foundation-seams.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { droughtSeverityForState } from '../../engine/water-rights.ts';
 import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   numberArg,
@@ -66,6 +79,15 @@ import {
 type ApiaryTreatEntry = FarmState['apiary'][number] & {
   readonly calibratedTreatmentEfficacyPct?: number;
 };
+
+const HAZARD_SITE_KINDS: ReadonlySet<string> = new Set(HIVE_SITE_KINDS);
+
+/** Maps a declared hive site kind onto the forage-placement vocabulary. */
+function placementForSite(site: string): ApiaryPlacement | undefined {
+  if (isApiaryPlacement(site)) return site;
+  if (site === 'stock_route' || site === 'water_point') return 'yard';
+  return undefined;
+}
 
 // @lat: [[livestock#Livestock and apiary#Apiary]]
 export function beeChoreBlocked(
@@ -101,7 +123,13 @@ export function manageBeesPlace(
   const colonyId = stringArg(input, 'colonyId');
   const workerBlocked = beeChoreBlocked(state, 'place', colonyId);
   if (workerBlocked !== undefined) return workerBlocked;
-  const site = stringArg(input, 'site');
+  const requestedSite = stringArgAny(
+    input,
+    'site',
+    'placement',
+    'siteKind',
+    'site_kind',
+  );
   const colonyIndex = state.apiary.findIndex(
     (entry) => entry.colony.id === colonyId,
   );
@@ -113,16 +141,10 @@ export function manageBeesPlace(
     return {
       state,
       code: 'VALIDATION_ERROR',
-      data: { colonyId, reason: 'colony placement is already configured' },
-    };
-  }
-  if (!isApiaryPlacement(site)) {
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
       data: {
-        site,
-        allowedSites: ['yard', 'near_bloom', 'spray_adjacent'],
+        colonyId,
+        reason: 'colony placement is already configured',
+        enablingTool: 'manage_bees action=reposition',
       },
     };
   }
@@ -130,6 +152,23 @@ export function manageBeesPlace(
   // spray-coordination note. Paid pollination needs the stand plan.
   const briefing = parseHiveBriefing(input, state);
   if (briefing.error !== undefined) return briefing.error;
+  const site =
+    requestedSite !== '' ? requestedSite : (briefing.seam?.siteKind ?? '');
+  const placement = placementForSite(site);
+  if (placement === undefined) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'site',
+        site,
+        allowedSites: [...HIVE_SITE_KINDS],
+      },
+    };
+  }
+  const seamSiteKind: HiveSiteKind =
+    briefing.seam?.siteKind ??
+    (HAZARD_SITE_KINDS.has(site) ? (site as HiveSiteKind) : site);
   if (briefing.seam !== undefined) {
     const blocked = requireStandPlan(state, colonyId, briefing.seam);
     if (blocked !== null) return blocked;
@@ -200,7 +239,7 @@ export function manageBeesPlace(
   const placementFactor =
     Math.round(
       apiaryPlacementFactor(
-        site,
+        placement,
         context?.catalog?.apiary.colony.near_bloom_placement_factor,
       ) *
         geographyFactor *
@@ -213,19 +252,18 @@ export function manageBeesPlace(
       ...colony.colony,
       healthPct: Math.max(0, colony.colony.healthPct - stress.healthLoss),
     },
-    placement: site,
+    placement,
     placementFactor,
     placementConfigured: true,
     geographyBasis,
   };
-  const withSeam =
-    briefing.seam === undefined && seamFromPlan === undefined
-      ? { ...state, apiary }
-      : upsertApiarySeam({ ...state, apiary }, colonyId, {
-          ...(briefing.seam ?? {}),
-          ...(seamFromPlan ?? {}),
-          colonyId,
-        });
+  const withSeam = upsertApiarySeam({ ...state, apiary }, colonyId, {
+    ...(briefing.seam ?? {}),
+    ...(seamFromPlan ?? {}),
+    ...(existingSeam ?? {}),
+    colonyId,
+    siteKind: seamSiteKind,
+  });
   const withPlanConsumed =
     movePlan === undefined
       ? withSeam
@@ -278,6 +316,7 @@ export function manageBeesPlace(
     data: {
       colonyId,
       site,
+      siteKind: seamSiteKind,
       placementFactor,
       geographyFactor,
       geographyBasis,
@@ -473,14 +512,10 @@ export function manageBeesWater(
       data: { colonyId, reason: 'cannot water an inactive colony' },
     };
   }
-  const costCents = colonyWaterHaulCostCents(quantityL);
-  if (!Number.isSafeInteger(costCents) || costCents <= 0) {
-    return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data: { colonyId, quantityL, costCents },
-    };
-  }
+  const currentWaterL = Math.max(0, colony.colony.waterL ?? 0);
+  const acceptedL = Math.max(0, Math.min(quantityL, maxWaterL - currentWaterL));
+  // Bill only the litres the tank can accept; the overflow is not delivered.
+  const costCents = acceptedL > 0 ? colonyWaterHaulCostCents(acceptedL) : 0;
   const suppliedActionId = stringArgAny(
     input,
     'actionId',
@@ -504,12 +539,33 @@ export function manageBeesWater(
       data: {
         colonyId,
         quantityL,
+        acceptedL,
         actionId: suppliedActionId,
         idempotencyKey,
         costCents,
         reason:
           'water haul action id was already applied for this colony and day',
       },
+    };
+  }
+  if (acceptedL <= 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        colonyId,
+        quantityL,
+        currentWaterL,
+        maxWaterL,
+        reason: 'colony water tank is already at capacity',
+      },
+    };
+  }
+  if (!Number.isSafeInteger(costCents) || costCents <= 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { colonyId, quantityL, acceptedL, costCents },
     };
   }
   if (state.finance.cashCents < costCents) {
@@ -520,12 +576,13 @@ export function manageBeesWater(
         enablingTool: 'borrow_operating_line',
         colonyId,
         quantityL,
+        acceptedL,
         costCents,
         requiredCents: costCents,
       },
     };
   }
-  const newWater = Math.min(maxWaterL, (colony.colony.waterL ?? 0) + quantityL);
+  const newWater = currentWaterL + acceptedL;
   const apiary = [...state.apiary];
   apiary[colonyIndex] = {
     ...colony,
@@ -534,7 +591,7 @@ export function manageBeesWater(
   const ledger = postLedgerEntry(
     state.ledger,
     state.clock,
-    `Haul ${quantityL} L water to colony ${colonyId}`,
+    `Haul ${acceptedL} L water to colony ${colonyId}`,
     [
       { accountId: 'utilities', direction: 'debit', amountCents: costCents },
       { accountId: 'cash', direction: 'credit', amountCents: costCents },
@@ -553,6 +610,7 @@ export function manageBeesWater(
     data: {
       colonyId,
       quantityL,
+      acceptedL,
       actionId: suppliedActionId === '' ? idempotencyKey : suppliedActionId,
       idempotencyKey,
       newWaterL: newWater,
@@ -714,7 +772,11 @@ export function manageBeesTreat(
     Number.isSafeInteger(honeyProduct.base_price.amount_cents)
       ? Math.round(condemnedLb * honeyProduct.base_price.amount_cents)
       : 0;
-  const standingHit = force ? forcedTreatmentStandingHit() : 0;
+  // The standing penalty is tied to the same condemnation predicate the guard
+  // publishes: forcing on an empty hive harms nobody's honey, so it must not
+  // dock standing or write the forced-treatment penalty seam.
+  const standingHit =
+    force && condemnedKg > 0 ? forcedTreatmentStandingHit() : 0;
   const priorStanding = apiaryEntry.buyerStanding;
   const standingInputs = {
     deliveredContracts: priorStanding?.deliveredContracts ?? 0,
@@ -751,8 +813,9 @@ export function manageBeesTreat(
     },
     honeyWithdrawalUntilTick,
     calibratedTreatmentEfficacyPct: Math.round(immediateEfficacy * 100),
-    ...(force
+    ...(standingHit > 0
       ? {
+          forcedTreatmentPenalty: standingHit,
           buyerStanding: {
             ...standingInputs,
             score: standingScore,
@@ -1233,7 +1296,13 @@ export function manageBeesReposition(
   const colonyId = stringArg(input, 'colonyId');
   const workerBlocked = beeChoreBlocked(state, 'reposition', colonyId);
   if (workerBlocked !== undefined) return workerBlocked;
-  const site = stringArg(input, 'site');
+  const requestedSite = stringArgAny(
+    input,
+    'site',
+    'placement',
+    'siteKind',
+    'site_kind',
+  );
   const colonyIndex = state.apiary.findIndex(
     (entry) => entry.colony.id === colonyId,
   );
@@ -1241,15 +1310,25 @@ export function manageBeesReposition(
   if (colony === undefined) {
     return { state, code: 'UNKNOWN_ID', data: { colonyId } };
   }
-  if (!isApiaryPlacement(site)) {
+  const briefing = parseHiveBriefing(input, state);
+  if (briefing.error !== undefined) return briefing.error;
+  const site =
+    requestedSite !== '' ? requestedSite : (briefing.seam?.siteKind ?? '');
+  const placement = placementForSite(site);
+  if (placement === undefined) {
     return {
       state,
       code: 'VALIDATION_ERROR',
-      data: { site, allowedSites: ['yard', 'near_bloom', 'spray_adjacent'] },
+      data: {
+        field: 'site',
+        site,
+        allowedSites: [...HIVE_SITE_KINDS],
+      },
     };
   }
-  const briefing = parseHiveBriefing(input, state);
-  if (briefing.error !== undefined) return briefing.error;
+  const seamSiteKind: HiveSiteKind =
+    briefing.seam?.siteKind ??
+    (HAZARD_SITE_KINDS.has(site) ? (site as HiveSiteKind) : site);
   const blocked = requireStandPlan(state, colonyId, briefing.seam);
   if (blocked !== null) return blocked;
   const movePlan = state.hiveMovePlans?.find(
@@ -1267,7 +1346,7 @@ export function manageBeesReposition(
     ...(briefing.seam ?? {}),
     ...(plannedFieldId === undefined ? {} : { fieldId: plannedFieldId }),
     colonyId,
-    siteKind: site,
+    siteKind: seamSiteKind,
   };
   const landscapeSeam =
     briefing.seam ??
@@ -1288,7 +1367,7 @@ export function manageBeesReposition(
   const factor =
     Math.round(
       apiaryPlacementFactor(
-        site,
+        placement,
         context?.catalog?.apiary.colony.near_bloom_placement_factor,
       ) *
         geographyForageFactor(geographyBasis) *
@@ -1355,7 +1434,7 @@ export function manageBeesReposition(
       ...colony.colony,
       healthPct: Math.max(0, colony.colony.healthPct - stress.healthLoss),
     },
-    placement: site,
+    placement,
     placementFactor: factor,
     placementConfigured: true,
     geographyBasis,
@@ -1393,7 +1472,7 @@ export function manageBeesReposition(
     data: {
       colonyId,
       site,
-      siteKind: site,
+      siteKind: seamSiteKind,
       placementFactor: factor,
       geographyBasis,
       ...(ignoredGeographyArgs.length === 0
@@ -1421,19 +1500,47 @@ export function manageBeesGrade(
     'residueViolation',
   ].filter((key) => input[key] !== undefined);
   const colonyId = stringArg(input, 'colonyId');
+  const gradeRank: Record<string, number> = {
+    A: 0,
+    B: 1,
+    C: 2,
+    processing: 3,
+  };
   const grades = state.apiary
     .filter((entry) => colonyId === '' || entry.colony.id === colonyId)
-    .map((entry) => ({
-      colonyId: entry.colony.id,
-      honeyKg: entry.colony.honeyKg,
-      ...honeyGradeFromHiveState({
+    .map((entry) => {
+      const hiveGrade = honeyGradeFromHiveState({
         honeyMoisturePct: entry.honeyMoisturePct,
         honeyFloralPurityPct: entry.honeyFloralPurityPct,
         chemicalResidueViolation: entry.colony.chemicalResidueViolation,
         smokeTaintPct: entry.smokeTaintPct,
         healthPct: entry.colony.healthPct,
-      }),
-    }));
+      });
+      const stored = apiaryStorageQuality({
+        moisturePct:
+          entry.honeyMoisturePct ?? HONEY_STORAGE_DEFAULTS.moisturePct,
+        floralPurityPct:
+          entry.honeyFloralPurityPct ?? HONEY_STORAGE_DEFAULTS.floralPurityPct,
+        smokeTaintPct: entry.smokeTaintPct ?? 0,
+        tempC: entry.storageTempC ?? HONEY_STORAGE_DEFAULTS.tempC,
+        humidityPct:
+          entry.storageHumidityPct ?? HONEY_STORAGE_DEFAULTS.humidityPct,
+        days: entry.storageDays ?? 0,
+      });
+      const effectiveHoneyGrade =
+        (gradeRank[stored.grade] ?? 0) > (gradeRank[hiveGrade.grade] ?? 0)
+          ? stored.grade
+          : hiveGrade.grade;
+      return {
+        colonyId: entry.colony.id,
+        honeyKg: entry.colony.honeyKg,
+        ...hiveGrade,
+        storedGrade: stored.grade,
+        storageLossPct: stored.lossPct,
+        effectiveHoneyGrade,
+        saleGrade: effectiveHoneyGrade,
+      };
+    });
   if (colonyId !== '' && grades.length === 0) {
     return { state, code: 'UNKNOWN_ID', data: { colonyId } };
   }
@@ -1481,18 +1588,61 @@ export function manageBeesExtraction(
   const ignoredCallerArgs = ['crewSize', 'hourlyWageCents'].filter(
     (key) => input[key] !== undefined,
   );
+  const gradeRank: Record<string, number> = {
+    A: 0,
+    B: 1,
+    C: 2,
+    processing: 3,
+  };
+  const storageProjections = state.apiary
+    .filter((entry) => entry.colony.honeyKg > 0)
+    .map((entry) =>
+      apiaryStorageQuality({
+        moisturePct:
+          entry.honeyMoisturePct ?? HONEY_STORAGE_DEFAULTS.moisturePct,
+        floralPurityPct:
+          entry.honeyFloralPurityPct ?? HONEY_STORAGE_DEFAULTS.floralPurityPct,
+        smokeTaintPct: entry.smokeTaintPct ?? 0,
+        tempC: entry.storageTempC ?? HONEY_STORAGE_DEFAULTS.tempC,
+        humidityPct:
+          entry.storageHumidityPct ?? HONEY_STORAGE_DEFAULTS.humidityPct,
+        days: entry.storageDays ?? 0,
+      }),
+    );
+  const projectedStorage =
+    storageProjections.length === 0
+      ? undefined
+      : storageProjections.reduce((worst, candidate) =>
+          (gradeRank[candidate.grade] ?? 0) > (gradeRank[worst.grade] ?? 0)
+            ? candidate
+            : worst,
+        );
   return {
     state,
     code: 'OK',
     data: {
       honeyKg: Math.round(honeyKg * 100) / 100,
       quotedKg: Math.round(quotedKg * 100) / 100,
+      smokeTaintPct: Math.max(
+        0,
+        ...state.apiary.map((entry) => entry.smokeTaintPct ?? 0),
+      ),
       ...labour,
       extractionCapacityKg: capacityPreview.gates.extractionCapacityKg,
       storageCapacityKg: capacityPreview.gates.storageCapacityKg,
       capacityBound:
         capacityPreview.gates.extractionBinding ||
         capacityPreview.gates.storageBinding,
+      labourBound: capacityPreview.gates.labourBound ?? false,
+      availableCrew: capacityPreview.gates.availableCrew ?? null,
+      ...(projectedStorage === undefined
+        ? {}
+        : {
+            projectedGrade: projectedStorage.grade,
+            projectedStorageLossPct: projectedStorage.lossPct,
+            projectedCrystallized: projectedStorage.crystallized,
+            projectedStorageIssues: projectedStorage.issues,
+          }),
       unharvestedKg:
         Math.round(
           (capacityPreview.totalHoneyKg - capacityPreview.gates.harvestableKg) *
@@ -1595,56 +1745,79 @@ export function manageBeesForage(
     windMs: number;
     precipMm: number;
   } = {
-    tMaxC: numberArg(input, 'tMaxC', 24),
-    tMinC: numberArg(input, 'tMinC', 12),
-    windMs: numberArg(input, 'windMs', 3),
-    precipMm: numberArg(input, 'precipMm', 0),
+    tMaxC: 24,
+    tMinC: 12,
+    windMs: 3,
+    precipMm: 0,
   };
-  if (input['tMaxC'] === undefined) {
-    try {
-      const wx = weatherForRunDay({
-        seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
-        climate: state.climate,
-        yearIndex: state.clock.yearIndex,
-        day: state.clock.day,
-      });
-      weather = {
-        tMaxC: wx.tMaxC,
-        tMinC: wx.tMinC,
-        windMs: wx.windMs,
-        precipMm: wx.precipMm,
-      };
-    } catch {
-      // keep explicit defaults when the clock day is outside a weather year
-    }
+  try {
+    const wx = weatherForRunDay({
+      seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+      climate: state.climate,
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+      events: state.events,
+      tick: state.clock.ticks,
+    });
+    weather = {
+      tMaxC: wx.tMaxC,
+      tMinC: wx.tMinC,
+      windMs: wx.windMs,
+      precipMm: wx.precipMm,
+    };
+  } catch {
+    // keep explicit defaults when the clock day is outside a weather year
   }
-  const fieldById = new Map(state.fields.map((field) => [field.id, field]));
-  const bloomFieldIds = (state.apiarySeams ?? [])
+  const colonyId = stringArg(input, 'colonyId');
+  const seams = state.apiarySeams ?? [];
+  const bloomFieldIds = seams
     .map((seam) => seam.fieldId)
     .filter((fieldId): fieldId is string => fieldId !== undefined);
-  const bloomingFromFields = bloomFieldIds.some((fieldId) => {
-    const stand = fieldById.get(fieldId)?.cropStand;
-    if (stand === undefined) return false;
-    if (stand.stage === 'flowering') return true;
-    try {
-      return stageForGdd(stand.gddAccrued, stand.gddTarget) === 'flowering';
-    } catch {
-      return false;
-    }
+  const seamFieldId =
+    seams.find((seam) => seam.colonyId === colonyId)?.fieldId ??
+    bloomFieldIds[0];
+  const apiaryRules =
+    context?.catalog?.apiary.colony ?? shippedApiaryCatalog.colony;
+  const inNectarSeason = inSeasonWindow(
+    state.clock.day,
+    apiaryRules.nectar_season_start_day,
+    apiaryRules.nectar_season_end_day,
+  );
+  const droughtActive = droughtActiveForState(state, state.clock);
+  const droughtSeverity = droughtSeverityForState(state);
+  const colonyBloom = apiaryColonyBloom({
+    ...(seamFieldId === undefined ? {} : { seamFieldId }),
+    fields: state.fields,
+    day: state.clock.day,
+    clockOrdinal: state.clock.yearIndex * 365 + state.clock.day,
+    inNectarSeason,
   });
-  const blooming =
-    input['blooming'] === undefined
-      ? bloomingFromFields || apiaryBloomActive(state.clock.day)
-      : input['blooming'] !== false;
-  const smokeIndex =
-    state.extendedSystems?.workWindow?.today.smokeIndex ??
-    (input['smokeIndex'] === undefined
-      ? undefined
-      : numberArg(input, 'smokeIndex', 0));
-  const index = forageIndex({
+  const blooming = colonyBloom.blooming;
+  const bloomMultiplier = colonyBloom.nectarMultiplier;
+  const smokeIndex = state.extendedSystems?.workWindow?.today.smokeIndex;
+  const ignoredCallerArgs = [
+    'tMaxC',
+    'tMinC',
+    'windMs',
+    'precipMm',
+    'blooming',
+    'smokeIndex',
+  ].filter((key) => input[key] !== undefined);
+  // Weather-only index, identical to settlement and get_observation: the bloom
+  // gate is published separately through `blooming`/`bloomMultiplier`.
+  const index = settlementForageIndex({
+    weather: {
+      ...weather,
+      ...(smokeIndex === undefined ? {} : { smokeIndex }),
+    },
+    ...(smokeIndex === undefined ? {} : { smokeIndex }),
+    ...(droughtActive ? { droughtActive: true, droughtSeverity } : {}),
+  });
+  const gates = forageGateFactors({
     ...weather,
     blooming,
     ...(smokeIndex === undefined ? {} : { smokeIndex }),
+    ...(droughtActive ? { droughtSeverity } : {}),
   });
   const geography = geographyForageFactor({
     distanceToBloomKm: numberArg(input, 'distanceToBloomKm', 0.5),
@@ -1656,13 +1829,28 @@ export function manageBeesForage(
     state,
     code: 'OK',
     data: {
+      colonyId: colonyId === '' ? null : colonyId,
       forageIndex: index,
       geographyFactor: geography,
       weather,
       blooming,
+      bloomMultiplier,
       bloomFieldIds,
-      floraBasis: bloomingFromFields ? 'seam field bloom' : 'bloom calendar',
+      forageGates: gates,
+      floraBasis:
+        colonyBloom.source === 'seam_field'
+          ? 'seam field bloom'
+          : colonyBloom.source === 'wildflower_calendar'
+            ? 'bloom calendar'
+            : 'outside nectar season',
       ...(smokeIndex === undefined ? {} : { smokeIndex }),
+      ...(droughtActive ? { droughtSeverity } : {}),
+      ...(ignoredCallerArgs.length === 0
+        ? {}
+        : {
+            ignoredArgs: ignoredCallerArgs,
+            note: 'forage_report is a state-derived readout; caller weather/bloom overrides are ignored',
+          }),
     },
   };
 }

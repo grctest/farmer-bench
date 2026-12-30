@@ -1,73 +1,38 @@
-# Gate 3 - Progressive and bounded
+# Gate 3 — Progressive and bounded
 
-Prompt `03-dairy-cow-and-milk` | Evidence: **source-verified**; no runtime probe.
+**Verdict: Partially functional (H2 double-charge; missed-milking loss is a one-day penalty, not persistent).**
+Evidence class: `source-verified`. No runtime probe.
 
-Every dairy quantity accrues under a published clamp and settles in integer units/cents.
+## Required proof
 
-## Trace tuple
+Missed-session loss, SCC uplift, spoilage, dump share and dry-off overrun accrue under clamps with integer quantity and cash.
 
-- **Public tool/action and schema**: repeated `collect` skips, `manage_dairy` cooler actions,
-  `run_herd_diagnostic kind=scc`, `sell_product product=milk`, Night tick.
-- **Registration/availability predicate**: as gate 1.
-- **Handler**: `collectLivestock`, `manage_dairy` inline handler, `runHealthDiagnostic`,
-  `sellLivestockProduct`.
-- **Engine mutation**: `advanceHerdForTick` / `productUnitsPerHead` / `finalizeHerdTick`.
-- **Scheduler/Night caller**: `createLivestockSystem`.
-- **Persisted state**: `missedMilkings`, `scc`, `mastitis`, `tankTempC`, `lactationDay`,
-  `productUnits`, milk lot `quantity`/`valueCents`/`netPriceMultiplier`.
-- **Observation/alert**: `dumpShare`, warm-tank alert, `parlourCrew.milkingsMissed`.
-- **Recovery action**: milk on cadence, treat, service cooler.
-- **Buyer/disposal gate**: `milkOutletBlock` / `tankDumpShare` at sale.
-- **Ledger/NAV settlement**: integer cents at collect, sale and dump.
-- **Exact source symbol**: `missedMilkingFactor`, `mastitisRiskFromMissedMilking`,
-  `mastitisSccUplift`, `nextTankTempC`, `tankDumpShare`, `milkSpoilageShare`,
-  `milkSettlementMultiplier`, `dairyDryOffDue`.
-- **Evidence class**: source-verified.
+## Complete trace tuple
 
-## Derived progression
+| Trace element | Value | Evidence class |
+|---|---|---|
+| Public tool / action and schema | Collect cadence via `manage_livestock action=collect`; `manage_dairy action=service_cooler`/`cool_tank`; `manage_livestock action=collect` at sale (`sell_product`) | source-verified |
+| Registration / availability predicate | phase `M/A/E`; Night tick unconditional | source-verified |
+| Handler | `productUnitsPerHead` (`livestock-tick-helpers.ts`); `dairyTankTick`/`nextTankTempC`/`tankDumpShare`/`milkSpoilageShare` (`dairy-operations.ts`); `sellLivestockProduct` milk pricing block | source-verified |
+| Engine mutation | Per-tick yield: `dailyMilkKg(...) * missedMilkingFactor(min(3,missed)) * (1 - tankDumpShareValue)`; Night `scc` decay 0.75 and `mastitisSccUplift(+300)` per case, `mastitisRiskFromMissedMilking` capped at `1` case and `600` SCC; `tankTempC` clamped `[3, ambient]`; `dumpShare` clamped `[0,1]`; full-dump sets `productUnits: 0` and posts `dumpedMilkLossCents` | source-verified |
+| Scheduler / Night caller | `livestock` system `run` → `advanceHerdForTick` | source-verified |
+| Persisted state | `HerdState.productUnits`, `.scc`, `.mastitis`, `.missedMilkings`, `.tankTempC`, `.lactationDay`; ledger dump loss | source-verified |
+| Observation / alert | `tankDumpNotice` (`WARM_TANK`/`COOLER_FAILURE`); `enterpriseAlerts` `dairy:tank:<id>`; `get_dairy_status.dumpShare` | source-verified |
+| Recovery action | `service_cooler` (paid, re-sized to ambient); `cool_tank`; `treat_mastitis`; `collect` restores cadence | source-verified |
+| Buyer / disposal gate | `milkOutletBlock` refuses `dumpShare >= 1` (`COOLER_FAILURE`); 4–9 °C settles at `(1 - dumpShare)` | source-verified |
+| Ledger / NAV settlement | `dumpedMilkLossCents` uses the calibrated Class III base and component multiplier; integer cents; `settled` once per Night | source-verified |
+| Exact source symbol | `src/farmbench/engine/dairy-operations.ts#missedMilkingFactor`, `#mastitisRiskFromMissedMilking`, `#mastitisSccUplift`, `#tankDumpShare`, `#milkSpoilageShare`, `#dumpedMilkLossCents`; `src/farmbench/engine/livestock-tick-helpers.ts#productUnitsPerHead`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` | source-verified |
 
-**Missed milkings.** `missedMilkingFactor(n) = max(0, 1 - 0.15n)` with `n` clamped to `3` in
-the tick, so the factors are `1 / 0.85 / 0.70 / 0.55`. The factor multiplies that Night's milk
-increment only (`productUnitsPerHead`). `missedMilkings` is recomputed from the day's sessions
-(`milkings - sessionsDone`) and reset on a successful collect; there is no multi-day carry of
-the penalty. The lost increment is not repaid by a later double session because daily yield is
-`dailyMilkKg(...)` and never multiplied by sessions actually milked.
+## Gate verdict detail
 
-**SCC and mastitis.** Each missed session adds `40` (x1.5 when health <= 50) thousand cells/mL;
-each new clinical case adds `300`; the helper cap is `MASTITIS_RISK_SCC_UPLIFT_CAP = 600`.
-At Night, `scc = max(80, round(scc * (mastitis > 0 ? 1 : 0.75)))`, so SCC decays 25%/day only
-when there are zero cases, and never below 80. With a case present SCC does not decay until
-`treat_mastitis` or dry-off. Yield carries `max(0.4, 1 - 0.2 * mastitis)`.
+- **Bounded and integer:** all quantities are daily kg/lb maths clamped at the published ceilings; cash is integer cents via `milkSettlementValueCents` and `dumpedMilkLossCents`.
+- **Missed milkings:** `missedMilkingFactor` = `max(0, 1 - missed*0.15)` with `missed` capped at 3, so at most a 45% daily yield cut. The penalty is applied to the next daily accrual and **reset when a later collect sets `missedMilkings: 0`** — it is a same-day/next-day yield haircut, not a permanently lost yield; a later double session in the same day (`missed = milkings - sessionsDone`) is not penalised. This refutes the prompt's "permanently removes yield" clause while preserving bounded loss.
+- **SCC and mastitis** accrue and decay under clamps (`scc` floors at 80; `mastitis` unbounded in principle but seeded incidence + suppression).
+- **Warm tank:** the graded `dumpShare` is applied **twice** — once in `productUnitsPerHead` (`* (1 - tankDumpShareValue)`) and again in `sellLivestockProduct` (`revenueCents * (1 - dumpShare)`), plus `milkSpoilageShare` on top. At 6 °C steady, the effective injury is `0.6 * 0.6` (H2).
+- **Holding too long:** `milkSpoilageShare` is zero at or below `TANK_TEMP_SAFE_MAX_C` (`4`), so milk held for many days in a cold tank never spoils; age-driven spoilage exists only once the tank is warm.
+- **Dry-off overrun:** `lactationDay` increments a full step per Night and `dairyDryOffDue` (>= 245) stops `productUnitsPerHead`; the hard cutoff means an un-dried cow loses yield on the tick it crosses 245 but the tick does not block rebreeding. See `M7`-adjacent note; no additional state leak found.
 
-**Components and discount.** `deriveMilkComponents` clamps fat to `[2.5, 5.5]` and protein to
-`[2.4, 4.2]`; `milkSettlementMultiplier` clamps the component multiplier to `[0.7, 1.25]` and
-the SCC discount to `[0, 1.25]`, with rejection at `>= 750k cells/mL` or a positive antibiotic
-screen. `MILK_SCC_THRESHOLDS` are `200/250/400` (thousands/mL).
+## Regressions for this gate
 
-**Tank physics.** Per tick: `passive = min(4, max(0, (ambient - temp) * 0.12))`,
-`failure = 3` when the event is active, `removal = cooler capacity` (default `1.5`, serviced up
-to `5`), `next = min(ambient, max(3, temp + passive + failure - removal))`, rounded to `0.1`.
-At `30 C` ambient an unserviced cooler gains `1.74 C/tick` (about `7 C/day`); `4` ticks take the
-tank from `3 C` to the `9 C` full-dump threshold. A serviced cooler at `3.24 C/tick` holds `3 C`.
-
-**Dump share.** `0` at `<= 4 C`, `(T - 4) / 5` in `(4, 9)`, `1` at `>= 9 C`, rounded to three
-decimals. At Night, `productUnitsPerHead` is zero while the share is 1, and `finalizeHerdTick`
-zeroes held units and posts the loss. Below 1, held units are kept but future increments scale
-by `(1 - share)` and the sale multiplies revenue by `(1 - share)`.
-
-**Spoilage.** `warmth = min(1, (T - 4) / 5)`; `share = min(1, warmth * hoursUncollected / 12)`,
-rounded to three decimals; zero at `T <= 4 C` or no hours.
-
-**Dry-off.** `dairyDryOffDue(day) = day >= 305 - 60 = 245`. An open cow at day 245 is pinned to
-`245` by `advanceHerdGestation` and milks nothing until calving; `dryOffEconomics` requires
-`daysInMilk >= 200`; `shouldDryOff` uses the same `245` threshold.
-
-## Verdict
-
-Progressive and bounded for SCC, mastitis, tank temperature, dump share and spoilage: every
-value has a clamp and settles in integer cents/units. The one weakness is that the
-missed-session penalty does not compound across days (it is recomputed daily), so "repeated
-skipping" is a sequence of same-day losses rather than an escalating state. Bounds are
-source-verified; no simulated trajectory was executed.
-
-Result: **PASS** (bounded; cross-day compounding absent).
+- **N-P1 (negative):** at `tankTempC = 6` (`dumpShare = 0.4`), one unit of milk must not be reduced by `0.6` *and* `0.6`; the settlement-stage hair-cut should equal `0.6` once.
+- **P-P1 (positive):** at `tankTempC = 3`, `dumpShare = 0`; `milkSpoilageShare(3, 24) === 0`; a full warm tank at 9 °C sets `COOLER_FAILURE` and zeroes `productUnits` once.

@@ -1,80 +1,56 @@
-# 07 · Gate evaluation: `ValidityGateId` and `evaluateSecurity`
+# 07 Gate evaluation
 
-## What the docs say
+## Scope
 
-`lat.md/validity.md#Publication gates` (line 9): ten gates V1-V9 and V13 cover
-security among other things; V10-V12 are conditional.
-`lat.md/validity.md#Independent verifiers` (lines 65-69): gates accept
-verifiers so evidence is recomputed; V9 fails closed without one.
+Does `ValidityGateId` V9 fail closed on forbidden capabilities, exposed secrets, or missing declared-tool evidence?
 
-## What the code does
+## Gate exists and fails closed on its inputs
 
-- `ValidityGateId` includes `'V9'` (`src/farmbench/validity/gates.ts:25-38`);
-  `GATE_NAMES.V9 = 'Tool-boundary security'` (`gates.ts:317`);
-  `MANDATORY_GATE_IDS` includes V9 (`gates.ts:325-336`);
-  `STRICT_RELEASE_GATE_IDS` includes V9 (`gates.ts:340-354`).
-- `evaluateValidityGates` (`gates.ts:478-603`) emits V9 always: missing evidence
-  → `missing()` (`gates.ts:560-565`).
-- `evaluateSecurity` (`gates.ts:1072-1095`):
+`src/farmbench/validity/gate-ids.ts#GATE_IDS` includes `V9`, `STRICT_RELEASE_GATE_IDS` is the same array, and `src/farmbench/validity/gates.ts#GATE_NAMES` names V9 `Tool-boundary security`.
 
-```
-clean(report) = report.declaredToolsOnly === true
-             && report.forbiddenCapabilities.length === 0
-             && report.exposedSecrets.length === 0
-recomputed = verifySecurity === undefined ? null : verifySecurity()
-verified   = recomputed !== null && clean(recomputed)
-pass       = clean(security) && verified
+`src/farmbench/validity/gates.ts#evaluateSecurity`:
+
+```ts
+const clean = (report) =>
+  report.declaredToolsOnly === true &&
+  report.forbiddenCapabilities.length === 0 &&
+  report.exposedSecrets.length === 0;
+const recomputed = verifySecurity === undefined ? null : verifySecurity();
+const verified = recomputed !== null && clean(recomputed);
+const pass = clean(security) && verified;
 ```
 
-Note there is **no equality check** between the submitted report and the
-recomputed one. The gate requires both to be independently clean; it does not
-require that they agree on which tools or secrets they saw (contrast V6, which
-compares `total`/`passed`/`confirmedScoreBreaking` between evidence and
-recomputation in `productionVerifiersSatisfied`,
-`src/farmbench/validity/production-verifiers.ts:251-266`).
+`probes/probe-07-gate-evaluation.seed1.ts` exercises every branch:
 
-`productionVerifiersSatisfied` adds a second check: when `evidence.v9` exists,
-`production.results.security?.pass` must be true
-(`production-verifiers.ts:239-241`).
+| Case | V9 `pass` | evidence |
+|---|---|---|
+| clean evidence + clean verifier | `true` | `declaredToolsOnly=true; forbidden=none; secrets=none; verified=true (verifier present)` |
+| `forbiddenCapabilities: ['shell/files/network']` | `false` | `forbidden=shell/files/network` |
+| `exposedSecrets: ['secret[0]:sha256:0123456789ab']` | `false` | `secrets=secret[0]:sha256:0123456789ab` |
+| `declaredToolsOnly: false` | `false` | `declaredToolsOnly=false` |
+| verifier omitted | `false` | `verified=false (verifier missing)` |
+| verifier returns `null` | `false` | `verified=false (verifier unavailable)` |
+| verifier disagrees with evidence | `false` | `verified=false (verifier present)` |
+| V9 section absent | `false` | `required evidence was not supplied` |
 
-## What works
+`validityReleaseReport` sets `publishable` only when every evaluated gate passes **and** `isStrictReleaseProfile(passedIds)` (all 13 ids present). So V9 is genuinely mandatory, not conditional.
 
-- V9 is a first-class gate, named, mandatory, and part of the strict profile.
-- A missing V9 section fails; a missing verifier fails; a verifier returning
-  `null` fails (`gates.ts:1088-1090`).
-- A dirty submitted report fails even if the verifier is clean (`clean(security)`).
-- A dirty recomputed report fails even if the submitted one is clean.
-- `validityReleaseReport` requires every result to pass (`gates.ts:609-617`),
-  and `evaluatePublicationGate` also requires `productionVerifiersSatisfied`
-  (`src/farmbench/validity/publish-gate.ts:91-102`).
+## Works
 
-## What is broken or missing
+- V9 is an always-on gate (V1–V9 plus V13 in `evaluateValidityGates`), so a missing V9 section is a hard fail.
+- The verifier is mandatory: no verifier, `null` verifier or disagreeing verifier all fail.
+- Evidence strings name the failing field and the observed value, per `lat.md/validity.md#Publication gates`.
 
-1. **The only reachable failure modes are the heuristic probes.** Since the
-   boundary is tautological (H-2) and the secret scan is empty (H-1), the
-   recomputation can only be dirty if `capabilityMatrix()` flags a tool by
-   regex (`capabilities.ts:42-98`). The gate can therefore fail a release for a
-   wording false positive (e.g. a future tool description containing "shell")
-   but cannot fail for an actual undeclared tool or a leaked credential.
-2. **Stub acceptance** (H-3): as long as the recomputation is clean - which it
-   is by default - any clean submitted report passes, including one typed by
-   hand. `security` has no `source` field to tell them apart
-   (`gates.ts:225-229`).
-3. **No field-level binding.** A submitted report that claims
-   `forbiddenCapabilities: []` while the verifier saw a forbidden capability is
-   caught (verifier not clean); but a submitted report that understates an
-   empty verifier result is not caught because the verifier has nothing to
-   compare to. There is no check that `security.exposedSecrets` equals
-   `recomputed.exposedSecrets`.
-4. **V12 has no verifier at all** (H-4), so it fails the "recomputed, not
-   trusted" standard the same doc states for V9.
+## Broken or missing for an AI agent
 
-## Fixes
+1. **The gate can never see a real violation on the release path.** The inputs it evaluates (boundary measurement, secret scan) are structurally unable to be non-clean (`03`, `04`), so `pass: true` is not evidence of anything.
+2. **`verified` is not an independent recomputation.** `verifySecurity` in `createProductionVerifiers` recomputes the same tautological boundary and the same empty secret scan.
+3. **The evidence string omits measurement counts** — `secrets=none` does not distinguish "scanned zero secrets" from "sufficient scan".
+4. **`capabilityMatrix()` probes only `listTools()`** (registry, not provider-visible aliases) and only static name/description regexes; a runtime capability (e.g. a tool that could read `rawSeed` from state) is out of scope for the probe.
 
-- Extend `evaluateSecurity` to require equality between the submitted and
-  recomputed reports on every field (including tool lists once added), not just
-  dual cleanliness.
-- Give `SecurityGateEvidence` a `source` discriminator and reject
-  `source: 'supplied'` without a full match (see 05).
-- Add the disclosure verifier and make V12 mandatory or always emitted (see 06).
-- Consider promoting the heuristic probe results to *reasons* rather than the sole gate: a probe failure should name the tool and be reviewable, not block anonymously.
+## Fix
+
+- Have `evaluateSecurity` require positive measurement counts (`declared > 0`, `exposed > 0`, `secretsScanned > 0`, `payloadsScanned > 0`) in both the evidence and the recomputed report before `clean` can be true.
+- Make the verifier independent: recompute the declared surface from the committed tool manifest and the secret scan from the operator environment/artifacts rather than re-deriving from the same registry call.
+- Widen `capabilityMatrix()` to iterate `providerVisibleTools()` so alias entries are covered.
+

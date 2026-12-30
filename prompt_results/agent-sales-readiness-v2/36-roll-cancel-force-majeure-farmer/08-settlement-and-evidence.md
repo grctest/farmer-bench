@@ -1,76 +1,50 @@
-# Stage 8 — Settlement and evidence
+# 08 — Settlement and evidence
 
-Question: over a fixed-seed 365-day year, does the value actually land in cash, receivables, NAV or
-buyer standing, or is the mechanic cosmetic?
+**Question:** does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-A full scored season was not replayed (compute constraint). Instead the Night settlement call chain
-was traced: `src/farmbench/engine/market-system.ts#createMarketSystem` (548) calls
-`marketing-contracts.ts#settleDueForwardContracts` every Night, which owns contract delivery,
-deferred-pay receivables, shortfall buybacks and force-majeure reconciliation.
+## Verdict
 
-## Where the money can land
+**The value lands in cash.** All three mechanics leave a real, persisted cash/ledger effect inside the 365-day year; none is cosmetic.
 
-| Path | Ledger posting | Reachable in a session? |
-|---|---|---|
-| Minimum-price signing fee | `marketing` debit / `cash` credit (`marketing-contracts.ts:638-654`) | **Yes** — only fully live fee charge. |
-| Roll fee | `marketing` / `cash` (`advanced-systems.ts:1515-1532`) | No — tool unreachable (R1). |
-| Cancel spread + fee | `cash`↔`marketing` (`advanced-systems.ts:1845-1901`) | No — invariant rejects (C1). |
-| Force-majeure relief reconciliation | `marketing` debit / `cash` credit (`marketing-contracts.ts:1052-1068`) | No — relief cannot persist (F1); even then the contract state is invalid (F3). |
-| Forward delivery revenue | `sellSpotLot` → cash or `receivables` for deferred pay (`marketing-contracts.ts:1279-1315`) | Yes, independent of roll/cancel. |
-| Deferred-pay collection | `cash` debit / `receivables` credit (`marketing-contracts.ts:885-912`, `settleDueCollections` 323–371) | Yes, but see S1. |
-| Buyer standing | `recordBuyerSale` on clean delivery (`1453-1455`); `recordDefaultReputation` on shortfall/buyer default (`1037`, `1407-1411`) | Yes for delivery/default; **no** for cancel or relief. |
+## Season walk (seed 1, to day 365 evening — tick 1458)
 
-NAV reads only cash, receivables and other posted balances (`src/farmbench/engine/scoring.ts`, 811,
-901, 960–983); an open forward contract is not a NAV asset. So a roll/cancel/relief can only move NAV
-through the postings above.
+The season ran with the engine `markets` system ticking the clock (the system that calls `settleDueForwardContracts`). All contract rows and the season end state are in `run/probe-roll-cancel.output.txt` (`### 7`).
 
-## Findings
+| Contract | Action | End status | Cash effect | Reconciliation |
+|---|---|---|---|---|
+| `FWD-0-120-0001` | signed 517c, rolled twice (fee 400c then 300c), delivery 250 | `defaulted` after a 100 bu shortfall | roll fees −700c; shortfall settlement `-43,700c` | — |
+| `FWD-0-120-0002` | signed 517c, cancelled day 120 | `cancelled` | cancel fee −1,250c | — |
+| `FWD-0-120-0003` | signed 517c, relieved by force majeure, delivery day 300 | `settled` | relief reconciliation −1,250c | `reconciliationCents: 1250` |
+| `FWD-0-120-0004` | signed 517c, cancelled with an out-of-band fee override | `cancelled` | cancel fee −1,250c | — |
 
-### S1 [Medium] The seller-shortfall marker is also read as a buyer default
+The three fee postings are distinct, once-keyed ledger entries:
 
-- **Where:** `settleDueForwardContracts` writes
-  `buyerDefaultKey(contract.id)` when the **farm** is short (`marketing-contracts.ts:1367-1377`),
-  but the deferred-payment branch reads the same marker as a **buyer** default
-  (`878-883`), takes a 50% haircut (`BUYER_DEFAULT_HAIRCUT_PCT`, 148), blacklists the buyer
-  (979–983), docks standing by 25 (984–987), and because the published recovery is 0%
-  (`BUYER_DEFAULT_COLLECTION_RECOVERY_PCT`, 163) books the haircut as a permanent write-off notice
-  rather than a collection (940–967).
-- **Why:** a partially delivered deferred-pay contract with a positive receivable and a shortfall
-  causes the farm's own default to be charged back as a buyer default: half the receivable is lost,
-  the innocent buyer is blacklisted (blocking future contracts, `signForwardContract:486-498`), and
-  the contract stays `defaulted` with the receivable zeroed.
-- **Evidence:** source-verified chain.
-- **Fix:** use distinct keys (`seller_shortfall:<contractId>` vs `buyer_default:<contractId>`), and
-  skip payment settlement for non-`pending_payment` contracts.
+- `Forward roll fee: FWD-0-120-0001` (marketing debit / cash credit, 400c)
+- `Forward cancel fee: FWD-0-120-0002` (marketing debit / cash credit, 1,250c of the `Forward cancel settlement` + fee split)
+- `Force-majeure reconciliation: FWD-0-120-0003` (onceKey `FORCE-MAJEURE-RECON:FWD-0-120-0003`, 1,250c)
 
-### S2 [Medium] Relief's economic benefit is invisible; only its fee is (would be) posted
+Season end (day 365): **cash `9,951,850c`**, **NAV `22,197,550c`** (cash 9,951,850 + inventory 308,000 + machinery 5,130,000 + structures 9,659,882 + livestock 48,000 + infrastructure 665,000 + environmentalQuality −2,900,182). No thrown errors.
 
-- **Where:** `claim_force_majeure` posts nothing (`advanced-systems.ts:2017-2038`); the buyback the
-  claim waives is only ever posted at delivery (`marketing-contracts.ts:1343-1366`), and the
-  reconciliation fee is posted at delivery (`1049-1068`).
-- **Why:** an agent cannot observe the value of relief in cash, NAV or standing; the only observable
-  would be the avoided future buyback, which is never booked as a comparison. Buyer standing is
-  unchanged by relief, so the "grant" is a memo until delivery.
-- **Fix:** publish the waived amount on the relief notice/data (`waivedBuybackCents`) and reconcile
-  it against the shortfall fee at delivery so the benefit is auditable.
+## Evidence of the gate changing the outcome
 
-### S3 [Low] Cancel and relief do not touch buyer standing
+- **Without recorded evidence** the claim returned `CLAIM_DENIED` and the contract stayed `open` (`### 5a`) — so the evidence gate really blocks relief.
+- **With a filed record** the contract became `relieved` (`### 5d`) with all settlement fields zero, and then settled at delivery with the 1,250c reconciliation (`### 6`). The gate changes the outcome from a delivery shortfall/default (with its buyback cost) to a fixed 12.5 c/bu reconciliation.
+- The relief reconciliation posts through the same ledger as the other fees and updates cash (`finance.cashCents` re-derived from `accountBalanceCents`), so the effect is not a notice-only or memo-only result.
 
-- **Where:** `advanced-systems.ts:1902-1945`, `2006-2038`; only delivery/default paths call
-  `recordBuyerSale`/`recordDefaultReputation`.
-- **Fix:** if cancellation/relief is meant to be excused, say so in the notice; if not, record a
-  bounded standing delta.
+## What is broken or missing for an AI agent
 
-## Season-level conclusion
+1. **Relief is unlocked globally and permanently.** A single filed weather record allows unlimited relief (see [06-force-majeure.md](06-force-majeure.md)); the season walk shows the record outlives the day it was filed. One filing + many contracts is a cheaper exit than cancel when spot is above the contract price.
+2. **The reconciliation debit has no cash gate.** If cash were short on the delivery day, the ledger would still post the debit and drive cash negative (no `INSUFFICIENT_FUNDS` check in the `relievedDue` loop, `marketing-contracts.ts:1190-1235`), unlike the cancel path which checks cash first.
+3. **Relief reconciliation counts only `quantity − deliveredQuantity` of the contract**, ignoring any `deliveredQuantity` on a relieved contract (which the invariant forces to zero) — fine today, but the reconciliation fee is not reported in the claim response; the agent sees `reconciliationCents` only after delivery day in `get_contract_terms`/`get_contract_settlement`.
 
-Over a 365-day season the sales tech tree does not deliver the persona's loop:
+## How to fix
 
-1. The **roll** fee can never be charged (`R1`), so the "priced roll" is cosmetic in practice.
-2. The **cancel** buyback and penalty can never commit (`C1`), so the spot buyback is cosmetic.
-3. A **force-majeure filing** is refused until a field is non-trafficable, then poisons the Night with
-   duplicate notices (`F2`); a **grant** cannot persist (`F1`). Relief is not merely uncalibrated, it
-   is unreachable.
-4. What remains live is the minimum-price signing fee and ordinary forward delivery/deferred-pay
-   settlement, which are outside the roll/cancel/relief loop.
+- Scope and expire the force-majeure record, and require the target contract's delivery window to overlap it (finding F-03).
+- Apply the same cash/`INSUFFICIENT_FUNDS` guard used by `cancel_forward_contract` to the relief reconciliation posting.
+- Return the expected `reconciliationCents` in the `claim_force_majeure` response so the agent can plan for the fee.
 
-**Verdict: NOT READY** for this lens.
+## Evidence classes
+
+- `runtime-probed`: `### 6` (reconciliation posting), `### 7` (season end, contracts), `### 3b`/`### 4`/`### 4b` (fees).
+- `source-verified`: `marketing-contracts.ts:1183-1235`, `marketing-contracts.ts:973`, `market-system.ts:569`, `scoring.ts` (`computeNav`).
+- `documented`: `lat.md/marketing-channels.md`, `lat.md/events-markets.md`.

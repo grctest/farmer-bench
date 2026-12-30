@@ -1,45 +1,40 @@
-# Stage 7 — Observation and alerts (`arc_plc`)
+# Stage 7 — Observation and alerts
 
-**Verdict: Partially functional.** `get_programs` and `get_fsa_payment` disclose post-election eligibility, filed acreage, payment estimates, spot-check variance and three dated deadlines with enabling tools. But eligibility/base acres appear only after enrolment, the published constants are never disclosed, `buildObservation` has no FSA slice, the FSA deadline rail is gated on enrolment, and its payment row names a non-payable read tool (`get_programs` itself names `close_program_documents` correctly) (FA-03, FA-06). Evidence: **source-verified**; no runtime probe.
+**Scope.** Verify `get_programs` and `buildObservation` disclose eligibility, enrolled acres, report and payment deadlines and the next enabling tool.
 
-## Persona frame
+**Stage result: Partially functional** — after enrolment the readout is complete and state-derived; before enrolment there is no ARC/PLC disclosure (FA-03), and Night emits a permanent false `PROGRAM_APPLICATION_PENDING` notice (FA-10).
 
-Seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed).
+## Evidence matrix
 
-## Claim / evidence matrix
-
-| Claim | Source symbol | Evidence class | Gate |
+| Claim | Source symbol / file | Evidence class | Result |
 |---|---|---|---|
-| `get_programs` discloses eligibility, filed acreage, deadlines and enabling tools | `observe.ts#get_programs:1330-1373` | source-verified | partial |
-| `get_programs` only lists crops that already have an election | `observe.ts:1316-1329` | source-verified | **fail (FA-03)** |
-| Terms (AGI ceiling, payment limit, base-acre factor) not disclosed | `observe.ts:1378-1410` | source-verified | **fail (FA-03)** |
-| `get_fsa_payment` is a non-payable estimate with state-backed readout | `finance.ts#get_fsa_payment:1825-1925` (`payable:false` at `:1883`) | source-verified | pass |
-| `fsaPaymentReadout` discloses spot-check variance, benchmark validation, withholding reasons | `fsa.ts#fsaPaymentReadout:69-186` | source-verified | pass |
-| `buildObservation` has no FSA eligibility/program slice | `observe.ts#buildObservation:4013+` (no `fsa`/`arc_plc` field; `deadlines` at `:4688`) | source-verified | **fail (FA-06)** |
-| FSA deadlines emitted only after an `arc_plc:` application exists | `observe-alerts.ts:998-1012` | source-verified | **fail (FA-06)** |
-| Observation rail's payment deadline names `get_fsa_payment` (non-payable) as enabling tool; `get_programs` correctly names `close_program_documents` | `observe-alerts.ts:1012` vs `observe.ts:1357-1361` | source-verified | **fail (FA-06)** |
-| Withhold/reject codes are specific and mapped to a tool | `observe-alerts.ts:4449-4450`; `programs.ts` notice codes (Stage 5) | source-verified | pass (except FA-08 masking at enrolment) |
+| `get_programs` derives eligibility, reasons, base acres, filed acreage, payment, deadlines | `src/farmbench/tools/registry/observe.ts` (`get_programs`) → `fsaEligibilityForState`, `fsaPaymentReadout`, `filedAcreageFor` | source-verified | present once elected |
+| `get_programs` publishes next enabling tools | `get_programs` `enablingTools: ['apply_grant','file_acreage_report','close_program_documents']` | source-verified | present once elected |
+| Deadlines (`fsa_election`, `fsa_acreage_report`, `fsa_payment`) | `get_programs` → `deadlines` array with `dueDay`, `enablingTool` | source-verified | present once elected |
+| Pre-enrolment disclosure | `get_programs` builds `fsaPrograms` only from `applications` with `arc_plc:` prefix | source-verified | **absent (FA-03)** |
+| `buildObservation` program hints | `observe-views.ts` (`programHints`) → `enablingTool: get_programs` (or `enroll_crp`) | source-verified | only when `applications` non-empty |
+| Observation deadline feed | `observe-alerts.ts` gated on `apps.some(startsWith('arc_plc:'))` | source-verified | only when enrolled |
+| Notice → enabling tool map | `observe-alerts.ts` (`FSA_PAYMENT → get_fsa_payment`, `ACREAGE_SPOT_CHECK_FAILED → get_fsa_payment`) | source-verified | present |
+| Missing programme documents disclosed | `get_programs` adds `MISSING_PROGRAM_DOCUMENTS` to `eligibilityReasons` | source-verified | present |
+| Paid status derived | none (only raw `applications` list contains `fsa_paid:`) | source-verified | no derived `paid` field |
+| Pending-application alert | `finance/compliance-night.ts#statusNoticesNight` | source-verified | **nightly false positive (FA-10)** |
 
 ## Complete trace
 
-- **Public tool / action & exact schema.** `get_programs` (`observe.ts:1304-1307`: domain `observe`, action `get_programs`, phase `*`, read-only generated schema with identity/filter keys). `get_fsa_payment` (`finance.ts:1825-1828`: domain `finance`, action `get_fsa`, phase `*`, read-only; keys `programId`, `crop`, `yearIndex`, `spotCheck`). Both are phase `*` and callable in any window.
-- **Registration / availability predicate.** Single-registered; phase `*`; no `available`/`prerequisite`. `providerVisibleTools` admits them; read-only schemas are narrowed (`tool-catalog.md:166-168`).
-- **Handler.** `get_programs.invoke` (`:1310-1411`): `electionCrops` from `arc_plc:` applications (`:1316-1329`); per crop `fsaEligibilityForState`, `fsaPaymentReadout`, `filedAcreageFor` (`:1331-1345`); deadlines array with `fsa_election` (`fsaElectionDeadlineFor`), `fsa_acreage_report` (137), `fsa_payment` (215) (`:1346-1362`); signup window (`:1363-1367`); enabling tools (`:1368-1372`); CRP row (`:1375-1407`). `get_fsa_payment.invoke` (`:1831-1925`) chooses calculator mode or `arc_plc` mode via `fsaPaymentReadout`, sets `payable:false`, and publishes a receivable valuation.
-- **Engine mutation.** None — both are read-only (`state` returned unchanged).
-- **Scheduler / Night caller.** None; observations read persisted markers produced by the tools/Night.
-- **Persisted state & invariants.** Read-only projection of `programsState`, `programs`, `finance`, `market`, `events`, `extendedSystems.compliance`. `enabling-tool-integrity.ts#validateRegisteredToolReference` checks hint names against provider-visible registry names (`scoring.md:87`), so malformed enabling hints fail closed.
-- **Observation / alert.** `observe-alerts.ts:985-1013` computes FSA deadlines but gates all three on prior enrolment (`:998`); its day-215 row names `get_fsa_payment` (`:1012`), while `get_programs` correctly names `close_program_documents` (`observe.ts:1357-1361`). `buildObservation` (`:4013+`) publishes `deadlines: publishedDeadlines` (`:4688`) but no program slice. Withhold codes map to `get_fsa_payment` (`:4449-4450`).
-- **Ledger / NAV settlement.** None; `get_fsa_payment` explicitly labels the estimate non-payable, and `fsaReceivableValuation` is an advisory haircut (`programs.ts:456-487`).
-- **Exact source symbols.** `observe.ts#get_programs`, `#buildObservation`; `finance.ts#get_fsa_payment`; `fsa.ts#fsaPaymentReadout`; `observe-alerts.ts#namedDeadlineObservation` region `:985-1013`; `programs.ts#fsaReceivableValuation`; `engine/enabling-tool-integrity.ts#validateRegisteredToolReference`.
-- **Evidence class.** Source-verified throughout.
+- **Public tool:** `get_programs` (`domain: observe`, `action: 'get_programs'`, `phase: '*'`, no availability predicate). Returns `{...programsState, programs:[{programId:'arc_plc', crop, eligible, eligibilityReasons, baseAcres, filedAcreage, payment, deadlines, signupWindow, enablingTools}]}` for each elected crop, plus a CRP block when CRP parcels exist.
+- **Engine/read functions:** `fsaEligibilityForState` (shared gate), `fsaPaymentReadout` (same evidence and reference tables as settlement; `payable:false` semantics live in `get_fsa_payment`), `filedAcreageFor`, `fsaProgramYearIndexFor`, `fsaSignupOpen`, `fsaElectionDeadlineFor`.
+- **`buildObservation` (`src/farmbench/engine/observe.ts#buildObservation`):** the derived `programHints` slice (from `observe-views.ts`) maps each application entry to `enablingTool` (`get_programs`, or `enroll_crp` for `crp:`); the `deadlines` list is assembled from `observe-alerts.ts` and merges into `buildObservation.alerts`; the observation also carries the raw `programsState` applications.
+- **Alerts/deadlines:** when an `arc_plc:` election exists, `observe-alerts.ts` pushes `fsa:election` (due `fsaElectionDeadlineFor(day)` → `apply_grant`), `fsa:election_basis` (30), `fsa:acreage_report` (137 → `file_acreage_report`) and `fsa:payment` (215 → `get_fsa_payment`), all year-scoped.
+- **Persisted state / invariants:** read-only; validates through `assertProgramsState` on state construction.
+- **Ledger / NAV:** none.
+- **Evidence class:** `source-verified`.
 
-## Gates
+## Gaps
 
-- **Exposed / Reachable:** pass — both reads are phase `*`, single-registered and predicate-free.
-- **Executed:** pass — handlers compute from persisted truth.
-- **Effective:** partial — post-election disclosure is accurate, but pre-election eligibility/terms and `buildObservation` are missing.
-- **Observable and recoverable:** partial — specific deadlines and codes exist, but they are hidden until enrolment (FA-06) and constants are never shown (FA-03); enrolment rejection masking (FA-08) is cross-stage.
-- **Settled / durable:** not applicable (read-only).
-- **Repeatable / economical:** not verifiable (no run).
+1. **Pre-enrolment silence (FA-03).** A fresh agent's `get_programs` has no `arc_plc` entry, `buildObservation` has no `programHints`, and the deadline feed has no `fsa:election` — the eligibility rules, the 137 deadline and the `apply_grant` enabling tool are all invisible until after the agent already discovered `apply_grant` itself.
+2. **Numeric terms missing (FA-08).** No readout exposes AGI ceiling / payment limit / base-acre factor.
+3. **Nightly false pending notice (FA-10).** `statusNoticesNight` treats the never-removed `arc_plc:<Election>:<crop>` entry as "pending review" on every Night, with a day-scoped id and no enabling tool. The alert survives document closure, payment and year change.
+4. **No derived paid flag.** `get_programs` exposes `fsa_paid:` only inside the raw `applications` list; there is no `paid`/`paymentPosted` field on the per-crop readout, so an agent must parse state strings to confirm settlement.
 
-Open findings: FA-03 (Medium), FA-06 (Medium), FA-07 (Low, basis disclosure), FA-08 (Low, cross-stage).
+`enrolled acres` are represented by `baseAcres` (the program's payment basis) and `filedAcreage`; ARC/PLC is base-acre based rather than acreage-enrolment based, so no separate "enrolled acres" field exists.
+

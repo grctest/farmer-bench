@@ -1,79 +1,79 @@
-# Stage 2 - Obligation source
+# 02 — Obligation source
 
-**Verdict:** WORKS-WITH-GAPS
+## Scope
 
-**Question:** trace `upcomingObligationItems` to see which obligations it returns
-inside its window.
+Trace `upcomingObligationItems` to see which obligations it returns inside its
+window, and whether that window is the 3-day observation window.
 
-## What works
+## What the docs promise
+
+- `lat.md/finance.md#Obligations, tax, and bankruptcy` — `get_upcoming_obligations`
+  aggregates scheduled payables, term loans, premiums, lease rent, wages payable
+  and property-tax installments into a horizon-sorted payable wall through
+  `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`;
+  the same items feed `Observation.cashFlow` every round.
+
+## What the code does (source-verified)
 
 `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`
-(`obligations-night.ts:66-315`) is a pure read. It clamps the horizon to 1..365
-(line 70), computes the absolute window `[start, start+horizon]` (71-72), and admits
-an item only when the amount is a positive safe integer and the due day is inside
-the window (74-98). Past-due items are retained only while they are still flagged
-overdue (86-88); a settled past installment is dropped. That part is correct, and
-it is what makes the wall clear after settlement.
+(default `horizonDays = 30`, clamped `1..365`) returns one `UpcomingObligationItem`
+per source:
 
-Sources inside the window:
-
-| Source | Lines | Notes |
+| Source | Kind | Notes |
 |---|---|---|
-| Unpaid wages / payroll deadline | 99-125 | uses persisted `payrollDueYearIndex/Day` |
-| Scheduled items of `contractor_booking`, `lease_payment`, `coop_capital_call`, crop share | 52-57, 126-138 | closed local set |
-| Defaulted co-op call payable markers | 139-153 | always overdue |
-| Recorded `state.obligations` | 154-169 | **no producer in this repo** |
-| Term-loan balances | 170-182 | |
-| Crop-insurance premiums (farmer-paid share) | 183-194 | dropped once the due day passes |
-| Non-crop renewal premiums | 195-218 | |
-| Lease rent, both installments, this year and next | 219-253 | |
-| Property-tax installments 1 and 2 | 254-283 | derived from `finance` fields |
-| Mandatory payment failure | 284-295 | always overdue |
+| `state.labour.wagesPayableCents` | `payroll` | `payroll-deadline` / `payroll-now` |
+| `state.scheduled` (`PAYABLE_SCHEDULED_KINDS`) | `contractor_booking`, `lease_payment`, `coop_capital_call`, `crop_share_settlement` | other scheduled kinds excluded |
+| `coop_call_payable:*` application markers | `coop_capital_call` | defaulted call always overdue |
+| `state.obligations` | whatever `obligation.kind` is | **no runtime writer** (see below) |
+| `state.finance.termLoans` | `term_loan` | balance due |
+| `state.insurance.policies` | `insurance_premium` | only while `clock.day <= policy.premiumDueDay` |
+| non-crop policy markers (`decodeNonCropPolicy`) | `insurance_premium` | renewal premium |
+| `state.leases.agreements` (fixed only) | `lease_rent` | installments on days 1 and 215, current + next year |
+| property tax accrual | `property_tax` | installments at days 31 and 214 |
+| `state.finance.mandatoryPaymentFailure` | failure kind | overdue |
 
-Items are sorted by absolute due day then kind then id (296-302); totals and
-`overdueCents` are reduced from the same list (303-315).
+`upcomingObligationItems` applies `ordinal > start + horizon` as the upper bound
+and keeps past-due rows only when `overdue` is true or the row is not settled
+(lease rent checks the `settlement:lease-rent:<id>:<year>:<day>` ledger once-key
+and the uncovered-obligation once-key).
 
-## What is broken or missing
+### Consumer horizons (source-verified)
 
-- **`state.obligations` has no writer.** It is declared at
-  `src/farmbench/engine/state/types.ts:391`, initialized empty at
-  `src/farmbench/engine/scenario.ts:792`, and never appended or replaced anywhere in
-  `src/`. Only readers exist (`obligations-night.ts:154-169`,
-  `observe-alerts.ts:346-361`, `scoring.ts:1555`, `invariants.ts:1391`). The branch is
-  dead on every run created in this repository.
-- **The two readers resolve its year in opposite directions.** The wall treats a
-  due day earlier than today as next year (`dueDay >= day ? current : current+1`,
-  lines 155-158), so it is never overdue. `src/farmbench/engine/observe-alerts.ts#obligationDeadline`
-  (`observe-alerts.ts:346-361`) always uses the current year and computes
-  `daysUntil = dueDay - day`, so on day 363 an obligation due day 2 reports `-361`
-  and falls out of the 3-day deadline filter while the wall shows it two days ahead.
-- **Scheduled payables are a closed four-kind set.** Machinery leases, contractor
-  bookings, co-op calls and crop share are covered, but any other scheduled payable
-  kind is invisible to the wall by construction (`obligations-night.ts:52-57`).
-- **Insurance premiums silently vanish after their due day.** Lines 183-194 skip
-  once `clock.day > premiumDueDay`, even if the policy was never billed (for
-  example a coverage-year mismatch or an already-stamped `premiumBilledYearIndex`);
-  there is no overdue branch for a premium.
-- **Duplicate authorities.** The lease installment days are re-declared locally as
-  `LEASE_RENT_DAYS = [1, 215]` (`obligations-night.ts:59`) instead of importing
-  `LEASE_INSTALLMENT_DAYS` (`lease-engine.ts:41`), and the co-op payable prefixes
-  are re-declared (`obligations-night.ts:61-62`) instead of importing
-  `COOP_CALL_PAYABLE_PREFIX`/`_CENTS_PREFIX` (`coop-system.ts:195-198`). A change in
-  either engine constant would silently desynchronize the wall.
+- `observe-views.ts` calls `upcomingObligationItems(state, 14)` for
+  `Observation.cashFlow` (line 7848).
+- `observe-alerts.ts#namedDeadlines` calls `upcomingObligationItems(state, 60)`
+  but only keeps `kind === 'lease_rent'` (lines 1040–1048).
+- `get_upcoming_obligations` defaults to `30` (tool handler in
+  `tools/registry/finance.ts`, line ~1192) and accepts `1..365`.
+- `state.obligations` has **no runtime writer** anywhere in `src/farmbench`
+  (searched engine + tools; only `scenario.ts` initialises `obligations: []`).
+  The type is at `src/farmbench/engine/state/finance-state.ts#ObligationState`
+  and has no year field.
 
-## Fix
+## Probe evidence (`--seed 1`)
 
-- Add `dueYearIndex` to `ObligationState` and one shared due-ordinal resolver, or
-  remove the dead field and its readers.
-- Import `LEASE_INSTALLMENT_DAYS` and the co-op prefixes instead of copying them.
-- Keep a past-due premium row until it is billed or explicitly waived, and give
-  `insuranceBillingNight` a shortfall path instead of an unconditional cash credit.
-- Publish the scheduled-payable kind set from one constant both the wall and the
-  settlement use.
+`probes/probe-02-obligation-source.seed1.ts` (output
+`probe-02-obligation-source.seed1.out`):
 
-## Evidence chain
+- Day-1 seed-1 state sources: `obligations: 0`, `scheduledCount: 0`,
+  `termLoans: 0`, `policies: 0`, `wagesPayableCents: 0`, one lease
+  (`home_place_40`, installments `[54000, 54000]`, notice/renewal day 185).
+- `get_upcoming_obligations(horizonDays: 1)` → 1 item: `lease_rent` due day 1,
+  54,000 c.
+- `get_upcoming_obligations()` (default 30) → same 1 item; total 54,000 c.
+- `get_upcoming_obligations(horizonDays: 365)` → 3 `lease_rent` items
+  (0-1, 0-215, 1-1); total 162,000 c.
 
-`upcomingObligationItems` -> `Observation.cashFlow`
-(`src/farmbench/engine/observe-views.ts:5285-5310`), `get_upcoming_obligations`
-(`finance.ts:1177`), `project_cash_flow` (`finance.ts:1237`), farm plan variance
-(`farm-plan.ts:187`), and the named lease-rent rows (`observe-alerts.ts:819-830`).
+## Verdict
+
+**Pass with a dead seam.** `upcomingObligationItems` is live and consistent with
+the tool default and the 14-day cash-flow view. Two caveats:
+
+1. `state.obligations` is an unpopulated seam in the shipped season, so the
+   "recorded obligations" row type in the description is inert (see F10).
+2. `namedDeadlines` only promotes `lease_rent` from the payable wall to the
+   60-day deadline view; every other payable kind only appears in
+   `get_upcoming_obligations` or the 14-day cash-flow summary, not on the
+   observation deadline wall until the 3-day short window (documented behaviour,
+   but an agent must know to call the tool).
+

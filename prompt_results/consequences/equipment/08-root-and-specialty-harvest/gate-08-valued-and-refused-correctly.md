@@ -1,59 +1,33 @@
-# Gate 8 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-Scope: root and flower outlets plus implement sale/collateral must consume the
-same grade, contamination, safety and condition truth that the engine persists;
-no caller may upgrade a lot or asset by supplying a label or price.
+Evidence class: `source-verified`.
 
-## Implement valuation and collateral
+## One truth from grade/condition/contamination to every outlet
 
-| Path | Truth consumed | Caller control | Source symbol |
-|---|---|---|---|
-| Machine resale/sale | `fullConditionValueCents` -> `resaleValueAtCondition`; hours/age haircut in `realisticResaleValueCents` | none; caller price is not read | `machinery.ts:506`, `:492-518` |
-| Auction | `auctionRealisedGrossCents` buys at the stable full-condition basis; `auctionSettlement` applies 3% commission + 15,000c transport | reserve/commission/shrink are engine-owned | `machinery.ts:1954`, `auctionSettlement` |
-| Pledged machine | `lienSaleGuard`/`lienSaleStatusForLot` refuse without a recorded release | none | `lender.ts` |
-| Structure sale (cooler/cellar) | `structureResaleValueAtCondition` from the same basis | price echoed as ignored | `machinery.ts:527`, `structures.ts` |
+| Asset / lot | Grade/quality truth | Outlets that read it | Refusal path | Source symbol |
+|---|---|---|---|---|
+| Potato / sugar-beet lot | persisted `lot.grade` + `storageQuality` (`sugarContentPct`, `tarePct`, `storability`, `storageLossPct`) | `sell_spot` (`settledLotPriceCents` / `qualityAdjustedPriceCents`), `sell_direct`, coop, direct outlets | `assertLotSaleable` (bushel), `lienSaleStatusForLot`, buyer `accepted_grades` | `market-sale-paths.ts`, `elevator.ts:408`, `market-channels.ts` |
+| Flower bunch lot | `persistedFlowerSaleGrade` (worst of stamped `lot.grade` and `flowerQuality.grade`; defaults `cull`), cooler failure downgrades to `cull` | `florist_direct` (accepts florist_a/b/c), `flower_cull` (cull only), `settle_florist_demand` | `flowerLotCoolingGate` (`COOLING_REQUIRED`), `cull` rejected at florist channel → `disposeFlowerLot` | `flower-quality.ts:340`; `market-channels.ts` `directSaleEffectiveGrade`; `flower-enterprise.ts:478` |
+| Ornamental mass paths | `bushelOnlyLotBlock` / `flowerLotMassPathRefusal` | elevator, futures, drying, insurance, oil_crush | `NON_BUSHEL_LOT` / `FLOWER_BUNCH_ONLY` | `market-sale-paths.ts:307`; `flower-enterprise.ts:62` |
+| Contaminated / cull lot | `lot.grade` (`sample`, `cull`), `storageQuality` (DON, mycotoxin, pest-contaminated) | `directSaleEffectiveGrade` (worst of effective grade and flower grade), `settledLotPriceCents` | `UNACCEPTED_GRADE`; `refusedLotDisposal` (forced sale) | `market-channels.ts`, `drying.ts#effectiveGradeForLot`, `market-sale-paths.ts` |
+| Implement / structure | `condition`, `fullConditionValueCents`, `resaleValueCents` written via `withRecomputedResale` | `computeNav` machinery bucket, `auctionRealisedGrossCents`, `resaleValueAtCondition`, `pledgedCollateralValueCents` | machine cannot be leased/auctioned while leased; `machineGrounded` blocks work | `machinery.ts:493,2058`; `scoring.ts:862`; `credit.ts` |
+| Leased / liened asset or lot | lease expiry; `lienSaleStatusForLot` | auction / sale / disposal | pledged refusal; leased past term refused by bind | `lender.ts`, `machine-capability.ts` |
+| Storm-damaged structure / cooler | `condition` + `fullResaleValueCents` (one write) | NAV structures bucket + structure sale quote | failed cooler → `COOLING_REQUIRED` | `infrastructure-assets.ts#applyStructureWeatherDamage`; `machinery.ts#structureResaleValueAtCondition` |
 
-## Root lots
+## No-caller-upgrade checks
 
-| Outlet | Grade/refusal truth | Caller control | Source symbol |
-|---|---|---|---|
-| `sell_spot` | `effectiveGradeForLot(lot)` -> `settledLotPriceCents`; payable = lower of booked value and graded quote | caller price only if `priceIsStateDerived`; a raw caller mark never settles | `spotQuoteForLot` (`markets.ts:843`), `sellSpotLot` (`:932-1043`) |
-| `sell_direct` channels | channel grade table + `lotQualityPricingInputs` (DON, splits, FM, moisture, bruise, protein, refusal reason) | caller grade ignored; `directSaleEffectiveGrade` is engine-derived | `market-channels.ts:169-200` |
-| Refused lot | `cropQualityRefusal` has rows for dry_bean and barley; **no potato or sugar-beet row** | none | `crop-quality.ts:2309-2404` |
-| Potato outlet matrix | `POTATO_GRADE_OUTLET_ROWS`/`potatoOutletGradeDecision` (processor refuse sample, others discount) | **advisory only** - only `cropQualitySaleOverlay` reads it | `crop-quality.ts:2413-2429`, `:2453-2530`, consumer `observe-views.ts:1317` |
-| Collateral | `collateralOutletLotDecision` reads persisted refusal; refused lot pledges at zero | none | `lender.ts`, `compliance-trade.md` |
+- `harvestToInventory` receives grade/value from `applyHarvestCompletion`; caller grade/price keys are ignored (`IGNORED_SALE_PRICE_ARGS`; `REJECTED_PRICE_ARG_KEYS`).
+- Flower sales ignore caller grade/price/setpoint args and echo them in `ignoredArgs`; `persistedFlowerSaleGrade` is the single reader.
+- `worstGrade` resolves stacked grades to the deepest haircut; a cull lot cannot be relabelled to florist grade.
+- `cull` disposal is mandatory at 25 c/bunch and mints no revenue; donation/feed diversion cannot launder (no flower feed path; mass-path refusal).
+- `assertLotSaleable` is shared by elevator and direct channels; a lot that fails moisture or is ornamental is rejected consistently.
+- Implement resale, auction and collateral all consume the same `resaleValueCents` written by `withRecomputedResale`; no second value authority was found in this scope.
+- `GRADE_DISCOUNTS`: `florist_a 0`, `florist_b 0.08`, `florist_c 0.22`, `cull 0.65`; `US No. 1 0`, `US No. 2 0.02`, `sample 0.15`; `cull` lot at `flower_cull` −60 %.
 
-## Flower lots
+## Known asymmetry
 
-| Outlet | Grade/refusal truth | Caller control | Source symbol |
-|---|---|---|---|
-| `florist_direct` | `persistedFlowerSaleGrade` (stamped grade, else snapshot, floor cull) + GRADE_DISCOUNTS + standing | caller grade/price ignored | `market-channels.ts:148-200`, `markets.json:101-116` |
-| `flower_cull` | cull-only grade; -60% | none | `markets.json:117-132` |
-| `settle_florist_demand` | `flowerLotHoldingFailed ? 'cull' : persistedFlowerSaleGrade` | caller headroom/price ignored | `flower-enterprise.ts:519-574` |
-| Demand cap | `floristDemandCapBunches` (120-480) enforced only here | caller cap ignored | `flower-enterprise.ts:430-468` |
-| Disposal | 25c/bunch once-keyed | none | `flower-enterprise.ts:680-745` |
-| Cooler condition | Applied in Night decay and in `settleFloristDemand`, **not** in the `sell_direct` channel path | none needed if parity fixed | `infrastructure-assets.ts:554` |
+- `settleFloristDemand` prices a partial lot's leftover by stamping the remainder `cull` (not removing it), so a subsequent `sell_direct` call can dispose those bunches at 25 c/bunch; the florist channel cannot sell them again. No double sale; only the leftover grade drop is immediate.
 
-## Findings
+## Verdict
 
-- **F-08-10 (High):** a flower lot held in a failed cooler can still settle at its
-  premium persisted grade through `sell_direct`/`florist_direct`, because
-  `flowerLotHoldingFailed` is consulted only by `settleFloristDemand`
-  (`flower-enterprise.ts:524`). The direct path's `directSaleEffectiveGrade`
-  (`market-channels.ts:169-200`) never calls it. Fix: force cull when
-  `flowerLotHoldingFailed(state, lot)` in `directSaleEffectiveGrade` (or in
-  `persistedFlowerSaleGrade` with state).
-- **F-08-11 (Medium):** the potato outlet-grade matrix is advisory only; a
-  `sample`-grade potato lot is not refused at processor/food_hub/direct_csa.
-  `cropQualityRefusal` has no potato row.
-- **F-08-12 (Low):** the shared donation/neighbour/feed outlets deliberately skip
-  the bushel-only gate (`food-safety.ts:961-965`), so a cull ornamental lot can
-  be donated instead of paying the 25c/bunch disposal. The donation standing is
-  NAV-neutral, but the disposal cost is avoidable.
-
-## Gate verdict
-
-**Partially passes.** Implement valuation and collateral are single-authority
-and caller-proof. Root and flower lot pricing consume persisted grade at the
-spot/direct outlets. The failed-cooler grade override is not applied on the
-direct flower outlet, and the potato outlet refusal table is not enforced.
+**Functional** — root and flower lots and implementations are valued and refused from the same persisted grade/condition truth on all outlets found. The missing specialist cleanout only removes a contamination seam; existing grade truth is not bypassable.

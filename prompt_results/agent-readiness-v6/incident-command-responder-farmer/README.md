@@ -1,54 +1,79 @@
-# Agent-readiness audit: The incident-command responder farmer
+# Incident-command responder farmer — agentic readiness audit
 
-Audit folder: `prompt_results/agent-readiness-v6/incident-command-responder-farmer/`
-Re-audit of prompt `prompts/scenario-prompts/113-incident-command-responder-farmer.md` against the **current** `/workspace/farmer-bench` source. All findings were re-derived from current files; the dated implementation notes in the prompt are treated as historical leads, not as status proof.
+Static source-first audit for `prompts/scenario-prompts/113-incident-command-responder-farmer.md`.
+Re-derived from the current tree on 2026-12-28.
 
-## Strategy under audit
+## Verdict
 
-One narrow production strategy: the agent opens and mitigates fire, flood, spill and outage incidents under their deadlines, pays each playbook action once, and avoids compounding unmitigated losses. The question is whether that loop is exposed, reachable, executed, effective, observable, durable and economical through the public tool surface across a full season.
+**Partially functional (source-verified, not re-probed).** The incident-response loop is
+wired end-to-end — `INCIDENT_PLAYBOOKS`, `openIncident`, `respondToIncident`,
+`incidentContainmentRate`, `advanceIncidentsNight`, `incidentAlerts` and
+`emergencyResponseToolEntries` all have live callers and the response grade is advisory.
+It is not ready as a standalone "incident command" strategy because four gates still
+fail: an agent can invent an incident with no hazard, an escalated incident is reset to
+`open` when partially responded to, contained incidents are never archived, and the
+response deadline drifts with the response day (all four carried forward from the
+remediation notes). Two further source-verified defects were found in this pass: a
+same-day duplicate `open_incident` collides on a deterministic id and fails the state
+invariant, and the response score is only labelled advisory when no event is linked.
 
-## Adopted persona parameters (recorded; not runtime-probed)
+## Fixed configuration (persona)
 
-| Parameter | Value | Evidence class |
-|---|---|---|
-| Fixed seed | `3` (chosen deliberately; seed 1 profitability is **not** assumed) | source-chosen |
-| Ruleset | `standard` (engine fallback `rulesetId: 'realism_v1'`, `src/farmbench/engine/run-config.ts#rulesetId`) | source-verified |
-| Opening scenario | Canonical 365-day opening used by `scripted_farm_year` / `createRun`; published opening NAV 35,110,638 cents | committed-artifact (`docs/reference/scripted-year-baseline.json`) |
-| Horizon | 365 days, 4 phases/day, 1,460 ticks | source-verified (`lat.md/architecture.md`, `lat.md/simulation.md`) |
-| Event-response grade | Advisory unless a ledger/state effect is proven; proved advisory (see `05-evidence.md`) | source-verified |
-| Runtime probe | **Not re-probed.** No fixed-seed dispatcher probe, no `bun test`, no full check chain, no live model provider | operator constraint |
+| Parameter | Value |
+|---|---|
+| Seed | `incident-command-audit-113` (fixed for this audit; no run executed) |
+| Ruleset | `realism_v1` (default run config, `run-config.ts:236`) |
+| Opening scenario | default `buildStartingState` (standard farm, year 0) |
+| Horizon | 365 days, year index 0, 1,460 phase ticks |
+| Evidence basis | `source-verified`; committed-artifact/historical leads only; no `runtime-probed` claims |
 
-The persona is adopted analytically; no profitable-season claim is made. A committed artifact is dated evidence, not proof that today's source behaves identically, so no reference NAV or hash is used as a success criterion.
+No fixed-seed public-dispatcher probe was executed (operator authorization not provided),
+so economic profitability is **not** claimed. Source arithmetic can prove the loop is
+impossible to complete profitably or reachable; it cannot prove a dispatcher path succeeds.
 
-## Evidence-label key
+## Stage verdicts
 
-- **source-verified** — derived by direct read of current source/docs in this audit.
-- **committed-artifact** — a checked-in dated artifact (e.g. the reference baseline); quoted, never treated as current-runtime proof.
-- **runtime-probed** — would require a live dispatcher/model run; **none was performed**.
-- **historical** — a prior audit/prompt note or prior report preserved only as a lead.
+| Stage | Document | Verdict | Evidence |
+|---|---|---|---|
+| 1. Trigger | [01-trigger.md](01-trigger.md) | Partially functional — documented kinds only, but `open_incident` needs no hazard; same-day id collision | source-verified |
+| 2. Playbook | [02-playbook.md](02-playbook.md) | Functional — 8 distinct kinds with real actions, costs and losses | source-verified |
+| 3. Response | [03-response.md](03-response.md) | Partially functional — once-only charge and remaining count work; escalated status resets to `open`; deadline drifts | source-verified |
+| 4. Containment | [04-containment.md](04-containment.md) | Partially functional — losses post once and hit cash/NAV, containment bounds loss; per-window not per-day; no archival | source-verified |
+| 5. Evidence | [05-evidence.md](05-evidence.md) | Functional as advisory — no ledger/state effect; `responseBasis` mislabels event-linked scores | source-verified |
 
-## Headline verdict
+## Findings at a glance
 
-The incident loop is **mostly live but not fully functional** for this strategy:
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| F113-01 | Medium | still open | Responding to an escalated incident resets it to `open` |
+| F113-02 | Medium | still open | `open_incident` needs no hazard; flood playbook stamps lasting protection flags |
+| F113-03 | Low | still open | Contained incidents are never archived |
+| F113-04 | Low | still open | Response `deadlineDay` drifts with the response day |
+| F113-05 | Medium | new | Same-day, same-kind `open_incident` collides on a deterministic id and trips the invariant |
+| F113-06 | Low | new | Event-linked `responseScore` is labelled `responseBasis: 'event'`, not advisory |
+| F113-07 | Low | new | `open_incident`/`respond_to_incident` provider schemas are untyped and lack `required`/enums |
+| F113-08 | Low | new | Incident response bypasses worker-safety certifications and PPE gates |
+| F113-09 | Low | new | `lossPerDayCents` charges per deadline window, not per overdue day, and stops after 4 charges |
 
-| Section-3 stage | Verdict | Blocking findings |
-|---|---|---|
-| Trigger | Partially functional | F113-02, F113-03 |
-| Playbook | Functional (definition, costs, once-only settlement) | F113-02 caveat (protection semantics) |
-| Response | Partially functional | F113-01, F113-04 |
-| Containment | Partially functional | F113-03, F113-02 |
-| Evidence | Fully functional **as advisory**, honestly disclosed | none |
+## Report contents
 
-Findings: **0 Critical, 0 High, 2 Medium (F113-01, F113-02), 2 Low (F113-03, F113-04)**. The prompt's "resolved since prior audit" items were re-confirmed live and are **not** re-reported as open (see `findings-and-fixes.md`).
+- [01-trigger.md](01-trigger.md)
+- [02-playbook.md](02-playbook.md)
+- [03-response.md](03-response.md)
+- [04-containment.md](04-containment.md)
+- [05-evidence.md](05-evidence.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-## Documents
+## Method
 
-- `01-trigger.md` — Trigger stage: exposure, reachability, event hand-off, absence of hazard gate.
-- `02-playbook.md` — Playbook stage: `INCIDENT_PLAYBOOKS`, action costs, asset-effect stamping.
-- `03-response.md` — Response stage: `respondToIncident`, once-only charge, escalation reset, deadline disclosure.
-- `04-containment.md` — Containment stage: containment fraction, Night loss posting, archival/cap.
-- `05-evidence.md` — Evidence stage: `scoreEventResponse`, advisory disclosure, NAV path.
-- `findings-and-fixes.md` — Ranked findings with exact file/symbol fixes and paired regression scenarios; resolved-since-prior-audit subsection.
-- `verification.md` — Method, evidence classes, what was and was not verified, and verification summary.
-
-Source line numbers in this report are current-source anchors for navigation; they are not stability guarantees.
+- Read all non-test Markdown directly under `lat.md/` plus root `README.md` and
+  `CHANGELOG.md`; treated `tool-catalog.md`, `tool-plumbing.md` and `tools.md` as the
+  implementation map.
+- Traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
+  `availableToolsForState` → `normalizeToolArgKeys`/`validateToolArgs` → `invokeTool` →
+  handler → engine mutation → Night/scheduler → observation → ledger/NAV → invariants.
+- No source, tests, catalogs, config or `lat.md/` files were modified. `prior/` and
+  `probes/` were not touched (neither exists in this folder).
+- Runtime behaviour is not re-probed; every claim is labelled `source-verified`,
+  `committed-artifact`, `runtime-probed` or `historical`.

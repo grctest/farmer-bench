@@ -1,32 +1,57 @@
-# Stage 7 — Settlement, NAV and failure modes (warehouse receipt)
+# Stage 7 — Settlement, NAV and failure modes
 
-Verdict: **Partially functional**. Evidence class: **source-verified** (persona seed `1`, `standard`, 365-day horizon; runtime not re-probed).
+**Verdict: Partially functional** — the single-settlement and single-NAV-bucket invariants hold in source, and each failure mode has a specific code, but collateral eligibility (WR-05), re-pledge (WR-08) and marker invariants (WR-12) are incomplete.
 
-## Trace
+Scenario: seed `warehouse-receipt-audit-1`, ruleset `standard`, opening `buildStartingState(catalog)`, horizon 365 days. No runtime probe; all rows `source-verified` unless noted.
 
-| Step | Current source |
-|---|---|
-| Sale settlement | `markets-tool-sell-spot.ts#sellSpotToolEntries` → `engine/markets.ts#sellSpotLot` (932–1130): validates lot, grade/hold, reservations and authoritative quote, `consumeInventoryQuantity(farm.inventory, lotId, quantity)` (1053), one balanced `postLedgerEntry` (1088–1093) debiting `cash`/`receivables` and crediting `crop_sales`, returns `revenueCents`. Caller price/destination keys ignored/echoed (`IGNORED_SALE_PRICE_ARGS`, `CALLER_SPOT_OVERRIDE_ARGS`). |
-| One settlement | Post-release sale removes the lot once; a repeat sale of the same named lot fails `UNKNOWN_LOT` (markets-tool-sell-spot.ts 421–427) or `insufficient inventory` in `sellSpotLot` (982–989). No sale-completion counter is needed because inventory is the consumed asset. |
-| Receipt marker after sale | `WAREHOUSE_RECEIPT_PREFIX<lotId>` stays in `programsState.applications`, but `eligibleCollateralFromState` iterates current `state.inventory`, so a sold lot contributes zero thereafter — no phantom collateral. |
-| NAV | `src/farmbench/engine/scoring.ts#collectRawSums` (766–779) sums `state.inventory[].valueCents` into the single `inventory` bucket; `computeNav` (1032–1038) uses `RAW_HAIRCUTS`, `forcedLiquidationNav` uses `FORCED_LIQUIDATION_HAIRCUTS.inventory = 0.85`. Collateral headroom is not a second asset (scoring.md LC-16; `pledgedCollateralValueCents` only sizes the line). |
-| Invariants / persistence | `state/invariants.ts#assertStateInvariants` (127+) runs at every phase boundary/persisted read: `assertUniqueIds`, `assertNonNegative`, `assertFinance`, `assertProgramsState`, `assertLedger`/`assertLedgerBalanced`; cash equals the ledger `cash` balance. Receipt/pledge/payoff/release markers survive ticks and year boundaries as `applications` strings. |
-| Scheduler / Night caller | `checkLenderCovenants` (day 275/306+) and `rolloverOperatingLine` read covenant/package state; credit disbursement Night conversion of pending pledges (`finance.ts#issueCreditDisbursement`) is the only Night path touching pledge markers. Sale settlement is synchronous. |
-| Failure modes | Insufficient cash: `INSUFFICIENT_FUNDS` with `shortfallCents` and `borrow_operating_line` (no marker/posting). Ineligible lot: `INELIGIBLE_COLLATERAL` + `record_warehouse_receipt`. Duplicate pledge: idempotent `recordCollateralPledge`. Blocked sale: `SALE_REQUIRES_LIEN_RELEASE` before any posting. Duplicate settlement: lot removed / `UNKNOWN_LOT`. Payoff/release: idempotent. None mints cash (`postLedgerEntry` rejects unbalanced). |
-| Observation | `get_lender_status` + `LenderObservation`, `NOTICE-*`, `stateHashBefore` on unchanged refusals. |
+## What must be true
+
+After release exactly one sale settles cash, the lot leaves inventory once, NAV counts the asset once, and insufficient cash, ineligible lot, duplicate pledge, blocked sale and duplicate settlement each reject specifically without minting cash.
+
+## End-to-end trace
+
+| Trace element | Source reality | Evidence |
+|---|---|---|
+| Public tools | `sell_spot`, `sell_direct`, `settle_elevator` (settlement); `get_nav_breakdown`/`computeNav` readers; failure tools are the same finance/sale handlers. | `source-verified` |
+| Registration / availability | Selling tools are M/A/E (spot evening); `get_nav_breakdown` readable; no state predicate for settlement. | `source-verified` |
+| Handler | `sellSpotLot` consumes the lot and posts the sale once; `settle_elevator` uses `elevatorSettlementTicketId` and `persistElevatorSettlement` to reject replays with `ALREADY_SETTLED`; partial settlements get a distinct `-Q<bu>-N<n>` key. | `src/farmbench/engine/markets.ts#sellSpotLot`, `src/farmbench/engine/elevator.ts#elevatorSettlementTicketId`, `#persistElevatorSettlement`, `src/farmbench/tools/registry/logistics.ts#settle_elevator` |
+| Engine mutation | Sale removes inventory quantity (lot if exhausted) and posts a balanced cash/revenue entry via `postLedgerEntry`. Pledge/receipt markers are separate from inventory. | `source-verified` |
+| Scheduler / Night | Night interest accrual rechecks pledged headroom (no receipt settlement); elevator replay guard is synchronous. | `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` |
+| Persisted state / invariants | `assertStateInvariants` checks ledger/cash parity, unique ids and `assertProgramsState`; it does not validate warehouse-receipt/pledge/payoff/release markers against live lots or grain identity (WR-12). | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `invariants-extra.ts#assertProgramsState` |
+| Observation / alert | Post-sale inventory and cash change are visible via observation; blocked failure payloads carry codes and enabling tools. | `source-verified` |
+| NAV | `collectRawSums` adds each lot's `valueCents` to `inventory` exactly once; `pledgedCollateralValueCents` is not a NAV asset. Pledge leaves NAV unchanged; sale moves value from inventory to cash. | `src/farmbench/engine/scoring.ts#collectRawSums`, `#computeNav`; documented in `lat.md/scoring.md` (LC-16) |
+| Failure codes | See matrix below. | `source-verified` |
+
+## Failure-mode matrix
+
+| Failure | Handler path | Code | Posting? | Evidence |
+|---|---|---|---|---|
+| Insufficient cash for payoff | `pay_off_lien` (legacy) or bound loan repayment | `INSUFFICIENT_FUNDS` with `enablingTool` (`sell_spot` or `repay_term_loan`) | None | `finance-credit.ts#pay_off_lien` |
+| Ineligible (un-receipted) lot | `pledge_collateral` | `INELIGIBLE_COLLATERAL`, `enablingTool: record_warehouse_receipt` | None | `finance-credit.ts#pledge_collateral` |
+| Non-grain lot receipted | `record_warehouse_receipt` | **No rejection (WR-05)** — returns `OK` | No posting; borrowing base inflated | `lender.ts#recordWarehouseReceipt` |
+| Duplicate pledge | `pledge_collateral` | `OK` + `alreadyPledged: true` (idempotent, no second credit) | None | `finance-credit.ts#pledge_collateral` |
+| Stale/released re-pledge | `pledge_collateral` after `release_lien` | `OK` but no active pledge (WR-08) | None | `lender.ts#recordCollateralPledge` |
+| Blocked sale | `sell_spot` / `sell_direct` / `settle_elevator` / forward / Night limit | `SALE_REQUIRES_LIEN_RELEASE` | None; pre-state returned | `lender.ts#lienSaleGuard`, stage 4 outlets |
+| Duplicate settlement | `settle_elevator` replay / supplied ticket id | `ALREADY_SETTLED` | None | `logistics.ts#settle_elevator`, `elevator.ts#persistElevatorSettlement` |
+| Unknown lot receipt | `record_warehouse_receipt` | `UNKNOWN_LOT` | None | `finance-credit.ts#record_warehouse_receipt` |
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| After release exactly one sale settles cash | Pass on the canonical path | `sellSpotLot` one posting, one consumption. |
-| Lot leaves inventory once | Pass | `consumeInventoryQuantity` + `UNKNOWN_LOT` on replay. |
-| NAV counts asset once | Pass | Single `inventory` bucket; pledge delta 0. |
-| Invariants survive tick/phase/year boundary | Pass | `assertStateInvariants` hub at phase boundaries. |
-| Guard cannot be bypassed at every outlet | **Fail under delivery enforcement** | WR-2026-01 (High). |
-| Non-grain lots cannot pad the base | **Fail** | WR-2026-02 (High). |
-| Failure modes reject specifically without minting | Pass | Dedicated codes + balanced ledger + idempotent markers. |
+| Gate | Check | Result | Evidence |
+|---|---|---|---|
+| Exposed | Settlement tools exported | Pass | `source-verified` |
+| Reachable | Released lot can be sold | Pass (apart from the WR-06 delivery selection case) | `source-verified` |
+| Executed | Sale posts once and consumes the lot once | Pass in source; partial elevator replay keys are distinct | `source-verified`; committed test `tests/collateral-receipt.test.ts` |
+| Effective | NAV counts the pledged/released asset once | Pass — inventory sum once; pledge not a NAV asset | `scoring.ts#collectRawSums`; `lat.md/scoring.md` |
+| Effective | Failure modes return specific codes | Partial — all named failures except non-grain receipt and released re-pledge | stage matrix |
+| Settled | State survives tick/phase/year boundary | Pass for plain markers; stale markers are not pruned or invariant-checked (WR-12) | `source-verified` |
+| Repeatable | A second receipt/pledge cycle on the same lot works | **Fail (WR-08)** — released lot cannot be re-pledged | `lender.ts#recordCollateralPledge` |
+| Economical | 365-day fixed-seed terminal state reached | **Not re-probed** — no dispatcher run authorized. | `runtime` not established |
 
-## Verdict note
+## Defects (open)
 
-The money-movement mechanics are sound; the two High findings are gate/scope defects at the entry to this settlement path, so technical support is **Partially functional**. Economic viability remains **Not verifiable**: no authorized fixed-seed 365-day run was probed and no tests were run.
+- **WR-05 (High):** non-grain receipt inflates the borrowing base.
+- **WR-08 (Medium):** released lot cannot be re-pledged; returns misleading `OK`.
+- **WR-12 (Low):** invariants do not validate receipt/pledge/payoff/release markers against live grain lots; sold-lot markers can remain in pledge lists.
+
+See [findings-and-fixes.md](findings-and-fixes.md).

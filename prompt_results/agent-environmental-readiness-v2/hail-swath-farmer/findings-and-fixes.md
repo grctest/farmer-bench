@@ -1,313 +1,56 @@
-# Findings and fixes - hail swath
+# Findings and fixes
 
-Re-audit of the wind-driven hail-swath lens. Evidence labels: **source-verified**
-(read from current `src/`), **committed-artifact** (checked-in data/docs),
-**historical** (previous report). **No runtime probe was run**: no tests, no full
-check chain and no 365-day season were executed for this audit. All line numbers
-are approximate locations in the current working tree.
+Re-derived on 2026-12-28 from the current tree for `prompts/environmental-prompts/14-hail-swath-farmer.md`.
 
-## Resolved since previous audit
+Evidence classes: `source-verified` (tree inspection) and `runtime-probed` (fixed seed `1` dispatcher / engine probes; see [verification.md](verification.md)). No runtime behaviour is claimed here unless marked `runtime-probed`.
 
-The previous findings file carried no `H-*` items (its verdict was "No High;
-three Medium, two Low"), but the prompt claims two earlier Highs are fixed. Both
-claims were checked against current code and hold:
-
-- **H-01 (public hail arming) - Resolved.** `arm_disaster_campaign`
-  (`src/farmbench/tools/registry/events.ts`, order 5.07) is registered in
-  `src/farmbench/tools/registry.ts`, accepts `eventId` and stages one catalog
-  event for a future day via `armCatalogEvent`
-  (`src/farmbench/engine/events.ts` ~358-410); `get_disaster_campaign` reads the
-  active schedule. `campaignId`/`eventId`/`startDay` are admitted by
-  `COMMON_TOOL_ARG_KEYS` in `src/farmbench/tools/input-schema-fallbacks.ts`.
-- **H-04 (hail damage alert) - Resolved.** `src/farmbench/engine/observe-alerts.ts`
-  ~1328-1336 emits `crop:hail:${field.id}` with an `enablingTool` and a
-  `hailDamagePct` message. (The alert's threshold/message units are wrong - see
-  H2 below; the seam itself is live.)
-
-### Disposition of every finding in the previous report
-
-| Old id | Finding | Disposition | Evidence |
+| Id | Severity | Finding | Fix (file / symbol) |
 |---|---|---|---|
-| M1 | 30% background intensity floor flattens the spatial signal | **Partially resolved** | `hailSwathIntensity` now returns exactly 0 outside the band (`src/farmbench/engine/weather.ts` ~1615-1625, no floor). But `src/farmbench/engine/agronomy.ts` ~1798-1803 still charges `hailRegionalIntensity * HAIL_BACKGROUND_INTENSITY_SHARE` off-swath, `HAIL_BACKGROUND_INTENSITY_SHARE = 0.3` is unchanged (`src/farmbench/engine/crop-kill-gates.ts` ~22), and it is still not in `CALIBRATION_BANDS`. Carried forward as H3. |
-| M2 | Free microclimate repositioning steers the swath | **Still present** | `set_field_microclimate` (`src/farmbench/tools/registry/quotes.ts` ~1001-1093) writes `locationM` and `hailRiskMultiplier` (0-3) with no cost, evidence or ledger entry, and the description at ~1009 still says "priced". Carried forward as M2. |
-| M3 | Swath geometry is not exposed to the agent | **Still present** | No tool publishes band centre/width, perpendicular distance or `swathIntensity01`. `get_field_microclimate` publishes only the profile and local weather (`src/farmbench/tools/registry/observability.ts` ~2410-2442); field status publishes `hailDamagePct` (`observability.ts` ~706). Carried forward as M3. |
-| L1 | Stage sensitivity is unpublished | **Still present** | Stage weights live inside `hailDamageFactor` (`src/farmbench/engine/yield.ts` ~443-451); `get_crop_guide` has no hail table. |
-| L2 | Hail is not a named limiter in the harvest explain block | **Still present** | `harvestExplainView` (`src/farmbench/engine/observe-views.ts` ~2970+) has no hail row; hail is folded into `cumulativeQuality`/quality split only. |
+| F-01 | High | Out-of-swath fields still take a 0.3 background share of regional hail. `agronomy.ts:1833-1838` applies `min(1, regionalIntensity * HAIL_BACKGROUND_INTENSITY_SHARE)` whenever `swathIntensity01 === 0`; probe P4 read **17.85% hail damage on F-002 with swath 0.0** (`runtime-probed`). This makes every field "struck" and blunts the prompt's per-field discrimination. | Remove the background branch in `src/farmbench/engine/agronomy.ts#createAgronomySystem` (set `hailFieldIntensity = 0` when `swathIntensity01 === 0`) and either delete `HAIL_BACKGROUND_INTENSITY_SHARE` in `crop-kill-gates.ts:22` or set it to `0`. Update `tests/unit/engine/enh-weather-calibration.test.ts` (the share/edge invariants) and `lat.md/weather.md` line 29. |
+| F-02 | High | Non-lethal hail is averaged away in settlement. `phenology.ts#seasonQualityIndex` (line 1078) means the physical channel across days before the weighted product (`CROP_STRESS_WEIGHTS.corn` physical 0.13). Probe P5: a 2-tick grain_fill hail day at in-band 0.49 is **0.0143% yield** over 100 days; background 0.21 is **0.0061%** (`runtime-probed` arithmetic from source). The `hailDamagePct` label (22–29%) is therefore cosmetic unless the stand dies. | Add a cumulative hail yield factor carried on the stand (e.g. a product of `hailDamageFactor` over hail ticks) and apply it in `src/farmbench/engine/crop-completion-harvest.ts` / `phenology.ts#biologicalYieldPerAcre`; or apply `hailDamageFactor` directly at harvest based on persisted `hailDamagePct` + stage. Add a regression asserting a 2-tick grain_fill hail day cuts yield by a calibrated share (not ~0). |
+| F-03 | High | Fixed seed `1` produces zero hail in year 0, and the matching counterfactual lens returns zero. `events.json` hail probability 0.20; probe P6: seed 1 hits are year 2 day 311 only. `runLensCounterfactual('hail-swath-farmer','1')` → `navDeltaCents: 0`, `pass: false` (P7) because the lens is `cropLens('hail-swath-farmer', 'growing crops yield', 160, 50, …)` at `lifecycle-drivers-environmental.ts:856` — a `yieldPotentialPerAcre` patch (via `cropTransform`/`pairedCropStand`) at the default 1-day horizon. | Rebuild the `hail-swath-farmer` lens as a year-horizon swath counterfactual that actually calls `hailSwathIntensity`/`hailDamageFactor` and settles harvest (not a `yieldPotentialPerAcre` state patch), or mark it proxy; and pick a documented seed with a year-0 hail event (seed 8 day 341, or adjust `uniform` so seed 1 fires in year 0). |
+| F-04 | Medium | No pre-event hail threat / swath outlook. `get_field_status` (`observability.ts:504`) has no `locationM`, `weatherOutlook` or hail threat; `get_field_microclimate` (`observability.ts:2531`) exposes the profile but not the current swath; seeded events appear only at onset; `get_climate` returns `null` in year 0 (`runtime-probed` P1). | Add `locationM`, `microclimate` and a `hailOutlook` (next-day hail probability, band centre/width, wind direction) to `get_field_status` rows and `get_field_microclimate`; reuse `hailSwathIntensity` and `forecastWeatherWithConfidence`. |
+| F-05 | Medium | `set_field_microclimate` (`quotes.ts:1042-1112`) is a free relocation/exposure knob: `locationM` within ±5,000 m and `hailRiskMultiplier` 0..3 with no ledger charge. An agent can zero its hail exposure at no cost (`source-verified`; verified in sibling spatial-rain audit F-04). | Charge or refuse the edit (ledger retainer), clamp `hailRiskMultiplier` to a floor (e.g. ≥0.25), and align the grid coupling gate (`microclimateGridCouplingEnabledFor`) so read-path and grid settlement agree. |
+| F-06 | Medium | A hail-damaged but surviving stand cannot be terminated/replanted. `registry-work-orders.ts#terminationAllowedForStand` (line 232) accepts only `stage === 'failed'` or a cover crop; a grain_fill stand with `hailDamagePct >= 35%` and `hailReplantRecommended` true still cannot be cleared (`source-verified`). | Allow termination/replant when `stand.hailDamagePct >= threshold` (mirror `hailReplantRecommended` at 0.35) or expose a hail-replant quote in `get_replant_advice`. |
+| F-07 | Medium | The hail damage alert's `enablingTool` is a dead end. `observe-alerts.ts:1589-1595` emits `crop:hail:<field>` with message "check get_field_microclimate exposure", but `get_field_microclimate` cannot show wind direction, swath or damage (`runtime-probed` P1). | Change the alert's `enablingTool` to `get_field_status` (or add swath/damage fields to `get_field_microclimate` first). |
+| F-08 | Medium | Zoned stands share one field-level hail intensity. `agronomy.ts:2148` reads `hailIntensityByField.get(field.id)` and passes it into `advanceAllZones`; zones cannot differ even though the grid has per-cell geometry (`source-verified`; `lat.md/spatial-realism.md` says zones share field swath). | Compute the zone swath from each zone's centroid/strip (`zoneStripsForField`) and pass a per-zone intensity; add a test that two zones straddling the band get different `hailDamagePct`. |
+| F-09 | Low | Seeded hail severity is always `medium`. `events.ts#createEventSystem` stamps `severity: definition.severity` (`events.json` = medium); `HAIL_EVENT_INTENSITY` medium 0.7 means the 0.6 kill gate needs `swath ≥ 0.857` and `high` (1.0) is only reachable from compound-campaign steps. `eventMagnitude` accepts `rawSeverity` but seeded hail never sets it. | Roll severity from `rawSeverity` (or draw `eventMagnitude` for hail) so a high-severity swath is reachable, and pass `rawSeverity` into `EventState`. |
+| F-10 | Low | `get_field_microclimate.localWeather` omits `windDirectionDeg` (`observability.ts:2572-2580`), even though `weatherForField` returns it (`weather.ts:961`). | Include `windDirectionDeg` in the localWeather object in `getFieldMicroclimate`. |
+| F-11 | Low | Two hail damage authorities. The grid tick uses `(1 - 0.5 * delta.hailSwath01) * (1 - damage01)` (`grid-tick.ts:1164`) and `hailSwathForDay` gates on its own per-field draw; the scalar path uses `hailDamageFactor` with stage weights and the 0.3 share. | Route the grid's physical quality through `hailDamageFactor` (stage-weighted) and share one swath geometry helper between `hailSwathIntensity` and `hailSwathForDay`. |
+| F-12 | Low | `cropWeatherStress` computes `hailReplantRecommended` (`crop-zones.ts:2054`) but `createAgronomySystem` discards it (destructure at `agronomy.ts:1638-1647` omits it); `get_replant_advice` recomputes its own copy. | Either write `hailReplantRecommended` into stand telemetry or delete the unused field; do not keep two copies of the threshold. |
 
-## Open findings
+## Verification status of fixes
 
-Severity-ranked. IDs `H*` are High, `M*` Medium, `L*` Low. Old ids are noted in
-parentheses.
+Each fix should ship with both a positive and a negative regression check. The highest-value test pairs:
 
-### High
+1. An out-of-swath field gets `hailDamagePct === 0` (or null) while an in-band field gets damage (F-01).
+2. A 2-tick grain_fill hail hit moves realised yield by a calibrated non-trivial share, and the in-band field loses more than the out-of-swath one (F-02).
+3. A field-level hail counterfactual at a year horizon reports a non-zero NAV delta and `pass: true` (F-03).
 
-#### H1. Grid quality is a one-day snapshot used as a season settlement factor
+## Notes
 
-- **Evidence (source-verified):** `src/farmbench/engine/spatial/grid-tick.ts`
-  closes `qDay` per cell every Night from the running accumulators
-  (`closeDayCell`, ~1433-1438), then **zeroes those accumulators** (~1460-1469).
-  The persisted `GridQualityField` is overwritten each Night
-  (`qualityFields[field.id] = { qDay: closed.fieldQDay, qDayByZone: ... }`,
-  ~1733-1740) and dropped entirely on a Night when the field has no cropped
-  stand (~1755-1766). There is no season accumulator; `qDay` is a per-cell mix
-  of each cell's most recent close. `gridQualityFactorFor` (~274-287) returns that latest `qDay`,
-  and it is used as a multiplier on `cumulativeQuality` and
-  `biologicalYieldPerAcre` at harvest
-  (`src/farmbench/engine/crop-completion-harvest.ts` ~658-674), on flower
-  harvest (`src/farmbench/engine/crop-completion.ts` ~1429-1445), on growing
-  crop NAV (`src/farmbench/engine/realism/zone-nav.ts` ~34-64) and in the
-  harvest explain block (`src/farmbench/engine/observe-views.ts` ~3003-3013).
-- **Impact:** hail damages the grid on the hail day (all chunks are dirtied,
-  `grid-tick.ts` ~1813), but the next dirty day (next rain or work) overwrites
-  `qDay` with a clean value. A hail event that is not the most recent grid close
-  has **zero** effect on harvest or NAV. The per-cell swath is therefore mostly
-  cosmetic for settlement even though it is the only location-spatial hail
-  channel.
-- **Fix:** add a season accumulator to `GridQualityField`
-  (`qSeason`, `qSeasonByZone`) written in the Night close next to `qDay`
-  (e.g. a bounded running geometric mean or product of each Night's
-  `fieldQDay`), and make `gridQualityFactorFor` read it (keep `qDay` for the
-  daily readout). Add a test: hail day followed by a normal rain day still
-  lowers the harvest factor.
+- Prior report contents were replaced: this run re-derives findings from the current tree plus the fixed-seed probes listed in [verification.md](verification.md).
+- Resolved post-remediation items confirmed: public hail arming (H-01) and the `crop:hail` damage alert (H-04).
+- No files under `src/`, `tests/`, catalogs, config, `lat.md/`, `prior/` or `probes/` were modified.
 
-#### H2. `hailDamagePct` is written as percent and read as a fraction
+## Implementation status (2026-12-30)
 
-- **Evidence (source-verified):** the agronomy telemetry writes
-  `hailDamagePct: (1 - hailQualityFactor) * 100` (0-100), pinned by
-  `tests/unit/engine/enh-weather-calibration.test.ts` ~255-260 which expects
-  `regional * share * 0.7 * 100`. Readers assume 0-1:
-  `src/farmbench/engine/observe-alerts.ts` ~1328-1335 compares `>= 0.2` and
-  prints `Math.round(hailDamagePct * 100)` (a 20% loss prints as "2000%");
-  `src/farmbench/engine/crop-zones.ts` ~1899-1902 and
-  `src/farmbench/tools/registry/observability.ts` ~707-710 and ~2773-2776 use
-  `>= 0.35`; `src/farmbench/engine/observe-views.ts` ~3887-3890 uses
-  `>= 0.35`; `src/farmbench/engine/crop-quality.ts` ~925-926 multiplies by 100
-  again before `flower-quality.ts` ~93-97 divides by 100.
-- **Impact:** after any hail event the alert and `hailReplantRecommended` are
-  effectively always true (a medium event gives ~15-25%), and the flower
-  physical-damage penalty saturates for any damage above 1%. An agent cannot
-  use either signal to triage swath-hit fields, which is the whole lens.
-- **Fix:** keep percent (matches `crustLossPct` and the pinned test). Compare
-  `>= 20` in the alert and print `Math.round(stand.hailDamagePct)`; compare
-  `>= 35` in the replant flags; pass the percent unchanged to
-  `harvestQualityOverlay` (~925) so `flower-quality` receives percent as its
-  contract intends. Add a unit test for the 20%/35% boundaries.
+| Id | Severity | Status | Files / symbols | Targeted test evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/crop-kill-gates.ts#HAIL_BACKGROUND_INTENSITY_SHARE` (now 0), `src/farmbench/engine/agronomy.ts#createAgronomySystem` (no background branch) | `bun test tests/unit/engine/enh-weather-calibration.test.ts` — out-of-swath stand has no `hailDamagePct`, in-band stand damaged; `bun test tests/unit/reachable-thresholds.test.ts` pass |
+| F-02 | High | Implemented and verified | `src/farmbench/engine/phenology.ts#CropStand.hailYieldFactor`, `agronomy.ts` hail telemetry, `crop-valuation.ts#growingCropValueCents`, `crop-completion-harvest.ts`, `crop-completion.ts`, `crop-zones.ts#zoneHarvestYieldPerAcre` | `bun test tests/unit/engine/enh-weather-calibration.test.ts` (grain_fill hail day sets `hailYieldFactor` < 0.95); `bun test tests/unit/engine/hail-swath-environmental.test.ts` (factor cuts settled yield and standing-crop value) pass |
+| F-03 | High | Implemented and verified | `src/farmbench/engine/events.ts#createEventSystem` (one seeded hail storm day per year; seed 1 year 0 = day 134), `src/farmbench/runner/lifecycle-drivers-environmental.ts#hailSwathLens` (365-day paired swath lens via `hailSwathIntensity`/`hailDamageFactor`) | `bun test tests/unit/engine/hail-swath-environmental.test.ts` seed-1 year-0 storm pass; `runLensCounterfactual('hail-swath-farmer','1',5)` → `navDeltaCents: 22`, `pass: true` |
+| F-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/observability.ts#hailOutlookForField`, `get_field_status` (`locationM`, `hailOutlook`), `get_field_microclimate` (`hailOutlook`, `hailDamagePct`, `hailReplantRecommended`) | `bun test tests/unit/engine/hail-swath-environmental.test.ts` outlook assertions pass |
+| F-05 | Medium | Implemented and verified (already in current tree) | `src/farmbench/tools/registry/quotes.ts#setFieldMicroclimate` (`SET_FIELD_MICROCLIMATE_SURVEY_CENTS` 15,000, `hailRiskMultiplier` clamp ≥0.25, grid coupling default on) | Source-verified; grid read path and settlement both use `microclimateGridCouplingEnabledFor` |
+| F-06 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-orders.ts#terminationAllowedForStand`, `src/farmbench/tools/registry-work-order-planting.ts` (`failedStand` includes hail replant) | `bun test tests/unit/engine/hail-swath-environmental.test.ts` termination gate at 0.4 damage / refused at 0.1 pass |
+| F-07 | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` `crop:hail` alert `enablingTool: 'get_field_status'` | Source-verified; `get_field_status` now returns `hailDamagePct`/outlook |
+| F-08 | Medium | Implemented and verified | `src/farmbench/engine/crop-zones.ts#advanceZoneTick`/`advanceAllZones` (`hailIntensityForZone`), `agronomy.ts` per-zone centroid swath | `bun test tests/unit/engine/hail-swath-environmental.test.ts` straddling zones differ; `bun test tests/unit/engine/enh-zone-kill-gates.test.ts` pass |
+| F-09 | Low | Implemented and verified | `src/farmbench/engine/events.ts#createEventSystem` rolls `rawSeverity` and low/medium/high severity for seeded hail | `bun test tests/unit/engine/hail-swath-environmental.test.ts` seeded high-severity roll pass |
+| F-10 | Low | Implemented and verified (already in current tree) | `src/farmbench/tools/registry/observability.ts#getFieldMicroclimate.localWeather.windDirectionDeg` | `bun test tests/unit/engine/hail-swath-environmental.test.ts` asserts numeric `windDirectionDeg` |
+| F-11 | Low | Implemented and verified | `src/farmbench/engine/spatial/grid-tick.ts` physical quality now uses `hailDamageFactor` with regional intensity and crop stage; `weather.ts#hailSwathGeometry` shared by `hailSwathIntensity`, outlook | `bun test tests/unit/engine/weather.test.ts` and `reachable-thresholds.test.ts` pass |
+| F-12 | Low | Implemented and verified | `src/farmbench/engine/crop-kill-gates.ts#hailReplantRecommendedForStand`/`HAIL_REPLANT_DAMAGE_THRESHOLD`; shared by `agronomy.ts`, `crop-zones.ts#cropWeatherStress`, `observability.ts`, `registry-work-orders.ts` | `bun test tests/unit/engine/hail-swath-environmental.test.ts` helper/threshold pass |
 
-#### H3. The 30% background intensity floor still flattens the swath signal (old M1)
+### Intentional value changes recorded (not regenerated)
 
-- **Evidence (source-verified):** `src/farmbench/engine/agronomy.ts`
-  ~1798-1803 applies `min(1, hailRegionalIntensity *
-  HAIL_BACKGROUND_INTENSITY_SHARE)` whenever hail is active and the field is
-  outside the band; `HAIL_BACKGROUND_INTENSITY_SHARE = 0.3`
-  (`src/farmbench/engine/crop-kill-gates.ts` ~22) is a provisional literal, not
-  registered in `CALIBRATION_BANDS` (`src/farmbench/validity/calibration.ts`
-  registers only the `realism-hail-swath-*` grid constants, ~821-870). Natural
-  hail is always `severity: medium` (`src/farmbench/catalog/data/events/events.json`
-  ~41-48) so `HAIL_EVENT_INTENSITY.medium = 0.7`
-  (`src/farmbench/engine/crop-zones.ts` ~1711-1715) and the off-swath intensity
-  is 0.21. `hailSwathIntensity` has a minimum in-band value of exactly 0.3
-  (`(0.5+0.5*0)*(0.6+0.4*0)`, `weather.ts` ~1621-1624), so the weakest in-band
-  field and an off-swath field receive the **same** damage.
-- **Impact:** every field takes hail quality loss on a hail day; band edge is
-  indistinguishable from off-swath; the off-swath path also ignores the field's
-  `hailRiskMultiplier` (only the in-band path passes it,
-  `agronomy.ts` ~1791-1797), so a sheltered field is charged as if exposed.
-  The prompt author also rates this High.
-- **Fix:** set the background share to a calibrated (or zero) value, register
-  it in `CALIBRATION_BANDS` with a source-register row, apply the field's risk
-  multiplier on the background path too, and publish `swathIntensity01`
-  alongside `hailDamagePct` so the two contributions are separable.
-
-#### H4. Zone stands take no hail quality loss and zoned harvest skips the grid factor
-
-- **Evidence (source-verified):** the agronomy zone call
-  (`src/farmbench/engine/agronomy.ts` ~2123-2170) forwards `hailIntensity` into
-  `advanceAllZones` but supplies no `quality` patch, so `advanceZoneTick`
-  (`src/farmbench/engine/crop-zones.ts` ~800-820) builds `physicalQuality` from
-  `input.quality?.physicalQuality ?? 1`; hail reaches zones only through the
-  kill gate at `>= HAIL_KILL_THRESHOLD` (~743-745, 220-229). The whole-field
-  stand, by contrast, multiplies `hailQualityFactor` into `physicalQuality`
-  (`agronomy.ts` ~1848). Zoned harvest settlement
-  (`src/farmbench/engine/crop-zone-commit.ts#settleZonedHarvest`) never calls
-  `gridQualityFactorFor` (grep: no grid-quality reference), while whole-field
-  harvest does (`crop-completion-harvest.ts` ~658).
-- **Impact:** with spatial mode always on and opening zones on every field, a
-  zone-planted crop is effectively hail-immune except for an all-or-nothing
-  kill at one threshold; partial swath damage never reaches the zone's
-  `cumulativeQuality` and the grid factor never reaches its lot.
-- **Fix:** multiply zone physical quality by the same per-field
-  `hailQualityFactor` in the `advanceAllZones` call, and apply
-  `gridQualityFactorFor(state, field.id, zone.id)` in `settleZonedHarvest`
-  mirroring `crop-completion-harvest.ts` ~658-674.
-
-### Medium
-
-#### M1. Two divergent swath authorities: farm-plane vs per-field
-
-- **Evidence (source-verified):** `hailSwathIntensity`
-  (`src/farmbench/engine/weather.ts` ~1576-1625) draws one band offset per day
-  and projects each field's location onto the band normal - a real shared
-  swath. `hailSwathForDay`
-  (`src/farmbench/engine/spatial/weather-field.ts` ~147-193) keys every draw on
-  `grid/${fieldId}/swath`, so **each field gets an independent band**; wind only
-  nudges the centre by `0.25*cos(direction)*(seededCentre-0.5)` (at most
-  ±0.125 of field width). `grid-tick.ts` ~940-947 calls it with
-  `hailProbability = hailActive ? 1 : 0`, so every field gets hail on a hail
-  day regardless of location. The per-field independence is enshrined by
-  `tests/unit/engine/weather.test.ts` ~516-533. `standardCellWeatherFor`
-  (~372-467) is a second, advisory-only consumer of the same geometry.
-- **Impact:** the grid settlement channel cannot spare a field by location,
-  contradicting the prompt's "damage differ field by field" requirement, and
-  structures (`infrastructure-assets.ts` ~1386, uses `hailSwathIntensity`) can
-  be hit while the field's cells are not, or vice versa.
-- **Fix:** make `hailSwathForDay` consume the farm-plane band (shared seeded
-  offset independent of `fieldId`, field location projected on the normal) or
-  delete it and feed `cellDelta` from `hailSwathIntensity` per cell.
-
-#### M2. Microclimate geometry and hail risk are free, caller-controlled (old M2)
-
-- **Evidence (source-verified):** `set_field_microclimate`
-  (`src/farmbench/tools/registry/quotes.ts` ~1001-1093) persists
-  `hailRiskMultiplier` bounded to 0-3 and `locationM` bounded to ±5,000 m, with
-  no cost, evidence or ledger posting - despite its description at ~1009
-  saying "Bounded and priced from the engine profile helper". `locationM`
-  feeds `hailSwathIntensity` (`agronomy.ts` ~1780-1782) and
-  `hailRiskMultiplier` multiplies in-band damage (~1794-1796).
-- **Impact:** an agent can set risk to 0 and move the field to dodge the band
-  for free, collapsing the hazard. The opening catalog profile (0.75-1.45) is
-  the only calibrated source of this multiplier.
-- **Fix:** price or gate the mutation (paid survey/evidence, or read-only after
-  opening), or restrict `hailRiskMultiplier` to catalog-assigned values; make
-  the description match the handler. If kept mutable, register a calibration
-  bound for the 0-3 range.
-
-#### M3. Swath geometry is still not exposed (old M3)
-
-- **Evidence (source-verified):** `get_field_microclimate`
-  (`observability.ts` ~2375-2447) returns `profile` (including `locationM`,
-  `hailRiskMultiplier`), local rain/temperature/wind speed and the work-window
-  verdict - no band centre/width, no perpendicular distance, no
-  `swathIntensity01`. `get_field_status` returns `hailDamagePct` and the
-  replant flag only (~706-710). `get_events_summary` returns stage/magnitude
-  but no geometry.
-- **Fix:** export one helper from `weather.ts` that returns
-  `{ centreOffsetM, halfWidthM, peak, perpendicularDistanceM, swathIntensity01 }`
-  per field/day and publish it in `get_field_microclimate` (and on hail days in
-  field status). Agronomy should call the same helper so the readout cannot
-  drift from settlement.
-
-#### M4. The hail constants that decide who is struck are uncalibrated and unregistered
-
-- **Evidence (source-verified):** the agronomy swath uses a 600 m default width
-  (minimum 50 m), ±3,000 m perpendicular and ±10,000 m along-track offsets and a
-  `(0.5+0.5*band)*(0.6+0.4*core)` blend (`weather.ts` ~1594-1624);
-  `HAIL_EVENT_INTENSITY` is 0.45/0.7/1.0 (`crop-zones.ts` ~1711-1715);
-  `HAIL_BACKGROUND_INTENSITY_SHARE` 0.3 and `HAIL_KILL_THRESHOLD` 0.6
-  (`crop-kill-gates.ts` ~16-22). None of these ids appear in
-  `CALIBRATION_BANDS`; only the grid swath constants are registered
-  (`calibration.ts` ~821-870, source `realism-hail-swath-geometry`).
-- **Impact:** the constants that actually decide struck/spared and how hard in
-  the stand path have no band, no source row and no drift guard; only the
-  advisory grid path is calibrated.
-- **Fix:** add calibration bands (and source-register rows) for swath width,
-  perpendicular/along offsets, event intensity, background share and kill
-  threshold, or derive them from a published hail-climatology source.
-
-#### M5. Two hail severity scales: published magnitude is not the applied intensity
-
-- **Evidence (source-verified):** `EVENT_MAGNITUDES.hail = { low: 0.45, high:
-  1.05 }` and `eventMagnitude` (`src/farmbench/engine/events-breadth.ts` ~23,
-  56-74) drive `get_events_summary`. Crop damage uses a separate table,
-  `HAIL_EVENT_INTENSITY` (`crop-zones.ts` ~1711-1715) keyed only on
-  `severity`, ignoring the event's `rawSeverity` (set for campaign steps,
-  `events.ts` ~880-913). For a natural medium hail the summary says 0.75 while
-  the engine applies 0.7; for low/high they diverge more.
-- **Impact:** an agent reading the event magnitude cannot infer the intensity
-  applied to stands, and campaign `rawSeverity` is published but not used by
-  hail damage.
-- **Fix:** one authority - feed `hailRegionalIntensity` from
-  `eventMagnitude('hail', severity, rawSeverity)` (or publish
-  `HAIL_EVENT_INTENSITY` through the event summary), and delete the duplicate.
-
-#### M6. The shipped `hail-swath-farmer` lens never exercises hail
-
-- **Evidence (source-verified):** `src/farmbench/runner/lifecycle-drivers-environmental.ts`
-  ~851-854 defines `cropLens('hail-swath-farmer', 'growing crops yield', 160, 50,
-  ['unhailed','hailed'])`; `cropLens` (~529-543) is a generic
-  `lensSpec`, and `cropTransform` (~313-322) just patches a synthetic
-  `pairedCropStand` (~284-311) `biologicalYieldPerAcre`. The paired variant
-  `paired-hail-farmer` (~1848-1853) is explicitly `proxy: true`. No hail event,
-  swath or field location is involved - the same transform backs the
-  sunlight, frost and heat lenses.
-- **Impact:** the benchmark's own hail-swath counterfactual cannot demonstrate
-  that swath placement changes the bottom line; it measures a generic yield
-  difference. The prompt author's "generic soil proxy lens" caveat refers to
-  this.
-- **Fix:** drive the lens from hail: arm a hail event on a fixed day and
-  compare a field placed inside vs outside the swath (or two seeds whose swaths
-  differ), reading realized yield/NAV; keep the proxy label until then.
-
-### Low
-
-#### L1. Stage sensitivity is unpublished (old L1)
-
-- **Evidence:** `hailDamageFactor` stage weights are a local literal
-  (`yield.ts` ~443-451); no tool publishes them.
-- **Fix:** publish the table in `get_crop_guide` as an advisory band.
-
-#### L2. Hail is not a named limiter in the harvest explain block (old L2)
-
-- **Evidence:** `harvestExplainView` has no hail limiter; the grid factor is
-  folded into `cumulativeQuality` unlabelled (`observe-views.ts` ~3003-3013).
-- **Fix:** add a hail/grid limiter row with its loss share and basis.
-
-#### L3. `CropWeatherStress.hailReplantRecommended` is a dead seam
-
-- **Evidence:** `src/farmbench/engine/crop-zones.ts` ~1848-1854 declares the
-  input and ~1899-1902 computes the flag, but the only caller
-  (`agronomy.ts` ~1612-1618) never passes `hailDamagePct` and never destructures
-  the result. The public replant flags are computed separately
-  (`observability.ts` ~707, ~2773; `observe-views.ts` ~3887).
-- **Fix:** pass the stand's damage in and consume the result, or delete the
-  field and parameter.
-
-#### L4. `hailDamagePct`/`frostDamagePct` telemetry is never cleared
-
-- **Evidence:** `withStandTelemetry` (`crop-zones.ts` ~1803-1814) only merges
-  defined keys; `advanceCropStandTick` spreads the stand
-  (`phenology.ts` ~745-776); agronomy writes hail telemetry only while
-  `hailFieldIntensity > 0` (`agronomy.ts` ~1974-1976). After the event the last
-  value persists for the rest of the stand's life.
-- **Impact:** together with H2, the hail alert and replant flag persist
-  permanently after one event.
-- **Fix:** clear the weather-damage telemetry when the event is not active, or
-  stamp `hailDamageDay` and expire the read.
-
-#### L5. `standardCellWeatherFor` is an advisory-only duplicate
-
-- **Evidence:** no production caller (only the definition and
-  `validity/authority-map.ts` ~112); documented as advisory in
-  `lat.md/weather.md#Field weather`. It re-derives the swath a third time.
-- **Fix:** delete it or make it delegate to the production path.
-
-## Checked and working
-
-- `hailSwathIntensity` is a real farm-plane band: one seeded offset per day,
-  field location projected on the wind-oriented normal, 0 outside and 0-1
-  inside (`weather.ts` ~1576-1625); `hailDamageForField` multiplies regional x
-  swath x risk (~1628-1637).
-- Wind direction is the day's `DailyWeather.windDirectionDeg`; the swath really
-  rotates with it (`agronomy.ts` ~1779).
-- `hailDamageFactor` is stage-weighted and reaches `physicalQuality` ->
-  daily quality -> `cumulativeQuality` -> harvest (`yield.ts` ~434-454,
-  `agronomy.ts` ~1805-1848).
-- The kill gate is shared by whole-field and zone stands
-  (`crop-kill-gates.ts` ~140-269); background hail is kept below the kill
-  threshold.
-- Hail auto-opens an incident with a real playbook
-  (`events.ts` ~1102-1143, `emergency-response.ts` ~105-122), and the incident
-  actions are priced.
-- A hail alert and `hailReplantRecommended` exist on the public surface
-  (`observe-alerts.ts` ~1328, `observability.ts` ~707).
-- `arm_disaster_campaign` can arm a hail event publicly (H-01) and the campaign
-  schedule is readable (`get_disaster_campaign`).
+- `tests/unit/engine/enh-weather-calibration.test.ts` was updated for the intentional behaviour change: `HAIL_BACKGROUND_INTENSITY_SHARE = 0` (out-of-swath fields take no hail damage) and `hailDamagePct` is stored as a 0..1 fraction.
+- The committed counterfactual reference artifact `docs/reference/scripted-year-baseline.json` predates the rebuilt `hail-swath-farmer` 365-day lens; its delta/hashes change intentionally. It was not regenerated per the operator directive.

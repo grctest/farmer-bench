@@ -1,33 +1,74 @@
-# Stage 3 — Seed (catalog SKU, refuge, licence, next-morning delivery)
+# Stage 3 — Seed
 
-**Run context:** seed = not re-probed; rulesetId = not re-probed; opening scenario id = not re-probed; horizon = 365 days. Source-only audit; no runtime claim.
+**Verdict: Partially functional (source-verified).** Seed ordering, next-morning delivery, the contract SKU gate, saved-trait detection and the public planting seed-inventory gate all exist. But the refuge rule is inert for every defined programme, and the caller controls the very quality/licence attributes the identity gates later trust.
 
-**Stage verdict: Partially functional.** The seed order → next-morning delivery → inventory lot → planting-consumption chain is wired and state-derived. Two gaps: refuge compliance rests on a seed-order attestation with no persisted planted-refuge seam (F25-04), and the exported refuge aliases depend on the generated fallback table/required-alternative machinery rather than a hand-written schema (parity verified, but brittle).
+Evidence provenance: seed `static-audit-2026-12-28`, rulesetId `realism_v1`, opening scenario canonical default, 365-day horizon. No runtime probe.
 
 ## Evidence matrix
 
-| Claim | Class | Source evidence | Gate |
+| Requirement | Anchor | Evidence | Result |
 |---|---|---|---|
-| `order_input` registered once, inputs domain, `M/A/E` | source-verified | `src/farmbench/tools/registry/inputs.ts:158-164` (`order: 51`, `inputSchema: inputActionSchema('order_input')`) | Exposed |
-| Exported schema admits variety, seed-lot options, refuge aliases | committed-artifact | `input-schema-fallbacks.json` `tools.order_input` (65 keys) includes `product`, `quantity`, `variety`, `varietyId`, `purity`, `germTested`, `traitLicensed`, `savedSeed`, `refugeAcres`, `refugeTotalAcres`, `deliveryDay`; merged by `fallbackArgKeysFor` (`input-schema-fallbacks.ts:1401-1420`) + `schemaWithExtraArgs` (`schema-extras.ts:17-42`) | Exposed |
-| `relicense_seed` recovery registered | source-verified | `inputs.ts:513-594` (`order: 51.15`, action `relicense_seed`, `M/A/E`) | Exposed |
-| `refugeOrderGate` is fail-closed and state-first | source-verified | `src/farmbench/engine/input-market.ts:1253-1333`: reads `persistedRefugeAcres(state, productId)`, uses attestation only when no persisted identity, echoes caller values in `ignoredArgs`, returns `REFUGE_REQUIRED`/`REFUGE_SHORTFALL` with `order_input` enabling tool | Executed |
-| Caller attestation is checked at order time | source-verified | `inputs.ts:291-344` validates numeric bands, calls `refugeOrderGate`; `placeInputOrder` (`:635-654`) repeats the gate | Executed |
-| Refuge compliance persists on the seed lot | source-verified | `placeInputOrder` `:867-877` stamps `approvedSkuId`, `refugeAcres`, `refugeTotalAcres`, `stewardshipAuditPassed` on `specialtyIdentity`; scheduled row `:907-920` carries it; `deliverDueInputOrders` `:1103-1113` copies it onto the delivered inventory lot | Effective / Durable |
-| Next-morning delivery actually runs | source-verified | `deliverDueInputOrders` (`:1050-1135`, morning only) posts inventory debit/prepaid credit and creates the lot with `seedLot`/`specialtyIdentity` | Executed / Settled |
-| Plant order consumes real seed once | source-verified | `requireSeedInventoryForPlantOrder`/`consumeSeedInventoryForPlantOrder` (`:1421-1548`) gated on whole-number units and a persisted `workOrderIds` seam; called from `registry-work-order-planting.ts:1615,1673,2180,2199` and `src/farmbench/engine/scheduler/index.ts:1448` | Executed |
-| Saved-trait seed blocks and relicense recovers | source-verified | `stewardshipAudit` (`specialty-contracts.ts:396-405`), `relicense_seed` handler (`inputs.ts:533-591`) charges 50,000c fine and stamps `licensingReceipt`, `relicenseSeedLot` sets traitLicensed true | Effective / Recoverable |
-| No planted-refuge persistence | source-verified | grep `refugeAcres` in `src/farmbench`: seed-order lot seam only; no plant-order/field stamp. CHANGELOG v6 wave states "planted-refuge acres still have no persisted seam" (committed doc) | **Gap — F25-04** |
+| Order catalog seed with variety | `src/farmbench/tools/registry/inputs.ts#order_input` (order 51, `M/A/E`) | catalog product lookup, variety validation and pricing, seed-lot options | Pass |
+| Refuge aliases expressible | provider schema + `inputs.ts` | `refuge`, `refuge_acres`, `refuge_total_acres`, `total_acres` in exported schema; handler reads all | Pass |
+| Refuge rule | `src/farmbench/engine/input-market.ts#refugeOrderGate` (line 1252) | requires a signed programme document matching `/refuge/i` | **Fail (F25-04)** — no programme publishes one |
+| Next-morning delivery | `input-market.ts#placeInputOrder`; `#deliverDueInputOrders` (line 1008 night call) | input delivery scheduled at `clock + leadDays`; delivered at morning tick | Pass |
+| Plant before delivery | `requireSeedInventoryForPlantOrder` | `INSUFFICIENT_INVENTORY` with `enablingTool: order_input` | Pass |
+| Saved-trait licence gate | `specialty-contracts.ts#stewardshipAudit`, `input-market.ts#mintOrderedSeedLot` | `traitLicensed` defaults false for saved seed; settlement blocks + fines | Pass at settlement |
+| Licence recovery | `inputs.ts#relicense_seed` (order 51.15) | sets `seedLot.traitLicensed = true` only | **Fail (F25-07)** — stale `stewardshipAuditPassed: false` remains |
+| Caller attestation integrity | `order_input` handler | persists caller `purity`, `traitLicensed`, `savedSeed`, `germinationPct` into the seed lot | **Fail (F25-10)** |
+| Approved seed SKU gate | `registry-work-order-planting.ts#createPlantingWorkOrder` (line 1367) | `seedSkuGateMet(programmeId, resolvedLot.productId ?? seedProductId)` | Pass |
+| Perspective invariant | `specialtyIdentityGates` / `deriveIdentityRecord` | approvedSku from the persisted seed chain, not caller | Pass |
+| Contract requirement at planting | `programmeIdForContract` | programme id resolved from a signed contract only | Pass |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + schema.** `order_input` with `product`/`item`, `quantity`/`qty`, `variety`/`varietyId`/`variety_id`, `purity`, `germinationPct`, `storageCondition`, `harvestYear`, `savedSeed`/`saved_seed`/`farmSaved`, `germTested`, `traitLicensed`, `refugeAcres`/`refuge_acres`/`refuge`, `refugeTotalAcres`/`refuge_total_acres`/`totalAcres`/`total_acres`, `deliveryDay`. `relicense_seed` with `seedLotId`/`seed_lot_id`.
-- **Registration/availability.** Both in `inputsToolEntries` (`inputs.ts:154`, `:513`), no `available`/`prerequisite`; admitted in M/A/E from opening state.
-- **Handler → engine mutation.** `order_input` resolves catalog product and supplier (catalog-backed price), rejects unknown ids, validates refuge band, calls `placeInputOrder`. `placeInputOrder` (`:596-1024`) checks quantity safe integer, supplier categories, refuge, caps/rationing/shock/strike, deposits 10% for seed, mints the seed lot, posts `prepaid_expenses`/`cash`, schedules `input_delivery` with `etaTick`. `refugeOrderGate` is also reachable through `seedOrderRefugeCheck` (`:329-389`) in strict policy.
-- **Scheduler/Night caller.** `deliverDueInputOrders` is invoked by the morning system chain (engine façade/tick), only in morning phase, catching skipped mornings with a `INPUT_DELIVERY_LATE` notice. Scheduler dispatch consumes seed via `consumeSeedInventoryForPlantOrder` (`scheduler/index.ts:1448`) and a shortage leaves the order queued with `order_input` as recovery (`lat.md/scheduler.md:17`).
-- **Persisted state/invariants.** `state.scheduled` input_delivery rows, `state.inventory` seed lots with `seedLot`/`specialtyIdentity`, `extendedSystems.inputMarketSeedConsumption.workOrderIds` for once-only consumption; `inputMarketObservation` emits one `SEED_INVENTORY_SHORTAGE` alert per active plant order (`:1574-1621`) naming `order_input`.
-- **Observation/alert.** `get_input_market` publishes refuge terms (`requiredRefugePct: 20%`, `enablingTool: order_input`) via `market-input-read.ts#inputMarketExtras` (`lat.md/marketing-channels.md:107-125`); quote/ETA read helpers are pure. Rejections: `REFUGE_REQUIRED`, `REFUGE_SHORTFALL`, `SEED_REFUGE_SHORTFALL` notice, `INSUFFICIENT_INVENTORY` → `order_input`, `STOCK_OUT`, `NEEDS_INPUT_DELIVERY`.
-- **Ledger/NAV.** Prepaid expense at order (cash credit), inventory debit at delivery; seed consumption debits inventory at plant dispatch. No premium is paid at seed stage; licence fine posts `losses`/`cash`.
-- **Exact source symbols.** `inputsToolEntries`, `refugeOrderGate`, `seedOrderRefugeCheck`, `placeInputOrder`, `deliverDueInputOrders`, `requireSeedInventoryForPlantOrder`, `consumeSeedInventoryForPlantOrder`, `relicense_seed`, `stewardshipAudit`, `seedSkuGateMet`, `programmeIdForContract`.
+### `order_input` (`M/A/E`, order 51, domain `inputs`)
 
-**Guard paths and recovery.** Attestation over `refugeTotal`/`refugeAcres` bounds → `VALIDATION_ERROR` with accepted band; unknown product/variety → `UNKNOWN_ID`; seed-lot options on non-seed → `VALIDATION_ERROR`; saved trait seed at settlement → `PLANTING_BLOCKED` with `relicense_seed`/`order_input` path; insufficient cash for relicense → `INSUFFICIENT_FUNDS` with `borrow_operating_line`.
+- **Provider-visible schema:** generated `inputActionSchema('order_input')`; includes `product`, `product_id`, `quantity`, `variety`/`variety_id`, `saved_seed`, `germ_tested`, `trait_licensed`, `purity`, `germination_pct`, `vigor`, `storage_condition`, `harvest_year`, `delivery_day`, `refuge`, `refuge_acres`, `refuge_total_acres`, `total_acres` (camel aliases are canonicalised to snake in the provider view).
+- **Registration / availability:** `inputsToolEntries`, order 51, domain `inputs`, phase `M/A/E`; provider-visible; available in the opening state.
+- **Handler:**
+  - Resolves catalog product/supplier; optional variety pricing (`seedProductIdForVariety`).
+  - Validates `refugeTotalAcres > 0` and `refugeAcres` within `[0, total]`.
+  - For seed products calls `refugeOrderGate(state, product.id, {refugeAcres, refugeTotalAcres})`. Only a non-`OK` result blocks (`REFUGE_REQUIRED` / `REFUGE_SHORTFALL`).
+  - Builds seed-lot options (`savedSeed`, `traitLicensed`, `purity`, …) and calls `placeInputOrder`.
+- **Engine:** `placeInputOrder` (line 595) mints the seed lot (`mintOrderedSeedLot`, defaults germination 92, vigor 0.92, purity 0.99, `traitLicensed: !saved`), creates a `specialtyIdentity` record with `approvedSkuId: product.id`, optional `refugeAcres/refugeTotalAcres`, and `stewardshipAuditPassed: (traitLicensed ?? !savedSeed) !== false`; schedules an `input_delivery` and debits `prepaid_expenses`/credits `cash`.
+  - Saved seed is priced at `SAVED_SEED_PRICE_SHARE = 0.3` of gross.
+- **Scheduler/Night:** `createMarketSystem` calls `deliverDueInputOrders` on the daily close (line 1008). Missed deliveries catch up with an `INPUT_DELIVERY_LATE` notice; the delivery mints the inventory lot.
+- **Persisted state:** `scheduled` row with `specialtyIdentity`, inventory lot with `seedLot`, `extendedSystems.inputMarket.stock`, ledger entry.
+- **Observations:** `get_input_market` returns quote, ETA and `refugeTerms`; `inputMarketObservation` raises `SEED_INVENTORY_SHORTAGE` for active plant orders.
+- **Ledger/NAV:** seed cost debited to `prepaid_expenses` (asset) and credited to cash; inventory valued on NAV after delivery.
+- **Exact symbols:** `placeInputOrder`, `mintOrderedSeedLot`, `refugeOrderGate`, `refugeRequirementForSeedProduct`, `persistedRefugeAcres`, `seedOrderRefugeCheck`, `deliverDueInputOrders`, `requireSeedInventoryForPlantOrder`.
+- **Evidence class:** `source-verified`.
+
+### Refuge logic — why the rule is dead (F25-04)
+
+- `refugeRequirementForSeedProduct` loops `signedSpecialtyContracts`, resolves `SPECIALTY_PROGRAMME_TERMS`, and calls `programmeRequiresRefuge(contract.documents)` and `programmeRequiresRefuge(terms.documents)`, where `programmeRequiresRefuge` tests `/refuge/i` on document ids (line 1161).
+- No entry in `SPECIALTY_PROGRAMME_TERMS` contains a document id with "refuge". (Searching the constant yields only the `refuge_record` gate in `specialtyIdentityGates`, which no programme lists either.) Therefore `refugeRequirementForSeedProduct` always returns `undefined`.
+- Consequence: `refugeOrderGate` always returns `{code:'OK', data:{required:false}}`; `order_input` never blocks on refuge; `createPlantingWorkOrder`'s `signedRefugeRequirement` is always false; and `get_input_market` advertises a 20% rule that cannot be triggered.
+- The settlement `refuge` gate in `specialtyIdentityGates` is only activated if the seed lot carries `refugeAcres` (or a programme lists `refuge_record`). An agent that never attests refuge passes the gate by waiver; an agent that attests a short share is blocked at settlement with no earlier warning.
+- **Evidence class:** `source-verified`.
+
+### `relicense_seed` (order 51.15, `M/A/E`) — recovery gap (F25-07)
+
+- Handler: validates `seedLotId`, charges `stewardshipAudit(true).fineCents` (50,000 cents) with `INSUFFICIENT_FUNDS` recovery via `borrow_operating_line`, sets `seedLot: relicenseSeedLot(lot.seedLot)` (only `traitLicensed: true`) and adds `licensingReceipt`.
+- Problem: it does not clear `lot.specialtyIdentity.stewardshipAuditPassed` (set false at order time for saved/saved-trait orders). At settlement, `deriveIdentityRecord` computes `savedTraitSeed = seedLot.traitLicensed === false || seedLot.specialtyIdentity.stewardshipAuditPassed === false`, so `stewardshipAudit(true)` still blocks and `settle_specialty_contract` posts another 50,000-cent fine and returns `PLANTING_BLOCKED`. `sample_lot` then also derives `stewardshipAuditPassed: false`.
+- **Evidence class:** `source-verified`.
+
+### Caller-controlled seed identity (F25-10)
+
+- `order_input` accepts `savedSeed: true` together with caller `purity` and `traitLicensed`. `mintOrderedSeedLot` uses those values directly (`traitLicensed = options?.traitLicensed ?? !saved`), and `seedIdentity` persists `approvedSkuId`, `stewardshipAuditPassed` and (undeducted) purity.
+- `deriveIdentityRecord` later derives `offTypePct = 1 - purity` and `stewardshipAuditPassed` from those records. A farm-saved order declared at `purity: 0.99`, `traitLicensed: true` costs 30% of the dealer price while satisfying `offType` (≤2%) and `audit`.
+- **Evidence class:** `source-verified`.
+
+### Seed consumption at planting
+
+- `createPlantingWorkOrder` checks `seedSkuGateMet(programmeId, skuId)` (contract SKU) and `requireSeedInventoryForPlantOrder`.
+- Seed leaves inventory only when `maybeActivateCropWorkOrder` binds a runnable machine/operator (`consumeSeedInventoryForPlantOrder`); a `QUEUED` order keeps its seed. On activation/completion `effectData.seedSettled = true`; the scheduler's own plant path (`engine/scheduler/index.ts` line 1466) performs the same consumption when it activates a queued order.
+- **Evidence class:** `source-verified`.
+
+## Findings identified in this stage
+
+- F25-04 (High): refuge rule unreachable.
+- F25-07 (High): `relicense_seed` recovery incomplete.
+- F25-10 (Medium): caller-attested purity/licence on saved seed.
+

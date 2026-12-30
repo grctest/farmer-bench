@@ -196,6 +196,7 @@ export type {
 export type {
   InventoryLotState,
   InventoryStorageQualityState,
+  StagedExposureState,
   StructureState,
 } from './storage-state.ts';
 export type {
@@ -463,6 +464,20 @@ export interface HarvestSummaryRecord {
   readonly netCents: number;
   /** Completions aggregated into this row (repeat cuts, zoned passes). */
   readonly completions: number;
+  /** Cumulative crusting emergence-loss share (0..1), when the stand crusted. */
+  readonly crustingLossShare?: number;
+  /** Harvest-exported nutrients (kg/ha) for the year-over-year balance (F14). */
+  readonly nutrientExportKgHa?: {
+    readonly nitrogenKgHa: number;
+    readonly phosphorusKgHa: number;
+    readonly potassiumKgHa: number;
+  };
+  /** Nutrients returned to the soil pool rather than exported at harvest. */
+  readonly nutrientReturnedKgHa?: {
+    readonly nitrogenKgHa: number;
+    readonly phosphorusKgHa: number;
+    readonly potassiumKgHa: number;
+  };
   /** Last completion written, so an exact replay is a no-op. */
   readonly lastOrderId: string;
 }
@@ -590,6 +605,8 @@ export interface DryerAssetState {
   readonly conditionPct?: number;
   readonly outOfService?: boolean;
   readonly airTemperatureC?: number;
+  /** True when `airTemperatureC` was persisted through an explicit over-ceiling opt-in. */
+  readonly overCeiling?: boolean;
   readonly fuelGallonsAvailable?: number;
   readonly fullResaleValueCents?: number;
 }

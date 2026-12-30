@@ -1,28 +1,41 @@
-# Gate 2 - Immediate and stateful
+# Gate 2 — Immediate and stateful
 
-**Verdict: PASS**
+**Verdict: Pass.** The first effect of each degradation/encumbrance is a persisted state
+field that a buyer gate reads; refusal paths leave state unchanged, and acceptance paths
+mutate inventory/cash exactly once.
 
-**Evidence class: source-verified**
+## Trace tuples
 
-Run identity: seed `1`, `realism_v1`, canonical opening, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days.
+| Trace item | Evidence |
+|---|---|
+| Public tool/action + schema | The sale/recovery tools from Gate 1; the state mutation caused by `harvest_field`, `manage_storage`, `manage_livestock`, `send_to_processing`, `pledge_collateral`, `appeal_contract_default` |
+| Registration / availability predicate | Registered definitions in `TOOL_REGISTRY`; state/domain filtered by `availableToolsForState` |
+| Handler | `markets-tool-sell-spot.ts` (`sell_spot`), `logistics.ts` (`settle_elevator`), `market-channels.ts` (`sell_direct`), `markets-specialty.ts` (`settle_specialty_contract`), `livestock/registry-livestock-sales.ts` (`sell_product`), `livestock/registry-livestock-depth.ts` (auction / processor delivery), `storage.ts#manage_storage`, `machinery-auction.ts`, `finance.ts#record_ancillary_income` |
+| Engine mutation | `postLedgerEntry` + `sellSpotLot` (inventory decrement, cash, crop_sales); `recordBuyerSale` (reputation); `lotConsumptionBlock`/`lotGradeHoldQuarantineBlock` read `quarantined`, `lotHoldUntilTick`, `residueTestResult`, `refusalReason`; `assertLotSaleable` reads `moisturePct`; `livestockSaleGate` reads `clinicalSick`, `treatments`, `disease`, `quarantineUntilDay`, `movements`; `applyDeliveryWindowMisses` writes `counterpartyStanding`, removes booking, posts loss |
+| Scheduler / Night caller | `market-system.ts` Night phase calls `applyDeliveryWindowMisses`, `settleDueProcessing`, wet-bin/silo heating; `scheduler/carry-over.ts` cancels past-cap paused orders (`autoResumeDecision`) |
+| Persisted state (first effect) | `inventory[].moisturePct`, `.grade`, `.quarantined`, `.lotHoldUntilTick`, `.refusalReason`; `livestock[].treatments`, `.clinicalSick`, `.disease.quarantined`; `programsState.applications` markers (`COLLATERAL_PLEDGE_PREFIX`, `LIEN_PAYOFF_PREFIX`, `LIEN_RELEASE_PREFIX`); `extendedSystems.marketSalePaths.blacklistedBuyers`, `.counterpartyStanding`; `elevator.settlements`; `machineAuctions[].status` |
+| Observation / alert | `buildObservation` (`alerts`, `sales.saleableLots`, `buyerStanding`, `storage`), `observe-alerts.ts` (`blacklist`, `biosecurity:standstill`, wet holding, `forcedWindow`), `get_food_safety_status` |
+| Recovery action | See Gate 7; all recovery tools read the same persisted field they clear |
+| Buyer / disposal gate | `buyerStandingBlock` (reads blacklist/standing), `lotConsumptionBlock`, `livestockSaleGate`, `lienSaleGuard`; `disposeRefusedLot` reads `lotGradeHoldQuarantineBlock` before posting |
+| Ledger / NAV settlement | Immediate settlement posts via `postLedgerEntry`; refusals do not post anything except the deterministic evasion fine (`postEvasionFine`) and nighttime delivery-miss loss |
+| Exact source symbol(s) | `src/farmbench/engine/elevator.ts#assertLotSaleable`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock`, `#lotConsumptionBlock`, `#sharedOutletLotBlock`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`; `src/farmbench/engine/lender.ts#lienSaleGuard`; `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses` |
+| Evidence class | `source-verified` |
 
-## Trace tuple
+## State first-effect examples
 
-| Trigger | Public tool/action | Handler -> first engine mutation | Persisted first effect | Gate that reads it next |
-|---|---|---|---|---|
-| Treated animal | `manage_livestock` action `treat` / `husbandry_task` | `src/farmbench/engine/livestock-health.ts#recordTreatment` | treatment record with start tick and withdrawal length on `herd.treatments` | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` -> `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd` -> `src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining` |
-| Disease introduction | Night `advanceHerdDisease` via `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` | `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` | `disease.severity`, `daysRemaining`, automatic quarantine stamp | same gate (`QUARANTINE_BLOCK`); `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance` |
-| Clinical sickness | Night tick | `src/farmbench/engine/livestock-health.ts#deriveClinicalSick` writes `clinicalSick` only on change | persisted herd flag | gate returns `CLINICAL_SICK` before cash/head |
-| Pledged lot/machine | `record_collateral_pledge` | `src/farmbench/engine/lender.ts#recordCollateralPledge` | `collateral_pledge:<id>` in `programsState.applications` | `#lienSaleGuard`, `#lienSaleStatusForLot`, `#fishLienSaleGuard` |
-| Buyer penalty | contract shortfall / deferred-pay settlement | `src/farmbench/engine/marketing-contracts.ts` writes `buyer_default:<contractId>` and `#blacklistedBuyers`; `#recordDefaultReputation` | standing record and blacklist entry | `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock` |
-| Lot quality | harvest, storage dry/aeration, contamination | `src/farmbench/engine/harvest.ts#harvestToInventory`, `src/farmbench/engine/drying.ts#dryGrainLot`, `src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade` | lot `grade`, `moisturePct`, `refusalReason`, `storageQuality`, egg contamination stamp | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock` |
-| Elevator settlement | `settle_elevator` | `src/farmbench/engine/elevator.ts#persistElevatorSettlement` | one `elevator.settlements` row keyed by `elevatorSettlementTicketId` | replay guard in the handler before lot lookup |
-| Processor capacity | `send_to_processing`, `manage_processor_queue`, auction | `src/farmbench/engine/livestock-processing.ts#withProcessorSlotBooking` | `extendedSystems.processorSlotLedger[<processorId>:<year>-<day>]` | `#processorCapacityGate` / `#processorDeliveryAcceptance` before `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` |
-| Custom work | `record_ancillary_income` | `src/farmbench/engine/finance.ts#recordCustomWorkSale` | `programsState.funds[custom_work_settled:<orderId>:<machineId>]` | `#isCustomWorkSettled` before a second posting |
+- **Moisture:** `lot.moisturePct` 24 makes `elevatorMoistureDisposition` return `reject`;
+  `assertLotSaleable` returns the gate descriptor and the handler returns `ELEVATOR_REJECTED`
+  without calling `sellSpotLot` (state hash unchanged).
+- **Grade:** `lot.grade = 'heat_damaged'` makes `settledLotPriceCents` apply the canonical
+  `0.30` haircut via `qualityAdjustedPriceCents`, and `buildSettlementTicket` emits a
+  `grade_discount` line.
+- **Withdrawal/quarantine:** `herd.treatments[].startedTick + withdrawalTicks` is
+  evaluated by `livestockSaleGate`; refusal returns before `removeHeadAndValue`.
+- **Buyer standing:** a forward default mutates `blacklistedBuyers` and
+  `counterpartyStanding`; `buyerStandingBlock` returns `BUYER_SUSPENDED` before any quote
+  on spot/elevator/direct/co-op/processing/haul/limit.
+- **Lien:** `applications` carries `COLLATERAL_PLEDGE_PREFIX`; `lienSaleGuard` returns
+  `SALE_REQUIRES_LIEN_RELEASE` before ledger posting.
 
-## Gate checks
-
-- **The first effect is always persisted state, never response text.** Grade, moisture, hold tick, quarantine flag, `clinicalSick`, treatment ticks, standing, blacklist, lien markers, ticket rows, processor slots and custom-work markers all live in canonical `FarmState` and are re-validated by `src/farmbench/engine/state/invariants.ts#assertStateInvariants` at the tick boundary.
-- **The gate reads the same field the mutation wrote.** `lotGradeHoldQuarantineBlock` reads `lot.grade`, `lot.quarantine`, `lot.lotHoldUntilTick` and `refusalReason`; `livestockSaleGate` reads the persisted treatment/withdrawal and disease stamps; `buyerStandingBlock` reads the same `standingKeyForBuyer` key that `recordBuyerSale` writes (`src/farmbench/engine/buyer-standing.ts#buyerStandingKey`, `#recordBuyerSale`).
-- **Caller labels cannot substitute for state.** `src/farmbench/runner/tool-validation.ts#validateToolArgs` normalizes aliases through `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`; `#callerAttestationIgnoredArgs` reports grade/moisture/health/price attestations; handlers read lot fields. `settledLotPriceCents` re-derives the grade from DON, germination, bruise and severe moisture before pricing.
-- **One seam is read but never written.** `delivery_miss:<buyer>` is read by `getBuyerStanding` and `directDeliveryOutcome` and cleared by `settle_elevator`, but no source path writes it (F-07-04). The actual missed-window consequence is written elsewhere: `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses` posts the cash penalty and lowers `counterpartyStanding`.
+Outcome: **Pass** for immediate stateful gating; the known failures in F1–F4 are
+classification/outlet-consistency defects, not missing immediate state effects.

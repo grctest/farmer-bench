@@ -1,71 +1,60 @@
-# fertilizer-n (Nitrogen, catalog price) — FarmBench individual-entity readiness audit
+# Nitrogen fertilizer (`fertilizer-n`) — FarmBench individual-entity audit
 
-Input: `fertilizer-n` (Nitrogen, catalog price). Prompt:
-`prompts/plan-prompt/input-01-nitrogen-fertilizer.md`.
+Audit of `prompts/plan-prompt/input-01-nitrogen-fertilizer.md`, re-derived from current source on 2026-12-29. Source-only pass: no harness test run, no live model provider, no dispatcher probe.
 
-Persona record (declared, not exercised): seed `1` (fixed), ruleset `realism_v1`,
-canonical opening `standard`, 365-day / 4-phase horizon (1,460 ticks).
-No live provider and no fixed-seed dispatcher probe were run (no operator
-authorization); runtime behavior was **not re-probed**. All current findings are
-**source-verified** against `src/` and the non-test `lat.md/` design docs;
-the prior report in this folder is treated as a historical lead only.
+## Fixed persona parameters
+
+| Parameter | Value |
+|---|---|
+| Seed | `1` (fixed; the reference-year fallback seed) |
+| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`) |
+| Opening scenario | `src/farmbench/engine/scenario.ts#buildStartingState` — starting lease `F-001`, 40 ac, two opening strip zones (`buildOpeningStripZonesForField`) and 1 m spatial grid |
+| Horizon | 365-day crop year (4 phases/day: morning, afternoon, evening, night) |
+| Entity | `fertilizer-n` (Nitrogen, 55 c/lb catalog price, nutrient basis N) |
 
 ## Overall verdict
 
-- **Overall: Partially functional**
-- **Technical support:** the loop is source-live end to end — catalog-backed
-  identity, single-debit purchase with morning inventory delivery, work-order
-  application that moves N into the soil pool with beta-shaped uptake, burn /
-  split / fall / top-dress penalties, observation and invariant coverage.
-  It is degraded by one caller-trust defect in the N retention factor and by
-  advertised-but-unusable / unusable-but-advertised tool arguments.
-- **Economic viability: not established.** No fixed-seed N-rate counterfactual
-  was executed and a source-only audit cannot prove entity profitability.
+**Partially functional.**
 
-## Stage index (section 3)
+- **Technical support: partial.** The identity, catalog, purchase, application, uptake, yield coupling, observation and invariant surfaces all exist and trace end to end in source. However, the default (`realism_v1`, zoned-field) application path under-consumes fertilizer inventory (`consumeFertilizer` falls back to 1 acre per zone — free N), skips the fertilizer expense posting, and skips synthetic-N pH drift. Fertilizer expiry is a dead state field with a caller-controlled fallback. Caller hints (`springPrecipMm`, `inhibitorUsed`) set the persisted retention factor at no cost.
+- **Economic result: not evidenced.** No fixed-seed 365-day run was executed. No profitability, yield-gain or cost-recovery claim is made. Technical support and economics are reported separately per the prompt.
 
-| # | Stage | Result | Document |
-|---|---|---|---|
-| 1 | Identity and catalog | fully functional | [stage-1](stage-1-identity-and-catalog.md) |
-| 2 | Purchase and inventory | fully functional | [stage-2](stage-2-purchase-and-inventory.md) |
-| 3 | Application mechanics | partially functional | [stage-3](stage-3-application-mechanics.md) |
-| 4 | Best and worst use | partially functional | [stage-4](stage-4-best-and-worst-use.md) |
-| 5 | Enterprise interaction | fully functional | [stage-5](stage-5-enterprise-interaction.md) |
-| 6 | Observation and alerts | fully functional | [stage-6](stage-6-observation-and-alerts.md) |
-| 7 | Failure modes and recovery | partially functional | [stage-7](stage-7-failure-modes-and-recovery.md) |
-| 8 | Profit and repeatability | not verifiable | [stage-8](stage-8-profit-and-repeatability.md) |
+## Evidence classes
 
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+- **source-verified** — claim derived from the current `src/` and `lat.md/` tree in this pass (line numbers recorded).
+- **committed-artifact** — claim derived from previously committed reports/artifacts (not used to establish current status).
+- **runtime-probed** — not used in this pass; no probe was authorised or run.
+- **historical** — used only for preserving a prior finding ID.
 
-## Findings by severity
+## Findings summary
 
-| Severity | Count | IDs |
+| ID | Severity | Finding |
 |---|---|---|
-| Critical | 0 | — |
-| High | 1 | F-N-1 |
-| Medium | 3 | F-N-2, F-N-3, F-N-4 |
-| Low | 2 | F-N-5, F-N-6 |
+| [F-N1](findings-and-fixes.md#f-n1-critical--zoned-whole-field-fertilizer-under-consumes-inventory) | Critical | Zoned whole-field fertilize under-consumes inventory (1-acre fallback per zone) |
+| [F-N2](findings-and-fixes.md#f-n2-high--zoned-fertilize-never-posts-the-fertilizer-expense) | High | Zoned fertilize never posts the `fertilizer` expense / inventory credit |
+| [F-N3](findings-and-fixes.md#f-n3-medium--synthetic-n-ph-drift-and-crop-side-effects-skipped-on-the-zoned-path) | Medium | Synthetic-N pH drift, protein, prescription marking and P-stratification skipped on zoned path |
+| [F-N4](findings-and-fixes.md#f-n4-medium--expiry-has-no-state-producer-and-a-caller-controlled-block) | Medium | Expiry has no state producer; caller `expiredStock` still blocks |
+| [F-N5](findings-and-fixes.md#f-n5-medium--caller-hints-set-the-persisted-retention-factor) | Medium | Caller `springPrecipMm`/`inhibitorUsed` set the persisted retention factor for free |
+| [F-N6](findings-and-fixes.md#f-n6-medium--spreader-uniformity-actual-rate-is-recorded-but-not-settled) | Medium | Metered spreader actual rate is recorded but never applied |
+| [F-N7](findings-and-fixes.md#f-n7-medium--top-dress-cutoff-and-fall-n-window-are-hidden-until-rejection) | Medium | Top-dress cutoff / fall-N window hidden from reads until rejection; no N alert |
+| [F-N8](findings-and-fixes.md#f-n8-low--no_capable_equipment-leaves-a-proposed-order-and-wrong-enabling-tool) | Low | `NO_CAPABLE_EQUIPMENT` leaves a proposed order and names the wrong enabling tool |
+| [F-N9](findings-and-fixes.md#f-n9-low--doc-drift-for-acidificationphdelta-location) | Low | `lat.md/crops.md` places `acidificationPhDelta` in the wrong handler |
+| [F-N9](findings-and-fixes.md#f-n9-low--doc-drift-for-acidificationphdelta-location) | Low | `lat.md/crops.md` places `acidificationPhDelta` in the wrong handler |
 
-## Entity anchors (source-verified)
+## Report contents
 
-- `src/farmbench/catalog/data/products/fertilizer.json#fertilizer-n` — 55c/lb,
-  `price_index: fertilizer`, `supplier_id: coop_standard`, provenance `low`.
-- `src/farmbench/catalog/products.ts#ProductCatalogSchema`, `#loadProductCatalog`,
-  `#parseProductCatalog`; `src/farmbench/catalog/schemas.ts#CROP_IDS` (includes `corn`).
-- `src/farmbench/engine/fertilizer.ts#isFertilizerProductId`,
-  `#fertilizerNutrientApplication`, `#nitrogenRetentionForApplication`.
-- `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder`,
-  `#nitrogenRetentionEfficacyForOrder`; `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`;
-  `src/farmbench/engine/soil.ts#applyNutrients`, `#applyNutrientFlux`.
-- `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`,
-  `#settleCropNutrientsAtHarvest`; `src/farmbench/engine/nutrient-demand.ts#cumulativeBetaUptake`.
-- `src/farmbench/tools/registry/field-work.ts#fertilise_field` (order 16, action `fertilize`);
-  `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder`.
-- `src/farmbench/engine/input-market.ts#placeInputOrder`, `#deliverDueInputOrders`;
-  `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/ledger.ts#postLedgerEntry`;
-  `src/farmbench/engine/scoring.ts#scoreFarmRun`;
-  `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+- [stages.md](stages.md) — stage index and gate matrix
+- [stage-1-identity-and-catalog.md](stage-1-identity-and-catalog.md)
+- [stage-2-purchase-and-inventory.md](stage-2-purchase-and-inventory.md)
+- [stage-3-application-mechanics.md](stage-3-application-mechanics.md)
+- [stage-4-best-and-worst-use.md](stage-4-best-and-worst-use.md)
+- [stage-5-enterprise-interaction.md](stage-5-enterprise-interaction.md)
+- [stage-6-observation-and-alerts.md](stage-6-observation-and-alerts.md)
+- [stage-7-failure-modes-and-recovery.md](stage-7-failure-modes-and-recovery.md)
+- [stage-8-profit-and-repeatability.md](stage-8-profit-and-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-Scope guardrail confirmed source-verified: corn `nitrogen_reference_lb_ac: 148`
-(`catalog/data/crops/corn.json:103`) and N removal `0.9 lb/bu`
-(`engine/nutrient-demand.ts:298`).
+## Scope guardrails
+
+Single entity only: `fertilizer-n` and the soil/crop state its application changes (corn reference N 148 lb/ac, harvest removal 0.90 lb/bu). Crops, soil, weather and labour are audited only where this input's loop depends on them. Out-of-scope observations (e.g. the same 1-acre fallback in `consumeSpray`) are noted but not graded.

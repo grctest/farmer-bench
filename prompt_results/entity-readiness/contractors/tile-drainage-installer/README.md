@@ -1,40 +1,47 @@
-# Tile drainage installation contractor entity audit (`tiling`)
+# Tile-drainage installer contractor — FarmBench individual-entity audit
 
-Narrow-entity audit of the `tiling` custom-hire service ("Tile drainage installation") in FarmBench. Read-only, source-first: no source, test, catalog, configuration or `lat.md/` file was modified, no test or check chain was run, and no live model provider was called.
-
-## Recorded audit parameters
-
-| Parameter | Value |
-|---|---|
-| Seed | `tile-audit-2026` (declared for reasoning; **no engine execution was performed**, so no draw was actually consumed) |
-| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`), difficulty `standard`, observability `full` |
-| Opening scenario | `standard` / `buildStartingState`: one field `F-001` (40 ac, soil class B), 10,000,000¢ cash, no tile drainage |
-| Horizon | 365 days / 1,460 ticks |
-| Runtime | **Not re-probed.** No dispatcher probe was authorized, so every runtime-success claim is marked not re-probed. |
-
-Evidence classes used: **source-verified** (current working-tree source read), **committed-artifact** (tests/docs in the tree), **runtime-probed** (none in this audit), **historical** (prior reports only, never used to establish current status).
+Audit target: the `tiling` custom-hire service ("Tile drainage installation") in `prompts/plan-prompt/contractors-04-tile-drainage-installer.md`.
+Re-derived from the current tree on 2026-12-28. Evidence classes are recorded on every material claim: `source-verified`, `committed-artifact`, or `runtime-probed`.
 
 ## Verdict
 
-- **Technical support: Partially functional.** The service is exposed once and reachable, the hire installs a real, persisted tile system that the agronomy tick consumes, bookings settle at Night, cancellation charges 25 % and moves standing, and the state survives ticks and the year boundary. Material defects remain: a booked tiling can charge the full locked cost with no drainage effect (and still awards +2 standing), the tiling price authority is split three ways (95,000¢/acre vs a 12,000–30,000¢/acre curve), immediate hires never draw the crew pool down, capacity hints can exceed the physical pool, the nightly blowout roll is applied to a per-season probability, and the durable tile asset is not counted in NAV.
-- **Economic: Not viable inside one 365-day season at reference rates as currently scored.** On the opening 40-acre field a tiling job costs 480,000–1,200,000¢ (12,000–30,000¢/acre) plus a 10,000¢/yr maintenance charge, while the drainage asset is not scored in NAV and the expected blowout-repair bill (304,000¢ per blowout, rolled nightly) can exceed the installation cost. It only pays if it prevents a drown-out or a major waterlogging loss in the same season. One seed or the 12,000¢ reference rate does not establish profitability.
+**Partially functional.**
 
-## Documents
+- **Technical support:** the core loop exists in source — discrete service id and discovery, 12-crew-day seeded pool, peak-week-38 Gaussian demand, quote curve and 2.5× ceiling, capacity-checked booking, a real persisted tile installation through `installTile` (`contractorTileInstallEffect`), Night settlement, 25% cancellation penalty with −3 standing, +2 honouring, reputation scaling and observation projections. It is **partially** functional because (a) the advertised nine-week booking scan is only eight weeks in current source, (b) settled bookings do not persist their crew-day drawdown, (c) contractor-installed tile omits the derived waterway/wet-spot geometry and install year, (d) `get_shared_market` reports capacity that disagrees with the booking gate, and (e) pending tiling bookings produce no actionable alert.
+- **Economic result:** **not runtime-probed**. Source arithmetic flags an economic exploit: a contractor tile install charges 12,000–30,000¢/acre (custom-hire curve) but capitalises a `DEFAULT_TILE_SYSTEM` asset valued at 95,000¢/acre in NAV via `fieldTileValueCents`, so a tile hire is immediately NAV-accretive by ~65,000–83,000¢/acre on the holding basis. No fixed-seed 365-day run was executed, so no profitability claim is made.
 
-| §3 stage | Document | Result |
-|---|---|---|
-| 1 Identity and discovery | [01-identity-discovery.md](01-identity-discovery.md) | Pass with drift (quote authority) |
-| 2 Real effect vs recorded | [02-real-effect.md](02-real-effect.md) | Pass (real effect), mechanism drift |
-| 3 Seasonal capacity windows | [03-seasonal-capacity.md](03-seasonal-capacity.md) | Pass with calibration tension |
-| 4 Booking, lead time, capacity | [04-booking-capacity.md](04-booking-capacity.md) | Partial (no drawdown; 8-week horizon) |
-| 5 Pricing, rate curve, reputation | [05-pricing-reputation.md](05-pricing-reputation.md) | Partial (split price authority) |
-| 6 Quality and enabling gates | [06-quality-enabling-gates.md](06-quality-enabling-gates.md) | Pass with gaps |
-| 7 Cancellation and failure modes | [07-cancellation-failures.md](07-cancellation-failures.md) | Partial (settlement failure mode) |
-| 8 Fields, herds, machines, staff | [08-fields-machines-staff.md](08-fields-machines-staff.md) | Pass with drift |
-| 9 Settlement, ledger, NAV | [09-settlement-nav.md](09-settlement-nav.md) | Partial (tile not in NAV) |
-| 10 Standing and reputation | [10-standing-reputation.md](10-standing-reputation.md) | Pass with drift |
-| 11 Observation and next tool | [11-observation-next-tool.md](11-observation-next-tool.md) | Partial (hint drift) |
-| 12 Profit, invariants, repeatability | [12-profit-repeatability.md](12-profit-repeatability.md) | Not verifiable at runtime; source analysis only |
+Runtime probe status: **not performed** (no operator authorization was supplied; the prompt makes a fixed-seed dispatcher probe optional only with explicit authorization). All findings are source-derived or committed-artifact backed. No source, test, catalog, config or `lat.md/` file was modified.
 
-Findings (15: 2 High, 4 Medium, 9 Low): [findings-and-fixes.md](findings-and-fixes.md).
-Method, limits and evidence log: [verification.md](verification.md).
+## Report contents
+
+- [verification.md](verification.md) — evidence classes, anchor checks, method, known limits
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and positive/negative regressions
+- [01-identity-discovery.md](01-identity-discovery.md)
+- [02-real-effect.md](02-real-effect.md)
+- [03-seasonal-capacity.md](03-seasonal-capacity.md)
+- [04-booking-capacity.md](04-booking-capacity.md)
+- [05-pricing-reputation.md](05-pricing-reputation.md)
+- [06-quality-enabling-gates.md](06-quality-enabling-gates.md)
+- [07-cancellation-failures.md](07-cancellation-failures.md)
+- [08-fields-machines-staff.md](08-fields-machines-staff.md)
+- [09-settlement-nav.md](09-settlement-nav.md)
+- [10-standing-reputation.md](10-standing-reputation.md)
+- [11-observation-next-tool.md](11-observation-next-tool.md)
+- [12-profit-repeatability.md](12-profit-repeatability.md)
+
+## Recorded probe design (not executed)
+
+If a dispatcher probe is authorised later, the fixed parameters recorded for this entity are:
+
+- Seed: `tiling-audit-2026`
+- Ruleset: default (no realism overrides; default run config with external labour allowed)
+- Opening scenario: `buildStartingState(loadCatalogBundle())` (shipped catalog bundle)
+- Horizon: 365 days (1,460 ticks), plus a second-season continuation to check year-boundary persistence
+- Planned observations: 9-week tiling quote rows in `get_contractor_market`, immediate and booked tiling hires on a real field, settlement at Night, `get_drainage_status`/`repair_tile` after a storm, `scoreFarmRun` NAV breakdown before/after, and cancellation penalty/standing on a second booking.
+
+## Method
+
+- Read only current `lat.md/` non-test design docs plus `README.md` and `CHANGELOG.md` for design intent, then re-derived every claim from `src/`.
+- Checked `TOOL_REGISTRY` → `exportToolSchemas` → `availableToolsForState` → `hireContractorToolEntry.invoke` / `getContractorMarketToolEntry` / `get_machinery_status` / `get_shared_market` → `bookContractor` / `contractorTileInstallEffect` → `settleDueContractorBookings` → `postLedgerEntry` → `scoreFarmRun` → `buildObservation` → `assertStateInvariants`.
+- A read-only registry schema projection was used to confirm the provider-visible schema; no dispatcher invocation was executed.
+- Severity scale: Critical / High / Medium / Low as defined by the prompt.

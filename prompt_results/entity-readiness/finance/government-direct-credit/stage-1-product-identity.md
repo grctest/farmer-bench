@@ -1,43 +1,40 @@
-# Stage 1 — Product identity (government direct credit)
+# Stage 1 — Product identity
 
-Verdict: **Partially functional**. Evidence class: **source-verified** (no runtime probe).
+**Requirement:** the guaranteed product loads with its cap, term and lag from the calibrated
+lender set; a caller-supplied rate or cap is rejected.
 
-The guaranteed/direct products load from one closed product list with calibrated caps and rates, and caller rate/tenor/cap arguments are echoed rather than applied. Two defects remain: the calibrated `government_guaranteed` cap is truncated by a generic commercial ceiling, and two schema-exposed caller flags are silently ignored without being echoed.
+**Outcome:** Partially functional (`source-verified`, not runtime-probed).
 
-## Gate levels
+## End-to-end trace
 
-- **Exposed** — Pass. One application path, `request_credit` (`finance-credit.ts:174`), registered at order 21.6 in `TOOL_REGISTRY` (`registry.ts:844`), `phase: 'M/A/E'`, admitted by `providerVisibleTools` (`registry.ts:968`) and gated by `invokeToolCore` phase/validation checks (`dispatcher.ts:1084`). The description names all seven requestable products; the generated schema exposes `product` plus the rate/tenor/cap keys (`input-schema-fallbacks.json#request_credit`). `TOOL_BY_NAME` throws on duplicate names (`registry.ts:908`).
-- **Reachable / Executable / Effective** — see stages 2–5.
-- **Observable** — Partial. Per-product cap and rate are state-derived, but `guaranteedAmountCents` and `commercialDenialOnRecord` are in the schema and neither read nor echoed (GOV-24-06).
-
-## Complete trace
-
-| Layer | Value | Exact source symbol | Evidence |
+| Layer | Symbol | Observed behaviour | Evidence |
 |---|---|---|---|
-| Public tool | `request_credit` (single opener), `get_credit_status` (read-only quote) | `finance-credit.ts#request_credit` (`:174`), `finance.ts#get_credit_status` (`:1262`) | source-verified |
-| Handler | Validates `product` against `REQUESTABLE_CREDIT_PRODUCTS`; caps amount with `creditProductCapCents`; echoes rate/tenor/filing flags in `ignoredArgs` | `finance-credit.ts#REQUESTABLE_CREDIT_PRODUCTS` (`:111`), handler `:180-310` | source-verified |
-| Engine mutation | Cap table keyed by product; rate from calibrated lender for direct products | `credit.ts#CREDIT_PRODUCT_CAPS_CENTS` (`:97`), `#creditProductCapCents` (`:112`), `#creditRatePct` (`:357`) | source-verified |
-| Night caller | `settleDueCreditDisbursements` → `issueTermLoan` at the stored rate | `finance.ts#settleDueCreditDisbursements` (`:960`), `lending-night.ts#interestAccrualNight` (`:63`) | source-verified |
-| Observation | `get_credit_status` publishes `rateBps`, `availabilityReason`, `commercialDenialScreen` | `finance.ts#get_credit_status` `:1388-1445` | source-verified |
-| Ledger effect | No mutation on the apply path until the scheduled disbursement settles (except the guarantee fee for `government_guaranteed`) | `finance-credit.ts#request_credit` `:449-489` | source-verified |
+| Public tool | `request_credit` (`src/farmbench/tools/registry/finance-credit.ts:239`, order 21.6, phase `M/A/E`) | Sole application path for `government_direct` / `government_guaranteed`; product validated against `REQUESTABLE_CREDIT_PRODUCTS`; caller `rating`, `rateBps`, `baseRateBps`, `primePct`, `tenorDays`, `termDays`, `lagDays`, `processingLagDays`, `guaranteePct`, `downPaymentPct`, `premiumCents` are collected into `ignoredArgs` | source-verified |
+| Cap | `creditProductCapCents` (`src/farmbench/engine/credit.ts:112`) → `CREDIT_PRODUCT_CAPS_CENTS` (`credit.ts:97`) | `government_direct: 40_000_000` (← `CALIBRATED_LENDERS.fsaDirectOperating.maxCents`), `government_guaranteed: 255_800_000` (← `fsaGuaranteed.maxCents`); request amount is clamped by `Math.min` and the over-cap amount echoed as `cappedFromCents` | source-verified |
+| Term | `CREDIT_PRODUCT_TERM_DAYS` (`credit.ts:834`) | direct 2555 d, guaranteed 1825 d — hard-coded, not read from `CALIBRATED_LENDERS` | source-verified |
+| Lag | `creditProcessingLagDays` (`credit.ts:349`), `BASE_LAG_DAYS` (`credit.ts:56`) | direct 30/45/60 by rating; guaranteed 21; but `creditDecision` (`credit.ts:492-497`) returns `3` days for any approved product at rating `A` | source-verified |
+| Rate | `creditRatePct` (`credit.ts:374`) | direct uses `fsaDirectOperating.ratePct` (5.375); guaranteed has no calibrated branch, so it prices `prime + rating spread` (10.5 / 12 / 14 % at prime 8) | source-verified |
+| Guarantee term | `guaranteePricingCents` (`src/farmbench/engine/lender.ts:1511`), handler call at `finance-credit.ts:512-531` | 90 % calibrated share (`federalGuaranteePct`), 150 bps fee on the covered share, rate discount 200 bps × 0.9 | source-verified |
+| Readout | `get_credit_status` (`src/farmbench/tools/registry/finance.ts:1333`, order 27) | reports one "authoritative" product per call (`government_direct` when a denial is on record, otherwise `equipment_term`); other product ids require the `whatIf` override | source-verified |
+| Engine write | handler schedules `credit_disbursement` (`finance-credit.ts:680-690`) | no ledger movement at this stage for direct/guaranteed (no down payment), cap enforced before scheduling | source-verified |
 
 ## Evidence matrix
 
-| Gate | Evidence | Result |
+| Check | Result | Evidence |
 |---|---|---|
-| Product registered | `government_direct`, `government_direct_ownership`, `government_guaranteed` in `CREDIT_PRODUCTS` (`credit.ts:23`) and `REQUESTABLE_CREDIT_PRODUCTS` (`finance-credit.ts:111`) | Pass |
-| Cap from calibrated lender | `CREDIT_PRODUCT_CAPS_CENTS.government_direct = CALIBRATED_LENDERS.fsaDirectOperating.maxCents` (40,000,000c); `government_direct_ownership` = 60,000,000c; `government_guaranteed` = `fsaGuaranteed.maxCents` (255,800,000c) — `credit.ts:103-105`, `calibrated-finance.ts:525-540` | Pass (table) |
-| Effective disbursement cap | `approvedAmountCents = min(amountCents, COMMERCIAL_CREDIT_MAX_CENTS)` (`finance-credit.ts:431-434`) reduces the 255,800,000c calibrated guarantee cap to 100,000,000c | **Gap (GOV-24-04)** |
-| Rate from calibrated lender | `creditRatePct('government_direct')` = `fsaDirectOperating.ratePct` (5.375); `government_direct_ownership` = 6.25 (`credit.ts:368-373`) | Pass |
-| Term / lag | `CREDIT_PRODUCT_TERM_DAYS` 2555 / 3650 / 1825 (`credit.ts:817`) and `BASE_LAG_DAYS` / `creditProcessingLagDays` (`credit.ts:56,332`) are published constants, not calibrated-lender reads; values are consistent with `minYears`–`maxYears` | Pass (advisory) |
-| Caller rate/cap rejected | `CREDIT_RATE_TENOR_ARG_KEYS` and cap/tenant flags echoed in `ignoredArgs` (`finance-credit.ts:232-251`); amount re-derived from `creditProductCapCents` | Pass |
-| All caller flags echoed | `commercialDenialOnRecord` and `guaranteedAmountCents` are schema-exposed but absent from `ignoredArgs` | **Gap (GOV-24-06)** |
+| Exactly one application path | Yes — `request_credit` only; `creditDecision` has no other mutation caller | source-verified |
+| Complete schema / product id visibility | Product ids are named in the tool description and the `VALIDATION_ERROR` message; `get_credit_status` exposes one product per call and never publishes `capCents` | source-verified |
+| Guaranteed cap from calibrated lender set | Yes — `CALIBRATED_LENDERS.fsaGuaranteed.maxCents` (255,800,000 c) | source-verified |
+| Guaranteed term from calibrated lender set | No — `CREDIT_PRODUCT_TERM_DAYS.government_guaranteed = 1825` is a literal; `fsaGuaranteed` carries no term field | source-verified |
+| Guaranteed lag from calibrated lender set | Partial — `BASE_LAG_DAYS.government_guaranteed = 21`, but rating `A` returns 3 through `creditDecision` while `creditProcessingLagDays` still reports 21 (see GDC-04) | source-verified |
+| Caller-supplied rate rejected | Yes — rate/tenor keys ignored and echoed in `ignoredArgs`; `creditRateBps` always re-derived from `DEFAULT_PRIME_PCT` | source-verified |
+| Caller-supplied cap rejected | Yes — no handler branch reads a caller cap; amount is `Math.min(requested, creditProductCapCents(product))`. Caller `capCents` is not echoed in `ignoredArgs` | source-verified |
+| Guaranteed spread honoured | No — `CALIBRATED_LENDERS.fsaGuaranteed.primeSpreadPct` (1.5) has no reader in `src/` (see GDC-03) | source-verified |
 
-## Findings
+## Determination
 
-- **GOV-24-04 (Medium)** — calibrated guarantee cap truncated by `COMMERCIAL_CREDIT_MAX_CENTS`.
-- **GOV-24-06 (Low)** — two schema-exposed caller flags silently ignored.
+**Partially functional.** Cap and share come from the calibrated lender table and caller
+pricing is rejected. Two identity facts are not calibrated: the guaranteed term is a literal,
+and the guaranteed rate ignores `primeSpreadPct`. The rating-`A` lag override means the lag
+reported by `get_credit_status` and the lag actually scheduled can differ.
 
-## Resolved since prior audit
-
-- Prior stage-1 finding set (product registered, calibrated direct cap/rate, caller price rejection) is unchanged and remains closed; no re-report.

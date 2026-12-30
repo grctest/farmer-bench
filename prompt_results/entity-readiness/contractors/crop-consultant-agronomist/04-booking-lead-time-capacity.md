@@ -1,66 +1,57 @@
-# Stage 4 - Booking, lead time and capacity
+# Stage 4 — Booking, lead time and capacity
 
-**Stage verdict: Fully functional.** The 24-per-year shared budget, the
-6-per-specialist-per-year cap, the 24-record retention bound, the 12-character
-brief gate and the delayed reply are all enforced in `requestConsultation`;
-rejections leave state unchanged and the reply needs no caller activation.
+**Stage verdict:** Fully functional (source-verified; not runtime-probed).
 
-Fixed context: seed `agronomist-audit-2026` (reasoning only), ruleset
-`realism_v1`, opening `buildStartingState(loadCatalogBundle())`, horizon 365
-days / 1,460 ticks. Runtime not re-probed.
+The 24-per-year shared budget, 6-per-specialist-per-year budget, 12-character
+minimum brief, 4,000-character maximum brief, 90-day duplicate-brief window,
+optional `requestKey` idempotency, and 3-day arrival are all enforced in
+`requestConsultation` before the ledger posting. Every rejection returns before
+any charge or record. Replies are queued on the record; only
+`advanceConsultationNight` can resolve them.
 
 ## Evidence matrix
 
-| Requirement | Evidence (current source) | Class | Status |
-| --- | --- | --- | --- |
-| `MAX_CONSULTATIONS = 24` | `consultation.ts` line 97; year check 451-456; retention cap 331, 500-502, 1568 | SV | Pass |
-| `MAX_CONSULTS_PER_SPECIALIST = 6` | line 103; check 457-462; invariant grouping 1575-1578, 1641-1647 | SV | Pass |
-| Brief >= 12 chars | line 105; trimmed check 412-415 | SV | Pass |
-| Reply scheduled 3 days ahead | 478-481 `addInfoDays`; resolved by `advanceConsultationNight` | SV | Pass |
-| Exhausted budget rejects without charge | 451-462 return before fee/ledger (463-539) | SV | Pass |
-| Short brief rejects without charge | 412-415 return before any mutation | SV | Pass |
-| Out-of-scope topic rejects without charge | 383-398 return before any mutation | SV | Pass |
-| Reply queues with an actionable activation path | reply resolves automatically at Night; alert's `enablingTool` is `manage_consultation action=status` while pending and the real next tool after resolution (`consultEnablingTool` 1186-1199) | SV | Pass |
-| No caller can forge a reply | tool schemas are closed (`additionalProperties:false`); `requestConsultation` ignores unknown args; record fields are engine-written (507-522, 701-711) | SV | Pass |
-| No caller can skip the lag | `resolve_second_opinion` requires `suggestion !== undefined` (1096-1102); only `advance_one_day`/phase clock can advance days | SV | Pass |
-| Duplicate suppression | same specialist/topic/brief within 90 days -> `DUPLICATE_CONSULT` (428-448); optional `requestKey` (417-427) | SV | Pass |
+| Gate | Public tool/action and schema | Registration / availability | Handler / mutation | Persisted state / invariants | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Shared annual budget | `manage_consultation action=request` | `consultationToolEntries` order 92.6 | `yearRequests.length >= MAX_CONSULTATIONS` (24) → `RECORD_CAP_EXCEEDED` before fee | budget recomputed from `requestedYearIndex === clock.yearIndex`; resets on year change; records retained across years | `status` returns `requestsUsed`/`requestsMax`; alert carries `used`/`max` | no posting on rejection | `engine/consultation.ts#MAX_CONSULTATIONS`, `#requestConsultation`; `tools/registry/consultation.ts#consultationToolEntries` | source-verified |
+| Per-specialist budget | same | same | `yearRequests.filter(specialistId === 'agronomist').length >= 6` → `RECORD_CAP_EXCEEDED` | `assertConsultationState` enforces the same per-`(year, specialist)` cap | `status` returns `perSpecialistUsed` and `maxPerSpecialist`; alert carries `perSpecialist`/`maxPerSpecialist` | no posting | `engine/consultation.ts#MAX_CONSULTS_PER_SPECIALIST`; `engine/state/invariants-extra.ts#assertConsultationState` | source-verified |
+| Lifetime retention | internal | n/a | `pruneResolvedForRetention` retires the least useful *resolved* records before adding; `retained.length >= 24` → `RECORD_CAP_EXCEEDED`; unresolved records are never pruned | `requests.length <= 24` invariant | `status` returns `requestsUsedLifetime`; alert carries `lifetimeUsed` | n/a | `engine/consultation.ts#pruneResolvedForRetention`; `assertConsultationState` | source-verified |
+| Brief minimum | request branch (`brief` or `question`) | schema requires one of them | `brief.trim().length < MIN_BRIEF_CHARS` (12) → `VALIDATION_ERROR` | no record written | n/a | no posting | `engine/consultation.ts#MIN_BRIEF_CHARS`, `#requestConsultation` | source-verified |
+| Brief maximum | same | same | `trimmed.length > MAX_BRIEF_CHARS` (4,000) → `VALIDATION_ERROR` with `field`, `length`, `maxLength` | stored brief is the trimmed text; `briefQuality` graded on the retained text | `status` returns stored brief | no posting | `engine/consultation.ts#MAX_BRIEF_CHARS`, `#requestConsultation` | source-verified |
+| Duplicate protection | same | same | same specialist+topic+brief within 90 days → `DUPLICATE_CONSULT`; repeated `requestKey` → `DUPLICATE_CONSULT` | requires no new record | `status` returns `requestKey` | no posting | `engine/consultation.ts#DUPLICATE_BRIEF_WINDOW_DAYS`, `#requestConsultation` | source-verified |
+| Reply scheduling / queueing | `manage_consultation action=status`; `get_observation`; `advanceConsultationNight` | status phase `M/A/E`; Night caller in finance system | record stored with `suggestion: undefined`, `arrivalDay = day + 3`; `advanceConsultationNight` resolves at `now >= arrival` | `arrivalDay`/`arrivalYearIndex` persisted | pending alert has `replyState: 'pending'`, `deadlineDay: arrivalDay`, `enablingTool: 'manage_consultation action=status'`; `CONSULT_REPLY_READY` notice on resolve | no charge on reply | `engine/consultation.ts#requestConsultation`, `#advanceConsultationNight`, `#consultationAlerts`; `engine/finance-system.ts`; `engine/tick.ts#runTick` | source-verified |
+| Cancellation frees capacity | `manage_consultation action=cancel` | 92.6 | `cancelConsultation` removes an unreplied record (full refund before arrival; fee forfeited once arrived) | record removed; capacity slot no longer counted | `CONSULTATION_CANCELLED` notice with refund/forfeit message | refund reverses `professional_fees`/`cash`; forfeiture debits `losses` | `engine/consultation.ts#cancelConsultation` | source-verified |
+| Forge / bypass resistance | all consultation tools | closed schemas (`additionalProperties: false`); alias has request-only schema | `requestConsultation` accepts no suggestion/confidence/arrival/briefQuality; all derived in engine | invariant: fee equals `SPECIALISTS.agronomist.costCents`; `confidence` 0..1; `suggestion` membership | reply only appears after Night | n/a | `engine/consultation.ts#requestConsultation`; `engine/state/invariants-extra.ts#assertConsultationState` | source-verified |
 
-## Full trace
+## Trace
 
-| Layer | Detail | Class |
-| --- | --- | --- |
-| Public tool/action | `manage_consultation {action:'request', specialistId:'agronomist', topic:'crop', brief}`; alias `request_consultation` | SV |
-| Exact schema | `manage_consultation.inputSchema` lines 67-163; request branch requires one of specialistId/specialist_id, topic/subject, brief/question (120-160) | SV |
-| Registration/availability | order 92.6, domain `observe`, phase `M/A/E`, no predicate; alias order 92.61 | SV |
-| Handler | `manage_consultation.invoke` case `request` 174-210 | SV |
-| Engine mutation | `requestConsultation` 367-586: validation 375-415, dedupe 416-448, caps 449-462, fee 463-477, arrival 478-494, quality 495-497, expiry 498, retention 499-506, record 507-522, ledger 523-539, state 540-547, standing 548-580 | SV |
-| Scheduler/Night caller | `finance-system.ts` line 184 | SV |
-| Persisted state | `ConsultationRecord[]`; `assertConsultationState` bounds count, ids, fee, quality, conflict, dates, suggestion and per-specialist grouping | SV |
-| Observation/alert | `consultationAlerts` pending entries expose `used/max`, `perSpecialist/maxPerSpecialist`, `briefQuality`, `conflictOfInterest`, `arrivalDay` | SV |
-| Ledger/NAV | 15,000c debit `professional_fees` / credit `cash`, `finance.cashCents` re-read from the ledger | SV |
+1. **Budget is derived, not stored.** `yearRequests` is recomputed from retained
+   records matching `clock.yearIndex`; there is no mutable counter that can
+   desynchronise. The per-specialist count is the same filtered set.
+2. **Rejection order** in `requestConsultation`: unknown specialist →
+   `CONSULT_TOPICS` membership → `SPECIALIST_TOPICS` scope → livestock
+   requirement (health/nutrition only; not crop) → brief trim/min → brief max →
+   `requestKey` replay → 90-day duplicate brief → shared annual cap →
+   per-specialist cap → cash → arrival-year horizon → retention prune. Every
+   path returns before `postLedgerEntry`.
+3. **No forged reply.** `suggestion`, `confidence`, `briefQuality`, `arrivalDay`
+   and `costCents` are never read from tool args; the schema rejects unknown keys
+   anyway.
+4. **Skipping the lag is impossible.** `advanceConsultationNight` resolves only
+   when `now >= arrivalYearIndex*365 + arrivalDay`. The only earlier state
+   transitions are cancellation (removes the record) and a new request.
+5. **Capacity vs. cancellation.** Cancelling a pending request releases the slot
+   but produces no reply, so a caller cannot chain 6 book/cancel pairs to farm
+   advice. A reply that has arrived can no longer be cancelled
+   (`PRECONDITION_FAILED`) — cancelling after arrival forfeits the fee and
+   removes the record.
+6. **Reply idempotency.** Once `suggestion` is set, the `advanceConsultationNight`
+   filter skips the record, so a second Night cannot redraw or re-charge.
 
-## Detail
+## Defects touching this stage
 
-The annual window is `requestedYearIndex === clock.yearIndex`, so retained
-records from earlier years do not consume this year's allowance. The retention
-cap is a separate lifetime bound: when 24 records are retained,
-`pruneResolvedForRetention` retires the least useful *resolved* requests
-(stale and consumed first, second-opinion targets and deliverables last),
-never an unresolved one. If all 24 retained records are unresolved, the next
-booking is refused with `RECORD_CAP_EXCEEDED` even in a new year - an
-intentional consequence of holding paid-but-unanswered records.
-
-One edge: `requestKey` dedupe is checked only against retained records. Once a
-record is pruned, the same key could be booked again. This is a Low
-bookkeeping edge, folded into AGR-AUD-14's retention notes rather than a
-standalone finding.
-
-## Findings touching this stage
-
-- **AGR-AUD-03 (Medium)** - the alias's schema admits non-request actions even
-  though the handler forces `request`.
-
-## Not re-probed
-
-The dispatcher's closed-schema rejection and the `advance_one_day` path were
-read, not executed.
+- **AGRO-06 (Low):** the 90-day duplicate-brief window (`DUPLICATE_BRIEF_WINDOW_DAYS`
+  = `STALE_ADVICE_DAYS` = 90) also blocks a paid *re-ask* of the identical brief
+  after a reply was used, went stale, or cleared a conflict hold. A farmer who
+  wants a second paid agronomist read must rephrase the brief. See
+  [findings-and-fixes.md](findings-and-fixes.md).

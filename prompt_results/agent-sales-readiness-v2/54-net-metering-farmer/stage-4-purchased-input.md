@@ -1,35 +1,76 @@
-# Stage 4 - Purchased input (electricity)
+# Stage 4 — Purchased input and tariff
 
-Persona move: "I need electricity as an input - buy it from the input market like seed or diesel."
+## Question
 
-Docs consulted: `lat.md/catalog-domains.md#Products, markets, and finance`, `lat.md/marketing-channels.md#Input market quote derivation`, `lat.md/marketing-channels.md#Input market read extras`, `lat.md/tool-catalog.md#Money and risk`.
+Inspect `POWER_BUY_CENTS_PER_KWH` and `catalogPowerPrices`; the `utility`
+product category and its electricity row are gone, so confirm the buy tariff is
+engine-published and bought power has no sale/credit counterpart.
+
+## Source trace
+
+- `POWER_BUY_CENTS_PER_KWH = 8` and `POWER_EXPORT_CENTS_PER_KWH = 8`
+  (`src/farmbench/engine/power-system.ts:72,75`).
+- `catalogPowerPrices` (`power-system.ts:84`) accepts only a
+  `PowerPriceCatalog` (buy/export cents per kWh) and falls back to the
+  published constants; no sale caller can pass a price — the only callers are
+  `src/farmbench/engine/diversified-enterprises.ts:440,1164,1227`.
+- `POWER_BUY_CENTS_PER_KWH` is used to value the **on-farm contracted share**
+  of generated energy (`settleEnergyContracts`, `diversified-enterprises.ts:1186`),
+  not to charge a purchase. The farm's actual "buy electricity" cost is the
+  water-right pumping tariff:
+  `DEFAULT_ELECTRICITY_CENTS_PER_KWH = 12`
+  (`src/farmbench/engine/water-rights.ts:104`), overridden per right by the
+  catalog source's `energy_cost_cents_per_kwh`
+  (`src/farmbench/tools/registry/water.ts:107,461,502`), and generator fuel via
+  `fuelDeliveryCostCents`.
+- Catalog check: `ProductCategorySchema` still allows `'utility'`
+  (`src/farmbench/catalog/products.ts:13`), but there is **no**
+  `src/farmbench/catalog/data/products/utility.json`, and
+  `manifest.json.product_categories` omits it. The directory README still
+  lists `utility.json` (`products/README.md:15`).
+- `get_input_market` enumerates products from the loaded catalog; `order_input`
+  resolves against those products.
+
+## Probe (`--seed 1`)
+
+- `get_input_market`: 73 products, categories
+  `[bedding, bee_supply, crop_protection, feed, fertilizer, fuel, housing,
+  livestock, seed, soil_amendment]`; `utility` products: `[]`.
+- `order_input {productId: 'electricity', quantity: 10}` → `code: NOT_FOUND`,
+  `data: { productId: '', rawCode: 'UNKNOWN_ID' }`.
+- `get_power_status` always publishes the tariff even with no power seam:
+  `exportQuote.tariffCentsPerKwh: 8`, `buyCentsPerKwh: 8`.
 
 ## What works
 
-- The row loads and validates: `electricity` is a `utility` product with `base_price 12 cents / kWh`, `price_index: null`, `supplier_id: null`, `estimate`/`low` provenance - `src/farmbench/catalog/data/products/utility.json` (`:5-16`). The product manifest declares the `utility` category - `src/farmbench/catalog/data/products/manifest.json` (`:3-15`).
-- The input-market read lists it: `get_input_market` quotes **every** catalog product through `inputMarketQuote` - `src/farmbench/tools/registry/markets.ts#marketsToolEntries` (`:2029-2057`). The quote shows a 12 c/kWh unit price and provenance.
-- `INPUT_STOCK_CAPS` has a `utility: 1_000_000` cap, so the stock machinery anticipated utility orders - `src/farmbench/engine/input-market.ts` (`:274-285`).
+- The buy tariff is engine-published and cannot be supplied by a tool call.
+- Bought electricity is cost-only: there is no tool that sells a purchased kWh
+  (only metered exported generation), and no code path credits the export meter
+  from a purchase.
 
-## What is broken or missing
+## What is broken or missing for an agent
 
-**It is not buy-only - it is unbuyable.**
-
-1. **No supplier sells `utility`.** `order_input` resolves `supplierId = caller supplier || product.supplier_id`, then finds a supplier policy by id - `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` (`:179-186`). `electricity.supplier_id` is `null`, and no policy in `manifest.json` (`:46-151`) lists `utility` among its `product_categories` (coop covers seed, fertilizer, crop protection, feed, bee supply, bedding, housing, soil amendment; the others cover chemical, feed, fuel, livestock). With no supplier argument the call returns `UNKNOWN_ID { supplierId: null }`; with `supplier: coop_standard` it returns `VALIDATION_ERROR` "supplier does not offer this product category" (`input-market.ts#placeInputOrder`, `:624-634`).
-2. **The read says available 0.** `inputMarketQuote` computes stock as 0 when the supplier is undefined (`src/farmbench/tools/registry/market-input-quote.ts`, `:143-157`), so the market board honestly shows the row as unavailable - but it is still listed with a price, which reads as a purchasable input.
-3. **Nothing consumes the `electricity` product.** A repository search finds the id only in `utility.json`, `INPUT_STOCK_CAPS`, and one counterfactual lens fixture (`src/farmbench/runner/lifecycle-drivers-environmental.ts#powerLens`, `:637-643`) that fabricates a `CF-POWER-LOT` with `productId: 'electricity'` to price inventory NAV. No engine system reads an electricity inventory lot.
-4. **The live power prices do not come from this row.** The power seam uses `POWER_BUY_CENTS_PER_KWH = 8` (`power-system.ts`, `:60`), irrigation uses `water.json`'s 12/11 c/kWh (`:11`, `:22`) through `DEFAULT_ELECTRICITY_CENTS_PER_KWH = 12` (`water-rights.ts`, `:104`), and `catalogPowerPrices` is never given catalog data (F54-M3).
-5. **The utility supply shock is inert.** `shock-grid-outage` targets `utility` and substitutes `generator` (`src/farmbench/catalog/data/supply-shocks/shocks.json`, `:55-71`), but there is no orderable utility product and no `generator` product (generator is an infrastructure/automation asset kind).
+- **Stale catalog claim.** `products/README.md:15` documents `utility.json`
+  that no longer exists, and `ProductCategorySchema` still admits `'utility'`
+  that no loader data can satisfy. An agent that searches the market for an
+  electricity input finds a dead category. Low/medium severity (documentation
+  + schema drift).
+- **Naming confusion.** `POWER_BUY_CENTS_PER_KWH` is documented as a retail
+  buy price but is only used as the contracted on-farm energy value; the real
+  farm purchase rate is `DEFAULT_ELECTRICITY_CENTS_PER_KWH` (water) or the
+  right's catalog tariff. An agent quoting the power-status `buyCentsPerKwh`
+  will get the wrong cost estimate for irrigation energy. Low severity.
 
 ## Fix
 
-Pick one story and make it true:
+1. Delete `Type.Literal('utility')` from `ProductCategorySchema` (or add a real
+   `utility.json` with an `electricity` row if a purchasable input is desired),
+   and remove the `utility.json` row from `products/README.md`.
+2. Rename or re-document `POWER_BUY_CENTS_PER_KWH` / `PowerPriceCatalog.buyCentsPerKwh`
+   as the on-farm contracted-energy value, or publish the irrigation tariff
+   alongside it in `get_power_status`.
 
-- **Purchased-input story:** add a `utility` supplier to `manifest.json`, wire `electricity` into a real consumption seam (e.g., automation load or irrigation pumping draws kWh from inventory before posting `utilities`), and make the power/water tariffs read the catalog row through `catalogPowerPrices`.
-- **Expense story:** remove the `electricity` product, the `utility` stock cap and the utility supply shock, and document that electricity is an account (`utilities`) plus the net-metering meter, never an inventory SKU. This matches what the code actually does today.
+## Evidence class
 
-Either way, the `powerLens` fixture should use a real catalog product or a clearly synthetic id rather than implying an electricity lot is a tradable input.
-
-## Evidence summary
-
-- Works: catalog load + market listing of the row.
-- Dead: `order_input` supplier resolution (`inputs.ts`, `:179-186`); no consumer; no supplier; shock has no target; prices diverge.
+`runtime-probed` (`inputMarket`, `electricityOrder`, `openingPowerStatus`) plus
+`source-verified` (exact files above).

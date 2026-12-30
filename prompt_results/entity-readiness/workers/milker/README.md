@@ -1,54 +1,101 @@
-# Milker specialty entity audit (`milker`, label "Milking and parlor care", `minSkill 0.5`)
+# The milker — FarmBench individual-entity audit
 
-**Entity under audit:** the `milker` *production specialty* (a `WORKER_SPECIALTIES` key assigned through `manage_workforce` to an otherwise `livestock`/`operator` hired hand), **not** a hireable role and **not** a wage band. The audit asks whether one worker capability is simulated end to end: specialty definition/assignment → `SPECIALTY_FOR_OPERATION` binding → dairy-parlor collect at 2–3 milkings/day and 2.5 h/40 cows → SCC/mastitis, bulk-tank temperature and antibiotic-withdrawal gates → payroll/morale/injury → observation → NAV/settlement → second-season repeatability.
+Audit of the `milker` production specialty (`WORKER_SPECIALTIES.milker`, label
+"Milking and parlor care", `minSkill 0.5`) for
+`prompts/plan-prompt/workers-07-milker.md`.
 
-**Evidence basis:** source-only audit of the current tree. Seed `farmbench-audit-milker-01` / opening `dairy herd with one livestock hand` are retained only as a **historical lead** from the prior report; no runtime evidence was produced with them. Ruleset `standard` and horizon 365 days / 1,460 ticks are **source-verified** (`lat.md/core-primitives.md`, `src/farmbench/core/calendar.ts`). No fixed-seed dispatcher probe was run (no operator authorization); runtime behavior is **not re-probed**.
+Re-derived from the current source tree on 2026-12-30. No fixed-seed public
+dispatcher probe was authorised or run, so no claim below is `runtime-probed`.
 
 ## Verdict
 
-- **Overall: Partially functional.**
-- **Technical support: Partially functional** — the core loop is live end to end (definition, skill-floor assignment on the seam, collect-time specialty/availability gates, state-derived hours, quality/temperature/withdrawal gates, worker pay through the hired band, observation, ledger/NAV and invariants). However, several advertised/adjacent mechanics are dead or misleading (dead `milking` chore and work-order binding, misleading `delegate_work_order` hint, owner-only silent fallback, specialty seam not backed by an invariant).
-- **Economic: not established.** There is **no separate milker wage band** — pay is `hourlyWageCents` from the hired role's catalog band, settled via `settleWorkerPay` → `wagesPayableCents` → `pay_payroll`. Milk revenue, SCC/component pricing, dump share, payroll penalties and workers' comp are all priced from persisted state, but no 365-day seed was run; **milker profitability is not inferred** from the scripted reference or from one seed.
+**Partially functional** (source-verified; runtime not re-probed).
 
-## Documents (one per section-3 gate)
+- **Technical support:** the specialty identity, the 0.5 skill floor,
+  `manage_workforce` assignment, `SPECIALTY_FOR_OPERATION.milking`, the parlor
+  collect gates (parlor/robot prerequisite, stall cap, tank temperature, SCC,
+  withdrawal, antibiotic screen, calibration), the 2×/3× crew hours and per-phase
+  milk accrual, worker wage/ledger settlement and the observation surfaces are
+  all real and wired. Two stages are not functional:
+  1. **Task assignment / delegation / review (stage 5):** there is no reachable
+     work-order or delegation path for milking (`assign_task kind=milking` is
+     refused before the specialty branch; no tool creates a milking work order;
+     `start_work_order operation=milking` mints a phantom field order), and the
+     milking result has no owner/foreman review step.
+  2. **Performance / coaching (stage 8):** the milking loop produces no task
+     ticket, so `coachWorker`/`warnWorker` cannot be reached and the rolling
+     performance score never reflects milking outcomes.
+  The remaining findings are partial mechanics / material agent friction
+  (stall-hours still vacuous, fatigue/injury inert at a 2× load, one wrong
+  enabling-tool pointer, a dead task-kind entry, an unguarded `PARLOR_BUSY`
+  gate).
+- **Economic result:** not re-probed. No fixed-seed 365-day season was run, so
+  milker profitability is not established and must not be inferred from the
+  scripted reference or one seed.
 
-| # | Gate | Document | Result |
-|---|---|---|---|
-| 1 | Exposed | [01-exposed.md](01-exposed.md) | Pass (with Low MILK-05) |
-| 2 | Reachable | [02-reachable.md](02-reachable.md) | Partial (MILK-01, MILK-03) |
-| 3 | Executed | [03-executed.md](03-executed.md) | Pass (with Medium MILK-04) |
-| 4 | Effective | [04-effective.md](04-effective.md) | Pass |
-| 5 | Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Partial (MILK-02, MILK-06) |
-| 6 | Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Pass (with MILK-01 caveat) |
-| 7 | Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Partial (MILK-07, runtime not re-probed, economics not established) |
+## Findings
 
-- Findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md)
-- Method, symbols checked, scope and non-probes: [verification.md](verification.md)
-
-## Section-3 stage coverage map (all 12 walked)
-
-| Section-3 stage | Covered in | Status |
+| Id | Severity | Title |
 |---|---|---|
-| 1 Identity, definition, assignment | 01, 02 | present; seam-only persistence (MILK-01) |
-| 2 Best/worst assignment, skill floor, fatigue | 02, 03 | floor enforced for named hires; owner fallback bypass (MILK-03) |
-| 3 Skills, certs, training, no separate wage band | 03, 06 | present; specialty undiscoverable (MILK-05) |
-| 4 Scheduling, capacity, milking cadence | 04, 07 | present; dual hour authority (MILK-08) |
-| 5 Task assignment and review authority | 03, 05 | dead for parlour (MILK-04) |
-| 6 Payroll, morale, retention | 06 | present |
-| 7 Safety, PPE, health, withdrawal | 04, 05, 07 | gates live; injury roll private |
-| 8 Performance, coaching, autonomy | 06 | live but not on collect path |
-| 9 Duties, herds, milk, machines, observation | 04, 05 | present; hint defect (MILK-02) |
-| 10 Failure modes | 05, 07 | gates non-destructive; no-show/missed-milking alert gaps (MILK-06/07) |
-| 11 Observation and next enabling tool | 05 | partial (MILK-02, MILK-05) |
-| 12 Economics, invariants, repeatability | 06, 07 | technical partial; economic not established |
+| MILK-01 | Medium | Parlor stall capacity and `animalIds` do not bound the collected milk volume; any subset drains the whole herd bucket |
+| MILK-02 | Medium | Specialty lives only on `WorkerSeamState`, never on `WorkerState` (prior open caveat MILK-01) |
+| MILK-03 | Medium | No reachable work-order / delegation / review path for milking; dead task-kind map; phantom `start_work_order` milking order |
+| MILK-04 | Medium | Standing-duty `milking` care task bypasses the specialty and the 0.5 skill floor |
+| MILK-05 | Medium | Observation `parlourCrew.enablingTool` names `delegate_work_order` instead of `manage_workforce action=specialty` |
+| MILK-06 | Medium | `milkingQueued` has no consumer or alert |
+| MILK-07 | Medium | Performance/coaching loop inert for a pure milker |
+| MILK-08 | Medium | Fatigue and injury inert for a normal parlour load |
+| MILK-09 | Medium | `PARLOR_BUSY` is unreachable (`parlorSessionCows` always written 0) |
+| MILK-10 | Low | Owner milking bypasses owner hours and gets the maximum quality factor |
+| MILK-11 | Low | Full-day wage charged on the first session; overtime never applied to milking |
+| MILK-12 | Low | `runNightDomainPasses` and `rollInjury` are unexported |
 
-## Findings by severity
+Full details with fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
 
-| Severity | Count | IDs |
-|---|---|---|
-| Critical | 0 | — |
-| High | 0 | — |
-| Medium | 4 | MILK-01, MILK-02, MILK-03, MILK-04 |
-| Low | 4 | MILK-05, MILK-06, MILK-07, MILK-08 |
+## Evidence classes used
 
-All findings are **source-verified**. Historical claims from the prior report are labelled **historical** and are not used to establish current status.
+- `source-verified` — read from the current `src/` / `lat.md/` tree in this pass.
+- `committed-artifact` — read from committed tests (`tests/unit/entity-readiness/workers-milker.test.ts`).
+- `historical` — recorded in the audit prompt's post-remediation notes.
+- `runtime-probed` — none.
+
+## Report contents
+
+Gate-class documents (section 3 gate ladder):
+
+- [01-exposed.md](01-exposed.md)
+- [02-reachable.md](02-reachable.md)
+- [03-executed.md](03-executed.md)
+- [04-effective.md](04-effective.md)
+- [05-observable-recoverable.md](05-observable-recoverable.md)
+- [06-settled-durable.md](06-settled-durable.md)
+- [07-repeatable-economical.md](07-repeatable-economical.md)
+
+Section 3 stage documents:
+
+- [stage-01-identity-and-assignment.md](stage-01-identity-and-assignment.md) — specialty definition, `manage_workforce`, seam, `SPECIALTY_FOR_OPERATION`
+- [stage-02-assignment-and-conditions.md](stage-02-assignment-and-conditions.md) — best/worst assignment, skill floor, fatigue
+- [stage-03-skills-certs-training.md](stage-03-skills-certs-training.md) — `workerSkillFactor`, training, exams, no milker wage band
+- [stage-04-scheduling-capacity-cadence.md](stage-04-scheduling-capacity-cadence.md) — crew hours, 2–3× cadence, missed milkings
+- [stage-05-task-assignment-review-delegation.md](stage-05-task-assignment-review-delegation.md) — task kinds, delegation, review authority
+- [stage-06-payroll-morale-retention.md](stage-06-payroll-morale-retention.md) — settlement, penalties, comp, morale, quit
+- [stage-07-safety-ppe-health.md](stage-07-safety-ppe-health.md) — injury, SCC/mastitis, tank temperature, withdrawal
+- [stage-08-performance-coaching-autonomy.md](stage-08-performance-coaching-autonomy.md) — performance tiers, coaching, autonomy policy
+- [stage-09-duties-and-state-interactions.md](stage-09-duties-and-state-interactions.md) — milk yield, tank, quality, machine capacity, observation
+- [stage-10-failure-modes.md](stage-10-failure-modes.md) — no-show, injury, quit, failed review, gate rejections
+- [stage-11-observation-and-enabling-tool.md](stage-11-observation-and-enabling-tool.md) — observation fields and next enabling tool
+- [stage-12-economics-invariants-repeatability.md](stage-12-economics-invariants-repeatability.md) — wage/revenue/quality reconciliation, persistence, repeatability
+
+Supporting documents:
+
+- [verification.md](verification.md) — method, anchors, environment, what was and was not run
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regression scenarios
+
+## Method
+
+Every claim was traced from `TOOL_REGISTRY` through
+`providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`,
+`validateToolArgs`/`normalizeToolArgKeys` and `invokeTool`, then handler → engine
+mutation → scheduler/Night → observation → ledger/scoring → invariants. No
+`bun test`, no full check chain and no live model provider were run. No source,
+test, catalog, config or `lat.md/` file was modified.

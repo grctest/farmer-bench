@@ -1,73 +1,107 @@
 # Stage 2 — Release action and cost
 
-**Verdict: partial.** The action is exposed, reachable on soybean, executed by a real handler and
-priced at 2,000¢ × field acres; the cap is enforced and every rejection is non-destructive. But the
-optional input-lot path charges the per-acre band *and* consumes a per-each lot without an
-inventory expense posting, and an exhausted lot then blocks later releases.
+**Stage verdict: Partially functional (source-verified; runtime not re-probed).**
+The charge, date, target and cap gates are correct; the input-lot decrement
+leaves the lot's `valueCents` unchanged, so scored inventory NAV overstates the
+consumed lot (P-01). The per-acre band also stacks on a per-`each` lot purchase
+(P-04).
 
-Context (reasoning only; **no run**): seed `'1'`, ruleset `realism_v1`, opening `standard`,
-difficulty `standard`, observability `full`, horizon `365` days. No runtime probe.
+## Audited entity and scenario
 
-## Trace
+`predatory_mite` on a 40-acre soybean field (opening `F-001` in
+`buildStartingState(catalog)`), seed `predatory-mite-audit-2026`, ruleset
+`realism_v1`, horizon 365 days.
 
-| Trace element | Detail | Evidence class |
-|---|---|---|
-| Tool/schema | `release_beneficials`; generated schema from `input-schema-fallbacks.ts#fallbackArgKeysFor` (per-tool keys + common keys), required alternatives via `registry.ts#withRequiredArgs` (lines 563–566) | source-verified |
-| Registration/availability | `field-work.ts` order 24.6, `domain: 'field_work'`, `phase: 'M/A/E'`; no state predicate | source-verified |
-| Handler | `field-work.ts:1730–1797`: reads `fieldId`, `beneficialId`, `lotId`; duplicate same-day check 1745–1759; calls `releaseBeneficials` 1760–1766; returns `costCents`, `priceBasis: 'per_acre'`, `acres`, `releaseId`, `lotId`, `provenanceId`, `suppression` 1771–1795 | source-verified |
-| Engine mutation | `beneficials.ts#releaseBeneficials` 129–217 | source-verified |
-| Scheduler/Night caller | none (immediate paid action, no work order, no owner hours) | source-verified |
-| Persisted state | `field.beneficials = [...active, release]` (line 200); release has `id`, `beneficialId`, `releasedYearIndex`, `releasedDay`, `untilDay` (`field-state.ts#BeneficialRelease`) | source-verified |
-| Invariants | active count ≤ 6, ids unique across fields, `releasedDay ≤ untilDay ≤ 365`, known beneficial id (`invariants-extra.ts:485–513`) | source-verified |
-| Observation | release view: `activeBeneficialReleaseView` (`beneficials.ts:246–275`) in scout and field observation | source-verified |
-| Ledger/NAV | `postLedgerEntry` debit `crop_protection`, credit `cash` (185–197); `finance.cashCents` re-derived from the ledger (211–214). Lot consumption: no ledger entry (`consumeBeneficialLot` 220–229) | source-verified |
+## Cost and mutation trace
 
-## Cost and gate order (source-verified)
+1. **Tool entry.** `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`
+   — `release_beneficials` at order 24.6, phase `M/A/E`, one registration
+   (verified: no second `name: 'release_beneficials'` in `src/`). Required
+   alternatives `fieldId|field_id` and `beneficialId|beneficial_id`
+   (`src/farmbench/tools/registry.ts:578`). `lot_id`/`lotId` is admitted by the
+   generated schema (`COMMON_TOOL_ARG_KEYS`) and mirrored by
+   `TOOL_ARG_ALIASES` (`beneficial_id → beneficialId`, `lot_id → lotId`).
+2. **Handler guard.** `field-work.ts:1889-1910`: `isBeneficialId` →
+   `UNKNOWN_PRODUCT`; `beneficialReleasedToday(field, beneficialId, clock)` →
+   `PRECONDITION_FAILED` with `data.code = 'DUPLICATE_RELEASE'` before any
+   charge. Both run on the unmodified state.
+3. **Engine mutation.** `src/farmbench/engine/beneficials.ts#releaseBeneficials`
+   (line 129):
+   - `field` lookup → `UNKNOWN_FIELD`;
+   - no active crop stand → `NO_ACTIVE_CROP`;
+   - `beneficialTargetsCrop(beneficialId, cropId)` → `INCOMPATIBLE_BENEFICIAL`;
+   - active count from `isActiveBeneficialRelease` ≥
+     `MAX_BENEFICIAL_RELEASES_PER_FIELD` (6) → `RECORD_CAP_EXCEEDED`;
+   - optional lot: first inventory row with
+     `productId === beneficialInputProductId(beneficialId)` (and matching
+     `options.lotId` when supplied); missing/zero-quantity exact lot →
+     `INSUFFICIENT_INVENTORY`;
+   - `costCents = Math.max(1, Math.round(field.acres * profile.costCentsPerAcre))`
+     → for a 40-acre field, `Math.round(40 * 2000) = 80,000¢` ($800);
+   - `state.finance.cashCents < costCents` → `INSUFFICIENT_FUNDS`;
+   - ledger: `postLedgerEntry` debit `crop_protection` / credit `cash` by
+     `costCents`; `cashCents` refreshed through `accountBalanceCents(ledger, 'cash')`;
+   - release record: `id = uniqueBeneficialReleaseId(all fields' releases)`
+     (`BEN-*`); `releasedYearIndex`, `releasedDay`, `untilDay = min(365, day +
+     27)`, optional `consumedLotId`;
+   - `fields[fieldIndex] = { ...field, beneficials: [...active, release] }`;
+   - `inventory = consumeBeneficialLot(state.inventory, lotIndex, lot)` (line 221):
+     `quantity = Math.max(0, lot.quantity - 1)` — **`valueCents` untouched** (P-01).
+4. **Success payload.** `field-work.ts:1924-1945` returns `fieldId`,
+   `beneficialId`, `costCents`, `priceBasis: 'per_acre'`, `acres`,
+   `releaseId`, `lotId`, `provenanceId`, and `suppression`
+   (`cropRelevantBeneficialSuppression` over the profile's target ids).
+5. **No partial write on refusal.** Every early return is `{ state, code }`
+   with the original state; the ledger/inventory/fields are only rebuilt after
+   all gates pass (verified by reading `releaseBeneficials` end to end).
 
-`releaseBeneficials` checks, in order:
+## Acceptance checks
 
-1. field exists → `UNKNOWN_FIELD` (136–140)
-2. profile exists → `UNKNOWN_PRODUCT` (141–142)
-3. crop present (`options.cropId ?? field.cropStand?.cropId`) → `NO_ACTIVE_CROP` (143–144)
-4. `beneficialTargetsCrop` → `INCOMPATIBLE_BENEFICIAL` (145–147)
-5. active releases `< 6` → `RECORD_CAP_EXCEEDED` (148–154)
-6. lot lookup; an explicitly named missing lot or a matched lot with `quantity < 1` →
-   `INSUFFICIENT_INVENTORY` (155–167)
-7. `costCents = max(1, round(acres × 2000))`; `cashCents < costCents` → `INSUFFICIENT_FUNDS`
-   (168–174)
-8. record `untilDay = min(365, day + 28 − 1)` (175–184)
-9. ledger posting (185–197), lot decrement (198), field write (199–200)
-
-Every early return leaves state untouched, so a rejected release posts no cash and consumes no
-inventory. The handler's same-day duplicate guard (`beneficialReleasedToday`) runs before the
-engine, returning `PRECONDITION_FAILED` with nested `code: 'DUPLICATE_RELEASE'`.
+| Requirement | Source result |
+|---|---|
+| Charges the per-acre band (2,000¢ × field acres) | yes — `Math.round(field.acres * 2000)`; 40 ac → 80,000¢ |
+| Decrements a matching persisted input lot when available | quantity yes; `valueCents` no (P-01) |
+| Writes a dated release with target + 28-day window | yes — `releasedYearIndex/releasedDay/untilDay`; target is profile-derived (`two_spotted_spider_mite`, not stored on the record) |
+| Enforces the six-release cap | yes — active-only count (`isActiveBeneficialRelease`) |
+| Rejected release posts no cash or inventory | yes — all gates precede ledger/inventory mutation |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
+| Claim | Class | File / symbol |
 |---|---|---|
-| Price is per acre: `acres × 2,000¢` | source-verified | `beneficials.ts:168–171`; handler echoes `priceBasis: 'per_acre'` |
-| Six active releases per field | source-verified | `beneficials.ts:148–154` |
-| Rejected release posts nothing | source-verified | all guards precede the ledger write |
-| Duplicate same-day release is rejected before charging | source-verified | `field-work.ts:1745–1759` |
-| Matching lot is decremented by exactly one unit | source-verified | `beneficials.ts:198`, `consumeBeneficialLot:220–229` |
-| Cash band is charged even when the lot is consumed | source-verified | ledger write unconditional 185–197 |
-| Exhausted lot remains in inventory at quantity 0 | source-verified | `consumeBeneficialLot` uses `Math.max(0, q − 1)` and keeps the lot |
-| Next release matches that zero lot and refuses | source-verified | `findIndex` 156–160 + `!(lot.quantity >= 1)` 165–167 |
-| `beneficial:predatory_mite` product exists at 2,000¢/each | source-verified | `catalog/data/products/bee_supply.json:110–124` |
-| Product can be ordered and delivered as a lot | source-verified | `inputs.ts` `order_input` → `input-market.ts#placeInputOrder`; delivery `input-market.ts:1055–1116` |
-| Consumption posts no inventory expense | source-verified | `consumeBeneficialLot` returns only `inventory`; compare `crop-operations.ts#consumeFertilizerInventory` which returns `valueCents` for posting |
-| `acres` is admitted by the schema but ignored | source-verified | `COMMON_TOOL_ARG_KEYS` includes `acres`; handler reads only fieldId/beneficialId/lotId |
+| `release_beneficials` is registered exactly once at order 24.6, phase `M/A/E` | `source-verified` | `src/farmbench/tools/registry/field-work.ts:1876` |
+| Required arg alternatives exist | `source-verified` | `src/farmbench/tools/registry.ts:578` |
+| Handler guards unknown product and same-day duplicate before charging | `source-verified` | `field-work.ts:1889-1910` |
+| Cost = `round(acres * costCentsPerAcre)` (2,000¢/ac) | `source-verified` | `src/farmbench/engine/beneficials.ts:168-171` |
+| Ledger posts debit `crop_protection` / credit `cash` | `source-verified` | `beneficials.ts:186-198` |
+| Cash refreshed from ledger balance | `source-verified` | `beneficials.ts:212-215` |
+| Release id is globally unique across fields | `source-verified` | `src/farmbench/core/ids.ts#uniqueBeneficialReleaseId` (395) called with all fields' releases (`beneficials.ts:175-180`) |
+| 28-day window and year clamp | `source-verified` | `beneficials.ts:183` |
+| Active-only six-release cap | `source-verified` | `beneficials.ts:148-154`, `75-84` |
+| Lot consumed by quantity only; value not reduced | `source-verified` | `beneficials.ts:221-230` |
+| NAV sums the lot's `valueCents` (total lot value) | `source-verified` | `src/farmbench/engine/scoring.ts#collectRawSums` (851-855); `input-market.ts:1107` |
+| Committed schema artifact shows snake_case aliases + required clauses | `committed-artifact` | `docs/reference/tools/field-work-14.json` |
+| Committed tests cover cost/acre derivation and the 6-release cap | `committed-artifact` | `tests/beneficial-release.test.ts`, `tests/unit/biofixes-beneficials.test.ts` |
 
-## Stage assessment
+## Required trace summary
 
-- **Exposed / Reachable / Executed**: yes on soybean. A release is one tool call; it needs a crop
-  but no machine, crew, hours or work order.
-- **Settled**: cash posts once; the inventory leg does not.
-- **Repeatable**: blocked after the first lot-consuming release (BEN-02).
+| Trace item | Value |
+|---|---|
+| Public tool / action | `release_beneficials` / `release_beneficials` (order 24.6) |
+| Exact schema | `fieldId`/`field_id` and `beneficialId`/`beneficial_id` required alternatives; `lotId`/`lot_id` optional; `additionalProperties: false` on the provider schema (`docs/reference/tools/field-work-14.json`, `registry.ts:578`) |
+| Registration / availability | unique `TOOL_REGISTRY` entry; provider-visible; no domain prerequisite; `M/A/E` phase; `availableToolsForState` returns it in morning/afternoon/evening |
+| Handler | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (`release_beneficials`) |
+| Engine mutation | `src/farmbench/engine/beneficials.ts#releaseBeneficials` |
+| Scheduler / Night caller | none (synchronous action) |
+| Persisted state / invariants | `field.beneficials`, `state.inventory`, `state.ledger`, `state.finance.cashCents`; `assertCropAnimalCareState` + `assertHistoryAndGradedLots` (quantity ≥ 0) |
+| Observation / alert | `activeBeneficialReleaseView`, `beneficialCapSummary`, `beneficialExpiryAlerts` |
+| Ledger / NAV settlement | debit `crop_protection`, credit `cash`; inventory value should drop but does not (P-01) |
+| Evidence class | `source-verified` |
 
-## Findings
+## Findings raised here
 
-- **BEN-02 (High)** exhausted lot blocks later releases.
-- **BEN-03 (Medium)** double charge and missing inventory expense posting.
-- **BEN-08 (Low)** ignored caller keys such as `acres`.
+- **P-01 (High)** — lot decrement leaves `valueCents` stale → NAV inflation.
+- **P-04 (Low)** — per-acre band + per-`each` lot double charge.
+- **P-05 (Low)** — truncated window not reported in the result.
+
+See `findings-and-fixes.md` for exact fixes and regression scenarios.

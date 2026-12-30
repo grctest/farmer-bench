@@ -1,33 +1,43 @@
-# Gate 6 - Observable and actionable
+# Gate 6 — Observable and actionable
 
-`STRUCTURE_STORM_DAMAGE`, incident alerts, `lowGeneratorReserveAlert`,
-`waterSystemStatus` and structure observations must disclose cause, ids and
-deadline in time.
+Evidence class: **source-verified** (no runtime probe).
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `get_observation` (structures/machines/assets/power/incidents), `get_structure_status`, `get_infrastructure_status`, `get_power_status`, `manage_greenhouse action=status`, `get_herd_status`, `get_notices`. [source-verified] |
-| Registration/availability predicate | Observe-domain reads are phase `*` (`observe.ts#observeToolEntries`, `observability.ts`); `get_structure_status`/`get_infrastructure_status` operations entries; `get_power_status` operations 80; `manage_greenhouse status` M/A/E. [source-verified] |
-| Handler | `observe.ts#buildObservation`; `observe-views.ts` structure/machine/asset/power projections; `infrastructure.ts#infrastructureToolEntries`; `operations.ts#operationsToolEntries`; `greenhouse.ts#greenhouseToolEntries`. [source-verified] |
-| Engine mutation | Read-only; emitting notices is the only write (`applyStructureWeatherDamage`, `applyFloodAssetExposure`, `applyYardTankLeak`, `advanceInfrastructureNight`, `advanceGreenhouseNight`). [source-verified] |
-| Scheduler/Night caller | Notices raised in events/Night; observation rebuilt per round. [source-verified] |
-| Persisted state | Notice records with stable ids; structure rows expose `id`, `condition`, `resaleValueCents`, `stormDamagePct` (clamped to 100-condition), `floodProtected`, `floodProtectedThroughDay*`, `cause`, and `enablingTool: repair_structure` only when condition <= 20 (`observe-views.ts` structure projection). Power row exposes `gridUp`, `cause`, `outageDaysRemaining`, `generatorFuelL`. [source-verified] |
-| Observation/alert | `STRUCTURE_STORM_DAMAGE`: "`<eventId>` damaged N structure(s) and M infrastructure asset(s): Xc write-down; use repair_structure or repair_infrastructure_asset" - cause and tools, but counts, not ids, and no deadline. `FLOOD_ASSET_DAMAGE`: count + "use protect_flood_assets before the next night". `FUEL_TANK_LEAK`: leaked litres, condition, repair tool, posted cents. `INFRASTRUCTURE_FAILED`/`_INSPECTION_DUE`: asset id + tool. Incident alerts carry `remainingActions` and `deadlineDay`. `lowGeneratorReserveAlert` carries nights remaining and `enablingTool: refuel_generator`. `waterSystemStatus` exposes `failed`, `failedPumpAssetIds`, freeze fraction, heater state. [source-verified] |
-| Recovery action | Every alert names a tool: `repair_structure`, `repair_infrastructure_asset`, `protect_flood_assets`, `respond_to_incident`, `refuel_generator`, `manage_greenhouse action=service`, `manage_livestock`. [source-verified] |
-| Buyer/disposal gate | n/a (read-only) |
-| Ledger/NAV settlement | n/a (read-only) |
-| Exact source symbol | `src/farmbench/engine/power-system.ts#lowGeneratorReserveAlert`; `observe-views.ts` structure projection; `infrastructure-assets.ts#applyStructureWeatherDamage` notice; `water-operations.ts#waterSystemStatus`. [source-verified] |
-| Evidence class | source-verified |
+## Earliest observations, ids, deadlines and registered enabling tools
 
-**Verdict: PARTIAL.**
+| Cause | Notice / alert | Id shape | Deadline | Enabling tool | Registered? |
+|---|---|---|---|---|---|
+| Storm/fire structure write-down | `STRUCTURE_STORM_DAMAGE` | `NOTICE-STRUCTURE-DAMAGE-<year>-<day>-<eventId>` | none | `repair_structure` | yes (`observe-alerts.ts:5610`, severity medium 5817) |
+| Storm asset write-down | `INFRASTRUCTURE_FAILED` (night roll) | `NOTICE-INFRA-...`, `NOTICE-INFRA-KIND-...` | due day | `repair_infrastructure_asset` | yes (`observe-alerts.ts:5609`, high) |
+| Flood exposure | `FLOOD_ASSET_DAMAGE` | machine/asset notice | next-night | `protect_flood_assets` | yes (`observe-alerts.ts:5612`, high) |
+| Fuel tank leak | `FUEL_TANK_LEAK` | `NOTICE-FUEL-TANK-LEAK-<year>-<day>` | none | (none set — notice only) | not in code map (informational) |
+| Fuel delivery | `FUEL_DELIVERED` | `NOTICE-FUEL-DELIVERED-<order>` | morning arrival | `get_machinery_status` | info |
+| Fuel reserve low | `FUEL_RESERVE_LOW` | `lowFuelReserveObservation` | none | `refuel` (implicit) | `pow` code list; medium |
+| Fuel cold start | `FUEL_GELLING_RISK` | alert from fuel draw | none | `refuel` | medium list |
+| Grain bin failure | `INFRASTRUCTURE_FAILED` by kind | per-asset | due day | `repair_infrastructure_asset` | yes |
+| Grain bin spoilage | `SILO_HEATING`, `WET_HOLDING_LIMIT` | per lot | none | `manage_storage` | yes |
+| Incident (flood/fire/power) | `incidentAlerts` | `incident:<id>` | `deadlineDay` / `deadlineYearIndex` | `respond_to_incident` | yes |
+| Grid outage | `GRID_OUTAGE_REPORTED`, `STORM_GRID_OUTAGE`, `OUTAGE_FUEL_EXHAUSTED` | per year/day/event | none | `refuel_generator` (exhausted) | medium list |
+| Generator low reserve | `GENERATOR_LOW_RESERVE` | `power:low_reserve:<year>:<day>` | `runsOutDay` | `refuel_generator` | medium list |
+| Greenhouse structure | `PROTECTED_STRUCTURE_FAILED` | `NOTICE-PROTECTED_STRUCTURE_FAILED-...` | none | `repair_structure` | yes (`observe-alerts.ts:5611`) |
+| Greenhouse fault | `greenhouseAlerts` | `greenhouse:fault:<field>` | none | `manage_greenhouse action=service` | yes |
+| Greenhouse humidity | `greenhouseAlerts` | `greenhouse:humidity:<field>` | none | `manage_greenhouse action=climate` | yes |
+| Greenhouse pest | `greenhouseAlerts` | `greenhouse:pest:<field>` | none | `manage_greenhouse action=beneficials\|scout` | yes |
+| Structure observation | `get_structure_status`, `structureStatus`/`derived views` | `structureId` | n/a | `repair_structure` | yes |
+| Power/outage read | `get_power_status` | n/a | n/a | `refuel_generator` | yes |
+| Water status | `waterSystemStatus` surfaced by get_herbs status / foundation | herd id | n/a | `water` tools | yes |
 
-The alert vocabulary is broad and every alert names an enabling tool. The
-gaps are disclosure completeness, not silence:
+## Gaps
 
-- The storm notice names no structure/asset ids and carries no deadline; ids
-  and cause appear only per-row in the structures view (F-12-06-adjacent).
-- Structure rows expose `enablingTool` only at condition <= 20, so a
-  structure damaged from 70 to 30 has no enabling hint even though it can no
-  longer serve lay-up/housing at <= 20 (`STRUCTURE_FAILED_CONDITION_PCT`).
-- `perimeter_fence` damage is observed as a row but no consequence follows
-  it (F-12-05).
+- **F-08 (Low):** `STRUCTURE_STORM_DAMAGE` notice body reports counts and the write-down total but
+  not the damaged structure ids (`infrastructure-assets.ts:1610-1620`); the ids are only on
+  `damagedIds` in the return value. The prompt asks for cause, ids and deadline; the notice names
+  cause and count, no id list and no deadline.
+- `FUEL_TANK_LEAK` is observable as a notice but carries no `enablingTool`; that is acceptable
+  because the leak is a periodic cost rather than an actionable item (repair the tank to stop it).
+- `lowGeneratorReserveAlert` is included in `observe-views.ts:7598` and the power status view.
+
+## Evidence
+
+`source-verified`: `observe-alerts.ts:5600-5830`; `infrastructure-assets.ts:1600-1630`;
+`power-system.ts:914-937`; `greenhouse-climate.ts:806-870`; `emergency-response.ts:818-870`;
+`observe-views.ts:7598,7631`.

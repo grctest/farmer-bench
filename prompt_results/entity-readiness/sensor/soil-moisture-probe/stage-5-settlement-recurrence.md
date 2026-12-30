@@ -1,38 +1,32 @@
-# Stage 5: Settlement and recurrence
+# Stage 5 — Settlement and recurrence
 
-Verdict: **Fully functional with one Low note (Pass; F-05)**. All evidence **source-verified**; no runtime probe.
+Evidence class: `source-verified`.
 
 ## Evidence matrix
 
-| Gate | Evidence | Exact symbol / line | Class |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| VRI settings persisted | `setVariableIrrigation` validates 1–6 zones, factors `0.5..1.5`, no duplicate zone, known zone ids; clears stale `vriSettlement`. | `src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation` :136–165; tool `crop-animal-expansion.ts#set_variable_irrigation` :253–289 | source-verified |
-| Zone settlement is real | `settleVariableIrrigation(field, appliedMm)` returns per-zone `appliedMm`, `effectiveMm = appliedMm * factor`, `acres`; `water-rights.ts` weight-averages by acres into `effectiveMm`. | `variable-irrigation.ts#settleVariableIrrigation` :101–125; `water-rights.ts#applyIrrigateCompletion` :1890–1904 | source-verified |
-| Water & energy posted once | `irrigationEvents` appended with deterministic id `IRR-<order.id>`; right `usedMl` incremented; field soil and per-zone `soilWaterMm` updated; energy `costCents` posted as a `utilities` debit / `cash` credit. | `water-rights.ts#applyIrrigateCompletion` :1933–1956, :1957–1993, ledger :2073–2089 | source-verified |
-| Once-only | Completion runs only when a scheduler order transitions to `complete` (`progressed.order.status === 'complete'`); the completion is applied to newly-progressed orders, not all completed orders. A burst/no-right path returns state unchanged or fails the order, booking nothing. | `engine/scheduler/index.ts` :2674–2706; `water-rights.ts#applyIrrigateCompletion` :1744–1795 | source-verified |
-| Burst / no-right / saturation at settlement | Same `applyBurstFromField` gate and `ensureFieldWater` authority at completion; `NO_WATER_RIGHT`/expired notices name `buy_water_right`; no permit usage, soil water or energy booked when blocked. | `water-rights.ts#applyIrrigateCompletion` :1743–1795 | source-verified |
-| Persist through tick / year boundary | Field `soil.waterMm`, `water.rights[].usedMl`, `water.irrigationEvents[]`, `field.vriSettlement`, zone `soilWaterMm` all persisted on `FarmState`; `lastIrrigationYearIndex/Day` stamped. | `water-rights.ts#applyIrrigateCompletion` :1948–1993 | source-verified |
-| NAV settlement | Sensor residual counted once in `NAV.sensors` via `sensorCapitalCents`; `soil_probe` maps to catalog `soil_moisture_probe` cost 24,000c and is zeroed past catalogue expiry; `NAV.sensors` participates in total NAV and liquidation. | `scoring.ts#sensorCapitalCents` :362–380; call :817; bucket :853/:905/:964; liquidation :1727 | source-verified |
-| Recurrence / recovery | Drift accrues continuously and is bounded; `recalibrate_sensor` repeatable at a fixed fee; expired probe can be replaced by a fresh `buy_sensor` (the one-active-per-scope guard ignores expired units). | `sensor-irrigation.ts#accrueSensorDrift` :78–87, `#recalibrateSensor` :326–400; `info-sensors.ts#activeSensors` :174–187 | source-verified |
-| Residual honesty | `sensorResidualCents('soil_probe') = 24,000` equals purchase cost; `sensorCapitalCents` prefers catalog-by-sensorId and only falls back to the kind map for unknown-id records. | `info-sensors.ts#sensorResidualCents` :272–284; `scoring.ts#sensorCapitalCents` :366–379 | source-verified |
+| Exposed | PASS | settlement is internal to the `irrigate_field` completion path; no extra tool needed | source-verified |
+| Reachable | PASS | `applyCropWorkOrderCompletion` dispatches `irrigate_field` → `applyIrrigateCompletion` | source-verified |
+| Executed | PASS | once-only completion, burst/no-right re-checks, ledger posted from state-derived values | source-verified |
+| Effective | PARTIAL | water + energy post and persist; the economic value of the probe itself is ~0 (SENS-01) | source-verified |
+| Observable | PASS | notices for clamp/over-application/pivot uniformity/caller-input ignored; irrigation events persisted | source-verified |
+| Settled and durable | PASS | soil water, VRI zone settlement, right usage, bounded event log, ledger, NAV | source-verified |
+| Repeatable and economical | PASS (technical) / FAIL (economic) | second pass recomputes from persisted water; probe return is negative | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public actions & schemas:** `set_variable_irrigation` (`rates[]` with `zoneId`/`factor`), `schedule_irrigation`, `irrigate_field` (depth), `recalibrate_sensor` (`sensorId`). `irrigate_field` args include `mm`/`depth_mm`, `field_id`, `growthStage`, `uniformityPct` — caller growth-stage/uniformity values are resolved against persisted truth via `resolveIrrigationAuthority`.
-- **Registration / availability:** `set_variable_irrigation` (order 146) and `schedule_irrigation` (146.5) in `cropAnimalExpansionToolEntries`; `recalibrate_sensor` (46.75) in `repairToolEntries`; `irrigate_field` in `field-work.ts` :470. All single entries.
-- **Handlers:** `setVariableIrrigation` → field seam; `schedule_irrigation` → work order; scheduler → `applyCropWorkOrderCompletion` → `applyIrrigateCompletion` → `settleVariableIrrigation` + ledger.
-- **Engine mutations:** per-zone settlement, field soil water, water right usage, irrigation event, notices (capacity clamp, over-application, pivot uniformity, caller-input, setback escalation), `utilities`/`cash` ledger.
-- **Scheduler / Night caller:** `scheduler/index.ts` progression loop (`:2538–2706`) calls completion on `complete` orders; Night drift via `machinery-system.ts:682`; burst/winterisation via water Night paths.
-- **Persisted state & invariants:** `vriSettlement[]`, `variableIrrigation[]`, `irrigationEvents[]` (capped by `MAX_IRRIGATION_EVENTS`), `water.rights[].usedMl`, sensor drift/accuracy in `[0,1]`, NAV buckets; `assertIrrigationOrderGates` and water-rights invariant checks.
-- **Observation / alert:** `get_field_status`/observation expose zone soil water and `vriSettlement`; notices name enabling tools (`repair_burst_pipe`, `buy_water_right`, `recalibrate_sensor`).
-- **Ledger / NAV:** energy `utilities` debit / `cash` credit; purchase residual in `NAV.sensors` once; no second posting on re-observation.
-- **Rejection codes:** `VALIDATION_ERROR`, `UNKNOWN_FIELD` for VRI; gate codes at completion surfaced as notices.
+- **Completion dispatch** — `applyCropWorkOrderCompletion` (`src/farmbench/engine/crop-completion.ts:1775`) routes `effectData.kind === 'irrigate_field'` to `applyIrrigateCompletion` (`src/farmbench/engine/water-rights.ts:1726`).
+- **Physical re-check** — the completion re-runs the burst gate (`applyBurstFromField`) and refuses to settle with a `NOTICE-PIPE-BURST-GATE` when blocked; `ensureFieldWater` finds the right; a missing/expired right fails the order with `NO_WATER_RIGHT` / `WATER_RIGHT_EXPIRED` and `enablingTool: 'buy_water_right'`.
+- **Depth clamping** — `appliedMm = max(0, min(effect.mm, remainingRightMm, remainingCapacityMm))`. A capacity clamp emits `IRRIGATION_CAPACITY_CLAMPED` (requested vs deliverable); an over-allocation (`effect.mm > remainingRightMm`) records an `irrigation_allocation` violation even when clamped to zero.
+- **Per-zone settlement** — `settleVariableIrrigation(field, appliedMm)` (`src/farmbench/engine/variable-irrigation.ts:101`) returns `VriZoneSettlement[]` from `field.managementZones`/`field.zones` and `variableIrrigationZoneFactors`; the field-level effective mm is the acreage-weighted mean of zone effective mm. With no zones it returns `[]` and settlement falls back to `variableIrrigationFactor(field)`.
+- **Stage, uniformity, setback** — `irrigationStageWeight(cropId, stage)` (persisted stage wins; caller fills a gap), `pivotUniformityFactor` + `walkPivotInspection`, `fieldWaterSetbackCheck` → `deliveryFactor`.
+- **Persisted state** — `field.soil.waterMm` becomes `min(fieldCapacityMm, waterMm + effectiveMm)`; `field.vriSettlement` and matching `field.zones[].soilWaterMm` written via `withIrrigationSettlement`; `water.rights[].usedMl += volumeMl`; `water.irrigationEvents` appended and bounded to `MAX_IRRIGATION_EVENTS`; `lastIrrigationYearIndex/Day` stamped; `finance.cashCents` reduced by the posted cost.
+- **Ledger** — one `postLedgerEntry` per completion: debit `utilities`, credit `cash`, for `costCents = irrigationEnergyCostCents(...)`; if `costCents <= 0` no ledger entry is written. The ledger post is not idempotent by key, but completion runs once per order; the failure helper (`failIrrigationOrder`) prevents re-running a failed order and stamps `settlementFailedReason`.
+- **NAV and invariants** — water usage feeds `waterRightCapitalCents`/remaining allocation; the sensor residual is counted once in `computeNav` (`sensorCapitalCents`, `src/farmbench/engine/scoring.ts:389`, called at `:915-917`); sensor and water state are validated by the sensing/water invariant block (`src/farmbench/engine/state/invariants-sensing-marketing-water.ts`); the cash invariant expects the ledger-derived cash balance, and `finance.cashCents` is updated from the same cost.
+- **Recurrence and the year boundary** — a second pass on a later day recomputes `sensorIrrigationAdvice` from persisted soil water, so the loop repeats. The probe's 1,460-day lifetime never expires inside the 365-day horizon, so the year boundary does not change its band; expired probes (later years) drop out of `sensorLive` while remaining on record, and drop to zero NAV. There is no sensor resale or reassignment seam (noted in `lat.md/scheduler.md#Capital automation`).
+- **Economic summary (source-derived)** — 24,000¢ purchase + 1.5 owner-hours for a 0.62 multiplier on a ±12 mm error band. With exact `soilWaterMm` published in the default observation (SENS-01), the expected saving is zero; the only priced upkeep is the 3,500¢ recalibration which, after the first visit, is a permanent one-off (SENS-02). The probe therefore cannot pay for itself in the declared fixed-seed setup.
 
-## Resolved since prior audit
+## Verdict for this stage
 
-- **NAV identity/price authority** — `sensorResidualCents('soil_probe')` is counted once in `computeNav` via `sensorCapitalCents`; confirmed live (historical fix retained). For `soil_probe` the residual equals the 24,000c purchase cost, so buying cannot mint NAV.
-- **Repeatability** — nightly drift and priced recalibration remain live and repeatable; no runtime re-probe was performed, so a fixed-seed 365-day terminal-state claim is not made.
-
-## Open findings touching this stage
-
-- **F-05 (Low)** — `sensorResidualCents`' hand-written kind→catalog map is not one-to-one (e.g. `soil_moisture`/`field_sensor`→`rain_gauge`, `imagery`→`market_terminal`). Conservative and correct for `soil_probe`; only reached for records whose `sensorId` has no catalog definition.
+Settlement is once-only and durable, and the loop repeats. The economic gate fails: the sensor's advertised production benefit does not reach a priced outcome in the default observation mode, and its service curve is a one-time-payment exploit rather than a recurring cost.

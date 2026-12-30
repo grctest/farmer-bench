@@ -1,49 +1,67 @@
-# Stage 9: NAV, write-down and scoring
+# 9. NAV, write-down and scoring
 
-**Stage verdict: Fully functional (source-verified).** No runtime probe was performed.
+## Scope
 
-## Persona / frame
+`computeNav` / `computeDetailedNav` must apply the single-authority structure
+write-down owned by `applyStructureWeatherDamage`; `FAILED_BIN_SPOILAGE_STEP =
+0.25` and `failedStorageSpoilageFactor` must reach the sale side; and a failed
+ditch must reduce NAV once and be restored on repair.
 
-Seed `ditch-audit-1`, ruleset `standard`, opening `standard`, horizon 365 days. Single-authority write-down: `applyStructureWeatherDamage` for structures; `infrastructureAssetNavValueCents` for infrastructure assets.
+## Verdict
+
+**Passes for NAV.** One pricer (`infrastructureAssetNavValueCents`), one
+condition basis, one failure step, no double count with linked structures, and
+repair restores the mark. The `FAILED_BIN_SPOILAGE_STEP` machinery is a linked
+bin/silo concern and is present and wired; it does not change the ditch's NAV
+directly. A storm-only write-down figure is under-reported in the alert text
+([DITCH-10](findings-and-fixes.md)).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (source-verified) |
-|---|---|---|
-| Exposed | PASS | `get_nav_breakdown` and `computeNav`/`computeDetailedNav` publish the bucket. |
-| Reachable | PASS | Read/aggregation path; asset seam absent ⇒ bucket neutral. |
-| Executed | PASS | `computeDetailedNav` prices infrastructure once into `structures`. |
-| Effective | PASS | Failed ditch reduces NAV once (condition × basis − one repair-cost write-down); repair restores. |
-| Observable and recoverable | PASS | `infrastructureAssetNavCents` is an optional audit bucket in both NAV bases. |
-| Settled and durable | PASS | Bucket participates in holding and forced bases; schema serializes it. |
-| Repeatable and economical | Not re-probed | No fixed-seed run executed. |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Single NAV pricer | pass | source-verified | `scoring-nav-helpers.ts#infrastructureAssetNavValueCents` (27–54); `infrastructure-service.ts#infrastructureAssetNavCents` delegates to it |
+| Basis authority | pass | source-verified | `registrationCostCents ?? infrastructureRegistrationCostCents(kind)`; register writes cash 100,000c and NAV basis 100,000c |
+| Condition scaling | pass | source-verified | `bounded(conditionPct, 0, 100, 100)/100`; failed adds one `repairCostCents` step (15,000c for a ditch) |
+| No double count | pass | source-verified | `collectRawSums` (`scoring.ts` 847–965) excludes assets linked to a structure from the `structures` sum; `infrastructureAssetNavCents` is an audit bucket only, not added in `total` |
+| `computeNav` / `computeDetailedNav` | pass | source-verified | both read `collectRawSums`; `assertNavBreakdownReconciles` keeps parts = whole |
+| Failed ditch reduces NAV once | pass | source-verified | condition 100→85 and `failed`→ 85,000 − 15,000 = 70,000 (a 30,000c drop); one pricer runs once per NAV call |
+| Repair restores NAV | pass | source-verified | `repairInfrastructureAsset` sets condition 100 / failed false → basis back to 100,000 |
+| `applyStructureWeatherDamage` single authority | pass | source-verified | structure resale writedown through `applyStructureConditionWrite`; NAV reads `structureNavBasisCents`; for assets the same event writes `conditionPct` |
+| `FAILED_BIN_SPOILAGE_STEP = 0.25` | pass | source-verified | `infrastructure-assets.ts` 1372; used by `failedStorageSpoilageFactor` (1387–1422) for linked bin/silo/flower cooler |
+| Spoilage reaches sale side | pass | source-verified | `engine/crop-quality.ts` 1401 (flower decay), `engine/market-system.ts` 652 (Night shrink), `tools/registry/storage.ts` 2686 (refuses entry), `observe-views-slices.ts` 375 (display) |
+| Storm write-down reported | **fail (low)** | source-verified | `applyStructureWeatherDamage.writeDownCents` excludes asset loss — DITCH-10 |
+| Audit bucket serialization | pass | source-verified | `NavBreakdownSchema` optional `infrastructureAssetNavCents`; slots in `runner/results.ts`; not counted in total |
+| Persistence | pass | source-verified | `FarmState` serialization carries `extendedSystems.infrastructure`; NAV is recomputed from state, never cached in a mutable ledger |
 
 ## Complete trace
 
-- **Public tool / action + schema.** `get_nav_breakdown` (`tools/registry/observability.ts`) projects `reconcileNavBreakdown`; `NavBreakdownSchema` declares `infrastructureAssetNavCents` as `Type.Optional(MoneySchema)` under `additionalProperties:false` (`runner/results.ts:115`), wrapped in `DualBasisNavSchema` so switching basis cannot drop it (`lat.md/scoring.md#Audit bucket serialization`).
-- **Registration / availability predicate.** Bucket is signed and neutral when the infrastructure seam is absent; no phase gate.
-- **Handler / engine mutation.** `engine/scoring.ts#computeDetailedNav` (raw sums at 770): `infrastructureAssetNavCents = infrastructureAssetNavValueCents(state)` (788), added once into `structures` (790–796) and reported as its own audit bucket (858). `computeNav` loads no second divergent pricer.
-- **Single pricer.** `engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents` (27): per asset, `basis = infrastructureRegistrationCostCents(kind)` (100,000c for ditch), `condition = bounded(conditionPct,0,100,100)/100`, `writeDown = failed ? repairCostCents : 0`, value `max(0, round(basis*condition) - round(writeDown))`. `infrastructure-service.ts#infrastructureAssetNavCents` (336) delegates to this same pricer — no second authority.
-- **Structure write-down authority.** `applyStructureWeatherDamage` (infrastructure-assets.ts:1307) writes condition/resale together for `state.structures`; scoring prices `fullResaleValueCents` plus one condition write-down (`lat.md/scoring.md#Single-authority valuation adjustments`). Infrastructure assets are not in `state.structures`, so their NAV path is the one pricer above; no double-count.
-- **Storage spoilage on sale.** `FAILED_BIN_SPOILAGE_STEP = 0.25` (1188) and `failedStorageSpoilageFactor` (1203) reach the sale side through `engine/market-system.ts:631` and `tools/registry/storage.ts:2435` — bin/silo/cooler only, not ditch (scope).
-- **Scheduler / Night caller.** NAV is recomputed on reads and at scoring; no separate Night mutation of the bucket.
-- **Persisted state and invariants.** `assertNavBreakdownReconciles` / `assertSafeInteger` keep parts summing to whole; infrastructure state validated by `assertInfrastructureState`.
-- **Observation / alert.** `get_nav_breakdown` exposes the bucket; status tool exposes asset condition used by the pricer.
-- **Ledger / NAV settlement.** Registration posted 100,000c once (Stage 1); repair posts 15,000c once (Stage 5); NAV basis × condition − failure write-down never double-counts.
-- **Evidence class.** source-verified.
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public nav tools | `get_nav_breakdown` (observability), `get_observation` NAV view, `computeNav`/`computeDetailedNav` in scoring | source-verified |
+| Pricer | `engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents` | source-verified |
+| Aggregation | `engine/scoring.ts#collectRawSums` (877–885) → `assembleNav` (1040–1105) | source-verified |
+| Failure write-down authority | condition −15 and `failed` set by `inspect`/`advanceNight`/weather/flood; storm resale write-down for structures by `applyStructureWeatherDamage` | source-verified |
+| Restore | `repairInfrastructureAsset` / `applyInfrastructureConstruction` | source-verified |
+| Observation | `get_nav_breakdown` rows, `infrastructureAssetNavCents` bucket with `basis` label (`NAV_BUCKET_BASES` line 158) | source-verified |
+| Ledger | registration debits `structures`/credits `cash`; repair debits `repairs`/credits `cash`; NAV is not a ledger account | source-verified |
+| Invariants | `assertNavBreakdownReconciles`; `assertInfrastructureState` | source-verified |
+| Exact source symbols | `infrastructureAssetNavValueCents`, `computeNav`, `computeDetailedNav`, `collectRawSums`, `assembleNav`, `FAILED_BIN_SPOILAGE_STEP`, `failedStorageSpoilageFactor` | source-verified |
 
-## Entity-specific checks (ditch)
+## Worked NAV arithmetic (source-derived)
 
-- A failed ditch lowers NAV once: condition loss (e.g. 100→85 on a -15 failure) plus the 15,000c failure write-down; repair sets condition 100 and `failed:false`, restoring the basis and removing the write-down.
-- No second NAV pricer is loaded by `computeNav`; `infrastructureAssetNavCents` reads are audit-only and already inside `structures` (scoring.ts:784–788), so no double-count.
-- `infrastructureAssetNavCents` delegates to `scoring-nav-helpers.ts#infrastructureAssetNavValueCents` (infrastructure-service.ts:339) — confirmed current.
+| Event | Condition | failed | NAV (c) | Δ |
+|---|---|---|---|---|
+| Register (`100,000c` cost) | 100 | false | 100,000 | 0 total (cash → structures) |
+| Inspection failure (−15) | 85 | true | 85,000 − 15,000 = 70,000 | −30,000 |
+| Direct repair (15,000c) | 100 | false | 100,000 | +30,000 NAV, −15,000 cash |
+| Storm severity 1 (40%) | 60 | false | 60,000 | −40,000 |
 
-## Resolved since prior audit
+The cost side is in cash/ledger; the asset mark is `basis × condition/100 −
+repairStep`. A ditch failure therefore costs NAV once through the condition
+scaling plus the single repair-cost step, and is restored once on repair.
 
-- Confirmed current: `infrastructureAssetNavCents` delegates to the single NAV pricer; the drainage-service floor and field-work blocking from a failed asset are live; no second divergent NAV pricer is loaded by `computeNav`. No new finding.
+## Evidence class
 
-## Findings
+`source-verified`. No runtime probe was run.
 
-- No stage-specific finding. Terminal NAV for seed `ditch-audit-1` was not re-probed.
-
-Back to the [pack index](README.md).

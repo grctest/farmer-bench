@@ -1,54 +1,43 @@
-# Stage 4 — Slots
+# 04 Slots
 
-**Question:** does `processorDeliverySlots` actually constrain how many deliveries can be booked?
+## Scope
 
-**Short answer:** it constrains **same-day** bookings, but the persisted slot ledger is keyed by the *booking* day, not the *pickup* day. A delivery booked for tomorrow consumes today's capacity and blocks a delivery for today; the pickup day's capacity is only consumed if the booking is made on that day. This was reproduced with a fixed-seed dispatcher probe.
+Does `processorDeliverySlots` actually constrain how many deliveries can be booked?
 
-## How capacity and slots are built
+## Source map
 
-- Capacity is derived from herd scale: `processorDailyCapacity` (`livestock-processing.ts:73-95`) = `max(largestHerd, min(500, max(1, ceil(totalHead * 0.6))))`, with `PROCESSOR_CAPACITY_HEAD_SHARE = 0.6` and `DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD = 500`.
-- Persisted usage: `processorCapacityForState` (`livestock-processing.ts:144-165`) reads only the legacy `processorDeliveryUsage[<year>-<day>]`.
-- Persisted per-processor ledger: `processorSlotLedgerKey` = `<processorId>:<yearIndex>-<day>` (`livestock-processing.ts:179-185`), read by `processorBookedHead` (`:192-219`) and written by `withProcessorSlotBooking` (`:227-246`).
-- The planner itself is pure: `processorDeliverySlots` (`:803-880`) sorts by ready day/priority/welfare/id and fills each slot day up to `dailyCapacityHead`, queueing what does not fit in the horizon.
+- `src/farmbench/engine/livestock-processing.ts#processorDeliverySlots` (line 847) — horizon planner (`horizonDays` default 7).
+- `src/farmbench/engine/livestock-processing.ts#processorDailyCapacity` (119), `processorCapacityForState` (190), `processorSlotLedgerKey` (225), `processorBookedHead` (238), `withProcessorSlotBooking` (272), `processorCapacityGate` (154).
+- Call sites: `src/farmbench/tools/registry/markets.ts:2067` (`send_to_processing`), `src/farmbench/tools/livestock/registry-livestock-depth.ts:115` (`get_processor_queue`) and `:712` (`process_livestock`).
+- Docs: `lat.md/livestock-systems.md:103`, `lat.md/marketing-channels.md`.
 
-## What the send handler does
+## What works
 
-`send_to_processing` (`markets.ts:1583-1615`) computes:
+- **The planner is live and enforces a same-day cap.** Seed-1 `probe-send-slots-queue.seed1`:
+  - herd capacity is 60 head (single layer herd, `basis: 'herd-scale'`);
+  - `send_to_processing` of 40 succeeds and reports `remainingToday: 20`;
+  - the remainder of 20 head immediately fails `NO_DELIVERY_SLOT` with `dailyCapacityHead: 20`, `usedToday: 40`, `deferredHead: 20`, `overflowCode: PROCESSOR_CAPACITY_OVERFLOW`, and a queued row at `slotDay: 22`.
+- **`process_livestock` also consults the planner** (`registry-livestock-depth.ts:712`) using the larger of the legacy usage and the ledger booking.
+- **`get_processor_queue` exposes the same planner** so an agent can see `usedToday` / `remainingToday` before calling.
 
-```
-usageKey   = `${state.clock.yearIndex}-${state.clock.day}`   // booking day
-usedToday  = capacity.usedToday                             // booking day
-slotPlan   = processorDeliverySlots({ entries: [herd], day: state.clock.day,
-              dailyCapacityHead: max(0, dailyCapacityHead - usedToday) })
-```
+## What is broken or missing
 
-The requested `pickupDay` only affects the entry's `readyDay`; it is never used as the ledger day. After a successful send, both ledgers are written under the booking day (`markets.ts:1938-1951`), even when `slot.slotDay` is in the future. The scheduled item is then due on `slot.slotDay` (`markets.ts:1890-1901`).
+1. **The ledger is keyed on the request day, not the pickup day.** `send_to_processing` calls `processorBookedHead(state, id, state.clock.yearIndex, state.clock.day)` (`markets.ts:2227-2231`) and `withProcessorSlotBooking(settledState, id, state.clock.yearIndex, state.clock.day, headCount)` (`markets.ts:2445-2450`), and passes `day: state.clock.day` to `processorDeliverySlots` (`markets.ts:2079`). The resolved `slot.slotDay` (the pickup day) is never used as the ledger key (`processorSlotLedgerKey` in `livestock-processing.ts:225`). Consequence: bookings made on different calendar days for the same pickup day are not summed, and the cap resets at midnight.
+   - Probe `probe-slot-pickup-day.seed1`: day 1 sends 40 head for `pickupDay: 15`, ledger records `{"prairie_processing:0-1":40}`; day 2 sends 19 head for the **same** `pickupDay: 15`, ledger records `{"prairie_processing:0-2":19}`, and both `PROC-0-1-1` and `PROC-0-2-2` are scheduled due day 15 (59 head total against a 60-head capacity — and capacity recomputed from the remaining herd at 19).
+   - The day-2 `get_processor_queue` read still reports `usedToday: 0, remainingToday: 19` even though 40 head are already due on day 15.
+2. **Capacity is derived from current herd scale**, `dailyCapacityHead = max(largestHerdHead, min(500, max(1, ceil(total * 0.6))))` (`processorDailyCapacity`, `livestock-processing.ts:119-145`). Because the cap is always ≥ the largest herd, a single full-farm delivery can never overflow; after the animals leave, the cap shrinks and `usedToday` immediately exceeds it (probe `queueAfter40` shows `dailyCapacityHead: 20`, `usedToday: 40`, `remainingToday: 0` even with no livestock left to deliver). In practice the slot constraint is a same-day repeat guard, not a per-pickup-day processor capacity.
+3. **`NO_DELIVERY_SLOT` cites no enabling tool and no concrete alternate date.** Response keys from the probe are `[species, herdId, headCount, pickupDay, dailyCapacityHead, usedToday, accepted, queued, capacityUsed, dailyCapacity, deferredHead, overflow, overflowCode]`. The `queued[0].slotDay` is only a planner suggestion (`earliest + horizon`), and nothing says to call `get_processor_queue` or retry on that day. The prompt's expected "rejection citing the enabling tool" is not met.
+4. **Capacity when empty reports 1.** With no livestock, `processorCapacityForState` returns `dailyCapacityHead: 1`, `usedToday: 60`, `capacityBasis: 'default'` in `queueAfter40` — a misleading readout for an idle processor.
 
-`processor_delivery` behaves differently: it books usage only when `slot.slotDay === state.clock.day` (`registry-livestock-depth.ts:842-858`). So the two outlets disagree about which day owns the booking.
+## Fix
 
-## Fixed-seed dispatcher probe (`--seed 1`, opening herd 60 layer)
+- Key the slot ledger on the resolved pickup day: `processorSlotLedgerKey({ processorId, yearIndex: slotYear, day: slotDayOfYear })` in both `processorBookedHead` and `withProcessorSlotBooking` (`markets.ts:2227-2231, 2445-2450`), and pass the pickup-day booked head into `processorDeliverySlots` (`markets.ts:2067-2081`).
+- Make `get_processor_queue` project `state.scheduled` `kind: 'processing'` rows by pickup day so the agent sees real booked head per day.
+- Add `enablingTool: 'get_processor_queue'` and `nextSlotDay: slotPlan.queued[0]?.slotDay ?? null` to the `NO_DELIVERY_SLOT` payload (`markets.ts:2080-2094`).
+- Return `dailyCapacityHead: 0` (or the default ceiling) when there is no livestock instead of 1.
 
-```
-future-day send (20 head, pickup day 2): OK
-  usage: {"0-1":20}
-  slotLedger: {"prairie_processing:0-1":20}
-  scheduled: [{"id":"PROC-0-1-1","dueDay":2,"kind":"processing",...}]
-same-day send (35 head, pickup day 1): NO_DELIVERY_SLOT
-  data: {"dailyCapacityHead":40,"usedToday":20,
-         "queued":[{"id":"H-001","head":35,"slotDay":8,...}],
-         "capacityUsed":0,"dailyCapacity":20,"overflow":true,
-         "overflowCode":"PROCESSOR_CAPACITY_OVERFLOW"}
-```
+## Status
 
-The 20 head are due **tomorrow**, yet they consumed day 1's capacity and starved a same-day delivery. The converse also holds: because the ledger resets with the calendar, repeated bookings made on different days for the same pickup day never accumulate against that pickup day's cap.
+- Evidence class: `source-verified` + `runtime-probed` (`probe-send-slots-queue.seed1`, `probe-slot-pickup-day.seed1`).
+- Outcome: **partial** — the helper runs and blocks same-day repeats, but it does not bind a pickup-day booking.
 
-## Secondary defects
-
-- **Two parallel ledgers.** `processorCapacityForState` reads `processorDeliveryUsage`; acceptance and the booking writer also use `processorSlotLedger` (`markets.ts:1743-1762,1944-1950`). `processorBookedHead` falls back from one to the other only for `DEFAULT_PROCESSOR_ID` (`livestock-processing.ts:212-217`), so for a catalog processor id a legacy-only booking is invisible to the acceptance gate while still reducing the planner's capacity.
-- **Unbounded ledger.** `processorSlotLedger` accumulates one key per processor per calendar day forever; the invariant validates each entry (`invariants-extra.ts:3145-3162`) but caps neither count nor age.
-- **Capacity shrinks as stock is sold.** Capacity is recomputed from the *current* herd head after every delivery, so capacity is pro-cyclical and a remaining herd can have less headroom than the first booking assumed.
-- **Queue plan ignores the ledger.** `manageProcessorQueue` (`registry-livestock-depth.ts:114-125`) plans future days without reading `processorSlotLedger` for those days.
-
-## Verdict
-
-**Partially enforced.** Same-day over-capacity is refused (good), but the slot budget is charged to the wrong day, which both blocks legitimate same-day deliveries and allows the pickup day to be overbooked across days.

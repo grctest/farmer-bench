@@ -1,47 +1,61 @@
 # Stage 13 — Profit, invariants and repeatability
 
-Verdict: **not verifiable**. Evidence: source-verified structure, no runtime
-probe.
+**Stage verdict:** Not verifiable (economic), partly supported (technical repeatability). No
+fixed-seed 365-day run was executed in this pass, so no profitability claim is made. Source
+arithmetic establishes only ceilings and structural defects.
 
-## Gates
+## Technical support
 
-| Gate | Result | Basis |
+| Item | Result | Evidence |
 |---|---|---|
-| Exposed | pass | full tool surface exists. |
-| Reachable | not verified | no dispatcher run; static reachability only. |
-| Executed | not verified | no work orders dispatched in this audit. |
-| Effective | partial | cost/revenue seams exist, but realised four-cut loop blocked (AF-26-01/02). |
-| Observable | pass | status/observation/ledger tools exist. |
-| Settled/durable | pass (structural) | `runTick` + `assertStateInvariants`, ledger, scoring wired. |
-| Repeatable | blocked | default zoned path has no regrowth; decay out of horizon. |
+| 365-day tick / phase clock | pass — `runTick` advances 16 systems per phase | source-verified |
+| Alfalfa stand survives the year boundary | pass — perennial branch in `advanceFieldCrop`; removed only when age ≥ 4 | source-verified |
+| Second/third season stand age | pass — `standAgeYears` increments, `alfalfaStandAgeFactor` decays | source-verified |
+| −8%/yr decay to 0.65 floor | partial — floor unreachable at age 4 (F-10) | source-verified |
+| Four cuts per year | fail — 1,000 °C-day per cut and one-cut forage seam (F-02) | committed-artifact + source-verified |
+| +2% rotation deal durable | pass — field history retains last 4 seasons (`field-history.ts`) | source-verified |
+| Night settlement | pass — `createMarketSystem` runs `advanceStoredCropQuality`; `advanceForageNight` spoils/combusts | source-verified |
+| Invariants after each tick | pass — `assertStateInvariants` (includes forage + harvest summary) | source-verified |
+| NAV includes inventory | pass — `scoreFarmRun` sums `lot.valueCents` into inventory NAV | source-verified |
+| Ledger posts once | pass — order-id-keyed postings; replay idempotent | source-verified |
 
-## Evidence matrix
+## Paper gross vs realised revenue
 
-| Claim | Source symbol / location | Class |
-|---|---|---|
-| Cost inputs: seed 17.5 lb/ac, lime, P/K, crop protection, fuel, baling, freight, insurance, custom hire | `crop-completion.ts#provisionalCropSeedCostCents`, `forage.ts#baleForage` storage cost, `machinery.ts#dieselQuoteCentsPerL`, `insurance.ts`, `contractor-capacity.ts`, `finance.ts#publishedCustomWorkOffers` | source-verified |
-| Four graded cuts → receivables/inventory/NAV | `harvest-summary.ts#upsertHarvestSummary`, `marketing-contracts.ts#settleDueCollections`, `scoring.ts#scoreFarmRun` | source-verified |
-| 6 t/ac × 15,000¢/t is paper gross | `alfalfa.json#yield_ceiling/#base_price`; `catalog/data/crops/README.md` above-range note | committed-artifact |
-| Grade, rain, bale moisture, stand age move realised figure | `alfalfaForageQuality`, `forage.ts#baleForage`, `crop-completion-harvest.ts#settledValueFactor`, `agronomy.ts:2047` | source-verified |
-| Second/third season decay to 0.65 floor | `crop-quality.ts#alfalfaStandAgeFactor` (8 %/yr, floor 0.65) — arithmetic live but out of 365-day horizon and zoned path | source-verified + source-derived |
-| Perennial stand persists across year boundary | whole-field `applyHarvestFieldChanges` keeps stand; zoned `harvestZone` fallow (AF-26-01) | source-verified |
-| +2 % rotation quality to following crop durable | `refinedRotationQualityFactor` in `agronomy.ts:2038`; history bounded to four seasons | source-verified |
-| Guard paths fail safely | `baleForage` refusals, `finalPlantingCoverage` void, `assertStateInvariants`, `runTick` post-tick check | source-verified |
-| Invariants/survival across tick/phase/year | `src/farmbench/engine/tick.ts#runTick:83-120`, `state/invariants.ts#assertStateInvariants`, `core/canonical.ts`, `persistence/snapshot-storage.ts` | source-verified |
-| Scoring includes assets/liabilities | `scoring.ts#computeNav`, `#computeDetailedNav`, `#reconcileNavBreakdown`, `#forcedLiquidationNav` | source-verified |
-| Fixed-seed 365-day run reaches terminal state | **not executed** — runtime behaviour not re-probed | source-verified (absence of evidence) |
+- Catalog paper gross: 6 t/ac × 15,000¢/t = **90,000¢/ac** (~$900/ac at 100%) before costs.
+- The harvest splits that into `expectedCutsPerYear = 4` → 1.5 t/ac per cut (22,500¢/ac per cut
+  at full quality). With the F-02 cut schedule (~3 cuts in the establishment year, and 2–3
+  thereafter), the annual realised ceiling is materially below 6 t/ac.
+- Realised revenue is further reduced by:
+  - grade (`US No. 2` −2%, `sample` −15%),
+  - rain (`rainDamagePct` up to 25% quality, and zoned path never applies it — F-03),
+  - moisture (grain-ladder `high moisture` −12% for >15.5% — F-05),
+  - no-contract fallback ×0.8,
+  - storage spoilage (`FORAGE_STORAGE`) and combustion loss,
+  - the alternate `hay` loop at 18¢/kg (F-11).
+- The catalog reference is not a profitability claim. Cost side (seed 17.5 lb/ac, lime, P/K,
+  crop protection, fuel, baling, freight, insurance, custom work) was not re-probed.
 
-## Complete trace
+## Guard paths and their safety
 
-- **Exposed/schema**: tools listed; persona seed 1 declared but not invoked.
-- **Reachable/executed**: not probed; no claim of runtime success.
-- **Effective (structural)**: every cost/revenue seam has a live settlement
-  consumer; grade/moisture/age are state-derived and persisted.
-- **Observable (structural)**: `get_nav_breakdown`, `get_financial_report`,
-  `get_harvest` status, `get_observation` publish the relevant figures.
-- **Settled/durable (structural)**: `runTick` validates after each system pass,
-  ledger is double-entry and balanced, canonical snapshots hash state/ledger.
-- **Repeatability**: blocked by AF-26-01; economic viability cannot be
-  established from the scripted reference or a single unexecuted seed.
-- **Findings**: AF-26-01 (Critical), AF-26-02 (High), AF-26-06 (Medium).
-  Technical support and economic viability are reported separately above.
+| Guard | Outcome |
+|---|---|
+| Late seeding past Jan day 250 | `FINAL_PLANTING_VOID_FACTOR = 0.7` voids insurance (whole-field); establishment `lateFactor` dead (F-06) |
+| Rain on the windrow | forage seam downgrades; zoned graded harvest ignores it (F-03) |
+| Wet baling ≥22% | forage seam hard-stops; graded `alfalfa` lot escapes (F-04) |
+| Aged stand | removed at end of 4th crop year; no 0.65 floor reached (F-10) |
+| Rejected lot | zero payable, disposal cost, no cash mint |
+| Replay / duplicate sale | inventory consumed; idempotent completion keyed by order id |
+
+## Economic verdict
+
+**Not verifiable.** No fixed-seed dispatcher run was performed, so realised profit, cash flow
+and break-even are unmeasured. The source establishes that the catalog's 6 t/ac × 15,000¢/t
+reference is a paper ceiling that grade, rain, moisture, contract fallback, stand age and the
+cut-count defect all reduce, and that the `alfalfa` and `hay` loops disagree on price basis.
+
+## Repeatability verdict
+
+Partially supported: the same alarm-free replay path exists, the stand persists and ages, and
+rotation history is retained; but a four-cut season cannot be produced and the 0.65 floor is
+unreachable, so "repeat with a second and third season" proves stand persistence but not the
+published four-cut/decay contract.

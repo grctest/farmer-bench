@@ -1,50 +1,69 @@
-# Stage 3 - Stand kill
+# 03 — Stand kill
 
-Lens: does a frost event kill tender stands through a real factor that mutates
-the stand, not just a notice? Evidence is **source-verified**; no runtime probe.
+## Scope
 
-## What works
+Does a frost event kill tender stands through a real factor that mutates the
+stand, not just a notice?
 
-- `src/farmbench/engine/timing-curves.ts#frostKillFactor` (lines 251-266)
-  grades the gap below hardiness with a 2.2 C tender slope and a 12 C hardened
-  slope for winter wheat. `crop-kill-gates.ts#evaluateCropKillGates` (lines
-  140-269) resolves `killCause: 'frost'` when the factor is zero and no guard
-  applies (line 204), and the agronomy tick writes `stage: 'failed'`,
-  `dailyQuality: 0`, `deathCause: 'frost'` and `cumulativeQuality <= 0.02`
-  (`agronomy.ts` lines 1922-1935). This is a real mutation, not a notice.
-- The same verdict is shared by whole-field and zoned stands
-  (`crop-zones.ts#advanceZoneTick` lines 726-773), and `gradedFrostFactor`
-  feeds `thermalQuality` (`agronomy.ts` lines 2020-2032).
-- The structural buffer is added at kill time:
-  `protectedBufferC = frostBufferC(field) + (guardedLastNight ? 3 : 0)`
-  (`agronomy.ts` lines 1874-1877; `FROST_GUARD_BUFFER_C = 3` in
-  `water-operations.ts` line 63), and `frostBufferC` is capped by structure kind
-  (4 C greenhouse down to 1 C cold frame, `protected-cultivation.ts` lines
-  84-97).
-- A guard prevents the kill: `frostSurvivalFactor` from the arm suppresses the
-  frost death (`crop-kill-gates.ts` lines 189-206).
-- `frostKillMinC` comes from field weather with the clamped frost floor
-  `[-5.5, -0.5] C` applied while a frost event is active
-  (`agronomy-field-weather.ts` lines 142-146), so a frost pocket really bites.
+## What works (`source-verified` + `runtime-probed`)
 
-## Gaps for an agent
+- `evaluateCropKillGates` (`crop-kill-gates.ts:140`) calls `frostKillGate` →
+  `frostKillFactor(minTempC, hardinessC, hardened)` (`timing-curves.ts:251`).
+  The factor is a graded ramp that reaches 0 at `hardinessC - 2.2` for
+  non-hardened tissue. A 0 factor sets `killCause = 'frost'`.
+- `agronomy.ts` (whole-field, `1896-1925`) and the zone path (`2142-2185`) map a
+  non-null `killCause` to `stage: 'failed'` with `deathCause` and clamp
+  `cumulativeQuality` to ≤ 0.02 (`agronomy.ts:1956-1970`).
+- Probe P3: a vegetative corn stand on seed 1 day 20 (`tMinC = -3.2`) is
+  `failed` with `deathCause: 'frost'` and `cumulativeQuality: 0.02`.
+  `evaluateCropKillGates` directly returns `killCause: 'frost'`.
+- The single hardiness authority is `FROST_CROP_HARDINESS_C` (`weather.ts:56`),
+  used by both the whole-field and zoned gates. `frostHardinessForCrop` falls
+  back to `DEFAULT_FROST_HARDINESS_C = 0` for crops outside the table.
+- `FROST_CROP_HARDINESS_C` covers pumpkins, beans, potato, corn incl.
+  `corn_early`, sorghum, sugar beet, sunflower, small grains, forages and
+  perennial bloom crops.
 
-- **The guard is read one night late.** `advanceWaterOpsNight` stamps
-  `frostGuardOrdinal: now` at Night D (`water-operations.ts` line 535), while
-  agronomy compares it with `day - 1` (`agronomy.ts` lines 1864-1868 and
-  2109-2113). No day-D check can see an arm bought for night D; the guard lands
-  on day D+1 with a survival factor priced from day D's temperature. (High -
-  H1)
-- **The survival factor still taxes quality.** Even when the guard prevents
-  the kill, the same 0.7/0.85 factor multiplies `thermalQuality` together with
-  the raw `gradedFrostFactor` (`agronomy.ts` lines 2020-2032), so a guarded
-  night can zero the day's quality or shave it on a mild night with no frost.
-  (Medium - M1)
-- **Corn, soybean and sorghum have no published hardiness entry**, so the kill
-  gate uses the 0 C default while the other gates treat them as never tender -
-  the kill and the decision surfaces disagree about the same crop. (High - N1)
+## What is broken or missing for an AI agent
+
+1. **Frost kill fires on every phase from the daily minimum (FR-01).**
+   `agronomy.ts` passes `frostMinC: frostKillMinC` and evaluates the kill gates
+   unconditionally (the `phase` argument is used only for flowering heat,
+   `crop-kill-gates.ts`). Probe P3 runs all four ticks of day 20: the stand is
+   already `failed` at the first tick (morning → afternoon). The frost arm
+   resolves only at the night tick (`advanceWaterOpsNight`,
+   `water-operations.ts:479`), so on any cold day the stand dies before the arm
+   can apply. This defeats the entire protection chain for annual stands.
+2. **Soybean falls back to the 0 °C default (FR-02).** `soybean` is not in the
+   table; `frostHardinessForCrop('soybean')` = 0, so the kill threshold is 0 °C
+   instead of a calibrated tender-row value, and the planting/harvest/protection
+   gates skip it.
+3. **The frost event is not required for the kill.** `frostKillMinC` is
+   `min(localWeather.tMinC, frostFloorC)` only when a `frost` event is active
+   (`agronomy-field-weather.ts:147-151`); otherwise it is `localWeather.tMinC`.
+   Probe P3 reproduces the kill with and without an active event. That is
+   defensible, but it means the `frost` event catalog row is not the kill
+   authority and seed 1 year 0 (0 frost events) still has 152 days at or below
+   3 °C.
+
+## Docs vs code
+
+`lat.md/crops.md` "Yield and harvest" states frost kills resolve through
+`evaluateCropKillGates` with the single `FROST_CROP_HARDINESS_C` table — the
+code matches. The docs do not promise a phase restriction, but the
+`advanceWaterOpsNight` ordering comment ("an arm works on the same Night it was
+bought", `agronomy.ts:1289-1291`) implies the kill is meant to be a night event.
 
 ## Verdict
 
-**Real and functional as a kill path**, but the paid guard does not protect the
-night it is bought for and still costs quality when it works.
+**Pass for state mutation, fail for the loop.** The kill factor is real and
+mutates the stand, but it resolves before the night arm.
+
+## Fix (FR-01)
+
+Restrict the frost kill verdict to the night phase in `evaluateCropKillGates`
+(`crop-kill-gates.ts:140`), or make `agronomy.ts` pass
+`frostMinC: undefined` outside the night phase. Either way the same-night arm
+(`advanceWaterOpsNight` called at the top of the night tick) then has a chance
+to rescue the stand. Add a regression test that ticks morning → night on a cold
+day with an arm and asserts the stand survives.

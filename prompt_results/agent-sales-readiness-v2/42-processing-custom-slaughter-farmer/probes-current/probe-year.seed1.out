@@ -1,0 +1,159 @@
+{
+  "cp": [
+    {
+      "label": "start",
+      "day": 1,
+      "year": 0,
+      "phase": "morning",
+      "cash": 10000000,
+      "recv": 0,
+      "nav": 22137700,
+      "scheduled": []
+    },
+    {
+      "label": "after send1",
+      "day": 1,
+      "year": 0,
+      "phase": "morning",
+      "cash": 10000000,
+      "recv": 9027,
+      "nav": 22139527,
+      "scheduled": [
+        {
+          "id": "PROC-0-1-1",
+          "due": 15,
+          "amt": 9027
+        }
+      ],
+      "send1": {
+        "code": "OK",
+        "payout": 9027,
+        "scheduledId": "PROC-0-1-1"
+      }
+    },
+    {
+      "label": "day14",
+      "day": 14,
+      "year": 0,
+      "phase": "morning",
+      "cash": 9840291,
+      "recv": 9027,
+      "nav": 22070674,
+      "scheduled": [
+        {
+          "id": "PROC-0-1-1",
+          "due": 15,
+          "amt": 9027
+        }
+      ]
+    },
+    {
+      "label": "day15",
+      "day": 15,
+      "year": 0,
+      "phase": "morning",
+      "cash": 9838698,
+      "recv": 9027,
+      "nav": 22071643,
+      "scheduled": [
+        {
+          "id": "PROC-0-1-1",
+          "due": 15,
+          "amt": 9027
+        }
+      ]
+    },
+    {
+      "label": "day16(settled)",
+      "day": 16,
+      "year": 0,
+      "phase": "morning",
+      "cash": 9846132,
+      "recv": 0,
+      "nav": 22072435,
+      "scheduled": []
+    },
+    {
+      "label": "after buy2",
+      "day": 16,
+      "year": 0,
+      "phase": "morning",
+      "cash": 9835335,
+      "recv": 0,
+      "nav": 22065535,
+      "scheduled": [],
+      "buy2": {
+        "code": "OK"
+      }
+    },
+    {
+      "label": "after send2 attempt",
+      "day": 23,
+      "year": 0,
+      "phase": "morning",
+      "cash": 9823984,
+      "recv": 0,
+      "nav": 22061987,
+      "scheduled": [],
+      "send2": {
+        "code": "INSUFFICIENT_INVENTORY",
+        "data": {
+          "herdId": "H-001",
+          "species": "layer",
+          "headCount": 30,
+          "availableHead": 23
+        }
+      }
+    },
+    {
+      "label": "day60",
+      "day": 60,
+      "year": 0,
+      "phase": "morning",
+      "cash": 9752023,
+      "recv": 0,
+      "nav": 21930799,
+      "scheduled": []
+    },
+    {
+      "label": "day120",
+      "day": 120,
+      "year": 0,
+      "phase": "morning",
+      "cash": 8121145,
+      "recv": 0,
+      "nav": 20205559,
+      "scheduled": []
+    },
+    {
+      "label": "day180",
+      "day": 180,
+      "year": 0,
+      "phase": "morning",
+      "cash": 6148275,
+      "recv": 0,
+      "nav": 18139416,
+      "scheduled": []
+    },
+    {
+      "label": "day240",
+      "day": 240,
+      "year": 0,
+      "phase": "morning",
+      "cash": 3875699,
+      "recv": 0,
+      "nav": 11426613,
+      "scheduled": []
+    },
+    {
+      "label": "day300",
+      "day": 300,
+      "year": 0,
+      "phase": "morning",
+      "cash": 975409,
+      "recv": 0,
+      "nav": 8433048,
+      "scheduled": []
+    }
+  ]
+}

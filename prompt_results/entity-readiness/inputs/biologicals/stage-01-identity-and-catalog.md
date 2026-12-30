@@ -1,72 +1,71 @@
-# Stage 1 — Identity and catalog
+# 1. Identity and catalog
 
-**Stage verdict: fully functional.** Both biological ids are engine profiles and
-catalog rows with validated, state-derived price and acre units. No caller price,
-rate or quantity reaches the application path.
+## Scope
 
-## Gate result
+The input is `mycorrhizal_inoculant / seed_treatment` (Biologicals, 2,600¢ /
+1,500¢ per acre). Verify `AMENDMENT_PROFILES` carries both profiles, that the
+catalog or engine profile loads it with state-derived price, units and
+provenance, and that a caller-supplied price or quantity is not trusted.
 
-| Gate | Result | Basis |
-|------|--------|-------|
-| Exposed | pass | Two engine profile ids; catalog rows; no placeholder/shadow registration. |
-| Reachable | pass | Product is orderable via `order_input`; amendment tools are ungated in the opening state. |
-| Executed | pass (catalog validation) | `loadProductCatalog` → `parseProductCatalog` Ajv validation and id/supplier/index cross-checks. |
-| Effective | pass | Price and unit come from catalog, not the caller. |
-| Observable and recoverable | pass | `get_amendment_status`; `observation.fields[].amendmentProfile.profiles` publishes both profiles. |
-| Settled and durable | pass | Catalog bundle is deep-frozen and content-hashed at load. |
-| Repeatable and economical | pass | Deterministic catalog identity; no caller-supplied economics. |
+## Reality
+
+- **Engine profiles.** `AMENDMENT_PROFILES`
+  (`src/farmbench/engine/soil-amendments.ts:28`) carries both ids:
+  - `mycorrhizal_inoculant`: `costCentsPerAcre: 2600`, `uptakeFactor: 1.12`,
+    `persistenceDays: 120`, `waterHoldingUplift: 0`, `nitrogenCreditKgHa: 0`.
+  - `seed_treatment`: `costCentsPerAcre: 1500`, `uptakeFactor: 1.05`,
+    `persistenceDays: 60`, `waterHoldingUplift: 0`, `nitrogenCreditKgHa: 0`.
+- **Catalog rows.** `src/farmbench/catalog/data/products/soil_amendment.json`
+  publishes both products with `category: soil_amendment`, `base_price.unit:
+  "acre"`, `base_price.amount_cents` 2600 / 1500, `supplier_id:
+  "coop_standard"`, `price_index: null`, and `provenance: {source: "estimate",
+  confidence: "low"}`. `manifest.json` registers `soil_amendment` as a product
+  category, so `loadProductCatalog` (`src/farmbench/catalog/products.ts:211`)
+  loads and validates the file through `ProductCatalogSchema`
+  (`src/farmbench/catalog/products.ts:177`, whose `ProductCategorySchema` at line
+  11 admits the `soil_amendment` literal).
+- **Price authority.** `applySoilAmendment` reads
+  `catalogAmendmentPriceCentsPerAcre` (same file, line ~84) over the imported
+  `soil_amendment.json` products filtered to `base_price.unit === 'acre'`, and
+  charges `max(1, round(field.acres * price))`. The engine profile's
+  `costCentsPerAcre` is display-only; the catalog row is the charging authority.
+- **No caller price/quantity.** The tool schema is closed
+  (`additionalProperties: false`) and the handler reads only `fieldId` and
+  `amendmentId`. There is no price/rate argument in the handler; a caller cannot
+  supply either.
+- **Units.** Inventory is bought in `acre` units (the catalog unit) and the
+  application consumes `field.acres` acre-units; the unit is integer-safe for the
+  catalog's `acre` basis.
+
+## End-to-end trace (stage 1)
+
+| Gate | Evidence |
+|---|---|
+| Exposed | `soilAmendmentToolEntries` (`src/farmbench/tools/registry/soil-amendments.ts:42`) registers `get_amendment_status` (`:85`) and `apply_soil_amendment` (`:46`); one registration each, no placeholder, provider-visible via `providerVisibleTools` (`src/farmbench/tools/registry.ts:1006`). |
+| Reachable | `apply_soil_amendment` phase `M/A/E`, domain `field_work`, no `prerequisite`/`available` predicate; `get_amendment_status` phase `*`, read-only. |
+| Executed | `isAmendmentId` guards the id; the handler calls `applySoilAmendment` with `state.clock` and no caller economics. |
+| Effective | Profile is read at application and again per tick by `amendmentUptakeFactor` (see stage 5). |
+| Observable | `get_amendment_status` returns the four active profile rows and the active caps (`src/farmbench/tools/registry/soil-amendments.ts:100`); observation publishes `amendmentProfile` (see stage 6). |
+| Settled | Catalog price → ledger `fertilizer` debit + `cash` or `inventory` credit (see stage 2/3). |
+| Repeatable | Records carry `appliedYearIndex`, `appliedDay`, `durationDays`, `untilYearIndex`; idempotency is per same-day stamp. |
 
 ## Evidence matrix
 
-| Claim | Source symbol / file | Evidence class |
-|-------|----------------------|----------------|
-| `mycorrhizal_inoculant`: 2,600¢/acre, uptake 1.12, 120 d; `seed_treatment`: 1,500¢/acre, uptake 1.05, 60 d | `engine/soil-amendments.ts#AMENDMENT_PROFILES` (lines 47–65) | source-verified |
-| Both ids have committed catalog rows with `base_price.unit = 'acre'` and matching cents | `catalog/data/products/soil_amendment.json` (lines 41–60) | committed-artifact |
-| Product shape validated (positive integer cents, non-empty unit, closed provenance, no extra keys) | `catalog/products.ts#ProductCatalogSchema`, `#InputProductSchema`, `#ProvenanceSchema` (lines 30–103, 177–193) | source-verified |
-| Catalog load enumerates category files against the manifest and rejects missing/unexpected files | `catalog/products.ts#loadProductCatalog` (lines 211–260) | source-verified |
-| Duplicate product ids, unknown supplier and unknown price index are rejected | `catalog/products.ts#parseProductCatalog` (lines 288–353) | source-verified |
-| Ajv is single, strict, and caches one guard per schema | `catalog/validate.ts#sharedAjv` / `#validateCatalogValue` (design doc `catalog-domains.md#Schema and validation`) | source-verified (design doc) |
-| Price authority reads the catalog row, not tool arguments | `engine/soil-amendments.ts#catalogAmendmentPriceCentsPerAcre` (lines 91–100) | source-verified |
-| Closed crop ids and distinct seed/variety/population path | `catalog/schemas.ts#CROP_IDS` (line 44); `engine/varieties.ts#varietiesForCrop` / `#rankVarieties` (lines 190, 198); `catalog/seed-populations.ts#seedRateSeedsPerAcre` / `#seedPopulationForCrop` (lines 203, 229) | source-verified |
-| Stacking bounds | `engine/soil-amendments.ts#MAX_AMENDMENTS_PER_FIELD = 6`, `#MAX_AMENDMENT_UPTAKE_FACTOR = 1.2` (lines 71–74) | source-verified |
-
-## Complete trace
-
-- **Public tool/action.** The entity is not exposed as a "buy biological" tool.
-  Purchase is the generic `order_input` (`inputsToolEntries`, order 51, domain
-  `inputs`, phase `M/A/E`) whose handler resolves `product` against
-  `context.catalog.products.products`; application is `apply_soil_amendment`
-  (domain `field_work`, phase `M/A/E`, order 24.95). Neither tool declares a
-  price, rate or quantity argument for the amendment application.
-- **Registration / availability.** `soilAmendmentToolEntries` contributes both
-  amendment tools at registry order 24.95/24.96. Neither entry sets `available`
-  or `prerequisite`, so `availableToolsForState` (registry.ts lines 1054–1088)
-  admits them on the canonical opening state in their declared phases. No
-  duplicate registration was found; `TOOL_BY_NAME` throws on duplicates during
-  registry construction (tools.md#Tool registry).
-- **Handler / engine mutation.** No mutation in this stage. `AMENDMENT_PROFILES`
-  is a `const` table; `catalogAmendmentPriceCentsPerAcre` resolves the catalog row
-  by id and `unit === 'acre'`. The engine profile's `costCentsPerAcre` is used
-  only for read-side disclosure (`observe-alerts.ts` line 3706), not settlement.
-- **Scheduler / Night caller.** None; catalog load happens once at run creation
-  via `loadCatalogBundle`.
-- **Persisted state / invariants.** Catalog data is validated once, deep-frozen
-  and hashed (`catalog-domains.md#Schema and validation`); the checked-in JSON is
-  committed-artifact evidence, not a runtime probe.
-- **Observation / alert.** `get_amendment_status` returns
-  `field.amendments` plus factors; `buildObservation` publishes
-  `amendmentProfile.profiles` with `costCentsPerAcre`, `uptakeFactor`,
-  `waterHoldingUplift`, `nitrogenCreditKgHa`, `persistenceDays` for every profile
-  (`observe-alerts.ts` lines 3703–3711).
-- **Ledger / NAV settlement.** Price enters cash only through the purchase and
-  application postings traced in stages 2 and 3; there is no separate NAV bucket
-  for an amendment record (it is an expensed input).
-- **Exact source symbols.** `soil-amendments.ts#AMENDMENT_PROFILES`,
-  `#catalogAmendmentPriceCentsPerAcre`; `products.ts#ProductCatalogSchema`,
-  `#loadProductCatalog`, `#parseProductCatalog`; `soil_amendment.json`.
+| Claim | Class | Source |
+|---|---|---|
+| Both amendment profiles publish the expected uptake/persistence | `source-verified` | `src/farmbench/engine/soil-amendments.ts#AMENDMENT_PROFILES` |
+| Both catalog rows are validated at load | `source-verified` | `src/farmbench/catalog/products.ts#ProductCatalogSchema`, `#loadProductCatalog` |
+| Price is taken from the catalog, not the caller | `source-verified` | `src/farmbench/engine/soil-amendments.ts#applySoilAmendment` (`catalogAmendmentPriceCentsPerAcre`) |
+| Unit is `acre` and quantity is not caller-supplied at apply time | `source-verified` | `soil_amendment.json`, `soil-amendments.ts:113` (`consumeAmendmentInventory`) |
 
 ## Findings
 
-None in this stage. Note that the two profiles have `waterHoldingUplift: 0` and
-`nitrogenCreditKgHa: 0`, so their only production effect is the uptake multiplier
-(stage 5); this matches the published design for these two ids.
+- **BIO-14 (Low):** `soil-amendments.ts` imports the baked
+  `soil_amendment.json` directly instead of reading the run's catalog bundle
+  (`context.catalog`), so a per-run catalog override would not change the
+  amendment price or unit. The shipped catalog file is still validated at load
+  by `loadProductCatalog`.
+
+## Verdict (stage 1)
+
+**Fully functional** for identity, catalog price and units (source-verified).

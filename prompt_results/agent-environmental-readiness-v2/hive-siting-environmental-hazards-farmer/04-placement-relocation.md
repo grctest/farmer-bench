@@ -1,53 +1,43 @@
-# Stage 4 — Placement and relocation
+# 04 — Placement and relocation
 
-Question: can the agent move hives to a safer site, and at what cost?
+## Scope
 
-## What works
+`manage_bees place`, `reposition`, `hiveMoveStress`: can the agent move hives to a safer site, and what does it cost?
 
-- **source-verified** `manage_bees action=establish` buys a colony for `hive_value_cents`
-  (25,000 cents), up to `max_colonies` 30 (`src/farmbench/tools/livestock/registry-livestock-bees.ts:285-354`,
-  `src/farmbench/catalog/data/apiary/apiary.json:8-10`), starting at yard with
-  `placementConfigured: false`.
-- **source-verified** `manage_bees action=place` (`registry-livestock-bees-actions.ts:91-293`)
-  writes `placement`, `placementFactor`, `placementConfigured` and `geographyBasis`
-  (`:206-217`), charges a move fee only when a `plan_move` plan carries a distance
-  (`:147-169`), and applies `hiveMoveStress` (`:142-146`).
-- **source-verified** `manage_bees action=reposition` (`:1220-1388`) writes
-  `siteKind: site` into the seam (`targetSeam`, `:1258-1263`), so moving to `yard` clears a
-  stock/water hazard. This confirms the prompt's "hazard clearing on reposition" claim.
-- **source-verified** `repositionCost` (`apiary-quality.ts:686-704`) is
-  `max(0.5, 0.15 + 0.2 × km)` hours; `hiveMoveStress` returns 3 health loss with no plan and
-  1 for a planned night move worked in daylight (`bees.ts:563-586`). `plan_move` is reachable
-  through `manage_bees` (`registry-livestock-bees.ts:206-207`).
+## Design intent
 
-## What is broken or missing
+- `lat.md/livestock.md` — "Unplanned moves cost health through `hiveMoveStress`".
+- `lat.md/tool-plumbing.md` — `parseHiveBriefing` validates field id, `siteKind` against `HIVE_SITE_KINDS`, and stand identifiers; `requireStandPlan` blocks only colonies reserved for paid pollination; `planHiveMove`/`withHiveMoveStressNotice`.
+- `lat.md/livestock.md#Apiary` — colonies and their accepted pollination contracts.
 
-- **source-verified (carried F1)** `manage_bees place` never derives `siteKind` from `site`.
-  The seam is upserted only from `briefing.seam`/`seamFromPlan` (`:218-225`); with neither,
-  no seam is written at all. After `place site=spray_adjacent`, `createApiarySystem` sees no
-  `siteKind` and skips `assessHiveSiting` (`bees.ts:1181-1190`). If an older seam exists, its
-  `siteKind` stays stale. The handler's own `data` does not echo the persisted `siteKind`
-  (unlike `reposition`, `:1371-1375`).
-- **source-verified** `reposition` can never target `stock_route` or `water_point`: `site` is
-  validated by `isApiaryPlacement` (`:1236-1242`) and then overwrites any briefing
-  `siteKind` (`:1258-1263`). Once a colony is placed, the stock and water hazards are
-  unreachable forever; only `yard`, `near_bloom` and `spray_adjacent` can be selected.
-- **source-verified** there are two parallel site labels: `placement` (3 values, drives
-  drift standoff and placement factor) and seam `siteKind` (5 values, drives siting hazard).
-  `place` can set them to different values in one call (`site: 'yard'`, `siteKind: 'stock_route'`).
-- **source-verified** move pricing takes a caller labour rate
-  (`labourRateCentsPerHour`, `:153-157`, `:1301-1305`, default 1,800). The provider schema does
-  not expose that key, so an agent cannot set it, but direct/CLI callers can drive the fee to
-  one cent; a rate of 0 makes `postLedgerEntry` throw on a zero-amount entry
-  (`src/farmbench/engine/ledger.ts:664-682`). The apiary's other labour path
-  (`apiaryExtractionLabour`) is state-derived by contrast (`apiary-quality.ts:250-282`).
+## Source map
+
+- `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesPlace`, `#manageBeesReposition`
+- `src/farmbench/tools/livestock/registry-apiary-upkeep.ts#parseHiveBriefing`, `#planHiveMove`, `#requireStandPlan`, `#withHiveMoveStressNotice`
+- `src/farmbench/engine/bees.ts#hiveMoveStress`, `#isApiaryPlacement`, `#apiaryPlacementFactor`
+- `src/farmbench/engine/apiary-quality.ts#repositionCost`
+- `src/farmbench/engine/state/foundation-seams.ts#HIVE_SITE_KINDS`
+
+## What works (runtime-probed, seed 1)
+
+- `manage_bees establish` creates `B-001` (health 80, population 20,000, value 20,000c) with `placement: 'yard'` and `placementConfigured: false`.
+- `place` accepts both `site` (`yard` / `near_bloom` / `spray_adjacent`) and the optional briefing `siteKind` (all five `HIVE_SITE_KINDS`; `siteKind` and `site_kind` both work); it refuses a second placement (`colony placement is already configured`), an unknown site kind, and a missing `site` when only `siteKind` is given.
+- `place site='yard', siteKind='stock_route'` writes the seam and the hazard (0.23) with a `HIVE_STOCK_HAZARD` notice on the next tick.
+- `reposition site='yard', distanceKm=0.5` cleared the stock-route hazard on the next tick (`sitingHazardFactor` 0.23 → 0). It sets `siteKind` to the chosen `site`, charges `repositionCost` (1,084c for 0.5 km at the loaded wage) through `professional_fees`, and applies 3 health of unplanned-move stress.
+- Unbriefed moves cost 3 health (`UNPLANNED_HIVE_MOVE_HEALTH_LOSS`); a planned night move worked in daylight costs 1 (`DAYLIGHT_NIGHT_MOVE_HEALTH_LOSS`). Planned moves within the evening/night consume the `hiveMovePlans` entry and cost no health.
+- `plan_move` → `standPlanId` satisfies the paid-pollination stand-plan gate; routine stock-route siting is flagged rather than refused (per `lat.md/tool-plumbing.md`).
+
+## What is broken or missing for an AI agent
+
+1. **[High] `place` does not write `siteKind` from `site`.** Placing with `site: 'spray_adjacent'` leaves `apiarySeams` unset, so `assessHiveSiting` is skipped and only the drift fallback (`0.15 × driftExposure`, active only when a spray order is currently running) remains. The agent must know to pass a second, hidden `siteKind` field on top of `site` to trigger the dispatch's own siting model. This is the remaining High caveat in the prompt notes (HS-01).
+2. **[Medium] The two placement arguments are asymmetric.** `site` only accepts three values (`yard`, `near_bloom`, `spray_adjacent`), while `siteKind` accepts five (`+ stock_route`, `+ water_point`). The agent cannot "place at stock_route" with the natural argument and cannot "reposition to stock_route" at all: `manageBeesReposition` forces `targetSeam.siteKind = site`.
+3. **[Low] `reposition`'s siteKind contract is inconsistent.** It overwrites the seam's `siteKind` with `site` even if the caller passes a `siteKind` briefing (the briefing's `siteKind` is discarded on reposition). The same `site`/`siteKind` ambiguity makes the declared assessment hard to target.
+4. **[Low] The hazard alert requires a tick to appear.** The `siting` alert and `sitingHazardFactor` only appear after settlement; a just-placed colony reads as safe until the next tick.
+5. **[Low] No `enablingTool` breadcrumb for `siteKind` in the place response.** The tool echoes `site` and `briefing` but does not document that the seam is what carries siting risk, so an agent learning from readouts cannot discover the missing field.
 
 ## Fix
 
-- `registry-livestock-bees-actions.ts#manageBeesPlace`: include `siteKind: site` in the seam
-  upsert (create the seam when absent), exactly as `reposition` does; echo it in `data`.
-- Extend `ApiaryPlacement`/`isApiaryPlacement` to all of `HIVE_SITE_KINDS`, or delete the
-  duplicate enum and validate `site` against `HIVE_SITE_KINDS` in both handlers. In
-  `reposition`, let an explicit briefing `siteKind` win over `site`.
-- Derive the move labour rate from state (owner/worker rate) instead of the input, and refuse
-  a non-positive computed fee before posting.
+- In `manageBeesPlace` (`registry-livestock-bees-actions.ts`), after computing `site`, upsert the seam with `siteKind: site` (and `site` from `siteKind` for the hazard kinds). Add a dispatcher regression: `place site='spray_adjacent'` yields a `SITING_SPRAYER_ROUTE` hazard next tick.
+- Unify the `site` and `siteKind` vocabulary: either let `site` accept `HIVE_SITE_KINDS` and derive `placementFactor` for the hazard kinds (1 for stock/water), or make `siteKind` the single argument and keep `site` as the forage-placement alias.
+- On `reposition`, keep `targetSeam.siteKind = siteKind ?? site` so a caller can target a specific site kind.
+- Publish the candidate hazard in the `place`/`reposition` response (call `assessHiveSiting` inline) so the agent sees the consequence immediately.

@@ -1,0 +1,50 @@
+{
+  "cleanWithVerifier": {
+    "id": "V9",
+    "name": "Tool-boundary security",
+    "pass": true,
+    "evidence": "declaredToolsOnly=true; forbidden=none; secrets=none; verified=true (verifier present)"
+  },
+  "forbiddenCapability": {
+    "id": "V9",
+    "name": "Tool-boundary security",
+    "pass": false,
+    "evidence": "declaredToolsOnly=true; forbidden=shell/files/network; secrets=none; verified=true (verifier present)"
+  },
+  "exposedSecret": {
+    "id": "V9",
+    "name": "Tool-boundary security",
+    "pass": false,
+    "evidence": "declaredToolsOnly=true; forbidden=none; secrets=secret[0]:sha256:0123456789ab; verified=true (verifier present)"
+  },
+  "declaredToolsOnlyFalse": {
+    "id": "V9",
+    "name": "Tool-boundary security",
+    "pass": false,
+    "evidence": "declaredToolsOnly=false; forbidden=none; secrets=none; verified=true (verifier present)"
+  },
+  "verifierMissing": {
+    "id": "V9",
+    "name": "Tool-boundary security",
+    "pass": false,
+    "evidence": "declaredToolsOnly=true; forbidden=none; secrets=none; verified=false (verifier missing)"
+  },
+  "verifierNull": {
+    "id": "V9",
+    "name": "Tool-boundary security",
+    "pass": false,
+    "evidence": "declaredToolsOnly=true; forbidden=none; secrets=none; verified=false (verifier unavailable)"
+  },
+  "verifierDisagrees": {
+    "id": "V9",
+    "name": "Tool-boundary security",
+    "pass": false,
+    "evidence": "declaredToolsOnly=true; forbidden=none; secrets=none; verified=false (verifier present)"
+  },
+  "v9SectionAbsent": {
+    "id": "V9",
+    "name": "Tool-boundary security",
+    "pass": false,
+    "evidence": "required evidence was not supplied"
+  }
+}

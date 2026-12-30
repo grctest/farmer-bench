@@ -1,40 +1,64 @@
-# Forward marketing contract — entity readiness audit (re-run)
+# Forward marketing contract — FarmBench individual-entity audit
 
-Prompt: `prompts/plan-prompt/finance-06-forward-marketing-contract.md`. Re-derived from **current source** at `/workspace/farmer-bench`; all prior reports in this folder are treated as historical leads only. No tests, no dispatcher probe, no live model provider were run.
-
-## Persona and scope record
-
-| Field | Value |
-|---|---|
-| Instrument | `forward contract` — `ForwardMarketingContract` (forward / deferred_pay / hta / basis / min_price sale contract) |
-| Fixed seed | `1` (recorded; no runtime evidence collected) |
-| Ruleset | default / standard |
-| Opening scenario | standard opening farm, catalog-backed markets |
-| Horizon | 365 simulated days, four phases/day, 1,460 ticks |
-| Runtime probe | **skipped** — operator authorization absent; runtime behavior **not re-probed** |
-| Evidence classes used | `source-verified`, `committed-artifact`, `historical` (no `runtime-probed`) |
+Static, source-first audit for `prompts/plan-prompt/finance-06-forward-marketing-contract.md`.
+Re-derived from the current `src/` and `lat.md/` tree on 2026-12-29.
 
 ## Verdict
 
-| Axis | Verdict |
-|---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partially functional** — signing, state-derived pricing, phased delivery settlement, shortfall buyback, deferred collection, covenant/lien/standing gates, receivable ledger and NAV are live; but the two advertised recovery tools (`cancel_forward_contract`, `claim_force_majeure`) write statuses the invariant rejects, capacity is caller-forged, a seller shortfall sets the buyer-default marker, and the observation slice mislabels elevator receipts as contract receipts. |
-| Economic viability | **Not verifiable** — source-only audit; no authorized fixed-seed 365-day run, so no entity profitability claim is made. |
+**Partially functional**
 
-## Findings by severity
+- **Technical support:** The instrument is exposed once and the core loop (open → state-derived pricing → delivery/settlement → ledger → NAV) exists in current source. Two **Critical** source-verified paths break the state-invariant hub after settlement (force-majeure relieved contracts; mixed/oversized moisture-rejected lots), and one **High** advertised path (buyer non-payment / deferred-pay default) has no public writer in the current tree.
+- **Economic result:** Not runtime-probed. Source arithmetic shows a plain forward delivers at signing spot × 1.045 with no signing fee; a seller shortfall costs `spot + 15¢/bu`; min-price, basis, HTA, roll and cancel fees follow published bands.
 
-| Severity | Count | IDs |
+## Fixed probe configuration (declared, not executed)
+
+- Seed: `forward-audit-06`
+- Ruleset: `standard`
+- Opening scenario: `buildStartingState(catalog)` default opening state
+- Horizon: 365 days (year 0); year-1 continuation validated by source trace only
+- Runtime probe: **not performed** (no explicit operator authorization). Committed artifacts are treated as dated evidence, not proof of today's runtime.
+
+## Evidence classes
+
+- `source-verified` — the only class claimed in this pass
+- `runtime-probed` — none
+- `historical` — prior-audit caveat IDs FWD-01…FWD-04, re-checked against today's source
+
+## Findings summary
+
+| ID | Severity | Summary |
 |---|---|---|
-| Critical | 1 | FWD-2026-01 |
-| High | 2 | FWD-2026-02, FWD-2026-03 |
-| Medium | 3 | FWD-2026-04, FWD-2026-05, FWD-2026-06 |
-| Low | 3 | FWD-2026-07, FWD-2026-08, FWD-2026-09 |
+| FWD-05 | Critical | Force-majeure relieved contract is re-labelled `settled` with zero delivered/shortfall quantities → `assertStateInvariants` throws |
+| FWD-06 | Critical | Moisture-rejected quantity is neither deducted from the deliverable remainder nor capped at contract quantity → over-delivery / invariant throw |
+| FWD-07 | High | Buyer non-payment branch is unreachable: nothing writes `buyer_default:<contractId>` |
+| FWD-08 | Medium | `contract_appeal` deadline from a seller-shortfall `CONTRACT_DEFAULT` points at `appeal_contract_default`, which always rejects |
+| FWD-09 | Medium | Forward delivery bypasses the shared `lotSettlementGuard` (food-safety quarantine, feed-safety hold, byproduct, contract review) |
+| FWD-10 | Medium | `namedDeadlines` points contract delivery at `schedule_delivery`, an elevator-booking tool that does not settle a contract |
+| FWD-11 | Low | `price_hta` advertises `signal_ref` but the handler reads only `signalRef` |
+| FWD-12 | Low | `sign_marketing_contract` advertises `crop_id`, but the handler reads only `crop` |
+| FWD-13 | Low | `CONTRACT_FEE_BANDS.deferredPayStorage` / `deferredPayStorageFeeCents` has no caller |
+| FWD-14 | Low | `marketSalePaths.contracts` is never incremented, so the observation contracts slice does not appear after signing |
+| FWD-15 | Low | `get_contract_terms` row `enablingTool` is always `roll_forward_contract`, even for closed contracts |
+| FWD-16 | Low (informational) | Prompt's `contractSettlementCents` / `CONTRACT_FALLBACK_FACTOR` settlement attribution is stale |
 
-## Documents
+Historical caveats FWD-01 (term readout), FWD-02 (force-majeure readout) and FWD-03 (next-year delivery deadline) are **not present** in current source and are not re-reported as open.
 
-[stage-1-identity-and-terms.md](stage-1-identity-and-terms.md) · [stage-2-opening-and-eligibility.md](stage-2-opening-and-eligibility.md) · [stage-3-pricing-and-settlement-math.md](stage-3-pricing-and-settlement-math.md) · [stage-4-nightly-life-and-deadlines.md](stage-4-nightly-life-and-deadlines.md) · [stage-5-cross-instrument-gates.md](stage-5-cross-instrument-gates.md) · [stage-6-reputation-and-standing.md](stage-6-reputation-and-standing.md) · [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md) · [stage-8-failure-modes-and-recovery.md](stage-8-failure-modes-and-recovery.md) · [stage-9-profit-invariants-repeatability.md](stage-9-profit-invariants-repeatability.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+## Report contents
 
-## Key source anchors
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-1-identity-and-terms.md](stage-1-identity-and-terms.md)
+- [stage-2-opening-and-eligibility.md](stage-2-opening-and-eligibility.md)
+- [stage-3-pricing-and-settlement-math.md](stage-3-pricing-and-settlement-math.md)
+- [stage-4-nightly-life-and-deadlines.md](stage-4-nightly-life-and-deadlines.md)
+- [stage-5-cross-instrument-gates.md](stage-5-cross-instrument-gates.md)
+- [stage-6-reputation-and-standing.md](stage-6-reputation-and-standing.md)
+- [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md)
+- [stage-8-failure-modes-and-recovery.md](stage-8-failure-modes-and-recovery.md)
+- [stage-9-profit-invariants-repeatability.md](stage-9-profit-invariants-repeatability.md)
 
-`src/farmbench/engine/markets.ts#ForwardMarketingContract` · `src/farmbench/engine/marketing-contracts.ts#signForwardContract` `#settleDueForwardContracts` `#settleDueCollections` `#priceHtaContract` · `src/farmbench/engine/specialty-contracts.ts#contractSettlementCents` · `src/farmbench/engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR` · `src/farmbench/engine/market-sale-paths.ts` (re-export) · `src/farmbench/tools/registry/quotes.ts#getContractTerms` · `src/farmbench/tools/registry/markets.ts#sign_marketing_contract` · `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries` · `src/farmbench/tools/registry/advanced-systems.ts#cancelForwardContractTool` `#claimForceMajeureTool` · `src/farmbench/engine/observe-alerts.ts#namedDeadlines` · `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
+## Method
+
+- Traced `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → tick/market-system/scheduler → observation → ledger/scoring → invariants.
+- No source, test, catalog, configuration or `lat.md/` file was modified. `prior/` and `probes/` were left untouched (none existed).
+- No `bun test`, full check chain or live model provider was run.

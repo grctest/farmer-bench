@@ -48,7 +48,6 @@ import {
   assertClimateRegimeShapeMatchesCatalog,
   dailyWeather,
   fieldWeatherProfileForField,
-  hailDamageForField,
   hailSwathIntensity,
   REGIME_SOLAR_WIND,
   weatherForRunDay,
@@ -138,7 +137,7 @@ function locationAtBandOffset(
 }
 
 /** Runs one agronomy night with an active hail event on field F-001. */
-function hailNight(input: { seed: string; day: number }) {
+function hailNight(input: { seed: string; day: number; stage?: string }) {
   const state = buildStartingState(catalog);
   const clock = clockAtTick((input.day - 1) * 4 + 3);
   const event: EventState = {
@@ -155,13 +154,17 @@ function hailNight(input: { seed: string; day: number }) {
   };
   const field = state.fields[0];
   if (field === undefined) throw new Error('missing starting field');
+  const stand = {
+    ...cornStand(1, 0),
+    ...(input.stage === undefined ? {} : { stage: input.stage }),
+  };
   const next = runTick(
     {
       ...state,
       clock,
       events: [event],
       fields: state.fields.map((candidate, index) =>
-        index === 0 ? { ...candidate, cropStand: cornStand(1, 0) } : candidate,
+        index === 0 ? { ...candidate, cropStand: stand } : candidate,
       ),
     },
     [createAgronomySystem(10)],
@@ -172,18 +175,15 @@ function hailNight(input: { seed: string; day: number }) {
   return { next, field: settled, clock: next.clock };
 }
 
-describe('hail background share calibration', () => {
-  test('the share is a bounded calibration constant that can never kill', () => {
-    expect(HAIL_BACKGROUND_INTENSITY_SHARE).toBeGreaterThan(0);
-    expect(HAIL_BACKGROUND_INTENSITY_SHARE).toBeLessThan(1);
-    expect(HAIL_BACKGROUND_INTENSITY_SHARE).toBeLessThan(HAIL_KILL_THRESHOLD);
+describe('hail swath calibration', () => {
+  test('the background share is zero and out-of-swath stands are spared', () => {
+    expect(HAIL_BACKGROUND_INTENSITY_SHARE).toBe(0);
     for (const regional of Object.values(HAIL_EVENT_INTENSITY)) {
       const background = Math.min(
         1,
         regional * HAIL_BACKGROUND_INTENSITY_SHARE,
       );
       expect(background).toBeLessThan(HAIL_KILL_THRESHOLD);
-      // A young stand survives background hail at every severity.
       expect(
         evaluateCropKillGates({
           stage: 'emergence',
@@ -202,7 +202,7 @@ describe('hail background share calibration', () => {
     ).toBe('hail');
   });
 
-  test('the swath edge is never weaker than the background share', () => {
+  test('the swath edge is strictly positive while one metre outside is zero', () => {
     const width = 600;
     for (const seed of ['hail-edge-a', 'hail-edge-b', 'hail-edge-c']) {
       for (const day of [120, 200, 260]) {
@@ -216,35 +216,24 @@ describe('hail background share calibration', () => {
             locationM: locationAtBandOffset(seed, day, 90, offsetM),
           });
         const edge = intensityAt(width / 2 - 1);
-        expect(edge).toBeGreaterThanOrEqual(HAIL_BACKGROUND_INTENSITY_SHARE);
+        expect(edge).toBeGreaterThan(0);
         expect(intensityAt(width / 2 + 1)).toBe(0);
-        // Entering the swath never prices below the background branch.
-        expect(
-          hailDamageForField({
-            regionalIntensity: HAIL_EVENT_INTENSITY['medium'] ?? 0.7,
-            swathIntensity: edge,
-          }),
-        ).toBeGreaterThanOrEqual(
-          (HAIL_EVENT_INTENSITY['medium'] ?? 0.7) *
-            HAIL_BACKGROUND_INTENSITY_SHARE,
-        );
       }
     }
   });
 
-  test('agronomy applies the share out of swath and the swath in band', () => {
-    const outside = hailNight({ seed: 'hail-cal', day: 1 });
+  test('agronomy spares the out-of-swath field and damages the in-band field', () => {
+    const outside = hailNight({ seed: 'hail-out/0', day: 120 });
     const outsideProfile = fieldWeatherProfileForField(outside.field);
     const outsideWeather = weatherForRunDay({
-      seed: 'hail-cal',
+      seed: 'hail-out/0',
       yearIndex: 0,
-      day: 1,
+      day: 120,
     });
-    expect(outsideProfile.hailRiskMultiplier).toBe(1);
     expect(
       hailSwathIntensity({
-        seed: 'hail-cal',
-        day: 1,
+        seed: 'hail-out/0',
+        day: 120,
         fieldId: outside.field.id,
         windDirectionDeg: outsideWeather.windDirectionDeg,
         ...(outsideProfile.locationM === undefined
@@ -252,35 +241,65 @@ describe('hail background share calibration', () => {
           : { locationM: outsideProfile.locationM }),
       }),
     ).toBe(0);
-    const regional = HAIL_EVENT_INTENSITY['medium'] ?? 0.7;
-    // Vegetative stage weight is 0.7 in hailDamageFactor.
-    expect(outside.field.cropStand?.hailDamagePct).toBeCloseTo(
-      regional * HAIL_BACKGROUND_INTENSITY_SHARE * 0.7 * 100,
-      6,
-    );
+    // Out-of-swath fields take no hail damage at all.
+    expect(outside.field.cropStand?.hailDamagePct).toBeUndefined();
 
-    const inside = hailNight({ seed: 'hail-cal-2', day: 7 });
+    const inside = hailNight({ seed: 'hail-t/2', day: 120 });
     const insideProfile = fieldWeatherProfileForField(inside.field);
     const local = weatherForRunDay({
-      seed: 'hail-cal-2',
+      seed: 'hail-t/2',
       yearIndex: 0,
-      day: 7,
+      day: 120,
     });
     const swath = hailSwathIntensity({
-      seed: 'hail-cal-2',
-      day: 7,
+      seed: 'hail-t/2',
+      day: 120,
       fieldId: inside.field.id,
       windDirectionDeg: local.windDirectionDeg,
       ...(insideProfile.locationM === undefined
         ? {}
         : { locationM: insideProfile.locationM }),
     });
-    expect(swath).toBeGreaterThan(HAIL_BACKGROUND_INTENSITY_SHARE);
+    expect(swath).toBeGreaterThan(0);
+    const regional = HAIL_EVENT_INTENSITY['medium'] ?? 0.7;
+    // Vegetative stage weight is 0.7 in hailDamageFactor; damage is a 0..1 fraction.
     expect(inside.field.cropStand?.hailDamagePct).toBeCloseTo(
-      regional * swath * (insideProfile.hailRiskMultiplier ?? 1) * 0.7 * 100,
+      regional * swath * (insideProfile.hailRiskMultiplier ?? 1) * 0.7,
       6,
     );
   }, 20_000);
+
+  test('a non-lethal grain_fill hail day persists a cumulative hail yield factor', () => {
+    const inside = hailNight({
+      seed: 'hail-t/2',
+      day: 120,
+      stage: 'grain_fill',
+    });
+    const profile = fieldWeatherProfileForField(inside.field);
+    const local = weatherForRunDay({
+      seed: 'hail-t/2',
+      yearIndex: 0,
+      day: 120,
+    });
+    const swath = hailSwathIntensity({
+      seed: 'hail-t/2',
+      day: 120,
+      fieldId: inside.field.id,
+      windDirectionDeg: local.windDirectionDeg,
+      ...(profile.locationM === undefined
+        ? {}
+        : { locationM: profile.locationM }),
+    });
+    const regional = HAIL_EVENT_INTENSITY['medium'] ?? 0.7;
+    const expectedFactor =
+      1 - regional * swath * (profile.hailRiskMultiplier ?? 1) * 0.45;
+    expect(inside.field.cropStand?.hailYieldFactor).toBeCloseTo(
+      expectedFactor,
+      5,
+    );
+    // A non-lethal hail hit moves realised yield by a calibrated share, not ~0.
+    expect(inside.field.cropStand?.hailYieldFactor ?? 1).toBeLessThan(0.95);
+  });
 });
 
 describe('climate regime multipliers', () => {
@@ -419,12 +438,12 @@ describe('climate regime multipliers', () => {
 });
 
 describe('frost chains', () => {
-  test('a previous-night guard stays authoritative across the year boundary', () => {
+  test('a same-night guard stays authoritative across the year boundary', () => {
     expect(cropDayOrdinal(0, 365)).toBe(365);
     expect(cropDayOrdinal(1, 1)).toBe(366);
-    expect(frostGuardActiveOn(365, 1, 1)).toBe(true);
-    expect(frostGuardActiveOn(365, 1, 2)).toBe(false);
-    expect(frostGuardActiveOn(366, 1, 1)).toBe(false);
+    expect(frostGuardActiveOn(366, 1, 1)).toBe(true);
+    expect(frostGuardActiveOn(365, 1, 1)).toBe(false);
+    expect(frostGuardActiveOn(365, 0, 365)).toBe(true);
     expect(frostGuardActiveOn(undefined, 1, 1)).toBe(false);
   });
 
@@ -528,8 +547,7 @@ describe('frost chains', () => {
     expect(noFrostGuarded.frostSurvivalFactor).toBe(1);
     expect(noFrostGuarded.gradedFrostFactor).toBe(1);
     expect(
-      noFrostGuarded.frostSurvivalFactor *
-        noFrostGuarded.gradedFrostFactor,
+      noFrostGuarded.frostSurvivalFactor * noFrostGuarded.gradedFrostFactor,
     ).toBe(1);
 
     const lethalGuarded = evaluateCropKillGates({

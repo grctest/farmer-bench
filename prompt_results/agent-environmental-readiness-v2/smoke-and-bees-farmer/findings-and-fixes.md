@@ -1,267 +1,236 @@
-# Findings and fixes - smoke and bees (re-audit)
+# Findings and fixes
 
-Severity-ranked. Evidence is **source-verified** unless labelled
-**committed-artifact** or **historical**. **No runtime probe was run**: no
-tests, no check chain and no 365-day season were executed for this re-audit
-(operator compute limit). The previous report's findings are marked
-`[previously ...]` with an explicit status against current code.
+Re-derived on 2026-12-28 from the current tree for
+`prompts/environmental-prompts/40-smoke-and-bees-farmer.md`, with fixed-seed
+(`1`) engine/dispatcher probes. Evidence classes: `source-verified`,
+`runtime-probed`, `doc-derived`.
 
-## Resolved since the previous audit
+## Resolved since the prior audit (re-verified this pass)
 
-- **Previous H1 - Honey storage age and smoke taint accrued four times per day:
-  Resolved.** `settleApiaryWinterAndStorage` now adds
-  `smokeHoneyTaintRisk(smokeIndex, 1/4)` per phase and charges the health debit
-  divided by four (`src/farmbench/engine/bees-winter-storage.ts` lines 90-106);
-  with `PHASES_PER_DAY = 4` (`src/farmbench/core/calendar.ts` line 10) four
-  ticks equal one day. Storage climate advances only on Night:
-  `advanceDay: night` (`bees-winter-storage.ts` line 115) and
-  `advanceHoneyStorage` echoes stored values when `advanceDay === false`
-  (`apiary-quality.ts` lines 366-372). `lat.md/livestock.md` line 75 documents
-  the Night-only climate advance. The prompt's caveat "smoke taint and storage
-  age accrue per tick rather than per day" is stale on both halves: storage age
-  is Night-only and taint is day-equivalent.
+- **Smoke → forage → taint chain** is live: `settlementForageIndex` includes
+  `smokeForageFactor` and is consumed by the apiary tick; `smokeTaintPct`
+  accrues above 55 and downgrades `honeyGrade`; harvest settles the lot at the
+  tainted grade. `runtime-probed`.
+- **Climate-enabled work windows** are live: the climate system enables the
+  seam (`weather.ts#createClimateSystem`), `workWindowForDay` produces a
+  seeded smoke index, and `assessWorkWindow` yields `open/marginal/closed` and
+  `SMOKE_RESTRICTED` at 55. `runtime-probed`.
+- **Profitable smoke lens** is declared and priced: `smoke-and-bees-farmer`
+  lot-grade counterfactual reports +72,000¢ NAV on seed 1. `runtime-probed`.
+- **Grain-only `smoke_damaged`** confirmed with no honey equivalent (honey uses
+  taint/grade). `source-verified`.
 
-## Open findings
+## Severity-ranked findings
 
-### High
+### H-01 [High] Smoke taint is a permanent colony-level accumulator
 
-#### H2. Smoke taint saturates to processing grade within weeks and is never cleared by harvest
+**Where:** `src/farmbench/engine/bees-winter-storage.ts#settleApiaryWinterAndStorage`
+(lines ~91–105); `src/farmbench/tools/livestock/registry-apiary-harvest.ts`
+(harvest map, ~275–335).
 
-- Status: new.
-- Evidence: the smoke index is a uniform 0-100 draw
-  (`src/farmbench/engine/work-windows.ts#workWindowForDay`, line 105), so it
-  exceeds the 55 taint onset on 45% of days. Each phase adds
-  `smokeHoneyTaintRisk(smokeIndex, 1/4)` (`bees-winter-storage.ts` lines 94-98),
-  which equals `intensity` per phase and `4 x intensity` per day
-  (`apiary-quality.ts#smokeHoneyTaintRisk`, lines 78-90). Expected gain is
-  `4 x 0.5 x 0.45 = 0.9` points/day, so 25% taint (the processing cliff,
-  `honeyGrade` line 201) is reached in about 28 days on average. The only code
-  that lowers taint is the one-shot mitigation (`bees-winter-storage.ts` lines
-  90-93; `registry-livestock-bees-actions.ts` lines 1505-1510); harvest reads
-  `entry.smokeTaintPct` but writes no reset or apportionment
-  (`registry-apiary-harvest.ts` lines 252-289), and the settlement runs every
-  tick of the year, including winter with no honey (`bees.ts` line 1494).
-- Impact: honey is B grade after the first tainted tick, C within days and
-  processing within a month, permanently. The persona goal "keep honey
-  untainted for sale" is effectively unreachable without repeatedly paying a
-  hidden mitigation action, and the smoke mechanic dominates apiary economics
-  instead of pricing a risk.
-- Fix: calibrate the smoke draw and taint rate to a realistic annual exposure
-  (see M3), apportion or decay taint per honey lot / per season instead of
-  carrying one monotonic entry scalar, and add a `smokeTaintPct` bound
-  invariant next to the existing apiary checks
-  (`src/farmbench/engine/state/invariants-livestock.ts` lines 664-665).
+**Problem:** `smokeTaintPct` is raised every tick the smoke index is ≥ 55 even
+when `colony.honeyKg === 0`, and harvest copies it to the lot while leaving the
+colony value in place. With seed 1's uniform daily draw (182/365 restricted
+days) a hive reaches 100% taint by ~day 120 and every later lot grades
+`processing` (0.4×). Runtime: day-300 tick with zero honey raised taint
+20 → 22.4; full-year live-smoke run ended at taint 100 (`processing`) vs
+clean-air 0 (`A`/`B`).
 
-### Medium
+**Fix:**
 
-#### M1. In-field pollination ignores smoke and drought
+1. Gate accrual on honey presence:
+   `if (smokeIndex >= smokeTaintOnsetIndex && colony.honeyKg > 0)`.
+2. Make taint part of the honey stock, not a permanent colony attribute:
+   in `harvestApiaryHoney`, multiply `entry.smokeTaintPct` by
+   `(1 - harvestFraction)` (or reset when `colony.honeyKg` reaches 0), or store
+   a per-stock `honeyTaintPct` and copy that into the lot.
+3. Re-calibrate the smoke baseline (see M-04) so taint is escapable.
 
-- Status: `[previously M1]` Still present.
-- Evidence: `src/farmbench/engine/agronomy-field-weather.ts#canonicalPollinationFactor`
-  (lines 8-28) feeds only `forageWeatherFactor` into `pollinationFactor`; it
-  has no smoke or drought input. Callers pass no smoke
-  (`src/farmbench/engine/agronomy.ts` lines 1401-1412;
-  `src/farmbench/engine/crop-completion-harvest.ts` lines 230-245), and the
-  agronomy caller passes `precipMm: drought ? 0 : localWeather.precipMm`
-  (`agronomy.ts` line 1410), which removes the rain penalty in drought and can
-  raise the factor. The contract path in `bees.ts` lines 1766-1775 does pass
-  smoke and drought, so the two bee paths disagree.
-- Impact: smoke can ground foragers and cut contract pay while the crop still
-  receives full pollination credit; drought can look better than rain.
-- Fix: add `smokeIndex` and `droughtSeverity` to `canonicalPollinationFactor`
-  and compose them with `forageIndex` (or `smokeForageFactor` /
-  `droughtDesiccationFactor`), thread the cached work-window index from
-  `agronomy.ts` and `crop-completion-harvest.ts`, and stop substituting zero
-  precipitation for drought.
+### M-01 [Medium] Wildfire-smoke events do not reliably raise the smoke index
 
-#### M2. `get_apiary_quality` reports taint without smoke index, work-window verdict or smoke-adjusted forage
+**Where:** `src/farmbench/engine/work-windows.ts#advanceWorkWindowNight`
+(`Math.max(today.smokeIndex, previous.smokeIndex)`), `#assessWorkWindow`
+(local `WILDFIRE_SMOKE_WORK_INDEX`), `src/farmbench/engine/events.ts#createEventSystem`
+(`triggered.some(...)` branch).
 
-- Status: `[previously M2]` Still present. Partial support exists elsewhere but
-  not on this tool.
-- Evidence: `src/farmbench/tools/registry/foundation.ts#apiaryQuality`
-  computes `forageIndex` without `smokeIndex` (lines 831-838) and returns
-  `smokeTaintPct` (line 886) but no smoke index, work-window verdict or forage
-  factor (lines 839-898). `apiary-quality.ts#ApiaryProjectionWeather` already
-  carries an optional `smokeIndex` (line 1121) consumed by
-  `apiaryObservationProjection` (lines 1277-1290), and
-  `observe-views.ts` lines 4429-4442 does pass it for the main observation - but
-  the only tool caller of the projection,
-  `registry-livestock-bees.ts` line 190, passes `FarmState`, so the projection
-  falls back to default weather (tMaxC 10) and reports a near-constant forage
-  index. `lat.md/livestock.md` line 55 says the projection is the readout for
-  both observation and `get_apiary_quality`, but `foundation.ts` reimplements it
-  instead of calling it.
-- Impact: an agent asking the apiary quality tool on a smoke day sees an
-  optimistic forage index and taint with no cause; the two apiary graders can
-  disagree.
-- Fix: make `get_apiary_quality` delegate to `apiaryObservationProjection`
-  with `weather` (including `smokeIndex`) and add `smokeIndex`, `workWindow`
-  and `forageIndex` to the projection output and `ApiaryObservation`; delete the
-  duplicate computation in `foundation.ts`.
+**Problem:** only a *naturally triggered* event bumps the cached smoke to 80,
+and only on the trigger tick. `arm_disaster_campaign` events never get the
+bump, and the Night carry copies the previous cached value instead of 80.
+Runtime: armed `wildfire_smoke` on day 2 was active while `get_observation`
+reported `smokeIndex: 1` and work windows `open`.
 
-#### M3. Smoke index is a uniform random draw, not a smoke model, and has no outlook
+**Fix:** export `WILDFIRE_SMOKE_WORK_INDEX` from `work-windows.ts` and use it:
+- in `advanceWorkWindowNight`, when `smokeActive`:
+  `smokeIndex: Math.max(today.smokeIndex, WILDFIRE_SMOKE_WORK_INDEX)`;
+- in `createEventSystem`, treat any active `wildfire_smoke` in `state.events`
+  (not just `triggered`) as active when raising the cached seam.
 
-- Status: `[previously M3]` Still present.
-- Evidence: `workWindowForDay` draws
-  `uniform(seed, 'weather.ops', day, coordinate, 0)`
-  (`src/farmbench/engine/work-windows.ts` lines 94-121, line 105). No weather,
-  wind, drought, season or fire input feeds it; only an active event overrides
-  (`events.ts` line 738). `get_weather_forecast` publishes no smoke
-  (`src/farmbench/tools/registry/observe.ts` lines 500-621), and the seam caches
-  one day (`advanceWorkWindowNight`, `work-windows.ts` lines 148-186). The
-  prompt's post-remediation note that "climate-enabled work windows" are
-  resolved is not supported: the climate system only enables the seam
-  (`src/farmbench/engine/weather.ts` lines 1342-1347).
-- Impact: 45% of days close outdoor work at random and the agent can neither
-  learn nor plan around smoke; the apiary's taint is driven by the same random
-  draw.
-- Fix: derive the index from drought regime, wind speed/direction, season and
-  an active or nearby fire event, with a bounded seeded residual; keep the
-  event override; publish a 3-7 day smoke outlook (the pure function is cheap);
-  add a band test on the annual closed-day share.
+### M-02 [Medium] In-field pollination ignores smoke and drought
 
-#### M4. One `clean_storage` action removes up to 50 taint points while advertising 25
+**Where:** `src/farmbench/engine/agronomy-field-weather.ts#canonicalPollinationFactor`;
+callers `src/farmbench/engine/agronomy.ts` (~1435, ~2303).
 
-- Status: new.
-- Evidence: `manageBeesCleanStorage` subtracts
-  `SMOKE_TAINT_MITIGATION_PCT` immediately *and* writes
-  `smokeTaintMitigationPct: SMOKE_TAINT_MITIGATION_PCT`
-  (`registry-livestock-bees-actions.ts` lines 1501-1510). The next
-  `settleApiaryWinterAndStorage` subtracts the field again before clearing it
-  (`bees-winter-storage.ts` lines 90-93; `bees.ts` lines 1537-1540). The action
-  costs 1,200 cents (`registry-livestock-bees-actions.ts` line 1484) and
-  succeeds at zero taint.
-- Impact: the only smoke-response lever is twice as strong as documented, so
-  the taint penalty is cheaper to erase than intended; the tool's own returned
-  `mitigationPct: 25` is misleading.
-- Fix: apply the mitigation in exactly one place - either pre-subtract and drop
-  the field, or keep the field and let settlement do it; cap the reduction at
-  the entry's taint, refuse the action at zero taint, and price the cost from a
-  calibrated constant rather than a literal.
+**Problem:** `canonicalPollinationFactor` calls `forageWeatherFactor`
+(precipitation/temperature/wind only). A smoke-restricted day can zero honey
+foraging while the flowering crop is credited full pollination service.
 
-#### M5. Apiary smoke alert fires late, recommends a nonexistent action and has no enabling tool
+**Fix:** add `smokeIndex?` and `droughtSeverity?` to the input, and compute
+flight from `settlementForageIndex({ weather, smokeIndex, droughtActive, droughtSeverity })`
+with `blooming: true` (crop bloom remains separate). Pass the cached
+`state.extendedSystems?.workWindow?.today?.smokeIndex` and the shared
+`droughtActiveForState` / `droughtSeverityForState` from the `agronomy.ts`
+flowering and harvest-completion call sites (they already have `state`).
 
-- Status: new.
-- Evidence: `apiaryAlerts` compares `entry.smokeTaintPct` against
-  `SMOKE_TAINT_ONSET_INDEX` (`src/farmbench/engine/bees.ts` lines 896-904).
-  That constant is a smoke *index* threshold (55,
-  `apiary-quality.ts` line 46), while honey is forced to processing at 25%
-  taint (`honeyGrade`, line 201), so the alert is 30 points late. The message
-  recommends `manage_bees action:store`, which is not dispatched - the apiary
-  actions are `storage`, `clean_storage`/`ventilate_storage`, `forage`, `grade`,
-  `harvest`, etc. (`registry-livestock-bees.ts` lines 254-272) - and the alert
-  sets no `enablingTool`.
-- Impact: the agent is alerted only after the grade has been processing for
-  weeks, and the suggested action fails with `VALIDATION_ERROR`.
-- Fix: fire at `honeyGradeFromHiveState(...).grade !== 'A'` (or taint >= 25),
-  set `enablingTool: 'manage_bees action=clean_storage'`, name the 1,200-cent
-  cost, and use the taint threshold constant rather than the index constant.
+### M-03 [Medium] `get_apiary_quality` hides the smoke driver and gates
 
-#### M6. Work-window smoke restrictions never gate apiary work
+**Where:** `src/farmbench/tools/registry/foundation.ts#apiaryQuality`.
 
-- Status: new.
-- Evidence: `beeChoreBlocked` checks only worker availability
-  (`registry-livestock-bees-actions.ts` lines 66-88), and the apiary chores are
-  direct-charge actions, not scheduler work orders
-  (`registry-livestock-bees.ts` lines 44-56). `workWindowGateForOrder` is
-  applied only to scheduler orders (`scheduler/index.ts` lines 598-610),
-  field work (`field-work.ts` lines 187-219) and night labour
-  (`labor-system.ts` line 578). No apiary tool calls it.
-- Impact: on a `SMOKE_RESTRICTED` day the agent can still harvest, move hives,
-  treat and place bees with no gate or reason code; the smoke flag reaches bee
-  physiology but not bee work. The lens's question "do work-window flags reach
-  apiary health" is answered only indirectly.
-- Fix: gate outdoor apiary chores (`place`, `reposition`, `harvest`, `treat`)
-  through `workWindowGate(state, 'outdoor', ...)` and return
-  `WORK_WINDOW_CLOSED` with the reason codes and `manage_work_windows` as the
-  enabling tool; keep indoor extraction/clean-storage ungated.
+**Problem:** the payload includes `smokeTaintPct` and a smoke-discounted
+`forageIndex`, but no `smokeIndex`, `smokeRestrictIndex`, `workWindow`,
+`forageGates`, `flyable`/`groundedReason`, so the agent cannot explain or
+anticipate the smoke restriction from the apiary tool.
 
-#### M7. Wildfire notices point to a tool that cannot show smoke, and the apiary never sees the event
+**Fix:** add these fields to each colony row:
+- `smokeIndex: state.extendedSystems?.workWindow?.today.smokeIndex ?? null`
+- `smokeRestrictIndex: SMOKE_RESTRICT_INDEX`
+- `smokeTaintOnsetIndex: SMOKE_TAINT_ONSET_INDEX`
+- `workWindow: { status, code, reasons, enablingTool }` from
+  `assessWorkWindow(state, state.fields.some(f => f.trafficable))`
+- `forageGates`, `flyable`, `groundedReason` from the `projection` already
+  produced by `forageReadoutFor`.
 
-- Status: new.
-- Evidence: the notice enabling tool is the first mapped affected system,
-  `weather` -> `get_weather_forecast` (`events.ts` lines 102-121;
-  `events.json` lines 320-327), but that tool publishes no smoke or work-window
-  data (`registry/observe.ts` lines 500-621). A wildfire lasts 6 ticks
-  (`events.json` line 324) and raises the index to 80, adding about 3.6% taint -
-  far below the 55% apiary alert (`bees.ts` lines 896-904), so no apiary alert
-  names the event.
-- Impact: the one event explicitly scoped to the apiary is invisible at the
-  apiary and the global notice sends the agent to a tool that cannot show it.
-- Fix: special-case `wildfire_smoke` to advertise `manage_work_windows` (or
-  `manage_bees`), include the smoke index in the weather observation/forecast,
-  and emit an apiary notice when the event starts.
+### M-04 [Medium] Daily smoke index is an uncalibrated uniform draw
 
-### Low
+**Where:** `src/farmbench/engine/work-windows.ts#workWindowForDay`
+(`uniform(seed, 'weather.ops', day, coordinate, 0)`).
 
-#### L1. Grain smoke damage has no honey analogue
+**Problem:** 182 of 365 days on seed 1 are ≥55 (closed) and 69 are marginal;
+the catalog says `wildfire_smoke` is 0.12/year. The baseline alone closes half
+the year and saturates honey taint, turning the smoke lens into an always-on
+penalty.
 
-- Status: `[previously L1]` Still present (confirmed design).
-- Evidence: `recordBinEntry` regrades grain lots `smoke_damaged`
-  (`src/farmbench/engine/bin-entry.ts` lines 382-439); honey is graded by taint
-  percentage instead (`apiary-quality.ts` lines 169-220), and nothing stamps a
-  honey lot with `smoke_damaged` even though `GRADE_DISCOUNTS` prices it at 0.35
-  (`grade-discounts.ts` line 45).
-- Fix: optional - carry a smoke-damage share on honey lots if a disposal or
-  quarantine path is wanted.
+**Fix:** replace the flat uniform draw with a calibrated seasonal/episodic
+process (e.g. low base probability + the event overlay at 80), or band the
+uniform draw so `P(smoke ≥ 55)` matches the published annual hazard. Preserve
+the deterministic `weather.ops` stream key so replays remain stable.
 
-#### L2. Wildfire smoke index is fixed and not severity-scaled
+### M-05 [Medium] The taint alert does not name the mitigation tool
 
-- Status: `[previously L2]` Still present.
-- Evidence: `WILDFIRE_SMOKE_INDEX = 80` (`events.ts` line 738) is applied for
-  every wildfire regardless of severity or duration (`scheduler/index.ts` lines
-  570-584; `bees.ts` lines 1122-1126).
-- Fix: scale by event severity and remaining duration, from one shared
-  constant.
+**Where:** `src/farmbench/engine/bees.ts#apiaryAlerts` (`apiary:smoke:` alert).
 
-#### L3. The wildfire index is defined three times
+**Problem:** the alert says "cool, clean storage protects grade" but has no
+`enablingTool`; the only state-changing mitigation is
+`manage_bees action=clean_storage` (1,200¢, −25 points).
 
-- Status: new.
-- Evidence: `WILDFIRE_SMOKE_INDEX = 80` (`events.ts` line 738), private
-  `WILDFIRE_SMOKE_WORK_INDEX = 80` (`work-windows.ts` line 20) and the literal
-  `80` (`bees.ts` line 1125).
-- Fix: export one constant (for example from `events.ts` or a dependency-free
-  weather module) and import it in all three places.
+**Fix:** add `enablingTool: 'manage_bees action=clean_storage'` and mention
+the published 25-point mitigation.
 
-#### L4. Projection smoke input and `manage_bees` smoke argument are unreachable
+### L-01 [Low] Taint rounding is applied per tick, storage age per night
 
-- Status: new.
-- Evidence: `ApiaryProjectionWeather.smokeIndex` (`apiary-quality.ts` line
-  1121) has no caller that supplies it - the only tool caller passes
-  `FarmState` (`registry-livestock-bees.ts` line 190). `manageBeesForage` reads
-  `input['smokeIndex']` (`registry-livestock-bees-actions.ts` lines 1600-1604)
-  but the generated fallback keys for `manage_bees` omit it
-  (`src/farmbench/tools/input-schema-fallbacks.json`), and fallback schemas are
-  closed (`registry.ts` lines 435-457).
-- Fix: pass weather (with smoke) into the projection call, and either add
-  `smokeIndex` to the published `manage_bees` schema or remove the handler read.
+**Where:** `src/farmbench/engine/bees-winter-storage.ts#settleApiaryWinterAndStorage`.
 
-#### L5. `manage_bees action=forage` ignores drought
+**Problem:** `smokeHoneyTaintRisk(smokeIndex, 1 / 4)` is called every tick, so
+rounding is applied four times per day (smoke 80: 4 × 0.6 = 2.4 vs the 2.2
+one-day function). Storage age (`advanceHoneyStorage`) advances only on Night
+(`advanceDay: night && honeyPresent`), contradicting the "per tick" note.
 
-- Status: new.
-- Evidence: the handler builds `forageIndex` from weather and smoke only
-  (`registry-livestock-bees-actions.ts` lines 1600-1609), while the colony tick
-  and the observation projection also pass `droughtSeverity` (`bees.ts` lines
-  1281-1289; `observe-views.ts` lines 4429-4442).
-- Fix: resolve drought severity the same way as the apiary tick and pass it.
+**Fix:** move the taint increment and health debit to the Night branch using
+`smokeHoneyTaintRisk(smokeIndex, 1)`; keep `advanceDay: night && honeyPresent`.
 
-#### L6. No apiary-focused smoke exercise exists
+### L-02 [Low] Observation and `manage_work_windows` do not fold active events
 
-- Status: new.
-- Evidence: `apiary_season_loop` only calls `manage_bees action=inspect`
-  (`src/farmbench/runner/lifecycle-drivers.ts` lines 919-927), `apiary-fortnight`
-  runs 14 days (`scenario-library.ts` lines 118-125), and the
-  `smoke-and-bees-farmer` lens is a synthetic inventory lot
-  (`lifecycle-drivers-environmental.ts` lines 372-391, 951-958). Nothing
-  exercises harvest, taint and mitigation across a season.
-- Fix: add a scripted apiary year that harvests, cleans storage and asserts the
-  taint/grade trajectory under a wildfire event and a high-smoke draw.
+**Where:** `src/farmbench/engine/observe-views.ts#projectWeatherView`;
+`src/farmbench/tools/registry/work-windows.ts` (read action).
 
-#### L7. Marginal smoke band reduces forage but emits no alert
+**Problem:** both call `assessWorkWindow` without `activeEvents`; the field
+work block and scheduler pass them. Readouts can disagree with dispatch during
+an active wildfire event.
 
-- Status: new.
-- Evidence: `assessWorkWindow` marks 35-54 marginal
-  (`work-windows.ts` lines 214-220) and `workWindowAlerts` alerts only at 55
-  (lines 390-398), while bee forage is already reduced from 35
-  (`apiary-quality.ts` line 43).
-- Fix: add a low-severity alert at the 35 marginal threshold.
+**Fix:** pass `{ activeEvents: state.events, completedTick: state.clock.ticks }`
+to `assessWorkWindow` in both paths, or have `assessWorkWindow` default to
+`state.events` when options are omitted.
+
+### L-03 [Low] Fresh session has no smoke readout until the seam exists
+
+**Where:** `src/farmbench/engine/observe-views.ts#projectWeatherView`
+(`state.extendedSystems?.workWindow === undefined ? {} : {...}`).
+
+**Problem:** before the first tick or `manage_work_windows action=enable`, the
+observation weather block emits no `smokeIndex`, and `get_apiary_quality` has
+no fallback, so the agent sees a neutral window with no explanation.
+
+**Fix:** when the seam is absent, publish `smokeIndex: null` (or 0) plus a
+basis note (e.g. `smokeBasis: 'work-window seam not enabled'`), and have
+`apiaryQuality` mirror it.
+
+### L-04 [Low] Honey harvest is not work-window gated
+
+**Where:** `src/farmbench/tools/livestock/registry-apiary-harvest.ts`
+(no `workWindowBlock` / `workWindowGate` call).
+
+**Problem:** the person's goal ("curtail harvest during smoke") has no
+mechanical effect: honey extraction is not gated by smoke, and because taint
+accrues on the colony regardless of harvest timing (H-01), harvesting early or
+late does not change the lot grade. The agent's only lever is
+`clean_storage`.
+
+**Fix:** decide the intended design. If extraction is indoor work, state that
+explicitly in the tool description and surface the taint value in the harvest
+preview; if smoke should gate apiary work, call `workWindowBlock(state, …,
+'outdoor')` in `harvestApiaryHoney`. Fix H-01 first so timing matters.
+
+### L-05 [Low] One-year apiary payback is thin
+
+**Where:** `src/farmbench/catalog/data/apiary/apiary.json`
+(`hive_value_cents: 25000`, `daily_nectar_flow_kg: 0.08`);
+`src/farmbench/catalog/data/products/livestock.json` (`honey_extracted` 500¢/lb).
+
+**Problem:** clean-year honey yield is ~6 kg/hive (~13 lb ≈ 6,600¢), so honey
+alone does not repay a 25,000¢ hive in 365 days; smoke's effect on apiary NAV
+is real but small relative to the farm.
+
+**Fix (product decision):** review the hive-cost / nectar-flow / honey-price
+relationship if the smoke lens is meant to be a material profit driver, or
+treat it as a grade-quality lens (which it currently is, and which is
+positive).
+
+### I-01 [Info] Grain-only `smoke_damaged` confirmed
+
+`src/farmbench/engine/bin-entry.ts#recordBinEntry` stamps `smoke_damaged` only
+on grain-storage lots; honey uses `smokeTaintPct` → `honeyGrade`. No honey
+equivalent is required.
+
+## Suggested fix order
+
+1. H-01 (taint accrual/clearance) — restores the decision loop.
+2. M-04 (smoke calibration) — makes avoiding smoke possible.
+3. M-01 / L-02 (wildfire overlay consistency) — joins the event model to the
+   work-window readouts.
+4. M-02 (pollination smoke/drought) — closes the last missing apiary link.
+5. M-03 / M-05 / L-01 / L-03 / L-04 — readout and tooling polish.
+
+## Implementation status
+
+Implemented on 2026-12-30 against the current tree. Every finding is
+implemented or an accepted design decision; no finding is partially
+implemented or blocked.
+
+| Finding | Severity | Status | Files/symbols | Targeted test evidence |
+|---|---|---|---|---|
+| H-01 / T-01 / P-01 | High | Implemented and verified | `engine/bees-winter-storage.ts#settleApiaryWinterAndStorage` gates taint accrual on `colony.honeyKg > 0` and Night tick; `tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney` scales `smokeTaintPct` by `(1 - harvestFraction)` | `tests/unit/engine/smoke-and-bees-environmental.test.ts`: "smoke taint only accrues nightly while honey is present", "harvesting clears the colony taint with the extracted share" |
+| M-01 / W-01 / E-01 | Medium | Implemented and verified | `engine/work-windows.ts#WILDFIRE_SMOKE_WORK_INDEX` exported; `#advanceWorkWindowNight` uses 80 instead of `previous.smokeIndex`; `#effectiveWorkWindowSmokeIndex` folds active events; `engine/events.ts#createEventSystem` checks active `wildfire_smoke` in `[...state.events, ...triggered]`; `events.ts#WILDFIRE_SMOKE_INDEX` aliases the one constant; `engine/bees.ts` reads the effective index | `tests/unit/engine/smoke-and-bees-environmental.test.ts`: "active wildfire event raises the effective smoke index over the seam", "observation folds an active wildfire event into the smoke readout"; `tests/unit/engine/a3-seed-rates.test.ts`: "an armed wildfire-smoke event closes the cached work window" passes |
+| M-02 / F-01 | Medium | Implemented and verified | `engine/agronomy-field-weather.ts#canonicalPollinationFactor` accepts `smokeIndex?`/`droughtSeverity?` and multiplies `smokeForageFactor`/`droughtDesiccationFactor`; callers in `agronomy.ts` (3 sites), `crop-completion-harvest.ts#harvestPollinationValueFactor`, `tools/livestock/registry-apiary-contracts.ts`, `engine/observe-views.ts` pass the state-derived values | `tests/unit/engine/smoke-and-bees-environmental.test.ts`: "in-field pollination is curtailed by smoke and drought"; `bee-foraging-weather-readiness.test.ts` and `drought-heat-bloom-fixes.test.ts` pass |
+| M-03 / T-02 / F-02 / O-01 | Medium | Implemented and verified | `tools/registry/foundation.ts#apiaryQuality` now publishes `smokeIndex`, `smokeBasis`, `smokeRestrictIndex`, `smokeTaintOnsetIndex` and `workWindow`, alongside the already-published `forageGates`/`flyable`/`groundedReason` | `tests/unit/engine/smoke-and-bees-environmental.test.ts`: "get_apiary_quality publishes the smoke driver and work-window gates" |
+| M-04 / W-03 | Medium | Implemented and verified | `engine/work-windows.ts#workWindowForDay` maps the same deterministic `weather.ops` draw through calibrated bands (`SMOKE_RESTRICTED_DAY_SHARE` 0.05, `SMOKE_MARGINAL_DAY_SHARE` 0.20); seed 1 now has 19 restricted / 91 marginal days (was 182 / 69); 365-night unharvested taint reaches 43.2 not 100 | `tests/unit/engine/smoke-and-bees-environmental.test.ts`: "baseline smoke draw is calibrated and does not close half the year" |
+| M-05 / T-03 | Low | Implemented and verified | `engine/bees.ts#apiaryAlerts` `apiary:smoke:` alert now carries `enablingTool: 'manage_bees action=clean_storage'` and names the 25-point mitigation | `tests/unit/engine/smoke-and-bees-environmental.test.ts`: "smoke taint alert names the clean-storage mitigation" |
+| L-01 / T-04 | Low | Implemented and verified | `engine/bees-winter-storage.ts#settleApiaryWinterAndStorage` calls `smokeHoneyTaintRisk(smokeIndex, 1)` and debits health once on the Night branch; storage age stays `advanceDay: night && honeyPresent` | `tests/unit/engine/smoke-and-bees-environmental.test.ts`: "smoke taint only accrues nightly while honey is present" |
+| L-02 / W-02 / E-02 | Low | Implemented and verified | `engine/observe-views.ts#projectWeatherView` and `tools/registry/work-windows.ts` read branch pass `{ activeEvents: state.events, completedTick }` to `assessWorkWindow`; read data also publishes `smokeIndex`/`smokeRestrictIndex`/`smokeBasis` | `tests/unit/engine/smoke-and-bees-environmental.test.ts`: "observation folds an active wildfire event into the smoke readout" |
+| L-03 / O-02 | Low | Implemented and verified | `projectWeatherView` and `apiaryQuality` publish `smokeIndex: null` plus `smokeBasis: 'work-window seam not enabled'` when the seam is absent | `tests/unit/engine/smoke-and-bees-environmental.test.ts`: "fresh observation publishes a null smoke index with a basis note" |
+| L-04 | Low | Implemented and verified | `tools/livestock/apiary.ts` description documents extraction as indoor/not work-window gated; `manageBeesExtraction` and harvest results publish `smokeTaintPct`; H-01 makes harvest timing change the remaining colony taint | `tests/unit/engine/smoke-and-bees-environmental.test.ts`: "extraction quote surfaces the colony smoke taint", "harvesting clears the colony taint with the extracted share" |
+| L-05 / P-02 | Low | Implemented (accepted design decision) | No catalog rebalance: the lens is retained as a grade-quality/consequence lens (documented in [README.md](README.md) and stage 07) | n/a (product decision) |
+| B-01 / I-01 | Info | No change required | `engine/bin-entry.ts#recordBinEntry` remains grain-only `smoke_damaged`; honey uses `smokeTaintPct` → `honeyGrade` | source-verified |
+
+Intentional deterministic-value shift: `workWindowForDay` now returns
+calibrated smoke indices for every seed (seed 1 day 1: 42 → 19). This is the
+calibration fix itself, not a golden drift; no golden/reference hashes were
+regenerated.

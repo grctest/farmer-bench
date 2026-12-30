@@ -1,90 +1,149 @@
-# Findings and fixes — `neighbour-orchard` (Orchard Ridge)
+# Findings and fixes — neighbour-orchard (Orchard Ridge)
 
-All findings below were independently re-derived from the **current** source on seed `farmbench-audit-neighbour-orchard-2026-12-18`, ruleset `standard`, default home-place opening, 365-day horizon. Every claim is **source-verified** (current file/symbol). No runtime probe was performed, so no finding asserts that a dispatcher path succeeded or failed at runtime. Prior files in this folder were read only as historical leads and were not used to establish current status.
+Re-derived from the current source snapshot on 2026-12-30. No runtime probe was run; every finding is **source-verified** (static source read or static schema validation), not runtime-probed. Severity per the audit rubric: Critical = core-loop blocker/state corruption/harness crash/money mint; High = advertised capability dead, materially misleading, economically exploitable or major compliance gap; Medium = partial mechanic, hidden state or material agent friction; Low = localized schema/document/helper drift.
 
-Severity scale (from the prompt): **Critical** = core-loop blocker, state corruption, harness crash or money mint; **High** = advertised capability dead, materially misleading, economically exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
+## Remaining-caveat re-verification (from the prompt notes)
 
-## Severity summary
+| Caveat | Current status | Evidence |
+|---|---|---|
+| NO-M1 lend/return mints unbounded cash and standing | **open** | `share_equipment` credits `customWorkRevenueCents(5000, condition/100)` on lend; `return_equipment` closes the loan and adds +5 standing if not overdue (due = 30 days). No once-per-loan key or cooldown; `onLoanTo` is never read by scheduler/capacity. See OR-01 |
+| NO-M2 borrowing charges cash and delivers no machine | **open** | `share_equipment direction=borrow` debits the fee and writes an `on_loan` record; the machine list is only changed when `direction === 'lend'`. See OR-02 |
+| NO-M3 bare neighbour id reports a fabricated neutral score | **open** | `get_reputation({counterpartyId:'neighbour-orchard'})` misses the `neighbour:` prefix and returns `defaultCounterpartyReputation()` (score 50, band neutral) even after standing moves. See OR-03 |
+| NO-M4 pre-spray drift check ignores which field is sprayed | **partially closed, still open** | `spray_field` now passes the field's `cropStand.cropId` into `driftComplaintRisk`, and label checks now use `sprayDriftGeometryForField` (field weather). But `driftComplaintRisk` takes no field/position, uses `windDirectionDeg + 180` against a documented "wind blows toward" value, and both `sprayDriftGeometryForField` and `pricedSprayStandingMultiplier` target the global `nearestSensitiveNeighbour` (the creek at 0.4 km), not the orchard at 1.2 km east. See OR-04/OR-10 |
 
-| ID | Severity | Title | Stage(s) | Status |
-|---|---|---|---|---|
-| `NO-M1` | **Critical** | Lend/return equipment loop mints unbounded cash and standing | 3, 4, 7 | Open (re-verified) |
-| `NO-M2` | **High** | Borrowing equipment charges cash but delivers no machine | 3, 4, 7 | Open (re-verified) |
-| `NO-M3` | **Medium** | `get_reputation` with the bare neighbour id reports a fabricated neutral score | 1, 5 | Open (re-verified) |
-| `NO-M4` | **Medium** | Pre-spray drift check (advisory and hard hold) ignores which field is sprayed | 4, 5 | Open (re-verified) |
-| `NO-L1` | **Low** | Drift complaint chain reports the nominal delta, not the applied one | 5 | Open (re-verified) |
-| `NO-L2` | **Low** | Drift chain labels the sale-price multiplier as a terms multiplier | 5 | Open (re-verified) |
-| `NOR-A1` | **Low** | `sensitive_crop` changes drift exposure but not price/terms (documentation drift) | 4 | Low clarification |
+## Ranked findings
 
----
+### OR-01 — Critical — Equipment lend/return is an unbounded cash and standing mint
 
-## `NO-M1` — Critical: lend/return equipment loop mints unbounded cash and standing
+- **Where:** `src/farmbench/tools/registry/community.ts#communityToolEntries` (`share_equipment` order 86, `return_equipment` order 86.5); `src/farmbench/engine/ancillary-income.ts#customWorkRevenueCents`; `src/farmbench/engine/scheduler/capacity.ts` (no `onLoanTo` filter).
+- **Evidence:** `share_equipment` pays `min(5000, customWorkRevenueCents(5000, condition/100))` into `custom_work`/`cash` and sets `onLoanTo`; `return_equipment` sets `status:'returned'` and, if not overdue, credits `+5` neighbour standing. Nothing prevents lend → return → lend in the same phase/day; `onLoanTo` is only read by the tool itself and `invariants-community.ts#assertCommunityEquipmentLoans`, not by scheduler/capacity, so the machine also remains usable while "lent".
+- **Impact:** unbounded cash (up to ~5,000c per cycle, bounded only by rounds/calls), and standing to 100 in ten cycles; the machine is never actually removed from capacity.
+- **Fix:**
+  1. In `share_equipment`, make a lend remove the machine from scheduling capacity (have `scheduler/capacity.ts` / `work-orders.ts` resource resolution reject machines with `onLoanTo !== undefined`).
+  2. Key the fee once per loan (e.g. post at loan creation only, and require the loan to have existed for a minimum period or post the fee on return with an idempotent ledger key `equipment-share:<loanId>`), and reject a lend on a machine with an open or recently returned loan (`MACHINE_ON_LOAN` / a new `LOAN_COOLDOWN`).
+  3. Make the return standing gain one-shot per loan (`standingGain` stamped on the loan, only for a loan that was actually lent for ≥1 day, not the same-day round trip), and cap daily standing gain per neighbour.
+- **Regression — positive:** a single lend then return on a later day yields the published fee exactly once and +5 standing once; the machine is unavailable to work orders while `onLoanTo` is set; a second lend while open or within the cooldown returns `MACHINE_ON_LOAN`/`LOAN_COOLDOWN` and leaves state unchanged.
+- **Regression — negative:** a helper that tries lend→return→lend in the same day must not increase cash, must not raise standings, and must not result in an open loan; a machine with `onLoanTo` must not be bound to a new work order.
 
-- **Evidence (source-verified):** `src/farmbench/tools/registry/community.ts#share_equipment` (~1172–1287) pays `feeCents` on every `direction === 'lend'` call through `#applyCashLedger` (~188–212) with `accountId: 'custom_work', direction: 'credit'`, which debits `cash` — income is created with no inventory, receivable or expense consumed. It stamps `onLoanTo: neighbourId` and persists a `CommunityEquipmentLoan` whose id is `LOAN-EQUIP-<neighbour>-<year>-<day>-<loans.length+1>` (~1246), so repeated cycles get unique ids. `#return_equipment` (~1298–1380) clears `onLoanTo`, marks the loan `returned`, and grants `+5` standing through `#mirrorNeighbourStanding` (~162–174) whenever the return is not overdue (same-day return qualifies). `src/farmbench/engine/state/invariants-community.ts#assertCommunityEquipmentLoans` (~145–197) forbids only *duplicate open* loans on a machine; after a return the same machine can be lent again. There is no per-day/per-season cycle cap and no real-use marker. One `lend → return` pair therefore yields `+feeCents` cash and `+5` persisted neighbour standing with no economic source, repeatable without limit inside a single day.
-- **Why Critical:** money mint plus unbounded reputation growth from a self-contained tool loop; corrupts cash, NAV and every standing-derived price for this stakeholder.
-- **Exact fix:** in `src/farmbench/tools/registry/community.ts#share_equipment`, derive the loan id from a stable engine key (`LOAN-EQUIP-<neighbour>-<year>-<day>-<machineId>`) and refuse a repeat with a specific `DUPLICATE_LOAN` code before any cash move; grant standing only through a `community.ts` helper that mirrors the **applied** (post-clamp) delta. In `#applyCashLedger`, require a real economic source for `custom_work` (consume a booked receivable or work-order completion) instead of posting a bare revenue/credit pair. Publish a bounded `MAX_EQUIPMENT_SHARE_CYCLES_PER_MACHINE_PER_YEAR` in `community.ts` and enforce it in both handlers. Register `DUPLICATE_LOAN` in `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES`.
-- **Positive regression:** lend the tractor on day 10, return on day 12 → `+fee` cash once and `+5` standing, both visible in `get_reputation('neighbour:neighbour-orchard')`; a second lend of the same machine that day returns `DUPLICATE_LOAN` with unchanged cash, standing and loans.
-- **Negative regression:** an overdue return grants 0 standing and no cash; a `borrow` direction never credits cash to the farm; an invariant sweep after each cycle passes.
+### OR-02 — High — `share_equipment direction=borrow` charges cash and delivers no machine
 
-## `NO-M2` — High: borrowing equipment charges cash but delivers no machine
+- **Where:** `src/farmbench/tools/registry/community.ts#communityToolEntries` (`share_equipment`).
+- **Evidence:** For `direction === 'borrow'`, the handler requires `machineId` to be one of the **farm's own** machines (`state.machinery.machines.find`), debits `feeCents`, and stores a loan with `direction:'borrow'`, but the only machinery mutation is `direction === 'lend' ? {...candidate, onLoanTo: neighbourId} : candidate`. No machine is added, and the "borrow" machine is the farm's own machine id. `return_equipment` gives +5 standing.
+- **Impact:** misleading advertised capability; the agent pays cash for nothing (and gets a standing gain only via the separate return quirk).
+- **Fix:** In `share_equipment`, either (a) implement borrowing by adding a temporary machine/loan record into the fleet with a `onLoanFrom` marker, a published capacity/condition, included in scheduler capacity until `return_equipment` removes it; or (b) refuse `borrow` with a specific `CAPABILITY_UNSUPPORTED`/`BORROW_UNAVAILABLE` code and `enablingTool` without debiting cash. Update the tool description to match whichever is implemented.
+- **Regression — positive:** after a borrow, `state.machinery.machines` contains a machine flagged as borrowed and scheduler capacity counts it; returning removes it and posts any condition/loss; borrowing debits only the published fee.
+- **Regression — negative:** a borrow response must never leave `cashCents` reduced without a new capacity record; an unsupported borrow returns a specific code with unchanged state.
 
-- **Evidence (source-verified):** `src/farmbench/tools/registry/community.ts#share_equipment` (~1213–1259): `direction === 'borrow'` goes through `#applyCashLedger(..., 'custom_work', 'debit')`, which credits the expense and debits `cash` (a real charge), and appends a `CommunityEquipmentLoan` with `direction: 'borrow'`. Only the `direction === 'lend'` branch stamps `machine.onLoanTo` (~1255–1259); the borrow branch adds no machine to `state.machinery.machines`. `src/farmbench/engine/state/invariants-community.ts#assertCommunityEquipmentLoans` (~174–187) requires a machine marker only for `lend` loans. A source-wide search shows `onLoanTo` is read only by that invariant and presentation code, never by `src/farmbench/engine/scheduler/capacity.ts` eligibility predicates. So the farm pays the published rate and receives no bindable machine, and a lent machine remains bindable to the farm's own work orders.
-- **Why High:** advertised capacity is dead and paid for; materially misleading and economically exploitable (lend a machine, keep using it, collect the rate). Same defect family as neighbour-farmer `NF2026-02` (High).
-- **Exact fix:** in `src/farmbench/tools/registry/community.ts#share_equipment`, for `direction === 'borrow'` append a deterministic borrowed `MachineState` (`BORROWED-<neighbour>-<machineId>-<year>-<day>`, condition from the loan, a `borrowedFrom` marker) and remove it in `#return_equipment`; extend `#assertCommunityEquipmentLoans` to require that borrowed machine's presence while its loan is open and absence after return. In `src/farmbench/engine/scheduler/capacity.ts`, add `&& machine.onLoanTo === undefined` to every machine-eligibility predicate used by slot computation and auto-dispatch, and admit borrowed machines.
-- **Positive regression:** borrow → `get_machine_status` shows a bindable borrowed machine and `activate_work_order` can bind it; lending the tractor removes it from the farm's bindable set.
-- **Negative regression:** borrow with `cashCents < feeCents` returns `INSUFFICIENT_FUNDS` with no loan and no machine; return removes exactly the borrowed machine and leaves the owned fleet unchanged.
+### OR-03 — Medium — `get_reputation('neighbour-orchard')` reports a fabricated neutral score
 
-## `NO-M3` — Medium: `get_reputation` with the bare neighbour id reports a fabricated neutral score
+- **Where:** `src/farmbench/tools/registry/community.ts#communityToolEntries` (`get_reputation`).
+- **Evidence:** The prefixed branch handles only ids starting `neighbour:`. A bare `neighbour-orchard` falls through to `getCounterpartyReputation(state, 'neighbour-orchard')`, which is absent from `state.reputation.counterparties` (seeded keys are `neighbour:<id>`), so `defaultCounterpartyReputation()` is returned: `score: 50`, `band: 'neutral'`, `lastReason: 'no history'`.
+- **Impact:** an agent that reads the catalog id naturally gets a hidden-state wrong answer (silent, not an error), directly contrary to "hidden standing change is agent friction".
+- **Fix:** In the `get_reputation` handler, if `counterpartyId` is non-empty and not prefixed, try `findNeighbour(state, counterpartyId)` and resolve through the community path (mirroring the prefixed result), or return a specific `UNKNOWN_COUNTERPARTY` with `enablingTool: 'get_community'` when no neighbour/reputation key exists.
+- **Regression — positive:** `get_reputation({counterpartyId:'neighbour-orchard'})` after a complaint returns the persisted standing (e.g. 44), `band:'neutral'`, and the community multipliers; `get_reputation({counterpartyId:'neighbour:neighbour-orchard'})` and the bare form agree.
+- **Regression — negative:** an unknown id returns `UNKNOWN_COUNTERPARTY` (or an explicit no-history response with a hint), never a plausible neutral score presented as if measured.
 
-- **Evidence (source-verified):** `src/farmbench/tools/registry/community.ts#get_reputation` (~437–475) returns real persisted standing only when `counterpartyId.startsWith('neighbour:')`. A bare `neighbour-orchard` falls through to `src/farmbench/engine/reputation.ts#getCounterpartyReputation` (~135–147), which returns `defaultCounterpartyReputation()` (score 50, band `neutral`, `lastReason: 'no history'`) for any unseen key. `src/farmbench/engine/scenario.ts#buildStartingState` (~811–815) seeds the graph with `neighbour:neighbour-orchard`, not `neighbour-orchard`. An agent that follows the catalog id therefore sees a stable-looking 50 that never moves after a complaint or trade.
-- **Why Medium:** hidden/misleading state — the observation surface silently fabricates a score rather than disclosing the canonical key.
-- **Exact fix:** in `src/farmbench/tools/registry/community.ts#get_reputation`, call `findNeighbour(state, counterpartyId)` before the generic fallback and route a found neighbour through the existing prefixed branch; echo the canonical `neighbour:<id>` key in `data`. In `src/farmbench/engine/reputation.ts#getCounterpartyReputation`, normalize ids beginning `neighbour-` to `neighbour:<id>` as a defensive backstop, and return `UNKNOWN_NEIGHBOUR` rather than a fabricated record for neighbour-shaped ids that do not resolve.
-- **Positive regression:** `get_reputation(counterpartyId: 'neighbour-orchard')` returns the same `standing`, `band`, `complaints` and `termsMultiplier` as `get_reputation('neighbour:neighbour-orchard')`, and both move after a filed drift complaint.
-- **Negative regression:** a genuinely unknown counterparty still returns the neutral 'no history' record (or a specific unknown code) and a non-neighbour counterparty such as `elevator` is unchanged.
+### OR-04 — High — Drift risk direction is inverted and field-independent; label/standing geometry targets the global nearest neighbour
 
-## `NO-M4` — Medium: pre-spray drift check ignores which field is sprayed
+- **Where:** `src/farmbench/engine/community.ts#driftComplaintRisk`; `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (`spray_field`); `src/farmbench/engine/crop-interventions.ts#sprayDriftGeometryForField`; `src/farmbench/tools/work-order-planning.ts#pricedSprayStandingMultiplier`; `src/farmbench/engine/observe-views.ts` (`sprayStop`).
+- **Evidence:**
+  - `weather.ts#DailyWeather` documents `windDirectionDeg` as "Direction the wind blows toward". `driftDepositionFactor` uses it directly (correct), but `driftComplaintRisk` computes `downwindDeg = (windDirectionDeg + 180) % 360` and awards alignment to neighbours on the upwind side.
+  - `driftComplaintRisk` has no field parameter; `spray_field` passes only the field's crop id. Two fields on opposite sides get the same risk.
+  - `sprayDriftGeometryForField` and `pricedSprayStandingMultiplier` call `nearestSensitiveNeighbour(state)`, which for the default catalog selects `neighbour-creek` (0.4 km, south) rather than `neighbour-orchard` (1.2 km, east). The label buffer/direction check and the spray-bill standing multiplier therefore use the wrong neighbour for a field near the orchard.
+  - `get_drift_risk` accepts `fieldId` but passes it only to `waterSetbackGate`.
+- **Impact:** the pre-spray hold/continue gate and the per-field label "wind toward sensitive" verdict are wrong for the orchard's geometry; a spray blowing toward the pumpkin crop can proceed while a spray blowing away can be held; complaints are scaled by inverted risk (the actual seeded deposition factor remains correct).
+- **Fix:**
+  1. In `community.ts#driftComplaintRisk`, drop the `+180`: compare the neighbour bearing to `windDirectionDeg` directly (match `weather.ts#DailyWeather` and `driftDepositionFactor`).
+  2. Give `driftComplaintRisk` an optional field/source position (or compute per-field risk in `spray_field` using `sprayDriftGeometryForField` and each exposed neighbour's target point); make `get_drift_risk` derive the crop and nearest exposed neighbour from `fieldId`.
+  3. In `crop-interventions.ts#sprayDriftGeometryForField` and `work-order-planning.ts#labelCheckContext`/`pricedSprayStandingMultiplier`, select the exposed neighbour relative to the field's source location rather than the farm-global `nearestSensitiveNeighbour`.
+- **Regression — positive:** with a seeded day whose wind blows east (`windDirectionDeg=90`), `driftComplaintRisk` ranks the east neighbour (orchard) above the west/north neighbours; a field adjacent to the orchard gets a higher risk and a `windTowardSensitive` true on the label check than a field 2 km away; the pre-spray gate holds when wind blows toward the orchard.
+- **Regression — negative:** the same seeded day's risk for a field on the opposite side must not be identical; `driftComplaintRisk` on a state with only the orchard must produce alignment 1 when wind blows toward east (90°), not 0.
 
-- **Evidence (source-verified):** `src/farmbench/tools/registry/community.ts#get_drift_risk` (~1904–1967) passes `fieldId` only to `#waterSetbackGate`; the risk itself is `driftComplaintRisk(state, {windMs, windDirectionDeg}, sprayedCropId, bufferM)` with no field argument. `src/farmbench/tools/registry/field-work.ts#spray_field` (~392–416) computes its hard `sprayDriftDecision` from the same field-blind `driftComplaintRisk(state, weather, stand.cropId)`. `src/farmbench/engine/community.ts#driftComplaintRisk` (~981–1029) aggregates every drift-exposed neighbour by its catalog `distance_km`/`bearing`, never by the sprayed field's geometry. `neighbour-orchard` (1.2 km east, `sensitive_crop: true`) therefore contributes the same risk to every field. The actual complaint settlement `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints` (~344–437) *does* use `sprayPassGeometry` keyed by `field.id` and per-neighbour bearing/distance. The advisory/hold and the filed consequence can disagree.
-- **Why Medium:** partial compliance mechanic and material agent friction — the agent cannot perceive or plan the field-specific exposure to this sensitive orchard, and the hard gate can hold a field with no real exposure.
-- **Exact fix:** thread the sprayed `fieldId` (and field geometry) into `driftComplaintRisk` and the `spray_field` decision: add an optional `field` parameter, filter to neighbours inside that field's drift footprint, and compute each neighbour's `targetM` from field geometry using the same helper `applySprayDriftComplaints` uses. Have `get_drift_risk` pass `fieldId` into the risk call (not only the setback gate) and publish per-neighbour contributions. Keep `neighbourIsDriftExposed`, `sprayDriftDecision` and `SPRAY_DRIFT_RISK_TOLERANCE` (0.25) unchanged.
-- **Positive regression:** spraying a field 50 m from the orchard with wind toward the east holds with a risk that names `neighbour-orchard`; spraying a distant field with the same crop is allowed with a lower, field-specific risk.
-- **Negative regression:** a field with no drift-exposed neighbour sprays normally, and `get_drift_risk` and the settled complaint identify the same neighbour.
+### OR-05 — Medium — `get_drift_risk` advertises `bufferM` but its exported schema rejects it
 
-## `NO-L1` — Low: complaint chain reports the nominal delta, not the applied one
+- **Where:** `src/farmbench/tools/registry/community.ts#communityToolEntries` (`get_drift_risk`, order 91); `src/farmbench/tools/registry.ts` (`readToolArgKeys` / fallback schema); `src/farmbench/tools/input-schema-fallbacks.ts`.
+- **Evidence:** The description says "bufferM for the planned spray setback to price that mitigation into the advisory risk"; the handler reads `numberArg(input, 'bufferM', 0)`. Static `validateToolArgs(findTool('get_drift_risk'), {crop_id:'pumpkin', bufferM:30})` returns `ok:false`, `must NOT have additional properties`, because `get_drift_risk` has no entry in `TOOL_ARG_KEYS_BY_NAME` and the read-tool surface only keeps allow-listed/`*id` keys.
+- **Impact:** the documented mitigation readout is unreachable through the public schema; agents cannot test a planned buffer before spraying.
+- **Fix:** Add `get_drift_risk` to `TOOL_ARG_KEYS_BY_NAME` (and/or `READ_ARG_ALLOWLIST`) with `['bufferM','buffer_m','cropId','crop_id','fieldId','field_id','windMs','windDirectionDeg','wind_ms','wind_direction_deg']`; also make the handler use `fieldId` to derive the crop and per-field risk.
+- **Regression — positive:** `validateToolArgs(get_drift_risk, {field_id, crop_id, bufferM:30})` passes, and the result's `driftComplaintRisk` is strictly lower than the `bufferM:0` call for the same seed/day.
+- **Regression — negative:** an unknown key is still rejected, and the schema rejects `bufferM:-1` via the numeric bound.
 
-- **Evidence (source-verified):** `src/farmbench/engine/community.ts#recordDriftComplaintAtMagnitude` (~1121, ~1140) computes `standingDelta = complaintStandingDelta('drift', effectiveMagnitude)` and returns it in `DriftComplaintChain` before the standing is clamped. `#recordNeighbourComplaint` (~825–838) applies its own delta and mirrors the *applied* delta (`after - before`) into reputation. At a bound (e.g. orchard standing 8, nominal -12) the persisted/reputation move is -8 while the chain and the observation `complaintChain` (~1495) report -12. The `file_complaint` tool already distinguishes `standingDelta` from `appliedStandingDelta` (registry file ~1644–1672), so the drift chain is the outlier.
-- **Exact fix:** in `#recordDriftComplaintAtMagnitude`, compute `standingDelta` from the neighbour's standing before and after the `#recordNeighbourComplaint` call, and have `#complaintChain` (community.ts ~1495) consume the same applied value (return it from `recordNeighbourComplaint` in a shared result).
-- **Positive regression:** two prior complaints put the orchard at standing 8; the next drift complaint's chain and `get_observation` both show `standingDelta: -8`, matching the NAV and reputation movement.
-- **Negative regression:** a mid-range complaint reports the full nominal delta and the observation equals the ledger standing change.
+### OR-06 — Medium — Non-community standing writers desync the reputation graph
 
-## `NO-L2` — Low: drift chain labels the sale-price multiplier as a terms multiplier
+- **Where:** `src/farmbench/engine/coop-system.ts` (lines around 310, 774), `src/farmbench/tools/registry/finance.ts` (co-op leave), `src/farmbench/engine/finance.ts#applyCustomWorkStandingHit`, `src/farmbench/engine/diversified-enterprises.ts` (agritourism), `src/farmbench/tools/registry/animal-care.ts` (rehome), `src/farmbench/engine/community.ts#applySecurityAlarmInvestigationEffect`.
+- **Evidence:** These call `adjustNeighbourStanding` (or mutate `neighbour.standing` directly) without the `recordCommunityReputation` mirror. `get_reputation('neighbour:<id>')` still shows the live `neighbour.standing` (it overrides `score`), but the graph record's `score`/`lastReason` go stale and `get_reputation()` no-args `reputationReport` lists the stale values.
+- **Impact:** the same neighbour has two durable readings; agents comparing `get_reputation()` (graph) with `get_community` (state) can see contradictory standing.
+- **Fix:** centralise the write: have `community.ts#adjustNeighbourStanding` mirror through `recordCommunityReputation` when the state carries a reputation graph (or export/ use a single `applyNeighbourStanding` helper from all these callers). Add an invariant in `assertCommunity` (or `assertReputation`) that for every neighbour with a seeded key, `counterparties['neighbour:'+id].score === standing`.
+- **Regression — positive:** after a co-op departure / agritourism stay / rehome, both `get_community` and `get_reputation()` report the same standing.
+- **Regression — negative:** a zero-delta call does not create or change the mirror; unknown neighbour ids are not added to the graph.
 
-- **Evidence (source-verified):** `src/farmbench/engine/community.ts#recordDriftComplaintAtMagnitude` (~1142) sets `chain.termsMultiplier = communityStandingMultiplier(standing)`, which is the **sale-price** multiplier (0.95 + standing/1000, ~144–146). The distinct **buy-terms** multiplier is `communityTermsMultiplier` (~152–155). The `DriftComplaintChain` field is named `termsMultiplier` (~1062), so it publishes the sale-price number under a terms label.
-- **Exact fix:** add `priceMultiplier: communityStandingMultiplier(standing)` and set `termsMultiplier: communityTermsMultiplier(standing)` in the chain (or rename the field to `priceMultiplier` and update all readers found by grepping `termsMultiplier` on `DriftComplaintChain`). Keep both numeric formulas unchanged.
-- **Positive regression:** a chain at standing 38 reports `priceMultiplier: 0.988` and `termsMultiplier: 1.012`.
-- **Negative regression:** standing 50 reports both multipliers as exactly `1.000`.
+### OR-07 — Critical — `trade_with_neighbour` round-trip arbitrage and standing pump
 
-## `NOR-A1` — Low: `sensitive_crop` changes drift exposure but not price/terms
+- **Where:** `src/farmbench/tools/registry/community.ts#communityToolEntries` (`trade_with_neighbour`, order 85); `src/farmbench/engine/community.ts#communityStandingMultiplier` / `#communityTermsMultiplier`.
+- **Evidence:** The buy price is `basePrice × communityTermsMultiplier(standing)`; the sell price is `basePrice × communityStandingMultiplier(standing)`. Because `communityTermsMultiplier(s) = 1 − (s−50)/1000` and `communityStandingMultiplier(s) = 0.95 + s/1000`, they diverge whenever `s > 50`: at s=100, buy = 0.95×, sell = 1.05×. Each buy adds +1 standing and each sale +2 (`mirrorNeighbourStanding`), and there is no per-day/quantity/neighbour cap or once-key, so a buy-then-sell of the same non-bushel product to the same orchard is profitable and pumps standing every round.
+- **Impact:** unbounded money from the neighbour and a trivial race to standing 100 → maximum discount/premium and +20,000c NAV; invalidates any economic comparison.
+- **Fix:** Post one persisted neighbour quote with a spread (buy ≥ sell at equal standing), e.g. buy = `base × (1 + spread) / standingMultiplier` or use a published `NEIGHBOUR_TRADE_SPREAD` and prevent buy/sell of a lot bought from the same neighbour on the same day (inventory provenance); make standing gain one-time per neighbour/day (`lastInteraction` guard) and cap it; limit route to products the neighbour actually produces (orchard: pumpkin/forage) and add a daily quantity/value cap; key the trade ledger once per `(year, day, neighbour, product, action)`.
+- **Regression — positive:** at any standing the buy quote is ≥ the sell quote; a same-day buy-and-sell of the same product loses the spread and does not move standing twice; a daily cap is enforced; ledger keys prevent replay.
+- **Regression — negative:** a two-sided round trip cannot end with higher cash than it started, and standing after 100 calls remains at the daily cap; a replayed call with the same key posts nothing.
 
-- **Evidence (source-verified):** `neighbour-orchard.sensitive_crop: true` raises drift sensitivity (`src/farmbench/engine/community.ts#driftComplaintRisk` ~1000–1007) and forces `neighbourIsDriftExposed` true (~892–911), but trade price/terms use the same `communityStandingMultiplier`/`communityTermsMultiplier` as any other neighbour (`src/farmbench/tools/registry/community.ts#neighbourPriceCents` ~176–186). `lat.md/community-welfare.md` documents sensitivity as a complaint-risk input only, so this is documentation/UX drift rather than a live defect.
-- **Exact fix:** either state explicitly in the `get_community`/`trade_with_neighbour` descriptions that sensitivity affects complaint risk, not price, or add a published small sensitivity term to `communityTermsMultiplier` with a corresponding catalog constant. Do not change the drift formulas.
-- **Positive regression:** a drift event beside the orchard docks more standing than beside a non-sensitive farm at equal distance.
-- **Negative regression:** a no-drift trade with the orchard is priced identically to another farm at the same standing.
+### OR-08 — Medium — `trade_with_neighbour` accepts `counterparty_id` but ignores it
 
----
+- **Where:** `src/farmbench/tools/input-schema-fallbacks.ts` (`TOOL_ARG_KEYS_BY_NAME.trade_with_neighbour`), `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES`, `src/farmbench/tools/registry/community.ts#communityToolEntries` (order 85).
+- **Evidence:** The fallback alias surface advertises `counterparty_id`; `normalizeToolArgKeys` maps it to `counterpartyId`; the handler reads only `neighbourId`/`neighbour_id`. Static validation accepts the call; the handler then returns `UNKNOWN_NEIGHBOUR` with the empty id.
+- **Impact:** a schema-valid call using the documented alias fails with a misleading error.
+- **Fix:** Either add `'counterparty_id'` to the handler's `stringArgAny(input, 'neighbourId', 'neighbour_id', 'counterparty_id')` (and the same for the other neighbour tools that list `counterparty_id`), or remove `counterparty_id` from the fallback surface. Adding it in `stringArgAny` is the minimal fix and keeps parity with `get_reputation`.
+- **Regression — positive:** `trade_with_neighbour({action:'buy', counterparty_id:'neighbour-orchard', ...})` resolves the orchard.
+- **Regression — negative:** an unknown `counterparty_id` returns `UNKNOWN_NEIGHBOUR` with that id.
 
-## Resolved since prior audit (do not re-report as open)
+### OR-09 — Low — `Observation.externalities.community` type omits runtime fields
 
-Re-verified against current source; the prompt's post-remediation notes and the concrete code were checked, and these are **not** counted as open findings:
+- **Where:** `src/farmbench/engine/observe.ts` (the `externalities.community` type) vs `src/farmbench/engine/community.ts#communityObservationBlock`.
+- **Evidence:** The runtime object supplies `standingLedger`, `donationRules`, `intake`, `equipmentLease` etc.; the declared type lists only `averageStanding`, `band`, `neighbourCount`, `donationCount`, `intakeRemainingUnits`, `complaintChain`.
+- **Impact:** JSON consumers see the fields; TypeScript consumers and the generated API type do not (silent narrowing/documentation drift).
+- **Fix:** Extend the `externalities.community` type in `observe.ts` to match `communityObservationBlock` (or have it reference `ReturnType<typeof communityObservationBlock>`); keep ids/bounds consistent.
+- **Regression — positive:** a type-level test can read `observation.externalities.community.standingLedger` and it compiles; a runtime test's `standingLedger` matches `get_community().neighbours`.
+- **Regression — negative:** the observation still omits the fields when the seam is absent (no synthesis of absent data).
 
-1. **Per-role wage bands, overtime multiplier, `orderHours = 0` at Night** — `src/farmbench/engine/workforce.ts`, `labor-system.ts`, `work-windows.ts`, `scheduler/capacity.ts` were read; current summaries in `lat.md/machinery-labor.md` and `lat.md/finance-night.md` match. Not part of this stakeholder's loop.
-2. **Named-lessor standing in NAV** — `src/farmbench/engine/reputation.ts#landlordReputationKey` (~161–177) resolves the active agreement's `landlordId`; `scenario.ts#buildStartingState` stamps `NAMED_LANDLORD_ID` (~573); `scoring.ts#environmentalQualityBreakdown` (~657–660) prices the resolved key. `negotiate_lease` in the community registry uses `landlordReputationKey(state, leaseId)` (~1724) — live, not write-only. (The lessor is `landlord-hansen`, not this stakeholder.)
-3. **Supplier/buyer standing and certification gates** — `reputation.ts#recordInputSupplierStanding` (~390–420), `#recordProcessorStanding` (~307–337), `buyer-standing.ts#regulatorComplianceFactor` (per scoring.md), `certifications.ts#certificationRecordsComplete` are present with live callers. Out of direct scope for `neighbour-orchard`.
-4. **`FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` and `MAX_SPEND_AUTHORITY_CENTS`** — present in `delegation.ts` and used by the current dispatch/delegation path (per prompt notes); not an orchard interaction.
-5. **`regulatorStandingView` on the observation path** — `reputation.ts#regulatorStandingView` (~492–515) is consumed in `observe-views.ts`; source-confirmed.
-6. **Drift complaint chain and spray hold are live** — `crop-interventions.ts#applySprayDriftComplaints` → `community.ts#recordDriftComplaintAtMagnitude` → `#recordNeighbourComplaint`; `field-work.ts#spray_field` holds above `SPRAY_DRIFT_RISK_TOLERANCE`. The *field-blind geometry* limitation is `NO-M4`, and the *delta/multiplier reporting* limitations are `NO-L1`/`NO-L2`; neither is a "chain is dead" claim.
-7. **Standing/price/terms are read from persisted state, not caller labels** — `trade_with_neighbour` uses `findNeighbour(state, id).standing` (registry ~891, ~924–928, ~1030–1036) and `neighbourPriceCents` (~177–186). No caller-forged band is accepted. (The bare-id fabricated *default* is `NO-M3`.)
+### OR-10 — Low — `pricedSprayStandingMultiplier` uses the farm-global nearest sensitive neighbour
 
-The current tree's `COUNTERPARTY` table has no static `neighbour-orchard` key; that is by design — neighbour identity is the catalog row plus the dynamic `neighbour:<id>` reputation key (documented in `scenario.ts#buildStartingState`), and the catalog record is exact.
+- **Where:** `src/farmbench/tools/work-order-planning.ts#pricedSprayStandingMultiplier` / `#sprayBillPricing`.
+- **Evidence:** It returns `communityStandingMultiplier(nearestSensitiveNeighbour(state)?.standing ?? 50)`; the helper is not field-scoped, so an orchard complaint never prices a spray affecting orchard-adjacent fields unless the orchard becomes the global nearest sensitive neighbour. The result is labelled advisory (`settlementInput: false`).
+- **Impact:** low (advisory only) but misleading in the field context; overlaps OR-04.
+- **Fix:** Accept a field id/target neighbour and resolve the exposed neighbour for that field (source-point-based), consistent with OR-04.
+- **Regression — positive:** spraying a field near the orchard uses the orchard's standing; a field near the creek uses the creek's.
+- **Regression — negative:** with no exposed neighbour the multiplier is exactly 1.
 
-Nothing in this audit was written to source, tests, catalogs, config or `lat.md/`.
+### OR-11 — Low — Migration fallback schema over-exposes unrelated keys on community mutations
+
+- **Where:** `src/farmbench/tools/registry.ts` (`mutationToolArgKeys` / `fallbackArgKeysFor`), `src/farmbench/tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS`.
+- **Evidence:** Static introspection shows `share_equipment`, `donate`, `file_complaint`, `respond_to_complaint` schemas carrying hundreds of unrelated keys (`PPE`, `VRI`, `manureKg`, …). This is the documented provisional migration surface; the handler/ignored-argument policy needs to stay clean.
+- **Impact:** low — schema noise and prompt-budget cost; a schema-driven provider can emit keys the handler ignores (the ignored-arg policy catches them only in audit mode).
+- **Fix:** Add per-tool handler surfaces for these community tools or narrow the fallback to the recorded keys before the migration ends; keep the `ignoredArgPolicyReport` check green.
+- **Regression — positive:** the community schemas list only their handler/required-alias keys; `ignoredArgPolicyReport` has no unclassified keys.
+- **Regression — negative:** a schema still rejects unknown typos while admitting every documented alias.
+
+### OR-12 — Low — `neighbourReputationKey` is exported but has no caller
+
+- **Where:** `src/farmbench/engine/community.ts#neighbourReputationKey`.
+- **Evidence:** The helper returns `neighbour:${neighbourId}` but has exactly one occurrence in `src/` (its own declaration). The key is built independently in `reputation.ts#recordCommunityReputation` (`\`neighbour:${neighbourId}\``) and `community.ts` callers go through that function.
+- **Impact:** low — a single-source key helper that is not wired; a future caller could drift from the key format.
+- **Fix:** Use `neighbourReputationKey` inside `reputation.ts#recordCommunityReputation` (import it, or move the helper to `reputation.ts` where the key format lives) so the key has one authority.
+- **Regression — positive:** `recordCommunityReputation(state, 'neighbour-orchard', …)` writes exactly `neighbourReputationKey('neighbour-orchard')`.
+- **Regression — negative:** a random string id cannot construct a non-canonical key.
+
+## Findings summary
+
+| ID | Severity | Stage | Summary |
+|---|---|---|---|
+| OR-01 | Critical | 03/04/06 | Equipment lend/return unbounded cash + standing mint; lent machine stays usable |
+| OR-07 | Critical | 04/07 | Neighbour trade round-trip arbitrage + standing pump |
+| OR-02 | High | 03 | Borrow pays cash and delivers no machine |
+| OR-04 | High | 03/04 | Drift risk direction inverted; pre-spray risk field-independent; label/standing geometry uses global nearest neighbour |
+| OR-03 | Medium | 02/05 | Bare neighbour id reports fabricated neutral reputation |
+| OR-05 | Medium | 01/03 | `get_drift_risk` rejects advertised `bufferM`; `fieldId` unused for risk |
+| OR-06 | Medium | 05/06 | Reputation graph desync from non-community standing writers |
+| OR-08 | Medium | 01/03 | `trade_with_neighbour` accepts `counterparty_id` but ignores it |
+| OR-09 | Low | 05 | Observation `community` type omits runtime `standingLedger` etc. |
+| OR-10 | Low | 04/05 | `pricedSprayStandingMultiplier` uses global nearest sensitive neighbour |
+| OR-11 | Low | 01 | Migration fallback schema over-exposes unrelated keys |
+| OR-12 | Low | 01/05 | `neighbourReputationKey` exported with zero callers; key format duplicated |

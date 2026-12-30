@@ -1,0 +1,10 @@
+[baseline] setup {"warmStart":"day 100","zonesRemoved":true,"fieldId":"F-001","acres":40,"needUnits":1340000,"plantPower":"utility_tractor_75","plantImplement":"planter_8row","combine":"combine_class7","cornHeader":"corn_header_8row"}
+[baseline] order_seed {"code":"PARTIAL_FILL","quantity":1340000}
+[baseline] seed_ready {"day":102,"onHand":1340000,"needUnits":1340000}
+[baseline] configure_planter {"code":"OK"}
+[baseline] plant_field {"attempt":0,"day":102,"code":"OK"}
+[baseline] stand_ready {"day":103,"standReady":true,"stage":"emergence"}
+[baseline] baseline_spray_attempt {"code":"PRECONDITION_FAILED","data":{"fieldId":"F-001","operation":"spray","code":"WORK_WINDOW_CLOSED","reason":"SMOKE_RESTRICTED","reasons":["smoke:94"],"enablingTool":"manage_work_windows","day":103,"restartDelayHours":0}}
+[baseline] crop_stage {"day":103,"stage":"emergence"}
+[baseline] crop_stage {"day":133,"stage":"vegetative"}
+[baseline] crop_stage {"day":163,"stage":"flowering"}

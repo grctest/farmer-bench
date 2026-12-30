@@ -1,32 +1,49 @@
-# Gate 5 — Persistent (potato)
+# Gate 5 — Persistent
 
-Verdict: **Partial** [source-verified; no runtime probe].
+**Verdict: Partially functional (source-verified).** Stand, storage quality,
+plow flag, history and receivables survive tick, phase and year boundaries. An
+unharvested potato writes neither a history marker nor a plow obligation (F1).
 
 ## Trace tuple
 
-| Field | Record |
+| Element | Value |
 |---|---|
-| Public tool/action and schema | `plant_field`, `harvest_field`, `store_root_crop`, `sell_spot`, `sign_marketing_contract`, `donate`, `start_work_order` (till) |
-| Registration / availability predicate | phase-gated |
-| Handler | field/storage/market/community handlers |
-| Engine mutation | stand retention, plow flag, lot retention, contract retention, receivable retention |
-| Scheduler/Night caller | `advancePhase` rolls year without clearing state; scheduler carry-over; finance Night |
-| Persisted state | `field.cropStand` (with `plantingYear`), `field.plowRequiredNext`, `field.fieldHistory`, inventory lots with stored year/day, contracts, receivables, ledger |
-| Observation/alert | `plowRequiredAlert`, `contractSettlement`, root-holding alerts, signed-contract deadlines |
-| Recovery action | harvest, till, sale, donation |
-| Buyer/disposal gate | strict contract gate / donation |
-| Ledger/NAV settlement | carried in the same FarmState; NAV recomputed, not reset |
-| Exact source symbol | `clock.ts#advancePhase` (99); `registry-work-order-planting.ts` (occupancy); `field-history.ts#plowObligationFromHistory` (802); `scheduler/carry-over.ts#plowObligationResumeDecision` (70); `crop-quality.ts#advanceStoredCropQuality` (stored ordinal) |
-| Evidence class | source-verified |
+| Public tool/action + schema | `plant_field` · `harvest_field` · `store_root_crop` · `sell_spot` · `settle_specialty_contract` |
+| Registration/availability predicate | `TOOL_REGISTRY`; `plant_field` checks `FIELD_OCCUPIED` and `PLOW_REQUIRED` |
+| Handler | `createPlantingWorkOrder`, `applyHarvestCompletion`, `storeRootCrop`, `sellSpot`, `settleSpecialtyContract` |
+| Engine mutation | `createCropStand`, `applyHarvestCompletion` (writes `fieldHistory`, `plowRequiredNext`), `advanceCropStandTick` (keeps stand across day 365), `writeCarryOverFieldMarker` |
+| Scheduler/Night caller | `crop-completion.ts#advanceFieldCrop` at `day === 365 && phase === 'night'`; `agronomy.ts` Night; `tick.ts#runTick` |
+| Persisted state | `field.cropStand`, `field.fieldHistory`, `field.plowRequiredNext`, `lot.storageQuality` (`storedYearIndex`, `storedDay`), `state.finance.cashCents`, `state.market.receivables` |
+| Observation/alert | `crop:plow_obligation`; `rootHoldingAlerts`; `get_field_status` |
+| Recovery action | `till` (satisfies plow), `configure_root_store`, `plant_field` |
+| Buyer/disposal gate | `settledLotPriceCents`, `potatoOutletGradeDecision` |
+| Ledger/NAV settlement | `postLedgerEntry`, `computeNav` |
+| Exact source symbol + evidence class | `engine/crop-completion.ts#advanceFieldCrop` (day-365 marker + stand retention), `#PLOW_REQUIRED_AFTER_CROPS`, `engine/field-history.ts#plantingRotationQuality`, `engine/scheduler/carry-over.ts#UNHARVESTED_HISTORY_MARKERS` — **source-verified** |
 
-## Survives day 365
+## Evidence
 
-- **Stand.** `advancePhase` only increments year/day/ticks. No code clears `cropStand` at year boundary; a mature potato stand blocks `plant_field` (`FIELD_OCCUPIED`/`ZONE_OCCUPIED`) until harvested (or, for an immature stand, killed to `failed`). `terminate_cover` refuses a healthy non-cover stand. [source-verified]
-- **Plow obligation.** Harvest sets `plowRequiredNext` and the history marker `potato_plow_due`; a follower plant without a completed till is hard-refused (`PLOW_REQUIRED`) and a paused follower is held with `FIELD_NOT_TRAFFICABLE`. A till clears the flag. [source-verified `registry-work-order-planting.ts` lines 1466–1492, `field-history.ts`, `scheduler/carry-over.ts`]
-- **Cellar/cure state.** Lots keep `storedYearIndex`/`storedDay`; elapsed time spans the rollover (`(yearIndex − storedYear) × 365 + day − storedDay`), so decay continues in year 2. [source-verified]
-- **Sample lots, contracts, receivables.** Lot grade and the refusal reason persist on the lot; marketing contracts live in `market.contracts`; specialty contracts in `marketSalePaths`; deferred-pay receivables in the contract/ledger. No rollover reset was found. [source-verified]
+- The `cropStand` is retained across the day-365/year rollover for annual
+  potato (no clearing branch outside perennials/flowers), so a failed stand
+  still blocks re-planting (`FIELD_OCCUPIED`) into the next year.
+  **source-verified.**
+- `applyHarvestCompletion` writes a `fieldHistory` row and, for
+  `PLOW_REQUIRED_AFTER_CROPS` (`potato`, `sugar_beet`), sets
+  `field.plowRequiredNext = true`; the next `plant_field` refuses with
+  `PLOW_REQUIRED` until a `till` work order is completed in the current crop
+  year. **source-verified.**
+- `UNHARVESTED_HISTORY_MARKERS` (carry-over.ts) holds only `pumpkin` and
+  `dry_bean`; `writeCarryOverFieldMarker` is a no-op for potato. `plowRequired`
+  is only set from harvest. **source-verified.**
+- `lot.storageQuality` (`storedYearIndex`, `storedDay`, `storability`,
+  `cellarRotPct`) persists across the year boundary; the Night decay uses
+  `currentOrdinal = yearIndex * 365 + day` versus the stored ordinal, so decay
+  continues in the new year. **source-verified.**
+- Cash/ledger/receivables are written through `postLedgerEntry` and persist in
+  `state`. **source-verified.**
 
-## Does not survive as required
+## Gaps
 
-- **Unharvested carry-over marker.** `UNHARVESTED_HISTORY_MARKERS` lists only `pumpkin` and `dry_bean` (no potato), and the marker family cannot fire for any crop because no planting row is ever written: the only planting-row writer, `withPlantingHistoryQuality`, has no caller; history rows are written by harvest/termination only. `unharvestedCarryoverFitnessFactor` therefore always returns 1 in a normal run. [source-verified `field-history.ts` lines 663–777]
-- A stand left unharvested keeps full growing-crop NAV (`growingCropValueCents` caps progress at 1 and only zeroes a `failed` stage); there is no in-ground rot/frost write-down and the stand never fails at `mature`. [source-verified `crop-valuation.ts#growingCropValueCents`, `crop-kill-gates.ts`]
+- **F1:** no unharvested potato history marker, no plow flag for the unharvested
+  case, so the "field stays consequential next year" persistence is incomplete.
+- **F5:** cure/storability are persisted but there is no persisted cure
+  obligation to enforce.

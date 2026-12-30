@@ -1,32 +1,45 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-**Verdict: Fully functional.**
-
-Payables, receivables, fines and NAV post once across snapshot and replay, and the terminal payout uses one declared basis. No double-post or forgiven-debt path was found in the audited settlement seams.
+- **Verdict: Pass (source-verified).**
+- **Evidence class:** source-verified.
+- **Question:** do payables, receivables, fines and NAV post once across snapshots, replay and terminal payout?
 
 ## Trace tuple
 
-| Item | Evidence |
+| Element | Detail |
 |---|---|
-| Public tool/action and schema | `get_insolvency_status`, `get_upcoming_obligations`, `project_cash_flow`, `get_balance_sheet`, `get_cash_flow_statement`, `close_period`, `file_tax_return`, `pay_estimated_tax` (`src/farmbench/tools/registry/finance.ts#financeToolEntries`, `finance-tax.ts#financeTaxToolEntries`); `get_nav_breakdown` (`observability.ts#observabilityToolEntries`). |
-| Registration and availability predicate | `availableToolsForState`; `file_tax_return` only from `TAX_FILING_WINDOW_START_DAY` (300) and once per crop year (`lat.md/tool-catalog.md`, committed-artifact). |
-| Handler | Finance tool handlers; `get_insolvency_status` publishes `bankruptcyReason` plus `terminalSettlementPayout`. |
-| Engine mutation | `src/farmbench/engine/ledger.ts#postLedgerEntry` (balanced, monotonic `POST-` sequence, once-key short-circuit), `#postCappedLiabilityOnce`, `#payOrAccrue`, `#closePeriod`. |
-| Scheduler/Night caller | `src/farmbench/engine/finance-system.ts#createFinanceSystem` fixed pass order; `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight`, `#covenantsNight`. |
-| Persisted state | `ledger.postings` (with `onceKey`), `ledger.nextPostingSequence`, `finance.cashCents`, `finance.termLoans`, `programsState.applications`/`funds`, `scheduled` items, `market.contracts`. |
-| Observation/alert | `upcomingObligationItems` payable wall; `Observation.cashFlow`; high-severity finance alert when payables exceed cash. |
-| Recovery action | Repay, refinance, sell, file the return, close the period. |
-| Buyer/disposal gate | Lien-aware sale gate (`lienSaleStatusForLot`) keeps pledged lots from settling outside the lien. |
-| Ledger/NAV settlement | `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationBreakdown`, `#terminalSettlementPayout`, `#bankruptcyReason`; `src/farmbench/engine/state/nav.ts#navFor`, `#terminalNavCents`. |
-| Exact source symbols | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#closePeriod`; `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation`, `#upcomingObligationItems`; `src/farmbench/engine/credit.ts#applyOverdraftDistress`; `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`, `#parseSnapshotRow`. |
-| Evidence class | source-verified. |
+| Public tool/action and schema | `close_period`, `file_tax_return`, `repay_term_loan`, `repay_operating_line`, `get_upcoming_obligations`, `get_balance_sheet`, `get_cash_flow_statement`, `get_nav_breakdown`, `settle_elevator`, `sell_spot`, `sell_direct`; `end_phase`/`advance_one_day` advance the clock. |
+| Registration / availability | `tools/registry/finance-tax.ts`, `tools/registry/finance.ts`, `tools/registry/markets*.ts`, `tools/registry/logistics.ts`, `tools/registry/clock.ts`. |
+| Handler | Finance/tax handlers; `finance-system.ts#createFinanceSystem` Night pipeline; `marketing-contracts.ts#settleDueForwardContracts` → `#settleDueCollections` from `market-system.ts`. |
+| Engine mutation | `ledger.ts#postLedgerEntry` (rejects closed-period postings at/before watermark, returns unchanged on existing onceKey), `#postOnceKeyedLedgerEntry`, `accountBalanceCents` derived; `postUncoveredObligation` per-source/year marker; `applyOverdraftDistress` annual fee marker; `settleDueCollections` removes settled scheduled item and posts cash/marketing once; `scoreFarmRun` recomputes NAV. |
+| Scheduler / Night caller | `finance-system.ts` nightly order: `communityComplaintsNight` → `financialLifecyclesNight` → `structuresWearNight` → `insurance...` → payroll → tax audit → lease rent → patronage (day 365) → theft → grants → inspection → disposal → CRP → machinery lease → property tax → upkeep → status notices → interest → `settlementSweepsNight` → consultation/advice/manure/market rhythm → inventory carry → strip trials → `covenantsNight` (which calls `applyOverdraftDistress`). |
+| Persisted state | `ledger`, `finance` (cash/debt/loan due fields), `scheduled` (receivables/payables with `dueYearIndex`), `programsState.applications` markers, `finance.mandatoryPaymentFailure`, `negativeCashDays`, `insolventDays`. |
+| Observation / alert | `upcomingObligationItems` uses absolute `dueYearIndex*365+dueDay`; `namedDeadlines` uses `daysUntilYearDay`; `NOTICE-OVERDRAFT-DISTRESS-*`; `NOTICE-COLLECTION-*`. |
+| Recovery action | `repay_term_loan`/`repay_operating_line` pay real cash once; `settle_elevator` posts realized price only (caller price args ignored). |
+| Buyer / disposal gate | `lienSaleGuard` guards pledged grain sales; bankruptcy blocks further mutation via dispatcher and `endPhase` short circuit. |
+| Ledger / NAV settlement | `computeNav` holding; `forcedLiquidationNav` forced; `scoreFarmRun` uses one fold per basis and bankruptcy authoritative; `terminalNavCents` via `assessNavAcrossStates`; `terminalSettlementPayout` forced-liquidation less clawback/accrued liabilities, gated by liquidation window. |
+| Exact source symbols | `engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`, `#postOnceKeyedLedgerEntry`; `engine/finance/obligations-night.ts#postUncoveredObligation`, `#upcomingObligationItems`; `engine/credit.ts#applyOverdraftDistress`; `engine/finance/lending-night.ts#settlementSweepsNight`; `engine/marketing-contracts.ts#settleDueCollections`; `persistence/snapshot-storage.ts#writeSnapshotImpl`, `#parseSnapshotRow`; `engine/scoring.ts#computeNav`, `#forcedLiquidationNav`, `#terminalSettlementPayout`, `#bankruptcyReason`; `engine/state/nav.ts#navFor`, `#terminalNavCents`; `engine/finance-system.ts#createFinanceSystem`. |
 
-## Proof
-- Once keys are scoped by source and crop year, so the same liability cannot post twice in a year and cannot be forgiven by the year change: `uncoveredObligationOnceKey(source, yearIndex)` = `settlement:uncovered:<source>:<yearIndex>` (`obligations-night.ts`, lines 329-338), consumed by both the application marker and the ledger once key (lines 342-389). Overdraft distress uses `OVERDRAFT_DISTRESS_FEE_MARKER_PREFIX + clock.yearIndex` (`credit.ts`, lines 721-725), charged at most once per crop year.
-- Lease rent posts once per lease, year and due day, with separate once keys for the paid part and the uncovered shortfall (`obligations-night.ts`, lines 391-497).
-- Replay durability: `persistLedgerAndEvents` uses per-run watermarks and content-addressed inserts, and rejects a changed payload for an already committed posting id (`snapshot-storage.ts`, lines 142-230); snapshot reads recompute the canonical hash and reject any mismatch before re-running invariants (`parseSnapshotRow`, lines 338-360).
-- The terminal basis rule is single-sourced: `bankruptcyReason` is authoritative, holding is used only for a completed solvent outcome, and both bases are returned (`scoring.ts`, lines 1291-1367, 1788-1806). `terminalSettlementPayout` is the forced-liquidation settlement and reports its window, clawback and accrued liabilities explicitly (lines 1694-1759); `navFor` tags every value with its basis (`nav.ts`, lines 33-41).
-- `closePeriod` is a watermark, not a destructive reset: `postLedgerEntry` accepts postings after `closedAtTick` (lines 150-168).
+## Settlement durability checks
 
-## Gaps
-None found in the audited settlement seams. The Critical observation fault (F-06-04) does not corrupt settlement, but it can prevent a live provider run from reaching terminal settlement at all, which is recorded in gate 10.
+| Check | Result |
+|---|---|
+| Once-only per year for uncovered obligations | Yes — `UNCOVERED_OBLIGATION_PREFIX:<source>:<yearIndex>` + ledger once key `settlement:uncovered:<source>:<year>` |
+| Once-only overdraft distress fee | Yes — `OVERDRAFT_DISTRESS_FEE_MARKER_PREFIX:<yearIndex>` + credit rating event |
+| Lease rent once per installment | Yes — `settlement:lease-rent:<leaseId>:<yearIndex>:<day>` and uncovered once key |
+| Collections posted once and removed | Yes — `COLLECTION:<item.id>` ledger once key; scheduled item filtered out after posting |
+| Replay/snapshot integrity | `writeSnapshotImpl` canonical hash; `parseSnapshotRow` verifies hash and re-runs invariants; identical tick+hash reuses the row |
+| Closed ledger | `close_period` posts once per year via application marker; `postLedgerEntry` rejects at/before watermark but accepts later ticks |
+| NAV basis rule | `scoreFarmRun` resolves `bankrupt` authoritatively, returns both bases, uses holding only for `completed`, and both opening/terminal share one fold; `navFor` labels basis; `terminalSettlementPayout` is explicitly a forced-liquidation payout |
+| Cross-year payable wall | `upcomingObligationItems` and `namedDeadlines` use absolute year ordinals; `daysUntilYearDay` = `(dueYearIndex - yearIndex)*365 + dueDay - day` |
+| Debt forgiveness at day 365 | None found — `covenantsNight` clears only the one-year `lender_consent:new_debt` and capex funds flag, not debt, loans, payables or interest |
+
+## Caveats
+
+- `postUncoveredObligation` is idempotent per year, not per lifetime: the same source can post once in year 0 and again in year 1 if the obligation recurs. That is the documented annual semantics, not double-posting the same obligation.
+- `terminalSettlementPayout` is intentionally forced-basis while `terminalNavCents` defaults to holding; compare like with like, or pass a non-completed outcome to `terminalNavCents`. This is basis separation, not basis mixing.
+- No live-net/replay probe was run; the above is a source reading.
+
+## Economic result
+
+Not verifiable (no probe).

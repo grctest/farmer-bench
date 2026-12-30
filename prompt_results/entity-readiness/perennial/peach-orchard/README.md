@@ -1,94 +1,113 @@
-# peach orchard block — FarmBench individual-entity readiness audit
+# Peach orchard block — FarmBench individual-entity audit
 
-Entity: the `peach` perennial block (Peach orchard, 800 chill hours, dormancy 350–60,
-thinning 90–150, bearing at 3 years, 1,500,000¢/acre establishment, 15,000 lb/acre at
-50¢/lb, biennial strength 0.12). Prompt: `prompts/plan-prompt/perennial-03-peach-orchard.md`.
-This is a source-verified re-run against current source; prior reports in this folder are
-historical leads only.
+Audit of the `peach` perennial block (Peach orchard, 800 chill hours, 3-year
+bearing, 1,500,000 ¢/acre establishment, 15,000 lb/acre at 50 ¢/lb) under
+`prompts/plan-prompt/perennial-03-peach-orchard.md`.
 
-## Persona / configuration
-
-- **Seed:** `1` (fixed; declared for any static evidence only — no runtime probe performed)
-- **Ruleset:** `realism_v1`
-- **Opening scenario:** canonical `standard` opening, one empty eligible field with cash
-  sufficient for one peach establishment
-- **Horizon:** 365 days / 1 crop year / 1,460 ticks (`PERENNIAL_RUN_HORIZON_YEARS = 1`)
-- **Runtime:** no dispatcher probe, no test command, no live provider, no model API.
-  All claims are `source-verified`, `committed-artifact`, `historical`, or source-derived
-  arithmetic. `runtime-probed` evidence: none.
+Re-derived from current source on 2026-12-29. Every claim below is
+`source-verified` unless a row is labelled otherwise. No runtime probe was
+executed (no fixed-seed dispatcher run, no `bun test`, no full check chain, no
+model provider).
 
 ## Overall verdict
 
 **Partially functional.**
 
-- **Technical support:** the block loop is implemented end to end in source — profile and
-  catalog exclusion, one-shot priced establishment, training/crop-load factors, once-yearly
-  windowed prune and thin, a real 3-year bearing gate, a bounded biennial quality factor,
-  grade-based fruit lot minting, book-value lien-guarded sale, NAV structure and one-shot
-  removal, plus actionable alerts and observation. Two caveats keep it from "fully
-  functional": (a) the 3-year bearing gate makes harvest/sale unreachable inside the only
-  scored 365-day horizon (honestly disclosed, not a fake harvest), and (b) removal does not
-  post the wear disposal loss, leaving a residual in the `equipment` ledger account.
-- **Economic viability:** **not established.** Source arithmetic gives
-  `15,000 lb/ac × 50¢/lb = 750,000¢/ac` gross realizable at bearing versus
-  `1,500,000¢/ac` establishment (before prune/thin/owner hours), and `get_perennial_status`
-  publishes `paybackBeyondHorizon: true`. No multi-year profitable run is claimed and no
-  one-seed profitability is inferred.
+- **Technical support — partially functional.** Every stage-3 mechanic exists in
+  source with a live caller: catalog exclusion, establishment, training systems,
+  crop load, dormant pruning, the bearing gate, the yield factor, grade
+  thresholds, the fruit sale, NAV, removal, alerts and observation. Two legs
+  are not fully closed:
+  1. **In-year loop**: `harvestBlock` returns `NOT_BEARING` for the whole of
+     crop year 0 and crop year 1 (`bearingAgeYears = 3`,
+     `PERENNIAL_RUN_HORIZON_YEARS = 1`), so a 365-day run ends at establishment
+     + prune/thin + NAV + removal, never at a peach sale. That is deliberate
+     horizon honesty and is disclosed on the block card
+     (`yearsToBearing`, `bearsWithinHorizon`, `paybackBeyondHorizon`) and by
+     `get_perennial_status`; it is not a defect.
+  2. **Reachability on the canonical opening**: the standard opening state has
+     one 40-acre field (`F-001`) and 10,000,000 ¢ cash
+     (`src/farmbench/engine/scenario.ts:80,766`). A 40-acre peach block costs
+     60,000,000 ¢ (open_center) to 70,800,000 ¢ (pergola). `establishBlock`
+     therefore returns `INSUFFICIENT_FUNDS` on the default opening; the block is
+     only reachable after financing or accumulated capital (finding F-01).
+  A further gate bypass exists: a `sample`-grade fruit lot can be relabelled and
+  re-priced through `process_harvest_lot` before reaching
+  `sell_perennial_fruit` (finding F-02).
+- **Economic result — capital / NAV play only.** A `peach` block cannot
+  monetise inside a single 365-day scored run: bearing begins in crop year 3
+  (`yearIndex = 2`). Bearing-year gross at the profile band is 750,000 ¢/acre
+  (15,000 lb × 50 ¢), against 1,500,000 ¢/acre establishment and 52,000 ¢/acre/yr
+  of prune + thin care; the block is a multi-year capital asset, never a
+  diversification play. One seed is not evidence of profitability.
 
-## Stage index (section 3)
+### What "Partially functional" does and does not mean
 
-| # | Stage | Document | Result |
-|---|---|---|---|
-| 1 | Identity, catalog exclusion, discovery | [stage-01](stage-01-identity-catalog-discovery.md) | fully functional |
-| 2 | Establishment and block creation | [stage-02](stage-02-establishment-block-creation.md) | fully functional |
-| 3 | Training system and crop load | [stage-03](stage-03-training-system-crop-load.md) | fully functional |
-| 4 | Dormant pruning and annual work | [stage-04](stage-04-dormant-pruning-annual-work.md) | fully functional |
-| 5 | Multi-year maturation and bearing gate | [stage-05](stage-05-multi-year-maturation-bearing-gate.md) | partially functional (horizon) |
-| 6 | Yield factor mechanics | [stage-06](stage-06-yield-factor-mechanics.md) | fully functional |
-| 7 | Harvest and grade | [stage-07](stage-07-harvest-and-grade.md) | not reachable in 365 days |
-| 8 | Sale and outlet gates | [stage-08](stage-08-sale-and-outlet-gates.md) | not reachable in 365 days |
-| 9 | NAV, value and removal | [stage-09](stage-09-nav-value-removal.md) | partially functional |
-| 10 | Alerts and observation | [stage-10](stage-10-alerts-and-observation.md) | fully functional |
-| 11 | Failure modes and recovery | [stage-11](stage-11-failure-modes-recovery.md) | fully functional |
-| 12 | Profit, invariants, repeatability | [stage-12](stage-12-profit-invariants-repeatability.md) | not verifiable |
+- The **exposed / executed / effective / observable / settled** legs are
+  source-verified for establishment, care (prune/thin), NAV and removal from
+  `TOOL_REGISTRY` through handler, engine mutation, persisted state, ledger,
+  observation and invariants.
+- The **bearing-year** harvest → lot → grade → sale leg is fully implemented and
+  source-verified, but unreachable inside the 365-day horizon for a
+  three-year-bearing crop; it is exercisable only in a multi-year horizon
+  (`horizonDays` may be up to 3650, `src/farmbench/runner/results.ts:182`).
+- No runtime probe was performed in this pass, so no claim of runtime success is
+  made anywhere in this report.
 
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+## Evidence classes used
 
-## Entity anchors (source-verified)
+| Label | Meaning in this report |
+|---|---|
+| `source-verified` | Read directly from the current `src/` and `lat.md/` tree on 2026-12-29. |
+| `committed-artifact` | A committed test file cited as a dated artefact, not re-run. |
+| `runtime-probed` | **None.** No fixed-seed dispatcher probe was authorised. |
+| `historical` | Prior-cycle context only, never used to establish current status. |
 
-- `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES.peach` (lines 146–161):
-  chill 800, dormancy 350–60, thin 90–150, bearing 3, biennial 0.12, target load 60,
-  establishment 1,500,000¢/ac, prune 22,000¢/ac, thin 30,000¢/ac, 15,000 lb/ac at 50¢/lb.
-- `#isPerennialCropId` / `#isTrainingSystem` (264–271) admit `peach` and the four systems.
-- `#establishBlock` (398–509), `#pruneBlock` (512–563), `#thinFruit` (566–609),
-  `#applyBlockWork` (612–645), `#perennialBlockFactor` (1466–1515), `#harvestBlock`
-  (962–1118), `#sellPerennialFruitLot` (1125–1248), `#removeBlock` (1325–1463),
-  `#perennialBlockAlerts` (1648–1785).
-- `src/farmbench/catalog/schemas.ts#CROP_IDS` (44–62) contains no orchard id;
-  `#isCatalogCropId` (92–94) is pure membership.
-- `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` (138–707):
-  nine entries, one name each.
-- `src/farmbench/engine/scoring.ts#computeNav` structures bucket (790–796) plus
-  `#environmentalQualityBreakdown#structureConditionCents` (569–577).
-- `src/farmbench/engine/lender.ts#lienSaleGuard` (844–849).
+## Fixed audit frame (recorded, not executed)
 
-## Resolved since prior audit
+| Knob | Recorded value |
+|---|---|
+| Seed | `scenario-crops-only` (scenario `crops-only-year`) |
+| Ruleset | default realism (1 m spatial, zones/grid on), `difficulty: standard`, `perturbation: none` |
+| Opening scenario | `crops-only-year` (`src/farmbench/runner/scenario-library.ts:86`); opening state carries one 40-acre field `F-001` (`src/farmbench/engine/scenario.ts:714-724`) and 10,000,000 ¢ cash (`:80,766`) |
+| Horizon | 365 days (`yearIndex` stays 0 for the whole run); multi-year comparison horizon 1095 days (years 0–2) |
+| Peach block | established on the free field, `trainingSystem: open_center`, `cropLoadPct` default `targetCropLoadPct = 60` |
+| Fixed-profile facts | chill 800 h, dormancy 350–60, thinning 90–150, bearing age 3, biennial strength 0.12, establishment 1,500,000 ¢/acre, prune 22,000 ¢/acre, thin 30,000 ¢/acre, 15,000 lb/acre at 50 ¢/lb |
 
-- **Prior PP-01/P-02 (advisory score validation and ≤1 harvest-factor clamp):** resolved.
-  `recordBlockYield` clamps `Math.min(1, ...)` (perennial-blocks.ts:681) and
-  `record_block_yield` rejects non-finite / <0 / >1 scores (registry/perennial-blocks.ts:478–489).
-- **Prior PP-03/P-04 (`crop_id` alias; `enforced: false` owner-hour disclosure):** resolved.
-  `TOOL_ARG_ALIASES.crop_id` (registry-types.ts:277) and `ownerHourGateDisclosure`
-  (registry/perennial-blocks.ts:89–107) publish the seam-dependent enforcement state.
-- **Tender-crop frost exposure:** resolved. `FROST_CROP_HARDINESS_C` /
-  `FROST_HARDINESS_PROVISIONAL_CROP_IDS` / `frostHarvestGateForField` are live callers
-  (see `lat.md/crops.md:150`, `lat.md/land-water.md`).
-- **Earlier "documented age-based salvage" defect:** not confirmed in current source or
-  current non-test `lat.md/` docs. `removeBlock` has no age term, the tool description
-  explicitly says "(no age adjustment)", and no current design doc claims age-based
-  salvage. Not re-reported as an open finding.
-- **Earlier "NAV full-basis vs condition-scaled removal resale" mismatch:** the effective
-  bases now converge. `removeBlock` salvages `structure.resaleValueCents`, and
-  `computeNav` structures (full basis) is offset by `structureConditionCents`
-  (`scoring.ts:929–942`) so effective NAV equals resale. The narrower *ledger* residual is
-  still open as PP-02 in this report.
+## Report contents
+
+- [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md)
+- [stage-02-establishment-block-creation.md](stage-02-establishment-block-creation.md)
+- [stage-03-training-system-crop-load.md](stage-03-training-system-crop-load.md)
+- [stage-04-dormant-pruning-annual-work.md](stage-04-dormant-pruning-annual-work.md)
+- [stage-05-multi-year-maturation-bearing-gate.md](stage-05-multi-year-maturation-bearing-gate.md)
+- [stage-06-yield-factor-mechanics.md](stage-06-yield-factor-mechanics.md)
+- [stage-07-harvest-and-grade.md](stage-07-harvest-and-grade.md)
+- [stage-08-sale-and-outlet-gates.md](stage-08-sale-and-outlet-gates.md)
+- [stage-09-nav-value-removal.md](stage-09-nav-value-removal.md)
+- [stage-10-alerts-and-observation.md](stage-10-alerts-and-observation.md)
+- [stage-11-failure-modes-recovery.md](stage-11-failure-modes-recovery.md)
+- [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Gate summary (all 12 stages)
+
+| # | Stage | Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Identity / catalog exclusion | pass | pass | pass | pass | pass | n/a | pass |
+| 2 | Establishment | pass | **fail on default opening (F-01)** | pass | pass | pass | pass | pass |
+| 3 | Training / crop load | pass | pass | pass | pass | pass | pass | pass |
+| 4 | Dormant pruning | pass | pass | pass | pass | pass | pass | pass |
+| 5 | Bearing gate | pass | **fail (in-year, by design)** | pass | pass | pass | n/a | pass (multi-year) |
+| 6 | Yield factor | pass | pass | pass | pass | pass | pass | pass |
+| 7 | Harvest & grade | pass | **fail (in-year, by design)** | pass | pass | pass | pass | pass (multi-year) |
+| 8 | Sale & outlet gates | pass | **fail (in-year) / bypass F-02** | pass | **partial** | pass | pass | pass (multi-year) |
+| 9 | NAV, value, removal | pass | pass | pass | pass | pass | pass | pass |
+| 10 | Alerts & observation | pass | pass | pass | pass | pass | n/a | pass |
+| 11 | Failure modes | pass | pass | pass | pass | pass | n/a | pass |
+| 12 | Profit / invariants | pass | conditional (capital) | pass | **economic only beyond horizon** | pass | pass | pass (multi-year) |
+
+`fail (in-year, by design)` is the documented horizon outcome for a
+three-year-bearing crop, not a defect: the run horizon is one crop year and the
+block is honest about it.

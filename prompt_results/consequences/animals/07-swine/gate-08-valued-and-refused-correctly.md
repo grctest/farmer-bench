@@ -1,74 +1,52 @@
-# Gate 8 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-Prompt `07-swine` | Evidence: **source-verified** | No runtime probe.
+**Verdict: Partially functional (source-verified).** Pork/piglet/cull outlets consume the same
+persisted health, grade, withdrawal, quarantine, welfare and safety truth, and `swineCarcassGrade`/
+`swineCarcassGradeForHerd` is wired at each outlet. One outlet weight-authority mismatch remains
+(F-04).
 
 ## Trace tuple
 
-- **Public tool/action**: `process_livestock`, `send_to_processing`,
-  `manage_livestock action=sell`, `manage_livestock action=processor_delivery` (hidden),
-  `cull_livestock`, `sell_product` (pork, piglet), `sell_bulk_lot` (manure).
-- **Schema**: see gate 1.
-- **Availability**: livestock domain; `sell_product` also for processed goods.
-- **Handler**: `animal-care.ts#animalCareEntries` (`process_livestock`, `cull_livestock`),
-  `markets.ts#marketsToolEntries` (`send_to_processing`),
-  `registry-livestock.ts#sellLivestock`, `registry-livestock-depth.ts#manageLivestockDepth`,
-  `registry-livestock-sales.ts#sellLivestockProduct`.
-- **Engine mutation**: head/value removal (`livestock-value.ts#removeHeadAndValue`), inventory lot
-  creation with `grade` + `processingQuality`, receivable or cash posting.
-- **Scheduler/Night caller**: processing pickups settle in the markets Night pass
-  (`market-system.ts#settleDueProcessing`).
-- **Persisted state**: inventory `grade`/`processingQuality`, `scheduled` processing rows,
-  `processorSlotLedger`, `livestock` head/value, ledger.
-- **Observation**: grade in the processing result, pickup risk in `get_herd_status`,
-  sale refusal codes.
-- **Recovery action**: improve weight/condition/health, treat, clean, weigh, sell later.
-- **Buyer/disposal gate**: `swineCarcassGradeForHerd` -> `gradeMultiplier`;
-  `livestockSaleGate`; `processorDeliveryAcceptance`; `lotFoodSafetyBlock`.
-- **Ledger/NAV settlement**: `postLedgerEntry`; NAV reads the lot and herd book values.
+| Element | Swine truth |
+|---|---|
+| Public tool/action | `manage_livestock action:sell/auction/processor_delivery`, `cull_livestock`, `process_livestock`, `send_to_processing`, `sell_product`, `get_cull_quote` |
+| Handler | `sellLivestock`, `registry-livestock-depth.ts` (auction/processor_delivery), `animal-care.ts#cull_livestock`, `animal-care.ts#process_livestock`, `markets.ts#send_to_processing`, `markets.ts#sell_product`, `registry-livestock-sales.ts#sellLivestockProduct` |
+| Engine mutation | `livestockSaleGate` (no state on refusal), `removeHead`, `liveHeadSaleGateBlock`, `processorDeliveryAcceptance`, `swineCarcassGradeForHerd` |
+| Scheduler / Night caller | not applicable (sale-time) |
+| Persisted state | `treatments`/withdrawal, `disease`/quarantine, `quarantineUntilDay`, `clinicalSick`, `conditionScore`, `healthPct`, `avgWeightKg`, `welfare`; minted lot `processingQuality.grade` |
+| Observation / alert | gate code + `enablingTool`; `swineCarcassGradeForHerd` grade |
+| Recovery action | `treat` before sale; `standstill_status`; `feed`; `quarantine_herd` |
+| Buyer / disposal gate | **all outlets** call `livestockSaleGate`; `processorDeliveryAcceptance` (welfare floor `DELIVERY_WELFARE_FLOOR` = 50, weight bounds, capacity); `gradedLotSaleGate` on lot sale |
+| Ledger / NAV | `gradeMultiplier` on `livestockProductLotAmounts`; `postLedgerEntry` once; `cullSettlementCents` breakdown in `auctionSale` |
+| Source symbol & evidence | `livestock-sale-gate.ts#livestockSaleGate`, `livestock-processing.ts#swineCarcassGrade`, `#swineCarcassGradeForHerd`, `#processorDeliveryAcceptance`, `#cullSettlementCents`, `market-sale-paths.ts#gradeMultiplier`, `animal-enterprises.ts#livestockProductLotAmounts`; **source-verified** |
 
-## Swine grade trace (source-verified)
+## Outlet parity (verified)
 
-`livestock-processing.ts#swineCarcassGrade` derives `A|B|C|processing` from persisted
-`avgWeightKg`, `conditionScore`, `healthPct` and quarantine. `gradeMultiplier`
-(`market-sale-paths.ts`) maps them to the canonical haircuts A 0, B 0.1, C 0.28, processing 0.6
-(`grade-discounts.ts#GRADE_DISCOUNTS`).
-
-- `process_livestock product=pork` - grades via `swineCarcassGradeForHerd`, writes the grade and
-  `processingQuality {grade, welfareScore, avgWeightKg, healthPct, diseaseActive}` on the lot.
-- `send_to_processing` (markets) - grades via `swineCarcassGradeForHerd` and pays
-  `weightLb x 0.74 x pork price x gradeMultiplier`, then welfare/standing/transport multipliers.
-- `manage_livestock action=processor_delivery` - same grade via
-  `swineCarcassGradeForHerd` times `gradeMultiplier(auctionBookValue)`.
-- `sell_product product=pork` - reads the persisted lot grade through `worstGrade`.
-- `cull_livestock` and `manage_livestock action=sell` - live-head cull value; no swine grade
-  (see findings).
-
-## Gate verdict
-
-**PARTIAL.**
-
-Correct (source-verified):
-- Sick/out-of-condition pigs are downgraded at both processor outlets by the same pure grader;
-  caller `grade`/`weightKg` arguments are ignored and echoed.
-- Quarantined pigs return grade `processing` (0.6) in the grader, though the sale gate normally
-  refuses them before a lot exists.
-- Withdrawal, quarantine, clinical sickness and deadstock refuse before cash or head move at
-  every live outlet.
-- A pork lot cannot be relabelled: no tool writes `lot.grade` after processing, and
-  `worstGrade` applies the worst stored lot grade across the product.
-
-Gaps (source-verified):
-- **Pork loses its carried welfare at product sale.** `sellLivestockProduct` reads
-  `lot.processingQuality.welfareScore` only for `meat-chicken`; for pork, when the source herd
-  is gone, `welfareScore` is null and `welfareMultiplier` is 1. A low-welfare pork lot sells as
-  if welfare were neutral. When another swine herd exists, that herd's welfare prices the lot
-  instead of the lot's own snapshot (SW-03).
-- **Two live-head cull outlets disagree.** `manage_livestock action=sell` applies
-  `welfarePremiumMultiplier` and `procedureSaleMultiplier`; `cull_livestock` applies neither.
-  A low-welfare herd can be culled through the weaker outlet at a higher price (SW-06).
-- **Unweighed swine disagree between processor outlets.** `send_to_processing` refuses with
-  "carcass weight is unknown"; `processor_delivery` accepts 0/0 weight bounds and pays from the
-  100 kg default (SW-07).
-- **Piglet lots are not tied to a real litter.** `process_livestock product=piglet` gates on
-  age/weight only; any swine herd past 21 days can mint piglet lots, and the sow role never
-  suppresses it (SW-08).
+- **`process_livestock`** (animal-care): `livestockSaleGate` → `swineCarcassGradeForHerd` → grade
+  multiplier into `livestockProductLotAmounts` → `removeHead` → minted `pork` lot with
+  `processingQuality.grade` and `origin.herdId`.
+- **`send_to_processing`** (markets): `livestockSaleGate` → `swineCarcassGradeForHerd` →
+  `processorDeliveryAcceptance` → carcass payout (dressing share 0.74) → receivable scheduled;
+  refuses unweighed swine.
+- **`processor_delivery`** (livestock-depth): `livestockSaleGate` → welfare floor →
+  `processorDeliveryAcceptance` → grade.
+- **`sell_product`** (markets): `gradedLotSaleGate` / `lotSettlementGuard` / residue gate →
+  `sellLivestockProduct`; `gradeMultiplier` applied via `livestockProductLotAmounts`; caller
+  `grade`/`qualityStamp`/`buyer`/`price` are ignored.
+- **`cull_livestock`** / **`manage_livestock action:sell`** / **`auction`**: `liveHeadSaleGateBlock`
+  → state-derived cull price (`defaultCullPriceCentsPerHead` / `cullQuoteForHerd`); caller price
+  marks are ignored (`ignoredArgs`).
+- **Sick / withdrawn / quarantined / deadstock:** refused before head or cash moves
+  (`CLINICAL_SICK`, `WITHDRAWAL_ACTIVE`/`WITHDRAWAL_BLOCKED`, `QUARANTINE_BLOCK`,
+  `DEADSTOCK_NOT_SALEABLE`, `STANDSTILL_BLOCK`).
+- **Downgraded carcass:** `swineCarcassGrade` emits `A`/`B`/`C`/`processing`; `gradeMultiplier`
+  1.0 / 0.9 / 0.72 / 0.4 (`GRADE_DISCOUNTS` 0 / 0.1 / 0.28 / 0.6); grade is derived from persisted
+  weight/condition/health/quarantine.
+- **Gap F-04:** `process_livestock` lacks the weighed-pen gate that `send_to_processing` has;
+  `swineCarcassGradeForHerd` reads `herd.avgWeightKg ?? 0` while payout uses
+  `DEFAULT_CULL_WEIGHT_KG` (100 kg) — the same herd can be downgraded to `C` for grade but paid at
+  100 kg.
+- **Bypass attempts (source):** relabel (`aliases` — rejected by the buy schema, F-03), lot split,
+  donation, feed diversion, custom slaughter, insurance, salvage, forced auction and ownership
+  transfer all route to the same gate or are not modelled; the sale gate is checked on every
+  outlet, and a `pork` lot carries the grade stamped at processing.

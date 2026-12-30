@@ -1,0 +1,103 @@
+{
+  "seed": "1",
+  "conveyanceShareTable": [
+    {
+      "waterwayFraction": 0,
+      "condition1": 0,
+      "condition05": 0
+    },
+    {
+      "waterwayFraction": 0.05,
+      "condition1": 0.4,
+      "condition05": 0.2
+    },
+    {
+      "waterwayFraction": 0.075,
+      "condition1": 0.6,
+      "condition05": 0.3
+    },
+    {
+      "waterwayFraction": 0.125,
+      "condition1": 1,
+      "condition05": 0.5
+    },
+    {
+      "waterwayFraction": 0.25,
+      "condition1": 1,
+      "condition05": 1
+    }
+  ],
+  "sedimentTable": [
+    {
+      "input": {
+        "rainMm": 0,
+        "slopePct": 3,
+        "waterwayFraction": 0.075,
+        "condition": 1
+      },
+      "lossKgHa": 0,
+      "fieldLossKgHa": 0
+    },
+    {
+      "input": {
+        "rainMm": 46,
+        "slopePct": 3,
+        "waterwayFraction": 0.075,
+        "condition": 1
+      },
+      "lossKgHa": 255,
+      "fieldLossKgHa": 216.75
+    },
+    {
+      "input": {
+        "rainMm": 46,
+        "slopePct": 3,
+        "waterwayFraction": 0.075,
+        "condition": 0.2
+      },
+      "lossKgHa": 272,
+      "fieldLossKgHa": 263.84
+    },
+    {
+      "input": {
+        "rainMm": 46,
+        "slopePct": 8,
+        "waterwayFraction": 0.25,
+        "condition": 1
+      },
+      "lossKgHa": 552,
+      "fieldLossKgHa": 414
+    }
+  ],
+  "drainageNightEffectsKeys": [
+    "drainedMm",
+    "pondDepthMm",
+    "trafficabilityGain",
+    "tileAnnualMaintenanceCents",
+    "waterwayAnnualMaintenanceCents",
+    "annualMaintenanceCents",
+    "yardRunoff",
+    "decayed"
+  ],
+  "drainageNightEffectsHasSediment": false,
+  "drainageNightEffectsYardRunoff": {
+    "routedToDitch": true,
+    "contaminationRisk": 1,
+    "warnings": [
+      "yard_runoff:effluent_splash_routed_to_ditch_contain_yard"
+    ]
+  },
+  "stateWaterwayBeforeAfter": {
+    "beforeCondition": 1,
+    "afterCondition": 1
+  },
+  "wiring": {
+    "yardRunoffRoutingReturnsConveyanceShare": false,
+    "yardRunoffRoutingReturnsSedimentLoss": false,
+    "waterwaySedimentLossForFieldLiveCallers": [
+      "src/farmbench/engine/agronomy.ts:1550 (managed + tileInstalled field settlement)",
+      "src/farmbench/tools/registry/observability.ts:2631 (get_drainage_risk readout)"
+    ],
+    "yardRunoffReachesWaterwaySeam": false
+  }
+}

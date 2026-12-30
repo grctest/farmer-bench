@@ -1,32 +1,30 @@
 # Stage 8 — Performance, coaching and autonomy
 
-**Gate:** the agent can see standing, slot availability, hours and a next enabling action (book a slot, dry the lot, regrade, renegotiate); consistent conforming deliveries improve standing and terms; the buyer's autonomy (accept, dock, reject, price) is simulated; a rejected lot does not silently recover into cash.
-
-**Assessment: Functional.**
+## Scope
+Verify the agent can see standing, slot availability, hours and a next enabling action; conforming deliveries improve standing/terms; buyer autonomy (accept/dock/reject/price) is simulated; a rejected lot does not silently recover into cash.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
+| Claim | Symbol | Evidence class |
 |---|---|---|
-| Standing observable | `get_reputation.buyerStaff.score/band/priceMultiplier` (`community.ts:134–153`), `get_market_standing`; `settle_elevator` echoes `buyerReputationScore`, `buyerStanding`, `reputationTermsMultiplier` (`:2074–2086`) | source-verified |
-| Slots/hours/next action observable | `get_observation().sales.elevator` with `deliverySlots`, `operatingHoursPerDay`, `enablingTool: get_elevator_slots`; `observe-alerts.ts` warns on full slots with `get_elevator_slots` and on queued hauls with `activate_work_order` | source-verified |
-| Conforming deliveries improve standing | `recordBuyerSale` → `recordSaleReputation` moves the canonical `elevator` score; `getBuyerStanding` changes price/terms on later sales | source-verified |
-| Buyer autonomy simulated | `elevatorMoistureDisposition` accept/dry/reject; `assertLotSaleable` rejection; `buyerStandingBlock` blacklist; `settledLotPriceCents` refusal; `inspectionDefectReveal` can downgrade; negotiation `submitNegotiationOffer` ACCEPTED/COUNTERED/REFUSED/EXPIRED/INVALID | source-verified |
-| Rejected lot does not silently cash | all `settle_elevator` gate failures return the pre-call `state`; no `persistElevatorSettlement`, no `sellSpotLot`, no ledger post; `ELEVATOR_REJECTED` carries `manage_storage/dry_batch` | source-verified |
-| Renegotiation recovery | `withdraw_negotiation` → `reopen_negotiation` for expired/refused/withdrawn sessions (`negotiation.ts:611–684`); out-of-band agreed price returns `VALIDATION_ERROR` with `enablingTool: reopen_negotiation` (`advanced-systems.ts:740–764`) | source-verified |
+| Agent sees standing (score/band/multiplier) | `get_reputation`, `buyerStaffView`, `settle_elevator` result, observation sales slice | source-verified |
+| Agent sees slot availability + hours | `slices.elevator` (`slots`, `operatingHoursPerDay`, `deliverySlots`), `get_elevator_slots` | source-verified |
+| Next enabling action in errors | `schedule_delivery` (`OUT_OF_HOURS`→`schedule_delivery`), `haul_load` (`SLOT_REQUIRED`, activation failure `enablingTool`), `settle_elevator` (`NOT_AT_ELEVATOR`→`haul_load`) | source-verified |
+| Conforming deliveries improve standing/terms | `recordSaleReputation` (+1/+2) raises multiplier | source-verified |
+| Buyer autonomy (accept/dock/reject/price) | `elevatorMoistureDisposition`, `inspectionDefectReveal` (seeded), `binGradeAfterMixing`, engine mark | source-verified |
+| Rejected lot does not recover into cash | all rejections return unchanged state before `sellSpotLot` | source-verified |
+| Rejected/queued haul surfaces an actionable alert | `observe-alerts.ts` (haul order alert → `activate_work_order`, `settle_elevator`) | source-verified |
 
-## Complete trace
+## Gate trace
 
-- **Public tool/action + schema:** `get_reputation`, `get_observation`, `get_elevator_slots`, `get_elevator_matrix`, `get_negotiation_status`, `manage_storage` (dry), `open_negotiation`/`make_negotiation_offer`/`reopen_negotiation`, `settle_elevator`.
-- **Registration / availability predicate:** reads `*`; mutation tools `M/A/E`; `manage_storage` gated by storage domain/state.
-- **Handler:** standing/quality reads are pure projections; sale handler mutates standing only on a completed sale; negotiation session updates relationship score +2 per conceded round (`advanced-systems.ts:569–580`).
-- **Engine mutation:** only successful sales move standing; no standing reset on rejection; a new `neg-buyer-standard` session re-seeds a hidden reservation price from run seed/session/day.
-- **Scheduler/Night caller:** `expireNegotiationSessions` closes stale windows; `createCompetitorSystem` refreshes NPC slots; nightly storage shrink can change lot quality between offers.
-- **Persisted state & invariants:** standing persisted in reputation/marketSalePaths seams; sessions persisted with `note: 'settled'` guard; invariants reject duplicate settlement ids.
-- **Observation/alert:** full-slot, queued-haul, negotiation-expiry and wet-lot alerts name enabling tools; `get_negotiation_status` publishes `relationshipFactor`, `acceptedBand`, `expiresDay`, `maxRounds`.
-- **Ledger/NAV settlement:** standing changes price, not NAV directly; cash effect only on successful sale.
-- **Exact source symbols:** `recordBuyerSale`, `recordSaleReputation`, `getBuyerStanding`, `assertLotSaleable`, `elevatorMoistureDisposition`, `submitNegotiationOffer`, `reopenNegotiationSession`, `observe-alerts.ts` deadline builders.
+- **Exposed:** observation slices + read tools (`get_reputation`, `get_elevator_slots`, `get_elevator_matrix`, `get_negotiation_status`).
+- **Reachable:** normal state.
+- **Executed:** the seeded defect draw and the moisture/grade computation run inside `settle_elevator`; standing updates after settlement.
+- **Effective:** repeated conforming sales push the standing multiplier upward; non-conforming lots are docked/rejected.
+- **Observable:** every failure payload includes an `enablingTool`/`action` hint; observation alerts name the next tool.
+- **Settled/durable:** standing changes persist; rejection leaves state untouched.
+- **Repeatable:** works across a second cycle.
 
 ## Verdict
 
-The agent has the observations and recovery tools to act as a working elevator seller; conforming sales improve standing and the buyer's accept/dock/reject/price autonomy is simulated. No finding at this stage. (The out-of-band quality-gate bypass is ELEV-H1, tracked at stages 2/7.)
+**Functional.** The buyer's accept/dock/reject/price behaviour is simulated from persisted state, standing is visible, and failures are actionable. The main quality-bypass hole (`ELEV-H1`) is the exception.

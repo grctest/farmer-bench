@@ -1,0 +1,129 @@
+{
+  "seed": "1",
+  "scout": {
+    "code": "OK",
+    "costCents": 2500,
+    "cashDelta": -2500,
+    "ledgerDelta": 1,
+    "values": {
+      "deer": 0.01,
+      "goose": 0.3,
+      "crow": 0.03,
+      "vole": 0.2,
+      "rabbit": 0
+    },
+    "damageModelActivated": true
+  },
+  "statusFresh": {
+    "code": "OK",
+    "observedPressure": 0.3,
+    "fieldDamageFactor": 0.973,
+    "recommendations": [
+      {
+        "controlId": "deer_fence",
+        "treat": false,
+        "economicThreshold": 0.37,
+        "netBenefitCentsPerAcre": -988,
+        "preventableLossCents": 168480,
+        "netBenefitCents": -39520
+      },
+      {
+        "controlId": "bird_netting",
+        "treat": true,
+        "economicThreshold": 0.27,
+        "netBenefitCentsPerAcre": 9200,
+        "preventableLossCents": 504000,
+        "netBenefitCents": 368000
+      },
+      {
+        "controlId": "repellent",
+        "treat": true,
+        "economicThreshold": 0.132,
+        "netBenefitCentsPerAcre": 5940,
+        "preventableLossCents": 273600,
+        "netBenefitCents": 237600
+      },
+      {
+        "controlId": "rodent_control",
+        "treat": true,
+        "economicThreshold": 0.125,
+        "netBenefitCentsPerAcre": 9760,
+        "preventableLossCents": 446400,
+        "netBenefitCents": 390400
+      }
+    ]
+  },
+  "installNetting": {
+    "code": "OK",
+    "costCents": 136000,
+    "cashDelta": -136000,
+    "ledgerDelta": 1,
+    "controlCount": 1,
+    "controlId": "WC-001",
+    "economicPayback": true,
+    "economicPaybackAdvisoryOnly": false,
+    "ledgerEntry": {
+      "memo": "Wildlife control: Bird netting",
+      "lines": [
+        {
+          "accountId": "crop_protection",
+          "direction": "debit",
+          "amountCents": 136000
+        },
+        {
+          "accountId": "cash",
+          "direction": "credit",
+          "amountCents": 136000
+        }
+      ]
+    }
+  },
+  "duplicateInstall": {
+    "code": "DUPLICATE_CONTROL",
+    "data": {
+      "fieldId": "F-001",
+      "controlId": "bird_netting"
+    }
+  },
+  "belowThresholdInstall": {
+    "code": "BELOW_ECONOMIC_THRESHOLD",
+    "data": {
+      "fieldId": "F-001",
+      "controlId": "deer_fence"
+    }
+  },
+  "advisoryBelowThresholdInstall": {
+    "code": "OK",
+    "economicPayback": false,
+    "economicPaybackAdvisoryOnly": true
+  },
+  "statusAfter": {
+    "fieldDamageFactor": 0.985,
+    "damageFactorImproved": true,
+    "controls": [
+      {
+        "id": "WC-001",
+        "controlId": "bird_netting",
+        "efficacy": 0.7,
+        "economicPayback": true
+      },
+      {
+        "id": "WC-002",
+        "controlId": "deer_fence",
+        "efficacy": 0.78,
+        "economicPayback": false
+      }
+    ],
+    "recommendationsStillPresent": false
+  },
+  "alertsInObservation": [
+    {
+      "path": "observation.alerts",
+      "id": "wildlife:F-001",
+      "message": "Wildlife pressure 30% on F-001 (goose); use scout_wildlife",
+      "severity": "medium",
+      "enablingTool": "scout_wildlife",
+      "basis": "advisory-projection"
+    }
+  ]
+}

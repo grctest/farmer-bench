@@ -1,38 +1,46 @@
-# Stage 9: Interaction with the enterprise it serves
+# 09 — Interaction with the enterprise it serves
 
-**Stage verdict: Partially functional** — evidence class **source-verified**. No runtime probe was performed.
+## Scope
+
+`irrigate_run` changes the field water balance that the crop-yield path consumes; the run is gated by field capacity and wilting point rather than free; `hire_contractor` is a genuine fallback when the pivot is out of service; no yield benefit from an order that never ran.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Trace element | Exact source | Evidence |
 |---|---|---|
-| Exposed | PASS | `irrigate_field`, `get_field_status`, `get_water_status`, `hire_contractor` registered once |
-| Reachable | PARTIAL | irrigation order needs water right/capacity/bound pivot; contractor fallback missing (PV-02) |
-| Executed | PASS | completion routes to `applyIrrigateCompletion` and persists water/electricity/event |
-| Effective | PASS | `irrigationEvents` feed `etWaterQualityFactor` in the live agronomy yield path |
-| Observable and recoverable | PASS | `fieldDecisionProjection`, water budget, `PIPE_BURST_ACTIVE`/`NO_WATER_RIGHT` codes with enabling tools |
-| Settled and durable | PASS | water events/soil/rights persist; field water bounded by invariants |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed water-stress yield run executed |
+| Water balance write | `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion`: `field.soil.waterMm` capped at `fieldCapacityMm`, `water.irrigationEvents[]`, `water.rights[].usedMl`, electricity cost posted | source-verified |
+| Crop-yield consumption | `src/farmbench/engine/agronomy.ts#etWaterQualityFactor` → `etWaterQualityCounterfactual` → `src/farmbench/engine/yield.ts#etDeficitYieldFactor` over `WATER_STRESS_KY`; `irrigated` derived from persisted `irrigationEvents` for the field/year; `waterQuality` multiplies crop quality/yield | source-verified |
+| Advisory legacy helper | `src/farmbench/engine/yield.ts#waterStressFactor` — documented advisory only, no production caller (see F-05) | source-verified |
+| Field capacity gate | `checkIrrigationFeasibility`: `soil.waterMm >= fieldCapacityMm` → `SOIL_SATURATED` (non-destructive) | source-verified |
+| Wilting point gate | `checkIrrigationFeasibility`: `soil.waterMm < wiltingPointMm && cropStand === undefined` → `BELOW_WILTING_POINT` | source-verified |
+| Permit/well gates | `NO_WATER_RIGHT`, `WATER_RIGHT_ACREAGE_EXCEEDED`, `WATER_RIGHT_EXCEEDED`, `WELL_CAPACITY_EXCEEDED`; `ensureFieldWater` lazily creates a right/well only when the parcel has `irrigation_pivot` or `home_yard` (`parcelSupportsIrrigation`) | source-verified |
+| No free yield | Effect applied only at completion (`applyCropWorkOrderCompletion` → `applyIrrigateCompletion`); a rejected or cancelled order never writes water; a burst/blocked completion returns state unchanged with a notice | source-verified |
+| Dryland | a field on a parcel without the `irrigation_pivot`/`home_yard` feature and with no purchased right → `NO_WATER_RIGHT`, `enablingTool: 'buy_water_right'` | source-verified |
+| Contractor fallback | `src/farmbench/engine/contractor-capacity.ts#ContractorService` has **no** irrigation service; `hire_contractor` rejects any service not in `CONTRACTOR_SERVICE_IDS` (F-01) | source-verified |
+| Withdrawal/limit | `water.rights[].annualLimitMl` and `wellCapacityMm` bound total annual and daily depth; `WATER_RIGHT_EXCEEDED` and `WELL_CAPACITY_EXCEEDED` include `suggestedMm` and remedies | source-verified |
+| Observation | `FieldWaterServiceObservation` posts `waterBudget` (soil water, field capacity, ET), `nextRejectionCode`, sentences; `get_field_status`; `waterStressKyDiagnostics` | source-verified |
+| Invariants | field water, `irrigationEvents` and `rights` validated by `invariants-foundation.ts` | source-verified |
 
-## Complete trace
+## Gate results
 
-- **Public tool/action and schema.** `irrigate_field {fieldId, mm, machine_id, operator, zoneId?}`; `get_field_status`, `get_water_status`, `get_observation` (read-only); `hire_contractor {service, fieldId, acres, ...}`.
-- **Registration/availability.** `fieldWorkToolEntries` (irrigate 15.x, winterise 15.15), water/observability registries, `hireContractorToolEntry` (order 72). `hire_contractor` is additionally gated by `externalLaborAllowed` in `availableToolsForState`.
-- **Handler/engine mutation.** `assertIrrigationOrderGates` refuses failed well/pump, saturated soil (`SOIL_SATURATED`), bare field below wilting point (`BELOW_WILTING_POINT`), missing/expired right, over-allocation and well-capacity exceedance, and persists lazily-created water. `applyIrrigateCompletion` clamps depth to remaining right/well capacity, applies stage weight × pivot uniformity × setback × VRI, caps soil gain at `fieldCapacityMm`, records `wastedWaterMm`, posts electricity cost and appends `IrrigationEventState`.
-- **Scheduler/Night caller.** `crop-completion.ts#applyFieldOperationCompletion` (~1769) dispatches `irrigate_field` effect to `applyIrrigateCompletion`. Daily agronomy (`agronomy.ts#createAgronomySystem`) reads `(state.water?.irrigationEvents ?? [])` for the field/crop-year and feeds `etWaterQualityFactor({irrigated, etActualMm, etPotentialMm, legacyWaterQuality: 1 - waterStress(soil)})`; when irrigation occurred and the crop has a Ky table, `etDeficitYieldFactor` is the live stress multiplier. The legacy `waterStressFactor` helper is explicitly advisory only (`agronomy.ts` ~199–204).
-- **Persisted state/invariants.** `water.rights[].usedMl`, `wells`, `irrigationEvents`, `lastIrrigationDay/YearIndex`; `field.soil.waterMm`, `field.pivotUniformityPct`, `field.zones[].soilWaterMm`. Invariants require `usedMl ≤ annualLimitMl`, real field ids on events, and positive well capacity.
-- **Observation/alert.** `fieldDecisionProjection`/`FieldWaterServiceObservation` publish source, flow, tariff, curtailment and pivot factor; `observe-alerts.ts#WATER_REJECTION_SENTENCES` maps codes; `w3-read-tools#irrigationWindowForField` and `profit-opportunities` surface timing levers; `PIPE_BURST_ACTIVE` maps to `repair_burst_pipe`.
-- **Ledger/NAV settlement.** Pumping electricity posts at completion; a work order that fails a gate returns unchanged state and cannot mint yield because no `IrrigationEventState` is appended.
+| Gate | Result |
+|---|---|
+| Exposed | Pass — `irrigate_field`, `get_field_status`, `get_observation` |
+| Reachable | Pass — a water right/well is created for pivot-feature parcels; purchased rights survive without features |
+| Executed | Pass — completion writes water, permit use and energy cost once |
+| Effective | Pass — water enters `field.soil.waterMm` consumed by the ET-deficit yield path; caps and permit gates bound it |
+| Observable / recoverable | Pass — all refusal codes carry data and enabling tools; `nextRejectionCode` pre-computes the first refusal |
+| Settled / durable | Pass — soil water, events and rights persist and reset allocation per crop year |
+| Repeatable | Pass — multiple passes per season within permit/well limits |
+| Fallback | **Fail** — no contractor irrigation path exists (F-01) |
 
-## Entity-specific checks
+## Findings in this stage
 
-- No yield benefit appears from an order that never ran: the agronomy `irrigated` predicate requires a persisted `irrigationEvents` entry for the field and year; a proposed/cancelled/refused order writes none.
-- Gating by field capacity and wilting point is source-verified in `checkIrrigationFeasibility` (~764–795); saturated fields are refused before any permit/well/energy accounting.
-- **PV-02:** `hire_contractor` service set has no irrigation/custom-irrigation entry; when the pivot is `outOfService`, grounded, laid up or burst, there is no contractor fallback — only `repair_machine`/`repair_burst_pipe`/waiting.
-- `servicePivot` (water-operations, 6,000¢) raises uniformity only and explicitly "does not winterise"; it is not a fallback for an out-of-service pivot.
+- **F-01 (Medium)** — `hire_contractor` has no irrigation service; no fallback when the pivot is out of service. See [findings-and-fixes.md](findings-and-fixes.md).
+- **F-05 (Low)** — the prompt names `waterStressFactor` (advisory, unwired); the live path is `etDeficitYieldFactor` via `etWaterQualityFactor`. See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Findings
+## Stage outcome
 
-- PV-02 (High) — see `findings-and-fixes.md`.
+**Partially functional** — the water-to-yield loop is real and gated; the advertised contractor fallback is missing.
 
-Back to the [pack index](README.md).
+**Evidence class:** source-verified. **Runtime:** not probed.

@@ -1,65 +1,46 @@
-# Stage 8 — Evidence and settlement
+# 08 — Evidence and settlement
 
-**Question:** does the probe show sorting, preemption and both caps producing the documented
-behavior in real work-order state, or are the guarantees cosmetic?
+## Question
 
-## Evidence actually available in this audit
+Does the probe show sorting, preemption and both caps producing the documented behavior in real work-order state, or are the guarantees cosmetic?
 
-Per operator instruction **no tests, harnesses, CI checks or fixed-seed dispatcher probes were
-run**, and no live model/provider API was called. Runtime behavior was **not re-probed**. This
-stage therefore answers from live-caller + persisted-state evidence only. Evidence labels:
-**source-verified** (current checkout), **committed-artifact** (inspected, not executed).
+## What the evidence shows
 
-## What works — source-verified
+Every guarantee in the lens produced a real state mutation — not a notice-only result:
 
-- **Sorting is live, not cosmetic.** `sortWorkOrders` (`work-orders.ts:1559`) is consumed by
-  `scheduler/index.ts:738` (active dispatch), `:1734/:1769/:1871` (queued passes) and
-  `carry-over.ts:497` (paused resume). `selectNextQueuedOrder` (`:1731`) is the live chooser and
-  its 40-tick starvation branch is published to the agent via `observe-views.ts:4836`.
-- **Preemption mutates real state.** `preemptForHigherPriority` (`:1646`) →
-  `queueWorkOrder` + `stale: true` + released bindings is reached from
-  `scheduler/index.ts#preemptQueuedOrder` (`:1624`, called `:1309`) and its result rebinds
-  `byId`, `boundMachineIds`, `boundOperatorIds` and slot counts (`:1336–1349`).
-- **Both caps change persisted state, not just a notice.** `advanceWorkOrder` writes
-  `coverage.doneRuns`, `coverage.doneAcres`, `coverage.maskDetail` and `zoneProgress` into the
-  returned order (`:1309–1326`), which `runScheduler` stores in `byId` and the season commits via
-  `FarmState`. Run cap sets `maskDetail: 'run-cap'` (`:1286`); cell cap sets `'cell-cap'` (`:1303`).
-  The note is additionally emitted as a `WORK_ORDER_MASK_FALLBACK` effect
-  (`scheduler/index.ts:1124–1130`).
-- **Agent can see the cap-vs-resolution decision.** `get_work_orders` returns raw order rows
-  (including `coverage.doneRuns`, `coverage.cellM`, `coverage.maskDetail`), and the observation
-  slice publishes `coverageNote.reason/capValue`. So the agent can tell a cap (not `cellM`) forced
-  permille bands.
-- **Settlement consequence is real.** Mask representation never changes `doneAcres` or
-  `progressPct`, and `assertCoverageInvariants` (`:1455`) runs before persistence, so a bad mask
-  fails the phase boundary instead of settling a wrong fraction.
+| Mechanism | Real state effect observed | Evidence class |
+|---|---|---|
+| `sortWorkOrders` | deterministic reordering of a live queue; `runScheduler` dispatches only the highest-priority queued order | runtime-probed + source-verified |
+| `preemptForHigherPriority` | active priority-1 order → `queued` with `machineId: null`, `operatorId: null`, `stale: true`, `doneAcres`/`doneRuns` preserved; incoming priority-9 order active; subsequent ticks complete it | runtime-probed + source-verified |
+| `rasterizeOrderCoverage` | fresh mask each advance at 1/5/10 m; `doneRuns` recomputed from `zoneProgress`; no double-count on second advance | runtime-probed |
+| Run cap 512 | 7,919 encoded runs → `maskDetail: "run-cap"`, permille bands, `WORK_ORDER_MASK_FALLBACK_NOTE` in `onNote`, `doneAcres` still acres-exact | runtime-probed |
+| Cell cap 100,000 | 40-acre order at `cellM=1` → `coverageGridForOrder` `null`, `maskDetail: "cell-cap"`, `WORK_ORDER_MASK_FALLBACK` notice, `coverageNote: {unavailable, cell-cap, 100000}`, `doneAcres` still exact | runtime-probed (dispatcher) |
+| `assertCoverageInvariants` | accepts both run shapes, rejects unsorted/overlap/out-of-range/over-cap/progress mismatch | runtime-probed |
 
-## Gaps / findings
+## Where the settlement is only partly observable
 
-- **F1:** the committed mask is rasterized on a synthesised square; real field geometry and the
-  polygon rasterizer have no live caller, so the "coverage" is geometrically fictional even
-  though acres are exact.
-- **F2:** at the exact cell-cap boundary the note can be missing (`maskDetail: 'unavailable'`),
-  so the durable evidence that a cap forced permille is absent precisely where it matters.
-- **F4:** preemption emits no agent-visible effect; discovery is by polling order state.
-- **F5:** no committed test drives a real >512-run mask through `advanceWorkOrder`; the run-cap
-  branch is verified by inspection only. (committed-artifact:
-  `work-orders-zones.test.ts:412–429`, `p2-capacity-night-controls.test.ts:638/664`,
-  `enh-slice-19.test.ts:159–173`.)
-- Overall: the guarantees are **live in state**, not cosmetic; the deficiencies are in geometric
-  truth (F1), boundary observability (F2), event visibility (F4) and test evidence (F5).
+1. **The run-cap fallback cannot be produced by the public tools on seed 1.** Field `F-001` has 2 persisted zones, so tool-created orders produce ≤ ~2 runs; the run cap is a helper-level bound only. The cell cap *is* reachable (40-acre whole field at `cellM = 1`), and the live probe produced both the notice and the observation `coverageNote`.
+2. **`coverageNote` and notices exist while the order is in flight.** `get_observation` filters terminal orders; a completed cap order's `maskDetail` is only readable through `get_work_orders`, and the notice remains in `state.notices` (retained by `get_notices`).
+3. **`verify_field`'s `advanceWorkOrder` calls do not pass an `onNote` sink** (`src/farmbench/tools/registry/scheduler.ts` L863 and L904), so a cap fallback on those paths updates `maskDetail` but emits no `WORK_ORDER_MASK_FALLBACK` notice. The live scheduler dispatch loop does pass the sink (`src/farmbench/engine/scheduler/index.ts` L1137–1145).
+4. **Field geometry is not used by default.** The mask is a square synthesized from acres, not the real 200 m × 809 m field; `coverageGeometryFromFieldEnabled` has no live caller. This is documented in `lat.md/spatial-internals.md#Coverage masks` rather than hidden.
 
-## Recommended probe (documented, not executed here)
+## Year-scale limitation
 
-A script probe under a non-test location should, with a fixed `--seed 1`: (a) create two orders,
-set priorities via `reorder_work_order`, and assert `sortWorkOrders` on the resulting queue is
-priority-desc with deterministic due/created/id ties; (b) preempt a lower-priority active order
-and assert machine/operator released and `stale` set; (c) build a 40-acre order at `cellM: 1` and
-assert `coverageGridForOrder` is null, the note says cell-cap and bands are permille; (d) build a
-multi-zone 1 m mask with >512 encoded runs and assert the run-cap note and `maskDetail`; (e) feed
-`assertCoverageInvariants` sorted, overlapping and out-of-range run sets. This is deliberately
-left as a **documented probe specification**, not run, per the operator's test ban.
+A live 365-day agent season is not feasible in this environment (the dispatcher round/phase loop costs ~10 s+ per simulated day before tool rounds; the probe scripts alone take ~15–20 s for a handful of phases). This audit therefore uses:
+
+- fixed-seed `--seed 1` probes (short horizons, committed in `probes/`),
+- the live seeded state and scheduler/runner paths for every stage, and
+- source verification of the year-scale seam (`createRun({seed:'1'})`, `runScheduler`, `createSchedulerSystem`, `runTick`).
+
+The committed reference-year artifacts under `docs/reference/` record year-scale outcomes but not per-order mask/sort events; no year-scale claim is made for the coverage-cap paths beyond what the short probes and source trace prove.
+
+## Verdict for this stage
+
+**Pass with the caveats above.** Sorting, preemption and both mask caps are live and mutate real work-order state. The guarantees are not cosmetic, though the run cap is not reachable through ordinary tool play on the shipped 2-zone field, the cap notice is not emitted on the `verify_field` advance path, and the observation surface omits `cellM`/`doneRuns`.
 
 ## Evidence
 
-source-verified throughout; committed-artifact test files inspected only; no runtime-probed rows.
+- `probes/probe-sorting-rasterization.seed1.ts` → `.out`
+- `probes/probe-dispatcher.seed1.ts` → `.out`
+- `tests/unit/engine/work-orders-zones.test.ts`, `tests/unit/engine/queue-discipline.test.ts`, `tests/unit/engine/enh-slice-19.test.ts`, `tests/unit/engine/coverage-mask-note.test.ts` (50 tests pass on commit `412ab859d`).
+

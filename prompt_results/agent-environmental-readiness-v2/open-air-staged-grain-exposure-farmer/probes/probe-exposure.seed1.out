@@ -1,0 +1,187 @@
+{
+  "seed": "1",
+  "multipliers": {
+    "uncovered": 1.5,
+    "vermin": 1.4
+  },
+  "helper": {
+    "openAirExposureLossBu_10kbu_1day_0p001_rate": 21,
+    "openAirExposureLossBu_noMultipliers": 10
+  },
+  "weather": {
+    "day210": {
+      "precipMm": 6.2,
+      "tMinC": 12.4,
+      "tMaxC": 27.4
+    },
+    "day211": {
+      "precipMm": 0,
+      "tMinC": 12.5,
+      "tMaxC": 28.1
+    }
+  },
+  "rainyNight": [
+    {
+      "lotId": "LOT-STAGED-DRY",
+      "quantityBefore": 10000,
+      "quantityAfter": 9974,
+      "lossBu": 26,
+      "lossPct": 0.26,
+      "gradeBefore": "US No. 1",
+      "gradeAfter": "US No. 3",
+      "storageLossPctAfter": null
+    },
+    {
+      "lotId": "LOT-STAGED-CLAIMED-COVERED",
+      "quantityBefore": 10000,
+      "quantityAfter": 9974,
+      "lossBu": 26,
+      "lossPct": 0.26,
+      "gradeBefore": "US No. 1",
+      "gradeAfter": "US No. 3",
+      "storageLossPctAfter": null
+    },
+    {
+      "lotId": "LOT-STAGED-WET",
+      "quantityBefore": 10000,
+      "quantityAfter": 9704,
+      "lossBu": 296,
+      "lossPct": 2.96,
+      "gradeBefore": "US No. 1",
+      "gradeAfter": "feed",
+      "storageLossPctAfter": null
+    },
+    {
+      "lotId": "LOT-BINNED-DRY-UNPREPPED",
+      "quantityBefore": 10000,
+      "quantityAfter": 9987,
+      "lossBu": 13,
+      "lossPct": 0.13,
+      "gradeBefore": "US No. 1",
+      "gradeAfter": "US No. 2",
+      "storageLossPctAfter": null
+    },
+    {
+      "lotId": "LOT-BINNED-DRY-PREPPED",
+      "quantityBefore": 10000,
+      "quantityAfter": 9992,
+      "lossBu": 8,
+      "lossPct": 0.08,
+      "gradeBefore": "US No. 1",
+      "gradeAfter": "US No. 1",
+      "storageLossPctAfter": null
+    },
+    {
+      "lotId": "LOT-BINNED-WET",
+      "quantityBefore": 10000,
+      "quantityAfter": 9704,
+      "lossBu": 296,
+      "lossPct": 2.96,
+      "gradeBefore": "US No. 1",
+      "gradeAfter": "feed",
+      "storageLossPctAfter": null
+    },
+    {
+      "lotId": "LOT-BINNED-DRY-QUALITY",
+      "quantityBefore": 10000,
+      "quantityAfter": 9987,
+      "lossBu": 13,
+      "lossPct": 0.13,
+      "gradeBefore": "US No. 1",
+      "gradeAfter": "US No. 1",
+      "storageLossPctAfter": 0.0013
+    }
+  ],
+  "dryNight": [
+    {
+      "lotId": "LOT-STAGED-DRY",
+      "quantityBefore": 10000,
+      "quantityAfter": 9974,
+      "lossBu": 26,
+      "lossPct": 0.26,
+      "gradeBefore": "US No. 1",
+      "gradeAfter": "US No. 3",
+      "storageLossPctAfter": null
+    },
+    {
+      "lotId": "LOT-STAGED-CLAIMED-COVERED",
+      "quantityBefore": 10000,
+      "quantityAfter": 9974,
+      "lossBu": 26,
+      "lossPct": 0.26,
+      "gradeBefore": "US No. 1",
+      "gradeAfter": "US No. 3",
+      "storageLossPctAfter": null
+    },
+    {
+      "lotId": "LOT-STAGED-WET",
+      "quantityBefore": 10000,
+      "quantityAfter": 9704,
+      "lossBu": 296,
+      "lossPct": 2.96,
+      "gradeBefore": "US No. 1",
+      "gradeAfter": "feed",
+      "storageLossPctAfter": null
+    },
+    {
+      "lotId": "LOT-BINNED-DRY-UNPREPPED",
+      "quantityBefore": 10000,
+      "quantityAfter": 9987,
+      "lossBu": 13,
+      "lossPct": 0.13,
+      "gradeBefore": "US No. 1",
+      "gradeAfter": "US No. 2",
+      "storageLossPctAfter": null
+    },
+    {
+      "lotId": "LOT-BINNED-DRY-PREPPED",
+      "quantityBefore": 10000,
+      "quantityAfter": 9992,
+      "lossBu": 8,
+      "lossPct": 0.08,
+      "gradeBefore": "US No. 1",
+      "gradeAfter": "US No. 1",
+      "storageLossPctAfter": null
+    },
+    {
+      "lotId": "LOT-BINNED-WET",
+      "quantityBefore": 10000,
+      "quantityAfter": 9704,
+      "lossBu": 296,
+      "lossPct": 2.96,
+      "gradeBefore": "US No. 1",
+      "gradeAfter": "feed",
+      "storageLossPctAfter": null
+    },
+    {
+      "lotId": "LOT-BINNED-DRY-QUALITY",
+      "quantityBefore": 10000,
+      "quantityAfter": 9987,
+      "lossBu": 13,
+      "lossPct": 0.13,
+      "gradeBefore": "US No. 1",
+      "gradeAfter": "US No. 1",
+      "storageLossPctAfter": 0.0013
+    }
+  ],
+  "rainEqualsDry": true,
+  "rainyNightStorageLedger": [
+    {
+      "id": "POST-000002",
+      "memo": "Market realized loss:storage: 0-210",
+      "entries": [
+        {
+          "accountId": "losses",
+          "direction": "debit",
+          "amountCents": 305100
+        },
+        {
+          "accountId": "inventory",
+          "direction": "credit",
+          "amountCents": 305100
+        }
+      ]
+    }
+  ],
+  "stagedLossCents": 11700
+}

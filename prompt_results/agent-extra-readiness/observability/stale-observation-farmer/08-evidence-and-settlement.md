@@ -1,79 +1,89 @@
-# Stage 8 - Evidence and settlement
+# 08 — Evidence and settlement
 
-**Verdict: WORKS-WITH-GAPS.** The freshness mechanic is not cosmetic - it changes
-agronomic settlement and a priced ecosystem-credit input - but no shipped
-365-day driver exercises it, so there is no end-to-end season artifact proving
-the loop.
+## Scope
 
-**Evidence:** source-verified; committed-artifact (tests and reference artifact read as text); runtime-probed: none.
-**Design references:** `lat.md/runner-scripts.md#Scripted farm driver`,
-`lat.md/validity-evidence.md#Baselines`, `lat.md/scoring.md#NAV and outcomes`.
+Does a fixed-seed 365-day year produce observable evidence that freshness is
+distinguishable, or is the mechanic cosmetic?
 
-## What works (traced statically)
+## What the docs promise
 
-The full chain exists in the 365-day engine:
+- `lat.md/information-programs.md#Information dating`: artifacts carry their
+  own date arithmetic so staleness is explicit; `infoNotExpired` is the shared
+  predicate.
+- `lat.md/crops.md#Precision imagery and decision support`: fresh readings can
+  drive real per-zone irrigation multipliers; `imageryAlerts` surfaces stale
+  readings.
 
-1. `order_imagery` -> `orderImagery` stores a dated, noisy reading with
-   `confidence` (`src/farmbench/engine/imagery.ts`, imagery.ts:142-243).
-2. `get_imagery_status` / `imageryAlerts` expose `fresh`, `daysToExpiry`,
-   `expiresAt` and stale/expiring alerts (registry/imagery.ts:82-107;
-   imagery.ts:364-381), and the alerts reach the per-round observation
-   (`src/farmbench/engine/observe-views.ts:5055`).
-3. `apply_imagery_prescription` refuses a stale reading and writes zone VRI
-   factors (imagery.ts:264-346).
-4. An irrigation pass settles those factors into `effectiveMm` and soil water
-   (`src/farmbench/engine/water-rights.ts:1888-1910`).
-5. Independently, a fresh imagery order lowers measurement uncertainty for a
-   remote-sensing ecosystem credit claim
-   (`src/farmbench/engine/ecosystem-markets.ts`, ecosystem-markets.ts:381-393
-   and 595-606).
+## What the code does (source-verified)
 
-So staleness changes a decision and a settled value, which satisfies the
-"distinguishable, not cosmetic" bar at the helper/settlement level.
+- Freshness is **derived**, not persisted: an `ImageryOrder` stores
+  `orderedYearIndex`, `orderedDay`, `validUntilDay`, `validUntilYearIndex`
+  (`engine/imagery.ts:200–210`) but no `stale` flag. Moving the clock alone
+  changes no state; the observation computes `fresh` / `daysToExpiry` /
+  `enablingTool` (`observe-views.ts:4868`) and the alert list
+  (`observe-views.ts:7618`).
+- Freshness has **settlement consequences**:
+  - `applyImageryPrescription` refuses stale readings and, when fresh, writes
+    real per-zone `variableIrrigation` factors and charges 45,000 cents
+    (`engine/imagery.ts:264–345`; `water-rights.ts:1890` settles them), so a
+    stale reading cannot alter irrigation;
+  - `ecosystemImageryEvidence` (`engine/ecosystem-markets.ts:498`) accepts only
+    a same-year, `imageryFresh` order for `remote_sensing` programmes;
+    without one, verification applies a 5% measurement-uncertainty floor
+    (`ecosystem-markets.ts:720`).
+- There is no ledger or notice event at the moment a reading expires; expiry is
+  time-derived and the evidence surface is the observation/status alert plus
+  the rejection code.
 
-Committed evidence that exists:
+## Evidence (`--seed 1`)
 
-- `tests/unit/engine/imagery.test.ts` covers noisy bounds, seed replay, bounded
-  advice, a real VRI mutation, the stale and no-zone refusals, the pre-expiry
-  alert and the expired/expiring severity split.
-- `tests/unit/entity-readiness/contractors-lawyer.test.ts:397-418` pins the
-  inclusive `infoNotExpired` boundary.
-- `tests/unit/engine/enh-slice-20.test.ts:114-158` pins cross-year expiry and
-  the legacy invariant.
-- `tests/unit/helper-readout-wiring.test.ts:81-107` drives `order_imagery` and
-  `get_imagery_status` through the dispatcher and checks the reported
-  `daysToExpiry`.
+Committed reference artifact (`docs/reference/scripted-year-baseline.json`),
+seed 1 attempt:
 
-## What is broken or missing
+```
+outcome: completed
+openingNavCents: 35110638
+terminalNavCents: 12064668
+profitCents: -23045970
+profitable: false
+harvestedCropLots: 0
+finalHash: 362bcd64…
+```
 
-### No 365-day driver exercises imagery (Low, F16)
+Its `mechanicScenarios` list has 12 scenarios (sales, futures, grade,
+specialty, certification, auction, resale, land sale, energy, custom hire,
+forage) and **none** exercises imagery or sensors (`probe-07`:
+`imageryOrSensorScenarios: []`).
 
-A grep of `src/farmbench/runner/` and `scripts/` finds no `order_imagery`,
-`apply_imagery_prescription` or `get_imagery_status` call outside tests.
-`runScriptedFarmYears` (`src/farmbench/runner/scripted.ts`) never buys imagery,
-and the committed reference year (`docs/reference/scripted-year-baseline.json`,
-all three seeds unprofitable per `lat.md/validity-evidence.md`) contains no
-imagery decision. The lifecycle drivers and personas do not touch it either. A
-fixed-seed 365-day run therefore produces no observable evidence about this
-mechanic unless the model happens to discover and use it.
+Determinism (`probes/probe-07-evidence-settlement.seed1.out`): two independent
+seed-1 runs ordering satellite NDVI on day 1 produce identical values
+(`vigour 0.03`, `moisture 1`, `nitrogen 0.529`), `confidence 0.808` and
+`expiresAt` day 15.
 
-### The loop cannot complete through the provider surface (High, F1/F2)
+Live loop (`probes/probe-06-live-day-loop.seed1.out`, no clock injection):
+ordering on day 1 and walking the public phase/sleep tools to day 16 shows the
+full transition sequence (fresh → 2-day warning → expiry day fresh → stale)
+with the alert and `fresh` flag changing on the boundary.
 
-Even if a driver wanted to use it, the assembled provider schemas omit
-`product_id` and `order_id` (Stage 1), so a native tool-calling agent cannot
-express the two calls. This is the main reason the end-to-end evidence does not
-exist.
+Clock-injected state (`probes/probe-07-evidence-settlement.seed1.out`): moving
+the clock to day 20 leaves the persisted order byte-identical
+(`stateUnchangedByClockMove: true`) while the observation reports
+`fresh: false, daysToExpiry: -5, enablingTool: order_imagery` and a `medium`
+stale alert.
 
-### The order ledger is not a retention policy (High, F3)
+## Year-scale limitation
 
-Twelve orders is a lifetime cap with no pruning; after it, the mechanic is dead
-for the remaining season (imagery.ts:52, 153-156; no prune writer in `src/`).
+A full 365-day live dispatcher run is not feasible in this environment (~10 s+
+per simulated day → ~1 h for a year). The audit therefore uses a live 15-day
+loop, clock-injected seed-1 boundary states, and the committed reference
+artifact. See [verification.md](verification.md).
 
-## Fix
+## Verdict
 
-- Complete the schema fixes (F1/F2), then add a bounded scripted-year or
-  lifecycle-driver step that buys one reading, reads status across the warning
-  window, applies it once, and settles one irrigation pass - a cheap end-to-end
-  reference, not a full season sweep.
-- Prune or dismiss expired orders (F3/F5) so the loop stays usable for a year.
-- Add a regression around `apply_imagery_prescription` being charged once (F6).
+**Partial pass.** Freshness is observable, deterministic and
+decision-relevant (it gates a paid VRI mutation and an ecosystem-credit
+uncertainty floor), not cosmetic. However, the committed seed-1 reference
+year contains no imagery/sensor scenario, so there is **no year-scale
+settlement trace** for this mechanic (**F6**). The 15-day live loop plus the
+injected boundaries demonstrate the transition semantics.
+

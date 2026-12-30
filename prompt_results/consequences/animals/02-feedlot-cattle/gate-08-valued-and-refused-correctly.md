@@ -1,71 +1,57 @@
-# Gate 8 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-**Verdict: Partial (source-verified).** Every live-animal and product outlet consumes the shared
-sale/lot gates for standstill, quarantine, withdrawal, clinical sickness, deadstock and safety. But
-the outlets disagree on valuation basis and on which state-derived grades they apply, so the same
-pen can realize different values and a processed lot can shed its welfare history.
+**Verdict: Partial.**
 
-## Trace tuple
+Live sale, auction, cull, `process_livestock` and `send_to_processing` consume the same
+withdrawal/quarantine/safety gate and the same state-derived beef carcass grade. Two bypasses
+remain: `rehome_livestock` skips the sale gate (F-01), and the late-sale feed-waste haircut
+never fires for feedlot (F-02). The processor slot refusal is emitted by
+`processorDeliveryAcceptance` rather than by `withProcessorSlotBooking` (F-07).
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action and schema | `manage_livestock sell/auction/processor_delivery`, `send_to_processing`, `process_livestock`, `cull_livestock`, `sell_product`, `donate`, `pledge_collateral` |
-| Registration/availability predicate | `M/A/E` for sales; donation/pledge in their domains |
-| Handler | `registry-livestock.ts#sellLivestock`; `registry-livestock-depth.ts#manageLivestockDepth`; `markets.ts#marketsToolEntries`; `animal-care.ts#animalCareToolEntries`; `registry-livestock-sales.ts#sellLivestockProduct` |
-| Engine mutation | Head removal via `livestock-value.ts#removeHeadAndValue`; inventory lot mint/consume; receivable/scheduled item |
-| Scheduler/Night caller | `processorPickupOutcome` at Night for scheduled pickups; `settleDueProcessing` for cash
-| Persisted state | `movements` (sale/processing/transfer), herd value write-down, lot provenance/grade/processingQuality, scheduled receivables |
-| Observation/alert | Sale refusals return the gate code and enabling tool; `PROCESSOR_PICKUP_MISSED` notice |
-| Recovery action | Clear the blocking stamp; re-book a slot |
-| Buyer/disposal outlet | See table |
-| Ledger/NAV settlement | `livestockSaleBookValueEntries` for all live/carcass sales; `settledLotPriceCents` for product lots |
-| Source and evidence class | Symbols above; **source-verified** |
+| Outlet | Gate consumed | Grade / value source | Evidence |
+|---|---|---|---|
+| `manage_livestock action=sell` | `liveHeadSaleGateBlock` → `livestockSaleGate` | `cullQuoteForHerd` / state weight + condition | `source-verified` |
+| `manage_livestock action=auction` | `livestockSaleGate` + `lotFoodSafetyBlock` + `livestockResidueTest` | `auctionBookValueCentsPerHead` × `gradeMultiplier(deliveryGrade)`; caller `grade`/`avgWeightKg` ignored | `source-verified` |
+| `cull_livestock` | `liveHeadSaleGateBlock` | `defaultCullPriceCentsPerHead`; caller price ignored | `source-verified` |
+| `process_livestock` | `livestockSaleGate` + feedlot `cullClassForHerd` `NOT_READY` | `beefCarcassGradeForHerd` → lot `grade` and `processingQuality`; caller grade ignored | `source-verified` |
+| `send_to_processing` | `livestockSaleGate` + `cullClassForHerd` + `processorDeliveryAcceptance` + slot ledger | `beefCarcassGradeForHerd` → `livestockProductLotAmounts`; caller grade ignored | `source-verified` |
+| `sell_product` (`graded-carcass`) | `lotFoodSafetyBlock` + lot settlement guard | persisted lot `grade` → `settledLotPriceCents` | `source-verified` |
+| `donate` (product) | `lotConsumptionBlock` / sound-lot check (`UNSOUND_LOT_GRADES`) | unsound/held/untraceable refused | `source-verified` |
+| `pledge_collateral` | collateral outlet lot decision → `lotGradeHoldQuarantineBlock` | zero value on held/unsound lot | `source-verified` |
+| `rehome_livestock` | **none** (F-01) | write-off of book value | `source-verified` |
 
-## Outlet comparison for a 650 kg prime feedlot
+## Refusal mechanics (source-verified)
 
-| Outlet | Gate | Grade applied | Basis | Source-derived gross/head |
-|---|---|---|---|---|
-| `manage_livestock sell` | sale gate | cull class (feedlot maps to prime) + welfare + procedure | cull price per head | weight-derived live value |
-| `manage_livestock auction` | sale gate | only sheep carcass grade | 0.74 dressing x graded-carcass price | 222,688 c |
-| `manage_livestock processor_delivery` | sale gate | beef carcass grade | 0.74 dressing x graded-carcass price | 222,688 c |
-| `send_to_processing` | sale gate | beef carcass grade | 0.62 dressing x graded-carcass price | 186,577 c |
-| `process_livestock` -> `sell_product` | sale gate | beef carcass grade (at lot sale) | **1.0** live lb x graded-carcass price | 300,930 c |
-| `cull_livestock` | sale gate | advisory only | `defaultCullPriceCentsPerHead` | state cull value |
-| `donate` | lot gate (`lotConsumptionBlock`) | lot grade | no cash, standing only | n/a |
-| `pledge_collateral` | `lotGradeHoldQuarantineBlock` | lot grade/unsound only | lot book value | n/a |
+- `livestockSaleGate` order: `CLINICAL_SICK` → `WORKING_ANIMAL_NOT_SALEABLE` → arrival
+  `STANDSTILL_BLOCK` → `QUARANTINE_BLOCK` (herd disease or `quarantineUntilDay` or material
+  vector) → `CONTROL_ZONE_BLOCK` → standstill/control zones → `WITHDRAWAL_BLOCKED` /
+  `WITHDRAWAL_ACTIVE` (via `saleGateForHerd`) → `DEADSTOCK_NOT_SALEABLE` →
+  `CERTIFICATE_REQUIRED` → `IMMATURE_BATCH` (broiler only).
+- `beefCarcassGrade` ceilings: incomplete ration, `healthPct < 70`, or any `disease` →
+  ceiling `standard`; `healthPct < 85` → `select`. Weight ladder: share ≥ 0.95 prime,
+  ≥ 0.85 choice, ≥ 0.7 select, else standard.
+- `cullClassForHerd('feedlot')` marks `not_ready` when `weight/650 < 0.7` (or > 1.4) or
+  `disease !== undefined || healthPct < 60`; both `process_livestock` and
+  `send_to_processing` refuse with `NOT_READY`. `auction`/`cull_livestock` do not apply this
+  readiness gate (live-sale cull is permitted once the sale gate clears; finding F-06).
+- A double-booked processor slot is refused in `processorDeliveryAcceptance`
+  (`reasons` includes `'processor capacity booked'`, code `DELIVERY_REJECTED`) before
+  `withProcessorSlotBooking` writes the head. `processorCapacityGate` publishes
+  `PROCESSOR_CAPACITY_OVERFLOW`; `withProcessorSlotBooking` itself is additive and never
+  refuses (F-07).
+- `processorSlotLedgerKey({ processorId, yearIndex, day })` is the persisted key; a second
+  delivery on the same day reads the booked head via `processorBookedHead` and is refused
+  once `booked + requested > dailyCapacityHead`.
 
-## Refusals that do work
+## Anti-laundering check
 
-- `livestockSaleGate` (`livestock-sale-gate.ts`) is the single authority: clinical sickness first,
-  then arrival standstill, disease quarantine, bought-in quarantine, material-vector episode,
-  HPAI standstill/control zone, treatment withdrawal, deadstock, certificate, broiler maturity.
-  Every live outlet calls it (`sell`, `auction`, `processor_delivery`, `send_to_processing`,
-  `process_livestock`, `cull_livestock`, product sale with a source herd, donation via the lot
-  gate).
-- Caller clear-flags (`withdrawalCleared`, `quarantineCleared`, `certificateOnFile`) are collected
-  in `IGNORED_MOVEMENT_CLEAR_FLAGS` and never honoured.
-- Milk and egg outlets keep their own persisted holds (`milkHoldStatus`, floor-egg contamination),
-  and the shared `lotConsumptionBlock` covers unsound grades, holds and quarantine for donation,
-  collateral and alternate channels.
-
-## Bypass attempts and current outcome
-
-| Attempt | Outcome |
-|---|---|
-| Caller `grade`/`avgWeightKg`/`health` label | Ignored and echoed (`ignoredArgs`); grade is recomputed from persisted herd state |
-| Lot split/merge to drop grade | Lot grade/processingQuality travels on the lot; `worstGrade` takes the worst |
-| Alternate buyer / auction / cull | Same sale gate; but auction skips the beef grade (FL-11) and cull uses a flat value |
-| Donation | `lotConsumptionBlock` refuses unsound/held/quarantined lots; sound lots donate for standing only |
-| Collateral pledge | `lotGradeHoldQuarantineBlock` refuses unsound/held lots; values the lot at book value |
-| Custom slaughter / on-farm processing | `process_livestock` runs the sale gate first; the lot then carries grade + processingQuality |
-| Insurance / salvage | No livestock insurance or salvage outlet exists in the registry - not applicable rather than bypassed |
-| Forced sale / ownership transfer | Forced liquidation NAV uses book value x 0.85; no ownership-transfer tool for livestock |
-
-## Gaps
-
-- FL-01: process+sell prices live weight as carcass (1.0 vs 0.62).
-- FL-07: a fully processed graded-carcass lot loses the processing-time welfare multiplier.
-- FL-11: auction for feedlot applies no beef carcass grade.
-- FL-17: `processor_delivery` bounds are self-referential and skip feedlot readiness.
-- "Condemned" is not reachable: `beefCarcassGrade` emits only prime/choice/select/standard, and
-  sick/withdrawn animals are refused before processing. `UNSOUND_LOT_GRADES` has no feedlot writer.
+- Caller-supplied grade, health, weight or price keys are ignored and echoed as
+  `ignoredArgs` in send_to_processing, process_livestock, cull_livestock and auction.
+- A lot's `grade` and `processingQuality` are persisted at processing time, so a label on
+  the lot cannot upgrade a docked carcass after the herd is removed.
+- A quarantined/withdrawn herd cannot be sold, auctioned, culled, processed or pledged.
+- `lotConsumptionBlock` also runs on the donation path with `UNSOUND_LOT_GRADES`
+  (`unsound`, `spoiled`, `rotten`, `rotted`, `unsafe`, `rejected`, `condemned`,
+  `contaminated`, `cull`), so a condemned grade cannot be donated.
+- **Gap:** `rehome_livestock` removes head with no sale-gate call. A withdrawn/quarantined
+  feedlot can leave the farm for 500 c/head (F-01).

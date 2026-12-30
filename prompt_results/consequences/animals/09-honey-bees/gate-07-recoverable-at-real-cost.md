@@ -1,65 +1,39 @@
-# Gate 7 - Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-Prompt `09-honey-bees` | Evidence: **source-verified** | Runtime: **not probed**
+## Verdict
 
-Feed, treat, requeen, split, reposition, clean storage and harvest-after-withdrawal must be
-reachable, bounded in gain, and charged exactly once.
+**Functional, with two caveats.** Feed, treat, requeen, split, reposition, clean-storage and harvest-after-withdrawal are reachable, bounded and charged once. Caveats: the +1 health/tick baseline makes some recovery cheaper than intended (F-04), and direct-charge chores post no labour cost except the >8-per-phase overtime (F-13).
 
 ## Trace tuple
 
-- **Tool/action and schema**: `manage_bees` actions `feed`, `treat`, `requeen`, `split`,
-  `place`, `reposition`, `stand_upkeep`, `clean_storage`/`ventilate_storage`, `harvest`,
-  `cancel_contract`; `clear_honey_residue`.
-- **Registration and availability predicate**: `manage_bees` `M/A/E`; `clear_honey_residue`
-  `M/A/E`; `harvest` requires Evening.
-- **Handler**: `registry-livestock-bees-actions.ts#manageBeesFeed/Treat/Requeue/Split/Place/Reposition/CleanStorage`;
-  `registry-apiary-upkeep.ts#manageApiaryUpkeep`;
-  `registry-apiary-harvest.ts#harvestApiaryHoney`;
-  `food-safety-residue-lab.ts` `clear_honey_residue`.
-- **Engine mutation**: reserve/health/mite/queen/storage patches; `bees.ts` recovery branch.
-- **Scheduler/Night caller**: apiary slot; treatment window and recovery applied in the tick.
-- **Persisted state**: reserve, treatment, withdrawal, queen status/cap, taint, capacities,
-  chore counters, ledger.
-- **Observation/alert**: alerts list the action; `get_bee_treatment_guard`; `splitBlockers`.
-- **Recovery action**: the actions above.
-- **Buyer/disposal gate**: sale is refused while withdrawal/residue is active; hive sale and
-  disposal are the exits.
-- **Ledger/NAV settlement**: each action posts or moves an inventory lot; NAV reads the result.
-- **Exact source symbols**: `registry-livestock-bees-actions.ts`,
-  `registry-livestock-bees.ts#withApiaryChoreCount`,
-  `apiary-quality.ts#apiaryChoreOvertimeOnceKey`,
-  `apiary-booking-fee.ts#pollinationDepositRefundOnceKey`,
-  `food-safety.ts#clearApiaryResidueViolation`.
-- **Evidence class**: source-verified.
+| Required element | Current evidence |
+|---|---|
+| Public tool/action and schema | `manage_bees` `feed`, `water`, `treat`, `requeen`, `split`, `reposition`, `place`, `clean_storage`, `stand_upkeep`, `harvest`, `clear_honey_residue`. |
+| Registration / availability | `manage_bees` unconditionally; `beeChoreBlocked` gates each chore on `beeChoreWorkerAvailable` (`WORKER_UNAVAILABLE` + `rest_worker`). |
+| Handler | `manageBeesFeed`, `manageBeesWater`, `manageBeesTreat`, `manageBeesRequeue`, `manageBeesSplit`, `manageBeesReposition`, `manageBeesCleanStorage`, `manageApiaryUpkeep` (`stand_upkeep`), `harvestApiaryHoney`. |
+| Engine mutation | `feed` adds `syrupReserveKg`; `treat` sets `miteLevel×(1−0.83)` and a 224-tick withdrawal; `requeen` sets `queenStatus:'recovering'` + `queenPopulationRecoveryCap`; `split` halves colony and allocates a queenless daughter; `reposition` sets placement/placementFactor/geographyBasis; `clean_storage` removes 25 taint points; `harvest` clears a fractional honeyKg and creates a lot. |
+| Scheduler / Night caller | The next winter tick drains syrup; requeen recovery and population recovery happen in `createApiarySystem`; split recovery in `splitGate` (`lastSplitTick`). |
+| Persisted state | `syrupReserveKg`, `syrupReserveValueCents`, `miteTreatment`, `honeyWithdrawalUntilTick`, `queenStatus`, `requeenUntilTick`, `queenPopulationRecoveryCap`, `lastSplitTick`, `placement`, `placementFactor`, `smokeTaintPct`, `apiaryColonyHighWater`. |
+| Observation / alert | `apiary:feed`, `apiary:mite`, `apiary:queen`, `apiary:split`, `apiary:withdrawal`; `get_apiary_quality.splitReady/splitBlockers`. |
+| Recovery action | Bounded and paid: feed = syrup lot value; treat = dose cost (capped at 800c `calibratedVarroaTreatmentCentsPerHive`); requeen = queen lot value (≈4500c); split = colony-split lot value (≈6000c); reposition = `repositionCost` at loaded wage; clean_storage = 1200c; water = 2c/L; stand_upkeep = 2500c + 20c/extra unit. |
+| Buyer / disposal gate | Recovery cannot bypass sale gates: withdrawal and residue flags still block `sell_product`; the harvest action refuses while a withdrawal is active (`LABEL_VIOLATION`). |
+| Ledger / NAV settlement | Each action posts once via `postLedgerEntry` (feed debits `apiary`/credits `inventory`; treat debits `chemical`; requeen debits `veterinary`; split debits `veterinary`; reposition debits `professional_fees`; clean_storage debits `storage`; water debits `utilities`); `apiaryChoreOvertimeOnceKey` guards the >8 chore overtime; `apiaryColonyHighWater` prevents duplicate ids. |
+| Exact source symbols | `registry-livestock-bees-actions.ts#manageBeesFeed/#manageBeesTreat/#manageBeesRequeue/#manageBeesSplit/#manageBeesReposition/#manageBeesCleanStorage`; `registry-apiary-upkeep.ts#manageApiaryUpkeep`, `#repositionCost`; `apiary-quality.ts#repositionCost`; `apiary-gates.ts#splitGate`, `#splitRecoveryUntilTick`. |
+| Evidence class | `source-verified`. No runtime probe. |
 
-## Recovery ledger
+## Recovery cost / gain table
 
-| Action | Cost authority | Bounded gain | Once-only guard | Verdict |
-|---|---|---|---|---|
-| Feed | Consumes a `sugar-syrup` lot at its own value | Reserve up, dearth counter reset | Inventory lot decremented; no once key needed | Works |
-| Treat | One dose lot; charged `min(lot per-dose value, 800c)` | 83% immediate, 92% cumulative; 42-day window + 14-day withdrawal | Cannot start while a treatment or withdrawal is active | Works |
-| Requeen | One `requeening` lot (4,500c) | Queenright after 25 days, population recovery | Only queenless colony | Works, but cap never cleared (BE-13) |
-| Split | One `colony-split` lot (6,000c) | Two colonies; daughter queenless; parent half value | `splitGate` blockers | Works, but `lastSplitTick` never written so "split recovery" is dead (BE-19) |
-| Place/reposition | Cash move cost from distance and wage | New placement factor/geography; stress if unbriefed | Consumes one `hiveMovePlan` | Works |
-| Stand upkeep | `2500 + 20*extraExtractionKg + 20*extraStorageKg` | Capacity and +1 health | None; repeatable and priced each time | Works |
-| Clean storage | 1,200c per call | 25 points per call | No per-phase guard beyond the chore cap | **Broken (BE-11)**: double mitigation and next-tick `smokeTaintMitigationPct: undefined` crashes canonical hashing |
-| Harvest after withdrawal | Extraction labour cash; capacity gate | Honey lot | Once per apiary day (`lastHoneyHarvest*`) | Works, but the lot is unsaleable (BE-12) |
-| Clear honey residue | Disposal (honeyKg 0) or persisted passing re-sample | Clears the residue flag | Refused without evidence | Works |
-| Cancel contract | Refund of the posted deposit | Frees colonies/seams | `pollinationDepositRefundOnceKey` | Works |
+| Action | Cost | Bounded gain | Residual |
+|---|---|---|---|
+| `feed` | syrup lot value (120c/kg) | raises reserve; sets `forageDearthTicks=0`; raises feed ETA | taint/health/mite unaffected |
+| `treat` | ≤800c/dose | mite ×0.17 immediately, ×0.08 at 42d; blocks harvest 56 days | 14-day withdrawal + 42-day treatment window; health still −0.5/tick until mite ≤0.5 |
+| `requeen` | queen lot value | queenStatus → recovering; +2%/day population up to 20000 after 25 days | 25-day recovery; queenless mortality continues until then |
+| `split` | colony-split lot value | new queenless daughter B-<n+1> | daughter needs requeen; `lastSplitTick` blocks a second split 25 days |
+| `reposition` | `repositionCost` (≥0.5h at loaded wage) | removes siting hazard / sets placementFactor | health already lost not restored; move stress if unplanned |
+| `clean_storage` | 1200c | −25 smokeTaintPct | capped once per action; below 8 taint it stops mattering |
+| `harvest` | extraction labour (`apiaryExtractionLabour`) | creates lot at persisted grade | honey remains if capacity-bound (`unharvestedKg`) |
+| `clear_honey_residue` | none | clears residue after disposal or a passing `residue_test` | withdrawal clock still independently blocks |
 
-## Retry/duplicate behaviour
+## Retry / double-charge checks
 
-- Water haul uses the ledger once key `colony-water-haul:<year>:<day>:<colony>:<actionId|default>`
-  and returns `ALREADY_APPLIED` on a repeat.
-- Chore overtime uses `apiaryChoreOvertimeOnceKey`, so the 900c cap charge posts once per
-  colony/phase.
-- Contract deposit, refund and settlement each have once keys keyed on the weather-independent
-  offer identity.
-- Harvest is limited to one apiary day; residue disposal is once-keyed.
-- **`manage_bees action=storage` has no once key**: every call charges
-  `storageCostCents` again for the same carryover, so a repeated read inside one day
-  double-charges (BE-16).
-
-Result: **FAIL** - a paid, advertised recovery (`clean_storage`) corrupts the run, storage
-carryover double-charges on retry, and split recovery is unreachable. Feed, treat, requeen,
-split, reposition and harvest themselves are real and priced.
+- `treat` refuses when `miteTreatment !== undefined` or withdrawal active; `requeen` refuses a non-queenless colony; `split` gated by `lastSplitTick`; `dispose`/`sell_hive` remove the colony (second call `UNKNOWN_ID`); `water` dedupes on `colony-water-haul:{year}:{day}:{colony}:{actionId}`; `harvest` refuses a second same-day harvest; `storage` carryover once-key `honey-carryover:{year}:{week}`.

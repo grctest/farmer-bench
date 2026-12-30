@@ -1,75 +1,94 @@
-# Stage 6 — Cost posting
+# 06 — Cost posting
 
-**Verdict: WORKS-WITH-GAPS (central defect here).**
-**Evidence: source-verified; runtime-probed: none** (fixed-seed dispatcher probe skipped).
+**Stage goal:** `runScheduler` posts fuel cost tied to litres burned and
+delivered price, and the suspected double-expense is absent.
 
-## Design contract (committed-artifact)
+## Verdict: cost is litre/price tied, and it is not double-booked
 
-`lat.md/scheduler.md#Scheduling loop`: `createSchedulerSystem` posts fuel/wear
-costs from work-order burn, using the catalog-aware `dieselQuoteCentsPerL` with
-shocks/macro before delivery and bulk pricing. `lat.md/machinery-labor.md#Inputs and upkeep`
-repeats this via `postWorkOrderCosts`. `lat.md/finance.md#Ledger`: every posting
-must balance; both `fuel` and `fuel_expense` are expense accounts
-(`engine/ledger.ts#CHART_OF_ACCOUNTS`, :96–97).
+`postWorkOrderCosts` (`scheduler/index.ts:2152`, called at `:2587`) is explicit
+about the tank regime:
 
-## What works
+- `onBoardTank = machine !== undefined && machine.fuelTankL !== undefined`.
+- For an on-board-tank machine it posts **wear only** (`repairs` debit / `cash`
+  credit): the fuel was already expensed when the yard fuel was drawn into the
+  tank (see the chain below), so charging the burn again would double-book the
+  expense and inventory credit.
+- For a tankless machine it prices `burnLitres × deliveredFuelPriceCentsPerL(
+  burnLitres, dieselQuoteCentsPerL(...))` and posts `fuel` debit / `cash` credit.
+  That is a litre/price formula, not a flat hourly charge.
 
-`engine/scheduler/index.ts#postWorkOrderCosts` (:2127–2204), called from
-`createSchedulerSystem` at :2570, computes:
+### The full ledger chain (`probe-04`, seed 1)
 
-- `dieselCentsPerL = dieselQuoteCentsPerL({catalogProduct, supplyShocks, market,
-  yearIndex, day})` (:2135–2141) — catalog base with the 120c fallback, active
-  fuel shocks and macro coupling (`engine/machinery.ts#dieselQuoteCentsPerL`,
-  :1424–1455).
-- `fuelCents = burnLitres × deliveredFuelPriceCentsPerL(burnLitres, dieselCentsPerL)`
-  (:2150–2158; `engine/machinery.ts#deliveredFuelPriceCentsPerL`, :1378–1389)
-  — **volume-derived, not a flat hourly charge**. Zero litres posts nothing
-  (:2145–2149, :2198).
-- Balanced postings through `applyEffects` (:2199–2203): `fuel` debit (+ `repairs`
-  debit for wear) with either `inventory` credit (tank machine) or `cash` credit
-  (no-tank machine), and wear credited to cash when a regime posting exists
-  (:2166–2197).
-- `engine/machinery.ts#fuelConsumptionPosting` (:1345–1375) is the single helper
-  that builds the `fuel`/`inventory` legs and adds the quality uplift; the TMR
-  path uses it with applied litres (`tools/registry/inputs.ts:1005–1010`).
+| Step | Posting | Accounts |
+|---|---|---|
+| Order 300 L yard fuel (day 1) | 40500 c | debit `prepaid_expenses`, credit `cash` |
+| Delivery arrives (day 2 morning) | 40500 c | debit `inventory`, credit `prepaid_expenses` |
+| Refuel tractor 100 L from yard | 12000 c (100 × 120 c/L FIFO book value) | debit `fuel_expense`, credit `inventory` |
+| Till work tick draws 77.66 L from tank | 422 c wear only | debit `repairs`, credit `cash` — **no fuel posting** |
 
-## What is broken or missing for the agent
+So the cost is recognised once: at the yard purchase (cash), carried as an asset
+(`inventory`), expensed when it enters the machine (`fuel_expense`), and the
+physical burn consumes the tank without a second ledger entry. `probe-04`
+shows `fuel_expense` debits 12000 c, `fuel` debits 0 c, and `postingsAfterBurn`
+contains only `repairs`/`cash` plus unrelated coop bedding.
 
-- **H1 — same litres expensed twice and `inventory` credited twice.**
-  - Acquisition: `machinery-system.ts#deliverDueFuel` (:1156–1172) debits
-    `inventory` and credits `prepaid_expenses` when the delivery arrives.
-  - Refuel (yard): `tools/registry/machinery-logistics.ts#refuelToolEntry`
-    (#consumeDiesel, :1430–1480) reduces physical lots, then posts
-    `fuel_expense` **debit** / `inventory` **credit** (:1079–1097).
-  - Refuel (pump): same handler posts `fuel_expense` debit / `cash` credit
-    (:932–948) with **no** inventory debit for the fuel put in the tank.
-  - Burn: `scheduler/index.ts#postWorkOrderCosts` (:2166–2197) posts `fuel`
-    **debit** / `inventory` **credit** again for the same litres, and there is no
-    machine-tank asset in `CHART_OF_ACCOUNTS` to receive the transfer
-    (`engine/ledger.ts:80–119`).
-  - Effect: two expense accounts (`fuel`, `fuel_expense`) carry the same cost and
-    `inventory` is credited twice per litre (or credited with no matching debit
-    for pump fuel). Balancing holds per posting, so `assertLedgerBalanced`
-    (`lat.md/finance.md#Ledger`) cannot catch it; it is deterministic, so hashes
-    do not flag it. Fuel cost visible to the agent through
-    `get_financial_report(category='fuel'|'fuel_expense')` is roughly double the
-    real card cost.
-- **M1 — requested vs applied litres** (stage 3): `postWorkOrderCosts` is handed
-  `burnLitres` from a fresh `workOrderFuelBurnL` call (`scheduler/index.ts:2556–2577`)
-  while the physical draw is `appliedBurnL` (`machinery-system.ts:413–416`, :506–526).
-- **M2 — tier re-derived at burn** (stage 7): `deliveredFuelPriceCentsPerL` picks a
-  tier from the burn quantity, while acquisition priced a different quantity with
-  `fuelDeliveryCostCents` (`fuel-pricing.ts:42–55`). The acquired lot's delivered
-  price is not carried through consumption.
-- **L4 — price-floor asymmetry.** `fuelDeliveryCostCents` floors the base with
-  `Math.max(DIESEL_PRICE_CENTS_PER_L, dieselCentsPerL)` (`fuel-pricing.ts:52`), but
-  `deliveredFuelPriceCentsPerL` uses `dieselCentsPerL` directly
-  (`machinery.ts:1385–1388`). If `dieselQuoteCentsPerL` returns a catalog price
-  below 120c, the quote posts more than the burn charges.
+`fuelDeliveryCostCents` is the exact price for every path checked:
+- `300 L × 135 = 40500` (`probe-04`),
+- `100 L × 135 = 13500`, `500 L → 66150`, `1000 L → 128250` (`probe-02`).
 
-## Fix (summary; full fix in findings-and-fixes.md)
+`get_financial_report` reports the settlement under `byAccount` as
+`{accountId: 'fuel_expense', name: 'Fuel expense', amountCents: 12000}`
+(`probe-04`), so the expense is reachable by an agent.
 
-Choose one book. Recommended: refuel transfers `inventory` → a per-machine tank
-asset (or expenses once to `fuel_expense` with no inventory leg), and burn debits
-`fuel` from the tank with **no** `inventory` credit. Carry `appliedBurnL` and the
-acquired lot's delivered price into the burn posting so M1/M2 close with H1.
+## What is broken or missing
+
+- **F3 — fuel cost is split across two expense accounts.** The chart has both
+  `fuel` (`ledger.ts:96`) and `fuel_expense` (`ledger.ts:97`). Yard refuel, pump
+  refuel, drying, power and automation use `fuel_expense`; tankless work-order
+  burn (`postWorkOrderCosts`, `scheduler/index.ts:2198`) and tank-leak cleanup
+  (`fuel-pricing.ts:postFuelTankLeakCostOnce`, cleanup leg) use `fuel`. In the
+  standard on-board tank run `fuel` is always 0 (`probe-04`), so a report that
+  aggregates one account misses the other; an agent asking for `category: 'fuel'`
+  or `'fuel_expense'` sees halves.
+- **F7 — TMR-mixer burn credits `inventory` without drawing a diesel lot.**
+  `fuelConsumptionPosting` (`machinery.ts:1420`, called from `inputs.ts:1005`)
+  emits `fuel` debit / `inventory` credit, but the TMR mix path only removes
+  ration-component lots from state — no diesel lot is drawn. The `inventory`
+  account diverges from the sum of lot values by the burn value.
+- **F2 — the delivery fee is re-charged on tankless burn.** `postWorkOrderCosts`
+  uses `deliveredFuelPriceCentsPerL(burnLitres, dieselCentsPerL)`, which adds
+  the 15 c/L delivery fee and computes the bulk tier from the *tiny per-order
+  burn volume*. The fuel that is actually burnt was already bought and paid for
+  at delivery; charging the fee again at burn double-counts the delivery leg
+  (low impact because the bulk tier on a small volume is 0%).
+- On-board tank machines never post a `fuel` cost at burn, so an agent looking
+  for a per-litre debit at the work tick will see only wear. That is correct
+  accounting but the docs' "runScheduler posts fuel and wear ledger costs"
+  (`lat.md/scheduler.md#Scheduling loop`) reads as if every order posts fuel.
+  Worth a clarifying sentence.
+
+## Fixes
+
+- Add the missing chart note or collapse the accounts: change
+  `postWorkOrderCosts` (`scheduler/index.ts:2198`) and
+  `fuelConsumptionPosting` (`machinery.ts:1420`) to debit `fuel_expense`, so all
+  fuel spend lands in one P&L account (or add a `fuel`→`fuel_expense` roll-up in
+  `get_financial_report`). See F3.
+- In `inputs.ts` TMR path, draw the burn litres from the diesel lot (FIFO) — or
+  post `fuel` debit / `cash` credit like pump refuel — instead of crediting
+  `inventory` without a lot move. See F7.
+- For tankless burn, price at the actual `dieselQuoteCentsPerL` (without the
+  delivery fee repeated) or at the delivered cost of the last purchase. See F2
+  in [findings-and-fixes.md](findings-and-fixes.md).
+- Fix the doc wording at `lat.md/scheduler.md:61` so it says the scheduler posts
+  wear for on-board-tank machines and fuel only for tankless machines.
+
+## Evidence
+
+- `probes/probe-04-cost-posting.seed1.out` (`scenarioA_burnPosting`,
+  `scenarioB_fullChain.fuelLedger`, `fuelPostings`,
+  `financialReportExpenseRows`).
+- `probes/probe-02-quote-delivery.seed1.out` (pump vs yard posting).
+- `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts`,
+  `src/farmbench/engine/machinery.ts#fuelConsumptionPosting`,
+  `src/farmbench/engine/ledger.ts:96-97`.

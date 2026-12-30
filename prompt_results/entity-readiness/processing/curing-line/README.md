@@ -1,42 +1,57 @@
-# Curing processing-line entity audit — report index
+# Curing line (FarmBench individual-entity audit)
 
-- Prompt: `prompts/plan-prompt/processing-05-curing-line.md`
-- Entity: the `curing` (Curing and smoking) capital processing line — a low-throughput, meat-input specialty line.
-- Evidence frame adopted (recorded, **not executed**): fixed seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (4 phases/day). No fixed-seed dispatcher probe was authorized, so **runtime behavior was not re-probed**.
-- Method: source-first static audit. Current claims are **source-verified**; design-doc intent is **committed-artifact** (dated evidence); prior-audit text is **historical**. There are **no runtime-probed** claims in this report. No `bun test`, check chain, live model provider, source/catalog/config/doc edits, or subagents were used.
-- Prior report in this folder was treated as a historical lead only and has been overwritten.
+Audit of the single `curing` value-added processing line against the current source tree on 2026-12-29.
 
-## Overall verdict
+## Verdict
 
 **Partially functional.**
 
-- **Technical support:** the end-to-end loop is present and gated — `build_processing_line` posts 6,800,000¢ and a NAV-bearing structure; `process_value_added_batch` consumes a real raw lot, applies the 0.72 yield and mints a `VAL-LOT-…` / `VAL-BATCH-…` kilogram lot with no caller-set quantity or price; Night spoilage applies the 0.6 haircut once with a balanced write-down; `finishedGoodPriceCentsPerKg` (3,000¢/kg) and `finishedGoodSaleGate` are the single price/lineage authority at every sale outlet; observation and alerts disclose capacity, age, shelf life and recovery tools. Three caveats remain: the finished lot carries the line's static grade rather than the source lot's persisted quality (F-01), batch processing has no domain idempotency key (F-03), and `sell_product` cannot target a specific finished lot (F-04). A fourth, newly found defect blocks the capital exit: `sell_structure` discloses `decommission_processing_line` as its recovery tool, but that tool is not registered (F-02).
-- **Economic result: not established.** Static source-derived arithmetic at full capacity is 90 kg raw/day × 0.72 = 64.8 kg finished/day; labour 90 × 22 × 25 = 49,500¢/day; energy 90 × 540 = 48,600¢/day; 98,100¢/day transformation cost against a 3,000¢/kg register (194,400¢/day gross before channel terms). Raw-lot book value is carried into the finished lot and spoilage removes 60% after 90 days, so this is an upper bound, not proof of profitability; no fixed-seed 365-day run was performed.
+- Technical support: the curing line is source-wired from `build_processing_line` through `process_value_added_batch`, finished-lot minting, Night shelf-life handling, `sell_direct`/`sell_product`, observation, invariants and NAV. Three material defects stop a fully-functional verdict: the source-grade downgrade never reaches the finished-good sale price (**F-02**), `process_value_added_batch` can return two unregistered result codes that the dispatcher turns into `HARNESS_ERROR` (**F-04**), and six of the ten advertised `curing` input aliases are unreachable (**F-01**).
+- Economic result: source-derived arithmetic on the published constants shows a positive gross margin for the reachable lb-meat inputs (see [stage-09](stage-09-profit-invariants-and-repeatability.md)). No fixed-seed runtime season was executed, so this is not a runtime profitability claim.
 
-## Severity counts
+## Evidence scenario
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 2 (F-01, F-02) |
-| Medium | 2 (F-03, F-04) |
-| Low | 1 (F-05) |
+- Seed: `1` (recorded for reproducibility; not executed)
+- Ruleset: `realism_v1` (default `run-config` ruleset)
+- Opening scenario: default `buildStartingState` opening (10,000,000¢ starting cash, 1 crop year)
+- Horizon: 365 days × 4 phases = 1,460 ticks
+- Evidence classes used: `source-verified` throughout; no `runtime-probed` claims. Prior report contents are treated as `historical` only.
 
-## Stage documents
+## Stage results
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Identity and line profile | Fully functional | [stage-01-identity-and-line-profile.md](stage-01-identity-and-line-profile.md) |
-| 2 | Build and capital | Fully functional | [stage-02-build-and-capital.md](stage-02-build-and-capital.md) |
-| 3 | Batch processing and lot minting | Partial | [stage-03-batch-processing-and-lot-minting.md](stage-03-batch-processing-and-lot-minting.md) |
-| 4 | Shelf life and spoilage | Fully functional | [stage-04-shelf-life-and-spoilage.md](stage-04-shelf-life-and-spoilage.md) |
-| 5 | Sale gate and price authority | Partial | [stage-05-sale-gate-and-price-authority.md](stage-05-sale-gate-and-price-authority.md) |
-| 6 | Postharvest interaction | Partial | [stage-06-postharvest-interaction.md](stage-06-postharvest-interaction.md) |
-| 7 | Observation and alerts | Fully functional | [stage-07-observation-and-alerts.md](stage-07-observation-and-alerts.md) |
-| 8 | Failure modes and recovery | Partial | [stage-08-failure-modes-and-recovery.md](stage-08-failure-modes-and-recovery.md) |
-| 9 | Profit, invariants and repeatability | Not verifiable | [stage-09-profit-invariants-and-repeatability.md](stage-09-profit-invariants-and-repeatability.md) |
+| Stage | Result | Document |
+|---|---|---|
+| 1. Identity and line profile | Pass (source-verified) | [stage-01](stage-01-identity-and-line-profile.md) |
+| 2. Build and capital | Pass (source-verified) | [stage-02](stage-02-build-and-capital.md) |
+| 3. Batch processing and lot minting | Partial (High: input aliases dead; Medium: no idempotency key) | [stage-03](stage-03-batch-processing-and-lot-minting.md) |
+| 4. Shelf life and spoilage | Pass (source-verified; 90-day life reachable inside one season) | [stage-04](stage-04-shelf-life-and-spoilage.md) |
+| 5. Sale gate and price authority | Partial (High: source grade never priced) | [stage-05](stage-05-sale-gate-and-price-authority.md) |
+| 6. Postharvest interaction | Partial (grade/value feed; postharvest lines are not product-gated) | [stage-06](stage-06-postharvest-interaction.md) |
+| 7. Observation and alerts | Partial (capacity/age/shelf life exposed; no next-tool hint) | [stage-07](stage-07-observation-and-alerts.md) |
+| 8. Failure modes and recovery | Partial (specific codes; unregistered codes and wrong hints) | [stage-08](stage-08-failure-modes-and-recovery.md) |
+| 9. Profit, invariants and repeatability | Source-wired; economics positive by arithmetic; not runtime-probed | [stage-09](stage-09-profit-invariants-and-repeatability.md) |
 
-## Supporting documents
+## Finding summary
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact source fixes, positive/negative regression scenarios, and the "Resolved since prior audit" subsection.
-- [verification.md](verification.md) — method, source inventory, evidence labels and limits.
+| Id | Severity | Finding |
+|---|---|---|
+| F-01 | Medium | Six of ten advertised `curing` input aliases are unreachable (`meat`/`beef`/`broiler` have no catalog product; `beef-calf`/`cull-cow`/`spent-hens` are head-priced and cannot be booked as kg). |
+| F-02 | High | The source-grade downgrade is recorded but never priced: both outlets sell a downgraded finished lot at the flat 3,000¢/kg. |
+| F-03 | Medium | A raw meat lot with no `sourceHerdId` inherits the longest withdrawal from *any* herd on the farm. |
+| F-04 | Medium | `processValueAddedBatch` returns unregistered `RESIDUE_HOLD_ACTIVE` / `NO_PROVENANCE` codes that the dispatcher converts to `HARNESS_ERROR`. |
+| F-05 | Medium | Expired finished-good recovery hints are wrong or missing across outlets. |
+| F-06 | Medium | `sell_product` has no lot selector for finished goods and silently ignores `lot_id`. |
+| F-07 | Medium | `process_value_added_batch` has no idempotency key; a retry can consume more source. |
+| F-08 | Low | Healthy line/batch state has no explicit next-enabling-tool hint; sold batches stay visible until Night. |
+| F-09 | Low | Provider schema advertises ignored arguments and required args are not enforced at the boundary. |
+| F-10 | Low | Produce postharvest lines are not product-gated: a raw meat lot can take a wash/pack premium before curing. |
+
+Full detail and fixes: [findings-and-fixes.md](findings-and-fixes.md).
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- Stage documents `stage-01` through `stage-09`
+- [stages.md](stages.md)
+

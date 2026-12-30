@@ -1,34 +1,33 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-**Gate verdict: PASS WITH GAPS** - disease reaches flock-mates, the herd and buyers through
-real state coupling; two named vectors (shared water point, crew) are not wired.
+Verdict: **Partially functional** (source-verified).
 
-| Trace field | Evidence |
+Within-herd spread, shared-water contact and the farm-level control zone are implemented; cross-flock shared litter / coop air / shared crew is not.
+
+| Trace element | Current source |
 |---|---|
-| Public tool/action and schema | `manage_livestock action=report_disease\|standstill_status\|movement`, `manage_poultry`, buy (diseased purchase is not direct - disease enters by draw, disposal contamination or evasion), `perform_species_chore`. |
-| Registration/availability predicate | Live at day 1. |
-| Handler | `reportDiseaseFollowup`, `movementFollowup`, `depopulateFollowup` (`registry-livestock-followups.ts`). |
-| Engine mutation | Aggregate: `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` seeds `withinHerdPrevalencePct = 100/head`, grows it by `src/farmbench/engine/livestock-cohorts.ts#withinHerdIncidencePct` (cap 2 points/Night) and decays 10%; `WITHIN_HERD_CONTACT_CAP = 2` bounds density/housing/water contact; quarantine and active treatment halve spread; vaccination coverage cuts it. Per-head: `src/farmbench/engine/livestock-cohorts.ts#advanceAnimalsSeir` with per-pen `penPressure` (new infection seeds the first pen at 0.9). Cross-herd: `neighbourIntroductionMultiplier`; `orderStandstill` writes `controlZoneMiles`; `depopulationPlan` removes head. |
-| Scheduler/Night caller | `advanceHerdForTick` (Night branch) -> `advanceHerdDisease` + `advanceHerdDetail`; `advanceSpeciesChoresNight` floors egg contamination. |
-| Persisted state | `herd.disease { pathogen, severity, daysRemaining, quarantined, withinHerdPrevalencePct, controlZoneMiles }`, `individuals[].healthStatus` (`exposed/infected/recovered/treated/dead`), `vaccinations[]`, egg lot `grade: 'contaminated'`, `quarantined: true`. |
-| Observation/alert | `HERD_INFECTION` ("herd quarantined"), `HERD_PREVALENCE`, `STANDSTILL_ORDER`, `HERD_ATTRITION`, `poultry:*`, `species:*`, sale-gate refusals `QUARANTINE_BLOCK`/`STANDSTILL_BLOCK`/`CONTROL_ZONE_BLOCK`. |
-| Recovery action | `treat` (withdrawal), `call_vet` (vet script clears disease), `report_disease` (order standstill), `depopulate` (removes head, pays indemnity). |
-| Buyer/disposal gate | `livestockSaleGate` (quarantine/standstill/control-zone/withdrawal/clinical), `livestockProductGateBlock` for eggs, `lotFoodSafetyBlock` for contaminated lots. |
-| Ledger/NAV settlement | Disease mortality writes down herd value (`livestockWriteOffEntries`); depopulation posts 50% indemnity (cash debit / `gov_payments` credit) plus a write-off. |
-| Exact source symbol | `WITHIN_HERD_CONTACT_CAP`, `WITHIN_HERD_QUARANTINE_FACTOR`, `WITHIN_HERD_RECOVERY_DECAY`, `POULTRY_HPAI_ANNUAL_RISK` 0.001, `POULTRY_HPAI_SPECIES`, `CALIBRATED_DISEASE_RESPONSE.poultryHpai { depopulate: true, controlZoneMiles: 6.2, indemnityApplies: true }`, `DEPOPULATION_INDEMNITY_RATE` 0.5. |
-| Evidence class | source-verified. |
+| Public tools / actions and schema | `manage_livestock action=report_disease`; `schedule_health_programme`; `run_herd_diagnostic`; `manage_livestock action=movement`; `quarantine_herd`. |
+| Registration / availability predicate | Livestock domain present; health programme requires `schedule_health_programme`; `vaccinateHerd` via `runHealthDiagnostic`. |
+| Handler | `reportDiseaseFollowup` → `orderStandstill`; `vaccinateHerd`; `result` → `disease` write; `issueMovementCertificate`. |
+| Engine mutation | `advanceHerdDisease`: `annualRisk = 0.02 * housingRisk * (0.5+density) * (1-vaccinationCoverage) * programmeMultiplier * max(1, introductionMultiplier)`; nightly `1-(1-annualRisk)^(1/365)`; hit seeds `severity 0.3`, `14` days, quarantine. Prevalence seeded `100/max(1, head)`; each Night grows by `withinHerdIncidencePct` and decays `0.1`. `withinHerdContactFactor` caps at `WITHIN_HERD_CONTACT_CAP 2`, ranging ×0.5, shared water ×0.75; quarantine and active treatment each ×0.5. |
+| Scheduler / Night caller | `advanceHerdForTick` (passes `poultryHpaiDrawEnabled: true`); `advanceHerdDetail` in individual detail; `advanceDiseaseControlZonesNight` ages the farm-level zone. |
+| Persisted state | `disease.{pathogen, severity, daysRemaining, quarantined, controlZoneMiles, withinHerdPrevalencePct}`, `vaccinations`, `extendedSystems.diseaseControlZones`, `movements[].evasionMarker`. |
+| Observation / alert | `HERD_PREVALENCE` notice; `livestockSaleGate` `QUARANTINE_BLOCK`/`STANDSTILL_BLOCK`/`CONTROL_ZONE_BLOCK` with `enablingTool`; `domainObservationAlerts` quarantine rows; `poultryAlerts`. |
+| Recovery action | `manage_livestock action=treat` (withdrawal), `run_herd_diagnostic` vaccination, `manage_livestock action=depopulate` with indemnity. |
+| Buyer / disposal gate | `livestockSaleGate` refuses all outlets while quarantined; `livestockProductGateBlock` carries the same codes to egg sale; `lotWithdrawalProbe` blocks a lot whose lineage herd is withdrawn. |
+| Ledger / NAV settlement | Treatment/vet fees post; depopulation posts `removeHeadAndValue` and `livestockWriteOffEntries`; indemnity `round(valueRemoved * 0.5)`. |
 
-## What is proven
+## Real couplings
 
-- **One bird -> flock-mates**: with the forced `individual` detail, a new infection seeds pen pressure 0.9 and affected pens 0.3, and `advanceAnimalsSeir` moves healthy -> exposed -> infected -> recovered/dead on seeded per-head draws. The aggregate path additionally grows `withinHerdPrevalencePct` every Night and feeds `withinHerdMortalityFor`.
-- **Herd -> egg lot / buyer**: floor-egg contamination is stamped onto the collected lot, and every egg outlet runs the whole-herd `livestockSaleGate` for the lot's source herd, so a quarantined flock cannot sell eggs through `sell_product`.
-- **Herd -> other herds**: `neighbourIntroductionMultiplier` raises a herd's infection hazard from another herd's persisted severity; a reported HPAI order persists `controlZoneMiles = 6.2` and the sale gate refuses other avian flocks in the zone (`CONTROL_ZONE_BLOCK`, including the fail-closed case when distance cannot be resolved).
-- **HPAI -> flock-wide depopulation**: a natural HPAI infection is `high_path_ai`, quarantined and reportable, so `depopulationPlan` accepts a depopulation with `DEPOPULATION_INDEMNITY_RATE = 0.5`; an explicit order adds the control zone. Evasion forfeits indemnity.
-- **Reportable standstill**: 30 days for HPAI, ASF/PRRS use the calibrated 30-day trace-back lock.
+- One bird to flock-mates: `withinHerdPrevalencePct` plus `withinHerdMortalityFor` on Night; `herdQuarantined` blocks the whole herd.
+- Cooperative water: `herdSharesWaterWith` reads the persisted `paddockId` (not a caller flag).
+- Farm-level control zone: `recordDiseaseControlZone` mirrors `controlZoneMiles` so a depopulated flock cannot lift it; `advanceDiseaseControlZonesNight` ages it.
+- A contaminated egg lot reaches the same buyer and is refused at every outlet (Gate 8).
+- A depopulation order reaches the whole flock via `depopulationPlan` (`headCount` capped at `herd.head`).
 
-## What is not proven / gaps
+## Gaps
 
-- **Shared water point**: `withinHerdContactFactor` accepts `sharedWater`, but no live caller passes it (grep shows only the disease module itself). The "feed/water points" vector is therefore not implemented in the herd path; only density and ranging shape contact. FB-LY-08 (Low).
-- **Crew**: no source path models workers as a disease vector. The prompt's "shared crew" coupling does not exist; this is a documented gap, not a hidden one.
-- **Litter as a disease vector**: litter condition feeds health/floor-egg degradation, but there is no pathogen transfer from litter into `advanceHerdDisease`; disease introduction uses `introductionMultiplier` from predation hygiene and neighbours only.
-- Cross-pen spread is deliberately isolated: pen SEIR never leaks between pens, so "flock-wide" spread in per-head detail is pen-scoped by design.
+- **Cross-flock shared litter, coop air and shared crew are not modelled** (F-11). Two distinct layer flocks share no disease term beyond `herdSharesWaterWith` (same `paddockId`) and `neighbourIntroductionMultiplier` (external premises). The design explicitly forbids pen SEIR from leaking into a clean pen.
+- Natural poultry HPAI is a single-herd draw (`poultry_hpai` stream), not a farm-wide outbreak; an agent must report the disease to obtain a control zone.
+
+Evidence class: source-verified.

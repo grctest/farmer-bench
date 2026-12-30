@@ -1,49 +1,30 @@
 # Stage 7 — Live versus diagnostic
 
-**Question:** does settlement read the live `q_day` raster, not the diagnostic recomputed from stale
-tick samples?
+**Question:** confirm settlement reads the live `q_day` raster, not the diagnostic recomputed from stale tick samples.
 
-Design anchor: `lat.md/spatial-internals.md#Grid truth` — "Closed quality reaches scoring through
-`gridQualityFactorFor`, and `gridLiveChecksum` hashes live bytes (not the cached nightly checksum)".
+## The suspected seam
 
-## What works (source-verified)
+The prompt suspects settlement might read `qDayForCell` (`spatial-nutrients-spray-health.ts:1182`) while the live raster stays unclosed.
 
-- The Night close writes the live raster `entry.field.qDay[cellIndex]` (`grid-tick.ts:1438`) and
-  rolls it into `qDayByZone` / `fieldQDay` with `qDayRollup` (`:1482,1507-1509`), then publishes
-  those into canonical `state.gridQuality.fields[field.id]` (`:1733-1740`). This is the state
-  settlement reads; it is not a last-tick scratch array.
-- `src/farmbench/engine/spatial/grid-tick.ts#gridQualityFactorFor` (`:274-287`) reads
-  `state.gridQuality.fields[fieldId]` — field-level `qDay` or `qDayByZone[zoneId]` — and clamps to
-  [0,1]. Live callers:
-  - `src/farmbench/engine/crop-completion-harvest.ts:658` — whole-field harvest multiplies
-    `cumulativeQuality` and `biologicalYieldPerAcre` by the closed field factor (`:658-674`).
-  - `src/farmbench/engine/crop-completion.ts:1429` — flower-cut completion applies the same factor.
-  - `src/farmbench/engine/observe-views.ts:3003` — agent-facing harvest explain numbers use it.
-- `src/farmbench/engine/realism/zone-nav.ts#zoneCropValues` reads
-  `state.gridQuality?.fields[field.id]` and applies `qDayByZone[zone.id] ?? qDay` to growing and
-  perennial zone-stand marks (`:34,50-63`); live caller `scoring.ts#cropAssetValues:1469`.
-- `lastGridTickStats` is diagnostic only (`:321-333`); no settlement path reads it.
+## What the code does (source-verified)
 
-## What is broken or missing
+- **The live writer is the kernel, not the diagnostic.** `closeNightChunks` writes `entry.field.qDay[cellIndex]` (`grid-tick.ts:1445`) from `closeDayCell` (`1440`), then rolls that raster into `qDayByZone`/`fieldQDay` via `qDayRollup` (`1489`) and writes the canonical `state.gridQuality.fields[field.id]` seam (`1741`).
+- **`qDayForCell` has no live caller.** `rg -n '\bqDayForCell\b' src/` returns only its declaration at `spatial-nutrients-spray-health.ts:1182`; every other occurrence is an import/assertion in tests (`tests/unit/engine/spatial-nutrients-spray-health.test.ts`, `tests/unit/engine/p1-spatial-realism.test.ts`).
+- **Settlement reads the closed seam.** `gridQualityFactorFor` (`grid-tick.ts:280`) reads `state.gridQuality.fields[fieldId].qDay` / `.qDayByZone[zoneId]`:
+  - grain harvest settlement: `src/farmbench/engine/crop-completion-harvest.ts:735` multiplies `cumulativeQuality` and `biologicalYieldPerAcre` by it;
+  - flower harvest settlement: `src/farmbench/engine/crop-completion.ts:1434`;
+  - growing/perennial book valuation: `src/farmbench/engine/realism/zone-nav.ts:34` reads `state.gridQuality` directly and scales zone values;
+  - explain output: `src/farmbench/engine/observe-views.ts:4306`.
+- **Persistence.** `snapshotGrid` (`spatial/io.ts`) stores `qDay` plus the accumulators and both thermal fallback arrays; `restoreFieldGrid` validates lengths and checksums, so a reopened run resumes from the closed raster.
 
-- **F3 [Medium] — dead diagnostic twin.** `qDayForCell`
-  (`src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayForCell:1169-1195`) has no live caller
-  (only unit tests, stage 4) and defaults to equal 1/6 weights. It is genuinely dead, so settlement
-  authority is safe today; the defect is the published divergent helper, not a live mis-route.
-- **F2 [High] — zoned settlement is a live mis-route in the other direction.** Even though the
-  closed raster is canonical, the realism (zoned) path never reads it at harvest:
-  `src/farmbench/engine/crop-zone-commit.ts#settleZonedHarvest:307-614` uses `harvestQualityOverlay`
-  and never references `gridQuality` / `qDay`; `src/farmbench/engine/crop-zones.ts#harvestZone:1240-1359`
-  prices the lot from `stand.cumulativeQuality` (zone stands accrue quality from caller defaults of
-  1 — `advanceZoneTick:800-818` — not from the closed raster). So the live raster reaches zoned
-  standing-crop NAV (stage 8) but **not** zoned harvested-lot value. Fix in stage 8 doc.
-- **F4 [Low]** — `get_grid_status` presents `last tick stats - diagnostic only` values but sources
-  them process-globally (stage 1), so the agent cannot reliably distinguish its own run's close.
+## Runtime evidence
 
-## Fix
+- Probe P2: after the live Night close, `state.gridQuality.fields['F-ZGDD'].qDayByZone['Z-01']` equals the raster rollup (1 in the frozen case, 0 in the stressed case), and `gridQualityFactorFor(next, 'F-ZGDD', 'Z-01')` returns the same value.
+- Probe P4: `mid-season persisted replay equals uninterrupted season` passes (16 phases, live checksum and state hash identical), proving the closed raster and rollup survive snapshot round-trips.
+- Probe P4: `p1-spatial-realism` (not run here) cross-checks `qDayForCell(acc, sensitivities)` against `closeDayCell(...)` to 12 decimals — i.e. the diagnostic is only a parity check.
 
-F3 and F2 fixes are in `findings-and-fixes.md`; F4 fix is in `grid.ts#liveGridSummary`.
+## Status
 
-**Evidence:** source-verified with full live-caller chains for `gridQualityFactorFor` and
-`zoneCropValues`; committed-artifact e2e spec historical HIGH-1 noted and partially superseded
-(current source links growing NAV, but not zoned harvest).
+- Evidence class: `source-verified` + `runtime-probed`.
+- **The suspected seam is not present:** settlement reads the closed `gridQuality` seam derived from the live `q_day` raster, not the diagnostic.
+- **Defect to record:** `qDayForCell` is a published helper with **zero live callers** and equal `1/6` default weights that differ from `DEFAULT_SENSITIVITIES`. It should be either removed, clearly documented as diagnostic-only, or re-wired as the single source of truth for the close (F-01).

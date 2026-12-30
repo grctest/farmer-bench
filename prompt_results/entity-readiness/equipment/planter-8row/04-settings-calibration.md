@@ -1,38 +1,73 @@
-# Stage 4 — Settings and calibration: best and worst (`planter_8row`)
+# Stage 4 — Settings and calibration (best and worst)
 
-**Stage verdict: Partially functional.** (Whole-field path wired; default zoned path bypasses the consequence; opening fleet starts overdue.)
+**Stage verdict: Partially functional** (source-verified).
 
-## Complete trace
-
-| Layer | What the source does | Exact symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `calibrate_equipment` (order 69, phase `M/A/E`) requires a catalog-applicable `kind`; `get_machinery_status` publishes `calibrationDays`. | `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`; `src/farmbench/tools/registry/machinery.ts#get_machinery_status:781` | source-verified |
-| Reachable | `CALIBRATION_KINDS` includes `planter`; interval 365 days; worker hours 1. Lay-up and frozen-day gates refuse calibration with `MACHINE_LAID_UP` / `FROZEN_GROUND`. | `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#CALIBRATION_WORKER_HOURS`; `calibrateToolEntry:132–203` | source-verified |
-| Executed | `calibrationOverdue` treats a missing stamp as never calibrated. `applyCalibrationConsequences` (machinery tick, every phase) posts `PLANTER_UNCALIBRATED` with `planterSeedErrorPct = 0.12` and `unevenEmergencePenaltyPct = err^2`, and names `calibrate_equipment` in the notice. | `src/farmbench/engine/calibration.ts#calibrationOverdue`, `#planterSeedErrorPct`, `#unevenEmergencePenaltyPct`; `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences:1313–1326` | source-verified |
-| Effective | Whole-field plant completion resolves the bound implement's calibration stamp (`attachmentMachine ?? stampedImplement ?? plantMachine`) and thins stand population by `(1 - seedError)` and seed quality by `(1 - emergencePenalty)`; freshly calibrated planter gives population error 0. | `src/farmbench/engine/crop-completion.ts#applyPlantCompletion:906–961` | source-verified |
-| **Broken on default zoned fields** | Zoned plant completion goes through `applyZoneDECommit` and skips `applyCropWorkOrderCompletion`; zone stands use `effectData.populationFactor` directly and receive no penalty. `applyFieldOperationCompletion` returns unchanged for `plant`. | `src/farmbench/engine/scheduler/index.ts:2644–2706`; `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit:780–1004`; `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion:1656–1665` | source-verified |
-| Observable | `PLANTER_UNCALIBRATED` notice + `CALIBRATION_STATUS` notice; `get_machinery_status` publishes stamp and `nextDueDay` from `calibrate_equipment`. | `src/farmbench/engine/machinery-system.ts:1313–1326, 708–727`; `calibrateToolEntry:287–310` | source-verified |
-| Settled | 1 h calibration accrues as labour pay through `updateWorkerDay` (owner default unpriced but recorded); no separate cash/repairs line. Repeat within interval recharges 1 h (PL8-CAL-REPEAT). | `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry:204–262` | source-verified |
-| Durable | `calibrationDays` persisted on machine; `assertStateInvariants` and runTick validate post-invoke state. | `src/farmbench/engine/state/land-state.ts#MachineState`; `src/farmbench/runner/dispatcher.ts:1620` | source-verified |
+The calibration engine itself is real and correct: `CALIBRATION_KINDS` includes
+`planter`, `CALIBRATION_INTERVAL_DAYS.planter = 365`,
+`CALIBRATION_WORKER_HOURS.planter = 1`, `planterSeedErrorPct` = 0.12 and
+`unevenEmergencePenaltyPct(0.12)` = 0.0144 are consumed by the **whole-field**
+`applyPlantCompletion`. `PLANTER_UNCALIBRATED` fires each tick a planter is
+working while overdue. However the **default opening scenarios have zoned
+fields, and the zoned planting commit never consumes the calibration stamp**
+(F-01, Critical) — so for the entity's normal path an overdue planter does not
+change the stand at all.
 
 ## Evidence matrix
 
-| Claim | Source | Class | Result |
+| Check | Source symbol | Evidence | Result |
 |---|---|---|---|
-| `CALIBRATION_KINDS`, interval 365, worker-hour 1 | `calibration.ts` | source-verified | Pass |
-| Overdue planter posts `PLANTER_UNCALIBRATED`, 12% seed error, uneven-emergence penalty | `machinery-system.ts#applyCalibrationConsequences`; `calibration.ts#planterSeedErrorPct`, `#unevenEmergencePenaltyPct` | source-verified | Pass (notice) |
-| Consequence reaches persisted stand | `crop-completion.ts#applyPlantCompletion` | source-verified | Pass **only on unzoned fields** |
-| Consequence reaches default zoned stands | `scheduler/index.ts` + `crop-zone-commit.ts` | source-verified | **Fail — PL8-ZONE-CAL (High)** |
-| Opening fleet planter calibrated at day 0 | `scenario.ts:587–620` (no stamp) | source-verified | **Fail — PL8-NEW-CAL-DEBT (Medium)** |
-| Newly bought planter calibrated at purchase | `machinery.ts#deliveredCalibrationDays`, `buy_machine:1238–1248` | source-verified | Pass (prior caveat narrowed) |
-| 1 h charged once per interval | `calibrateToolEntry` | source-verified | Fail (Low) — PL8-CAL-REPEAT |
-| Calibration cannot be instantaneous while laid up/frozen | `calibrateToolEntry:164–203` | source-verified | Pass |
+| planter calibration kind exists | `calibration.ts#CALIBRATION_KINDS` | source-verified | Pass |
+| interval 365 days | `calibration.ts#CALIBRATION_INTERVAL_DAYS` | source-verified | Pass |
+| 1 h worker cost | `calibration.ts#CALIBRATION_WORKER_HOURS` | source-verified | Pass |
+| overdue computation treats missing stamp as overdue | `calibration.ts#calibrationOverdue` | source-verified | Pass |
+| `planterSeedErrorPct` 0.12 | `calibration.ts` | source-verified | Pass |
+| `unevenEmergencePenaltyPct` = `min(1, err²)` | `calibration.ts` | source-verified | Pass |
+| `PLANTER_UNCALIBRATED` notice | `machinery-system.ts#applyCalibrationConsequences` (~1385) | source-verified | Pass |
+| notice tool mapping | `observe-alerts.ts#NOTICE_TOOL_BY_CODE` → `calibrate_equipment` | source-verified | Pass |
+| whole-field seed error applied to stand | `crop-completion.ts#applyPlantCompletion` (~930–960) | source-verified | Pass |
+| whole-field uneven-emergence quality penalty | same (`seedQuality`) | source-verified | Pass |
+| whole-field factor reads the bound planter stamp | `calibrationSource = attachmentMachine ?? stampedImplement ?? plantMachine` | source-verified | Pass |
+| zoned path consumes the calibration stamp | `crop-zone-commit.ts#applyZoneDECommit` | source-verified | **Fail (F-01)** |
+| calibration blocked when laid up | `calibrate_equipment` handler (`MACHINE_LAID_UP`) | source-verified | Pass |
+| calibration blocked on freezing day | `calibrate_equipment` handler (`FROZEN_GROUND`) | source-verified | Pass |
+| 1 h charged once per interval | `calibrateToolEntry` (no debounce) | source-verified | Gap (F-09) |
+| deployable calibration at purchase | `buy_machine` `kitCalibrationDays` / `deliveredCalibrationDays` | source-verified | Pass (buy), Fail (lease F-03) |
 
-## Stage findings
+## Complete trace
 
-- **PL8-ZONE-CAL (High)** — calibration consequence (and precision-meter/compaction) bypassed on the default zoned plant path.
-- **PL8-NEW-CAL-DEBT (Medium)** — opening-fleet unit has no calibration stamp.
-- **PL8-CAL-REPEAT (Low)** — no once-per-interval guard.
-- **Resolved:** a new *purchased* planter is stamped calibrated at acquisition; `MACHINE_COLD_*` and lay-up gates on calibration are live.
+- **Public tool / schema:** `calibrate_equipment` (domain `machinery`, action
+  `calibrate`, phase `M/A/E`), args `machineId`, `kind`, optional `workerId`.
+  `plant_field` carries the pop/depth/down-force settings.
+- **Registration / availability:** `calibrateToolEntry` in
+  `machineryToolEntries`; `market`? no — machinery domain present in the
+  opening state. Not phase-locked beyond `M/A/E`.
+- **Handler:** validates kind, resolves catalog-supported kinds via
+  `calibrationKindsForMachine`, refuses laid-up / frozen, charges worker hours
+  (owner hour budget or hired worker pay + fatigue), stamps
+  `calibrationDays[kind] = dayOrdinal(year, day)`.
+- **Engine mutation:** `machine.calibrationDays.planter`, optional labour
+  accrual, wellbeing owner hours. At planting:
+  - whole-field: `applyPlantCompletion` computes
+    `seedErrorPct = planterSeedErrorPct(calibrationOverdue('planter', stamp, ordinal))`
+    → `planterPopulationFactor *= (1 - seedErrorPct)` and
+    `seedQuality *= (1 - unevenEmergencePenaltyPct(seedErrorPct))`.
+  - zoned: `applyZoneDECommit` skips all of that (F-01).
+- **Scheduler / Night:** `applyCalibrationConsequences` runs every tick; on a
+  plant order with an overdue bound planter it adds
+  `NOTICE-PLANTER-CALIBRATION-...` (`PLANTER_UNCALIBRATED`).
+- **Persisted state:** `machinery.machines[].calibrationDays.planter`.
+- **Observation / alert:** `get_machinery_status` projects per-kind
+  `{kind,lastCalibratedDay,dueDay,overdueDays,overdue}` and
+  `overdueKinds`; observation alerts include `PLANTER_UNCALIBRATED` mapped to
+  `calibrate_equipment`.
+- **Ledger / NAV:** calibration posts no direct ledger line; 1 h labour is
+  accrued through the labour path (owner time it is unpriced but recorded; hired
+  worker pay accrues).
+- **Invariants:** day stamps must be ≤ current ordinal
+  (`calibrationOverdue` throws otherwise); invariant hub runs post-invoke.
 
-Runtime behavior not re-probed.
+## Findings touching this stage
+
+- F-01 (Critical): zoned plant commit does not apply calibration consequences.
+- F-04 (Medium): opening fleet planter is overdue from day 0.
+- F-09 (Low): no per-interval debounce on `calibrate_equipment`.

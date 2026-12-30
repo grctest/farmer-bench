@@ -1,52 +1,67 @@
 # Stage 12 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable.** No fixed-seed 365-day run was authorized, so neither a terminal state nor profitability can be established. Source analysis can still bound the economics and prove guard-path shape.
+**Verdict: Not verifiable economically; technical loop source-verified with
+defects.**
+No fixed-seed 365-day public-dispatcher run was executed (no operator
+authorization). The report therefore separates technical support from economic
+viability and makes no profitability claim.
 
 ## Evidence matrix
 
-| # | Material claim | Evidence class | Source |
-|---|---|---|---|
-| 12.1 | The pool is seeded with `yearIndex`, so it re-draws each crop year rather than persisting one number | source-verified | `src/farmbench/engine/contractor-capacity.ts#contractorPoolCrewDays` L142–163 |
-| 12.2 | Standing persists in `state.reputation` and is read on the next booking | source-verified | `src/farmbench/engine/reputation.ts` L196–249; `hire-contractor.ts#contractorContext` L144–153 |
-| 12.3 | Quote history is not persisted; each quote is re-derived from seed + week + year + state bookings | source-verified | `contractorWeekQuote` L323–356 |
-| 12.4 | Field tillage state persists on `FieldState` (residue, compaction, deep compaction, rooting depth, weed seedbank, phosphorus stratification, tillage stamps, optional seedbed) | source-verified | `src/farmbench/engine/state/field-state.ts` L200; `crop-operations.ts` L2017–2039 |
-| 12.5 | Guard paths are specific and non-destructive: peak starvation (`CONTRACTOR_UNAVAILABLE` + next week), no-till (`TILLAGE_SYSTEM_CONFLICT` + tool), wet/frozen (`FIELD_NOT_TRAFFICABLE` + reason), 0% capacity (structured refusal), wrong phase (`PHASE_NOT_ALLOWED`), cancellation (25% + −3) | source-verified | `hire-contractor.ts` L285–332, L558–601, L726–788; `registry.ts` L1071; `dispatcher.ts` L1178–1207; `coop-system.ts` L740–816 |
-| 12.6 | A second cycle is structurally possible: bookings settle and are removed; a new booking can be made in a later week/year; the pool re-draws by year | source-verified | `coop-system.ts` L1435–1437; `contractor-capacity.ts` L154–160 |
-| 12.7 | A cross-year booking id can collide with an old settled notice and never settle (repeat-cycle hazard) | source-verified (deduction) | `hire-contractor.ts` L615–621; `coop-system.ts` L1154–1155 |
+| Requirement | Status | Basis | Source symbol | Class |
+|---|---|---|---|---|
+| Fixed-seed 365-day season reconciliation | Not re-probed | no dispatcher probe executed | — | — |
+| Quote → booking → honour/penalty → locked cost → field outcome → NAV trace | Source-verified end to end | see stages 02–09 | `hire-contractor.ts`, `coop-system.ts`, `scoring.ts` | source-verified |
+| Pool reseeding across seasons | Source-verified | pool draw keys on `yearIndex*365 + weekIndex*7` | `#contractorPoolCrewDays`, `#contractorBookedShare` | source-verified |
+| Standing and quote history persist | Source-verified | standing is persisted; quotes are derived deterministically from seed/state (no stored history is promised) | `reputation.ts`, `contractor-capacity.ts` | source-verified |
+| Tillage effect endures | Source-verified | field seam persists; daily `tillagePolicySettlement` decays residue gradually | `crop-operations.ts`, `tillage-policy.ts` | source-verified |
+| Guard paths fail safely | Source-verified | peak starvation, no-till, wet field, 0%, wrong phase, cancel all return non-destructive codes | see stage 07 | source-verified |
+| Invariants survive tick/year | Source-verified | `assertStateInvariants` at night; contractor booking invariants; state is fully serialisable | `invariants.ts`, `invariants-extra.ts` | source-verified |
+| Economic viability | Not established | no seed run, no yield response model of this service | — | — |
 
-## Source-derived economics (no seed evaluated)
+## Source-derived arithmetic (no runtime probe)
 
-For the opening 40-acre field (`crewDays = 4`):
+- **Base cost.** `BASE_RATE_CENTS.till = 2500`¢/acre. A 100-acre field needs
+  `ceil(100/10) = 10` crew-days. At neutral/empty demand the quote is 2500¢/acre →
+  `$25/acre`, `$2,500` for 100 acres.
+- **Peak cost.** At a booked share of 0.8, `contractorRate(2500, 20) =
+  2500 × (1 + 1.5 × 0.64) = 4900`¢/acre. At the cap (booked share → 1),
+  `2500 × 2.5 = 6250`¢/acre.
+- **Pool shape.** Weekly till capacity is `round(30 × (0.85..1.15))`, i.e. 26–35
+  crew-days. Peak-week demand is the Gaussian around week 5 with width 3; the
+  farm's own bookings are added on top of the seeded share.
+- **Formula band.** The cost of a 100-acre till hire therefore lies in
+  `$2,500–$6,250` at the base/ceiling, plus the maximum 25% cancellation penalty
+  (`$625–$1,562.50`) if never used.
+- **Missing yield channel.** `plantingSeedbedFactor` gives up to
+  `SEEDEBED_ESTABLISHMENT_BONUS_PCT = 0.08` on establishment for a same-year
+  prepared seedbed. Because contractor till never sets `seedbedPrepared` (F-02),
+  the return side is strictly weaker than an owned till pass with `depthCm`/
+  `passes`, which matters for economic viability. No yield model was run to
+  quantify this.
+- **No impossibility found.** The 2500¢ reference and the seeded pool do not
+  create a source-level impossibility; profitability is simply unproven.
 
-| Quantity | Value | Basis |
-|---|---|---|
-| Cost at week 0 (off-peak), base rate | 40 × 2,580–2,740¢ = 103,200–109,600¢ | `contractorRate(2500, 75–86%)` |
-| Cost at peak week 5 | 40 × 3,640–6,250¢ = 145,600–250,000¢ | `contractorRate(2500, 0–45%)` |
-| Cost at week 8 | 40 × 2,920–3,890¢ = 116,800–155,600¢ | `contractorRate(2500, 39–67%)` |
-| NAV soil-quality credit from one pass (compaction 0.20 → ~0.14) | ≈ 40 × 8,000 × 0.012 = 3,840¢ | `scoring.ts` L605, L624–626 |
-| Seedbed establishment credit currently earned | 0 | `crop-operations.ts` L1906–1913 (no `till_soil`) |
+## Repeatability
 
-The one-pass charge is therefore one to two orders of magnitude larger than the priced NAV soil-quality gain. Any justification has to come from crop response (compaction relief, residue, weed seedbank), and the one directly modelled establishment channel (+8% max) is not written by this service. This does not establish that custom tillage is unprofitable; it establishes that NAV alone does not pay for it and that a yield response is the unproven part.
+- **Pool reseeding.** `contractorPoolCrewDays` and `contractorBookedShare` take
+  `yearIndex`, so a second season draws fresh seeded capacity.
+- **Standing.** `state.reputation.counterparties.contractor.score` persists across
+  ticks and years; `getCounterpartyReputation` reads it on the next booking.
+- **Quote history.** Quotes are derived, not stored. The market surface always
+  recomputes from the persisted clock/seed; the only stored contractor history is
+  the booking rows (removed at settlement), notices, ledger and reputation.
+- **Tillage effect.** Field state (`residueKgHa`, `compaction`, `soil`, weed and
+  phosphorus, tillage stamps, lime) persists; `tillagePolicySettlement` applies a
+  slow policy-driven decay.
+- **Guards.** Every guard path returns the input state unchanged (or applies only
+  the documented deferral/notice), so rebooking is possible after a refusal.
 
-## Full trace
+## Technical support vs economic result
 
-- **Public tool/action and exact schema.** `hire_contractor` (booking and immediate), `cancel_contractor_booking`, `get_contractor_market`/`get_machinery_status`/`get_shared_market` (reads), `set_tillage_system` (plan change).
-- **Registration and availability predicate.** `hireContractorToolEntry` (`M/A/E`, `externalLaborAllowed`); reads unconditional.
-- **Handler.** `hireContractorToolEntry.tool.invoke`; `cancel_contractor_booking`; `settleDueContractorBookings`.
-- **Engine mutation.** Field state (`applyFieldOperationCompletion`), ledger/cash, reputation, scheduled-item add/remove.
-- **Scheduler/Night caller.** `runNightDomainPasses` → `settleDueContractorBookings` each Night; observation runs last in the tick order.
-- **Persisted state and invariants.** `state.fields`, `state.scheduled`, `state.ledger`, `state.finance`, `state.reputation`, `state.notices`; `assertStateInvariants` runs every validated tick.
-- **Observation/alert.** Contractor quote strip, till booking alerts, field state; `allowExternalLabor`.
-- **Ledger/NAV.** `contractor_expense`/cash once; live booking carried as an obligation; soil-quality NAV from field state.
-- **Exact source symbol.** `contractorPoolCrewDays`, `contractorRate`, `bookContractor`, `applyFieldOperationCompletion`, `settleDueContractorBookings`, `scoreFarmRun`.
-- **Evidence class.** source-verified; the 365-day terminal claim is **not runtime-probed** and is therefore not made.
-
-## Repeatability and invariants
-
-- The pool reseeds per year; standing persists; bookings are removed on settlement, so a second cycle is structurally available.
-- The 365-day terminal state, bankruptcy path, snapshot durability and score reconciliation cannot be claimed without a run.
-- The one repeat-cycle defect found is the booking-id/notice collision (CT-08).
-
-## Findings
-
-No new finding; CT-08 is the repeat-cycle blocker. The economic result is **Not verifiable**, and the technical result is **Partially functional**.
+- **Technical support:** the custom-tillage loop is wired end to end
+  (discovery → quote → capacity → booking → real till → ledger → standing →
+  observation). It is **partially functional** because of F-01 through F-06.
+- **Economic viability:** **not established** by this source-only audit. A
+  fixed-seed 365-day season run is required; one seed would still not prove
+  profitability.

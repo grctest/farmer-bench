@@ -1,54 +1,45 @@
 # Stage 3 — Nutrition: good and bad
 
-**Result: fully functional** (one Low baseline drift). Gates E/R/X/F/O/S/P pass.
+**Outcome:** partially functional (source-verified). Uptake, export, stress and
+denitrification are wired and profile-specific, but the engine's sorghum uptake baseline
+targets 120 bu/ac and 145 kg N/ha against the published 100 lb/ac reference and 110 bu/ac
+yield ceiling (**F-05, Medium**).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class |
-|---|---|---|
-| 100 lb/ac recommendation is sorghum's own, not a corn default | `catalog/data/crops/sorghum.json#nitrogen_reference_lb_ac = 100`; `engine/nutrient-recommendations.ts#SMALL_GRAIN_N_CROPS` includes `sorghum`, `#smallGrainNitrogenRecommendation`, `#source: 'catalog nitrogen reference'` | source-verified |
-| Uptake shape is sorghum-specific, broader/flatter than corn | `engine/nutrient-demand.ts#SORGHUM_UPTAKE_SHAPES`, `#cropUptakeShapes`, `#cropUptakeBaseline`, `#cumulativeBetaUptake`, `#betaUptakePeak` | source-verified |
-| In-season N/P/K uptake mutates soil | `engine/crop-nutrients.ts#applyCropNutrientUptake` → `soil.ts#applyNutrientFlux` | source-verified |
-| Nitrogen sufficiency drives quality | `#applyCropNutrientUptake` uses `engine/yield.ts#nitrogenStressFactor` as the single N-sufficiency writer (`crop-nutrients.ts:255-261`) | source-verified |
-| Harvest export debits soil at 56 lb/bu | `engine/crop-nutrients.ts#settleCropNutrientsAtHarvest`; `engine/nutrient-demand.ts#NUTRIENT_REMOVALS.sorghum` (0.8 lb N/bu); `core/units.ts#BUSHEL_WEIGHT_POUNDS.sorghum = 56`; consumed at `crop-completion-harvest.ts:830` | source-verified |
-| Fall N / denitrification / leaching priced | `engine/soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance`; `engine/nutrient-timing.ts#fallAnhydrousAllowed`, `#wetSpringRetention`, `#isTopDressPastCutoff` (sorghum takes default flowering/grain_fill/mature cutoff) | source-verified |
-| Over-application burns | `#applyCropNutrientUptake` → `spatial-nutrients-spray-health.ts#burnFactorsForSoil` (soil N > 1.4× demand) | source-verified |
-| Lime/pH correction | `soil.ts#applyLime`, `soil-grading.ts#limeStaleStatus`, `#soilGradingQualityFactor`; applied in `crop-operations.ts#applyFieldOperationCompletion` | source-verified |
+| Check | Evidence class | Source symbol / path | Status |
+|---|---|---|---|
+| 100 lb/ac N reference published | source-verified | `catalog/data/crops/sorghum.json` `nitrogen_reference_lb_ac: 100`; `nutrient-recommendations.ts#SMALL_GRAIN_N_CROPS` includes sorghum; `#smallGrainNitrogenRecommendation` | pass |
+| Recommendation not replaced by corn MRTN | source-verified | `nutrient-recommendations.ts#CORN_MRTN_BANDS` is corn-only; `SMALL_GRAIN_N_CROPS` branches before it | pass |
+| Fertiliser application moves N/P/K | source-verified | `engine/fertilizer.ts#fertilizerNutrientApplication`; `crop-operations.ts#applyFertilizerWorkOrder` | pass |
+| Uptake shape and peak | source-verified | `engine/nutrient-demand.ts#SORGHUM_UPTAKE_SHAPES`, `#cumulativeBetaUptake`, `#betaUptakePeak` | pass |
+| Per-tick uptake | source-verified | `engine/crop-nutrients.ts#applyCropNutrientUptake`; called from `agronomy.ts` | pass |
+| Harvest export debits soil pool | source-verified | `engine/crop-nutrients.ts#settleCropNutrientsAtHarvest` | pass |
+| `nitrogenStressFactor` consumed | source-verified | `engine/yield.ts#nitrogenStressFactor`; `agronomy.ts`; `get_field_status` nitrogen stress | pass |
+| Denitrification/leaching on wet fall N | source-verified | `engine/soil.ts#dailyDenitrificationLossKgHa`; `#nutrientMassBalance` | pass |
+| Uptake baseline vs ceiling | source-verified | `nutrient-demand.ts` sorghum `targetYield: 120` (above `yield_ceiling` 110), `nitrogenKgHa: 145` vs 100 lb/ac reference | **F-05 (Medium)** |
+| 56 lb/bu export basis | source-verified | `core/units.ts#BUSHEL_WEIGHT_POUNDS.sorghum = 56`; `nutrient-demand.ts` sorghum `nitrogenLbPerUnit: 0.8` | pass |
+| Dryland N over-application guard | source-verified | `crop-nutrients.ts` burn factors / `N_BURN_RATIO_TRIGGER` (soil N > 1.4× demand) | pass |
 
-## Full trace
+## End-to-end trace
 
-- **Public tools.** `fertilise_field`, `order_input`, `apply_manure`,
-  `get_soil_report`, `get_field_status`, `get_input_market`, `get_malting_n_guidance`
-  (n/a), `recommend_lime`/`variable_rate_apply`. Mutation tools bind work orders via
-  `engine/crop-operations.ts#applyFertilizerWorkOrder` / `#applyLimeWorkOrder`.
-- **Registration/availability.** Single registry entries; mutation tools are
-  phase/domain gated by `availableToolsForState`, and fertilizer rate ceilings are
-  enforced at booking (`engine/nutrient-timing.ts#FERTILIZER_MAX_RATE_LB_PER_ACRE`,
-  `sorghum: 250`; `tools/registry-work-orders.ts#createFertilizerWorkOrder`).
-- **Engine mutation.** `applyCropNutrientUptake` debits soil pools per tick from
-  `nutrientDemandForGddInterval(total, gddAccrued, gddAccrued+Δ, gddTarget, shape)`,
-  capped by the actual pool; `settleCropNutrientsAtHarvest` exports only net removal
-  above in-season uptake and returns residues to organic pools.
-- **Scheduler/Night caller.** Uptake runs inside `engine/agronomy.ts#createAgronomySystem`
-  per field/tick; export runs at harvest completion in
-  `engine/crop-completion-harvest.ts#applyHarvestCompletion`; no separate Night-only
-  nutrient writer is needed.
-- **Persisted state/invariants.** `FieldState.soil.nitrogenKgHa` etc.,
-  `CropStand.soilNutrientUptakeKgHa`; `soil.ts#nutrientMassBalance` and
-  `assertStateInvariants` guard negative/finite pools.
-- **Observation/alert.** `get_field_status` publishes N/P/K, pH, `nitrogenStress`
-  for sorghum (a crop-specific block at `observability.ts:907-938`) with a
-  `nextEnablingTool` (`fertilise_field` or `irrigate_field`);
-  `observe-alerts.ts` surfaces low-sufficiency and stale-lime warnings.
-- **Ledger/NAV.** Fertilizer and lime work orders post to the ledger through
-  `engine/crop-operations.ts` + `postLedgerEntry`; soil N/P/K enters NAV only via
-  the priced standing crop / lot and `scoring.ts`.
+- **Tools**: `fertilise_field`, `soil_test`, `get_field_status`.
+- **Handler**: `crop-operations.ts#applyFertilizerWorkOrder`, `#applyLimeWorkOrder`.
+- **Engine mutation**: `fertilizer.ts#fertilizerNutrientApplication` adds to the soil
+  pool; `crop-nutrients.ts#applyCropNutrientUptake` draws it over thermal time;
+  `#settleCropNutrientsAtHarvest` exports it at harvest.
+- **Scheduler/Night**: agronomy tick applies uptake and `soil.ts` denitrification.
+- **Persisted state**: `FieldState.soil` N/P/K/organic pools; stand `nutrientDemand`.
+- **Observation**: `get_field_status` publishes `nitrogenStress` and `nextEnablingTool`
+  (`fertilise_field` when > 0.25).
+- **Ledger/NAV**: input cost at purchase; no nutrition posting at harvest.
+- **Invariants**: `nutrientMassBalance` reconciliation.
 
-## Defect carried forward
+## Findings
 
-SG-06 (Low): `engine/nutrient-demand.ts#UPTAKE_BASELINES.sorghum.targetYield = 120 bu/ac`
-exceeds the catalog ceiling of 110. `cropNutrientYieldScale` divides by 120, so even
-a ceiling-yield stand draws only ~91.7% of the 145 kg/ha baseline (~133 kg/ha) —
-still above the 100 lb/ac (~112 kg/ha) catalog reference. The published advice is
-correct (100 lb/ac); the biological demand used in settlement is ~9% high. Exact
-fix and regressions in `findings-and-fixes.md`.
+- **F-05 (Medium)**: `nutrient-demand.ts` sorghum `targetYield` is 120 bu/ac and
+  `nitrogenKgHa` is 145, while the catalog publishes a 110 bu/ac ceiling and a
+  100 lb/ac reference. The engine models demand for a crop the ceiling forbids, so a
+  plan sized to the 100 lb/ac reference can show a permanent sufficiency gap. Fix: set
+  the sorghum uptake baseline targetYield to 110 and reconcile `nitrogenKgHa` with the
+  100 lb/ac reference, then assert the baseline does not exceed `yield_ceiling`.

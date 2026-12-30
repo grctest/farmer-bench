@@ -1,43 +1,47 @@
-# Stage 6 — Cash interplay (prepaid inputs, payable wall, operating-line interest, inventory carrying cost vs narrative)
+# 6. Cash interplay
 
-**Stage verdict: Partially functional.** Prepaid input cash is posted correctly and carried in NAV; operating-line interest and the new bounded inventory carry charge are real Night postings. The payable wall (`upcomingObligationItems`) aggregates many obligations but omits `input_delivery` (F-07, Medium), so incoming prepaid deliveries are not represented there. Note the nuance: input orders are **prepaid** (cash already debited), so including them as a future cash obligation would double-count; the right fix is a dedicated incoming/exposure slice, not a payable line.
+**Verdict: Partially functional.** Prepaid settlement, cash-on-delivery gating, the payable wall, and operating-line interest are real and source-derived; a nightly inventory-carry debit exists but only while a supply shock is active (IB-02 resolved). The prepaid in-transit balance is not shown on the payable wall or observation (IB-F05).
 
-## Gate assessment
+## Scope
 
-| Gate | Status | Evidence (class) |
-|---|---|---|
-| Exposed | Pass — `get_upcoming_obligations`, `get_cash_flow`/`project_cash_flow`, `get_balance_sheet` published in finance domain; `cashFlow` in every observation. | source-verified `lat.md/tool-catalog.md:50`; `lat.md/finance.md:63` |
-| Reachable | Pass — read-only, phase-appropriate, no prerequisite beyond farm existence. | source-verified |
-| Executed | Pass — `upcomingObligationItems` compiles scheduled payables, loans, premiums, lease rent, wages, property tax; `interestAccrualNight`, `inventoryCarryChargeNight` post each Night. | source-verified `obligations-night.ts#upcomingObligationItems:66-`; `finance-system.ts:182,188` |
-| Effective | **Partial** — interest accrues on debt and inventory carry debits cash under active shocks; but `input_delivery` is absent from `PAYABLE_SCHEDULED_KINDS`, so the wall/alert does not reflect in-transit prepaid deliveries (F-07). | source-verified `obligations-night.ts:52-57,126-138` |
-| Observable/recoverable | Pass — high-severity `finance` alert when payables exceed cash; `inputOrdersInTransitCents` exposed through `inputMarketExtras`; `get_input_market` shows `inTransit`/`etaTick`; COD rejection is specific (`COD_REQUIRED`). | source-verified `lat.md/finance.md:63`; `input-market.ts#inputOrdersInTransitCents:1142-1146` |
-| Settled/durable | Pass — `postLedgerEntry` enforces balanced entries and monotonic `POST-` ids; carry charge uses once-per-night balanced entry; `accountBalanceCents(ledger,'cash')` keeps finance cash authoritative in most paths. | source-verified `ledger.ts:150,270,418`; `finance-system.ts:83-107` |
-| Repeatable/economical | Pass — interest and carry are deterministic, bounded and once-per-tick; no inventory-only hidden fee beyond the modeled carry. | source-verified |
-
-## Complete trace
-
-- **Public tool / exact schema:** `get_upcoming_obligations`, `project_cash_flow`, `get_balance_sheet`, `get_cash_flow_statement` in `financeToolEntries` (`tools/registry/finance.ts`/`finance-tax.ts` per `lat.md/tool-catalog.md:50,52`); read-only, fallback schema; `cashFlow` is embedded in `buildObservation` (`observe.ts#buildObservation:4071-4082`).
-- **Registration / availability:** finance tools in `TOOL_REGISTRY`; finance tick system registered in standard (`systems.ts:204-218`).
-- **Prepaid input posting:** `placeInputOrder` debits `prepaid_expenses`, credits `cash` for `costCents` (`input-market.ts:921-933`); at delivery the mirror `inventory`/`prepaid_expenses` posts (`:1078-1094`); `inputOrdersInTransitCents` sums prepaid scheduled `input_delivery` amounts (`:1142-1146`). No double charge.
-- **Payable wall:** `PAYABLE_SCHEDULED_KINDS = {contractor_booking, lease_payment, coop_capital_call, CROP_SHARE_KIND}` (`obligations-night.ts:52-57`); the scheduled loop filters on that set (`:126-138`). `input_delivery` is absent → F-07. Fuel `fuel_delivery` is also prepaid and likewise absent (consistent with prepayment, but no incoming slice either).
-- **Operating-line interest:** `accrueInterest(state, annualRateBps, days, clock)` compounds debt in place and posts balanced `interest`/`accrued_interest` (`finance.ts:389-432`); rates derive from `DEFAULT_PRIME_PCT = 8.0` through `creditRateBps`/`creditRatePct` (`credit.ts:357-375,893,909`), gated by `creditDecision` (`:385-`) with duplicate-disbursement protection. Nightly interest hook `interestAccrualNight` in `finance-system.ts:182`.
-- **Inventory carrying cost (real, not narrative):** `INVENTORY_CARRY_RATE_PER_DAY = 0.0001` and `INVENTORY_CARRY_MAX_CENTS_PER_NIGHT = 100_000` (`finance-system.ts:59-60`); `inventoryCarryChargeNight` applies only while any `supplyShocks.records` item has `status === 'active'`, charges `max(1, round(lot.valueCents*rate))` per positive lot, caps the total, posts balanced `storage`/`cash`, and refreshes `finance.cashCents` from the ledger (`:62-108`); wired at `:188` and observed by `covenantsNight` at `:192`. **IB-02 resolved.**
-- **Observation:** finance alert when payables exceed cash (`lat.md/finance.md:63`); `get_observation` includes `cashFlow`, deadlines, notices (`observe.ts:4013-4082`); the F-07 friction is in the wall's composition, not its visibility mechanism.
-- **Ledger / NAV:** `postLedgerEntry` validates balanced debit=credit, monotonic POST ids, refuses closed ledger (`ledger.ts:150-`); NAV includes `prepaid_expenses`, inventory and liabilities (`scoring.ts:765-814,1922`); `computeDetailedNav` at `scoring.ts:1922`.
-- **Invariants:** `assertFinance` and ledger invariants (`invariants.ts:136,172`), advanced-systems seam checks (`invariants-advanced-systems.ts:309-325`); no invariant ties the payable wall to scheduled `input_delivery`.
+Trace prepaid inputs, payable-wall visibility, operating-line interest, and any actual inventory carrying cost; distinguish modeled credit cost from narrative.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Inputs are prepaid once and reclassified to inventory at delivery | `input-market.ts:921-933,1078-1094` | source-verified |
-| Interest accrues from prime-derived rate on debt | `finance.ts#accrueInterest:389-432`; `credit.ts:357-375,893,909` | source-verified |
-| Bounded inventory carry posts Nightly under active shocks (IB-02 resolved) | `finance-system.ts:59-60,62-108,188,192` | source-verified |
-| Payable wall omits `input_delivery` (F-07) | `obligations-night.ts:52-57,126-138` | source-verified |
-| In-transit prepaid exposure is separately observable | `input-market.ts#inputOrdersInTransitCents:1142-1146`; `lat.md/marketing-channels.md:115,121` | source-verified |
-| Cash/ledger agreement and NAV settlement | `ledger.ts:150,418`; `scoring.ts:765-814,1922` | source-verified |
-| No runtime probe | operator prohibition | not re-probed |
+| Gate | Requirement | Public surface | Handler / engine | Result | Evidence |
+|---|---|---|---|---|---|
+| Exposed | Prepaid input posting | `order_input.costCents` | `postLedgerEntry` debit `prepaid_expenses` / credit `cash` in `placeInputOrder` | **Pass** | `source-verified` |
+| Reachable | Cash check | `INSUFFICIENT_FUNDS` with `requiredCents`, `availableCents` | `placeInputOrder` compares `state.finance.cashCents` | **Pass** | `source-verified` |
+| Executed | No implicit draw on order | `INSUFFICIENT_FUNDS` | `placeInputOrder` refuses before posting | **Pass** | `source-verified` |
+| Executed | COD gate | `COD_REQUIRED` | `supplierRequiresCashOnDelivery` (C/D rating + supplier policy) | **Pass** | `source-verified` |
+| Observable | Payable wall | `get_upcoming_obligations` from `upcomingObligationItems` | includes payroll, `PAYABLE_SCHEDULED_KINDS` (`contractor_booking`, `lease_payment`, `coop_capital_call`, crop share), obligations, term loans, insurance/leases | **Partial (IB-F05)** | `source-verified`: `input_delivery` absent from the set |
+| Observable | In-transit gross | `get_input_market.inputOrdersInTransitCents`, `scheduledInputOrders` | `inputOrdersInTransitCents` | **Pass** | `source-verified` |
+| Effective | Operating-line interest | `get_credit_status` (`lineRateBps`) | `finance/lending-night.ts#operatingLineRateBps` (prime + spread × standing, banded) → `accrueInterest` nightly on `debtCents` | **Pass** | `source-verified` |
+| Effective | Credit decisions | `borrow_operating_line` etc. | `credit.ts#creditDecision` + `creditRatePct` | **Pass** | `source-verified` |
+| Effective | Inventory carrying cost | none surfaced to the agent; posted silently | `finance-system.ts#inventoryCarryChargeNight`: `round(value × 0.0001)`, cap 100,000 c/night, only when `supplyShocks.records` has an active record | **Pass (shock-gated only)** | `source-verified` |
+| Settled | Ledger/NAV | `prepaidExpenses` in `computeDetailedNav` at par | `scoring.ts#computeDetailedNav` (prepaid haircut = 1) | **Pass** | `source-verified`: bulk-buying cash parks in prepaid and does not reduce NAV |
+| Settled | Inventory NAV | inventory at holding/forced haircuts | `scoring.ts#computeDetailedNav` (`prepaid: 1`, `inventory: 0.85` forced) | **Pass** | `source-verified` |
 
-## Findings raised here
+## End-to-end trace
 
-- **F-07 (Medium)** — `input_delivery` absent from the payable wall; fix/regressions in `findings-and-fixes.md`. F-05 (pump cash by subtraction) is cross-listed here because it touches cash/ledger agreement.
+| Step | Public surface | Handler | Engine mutation | Night caller | Persisted state | Observation | Ledger/NAV | Symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Prepay | `order_input` | `placeInputOrder` | debits prepaid, credits cash | — | `scheduled`, `ledger`, `finance.cashCents` | `costCents` | prepaid asset at par | `input-market.ts#placeInputOrder` | source-verified |
+| Deliver | morning tick | `deliverDueInputOrders` | debits inventory, credits prepaid | `market-system.ts` | `inventory[]` | `get_input_market.onHand` | inventory asset | `input-market.ts#deliverDueInputOrders` | source-verified |
+| Borrow | `borrow_operating_line` | finance handler | increases `finance.debtCents`, cash | — | ledger | `get_credit_status` | cash debit / debt liability | `engine/finance.ts#borrowOperatingLine` | source-verified |
+| Accrue | nightly | `interestAccrualNight` | `accrueInterest` posts `interest`/`accrued_interest`, adds to debt | `createFinanceSystem` | `finance.debtCents` | `get_credit_status.lineRateBps` | increases debt (NAV liability) | `finance.ts#accrueInterest`; `lending-night.ts#operatingLineRateBps` | source-verified |
+| Carry | nightly (active shock only) | `inventoryCarryChargeNight` | debits `storage`, credits `cash` | `createFinanceSystem` | ledger, cash | not surfaced | small NAV reduction | `finance-system.ts#inventoryCarryChargeNight` | source-verified |
+| Payable view | `get_upcoming_obligations` | `upcomingObligationItems` | none | — | reads `scheduled`, `obligations`, loans | items + total | — | `finance/obligations-night.ts#upcomingObligationItems` | source-verified |
+
+## Modeled vs narrative (explicit)
+
+- **Modeled:** operating-line interest (nightly, `operatingLineRateBps`), COD gate, prepaid-to-inventory transfer, and the shock-gated inventory carry charge (`INVENTORY_CARRY_RATE_PER_DAY = 0.0001`, cap 100,000 c/night).
+- **Narrative only:** there is no general (non-shock) storage/carrying cost on fertilizer, chemical, or diesel inventory; holding a year of fertilizer through summer costs no cash besides the shock-gated 1 bp/day.
+
+## Findings in this stage
+
+- **IB-F05 (Medium)** — `input_delivery` is absent from `PAYABLE_SCHEDULED_KINDS`. Because inputs are prepaid, this is not a cash-payable omission, but the payable wall and observation cash projection give no visibility of the pre-paid in-transit balance (which is only available through `get_input_market`).
+
+## What was not verified
+
+- No fixed-seed dispatcher probe was run. The actual seed-1 operating-line rate, debt path, and carry amounts were not observed.

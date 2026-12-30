@@ -1,33 +1,103 @@
-# culvert (culvert infrastructure asset) - entity readiness audit
+# culvert — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional**
+Audit of the `culvert` infrastructure asset (a water-crossing under a lane;
+annual due day 120) for `prompts/plan-prompt/infra-02-culvert.md`. Re-derived
+from the current tree on 2026-12-29. Static, source-first audit: no `bun test`,
+no full check chain, no live model provider and no fixed-seed dispatcher probe
+were run.
 
-| Result | Summary |
+## Fixture (declared, not executed)
+
+| Field | Value |
 |---|---|
-| Technical support | The direct loop is source-wired: registration (120-day due day, 100,000c basis, condition 100, unique id), seeded inspection and Night failure with the published risk formulas and 15-point loss, `INFRASTRUCTURE_FAILED` / `INFRASTRUCTURE_INSPECTION_DUE` notices, field/work-order blocking with named ids and repair tool, paid direct repair, storm (40%) and flood (15%+10 runoff) damage into the same condition, persisted drainage derate into soil/yield, and one NAV write-down. The `construct`-work-order restoration path is not reachable through the public tool schema and the completed order itself grants no condition (CU-CONSTRUCT-SCHEMA, CU-CONSTRUCT-COMPLETION-FRICTION); the general persisted field service factor has no live consumer (CU-GENERAL-SERVICE-DEAD-FIELD); observation asset rows are thinner than the status tool (CU-OBSERVATION-FIELD-PARITY). |
-| Economic viability | **Not verifiable from source alone.** Source-derived arithmetic gives a 100,000c registration, 15,000c repair, a 30,000c NAV swing at 85% condition + failed, and a 0.55 drainage derate when failed, but no fixed-seed 365-day run was executed, so no profitable seed or cost-vs-lost-production reconciliation is claimed. |
+| Seed | `culvert-audit-2026` (fixed, for an authorized follow-up probe) |
+| Ruleset | default `resolveRunConfig` (one realism mode, no profile overrides) |
+| Opening scenario | `buildStartingState(catalog)` (standard opening, six fields, opening barn/silo structures and opening `grain_bin` + `silo` assets) plus one registered `culvert` (id `culvert-audit`, field scope `F-001`) |
+| Horizon | 365 days (yearIndex 0, day 1–365, 4 phases/day, 1460 ticks) |
 
-One entity: `culvert`, a water-crossing / access asset under a lane, due every 120 days. Persona recorded for evidence bookkeeping: fixed seed `nav-probe`, ruleset `realism_v1`, opening `standard`, horizon 365 days / `yearIndex 0` (1,460 ticks). **No dispatcher or fixed-seed run was re-probed** by operator instruction; every dynamic claim below is **source-verified** or **historical**, never **runtime-probed**.
+## Verdict
 
-Findings this run: **Critical 0, High 1, Medium 1, Low 3** (see [findings-and-fixes.md](findings-and-fixes.md)).
+**Partially functional.**
 
-## Stage index
+- **Technical support: partial.** `culvert` is a bound, uniquely identified,
+  provider-visible infrastructure kind with the 120-day due day, 100,000c
+  registration basis, seeded inspection risk, Night failure roll, notices,
+  field blocking, direct repair, storm/flood damage, observation and NAV all
+  wired to live callers. The loop nevertheless breaks in several places: the
+  annual overdue clock adds a full year after any inspection
+  (CULVERT-01); a `construct` work order is paused by the failed culvert it is
+  meant to repair (CULVERT-02) and completion mutates nothing (CULVERT-03);
+  infrastructure assets never decay in condition (CULVERT-04); the persisted
+  general field derate has no reader (CULVERT-05); and status/observation
+  disagree on the due countdown (CULVERT-07).
+- **Economic result: not viable on source-derived arithmetic (not
+  re-probed).** Registration is 100,000c, repair is 15% (15,000c), inspection
+  is free, and a healthy culvert changes no service factor (factor 1 with or
+  without the asset). The asset is a pure liability; the rational policy is
+  never to register it, and to dispose for free if one exists (CULVERT-06).
 
-| # | Stage document | Stage verdict |
+## Evidence classes used
+
+- `source-verified` — read from the current `src/` / `lat.md/` tree in this pass.
+- `committed-artifact` — existing tests or committed reports (not re-executed).
+- `runtime-probed` — **none** in this pass (no operator authorization).
+- `historical` — prior audit or changelog statement only.
+
+## Key evidence matrix (entity summary)
+
+| Gate | Result | Evidence |
 |---|---|---|
-| 1 | [Identity, registration and discovery](01-identity-registration.md) | Fully functional |
-| 2 | [Inspection and condition decay](02-inspection-condition.md) | Fully functional |
-| 3 | [Night failure and notices](03-night-failure-notices.md) | Fully functional |
-| 4 | [Field blocking and work gating](04-field-blocking.md) | Fully functional |
-| 5 | [Build, repair and condition restoration](05-build-repair.md) | Partially functional |
-| 6 | [Interaction with the enterprise it serves](06-enterprise-interaction.md) | Partially functional |
-| 7 | [Storm, flood and weather damage](07-storm-flood-weather.md) | Fully functional |
-| 8 | [Observation and alerts](08-observation-alerts.md) | Partially functional |
-| 9 | [NAV, write-down and scoring](09-nav-scoring.md) | Fully functional |
-| 10 | [Failure modes and recovery](10-failure-recovery.md) | Fully functional |
-| 11 | [Profit, invariants and repeatability](11-profit-repeatability.md) | Not verifiable |
+| Exposed | Yes | exactly one registry entry per tool; `register`/`inspect`/`repair` phase `M/A/E`; `get_infrastructure_status`, `get_structure_status`, `get_drainage_status` phase `*`; provider-visible; no placeholder/shadow |
+| Reachable | Yes | no opening-state prerequisite, capacity, certification or enabling tool required beyond cash for register and a run seed for inspect (`runner/dispatcher.ts` supplies `session.run.seed`); callers cannot set `conditionPct`, `dueDay`, `repairCostCents` |
+| Executed | Partial | register/inspect/repair/status/protect/dispose handlers are live; `advanceInfrastructureNight` runs from `runNightAutomations` on the scheduler Night; `construct_infrastructure` completion is inert and blocked by the failed asset (CULVERT-02/03) |
+| Effective | Partial | failed culvert blocks field work (`infrastructureBlocksField`), derates tiled drainage to 0.55, adds flood-exposure bonus and writes NAV; healthy culvert has no positive service and no condition decay (CULVERT-04/05/06) |
+| Observable & recoverable | Partial | `get_infrastructure_status`, `observation.infrastructure.assets`, `assetWatch`, `INFRASTRUCTURE_*` notices with `enablingTool`; year-boundary countdown wrong (CULVERT-01/07); re-inspection can misreport (CULVERT-08) |
+| Settled & durable | Yes | single NAV pricer (`infrastructureAssetNavValueCents`) inside `structures`; failure writes down once, repair restores; `assertInfrastructureState` in `assertStateInvariants`; state persists on `extendedSystems.infrastructure` |
+| Repeatable & economical | Tech: partial (year-boundary clock off by one year). Economic: negative (CULVERT-06) |
 
-## Companion documents
+## Findings index
 
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings, exact file/symbol fixes, positive/negative regressions, and the "resolved since prior audit" cross-check.
-- [verification.md](verification.md) - evidence classes, sources inspected, probes and limits.
+| ID | Severity | Summary |
+|---|---|---|
+| CULVERT-01 | High | Annual overdue clock adds 365 days after any inspection; year-2 due date reads 365 days overdue (risk 0.73) |
+| CULVERT-02 | High | `construct` work order is paused by the failed culvert it is meant to repair |
+| CULVERT-03 | Medium | `construct_infrastructure` completion does not mutate the asset and gives no claim hint |
+| CULVERT-04 | Medium | Infrastructure assets have no condition decay; healthy culvert due-day inspection risk is 0 |
+| CULVERT-05 | Medium | `field.infrastructureServiceFactor` is persisted but has no live reader |
+| CULVERT-06 | Medium | Healthy culvert provides no positive service; registration is a pure liability (economic) |
+| CULVERT-07 | Medium | `get_infrastructure_status.daysUntilDue` is not year-aware and clamps to 0, contradicting `overdueDays` |
+| CULVERT-08 | Medium | Re-inspecting a failed asset can return `OK` / `failed:false` while state stays failed |
+| CULVERT-09 | Low | Inspection RNG draw is not year-scoped |
+| CULVERT-10 | Low | `dispose_infrastructure_asset` leaves stale field service derate |
+| CULVERT-11 | Low | `STRUCTURE_STORM_DAMAGE` notice write-down excludes infrastructure asset loss |
+| CULVERT-12 | Low | Construct repair keeps the same-year failure-notice suppression stamp |
+| CULVERT-13 | Low | `observation.infrastructure.assets` rows omit overdue/repair/enabling fields the status tool exposes |
+| CULVERT-14 | Low | Committed test drift (registered condition 80 vs 100) and undeclared `construct_infrastructure` effect kind |
+
+Full fix proposals and positive/negative regression scenarios are in
+[findings-and-fixes.md](findings-and-fixes.md).
+
+## Report contents
+
+- [verification.md](verification.md) — method, anchors, what was and was not run
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes
+- [01-identity-registration.md](01-identity-registration.md)
+- [02-inspection-condition.md](02-inspection-condition.md)
+- [03-night-failure-notices.md](03-night-failure-notices.md)
+- [04-field-blocking.md](04-field-blocking.md)
+- [05-build-repair.md](05-build-repair.md)
+- [06-enterprise-interaction.md](06-enterprise-interaction.md)
+- [07-storm-flood-weather.md](07-storm-flood-weather.md)
+- [08-observation-alerts.md](08-observation-alerts.md)
+- [09-nav-scoring.md](09-nav-scoring.md)
+- [10-failure-recovery.md](10-failure-recovery.md)
+- [11-profit-repeatability.md](11-profit-repeatability.md)
+
+## Method notes
+
+- Every claim below is labelled with its evidence class; no `runtime-probed`
+  claim is made.
+- The prompt's "current implementation notes" were treated as hints only and
+  re-checked against the current source.
+- No source, test, catalog, config or `lat.md/` file was modified; `prior/` and
+  `probes/` were not touched.

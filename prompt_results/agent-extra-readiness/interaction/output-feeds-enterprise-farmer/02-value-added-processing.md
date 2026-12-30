@@ -1,61 +1,83 @@
-# Stage 2 — Value-added processing: does one input lot become one settled output, consumed exactly once?
+# 02 — Value-added processing
 
-**Contract (docs).** `lat.md/crop-operations.md#Value-added processing`:
-`processValueAddedBatch` "consumes only the unit-aware quantity that fits
-remaining daily capacity", mints one `processed_*` finished lot, prices from the
-engine register, and "probes only the consumed lot's source herd for
-withdrawals"; `consumeInventoryQuantity` is the single consumption authority;
-expired outputs are written down and disposed once.
+## Question
 
-**Live caller chain.** `process_value_added_batch` tool
-(`src/farmbench/tools/registry/value-added-processing.ts#valueAddedToolEntries`,
-invoke at 117-138) → `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch`
-(887-1190) → `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity`
-(1050) and `src/farmbench/engine/ledger.ts#postLedgerEntry` (1086-1105) →
-`recordChainAudit`. The tool is registered, phase `M/A/E`, and echoes
-`grade`/price keys as `ignoredArgs` (159-164).
+Does one input lot become one output and get consumed exactly once through
+`processValueAddedBatch`?
 
-**What works (source-verified).**
+## Contract
 
-- Line build is once-per-kind ahead of the ledger posting:
-  `buildProcessingLine` (739-813) returns `ALREADY_INSTALLED` before charging
-  capital, and appends a NAV-bearing `StructureState` under the same id.
-- Intake is unit-aware and bounded: `rawLotQuantityKg` (263-285), capacity check
-  (955-970), `consumedUnits` and yield cap (975-1018), labour/energy/packaging
-  charged from one rate (1019-1028).
-- Consumption and minting are paired: `consumeInventoryQuantity` removes or
-  reduces the source at 1050; exactly one `VAL-LOT-*` output and one
-  `VAL-BATCH-*` batch are minted with a monotonic `batchSequence` (1055-1081,
-  1112-1131). Value comes from the consumed lot's booked value plus weaned
-  premium plus posted cost (1032-1048) — no register-price margin is minted.
-- idempotent settlement: shelf-life write-down and disposal use once keys and
-  balanced postings (`advanceProcessingNight` 1196-1305,
-  `disposeExpiredFinishedGood` 1307-1382).
+- Tool endpoint: `process_value_added_batch` in
+  `src/farmbench/tools/registry/value-added-processing.ts#valueAddedToolEntries`
+  (`order: 145.2`), which calls
+  `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` at line 145.
+- Input gate accepts only the profile's `inputProductId`/`inputAliases`
+  (`PROCESSING_LINES`), requires positive provenance (`NO_PROVENANCE`), refuses
+  expired/hold/withdrawal/lien/unsound lots before mutation, and consumes only
+  `min(sourceQuantityKg, remainingKg)`.
+- Consumption is through
+  `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity` (call at
+  `value-added-processing.ts:1149`), so the source lot is decremented once (and removed
+  when fully consumed).
+- The output lot is `processed_<kind>`, `unit: 'kg'`, `valueCents` = consumed source
+  value × source-grade factor + labour + energy (+ packaging), and carries
+  `processedFromLotId`.
+- Tool registry's value-added entries are exposed through
+  `src/farmbench/tools/registry/value-added-processing.ts#valueAddedToolEntries`.
 
-**What is broken / missing for an agent.**
+## Evidence (`--seed 1`)
 
-- **M1 (provenance dropped).** The recommended raw lot comes from
-  `manage_livestock action:collect, unit:'kg'`
-  (`src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock`,
-  1985-2031), which stamps `origin.herdId`, not `sourceHerdId`.
-  `processValueAddedBatch` reads only `source.sourceHerdId` (931-937) → empty
-  ids → `sourceWithdrawalUntilTick` (604-621) scans **every herd** and
-  `matchingResidueHerds` (`src/farmbench/engine/food-safety.ts:74-88`) falls back
-  to all herds of the product's species. A clean herd's batch can inherit a
-  foreign withdrawal stamp and be refused at sale by `finishedGoodSaleGate`
-  (625-666).
-- **M1 (live probe goes inert).** At sale, `finishedGoodSaleGate` re-derives
-  source ids from `state.inventory.find(batch.sourceLotId)` (644-653). Full
-  consumption removed that lot, so ids are empty and
-  `matchingResidueHerds` returns `[]` for a `processed_*` product
-  (food-safety.ts:79-82). A withdrawal that starts on the true source herd
-  after processing is not caught. The docs' "probes only the consumed lot's
-  source herd" is not achieved on either side.
+Probe: `probes/probe-02-value-added.seed1.ts` →
+`probes/probe-02-value-added.seed1.json`.
 
-**Fix.** Use `lotSourceHerdIds(source, state.inventory)` in `processValueAddedBatch`
-for the withdrawal probe and `sourceWithdrawalUntilTick`; persist `sourceHerdIds`
-on `ProcessingBatchState` and use it in `finishedGoodSaleGate` instead of
-re-resolving a consumed lot. Full details in finding M1 of
-[findings-and-fixes.md](findings-and-fixes.md).
+1. Built `canning` line (`build_processing_line` → `OK`, id `VAL-canning-0-1-1`,
+   capital 3,200,000 c).
+2. Processed `L-RAW-TOMATO` (100 kg, value 20,000 c, grade A) through
+   `process_value_added_batch`:
+   - `VAL-BATCH-1`, consumed 100 kg, output 90 kg (`yieldRatio 0.9`), cost 66,000 c
+     (labour 35,000 + energy 31,000), output value 86,000 c, `sourceValueCents: 20000`.
+   - Source lot is gone (`sourceRemoved: true`); exactly one `VAL-LOT-*` lot exists.
+   - Cash fell by exactly 66,000 c; ledger got one `VALUE-ADDED-COST:VAL-BATCH-1`
+     posting; one batch record in `extendedSystems.valueAdded.batches`.
+3. Reprocessing the consumed source (`L-RAW-TOMATO`) returns
+   `NOT_FOUND` (`rawCode: UNKNOWN_ID`).
+4. Reprocessing the output lot as an input returns `UNKNOWN_PRODUCT`.
+5. A 0.0001 kg raw lot returns `INVALID_QUANTITY` and leaves the source intact (no
+   zero-quantity output minted).
+6. Partial capacity: a 300 kg source into a 240 kg/day line after 100 kg was already
+   used consumes 140 kg (`VAL-BATCH-2`), leaves a positive 160 kg raw remainder worth
+   32,000 c, and a same-day retry returns `CAPACITY_EXCEEDED` with remaining capacity 0.
+7. `get_value_added_status` reports each batch and finished lot, with the register
+   price (1,200 c/kg) and expected gross revenue; `get_observation.lineage` pairs
+   source → output (`L-RAW-TOMATO` → `VAL-LOT-VAL-canning-0-1-1-0-1-1`).
+8. `sell_direct` on `processed_canning` settled 10 kg at 1,332 c/kg (1,200 base +
+   standing premium) for 13,320 c and reduced the lot to 80 kg.
 
-**Findings referenced:** M1 (Medium). Mint/consume accounting itself passes.
+## What works
+
+- Source is consumed exactly once through the shared inventory helper; no double
+  consumption.
+- One output lot is minted with conserved booked value plus posted transformation cost.
+- The source lot cannot be reprocessed; the output cannot be processed as raw input.
+- Capacity is respected; partial passes leave a positive remainder.
+- Cost and settlement are ledger-backed and observable.
+
+## What is broken / missing for an AI agent
+
+1. **`process_value_added_batch` does not return `outputLotId`.** The result `data`
+   carries the batch id (`id`), `sourceLotId`, quantities and values, but not the minted
+   lots id. The agent must call `get_value_added_status` or `get_inventory` before it
+   can sell. This is an extra round trip on every batch and a step where a weaker agent
+   can lose track of the output. See finding F3.
+2. **`NO_PROVENANCE` is not a registered tool result code.** A zero-value raw lot returns
+   the engine code `NO_PROVENANCE`, which the dispatcher converts to `HARNESS_ERROR`
+   (probe 06). See finding F1.
+3. **Source-grade haircut is a silent write-down.** `sourceGradeFactor = gradeMultiplier(source.grade)`
+   can reduce `consumedValueCents` below the source's booked value (e.g. a C-grade lot),
+   but no `losses`/`inventory` ledger entry recognises the difference. Not a mint; it is
+   an accounting asymmetry that makes NAV fall without an expense. See finding F5.
+
+## Verdict
+
+**Works functionally; needs the observability and boundary-code fixes above.**
+

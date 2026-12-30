@@ -1,44 +1,67 @@
-# Stage 5 — Nightly wiring
+# Nightly wiring
 
-Question: is blowout evaluated each night in the agronomy loop, not just on demand?
+## Scope
 
-## What works
+Is blowout evaluated each night in the agronomy loop, not just on demand?
 
-- **source-verified** `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`
-  (`160-249`) resolves the tile hazard only on Night ticks: when a tile is installed, intact
-  and not blown, and no `repair_tile` order is live, it computes
-  `blowoutProbabilityForField` with the field-local rain/wind, rolls
-  `uniform(seed, 'weather', yearIndex*365+day, 'tile-blowout:<fieldId>', 0)`, applies
-  `applyTileBlowout`, emits one day-keyed `TILE_BLOWOUT` notice and pushes a `repair_tile`
-  order built with `planOperation` and `createWorkOrder`.
-- **source-verified** the order is appended to `state.workOrders` and
-  `workOrderIdSequence` is advanced at the end of the tick
-  (`src/farmbench/engine/agronomy.ts:1292, 2241-2252`).
-- **source-verified** this runs in the `agronomy` system, which is in the canonical tick order
-  (`src/farmbench/engine/tick.ts:26-43`), so it is reachable from the season loop, not a
-  tool-only path. `lat.md/weather.md:39` documents the same wiring.
-- **source-verified** the uncommitted remediation gates the block to Night
-  (`agronomy-field-weather.ts:160-165`), so it no longer rolls four times per day.
+## Evidence
 
-## Gaps
+- `source-verified`
+- `runtime-probed` (seed 5: driven through the real Agronomy tick on each storm night)
 
-- **source-verified** the `repairPending` gate (`166-172`) checks `state.workOrders` and the
-  local `repairOrders`, so only one order per field exists at a time; but once an order is
-  cancelled, the block is skipped forever because `tileBlowout` stays true, and no new order is
-  queued. The observation alert still fires (`observe-alerts.ts:1241-1249`), so the agent is
-  signalled but must repair directly.
-- **source-verified** no cooldown or storm requirement: a repaired field can blow again the
-  next Night (F3, N3).
-- **source-verified** two Night writers persist `pondDepthMm` (automation, then agronomy
-  overwrites it in the same Night; `src/farmbench/engine/automation.ts:357-380` vs
-  `agronomy-field-weather.ts:374-390`, order from `tick.ts:26-43`) (N8).
-- **source-verified** the roll is skipped entirely while a tile is blown, so a field with no
-  cash to repair simply stops generating events; there is no re-notice from the engine path
-  (only the observation alert).
+## Source chain (reachable from the season loop)
 
-## Fix
+1. `src/farmbench/engine/systems.ts:255` — `createStandardSystems` calls
+   `createAgronomySystem(10, {...})`; the agronomy system is in the standard system set
+   (`standardSystemNames` includes `'agronomy'`, `systems.ts:209-220`).
+2. `src/farmbench/engine/agronomy.ts#createAgronomySystem` runs once per tick and calls
+   `settleFieldWeatherAndSoil` per field (`agronomy.ts:1395`).
+3. `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil` (line 112):
+   the blowout block runs only when `context.completedClock.phase === 'night'`
+   (line 165), so it is a nightly roll, not a per-read recompute.
+4. When it fires: `applyTileBlowout` → `stampTileBlowoutSeason` → persist
+   `tileBlowoutDetail` → emit `TILE_BLOWOUT` notice.
+5. Next-night guard: `tileBlowoutCooldownActive(drainage, yearIndex)` skips the roll when
+   `lastBlowoutYearIndex === yearIndex`, and `repairTileBlowout` deliberately does not
+   clear that key.
+6. The Night scheduler also runs `runNightAutomations` →
+   `advanceDrainageNight` (`src/farmbench/engine/automation.ts:334`), which applies annual
+   maintenance, condition decay/upkeep and writes `trafficabilityGain`.
 
-- Re-queue (or re-notice) when a blown tile has no live repair order, and cancel the stale
-  order explicitly.
-- Add the cooldown (F3) and recalibrate (N3).
-- Keep one writer for pond depth (N8).
+## Runtime proof (seed 5)
+
+The probe set the clock to each of seed 5's 10 qualifying storm nights and ran the real
+`createAgronomySystem` tick (`runTick(state, [agronomy], { seed }, undefined, { validate: false })`).
+- On days 56, 65, 72, 113, 119, 137, 153, 156, 165: no blowout (probability 0.093–0.140,
+  rolls missed).
+- On day 211: **blowout** fired from the nightly tick, with the `TILE_BLOWOUT` notice and
+  the `drainage:blowout:F-001` observation alert.
+- After `repair_tile`, the same-season cooldown key `lastBlowoutYearIndex` remained `0`,
+  so no later night can re-roll.
+
+## What is broken or missing
+
+- **The documented `repair_tile` work order is not created here** (see
+  [03-blowout.md](03-blowout.md)); only the notice is emitted. `lat.md/weather.md:39`
+  still describes the queue.
+- **The once-per-season cooldown is a hard cap**: even if the agent does not repair, the
+  field cannot blow out again that season (and after repair it is also capped). Combined
+  with the storm gate this makes the annual event count 0 or 1.
+- **Condition decay in the Night automation is cancelled**: `advanceDrainageNight`
+  (`automation.ts:390-410`) decays by `TILE_CONDITION_DECAY_PER_YEAR` on day 1 and then
+  adds the same constant back as "upkeep" (`upkeep = min(1, condition + TILE_CONDITION_DECAY_PER_YEAR)`),
+  so `tileCondition` stays at 1 until a blowout. Only the blowout probability's age term
+  still ages, not condition. A year-end regression test should pin the intended wear.
+- **The full standard 365-day loop is heavy** (see the probe note): a single
+  `advance_one_day` through the standard system set costs ~6.7 s per day under load
+  (≈40 min per year), and an Agronomy-only tick ~5 s; a full-year `--seed 1` dispatcher
+  probe was interrupted for that reason. This is a runner-cost observation, not a logic
+  bug, but it affects how many seeds an audit can practically probe.
+
+## How to fix
+
+- Queue the `repair_tile` work order in the nightly blowout block (or drop the claim).
+- Decide whether condition should actually decay: remove the day-1 `upkeep` add-back on
+  the condition seam (keep the cash charge), or lower it to a partial offset.
+- For auditability, add a `FARMBENCH_DISABLE_SPATIAL_GRID`-style fast path or document a
+  reduced-system probe recipe (Agronomy-only ticks) in `lat.md/tests`.

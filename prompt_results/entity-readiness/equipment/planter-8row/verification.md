@@ -1,63 +1,112 @@
-# Verification — The 8-row planter (`planter_8row`)
+# Verification — `planter_8row`
 
-## What was verified
+Re-verified 2026-12-29 against the current `src/` and `lat.md/` tree.
 
-Every material claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (catalog row or checked-in artifact), **runtime-probed** (an executed dispatcher run), or **historical** (prior report / changelog / prompt note). This is a source-only audit: no `bun test`, no check chain and no live model provider were run, and no fixed-seed dispatcher probe was authorized. **Runtime behavior was not re-probed.** Nothing here claims a seeded path succeeded.
+## Evidence classes
 
-## Recorded basis (static inspection, no execution)
+- **source-verified** — read directly from the current working tree in this pass.
+- **committed-artifact** — only prior committed reports/probes.
+- **runtime-probed** — a fixed-seed dispatcher run actually executed.
+- **historical** — background only, never used to establish current status.
 
-| Item | Value used for source inspection |
-|---|---|
-| Seed | None executed; no runtime claim. Static symbol/flow analysis only. |
-| Ruleset | `standard` (`SPATIAL_DEFAULTS`: `zonesEnabled: true`, `gridEnabled: true`, `cellM: 1`) |
-| Opening scenario | Canonical `standard` opening (`buildStartingState`): condition-65 fleet planter with 1,000,000¢ resale anchor; two opening strip zones per field |
-| Horizon | 365 days / 1,460 ticks / four phases per day |
-| Runtime probe | Skipped per operator constraint; all dynamic-path statements say "not re-probed" |
+This pass is **source-verified only**. No dispatcher probe was executed and no
+seed/ruleset run is claimed. The opening scenario reference is
+`src/farmbench/engine/scenario.ts` (default `configId: 'standard'`, ruleset id
+`realism_v1`), 365-day horizon; no fixed seed was selected for a run because no
+run was performed.
 
-## Source and corpus inspected
+## Commands used (read-only)
 
-Shared corpus read once for this session: all non-test Markdown directly under `lat.md/` (architecture, core-primitives, machinery-labor, catalog-loaders, catalog-domains, crops, crop-operations, precision-agronomy, land-water, finance, state-model, invariants, scheduler, season-workflows, tool-catalog, tool-plumbing, tools, simulation, scoring, state-seams, error-model, design-decisions, glossary and others), excluding `lat.md/tests/**` and `lat.md/.cache/**`; plus root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not used to establish status.
+- `rg -n` / `sed -n` over `src/farmbench/engine`, `src/farmbench/tools`,
+  `src/farmbench/catalog` and `lat.md/`.
+- No build, test, or model-provider commands were run.
+- No file under `src/`, `tests/`, catalog data, config or `lat.md/` was edited.
 
-Pack-specific source inspected (exact symbols):
+## Prompt-named source anchors
 
-- `src/farmbench/catalog/data/equipment.json` — `planter_8row` row, `starting_fleet` condition 65 / 1,000,000¢
-- `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog`, `#EQUIPMENT_OPERATIONS`, `#MachineSchema`, `#assertNoOrphanImplements`, `#assertOperationCoverage`
-- `src/farmbench/engine/equipment-acquisition.ts#buyMachine`, `#sellMachine`, `#leaseMachineCostCents`
-- `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (`get_machinery_status` 43, `buy_machine` 44, `sell_machine` 45, `lease_machine` 68), `#deliveredCalibrationDays`, `#kitCalibrationDays`
-- `src/farmbench/engine/machinery.ts` — `#applyMachineWear`, `#weatherWearMultiplier`, `#terrainFuelUplift`, `#COLD_WEAR_MULTIPLIER`, `#breakdownHazard`, `#machineBreakdownProbability`, `#machineWorkRateFactor`, `#checkMachineConfigure`, `#repairPartsDelayDays`, `#repairDowntimeDays`, `#repairQuoteCents`, `#machineRepairQuote`, `#MACHINE_FACTORY_OPTIONS`, `#resolveFactoryOptions`, `#factoryOptionsAdjustments`, `#machineFuelBurnL`, `#dieselQuoteCentsPerL`, `#machineColdExposureLossPct`, `#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`, `#coldStartFailureRisk`, `#COLD_START_UPSET_PCT`, `#resaleValueAtCondition`, `#realisticResaleValueCents`, `#withRecomputedResale`, `#auctionRealisedGrossCents`, `#auctionMeetsReserve`, `#auctionSettlement`, `#AUCTION_*`, `#machineGrounded`, `#GROUNDED_CONDITION`, `#machineHoursUntilService`, `#machineAvailableOrdinal`
-- `src/farmbench/transaction-friction.ts#appraisalResaleCents` (via `engine/transaction-friction.ts#appraisalResaleCents`)
-- `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `#applyCalibrationConsequences`, `#applyMachineOdometer`, `#runScheduledMaintenance`, `#applyMachineLayUp`, `#applyMachineColdExposure`, `#applyDeliveryNotices`, `#MACHINE_LAY_UP_COST_CENTS`, `#MACHINE_LAY_UP_NOTICE`
-- `src/farmbench/engine/calibration.ts` — `#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#CALIBRATION_WORKER_HOURS`, `#calibrationOverdue`, `#planterSeedErrorPct`, `#unevenEmergencePenaltyPct`, `#partsLeadDays`
-- `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`, `#layUpToolEntry`, `#implementFoulingPct`
-- `src/farmbench/tools/registry/machinery-configure.ts`, `#resolveFleetBinding` (referenced by docs), `#factoryOptionCapabilityMismatch`
-- `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`; `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries`
-- `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`; `src/farmbench/engine/scheduler/index.ts#runScheduler`, `#postWorkOrderCosts` (call sites)
-- `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` (capacity derivation); `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`, `#createZonedPlantingWorkOrder`
-- `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (`plant_field`); `src/farmbench/engine/soil.ts#isTrafficable`, `#soilTrafficabilityReason` (call sites)
-- `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, `#applyPlantCompletion`, `#seedLotExitGate` (call site)
-- `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`, `#machinePhysicsForOrder`, `#compactionAfterPass`
-- `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit`, `#ZONE_DE_OPS`, `#applySpilloverProducer`; `src/farmbench/engine/crop-zones.ts#plantZone`, `#zoneStandPlanterParity`
-- `src/farmbench/engine/observe.ts#buildObservation`, `FieldObservation`; `src/farmbench/tools/registry/machinery.ts#get_machinery_status`
-- `src/farmbench/engine/scenario.ts` opening-fleet and opening-zone builders; `src/farmbench/engine/run-config.ts#SPATIAL_DEFAULTS`
-- `src/farmbench/engine/tick.ts#runTick`, `#CANONICAL_SYSTEM_ORDER`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`, NAV machinery bucket; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#TOOL_BY_NAME`, `#providerVisibleTools`, `#availableToolsForState`; `src/farmbench/runner/dispatcher.ts#invokeToolCore` (validation + invariants); `src/farmbench/tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS`
+| Anchor | File | Symbol | Current status |
+|---|---|---|---|
+| `catalog/equipment.ts#parseEquipmentCatalog` | yes | yes | exported, catalog loader |
+| `catalog/equipment.ts#EQUIPMENT_OPERATIONS` | yes | yes | contains `plant` |
+| `engine/equipment-acquisition.ts#buyMachine` | yes | yes | exported, live via `buy_machine` |
+| `engine/equipment-acquisition.ts#leaseMachineCostCents` | yes | yes | exported, live via `lease_machine` |
+| `tools/registry/machinery.ts#machineryToolEntries` | yes | yes | exported |
+| `engine/machinery.ts#applyMachineWear` | yes | yes | exported, live from machinery Night pass |
+| `engine/machinery.ts#weatherWearMultiplier` | yes | yes | exported |
+| `engine/machinery.ts#machineWorkRateFactor` | yes | yes | exported, live in scheduler |
+| `engine/machinery.ts#machineGrounded` | yes | yes | exported |
+| `engine/machinery.ts#GROUNDED_CONDITION` | yes | yes | 40 |
+| `engine/machinery.ts#checkMachineConfigure` | yes | yes | exported, live via `configure_machine` |
+| `engine/machinery.ts#machineHoursUntilService` | yes | yes | exported |
+| `engine/machinery.ts#breakdownHazard` | yes | yes | exported, live |
+| `engine/machinery.ts#repairDowntimeDays` | yes | yes | exported |
+| `engine/machinery.ts#repairQuoteCents` | yes | yes | exported |
+| `tools/registry/machinery-repair.ts#repairToolEntries` | yes | yes | exported |
+| `tools/registry/machinery.ts#configureToolEntries` | yes | yes | alias exported for `configureMachineToolEntry` |
+| `engine/machinery-system.ts#createMachinerySystem` | yes | yes | exported, live tick system |
+| `engine/machinery-system.ts#runScheduledMaintenance` | yes | yes | module-private, called at Night |
+| `engine/machinery-system.ts#applyMachineLayUp` | yes | yes | module-private, called at Night |
+| `engine/machinery-system.ts#applyCalibrationConsequences` | yes | yes | module-private, called each tick |
+| `engine/machinery-system.ts#applyMachineOdometer` | yes | yes | module-private, called each tick |
+| `engine/calibration.ts#CALIBRATION_KINDS` | yes | yes | includes `planter` |
+| `engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` | yes | yes | `planter: 365` |
+| `engine/calibration.ts#planterSeedErrorPct` | yes | yes | 0.12 when overdue |
+| `engine/calibration.ts#unevenEmergencePenaltyPct` | yes | yes | `min(1, err²)`, 0.0144 at 0.12 |
+| `engine/crop-operations.ts#applyFieldOperationCompletion` | yes | yes | exported |
+| `engine/crop-completion.ts#applyCropWorkOrderCompletion` | yes | yes | exported |
+| `engine/machinery.ts#machineFuelBurnL` | yes | yes | exported |
+| `engine/machinery.ts#dieselQuoteCentsPerL` | yes | yes | exported |
+| `engine/observe.ts#buildObservation` | yes | yes | exported |
+| `engine/machinery.ts#resaleValueAtCondition` | yes | yes | exported |
+| `engine/machinery.ts#auctionRealisedGrossCents` | yes | yes | exported |
+| `engine/tick.ts#runTick` | yes | yes | exported |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | exported |
+| `engine/scoring.ts#scoreFarmRun` | yes | yes | exported |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | exported; called on post-invoke state in dispatcher |
+| `engine/machinery.ts#COLD_START_UPSET_PCT` | yes | yes | 0.25 |
+| `engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | yes | 4 |
+| `tools/registry/machinery-logistics.ts#lay_up_machine` | yes | yes | registry tool entry name |
+| `engine/crop-zones.ts#zoneStandPlanterParity` | yes | yes | exported, **zero callers** (F-08) |
+| `tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | exported |
+| `engine/machinery-system.ts#applyMachineOdometer` | yes | yes | module-private, live each tick |
 
-## Probes
+No prompt-named anchor is missing.
 
-None. No fixed-seed dispatcher probe was authorized; the operator explicitly forbade test commands. Every dynamic path is marked **not re-probed**. Source inspection proves registration, wiring, call edges and arithmetic; it cannot prove a seeded dispatcher path succeeds or that a 365-day run reaches terminal state without harness faults.
+## Key source facts re-verified
 
-## Evidence classes used
+- `src/farmbench/catalog/data/equipment.json`: `planter_8row` = planter T1,
+  `capabilities: ["plant"]`, `required_power_hp: 75`, `working_width_m: 6.1`,
+  `acres_per_hour: 5`, `purchase_price_cents: 1800000`,
+  `used_price_cents: 945000`, `lease_cents_per_month: 40500`,
+  `lead_time_days: 0`, `implement_weight_kg: 2800`.
+- `starting_fleet`: `planter_8row` condition 65, `engine_hours: null`,
+  `resale_value_cents: 1000000`; full-condition basis derived as
+  `round(1000000 * 100 / 65) = 1538462`.
+- `USED_MACHINE_CONDITION = 58`, `USED_MACHINE_ENGINE_HOURS = 2000`.
+- `MACHINE_FACTORY_OPTIONS`: `no_till_coulter` (250 kg, 45,000¢, requires
+  `plant`), `precision_seed_meter` (40 kg, 85,000¢, requires `plant`).
+- `GROUNDED_CONDITION = 40`; `MACHINE_SERVICE_INTERVAL_HOURS = 100`;
+  `MACHINE_SERVICE_DISTANCE_KM = 500`; `ATTACH_SWITCH_HOURS = 0.5`;
+  `MACHINE_LAY_UP_COST_CENTS = 8,500`.
+- `AUCTION_COMMISSION_RATE = 0.03`, `AUCTION_TRANSPORT_CENTS = 15,000`,
+  `AUCTION_MARKET_NOISE_PCT = 0.1`, `AUCTION_RELIST_COST_CENTS = 7,500`,
+  `AUCTION_AGE_DEPRECIATION_PER_YEAR = 0.04` (floor 0.4).
+- Opening structures include a `machine_shed` at 3,000 sq ft (200 sq ft per
+  implement), so lay-up is reachable on the default scenario.
+- Opening inventory contains one `spare-parts` lot (100,000¢), so the first
+  repair is parts-in-stock (0-day delay).
 
-| Class | Used for |
-|---|---|
-| source-verified | registry entries, handlers, engine mutations, constants, call graphs, gates, ledger/NAV fold |
-| committed-artifact | `equipment.json` catalog rows and prices, starting-fleet anchor |
-| runtime-probed | nothing in this pack |
-| historical | prior pack finding IDs, prompt "Resolved"/"Remaining caveat" notes, CHANGELOG statements |
+## Not verified (explicitly)
 
-## Limits and caveats
+- No fixed-seed 365-day dispatcher run; no runtime probe of any kind.
+- No economic reconciliation of purchase/lease, planting, crop outcome or ending
+  NAV for this planter.
+- No test execution (`bun test` not run, per prompt) and no full check chain.
+- No live model provider.
 
-- A High finding (PL8-ZONE-CAL) is derived from a static call graph: zoned plant completion routes to `applyZoneDECommit`, which does not read planter calibration; the source arithmetic of `planterSeedErrorPct`/`unevenEmergencePenaltyPct` therefore cannot reach the persisted zoned stand. This is not runtime-probed.
-- USED-BASIS arithmetic uses published constants and current code paths; it is not a profitability result for any seed.
-- Economic viability, repeatability and terminal-state behavior are explicitly **Not verifiable** in this audit.
-- Prior report in the folder was treated as a historical lead only; four prior findings were re-derived from current source and three were verified resolved (see *Resolved since prior audit* in `findings-and-fixes.md`).
+## Prior-artifact note
+
+The stub files that existed in this folder before this pass (dated 2026-12-28)
+only checked anchor existence. They were treated as historical/committed
+artifacts and were replaced; `prior/` and `probes/` did not exist and were not
+created.

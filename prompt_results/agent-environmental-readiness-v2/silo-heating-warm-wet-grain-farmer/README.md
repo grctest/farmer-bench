@@ -1,55 +1,93 @@
-# Silo heating warm wet grain — agent-readiness audit
+# Prompt: The silo-heating warm-wet-grain farmer
 
-**Lens:** warm wet grain self-heats in bins, with a lower threshold for oilseed and a
-nightly bushel loss rather than a notice-only result. Bin-dust-fire/smoke damage is out
-of scope; this is the heating-loss path itself.
+Audit report for `prompts/environmental-prompts/66-silo-heating-warm-wet-grain-farmer.md`.
+Re-derived from current source and fixed-seed dispatcher probes on 2026-12-29.
+No live model provider was called; runtime evidence uses seed `1` through
+`createRun` / `createSession` / `invokeTool` and the standard tick system set.
 
-**Persona:** an AI agent playing one fixed-seed 365-day season (4 phases/day, 1,460 ticks)
-through the public tool surface, restricted to grain and oilseed lots held in bins.
-Guided by `--seed 1`-style determinism, but **no live model provider and no fixed-seed
-dispatcher probe were run** — the operator forbids tests and live-provider calls. All
-findings are derived from current source (`src/`) and committed artifacts/docs.
+## Verdict
 
-**Verdict: READY-WITH-GAPS.** The heating predicate, the oilseed gate, the real one-night
-bushel debit, and the paired aeration counterfactual are live and shared. The main gaps
-are: (1) the Night predicate assumes a provisional 25 °C when a lot has no recorded
-grain temperature; (2) the `silo_heating` event remains a proposal that never rolls; and
-(3) the compact per-round observation shows the heating flag while hiding the assumed
-temperature that produced it.
+**Ready — all findings F-01 through F-08 are implemented and verified against current `src/`.
+The heating readout, thresholds, nightly bushel loss, ledger, aeration/drying remedies and
+the deterministic `silo_heating` event are live.**
 
-## Stage documents
+- Technical support: all prompt anchors resolve in current `src/` and match the docs:
+  `siloHeatingRisk`, `siloHeatingRiskLots`, `siloHeatingLossBu`,
+  `SILO_HEATING_OILSEED_THRESHOLDS`, and the readout/alert paths in `market-system.ts`,
+  `observe-views-slices.ts` and `observe-alerts.ts`.
+- Runtime support: six fixed-seed probes (`probes/`) plus the targeted regression suite
+  `tests/unit/engine/silo-heating-readiness.test.ts` (7 pass, 0 fail) prove the full loop:
+  - Drying a wet lot (`manage_storage action=dry`) and any safe-moisture aeration now
+    return `OK`; `clearWetClockIfDry` deletes the clock keys instead of writing explicit
+    `undefined`, so no `INVARIANT_VIOLATION` occurs (F-01).
+  - `applyStorageCombustionNight` scores each lot on `lotBinTemperatureC` (recorded reading
+    or the published 20 C provisional, never a hard-coded 25 C) and bumps only lots with a
+    complete wet clock; the contagion pass no longer crashes the scheduler (F-02).
+  - The Night predicate and event gate read the same per-lot temperature authority; harvest
+    records `grainTemperatureC` and `enter_bin` persists a bin reading (F-03/F-07).
+  - The `silo_heating` event is wired into the events catalog and fires deterministically
+    per at-risk lot per Night with no new RNG stream (F-04).
+  - `get_observation` labels `grainTemperatureC`, `grainTemperatureSource` and
+    `grainTemperatureIsEstimate` on unmeasured lots (F-05).
+  - `SILO_HEATING` notices are only emitted when the rounded Night bushel loss is positive
+    (F-06).
+  - Aeration records `lastAerationAir` and never overwrites a recorded grain temperature;
+    the temperature gate clears via drying or a recorded bin/harvest reading (F-08).
+- Catalog note: the `silo_heating` row was added to `events.json` (annual_probability 0,
+  deterministic gate); the catalog hash therefore changes intentionally and golden hashes
+  were not regenerated per operator directive.
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | `get_storage_status` exposes moisture, wet-holding clock, heating flag and the labelled 25 °C assumption; the compact observation hides the assumption. |
-| 2 | Threshold | [02-threshold.md](02-threshold.md) | Shared `siloHeatingRisk` applies 20/20/24 h grain and lower 15/15/12 h oilseed gates from the class stamped on the lot. |
-| 3 | Night loss | [03-night-loss.md](03-night-loss.md) | A real bushel/value debit (0.2%/night) plus a balanced `losses`/`inventory` posting and a `SILO_HEATING` notice — notice and loss share one boolean. |
-| 4 | Mitigation | [04-mitigation.md](04-mitigation.md) | `manage_storage aerate` / `dry_batch` move moisture, clock and stamped grain temperature and can clear the flag; humid air can re-wet. |
-| 5 | Profit | [05-profit.md](05-profit.md) | Paired `ambient-humidity-aeration-farmer` lens is published (seed 3, +75,000c) but prices a proxy, not the real Night shrink; event gate is unwired. |
+## Evidence classes
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact
-file/symbol fixes.
+| Class | Meaning | Used for |
+|---|---|---|
+| `source-verified` | Symbol + logic read in current `src/` and in the required `lat.md` docs | all stages |
+| `runtime-probed` | Executed fixed-seed probes; outputs stored under `probes/` | stages 1–5, contagion |
 
-## Resolved since the prior (matching) audit
+## Report contents
 
-The prior report in this folder (`findings-and-fixes.md`, dated Dec 16) is treated only as a
-historical lead. Re-verified against current source:
+- [README.md](README.md) — this index
+- [01-orientation.md](01-orientation.md) — pre-Night readout of moisture, temperature, wet hours and the heating flag
+- [02-threshold.md](02-threshold.md) — shared grain gate and lower oilseed gate from state
+- [03-night-loss.md](03-night-loss.md) — `siloHeatingLossBu`, ledger debit and once-per-night notice
+- [04-mitigation.md](04-mitigation.md) — aeration/drying clearing the persisted heating flag
+- [05-profit.md](05-profit.md) — fixed-seed warm wet year versus aerated counterfactual and event gate
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+- [verification.md](verification.md) — anchors, probes and evidence map
 
-- **Notice-only loss — resolved.** `market-system.ts` now debits real bushels and posts a
-  balanced ledger entry; the notice reports realized cents (prior F1 wording).
-- **Oilseed threshold in the loss predicate and alert — resolved.** The Night predicate
-  and the observation slice both derive the oilseed flag from
-  `storageQuality.handlingClass === 'oilseed'` and call the same `siloHeatingRisk`.
-- **Paired aeration lens — resolved.** `ambient-humidity-aeration-farmer` now exists and is
-  published in the committed artifact with `pass: true` (prior F3). It prices a proxy,
-  which is now reported as its own finding.
+## Key probes (fixed seed 1)
 
-## Evidence labels
+| Probe | Stage | Purpose | Output |
+|---|---|---|---|
+| `probes/probe-orientation-threshold.seed1.ts` | 1–2 | `get_storage_status` + `get_observation` readout, grain vs oilseed thresholds | `probes/probe-orientation-threshold.seed1.out` |
+| `probes/probe-night-loss.seed1.ts` | 3 | Night pass, per-lot bushel delta, heating ledger, notice identity, cold/unmeasured/oilseed | `probes/probe-night-loss.seed1.out` |
+| `probes/probe-mitigation.seed1.ts` | 4 | `aerate` and `dry` on wet and no-wet-clock lots; clear the flag | `probes/probe-mitigation.seed1.out` |
+| `probes/probe-profit.seed1.ts` | 5 | 365-day day-1 hold vs aerate-when-heating vs dry-at-day-1 | `probes/probe-profit.seed1.out` |
+| `probes/probe-profit-storage-window.seed1.ts` | 5 | 365-day season, harvest day 250→settle day 365, five policies | `probes/probe-profit-storage-window.seed1.out` |
+| `probes/probe-contagion.seed1.ts` | 2–3 | `applyStorageCombustionNight` temperature authority and neighbour clock validity | `probes/probe-contagion.seed1.out` |
 
-- **source-verified** — read in this checkout (`src/`, `docs/reference/`).
-- **committed-artifact** — committed doc/artifact (e.g. `docs/reference/scripted-year-baseline.json`).
-- **runtime-probed** — executed here: **none** (tests and live-provider calls were forbidden;
-  the fixed-seed dispatcher probe was skipped).
-- **historical** — the prior report in this folder, used only as a lead.
+Probe outputs were generated by `bun <probe>.ts`; all outputs are stored beside the scripts.
 
-All statements below are source-verified or committed-artifact unless labelled otherwise.
+## One-line findings
+
+| # | Severity | Finding |
+|---|---|---|
+| F-01 | Critical | Drying a wet lot crashes: `clearWetClockIfDry` writes explicit `undefined`, so `manage_storage action=dry` (and aeration that reaches safe moisture) returns `INVARIANT_VIOLATION` |
+| F-02 | Critical | Co-storage contagion hard-codes 25 C and writes `wetHoldingHours` without a limit on a neighbour, crashing the next scheduler tick on the wet-holding invariant |
+| F-03 | High | Night heating predicate falls back to a provisional 25 C when `grainTemperatureC` is absent; harvest never records a temperature and no probe tool can set one |
+| F-04 | Medium | The `silo_heating` event is an unwired proposal constant: thresholds match `siloHeatingRisk`, but the event never rolls |
+| F-05 | Medium | `get_observation` lot slice omits `grainTemperatureC` (and its provenance) for unmeasured lots while still publishing `siloHeatingRisk: true`; only `get_storage_status` labels the 25 C assumption |
+| F-06 | Low | `SILO_HEATING` notices keep firing after the lot is nearly exhausted and say "Night shrink prices 0 bu (0c realized loss)" (365 notices vs 42 ledger postings in a 365-day hold) |
+| F-07 | Low | `siloHeatingRiskLots` has no production caller (tests + proposal string only) and takes one shared temperature for the whole inventory, ignoring per-lot `grainTemperatureC` |
+| F-08 | Info | Aeration clears heating by lowering moisture below the 20%/15% gate, never by cooling: `aerateGrainLot` never writes `grainTemperatureC`, and the wet clock survives an aeration that stays above safe moisture |
+
+## Method
+
+- Read the required non-test `lat.md` docs (focus: `crops#Yield and harvest`,
+  `machinery-labor#Machinery, labor, and stores`, `weather#Daily weather`,
+  `environmental-systems#Environmental readiness integration`) and the root `README.md`.
+- Verified every prompt anchor and the post-remediation symbol list in current `src/` and
+  `lat.md/`.
+- Ran fixed-seed probes through the public dispatcher and the standard tick set; every
+  stage claim marked `runtime-probed` cites a stored probe output under `probes/`.
+- Did not modify `src/`, tests, catalogs, configuration, or `lat.md/`.

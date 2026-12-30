@@ -1,60 +1,67 @@
-# Stage 2 — Plan baseline
+# 02 — Plan baseline
 
-**Question:** does `recordFarmPlan` persist a first whole-farm plan as a real,
-queryable baseline, as promised by `lat.md/runner-scripts.md#Whole-farm planning
-and budgeting` (`runner-scripts.md:75-81`)?
+**Question:** trace `recordFarmPlan`; does the first whole-farm plan persist as a real, queryable
+baseline?
 
-## Source trace (file#symbol + live caller chain)
+## Contract (lat.md)
 
-- **Live caller chain:**
-  `src/farmbench/runner/dispatcher.ts#invokeToolCore` (tool lookup/phase gate at
-  `dispatcher.ts:1242-1283`, `tool.invoke` at `dispatcher.ts:1556`) →
-  `src/farmbench/tools/registry/farm-plan.ts#farmPlanToolEntries[0].tool.invoke`
-  (`registry/farm-plan.ts:18-58`) →
-  `src/farmbench/engine/farm-plan.ts#recordFarmPlan` (`farm-plan.ts:94-157`).
-- **Validation and persistence.** `recordFarmPlan` rejects non-safe-integer or
-  negative money with `VALIDATION_ERROR` (`farm-plan.ts:99-108`), rejects a
-  duplicate same-year plan with `PRECONDITION_FAILED` (`farm-plan.ts:109-118`),
-  enforces `MAX_FARM_PLANS` (`farm-plan.ts:119-121`, value `12` from
-  `src/farmbench/engine/state/foundation-seams.ts#FOUNDATION_BOUNDS.maxFarmPlans:11`),
-  validates acreage entries (`farm-plan.ts:122-128`), then writes
-  `state.extendedSystems.farmPlan.plans` as an immutable new state
-  (`farm-plan.ts:146-156`) with id `FARMPLAN-<year>-<n>`. The plan is an optional
-  extension, canonically omitted when absent (`lat.md/state-model.md:5,11`), so
-  the boundary hash is unaffected until it is filed.
-- **Queryability.** `src/farmbench/tools/registry/farm-plan.ts#farmPlanToolEntries[1]`
-  (`get_farm_plan_variance`, `registry/farm-plan.ts:61-99`) and `[2]`
-  (`get_farm_plan_status`, `registry/farm-plan.ts:100-119`) read
-  `state.extendedSystems.farmPlan.plans` through
-  `src/farmbench/engine/farm-plan.ts#latestFarmPlan:203-224`,
-  `#farmPlanVariance:171-201`, `#farmPlanBudget:81-91` and
-  `#farmPlanAlerts:226-253`. The status tool returns `{ plans, current, alerts }`
-  — a live read, not a notice.
-- **Observation surface.** `src/farmbench/engine/observe.ts#buildObservation`
-  includes `farmPlan: latestFarmPlan(state)` (`observe.ts:4021,4373`), so any
-  client that receives the observation sees the filed baseline.
+- `lat.md/runner-scripts.md#Whole-farm planning and budgeting`: `recordFarmPlan` files one plan per
+  crop year with caller-supplied revenue, expense, capital and acreage; rejects negative or
+  non-safe-integer money (`VALIDATION_ERROR`); requires an existing plan for `amend: true`
+  (`PRECONDITION_FAILED`); amendments carry monotonic `revision` and `supersedes`.
+  Tools `record_farm_plan`, `get_farm_plan_variance`, `get_farm_plan_status` live in the `finance`
+  domain.
+- The plan is agent-authored and never changes scoring.
 
-## What works
+## Live caller chain
 
-- The first plan is a real persisted record in `FarmState`, hash-stable, queryable
-  by three tools and in the observation.
-- It is advisory by design: it never reveals hidden yields/prices and never
-  changes scoring (`farm-plan.ts:1-7`, `runner-scripts.md:79`). For this lens that
-  is correct — an agent must not expect a profit effect from filing alone.
-- `farmPlanAlerts` reports `farmplan:unfiled` only while no plan exists, avoiding
-  recurring prompt noise once filed (`runner-scripts.md:81`).
+- Tool entry `record_farm_plan` (`src/farmbench/tools/registry/farm-plan.ts:39`) is registered via
+  `farmPlanToolEntries` in `src/farmbench/tools/registry.ts:185`.
+- The handler calls `recordFarmPlan(state, input, state.clock)`
+  (`src/farmbench/engine/farm-plan.ts:94`), which writes
+  `state.extendedSystems.farmPlan.plans` (an optional canonical extension seam).
+- Read-side callers: `latestFarmPlan` (`farm-plan.ts:204`) in `buildObservation`
+  (`observe.ts:5521`) and the status/variance tools; `farmPlanVariance` (`farm-plan.ts:172`) and
+  `farmPlanAlerts` (`farm-plan.ts:227`) are both wired.
 
-## What is broken or missing for an agent
+## What works (runtime-probed, seed `"1"`)
 
-- **F5 (Low):** `acreageByEnterprise` keys are free-form — the engine accepts any
-  non-empty key with a finite non-negative value (`farm-plan.ts:122-128`), and the
-  registry tool merely filters to finite numbers (`registry/farm-plan.ts:31-38`).
-  Typo'd enterprise names become silently meaningless budget rows.
-- **F6 (Low):** the global `MAX_FARM_PLANS = 12` cap (`farm-plan.ts:119-121`) is
-  checked before any pruning of older years; a long season with many amendments
-  can be refused with `RECORD_CAP_EXCEEDED` even though the current year has room.
+- `record_farm_plan {plannedRevenueCents: 30000000, plannedExpenseCents: 12000000,
+  capitalIntentCents: 4000000, acreageByEnterprise: {crops:100, livestock:20}}`
+  → `OK`, plan `FARMPLAN-0-1`, `filedDay: 1`, `yearIndex: 0`; budget
+  `{plannedMarginCents: 18000000, totalCashNeedCents: 16000000, plannedAcreage: 120}`.
+- `get_farm_plan_status` → `plans: [FARMPLAN-0-1]`, `current: FARMPLAN-0-1`, `alerts: 0`.
+- `get_farm_plan_variance` → `OK` for `FARMPLAN-0-1` (real ledger-derived variance).
+- `get_observation` now carries `farmPlan: FARMPLAN-0-1`.
+- A second non-amend filing in the same year is refused with `PRECONDITION_FAILED`; negative money
+  is refused with `VALIDATION_ERROR` (engine + dispatcher schema).
+- The plan persists in state (state hash changes once a plan is filed) and is queryable by id.
 
-Both are advisory-quality issues for a single-pivot season (two plans), not
-blockers. See [findings-and-fixes.md](findings-and-fixes.md).
+## What is broken or missing for an AI agent
 
-**Evidence:** source-verified. Runtime not re-probed.
+- **F4 (low): `record_farm_plan` accepts a fieldless all-zero plan.** The tool defines no
+  `inputSchema` and its wrapper defaults every money field to `0` via `numberArg(...)`; calling
+  `record_farm_plan {}` returns `OK` with `FARMPLAN-0-1` at `0/0/0`. A typo'd or incomplete call
+  silently records a meaningless baseline instead of `VALIDATION_ERROR`.
+- **F5 (low, multi-year): `MAX_FARM_PLANS = 12` is a lifetime cap with no pruning.** Amendments
+  count toward the cap, so repeated re-baselining across years eventually returns
+  `RECORD_CAP_EXCEEDED` and the agent cannot file a new year's plan.
+
+## How to fix
+
+- Give `record_farm_plan` a required-fields `inputSchema` (the three money integers) or have the
+  handler reject when the three money keys are all absent (return `VALIDATION_ERROR`) instead of
+  silently defaulting to zero.
+- Prune superseded plans (or cap plans per year) in `recordFarmPlan` before enforcing
+  `MAX_FARM_PLANS`, so a multi-year run is not blocked by old amendments.
+
+## Evidence
+
+- `source-verified`: `farm-plan.ts:94` (`recordFarmPlan`), `:82` (`farmPlanBudget`),
+  `:172` (`farmPlanVariance`), `:204` (`latestFarmPlan`), `:227` (`farmPlanAlerts`);
+  `tools/registry/farm-plan.ts:39,79,87,115`.
+- `runtime-probed`: `/tmp/probe-pivot-full.seed1.ts`,
+  `/tmp/probe-pivot-availability.seed1.ts` (seed `"1"`).
+- Unit test: `tests/unit/engine/farm-plan.test.ts` (4 pass, including
+  "planning tools are reachable through the dispatcher").
+

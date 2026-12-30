@@ -1,43 +1,46 @@
-# Path 5 - Liability truth
+# 5. Liability truth
 
-Claim under test: NAV must carry the unpaid share as a payable, not drop it
-(`lat.md/scoring.md#NAV and outcomes`; `lat.md/finance.md#Obligations, tax, and bankruptcy`).
+**Requirement:** NAV must carry the unpaid share as a payable, not drop it.
 
-## Source evidence (source-verified)
+## Design basis
 
-- Fixed lease rent: `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight`
-  splits an installment into covered cash and a shortfall, posts the covered
-  part, and books the remainder through
-  `postUncoveredObligation(..., 'lease_rent:<id>:<day>', ...)` with the
-  `uncovered_obligation:` marker. The payable is carried by NAV's obligations
-  bucket.
-- Crop-share/flex: `src/farmbench/engine/lease-engine.ts#settleDueCropShare`
-  posts `rent`/cash directly for the landlord amount (1368-1391, 1256-1277). On
-  a blocked or under-delivered settlement it calls `closeCropShareSchedule`
-  (1140-1158), which releases the reservation and writes a notice only -
-  `CROP_SHARE_SETTLEMENT_BLOCKED` or `CROP_SHARE_SHORTFALL` - with no
-  `postUncoveredObligation`, no payable and no standing marker.
-- `src/farmbench/engine/lease-engine.ts#pendingLeaseSettlements` (1445-1553)
-  publishes the quoted landlord cents through `get_lease_status`, so the
-  obligation is at least visible before it settles.
+- `lat.md/scoring.md#NAV and outcomes`: `computeNav` is the single source of truth; `obligations` holds payables and contracted lease rent; `leaseRentLiability` is an audited bucket already inside `obligations`.
+- `lat.md/finance-night.md#Transfers and compliance`: an uncovered cash obligation is booked once per year as an `accounts_payable` via `postUncoveredObligation`, so a cash-poor farm still carries the loss.
+- `lat.md/land-water.md#Leases`: `get_lease_status` publishes pending crop-share settlements with their quoted landlord cents.
 
-## Observed state changes
+## Source paths
 
-Fixed shortfall: cash posting plus an `accounts_payable` entry and marker.
-Crop-share shortfall: reservation released, notice only; the landlord share is
-unpaid and unrecorded. A crop-share cash posting can also drive cash negative
-rather than accruing.
+- `src/farmbench/engine/scoring.ts#non...` / `#outstandingObligationsCents` (line ~1670) → sums `state.obligations`, contractor bookings, `accounts_payable`, `taxes_payable`, mortgages, `contractedLeaseRentCents(state)`, wages payable and withheld pay.
+- `src/farmbench/engine/scoring.ts#contractedLeaseRentCents` (line 1640) → **excludes** `flex` and `crop_share` structures; counts fixed rent with `paid = day < state.clock.day`.
+- `src/farmbench/engine/lease-engine.ts#settleDueCropShare` (line 1192) and `closeCropShareSchedule` (~line 1160) → on a blocked/shortfall settlement it releases the reservation, removes the schedule and emits a notice only.
+- `src/farmbench/engine/lease-engine.ts#applyLeaseClawback` → the positive contrast: it credits `accounts_payable` for cash shortfalls through `postUncoveredObligation`.
 
-## Rejection codes
+## Observed (seed 1, `runtime-probed`)
 
-The blocked notices name `settle_crop_share` as the enabling tool.
+| Case | Result |
+|---|---|
+| Fixed lease at day 185 (probe A2) | NAV `obligations` = `54000` (remaining day-215 installment of a 108,000c annual lease) — fixed rent is carried |
+| 46,000c scheduled `crop_share_settlement` (no valid lot) | `computeNav(state).obligations`: `0` with and without the schedule → `obligationDeltaFromSchedule: 0`; NAV total identical (`22245700`) |
+| `upcomingObligationItems(state, 30)` | lists the same 46,000c item as a payable |
+| `settleDueCropShare` on the missing-lot schedule | `CROP_SHARE_SETTLEMENT_BLOCKED`; schedule removed (`scheduledAfter: 0`); `accounts_payable: 0`; NAV obligations after: `0` |
+| Day-1 unpaid cash installment (probe D) | `accounts_payable: 54000` plus `contractedLeaseRentCents` counts both installments (`108000`) → `navObligations: 162000`, while true remaining owed is `108000` (double-count on the due day) |
 
-## Score effect
+## Rejection codes and score effects
 
-NAV keeps or loses the reserved lot, but no liability is recognised for the
-landlord's forfeited claim - the holding mark is overstated relative to the real
-obligation.
+- `CROP_SHARE_SETTLEMENT_BLOCKED` (`enablingTool: settle_crop_share`) — no liability posted.
+- `CROP_SHARE_SHORTFALL` — notice only; no liability posted.
+- Blocked settlement leaves NAV unchanged, i.e. the unpaid landlord share is silently dropped.
+- On the due day the uncovered cash installment is counted twice (`contractedLeaseRentCents` + `accounts_payable`), overstating obligations by one installment (54,000c on the starting lease).
 
 ## Verdict
 
-PARTIAL: fixed rent is truthful; crop-share is not (F3).
+**Fail.**
+
+- An unsettled or blocked crop-share share is not a NAV liability: `contractedLeaseRentCents` excludes `crop_share` and `flex`, `outstandingObligationsCents` does not count `CROP_SHARE_KIND` scheduled items, and `settleDueCropShare`'s blocked path never calls `postUncoveredObligation`. The observation still advertises the payable through `upcomingObligationItems`, so the readout and NAV disagree.
+- When a fixed-rent installment is unpaid on its due day, obligations double-count it (contracted rent assumes any installment day in the past was paid, while the uncovered portion is simultaneously in `accounts_payable`).
+
+## Fix
+
+- `src/farmbench/engine/scoring.ts#outstandingObligationsCents`: include unsettled `CROP_SHARE_KIND` scheduled amounts (the `amountCents` at the current quote) in `obligations`, mirroring `CROP_SHARE_KIND` in `PAYABLE_SCHEDULED_KINDS`.
+- `src/farmbench/engine/lease-engine.ts#settleDueCropShare` (`closeCropShareSchedule` callers for `CROP_SHARE_SETTLEMENT_BLOCKED` / `CROP_SHARE_SHORTFALL`): post the unpaid landlord share through `postUncoveredObligation` with `accountId: 'rent'` so an `accounts_payable` liability survives the released schedule.
+- `src/farmbench/engine/scoring.ts#contractedLeaseRentCents`: mark an installment paid only when its due day is strictly before today **and** no uncovered obligation marker for that installment exists (or drive `paid` from ledger once-keys), so the day-of due shortfall is not counted twice.

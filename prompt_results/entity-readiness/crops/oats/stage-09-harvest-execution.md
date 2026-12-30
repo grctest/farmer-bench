@@ -1,34 +1,46 @@
-# Stage 9 — Harvest execution and quality grading (oats)
+# Stage 09 — Harvest execution and quality grading
 
-**Stage result: fully functional.**
-Persona: seed `1`, `realism_v1`, `standard`, 365 d. Source-verified; runtime not re-probed.
+## Scope checked
 
-## Complete trace
-
-| Gate | Current reality | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `harvest_field` / `createHarvestWorkOrder` schema admits header, combine concave/fan/speed, acres and zone keys; `parseHarvestSettingFields` carries validated settings. | `registry-work-order-harvest.ts#parseHarvestSettingFields`, `#createHarvestWorkOrder`; `tools/registry/field-work.ts` | source-verified |
-| Reachable | Header must cover crop unless mismatch acknowledged; machine capability verdict binds a serviceable, in-scope header/combine; contractor fallback is capacity-bounded. | `machinery.ts#headerCoversCrop`, `#checkMachineConfigure`; `scheduler/machine-capability.ts#machineCapabilityVerdict`, `#headerMismatchOutcome`; `equipment.json#grain_header_20ft.crop_scope` includes oats | source-verified |
-| Executed | `combineLossFromSettings`, `crackedGrainDockPct`, `applyCombineLoss`, `headerMismatchOutcome`, `rockIngestionOutcome`, `hasCombineLossApplied` wired into `applyCropWorkOrderCompletion`/`harvestToInventory`. | `harvest.ts#combineLossFromSettings` (called `crop-completion-harvest.ts`/`crop-zone-commit.ts`), `#headerMismatchOutcome`, `#rockIngestionOutcome`; `machinery.ts#crackedGrainDockPct`; `machinery-system.ts#applyCombineLoss` | source-verified |
-| Effective | Integer bushel lot, 32 lb/bu test weight, 16% severe gate, grade/dockage persisted; 90 bu/ac ceiling bounds the lot (`yield_ceiling.quantity` in yield potential). | `crop-completion-harvest.ts` 1407–1469, 1612–1618; `oats.json#yield_ceiling=90`; `markets-tool-sell-spot.ts` ~505 severe gate | source-verified |
-| Effective | Nutrient export reconciled against soil pool, capped by available N/P/K; rejected work rolls back rather than minting a lot. | `crop-nutrients.ts#settleCropNutrientsAtHarvest` (383–407); `crop-completion-harvest.ts` 830; `dispatcher.ts#invokeToolCore` (atomic per call) | source-verified |
-| Effective | `straw_yielding` flag produces a real byproduct lot `L-<order.id>-STRAW` (product `straw-bedding`, kg, own value); `stubble_crop` changes residue recovery; generic `sell_product` route exists. | `crop-completion-harvest.ts` 574–584, 1619–1634; `bedding.json#straw-bedding` 12¢/kg; `markets.ts#sell_product` | source-verified |
-| Effective | Regrade uses crop-specific bands: `grainTestWeightBand` 30–36 lb/bu for oats, `harvestGradeForCrop` floor 32 — not the generic 54/58 defaults. | `crop-quality.ts#grainTestWeightBand`, `#topGradeFloorForCrop`; `harvest.ts#harvestGradeForCrop` | source-verified |
-| Observable / recoverable | `get_field_status` publishes field-side loss/test-weight/moisture split via `harvestExplainView`; header mismatch and rock damage produce named notices with enabling tools. | `observe-views.ts#harvestExplainView`; `observe-alerts.ts#noticeEnablingTool`; `harvest.ts#rockIngestionOutcome` | source-verified |
-| Settled / durable | Ledger postings keyed by order id; `assertHarvestSummaryState` validates one row per field/crop/year; NAV includes inventory and growing crop. | `harvest-summary.ts#upsertHarvestSummary/#assertHarvestSummaryState`; `state/invariants.ts#assertStateInvariants`; `scoring.ts#scoreFarmRun` | source-verified |
+Small-grain header on a calibrated combine; `checkMachineConfigure`,
+`headerCoversCrop`, `combineLossFromSettings`, `crackedGrainDockPct`, `applyCombineLoss`,
+`headerMismatchOutcome`, `rockIngestionOutcome`; integer bushels; 32 lb/bu; 16% severe
+gate; grade/dockage persisted; soil nutrient export; rollback of rejected work;
+90 bu/ac ceiling; straw byproduct lot.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| combine settings, header, rock, crack live | source-verified | `harvest.ts`, `machinery.ts`, `crop-completion-harvest.ts` |
-| integer bushels, 32 lb/bu, 16% gate, 90 bu/ac ceiling | source-verified | `crop-completion-harvest.ts`, `oats.json`, `grain-handling.json` |
-| grade/dockage persisted | source-verified | `harvestToInventory`, `GRADE_DISCOUNTS` |
-| nutrient export reconciled | source-verified | `settleCropNutrientsAtHarvest` |
-| straw byproduct lot minted | source-verified | `crop-completion-harvest.ts` 574 |
-| no default 56/60 leak | source-verified | `crop-quality.ts#grainTestWeightBand`, `harvestGradeForCrop` |
+| Gate | Surface | Registration / availability | Handler / mutation | Persisted state | Observation / ledger | Source symbol | Class | Result |
+|---|---|---|---|---|---|---|---|---|
+| Machine/header fit | `configure_machine` / `activate_work_order` | active harvest machine | `checkMachineConfigure`, `headerCoversCrop`; `grain_header_20ft` crop_scope includes oats | machine config | refusal/enabling tool | `engine/machinery.ts#checkMachineConfigure`, `headerCoversCrop` | source-verified | Pass |
+| Combine settings | `harvest_field` | harvest args | `combineLossFromSettings` sets rotor/cracked loss & dockage; `crackedGrainDockPct` | lot dockage/quantity | harvest report | `engine/harvest.ts#combineLossFromSettings`, `machinery.ts#crackedGrainDockPct` | source-verified | Pass |
+| Header mismatch | harvest args | harvest | `headerMismatchOutcome` 18% loss + 5% dockage unless acknowledged | lot quantity/dockage | order data | `engine/harvest.ts#headerMismatchOutcome` | source-verified | Pass |
+| Rock ingestion | harvest completion | — | `rockIngestionOutcome` 25,000 cents + downtime when trap not engaged | machine `outOfService`, ledger | notice | `engine/harvest.ts#rockIngestionOutcome` | source-verified | Pass |
+| Lot mint / rollback | `harvest_field` | completion | `harvestToInventory`; integer quantity; rejected work leaves state untouched | `inventory[]` lot | harvest summary | `engine/harvest.ts#harvestToInventory` | source-verified | Pass |
+| Grade / test weight / moisture | completion | — | `harvestGradeForCrop` (13% ceiling, 32 lb/bu floor 32), lot stores moisture/grade/TW | lot fields | lot readout | `crop-quality.ts#harvestGradeForCrop`, `grainTestWeightBand` | source-verified | Pass |
+| Nutrient reconciliation | completion | — | `settleCropNutrientsAtHarvest` capped by soil pool | soil pool + `soilNutrientUptakeKgHa` | harvest summary | `engine/crop-nutrients.ts#settleCropNutrientsAtHarvest` | source-verified | Pass |
+| 90 bu/ac ceiling | yield | — | `yieldPotential` caps at catalog max 90 bu/ac | lot quantity bounded | field status | `engine/yield.ts#yieldPotential` | source-verified | Pass |
+| Straw byproduct | completion | `straw_yielding` | `strawLot` appended with quantity/value from `STRAW_HARVEST_RECOVERY_FRACTION` | `straw-bedding` lot | inventory | `crop-completion-harvest.ts:651,1715` | source-verified | Pass — persisted, no sale outlet (F-06) |
+| Combine double-charge guard | Night | — | `hasCombineLossApplied` single-writer stamp prevents duplicate dockage | lot `combineLossApplied` | — | `engine/harvest.ts#hasCombineLossApplied`, `machinery-system.ts#applyCombineLoss` | source-verified | Pass |
 
-## Notes
+## End-to-end trace
 
-`strawIncomeOnceKey`/`strawIncomeAlreadyPosted` are dead helpers (OA-06, Low); the
-straw lot is nonetheless sold once through inventory consumption in `sell_product`.
+1. **Exposed** — `harvest_field` accepts `machineId`, header settings and optional
+   `headerId`; `configure_machine` validates the header.
+2. **Reachable** — a mature stand with a trafficable field and a compatible machine can
+   be harvested; a mismatch is rejected or explicitly acknowledged with priced loss.
+3. **Executed** — the work order binds a machine/operator; completion calls the harvest
+   grader, applies combine/header/rock outcomes, settles nutrients and mints the lot.
+4. **Effective** — the 32 lb/bu test weight, 90 bu/ac ceiling, 13% grade ceiling and
+   16% severe gate bound the lot; combine settings change quantity/dockage; straw is a
+   distinct persisted lot.
+5. **Observable** — the harvest report, lot grade/moisture/TW/dockage and harvest summary
+   are readable through `get_field_status`/`manage_harvest`.
+6. **Settled/durable** — the lot is persisted, soil export is debited, and a rejected
+   completion does not mint a lot (state rolled back by the dispatcher invariant).
+7. **Repeatable** — the same settings/grade path runs each season and replant.
+
+## Assessment
+
+Source-verified pass. The combine/grade/nutrient loop is live. Straw is generated as a
+real lot but has no registered sale path (F-06).

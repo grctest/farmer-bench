@@ -1,40 +1,41 @@
-# Stage 1: Identity and catalog
+# Stage 1 — Identity and catalog
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (catalog row also **committed-artifact**). No runtime probe was performed.
+**Verdict: Fully functional (source-verified).** Evidence class: `source-verified`.
 
-## Evidence matrix
+## What is checked
 
-| Gate | Status | Evidence |
+`skid_loader_bucket` must be a distinct T1 `construct` machine in the shipped
+catalog, loaded by `parseEquipmentCatalog` with a 0-day lead, `construct` in
+`EQUIPMENT_OPERATIONS`, and exposed separately from `skid_loader` by
+`get_machinery_status`.
+
+## Trace
+
+| Element | Value / symbol | Evidence |
 |---|---|---|
-| Exposed | PASS | One catalog entry; `construct` in `EQUIPMENT_OPERATIONS`; `get_machinery_status` publishes each machine row separately |
-| Reachable | PASS | Catalog and machinery tools are phase `M/A/E` and not domain/placeholder gated |
-| Executed | PASS | `parseEquipmentCatalog` validates the row and the operation graph at load |
-| Effective | PASS | Distinct `equipmentId` drives acquisition, configure and status reads |
-| Observable and recoverable | PASS | Status row carries `equipmentId`, condition, hours, attachment and service due |
-| Settled and durable | PASS | Catalog bundle hash covers the row; loaded once into run state |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run executed |
+| Catalog row | `src/farmbench/catalog/data/equipment.json` → `machines` entry `id: "skid_loader_bucket"`, `name: "Skid loader bucket"`, `kind: "loader"`, `tier: "T1"`, `mount: "self_propelled"`, `working_width_m: 1.8`, `purchase_price_cents: 150000`, `used_price_cents: 75000`, `lease_cents_per_month: 4000`, `capabilities: ["construct"]`, `ratedLoadT: 0.8`, `suitableConstructTasks: ["dig","lift","carry"]`, `lead_time_days: 0`, `fuel_l_per_hour: null`, `fuel_capacity_l: null` | source-verified |
+| Distinct row from base loader | separate entry `id: "skid_loader"` (3,000,000¢, `ratedLoadT: 1.5`, tasks `grade/dig/lift/carry`, `fuel_l_per_hour: 5`, `fuel_capacity_l: 70`); ids are unique, enforced by `parseEquipmentCatalog` `byId` map | source-verified |
+| Operation vocabulary | `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` includes `'construct'` | source-verified |
+| Schema | `src/farmbench/catalog/equipment.ts#MachineSchema` admits `ratedLoadT` and `suitableConstructTasks` as optional fields; `capabilities` is a non-empty unique array drawn from `EQUIPMENT_OPERATIONS` | source-verified |
+| Loader | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` → `validateCatalogValue` → duplicate-id check → `validateMachine` → `assertNoOrphanImplements` → `assertOperationCoverage`; `construct` is covered by `skid_loader`/bucket/blade/forks | source-verified |
+| Lead time | `equipmentLeadTimeDays` returns published `lead_time_days` (0); `buy_machine` uses `equipmentLeadTimeDays(equipment)` | source-verified |
+| Public read | `src/farmbench/tools/registry/machinery.ts` `get_machinery_status` (order 43, phase `*`) maps `state.machinery.machines` one row per record with `equipmentId`, `condition`, `engineHours`, `resaleValueCents`, `attachmentId`, `configure`; the bucket is a separate record with its own `machineId` | source-verified |
+| Availability | `get_machinery_status` has no state `available` predicate; it is provider-visible in every phase (`availableToolsForState` admits `'*'` tools) | source-verified |
 
-## Complete trace
+## Schema / surface check
 
-- **Public tool/action & schema:** `get_machinery_status` (`machinery` domain, order 43, phase `M/A/E`, generated fallback schema); `start_work_order` (`scheduler`, order 10). `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (status read at ~691–822).
-- **Registration & availability predicate:** one `TOOL_REGISTRY` entry per name (`src/farmbench/tools/registry.ts#TOOL_REGISTRY`, uniqueness asserted by `#TOOL_BY_NAME` at 908–917), admitted by `#providerVisibleTools` (968) and `#availableToolsForState` (1054). No `placeholder`/`agentSafe` gate on machinery tools.
-- **Handler:** catalog resolution via `context.catalog.equipment.machines.find` in the status handler; `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`.
-- **Engine mutation:** none at load; `parseEquipmentCatalog` is a pure read-and-validate operation.
-- **Scheduler/Night caller:** none at identity stage; the catalog bundle is immutable at run creation.
-- **Persisted state & invariants:** machine records carry `equipmentId`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` checks unique machine ids (1363) and work-order machine references (934–959).
-- **Observation/alert:** `get_machinery_status` row fields (691–822); `src/farmbench/engine/observe-alerts.ts` machinery notices.
-- **Ledger/NAV settlement:** `src/farmbench/engine/scoring.ts#computeNav` sums `machine.resaleValueCents` per machine (780–781); bucket is its own bucket member, never folded into `skid_loader`.
-- **Exact source symbols:** `src/farmbench/catalog/data/equipment.json` (row 441–468), `src/farmbench/catalog/equipment.ts#MachineSchema`, `#parseEquipmentCatalog` (191), `#validateMachine` (227), `#EQUIPMENT_OPERATIONS` (8–30, `construct` at 28), `#assertOperationCoverage` (283).
+- `skid_loader_bucket` appears only as catalog data, never as a caller label.
+  `machineCapabilityVerdict` resolves the bound row by `machine.equipmentId`
+  through the loaded catalog bundle, so a caller-supplied `equipmentId` string
+  cannot fabricate a capability that the catalog does not carry.
+- No duplicate machine id: `buy_machine` allocates `machineId = nextMachineId(state)`.
 
-## Entity-specific checks (prompt section 3, stage 1)
+## Observation / ledger
 
-- `skid_loader_bucket` appears **once** in `src/farmbench/catalog/data/equipment.json` (441–468): `name: "Skid loader bucket"`, `kind: "loader"`, `tier: "T1"`, `mount: "self_propelled"`, `required_power_hp: null`, `working_width_m: 1.8`, `capabilities: ["construct"]`, `ratedLoadT: 0.8`, `suitableConstructTasks: ["dig","lift","carry"]`, `lead_time_days: 0`. **committed-artifact** + **source-verified**.
-- `parseEquipmentCatalog` validates this row through `MachineSchema` (88–152) and checks duplicate ids (197–204) and operation coverage (221–223). `construct` is listed in `EQUIPMENT_OPERATIONS` (28). **source-verified**.
-- `get_machinery_status` maps every owned machine independently (691–822), so an owned bucket is displayed with `equipmentId: "skid_loader_bucket"`, distinct from `skid_loader`. **source-verified**.
-- No caller-forged catalog identity: acquisition resolves the equipment row from `context.catalog`, not from an argument; a caller `machineId` is echoed in `ignoredArgs` (905–915). **source-verified**.
+- No ledger or NAV effect at this stage; identity is pure catalog + persisted
+  `MachineState`.
 
 ## Findings
 
-No stage-specific open finding. The prior pack's stage 1 verdict is unchanged. See [findings-and-fixes.md](findings-and-fixes.md) for pack-wide items.
-
-Back to the [pack index](README.md).
+None at this stage. (The independent self-propelled/standalone construct
+behaviour of this row is reported in Stage 2/3 as SLB-H2.)

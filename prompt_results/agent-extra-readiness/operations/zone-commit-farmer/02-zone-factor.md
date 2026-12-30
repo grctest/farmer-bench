@@ -1,58 +1,60 @@
-# Stage 2 — Zone factor
+# 02 Zone factor
 
-Question: does `zoneFactor` reflect the real per-zone effect on the multiplier?
+## Scope
 
-## Verdict
+Does `zoneFactor` reflect the real per-zone effect on the multiplier?
 
-**Works.** `zoneFactor` is the exact per-zone effect used by the live field-effect writer, and the
-headland normalization ensures the product of all zone factors equals the legacy whole-field
-factor. It has live callers (inside the same module), though no external/preview consumer.
+## Implementation
 
-## What works (source-verified)
+`src/farmbench/engine/scheduler/zone-commit.ts#zoneFactor`:
 
-- `src/farmbench/engine/scheduler/zone-commit.ts#zoneFactor` (`:34–37`) returns
-  `legacyFactor ** fraction` (or the factor unchanged when `legacyFactor <= 0`). This matches
-  `lat.md/scheduler.md#Coverage encoding and zone commits` line 39:
-  `factor^(zoneAcres/orderAcres)` composes to the legacy multiplier.
-- The factor is *actually consumed* by the live effect writer, not merely published:
-  - `applyProportionalFieldEffect` (`:90–212`) calls `zoneFactor` for `residueKgHa` (`:122`,
-    `:162`, `:172`), `weedSeedbank` (`:124`, `:182`), `phosphorusStratification` (`:127`) and the
-    lime pH step (`:145`).
-  - Live caller chain to state mutation: `scheduler/index.ts:1147` →
-    `applyZoneCompletion` (`zone-commit.ts:57`) → `applyProportionalFieldEffect` (`:74`) →
-    `zoneFactor`. Final state carries these fields forward at `scheduler/index.ts:1512–1543`.
-  - The written fields have live downstream consumers: `agronomy.ts:1513`, `:1557–1575`;
-    `yield.ts:368,382`; `soil.ts:1255`; `timing-curves.ts:1189,1199`. So the factor changes
-    settlement, not just a readout.
-- Headland correctness (`:104–111`): `coveredFraction = min(1, coveredAcres/orderAcres)` and
-  `effectiveFraction = fraction / coveredFraction`, so a zone plan that leaves unworked headland
-  still composes to `factor ** 1`.
-- Integral ops do not use a fractional factor: `stone_pick` and `bale_straw` act only on the final
-  zone (`:186–205`), preventing a partial pass from dropping a stone class or all residue.
-- Committed test (read, not executed): `tests/unit/engine/work-orders-zones.test.ts:299–301`
-  asserts `zoneFactor(0.5,0.5)^2 ≈ 0.5` and `zoneFactor(0.9,0.25)^4 ≈ 0.9`; `:304–351` asserts
-  per-zone till commits compose to the legacy `1000 * 0.5` residue.
+```
+zoneFactor(legacyFactor, fraction) = legacyFactor <= 0
+  ? legacyFactor
+  : legacyFactor ** fraction
+```
 
-## Gap
+Its live callers are the `till`, `mulch`, `roll`, `weed` branches of
+`src/farmbench/engine/scheduler/zone-commit.ts#applyProportionalFieldEffect`
+(residue `0.5`/`0.6`/`0.9`, weed seedbank `0.9`/`0.5`, phosphorus
+stratification `0.7`, lime pH `0.8`). That function is called only by
+`src/farmbench/engine/scheduler/zone-commit.ts#applyZoneCompletion`, which the
+scheduler calls from `src/farmbench/engine/scheduler/index.ts#runScheduler`
+(~line 1162) for each `newlyCompletedZones` entry.
 
-- `zoneFactor` is exported but its only callers are inside `zone-commit.ts` (grep of `src/`:
-  lines 122, 124, 127, 145, 162, 172, 182). It is therefore *live* (not a dead helper) but has no
-  external consumer in the observe/tool layer. The prior audit called this "no caller"; that is
-  imprecise — it has internal live callers. The residual issue is that the agent cannot preview a
-  factor composition (stage 1).
-- Composition is asserted in tests for `till` and the generic factor; the other five
-  `ZONE_COMMITTABLE_OPS` (mulch, roll, weed, stone_pick, bale_straw) are implemented with the same
-  factor but not table-tested at multiplier level (committed-artifact observation only).
+The computed factor multiplies the persisted field scalars, and those scalars
+are consumed by `src/farmbench/engine/yield.ts#soilMemoryYieldFactor`
+(`weedSeedbank`, `phosphorusStratification`) which feeds yield in
+`src/farmbench/engine/agronomy.ts`. The effect is real, not cosmetic.
 
-## Fix
+`zoneFactor` has no caller outside `zone-commit.ts`, so it is published for
+tests/reuse rather than directly invoked by tools — but it is live on the
+scheduler path (it is not dead).
 
-- Lowest risk: leave `zoneFactor` as the shared internal helper (it is live and correct) and add
-  the `previewZoneCommit` read view from stage 1 that imports it, giving the published symbol an
-  external consumer and the agent a composition check.
-- Extend the zone-commit test table to every `ZONE_COMMITTABLE_OPS` entry asserting the final
-  field scalar equals the legacy whole-field value within float tolerance.
+## Probe evidence
 
-## Design-doc anchors
+`probes/probe-zone-commit-engine.seed1.ts`:
 
-- `lat.md/scheduler.md#Coverage encoding and zone commits` (lines 35–41).
-- `lat.md/engine-support.md#Zone commits and spatial health` (lines 77–83).
+```
+zoneFactorComposition:
+  halfByHalf:      product 0.8999999999999999, legacy 0.9
+  quarterByQuarter: product 0.7000000000000001, legacy 0.7
+  zeroLegacy: 0
+
+firstCommit (Z-01 of 2x20 ac, till):
+  weedSeedbank: 0.14230249470757705   (0.15 * 0.9^0.5)
+  phosphorusStratification: 0.16733200530681513 (0.2 * 0.7^0.5)
+```
+
+`probes/probe-zone-commit-live.seed1.ts`:
+
+```
+tick 17 (Z-01 committed): observation weedRisk.seedbank 0.18275 (= 0.19 * 0.9^0.5 + 0.0025 daily drift)
+tick 18 (Z-02 committed): observation weedRisk.seedbank 0.17587 (= 0.18275 * 0.9^0.5 + 0.0025)
+```
+
+## Result
+
+**Works.** `zoneFactor` computes the documented fractional exponent, its live
+caller chain reaches the scheduler, and the result changes live persisted
+state visible in `get_observation`.

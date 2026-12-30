@@ -1,43 +1,64 @@
-# Stage 2 - APH authority
+# Stage 2 — APH authority
 
-Does `aphYieldFromHistory` average the documented years and backfill short histories, and can a caller-supplied yield inflate the guarantee?
+Does `aphYieldFromHistory` average the documented years and backfill short histories,
+with a caller yield unable to inflate the guarantee?
 
-## The authority chain
+## Docs anchor
 
-1. `src/farmbench/tools/registry/insurance.ts#enroll_insurance` (lines 360-370) reads `harvestYieldsBefore(state, crop, state.clock.yearIndex)`.
-2. `src/farmbench/engine/insurance-engine.ts#harvestYieldsBefore` (lines 476-498) groups `state.harvestLog` by year, ignores entries for the current or future year, ignores non-positive acres and negative bushels, and returns bushels/acres sorted by year.
-3. If and only if there are at least 4 years, `src/farmbench/engine/insurance-engine.ts#aphYieldFromHistory` (lines 430-468) averages the most recent 10 (default max), backfilling to the 4-year minimum with `replacementYield ?? last observed yield`, rounded to three decimals.
-4. `src/farmbench/tools/registry/insurance.ts#enroll_insurance` passes the calibrated profile APH as `replacementYield` and stamps `aphHistoryYears = min(years, 10)`.
-5. `src/farmbench/engine/insurance-engine.ts#createInsurancePolicy` (lines 277-337) stores the resulting `aph` on the policy; `insuranceGuaranteeCentsPerAcre` (lines 352-358) is the single read of `aph × coverageLevel × projectedPriceCents`.
+- `lat.md/enterprise-economics.md#Upkeep, insurance, and lending` — "`aphYieldFromHistory`
+  averages the most recent 4–10 crop years, backfilling short histories with a replacement yield".
+- `lat.md/information-programs.md#Insurance` — `enroll_insurance` derives APH from `RMA_CROP_PROFILES`.
+
+## Source authority
+
+- `src/farmbench/engine/insurance-engine.ts#aphYieldFromHistory`,
+  `#APH_MINIMUM_YEARS` (4), `#APH_MAXIMUM_YEARS` (10), `#harvestYieldsBefore`,
+  `#insuranceGuaranteeCentsPerAcre`.
+- `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` — `enroll_insurance`.
+- `src/farmbench/engine/calibrated-finance.ts#RMA_CROP_PROFILES` (`aphBuPerAcre` 205 for corn).
 
 ## What works
 
-- **Caller yield cannot inflate the guarantee.** `enroll_insurance` filters `aph`, `projectedPriceCents`, `premiumRate` and `subsidyPct` into `ignoredArgs` (lines 340-345) and never reads them. The `aphYieldFromHistory` call receives only state-derived yields plus the catalog replacement. The APH unit test (`tests/unit/engine/enh-slice-08b.test.ts`, not run here) confirms a caller `aph: 1` is ignored and the year-6 history yields 130.
-- **The function itself is honest.** It rejects non-finite/negative yields, non-integer year bounds, and an empty history without a replacement; it slices the most recent window; it backfills only up to the minimum; it rounds once. `harvestYieldsBefore` is the only producer of its input on the live path, and it reads persisted harvest records only.
-- **Current-year and future yields are excluded** (`entry.yearIndex >= yearIndex`), so a great current harvest cannot raise this year's guarantee.
+- **Window and backfill.** `aphYieldFromHistory` slices `yields.slice(-maximumYears)`, rejects
+  non-finite / negative yields, returns `replacementYield` for an empty history (or throws when
+  none is supplied), and while `filled.length < minimumYears` backfills with
+  `replacementYield ?? lastYield`. Probe:
+  - `[200,195,190,205]` → `197.5`
+  - `[200,195]` + `replacementYield 190` → `193.75`
+  - `[]` + `replacementYield 205` → `205`
+- **History comes only from harvest state.** `harvestYieldsBefore(state, crop, yearIndex)` groups
+  `state.harvestLog` by `yearIndex < current`, sums bushels/acres per year, and ignores
+  non-positive acres. Current-year harvests cannot enter the average.
+- **A caller cannot inflate the guarantee.** In `enroll_insurance`, the `aph`,
+  `projectedPriceCents`, `premiumRate` and `subsidyPct` arguments are read only to populate
+  `ignoredArgs`; the policy is built from `historyYields`/the profile and from
+  `RMA_CROP_PROFILES`. `claim_prevented_planting` likewise ignores caller `guaranteeCentsPerAcre`
+  and `factor` (probe: both echoed in `ignoredArgs`, indemnity unchanged at `833448`).
+- **Guarantee is derived, not stored by the caller.**
+  `insuranceGuaranteeCentsPerAcre = round(aph * coverageLevel * projectedPriceCents)`
+  → `75,768` c/acre for corn at 80% (probe).
 
-## What is broken or missing for an AI agent
+## What is broken or missing
 
-### S2-1 - The history path is unreachable in a 365-day scored run (Medium)
+1. **The backfill branch is unreachable through the tool.** `enroll_insurance` only calls
+   `aphYieldFromHistory` when `historyYields.length >= 4`; with 1–3 years it jumps straight to
+   `profile.aphBuPerAcre` (205 for corn) and records no `aphHistoryYears`. The documented
+   "backfill short histories with a replacement yield" behaviour therefore exists only in the
+   pure helper (and in direct tests), not in the live enrollment. (finding F5, Low)
+2. **No APH in year 0.** A fresh 365-day run has no prior harvests, so the entire APH-history promise
+   is unobservable in a single-season run: `aphSource: 'rma_profile'`, `aphHistoryYears: 0`.
+3. **No yield cap or olympic average.** `aphYieldFromHistory` is a plain mean of per-year yields.
+   In a multi-year run a single high-yield year (few acres, high bushels in `harvestLog`) pulls the
+   mean up with no ceiling, unlike the FSA side which uses `programs.ts#olympicAverageYield`.
+   Caller arguments cannot reach it, but state-side outliers can.
+4. **Entry is year-gated.** `harvestYieldsBefore` accepts any `yearIndex < current`; nothing
+   normalizes or bounds the per-year yield against the crop's potential.
 
-The benchmark horizon is one crop year: `src/farmbench/season/manager.ts#SEASON_HORIZON_DAYS` is 365, and a scored attempt starts from `createRun` with no prior `harvestLog` (the opening state is built by `src/farmbench/engine/scenario.ts#buildStartingState`, which seeds no harvest records; harvest entries are only appended by `src/farmbench/engine/crop-completion*.ts`).
+## Fixes
 
-`enroll_insurance` requires `historyYields.length >= 4` before calling `aphYieldFromHistory`; with zero prior years the length is 0, so every policy in every scored attempt gets `profile.aphBuPerAcre` and never stamps `aphHistoryYears`. The APH-history tests reach it only by injecting `harvestLog` entries into a synthetic year-6 clock (`tests/unit/engine/enh-slice-08b.test.ts#insurance slice 2: APH from harvest history`). The stage's core capability therefore exists but is dead in the actual benchmark, and the status note in S1-1 reflects that accidental reality while contradicting the code's own intent.
-
-**Fix:** call `aphYieldFromHistory(historyYields, { replacementYield: profile.aphBuPerAcre })` for every non-empty history (the function already backfills to four years), so a 1-3 year history is averaged with the published replacement rather than discarded; publish the basis (`catalog_profile` vs `harvest_history_backfilled`) on the policy and in status. If a four-year floor is deliberate RMA practice, document it as such and make the status say "no prior history in a 365-day attempt" instead of "no multi-year history is modeled".
-
-### S2-2 - The documented backfill branch is dead from the tool surface (Low)
-
-`aphYieldFromHistory`'s `while (filled.length < minimumYears)` loop is unreachable from `enroll_insurance` because the caller pre-filters to `< 4` years and falls back to the profile. Only direct unit callers exercise it (`tests/unit/engine/extended-systems-acceptance.test.ts`). That means the backfill semantics - especially `replacementYield ?? recent[recent.length - 1]` - have no integration coverage on the agent path.
-
-**Fix:** either route short histories through the function (S2-1) or remove the unused branch and document that the profile is the sole short-history authority. Do not leave both.
-
-### S2-3 - APH is farm-wide per crop, not policy- or field-scoped (Low)
-
-`harvestYieldsBefore(state, crop, yearIndex)` averages every field's harvest for that crop. Two policies for the same crop (allowed, see Stage 5) share the same APH, and a policy covering field A is priced with field B's yield history. RMA APH is normally per unit/enterprise; if the policy declares `fields`, its history should come from those fields.
-
-**Fix:** when `policy.fields` is non-empty, filter harvest records to those fields; otherwise keep farm-wide enterprise averaging and label it `enterprise`.
-
-## Verdict for this stage
-
-The per-acre guarantee is authority-bound: no caller value reaches `aph`. The stage is still only partially functional because the history authority never runs in the one-year benchmark and the orientation surface denies it exists. The acreage multiplier that turns the per-acre guarantee into a total is a different story and is covered in Stage 5.
+- Route `1..3`-year histories through
+  `aphYieldFromHistory(historyYields, { replacementYield: profile.aphBuPerAcre })` so the
+  documented backfill actually runs, or state the RMA four-year rule explicitly and remove the
+  backfill claim from the doc.
+- Consider an olympic-average or a potential-yield cap in `aphYieldFromHistory` so a state-side
+  outlier cannot inflate a future guarantee.

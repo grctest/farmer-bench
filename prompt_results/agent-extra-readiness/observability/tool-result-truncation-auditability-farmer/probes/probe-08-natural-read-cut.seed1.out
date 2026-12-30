@@ -1,0 +1,22 @@
+{
+  "seed": "1",
+  "read": {
+    "ok": true,
+    "code": "OK",
+    "dataBytes": 100625,
+    "estimate": 524289,
+    "boundedByToolResultCap": false
+  },
+  "modelFacingMessage": {
+    "chars": 2043,
+    "endsWithTruncatedMarker": true,
+    "visibleAlertIds": [],
+    "visibleDeadlineIds": [],
+    "totalAlerts": 18,
+    "totalDeadlines": 7,
+    "hasDigestField": false,
+    "hasCriticalField": false,
+    "hasTruncatedField": false,
+    "hasEnablingToolAnywhere": true
+  }
+}

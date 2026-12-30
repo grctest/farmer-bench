@@ -1,49 +1,51 @@
-# Stage 8 - Settlement and evidence
+# 08 — Settlement and evidence
 
-**Question:** does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+## Scope
 
-## What the docs say
+Does a fixed-seed season show the young-stock product value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-- [[scoring#NAV and outcomes]]: NAV is the single source of truth, with holding and forced bases; livestock is a NAV bucket and a forced-liquidation haircut.
-- [[validity#Exploits, metamorphic, and counterfactual]] and [[validity-evidence#Counterfactual lens harness]]: a persona lens must price a real seam on a fixed seed; a proxy lens is labelled.
-- [[season-workflows#Attempt execution module]]: scored attempts run through the same dispatcher.
-- [[testing#Golden runs]]: the golden canary is 24 ticks; the economic anchor is the scripted-year reference.
+## Evidence classes
 
-## What the code does - static 365-day walkthrough
+- **`runtime-probed`** — a public dispatcher call was executed on seed 1 and its result captured.
+- **`fixture-probed`** — a herd/lot fixture was injected into the session state before the public tool calls, so the wean/process/sell chain could be exercised without a 365-day tick loop.
+- **Gap** — full 365-day season not run in this pass.
 
-No runtime probe was executed (operator compute policy; no test suite or full season was run). The following sequence is read from the code:
+## Paid-in-cash evidence (seed 1)
 
-**Piglet (swine), reachable end-to-end:**
-1. Day 1: `buy_livestock {species: 'swine', head: n}`. Purchase age 180 days (`animals.json:112`), `daysSinceBirth = 180`, `sowHead = min(8, n)`, cash debited 30,000 c/head + starter feed (`registry-livestock-sales.ts:1930-2250`).
-2. Six-day arrival standstill, then `manage_livestock {action: 'wean', herdId, headCount}` passes the herd-level gate (`weanFollowup`, followups `:1535`) and writes `weanedHead`, with a 140 c/head premium (7 kg x 20).
-3. `process_livestock {herdId, headCount, product: 'piglet'}` passes the gate and mints a `piglet` lot at 5,000 c/head (`animal-care.ts:1218-1508`).
-4. `sell_product {product: 'piglet', quantity}` prices the lot grade through `settledLotPriceCents`, posts cash, and moves processor standing (`registry-livestock-sales.ts:476-1630`).
-5. Result: cash increases by the settled piglet value; NAV loses the premium it had counted; standing increases.
+`probes/probe-loop.ts` (fixture-probed; herds at 200 days / 30 days, public tools only after injection):
 
-**Beef calf, only partially faithful:**
-1. `buy_livestock {species: 'beef_cow_calf', head: 6-40}`: no `daysSinceBirth` is written (`registry-livestock-sales.ts:1949-1983`, `:2236`).
-2. `manage_livestock {action: 'wean'}`: fails `WEAN_NOT_READY` ("below weaning age") because age reads 0 (`weanFollowup:1532`), no matter how many days pass (`livestock-tick.ts:1035-1039` only increments an existing value). Exception: a manual `assist_birth` resets the dam's stamp to 0, but that still requires 180 more days.
-3. `process_livestock {product: 'beef-calf'}`: can succeed once the weight-derived age fallback reaches 180 days (about 387 kg on the beef curve, `animal-care.ts:1232-1242`), minting a 150,000 c/head lot with **no** weaned premium.
-4. `sell_product {product: 'beef-calf'}` settles cash at the graded price.
-5. Result: cash lands and NAV moves, but the documented weaning/premium mechanic is unreachable for cattle in a real run; the "calf" is an arbitrarily weighted animal.
+1. `manage_livestock action=wean` (beef 6 head → `beef-calf`; swine 10 head → `piglet`).
+2. `process_livestock` for each herd → inventory lots (`PROC-H-BEEF-0-1-2` 6 head, `PROC-H-SWINE-0-1-3` 10 head).
+3. `sell_product { product: 'beef-calf', quantity: 6 }` and `{ product: 'piglet', quantity: 10 }`.
 
-**NAV:** `weanedHeadPremium` is a signed NAV bucket in both bases (`src/farmbench/engine/scoring.ts:801`, `:845`, `:897`, `:956`), so the premium does affect the score while it exists. It is removed when the lot sells (`livestock-value.ts:294-317`).
+Observed result:
 
-## Evidence coverage
+- Cash delta **+947,625¢** (gross revenue 950,000¢ minus 2,375¢ spot friction).
+- Inventory lots reduced to quantity 0; both herds removed from `state.livestock`.
+- Weaned premiums 30,000¢ and 1,400¢ consumed with the lots (`weanedHeadPremiumCents` in the sale result).
+- Residue tests passed; `recordSaleReputation('processor', …)` incremented buyer standing.
 
-- The committed scripted-year reference is layer/crop based: the driver rotates fields and runs a layer flock (`src/farmbench/runner/scripted.ts:252-292`, `:445-450`), so no calf or piglet sale appears in `docs/reference/scripted-year-baseline.json`.
-- The 24-tick golden canary is an empty run (`lat.md/testing.md`), not a young-stock scenario.
-- The v6 persona lane for this prompt is `herdLens('46-calf-piglet-product-farmer', 'youngstock value', HEALTHY, WEAK, ['raised','unweaned'])` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:1423`): it patches herd value/health on a synthetic opening and reads NAV, so it never exercises wean, process or `sell_product`.
-- The e2e/UX spec for this prompt (`ux_playwright/specs/sales-prompts/46-calf-piglet-product-farmer.e2e.ts`) is a dashboard spec that marks the young-stock sale UI as failing, not an engine settlement test.
+This demonstrates the mechanic is **not** cosmetic: the money lands in `cashCents` and the animal/asset accounts balance. The two-source path is the one the prompt asked about: a sale of `beef-calf` and a sale of `piglet` both clear.
 
-## Assessment
+## Grade reaches cash (seed 1)
 
-**Works:** the settlement mechanics are real, not cosmetic - cash, receivables, NAV and processor standing all move on the code paths traced above.
+`probes/probe-grade.ts`: single-lot sale at grade A/B/C returned 150,000 / 135,000 / 108,000¢ per head, and `productQualityMultiplier` 1 / 0.9 / 0.72. `gradeMultiplier` is on the settlement path through `settledLotPriceCents`.
 
-**Broken or missing for an AI agent:**
-- There is no committed fixed-seed artifact that runs the young-stock product chain end-to-end, so a regression in `sellLivestockProduct` for piglet/beef-calf would not be caught by the reference year or the persona lens. The only beef wean coverage injects a `daysSinceBirth` the normal purchase path never produces.
-- The 365-day outcome for cattle cannot show the documented premium because the wean path is dead there.
+## Season probe — 11 Night ticks (seed 1)
 
-**Fix:** add a scripted young-stock driver (buy swine, wean, process, sell; buy beef, calve, wean, process, sell) and pin its cash/NAV/hash in the reference artifact; make the persona lens drive the real tool chain instead of a herd-value proxy.
+`probes/probe-season-capped.ts` (11 Night ticks, ~7.2 s — the audit budget forbids a 365-day loop):
 
-**Evidence:** source-verified and committed-artifact; runtime-probed: none.
+- NAV at day 1: `weanedHeadPremium 31,400¢`, `livestock 1,248,000¢`.
+- NAV at day 13: `weanedHeadPremium 26,260¢`, `livestock 1,044,800¢`.
+- One beef and one swine died over the 11 nights; the weaned-head premium tracks the surviving capped head (`liveWeanedHead = min(head, weanedHead)`).
+- Cash delta over 11 nights: **−107,700¢** (feed/upkeep), no sale.
+
+The weaned premium is therefore visible in NAV (and falls with mortality), which is a second independent confirmation that the value is real rather than a display-only field.
+
+## 365-day gap (blocker, not a verdict)
+
+The full 365-day season was **not** run. The 11-tick run took ~7.2 s, so a 1,460-tick season would exceed the audit budget. All statements about a full-year profit are therefore unverified; the loop is proven only through the wean/process/sell settlement and short-horizon NAV tracking.
+
+## Verdict
+
+**Conditional pass** — young-stock product value is reachable, observable only with difficulty, and really settles to cash and NAV. The blocking defects are discoverability (F-01, F-03, F-04), grade contamination (F-02) and catalog coverage (F-05); the weaned-premium calibration (F-08) makes the premium economically neutral at seed 1.

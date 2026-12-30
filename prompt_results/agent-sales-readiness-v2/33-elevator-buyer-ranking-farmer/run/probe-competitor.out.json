@@ -1,0 +1,444 @@
+{
+  "baseline": {
+    "code": "OK",
+    "dest": "direct_csa",
+    "rankedBuyerId": "direct_csa",
+    "npcBookedBu": 4000,
+    "queuedBu": 3500,
+    "queueWaitHours": 0,
+    "queueIdleCostCents": 0,
+    "destinations": [
+      {
+        "buyerId": "direct_csa",
+        "netRevenueCents": 278280,
+        "premiumCentsPerBu": 101,
+        "basisCentsPerBu": 0,
+        "transportCostCents": 2220,
+        "queueWaitHours": 0,
+        "queueIdleCostCents": 0,
+        "remainingCapacityBu": 2000
+      },
+      {
+        "buyerId": "coop_contract",
+        "netRevenueCents": 233723,
+        "premiumCentsPerBu": 9,
+        "basisCentsPerBu": 0,
+        "transportCostCents": 777,
+        "queueWaitHours": 0,
+        "queueIdleCostCents": 0,
+        "remainingCapacityBu": 6000
+      },
+      {
+        "buyerId": "spot_elevator",
+        "netRevenueCents": 226670,
+        "premiumCentsPerBu": 0,
+        "basisCentsPerBu": 0,
+        "transportCostCents": 3330,
+        "queueWaitHours": 0,
+        "queueIdleCostCents": 0,
+        "remainingCapacityBu": 1000
+      }
+    ]
+  },
+  "competitorsBefore": {
+    "code": "OK",
+    "data": {
+      "sharedMarketId": "central-iowa-shared-arena",
+      "competitorCount": 4,
+      "contractorSource": "npc_arena",
+      "totalAcres": 2000,
+      "npcLabourCrew": 11,
+      "npcContractorCapacityPct": 120,
+      "elevatorCapacityUnits": 35000,
+      "elevatorBookedUnits": 28000,
+      "bookedUnitsByOwner": [
+        {
+          "ownerId": "npc-hansen",
+          "bookedUnits": 1750,
+          "sharePct": 29.17
+        },
+        {
+          "ownerId": "npc-orchard",
+          "bookedUnits": 1000,
+          "sharePct": 16.67
+        },
+        {
+          "ownerId": "npc-prairie",
+          "bookedUnits": 2750,
+          "sharePct": 45.83
+        },
+        {
+          "ownerId": "npc-willow",
+          "bookedUnits": 500,
+          "sharePct": 8.33
+        }
+      ],
+      "competitors": [
+        {
+          "id": "npc-hansen",
+          "name": "Hansen Family Farm",
+          "acres": 640,
+          "cropIds": [
+            "corn",
+            "soybean",
+            "winter_wheat"
+          ],
+          "labourCrew": 3,
+          "machineCount": 6,
+          "contractorCapacityPct": 35,
+          "standing": 52,
+          "navCents": 422680142,
+          "cashCents": 92989631,
+          "lastActionYearIndex": 0,
+          "lastActionDay": 1,
+          "startingParcelIds": [
+            "hill_quarter_160"
+          ],
+          "startingParcelAcres": 160
+        },
+        {
+          "id": "npc-orchard",
+          "name": "Orchard Ridge",
+          "acres": 180,
+          "cropIds": [
+            "pumpkin",
+            "corn_early"
+          ],
+          "labourCrew": 2,
+          "machineCount": 3,
+          "contractorCapacityPct": 20,
+          "standing": 48,
+          "navCents": 163943086,
+          "cashCents": 36067479,
+          "lastActionYearIndex": 0,
+          "lastActionDay": 1,
+          "startingParcelIds": [
+            "hill_quarter_160"
+          ],
+          "startingParcelAcres": 160
+        },
+        {
+          "id": "npc-prairie",
+          "name": "Prairie Grain Partners",
+          "acres": 1120,
+          "cropIds": [
+            "corn",
+            "soybean"
+          ],
+          "labourCrew": 5,
+          "machineCount": 9,
+          "contractorCapacityPct": 55,
+          "standing": 53,
+          "navCents": 789623203,
+          "cashCents": 94754784,
+          "lastActionYearIndex": 0,
+          "lastActionDay": 1,
+          "startingParcelIds": [
+            "hill_quarter_160"
+          ],
+          "startingParcelAcres": 160
+        },
+        {
+          "id": "npc-willow",
+          "name": "Willow Creek Forage Farm",
+          "acres": 60,
+          "cropIds": [
+            "alfalfa",
+            "canola"
+          ],
+          "labourCrew": 1,
+          "machineCount": 2,
+          "contractorCapacityPct": 10,
+          "standing": 45,
+          "navCents": 50976718,
+          "cashCents": 11214878,
+          "lastActionYearIndex": 0,
+          "lastActionDay": 1,
+          "startingParcelIds": [
+            "hill_quarter_160"
+          ],
+          "startingParcelAcres": 160
+        }
+      ],
+      "lastUpdateYearIndex": 0,
+      "lastUpdateDay": 1,
+      "contractorWeekIndex": 28,
+      "sharedCapacity": {
+        "npcLabourCrew": 11,
+        "npcContractorCapacityPct": 120,
+        "farmLabourSharePct": 0,
+        "farmContractorSharePct": 45.45
+      },
+      "sharedMarketClearing": {
+        "sharedMarketId": "central-iowa-shared-arena",
+        "day": 1,
+        "totalNpcSupplyBu": 240,
+        "totalSupplyBu": 740,
+        "farmSharePct": 67.57,
+        "priceCents": 460,
+        "localBasisCents": 0,
+        "elevatorCapacityBu": 35000,
+        "elevatorQueueBu": 0,
+        "farmAllocationBu": 500,
+        "projection": true
+      },
+      "relativeNavRows": [
+        {
+          "id": "npc-prairie",
+          "name": "Prairie Grain Partners",
+          "navCents": 789623203,
+          "isFarm": false,
+          "rank": 1,
+          "relativeToFarmPct": 3418.55
+        },
+        {
+          "id": "npc-hansen",
+          "name": "Hansen Family Farm",
+          "navCents": 422680142,
+          "isFarm": false,
+          "rank": 2,
+          "relativeToFarmPct": 1783.46
+        },
+        {
+          "id": "npc-orchard",
+          "name": "Orchard Ridge",
+          "navCents": 163943086,
+          "isFarm": false,
+          "rank": 3,
+          "relativeToFarmPct": 630.53
+        },
+        {
+          "id": "npc-willow",
+          "name": "Willow Creek Forage Farm",
+          "navCents": 50976718,
+          "isFarm": false,
+          "rank": 4,
+          "relativeToFarmPct": 127.15
+        },
+        {
+          "id": "farm",
+          "name": "Farm",
+          "navCents": 22441700,
+          "isFarm": true,
+          "rank": 5,
+          "relativeToFarmPct": 0
+        }
+      ],
+      "contractorCapacity": [
+        {
+          "service": "till",
+          "weekIndex": 28,
+          "poolCrewDays": 32,
+          "bookedCrewDays": 0,
+          "remainingCapacityPct": 45.45,
+          "baseRateCents": 2500,
+          "quotedRateCents": 3620,
+          "index": 0
+        },
+        {
+          "service": "plant",
+          "weekIndex": 28,
+          "poolCrewDays": 26,
+          "bookedCrewDays": 0,
+          "remainingCapacityPct": 45.45,
+          "baseRateCents": 3200,
+          "quotedRateCents": 4630,
+          "index": 0
+        },
+        {
+          "service": "drill",
+          "weekIndex": 28,
+          "poolCrewDays": 23,
+          "bookedCrewDays": 0,
+          "remainingCapacityPct": 45.45,
+          "baseRateCents": 2800,
+          "quotedRateCents": 4050,
+          "index": 0
+        },
+        {
+          "service": "combine_harvest",
+          "weekIndex": 28,
+          "poolCrewDays": 24,
+          "bookedCrewDays": 11,
+          "remainingCapacityPct": 24.62,
+          "baseRateCents": 3500,
+          "quotedRateCents": 6490,
+          "index": 0.264
+        },
+        {
+          "service": "spraying",
+          "weekIndex": 28,
+          "poolCrewDays": 37,
+          "bookedCrewDays": 0,
+          "remainingCapacityPct": 45.45,
+          "baseRateCents": 900,
+          "quotedRateCents": 1310,
+          "index": 0
+        },
+        {
+          "service": "hauling",
+          "weekIndex": 28,
+          "poolCrewDays": 68,
+          "bookedCrewDays": 36,
+          "remainingCapacityPct": 21.39,
+          "baseRateCents": 700,
+          "quotedRateCents": 1350,
+          "index": 0.314
+        },
+        {
+          "service": "trucking",
+          "weekIndex": 28,
+          "poolCrewDays": 57,
+          "bookedCrewDays": 21,
+          "remainingCapacityPct": 28.71,
+          "baseRateCents": 900,
+          "quotedRateCents": 1590,
+          "index": 0.205
+        },
+        {
+          "service": "tiling",
+          "weekIndex": 28,
+          "poolCrewDays": 13,
+          "bookedCrewDays": 0,
+          "remainingCapacityPct": 45.45,
+          "baseRateCents": 12000,
+          "quotedRateCents": 17360,
+          "index": 0
+        },
+        {
+          "service": "baling",
+          "weekIndex": 28,
+          "poolCrewDays": 34,
+          "bookedCrewDays": 12,
+          "remainingCapacityPct": 29.41,
+          "baseRateCents": 1400,
+          "quotedRateCents": 2450,
+          "index": 0.196
+        }
+      ]
+    }
+  },
+  "afterCompetitorDayAdvance": {
+    "code": "OK",
+    "dest": "direct_csa",
+    "rankedBuyerId": "direct_csa",
+    "npcBookedBu": 4000,
+    "queuedBu": 3500,
+    "queueWaitHours": 0,
+    "queueIdleCostCents": 0,
+    "destinations": [
+      {
+        "buyerId": "direct_csa",
+        "netRevenueCents": 278280,
+        "premiumCentsPerBu": 101,
+        "basisCentsPerBu": 0,
+        "transportCostCents": 2220,
+        "queueWaitHours": 0,
+        "queueIdleCostCents": 0,
+        "remainingCapacityBu": 2000
+      },
+      {
+        "buyerId": "coop_contract",
+        "netRevenueCents": 233723,
+        "premiumCentsPerBu": 9,
+        "basisCentsPerBu": 0,
+        "transportCostCents": 777,
+        "queueWaitHours": 0,
+        "queueIdleCostCents": 0,
+        "remainingCapacityBu": 6000
+      },
+      {
+        "buyerId": "spot_elevator",
+        "netRevenueCents": 226670,
+        "premiumCentsPerBu": 0,
+        "basisCentsPerBu": 0,
+        "transportCostCents": 3330,
+        "queueWaitHours": 0,
+        "queueIdleCostCents": 0,
+        "remainingCapacityBu": 1000
+      }
+    ]
+  },
+  "rivalsAtFullCapacity": {
+    "code": "OK",
+    "dest": "direct_csa",
+    "rankedBuyerId": "direct_csa",
+    "npcBookedBu": 4000,
+    "queuedBu": 3500,
+    "queueWaitHours": 0,
+    "queueIdleCostCents": 0,
+    "destinations": [
+      {
+        "buyerId": "direct_csa",
+        "netRevenueCents": 278280,
+        "premiumCentsPerBu": 101,
+        "basisCentsPerBu": 0,
+        "transportCostCents": 2220,
+        "queueWaitHours": 0,
+        "queueIdleCostCents": 0,
+        "remainingCapacityBu": 2000
+      },
+      {
+        "buyerId": "coop_contract",
+        "netRevenueCents": 233723,
+        "premiumCentsPerBu": 9,
+        "basisCentsPerBu": 0,
+        "transportCostCents": 777,
+        "queueWaitHours": 0,
+        "queueIdleCostCents": 0,
+        "remainingCapacityBu": 6000
+      },
+      {
+        "buyerId": "spot_elevator",
+        "netRevenueCents": 226670,
+        "premiumCentsPerBu": 0,
+        "basisCentsPerBu": 0,
+        "transportCostCents": 3330,
+        "queueWaitHours": 0,
+        "queueIdleCostCents": 0,
+        "remainingCapacityBu": 1000
+      }
+    ]
+  },
+  "rivalsIdle": {
+    "code": "OK",
+    "dest": "direct_csa",
+    "rankedBuyerId": "direct_csa",
+    "npcBookedBu": 0,
+    "queuedBu": 0,
+    "queueWaitHours": 0,
+    "queueIdleCostCents": 0,
+    "destinations": [
+      {
+        "buyerId": "direct_csa",
+        "netRevenueCents": 278280,
+        "premiumCentsPerBu": 101,
+        "basisCentsPerBu": 0,
+        "transportCostCents": 2220,
+        "queueWaitHours": 0,
+        "queueIdleCostCents": 0,
+        "remainingCapacityBu": 2000
+      },
+      {
+        "buyerId": "coop_contract",
+        "netRevenueCents": 233723,
+        "premiumCentsPerBu": 9,
+        "basisCentsPerBu": 0,
+        "transportCostCents": 777,
+        "queueWaitHours": 0,
+        "queueIdleCostCents": 0,
+        "remainingCapacityBu": 6000
+      },
+      {
+        "buyerId": "spot_elevator",
+        "netRevenueCents": 226670,
+        "premiumCentsPerBu": 0,
+        "basisCentsPerBu": 0,
+        "transportCostCents": 3330,
+        "queueWaitHours": 0,
+        "queueIdleCostCents": 0,
+        "remainingCapacityBu": 5000
+      }
+    ]
+  }
+}

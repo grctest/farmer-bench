@@ -1,96 +1,95 @@
-# Stage 1 — Tool exposure
-
-**Question:** is the observe tool registered, routed by the dispatcher and
-callable from a fixed-seed run?
-
-**Verdict:** works, with one schema-level gap (OBS-07).
+# 01 — Tool exposure
 
 ## Contract
 
-- `lat.md/tools.md#Observations` says the compact agent views are the observation
-  surface, rebuilt by the provider loop each round and trimmed to the
-  discovered context window.
-- `lat.md/tools.md#Tool registry` says `TOOL_REGISTRY` is the immutable
-  superset, `availableToolsForState` narrows by phase and state,
-  `providerVisibleTools` hides placeholders and `findTool` resolves by name.
-- `lat.md/tools.md#Dispatcher sessions` says `invokeTool` is the only admitted
-  call path, and `lat.md/runner-internals.md#Turn transcripts` says
-  `observationWithSessionContext` applies to read-only tools and routes
-  `get_observation({mode:'delta'})`.
-
-## Live chain (static)
-
-1. **Registration.** `src/farmbench/tools/registry/observe.ts#observeToolEntries`
-   registers `get_observation` at order 0, domain `observe`, phase `'*'`,
-   description "Return the current agent-visible observation." It has no
-   `available` predicate, no `prerequisite`, no `placeholder` flag and no
-   hand-written `inputSchema`.
-2. **Registry assembly.** `src/farmbench/tools/registry.ts#TOOL_REGISTRY`
-   spreads the domain arrays and sorts them; `#findTool` resolves
-   `get_observation`; `#availableToolsForState` keeps it in every phase because
-   it has no gate and is not in `LIVESTOCK_ONLY_TOOLS`;
-   `#providerVisibleTools` keeps it because `isAgentAdmitted` only rejects
-   `placeholder === true` or `agentSafe === false`.
-3. **Dispatcher.** `src/farmbench/runner/dispatcher.ts#invokeTool` →
-   `#invokeToolCore` runs the guard chain (round budget, payload, unknown tool,
-   phase, bankruptcy, schema validation) and then calls
-   `tool.invoke(state, args, toolContext)` with `seed: session.run.seed`,
-   `includeYesterday: shouldIncludeYesterday(session)`,
-   `systemNames: session.expectedSystems` and the grid/catalog context.
-4. **Projection.** The same call path runs
-   `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext`
-   on the result, injecting the current-day transcript, applying the
-   observability level and returning a full or delta view.
-5. **Provider loop.** `src/farmbench/providers/session.ts#runProviderDay` calls
-   `src/farmbench/providers/prompt.ts#buildDayPrompt` each round;
-   `buildDayPrompt` calls `src/farmbench/engine/observe.ts#cachedObservation` with
-   the run seed, expected systems, NAV snapshot, round budget and transcript.
-6. **Other live callers.** `src/farmbench/runner/play.ts#PlaySession`,
-   `src/farmbench/runner/delegation.ts#workerObservation`,
-   `src/_elysia/app/src/routes/runs.ts` (replay frame state) and
-   `src/farmbench/season/human-baseline.ts#CURRICULUM_SCENARIOS` ("read-the-farm"
-   calls `get_observation`).
+`lat.md/tools.md#Observations` says the compact agent views expose farm truth
+without hidden state, including `readiness` and `pendingInputs`, and that
+`readiness` reports employed hands plus per-herd care-due reasons.
+`lat.md/tools.md#Tool contracts and perception` adds that an agent must be able
+to express every documented action through one schema/tool-name authority and
+that published enabling hints must resolve to live tools.
+`lat.md/runner-internals.md#Observation and result caching` names
+`buildObservation` as the assembly point for the `Observation` object.
 
 ## What works
 
-- The tool is reachable in every phase and every farm state; there is no
-  state-dependent gate that could hide it on a seeded opening.
-- The dispatcher supplies the run seed and system list, so weather, forecast
-  and system-index slices are seeded rather than defaulted in a provider run.
-- Delta mode is implemented (`observationModeFromArgs`,
-  `LAST_PROJECTED_OBSERVATION`) and the `get_observation` name is special-cased
-  in `observationWithSessionContext`.
-- Reflection-window admission works because the tool is read-only by its
-  `get_` prefix (`src/farmbench/tools/registry-types.ts#isReadOnlyTool`), even
-  though the registry entry does not set `readOnly: true`.
+- `get_observation` is registered in the tool registry:
+  `src/farmbench/tools/registry/observe.ts#observeToolEntries` (entry
+  `name: 'get_observation'`, `phase: '*'`, no `available` predicate).
+  The registry includes it via `src/farmbench/tools/registry.ts` (name list at
+  `src/farmbench/tools/registry.ts:227`).
+- The dispatcher routes it without a special case; the probe called it through
+  `createSession` + `invokeTool` on seed 1 and received `ok: true, code: 'OK'`
+  with a full payload (probe 01).
+- `get_observation` also returns provenance helpers alongside the observation
+  (`stateHash`, `navBasis`, `evidenceStatusSummary`) from
+  `src/farmbench/tools/registry/observe.ts#observeToolEntries`.
+- The prompt builder reaches the same assembly point through
+  `src/farmbench/providers/prompt.ts#buildDayPrompt` →
+  `cachedObservation` → `buildObservation`, so the agent sees an observation
+  both in-prompt and on demand.
+- Invocation is always allowed in every phase and on the opening state:
+  probe 01 returned 62 top-level keys from `get_observation` at day 1, morning,
+  tick 0 (seed 1).
 
-## What is broken or missing
+## What is broken or missing for an AI agent
 
-### OBS-07 (Medium) — the provider schema cannot express `mode` or `includeProvenanceGapReport`
+1. **The tool path ignores the run's loaded catalog bundle (medium).**
+   `observeToolEntries` at `src/farmbench/tools/registry/observe.ts:335`
+   spreads only `includeYesterday`, `seed` and `systemNames` into
+   `buildObservation`. `buildObservation` then calls
+   `bindObservationCatalog(options.catalog)` with `undefined`, which resets the
+   module-level binding (`src/farmbench/engine/observe-views.ts#bindObservationCatalog`)
+   to the shipped JSON fallback. The dispatcher *does* put the run catalog on
+   the tool context (`src/farmbench/runner/dispatcher.ts:1578`, `catalog:
+   session.run.catalog`), but the observe tool never forwards it. A run using a
+   custom bundle therefore sees shipped certification/market/grain-handling rows
+   from `get_observation`, while the prompt path can see the bound bundle.
+   This contradicts the guarantee in `lat.md/tools.md#Observations` that
+   `ObservationOptions.catalog` binds catalog-backed views to the run's bundle.
+2. **The registry does not use the same observation options as the prompt.**
+   The prompt path passes `rounds`, `transcript` and `navCents`
+   (`src/farmbench/providers/prompt.ts:537`); `get_observation` does not.
+   `rounds` is patched back in by the dispatcher
+   (`src/farmbench/tools/tool-codes.ts#withObservationRounds`, called at
+   `src/farmbench/runner/dispatcher.ts:1685`), so the agent sees its round
+   budget. The current day's transcript and precomputed NAV are still absent
+   from the tool payload, so the observation tool and the prompt-injected
+   observation expose different shapes.
+3. **No dedicated observation tool exists for phase progression.** Tool exposure
+   for advancing to the next observation is via `end_phase` / `end_day` /
+   `advance_one_day` (`src/farmbench/tools/registry/clock.ts`), which are
+   registered, but they are separate from the observe surface. Not a defect,
+   noted because the prompt asks for the whole loop to be reachable.
 
-`src/farmbench/tools/registry.ts#fallbackInputSchema` narrows read tools with
-`readToolArgKeys`. `READ_ARG_ALLOWLIST` has no `mode`, and the description has
-no matching word, so the provider-facing schema for `get_observation` reduces to
-`{ action }` with `additionalProperties: false`. The handler reads
-`includeProvenanceGapReport` and the dispatcher reads `mode`, and dispatch
-validation accepts both through the broad `validationSchemaFor` vocabulary, so
-a text caller can use them but a schema-constrained native caller cannot.
+## How to fix
 
-**Fix:** declare a small `inputSchema` on the `get_observation` entry with
-`mode: { enum: ['full', 'delta'] }` and
-`includeProvenanceGapReport: { type: 'boolean' }`, and mention both in the
-description.
+- In `src/farmbench/tools/registry/observe.ts#observeToolEntries` pass
+  `catalog: context?.catalog` (and, when the session supplies them,
+  `rounds`, `transcript`, `navCents`) into `buildObservation`:
+  ```ts
+  ...buildObservation(state, {
+    ...(context?.catalog === undefined ? {} : { catalog: context.catalog }),
+    ...(context?.rounds === undefined ? {} : { rounds: context.rounds }),
+    ...(context?.transcript === undefined ? {} : { transcript: context.transcript }),
+    ...(context?.navCents === undefined ? {} : { navCents: context.navCents }),
+    ...
+  })
+  ```
+  Then ensure `buildObservation` never calls `bindObservationCatalog(undefined)`
+  when a previous call bound a bundle (or make the binding scoped to the call,
+  not module-global).
+- Keep `get_observation` on the same options contract as `buildDayPrompt` so
+  the tool and the prompt cannot disagree.
 
-### OBS-16 (Low) — `rounds` is never supplied on the tool path
+## Evidence
 
-The dispatcher context has no round budget, so `get_observation` never populates
-`Observation.rounds`; only the prompt path does. **Fix:** thread `rounds`
-through `ToolInvocationContext`.
+| Claim | Evidence |
+|---|---|
+| Tool is registered with `phase: '*'` and no availability gate | `src/farmbench/tools/registry/observe.ts#observeToolEntries`; `src/farmbench/tools/registry.ts:227` |
+| Tool is callable on seed 1 and returns an observation | `probes/probe-01-start-surface.seed1.out` (`toolOk: true`, 62 keys) |
+| Dispatcher passes catalog on context but observe tool drops it | `src/farmbench/runner/dispatcher.ts:1578`; `src/farmbench/tools/registry/observe.ts` `buildObservation` call |
+| Agent can advance a phase and read a fresh observation | `probes/probe-05-phase-loop.seed1.out` |
 
-## Seeded-run note
-
-No dispatcher probe was run (operator constraint). The exposure argument is
-static: the entry has no gate, the registry admits it unconditionally, and the
-dispatcher's phase table gives it `'*'`. The opening state cannot make it
-unavailable because nothing in `availableToolsForState` reads state for this
-entry.
+Evidence classes: `source-verified` for the registry/caller chain;
+`runtime-probed` for callability and phase refresh.

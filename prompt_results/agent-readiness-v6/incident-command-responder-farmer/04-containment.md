@@ -1,61 +1,107 @@
 # Stage 4 — Containment
 
-**Stage verdict: Partially functional.** The loss formula is live, bounded and posts real cash once per overdue deadline, and `incidentContainmentRate` has live readers. But contained incidents are never archived (F113-03), so containment rate and the shared 12-record cap drift permanently, and the protection flags stamped by responses (F113-02) are consumed only by a narrow real-flood condition.
+> Gate: `incidentContainmentRate` bounds the loss; an overdue day charges the published
+> amount once.
 
-Gate table:
+## Verdict
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | Pass | `get_incident_status` publishes `containmentPct`; `incidentContainmentRate` called by the disaster-recovery view |
-| Reachable | Pass | Night pass calls `advanceIncidentsNight` whenever incidents exist |
-| Executed | Pass | One `losses`/`cash` posting per overdue deadline under `incidentLossOnceKey` |
-| Effective | Pass | Containment fraction reduces the loss up to 75%; cash changes scored NAV |
-| Observable and recoverable | Pass | `lossPosted`, `lastLossDay`, `lossCount`, `lossDeadlineKeys`, alerts and status view |
-| Settled and durable | Pass | Once-key + journal healing; cap `MAX_UNMITIGATED_LOSSES = 4` |
-| Repeatable and economical | **Fail (F113-03)** | Contained records retained forever inflate containment rate and exhaust the cap |
-
-## Loss arithmetic (source-verified)
-
-In `engine/emergency-response.ts#advanceIncidentsNight` (622–734):
-
-- `now = yearIndex*365 + day`; `elapsed = now - (openedYearIndex*365 + openedDay)`.
-- A record is charged only when status is `open|escalated` and `elapsed > profile.deadlineDays`; a further charge requires `now - lastLossAbsoluteDay >= deadlineDays` and `lossCount < MAX_UNMITIGATED_LOSSES (4)`.
-- `deadlineKey = ${kind}:${opened + deadlineDays * deadlineIndex}`, once-key `incidentLossOnceKey(id, deadlineKey)`.
-- `containment = incidentContainmentFraction = min(1, actions.length / totalActions)` (181–188); `lossCents = round(lossPerDayCents * (1 − 0.75*containment) * compoundFactor)`, with `compoundFactor` clamped 1–2 from active event state (630–641).
-- Posting: `losses` debit / `cash` credit, then `status:'escalated'`, `lossPosted:true`, `lastLossDay`, `lastLossAbsoluteDay`, `lossCount+1`, bounded `lossDeadlineKeys` (`.slice(-4)`).
-- If the journal already holds the once-key but the marker is missing, the marker is healed without a second debit (669–682).
-
-`incidentContainmentRate` (766–773) returns 100 with no incidents, otherwise `round(contained / all * 100)` over **every retained record**, including contained ones.
-
-## Complete trace
-
-| Element | Current-source detail | Symbol / location | Evidence |
-|---|---|---|---|
-| Public tool + exact schema | Read-only `get_incident_status` (`phase:'*'`, no args) returns `incidents`, `alerts`, `containmentPct`, `enablingTool`. Disaster-recovery view publishes `response: {advisory:true, gradePublished:false, containmentRatePct, incidents}`. | `registry/emergency-response.ts` (115–135); `engine/disaster-recovery-view.ts` (244–279) | source-verified |
-| Registration / availability | Order 95.3, readOnly, all phases; view layer is engine-side, not a mutating tool. | `registry/emergency-response.ts` | source-verified |
-| Handler / Night caller | `advanceIncidentsNight` is called from `runNightDomainPasses` at `engine/labor-system.ts#runNightDomainPasses` line 531, itself invoked only when `isNight` (1173–1175). | `engine/labor-system.ts` (519–549, 1173–1175) | source-verified |
-| Engine mutation | One bounded incident record mutated per overdue deadline; `losses`/`cash` ledger entry; `finance.cashCents` refreshed from the ledger; `settleMachineFireCleanupsAtNight` runs first in the same helper. | `emergency-response.ts#advanceIncidentsNight` (621–734), `#settleMachineFireCleanupsAtNight` (591–608) | source-verified |
-| Persisted state + invariants | `lossDeadlineKeys` capped at `MAX_UNMITIGATED_LOSSES`; `assertIncidentState` bounds count/actions/ids; no archive seam exists for contained records. | `emergency-response.ts` (166, 718–721); `invariants-extra.ts#assertIncidentState` (2132–2154) | source-verified |
-| Observation / alert | `incidentAlerts` filters `open` or `escalated`; `get_incident_status` publishes `containmentPct`; `disaster-recovery-view` publishes per-incident `responseScore` from action count and `crewCostCents`. | `emergency-response.ts#incidentAlerts` (737–763); `disaster-recovery-view.ts` (244–279) | source-verified |
-| Ledger / NAV settlement | `postOnceKeyedLedgerEntry` with `incidentLossOnceKey`; `hasLedgerOnceKey` dedupe; `accountBalanceCents` cash refresh; `computeNav` reads cash. | `emergency-response.ts#incidentLossOnceKey` (610–619), `advanceIncidentsNight` (669–731); `scoring.ts` 839 | source-verified |
-| Protection consumption | Flood protection from `applyPlaybookAssetEffect` is consumed by `applyFloodAssetExposure` only at night when a *real* active flood event and an open flood incident coexist; otherwise the flags persist. Bounded counterpart `protectAssetsFromFlood` sets `floodProtectedThroughDay`/`floodProtectedYearIndex`, which are only projected to observation views. | `events.ts#createEventSystem` (1203–1223); `infrastructure-assets.ts#applyFloodAssetExposure` (1740–1950), `#protectAssetsFromFlood` (1663–1735); `observe-views.ts` (2832–2855) | source-verified |
+**Partially functional.** Losses post once per deadline key to `losses`/`cash`, are
+bounded by the action containment share, and flow to NAV. However: the containment
+percentage itself is advisory (the settlement uses a private fraction), the published
+`lossPerDayCents` is charged once per deadline window rather than per overdue day
+(F113-09), and contained incidents are never archived so the 12-record cap and the
+containment denominator accumulate permanently (F113-03).
 
 ## Evidence matrix
 
-| Material claim | Class | Source |
-|---|---|---|
-| Night posts exactly one loss per overdue deadline and escalates | source-verified | `advanceIncidentsNight` 644–731; `labor-system.ts` 531, 1173–1175 |
-| Containment fraction bounds loss to `1 − 0.75*containment`, capped at 4 charges | source-verified | `incidentContainmentFraction` 181–188; `advanceIncidentsNight` 630–690, `#MAX_UNMITIGATED_LOSSES` 166 |
-| Response grade is not a settlement authority; containment rate is a view | source-verified | `disaster-recovery-view.ts#response` 270–279; no incident symbol in `scoring.ts` |
-| Loss posts change cash and therefore NAV | source-verified | `advanceIncidentsNight` 725–733; `scoring.ts` 839, `#computeNav` 1032 |
-| Contained incidents are retained and counted forever; no archive writer found | source-verified | append-only writes at `emergency-response.ts` 410/546/732; readers at 746/767; `MAX_INCIDENTS` 161 |
-| Protection flags from responses lack ids/expiry and are consumed only under a real flood | source-verified | `applyPlaybookAssetEffect` 257–285; `events.ts` 1203–1223 |
-| Night loss charges post exactly once at runtime | **not re-probed** | no dispatcher probe authorized |
-| Prior audit said `incidentContainmentRate` was dead | historical | prompt resolved-item note; re-confirmed live |
+| Gate | Requirement | Current source | Result | Evidence class |
+|---|---|---|---|---|
+| Exposed | Containment rate visible to agent | `get_incident_status.containmentPct` (`registry/emergency-response.ts:144`); `disasterRecoveryView` (`disaster-recovery-view.ts:384`) | Pass | source-verified |
+| Reachable | Overdue incident reaches Night pass | `advanceIncidentsNight` called by `runNightDomainPasses` (`labor-system.ts:563`) | Pass | source-verified |
+| Executed | Loss charged once per deadline | `incidentLossOnceKey` (`:684`) + `postOnceKeyedLedgerEntry` | Pass | source-verified |
+| Effective | Loss reduces real cash/state; containment bounds loss | `loss = round(lossPerDayCents * (1 - 0.75*containment) * compoundFactor)`; cash credit; `compoundFactor` 1..2 | Pass | source-verified |
+| Observable | Deadline/status disclosed | `incidentAlerts` year/day deadline; status flips to `escalated` | Pass | source-verified |
+| Durable | Survives tick and year boundary | absolute day = `yearIndex*365+day`; on-key; keys persisted | Pass | source-verified |
+| Bounded | Loss cannot repeat forever | `MAX_UNMITIGATED_LOSSES = 4` | Pass (but undocumented as per-window) | source-verified |
+| Economy | Per-overdue-day charge matches published amount | spacing uses `deadlineDays` | **Partial** (F113-09) | source-verified |
+| Housekeeping | Contained incidents retired | none | **Fail** (F113-03) | source-verified |
 
-## Findings touching this stage
+## Complete trace
 
-- **F113-03 (Low):** no archival of contained incidents — fix with a bounded `incidentArchive` seam written in `advanceIncidentsNight`, active-list pruning, and rate/cap computed over active records only; update `assertIncidentState` for the archive.
-- **F113-02 (Medium):** persistent, hazard-free protection stamps (see `02-playbook.md`); fix by routing playbook protection through `infrastructure-assets.ts#protectAssetsFromFlood` with explicit ids and a bounded `throughDay`.
+### Public tool and schema
 
-Full fixes and paired regression scenarios: `findings-and-fixes.md`.
+- `get_incident_status` (`registry/emergency-response.ts:131`) returns
+  `{ incidents, alerts, containmentPct, enablingTool }`; `containmentPct` is
+  `incidentContainmentRate(state)`.
+
+### Registration and availability
+
+- `get_incident_status` phase `*`, `readOnly:true`.
+- Night processor is not a tool; it runs on every night phase through
+  `runNightDomainPasses` (`labor-system.ts:551`, called `:665` and `:1211`).
+
+### Handler → engine
+
+- `incidentContainmentRate` (`emergency-response.ts:861`): 100 if no incidents, else
+  `round(contained / total * 100)`.
+- `incidentContainmentFraction` (`:181`): `min(1, actions.length / total)`.
+- `advanceIncidentsNight` (`:695`) is the sole loss writer.
+- `disasterRecoveryView` (`disaster-recovery-view.ts:383-386`) publishes the grade and
+  containment as `response.advisory = true`.
+
+### Engine mutation (`advanceIncidentsNight`, `emergency-response.ts:695`)
+
+1. Runs `settleMachineFireCleanupsAtNight` first (`:699`).
+2. `now = yearIndex*365 + day`; `opened = openedYearIndex*365 + openedDay`.
+3. Skips contained incidents and incidents with `elapsed <= deadlineDays`.
+4. Spacing: if `now - lastLossAbsoluteDay < deadlineDays`, skip (`:727-732`).
+5. Cap: `lossCount >= MAX_UNMITIGATED_LOSSES (4)` → stop (`:733-734`).
+6. `deadlineIndex = max(1, floor((elapsed-1)/deadlineDays)+1)`;
+   `deadlineKey = kind:(opened + deadlineDays*deadlineIndex)` (`:735-739`).
+7. `onceKey = incidentLossOnceKey(id, deadlineKey)` = `settlement:incident-loss:<id>:<deadlineKey>`
+   (`:684`). If ledger already has key → heal marker, no charge (`:742-755`).
+8. `compoundFactor` from the active event's persisted factor, clamped 1..2 (`:703-714`).
+9. `lossCents = round(lossPerDayCents * (1 - 0.75*containment) * compoundFactor)`
+   (`:760-763`); post `losses` debit / `cash` credit (`:764-781`).
+10. Flip `status:'escalated'`, increment `lossCount`, retain at most 4
+    `lossDeadlineKeys`, count dropped keys (`:784-803`).
+
+### Flood asset exposure
+
+- `events.ts:1209-1225`: on a night tick, if a `flood` event is active and a `flood`
+  incident is `open`, `applyFloodAssetExposure` (`infrastructure-assets.ts:1940`) runs.
+- Protected assets (`floodProtectionActive`, `:707`) are cleared for that night and take
+  no damage; unprotected machines/structures take up to
+  `MAX_FLOOD_EXPOSURE_DAMAGE_PCT` (15%) condition loss and cold-store damage.
+- Flood protection is only honoured inside `stampedYearIndex*365 + throughDay`, so a
+  stale `floodSafe` flag does not prevent later flood damage — but it remains in state
+  and projections forever (F113-02).
+
+### Scheduler / Night caller
+
+- `runNightDomainPasses` (`labor-system.ts:563`) calls `advanceIncidentsNight`.
+- `events.ts` Night branch calls `applyFloodAssetExposure` (`:1217`).
+
+### Persisted state and invariants
+
+- `incident.status`, `lossPosted`, `lastLossAbsoluteDay`, `lossCount`,
+  `lossDeadlineKeys`, `lossKeysDropped` on `extendedSystems.incidents`.
+- `assertIncidentState` bounds count and validates `lossPosted` boolean.
+
+### Observation and alerts
+
+- `incidentAlerts` surfaces open/escalated incidents with deadline year/day and remaining
+  actions; it omits contained incidents from the alert list but they remain in
+  `get_incident_status.incidents` and in the `incidentContainmentRate` denominator.
+
+### Ledger / NAV settlement
+
+- `losses` debit / `cash` credit once per deadline key.
+- NAV includes `finance.cashCents` (`scoring.ts:944`); condition damage flows to the
+  machinery/structure buckets in `computeNav`.
+
+## Findings in this stage
+
+- **F113-03 (Low, still open):** contained incidents are never archived.
+- **F113-09 (Low, new):** `lossPerDayCents` is charged per deadline window and stops
+  after `MAX_UNMITIGATED_LOSSES` (4).

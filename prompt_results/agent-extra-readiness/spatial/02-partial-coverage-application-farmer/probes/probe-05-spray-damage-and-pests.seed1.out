@@ -1,0 +1,68 @@
+{
+  "seed": "1",
+  "constants": {
+    "zoneSprayDamageCap": 0.7,
+    "interZoneSpilloverCap": 0.05
+  },
+  "damageCurve": [
+    {
+      "multipleOfLabel": 1,
+      "depositDamage": 0
+    },
+    {
+      "multipleOfLabel": 1.5,
+      "depositDamage": 0
+    },
+    {
+      "multipleOfLabel": 2,
+      "depositDamage": 0.2
+    },
+    {
+      "multipleOfLabel": 3,
+      "depositDamage": 0.6000000000000001
+    },
+    {
+      "multipleOfLabel": 5,
+      "depositDamage": 0.7
+    }
+  ],
+  "kernelCap": {
+    "deposit": 5,
+    "damage": 0.5
+  },
+  "zoneSpray": {
+    "z1Damage": 0.2,
+    "z1Seedbank": 0.2,
+    "z2Seedbank": 0.2,
+    "logDeposit": 5
+  },
+  "pestKernel": {
+    "noDraw": 0.1,
+    "hit": 0.12000000000000001,
+    "cappedFromVeryHigh": 0.005
+  },
+  "spillover": [
+    {
+      "id": "Z-01",
+      "pest": 0.9,
+      "disease": 0.6
+    },
+    {
+      "id": "Z-02",
+      "pest": 0.05135,
+      "disease": 0.0989
+    }
+  ],
+  "spilloverSeedless": [
+    {
+      "id": "Z-01",
+      "pest": 0.9,
+      "disease": 0.6003999999999999
+    },
+    {
+      "id": "Z-02",
+      "pest": 0.05,
+      "disease": 0.05
+    }
+  ]
+}

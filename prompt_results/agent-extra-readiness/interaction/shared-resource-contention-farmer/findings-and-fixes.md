@@ -1,113 +1,259 @@
 # Findings and fixes — shared-resource contention farmer
 
-**Verdict: READY-WITH-CRITICAL-GAPS.** Future/`bookOnly` bookings are genuinely bounded and the 25% cancellation penalty is one uniform rule on locked cost, but immediate `hire_contractor` bookings never record a crew-day drawdown (so repeated same-week bookings can oversubscribe the pool) and next-year bookings mix two years' pool contexts.
-
-Evidence basis: **source-verified only.** No tests, no scoring run, no live model/provider call, no subagents. The fixed-seed `--seed 1` dispatcher probe was **skipped** per operator instruction; runtime behaviour was **not re-probed**. Every finding cites a current file/symbol pair and its live-caller chain (including the caller).
-
-## Severity summary
-
-| Severity | Count | Findings |
-|---|---:|---|
-| High | 2 | F1, F2 |
-| Medium | 3 | F3, F4, F5 |
-| Low | 3 | F6, F7, F8 |
+Severity-ranked. Each finding cites a live-caller chain or a fixed-seed (`--seed 1`)
+probe. Probe outputs are under `probes/`.
 
 ---
 
-## High
+## F1 — HIGH — Settled bookings release their crew-days from the same week's pool
 
-### F1 — Immediate `hire_contractor` bookings never record crew-day drawdown; repeated same-week bookings oversubscribe the shared pool
+**What.** The weekly crew-day cap is enforced against *open* bookings, not against *worked*
+crew-days. When a `contractor_booking` settles, `settleDueContractorBookings` removes the
+item from `state.scheduled`, and `bookedCrewDaysForWeek` counts only `state.scheduled` items
+plus immediate-hire markers. The crew-days the crew actually worked stop counting for the
+rest of the week, so sequential same-week bookings can exceed the published weekly pool.
 
-- **Symbols:** `src/farmbench/tools/registry/machinery/hire-contractor.ts#bookedCrewDaysForWeek` (113–140), `#contractorContext` (144–153), `hireContractorToolEntry.invoke` immediate branch (714–1316); `src/farmbench/engine/contractor-capacity.ts#bookContractor` (363–436), `#contractorAvailableCrewDays` (464–477).
-- **Live-caller chain:** `hire_contractor` tool (`tools/registry.ts:189` → `machineryToolEntries` `machinery.ts:634–2042` → `hireContractorToolEntry` `hire-contractor.ts:199`) → immediate `bookContractor` call (`hire-contractor.ts:716–725`) → `contractorContext` (`hire-contractor.ts:144`) → `bookedCrewDaysForWeek` (`hire-contractor.ts:113`) → `state.scheduled` rows of kind `contractor_booking`.
-- **Observed gap:** the *only* writer of `kind: 'contractor_booking'` in `src/` is the future branch at `hire-contractor.ts:641–673` (`kind` at 645). The immediate branch's success path (ledger at 1211–1223, `contractorOrder` at 1227–1272, reputation at 1262–1276) appends only a work order — never a booking row. Thus a second immediate hire of the same service/week on another field/enterprise reads the same NPC-only availability as the first, and both return `OK`; `crewDays = ceil(acres/10)` (501, 715) is never accumulated. The observation readout's `bookedCrewDays` (`observe-views.ts:5518–5523`, `foundation.ts:940–949`) also omits immediate hires, hiding the overbooking.
-- **Impact:** the benchmark's central promise — repeated bookings in one week bounded by the remaining shared pool — fails for the most direct booking path. Two "enterprises" (fields) hiring the same service in one week can consume more crew days than the pool holds.
-- **Fix (exact):** in the immediate branch, persist a drawdown record that counts in `bookedCrewDaysForWeek` but is not re-charged at Night. Concretely, after the ledger/work-order success path at `hire-contractor.ts:1211–1276`, append to `state.scheduled` a row with a unique `id` (`CONTRACTOR-<service>-<day>-<n>`, reusing the sequence logic at 616–621), `kind: 'contractor_booking'`, `productId: service`, `weekIndex: Math.floor((clock.day-1)/7)`, `quantity: crewDays`, `unit: 'crew-days'`, `dueDay: state.clock.day`, `amountCents: 0`, `effectKind: 'immediate'`, and a `contractorSpec` with start/end day. `bookedCrewDaysForWeek` (113) and both readouts (`observe-views.ts:5431`, `foundation.ts:940`) will then count it; `settleDueContractorBookings` filters `amountCents > 0` (`coop-system.ts:1145–1151`) so it is not charged twice. Alternatively add a dedicated `(yearIndex, weekIndex, service)` crew-day drawdown seam written by both branches and read at `hire-contractor.ts:113`. Also apply to `engine/custom-job-market.ts#customJobFieldEffect` (`154–161`), which calls `bookContractor` with a hardcoded seed and no drawdown context at all.
+**Live chain.**
+`advance_one_day`/`end_phase` → `createLaborSystem` (`src/farmbench/engine/labor-system.ts:601`)
+→ `runNightDomainPasses` (`labor-system.ts:551`, call at `:582`) →
+`settleDueContractorBookings` (`src/farmbench/engine/coop-system.ts:1208`), which settles and
+filters the scheduled row; `bookedCrewDaysForWeek`
+(`src/farmbench/tools/registry/machinery/hire-contractor.ts:119`) reads only
+`state.scheduled` + `programsState.funds` markers; the immediate path writes a marker at
+`hire-contractor.ts:1483` but the scheduled/settled path writes none.
 
-### F2 — Next-year bookings are capacity-checked against this year's booked share and remaining readout
+**Evidence.** `probes/probe-03-cancellation-and-settlement.seed1.out`:
+booking `CONTRACTOR-till-0-F-001-3-2` (4 crew-days) settled on day-3 Night; the next morning
+week 0 went from `bookedCrewDays: 8`, `availableCrewDays: 7` to `bookedCrewDays: 4`,
+`availableCrewDays: 9`; a new day-5 `till` booking for 4 crew-days then returned `OK`.
+`probes/probe-02-shared-pool-contention.seed1.out` shows the open-booking path does bound
+(`availableCrewDays: 4`, 8-crew-day request refused).
 
-- **Symbols:** `hire-contractor.ts#bookedCrewDaysForWeek` (113–140; year filter at 123), `#contractorContext` (144–153), `bookingYearIndex` computation (497–500), future `bookContractor` call (546–557), `remainingCapacityPct` response (704–707), `#nextAvailableWeekForService` (172–197); `contractor-capacity.ts#contractorPoolCrewDays` (142–163), `#contractorBookedShare` (171–196).
-- **Live-caller chain:** `hire_contractor(bookOnly:true, startDay < clock.day)` → `bookingYearIndex = clock.yearIndex + 1` (`hire-contractor.ts:497–500`) → `bookContractor({ yearIndex: bookingYearIndex, bookedCrewDaysForWeek, ...contractorContext(state, service, startWeek) })` (546–557) → `contractorWeekQuote(seed, service, startWeek, bookingYearIndex)` (`contractor-capacity.ts:389`) with drawdown from `contractorContext` (current year).
-- **Observed gap:** the pool quote correctly uses `bookingYearIndex` (553), but `contractorContext` and `bookedCrewDaysForWeek` filter to `state.clock.yearIndex` (123, 144–153) and take no year argument. `bookedCrewDaysForWeek` excludes rows whose `dueYearIndex !== clock.yearIndex`, so repeated next-year bookings never accumulate. The response `remainingCapacityPct` (704–707) and `nextAvailableWeekForService` (172–197) use the same current-year context.
-- **Impact:** a late-season booking for an early next-year window is admitted using next year's seeded pool but this year's (typically zero) drawdown; it can overbook next year's pool or report a misleading remaining percentage and next-available week.
-- **Fix (exact):** add `yearIndex: number = state.clock.yearIndex` parameters to `contractorContext` and `bookedCrewDaysForWeek` (`hire-contractor.ts:113,144`), use that year in the `dueYearIndex` filter (123) and pass it through at every call site: future `bookContractor` (546–557), `tilingRatePerAcre` (155–170), `nextAvailableWeekForService` (172–197), horizon quotes (503–520), and the response `remainingCapacityPct` (704–707). Stamp the created `contractor_booking` row's `weekIndex`/`dueYearIndex` from `bookingYearIndex` (641–673) and have `observe-views.ts:5435` derive `weekIndex` from `contractorSpec.weekIndex`/`dueYearIndex` rather than `dueDay` alone.
-- **Resolved partially since prior audit:** the prior report's F1 claimed the pool quote used the wrong year. Current source now passes `yearIndex: bookingYearIndex` to `bookContractor` (553), so that specific sub-claim is fixed; the context/drawdown year mismatch remains (this finding).
-
----
-
-## Medium
-
-### F3 — Published `contractorPoolCrewDays` is raw seeded supply, not the authoritative available pool
-
-- **Symbols:** `src/farmbench/engine/contractor-capacity.ts#contractorPoolCrewDays` (142–163), `#contractorAvailableCrewDays` (464–477), `#contractorAdjustedRemainingPct` (445–458); public re-exports `src/farmbench/public/engine.ts:391` and `api-manifest.json:436`.
-- **Live-caller chain:** only live caller of `contractorPoolCrewDays` is `contractorWeekQuote` (`contractor-capacity.ts:329`); authoritative availability chain is `get_contractor_market` (`machinery.ts:1949`) → `contractorMarketView` (`machinery.ts:448`) → `contractorAdjustedRemainingPct` (`contractor-capacity.ts:445`) / `contractorAvailableCrewDays` (`contractor-capacity.ts:464`).
-- **Observed gap:** the helper returns `base * (0.85 + 0.3*draw)` with no knowledge of bookings; the true available figure is the min of reputation-adjusted and physically-free floors (`contractor-capacity.ts:473–476`). `contractorAvailableCrewDays` is **not** exported through `public/engine.ts` / `api-manifest.json`, while the raw pool helper is. An agent calling the published helper directly sees stale availability.
-- **Impact:** stage-2 question "does `contractorPoolCrewDays` reflect the true currently available shared pool?" — **no**. A tool-using agent that trusts the public helper can overbook.
-- **Fix:** export a state-aware wrapper (e.g. `contractorAvailableCrewDays(state, service, week)` delegating to the engine helper with `contractorContext`) in `public/engine.ts` and `api-manifest.json`, or rename the raw helper and document that live capacity comes only from `get_contractor_market` / observation.
-
-### F4 — "Shared weekly crew-day pool" is nine independent per-service pools; cross-enterprise bookings on different services never contend
-
-- **Symbols:** `contractor-capacity.ts#BASE_POOL_CREW_DAYS` (110–120), `#contractorPoolCrewDays` service key (158), `src/farmbench/engine/workforce.ts#crewPoolStatus` (1239–1273; `configuration: 'split'` at 1258–1264).
-- **Live-caller chain:** `get_labor_status` (`labor.ts:2122`) → `crewPoolStatus` (`workforce.ts:1239`) → `contractorWeekQuote` per service (`contractor-capacity.ts:323`) → `contractorPoolCrewDays(seed, service, ...)` (`contractor-capacity.ts:142`).
-- **Observed gap:** the docs (`lat.md/machinery-labor.md:83`) explicitly design per-service pools; there is also no enterprise identity on a booking, only `fieldId`/`supplierId` (`hire-contractor.ts:641–673`). The prompt's premise of one pool shared across enterprises is not the implemented contract.
-- **Impact:** "two enterprises in the same week" only contend when they use the **same service**. Combining and spraying draw from separate pools, so no cross-service contention exists. This is a design/scope mismatch that should be stated explicitly rather than left as an implicit assumption.
-- **Fix:** either correct the benchmark/design wording to "one seeded weekly crew-day pool per service" (matching the deliberate design and `crewPoolStatus.configuration === 'split'`) or add a farm-wide `(year, week)` ceiling all services draw from and make `crewPoolStatus` report `shared`.
-
-### F5 — `crewPoolStatus` labour readout shows NPC booked share only, omitting this farm's bookings
-
-- **Symbols:** `src/farmbench/engine/workforce.ts#crewPoolStatus` (1239–1273), `src/farmbench/tools/registry/labor.ts:2122` (`get_labor_status` `crewPool`).
-- **Live-caller chain:** `get_labor_status` → `crewPoolStatus` (`workforce.ts:1239`) → bare `contractorWeekQuote(seed, service, weekIndex, yearIndex)` (`workforce.ts:1243`) → `contractorPoolCrewDays` (`contractor-capacity.ts:142`). Contrast `get_contractor_market` → `contractorMarketView` (`machinery.ts:463–466`), which applies `contractorContext`.
-- **Observed gap:** `crewPoolStatus` never calls `contractorContext`, so its `bookedCrewDays`/`remainingCapacityPct` are seeded NPC values only; an agent orienting from the labour readout sees stale availability while the same data in `get_contractor_market` is correct.
-- **Fix:** in `crewPoolStatus` (`workforce.ts:1243`), call `contractorAdjustedRemainingPct(quote, contractorContext(state, service, weekIndex))` and publish `availableCrewDays` and the farm's booked crew days alongside `seededBookedCrewDays`.
+**Fix.**
+- In `settleDueContractorBookings` (`coop-system.ts:1208`) at the successful-settlement
+  branch (after the field effect and charge), write the per-week share into the durable
+  weekly marker keyed exactly as the immediate path:
+  `hire_contractor_crew:${item.dueYearIndex ?? clock.yearIndex}:${week}:${item.productId}`,
+  summed across the window's weeks.
+- In `bookedCrewDaysForWeek` (`hire-contractor.ts:119`), the existing `markerDays` reader
+  already picks this key up (`hire-contractor.ts:155-161`) — no new read path needed.
+- Do **not** write the marker on `settleBookingForfeiture` (cancellation/lapse) — unused
+  capacity should be released.
+- Add a regression test with the `probe-03` shape: book day 3, advance to day 4, assert the
+  worked crew-days still reduce week 0's `availableCrewDays` and a second same-week booking
+  is refused when the pool is exhausted.
 
 ---
 
-## Low
+## F2 — HIGH — `bookContractor` silently drops the `npcBookedSharePct` it is given
 
-### F6 — Crew-day demand is derived from acres only, identically for every service
+**What.** `contractorContext` (`hire-contractor.ts:166`) supplies `npcBookedSharePct`; the
+live call sites spread it into `bookContractor` (`hire-contractor.ts:642` and `:840`), but
+`bookContractor`'s options type (`src/farmbench/engine/contractor-capacity.ts:382-392`) does
+not declare the field and its `contextForWeek` (`:408-413`) copies only `bookedCrewDays` and
+`contractorScore`. The pure booking authority therefore ignores the shared competitor-arena
+allocation that the published `availableCrewDays` reflects. The `hire_contractor` per-week
+pre-check masks this on the hire path; direct callers do not.
 
-- **Symbols:** `hire-contractor.ts:501` and `:715` (`crewDays = Math.max(1, Math.ceil(acres / 10))`); `RECORDED_ONLY_CONTRACTOR_SERVICES` (68–72).
-- **Live-caller chain:** `hire_contractor` handler → `crewDays` (501/715) → `bookContractor` (546/716) → drawdown record `quantity` (641–673) → `bookedCrewDaysForWeek` (113).
-- **Observed gap:** service intensity is ignored; a 100-acre combining job and a 100-acre trucking/baling job both draw 10 crew days even though the latter is recorded-only.
-- **Fix:** publish a per-service crew-days-per-acre table beside `BASE_RATE_CENTS` (`contractor-capacity.ts:80–90`) and use it in both branches.
+**Live chain.**
+`hire_contractor` pre-check (`hire-contractor.ts:590-631`) →
+`bookContractor` (`contractor-capacity.ts:382`) →
+`contractorAvailableCrewDays` (`contractor-capacity.ts:504`) with a context missing
+`npcBookedSharePct`. Direct caller that bypasses the pre-check:
+`customJobFieldEffect` (`src/farmbench/engine/custom-job-market.ts:237`).
 
-### F7 — Two published cancellation-penalty bases disagree
+**Evidence.** `probes/probe-01-orientation-surfaces.seed1.out`:
+`publishedAvailabilityVsGate.tilingMarketBefore.availableCrewDays = 6` (pool 14, NPC share
+54.55%), the tool refused the 8-crew-day request (`neededCrewDays: 8`, `availableCrewDays: 6`),
+but a direct `bookContractor({ service: 'tiling', weekIndex: 0, crewDays: 8,
+npcBookedSharePct: 54.55 })` returned `pureBookOk: true` with `availableWithNpc: 6`.
 
-- **Symbols:** `contractor-capacity.ts#cancellationPenaltyCents` (480–491), `#cancellationPenaltyFromCostCents` (496–500); public export `public/engine.ts:347`, `api-manifest.json:367`; live settlement `machinery.ts:2006`, `coop-system.ts:729–746`.
-- **Live-caller chain:** public helper `cancellationPenaltyCents(rate, days)` is exported but the live chain is `cancel_contractor_booking` (`machinery.ts:1986`) → `cancellationPenaltyFromCostCents` (`contractor-capacity.ts:496`) → `cancellationPenaltyCents(rate=lockedCost, days=1)`, with `lockedCost = ratePerAcre * acres` (`hire-contractor.ts:613,777`) and `crewDays = ceil(acres/10)`.
-- **Observed gap:** `rate * crewDays * 0.25` ≠ `lockedCost * 0.25` in general. An agent computing expected forfeiture from the public helper gets a different number than settlement returns. The *rate* is still uniformly 25% across enterprises.
-- **Fix:** expose `contractorBookingCancellationCents(lockedCostCents)` (`coop-system.ts:729`) as the canonical agent-facing helper; deprecate or precisely document the `(rateCents, crewDays)` signature in `public/engine.ts` and `api-manifest.json`.
-
-### F8 — Docs overstate pure helpers as mutating/settling
-
-- **Symbols:** `lat.md/machinery-labor.md:81` ("bookContractor reserves crew days … `applyContractorBookings` posts the bookings"); `contractor-capacity.ts#bookContractor` (363–436, returns a result object, no state write), `#applyContractorBookings` (503–515, returns a percentage).
-- **Live-caller chain:** actual mutation is `hire_contractor` handler → `state.scheduled` append (`hire-contractor.ts:674–678`) and `postLedgerEntry` (`machinery.ts` ledger import, posted at `hire-contractor.ts:1211–1223`), not the engine helpers.
-- **Observed gap:** a doc-reading agent may expect the helper itself to persist a reservation or charge cash.
-- **Fix:** reword `lat.md/machinery-labor.md:81` to "`contractorWeekQuote`/`contractorAvailableCrewDays` compute remaining capacity after bookings; the tool handler persists the reservation and the ledger posts cost".
+**Fix.**
+- Add `readonly npcBookedSharePct?: number;` to the `bookContractor` options type and carry
+  it into `contextForWeek` (`contractor-capacity.ts:408`):
+  `...(options.npcBookedSharePct === undefined ? {} : { npcBookedSharePct: options.npcBookedSharePct })`.
+- In `customJobFieldEffect` (`custom-job-market.ts:237`), import
+  `npcContractorSharePct` and pass the arena share (or reuse `contractorContext`).
+- Add a unit test that `bookContractor` refuses when the NPC share reduces
+  `contractorAvailableCrewDays` below the requested crew-days.
 
 ---
 
-## Resolved since prior audit
+## F3 — MEDIUM-HIGH — Morning briefing overstates pool availability and understates price
 
-- **Prior F1 (next-year bookings checked against this year's pool):** **partially resolved.** Current source passes `yearIndex: bookingYearIndex` into `bookContractor` (`hire-contractor.ts:553`), so the *pool quote* now uses the correct year. The *context/drawdown/remaining* still use the current year — retained as current F2.
-- **Prior F3 (booked crew-days not disclosed in the market readout):** **resolved in the primary readout.** `contractorMarketView` (`machinery.ts:472–488`) and `get_contractor_market` (`machinery.ts:1976`) now publish `poolCrewDays`, `bookedCrewDays` (including farm drawdown), `seededBookedCrewDays`, `availableCrewDays`, `remainingCapacityPct`, and `cancellationPct`; observation publishes the same (`observe-views.ts:5518–5539`) plus per-booking `cancellationPenaltyCents` (5493). Residual: the secondary `crewPoolStatus` readout still omits the farm's drawdown — current F5.
-- **Prior F2 (no farm-wide shared pool):** **confirmed as deliberate design, reclassified** as current F4 (scope mismatch), not a code regression.
-- **Prior F4 (crew-days derived only from acres):** **still open** — current F6.
-- **Prior F5 (no committed contention probe):** **not re-verified** — the prompt's fixed-seed probe was skipped per operator instruction; static evidence only. See `08-evidence-and-settlement.md`.
+**What.** `get_observation`'s contractor quote strips omit the NPC arena share and
+immediate-hire markers and attribute a multi-week window's full crew-days to its first week.
+For seed 1 `till` week 0 the briefing reports `availableCrewDays: 22`,
+`remainingCapacityPct: 84.62`, `quotedRateCents: 2590` while `get_contractor_market` reports
+`9`, `38.46`, `3930`. After an immediate 4-crew-day hire the briefing is still `22` while the
+market is `8`.
 
-## New since prior audit
+**Live chain.**
+`buildObservation` → `contractorBlock` (`src/farmbench/engine/observe-views.ts:8091`
+`contractorBookings`, `:8201` `quoteWeeksFor`, copies at `:8241`, `:8269`, `:8307`, `:8343`,
+`:8379`) → `contractorAdjustedRemainingPct` with `{ bookedCrewDays, contractorScore }` only
+(no `npcBookedSharePct`, no `bookedCrewDaysForWeek` markers).
 
-- **F1** (High): immediate bookings write no crew-day drawdown — the prior audit stated "repeated bookings are bounded" via `contractorAvailableCrewDays` and did not notice that the immediate path never persists a `contractor_booking` row. This is the most consequential current finding.
-- **F7** and **F8** (Low): public penalty-basis split and doc/helper overstatement.
+**Evidence.** `probes/probe-01-orientation-surfaces.seed1.out` →
+`baseline.observation` vs `baseline.market`; `afterImmediateHire.observation` vs
+`afterImmediateHire.market`.
 
-## Verified working (not findings)
+**Fix.**
+- Replace the local `contractorBookings` filter in the observation quote strips with
+  `contractorContext(state, service, weekIndex, clock.yearIndex)` (which includes the marker
+  drawdown and NPC share), and compute `availableCrewDays` through
+  `contractorAvailableCrewDays`.
+- Pass `clock.yearIndex` into every `contractorWeekQuote` call in `observe-views.ts`
+  (including the booking-row quote at `:8124`).
+- Publish `cancellationPct: CONTRACTOR_CANCELLATION_PCT` in the contractor block.
+- Add a test asserting observation and `get_contractor_market` agree on
+  `remainingCapacityPct` / `availableCrewDays` / `quotedRateCents` before and after an
+  immediate hire.
 
-- `bookContractor` rejects a request larger than available crew days and returns a **bookable** `nextAvailableWeek` via `nextWeekWithCapacityFor` (`contractor-capacity.ts:401–435`, `254–280`).
-- Reputation cannot create crews: `contractorAvailableCrewDays` takes the min of reputation-adjusted and physically-free floors (`contractor-capacity.ts:464–477`); `reputationAdjustedContractorCapacityPct` capped at 100 (535–547).
-- Future bookings accumulate drawdown per week and are bounded; multi-week bookings apportion quantity across weeks (`hire-contractor.ts:113–140`).
-- Same-field future window overlap refused (`WINDOW_OVERLAP`, `hire-contractor.ts:438–469`); whole acres enforced (349–372); caller `cancellationPct` must equal 0.25 (470–485); term count capped (486–495); 8-week horizon published and enforced (503–538).
-- Over-market offers cannot buy capacity; under-quote offers refused (`hire-contractor.ts:580–612`, `748–776`).
-- One uniform 25% penalty rule on locked cost across explicit cancellation, Night lapse/expiry/missed-window, and notices (`contractor-capacity.ts:123,480–500`; `machinery.ts:2006,1976`; `coop-system.ts:729–746,1166,1194,1274,1364`; `observe-views.ts:5493`; `observe-alerts.ts:2909–2970`).
-- Real field effects and cash settlement for harvest/spray/till/tiling immediate hires (`hire-contractor.ts:861–1210`); not notice-only.
-- Tools are registered and phase-admitted (`tools/registry.ts:189`; `tool-codes.ts:96–97`); `hire_contractor` is reachable in standard runs (`labour-management.ts:148–150`; gate at `registry.ts:1071–1073` only when `allowExternalLabor === false`).
-- Recorded-only bookings are disclosed (`workforce.ts:1326–1344`; `labor.ts:2126`), and Night settlement dedupes notices and guards obligations with once-keys (`coop-system.ts:1154–1155,780`).
+---
+
+## F4 — MEDIUM — Market quote price is not the rate `hire_contractor` charges
+
+**What.** `get_contractor_market`, `get_machinery_status` and `get_shared_market` publish
+`quotedRateCents` derived from the adjusted remaining capacity (NPC share + own bookings +
+standing), while `bookContractor` charges `contractorQuotedRateCents(quote.baseRateCents,
+quote.remainingCapacityPct)` — the seeded-only quote (`contractor-capacity.ts:429-432`).
+`tiling` is the exception: `tilingRatePerAcre` (`hire-contractor.ts:186`) charges the
+adjusted rate. For non-tiling services the published quote and the charge differ by ~1.5×.
+
+**Live chain.**
+`get_contractor_market` → `contractorMarketView` (`machinery.ts:446`) →
+`publishedRatePerAcreCents` with `adjusted`; `hire_contractor` → `bookContractor`
+(`contractor-capacity.ts:429`). `tilingRatePerAcre` (`hire-contractor.ts:186`).
+
+**Evidence.** `probe-01`: market `till` week 0 `quotedRateCents: 3930`; immediate hire
+`ratePerAcre: 2590`; after hire market `quotedRateCents: 4250`. `probe-02`: market
+`quotedRateCents: 5050` after bookings while the bookings were locked at 2590c/acre
+(103,600 / 40acres; 103,250 / 35acres ≡ 2950c/acre in week 1).
+
+**Fix.**
+- Pick one pricing authority. Preferred: pass the adjusted quote (or a resolved `rateCents`)
+  into `bookContractor` so the rate it charges matches the published `quotedRateCents`; then
+  remove the `tiling` rate special-case unless the multiplier is intended and documented.
+- Otherwise, stop displaying the adjusted rate as `quotedRateCents` in the read surfaces
+  and keep `adjustedRemainingCapacityPct` purely for capacity display.
+- Add a test asserting `hire_contractor`'s `ratePerAcre` equals the market's
+  `quotedRateCentsPerAcre` for every service, including after the NPC share and own
+  bookings have moved.
+
+---
+
+## F5 — MEDIUM — `cancellationPenaltyCents` is a published helper with no live caller
+
+**What.** `cancellationPenaltyCents` (`src/farmbench/engine/contractor-capacity.ts:522`) and
+`contractorCancellationPenaltyCents` (`:533`) are exported and re-exported on the public
+engine surface, but no production caller uses them. The live path uses
+`cancellationPenaltyFromCostCents` (`:535`) / `contractorBookingCancellationCents`
+(`coop-system.ts:811`) which delegate to `contractorForfeitureCents`
+(`contractor-terms.ts:20`). Tests import `cancellationPenaltyCents` only for parity.
+This is the "published helper with no live caller" defect class.
+
+**Live chain (what actually settles).**
+`cancel_contractor_booking` (`machinery.ts:2118`) → `cancellationPenaltyFromCostCents`
+(`machinery.ts:2138`) → `settleBookingForfeiture` (`coop-system.ts:808`) →
+`contractorBookingCancellationCents` (`coop-system.ts:811`) → `contractorForfeitureCents`
+(`contractor-terms.ts:20`).
+
+**Fix.**
+- Either delete `cancellationPenaltyCents` and `contractorCancellationPenaltyCents` (and
+  their public exports) or make them the single authority and update
+  `machinery.ts:2138`, `hire-contractor.ts:815` and `coop-system.ts:811` to call it.
+- Keep `CONTRACTOR_CANCELLATION_PCT` in `contractor-terms.ts` as the single published rate.
+
+---
+
+## F6 — LOW — Single-week refusals use the multi-week refusal reason
+
+**What.** The per-week capacity loop in the `bookOnly` path unconditionally returns
+`reason: 'multi-week booking window exceeds capacity in a later week'` even when the window
+covers one week (`weekCount === 1`).
+
+**Live chain.** `hire_contractor` future-window path, `hire-contractor.ts:590-631` (return
+at `:628`).
+
+**Evidence.** `probe-01` `publishedAvailabilityVsGate.result.data` (week 0 single-week window,
+`reason` names a "later week"); `probe-02` `contendedBooking.data`.
+
+**Fix.** Branch the message on `weekCount`: for one week, report
+`Contractor ${service} week ${week} has ${weekAvailable} crew-day(s) free but the booking
+needs ${neededCrewDays}`; reserve the "later week" text for `weekCount > 1`.
+
+---
+
+## F7 — LOW — `crewPoolStatus` (only via `get_worker_exposure`) reports seeded-only capacity
+
+**What.** `crewPoolStatus` (`src/farmbench/engine/workforce.ts:1391`) builds its current-week
+per-service rows from `contractorWeekQuote` only — no own-booking drawdown, no NPC share, no
+rate, no cancellation term. It is exposed only inside `get_worker_exposure`
+(`src/farmbench/tools/registry/labor.ts:2195`). Seed 1 reports `remainingCapacityPct:
+84.615` for `till` while the gate reports 38.46.
+
+**Live chain.** `get_worker_exposure` (`labor.ts:2158`) → `crewPoolStatus`
+(`workforce.ts:1391`); no other production caller (`rg "crewPool"` finds only this one).
+
+**Evidence.** `probe-01` `baseline.workerExposureCrewPool`.
+
+**Fix.** Compute `crewPoolStatus` from `contractorContext` (or delete it and surface the
+market view); if kept, add `availableCrewDays`, `quotedRateCents` and `cancellationPct` and
+call it from the Morning briefing or `get_action_capacity`.
+
+---
+
+## F8 — LOW — `get_shared_market` ignores immediate-hire markers and misattributes windows
+
+**What.** `sharedMarketReport` (`src/farmbench/tools/registry/foundation.ts:970`) sums
+`contractor_booking` rows where `item.weekIndex === weekIndex` (`:1005-1016`) rather than
+calling `bookedCrewDaysForWeek`. It therefore misses `hire_contractor_crew` and
+`custom_job_crew` markers and counts a multi-week window's whole crew-days in its first
+week.
+
+**Evidence.** `probe-01` `afterImmediateHire.sharedMarket` (booked 4) vs market (booked 8).
+
+**Fix.** Replace the local filter with
+`bookedCrewDaysForWeek(state, requestedService, weekIndex, state.clock.yearIndex)` and use
+`contractorAvailableCrewDays` for the published availability.
+
+---
+
+## F9 — LOW — Observation booking rows use a year-0 quote and only their own crew-days
+
+**What.** `observe-views.ts:8124` calls `contractorWeekQuote(seed, service, weekIndex)`
+without a year argument, and `:8142` computes the row's `remainingCapacityPct` from
+`bookedCrewDays: item.quantity` alone. In a multi-booking or next-year state the booking row
+quotes a different pool/availability than the gate.
+
+**Fix.** Pass `clock.yearIndex` and use the accumulated `bookedCrewDaysForWeek` for the
+week; or drop the row's `remainingCapacityPct` in favour of the shared week quote.
+
+---
+
+## F10 — LOW — Multi-week windows pass the window total to `bookContractor` for week 1
+
+**What.** The tool's pre-check splits a window's crew-days across weeks
+(`hire-contractor.ts:595-631`), but then calls `bookContractor` with the full `crewDays` for
+`startWeek` (`:633-645`). The mismatch is masked today by F2 (NPC share dropped); once F2
+is fixed, multi-week bookings can be falsely refused because the total is compared with the
+first week's availability.
+
+**Fix.** When F2 is fixed, call `bookContractor` per week with the per-week
+`neededCrewDays`, or pass a `bookedCrewDaysForWeek`/availability resolver that knows the
+window is split. Add a test with a window whose per-week shares fit but whose total exceeds
+one week's pool.
+
+---
+
+## F11 — INFO — Year-scale evidence is limited
+
+**What.** The committed `docs/reference/scripted-year-baseline.json` seed-1 attempt has no
+contractor fields (only outcome/NAV/profit/hash). A 365-day live dispatcher year is
+impractical here (~16 s per simulated day in this environment). Year-scale confidence rests
+on the source trace plus the fixed-seed short probes; see `verification.md`.
+
+**Fix (optional).** Extend the reference artifact with per-service contractor pool/booked/
+available metrics, booking counts, and forfeiture totals so the annual behaviour is pinned
+without re-running a live year per audit.

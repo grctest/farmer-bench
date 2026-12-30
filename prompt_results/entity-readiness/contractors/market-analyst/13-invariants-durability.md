@@ -1,66 +1,98 @@
-# Stage 13 - Invariants, guard paths and 365-day durability
+# Stage 13 — Invariants, guard paths and 365-day durability
 
-**Result: Partially functional.** The fee and signal paths keep the invariant hub
-green in the covered cases (committed test MA-01 asserts `assertStateInvariants`
-after a delivered signal), dates are 365-day safe across the year boundary, and
-the insufficient-cash/stale/duplicate guards fail safely. But the multi-crop
-request path trips the hub's duplicate-id rule (MA-101), bounded stores can
-desync (MA-103), the owner-hours counter grows without a seasonal reset (MA-102),
-and no fixed-seed 365-day run was executed, so terminal durability is not
-re-probed.
+## Question
 
-## Evidence matrix
+Does `assertStateInvariants` hold after advice, fee and sale, after `runTick`
+and across the year boundary? Do insufficient-cash, stale, wrong-phase and
+duplicate paths fail safely? Does a fixed-seed 365-day run using the analyst
+reach terminal state without harness faults or money minting?
 
-| # | Claim | Evidence class | Anchor | Verdict |
-|---|---|---|---|---|
-| 13.1 | `assertStateInvariants` is called by the hub after advice state is written; the committed MA-01 test asserts it does not throw after a delivered signal. | source-verified + committed-artifact | `src/farmbench/engine/state/invariants.ts` line 199; `tests/unit/entity-readiness/contractors-market-analyst.test.ts` lines 95-136 | Pass |
-| 13.2 | The fee leaves cash equal to the ledger balance and the ledger balanced; the sale path is unchanged by the advice multiplier except for the settled price. | source-verified | `src/farmbench/engine/state/invariants.ts` lines 247-251; `src/farmbench/engine/ledger.ts#assertLedgerBalanced` line 438 | Pass |
-| 13.3 | Date arithmetic is 365-day safe: `addInfoDays` wraps the year and `compareInfoDates` orders across it, so a day-365 request delivers in the next year. | source-verified | `src/farmbench/engine/info-state.ts` lines 307-357 | Pass |
-| 13.4 | `assertAdviceState` caps keys and pending at 24, requires unique keys and unique pending ids, and bounds request/read/last-signal dates and counters. | source-verified | `src/farmbench/engine/state/invariants-extra.ts` lines 1482-1561 | Pass |
-| 13.5 | The subject-blind pending id violates 13.4 for a legitimate pair of same-day crop requests; the dispatcher turns it into `VALIDATION_ERROR` rather than committing, and a direct `runTick` caller would throw. | source-verified | `src/farmbench/engine/market-advice.ts` lines 144-150; `src/farmbench/engine/state/invariants-extra.ts` lines 1491-1492; `src/farmbench/runner/dispatcher.ts` lines 1618-1639 | Fail (MA-101) |
-| 13.6 | `assertAdviceState` validates `lastPriceSignal` but not each `deliveredSignals` entry, does not validate `weatherSignalRequests`, and does not validate `readExpiresAt` on pending requests; a corrupted persisted entry can pass the hub. Consumers clamp/reject non-finite values, so it is not exploitable, but the invariant is incomplete. | source-verified | `src/farmbench/engine/state/invariants-extra.ts` lines 1482-1561; `src/farmbench/engine/market-advice.ts` lines 533-555 (finite guards) | Fail (MA-116, Low) |
-| 13.7 | Insufficient-cash fails safely: the paid read is refused on negative cash and the state is returned unchanged. | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 488-498; `tests/midfixes-contract-advice.test.ts` lines 88-100 | Pass |
-| 13.8 | Stale and duplicate paths fail safely: expired signals are refused at both `get_advice` and `sell_spot`, and duplicate same-day requests return the input state. | source-verified | `src/farmbench/engine/market-advice.ts` lines 484-508; `src/farmbench/tools/registry/markets-tool-sell-spot.ts` lines 162-172; `tests/unit/entity-readiness/contractors-market-analyst.test.ts` lines 227-236 | Pass |
-| 13.9 | `get_advice` is phase `*` in the registry, but it is non-read-only, so the dispatcher's night gate rejects a Night call with `PHASE_NOT_ALLOWED`; the sale rail enforces evening. Both are specific and recoverable. | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 239-242; `src/farmbench/tools/registry/markets-tool-sell-spot.ts` line 131; `lat.md/simulation.md` phase-clock section | Pass |
-| 13.10 | The owner-hours counter is validated non-negative but has no upper bound or annual reset, so it persists across the year boundary forever. | source-verified | `src/farmbench/engine/state/invariants-extra.ts` lines 1549-1560; `src/farmbench/engine/market-advice.ts` lines 165-169 | Fail (MA-102) |
-| 13.11 | A fixed-seed 365-day run using the analyst was **not** executed; terminal state, harness faults and money minting are not re-probed. Source shows no mint: the fee is an expense and the multiplier is bounded. | runtime-probed: none | operator constraint; `src/farmbench/engine/market-advice.ts` lines 533-555 | Not re-probed |
+## Result
 
-## Full trace
+Gate **Settled and durable: pass in source**. Gate **Repeatable: not
+re-probed** for the 365-day run. Evidence class: `source-verified`.
 
-1. **Public surface.** `get_advice` and the three consuming rails.
-2. **Registration/availability.** As stage 1.
-3. **Handler.** Returns a complete replacement state; the dispatcher validates it.
-4. **Engine mutation.** Bounded info state, cash, hours.
-5. **Scheduler/Night caller.** `advanceAdviceNight` runs inside the Night finance composer under `runTick`.
-6. **Persisted state and invariants.** The hub runs after every tick and every non-read-only call.
-7. **Observation/alert.** Expiry and stale-signal alerts.
-8. **Ledger/NAV settlement.** Balanced posting; cash mark.
-9. **Repeat across the year boundary.** `addInfoDays`/`compareInfoDates` handle the wrap; the hours seam does not reset.
+### Invariants covering analyst state
 
-## Findings in this stage
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants` is called
+  by `runTick` (`src/farmbench/engine/tick.ts`, default `validate: true`) and
+  on persisted reads.
+- `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertInfoNetworkExtendedState`
+  bounds `infoNetwork.subscriptions` (≤ 32 strings) and `adviceReads`
+  (≤ `MAX_ADVICE_READS = 16`), rejects duplicate read ids, and requires
+  non-empty `id`/`sourceId`/`topic`, finite `value`, finite non-negative
+  `errorBand`, bounded `minTempC` (−100..70) and valid calendar dates.
+- `src/farmbench/engine/state/invariants-extra.ts#assertAdviceState` bounds
+  `adviceRequestKeys` and `pendingAdviceRequests` (≤ 24), rejects repeated
+  keys, validates each pending/weather request (`pendingAdviceRequestInvalid`
+  plus a unique composite identity), validates `lastPriceSignal` and every
+  `deliveredSignals` entry (`priceSignalInvalid`), and enforces non-negative
+  integer/safe values on `adviceVisits`, `adviceOwnerHoursToday` and
+  `lastAdviceYearIndex`.
+- The ledger must balance (`assertLedgerBalanced`) and cash must equal
+  `finance.cashCents`; the analyst fee is a balanced two-leg posting and
+  `finance.cashCents` is rewritten from the ledger, so the invariant holds at
+  the same tick.
 
-- **MA-101 (High)** - duplicate pending id rejected by the hub.
-- **MA-102 (High)** - unbounded owner-hours seam.
-- **MA-103 (High)** - bounded stores can drop/desync.
-- **MA-116 (Low)** - advice sub-state (`deliveredSignals`, `weatherSignalRequests`, `readExpiresAt`) is not fully validated.
+### Guard paths
 
-## Gate summary
+| Path | Result | Evidence |
+|---|---|---|
+| Insufficient cash | `INSUFFICIENT_FUNDS` before ledger; state unchanged | `info-advice.ts` |
+| Owner-hour cap | `NO_OPERATOR` before ledger; state unchanged | `info-advice.ts` |
+| Duplicate request | `DUPLICATE_ADVICE_REQUEST` before ledger; state unchanged | `info-advice.ts` |
+| Stale read/signal | `STALE_ADVICE` before any mutation | `info-advice.ts`, `market-advice.ts` |
+| Wrong phase | impossible: `phase: '*'` | `isToolAvailableInPhase` |
+| Unknown source/topic/crop | specific codes before ledger | `info-advice.ts` |
+| Re-read delivered signal | pure read; state unchanged | `info-advice.ts` |
+| Sale with unknown/stale signal | `UNKNOWN_ID`/`STALE_ADVICE`; state unchanged | `markets-tool-sell-spot.ts` |
 
-| Gate | Verdict |
-|---|---|
-| Exposed | Pass |
-| Reachable | Pass |
-| Executed | Pass |
-| Effective | Partial |
-| Observable and recoverable | Partial |
-| Settled and durable | Partial |
-| Repeatable and economical | Not established |
+### Year boundary
 
-## Stage verdict
+- `addInfoDays` wraps day 365 to `{yearIndex: y+1, day: 1}`;
+  `compareInfoDates` compares absolute days, so a pending request due in the
+  new year resolves on its due date.
+- `resetAdviceVisitsForYear` 0-bases `adviceVisits` when the year changes;
+  `lastAdviceYearIndex` is validated as a non-negative safe integer.
+- No `advice` state is keyed only by bare `day` for a duplicate check: keys
+  include `yearIndex`.
 
-Partially functional. Covered states pass the hub and the date algebra is
-year-boundary correct, but the multi-crop id collision, the unbounded hours seam
-and the lossy bounded stores are durability defects, and no 365-day run was
-executed to prove terminal behavior.
+### 365-day durability
 
-Runtime status: **not re-probed** - no dispatcher probe, test run or live provider was authorized.
+- No live fixed-seed 365-day dispatcher run was executed in this pass, so
+  "reaches terminal state without harness faults" is **not** claimed as
+  `runtime-probed`.
+- Source-visible risk: the 24-entry pending/key caps (F3). A 365-day season
+  issuing more than 24 undelivered requests (all 13 topics in one day from
+  multiple sources, or many same-day reads) will silently evict earlier
+  requests while their fees remain posted.
+
+### Evidence matrix
+
+| Gate | Evidence | Class | Verdict |
+|---|---|---|---|
+| `assertStateInvariants` covers advice state | `assertInfoNetworkExtendedState`, `assertAdviceState` | source-verified | pass |
+| Invariants hold after fee | balanced postings, cash recomputed | source-verified | pass |
+| Invariants hold after sale | sale tool uses standard ledger posting | source-verified | pass |
+| Invariants hold after `runTick` | `tick.ts` default validate | source-verified | pass |
+| Year-boundary wrap | `addInfoDays`, `compareInfoDates` | source-verified | pass |
+| Guard paths fail safe | all guards precede ledger | source-verified | pass |
+| 365-day terminal run | not executed | — | not re-probed |
+
+## Trace record
+
+- Public tools: `get_advice`, `sell_spot`, `sign_marketing_contract`,
+  `price_hta`.
+- Handler: `infoAdviceToolEntries`; engine `market-advice.ts`.
+- Night caller: `finance-system.ts#advanceAdviceNight`.
+- Invariants: `state/invariants.ts#assertStateInvariants` →
+  `invariants-sensing-marketing-water.ts`,
+  `invariants-extra.ts#assertAdviceState`.
+- Evidence: `source-verified`; no runtime probe.
+
+## Status
+
+Invariant and guard coverage passes in source; the fixed-seed 365-day
+durability remains unprobed, and the pending/key cap is a latent durability
+defect (F3).
+

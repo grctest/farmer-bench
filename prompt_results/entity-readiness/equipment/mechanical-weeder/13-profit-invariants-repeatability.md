@@ -1,38 +1,41 @@
-# Stage 13 — Profit, invariants and repeatability
+# 13. Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable (source-only).** **Evidence class: source-verified for wiring; nothing runtime-probed.**
+## Scope anchor
 
-**Run frame recorded (not executed):** seed `'MW-AUDIT-7'`, ruleset `standard`, default 365-day opening, horizon 365 days / 4 phases / 1,460 ticks; a hypothetical second season would use the same seed with year index advanced. **No fixed-seed 365-day dispatcher run was performed** (operator forbids tests and runtime probes), so neither entity profitability nor terminal-state reachability is claimed.
+Reconcile a fixed-seed 365-day run through purchase/lease, diesel, attach/travel,
+service, breakdowns, parts, lay-up and resale against the weed/resistance state
+actually changed. Repeat a second season to prove condition, hours, service and
+seedbank memory persist; prove guard paths fail safely. Do not infer weeder
+profitability from scripted reference or one seed; report technical support and
+economic viability separately.
 
-## Evidence matrix
+## What current source establishes
 
-| Question | Status | Evidence (file / symbol / literal) | Class |
+| Area | Source authority | Result | Class |
 |---|---|---|---|
-| Purchase/lease, diesel, attach/travel, service, breakdowns, parts, lay-up, resale are all live cost seams | Pass | `buy_machine`/`lease_machine`, `refuel_machine`, `configure_machine`, `schedule_maintenance`, `repair_machine`, `lay_up_machine`, `sell_machine`/auction tools — all registered in `machineryToolEntries` and wired to engine authorities traced in stages 2–11 | source-verified |
-| Weed/resistance state actually changed by the loop | Pass | `mechanicalSeedbankAfter` (+ `advanceWeedSeedbank` freshness), `weedResistanceForOrder` stamp, `fieldMoaResistance` derived relief (`crop-operations.ts`, `agronomy.ts`) | source-verified |
-| Invariants and snapshots survive tick/phase/year boundary | Pass | `runTick` asserts invariants each tick (`engine/tick.ts` lines 83–90); post-invoke `assertStateInvariants` (`dispatcher.ts` line 1620); structural checks per domain (`invariants.md`) | source-verified |
-| Scoring counts relevant assets/liabilities | Pass | `scoreFarmRun` machinery bucket = sum of `machine.resaleValueCents`, forced haircut 0.75, dual holding/forced bases (`scoring.ts`) | source-verified |
-| Repeat season: condition/hours/service/seedbank memory persist | Pass (structural) | `MachineState` fields `engineHours`, `condition`, `odometerKm`, `lastServiceEngineHours`, `coldExposureCount` are persisted; `field.weedSeedbank`/`weedResistance` are field state; `runTick` advances across year boundary with invariants | source-verified |
-| Guard paths fail safely | Pass (static) | Stage 12 matrix; no runtime-fire | source-verified |
-| Fixed-seed 365-day run reaches terminal state without harness faults | **Not verifiable** | Requires an executed dispatcher/provider run; explicitly skipped | none |
-| Entity profitability | **Not verifiable** | Reference-year profitability is a committed artifact on other seeds (CHANGELOG notes only seed 3 profitable in the published artifact) and does not establish `mechanical_weeder` economics; no seed was run for this entity | none |
+| Cash/asset unity | `POST_VIA applyEffects` + `buyMachine/sellMachine` + `assertStateInvariants` | Cash and equipment move once; double purchase/duplicate sale guarded; invariants run per dispatcher mutation. | source-verified |
+| Persistence of condition/hours | `MachineState` (`condition`, `engineHours`, `odometerKm`, `lastServiceEngineHours`, `layUp*`, `coldStartRiskPct`, `mudWorkHours`) | Written by `applyMachineWear`, `applyMachineOdometer`, `runScheduledMaintenance`, `applyMachineLayUp`, `applyMachineColdExposure`; reads are state-derived. | source-verified |
+| Persistence of seedbank/resistance | `FieldState.weedSeedbank`, `FieldState.weedResistance`; `fieldMoaResistance` reads completed orders across years | Written at completion and validated by `invariants.ts`; over-winter memory survives year rollover (field history arrays exist in `field.zones`/`zoneHistories`). | source-verified |
+| Second-cycle repeatability | Same tools and states; `runTick` year rollover resets `layUpYearIndex` gating via `machineLaidUpForYear` year comparison and `repay`/expiry rules | The same loop is reachable in the next year; no one-shot asset flag blocks the weeder. | source-verified |
+| Economy (rough source arithmetic, not a probe) | 900000¢ new / 20250¢/mo lease; 6.1 m × 6 kph × 0.8 → ~7.2 ac/h; 40-acre field ≈ 5.5 h; diesel 120 + 15¢/L; reserve 5 L; service/repair quotes; 25% used-sale haircut + 3%/15000 auction | A single 900000¢ weeder on a 40-acre opening is economically marginal; a lease (20250¢/mo) is the cheaper trial. This is arithmetic, not a simulation result. | source-verified (arithmetic) |
+| Hashes/NAV | `scoring.ts#scoreFarmRun`, `collectRawSums`; golden hashes exist in `tests/golden` (not re-run) | Scoring counts machine resale or proceeds once; no runtime hash re-check in this pass. | source-verified / committed-artifact |
 
-## Complete trace / reconciliation checklist
+## Repeatability and invariants — current assessment
 
-A future authorized probe would reconcile, for seed `'MW-AUDIT-7'` standard opening:
+- **Invariants:** every dispatcher-mutating tool is followed by
+  `assertStateInvariants`; the field weed seedbank and resistance stamp have
+  explicit finite/bounds checks; machine condition and hours are bounded.
+- **Second season:** the weeder carries condition, engine hours, odometer,
+  service clock, mud hours and cold-exposure count into year 2; seedbank and
+  resistance persist on the field. The loop is re-enterable.
+- **Guard retry:** all listed guards are non-destructive and resumable
+  (stage 12 matrix).
+- **Runtime proof:** none. A fixed-seed 365-day dispatcher run was **not**
+  executed (no operator authorization). Therefore neither technical end-to-end
+  success nor profitability is claimed.
 
-1. Opening cash → `buy_machine` 900,000¢ debit (or `lease_machine` 20,250¢/month × 12) → verify single balanced ledger posting and one unique asset id.
-2. Each `weed` work order → attach 0.5 h + 8 kph travel → `areaRateAcH` from 6.1 m → diesel burn on the tractor at 120¢/L + 15¢ delivery, 5 L reserve → `machinery-system.ts` wear/condition write.
-3. Seedbank before/after per pass (`mechanicalSeedbankAfter`), resistance stamp / derived relief, `WEED_*` notice ids.
-4. Service at 100 h / 500 km, Night `machineMaintenanceCostCents` debit, breakdown rolls and repair quotes/downtime.
-5. Lay-up 8,500¢ once, 6-night cold-exposure cap, cold-start risk.
-6. Disposal via `sell_machine` or auction → condition/hours quote, 3% + 15,000¢ fees, 7,500¢ failed-sale fee, NAV asset-to-proceeds handoff.
-7. Assert `assertStateInvariants` after each call/tick and `scoreFarmRun` dual basis at terminal.
+## Verdict
 
-Steps 1–7 are all source-wired; none was executed. Technical support and economic viability are reported separately: **technical support = substantial/functional**, **economic viability = not established** (and the used-unit NAV gap in **MW-USED-NAV** is a concrete economic caveat that a future probe should quantify rather than assume away).
-
-## Findings for this stage
-
-No new finding. The two open findings (MW-USED-NAV, MW-NO-WEEDER-CALIBRATION) and the two low notes (MW-DOUBLE-BOOK-CODE, MW-RESISTANCE-PERSISTENCE) are listed in [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to [index](README.md).
+**Partially functional (source-verified)**: the state/invariant/repeatability
+mechanisms exist, but the fixed-seed 365-day run and second-season probe were
+not performed, so runtime success and economic viability remain unverified.

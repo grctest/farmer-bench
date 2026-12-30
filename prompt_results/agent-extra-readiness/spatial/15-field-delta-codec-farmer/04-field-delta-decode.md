@@ -1,63 +1,46 @@
-# Stage 4 — Field delta decode
+# 04 — Field delta decode
 
-**Question (prompt §3.4):** does replay restore a byte-identical raster without
-mutating the base, rejecting geometry mismatches?
+**Stage question:** does replay restore a byte-identical raster without mutating the base, rejecting geometry mismatches?
 
-## Docs consulted
+**Outcome: pass on the decoder itself; one restore path skips it.** `decodeFieldDelta` is defensive, non-mutating and byte-exact. However, only the diagnostic `restoreGridSnapshotsForReplay` overlays deltas; session resume (`createSession` with `gridSnapshots`) restores the base rasters only.
 
-- `lat.md/spatial-internals.md#Delta encoding` — `decodeDelta` verifies `checksumV2`,
-  rejects unsorted/out-of-range ids and payload-length mismatches, overlays onto a
-  copy; `decodeFieldDelta` treats `chunkLens` as authoritative for edge chunks.
-- `lat.md/spatial-internals.md#Grid IO` / `spatial-realism.md#Grid snapshots` —
-  restore requires `checksumV2`; a missing/mismatched one throws.
+## Evidence
 
-## What works
+### Probe 03 — defensive decode (`runtime-probed`)
 
-- `src/farmbench/engine/spatial/grid-tick.ts#decodeFieldDelta:2163-2212`:
-  - requires `kind === 'grid-chunk-delta-v1'` (:2168-2170);
-  - requires `base.length === record.cells === grid.cells` (:2171-2173);
-  - requires `gridChunks.length === chunkLens.length` (:2174-2176) and
-    `cellsPerChunk === delta.chunkCells` (:2177-2179);
-  - walks chunk ids and rejects non-integer, non-ascending, out-of-range ids and
-    any `chunkLens` entry that disagrees with `chunkCellRange` geometry
-    (:2180-2201) — hardened since the prior audit;
-  - decodes into a fresh `Float32Array(total)` via `decodeDelta` (:2202-2203),
-    copies `base` into `out` and overlays packed cells, returning `out`
-    (:2204-2211). The supplied base is never mutated.
-- `snapshot-delta.ts#decodeDelta:121-182` re-sorts/validates ids, checks payload
-  byte length against the chunk spans, verifies FNV `checksum` and `checksumV2`,
-  and overlays exact little-endian Float32 values onto a copy (:137-181).
-- Committed evidence: `tests/unit/engine/grid-audit-fixes.test.ts#GRID-07:558-618`
-  checks `decodeDelta` rejects unsorted ids / bad `checksumV2` / bad payload and
-  that `decodeFieldDelta` rejects reversed chunk ids;
-  `tests/unit/engine/p1-spatial-realism.test.ts:203-243` decodes a non-contiguous
-  dirty-chunk set byte-for-byte at 1/5/10 m.
+Command: `bun /tmp/probe-field-delta.ts` and `bun /tmp/probe-delta2.ts`.
 
-## What is broken or missing
+```
+DECODE  {"baseMutated":false,"decodedDiffers":false,"cells":161800}
+DECODE_BAD_LEN throws: delta base length mismatch
+DECODE_BAD_GEOM throws: delta base length mismatch
+GEOM_MISMATCH throws: delta chunk geometry mismatch alt 809 200 orig 200 809
+CORRUPT throws: delta payload length does not match its chunks
+DELTA_EQ_BASE true
+```
 
-- **`decodeFieldDelta` is reached from a real session only via the plain CLI
-  replay, not via session resume** (M2, stage 7). Its live caller is
-  `persistence/grid-snapshots.ts#restoreGridSnapshotsForReplay:246`, whose live
-  caller is `cli/commands/replay.ts#runReplay:356`. `createSession` /
-  `runReplayResume` bypass it.
-- **The delta is not load-bearing (M3).** In the replay path the overlay is applied
-  to a base that already holds the complete final raster (stage 5), so
-  byte-identity of the decoded raster is guaranteed by the base, not by the delta.
-  A no-op delta would still restore identically; a wrong delta would be caught only
-  because `assertRestoredGridChecksum` (`grid-snapshots.ts:163-202`) compares the
-  overlaid raster's `checksumV2` with the record's full-base `checksumV2`.
-- The outer `GridChunkDelta` header (`gridChunks`, `chunkLens`) is validated
-  geometrically inside `decodeFieldDelta` but has no checksum of its own there; it
-  is authenticated only by the SQLite `record_hash` on the persisted record
-  (`grid-snapshots.ts:56-64,101-113`). This is acceptable for the persistence path
-  and is substantially resolved versus the prior audit (which called the header
-  unauthenticated).
+- `decodeFieldDelta` produced a new `Float32Array` and never mutated the base; for a snapshot whose base is intact, the overlay equals the base byte-for-byte (`DELTA_EQ_BASE true`).
+- A grid with the same cell count but a different shape (809×200 vs 200×809) is rejected with `delta chunk geometry mismatch`; a wrong base length is rejected with `delta base length mismatch`; a truncated payload is rejected with `delta payload length does not match its chunks`.
 
-## Fix
+### Probe 04 — replay checksum (`runtime-probed`)
 
-- Route session resume through `restoreGridSnapshotsForReplay` (M2).
-- Store the base raster with dirty-chunk cells blanked so `decodeFieldDelta` is the
-  sole source of those values, and assert in `restoreGridSnapshotsForReplay` that
-  the delta actually changed the base before trusting `checksumV2` (M3).
+Command: `bun /tmp/probe-field-delta.ts`, `bun /tmp/probe-delta2.ts` (`restoreGridSnapshotsForReplay` after tick 1 and after 2 days).
 
-**Evidence label:** source-verified + committed-artifact (test inventory).
+```
+REPLAY_TICK1 {"checksum":"b657016d","live":"b657016d","match":true,"deltaStats":{"F-001":{"layers":18,"chunks":936,"cells":2912400}}}
+REPLAY {"checksum":"c0730ab2","liveChecksumBefore":"c0730ab2","match":true,"restored":["F-001"]}
+```
+
+### Source trace (`source-verified`)
+
+- `src/farmbench/engine/spatial/grid-tick.ts#decodeFieldDelta` checks `kind`, base/grid length, chunk/lens length agreement, `cellsPerChunk` vs `delta.chunkCells`, strictly sorted in-range chunk ids, and per-chunk `chunkCellRange(...).rows * cols === chunkLens[i]`; then `decodeDelta` over the packed vector and copies out of the base.
+- `src/farmbench/engine/spatial/parallel/snapshot-delta.ts#decodeDelta` rejects unsorted ids, verifies payload byte length and FNV checksum, and requires `checksumV2`; it copies the base before overlaying.
+- `src/farmbench/persistence/grid-snapshots.ts#restoreGridSnapshotsForReplay` restores the base via `restoreFieldGrid`, then for each persisted layer delta calls `decodeFieldDelta` and `.set(...)`s the result, then `assertRestoredGridChecksum` recomputes `gridSnapshotChecksumV2` over the overlaid layers and compares with `record.checksumV2`.
+- **Divergence (F-01):** `src/farmbench/runner/dispatcher.ts#createSession` restores via `for (const {seed, record} of options.gridSnapshots ?? []) restoreFieldGrid(record, seed, gridWorld)` — no `decodeFieldDelta`. `src/farmbench/cli/commands/replay.ts` uses this path for `--resume` (lines ~268, ~377) while using `restoreGridSnapshotsForReplay` only for the `run_replay` report. Because the base rasters are currently full, resume still agrees; if F-02's pruning is ever implemented as documented, resume would silently restore stale cells and the mismatch would be caught only by the diagnostic report.
+
+## Works / broken / fix
+
+- **Works:** byte-exact decode, non-mutating base, strict geometry/ordering/length/checksum validation, checksumV2 overlaid verification in the diagnostic path.
+- **Broken (F-01):** `createSession` resume never applies persisted deltas; there is no single shared `restoreGridRecord` used by both paths.
+- **Fix:** add `restoreGridRecord(record, seed, world)` that restores the base, overlays each delta, and verifies `checksumV2`; call it from both `createSession` and `restoreGridSnapshotsForReplay`. If the base is intentionally full, delete the dead delta overlay in `restoreGridSnapshotsForReplay` and document that the delta is advisory.
+

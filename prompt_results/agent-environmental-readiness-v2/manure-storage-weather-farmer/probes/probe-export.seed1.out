@@ -1,0 +1,67 @@
+{
+  "seed": "1",
+  "sell": {
+    "code": "OK",
+    "data": {
+      "id": "HAUL-0-1-0",
+      "priceCentsPerKg": 2,
+      "priceSource": "catalog",
+      "freightCents": 925,
+      "revenueCents": 2000,
+      "netProceedsCents": 1075
+    },
+    "cashDelta": 1075,
+    "levelAfterSell": 4000,
+    "mintedLot": {
+      "id": "L-MANURE-0-1-0",
+      "productId": "manure",
+      "quantity": 1000,
+      "unit": "kg",
+      "valueCents": 0,
+      "saleSettled": true
+    }
+  },
+  "bulkSale": {
+    "code": "OK",
+    "data": {
+      "inventoryLotId": "L-MANURE-0-1-0",
+      "productId": "manure",
+      "revenueCents": 0,
+      "saleSettled": true
+    },
+    "cashDelta": 0,
+    "lotAfterBulk": {
+      "id": "L-MANURE-0-1-0",
+      "productId": "manure",
+      "quantity": 0,
+      "unit": "kg",
+      "valueCents": 0,
+      "saleSettled": true
+    }
+  },
+  "repeatBulkSale": {
+    "code": "ALREADY_SETTLED",
+    "data": {
+      "inventoryLotId": "L-MANURE-0-1-0",
+      "reason": "haul sale already settled"
+    }
+  },
+  "haul": {
+    "code": "OK",
+    "data": {
+      "id": "HAUL-0-1-1",
+      "priceCentsPerKg": 2,
+      "priceSource": "catalog",
+      "freightCents": 925,
+      "revenueCents": 0,
+      "netProceedsCents": -925
+    },
+    "cashDelta": -925,
+    "mintedLot": null
+  },
+  "annualCap": {
+    "capCode": "RECORD_CAP_EXCEEDED",
+    "haulsThisYear": 24,
+    "facilityLevel": 3478
+  }
+}

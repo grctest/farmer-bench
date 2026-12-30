@@ -1,57 +1,177 @@
-# Verification record — crew-development farmer
+# Verification
 
-## What was and was not executed
+Static re-verification on 2026-12-29 against the current `src/`, `lat.md/`, `README.md` and `CHANGELOG.md`. No runtime probe was run; no test was executed.
 
-| Activity | Status |
+## Run context recorded before evidence
+
+| Field | Value |
 |---|---|
-| Read required design docs (`lat.md/*.md` non-test, root `README.md`, `CHANGELOG.md`) | Done; `lat.md/tests/**`, `.cache/**`, `plans/`, `deferred/` excluded |
-| Source-first finding formation before consulting prior audits | Done; prior sibling report read only after current findings were formed |
-| Static reads/greps of registries, engines, invariants, ledger, scoring, observation, dispatcher, tool-code tables | Done |
-| `bun test`, `npm test`, check chain, CI | **Not run** (operator constraint) |
-| Fixed-seed public-dispatcher probe | **Skipped** (operator constraint; no explicit authorization) |
-| Live model provider / LLM API | **Not invoked** |
-| Source / catalog / config / `lat.md` modification | **None** |
-| Runtime 365-day season, NAV/terminal state, profitability | **Not observed** — no runtime-probed claims in this report |
+| Seed | `--seed 1` (proposed only; not executed) |
+| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts`) |
+| Opening | day 1, morning, year 0; cash 10,000,000c; `F-001` 40 ac; 10 machines; 0 workers |
+| Active domains | `farm`, `livestock`, `machinery`, `storage` |
+| Horizon | 365 days / 1,460 ticks, 4 phases/day |
 
-Consequently: source-derived arithmetic can and does establish defects (unregistered code → `HARNESS_ERROR`; dead `equipment_operation` gate; description-filtered schema keys; no interval guard in `runDutyRound`), but no stage is claimed to succeed at runtime. Where a stage is marked "Fully functional" it means all applicable static gates pass, not that a seeded run was replayed.
+## Source symbol anchors (all present, exported, live-called)
 
-## Evidence classes used
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/tools/registry/workforce.ts#workforceToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry/labor.ts#laborToolEntries` | yes | yes | yes | 5 |
+| `src/farmbench/tools/registry/labor-training.ts#laborTrainingToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry/labor-performance.ts#laborPerformanceToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry/delegation.ts#delegationToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/engine/workforce.ts#WORKER_SPECIALTIES` | yes | yes | yes | 23 |
+| `src/farmbench/engine/workforce.ts#setWorkerSpecialty` | yes | yes | yes | 4 |
+| `src/farmbench/engine/workforce.ts#attemptCertification` | yes | yes | yes | 6 |
+| `src/farmbench/engine/workforce.ts#setSpendLimit` | yes | yes | yes | 3 |
+| `src/farmbench/engine/workforce.ts#withinSpendAuthority` | yes | yes | yes | 8 |
+| `src/farmbench/engine/workforce.ts#setStandingDuty` | yes | yes | yes | 3 |
+| `src/farmbench/engine/workforce.ts#advanceStandingDuties` | yes | yes | yes | 5 |
+| `src/farmbench/engine/workforce.ts#workerSkillFactor` | yes | yes | yes | 9 |
+| `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS` | yes | yes | yes | 2 |
+| `src/farmbench/engine/workforce.ts#equipmentOperationSafetyGate` | yes | yes | yes | 3 |
+| `src/farmbench/engine/workforce.ts#delegatedJobCostCents` | yes | yes | yes | 5 |
+| `src/farmbench/engine/labour-management.ts#trainWorker` | yes | yes | yes | 4 |
+| `src/farmbench/engine/labour-management.ts#hireMarketCandidate` | yes | yes | yes | 7 |
+| `src/farmbench/engine/labour-management.ts#hireMarketPoolSize` | yes | yes | yes | 6 |
+| `src/farmbench/engine/labour-management.ts#hireSurgeMultiplier` | yes | yes | yes | 8 |
+| `src/farmbench/engine/labour-ramp.ts#onboardingRampDays` | yes | yes | yes | 7 |
+| `src/farmbench/engine/crew-morale.ts#moraleBand` | yes | yes | yes | 7 |
+| `src/farmbench/engine/crew-morale.ts#resignationRisk` | yes | yes | yes | 21 |
+| `src/farmbench/engine/worker-performance.ts#advanceWorkerPerformanceNight` | yes | yes | yes | 3 |
+| `src/farmbench/engine/worker-performance.ts#performanceScore` | yes | yes | yes | 19 |
+| `src/farmbench/engine/worker-performance.ts#DEFAULT_PERFORMANCE_SCORE` | yes | yes | yes | 2 |
+| `src/farmbench/engine/worker-performance.ts#delegationQuality` | yes | yes | yes | 7 |
+| `src/farmbench/engine/worker-performance.ts#DEFAULT_DELEGATION_QUALITY` | yes | yes | yes | 2 |
+| `src/farmbench/engine/worker-performance.ts#coachWorker` | yes | yes | yes | 3 |
+| `src/farmbench/engine/worker-performance.ts#warnWorker` | yes | yes | yes | 3 |
+| `src/farmbench/engine/worker-performance.ts#setAutonomyPolicy` | yes | yes | yes | 3 |
+| `src/farmbench/engine/task-assignments.ts#reliabilityScoreFor` | yes | yes | yes | 10 |
+| `src/farmbench/engine/task-assignments.ts#DEFAULT_RELIABILITY_SCORE` | yes | yes | yes | 6 |
+| `src/farmbench/engine/task-assignments.ts#gradeTaskWork` | yes | yes | yes | 4 |
+| `src/farmbench/engine/task-assignments.ts#rollWorkerReliabilityNight` | yes | yes | yes | 3 |
+| `src/farmbench/engine/delegation.ts#delegateWorkOrder` | yes | yes | yes | 3 |
+| `src/farmbench/engine/delegation.ts#advanceDelegationNight` | yes | yes | yes | 6 |
+| `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` | yes | yes | yes | 2 |
+| `src/farmbench/engine/labor-system.ts#createLaborSystem` | yes | yes | yes | 5 |
+| `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` | yes | yes | yes | 28 |
+| `src/farmbench/engine/scheduler/index.ts#runScheduler` | yes | yes | yes | 6 |
+| `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` | yes | yes | yes | 25 |
+| `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | yes | yes | yes | 11 |
+| `src/farmbench/engine/state/invariants-extra.ts#assertStandingDutiesState` | yes | yes | yes | 3 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 34 |
+| `src/farmbench/runner/conduct.ts#deriveConductProfile` | yes | yes | yes | 7 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | 43 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 30 |
 
-- **source-verified** — derived from current files/symbols read in this audit. Used for all findings and for gate verdicts.
-- **committed-artifact** — `docs/reference/tools/labor-4.json` (exported provider schema for the labour tool slice) and `src/farmbench/tools/input-schema-fallbacks.json` (generated key table). Dated evidence that corroborates the source-derived schema-filter conclusion; not proof of runtime.
-- **historical** — prompt inline "Current implementation notes" and the sibling `large-crew-multi-foreman-farmer` report. Used only as leads; every lead was re-derived from current source.
-- **runtime-probed** — none.
+## Live-caller check for every helper named by the prompt
 
-## Static checks performed
-
-1. **Registry uniqueness / visibility / schema:** `TOOL_REGISTRY` assembly (`tools/registry.ts:844-905`), `TOOL_BY_NAME` duplicate throw (`:908`), `providerVisibleTools` (`:968`), `availableToolsForState` (`:1054-1088`), `exportToolSchemas` (`:1157-1217`), generated-schema narrowing (`mutationToolArgKeys:392-413`, `readToolArgKeys:346-389`), alias mirroring (`registry-types.ts#TOOL_ARG_ALIASES:270`, `#normalizeToolArgKeys:355-402`), dispatcher application (`dispatcher.ts:1361-1362`). Confirmed `laborTrainingToolEntries` is nested in `laborToolEntries` (`labor.ts:2261`) and not double-registered at the root.
-2. **Registry action/alias/prerequisite checks:** `workforce.ts` single entry actions `hire/roster/spray_duty/run_round/gaps/spend_limit/specialty/status/certify`; `labor-training.ts` `train_worker`; `labor-performance.ts` `coach_worker/warn_worker/set_autonomy_policy/get_worker_performance`; `delegation.ts` ten entries with employed-worker and external-labor predicates.
-3. **Live callers of named helpers:** grep across `src/farmbench` for `withinSpendAuthority`, `setWorkerSpecialty`, `workerSkillFactor`, `advanceStandingDuties`, `attemptCertification`, `setStandingDuty`, `dutyHoursForWorkerOnDay`, `delegatedJobCostCents`, `evaluateWorkSafety`, `certifiedRateMultiplier`, `ppeHazardFactor`, `advanceWorkerPerformanceNight`, `rollWorkerReliabilityNight`, `applyCropWorkOrderCompletion`. All except `evaluateWorkSafety`'s `equipment_operation` branch have live callers; see CD-02.
-4. **Units and integer/cents discipline:** `delegatedJobCostCents` returns cents (`workforce.ts:75-89`), `withinSpendAuthority` compares cents to `spendLimitCents` (`:977-988`); both delegation and activation pass the same cents figure. Worker IDs, duty IDs, completion IDs and notice IDs are deterministic with collision guards (`nextDutyCompletionId`, `uniqueNoticeId`, `allocateWorkOrderId`).
-5. **Night ordering:** `runNightDomainPasses` (`labor-system.ts:520-559`) runs `advanceDelegationNight` → `rollWorkerReliabilityNight` → `advanceWorkerPerformanceNight`; hired path closes delegation at `:649` before pay settlement at `:959-983`; both owner-only and hired paths call `runNightDomainPasses` at Night (owner path at `:628-634`, hired at `:1174`).
-6. **Settlement and invariants:** `postLedgerEntry` balanced-posting rule; `accountBalanceCents` cash recomputation; `pay_payroll` one-shot accrual clearing (`labor-payroll.ts:149-207`); `assertStandingDutiesState` (`invariants-extra.ts:1744-1800`) reached from `assertStateInvariants` (`invariants.ts:156`); `computeNav` obligations include `wagesPayableCents` (`scoring.ts:1554-1584`); `deriveConductProfile` includes `delegationQualityPct` (`conduct.ts:394,427,490`).
-7. **Result-code registration:** emitted literals from workforce/delegation handlers cross-checked against `src/farmbench/tools/tool-codes.ts`; `AUTHORITY_EXCEEDED` is the only unregistered emitted code found (`tool-codes.ts` has no occurrence; `workforce.ts:892` emits it), which is CD-01. `CERT_RETRY_COOLDOWN`, `CERT_EXAM_FAILED`, `APPROVAL_REQUIRED`, `SPECIALTY_REQUIRED`, `SKILL_TOO_LOW`, `WORKER_NOT_EMPLOYED`, `UNKNOWN_WORKER` are registered.
-8. **Year-boundary arithmetic:** duty intervals, exam cooldown, hire-market week, contract/notice dates use `yearIndex*365 + day` / `absoluteRunDay`, so they do not reset or overflow at day 365 (`workforce.ts:709,864,1063`; `calendar.ts#absoluteRunDay`).
-
-## Stage gate summary
-
-| Stage | Verdict | Blocking / limiting findings |
+| Helper | Live caller(s) | Result |
 |---|---|---|
-| 1 Orientation | Fully functional | none |
-| 2 Specialties | Partially functional | CD-05 |
-| 3 Certification & training | Partially functional | CD-02 |
-| 4 Spend authority | Partially functional | CD-01, CD-10 |
-| 5 Rosters | Partially functional | CD-04, CD-08, CD-13 |
-| 6 Scores | Partially functional | CD-03 |
-| 7 Profit | Not verifiable (technical support partial) | CD-09; no runtime artifact |
+| `WORKER_SPECIALTIES` | `isWorkerSpecialtyId`, `setWorkerSpecialty`, `setSprayStandingDuty`, `operatorQualifiedForOperation`, `careTaskBlocker` | live |
+| `setWorkerSpecialty` | `manage_workforce` action `specialty` and `hire` | live |
+| `attemptCertification` | `manage_workforce` action `certify`; `train_worker` cert branch | live |
+| `setSpendLimit` | `manage_workforce` action `spend_limit` | live |
+| `withinSpendAuthority` | `delegateWorkOrder` (manager + worker); `operatorQualifiedForOperation` (dispatch/activation) | live |
+| `setStandingDuty` | `manage_workforce` action `roster` | live |
+| `advanceStandingDuties` | `advanceDelegationNight` → `createLaborSystem` (hired and owner-only) | live |
+| `workerSkillFactor` | `crop-completion-harvest.ts` harvest settlement; `assign_task`; milking skill factor | live |
+| `trainWorker` | `train_worker` handler | live |
+| `hireMarketCandidate` / `hireMarketPoolSize` / `hireSurgeMultiplier` | `hire_worker`, `get_hire_market` | live |
+| `onboardingRampDays` | `hire_worker` response; `onboardingHoursFactorForWorker` → `capacityResourcesForState` | live |
+| `moraleBand` / `resignationRisk` | `workerPerformanceReport`; Night quit lottery in `createLaborSystem` | live |
+| `advanceWorkerPerformanceNight` | `runNightDomainPasses` (`labor-system.ts`) | live |
+| `performanceScore` | `gradeTaskWork`, `workerSkillFactor`, `taskReviewScore`, `coachWorker`/`warnWorker`/`setAutonomyPolicy` | live |
+| `delegationQuality` | `taskReviewScore`, `workerPerformanceReport`, `runner/conduct.ts#deriveConductProfile` | live |
+| `coachWorker` / `warnWorker` / `setAutonomyPolicy` | `laborPerformanceToolEntries` | live |
+| `reliabilityScoreFor` | `planChore`/`gradeTaskWork`; `rollWorkerReliabilityNight`; `workerPerformanceReport` | live |
+| `gradeTaskWork` | `planChore` → `assign_task` (`workQuality`) | live |
+| `rollWorkerReliabilityNight` | `runNightDomainPasses` | live |
+| `delegateWorkOrder` | `delegate_work_order` handler | live |
+| `advanceDelegationNight` | `createLaborSystem` (both paths) and `runNightDomainPasses` | live |
+| `createLaborSystem` | tick system registry (`name: 'labor'`) | live |
+| `operatorQualifiedForOperation` | `runScheduler`, `activateOperationWorkOrder`, `scheduler` tool, observation (`qualifiedOperations`, `parlorQualified`), delegation | live |
+| `runScheduler` | `createSchedulerSystem` | live |
+| `capacityResourcesForState` | `createSchedulerSystem`, `get_action_capacity`, `runScheduler` | live |
+| `applyCropWorkOrderCompletion` | `scheduler/index.ts` (≈2706), `hire-contractor`, `custom-job-market`, `coop-system` | live |
+| `assertStandingDutiesState` | `assertStateInvariants` (`invariants.ts`, domain `standing duties`) | live |
+| `buildObservation` | provider loop + observation tools | live |
+| `deriveConductProfile` | result assembly (`runner/results.ts`) | live |
+| `postLedgerEntry` | every money path | live |
+| `computeNav` | scoring | live |
+| `assertStateInvariants` | `tick.ts#runTick` | live |
+| `MAX_SPEND_AUTHORITY_CENTS` | `setSpendLimit` | live |
+| `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` | `verifyTask` override branch | live |
 
-## Separate verdicts
+## Exported provider schemas (read-only introspection, no dispatch)
 
-- **Technical support:** Partially functional. The worker-record loop has live handlers, callers, persisted seams, ledger posting, invariant coverage and observations. Two High findings (CD-01, CD-02) and seven Medium findings limit specific controls.
-- **Economic viability:** Not verifiable. No fixed-seed crew season was run and no persona-specific committed profitability artifact exists. Source arithmetic (hire 5,000c + surge, training 12,500c/+0.1 skill, exam 6,000c at 0.7 base pass, 6% comp premium, output multiplier ≤ ~1.1) shows the levers exist but cannot show a positive margin. Seed 1 or the generic reference year is not evidence for this persona.
+Read via `exportToolSchemas()` from `src/farmbench/tools/registry.ts` (a module import, not a dispatcher invocation — no fixed-seed probe, no model call):
 
-## Open questions (require runtime or operator action)
+| Tool | Provider-facing keys of interest present |
+|---|---|
+| `manage_workforce` | `action`, `task`, `chore`, `duty`, `assignees`, `intervalDays`, `duty_id`, `herd_id`, `field_id`, `worker_id`, `limit_cents`, `specialty`, `certification`, `cert` |
+| `train_worker` | `worker_id`, `certification`, `cert` |
+| `get_worker_performance` | `worker_id` (read-only, phase `*`) |
+| `set_autonomy_policy` | `worker_id`, `reviewThreshold`, `autoVerify` |
+| `delegate_work_order` | `work_order_id`, `worker_id`, `manager_id` |
+| `verify_task` | `task_id`, `outcome`, `reviewer_id` |
+| `get_hire_market` | `season_phase`, `index` |
+| `pay_payroll` | `amount_cents` |
 
-1. Does a seed-1 crew-development season actually reach day 365 with zero harness errors once CD-01 is fixed and the rotation args are advertised? Not testable under the no-test constraint.
-2. What is the realized margin of training/specialty/certification spend against added harvest value for this persona? Requires a committed fixed-seed reference run with a labour-cost decomposition.
-3. Are there other emitted-but-unregistered tool codes outside the workforce slice? Only the workforce/delegation slice was cross-checked; a repo-wide sweep was out of scope.
+Notes: snake_case aliases are the provider spelling; camelCase aliases remain accepted at dispatch (`normalizeToolArgKeys`). `verify_task.outcome` is a closed `ok|bad` enum enforced by the tool description and the engine (`VALIDATION_ERROR` for anything else).
+
+## Tool registration inventory (no duplicates, no placeholders)
+
+| Tool | Domain | Phase | Available predicate | Placeholder |
+|---|---|---|---|---|
+| `manage_workforce` | labor | M/A/E | none | no |
+| `train_worker` | labor | M/A/E | none | no |
+| `coach_worker` | labor | M/A/E | none | no |
+| `warn_worker` | labor | M/A/E | none | no |
+| `set_autonomy_policy` | labor | M/A/E | none | no |
+| `get_worker_performance` | labor | `*` | none | no |
+| `hire_worker` | labor | M/A/E | `externalLaborAllowed` | no |
+| `get_hire_market` | labor | `*` | none | no |
+| `pay_payroll` | labor | M/A/E | none | no |
+| `rest_worker` | labor | M/A/E | employed worker exists | no |
+| `promote_worker` | labor | M/A/E | none | no |
+| `delegate_work_order` | labor | M/A/E | external labor allowed + employed worker | no |
+| `verify_task` | labor | M/A/E | employed worker | no |
+| `assign_report` | labor | M/A/E | employed worker | no |
+| `get_org_chart` | labor | `*` | none | no |
+| `get_task_queue` | labor | `*` | none | no |
+| `get_delegation_status` | delegation | `*` | none | no |
+
+`TOOL_BY_NAME` is a frozen index that throws on duplicate registration; exporting the schema table returned exactly one row per name above.
+
+## Key source-verified state findings
+
+| Claim | Where | Result |
+|---|---|---|
+| Spend limit ceiling | `workforce.ts#setSpendLimit` | `AUTHORITY_EXCEEDED` above 10,000,000 |
+| Equipment safety certificate is enforced | `scheduler/index.ts#operatorQualifiedForOperation`; `registry-work-order-activation.ts` | `equipment_training` required; CW-02 resolved |
+| Duty completion id uniqueness | `workforce.ts#nextDutyCompletionId` | `uniqueNoticeId` keyed by year/day/duty |
+| Night guard prevents same-day re-completion | `workforce.ts#advanceStandingDuties` | `now - last < intervalDays` skip |
+| Night order (delegation → reliability → performance) | `labor-system.ts#runNightDomainPasses` | delegation closes tasks first |
+| Payroll settles only via tool | `labor-payroll.ts`; `labor-system.ts` | Night accrues, quotes; `pay_payroll` debits |
+| Withheld pay in NAV | `scoring.ts` | `wagesPayableCents` + `withheldPayCents` once |
+| `APPROVAL_REQUIRED` hint | `tools/registry/delegation.ts` | `set_autonomy_policy` (wrong — CW-04) |
+| Manual run round has no cadence guard | `workforce.ts#runDutyRound` | CW-06 |
+| `train_worker` cert branch vs description | `labor-training.ts` | CW-08 |
+
+## lat.md references resolved
+
+`lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/machinery-labor.md`, `lat.md/community-welfare.md`, `lat.md/environmental-systems.md`, `lat.md/scheduler.md`, `lat.md/finance.md`, `lat.md/compliance-trade.md`, `lat.md/tool-domains.md`, `lat.md/lat.md`, `lat.md/provenance-integrity.md` — all present and read (2026-12-29). Not read: `lat.md/tests/**`, `lat.md/.cache/**`, `plans/`, `deferred/`.
+
+## Summary
+
+- Anchors checked: 49 (47 prompt anchors + 2 new symbols)
+- Missing anchors: 0
+- Zero-caller anchors: 0
+- Unexported anchors: 0
+- lat.md references unresolved: 0
+- Runtime probes: 0
+- Tests executed: 0
+

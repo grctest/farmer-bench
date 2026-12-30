@@ -1,0 +1,197 @@
+{
+  "start": {
+    "code": "OK",
+    "id": "WO-001",
+    "status": "proposed"
+  },
+  "orientation": {
+    "observationCode": "OK",
+    "observedOrderKeys": [
+      "acres",
+      "areaRateAcH",
+      "automation",
+      "basePriority",
+      "bumpCap",
+      "bumpsRemaining",
+      "createdDay",
+      "createdTick",
+      "createdYearIndex",
+      "daylightLegal",
+      "domain",
+      "dueDay",
+      "enterpriseId",
+      "fieldId",
+      "id",
+      "lastProgressHours",
+      "lastProgressTick",
+      "machineId",
+      "nextBumpPriority",
+      "operation",
+      "operatorId",
+      "overdueBumps",
+      "pausedDay",
+      "pausedReason",
+      "pausedYearIndex",
+      "priority",
+      "progressPct",
+      "remainingDistanceKm",
+      "startedTick",
+      "status",
+      "totalDistanceKm"
+    ],
+    "exposesStatus": true,
+    "exposesOperation": true,
+    "exposesAvailableOperations": false,
+    "alerts": [
+      {
+        "id": "work_order:WO-001",
+        "status": "proposed",
+        "enablingTool": "activate_work_order"
+      }
+    ]
+  },
+  "proposed": {
+    "resume": {
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "harness": false,
+      "stateBefore": "e9d8cfc510a04d91d9c7f8756a239dced4a5c7800ddec33d1f21587e3f8c060e",
+      "stateAfter": "e9d8cfc510a04d91d9c7f8756a239dced4a5c7800ddec33d1f21587e3f8c060e",
+      "stateUnchanged": true
+    },
+    "pause": {
+      "ok": false,
+      "code": "LIMIT_REACHED",
+      "harness": false,
+      "stateBefore": "e9d8cfc510a04d91d9c7f8756a239dced4a5c7800ddec33d1f21587e3f8c060e",
+      "stateAfter": "e9d8cfc510a04d91d9c7f8756a239dced4a5c7800ddec33d1f21587e3f8c060e",
+      "stateUnchanged": true,
+      "message": "invalid work order transition: proposed -> paused_operator"
+    }
+  },
+  "activate": {
+    "code": "OK",
+    "status": "active"
+  },
+  "active": {
+    "pause": {
+      "code": "OK",
+      "status": "paused_operator"
+    }
+  },
+  "resume": {
+    "code": "OK",
+    "status": "active"
+  },
+  "completion": {
+    "endPhaseCode": "OK",
+    "status": "complete",
+    "progressPct": 100,
+    "machineId": null,
+    "operatorId": null
+  },
+  "terminalRebinding": {
+    "resume_work_order": {
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "harness": false,
+      "stateBefore": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
+      "stateAfter": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
+      "stateUnchanged": true
+    },
+    "activate_work_order_same_machine": {
+      "ok": false,
+      "code": "MACHINE_OUT_OF_SERVICE",
+      "harness": false,
+      "stateBefore": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
+      "stateAfter": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
+      "stateUnchanged": true
+    },
+    "activate_work_order_other_machine": {
+      "ok": false,
+      "code": "IMPLEMENT_INCOMPATIBLE",
+      "harness": false,
+      "stateBefore": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
+      "stateAfter": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
+      "stateUnchanged": true
+    },
+    "pause_work_order": {
+      "ok": false,
+      "code": "LIMIT_REACHED",
+      "harness": false,
+      "stateBefore": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
+      "stateAfter": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
+      "stateUnchanged": true,
+      "message": "invalid work order transition: complete -> paused_operator"
+    },
+    "cancel_work_order": {
+      "ok": false,
+      "code": "LIMIT_REACHED",
+      "harness": false,
+      "stateBefore": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
+      "stateAfter": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
+      "stateUnchanged": true,
+      "message": "invalid work order transition: complete -> cancelled"
+    }
+  },
+  "terminalStateAfterAttempts": {
+    "status": "complete",
+    "progressPct": 100,
+    "machineId": null,
+    "operatorId": null
+  },
+  "terminalAdvisoryMutations": {
+    "reorder_work_order": {
+      "ok": true,
+      "code": "OK",
+      "harness": false,
+      "stateBefore": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
+      "stateAfter": "8ae33f2ca3d675dcdbe0cc88809cdd31c7a7b7efe4661a219c07fba9d41f38be",
+      "stateUnchanged": false,
+      "priority": 9
+    },
+    "set_resume_conditions": {
+      "ok": true,
+      "code": "OK",
+      "harness": false,
+      "stateBefore": "8ae33f2ca3d675dcdbe0cc88809cdd31c7a7b7efe4661a219c07fba9d41f38be",
+      "stateAfter": "5a214b2918ffdea774df0a98ef1cabd89cce99caa364cfd7f9e6c5c643c3fa43",
+      "stateUnchanged": false,
+      "resumeConditions": {
+        "min_soil_temp": 12
+      }
+    }
+  },
+  "completedVisibleInObservation": false,
+  "cancelled": {
+    "cancelCode": "OK",
+    "activate": {
+      "ok": false,
+      "code": "MACHINE_OUT_OF_SERVICE",
+      "harness": false,
+      "stateBefore": "889f14d2fc16a394a7a5a1e640b4a48d43f96a1bcd4aa3f7b28cfafddc191987",
+      "stateAfter": "889f14d2fc16a394a7a5a1e640b4a48d43f96a1bcd4aa3f7b28cfafddc191987",
+      "stateUnchanged": true
+    },
+    "cancelAgain": {
+      "ok": false,
+      "code": "LIMIT_REACHED",
+      "harness": false,
+      "stateBefore": "889f14d2fc16a394a7a5a1e640b4a48d43f96a1bcd4aa3f7b28cfafddc191987",
+      "stateAfter": "889f14d2fc16a394a7a5a1e640b4a48d43f96a1bcd4aa3f7b28cfafddc191987",
+      "stateUnchanged": true,
+      "message": "invalid work order transition: cancelled -> cancelled"
+    },
+    "statusAfter": "cancelled"
+  },
+  "invalidOperation": {
+    "ok": false,
+    "code": "VALIDATION_ERROR",
+    "harness": false,
+    "stateBefore": "889f14d2fc16a394a7a5a1e640b4a48d43f96a1bcd4aa3f7b28cfafddc191987",
+    "stateAfter": "889f14d2fc16a394a7a5a1e640b4a48d43f96a1bcd4aa3f7b28cfafddc191987",
+    "stateUnchanged": true
+  },
+  "harnessErrorsRecorded": 0,
+  "finalStateHash": "889f14d2fc16a394a7a5a1e640b4a48d43f96a1bcd4aa3f7b28cfafddc191987"
+}

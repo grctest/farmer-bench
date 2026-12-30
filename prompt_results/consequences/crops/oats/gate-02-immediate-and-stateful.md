@@ -1,76 +1,61 @@
-# Gate 2 — Immediate and stateful (oats)
+# Gate 2 — Immediate and stateful
 
-**Gate requirement:** the first effect changes persisted stand, field/pest,
-work-order or grain/straw lot state.
+Verdict: **Functional (with the zoned-path caveat in F2).** Every prompt
+omission writes a first persisted mutation on the stand, field, seedbank, soil
+or grain/straw lot: frost kill and planted stand failure, crust thin-stand,
+water-stress Ky telemetry and yield, denitrification/compaction, infection
+pressure (missing for oats, F3), grain/straw lot and wet-holding clock.
 
-Identity: default audit identity. Runtime not re-probed.
+Run identity for every row: seed `1`, ruleset `standard`, canonical `standard`
+opening (`F-001`, 40 ac, two realism zones), observability `full`, livestock
+detail `herd`, perturbation `baseline`, difficulty `standard`, stance
+`pragmatist`, 365-day horizon. Evidence `source-verified`; catalog
+`committed-artifact`.
 
 ## Trace tuple
 
-| Field | Evidence |
+| Field | Chain |
 |---|---|
-| Public tool/action and schema | `plant_field`, `harvest_field`, `spray_field`, `manage_storage`, `plant_intercrop` (Gate 1 tuples) |
-| Registration and availability predicate | As Gate 1 |
-| Handler | `createPlantingWorkOrder`; `applyCropWorkOrderCompletion`; `manageStorage`; `plantIntercrop` `[source-verified]` |
-| Engine mutation | Plant → `CropStand`; frost kill → `stage:'failed'`; harvest → inventory lot + straw lot + field-history yield row; storage → `storageQuality` + wet clock `[source-verified]` |
-| Scheduler/Night caller | Scheduler completion `src/farmbench/engine/scheduler/index.ts:2688`; agronomy kill gates `src/farmbench/engine/agronomy.ts:1869-1935`; market Night `src/farmbench/engine/market-system.ts:526-755` |
-| Persisted state | See below |
-| Observation/alert | See Gate 6 |
-| Recovery action | See Gate 7 |
-| Buyer/disposal gate | None for the first mutation |
-| Ledger/NAV settlement | Seed debit at dispatch; harvest lot value at mint; storage loss at Night `[source-verified]` |
-| Evidence class | source-verified |
+| Public tool/action and schema | `plant_field`, `harvest_field`, `fertilise_field`, `irrigate_field`, `scout_field`, `spray_field`, `store_grain`, `manage_storage`, `plant_intercrop`, `terminate_intercrop` — all via `TOOL_REGISTRY` and `exportToolSchemas`. |
+| Registration and availability predicate | `TOOL_REGISTRY` immutable superset; `availableToolsForState` phase/domain filter; plant/harvest `*`; storage `M/A/E`. |
+| Handler | `createPlantingWorkOrder` → `createZonedPlantingWorkOrder`/`plantZone` (zoned) or `applyPlantCompletion` (whole-field); `createHarvestWorkOrder` → `applyHarvestCompletion`; `applyFertilizerWorkOrder`; `applyIrrigateCompletion`; `applyZoneDECommit`. |
+| Engine mutation | First persisted mutation per omission: `cropStand.stage='failed'` / `deathCause='frost'` (`evaluateCropKillGates`); `crustLossPct` + `emergedPlantsPerAcre` (`plantZone`/`applyPlantCompletion`); `etDeficitFactor`/`waterStressKyStage` + `biologicalYieldPerAcre` (`advanceCropStandTick`); `soil.nitrogenKgHa` drop (`dailyDenitrificationLossKgHa` / `applyCropNutrientUptake`); `field.compaction` (`compactionAfterPass`); `field.weedSeedbank` (`advanceWeedSeedbank`); `infectionPressure` (empty for oats, F3); grain lot (`inv:` `productId:'oats'`, `moisturePct`, `testWeight`, `grade`, `wetHoldingHours`) and `productId:'straw-bedding'` lot; `harvestSummary`. |
+| Scheduler / Night caller | `runTick` (`engine/tick.ts`) drives `agronomy` (`createAgronomySystem`), `scheduler` (`scheduler/index.ts`), `markets` (`market-system.ts` Night storage pass), then `observe`. |
+| Persisted state | `field.cropStand` / `field.soil` / `field.compaction` / `field.weedSeedbank` / `field.fieldHistory`; `inventory` lots; `workOrders[].effectData`; `ledger`. |
+| Observation / alert | `get_field_status`, `buildObservation`: replant/crust/population-gap/frost/water-stress/lodging/standing-shatter alerts; `WET_HOLDING_LIMIT` notice; `storageAerationAlerts`. |
+| Recovery action | `plant_field {replant:true}`, `spray_field`, `fertilise_field`, `irrigate_field`, `manage_storage` (aerate/dry_batch), `harvest_field`, `terminate_crop`. |
+| Buyer / disposal gate | Not yet; lots only after harvest via `settledLotPriceCents`/`effectiveGradeForLot` (gate 8). |
+| Ledger / NAV settlement | First mutation is a state change only unless the action itself posts (fertiliser, spray, planting seed expense, work-order cost); `assertStateInvariants` runs each tick. |
+| Exact source symbol | `crop-kill-gates.ts#evaluateCropKillGates`, `crop-kill-gates.ts#frostKillGate`, `phenology.ts#advanceStandDayWithClimate`, `crop-zones.ts#plantZone`, `crop-completion.ts#applyPlantCompletion`, `crop-completion-harvest.ts#applyHarvestCompletion`, `soil.ts#dailyDenitrificationLossKgHa`, `soil-grading.ts#compactionUplift`, `pests.ts#advancePestPressure`. |
+| Evidence class | `source-verified`. |
 
-## First persisted mutations by omission
+## State receipts
 
-1. **Frozen / cold seedbed.** `seedQuality` is `germinationFactor(soilTempC,
-   coldGerminationMinC) × seedLotFactor` rounded to four decimals and written
-   on the stand; cold soil produces a persisted quality below 1, not a notice
-   only. Below 4 °C for oats the factor is 0 and planting is refused
-   `[source-verified: src/farmbench/tools/registry-work-order-planting.ts:208-224,
-  :1442-1465; src/farmbench/engine/varieties.ts#germinationFactor]`.
-2. **Frost at boot.** `evaluateCropKillGates` returns `killCause:'frost'` for a
-   frost below oats hardiness (-5 °C, non-hardened ramp to zero at -7.2 °C) and
-   the agronomy tick writes `stage:'failed'`, `dailyQuality: 0`, `deathCause`,
-   and clamps `cumulativeQuality` to at most 0.02
-   `[source-verified: src/farmbench/engine/crop-kill-gates.ts:140-269;
-  src/farmbench/engine/agronomy.ts:1922-1936;
-  src/farmbench/engine/weather.ts:55-83;
-  src/farmbench/engine/timing-curves.ts:250-266]`.
-3. **Crusting / thin stand.** `crustLossPct`, `emergedPlantsPerAcre`,
-   `targetPlantsPerAcre`, `replantRecommended` are written onto the stand
-   `[source-verified: src/farmbench/engine/crop-zones.ts:1848-1958;
-  src/farmbench/engine/agronomy.ts:1960-1995]`.
-4. **Drought at boot.** `waterStressKyStage` and `etDeficitFactor` telemetry are
-   written on the stand; the water channel enters `dailyQuality`/yield
-   `[source-verified: src/farmbench/engine/agronomy.ts:1946-1995;
-  src/farmbench/engine/yield.ts:200-250, :252-328]`.
-5. **Harvest.** The grain lot `L-<order.id>` is minted with quantity, moisture,
-   test weight, grade and value; a `straw-bedding` lot is minted for a
-   `straw_yielding` crop; the stand is cleared and a harvest-summary row is
-   upserted `[source-verified:
-  src/farmbench/engine/crop-completion-harvest.ts:1407-1574, :574-585,
-  :1635-1732]`.
-6. **Storage.** Bin entry fills `storageQuality.storedYearIndex/storedDay/
-   handlingClass`; a wet oats lot carries `wetHoldingHours`/
-   `wetHoldingLimitHours` from harvest `[source-verified:
-  src/farmbench/tools/registry/storage.ts#storageQualityAtBinEntry;
-  src/farmbench/engine/drying.ts#wetHoldingClockAtHarvest]`.
+- **Frost kill:** `crop-kill-gates.ts#frostKillGate` → `frostKillFactor`. For
+  oats hardiness `-5 °C`; `-7.2 °C` drives the factor to 0 → stand `stage:'failed'`,
+  `deathCause:'frost'`.
+- **Planting-time frost stand failure:** `plantingFrostStandFails` (seeded on
+  `planting.frost`) stamps `frostStandFailed` on the order. Whole-field path
+  thins `populationFactor` by `1 − failedStandRisk`; zoned path sets
+  `seedQuality = 0` and `standStatus='failed'` (difference described in F2).
+- **Crust / thin stand:** `crustingEmergenceLossFraction` writes
+  `crustLossPct` and `emergedPlantsPerAcre`; `replantTriggered('oats', …)` uses
+  the published 1,054,000 threshold and day-130 deadline.
+- **Water stress:** `etDeficitYieldFactor` + `WATER_STRESS_KY.small_grain`
+  persist `etDeficitFactor`, `waterStressKyStage`, and lower
+  `biologicalYieldPerAcre`.
+- **Waterlogging / N:** `dailyDenitrificationLossKgHa` and
+  `applyCropNutrientUptake` mutate `soil.nitrogenKgHa` (and `cumulativeBetaUptake`
+  the demand); the soil pool is persistent.
+- **Compaction / seedbank:** `compactionAfterPass` → `field.compaction`;
+  `advanceWeedSeedbank` → `field.weedSeedbank`.
+- **Harvest:** `harvestToInventory` mints the `bu` grain lot with
+  `testWeight ≈ 30–36` (derived from the 32 lb/bu band) and the `straw-bedding`
+  lot when `straw_yielding`.
 
-## Oats-specific checks
+## Coverage caveats
 
-- The planted stand persists the oats GDD target (1100 °C-days from 4.4 °C
-  base) and the 0.85 final-stand fraction in its yield population factor
-  `[source-verified: src/farmbench/engine/crop-completion.ts:1025-1026;
-  committed-artifact: src/farmbench/catalog/data/crops/oats.json]`.
-- A failed oats stand stays on the field as `stage:'failed'`; it is not
-  deleted, so the next planting must be an explicit replant
-  `[source-verified: src/farmbench/tools/registry-work-order-planting.ts:845-885;
-  src/farmbench/engine/crop-completion.ts:794-804]`.
-- No oats pest state is ever written because no oats pest profile exists
-  (F1) `[source-verified: src/farmbench/engine/pests.ts:339-507]`.
-
-## Verdict
-
-**Pass.** Each audited omission has a first effect that is persisted on the
-stand, field, work order, grain lot or straw lot rather than reported only.
+- The zoned path's immediate frost-stand outcome differs from the whole-field
+  path (F2); the first persisted mutation (`standStatus='failed'`) is still
+  stateful, just harsher.
+- The disease `infectionPressure` first mutation cannot occur for oats (F3).

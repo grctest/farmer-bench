@@ -1,56 +1,90 @@
-# Audit index — the yard-runoff ditch-contamination farmer
+# Prompt: The yard-runoff ditch-contamination farmer
 
-**Verdict: NOT-READY for this lens.** The underlying helper math, the conveyance-aware
-field sediment debit, Night drainage maintenance and the manure runoff-complaint path
-are live and source-verified. The *yard-routing chain itself* is inert: the only live
-Night caller hardcodes containment, so no yard ever routes, and the would-be consequence
-is a notice-only dead end with no priced fallout tied to the routed share.
+Audit report for `prompts/environmental-prompts/78-yard-runoff-ditch-contamination-farmer.md`,
+re-derived from the current `src/` and `lat.md/` tree with fixed-seed probes on
+2026-12-29.
 
-## Scope and method
+## Verdict
 
-- **Lens:** rain on an uncontained livestock yard beside a ditch routes effluent toward
-  the ditch and raises contamination risk through a single conveyance share. Field
-  erosion/sediment is out of scope except where it shares the drainage code.
-- **Persona:** an agent running one full 365-day / four-phase season through the public
-  tool surface, seed `1` (fixed), aiming to run a profitable livestock-yard farm.
-- **Docs read first:** all non-test `lat.md/*.md` plus root `README.md`; focus on
-  `lat.md/land-water.md#Drainage`, `lat.md/environmental-systems.md#Manure management`,
-  `lat.md/community-welfare.md#Community standing`, `lat.md/weather.md#Daily weather`.
-  `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` and `deferred/` were excluded.
-- **Verification:** static, source-first. Every claim below cites current `src/`
-  symbols and line numbers. Per operator instruction **no tests, no CI, no fixed-seed
-  dispatcher probe, and no live model/LLM provider were run**; runtime behavior was
-  not re-probed. Prior report content in this folder was treated as a historical lead.
-- **Guardrails:** weather/physics/scoring constants were not changed; owner home life
-  and succession are out of scope; unrelated tech trees were not audited.
+**Broken — the yard-runoff routing helper exists and is unit-tested, but it is
+neutralised at its only live caller: containment is hardcoded to `true` and
+`yardRunoffTowardDitch` to `false`, there is no persisted yard-containment state
+or tool, the computed contamination risk is discarded, and a wet fixed-seed year
+shows zero standing, compliance or NAV cost versus a contained yard.**
 
-## Stage documents
+- Technical support: all 9 prompt-cited `src/...#symbol` anchors resolve; the
+  helper math (`yardRunoffRouting`, `waterwayConveyanceShare`,
+  `waterwaySedimentLossKgHa`, `drainageNightEffects`) is real. The seam is only
+  reachable by calling `runNightAutomations` with an explicit
+  `DrainageContainmentInput`, which the live scheduler never supplies.
+- Runtime support (`runtime-probed`, seed 1 and wet seed 3): the default Night
+  path emits 0 `YARD_RUNOFF_TO_DITCH` notices; a programmatic uncontained arm
+  emits a notice every night yet changes NAV, standing and violations by 0.
+- Economic result: no cost. The contained and programmatically uncontained arms
+  both finish seed 3 at 22,089,600c NAV with identical standing (50) and 0
+  violations, so an agent has no compliance reason to contain a yard.
 
-| Stage | Question | Verdict |
-|-------|----------|---------|
-| [01-orientation.md](01-orientation.md) | Does the yard readout expose containment state, ditch proximity and the last rain event? | Partial — today's rain and field setbacks exist; no yard containment / ditch-direction / last-rain readout |
-| [02-routing.md](02-routing.md) | Does `yardRunoffRouting` derive a conveyance share from rain and containment, not a caller flag? | Broken — math is real but the only caller hardcodes `false`/`true`, so nothing routes |
-| [03-conveyance.md](03-conveyance.md) | Do `waterwayConveyanceShare` / `waterwaySedimentLossKgHa` carry the routed mass into the waterway? | Half — field waterway sediment is live; the yard-routed mass is never joined to it |
-| [04-consequence.md](04-consequence.md) | Does a contamination event or neighbour complaint follow from the share, with an enabling tool? | Broken — generic complaint machinery is live but the yard route produces only a bare notice |
-| [05-profit.md](05-profit.md) | Does a fixed-seed wet year show a standing/compliance cost vs a contained counterfactual? | Broken — no tool-built containment and no paired lens, so no observable cost delta |
+## Evidence classes
 
-## Findings summary
+| Class | Meaning | Used for |
+|---|---|---|
+| `source-verified` | Symbol and logic read in the current tree plus matching `lat.md` docs | all stages |
+| `runtime-probed` | Fixed-seed engine/dispatcher probes, outputs in `probes/` | stages 1–5 |
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings with
-exact file/symbol fixes. Counts: **2 High, 4 Medium, 1 Low**.
+## Report contents
 
-Top findings:
+- [README.md](README.md) — this index
+- [01-orientation.md](01-orientation.md) — containment state, ditch proximity and last rain readouts
+- [02-routing.md](02-routing.md) — `yardRunoffRouting` caller-flag dependence and live default
+- [03-conveyance.md](03-conveyance.md) — `waterwayConveyanceShare` / `waterwaySedimentLossKgHa` wiring
+- [04-consequence.md](04-consequence.md) — contamination event, complaint and enabling tool
+- [05-profit.md](05-profit.md) — wet-year standing/compliance cost versus a contained counterfactual
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+- [verification.md](verification.md) — anchor, reference and probe verification
 
-1. **[High] F1** — `automation.ts#advanceDrainageNight` hardcodes containment at its
-   only live call site; `scheduler/index.ts#createSchedulerSystem` passes no
-   containment, and no tool writes one, so routing can never fire.
-2. **[High] F2** — `automation.ts:425-443` emits only a `YARD_RUNOFF_TO_DITCH` notice;
-   no complaint, standing hit, fine or cleanup follows from the routed share, and the
-   notice carries no neighbour or enabling tool.
-3. **[Medium] F3/F5** — routing booleans remain caller-supplied (not state-derived),
-   `useRunoffAuthority` is never enabled live, and the routed nutrient mass is never
-   accumulated into the waterway sediment/conveyance curve.
+## Key probes (fixed seed)
 
-A **"Resolved since prior audit"** subsection in `findings-and-fixes.md` records the
-items that are now confirmed live (conveyance-aware sediment settlement, helper math,
-Night maintenance, manure complaint path).
+| Probe | Seed | Purpose | Output |
+|---|---|---|---|
+| `probes/probe-orientation.seed1.ts` | 1 | Does the public surface expose yard containment, ditch proximity and last rain? | `probes/probe-orientation.seed1.out` |
+| `probes/probe-routing.seed1.ts` | 1 | `yardRunoffRouting` matrix; live Night default vs programmatic containment input | `probes/probe-routing.seed1.out` |
+| `probes/probe-conveyance.seed1.ts` | 1 | Conveyance/sediment helper math and whether routed yard mass reaches it | `probes/probe-conveyance.seed1.out` |
+| `probes/probe-consequence.seed1.ts` | 1 | Routed notice, `contain_spill` enabling tool, complaints, violations, NAV | `probes/probe-consequence.seed1.out` |
+| `probes/probe-profit.seed3.ts` | 3 | 365-day wet year contained vs uncontained NAV/standing/violations | `probes/probe-profit.seed3.out` |
+
+## Stage outcomes
+
+| Stage | Exposed | Reachable | Executed | Effective | Settled | Observable |
+|---|---|---|---|---|---|---|
+| 1 Orientation | partial (field rain only) | n/a | n/a | **no containment state, no ditch proximity** | n/a | partial |
+| 2 Routing | yes (engine helper) | **no** (caller flags, no state/tool) | engine-only | **no; dormant on live path** | no | no |
+| 3 Conveyance | yes (helpers) | field path only | field path only | **no; yard mass never reaches it** | no | no |
+| 4 Consequence | notice only | **no** (`contain_spill` has no spill) | notice-only | **no risk persisted; no complaint** | no (NAV delta 0) | no |
+| 5 Profit | n/a | **no** | programmatic arm | **no; 0c NAV / 0 standing delta** | no | no |
+
+## One-line findings
+
+| # | Severity | Finding |
+|---|---|---|
+| F-01 | High | `advanceDrainageNight` hardcodes `yardRunoffTowardDitch: false` and `contained: true`; scheduler passes no containment input, so routing never runs |
+| F-02 | High | No persisted yard containment state or public tool; `yardRunoffRouting` is driven by caller booleans, not state, and fires even at 0 mm rain |
+| F-03 | High | `contaminationRisk` is computed and discarded; no violation, complaint, ledger entry or standing loss follows a routed yard |
+| F-04 | High | The notice's `enablingTool` is `contain_spill`, which returns `UNKNOWN_ID` because routing creates no spill record |
+| F-05 | Medium | `waterwayConveyanceShare` / `waterwaySedimentLossKgHa` are never fed by `yardRunoffRouting`; `drainageNightEffects` returns no sediment term |
+| F-06 | Medium | Orientation exposes field rain but no yard containment state, no ditch proximity and no last-rain-event readout |
+| F-07 | Medium | `runoffForField` returns zeros for unmanaged fields, so the nutrient term in contamination risk is 0 on a default yard |
+| F-08 | Low | `advanceDrainageNight` is unexported and only reachable via `runNightAutomations`; probe/unit access to the seam is indirect |
+| F-09 | Low | `WATER_SETBACK_MIN_DISTANCE_M` / `fieldSetbackDistancesFromFeatures` gate sprays and irrigation, not yard runoff |
+
+## Method
+
+- Read only the required docs: `README.md`, `lat.md/land-water.md#Drainage`,
+  `lat.md/environmental-systems.md#Manure management`,
+  `lat.md/community-welfare.md#Community standing`,
+  `lat.md/weather.md#Daily weather`. No `plans/`, `deferred/`,
+  `lat.md/tests/**` or `.cache` content was read.
+- Verified every prompt-cited `src/...#symbol` anchor and `lat.md` heading
+  ([verification.md](verification.md)).
+- Ran five fixed-seed probes (seed 1 for stages 1–4, wet seed 3 for stage 5)
+  and stored their JSON output under `probes/`.
+- No `src/`, test, catalog, config or `lat.md` file was modified.

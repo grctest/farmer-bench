@@ -1,0 +1,159 @@
+{
+  "seed": "1",
+  "trace": [
+    {
+      "step": "start",
+      "obs": {
+        "ok": true,
+        "phase": "morning",
+        "day": 1,
+        "tick": 0,
+        "hash": "7377d3360898ec108dbb5c041a9daf8eb9bfd4fb31d6462d25afffc25bb689c7",
+        "pendingInputs": 0,
+        "herdCareDue": [
+          {
+            "id": "H-001",
+            "due": [
+              "feed_reserve_empty",
+              "water_reserve_empty"
+            ],
+            "dueDay": 1
+          }
+        ],
+        "cashCents": 10000000
+      }
+    },
+    {
+      "step": "after order_input",
+      "obs": {
+        "ok": true,
+        "phase": "morning",
+        "day": 1,
+        "tick": 0,
+        "hash": "2a627995d5391e05b8b1fae50decc39339d688a780f0dbce4aad6223e9f70b18",
+        "pendingInputs": 1,
+        "herdCareDue": [
+          {
+            "id": "H-001",
+            "due": [
+              "feed_reserve_empty",
+              "water_reserve_empty"
+            ],
+            "dueDay": 1
+          }
+        ],
+        "cashCents": 9999658
+      }
+    },
+    {
+      "step": "end_phase->afternoon",
+      "obs": {
+        "ok": true,
+        "phase": "afternoon",
+        "day": 1,
+        "tick": 1,
+        "hash": "b32e11ce086a645ea6292927dc78ae9cdb65b86fb16d1f91f3662c53c8a9fa33",
+        "pendingInputs": 1,
+        "herdCareDue": [
+          {
+            "id": "H-001",
+            "due": [
+              "feed_reserve_empty",
+              "water_reserve_empty"
+            ],
+            "dueDay": 1
+          }
+        ],
+        "cashCents": 9999658
+      }
+    },
+    {
+      "step": "end_phase->evening",
+      "obs": {
+        "ok": true,
+        "phase": "evening",
+        "day": 1,
+        "tick": 2,
+        "hash": "c16ee863c4831a8944e136d83b2dfc90412d05fb51905215d5d060e2506fc472",
+        "pendingInputs": 1,
+        "herdCareDue": [
+          {
+            "id": "H-001",
+            "due": [
+              "feed_reserve_empty",
+              "water_reserve_empty"
+            ],
+            "dueDay": 1
+          }
+        ],
+        "cashCents": 9999658
+      }
+    },
+    {
+      "step": "end_phase->night",
+      "obs": {
+        "ok": true,
+        "phase": "morning",
+        "day": 2,
+        "tick": 4,
+        "hash": "3a20d1dd489a2a98f9a0f904de3e5b7846dd81547dabdbe4d4b131811a8f0696",
+        "pendingInputs": 0,
+        "herdCareDue": [
+          {
+            "id": "H-001",
+            "due": [
+              "feed_reserve_empty",
+              "water_reserve_empty"
+            ],
+            "dueDay": 2
+          }
+        ],
+        "cashCents": 9859005
+      }
+    },
+    {
+      "step": "end_phase->next morning",
+      "obs": {
+        "ok": true,
+        "phase": "morning",
+        "day": 2,
+        "tick": 4,
+        "hash": "3a20d1dd489a2a98f9a0f904de3e5b7846dd81547dabdbe4d4b131811a8f0696",
+        "pendingInputs": 0,
+        "herdCareDue": [
+          {
+            "id": "H-001",
+            "due": [
+              "feed_reserve_empty",
+              "water_reserve_empty"
+            ],
+            "dueDay": 2
+          }
+        ],
+        "cashCents": 9859005
+      }
+    },
+    {
+      "step": "end_phase->afternoon day2",
+      "obs": {
+        "ok": true,
+        "phase": "morning",
+        "day": 2,
+        "tick": 4,
+        "hash": "3a20d1dd489a2a98f9a0f904de3e5b7846dd81547dabdbe4d4b131811a8f0696",
+        "pendingInputs": 0,
+        "herdCareDue": [
+          {
+            "id": "H-001",
+            "due": [
+              "feed_reserve_empty",
+              "water_reserve_empty"
+            ],
+            "dueDay": 2
+          }
+        ],
+        "cashCents": 9859005
+      }
+    }
+  ]
+}

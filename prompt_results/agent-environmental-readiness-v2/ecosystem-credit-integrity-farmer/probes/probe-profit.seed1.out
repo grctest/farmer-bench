@@ -1,0 +1,152 @@
+{
+  "seed": "1",
+  "fieldId": "F-001",
+  "acres": 40,
+  "setup": {
+    "plantCode": "OK",
+    "workOrder": {
+      "id": "WO-001",
+      "status": "complete"
+    }
+  },
+  "setupBaseline": {
+    "checkpoints": {
+      "day1": {
+        "navCents": 22123715,
+        "cashCents": 9998443,
+        "ecosystemBucketCents": 0
+      },
+      "day180": {
+        "navCents": 22177715,
+        "cashCents": 9998443,
+        "ecosystemBucketCents": 0
+      },
+      "day365": {
+        "navCents": 22231715,
+        "cashCents": 9998443,
+        "ecosystemBucketCents": 0
+      }
+    }
+  },
+  "arm0NoEnrollment": {
+    "checkpoints": {
+      "day1": {
+        "navCents": 22137700,
+        "cashCents": 10000000,
+        "ecosystemBucketCents": 0
+      },
+      "day180": {
+        "navCents": 22191700,
+        "cashCents": 10000000,
+        "ecosystemBucketCents": 0
+      },
+      "day365": {
+        "navCents": 22245700,
+        "cashCents": 10000000,
+        "ecosystemBucketCents": 0
+      }
+    },
+    "deltaVsBase": 108000
+  },
+  "arm1PaperOnly": {
+    "enrollCode": "OK",
+    "enrollData": {
+      "record": {
+        "id": "ECO-0-120-1",
+        "programId": "eco-carbon-cover",
+        "contractYears": 1,
+        "termYears": 1,
+        "fieldId": "F-001",
+        "practice": "cover_crop",
+        "creditUnit": "tCO2e",
+        "status": "enrolled",
+        "acres": 40,
+        "startedYearIndex": 0,
+        "startedDay": 120,
+        "endsYearIndex": 1,
+        "endsDay": 120,
+        "registryFeeCents": 14000,
+        "permanenceYears": 1
+      },
+      "feeCents": 14000,
+      "contractYears": 1
+    },
+    "checkpoints": {
+      "day1": {
+        "navCents": 22109715,
+        "cashCents": 9984443,
+        "ecosystemBucketCents": 0
+      },
+      "day180": {
+        "navCents": 22163715,
+        "cashCents": 9984443,
+        "ecosystemBucketCents": 0
+      },
+      "day365": {
+        "navCents": 22217715,
+        "cashCents": 9984443,
+        "ecosystemBucketCents": 0
+      }
+    },
+    "deltaVsSetupBaseline": -14000,
+    "recordStatus": "enrolled"
+  },
+  "arm2Steward": {
+    "enrollCode": "OK",
+    "verifyCode": "OK",
+    "settleCode": "OK",
+    "settlePaymentCents": 25200,
+    "navAfterVerify": 22188915,
+    "navAfterSettle": 22188915,
+    "checkpoints": {
+      "day1": {
+        "navCents": 22134915,
+        "cashCents": 10009643,
+        "ecosystemBucketCents": 0
+      },
+      "day180": {
+        "navCents": 22188915,
+        "cashCents": 10009643,
+        "ecosystemBucketCents": 0
+      },
+      "day365": {
+        "navCents": 22242915,
+        "cashCents": 10009643,
+        "ecosystemBucketCents": 0
+      }
+    },
+    "deltaVsSetupBaseline": 11200
+  },
+  "arm3EarlyExit": {
+    "enrollCode": "OK",
+    "cancelCode": "OK",
+    "clawbackCents": 50400,
+    "navAfterCancel": 22113315,
+    "navBeforeEnroll": 22177715,
+    "deltaVsSameDayBaseline": -64400
+  },
+  "economics": {
+    "registryFeePerAcreCents": 350,
+    "creditRatePerAcreYear": 0.35,
+    "creditPriceCents": 1800,
+    "credits40Acres": 14,
+    "paymentCents": 25200,
+    "feeCents": 14000,
+    "netPerAcreSeasonCents": 280,
+    "note": "Holding NAV rises only when credits verify; settling swaps the receivable for cash and does not change NAV."
+  },
+  "seasonBoundary": {
+    "enrollCode": "OK",
+    "verifyCode": "OK",
+    "enrolledDay": 1,
+    "endsYearIndex": 1,
+    "endsDay": 1,
+    "atYear1Day1": {
+      "recordStatus": "expired",
+      "note": "credits settled",
+      "cashDelta": 25200,
+      "navAfter": 0
+    },
+    "note": "A day-1 season enrollment ends at year 1 day 1, after the 365-day horizon; auto-settlement fires only when the clock rolls into year 1."
+  }
+}

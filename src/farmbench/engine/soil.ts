@@ -42,6 +42,8 @@ export interface SoilUpdate {
   readonly et0Mm: number;
   readonly airTempC: number;
   readonly drainageRetentionFactor?: number;
+  /** Hourly gravity-drainage capacity (mm/h); defaults to the texture rate. */
+  readonly drainageRateMmPerHour?: number;
   /** Event duration in hours; enables texture-limited infiltration. */
   readonly hours?: number;
   /** Transient surface ponding carried into pre-drain pore filling (mm). */
@@ -157,21 +159,21 @@ const P2O5_TO_P = 0.4364;
 const K2O_TO_K = 0.8302;
 
 const CAPACITY: Record<SoilTexture, number> = {
-  sand: 120,
-  sandy_loam: 120,
+  sand: 90,
+  sandy_loam: 140,
   loam: 200,
-  silt_loam: 200,
+  silt_loam: 230,
   clay_loam: 260,
-  clay: 260,
+  clay: 300,
 };
 
 const WILTING: Record<SoilTexture, number> = {
-  sand: 40,
-  sandy_loam: 40,
+  sand: 25,
+  sandy_loam: 50,
   loam: 80,
-  silt_loam: 80,
+  silt_loam: 95,
   clay_loam: 110,
-  clay: 110,
+  clay: 135,
 };
 
 const INITIAL_NUTRIENTS: Record<
@@ -290,13 +292,33 @@ export function hydraulicConductivityMmPerHour(
   return base[texture] * (1 + organicMatterPct / 100);
 }
 
+/**
+ * Steady intake rate (mm/hour) per texture at 3% organic matter. Sized so a
+ * quarter-day convective storm (daily rain / 4) can exceed clay's intake while
+ * sand still absorbs any shipped rain day: a 50 mm day (12.5 mm event) runs
+ * off clay but not sand.
+ */
+const INFILTRATION_INTAKE_MM_PER_HOUR: Record<SoilTexture, number> = {
+  sand: 30,
+  sandy_loam: 18,
+  loam: 10,
+  silt_loam: 6,
+  clay_loam: 3,
+  clay: 1.5,
+};
+
 // @lat: [[weather#Weather and climate#Field weather#Per-field weather and soil settlement#Tile drainage, soil water, and pollination]]
 /** Estimates infiltration capacity for a texture and organic matter level. */
 export function infiltrationCapacityMm(
   texture: SoilTexture,
   organicMatterPct = 3,
 ): number {
-  return hydraulicConductivityMmPerHour(texture, organicMatterPct) * 2;
+  if (!Number.isFinite(organicMatterPct) || organicMatterPct < 0) {
+    throw new RangeError('organic matter must be finite and non-negative');
+  }
+  return (
+    INFILTRATION_INTAKE_MM_PER_HOUR[texture] * (1 + organicMatterPct / 100)
+  );
 }
 
 /** Estimates drainage rate for a texture. */
@@ -312,7 +334,19 @@ export function drainageRateMmPerHour(texture: SoilTexture): number {
   return base[texture];
 }
 
-/** Returns the organic-matter water-retention bonus for a texture. */
+/**
+ * Relative gravity-drainage speed (0..1). Sand drains at full speed; clay
+ * retains a floor so the quarter-day budget still conserves water, while
+ * clay's surplus lingers and ponds longer after the same storm.
+ */
+export function textureDrainageFactor(rateMmPerHour: number): number {
+  if (!Number.isFinite(rateMmPerHour) || rateMmPerHour < 0) {
+    throw new RangeError('drainage rate must be finite and non-negative');
+  }
+  return 0.35 + 0.65 * Math.min(1, rateMmPerHour / 90);
+}
+
+/** Returns the organic-matter water-retention bonus (mm) for a texture. */
 export function organicMatterWaterRetentionBonusMm(
   texture: SoilTexture,
   organicMatterPct: number,
@@ -320,9 +354,7 @@ export function organicMatterWaterRetentionBonusMm(
   if (!Number.isFinite(organicMatterPct) || organicMatterPct < 0) {
     throw new RangeError('organic matter must be finite and non-negative');
   }
-  return Math.round(
-    fieldCapacityMmForTexture(texture) * (organicMatterPct / 100) * 0.1,
-  );
+  return fieldCapacityMmForTexture(texture) * (organicMatterPct / 100) * 0.5;
 }
 
 /** Reports a compaction factor from bulk density. */
@@ -382,6 +414,27 @@ export function preDrainWaterFilledPoreSpace(
   );
 }
 
+/**
+ * Pre-drain plant-available water fraction: stored water plus today's
+ * infiltrating rain and ponding, measured against the field-capacity span.
+ * Unlike profile WFPS this reaches 1.0 on shipped loams, so the waterlogging
+ * yield channel can fire on rain-saturated profiles.
+ */
+export function preDrainPlantAvailableWaterFraction(
+  soil: SoilState,
+  infiltratedMm: number,
+  pondedWaterMm = 0,
+): number {
+  const span = soil.fieldCapacityMm - soil.wiltingPointMm;
+  if (span <= 0) return 0;
+  const water =
+    soil.waterMm +
+    Math.max(0, infiltratedMm) +
+    Math.max(0, pondedWaterMm) -
+    soil.wiltingPointMm;
+  return Math.max(0, Math.min(1, water / span));
+}
+
 /** Ponding carried into the next event: runoff minus what re-infiltrates/drains. */
 export function pondingMmFromRunoff(
   runoffMm: number,
@@ -404,12 +457,15 @@ export function pondingMmFromRunoff(
 export const TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85;
 
 /**
- * Live water-filled pore space ceiling for field traffic. A field is refused
- * when either its plant-available water fraction or its dynamic WFPS crosses
- * the published ceiling, so a soaked/ponded profile is no longer considered
- * trafficable just because its texture happens to hold more water.
+ * Live water-filled pore space ceiling for field traffic. Stored water is
+ * clamped at field capacity, so this ceiling sits on the reachable
+ * field-capacity band (~0.50 WFPS on the shipped loams, 0.58 on clay loam)
+ * instead of the unreachable 0.75. A field is refused when either its
+ * plant-available water fraction or its dynamic WFPS crosses the published
+ * ceiling, so a soaked/ponded profile is no longer considered trafficable just
+ * because its texture happens to hold more water.
  */
-export const TRAFFICABILITY_MAX_WFPS = 0.75;
+export const TRAFFICABILITY_MAX_WFPS = 0.5;
 
 /** Live WFPS of a field's current soil water (no additional infiltration). */
 export function fieldWaterFilledPoreSpace(soil: SoilState): number {
@@ -546,7 +602,18 @@ export function updateSoilWithFlux(
     0,
     soil.waterMm + infiltrated - soil.fieldCapacityMm,
   );
-  const gravityDrainage = excessWaterMm * (1 - retention) * hoursScale;
+  const gravityDrainageFactor =
+    hours === undefined
+      ? 1
+      : textureDrainageFactor(
+          update.drainageRateMmPerHour ?? drainageRateMmPerHour(soil.texture),
+        );
+  const gravityDrainage =
+    excessWaterMm * (1 - retention) * hoursScale * gravityDrainageFactor;
+  const undrainedExcessMm = Math.max(
+    0,
+    excessWaterMm * (1 - retention) * hoursScale - gravityDrainage,
+  );
   const tileFloorMm =
     soil.wiltingPointMm + 0.6 * (soil.fieldCapacityMm - soil.wiltingPointMm);
   const tileDrainage =
@@ -584,7 +651,7 @@ export function updateSoilWithFlux(
     drainageMm: drainage,
     evapotranspirationMm: evapotranspiration,
     pondedMm: pondingMmFromRunoff(
-      runoff + pondedWaterMm,
+      runoff + pondedWaterMm + undrainedExcessMm,
       drainage + (drainageRateMmPerHour(soil.texture) * hoursScale) / 24,
     ),
     tileDrainageMm: tileDrainage,
@@ -710,11 +777,24 @@ export function withOrganicMatter(
   if (!Number.isFinite(deltaPct)) {
     throw new RangeError('organic matter delta must be finite');
   }
+  const organicMatterPct = Math.min(
+    8,
+    Math.max(0, soil.organicMatterPct + deltaPct),
+  );
+  const retentionDelta =
+    organicMatterWaterRetentionBonusMm(soil.texture, organicMatterPct) -
+    organicMatterWaterRetentionBonusMm(soil.texture, soil.organicMatterPct);
+  const fieldCapacityMm = Math.max(
+    soil.wiltingPointMm + 1,
+    soil.fieldCapacityMm + retentionDelta,
+  );
   return {
     ...soil,
-    organicMatterPct: Math.min(
-      8,
-      Math.max(0, soil.organicMatterPct + deltaPct),
+    organicMatterPct,
+    fieldCapacityMm,
+    waterMm: Math.min(
+      fieldCapacityMm,
+      Math.max(soil.wiltingPointMm, soil.waterMm),
     ),
   };
 }
@@ -797,13 +877,19 @@ export function applyNutrientFlux(
   const nitrogenRemoved = cropUptake.nitrogenKgHa + losses.nitrogenKgHa;
   const nitrateAvailable = soil.nitrateNitrogenKgHa + applied.nitrogenKgHa;
   const nitrateRemoved = Math.min(nitrateAvailable, nitrogenRemoved);
+  // Clamp both split pools to non-negative: subtracting a fractional removal
+  // from a pool can leave a sub-1e-13 residue that validates as a negative
+  // pool and crashes the next uptake tick (F01).
   const ammoniumRemoved = nitrogenRemoved - nitrateRemoved;
 
   return {
     ...soil,
     ...updated,
-    nitrateNitrogenKgHa: nitrateAvailable - nitrateRemoved,
-    ammoniumNitrogenKgHa: soil.ammoniumNitrogenKgHa - ammoniumRemoved,
+    nitrateNitrogenKgHa: Math.max(0, nitrateAvailable - nitrateRemoved),
+    ammoniumNitrogenKgHa: Math.max(
+      0,
+      soil.ammoniumNitrogenKgHa - ammoniumRemoved,
+    ),
   };
 }
 
@@ -1370,6 +1456,16 @@ export const PHOSPHORUS_RUNOFF_THRESHOLD_KGHA = 12;
 /** Soil-test K above this pool is agronomically excessive and can run off. */
 export const POTASSIUM_RUNOFF_THRESHOLD_KGHA = 90;
 
+/** Settlement runoff depth for one quarter-day event, shared by reads and settlement. */
+export function runoffDepthForEvent(input: {
+  readonly precipMm: number;
+  readonly runoffMm?: number;
+  readonly drought?: boolean;
+}): number {
+  const quarter = input.drought === true ? 0 : Math.max(0, input.precipMm) / 4;
+  return Math.max(quarter, Math.max(0, input.runoffMm ?? 0));
+}
+
 export function slopePctForField(field: {
   readonly soilClass: string;
 }): number {
@@ -1385,7 +1481,7 @@ export function coverFractionForField(field: {
   readonly residueKgHa?: number;
 }): number {
   return (
-    (field.cropStand === undefined ? 0.1 : 0.6) +
+    (field.cropStand === undefined ? 0.05 : 0.6) +
     Math.min(0.2, (field.residueKgHa ?? 0) / 20000)
   );
 }
@@ -1404,12 +1500,6 @@ export function runoffForField(input: {
   readonly phosphorusKgHa?: number;
   readonly potassiumKgHa?: number;
 }): { readonly phosphorusKgHa: number; readonly potassiumKgHa: number } {
-  const managed =
-    input.field.cropStand !== undefined ||
-    input.field.residueKgHa !== undefined ||
-    input.residueKgHa !== undefined ||
-    (input.field as { erosionLossKgHa?: number }).erosionLossKgHa !== undefined;
-  if (!managed) return { phosphorusKgHa: 0, potassiumKgHa: 0 };
   return phosphorusPotassiumRunoffKgHa({
     phosphorusKgHa: input.phosphorusKgHa ?? input.field.soil.phosphorusKgHa,
     potassiumKgHa: input.potassiumKgHa ?? input.field.soil.potassiumKgHa,

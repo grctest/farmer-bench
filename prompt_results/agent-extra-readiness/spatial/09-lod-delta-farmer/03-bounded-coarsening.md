@@ -1,53 +1,55 @@
-# Stage 3 — Bounded coarsening
+# 3. Bounded coarsening — the `1 → 5 → 10` ladder and the degraded flag
 
-**Question:** does `decideLOD` only step `1 → 5 → 10`, never coarsen beyond the ladder, and always
-mark a degraded decision?
+## What the design says
 
-## What works (source-verified)
+`lat.md/spatial-internals.md#Level of detail`: `decideLOD` picks the finest `cellM` that fits using `max(1, floor(base1mCells / m²))`, and a downgrade always carries a non-null warning that `enforceLOD` refuses to drop (throws when a degraded decision has none). Even an over-budget 10 m decision is accepted with a warning rather than refused. `ensureFieldGrid` reuses an existing accepted entry instead of reallocating every tick.
 
-- `src/farmbench/engine/spatial/parallel/lod.ts#decideLOD` (`:91-125`) walks the fixed
-  `ladder = [1, 5, 10]` starting at `requestedCellM`, returns the first `cellM` whose
-  `estimateGridMB` fits, or the final 10 m entry regardless (`:111`), so coarsening can never go
-  past 10 m. `degraded = cellM !== requestedCellM` (`:112`); a degraded decision always carries a
-  non-null `warning` (`:119-122`).
-- `lod.ts#enforceLOD` (`:77-88`) throws if a degraded decision has no warning, making
-  "always warned" an enforced invariant rather than an assumption. `lodBriefingWarning` is the
-  pure projection of `decision.warning` (`:66-68`).
-- Live callers are real, not test-only: `src/farmbench/engine/spatial/grid-tick.ts#ensureFieldGrid`
-  (`:755-758`) calls `enforceLOD(...).decision` when strict mode is on, otherwise `decideLOD`;
-  strict mode is opt-in via `src/farmbench/engine/run-config.ts#strictLODEnforcementEnabledFor`
-  (`:342-345`), OR-ed with a per-call option in `applyGridTickToState` (`:1583-1585`), and wired at
-  the CLI as `--strict-lod` (`src/farmbench/cli/args.ts:149`, `cli/commands/run.ts:186-187`).
-  `ensureFieldGrid` reuses an entry already at the accepted `cellM` (`:761-767`) instead of
-  reallocating on every tick.
+## Source check
 
-## What is broken or missing for the AI agent
+- `lod.ts#decideLOD` walks `[1, 5, 10]` starting at the requested cell size and stops at the first that fits or at `cellM === 10`; there is no fourth step.
+- `lod.ts#enforceLOD` calls `decideLOD`, runs `lodBriefingWarning`, and throws if `degraded && briefingWarning === null`; returns `{decision, briefingWarning, mustWarn: decision.degraded}`.
+- `grid-tick.ts#ensureFieldGrid` calls `enforceLOD(lodInput).decision` only when `strictLODEnforcementEnabled`; otherwise `decideLOD`. It reuses an existing entry when `cellM` and cell count match, and stores `decision.warning` on the entry.
+- `grid-tick.ts#applyGridTickToState` ORs the run-config strict flag with the per-call option before allocation.
 
-- **The ladder is never walked in a shipped run (H1).** The only production path is
-  `src/farmbench/engine/agronomy.ts:2261-2265` → `applyGridTickToState`, which passes no
-  `maxGridMB`; every shipped field's 1 m estimate is far below 256 MB (`lat.md/validity.md:39`,
-  `src/farmbench/catalog/data/realism/calibration.json:152`, ~14.8 MB for 12 layers). No
-  config/CLI/tool exposes the cap or a field-size control, so the agent cannot trigger a
-  downgrade — the "bounded" guarantee is live code but an unreachable edge for the persona.
-- **10 m over-budget decisions warn without being flagged degraded.** At `cellM === 10` with
-  `estMB > maxGridMB`, `degraded` is `false` (`:112`) but `warning` is non-null (`:121-123`);
-  `enforceLOD` therefore returns `mustWarn: false` (`:87`) while the warning still exists.
-  The stored notice still fires because `grid-tick.ts:1614` checks `lodWarning !== null`, but
-  any consumer trusting `degraded`/`mustWarn` would miss the loss. This diverges from
-  `lat.md/spatial-internals.md:39-41` ("degraded run with a non-null warning").
-- **A decision change discards raster state (M3).** `ensureFieldGrid` re-allocates and re-seeds
-  (`grid-tick.ts:768-777`) when the decided `cellM`/cell count changes, instead of resampling;
-  `src/farmbench/engine/spatial/layers.ts#resampleFieldGridToCellM` (`:344-413`) has no live caller
-  (`lat.md/spatial-internals.md:43`). Latent at the default cap, critical once H1 is fixed.
-- The agent cannot choose `cellM` directly: the `cellM` argument in work-order tools
-  (`tools/registry-work-order-zones.ts:262-265`) is coverage-planning input, not a mutation of
-  `field.gridRef.cellM`, which comes from scenario/state.
+## Probe evidence (seed 1)
 
-## Fix
+`probe-02-memory-lod.seed1.ts`:
 
-- Add `spatial.maxGridMB` to run-config/CLI and a large-field fixture; include `overBudget` in
-  `LodDecision` or set `degraded = warning !== null` so 10 m over-budget runs are flagged.
-- On an existing entry whose `cellM` changes, call `resampleFieldGridToCellM` (preserving dirty
-  bits and accumulators) instead of `allocFieldGrid` + `seedSoils`.
+| Input | Decision | Degraded | Warning |
+|---|---|---|---|
+| 2,314,098 cells, requested 1 | `cellM 1` | false | null |
+| 2,314,099 cells, requested 1 | `cellM 5` (92,563 cells) | true | non-null |
+| 5× the cap, requested 1 | `cellM 10` | true | non-null |
+| 1e9 cells, requested 1 | `cellM 10` (10,000,000 cells, 1106.3 MB — still over cap) | true | non-null (`cellM 1m → 10m`) |
+| 1e9 cells, requested 10 | `cellM 10`, still over cap | false | non-null (`"…exceeds maxGridMB 256MB even at cellM 10m…"`) |
+| 1 m over cap, requested 5 | `cellM 5` | false | null |
+| `enforceLOD` on the over-cap case | `cellM 5`, `mustWarn=true`, briefing equals decision warning | — | — |
 
-*Evidence: source-verified; no dispatcher probe was run.*
+`probe-02` also drove the **live allocation path**: `ensureFieldGrid` on a 1600 m × 1600 m field (633 acres, 2.56M cells at 1 m = 283.2 MB) returned `cellM=5`, `cells=102,400`, `chunks=25`, and the exact non-null warning `"LOD guard: estimated 283.2MB exceeds maxGridMB 256MB; cellM 1m → 5m (102,400 cells, 11.3MB). Fidelity reduced — see realism/08."`
+
+`probe-05` confirmed the same coarsening across the tick (same `cellM` after ticks; no reallocation).
+
+## Defects
+
+- **F-06 (low) `enforceLOD` `mustWarn` is inconsistent with the warning.** When the requested size is 10 m and the estimate is still over cap, `decideLOD` returns `degraded=false` with a non-null `warning`; `enforceLOD` reports `mustWarn=false`. A caller that gates on `mustWarn` would drop a real over-budget warning. (The live grid tick gates on `entry.lodWarning !== null`, so the current path is safe.)
+- **F-01 (high)** the ladder cannot be exercised by an agent on the public surface in the seed-1 season: no tool sets `maxGridMB`, `cellM` or a field large enough, and acquired fields get no `gridRef` (see `01-orientation.md`).
+
+## What works
+
+- Ladder strictly `1 → 5 → 10`; never coarsens beyond 10.
+- Every degraded decision (ladder step) has a non-null warning; `enforceLOD` throws if that invariant is ever broken.
+- Over-budget 10 m is accepted with a warning instead of throwing or refusing the season.
+- `ensureFieldGrid` reuse path avoids per-tick reallocation (`existing.cellM === decision.cellM && existing.field.grid.cells === estCellsFor(decision.cellM)`).
+
+## Fix directions
+
+1. Return `mustWarn: decision.warning !== null` from `enforceLOD` (or make `mustWarn` true whenever `briefingWarning !== null`) so the over-budget 10 m warning cannot be gated away.
+2. Make the sizing input reachable (F-01) and/or document that `maxGridMB` is a deployment cap, not an agent lever.
+3. Restrict the `overEven10` warning text to state the accepted cell size and residual budget so agents can see the residual overrun (currently the degraded branch only shows the estimate at the selected cellM).
+
+## Evidence
+
+- `probes/probe-02-memory-lod.seed1.ts` / `.out`
+- `probes/probe-05-delayed-replay.seed1.ts` / `.out`
+- `src/farmbench/engine/spatial/parallel/lod.ts#decideLOD`, `#enforceLOD`, `#lodBriefingWarning`
+- `src/farmbench/engine/spatial/grid-tick.ts#ensureFieldGrid`, `#applyGridTickToState`

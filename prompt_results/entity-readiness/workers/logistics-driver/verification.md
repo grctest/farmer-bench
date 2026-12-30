@@ -1,40 +1,121 @@
-# Verification — `logistics` role (re-run)
+# Verification
 
-## Basis
+Source re-verification on 2026-12-30 against the current `src/` and `lat.md/`
+tree. **No runtime probe was run**; `bun test` was not executed.
 
-- Seed label `farmbench-audit-logistics-01` is **historical** only (carried from the prior pack); it was not executed. Ruleset `standard`; opening scenario "default home-place farm"; horizon 365 days / 4 phases / 1,460 ticks.
-- Method: source-first. Design docs read first (`lat.md/machinery-labor.md`, `crop-operations.md`, `marketing-channels.md`, `events-markets.md`, `land-water.md`, `spatial-realism.md`, `compliance-trade.md`, `finance.md`, `finance-night.md`, `core-primitives.md`, `state-model.md`, `invariants.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `catalog-domains.md`, `glossary.md`, root `README.md`, `CHANGELOG.md`), then current code. Prior report in the target folder and `core_plans/_work/digests/C16-workers.md` were treated as historical leads only.
+## Evidence classes
 
-## Not run (operator-forbidden)
+| Class | Used | Meaning |
+|---|---|---|
+| source-verified | yes | Read from the current `src/` and `lat.md/` tree in this pass |
+| committed-artifact | yes | Read from committed tests (`tests/...`); dated evidence only |
+| runtime-probed | no | No fixed-seed dispatcher run was executed |
+| historical | yes (caveat only) | Prior-audit note retained; not used for status |
 
-- No `bun test`, no full check chain, no CI gate, no live model/LLM API.
-- **No fixed-seed dispatcher probe** — runtime behavior was not re-probed. No committed artifact is treated as proof of today's runtime behavior. All findings are **source-verified** static findings; none is **runtime-probed**. No runtime success is claimed.
+## Design docs read
 
-## Symbols resolved against the current tree
+`lat.md/` non-test Markdown (notably `machinery-labor.md`, `crop-operations.md`,
+`marketing-channels.md`, `events-markets.md`, `land-water.md`,
+`spatial-realism.md`, `compliance-trade.md`, `finance.md`, `finance-night.md`,
+`core-primitives.md`, `state-model.md`, `invariants.md`, `tool-catalog.md`,
+`tool-domains.md`, `tool-plumbing.md`, `tools.md`, `catalog-domains.md`,
+`glossary.md`, `scheduler.md`, `scoring.md`) plus root `README.md` and
+`CHANGELOG.md`. No `plans/` or `deferred/` doc was used for current status.
 
-All prompt-cited symbols were located: `WorkerState`, `workerAvailable`, `updateWorkerDay`, `settleWorkerPay`, `createLaborSystem`, `runNightDomainPasses`, `rollInjury` (private, live at `labor-system.ts:828`), `operatorQualifiedForOperation`, `capacityResourcesForState`, `workerSkillFactor`, `CERT_EXAM_IDS`, `attemptCertification`, `hireWorker`, `hireMarketCandidate`, `trainWorker`, `cdlGateForHaul`, `FARM_CDL_EXEMPT_MILES`, `TASK_KIND_SPECS`, `noShowProbFor`, `delegateWorkOrder`, `verifyTask`, `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE`, `MAX_SPEND_AUTHORITY_CENTS`, `moraleBand`, `resignationRisk`, `workerPerformanceTier`, `coachWorker`, `warnWorker`, `setAutonomyPolicy`, `payrollPenaltyCents`, `workersCompPremiumCents`, `laborToolEntries`, `laborPayrollToolEntries`, `laborPerformanceToolEntries`, `workforceToolEntries`, `runTick`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`.
+## Pure helper anchors (called from the driver loop)
 
-## Key source checks
+| Anchor | File present | Symbol present | Occurrences in `src/` (non-test) | Live caller |
+|---|---|---|---|---|
+| `engine/labor.ts#WorkerState` | yes | yes | 58 | worker model (`state.labour`) |
+| `engine/labor.ts#workerAvailable` | yes | yes | 41 | scheduler, capacity, delegation, labor-system |
+| `engine/labor.ts#updateWorkerDay` | yes | yes | 19 | labor-system |
+| `engine/labor.ts#settleWorkerPay` | yes | yes | 6 | labor-system Night |
+| `engine/labor-system.ts#createLaborSystem` | yes | yes | 6 | tick systems |
+| `engine/labor-system.ts#runNightDomainPasses` | yes | yes | 4 | `createLaborSystem` (module-private — LOG-11) |
+| `engine/labor-system.ts#rollInjury` | yes | yes | 2 | `createLaborSystem` (module-private) |
+| `engine/scheduler/index.ts#operatorQualifiedForOperation` | yes | yes | 28 | scheduler, delegation, observation, activation |
+| `engine/scheduler/capacity.ts#capacityResourcesForState` | yes | yes | 25 | capacity/observation |
+| `engine/workforce.ts#workerSkillFactor` | yes | yes | 9 | harvest settlement, milking, readout (not haul — LOG-06) |
+| `engine/workforce.ts#CERT_EXAM_IDS` | yes | yes | 8 | `attemptCertification`, tool schema, observation |
+| `engine/workforce.ts#attemptCertification` | yes | yes | 6 | `manage_workforce` |
+| `engine/labour-management.ts#hireWorker` | yes | yes | 6 | `hire_worker` handler |
+| `engine/labour-management.ts#hireMarketCandidate` | yes | yes | 8 | `hire_worker`, pool sizing |
+| `engine/labour-management.ts#trainWorker` | yes | yes | 4 | `train_worker` |
+| `engine/task-assignments.ts#TASK_KIND_SPECS` | yes | yes | 18 | chore scoring/assignment (chore-only; no haul kind) |
+| `engine/task-assignments.ts#noShowProbFor` | yes | yes | 14 | scheduler, workforce, observation |
+| `engine/delegation.ts#delegateWorkOrder` | yes | yes | 3 | `delegate_work_order` |
+| `engine/delegation.ts#verifyTask` | yes | yes | 10 | `verify_task` |
+| `engine/crew-morale.ts#moraleBand` | yes | yes | 5 | `workerPerformanceReport` |
+| `engine/crew-morale.ts#resignationRisk` | yes | yes | 13 | Night quit roll, observation |
+| `engine/worker-performance.ts#workerPerformanceTier` | yes | yes | 5 | `workerPerformanceReport`, coach/warn |
+| `engine/worker-performance.ts#coachWorker` | yes | yes | 3 | `labor-performance` tool |
+| `engine/worker-performance.ts#warnWorker` | yes | yes | 3 | `labor-performance` tool |
+| `engine/worker-performance.ts#setAutonomyPolicy` | yes | yes | 3 | `labor-performance` tool |
+| `engine/labour-management.ts#payrollPenaltyCents` | yes | yes | 12 | `finance/payroll-night.ts`, labor-system |
+| `engine/labour-management.ts#workersCompPremiumCents` | yes | yes | 8 | `pay_payroll`, labor-system |
+| `tools/registry/labor.ts#laborToolEntries` | yes | yes | 5 | `tools/registry.ts` |
+| `tools/registry/labor-payroll.ts#laborPayrollToolEntries` | yes | yes | 3 | `tools/registry.ts` |
+| `tools/registry/labor-performance.ts#laborPerformanceToolEntries` | yes | yes | 3 | `tools/registry.ts` |
+| `tools/registry/workforce.ts#workforceToolEntries` | yes | yes | 3 | `tools/registry.ts` |
+| `engine/tick.ts#runTick` | yes | yes | 9 | runner/dispatcher |
+| `engine/observe.ts#buildObservation` | yes | yes | 17 | runner observation |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | 517 | all settlement paths |
+| `engine/scoring.ts#scoreFarmRun` | yes | yes | 27 | run scoring |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | 29 | tick end |
+| `engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` | yes | yes | 2 | `verifyTask` |
+| `engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS` | yes | yes | 2 | `withinSpendAuthority` |
+| `engine/reputation.ts#regulatorStandingView` | yes | yes | 3 | observation |
+| `engine/work-windows.ts#workWindowGateForOrder` | yes | yes | 8 | labor-system, scheduler |
 
-- Logistics band `1700–3000` confirmed in `catalog/data/labour/labour.json:19-23`; other bands distinct; `WAGE_OUT_OF_BAND` at hire (`labor.ts:480-486`); bypass after hire via `raise_pay` (LOG-09).
-- `cdlGateForHaul` + 150 mi exemption confirmed, but all destinations ≤42 km → CDL unreachable (LOG-02); certifications cannot be forged at hire.
-- Payload 25 t, GVW 80,000 lb, frost axle 15,000 lb in months 2-4 confirmed live in `haulLoadGate`/`haulComplianceVerdict`/activation; all use `DEFAULT_BUSHEL_WEIGHT_LB = 56` despite `BUSHEL_WEIGHT_POUNDS` existing (LOG-01, LOG-05).
-- Real haul gate is `machine_operator`/0.6, not the advertised 0.5 (LOG-04); activation specialty rejection enabling tool (LOG-06).
-- Queue hours priced as idle fee at sale but not driver time (LOG-03); late delivery only via manager review (LOG-07).
-- Per-diem: zero `perDiem`/`per_diem`/`per-diem` matches in `src/` (source-verified absence).
-- No-show/injury/quit pause work orders with reassign/resume path (`scheduler/index.ts:896-962`) — that advertised recovery is present, so no new finding was raised there.
-- Wages settle once (`settleWorkerPay`, `pay_payroll`), freight/idempotent received lot, ledger cash invariant, `scoreFarmRun`/`assertStateInvariants` — settled/durable mechanisms present.
-- Hired logistics driving confirmed distinct from CONTRACTOR `recorded_only` haul bookings (`workforce.ts:1319-1342`, `coop-system.ts:977-996`).
+## Logistics-specific anchors
 
-## Evidence-class ledger
+| Anchor | File present | Symbol present | Occurrences | Live caller |
+|---|---|---|---|---|
+| `engine/task-assignments.ts#FARM_CDL_EXEMPT_MILES` | yes | yes | 11 | `cdlGateForHaul`, scheduler, observation |
+| `engine/task-assignments.ts#cdlGateForHaul` | yes | yes | 9 | scheduler, activation path |
+| `engine/freight.ts#TRUCK_PAYLOAD_SHORT_TONS` | yes | yes | (freight/crop-haul/elevator/logistics) | `truckCapacityBu`, `haulLoadGate` |
+| `engine/freight.ts#DEFAULT_BUSHEL_WEIGHT_LB` | yes | yes | (all weight gates — LOG-01) | `haulLoadGate`, `haulComplianceVerdict`, activation, observation |
+| `engine/crop-haul.ts#haulLoadGate` | yes | yes | (logistics `haul_load`) | `haul_load` |
+| `engine/scheduler/index.ts#haulComplianceVerdict` | yes | yes | (activation, scheduler) | `activateOperationWorkOrder`, `runTick` |
+| `engine/calibrated-livestock.ts#axleLimitLb` | yes | yes | (scheduler, activation, crop-haul) | axle gates |
+| `engine/labor.ts#FUEL_TANK_RESERVE_L` | yes | yes | (many) | fuel burn, `machineCapabilityVerdict` |
+| `engine/crop-haul.ts#applyHaulWorkOrder` | yes | yes | (completion) | `runTick` completion hook |
 
-| Claim | Class |
+## Behaviour checks run (static)
+
+| Check | Result |
 |---|---|
-| All static symbol/constant/gate findings LOG-01..LOG-09 | source-verified |
-| Prior-folder LOG-A1/A2 and `core_plans` digest severities | historical |
-| Committed artifacts (api-manifest, tool schemas) | committed-artifact (not proof of runtime) |
-| Any 365-day run outcome, second-season economics, profitability | not verified / not verifiable |
+| Duplicate registry names for driver tools | none |
+| Tool phase/domain | `labor`/`logistics`, `M/A/E` |
+| Wage band source (catalog) | logistics 1700–3000; distinct from others |
+| `WAGE_OUT_OF_BAND` guard | present in `hire_worker` |
+| Certification declaration at hire blocked | yes (`VALIDATION_ERROR`) |
+| `cdlExemptMiles` ignored at hire; seam ≤149 | yes |
+| `cdl` in `CERT_EXAM_IDS` | yes (but unreachable in agent state — LOG-02) |
+| Haul skill gate | `FIELD_WORK_MIN_SKILL` 0.5, specialty 0.6 (LOG-05) |
+| Payload 25 t / frost axle 15k / GVW 80k | present; weight basis 56 lb/bu (LOG-01), GVW payload-only (LOG-04) |
+| Queue capacity + idle cost | `DELIVERY_DEFERRED` + settlement ledger |
+| Fuel reserve 5 L | clamps at reserve; pre-flight refusal |
+| Shift cap 1.5× | `workerWithinDailyShiftCap`, `dailyLaborCycle` |
+| No-show on work orders | scheduler `operator_no_show` |
+| Injury/illness/quit gate | `workerAvailable`, Night rolls |
+| `verifyTask` haul review | hauled order branch → `haulReview` → performance |
+| Payroll once/capped + NAV liability | `pay_payroll`, `outstandingObligationsCents` |
+| Per-diem | absent (0 occurrences) |
+| Enabling tool literals resolve | **no** for `reduce_bushels`/`reschedule` (LOG-03) |
+| Per-crop bushel weight | **no** (LOG-01) |
 
-## Findings carried forward
+## Committed-artifact evidence
 
-LOG-01 (High), LOG-02 (High), LOG-04 (High), LOG-03 (Medium), LOG-05/06/07/08/09 (Low). Upgrades from the historical Medium rating (LOG-01/02/04) are justified by the prompt's High rubric: major compliance gap, advertised capability dead, and materially misleading gate respectively. No Critical finding.
+`tests/unit/entity-readiness/workers-logistics-driver.test.ts` (LOG-001..LOG-011)
+covers wage bands, load laws, CDL radius immutability, freight-free rejection,
+NAV wage liability, haul review scoring, shift overflow and observation. These
+are committed artifacts and are not treated as proof of today's runtime
+behaviour; no test was executed.
+
+## Unresolved / not verified
+
+- No fixed-seed dispatcher probe; economic viability of a 365-day logistics
+  season is **not established**.
+- Runtime effect of the LOG-01/LOG-02/LOG-04 defects on live settlement is
+  established only by source reading.

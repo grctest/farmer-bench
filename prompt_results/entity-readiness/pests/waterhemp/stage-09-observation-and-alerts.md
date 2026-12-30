@@ -1,33 +1,33 @@
-# Stage 9 — Observation and alerts (`waterhemp`)
+# 9. Observation and alerts
 
-**Verdict: partially functional.** Gates: **E** pass, **R** pass, **X** pass, **F** pass, **O** **partial** (**WH-04**), **S** pass, **P** n/a.
-Evidence class: **source-verified**; no runtime probe.
+## Scope
+
+Verify scouting observations, `scout_field`, `buildObservation` and threshold alerts disclose current pressure, the economic threshold, the stage window and the next enabling tool.
 
 ## Evidence matrix
 
-| # | Material claim | Evidence class | Exact source symbol |
+| Check | Source symbol | Evidence | Result |
 |---|---|---|---|
-| 9.1 | `scout_field` discloses current weed pressure, quality/expected loss, resistance, ladder and an advisory treatment decision with numeric economic threshold | source-verified | `field-work.ts:965–1013`; `field-work-advisory.ts#pestEpidemiologyAdvice` (176–181) |
-| 9.2 | `pests.ts#pestObservationAlerts` raises a `spray_field` alert from an above-threshold scouting read, with profile and severity | source-verified | `pests.ts#pestObservationAlerts` (735–800), id `pest:threshold:<field>:<profile>` |
-| 9.3 | That alert message names the pressure and "economic threshold" but omits the numeric threshold and the stage window | source-verified | `pests.ts:792–797` → **WH-04** |
-| 9.4 | `get_field_status` publishes seedbank stage, resistance, carryover, next-season projection and coded alerts with enabling tools | source-verified | `observability.ts` helper at 444–492; `weedManagementAlerts` at `observe-alerts.ts:2510–2584` |
-| 9.5 | `observe.ts#buildObservation` publishes `pestIncidentAdvisory` observation-only and `fieldDecisionProjection` with labelled profile/resistance | source-verified | `observe.ts:4412`; `observe-alerts.ts:3988–4047` |
-| 9.6 | Pest profile disclosure marks provisional profiles and basis (`advisory-projection` vs `persisted-state`) | source-verified | `observe-alerts.ts#pestProfileDisclosure` (2040), `#PROVISIONAL_PEST_LABEL`; `lat.md/tools.md:41` |
-| 9.7 | Spray refusal codes carry specific `enablingTool` (`scout_field`, `spray_field`, `get_crop_guide`) | source-verified | `field-work-resistance.ts:165–218`; `field-work.ts:436,455` |
+| Scouting detail | `field-work.ts#scout_field` (order 17.5) returns `weeds`, `pestQuality`, `expectedLossPct`, `resistance`, `weedLadder`, `epidemiology` | source-verified | `epidemiology` carries `economicThreshold`, `actionThreshold`, `degreeDayThreshold`, `degreeDayShare`, `susceptibleStages` context |
+| Persisted scouting record | `scout_field` writes `scoutingHistory` (max 12) with `focus: 'weed'`, `pressure`, `treatment {treat, economicThreshold, profileId}` | source-verified | persisted, state-derived |
+| Threshold alert | `pests.ts#pestObservationAlerts` (line 749) called from `observe-views.ts` alert fan-in | source-verified | uses 7-day `pestScoutingAccumulatedPressure` |
+| Alert profile | `pestObservationAlerts` → `profileForCropState` with equal `{weeds, insects, disease}` | source-verified | first crop profile wins: corn → `corn_rootworm`, soybean → `soybean_aphid` (misattributes waterhemp) |
+| Alert disclosure | message includes pressure percent and `enablingTool: 'spray_field'` | source-verified | no numeric economic threshold, no stage window |
+| Weed seedbank alert | `observe-alerts.ts#weedManagementAlerts` (line 2858) | source-verified | `weed:` (persisted) and `weed_projection:` (advisory) ids; enabling tool `scout_field` |
+| Forecast alert | `observe-alerts.ts#pestForecastAlerts` (~2499) | source-verified | degree-day forecast threshold alert; provisional label for provisional profiles |
+| Observation seam | `observe.ts#buildObservation` line 6152 `pestIncidentAdvisory` | source-verified | observation-only accumulator; never a `FarmState` member |
+| Yield-limiter advisory | `observe-views.ts` line 4605 loop | source-verified | only `corn_rootworm` and `fusarium_head_blight`; waterhemp omitted |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and schema**: `scout_field`, `get_field_status`, `get_observation`, `get_drift_risk`, `get_crop_guide` (read-only, phase `'*'` where relevant). [source-verified]
-- **Registration and availability predicate**: reads are phase `'*'` or M/A/E as documented; `observe` domain is excluded from dry-run wrapping (`lat.md/tool-domains.md:21`). [source-verified]
-- **Handler**: `field-work.ts#scout_field.invoke` builds the observation; `pests.ts#pestObservationAlerts(state)` is spread into observation at `observe-views.ts:5077`. [source-verified]
-- **Engine mutation**: `scoutingHistory` is the only write (12-visit cap); alerts are derived views, not persisted state. [source-verified]
-- **Scheduler/Night caller**: none for the read; the alerts feed the provider prompt each round via `buildObservation`. [source-verified]
-- **Persisted state and invariants**: `scoutingHistory` entries carry `focus:'weed'` for waterhemp, `pressure`, `treatment.economicThreshold` and `treatment.profileId`. [source-verified]
-- **Observation/alert**: threshold alert `pest:threshold` uses `severity high` at pressure ≥0.55; weed stage/resistance/carryover alerts name `scout_field`/`get_crop_guide`. [source-verified]
-- **Ledger/NAV settlement**: none; all reads are `settlementInput:false` or explicitly `persisted-state` for resistance. [source-verified]
+- **Exposed:** `scout_field`, `get_field_status`, `get_observation`, `get_scouting_history`.
+- **Reachable:** field_work / observation domains, phase `*`.
+- **Executed:** scouting writes bounded history; observation recomputes alerts every tick.
+- **Effective:** alert ids are stable and singular (no minted lots/cash).
+- **Observable:** pressure, weeds, resistance and seedbank stage are visible; economic threshold is visible on `scout_field` but not on the threshold alert itself.
 
-## Finding detail — WH-04 (Low)
+## Status
 
-`pests.ts:794` publishes `message: '${profile.name} on ${field.id} at X% exceeds the economic threshold; scout_field then spray_field'` without the number the agent must compare against, and without `susceptibleStages`. The numeric threshold is available in the same function from `decision.economicThreshold` (785–789), and the stage window from `profile.susceptibleStages`. Fix and regression scenarios: `findings-and-fixes.md#WH-04`.
-
-No other stage-9 finding. An alert still exists and is actionable; the gap is disclosure detail only.
+- Evidence class: `source-verified`
+- Outcome: **partially wired** — observability exists, but the threshold alert misattributes the profile and omits numeric threshold/stage window
+- Related findings: F-01, F-06

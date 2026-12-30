@@ -1,41 +1,33 @@
-# Stage 1 — Orientation (discover base acres, APH, deadlines, stacking, enabling tools)
+# 01 — Orientation
 
-**Stage verdict: Partially functional.** The four named reads are live, state-derived and phase-unrestricted, but the election deadline is published twice (ACR-02) and the acreage deadline's enabling tool is not expressible in its own schema (ACR-01).
+## Scope
 
-Evidence basis: source-only; seed `1`, standard ruleset, canonical opening, 365-day horizon recorded for reference. No runtime probe (operator did not authorize a fixed-seed dispatcher probe).
+Discover base acres, APH, planted history, filed acres, election/report/payment deadlines, stacking state, and enabling tools using `get_fsa_payment`, `get_field_status`, `get_observation`, and `get_upcoming_obligations`. Verify deadlines appear before they pass and that leased ground is represented consistently.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence | Evidence class |
-|---|---|---|---|
-| Exposed | ✔ for the four reads; ✖ for the deadline's enabling tool | `get_fsa_payment` (`finance.ts:1825`, phase `*`), `get_programs` (`observe.ts:1304`, phase `*`), `get_upcoming_obligations` (`finance.ts:1131`, `readOnly: true`, hand-written schema admits `horizonDays`/`horizon_days`/`dry_run` at `:1138-1151`), `get_observation` (`observe.ts`, phase `*`). Exactly one registry entry each; `TOOL_BY_NAME` asserts uniqueness at construction (`registry.ts:908-917`). `file_acreage_report` is provider-visible but its schema omits the acreage keys (ACR-01). | source-verified |
-| Reachable | ✔ | No `available`/`prerequisite` gate on any of the four reads; `availableToolsForState` (`registry.ts:1054-1088`) filters only phase/admission/livestock/hire gates. Reads are phase `'*'`, so morning orientation works. | source-verified |
-| Executed | ✔ | `get_upcoming_obligations.invoke` calls `upcomingNamedDeadlines(state, horizon)` (`finance.ts:1171-1179`); `get_programs.invoke` calls `fsaPaymentReadout` and `filedAcreageFor` (`observe.ts:1310-1345`); `get_fsa_payment.invoke` calls `fsaPaymentReadout` (`finance.ts:1861-1864`). | source-verified |
-| Effective | ✔ / ✖ (deadline) | `fsaPaymentReadout` publishes base acres, filed acres, planted acres + source, eligibility, doc closure, gross/net payment and verification (`fsa.ts:121-185`). Deadline rows come from `upcomingNamedDeadlines` (`finance.ts:266-272`) and `fsaElectionDeadlineFor` / `FSA_DEADLINE_BASIS_DAY` (`finance.ts:1180-1185`). Two authorities -> ACR-02. | source-verified |
-| Observable / recoverable | ✔ reads; ✖ recovery hint | `get_programs` publishes `enablingTools: ['apply_grant','file_acreage_report','close_program_documents']` (`observe.ts:1368-1372`); `Observation.programHints` maps `arc_plc:*` rows to `get_programs` (`observe-views.ts:1695-1705`). Notice-level enabling tools are covered in stage 3. | source-verified |
-| Settled / durable | ✔ | All four handlers return `{ state, code, data }` unchanged (`finance.ts:1871-1873, 2053-2060`, `observe.ts:1310+`); no ledger or marker writes. | source-verified |
-| Repeatable / economical | ✔ / not verifiable | Reads are pure; repetition is safe. Profitability is not derived from a read. | source-verified / not re-probed |
+| Concern | Public tool / action | Schema (keys admitted) | Registration & availability | Handler | Engine mutation | Night caller | Persisted state | Observation / alert | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Base acres / APH | `get_fsa_payment` (`programId:'arc_plc'`, `crop`) | generated via `finance` fallback: `programId`, `program`, `crop`, `crop_id`, `commodity`, `spotCheck`, `yearIndex`, `year` | one entry, `finance`, phase `*`, read-only, provider-visible, no domain prerequisite | `financeToolEntries` order 37 | none (read) | n/a | reads `state.programs.baseAcres[crop]`, `state.programs.aph[crop]`, `filedAcreageFor`, `fsaPlantedAcresForCrop` | returns `baseAcres`, `plantedAcres`, `plantedSource`, `filedAcres`, `aceageSpotCheck`, `eligibilityReasons`, `documentsComplete` | none | `src/farmbench/engine/fsa.ts#fsaPaymentReadout`; `src/farmbench/tools/registry/finance.ts#financeToolEntries` | `source-verified` |
+| Program roster readout | `get_programs` | hand-written `observe` read (no args) | one entry, `observe`, phase `*`, read-only | `observeToolEntries` order 30 | none | n/a | reads `programsState.applications`, `funds` | `programs[]` FSA block only for crops already elected; `deadlines`, `signupWindow`, `enablingTools` | none | `src/farmbench/tools/registry/observe.ts` (`get_programs`, line 1406) | `source-verified` |
+| FSA deadlines | `get_upcoming_obligations` | `horizonDays`/`horizon_days`, `dry_run` | one entry, `finance`, phase `*`, read-only | `financeToolEntries` order ~26.x | none | n/a | derives from clock + constants | `deadlines` includes `fsa_election`, `fsa_acreage_report`, `fsa_payment`; also `deadlineBasis: 30`, `electionDeadlineDay`, `programSignupWindow` | none | `src/farmbench/tools/registry/finance.ts#upcomingNamedDeadlines` (line 260) | `source-verified` |
+| Observation deadlines | `get_observation` | provider read | one entry, `observe`, phase `*` | `observeToolEntries` order 30-ish | none | n/a | `deadlineObservation` | FSA deadline rows appear **only after** an `arc_plc:` election exists; shows `fsa:election` (dynamic) and `fsa:election_basis` (30) | none | `src/farmbench/engine/observe-alerts.ts#deadlineObservation` (lines 1216–1245) | `source-verified` |
+| Planted history | `get_field_status` | `fieldId`/`field_id` | one entry, `observability`, phase `*`, read-only | `registry/observability.ts` order 7.x | none | n/a | reads `field.cropStand`, `field.fieldHistory` | per-field stand/history | none | `src/farmbench/tools/registry/observability.ts` (`get_field_status`, line 504) | `source-verified` |
+| Leased ground | scenario + `file_acreage_report` cap | n/a | n/a | `file_acreage_report` uses `farmAcreageForAid` over `state.fields` | n/a | n/a | opening field is on a leased parcel (`scenario.ts` lease id, 40 acres) | `get_field_status`/`get_observation` expose the leased field | none | `src/farmbench/engine/disaster-aid.ts#farmAcreageForAid`; `src/farmbench/engine/scenario.ts` line 550+ | `source-verified` |
 
-## Complete trace
+## Verdict for this stage
 
-- **Public tools and exact schema**
-  - `get_fsa_payment` — finance, action `get_fsa`, phase `'*'`, generated provider schema. Static export exposes `program_id`, `crop_id`, `year_index`, paging/filter keys and `dry_run`; `normalizeToolArgKeys` (`registry-types.ts:354-378`) mirrors `program_id→programId`, `crop_id→cropId`, `year_index→yearIndex`, so the handler's `stringArgAny(input,'crop','commodity','cropId')` and `yearIndex` reads are reachable. `spotCheck` is not in the provider schema (finance.ts:1863) but `acreageSpotCheck` is returned unconditionally (stage 3), so no capability is lost.
-  - `get_programs` — observe, phase `'*'`, generated schema (`program_id`, `year_index`, paging keys).
-  - `get_upcoming_obligations` — finance, phase `'*'`, `readOnly: true`, hand-written closed schema `horizonDays`/`horizon_days` integer 1..365 (`finance.ts:1138-1151`).
-  - `get_observation` — observe, phase `'*'`.
-- **Registration and availability:** domain arrays spread into `TOOL_REGISTRY` (`registry.ts:844-905`); `providerVisibleTools` = registry + admitted aliases (`:968-970`); `exportToolSchemas` uses the same admission set (`:1157-1217`). No `placeholder: true` on the named tools.
-- **Handler / engine mutation:** none (reads). `fsaPaymentReadout` is state-derived from `fsaEligibilityForState` (`programs.ts:1051-1086`), `filedAcreageFor` (`:1101-1118`) and `fsaPlantedAcresForCrop` (`:1165-1196`).
-- **Scheduler / Night caller:** none in this stage; Night wiring is in stages 3 and 6.
-- **Persisted state and invariants:** `programsState.applications`/`funds`, `state.programs.baseAcres` (`scenario.ts:793-796`: corn 20, soybean 16, winter_wheat 4; APH 180/55/65), `state.fields` (single leased 40-acre `F-001`, `scenario.ts:707-710`). Invariant hub `assertStateInvariants` (`invariants.ts:127, 153`) calls `assertProgramsState` (`invariants-extra.ts:1970-2023`) — see ACR-06.
-- **Observation / alert:** `upcomingNamedDeadlines` adds `fsa_election` at `fsaElectionDeadlineFor(day)` → `apply_grant`, `fsa_acreage_report` at day 137 → `file_acreage_report`, `fsa_payment` at day 215 → `close_program_documents` (`finance.ts:261-272`). `observe-alerts.ts:986-1013` instead emits **both** `fsa:election` (dynamic deadline) and `fsa:election_basis` (day 30) and points `fsa:payment` at `get_fsa_payment`. That is ACR-02's read-side evidence.
-- **Ledger / NAV settlement:** none at orientation.
-- **Exact source symbols:** `src/farmbench/tools/registry/finance.ts#financeToolEntries`, `#upcomingNamedDeadlines`; `src/farmbench/tools/registry/observe.ts#observeToolEntries`; `src/farmbench/engine/fsa.ts#fsaPaymentReadout`; `src/farmbench/engine/programs.ts#fsaEligibilityForState`, `#fsaPlantedAcresForCrop`, `#filedAcreageFor`; `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#availableToolsForState`, `#exportToolSchemas`.
+**Partially functional.** The per-crop readout and obligation deadline wall work and disclose enabling tools (`apply_grant`, `file_acreage_report`, `close_program_documents`, `get_fsa_payment`). Two gaps:
 
-## Findings raised here
+1. **Base-acre / APH discoverability before an election (F-08, Medium).** `get_observation` publishes no `programs` block at all (no `baseAcres`/`aph` / filed acres); `get_programs` only lists FSA rows for crops that already have an `arc_plc:` election. Before the first election the only way to learn which crops carry base acres is to call `get_fsa_payment` once per candidate crop and read `baseAcres`. `get_upcoming_obligations` does disclose the three FSA deadlines, so deadlines are visible before they pass, but they carry the day-30 basis beside the dynamic window (F-02).
+2. **A-01 deadline authority contradiction (F-02, High).** `get_upcoming_obligations` returns `deadlineBasis: FSA_DEADLINE_BASIS_DAY` (=30) beside `electionDeadlineDay` and `programSignupWindow` (259–345); `deadlineObservation` emits both `fsa:election` (dynamic) and `fsa:election_basis` (30) for the same obligation; `fsaEligibility` still tests against `FSA_ENROLMENT_DEADLINE_DAY` (=30).
 
-- **ACR-02 (High)** — dual election-deadline authorities; see stage 2 and `findings-and-fixes.md`.
-- **ACR-01 (Critical)** — the advertised enabling tool for the acreage deadline is not expressible; see stage 2.
+## Trace notes
 
-## Fixes and regressions
+- `get_fsa_payment` is registered exactly once at `src/farmbench/tools/registry/finance.ts:1914` (order 37, domain `finance`, action `get_fsa`, phase `*`); no duplicate or placeholder registration.
+- `get_upcoming_obligations` is registered once at `src/farmbench/tools/registry/finance.ts:1192`; its `upcomingNamedDeadlines` always adds the three FSA rows (lines 272–278).
+- `get_field_status` (line 504) and `get_observation` (line 328) are read-only `observe`/`observability` entries.
+- Opening scenario (`scenario.ts:788`): base acres corn 20, soybean 16, winter_wheat 4; APH corn 180, soybean 55, winter_wheat 65; one 40-acre leased field (`parcelId` = lease id). `farmAcreageForAid` sums `field.acres` + `field.pastureAcres` over held fields, so lease-only acres are counted consistently.
+- `get_observation` has no FSA alert unless `state.programsState.applications` already contains an `arc_plc:` key (`observe-alerts.ts:1228`).
+- Evidence class: `source-verified`; runtime path not re-probed.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for ACR-01 and ACR-02. No additional stage-1 defect: all four orientation reads are live and non-destructive (source-verified), and no runtime probe was performed.

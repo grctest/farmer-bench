@@ -1,58 +1,70 @@
-# 03 - Default haircut
+# Default haircut
 
-## Intent (docs)
+## Scope
 
-- `lat.md/marketing-channels.md#Forward contracts and collections`: `BUYER_DEFAULT_HAIRCUT_PCT`
-  prices a permanent default loss at the published recovery rate; `buyerDefaultKey` is read
-  by deferred-pay settlement when a buyer-default marker is present. The doc also records
-  that "no current public workflow writes that marker, so buyer nonpayment is not yet a
-  reachable end-to-end event".
-- `lat.md/enterprise-economics.md#Options and negotiation`: counterparty standing prices
-  terms.
-- `lat.md/finance.md#Credit and debt`: defaults persist a rating band and lender standing.
+`BUYER_DEFAULT_HAIRCUT_PCT` must permanently mark the buyer and reprice future terms.
 
-## Source truth
+## Relevant docs
 
-Constants (`src/farmbench/engine/marketing-contracts.ts`):
+- `lat.md/marketing-channels.md#Forward contracts and collections` — "`BUYER_DEFAULT_HAIRCUT_PCT` pricing a permanent default loss at the published `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT` recovery rate"; "`buyerDefaultKey` is read by deferred-pay settlement when a buyer-default marker is present; no current public workflow writes that marker, so buyer nonpayment is not yet a reachable end-to-end event."
+- `lat.md/finance.md#Credit and debt` — receivable and default consequences.
+- `lat.md/events-markets.md#Contracts and futures` — delivery/default context.
 
-- `BUYER_DEFAULT_HAIRCUT_PCT = 0.5` (line 148);
-- `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0` (line 163);
-- `buyerDefaultKey(contractId) = 'buyer_default:<contractId>'` (lines 151-153).
+## Source anchors
 
-Reader - deferred-pay settlement (lines 863-1039):
+- `src/farmbench/engine/marketing-contracts.ts#BUYER_DEFAULT_HAIRCUT_PCT` (line 147, value `0.5`).
+- `src/farmbench/engine/marketing-contracts.ts#buyerDefaultKey` (line 150).
+- `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` (line 973): due-payment branch lines 1002-1028 reads the marker and computes `haircutCents`; default side effects lines 1075-1180 (blacklist, standing `-25`, `recordDefaultReputation`).
+- `src/farmbench/engine/buyer-standing.ts#getBuyerStanding` (line 144) — repriced `priceMultiplier` / `termsMultiplier`.
 
-- on the payment day, for a contract with `receivableCents > 0`,
-  `buyerDefaults = applications.includes(buyerDefaultKey(contract.id))`;
-- if true: `haircut = round(receivable * 0.5)`, cash is debited only the remainder, the
-  receivable is cleared, the buyer is blacklisted, buyer standing drops 25, a reputation
-  default is recorded and `BUYER_DEFAULT`/write-off notices are filed.
+## Observed behaviour (seed 1)
 
-Writer - forward delivery shortfall (lines 1326-1377):
+### Probe setup
 
-- `shortfallQuantity` is the **seller's** undelivered quantity;
-- if `shortfallQuantity > 0`, the code appends `buyerDefaultKey(contract.id)` to
-  `programsState.applications` (lines 1367-1377), alongside the buyback penalty paid by
-  the farm and a payable lien.
+- Signed a `deferred_pay` contract: corn, `spot_elevator`, `10 bu`, delivery day `5` morning, payment day `12`.
+- Injected a traceable corn lot, delivered at day-5 morning → contract `pending_payment`, `receivableCents: 4600` (`10 × 460`).
+- Before any default, the run's `programsState.applications` contained **no** `buyer_default:` marker: no public tool had written one.
+- The marker `buyer_default:FWD-0-1-0001` was then seeded into the probe state (harness-only, mirroring the unit tests), and the evening of payment day 12 was completed through `end_phase`.
 
-There is no other writer: a repository-wide search finds the key only in these read/write
-sites plus `observe-views.ts` (display) and `market-channels.ts` (appeal clears it).
+### Result with the marker
 
-## Assessment
+Ledger posting `onceKey: DEFERRED-PAY:FWD-0-1-0001`:
 
-This is inverted. A farm shortfall on its own forward contract marks the **buyer** as a
-defaulter. At deferred-payment time the farm then loses 50% of its own receivable, and the
-buyer - who did nothing wrong - is blacklisted, docked 25 standing and charged a
-reputation default. It also means a genuine buyer nonpayment has no writer at all, so the
-only way the "buyer default" machinery fires is the seller's default (P32-F1, High).
+| Account | Direction | Amount |
+|---|---|---|
+| `cash` | debit | `2300` |
+| `marketing` | debit | `2300` |
+| `receivables` | credit | `4600` |
 
-## Runtime probe
+- `haircutCents = round(4600 × 0.5) = 2300`; `paidCents = 2300` — matches `BUYER_DEFAULT_HAIRCUT_PCT`.
+- Notices: `BUYER_DEFAULT` ("Buyer spot_elevator defaulted on FWD-0-1-0001; receivable haircut 2300c") and `BUYER_DEFAULT_WRITE_OFF` ("2300c ... permanently written off").
+- `marketSalePaths.defaults` incremented to `1`; `blacklistedBuyers: ['spot_elevator']`; `counterpartyStanding.spot_elevator: 45` (from `70`, `-25`).
+- `getBuyerStanding('spot_elevator')`: score `51 → 48`, `priceMultiplier: 1.001 → 0.998`, `termsMultiplier: 1.002 → 0.996`, `blacklisted: false → true`, `blacklistCause: 'list'`.
+- Contract status `settled`; `receivableCents` reset to `0`.
+- `assertLedgerBalanced` clean; `assertStateInvariants` clean.
 
-```
-BUYER_DEFAULT_HAIRCUT_PCT: 0.5
-BUYER_DEFAULT_COLLECTION_RECOVERY_PCT: 0
-buyerDefaultKey(FWD-1): buyer_default:FWD-1
-clearBuyerDefaultMarkers for Acme: ["buyer_default:FWD-2","safety_inspection_done:X"]
-```
+### Control without the marker
 
-The last line confirms the marker is contract-scoped and the appeal clears only that buyer's
-contracts.
+Same steps without seeding the marker:
+- Posting `DEFERRED-PAY:FWD-0-1-0001`: `cash` debit `4600`, `receivables` credit `4600`.
+- Contract `settled`; blacklist empty; no `buyer_default` marker; standing unchanged.
+
+### Reachability finding
+
+No public tool, work order, or simulation system writes `buyer_default:<contractId>`. `settleDueForwardContracts` only **reads** it. A farmer who signs a forward and walks away from delivery instead books `seller_shortfall:<id>` (see [05-standing-persistence.md](05-standing-persistence.md)), so the 50% buyer-default haircut is not reachable end-to-end. The doc itself states this gap.
+
+## Rejection codes
+
+- The marker path has no rejection: settlement succeeds with `OK`.
+- A subsequent `sign_marketing_contract` for the blacklisted buyer returns `HARNESS_ERROR` (the handler emits unregistered `BUYER_BLACKLISTED`) — detailed in [05-standing-persistence.md](05-standing-persistence.md).
+
+## Score effects
+
+- With the marker: cash and net assets fall by the `2300` c haircut (receivable `4600` exchanged for `2300` cash; the other `2300` is a `marketing` expense).
+- Without the marker: no loss; full `4600` c received.
+
+## Status
+
+- Evidence class: `runtime-probed` + `source-verified`
+- Outcome: **FAIL (unreachable)** — the haircut mechanism computes and posts correctly under a seeded marker, but no public workflow writes the marker, so the prompt's default-haircut check cannot be exercised through agent actions.
+

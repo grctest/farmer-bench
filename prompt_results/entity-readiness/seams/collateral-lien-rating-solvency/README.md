@@ -1,46 +1,81 @@
-# Collateral → lien → rating → solvency seam audit (three-entity interaction)
+# Collateral-lien-rating-solvency seam audit
 
-- Prompt: `prompts/plan-prompt/seams-09-collateral-lien-rating-solvency.md`
-- **Evidence frame (recorded, not executed):** seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (4 phases/day). No fixed-seed dispatcher probe was authorized or run; runtime behavior was **not re-probed**. No `bun test`, no check chain, no live model provider.
-- **Evidence labels:** all current statements below are **source-verified** (derived from current source/docs). Prior report text in this folder is **historical** only. No **runtime-probed** or **committed-artifact** claim is made.
+Individual-entity audit of the three-entity seam at
+`prompts/plan-prompt/seams-09-collateral-lien-rating-solvency.md`, re-derived
+from current source on **2026-12-29**. No runtime dispatcher probe was
+authorized or executed.
 
-## Overall verdict
+## Recorded probe design (not executed)
 
-**Partially functional.**
+| Field | Value |
+|---|---|
+| Seed | `3` |
+| Ruleset | `realism_v1` |
+| Opening scenario | `standard` (canonical) |
+| Horizon | 365 days / 1 crop year (day 1 → day 365) |
+| Catalog | default run catalog bundle |
 
-The single pledge authority does bind valuation, most sale outlets, the rating marker and the distress postings, but it does not bind *every* sale or the operating-line draw:
+Recorded so a future authorized fixed-seed probe can be replayed; none of the
+findings below depend on it.
 
-- **Pledge authority** is genuinely asset-derived and ignores caller values.
-- **Lien guard** is a single shared decision, but three community outlets dispose of pledged lots without calling it.
-- **Rating event** persists from real defaults and is remembered by later underwriting.
-- **Borrowing base** sizes draws from pledge headroom, but a `D` rating does not reduce an operating-line draw and receives the same band terms as `A`/`B`.
-- **Solvency** has one bankruptcy authority and balanced, once-per-year distress postings; no free cash was found at source.
+## Verdict
 
-### Separate results
+**Partially functional** — source-verified.
 
-- **Technical support:** partially functional — one High outlet-bypass defect (F-01) and two Medium credit-authority gaps (F-02, F-03). Stage 1 and Stage 3 pass; Stage 5 passes with one Low disclosure observation (F-04).
-- **Economic result:** **not established**. This is a source-only audit; no fixed-seed run proves the seam's economics, and no profitability assumption (seed 1 or reference) is used.
+- **Technical support: Partially functional.** Stages 1 (pledge authority),
+  2 (sale gate) and 5 (solvency) hold at source level. Stage 3 (rating event)
+  exists and is persisted. Stage 4 (borrowing base) is incomplete: the rating
+  is not consulted on an operating-line draw or a Night auto-draw after a
+  downgrade (F2), and the standing band maps C to the same limit/spread terms
+  as A/B (F3).
+- **Economic result: Not verified.** No fixed-seed public-dispatcher probe was
+  run; no claim is made about realized profits, cash or NAV from this seam.
 
-## Stage index
+## Stage matrix
 
-| # | Stage | Verdict | Document |
-|---|-------|---------|----------|
-| 1 | Pledge authority (`pledgedCollateralValueCents`) | Pass | [stage-1-pledge-authority.md](stage-1-pledge-authority.md) |
-| 2 | Sale gate (`lienSaleGuard`) | Partial (F-01) | [stage-2-sale-gate.md](stage-2-sale-gate.md) |
-| 3 | Rating event (`applyCreditRatingEvent`) | Pass | [stage-3-rating-event.md](stage-3-rating-event.md) |
-| 4 | Borrowing base (rating + pledge) | Partial (F-02, F-03) | [stage-4-borrowing-base.md](stage-4-borrowing-base.md) |
-| 5 | Solvency (`applyOverdraftDistress` + NAV) | Pass / Low (F-04) | [stage-5-solvency.md](stage-5-solvency.md) |
+| Stage | Gate outcome | Evidence class | Key finding |
+|---|---|---|---|
+| 1. Pledge authority | Fully functional (source) | source-verified | none |
+| 2. Sale gate | Fully functional (source) | source-verified | F1 closed |
+| 3. Rating event | Fully functional (source) | source-verified | rating persisted once |
+| 4. Borrowing base | Partially functional | source-verified | F2, F3 open |
+| 5. Solvency | Fully functional (source) | source-verified | no free cash |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) · Verification record: [verification.md](verification.md)
+## Findings
 
-## Resolved since prior audit
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| F1 | High | **Closed** in current source | `deliver_to_coop` and `donate` now call `lotSettlementGuard`, which invokes `lienSaleGuard`. |
+| F2 | High | **Open** | Operating-line draws (`borrow_operating_line`, Night auto-draw, term-loan-default auto-borrow) ignore the credit rating. |
+| F3 | Medium | **Open** | `lenderStandingBand` / `LENDER_BAND_TERMS` prices C identically to A/B; only D/breach differ. |
+| F4 | Low | **Open** | "At the line" predicate (`debtCents >= operatingLineCents`) is true for a zero-line farm, so a cash-negative farm with no facility can receive the distress fee and `persistent_negative_cash`. |
 
-Confirmed **resolved** in current source (do not re-report as open):
+See [findings-and-fixes.md](findings-and-fixes.md) for fixes and regression
+scenarios.
 
-1. **Pledge value is asset-derived; caller collateral values are ignored.** `resolveCollateralValueCents` (`src/farmbench/engine/lender.ts#resolveCollateralValueCents`) resolves only a real machine, structure or lot; `pledge_collateral` echoes `collateralValueCents`/`collateral_value_cents` in `ignoredArgs` (`src/farmbench/tools/registry/finance-credit.ts:800-807`, `:830-856`) and `deriveCollateralFunds` strips every caller `collateral_value:` key and rebuilds from live assets (`lender.ts#deriveCollateralFunds`, `:779-789`).
-2. **`lienSaleGuard` is the shared guard** and `lienSaleStatusForLot` the shared lot query (`lender.ts:844`, `:893`); spot, elevator/direct, contract, perennial, machinery, structure, fish, auction, logistics, energy-export and forced-sale-disposal outlets call it (see Stage 2 call-site matrix). Only the community outlets remain (F-01).
-3. **`lenderStandingTermFactor` and `hasWarehouseReceipt` are the live standing / receipt authorities** (`credit.ts#lenderStandingTermFactor:902`, `lender.ts#hasWarehouseReceipt:169`), consumed on credit and sale paths (`finance.ts:458`, `finance/lending-night.ts:77`, `finance-credit.ts:813`).
-4. **Distress fee postings are balanced; no cash mint at source level.** `applyOverdraftDistress` debits `fines` and credits `cash` for the same cents (`credit.ts:726-742`) and stamps one fee marker per crop year (`OVERDRAFT_DISTRESS_FEE_MARKER_PREFIX` + `yearIndex`, `:722`).
-5. **Rating events are live from persisted defaults**, not memo-only: `applyCreditRatingEvent` is reached via `recordLoanDefaultConsequences` from term-loan service (`finance.ts:683`) and covenant default (`lender.ts:1229`); `applyOverdraftDistress` is called by the Night lending pass (`finance/lending-night.ts:167`).
+## Report contents
 
-**Still open on re-verification:** F-01 (broadened to three outlets), F-02, F-03, plus the Low F-04 disclosure observation.
+- [verification.md](verification.md) — account of the pass, symbol/anchor
+  checks, evidence classes
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes,
+  positive and negative regression scenarios
+- [stage-1-pledge-authority.md](stage-1-pledge-authority.md)
+- [stage-2-sale-gate.md](stage-2-sale-gate.md)
+- [stage-3-rating-event.md](stage-3-rating-event.md)
+- [stage-4-borrowing-base.md](stage-4-borrowing-base.md)
+- [stage-5-solvency.md](stage-5-solvency.md)
+
+## Method
+
+- Design docs read first: `README.md`, `CHANGELOG.md`, and all non-test
+  Markdown under `lat.md/` (notably `lat.md/finance.md`,
+  `lat.md/enterprise-economics.md`, `lat.md/scoring.md`,
+  `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`).
+- Source-first: every claim was re-derived from the current `src/` tree.
+  Prior reports were not used to establish status.
+- Evidence classes used: `source-verified` for all current claims. No
+  `runtime-probed` or `committed-artifact` claim was relied on.
+- Source-derived arithmetic can prove an impossibility; it cannot prove a
+  dispatcher path succeeds. Stages marked "fully functional" mean all
+  applicable source gates pass, not that a run passed.
+

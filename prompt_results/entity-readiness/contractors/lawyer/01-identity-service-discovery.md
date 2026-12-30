@@ -1,50 +1,38 @@
-# Stage 1 — Identity, service ID and discovery
+# 01 — Identity, service ID and discovery
 
-**Stage verdict: Pass** (identity and discovery). The provider-visible alias has a boundary-execution defect, reported under stage 3 as LAW-09.
+**Stage result: Fully functional** (source-verified; no runtime probe).
 
-Audit frame: seed `farmbench-lawyer-audit-2026` · ruleset `standard` · opening scenario: shipped default home-place farm (`buildStartingState(loadCatalogBundle())`) · horizon 365 days / 1,460 ticks. No runtime probe; every claim below is source-verified unless labelled otherwise.
+The `lawyer` is a first-class specialist entry with the exact published identity, is exposed once through the single consultation tool (plus the documented request-only alias that delegates to the same handler), and its fee, lag, topic, accuracy, bias and conflict posture are readable before any charge is incurred. The identity persists across ticks and the year boundary because it is stored by value in `extendedSystems.consultations.requests` as a `specialistId` string.
 
 ## Evidence matrix
 
-| # | Claim | Class | Exact source |
+| Check | Result | Evidence class | Source |
 |---|---|---|---|
-| 1 | `SPECIALISTS.lawyer` = label `Lawyer`, `costCents` 30,000, `lagDays` 6, `accuracy` 0.84, `bias` 0.03, `conflict` false | source-verified | `src/farmbench/engine/consultation.ts#SPECIALISTS` (consultation.ts:69-76) |
-| 2 | The lawyer is the most expensive and slowest specialist of the six (next: accountant 20,000/5; vet 25,000/2) | source-verified | consultation.ts:36-85 |
-| 3 | `SPECIALIST_TOPICS.lawyer` is exactly `['contract']`, and `requestConsultation` rejects a topic outside the specialist's scope | source-verified | consultation.ts:160-169, 383-398 |
-| 4 | `isSpecialistId` accepts only own keys of `SPECIALISTS` (no prototype trick) | source-verified | consultation.ts:91-93 |
-| 5 | `manage_consultation` is one canonical registry entry; the lawyer is named only through it (plus the documented `request_consultation` alias); `consult_union_rep` hard-codes `union_rep` | source-verified | `src/farmbench/tools/registry/consultation.ts#consultationToolEntries` (consultation.ts:59-357, 358-412); alias table :32-34 |
-| 6 | No duplicate/shadow registration: `TOOL_BY_NAME` throws on duplicate tool name, and `manage_consultation` appears once in `TOOL_REGISTRY` | source-verified | `src/farmbench/tools/registry.ts` (registry.ts:149, 844-917) |
-| 7 | `providerVisibleTools` and `exportToolSchemas` publish the canonical entry and the alias exactly once each | source-verified | registry.ts:947-970, 1156-1171 |
-| 8 | The exported `manage_consultation` schema is closed (`additionalProperties:false`) and admits `action`/`verb`, `specialistId`/`specialist_id`, `topic`/`subject`, `brief`/`question`, `id`/`requestId`, `secondId`/`secondConsultationId`, `requestKey`/`key`, `consultationId` | source-verified | registry/consultation.ts:67-163 |
-| 9 | `status` publishes every specialist's fee, lag, accuracy, bias, conflict and topics before booking | source-verified | registry/consultation.ts:226-237 |
-| 10 | The tool description itself publishes the lawyer's 30,000¢/6-day/0.84/0.03/no-conflict/contract-only terms | source-verified | registry/consultation.ts:164-165 |
-| 11 | The lawyer's reply day is derivable before committing: `lagDays` is published and `addInfoDays` is a fixed 365-day calendar | source-verified | consultation.ts:478-481; `src/farmbench/engine/info-state.ts#addInfoDays` (info-state.ts:320-329) |
-| 12 | The request ID is persisted in `extendedSystems.consultations.requests`; nothing resets that seam at a year boundary (only retention pruning can remove it) | source-verified | consultation.ts:268-320, 507-547; `src/farmbench/persistence/persisted-json.ts:139-140` |
-| 13 | Cross-year arrival is refused before any fee posts | source-verified | consultation.ts:478-494 |
+| `SPECIALISTS.lawyer` identity | label `Lawyer`, `costCents` 30,000, `lagDays` 6, `accuracy` 0.84, `bias` 0.03, `conflict` false | source-verified | `src/farmbench/engine/consultation.ts:75` (`SPECIALISTS`) |
+| Longest reply lag | 6 is the maximum of vet 2 / agronomist 3 / nutritionist 2 / accountant 5 / lawyer 6 / union_rep 1 | source-verified | `src/farmbench/engine/consultation.ts:42` |
+| Topic bound | `SPECIALIST_TOPICS.lawyer` is exactly `['contract']`; topic `contract` is in `CONSULT_TOPICS` | source-verified | `src/farmbench/engine/consultation.ts:152`, `:168` |
+| Single registry entry | `consultationToolEntries` registers `manage_consultation` exactly once at order 92.6; `TOOL_REGISTRY` throws on duplicate tool names | source-verified | `src/farmbench/tools/registry/consultation.ts:59`, `src/farmbench/tools/registry.ts:950` |
+| Request-only alias | `request_consultation` is an `ALIAS_TOOL_ENTRIES` entry that delegates to `manage_consultation` with `action:'request'`; it is not a second dispatcher or ledger path | source-verified | `src/farmbench/tools/registry/consultation.ts:32`, `:497`; `src/farmbench/tools/registry.ts:987` |
+| Provider visibility | `providerVisibleTools()` returns admitted `TOOL_REGISTRY` entries plus aliases; `exportToolSchemas()` maps `providerVisibleTools()` | source-verified | `src/farmbench/tools/registry.ts:1006`, `:1208` |
+| Phase eligibility | tool `phase` is `M/A/E`; `isToolAvailableInPhase` rejects night | source-verified | `src/farmbench/tools/registry/consultation.ts:66`; `src/farmbench/tools/registry-types.ts:152`; `src/farmbench/runner/dispatcher.ts:1218` |
+| State availability predicate | none — the tool has no `available`, `prerequisite` or capacity gate; always offered in M/A/E | source-verified | `src/farmbench/tools/registry.ts:1092` |
+| Schema parity | closed object with `action|verb`, `specialistId|specialist_id`, `topic|subject`, `brief|question`, `requestKey|key`; action-scoped `request` requires the specialist/topic/brief alternatives | source-verified | `src/farmbench/tools/registry/consultation.ts:70`; `src/farmbench/tools/registry.ts:641` |
+| Fee/lag discoverability before commit | `manage_consultation action=status` publishes the full array of `{id,label,costCents,lagDays,accuracy,bias,conflict,topics}` per specialist, plus the tool description | source-verified | `src/farmbench/tools/registry/consultation.ts:226` |
+| ID uniqueness/durability | request id is `CONSULT-<year>-<day>-<suffix>` with a collision loop over retained ids; record is stored in persisted state | source-verified | `src/farmbench/engine/consultation.ts:539` |
+| No shadow/placeholder | `isAgentAdmitted` rejects `placeholder`/`agentSafe:false`; neither tool is a placeholder | source-verified | `src/farmbench/tools/registry.ts:1000` |
 
-## Full trace
+## Complete trace
 
-1. **Prompt/agent surface** → `manage_consultation` is in `INFORMATION_DOMAIN_TOOL_NAMES`, so it is front-loaded into the text prompt's 200-name slice (`src/farmbench/providers/prompt.ts:358`), and the full closed schema travels in the native tool channel.
-2. **Registry** → `orderedTools` includes `consultationToolEntries` (`registry.ts:149`); `TOOL_REGISTRY` canonicalises the hand-written schema through `withDeclaredRequiredArgs` (`registry.ts:795-839, 844-904`), adding the `request`-scoped required alternatives from `CONDITIONAL_REQUIRED_TOOL_ARGS.manage_consultation` (`registry.ts:625-634`).
-3. **Aliases** → `TOOL_NAME_ALIASES.request_consultation = manage_consultation` (`registry.ts:936-945`), and `consultationAliasToolEntries` adds a provider-visible alias whose invoke forces `action=request` (`registry/consultation.ts:427-444`). `findTool` checks the alias map first (`registry.ts:1002-1006`).
-4. **Availability** → `manage_consultation` declares phase `M/A/E`, domain `observe`, no `available` predicate and no `prerequisite`, so `availableToolsForState` admits it in every interactive phase (`registry.ts:1053-1088`; `registry-types.ts#isToolAvailableInPhase` 152-163).
-5. **Phases** → Night is non-interactive at the dispatcher (`src/farmbench/runner/dispatcher.ts:1242-1261`), so booking is a morning/afternoon/evening action while the reply resolves in the Night pass (stage 3 trace).
-6. **Identity reads** → `manage_consultation action=status` returns `SPECIALISTS` entries with `costCents`, `lagDays`, `accuracy`, `bias`, `conflict` and `topics` (`registry/consultation.ts:226-237`), plus per-year and lifetime budget counters.
-7. **Persistence** → the record lives in the optional `ExtendedSystemsState.consultations` augmentation (`consultation.ts:268-273`); the persisted JSON layer only requires `extendedSystems` to be a record (`persisted-json.ts:139-140`), so the fields survive snapshots. `assertConsultationState` validates each record (`invariants-extra.ts:1565-1648`).
+1. **Exposed.** Public tools: `manage_consultation` (domain `observe`, action `manage_consultation`, phase `M/A/E`), exported schema keyed on `action`/`verb`, and the alias `request_consultation` which forwards `{...args, action:'request'}` to the same canonical `invoke`. The status handler returns `specialists[]` from `Object.entries(SPECIALISTS)`, so the lawyer's 30,000¢ fee, 6-day lag, 0.84 accuracy, 0.03 bias, `conflict:false` and `topics:['contract']` are all disclosed in one call before booking.
+2. **Reachable.** No prerequisite, capacity, certification, inventory or opening-state gate exists. `availableToolsForState` admits the tool in morning/afternoon/evening for every farm state. Only the dispatcher phase lock (night) can refuse it.
+3. **Executed.** `invokeTool` → `findTool` resolves alias → `validateToolArgs(normalizeToolArgKeys(args))` validates the accepted aliases → handler switch → `requestConsultation(state, specialistId, topic, brief, state.clock, requestKey)`.
+4. **Engine mutation.** `requestConsultation` validates `isSpecialistId`, topic membership, `SPECIALIST_TOPICS`, brief length, `requestKey` uniqueness and duplicate-brief window, then appends one `ConsultationRecord` to `state.extendedSystems.consultations.requests`, and posts the fee to the ledger.
+5. **Scheduler/Night caller.** `advanceConsultationNight` is called only from `finance-system` on Night (`src/farmbench/engine/finance-system.ts:182`), resolving the reply once the clock reaches the arrival absolute day.
+6. **Persisted state and invariants.** Record fields: `{id, specialistId:'lawyer', topic:'contract', brief, costCents:30000, requestedYearIndex/day, arrivalYearIndex/day, briefQuality, conflictOfInterest:false, requestKey?, expiresYearIndex/day, confidence?, suggestion?, contractReview?}`. `assertConsultationState` checks the cap, unique ids, catalog-exact fee (`costCents === SPECIALISTS.lawyer.costCents` for non-standing-priced specialists), brief bounds, topic id, arrival/expiry date validity and verdict vocabulary.
+7. **Observation/alert.** `consultationAlerts` emits `consult:<id>` (pending, with `arrivalDay`, `costCents`, `briefQuality`, budgets) and `consult:<id>:advice` (ready) or `:expired` (stale); `buildObservationTail` merges them into the observation. The published `adviceSources` array covers `PUBLISHED_ADVICE_SOURCES` (neighbour, extension, consultant, vet, lender, dealer, analyst, weather), **not** `SPECIALISTS` — so the lawyer's lag/accuracy are discovered via `manage_consultation status`, not via the observation.
+8. **Ledger/NAV.** One balanced posting `{professional_fees: debit 30000, cash: credit 30000}`; `finance.cashCents` is recomputed from the ledger. No NAV-specific write.
+9. **Year boundary.** `specialistId` is a plain string in a persisted record; the id prefix includes `yearIndex`; nothing in the tick or year-rollover path deletes it. `MAX_CONSULTATIONS` retention pruning only drops resolved records on pressure and never resolves or renames an id.
 
-## Gate assessment
+## Verdict
 
-| Gate | Result |
-|---|---|
-| Exposed | Pass — one canonical `manage_consultation` entry (+ documented alias), correct domain, provider-visible, closed schema covers every handler action/alias, no placeholder or shadow entry. |
-| Reachable | Pass — no opening-state prerequisite, no capacity/inventory/certification requirement, phase `M/A/E`, cash requirement handled at the fee step. |
-| Discovery | Pass — fee, lag, accuracy, bias, conflict and topic are in `status` and in the tool description before booking. |
-
-## Notes
-
-- `lat.md/providers.md` concerns model-provider adapters, not paid specialists. The specialist table is documented in `lat.md/information-programs.md` §Professional consultations (lines 67-71), which names `SPECIALISTS`, `requestConsultation`, `advanceConsultationNight`, `consultationAlerts` and `assertConsultationState` consistent with the source.
-- Identity is correct; the alias named in this stage is nonetheless unusable through the real dispatcher. That is an execution defect, not an identity defect, so it is scored in [stage 5](05-booking-lead-time-capacity.md) as **LAW-09**.
-
-## Findings
-
-- No stage-1 finding. See LAW-09 (stage 5) for the `request_consultation` boundary defect and LAW-13 (stage 5) for retention/ID durability.
+Identity and discovery are complete: exactly the published identity, exposed once per handler, discoverable before purchase, reachable in every state and durable across the year boundary.

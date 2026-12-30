@@ -1,61 +1,35 @@
-# Stage 1 — Orientation
+# Orientation — do observation and compliance reads expose terms, documents and gate state?
 
-Question: do observation and compliance reads expose programme terms, required documents and
-gate state before an agent acts?
+## What an agent can read before selling
 
-## What works
+| Surface | File / symbol | What it exposes | Verdict |
+|---|---|---|---|
+| `get_specialty_terms` (no id) | `src/farmbench/tools/registry/markets-specialty.ts#specialtyMarketToolEntries` | list of 14 programme ids | works (probe `TERMS_ALL`) |
+| `get_specialty_terms` (programme id) | same, via `specialtyProgrammeTerms` | documents, approved SKUs, premium, delivery day, obligations, traps | works (probe `TERMS_IP`) |
+| `get_crop_guide` | `src/farmbench/tools/registry/observability.ts:1962` | `specialtyProgrammes` filtered by `terms.programmeId.includes(crop.id)` (premium, name) | partial — id substring match only, no documents or gates |
+| `get_observation` sales slice | `src/farmbench/engine/observe-views.ts:2463` (`identityPreserved`) | intended list of IP/malting lots | broken — filter reads top-level `lot.programmeId`, not `lot.specialtyIdentity.programmeId` |
+| `get_observation` deadlines | `src/farmbench/engine/observe-views.ts:7672` → `src/farmbench/engine/observe-alerts.ts#namedDeadlines` | `specialty_delivery` deadline + `settle_specialty_contract` | partial — only appears inside `NAMED_DEADLINE_HORIZON_DAYS`; at day 1 (due day 240) it is absent (probe) |
+| contract document checklist / gate state | — | no read tool exists | missing |
+| `sample_lot` | `src/farmbench/tools/registry/markets-specialty.ts:649` | returns derived identity + `gates` + `failed` | works, but it is a **state-mutating** write, not a read |
 
-- **source-verified** `get_specialty_terms` returns either the list of programme ids or one
-  programme's full terms (documents, approved SKUs, premium, obligations, traps, delivery
-  day/slots, unit, shortfall rate). `src/farmbench/tools/registry/markets-specialty.ts#get_specialty_terms`
-  (entry order 32) → `src/farmbench/engine/specialty-contracts.ts#specialtyProgrammeTerms`.
-  Probe: `get_specialty_terms {programmeId:"ip_corn"}` returned documents
-  `["approved_seed_sku","isolation_record","cleanout_log","off_type_sample"]`, premium 50,
-  delivery day 240.
-- **source-verified** A signed specialty delivery appears as a named deadline with
-  `settle_specialty_contract` as the enabling tool:
-  `src/farmbench/engine/observe-alerts.ts#namedDeadlines` (`:655-672`) →
-  `signedSpecialtyContractsFor`.
-- **source-verified** Filed documents are persisted on the contract and the missing list is
-  returned on refusal: `markets-specialty.ts#file_specialty_document` (`:553-617`); the
-  `MISSING_DOCUMENT` payload names `missing[]` and `enablingTool: 'file_specialty_document'`
-  (`:1021-1031`).
-- **source-verified** The marketing sales slice lists identity-preserved lots with the
-  programme premium and `enablingTool: 'settle_specialty_contract'`:
-  `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (`:1660-1676`).
-- **source-verified** `get_market_offers` publishes a specialty document table
-  (`src/farmbench/tools/registry/observe.ts#SPECIALTY_CONTRACT_DOC_ROWS`, `:173-191`,
-  emitted at `:1762`).
+## Findings
 
-## What is broken or missing for an agent
+### O-1 (Medium) — No read-side contract status, document checklist or gate state
 
-- **source-verified** There is no read-only per-lot gate state. The only tool that returns
-  `specialtyIdentityGates`/`failed[]` is `sample_lot`, and it *persists* the derived identity
-  onto the lot and field (`markets-specialty.ts#sample_lot` `:618-690`,
-  `#withLotIdentity`/`#withFieldIdentity` `:152-184`). An agent must mutate state to inspect a
-  gate.
-- **source-verified** Observation does not expose required documents, filed documents, or
-  gate state per signed contract. The deadline row carries only id/kind/due day/amount/enabling
-  tool (`observe-alerts.ts:655-672`), and the sales slice carries only premium and enabling
-  tool (`observe-views.ts:1660-1676`).
-- **source-verified** `SPECIALTY_CONTRACT_DOC_ROWS` covers only malting barley, IP corn and IP
-  soybean (`observe.ts:173-191`) while `SPECIALTY_PROGRAMME_TERMS` has fourteen programmes
-  (`specialty-contracts.ts:667-1029`), so the orientation table is a stale subset.
-- **source-verified** The `identityPreserved` slice filters on a top-level `lot.programmeId`
-  (`observe-views.ts:1663`), which `InventoryLotState` does not declare
-  (`engine/state/storage-state.ts:40`; harvest lots carry it only structurally through
-  `harvest.ts#harvestToInventory` `:938-940`). `sample_lot` writes only
-  `specialtyIdentity`, so a sampled contract lot is invisible in that slice.
+After `sign_specialty_contract` returns a contract id, the only way to learn which documents are still missing or which identity gates currently fail is to retry `settle_specialty_contract` (which returns `MISSING_DOCUMENT` / `IDENTITY_GATES_FAILED`) or to call `sample_lot`, which writes lot/field identity. There is no `get_specialty_contract_status` and no observation slice for signed contracts or documents.
 
-## Fix
+- Evidence: `src/farmbench/tools/registry/markets-specialty.ts#specialtyMarketToolEntries` has only `sign_specialty_contract`, `file_specialty_document`, `sample_lot`, `record_isolation`, `get_specialty_terms`, `settle_specialty_contract`; `signedSpecialtyContractsFor` is consumed only by `specialtyContractDeadlines`, `namedDeadlines` and settlement.
+- Probe: after `sign_specialty_contract` on day 1, `get_observation` returned no `specialty` deadline (due day 240, outside horizon); no document checklist was present.
 
-1. Add a read-only `get_specialty_status` (or extend `get_market_offers`) that projects, per
-   signed contract and per candidate lot: required documents, filed documents, and
-   `specialtyIdentityGates(programmeId, deriveIdentityRecord(...))` with `failed[]` and a
-   per-gate enabling tool. Keep `sample_lot` as the evidence writer, not the only reader.
-2. Derive `SPECIALTY_CONTRACT_DOC_ROWS` from `SPECIALTY_PROGRAMME_TERMS` instead of
-   hand-copying three programmes (`observe.ts#SPECIALTY_CONTRACT_DOC_ROWS`).
-3. Fix the `identityPreserved` filter to read `lot.specialtyIdentity?.programmeId` as well as
-   the legacy top-level field (`observe-views.ts:1660-1676`).
+**Fix:** add a read-only `get_specialty_contract_status` (contract id → programme, delivery year/day, filed documents, missing documents, entitlement gates, enabling tool per gap) or extend `get_observation` with signed specialty contracts. Keep it pure.
 
-Evidence: **source-verified** plus **runtime-probed** (`sample_lot` output in stage 7).
+### O-2 (Medium) — `identityPreserved` observation slice misses sampled lots
+
+`src/farmbench/engine/observe-views.ts:2463-2478` filters on `(lot as { programmeId?: string }).programmeId` and falls back to `grade === 'malting'`. `sample_lot` persists identity only under `lot.specialtyIdentity.programmeId` (`withLotIdentity`), and `harvestToInventory` sets a top-level `programmeId` only when the field already carried one at harvest. So a lot sampled after harvest never shows in the observation slice.
+
+- Probe: after `sample_lot` on a harvested corn lot with `specialtyIdentity.programmeId = ip_corn`, `get_observation` sales keys were `saleableLots, gradeDiscountLadder, assetSales, elevator`; `sales.identityPreserved` was absent.
+- Fix: read `lot.specialtyIdentity?.programmeId ?? lot.programmeId`, and include the contract id / missing documents when a signed contract matches.
+
+### O-3 (Low) — Contract delivery deadline is horizon-gated
+
+`namedDeadlines` is filtered by `deadline.daysUntil <= NAMED_DEADLINE_HORIZON_DAYS` in `observe-views.ts:7672`, so a day-240 contract signed on day 1 is invisible until close to the window. This is not wrong, but an agent looking for obligations at orientation will not see it. Fix: surface signed specialty contracts separately (O-1) rather than only via the near-term deadline horizon.

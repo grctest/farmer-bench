@@ -1,47 +1,39 @@
-# Stage 2 - What it actually does versus what it only records
+# Stage 2 — What it does versus what it only records
 
-> Audit record: seed `subq-audit-spraying-2026` (chosen, not run) · ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks · source-only, runtime not re-probed.
-
-**Verdict: Partially functional.** A hire alone correctly changes no crop or pest state, and productless immediate use is correctly rejected with `ENABLING_TOOL_REQUIRED` naming `spray_field`. But the booked path never lets the hired crew perform the spray: `spray_field` binds farm-owned equipment and operators, and Night only charges the fee when a farm-owned spray order has completed. The only path where contractor equipment actually applies chemistry is the immediate product path, which the specification says must be rejected.
+Status: **partially functional**. The defining enabling-tool contract holds for booking: a paid hire records capacity and locked cost and changes no crop or pest state, and productless immediate spraying returns `ENABLING_TOOL_REQUIRED` naming `spray_field`. However, the booked window cannot be fulfilled by a farm without an owned spray-capable machine/operator (F0), a second under-gated immediate application path exists (F1), and the enabling `bookingId` is not validated at creation (F4).
 
 ## Evidence matrix
 
-| Check | Evidence | Class | Result |
-|---|---|---|---|
-| A hire alone changes no crop/pest state | Booked branch returns `{...state, scheduled: [...state.scheduled, bookingItem]}` only (`src/farmbench/tools/registry/machinery/hire-contractor.ts:641-679`); Night spraying effect is a no-op (`src/farmbench/engine/coop-system.ts:1021-1026`) | source-verified | Pass |
-| Immediate use without product is rejected | `ENABLING_TOOL_REQUIRED`, `enablingTool: 'spray_field'` (`hire-contractor.ts:995-1021`); committed test CS-07 (`tests/unit/entity-readiness/contractors-custom-spraying.test.ts:305-319`) | source-verified / committed-artifact | Pass |
-| Immediate use with product applies synchronously | synthetic complete order `WO-CONTRACTOR-SPRAY` (`machineId/operatorId: 'CONTRACTOR'`) fed to `applySprayWorkOrder` (`hire-contractor.ts:1023-1169`) | source-verified | Fail against the "immediate use is rejected" rule (CSP-02) |
-| Booked spray is bound to the booked crew-days | `boundSprayApplication` matches only a completed `spray_field` order with the same field and `bookingId` (`coop-system.ts:944-955`); no crew-day is ever attached to that order | source-verified | Fail (CSP-01) |
-| Contractor crew supplies machine/operator for the enabling order | `bindRunnableCropWorkOrder` draws machines from `state.machinery.machines` and operators from owner/employed workers only (`src/farmbench/tools/registry-work-order-zones.ts:274-307`); dispatch crew slots are the farm's own (`src/farmbench/engine/scheduler/index.ts:716`) | source-verified | Fail (CSP-01) |
-| A paid booking with no application is forfeited | At `startDay` Night an unbound spraying booking goes to `settleBookingForfeiture` (`coop-system.ts:1360-1372`) | source-verified | Pass (but see CSP-05) |
-| `spray_field` moves pest/disease/residue/quality state | `applySprayWorkOrder` at completion (`src/farmbench/engine/crop-completion.ts:1766-1768`), core at `src/farmbench/engine/crop-operations.ts:863-1327`, wrapper 1339-1380 | source-verified | Pass |
-| A paid hire cannot end with a booking and no executable application | The opening fleet includes `sprayer_pull_60ft` (`src/farmbench/catalog/data/equipment.json`), so the canonical opening can execute; a rigless farm cannot (CSP-01) | source-verified | Fail for the rigless persona |
+| Field | Evidence | Class |
+|---|---|---|
+| Booking records only | The future-booking branch appends a `contractor_booking` row to `state.scheduled`; it does not touch fields, crop/pest state, soil or cash | source-verified |
+| Immediate productless rejection | `hire_contractor service:spraying` without a `productId` or a positive `rateLPerAcre` returns `ENABLING_TOOL_REQUIRED` with `enablingTool: 'spray_field'` and a reason naming `productId`/`rateLPerAcre` | source-verified |
+| Immediate plant/drill rejection | Immediate `plant`/`drill` returns `ENABLING_TOOL_REQUIRED` naming `plant_field` before any field resolution | source-verified |
+| Booked window → enabling application | At Night, `settleDueContractorBookings` checks `boundSprayApplication(next, item)`: a completed `workOrders` entry with `status === 'complete'`, same `fieldId`, `effectData.kind === 'spray_field'`, `effectData.bookingId === item.id`; otherwise it calls `settleBookingForfeiture` (25% + −3) | source-verified |
+| Nominal application effect | `applySprayWorkOrder` → `applySprayWorkOrderCore` mutates `field.sprayApplications`, `sprayRateByProduct`, `sprayRateYearIndex`, `rei`, `plantBack*`, `herbicideCarryover`, `weedSeedbank`, `sprayDamage`; `sprayEfficacyForField`/`sprayControlRecently` then feed the pest/disease model | source-verified |
+| Residue / quality | `applySprayWorkOrder` records residue for a bound machine and applies label violations via `applySprayLabelChecks`; crop quality derives from mutated field state | source-verified |
+| Double-application guard | `contractorBookingFieldEffect` returns `state` unchanged for `spraying`; Night settles the locked fee only because the bound `spray_field` already applied the effect | source-verified |
+| No-rig fulfilment (F0) | `spray_field` → `createSprayWorkOrder` → `maybeActivateCropWorkOrder(..., { requireRunnable: true })` → `bindRunnableCropWorkOrder`, which scans only `state.machinery.machines` + owned/employed operators. A contractor booking id is never consulted; with no spray-capable owned machine the call returns `NO_CAPABLE_EQUIPMENT` and the booking later forfeits | source-verified |
+| Effect source is state/catalog-derived | `sprayEffectData` in the immediate path is built from caller `productId`/`rateLPerAcre`, then validated against catalog/inventory; in the booked path the effect comes from the `spray_field` order, not the booking | source-verified |
+| Forged booking id | `spray_field` copies any caller `bookingId` into `effectData.bookingId` with no check that a live spraying booking exists for that field (F4) | source-verified |
 
-## Full trace
+## Trace
 
-- **Public tool/action and schema**: `hire_contractor` (`service`, `fieldId`, `acres`, optional `bookOnly`/`startDay`/`endDay`/`rateCentsPerAcre`, plus immediate-use `productId`/`rateLPerAcre`); `spray_field` (`product_id`, `rate_l_ac`, optional `bookingId`, zone scope, setup and ticket fields) (`src/farmbench/tools/registry/field-work.ts:370-465`).
-- **Registration and availability**: `hire_contractor` order 72 `M/A/E` `available: externalLaborAllowed`; `spray_field` order 15 `M/A/E`, always visible.
-- **Handler**: `hireContractorToolEntry.invoke` (`hire-contractor.ts:209-1317`); `createSprayWorkOrder` (`src/farmbench/tools/registry-work-orders.ts:1952-2347`).
-- **Engine mutation**: booked - one scheduled item; immediate spray - `applySprayWorkOrder` writes the field's spray record, REI, plant-back stamps, spray damage/weed seedbank, consumes inventory and posts product cost (`crop-operations.ts:863-1327`); the booking itself adds no crop mutation.
-- **Scheduler/Night caller**: `settleDueContractorBookings` in the Night domain pass (`labor-system.ts:550-555`); spray completion via the scheduler's crop completion path.
-- **Persisted state and invariants**: `scheduled[]` booking record (`record-state.ts:84-106`), `FieldState.rei`, `plantBackAppliedDay/Year`, `sprayRateByProduct` (`crop-operations.ts:1118-1214`), `workOrders[]`; `assertScheduledItems`, `assertStateInvariants`.
-- **Observation/alert**: `contractor.bookings[].enablingApplied` (whether a bound spray/plant order completed) (`observe-views.ts:5496-5503`); booking deadline (`observe-alerts.ts:546-572`); `ENABLING_TOOL_REQUIRED` maps to `spray_field` (`observe-alerts.ts:4407`).
-- **Ledger/NAV settlement**: booked fee at settlement (`coop-system.ts:1414-1426`); immediate fee at hire (`hire-contractor.ts:1211-1223`); booking counted as NAV liability (`scoring.ts:1565-1575`).
-- **Exact symbols**: `hireContractorToolEntry`, `createSprayWorkOrder`, `boundSprayApplication`, `contractorBookingFieldEffect`, `applySprayWorkOrder`, `bindRunnableCropWorkOrder`.
-- **Evidence class**: source-verified; committed-artifact for `CS-01`/`CS-07` expectations (`tests/unit/entity-readiness/contractors-custom-spraying.test.ts:101-147, 305-364`).
-
-## Gate classification
-
-| Gate | Result |
+| Layer | Detail |
 |---|---|
-| Exposed | Pass |
-| Reachable | Pass for the canonical opening (owns a sprayer); Fail for the rigless persona |
-| Executed | Fail - the contractor crew never executes the spray; the farm's order does |
-| Effective | Partial - the spray changes field state when the farm executes it; the hire changes no agronomic variable |
-| Observable/recoverable | Partial - `enablingApplied` is published, but the spraying booking has no actionable next-tool alert |
-| Settled/durable | Pass - fee settles once and the booking is removed |
-| Repeatable/economical | Fail / not verifiable - see stage 12 |
+| Public tool/action & schema | Booking: `hire_contractor` with `{service:'spraying', fieldId, bookOnly:true, startDay, endDay?, acres?, rateCentsPerAcre?}`; immediate productless: `{service:'spraying', fieldId}`; enabling: `spray_field` (`phase: 'M/A/E'`, args `field_id`, `product_id`, `rate_l_ac`, optional `booking_id`, `operator_id`, setup/ticket). |
+| Registration / availability predicate | `hire_contractor` requires `externalLaborAllowed(state)`; `spray_field` is an unrestricted M/A/E field-work tool. |
+| Handler | `hireContractorToolEntry` booking branch (~lines 380–809) and immediate branch (~810–1557); `spray_field` entry in `tools/registry/field-work.ts` → `createSprayWorkOrder`. |
+| Engine mutation | Booking: `state.scheduled` append (`contractor_booking`, `effectKind: 'field_effect'`). Application: `createSprayWorkOrder` → scheduler completion → `applySprayWorkOrder`. Night: `settleDueContractorBookings` → `boundSprayApplication` check → `contractorBookingFieldEffect` (no-op for spraying) → ledger + standing. |
+| Scheduler / Night caller | `createLaborSystem` → `runNightDomainPasses` → `settleDueContractorBookings`; bound check in `src/farmbench/engine/coop-system.ts#boundSprayApplication`. |
+| Persisted state & invariants | Booking row validated by `assertScheduledItems`; row is removed on settlement/forfeiture; the `spray_field` effect carries `bookingId` (no invariant validates its relation to a scheduled row). |
+| Observation / alert | `contractor.bookings[].enablingApplied` is true only when a completed `spray_field`/`plant_crop` order on that field carries the matching `bookingId`. There is no spraying booking alert or `nextEnablingTool` (F3). |
+| Ledger / NAV settlement | Booking: no cash; the locked booking is a liability until settlement. `spray_field` completion: chemical cost posts `crop_protection`/`inventory`. Night: `contractor_expense`/`cash` once. |
+| Exact source symbols | `tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry`; `tools/registry/field-work.ts` (`spray_field`); `tools/registry-work-orders.ts#createSprayWorkOrder`, `#createOperationWorkOrder`; `tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder`; `tools/registry-work-orders.ts#activateCropWorkOrderCore`; `engine/coop-system.ts#boundSprayApplication`, `#contractorBookingFieldEffect`, `#settleDueContractorBookings`; `engine/crop-operations.ts#applySprayWorkOrder`; `engine/agronomy-spray-efficacy.ts#sprayEfficacyForField`. |
+| Evidence class | source-verified |
 
-## Assessment
+## Key observation
 
-The defining enabling-tool case is only half realized. The rejection contract works for a productless immediate call, and the Night settlement refuses to pay for an application that did not happen. But the application can only be performed by the farm's own sprayer and operator, so "the hire secures capacity" is bookkeeping rather than capability. On the canonical opening (which owns `sprayer_pull_60ft`) the agent can complete the loop and pay the contractor for nothing; on the prompt's rigless persona it cannot complete the loop at all and loses 25%. Meanwhile the immediate product path performs a real contractor spray while skipping most of `spray_field`'s activation gates. See `CSP-01` and `CSP-02` in [findings-and-fixes.md](findings-and-fixes.md).
+The "hire secures capacity; a later `spray_field` actually sprays" model is implemented in the handler and settlement code, and the hire alone never mutates crop state. But the **second half is unreachable for the prompt's no-rig persona**: the enabling `spray_field` order requires an owned sprayer/operator, and nothing in `createSprayWorkOrder`, `activateCropWorkOrderCore` or `bindRunnableCropWorkOrder` reads a live `contractor_booking` (F0). The only working application path for a no-rig farm is the immediate `hire_contractor` branch with a product and rate (F1), which bypasses several gates that `spray_field` applies (F1).
+
+The immediate breadcrumb (`ENABLING_TOOL_REQUIRED`) is correct for productless spraying, but it is returned as tool data without a durable notice; see F3.

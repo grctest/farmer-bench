@@ -1,77 +1,45 @@
-# Stage 8 — Profit, invariants and repeatability (`fertilizer-p2o5` / `fertilizer-k2o`)
+# Stage 8 — Profit, invariants and repeatability
 
-Persona: seed `1`, `realism_v1`, canonical `standard` opening, 365-day horizon.
-**Verdict: not verifiable.** Technical support is source-live and durable;
-economic viability of this specific input is **not evidenced** — no fixed-seed
-P/K careful-vs-control run was executed (runtime probes are forbidden here) and
-no P/K response lens exists in the committed reference artifacts. All source
-claims below are **source-verified**; reference-year statements are
-**committed-artifact**.
+## Scope
+
+Reconcile a fixed-seed year for `fertilizer-p2o5 / fertilizer-k2o` through purchase and application cost against the yield/quality gained, repeat a second season to prove state persistence and `assertStateInvariants` holds, and report technical support and economics separately.
+
+## Fixed context
+
+- Seed: `p2o5-k2o-audit-20261229`
+- Ruleset: default `standard`
+- Opening: default `createRun` opening state
+- Horizon: 365 days (1 crop year); second-year repeat path assessed from source
+- Runtime probe: **not run** (no operator authorization)
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (current symbol) | Class |
+| Requirement | Source path | Finding | Evidence |
 |---|---|---|---|
-| Exposed (E) | pass | Purchase (`order_input`), application (`fertilise_field`, `variable_rate_apply`), reads (`get_input_market`, `get_nutrient_status`, `get_nav_breakdown`) are registered. | source-verified |
-| Reachable (R) | pass | No hidden prerequisite beyond catalog products, cash, inventory, field/crop state as established in stages 1-3. | source-verified |
-| Executed (X) | pass | `engine/tick.ts#runTick` fixes the 16-system order (26-43), runs every system (102-104), checks summary invariants every tick (109) and the full hub by default (116-118). | source-verified |
-| Effective (F) | pass | P/K → soil pool → Liebig sufficiency → `nutrientQuality` → daily quality → yield → graded lot → NAV (`agronomy.ts:1431-1442, 2017-2019`; `crop-nutrients.ts:297-305`; `scoring.ts#environmentalQualityBreakdown` 569-600). | source-verified |
-| Observable (O) | pass | Read tools and `buildObservation` expose inventory, price, soil P/K, sufficiency, NAV breakdown; no caller label enters settlement. | source-verified |
-| Settled/durable (S) | partial | Whole-field posting balanced once (`ledger.ts#postLedgerEntry` 150-191; `crop-operations.ts:592-611`), inventory/soil/NAV survive the tick (`assertStateInvariants` 188, 1232-1236). Zoned P/K expense missing (PK-11). | source-verified |
-| Repeatable (P) | not verifiable | Source supports a second cycle from persisted pools, but no fixed-seed two-season run or P/K response counterfactual was executed here; runtime behavior was not re-probed. | source-verified (mechanism) / not verified (run) |
+| Purchase cost once | `placeInputOrder` posts cash → prepaid; `deliverDueInputOrders` posts prepaid → inventory; `applyFertilizerWorkOrder` posts inventory → fertilizer | One cash debit at order, one inventory asset, one expense on application; no double post. | `source-verified` |
+| Application consumes inventory once | `applyFertilizerWorkOrder` → `consumeFertilizerInventory` | Consumes oldest matching `unit === 'lb'` lots and expenses their recorded `valueCents`; throws if reservation is short. | `source-verified` |
+| Ledger / NAV | `postLedgerEntry`, `collectRawSums`, `environmentalQualityBreakdown`, `scoreFarmRun` | Inventory lot value is a NAV asset until applied; `fertilizer` account debit records the expense; soil P/K feed a `soilQualityCents` bucket (`SOIL_QUALITY_CENTS_PER_ACRE = 8,000`, P ref 38, K ref 200 kg/ha). | `source-verified` |
+| Harvest removal | `cropNutrientRemovalKgHa` / `NUTRIENT_REMOVALS` | Corn removes 0.40 lb P₂O₅ and 0.30 lb K₂O per bushel (rounded per prompt); soil pools persistent. | `source-verified` |
+| Invariants | `assertStateInvariants` via `runTick` (default `validate: true`) and dispatcher after each mutation | Checks soil pools, fertilizer reservation ≤ inventory, completed fertilizer `lastProgressTick`, and the work-order effect shape. | `source-verified` |
+| Repeatability | Year rollover advances `yearIndex` without resetting `field.soil`; soil P/K persist into the next season; work orders remain with prior-year timestamps. | A second season can apply again onto the persisted pool; no season-reset is evident in the soil path. | `source-verified` (by absence of reset; not runtime-probed) |
+| Economics | `nutrientCalibrationHooks` (provisional), `deferredNutrientGuidance` (no price-ratio P/K table), fixed-seed run absent | Cannot establish entity profitability from source alone. | `source-verified` for the absence; economics **not evidenced** |
 
-## Reconciliation attempted from source (no runtime probe)
+## Source-derived cost reconciliation (illustrative, not a run result)
 
-A source-only cash-and-effect sketch for one P/K cycle, with **no numerical
-profit claim**:
+- `fertilizer-p2o5` catalog base 60 cents/lb; `fertilizer-k2o` 55 cents/lb.
+- `coop_standard` bulk tier: ≥50 units → 10% discount (1,000 basis points); ≥25 → 7%; ≥10 → 4%.
+- Example: 100 acres at 100 lb/ac P₂O₅ = 10,000 lb. Gross 10,000 × $0.60 = $6,000; 10% tier discount = $600; cost **$5,400** (if supplier standing is neutral; state-derived quote may shift via macro/shock and supplier standing).
+- Physical effect: 100 lb/ac P₂O₅ → 100 × 1.12085 × 0.4364 ≈ **48.9 kg elemental P/ha**; corn at 200 bu/ac has a potential P uptake ≈ 48.4 kg/ha and removal ≈ 35.7 kg P/ha (80 lb P₂O₅/ac). So one 100 lb/ac pass can cover both removal and soil build-up.
+- K: 100 lb K₂O/ac → 100 × 1.12085 × 0.8301 ≈ **93.0 kg elemental K/ha**; corn potential K uptake ≈ 326 kg/ha and removal ≈ 27.9 kg/ha (60 lb K₂O/ac). This implies a higher K build-up rate is needed to reach sufficiency 1.
+- Soil-quality NAV effect: `soilQualityFactor` uses ratios vs P 38 / K 200 kg/ha, clamped to 1.1, priced at $80/ac; this is a NAV credit, not a cash receipt.
 
-1. **Cost out** — `order_input` debits `prepaid_expenses` / credits `cash` at
-   catalog-derived `unitPriceCents × quantity` (`input-market.ts:662-813, 921-933`);
-   delivery mints the lot with `valueCents = amountCents` (1078-1115).
-2. **Cost applied** — whole-field completion consumes lot value and posts
-   `fertilizer` debit / `inventory` credit (`crop-operations.ts:552-611`);
-   zoned completion consumes the lot with **no posting** (PK-11).
-3. **Effect** — elemental P/K enters soil (`fertilizer.ts:77-84`, `soil.ts#applyNutrients`);
-   sufficiency is `min(N,P,K)` and burn factors cap over-application
-   (`crop-nutrients.ts:297-305`); the daily quality product feeds biological
-   yield at harvest; harvest export is capped by the pool (`crop-nutrients.ts:369-382`).
-4. **Settlement** — grain lot value is priced through the shared sale path; NAV
-   includes inventory and a signed soil N/P/K bucket (`scoring.ts#computeNav`,
-   `#environmentalQualityBreakdown`).
-5. **Invariants** — ledger balanced, cash reconciled, fertilizer reservations
-   bounded by inventory, soil pools validated at each tick
-   (`state/invariants.ts:188, 1054-1059, 1232-1236`).
-6. **Second season** — pools and lot ids persist across day-365 rollover
-   (`state/invariants.ts` year guards; `tick.ts` full-hub cadence); no source
-   evidence of a P/K-specific reset. This is a mechanism claim, not a run claim.
+## What is and is not established
 
-**Why economics is not verifiable:** no fixed-seed dispatcher probe was
-authorized, and `docs/reference/scripted-year-baseline.json` carries 120 lens
-counterfactuals with **no P/K lens**; the three reference attempts are
-unprofitable overall (`lat.md/validity-evidence.md` — **committed-artifact**).
-Neither generic reference profitability nor one seed establishes the profitability
-of buying and applying P₂O₅/K₂O.
+- **Technical support:** the purchase → delivery → application → soil → yield/quality → ledger/NAV → invariant chain is source-wired and persists across ticks; state invariant containment is credible. It is not runtime-probed, and the partial mechanics in findings PK-01–PK-08 remain.
+- **Economic viability:** **not evidenced**. There is no calibrated P/K rate-response curve, and no fixed-seed 365-day run was executed. Do not claim entity profitability from reference prices or from one seed.
 
-## Complete trace
+## Stage verdict
 
-| Link | Current reality |
-|---|---|
-| Public tool/action + exact schema | `order_input` (65 keys), `fertilise_field` (183), `variable_rate_apply` (179), `get_nav_breakdown`, `get_input_market`, `get_nutrient_status`. |
-| Registration / availability predicate | Single registrations in `inputsToolEntries`, `fieldWorkToolEntries`, `observabilityToolEntries`, `marketsToolEntries`, spread into `TOOL_REGISTRY`. |
-| Handler | Stages 2-7 handlers; no P/K-specific profit tool. |
-| Engine mutation | Soil pools, inventory lots, ledger postings, stand quality, harvest lots, NAV buckets. |
-| Scheduler/Night caller | `runTick` canonical order; `runScheduler`; `createFinanceSystem` night wrappers (`lat.md/finance-night.md`); scoring at tick and terminal. |
-| Persisted state and invariants | `assertStateInvariants` (ledger/cash/soil/reservations), `assertSummaryInvariants` every tick; `scoreFarmRun` dual basis (`scoring.ts#scoreFarmRun` 1305-1313). |
-| Observation / alert | `buildObservation`, `get_nav_breakdown`, `get_nutrient_status`; notice dedup under env flag (`tick.ts:110-114`). |
-| Ledger/NAV settlement | At-most-once `postLedgerEntry`, NAV with inventory/soil buckets, forced-liquidation haircut (`scoring.ts#FORCED_LIQUIDATION_HAIRCUTS` 1055). |
-| Exact source symbols | `engine/tick.ts#runTick`, `#CANONICAL_SYSTEM_ORDER`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`, `#computeNav`, `#environmentalQualityBreakdown`; `engine/state/invariants.ts#assertStateInvariants`. |
-| Evidence class | source-verified (mechanism); committed-artifact (reference-year); no runtime-probed evidence. |
+- Evidence class: `source-verified`; no runtime-probed result.
+- Outcome: **Partial / economic result not evidenced** — technical loop present; profit cannot be concluded without an authorized fixed-seed run and calibration.
 
-## Findings
-
-- **PK-7 (Low)** — no committed P/K response counterfactual; economics not
-  evidenced. Fix and regression scenarios in
-  [findings-and-fixes.md](findings-and-fixes.md).
-- **PK-11 (High)** — zoned P/K expense gap affects the reconciliation step 2.
-- Technical support for P/K is **partially functional** overall because of
-  PK-11/P12/P13/PK-1; economic viability is **not verifiable**.

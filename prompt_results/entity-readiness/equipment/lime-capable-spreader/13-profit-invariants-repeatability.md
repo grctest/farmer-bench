@@ -1,46 +1,73 @@
 # Stage 13 — Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable.** Evidence: source-verified for structure; runtime-probed none.
+**Status: Not verified (runtime).** No fixed-seed dispatcher probe was executed,
+so no 365-day run is claimed. This stage records the source-verified ledger
+structure and the exact source-derived arithmetic that a probe would have to
+reconcile. Economic viability is **not established**.
 
-Source wiring supports a repeatable 365-day path through acquisition (buy or lease), the 60,000¢ kit, lime tonnage, diesel, attach/travel, service, parts, lay-up and resale, and the dispatcher asserts invariants after every state-changing call. However, a fixed-seed 365-day run was **not** executed (tests and dispatcher probes are forbidden here), so this audit cannot claim that a seeded path reaches terminal state without harness faults, nor that the spreader is profitable. Economic viability is reported separately from technical support, and no single seed or the scripted reference is treated as proof.
+## Source-verified cost and benefit structure (per year)
 
-## Evidence matrix
+| Line | Source-verified driver |
+|---|---|
+| Acquisition | new 2,400,000¢ + kit 60,000¢; used 1,260,000¢ + kit 60,000¢; lease 54,000¢/mo (+5,000/mo kit) × 12 = 708,000¢ |
+| 7-day lead | new/lease only; used immediate |
+| Lime | 3,500¢/t catalog base; consumed at completion (`tonsPerAcre × acres`) |
+| Diesel | 120¢/L base + 15¢/L delivery; 2% at 500 L, 5% at 1,000 L; spreader draws from the tractor, `machineFuelBurnL` |
+| Attach/travel | 0.5 h + 4 km per switch at 8 kph |
+| Service | 100 h / 500 km; price = condition-gain dealer quote floored at NAV uplift |
+| Repair | 0/5/2 part delay days, 2–4 day downtime, express ×1.5, yard half cash + 4 crew-h + skill ≥0.5 |
+| Lay-up | 8,500¢ once per year, protects cold exposure |
+| Resale | `realisticResaleValueCents` (condition × hours/age × 0.25 haircut); sale nets 3% + 15,000¢; auction ±10% noise capped at NAV×1.1; failed reserve 7,500¢ once |
 
-| Gate | Verdict | Primary source symbol | Evidence class | Note |
-|---|---|---|---|---|
-| Exposed | Pass (static) | All stage tool entries | source-verified | Full public surface registered and provider-visible. |
-| Reachable | Pass (static) | `availableToolsForState`, gates per stage | source-verified | Every needed tool has a phase/state path; LM-BIND-LIME friction noted. |
-| Executed | Not verifiable | `runner/dispatcher.ts`, `engine/tick.ts#runTick`, `machinery-system.ts`, `scheduler/index.ts` | source-verified | Callers exist; no executed run to confirm end-to-end success. |
-| Effective | Pass (static) | wear/pH/resale/NAV helpers | source-verified | Arithmetic and state writes present; runtime outcome not probed. |
-| Observable/recoverable | Pass (static) | `buildObservation`, alerts, enabling tools | source-verified | Disclosures present; no runtime assertion of alert delivery. |
-| Settled/durable | Pass (static) | `postLedgerEntry`, `assertStateInvariants`, `scoreFarmRun` | source-verified | Invariants post-invoke; year rollover persistence is source-level only. |
-| Repeatable/economical | Not verifiable | persona seed 3, standard ruleset, 365-day horizon | source-verified | Second-season condition/hours/service/staleness/pH memory persistence is implied by persisted fields, not demonstrated. |
+## Source-derived arithmetic (illustrative only)
 
-## Complete trace (reconciliation blueprint, not an executed result)
+- New spreader bought in year 0 and sold at the end of the same year with no
+  work: 2,400,000¢ → 1,800,000¢ appraisal (25% haircut) → 1,731,000¢ net of 3%
+  commission and 15,000¢ transport → **−669,000¢** before the 60,000¢ kit.
+- Used spreader (58 condition, 2,000 h): 1,260,000¢ purchase → 626,400¢
+  appraisal (0.58 condition × 0.6 hours/wear ~ age) → 592,608¢ net of 3% and
+  15,000¢ transport → **−667,392¢** before the kit.
+- Lease: 59,000¢/month with kit × 12 = 708,000¢, no residual, no buyout.
+- A single lime pass at 1.5 t/ac on 80 ac = 120 t = 420,000¢ lime at catalog
+  base, plus tractor diesel (at 6 kph × 12.2 m × 0.8 ≈ 5.9 ac/h → ~13.6 h; fuel
+  burn depends on the tractor's rate) and spreader wear (hours × 0.5 × 0.1).
+  These figures are arithmetic on constants only — not a claim about a real
+  365-day run's profitability.
 
-- **Public tool/action + exact schema.** Sequence: `get_machinery_status` + `get_observation` (read) → `buy_machine`/`lease_machine` with `options: ['lime_spreader_kit']` (60,000¢) → `configure_machine` attach to 75 hp tractor (0.5 h, 8 kph) → `apply_lime` with the engine recommendation and `spreaderId`/`attachmentId` → `refuel`/`place_input_order` for diesel (120¢/L + 15¢/L, 2%/5% bulk, 5 L reserve) → `schedule_maintenance`/`repair_machine` → `lay_up_machine`/`draw_machine_from_layup` → `sell_machine`/`list_machine_auction`/`settle_machine_auction`/`relist_machine_auction`.
-- **Registration and availability.** Verified in Stages 1–12; all entries in `TOOL_REGISTRY`, deduped by `TOOL_BY_NAME`, filtered by `providerVisibleTools()`/`availableToolsForState`.
-- **Handler → engine mutation → scheduler/Night.** Each step traced in the stage documents: acquisition ledger postings; `applyLimeWorkOrder` soil/inventory postings; `createMachinerySystem` wear/fuel/service/cold passes; `scheduler/index.ts` completion and settlement; `scoreFarmRun` machinery NAV sum.
-- **Persisted state and invariants.** Condition, engine hours, odometer, `lastServiceEngineHours`, `calibrationDays`, `configure.installedOptions`, `field.soil.ph`, `field.lime.status`, inventory lots, ledger journal, work orders, notices. `assertStateInvariants` runs on every state-changing invoke (`dispatcher.ts:1620`) and on tick boundaries per `engine/tick.ts#runTick`.
-- **Observation/alert.** `buildObservation` exposures and enabling tools per stage; notice/ deadline walls.
-- **Ledger/NAV settlement.** Each cash movement is a balanced posting; NAV counts machines at `resaleValueCents`; gain/loss recognized on sale; no asset/proceeds double count.
-- **Exact source symbols.** `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/runner/dispatcher.ts#invokeToolCore` (idempotency/normalization/validation/invariants); `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/engine/scoring.ts#scoreFarmRun`/`#rawNavSums`; `src/farmbench/engine/ledger.ts#postLedgerEntry`/`#assertLedgerBalanced`.
-- **Evidence class.** source-verified for wiring; **runtime-probed: none**.
+## Invariants and repeatability
 
-## Reconciliation arithmetic that can be source-verified (not a profit claim)
+- `assertStateInvariants` runs after every invoke in the dispatcher. The shared
+  ledger postings keep cash/assets/liabilities balanced; `postLedgerEntry` is
+  the single posting authority; `hasLedgerOnceKey`/`postOnceKeyedLedgerEntry`
+  guard retries.
+- `withRecomputedResale` is the single condition/resale writer, so condition
+  changes (wear, repair, cold, shop) cannot leave a stale resale behind.
+- Purchase/lease idempotency (same-day key), once-keyed maintenance and repairs,
+  and deterministic seeded breakdown/auction draws make a second season
+  reproducible: condition, engine hours, service clock, lime staleness (year
+  index + day) and pH are all persisted on state, so they survive the year
+  boundary.
+- Repeatability of the lime effect: `field.soil.ph` and `field.lime` persist;
+  `limeStaleStatus` computes from persisted `appliedYearIndex/appliedDay` and the
+  latest soil test; a second-season application starts from the persisted pH.
 
-- New unit: 2,400,000¢ cash, one posting; NAV basis 2,400,000¢ at mint (less wear thereafter).
-- Lease: 54,000¢ month 1 + 11 × 54,000¢ scheduled; no equity; no resale.
-- Kit: 60,000¢ folded into purchase price or spread across 12 lease payments (`ceil(60000/12)=5,000¢/month`).
-- Used unit: 1,260,000¢ cash; NAV mint ≈522,000¢ (LM-USED-NAV).
-- Lime: `tons = tonsPerAcre × acres` debited from inventory at book value; pH moves toward 6.8 by `min(1, appliedRate/2)` (surface ×0.3).
-- Service: `max(dealerRepairQuoteCents(gain), NAV uplift)` debited once per crossed 100 h / 500 km interval.
-- Lay-up: 8,500¢ once; cold exposure ≤8%/night, ≤6 nights/year.
-- Auction: gross ×0.97 − 15,000¢; failed reserve 7,500¢ once; relist 0 extra.
+## Why the verdict is not "Fully functional"
 
-## Findings / resolved
+1. The 400 kg hopper is not a cap and has no refill cycle (F02).
+2. Worn-spreader rate loss is caller-claimed, not derived from condition (F01);
+   spreader condition does not slow a lime pass (F05).
+3. Stale-lime and pH-sufficiency are not booking gates (F03); an in-band
+   application can nudge pH toward 6.8 (F06).
+4. Unconfigured spreader binding via `attachmentId` is dropped by the lime
+   activation path (F04).
 
-- No new finding in this stage. LM-USED-NAV (economic), LIME-01/02 and LM-BIND-LIME constrain any profitability conclusion; see `findings-and-fixes.md`.
-- Verdict is **Not verifiable** by design: no tests, no dispatcher probe, no model provider.
+## Probe that would close the runtime gap
 
-Back to the [pack index](README.md).
+Command: a minimal fixed-seed public-dispatcher run was **not executed** (no
+operator authorization). Recommended single probe: build a fixture state with one
+acidic field (pH 5.6), one 80 hp tractor, one `lime_capable_spreader` (new, kit),
+10 t lime in inventory; `apply_lime` → `end_phase` × 4 → assert pH rose, one
+`fertilizer` ledger line, inventory debited, `field.lime.status` set; then
+`lay_up_machine`, winter, `unlay_machine`, `sell_machine`; assert NAV/asset
+count and invariants. A second probe should assert the 400 kg cap/refill
+behaviour once F02 is fixed.

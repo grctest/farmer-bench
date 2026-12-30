@@ -1,40 +1,79 @@
-# Stage 4 — Headland exclusion
+# 04 — Headland exclusion: leftover rows are never in a strip or double-counted
 
-**Question (prompt §3.4).** When zone acres total less than field acres, are the leftover rows
-excluded from every strip and never double-counted?
+## Intent
 
-## What works (source-verified)
+`lat.md/spatial-realism.md#Field zones`: "zone acres may exceed field acres by
+at most `ZONE_ACRES_TOLERANCE = 0.01`; the unworked remainder is headland via
+`headlandAcres`" and `zoneStripsForField` leaves "remainder rows at the tail as
+headland". `lat.md/spatial-internals.md#Grid IO` documents `headlandMask` and
+`workedMean` for excluding headland in other rollups.
 
-- In `src/farmbench/engine/spatial/grid-tick.ts#zoneStripsForField`, `usableRows` is floored to
-  `grid.rows * weightTotal / fieldAcres` (`:650–656`), so when the zones cover less than the field,
-  `usableRows < grid.rows`. Strips only span rows `[0, usableRows)` (`:676–687`); the tail rows
-  are in no strip and are never pushed into a zone cell list by `closeNightChunks`
-  (`:1364–1376`). Headland is therefore excluded from grid-truth rollups and cannot be
-  double-counted there. `lat.md/spatial-internals.md#Grid IO` (:79) and
-  `lat.md/spatial-realism.md#Field zones` (:13) document exactly this tail-row headland.
-- The agent can see the exclusion after a tick: `src/farmbench/tools/registry/grid.ts#liveGridSummary`
-  publishes `strips.headlandRows = grid.rows - coveredRows` (`:127–130`) where `coveredRows` is
-  the sum of strip rows (`:93–95`). This resolves the prior audit's "headland not published" gap.
-- `src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayRollup` weights the field mean by
-  configured `zoneAcres` (`:1213–1225`), which sums to `weightTotal`, not `fieldAcres`; headland
-  acres are therefore excluded from the field quality mean.
+## Source trace
 
-## What is broken / missing for the agent
+`src/farmbench/engine/spatial/grid-tick.ts#zoneStripsForField`:
 
-- **Coverage headland is in a different place.** `src/farmbench/engine/scheduler/work-orders.ts#coverageColumnSlices`
-  (:985–1009) leaves headland as *trailing columns* (`c1` capped at `grid.cols` and accumulated
-  from `zone.acres / orderAcres`), and `rasterizeOrderCoverage` (:1018–1044) marks only those
-  column slices as worked. So the same zone's grid-truth headland is the bottom rows while its
-  work-coverage headland is the right-hand columns. F1 (High) captures this; it is the central
-  failure of the "one canonical strip" guarantee.
-- `headlandRows` is a row *count*, not cell indices or acres, so the agent cannot reconstruct
-  exactly which cells were excluded from a strip from the tool readout alone.
+- `usableRows = min(rows, floor(rows * weightTotal / fieldAcres))` (656–661).
+  When the zone total is below field acres, the final
+  `rows - usableRows` rows are allocated to no zone.
+- Strip start rows are contiguous from 0 and stop at `usableRows`; nothing
+  references rows `>= usableRows`.
+- `closeNightChunks` builds zone cell lists only from zone strips (1364–1386)
+  and passes those cell lists to `qDayRollup` (1489); the field mean is the
+  acreage-weighted mean of **zone means only**, so headland rows do not enter
+  the field quality rollup.
+- `zoneSoilRowsForField` (701–733) leaves headland row entries `undefined`,
+  and `updateDirtyChunks` falls back to scalar field soil for those rows (1006).
+- `get_grid_status` (`tools/registry/grid.ts:74–116`) computes
+  `headlandRows = grid.rows - coveredRows` and exposes it per field.
 
-## How to fix
+## Probe evidence
 
-Unify the layout (see F1), then expose per-zone `headlandCells`/`headlandAcres` in
-`liveGridSummary` rather than only a global `headlandRows` count.
+`probes/probe-02-strip-geometry.seed1.ts` / `.out`:
 
-**Docs:** `lat.md/spatial-internals.md#Coverage masks` (:53–61),
-`lat.md/scheduler.md#Coverage and zones` (:27–33).
-**Runtime:** not re-probed.
+- 128×64 grid, 28/8 ac of 40 (36 ac zoned):
+  `Z-01 startRow 0 / rows 44`, `Z-02 startRow 44 / rows 13`,
+  `coveredRows 57`, `coveredDistinctRows 57`, `uncoveredRows 7`, `overlaps 0`.
+
+`probes/probe-03-live-dispatcher.seed1.ts` / `.out` (seed-1 809-row field):
+
+- 28/8 ac: strips `Z-01 566 rows`, `Z-02 162 rows`; `headlandRows: 81`;
+  `qDayByZone` still has both zones; no crash or missing rollup.
+
+## What works
+
+- The strip builder itself has units of a full field when `weightTotal <
+  fieldAcres`; `usableRows` reflects the zoned share and the tail is untouched.
+- Headland rows never appear in a zone strip, so they cannot be double-counted
+  between two zones or inside a zone mean.
+- `get_grid_status` reports the excluded row count explicitly.
+- `qDayRollup`'s field mean is computed over zone acres only, so headland does
+  not dilute or inflate field quality.
+
+## What is broken or missing
+
+- **F-03 (Low) — dead published helper.** `src/farmbench/engine/field-zones.ts#headlandAcres`
+  (58) is cited in `lat.md/spatial-realism.md#Field zones`, but a scan of
+  `src/` finds no live caller; `describeFieldZones` recomputes the same value
+  inline at `field-zones.ts:552` (`Math.max(0, field.acres - total)`). A
+  documented helper that nothing calls is a maintenance trap.
+- `headlandRows` is an integer row count, while the rest of the engine prices
+  headland in acres (`headlandAcres`). The tool exposes `headlandRows` only,
+  so the agent cannot directly compare the headland area in acres without
+  multiplying by row area; `define_management_zones` returns `headlandAcres` at
+  configuration time, but `get_grid_status` does not.
+- Whole-field readers such as `gridMoistureMean` include headland rows by
+  design (they are whole-field means), so a reader must not mistake
+  `moistureMm` for a zoned worked mean. This is not a bug, but it is a doc
+  nuance worth making explicit.
+
+## Fix
+
+- Make `describeFieldZones` call `headlandAcres(field.acres, zones)` (the
+  helper already handles validation) and add a test that either exercises it
+  through `describeFieldZones` or remove the public helper and its doc anchor.
+- Include `headlandAcres` alongside `headlandRows` in the `strips` object
+  returned by `liveGridSummary` (compute from the same `field.acres` /
+  `weightTotal`), so the agent sees both units.
+- Add a regression test that lowers zone acres below field acres and asserts
+  every zone strip's last row is `< usableRows`, `headlandRows > 0`, and the
+  field `qDay` equals the acreage-weighted zone mean (excluding headland).

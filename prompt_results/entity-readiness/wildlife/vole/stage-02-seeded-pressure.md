@@ -1,46 +1,51 @@
-# Stage 2 — Seeded seasonal `vole` pressure
+# Stage 2 — Seeded seasonal pressure
 
-Verdict: **fully functional** (source-verified). `vole` pressure is reproducible for
-a fixed seed, host-gated, seasonal and baseline-free.
+## Stage verdict
+
+**Fully functional (source-verified).** `wildlifePressure` uses the dedicated `wildlife` RNG stream, a seeded uniform draw multiplied by the triangular seasonal band and rounded to 2 dp, with no baseline term, so `vole` is reproducible for a fixed seed and genuinely absent outside its band.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / location | Evidence class | Result |
-| --- | --- | --- | --- |
-| Dedicated `wildlife` RNG stream | `src/farmbench/core/rng.ts#RNG_STREAMS` includes `'wildlife'` (line 73); `uniform(seed, stream, day, phase, index)` (99–107) | source-verified | Pass |
-| Pressure is seeded by seed, day, year and field | `wildlife.ts#wildlifePressure` lines 202–229: `phase = rngPhaseCoordinate(clock.yearIndex,'wildlife','field',field.id)` (208–213); `raw = uniform(seed,'wildlife',clock.day,phase,index)` (221) | source-verified | Pass |
-| Uniform × triangular seasonal band, rounded 2 dp | `seasonal = Math.max(0, 1 - |clock.day - peakDay| / spreadDays)` (225); `values[id] = Math.round(raw * seasonal * 100)/100` (226). For `vole`: `1 - |day-30|/120` | source-verified | Pass |
-| No out-of-season baseline | comment lines 222–224 explicitly remove the old `0.25` baseline; `Math.max(0, …)` yields exactly 0 outside the band. `wildlife.ts#wildlifeVulnerableOnDay` (486–498) gates damage on the same run-day coordinate | source-verified | Pass |
-| Non-host crop genuinely absent | lines 217–219: if `profile.crops` excludes `cropId`, `values[id]=0`; `cropId = field.cropStand?.cropId ?? 'fallow'` (207) | source-verified | Pass |
-| Stable draw order | `WILDLIFE_IDS` from `Object.keys(WILDLIFE_PROFILES)` (`wildlife.ts#WILDLIFE_IDS`), indexed in the draw (215) | source-verified | Pass |
-| Observation noise never publishes the hidden draw | `wildlife.ts#wildlifeObservation` (232–269) derives noise from a *different* phase coordinate (`'scout'` vs `'field'`, line 245–250) and index offset `20+index` (261); all-zero draw stays exactly zero (242–244) | source-verified | Pass |
-| Season geometry for `vole` (source arithmetic) | band `|day-30| < 120` → days 1–149 (days 150–365 exactly 0). At day 30 seasonal = 1; at day 121 seasonal = `1-91/120 = 0.242`; at day 149 seasonal = `1-119/120 = 0.008` → 0.01 after rounding | source-verified | Pass |
+| Gate / field | Evidence | Class |
+|---|---|---|
+| Stream membership | `RNG_STREAMS` includes `'wildlife'` (`src/farmbench/core/rng.ts:74`). | source-verified |
+| Draw addressing | `rngPhaseCoordinate(clock.yearIndex, 'wildlife', 'field', field.id)` + `uniform(seed, 'wildlife', clock.day, phase, index)` (`wildlife.ts:239-272`). Index is the species' stable position in `WILDLIFE_IDS` (vole = 3). | source-verified |
+| Formula | `raw = uniform(...)`; `seasonal = Math.max(0, 1 - |day - peakDay| / spreadDays)`; `values[id] = Math.round(raw * seasonal * 100) / 100`. No additive baseline. | source-verified |
+| Crop gating | If `field.cropStand?.cropId` is not in the profile's `crops` (or `'fallow'` when unplanted), `values[id] = 0` before any draw. Vole hosts: `alfalfa, corn, soybean, potato, sugar_beet`. | source-verified |
+| Window gating | If `clock.day < vulnerableFromDay || clock.day > vulnerableToDay`, `values[id] = 0`. Vole window is 0–365, so the `spreadDays` band is the effective seasonal cut. | source-verified |
+| Peak-day value | At day 30, `seasonal = 1`, so `pressure = round(raw*100)/100` ∈ [0, 1] at 0.01 resolution. | source-verified |
+| Off-band absence | Day 150 has `|150−30| = 120 = spreadDays`, so `seasonal = 0` and `pressure = 0` exactly. Days 1–149 give a positive band of width up to 1. | source-verified |
+| Reproducibility | `uniform` is a stateless hash of seed/stream/day/phase/index; the phase coordinate includes `clock.yearIndex`, so a fixed seed reproduces per field and per year, and a new year re-draws. | source-verified |
+| Observation noise does not equal pressure | `wildlifeObservation` (`wildlife.ts:278`) draws a second independent uniform at index `20 + index`, adds `(raw−0.5)*0.5*noiseMultiplier` clamped to 0.5–2, clamps to [0,1] and rounds to 2 dp. An all-zero truth returns all-zero (no invented species). | source-verified |
 
-## Complete trace
+## Source trace
 
-- **Public tool/action and exact schema:** `scout_wildlife` (`fieldId`/`field_id`;
-  `noiseMultiplier`/`noise_multiplier` advertised but echoed as ignored). The hidden
-  draw itself has no public action; only its noisy observation is published.
-- **Registration and availability predicate:** `wildlifeToolEntries` order 91.1,
-  domain `field_work`, phase `M/A/E`; no `available` gate. `get_wildlife_status`
-  (91.3) is the read surface.
-- **Handler:** `registry/wildlife.ts#scout_wildlife.invoke` calls
-  `wildlifeObservation(field, state.clock, seed, 1)` (lines 60–65).
-- **Engine mutation:** `recordWildlifeObservation` appends a bounded noisy record
-  and creates the `field.wildlife` seam (`wildlife.ts` 771–826).
-- **Scheduler/Night caller:** pressure is recomputed each tick from the seed inside
-  `wildlifeFieldFactor` (`agronomy.ts` line 1742), so no scheduler work order is
-  needed; the agronomy system runs in `runTick` (`systems.ts#STANDARD_SYSTEM_NAMES`
-  includes `agronomy`, line 138).
-- **Persisted state and invariants:** hidden pressure itself is *not* persisted; it is
-  re-derived from `(seed, clock, field)`. Only the noisy observation record is
-  persisted (`WildlifeObservationRecord.values`), bounded to 12 and 30-day freshness,
-  checked by `invariants-extra.ts` lines 584–595.
-- **Observation/alert:** `wildlifeObservation` clamps noise multiplier to `[0.5,2]`
-  (251–253) and result to `[0,1]` (263–266); `wildlifeAlerts` reads only observed
-  values (see stage 6).
-- **Ledger/NAV settlement:** none at pressure stage (no money moves on a draw).
-- **Exact source symbols:** `wildlifePressure`, `wildlifeObservation`,
-  `wildlifeVulnerableOnDay`, `daysPlantedFor`, `WILDLIFE_IDS`, `uniform`,
-  `rngPhaseCoordinate`, `RNG_STREAMS.wildlife`.
-- **Evidence class:** **source-verified**.
+`tick` advances clock (`clock.ts#advancePhase`) → `agronomy` system calls `fieldPestQuality(..., wildlifeFieldFactor(field, completedClock, seed), ...)` (`agronomy.ts:1700`, `:2196`) → `wildlifeFieldFactor` → `wildlifePressure(seed, clock, field)`. `wildlifePressure` has no mutable accumulator; pressure is a pure function of state, so it survives tick/copy semantics without a Night writer.
+
+## Source-derived check (vole)
+
+For a corn field at seed `farmbench` in year 0:
+
+- Day 1: `|1−30| = 29`, band `1 − 29/120 = 0.7583`.
+- Day 30: band `1.0`.
+- Day 90: band `1 − 60/120 = 0.5`.
+- Day 120: band `0.25`.
+- Day 149: band `0.0083`.
+- Day 150 and later: band `0`.
+
+## Gate checklist
+
+| Gate | Result |
+|---|---|
+| Exposed | Pass — pure exported function, no hidden arguments. |
+| Reachable | Pass — called from `wildlifeFieldFactor` and from the wildlife tool handlers. |
+| Executed | Pass by source trace (no live dispatcher probe). |
+| Effective | Pass — pressure feeds damage (Stage 4), observation (Stage 6) and the status surface. |
+| Observable | Pass — via scouting estimate and `buildObservation` species readings; exact truth intentionally not published. |
+| Settled / durable | Pass — no persisted accumulator; deterministic recomputation. |
+| Repeatable / economical | N/A at this stage; note the seasonal window (day 0–149) is narrow relative to a typical row-crop growing season (see Stage 8). |
+
+## Notes
+
+- The prompt references "active days 0–365"; the profile does carry 0–365 as the vulnerability window, but the triangular band with `peakDay 30 / spreadDays 120` makes the effective damage season day 0–149. This is internally consistent (the band is the pressure; the window is a hard outer clamp).
+- `wildlifeVulnerableOnDay` (`wildlife.ts:577`) additionally requires `daysPlantedFor(field, clock) >= 0`, i.e. a planted stand, so an unplanted field never carries damage even inside the band.

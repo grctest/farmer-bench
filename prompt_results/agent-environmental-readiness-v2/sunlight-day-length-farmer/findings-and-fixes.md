@@ -1,365 +1,153 @@
-# Findings and fixes - sunlight and day length
+# Findings and fixes
 
-Re-audit after remediation. Severity-ranked, **source-verified** unless labelled
-otherwise. Evidence labels used: **source-verified** (read in `src/`),
-**committed-artifact** (a committed data/doc file), **historical** (a previous
-report claim re-checked), **runtime-probed** (none here). No tests, full check
-chain or 365-day simulation was run for this audit.
+Re-derived on 2026-12-28 from the current tree for `prompts/environmental-prompts/10-sunlight-day-length-farmer.md`.
 
-## Status of the previous audit's findings
+Evidence classes: `source-verified` (code/catalog/docs) and `runtime-probed` (fixed-seed `createRun({seed:'1'})` + dispatcher tool session). Runtime probe details in [verification.md](verification.md).
 
-| Old id | Title | Status against current code |
-|---|---|---|
-| C1 | Only light-sensitive crop cannot mature in-year; no light-driven counterfactual | **Still present** (horizon now disclosed, not fixed) |
-| M1 | Solar modifies GDD for one response class only | **Still present** (mechanism generalized, live wiring unchanged) |
-| M2 | Photoperiod context not exposed to the agent | **Partially resolved** (day length/factor added to observation; class, critical day length and correctness still missing) |
-| L1 | Two constants for one chilling requirement | **Resolved** |
-| L2 | Latitude basis undisclosed and 0.03 N off the anchor | **Resolved** for the agronomy basis (a second 42.0 N authority remains in core/calendar.ts, noted under H1) |
+---
 
-## Resolved since the previous audit
+## Critical
 
-- **L1 (duplicate chilling constant)** - `src/farmbench/engine/agronomy.ts`
-  ~278-279 now defines `WINTER_WHEAT_CHILLING_HOURS =
-  VERNALIZATION_REQUIRED_CHILLING_HOURS` from
-  `src/farmbench/engine/phenology.ts` (~201, value 600), and
-  `tests/unit/engine/enh-slice-06.test.ts` (~131-135) pins the equality.
-- **L2 (latitude basis)** - `DAYLIGHT_LATITUDE_DEG` is now
-  `AMES_ANCHOR.latitudeDeg` (42.03) at `agronomy.ts` ~282, and the observation
-  publishes `latitudeDeg` per field (`observe-views.ts` ~3344). Residual: the
-  separate day-length authority in `src/farmbench/core/calendar.ts` still
-  hard-codes 42 N (~29) - covered in H1.
+### F-01 — The only light-sensitive crop cannot mature or be harvested in the 365-day scored year
 
-## Open findings
+**Evidence (`source-verified`, `runtime-probed`).**
 
-### Critical
+- `catalog/data/crops/winter_wheat.json`: `gdd.to_maturity_c_days = 1650`, `harvest = { kind: 'date_range', window: Jul 5–20, year_offset: 1 }`. `get_crop_guide(cropId: 'winter_wheat')` returns `harvestHorizon = { runDays: {startDay:127, endDay:507}, yearOffset: 1, requiresMultiYear: true, enablingTool: 'season --days 730' }`.
+- `src/farmbench/tools/harvest-gates.ts#harvestWindowBlock` refuses with `OUTSIDE_HARVEST_WINDOW` and literal `reason: 'year-offset harvest is unreachable in a 365-day run'` for any `year_offset >= 1` harvest.
+- Deterministic evaluation of `agronomy.ts#quarterlyCropGdd` (seed 1) gives at most ≈ 1,404 GDD from the last legal sowing day (185, Sep 1) to day 365, even with the chilling requirement already satisfied; the mature threshold is `0.95 × 1650 = 1,568`. With real vernalization accrual it is lower. So the stand cannot reach `mature` and a `harvest_field` is refused by both the maturity gate and the date window.
+- Runtime probe: winter wheat planted on day 188 (Sep 4) in `Z-01` after the day-185 smoke/lightning delays; at day 223 the stand was still `emergence` (58.42 GDD, 126/600 chilling hours) when the farm went bankrupt (`insolvent`); `matureDay` never occurred and `harvest_field` returned `BANKRUPT`. Separately, a synthetic mature zoned winter-wheat stand at day 1 is refused by `harvestWindowBlock` with `OUTSIDE_HARVEST_WINDOW`, `requiredHorizonDays: 730`, `reason: 'year-offset harvest is unreachable in a 365-day run'` (runtime-probed).
 
-#### C1. The only light-sensitive crop cannot mature in one crop year, so photoperiod/vernalization have no payoff, and no light-driven counterfactual exists
+**Impact.** The light/thermal-time lens has no closed loop: the light-paced crop is a guaranteed cash loss (seed + operations) with no yield settlement in the scored horizon. Every profitable path therefore has to ignore day length.
 
-- **Status:** Still present (was C1). The remediation added horizon disclosure,
-  not an in-year outcome.
-- **Evidence (source-verified):**
-  - Winter wheat's planting window is Aug 25-Oct 5 and its harvest window is
-    July 5-20 with `year_offset: 1`
-    (`src/farmbench/catalog/data/crops/winter_wheat.json` ~11-58). On the
-    March-February run calendar that harvest lands around run day 492-507, past
-    the 365-day attempt horizon (`SEASON_HORIZON_DAYS` in
-    `src/farmbench/season/manager.ts` ~9).
-  - `lat.md/crops.md#Crop development` records that winter wheat is the only
-    light-sensitive crop and that "in-year maturity on seed 1 remains
-    unreachable".
-  - `tests/unit/engine/enh-weather-calibration.test.ts` ~631-664 pins that the
-    stand does not reach its GDD target in-year with or without the light gate,
-    and `tests/unit/engine/phenology-maturity-sweep.test.ts` (winter wheat
-    golden curve ~210; `MATURITY_WINDOW_GAPS.winter_wheat` ~246) matures it only
-    across the year boundary.
-  - No light-driven lens exists: `COUNTERFACTUAL_LENSES`
-    (`src/farmbench/runner/lifecycle-drivers-environmental.ts` ~1611-1624) has
-    no photoperiod/vernalization/solar/day-length seam, and
-    `lat.md/validity-evidence.md#Counterfactual lens harness` lists the priced
-    environmental seams without one.
-  - Mitigation now present: `requiresMultiYear`/`horizonDays` in the planting
-    result (`registry-work-order-planting.ts` ~1727-1763 and ~2270-2277),
-    `harvestHorizonNotice` with code `HARVEST_OUTSIDE_HORIZON` in
-    `get_field_status` (`observability.ts` ~1082-1090) and `get_crop_guide`
-    (~1898-1900).
-- **Impact:** An agent that plants winter wheat in its Aug-Oct window pays seed
-  and work-order cost for a crop it cannot harvest before the run ends; the
-  entire light-paced tech tree has no settleable outcome in the scored horizon.
-- **Fix (exact):**
-  1. Decide the intended product: either (a) score this scenario over 730 days
-     (the season CLI already accepts `--days` up to 3650,
-     `src/farmbench/season/cli.ts` ~726, and `SEASON_HORIZON_DAYS` is only the
-     default), or (b) keep 365 days and make winter wheat a non-harvestable
-     cover/forage with a priced termination path and a hard planting refusal
-     (or a `COLD_SEEDBED_ZERO_YIELD`-style refusal code) instead of a plantable
-     trap. In case (b), remove it from the saleable crop rotation or give it an
-     in-year termination credit.
-  2. Add a light-driven counterfactual lens to `COUNTERFACTUAL_LENSES`, e.g.
-     `photoperiod-gdd-farmer` using `cropTransform` to vary
-     `vernalizationIncluded`/day-length basis on one synthetic stand, with a
-     priced proxy seam and a strictly positive NAV delta, and register it in the
-     reference-year check (`scripts/check-reference-year.ts`).
-  3. Reconsider whether vernalization should continuously scale GDD
-     (`effectiveGddForDay`) as well as hold the stage (`stageForStandGdd`); if
-     both are intended, document it as a calibration decision.
+**Fix (choose one; the first two keep the light mechanic meaningful).**
 
-### High
+1. *Calendar fix*: in `src/farmbench/catalog/data/crops/winter_wheat.json`, set `harvest.year_offset: 0` and put the harvest window where a Sep-sown wheat matures (e.g. late Jan–Feb), and re-calibrate `gdd.to_maturity_c_days` so the accumulated day-185→365 GDD (≈ 1,404 with chilling, less with the vernalization ramp) crosses the mature threshold — e.g. target ≈ 1,200 with the mature fraction at 0.95.
+2. *Horizon fix*: make winter wheat a supported multi-year crop in the scored run (`SEASON_HORIZON_DAYS` 730 for this lens) and expose that to the agent; the harvest gate already advertises `enablingTool: 'season --days 730'`.
+3. *Spring light-sensitive cultivar*: add a spring-sown long-day crop (e.g. a long-day small grain) whose sowing day + GDD target + harvest window fit inside 365 days, so the photoperiod gate can actually gate flowering and maturity.
 
-#### H1. Day length is computed on a Jan-based declination formula but fed crop-year run days at every production call site
+---
 
-- **Status:** New. (Related to the old L2 latitude theme but a different defect.)
-- **Evidence (source-verified):**
-  - `src/farmbench/engine/chill-photoperiod.ts#dayLengthHours` (~25-40) computes
-    `declination = -0.4093 * cos(2*pi/365 * (dayOfYear + 10))`. That formula has
-    its minimum at `dayOfYear` 355 = Dec 21, i.e. it expects a Jan-based
-    day-of-year.
-  - Production passes crop-year run days (March 1 = 1): `agronomy.ts` ~1217
-    (`quarterlyCropGdd`), `crop-zones.ts` ~784 (`advanceZoneTick`),
-    `observe-views.ts` ~3343 and ~3361 (`projectFieldBlocks`).
-  - The engine already owns the correct conversion:
-    `src/farmbench/core/calendar.ts#janDayOfYearFromRunDay` (~219-232) and
-    `#daylightHoursForRunDay` (~167-183), the latter used by
-    `observe-alerts.ts#resolveDate` (~341) and `scheduler/capacity.ts` (~485).
-  - Recomputed at 42.03 N: run day 1 returns 9.0 h (correct 11.0 h), run day 113
-    (Jun 21) 13.5 h (correct 15.1 h), run day 172 (Aug 19) 15.1 h (correct
-    13.5 h), run day 296 (Dec 21) 10.5 h (correct 8.9 h). The curve peaks in
-    mid-August and bottoms in mid-February - about 60 days out of phase.
-  - Within one `get_observation` payload, `date.daylightHours` (correct) and
-    `fields[].dayLengthHours` (shifted) disagree.
-  - Tests that appear to bless the formula pass Jan-based solstice days as run
-    days: `enh-weather-calibration.test.ts` ~567-569 (172/355),
-    `chunk-t2-windows.test.ts` ~367 (200), `enh-slice-06.test.ts` ~126 (172).
-- **Impact:** The photoperiod factor is the core of this lens and it runs on a
-  two-month-shifted day length: winter wheat is accelerated in autumn (when days
-  are actually shortening) and penalized in spring (when they are lengthening).
-  The agent is also shown two contradictory day-length numbers.
-- **Fix (exact):** Make `dayLengthHours` take a run day and convert internally
-  with `janDayOfYearFromRunDay` (rename the parameter to `runDay`), or convert at
-  all three call sites. Then collapse the two authorities: move the declination
-  formula into `chill-photoperiod.ts` parameterized by latitude and make
-  `core/calendar.ts#daylightHoursForRunDay` delegate to it (removing the
-  hard-coded 42 N at `calendar.ts` ~29). Rewrite the Jan-based test inputs to
-  real run days and add a parity assertion
-  `dayLengthHours(d, DAYLIGHT_LATITUDE_DEG) ≈ daylightHoursForRunDay(d)` for
-  several run days. The maturity-sweep golden curves will move; update them
-  intentionally rather than weakening the assertion.
+### F-02 — Day length and solar radiation are ~2 months out of phase with the crop-year calendar
 
-### Medium
+**Evidence (`source-verified`, `runtime-probed`).**
 
-#### M1. Solar radiation still modifies GDD for one response class only on the live path
+- `src/farmbench/engine/chill-photoperiod.ts#dayLengthHours(dayOfYear, latitudeDeg)` is a **January-based** day-of-year formula. The crop year starts March 1 (`core/calendar.ts#CROP_YEAR_MONTHS`), and all live callers pass the March-based run day:
+  - `src/farmbench/engine/agronomy.ts#quarterlyCropGdd` (line ~1243)
+  - `src/farmbench/engine/crop-zones.ts#advanceZoneTick`
+  - `src/farmbench/engine/observe-views.ts` (~5021, ~5111)
+- `src/farmbench/engine/weather.ts#clearSkySolarMj(day)` is `8 + 12·sin((day/365)·π)`, i.e. it treats run day 0 as the winter solstice.
+- Measured: run day 1 (Mar 1) `dayLengthHours = 9.00` vs calendar `daylightHoursForRunDay = 10.99`; run day 244 (Oct 30) `dayLengthHours = 12.95` (photoperiod factor 1.079, accelerating) vs true 10.17 h (factor 0.848). Solar on Dec 21 = 15.8 MJ/m²/day (roughly 7–8 is expected at 42°N), and solar peaks at run day 185 (Sep 1, 20.9) instead of June 20.
+- The correct converter already exists: `core/calendar.ts#janDayOfYearFromRunDay` (documented "call sites that feed those tables must convert instead of passing run days through") and `core/calendar.ts#daylightHoursForRunDay`, used by `observe-alerts.ts` and `scheduler/capacity.ts`.
 
-- **Status:** Still present (was M1), though the function surface was
-  generalized.
-- **Evidence (source-verified):** `createAgronomySystem` passes a solar input
-  only when `photoperiodResponseClassForStand(field.cropStand) === 'long_day'`
-  (`agronomy.ts` ~1386-1390). `quarterlyCropGdd` (~1184-1194) and
-  `cropSolarForDay` (~315-336) support any class, and
-  `SOLAR_GDD_SENSITIVITY_BY_RESPONSE_CLASS` (~301-306) declares
-  `day_neutral: 0.1`, which no live call reads. `src/farmbench/catalog/data/crops/README.md`
-  (~64-68) documents the non-wheat path as deliberately unchanged pending
-  M13-10.
-- **Impact:** Solar radiation - the lens's named pacemaker - affects exactly
-  one crop, and that crop cannot be harvested in the run. An agent has no solar
-  decision to make for the crops it can actually finish.
-- **Fix:** At the call site pass `{ seed, solarMj: weather.solarMj }` for every
-  stand and let the response-class table set the magnitude (day-neutral 0.1), or
-  delete `day_neutral` from the table and state "solar pacing is winter-wheat
-  only" in `lat.md/crops.md#Crop development`. Either way, keep one story
-  between the catalog README and the engine.
+**Impact.** The photoperiod gate accelerates development in late summer/autumn and slows it in early spring — the opposite of the real season — and `solarGddModifier` scales GDD by a mis-phased radiation signal. The light signal is not coherent with temperature (`weatherMonthForRunDay` uses the correct calendar), so the agent cannot learn a true "plant so flowering lands in long days" rule.
 
-#### M2. Photoperiod/vernalization readouts are crop-agnostic, unlabelled and missing the class and critical day length
+**Fix.**
 
-- **Status:** Partially resolved (was M2). The observation now carries
-  `dayLengthHours`, `latitudeDeg`, `photoperiodFactor` and
-  `vernalizationFraction` (`observe-views.ts` ~3343-3364), but nothing carries
-  the response class or critical day length, and the values are computed with
-  winter-wheat constants for every stand.
-- **Evidence (source-verified):**
-  - `projectFieldBlocks` computes `vernalizationFraction(stand.vernalizationHours ?? 0, WINTER_WHEAT_CHILLING_HOURS)`
-    and `photoperiodFactor(dayLengthHours(...), WINTER_WHEAT_CRITICAL_DAY_HOURS, WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY)`
-    for any stand - a corn stand reads vernalization 0 and a winter photoperiod
-    penalty that never apply to it (~3356-3364).
-  - `vernalizationReadout` (`observe-views.ts` ~743-759) applies the
-    winter-wheat requirement to any stand and sets
-    `enablingTool: 'get_field_status'` (the tool already in hand).
-  - `get_field_status` (`observability.ts`), `get_climate`
-    (`advanced-systems.ts` ~2881-2908) and `get_crop_guide` publish no day
-    length; grep finds no `dayLength`/`photoperiod`/`latitude` in
-    `observability.ts`.
-- **Impact:** An agent cannot tell whether a displayed photoperiod or
-  vernalization number applies to the standing crop, and the two named
-  orientation tools do not show day length at all.
-- **Fix:** In `projectFieldBlocks`, read `responseClass =
-  photoperiodResponseClassForStand(stand)` and publish
-  `photoperiodResponseClass`, `criticalDayLengthHours` (null for day-neutral) and
-  a class-specific `photoperiodFactor`; publish `vernalizationFraction` only when
-  the stand (or catalog crop) is vernalizing. In `vernalizationReadout`, return
-  `undefined` for non-vernalizing stands and point `enablingTool` at an
-  actionable tool. Add `dayLengthHours`/`latitudeDeg`/`solarMj` to
-  `get_field_status` and `get_climate`, labelled `basis: 'advisory-projection'`
-  where they are projections.
+- In `agronomy.ts#quarterlyCropGdd`, `crop-zones.ts#advanceZoneTick` and `observe-views.ts`, replace `dayLengthHours(day, DAYLIGHT_LATITUDE_DEG)` with `dayLengthHours(janDayOfYearFromRunDay(day), DAYLIGHT_LATITUDE_DEG)` (or `daylightHoursForRunDay(day)`).
+- In `weather.ts#clearSkySolarMj`, convert with `janDayOfYearFromRunDay(day)` before the sine (or derive clear-sky solar from `daylightHoursForRunDay`).
+- Add a regression test asserting `dayLengthHours(janDayOfYearFromRunDay(d), 42.03)` agrees with `daylightHoursForRunDay(d)` and that `solarMj` peaks near June 20, not Sep 1.
 
-#### M3. Zoned stands run a different light path from whole-field stands
+---
 
-- **Status:** New.
-- **Evidence (source-verified):**
-  - `src/farmbench/engine/crop-zones.ts#advanceZoneTick` (~775-792) applies
-    photoperiod without `allowCeiling` (so never above 1.0) and applies no solar
-    modifier at all; it multiplies `vernalizationProgress` manually instead of
-    passing it through `effectiveGddForDay`.
-  - The whole-field path passes solar and allows the ceiling
-    (`agronomy.ts` ~1220 and ~1386-1390).
-  - `plantZone` sets `vernalizationIncluded` only for
-    `input.cropId === 'winter_wheat'` (~556), while `applyPlantCompletion` reads
-    the catalog flag (`crop-completion.ts` ~1130-1132).
-  - Zones are live: `advanceAllZones` is called in the agronomy tick
-    (`agronomy.ts` ~2124-2135).
-- **Impact:** The same winter wheat stand accumulates different GDD depending
-  on whether it was planted whole-field or per zone (up to ~40% difference from
-  the missing 0.85-1.0 daylight factor and the ±15% solar factor). The lens is
-  not consistent across the farm's two planting shapes.
-- **Fix:** In `advanceZoneTick`, build the same `effectiveGddForDay` inputs as
-  `quarterlyCropGdd`: pass `{ chillingHours, requiredChillingHours }`,
-  `{ dayLengthHours, criticalDayLengthHours, sensitivity, allowCeiling: solar !== undefined }`
-  and `{ solarMj, baselineSolarMj, sensitivity }`; thread `solarMj` from
-  `localWeather`/`weather` through `advanceAllZones`. In `plantZone`, set
-  `vernalizationIncluded` from the catalog crop. Add a one-day parity test
-  between four `advanceZoneTick` calls and one `quarterlyCropGdd` call for the
-  same winter wheat stand and weather.
+## High
 
-#### M4. Flowering/maturity projections are flat-rate and recomputed from planting day, not from observed progress or weather
+### F-03 — Solar GDD scaling never reaches day-neutral or zoned stands
 
-- **Status:** Partially resolved (stage 6 gap from the previous report; now
-  labelled, still disconnected).
-- **Evidence (source-verified):** `advanceCropStandTick` recomputes
-  `predictedFloweringDay: predictedFloweringDayFor({ plantingDay, gddTarget })`
-  every tick with the default `CALIBRATED_DAILY_GDD` (12)
-  (`phenology.ts` ~755-758, ~15). Field status publishes it with
-  `assumedGddPerDay` and `basis: 'fixed mean GDD/day from planting'`
-  (`observability.ts` ~713-722) - honest but unchanged. The weather-driven
-  parameter `dailyGddByDay` (`phenology.ts` ~22-71) and
-  `#projectedAnthesisDayPercentiles` (~78-104) have no production caller
-  (grep: only internal uses). `#frostEscapeProjectionFor` (~127-162) uses the
-  same flat rate.
-- **Impact:** A stand that is behind schedule still advertises the original flowering date; an agent planning heat/pollination windows is misled by many days.
-- **Fix:** At observation time, build a `dailyGddByDay` series from the bounded
-  7-day forecast (using the stand's base/upper and field-local temperatures)
-  plus a normal-GDD tail, and pass it to `predictedFloweringDayFor`; label the
-  basis (`forecast+normal`). Alternatively project from the stand's own
-  `qualityHistory` mean `growthGdd` and label it `observed-mean`. Feed the same
-  samples to `projectedAnthesisDayPercentiles` in the planting decision. Do not
-  leave the weather-driven parameters uncalled.
+**Evidence (`source-verified`).**
 
-#### M5. The solar clear-sky envelope is seasonally phase-shifted
+- `agronomy.ts#createAgronomySystem` passes `{ seed, solarMj: weather.solarMj }` to `quarterlyCropGdd` only when `photoperiodResponseClassForStand(stand) === 'long_day'` (lines ~1408–1420). `SOLAR_GDD_SENSITIVITY_BY_RESPONSE_CLASS.day_neutral = 0.1` (agronomy.ts ~308) therefore has no production caller.
+- `crop-zones.ts#advanceZoneTick` computes thermal GDD directly and never passes a solar input; the zoned winter-wheat stand (the live path for the opening field) gets no `solarGddModifier`.
 
-- **Status:** New.
-- **Evidence (source-verified):** `src/farmbench/engine/weather.ts#clearSkySolarMj`
-  (~409-416) is `8 + 12 * sin(day / 365 * pi)` on run days, peaking at run day
-  ~182 (late August) instead of the June solstice (~run day 113). The annual
-  mean is normalized to `AMES_ANCHOR.solarMjPerM2PerDay`, so the total is
-  anchored but the seasonality is two months late. This feeds
-  `DailyWeather.solarMj` (~459-468) and therefore `solarGddModifier` for winter
-  wheat, the published weather view and `solarAnchorGapMj`.
-- **Impact:** Spring solar is systematically understated and autumn overstated,
-  compounding H1 in the same direction for fall-planted crops.
-- **Fix:** Derive the envelope from the calendar date (declination) as day
-  length is - e.g. reuse a shared solar-declination helper - or interpolate the
-  Ames monthly solar normals from the catalog. Add a test that monthly mean
-  solar peaks in June and is lowest in December.
+**Impact.** The documented "realized solar scales thermal time independently of those gates" (`lat.md/crops.md`) is false for every crop except whole-field winter wheat. A light-driven benchmark cannot test solar→GDD for the crops it can actually harvest.
 
-### Low
+**Fix.**
 
-#### L3. `amesSolarAnchorGapMm` returns MJ, and the unit leaks into the published field
+- Drop the `long_day` condition at the `agronomy.ts` call site and always pass `{ seed, solarMj: weather.solarMj }`; `cropSolarForDay` already chooses the right sensitivity by response class.
+- Add `solarMj` to the zone-tick input (thread `weather.solarMj` through `advanceAllZones`) and pass a `SolarGddInput` into `effectiveGddForDay` in `crop-zones.ts#advanceZoneTick`.
 
-- **Status:** New.
-- **Evidence (source-verified):**
-  `src/farmbench/engine/calibrated-weather.ts#amesSolarAnchorGapMm` (~44-50)
-  returns `liveMeanSolarMj - AMES_ANCHOR.solarMjPerM2PerDay` (MJ/m2/day) but is
-  named `Mm`; `weather.ts#amesSolarAnchorGapForRun` (~2184-2191) and
-  `observe-views.ts` (~106 import, ~2310 as `solarAnchorGapMj`) consume it.
-- **Fix:** Rename to `amesSolarAnchorGapMj` and update the two callers.
+### F-04 — Photoperiod acceleration is clamped off for zoned stands
 
-#### L4. The light/thermal constants are unregistered provisional literals
+**Evidence (`source-verified`).**
 
-- **Status:** New.
-- **Evidence (source-verified):** `VERNALIZATION_REQUIRED_CHILLING_HOURS = 600`
-  (`phenology.ts` ~201), `CHILLING_SOIL_TEMP_C = 7`,
-  `WARM_NIGHT_CHILL_SHARE = 0.15`, `WINTER_WHEAT_CRITICAL_DAY_HOURS = 12`,
-  `WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY = 0.5`
-  (`chill-photoperiod.ts` ~8-17, the last marked "provisional, pending M13-10"),
-  and `SOLAR_GDD_SENSITIVITY_BY_RESPONSE_CLASS = { long_day: 0.15, day_neutral: 0.1 }`
-  (`agronomy.ts` ~301-306). None appears in
-  `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER` or
-  `source-register.ts` (grep finds no entry).
-- **Impact:** An agent or reader cannot see a source, confidence or calibration
-  band for the numbers that decide light pacing; they can silently drift.
-- **Fix:** Register each constant with source and confidence (or a calibration
-  test band) in `PROVISIONAL_REGISTER`/`SOURCE_REGISTER`, and cite it from
-  `lat.md/crops.md#Crop development`.
+- `crop-zones.ts#advanceZoneTick` calls `effectiveGddForDay(thermalGdd, undefined, { dayLengthHours, criticalDayLengthHours, sensitivity })` without `allowCeiling`. `phenology.ts#effectiveGddForDay` computes `Math.min(photoperiod.allowCeiling === true ? 1 + sensitivity : 1, photoperiodFactor(...))`, so the factor is capped at 1.0.
+- `agronomy.ts#quarterlyCropGdd` sets `allowCeiling: solar !== undefined`, which is only true for whole-field long-day stands.
+- Opening fields are zoned and `plant_field { zoneIds: [...] }` is the realistic plant path.
 
-#### L5. `latitudeDeg` is advertised on `set_field_layout`/`set_field_microclimate` but never read or echoed
+**Impact.** In the operator path a long-day stand can only be slowed by "short" days, never accelerated by long days. Combined with F-02 the effective photoperiod knob is inverted and one-sided.
 
-- **Status:** New.
-- **Evidence (source-verified):**
-  `src/farmbench/tools/input-schema-fallbacks.json` declares
-  `set_field_layout: ["action","fieldId","field_id","latitudeDeg","locationM"]`,
-  but `src/farmbench/tools/registry/quotes.ts#setFieldMicroclimate` (~1001-1092)
-  reads only elevation/frost/drydown/hail/location and returns no `ignoredArgs`.
-  Day length is fixed to `DAYLIGHT_LATITUDE_DEG` (the anchor).
-- **Impact:** An agent that tries to change the farm's latitude to plan a
-  different photoperiod gets a silent no-op.
-- **Fix:** Drop `latitudeDeg` from the per-tool argument list, or persist it on
-  the field and use it in the day-length call (then echo it). Dropping is the
-  smaller change while the anchor is a single fixed location.
+**Fix.** Add `allowCeiling: true` to the zoned photoperiod input in `crop-zones.ts#advanceZoneTick`.
 
-#### L6. Light/GDD observation vocabulary is merged into every generated tool schema but no handler reads it
+### F-05 — Two conflicting day-length values are exposed in the same observation
 
-- **Status:** New.
-- **Evidence (source-verified):**
-  `ENV_READINESS_HANDLER_ARG_KEYS` (`input-schema-fallbacks.ts` ~802, entries
-  ~889-899: `solarMj`, `dayLengthHours`, `baseTempC`, `upperTempC`, `gddTarget`,
-  `gddFraction`, `vernalizationFraction`, `photoperiodFactor`, `gddToFlowering`,
-  `predictedFloweringDay`, `forecastMaxTempCAtFlowering`) is merged into
-  `V3_HANDLER_ARG_KEYS` (~1119) and hence `COMMON_TOOL_ARG_KEYS` (~1199-1201),
-  which `fallbackArgKeysFor` adds to every generated schema. Grep finds no
-  handler reading any of these keys; under the ignored-argument policy common
-  keys are only "provisionally honoured" in the default mode
-  (`lat.md/tool-domains.md#Schema fallbacks`).
-- **Impact:** Every schema-less tool advertises light/thermal fields that are
-  silently ignored, and the same names appear as both inputs and outputs.
-- **Fix:** Remove these readout names from `ENV_READINESS_HANDLER_ARG_KEYS` (or
-  move them to a read-only observation key list not merged into
-  `COMMON_TOOL_ARG_KEYS`), keeping only keys a handler actually reads.
+**Evidence (`runtime-probed`).**
 
-#### L7. `cropSolarForDay` fabricates seeded solar when the radiation input is missing
+- `get_observation` day 1: `fields[0].dayLengthHours = 8.995765366136348` (phenology, mis-phased) and `capacity.daylightHours = 10.994831302411985` (calendar-correct via `daylightHoursForRunDay`).
+- Source: `observe-views.ts` ~5021 vs `observe-alerts.ts` ~408 / `scheduler/capacity.ts` ~498.
 
-- **Status:** New.
-- **Evidence (source-verified):** `agronomy.ts#cropSolarForDay` (~315-336) falls
-  back to `baselineSolarMj * (0.7 + 0.6 * uniform(seed, 'weather', day, 'crop-solar', 0))`
-  when `solarMj` is omitted. The only production caller (`quarterlyCropGdd`)
-  passes it for the long-day class with a real `solarMj`; the fallback is
-  reachable only from tests or a future caller.
-- **Impact:** A missing radiation input would silently become plausible-looking
-  synthetic weather instead of a neutral factor or an error, and it consumes the
-  shared `weather` stream under a new phase.
-- **Fix:** Require `solarMj`, or return `{ solarMj: baselineSolarMj, ... }`
-  (factor 1) when absent; keep the seeded variant in a test helper.
+**Impact.** An agent cannot tell which number the engine actually uses; one is the physics input and the other is the work-capacity daylight.
 
-#### L8. Two independent flat-rate constants for 12 GDD/day
+**Fix.** Publish a single authority (`daylightHoursForRunDay`) for `fields[].dayLengthHours` and label `capacity.daylightHours` as the work-window daylight.
 
-- **Status:** New.
-- **Evidence (source-verified):** `CALIBRATED_DAILY_GDD = 12`
-  (`phenology.ts` ~15) and `SEASON_GDD_PER_DAY = 12` (`varieties.ts` ~244) feed
-  `predictedFloweringDayFor` and `remainingSeasonGddForDay` respectively.
-- **Impact:** Recalibrating one leaves the other stale, so flowering and variety
-  advisories can disagree.
-- **Fix:** `SEASON_GDD_PER_DAY = CALIBRATED_DAILY_GDD` (import) or delete one.
+---
 
-#### L9. Horizon and vernalization hints are not actionable in-session
+## Medium
 
-- **Status:** New.
-- **Evidence (source-verified):**
-  `harvestHorizonNotice.enablingTool` is `'season --days 730'`
-  (`observability.ts` ~1087 and ~1899) - a CLI invocation
-  (`src/farmbench/cli.ts` ~45, `season/cli.ts` ~726), not a tool the agent can
-  call mid-run. `vernalizationReadout.enablingTool` is `'get_field_status'`
-  (`observe-views.ts` ~757), the tool already being used, while the only real
-  in-run action is to terminate the crop.
-- **Impact:** An agent is pointed at actions it cannot take, which weakens the otherwise good horizon disclosure in C1.
-- **Fix:** Put `season --days 730` under an `operatorAction` field (with a note
-  that it is outside the agent's tool surface), and make the vernalization hint
-  either actionable (`terminate_crop`/`get_crop_guide`) or absent with a
-  `noInRunAction: true` marker.
+### F-06 — The prompt's orientation tools do not carry the light/thermal inputs
 
-## Checked and working
+**Evidence (`runtime-probed`).**
 
-- `gddForDay` is real daily thermal time with base and upper cutoff, and the
-  upper cutoff is now disclosed per stand and in the crop guide.
-- `stageForGdd`/`stageForStandGdd` drive stage state that gates kill, pest,
-  harvest and flower-cut windows.
-- `vernalizationProgress` and `photoperiodFactor` gate the long-day crop in the
-  live tick, with cumulative chill persisted nightly from soil temperature.
-- `solarGddModifier` is reached in the live degree-day path for the long-day
-  class, and `SOLAR_GDD_SENSITIVITY_BY_RESPONSE_CLASS` bounds it.
-- Winter wheat's harvest horizon is now disclosed at planting, in field status
-  and in the crop guide, instead of being a silent trap.
+- `get_field_status` day 1 exposes `gddAccrued` and `vernalization` only; no `latitudeDeg`, no `dayLengthHours`, no solar. Those live in `get_observation`.
+- `get_climate` returns only `{ regime, history, definition, lastUpdateYearIndex, lastUpdateDay }`; regime is `null` in year 0.
+- Per-crop `base_c`/`upper_c` are only available before planting via `get_crop_guide` (not via a status field).
+- **Worse for zoned stands (the realistic plant path):** the crop block (`crop`, `baseTempC`, `gddCurve`, `vernalization`, `vernalizationFraction`, `photoperiodFactor`, `stageHold`) is only emitted when a **whole-field** `field.cropStand` exists (`observe-views.ts` ~5023). After planting `Z-01` via `plant_field { zoneIds }`, `get_field_status` returns `crop: null` and only `{ zoneId, acres, cropId, stage, yieldPotentialPct }` per zone (`tools/registry/observability.ts` ~566–575). The probe at day 223 confirmed `crop: null` with `zones[0].stage: 'emergence'` and no GDD/chilling/photoperiod readout. `get_observation` then shows the field-level `gddAccrued` (base-10 fallback = 1,778) rather than the zone stand's 58.42 — an agent cannot see its actual stand GDD at all.
+
+**Fix.** Add `latitudeDeg`, `dayLengthHours`, `solarMjToday` and the stand `gddCurve` to `get_field_status`; add `latitudeDeg`, `dayLengthHours`, `solarMj` to `get_climate`; publish the per-zone stand GDD/chilling/response-class readout on each zone row (or promote the zoned stand block) and cross-link `get_crop_guide`.
+
+### F-07 — Full-rate winter wheat is unaffordable and the attempted light-paced planting bankrupts the farm
+
+**Evidence (`runtime-probed`).**
+
+- Catalog seed rate 1,350,000 seeds/ac (`crops/winter_wheat.json`). One 20-acre zone = 27,000,000 seeds; `order_input` quoted 16,200,000c for 20M seeds and 12,150,000c for 13.5M (≈0.9c/seed).
+- Opening cash 10,000,000c; max operating line 5,000,000c (`get_credit_status.availableLineCents`), so at most 15,000,000c. The probe ordered 10,179,948 seeds (9,161,953c) and was left with 1,486,440c.
+- No in-year revenue plus continuing costs → `bankruptcyReason: 'insolvent'` on day 223 (Oct 9, 2026); `navBasis: forced`, cash 128,266c. The probe's `harvest_field` returned `BANKRUPT`.
+
+**Impact.** The light-paced enterprise starts already yield-penalised (≈38 % of the target seed rate) and is a cash-destructive dead end in the scored horizon.
+
+**Fix.** Recalibrate `catalog/data/products/seed.json` (`seed-winter_wheat` base price) and/or the winter-wheat seed rate to realistic $/ac, and give the fall-sown crop a financing/horizon treatment that does not require revenue before day 365.
+
+### F-08 — Winter-wheat-only vernalization/photoperiod readouts are published for every crop
+
+**Evidence (`source-verified`).**
+
+- `observe-views.ts` ~5046: `vernalizationFraction(stand.vernalizationHours ?? 0, WINTER_WHEAT_CHILLING_HOURS)` unconditionally.
+- `observe-views.ts` ~5111: `photoperiodFactor(dayLengthHours(...), WINTER_WHEAT_CRITICAL_DAY_HOURS, WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY)` unconditionally.
+- A day-neutral crop therefore reports `vernalizationFraction: 0` and a wheat photoperiod factor.
+
+**Fix.** Emit both only when the stand is long-day/vernalizing (`field.cropStand.vernalizationIncluded === true`), or publish the crop's response class and compute the factor from it.
+
+### F-09 — The flowering forecast ignores light and chilling
+
+**Evidence (`source-verified`).**
+
+- `phenology.ts#predictedFloweringDayFor` defaults to `CALIBRATED_DAILY_GDD = 12`; `createCropStand` and `advanceCropStandTick` recompute it with that constant and no vernalization/photoperiod/solar term.
+- `get_field_status.gddCurve.dailyDemandGdd = 12`.
+
+**Impact.** For a light-paced crop the published flowering date is systematically wrong, and the agent has no machine-readable basis flag.
+
+**Fix.** Compute the projection from the stand's realized GDD rate (or add an explicit `advisoryBasis: 'flat-calibrated-rate'` marker and switch the observation to a realized-rate projection when `qualityHistory` exists).
+
+---
+
+## Low
+
+### F-10 — Zoned stands key vernalization on crop id rather than the catalog flag
+
+`crop-zones.ts` (~570) sets `vernalizationIncluded` only when `input.cropId === 'winter_wheat'`, while whole-field `crop-completion.ts#applyPlantCompletion` reads `crop.gdd.vernalization_included`. Any new vernalizing crop would silently lose the gate on zoned fields. **Fix:** pass the catalog flag into the zone creation path.
+
+### F-11 — `get_crop_guide` rejects the `crop` argument its handler reads
+
+Runtime probe: `get_crop_guide({ crop: 'winter_wheat' })` → `VALIDATION_ERROR` "must NOT have additional properties"; only `cropId` is accepted, even though `observability.ts#getCropGuide` reads `cropId | crop | crop_id`. **Fix:** add `crop` to the tool's dispatch/provider schema (or drop the undocumented alias).
+
+### F-12 — Sowing on the optimal date is gated by lay-up and work-window rejects
+
+Runtime probe on Sep 1: `configure_machine` → `MACHINE_LAID_UP` (planter attachment still laid up for year 0), and `plant_field` → `LIGHTNING_WINDOW` (day 185) → `SMOKE_RESTRICTED` (day 186) → `LIMIT_REACHED` on the third identical call. After `unlay_machine` and a day wait the plant was accepted. **Fix:** do not lay up the seeding attachment until after the fall planting window, or surface the combined gate in `get_field_status` so the one optimal date is not missed.

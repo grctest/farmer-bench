@@ -1,201 +1,226 @@
-# Findings and fixes — open-air staged-grain exposure
+# Findings and fixes
 
-Verdict: **FUNCTIONAL BUT NOT FULLY AGENT-CONTROLLABLE.** The suspected dead/advisory seam is
-*not* dead: `OPEN_AIR_UNCOVERED_MULTIPLIER` and `OPEN_AIR_VERMIN_MULTIPLIER` do reach the shrink
-ledger through `grainNightShrinkLoss` → `market-system.ts` Night pass → `postMarketRealizedLoss`,
-and NAV agrees via `sum(lot.valueCents)`. The dominant finding is that those multipliers are
-unconditionally hard-coded, so the agent cannot mitigate staged exposure.
+Re-derived on 2026-12-29 from the current tree and fixed-seed runtime probes
+(`probes/`) for `prompts/environmental-prompts/72-open-air-staged-grain-exposure-farmer.md`.
 
-Severity tally: **1 High, 4 Medium, 2 Low.**
+Evidence classes: `runtime-probed` unless noted; source references are current
+`src/` symbols.
 
-Evidence: source-verified unless labelled otherwise. No tests were run; no fixed-seed dispatcher
-probe was executed; runtime behavior was not re-probed.
+## Severity-ranked findings
 
----
+### F-01 — [High] No cover or vermin-control state and no covering tool
 
-## F1 [High] Staged outdoor lots always pay uncovered × vermin; no cover state or tool
-
-- **Where:**
-  - `src/farmbench/engine/drying.ts#OPEN_AIR_UNCOVERED_MULTIPLIER` (line 518, `1.5`);
-    `#OPEN_AIR_VERMIN_MULTIPLIER` (line 520, `1.4`).
-  - `src/farmbench/engine/drying.ts#grainNightShrinkLossBase` staged branch (lines 683–695), which
-    passes both constants unconditionally to `openAirExposureLossBu` (lines 560–595).
-  - `src/farmbench/engine/market-system.ts` night block lines 646–650 (`stagedOutdoor`), 665–671.
-- **Why:** `InventoryLotState` (`state/types.ts`, `state/storage-state.ts`) has no `covered`,
-  `tarp`, or vermin-control field, and no tool writes one (grep of `src/farmbench/tools` for
-  cover/tarp/vermin finds none). `manage_storage action=bait` (`tools/registry/storage.ts` lines
-  2361–2378) acts on a *structure*, so it cannot help an unstored staged lot; `wildlife.ts#rodent_control`
-  is a field/vole control, not staged-grain vermin control. The 2.1× combined penalty is forced.
-- **Impact:** the agent's only lever is binning immediately; staging can never be made safe, so the
-  lens cannot be exercised as a genuine cover decision. Confirms the prompt's high-priority caveat.
+- **Evidence:** `runtime-probed` (`probes/probe-exposure.seed1.out`,
+  `probes/probe-profit.seed1.out`).
+- **What happens:** `stagedOutdoor` is the only stage predicate
+  (`src/farmbench/engine/market-system.ts:667`) and it is derived from
+  `storageStructureId`. `grainNightShrinkLossBase`
+  (`src/farmbench/engine/drying.ts:760–769`) always passes
+  `OPEN_AIR_UNCOVERED_MULTIPLIER` (1.5) and `OPEN_AIR_VERMIN_MULTIPLIER` (1.4).
+  There is no lot field, no stored state and no tool action to cover or control
+  vermin: `coverOrVerminTools: []`, and a lot carrying `covered: true,
+  binBaited: true` loses the same 26 bu / 10,000 bu as the plain staged lot.
+  `manage_storage` has no `cover` action (actions: `estimate`, `prep_bin`,
+  `enter_bin`, `dry`, `dry_batch`, `aerate`, `move`, `set_drying_temp`,
+  `refuel_dryer`, `hold_flowers`, `protect_clamp`, `bait`, `bin_prep_status`,
+  `clean_bin`, `assign_bin_observer`).
+- **Impact:** The named staged-exposure hazard is a permanent, unmitigable
+  multiplier; the "covered" half of the prompt is unreachable and the agent has
+  no lever to trade cost against exposure. This is the remaining high-priority
+  caveat from the prompt's post-remediation notes.
 - **Fix:**
-  1. Add a persisted, bounded cover/vermin-control seam to `InventoryLotState` in
-     `src/farmbench/engine/state/storage-state.ts` and `state/types.ts`, validated in
-     `src/farmbench/engine/state/invariants.ts`.
-  2. Add `manage_storage action=cover_staged` in
-     `src/farmbench/tools/registry/storage.ts#storageToolEntries` (priced like
-     `BIN_PREP_COST_CENTS`/`STORAGE_PEST_BAIT_COST_CENTS`) that writes the seam; never trust a
-     caller-supplied multiplier.
-  3. In `drying.ts#grainNightShrinkLossBase` staged branch, pass
-     `coverMultiplier = covered ? 1 : OPEN_AIR_UNCOVERED_MULTIPLIER` and
-     `verminMultiplier = verminControlled ? 1 : OPEN_AIR_VERMIN_MULTIPLIER`.
-  4. Publish `coverState` in `get_storage_status` and the observation slice.
-- **Evidence:** source-verified.
+  - Add a persisted `stageState` on `InventoryLotState`
+    (`src/farmbench/engine/state/storage-state.ts`):
+    `{ covered?: boolean; verminControlled?: boolean; coveredDay?: number;
+    verminDay?: number }` (or reuse the bin-prep pattern and add it to the
+    existing `storageQuality` record so no new top-level key is needed).
+  - Publish a priced action in `src/farmbench/tools/registry/storage.ts`
+    (`manage_storage action=cover_grain` / `bait_pile`) with a cost constant in
+    `drying.ts`/`storage-logistics.ts` and payload validation that the lot is
+    unstored grain.
+  - Read the state in `grainNightShrinkLossBase` and replace the hard-coded
+    multipliers:
+    `coverMultiplier = covered ? 1 : OPEN_AIR_UNCOVERED_MULTIPLIER`,
+    `verminMultiplier = verminControlled ? 1 : OPEN_AIR_VERMIN_MULTIPLIER`.
+  - Publish both flags and the resulting multipliers in
+    `grainStorageRiskReadout` and the observation lot slice.
 
----
+### F-02 — [High] One staged Night regrades a record-less lot to US No. 3 / feed
 
-## F2 [Medium] Orientation misprices staged lots and hides the staged branch
+- **Evidence:** `runtime-probed` (`probes/probe-exposure.seed1.out`,
+  `probes/probe-night-writer.seed1.out`, `probes/probe-profit.seed1.out`).
+- **What happens:** `grainGradeAfterAging` (`src/farmbench/engine/markets.ts:1205`)
+  steps `floor(cumulativeLossPct × 10 + nightlyShrinkShare × 1000)` down
+  `GRAIN_AGE_LADDER` for any lot without a `storageQuality.storageLossPct`
+  record. A 0.26% staged Night is `floor(2.6) = 2` steps: US No. 1 → US No. 3;
+  a second Night goes to `feed`. A binned lot that goes through `store_grain`
+  acquires the record and keeps US No. 1 (stored aging gives 60 days to US No.
+  2, 40 days for storage-sensitive crops like corn).
+- **Impact:** The regrade dominates the economics. In the 950 bu probe, one
+  staged Night cut the sale ticket from 375,331c (binned US No. 1) to 329,810c
+  (`feed`) — ~45,500c — while the physical loss was 2.6 bu (≈1,170c).
+- **Fix:**
+  - In `grainGradeAfterAging`, replace the nightly step with an absolute
+    threshold (`nightlyShrinkShare >= 0.02` → one step) or route staged lots
+    through the same cumulative `grainGradeAfterStorageDays` ladder.
+  - Stamp a storage-quality/ageing record on harvest (or on the first stage
+    Night) so record-less lots do not take a different ladder from binned lots.
+  - Add a regression probe/test asserting a single 0.01–0.005 shrink share does
+    not drop US No. 1 below US No. 2.
 
-- **Where:**
-  - `src/farmbench/engine/drying.ts#grainStorageRiskReadout` lines 1798–1809: `nextDaySpoilagePct`
-    always calls `wetBinSpoilageBu(lot.quantity, 24, WET_BIN_SPOILAGE_RATE_PER_HOUR)`.
-  - `src/farmbench/tools/registry/observability.ts#get_storage_status` (lines 234–399).
-  - `src/farmbench/engine/observe-views-slices.ts` lines 192–261 (`storageStructureId` omitted when
-    unstored); `src/farmbench/engine/observe-views.ts` lines 1326–1364.
-  - `src/farmbench/tools/registry/harvest-logistics.ts#harvestLogisticsToolEntries` status action
-    lines 111–131 (carts/crews/straw/summaries only — no per-lot staging view).
-- **Why:** moisture and wet hours are visible, but there is no named `stagedOutdoor`, cover, or
-  `exposureLossBuTonight` field. Worse, the displayed "next-day spoilage" is the wet-bin number
-  ≈2.4%/night while a staged *dry* lot is actually charged ≈0.21%/night — about 11× too high.
-  `openAirExposureLossBu` is exported in the public engine barrel but is not a tool, so the agent
-  cannot price the loss itself.
-- **Impact:** an agent comparing lots before Night is given the wrong relative cost; it cannot see
-  which of the five shrink branches will run.
-- **Fix:** derive `nextDaySpoilagePct` from the same `grainNightShrinkLoss` authority used at Night;
-  add `stagedOutdoor`, `coverState`, `lossBranch`, and `exposureLossBuTonight` to
-  `grainStorageRiskReadout`/`get_storage_status`; add a `stagedLots[]` projection to the
-  `manage_harvest status` readout. Keep all of it read-only.
-- **Evidence:** source-verified.
+### F-03 — [High] Staged lots are hidden from the observation; `nextDaySpoilagePct` is wrong for every lot
 
----
+- **Evidence:** `runtime-probed` (`probes/probe-orientation.seed1.out`).
+- **What happens:** `buildStorageObservation`
+  (`src/farmbench/engine/observe-views-slices.ts:307`) filters
+  `storedLots` to lots with a `storageStructureId` (or produce), so freshly
+  harvested (unstored) lots never appear in `Observation.storage.lots` — even
+  with a `storageQuality` record. `grainStorageRiskReadout`
+  (`src/farmbench/engine/drying.ts:1881`) computes `nextDaySpoilagePct` as
+  `wetBinSpoilageBu(quantity, 24, WET_BIN_SPOILAGE_RATE_PER_HOUR)`, so every
+  lot — staged dry, staged wet or binned — reports 3%, while the real next-night
+  loss is 0.26% (staged dry), 2.96% (wet) or 0.08% (prepped bin).
+- **Impact:** An agent cannot see the staged lots it needs to move before the
+  Night pass, and the one number it is given about upcoming loss is wrong by an
+  order of magnitude for the dry staged case.
+- **Fix:**
+  - Include unstored grain/oilseed lots in `Observation.storage.lots` and mark
+    `stagedOutdoor: true`; use the same `stagedOutdoor` predicate as
+    `market-system.ts:667`.
+  - Compute `nextDaySpoilagePct` by invoking the branch selection of
+    `grainNightShrinkLoss` (including prep and storage-sensitive multipliers),
+    not the flat 24 h wet-bin formula.
+  - Add `stagedOutdoor`, `coverState`, `verminControlState` and
+    `openAirLossNextNightBu` to `grainStorageRiskReadout`.
 
-## F3 [Medium] Staged exposure ignores weather and staged hours
+### F-04 — [Medium] A damp staged lot never pays the uncovered/vermin multipliers
 
-- **Where:** `src/farmbench/engine/drying.ts#grainNightShrinkLossBase` staged branch (lines
-  683–695) calls `openAirExposureLossBu(quantity, 1, 0.001, ...)`, both `days` and the rate being
-  literals; `#openAirExposureLossBu` lines 560–595 accepts no weather input.
-  `src/farmbench/engine/weather.ts#dailyWeather` / `#weatherForStateRead` provide the unused truth.
-- **Why:** rain, humidity and temperature do not change the staged loss; there is no staged-hours
-  clock (wet lots have `wetHoldingHours`, staged lots do not). A rain night and a dry night settle
-  identically, and a one-phase staging pays a full day.
-- **Impact:** the prompt's "fixed-seed rain night" comparison is unrepresentable; the exposure
-  mechanic is a flat tax rather than an environmental response.
-- **Fix:** thread `weatherForState(...)` precipitation/RH/temperature into the staged rate and a
-  persisted `stagedHours` clock into `days`; keep the rate bounded and register the calibration.
-  Do not change scoring/weather constants — add an input, not a new literal.
-- **Evidence:** source-verified.
+- **Evidence:** `runtime-probed` (`probes/probe-exposure.seed1.out`,
+  `probes/probe-wet-bin.seed1.out`).
+- **What happens:** In `grainNightShrinkLossBase` (`drying.ts:748`) the
+  `wetHoldingLimitHours !== undefined` branch is evaluated before
+  `if (input.stagedOutdoor)` (`drying.ts:760`). A wet 10,000 bu lot staged
+  outdoors loses 296 bu — exactly the same as the same lot inside a bin. The
+  uncovered/vermin uplift (2.1×) is never applied to damp grain.
+- **Impact:** The two hazards named by the prompt do not compose; uncovered
+  damp grain is underpriced relative to covered damp grain, and the outdoor
+  penalty disappears precisely when spoilage risk is highest.
+- **Fix:** In `drying.ts`, choose the base rate by moisture state and the
+  location multipliers independently:
+  `loss = wetBinSpoilageBu(...) [+ openAirExposureLossBu(...)]` when staged;
+  or move the `stagedOutdoor` test above the wet branch and make the wet-branch
+  the base rate rather than an early return. Add a documented precedence rule
+  in `machinery-labor#Machinery, labor, and stores`.
 
----
+### F-05 — [Medium] Staged exposure is not weather-coupled
 
-## F4 [Medium] Wet-clock precedence silently diverts damp staged lots off the exposure path
+- **Evidence:** `runtime-probed` (`probes/probe-exposure.seed1.out`).
+- **What happens:** `grainNightShrinkLoss` takes no weather input. Day 210
+  (6.2 mm precipitation) and day 211 (0 mm) produced identical losses per lot
+  (`rainEqualsDry: true`). The `weather.md#Daily weather` document promises
+  that seeded weather drives agronomic risk, but no `weatherForStateRead` value
+  reaches the storage path.
+- **Impact:** A "fixed-seed rain night" is indistinguishable from a dry one; an
+  agent cannot use the forecast to time staging or justify a cover action; the
+  prompt's profit comparison cannot be made on weather.
+- **Fix:** Thread `weatherForRunDay` / `weatherForStateRead` at the Night clock
+  into `GrainNightShrinkInput` (e.g. `rainMm`), and scale the open-air
+  `lossRatePerDay` with a bounded precipitation/humidity factor published as a
+  constant. Add a probe asserting a rain Night costs strictly more than a dry
+  one.
 
-- **Where:** `src/farmbench/engine/drying.ts#grainNightShrinkLossBase` lines 671–682
-  (`wetHoldingLimitHours` branch) evaluated before lines 683–695 (`stagedOutdoor` branch);
-  `src/farmbench/engine/market-system.ts` lines 646–669.
-- **Why:** a damp lot with no structure still has `stagedOutdoor === true`, but the earlier wet
-  branch wins, so it pays ≈2.38%/night wet-bin spoilage and never the uncovered/vermin multipliers.
-  The prompt's "always pay both multipliers" holds only for dry staged lots. Neither the Night
-  notice nor the readout names the chosen branch.
-- **Impact:** the agent cannot predict or observe which mechanic applies; the two mechanisms are
-  not composed as a wet-outdoors price.
-- **Fix:** return a `branch` discriminator from `grainNightShrinkLoss`, publish it in the Night
-  notice and readout, and decide explicitly whether wet+staged should compose (e.g. wet-bin hours
-  × an open-air cover/vermin factor outdoors) rather than one branch shadowing the other.
-- **Evidence:** source-verified.
+### F-06 — [Medium] Exposure state is derived, not persisted; multipliers are constants
 
----
+- **Evidence:** `source-verified` + `runtime-probed`
+  (`probes/probe-exposure.seed1.out`).
+- **What happens:** `stagedOutdoor` is recomputed each Night from
+  `lot.storageStructureId` and `structure.capacityUnit`
+  (`market-system.ts:667–673`). No lot field records how many nights it has
+  been staged, when it was harvested, or whether it was covered. The multipliers
+  are the module constants at `drying.ts:579,581`.
+- **Impact:** The posted loss cannot be explained from the lot record; a save
+  loaded after the fact has no staging history; the readout cannot show
+  "staged since day X".
+- **Fix:** Add `stagedExposure: { sinceDay: number; nightsPriced: number;
+  covered: boolean; verminControlled: boolean }` to the lot (or the existing
+  storage-quality record) and stamp it at harvest and at `store_grain`; read it
+  in `grainNightShrinkLossBase` and publish it in the readouts.
 
-## F5 [Medium] No paired staged-vs-binned / rain-night counterfactual lens
+### F-07 — [Low] Night storage loss posting has no once-per-day key
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES` lines
-  1613–1624 has no `grain_staged` or `grain_binned` id; nearest grain rows are proxy lenses
-  (`ambient-humidity-aeration-farmer` lines 1114–1120; `13-grain-grade-haircut-farmer`,
-  `14-moisture-shrink-drying-farmer`, `17-stored-quality-aging-farmer` lines 1190–1224). Lens
-  sampling lives in `src/farmbench/validity/reference-sample.ts`.
-- **Why:** no measured arm pair exercises `grainNightShrinkLoss` over a
-  Night tick, and no cover arm can be expressed (F1). The prompt's counterfactual is source
-  arithmetic only.
-- **Impact:** no committed evidence that a staged night produces a real NAV delta versus prompt
-  binning; a rain-night delta cannot be shown at all (F3).
-- **Fix:** add `grain_staged`/`grain_binned` lenses with a harvested opening lot, one Night tick on
-  a fixed seed, and `computeNav` as the metric; add `grain_covered` after F1 and a rain/dry arm
-  after F3; regenerate the committed reference artifact. Keep new persona lenses separate from the
-  120 published lenses if comparability must be preserved.
-- **Evidence:** source-verified + committed-artifact (registry).
+- **Evidence:** `runtime-probed` (`probes/probe-night-writer.seed1.out`).
+- **What happens:** `postMarketRealizedLoss` (`market-system.ts:163`) posts by
+  memo only; re-running the Night pass on the output state with the same
+  `day 210 night` clock produced a second `Market realized loss:storage: 0-210`
+  entry and shrunk the lots a second time. Normal clock advance avoids it, and
+  replay from the same input is deterministic.
+- **Fix:** Add a `(yearIndex, day, category)` guard using `postOnceKeyedLedgerEntry`
+  or a lot-stamped settled ordinal, and have the Night loop skip lots already
+  settled for that ordinal.
 
----
+### F-08 — [Low] Binning is free and optimality collapses; prep benefit rounds to zero at small lot sizes
 
-## F6 [Low] Staged-exposure rate and multipliers are unregistered provisional literals
+- **Evidence:** `runtime-probed` (`probes/probe-profit.seed1.out`).
+- **What happens:** `store_grain` (`storage.ts:2661`) posts no transport,
+  labour or handling cost and is allowed in morning/afternoon/evening, so the
+  dominant policy is "store on the harvest tick". `prep_bin` charges 2,500c,
+  but at 950 bu the rounded prepped loss (`round(950 × 0.001 × 0.6 × 1.25) = 0`)
+  wipes out the benefit; only at multi-thousand-bushel lots is prep visible.
+- **Impact:** The staging decision has no real trade-off; the prep decision is a
+  rounding artifact at typical small-lot sizes.
+- **Fix:** Give `store_grain` a published handling/transport cost and a phase or
+  labour gate, and carry fractional loss across Nights (or use a settlement
+  window) so prep has a non-zero effect at 500–1,000 bu lots.
 
-- **Where:** `src/farmbench/engine/drying.ts#WET_BIN_SPOILAGE_RATE_PER_HOUR` (line 610),
-  `#OPEN_AIR_UNCOVERED_MULTIPLIER` (line 518), `#OPEN_AIR_VERMIN_MULTIPLIER` (line 520).
-  `src/farmbench/catalog/provisional.ts` has no matching rows (grep of `src/farmbench/catalog`
-  returns no match for these symbols).
-- **Why:** values used in settlement have no provisional tag, source id, or calibration band, so
-  provenance checks cannot describe them and a band change cannot move them coherently.
-- **Fix:** add `PROVISIONAL_REGISTER` rows and calibration bands; keep the current numbers if the
-  band tolerances accept them (do not retune constants for this audit).
-- **Evidence:** source-verified.
+### F-09 — [Info] Grain carts are advisory; they never stage a physical lot
 
----
+- **Evidence:** `source-verified`
+  (`src/farmbench/engine/harvest-logistics.ts#assignGrainCart`).
+- **What happens:** `manage_harvest action=cart` writes a `CartAssignment` with
+  `costCents: 0` and never moves grain out of inventory. There is no cart lot
+  that can hold grain overnight.
+- **Fix:** If carts are meant to be a staging surface for this lens, mint a
+  short-lived cart lot (or annotate the lot with `stagedInCart`) and feed the
+  same exposure path.
 
-## F7 [Low] Shrink posting lacks an explicit once-key and a per-lot ledger read
+### F-10 — [Info] `lat.md` does not document open-air staged exposure
 
-- **Where:** `src/farmbench/engine/market-system.ts#postMarketRealizedLoss` lines 143–171 (memo
-  `Market realized loss:<category>: <year>-<day>`), called at lines 756–769;
-  `#marketRealizedLossObservation` lines 173–208 has no tool caller.
-- **Why:** once-only posting rests on the phase clock running the market system once per night, not
-  on `ledger.ts#hasLedgerOnceKey`/`#postOnceKeyedLedgerEntry`. The `storage` posting also has no
-  per-lot notice (only `SILO_HEATING` does), so the agent cannot reconcile a lot's loss to a ledger
-  line.
-- **Impact:** low in normal replay, but no defence against a double-invoked night; weak audit trail
-  for a profit-relevant loss.
-- **Fix:** key the posting per category/year/day (and per lot where applicable) through the shared
-  ledger once-key helpers; emit a per-lot shrink notice with the posting id and realized cents;
-  expose `marketRealizedLossObservation` through a read-only tool in
-  `src/farmbench/tools/registry/observability.ts`.
-- **Evidence:** source-verified.
+- **Evidence:** `source-verified`: `grep -i "open.air|staged|uncovered|vermin"`
+  across the non-test `lat.md` docs returns only unrelated "staged" hits
+  (events, staging of advice, file staging). `crops#Yield and harvest` ends at
+  `harvestToInventory`; `machinery-labor#Machinery, labor, and stores` documents
+  bin prep (`BIN_PREP_MULTIPLIER_*`) but not the open-air multipliers or the
+  wet-holding clock.
+- **Fix:** Add a short paragraph to `lat.md/crops.md#Yield and harvest` (or
+  `machinery-labor.md#Machinery, labor, and stores`) describing the staged path:
+  what `stagedOutdoor` means, the 1.5/1.4 multipliers, the wet clock, the
+  storage-sensitive ×1.25, and the absence of a cover tool until F-01 lands.
 
----
+## Notes
 
-## Resolved since prior audit
+- Prior report contents were fully replaced; this pass re-derives every finding
+  from current source and the stored probes.
+- No `src/`, tests, catalogs, configuration or `lat.md` files were modified
+  during the original findings pass. The remediation below was implemented in
+  the follow-up implementation pass.
+- Every numerical claim above is reproducible by running the probe scripts in
+  `probes/` with `bun`.
 
-Re-read lead: `prompt_results/agent-environmental-readiness-v2/open-air-staged-grain-exposure-farmer/findings-and-fixes.md`
-(historical). Current source confirms:
+## Implementation status
 
-- **Hourly wet-bin spoilage — resolved.** `drying.ts#wetBinNightHours` (lines 636–640) charges
-  accumulated wet hours clamped to 1..24, driven by `storage-logistics.ts#advanceWetHoldingClocks`
-  (lines 796–846) called each phase in `market-system.ts` line 528. Not a flat one-hour charge.
-- **One-time Night posting — resolved.** The `clock.phase === 'night'` block in
-  `market-system.ts` (lines 549–769) cuts quantity/value, regrades, persists `storageLossPct`, and
-  posts a balanced `losses`/`inventory` entry once per Night. (F7 is a robustness hardening, not a
-  regression of the resolved behaviour.)
-- **Stored-lot readouts — resolved.** `get_storage_status` and the observation slices publish
-  per-lot moisture, wet hours, structure id, mycotoxin index, and heating risk. F2 is about the
-  *staged-exposure* fields and the wrong spoilage estimate, not the absence of lot readouts.
+Implemented and verified on 2026-12-30. Focused regression coverage lives in
+`tests/unit/engine/open-air-staged-grain-readiness.test.ts`.
 
-## Corrections to the prior audit
+| Finding | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/state/storage-state.ts#StagedExposureState`; `src/farmbench/engine/drying.ts#lotIsStagedOutdoor`; `src/farmbench/tools/registry/storage.ts#manageStagedPile` (`cover_grain`, `bait_pile`) | 9-test staged-grain suite: cover/vermin state, pricing, and reduced Night loss pass |
+| F-02 | High | Implemented and verified | `src/farmbench/engine/markets.ts#grainGradeAfterAging` | Staged-grain suite: `0.0026` nightly shrink keeps US No.1; `0.02` advances one step |
+| F-03 | High | Implemented and verified | `src/farmbench/engine/drying.ts#grainStorageRiskReadout`; `src/farmbench/engine/observe-views-slices.ts#grainStorageView`; `src/farmbench/tools/registry/observability.ts#getStorageStatus` | Staged-grain suite: readout uses branch-accurate loss, observation includes unstaged lot |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/drying.ts#grainNightShrinkLoss`; `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` | Staged-grain suite: wet staged loss exceeds wet binned loss; wet hours priced = 24 |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/drying.ts#openAirWeatherMultiplier`; `src/farmbench/engine/market-system.ts` Night weather threading | Staged-grain suite: rain/humidity Night loss strictly exceeds dry Night |
+| F-06 | Medium | Implemented and verified | `src/farmbench/engine/drying.ts#withStagedExposureAtHarvest`; `src/farmbench/engine/crop-completion-harvest.ts`; `src/farmbench/tools/registry/storage.ts#store_grain` | Staged-grain suite: persisted stage state, store clears it, cart annotates lot |
+| F-07 | Low | Implemented and verified | `src/farmbench/engine/market-system.ts#postMarketRealizedLoss`, `#lastNightStorageOrdinal` | Staged-grain suite: second same-clock Night leaves quantity and ledger posting count unchanged |
+| F-08 | Low | Implemented and verified | `src/farmbench/engine/storage-logistics.ts#grainStorageHandlingCostCents`; `src/farmbench/tools/registry/storage.ts#chargeGrainStore`; `src/farmbench/engine/drying.ts#grainNightShrinkLoss` (`lossCarryBu`) | Staged-grain suite: store_grain charges cash; two-Night prep loss stays below unprepped |
+| F-09 | Info | Implemented and verified | `src/farmbench/engine/harvest-logistics.ts#assignGrainCart`; `src/farmbench/engine/crop-completion-harvest.ts#STAGING_SHORTFALL` | Staged-grain suite: cart assigns `inCart`; shortfall notice wired at harvest |
+| F-10 | Info | Implemented and verified | `lat.md/crops.md#Open-air staged grain` | `lat.md` updated with staged path, multipliers, wet clock, weather and cover tools |
 
-- Prior doc `05-profit.md` claimed ≈0.29%/night staged loss (`1 − 0.999 × 1.5 × 1.4`). The actual
-  production formula is `0.001 × 1.5 × 1.4 = 0.0021` → **0.21%/night** (before the optional 1.25
-  storage-sensitive multiplier).
-- Prior doc `04-night-writer.md` identified the finance system's `INVENTORY_CARRY_RATE_PER_DAY`
-  (`finance-system.ts` line 59) as the shrink ledger. That is a separate supply-shock carrying
-  charge (`storage`/`cash`); the shrink ledger is `market-system.ts#postMarketRealizedLoss`
-  (`losses`/`inventory`).
-- Prior doc `01-orientation.md` said Night notice "storage-loss and heating" name the affected lot;
-  only the `SILO_HEATING` notice is per-lot in current source (F7).
-
-## Verified working (no finding)
-
-- `openAirExposureLossBu` compounds bounded multipliers and returns a safe integer; the `openAirSpoilageBu`
-  / `openAirLossBu` aliases and `storageDecayBu` wrapper share one authority.
-- `store_grain`, `manage_storage action=prep_bin/bait/move/aerate/dry_batch`, and `dry_batch` are
-  reachable, mutate state, and post costs — the promptly-binned and remedial arms are genuine.
-- `grainNightShrinkLoss` is the single Night shrink formula; `advanceStoredCropQuality` remains the
-  sole writer for lots with a storability record (no double shrink).
-- `computeNav`'s inventory bucket is `sum(lot.valueCents)`, so Night value cuts and NAV agree.
-- Post-remediation symbols named in the prompt were observed in current source:
-  `drying.ts#MAX_DRYING_AIR_TEMP_C` (line 1893), `finance-system.ts#INVENTORY_CARRY_RATE_PER_DAY`
-  (line 59), `lender.ts#recordWarehouseReceipt` (line 178); `market-system.ts`, `postharvest.ts`,
-  and `finance-system.ts` are present and wired. None of these changes the staged-exposure findings.

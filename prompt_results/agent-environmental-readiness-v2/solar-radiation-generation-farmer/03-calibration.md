@@ -1,45 +1,76 @@
-# Stage 3 — Calibration
+# Calibration
 
-Question: is solar output anchored to a real climate rather than arbitrary constants?
+## Is solar tied to a real climate anchor?
+
+Yes. `AMES_ANCHOR` in `src/farmbench/engine/calibrated-weather.ts` is the
+Ames/ISU Agronomy Farm (station ids `USW00014933` / `AMW`, 42.03°N,
+-93.62°W, 1991–2020 normals). Its solar value is 15.3 MJ/m²/day, alongside
+959 mm annual precipitation, 9.2 °C mean temperature, 101.8 wet days and
+3.2 mm/day `et0`.
+
+The live generator does not use the anchor as a decoration:
+
+- `clearSkySolarMj(day)` is `max(2, (8 + 12·sin(day/365·π)) ·
+  (AMES_ANCHOR.solarMjPerM2PerDay / (8 + 24/π)))`. The clear-sky mean is
+  therefore pinned to 15.3.
+- `dailyWeather` multiplies by a seeded cloud factor, divided by
+  `CLOUD_FACTOR_MEAN = 0.86` to keep the annual mean near the anchor, and
+  floors at 2 MJ/m². Run-day mean on seeds 1–5 was 15.20–15.38 MJ/m²
+  (within ±0.6%).
+- The fallback for sessions without a climate seam,
+  `fallbackClearSkySolarMj(day)`, applies the same normalisation, so the
+  energy settlement never prices a second irradiation basis.
+- The climate regime later multiplies solar once: drought 1.15, heat 1.1,
+  neutral 1.0, cool 0.85, wet 0.7 (`REGIME_SOLAR_WIND`; `applyClimateRegime`
+  and `applyClimateRegimeState`). Year 0 reports a real seeded regime rather
+  than a neutral placeholder; seed 1 year 0 was drought, giving 6,561.5
+  MJ/m² for the year.
+- The published gap readout uses the same anchor:
+  `amesSolarAnchorGapForRun(seed)` and `weather.solarAnchorGapMj` (seed 1
+  day 1 = -6.4 MJ/m² for the daily value).
 
 ## What works
 
-- **source-verified** `src/farmbench/engine/calibrated-weather.ts#AMES_ANCHOR` declares
-  `solarMjPerM2PerDay: 15.3` (Ames/ISU 1991–2020 normals, lines 19–30), and
-  `amesSolarAnchorGapMm(liveMeanSolarMj)` publishes the gap as
-  `liveMeanSolarMj − AMES_ANCHOR.solarMjPerM2PerDay` (lines 45–50).
-- **source-verified** `dailyWeather` normalizes the clear-sky curve by
-  `AMES_ANCHOR.solarMjPerM2PerDay / CLEAR_SKY_SOLAR_MEAN_MJ` (`weather.ts:409-416`), so the seasonal mean
-  lands on the published anchor; a committed unit test asserts the realized annual mean is within 10%
-  of 15.3 (`tests/unit/engine/weather-calibrated-live.test.ts:61-70`). [committed-artifact]
-- **source-verified** `src/farmbench/engine/diversified-enterprises.ts#fallbackClearSkySolarMj`
-  (lines 857–863) uses the same anchor, and `energySeasonSolarMjTotal` falls back to it per missing day
-  (lines 870–883), so a session without a climate seam prices the same irradiation basis.
-- **source-verified** the regime companions (`REGIME_SOLAR_WIND`, `weather.ts:2170-2182`) are applied
-  exactly once on the live path (`resolveWeatherForDay`, lines 2052–2122).
+- The anchor is traceable to a named station and normal period; the
+  `lat.md/weather.md` docs record the same numbers (`source-verified`,
+  `doc-derived`).
+- The same anchor basis feeds both the generator and the settlement fallback
+  (`source-verified`).
+- `solarGddModifier` links solar radiation to crop thermal time in
+  `phenology.ts#effectiveGddForDay` (bounded sensitivity ±25%, cap 0.25), so
+  the solar field is used by more than the energy path. This is within scope
+  only as a sanity check; crop agronomy depth was not audited.
+- `AMES_ANCHOR` is exported and referenced 13 times across `src/`; the
+  calibration is inspectable by an agent through
+  `weather.solarAnchorGapMj`.
 
-## Gaps
+## Caveats
 
-- `AMES_ANCHOR` is a single annual mean. There is no monthly solar normal, so the seasonal shape is a
-  sine rather than the published monthly distribution.
-- The realized annual mean is not gated by a calibration band: `CALIBRATION_BANDS`
-  (`src/farmbench/validity/calibration.ts:396-…`) has `weather-annual-precipitation` and
-  `weather-july-maximum-temperature` but no solar band. The ±10% check exists only as a unit test.
-- `CLOUD_FACTOR_MEAN = 0.86` (`weather.ts:401`) is the hand-set expected attenuation folded into the
-  anchor-normalized path; it is not registered as provisional and would silently shift the annual mean
-  if the precipitation calibration changed.
-- The published `solarAnchorGapMj` compares **today's** radiation to the annual mean
-  (`observe-views.ts:2310`), so it is negative every winter and positive every summer regardless of
-  calibration. The season-mean helper `amesSolarAnchorGapForRun` (`weather.ts:2185-2191`) is dead, and
-  `amesSolarAnchorGapMm` is named in millimetres while returning MJ/m² (N8).
-- The energy constants that turn radiation into money (`ENERGY_ECONOMICS`, `ENERGY_METER_PROFILES`,
-  floor/export shares, power tariffs) are unregistered provisional numbers (F5).
+1. **The anchor is a daily mean, not a seasonal shape.** The clear-sky curve
+   is a simple sine envelope with a seeded cloud factor; it does not use
+   monthly solar normals. That is consistent with the documented design
+   ("anchor" not a full radiation model), but it means mid-season predictions
+   are shaped by the sine, not by a station climatology.
+   - Source: `src/farmbench/engine/weather.ts#clearSkySolarMj`.
+2. **The fallback is a sine curve, not observed weather.** It is anchored to
+   15.3 MJ/m²/day but does not vary by seed. It is only used when no weather
+   source is supplied; the live tool path supplies the seeded daily source, so
+   this is not a live defect.
+   - Source: `src/farmbench/engine/diversified-enterprises.ts#fallbackClearSkySolarMj`.
+3. **Day-vs-season anchor readout naming.** `amesSolarAnchorGapMm` returns
+   MJ/m² despite the `Mm` suffix (legacy name); `weather.solarAnchorGapMj` is
+   the correctly labelled field. This is cosmetic but could confuse a reader
+   of `calibrated-weather.ts`.
+   - Source: `src/farmbench/engine/calibrated-weather.ts#amesSolarAnchorGapMm`.
 
-## Fix
+## Evidence
 
-- `src/farmbench/catalog/data/realism/` + `src/farmbench/validity/calibration.ts`: add a
-  `weather-annual-solar-mj` band around 15.3 ±15% and a monthly-shape band, and observe them in the
-  calibration report.
-- Register `CLOUD_FACTOR_MEAN` and the energy constants in `PROVISIONAL_REGISTER`.
-- Publish the season-mean anchor gap (rename to `amesSolarAnchorGapMj`) and add `solarSeasonToDateMj`
-  beside the precipitation season-to-date field.
+- `source-verified`: `src/farmbench/engine/calibrated-weather.ts#AMES_ANCHOR`,
+  `#amesSolarAnchorGapMm`; `src/farmbench/engine/weather.ts#clearSkySolarMj`,
+  `#CLOUD_FACTOR_MEAN`, `#REGIME_SOLAR_WIND`;
+  `src/farmbench/engine/diversified-enterprises.ts#fallbackClearSkySolarMj`;
+  `src/farmbench/engine/phenology.ts#solarGddModifier`.
+- `runtime-probed`: anchor gap from `get_observation`; raw and
+  regime-adjusted season totals for seeds 1–5.
+- `doc-derived`: `lat.md/weather.md` ("Daily weather", "Climate regimes",
+  "Weather, physics and reachability" in `lat.md/environmental-systems.md`).

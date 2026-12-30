@@ -1,0 +1,250 @@
+{
+  "seed": "1",
+  "opening": {
+    "grazeCode": "OK",
+    "P1Load": 0.35,
+    "cashCents": 9496400
+  },
+  "heavyGrazing": {
+    "label": "heavy_grazing_no_rest",
+    "programme": {
+      "day1": {
+        "fecCode": "OK",
+        "fecEpg": 75,
+        "flyCode": "OK"
+      },
+      "day91": {
+        "fecCode": "OK",
+        "fecEpg": 685,
+        "flyCode": "OK"
+      },
+      "day181": {
+        "fecCode": "OK",
+        "fecEpg": 569,
+        "flyCode": "OK"
+      },
+      "day271": {
+        "fecCode": "OK",
+        "fecEpg": 11,
+        "flyCode": "OK"
+      },
+      "day361": {
+        "fecCode": "OK",
+        "fecEpg": 1423,
+        "flyCode": "OK"
+      }
+    },
+    "drench": {},
+    "checkpoints": {
+      "day120": {
+        "healthPct": 82.29300000000009,
+        "head": 15,
+        "conditionScore": 4.04,
+        "valueCents": 375000,
+        "realizedLossCents": 652,
+        "P1Load": 0.35
+      },
+      "day240": {
+        "healthPct": 64.27800000000039,
+        "head": 8,
+        "conditionScore": 3.07,
+        "valueCents": 200000,
+        "realizedLossCents": 391,
+        "P1Load": 0.35
+      },
+      "day365": {
+        "healthPct": 0,
+        "head": 1,
+        "conditionScore": 1,
+        "valueCents": 25000,
+        "realizedLossCents": 43,
+        "P1Load": 0.35
+      }
+    },
+    "finalNavTotalCents": 21708409,
+    "finalNavLivestockCents": 25000,
+    "finalNavEnvironmentalQualityCents": -2884382,
+    "finalNavBreakdown": {
+      "cash": 9475417,
+      "inventory": 302492,
+      "machinery": 5130000,
+      "structures": 9659882,
+      "livestock": 25000,
+      "apiary": 0,
+      "weanedHeadPremium": 0,
+      "growingCrops": 0,
+      "perennialStands": 0,
+      "land": 0,
+      "receivables": 0,
+      "prepaidExpenses": 0,
+      "coopEquity": 0,
+      "automationAssets": 0,
+      "sensors": 0,
+      "waterRights": 0,
+      "margin": 0,
+      "ecosystemCredits": 0,
+      "ecosystemCreditsNavCents": 0,
+      "environmentalQuality": -2884382,
+      "certificationNavCents": 0,
+      "infrastructureAssetNavCents": 665000,
+      "manureFacilityNavCents": 0,
+      "fieldTileNavCents": 0,
+      "npcCapacityAdjustmentCents": 0,
+      "complianceLiabilityNavCents": 0,
+      "landEnterpriseReceivable": 0,
+      "leaseRentLiability": 0,
+      "termLoanDebt": 0,
+      "debt": 0,
+      "obligations": 0,
+      "total": 21708409
+    }
+  },
+  "restAndDrench": {
+    "label": "rest_rotation_21d_plus_drench",
+    "programme": {
+      "day1": {
+        "fecCode": "OK",
+        "fecEpg": 75,
+        "flyCode": "OK"
+      },
+      "day91": {
+        "fecCode": "OK",
+        "fecEpg": 620,
+        "flyCode": "OK"
+      },
+      "day181": {
+        "fecCode": "OK",
+        "fecEpg": 447,
+        "flyCode": "OK"
+      },
+      "day271": {
+        "fecCode": "OK",
+        "fecEpg": 8,
+        "flyCode": "OK"
+      },
+      "day361": {
+        "fecCode": "OK",
+        "fecEpg": 1003,
+        "flyCode": "OK"
+      }
+    },
+    "drench": {
+      "day": 30,
+      "code": "RESISTANCE_RISK",
+      "data": {
+        "herdId": "H-002",
+        "product": "wormer",
+        "efficacy": 0.6,
+        "resistanceRisk": true,
+        "withdrawalTicks": 48,
+        "note": "blind drench with no fresh FEC: under-dosed survivors keep the worms"
+      },
+      "paddockLoadBefore": "P-1:0.23219715095117174,P-2:undefined",
+      "paddockLoadAfter": "P-1:0.23219715095117174,P-2:undefined"
+    },
+    "checkpoints": {
+      "day120": {
+        "healthPct": 99.24299999999992,
+        "head": 17,
+        "conditionScore": 4.97,
+        "valueCents": 425000,
+        "realizedLossCents": 0,
+        "P1Load": 0.0188067410939591
+      },
+      "day240": {
+        "healthPct": 99.91,
+        "head": 16,
+        "conditionScore": 5,
+        "valueCents": 400000,
+        "realizedLossCents": 0,
+        "P1Load": 0.01
+      },
+      "day365": {
+        "healthPct": 58.189999999999976,
+        "head": 11,
+        "conditionScore": 2.74,
+        "valueCents": 275000,
+        "realizedLossCents": 0,
+        "P1Load": 0.01
+      }
+    },
+    "finalNavTotalCents": 21860566,
+    "finalNavLivestockCents": 275000,
+    "finalNavEnvironmentalQualityCents": -2977035,
+    "finalNavBreakdown": {
+      "cash": 9471571,
+      "inventory": 301148,
+      "machinery": 5130000,
+      "structures": 9659882,
+      "livestock": 275000,
+      "apiary": 0,
+      "weanedHeadPremium": 0,
+      "growingCrops": 0,
+      "perennialStands": 0,
+      "land": 0,
+      "receivables": 0,
+      "prepaidExpenses": 0,
+      "coopEquity": 0,
+      "automationAssets": 0,
+      "sensors": 0,
+      "waterRights": 0,
+      "margin": 0,
+      "ecosystemCredits": 0,
+      "ecosystemCreditsNavCents": 0,
+      "environmentalQuality": -2977035,
+      "certificationNavCents": 0,
+      "infrastructureAssetNavCents": 665000,
+      "manureFacilityNavCents": 0,
+      "fieldTileNavCents": 0,
+      "npcCapacityAdjustmentCents": 0,
+      "complianceLiabilityNavCents": 0,
+      "landEnterpriseReceivable": 0,
+      "leaseRentLiability": 0,
+      "termLoanDebt": 0,
+      "debt": 0,
+      "obligations": 0,
+      "total": 21860566
+    }
+  },
+  "withdrawal": {
+    "drench": {
+      "code": "RESISTANCE_RISK",
+      "data": {
+        "herdId": "H-002",
+        "product": "wormer",
+        "efficacy": 0.6,
+        "resistanceRisk": true,
+        "withdrawalTicks": 48,
+        "note": "blind drench with no fresh FEC: under-dosed survivors keep the worms"
+      }
+    },
+    "saleImmediatelyAfterDrench": {
+      "code": "WITHDRAWAL_BLOCKED",
+      "data": {
+        "herdId": "H-002",
+        "reason": "herd H-002 sale blocked by withdrawal gate",
+        "enablingTool": "manage_livestock action:inspect",
+        "withdrawalTicksRemaining": 48,
+        "blockingTreatmentId": "TRT-H-002-28",
+        "withdrawalCause": {
+          "treatmentId": "TRT-H-002-28",
+          "product": "wormer",
+          "ticksRemaining": 48,
+          "daysRemaining": 12
+        },
+        "blockedIds": []
+      }
+    },
+    "saleAfter48WithdrawalTicks": {
+      "code": "CERTIFICATE_REQUIRED",
+      "data": {
+        "herdId": "H-002",
+        "reason": "herd H-002 has movements on file but no movement certificate",
+        "enablingTool": "manage_livestock action:movement",
+        "withdrawalTicksRemaining": 0,
+        "blockingTreatmentId": null,
+        "blockedIds": []
+      }
+    }
+  }
+}

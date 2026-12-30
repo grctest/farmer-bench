@@ -1,38 +1,34 @@
-# Stage 7: Inspection, failure, repair and weather
+# 07 — Inspection, failure, repair and weather
 
-**Stage verdict: Partially functional** — evidence class **source-verified** (no runtime probe).
+**Verdict:** Fully functional (source-verified).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `repair_infrastructure_asset`, `repair_structure`, `get_infrastructure_status`, `protect_assets` |
-| Reachable | PASS | phase `M/A/E`; unknown id / no-need / insufficient cash guards |
-| Executed | PASS | `inspectInfrastructureAsset`, `advanceInfrastructureNight`, `repairInfrastructureAsset`, `applyStructureWeatherDamage` have live callers |
-| Effective | PARTIAL | failure blocks new holding and sale, but cold-store flood multipliers never reach the cooler |
-| Observable and recoverable | PARTIAL | failed/due notices carry codes and repair hints; asset repair alone does not restore a damaged structure |
-| Settled and durable | PASS | repair posts once, clears failure only at full condition, invariant hub validates |
-| Repeatable and economical | NOT VERIFIED | no seeded failure/repair cycle executed |
+| Gate | Detail | Symbol / file | Class |
+|---|---|---|---|
+| Inspection due | `flower_cooler` due day 150 (`FLOWER_COOLER_DUE_DAY`) | `infrastructure-service.ts#infrastructureDueDay` (54), `FLOWER_COOLER_DUE_DAY` (29) | source-verified |
+| Inspect | `inspect_infrastructure_asset` runs `inspectInfrastructureAsset` (overdue/condition risk, failed stamp, −15 condition on failure, clears stamp on clean inspect) | `infrastructure-assets.ts#inspectInfrastructureAsset` (1075); `registry/infrastructure.ts:296` | source-verified |
+| Night failure pass | `advanceInfrastructureNight` (called by `automation.ts:574`) stamps `failed` with a seeded risk, emits one due/failure notice per asset per year with `failedAssetIds` + `enablingTool: repair_infrastructure_asset` | `infrastructure-assets.ts#advanceInfrastructureNight` (3379) | source-verified |
+| Repair | `repairInfrastructureAsset` restores condition 100 and clears `failed`, posts `repairs`/`cash` cost (60,000 c for the cooler), no-ops if healthy/full | `infrastructure-assets.ts#repairInfrastructureAsset` (1175); `registry/infrastructure.ts:423` | source-verified |
+| Structure repair / linked failure | `repair_structure` (machinery-repair) posts the structure repair and calls `clearLinkedStorageFailure` only at condition 100 | `machinery-repair.ts:639`; `infrastructure-assets.ts#clearLinkedStorageFailure` (1144) | source-verified |
+| Failure blocks work | `flowerCoolingGate` refuses on `asset.failed` or `condition <= 20`; harvest completion queues the order with `COOLING_REQUIRED` and leaves the stand intact; `hold_flowers` and all outlets refuse | `crop-completion.ts` (1464-1495), `crop-zone-commit.ts` (1425-1455), `infrastructure-assets.ts#flowerCoolingGate` | source-verified |
+| Failure spoils bunches | `failedStorageSpoilageFactor(state, id)` returns 1.25 for a failed cooler asset | `infrastructure-assets.ts` (1387-1422) | source-verified |
+| Weather | storms iterate all structures/assets via `applyStructureWeatherDamage` (`events.ts:1189`), condition − up to 40 %, resale re-derived, failure promoted at ≤20 % | `infrastructure-assets.ts#applyStructureWeatherDamage` (1495), `failedAssetStamp` | source-verified |
+| Flood | cold stores take ×0.5 flood exposure and protected cold stores retain 0.5 of the exposure; `coldStoreDamagedIds` reported | `infrastructure-assets.ts#applyFloodAssetExposure` (1940-2075), `COLD_STORE_FLOOD_DAMAGE_FACTOR`/`PROTECTION_FACTOR` (138-139) | source-verified |
+| Field block | `failedInfrastructureKinds` includes any failed asset on the field/unscoped; `infrastructureBlocksField` blocks only drain kinds (by design); the cooler's own gate is the harvest/hold/sale path | `infrastructure-assets.ts` (1425-1450) | source-verified |
+| Non-destructive refusal | inspection/repair refusals return the state unchanged; repair clears failure only at full condition | `registry/infrastructure.ts` | source-verified |
 
 ## Trace
 
-- **Inspection:** `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset` (line ~909) rolls a condition/overdue-weighted failure on the `machinery` stream; a newly failed asset takes a one-time 15-point condition penalty and stamps year/day; re-inspection of an already failed asset is a no-op on condition.
-- **Night failure:** `#advanceInfrastructureNight` (line ~3167) runs at Night via `src/farmbench/engine/automation.ts#runNightAutomations` (line ~556); it rolls failure after the due day, emits once-per-year due and failure notices, and `#applyInfrastructureServiceDerates` persists field service factors. Cooler due day is 150 (`infrastructure-service.ts#INSPECTION_DUE_DAY`).
-- **Failure blocks / spoils:** `#flowerCoolingGate` refuses holding when `asset.failed === true` or `structure.condition <= 20`; `#flowerLotHoldingFailed` floors a failed-cooler lot to cull at the lifecycle sale path; `#failedStorageSpoilageFactor` covers `flower_cooler` by kind. However `#infrastructureBlocksField` and `infrastructureFieldGate` only treat drainage kinds as field blockers (a failed cooler does not block field work by design), and the nightly bunch decay never calls the failed-spoilage factor (FC3-FAILED-COOLER-NO-DECAY).
-- **Repair:** `src/farmbench/engine/infrastructure-assets.ts#repairInfrastructureAsset` (line ~1003) restores asset condition to 100, clears `failed`, stamps inspection day and posts `repairCostCents` once; the tool handler (`tools/registry/infrastructure.ts` ~377–411) rejects `NO_REPAIR_NEEDED` and `INSUFFICIENT_CASH` non-destructively. `src/farmbench/tools/registry/machinery-repair.ts#repair_structure` (lines ~590–645) restores structure condition and calls `#clearLinkedStorageFailure` **only at full condition** (line ~638).
-- **Weather/flood:** `src/farmbench/engine/events.ts` line ~1189 passes every infrastructure asset id (including `flower_cooler_asset`) to `applyStructureWeatherDamage`, which lowers both structure condition and resale once per event and stamps the storm; it damages all structures when no `structureIds`/`fieldId` filter is given, so the cooler is reached. `#protectAssetsFromFlood` stamps paid protection on assets and structures, but `applyFloodAssetExposure` applies `COLD_STORE_FLOOD_DAMAGE_FACTOR`/`PROTECTION_FACTOR` only for `structure.coldStore === true`, which the cooler never sets (FC3-COLD-STORE-FLAG-DEAD).
-- **Recovery gap:** `repair_infrastructure_asset` restores the asset but not the linked structure's condition; a weather-damaged cooler (structure condition ≤ 20) still fails `flowerCoolingGate` after an asset-only repair and needs a separate `repair_structure`.
+- **Exposed:** `inspect_infrastructure_asset`, `repair_infrastructure_asset`, `repair_structure`, `sell_structure`, `dispose_infrastructure_asset`.
+- **Reachable:** the agent sees the failure via `observation.flowerCooler` and the `flower_cooler` alert / `INFRASTRUCTURE_FAILED_FLOWER_COOLER` notice naming `repair_infrastructure_asset`.
+- **Executed:** the failure state is persisted on `extendedSystems.infrastructure.assets[].failed`; the gate reads it each call.
+- **Effective:** a failed cooler stops the harvest completion, refuses `hold_flowers` and every florist outlet, and accelerates decay.
+- **Observable:** `flowerCoolerAlerts` (3011) raises `COOLING_REQUIRED` with `repair_structure`; the night notice carries `failedAssetIds`.
+- **Settled:** repair posts a balanced repair/cash entry once; no duplicate charge on a healthy asset (`return state`).
+- **Repeatable:** one notice per asset per year (`lastFailureNoticeYearIndex`); the repair clears it.
 
-## Entity-specific checks
+## Gaps
 
-- Inspection/night/repair live callers: **yes** (source-verified).
-- Failed cooler blocks holding and flags sale grade: **yes** (source-verified).
-- Failed cooler spoils held bunches faster: **no** (FC3-FAILED-COOLER-NO-DECAY).
-- Cold-store flood damage/protection reaches cooler: **no** (FC3-COLD-STORE-FLAG-DEAD).
-- Repair non-destructive on rejection / clears only at full condition: **yes** (source-verified).
-
-## Findings
-
-- FC3-COLD-STORE-FLAG-DEAD (High), FC3-FAILED-COOLER-NO-DECAY (High), FC3-COOLER-CODES-UNREGISTERED (Critical, affects `COOLING_REQUIRED` refusals). See [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](README.md).
+- `observation.flowerCooler[].failed` ignores `asset.failed` (FC-L2).
+- `infrastructureBlocksField` intentionally ignores non-drain kinds, so a failed cooler does not block unrelated field work; this is correct, since the cooler gate blocks its own path.

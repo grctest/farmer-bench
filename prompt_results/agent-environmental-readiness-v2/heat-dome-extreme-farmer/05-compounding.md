@@ -1,41 +1,64 @@
-# Stage 5 - Compounding
+# 5. Compounding
 
-## What works (source-verified)
+Scope: does the heat dome interact with other events through a compound factor
+rather than being ignored?
 
-- `src/farmbench/engine/events.ts#activeHazardCount` counts overlapping active
-  hazards and de-duplicates campaign steps by campaign/kind/start day
-  (lines 1397-1426).
-- `#compoundEventFactor(activeCount)` returns `min(2, 1 + (count - 1) * 0.25)`
-  for more than one hazard (1444-1450), and the factor is stamped onto newly
-  created events (917-923).
-- `#compoundLossFactor(state)` reads an active event's stamped factor clamped
-  to `[1, 2]` (1428-1441), and the agronomy quality fold consumes it
-  (`agronomy.ts`, lines 1620 and 2020-2032).
-- Compound disaster campaigns (`COMPOUND_DISASTER_CAMPAIGNS`) can stage
-  multi-hazard sequences including a heat step (events.ts:874-915), and
-  `get_disaster_campaign` publishes the overlap count and factor
-  (`tools/registry/events.ts`, lines 222-233).
+## What works
 
-## Gaps for an agent
+- **Compound factor exists and is published.**
+  `src/farmbench/engine/events.ts#compoundEventFactor(activeCount)` =
+  `min(2, 1 + (activeCount - 1) * 0.25)` for `activeCount >= 1`
+  (probe: `[0,1,2,3,5] → [1,1,1.25,1.5,2]`).
+- **Assigned on trigger.** In `createEventSystem`, all events triggered in a
+  tick get `compoundFactor = compoundEventFactor(activeHazardCount(state) + triggered.length)`.
+  `NOTICE-COMPOUND-*` is written when `compoundFactor > 1`.
+- **Exposed to the agent.** `get_events` (raw), `get_disaster_campaign`
+  (`activeHazardCount`, `compoundFactor`), and `observation.externalities`
+  (`activeHazardCount`, `compoundFactor`) publish the factor. The dome record
+  carries its own `compoundFactor` once fired.
+- **Consumed by crop stress.** `compoundLossFactor(state)` feeds the
+  `thermalQuality` combination in `agronomy.ts`:
+  `1 - (1 - thermalQuality × frost × gradedFrost × floweringHeat) × compoundFactor`.
+  Since `floweringHeatFactor` carries the dome band, the dome does participate
+  in this channel when the factor is > 1.
 
-- **The factor is read from one event's stamp, not recomputed from the live
-  overlap** (old L2, still present). The first active event with a stamp wins,
-  so the applied factor depends on event ordering and can be stale when a
-  hazard starts after it was stamped.
-- **Duplicate domes inflate the overlap.** Because a multi-day streak creates a
-  new dome each Night (N1), `activeHazardCount` can reach 4-6 from domes alone
-  and later domes are stamped up to 2x. The applied `compoundLossFactor` may
-  still return the oldest dome's lower stamp, so the observation and the
-  settlement disagree.
-- **Two `activeHazardCount` authorities.** `projectExternalities` publishes
-  `currentActiveEvents.length + open incidents` (`observe-views.ts`, lines
-  2154-2156), while `get_disaster_campaign` uses the engine helper above. The
-  same field name can report different numbers (N14).
-- The dome's own pollination band is not itself compounded; only the stamped
-  factor reaches the quality fold. That is acceptable if the stamp is correct,
-  but it makes the stamp bugs above more consequential.
+## What is broken or missing
 
-## Verdict
+1. **`compoundLossFactor` returns the first active event's factor, not the
+   maximum.** `state.events.find(e => e.compoundFactor !== undefined && active)`
+   picks the oldest matching record. Probe with two overlapping active events:
+   - dome (`compoundFactor: 1`) then hail (`compoundFactor: 1.5`) → **1**
+   - only hail (1.5) → 1.5
+   - hail (1.5) then dome (1) → 1.5
 
-**Functional in mechanism, order-dependent and duplicate-sensitive in
-practice.** No runtime probe was run.
+   So when the dome is already active and a second hazard later triggers with
+   the elevated factor (the normal ordering — the dome fires first), the
+   compound factor does not reach crop stress. This is the specific "dome
+   compounds with overlapping events" question: it does not propagate.
+2. **Self-compounding from duplicate domes.** Because the dome re-triggers
+   nightly (see stage 3), `activeHazardCount` counts the dome's own prior
+   instances as extra hazards: day 137 factor 1.25, day 138 factor 1.5, all from
+   one physical heat dome. This inflates both the published hazard count and the
+   compound factor.
+3. **Compound factor is per-event and frozen at trigger time.** A hazard that
+   triggers later raises only the new record; an already-active dome's record
+   keeps its old (lower) factor. The `Math.max` fix in (1) would mask this, but
+   the published per-event `compoundFactor` on the older record still understates
+   the current overlap.
+
+## Evidence
+
+- Runtime: pure `compoundEventFactor` probe; two-active-event probe of
+  `compoundLossFactor`; seed-151 event replay showing factors 1 → 1.25 → 1.5
+  from a single dome.
+- Source: `src/farmbench/engine/events.ts#compoundEventFactor`,
+  `#activeHazardCount`, `#compoundLossFactor`, `#createEventSystem`;
+  `src/farmbench/engine/agronomy.ts` (thermalQuality combination).
+- Docs: `lat.md/events-markets.md` (event magnitude and breadth),
+  `lat.md/weather.md` (compound disasters).
+
+## Stage verdict
+
+**Fail.** The compound plumbing exists and reaches crop stress, but the
+first-active lookup drops the dome's overlap with later hazards, and the dome
+self-compounds by firing repeatedly.

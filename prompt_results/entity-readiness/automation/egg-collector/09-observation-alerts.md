@@ -1,44 +1,33 @@
-# Stage 9: Observation and alerts
+# 09 — Observation and alerts
 
-**Stage verdict: Fully functional** - evidence class **source-verified** (no runtime probe was performed).
+## Verdict
+
+**Fully functional** for disclosure of condition, load, rule, last execution and next tool. The suspected test-only helpers are confirmed live from source (refuted).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `get_automation_status` and `get_power_status` are provider-visible; `buildObservation` carries the infrastructure/automation view and the alert fan-in. |
-| Reachable | PASS | Both reads are phase `*`; the alert builder runs every observation. |
-| Executed | PASS | `projectAutomationView` and `automationAssetConditionAlerts` are called from `observe-views.ts`; `lowGeneratorReserveAlert` is called in the alert fan-in and by `get_power_status`. |
-| Effective | PASS | Condition, service due, load, rule binding, last run and next tool are disclosed from persisted state. |
-| Observable and recoverable | PASS | Alerts name `service_automation`; `POWER_UNAVAILABLE` maps to `get_power_status`; generator reserve names `refuel_generator`. |
-| Settled and durable | PASS | Read-only projections; no state mutation. |
-| Repeatable and economical | NOT VERIFIED | No run executed. |
+| Check | Source | Result | Evidence |
+|---|---|---|---|
+| `get_automation_status` | `operations.ts` order 78 | returns `assets` (conditionPct, wornOut, serviceDue, enablingTool), `totalLoadKw`, `backupCapacityKw`, `loadWithinBackup`, `backupCoversLoad`, `labour`, `service`, `conditionAlerts`, `rules`, `ruleAssets`, `assetEffects`, `profiles`, `security` | source-verified |
+| `get_power_status` | `operations.ts` order 79.x (`*`) | returns `power` record, `available`, `generatorKw/FuelL`, `autoTransfer`, `installedSwitchConditionPct`, `lowReserveAlert`, export quote | source-verified |
+| `buildObservation` | `observe.ts#buildObservation` → `observe-views.ts#buildObservationContext` / `buildObservationTail` | includes `infrastructure.automation` (`projectAutomationView`), `infrastructure.power`, notices, alert fan-in | source-verified |
+| Automation desk slice | `observe-views.ts#projectAutomationView` | per asset: `conditionPct`, `serviceDue`, `wornOut`, `serviceCostCents`, `serviceDueDay`, `powerKw`, `powered`, `ruleKind`, `ruleBound`, `lastRun`; plus `catalog`, `lastNight` | source-verified |
+| Condition alerts | `observe-views.ts#buildObservationTail` alert fan-in `...automationAssetConditionAlerts(state)` | `AUTOMATION_SERVICE_DUE` / `AUTOMATION_ASSET_WORN_OUT` emitted to agents; enabling tool `service_automation` | source-verified |
+| Power alert | `lowGeneratorReserveAlert` appended to alert fan-in and `get_power_status` | `GENERATOR_LOW_RESERVE` with `refuel_generator` | source-verified |
+| Advisory notice structured tool | `observe-views.ts#buildObservationTail` notice mapping via `noticeEnablingTool` | `AUTOMATION_RULE_ADVISORY` not in `NOTICE_TOOL_BY_CODE` and emitted without `enablingTool` → passive (EC-F2) | source-verified |
+| `automationServiceObservation` callers | `registry/operations.ts` (status) and `observe-views.ts#projectAutomationView` | live, not test-only — **refuted** | source-verified |
+| `automationAssetConditionAlerts` callers | `registry/operations.ts` (status) and `observe-views.ts` alert fan-in | live — **refuted** | source-verified |
+| `lowGeneratorReserveAlert` callers | `registry/operations.ts` (`get_power_status`) and `observe-views.ts` tail | live — **refuted** | source-verified |
 
 ## Trace
 
-| Element | Record |
-|---|---|
-| Tool/schema | `get_automation_status` (order 78, `*`), `get_power_status` (order 80, `*`), `get_observation` (`observe` tool, order 0) which returns `buildObservation`. |
-| Registration/availability | `operationsToolEntries` and the observe group in `TOOL_REGISTRY`; all admitted; `get_observation`/status tools have no availability predicate. |
-| Handler | `operations.ts` status invokes; `src/farmbench/engine/observe.ts#buildObservation` -> `observe-views.ts` projections. |
-| Engine mutation | None. |
-| Scheduler/Night caller | Reads the Night-written `lastAutomationNight`, condition and power state. |
-| Persisted state/invariants | Reads `automationAssets`, `power`, `automation.rules`, `lastAutomationNight`; validates on persisted reads through the invariant hub (`assertLeverageState`, `assertAdvancedSystemsState`, `assertAutomationAndAnimalSeams`). |
-| Observation | `projectAutomationView`: rules, `ruleBound`, per-asset `conditionPct`, `serviceDue`, `wornOut`, `serviceCostCents`, `serviceDueDay`, `powerKw`, `ruleKind`, `linkedId`, hours, `enablingTool`, `lastRun`, `totalLoadKw`, `backupCapacityKw`, `loadWithinBackup`, `labour`, `maxAssets`, `lastNight`. Alerts: `AUTOMATION_SERVICE_DUE`, `AUTOMATION_ASSET_WORN_OUT`, `GENERATOR_LOW_RESERVE`. |
-| Ledger/NAV settlement | None (read-only). |
-| Exact source symbol | `src/farmbench/engine/observe-views.ts#projectAutomationView`; `src/farmbench/engine/automation-assets.ts#automationServiceObservation`, `#automationAssetConditionAlerts`; `src/farmbench/engine/power-system.ts#lowGeneratorReserveAlert`; `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`, `#NOTICE_TOOL_BY_CODE`. |
-| Evidence class | **source-verified**. |
+- **Public tools:** `get_automation_status`, `get_power_status`, plus `buildObservation` on every tick/agent turn.
+- **Handler/engine:** observation helpers read persisted `extendedSystems.automationAssets`, `state.automation`, `extendedSystems.power`, `extendedSystems.lastAutomationNight`.
+- **Alerts:** `automationAssetConditionAlerts`, `lowGeneratorReserveAlert`, `noticeEnablingTool` (`NOTICE_TOOL_BY_CODE` maps `AUTOMATION_SERVICE_DUE`/`AUTOMATION_ASSET_WORN_OUT` to `service_automation`).
+- **Exact symbols:** `automationServiceObservation`, `automationAssetConditionAlerts`, `projectAutomationView`, `lowGeneratorReserveAlert`, `noticeEnablingTool`, `buildObservation`.
+- **Evidence class:** source-verified.
 
-## Entity-specific checks
+## Note
 
-- **Prompt suspicion refuted.** `automationServiceObservation` and `automationAssetConditionAlerts` are not test-only: they are called by `projectAutomationView` (`observe-views.ts` line 2707) and by the alert fan-in (`automationAssetConditionAlerts(state)` at line 5080), which `buildObservation` returns. `lowGeneratorReserveAlert` is called in the same fan-in (line 5035) and by `get_power_status` (operations.ts line 1017). All three are production-reachable reads.
-- The condition alert id is day-scoped (`automation:condition:worn:<year>:<day>:<assetId>`) and carries the exact `service_automation` tool and the pro-rated price, so a repeated Night cannot silently duplicate it under a stable id.
-- `get_automation_status` and `projectAutomationView` disagree slightly: the tool has no `lastRun`, `ruleBound` or `maxAssets`, while the observation desk does (EC-F8).
-- `noticeEnablingTool` prefers an explicit `enablingTool` on the source, so the condition alerts' `service_automation` wins over the contradictory map entry; the map is only a fallback (EC-F7).
+`lat.md/providers.md:100` says `AUTOMATION_ASSET_WORN_OUT` maps to `buy_automation`; current source maps it to `service_automation` (EC-F5).
 
-## Findings
-
-- [EC-F8 (Low)](findings-and-fixes.md#ec-f8).
-- [EC-F7 (Low)](findings-and-fixes.md#ec-f7).
-
-Back to the [pack index](README.md).

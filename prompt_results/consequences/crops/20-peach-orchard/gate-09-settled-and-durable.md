@@ -1,59 +1,52 @@
 # Gate 9 — Settled and durable
 
-**Verdict: Partially functional.** Each posting is balanced and paired with a state
-guard; duplicate calls cannot double-post. The disposal loss is never recognised and
-no replay `onceKey` is used, so durability rests on state stamps alone.
+**Verdict: PASS (source-verified; runtime not re-probed).**
 
-## Posting ledger (source-verified, exact accounts)
+Every peach ledger line posts once, lot removal and structure release are idempotent against retries, and cash is always derived from the ledger. The only settlement weakness is that the refusal is not reflected in NAV (F3) and disposal can bypass a lien (F7).
 
-| Event | Memo | Debit | Credit | Once guard |
-|---|---|---|---|---|
-| Establish | `Perennial establishment: Peach orchard` | `equipment 60,000,000¢` | `cash 60,000,000¢` | no block / funds / field-free checks (`establishBlock:405-438`) |
-| Prune | `Dormant pruning: Peach orchard` | `labor 880,000¢` | `cash 880,000¢` | prune-season stamp (`pruneBlock:527-535`) |
-| Thin | `Fruit thinning: Peach orchard` | `labor 1,200,000¢` | `cash 1,200,000¢` | `lastThinYearIndex` (`thinFruit:585-587`) |
-| Harvest | none | — | — | one lot + field stamp + real-year row (`harvestBlock:977-1003`) |
-| Sale | `Perennial fruit sale: peach (FRUIT-F-001-2)` | `cash valueCents` | `crop_sales valueCents` | lot consumed (`sellPerennialFruitLot:1198-1225`) |
-| Disposal | `Perennial fruit disposal: peach (FRUIT-F-001-2)` | `losses 2,500¢` | `cash 2,500¢` | lot consumed (`disposePerennialFruitLot:1286-1309`) |
-| Removal | `Perennial block removal: peach on F-001` | `cash salvage` | `equipment salvage` | block/structure removed (`removeBlock:1417-1446`) |
+## Trace tuple
 
-All postings go through `postLedgerEntry` (`ledger.ts:150-214`), which enforces balance,
-safe-integer totals, a closed-period watermark and an optional `onceKey`. Cash balance is
-always recomputed as `accountBalanceCents(ledger, 'cash')` after each posting, so the
-finance cash field and the ledger cannot drift.
+- **Public tool / action and schema.** `establish_perennial_block`, `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `sell_perennial_fruit`, `remove_perennial_block`, plus refusal disposal.
+- **Registration and availability predicate.** `perennialBlockToolEntries` (`registry/perennial-blocks.ts:140`).
+- **Handler.** Engine functions post through `postLedgerEntry` (`src/farmbench/engine/ledger.ts`) and recompute `finance.cashCents = accountBalanceCents(ledger, 'cash')`.
+- **Engine mutation.** Ledger append + state maps in the same returned state object (atomic; guards run before any posting).
+- **Scheduler / Night caller.** None for settlement; wear writes NAV state only (no cash).
+- **Persisted state.** `state.ledger` (append-only), `state.finance.cashCents`, `state.structures`, `state.inventory`, `state.fields`, `state.extendedSystems.wellbeing.workedHoursToday`.
+- **Observation / alert.** `buildObservation` and `get_perennial_status` read the same post-state.
+- **Recovery action.** Disposal/removal post once; no compensating duplicate path.
+- **Buyer / disposal gate.** See gate 8.
+- **Ledger / NAV settlement.** Entries:
+  - Establish: `equipment` debit / `cash` credit `costCents`.
+  - Prune: `labor` debit / `cash` credit `acres × 22,000`.
+  - Thin: `labor` debit / `cash` credit `acres × 30,000`.
+  - Sale: `cash` debit / `crop_sales` credit `lot.valueCents`.
+  - Disposal: `losses` debit / `cash` credit 2,500.
+  - Removal: `cash` debit / `equipment` credit `salvageValueCents` (skipped when 0).
+- **Exact source symbols.** `postLedgerEntry`, `accountBalanceCents`, `consumeInventoryQuantity`, `establishBlock`, `applyBlockWork`, `sellPerennialFruitLot`, `disposePerennialFruitLot`, `removeBlock`, `perennialBlockValueCents`, `blockStructureId`.
+- **Evidence class.** source-verified.
 
-## Settlement invariants
+## Idempotence and duplicate guards
 
-- Debits equal credits for every line above; no mint on refusal paths (unchanged state
-  returned).
-- Sale posts once even on retry: first call removes the lot via
-  `consumeInventoryQuantity` (full quantity → filter out lot); second call →
-  `NO_SUCH_LOT`.
-- Disposal posts once by the same consumption rule.
-- Removal posts only when `salvageValueCents > 0`; same-year establishment + harvest
-  zeroes salvage and posts nothing (`:1384-1390,1417-1436`).
-- `computeNav` and `forcedLiquidationNav` both derive from the same `LedgerState` and
-  asset list; `scoreFarmRun` keeps opening and terminal bases side by side
-  (`scoring.ts:1291-1316`), so snapshots cannot select a different basis.
-- Year rollover: `lastPerennialHarvestYearIndex` and `lastPerennialRemovalYearIndex`
-  live on the field, not the block, so re-establishment cannot re-harvest or re-establish
-  in the same year (`harvestBlock:977-979`, `establishBlock:418-423`).
+| Duplicate / replay | Guard | Result |
+|---|---|---|
+| Establish twice | `field.perennialBlock !== undefined` → `PRECONDITION_FAILED` | no second block/structure/ledger |
+| Establish after harvest in same crop year | `field.lastPerennialHarvestYearIndex === clock.yearIndex` | `PRECONDITION_FAILED` |
+| Establish after removal in same crop year | `field.lastPerennialRemovalYearIndex === clock.yearIndex` | `PRECONDITION_FAILED` |
+| Prune twice in one season | `lastPruneSeasonStartYear(block) === pruneSeasonStartYear` | `PRECONDITION_FAILED`, no ledger |
+| Thin twice in one crop year | `block.lastThinYearIndex === clock.yearIndex` | `PRECONDITION_FAILED`, no ledger |
+| Harvest twice in one crop year | `field.lastPerennialHarvestYearIndex === clock.yearIndex`; history; lot id | `ALREADY_HARVESTED` / `PRECONDITION_FAILED`, one lot max |
+| Sell twice | `consumeInventoryQuantity` removes lot | second `NO_SUCH_LOT` |
+| Dispose twice | lot removed | second `NO_SUCH_LOT` |
+| Remove twice | `field.perennialBlock === undefined` | `NO_PERENNIAL_BLOCK` |
+| Retry after rejected capacity gate | gate returns before engine call | no state mutation |
 
-## Durability defects
+## NAV settlement
 
-1. **P13 (Medium)** — at removal only `salvageValueCents` is credited to `equipment`;
-   the difference `navBasisCents − salvageValueCents` (wear and same-year charge) is
-   never posted as a disposal loss. The ledger's equipment balance therefore remains
-   above the realised asset basis even though NAV correctly releases the structure.
-   Exact fix: post `equipment_disposal_loss` debit / `equipment` credit for that
-   difference in `removeBlock` before the structure filter.
-2. **No `onceKey` (Low, source-verified)** — none of the seven postings passes the
-   fifth `postLedgerEntry` argument, so replay safety is entirely state-derived. Any
-   future caller that rebuilds state without the guards could double-post; the current
-   named duplicates are all guarded.
-3. **P8 (Medium)** — a skipped bearing year has no ledger line and no immediate history
-   row; the later backfill writes history without any settlement, which is correct
-   ("marker is not a charge") but leaves the year unrecorded until a later harvest.
+- The block's value lives in the `structures` bucket via `PERENNIAL-<fieldId>`; holding NAV uses `resaleValueCents` (after condition wear) and forced NAV applies the 0.5 `structures` haircut.
+- Removal returns only `structure.resaleValueCents` (same-year harvest clawback branch is unreachable for peach, F15) and deletes the structure; no cash is minted above the carried asset.
+- Inventory NAV sums `lot.valueCents` and subtracts `refusedLotNavHaircutCents`; **F3** means a refused `sample` lot is not written down until disposal removes it.
+- No double-post path was found in source: ledger lines are append-only and every mutation recomputes cash from the ledger.
 
-**Technical support:** partially functional. **Economic:** cash, receivables and NAV
-reconcile once for every live posting; the unrecognised equipment disposal basis is the
-remaining accounting gap.
+## Caveats
+
+- F3 (refused lot invariance), F7 (lien bypass on disposal), F15 (establish→remove within 30 days returns full cost), F4 (advisory history eviction can change future settlement through the factor).

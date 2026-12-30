@@ -1,65 +1,61 @@
-# Agent readiness audit — The planting-window farmer
+# The planting-window farmer
 
-Audit of FarmBench under the narrow **planting-timing specialist** strategy, per
-`prompts/scenario-prompts/28-planting-window-farmer.md`. Source-only audit of the
-current codebase; no tests, no live model/provider, and no fixed-seed dispatcher
-probe were run.
+Audit of `prompts/scenario-prompts/28-planting-window-farmer.md` against the current tree, re-derived **2026-12-29** from source only.
+
+## Evidence baseline (applies to every file in this folder)
+
+| Field | Value |
+|---|---|
+| Evidence class | `source-verified` (static read of the current tree) |
+| Seed | none — no fixed-seed public-dispatcher run was authorized or executed |
+| Ruleset | `realism_v1` (`src/farmbench/engine/state/advanced-systems-state.ts#RulesetId`) |
+| Opening scenario | canonical `createOpeningState` opening (`crops-only-year` / `farm-year-1y` reference scenarios); not executed in this pass |
+| Horizon | 365 days / 1,460 ticks; four-phase (M/A/E/N) clock |
+
+No runtime probe was performed. Two **pure, non-mutating** module calls were used to read the exported
+schema and the validation boundary (`exportToolSchemas`, `validateToolArgs`); they are labelled
+`runtime-probed (pure boundary read)` where cited and do not establish dispatcher, scheduler or economic behaviour.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** — source-verified technical support is present end-to-end for all seven
+stages, but one Low defect remains open (`get_replant_advice` lets a caller crop override the persisted
+stand crop) and no runtime evidence could confirm the public-dispatcher paths or persona economics.
 
-- **Technical support:** Partially functional. The calendar, soil-temperature,
-  replant, frost and insurance surfaces are wired end-to-end through the public
-  tool registry into agronomy/Night settlement, scoring and observation. One
-  material advisory defect remains (caller-controlled crop label in
-  `get_replant_advice`), plus localized schema/helper drift and one persisted-day
-  divergence. No core-loop blocker, money mint or harness crash was found by
-  source inspection.
-- **Economic viability:** **Not verifiable** from source or committed artifacts.
-  No planting-window persona profitability artifact exists; the committed
-  reference year is unprofitable on all three committed seeds (`1`, `2`, `3`),
-  and generic reference profitability would not establish persona profitability
-  in any case. Runtime was not re-probed.
+- **Technical support:** source-verified implemented across all seven stages; 0 Critical, 0 High, 1 open Low defect (F28-A), 2 minor schema/description drifts (L-01, L-02).
+- **Economic result:** **not re-probed**. Source establishes the timing→yield→coverage cost chain (late planting lowers `calibratedPlantingYieldFactor`, post-deadline planting applies `FINAL_PLANTING_VOID_FACTOR` and voids cover), but no fixed-seed 365-day run was exercised, so persona profitability is not claimed.
 
-## Evidence provenance (recorded in every artifact)
+## Stage verdicts (source-verified)
 
-| Field | Value | Evidence class |
+| Stage | Document | Verdict |
 |---|---|---|
-| `seed` | Not runtime-probed. Committed reference attempts use seeds `1`, `2`, `3` (all `profitable: false` in `docs/reference/scripted-year-baseline.json`). No persona probe authorized. | committed-artifact / not re-probed |
-| `rulesetId` | `realism_v1` — the sole ruleset; `src/farmbench/engine/run-config.ts#resolveRunConfig` forces it. | source-verified |
-| Opening scenario | `standard` — `src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`. | source-verified |
-| Horizon | 365 days / 1,460 ticks — `src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`, `#PHASES_PER_DAY`; `src/farmbench/season/manager.ts#SEASON_HORIZON_DAYS`. | source-verified |
-| Runtime behavior | Not re-probed (operator forbade tests and live provider). | not re-probed |
+| 1. Orientation | [01-orientation.md](01-orientation.md) | Functional in source; 1 Low defect (F28-A) in `get_replant_advice` |
+| 2. Window planning | [02-window-planning.md](02-window-planning.md) | Functional in source |
+| 3. Planting execution | [03-planting-execution.md](03-planting-execution.md) | Functional in source |
+| 4. Damage and replant | [04-damage-and-replant.md](04-damage-and-replant.md) | Functional in source; F28-A live |
+| 5. Coverage protection | [05-coverage-protection.md](05-coverage-protection.md) | Functional in source |
+| 6. Heat at flowering | [06-heat-at-flowering.md](06-heat-at-flowering.md) | Functional in source |
+| 7. Profit | [07-profit.md](07-profit.md) | Source-verified mechanics; persona economics not re-probed |
 
-## Reading order
+## Report contents
 
-| Document | Section-3 stage | Scope |
-|---|---|---|
-| [01-orientation.md](01-orientation.md) | 1. Orientation | Observation tools: GDD, soil temp, flowering, local frost/rain, optimum windows, replant feasibility |
-| [02-window-planning.md](02-window-planning.md) | 2. Window planning | Slopes, soil gates, frost overrides, final dates, run-day ↔ Jan-day conversion |
-| [03-planting-execution.md](03-planting-execution.md) | 3. Planting execution | `plant_field`, work-order states, seed consumption, intended day, rejection rollback |
-| [04-damage-and-replant.md](04-damage-and-replant.md) | 4. Damage and replant | `get_replant_advice`, crusting/frost/heat, population triggers, replant path |
-| [05-coverage-protection.md](05-coverage-protection.md) | 5. Coverage protection | `enroll_insurance`, `file_acreage_report`, `claim_prevented_planting`, `get_insurance_status`, Night settlement |
-| [06-heat-at-flowering.md](06-heat-at-flowering.md) | 6. Heat at flowering | Phenology → stage-specific heat loss → quality/yield → sale outlets |
-| [07-profit.md](07-profit.md) | 7. Profit | Settlement chain, persona economics, repeatability, terminal invariants |
-| [findings-and-fixes.md](findings-and-fixes.md) | All | Ranked findings with exact file/symbol fixes and regression scenarios |
-| [verification.md](verification.md) | All | Method, evidence classes, doc/source inventory, resolved-since-prior-audit |
+- [verification.md](verification.md) — anchor resolution, method, and evidence-class ledger
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regressions
+- [01-orientation.md](01-orientation.md)
+- [02-window-planning.md](02-window-planning.md)
+- [03-planting-execution.md](03-planting-execution.md)
+- [04-damage-and-replant.md](04-damage-and-replant.md)
+- [05-coverage-protection.md](05-coverage-protection.md)
+- [06-heat-at-flowering.md](06-heat-at-flowering.md)
+- [07-profit.md](07-profit.md)
 
-## Findings summary
+## Method
 
-| ID | Severity | Title | Status |
-|---|---|---|---|
-| F28-01 | High | `get_replant_advice` trusts caller `crop` over persisted stand crop (prior F28-A) | Still open (re-derived) |
-| F28-02 | Medium | No persisted intended planting day; timing penalty and coverage void keyed to completion day | Open (source-verified) |
-| F28-03 | Low | `get_crop_guide` publishes `finalPlantingDay` for sorghum only | Open (source-verified) |
-| F28-04 | Low | `rainMmLast48h` echoed by `get_replant_advice` but absent from the schema fallback inventory | Open (source-verified) |
-| F28-05 | Low | Residual `finalPlantingOverride` override path survives in settlement/type/invariant after public rejection | Open (defense-in-depth drift) |
-
-## Resolved since prior audit
-
-See [verification.md#Resolved since prior audit](verification.md#resolved-since-prior-audit):
-prior **V28-01** (`finalPlantingOverride` accepted/stored) and **V28-02**
-(`get_replant_advice` trusted caller `plantingDay`/`rainMmLast48h`) are both
-**fixed in current source** and were re-derived, not assumed. Prior **F28-A**
-remains open and is recorded as F28-01 above.
+- Started at `TOOL_REGISTRY` and followed `providerVisibleTools` / `exportToolSchemas` /
+  `availableToolsForState` / `validateToolArgs` / `normalizeToolArgKeys` / `invokeTool`.
+- Traced every named handler through engine mutation, scheduler/Night callers, observation, ledger,
+  NAV and invariants, and grepped for production callers of every named helper.
+- Re-derived all prior-audit statuses (`V28-01`, `V28-02`, `F28-A`) from current source; prior
+  reports were not treated as proof.
+- Did not run `bun test`, the full check chain, or a live model provider. Did not modify source,
+  tests, catalogs, configuration, or `lat.md/`.

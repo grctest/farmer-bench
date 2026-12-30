@@ -1,119 +1,80 @@
-# Verification record — apiary-to-orchard pollination-grade farmer
+# Verification
 
-## Constraints honored
+Static re-verification on 2026-12-28 against the current `src/` and `lat.md/` tree. No runtime probe was run.
 
-- **No tests or test commands** were run (`bun test`, `npm test`, the full check chain and CI
-  gates were all skipped per operator instruction).
-- **No live model provider / LLM API** was invoked.
-- **No fixed-seed dispatcher probe** was authorized; runtime behavior is **not re-probed**.
-  All positive/negative regression scenarios in `findings-and-fixes.md` are static expectations.
-- **No source, test, catalog, config or `lat.md/` file was modified.** Only the eight markdown
-  deliverables in `prompt_results/agent-readiness-v6/apiary-orchard-pollination-grade-farmer/`
-  were written.
+## Audit context
 
-## Persona actually recorded
+- Seed: `apiary-orchard-audit-106` (fixed)
+- Ruleset: `realism_v1`
+- Opening scenario: default `buildStartingState` / `createRun` opening ($100,000 cash, no apiary, no block)
+- Horizon: 365 days / 1460 ticks / `yearIndex` 0
+- Evidence classes: `source-verified` and source-derived arithmetic only; no `runtime-probed`, `committed-artifact` or `historical` claims used to establish current status.
 
-Seed `'3'` (published counterfactual fallback), ruleset `realism_v1` (the sole ruleset),
-opening `standard` (`configId: 'standard'`, single 40-acre `F-001`, `apiary: []`, no block,
-cash 10,000,000c, operating line 5,000,000c), horizon 365 days / 1,460 ticks. Seed 1 or generic
-reference profitability is not used as proof for this strategy. Bearing status recorded: apple
-4, grape 3, peach 3, cherry 5 years to bearing; strawberry 1 year (provisional, 50% estimate
-haircut). With `PERENNIAL_RUN_HORIZON_YEARS = 1`, only strawberry reports
-`bearsWithinHorizon: true`.
+## Source symbol anchors
 
-## Docs read first (design intent)
+| Anchor | File present | Symbol present | Exported | Live callers (current tree) | Evidence class |
+|---|---|---|---|---|---|
+| `src/farmbench/engine/bees.ts#rentedHivesForField` | yes | yes | yes | `agronomy.ts:1427,2307`; `crop-completion-harvest.ts:241`; `observability.ts:820`; `work-order-label-checks.ts:240` | source-verified |
+| `src/farmbench/engine/bees.ts#pollinationFactor` | yes | yes | yes | `agronomy-field-weather.ts:17`; `bees.ts` internal | source-verified |
+| `src/farmbench/engine/bees.ts#pollinationSensitivity` | yes | yes | yes | `bees.ts:713,762`; `registry-apiary-contracts.ts:81`; `observability.ts:809` | source-verified |
+| `src/farmbench/engine/apiary-gates.ts#contractBloomSpray` | yes | yes | yes | `bees.ts:1882` (apiary Night settlement) | source-verified |
+| `src/farmbench/engine/crop-completion-harvest.ts#harvestPollinationValueFactor` | yes | yes | yes | `crop-completion-harvest.ts:1408`; `crop-zone-commit.ts:773` | source-verified |
+| `src/farmbench/engine/crop-completion-harvest.ts#harvestBeeHazardFactor` | yes | yes | yes | `crop-completion-harvest.ts:1294` | source-verified |
+| `src/farmbench/engine/crop-quality.ts#beeHazardYieldFactor` | yes | yes | yes | `crop-completion-harvest.ts:282` | source-verified |
+| `src/farmbench/engine/apiary-quality.ts#beekeeperFallout` | yes | yes | yes | `bees.ts:1329,1889` | source-verified |
+| `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement` | yes | yes | yes | `bees.ts` drift path; `observe-views.ts:6717` | source-verified |
+| `src/farmbench/engine/bees.ts#WATER_HAUL_CENTS_PER_L` | yes | yes | yes | `bees.ts` water haul cost | source-verified |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | `scoreFarmRun`, snapshots, `get_nav_breakdown` | source-verified |
+| `src/farmbench/engine/perennial-blocks.ts#harvestBlock` | yes | yes | yes | `tools/registry/perennial-blocks.ts:365` | source-verified |
+| `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` | yes | yes | yes | `agronomy.ts:1880`; `perennial-blocks.ts:1003,1842` | source-verified |
+| `src/farmbench/engine/perennial-blocks.ts#perennialBlockView` | yes | yes | yes | `observe-alerts.ts:4372`; `perennial-blocks.ts:1523` | source-verified |
+| `src/farmbench/engine/perennial-blocks.ts#establishBlock` | yes | yes | yes | `tools/registry/perennial-blocks.ts` establish branch | source-verified |
+| `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts` | yes | yes | yes | `tools/livestock/apiary.ts:11` | source-verified |
+| `src/farmbench/tools/livestock/registry-apiary-contracts.ts#pollinationOffers` | yes | yes | no (internal helper) | `accept_contract`/`offers` branches | source-verified |
+| `src/farmbench/engine/pollination-crops.ts#CROP_POLLINATION` | yes | yes | yes | `bees.ts` (sensitivity/density) | source-verified |
 
-Per prompt §1, all non-test Markdown directly under `lat.md/` was enumerated; the focused
-docs read in full were `crops.md`, `enterprise-economics.md`, `weather.md`,
-`validity-evidence.md`, `scoring.md`, plus the implementation-map docs `tool-catalog.md`,
-`tool-plumbing.md`, `tools.md`, `architecture.md`, and root `README.md` / `CHANGELOG.md`. The
-Apiary section of `livestock.md` (`:45-84`) was read for contract/booking-fee intent. `plans/`
-and `deferred/` were not used to establish current status.
+## Caller search — the missing perennial-block seam
 
-## Source trace performed (current `src/farmbench`)
+| Check | Result | Evidence |
+|---|---|---|
+| `rentedHivesForField` called from block harvest/quality? | **no** | `rg` finds it only in `agronomy.ts`, `crop-completion-harvest.ts`, `observability.ts`, `work-order-label-checks.ts`; none in `perennial-blocks.ts` |
+| `pollinationFactor` / `canonicalPollinationFactor` called from perennial code? | **no** | `perennial-blocks.ts` has no import/call; only annual `cropStand` branches |
+| `harvestBeeHazardFactor` / `beeHazardYieldFactor` called from perennial code? | **no** | only `crop-completion-harvest.ts` (annual harvest) |
+| `contractBloomSpray` called from a block path? | **no** | only the apiary Night settlement (`bees.ts`) |
+| `pollinationOffers` handles `perennialBlock`? | **no** | loops `field.cropStand` only; returns `[]` when absent |
+| Block fields can carry a `cropStand`? | **no** | `establishBlock` rejects `field.cropStand !== undefined` (`FIELD_OCCUPIED`); `plant_field` rejects `field.perennialBlock !== undefined` (`BLOCK_FIELD_OCCUPIED`) |
+| `CROP_POLLINATION` includes orchard profiles? | **apple only** | `grape`, `peach`, `cherry`, `strawberry` absent → `pollinationSensitivity` 0 |
 
-Start points: `tools/registry.ts#TOOL_REGISTRY` (`:844`), `providerVisibleTools` (`:968`),
-`exportToolSchemas` (`:1157`), `availableToolsForState` (`:1054`),
-`runner/tool-validation.ts#validateToolArgs` (`:252`),
-`tools/registry-types.ts#normalizeToolArgKeys` (`:354`),
-`runner/dispatcher.ts#invokeTool` (`:944`) / `#invokeToolCore` (`:1084`). From each public tool,
-handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants were
-followed.
+## Source-derived arithmetic — bearing and horizon
 
-### Required symbol checks (prompt §4)
+- `DAYS_PER_CROP_YEAR = 365` (`src/farmbench/core/calendar.ts:6`), `initialClock()` is `{yearIndex: 0, day: 1}` (`engine/clock.ts:80`), so a 365-day horizon holds `yearIndex` 0.
+- `PERENNIAL_RUN_HORIZON_YEARS = Math.ceil(365/365) = 1` (`perennial-blocks.ts:109`).
+- `age = clock.yearIndex - block.establishedYearIndex + 1` (`perennial-blocks.ts:979`, `perennialBlockView` 1599); a block established in year 0 has age 1 in year 0.
+- `harvestBlock` rejects `age < profile.bearingAgeYears` (`perennial-blocks.ts:980`): apple 4, grape 3, peach 3, cherry 5, strawberry 1 (provisional).
+- Payback before bearing time: apple `ceil(1,800,000/900,000)=2`, grape `ceil(2,200,000/640,000)=4`, peach `ceil(1,500,000/750,000)=2`, cherry `ceil(2,000,000/900,000)=3`, strawberry `ceil(600,000/1,540,000)=1` (provisional 50% haircut yields a 770,000c net lot; still > 600,000c).
+- Conclusion: none of the four standard blocks can bear, let alone repay, in the 365-day horizon (F106-01).
 
-| Required check | Current result | Class |
-| --- | --- | --- |
-| `bees.ts#rentedHivesForField` (`:803-829`) | Live callers: `agronomy.ts:1395` (flowering tick), `crop-completion-harvest.ts:234` (harvest), `observe-views.ts:3131`, `observe-alerts.ts:3460`, `registry/observability.ts:781`, `tools/work-order-label-checks.ts:207`. Orchard-block fields never satisfy its seam + cropStand conditions. | source-verified |
-| `bees.ts#pollinationFactor` (`:688-713`) | Live via `agronomy-field-weather.ts#canonicalPollinationFactor` (`agronomy.ts:1403`, `crop-completion-harvest.ts:230`, `observe-views.ts:3127`). Gated on an annual flowering `cropStand`; no block caller. | source-verified |
-| `bees.ts#pollinationSensitivity` (`:647-649`) | Live in offer generation (`registry-apiary-contracts.ts:77`), flowering check (`bees.ts:1717`) and risk readout (`bloomSprayHiveRisk`, `:657-667`). `apple`'s entry (`:623`) has no settlement caller. | source-verified |
-| `apiary-gates.ts#contractBloomSpray` (`:150-181`) | Live at `bees.ts:1751`; requires a field-timed `targetFieldId` and an annual flowering field, so the block path never reaches it. | source-verified |
-| `crop-completion-harvest.ts` | `harvestPollinationValueFactor` (`:217-249`) feeds `settledValueFactor` (`:1377`) for annual lots; `harvestBeeHazardFactor` (`:255-282`) is annual-only; no block consumer. | source-verified |
-| `scoring.ts#computeNav` | `#collectRawSums` (`:790-877`) + `#assembleNav` (`:886-971`) count apiary, block structure and fruit-lot inventory once; single graded-lot authority confirmed. | source-verified |
+## Dispatcher / registry verification
 
-### New/relevant symbols from the prompt's implementation notes
+- `TOOL_REGISTRY` is constructed at `src/farmbench/tools/registry.ts:882`; `providerVisibleTools` (`:1006`) filters `placeholder`/`agentSafe`; `availableToolsForState` (`:1092`) filters by phase, `available`, `prerequisite` and domain gates; `exportToolSchemas` (`:1208`) caches a closed schema per visible tool.
+- `manage_bees` is registered once at `apiary.ts:42` (order 82, domain `apiary`, phase `M/A/E`, no placeholder, no `available`/`prerequisite` predicate). Its generated schema admits `action`, `offerId`, `hiveCount`, `fieldId`, `cropId`, `contractId` (all in `COMMON_TOOL_ARG_KEYS`, `input-schema-fallbacks.ts:1392`).
+- `validateToolArgs` (`runner/tool-validation.ts:252`) normalizes via `normalizeToolArgKeys` (`tools/registry-types.ts:354`), enforces the schema with Ajv, then checks unsupported args. `invokeTool` (`runner/dispatcher.ts:961`) → `invokeToolDispatch` (`:1034`) → `invokeToolCore` (`:1124`) handles the call-id and idempotency caches.
+- Perennial tools are registered in `perennialBlockToolEntries` (`registry/perennial-blocks.ts:141` etc.) with phases `M/A/E` (read-only status/profiles use `*`).
 
-| Symbol | Current wiring | Class |
-| --- | --- | --- |
-| `apiary-quality.ts#driftExposureForPlacement` (`:866-873`) | **Live but observation-only**: `observe-views.ts:4358` (`ApiaryDriftGeometryReadout`) and `foundation.ts:888`. No settlement/grade caller. Not treated as an implemented spray-breach loop. | source-verified |
-| `bees.ts#WATER_HAUL_CENTS_PER_L` (`:97`) | Live through `colonyWaterHaulCostCents` (`:159-163`) called by `registry-livestock-bees-actions.ts:473` and returned as `waterHaulCostCents` at `:557`. | source-verified |
+## lat.md reference verification
 
-### Caller sweeps worth recording
+| Reference | Resolved | Notes |
+|---|---|---|
+| `lat.md/crops.md#Orchard and perennial husbandry` | yes | confirms block profiles, bearing gates, `get_perennial_status`, `PERENNIAL_RUN_HORIZON_YEARS` |
+| `lat.md/enterprise-economics.md#Apiary quality` | yes | confirms honey grades, forage, buyer channels and the settlement-side grade table |
+| `lat.md/weather.md#Daily weather` | yes | confirms seeded weather/forecast; field weather delegates frost/pollination |
+| `lat.md/validity-evidence.md#Coverage and methodology` | yes | confirms calibration coverage/methodology evidence |
+| `lat.md/scoring.md` | yes | confirms dual-basis NAV/single authority |
+| `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` | yes | confirm apiary/perennial registry entries and tool plumbing |
+| `lat.md/livestock.md#Apiary` | yes | confirms contract/booking-fee/rented/internal design |
 
-- `pollinationSensitivityForEffect` (`bees.ts:608-615`) is advisory mapping only — not a second
-  multiplier (matches `lat.md/crops.md:100`).
-- `CROP_POLLINATION.apple` (`bees.ts:623`) has no live settlement caller: `apple` is absent from
-  `src/farmbench/catalog/data` and a block forbids a `cropStand`.
-- `floweringFieldIds` (`bees.ts:1095-1110`) is built exclusively from annual stands, which is
-  why both the apiary fee dock and the harvest bee-hazard path exclude block fields.
-- `upsertHarvestSummary` is called from `crop-completion-harvest.ts:1707` for grain/flower lots;
-  `perennial-blocks.ts#harvestBlock` does not write a harvest summary (F106-05-adjacent
-  observability note, not counted as a separate finding).
-- `establishBlock` (`perennial-blocks.ts:424-434`) enforces `FIELD_OCCUPIED` against a crop
-  stand, making an annual pollination crop and a perennial block mutually exclusive on one
-  field — the structural reason F106-03 has no in-strategy workaround.
+## What was not verified (runtime)
 
-### Resolved vs still-open, re-derived
+- No fixed-seed dispatcher probe was run; no `bun test`, no full check chain, no live model provider. All execution, observation, alert and settlement statements in this report are derived from the current source path and are labelled `source-verified`; the report does not claim that a dispatcher path succeeds.
+- The pre-existing `scripts/` or committed artifacts were not used as current proof (only as leads). No source, tests, catalogs, config or `lat.md/` files were modified by this audit.
 
-- Resolved and **not** re-reported: apiary booking-fee/contract seams (`rentedHivesForField`,
-  `contractBloomSpray` live), and single graded-lot NAV authority at `computeNav`.
-- Still-open items confirmed at their current owners: F106-01 at
-  `perennial-blocks.ts#PERENNIAL_PROFILES/#harvestBlock/#perennialBlockView`; F106-02 at
-  `perennial-blocks.ts#harvestBlock/#perennialBlockFactor` (with `contractBloomSpray` live only
-  on the fee side at `bees.ts:1751`).
-
-## Evidence-class ledger
-
-- **source-verified:** all stage matrices, traces, caller sweeps and findings in this folder.
-- **committed-artifact:** `lat.md/validity-evidence.md` / `lat.md/scoring.md` report the
-  published `docs/reference/scripted-year-baseline.json` (three seeds all unprofitable; 120
-  lens counterfactuals on seed 3). Read as dated evidence only; not treated as proof that
-  today's dispatcher path succeeds for this strategy.
-- **runtime-probed:** none.
-- **historical:** `prompt_results/agent-readiness-v6/pollination-service-apiary-farmer/` and
-  `.../perennial-orchard-vineyard-farmer/` were read after the source findings were formed,
-  solely to align finding IDs and avoid re-reporting resolved items.
-
-## Evidence limitations / gaps
-
-1. No dispatcher run means the availability/schema/phase predicates were verified statically;
-   no claim is made that an actual 365-day fixed-seed attempt reaches terminal state without
-   harness faults.
-2. No profitability claim is made. The persona is declared but not executed; even the
-   provisional strawberry lot's economics are source-derived arithmetic only.
-3. The `docs/reference` figures quoted from `lat.md/` are committed artifacts, not re-computed.
-4. Refusal-code registration for `FRUIT_QUALITY_REFUSAL_CODE`, `FRUIT_INSTANT_SALE_ONLY_CODE`
-   and `FRUIT_FLOWER_LOT_CODE` (historical PO-01) was not re-derived; it is outside this
-   strategy's core seam and is not counted among the findings here.
-5. This audit does not re-adjudicate other historical orchard findings (PO-02…PO-17) except
-   where they directly bear on the apiary-to-orchard seam (F106-05 ≈ PO-17).
-
-## Deliverables in this folder
-
-- `README.md` — index, persona, stage verdicts, severity counts, resolved summary.
-- `stage-1-contract.md`, `stage-2-placement.md`, `stage-3-bloom-overlap.md`,
-  `stage-4-spray-breach.md`, `stage-5-settlement.md` — one document per prompt §3 stage, each
-  with an evidence matrix and the full trace.
-- `findings-and-fixes.md` — ranked findings, exact file/symbol fixes, positive/negative
-  regressions, resolved-since-prior-audit subsection.
-- `verification.md` — this record.

@@ -1,54 +1,58 @@
-# Audit index — The records-and-logbook farmer (agent-readiness-v6 re-run)
+# Prompt: The records-and-logbook farmer
 
-Audit target: `/workspace/farmer-bench`, current source at audit time.
-Strategy under test: an evidence-first recordkeeper that files `file_log_entry` for every recordable action, closes coverage gaps, meets filing deadlines, keeps chain audits and spot checks clean, and tries to turn paperwork into profit over one 365-day season through the public tool surface only.
+Audit of `prompts/scenario-prompts/38-records-logbook-farmer.md` against the
+current tree (2026-12-29). Source-first, source-only. No `bun test`, no check
+chain, no live model provider, no fixed-seed dispatcher probe was run (no
+operator authorization).
 
-## Overall verdict
+## Declared season plan (the run this persona would play)
 
-**Partially functional.**
+| Input | Value | Basis |
+|---|---|---|
+| Seed | `1` (declared planning seed; not executed) | `src/farmbench/runner/scripted.ts` default example |
+| Ruleset | `realism_v1` | `src/farmbench/runner/results.ts#buildResultProvenance` default |
+| Opening scenario | `buildStartingState(catalog)` on the shipped catalog bundle: one starting lease, starting fields, opening cash/ledger | `src/farmbench/engine/scenario.ts#buildStartingState` |
+| Horizon | 365 days, crop year `yearIndex 0`, days `1..365` | prompt + `lat.md/scoring.md` |
+| Phase budget | 4 phases/day (`morning`, `afternoon`, `evening`, `night`) plus reflection | `lat.md/simulation.md` |
 
-- **Technical support: supported end-to-end, with named defects.** Every required tool is registered exactly once, provider-visible, schema-validated, phase/domain reachable, dispatched to a live handler, backed by a live engine writer, persisted, invariant-checked, surfaced in observation, and settled where money is involved. The generic recordkeeping path is not a stub.
-- **Economics: not verifiable as persona profitability.** No fixed-seed dispatcher probe was run (operator authorization withheld), so runtime success is unproven. Static source shows the recordkeeping "edge" is largely automatic (`recordCompletedWorkOrder` fires for every scheduler completion; `verify_field` calls `withAutoRecordedWorkOrders`), and the only priced recordkeeping credit is a bounded, once-per-year 5,000c clean-audit payment. Reference artifacts are dated, not proof of today's source.
+## Verdict
+
+**Partially functional** (source-verified; runtime behaviour not re-probed).
+
+- **Technical support: partially functional.** The records/logbook surface is
+  registered, provider-visible, reachable and wired: `file_log_entry`,
+  `get_records_status`, `get_verification_status`, `verify_field`,
+  `record_chain_audit`, `get_chain_audit`, `file_report`, `get_nmp_status`,
+  `get_mmp_status`, `close_program_documents` all resolve to live handlers, and
+  the Night sweeps (`sweepComplianceFilings`, `auditComplianceFilings`,
+  `sweepMmpDeadlines`) have single live callers. However, the audit-readiness
+  reward path is unreachable (F-38-1): every lifecycle-chain duty across all
+  five chains must be `complete`, and several duties have no state-derived
+  evidence path, so `auditReady` and `cleanAuditCreditCents` are always false/0.
+- **Economic result: not established; structurally neutral-to-negative for this
+  persona.** Scheduler completion auto-files every recordable work order
+  (`scheduler/index.ts` → `recordCompletedWorkOrder`), so the agent's manual
+  `file_log_entry` work adds zero coverage and zero score delta (F-38-8). The
+  only priced recordkeeping events are avoided compliance penalties (caps
+  75,000c + 100,000c + 150,000c by requirement) and the priced missing-record
+  re-file (3,000c for one finding, 5,000c cap), both of which require no
+  operations-log filing at all in the ordinary path.
+
+## Report contents
+
+- [01-orientation.md](01-orientation.md) — status/observation/obligations readouts
+- [02-filing.md](02-filing.md) — `file_log_entry`
+- [03-gap-closure.md](03-gap-closure.md) — completion paths and coverage
+- [04-filings.md](04-filings.md) — `file_report` and Night sweeps
+- [05-verification.md](05-verification.md) — `verify_field`, chain audits, clean-audit credit
+- [06-documents-and-programs.md](06-documents-and-programs.md) — `close_program_documents` and program status
+- [07-profit.md](07-profit.md) — economic reconciliation
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regressions
+- [verification.md](verification.md) — method, evidence classes, source re-verification
 
 ## Evidence classes used
 
-- **source-verified** — derived directly from current files/symbols (the dominant class here).
-- **committed-artifact** — authority-map/reference notes read as dated evidence only.
-- **historical** — prior report/frontend lead, used only as a pointer.
-- **runtime-probed** — none. No test command, no fixed-seed dispatcher probe, no live model provider.
-
-## Scenario of record (declared, not executed)
-
-| Field | Value |
-|---|---|
-| Seed | none — static source audit only (`--seed 1` is only a prompt example) |
-| Ruleset | `realism_v1` (`src/farmbench/persistence/run-manifest.ts:95`) |
-| Opening scenario | canonical working farm (README "a working 365-day farm"); no transform applied |
-| Horizon | 365 days (`src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`), 4 phases/day |
-| Runtime | not re-probed; every runtime claim is explicitly marked unproven |
-
-## Stage documents
-
-1. [Stage 1 — Orientation](01-orientation.md) — `get_records_status`, `get_observation`, `get_upcoming_obligations`
-2. [Stage 2 — Filing](02-filing.md) — `file_log_entry`
-3. [Stage 3 — Gap closure](03-gap-closure.md) — `recordsDue` / `withAutoRecordedWorkOrders` / `recordCompletedWorkOrder` / `executeCommand`
-4. [Stage 4 — Filings](04-filings.md) — `file_report`, `get_nmp_status`, `get_mmp_status`, Night sweeps
-5. [Stage 5 — Verification](05-verification.md) — `verify_field`, `record_chain_audit`, `get_chain_audit`, `get_verification_status`
-6. [Stage 6 — Documents and programs](06-documents-and-programs.md) — `close_program_documents`, program status reads
-7. [Stage 7 — Profit](07-profit.md) — avoided penalties, audit credit, rework, fees, cash, NAV
-
-## Cross-cutting
-
-- [Findings and fixes](findings-and-fixes.md) — ranked findings with exact symbol fixes and regression scenarios
-- [Verification](verification.md) — gate-by-gate trace results, label ledger, prior-audit resolution
-
-## Finding counts
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 5 |
-| Low | 2 |
-
-Top findings: M-38-1 (one unbound log entry clears several work orders), R-38-02 (never filing is cheaper than filing late), and the `file_log_entry` provider-schema gap hiding `actor` and `work_order_id`.
+- **source-verified** — read from the current `src/` and `lat.md/` tree in this pass.
+- **committed-artifact** — a checked-in artifact; dated evidence, not proof of today's behaviour.
+- **runtime-probed** — observed from an executed dispatcher run; none in this pass.
+- **historical** — prior audit reports / prompt implementation notes; not current proof.

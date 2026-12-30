@@ -1,37 +1,58 @@
-# Stage 5 — Exit and clawback (conservation easement)
+# Stage 5 — Exit and clawback
 
-Verdict: **Partially functional** [source-verified].
+**Question:** does `terminateLandEnterprise` restore croppable acres and debit the published `EARLY_EXIT_CLAWBACK_SHARE` once, is a duty breach consequential rather than notice-only, and can the same acres be re-enrolled for a double payment?
 
-`terminateLandEnterprise` (`land-enterprises.ts:379-474`) restores the field (deletes `enterpriseUse` and `enrolledAcres` for a cropping-restricting kind, `:442-453`), removes the enrollment, and appends one `LandEnterpriseCycle` (`:395-402,466-470`). The clawback is `round(annualPaymentCents × EARLY_EXIT_CLAWBACK_SHARE)` with `EARLY_EXIT_CLAWBACK_SHARE = 0.2` (`:109,392-394`). One `postLedgerEntry` debits the enterprise account and credits `cash` up to available cash, with the remainder to `accounts_payable` (`:403-440`) — the exit posts once and cannot mint. `landEnterpriseClawbackPreviewCents` (`:723-737`) and `clawbackPreviews` in the status view disclose the exact amount.
-
-The duty path is also live, not notice-only: `honourLandEnterpriseDuty` (`:477-540`) acknowledges a duty before its due day, and `advanceLandEnterpriseNight` (`:548-654`, called from `events.ts:1234` on night ticks) claws back the same 20% share for each unhonoured duty past due (`:566-571`), stamps `breached: true` so it cannot repeat (`:577-586`), and posts one ledger entry plus a `LAND_ENTERPRISE_BREACH` notice (`:587-640`). `landEnterpriseAlerts` (`:657-694`) publishes duty deadlines and `enablingTool: 'honour_land_enterprise_duty'`.
-
-Open gaps:
-
-- **CE-04 (Medium):** `enrollLandEnterprise` checks `field.enterpriseUse` (`:230-232`) but never `field.cropStand`. Enrolling a field that already carries a standing crop is accepted; acres leave cropping/enter the easement while the stand is still present, and no harvest gate is keyed to enrollment (`engine/crop-completion-harvest.ts#applyHarvestCompletion` has no `enterpriseUse`/`enrolledAcres` reference; `registry-work-order-harvest.ts:700` calls `planHarvestFanout` without a croppable-acre field). The stand is stranded or double-used.
-- **CE-01 (Critical) — RESOLVED:** the appended cycle and same-field/same-year guard (`:223-226`) block re-enrollment after exit, closing the 80%-per-cycle mint. Termination followed by re-enrollment on a **different** field or in a **later crop year** is legitimate and still works.
-- **CE-05 (Not verifiable):** no fixed-seed dispatcher probe was authorized; economics cannot be confirmed from source alone.
+**Stage verdict: Partial.** Termination restores the field and books a 20% clawback once; duty breaches are consequential (a real ledger debit). Re-enrollment is blocked for the same field-year. However, the combination of an enrollment-time prorated payment with a fixed 20% clawback makes an immediate enroll→terminate cycle an 80% payout with no acre sacrifice (CE-01, Critical). Two smaller defects remain (CE-09, CE-10).
 
 ## Complete trace
 
-| Stage gate | Public tool | Handler | Mutation | Night caller | Observation | Ledger effect | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|
-| Recoverable | `terminate_land_enterprise` (order 159) | `registry/land-enterprises.ts:73-91` → `terminateLandEnterprise` | field freed, enrollment removed, one `LandEnterpriseCycle` appended | n/a | `clawbackPreviews`, `cycles` in status view | debit enterprise account / credit cash (+ payable), 20% once | `land-enterprises.ts:379-474`, `#EARLY_EXIT_CLAWBACK_SHARE:109` | source-verified |
-| Dutiful | `honour_land_enterprise_duty` (order 159.5) | `registry/land-enterprises.ts:103-121` → `honourLandEnterpriseDuty` | duty acknowledged | `advanceLandEnterpriseNight` breach fallback | `landEnterpriseAlerts` enabling tool + deadlines | none on honour | `land-enterprises.ts:477-540,657-694` | source-verified |
-| Settled/Night | none (automatic) | `advanceLandEnterpriseNight` on night phase | `breached: true` on overdue duties | `events.ts:1234` | `LAND_ENTERPRISE_BREACH` notice | 20% clawback × breached/duty count, cash then payable | `land-enterprises.ts:548-654` | source-verified |
-| Repeatability | same | duplicate/cycle guard | none on refusal | none | `cycles` published | none | `land-enterprises.ts:218-229,395-402` | source-verified |
+| Element | Current implementation | Evidence class |
+|---|---|---|
+| Public tool | `terminate_land_enterprise`; parses `enrollmentId/enrollment_id` | source-verified (`src/farmbench/tools/registry/land-enterprises.ts:77-110`) |
+| Engine mutation | `terminateLandEnterprise(state, enrollmentId, clock)` | source-verified (`src/farmbench/engine/land-enterprises.ts:410-506`) |
+| Clawback authority | `EARLY_EXIT_CLAWBACK_SHARE = 0.2`; `clawbackCents = round(annualPaymentCents * 0.2)` | source-verified (`land-enterprises.ts:109`, `:423-426`) |
+| Ledger posting | debit `gov_payments`, credit `cash` up to available cash, remaining credit to `accounts_payable`; `cashCents` recomputed from ledger so cash never goes negative | source-verified (`land-enterprises.ts:429-459`) |
+| Acre restoration | deletes `field.enterpriseUse` and `field.enrolledAcres` for `restrictsCropping` kinds | source-verified (`land-enterprises.ts:474-486`) |
+| Cycle record | appends `{ enrollmentId, fieldId, kind, yearIndex: enrolledYearIndex, paidCents, clawedBackCents }` | source-verified (`land-enterprises.ts:427-433`) |
+| Re-enroll guard | enrollment refuses when a cycle exists for the same `fieldId` and `yearIndex === clock.yearIndex` | source-verified (`land-enterprises.ts:250-260`) |
+| Expiry sweep | `sweepExpiredLandEnterprises` drops records with `expiresYearIndex < clock.yearIndex` and frees their fields | source-verified (`land-enterprises.ts:365-404`) |
+| Night caller | `events.ts` run (night phase) → `advanceLandEnterpriseNight` → sweep + duty-breach clawback | source-verified (`src/farmbench/engine/events.ts:1234`; `land-enterprises.ts:579-686`) |
+| Duty breach | unacknowledged duty past due: clawback `round(annualPaymentCents * 0.2 * breached.length / duties.length)`, same cash/AP split, marks `breached: true` once, posts `LAND_ENTERPRISE_BREACH` notice | source-verified (`land-enterprises.ts:588-668`) |
+| Duty honour | `honour_land_enterprise_duty` before due day; sets `acknowledgedDay`; `DUTY_OVERDUE` if late | source-verified (`land-enterprises.ts:508-575`) |
+| Observation | `landEnterpriseAlerts` reports active enrollment and each duty state; status view publishes `clawbackPreviews` | source-verified (`land-enterprises.ts:688-735`, `:754-805`) |
+| NAV | terminated enrollment disappears from `landEnterpriseNavBucket`; cash already reflects the clawback | source-verified (`land-enterprises.ts:810-825`; `scoring.ts:929`) |
+
+## Gate results
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Termination restores acres | **Pass** | `enterpriseUse`/`enrolledAcres` deleted. |
+| `EARLY_EXIT_CLAWBACK_SHARE` debited once | **Pass** | One ledger posting per call; enrollment removed from active list so a repeat call returns `UNKNOWN_ID`. |
+| Duty is consequential, not notice-only | **Pass** | `advanceLandEnterpriseNight` books the 20% breach debit and marks the duty breached (once). |
+| Same field-year cannot re-enroll for a double payment | **Pass** | Cycle guard rejects with `PRECONDITION_FAILED`. |
+| Early-exit economics are sound | **Fail (Critical)** | Day-1 enrollment books the full-year payment; immediate termination returns only 20%, netting 80% while the field is freed and the day-120 duty never falls due. |
+| A second season cannot re-enroll same acres for a double payment | **Pass (intended annual renewal)** | `expiresYearIndex` sweep frees the field at the new year; a new enrollment is a new annual term. |
+| Duty deadline edge | **Fail (Low)** | A duty whose due day is computed as 365 can escape breach because expiry is swept before the breach loop (CE-09). |
+| Single published clawback share | **Fail (Low)** | A duty breach followed by early exit debits 20% twice (no cumulative cap; cycle records only the exit clawback) (CE-10). |
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Status |
-|---|---|---|---|
-| Termination frees field and posts 20% clawback once | `land-enterprises.ts:392-474` | source-verified | pass |
-| Clawback remainder becomes `accounts_payable`, cash never negative | `land-enterprises.ts:403-440` | source-verified | pass |
-| Unhonoured duty claws back 20% once per enrollment and is stamped breached | `land-enterprises.ts:548-654`; `events.ts:1234` | source-verified | pass |
-| Same-field/same-year re-enrollment blocked by cycle | `land-enterprises.ts:218-229,466-470` | source-verified | pass — CE-01 resolved |
-| Standing crop not refused at enrollment; no harvest gate keyed to enrollment | `land-enterprises.ts:230-232`; `registry-work-order-harvest.ts:700`; `crop-completion-harvest.ts#applyHarvestCompletion` | source-verified | **CE-04 (Medium)** |
-| Honest economics | none (no probe) | not verifiable | **CE-05** |
+| Check | Result | Class |
+|---|---|---|
+| `terminate_land_enterprise` wired through registry | Present | source-verified |
+| Clawback share = 0.2, applied to `annualPaymentCents` | Present | source-verified |
+| Ledger cash floor / AP remainder | Present | source-verified |
+| Duty breach ledger debit at Night | Present | source-verified |
+| Night caller present in event system | `events.ts:1234` | source-verified |
+| Same-year cycle guard | Present | source-verified |
+| Same-year re-enroll after terminate refused | `tests/unit/engine/land-enterprises.test.ts:150-188` | committed-artifact |
+| Later-year re-enroll allowed | `tests/unit/engine/land-enterprises.test.ts:190-215` | committed-artifact |
+| Duty breach clawback once | `tests/unit/engine/v3-owned-fixes.test.ts:160-185` | committed-artifact |
+| Economic exploit arithmetic | Source-derived: 40 ac on day 1 → 260,000 c paid; immediate exit → 52,000 c back; net +208,000 c, field free, duty avoided | source-verified (arithmetic) |
+| Runtime exit/clawback probe | **Not run** | — |
 
-## Resolved since prior audit
+## Findings raised
 
-- **CE-01 (Critical) resolved:** termination now appends a `LandEnterpriseCycle` and enrollment refuses the same field/crop-year; the prior "enroll → terminate → re-enroll mints 80% per cycle" path is closed [source-verified].
+- **CE-01 (Critical)** — enroll→terminate mints 80% of the prorated annual payment per field-year.
+- **CE-09 (Low)** — day-365 duty can escape breach at year rollover.
+- **CE-10 (Low)** — duty-breach clawback and early-exit clawback stack to 40% with no cumulative cap.

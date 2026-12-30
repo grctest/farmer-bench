@@ -1,96 +1,87 @@
-# Stage 8 - Settlement and evidence: does the bumped price actually land in cash, receivables, NAV or buyer standing?
+# 08 — Settlement and evidence
 
-## Evidence inventory
+**Question:** does a fixed-seed 365-day year show the bumped price actually
+landing in cash, receivables, NAV or buyer standing, or is the event cosmetic?
 
-No test suite was run and no model provider was invoked. Three kinds of
-evidence are used:
+**Result:** the event is not cosmetic — the sale posts real cash at the
+engine-derived bumped quote and moves buyer reputation — but over a fixed
+`--seed 1` 365-day season there is **no natural price spike** to trade, and the
+realized bump is capped by the lot's booked value. The post-expiry stale close
+also lets a sale collect the expired bump for an extra day.
 
-- **engine-year probe** - `src/farmbench/engine/facade.ts#endPhase` driven for
-  1,460 ticks with only `createEventSystem` as the tick system (the full
-  standard system set is too expensive for this environment; a 96-tick attempt
-  exceeded the 115 s limit). This is the real event roller and the real clock.
-- **dispatcher probe** - `createRun` -> `endPhase` -> `createSession` ->
-  `invokeTool` on seed 1, with a `price_spike` event armed over one evening
-  close. This is the real tool path, not a helper re-derivation.
-- **committed artifact** - `docs/reference/scripted-year-baseline.json`.
+## What works
 
-## Probe table
+- **Cash settlement.** `sell_spot` calls `sellSpotLot`, which posts a balanced
+  ledger entry and returns `grossRevenueCents`, `revenueCents`,
+  `frictionCents`, `netRevenueCents`.
+  `runtime-probed` (armed day-3 spike, 100 bu corn, book-1000 lot):
+  `grossRevenueCents: 60500`, `frictionCents: 151`, `netRevenueCents: 60349`,
+  cash delta `+60349` (`probes/probe-price-spike-loop.seed1.out`).
+- **Buyer standing.** `sell_spot` calls `recordBuyerSale`
+  (`buyer-standing.ts:229`), which calls `recordSaleReputation`
+  (`reputation.ts:252-259`) and adds `+2` reputation when revenue ≥ 50,000
+  cents (the probe sale booked 60,500 revenue). The standing readout is
+  available through `get_standing` (`observe.ts:1519`) and
+  `get_market_standing` (`market-channels.ts:475`). `get_market_standing`'s
+  `counterpartyStanding` stays empty for spot sales because the reputation map
+  is the authority; this is a read-surface split, not a missing settlement.
+- **NAV.** No phantom gain: the lot leaves inventory at its booked value and
+  cash receives the engine quote minus friction. In the probe, the NAV delta
+  for the book-1000 fixture was `-39,651` cents because the fixture booked the
+  lot at 1,000/bu while it settled at 605; with a real harvest booking of
+  `crop.base_price × settledValueFactor` (460c for corn), the settlement price
+  is capped at the same book value, so the spike does not create a NAV gain
+  beyond book. See [05-market-wiring.md](05-market-wiring.md).
+- **Full 365-day season.** Running the exact `createEventSystem` draw for
+  `--seed 1` over all 1,460 ticks of year 0 returns zero `price_spike` hits
+  (`probes/probe-event-roll.seed1.out`). When the event is staged through the
+  public `arm_disaster_campaign` tool on seed 1, the full observe → quote →
+  reject → sell → cash → standing loop works (probes above). A natural seed-7
+  roll follows the same path (`probes/probe-natural-roll.seed7.out`).
 
-| # | Setup | Observed |
-|---|---|---|
-| P1 | RNG replication of `createEventSystem`'s price_spike roll, seed 1, year 0 | 0 hits in 1,460 ticks |
-| P2 | events-system-only 365-day engine run, seed 1 | `price_spikes []` |
-| P2b | same, seed 7 | `[[24,"night",95,99]]` |
-| P3 | armed spike over a close, seed 1 | close `462 -> 610`, `spikeMultiplier 1.32`, `closeHistory` 610 |
-| P4 | `sell_spot` 100 bu corn, unbooked lot | plain 46,200c vs armed **61,000c** revenue |
-| P5 | same, lot booked at 462c/bu | revenue 46,200c both; net **46,085c plain vs 31,181c armed** |
-| P6 | same, lot booked at 500c/bu | revenue 46,300 vs 50,000; net 46,184 vs 38,772 |
-| P7 | same, lot booked at 300c/bu | revenue 30,000 both; net **13,721 vs -1,083** |
-| P8 | `sell_spot` with `priceCents: 9999` | `INVALID_SALE / CALLER_PRICING_IGNORED` |
+## What is broken or missing for an AI agent
 
-Committed artifact: `lensCounterfactuals[58]` in
-`docs/reference/scripted-year-baseline.json` is
-`{lens: "price-spike-event-farmer", seed: "3", metric: "cash", deltaCents: 7952,
-pass: true}`. All three baseline attempts are unprofitable with
-`harvestedCropLots: 0`, so the artifact shows the event can move cash but says
-nothing about a profitable sale loop.
+1. **Seed 1's 365-day season has no event to trade.** For an event-timing
+   persona required to use `--seed 1`, the whole edge is unreachable without
+   the paid/staged `arm_disaster_campaign` path. The run's default season has
+   no price spike on seed 1 (or years 1–2).
+2. **The spike does not move NAV for normal inventory.** Inventory NAV is
+   carried at booked value (not the spiked market), and settlement is capped at
+   `min(book, quote)`. The event therefore changes the *timing* of a sale at
+   book, not the farm's NAV.
+3. **Post-expiry cash leak.** The day-4 sale in
+   `probes/probe-price-spike-expiry.seed1.out` settled at 609 with
+   `spikeMultiplier: 1` and `baseCorn: 461`, i.e. the expired spike was paid.
+   On the natural seed-7 roll the same leak occurs (sale at 628 after
+   `expiresAtTick: 99`).
+4. **No evidence artifact for a naturally rolled seed-1 spike** exists because
+   there is none; the benchmark's seed-1 reference year does not exercise this
+   event.
 
-## Where the money goes
+## Fix
 
-**Cash.** The bumped quote does reach `sellSpotLot` and post cash
-(P4). But `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
-pays `Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)` for
-lots with a positive book value. Harvested lots are booked at
-`crop.base_price.amount_cents * settledValueFactor - dockage`
-(`src/farmbench/engine/crop-completion-harvest.ts`, harvest call) and
-`src/farmbench/engine/harvest.ts#harvestToInventory` stores
-`valueCents = quantity * pricedCentsPerUnit`. Corn's catalog base is 460c
-(`src/farmbench/catalog/data/crops/corn.json`) - exactly the day-1 market base
-- so a par corn lot has book = unshocked close and the entire spike is
-absorbed (P5). Only lots booked above the pre-spike quote (P6) or unbooked
-(P4) keep part of the bump, and never more than up to book.
+- Fix the expiry overlay per [04-close-update.md](04-close-update.md) so
+  expired events cannot settle at the bumped quote.
+- Make the event-aware book cap per [05-market-wiring.md](05-market-wiring.md)
+  so the spike can actually realize above book for ordinary grain lots.
+- For a fixed-seed 1 "price spike farmer" scenario, either publish a scenario
+  that stages `price_spike` on a known day (via `arm_disaster_campaign` or a
+  run-config field) or choose a seed that rolls one (7, 9, 13, 16, …).
+- Add a seeded regression test: seed 1 + staged price spike; assert
+  `get_spot_quote`/sale receipt price, cash delta, expiry reset, and that
+  post-expiry sales return the unshocked close.
 
-**Net cash is worse.** `sell_spot` charges
-`spotSaleFrictionCents({bidUnitCents: effectivePrice, askUnitCents: unitPrice})`
-(`src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`,
-lines 793-798). `src/farmbench/engine/transaction-friction.ts#bidAskSpreadCents`
-is `max(0, ask - bid)`, so the entire market-over-book gap is charged as a
-"spread" on a sale of already-owned grain. The spike therefore *reduces* net
-proceeds (P5-P7), and can make the sale lose money (P7). The friction model is
-documented for round trips (`lat.md/engine-support.md#Commerce and friction`),
-not for a one-way sale of inventory.
+## Evidence
 
-**Receivables.** A forward signed while the spike is live locks the spiked
-spot into a season-long contract:
-`src/farmbench/engine/marketing-contracts.ts#signForwardContract` reads
-`marketPrice` (line 535) and prices `forwardOfferPriceCents(spotPrice)` (line
-564); `get_market_offers` publishes the same spiked `forwardPriceCents`
-(`src/farmbench/tools/registry/observe.ts#observeToolEntries`). So a one-day
-overlay becomes a durable receivable - the one channel where the spike is not
-clipped by book value, and arguably the wrong one.
-
-**NAV.** Inventory enters NAV at `lot.valueCents` -
-`src/farmbench/engine/scoring.ts#collectRawSums` sums book value, not the
-market quote. The spike does not move NAV, and the capped sale converts book
-into cash minus friction.
-
-**Buyer standing.** `recordBuyerSale` runs on every sale, but no price-event
-code touches standing; the spike neither helps nor hurts reputation. There is
-no event-specific standing channel at all.
-
-## Verdict on this stage
-
-For the default seed-1 year the event never happens, so nothing lands. When it
-is armed, the bump lands in cash only for unbooked or above-market-book lots;
-for a typical harvested lot it lands as zero and the sell_spot friction makes
-the outcome negative. NAV and buyer standing receive nothing. The event is
-therefore **real in state but not reliably realizable as a sale edge**.
-
-## Fixes (detail in findings-and-fixes.md)
-
-1. Treat book value as cost basis only in `settledLotPriceCents` (or revalue
-   the lot to the current close before sale), keeping the caller-price gate.
-2. Charge `sell_spot` a real catalog spread, not `ask - settledBid`.
-3. Make the event reachable on default seeds, or publish the seed set.
-4. Keep the event overlay and `spikeMultiplier` in one writer, and stop
-   writing spiked closes into the forecast history.
+- `doc-verified`: `lat.md/events-markets.md#Markets and prices`,
+  `lat.md/marketing-channels.md#Advice-led spot decisions`,
+  `lat.md/scoring.md#NAV and outcomes`.
+- `source-verified`: `markets.ts#sellSpotLot`, `markets.ts#sellSpot`,
+  `buyer-standing.ts#recordBuyerSale`, `reputation.ts#recordSaleReputation`,
+  `scoring.ts#computeNav`, `market-sale-paths.ts#settledLotPriceCents`,
+  `crop-completion-harvest.ts` (lot booking).
+- `runtime-probed`: `probes/probe-price-spike-loop.seed1.out`,
+  `probes/probe-price-spike-expiry.seed1.out`,
+  `probes/probe-natural-roll.seed7.out`,
+  `probes/probe-event-roll.seed1.out`,
+  `probes/probe-book-cap.out`.

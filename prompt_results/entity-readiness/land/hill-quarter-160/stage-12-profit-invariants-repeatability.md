@@ -1,34 +1,53 @@
-# Stage 12 — Profit, invariants and repeatability (`hill_quarter_160`)
+# Stage 12 — Profit, invariants and repeatability
 
-**Stage verdict: Partially functional (technical support); Not verifiable (economic viability).** The loop has a structural second-season path: a held field keeps soil, history, zones and tenure across day/year boundaries, and the dispatcher/registry are robust. But `assertLand` omits parcel↔field parity (HQ-02), and no authorized fixed-seed 365-day run was performed, so no entity-specific profit is evidenced.
+Run identity: `seed = "1"`, `rulesetId = "realism_v1"`, opening scenario `standard`, horizon 365 days. Evidence class: **source-verified** (no probe run). No dispatcher execution was performed, so no profitability or runtime-completion claim is made.
 
-## Evidence matrix
+## Gate assessment
 
-| Claim | Class | Source |
+| Gate | Status | Evidence |
 |---|---|---|
-| `assertStateInvariants` runs on every public state writer | source-verified | `engine/state/invariants.ts#assertStateInvariants:127`; `engine/facade.ts:373-387` |
-| `assertLand` checks only owned market value and leased mortgage | source-verified | `invariants.ts#assertLand:1660-1673` |
-| Dispatcher validates/normalizes/idempotency before handler; handler faults become envelopes | source-verified | `runner/dispatcher.ts#invokeToolCore:1084-1362,1538-1600`; `registry.ts#TOOL_REGISTRY:844-905` |
-| `availableToolsForState`/`providerVisibleTools`/`exportToolSchemas` share admission authority | source-verified | `registry.ts:962-975,1054-1088,1157-1217` |
-| Lease/soil/history/zone/drainage state persists across ticks; Night systems run on night phase | source-verified | `finance-system.ts#createFinanceSystem:144-170`; `systems.ts:205` |
-| Opening cash 10,000,000¢; 340,000¢/ac list; rent lot days 250–265 | source-verified, committed-artifact | `scenario.ts:82`; `parcels.json:30-38`; `auctions.json:5-15` |
-| No fixed-seed 365-day run authorized | procedural | Persona record in `README.md`; `verification.md` |
+| Exposed | pass | all acquisition/lease/soil/tile/sale tools are registered once and phase-gated |
+| Reachable | pass (with F2/F4 caveats) | buy/lease/auction/soil/zones/tile paths have actionable gates |
+| Executed | not probed | no fixed-seed run executed; source-verified handler wiring only |
+| Effective | partially | soil/quality/drainage/history/zones reach yield/NAV; F1/F2/F3/F4/F5 defects affect results |
+| Observable & recoverable | pass | readbacks, deadlines and enabling tools present |
+| Settled & durable | pass with defects | ledger/NAV/invariants wired; `assertStateInvariants` runs at Night close and snapshot read; F1/F2 persist wrong state |
+| Repeatable & economical | **not established** | second-season persistence is wired but not executed; economic viability not computed |
 
-## Complete trace
+## Source-derived 365-day arithmetic (not a runtime result)
 
-- **Public tool/action + exact schema.** The repeat cycle uses `buy_land`/`bid_on_land_auction`, `install_tile`, `plant_field`/`apply_lime`/`harvest_field`, `get_field_status`/`get_lease_status`/`get_land_auctions`, `sell_land`/`decide_rent_renegotiation`, and `advance_one_day`/`end_phase`. All have single registrations; `TOOL_REGISTRY` asserts name uniqueness and `providerVisibleTools`/`exportToolSchemas` use `isAgentAdmitted` (`registry.ts:908-917,962-975,1171`).
-- **Registration and availability predicate.** `availableToolsForState` filters by phase, `available`, `prerequisite` and domain (`registry.ts:1054-1088`); the dispatcher re-checks the same predicate (`dispatcher.ts:1297-1326`). Land tools have no domain prerequisite; machinery/crew gates apply to field work, not to land identity.
-- **Handler.** Handler exceptions are classified into `VALIDATION_ERROR`/domain-code/`HARNESS_ERROR` envelopes; no harness crash propagates from a land handler (`dispatcher.ts:1538-1573`). Shape and declared-schema validation occur before `tool.invoke` via `normalizeToolArgKeys`/`validateToolArgs` (`dispatcher.ts:1361-1381`; `registry-types.ts#normalizeToolArgKeys:354`).
-- **Engine mutation / scheduler / Night.** A held hill quarter's `FieldState.soil`, `fieldHistory`, `zoneHistories`, `zones`, `drainage` and `LandParcelState.tenure` are immutable-update fields preserved across ticks. Day/year boundaries run `createFinanceSystem` Night systems (`finance-system.ts:144-170`), which renew leases on day 185, settle rent on days 1/215, close expired auction lots and expire renegotiations.
-- **Persisted state and invariants.** `assertStateInvariants` is re-run after each public state writer (`facade.ts:373-387`). `assertLand` only checks owned market value and leased-mortgage rules; it does not verify a field exists for each parcel, that field acres match parcel acres, or that soil class matches (HQ-02). A mismatch could survive the next tick and distort the soil-quality NAV bucket without detection.
-- **Observation/alert.** `get_field_status` and `get_lease_status` provide the state needed to verify persisted soil, history, drainage, lease and tenure at the start of season 2; `get_land_auctions` publishes the lot window for a repeat bid. Rejection codes are specific and non-destructive.
-- **Ledger/NAV settlement.** `computeNav`/`computeDetailedNav` and `forcedLiquidationBreakdown` share `collectRawSums`/`navCore` (`scoring.ts:1021-1038,1922`); `assertNavBreakdownReconciles` checks bucket arithmetic (`scoring.ts:1450`). Owned parcel market value and soil-quality bucket are both included for a held quarter; sale removes them once.
-- **Exact symbols.** `invariants.ts#assertStateInvariants`, `#assertLand`; `dispatcher.ts#invokeTool`, `#invokeToolCore`; `registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#availableToolsForState`, `#exportToolSchemas`; `finance-system.ts#createFinanceSystem`; `scoring.ts#navCore`, `#computeDetailedNav`, `#forcedLiquidationBreakdown`, `#assertNavBreakdownReconciles`.
+Assumptions: `hill_quarter_160` acquired at day 1 (after property-tax accrual), cycle index 1, no crop revenue.
 
-## Technical support (source-only)
+| Item | Formula | Cents |
+|---|---|---|
+| Purchase price | 340,000 × 160 | 54,400,000 |
+| Buy closing 2% | round(54,400,000 × 0.02) | 1,088,000 |
+| Total purchase | price + closing | 55,488,000 |
+| 80% LTV minimum down payment | 55,488,000 × 0.20 | 11,097,600 |
+| Financed mortgage | 55,488,000 − 11,097,600 | 44,390,400 |
+| Annual simple interest @6.25% (FSA ownership rate) | 44,390,400 × 0.0625 | 2,774,400 |
+| Annual property tax (if owned at day 1) | 3,700 × 160 | 592,000 |
+| Rent floor (if leased) | 24,500 × 160 | 3,920,000 |
+| Tile install | 95,000 × 160 | 15,200,000 |
+| Tile blowout repair (8%) | 15,200,000 × 0.08 | 1,216,000 |
+| Initial soil-quality NAV | 160 × 8,000 × (0.627 − 1) | ≈ −477,200 |
+| Owned market value at purchase | `revaluedLandQuoteCents(55,488,000, year 0)` | 55,488,000 |
+| Financed sale at year 1 (illustrative) | 55,488,000 × 1.03 = 57,152,640; net of 2% closing | 56,009,587 → +521,587 vs purchase |
 
-A second season on a **held** hill quarter is structurally supported: soil pH/nutrients (Stage 4), four-season history (Stage 6), zone truth (Stage 7), tile/drainage (Stage 8) and lease renewal/tenure (Stage 3) are all persisted fields read by the same helpers on later days. A sell-and-rebuy cycle resets the field (Stage 11), which is a new asset rather than a repeat of the original. No dispatcher fault path was found for these tools in source. This is **source-verified** support, not a runtime claim.
+What this arithmetic shows:
 
-## Economic viability (not verifiable)
+- The purchase is NAV-neutral at closing (land debit equals capitalized market value); the two-way closing cost only bites on sale (2% of the revalued quote).
+- Once financed, the land carries ~2.77M¢/yr of interest plus ~0.59M¢/yr property tax; the rent floor is 3.92M¢/yr. Whether corn/soybean revenue on C ground covers that is **not established** without a fixed-seed crop run.
+- A one-year buy/sell at year 1 nets roughly +0.52M¢ before crop, tax and interest, from the bounded 3% mark, so land appreciation alone is not a profit engine.
+- Tile installation is cash-expensive (15.2M¢) but is booked as `fieldTileNavCents` (recoverable book value), and a blowout costs 1.22M¢ to repair.
 
-No fixed-seed dispatcher probe was authorized, so no 365-day run confirms that this parcel is profitable. Source-derived arithmetic only establishes reachability and cost structure: all-cash buy ≈ 55,488,000¢ vs 10,000,000¢ opening cash; financed 20% down ≈ 11,097,600¢; rent auction reserve ≈ 8,922¢/ac (≈ 1,427,520¢/yr) on day 250–265; tile ≈ 15,200,000¢; blowout repair ≈ 1,216,000¢. These are cost facts, not a profit result. The scripted reference year is a committed artifact on seed 3 and is explicitly not evidence of parcel profitability (`scoring.md:101`).
+## Invariants and durability (source)
+
+- `assertStateInvariants` runs at Night close (`facade.ts#endPhase`) and on snapshot reads; it verifies parcel id uniqueness, owned-parcel market value, no mortgage on a leased parcel, zone bounds and field history bounds, and ledger/finance parity.
+- The known defects mean a state after partial mortgage repayment or after lease termination is still invariant-valid but economically wrong (F1, F2), so the invariant gate does not catch them.
+- Second-season persistence: `withFieldHistory` keeps 4 seasons, `zoneHistories` keys persist, `land.parcels`/`tenure` persist, `field.drainage` persists, and the lease notice/renewal path runs every crop year. This is wired but not executed.
+
+## Stage verdict
+
+**Partially functional (not runtime-verified)** — the deterministic hooks for a repeat season and the invariant gate exist; the five findings above affect durability/economics, and neither profitability nor a full fixed-seed 365-day completion is established by this source-only audit.
+

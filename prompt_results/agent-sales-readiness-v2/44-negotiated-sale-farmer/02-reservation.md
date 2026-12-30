@@ -1,51 +1,41 @@
-# Stage 2 - Reservation
+# 02 — Reservation
 
-Question: is `seededReservationPriceCents` derived from seed and state, never from caller input?
+**Question.** Is `seededReservationPriceCents` derived from seed and state, never from caller input?
 
-## What works
+**Answer.** Yes.
 
-- **source-verified** `seededReservationPriceCents` (`src/farmbench/engine/negotiation.ts:206-242`)
-  computes `fairPrice x (1 + effectiveSpread + noise)`:
-  - relationship factor from the catalog profile weight and the persisted 0..100 score
-    (`negotiationRelationshipFactor`, `:187-203`, clamped to the published 0.5..1.5 band);
-  - `spread = reservation_spread_pct/100 x relationshipFactor`;
-  - noise from `uniform(seed, 'negotiation', openedDay, '<sessionId>:reservation', 0)`, scaled by
-    `0.4 x spread`;
-  - sign flipped for `farmer_buys` (reservation below fair), floored at 1 cent.
-- **source-verified** The only production callers are inside the negotiation domain:
-  `createNegotiationSession` (`:397-405`), `counterQuoteForRound` (`:341`),
-  `submitNegotiationOffer`'s legacy fallback (`:497-507`) and `reopenNegotiationSession`
-  (`:642-650`). They are reached by `open_negotiation` (`advanced-systems.ts:378-518`),
-  `make_negotiation_offer` (`:520-604`) and `reopen_negotiation` (`leases.ts:679-766`).
-- **source-verified** `open_negotiation` derives the fair price from engine state only: current
-  market price for the subject crop, else the persisted lot book value, else the catalog base price
-  or lease/wage band (`advanced-systems.ts:410-437`, `catalogSubjectMarkCents` `:132-176`). Caller
-  `fairPriceCents`, `relationshipScore`, `bidSpreadFraction` and `reserve` are ignored and echoed
-  (`:464-478`); the tool description states the reservation stays hidden.
-- **probe** Seed `'1'`, buyer profile, fair 500c, relationship 70, day 1: the persisted
-  reservation is `558` cents; recomputing the pure function gives the same `558`. The value is
-  persisted on the session (`NegotiationSessionState.reservationPriceCents`,
-  `state/advanced-systems-state.ts:82-83`) and never returned by the redaction.
-- **probe** Same seed/session/fair/relationship on day 2 gives `539` (seed `'2'`: 555 on day 1,
-  550 on day 2). The reservation is a function of `openedDay`, so it is reproducible but changes
-  when the session is reopened on a new day.
+## Source trace
 
-## What is broken or missing for an agent
+`src/farmbench/engine/negotiation.ts#seededReservationPriceCents`:
 
-- **source-verified** `reopenNegotiationSession` deliberately re-seeds from the reopen day
-  (`negotiation.ts:639-650`): the reservation after a reopen is a different hidden threshold, so
-  observations from the previous attempt do not carry over. This is documented only in a source
-  comment; neither the `reopen_negotiation` tool description (`leases.ts:682-688`) nor
-  `lat.md/enterprise-economics.md` mentions it.
-- **source-verified** The reservation is also persisted in `FarmState`, so it travels in
-  snapshots and archives. That is fine for the agent surface (no tool exposes raw state), but it
-  means replay/audit readers can recover it; this is a design choice, not an agent leak.
+- inputs: `seed`, `sessionId`, `profile.reservation_spread_pct`, `subjectKind`, `fairPriceCents`, `relationshipScore`, `openedDay`;
+- spread is `profile.reservation_spread_pct / 100 × negotiationRelationshipFactor(profile, score)`;
+- noise comes from `uniform(seed, 'negotiation', openedDay, '<sessionId>:reservation', 0)`, bounded to `±0.2 × spread`;
+- direction flips the sign (`farmer_buys` widens down, `farmer_sells` widens up);
+- result floored at 1; non-positive or non-finite `fairPriceCents` throws `RangeError`.
 
-## Fixes
+Live callers (three, all internal):
 
-1. Document the reopen re-seed in the `reopen_negotiation` description and in
-   `lat.md/enterprise-economics.md#Options and negotiation`.
-2. If the intent is a stable walk-away per buyer, key the noise to the original open day instead
-   of the reopen day (the code comment says re-seeding is deliberate anti-bisection; then say so
-   in the docs).
-3. No caller-controlled path into the reservation was found - no fix needed there.
+1. `createNegotiationSession` (persists `reservationPriceCents` at open);
+2. `submitNegotiationOffer` (only when a legacy session has no persisted value);
+3. `reopenNegotiationSession` (re-seeds from the reopen day, so repeated reopens do not preserve the threshold — `lat.md/enterprise-economics.md#Options and negotiation`).
+
+## Caller-input rejection
+
+`open_negotiation` (`src/farmbench/tools/registry/advanced-systems.ts#openNegotiationTool`) builds `fairPriceCents` from `marketPrice(market, marketCrop(subjectId))` or `catalogSubjectMarkCents`, never from the payload. It ignores and echoes `fairPriceCents`, `relationshipScore`, `bidSpreadFraction`, `reserve` in `ignoredArgs`, and ignores a caller `counterpartyId` for buyer profiles.
+
+## Probe evidence (seed 1, day 1, `probes/probe-negotiation-loop.output.txt`)
+
+- Caller passed `fairPriceCents: 1`, `relationshipScore: 100`.
+- Result: `ignoredArgs: ["fairPriceCents","relationshipScore"]`, `fairPriceCents: 460` (engine corn mark), persisted `runSeed: "1"`, persisted `reservationPriceCents: 515` (460 × 1.10 × relationship factor 1 + noise).
+- Same session's public payload does not contain `reservation`.
+
+## Notes / defect
+
+- The persisted reservation is derived from a *flat* market mark: a US No. 3 lot (grade-adjusted spot 437 c/bu) opened with `markCents: 460` and `reservationPriceCents: 515` (`probes/probe-observation-and-grade.output.txt`). The seed is still caller-independent, but the base it is seeded from is grade-blind (finding F-01).
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed (seed 1)`
+- Outcome: **pass** (caller cannot set the reservation; hidden from public payload)
+

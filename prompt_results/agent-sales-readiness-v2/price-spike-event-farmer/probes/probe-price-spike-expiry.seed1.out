@@ -1,0 +1,357 @@
+[
+  {
+    "label": "opening",
+    "clock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0
+    },
+    "reflection": false,
+    "corn": 460,
+    "baseCorn": 460
+  },
+  {
+    "arm": "OK"
+  },
+  {
+    "label": "day3 morning",
+    "clock": {
+      "yearIndex": 0,
+      "day": 3,
+      "phase": "morning",
+      "ticks": 8
+    },
+    "reflection": false,
+    "corn": 458,
+    "baseCorn": 458,
+    "spikeMult": 1,
+    "lastClose": {
+      "yearIndex": 0,
+      "day": 2
+    }
+  },
+  {
+    "label": "d3 morning->afternoon",
+    "code": "OK",
+    "clock": {
+      "yearIndex": 0,
+      "day": 3,
+      "phase": "afternoon",
+      "ticks": 9
+    },
+    "reflection": false,
+    "corn": 605,
+    "baseCorn": 458,
+    "spikeMult": 1.32,
+    "lastClose": {
+      "yearIndex": 0,
+      "day": 2
+    }
+  },
+  {
+    "label": "d3 afternoon->evening",
+    "code": "OK",
+    "clock": {
+      "yearIndex": 0,
+      "day": 3,
+      "phase": "evening",
+      "ticks": 10
+    },
+    "reflection": false,
+    "corn": 605,
+    "baseCorn": 458,
+    "spikeMult": 1.32,
+    "lastClose": {
+      "yearIndex": 0,
+      "day": 2
+    }
+  },
+  {
+    "label": "d3 evening quote",
+    "quote": {
+      "lotId": "L-EXP-1000",
+      "crop": "corn",
+      "saleCropId": "corn",
+      "priceCentsPerUnit": 605,
+      "marketPriceCentsPerUnit": 605,
+      "gradeAdjustedMarketPriceCents": 605,
+      "grade": "US No. 1",
+      "buyerId": "elevator",
+      "source": "lot-value",
+      "enablingTool": "sell_spot"
+    }
+  },
+  {
+    "label": "d3 evening->d4 morning",
+    "code": "OK",
+    "clock": {
+      "yearIndex": 0,
+      "day": 4,
+      "phase": "morning",
+      "ticks": 12
+    },
+    "reflection": true,
+    "corn": 609,
+    "baseCorn": 461,
+    "spikeMult": 1.32,
+    "lastClose": {
+      "yearIndex": 0,
+      "day": 3
+    }
+  },
+  {
+    "label": "after d3 evening close",
+    "state": {
+      "label": "d4 morning",
+      "clock": {
+        "yearIndex": 0,
+        "day": 4,
+        "phase": "morning",
+        "ticks": 12
+      },
+      "reflection": true,
+      "corn": 609,
+      "baseCorn": 461,
+      "spikeMult": 1.32,
+      "lastClose": {
+        "yearIndex": 0,
+        "day": 3
+      }
+    }
+  },
+  {
+    "label": "d4 step 0",
+    "code": "OK",
+    "clock": {
+      "yearIndex": 0,
+      "day": 4,
+      "phase": "morning",
+      "ticks": 12
+    },
+    "reflection": false,
+    "corn": 609,
+    "baseCorn": 461,
+    "spikeMult": 1.32,
+    "lastClose": {
+      "yearIndex": 0,
+      "day": 3
+    }
+  },
+  {
+    "label": "d4 step 0",
+    "code": "OK",
+    "clock": {
+      "yearIndex": 0,
+      "day": 4,
+      "phase": "afternoon",
+      "ticks": 13
+    },
+    "reflection": false,
+    "corn": 609,
+    "baseCorn": 461,
+    "spikeMult": 1,
+    "lastClose": {
+      "yearIndex": 0,
+      "day": 3
+    }
+  },
+  {
+    "label": "d4 step 1",
+    "code": "OK",
+    "clock": {
+      "yearIndex": 0,
+      "day": 4,
+      "phase": "evening",
+      "ticks": 14
+    },
+    "reflection": false,
+    "corn": 609,
+    "baseCorn": 461,
+    "spikeMult": 1,
+    "lastClose": {
+      "yearIndex": 0,
+      "day": 3
+    }
+  },
+  {
+    "label": "d4 evening quote step 1",
+    "quote": {
+      "lotId": "L-EXP-1000",
+      "crop": "corn",
+      "saleCropId": "corn",
+      "priceCentsPerUnit": 609,
+      "marketPriceCentsPerUnit": 609,
+      "gradeAdjustedMarketPriceCents": 609,
+      "grade": "US No. 1",
+      "buyerId": "elevator",
+      "source": "lot-value",
+      "enablingTool": "sell_spot"
+    },
+    "state": {
+      "label": "d4 evening",
+      "clock": {
+        "yearIndex": 0,
+        "day": 4,
+        "phase": "evening",
+        "ticks": 14
+      },
+      "reflection": false,
+      "corn": 609,
+      "baseCorn": 461,
+      "spikeMult": 1,
+      "lastClose": {
+        "yearIndex": 0,
+        "day": 3
+      }
+    }
+  },
+  {
+    "label": "post-expiry sale",
+    "sale": {
+      "code": "OK",
+      "data": {
+        "droughtOutletAdvisory": {
+          "sale": {
+            "allowed": true,
+            "code": "OK",
+            "outlet": "neighbour_sale",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 1,
+            "payableMultiplier": 1,
+            "disposalCostCents": 0,
+            "enablingTool": "get_inventory",
+            "ignoredArgs": []
+          },
+          "donation": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "donation",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "feedDiversion": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "feed_diversion",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "customIrrigation": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "custom_slaughter",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "insurance": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "insurance",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "salvage": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "salvage",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "collateral": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "collateral",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          }
+        },
+        "priceCentsPerUnit": 609,
+        "marketQuoteUnit": "bu",
+        "effectivePriceCentsPerUnit": 609,
+        "grade": "US No. 1",
+        "mycotoxinRisk": 0,
+        "mycotoxinSuspect": false,
+        "grossQuantity": 100,
+        "paidQuantity": 100,
+        "scaleShrinkQuantity": 0,
+        "scaleShrinkPct": 0,
+        "grossRevenueCents": 60900,
+        "dryingFeeCents": 0,
+        "dryingFeeStatus": "unavailable",
+        "revenueCents": 60900,
+        "frictionCents": 152,
+        "netRevenueCents": 60748,
+        "deliveryEnforcementEnabled": false
+      }
+    },
+    "state": {
+      "label": "post sale",
+      "clock": {
+        "yearIndex": 0,
+        "day": 4,
+        "phase": "evening",
+        "ticks": 14
+      },
+      "reflection": false,
+      "corn": 609,
+      "baseCorn": 461,
+      "spikeMult": 1,
+      "lastClose": {
+        "yearIndex": 0,
+        "day": 3
+      }
+    }
+  },
+  {
+    "label": "after advance_one_day to day5",
+    "state": {
+      "label": "day5 morning",
+      "clock": {
+        "yearIndex": 0,
+        "day": 5,
+        "phase": "morning",
+        "ticks": 16
+      },
+      "reflection": false,
+      "corn": 471,
+      "baseCorn": 471,
+      "spikeMult": 1,
+      "lastClose": {
+        "yearIndex": 0,
+        "day": 4
+      }
+    }
+  }
+]

@@ -1,29 +1,48 @@
-# Stage 5 — Persistence
+# 5. Persistence
 
-**Question:** do sections, entries and the archive survive a session persist/restore?
+## Scope
 
-**Contract:** `lat.md/agent-memory.md#Archival` — "Memory is persisted with the rest of the session state by `persistTasksAndMemory`, so a restored run keeps both sections and archive." `lat.md/persistence-formats.md` / `lat.md/engine-support.md#Memory and physics` cover snapshot storage, memory state and its persistence.
+Do sections, entries and the archive survive a session persist/restore?
 
-## What works (source-verified)
+Contract: `lat.md/agent-memory.md#Archival`,
+`lat.md/persistence.md`, and
+`src/farmbench/persistence/snapshot-storage.ts#persistTasksAndMemory`.
 
-- `src/farmbench/persistence/snapshot-storage.ts#persistTasksAndMemory` (lines 301–329) writes `canonicalStringify(state.memory ?? { sections: {}, scratchpad: '' })` into `memory_snapshot` (lines 321–328). The full `state.memory` object is also part of the snapshot `state_json` via `writeSnapshotImpl` line 72 (`canonicalStringify(state)`), so sections, entries, scratchpad, archive and `archiveOverflowCount` are all serialized on every commit.
-- `src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow` (lines 338–360) verifies the state hash and calls `assertStateInvariants`; `src/farmbench/engine/state/invariants.ts#assertMemoryState` (lines 371–449) bounds entries, scratchpad, archive length, validates each archive entry's `section`/`entryId`/`value`/`archivedAt`/`reason`, and checks the non-negative overflow count. A corrupted archive therefore fails closed on restore.
-- `src/farmbench/persistence/persisted-json.ts#parsePersistedState` accepts `state.memory` as a record and checks `sections`/`archive` shapes (lines 130–138, strict mode 179–185).
-- Restore reads `state_json` (`snapshot-storage.ts#readSnapshotImpl`/`#readLatestSnapshotImpl`, lines 363–387) via `run-store.ts` (lines 396, 591, 431), so the whole memory object returns with the farm state. In-session rollback uses `src/farmbench/runner/session-snapshot.ts#snapshotSessionMutable`/`#restoreSessionMutable`, which restore the `run` object (and thus `state.memory`) wholesale (lines 90–106).
-- `archiveOverflowCount` is cumulative across patches: `applyMemoryPatch` computes it from the prior value (memory.ts lines 627–636) and `clearScratchpad` does likewise (lines 666–672); neither resets it.
+## What the contract says
 
-## What is broken or missing
+Memory is written with the rest of the session state by
+`persistTasksAndMemory`, so a restored run keeps both sections and the archive.
+In source, `persistTasksAndMemory` inserts `canonicalStringify(state.memory ??
+{sections:{}, scratchpad:''})` into `memory_snapshot` on every snapshot
+(`src/farmbench/persistence/snapshot-storage.ts#persistTasksAndMemory`), and is
+called from the snapshot writer used by `commitPhase` (right-hand caller chain:
+`commitSessionPhase` → `store.commitPhase` → `writeSnapshot` →
+`persistTasksAndMemory`).
 
-- **LOW — archive size is unbounded by bytes** (prior F3): up to 1,000 entries of up to 4,000 chars each are re-serialized into both `state_json` and `memory_snapshot` on every commit, so a long run's snapshots can grow by megabytes. Count-bounded but not size-bounded.
-- **INFO — the scratchpad value that a patch overwrites is never archived** (F3 in findings-and-fixes.md), so by design it cannot survive a restore even though the rest of memory does.
-- No defect was found in the persist/restore wiring itself: memory is authoreditatively restored from `state_json`, and `memory_snapshot` is a companion normalized read model (both written together by `persistTasksAndMemory`).
+## What actually happens (seed 1)
 
-## How to fix
+`probes/probe-04-persistence.seed1.ts` creates a real SQLite run store in a temp
+directory, commits a seed-1 session with `runId`, writes legacy + structured
+memory and a delete, then calls `end_phase` (which commits a snapshot) and
+recovers:
 
-- Add a byte/character budget to `src/farmbench/engine/memory.ts#appendArchiveEntry` so persisted archive size is bounded by both count and bytes; mirror the budget in `get_memory`'s description and in `lat.md/agent-memory.md#Archival`.
-- No change needed to `persistTasksAndMemory` for correctness; if a byte budget is added, no serialization change is required because the whole object is already persisted.
+| Check | Observed |
+|---|---|
+| `memory_snapshot` row written | yes (`memory_json`) |
+| Section `plans` persisted | `"legacy plan"` |
+| Structured entry `plans.p1` persisted | `{text: "second"}` |
+| Archive persisted | 2 entries: `p1` `overwritten` and `p2` `deleted`, both stamped day 1 |
+| Snapshot state carries memory | yes (`store.readSnapshotStates(runId)`) |
+| Session restored from latest snapshot | `get_memory` returns `plans` and archive length 2 |
+| Handler archive page on restored state | `OK`, 2 items |
 
-## Evidence
+Persist/restore is complete: sections, structured entries and the archive all
+round-trip through the run store, and `archiveOverflowCount` is part of the same
+`memory` object (so it persists with it; the overflow probe shows the field is
+carried on the state returned by `applyMemoryPatch`).
 
-- source-verified: `snapshot-storage.ts` lines 62–107, 301–329, 338–387; `run-store.ts` lines 396, 431, 591, 1105–1109; `session-snapshot.ts` lines 90–134; `invariants.ts` lines 371–449; `persisted-json.ts` lines 130–138, 179–185; `memory.ts` lines 46, 53–64, 627–636, 666–672.
-- committed-doc: `lat.md/agent-memory.md#Archival`, `lat.md/persistence-formats.md`, `lat.md/engine-support.md#Memory and physics`.
+## Status
+
+- Evidence: `source-verified` + `dispatcher-probed` (`probe-04`).
+- Outcome: **Works** — the archive is persisted with sections and entries and
+  survives restore.

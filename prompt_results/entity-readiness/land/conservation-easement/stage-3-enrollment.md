@@ -1,32 +1,51 @@
-# Stage 3 — Enrollment (conservation easement)
+# Stage 3 — Enrollment
 
-Verdict: **Fully functional** (with a Low schema caveat) [source-verified].
+**Question:** does `enrollLandEnterprise` bind one parcel/field to one enterprise with a unique id, and does a second enrollment on the same acres fail cleanly?
 
-`enrollLandEnterprise` (`land-enterprises.ts:198-331`) binds one parcel to one enterprise with a unique id `LAND-${kind}-${yearIndex}-${sequence}` (`:238-240`); `nextLandEnrollmentSequence` (`:13-26`) derives the sequence from the highest persisted suffix and a `land_enrollment_seq` counter. It writes exactly one enrollment in `extendedSystems.landEnterprises.enrollments` via `withLandEnterpriseCycles` (`:321-327`) and one notice (`:310-320`).
-
-Guards (`:205-232`): unknown product, unknown field, invalid acres (`finite`, `0 < acres <= field.acres`), record cap (12, from `foundation-seams.ts#maxLandEnrollments`), active duplicate on the field, **and** a completed-cycle replay guard against `LandEnterpriseCycle` rows for the same field and crop year (`:223-226`). The latter is the fix that closes the prior CE-01 mint. A second enrollment on the same acres in the same year therefore fails with `PRECONDITION_FAILED` (the tool returns `data: { fieldId, kind }`) — a specific refusal rather than a silent no-op. A second field in the same year still enrolls normally.
-
-The duplicate code is generic `PRECONDITION_FAILED` rather than a bespoke `ALREADY_ENROLLED`; it is still a domain refusal with field/kind context and is acceptable (recorded, not a separate finding).
+**Stage verdict: Partial.** Enrollment executes and persists a unique, state-bound record, but duplicate/conflict rejections are not specific and carry a misleading `create_lease` hint (CE-07). Enrollment also does not refuse a field that already has a standing crop (CE-04).
 
 ## Complete trace
 
-| Stage gate | Public tool | Handler | Mutation | Night caller | Observation | Ledger effect | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|
-| Executed | `enroll_land_enterprise` (order 158, phase M/A/E) | `registry/land-enterprises.ts:29-61` → `enrollLandEnterprise` | one `LandEnrollment` + notice; `programsState.funds.land_enrollment_seq` | `sweepExpiredLandEnterprises` called at enrolment start (`:207`); `advanceLandEnterpriseNight` owns duty sweep | status view `enrollments`, `validKinds`, `bands`, `clawbackPreviews`, `alerts` | one `land-payment:<id>` posting (Stage 4) | `land-enterprises.ts#enrollLandEnterprise:198-331`, `#nextLandEnrollmentSequence:13-26`, `#LandEnterpriseCycle:141-148` | source-verified |
-| Reachable/window | same | `isLandEnterpriseId(kind)` (`:33-43` of tool) | no mutation on unknown kind | none | `validKinds` on `UNKNOWN_PRODUCT` | none | `land-enterprises.ts#isLandEnterpriseId:112-114`; `publishedLandEnterpriseBands` | source-verified |
-| Observable/recoverable | same | duplicate/cycle guard returns `PRECONDITION_FAILED` | none on refusal | none | `enablingTool: 'terminate_land_enterprise'` on planting refusal (not on duplicate) | none | `land-enterprises.ts:218-232`; `registry-work-order-planting.ts:678-688` | source-verified |
+| Element | Current implementation | Evidence class |
+|---|---|---|
+| Public tool | `enroll_land_enterprise` — `kind` must pass `isLandEnterpriseId`; handler parses `fieldId/field_id`, `kind`, `acres` | source-verified (`src/farmbench/tools/registry/land-enterprises.ts:21-74`) |
+| Handler call | `enrollLandEnterprise(state, fieldId, kind, numberArg(input,'acres',0), state.clock)` | source-verified (`registry/land-enterprises.ts:44-50`) |
+| Engine mutation | appends one `LandEnrollment` to `extendedSystems.landEnterprises.enrollments`; writes `field.enrolledAcres`; sets `enterpriseUse` on full commitment; records a `NOTICE-…` stewardship notice; advances `programsState.funds.land_enrollment_seq` | source-verified (`src/farmbench/engine/land-enterprises.ts:223-358`) |
+| Unique id | `LAND-${kind}-${yearIndex}-${sequence}`; `nextLandEnrollmentSequence` takes max of existing ids and `land_enrollment_seq` | source-verified (`land-enterprises.ts:12-26`, `:269-271`) |
+| Tenure precondition | `hasActiveLandTenure`: owned parcel, or live non-terminated lease with `renewalYearIndex >= clock.yearIndex`; else `PRECONDITION_FAILED` | source-verified (`land-enterprises.ts:191-220`, `:240-243`) |
+| Acre validation | rejects non-finite / `<= 0` / `> field.acres` with `VALIDATION_ERROR` | source-verified (`land-enterprises.ts:244-246`) |
+| Record cap | refuses at `FOUNDATION_BOUNDS.maxLandEnrollments` (= 12) with `RECORD_CAP_EXCEEDED` | source-verified (`land-enterprises.ts:247-249`; `foundation-seams.ts:14`) |
+| Duplicate guards | (a) active enrollment on same field → `PRECONDITION_FAILED`; (b) a `LandEnterpriseCycle` for same field in same year → `PRECONDITION_FAILED`; (c) `restrictsCropping && field.enterpriseUse !== undefined` → `PRECONDITION_FAILED` | source-verified (`land-enterprises.ts:250-263`) |
+| Rejection payload | handler maps **every** `PRECONDITION_FAILED` to `enablingTool: 'create_lease'` | source-verified (`registry/land-enterprises.ts:62-72`) |
+| Night caller | none for enrollment itself; `advanceLandEnterpriseNight` is the only Night consumer, invoked from `events.ts` | source-verified (`src/farmbench/engine/events.ts:1234`) |
+| Observation | `enroll_land_enterprise` success returns `data` + `landEnterpriseStatusView(result.state)`; status tool and observation slice read the same view | source-verified (`registry/land-enterprises.ts:55-60`; `observe.ts:837`) |
+| Ledger effect | one keyed posting `land-payment:${enrollment.id}` (credit `gov_payments`, debit `cash`) | source-verified (`land-enterprises.ts:288-304`) |
+| Invariants | `assertLandEnterpriseState` validates id, kind, bounded acres, active duplicate fields, unique `fieldId:yearIndex` cycles | source-verified (`src/farmbench/engine/state/invariants-extra.ts:2190-2260`) |
+
+## Gate results
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Executed — one state-bound record, unique id | **Pass** | `enrollLandEnterprise` writes exactly one `LandEnrollment`; sequence counter guarantees uniqueness; invariants assert it. |
+| Duplicate enrollment rejects *specifically* | **Fail** | Duplicate, same-year cycle and existing `enterpriseUse` all collapse to `PRECONDITION_FAILED`; the caller cannot distinguish them. |
+| Recoverable — next enabling tool disclosed | **Partial** | Planting refusal correctly points to `terminate_land_enterprise`; duplicate/conflict refusal incorrectly points to `create_lease`. |
+| Standing-crop eligibility | **Fail** | No `field.cropStand` check in enrollment (CE-04). |
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Status |
-|---|---|---|---|
-| Unique id from persisted suffix/counter | `land-enterprises.ts:13-26,238-240` | source-verified | pass |
-| One state-bound enrollment record per call | `land-enterprises.ts:321-327` | source-verified | pass |
-| Acre bounds, record cap, active-duplicate and completed-cycle guards | `land-enterprises.ts:205-232`; `foundation-seams.ts:13` | source-verified | pass |
-| Same-field/same-year re-enrollment rejected (prior CE-01 fixed) | `land-enterprises.ts:218-229,395-402,466-470` | source-verified | pass |
-| Schema declares `fieldId`/`field_id`, `acres`, `kind` via fallback key list but no `required` group | `tools/registry.ts:738-745,861-879`; `input-schema-fallbacks.json` | source-verified | **CE-07 (Low)** |
-| Dated reference manifest lists unrelated keys and no `required` | `docs/reference/tools/operations-9.json:746-821` | committed-artifact | dated only |
+| Check | Result | Class |
+|---|---|---|
+| Unique id `LAND-<kind>-<year>-<seq>` | Present, counter persisted | source-verified |
+| Second active enrollment on same field | Rejected `PRECONDITION_FAILED` | source-verified |
+| Same field-year re-enroll after terminate | Rejected by cycle guard `PRECONDITION_FAILED` | source-verified |
+| Distinct rejection code for "already enrolled" | **Absent** | source-verified |
+| Rejection hint for duplicate | **Wrong** — handler emits `create_lease` | source-verified |
+| Standing crop refused at enrollment | **Absent** | source-verified |
+| Committed test covers duplicate and same-year re-enroll | `tests/unit/engine/land-enterprises.test.ts:90-122`, `:150-188` | committed-artifact |
+| Committed test covers dispatcher reachability | `tests/unit/engine/land-enterprises.test.ts:239-250` | committed-artifact |
+| Dispatcher probe executed today | **No** | — |
 
-## Resolved since prior audit
+## Findings raised
 
-- The prior report treated enrollment as part of CE-01's exploit (re-enroll after terminate). Current `land-enterprises.ts` persists a `LandEnterpriseCycle` on termination and refuses a same-field/same-year re-enrollment (`enrollLandEnterprise:223-226`). Resolved [source-verified].
+- **CE-07 (Medium)** — duplicate/conflict refusals are non-specific and mis-hinted.
+- **CE-04 (High)** — enrollment accepts a field with a standing crop.

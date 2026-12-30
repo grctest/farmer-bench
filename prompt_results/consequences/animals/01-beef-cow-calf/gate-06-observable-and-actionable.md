@@ -1,43 +1,36 @@
-# Gate 6 - Observable and actionable
+# Gate 6 — Observable and actionable
 
-Verdict: **PASS** (with one advisory-only note). Every audited hazard has an agent-visible readout
-that discloses cause, severity, affected ids, deadline and an enabling tool before irreversible
-loss, and the readouts are derived from persisted state rather than caller claims.
+## Verdict
 
-## Trace tuple - `beef_cow_calf`
+**Partially functional.** Status, care, disease, withdrawal, child/nursery, health-programme, incident, and disposal previews are surfaced with enabling tools before many irreversible losses. The alert fan-in is incomplete for beef: generic reserve defaults and a default thermoneutral `tMinC=10` suppress the frozen-water alert, low water cover has no alert at all (F-04), `get_herd_health_status` reports farm-wide coverage (F-05), and `newbornCare` computes bedding age from `clock.day` (F-09).
 
-| Element | Evidence |
+## Trace tuple
+
+| Required element | Current evidence |
 |---|---|
-| Public tool/action and schema | `get_herd_status` (`herd_id`, `detail`, `cursor`, `limit`), `get_observation`, `get_herd_health_status`, `get_welfare_report`, `get_livestock_movements`, `manage_predation action=status`, `manage_herd_work action=status`, `check_rotation` [source-verified] |
-| Registration/availability predicate | Reads are phase `'*'` or M/A/E with `available(state)` livestock present [source-verified] |
-| Handler | `src/farmbench/tools/registry/foundation.ts` (`get_herd_status`, placeholder-to-reader mapping), `src/farmbench/tools/registry/herd-health.ts` [source-verified] |
-| Engine mutation | None (read-only); the builders run `careStatus`, `reserveQualityReport`, `colostrumStatus`, `disposalCompoundingPreview`, `damSideDystociaRisk`, `mineralStatus` [source-verified] |
-| Scheduler/Night caller | Night tick produces the alerts consumed by the next observation [source-verified] |
-| Persisted state | The same `HerdState`/`FarmState` fields the tick writes; no hidden oracle [source-verified] |
-| Observation/alert | `src/farmbench/engine/observe.ts#buildObservation` -> `HerdObservation`; `observe-views.ts` fans in `herdHealthAlerts`, `predationAlerts`, `herdWorkAlerts`, `speciesChoreAlerts`, `advancedReproductionAlerts`; `observe-alerts.ts` fans in `reserveAlerts`, calving-due, colostrum-window, withdrawal and market alerts [source-verified] |
-| Recovery action | Every alert names a registered enabling tool (see table) [source-verified] |
-| Buyer/disposal result | Sale refusals publish the gate code plus `enablingTool` (`livestockSaleEnablingTool`) [source-verified] |
-| Ledger/NAV settlement | Read-only; no posting [source-verified] |
-| Evidence class | Source-verified; no runtime probe |
+| Public tool/action and schema | `get_herd_status` (`herd_id`, `detail`, `cursor`, `limit`), `get_herd_health_status` (`herdId`), `get_livestock_movements`, and `buildObservation` snapshots; `manage_livestock` actions expose the matching recovery tools. |
+| Registration / availability | `get_herd_status` requires live livestock; `get_herd_health_status` defaults to the first herd and names alternatives when several exist; `get_livestock_movements` is a livestock-domain read. |
+| Handler | `herdStatusBase`/`buildObservation`; `herdCare` in `observe-views.ts`; `dueHealthTasks`, `herdHealthAlerts`, `healthProgrammeCoverage`; `careStatus`; `reserveAlerts`; notices from `advanceHerdForTick`; `disposalCompoundingPreview`. |
+| Engine mutation | Read-only status helpers do not mutate state; of the alert sources, `herdWelfare`, `careStatus`, `reserveAlerts`, and `disposalCompoundingPreview` derive from persisted fields and do not write. |
+| Scheduler / Night caller | Night emits the authoritative first notices (`CARE_OVERDUE`, `COLD_STRESS_DANGER`, `WATER_AVAILABILITY_LOW`, `DYSTOCIA`, `HERD_ATTRITION`, `PADDOCK_PARASITE_LOAD`, `DISPOSAL_COMPOUND`, `MATERIAL_VECTOR_EXPOSURE`); status reads consume the persisted values on the next call. |
+| Persisted state | Status reads `feedReserveKg`, `waterReserveL`, `feedReserveValueCents`, `conditionScore`, `conditionScoreHistory`, `healthPct`, `disease`, `treatments`, `care`, `healthProgramme`, `colostrum`, `paddockId`, `incident`, and movement history. |
+| Observation / alert | `get_herd_status` reports reserve cover days, frozen-water fraction from the live weather call, care reasons, withdrawal, treatment, colostrum, calving risk, and alerts. `buildObservation` includes `herdCare` with due reasons, bedding age, health penalty, withdrawal ticks, and diagnostics; `herdHealthAlerts` names `run_herd_diagnostic`; `predationAlerts` and `poultryAlerts` are included in the fan-in where applicable. |
+| Recovery action | Feed/water alerts point to `manage_livestock action=feed` and `manage_water`; care points to `husbandry_task`; health alerts point to `run_herd_diagnostic`; incident alerts point to `clean_incident`; disposal alerts point to `husbandry_task action=dispose`. |
+| Buyer / disposal gate | `get_herd_status` and `buildObservation` show the same persisted flags the sale gate consumes; `disposalCompoundingPreview` shows the would-be charge before the next Night. |
+| Ledger / NAV settlement | Observation does not post ledger entries; `disposalCompoundingPreview` discloses the charge and `get_herd_status` reports `navCents` via `computeNav`/`weanedHerdNavCents`. |
+| Exact source symbols | `src/farmbench/tools/registry/foundation.ts#herdStatusBase`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/observe-views.ts#herdDetailView`; `src/farmbench/engine/care.ts#careStatus`; `src/farmbench/engine/livestock-reserves.ts#reserveAlerts`; `src/farmbench/engine/herd-health-programme.ts#dueHealthTasks`, `#herdHealthAlerts`; `src/farmbench/engine/livestock-husbandry.ts#disposalCompoundingPreview`; `src/farmbench/engine/observe-alerts.ts` (`newbornCare`). |
+| Evidence class | `source-verified`; no runtime probe. |
 
-## Earliest actionable observation
+## First-observable order
 
-| Hazard | Earliest readout | Cause/severity/ids/deadline | Enabling tool | Resolves after action? |
-|---|---|---|---|---|
-| Low feed/water reserve | `reserveAlerts` (`reserve:feed:<id>`, `reserve:water-frozen:<id>`) in observation; `get_herd_status.reserves` + `herdRationStatus` | days remaining, frozen %, herd id; severity high under one day | `manage_livestock` (feed), `manage_water` / `manage_water_ops` | Yes - reserve report recomputes from persisted reserves |
-| Falling condition | `reserve:condition:<id>` from `conditionTrendIsFalling` over the 14-entry BCS history | slope over persisted scores | `get_herd_status` | Yes once trend turns; history is retained (not erased) |
-| Overdue bedding/pen cleaning | `careStatus.reasons` (`bedding`, `pen_cleaning_due`) in herd status; `CARE_OVERDUE` notice | days since stamp | `husbandry_task` bedding/clean/pen_cleaning, `manage_livestock action=remediate_pen` | Yes - a new stamp ages out |
-| Overstocking | `herdWelfare.issues` (`overstocked`), `spaceScore`, housing `capacityHead` in herd status | head vs cap | `move_herd`, sell | Yes when head/acres change |
-| Due health task | `herdHealthAlerts` (`health:<id>:<kind>`, high after 30 days) and `dueHealthTasks`; `get_herd_health_status.due` | task, days overdue, herd id | `run_herd_diagnostic` | Yes - completion stamps `lastDone*` |
-| Dystocia risk | `get_herd_status` `dystociaRisk` (`damSideDystociaRisk`) and `calvingDue` on the herd observation; `calving:<id>:due` alert | severity/reasons, due day | `manage_livestock action=assist_birth` / `parturition` | Yes when calved |
-| Colostrum window | `colostrum:window:<id>` alert (`give_colostrum`) and `get_herd_status.colostrum` | un-fed count, window age | `give_colostrum` / `manage_livestock action=colostrum` | Yes - `calvesFed` rises; closes at day 2 |
-| Disease/quarantine | `HERD_INFECTION` notice, `HERD_PREVALENCE`, `standstill` in herd status, sale `QUARANTINE_BLOCK` | pathogen, severity, prevalence | `call_vet` (script), `treat`, `standstill_status` | Yes - vet clears disease; quarantine releases |
-| Withdrawal | `withdrawal` block in herd status, `withdrawalClocks`, sale `WITHDRAWAL_BLOCKED` with `withdrawalCause` | product, ticks/days remaining, treatment id | `manage_livestock action=standstill_status` (read) / wait | Yes when the clock lapses |
-| Disposal clock | `get_herd_status.disposalCompoundingPreview`, `DISPOSAL_COMPOUND` notice, `predation:dead-stock:<id>` alert with hours remaining | days late, would-be charge, carcass count | `manage_predation action=dispose` or `husbandry_task dispose` | Yes - dispose task pairs with the death |
-| Fire/spill incident | `HERD_FIRE_INCIDENT`/`HERD_SPILL_INCIDENT` notice; incident in state | points, history | `manage_livestock action=clean_incident` | Yes - points drop, residual history kept |
-| Uncollected carcasses | `predationAlerts` dead-stock row and `predationRecoveryPath` | count, deadline hours | `manage_predation` | Yes after disposal |
-| Weaned calf | `wean` action result `WEAN_NOT_READY` with gate | age/weight | none for `wean` on a normal bought herd (FB-06); `process_livestock` has a weight-derived age fallback | `wean` never becomes eligible |
+1. A feed/water shortfall is first visible as the reserve quantity and a Night `WATER_AVAILABILITY_LOW`/reserve notice, then as `careStatus` reasons and `get_herd_status` reserve cover; condition/health follow in the same Night tick.
+2. A cold or wet newborn is first visible as `NOTICE-COLD-STRESS-DANGER` and the `herdDiscipline` cold/wet notice; `newbornCare` in the observation view exposes the newborn bedding/warmth context.
+3. A fire/spill is first visible as `NOTICE-*` from `seedHerdIncidentsFromEvents`/incident consumption, then in `herd.incident` and the grade write-down.
+4. A dead carcass is first visible as `HERD_ATTRITION` plus `disposalCompoundingPreview` when the severe deadline is crossed.
 
-The one advisory note: `herdDetailNutritionStatus`/`nutritionShareAlerts` (per-head hunger/thirst
-tiers) have no live caller; the tick instead publishes the `HERD_HUNGER_THIRST` notice and
-`reserveAlerts`. This is a readout gap, not a hidden-truth gap (FB-25).
+## Observation defects
+
+- **F-04:** `domainObservationAlerts` calls `reserveAlerts(state)` with no options. `reserveAlerts` defaults to 5 kg/head/day, 30 L/head/day, and `tMinC=10` under a 3-day feed alert threshold; it emits no low-water alert by day cover, and the default `tMinC` makes `frozenWaterFraction` zero. A 6-head beef herd at 120 kg feed has true cover 1.67 days but is reported against the 5 kg generic rate (4.0 days) and so is not flagged. The same 5 kg / 30 L defaults are also used in `observe-alerts.ts` for `feedShare`/`waterShare`/`hungerTier`/`thirstTier`.
+- **F-05:** `get_herd_health_status` returns the farm-wide `healthProgrammeCoverage(state)`, not the selected herd's coverage; the opening layer herd can therefore mask or dilute the beef herd's programme.
+- **F-07:** `careStatus` only adds the `bedding` reason when `lastBeddingDays` is non-null, so a never-bedded beef herd raises no bedding alert even when pen bedding is stale.
+- **F-09:** `newbornCare` computes `beddingAgeDays` and `beddingDry` as `clock.day - herd.care.lastBeddingDay` instead of an absolute year-day ordinal, so a December→January rollover produces a negative difference (clamped to 0 by `Math.max(0, …)`) and reports stale bedding as fresh, alongside `beddingDry = true`.

@@ -1,42 +1,47 @@
-# Stage 8 — Evidence and settlement
+# 8. Evidence and settlement — does a season actually prove bounded, warned, replayable coarsening?
 
-**Question:** does a fixed-seed 365-day year produce observable evidence that LOD coarsening is
-bounded, warned and replayable, or are the helpers advisory-only?
+## What the design says
 
-## What works (source-verified)
+`lat.md/spatial-realism.md#Grid truth`: `GRID_TICKS_PER_YEAR` is 1,460 (4 phases × 365 days), every phase including Night runs the water/ET/GDD/nutrient slice over dirty chunks, Night closes `q_day`, and closed quality reaches scoring through `gridQualityFactorFor`. `lat.md/simulation.md#Phase clock`: four phases per day, Night is non-interactive with zero rounds but still a tick slice. `lat.md/spatial-internals.md#Delta encoding`: deltas are deterministic and replayable, with nothing wall-clock dependent.
 
-- The four-phase clock bounds the season: `src/farmbench/engine/clock.ts#PHASE_WINDOWS`,
-  `TICKS_PER_CROP_YEAR = 1460` (`src/farmbench/core/calendar.ts`), and the grid tick runs at the
-  tail of the agronomy system on every phase via
-  `src/farmbench/engine/agronomy.ts:2261-2265` → `applyGridTickToState` (`grid-tick.ts:1570`).
-- The codec and replay are genuinely live and deterministic (Stages 6-7), and `replay` emits a
-  `resumedMatches` boolean (`cli/commands/replay.ts:388`). LOD notice dedupe means a warning is
-  recorded once per field (`grid-tick.ts:1616-1620`).
+## Source check
 
-## What is broken or missing for the AI agent
+- `grid-tick.ts#GRID_TICKS_PER_YEAR` = `TICKS_PER_CROP_YEAR` = 1,460.
+- `applyGridTickToState` runs in the agronomy system at the tail of every tick; Night runs the kernels before `closeNightChunks` and writes `state.gridQuality.fields[fieldId]`.
+- `grid-tick.ts#gridQualityFactorFor` is read at settlement in `crop-completion.ts` and `crop-completion-harvest.ts`, and in the harvest explain block in `observe-views.ts` (`settlementStand.cumulativeQuality = stand.cumulativeQuality * gridFactor`). So a coarsened grid affects settlement through `q_day`, not via a direct LOD penalty.
+- A `GRID_LOD_DOWNGRADE` notice is read in the season recap (`_astro/src/game/season-recap.ts`), so downgrade state is part of persisted season evidence.
 
-- **No observable season evidence for the lens.** `buildObservation` has no grid/LOD projection
-  (Stage 1/4); the warning notice is passive and droppable (Stage 4); at seed 1 the cap is never
-  crossed (Stage 3); and `get_grid_status` is the only read the agent must discover itself. The
-  "bounded, warned, replayable" edge is therefore not something a seed-1 agent can observe or use.
-- **No validity gate or artifact covers it.** Grep of `src/farmbench/validity/` finds no `GRID_LOD`,
-  `lodDegraded`, `gridReplay`, `deltaStats` or `maxGrid` reference. `lat.md/validity.md:39` merely
-  records that at the default cap no downgrade occurs; `lat.md/validity.md:59-61` files grid parity
-  under performance, not LOD evidence. Publication validity cannot distinguish a run where the
-  guard worked from one where it was never exercised.
-- **Replay evidence is incomplete.** `restoreGridSnapshotsForReplay` returns `deltaStats` and
-  `verifiedChecksums` but `replay.ts:383-389` drops them, and the replay is masked by full base
-  rasters (Stage 7).
-- The helper seam is mostly advisory at the agent boundary: `lodBriefingWarning` has no independent
-  caller (L1), `computeDirtyChunks` no live caller (M1), `resampleFieldGridToCellM` no caller (M3).
+## Probe evidence (seed 1)
 
-## Fix
+`probe-06-year-evidence.seed1.ts`:
 
-- Add a validity/evidence artifact binding the LOD decision, the surfaced warning, the delta
-  chunk list and `resumedMatches` for a fixed-seed run, and make it a publish gate for the lens.
-- Emit `deltaStats`/`verifiedChecksums` in `replay` output, make the delta authoritative (Stage 7),
-  and project `grid.lod` into `buildObservation` with a registered, prioritized notice (Stage 4).
-  With those, a seed-1 365-day replay would produce observable, decision-changing evidence rather
-  than advisory helpers.
+- Committed `docs/reference/scripted-year-baseline.json`: `days=365`, `years=1`, `driver=scripted_farm_year`, `ruleset="standard"`; seed-1 attempt `outcome="completed"`, `openingNavCents=35,110,638`, `terminalNavCents=12,064,668`, `profitCents=-23,045,970`, `harvestedCropLots=0`, `finalHash=362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b`.
+- The attempt object has no `lod`/`cellM`/`spatial` keys (`hasLodFields=false`).
+- Live short probe (3 phases, tick 4): `state.gridQuality.fields` is empty because the opening field has no crop stand; `gridQualityFactorFor` returns `1`; `buildObservation` contains no `gridQuality` field.
 
-*Evidence: source-verified; no dispatcher probe was run.*
+## What this proves and what it does not
+
+**Proves (runtime-probed):** the grid tick path and settlement helper are wired: at a tick the grid world allocates and runs; Night writes `gridQuality` for cropped fields; `gridQualityFactorFor` is consumed by settlement code.
+
+**Does not prove:** that a full 365-day dispatcher season can produce a bounded, warned, replayable coarsening event. The seed-1 reference artifact carries no LOD telemetry and harvested 0 lots, so there is no year-scale evidence that a downgraded grid settled a crop, warned the agent, or replayed from deltas across the season. This environment cannot run a 365-day live dispatcher year (see `verification.md`).
+
+## Advisory-only helpers
+
+- `snapshot-delta.ts#computeDirtyChunks` — no live caller in `src/` (F-03). It is a published helper with no live path; live dirty state is the `DirtyChunks` bitset.
+- `lod.ts#lodBriefingWarning` — only called by `enforceLOD`, not by the observation path (F-05). The live warning text comes from `decision.warning`.
+- `lod.ts#lodEstimateParityNote` — live only from `layers.ts` (allocation scratch), not exposed to agents.
+
+These are not "advisory-only records" in the sense of metrics that cannot change a decision; they are unwired helpers. The live LOD decision and delta codec are functional.
+
+## Fix directions
+
+1. Add a `reference-year` variant or field on the committed artifact that records `spatialCellM`, `lodDegraded`, `lodWarning`, and `gridQuality` for seed 1 so the year-scale evidence covers the LOD lens. The `ruleset: "standard"` label in the artifact is stale and should be regenerated by `bun run reference:year`.
+2. Add a full-season (or multi-day) integration test with a field engineered past 256 MB (e.g. a bench scenario) asserting: bounded cellM, observation warning present, delta replay checksum equal.
+3. Expose `gridQuality` (or its factor) in the agent observation near field status so the agent can see the spatial settlement input, not just infer it from lots.
+
+## Evidence
+
+- `probes/probe-06-year-evidence.seed1.ts` / `.out`
+- `docs/reference/scripted-year-baseline.json` (seed 1 attempt)
+- `src/farmbench/engine/spatial/grid-tick.ts#GRID_TICKS_PER_YEAR`, `#gridQualityFactorFor`, `#applyGridTickToState`
+- `src/farmbench/engine/crop-completion.ts`, `src/farmbench/engine/crop-completion-harvest.ts`, `src/farmbench/engine/observe-views.ts`

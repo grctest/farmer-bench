@@ -1,71 +1,40 @@
-# Stage 1 — Orientation
+# 01 — Orientation: can the agent see advice sources before a sale?
 
-**Question:** can the agent see available advice sources and their published
-accuracy before any sale?
+**Requirement:** the agent must be able to discover the available advice sources and their published accuracy before it commits to a sale.
 
-**Verdict: PARTIAL.** The source table is reachable on demand, but not passively.
+## What works (runtime-probed, seed 1)
 
-## What the docs promise
+- `availableTools(session)` on day 1 morning exposes `get_advice`, `get_value_of_information` and `get_observation`. `sell_spot` is deliberately absent until the evening phase (`phase: 'E'`), so the agent sees the advice tools before any sale is possible. Evidence: `probes/probe-orientation.seed1.out` (`toolsExposed`).
+- `get_advice {}` with no `source` is a free guide. On seed 1 it returns all 8 sources with `id`, `kind`, `accuracy`, `bias`, `costCents`, `lagDays`, `ownerHours`, `conflictOfInterest`, `coveredBySubscription`, plus `capBps: 100` and `advisoryOnly: true`. No cash is charged and no read is staged. Evidence: `probes/probe-orientation.seed1.out` (`GET_ADVICE_GUIDE`).
+- `get_observation` returns 7 seeded briefing rumours on day 1 before any advice purchase, each with a published `reliability` band and scaled `confidence`. Evidence: `probes/probe-orientation.seed1.out` (`observationRumours`).
+- `get_value_of_information` is reachable in morning and returns its descriptive portfolio plus the published sensor/subscription/scouting/trial/forecast pricing tables with enabling tools. Evidence: `probes/probe-orientation.seed1.out` (`VALUE_OF_INFORMATION`).
 
-`lat.md/information-programs.md` (Advice and rumours) says `PUBLISHED_ADVICE_SOURCES`
-publishes eight sources with accuracy 0.55–0.9, bias 0.01–0.2, a cents cost, a lag
-in days and a conflict flag, and that `get_advice` reports the terms the agent
-pays for rather than hiding them. `lat.md/events-markets.md` (Markets and prices)
-puts sale settlement on state-derived quotes.
+## What is broken or missing
 
-## What the code does
+### 1. `get_observation.info.adviceSources` is absent on a fresh run (Low)
 
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY` spreads
-  `infoAdviceToolEntries` and `infoValueToolEntries` (registry.ts:144–146), and
-  `#providerVisibleTools` admits them. `get_advice` is one entry at order 54,
-  phase `'*'`, `readOnly: false` (`src/farmbench/tools/registry/info-advice.ts:235–273`).
-- With no `source`, `get_advice` returns the free guidance plus the whole source
-  table with `id`, `kind`, `accuracy`, `bias`, `costCents`, `lagDays`,
-  `ownerHours`, `conflictOfInterest` and `coveredBySubscription`
-  (`info-advice.ts:362–378`, `389–434`). This is the orientation surface and it
-  works before any sale.
-- The per-round prompt front-loads information-domain tools
-  (`src/farmbench/providers/prompt.ts:358`, `644`) so `get_advice` is discoverable
-  even under the 200-name slice.
-- Passive observation is thinner: the `information` block of
-  `src/farmbench/engine/observe.ts#buildObservation` is guarded by
-  `infoNetwork !== undefined` (`observe.ts:4114–4116`, spread at `4356`). A
-  fresh opening has no `infoNetwork` seam (`readInfo` defaults to `{ rumours: 0 }`,
-  `src/farmbench/tools/registry/info-common.ts:18–20`), so on day 1 the prompt does
-  not show the source table, subscriptions or knowledge flags; the agent must call
-  `get_advice`.
-- Rumour reliability is not part of orientation at all: `RUMOUR_RELIABILITY` is
-  only read inside `src/farmbench/engine/info-network.ts#rumourItem` and
-  `#seededPriceRumourClaim` (info-network.ts:170–187, 245, 306). Nothing in
-  `get_advice` or `get_info_network` lists the seven bands; they appear only on a
-  delivered rumour item.
+On a fresh seed-1 run, `get_observation` has no `info` slice at all because `state.extendedSystems.infoNetwork` is `undefined` until the first advice read or subscription write. `buildObservation` only builds the `info` view when `infoNetwork !== undefined`:
 
-## What works
+- `src/farmbench/engine/observe.ts#buildObservation` (`const infoNetwork = state.extendedSystems?.infoNetwork; ... infoView = infoNetwork === undefined ? undefined : ...`)
+- `src/farmbench/engine/observe.ts#buildObservation` only publishes `adviceSources` inside that `infoView`.
 
-- All eight sources and their terms are one call away, with cost, lag, owner
-  hours, conflict flag and subscription coverage.
-- The advice tool is registered, provider-visible and available in every phase.
-- The free guidance path is a genuine read with no charge.
+Observed: `probes/probe-rumour-and-delivery.seed1.out` (`FRESH_OBSERVATION.infoSlicePresent: false`). The free `get_advice` guide fully covers orientation, so this is a discoverability wart rather than a blocker. Fix in `findings-and-fixes.md` F4.
 
-## What is broken or missing for an AI agent
+### 2. `coveredBySubscription` is true for free sources with no subscription (Low)
 
-- Day-1 orientation is pull-only. An agent that reads its opening observation
-  sees no information market; it must know to call `get_advice` first.
-- The published-source skill numbers carry no calibration: only `market_analyst`
-  has a source-register row (`src/farmbench/catalog/source-register.ts:1440–1455`)
-  and a provisional tag (`src/farmbench/catalog/provisional.ts:883–891`); its two
-  calibration bands are open `missing-observation` blockers
-  (`src/farmbench/validity/calibration.ts:312–324`, `1025–1048`). The other seven
-  sources are unregistered.
+In `get_advice` the source list computes:
 
-## Fixes
+- `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` → `coveredBySubscription: advisedVisitCostCents(source.id, source.costCents, info.subscriptionRecords, current) === 0`
+- `src/farmbench/engine/info-subscriptions.ts#advisedVisitCostCents` returns `covered ? 0 : sourceCostCents`.
 
-- Publish `adviceSources` (and the rumour band table) unconditionally in the
-  observation, not only when `infoNetwork` exists: move the source projection out
-  of the `infoView` IIFE in `observe.ts`.
-- Add the seven rumour bands to `get_info_network`'s catalogue so orientation does
-  not depend on seeing a rumour first.
-- Register the remaining seven source rows and add observations for the two open
-  analyst bands when operator data exists.
+A zero-cost source (`neighbour_coffee`, `extension_bulletin`, `farm_lender`, `equipment_dealer`) is therefore labelled `coveredBySubscription: true` even with 0 active subscriptions. Observed on seed 1 with no subscriptions: `neighbour_coffee` and `extension_bulletin` both show `coveredBySubscription: true`. Evidence: `probes/probe-orientation.seed1.out` (`GET_ADVICE_GUIDE.sources`). Fix in F2.
 
-Related findings: F3, F7.
+## What the docs intend
+
+- `lat.md/information-programs.md` (Advice and rumours): sources publish accuracy 0.55–0.9, bias 0.01–0.2, a cost, a lag and a conflict flag; `get_advice` reports them rather than hides them.
+- `lat.md/information-programs.md` (Information dating): retained advice reads carry expiry and freshness.
+- `lat.md/events-markets.md` (Markets and prices): every quote is state-derived and callers cannot set settlement prices.
+
+## Verdict for this stage
+
+**Works.** Orientation is reachable through the free `get_advice` guide and `get_observation.rumours`; the `get_observation.info` slice and the `coveredBySubscription` label have minor defects.

@@ -1,20 +1,39 @@
 # Gate 9 — Settled and durable
 
-**Verdict: Pass.** Soybean seed cost, harvest cost, drying, storage loss, sale cash, receivables and the N-credit soil change post once and survive replay, snapshot round-trip and year rollover. No double-post was found in the traced paths.
+**Verdict: Fully functional.** Seed, fuel, drying, inventory, N-credit state, receivables, liabilities and NAV post once and survive replay/year rollover.
 
-| Trace item | Soybean evidence |
-|---|---|
-| Public tool/action and schema | `plant_field`, `harvest_field`, `manage_storage`, `sell_spot`/`settle_elevator`/`settle_specialty_contract`, `end_phase`/`end_day`. |
-| Registration and availability predicate | Same registry; settlement happens inside handlers and the scheduler/Night passes. |
-| Handler | `scheduler/index.ts` seed posting; `crop-completion-harvest.ts`; `markets.ts#sellSpotLot`; `elevator.ts#buildSettlementTicket`; `markets-specialty.ts`. |
-| Engine mutation | `postLedgerEntry` writes balanced entries; `finance.cashCents` is recomputed from `accountBalanceCents(ledger,'cash')`; inventory quantity is decremented once. |
-| Scheduler/Night caller | `runTick` → scheduler → completion; `market-system.ts` Night settlement; `advanceStoredCropQuality` single nightly shrink writer. |
-| Persisted state | Ledger entries, inventory, harvest summaries (`HarvestSummaryRecord`), `specialtyIdentity`, contract `settledLotIds`, work-order `effectData`. |
-| Observation/alert | `get_nav_breakdown` reconciles buckets; settlement previews. |
-| Recovery action | Replay-safe: re-applying the same order id settles the same effect data rather than a second mutation (`crop-operations.ts`); elevator ticket ids are one row per payment (`elevatorSettlementTicketId`). |
-| Buyer/disposal gate | Refusal state is persisted on the lot (`refusalReason`) and cannot be cleared by a caller label. |
-| Ledger/NAV settlement | `ledger.ts#postLedgerEntry`; `scoring.ts#computeNav`, `#computeDetailedNav`, `#reconcileNavBreakdown`, `#assertNavBreakdownReconciles`; `state/invariants.ts#assertStateInvariants` checks ledger cash = finance cash and term loans. |
-| Exact source symbol | `harvest-summary.ts#upsertHarvestSummary` (key `fieldId:cropId:yearIndex`), `#assertHarvestSummaryState`; `drying.ts#dryerBatchOnceKey`; `elevator.ts#elevatorSettlementTicketId`; `crop-operations.ts` order-id-keyed settlement; `state/invariants.ts#assertStateInvariants`. |
-| Evidence class | source-verified. |
+Evidence class: `source-verified`.
 
-**Notes.** The legume N credit is a soil-state change, not a ledger entry, so it is durable via the soil pool and priced into NAV only through the soil-nutrient bucket and the next crop's uptake. Soybean sales use the same spot/elevator/specialty posting seams as other grains; the specialty contract marks `settledLotIds` so a second settlement of the same lot is refused (`ALREADY_SETTLED`).
+## Required trace tuple
+
+| Element | Evidence | Symbol | Evidence |
+|---|---|---|---|
+| Public tool/action | `plant_field`, `harvest_field`, `manage_storage` (`dry_batch`/`aerate`), `sell_spot`, `settle_elevator`, `settle_specialty_contract` | tool entries | source-verified |
+| Handler | order-id-keyed completion; `buildSettlementTicket`; `postLedgerEntry` | `ledger.ts:150` | source-verified |
+| Engine mutation | ledger double-entry; inventory/soil/stand updates; `receivables` | `FarmState` | source-verified |
+| Scheduler / Night | `runTick` persists state after each call; `assertStateInvariants` validates | `invariants.ts:256` | source-verified |
+| Persisted state | `ledger`, `inventory`, `soil`, `fieldHistory`, `receivables`, `workOrders` | `FarmState` | source-verified |
+| Observation / alert | `get_nav_breakdown`, `get_balance_sheet`, `get_cash_flow_statement` | observability | source-verified |
+| Recovery | none needed (idempotent) | — | source-verified |
+| Buyer / disposal gate | `assertLotSaleable`, `specialtyIdentityGates` | — | source-verified |
+| Ledger / NAV | `computeNav`, `scoreFarmRun` | `scoring.ts:1141`, `scoring.ts:1408` | source-verified |
+
+## Once-only and replay proof
+
+- Harvest completion is keyed by the work-order id and clears `field.cropStand`; a replay throws (`applyHarvestCompletion` guard `field.cropStand?.cropId !== crop.id → TypeError`), so no second lot or N credit is minted.
+- The legume N credit is applied inside harvest completion only; clearing the stand prevents double-credit even if the same order were re-invoked.
+- Drying uses `dryerBatchOnceKey`/`dryerBatchFeeOnceKey`; replays are no-ops.
+- Sale tickets and elevator settlements decrement inventory and post cash once; a second sale cannot exceed the remaining quantity.
+- Dispatcher caches idempotency by `callId` + content hash (`dispatcher.ts#invokeTool`), so a reused call with identical args cannot double-apply.
+- `assertStateInvariants` (`state/invariants.ts:256`) runs the field-history, ledger-balance, inventory and harvest-summary invariants after state changes; `assertHarvestSummaryState` enforces `netCents = revenueCents − costCents` and the 4-year cap.
+
+## NAV and settlement reconciliation
+
+- `computeNav` values `inventory` at settled basis, `soil`/stand as production state, and `ledger` cash/receivables; a stored damaged lot reflects the lost quantity and grade, so NAV falls as consequence accumulates.
+- `scoreFarmRun` produces held and liquidation marks; bankruptcy forces the liquidation basis.
+- Harvest, haul, drying, sale and elevator tickets each post exactly once and reconcile to the lot cash.
+
+## Positive / negative checks
+
+- **Positive:** a harvested soybean lot posts one `crop_sales`/cash entry at settlement and one `seed_expense` at planting.
+- **Negative:** replaying completion of the same order throws (stands cleared), not double-posts; a second sale of a sold lot returns insufficient inventory.

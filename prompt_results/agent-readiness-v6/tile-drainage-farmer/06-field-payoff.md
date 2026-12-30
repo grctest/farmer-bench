@@ -1,31 +1,59 @@
-# Stage 6 — Field payoff (trafficability → work windows → yield → erosion → harvest)
+# 06 Field payoff
 
-**Stage verdict:** Partially functional. Tile drainage genuinely changes soil water and reopens trafficable ground earlier, and that trafficability is read by the scheduler/window gates that bound field work; the yield stress factors and harvest grading have live callers. However, the waterway/sediment half of the payoff is inert (TD-04) and its event loss is then divided by 365 (TD-06). No seasonal yield delta was re-probed.
+## Scope
 
-Seed `1` / standard / tiled vs undrained field / 365 days. **No runtime probe.**
-
-## Trace by gate
-
-- **Exposed — Pass.** `manage_work_windows` (`src/farmbench/tools/registry/work-windows.ts#workWindowToolEntries`, order 108.0, supports `enable`/`read`, `read` accepts `fieldId`) and `get_field_status`/`get_drainage_risk` publish trafficability and waterlogging. `lat.md/weather.md` §Work windows (**committed-artifact**) states the canonical codes and enabling tool; current source confirms `work-windows.ts:249, 275, 293` emit `install_tile` as the trafficability enabling tool.
-- **Reachable / Executed — Pass.** `isTrafficable(soil)` (`src/farmbench/engine/soil.ts#isTrafficable:684–686`) delegates to `soilTrafficabilityReason` (frozen below 2 °C or saturated at ~95% field capacity). The drainage override is applied in `agronomy.ts:1457–1472`: `soilTrafficable = isTrafficable(soil) || (field.drainage !== undefined && tileReopensField(...))`; the resulting `trafficable` is persisted on the field (`agronomy.ts:1562`). `tileReopensField` (`tile-drainage.ts#tileReopensField:388–429`) requires `soilTempC >= 2`, uses `field.trafficabilityGain ?? drainageTrafficabilityGain(field)` bounded by the live effective coefficient, and computes surplus over `wiltingPoint + 0.95*(fc-wp)`.
-- **Work windows / field work — Pass.** `src/farmbench/engine/work-windows.ts#assessWorkWindow` combines smoke, lightning and field trafficability into spray/harvest/outdoor statuses; `workWindowGate` returns the cached day and restart delay so work-order owners can refuse with an actionable reason (`weather.md` §Work windows, committed-artifact; `work-windows.ts:249/275/293`, source-verified). `field-work.ts#fieldWorkToolEntries` refuses a closed spray/harvest window with `WORK_WINDOW_CLOSED` plus reason codes and an enabling tool. The scheduler applies `infrastructureBlocksField` before dispatch (`scheduler/index.ts:972/1250/1812/1890`), so a failed ditch/culvert/lane/entrance blocks work even if the field is trafficable.
-- **Yield — Partial.**
-  - `updateSoilWithFlux` (`soil.ts:521–665`) is the sole writer of tile drainage to soil water; it updates WFPS, denitrification, nitrate leaching and N mineralization from the drainage depth. `drainedWaterloggingFactor` (`tile-drainage.ts:289–331`) relieves up to 0.05 WFPS for a sound tile, and `waterStress`/`etDeficitYieldFactor` (`src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `#etDeficitYieldFactor`) are live yield paths. `harvestedYield` folds daily quality into lot value (`crops.md` §Yield and harvest, committed-artifact) and `crop-completion.ts` settles harvest work orders. These are source-verified live callers.
-  - **Doc caveat (not a new finding):** `lat.md/crops.md` §Crop development says "GDD accrues only while the seedbed is trafficable"; current `quarterlyCropGdd` (`agronomy.ts:1164–1226`) and its call site (`:1376–1392`) do not take a trafficability argument. The benefit of earlier trafficability reaches yield through work-order timing and the soil-water stress path, not through a GDD gate. Reported here as a doc/behavior drift observation; not promoted to a finding because no drainage decision directly changes the GDD formula.
-- **Erosion / sediment — Partial (TD-04, TD-06).** `agronomy.ts:1508–1530` computes `erosionRateKgHa` (annual) plus `waterwaySedimentKgHa` from `waterwaySedimentLossForField` (`tile-drainage.ts:644–659`) and stores their sum as `erosionLossKgHa`; the Night debit divides the sum by 365. With `waterwayFraction = 0` from every public install path (TD-04) the sediment term is both maximal (exposure = 1) and effectively zero after /365 (TD-06). `get_erosion_status` publishes `waterwayConditionPct` and `runoffP/KgHa` from the same persisted truth (`observability.ts:2542–2559`). A maintained waterway therefore cannot demonstrate lower sediment loss through the public surface.
-- **Harvest — Pass.** Mature stands settle through `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` (imported by `crop-completion.ts:27`) and `applyCropWorkOrderCompletion` (`crop-completion.ts`), `harvestToInventory` is the single lot-mint choke point, and `sell_spot`/`settle_elevator`/`sell_direct` consume persisted lots (`tool-catalog.md` §Markets and logistics, committed-artifact). Drainage changes the soil-water stress product and trafficability that precede these steps; there is no drainage-specific sale gate, so every sale outlet sees the same truth.
-- **Settled / durable — Pass.** `erosionLossKgHa` is persisted and feeds `soilMemoryYieldFactor` (`crops.md` §Yield formation, committed-artifact; `src/farmbench/engine/yield.ts#soilMemoryYieldFactor`, source-verified) and the inventory/harvest-summary invariants (`state/invariants.ts#assertHarvestSummaryState`).
+Verify earlier trafficability and work windows reach real field operations, yield,
+erosion/sediment loss, and harvest rather than only a status field.
 
 ## Evidence matrix
 
-| Gate | Status | Source symbol(s) | Evidence class |
-| --- | --- | --- | --- |
-| Exposed / work-window hints | Pass | `work-windows.ts#workWindowToolEntries`, `work-windows.ts:249/275/293` | source-verified |
-| Trafficability override | Pass | `soil.ts#isTrafficable/#soilTrafficabilityReason`, `agronomy.ts:1457–1472`, `tile-drainage.ts#tileReopensField` | source-verified |
-| Scheduler / window gate | Pass | `scheduler/index.ts:972/1250/1812/1890`, `work-windows.ts#assessWorkWindow/#workWindowGate` | source-verified |
-| Yield stress | Pass | `soil.ts#updateSoilWithFlux`, `tile-drainage.ts#drainedWaterloggingFactor`, `yield.ts#WATER_STRESS_KY/#etDeficitYieldFactor`, `crop-completion.ts` | source-verified |
-| Erosion / sediment | Partial — TD-04, TD-06 | `agronomy.ts:1508–1530`, `tile-drainage.ts#waterwaySedimentLossForField`, `observability.ts#getErosionStatus` | source-verified |
-| Harvest / sale | Pass | `crop-completion.ts#applyHarvestCompletion`, `harvest.ts#harvestToInventory`, `tools/registry/market-sale-redirect.ts#cropSaleRedirectFor` | source-verified |
-| Settled / durable | Pass | `state/invariants.ts`, `yield.ts#soilMemoryYieldFactor` | source-verified |
+| Payoff channel | Exact source | Live result | Class |
+|---|---|---|---|
+| Trafficability flag | `agronomy.ts#createAgronomySystem`: `soilTrafficable = isTrafficable(soil) || tileReopensField(...)`; `trafficable = !flood && (soilTrafficable || trafficOverride)`; persisted `field.trafficable` | tile changes the flag (**source-verified**) | source-verified |
+| Work windows | `work-windows.ts#assessWorkWindow` takes a `trafficable` argument and returns `code: 'TRAFFICABILITY'` with `enablingTool: 'install_tile'`; `work-window-gates.ts#workWindowBlock` passes `field.trafficable` | spray/harvest gates honor tile reopening (**source-verified**) | source-verified |
+| Scheduler operations | `scheduler/index.ts` pauses field orders when `!field.trafficable` (and when `infrastructureBlocksField`), using `trafficOverrideFor(order)` | activation honors tile reopening (**source-verified**) | source-verified |
+| Harvest gate | `harvest-gates.ts` and `registry-work-order-harvest.ts` check `if (!field.trafficable && !trafficOverride)` → `FIELD_NOT_TRAFFICABLE` | harvest honors tile reopening (**source-verified**) | source-verified |
+| Yield / waterlogging | `agronomy.ts` `physicalQualityRaw` multiplies `drainedWaterloggingFactor(wfps, field.drainage, WATERLOGGING_ONSET_WFPS, WATERLOGGING_FULL_WFPS)` when drainage exists, else `waterloggingStressFactor` | drained WFPS reduces stress → higher physical quality (**source-verified**) | source-verified |
+| Water/nutrient effects | `tileDrainageForSoilWater` lowers `soil.waterMm`; `updateSoilWithFlux` computes denitrification/leaching from the pre-drain WFPS and `drainageMm` | less ponding, lower denitrification/leaching (**source-verified**) | source-verified |
+| Erosion / sediment | `agronomy.ts` `nightlySoilLossKgHa = erosionRateKgHa/365 + waterwaySedimentKgHa` for tiled managed fields; sediment from `waterwaySedimentLossForField` fed by `waterwayCondition`/`waterwayFraction`; `applyErosionSoilDebit` reduces pools | real soil/nutrient loss from degraded waterways (**source-verified**) | source-verified |
+| Harvest | `registry-work-order-harvest.ts` uses `field.trafficable`; `crop-completion` consumes drained/persisted soil and quality inputs | tile state flows into harvest timing/yield (**source-verified**) | source-verified |
+| **Booking gates** | `registry-work-orders.ts#createOperationWorkOrder` (`workWindowGateForOrder(..., isTrafficable(field.soil) || trafficOverride, ...)`) and `registry-work-order-planting.ts#plant_field` (`soilTrafficBlock = soilTrafficabilityReason(field.soil); (!field.trafficable || soilTrafficBlock !== 'trafficable')`) | **raw soil re-read blocks tile-reopened fields** (TD-02) (**source-verified**) | source-verified |
+| Weather/window alert | `assessWorkWindow` always `enablingTool: 'install_tile'` for a trafficability block, even if tile is already installed | misleading follow-up (folded into TD-02) (**source-verified**) | source-verified |
 
-**No earlier-work or yield delta was measured; runtime not re-probed.**
+## Trace
+
+Tile → `tileDrainageForSoilWater` → `updateSoilWithFlux` (lower `waterMm`) →
+`drainedWaterloggingFactor` (yield stress) and `tileReopensField` (`field.trafficable`) →
+scheduler pause/resume + `harvest-gates` + `work-window-gates` (spray) → harvest/quality.
+Sediment: `waterwaySedimentLossForField` → `nightlySoilLossKgHa` → `applyErosionSoilDebit`.
+(**source-verified**)
+
+## The blocking gap (TD-02)
+
+A field whose raw soil is still in the band where `tileReopensField` returns true (water up to
+0.95 of available water capacity, within one design-day of drainage) has `field.trafficable ===
+true` while `soilTrafficabilityReason(field.soil)` is still `'saturated'` (threshold 0.85).
+At that moment:
+
+- `plant_field` returns `FIELD_NOT_TRAFFICABLE` (`soilTrafficBlock === 'saturated'`).
+- `start_work_order` for planting / outdoor / spray / harvest via `createOperationWorkOrder`
+  gets `WORK_WINDOW_CLOSED` / `TRAFFICABILITY` because it passes `isTrafficable(field.soil)`.
+- The scheduler and direct harvest do accept the field.
+
+So the advertised "drained fields reopen sooner" edge is only half-reachable: the agent can
+harvest or resume an order but cannot book the early planting the persona is built around.
+(**source-verified**)
+
+## Observation mismatch
+
+`get_field_status` returns `trafficable: true` with `trafficabilityReason: 'saturated'` on the
+same field because one reads `field.trafficable` and the other re-derives
+`soilTrafficabilityReason(field.soil)`. This is the same split cause as TD-02.
+(**source-verified**)
+
+## Status
+
+- Evidence class: **source-verified** only
+- Runtime probe: not performed
+- Outcome: yield/erosion/harvest channels are live; early booking gate is blocked (TD-02).
+

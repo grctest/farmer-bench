@@ -1,66 +1,71 @@
 # Stage 3 — Relationship
 
-**Stage verdict: Fully functional.** `negotiationRelationshipFactor` derives a bounded multiplier
-from the catalog profile's published weight and a persisted `0..100` score; the score is sourced from
-landlord or buyer standing at open, cannot be forged by the caller, is published in the redacted
-session read, and accumulates across conceded rounds. The state-derived standing also feeds
-downstream term pricing (`REPUTATION_TRUSTED_MIN_SCORE`, `lenderStandingTermFactor`), though those
-are downstream consumers rather than negotiation inputs.
+## Intended loop
 
-## Evidence basis
+Persisted counterparty standing must change the negotiation terms, and a
+concession made during a session must be remembered across later rounds.
+The relationship effect must be economically coherent for both buying (input,
+lease, wage) and selling (output) negotiations.
 
-| Field | Value |
-| --- | --- |
-| seed | none executed (source-only); nominal framing seed `3` |
-| rulesetId | `realism_v1` |
-| opening scenario | `standard` |
-| horizon | 365 days / 1,460 ticks |
-| probe | none — runtime behavior not re-probed |
+## Verdict
 
-## Evidence matrix — relationship seam
+**Partially functional.** Standing is read from persisted buyer/landlord
+reputation at session open, and each countered round remembers +2 relationship
+points in the session. However, the factor is applied to the hidden reservation
+threshold in the wrong direction (NEG-05), and new-parcel lease sessions resolve
+the generic landlord key instead of the named landlord (NEG-07). A high-standing
+tenant can therefore face a harder final acceptance threshold than a neutral one.
 
-| Trace element | Current reality | Evidence class |
-| --- | --- | --- |
-| Public tool / action | No dedicated `relationship` tool; the factor is exposed through `get_negotiation_status` data fields `relationshipScore` and `relationshipFactor`. | source-verified |
-| Exact schema | `get_negotiation_status` provider schema (committed manifest `docs/reference/tools/negotiation.json`) includes `sessionId` filter; the shape itself is defined in `publicNegotiationSessions`. | source-verified + committed-artifact |
-| Registration | `get_negotiation_status` registered once (stage 1); the factor helper is engine-internal, not a tool. | source-verified |
-| Availability predicate | `phase: '*'`, provider-visible. | source-verified |
-| Handler / engine mutation | `negotiation.ts#negotiationRelationshipFactor:187-203` = `1 − weight × ((score−50)/50) × 0.5`, clamped to `[0.5, 1.5]` and rounded to 3 decimals; stored at open (`:426-429`) and recomputed on each conceded round (`:576-579`). | source-verified |
-| Scheduler / Night caller | None; relationship changes synchronously during `submitNegotiationOffer`. | source-verified |
-| Persisted state & invariants | `relationshipScore ∈ [0,100]` validated at `invariants-advanced-systems.ts:576-577`; `relationshipFactor` lives on `PersistedNegotiationSession`. | source-verified |
-| Observation / alert | `publicNegotiationSessions:44-45` publishes both fields; `open_negotiation` result also returns `relationshipScore` and `standingSource` (`landlord_reputation` vs `buyer_standing`). | source-verified |
-| Ledger / NAV | Relationship itself posts nothing; a settled negotiated sale moves buyer standing via `recordBuyerSale` (`advanced-systems.ts:799-803`), which future sessions read as relationship at open. | source-verified |
-| Downstanding consumers | `reputation.ts#REPUTATION_TRUSTED_MIN_SCORE:90` (trusted band at 85) and `credit.ts#lenderStandingTermFactor:902` (term factor from lender score) consume persisted reputation; they are term-pricing consumers, not negotiation counterquote inputs. | source-verified |
-| Evidence class | All rows source-verified unless marked committed-artifact. | source-verified |
+## Evidence matrix
 
-## Gate assessment
+| Gate | Public surface / predicate | Handler and engine mutation | Persistence / invariants | Observation / recovery | Ledger / NAV | Evidence |
+|---|---|---|---|---|---|---|
+| Exposed | `get_negotiation_status` returns `relationshipScore` and `relationshipFactor`; `open_negotiation` returns the resolved `standingSource`, `resolvedReputationKey`, and score. | `negotiation.ts#negotiationRelationshipFactor`; `createNegotiationSession`. | Score is a `0..100` bounded integer; factor is clamped to `[0.5, 1.5]`; both stored on the session. | Status readout exposes the relationship fields without the hidden reservation. | No ledger or NAV effect. | `source-verified` |
+| Reachable | `open_negotiation` reads buyer standing through `getBuyerStanding` or landlord reputation through `getReputationScore`. | It selects `buyer_standing` for buyers and `landlord_reputation` for landlord subjects (`advanced-systems.ts:466-476`). | Session stores the resolved score at open; the caller cannot pass an override without it being echoed in `ignoredArgs`. | A refusal/expiry can be reopened (`M/A/E` in `leases.ts:845-947`). | None. | `source-verified` |
+| Executed | `submitNegotiationOffer` adds `2` to `relationshipScore` after a `COUNTERED` result and recomputes the factor (`negotiation.ts:568-581`). | The increment is persisted in the updated session; a re-open preserves the score but clears prior offers and re-seeds the reservation. | The invariant checks `relationshipScore` in `0..100`; no ledger posting occurs. | The next `make_negotiation_offer` response and status readout expose the updated score/factor. | None. | `source-verified` |
+| Effective | The factor is used in `openingCounterQuoteCents` and `seededReservationPriceCents`; the router's direction is `farmer_buys` for non-output and `farmer_sells` for output. | Current source applies the same decreasing factor to both the opening concession and the reservation spread. | A negotiated sale later uses the accepted offer, while `settle_negotiated_lease` creates a lease (with the separate NEG-03 unit defect). | The player sees relationship change but cannot see the hidden threshold; the final acceptance can contradict the displayed counter. | Sale settlement posts cash; lease rent later posts via `leaseRentNight`. | `source-verified` |
+| Observable and recoverable | Responds with specific `COUNTERED`, `ACCEPTED`, `REFUSED`, `EXPIRED`, and `ALREADY_SETTLED` states; `reopen_negotiation` is the recovery. | `get_reputation` is the separate standing read; `get_negotiation_status` shows session standing. | Reopen keeps the relationship score and clears offers; no cross-session score is mutated on open. | The named deadline wall currently omits accepted sessions (NEG-08). | None on relationship update. | `source-verified` |
+| Repeatable and economical | Multiple sessions read the same persisted score; each session can earn +2 per countered round. | The session's relationship memory is local; global buyer/landlord standing comes from (`getBuyerStanding` / `getReputationScore`). | Round count is bounded by the profile `max_rounds`; session status controls reuse. | The next session can observe the surviving persisted standings after a sale/lease; relationship updates do not directly change the global standing. | No direct relationship cash effect. | `source-verified` |
 
-- **Exposed — pass.** Both score and factor are in the public session shape; no hidden factor.
-- **Reachable — pass.** Standing is resolved from persisted state: landlord via `landlordReputationKey`
-  / `getReputationScore`, buyer via `standingKeyForBuyer` / `getBuyerStanding`; caller
-  `relationshipScore` is in `ignoredArgs` (`advanced-systems.ts:461-473`).
-- **Executed — pass.** The factor is applied in `seededReservationPriceCents:219-224` and
-  `openingCounterQuoteCents:255-260`; conceded rounds mutate and persist it.
-- **Effective — pass.** Higher/lower standing changes the spread and concession magnitude; a
-  conceded round raises the score by 2 and the next counterquote uses the updated session score.
-  No source defect found in this stage.
-- **Observable and recoverable — pass.** Score/factor and `standingSource` are readable; withdrawal
-  keeps the score for `reopen_negotiation` (`negotiation.ts:679-684`).
-- **Settled and durable — pass.** Score and factor survive rounds and ticks behind invariants.
-- **Repeatable and economical — partial.** Mechanism is repeatable; persona profitability remains
-  unproven (no run).
+## End-to-end trace
 
-## Findings in this stage
+1. At `open_negotiation`, `profile.counterparty_kind` determines whether the
+   standing source is `landlord_reputation` or `buyer_standing`
+   (`advanced-systems.ts:466-476`). For landlords, the handler calls
+   `landlordReputationKey(state, subjectId)`.
+2. `createNegotiationSession` clamps the score, computes
+   `negotiationRelationshipFactor(profile, score)`, and stores both in the
+   session (`negotiation.ts:393-430`).
+3. `negotiationRelationshipFactor` is monotonically decreasing in score:
+   `factor = 1 - relationship_weight_pct/100 × ((score-50)/50) × 0.5`
+   (`negotiation.ts:188-204`).
+4. The opening quote uses that factor in the concession term, while
+   `seededReservationPriceCents` also uses it in the reservation spread. The
+   sign of the reservation direction is opposite to the concession's economic
+   direction. This is a source-derived contradiction, not a runtime observation.
+5. On every non-accepted round, `submitNegotiationOffer` increments the session
+   score by 2 and persists the new factor (`negotiation.ts:568-581`). This is
+   the concession-memory mechanism. It is live and bounded.
+6. `reopenNegotiationSession` preserves the score, clears offers, and re-seeds
+   the reservation from the new day (`negotiation.ts:640-669`), so a repeat
+   negotiation does not simply reuse the old hidden threshold.
 
-None open. The resolved F108-01 item (conceded rounds updating relationship) is confirmed at
-`negotiation.ts:567-581` and is listed as resolved in the README.
+## Stage-specific defects
 
-## Verified working (source-verified)
+- **NEG-05 (High):** the reservation spread uses the decreasing factor. A
+  higher relationship score lowers the factor, which makes a landlord's minimum
+  acceptance price higher and a buyer's maximum acceptance price lower. For the
+  35%-weight landlord profile, score 85 produces a reservation of
+  `0.92976 × fair` versus `0.92 × fair` at score 50.
+- **NEG-07 (Medium):** on a new parcel, `landlordReputationKey(state, parcelId)`
+  returns `COUNTERPARTY.landlord` because the helper looks up an existing
+  `leaseId`. The named landlord's persisted standing is not used even though the
+  settlement path later binds that named landlord.
 
-- `negotiationRelationshipFactor` is clamped to published `[RELATIONSHIP_FACTOR_MIN 0.5,
-  RELATIONSHIP_FACTOR_MAX 1.5]` and rounds to 3 decimals for reproducibility.
-- Buyer standing key is unified: `buyerStandingKey`/`standingKeyForBuyer`
-  (`buyer-standing.ts:27-79`) make the elevator-staff contact and the elevator sale outlet share one
-  authority; negotiation reads the same key the sale writes.
-- A settled sale's `recordBuyerSale` feeds the persisted reputation that the next `open_negotiation`
-  reads as relationship — a genuine cross-round memory without caller input.
+## Limits
+
+No live model or dispatcher was run. The relationship arithmetic is
+source-derived; global reputation changes after trades are separate from the
+session-local relationship score and are not claimed to be a full economic
+calibration.
+

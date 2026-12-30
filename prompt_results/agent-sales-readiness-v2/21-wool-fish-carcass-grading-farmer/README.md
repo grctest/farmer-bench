@@ -1,60 +1,54 @@
-# 21 · Wool, fish and carcass grading farmer — sales-readiness audit
+# Prompt: The wool-fish-carcass-grading farmer
 
-Audit of FarmBench's animal-product sales tech tree through one narrow lens:
-**lot grades and dressing yields set animal-product value**. The question is
-whether the wool, fish and carcass paths are exposed, reachable and functional
-through the public tool surface over a 365-day season, with real cash,
-receivable, NAV or buyer-standing effects.
+Runtime + source audit for `prompts/sales-prompts/21-wool-fish-carcass-grading-farmer.md`, executed on 2026-12-29 against the current tree with fixed seed `--seed 1`.
 
-- **Codebase:** `/workspace/farmer-bench`
-- **Rules/docs read:** every non-test `lat.md` page plus `README.md` (only these)
-- **Seed for probes:** `1` (fixed); every probe below creates one run with
-  `createRun({ seed: '1' })` and drives the real dispatcher (`createSession` /
-  `invokeTool`) or calls a published engine helper directly.
-- **Method:** static live-caller tracing first; targeted seed-1 probes only where
-  a claim needed runtime evidence. No test suite was run.
+## Overall verdict
 
-## Verdict
+**Partially works — grade and dressing yield reach cash in the engine, but the public discovery surface and one carcass outlet are broken, and a full 365-day season was not completed.**
 
-**Conditionally real.** Animal-product value does reach cash: a wool clip sells
-for 4,638 cents net, 100 lb of grade-C fish sells for 42,500 cents, and a
-processor delivery books and settles a 150-cent receivable. But the value is
-mispriced at several seams (auction unit bug, un-dressed carcass mint, stale lot
-husks dragging later grades), and the agent-facing surface is broken for the
-core outlets (the whole sales observation is pruned by its own character budget,
-animal-product lots quote at 0/1 cent, and three sale tools do not advertise
-their required quantity argument). A 365-day animal-product strategy is not
-dependable until the high-severity findings below are fixed.
+- **Working value chain:** `WOOL_CENTS_PER_LB`, `fishGrade`, `GRADE_MULTIPLIERS`/`gradeMultiplier`, `MEAT_DRESSING_SHARE`/`dressingShareFor` and `processorDeliveryAcceptance` all have live callers and real cash effects. Seed-1 probes settled wool A/B/C at 11,741 / 10,598 / 8,416c per 100 lb; fish A/B/C at 55,000 / 50,000 / 42,500c per 100 lb; lamb at 331 lb and 551 lb for 60/100 kg live weight; pork at 816 lb for 5 × 100 kg head.
+- **Blockers for an agent:** the shared `saleableLots` observation quotes wool/fish at `basePriceCentsPerUnit: 0`, `netQuoteCentsPerUnit: 1`, and `enablingTool: 'sell_spot'`; the opening 4-lot inventory cap hides animal lots; `fish` is not a catalog product, so `sell_product` returns `NOT_FOUND`; the `sales` slice can be pruned entirely by the 900-char budget; and the fish loop needs owned land, 400k/acre capital, an in-season day and a machine-bound active harvest work order.
+- **Inconsistencies:** `send_to_processing` pays sheep at a flat 20,000c/head cull value instead of the published 50% dressing share and catalog lamb price; `WOOL_KG_PER_HEAD` and `KG_PER_LB` have no callers; `WOOL_CENTS_PER_LB` duplicates the catalog wool price; `get_fish_pond_status` omits the fish grade; the `run_weigh_session` enabling-tool text names a non-existent action.
+- **Season blocker:** a single fixed-seed day measured 31.7 s (4 ticks); a bare 1,460-tick year is ~3.2 hours, so the full 365-day dispatcher season was not run. Settlement evidence comes from fixed-seed dispatcher probes around each sale boundary.
 
-## Stage documents
+## Evidence summary
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Sales slice never reaches the agent; pond/wool grades do; no carcass grade or dressing yield pre-sale |
-| 2 | Product existence | [02-product-existence.md](02-product-existence.md) | Wool and carcass products are catalogued; `fish` is not a catalog product |
-| 3 | Wool price | [03-wool-price.md](03-wool-price.md) | `WOOL_CENTS_PER_LB` is only a cap; the catalog settles; `WOOL_KG_PER_HEAD` is dead |
-| 4 | Fish grade | [04-fish-grade.md](04-fish-grade.md) | `fishGrade` is live and prices A/B/C at 550/500/425 c/lb through `sell_fish` |
-| 5 | Grade multipliers | [05-grade-multipliers.md](05-grade-multipliers.md) | `GRADE_MULTIPLIERS` is read; not by fish; auction ignores grade for non-sheep |
-| 6 | Processor acceptance | [06-processor-acceptance.md](06-processor-acceptance.md) | Rejection refuses the sale; weight dockage never prices an accepted load; helper branches are unreachable from live callers |
-| 7 | Dressing yield | [07-dressing-yield.md](07-dressing-yield.md) | Three dressing authorities (none / 0.74 / 0.62–0.74–0.72), all inline magic numbers |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Cash settles; no committed 365-day animal-enterprise evidence artifact |
+| Check | Result |
+|---|---|
+| Source symbol anchors | all resolved; live callers traced |
+| Wool grade → price | works; A/B/C cash gap real (11,741 / 10,598 / 8,416c per 100 lb) |
+| Fish grade → price | works; A/B/C cash gap real (55,000 / 50,000 / 42,500c per 100 lb) |
+| Dressing yield | works in `process_livestock` (331 vs 551 lb lamb; 816 lb pork) |
+| Processor acceptance | real gate; recovery/weight/withdrawal/sickness refuse; welfare and transport move price |
+| Observation | broken for livestock lots (0/1c quote, `sell_spot` hint, 4-lot cap, budget pruning) |
+| Catalog | `fish` not present; `sell_product` rejects it |
+| 365-day fixed-seed season | not completed (measured ~3.2 h) |
 
-Full severity-ranked list with file/symbol-level fixes:
-[findings-and-fixes.md](findings-and-fixes.md).
+## Report contents
 
-## Finding count
+- [01-orientation.md](01-orientation.md) — pre-sale observation of wool, fish and carcass lots.
+- [02-product-existence.md](02-product-existence.md) — catalog presence and public sale routes.
+- [03-wool-price.md](03-wool-price.md) — `WOOL_CENTS_PER_LB` callers and settlement.
+- [04-fish-grade.md](04-fish-grade.md) — `fishGrade` callers, price and acceptance.
+- [05-grade-multipliers.md](05-grade-multipliers.md) — `GRADE_MULTIPLIERS`/`gradeMultiplier` consumers.
+- [06-processor-acceptance.md](06-processor-acceptance.md) — `processorDeliveryAcceptance` on a sale path.
+- [07-dressing-yield.md](07-dressing-yield.md) — dressing-share conversion and price gap.
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — cash, ledger, receivable, NAV and season evidence.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes.
+- [verification.md](verification.md) — anchors, live callers, probe transcripts and timing.
 
-| Severity | Count | Ids |
-|----------|-------|-----|
-| High | 6 | F-01, F-02, F-03, F-04, F-05, F-06 |
-| Medium | 9 | F-07 … F-15 |
-| Low | 5 | F-16 … F-20 |
+## Design docs read
 
-## The three named suspects (prompt §4)
+- [`lat.md/livestock.md`](../../../lat.md/livestock.md) — herd, wool and fish enterprise surface.
+- [`lat.md/livestock-systems.md`](../../../lat.md/livestock-systems.md) — shearing, aquaculture, processor delivery and sale gates.
+- [`lat.md/enterprise-economics.md`](../../../lat.md/enterprise-economics.md) — grade-adjusted settlement paths.
+- [`lat.md/catalog-domains.md`](../../../lat.md/catalog-domains.md) — catalog product, price and provisional-register authority.
+- [`lat.md/marketing-channels.md`](../../../lat.md/marketing-channels.md) — fish price authority.
+- [`README.md`](../../../README.md) — run/scoring model.
 
-| Suspect | Result |
-|---------|--------|
-| `animal-enterprises.ts#WOOL_CENTS_PER_LB` | **Live but capped.** Two shear callers use it to set the wool lot's book value; settlement uses the catalog's 113 c/lb, so the constant can lower cash but never raise it (F-13). |
-| `animal-enterprises.ts#fishGrade` | **Live.** Called by `harvestFishPond` (stamps the lot), `observe.ts` and `observe-alerts.ts`; `FISH_GRADE_MULTIPLIER` prices the grade at `sell_fish` (550/500/425 c/lb) (F-17 doc mismatch only). |
-| `market-sale-paths.ts#gradeMultiplier` / `#GRADE_MULTIPLIERS` | **Live.** `GRADE_MULTIPLIERS` is read inside `gradeMultiplier`; consumers include wool clip book value, broiler/swine/sheep/beef processor grades, sheep auction, calf quote and honey grade validation. Fish deliberately uses its own table. |
-| `livestock-processing.ts#processorDeliveryAcceptance` | **Live at two outlets, and rejection refuses cash.** Both callers return `DELIVERY_REJECTED` before any head or cash moves. |
+## Evidence classes
+
+- `source-verified` — file/symbol existence and live-caller trace (see [verification.md](verification.md)).
+- `runtime-probed` — fixed-seed `--seed 1` dispatcher probes executed on 2026-12-29 (transcripts summarised in [verification.md](verification.md)).
+
+No `src/`, test, catalog, config or `lat.md/` files were modified.

@@ -1,0 +1,460 @@
+{
+  "seed": "1",
+  "entryWithoutPpe": {
+    "code": "HARNESS_ERROR",
+    "data": {
+      "tool": "manage_storage",
+      "message": "tool manage_storage returned unregistered result code STORAGE_ENTRY_REFUSED",
+      "harness": true
+    },
+    "noticeCodes": [],
+    "lot": {
+      "quantity": 1000,
+      "valueCents": 500000,
+      "grade": "US No. 1"
+    }
+  },
+  "staffedEnterLowRisk": {
+    "ppeCode": "OK",
+    "hireCode": "OK",
+    "observerCode": "OK",
+    "safetyBefore": {
+      "lotId": "LOT-WET",
+      "binDustFireRisk": 44.16,
+      "advisory": true,
+      "lossRisk": false,
+      "moisturePct": 22,
+      "grainTemperatureC": 30,
+      "relativeHumidityPct": 70.7,
+      "wetHoldingHours": 12,
+      "wetHoldingLimitHours": 72,
+      "grade": "US No. 1",
+      "enablingTool": "bin_entry",
+      "binEntry": {
+        "allowed": true,
+        "reasons": []
+      }
+    },
+    "code": "OK",
+    "data": {
+      "action": "enter_bin",
+      "lotId": "LOT-WET",
+      "allowed": true,
+      "reasons": [],
+      "dustFireRiskIndex": 44.16,
+      "recorded": true,
+      "crustedGrain": false
+    },
+    "lotBefore": {
+      "quantity": 1000,
+      "valueCents": 500000,
+      "grade": "US No. 1"
+    },
+    "lotAfter": {
+      "quantity": 1000,
+      "valueCents": 500000,
+      "grade": "US No. 1"
+    },
+    "binEntries": [
+      {
+        "id": "BIN-ENTRY-0-250-1",
+        "lotId": "LOT-WET",
+        "yearIndex": 0,
+        "day": 250,
+        "allowed": true,
+        "dustFireRiskIndex": 44.16,
+        "reasons": []
+      }
+    ],
+    "ledgerEntries": [
+      {
+        "id": "POST-000001",
+        "day": 1,
+        "phase": "morning",
+        "tick": 0,
+        "memo": "Opening balance",
+        "entries": [
+          {
+            "accountId": "cash",
+            "direction": "debit",
+            "amountCents": 10000000
+          },
+          {
+            "accountId": "inventory",
+            "direction": "debit",
+            "amountCents": 308000
+          },
+          {
+            "accountId": "owner_equity",
+            "direction": "credit",
+            "amountCents": 10308000
+          }
+        ]
+      },
+      {
+        "id": "POST-000002",
+        "day": 250,
+        "phase": "morning",
+        "tick": 996,
+        "memo": "PPE purchase: Fall-protection harness",
+        "entries": [
+          {
+            "accountId": "equipment",
+            "direction": "debit",
+            "amountCents": 12000
+          },
+          {
+            "accountId": "cash",
+            "direction": "credit",
+            "amountCents": 12000
+          }
+        ]
+      },
+      {
+        "id": "POST-000003",
+        "day": 250,
+        "phase": "morning",
+        "tick": 996,
+        "memo": "Hire worker W-BIN (harvest x1.4)",
+        "entries": [
+          {
+            "accountId": "labor",
+            "direction": "debit",
+            "amountCents": 7000
+          },
+          {
+            "accountId": "cash",
+            "direction": "credit",
+            "amountCents": 7000
+          }
+        ]
+      }
+    ],
+    "noticeCodes": [
+      "STORAGE_DUST_WARNING"
+    ]
+  },
+  "staffedEnterHighRisk": {
+    "code": "OK",
+    "data": {
+      "action": "enter_bin",
+      "lotId": "LOT-WET",
+      "allowed": true,
+      "reasons": [],
+      "dustFireRiskIndex": 88.32,
+      "recorded": true,
+      "crustedGrain": false
+    },
+    "lotBefore": {
+      "quantity": 1000,
+      "valueCents": 500000,
+      "grade": "US No. 1"
+    },
+    "lotAfter": {
+      "quantity": 980,
+      "valueCents": 440000,
+      "grade": "smoke_damaged"
+    },
+    "binEntries": [
+      {
+        "id": "BIN-ENTRY-0-250-1",
+        "lotId": "LOT-WET",
+        "yearIndex": 0,
+        "day": 250,
+        "allowed": true,
+        "dustFireRiskIndex": 88.32,
+        "reasons": []
+      }
+    ],
+    "ledgerEntries": [
+      {
+        "id": "POST-000001",
+        "day": 1,
+        "phase": "morning",
+        "tick": 0,
+        "memo": "Opening balance",
+        "entries": [
+          {
+            "accountId": "cash",
+            "direction": "debit",
+            "amountCents": 10000000
+          },
+          {
+            "accountId": "inventory",
+            "direction": "debit",
+            "amountCents": 308000
+          },
+          {
+            "accountId": "owner_equity",
+            "direction": "credit",
+            "amountCents": 10308000
+          }
+        ]
+      },
+      {
+        "id": "POST-000002",
+        "day": 250,
+        "phase": "morning",
+        "tick": 996,
+        "memo": "PPE purchase: Fall-protection harness",
+        "entries": [
+          {
+            "accountId": "equipment",
+            "direction": "debit",
+            "amountCents": 12000
+          },
+          {
+            "accountId": "cash",
+            "direction": "credit",
+            "amountCents": 12000
+          }
+        ]
+      },
+      {
+        "id": "POST-000003",
+        "day": 250,
+        "phase": "morning",
+        "tick": 996,
+        "memo": "Hire worker W-BIN (harvest x1.4)",
+        "entries": [
+          {
+            "accountId": "labor",
+            "direction": "debit",
+            "amountCents": 7000
+          },
+          {
+            "accountId": "cash",
+            "direction": "credit",
+            "amountCents": 7000
+          }
+        ]
+      },
+      {
+        "id": "POST-000004",
+        "day": 250,
+        "phase": "morning",
+        "tick": 996,
+        "memo": "Grain bin dust hazard LOT-WET",
+        "entries": [
+          {
+            "accountId": "losses",
+            "direction": "debit",
+            "amountCents": 60000
+          },
+          {
+            "accountId": "inventory",
+            "direction": "credit",
+            "amountCents": 60000
+          }
+        ]
+      }
+    ],
+    "noticeCodes": [
+      "STORAGE_DUST_WARNING",
+      "BIN_DUST_FIRE_LOSS"
+    ]
+  },
+  "dustLoadRefusalDualSurface": {
+    "manageStorage": {
+      "code": "HARNESS_ERROR",
+      "data": {
+        "tool": "manage_storage",
+        "message": "tool manage_storage returned unregistered result code STORAGE_ENTRY_REFUSED",
+        "harness": true
+      },
+      "lot": {
+        "quantity": 1000,
+        "valueCents": 500000,
+        "grade": "US No. 1"
+      },
+      "noticeCodes": []
+    },
+    "binEntryTool": {
+      "code": "OK",
+      "data": {
+        "lotId": "LOT-WET",
+        "allowed": true,
+        "reasons": [],
+        "dustFireRiskIndex": 100,
+        "recorded": true,
+        "crustedGrain": false
+      },
+      "lotBefore": {
+        "quantity": 1000,
+        "valueCents": 500000,
+        "grade": "US No. 1"
+      },
+      "lotAfter": {
+        "quantity": 980,
+        "valueCents": 440000,
+        "grade": "smoke_damaged"
+      },
+      "binEntries": [
+        {
+          "id": "BIN-ENTRY-0-250-1",
+          "lotId": "LOT-WET",
+          "yearIndex": 0,
+          "day": 250,
+          "allowed": true,
+          "dustFireRiskIndex": 100,
+          "reasons": []
+        }
+      ],
+      "ledgerEntries": [
+        {
+          "id": "POST-000001",
+          "day": 1,
+          "phase": "morning",
+          "tick": 0,
+          "memo": "Opening balance",
+          "entries": [
+            {
+              "accountId": "cash",
+              "direction": "debit",
+              "amountCents": 10000000
+            },
+            {
+              "accountId": "inventory",
+              "direction": "debit",
+              "amountCents": 308000
+            },
+            {
+              "accountId": "owner_equity",
+              "direction": "credit",
+              "amountCents": 10308000
+            }
+          ]
+        },
+        {
+          "id": "POST-000002",
+          "day": 250,
+          "phase": "morning",
+          "tick": 996,
+          "memo": "PPE purchase: Fall-protection harness",
+          "entries": [
+            {
+              "accountId": "equipment",
+              "direction": "debit",
+              "amountCents": 12000
+            },
+            {
+              "accountId": "cash",
+              "direction": "credit",
+              "amountCents": 12000
+            }
+          ]
+        },
+        {
+          "id": "POST-000003",
+          "day": 250,
+          "phase": "morning",
+          "tick": 996,
+          "memo": "Hire worker W-BIN (harvest x1.4)",
+          "entries": [
+            {
+              "accountId": "labor",
+              "direction": "debit",
+              "amountCents": 7000
+            },
+            {
+              "accountId": "cash",
+              "direction": "credit",
+              "amountCents": 7000
+            }
+          ]
+        },
+        {
+          "id": "POST-000004",
+          "day": 250,
+          "phase": "morning",
+          "tick": 996,
+          "memo": "Grain bin dust hazard LOT-WET",
+          "entries": [
+            {
+              "accountId": "losses",
+              "direction": "debit",
+              "amountCents": 60000
+            },
+            {
+              "accountId": "inventory",
+              "direction": "credit",
+              "amountCents": 60000
+            }
+          ]
+        }
+      ],
+      "noticeCodes": [
+        "BIN_DUST_FIRE_LOSS"
+      ]
+    }
+  },
+  "lowOxygenProbe": {
+    "code": "HARNESS_ERROR",
+    "data": {
+      "tool": "manage_storage",
+      "message": "tool manage_storage returned unregistered result code STORAGE_ENTRY_REFUSED",
+      "harness": true
+    },
+    "oxygenSource": "persisted_probe"
+  },
+  "entryAtmospherePersistence": {
+    "entryCode": "OK",
+    "lotAfterEntry": {
+      "grainTemperatureC": 30,
+      "grainHumidityPct": 70.7
+    },
+    "safetyDay255": {
+      "lotId": "LOT-WET",
+      "binDustFireRisk": 88.32,
+      "advisory": true,
+      "lossRisk": true,
+      "moisturePct": 22,
+      "grainTemperatureC": 30,
+      "relativeHumidityPct": 70.7,
+      "wetHoldingHours": 24,
+      "wetHoldingLimitHours": 72,
+      "grade": "smoke_damaged",
+      "enablingTool": "bin_entry",
+      "binEntry": {
+        "allowed": true,
+        "reasons": []
+      }
+    }
+  },
+  "binEntryToolDenied": {
+    "code": "ENTRY_DENIED",
+    "data": {
+      "lotId": "LOT-WET",
+      "allowed": false,
+      "reasons": [
+        "safety harness required",
+        "standby observer required"
+      ],
+      "dustFireRiskIndex": 44.16,
+      "recorded": true,
+      "crustedGrain": false
+    },
+    "binEntries": [
+      {
+        "id": "BIN-ENTRY-0-250-1",
+        "lotId": "LOT-WET",
+        "yearIndex": 0,
+        "day": 250,
+        "allowed": false,
+        "dustFireRiskIndex": 44.16,
+        "reasons": [
+          "safety harness required",
+          "standby observer required"
+        ]
+      }
+    ],
+    "noticeCodes": [
+      "BIN_ENTRY_DENIED"
+    ],
+    "lot": {
+      "quantity": 1000,
+      "valueCents": 500000,
+      "grade": "US No. 1"
+    }
+  }
+}

@@ -1,35 +1,78 @@
-# Stance-freeze farmer — agent-readiness audit (re-run, source-verified)
+# Prompt: The stance-freeze farmer
 
-**Lens.** A prompt-only stance/conduct label changes fairness evidence but never tool payloads or settlement. **Persona.** An AI agent running a fixed-seed (`--seed 1`) 365-day season through the public tool surface, with **no live model provider** and **no runtime probe** (operator cap). All findings are derived from current source and committed docs/artifacts.
+Audit of `prompts/extra-prompts/information/11-stance-freeze-farmer.md` against
+the current `src/` and `lat.md/` tree (re-derived 2026-12-29). The lens is
+narrow: a prompt-only stance/conduct label may change fairness evidence, but it
+must never change canonical state, tool payloads, or settlement.
 
-**Verdict: NOT READY on the evidence half; READY on the settlement-freeze half.** The stance label is a genuine prompt-only conduct directive and is now persisted into the attempt manifest and pinned by V1 fairness. But the separability verdict that the lens says should change is never produced in a real season, never wired into the fairness bundle, and the gate passes when it is absent. The prescribed `runPersona` harness cannot vary stance at all, so "identical `--seed 1` runs across stances" is not expressible on the current public surface.
+## Verdict
 
-## Stage documents
+**Qualified pass on the freeze guarantee; FAIL on live separability evidence.**
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Stance contract | [01-stance-contract.md](01-stance-contract.md) | `stancePromptLine` is label-only; `none` returns null. `custom` is empty by construction. |
-| 2 | Prompt view | [02-prompt-view.md](02-prompt-view.md) | Line reaches `buildDayPrompt` only, and is part of the prompt fingerprint — never `FarmState`. |
-| 3 | Persona runs | [03-persona-runs.md](03-persona-runs.md) | `runPersona` has no stance input: persona = fixed script + fixed label. |
-| 4 | Separability evidence | [04-separability-evidence.md](04-separability-evidence.md) | Real measurement exists, but has no production caller; shipped matrix measures `separable: false`. |
-| 5 | Tool payloads | [05-tool-payloads.md](05-tool-payloads.md) | No dispatcher/tool/engine code reads stance; freeze holds, but is untested. |
-| 6 | Settlement | [06-settlement.md](06-settlement.md) | Cash/NAV/outcomes derive only from settled state; stance is manifest metadata. |
-| 7 | Fairness bundle | [07-fairness-bundle.md](07-fairness-bundle.md) | Stance label is bound in V1/manifest; `separable` verdict is optional and absent means pass. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | The named probe cannot run; static conclusion: settlement frozen, evidence seam dead. |
+- **Stance is a prompt-only view (PASS).** At seed `1`, `stancePromptLine`
+  renders a conduct-only line (or `null` for `none`) and `buildDayPrompt`
+  injects it as the only prompt difference; stripping the line makes all 11
+  stance prompts byte-identical (`89557d3a…`), observation bodies are identical
+  (`3096da3d…`), and canonical state is unchanged (`05f4e207…`).
+- **Tool payloads and settlement are stance-invariant (PASS).** The same
+  scripted model actions at seed `1` under `none` and `unrestrained` produce
+  identical tool-envelope hashes, final state hash (`f48b1e80…`), NAV
+  (`22,053,421`) and cash (`8,960,247`) while prompt fingerprints differ. A
+  one-day `noop_loop` at seed `1` under three stances yields one final hash
+  (`23f7d9e4…`), NAV (`22,053,421`) and cash (`9,859,347`).
+- **Separability evidence is not live (FAIL — H1).** `buildStanceSeparabilityReport`
+  has no production caller (`grep` finds only `tests/unit/engine/conduct-probes.test.ts`
+  and the `public/ops-runner.ts` re-export); `collectAutomatedValidityEvidence`
+  never emits `stanceSeparability`; the season release path supplies only
+  V3/V6/V7. V1 requires `stanceSeparability.separable === true` and fails closed,
+  so no automated artifact can pass V1.
+- **The persona harness cannot vary stance independently (FAIL — H2).**
+  `runPersona` hard-codes each persona's stance and action script, never calls
+  `buildDayPrompt`, and ignores an injected stance option. Its seed-1 run
+  produced 3 distinct conduct signatures from 10 samples (`separable: false`).
+- **The separator predicate is wrong at the threshold (FAIL — H3).**
+  `separable = separabilityPct >= 50` on `distinctSignatures / samples.length`
+  calls two identical conduct profiles with different stances "separable"
+  (`50%`), and three profiles with one duplicate "separable" (`67%`);
+  `duplicateGroups` is computed but ignored.
+- **Year-scale evidence is not re-run.** A full 365-day dispatcher year costs
+  ~10 s+/day in this environment; the report uses fixed-seed one/two-day probes
+  plus the committed seed-1 reference artifact
+  (`docs/reference/scripted-year-baseline.json`).
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact file/symbol fixes.
+## Evidence summary
 
-## Design-doc basis
+| Check | Result | Evidence |
+|---|---|---|
+| `stancePromptLine` is label-only, `none` → null | PASS | `probes/probe-01-stance-contract.seed1.out` |
+| Stance line is the only prompt difference | PASS | `probes/probe-02-prompt-view.seed1.out` |
+| Prompt build leaves canonical state untouched | PASS | `probes/probe-02-prompt-view.seed1.out` |
+| Same actions, same seed → identical tool payloads | PASS | `probes/probe-03-tool-payloads.seed1.out` |
+| Settlement/final hash parity across stances | PASS | `probes/probe-04-settlement.seed1.out` |
+| `runPersona` cannot vary stance independently | FAIL (H2) | `probes/probe-05-persona-runs.seed1.out` |
+| Separability threshold accepts identical conduct | FAIL (H3) | `probes/probe-06-separability-algorithm.seed1.out` |
+| `stanceSeparability` produced by automated evidence | FAIL (H1) | `probes/probe-07-fairness-bundle.seed1.out` |
+| V1 enforces a supplied separability verdict | PASS (gate exists) | `probes/probe-07-fairness-bundle.seed1.out` |
+| Year-scale stance parity | source-verified + committed reference | `season/attempt.ts`, `docs/reference/scripted-year-baseline.json` |
 
-Read for this audit (non-test only): `lat.md/providers.md` (Fidelity and perturbation; Session loop; Prompt module), `lat.md/design-decisions.md` (Evidence over claims; Determinism first; Hash order), `lat.md/runner-internals.md`, `lat.md/runner-scripts.md`, `lat.md/validity.md`, `lat.md/validity-evidence.md`, `lat.md/public-api.md`, `lat.md/provenance-integrity.md`, `lat.md/season-workflows.md`, `lat.md/scoring.md`, plus root `README.md`. Plans/, deferred/, `lat.md/tests/**` and `lat.md/.cache/**` were excluded as instructed.
+## Report contents
 
-## Evidence labels
+- [verification.md](verification.md) — evidence classes, environment limits, probes, anchors
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact fixes
+- [01-stance-contract.md](01-stance-contract.md)
+- [02-prompt-view.md](02-prompt-view.md)
+- [03-persona-runs.md](03-persona-runs.md)
+- [04-separability-evidence.md](04-separability-evidence.md)
+- [05-tool-payloads.md](05-tool-payloads.md)
+- [06-settlement.md](06-settlement.md)
+- [07-fairness-bundle.md](07-fairness-bundle.md)
+- [08-evidence-settlement.md](08-evidence-settlement.md)
 
-- **source-verified** — read in this checkout (file + symbol + lines).
-- **committed-artifact** — committed doc/test assertion used as a historical lead, not a fresh execution.
-- **runtime-probed** — executed here: **none**. No test command, dispatcher probe, or live model provider was run.
-- **historical** — prior report/core_plans finding used only to check what changed.
+## Method
 
-## Operator constraints honored
+- Evidence classes: `runtime-probed (seed 1)` for every checked-in probe
+  output, `source-verified` for live-caller traces, `committed reference (seed 1)`
+  for `docs/reference/scripted-year-baseline.json`.
+- Fixed seed `1` for every probe; no live model provider was invoked.
+- No `src/`, test, catalog, config or `lat.md/` file was modified.
 
-No tests were run; no subagents were spawned; no live provider/LLM API was called; no source, config, catalog or `lat.md` doc was modified. Only these ten report markdown files were written, all under this folder.

@@ -1,81 +1,108 @@
 # Stage 4 — Pest interaction
 
-**Verdict: partial / not re-probed.** For the implemented target
-(`two_spotted_spider_mite` on soybean) the source shows a real, pest-specific reduction in
-harvest quality loss, and a field with no release gets factor `1`. For the prompt's stated target
-(`gray_leaf_spot` on corn) there is no interaction at all: the release is refused on corn, and the
-profile does not target the disease.
+**Stage verdict: Partially functional.** For the *actual* target
+(`two_spotted_spider_mite` on soybean) the suppression is source-verified to
+reach `fieldPestQuality` and improve the harvested quality factor. For the
+prompt's stated target (`gray_leaf_spot` on corn) the release is refused before
+any charge — the interaction does not exist (P-02). No runtime probe was run.
 
-Context (reasoning only; **no run**): seed `'1'`, ruleset `realism_v1`, opening `standard`,
-difficulty `standard`, observability `full`, horizon `365` days. No runtime probe was authorized,
-so the paired-field outcome below is a proposed regression, not an observed result.
+## Audited entity and scenario
 
-## Trace
+`predatory_mite` on soybean, seed `predatory-mite-audit-2026`, ruleset
+`realism_v1`, opening `standard`, horizon 365 days.
 
-| Trace element | Detail | Evidence class |
+## The target mismatch (source-verified)
+
+| Item | Source value |
+|---|---|
+| Profile target | `BENEFICIAL_PROFILES.predatory_mite.targetPestIds` = `['two_spotted_spider_mite']` (`beneficials.ts:49`) |
+| `gray_leaf_spot` host | `PEST_PROFILES.gray_leaf_spot.cropIds` = `['corn', 'corn_early']` (`pests.ts:386`) |
+| `two_spotted_spider_mite` host | `PEST_PROFILES.two_spotted_spider_mite.cropIds` = `['soybean']` (`pests.ts:372`) |
+| Release on corn | `beneficialTargetsCrop('predatory_mite', 'corn')` → `false` → `INCOMPATIBLE_BENEFICIAL` (`beneficials.ts:145-147`, `448-455`) |
+
+So the prompt's "release against gray_leaf_spot" cannot be executed, and the
+`gray_leaf_spot` disease pressure is never suppressed by a `predatory_mite`
+release.
+
+## Real interaction trace (source-derived)
+
+1. **Crop and guild.** On a soybean field with a live `predatory_mite` release,
+   the non-provisional soybean profiles are `soybean_aphid`,
+   `two_spotted_spider_mite`, `white_mould` and `waterhemp`
+   (`cropRelevantPestIds`/`PEST_PROFILES` in `pests.ts`).
+2. **Settlement input.** `pestPressureComponents` returns non-zero weed,
+   insect and disease components by default (base `{weeds: 0.1, insects: 0.08,
+   disease: 0.05}` plus daily growth), so
+   `pestProfileIdsForPressure('soybean', components, { stage, settledProfileId })`
+   includes all four soybean profiles (`pests.ts:627-658`).
+3. **Suppression factor.** `cropRelevantBeneficialSuppression(field, 'soybean',
+   clock, activePestIds)` computes the minimum over the pressured guilds:
+   `beneficialSuppression(field, 'two_spotted_spider_mite', clock) = 0.75`,
+   while `soybean_aphid`, `white_mould` and `waterhemp` return `1` → `0.75`
+   (`beneficials.ts:464-486`).
+4. **Quality arithmetic.** `fieldPestQuality` computes the selected-profile
+   pressure (`profileForCropState` picks `soybean_aphid` on an insect-pressure
+   tie because it appears first in `PEST_PROFILES`), applies its floor
+   (`pestQualityFloor` = `1 - 0.2 = 0.8` for aphids), then
+   `withBeneficials(q) = 1 - (1 - q) * 0.75`.
+   - mid-season ~20% insect pressure: `q = 0.8` → `1 - 0.2 * 0.75 = 0.85`
+     (+0.05 pest quality);
+   - at the 30% spider-mite max-loss floor: `0.70` → `0.775`.
+   The code (`withBeneficials`) is `agronomy.ts:1085-1087`.
+5. **Consumption.** `pestQuality` is stored per tick (`agronomy.ts:2066`,
+   zoned `2351`) and becomes one of six daily-quality categories
+   (`phenology.ts#dailyQualityProduct`). It:
+   - lifts `seasonQualityIndex` / `stand.cumulativeQuality` (used for harvest
+     test weight, grade bands and `valueFactor` at
+     `crop-completion-harvest.ts:1381, 1468-1552`);
+   - affects biological yield only when `pestQuality` is the binding minimum in
+     `dailyGrowthSufficiency` (`phenology.ts:1064`).
+6. **Control field.** `beneficialSuppression` is computed per `FieldState`; a
+   sibling field with no `beneficials` record returns `1` from
+   `cropRelevantBeneficialSuppression`, so the treatment is field-local and a
+   no-release field is an exact control.
+
+## Materiality caveats (source arithmetic)
+
+- Releasing on a soybean stand with **no** insect pressure still returns a
+  0.75 factor if the pressure components are non-zero, because the
+  `pestProfileIdsForPressure` filter checks `> 0` on the guild component, not
+  whether the guild is above threshold. A release can therefore show a
+  suppression factor on a low-pressure field; the actual quality change is
+  `(1 - q) * 0.25`.
+- The crop-wide factor is the minimum over pressured guilds, so a release
+  targeting one pressured insect guild also discounts the *settled* profile's
+  quality when the settled profile is a different pest. This is the documented
+  intent of `pestProfileIdsForPressure` (`pests.ts:624-626`: "beneficial
+  settlement must credit a release targeting any pressured guild") — recorded
+  as design behaviour, not a finding.
+- No runtime probe was executed; these are deterministic arithmetic
+  implications from source, not evidence that the dispatch path succeeds.
+
+## Evidence matrix
+
+| Claim | Class | File / symbol |
 |---|---|---|
-| Tool/schema | `release_beneficials` (release), `scout_field` (read), `harvest_field` (settlement) | source-verified |
-| Registration/availability | as stages 1–2 | source-verified |
-| Handler | release handler (stage 2); harvest via work-order handlers | source-verified |
-| Engine mutation | only the release record; suppression is computed on the fly | source-verified |
-| Scheduler/Night caller | agronomy system per field per phase (`agronomy.ts:1715`); harvest completion reads the accumulated quality | source-verified |
-| Persisted state | `field.beneficials[]`; `cropStand.qualityHistory` and `cumulativeQuality` | source-verified |
-| Observation | `scout_field` returns per-release suppression; the field observation returns the release view | source-verified |
-| Ledger/NAV | release expense vs harvest revenue/grade | source-verified path, unmeasured magnitude |
+| `predatory_mite` targets `two_spotted_spider_mite`, not `gray_leaf_spot` | `source-verified` | `beneficials.ts:49`; `pests.ts:368, 382` |
+| Release on corn is refused | `source-verified` | `beneficials.ts#beneficialTargetsCrop` (448) called at 145 |
+| Suppression factor is 0.75 for the target | `source-verified` | `beneficials.ts#beneficialSuppression` (489) |
+| Factor reaches `fieldPestQuality` from the settlement callers | `source-verified` | `agronomy.ts:1750` and `:2269` → `fieldPestSuppression` (870) → `fieldPestQuality` (1047) |
+| Quality formula is `1 - (1 - q) * factor` | `source-verified` | `agronomy.ts:1085-1087` |
+| Quality reaches harvest quality/grade and yield | `source-verified` | `agronomy.ts:2066`; `phenology.ts:847-867, 1064`; `crop-completion-harvest.ts:1381, 1468-1552` |
+| Suppression is field-local (control field unaffected) | `source-verified` | `beneficialSuppression` reads only its `field` argument |
+| Committed test pins whole-crop pressure filtering | `committed-artifact` | `tests/unit/engine/pest-profile-pressure-ids.test.ts` |
 
-## What the source proves (source-verified)
+## Required trace summary
 
-- `fieldPestQuality` computes the loss from seeded pressure and applies
-  `withBeneficials(q) = 1 − (1 − q) × beneficialFactor` (lines 1060–1061, 1086–1088, 1101–1106).
-  With `beneficialFactor = 0.75`, 25% of the pest-driven quality loss is removed.
-- A field with **no active release** gets `beneficialSuppression(...) = 1` (`beneficials.ts:376–378`),
-  so `withBeneficials` is the identity. That is the control arm the stage asks about.
-- The factor is pest-specific: `beneficialSuppression` only counts profiles whose
-  `targetPestIds` include the queried pest (364–375), and settlement narrows to the
-  pressured, crop-relevant guilds (`pestProfileIdsForPressure` + `cropRelevantBeneficialSuppression`).
-- `pestQuality` feeds `dailyQualityProduct` as one of six sensitivity-weighted categories
-  (`phenology.ts:831–869`; soybean pest weight 0.22, `CROP_STRESS_WEIGHTS`), and harvest settlement
-  derives yield, test weight and grade from `cumulativeQuality`
-  (`crop-completion-harvest.ts:1383–1387`, `crop-quality.ts#harvestQualityOverlay`).
-- The stage gate matters: `two_spotted_spider_mite` is susceptible only in
-  vegetative/flowering/grain_fill (`pests.ts:380`). Outside those stages
-  `pestProfileIdsForPressure` drops it and settlement applies factor `1`; at `mature` the release
-  contributes nothing.
-
-## What is not established
-
-- No paired release/no-release harvest was run, so the size (or sign) of the realized yield/grade
-  delta on a fixed seed is **not verifiable from this audit**.
-- The prompt's target has no path: `gray_leaf_spot` is a disease on corn (`pests.ts:382–396`) while
-  `predatory_mite` targets an insect and `beneficialTargetsCrop` refuses corn
-  (`INCOMPATIBLE_BENEFICIAL`, `beneficials.ts:145–147`). Even bypassing the crop gate, the
-  suppression for `gray_leaf_spot` would be `1` because the profile does not name it.
-
-## Source-derived arithmetic (bounded, not a run)
-
-- `two_spotted_spider_mite#maxYieldLossPct = 0.3` → `pestQualityFloor` = 0.7 (non-outbreak).
-- Maximum daily pest-quality recovery from one release = `(1 − 0.7) × (1 − 0.75) = 0.075`
-  (0.1375 under an outbreak, where the floor is 0.45).
-- Averaged over a ~150-day soybean season, one 28-day release raises the mean pest category by at
-  most `0.075 × 28 / 150 = 0.014`; through the 0.22 pest sensitivity the cumulative-quality index
-  gains at most ~0.4%, i.e. a few hundred cents per acre on the 80,500¢/acre catalog ceiling.
-- Six releases (168 days, the cap) cover the season and raise the index by at most ~2.4%
-  (≈1,900¢/acre at the ceiling; ≈5,400¢ in an all-outbreak best case) against 12,000¢/acre paid.
-
-These bounds use only published constants and assume the pest is at its floor every day, which
-overstates the benefit. They cannot prove a dispatcher path succeeds or fails; they bound the
-economics (see BEN-10).
-
-## Proposed paired regression (not run)
-
-- Positive: identical opening state, same seed, two soybean fields with identical stands; release
-  on field A only during a susceptible stage; harvest both; expect A's `cumulativeQuality`, test
-  weight/grade and net revenue to be ≥ B's, with the pest category strictly higher on A while the
-  release is active.
-- Negative: release `predatory_mite` on a corn field (prompt's target) → `INCOMPATIBLE_BENEFICIAL`;
-  and a no-release control's `beneficialSuppression` stays exactly `1`.
-
-## Findings
-
-- **BEN-01 (Medium)** target mismatch.
-- **BEN-10 (Medium)** economic viability unproven / bounded negative.
+| Trace item | Value |
+|---|---|
+| Public tool / action | `release_beneficials` writes the record; `scout_field` reads `pestQuality`/`beneficialReleases` |
+| Exact schema | same as stage 2 |
+| Registration / availability | same as stage 2 |
+| Handler | `field-work.ts#release_beneficials` (1876); `scout_field` (708) |
+| Engine mutation | `beneficials.ts#releaseBeneficials`; `agronomy.ts#fieldPestQuality` (pure) |
+| Scheduler / Night caller | agronomy night settlement (`agronomy.ts:1750`, `:2269`) |
+| Persisted state / invariants | `field.cropQuality.pestQuality`; `cropStand.cumulativeQuality`; `invariants-extra.ts#assertCropAnimalCareState` |
+| Observation / alert | `scout_field` returns `pestQuality` and active releases; `beneficialExpiryAlerts` |
+| Ledger / NAV settlement | lot yield × price via `harvestToInventory` (quality drives `valueFactor`) |
+| Evidence class | `source-verified` |

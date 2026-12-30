@@ -1,40 +1,47 @@
-# Stage 12 – Preventive, diagnostic and reproductive economics
+# Stage 12 — Preventive, diagnostic and reproductive economics
 
-Audit parameters: seed `farmbench-audit-vet-01` · ruleset `realism_v1` · opening scenario `default home-place farm` · horizon 365 days. Source-only: no runtime probe was run; runtime behaviour is **not re-probed**.
+**Stage verdict:** Partially functional (source-verified; not runtime-probed).
 
-## What the stage requires
-
-Preventive diagnostics are priced and effective (`vaccinate` 2,500¢, `preg_check` 1,800¢, `lameness_score` 900¢, `fec` 1,200¢, `scc` 800¢), sync protocols span 26,000–38,000¢ and embryo transfer is 250,000¢, and each is a real action with a persisted outcome rather than a catalog price with no caller. They must be distinct from the `call_vet` fee and the consultation fee.
+All the published preventive diagnostics, sync protocols and embryo transfer
+are real paid engine actions with persisted outcomes and their own fees,
+distinct from the 25,000¢ consultation and the 8,000¢ `call_vet` visit. Two
+gaps: diagnostic guard codes are unregistered (`VETR-02`) and the documented
+`cosynch` protocol name does not resolve (`VETR-06`).
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Exact source | Result |
-|---|---|---|---|---|
-| 12.1 | The five diagnostic prices are as published | source-verified | `src/farmbench/engine/herd-health-programme.ts#HEALTH_TASKS` l.24-57 | Pass |
-| 12.2 | Diagnostics require a scheduled, due task, skill and (for vaccinate/preg_check) the vet-assistant certificate | source-verified | `runHealthDiagnostic` l.229-257 | Pass |
-| 12.3 | Vaccination is effective only through the cold chain | source-verified | l.321-353 → `vaccineEfficacy` (`vaccine-efficacy.ts`); `vaccinateHerd` (`livestock-disease.ts` l.385-389) | Pass – persisted vaccination record |
-| 12.4 | SCC diagnostic changes dairy state and posts treatment | source-verified | l.288-313 (SCC, mastitis, withdrawal treatment) | Pass |
-| 12.5 | Diagnostics post to `veterinary` and record a bounded outcome | source-verified | l.362-378, l.273-279 | Pass |
-| 12.6 | A direct `pregnancy_check` (1,500¢) can also be called | source-verified | `registry-livestock-husbandry.ts` l.680-768 | Pass |
-| 12.7 | The two pregnancy-check paths are one authority | source-verified | direct path records `preg_check` via `recordHealthTaskOutcome` (l.720-726); programme path records the same kind via `runHealthDiagnostic` (l.239-279) at 1,800¢ | **Fail** – two prices and two gate stacks; the cheaper direct path skips due/skill/cert and returns exact `bred` truth while the programme path returns a noisy draw (VET-110) |
-| 12.8 | Sync protocols are 26,000/32,000/38,000¢ | source-verified | `advanced-reproduction.ts#SYNC_PROTOCOLS` l.52-71 | Pass |
-| 12.9 | Sync protocols are real persisted actions | source-verified | `scheduleSyncProtocol` l.157-220 (record + `veterinary` posting); `advanceReproductionNight` l.274+ resolves timed AI on the AI day | Pass |
-| 12.10 | Embryo transfer is 250,000¢ with a persisted outcome | source-verified | `EMBRYO_TRANSFER_COST_CENTS` l.77; `EMBRYO_TRANSFER_SUCCESS` l.80; handler l.390-480 | Pass |
-| 12.11 | These prices are distinct from the 8,000¢ `call_vet` fee and the 25,000¢ consult fee | source-verified | `call-vet.ts` l.21; `consultation.ts` l.39; the four tables are separate constants | Pass |
-| 12.12 | Copper-risk advice is a real caller, not a catalog label | source-verified | `livestock-nutrition.ts#assessCopperRisk` l.675-699 consumed by `consultation.ts#applyNutritionistAdvice` l.928-954 and the read-only `assess_copper_risk` tool | Pass for the nutritionist/read tool; no vet path calls it |
-| 12.13 | Preventive/reproductive actions are script-gated | source-verified | no `vetScriptFor` in `herd-health-programme.ts`, `advanced-reproduction.ts` | Not gated (observation) |
+| Gate | Public tool/action and schema | Registration and availability | Handler and engine mutation | Persisted state and invariants | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Diagnostic scheduling | `schedule_health_programme` (`herdId`, `kind`/`task`: vaccinate/preg_check/lameness_score/fec/scc) | `herdHealthToolEntries` order 94.1; `available: livestock.length > 0` | `scheduleHealthProgramme` adds/reschedules a bounded task; free | `herd.healthProgramme.tasks` cap 12; invariant checked; due dates from intervals | `herdHealthAlerts`; `get_herd_health_status` due list | No charge at scheduling | `engine/herd-health-programme.ts#HEALTH_TASKS`, `#scheduleHealthProgramme`; `tools/registry/herd-health.ts#herdHealthToolEntries` | source-verified |
+| Diagnostic run and pricing | `run_herd_diagnostic` (`kind`; optional `operatorId`, `allowEarly`) | order 94.2; livestock prerequisite | `runHealthDiagnostic` charges the published cost: vaccinate 2,500 / preg_check 1,800 / lameness_score 900 / fec 1,200 / scc 800; uses `uniform(seed, 'health.treatment', ...)`; vaccine goes through `vaccinateHerd`; SCC updates `scc`/`mastitis` | `healthProgramme.tasks[].result`; `scc`/`mastitis`; treatment withdrawal; care task stamp | `HEALTH_DIAGNOSTIC` notice; `get_herd_health_status` | `veterinary` debit, `cash` credit | `engine/herd-health-programme.ts#HEALTH_TASKS`, `#runHealthDiagnostic`, `#dueHealthTasks` | source-verified |
+| Diagnostic guards | `run_herd_diagnostic` | same | `operatorSkill < minSkill` → `SKILL_TOO_LOW`; named worker without `vet_assistant` on vaccinate/preg_check → `CERT_REQUIRED`; early/unscheduled → `TASK_NOT_DUE`/`UNKNOWN_TASK` | No mutation on refusal | n/a | none | `engine/herd-health-programme.ts#runHealthDiagnostic`; `tools/registry/herd-health.ts#herdHealthToolEntries` | source-verified; **VETR-02** |
+| Sync protocols | `schedule_sync_protocol` (`herdId`, `protocolId`) | `advancedReproductionToolEntries` order 94.9; available on any farm | `scheduleSyncProtocol` books one protocol on a breedable, open, old-enough herd; charges the catalogue cost; `advanceReproductionNight` resolves timed AI | `herd.advancedReproduction`; `breeding.status` only when timed AI succeeds | `get_advanced_reproduction_status`; `advancedReproductionAlerts` | `veterinary` debit, `cash` credit | `engine/advanced-reproduction.ts#SYNC_PROTOCOLS`, `#scheduleSyncProtocol`, `#advanceReproductionNight`; `tools/registry/advanced-reproduction.ts` | source-verified |
+| Sync pricing | same | same | presynch 26,000¢ / 14 days / efficacy 1.0; ovsynch 32,000 / 10 / 1.05; co_synch 38,000 / 7 / 1.1 | Persisted protocol record | status shows pending timed AI | Same ledger path | `engine/advanced-reproduction.ts#SYNC_PROTOCOLS` | source-verified; **VETR-06** naming |
+| Embryo transfer | `transfer_embryo` (`donorHerdId`, `recipientHerdId`) | order 94.91 | `transferEmbryo` charges 250,000¢, rolls a 0.5 success draw, copies donor EPDs from the persisted genetics ledger, stamps `embryoDonorGenetics` on success; parturition forecast is `forecastOnly` | `herd.advancedReproduction`, `herd.embryoDonorGenetics` | status | `veterinary` debit, `cash` credit | `engine/advanced-reproduction.ts#EMBRYO_TRANSFER_COST_CENTS`, `#EMBRYO_TRANSFER_SUCCESS`, `#transferEmbryo` | source-verified |
+| Pregnancy check duality | `manage_livestock action=pregnancy_check` (1,500¢) and `run_herd_diagnostic kind=preg_check` (1,800¢) | Husbandry handler vs diagnostic tool | `pregnancyCheckLivestock` returns a boolean `bred` and records a task/stamp; `runHealthDiagnostic` returns a 0..1 seed-derived `result` | Different persisted shapes (`healthProgramme` record vs task result) | Both visible in health reads | Both `veterinary` debits | `tools/livestock/registry-livestock-husbandry.ts#pregnancyCheckLivestock`; `engine/herd-health-programme.ts#HEALTH_TASKS`, `#runHealthDiagnostic` | source-verified |
+| Distinct from consultation / call_vet | All above | Separate tools | None of these reads a consultation; none uses the 8,000¢ `call_vet` fee or the 25,000¢ consult fee | Separate state slices | Separate readouts | Separate ledger amounts | `consultation.ts#SPECIALISTS`; `engine/livestock/call-vet.ts#callVetLivestock` | source-verified |
 
-## Economics (source-derived, neutral standing)
+## Trace
 
-- Preventive diagnostics: 2,500 + 1,800 + 900 + 1,200 + 800 = 7,200¢ for one round of all five on one herd; the programme requires a scheduled task before each, so the full set also costs five schedule slots out of `MAX_HEALTH_TASKS_PER_HERD` = 12.
-- Sync + AI: 26,000–38,000¢ per protocol plus semen (`SEMEN_FEES_CENTS`, `livestock-ration.ts` l.518) before any conception. Efficacy is only 1.0–1.1 on a weather- and semen-derived conception probability, so the expected cost per conception is many multiples of the protocol fee.
-- Embryo transfer: 250,000¢ at a published 0.5 success share – an expected 500,000¢ per established pregnancy, before the recipient's gestation costs. This is a high-capital option, not a routine vet call.
-- The direct pregnancy check at 1,500¢ gives exact truth; the programme's 1,800¢ noisy version is dominated.
+1. **Preventive loop.** Booking is free and bounded by `MAX_HEALTH_TASKS_PER_HERD
+   = 12`. A due run charges one of the five published prices, records a noisy
+   result and (for vaccination/SCC) applies real herd state. Overdue tasks
+   surface through `herdHealthAlerts` with enabling tool `run_herd_diagnostic`.
+2. **Sync loop.** `scheduleSyncProtocol` validates a breedable (non-feedlot)
+   open herd, charges 26,000–38,000¢ to `veterinary`, stores the protocol, and
+   Night resolves timed AI using `conceptionProbability` from weather/semen.
+3. **Embryo transfer.** A 250,000¢ transfer with a 0.5 success draw, donor
+   genetics stamped from the persisted ledger; the eventual birth reads
+   `embryoDonorGenetics`. Not seedable by the caller.
+4. **Distinct products.** None of these paths calls `requestConsultation` or
+   `callVetLivestock`, and none produces a `ConsultationRecord` suggestion.
+5. **Defects.** `CERT_REQUIRED` and `TASK_NOT_DUE` fault at dispatch
+   (VETR-02). The documented protocol name `cosynch` is not the key
+   (`co_synch`, VETR-06). The two pregnancy-check entry points (1,500¢ vs
+   1,800¢) are both intentional tables but are not cross-referenced anywhere;
+   agents need to choose.
 
-## Full trace
+## Findings touching this stage
 
-`schedule_health_programme` → `scheduleHealthProgramme` (`herd-health-programme.ts` l.119-156) → `run_herd_diagnostic` → `runHealthDiagnostic` (l.209-...) → task due check (l.242-257) → cash (l.258-260) → seeded draw on `health.treatment` (l.261-272) → herd/programme patch (l.273-355) → `veterinary`/`cash` posting (l.362-378) → notice and observation via `herdHealthAlerts`. `schedule_sync_protocol` → `scheduleSyncProtocol` (`advanced-reproduction.ts` l.157) → record in `herd.advancedReproduction` → Night `advanceReproductionNight` resolves timed AI. `transfer_embryo` → `transferEmbryo` (l.390) → 250,000¢ posting and seeded conception.
-
-## Verdict
-
-**Pass** on the existence and effect of the priced preventive, reproductive and diagnostic actions – each has a live caller and a persisted outcome. **Partial** on price coherence: the pregnancy check has two authorities (1,500¢ exact/direct vs 1,800¢ noisy/programme) and the vet's preventive surface is not script-gated at all.
+- **VETR-02 (High)** — unregistered diagnostic guard codes.
+- **VETR-06 (Low)** — `cosynch` vs `co_synch`.

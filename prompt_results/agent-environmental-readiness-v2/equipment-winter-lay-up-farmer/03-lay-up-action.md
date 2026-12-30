@@ -1,55 +1,78 @@
-# Stage 3 — Lay-up action
+# 03 — Lay-up action
 
-Question: can the agent fog and store machines at a real cost?
+## Scope
+
+`lay_up_machine`, `MACHINE_LAY_UP_COST_CENTS`, `MACHINE_LAY_UP_NOTICE`, and the private `applyMachineLayUp` engine pass. Can the agent fog and store a machine at a real cost, and is the action genuinely exposed?
+
+## Expected contract
+
+A winter lay-up tool should be an explicit, priced, state-changing operation. It should be reachable in an interactive phase, verify funds and covered storage, persist enough state to block operations and protect the machine, and emit an actionable Notice. Its engine mutation should have one authority shared by the tool and the automatic Night pass.
+
+Relevant design references: `lat.md/machinery-labor.md` (acquisition/auctions and equipment cross-cutting behavior), `lat.md/tool-domains.md` (schema fallbacks and result codes), and `lat.md/tool-catalog.md` (machinery tool group).
 
 ## What works
 
-- **source-verified** `lay_up_machine` (`layUpToolEntry`, order 72.8, phase `M/A/E`) is registered
-  in `machineryToolEntries` (`tools/registry/machinery.ts:2039`,
-  `machinery-logistics.ts:1517-1745`). It accepts `machineId`/`machine_id` and
-  `structureId`/`structure_id`, refuses unknown machines, a missing or failed shed, a full
-  shed, busy machines and insufficient cash, supports `dry_run` (`PREVIEW_ONLY`), and on success
-  posts a balanced 8,500-cent `repairs` debit / `cash` credit, sets `laidUp`, clears
-  `layUpRequested`, records the shed and year stamps, and emits `MACHINE_LAID_UP`
-  (`machinery-logistics.ts:1539-1745`).
-- **source-verified** the Night counterpart `applyMachineLayUp` charges the same 8,500 cents and
-  uses the same shed footprint (`machinery-system.ts:2442-2565`).
-- **source-verified** two reversal tools exist: `unlay_machine` (charges 8,500 cents,
-  `machinery-logistics.ts:1751-1875`) and `draw_machine_from_layup` (free,
-  `machinery-logistics.ts:1884-1966`).
+- `lay_up_machine` is registered at order 72.8 in the machinery tool group, phase `M/A/E`.
+- The provider schema accepts `machineId`/`machine_id`, `structureId`/`structure_id`, `dry_run`, `daysUntilFreeze`, and `fuelLitres`.
+- A valid call on seed `1`:
+  - returned `code: OK`;
+  - debited `repairs` and credited `cash` for exactly 8,500 cents;
+  - reduced cash from 10,000,000 to 9,991,500 cents for one machine;
+  - stamped `laidUp`, `layUpStructureId`, `layUpYearIndex`, `layUpThroughYearIndex`, and `layUpDay`;
+  - created a `MACHINE_LAID_UP` notice;
+  - protected the machine from later cold exposure.
+- Repeated calls return `ALREADY_LAID_UP` and do not charge again.
+- The shed lookup enforces the `machine_shed` structure, rejects a missing/failed/full shed, and uses 200 sq ft per implement. Unit tests cover these refusals.
+- For a sprayer, the action writes `sprayerLayUp` with `tankDrained`, `chemicalSegregated`, and the year. If the sprayer has recorded boom residue, the action calls `drainSprayerForLayUp` and emits `SPRAYER_BOOM_DRAINED`.
+- `MACHINE_LAY_UP_NOTICE` is `MACHINE_LAID_UP`; both the tool and the Night pass emit it. The notice mapping points to `unlay_machine`.
 
-## Gaps
+## What is broken or missing
 
-- **source-verified** the Night pass is hard-coded: `function applyMachineLayUp(...) { const
-  automatic = true; ... }` (`machinery-system.ts:2442-2445`). `layUpRequested` is never set to
-  `true` anywhere in `src/` (only written `false` at `machinery-logistics.ts:1666` and
-  `machinery-system.ts:2520`), so the request path is dead and the `NOT_REQUESTED` notice is
-  unreachable. The prompt's own note confirms `applyMachineLayUp` is still private.
-- **source-verified** because the pass gates on the calendar band, it stores the whole opening
-  fleet on the first Night of the run (day 1 is inside `day <= 45`) and posts 85,000 cents for
-  ten machines with no cash check (`machinery-system.ts:2495-2512`), unlike the tool path
-  (`machinery-logistics.ts:1611-1620`).
-- **source-verified** `lay_up_machine` declares `daysUntilFreeze` and `fuelLitres` in its
-  schema (`machinery-logistics.ts:1534-1535`) but never reads or echoes them; the generated
-  arg table lists them as handler surface, so the ignored-argument policy treats them as
-  honoured (`runner/tool-validation.ts:134-160`).
-- **source-verified** no fogging/cylinder-oil/fuel winterisation step is modelled: `fog` appears
-  only in the tool description (`machinery-logistics.ts:1525`), and lay-up never sets
-  `winterDiesel` (that only comes from `refuel` with a winter grade,
-  `machinery-logistics.ts:955, 987`).
-- **source-verified** the reversal tools are contradictory: `unlay_machine` charges the storage
-  price a second time while `draw_machine_from_layup` clears the same fields for free, and all
-  recovery hints name the paid one (`observe-alerts.ts:1684, 4427`;
-  `scheduler/machine-capability.ts:181, 630`; `machinery-configure.ts:99`;
-  `registry-work-order-activation.ts:1339`).
+### 1. `applyMachineLayUp` is private and duplicated by the tool
 
-## Fix
+`src/farmbench/engine/machinery-system.ts#applyMachineLayUp` is not exported. The public tool in `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` re-implements the same state mutation inline. The two implementations already differ:
 
-- `machinery-system.ts#applyMachineLayUp`: derive `automatic` from a run-config flag (default
-  false) and honour `layUpRequested` (or make the synchronous tool the only path and delete the
-  request branch); add the tool's cash guard; pass the live temperature.
-- `lay_up_machine`: either implement `daysUntilFreeze`/`fuelLitres` or remove them from the
-  schema and the generated arg table; add a modelled fog step with a published cost and set a
-  winter-fuel/`winterDiesel` consequence.
-- Collapse `unlay_machine` and `draw_machine_from_layup` into one reversal authority and update
-  every enabling-tool hint.
+- The tool checks available cash and returns `INSUFFICIENT_FUNDS` before posting.
+- The Night pass does not perform that explicit cash check before its `applyEffects` posting.
+- The tool has a `dry_run` path; the Night pass does not.
+- The tool allows a caller to pass `structureId`; the Night pass only searches for a structure whose id is literally `machine_shed`.
+- The tool does not require `outOfService === false`; the automatic Night pass skips out-of-service machines.
+
+This makes the same concept depend on whether the agent acted directly or a Night tick fired.
+
+### 2. The tool is not an explicit winter decision in the live season
+
+Because the automatic Night pass calls `isFreezingSeason(clock.day)` without temperature, it lays up all idle machines on day 1. The explicit tool call is therefore not the only route to storage and is often pre-empted by an automatic 85,000-cent fleet charge. The tool works, but the agent's decision is not the only authority.
+
+### 3. Fogging/fuelling fields are cosmetic or ignored
+
+- `daysUntilFreeze` and `fuelLitres` are advertised in `inputSchema` but are never read by the handler and are not echoed in `ignoredArgs`. A probe sending `daysUntilFreeze: 999` and `fuelLitres: 123` received no echo or warning.
+- The action description says "Fog and store", but no fogging fluid, fuel treatment, or fuel cost is posted. The only sprayer-specific state is a boolean drained/segregated record.
+- `fuelLitres` appears intended to model a fuel step, but winter diesel is actually a separate refuel/fuel-grade seam. The lay-up tool does not settle or validate it.
+- As a result the schema advertises more than the handler does.
+
+### 4. There is a free reversal that duplicates the paid reversal
+
+`src/farmbench/tools/registry/machinery-logistics.ts#drawMachineFromLayupToolEntry` clears `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex`, shed, day, and sprayer state for 0 cents. `unLayUpToolEntry` performs the same clearing for 8,500 cents. The `MACHINE_LAID_UP` notice points to `unlay_machine`, so an agent following the notice pays when a free registered recovery path exists.
+
+## Evidence
+
+- `source-verified`: `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS`, `#MACHINE_LAY_UP_NOTICE`, `#applyMachineLayUp`;
+- `source-verified`: `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry`, `#unLayUpToolEntry`, `#drawMachineFromLayupToolEntry`;
+- `runtime-probed` (seed `1`): dry-run, successful lay-up, exact cash/ledger move, repeated-call refusal, unlay charge, free draw, and ignored fields;
+- `unit-tested`: unavailable, failed, and full sheds reject without charging; repeated lay-up refuses.
+
+## Stage verdict
+
+**Partially functional.** The public action is exposed, stateful, priced, and protective. It is not the single authority for lay-up, the schema over-promises two inputs, and the automatic path has already applied the action without requiring the tool.
+
+## Recommended fixes
+
+1. Extract and export an engine command:
+   - `export function applyMachineLayUp(state: FarmState, clock: SimClock, options?: { machineId?: string; structureId?: string; dryRun?: boolean; reason?: 'manual' | 'automatic' }): { state: FarmState; result: ... }`
+   - have both `layUpToolEntry` and the Night pass call it.
+2. Make all validation (cash, shed condition/capacity, busy/out-of-service, year stamps, sprayer drain) live in that one command; the tool only maps arguments to the command and maps the result to a wire code.
+3. Implement `fuelLitres` as a real winter-fuel precondition and a posted cost, or remove it and `daysUntilFreeze` from `inputSchema`. If retained as ignored metadata, echo them in `ignoredArgs` and register them in the ignored-argument audit.
+4. Choose one reversal policy. Either make `draw_machine_from_layup` a deliberately free retrieval and change the notice enabling tool to it, or remove the free path and document the paid `unlay_machine`. The current two-tool split is an avoidable fee trap.
+5. Do not run automatic lay-up without a temperature-aware freeze decision; otherwise the public action is not the only day-1 outcome.
+

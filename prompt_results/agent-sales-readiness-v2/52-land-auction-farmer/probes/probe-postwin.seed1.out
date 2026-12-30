@@ -1,0 +1,43 @@
+{
+  "seed": "1",
+  "afterAdvance": {
+    "winCode": "OK",
+    "cashAtWin": 7840000,
+    "cashAfterAdvance": 7749050,
+    "day": 258,
+    "yearIndex": 0,
+    "leaseStillPresent": true,
+    "fieldStillPresent": true,
+    "firstInstallmentChargedOnce": true,
+    "rentBalance": 2160000,
+    "landAuctionLot": {
+      "id": "auction_hill_quarter_rent",
+      "parcelId": "hill_quarter_160",
+      "kind": "rent",
+      "acres": 160,
+      "openingBidCents": 26000,
+      "currentBidCents": 27000,
+      "currentBidder": "farmer",
+      "reservePriceCents": 28000,
+      "rentCentsPerAcre": 28000,
+      "opensYearIndex": 0,
+      "opensDay": 250,
+      "closesYearIndex": 0,
+      "closesDay": 265,
+      "status": "won"
+    }
+  },
+  "leaseStatusAfterWin": {
+    "code": "OK",
+    "data": "{\"leases\":[{\"leaseId\":\"home_place_40\",\"acres\":40,\"annualRentCents\":108000,\"installments\":[54000,54000],\"noticeDay\":185,\"renewalDay\":185,\"terminated\":false,\"landlordId\":\"landlord-hansen\",\"structure\":\"fixed\",\"noticeFiledDay\":null,\"noticeRequiredDay\":185,\"noticeRecurrenceDay\":185,\"noticeRecurrenceYearIndex\":0,\"noticeMissed\":true,\"upcomingRent\":[{\"day\":1,\"amountCents\":54000,\"unpaid\":false},{\"day\":215,\"amountCents\":54000,\"unpaid\":false}],\"settlements\":[]},{\"leaseId\":\"LEASE-1\",\"acres\":160,\"annualRentCents\":4320000,\"installments\":[2160000,2160000],\"noticeDay\":185,\"renewalDay\":185,\"terminated\":false,\"structure\":\"fixed\",\"parcelId\":\"hill_quarter_160\",\"source\":\"auction\",\"commodityCycleIndex\":1,\"noticeFiledDay\":null,\"noticeRequiredDay\":185,\"noticeRecurrenceDay\":185,\"noticeRecurrenceYearIndex\":0,\"noticeMissed\":true,\"upcomingRent\":[{\"day\":1,\"amountCents\":2160000,\"unpaid\":false},{\"day\":215,\"amountCents\":2160000,\"unpaid\":false}],\"settlements\":[]}]}"
+  },
+  "poorCashWin": {
+    "code": "OK",
+    "cashPortionCents": 1000000,
+    "payablePortionCents": 1160000,
+    "cashBefore": 1000000,
+    "cashAfter": 0,
+    "ledgerCashAfter": 0,
+    "accountsPayable": 1160000
+  }
+}

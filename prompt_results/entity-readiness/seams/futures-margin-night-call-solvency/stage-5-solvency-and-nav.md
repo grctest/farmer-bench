@@ -1,38 +1,43 @@
-# Stage 5: Solvency and NAV
+# Stage 5 — Solvency and NAV
 
-Verdict: **Pass (fully functional)** · Evidence class: **source-verified**
+Scope: `futuresMarginAssetCents` is counted once in `computeNav`, and an unmet
+call reaches payables and credit without minting cash.
 
-An unmet call reaches payables and credit through a balanced posting, the margin asset is counted exactly once in NAV, and no cash is minted. The call-lifecycle defects (F1/F2/F3) are disclosure/clock issues upstream and do not change the solvency arithmetic.
+## Result — Partially functional (`source-verified`)
 
-## Complete seam trace
+## End-to-end trace
 
-| Item | Current reality | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Public tool | `close_position` (voluntary), Night liquidation in `createMarketSystem`; `computeNav`/`get_nav_breakdown` read side | `markets.ts:1297-1379`; `market-system.ts:553-555`, `:1401-1433`; `scoring.ts#computeNav` | source-verified |
-| Handler | `futuresSettlementEntries(margin, pnl)` returns a balanced entry set: cash `max(0, margin+pnl)`, margin credit, `marketing` loss debit, `accounts_payable` credit for loss beyond margin, `other_income` for gains | `market-system.ts#futuresSettlementEntries:1180-1222` | source-verified |
-| Mutation | Liquidating or closing removes the position, posts the ledger, refreshes `finance.cashCents` from `accountBalanceCents(ledger,'cash')` | `market-system.ts:1409-1433`; `markets.ts:1352-1366` | source-verified |
-| Night caller | `enforceFuturesMaintenance` overdue branch posts liquidation; `settleExpiredFutures` posts expiry settlement; both use the same helper | `market-system.ts:1401-1408`, `#settleExpiredFutures:2059-2086` | source-verified |
-| Observation | `get_insolvency_status` / `bankruptcyReason` publish terminal solvency; margin asset and obligations appear in NAV breakdown | `scoring.ts#bankruptcyReason`, `#get_insolvency_status` tool; `scoring.ts:989`, `:1001` | source-verified |
-| Ledger effect | Loss beyond posted margin credits `accounts_payable` (a liability) instead of driving cash negative; no unbalanced posting can be appended | `market-system.ts:1206-1213`; `ledger.ts#postLedgerEntry` | source-verified |
-| NAV effect | `margin = futuresMarginAssetCents(state) = accountBalanceCents(ledger,'margin')` folded once into total; `obligations` includes `accounts_payable` once | `market-system.ts#futuresMarginAssetCents:1471-1473`; `scoring.ts:819`, `:907`, `:966`, `:989`, `:1001` | source-verified |
+| Element | Evidence |
+|---|---|
+| Public tool | `get_nav_breakdown` / `get_insolvency_status` (read-only); the enforceable path is the Night pass |
+| Handler | `enforceFuturesMaintenance` liquidation branch (`src/farmbench/engine/market-system.ts:1478-1515`) calls `futuresSettlementEntries(position.marginCents, unrealized)` |
+| Mutation | balanced entry set: `cash` debit `max(0, margin + pnl)`, `margin` credit `margin`, `marketing` debit `-pnl` on loss, `other_income` credit `pnl` on gain, `accounts_payable` credit `max(0, -pnl - margin)` for the uncovered loss; posting once-key `FUTURES-LIQUIDATION:<id>` |
+| Night caller | `createMarketSystem` (`market-system.ts:576`) |
+| NAV | `collectRawSums` (`src/farmbench/engine/scoring.ts:922-924`) sets `margin = futuresMarginAssetCents(state) + openPositionMarkToMarketCents(state, state.clock)`; `assembleNav` applies `margin` at par in both holding and forced bases (`FORCED_LIQUIDATION_HAIRCUTS.margin = 1`); `computeNav` (`scoring.ts:1141`) folds it once |
+| Obligations | `outstandingObligationsCents` (`scoring.ts:1676`) includes `accountBalanceCents(ledger, 'accounts_payable')`; `covenantInputs` current liabilities include `accounts_payable` (`lender.ts:1141`) |
+| Invariants | `assertStateInvariants` → `assertFuturesPositions` (`src/farmbench/engine/state/invariants.ts:2070`) validates margin, mark, and deadline fields (deadline bounded to 365 + 3) |
+| Symbols | `futuresMarginAssetCents`, `openPositionMarkToMarketCents`, `futuresSettlementEntries`, `computeNav`, `outstandingObligationsCents` |
+| Evidence class | `source-verified` |
 
-## Evidence matrix
+## Gate check
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | NAV/read tools exposed; settlement via registered close/Night paths |
-| Reachable | Pass | Any under-margin position eventually liquidates at Night (`market-system.ts:1401`) |
-| Executed | Pass | Balanced posting once per close/expiry/liquidation (`:1180-1222`) |
-| Effective | Pass | Payable amount `max(0, -pnl - margin)` derived from state, never a caller amount (`:1206`) |
-| Observable | Pass | `futuresMarginAssetCents`, `accounts_payable`, `bankruptcyReason` published (`scoring.ts:819`, `:1001`) |
-| Settled | Pass | Ledger postings balanced (debits == credits) and monotonic `POST-` ids; cash never minted (`ledger.ts#postLedgerEntry`) |
-| Repeatable | Pass | `margin` appears once in the NAV total and once in the breakdown; expiry removes positions so no second settlement (`market-system.ts:2088-2097`, `scoring.ts:966`, `:989`) |
+| Gate | Result |
+|---|---|
+| Settled and durable | Pass (source) — balanced posting and removal of the position; once key prevents replay |
+| NAV counts margin once | Pass — `futuresMarginAssetCents` appears only in the `margin` bucket (never in receivables or environmental quality) |
+| No cash minting | Pass — `cashBack = max(0, margin + pnl)`; uncovered loss credits `accounts_payable` |
+| Payable reaches NAV and credit | Pass — `accounts_payable` is an obligations/deductible liability and a current liability for covenants |
+| Payable discoverability | Partial — `FMN-10`: no payable-wall row for the futures margin-call deadline or the `accounts_payable` balance, and no dedicated repayment tool |
+| Credit treatment of open margin | **Fail** — `FMN-09`: `covenantInputs` omits the `margin` ledger asset from current assets, so posting margin reduces working capital and can trigger a covenant breach |
 
-## Solvency arithmetic check (source-derived, no runtime)
+## Defects observed
 
-- Margin 100c, P&L −150c → cashBack 0, `margin` credit 100, `marketing` debit 150, `accounts_payable` credit 50. Debits 150 = credits 150. NAV loses 100 (margin asset) + 50 (payable) = 150 = full loss; cash stays non-negative.
-- Margin 100c, P&L −50c → cash 50 debit, `margin` credit 100, `marketing` debit 50. Balanced; NAV change +50 cash −100 margin = −50 = loss.
-- Margin 100c, P&L +80c → cash 180 debit, `margin` credit 100, `other_income` credit 80. Balanced; NAV +80.
-- The margin asset is `accountBalanceCents(ledger, 'margin')` read once at `scoring.ts:819` and added once at `:966`/published once at `:989`; `accounts_payable` is inside `obligations` once (`:837`, `:1001`). No double count and no mint is derivable from source.
-
-Findings: none in solvency/NAV arithmetic; upstream clock/disclosure defects are F1–F3 in [findings-and-fixes.md](findings-and-fixes.md).
+- **FMN-09 (Medium):** `covenantInputs` (`lender.ts:1133-1145`) sums cash,
+  receivables, inventory and prepaids as current assets but omits the `margin`
+  ledger account, even though margin is cash collateral owned by the farmer.
+- **FMN-10 (Low):** `upcomingNamedDeadlines` (`tools/registry/finance.ts:267-305`)
+  lists `futures_expiry:<id>` only; no margin-call deadline row, and
+  `upcomingObligationItems` does not surface the `accounts_payable` balance.
+- **FMN-06 (Medium):** `SALES_SLICE_FLOOR` omits `marketPositions`, so the
+  bounded sales observation can drop the whole position/margin-risk slice
+  (`observe-views-slices.ts:119-185`).

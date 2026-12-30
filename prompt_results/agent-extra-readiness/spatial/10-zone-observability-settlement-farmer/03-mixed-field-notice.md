@@ -1,59 +1,42 @@
-# Stage 3 — Mixed-field notice
+# Mixed-field notice
 
-Question: drive `mixedFieldNotice`; does a mixed-field operation surface any skipped zone as a
-visible notice?
+## Question
 
-## What works (source-verified)
+Drive `mixedFieldNotice`; does a mixed-field operation surface any skipped zone as a visible notice?
 
-- `src/farmbench/engine/zone-fanout.ts#mixedFieldNotice` (`:148-162`) returns
-  `{code:'MIXED_FIELD_USE_ZONE_TOOL', message}` and head-lines every skipped zone with its code:
-  `skipped Z-02(ZONE_NOT_MATURE); harvest fanned out per zone on heterogeneous field F-1`.
-  Skips are derived from the same `ZoneOutcomeLine[]` the planners produce (`:153-157`).
-- Live callers (all three work-order tools):
-  - `src/farmbench/tools/registry-work-order-planting.ts:2236` → `data.notices` at `:2279`;
-  - `src/farmbench/tools/registry-work-order-harvest.ts:946` → `data.notices` at `:964`;
-  - `src/farmbench/tools/registry-work-orders.ts:336` (terminate) → `data.notices` at `:343`,
-    plus `:1935` and `:2334` (other whole-field verbs).
-  The notice is emitted only for whole-field scope on a heterogeneous field or partial pass
-  (`hetero`/`heteroNow` guards), and `zoneResults` accompanies it (planting `:2278`, harvest
-  `:954`, work-orders `:342`). A zoned-scope blocked zone instead returns a direct `code` result
-  (planting `:1954-1961`, harvest `:706-713`), so it is also non-silent at call time.
-- `OBS_ERRORS.mixedFieldUseZoneTool` is published in `src/farmbench/engine/zone-observability.ts:27`
-  and the guide text explains the contract to agents
-  (`src/farmbench/tools/registry/observability.ts:2102`).
+## Contract
 
-## What is broken / missing (Medium, finding F1 — the observability finding)
+`lat.md/engine-support.md#Zones and spatial readers` and the header of `src/farmbench/engine/zone-fanout.ts` state: whole-field verbs on a heterogeneous field are booked and fanned out, never refused, and skipped zones are head-lined in the `MIXED_FIELD_USE_ZONE_TOOL` notice so a partial pass is never silent. The notice is described as a notice "on the booked order".
 
-- The notice is **ephemeral tool-result data**, not persisted state. `data.notices` is returned to
-  the caller only; the handlers never append to `state.notices`. Public reads source notices from
-  `state.notices`: `src/farmbench/tools/registry/observe.ts:492` (`get_notices`) and `:1488`
-  (`recentNotices` in observation), and `observe.ts#buildObservation` merges `state.notices`.
-  Live chain: `mixedFieldNotice` → `registry-work-order-planting.ts:2236/2279` (or harvest
-  `:946/964`) → **stops at the tool result**; no path to `state.notices` → `get_notices`/
-  `get_observation`. A skipped zone therefore surfaces once, in the moment, and vanishes from
-  every later observation. The agent can plant a mixed field, get a skip notice, sleep a day, and
-  the skip is no longer discoverable.
-- The notice carries no stable event id and no `enablingTool` hint, so it is not even a
-  dedup-able persisted record candidate today (`state.notices` entries require stable ids per
-  `lat.md/invariants.md#Invariants` notice-dedup rules).
+## What works
 
-## How to fix
+`probes/probe-02-fanout-mixed-notice.seed1.ts` (seed 1):
 
-- In each whole-field work-order handler, append the `mixedFieldNotice` to state with a stable id
-  (e.g. `NOTICE-<year>-<day>-MIXED-<fieldId>-<orderId>`), via the same `applyEffects`/notice writer
-  used elsewhere, so `get_notices` and `get_observation` retain it. Include the per-zone
-  `zoneResults` (with codes) in the persisted record, not just the message.
-- Attach `enablingTool: 'get_zone_detail'` (or a zone-scoped verb) so a text-only agent can follow
-  the skip; normalize via `noticeEnablingTool` (`lat.md/tools.md`).
-- Add a fixed-seed probe: whole-field harvest on a 2-zone field with one immature zone → assert
-  the skip code appears in `state.notices`/`get_observation` after `end_phase`, not only in the
-  invocation result.
+- Direct `mixedFieldNotice('F-001', 'plant', lines)` returns `{ code: 'MIXED_FIELD_USE_ZONE_TOOL', message: 'skipped Z-01(ZONE_OCCUPIED); plant fanned out per zone on heterogeneous field F-001' }`.
+- Harvest variant returns `skipped Z-02(ZONE_NOT_MATURE); harvest fanned out per zone ...`.
+- Live `plant_field` on the mixed field (Z-01 occupied, Z-02 free) returns:
+  - `data.zoneResults`: Z-01 `ZONE_OCCUPIED`, Z-02 `ok: true`;
+  - `data.notices`: the `MIXED_FIELD_USE_ZONE_TOOL` notice;
+  - a booked work order covering only `Z-02` (the eligible zone).
+- So the skip is visible in the immediate response and is not a silent skip at booking time.
+
+## What is broken or missing
+
+**Finding F-03 (Medium): the notice is transient.** `probe-02` records:
+
+- `noticesBefore: 0`, `noticesAfter: 4` (unrelated system notices), `mixedNoticePersistedInState: false`, `mixedNoticeVisibleFromGetNotices: false`.
+- No field on `WorkOrderState` records `zoneResults` or the notice; `get_work_orders` returns the order only. The notice is added to the tool result payload in `createZonedPlantingWorkOrder` (`src/farmbench/tools/registry-work-order-planting.ts` line 2297) and `createZonedHarvestWorkOrder` (`src/farmbench/tools/registry-work-order-harvest.ts` line 815), but never written to `state.notices` and never attached to the order. The `lat.md` phrasing "notice on the booked order" is therefore not true for later reads.
+
+An agent that later reads `get_work_orders` or `get_notices` cannot recover which zones were skipped or why; it only sees that the booked order omits them.
+
+## Recommended fix
+
+- Have the plant/harvest booking append the `MIXED_FIELD_USE_ZONE_TOOL` notice to `state.notices` (deterministic id, day/year/phase, `code`, `message`, `enablingTool: 'get_zone_detail'`) through the normal effects path, and/or persist the per-zone outcome lines on the order (e.g. `zoneOutcomes: ZoneOutcomeLine[]`) so `get_work_orders` exposes them.
+- Add a regression test that books a mixed-field order and then reads `get_notices`/`get_work_orders`.
 
 ## Evidence
 
-- File/symbol pairs with live-caller chains above (source-verified). Runtime skip behavior not
-  re-probed per operator instruction.
+- Evidence class: `runtime-probed` (seed 1) + `source-verified`.
+- Probe: `probes/probe-02-fanout-mixed-notice.seed1.ts` → `.out`.
+- Source: `src/farmbench/engine/zone-fanout.ts#mixedFieldNotice` (line 148); call sites at `registry-work-order-planting.ts:2297`, `registry-work-order-harvest.ts:815`.
 
-## Resolved since prior audit
-
-- Prior F2 confirmed still present in current source (same three call sites, `:2279/:964/:343`).

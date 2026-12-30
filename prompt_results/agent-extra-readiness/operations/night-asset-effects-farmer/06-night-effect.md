@@ -1,31 +1,84 @@
-# Stage 6 — Night effect
+# 06 — Night effect
 
-**Question:** does `applyAutomationEffect` apply the effect exactly once per night?
+**Question:** does `applyAutomationEffect` apply the effect exactly once per
+Night?
 
-**Evidence:** source-verified (contract in `lat.md/scheduler.md#Capital automation`, `lat.md/scheduler.md#Standing night automations`, `lat.md/machinery-labor.md#Automation and energy entities`).
+**Result:** **Works.** `applyAutomationEffect` has a single live caller chain,
+runs once per asset per completed Night, and mutates real state for every
+`night_effect` asset kind.
 
-## What works
+## Live caller chain
 
-- **One call per asset per Night.** `automation.ts#executeAutomationAsset` calls `applyAutomationEffect` once (`:236-242`); the `wornAssets` Set in `runNightAutomations` guarantees a single execution per asset across the rule loop and the asset sweep. Live caller chain: `facade.ts#endPhase` → `tick.ts#runTick` → `systems.ts#createStandardSystems` → `scheduler/index.ts#createSchedulerSystem.run` (Night only) → `runNightAutomations` → `executeAutomationAsset` → `applyAutomationEffect`.
-- **Seven kinds write settled state**, through existing seams rather than notices:
-  - `auto_feeder` → inventory draw + herd `feedReserveKg`/value (with feed-safety holds);
-  - `egg_collector` → `AUTO-EGG-...-<year>-<day>` lot + ledger + food-safety stamp;
-  - `robotic_milker` → milking clock stamp, which the gated `collect` path reads (`livestock.ts` advertises "milking_parlor machine or serviced robotic milker");
-  - `auto_scraper` → `removeManureFromPool` + storage mass ledger;
-  - `ventilation_controller` → confinement `healthPct` on a frost night only;
-  - `irrigation_controller` → `field.pivotUniformityPct`, consumed by `water-rights.ts#pivotUniformityFactor` at irrigation settlement;
-  - `grain_dryer_controller` → dried lots + once-keyed fuel ledger, bounded to one night window.
-- **Two kinds are notice-only** (`AUTOMATION_ASSET_EFFECTS`): `security_camera` and `generator_auto_transfer`. The camera's real value is indirect: `automation-assets.ts#installedSecurityCameras` feeds `farm-security.ts#theftDeterrenceFactor` → `finance/transfers-night.ts#theftNight`; the generator's value is installed at purchase by `power-system.ts#installGenerator` and exercised on a carried outage by `advancePowerNight`.
-- **No-op discipline.** `NO_OP_EFFECT_CODES` (`:150-164`) prevents idle no-state-change effects from wearing the asset; `didWork` requires real state change or a non-no-op note.
-- **Idempotent writers.** Egg lot id is day-keyed; dryer uses a once-keyed ledger entry; annual maintenance is stamped per year; notices use `uniqueNoticeId`.
+```
+applyAutomationEffect            src/farmbench/engine/automation-effects.ts:999
+  ← executeAutomationAsset       src/farmbench/engine/automation.ts:228
+    ← runNightAutomations        src/farmbench/engine/automation.ts:565
+      ← createSchedulerSystem    src/farmbench/engine/scheduler/index.ts:2299 (call at 2326, phase === 'night')
+        ← createStandardSystems  src/farmbench/engine/systems.ts:240
+          ← endPhase / tick      src/farmbench/engine/facade.ts:300
+```
 
-## What is broken / missing for an agent
+`applyAutomationEffect` has no other caller in `src/`; tests call it directly.
+`runNightAutomations` likewise has only the scheduler caller.
 
-- **Notice-only camera still wears.** `didWork` counts `AUTOMATION_SECURITY_MONITORED` when `powerAvailable(state)` is true (`:247-256`), so a powered, serviced camera loses one condition point per night although `applyAutomationEffect` changes no state. The generator half of this gap is closed: it only wears on a `carriedOutage` night (`:244-245`, `:254`), not on every night.
-- **No per-target effect key.** Execution is deduped by asset id, not by `(kind, linkedId)`. Two distinct assets serving the same herd/field each apply their effect (arguably correct); the engine has no target-level "one effect" guarantee to show the agent.
-- **`set_automation` default rule id is `AUTO-${kind}`** (`:431`): a second rule of the same kind silently replaces the first unless the agent supplies an explicit `ruleId`. The schema does expose `ruleId`, and the advisory notice asks for a "distinct ruleId", but there is no upfront refusal on overwrite.
+## Effect dispatch and state mutation
 
-## Fix
+`applyAutomationEffect` (`automation-effects.ts:999`) switches over the nine
+kinds:
 
-- Exclude `notice_only` kinds from the wear charge: in `executeAutomationAsset`, gate the `useAutomationAsset` call on `AUTOMATION_ASSET_EFFECTS[asset.kind] === 'night_effect'` (or give those kinds `wearPerNight: 0`). Keep theft deterrence driven by `installedSecurityCameras`, which already checks service and power.
-- In `set_automation`, refuse an overwrite of a different field/herd/asset binding with `RULE_ID_CONFLICT` naming `ruleId`, or derive the default id from `kind + (fieldId|herdId|assetId)` so two assets of one kind get distinct rules without hidden knowledge.
+| Kind | Effect | Real state mutation |
+|---|---|---|
+| `auto_feeder` | `autoFeed` | moves feed lot quantity/value into `herd.feedReserveKg` / `feedReserveValueCents`; respects quarantine/assay |
+| `egg_collector` | `autoEggCollection` | consumes `productUnits` into an `eggs` inventory lot with a day-scoped id; posts ledger; contamination stamp |
+| `robotic_milker` | `autoMilking` | stamps `missedMilkings: 0` and `lastMilkDay/Year` (no milk lot) |
+| `auto_scraper` | `autoScraping` | moves housing `manureKg` into manure-storage headroom + mass ledger |
+| `ventilation_controller` | `autoVentilation` | `healthPct + 0.5` on confinement herds on frost Nights |
+| `irrigation_controller` | `autoIrrigationTuning` | `pivotUniformityPct + 2` (cap 100) |
+| `grain_dryer_controller` | `autoGrainDrying` | dries stored wet grain, charges metered fuel, records drying batches; once-keyed ledger |
+| `security_camera` | inline `notice_only` | no state change; theft deterrence reads `installedSecurityCameras` (`farm-security.ts:508`) |
+| `generator_auto_transfer` | inline `notice_only` | no state change; capacity/fuel installed by `installGenerator`, outage fuel/wear in `advancePowerNight` |
+
+The `AUTOMATION_ASSET_EFFECTS` map (`automation-assets.ts:786`) classifies the
+last two as `notice_only`; both still have real downstream effects outside the
+Night effect (`installedSecurityCameras` and `generatorUsable`).
+
+## One effect per Night
+
+- The scheduler tick advances the clock first and calls `runNightAutomations`
+  only when `completedClock.phase === 'night'`
+  (`scheduler/index.ts:2324–2332`), i.e. once per day at the night→morning
+  boundary.
+- Per-asset idempotency:
+  - egg lot id `AUTO-EGG-<scope>-<year>-<day>` (`automation-effects.ts:279`);
+  - dryer batches keyed by `dryerBatchOnceKey` and guarded by
+    `hasLedgerOnceKey` (`automation-effects.ts:900–925`);
+  - milking stamp unchanged returns the same state;
+  - ventilation/irrigation/scraping/feed return the same state on a no-op.
+- The `wornAssets` set prevents a second rule or the asset loop from
+  re-executing the same asset in the same Night.
+
+## Observed (seed 1)
+
+`probes/probe-02-buy-bind-night.seed1.out`:
+
+- Night 1 applied `auto_feeder`, `ventilation_controller`, `security_camera`
+  once each; execution reasons `asset_executed:*`; condition 100 → 99 each.
+- Feed lot 2000 → 1880 kg = 120 kg for 60 layer head × `AUTO_FEED_KG_PER_HEAD`
+  (2 kg/head), proving the real mutation.
+- Ledger postings: `Automation annual maintenance` 330,000 ¢ (180k + 120k + 30k)
+  and `Automation labour upkeep` 1,350 ¢ (0.75 residual h × 1,800 ¢/h).
+- Notices: `AUTOMATION_FEED_DELIVERED`, `AUTOMATION_VENTILATION_DONE`,
+  `AUTOMATION_SECURITY_MONITORED`, and three `AUTOMATION_EXECUTED`.
+
+## Caveats
+
+- The docs say rules apply "after the scheduler pass"
+  (`lat.md/scheduler.md#Standing night automations`); the live tick runs
+  `runNightAutomations` at the start of the Night scheduler pass, before
+  carry-over cleanup and dispatch. Behaviour is ordered and deterministic, but
+  the doc wording is off.
+- For the irrigation controller, tuning runs before the field moisture
+  threshold check; the controller can wear for tuning on a Night whose field is
+  above threshold. That is consistent with "pivot tuning is a separate asset
+  effect".
+

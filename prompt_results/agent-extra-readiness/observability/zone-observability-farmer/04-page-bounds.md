@@ -1,61 +1,63 @@
-# Stage 4 - Page bounds
+# 04 — Page bounds (`OBS_PAGE_MAX`, `paginate`)
 
-**Verdict:** WORKS-WITH-GAPS
-**Evidence:** source-verified; runtime-probed: none.
+**Stage:** confirm `OBS_PAGE_MAX` caps page size and `paginate` validates limit
+and cursor.
 
-## Contract
+## Source trace
 
-`lat.md/engine-support.md#Zones and spatial readers` names
-`src/farmbench/engine/zone-observability.ts#paginate` as the pager for large
-spatial readers, and `lat.md/tool-plumbing.md#get_grid_status entry` documents
-the 25-row grid cap. `src/farmbench/engine/zone-observability.ts#OBS_PAGE_MAX`
-(16) is the published maximum items per paginated observability call.
-`#paginate` (41-62) is expected to cap page size and `#pagingError` (65-82) to
-validate cursor and limit before a handler pages.
+- [`src/farmbench/engine/zone-observability.ts#OBS_PAGE_MAX`](/workspace/farmer-bench/src/farmbench/engine/zone-observability.ts:24)
+  is `25`.
+- [`#paginate`](/workspace/farmer-bench/src/farmbench/engine/zone-observability.ts:51)
+  is a numeric-offset slicer. An invalid or negative cursor resets to `0` and
+  sets `cursorReset: true`; a non-positive limit falls back to 25 and a larger
+  limit is clamped with `Math.min(limit, OBS_PAGE_MAX)`. `nextCursor` is the
+  first index of the next slice, or `null` at the end.
+- [`#pagingError`](/workspace/farmer-bench/src/farmbench/engine/zone-observability.ts:78)
+  rejects non-integer/negative cursors and non-positive limits with
+  `VALIDATION_ERROR`, and `limit > OBS_PAGE_MAX` with `BATCH_TOO_LARGE`.
+- Every live caller (`get_zone_detail`, `get_zone_alerts`, `get_grid_status`,
+  `get_herd_status` detail, `get_nav_breakdown`, `get_field_status`,
+  `get_inventory`, `get_work_orders`, `get_notices`, `scout_milk`) calls
+  `pagingError` before `paginate`.
 
-## What works
+## What the probe shows
 
-- `paginate` caps: `safeLimit = min(limit, OBS_PAGE_MAX)` when the limit is a
-  positive safe integer, else the 25 default (47-50). A page can never exceed
-  25 rows.
-- `pagingError` rejects a non-number, non-safe-integer or negative cursor, a
-  non-number, non-safe-integer or non-positive limit, and any limit above 25
-  (`BATCH_TOO_LARGE`) (65-82).
-- Every live tool that calls the zone-observability `paginate` validates first:
-  `src/farmbench/tools/registry/observe.ts#optionalPage` (141-155),
-  `src/farmbench/tools/registry/observability.ts#getFieldStatus` (506-521),
-  `#getZoneDetail` (1232-1243), `#getNavBreakdown` (1458-1469),
-  `#getZoneAlerts` (1534-1545), `#milkTest` (1625-1636), and
-  `src/farmbench/tools/registry/grid.ts#get_grid_status` (147-158).
-- Over-limit is refused, never silently truncated, so a walker cannot mistake a
-  capped page for the end of the set.
+`probes/probe-03-page-bounds-cursor-walk.seed1.ts` (output in
+`probes/probe-03-page-bounds-cursor-walk.seed1.out`):
 
-## What is broken or missing
+Direct helper results:
 
-- **ZO-M4 (Medium): schemas advertise limits the handler rejects.**
-  `get_fields`, `get_inventory`, `get_work_orders` and `get_notices`
-  hand-write `limit.maximum: 200` (`observe.ts:373-380, 428-435, 457-464,
-  482-489`) while `#optionalPage` enforces 25. `get_zone_detail`,
-  `get_zone_alerts` and `get_grid_status` have generated schemas where `limit`
-  is an unbounded `number` (`src/farmbench/tools/input-schema-fallbacks.ts#toolArgSchema`
-  via `NUMERIC_TOOL_ARGS` + `input-schema-fallbacks.json`). A schema-valid call
-  for 200 rows fails at the handler.
-- **ZO-L1 (Low): `paginate` itself does not validate.** An invalid cursor is
-  silently coerced to 0 and an invalid limit to 25 (46-50). Every current tool
-  guards first, but a new caller that pages directly would restart the walk and
-  re-deliver page 0. The helper is exported and published as the paging seam.
-- **ZO-H1 (High): the herd pager is a second implementation.** `get_herd_status`
-  uses `src/farmbench/engine/livestock-cohorts.ts#paginate` (810-825), which
-  clamps limit to `min(500, ...)` rather than `OBS_PAGE_MAX`, while its handler
-  guard rejects detail limits above 25. Its default is 50, so the default call
-  fails (see [01-tool-exposure.md](01-tool-exposure.md)).
+| Call | Result |
+|---|---|
+| `OBS_PAGE_MAX` | `25` |
+| `paginate(60 rows, 0, 100).limit` | `25` (clamped) |
+| `paginate(60 rows, 0, 0).limit` | `25` (fallback) |
+| `paginate([1,2,3], -5, 10)` | rows `[1,2,3]`, `cursorReset: true` |
+| `paginate([1,2,3], 10, 10)` | rows `[]`, `cursorReset: true` |
+| `pagingError(0, 30)` | `BATCH_TOO_LARGE` |
+| `pagingError(0, 0)` / `pagingError(-1, 5)` / `pagingError(1.5, 5)` | `VALIDATION_ERROR` |
+| `pagingError(0, 25)` | `null` |
 
-## Fix
+Live `get_zone_detail` calls through the dispatcher:
 
-- Set `maximum: 25` on the four hand-written observe schemas (or raise
-  `OBS_PAGE_MAX` deliberately), and give the generated zone/grid/alert schemas
-  the same bound through `TYPED_TOOL_ARGS`/`REQUIRED_TOOL_ARGS`.
-- Make `paginate` reject invalid cursor/limit (return a typed error) instead of
-  normalising them, so the only lenient path is an explicit caller choice.
-- Default the herd detail limit to 25 or route it through the shared
-  `OBS_PAGE_MAX` contract.
+| Args | Result |
+|---|---|
+| `limit: 25` | `OK` |
+| `limit: 30` | `ok: false`, `code: VALIDATION_ERROR` |
+| `limit: 0` | `ok: false`, `code: VALIDATION_ERROR` |
+| `cursor: -1` | `ok: false`, `code: VALIDATION_ERROR` |
+
+**Caveat (finding F4, low):** the generated argument schema in
+[`src/farmbench/tools/registry.ts`](/workspace/farmer-bench/src/farmbench/tools/registry.ts:460)
+clamps read-tool `limit` to `maximum: 25` before the handler runs, so the wire
+code for `limit: 30` is `VALIDATION_ERROR`, not the handler's documented
+`BATCH_TOO_LARGE`. The bound is still enforced; only the error code differs
+from `pagingError`.
+
+## Verdict
+
+**PASS with caveat.** Page size is capped at 25 both in the schema and in
+`paginate`; cursor/limit validation is present on every path; invalid cursors
+normalise safely with a visible `cursorReset`. The only deviation is the
+wire-level error code for an over-size limit.
+

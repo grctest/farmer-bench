@@ -1,51 +1,60 @@
-# 01 - Commit boundary and WAL
+# 01 — Does a write-ahead journal exist before the Night pass mutates state?
 
-Prompt criterion 1: the Night pass writes a recoverable journal entry before it
-mutates committed state.
+**Interruption-point theme: requirement 1 ("Journal exists").**
+Evidence class: `runtime-probed` (scenario A/B/C) + `source-verified`.
 
-## What the code does
+## What the docs claim
 
-`src/farmbench/persistence/run-store.ts#openRunStore` (303-338) configures a
-writer with `PRAGMA foreign_keys = ON`, `busy_timeout = 5000`,
-`journal_mode = WAL` and `synchronous = FULL` (315-325). `synchronous = FULL`
-under WAL makes a committed transaction durable across a process crash or power
-loss.
+- `lat.md/persistence.md#Run store`: `commitPhase` "writes day-log, snapshot,
+  transcript and grid rows in one transaction"; writers enable WAL with
+  `synchronous = FULL`.
+- `lat.md/persistence-formats.md#Atomic writes`: manifests/archives go through
+  `writeFileAtomic` (temp + fsync + rename).
+- `lat.md/finance-night.md`: the Night composer runs a fixed, hash-ordered
+  sequence of state-to-state passes in memory.
 
-`#commitPhaseImpl` (1274-1307) is one `db.transaction(...)` that writes, in
-order:
+None of these documents promises a *write-ahead journal of the Night pass*
+before state mutation. That is the gap checked here.
 
-1. the day-log row (`appendDayLogImpl`, 1310-1333);
-2. the state snapshot, when the cadence says so (`writeSnapshotImpl`,
-   `snapshot-storage.ts` 62-107);
-3. the transcript slice (`appendTranscriptEntriesImpl`, 1114-1136);
-4. snapshot pruning.
+## Source reality
 
-Either the whole transaction commits or none of it does. There is no
-per-Night-pass journal: the Night finance subsystems
-(`src/farmbench/engine/finance-system.ts#createFinanceSystem`, documented in
-`lat.md/finance-night.md`) run against in-memory state inside
-`src/farmbench/engine/tick.ts#runTick`, and `src/farmbench/runner/session-commit.ts#commitSessionPhase`
-(77-110) persists only at the phase boundary. A crash mid-Night therefore loses
-the uncommitted Night, and the deterministic engine re-runs it from the previous
-phase snapshot.
+| Seam | Symbol | Behaviour |
+|---|---|---|
+| Tick | `src/farmbench/engine/tick.ts#runTick` (L83) | Advances the clock, then runs every system in memory. No persistence call. |
+| Phase advance | `src/farmbench/runner/phase-advance.ts#advanceSessionPhase` (L109) | Calls `endPhase(...)` (mutates state in memory), **then** calls `commitSessionPhase(...)`. |
+| Commit | `src/farmbench/runner/session-commit.ts#commitSessionPhase` (L77) | Calls `store.commitPhase(...)` once, after the new state exists. |
+| Transaction | `src/farmbench/persistence/run-store.ts#commitPhaseImpl` (L1408) | Single `db.transaction` writing `day_log`, `state_snapshot` (which also writes ledger/events/tasks/memory/grid), transcript, then prunes. |
+| WAL | `src/farmbench/persistence/run-store.ts` (L349, L350) | `PRAGMA journal_mode = WAL`, `PRAGMA synchronous = FULL` — SQLite's own rollback/redo journal for the commit transaction, not a Night-pass journal. |
 
-## Hard-kill probe
+The persisted schema (`src/farmbench/persistence/migrations.ts`) contains only:
+`run_meta`, `state_snapshot`, `ledger`, `events`, `tasks`, `memory_snapshot`,
+`day_log`, `inference_request`, `run_score`, `transcript_entry`,
+`provider_turn`, `run_opening`, `grid_snapshot`, `sqlite_sequence`.
+**No journal / pending-pass / intent table exists.**
 
-Scratch probe `/tmp/opencode/probe55.ts` spawned a child process that opened a
-SQLite database in WAL mode with `synchronous = FULL`, inserted one committed
-row, began a transaction, inserted a second row and then sent itself `SIGKILL`.
+## Observed evidence (runtime)
 
-Observed:
+After scenario A (SIGKILL after the Night tick mutated in memory, before
+`commitPhase`), the reopened store reported:
 
-- child exit: `signal: "SIGKILL"`, no exit code;
-- after reopening: exactly one row, `committed-before-crash`;
-- the `uncommitted` row was discarded on WAL recovery.
+- tables present: the 13 above (no journal table)
+- `state_snapshot` ticks: `0/morning`, `1/afternoon`, `2/evening` only
+- `day_log` rows: 2 (ticks 0 and 1); **no row for the interrupted pass**
+- ledger rows: 3 (the pre-Night state); `posting_watermark = 3`
+- `readSnapshotStates` revalidated all 3 rows
 
-## Atomic file writes
+The in-memory Night tick (tick 3, canonical hash
+`a311d247cf448a01f4fae5c653eaf103ad4be87bc60ca53f11d2141a9744be2d`) left **no
+durable trace anywhere**. Its effect was later recreated by re-running the
+tick deterministically from the tick-2 snapshot (see `02-replay-and-exactly-once.md`).
 
-`src/farmbench/persistence/atomic-write.ts#writeFileAtomic` (14-40) writes a
-temp file with mode `0600`, `fsync`s it, closes it and renames over the
-destination; `#writeFileAtomicExclusive` (47-86) uses `link` so an existing
-destination is never replaced. Both clean up the temp file in `finally`. The
-rename is atomic within a filesystem; the parent directory is not `fsync`ed,
-which is a durability nuance rather than a torn-write risk (see F4).
+## Conclusion
+
+**Requirement 1 is not met.** The durability story is: *atomic commit of the
+post-tick state + deterministic re-tick from the last committed snapshot*. SQLite
+WAL protects the commit from partial writes (verified in
+`03-crash-mid-commit-transaction.md`), but there is no write-ahead record of a
+Night pass before it mutates state — so the prompt's "replay the journal"
+framing does not match the implemented mechanism. Ranked in
+[findings-and-fixes.md](findings-and-fixes.md) as F1 (High for the stated
+requirement; no state corruption observed).

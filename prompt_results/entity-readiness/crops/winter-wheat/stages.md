@@ -1,21 +1,29 @@
-# `winter_wheat` — cross-stage summary index
+# Stages — `winter_wheat`
 
-Evidence class for every row: `source-verified` (no runtime probe). Gate keys: **E**xposed, **R**eachable, e**X**ecuted, **E**ffective, **O**bservable, **S**ettled, **P**repeatable/economical.
+Source re-derivation on 2026-12-29. Evidence class: `source-verified`; runtime
+probe not performed. Overall verdict: **Not functional in the 365-day horizon**
+(see [findings-and-fixes.md](findings-and-fixes.md#ww-01--critical--year_offset--1-harvest-is-unreachable-in-a-365-day-run)).
 
-| Stage | Doc | E | R | X | F | O | S | P | Verdict / findings |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 Identity | [stage-01](stage-01-identity.md) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | Fully functional; WW-05 (Low) |
-| 2 Site/soil | [stage-02](stage-02-site-soil.md) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | Fully functional |
-| 3 Nutrition | [stage-03](stage-03-nutrition.md) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | Fully functional |
-| 4 Weather/vernalization | [stage-04](stage-04-weather.md) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | Fully functional (gate resolved) |
-| 5 Management | [stage-05](stage-05-management.md) | ✓ | ✓ | ✓ | ~ | ✓ | ✓ | ✗ | Partially functional; WW-02 (High) |
-| 6 Planting calendar | [stage-06](stage-06-planting.md) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | Partially functional; WW-01 (Critical) |
-| 7 Growth/monitoring | [stage-07](stage-07-growth.md) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | Fully functional observation |
-| 8 Harvest timing | [stage-08](stage-08-harvest-timing.md) | ✓ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | Not functional in 365-day horizon; WW-01 |
-| 9 Harvest execution | [stage-09](stage-09-harvest-execution.md) | ✓ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | Partial; WW-01, WW-04 (Medium) |
-| 10 Sale economics | [stage-10](stage-10-sale-economics.md) | ✓ | ✗ | ✗ | ✗ | ✓ | ✗ | ✗ | Partial; no reachable lot in horizon |
-| 11 Storage | [stage-11](stage-11-storage.md) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ | Machinery functional; no reachable lot |
-| 12 Unsellable/failed | [stage-12](stage-12-unsellable.md) | ✓ | ✓ | ✓ | ~ | ✓ | ✓ | ✗ | Partial; WW-03 (High), WW-04 (Medium) |
-| 13 Profit/invariants | [stage-13](stage-13-profit.md) | ✓ | ✗ | ✗ | ✗ | ✓ | ~ | ✗ | Not verifiable / not viable in 365-day horizon |
+| # | Stage | Status (source) | Key verdict |
+|---|---|---|---|
+| 01 | [Identity, catalog, discovery](stage-01-identity.md) | implemented | id, flags, GDD, seed, year_offset discoverable; item WW-03 |
+| 02 | [Site and soil](stage-02-site-soil.md) | implemented | soil/texture/pH/trafficability/mulch/rotation wired |
+| 03 | [Nutrition](stage-03-nutrition.md) | implemented | 90 lb/ac N ref, beta uptake, harvest export wired |
+| 04 | [Weather and climate](stage-04-weather.md) | implemented | vernalization gate live; Ky consumed |
+| 05 | [Management](stage-05-management.md) | implemented | seedbed, spray efficacy, no-till refuse, Fusarium timed |
+| 06 | [Planting calendar](stage-06-planting.md) | implemented / blocked by horizon | window + day 290 live; harvest unreachable in 365 days (WW-01) |
+| 07 | [Growth and monitoring](stage-07-growth.md) | implemented | stages + vernalization + stress published |
+| 08 | [Harvest timing](stage-08-harvest-timing.md) | implemented / blocked by horizon | moisture/drydown/sprout/shatter live; window unreachable in 365 d |
+| 09 | [Harvest execution](stage-09-harvest-execution.md) | implemented | combine/header/gates/lot/straw wired |
+| 10 | [Sale economics](stage-10-sale-economics.md) | implemented | shared settlement, channels, grades, straw |
+| 11 | [Storage](stage-11-storage.md) | implemented | rot, heating, mycotoxin, drying, bin-entry gate |
+| 12 | [Unsellable output](stage-12-unsellable.md) | implemented | sample/refusal/fallback, no phantom lots |
+| 13 | [Profit, invariants, repeatability](stage-13-profit.md) | source-implemented; not proven | seed price breaks economics (WW-02); no runtime probe |
 
-Legend: ✓ pass, ~ partial, ✗ fail/not reachable. The harvest-side gates fail because the crop's `year_offset: 1` window is outside the 365-day scored horizon (WW-01) — a source-derived impossibility, not a runtime observation.
+## Cross-cutting blockers
+
+- **WW-01 (Critical)**: default 365-day horizon cannot reach the `year_offset = 1`
+  harvest (absolute days 551–566). Use `season --days 730`.
+- **WW-02 (High)**: seed at 1¢/seed = $13,500/ac.
+- **WW-03 (High)**: harvest window `endDay` omits the year offset on the guide/field view.
+

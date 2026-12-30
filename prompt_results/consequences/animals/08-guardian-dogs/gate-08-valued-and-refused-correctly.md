@@ -1,65 +1,46 @@
-# Gate 8 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-**Verdict: Partially functional.**
+**Verdict: Partially met** (source-verified; no runtime probe).
 
-The catalog declares no guardian-dog products, and product, donation and collateral outlets
-refuse. But the processing outlet accepts a guardian dog and schedules a `guardian_dog` product
-payout, and the live sale/cull outlets accept the dog at 0 c/head. Those are real exits that the
-"no saleable output" contract does not describe.
+The core refusal is correct: `guardian_dog` has `products: []`, `workingAnimalNotSaleable('guardian_dog')` is true, and every sale/cull/processing path tested through `livestockSaleGate` or the product-species check refuses it. Two non-sale exits bypass the refusal: `rehome_livestock` (H4) and `report_disease` + `depopulate` (H3). Predation losses reduce protected-livestock value through the same persisted head/value state.
 
-## Trace tuple
+## Complete trace tuple
 
-- **Tool/schema**: `sell_product`, `process_livestock`, `send_to_processing`,
-  `manage_livestock action=sell|auction`, `cull_livestock`, `donate`, `pledge_collateral`.
-- **Availability**: livestock domain active (`availableToolsForState`); `donate` and
-  `pledge_collateral` phase-gated by their own entries.
-- **Handler**: `registry-livestock-sales.ts#sellLivestockProduct`;
-  `registry/animal-care.ts#animalCareEntries` (`process_livestock`, `cull_livestock`);
-  `registry-livestock-depth.ts#manageLivestockDepth` (`send_to_processing`, `auction`);
-  `registry-livestock.ts#manageLivestock` (`sell`); `registry/community.ts` (`donate`);
-  `registry/finance-credit.ts` (`pledge_collateral`).
-- **Engine**: `livestock-sale-gate.ts#livestockSaleGate` and `#LIVESTOCK_SALE_GATE_CODES`;
-  `animal-enterprises.ts#CULL_PRODUCT_BY_SPECIES`;
-  `livestock-value.ts#removeHeadAndValue`, `#livestockSaleBookValueEntries`;
-  `lender.ts#resolveCollateralValueCents`; `market-system.ts#settleDueProcessing`.
-- **Scheduler/Night caller**: `settleDueProcessing` in the market Night pass.
-- **Persisted state**: herd head/value, scheduled processing item, receivable, ledger.
-- **Observation/alert**: `get_herd_status` processor pickup, `predationRecoveryPath.restock`
-  (`freeRestock:false`).
-- **Recovery action**: paid replacement only.
-- **Buyer/disposal gate**: table below.
-- **Ledger/NAV**: table below.
-- **Evidence class**: source-verified.
+| Field | Current source |
+|---|---|
+| Public tool / action / schema | `cull_livestock`, `process_livestock`, `euthanize_livestock`, `rehome_livestock`, `sell_product`, `manage_livestock` (`report_disease`, `depopulate`), `buy_livestock`, `manage_predation` (`dispose`). |
+| Registration / availability predicate | Livestock domain present; `rehome_livestock`/`cull_livestock`/`process_livestock` require `state.livestock.length > 0`; no species gate on `report_disease` / `depopulate` / `rehome_livestock`. |
+| Handler | `livestockSaleGate`, `workingAnimalNotSaleable`, `process_livestock` (product must be in `animal.products`), `cull_livestock` (gate), `reportDiseaseFollowup` → `orderStandstill`, `depopulateFollowup` → `depopulationPlan`, `rehome_livestock`. |
+| Engine mutation | `livestockSaleGate` returns `allowed:false` before any head/cash write for `guardian_dog`; `process_livestock` returns `UNKNOWN_PRODUCT`; `depopulate` removes the herd and posts a cash indemnity; `rehome` removes head and writes off book value. |
+| Scheduler / Night caller | Predation Night (`advancePredationNight`) is the loss source that changes protected-herd head/value; the sale gate reads the persisted state at every sale call. |
+| Persisted state | `HerdState.products` (catalog, empty), `HerdState.valueCents`, `HerdState.movements`, `HerdState.disease`, `HerdState.predation`, `state.ledger`, `state.notices`. |
+| Observation / alert | `livestockSaleGate.enablingTool` for `WORKING_ANIMAL_NOT_SALEABLE` is `manage_predation action:assign_guardian`; `DEADSTOCK_NOT_SALEABLE` → `husbandry_task action:dispose`; `get_observation`/`get_herd_status` expose `standstill`, welfare and predation state. |
+| Recovery action | None required for the refusal; the lawful outlets are `euthanize_livestock` (paid) or `manage_predation dispose` (paid); `buy_livestock` for replacement. |
+| Buyer / disposal gate | Sale gate: `workingAnimalNotSaleable` check runs before standstill/quarantine/withdrawal; `process_livestock` product check; `dispose` paid; `euthanize` vet-scripted; **no gate on `rehome_livestock` or `depopulate`**. |
+| Ledger / NAV settlement | Live sale refused → no ledger write. `depopulate`: `cash` debit / `gov_payments` credit 50% of book value + `losses`/`livestock` write-off. `rehome`: `professional_fees`/`cash` caller fee (can be 0) + `losses`/`livestock` write-off + standing gain. |
+| Exact source symbol | `workingAnimalNotSaleable` (`livestock-sale-gate.ts:481`), `livestockSaleGate` (`:494`), `livestockSaleGate` `WORKING_ANIMAL_NOT_SALEABLE` branch (`:542`), `process_livestock` (`animal-care.ts:1173`), `depopulationPlan` (`livestock-reportable.ts:403`), `rehome_livestock` (`animal-care.ts:1782`). |
+| Evidence class | source-verified |
 
-## Outlet matrix
+## Sale/refusal matrix
 
-| Attempt | Result | Cash/NAV effect |
+| Attempt | Result (source) | Evidence |
 |---|---|---|
-| `sell_product product=guardian_dog` | `UNKNOWN_ID` (no catalog product) | none |
-| `process_livestock herdId=<dog>` | `UNKNOWN_PRODUCT` because `animal.products` is empty | none; head kept |
-| `send_to_processing herdId=<dog>` | **Accepted**: gate passes, herd spliced at 0 head, scheduled `kind:'processing', productId:'guardian_dog', unit:'head'` with `amountCents > 0`; receivable posted | cash paid at due day through `settleDueProcessing`; book value removed against proceeds |
-| `manage_livestock action=auction herdId=<dog>` | **Accepted**: bid ladder from `auctionBookValueCentsPerHead` (book value fallback), reserve 0.85, fees; herd spliced at 0 head | real auction proceeds |
-| `manage_livestock action=sell herdId=<dog>` | **Accepted**: `defaultCullPriceCentsPerHead` returns 0 (no weight/price row for guardian_dog); `priceCentsPerHead=0` passes the `>=0` check; herd kept at head 0 | 0 cash in, 40,000 c book value written to `losses`; walk stamp retained |
-| `cull_livestock herdId=<dog>` | **Accepted**: same 0 c/head default; herd spliced at 0 head | 0 cash, book value written off |
-| `donate` dog | Refused: donation resolves an inventory lot; no `guardian_dog` lot exists | none |
-| `pledge_collateral collateralId=<dog herd>` | Refused: `resolveCollateralValueCents` only resolves machines, structures and warehouse-receipted lots | none |
-| Sell carcass / dog product lot | No such lot can be created (`process_livestock` refuses) | none |
-| Insurance / ownership transfer / forced sale | No dog policy or transfer seam; forced exit is the live/auction sale above | - |
+| Sell/cull live dog via `cull_livestock` | `WORKING_ANIMAL_NOT_SALEABLE` before any write | source-verified |
+| Process dog via `process_livestock` | `UNKNOWN_PRODUCT` (catalog `products: []`, product must be in `animal.products`) | source-verified |
+| Sell `guardian_dog` product via `sell_product` | No catalog product and no inventory lot; refused (`INSUFFICIENT_INVENTORY`/unknown product) | source-verified |
+| Donate dog via `donate` | `donate` accepts cash or inventory product lots only; no animal path | source-verified |
+| Insurance | No livestock policy covers a working animal; `enroll_insurance` is crop-based | source-verified |
+| Forced auction | No livestock auction tool exists (only machinery/land auctions) | source-verified |
+| Ownership transfer / rehome | **`rehome_livestock` removes the dog with no sale gate, caller-chosen fee (0 allowed), plus reputation/neighbour standing gain** | source-verified (H4) |
+| Disease depopulation | **`report_disease` (no species gate) + `depopulate` pays 50% book value into cash** | source-verified (H3) |
+| Carcass sale | No carcass product for `guardian_dog`; dead-stock gate `DEADSTOCK_NOT_SALEABLE` also blocks any individual-marked dead animal | source-verified |
+| Predation loss valuation | Kill removes head/value and posts `losses`/`livestock`; every sale outlet reads the same persisted herd state | source-verified |
 
-## Required proofs
+## Non-sale exits (bypasses)
 
-- No dog saleable output exists: **catalog-true** (`products: []`) but **not enforced at every
-  outlet** - `send_to_processing` schedules one.
-- Any attempted dog sale or collateral use is refused: **not met** - product and collateral are
-  refused, live sale/cull/auction/processing are accepted (three of them pay real money).
-- Predation losses depress protected-livestock value through the same gates: **met** - losses
-  remove head and book value and are reflected by the livestock NAV bucket and sale gates.
+1. **H3 — depopulation indemnity.** `reportDiseaseFollowup` has no species gate (only the HPAI evidence check) and `orderStandstill` accepts any notifiable pathogen for any herd; `depopulationPlan` then allows destruction on any active reportable standstill and posts `indemnityCents = round(valueRemovedCents * 0.5)` to `cash`/`gov_payments`. A guardian dog herd can therefore be turned into ~20,000 ¢/head of cash without any sale — contradicting "no saleable output".
+2. **H4 — rehome.** `rehome_livestock` has no `livestockSaleGate` call; it charges a caller-supplied `feeCents` (0 allowed), writes off book value, removes the animal, and increases neighbour standing +5 and processor reputation +2. A dog can be removed for free with a standing gain, bypassing `WORKING_ANIMAL_NOT_SALEABLE` and the disposal cost.
 
-## Evidence
+## Gate-specific finding
 
-Source-verified: `registry-livestock-sales.ts#sellLivestockProduct` lines 517-536;
-`registry/animal-care.ts#process_livestock` lines 1188-1209; `registry-livestock-depth.ts`
-lines 269-503 (auction) and 562-903 (processing); `registry-livestock.ts#sellLivestock`
-lines 2735-3002; `livestock-breeding.ts#defaultCullPriceCentsPerHead` lines 128-164;
-`lender.ts#resolveCollateralValueCents` lines 705-741;
-`market-system.ts#settleProcessingItems` lines 1136-1173.
+- **H3** and **H4** above; all other bypass classes are refused by the single sale gate or do not exist in the current registry.

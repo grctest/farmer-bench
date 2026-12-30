@@ -1,71 +1,52 @@
-# Stage 5 — Hail swath (seeded contiguous band that reaches quality?)
+# 05 — Hail swath
 
-## Intent from the docs
+Drive `hailSwathForDay`: is the seeded swath a contiguous band that actually reaches physical quality?
 
-- `lat.md/weather.md#Field weather` — `hailSwathIntensity` places a seeded band perpendicular
-  to storm motion (±3,000 m offset, ±10,000 m along, default 600 m width, minimum 50 m);
-  `hailDamageForField` multiplies regional intensity by swath intensity and a per-field risk
-  multiplier; outside the swath only a background share applies.
-- `lat.md/spatial-internals.md#Cell kernels` — tissue damage is debited into physical quality.
-- `lat.md/weather.md` — "Convective rain correlation decays as exp(-d/8.5 km)"; this is a
-  **correlation**, not a field-local storm generator (do not claim field-local storms from it).
+## Source contract
 
-## What works (source-verified)
+`src/farmbench/engine/spatial/weather-field.ts#hailSwathForDay` (`:147`):
 
-- `src/farmbench/engine/spatial/weather-field.ts#hailSwathForDay` (:147-193) returns a
-  `SwathGeometry` with `centreU`, `halfWidthU`, `peak`, `active`. It is seeded on the `weather`
-  stream with phase `grid/<fieldId>/swath` and salts 40/41/42/43; neighbouring fields have
-  different id-hashed centroids (`fieldLocationFromId`), so they need not share a hit.
-- `cellDelta` maps a cell's `geometry.columnFraction` onto the band:
-  `dist = |columnFraction - centreU| / halfWidthU`,
-  `hailSwath01 = min(1, max(0, 1-dist) * peak * shelter)` (:280-289). Cells near the seeded
-  centre receive a contiguous, smoothly-tapering intensity — not speckle noise.
-- The live tick calls `hailSwathForDay` inline once per field/tick
-  (`grid-tick.ts:940-947`) and passes the result to `cellDelta` (:1009). The swath value is
-  applied to physical quality as `(1 - 0.5*hailSwath01)*(1-damage01)` (:1156-1158), then to the
-  `physical` quality channel and the closed `qDay`. Hail activity also marks every chunk dirty
-  (`grid-tick.ts:1813-1815`), so the swath actually runs.
-- The field-level storm/hail helpers are live too (not dead docs): `agronomy.ts:1775,1791`
-  uses `hailSwathIntensity`/`hailDamageForField`, and
-  `infrastructure-assets.ts#applyStructureWeatherDamage` uses `hailSwathIntensity` (:1386).
+- Gate: `uniform(seed, 'weather', day, 'grid/${fieldId}/swath', 40) < hailProbability`; otherwise returns `{active:false, peak:0}` (`:161-163`).
+- Geometry: `centreU` from a seeded draw plus a field-location placement term (`:170-185`); `halfWidthU = 0.05 + 0.15*u` (`:186`); `peak = 0.35 + 0.65*u` (`:188`). A band contiguous in `columnFraction` (field width), full length across rows.
+- Per-cell intensity in `cellDelta`: `min(1, max(0, 1 - |columnFraction - centreU| / halfWidthU) * peak * shelter)` (`:280-288`).
+- Live caller: `grid-tick.ts:947` calls `hailSwathForDay(seed, fieldId, day, input.hailActive ? 1 : 0, windDirectionDeg, locationM)`; `input.hailActive = isEventActive(state.events, 'hail', clock.ticks)` (`:1657`).
+- Physical debit: `physicalQuality = (1 - 0.5 * delta.hailSwath01) * (1 - damage01)` (`grid-tick.ts:1163`).
 
-## What is broken or missing for an agent
+## Probe results
 
-- **L1 — live hail probability is collapsed to 0/1.** The tick passes
-  `input.hailActive ? 1 : 0` as `hailProbability` (`grid-tick.ts#updateDirtyChunks`, :940-944).
-  `hailSwathForDay` still draws its geometry roll, but with probability 1 the `roll >= 1` guard
-  is never true (uniform is `[0,1)`) and with 0 it is always true. The seeded probability from
-  the catalog/event (`events.json` hail 0.20) never shapes the swath; geometry varies only when
-  a hail event is already active.
-- **L2 — the swath is a full-height column band.** `cellDelta` uses only
-  `geometry.columnFraction` (`cellX`-derived column, `weather-field.ts:246-247,282-283`). There
-  is no along-row extent and the wind direction only rotates the *centre* offset
-  (`hailSwathForDay`, :173-181), not the band itself. Every row of a swath column is hit
-  identically — the "band" spans the entire field length, unlike the docs' bounded ±10,000 m
-  along-storm extent.
-- The per-field `hailRiskMultiplier` is only honoured when the opt-in
-  `microclimateGridCouplingEnabled` flag supplies it (`grid-tick.ts:933-935`, from
-  `run-config.ts`); by default the grid tick uses id-derived geometry with shelter 1
-  (`weather-field.ts:284-288`). This matches `lat.md/weather.md`, which calls the coupling
-  opt-in, so it is a documented seam, not a defect.
+`probes/probe-02-seeded-cell-delta.seed1.ts` (`.out`), day 178, probability 1:
 
-## How to fix
+| Metric | Value |
+|---|---|
+| Active | true, centre 0.8043, half-width 0.1631, peak 0.5595 |
+| Active columns (row 100) | 65 contiguous columns, 128–192 |
+| Peak column | 160, value 0.5585 |
+| Edge value | 0.0067 |
+| Columns outside | 135 exactly 0 |
+| Contiguity | `contiguous: true` |
 
-- L1: pass the field's actual seeded/catalog hail probability into `hailSwathForDay`, e.g.
-  derive a per-day `hailProbability` from the event system or weather catalog and thread it
-  through `updateDirtyChunks` instead of the boolean `hailActive`. Keep `hailActive` only as the
-  dirty-mask trigger.
-- L2: give `SwathGeometry` a row/along-axis extent and compute distance in 2-D (a rotated
-  rectangle from `windDirectionDeg`), using both `columnFraction` and a row fraction in
-  `cellDelta`. Preserve the default-geometry hash unless the feature is explicitly enabled, to
-  avoid an unannounced golden change.
+`probes/probe-04-hail-thermal-drift-outcomes.seed1.ts` (`.out`), live tick with a pinned hail event at day 178 night:
 
-## Evidence
+| Column | `hailSwath01` | `qDay` before | `qDay` after | drop |
+|---|---|---|---|---|
+| 100 | 0 | 0.947 | 0.947 | 0.0002 |
+| 150 | 0.386 | 0.947 | 0.927 | 0.0202 |
+| 160 (centre) | 0.559 | 0.947 | 0.916 | 0.0310 |
+| 175 | 0.302 | 0.947 | 0.931 | 0.0155 |
+| 199 | 0 | 0.947 | 0.947 | 0.0002 |
 
-- **source-verified** caller chain:
-  `grid-tick.ts#applyGridTickToState:1675` (`isEventActive` boolean) →
-  `updateDirtyChunks:940` → `weather-field.ts#hailSwathForDay` → `cellDelta:1002` →
-  `grid-tick.ts:1156-1158` → `accumulateQualityTick` → `closeNightChunks` →
-  `state.gridQuality` → `gridQualityFactorFor`.
-- Docs cross-check: `lat.md/weather.md#Field weather`, `lat.md/spatial-internals.md#Cell kernels`.
-- **No runtime probe**: swath contiguity and 0/1 probability are read from source, not observed.
+Zone rollup: `gridQualityFactorFor(hailed, 'F-001', 'Z-01') = 0.942` versus the 0.916 swath centre.
+
+## Verdict
+
+- **Contiguous band — works.** The seeded swath is one coherent cross-column band (65 contiguous columns, smooth linear falloff to zero at the edges), not speckle; away from the band `hailSwath01` is exactly 0.
+- **Reaches physical quality — works.** With a live hail event the band cells' `qDay` drops from 0.947 to 0.916 (centre), so the swath value is applied to `runningDayQ.physical` and closed into `qDay`.
+- **Two different hail swaths coexist.** The crop-kill gate does **not** use `hailSwathForDay`: `agronomy.ts:1810` calls `weather.ts#hailSwathIntensity` (geographic, 600 m default band) and `hailDamageForField` (`:1826`) for both field and zone kill (`:2196`). The grid band is column-fraction based, so the two can disagree about the same field/day. The per-cell swath also only reaches `qDay` (a 0.10-sensitivity quality multiplier), never the stand-kill gate.
+- **Hail active gate is farm-wide.** `hailActive` is `isEventActive(state.events, 'hail', tick)` — a single event toggles every field's grid swath to probability 1 on that tick, while the band position is seeded per field.
+
+## Fixes
+
+1. Make one swath authority (e.g. `hailSwathForDay`) feed both the grid physical debit and the crop-kill gate, or pass the geographic `hailSwathIntensity` into `updateDirtyChunks` instead of a local column-fraction band.
+2. If the per-cell swath is meant to affect stand survival, expose it to `evaluateCropKillGates` per cell/zone rather than only via the field-level `hailIntensity`.
+3. Publish the active swath geometry (`centreU`, `halfWidthU`, `peak`) in `GridFieldStats` so an agent can tell why a band of `qDay` fell.
+

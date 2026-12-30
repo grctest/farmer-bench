@@ -1,481 +1,115 @@
-# Findings and fixes - bee foraging weather
-
-Re-audit of the apiary lens after remediation. Static audit only: **no runtime
-probe, test run or 365-day season simulation was executed**. Evidence labels:
-**source-verified** (read in current `src/`/catalogs), **committed-artifact**
-(shipped JSON/MD), **historical** (prior report or prompt note, never used to
-establish current status). The previous folder report used `M1`-`M3`/`L1`-`L2`;
-the indexed generation used `F32-01`-`F32-07`; both are dispositioned below.
-
-## Resolved since the previous audit
-
-- **F32-01 - bloom calendar used flat Jan-based 30-day months.** **Resolved.**
-  `bees.ts#apiaryBloomActive` and `observe-views.ts#projectApiaryBlocks` now
-  convert through `bees.ts#calendarMonthDayToRunDay` ->
-  `core/calendar.ts#runDayFromCalendarDate` on the March-start crop year
-  (real month lengths), and `fieldNectarWindow` uses the same conversion.
-- **The live `canonicalPollinationFactor` path (prompt post-remediation note).**
-  **Resolved as a wiring claim.** `agronomy.ts` (flowering stage),
-  `crop-completion-harvest.ts#harvestPollinationValueFactor` and
-  `observe-views.ts` all call `agronomy-field-weather.ts#canonicalPollinationFactor`.
-  The weather inputs are still not the same at both gates - see BEE-04.
-
-## Partially resolved
-
-- **L1 - per-colony nectar flow not published before harvest.** `honeyKg` and an
-  extraction quote are now published per colony by `get_apiary_quality`
-  (`foundation.ts#apiaryQuality`) and `manage_bees action=inspect`; the day's
-  nectar flow / projected gain is still absent. See BEE-02.
-- **Stage 2 - weather-exposed baseline not shown beside siting.** `place` and
-  `reposition` now return `geographyBasis` and `get_apiary_quality` publishes it
-  per colony, but the effective `placementFactor` is still absent from
-  `get_apiary_quality`. See BEE-01/BEE-14.
-- **Stage 5 - contract efficacy not reported per colony-day.** The field
-  pollination projection now publishes the last realized factor and
-  `shortfallPct` (`observe-alerts.ts#fieldDecisionProjection`), but not per
-  colony-day. See BEE-25.
-- **Stage 6 - harvest has no partial-lot readout.** The harvest *result* now
-  returns `unharvestedKg`, extraction/storage capacities, `capacityBound` and
-  `capacityNote`; a pre-harvest capacity preview is still missing. See
-  BEE-24.
-- **The "foraging counterfactual" (prompt post-remediation note).** Present in
-  `lifecycle-drivers-environmental.ts` and the committed baseline, but it is a
-  synthetic lot-value patch, not a weather-driven run. See BEE-21.
-
-## Disposition of every earlier finding
-
-| Earlier item | Source generation | Disposition | Now tracked as |
-|---|---|---|---|
-| F32-01 bloom calendar flat months | indexed | Resolved | - |
-| F32-02 two foraging models | indexed | Still present (now three curves) | BEE-03 |
-| F32-03 harvest pollination non-regime/non-field weather | indexed | Still present | BEE-04 |
-| F32-04 honey grade not weather-driven | indexed | Still present (narrowed: storage/smoke weather does reach grade) | BEE-05 |
-| F32-05 `pollinationForageWeather` dead | indexed | Still present | BEE-03 |
-| F32-06 apiary tick hard-codes drought severities | indexed | Still present | BEE-17 |
-| F32-07 stale temperature-band comment (38 vs 35) | indexed | Still present | BEE-18 |
-| M1 dead pollination helper | folder | Still present | BEE-03 |
-| M2 two forage-weather curves | folder | Still present | BEE-03 |
-| M3 honey grade not weather-driven | folder | Still present (narrowed) | BEE-05 |
-| L1 no per-colony nectar flow | folder | Partially resolved | BEE-02 |
-| L2 `forageWeatherFactor` defaults 25 C | folder | Still present | BEE-23 |
-| Stage 1 - forage index not per hive | folder | Still present | BEE-01 |
-| Stage 1/3 - no flyable-days-ahead calendar | folder | Still present | BEE-02 |
-| Stage 2 - siting baseline not shown | folder | Partially resolved | BEE-01/BEE-14 |
-| Stage 2 - move stress not quoted before move | folder | Still present | BEE-10 |
-| Stage 3 - no honeydew/wildflower flight threshold | folder | Still present | BEE-15 |
-| Stage 5 - contract efficacy not per colony-day | folder | Partially resolved | BEE-25 |
-| Stage 6 - no partial-lot harvest readout | folder | Partially resolved | BEE-24 |
-
-Tally: **1 resolved, 4 partially resolved, 14 still present** out of 19 prior
-items (12 indexed/folder findings with three cross-generation duplicates, plus
-seven stage-doc gaps).
-
----
-
-# Open findings
-
-## Critical
-
-None. No finding blocks a run outright or corrupts state irrecoverably; the
-highest is BEE-01 (untrustworthy forage readouts).
-
-## High
-
-### BEE-01. The published forage index is not the settlement forage index
-
-- **Status:** new (absorbs the stage-1 Low "forage index not per hive").
-- **Evidence (source-verified):**
-  - `tools/livestock/registry-livestock-bees.ts#manageBeesCore` calls
-    `apiaryObservationProjection(entry, state)`. In
-    `apiary-quality.ts#apiaryProjectionContext`, weather is accepted only when
-    the second argument carries `tMaxC`; `FarmState` does not, so
-    `#apiaryObservationProjection` builds `forageIndex` from
-    `tMaxC: 10, tMinC: 0` (apiary-quality.ts 1278-1289). Its result is bounded
-    to ~0.14 when bloom is active and ~0.042 otherwise, on every day.
-  - `observe-views.ts#projectApiaryBlocks` uses real `weatherView` but
-    `blooming: apiaryBloomActive(clock.day)` (calendar only) and computes one
-    `nectarWindow` from `cutFields[0] ?? state.fields[0]` for every colony
-    (observe-views.ts 4330-4345, 4386, 4429-4442). The settlement tick
-    (`bees.ts#createApiarySystem` 1246-1289) uses each colony's seam field
-    bloom, a wildflower-gap multiplier and a drought severity of its own.
-  - `foundation.ts#apiaryQuality` (the `get_apiary_quality` handler) uses real
-    weather and calendar bloom but omits `smokeIndex` (foundation.ts 831-838,
-    791), while the tick includes smoke (bees.ts 1281-1289).
-- **Impact:** an agent reading `manage_bees action=inspect` gets a permanently
-  poor forage number; `get_observation` and `get_apiary_quality` disagree with
-  each other and with the honey actually accrued. Flight-day decisions - the
-  core of this lens - rest on three non-authoritative numbers.
-- **Fix:** add one shared `forageReadoutFor(state, entry)` in `apiary-quality.ts`
-  that takes real `weatherForStateRead` weather, the entry's seam-field bloom
-  (calendar only when unseamed), work-window smoke and the shared drought
-  authority; call it from all three sites. Never fabricate weather defaults:
-  return `null`/an explicit unavailable reason when weather is unavailable.
-
-## Medium
-
-### BEE-02. No flyable/grounded state, per-gate breakdown or forward forage window
-
-- **Status:** still present (stage 1/3 gap; L1 residual).
-- **Evidence (source-verified):** `get_apiary_quality`, the `get_observation`
-  apiary rows and `manage_bees action=forage_report` publish a single 0..1 index
-  (the observation also carries raw weather); there is no deciding gate,
-  threshold comparison or multi-day forage outlook (`bees.ts#manageBeesForage`,
-  `foundation.ts#apiaryQuality`). `bees.ts#apiaryAlerts` covers bloom calendar,
-  water, health, mites, smoke, siting, queen, feed ETA, withdrawal, dearth and
-  split - never rain/wind/temperature flight closure. `weather.ts#forecastWeather`
-  exists but no apiary path converts a forecast to forage.
-- **Impact:** the agent cannot tell why a day is poor or plan around the next
-  flyable window, even though the thresholds are published in
-  `lat.md/enterprise-economics.md`.
-- **Fix:** publish `grounded`, `decidingGate` and per-gate `value`/`limit` from
-  a shared breakdown, and evaluate it over the 7-day forecast band in
-  `get_apiary_quality` (and an apiary alert when the window closes).
-
-### BEE-03. Three forage-weather models, and the prompt-cited helper is dead
-
-- **Status:** still present (F32-02, M2, F32-05, M1).
-- **Evidence (source-verified):**
-  - `apiary-quality.ts#forageIndex`: temperature bands 12/18-32/35 C, wind
-    -0.12/m/s after 4, rain 0 at 5 mm, frost x0.7, plus bloom/smoke/drought.
-  - `bees.ts#forageWeatherFactor`: mean-temperature curve 0.25-1 with **no
-    upper heat limit**, rain -0.75 at 20 mm, wind -0.6 over 3-12 m/s, no
-    frost/bloom/smoke/drought.
-  - `agronomy.ts#pollinationForageGrade` is a private copy of the second
-    formula (agronomy.ts 368-380), reached only by
-    `#resolvePollinationForageWeather`/`#pollinationForageWeather`, which have
-    no production caller (grep: tests and one e2e comment only). The live path
-    is `canonicalPollinationFactor` -> `forageWeatherFactor`.
-- **Impact:** the same weather day is priced differently for honey and
-  pollination; a dead curve looks authoritative and is pinned by tests.
-- **Fix:** keep one curve or document the two intents; delete
-  `pollinationForageWeather`/`resolvePollinationForageWeather`/
-  `pollinationForageGrade` (or delegate them to `canonicalPollinationFactor`);
-  add a cross-check test that honey and pollination agree on identical weather.
-
-### BEE-04. Harvest pollination reads different weather from the flowering gate
-
-- **Status:** still present (F32-03).
-- **Evidence (source-verified):** the flowering-stage factor at
-  `agronomy.ts` 1403-1411 receives `localWeather` from
-  `agronomy-field-weather.ts#settleFieldWeatherAndSoil` (field microclimate +
-  climate regime). Harvest uses `dailyWeather(seed, day)` in
-  `crop-completion-harvest.ts` 1322-1330 and `crop-zone-commit.ts` 377 - no
-  regime, no field microclimate. `lat.md/weather.md` line 43 claims both gates
-  use "the same effective hive count and field weather".
-- **Impact:** realized service at harvest can differ from the service recorded
-  at flowering; the documentation overstates parity.
-- **Fix:** pass field-resolved, regime-aware weather into
-  `harvestPollinationValueFactor` at both harvest call sites, or narrow the
-  documented claim to hive count only.
-
-### BEE-05. Honey grade does not respond to foraging weather
-
-- **Status:** still present, narrowed (F32-04, M3).
-- **Evidence (source-verified):** `apiary-quality.ts#honeyGrade` reads
-  moisture, purity, crystallisation, residue and smoke - nothing from the
-  season's forage/nectar. `bees-winter-storage.ts#settleApiaryWinterAndStorage`
-  does feed ambient humidity/temperature into storage moisture and
-  `advanceHoneyStorage`, so *storage/smoke* weather reaches grade; the forage
-  index does not.
-- **Impact:** a rain-out or heat-sterilised nectar season cuts quantity only;
-  the grade leg is insensitive to the lens.
-- **Fix:** carry a forage-derived attribute (nectar quality or floral-source
-  diversity) into moisture/purity at harvest, or document explicitly that
-  grade is storage-and-smoke only.
-
-### BEE-06. Settlement multipliers are applied twice to honey gain
-
-- **Status:** new.
-- **Evidence (source-verified):**
-  - `bees.ts#createApiarySystem` multiplies `nectarFlow` by
-    `(1 - sitingHazard)` (1298-1302) and also passes
-    `forageWeather: forageWeather * (1 - sitingHazard)` (1325) into
-    `updateColony`, which multiplies it again (410-439). Honey gain carries
-    `(1 - sitingHazard)^2`, while `valueCents` (1550-1556) and the alert text
-    ("costing N% of honey") apply it once.
-  - `bloomMultiplier` enters nectar flow (1298-1302) while `forageIndex` also
-    applies a bloom factor (1 vs `FORAGE_DEARTH_FLOOR` 0.3,
-    apiary-quality.ts 484). A dearth field therefore gets ~0.09 of bloom
-    nectar, not the documented 0.3 floor.
-- **Impact:** hazardous siting is over-punished (~2x for small hazards) and
-  dearth approaches a total outage.
-- **Fix:** pass raw flight weather to `updateColony` and apply `sitingHazard`
-  once in the nectar formula; choose one owner for the bloom factor.
-
-### BEE-07. Storage defaults are persisted as measurements, and the storage clock starts on day 1
-
-- **Status:** new.
-- **Evidence (source-verified):**
-  `bees-winter-storage.ts#settleApiaryWinterAndStorage` returns
-  `honeyMoisturePct`/`honeyFloralPurityPct` computed from ambient humidity and
-  bloom when absent (119-123); `bees.ts#createApiarySystem` writes them back
-  every tick (1544-1548), so after the first tick they are never recomputed.
-  `advanceHoneyStorage` increments `storageDays` every night regardless of
-  honey present (apiary-quality.ts 353-387), resetting only on day 1.
-  Readout defaults also disagree: observation/alerts use `tempC ?? 20`
-  (`observe.ts` 613-621, `observe-alerts.ts#apiaryStorageAlerts` 2740-2747)
-  while settlement/harvest use 15 (`bees-winter-storage.ts` 109,
-  `registry-apiary-harvest.ts` 257).
-- **Impact:** a colony established in a dry week keeps that moisture forever;
-  later humid weather cannot change its grade. Empty early months still age
-  later honey, and the same lot reads differently in different tools.
-- **Fix:** persist only measured values (or a `basis: default|measured` flag),
-  reset `storageDays` on harvest/zero honey, and use one default table.
-
-### BEE-08. Smoke mitigation is applied twice per paid action
-
-- **Status:** new.
-- **Evidence (source-verified):** `manageBeesCleanStorage` subtracts
-  `SMOKE_TAINT_MITIGATION_PCT` from `smokeTaintPct` and sets
-  `smokeTaintMitigationPct` (registry-livestock-bees-actions.ts 1501-1510); the
-  next `settleApiaryWinterAndStorage` subtracts the field again
-  (bees-winter-storage.ts 90-93) before `bees.ts` clears it (1538-1540).
-- **Impact:** one 1,200 c action removes 50 points, not the published 25.
-- **Fix:** apply mitigation in exactly one place - either the tool records the
-  field for the tick, or the tool applies it and never persists the field.
-
-### BEE-09. `manage_bees action=storage` charges cash on every call without a once-key
-
-- **Status:** new.
-- **Evidence (source-verified):** `manageBeesStorage` computes
-  `honeyStorageEconomics(state)` and, when `storageCostCents > 0`, calls
-  `postLedgerEntry` with no once-key on every invocation
-  (registry-livestock-bees-storage.ts 55-91). `weeksCarried` comes from
-  persisted `storageDays`, unchanged within a tick, so two calls in one phase
-  post the same cost twice.
-- **Impact:** polling a readout drains cash.
-- **Fix:** make the action advisory, or post under
-  `honey-carryover:${yearIndex}:${weekIndex}` and report the already-posted
-  amount.
-
-### BEE-10. Hive moves are priced from caller input, and a negative distance is a harness fault
-
-- **Status:** new (also the stage-2 Low "move stress not quoted before move").
-- **Evidence (source-verified):** `manageBeesPlace` (152-158) and
-  `manageBeesReposition` (1301-1305) pass
-  `numberArg(input, 'labourRateCentsPerHour', 1800)` into `repositionCost`,
-  which clamps only at zero - so `labourRateCentsPerHour: 0` makes a move free.
-  `manageBeesReposition` also passes raw `numberArg(input, 'distanceKm', 1)`;
-  a negative finite value makes `repositionCost` throw `RangeError`, which
-  `tool-codes.ts#classifyToolError` maps to `HARNESS_ERROR` with
-  `harness: true` (recorded against the attempt).
-- **Impact:** caller-controlled settlement economics plus a caller-triggerable
-  harness failure.
-- **Fix:** price moves from state (loaded wage/owner rate, like
-  `apiaryExtractionLabour`) and reject negative/non-finite `distanceKm` with
-  `VALIDATION_ERROR` before calling `repositionCost`.
-
-### BEE-11. The split recovery gate can never fire
-
-- **Status:** new.
-- **Evidence (source-verified):** `apiary-gates.ts#splitGate` blocks on
-  `entry.lastSplitTick > ticks` (119-120), but `lastSplitTick` is only declared
-  in a module augmentation (line 18) and is never written anywhere in `src/`
-  (grep: two occurrences, both in apiary-gates.ts). `splitRecoveryUntilTick`
-  (132-137) has no caller, and `manageBeesSplit` stamps neither colony.
-- **Impact:** an agent can split the same colony repeatedly in one phase while
-  supplies last; the advertised recovery window is inert.
-- **Fix:** stamp `lastSplitTick: splitRecoveryUntilTick(...)` on parent and
-  daughter in `manageBeesSplit`, and publish the blocker with a date.
-
-### BEE-12. Buyer-standing derivation over-credits and overwrites colony penalties
-
-- **Status:** new.
-- **Evidence (source-verified):**
-  `specialty-contracts.ts#derivedApiaryBuyerStanding` counts every `settled`
-  contract as `deliveredContracts` (140-142), including booking-only
-  settlements with `pollinationDelivered: false`; `missedContracts` requires
-  `status === 'accepted'`, which settlement clears. `bees.ts#createApiarySystem`
-  calls `withDerivedApiaryStanding` every phase (1905), overwriting each
-  colony's `buyerStanding`. The forced-treatment standing hit is written to
-  `buyerStanding` and to a non-schema seam field `forcedTreatmentPenalty`
-  (registry-livestock-bees-actions.ts 751-762) that nothing reads.
-- **Impact:** failing a contract still raises standing; a treatment penalty
-  vanishes next tick unless a residue flag persists.
-- **Fix:** count only `settled && pollinationDelivered === true` as delivered,
-  derive misses from `endDay < day`, and persist treatment penalties where the
-  derivation reads them.
-
-### BEE-13. The bumper-honey oversupply discount never reaches a lot
-
-- **Status:** new.
-- **Evidence (source-verified):** `bees.ts#resolveHoneyOversupply` computes
-  `discountCents`; `specialty-contracts.ts#honeyOversupplyDiscountForSale`
-  reads `lot.honeyOversupplyDiscountCents` at sale
-  (markets-specialty.ts 1383), but the only writer
-  `withHoneyOversupplyOnLot` has no production caller (grep: definition and
-  re-export only). `lat.md/livestock.md` line 51 says bumper honey is
-  discounted at `HONEY_OVERSUPPLY_DISCOUNT_SHARE`.
-- **Impact:** over-cap honey sells at full price; the discount half is
-  advisory while the storage-cost half is charged (BEE-09).
-- **Fix:** stamp the oversupply terms on the harvested lot in
-  `harvestApiaryHoney`, or remove the discount fields and the doc claim.
-
-### BEE-14. `BLOOM_CROPS` and `CROP_POLLINATION` disagree
-
-- **Status:** new (same family as bloom-calendar F33-05).
-- **Evidence (source-verified):** `apiary-quality.ts#BLOOM_CROPS` is canola,
-  sunflower, pumpkin, potato, alfalfa, cover_mix; `bees.ts#CROP_POLLINATION`
-  also pays for soybean, apple, almond, buckwheat, cucumber, melon, berry,
-  dry_bean, sugar_beet, cut_flowers and sunflower_flowers. `manageBeesPlace`
-  and `manageBeesReposition` derive the geography bloom distance from
-  `BLOOM_CROPS` only (registry-livestock-bees-actions.ts 183-190, 1273-1279),
-  and `bloomBonusForField` uses it too.
-- **Impact:** a hive placed for soybean/apple pollination is scored as 3 km from
-  bloom (geography x0.6) and fed dearth rations.
-- **Fix:** derive one bloom-crop set (catalog `pollination_effect` or the union)
-  and use it in both places.
-
-### BEE-15. Unseamed colonies ignore the wildflower calendar and the dearth floor
-
-- **Status:** new (same family as bloom-calendar F33-04).
-- **Evidence (source-verified):** `bees.ts#createApiarySystem` sets
-  `blooming = inNectarSeason` and `bloomMultiplier = 1` when the colony has no
-  `apiarySeams.fieldId` (1246-1272); the wildflower-gap factor and
-  `bloomBonusForField` dearth apply only to seamed colonies.
-  `apiaryBloomActive` is not consulted for the others.
-- **Impact:** an unlinked colony forages at full nectar all season while a
-  colony on a real but between-bloom field is punished - the opposite of the
-  placement incentive.
-- **Fix:** apply the calendar and a dearth multiplier to unseamed colonies too,
-  or require a seam for nectar and say so.
-
-### BEE-16. The `manage_bees` surface hides most actions, and the honey sell aliases dead-end
-
-- **Status:** new.
-- **Evidence (source-verified):** the registered description
-  (tools/livestock/apiary.ts 50-51) advertises inspect/establish/place/split/
-  feed/treat/requeen/harvest/clean_storage/grade/contracts, while the router
-  also accepts water, reposition, dispose_colony, sell_hive, extraction,
-  storage, forage_report, standing, plan_move and stand_upkeep
-  (registry-livestock-bees.ts 208-274; registry-apiary-upkeep.ts 158-256,
-  328-450). The fallback schema has no action enum.
-  `manage_bees action=sell_honey|sell|trade` passes the hold check and then
-  falls through to `VALIDATION_ERROR` (apiary.ts 28-37). On an apiary-only farm
-  (no herds), `sell_product` - the only working honey sale - is hidden by
-  `LIVESTOCK_ONLY_TOOLS` (tools/registry.ts 1041-1077), although dispatch does
-  not enforce that availability list.
-- **Impact:** the agent cannot discover the water/reposition/storage/stand-plan
-  verbs from the tool surface, may waste rounds on a dead sell action, and the
-  advertised surface can lose its only honey outlet.
-- **Fix:** publish the action enum and an index in the description, route
-  `sell_honey` to the real sale or reject with `enablingTool: sell_product`,
-  and admit `sell_product` when `hasDomain(state,'apiary')`.
-
-## Low
-
-### BEE-17. The apiary tick re-derives drought severity instead of the shared authority
-
-- **Status:** still present (F32-06).
-- **Evidence (source-verified):** `bees.ts#createApiarySystem` hard-codes 0.8
-  for an active drought event, 0.6 for a drought climate regime and a dry-streak
-  formula (1111-1121). `water-rights.ts#droughtSeverityForState` is the
-  published authority and `events.ts#droughtActiveForState` includes the regime;
-  `foundation.ts#apiaryQuality` and `observe-views.ts` use the shared pair, so a
-  regime-only drought is severity 0 in the readout but 0.6 in the tick.
-- **Fix:** call the shared pair in the tick.
-
-### BEE-18. Band constants and their meanings drift
-
-- **Status:** still present (F32-07) plus new details.
-- **Evidence (source-verified):**
-  `apiary-quality.ts#FORAGE_OPTIMAL_MAX_TEMP_C`'s comment says "must stay below
-  FORAGE_MAX_BLOOM_TEMP_C (38 C)" while the value is 35;
-  `catalog/data/realism/husbandry.json` `apiary_forage_max_bloom_temp_c` is 38
-  and is never cross-checked. `FORAGE_MIN_BLOOM_TEMP_C` is not a minimum - the
-  temperature score is 0.2 below 12 C. The optimal lower bound 18 is an
-  unnamed literal. `if (blooming && precipMm > 5) return 0` is redundant because
-  `rainScore` is already 0 at 5 mm.
-- **Impact:** 35 vs 38 is ambiguous to an agent, and "minimum" overstates the
-  gate.
-- **Fix:** pick one maximum and derive the catalog entry and comment from it;
-  add `FORAGE_OPTIMAL_MIN_TEMP_C = 18`; rename the minimum to a band edge or
-  make it a hard zero; delete the redundant branch.
-
-### BEE-19. Dead or duplicate apiary symbols and fields
-
-- **Status:** new.
-- **Evidence (source-verified):**
-  `apiary-quality.ts#HIVE_SITE_CONSTRAINTS`/`HiveSiteConstraint` duplicate
-  `foundation-seams.ts#HIVE_SITE_KINDS`/`HiveSiteKind` and have no consumer;
-  `ApiaryState.lastWaterActionId/lastWaterYearIndex/lastWaterDay`
-  (bees.ts 321-323) are never read or written;
-  `surplusHoneyRevenueCentsPerHive` is re-exported but used only by a unit
-  test; `assessHiveSiting` returns `allowed: true` in every branch and its
-  `colonyHealthPerDay` doc says per-tick while the tick divides by 4.
-- **Fix:** delete or wire them, and make `allowed` reflect the hazard (or drop
-  it).
-
-### BEE-20. `lat.md` contradicts source on apiary behaviour
-
-- **Status:** new.
-- **Evidence (source-verified):** `lat.md/tool-domains.md` line 77 says
-  "`extraction` with `quantityKg` mutates the lot", but `manageBeesExtraction`
-  returns `advisoryOnly: true, mintsLot: false` with unchanged state
-  (registry-livestock-bees-actions.ts 1435-1472). `lat.md/tool-plumbing.md`
-  line 41 says carryover storage defaults to 650 c/lb;
-  `honeyStorageEconomics` uses `CALIBRATED_APIARY.localPriceCentsPerLb = 500`.
-  `lat.md/weather.md` line 43's same-weather claim is BEE-04.
-- **Fix:** correct the sentences, or change the code if the docs are the
-  intent.
-
-### BEE-21. The "foraging" counterfactual is a synthetic invalid honey lot, not a weather run
-
-- **Status:** partially resolved - the lens exists.
-- **Evidence (committed-artifact):**
-  `lifecycle-drivers-environmental.ts` registers `bee-foraging-weather-farmer`
-  as `lotLens(..., 'honey')`; `lotLens` -> `lotTransform` inserts `CF-LOT`
-  with `productId 'honey'` (no such catalog product - the id is
-  `honey_extracted`) and `unit: 'bu'` (honey sells in lb), patching grade and
-  value. `docs/reference/scripted-year-baseline.json` records
-  `deltaCents: 70000` = 100,000 - 30,000, exactly the patch difference; every
-  apiary lens shares the same careful hash.
-- **Impact:** the lens proves a NAV bookkeeping delta, not that weather-gated
-  foraging is consequential.
-- **Fix:** use `honey_extracted`/`lb` and drive the control arm through a real
-  weather or forage-index patch, or rename it a grade counterfactual.
-
-### BEE-22. A wrapped nectar season is counted but never in season
-
-- **Status:** new (latent; shipped catalog is 60-240).
-- **Evidence (source-verified):** `createApiarySystem` computes
-  `nectarSeasonDays` for `end < start` wraparound (1056-1060), but
-  `inNectarSeason = day >= start && day <= end` (1079-1081) is false all year
-  for a wrapped season; `pollinationOffers` refuses a wrapped season.
-- **Fix:** one `inNectarSeason(day, start, end)` helper shared with the
-  winter-phase math.
-
-### BEE-23. `forageWeatherFactor` defaults missing temperature to 25 C
-
-- **Status:** still present (L2).
-- **Evidence (source-verified):** `bees.ts#forageWeatherFactor` line 733
-  `const tMin = weather.tMinC ?? 25`. The production caller
-  `canonicalPollinationFactor` always supplies a number (non-finite coerced to
-  0), so the default is reachable only from direct/legacy callers and tests.
-- **Fix:** require temperature for object inputs, or use a documented neutral
-  default with a flag.
-
-### BEE-24. Harvest still has no pre-harvest capacity preview
-
-- **Status:** partially resolved (stage-6 Low).
-- **Evidence (source-verified):** `harvestApiaryHoney` now returns
-  `extractionCapacityKg`, `storageCapacityKg`, `capacityBound`,
-  `unharvestedKg` and `capacityNote` (registry-apiary-harvest.ts 405-428), but
-  `manage_bees action=extraction` quotes only labour and honey kg
-  (registry-livestock-bees-actions.ts 1435-1472), and neither it nor
-  `get_apiary_quality` publishes a capacity meter before the one-per-day
-  harvest is committed (grade is published per colony, capacity is not).
-- **Fix:** have the extraction quote call `harvestCapacity` and return the same
-  capacity fields the harvest ticket will.
-
-### BEE-25. Pollination contract efficacy is retrospective and field-level only
-
-- **Status:** partially resolved (stage-5 Low).
-- **Evidence (source-verified):** `observe-alerts.ts#fieldDecisionProjection`
-  publishes the last `qualityHistory.pollinationFactor` and `shortfallPct` per
-  field (4051-4065), but contract service is not reported per colony-day and
-  the settlement in `bees.ts` recomputes forage at the contract end rather than
-  publishing the daily weather that priced it (`deliveryBasis` is a summary
-  string).
-- **Fix:** persist the per-day forage factor used by each contract (or a
-  bounded daily series) and publish it with the settlement basis.
+# Findings and fixes
+
+Re-derived on 2026-12-28 from the current tree for
+`prompts/environmental-prompts/32-bee-foraging-weather-farmer.md`.
+
+Evidence classes: `source-verified` (symbol/file inspected),
+`runtime-probed` (fixed seed `1`, engine/tool surface, no live model provider).
+
+## Verdict summary
+
+The weather-gated foraging loop is **live and consequential**:
+`createApiarySystem` feeds `settlementForageIndex` into `updateColony`, honey
+gain is zero on driving-rain days and scales with the index (seed `1`: 0 gain
+on 6 in-season grounded days; ~0.097 kg/day at index 1.0), placement raises
+honey (+15% near-bloom), pollination weather reaches settled yield through
+`canonicalPollinationFactor`, and harvest clears to cash. The findings below
+are residual gaps, not a broken loop.
+
+## Severity-ranked findings
+
+| Id | Severity | Finding | Evidence | Fix |
+|---|---|---|---|---|
+| M-01 | Medium | `src/farmbench/engine/agronomy.ts#pollinationForageWeather` (and `#resolvePollinationForageWeather`, `#pollinationForageGrade`) has no production caller; the prompt and docs cite it as the pollination weather path, while the live path is `src/farmbench/engine/agronomy-field-weather.ts#canonicalPollinationFactor`. | `source-verified`: `rg` over `src/` returns only the declaration and its own delegate. Tests in `tests/unit/engine/bees.test.ts`, `agronomy.test.ts`, `agent-readiness-v2-crossfile.test.ts` still reference it. | Either delete the three helpers and retarget their tests to `canonicalPollinationFactor`/`forageWeatherFactor`, or make `canonicalPollinationFactor` delegate to `resolvePollinationForageWeather` so there is one weather resolver. |
+| M-02 | Medium | Honey grade is not weather-driven. `harvestApiaryHoney` → `honeyGradeFromHiveState` reads moisture, floral purity, health and smoke, never flight weather; a wet/cold season lowers pounds but not grade per pound. | `source-verified`: no `forageIndex`/`precipMm`/`windMs` read in `registry-apiary-harvest.ts` or `honeyGrade`. `runtime-probed`: seed `1` harvest produced grade B from health/ambient humidity, independent of weather. | If intended, thread a forage-stress term into `honeyGradeFromHiveState` (new optional input) and stamp it on the lot; if not, document quantity-only weather in `lat.md/livestock.md#Apiary` and stop claiming a grade counterfactual. |
+| M-03 | Medium | Tool `assess_hive_siting` is exposed in `providerVisibleTools` but its generated input schema has zero properties, so every argument (`siteKind`, `neighbourDistanceKm`) is rejected with `VALIDATION_ERROR: must NOT have additional properties`. | `runtime-probed`: `assess_hive_siting {}` → `OK`; `{ siteKind: 'water_point' }` → `VALIDATION_ERROR`. `source-verified`: no `assess_hive_siting` key in `src/farmbench/tools/input-schema-fallbacks.json`; `fallbackInputSchema` builds `additionalProperties: false, properties: {}`. Unit test calls `invoke` directly, bypassing the schema. | Add an `assess_hive_siting` entry to `input-schema-fallbacks.json` with `siteKind`, `site_kind`, `neighbourDistanceKm`, `distanceKm`; or declare `inputSchema` on the entry in `src/farmbench/tools/registry/quotes.ts`. Add a dispatcher-level test. |
+| M-04 | Medium | `get_apiary_quality` (the dedicated apiary read) publishes `forageIndex` but not the weather drivers (`tMaxC`/`tMinC`/`precipMm`/`windMs`), nor `flyable`/`groundedReason`, nor `forageGates`. An agent reading only this tool cannot see why the index is suppressed. | `source-verified`: `apiaryQuality` in `src/farmbench/tools/registry/foundation.ts` omits those keys. `runtime-probed`: result has `forageIndex` but no drivers; `get_observation` has them. | In `apiaryQuality`, include `forageGates: projection.forageGates`, `flyable: projection.flyable`, `groundedReason: projection.groundedReason`, and the resolved `weather` summary. |
+| L-01 | Low | `get_bee_treatment_guard` returns `NOT_FOUND` when called without `colonyId` and no colony holds honey, even though live colonies exist. | `runtime-probed`: after `manage_bees establish`, `get_bee_treatment_guard {}` → `NOT_FOUND`; with `{colonyId:'B-001'}` → `OK`. `source-verified`: `src/farmbench/tools/livestock/bees.ts#beesToolEntries`. | Fall back to the first live colony and set `noHoneyByHive: true` instead of returning `NOT_FOUND`. |
+| L-02 | Low | Forage-index readouts disagree on the bloom term. Settlement and `get_observation` use `settlementForageIndex` (bloom applied separately, index excludes bloom); `manage_bees action=forage_report` multiplies by the bloom gate (0.3/1); `observe-views.ts` publishes `forageGates.bloom`/`inBloom` from the wildflower calendar while settlement uses the seam-field stand. | `runtime-probed` (seed `1`, day 1): observation/`get_apiary_quality` index `0.024`, `forage_report` index `0.007` (= 0.024 × 0.3 bloom gate). `source-verified`: `src/farmbench/engine/observe-views.ts#projectApiaryBlocks`; `registry-livestock-bees-actions.ts#manageBeesForageReport`. | Report the same weather-only index everywhere (and bloom as a separate multiplier), or include bloom in settlement too; use the seam-field bloom authority for `inBloom`/`forageGates.bloom`. |
+| L-03 | Low | Honey and pollination use two different temperature curves: honey `forageIndex` (banded 12/18/32/35) vs pollination `forageWeatherFactor` (mean-temp ramp 5–25 °C). Comment in `agronomy.ts#pollinationForageGrade` claims "one forage curve ... cannot disagree". | `source-verified`: `apiary-quality.ts#forageGateFactors` vs `bees.ts#forageWeatherFactor`; example `tMin 2/tMax 8/wind 12/precip 5` → honey 0, pollination ≈ 0.081. | Make `forageWeatherFactor` share `forageGateFactors`' temperature term, or correct the comment and document the divergence. |
+| L-04 | Low | No observation alert fires on grounded (driving-rain) days or accumulating forage-dearth ticks; `observe-alerts.ts#apiaryStorageAlerts` only covers taint and hold. | `source-verified`: no dearth/grounded alert in `observe-alerts.ts`. | Add an apiary forage alert when `forageGates.grounded` or `forageDearthTicks > grace`, with enabling tool `get_apiary_quality`/`manage_bees`. |
+| L-05 | Low | `manage_bees place` reads `site`; passing `placement` yields a bare `VALIDATION_ERROR` with `site: ""`. | `runtime-probed`: `{action:'place', colonyId:'B-001', placement:'near_bloom'}` → `VALIDATION_ERROR`; `site:'near_bloom'` → `OK`. | Accept `placement` as an alias of `site` and name the field in the error. |
+| L-06 | Low | The `bee-foraging-weather-farmer` lifecycle counterfactual is a synthetic honey-lot patch (`{valueCents, grade}`), not a seeded weather run. | `source-verified`: `src/farmbench/runner/lifecycle-drivers-environmental.ts` `lotLens('bee-foraging-weather-farmer', ...)`. | Replace with a real seeded apiary tick (flyable vs grounded) for the lens. |
+
+## Existing regression coverage (do not lose)
+
+- `tests/unit/engine/apiary-calibrated-forage.test.ts` pins light-rain
+  foraging (honey beats the old grounded proxy) and driving-rain grounding.
+- `tests/unit/engine/bees-w7-environmental.test.ts` pins forage index,
+  smoke/drought/Varroa response.
+- `tests/unit/engine/apiary-depth-e.test.ts` pins forage index response to
+  bloom weather and placement.
+- `tests/unit/entity-readiness/animals-honey-bees.test.ts` pins
+  `canonicalPollinationFactor` bounds.
+- `tests/unit/engine/apiary-hive-management.test.ts` pins harvest capacity,
+  one-per-day and sale paths.
+- `tests/unit/engine/enh-slice-25.test.ts` covers `assess_hive_siting` via
+  direct `invoke` (it does not catch M-03).
+
+## Suggested new tests
+
+- Negative: grounded day → zero `updateColony` honey gain through
+  `createApiarySystem` (seeded day with `precipMm > 5`).
+- Positive: optimal day → honey gain above the cold-day gain for the same
+  colony.
+- Dispatcher: `invokeTool(session, 'assess_hive_siting', { siteKind: 'water_point' })`
+  returns `OK` with `allowed: false`.
+- Dispatcher: `get_apiary_quality` includes `forageGates` and `flyable`.
+
+## Notes
+
+- Prior report contents were replaced; this run re-derives findings and adds
+  fixed-seed runtime probes.
+- No `prior/` or `probes/` directory exists in this folder; none was modified.
+
+## Implementation status
+
+All findings were implemented and verified on 2026-12-30. The weather-gated
+foraging loop now has one pollination weather resolver, a weather-driven grade,
+a reachable `assess_hive_siting` schema, a driver-complete `get_apiary_quality`,
+treatment-guard fallback, one bloom authority, grounded/dearth/water alerts,
+a `placement` alias on `manage_bees place`, a real seeded foraging
+counterfactual, a realized pollination factor readout, and harvest grade inputs.
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| M-01 | Medium | Implemented and verified | `src/farmbench/engine/agronomy-field-weather.ts` (new home for `pollinationForageWeather`, `resolvePollinationForageWeather`, `pollinationForageGrade`, `POLLINATION_FORAGE_OVERRIDE_KEYS`; `canonicalPollinationFactor` now calls `pollinationForageWeather`); `src/farmbench/engine/agronomy.ts` (re-exports the same symbols) | `bee-foraging-weather-readiness.test.ts` → "one pollination weather resolver is live in canonicalPollinationFactor"; `agronomy.test.ts` E29 suite; `bees.test.ts` "one pollination flight curve" | Pollination weather now goes through the prompt-cited helper (one resolver, no dead copy). |
+| M-02 | Medium | Implemented and verified | `src/farmbench/engine/bees.ts` (`ApiaryState.forageWeatherStress`, tick EMA in `createApiarySystem`); `src/farmbench/engine/apiary-quality.ts` (`HONEY_FORAGE_STRESS_PURITY_PCT`, `honeyGradeFromHiveState` stress term); `src/farmbench/tools/livestock/registry-apiary-harvest.ts` (grade from hive state); `src/farmbench/tools/registry/foundation.ts` (stress published) | `bee-foraging-weather-readiness.test.ts` → "flight weather stress lowers the hive-derived honey grade", "grounded days accrue no honey and persist forage weather stress", "harvest publishes the grade inputs behind the lot grade" | A fully flight-suppressed nectar season now lowers honey floral purity by up to 8 points (grade B at stress 1). |
+| M-03 | Medium | Implemented and verified | `src/farmbench/tools/registry/quotes.ts` (`assessHiveSitingTool.inputSchema` with `siteKind`, `site_kind`, `neighbourDistanceKm`, `distanceKm`) | `bee-foraging-weather-readiness.test.ts` → "dispatcher accepts siteKind on assess_hive_siting"; seed-1 dispatcher probe: `water_point` → `OK` / `allowed:false` | Arguments previously rejected by the generated closed schema now validate. |
+| M-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/foundation.ts` (`apiaryQuality` publishes `flyable`, `groundedReason`, `forageGates`, `weather`, `forageWeatherStress`) | `bee-foraging-weather-readiness.test.ts` → "get_apiary_quality publishes the weather drivers behind forageIndex"; seed-1 probe shows `weather`, `flyable`, `groundedReason`, `forageGates` | Read-only additive fields. |
+| L-01 | Low | Implemented and verified | `src/farmbench/tools/livestock/bees.ts` (`get_bee_treatment_guard` falls back to first live colony; publishes `noHoneyByHive`) | `bee-foraging-weather-readiness.test.ts` → "get_bee_treatment_guard falls back to the first live colony"; seed-1 probe: `{}` → `OK`, `noHoneyByHive:true` | Guard no longer returns `NOT_FOUND` when live colonies exist without honey. |
+| L-02 | Low | Implemented and verified | `src/farmbench/engine/bees.ts` (`apiaryColonyBloom` shared authority); `src/farmbench/engine/observe-views.ts` (seam-field bloom for `inBloom`/`forageGates.bloom`); `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts` (`manageBeesForage` uses weather-only `settlementForageIndex` and publishes `bloomMultiplier`) | `bee-foraging-weather-readiness.test.ts` → "forage_report publishes the same weather-only index as observation"; seed-1 probe: observation index `0.024` = `forage_report` index `0.024` | `forage_report` no longer multiplies bloom into `forageIndex`; bloom is published separately. |
+| L-03 | Low | Implemented and verified | `src/farmbench/engine/agronomy-field-weather.ts` (comment corrected); `lat.md/weather.md` (divergence documented) | `lat check` (no new broken links); source review | None (documentation/comment only); the two curves remain intentionally distinct. |
+| L-04 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` (`apiaryForageAlerts` → `apiary_grounded`, `apiary_dearth`, `apiary_water`, wired into `domainObservationAlerts`) | `bee-foraging-weather-readiness.test.ts` → "observation alerts surface grounded, dearth and water stress"; seed-1 day 97 probe | New observation alerts are additive; grounded/dearth alerts use `get_apiary_quality`/`manage_bees`. |
+| L-05 | Low | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts` (`manageBeesPlace` and `manageBeesReposition` accept `placement` alias; error includes `field:'site'`) | `bee-foraging-weather-readiness.test.ts` → "manage_bees place accepts the placement alias and names the field" | `placement` now works as a documented alias of `site`. |
+| L-06 | Low | Implemented and verified | `src/farmbench/runner/lifecycle-drivers-environmental.ts` (`seededForagingLens` → real `dailyWeather`/`settlementForageIndex`/`updateColony`/`honeyGradeFromHiveState`) | `bee-foraging-weather-readiness.test.ts` → "bee-foraging-weather-farmer counterfactual runs the seeded apiary math"; seed-3 probe NAV delta `18900` | The lens now simulates the live foraging mechanic instead of patching a honey lot. |
+| G-01 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` (`apiary_water` alert in `apiaryForageAlerts`) | same alert test above | Additive water-stress alert with `manage_bees`. |
+| G-02 | Low | Implemented and verified | `src/farmbench/engine/bees.ts` (`ApiaryPollinationContract.realizedPollinationFactor` recorded at settlement); `src/farmbench/tools/livestock/registry-apiary-contracts.ts` (`inspect_contracts` publishes `pollination.factor` with `live-day` / `settled` basis) | `bee-foraging-weather-readiness.test.ts` → "inspect_contracts publishes a realized pollination factor" | `inspect_contracts` response is enriched; accepted/settled contracts carry the realized factor. |
+| G-03 | Low | Implemented and verified | `src/farmbench/tools/livestock/registry-apiary-harvest.ts` (publishes `gradeInputs`: moisture, purity, health penalty, smoke taint, forage stress, issues) | `bee-foraging-weather-readiness.test.ts` → "harvest publishes the grade inputs behind the lot grade" | Harvest result includes the grade inputs beside `honeyGrade`. |
+| G-04 | Low | Implemented and verified | `lat.md/livestock.md#Apiary` (apiary harvest is an indoor extraction not gated by field work-window weather) | `lat check` (no new broken links) | Documentation only. |
+| G-05 | Low | Implemented and verified | `lat.md/livestock.md#Apiary` (calendar 60–240 nectar window; multiplicative gates and driving-rain stop) | `lat check` (no new broken links) | Documentation only. |
+
+### Non-findings resolved by design
+
+- The "optional" weather-relative geography factor from stage 02 is not added
+  because the daily wind gate (`forageGateFactors.wind`) already prices wind on
+  the same honey flow; feeding wind into `geographyForageFactor` would
+  double-count it. The geography factor remains a static siting multiplier.
+- Harvest timing is intentionally indoor and weather-independent; the real
+  timing levers (once-per-day harvest, winter ration window) are documented.
+
+### Verification commands (this run)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/bee-foraging-weather-readiness.test.ts` | 12 pass |
+| `bun test tests/unit/engine/bees.test.ts` | 24 pass, 1 pre-existing fail (`applies crop-specific coverage and sensitivity bounds`) |
+| `bun test tests/unit/engine/apiary-calibrated-forage.test.ts tests/unit/engine/bees-w7-environmental.test.ts tests/unit/engine/apiary-depth-e.test.ts` | 25 pass |
+| `bun test tests/unit/engine/agronomy.test.ts` | 9 pass, 5 pre-existing failures |
+| `bunx biome check <touched files>` | 0 errors (4 pre-existing `noShadow` warnings) |
+| `bun run api:check` | pass (1111 exports) |
+| `bun run catalog` | pass |
+| `lat check` | 6 pre-existing broken links; 0 broken links in reviewed `weather.md`/`livestock.md`/`crops.md` |
+| `bun run golden` | fails on pre-existing catalog hash mismatch (`b4a6…` vs `0528…`) |
+| `bun run types` | 176 pre-existing errors repo-wide (none in the changed lines/symbols); run needed `NODE_OPTIONS=--max-old-space-size=8192` after a default-heap OOM |
+| `bun run lat-coverage` | pre-existing unanchored test files (new test file also unanchored) |

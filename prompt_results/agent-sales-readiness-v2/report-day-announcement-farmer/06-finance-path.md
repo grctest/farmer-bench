@@ -1,47 +1,41 @@
-# Stage 6 - Finance path: does `createFinanceSystem` settle the announcement-driven price change into a real cash or receivable effect?
+# 6. Finance path
 
-**Verdict: PARTIAL - the finance pass reprices market state, but it posts no cash or receivable. The cash effect exists only through a later sale, and the sale price is capped by lot book value.**
+**Question:** does `createFinanceSystem` settle the announcement-driven price change into a real cash or receivable effect?
 
-## What the docs promise
+## Verdict
 
-`lat.md/finance.md` §Night settlement: the finance composer sequences close-of-day obligations into postings. `lat.md/events-markets.md` line 7 says the market system steps prices on the evening close while night-only work lives in `createMarketSystem`, and that `finance` consumes the night-side settlements.
+**Partial.** `createFinanceSystem` is the live authority that applies the report step to the market (`advanceMarketRhythmNight` at `finance-system.ts:185`), so the announcement is a real state mutation. It does **not** post cash or a receivable itself: the economics land only when a later sale/contract is settled. The subsequent spot sale does settle cash, ledger, NAV and buyer standing, but the sale price is capped at the stored lot's book value, so a favorable report is not payable above book.
 
-## What the code does
+## Chain (source-verified)
 
-- `src/farmbench/engine/finance-system.ts#createFinanceSystem` calls `advanceMarketRhythmNight` at line 187, between the manure-storage and inventory-carry passes and before `covenantsNight`.
-- `src/farmbench/engine/market-rhythm.ts#advanceMarketRhythmNight` posts **no ledger entry**: it returns a state whose `market.pricesCents`/`basePricesCents` are stepped and whose `marketRhythm.appliedReports` is extended. No cash, receivable or payable account moves.
-- Where the money can be realised: `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` (`sell_spot`, phase `E`) quotes `marketPrice(state.market, crop)`, so the post-report price reaches the sale. It then calls `src/farmbench/engine/markets.ts#sellSpotLot` -> `#spotQuoteForLot` -> `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`.
-- In `settledLotPriceCents` (lines 681-709), an ordinary crop lot with a booked value pays:
-  `payable = Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)`.
-  A harvest lot's book value per unit is minted in `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` from the static catalog reference, `crop.base_price.amount_cents * settledValueFactor - dockage` (lines 1465-1469), not from the live market.
-- Inventory NAV is book value: `src/farmbench/engine/scoring.ts#computeNav` sums `lot.valueCents` (lines 771-773). Market prices do not mark inventory up or down, so the report moves no NAV.
-- `sell_spot` settles to `cash`; `receivables` is only used by deferred-sale channels (`sellSpotLot`'s `settlementAccount` parameter), not by the spot tool.
+| Step | File / symbol | Effect |
+|---|---|---|
+| Apply report | `src/farmbench/engine/finance-system.ts:185` → `market-rhythm.ts#advanceMarketRhythmNight` | `market.pricesCents` and `market.basePricesCents` multiply by `1 + bps/10_000` for the report's crops |
+| Mark inventory | `src/farmbench/engine/scoring.ts:852-856` (`collectRawSums`) | NAV values inventory at `lot.valueCents` (book), not at the market quote; the report does not revalue lots |
+| Quote the lot | `src/farmbench/engine/markets.ts:860` (`spotQuoteForLot`) → `market-sale-paths.ts#settledLotPriceCents:645` | `priceCentsPerUnit` = `min(book value/unit, grade-adjusted market quote)` for ordinary crop lots |
+| Settle the sale | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:632-700` → `sellSpotLot` | posts the ledger, updates `finance.cashCents`, buyer standing and NAV |
+| Harvest book value | `src/farmbench/engine/crop-completion-harvest.ts:1550` | a new lot is booked at `crop.base_price.amount_cents × settledValueFactor − dockage`, not at the live harvest-day quote |
 
-## What works
+The trace therefore has two distinct facts: the report is a real price effect (not a notice-only helper), and its cash realization is gated by the book-value cap. `lat.md/marketing-channels.md` describes this cap as anti-mint protection; for this lens it is the binding constraint (finding F2).
 
-- The announcement price reaches the engine quote used by settlement, so a sale after a report does settle at the stepped market price when the market is the binding leg.
-- Cash posting, ledger balance, friction and buyer-standing updates all run through the normal `sell_spot` path.
+## Fixed-seed probe (`--seed 1`)
+
+`probe-dispatcher-report-sale.ts` compared a normal session against an identical `disableMarketRhythm` counterfactual, both at day 91 evening with a synthetic 100 bu corn lot:
+
+| Variant | day-90 close (no report) | day-91 post-report quote | effective price | gross proceeds | note |
+|---|---|---|---|---|---|
+| seed 1, book 460c/bu | 470 | 469 | 460 | 46,000 | quote is above book, cap absorbs the −30 bps report |
+| seed 1, book 600c/bu | 470 | 469 | 469 | 46,900 | quote is below book, −100c vs 47,000 quiet |
+| seed 4, book 460c/bu (+20 bps) | 464 | 465 | 460 | 46,000 | favorable step clipped at book |
+
+In the report path the sale produced `cashDeltaCents: 45,885` (46,000 gross − 115 friction), `standing: 50 → 51`, `navDeltaCents: -115`, and a balanced ledger. The report itself produced no cash or receivable posting; the 46,000/46,900/46,000 figures are the sale settlement.
 
 ## What is broken or missing
 
-- **F1 - book value caps the upside of a favorable announcement.** Because payable is `min(book, quote)`, a report that raises the quote above book changes nothing; a report that lowers the quote below book cuts proceeds. For a lot whose quote is at or above book, the announcement effect is pure downside. Since harvest books value from the static catalog base, the cap binds whenever the market trades above that base - exactly the favorable case. The announcement-timing persona is therefore structurally short-volatility: bounded upside, unbounded downside relative to the quote.
-- The finance path itself is a **price-only** settlement: an agent that never sells gets zero cash, receivable, NAV or standing effect from any of the four reports. If the audit requires "real cash, receivable, NAV or buyer standing", the answer is: only through a sale; the report alone is not a settlement.
-- **F2** - the day-210 report's livestock quotes have no consumer, so even a sale cannot realise it (livestock does not sell through `state.market.pricesCents`).
-- No `@lat` marker on `advanceMarketRhythmNight`'s finance call site ties the report to a settlement contract; the docs describe it under markets, not finance.
+- **No MTM revaluation.** Neither Night nor `get_spot_quote` marks a stored lot to the report-shifted market; `get_spot_quote` exposes `marketPriceCentsPerUnit` separately (469) while the payable `priceCentsPerUnit` remains 460.
+- **One-sided payoff.** With a real harvested lot booked at base price 460, an adverse report below book passes through in full, while a favorable report above book is clipped. A timing-only farmer is always short the upside (finding F2).
+- **No receivable path.** Nothing in the report sequence creates a receivable; only a subsequent sale or contract touches cash/receivables.
 
-## How to fix
+## Evidence class
 
-- Give the announcement a realizable upside: settle ordinary lots at the grade-adjusted market quote when it is the post-report authority (or mark inventory NAV to a bounded market value), instead of truncating at static book value (F1).
-- If the design intent is that reports are information risk only, document that explicitly and stop describing the report step as a tradable announcement effect; the current docs imply an edge the settlement cap removes.
-- Wire or remove the livestock report (F2).
-
-## Evidence
-
-- `lat.md/finance.md` §Night settlement; `lat.md/events-markets.md` (lines 7, 55-65).
-- `src/farmbench/engine/finance-system.ts#createFinanceSystem` (line 187).
-- `src/farmbench/engine/market-rhythm.ts#advanceMarketRhythmNight`.
-- `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`.
-- `src/farmbench/engine/markets.ts#sellSpotLot`, `#spotQuoteForLot`.
-- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`.
-- `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` (lot value).
-- `src/farmbench/engine/scoring.ts#computeNav` (inventory at `lot.valueCents`).
+`runtime-probed` (three dispatcher variants: seed 1 book 460/600 and seed 4 book 460) + `source-verified` (finance, scoring, sale settlement, harvest book value).

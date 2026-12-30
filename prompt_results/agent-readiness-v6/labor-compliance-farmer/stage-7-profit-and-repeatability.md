@@ -1,42 +1,56 @@
 # Stage 7 — Profit and repeatability
 
-**Stage verdict: Partially functional.** A first annual cycle of on-time filing, PPE purchase and payroll is fully reachable and settles through cash/NAV in source; guard paths fail safely and idempotency prevents duplicate postings. Two limits prevent a clean "fully functional" rating: (a) the never-filed penalty undercharge and filing-cost accounting defects documented as LC-1/LC-4/LC-5 mean compliance costs are not economically faithful; (b) a **second annual cycle is impossible inside the 365-day horizon** — `yearIndex` rolls to 1 only after day 365 night (`engine/clock.ts#advancePhase`), which is beyond the attempt horizon. That is a source-derived impossibility, not a runtime observation. Economic viability and persona profitability remain **not verifiable** source-only; no fixed-seed run was authorized.
+**Goal:** complete on-time filings, PPE purchase, payroll and a second annual cycle within the horizon; verify penalties/injuries and compliance costs reach cash or NAV; separate technical support from economic viability.
 
-**Basis:** standard ruleset, default opening scenario, 365-day horizon; seed `42` historical lead only; runtime not re-probed.
+**Stage status: Partially functional.** The cost path reaches cash/NAV and the technology is repeatable in source, but the penalty accrual defect (F-01) makes the "paperwork-clean" edge economically trivial/asymmetric, and no fixed-seed 365-day persona run was executed.
+
+## Cost / NAV reach (source-verified)
+
+| Event | Ledger | NAV effect | Symbol |
+|---|---|---|---|
+| On-time filing | none | none | `fileLabourFiling` 326-345 |
+| Late filing (immediate) | `fines` debit / `cash` credit | NAV falls by the penalty | `compliancePenaltyCents`; `postLedgerEntry` |
+| Unfiled obligation (Night) | `fines` / `cash` (once then frozen — F-01) | NAV falls by the charged amount | `advanceLabourComplianceNight` 436-448 |
+| PPE purchase | `equipment` debit / `cash` credit | cash falls by the cost; `equipment` is not a NAV bucket (`navAssetTotalCents`, `scoring.ts:1495-1518`), so PPE is a net NAV cost | `buyPPE` 529-560 |
+| Payroll payment | `labor` / `cash` | operating expense / cash | `labor-payroll.ts:121-133` |
+| Workers-comp premium | `insurance` / `cash` | expense / cash | `labor-payroll.ts:134-148` |
+| Payroll late penalty | `fines` / `cash` | NAV falls by the incremental penalty | `payrollPenaltyNight` 110-120 |
+| Injury claim | `insurance` / `cash` (covered = 5,000c deductible; uncovered = full schedule) | expense / cash; `WORKER_COMP_CLAIM` notice | `labor-system.ts:1061-1112`; `workersCompClaimCents`/`workersCompFarmCostCents` |
+| Safety incident (not used by rollInjury) | `professional_fees` / cash + payable | 5,000c | `recordSafetyIncident` (`safety.ts:159`) |
+| Time lost to injury | removed from scheduling, wages still payable (`workerAvailable`) | capacity loss | `labor.ts:520-532` |
+
+`state.finance.cashCents` is always recomputed from the ledger and guarded (`invariants.ts:286`), so no compliance cost is minted or lost.
+
+## Economic result
+
+- **No persona profitability proof.** The only committed 365-day artifact (`docs/reference/scripted-year-baseline.json`, `driver: scripted_farm_year`, `ruleset: standard`, `days: 365`, `years: 1`, `seeds: [1,2,3]`, `scenarioSeed: 1`) reports `profitable: false` on all three seeds: profit `-23,045,970` / `-27,508,202` / `-16,597,981` cents (opening NAV 35,110,638c). That driver is a scripted reference, not this persona; it cannot establish persona profitability either way (`committed-artifact`).
+- **Source arithmetic (the native compliance edge):** the maximum annual filing-penalty exposure is `45,000 + 50,000 + 60,000 = 155,000` cents, and the compliant person pays `0` of it. PPE is an optional few-thousand-cent spend (e.g. one respirator 4,500c; five respirators 22,500c). So the max theoretical edge from "paperwork-clean" is ~155,000c/year against a 35M-cent opening NAV and ~16–27M-cent reference deficits. On those numbers the compliance edge is immaterial to profitability.
+- **The exploit makes the edge negative:** under F-01 a farmer who never files and never buys PPE pays nothing; if the seam is created, never filing costs `1,500 + 2,000 + 2,000 = 5,500c` total, versus up to `155,000c` for late filing. A rational agent is incentivised to ignore filings entirely. This is the economic result of the current source: **not viable as an edge** (`source-verified` arithmetic; not runtime-probed).
+- No injury or fatality is modelled for the owner; hired-hand injury rolls are seeded and Night-only, and no fixed-seed probe was run to measure realised injury counts or avoided claims.
+
+## Repeatability / second annual cycle
+
+| Check | Result | Class |
+|---|---|---|
+| Annual uniqueness is `(filingId, yearIndex)` — a new year can file again | pass | source-verified |
+| Record id and obligation marker are year-scoped | pass (`LABOURFILING-<year>-<id>`, `labour_filing_unfiled:<year>:<id>`) | source-verified |
+| Follow-up loop scoped to the record's own year | **fail** — F-02 re-charges a year-0 one-day-late record in year 1 | source-verified |
+| 365-day season covers only year 0 (`clock.yearIndex = 0`) | a second annual cycle needs a horizon > 365 days; the engine supports it (`docs/reference/consequence-wheat-730d-baseline.json`), but no labour-compliance evidence exists at 730 days | source-verified / committed-artifact |
+| Determinism of the loop | seeded draws only in the injury roll (`uniform(seed,'labor',...)`); costs are deterministic | source-verified |
+| No fixed-seed public-dispatcher probe executed | not probed | — |
+
+## Technical support vs economic viability (separated)
+
+- **Technical support: Partially functional.** All the mechanisms exist and are wired: filing (with annual uniqueness, due-day pricing, capped immediate penalty, non-destructive rejection), Night follow-up and unfiled obligation charges, PPE purchase and coverage-scaled hazard reduction, payroll accrual/settlement/deadline/penalty/premium, observations and invariants. The break is in the penalty-accrual economics (F-01) plus the boundary/observability defects F-02/F-03.
+- **Economic viability: not demonstrated / currently negative as a strategy.** No persona run exists; source arithmetic shows the edge is small and, because of F-01, inverted.
 
 ## Evidence matrix
 
-| Claim | Source symbol / line | Evidence class | Status |
-|---|---|---|---|
-| A full 365-day season is 1,460 ticks and one crop year; year 1 starts only after day 365 | `README.md` (13); `engine/clock.ts#initialClock` (75–78), `#advancePhase` (99–131) | source-verified | impossibility for second cycle |
-| Per-year filing uniqueness/markers keyed by `yearIndex`, so a second year would be independently filable if the horizon extended | `fileLabourFiling` (294–301, 342); `advanceLabourComplianceNight` (422–449) | source-verified | pass (structural) |
-| Filings/PPE/payroll costs reach cash and NAV: `fines`, `equipment`, `labor`, `insurance` postings; wages payable is a NAV liability | `ledger.ts#postLedgerEntry`; `scoring.ts#computeNav` (1032), `#outstandingObligationsCents` (1554–1585), `#scoreFarmRun` (1291) | source-verified | pass (accounting caveats LC-2/LC-3/LC-5) |
-| Repeat call of `file_labour_compliance` returns `ALREADY_FILED` and no state change | `fileLabourFiling` (294–301) | source-verified | pass |
-| Repeat PPE purchase merges into a line; 12-line cap refuses a new line at cap | `buyPPE` (511–530) | source-verified | pass |
-| Repeat `pay_payroll` with no payable returns `VALIDATION_ERROR`; idempotency key blocks replay with same call id | `labor-payroll.ts` (27–34); `dispatcher.ts#invokeTool` (944–966), `#invokeToolDispatch` (1039–1043) | source-verified | pass |
-| Never-filed obligation settles at 1× daily (or 2× without the seam), not the published cap — worst compliance behaviour is cheapest | `labour-compliance.ts#advanceLabourComplianceNight` (433–449); `finance/payroll-night.ts` (30–67) | source-verified | **LC-1** |
-| Filing-cost preview can overstate the eventual charge; PPE cost is capitalized and never consumed | `labour-compliance.ts#labourFilingAnnualLiabilityCents` (254–265), `#buyPPE` (531–539) | source-verified | **LC-4** / LC-3 family |
-| Terminal state reachable in source: scoring, bankruptcy gate and forced-liquidation posting all have live callers | `scoring.ts#scoreFarmRun` (1291), `#bankruptcyReason`; `season/attempt.ts#terminalSettlementPosting` | source-verified | pass (no runtime fault probed) |
-| Commitment artifacts (reference-year baseline) are dated evidence, not proof of today's source behaviour | `lat.md/validity-evidence.md` (11, 17–19); `docs/reference/scripted-year-baseline.json` | committed-artifact | noted, not used as profitability proof |
-
-## Complete trace
-
-**Public tool / action + exact schema.** Composite of stages 1–5: `file_labour_compliance` (96), `buy_ppe` (97), `pay_payroll` (49.9), `get_labour_compliance_status` (98), `get_upcoming_obligations` (26.5), `get_observation` (316). Source-verified.
-
-**Registration and availability predicate.** As in earlier stages; all are in M/A/E or `*`, no prerequisites. Source-verified.
-
-**Handler.** Agents call the tools; `invokeTool` applies call-id fingerprinting, canonical-hash idempotency, phase/round guards, validation and bankruptcy gating before the handler (`dispatcher.ts#invokeToolDispatch` 997–1071, `#invokeToolCore` 1084+). Source-verified.
-
-**Engine mutation.** As in stages 2–5; all mutations return replacement state committed only after the dispatcher guard chain. Source-verified.
-
-**Scheduler / Night caller.** `labor-system.ts#runNightDomainPasses` (556) and `finance-system.ts#payrollPenaltyNight` (163) run each night; `runTick` (`engine/tick.ts`) sequences systems; terminal settlement in `season/attempt.ts#terminalSettlementPosting`. Source-verified.
-
-**Persisted state and invariants.** `assertStateInvariants` hub plus `invariants-extra.ts` (408–437); canonical snapshot hashing in `core/canonical.ts#canonicalHash` and `engine/facade.ts#stateHash`. Source-verified.
-
-**Observation / alert.** Status/obligation/deadline readouts and Night notices (stages 1–5) make each cost legible to an agent; `get_profit_levers` publishes the `buy_ppe` lever. Source-verified.
-
-**Ledger / NAV settlement.** Balanced double-entry postings; `cash` recomputed from ledger in filing/PPE paths; `pay_payroll` cash mirrored by hand (LC-5). NAV includes cash and wages-payable liability. Source-verified.
-
-**Exact source symbols (index).** `engine/clock.ts#advancePhase#initialClock`; `engine/labour-compliance.ts#fileLabourFiling#buyPPE#advanceLabourComplianceNight`; `tools/registry/labor-payroll.ts#laborPayrollToolEntries`; `runner/dispatcher.ts#invokeTool#invokeToolCore`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#computeNav#outstandingObligationsCents#scoreFarmRun`; `season/attempt.ts#terminalSettlementPosting`.
-
-**Evidence class:** source-verified for support/defects/impossibility; **not verifiable** for profitability; no **runtime-probed** claim.
+| Check | Result | Class |
+|---|---|---|
+| Compliance costs reach cash/NAV once and reconcile | pass | source-verified |
+| On-time filing path costs zero and is repeatable per year | pass (year-scoped) | source-verified |
+| Second annual cycle works within the 365-day horizon | **not possible in 365 days** — needs a >365-day horizon; year-1 boundary is safe for filing, defective for follow-up (F-02) | source-verified |
+| Persona profitability | **not established**; committed reference is unprofitable on all 3 seeds and is not this persona | committed-artifact |
+| Technical support | Partially functional (F-01 High, F-02/F-03 Medium, F-04/F-05/F-06 Low) | source-verified |
+| Runtime probe | not run | — |

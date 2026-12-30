@@ -1,65 +1,45 @@
-# Stage 8 — Evidence and settlement (is the effect real, observable and settled?)
+# 08 — Evidence and settlement
 
-## Intent from the docs
+Does the probe show per-cell weather changing grid state and downstream outcomes, or is the field advisory-only?
 
-- `lat.md/spatial-realism.md#Grid truth` — closed quality reaches scoring through
-  `gridQualityFactorFor`; `gridLiveChecksum` hashes live bytes.
-- `lat.md/state-model.md#NAV views` — grid-enabled runs feed per-cell closed quality into NAV.
-- `lat.md/scoring.md` — NAV is the scored rule; basis is holding/forced.
-- `lat.md/weather.md` — seeded draws make replay bit-identical.
+## What settles (runtime-probed, seed 1)
 
-## What works (source-verified)
+| Link | Probe evidence | Verdict |
+|---|---|---|
+| `cellDelta` → `cellWeatherInputs` → `waterCellTick` → `layers.moistureMm` | probe 3: wet day 178, per-cell `moistureMm` 178.56–181.59 across columns | **real state mutation** |
+| → `runningDayQ` → `closeDayCell` → `layers.qDay` | probe 3: 161,800 cells closed at Night 178; `qDay` 0.9465485 | **real state mutation** |
+| hail `hailSwath01` → `physicalQuality` → `qDay` | probe 4: swath centre cell 0.947 → 0.916 | **real, measurable** |
+| `qDay` → `gridQualityFactorFor` → harvest yield/quality | probe 4: zone factor 0.942; source: `crop-completion-harvest.ts:735-760` | **reaches settlement** |
+| temperature delta → `thermalQuality` | probe 4: heat stress 0.98/0.88/0.78 at ±1 °C; live day 178 thermal = 1 | **wired, latent in sample window** |
+| `driftExposure01` → `sprayDepositCell` → damage | probe 4: 0 at 1× label; 0.136 vs 0.20 at 2× label | **priced only over label** |
+| per-cell weather → crop development / stand kill | `advanceAllZones` uses field weather; kill uses field scalar swarm | **does not reach** |
 
-- **Settlement is real.** Per-cell weather changes live rasters (`moistureMm`, `gddAccum`,
-  `damage01`, `sprayDeposit`, `runningDayQ`), Night closes them into `qDay`
-  (`grid-tick.ts#closeNightChunks:1433-1438`), the per-field closed quality is written to the
-  canonical seam `state.gridQuality.fields` (:1733-1740 and :1861-1863), and
-  `grid-tick.ts#gridQualityFactorFor` (:274-287) is consumed at harvest settlement
-  (`crop-completion-harvest.ts:658`, `crop-completion.ts:1429`) and in NAV/observation paths.
-- **Determinism is structural.** `uniform` is stateless and key-addressed; `cellDelta` uses
-  `cellRngIndex`/`chunkPhase`; `gridLiveChecksum` (:295-319) hashes live bytes so a dropped
-  zone write or missing quality close is immediately visible to callers that compare sessions.
-  A fixed-seed dispatcher probe was **not** run (operator constraint), so this is static
-  evidence, not an observed digest.
-- **Detection of the live path is possible from source:** `applyGridTickToState` →
-  `updateDirtyChunks` → `cellDelta`/`cellWeatherInputs` → `waterCellTick`/thermal/GDD →
-  `accumulateQualityTick` → `closeNightChunks` → `gridQuality` → `gridQualityFactorFor` →
-  harvest. This chain starts from the live caller, not a test-only helper.
-- The `GRID_LOD_DOWNGRADE` notice is emitted and reaches the briefing through `state.notices`
-  (`grid-tick.ts:1614-1629`), so fidelity loss is not silent.
-- The advisory/non-authoritative boundary is honest: `GridFieldStats` is labelled diagnostic
-  ("never persisted" :199; "alone never affects NAV" :270-273), and
-  `standardCellWeatherFor` is classified advisory in `validity/authority-map.ts:112-117`.
+## Settlement collapse (the core caveat)
 
-## What is broken or missing for an agent
+Every per-cell value that reaches harvest does so through `gridQualityFactorFor`, which returns a **zone or field mean** of per-cell `qDay`:
 
-- **M1 — the effect is not observable through the public tool surface during play.** The
-  `get_grid_status` read (`tools/registry/grid.ts#liveGridSummary:96-120`) sources
-  `qDayByZone` from `lastGridTickStats()`, which is replaced on every tick: populated only at
-  Night (`grid-tick.ts:1741-1754`) and reset to `{}` on the following interactive tick
-  (:1836-1849). Night has no agent rounds. `nutrientQByZone` is produced (:1483-1487) but is not
-  in the tool response at all, and `engine/observe.ts#buildObservation` publishes no grid
-  quality block. The settled `state.gridQuality` is consumed by settlement but has no read.
-  Consequently the agent sees cash/NAV outcomes but cannot inspect the per-cell weather cause.
-- **M2/M3/L1-L4 (cross-references):** the bypass parameter, dead-ended raster GDD, 0/1 hail
-  probability, full-height swath, level-only temperature and one-sided drift all limit what the
-  "live path" actually guarantees. See stages 3-7.
+- `closeNightChunks` rolls up per-zone `qDay` with `qDayRollup({cellsByZone, zoneAcres})` (`grid-tick.ts:1479-1489`).
+- `zoneStripsForField` maps zones to **full-width horizontal row strips** (`grid-tick.ts:638-685`).
+- Per-cell weather varies primarily by **column** (hail band, drift direction, precip residual), and every full-width strip samples every column, so each zone's mean is nearly the same. Probe 3: Z-01 = Z-02 = 0.946549. Probe 4: the 0.916 swath-centre cell becomes a 0.942 zone multiplier.
 
-## How to fix
+The effect is therefore per-cell in the raster but averaged away at the only settlement seams (harvest factor, observation tool). The per-cell path is real, not advisory-only, but it is **not** per-cell in any outcome an agent or the scorer sees.
 
-- M1: in `tools/registry/grid.ts#liveGridSummary`, read from `state.gridQuality?.fields` and
-  `entry.lastDayClose` (channels, `gddWeight`, `zeroGdd`, `precipMm`, `etMm`, up to 3 sampled
-  cells) rather than `lastGridTickStats()`. Add `nutrientQByZone` and a `basis: 'settled'`
-  label. Mirror the block in `engine/observe.ts#buildObservation`/`get_field_status` so no
-  dedicated probe is needed.
-- Keep `GridFieldStats` as diagnostics (do not feed it to scoring); the canonical
-  `gridQuality` seam is already the correct settlement authority.
+## Year-scale evidence and limitation
 
-## Evidence
+A full 365-day live dispatcher year is impractical in this environment (~10–30 s per simulated day). Year-scale evidence is therefore:
 
-- **source-verified** writes/reads: `grid-tick.ts:1051,1131,1156-1158,1200-1216,1433-1513,
-  1733-1740,1861-1863`; `grid-tick.ts#gridQualityFactorFor:274-287`;
-  `crop-completion-harvest.ts:658`; `crop-completion.ts:1429`;
-  `tools/registry/grid.ts#liveGridSummary:96-120`; `tools/registry.ts:51,135`.
-- **runtime-probed:** none (probes forbidden); determinism/effects derived from static symbols
-  and caller chains only.
+- `realism/bench/bench.json`: committed seed-1 full-year run — `ticks: 1460`, `cells: 161800` at 1 m, `gridNightClose.n: 365`, `finalStateHash: a8713b8ee93cd68b6377f7e9e52b8a4f5f1453fe94cc614e2800347d8c1e54c8`. This confirms the per-cell grid runs all 1,460 slices and 365 Night closes at seed 1.
+- Short fixed-seed probes in `probes/` establish the live wiring, determinism and outcome links above.
+
+This limitation is recorded in `verification.md`.
+
+## Verdict
+
+The live per-cell weather path is **real** — it mutates grid state (moisture, GDD, thermal, physical) and reaches yield through `gridQualityFactorFor`. It is **not advisory-only**. However it is **not observable per cell** by the agent, it **never reaches crop development or stand kill**, and its per-cell detail is **collapsed to zone/field means** at settlement. Agentic readiness for this lens is therefore partial.
+
+## Fixes
+
+1. `src/farmbench/engine/spatial/grid-tick.ts#closeNightChunks` — support column strips or a per-zone quality distribution (e.g. worst-zone or weighted mean over `qDay`) so a hail band across a zone is not diluted into a uniform zone mean.
+2. `src/farmbench/tools/registry/grid.ts#liveGridSummary` — expose settled `qDay`/`qDayByZone` (from `state.gridQuality`) and a bounded per-zone channel mean (`thermal`, `physical`, `water`, `nutrient`) plus `nutrientQByZone`, so the agent can see that per-cell weather changed state.
+3. `src/farmbench/engine/agronomy.ts#createAgronomySystem` — thread the cell temperature and per-cell hail swath into `advanceAllZones`/`evaluateCropKillGates` (or document that the spatial weather grid is quality-only and does not drive phenology or kill).
+

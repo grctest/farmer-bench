@@ -1,35 +1,38 @@
-# Stage 5 — Operation, capacity, buffers and refuelling
+# 05 — Operation, capacity, buffers and refuelling
 
-**Stage verdict: Partially functional** — burn, tank, pricing and gates are fully source-wired; the 420-bu fill level is not observable (C9-TANK-OBS).
+## Scope
 
-Persona seed `combine-c9-audit`, ruleset `standard`, horizon 365 days. No runtime probe.
+45 L/h burn from a 700 L tank, the 420 bu grain tank, `unload_grain`,
+`refuel`, yard-tank reserve, diesel pricing, bulk delivery, elevator premium,
+gates and integer quantity discipline.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Status |
+| Gate | Detail | Source | Evidence |
 |---|---|---|---|
-| Burn 45 L/h from 700 L tank | catalog `fuel_l_per_hour:45`, `fuel_capacity_l:700`; `machinery.ts#machineFuelBurnL`; `machinery-system.ts#fuelBurnAgainstReserve` | source-verified / committed-artifact | Confirmed |
-| Holds 420 bu before unload | catalog `grain_tank_bu:420`; `land-state.ts`; `machine-capability.ts#GRAIN_TANK_FULL` | source-verified | Confirmed |
-| `refuel` draws 2,000 L yard tank with 5 L reserve | `machinery.ts#YARD_TANK_CAPACITY_L = 2000`, `#FUEL_TANK_RESERVE_L = 5`; `machinery-logistics.ts#refuelToolEntry` | source-verified | Confirmed |
-| `dieselQuoteCentsPerL` catalog base with 120¢/L fallback + shock + macro | `machinery.ts#dieselQuoteCentsPerL`; `fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L = 120`; refuel handler (845–853) | source-verified | Confirmed |
-| Delivery 15¢/L; bulk 2% @500 L, 5% @1000 L; elevator +20¢/L | `fuel-pricing.ts#FUEL_DELIVERY_FEE_CENTS_PER_L = 15`, `#FUEL_BULK_DISCOUNT_TIERS`; `ELEVATOR_PUMP_PREMIUM_CENTS_PER_L` | source-verified | Confirmed |
-| Grain-tank-full / fuel-outage gate with actionable path | `machine-capability.ts` (323–333) `GRAIN_TANK_FULL`→`unload_grain`; `machinery-system.ts` dry-tank pause; `observe-alerts.ts` `DRY_TANK`/`GRAIN_TANK_FULL` maps | source-verified | Confirmed (fill not observable — C9-TANK-OBS) |
-| Bushels and cents integers, no caller price | `unload_grain` positive-integer check (659–673); price keys echoed ignored in refuel auction/quote paths | source-verified | Confirmed |
+| Fuel burn | catalog `fuel_l_per_hour = 45`; `fuelRateLPerHour` reads catalog; `machineFuelBurnL` applies terrain/calibration/quality uplifts; 700 L catalog tank filled at acquisition | `catalog/data/equipment.json`, `engine/machinery-system.ts`, `engine/machinery.ts#machineFuelBurnL` | source-verified |
+| Tank reserve | `FUEL_TANK_RESERVE_L = 5`; `fuelBurnAgainstReserve` keeps the 5 L floor and marks `dry`; `machineCapabilityVerdict` returns `FUEL_EMPTY` when ≤5 L | `engine/machinery.ts#fuelBurnAgainstReserve`, `engine/scheduler/machine-capability.ts` | source-verified |
+| Refuel | `refuel` validates integer litres; yard draws FIFO from inventory lots and schedules next-morning delivery for shortfall; pump adds `ELEVATOR_PUMP_PREMIUM_CENTS_PER_L = 20`; `TANK_FULL`, `INSUFFICIENT_FUNDS`, `TANK_CAPACITY`, grade/contamination gates | `tools/registry/machinery-logistics.ts#refuelToolEntry` | source-verified |
+| Yard tank | `YARD_TANK_CAPACITY_L = 2000`; `refuelTank` caps the machine tank; refund/shortfall delivery; `MAX` check on yard + incoming | same | source-verified |
+| Diesel quote | `dieselQuoteCentsPerL` uses catalog diesel base (120¢ fallback), active supply shock multiplier and macro coupling | `engine/machinery.ts#dieselQuoteCentsPerL` | source-verified |
+| Bulk delivery | `FUEL_BULK_DISCOUNT_TIERS` 500 L→2%, 1000 L→5%; delivery fee 15¢/L; `fuelDeliveryCostCents` prices `qty × (base + 15) × (1 − tier)` | `engine/fuel-pricing.ts` | source-verified |
+| Grain tank full | capability returns `GRAIN_TANK_FULL`, `enablingTool: unload_grain`; scheduler pauses on the verdict | `engine/scheduler/machine-capability.ts` | source-verified |
+| Unload tool | `unload_grain` is phase `M/A/E`; requires `structureId` (or bin aliases) with `capacityUnit === 'bu'`; checks `storageCapacityAvailable`; moves `min(requested, onboardBu)`; refuses full bin `TANK_CAPACITY` | `tools/registry/machinery-logistics.ts#unloadGrainToolEntry` | source-verified |
+| Integer discipline | `unload_grain` requires positive safe-integer bushels; `refuel` requires positive safe-integer litres; money is integer cents | same | source-verified |
+| No caller price | `refuel` derives price from state/catalog; `unload_grain` takes no price | same | source-verified |
+| **Tank readout** | `get_machinery_status` and observation omit `grainTankBu` / `grainTankCapacityBu` | `tools/registry/machinery.ts`, `engine/observe.ts` | source-verified (C9-07) |
+| **Unload chain** | `grainTankBu` is clamped to 420 while the lot holds the full yield; a second unload after the tank reaches 0 returns `GRAIN_TANK_EMPTY`; leftover `grainTankRemainderOf` lots are stranded | `engine/crop-completion-harvest.ts`, `tools/registry/machinery-logistics.ts` | source-verified (C9-02) |
+| Truck destination | `unload_grain` only accepts `StructureState.capacityUnit === 'bu'`; trucks are machines and `assignGrainCart` is advisory | same, `engine/harvest-logistics.ts` | source-verified (C9-08) |
 
-## Complete trace
+## Findings
 
-- **Public tool / schema.** `refuel` (`machinery-logistics.ts:796`, order 73, phase `M/A/E`) accepts `machineId`, `litres` (positive safe integer), `source` (`yard`|`pump`), optional `grade` (echoed ignored for yard). `unload_grain` (`machinery-logistics.ts:613`, order 71.5) accepts `machineId`, `structureId`/`binId`, optional `bushels`/`bushels_bu` (positive integer).
-- **Registration / availability.** Single registrations; `POWER_UNIT_REQUIRED` for implements with no catalog tank; `TANK_FULL` when the machine tank is already full; `VALIDATION_ERROR` for non-integer litres/bushels.
-- **Handler / engine mutation.** Refuel: `dieselQuoteCentsPerL` (catalog diesel product base, supply shock, macro), yard draw FIFO from `yardDieselLitres` with shortfall scheduled as next-morning delivery (`orderYardFuel`), bulk tiers and 15¢/L delivery via `fuelDeliveryCostCents`; pump path adds `ELEVATOR_PUMP_PREMIUM_CENTS_PER_L` and posts `fuel_expense`/`cash`. `unload_grain`: validates machine has a tank, destination is a bu-capacity structure, `storageCapacityAvailable` gate, then splits only real onboard lots (tracked via `L-<harvest-order.id>` and `grainTankRemainderOf` lineage) and updates `grainTankBu`.
-- **Scheduler / Night caller.** `createMachinerySystem` Night pass debits burn against reserve (`fuelBurnAgainstReserve`) and pauses orders on dry tank; `applyDeliveryNotices` posts pending fuel arrivals. `machine-capability.ts` refuses binds on full tank.
-- **Persisted state / invariants.** `MachineState.fuelTankL`, `.fuelCapacityL`, `.grainTankBu`, `.grainTankCapacityBu`; yard diesel lots and pending deliveries; `invariants-foundation.ts:335–340` bounds grain tank.
-- **Observation / alert.** `get_machinery_status` publishes `fuelTankL`, `fuelCapacityL`, `fuelReserveL`, `usableFuelL`, `lowFuelReserve`, `combineSettings` — but **not** `grainTankBu`/`grainTankCapacityBu`, and `GRAIN_TANK_FULL` has no alert emitter (C9-TANK-OBS, Medium). Dry-tank refuel path is disclosed via enabling tools.
-- **Ledger / NAV.** Fuel posts `fuel_expense`/`cash`; unload moves lot `storageStructureId` (no cash mint), preserving graded value. No caller price trusted in either path.
-- **Rejection / rollback.** `GRAIN_TANK_EMPTY`, `TANK_CAPACITY` (bin full), `NO_GRAIN_TO_UNLOAD`, `POWER_UNIT_REQUIRED`, `TANK_FULL`, `INSUFFICIENT_FUNDS` — all specific and non-destructive.
+- **C9-02 (High):** leftover grain above the 420 bu tank cannot be unloaded.
+- **C9-04 (High):** the tank does not bound a harvest pass.
+- **C9-07 (Medium):** the tank is hidden from every readout.
+- **C9-08 (Medium):** no truck destination for `unload_grain`.
 
-## Source-verified arithmetic
+## Status
 
-- Full tank 700 L at 45 L/h ≈ 15.6 operating hours before refuel (5 L reserve → ~15.4 h usable), before terrain/calibration/quality uplifts.
-- Grain tank 420 bu buffers longer than the class-7 (350 bu), but the fill level is only discoverable through a rejected bind (C9-TANK-OBS).
-
-Back to the [pack index](README.md).
+- Fuel/refuel/pricing/gates and integer discipline: **source-verified**.
+- Grain tank chain: **partially functional** (C9-02, C9-04, C9-07, C9-08).
+- Runtime: not probed.

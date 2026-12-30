@@ -1,98 +1,60 @@
-# Stage 8 — Settlement and evidence
+# Settlement and evidence
 
-Question: does a fixed-seed season show the value actually landing in cash, receivables, NAV or
-buyer standing, or is the mechanic cosmetic?
+## Scope
 
-## Scope note
+Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-A full 365-day scored season was **not run** in this audit: the operator restricts compute to
-lightweight targeted probes. Instead the exact settlement functions were driven on seed 1 through
-(a) the play CLI's real dispatcher session and (b) direct engine probes with an injected grain lot.
-That is the fixed-seed evidence form the prompt allows, and it exercises the same functions
-`createMarketSystem` calls every phase.
+## Probe setup
 
-## Probe 1 — dispatcher signing probe (seed 1, play CLI)
+- Seed `1`, canonical opening, spatial grid disabled (as in comparable sales probes).
+- 365 days / 1,460 ticks advanced through the engine's real `markets` tick system (`createMarketSystem` → `settleDueForwardContracts`), the same system the standard tick set injects.
+- All reads/signs/settlements observed through the dispatcher (`invokeTool`): `get_market_offers`, `get_observation`, `sign_marketing_contract`, `price_hta`, `get_contract_terms`, `get_contract_settlement`.
+- Seven contracts signed on day 120 at spot 495 (corn) / 1,193 (soybean); fresh lots injected on each delivery day to avoid storage decay.
 
-```
-bun src/farmbench/cli.ts play --seed 1 --script /tmp/opencode/probe-contracts.txt
-```
+## Final 365-day outcomes
 
-Observed:
-- cash 10,000,000 → 9,999,250 after signing forward + hta + basis + min_price (750c = min-price fee);
-- `FWD-0-1-0001` forward @481; `FWD-0-1-0002` hta @460 (`pricingVariant: hta`);
-  `FWD-0-1-0003` basis @460 basis 10; `FWD-0-1-0004` min_price @500;
-- caller `priceCents: 999` → `VALIDATION_ERROR` (engine-set prices);
-- `price_hta FWD-0-1-0002` → `htaPriced: true`; second call → `VALIDATION_ERROR` already priced.
+| Metric | Value |
+|---|---|
+| Final day | 365 |
+| Cash | 10,696,688c |
+| Receivables | 0 (deferred-pay receivable created at day 162, collected day 200) |
+| NAV (holding) | 23,053,058c |
+| Buyer `spot_elevator` standing | score 50 → 60, defaults 0, lastReason "sale settled" |
+| Contracts settled / defaulted / open | 5 settled, 1 defaulted, 1 pending→settled (deferred pay) |
 
-## Probe 2 — dispatcher exit probe (seed 1, play CLI)
+Contract results (all from `get_contract_settlement` and the persisted receipts):
 
-```
-sign_marketing_contract {corn, spot_elevator, 100 bu, forward, day 2}
-cancel_forward_contract {contractId: FWD-0-1-0001}
-```
+| Contract | Variant | Delivered | Shortfall | Settlement | Outcome |
+|---|---|---|---|---|---|
+| `FWD-0-120-0001` | forward | 400 | 0 | 206,800 | settled at locked 517 |
+| `FWD-0-120-0002` | hta | 400 | 0 | 190,000 | settled at locked 474 (standing-adjusted to 475) |
+| `FWD-0-120-0003` | basis(+20) | 400 | 0 | 187,600 | settled at spot 447 + 20 |
+| `FWD-0-120-0004` | min_price(467) | 400 | 0 | 188,000 | floor bound against spot 453 |
+| `FWD-0-120-0005` | forward, maxMoisture 16 | 0 | 0 | 0 | 400 bu moisture-rejected, excused |
+| `FWD-0-120-0006` | forward shortfall | 194 | 400 | −223,536 | defaulted, 465,600c buyback |
+| `FWD-0-120-0007` | deferred_pay | 373.27 | 0 | 152,226 | receivable → cash on day 200 |
 
-Observed: `{"ok":false,"code":"VALIDATION_ERROR","data":{"tool":"cancel_forward_contract",
-"reason":"INVARIANT_VIOLATION","message":"forward contract FWD-0-1-0001 is invalid"}}`, and
-`get_contract_terms` still shows status `open`. `cancel_forward_terms` writes status `cancelled`
-(`marketing-plan.ts#cancelledForwardTerms`), which `invariants.ts#assertMarket` does not accept
-(only open/pending_payment/settled/defaulted, lines 1805–1807). `claim_force_majeure` writes
-`relieved` (`advanced-systems.ts` lines 2006–2009) and fails the same way by the same chain; it was
-not run because it needs filed force-majeure evidence.
+## Does the value land?
 
-## Probe 3 — engine settlement probe (seed 1)
+- **Cash:** yes — `crop_sales` credits and `cash` debits appear in the journal for every delivered variant; every fee and delivery posting is balanced.
+- **Receivables:** yes — the deferred-pay delivery credited `receivables` and settled to cash after the payment day; final `receivablesCents = 0`.
+- **NAV:** yes — `computeNav` reflects the cash and remaining inventory; the mechanical share of the year moved NAV via real ledger postings, not a cosmetic label.
+- **Buyer standing:** yes — 50 → 60 from five completed sales; standing feeds the settlement multiplier (and the shortfall adder).
+- **Not reachable:** buyer default (`buyer_default:` marker has no public writer, documented in `lat.md/marketing-channels.md`).
 
-Script `/tmp/opencode/probe-settlement.ts` (run with `bun`), abbreviated to the load-bearing calls:
+## Overall verdict
 
-```ts
-const run = await createRun({ seed: '1' });
-const base = run.state;
-const lot = (id, quantity, moisturePct = 14) => ({ id, productId: 'corn', quantity,
-  unit: 'bu', valueCents: Math.round(quantity * 460), moisturePct, grade: 'US No. 1' });
+**Conditionally agent-ready.** The four variants and their fee/penalty mechanics are live, settle to real cash/receivables and drive NAV and standing. The gaps are discovery and reporting:
 
-// per variant: sign 100 bu, optionally price_hta, move corn 460 -> 600, settle
-let state = { ...base, inventory: [...base.inventory, lot('L-900', 200)] };
-state = signForwardContract(state, { cropId: 'corn', buyer: 'spot_elevator', quantity: 100,
-  unit: 'bu', basePriceCentsPerUnit: 460, deliveryDay: 1, deliverySlot: 'morning', type }).state;
-state = setCornPrice(state, 600);
-const settled = settleDueForwardContracts(state, state.clock);
-assertStateInvariants(settled); // PASS for forward/hta/priced hta/basis/min_price
-```
+1. No pre-sign visibility of the four variants or the fee bands (F-02) and the observation contract slice is dead-coded (F-01).
+2. The contract-delivery deadline points at the wrong tool (F-03).
+3. Minimum-price fee bands overstate the capped charge (F-04).
+4. "Locked" prices are still standing/grade adjusted (F-05).
+5. Severe-moisture lots become shortfall rather than moisture-rejected (F-06).
 
-Observed (one row per case):
+An agent that already knows the tool descriptions can run this price-locked farm and have it settle correctly; an agent relying only on observation cannot discover the option set.
 
-```
-forward   (market 460->600): cash +48,100  settled price 481  invariants PASS
-hta       (unpriced):       cash +60,000  settled price 600  invariants PASS
-hta       (priced):         cash +46,000  settled price 460  invariants PASS
-basis     (+10):            cash +61,000  settled price 610  invariants PASS
-min_price (floor 500):      cash +59,250 net (60,000 - 750 fee)   invariants PASS
-maxMoisturePct 15 vs 20%:    delivered 0, shortfall 0, status settled
-                            invariants THROW "forward contract FWD-0-1-0001 is invalid"
-shortfall 60 bu:            cash -9,260; LIEN 28,500; marker buyer_default:FWD-0-1-0001;
-                            invariants PASS
-deferred_pay 40/100 then payment day 2:
-                            "Deferred payment received (buyer default haircut 9200c)";
-                            blacklist ["spot_elevator"]; invariants PASS
-status cancelled:           invariants THROW "forward contract FWD-0-1-0001 is invalid"
-```
+## Status
 
-Probe 4 (with `catalog.grainHandling`): wet 200 bu @20% against 100 bu → PASS; wet 40 bu @20%
-against 100 bu → `delivered 37.3, shrink 2.7, shortfall 60`, invariants THROW.
-
-## What this shows
-
-- **Real:** variant pricing (locked/spot/spread/floor), one-shot HTA lock, the min-price fee, cash
-  posting, receivables for deferred pay, and the buyback amount.
-- **Cosmetic or broken:** HTA and basis lock fees (never posted), the buyback lien (never read),
-  moisture-spec excusal (invalid state), wet shortfall (invalid state), contract cancel/relief
-  (uncommittable), and the deferred-pay "buyer default" (triggered by the farm's own shortfall).
-- **Scenario-level coverage gap:** the v6 persona lens for this scenario
-  (`src/farmbench/runner/lifecycle-drivers-environmental.ts` line 1339) is a `marketLens` on
-  `market.corn contract price` (550 vs 300) with labels `min-price-held`/`min-price-breached`; it
-  does not sign, deliver or settle a contract. Its runner
-  `src/farmbench/runner/scenario-library.ts#runV6PersonaCounterfactuals` is called only from
-  `tests/unit/v6-counterfactual-docs.test.ts`, so no production path exercises it.
-
-Verdict: the narrow clean-delivery loop transmits real value, but the full persona loop
-(sign → price → deliver conforming/wet → shortfall → exit) does not survive a season at
-`NOT-READY`.
+- Evidence class: `runtime-probed` (seed 1, 365 days) + `source-verified`.
+- Outcome: **conditional pass** — economics real, discovery incomplete.

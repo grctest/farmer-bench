@@ -1,37 +1,39 @@
 # Stage 5 — Volume, energy and stage weights
 
-Verdict: **Fully functional**. **source-verified**.
+## Result
 
-## Persona
-
-Seed `7`, ruleset `standard`, pivot farm, 365-day horizon. Runtime not re-probed.
+**Functional.** Each calculation is a single exported authority with live callers; the numbers
+match the prompt except for the pump-efficiency divisor (which is applied to energy and therefore
+also to the tariff, see RS-08).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Verdict |
+| Check | Source symbol | Verdict | Evidence |
 |---|---|---|---|
-| `LITRES_PER_ACRE_MM = 4,046.8564224` | `water-rights.ts:88` | source-verified | pass |
-| `irrigationVolumeLitres` converts depth and rejects negative | `:862-869` | source-verified | pass |
-| `wellCapacityMm = cap×1440×condition/100×availability/(acres×L/acre-mm)` | `:366-384` | source-verified | pass |
-| `irrigationEnergyKwh` divides by efficiency clamped 0.05..1 | `:873-889` | source-verified | pass |
-| surface 11¢ / reclaimed 10¢ / else 12¢ per kWh | `:1920-1932`; `water.ts:452-460` | source-verified | pass |
-| stage weights (corn flowering 1.5, grain fill 1.25; soybean grain fill 1.4; planted/emergence 0.7) | `:911-941` | source-verified | pass |
-| persisted field water and energy cash actually change | `:1888-1993`, `:2072-2089` | source-verified | pass |
+| Litres per acre-mm | `engine/water-rights.ts#LITRES_PER_ACRE_MM` | pass | `4_046.8564224` |
+| Volume | `#irrigationVolumeLitres` | pass | `mm × acres × LITRES_PER_ACRE_MM`; rejects negative depth/acres |
+| Well capacity mm | `#wellCapacityMm` | pass | `capacityLpm × 1440 × condition/100 × availability / (acres × LITRES_PER_ACRE_MM)` |
+| Pumping energy | `#irrigationEnergyKwh` | pass | `volumeMl × energyKwhPerMl / clamp(pumpEff, 0.05, 1)` |
+| Energy cost | `#irrigationEnergyCostCents` | pass | `round(kwh × price)`; safe-integer; accepts caller price only from persisted tariff |
+| Tariff | `applyIrrigateCompletion` | pass | `right.energyCostCentsPerKwh ?? (surface → 11, reclaimed → 10, else 12)`; `buy_water_right` stores the catalog 11 |
+| Stage weight table | `#IRRIGATION_STAGE_WEIGHTS` / `#irrigationStageWeight` | pass | corn `flowering` 1.5, `grain_fill` 1.25; soybean `grain_fill` 1.4; `planted`/`emergence` 0.7; `mature`/`failed` 0.5 |
+| Window advice | `#irrigationWindowAdvice` | pass | weight, `inPeakWindow`, `peakStages`, `stageWeights`; published on `get_water_status` field rows and `fieldWaterBudgetView` |
+| Weight reaches state | `applyIrrigateCompletion` | pass | `deliveryFactor = stageWeight × uniformityFactor × setback.efficacyFactor`; `effectiveMm` is added to `field.soil.waterMm` and zone water |
+| Charged volume | `applyIrrigateCompletion` | pass | `volumeMl`/`energyKwh`/`costCents` are metered from `appliedMm` (pre-weight), appended to `water.irrigationEvents`, and `right.usedMl` increments by `volumeMl` |
+| Integer cents | `irrigationEnergyCostCents` + `IRRIGATION_EVENT.costCents` | pass | whole safe-integer cents; `assertWater` enforces `Number.isSafeInteger(costCents) && costCents >= 0` |
+| Integer litres | `usedMl` | partial | `usedMl` and `volumeMl` are floats (invariant only requires finite non-negative); see RS-12 |
 
-## Complete trace
+## Arithmetic worked example (source-derived)
 
-- **Exposed.** No dedicated tool for the math; `irrigate_field`/`schedule_irrigation` accept depth and expose `get_water_status.projectedEnergyCostCents` as an advisory estimate (`water.ts:261-273`, labelled `projectedEnergyAdvisory: true`).
-- **Reachable.** Settlement runs when an irrigate work order completes via the scheduler; `applyIrrigateCompletion` (`water-rights.ts:1726-2090`) is called from crop-completion with `effectData.kind === 'irrigate_field'`.
-- **Executed.** Volume `irrigationVolumeLitres(appliedMm, order.acres)` → `volumeMl` (`:1911-1912`); energy `irrigationEnergyKwh` (`:1913-1917`); cost `irrigationEnergyCostCents` with `electricityCentsPerKwh = right.energyCostCentsPerKwh ?? (surface 11 / reclaimed 10 / 12)` (`:1920-1932`). The surface right purchased through the tool carries the catalog `11` from `water.ts:454`, so the fallback literal is only for legacy rights.
-- **Effective.** Permit `usedMl` increases by `volumeMl` and an `IrrigationEventState` records `volumeMl/energyKwh/costCents` (`:1933-1956`). Soil water gains `effectiveMm = appliedMm × stageWeight × uniformityFactor × setback.efficacyFactor × variableIrrigationFactor` (`:1857-1904`), capped at field capacity; excess is `wastedWaterMm` (`:1905-1910`). Cash decrements by `costCents` and a `utilities debit / cash credit` ledger pair posts once (`:2072-2089`).
-- **Observable and recoverable.** Notices disclose capacity clamping (`IRRIGATION_CAPACITY_CLAMPED`, `:1820-1841`), over-application (`:2013-2029`) and ignored caller inputs (`:2030-2051`); `irrigationWindowAdvice` publishes weight/in-peak/peak stages (`water-rights.ts:957-979`) via `get_field_status` and `get_water_status`.
-- **Settled and durable.** Water state and field soil are persisted; `assertWater` validates event cost is a safe non-negative integer (`invariants-sensing-marketing-water.ts:414-427`); `assertSummaryInvariants` runs each tick (`tick.ts:109`).
-- **Repeatable and economical.** Per-pass costs are bounded and integer; reapplying the same work order is suppressed by dispatcher idempotency (`dispatcher.ts:921-962`) and per-event ids `IRR-<order.id>`.
+Corn, 40 ac, requested `mm = 20` at flowering (`stageWeight 1.5`), uniformity 100 %, no setback:
 
-## Exact source symbols
+- `volumeMl = 20 × 40 × 4046.856 / 1e6 = 3.2375 ML`
+- `energyKwh = 3.2375 × 0.9 / 0.65 = 4.483 kWh`
+- `costCents = round(4.483 × 11) = 49 ¢`
+- `deliveryFactor = 1.5 → effectiveMm = 30 mm` delivered to `soil.waterMm` (clamped to field capacity)
+- `wastedWaterMm` recorded and an `IRRIGATION_OVERAPPLICATION` notice if it exceeds field capacity.
 
-`engine/water-rights.ts#irrigationVolumeLitres/#wellCapacityMm/#irrigationEnergyKwh/#irrigationEnergyCostCents/#IRRIGATION_STAGE_WEIGHTS/#irrigationStageWeight/#irrigationWindowAdvice/#applyIrrigateCompletion` · `tools/registry/water.ts#waterToolEntries (projected energy)`.
+## Findings referenced
 
-## Gaps
-
-None specific. Note the economic caveat RS-04: energy is small relative to the purchase price.
+- RS-08 (Low) — observation tariff omits the pump-efficiency divisor.
+- RS-12 (Low) — float litres in `usedMl`/`volumeMl`.

@@ -1,96 +1,36 @@
-# Stage 2 · Product existence
+# 02 — Product existence
 
-**Lens question:** is every documented animal product in the catalog and
-reachable by a public sale tool? A documented-but-missing product is a finding.
+Verify each documented wool, fish and carcass product is in the catalog and reachable by a public sale tool; a documented-but-missing product is a finding.
 
-## The product map
+## Catalog facts (`source-verified`)
 
-Catalogued livestock products (`src/farmbench/catalog/data/products/livestock.json`)
-and the species that produce them (`animals.json`):
+`src/farmbench/catalog/data/products/livestock.json` contains these animal products relevant to the lens:
 
-| Product | Catalog price | Species / source | Public sale tool(s) |
-|---------|---------------|------------------|---------------------|
-| `wool` | 113 c/lb | sheep | `sell_product`, `sell_direct` |
-| `lamb` | 180 c/lb | sheep | `sell_product`, `sell_direct`, `send_to_processing` |
-| `pork` | 75 c/lb (live) | swine | `sell_product`, `sell_direct`, `send_to_processing` |
-| `graded-carcass` | 210 c/lb | feedlot | `process_livestock`→`sell_product`, `send_to_processing` |
-| `meat-chicken` | 130 c/lb | broiler | `process_livestock`→`sell_product`, `send_to_processing` |
-| `cull-cow` | 140,000 c/head | dairy, beef | `process_livestock`→`sell_product`, `send_to_processing`, `cull_livestock` |
-| `spent-hens` | 150 c/head | layer | `process_livestock`→`sell_product`, `send_to_processing` |
-| `honey_extracted` | 500 c/lb | apiary | `sell_product`, `sell_direct` |
-| `milk` | 42 c/lb | dairy | `sell_product` |
-| `eggs` | 320 c/dozen | layer | `sell_product` |
-| `fish` | **not in the product catalog** | fish pond | `sell_fish` only |
+| Product | Base price | Unit | Source herd species | Public sale route |
+|---|---|---|---|---|
+| `wool` | 113c | lb | sheep | `sell_product` → `sellLivestockProduct` |
+| `lamb` | 180c | lb | sheep | `sell_product` (from `process_livestock`) |
+| `pork` | 75c | lb | swine | `sell_product` (from `process_livestock` / `send_to_processing`) |
+| `graded-carcass` | 210c | lb | feedlot | `sell_product` |
+| `meat-chicken` | 130c | lb | broiler | `sell_product` |
+| `cull-cow` | 140,000c | head | dairy_cow / beef_cow_calf | `sell_product` |
+| `beef-calf` | 150,000c | head | beef_cow_calf | `sell_product` |
+| `spent-hens` | 150c | head | layer | `sell_product` |
+| `piglet` | 5,000c | head | swine | `sell_product` |
 
-Every product named by a species row resolves except `pollination` (a service,
-not a good) and `fish`.
+Animal catalog `products` arrays agree: `sheep: [lamb, wool, manure]`, `swine: [pork, piglet, manure]`, `feedlot: [graded-carcass, manure]`, `broiler: [meat-chicken, manure]`, `layer: [eggs, spent-hens, manure]`, `beef_cow_calf: [beef-calf, cull-cow, manure]`, `dairy_cow: [milk, beef-calf, cull-cow, manure]`.
 
-## What works
+**Fish is absent from the product catalog and the animal catalog.** It exists only as an aquaculture output (`speciesForLivestockProduct` has no `fish` case; `products/livestock.json` has no `fish` row; `animals.json` has no `fish` entry). `lat.md/marketing-channels.md:155-157` documents the separate provisional price authority (`fish-cents-per-lb = 500`) and `lat.md/livestock-systems.md:131` documents `sellFish` as the sole outlet.
 
-- Wool, lamb, pork, graded-carcass, meat-chicken, cull-cow and spent-hens all
-  have catalog rows and at least one registered sale tool.
-- `sell_product` rejects an unknown product with `UNKNOWN_ID`
-  (registry-livestock-sales.ts:534) rather than settling cash for nothing.
-- The sole fish outlet is registered and phase-available (`sell_fish`,
-  crop-animal-expansion.ts:660, phase `M/A/E`).
+## Seed-1 probe results (`runtime-probed`)
 
-## What is broken or missing
+- `sell_product { product: "fish", quantity: 1 }` → **`NOT_FOUND`** (`rawCode: UNKNOWN_ID`), because `sellLivestockProduct` requires a catalog livestock product with a species mapping.
+- `sell_fish { quantityLb }` settles fish lots and is the documented sole lawful outlet (`crop-animal-expansion.ts:684`).
+- All catalogued animal products listed above are accepted by `sellLivestockProduct`; the unsaleable-by-species guard (`isMappedLivestockProduct`) rejects any catalogued livestock product without a source species.
+- `get_fish_pond_status` (`economics`) publishes `gradeMultipliers: {A:1.1, B:1, C:0.85}` and the provisional price, so the fish lane is discoverable from the fish tools even though it is invisible to the catalog product list.
 
-### F-07 (medium) · `fish` is not a catalog product; only a bespoke outlet can sell it
+## Verdict
 
-`fish` has no row in any product catalog:
+**Only partly satisfied.** Every documented carcass/wool product is catalogued and reachable via `sell_product`; **fish is catalog-absent** and unreachable through `sell_product`. The fish enterprise is reachable only if the agent already knows the five fish tools. Recommend either adding a `fish` catalog row (with a fish-by-species exemption like `honey_extracted`) or publishing the fish lane in a catalog/tool-discovery listing.
 
-```
-grep -rn '"id": "fish"' src/farmbench/catalog/data/  -> no output
-```
-
-Consequences traced through live callers:
-- `sell_product` looks the product up in the catalog and returns `UNKNOWN_ID`
-  for fish (registry-livestock-sales.ts:531-536).
-- `speciesForLivestockProduct('fish')` returns `null`
-  (registry-livestock-sales.ts:143-170), so `sell_direct` does not treat a fish
-  lot as a livestock product and routes it down the crop path, where the market
-  price is 0.
-- Fish lots therefore have no welfare multiplier, no certification stage and no
-  buyer-standing effect; the only settlement is `sellFish` → `sell_fish`
-  (animal-enterprises.ts:1548, crop-animal-expansion.ts:660).
-- The price authority is the provisional register row `fish-cents-per-lb`
-  (catalog/provisional.ts:829) plus the `FISH_CENTS_PER_LB` fallback, not the
-  product catalog.
-
-**Fix:** add a `fish` product row (category `livestock`, `lb`, 500 cents) to
-`catalog/data/products/livestock.json`, extend `speciesForLivestockProduct` or
-`NON_ANIMAL_LIVESTOCK_PRODUCTS` for it, and keep `sell_fish` as the pond-specific
-outlet or fold it into `sell_product`.
-
-### F-09 (medium) · `sell_product` is gated on a live herd, not on product inventory
-
-`src/farmbench/tools/registry.ts#LIVESTOCK_ONLY_TOOLS` (line 1041) contains
-`sell_product` and `send_to_processing`; `availableToolsForState` (line 1054)
-admits them only when `hasDomain(state, 'livestock')` (a non-empty herd) or, for
-`sell_product`, value-added inventory.
-
-Seed-1 probe over `availableToolsForState`:
-
-```
-with opening herd: [sell_product, send_to_processing, sell_direct, shear_wool, sell_fish]
-no herds:          [sell_direct, shear_wool, sell_fish]
-wool lot, no herds:[sell_direct, shear_wool, sell_fish]
-```
-
-A wool (or honey) lot outlives its herd, but the primary product outlet disappears;
-only `sell_direct` remains, and only for a direct channel. `shear_wool` stays
-advertised with no herd at all.
-
-**Fix:** admit `sell_product` when any livestock-product inventory lot exists,
-not only when a herd or value-added line does.
-
-## Evidence
-
-- `src/farmbench/catalog/data/products/livestock.json` (wool row line 83),
-  `src/farmbench/catalog/data/animals/animals.json`
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`,
-  `#speciesForLivestockProduct`, `#NON_ANIMAL_LIVESTOCK_PRODUCTS`
-- `src/farmbench/engine/animal-enterprises.ts#CULL_PRODUCT_BY_SPECIES`
-- `src/farmbench/tools/registry.ts#LIVESTOCK_ONLY_TOOLS`, `#availableToolsForState`
-- Probe: seed 1, `/tmp/opencode/probe-availability.ts`.
+Evidence class: `source-verified` + `runtime-probed` (fixed seed `1`).

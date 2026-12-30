@@ -1,35 +1,46 @@
-# Stage 12 — Resale, auction and NAV
+# 12 — Resale, auction and NAV
 
-**Stage verdict: Partially functional** (auction/resale/NAV read one condition truth and post once; the used acquisition mints an undervalued NAV basis — FC-USED-NAV).
+## Verdict for this stage
+
+**Fully functional** on the source path.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| `resaleValueAtCondition` prices from persisted condition | source-verified | `machinery.ts#resaleValueAtCondition` (506) = full-condition basis × condition; hours/age are the separate `realisticResaleValueCents` (580) authority (documented split, not a defect) |
-| `auctionRealisedGrossCents` applies fees, depreciation floor and noise | source-verified | `machinery.ts#auctionRealisedGrossCents` (1954): book × condition × hours × age-floor × seeded noise; `#auctionHammerWithReserve` (2033); `auctionSettlement` applies 3% commission + flat 15,000c transport |
-| Private sale, auction and relist consume the same condition truth | source-verified | `tools/registry/machinery.ts#sell_machine` (1460) quotes `machineSaleQuoteCents`/`realisticResaleValueCents`; `machinery-auction.ts#auctionToolEntries` list/settle/relist pass `bookCents = fullConditionValueCents(machine)`; relist posts the 7,500c fee once |
-| `postLedgerEntry` posts cash and inventory once | source-verified | `ledger.ts#postLedgerEntry` balanced entries + once-key; `sellMachine` removes the asset with `cashAlreadyPosted` so no double cash |
-| `computeNav` counts either asset or proceeds, never both | source-verified | `scoring.ts:780–783` sums `machine.resaleValueCents` only for machines still in `state.machinery.machines`; a sale removes the machine, so proceeds appear via cash only |
-| Used NAV basis is materially below cash paid | source-verified arithmetic | stage 2 arithmetic (184,875c vs 450,000c) |
+| Check | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Condition-based resale | `machinery.ts#resaleValueAtCondition` (line 493) | `fullConditionValue · condition/100` | source-verified |
+| Full-condition basis | `assetFullConditionValueCents` / `fullConditionValueCents` | stable stamped basis; no compounding repair | source-verified |
+| Realistic quote | `realisticResaleValueCents` / `machineSaleQuoteCents` | condition once, hours/age wear, 25 % used haircut | source-verified |
+| Auction hammer | `machinery.ts#auctionRealisedGrossCents` (line 2058) | book × condition × hours × age × noise, `machinery.auction` stream | source-verified |
+| Reserve | `auctionMeetsReserve` | gross must clear reserve | source-verified |
+| Fees | `AUCTION_COMMISSION_RATE 0.03`, `AUCTION_TRANSPORT_CENTS 15000` | `auctionSettlement` | source-verified |
+| Relist cost | `AUCTION_RELIST_COST_CENTS 7500`; once-keyed | failed-sale fee once | source-verified |
+| Private sale | `sell_machine` tool | uses `machineSaleQuoteCents`; caller price ignored | source-verified |
+| Lease barred | auction/sell handlers | `leased` machines cannot be auctioned/sold | source-verified |
+| Cash once | `applyEffects` / `sellMachine` (`cashAlreadyPosted`) | single cash leg | source-verified |
+| NAV | `scoring.ts#computeNav` (line 1141) | machinery bucket from persisted `resaleValueCents`; no double-count with proceeds | source-verified |
+| Post-sale removal | `sellMachine` / `closeMachineAuctionListings` | asset removed, attachments detached | source-verified |
+| Invariants | `state/invariants.ts#assertStateInvariants` | runs post-invoke in `runner/dispatcher.ts:1660` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and exact schema.** `sell_machine`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction`, `get_machinery_status` (resale quotes/cost basis), `get_nav_breakdown`.
-- **Registration and availability predicate.** Auction tools are provider-admitted machinery tools; a leased machine is barred from sale/auction by the lease-expiry/repossession gate (`machineCapabilityVerdict` and `repossessExpiredLeases`).
-- **Handler → engine mutation.** `sell_machine` computes the sale quote from `realisticResaleValueCents`, applies `auctionSettlement` (commission/transport), posts a balanced cash/equipment/income-or-loss ledger entry, closes any open listing, removes the machine; auction settle only succeeds when `auctionHammerWithReserve.reserveMet`; failed reserve marks `not_sold` and stamps `relistCostCents`.
-- **Scheduler/Night caller.** No scheduler caller for sale; Night repossesses expired leases and publishes resale/depreciation views; scoring reads persisted state at run end.
-- **Persisted state and invariants.** `state.machinery.machines`, `finance.cashCents`, `ledger`, `programsState.applications` listing markers; `assertStateInvariants` post-invoke.
-- **Observation/alert.** `get_machinery_status` shows `conditionAtResaleCents` and resale quote; `get_nav_breakdown` reconciles the machinery bucket; auction failure/relist emit specific codes.
-- **Ledger/NAV settlement.** One balanced posting per sale; NAV counts the asset while owned and cash proceeds after sale, never both.
-- **Exact source symbols.** `machinery.ts#resaleValueAtCondition`, `#realisticResaleValueCents`, `#machineSaleQuoteCents`, `#auctionRealisedGrossCents`, `#auctionSettlement`, `#auctionHammerWithReserve`, `#USED_MACHINE_SALE_HAIRCUT_PCT`; `tools/registry/machinery.ts#sell_machine`; `tools/registry/machinery-auction.ts#auctionToolEntries`; `scoring.ts:780–783`; `engine/transaction-friction.ts#appraisalResaleCents`.
+1. **Private sale.** `sell_machine` prices from `machineSaleQuoteCents` (condition,
+   hours, age, haircut), credits cash once, removes the machine and detaches its
+   attachment/header references.
+2. **Auction.** `list_machine_auction` stores a listing; `settle_machine_auction`
+   draws the hammer via `auctionRealisedGrossCents` (same valuation authority as
+   NAV, plus seeded market noise), checks the reserve, and posts commission +
+   transport. A failed reserve posts the flat 7500c fee once and allows a relist.
+3. **NAV.** `computeNav` sums `state.machinery.machines` at their persisted
+   `resaleValueCents` (the same condition/hours basis as a direct sale). Once sold,
+   the machine leaves the array and only the cash/inventory remains, so asset and
+   proceeds are never both counted.
 
-## Resolved since prior audit
+## Proposed regression scenarios
 
-- The "stale Critical-absence premise" is **resolved** (single, correctly scoped catalog entry); the prior FC-USED-NAV finding is **still open** and re-derived from current `realisticResaleValueCents` arithmetic.
-
-## Finding in this stage
-
-- **FC-USED-NAV** (Medium): see [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](README.md).
+- **Positive:** a 58-condition, 2000-hour cutter sells for less than a
+  100-condition unit; auction hammer is within the noise band of the book value.
+- **Negative:** a caller-supplied sale price is ignored; a leased unit is refused
+  with `leased kit cannot be auctioned`.
+- **NAV:** after sale, NAV drops by the machine value and cash rises by the net
+  proceeds, no double count.

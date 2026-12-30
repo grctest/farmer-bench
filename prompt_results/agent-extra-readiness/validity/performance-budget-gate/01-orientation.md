@@ -1,40 +1,59 @@
-# Stage 1 - Orientation
+# 01 — Orientation
 
-**Question:** does the agent (or operator) see the budgets and the committed baseline?
+## Scope
+
+Read the calibration/performance and profile docs; does the agent see the
+budgets and committed baseline?
 
 ## What the docs promise
 
-- `lat.md/validity.md` § *Calibration and performance*: `PERFORMANCE_BUDGETS` sets budgets for tick, observation, dispatch and related hot paths; `comparePerformanceProfile` compares against the committed baseline.
-- `lat.md/validity.md` § *Performance profile evidence*: `runPerformanceProfile` pins platform/CPU/load metadata and `comparePerformanceProfile` judges p95 against the committed baseline.
-- `lat.md/scripts-and-tooling.md` § *Calibration and release*: the release workflow runs `validity:gates --collect`, the publication gate, the nightly gate, reference-year, golden, CLI help and a smoke run.
+`lat.md/validity.md#Calibration and performance` publishes:
 
-## What actually exists
+- `PERFORMANCE_BUDGETS` — six wall-clock limits: tick 50 ms, observation 25 ms,
+  dispatch_round 100 ms, provider_day 120,000 ms, catalog_load 2,000 ms,
+  scoring 50 ms (`src/farmbench/validity/performance.ts:42`).
+- `PERFORMANCE_BASELINE` — seven p95 expectations with
+  `toleranceMultiplier: 3` (`src/farmbench/validity/performance.ts:678`).
+- The narrative states the tick number is a "provisional guardrail rather than
+  an achieved time" and that "the measurement is a bench read, not a gate"
+  (`lat.md/validity.md:41`).
 
-| Readout | Where | Reachable by a playing agent? |
-| --- | --- | --- |
-| `PERFORMANCE_BUDGETS` | `src/farmbench/validity/performance.ts#PERFORMANCE_BUDGETS` | No tool or observation exports it |
-| `PERFORMANCE_BASELINE` | `src/farmbench/validity/performance.ts#PERFORMANCE_BASELINE` | No |
-| Profile JSON | `scripts/validity-gates.ts#runProfile` (`--profile`) | No - repo script only |
-| Self-check JSON | `scripts/validity-gates.ts#runSelfCheck` (`--self-check`) | No - repo script only |
-| Collection JSON | `scripts/validity-gates.ts#runCollection` (`--collect`) | No - repo script only |
-| Dashboard perf panel | none: `src/_astro/src/game/release-evidence.ts#NOT_PUBLISHED_RELEASE_EVIDENCE` has no performance row, and no `/api` route serves `performance.ts` | No |
+`lat.md/validity.md#Performance profile evidence` promises that
+`comparePerformanceProfile` judges p95 against the committed baseline, and that
+the parity verdict is "a release-gate input: ... `validity-gates.ts` includes
+it in `publishable`" (`lat.md/validity.md:61`).
 
-The performance module is not even part of the public API: `rg performance src/farmbench/public/*.ts` returns nothing, so `PERFORMANCE_BUDGETS` and `PERFORMANCE_BASELINE` are internal to the repo. The only way to read them is source or the script JSON.
+## What the code and agent surface actually expose
 
-## What works
+- **No gameplay tool or observation carries performance budgets or the
+  committed baseline.** `createRun({seed: "1"})` + `invokeTool(session, "get_validity_status")`
+  returns exactly `gateIds`, `strictGateIds`, `schemaRollout`, `authority`,
+  `catalogProvenance`, and `publicationCommand`. A substring check for
+  `performance` or `budget` on the payload is `false` (runtime probe).
+- `src/farmbench/tools/registry/observe.ts:385` defines `get_validity_status`;
+  it hard-codes the V1–V13 ids and omits `PERFORMANCE_BUDGETS` and
+  `PERFORMANCE_BASELINE` entirely.
+- No other tool mentions performance budgets: a registry search for
+  `performance_budget`, `performance profile`, `PERFORMANCE_BASELINE` returns
+  nothing (`get_worker_performance` and `get_forecast_calibration` are unrelated).
+- The agent can only find the budgets in repository documentation
+  (`lat.md/validity.md`) or by running the developer CLI
+  (`bun run validity:gates -- --self-check` / `--profile`).
 
-- The budgets and the baseline are explicit, typed constants with descriptions, so a reader of the source can see exactly what is budgeted.
-- `--profile` prints a per-label table (`performanceBaselineRows`) with p50, p95, baseline, limit, delta and `within|exceeded|no-baseline`.
-- `--self-check` and `--collect` embed the full `performanceProfile` and the `comparePerformanceProfile` `failures` array in their JSON output.
+## Documentation vs code drift
 
-## What is broken/missing for an agent
+- `lat.md/validity.md:25` says `measureBudget` and `checkBudget` "compare
+  warmup/median samples with `PERFORMANCE_BASELINE`". In code they compare with
+  `PERFORMANCE_BUDGETS` (`src/farmbench/validity/performance.ts:77–130`);
+  `PERFORMANCE_BASELINE` is only consumed by `comparePerformanceProfile*`.
+- `lat.md/validity.md:41` calls the tick measurement "a bench read, not a gate",
+  but `runCollection` folds `performance.pass` into its `publishable` field
+  (`scripts/validity-gates.ts:708–712`), so the budget suite is now a collection
+  gate even though it is not a named V1–V13 gate.
 
-**M-8 (Medium): no agent- or operator-facing surface.** An agent playing a 365-day season through the tool registry cannot see any budget, baseline or profile value; the dashboard release panel has no performance row either. The only consumers are repo scripts run by a developer. The prompt's stage-1 expectation ("does the agent see the budgets and committed baseline?") is therefore answered **no** - the information exists only as source constants and CLI JSON.
+## Status
 
-**L-6 (Low): the profile artifact cannot be pinned.** `PerformanceProfile.generatedAt` is `new Date().toISOString()` (`src/farmbench/validity/performance.ts#runPerformanceProfile`, return block), and `--profile` hashes the whole payload including it (`scripts/validity-gates.ts#runProfile`, `canonicalHash(payload)`). Every run produces a different artifact hash, so an operator cannot compare profiles by artifact hash across runs; only the sample rows are stable.
-
-## Fix
-
-- Publish a read-only `get_validity_status` (or extend `get_observation`) with the budget table, baseline labels/limits and the latest parity verdict, sourced from `src/farmbench/validity/performance.ts#PERFORMANCE_BUDGETS` / `#PERFORMANCE_BASELINE` - do not copy the numbers.
-- Add a performance row to `src/_astro/src/game/release-evidence.ts` and a `/api` route if the values are to be shown in the dashboard.
-- For L-6, either omit `generatedAt` from the hashed payload or expose a `profileHash` over `samples` only, so a profile can be committed and compared.
+- Evidence class: `runtime-probed` (seed-1 dispatcher probe) + `source-verified`
+- Outcome: **partially exposed** — the gate machinery exists in developer
+  scripts, but an AI farmer sees none of the budgets or baseline through the
+  public tool surface. See findings F-05, F-07.

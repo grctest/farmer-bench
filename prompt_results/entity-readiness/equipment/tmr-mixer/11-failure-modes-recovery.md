@@ -1,45 +1,55 @@
-# Stage 11 — Failure modes and recovery
+# 11 — Failure modes and recovery
 
-**Stage verdict: Fully functional**
+## Scope
 
-The enumerated failure modes have specific, non-destructive rejection codes and actionable enabling tools, and no path turns a failed mix into milk, cash or inventory. One low-severity gap: the short-component `INSUFFICIENT_INVENTORY` names no enabling tool.
+Enumerate every TMR-mixer failure mode, and verify each rejection is specific, non-destructive, discloses a next enabling tool, re-binds on retry without double-charging, and never turns a failed mix into milk/cash/inventory.
 
-## Failure matrix
+## Failure-mode matrix
 
-| Failure | Code | Destructive? | Next enabling tool | Source |
+| Failure | Code | Enabling tool / next step | Destructive? | Evidence |
 |---|---|---|---|---|
-| Missing component / short lot | `INSUFFICIENT_INVENTORY` (`missing[]` or `lotId`/`component`) | No — no lot created, no fuel/wear posted | *(none named — TMR-SHORT-COMPONENT-HINT)* | `tools/registry/inputs.ts` lines 676–715 |
-| Out-of-bound composition / grain share | `VALIDATION_ERROR` | No | reason in data | `inputs.ts` lines 733–760 |
-| No capable wagon | `NO_CAPABLE_EQUIPMENT` + repair/service/buy hint | No | `repair_machine` / `schedule_maintenance` / `buy_machine` | `inputs.ts` lines 792–817 |
-| Not delivered / laid up / service overdue / lease expired | `MACHINE_NOT_DELIVERED`, `NO_CAPABLE_EQUIPMENT` | No | `get_machinery_status`, `schedule_maintenance`, `buy_machine` | `inputs.ts` lines 830–888 |
-| Frozen/soaked feed or bad pad (not forced) | `FEED_FROZEN`, `FEED_SOAKED`, `PAD_UNTRAFFICABLE` | No | `mix_tmr` (retry with `trafficOverride` or correct conditions) | `inputs.ts` lines 926–946 |
-| Empty fuel / reserve | `FUEL_RESERVE_LOW` | No — no fuel charged, no ration | `refuel` (but see TMR-TANK-FUEL — the enabling tool refuses the wagon) | `inputs.ts` lines 980–992 |
-| Calibration overdue | `OK` with `calibrationDebitPct` + `CALIBRATION_STATUS` notice | No (priced consequence) | `calibrate_equipment` via `calibrate` | `inputs.ts` lines 1044–1058 |
-| Breakdown / repair pending | `NO_CAPABLE_EQUIPMENT` / `REPAIR_ALREADY_PENDING` | No | `repair_machine` | `inputs.ts` 841–855; `machinery-repair.ts` 128–137 |
-| Cold-start refusal (work orders) | `COLD_START_REFUSED` / `FUEL_EMPTY` | No | `refuel` | `machine-capability.ts` 270–304 |
-| Rejected repair (skill, parts, cash, pending) | `INSUFFICIENT_SKILL`, `PARTS_UNAVAILABLE`, `INSUFFICIENT_CASH`, `REPAIR_ALREADY_PENDING` | No cash/condition change | `manage_workforce`, `borrow_operating_line` | `machinery-repair.ts` 128–350 |
-| Failed auction / reserve | `not_sold` + one 7,500¢ relist fee | No partial sale | `relist_machine_auction` | `machinery-auction.ts` 235–285 |
-| Invariant violation | `VALIDATION_ERROR` `INVARIANT_VIOLATION` | Post-invoke state rejected | specific rejection | `runner/dispatcher.ts` 1618–1635 |
+| Missing component | `INSUFFICIENT_INVENTORY` (`missing`) | none supplied | no mutation | source-verified |
+| Short/empty component lot | `INSUFFICIENT_INVENTORY` (`lotId`, `component`) | none supplied | no mutation | source-verified |
+| Bad share ratios | `VALIDATION_ERROR` | none needed | no mutation | source-verified |
+| No wagon / wrong wagon | `NO_CAPABLE_EQUIPMENT` | `repair_machine` / `schedule_maintenance` / `buy_machine` | no mutation | source-verified |
+| Wagon not delivered | `MACHINE_NOT_DELIVERED` | `get_machinery_status` | no mutation | source-verified |
+| Grounded / broken wagon | `NO_CAPABLE_EQUIPMENT` | `repair_machine` | no mutation | source-verified |
+| Laid-up wagon | `NO_CAPABLE_EQUIPMENT` | `get_machinery_status` (should be `unlay_machine` / `draw_machine_from_layup`) | no mutation | source-verified |
+| Service overdue | `NO_CAPABLE_EQUIPMENT` | `schedule_maintenance` | no mutation | source-verified |
+| Lease expired | `NO_CAPABLE_EQUIPMENT` | `buy_machine` | no mutation | source-verified |
+| Frozen silage / soaked hay | `FEED_FROZEN` / `FEED_SOAKED` | `mix_tmr` | no mutation | source-verified |
+| Muddy/frozen pad | `PAD_UNTRAFFICABLE` | `mix_tmr` | no mutation | source-verified |
+| Fuel at reserve | `FUEL_RESERVE_LOW` | `refuel` → **refuses** `POWER_UNIT_REQUIRED` | no mutation | source-verified (TMR-F01) |
+| Cold-start failure | **does not exist** | — | — | source-verified (TMR-F04) |
+| Repair refused (cash/parts/skill) | `INSUFFICIENT_CASH`, `PARTS_UNAVAILABLE`, `INSUFFICIENT_SKILL`, `NO_OPERATOR`, `OPERATOR_EXHAUSTED` | named per code | no mutation | source-verified |
+| Repair replay | `ALREADY_SETTLED` / `REPAIR_ALREADY_PENDING` | wait for `readyTick` | no mutation | source-verified |
+| Failed auction | `not_sold` + 7,500 c once | `relist_machine_auction` | one fee only | source-verified |
 
-## Complete trace notes
+## Trace
 
-- **Retry rebinds without double charge:** `mix_tmr` is idempotent per successful call (it creates a new lot id from `ledger.postings.length`), and rejected calls return the original `state` object. Repair uses `repairLedgerOnceKey`; auction uses status guards and `relistCostCents` stamping.
-- **No failed mix → milk/cash/inventory:** all refusals return the input `state` unchanged; the `tmr-ration` lot and herd `fedTMRUntil` stamp are only written on `OK`; the fuel/wear ledger is only posted on `OK`.
-- **Observation:** `buildObservation` (tmrMixing, enabling hints), `get_machinery_status`, repair quotes and auction readouts disclose prerequisites; alerts name enabling tools.
+Every branch in `mix_tmr` returns `{ state, code, data }` **without writing** until after the fuel check, so a failed mix never becomes milk, cash or inventory. The only state write before a condition refusal is the in-memory weather gathering.
 
-## Evidence matrix
+The retry paths that cost money are:
+- `mix_tmr` retry after conditions fixed: re-validates and charges fuel/wear once.
+- `repair_machine` retry: blocked by `REPAIR_ALREADY_PENDING` or the settlement once-key.
+- `settle_machine_auction` on `not_sold`: refused until relisted; the 7,500 c fee is posted once.
 
-| Claim | Class | Result |
-|---|---|---|
-| Every enumerated rejection is specific and non-destructive | source-verified | Pass |
-| Retry does not double charge | source-verified | Pass |
-| No failed mix becomes milk/cash/inventory | source-verified | Pass |
-| Short-component rejection names an enabling tool | source-verified | **Fail** — TMR-SHORT-COMPONENT-HINT (Low) |
-| Empty-fuel enabling tool actually works for the wagon | source-verified | **Fail** — TMR-TANK-FUEL (High) |
+## Specificity / recovery gaps
 
-## Stage findings
+1. **Fuel dead-end (High, TMR-F01)** — the only named recovery is `refuel`, which refuses the wagon.
+2. **Missing component (Low, TMR-F11)** — no `enablingTool` and no available kg in the response.
+3. **Laid-up wagon (Low, TMR-F12)** — hint is a read tool.
+4. **Cold start (Medium, TMR-F04)** — no failure exists, so no recovery path.
+5. **Caller-declared conditions (High, TMR-F02)** — omitting flags avoids every rejection with no consequence.
 
-- **TMR-SHORT-COMPONENT-HINT (Low, Open)** — component-short `INSUFFICIENT_INVENTORY` lacks `enablingTool`.
-- **TMR-TANK-FUEL (High, Open)** — the `FUEL_RESERVE_LOW` path names `refuel`, but `refuel` refuses the tankless wagon; the disclosed recovery is not actually executable.
+## Gate verdicts
 
-Back to [README index](README.md).
+- **Rejection specificity:** mostly pass; two missing hints.
+- **Non-destructive:** pass — all refusals return the original state.
+- **Actionable next step:** **partial** (secondary refuel is broken).
+- **Retry safe:** pass — no double charges in the retryable financial paths.
+- **No mint on failure:** pass.
+
+## Status
+
+Evidence class: `source-verified`. Runtime probe: not performed. Outcome: **partially functional**.

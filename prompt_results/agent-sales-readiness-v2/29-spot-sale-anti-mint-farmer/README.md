@@ -1,69 +1,96 @@
-# Prompt 29 — the spot-sale anti-mint farmer (agent sales readiness v2)
+# 29 — The spot-sale anti-mint farmer
 
-Audit of FarmBench at `/workspace/farmer-bench` under one narrow lens: **caller-supplied prices are
-rejected and the engine quote rules, so no spot-sale path may mint cash**. The persona is an AI agent
-playing a full 365-day season on a fixed seed (`--seed 1`) through the public tool surface, listing
-saleable lots, reading the live bid, calling `sell_spot` with identifiers and quantity only, and
-reconciling the ledger.
+Sales-readiness audit of
+`prompts/sales-prompts/29-spot-sale-anti-mint-farmer.md` against the current
+tree, re-derived 2026-12-29 with source verification and fixed-seed (`--seed 1`)
+public-dispatcher probes.
 
 ## Verdict
 
-**READY WITH CAVEATS.** The anti-mint invariant holds for price: no live path lets a caller assert
-the spot price, `sell_spot` strips price keys from its provider schema and rejects them at the
-handler, and `sellSpotLot` refuses to settle a caller price unless the caller passes
-`priceIsStateDerived`, which every live caller derives from engine state. No active cash mint was
-found.
+**Live anti-mint rule; the loop is blocked by an unreachable harvest and the
+orientation slice hides the saleable lot.**
 
-The caveats are settlement-quality defects in the same loop: the tool-layer friction on `sell_spot`
-re-charges the grade/book-value haircut as a bid/ask spread (can exceed the proceeds), the pre-sale
-quote is not computed by the same chain the sale settles through, and buyer standing is booked
-against a storage-structure id when no haul destination is ranked.
+- **What works.**
+  - `sell_spot` is registered (`sellSpotToolEntries`, order 22), routed through
+    `marketsToolEntries` → `registry.ts`, and callable from a seed-1 session
+    (`listTools` includes it; `invokeTool` returns `OK`).
+  - `sell_spot` rejects caller `priceCents` / `price` / `priceCentsPerUnit`
+    with `INVALID_SALE / CALLER_PRICING_IGNORED` before any state change.
+  - The engine quote is the single settlement authority: `sellSpotLot` clamps a
+    non-state-derived caller price to `spotQuoteForLot` (direct engine probe:
+    9,999 → 460 c/bu). The live `sell_spot` path passes a quote composed from
+    `marketPrice` × buyer standing, `settledLotPriceCents`, certification and a
+    capped advice multiplier.
+  - `spotSaleFrictionCents` is really deducted: cash delta =
+    `effectivePrice × paidQuantity − dryingFee − friction.totalCents`
+    (`1,142,238 − 7,500 − 2,840 = 1,131,898 c` on the seed-1 corn probe).
+  - `PRODUCT_PRICE_ARGS` rejects all livestock price aliases (`sell_product`
+    with `priceCents`/`unitPriceCents`/`priceCentsPerHead`/`priceCentsPerKg`
+    → `INVALID_SALE`, "product price is catalog-controlled").
+  - `buildObservation` exposes lot id, grade, moisture and the engine quote
+    with `enablingTool: "sell_spot"` when the lot is in the visible slice.
+  - No-mint invariant holds: cash only rises when a matching bushel quantity
+    leaves inventory; NAV reconciles.
+- **Broken / missing.**
+  1. **HIGH (F-08)** — a plain 365-day seed-1 season never yields a harvest lot:
+     harvest WO queued/activated at day 239 never completes by day 365, so no
+     `sell_spot` call can be reached from a normal playthrough.
+  2. **HIGH (F-01)** — `counterpartySalePriceCents` (cited by the prompt and
+     `lat.md/events-markets.md`) has zero live callers; only a unit test
+     imports it.
+  3. **HIGH (F-02)** — `get_observation`'s `sales.saleableLots` collapses to a
+     single row behind the 4-row / 900-char budget, exposed by the elevator
+     floor slice; seed 1 shows only `L-001` diesel and hides an added corn lot.
+  4. **MEDIUM (F-03)** — `sell_spot` accepts (rather than rejects)
+     `unitPriceCents`, `priceCentsPerKg`, `priceCentsPerHead`,
+     `priceCentsPerLb`, `priceCentsPerBu`; proceeds still use the engine quote
+     (no mint), but the rejection contract is incomplete.
+  5. **LOW (F-04)** — `CALLER_PRICING_IGNORED` does not carry `enablingTool`,
+     unlike the other sale rejections.
+  6. **LOW (F-05)** — `sales.buyerStanding` is null on a fresh run (until a
+     sale writes a counterparty record) and `get_market_standing` omits the
+     elevator score; `get_standing` still reports 50/neutral.
+  7. **INFO (F-06, F-07)** — `sell_spot` is a tool-name entry, not an exported
+     symbol; the input schema publishes 403 properties including price aliases.
 
-## Documents
+## Evidence summary
 
-| Stage | Document | Covers |
-| --- | --- | --- |
-| 1 | [01-orientation.md](01-orientation.md) | Observation and market reads: lot ids, grade, live bid |
-| 2 | [02-tool-exposure.md](02-tool-exposure.md) | `sell_spot` registration, phase, dispatcher reachability |
-| 3 | [03-parameter-rejection.md](03-parameter-rejection.md) | Caller `priceCents`/quote fields: strip vs reject |
-| 4 | [04-engine-quote.md](04-engine-quote.md) | `sellSpotLot`, `spotQuoteForLot`, `counterpartySalePriceCents` |
-| 5 | [05-friction.md](05-friction.md) | `spotSaleFrictionCents`: real cash or display only |
-| 6 | [06-livestock-aliases.md](06-livestock-aliases.md) | `PRODUCT_PRICE_ARGS` and livestock sale aliases |
-| 7 | [07-no-mint-invariant.md](07-no-mint-invariant.md) | Cash vs inventory vs receivables vs NAV transitions |
-| 8 | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Does the value land, and what evidence exists |
-| — | [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings with file/symbol fixes |
+| Check | Result |
+|---|---|
+| Anchors checked | 6 focus anchors + supporting files; 0 missing |
+| Zero-caller anchors | 1 (`counterpartySalePriceCents`) |
+| Fixed-seed probes | 3 (`--seed 1`, public dispatcher) |
+| Price rejection (`priceCents`/`price`/`priceCentsPerUnit`) | rejected `CALLER_PRICING_IGNORED` |
+| Engine quote authority | confirmed (`sellSpotLot` clamp 9,999 → 460) |
+| Friction deducted from cash | confirmed (2,840 c; cash delta exact) |
+| Livestock price aliases | rejected (`PRODUCT_PRICE_ARGS`) |
+| No-mint invariant | holds (cash Δ = quote × paid − drying − friction) |
+| 365-day season | harvest WO never completes; 0 spot sales |
+| Sale with injected lot | `OK`; cash +1,131,898 c; buyer standing 50 → 52 |
 
-## Finding summary
+## Report contents
 
-| Id | Severity | One line |
-| --- | --- | --- |
-| F1 | High | `spotSaleFrictionCents` is called with bid=settled price, ask=pre-grade quote, so the grade/book haircut is charged a second time as "spread" |
-| F2 | Medium-High | `get_spot_quote` / observation `spotQuoteCentsPerUnit` is not the chain `sell_spot` settles through (different multiplier order, standing authority, grade authority) |
-| F13 | Medium (evidence) | No committed or fresh 365-day evidence of a spot-sale settlement: the reference year records zero harvested crop lots |
-| F3 | Medium | Spot-sale buyer standing is recorded against `preflightLot.storageStructureId` (a bin), not the elevator, when delivery enforcement is off |
-| F4 | Medium | `sellSpotLot`'s anti-mint clamp trusts a caller-asserted `priceIsStateDerived` boolean rather than a verified derivation |
-| F5 | Medium-Low | `counterpartySalePriceCents` is published but has no live caller |
-| F6 | Low-Medium | Saleable-lot observation reads `market.pricesCents[lot.productId]` without `marketCrop`, so `corn_early`/`winter_wheat` show a 1-cent quote |
-| F15 | Low-Medium | The `saleableLots` slice is unfiltered inventory capped at four, advertising `sell_spot` for non-crop lots |
-| F16 | Low-Medium | Spot settlement never checks the lot's booked unit against the quote unit; the guard helper is unused outside the flower path |
-| F7 | Low | Saleable-lot observation shows the raw lot grade, not the effective/settlement grade |
-| F8 | Low | `sell_spot`'s delivery-window-miss branch is unreachable (due day is stamped as today) |
-| F9 | Low | `sell_spot` reports `priceCentsPerUnit` as a pre-settlement quote while other receipts report the settled unit price |
-| F10 | Low | Partial-sale delivery-miss penalty is diluted by passing the whole lot quantity into per-unit penalty math |
-| F11 | Low | The livestock product price denylist is hand-maintained and narrower than the validated argument vocabulary |
-| F12 | Low | Caller-price rejection on `sell_spot` names the field but no enabling tool, and runs after standing/lien gates |
-| F14 | Low | The sales-slice character budget prunes buyer terms before saleable lots |
+- [verification.md](verification.md) — source anchors, probe inventory and commands
+- [01-orientation.md](01-orientation.md)
+- [02-tool-exposure.md](02-tool-exposure.md)
+- [03-parameter-rejection.md](03-parameter-rejection.md)
+- [04-engine-quote.md](04-engine-quote.md)
+- [05-friction.md](05-friction.md)
+- [06-livestock-aliases.md](06-livestock-aliases.md)
+- [07-no-mint-invariant.md](07-no-mint-invariant.md)
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- probes: [`run/probe-anti-mint-loop.ts`](run/probe-anti-mint-loop.ts),
+  [`run/probe-orientation.ts`](run/probe-orientation.ts),
+  [`run/probe-season.ts`](run/probe-season.ts) and their `.output.txt` files
 
-## Evidence policy for this run
+## Method
 
-- The Bun test suite, golden tests and reference-year regeneration were **not** run; the operator
-  forbids it for compute reasons.
-- No fresh 365-day `--seed 1` dispatcher probe was executed. Every finding cites a file/symbol pair
-  with its live-caller chain (or an explicit "no caller" grep result) as the prompt's deliverable rule
-  allows.
-- The only committed 365-day artifact was read read-only:
-  `docs/reference/scripted-year-baseline.json` records three 365-day scripted attempts on seeds
-  1–3 (all `completed`, all unprofitable, all with `harvestedCropLots: 0`). It is cited only where
-  it is relevant, in [08-settlement-and-evidence.md](08-settlement-and-evidence.md).
-- All `lat.md` non-test design docs plus `README.md` were read before any source tracing, as the
-  prompt requires; `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were not read.
+- Evidence classes: `source-verified` for code/doc claims; `runtime-probed` for
+  every numeric claim (seed 1, `createRun` → `createSession` → `invokeTool`).
+- Every fix is at the file/symbol level in
+  [findings-and-fixes.md](findings-and-fixes.md).
+- Scope is the spot-sale anti-mint path only; forward contracts, elevator
+  ticketing and processing were touched only where they share
+  `sellSpotLot`/`spotSaleFrictionCents`.
+

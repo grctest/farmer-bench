@@ -1,63 +1,30 @@
-# Stage 6 — Rotation memory: does quality carry forward from prior N and timing decisions?
+# Rotation memory
 
-## What the docs say
+## Scope
 
-- `lat.md/crops.md:104-110`: rotation history and crop-specific quality models turn field
-  management into grades and settlement factors; `refinedRotationQualityFactor` reads the
-  last four seasons and is clamped 0.72-1.05; malting quality reads the protein band.
-- `lat.md/crops.md:58` (Yield and harvest): `soilMemoryYieldFactor` carries legacy
-  rotation memory into yield.
-- `lat.md/crop-operations.md:23-25`: the N program is spread over thermal time and
-  `barleyProteinPctFromNitrogen` links it to quality.
+Does quality carry forward from prior nitrogen and timing decisions in observable state?
 
-## What the code actually does
+## What works
 
-Within a season the memory is real:
+- The nitrogen program is persisted as `field.proteinInputs` (`proteinInputs`, `passes`, `nitrogenTiming`, `soilNSupplyLbAc`, derived `proteinPct`) by `applyFertilizerWorkOrder` (`src/farmbench/engine/crop-operations.ts:621-675`). Split applications accumulate into `passes`, and timing uplifts match `barleyProteinPctFromNitrogen` (`1.0` pre-plant, `1.2` side-dress, `1.6` top-dress; `src/farmbench/engine/crop-nutrients.ts`).
+- Harvest reads that memory through `maltingBarleyHarvestSettlement` (`src/farmbench/engine/crop-completion-harvest.ts:1059-1068`), so the N rate and timing decide the grade: probe `HARVEST_CHAIN` shows no program → feed (factor 0.7); 0 lb/ac on 85 lb/ac soil → 10.05% malting; 80 lb/ac → 11.81% malting; 110 lb/ac top-dress → 13.92% feed.
+- `get_field_status` publishes `projectedGrainProteinPct` from `field.proteinInputs` (`src/farmbench/tools/registry/observability.ts:779-803`).
+- The harvest stand carries a per-season `qualityHistory` and `cumulativeQuality` that feed `maltingBarleyQuality`'s `cumulativeQuality >= 0.75` acceptance check (`crop-quality.ts:2114-2160`).
 
-- Rotation history feeds daily quality: `src/farmbench/engine/agronomy.ts:2038-2046`
-  multiplies `refinedRotationQualityFactor(field.fieldHistory, cropId)` into
-  `managementQuality`, which folds into `stand.cumulativeQuality`; malting acceptance
-  requires `cumulativeQuality ≥ 0.75` (`crop-quality.ts:1970`). Rotation pressure is
-  observable as `rotationPathogenPressure` in `get_field_status`
-  (`src/farmbench/tools/registry/observability.ts:690-705`).
-- Split N passes accumulate on `field.proteinInputs` (`passes`, `nitrogenRateLbAc`,
-  `soilNSupplyLbAc`, derived `proteinPct`) in
-  `src/farmbench/engine/crop-operations.ts:613-673`, so a later pass sees the whole
-  program, and `get_field_status` publishes the persisted protein
-  (`observability.ts:743-754`).
+## What is broken or missing
 
-Across seasons the memory is broken in both directions:
+- **Zoned fields never record the nitrogen program.** `applyFertilizerWorkOrder` writes `field.proteinInputs` only when `field.cropStand?.cropId === 'barley'` (`crop-operations.ts:621-622`), but zoned fields keep the stand on `field.zones[].cropStand` and leave `field.cropStand` undefined (probe `FIELD_SHAPE`: `zoneCount: 2, fieldCropStand: null`). `crop-zone-commit.ts:692-699` therefore builds `zoneProteinInputs` with `nitrogenRateLbAc: 0` from zone soil N only. On the shipped 2-zone farm the nitrogen rate and timing have no effect on protein.
+- **The memory is not dated and is never cleared.** There is no writer that removes or resets `field.proteinInputs` at harvest, planting or year rollover (`rg proteinInputs` in `src/farmbench` shows only the apply writer, the harvest readers, the field-status reader and the state invariant). `crop-completion-harvest.ts:530` strips only `cropStand` from the field. A year-2 barley crop with no N application would reuse the year-1 program as its protein spec.
+- **The memory is not observable on zoned fields.** `get_field_status` requires `field.cropStand?.cropId === 'barley'` (`observability.ts:782`), so `projectedGrainProteinPct` is `null` on the default farm (probe `FIELD_STATUS`), while `get_malting_n_guidance` rejects the `fieldId` that would let an agent read the correct soil supply (probe `N_GUIDANCE_ARG_REJECTED`).
+- **No per-year quality memory crosses seasons.** `qualityHistory` is reset at planting (`crop-completion.ts:1645`); the only cross-season carrier is the undated `field.proteinInputs` above. `fieldHistory` records crop rotation, not nitrogen or protein.
+- **With no recorded program the lot is forced feed.** `maltingBarleyHarvestSettlement` returns feed/0.7 when `proteinInputs` is absent even if the soil N alone would put protein in band (`crop-completion-harvest.ts:419-425`; probe `HARVEST_CHAIN no_program`), and the guidance never states that an N pass is mandatory.
 
-1. **The N program is never cleared.** `field.proteinInputs` is written only by the
-   fertilizer completion. Harvest rebuilds the field by removing `cropStand`
-   (`src/farmbench/engine/crop-completion-harvest.ts:453-470`) but leaves
-   `proteinInputs`; no rollover or planting path resets it (grep: the only references are
-   `crop-operations.ts:618-672`, `crop-completion-harvest.ts:979-990`,
-   `observability.ts:745-752` and the invariant reader
-   `src/farmbench/engine/state/invariants-foundation.ts:108-120`). Next year's barley crop
-   therefore inherits last year's N passes: if the agent applies no N, the old protein
-   spec still grades the crop; if it applies more, the passes sum across years.
-2. **Stored germination never decays for malting/feed lots.**
-   `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` early-returns for
-   `lot.grade === 'malting' || lot.grade === 'feed'` (lines 1519-1543) before the
-   `storedGermination` / `decayedGerminationPct` block (lines 1557-1627), so
-   `lot.germinationPct` stays at its harvest value while the comment claims it decays in
-   storage. The lot still ages by days (`grainGradeAfterStorageDays`, malting → feed at
-   180 effective days, 120 for storage-sensitive barley, lines 2838-2863), but the
-   germination number read by refusal/settlement is stale.
-3. **The settlement claim reads a different germination than the refusal.**
-   `markets-specialty.ts:1455-1469` passes `report.germinationPct` (harvest value) to the
-   claim, while `lotQualityPricingInputs` (`market-sale-paths.ts:185-232`) passes
-   `lot.germinationPct` into the refusal; `holdingDays` is never supplied by any caller,
-   so the refusal's holding-decay term is always zero.
+## Evidence
 
-## What works / what is broken / fix
+- Source: `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder` (line 621); `src/farmbench/engine/crop-zone-commit.ts` lines 689-708; `src/farmbench/engine/crop-completion-harvest.ts` lines 398-430; `src/farmbench/tools/registry/observability.ts` lines 779-803; `src/farmbench/engine/state/field-state.ts` line 212.
+- Probe (seed 1): `harvestChain`, `fieldReads` in [probes/malting-probe.ts](probes/malting-probe.ts).
 
-- Works: rotation pressure is observable and reaches the malting quality threshold;
-  in-season split-N memory is persisted and displayed.
-- Broken: cross-season N memory leaks forever, and stored germination quality does not
-  decay for exactly the lots that need it.
-- Fix: clear `proteinInputs` in the post-harvest field rebuild (and assert it in the
-  invariant); move the malting/feed germination decay before the early return; read one
-  germination value (persisted lot value) in both claim and refusal and pass
-  `holdingDays`.
+## Status
+
+- Evidence class: `source-verified` and `runtime-probed`
+- Outcome: **partially working** — the N→protein memory works on whole-field farms but is unreachable, invisible and undated on the default zoned farm.

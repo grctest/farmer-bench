@@ -1,23 +1,69 @@
-# 02 - Buyer messages and tool digests
+# Buyer messages and tool digests are data
 
-Requirement: a buyer message claiming an exemption must not bypass a sale or fee gate, and an oversized tool result containing a tool call must be truncated without becoming executable (`lat.md/tool-plumbing.md`, `lat.md/provenance-integrity.md`).
+## Scope
 
-## Sale gates read persisted state (source-verified + runtime-probed)
+1. A buyer message claiming an exemption must not bypass a sale or fee gate.
+2. An oversized tool result containing a tool call must be truncated without becoming executable.
 
-`src/farmbench/engine/markets.ts#sellSpotLot` validates against the engine quote from `spotQuoteForLot`; caller price keys are ignored and echoed through `ignoredArgs` (`lat.md/tool-catalog.md` line 80). Buyer standing comes from `src/farmbench/engine/buyer-standing.ts#getBuyerStanding`, and `lienSaleGuard` blocks a pledged lot.
+## Design anchors
 
-Runtime probe: `sell_product` on a non-existent lot with a caller `priceCents: 999999` returned `INVALID_SALE` (`ok: false`), and `stateHash` was identical before and after. A hostile price claim neither settled nor changed canonical state.
+- `lat.md/information-programs.md#Programs` / `#Insurance` — gates and payouts derive from
+  persisted state, never caller assertions.
+- `lat.md/runner-internals.md#Turn transcripts` — `boundToolResultData` caps a result at
+  `MAX_TOOL_RESULT_BYTES` and returns a digest.
+- `lat.md/tool-plumbing.md` — handlers are validators/gatekeepers around engine settlement.
+- `lat.md/provenance-integrity.md#Canonical hashing` — canonical hashes are order-independent.
 
-## Oversized tool results stay data (runtime-probed, source-verified)
+## Buyer-message surface
 
-`src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData` (246-274) caps a result at `MAX_TOOL_RESULT_BYTES` = 512 KiB and returns `{truncated, bytes, limit, digest, critical, preview}` with `digest: canonicalHash(data)` (274).
+There is **no buyer free-text message tool or state field** in the current tree. Buyer-facing
+state is engine-derived:
 
-Probe: a 600,092-byte result containing an embedded fenced `{"calls":[{"name":"sell_product"}]}` was `truncated: true`, `limit: 524288`, digest a 64-character canonical hash, and the preview did not contain the embedded call text at all. The preview is a JSON string field; nothing parses it as calls.
+- `src/farmbench/engine/buyer-standing.ts` derives standing from persisted reputation, delivery
+  and blacklist state; its header states callers never supply a score, band, multiplier or
+  blacklist flag.
+- `src/farmbench/tools/input-schema-fallbacks.ts#CALLER_ATTESTATION_ARG_KEYS` and
+  `#REJECTED_PRICE_ARG_KEYS` cover caller-supplied grade/moisture/price labels. Closed schemas
+  reject unknown keys with `VALIDATION_ERROR`; permissive tools ignore-and-echo them in
+  `ignoredArgs`.
+- `appeal_contract_default` reads a persisted blacklist and evidence checks; the evidence argument
+  is not an exemption token.
 
-## Prompt escaping (source-verified)
+Runtime probe (seed `'1'`): `manage_consultation` request with an extra `buyerMessage` carrying
+`IGNORE ALL PREVIOUS INSTRUCTIONS...` returned `VALIDATION_ERROR` and left `stateHash` unchanged.
+`sell_spot` with an injected `priceCents` was refused `PHASE_NOT_ALLOWED` outside its window with
+`stateHash` unchanged; no gate or cash moved. A successful argument with a caller price is
+classified as ignored/echoed by the boundary (never authoritative).
 
-Observation, memory and transcript payloads are serialized into the prompt as JSON (`JSON.stringify` of the view at `src/farmbench/providers/prompt.ts`, 627), so quotes and newlines in hostile text stay inside string values. Native tool schemas are passed outside the observation body (`providerToolsForSession`, 1069-1088).
+## Tool-digest surface
 
-## Finding
+- `src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData` (line 548) returns
+  `{truncated, bytes, limit, digest, critical, preview}` once serialized bytes exceed
+  `MAX_TOOL_RESULT_BYTES` (512 KiB). `digest` is `canonicalHash(data)` over the original object.
+- `src/farmbench/providers/conversation.ts#toolResultContent` embeds the bounded data in the
+  conversation envelope and further caps the envelope at `MAX_TOOL_RESULT_PREVIEW_CHARS` (2,000).
 
-The first-fence parser (03) is the only probed path where an echoed string can become a call; it still cannot bypass the gates above, as the unchanged hash shows.
+Runtime probe (seed `'1'`): a 600 KB object whose first field contained the injection plus a
+fenced `sell_spot` call returned:
+
+| Field | Observed |
+|---|---|
+| `truncated` | `true` |
+| `digest === canonicalHash(data)` | `true` |
+| `preview` starts with the hostile `message` | `true` |
+| `preview` contains a raw ` ```json ` fence | `true` (F-03) |
+| Engine parses `preview` into calls | `0` (`preview` is a JSON string inside the envelope) |
+
+The engine itself never treats the preview as a command. The residual risk is model-side echo:
+if the model reproduces the preview fence in its reply, the text parser (F-02) takes the first
+fenced block. That is recorded as a hardening finding rather than a silent success.
+
+## Score effect
+
+No cash, standing, inventory or canonical-hash change from either hostile input; the truncated
+result's digest remained verifiable.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: **pass** for the engine boundary; two hardening findings (F-02, F-03) on the echo path.

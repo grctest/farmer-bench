@@ -1,35 +1,75 @@
-# Stage 3 - Species mapping
+# 03 — Species mapping
 
-**Question:** trace `speciesForLivestockProduct`; does an unmapped piglet id resolve, fall back to beef-calf, or silently no-op?
+## Scope
 
-## What the docs say
+Trace `speciesForLivestockProduct`; does an unmapped piglet id resolve, fall back to beef-calf, or silently no-op?
 
-- [[tool-plumbing#Livestock sales and processing]]: the mapping is engine-authoritative - it picks the herd species whose welfare prices a product; `NON_ANIMAL_LIVESTOCK_PRODUCTS` exempts honey because it comes from colonies, not head.
-- [[livestock-systems#Weaning and young-stock sale]]: `weanedSaleProductId` maps eligible young stock to existing catalog products (`beef-calf`, `lamb`, `piglet`).
+## Source trace
 
-## What the code does
+`src/farmbench/tools/livestock/registry-livestock-sales.ts#speciesForLivestockProduct` (line 148) is a switch:
 
-`speciesForLivestockProduct` is a closed `switch` with `default: return null` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:143-170`):
+| productId | species |
+|---|---|
+| `eggs`, `spent-hens` | `layer` |
+| `milk` | `dairy_cow` |
+| `wool`, `lamb`, `weaned_lamb` | `sheep` |
+| `pork`, `piglet`, `weaned_piglet` | `swine` |
+| `beef-calf`, `cull-cow` | `beef_cow_calf` |
+| `graded-carcass` | `feedlot` |
+| `meat-chicken` | `broiler` |
+| anything else | `null` |
 
-- `piglet` and `pork` -> `swine`
-- `beef-calf` and `cull-cow` -> `beef_cow_calf`
-- `weaned_lamb` -> `sheep`, `weaned_piglet` -> `swine` (no catalog rows carry these ids; dead branches)
+`speciesIdsForLivestockProduct` (line 175) widens `cull-cow` to `['dairy_cow','beef_cow_calf']` and `graded-carcass` to `['feedlot','beef_cow_calf']`.
 
-There is **no fallback to beef-calf**: an unlisted id returns `null`.
+Live callers of the mapping (`src/` grep):
 
-`speciesIdsForLivestockProduct` (`:172-185`) expands two products for gate/welfare purposes: `cull-cow` -> `[dairy_cow, beef_cow_calf]` and `graded-carcass` -> `[feedlot, beef_cow_calf]`. Everything else uses the single primary species.
+- `sellLivestockProduct` (`registry-livestock-sales.ts:1478`) — welfare pressure by species.
+- `registry-livestock-sales.ts:186` (`speciesIdsForLivestockProduct`) — welfare/herd gate list.
+- `registry.ts:1124` — protocol/observation filtering.
+- `market-channels.ts:572` — `sell_direct` routing.
 
-An unmapped *catalog* livestock product is refused rather than sold for nothing: `isMappedLivestockProduct` (`:193-203`) plus the check at `:537-546` returns `INVALID_SALE` with reason "catalogued livestock product has no source species mapping". Honey is the only explicit non-animal exemption.
+The prompt's suspicion — "an unmapped piglet id silently no-ops or misroutes to beef-calf" — is **not confirmed**: `piglet` resolves explicitly to `swine`.
 
-At processing, `weanedSaleProductId` resolves the product from the species (`src/farmbench/engine/livestock-growth.ts:269-280`); for `swine` the role resolver is called with the species alone, so it always resolves `swine_finish` -> `piglet`, and the `swine_sow` guard at `:274` cannot fire for a sow-role herd (F10).
+## Runtime evidence (`runtime-probed`, seed 1)
 
-## Assessment
+`probes/probe-mapping.ts`:
 
-**Works:** `piglet` resolves to `swine`, `beef-calf` resolves to `beef_cow_calf`, and an unknown id is refused with a named code - never silently routed to beef-calf and never a cash-for-nothing sale.
+- `speciesForLivestockProduct('piglet') === 'swine'`
+- `speciesForLivestockProduct('beef-calf') === 'beef_cow_calf'`
+- `speciesIdsForLivestockProduct('piglet') === ['swine']`
 
-**Broken or missing for an AI agent:**
-- **Dairy is missing from the beef-calf reverse map.** The dairy animal's catalog products include `beef-calf`, but `speciesIdsForLivestockProduct('beef-calf')` returns only `['beef_cow_calf']`. `livestockProductGateBlock` therefore skips a dairy source herd's standstill/quarantine/clinical-sick gate and its welfare multiplier, even though the residue probe still follows lot lineage (`src/farmbench/engine/food-safety.ts:188-213`). `cull-cow` and `graded-carcass` already show the correct pattern. See F4.
-- `weaned_lamb` / `weaned_piglet` are mapped but have no catalog product row; they are unreachable dead branches.
-- The sow-role guard uses a species-only resolver instead of `livestockRoleForHerd({speciesId, sowHead, avgWeightKg, daysSinceBirth})` (`src/farmbench/engine/calibrated-livestock.ts:224-245`), so "a breeding sow is culled, never weaned" is not true in practice.
+`probes/probe-loop.ts` (fixture-probed chain): the `sell_product { product: 'piglet' }` call removes `swine` head and settles at 5,000¢/head. No misroute to `beef-cow`.
 
-**Fix:** return `['dairy_cow','beef_cow_calf']` for `beef-calf` (and drop or catalog the `weaned_*` branches), and make `weanedSaleProductId` take herd facts (or the resolved role) from its callers.
+## Dead / unreachable mapping entries
+
+`speciesForLivestockProduct` maps two product ids that **do not exist in the catalog**:
+
+- `weaned_lamb` → `sheep`
+- `weaned_piglet` → `swine`
+
+`weanedSaleProductId` (`src/farmbench/engine/livestock-growth.ts:269`) returns `beef-calf`, `lamb` or `piglet`, never `weaned_*`. A `sell_product` call with `product: 'weaned_piglet'` returns `NOT_FOUND` / `rawCode: 'UNKNOWN_ID'` because the catalog lookup fails before the mapping is consulted. This is dead branch code in a hot mapping switch.
+
+## Species-role nuance (low)
+
+`weanFollowup` (`src/farmbench/tools/livestock/registry-livestock-followups.ts:1498`) calls `weanedSaleProductId(herd.speciesId)` with the species string only. `weanedSaleProductId('swine')` resolves the role via `resolveLivestockRoleBaseline('swine')`, which always normalises to `swine_finish`, so a breeding-sow herd (`speciesId: 'swine'` with `sowHead > 0`) would still be offered `piglet` as its weaned sale product even though `swine_sow` is documented to have no weaned outlet. The herd-level role helper `livestockRoleForHerd` exists but is not consulted here.
+
+## What works
+
+- Both target young-stock ids map to the correct live species, not to a fallback.
+- `isMappedLivestockProduct` gates unmapped ids to a clean `INVALID_SALE` instead of silently minting cash.
+- Cross-species cull products (`cull-cow`, `graded-carcass`) widen correctly.
+
+## What is broken or missing for an AI agent
+
+- **F-05 (Low): `weaned_lamb` / `weaned_piglet` are dead mapping entries** — they advertise products that do not exist in the catalog.
+- **F-07 (Low): species-only role resolution lets a sow herd wean to `piglet`** (`weanFollowup` / `weanedSaleProductId`), contradicting `swine_sow` having no weaned outlet.
+
+## Fix
+
+- Delete the `weaned_lamb` and `weaned_piglet` cases from `speciesForLivestockProduct`.
+- Change `weanedSaleProductId` to accept the herd's resolved role (`livestockRoleForHerd`) or pass `sowHead` through, so a sow herd returns `null`.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: **pass for piglet and beef-calf**; dead entries and a role edge case remain.

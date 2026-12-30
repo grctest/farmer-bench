@@ -1,30 +1,42 @@
-# Stage 7 - Profit
+# 7. Profit
 
-**Evidence basis:** rulesetId `realism_v1`; opening scenario `standard` (opening seed `''`); horizon 365 days / 1,460 ticks; run seed not fixed (source-only audit, no dispatcher probe).
+## Scope
 
-**Verdict:** Not verifiable for economic viability. The incentive *structure* is source-visible and partially supported; no profitability claim is made.
+Determine whether the recorded 365-day year rewards right-rate, right-time nitrogen and punishes over-application through cost, loss, and quality. Separate technical support from persona economics, repeat a second application/harvest cycle, and verify terminal nutrient mass balance, ledger, NAV, and invariants rather than inferring profit from a reference farm.
 
-## Evidence matrix
+Evidence class: **source-verified** (current tree, 2026-12-29). Runtime probe: **not performed**.
 
-| Gate | Evidence | Class |
-| --- | --- | --- |
-| Right-rate reward | Under-supply lowers `nutrientSufficiency` -> `nutrientQuality` -> daily quality product -> biological yield (`src/farmbench/engine/crop-nutrients.ts`, `src/farmbench/engine/phenology.ts#dailyQualityProduct`). | source-verified |
-| Over-application punishment | N costs 55 cents/lb (`src/farmbench/catalog/data/products/fertilizer.json`); losses via `#dailyDenitrificationLossKgHa`, `#nitrateLeachingKgHa`; burn only above 1.4x demand (`src/farmbench/engine/spatial-nutrients-spray-health.ts#N_BURN_RATIO_TRIGGER`); dry-bean moisture/value overlay (`src/farmbench/engine/crop-completion.ts#excessNitrogenHarvestOverlay`); potato excess-N grade cap (`#potatoExcessNitrogenGradeFactor`). | source-verified |
-| Timing reward | Split-N 0.67 -> 1.0 (`src/farmbench/engine/nutrient-timing.ts#splitNitrogenEfficacy`); fall/wet-spring retention 0.75-0.975 (`#wetSpringRetention`). | source-verified |
-| NAV settlement | Soil N is a signed NAV bucket capped at 1.1x (`src/farmbench/engine/scoring.ts#environmentalQualityBreakdown`, `SOIL_QUALITY_CENTS_PER_ACRE = 8_000`, `SOIL_N_REFERENCE_KG_HA = 95`); marginal N NAV is about 28 cents per kg/ha per acre, far below the 55 cents/lb (about 121 cents/kg) input cost, so over-application cannot mint NAV. | source-verified (arithmetic) |
-| Capital reachability | The only fertilize-capable machine is $24,000 (or $540/month) plus the $600 lime kit; opening cash is $100,000 and one 40-acre field. | source-verified |
-| 365-day profitability | Not established. No dispatcher probe was authorized; no seed-1 or reference-farm profitability is assumed. | not probed |
+## Persona configuration
 
-## Trace
+Seed `scenario-crops-only`, ruleset `standard`, opening scenario `crops-only-year` (two-field corn/soybean, 365 days / 1,460 ticks). See [README.md](README.md).
 
-- Yield/quality coupling: `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`, `src/farmbench/engine/yield.ts#yieldPotential`, `#biologicalYield`.
-- Loss physics: `src/farmbench/engine/soil.ts#updateSoilWithFlux`, `#dailyNitrogenMineralizationKgHa`, `#dailyDenitrificationLossKgHa`, `#nitrateLeachingKgHa`.
-- Cost: `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder`, `src/farmbench/engine/input-market.ts#placeInputOrder`.
-- Score: `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeNav`, `#environmentalQualityBreakdown`.
+## Technical support (source-verified channels)
 
-## Discussion
+| Gate | Channel | Where the nitro decision lands | Evidence |
+|---|---|---|---|
+| Cost | Purchase + consumption | `order_input` debits input expense; fertilizer completion debits `fertilizer` and credits `inventory` at consumed lot value | `registry-work-order` completion, `ledger.ts` |
+| Loss (over-application / timing) | Soil loss + retention | `updateSoilWithFlux` applies `dailyDenitrificationLossKgHa`, `dailyNitrogenMineralizationKgHa`, `nitrateLeachingKgHa`; `nitrogenRetentionForApplication` cuts wet-spring/incorporation/split loss | `src/farmbench/engine/soil.ts#updateSoilWithFlux` (line 521); `crop-nutrients.ts` |
+| Quality | Sufficiency and burn | `nutrientQuality` = min sufficiency × burn × fruit-set, folded into `dailyQualityProduct`/`cumulativeQuality`, read by `biologicalYield`; barley protein uses `barleyProteinPctFromNitrogen` | `crop-nutrients.ts` lines 297–303; `phenology.ts#dailyQualityProduct` |
+| Sale | Grade/moisture/price | Harvest lot graded/dried by `harvest.ts`; sale paths price settled lots from persisted grade, not caller labels | `crop-completion-harvest.ts`; `market-sale-paths.ts` |
+| NAV | Inventory + cash | `computeNav` includes cash and inventory book value; `scoreFarmRun` reconciles opening and terminal NAV | `src/farmbench/engine/scoring.ts#computeNav`; `#scoreFarmRun` |
+| Invariants | Persistence | `assertStateInvariants` → `assertSoils` rejects duplicate soil-test ids and invalid/non-finite soil state; `nutrientMassBalance` exists as a helper but has **no production caller** (tests only) | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `soil.ts#nutrientMassBalance` |
 
-- Technically, the year can punish both under- and over-application and rewards genuine splits; that is the right shape for the persona.
-- Economically, the persona's edge is rotation-credit precision, but the rotation basis cannot occur in the canonical one-field, one-year opening (N29-R2), and the required spreader is a large fixed cost relative to 40 acres. Fall-N applied late in the run benefits a next crop that is outside the scored horizon.
-- A second application/harvest cycle is not demonstrated: with one field and one crop year there is no source-verified second cycle; only repeated N passes inside a stand are supported.
-- Terminal nutrient mass balance, ledger, NAV and invariants are only inspectable at runtime; source inspection shows the mass-balance assertion is in `updateSoilWithFlux` and NAV prices the soil bucket, but this audit does not claim a successful 365-day run.
+## Source-verifiable economic mechanics
+
+- **Right rate.** `applyCropNutrientUptake` draws soil N against a beta-shaped demand; insufficient pool lowers `nitrogenStressFactor` → `nutrientQuality` → `cumulativeQuality` → biological yield. Over-application burns: `burnFactorsForSoil` uses a 1.4× total-demand threshold (`N_BURN_RATIO_TRIGGER`), cutting quality. So right-rate nitrogen is rewarded and over-application penalized on the yield/quality channel.
+- **Right time.** Fall anhydrous is gated (`FALL_N_GATED`), wet-spring retention scales by precipitation, split-N rewards distinct stages (0.67/0.75/1.0), and top-dress past flowering is refused. These reduce the nutrient value of a badly timed order through `nitrogenRetentionForApplication`.
+- **Export accounting.** `settleCropNutrientsAtHarvest` caps removal at the current pool, so realized yield cannot drive a negative pool; `assertStateInvariants` rejects non-finite/negative soils.
+- **Repeat cycle.** A second application/harvest cycle is structurally supported (work-order ids, `fieldHistory` four-season retention), but the recorded manure credit is not crop-year scoped (see N29-M2) and `nutrientMassBalance` is not enforced.
+
+## Economic result
+
+**Not established (not re-probed).**
+
+- No fixed-seed 365-day dispatcher run was executed (no operator authorization), so no claim is made that this persona turns a profit on any seed.
+- Source arithmetic can show the unreachable fall-adjusted rate (N29-R1) and the nitrate-credit parity defect (V29-04); it cannot prove that a full nitrogen-steward season reaches terminal state or positive NAV.
+- Generic reference profitability is not evidence for this persona.
+
+## Stage verdict
+
+**Not verifiable** — technical support is **partially functional** (see stage documents); persona economics are not re-probed.
+

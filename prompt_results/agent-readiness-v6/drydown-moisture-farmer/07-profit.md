@@ -1,39 +1,34 @@
-# Stage 7 — Profit (365-day reward structure; technical vs economic result)
+# Stage 7 — Profit
 
-Verdict: **Technical support — Partially functional** (mechanics live, with F-01–F-09); **Persona economics — Not verifiable.**
+Goal: determine whether the recorded 365-day year rewards dry grain and punishes wet handling through fuel, shrink, dockage and spoilage; separate technical support from persona economics; repeat a second wet/dry cycle; verify terminal lot quantities, ledger, NAV and invariants rather than inferring profit from a reference farm.
 
-Audit context: seed not re-probed · `realism_v1` · canonical default opening · 365-day horizon · evidence class **source-verified** for mechanics; **historical/committed-artifact** for any profitability claim (none established for this persona).
+Evidence basis: `source-verified` for every mechanism; economic outcome **not re-probed**. seed: not run; rulesetId: `realism_v1`; opening: default `buildStartingState`; horizon: 365 days.
 
-## Evidence matrix
+## Technical support
 
-| Gate | Status | Evidence (exact symbol) | Class |
+| Mechanism | Direction | Source symbol | Evidence |
 |---|---|---|---|
-| Exposed | Pass | All stage-1/3/4/6 tools are provider-visible in their phases. | source-verified |
-| Reachable | Pass | No hidden state required: a grain farm starts with fields, a handling catalog and storage structures; drying/aeration need cash and a lot, both observable. | source-verified |
-| Executed | Pass (mechanical) | Drying/aeration/Night/sale handlers all have live callers (stages 3–6). | source-verified |
-| Effective | Pass (mechanical) | Fuel (`dryerFuelCostCents`), shrink (`estimateDrying`, `elevatorScaleShrink`), dockage (`combineLossFromSettings`, `moistureDiscountCents`), spoilage (`grainNightShrinkLoss`, `mycotoxinRiskIndex`) all debit cash or lot value. | source-verified |
-| Observable/recoverable | Pass | `get_nav_breakdown`, `get_financial_report`, `get_storage_status`, `get_yield_history`/`harvestSummaries`, notices. | source-verified |
-| Settled/durable | Pass | Ledger balanced postings; `assertStateInvariants`; `computeNav` inventory bucket; year rollover keeps `harvestSummaries` (4-year retention) and `dryingBatches`. | source-verified |
-| Repeatable/economical | **Not verifiable** | No fixed-seed 365-day dispatcher probe was run (skipped per operator instruction). No persona-specific profit/loss artifact exists. Reference-year attempts in `docs/reference/scripted-year-baseline.json` are `profitable: false` on seed 3 (`scoring.md`; **committed-artifact**), and prompt §2 forbids assuming seed-1/reference profitability proves this persona. | historical / not re-probed |
+| Moisture-coupled harvest loss | Wet grain is penalised 0.4 pts/pt above safe; delay 0.3 pts/day; over-dry shatter priced separately (soybean 0.5 bu/ac per point below 11%) | `harvest-moisture.ts#moistureCoupledHarvestLossPct`; `calibrated-weather.ts#soybeanShatterBushelsPerAcre` | source-verified |
+| Drying fuel | Engine-owned `dryingFuelGalPerBuPerPoint` (calibrated band, midpoint 0.02 gal/bu/pt) × bushels × points, priced by `dryerFuelCostCents`; per-call bushel ceiling | `drying.ts#dryerBatchFuelGallons`; `#dryerFuelCostCents`; `#MAX_DRYER_BUSHELS_PER_CALL` | source-verified |
+| Drying fee | Engine-owned catalog rate `elevator_drying_fee_cents_per_bu_per_point` midpoint | `storage.ts#dryingRateCentsPerBu`; `drying.ts#estimateDrying` | source-verified — **mis-scaled (DD-01)** |
+| Elevator drying/shrink | `wetLotSettlementAdjustment` multiplies the same catalog fee by points and credits any fee already paid; scale shrink at the catalog per-point rate | `market-sale-paths.ts#wetLotSettlementAdjustment` | source-verified |
+| Wet handling | Wet clocks, `SILO_HEATING`, 24-hour wet-bin spoilage, mixing share, mycotoxin sample grade at index ≥ 50 | `storage-logistics.ts#advanceWetHoldingClocks`; `drying.ts#mycotoxinRiskIndex`; `#effectiveGradeForLot` | source-verified |
+| Cold/dry handling | Dry lots clear the wet clock; aeration lowers moisture and can lower the mycotoxin index; dried lots clear the aeration target and reset storage aging | `drying.ts#clearWetClockIfDry`; `#aerateGrainLot`; `storage-logistics.ts#withAerationMetadata` | source-verified |
+| NAV | Inventory valued at `lot.valueCents`; refused-lot haircut; forced-liquidation inventory haircut 0.85 | `scoring.ts#computeNav`; `#refusedLotNavHaircutCents`; `#FORCED_LIQUIDATION_HAIRCUTS` | source-verified |
+| Ledger | One posting per sale (`sellSpotLot`), one per Night storage/heating loss (`postMarketRealizedLoss`), once keys for drying fee/fuel and elevator tickets | `markets.ts#sellSpotLot`; `market-system.ts#createMarketSystem`; `drying.ts#dryerBatchOnceKey` | source-verified |
 
-## Reward structure (source-derived)
+## Economic result (not re-probed)
 
-- **Rewards dry grain:** `harvestGrade` 15.5 % ceiling, `moistureDiscountCents` 2 % of price per wet point, grade ladder via `GRADE_DISCOUNTS`, sample-grade at `mycotoxinRiskIndex ≥ 50`, `settledLotPriceCents` repricing dry No.1 lots at full quote.
-- **Punishes wet handling:** wet-bin spoilage `wetBinSpoilageBu`, `siloHeatingLossBu`, `grainNightShrinkLoss` (moisture spread + staging + prep), elevator drying fee `elevatorDryingFeeCents` / shrink `elevatorScaleShrink`, `moistureCoupledHarvestLossPct` (0.4 loss per wet point, 0.3 per delay day), soybean shatter `soybeanShatterBushelsPerAcre`, co-storage contagion.
-- **Costs of the moisture edge:** dryer fuel `dryerFuelCostCents` priced at `fuelDeliveryCostCents`, dryer fee from catalog `elevator_drying_fee_cents_per_bu_per_point` midpoint, fan cost `AERATION_FAN_COST_CENTS_PER_HOUR=120`, bin prep/bait/isolation charges, and shrink from dry-matter conservation.
-- **NAV/scoring:** `computeNav` sums `lot.valueCents` (line 771) and forced-liquidation haircuts inventory at 0.85 (`scoring.ts:1055`); `scoreFarmRun` scores opening vs terminal on the policy basis and always returns both bases; bankruptcy forces liquidation (`scoring.ts#bankruptcyReason`).
+- **No fixed-seed 365-day run was executed**, so no claim is made that this persona is profitable on seed 1 or on any reference seed. The prior reference farm is deliberately not used as evidence for this persona.
+- **Source arithmetic shows a distortion in the persona's margin.** `dryingCostCents(wetBushels, rate)` charges `wetBushels × rate`, where `rate` is the catalog midpoint of `elevator_drying_fee_cents_per_bu_per_point` (corn: 6 c/bu/point). For 1,000 bu of corn at 22% dried to 15% (7 points), the on-farm fee is 6,000 c, while the elevator's `wetLotSettlementAdjustment` charges 1,000 × 6 × 7 = 42,000 c for the same points. Per point of moisture removed, on-farm drying is therefore ~7× cheaper than the catalog/elevator rate — it does not vary with points at all. This makes on-farm drying attractive for reasons unrelated to the actual moisture math and understates the cost of the "dry then sell" branch.
+- The fuel and shrink legs are consistent: `dryerBatchFuelGallons` scales with points, and `estimateDrying` preserves dry matter so fewer bushels carry the same book dry-matter value. Wet handling is punished through the wet clock, silo heating, 24-hour wet-bin spoilage, the bin-mixing share and mycotoxin grading, and withheld elevator drying credit when a lot is dry.
 
-## Second-cycle / repeatability check
+## Second cycle and 365-day durability
 
-- A second wet/dry cycle is mechanically supported: `dryGrainLot` restarts the storage clock and clears stale equilibrium, `clearWetClockIfDry` stops repeat wet pricing, `dryingBatches` is bounded and once-keyed, `advanceStoredCropQuality` caps cumulative loss at 0.95.
-- Guard paths fail safely: `ALREADY_DRY`, `NO_DRYER_FUEL`, `INSUFFICIENT_FUNDS`, `UNSAFE_STORAGE`, `ELEVATOR_REJECTED`→`dry_batch`, `INSUFFICIENT_FUNDS`→`borrow_operating_line`, work-window and lien blocks with enabling tools.
-- No terminal-state assertion was probed; "a fixed-seed 365-day run can reach terminal state without harness faults" is **not verified** this audit. No harness faults were observed in source tracing, but absence of a probe is not proof.
+- A second wet/dry cycle within one year is structurally supported: every cycle re-runs the same `L-<order.id>` lot mint, the `dryingBatches` queue is bounded to 24 with deterministic ids, and the `EVEN`/phase clock rolls day 365 → year rollover with the aeration expiry and wet clocks continuing.
+- Terminal state is not merely inferred: `computeNav` reads inventory `valueCents`, `scoreFarmRun` reconciles `profitCents = terminal − opening`, and `assertStateInvariants` (including `assertDryingBatchState`, `assertHarvestSummaryState`, and the money sweep) runs on persisted snapshots.
+- However, **technical support ≠ economic viability**: a second cycle and the year boundary were verified by source trace, not by executing a 365-day fixed-seed dispatch.
 
-## Separation of technical support and economics
+## Stage verdict
 
-- **Technical:** 7 stages traced; 5 fully functional, 2 partially functional (drying/aeration) plus 2 sale-parity failures inside an otherwise functional sale stage.
-- **Economics:** Not established. F-04 (free drydown override) and F-01 (partial dry status) materially affect any economic claim; without a persona-specific 365-day run, no profitability statement is made.
-
-## Exact source symbols
-
-`scoring.ts#computeNav`, `#scoreFarmRun`, `#forcedLiquidationNav`, `#FORCED_LIQUIDATION_HAIRCUTS`, `#bankruptcyReason`, `#terminalSettlementPayout`; `season/attempt.ts#terminalSettlementPosting`; `harvest-summary.ts#upsertHarvestSummary`, `#assertHarvestSummaryState`; `drying.ts#estimateDrying`, `#dryerFuelCostCents`, `#grainNightShrinkLoss`, `#mycotoxinRiskIndex`; `elevator.ts#elevatorScaleShrink`, `#elevatorDryingFeeCents`; `harvest.ts#moistureDiscountCents`, `#combineLossFromSettings`.
+**Partially functional** (source-verified; economics not re-probed). The scoring, NAV, ledger and durability plumbing is live and consistent, and the wet-handling penalties are wired. The on-farm drying fee unit defect (DD-01) distorts the exact margin the persona optimises, so economic conclusions must wait on a fixed-seed dispatcher run after that fix.

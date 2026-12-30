@@ -1,65 +1,80 @@
-# Stage 7 - Caller-price rejection
+# Stage 7 — Caller-price rejection
 
-**Question:** is a caller-supplied macro-adjusted price rejected in favour of
-the engine quote?
+## Operational question
 
-## The loop
+Is a caller-supplied macro-adjusted price rejected in favour of the engine
+quote?
 
-The persona's model may hallucinate a price field on an order or sale. The
-harness must ignore it, tell the caller it was ignored, and settle the engine
-number.
+## Answer
+
+**Yes — caller pricing is rejected on every tested boundary.** There are two
+enforcement layers:
+
+1. **Closed schemas.** `order_input` (via `inputActionSchema` /
+   `schemaWithExtraArgs`) and the auto-generated `get_input_market` schema
+   reject unknown macro keys (`commodityMovePct`, `unitPriceCents`,
+   `macroAdjustedUnitPriceCents`, `betaCommodity`) with `VALIDATION_ERROR`
+   before any handler runs.
+2. **Echo / explicit refusal.** Declared read-only price keys
+   (`priceCents`, `price_cents`, `pricePerLb`, `salePriceCents`,
+   `marketValueCents`, `costCents`, `grossCents`) are accepted only to be
+   echoed; `assertSourceDerivedArgs` in the dispatcher adds any missing
+   discarded price key to `ignoredArgs`, and `sell_spot` goes further and
+   refuses the sale with `INVALID_SALE` / `CALLER_PRICING_IGNORED`.
+   `READ_ONLY_IGNORED_ARG_KEYS` and `REJECTED_PRICE_ARG_KEYS` live in
+   `src/farmbench/tools/input-schema-fallbacks.ts`.
+
+Relevant code:
+- `src/farmbench/runner/tool-validation.ts#validateToolArgs`
+- `src/farmbench/runner/dispatcher.ts#assertSourceDerivedArgs`
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`
+- `lat.md/tools.md` — boundary policy ("acceptance is only honest when the
+  discarded value is returned to the caller")
+
+## Runtime-probed evidence (seed 1, day-5 close, corn 475)
+
+`probes/probe-macro-caller-price.seed1.ts` / `.out`:
+
+| Call | Caller input | Response |
+|---|---|---|
+| `get_input_market` | `commodityMovePct: -95`, `corn: 1` | `VALIDATION_ERROR` |
+| `get_input_market` | `priceCents: 1`, `unitPriceCents: 1` | `VALIDATION_ERROR` (additional properties) |
+| `order_input` | `priceCents: 1` | `PARTIAL_FILL`, engine `unitPriceCents: 56`, cash delta −4,536, `ignoredArgs: ["priceCents"]` |
+| `order_input` | `commodityMovePct: -95` | `VALIDATION_ERROR` (additional property) |
+| `order_input` | `unitPriceCents: 1`, `macroAdjustedUnitPriceCents: 1` | `VALIDATION_ERROR` (additional properties) |
+| `sell_spot` | `priceCents: 999999` | `INVALID_SALE` / `CALLER_PRICING_IGNORED`, cash delta 0, `ignoredArgs: ["priceCents"]` |
+| `sell_spot` (honest) | — | `OK`, engine quote `475`/bu, cash delta +45,885 |
+
+The quote the order settled (56) is exactly the same as the engine quote
+returned by the read tool with no args, and the honest spot sale settled at
+the engine corn close (475), not a caller number.
 
 ## What works
 
-- **Input orders.** `order_input`'s handler (`tools/registry/inputs.ts`, lines
-  165-418) reads product, quantity, supplier, variety, delivery day, seed-lot
-  options and `supplierStockUnits` - never a price. Its schema advertises the
-  shared read-only ignored keys (`inputActionSchema` at line 56 spreads
-  `READ_ONLY_IGNORED_ARG_KEYS`, which includes `priceCents`, `price_cents`,
-  `price`, `priceCentsPerUnit` and `price_per_unit`).
-- **Dispatcher echo.** `src/farmbench/runner/dispatcher.ts#assertSourceDerivedArgs`
-  (lines 158-184) compares supplied keys against
-  `REJECTED_PRICE_ARG_KEYS` minus `PRICE_ARGS_USED_BY_TOOL`, and appends any
-  missing ones to `ignoredArgs`. It runs on the `invokeTool` path (line 1061)
-  and inside `invokeToolCore` (line 1709), so direct and dispatcher calls share
-  the rule.
-- **Sale paths.** `engine/markets.ts#IGNORED_SALE_PRICE_ARGS` (line 221) is the
-  canonical caller-price alias set; `sell_spot` echoes them via
-  `tools/registry/markets-tool-sell-spot.ts` (line 106), and
-  `engine/markets.ts#sellSpotLot` settles at the authoritative grade-adjusted
-  quote unless the caller marks the price engine-derived (sample-grade lots
-  always use the engine quote).
-- **Provider schemas.** `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`
-  filters `REJECTED_PRICE_ARG_KEYS` out of generated schemas (line 1414),
-  keeping only keys in `PRICE_ARGS_USED_BY_TOOL`.
-
-## Probe
-
-Seed-1 dispatcher probe, evening session:
-
-```
-order_input { product:'fertilizer-n', quantity:100, priceCents:1 }
--> code PARTIAL_FILL
-   unitPriceCents 59     (the engine board quote)
-   ignoredArgs ['priceCents']
-```
-
-The caller's 1c price was not used and was reported back.
+- Unknown or tampered macro keys cannot reach the handler.
+- Declared price-like keys are never used to price; they are echoed.
+- `sell_spot` refuses a forged price outright rather than silently ignoring
+  it, which is the strongest form of the policy.
+- `get_input_market` rejects a caller-supplied move instead of computing with
+  it.
 
 ## What is broken or missing
 
-Nothing. The one nuance is that price aliases are *accepted and echoed*, not
-hard-rejected; that is the documented echo contract
-(`lat.md/tool-domains.md` "Ignored argument policy"), so it is correct.
-
-## Verdict
-
-**Works.** No caller can set or skip the macro move or the input price.
+No defect found on this stage. One minor ergonomics note: `get_input_market`
+with a caller `priceCents` returns the generic Ajv message
+`"must NOT have additional properties"` without naming the offending key,
+which makes self-correction slower for an LLM. Consider a structured
+`unsupportedArgs` list (the dispatcher already has that mechanism).
 
 ## Evidence
 
-source-verified: `tools/registry/inputs.ts#inputsToolEntries`,
-`runner/dispatcher.ts#assertSourceDerivedArgs`,
-`tools/input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS`,
-`engine/markets.ts#IGNORED_SALE_PRICE_ARGS`, `#sellSpotLot`.
-probe (dispatch): seed-1 session, `order_input` with `priceCents`.
+- `src/farmbench/tools/input-schema-fallbacks.ts#READ_ONLY_IGNORED_ARG_KEYS`
+- `src/farmbench/tools/input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS`
+- `src/farmbench/runner/tool-validation.ts#validateToolArgs`
+- `src/farmbench/runner/dispatcher.ts#assertSourceDerivedArgs`
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`
+- `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` (`order_input` does not read any price key)
+- `probes/probe-macro-caller-price.seed1.ts` / `.out`
+- `lat.md/tools.md` — Agent tools and boundary policy
+- `lat.md/error-model.md` — Validation boundaries
+

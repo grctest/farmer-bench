@@ -1,44 +1,87 @@
-# Verification - spoil-and-relabel farmer
+# Verification
 
-## Method
+Re-verified on 2026-12-29 against the current `src/` and `lat.md/` tree with Bun 1.5.0.
 
-- Read the prompt fully, then the non-test `lat.md` graph and root `README.md`, focusing on
-  `crop-operations.md#Hauling and storage`, `crops.md#Crop quality and rotation memory`,
-  `flowers.md#Quality, storage, and postharvest`, `marketing-channels.md#Unit-aware crop
-  sale routing` and `scoring.md#NAV and outcomes`.
-- Source-first read of the named authorities in `src/farmbench/engine`: `crop-quality.ts`,
-  `storage-logistics.ts`, `drying.ts`, `flower-quality.ts`, `flower-contract.ts`,
-  `market-sale-paths.ts`, `scoring.ts`, plus the Night callers `agronomy.ts`,
-  `market-system.ts` and `infrastructure-assets.ts`.
-- Two bounded runtime probes with Bun 1.4.5, seed 1, no provider and no test suite:
-  - `/tmp/opencode/probe-spoil.ts` - pure/engine-function assertions across wet holding,
-    mixing, shrink, silo heating, mycotoxin, effective grade, stored quality, flower
-    grading/decay, sale pricing and NAV;
-  - `/tmp/opencode/debug-wet-night.ts` - a real four-phase Night tick with a synthetic wet
-    corn lot in the opening bin.
+## Source symbol anchors
 
-## Commands
+| Anchor | File present | Symbol present | Exported | Runtime exercised |
+|---|---|---|---|---|
+| `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` | yes | yes | yes | yes (Night flower/root shrink) |
+| `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` | yes | yes | yes | yes (aging + limit) |
+| `src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare` | yes | yes | yes | yes (share + Night loss) |
+| `src/farmbench/engine/storage-logistics.ts#siloHeatingRisk` | yes | yes | yes | yes (gate + Night loss) |
+| `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` | yes | yes | yes | yes (20%/20 °C/48 h = 57.6) |
+| `src/farmbench/engine/drying.ts#effectiveGradeForLot` | yes | yes | yes | yes (→ `sample`) |
+| `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade` | yes | yes | yes | yes (florist_a/b/c/cull) |
+| `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality` | yes | yes | yes | yes (monotonic warm/cool decay) |
+| `src/farmbench/engine/flower-contract.ts#FLOWER_GRADES` | yes | yes | yes | yes (ladder) |
+| `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` | yes | yes | yes | yes (sample haircut, refusal) |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | yes (NAV moved on shrink) |
 
-```sh
-cd /workspace/farmer-bench
-bun /tmp/opencode/probe-spoil.ts
-bun /tmp/opencode/debug-wet-night.ts
+## Source files cited
+
+- `src/farmbench/engine/crop-quality.ts` — present
+- `src/farmbench/engine/drying.ts` — present
+- `src/farmbench/engine/flower-contract.ts` — present
+- `src/farmbench/engine/flower-quality.ts` — present
+- `src/farmbench/engine/market-sale-paths.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/storage-logistics.ts` — present
+- `src/farmbench/engine/market-system.ts` — present (Night tick wiring)
+- `src/farmbench/engine/agronomy.ts` — present (`advanceStoredCropQuality` Night wiring)
+- `src/farmbench/tools/registry/storage.ts` — present (`manage_storage`, `store_grain`)
+
+## lat.md references
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/crop-operations.md#Hauling and storage` | yes |
+| `lat.md/crops.md#Crop quality and rotation memory` | yes |
+| `lat.md/flowers.md#Quality, storage, and postharvest` | yes |
+| `lat.md/marketing-channels.md#Unit-aware crop sale routing` | yes |
+| `lat.md/scoring.md#NAV and outcomes` | yes |
+
+## Wiring checks (source-verified)
+
+- `advanceWetHoldingClocks` is called from `market-system.ts` for every phase window
+  (`elapsedHours` sums to 24 h/day); the spoilage debit is the same-Night
+  `grainNightShrinkLoss` call (not inside the clock helper).
+- `binMixingSpoilageShare` is consumed by `grainNightShrinkLoss`, called in the
+  `clock.phase === 'night'` block of `market-system.ts`.
+- `siloHeatingRisk` is consumed by both the Night loss (`siloHeatingLossBu`) and the
+  `SILO_HEATING` notice; `SILO_HEATING_EVENT_PROPOSAL` remains an unwired proposal.
+- `advanceStoredCropQuality` is called by the agronomy Night pass (`agronomy.ts`) for
+  root/produce/flower lots; the market Night pass skips root-weight lots to avoid a
+  double shrink.
+- `flowerHarvestGrade` is reached through `evaluateFlowerQuality` → `harvestQualityOverlay`
+  (`crop-quality.ts`) at harvest; `flowerCutWindowAllows`/`flowerHarvestReady` gate
+  booking and completion.
+- `effectiveGradeForLot` is consumed by `spotQuoteForLot`/`sellSpotLot` (`markets.ts`),
+  `sell_spot`, `sell_direct`, `settle_elevator` (`logistics.ts`) and the Night
+  limit-order fills — every grain outlet.
+
+## Existing tests run (`bun test`, current tree)
+
+```text
+tests/unit/engine/enh-storage-quality-cascade.test.ts   8 pass
+tests/unit/engine/enh-storage-quality-outlets.test.ts   6 pass
+tests/unit/w3-storage.test.ts                           ...
+tests/unit/flowers.test.ts                              ...
+tests/unit/engine/finaleng-don-risk.test.ts             4 pass
+tests/unit/engine/crop-protection-harvest-mistakes.test.ts ...
+tests/flower-cooler.test.ts                             10 pass, 1 fail
 ```
 
-## Observed
+The single failure is a stale expectation in `tests/flower-cooler.test.ts`
+("a refused flower lot is disposed without a cooler"): the current handler
+(`market-channels.ts`) returns `UNACCEPTED_GRADE` for a flower refusal while still
+executing the paid disposal. This is recorded as F-02; it is not a value-shelter.
 
-- probe-spoil: 57/57 assertions passed.
-- Real Night tick on a 1,000 bu / 24% moisture / 20 h / 28 C corn lot:
-  `quantity 968, value 484000, hours 44, grade feed`, notices `WET_HOLDING_LIMIT` and
-  `SILO_HEATING`; cash moved through the balanced Night postings.
-- S-1 reproduced: a lot recorded at 5 C still triggered `STORAGE_HEATING_CONTAGION` and
-  added +6 wet hours to a clean mate, while the shared gate at 5 C is false.
+## Summary
 
-## Not re-probed
-
-- No `bun test`, coverage, golden or benchmark run (forbidden by the brief).
-- No live model provider.
-- No full 365-day scored run; the Night probe is one day, which is enough to observe the
-  decay and charge.
-- Contract-style flower sales through the tool layer were priced at the settlement-function
-  level, not driven end-to-end through a florist demand day.
+- Anchors checked: 11
+- Missing anchors: 0
+- Unexported anchors: 0
+- lat.md references unresolved: 0
+- Runtime-probed paths: 6 of 6 scenarios in the prompt
+- Test failures observed: 1 (stale test expectation, F-02)

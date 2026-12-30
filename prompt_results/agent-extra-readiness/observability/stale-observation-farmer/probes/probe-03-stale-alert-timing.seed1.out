@@ -1,0 +1,352 @@
+{
+  "seed": "1",
+  "orderId": "IMG-F-001-0-1-1",
+  "rows": [
+    {
+      "day": 1,
+      "order": [
+        {
+          "daysToExpiry": 14,
+          "fresh": true,
+          "expiresAt": {
+            "yearIndex": 0,
+            "day": 15
+          },
+          "confidence": 0.808
+        }
+      ],
+      "statusCounts": {
+        "stale": 0,
+        "expiringSoon": 0
+      },
+      "alerts": [],
+      "observationImagery": {
+        "orderId": "IMG-F-001-0-1-1",
+        "productId": "satellite_ndvi",
+        "orderedYearIndex": 0,
+        "orderedDay": 1,
+        "validUntilDay": 15,
+        "validUntilYearIndex": 0,
+        "confidence": 0.808,
+        "fresh": true,
+        "daysToExpiry": 14,
+        "nitrogenFactor": 0.888,
+        "irrigationFactor": 0.7,
+        "enablingTool": "apply_imagery_prescription"
+      },
+      "observationImageryAlerts": []
+    },
+    {
+      "day": 12,
+      "order": [
+        {
+          "daysToExpiry": 3,
+          "fresh": true,
+          "expiresAt": {
+            "yearIndex": 0,
+            "day": 15
+          },
+          "confidence": 0.808
+        }
+      ],
+      "statusCounts": {
+        "stale": 0,
+        "expiringSoon": 0
+      },
+      "alerts": [],
+      "observationImagery": {
+        "orderId": "IMG-F-001-0-1-1",
+        "productId": "satellite_ndvi",
+        "orderedYearIndex": 0,
+        "orderedDay": 1,
+        "validUntilDay": 15,
+        "validUntilYearIndex": 0,
+        "confidence": 0.808,
+        "fresh": true,
+        "daysToExpiry": 3,
+        "nitrogenFactor": 0.888,
+        "irrigationFactor": 0.7,
+        "enablingTool": "apply_imagery_prescription"
+      },
+      "observationImageryAlerts": []
+    },
+    {
+      "day": 13,
+      "order": [
+        {
+          "daysToExpiry": 2,
+          "fresh": true,
+          "expiresAt": {
+            "yearIndex": 0,
+            "day": 15
+          },
+          "confidence": 0.808
+        }
+      ],
+      "statusCounts": {
+        "stale": 0,
+        "expiringSoon": 1
+      },
+      "alerts": [
+        {
+          "id": "imagery:IMG-F-001-0-1-1",
+          "severity": "low",
+          "daysToExpiry": 2,
+          "enablingTool": "order_imagery",
+          "message": "Imagery reading for F-001 expires in 2 day(s)"
+        }
+      ],
+      "observationImagery": {
+        "orderId": "IMG-F-001-0-1-1",
+        "productId": "satellite_ndvi",
+        "orderedYearIndex": 0,
+        "orderedDay": 1,
+        "validUntilDay": 15,
+        "validUntilYearIndex": 0,
+        "confidence": 0.808,
+        "fresh": true,
+        "daysToExpiry": 2,
+        "nitrogenFactor": 0.888,
+        "irrigationFactor": 0.7,
+        "enablingTool": "apply_imagery_prescription"
+      },
+      "observationImageryAlerts": [
+        {
+          "id": "imagery:IMG-F-001-0-1-1",
+          "kind": "event",
+          "message": "Imagery reading for F-001 expires in 2 day(s)",
+          "severity": "low",
+          "enablingTool": "order_imagery",
+          "daysToExpiry": 2
+        }
+      ]
+    },
+    {
+      "day": 14,
+      "order": [
+        {
+          "daysToExpiry": 1,
+          "fresh": true,
+          "expiresAt": {
+            "yearIndex": 0,
+            "day": 15
+          },
+          "confidence": 0.808
+        }
+      ],
+      "statusCounts": {
+        "stale": 0,
+        "expiringSoon": 1
+      },
+      "alerts": [
+        {
+          "id": "imagery:IMG-F-001-0-1-1",
+          "severity": "low",
+          "daysToExpiry": 1,
+          "enablingTool": "order_imagery",
+          "message": "Imagery reading for F-001 expires in 1 day(s)"
+        }
+      ],
+      "observationImagery": {
+        "orderId": "IMG-F-001-0-1-1",
+        "productId": "satellite_ndvi",
+        "orderedYearIndex": 0,
+        "orderedDay": 1,
+        "validUntilDay": 15,
+        "validUntilYearIndex": 0,
+        "confidence": 0.808,
+        "fresh": true,
+        "daysToExpiry": 1,
+        "nitrogenFactor": 0.888,
+        "irrigationFactor": 0.7,
+        "enablingTool": "apply_imagery_prescription"
+      },
+      "observationImageryAlerts": [
+        {
+          "id": "imagery:IMG-F-001-0-1-1",
+          "kind": "event",
+          "message": "Imagery reading for F-001 expires in 1 day(s)",
+          "severity": "low",
+          "enablingTool": "order_imagery",
+          "daysToExpiry": 1
+        }
+      ],
+      "applyPrescription": {
+        "ok": true,
+        "code": "OK",
+        "data": {
+          "orderId": "IMG-F-001-0-1-1",
+          "costCents": 45000
+        }
+      }
+    },
+    {
+      "day": 15,
+      "order": [
+        {
+          "daysToExpiry": 0,
+          "fresh": true,
+          "expiresAt": {
+            "yearIndex": 0,
+            "day": 15
+          },
+          "confidence": 0.808
+        }
+      ],
+      "statusCounts": {
+        "stale": 0,
+        "expiringSoon": 1
+      },
+      "alerts": [
+        {
+          "id": "imagery:IMG-F-001-0-1-1",
+          "severity": "low",
+          "daysToExpiry": 0,
+          "enablingTool": "order_imagery",
+          "message": "Imagery reading for F-001 expires in 0 day(s)"
+        }
+      ],
+      "observationImagery": {
+        "orderId": "IMG-F-001-0-1-1",
+        "productId": "satellite_ndvi",
+        "orderedYearIndex": 0,
+        "orderedDay": 1,
+        "validUntilDay": 15,
+        "validUntilYearIndex": 0,
+        "confidence": 0.808,
+        "fresh": true,
+        "daysToExpiry": 0,
+        "nitrogenFactor": 0.888,
+        "irrigationFactor": 0.7,
+        "enablingTool": "apply_imagery_prescription"
+      },
+      "observationImageryAlerts": [
+        {
+          "id": "imagery:IMG-F-001-0-1-1",
+          "kind": "event",
+          "message": "Imagery reading for F-001 expires in 0 day(s)",
+          "severity": "low",
+          "enablingTool": "order_imagery",
+          "daysToExpiry": 0
+        }
+      ],
+      "applyPrescription": {
+        "ok": true,
+        "code": "OK",
+        "data": {
+          "orderId": "IMG-F-001-0-1-1",
+          "costCents": 45000
+        }
+      }
+    },
+    {
+      "day": 16,
+      "order": [
+        {
+          "daysToExpiry": -1,
+          "fresh": false,
+          "expiresAt": {
+            "yearIndex": 0,
+            "day": 15
+          },
+          "confidence": 0.808
+        }
+      ],
+      "statusCounts": {
+        "stale": 1,
+        "expiringSoon": 0
+      },
+      "alerts": [
+        {
+          "id": "imagery:IMG-F-001-0-1-1",
+          "severity": "medium",
+          "daysToExpiry": -1,
+          "enablingTool": "order_imagery",
+          "message": "Imagery reading for F-001 is stale"
+        }
+      ],
+      "observationImagery": {
+        "orderId": "IMG-F-001-0-1-1",
+        "productId": "satellite_ndvi",
+        "orderedYearIndex": 0,
+        "orderedDay": 1,
+        "validUntilDay": 15,
+        "validUntilYearIndex": 0,
+        "confidence": 0.808,
+        "fresh": false,
+        "daysToExpiry": -1,
+        "nitrogenFactor": 0.888,
+        "irrigationFactor": 0.7,
+        "enablingTool": "order_imagery"
+      },
+      "observationImageryAlerts": [
+        {
+          "id": "imagery:IMG-F-001-0-1-1",
+          "kind": "event",
+          "message": "Imagery reading for F-001 is stale",
+          "severity": "medium",
+          "enablingTool": "order_imagery",
+          "daysToExpiry": -1
+        }
+      ],
+      "applyPrescription": {
+        "ok": false,
+        "code": "PRECONDITION_FAILED",
+        "data": {
+          "orderId": "IMG-F-001-0-1-1"
+        }
+      }
+    },
+    {
+      "day": 17,
+      "order": [
+        {
+          "daysToExpiry": -2,
+          "fresh": false,
+          "expiresAt": {
+            "yearIndex": 0,
+            "day": 15
+          },
+          "confidence": 0.808
+        }
+      ],
+      "statusCounts": {
+        "stale": 1,
+        "expiringSoon": 0
+      },
+      "alerts": [
+        {
+          "id": "imagery:IMG-F-001-0-1-1",
+          "severity": "medium",
+          "daysToExpiry": -2,
+          "enablingTool": "order_imagery",
+          "message": "Imagery reading for F-001 is stale"
+        }
+      ],
+      "observationImagery": {
+        "orderId": "IMG-F-001-0-1-1",
+        "productId": "satellite_ndvi",
+        "orderedYearIndex": 0,
+        "orderedDay": 1,
+        "validUntilDay": 15,
+        "validUntilYearIndex": 0,
+        "confidence": 0.808,
+        "fresh": false,
+        "daysToExpiry": -2,
+        "nitrogenFactor": 0.888,
+        "irrigationFactor": 0.7,
+        "enablingTool": "order_imagery"
+      },
+      "observationImageryAlerts": [
+        {
+          "id": "imagery:IMG-F-001-0-1-1",
+          "kind": "event",
+          "message": "Imagery reading for F-001 is stale",
+          "severity": "medium",
+          "enablingTool": "order_imagery",
+          "daysToExpiry": -2
+        }
+      ]
+    }
+  ]
+}

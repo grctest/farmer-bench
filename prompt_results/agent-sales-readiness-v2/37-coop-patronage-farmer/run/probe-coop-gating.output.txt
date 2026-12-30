@@ -1,0 +1,106 @@
+RESULT {
+  "firstDelivery": {
+    "code": "OK",
+    "delivered": 1000
+  },
+  "afterFailureCoop": {
+    "equityCents": 0,
+    "membershipShares": 0,
+    "deliveredBushels": 1000,
+    "cashPatronageCents": 2500,
+    "patronizedBushels": 1000,
+    "lastPatronageYearIndex": 0,
+    "failedYearIndex": 0
+  },
+  "deliveryWhileFailed": {
+    "code": "OK",
+    "data": {
+      "lotId": "L-GATE-2",
+      "bushels": 1000,
+      "conformingBushels": 1000,
+      "priceCentsPerBu": 44,
+      "gradeAdjustedPriceCentsPerBu": 44,
+      "premiumPct": 0,
+      "premiumCents": 0,
+      "revenueCents": 44000,
+      "settlementTicket": {
+        "lines": [
+          {
+            "label": "gross",
+            "amountCents": 44000
+          }
+        ],
+        "grossCents": 44000,
+        "deductionsCents": 0,
+        "netCents": 44000
+      },
+      "settlementTicketId": "SETTLE-COOP-1-200-L-GATE-2-25",
+      "premiumThresholdBand": "friendly",
+      "premiumThresholdStanding": 65,
+      "premiumEligible": false,
+      "premiumBand": "neutral",
+      "coopNeighbourBand": "neutral",
+      "patronagePendingCents": {
+        "cashCents": 2500,
+        "equityCents": 2500,
+        "totalCents": 5000
+      },
+      "patronageSettlement": "year_end",
+      "standing": 74,
+      "standingBand": "neutral",
+      "standingDelta": 2,
+      "daysLate": 0,
+      "bookingCleared": null,
+      "clearanceBu": 0,
+      "capacityBu": 6000,
+      "counterpartyKind": "coop_buyer",
+      "coopEquity": {
+        "equityCents": 0,
+        "valueCents": 0,
+        "haircutPct": 0.15,
+        "shares": 0
+      }
+    },
+    "coop": {
+      "equityCents": 0,
+      "membershipShares": 0,
+      "deliveredBushels": 2000,
+      "cashPatronageCents": 2500,
+      "patronizedBushels": 1000,
+      "lastPatronageYearIndex": 0,
+      "failedYearIndex": 0
+    }
+  },
+  "coopAfterFailedYearPatronage": {
+    "equityCents": 2500,
+    "membershipShares": 0,
+    "deliveredBushels": 2000,
+    "cashPatronageCents": 5000,
+    "patronizedBushels": 2000,
+    "lastPatronageYearIndex": 1,
+    "failedYearIndex": 0
+  },
+  "failedYearPatronageNotices": [
+    {
+      "id": "NOTICE-COOP-PATRONAGE-0",
+      "message": "Cooperative patronage: 2500c cash, 2500c equity"
+    },
+    {
+      "id": "NOTICE-COOP-PATRONAGE-1",
+      "message": "Cooperative patronage: 2500c cash, 2500c equity"
+    }
+  ],
+  "deliveryAfterDeparture": {
+    "code": "OK",
+    "coop": {
+      "equityCents": 0,
+      "membershipShares": 0,
+      "leftYearIndex": 0,
+      "leftDay": 1,
+      "deliveredBushels": 1000
+    }
+  },
+  "repeatLeave": {
+    "code": "OK"
+  }
+}

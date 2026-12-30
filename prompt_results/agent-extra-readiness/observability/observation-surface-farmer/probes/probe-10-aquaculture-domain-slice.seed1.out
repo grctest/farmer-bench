@@ -1,0 +1,48 @@
+{
+  "seed": "1",
+  "domains": [
+    "farm",
+    "livestock",
+    "machinery",
+    "storage",
+    "aquaculture"
+  ],
+  "capabilities": [
+    {
+      "domain": "aquaculture",
+      "enabled": true,
+      "present": true,
+      "note": "fish ponds present"
+    }
+  ],
+  "pondCount": 1,
+  "pondRow": {
+    "id": "POND-001",
+    "fieldId": "F-001",
+    "acres": 2,
+    "fingerlings": 0,
+    "daysGrowing": 0,
+    "growthDays": 0,
+    "daysPastMaturity": 0,
+    "daysRemaining": 120,
+    "harvestReady": false,
+    "healthPct": 100,
+    "survivalPct": 100,
+    "ration": "plan",
+    "oxygenPct": 100,
+    "diseasePressurePct": 0,
+    "conditionPct": 100,
+    "waterLPerAcreToday": 2000,
+    "waterLToday": 4000,
+    "seasonStartDay": 60,
+    "seasonEndDay": 330,
+    "growthTargetDays": 120,
+    "estimatedHarvestLb": 0,
+    "harvestEstimateBasis": "current live head x 1.5 lb per fingerling x growth progress, the harvest pricing basis",
+    "inSeason": false,
+    "lateHarvestMortalityEstimatePct": 0,
+    "grade": "A",
+    "gradeBasis": "persisted-state",
+    "gradeSettlementInput": true
+  }
+}

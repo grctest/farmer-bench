@@ -1,50 +1,73 @@
-# Stage 2 - Mite growth
+# 02 — Mite growth: seasonal or flat constant?
 
-Question: does mite pressure rise in warm brood months and stall in cold months,
-or is it a flat constant daily rate? Source-verified; no runtime probe was run.
+## What the design says
 
-## What works
+`lat.md/livestock.md` (Apiary) says the daily colony tick composes
+`varroaSeasonFactor` with the treatment window factor
+(`varroaTreatmentGrowthFactor`), and `lat.md/environmental-systems.md` states
+that environmental readiness integrates seasonal Varroa growth from
+`src/farmbench/engine/apiary-quality.ts#varroaSeasonFactor`. `lat.md/weather.md`
+supplies the daily temperature (`tMaxC`) that the seasonal factor reads.
 
-- The colony tick passes
-  `daily_mite_growth * varroaGrowthFactor({ day, tMaxC, treatmentElapsedDays }) * MITE_SEASONAL_GAIN / 4`
-  as `miteGrowth` (`src/farmbench/engine/bees.ts#updateColony`, 1305-1320), and
-  `BeeUpdate.miteGrowth` is a real input to the colony update (401-407).
-- `varroaSeasonFactor(day, tMaxC)` (`src/farmbench/engine/apiary-quality.ts`
-  93-105) is a Gaussian around `VARROA_BROOD_PEAK_DAY` 190 with
-  `VARROA_BROOD_SPREAD_DAYS` 70, floored at `VARROA_WINTER_GROWTH_FLOOR` 0.08,
-  times a thermal factor `0.5 + 0.5 * clamp((tMaxC - 5) / 20)`. So the peak
-  season grows roughly 12x the winter floor before temperature, and cold months
-  nearly stall rather than fully stop.
-- `updateColony` (424-431) multiplies growth by `healthFeedback =
-  max(MITE_GROWTH_HEALTH_FLOOR, 1 - healthPct/100)` and caps the level at 1, so
-  damaged colonies accrue mites faster while the floor prevents full health
-  from arresting growth - the behaviour the constant's comment claims.
-- Treatment suppression is live: `varroaGrowthFactor` composes the season
-  with `varroaTreatmentGrowthFactor` (`apiary-quality.ts` 107-144), which
-  returns `VARROA_TREATMENT_GROWTH_SHARE` 0 inside the 42-day window and 1
-  after. Covered by `tests/unit/engine/apiary-varroa-treatment.test.ts` and
-  `tests/unit/engine/bees-w7-environmental.test.ts` (summer delta > 5x winter).
-- `lat.md/environmental-systems.md#Environmental readiness integration` (line
-  55) cites `varroaSeasonFactor` as the live seasonal settlement path, and
-  `lat.md/livestock.md#Apiary` (line 53) documents the treatment-window math.
+## What the code does (source-verified)
 
-## Gaps for an agent
+- `src/farmbench/engine/apiary-quality.ts#varroaSeasonFactor` (`:104`) is a
+  Gaussian warm-brood curve centred on `VARROA_BROOD_PEAK_DAY = 190` with
+  `VARROA_BROOD_SPREAD_DAYS = 70` and a `VARROA_WINTER_GROWTH_FLOOR = 0.08`
+  floor; it multiplies by a temperature term
+  `0.5 + 0.5 * clamp((tMaxC - 5) / 20)`. It is **not** flat.
+- `src/farmbench/engine/bees.ts#createApiarySystem` (`:1153`) feeds
+  `rules.daily_mite_growth * varroaGrowthFactor({ day, tMaxC, treatmentElapsedDays }) * MITE_SEASONAL_GAIN / 4`
+  into `updateColony` per phase (`bees.ts:1413-1424`).
+  `MITE_SEASONAL_GAIN = 26` (`bees.ts:84`) scales the catalog rate so neglect
+  reaches the 50% damage gate inside one season.
+- `src/farmbench/engine/bees.ts#updateColony` (`:428`) applies
+  `miteLevel = min(1, miteLevel + miteGrowth * max(0.15, 1 - health/100))`, so
+  full health cannot arrest growth (`MITE_GROWTH_HEALTH_FLOOR = 0.15`), and
+  applies health damage only above `MITE_HEALTH_DEBIT_THRESHOLD = 0.5`
+  (`src/farmbench/engine/bees-mite-constants.ts:4`).
+- Catalog fields are live: `starting_mite_level` (0.1) at
+  `src/farmbench/tools/livestock/registry-livestock-bees.ts:372`;
+  `daily_mite_growth` (0.001) at `bees.ts:1414`; treatment fields at
+  `bees.ts:1537`, `:1541`, `:1544` and
+  `registry-livestock-bees-actions.ts:611`, `:683`.
 
-- The seasonal shape is not catalog-backed: peak day, spread, winter floor,
-  health floor and `MITE_SEASONAL_GAIN` 26 are code literals
-  (`apiary-quality.ts` 48-58, `bees.ts` 78-79), and none are published in the
-  apiary read (Low, L2).
-- Growth is additive (`miteLevel + growth`), never multiplicative in the mite
-  level, so the model cannot reproduce Varroa's exponential build-up; the fixed
-  26x gain is the only amplification (folded into L2).
-- The published season factor differs by call site because only some pass
-  `tMaxC` (Low, L3).
-- The treatment-window length is a hardcoded 42 rather than the catalog field,
-  and the window-edge tick's growth is still added to the knockdown
-  (Medium, M1).
+## Runtime probe (seed 1, untreated colony)
 
-## Verdict
+| Day | `tMaxC` | `varroaSeasonFactor` | `miteLevel` |
+|---:|---:|---:|---:|
+| 1 | 9.6 | 0.05 | 0.1003 |
+| 60 | 17.3 | 0.09 | 0.1159 |
+| 120 | 28.8 | 0.42 | 0.1702 |
+| 180 | 29.6 | 0.98 | 0.3420 |
+| 210 | 25.4 | 0.93 | 0.4567 |
+| 240 | 18.0 | 0.52 | 0.5918 |
+| 300 | 2.7 | 0.08 | 0.9319 |
+| 365 | 6.7 | 0.04 | 1.0000 |
 
-**Functional**: mite pressure really tracks warm brood months and nearly stalls
-in winter; it is not a flat constant. The remaining issues are calibration
-provenance and treatment-window coupling, not seasonality.
+Mite pressure clearly tracks warm brood months: ~0.10/day in winter-equivalent
+conditions versus the peak growth in July/August. Winter carry continues at
+0.08 × the thermal term, so it stalls but never fully stops, as documented.
+
+**Verdict: seasonal, live and calibrated.** Not a flat constant.
+
+## What is broken or missing for an AI agent
+
+1. There is no calibration failure here; the seasonal curve, the health
+   feedback floor and the damage gate all behave as designed.
+2. The season curve is **not** published in absolute future terms. The agent
+   sees the current `varroaSeasonFactor` and an alert, but (see
+   [01-orientation.md](01-orientation.md)) no
+   `predictedThresholdDay`. Without it, the agent must integrate the curve
+   itself to decide when to treat.
+3. The agent-facing client code expects `predictedThresholdDay` to be a
+   number (`apiary-desk.tsx:245`), so the missing value is visible as a
+   dead readout.
+
+## Fixes
+
+- Publish `predictedThresholdDay` (and optionally a projected load at the next
+  survival checkpoint) from the observation projection and
+  `get_apiary_quality`, using the same `varroaSeasonFactor` and
+  `MITE_SEASONAL_GAIN` constants the tick uses.
+- No change needed to the seasonality mechanics themselves.

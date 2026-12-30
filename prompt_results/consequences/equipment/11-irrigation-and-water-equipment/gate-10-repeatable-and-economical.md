@@ -1,64 +1,29 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-A second season must terminate without harness faults; guard paths must fail
-safely; support cost must be separate from economic viability. All rows are
-**source-verified** unless marked.
+**Gate status: Partially functional (technical) / Not verifiable (economical and runtime).**
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | The full water tool set plus `end_day`/year rollover and `sell_spot` |
-| Registration/availability predicate | Phase-gated; a right must be renewed after `expiresYearIndex` |
-| Handler | `water-rights.ts`, `water-operations.ts`, `infrastructure.ts` |
-| Engine mutation | Annual `usedMl` reset, winter stamp year scoping, structure wear, sensor drift |
-| Scheduler/Night caller | `tick.ts#runTick`; finance Night; agronomy/water-ops Night |
-| Persisted state | All Gate 5 state |
-| Observation/alert | Winterisation overdue, infrastructure due/failure, sensor drift |
-| Recovery action | Renew right, winterise again, service pivot, repair assets |
-| Buyer/disposal gate | Second-season crop sales and asset sales |
-| Ledger/NAV settlement | Same posting authorities |
-| Exact source symbol | `src/farmbench/engine/scenario.ts#STARTING_CASH_CENTS` |
-| Evidence class | source-verified |
+## Repeatability and term
 
-**Verdict: PARTIAL.** No source-level harness fault was found for a second
-season, but the paid frost arm has negative expected value and the pivot is a
-large capital gate.
+| Check | Source-derived result | Evidence |
+|---|---|---|
+| Determinism / streams | Irrigation advice uses `sensors` stream; drought/weather use event/weather streams; water cost is integer cents; water uses `SimClock` and explicit day/year domains | `src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice`, `src/farmbench/engine/water-rights.ts#droughtSeverityForState`, `src/farmbench/core/rng.ts` — **source-verified** |
+| First-season termination | All action handlers return replacement state; no handheld oracle or external provider is needed for the water path; `sell_machine`/`sell_structure`/`repair_*` produce ordinary state transitions | Source-verified |
+| Second-season (730-day) carryover | Water rights reset usage once/year; expiry is year-indexed and dropped from NAV; winterisation is current-year; burst is absolute-day; structure/infrastructure condition persists. **However** stock-water checks lack a year stamp (F-11), and water-system sale is irreversible (F-14) | Source-verified |
+| Harness-fault risk | No source-level unchecked throw found in normal water paths; tool handlers return typed result codes for bad input. **Except** the zoned irrigation path can write zone water/saturation without field-capacity assertion, so a malformed/unbounded `zoneSoils` state is not checked by `assertSoils`, and no runtime harness test was run | `src/farmbench/engine/state/invariants.ts#assertSoils` — source-verified |
+| Economic viability | The model has asymmetric paid recovery: winterisation 6,000c vs burst 65,000c + 21 days, pivot service 6,000c, water-right acquisition is capitalised in `land`/cash and residual NAV, repair structure is basis-proportional, and infrastructure repair is 15% of registration | Source-verified; **not economically reconciled by a run** |
+| Support cost separation | Water-right costs, winterisation, pivot service, sensor recalibration, frost arm and heater costs are separate `utilities`/`repairs`/`professional_fees` lines; they are not folded into crop gross margin | Source-verified |
+| Repeatability defect | On the zoned standard path, repeated irrigation orders pass because no `irrigationEvents` are written; the water-right usage and daily well gate never update after the first order. This can make a second season economically non-comparable and can create unbounded zone soil water | F-01; source-verified |
+| Year-end sale/re-entry | A `water_system` can be sold when no live herd exists, but `build_structure` does not offer a water-system build; a later livestock purchase cannot restore it (F-14) | `src/farmbench/tools/registry/structures.ts#build_structure` — source-verified |
 
-## Economics (published numbers)
+## Economic result
 
-- **Pivot capital**: 12,000,000c against 10,000,000c opening cash
-  (`equipment.json`, `scenario.ts#STARTING_CASH_CENTS`) - requires financing
-  (`buy_machine financed`) or prior profit; 28-day lead; no used or lease
-  alternative.
-- **Pumping energy**: `irrigationEnergyKwh` at 1.8 kWh/ML / 0.65 efficiency ×
-  12c/kWh. A 10 mm pass over 40 acres is 1.62 ML ≈ 4.5 kWh ≈ 54c - negligible
-  beside pivot capital.
-- **Pivot fuel**: 12 L/h from a 100 L tank; at the 120c/L diesel fallback a
-  worked hour is ≈1,440c of fuel, and the 5 L reserve stalls the order after
-  ≈8 hours without a refuel.
-- **Winterisation vs burst**: 6,000c versus 65,000c + 21 days out of service
-  (≈10.8×), so the priced close-out dominates.
-- **Pivot service**: 6,000c for +8 uniformity points; from 60% (factor 0.85) to
-  68% (factor 0.89) is ≈+4.7% delivered water for the pass.
-- **Water-system repair**: condition 70 → 100 costs `max(25,000, 500,000 ×
-  30/100) = 150,000c` and raises the structure NAV by the same 150,000c
-  (`structureNavBasisCents` on the full-condition basis), so the repair is
-  NAV-neutral but removes a supply-failure path.
-- **Frost arm**: 18,000c buys a survival factor of at most 0.85, applied as a
-  quality multiplier one Night late; on a non-lethal night it lowers thermal
-  quality by 15-30%. Negative expected value outside the late stand rescue.
-- **Sensor recalibration**: 3,500c reduces drift to 25%; advice error is
-  `BASE_MOISTURE_ERROR_MM` 12 mm × noise, and only `schedule_irrigation` reads
-  it.
+No runtime or economic run was executed. Therefore:
 
-## Repeatability
+- The static design prices recovery and preserves support-cost separation.
+- The zoned bypass means actual farm cash/NAV and the cost of irrigation are not validated by this audit.
+- A proper repeat-seed probe would need to run seeds `1`, `2`, `3` over 365 days, then a 730-day carryover at seed `1`, with `realism_v1` for zone/grid drift, and assert: water right `usedMl` cap, utilities cash post, no negative/unbounded zone water, burst debt, right expiry, pump/well failure and stock-water year boundary.
 
-- Every mutation is guarded: unknown ids return `UNKNOWN_*`; record caps return
-  `RECORD_CAP_EXCEEDED`; repeat actions return `ALREADY_CONTAINED` or
-  `NO_IRRIGATION_NEEDED`; insufficient cash returns `INSUFFICIENT_FUNDS` /
-  `INSUFFICIENT_CASH` with `borrow_operating_line`; dryland winterisation
-  returns `NO_IRRIGATION_SYSTEM`.
-- Second-season state persists (Gate 5): a prior-year winter stamp no longer
-  counts, rights expire after their paid years, structures keep wearing 0.5
-  per 30 days, sensor drift keeps accruing, and burst stamps use absolute days.
-- No test, lint, typecheck or `lat check` was run in this audit; repeatability
-  is source-derived, not runtime-probed.
+## Gate conclusion
+
+Source-level repeatability is present at the state and stream level, but Gate 10 cannot pass as-is: the normal zoned water path breaks the economic water accounting and can leave unbounded zone state; the stock-water year stamp and irreversible water-system sale also create second-season defects. Support-cost separation is real, but economic viability is not re-probed.
+

@@ -1,42 +1,44 @@
-# Stage 2 - Housing and siting: best and worst
+# Stage 02 — Housing and siting: best and worst
 
-**Verdict: partially functional.** Best practice (warm brooder -> clean pen) is reachable, but the paid brooder chore writes a temperature that the brooder assessor treats as cold, and hatchery placement can exceed the species cap when a structure is bound. Findings: **BR-01 (High), BR-02 (High), BR-05 (Medium)**.
+## Scope
 
-Run identity as in `README.md`; no run was executed.
+Best housing is a warm brooder for the starter phase moving to a clean pen; worst is a cold or overcrowded brooder, a pen past capacity, or a range exposed to predation/contamination. Verify `HERD_HOUSING_CAPS` is enforced by a live caller, that brooder-to-pen space and facility availability reach `availableToolsForState`, that housing capacity is visible before chicks are placed, that brooder heat and bedding are tracked state a tick consumes, and that a stale or wet bed feeds a health/performance penalty rather than only a notice. Unlike layers, broilers earn no range egg premium; any housing advertising one is drift.
+
+**Stage verdict: partially functional (source-verified).** Capacity, brooder heat and litter are live; there is no brooder→pen stage split (finding **F-08**), and the housing capacity is not a tool-availability gate (only a handler check).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | pass | `buy_livestock` accepts `housing: confined/range` and `housingId`; `manage_livestock action=microclimate` sets `brooderTempC`, `creepZoneWarmed`, `predatorProofed`, `airflowHours`; `perform_species_chore` runs `check_brooder`/`manage_litter`; housing tools create pens. |
-| Reachable | pass | Housing structures are creatable and the broiler barn exists in the catalog; species-detail chores are enabled by `register_species_detail` or by the first chore. |
-| Executed | pass | `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` reads `brooderTempC`, bedding and bunk state every tick; `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight` decays litter and expires brooder stamps. |
-| Effective | partial | The brooder penalty does bite, but it bites a *correctly managed* flock: `check_brooder` writes `max(20, 33 - min(10, age))` while `assessBrooder` wants `max(24, 33 - floor(age/7)*3)`, so the chore is cold from about day 6 (BR-01). The 2,500 cap is not enforced by `placeChicks` when `housingId` is set (BR-02). |
-| Observable | partial | Capacity is published by `get_herd_status`/housing tools and microclimate results return the fee and the stamped values; brooder temperature is visible only as a herd field, with no before/after warning that the chore value is below target. |
-| Settled | pass | Housing fees, chore fees and bedding draws post through the ledger; dead birds write down herd value. |
-| Repeatable | partial | A second placement into a bound pen can exceed the cap, and a fully sold herd loses the pen/hatchery record with it. |
+| Check | Public tool/action — schema | Handler | Engine mutation / state | Observation / alert | Ledger / NAV | Exact source symbol | Evidence |
+|---|---|---|---|---|---|---|---|
+| Species housing cap 2,500 enforced on buy and on chick placement | `buy_livestock`, `manage_poultry {action:'place'}` | `buyLivestock`, `placeChicks` | `herd.head + added <= 2500` else `HOUSING_CAP_EXCEEDED` / `HOUSING_FULL` | rejection code + `speciesCap` | none on reject | `src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS`, `src/farmbench/engine/poultry.ts#placeChicks` | source-verified |
+| Structure capacity/occupancy | `create_housing {kind: ... 'brooder' / 'pen' / 'confinement' / ...}`, `move_herd`, `buy_livestock {housingId}` | `invokeCreateHousing`, `invokeMoveHerd`, `checkHousingCapacity` | `HousingState.capacityHead`, `housingOccupancy` | `HOUSING_FULL` code with `capacityHead` | n/a | `src/farmbench/engine/housing.ts#checkHousingCapacity`, `housingOccupancy` | source-verified |
+| Housing kinds exist for brooder and pen | `create_housing` | `HOUSING_KINDS` | `HousingState.kind` in `brooder`/`pen` | `get_housing_guide` | `housingCostCentsPerHeadDay` | `src/farmbench/engine/housing.ts#HOUSING_KINDS`, `HOUSING_GUIDE_MATRIX` | source-verified |
+| Capacity visible before placement | `get_housing_guide`, `get_herd_status` (housingId, capacity, head), `get_observation` | `buildObservation`, `getHerdStatus` | reads `capacityHead`/species cap | `herd.housing` + `welfare` | n/a | `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-views.ts` | source-verified |
+| Brooder heat tracked and consumed | `manage_livestock action=microclimate {brooderTempC}` or `perform_species_chore {choreId:'check_brooder'}` | `microclimateFollowup`, `performSpeciesChore` | `herd.brooderTempC`, `speciesDetail.brooderTempC`; read by `herdDiscipline` for `daysSinceBirth <= 21` | `assessBrooder` code/health/note in observation | none | `src/farmbench/engine/livestock-ration.ts#assessBrooder`, `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` | source-verified |
+| Cold/hot brooder costs health and lives | tick | `herdDiscipline` | `healthPenalty += 3` cold (mortalityRate 0.02), `+2` hot (0.008), applied `headLost`/`dHealth` | `HUSBANDRY_DISCIPLINE` notice | via mortality write-down | `herdDiscipline` (`assessBrooder` path), `advanceHerdForTick` | source-verified |
+| Litter/bedding tracked and decays | `perform_species_chore {choreId:'manage_litter'}` | `performSpeciesChore` | `speciesDetail.litterConditionPct` +20 (capped 100), `recordCareTask('bedding')` | `litter` (condition, low threshold, penalty) in observation | care ledger | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`, `exchange` | source-verified |
+| Litter decay/payoff at Night | night pass | `advanceSpeciesChoresNight` | `litterConditionPct -= LITTER_DECAY_PER_NIGHT`; `< LOW_LITTER_PCT` -> `healthDelta -= LOW_LITTER_HEALTH_PENALTY` | `SPECIES_CHORE_MISSED` when overdue | none | `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight` | source-verified |
+| Stale bedding also costs condition via care ledger | tick | `beddingStalenessPenaltyPerDay` | care-ledger derived `healthPenaltyPerDay` | `WELFARE` `stale bedding` issue | n/a | `src/farmbench/engine/livestock-tick.ts` (`beddingStalenessPenaltyPerDay`), `src/farmbench/engine/livestock-welfare.ts#herdWelfare` | source-verified |
+| No range egg premium for broilers | `get_observation` | `observe-alerts.ts` poultry readout | `eggPremiumMultiplierFor` only inside the `layer` branch | n/a | n/a | `src/farmbench/engine/observe-alerts.ts#herdObservation` (layer-gated) | source-verified |
+| Range predation exposure | `buy_livestock {housing:'range'}`, `manage_predation` | `applyFoxRaid`, `predationRisk` | fox raids reduce head on range herds; `predationRisk` nights | `HERD_ATTRITION` notice | mortality write-down | `src/farmbench/engine/predation.ts#predationRisk`, `live source` | source-verified |
 
 ## Trace
 
-| Step | Exact source symbol | Evidence class | Detail |
-|---|---|---|---|
-| Tool/schema | `buy_livestock` (`housing`, `housingId`, `facilityId`); `manage_livestock` actions `microclimate`, `shelter`; `perform_species_chore`; `register_species_detail` | source-verified | Housing args are bounded; microclimate requires at least one of `brooderTempC`/`creepZoneWarmed`/`predatorProofed`/`airflowHours`. |
-| Availability | `src/farmbench/tools/registry.ts#availableToolsForState` | source-verified | Housing/livestock tools gate on the livestock domain; `buy_livestock` has no prerequisite. |
-| Handler | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` (`microclimateLivestock`), `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`, `src/farmbench/engine/poultry.ts#placeChicks` | source-verified | Microclimate accepts 20-45 C and charges 3,000c for a brooder change; `check_brooder` charges 900c and stamps a temperature; `placeChicks` checks housing capacity first and the species cap only when no housing is bound. |
-| Engine mutation | `brooderTempC`, `speciesDetail.litterConditionPct`, `predation.beddingConditionPct`, `ventilationAirflowHours`, herd head | source-verified | `herdDiscipline` converts brooder state to health penalty and head loss. |
-| Scheduler/Night caller | livestock tick (slot 32) then labor Night passes (`src/farmbench/engine/labor-system.ts#runNightDomainPasses`, `advanceSpeciesChoresNight`) | source-verified | Livestock runs before labor, so the placement-derived age wins at end of Night. |
-| Persisted state/invariants | `src/farmbench/engine/state/invariants-livestock.ts#assertPoultryState`, `#assertHousingInvariants` | source-verified | Batch kinds/phases bounded; a placed broiler batch requires a herd age stamp; housing occupancy cannot exceed the structure. There is no species-cap invariant. |
-| Observation | `get_herd_status`, `speciesChoreAlerts`, `welfare.band`, `issues` (`overstocked`, `stale bedding`, `crowded bunk`) | source-verified | Space score falls to 0 above the species cap; bank atmosphere is not reachable (BR-05). |
-| Ledger/NAV | `postLedgerEntry` for microclimate/chore/bedding; `livestockWriteOffEntries` for deaths | source-verified | Fees are real; bedding is drawn farm-wide from `straw-bedding` inventory. |
+- **Exposed:** `create_housing` (domain `livestock`, M/A/E), `move_herd`, `buy_livestock` (housingId), `manage_livestock action=microclimate`, `perform_species_chore {check_brooder|manage_litter}`, `manage_predation`.
+- **Reachable:** no prerequisite gates on these; `create_housing` is always available. `buy_livestock` accepts an optional `housingId`; `placeChicks` looks up `herd.housingId` and returns `HOUSING_FULL` with `enablingTool: create_housing` when the structure is missing.
+- **Executed:** capacity is checked at the buy/place/move handler; brooder temp is persisted on `herd` (`tickPatch.brooderTempC`) and read each tick; litter is persisted on `speciesDetail` and decayed each Night.
+- **Effective:** `assessBrooder` drives a real `healthPenalty` and `headLost` on the tick for days 0–21; `litterConditionPct < LOW_LITTER_PCT` drives a nightly health delta; stale bedding also lowers `herdWelfare`'s bedding component and hence the sale `welfarePremiumMultiplier` and the processor's welfare floor.
+- **Observable and recoverable:** `get_herd_status` publishes `speciesDetail` (brooder temp/target/code, litter condition/threshold/penalty), `speciesChoreAlerts` publishes due/missed chores, and `HOUSING_FULL`/`HOUSING_CAP_EXCEEDED` include an enabling path.
+- **Settled and durable:** brooder temp expires after the 7-day `check_brooder` interval (`advanceSpeciesChoresNight` clears `brooderTempC`), so the state is not sticky; litter persists across ticks and resets only by a paid chore.
+- **Repeatable:** both chores are once-per-phase guarded (`PRECONDITION_FAILED`), so they cannot be claimed twice in one tick.
 
 ## Findings
 
-- **BR-01 (High)** - brooder chore stamps a cold temperature and applies 2% of the whole flock as mortality.
-- **BR-02 (High)** - hatchery placement bypasses `HERD_HOUSING_CAPS` when `housingId` is bound (the broiler barn advertises 120,000 head).
-- **BR-05 (Medium)** - the ammonia consequence is unreachable at legal density and the litter chore writes a different seam than ammonia reads.
+- **F-08 (Low): no brooder→pen stage split.** `HOUSING_KINDS` includes `brooder` and `pen`, but a herd carries one `housingId`; the brooder temperature check is age-gated (`daysSinceBirth <= 21`) and no stage-committed capacity transition exists. `move_herd` is an optional manual step, not a lifecycle requirement. See [findings-and-fixes.md](findings-and-fixes.md).
+- **Note (not a finding):** the species cap is enforced by two deliberately duplicated maps (`HERD_HOUSING_CAPS` in the engine and `HERD_CAPACITY_CAPS` in the tools) with a sync helper (`divergentHerdCapacitySpecies`) to catch drift. Both read 2500 for broiler today.
+- **Note (not a finding):** broilers never receive the layer egg-premium block; `observe-alerts.ts` gates `eggLay`/`eggPremiumMultiplierFor` on `herd.speciesId === 'layer'`.
 
-## Notes
+## Regression scenarios
 
-- "Best" housing is reachable as: buy ranged/confined pen -> register species detail -> microclimate at 30+ C for the first week -> clean pen with bunk and trough. But because of BR-01 a diligent agent is punished for the brooder chore, so the mechanically best action is to *avoid* `check_brooder` and set the temperature with `microclimate` instead - an inversion of the documented best practice.
-- "Worst" housing is reachable: a cold brooder (`brooderTempC 20`), a pen above the species cap via the hatchery, range housing exposed to the `fox_raid` event through `src/farmbench/engine/livestock-tick-helpers.ts#applyFoxRaid`.
-- Not re-probed: live housing capacity or brooder outcomes.
+- **Positive:** buy 2,500 broilers and place a 2,500-head hatchery batch -> `OK`; setting `brooderTempC: 20` for day 0 produces `BROODER_COLD`, a nightly `healthPenalty` and head loss; `manage_litter` raises `litterConditionPct` by 20.
+- **Negative:** buy 2,500 then `placeChicks` from a 300-chick batch -> `HOUSING_FULL` with `speciesCap: 2500`; a structure with `capacityHead: 1000` refuses a 1,200-head `move_herd` with `HOUSING_FULL`; a second `manage_litter` in the same phase -> `PRECONDITION_FAILED`.

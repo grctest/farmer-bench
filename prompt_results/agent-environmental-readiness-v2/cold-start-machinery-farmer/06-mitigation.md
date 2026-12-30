@@ -1,72 +1,86 @@
-# Stage 6 — Mitigation
+# 06 — Mitigation: can the agent warm, refuel or avoid cold starts, and does it change outcomes?
 
-Question: can the agent warm, refuel or avoid cold starts, and does it change outcomes?
+**Stage question:** which mitigations exist, are they reachable, and do they change the
+outcome?
 
-## What works
+**Evidence classes:** `doc-verified` (`lat.md/machinery-labor.md`, "Shop, parts and preventive
+maintenance"), `source-verified` (`src/farmbench/tools/registry/machinery-logistics.ts`,
+`src/farmbench/engine/machinery-system.ts`), `runtime-probed`
+(`probes/probe-cold-start.seed1.out` → `mitigation`, `coldExposureNight`, `coldWear`).
 
-- **source-verified** winter diesel is now reachable through the public surface: `refuel` with
-  `source: 'pump'` and `grade: 'winter'` stamps `winterDiesel: true` and clears
-  `coldStartRiskPct` (`machinery-logistics.ts:796-958`). The `refuel` provider schema carries
-  `grade`, `source`, `litres` and `machineId` (`input-schema-fallbacks.json`).
-- **source-verified** lay-up is a real state change: `lay_up_machine` posts an 8,500-cent storage
-  charge and stamps `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex`, a shed id and (for
-  sprayers) a drained/segregated `sprayerLayUp` (`machinery-logistics.ts:1517-1745`); the Night
-  pass also lays up idle machines automatically during its calendar freeze window
-  (`machinery-system.ts:2442-2565`). `unlay_machine` and `draw_machine_from_layup` reverse it
-  (`machinery-logistics.ts:1751-1958`).
-- **source-verified** avoidance is real: frozen-ground orders pause (`machinery-system.ts:531-540`),
-  the binding gate refuses cold starts (`machine-capability.ts:270-289`), and `refuel` /
-  `lay_up_machine` are priced, settled actions.
-- **source-verified** winter diesel changes outcomes: it zeroes start risk, halves cold-soak loss
-  and lifts the binding refusal.
+## The mitigation catalogue
 
-## Gaps
+| Route | Tool | Works? | Notes |
+|---|---|---|---|
+| Winter-grade diesel | `refuel {source:'pump', grade:'winter'}` | **yes, but** | Only source of winter grade; premium per L; blocked on a full tank; top-up loophole |
+| Winter-grade via yard | `refuel {source:'yard'}` | no | Yard deliveries always arrive summer-grade |
+| Lay up for winter | `lay_up_machine` | yes | 8,500 c, needs `machine_shed` free space (3,000 sq ft / 200 = 15 slots vs 10 machines), covers this + next year |
+| Return to service | `unlay_machine` / `draw_machine_from_layup` | yes | also 8,500 c |
+| Warm / pre-heat | — | **none exists** | no block-heater, no warm-up action anywhere in `src/farmbench/tools` |
+| Advisory winterisation | `machineWinterisationDue` / `winterisationDue` | **never fires** | opt-in flags; `createStandardSystems` calls `createMachinerySystem()` with no calibration flags (`src/farmbench/engine/systems.ts:269`); `lat.md/machinery-labor.md` confirms |
+| Avoid the cold | don't schedule cold work | yes | but see the day-1 auto lay-up below |
 
-- **source-verified** no warm-up / heated-shed / block-heater action exists anywhere in the
-  registry. The only mitigations are fuel grade, lay-up and avoidance.
-- **source-verified** winter grade is only sold at the elevator pump. Yard deliveries are always
-  stamped `fuelGrade: 'summer'` (`machinery-system.ts:1182-1190`), no code ever creates a
-  winter-grade lot, and diesel bought through `order_input` arrives *ungraded*
-  (`input-market.ts:1099-1113`) — which `refuel` refuses, while the suggested `get_inventory` does
-  not project `fuelGrade`. `stampMachineFuelQuality` (`machinery.ts:2238-2254`) is never called, so
-  the agent can neither inspect nor fix yard grade.
-- **source-verified** no winter blend premium is priced: the pump path charges
-  `dieselCentsPerL + ELEVATOR_PUMP_PREMIUM_CENTS_PER_L` (20 ¢/L) for either grade
-  (`machinery-logistics.ts:918-920`). The 20 ¢/L is a pump premium, not a winter cost.
-- **source-verified (regression)** a full tank cannot change grade. `refuel` returns `TANK_FULL`
-  with "a full tank cannot take a fuel load; burn fuel before switching grade" when
-  `space <= 0` (`machinery-logistics.ts:902-916`). In freezing weather the binding gate refuses
-  work (`COLD_START_REFUSED`) with `enablingTool: 'refuel'`, and there is no drain/siphon tool, so
-  a full-tank machine is locked: it cannot work, cannot refuel, cannot drain. The uncommitted
-  remediation *removed* a `winterSwap` branch that HEAD had (`git diff
-  src/farmbench/tools/registry/machinery-logistics.ts`, hunk at the `TANK_FULL` check), which had
-  let a winter request swap a full tank in place.
-- **source-verified** `lay_up_machine` advertises `daysUntilFreeze` and `fuelLitres` in its
-  hand-written schema (`machinery-logistics.ts:1526-1538`) but the handler reads neither; both are
-  silently discarded. They are listed in `TOOL_ARG_KEYS_BY_NAME` for `lay_up_machine`, so the
-  ignored-argument policy treats them as honoured and does not reject them.
-- **source-verified** `winterDiesel` is never cleared seasonally: there is no thaw/spring writer
-  except a later refuel with summer fuel. A machine can run all summer with a winter stamp.
-- **source-verified** the winterisation advisory (`machineWinterisationDue` /
-  `publishCalibrationReadinessAdvisories`) is unreachable in live runs: `createMachinerySystem` is
-  called with only `{ equipment }` (`systems.ts:189-192`), so neither
-  `machineWinterisationGateEnabled` nor `partsLeadTimeSettlementEnabled` is ever set. The helper
-  also counts tankless machines as "due" because it filters only on `winterDiesel`.
-- **source-verified** the auto lay-up branch is dead-coded: `const automatic = true`
-  (`machinery-system.ts:2443`) makes the `layUpRequested` branch unreachable, and nothing ever sets
-  `layUpRequested: true`.
+## What works (runtime)
 
-## Fix
+- **Lay-up protects the machine.** `applyMachineColdExposure`
+  (`src/farmbench/engine/machinery-system.ts:2721`) skips any machine with
+  `layUpCoverActive(...)`, which requires `laidUp: true` and a standing shed
+  (`structure.condition > 30`). One freezing Night on an unprotected `row_crop_tractor_150`
+  cost **2.84 condition points** (55 → 52.16) plus a `MACHINE_COLD_EXPOSURE` notice; a covered
+  machine loses 0.
+- **Cold soak is real NAV.** At the opening condition, 2.84 points is worth roughly
+  78,646 c (utility tractor) to 260,333 c (combine) of resale value; across the ten machines
+  it is ~106,545 c per unprotected freezing night. The annual cap is
+  `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` (`machinery.ts:1684`), and the loss decays
+  `1 / (1 + count*0.25)` per successive night.
+- **Winter diesel clears the gate.** After `refuel {source:'pump', grade:'winter'}` the
+  machine reported `winterDiesel: true, coldStartRiskPct: 0`, and `activate_work_order` then
+  returned `OK` (with `trafficOverride` for the frozen soil).
+- **Lay-up is a paid tool with a dry-run preview** (`lay_up_machine`,
+  `machinery-logistics.ts:1529`) that reports `daysUntilFreeze` and the 8,500 c cost.
+- **Automatic Night lay-up exists** (`applyMachineLayUp`, `machinery-system.ts:2599`) and
+  charges 8,500 c per machine, but see below.
 
-- Add a `warm_machine` action (block heater / heated shed) priced per machine-hour that removes the
-  cold-start uplift for the next N hours, or a heated-shed structure effect.
-- Let bulk fuel carry a winter grade: `order_input`/yard delivery accept a grade, `stampDieselLot`
-  persists it, `get_inventory` projects `fuelGrade`, and `dieselQuoteCentsPerL` adds a winter blend
-  premium.
-- Restore a grade-switch path for a full tank (drain to yard/pump, or swap-in-place as HEAD did)
-  and make `COLD_START_REFUSED` point at it when `fuelTankL >= fuelCapacityL`.
-- Either read `daysUntilFreeze`/`fuelLitres` in `layUpToolEntry` or delete them from the schema and
-  the fallback table.
-- Expose the winterisation flag through run config/CLI or delete the opt-in branch; filter
-  `machineWinterisationDue` to machines that can actually be winterised.
-- Clear `winterDiesel` at spring thaw (or when the persisted blend share reaches zero).
+## What is broken or missing
+
+1. **The automatic lay-up fires in spring.** `applyMachineLayUp` uses
+   `isFreezingSeason(clock.day)` with no temperature. At the first Night of a fresh seed-1
+   run (1 March) it laid up **all 10 machines** and posted ten 8,500 c debits
+   (`runtime-probed`). The agent then pays 8,500 c per machine again to `unlay_machine`
+   before it can work. Net cost of the misfire: 170,000 c (~$1,700) on day 1.
+   See `02-freezing-detection.md`; this is F-01.
+
+2. **Full tanks block winter fuel, and there is no drain.** `refuel` returns `TANK_FULL`
+   with "a full tank cannot take a fuel load; burn fuel before switching grade". Opening
+   tanks are full (70/70, 250/250, 500/500, 300/300) and every yard refuel tops up to full.
+   The agent must pre-plan by burning fuel, or find the loophole.
+
+3. **Pump top-up loophole.** 200 L summer + 20 L winter from the pump → `winterDiesel: true`.
+   The whole tank is re-stamped. (`runtime-probed`; fix in `03-cold-start-risk.md`.)
+
+4. **No warm-up action.** There is no block heater, no pre-heat, and no partial mitigation
+   between "lay the whole machine up" and "buy winter fuel". The prompt's "warm" branch has
+   no tool surface at all.
+
+5. **`machineWinterisationDue` is inert in a standard run.** Both opt-in flags
+   (`machineWinterisationGateEnabled`, `partsLeadTimeSettlementEnabled`) are off in
+   `createStandardSystems`, so the only advisory that would tell the agent winterisation is
+   due never fires (`lat.md/machinery-labor.md` even says so). The agent gets no
+   "unwinterised machine on a cold snap" notice.
+
+6. **Cold soak has no diminishing warning.** `MACHINE_COLD_EXPOSURE` fires once per machine
+   per day with the loss already booked. There is no pre-loss warning that tonight will freeze
+   (the `winterisation` block in `buildObservation` covers burst pipes, not machinery cold
+   soak).
+
+## Fixes
+
+- Fix the calendar band, then decide whether the Night pass should lay up automatically at
+  all: if it does, it must use the temperature-driven `isFreezingSeason(clock.day, temp)` and
+  should skip machines the agent has scheduled work for.
+- Add a real grade-switch path (`drainFirst` flag on `refuel`, priced as fuel disposal), or
+  charge the cost of displacing summer diesel into the tank.
+- Close the pump top-up loophole (single grade authority for the tank).
+- Promote the winterisation advisory out of the opt-in flags, or add a
+  `daysUntilFreeze + summerDieselOnBoard` advisory to the observation so the agent can plan
+  before the freeze instead of reacting after the first cold night.

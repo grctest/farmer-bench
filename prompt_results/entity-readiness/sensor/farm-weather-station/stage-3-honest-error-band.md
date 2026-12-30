@@ -1,38 +1,47 @@
 # Stage 3 — Honest error band
 
-Question: do `weatherSensorMultiplier` and `sensorResidualCents` tighten the published weather/forecast band from the station's accuracy, never from the hidden weather draw?
+Scope: `weatherSensorMultiplier` and `sensorResidualCents` tighten the published weather/forecast band from the station's accuracy, never from the hidden weather draw.
 
-**Stage verdict: Pass (fully functional).** The published band is derived from the catalog 0.5 multiplier and persists as a catalog-derived residual; no hidden draw is published. The historical F-01 drift concern is resolved by the shared published catalog multiplier (see findings-and-fixes).
-
-## Complete trace
-
-| Trace item | Current-source detail | Class |
-|---|---|---|
-| Catalog accuracy authority | `farm_weather_station.noiseMultiplier = 0.5` (`info-sensors.ts:79`); `publishedSensorNoiseMultiplier(id)` reads `SENSOR_BY_ID` (`:97-105`) and returns 0.5. This is the single published band; it is a catalog constant, never a realized noise draw. | source-verified |
-| Weather multiplier | `weatherSensorMultiplier(sensors, current)` (`:252-257`) calls `sensorNoiseMultiplier(sensors, ['weather_station'], null, current)`. `sensorNoiseMultiplier` (`:203-220`) filters active, kind-matching, scope-matching units, de-dupes by `sensorId:fieldId`, multiplies stored multipliers and clamps to `[0.15, 1]`. One active station → 0.5. | source-verified |
-| No hidden draw | The band is arithmetic on published catalog numbers (`noiseMultiplier`); the seeded weather truth is read only to generate the advice/forecast point estimate, then perturbed once. `adviceObservation` builds `errorBand` from `fidelityMultiplier` (`info-advice.ts:598-603`), and `publishedForecast` tightens the weather forecast by the same `fidelityMultiplier` (`:604-608`), so `value ± errorBand` cannot algebraically recover hidden truth. | source-verified |
-| Residual valuation | `sensorResidualCents(kind)` (`info-sensors.ts:272-284`) maps `weather_station → farm_weather_station → costCents = 65,000`, i.e. exactly (not above) purchase cost. Live caller: `scoring.ts:370` fallback for an unknown catalog id; the known-id path prices `definition.costCents` at `:379`. | source-verified |
-| Advice path | `info-advice.ts:545-569`: `weatherSensorMultiplier(info.sensors, current)` feeds `fidelityMultiplier` for weather topics; the observed value/error band and published forecast both use it. | source-verified |
-| Forecast path | `get_weather_forecast` (`observe.ts:500-...`, read-only) applies `weatherSensorMultiplier` through `tightenForecastInterval` at `:540-572`. | source-verified |
-| Imagery path | `orderImagery` (`imagery.ts:171-176`) scales `baseNoise × (1+cloudRisk) × sensorMultiplier`, so imagery readings tighten. | source-verified |
-| Moisture path (drift-aware) | `moistureNoiseMultiplier` (`sensor-irrigation.ts:189-236`) uses `publishedSensorNoiseMultiplier(sensor.sensorId)` as the baseline (`:215`) then applies `drift` and `accuracy`; this is the WST-01 shared-published-band resolution. | source-verified |
-| Scheduler / Night caller | Drift accrues nightly only on the `state.sensors` mirror via `advanceSensorDriftNight` (`machinery-system.ts:682`, under `phase === 'night'`); it does not alter the catalog-derived weather band. | source-verified |
-| Persisted state & invariants | `accuracy`/`drift` are unit-interval bounded (`invariants-sensing-marketing-water.ts:103-104`); the published multiplier is catalog-immutable. | source-verified |
-| Observation / alert | `get_sensors` republishes `noiseMultiplier` and the catalog; `SENSOR_DRIFT_DUE` notice names `recalibrate_sensor` (`sensor-irrigation.ts:90-93`, `:140-153`). | source-verified |
-| Ledger / NAV | Residual priced once in NAV (`scoring.ts:361-381`, `:817`); no minting above cost. | source-verified |
+Evidence class: **source-verified** (2026-12-29; seed 1 declared, `realism_v1`, standard opening, 365-day horizon, `full` observability). No dispatcher or live-run probe.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Exposed | PASS | `weatherSensorMultiplier` (`info-sensors.ts:252-258`) reads the catalog `noiseMultiplier`; `sensorResidualCents` (`info-sensors.ts:272-283`) maps `weather_station` → `farm_weather_station` (65,000¢); `get_sensors` publishes the per-device multiplier and the catalogue | source-verified |
+| Reachable | PASS | The multiplier is called from `get_weather_forecast` (`tools/registry/observe.ts:611`), weather `get_advice` (`tools/registry/info-advice.ts:579`), imagery (`engine/imagery.ts:171`), and the observation's `sensorCoverage` block (`engine/observe.ts:5686`) | source-verified |
+| Executed | PASS | `get_weather_forecast` applies `tightenForecastInterval(interval, sensorMultiplier)` (and a 0 floor for bounded variables) to every confidence interval before coarsening for free readers (`observe.ts:633-674`); `get_advice` folds it into `fidelityMultiplier` (`info-advice.ts:577-600`); imagery scales its noise by it (`imagery.ts:171-178`) | source-verified |
+| Effective | PARTIAL | The explicit forecast/advice/imagery surfaces narrow by the 0.5 published multiplier, but the observation's `forecastOutlook`, per-field `weatherOutlook.band` and spray `forecastBand` call `forecastBandDay`/`publishedForecastBand` with no multiplier (`observe-views.ts:3435, 5847, 5940`) — WST-04 | source-verified |
+| Observable and recoverable | PASS | `get_sensors` returns `noiseMultiplier: 0.5` and expiry; observation carries `sensorCoverage.weatherNoiseMultiplier`; `SENSOR_DRIFT_DUE` names `recalibrate_sensor` | source-verified |
+| Settled and durable | PASS | The band is derived from the persisted `InstalledSensor` (catalog multiplier + expiry), not from a run draw; expiry removes the device via `activeSensors` (`info-sensors.ts:174-187`), which calls `infoNotExpired` (`info-state.ts:342`) | source-verified |
+| Repeatable and economical | PARTIAL | Station drift is accrued on the other seam and recalibration is priced, yet `weatherSensorMultiplier` cannot see drift (`info-sensors.ts:252` over `InstalledSensor`), so the paid recovery never moves a weather band — WST-05 | source-verified |
+
+## Trace
+
+- **Band authority** — `weatherSensorMultiplier(sensors, current)` → `sensorNoiseMultiplier(sensors, ['weather_station'], null, current)` (`info-sensors.ts:252`, `:203`). `sensorNoiseMultiplier` multiplies each active matching sensor's catalog `noiseMultiplier`, dedupes by `sensorId:fieldId`, and clamps the product to `[0.15, 1]`. With one `farm_weather_station` the multiplier is exactly `0.5`; it never consults a weather draw or hidden state.
+- **Forecast tightening** — `get_weather_forecast` calls `forecastWeatherWithConfidence` then `tightenForecastInterval(interval, sensorMultiplier)` for temperatures and with a 0 floor for precipitation/et0/solar/wind (`tools/registry/observe.ts:630-650`). The engine's `tightenForecastInterval` (`engine/weather.ts`) scales the p10/p90 distance from p50 without clipping negative temperatures. Free readers get the tightened band coarsened by `FREE_FORECAST_BAND_SCALE`; premium readers see it as-is.
+- **Advice** — `get_advice` chooses `weatherSensorMultiplier(info.sensors, current)` for weather topics and a `marketSensorMultiplier` for price topics (`info-advice.ts:577-583`). The sensor factor multiplies the subscription, source-quality and knowledge-flag factors (`info-advice.ts:592-602`), so the noisier/cleaner band is consistent across all advice sources.
+- **Imagery** — `noiseScale = profile.baseNoise * (1 + profile.cloudRisk) * sensorMultiplier` (`imagery.ts:171-178`), and `confidence = clamp(1 - noiseScale * 2, 0.1, 1)`. A station halves the imagery noise scale.
+- **Residual valuation** — `sensorResidualCents('weather_station')` looks up `catalogId.weather_station = 'farm_weather_station'` and returns `sensorDefinition('farm_weather_station').costCents = 65_000` (`info-sensors.ts:272-283`). It is the fallback in `sensorCapitalCents` when a catalog row is missing (`scoring.ts:389-406`), and it is never above the paid price.
+- **Factual observation path gap (WST-04)** — `observe-views.ts` builds three published forecast bands without importing or applying `weatherSensorMultiplier`:
+  - weather block `forecastOutlook` via `forecastBandDay(...)` (`observe-views.ts:3435-3450`);
+  - per-field spray verdict `forecastBand` via `forecastBandDay(...)` (`observe-views.ts:5847-5862`);
+  - per-field `weatherOutlook.band` via `publishedForecastBand(forecast)` (`observe-views.ts:5940`).
+  `forecastBandDay` and `publishedForecastBand` (`engine/observe-alerts.ts:2406-2441`) delegate to `forecastWeatherWithConfidence` with no sensor scale. The prompt built by `buildDayPrompt` (`providers/prompt.ts:511-620`) renders this observation, so the station's claimed observation-level improvement is absent where the agent actually reads forecasts daily.
+- **Drift seam (WST-05)** — `advanceSensorDriftNight` (`sensor-irrigation.ts:106-160`) accrues `drift` on `state.sensors` for kinds including `weather_station` and emits `SENSOR_DRIFT_DUE` naming `recalibrate_sensor`. `recalibrateSensor` (`sensor-irrigation.ts:355-430`) prices the recovery at 3,500¢. But `weatherSensorMultiplier` reads `infoNetwork.sensors` (`InstalledSensor` records with no `drift` field), while `moistureNoiseMultiplier` (`sensor-irrigation.ts:229-259`) reads `state.sensors` and consumes drift. The result is that a station's weather forecast band never widens with age, yet the agent is told the station drifted and offered a paid recalibration. The irrigation advice band is the only band that consumes station drift (it applies the null-field station to every field).
+
+## Source-derived arithmetic (README seed declaration only; no run)
+
+| Quantity | Value | Basis |
 |---|---|---|
-| Exposed | Pass | One published multiplier helper and one residual helper; no placeholder band. |
-| Reachable | Pass | Advice/forecast/imagery/irrigation consumers are provider-visible tools with no hidden prerequisite. |
-| Executed | Pass | `weatherSensorMultiplier`, `publishedSensorNoiseMultiplier`, `sensorResidualCents` all have live callers. |
-| Effective | Pass | Station presence changes weather advice bands, detailed forecast intervals, imagery noise, moisture scouting and irrigation advice. |
-| Observable/recoverable | Pass | Bands/cost/expiry disclosed; drift notice names the priced recovery tool. |
-| Settled/durable | Pass | Residual = cost, counted once; no hidden-draw leakage; band persists from catalog. |
-| Repeatable/economical | Technical Pass / economic not verified | Multipliers re-derived from catalog each call; no fixed-seed band measurement. |
+| Station catalog `noiseMultiplier` | 0.5 | `SENSOR_CATALOG` row |
+| Combined multiplier with one station | 0.5 (clamped ≥0.15) | `sensorNoiseMultiplier` |
+| `weatherSensorMultiplier` before/after station | 1.0 → 0.5 | `info-sensors.ts:252` |
+| Forecast interval half-width | ×0.5 on `get_weather_forecast`, `get_advice` weather, imagery | `tightenForecastInterval`, `fidelityMultiplier`, `noiseScale` |
+| Forecast interval half-width inside `get_observation`/day prompt | unchanged (×1.0) | `observe-views.ts` calls without sensor — WST-04 |
+| Terminal NAV carrying value while live | 65,000¢ until `installedAt + 3,650 days` | `sensorCapitalCents` |
 
-## Exact source symbols
+## Stage verdict
 
-`src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier`, `#sensorNoiseMultiplier`, `#weatherSensorMultiplier`, `#sensorResidualCents`; `src/farmbench/engine/sensor-irrigation.ts#moistureNoiseMultiplier`, `#advanceSensorDriftNight`, `#sensorRecalibrationEffect`; `src/farmbench/tools/registry/info-advice.ts`, `src/farmbench/tools/registry/observe.ts` (`get_weather_forecast`), `src/farmbench/engine/imagery.ts#orderImagery`; `src/farmbench/engine/scoring.ts#sensorCapitalCents`.
+**Partially functional.** The band arithmetic is honest — derived from the catalog accuracy and never from the hidden weather draw — and it is live on the explicit forecast, advice and imagery tools. It is not applied to the published observation/prompt forecast bands (WST-04), and the station's drift/recalibration loop is disconnected from the weather band (WST-05).
+

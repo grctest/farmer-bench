@@ -1,94 +1,123 @@
-# Findings and fixes - 63 flower-grade-premium farmer
+# Findings and fixes — 63 flower-grade-premium farmer
 
-Evidence standard for this file: every finding cites a file/symbol pair with its live-caller chain, or a fixed-seed probe result. Probes were run with the in-repo engine and dispatcher on the opening state (`bun -e`, no test suite); the sale path draws no RNG, so `--seed 1` is the run convention and the demand cap was separately probed at published `weatherSeed` `1` and `2`. No 365-day run was executed: the operator forbids the test suite for compute reasons, and the first whole-field harvest makes a full year impossible anyway (F63-01).
+Ranked by severity. Each finding names a source symbol or a fixed-seed dispatcher result.
 
-Verdict: **NOT READY - the flower loop does not work end-to-end.** The grade ladder is real and single-sourced, and grade haircuts reach settlement through the lot's booked value, but the observation crashes on whole-field flower lots, the florist standing premium never becomes cash, and the dedicated cull buyer cannot buy culls.
+## HIGH
 
-## Severity-ranked findings
+### H1 — `flower_cull` is unreachable for a `cull`-stamped flower lot
+- **Evidence**: seed-1/seed-2 edge probe: `sell_direct` channel `flower_cull` on a lot
+  `grade: 'cull'` → `code: UNSOUND_LOT`, `enablingTool: 'sample_lot'`, `payableCents: 0`.
+  `sample_lot` → `UNKNOWN_PROGRAMME` (`enablingTool: 'get_specialty_terms'`); retry is
+  still `UNSOUND_LOT`.
+- **Caller chain**: `marketChannelsToolEntries` → `sell_direct`
+  (`tools/registry/market-channels.ts:935`) → `lotConsumptionBlock`
+  (`engine/food-safety.ts:928`) → `UNSOUND_LOT_GRADES.has('cull')` (`food-safety.ts:561-571`).
+  The flower `cull` terminal grade therefore cannot reach the `flower_cull` channel
+  despite `markets.json` accepting it.
+- **Fix**: in `lotConsumptionBlock` (or the `sell_direct` caller), exempt ornamental
+  bunch lots from the `UNSOUND_LOT_GRADES` grade check:
+  `if (!isFlowerLot(lot) && UNSOUND_LOT_GRADES.has(grade.toLowerCase())) ...`, keeping the
+  human-consumption hold for every food/grain lot. Alternatively give the flower ladder
+  its own terminal token (e.g. `florist_cull`) in `FLOWER_GRADES`/`GRADE_DISCOUNTS` and
+  keep the generic `cull` unsound.
+- **Why high**: the `cull` haircut (0.65) is published and implemented but cannot be
+  realized through any sale channel; cull bunches are forced to paid disposal.
 
-### F63-01 - CRITICAL - whole-field flower lot crashes the observation (dead-end/crash)
+### H2 — `settle_florist_demand` bypasses standing, channel premium and labour
+- **Evidence**: seed-1/seed-2 edge probe: 50 stored `florist_c` bunches via
+  `settle_florist_demand` → 25350 c (507 c/bunch = 650×0.78). Same grade via `sell_direct`
+  → 553 c/bunch at standing 50. `settleFloristDemand` never calls `getBuyerStanding`,
+  `directSalePriceCents` or `recordBuyerSale`.
+- **Caller chain**: `tools/registry/diversification.ts:655` (`settle_florist_demand`)
+  → `flower-enterprise.ts:478` (`settleFloristDemand`). It prices with
+  `marketPriceForLot` then `settledLotPriceCents` only.
+- **Fix**: route `settleFloristDemand` through the same `florist_direct` terms used by
+  `sell_direct`: `directSalePriceCents(base, channelPremiumPct(18), getBuyerStanding(state,
+  'florist_direct').score)`, `directLabourCostCents(2, soldBunches)`, and
+  `recordBuyerSale`/`directStandingDelta` on settlement. Or explicitly mark the tool as a
+  standing-free floor buyer and remove the standing expectation from its description.
 
-- Evidence: `observe.ts#buildObservation` (4013) -> `observe-views.ts#buildObservationTail` (4896) -> `observe-views.ts#buildSalesObservationSlices` (1248; quote at 1315) -> `markets.ts#spotQuoteForLot` (843; throws at 858-861) -> `market-sale-paths.ts#bushelOnlyLotBlock` (287). Probe: a `FL-WO-0001` bunch in inventory throws `ToolInputError NON_BUSHEL_LOT: cut_flowers is a bunch lot; bushel-only outlets cannot settle bunches`; a zoned `L-...` lot throws too once one opening lot is gone.
-- Effect: `get_observation` returns a validation error and the per-round prompt build (`providers/prompt.ts#buildDayPrompt` -> `cachedObservation`) throws out of `runProviderDay`; `season/attempt.ts` (591, 794) records the attempt as a non-rankable `harness_error`. No cash, NAV, receivable or standing effect - the run just ends.
-- Fix: in `buildSalesObservationSlices`, skip `isFlowerLot(lot)` or quote it through the bunch channel with `allowOrnamental: true` and the florist standing; make `spotQuoteForLot` return a typed `NON_BUSHEL_LOT` record instead of throwing for ornamental lots; never let one lot kind abort the whole observation.
+## MEDIUM
 
-### F63-02 - HIGH - florist standing premium is computed but never payable (advisory-only)
+### M1 — Wrong-channel cull request destroys the lot and charges cash, with no enabling tool
+- **Evidence**: edge probe: 10 cull bunches to `florist_direct` → `UNACCEPTED_GRADE`,
+  `disposedBunches: 10`, `costCents: 250`, cash Δ **−250**, lot 100 → 90.
+- **Caller chain**: `sell_direct` (`market-channels.ts`, UNACCEPTED_GRADE branch around
+  line 700) → `disposeRefusedLotForForcedSale` → `disposeFlowerLot`
+  (`flower-enterprise.ts`).
+- **Fix**: for an ornamental lot whose only fault is the channel's accepted-grade list,
+  return a pure refusal with `enablingTool: 'sell_direct'` and
+  `channel: 'flower_cull'`, leaving state unchanged; only dispose behind an explicit
+  disposal tool/flag.
 
-- Evidence: `market-channels.ts#sell_direct` reads standing (961), scales the channel price with `direct-channels.ts#directSalePriceCents` (1192-1196), then passes it as `marketPriceCentsPerUnit` to `market-sale-paths.ts#settledLotPriceCents` (1204-1222), whose cap (681-708) pays `min(bookPerUnit, gradeAdjustedQuote)`. Flower book is `base × (1-d) × f` with `f <= 1` (`crop-completion.ts` 1585-1590; `labor.ts#flowerCutHoursValueFactor` 207-215 clamps to 0.5), while the quote is `base × (1 + premium×standing/100) × (1-d)` with `premium >= 0`. Probes: `price 325` at standing 50 and 100 (book 325); `price 650` at standing 50 and 100 (book 650); `price 709` vs `738` only when the book value is removed.
-- Effect: the only positive-premium flower channel pays the harvest book, so on-time delivery and standing (which the tool does persist, 50 -> 52) cannot raise proceeds. `settle_florist_demand` does not read standing at all.
-- Fix: pass `bookValueIsCostBasisOnly: isFlowerLot(lot)` from `sell_direct` (or re-book flower lots at the graded market quote at harvest); pass `counterpartyScore: getBuyerStanding(state, 'florist_direct').score` into `settleFloristDemand`'s `settledLotPriceCents` call; publish `standingScaledPremiumPct` in `get_market_channels`.
+### M2 — Observation tells a flower agent to use `sell_spot` for bunch lots
+- **Evidence**: probe observation `sales.saleableLots[].enablingTool: 'sell_spot'` for a
+  `cut_flowers` bunch lot; `sell_spot` rejects the same lot with `NON_BUSHEL_LOT`
+  (`bushelOnlyLotBlock`).
+- **Caller chain**: `observe-views.ts:1831` hard-codes `'sell_spot'` for every sellable
+  lot.
+- **Fix**: `enablingTool: saleGate.sellable ? (isFlowerLot(lot) ? 'sell_direct' :
+  'sell_spot') : ...`.
 
-### F63-03 - HIGH - the dedicated cull buyer cannot buy culls (dead/missing)
+### M3 — Forged `grade` is ignored, not rejected with a named reason
+- **Evidence**: edge probe: `grade: 'florist_a'` + `premiumCents` on stored `florist_c`
+  → `code: OK`, sold at stored `florist_c` (553), `ignoredArgs: ['grade','premiumCents']`.
+  (A schema-unknown `priceCentsPerUnit` does return `VALIDATION_ERROR`, cash Δ 0.)
+- **Caller chain**: `market-channels.ts` (`ignoredInputArgs`) and
+  `runner/tool-validation.ts#CALLER_ATTESTATION_ARG_KEYS`.
+- **Fix**: if the benchmark's probe standard requires a rejection, have `sell_direct`
+  and `settle_florist_demand` return `CALLER_ATTESTATION_REJECTED` when any
+  `CALLER_ATTESTATION_ARG_KEYS` is supplied for a flower sale, with state untouched.
+  Otherwise document that these are ignored-and-echoed, not rejected.
 
-- Evidence: `catalog/data/markets/markets.json` `flower_cull` has `accepted_grades: ["cull"]`; `direct-channels.ts#channelAcceptsGrade` (58-68) returns true; `market-channels.ts#sell_direct` then calls `food-safety.ts#lotConsumptionBlock` (895-921), and `food-safety.ts#UNSOUND_LOT_GRADES` (530-539) contains `'cull'`, so `lotGradeHoldQuarantineBlock` (590-625) returns `UNSOUND_LOT` with `enablingTool: sample_lot`. Probe: `flower_cull` -> `UNSOUND_LOT`, cash +0, 100 bunches left. The only cull exit is `florist_direct` -> `flower-enterprise.ts#disposeFlowerLot` (680-745) at 25c/bunch.
-- Effect: the cull tier of the ladder has no market outlet; the catalog channel and its unit test (`tests/unit/flowers.test.ts:198`) assert a pure helper that the live path contradicts.
-- Fix: remove the generic `'cull'` from `UNSOUND_LOT_GRADES` or exempt ornamental cull lots in `sell_direct` so `flower_cull` can settle; if the block is intentional, add a regrade/sample path that can clear a cull flower lot and name it in the refusal.
+### M4 — No combined grade×standing pre-sale price; `get_quality_schedule` is grain-worded
+- **Evidence**: probe `get_market_channels` exposes `effectivePremiumPct` (standing) and
+  `get_quality_schedule` exposes the ladder, but no tool returns `649×0.92`-style combined
+  bunch price before settlement. `quotes.ts` `getQualitySchedule` returns
+  `enablingTool: 'sell_spot'`.
+- **Fix**: add a `lotId` branch to `get_quality_schedule` (or `get_market_channels`) that
+  for `isFlowerLot` returns `gradeDiscountRate`, `buyerStanding`, `channelPremiumPct`,
+  and the combined `netQuoteCentsPerUnit`, and sets `enablingTool: 'sell_direct'`.
 
-### F63-04 - HIGH - demand settlement ignores standing and culls leftovers on a partial sale (dead path/notice-only)
+### M5 — "Lower of booked value and quote" cap bypassed on premium channels
+- **Evidence**: probe high-book 5000 c/bunch → 656; low-book 10 c/bunch → 657. The low
+  booked value does not reduce the payable.
+- **Caller chain**: `market-channels.ts:1329` sets `bookValueIsCostBasisOnly: true` when
+  `channel.price_premium_pct > 0`; `market-sale-paths.ts#settledLotPriceCents` therefore
+  uses `gradeAdjustedMarketPriceCents` directly.
+- **Fix**: either document the premium-channel exemption in
+  `enterprise-economics.md#Chains and sale paths` and the `settledLotPriceCents` docstring,
+  or change the cap so that a booked value below the quote still reduces the payable on
+  the florist channel (the quote remains the upper bound, so minting stays impossible).
 
-- Evidence: `flower-enterprise.ts#settleFloristDemand` (470-671) prices at `marketPriceForLot` (539-545) with no channel premium and no counterparty score, then marks every unsold bunch of a partially taken lot `cull` (583-613). Probe: 10 of 100 bunches sold -> `revenue 3250`, `culled 90`, leftover 90 at grade `cull`, identical at standing 50 and 100; the culled leftovers then hit F63-03 at the cull buyer.
-- Fix: price with the florist standing/premium, and only cull leftovers when the request covers the lot or the grade has actually decayed; otherwise leave them saleable.
+## LOW
 
-### F63-05 - MEDIUM - same grade books at half value on the whole-field path (silent default)
+### L1 — Post-harvest fallback stamps a grade-less flower lot as `florist_c`
+- **Evidence**: `postharvest.ts:669` uses
+  `lot.grade ?? lot.storageQuality?.flowerQuality?.grade ?? 'florist_c'`. A missing
+  flower grade becomes a 22% haircut instead of the `persistedFlowerSaleGrade` floor
+  (`cull`) or a hard rejection.
+- **Fix**: use `persistedFlowerSaleGrade(lot)` in the flower branch of
+  `postharvest.ts` so an ungraded lot floors to `cull`.
 
-- Evidence: `crop-completion.ts#applyFlowerHarvestCompletion` (1585-1590) multiplies by `flowerCutHoursValueFactor` (`labor.ts` 207-215, min 0.5), while `crop-zone-commit.ts` zoned harvest (1384-1390) uses `valueFactor` default 1. Probe: identical `florist_a` bunch settles at 325c whole-field vs 650c zoned.
-- Fix: one shared flower-lot booking helper for both harvest paths.
+### L2 — Shared `cull` key loses flower provenance in the canonical table
+- **Evidence**: `GRADE_DISCOUNTS.cull = 0.65` is a generic key; `UNSOUND_LOT_GRADES` also
+  uses `cull` without lot context. Flower identity only exists on the lot
+  (`handlingClass: 'ornamental'`, `flowerQuality`).
+- **Fix**: as in H1, either scope the unsound check by product or introduce a
+  flower-specific terminal token. Keep `GRADE_DISCOUNTS` as the single object.
 
-### F63-06 - MEDIUM - specialty outlet forks the flower grade authority and lets a caller "upgrade" a cull (caller-supplied grade)
+### L3 — `settle_florist_demand` turns unsold remainder to `cull` and leaves it in inventory
+- **Evidence**: `flower-enterprise.ts#settleFloristDemand` sets leftover lot
+  `grade: 'cull'` and returns it to `state.inventory`; with H1 the lot can no longer be
+  sold, only paid-disposed.
+- **Fix**: after H1 is fixed this becomes sellable on `flower_cull`; otherwise offer the
+  disposal cost in the settlement response and its enabling tool.
 
-- Evidence: `tools/registry/markets-specialty.ts#settle_specialty_contract` reads `lot.grade` (fallback `'grade_1'`) and calls `specialty-contracts.ts#contaminationDowngrade` with caller-supplied `input['contaminated']` (1255-1262). `contaminationDowngrade` appends `_downgraded` (219-224), an unknown table key, so `market-sale-paths.ts#settledLotPriceCents` falls to `DEFAULT_GRADE_DISCOUNT` 0.05 - below `florist_c` 0.22 and `cull` 0.65. The florist programme is catalog-defined for both flower crops (`specialty-contracts.ts` 996-1028).
-- Effect: a cull/c-grade bunch declared contaminated prices *better* than its stored grade, and a lot whose grade lives only in the flower-quality snapshot defaults to `grade_1` (0% haircut).
-- Fix: use `flower-quality.ts#persistedFlowerSaleGrade` for flower lots, derive `contaminated` from state rather than the caller, and make unknown-grade lookup fail closed to the worst flower rung.
-
-### F63-07 - MEDIUM - flowering-heat grade loss never receives hot days (dead code)
-
-- Evidence: `flower-quality.ts#flowerHarvestGrade` (56-67) reads `floweringHotDays`, but no `harvestQualityOverlay` caller passes it: `crop-completion.ts` (1447-1457), `crop-zone-commit.ts` (1034-1045), `crop-completion-harvest.ts` (886-900), `observe-views.ts` (3059-3073). `floweringHotDays` only reaches the kill gate (`crop-zones.ts` 755 -> `crop-kill-gates.ts` 146-181).
-- Fix: pass `stand.floweringHotDays` into both flower harvest overlays, or delete the unused branch and the doc claim.
-
-### F63-08 - MEDIUM - `settle_florist_demand` silently ignores caller `grade` (silent ignore)
-
-- Evidence: `tools/registry/diversification.ts` ignored list (619-625) covers headroom/cap/price keys only; dispatcher probe with `grade: 'florist_a'` returned `ignoredArgs: ["priceCents"]` only.
-- Fix: echo `grade`/`gradeId` in `ignoredArgs` or reject them; the engine grade must stay `persistedFlowerSaleGrade`.
-
-### F63-09 - MEDIUM - sale tools' provider schemas omit their own business arguments (tool wiring)
-
-- Evidence: `tools/registry.ts#mutationToolArgKeys` (392-413) keeps only description words, so `sell_direct` advertises no `crop`, `quantity`, `qty` or `lotId`, and `settle_florist_demand` no `cropId`/`quantity`. Text-mode dispatch still accepts them through the broad validation schema; a native function-calling model sees a call it cannot express.
-- Fix: add required alternatives in `REQUIRED_TOOL_ARGS` or hand-write the schemas; at minimum name the arguments in the tool descriptions.
-
-### F63-10 - LOW - sales read prefers the snapshot grade over the stamped lot grade (read/settle divergence)
-
-- Evidence: `observe-views-slices.ts` (262-277) publishes `flowerGrade: flower?.grade ?? lot.grade`, while `flower-quality.ts#persistedFlowerSaleGrade` (235-250) prefers the stamped `lot.grade`. A lot stamped `cull` with a stale `florist_a` snapshot reads A but settles cull.
-- Fix: use `persistedFlowerSaleGrade(lot)` in the slice.
-
-### F63-11 - LOW - `flowerLotGrade` is a dead helper that emits an unparseable grade (dead code/silent default)
-
-- Evidence: `flower-quality.ts#flowerLotGrade` (225-230) returns `${cropId}:${grade}`; it has zero callers, and `isFlowerGrade` cannot parse its output, so wiring it would silently regrade the lot to `cull`.
-- Fix: delete it or return the bare ladder grade.
-
-### F63-12 - LOW - flower haircuts have no machine-readable provenance (provenance)
-
-- Evidence: the four values are engine literals in `grade-discounts.ts` (63-66) with a "provisional" comment only; `catalog/provisional.ts` and `catalog/source-register.ts` have no flower-grade row (only `flowering-heat-threshold-c`), and there is no calibration band. `get_quality_schedule` (`quotes.ts` 368-422) publishes the numbers without their confidence.
-- Fix: add a provisional-register row, source binding and calibration band for the flower ladder, and publish the confidence beside the table.
-
-### F63-13 - LOW - a cull lot sent to the florist channel is destroyed in full, not refused (agent trap)
-
-- Evidence: `market-channels.ts#sell_direct` (704-740) -> `disposeRefusedLotForForcedSale` (209-261) uses the whole `lot.quantity`. Probe: a 10-bunch request on a 100-bunch cull lot disposed 100 bunches and charged 2,500c.
-- Fix: dispose only the requested quantity, or refuse with an enabling tool pointing at `flower_cull`/paid disposal.
-
-### F63-14 - LOW - florist buyer standing is not observable before the first sale (orientation)
-
-- Evidence: `markets.json` gives `florist_direct` `buyer_contact_id: "elevator-staff"`, but `sell_direct` keys standing on the channel id `florist_direct` (`buyer-standing.ts#standingKeyForBuyer` 62-79), and `get_market_standing` (`market-channels.ts` 439-461) only echoes the persisted map, which has no florist entry until a sale writes one. `get_market_channels` (`quotes.ts` 346) publishes the raw premium only.
-- Fix: publish the resolved florist standing (default 50) and its scaled premium in `get_market_channels`, and align the catalog contact identity or add a standing alias.
-
-### F63-15 - LOW - Night expiry notices read the snapshot grade, not the sale grade (clock/read divergence)
-
-- Evidence: `flower-enterprise.ts#advanceFlowerEnterpriseNight` (980-1036) tests `quality.grade === 'cull'` (1005), while settlement uses `persistedFlowerSaleGrade`. A lot stamped cull with a non-cull snapshot gets no `FLOWER_EXPIRED` notice.
-- Fix: use `persistedFlowerSaleGrade(lot)`.
-
-## What works (do not regress)
-
-- One canonical haircut table: `grade-discounts.ts#GRADE_DISCOUNTS`, forwarded identically by `market-sale-paths.ts`, `elevator.ts` and the quality-schedule tool; `GRADE_MULTIPLIERS` is derived from it, and an unknown grade takes a haircut (0.95), never a premium.
-- Grade truth is stamped from persisted stand quality at both whole-field and zoned harvest and read by `persistedFlowerSaleGrade`; a caller `grade`/`premiumCents` on `sell_direct` is echoed as ignored and the stored grade is used.
-- `settledLotPriceCents` never lifts a zero quote with a booked value, and applies reputation once after the grade floor.
-- `hold_flowers` is a real cooler-capacity-gated write with caller setpoints echoed as ignored.
-- The honey A/B/C/processing ladder is the working nearest analog: `apiary-quality.ts#honeyGrade` stamps a grade, and `buyerChannelGate` -> `registry-livestock-sales.ts` (1229) multiplies the settled honey revenue by the standing multiplier.
+### L4 — Direct bunch sales can never earn the on-time standing bonus
+- **Evidence**: probe: each `sell_direct` bunch sale reports `standing 50 → nextStanding
+  48`; `directDeliveryOutcome` returns `deliveredOnTime: false` when no delivery booking
+  exists, and `schedule_delivery` (`logistics.ts:1371`) is bushel-only.
+- **Fix**: write a same-day `kind:'delivery'` booking (or a bunch-only delivery record)
+  for a direct bunch sale before `directDeliveryOutcome`, or teach
+  `directDeliveryOutcome` that a same-day paid direct bunch order is on time.

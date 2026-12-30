@@ -1,90 +1,110 @@
-# Stage 12 - Profit, invariants and repeatability
+# Stage 12 — Profit, invariants and repeatability
 
 ## Verdict
 
-**Not functional.** A fixed-seed 365-day fish year cannot reach a completed production cycle because the harvest order cannot be activated (FP-20), so no fish revenue is realisable and no second cycle can be demonstrated. Economic viability is therefore **not established**, and the one reachable economic lever - pond repair - is mispriced by two to three orders of magnitude (FP-22).
+**Partially functional — technical path complete; economics capital-heavy.**
+The ledger/NAV/invariant mechanics are consistent at source and guard paths fail
+safely with specific codes. Fixed-seed source arithmetic shows a positive
+per-acre operating margin only with regular care, while the whole-field pond
+design and parcel sizes make entry and payback a multi-year capital decision
+(F-08). No runtime 365-day run was performed.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-|---|---|---|---|
-| Fixed-seed year | Seed `fish-audit-1` (recorded, not run), `realism_v1`, canonical opening, 365 days | source-verified (arithmetic only) | not verifiable |
-| One cycle | Build -> stock -> 120 Nights -> harvest | blocked at harvest | **fail** |
-| Second cycle | Requires a first harvest | blocked | **fail** |
-| Guard paths | 21st pond / overstock / repeat care / dead sale -> unregistered (`HARNESS_ERROR`); out-of-season -> registered; water shortfall -> real effect; underfed -> half growth | source-verified | partial |
-| Invariants | Pond state, inventory, grade, NAV and cash survive the next tick; no fish receivable; duplicate pond ids rejected | source-verified | pass |
-| Profit basis | Score is dual-basis NAV (`scoreFarmRun`); `profitCents = terminal.total - opening.total` | source-verified | pass |
-| Economic viability | No revenue is reachable; counterfactual margin is thin and survival-sensitive | arithmetic | not established |
+| Stage requirement | Public tool / action & schema | Registration & availability | Handler / mutation | Night / scheduler | Persisted state & invariants | Observation | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Fixed constants | — | — | 400,000¢/acre; 200¢ fingerling; 100¢ feed; 500¢ care; 500¢/lb | — | — | status economics publishes all | — | `POND_CAPITAL_CENTS_PER_ACRE`, `FINGERLING_COST_CENTS`, `FISH_FEED_CENTS_PER_FINGERLING`, `POND_CARE_COST_CENTS`, `FISH_CENTS_PER_LB` | source-verified |
+| Ledger posts once | all fish cash actions | — | `postLedgerEntry` once per action; each handler updates `finance.cashCents` from ledger | — | cash = ledger `cash` (invariant) | — | cash/ledger | `postLedgerEntry`, `accountBalanceCents` | source-verified |
+| NAV includes asset + inventory | `sell_fish`, `build_fish_pond` | — | `structures` (pond capital) + `inventory` (fish lot) | — | pond structure condition write-down | NAV breakdown | `collectRawSums`, `pondStructureConditionCents` | source-verified |
+| Repeatable second cycle | `stock_fish_pond` after harvest | order 150 | resets `growthDays`, health/survival, clears maturity; pond id/structure reused | Night runs again | invariants rechecked on every tick | status resets | new 300¢/fingerling charge | `stockFishPond`, `advanceAquacultureNight` | source-verified |
+| 21st pond guard | `build_fish_pond` | — | `POND_LIMIT_REACHED` | — | invariant also rejects >20 | — | no post | `buildFishPond` | source-verified |
+| Overstock guard | `stock_fish_pond` | — | `FINGERLING_CAP_EXCEEDED` | — | invariant rejects >cap | — | no post | `stockFishPond` | source-verified |
+| Out-of-season guard | `stock_fish_pond`, `harvest_fish_pond` | — | `OUT_OF_SEASON` | — | — | — | no post | `pondActionInSeason` | source-verified |
+| Water shortage guard | Night + status | — | shortage → health/mortality; notice | Night | `waterShortagePct` | `POND_WATER_SHORTAGE` | disposal cost | `pondWaterSupplyL`, `advanceAquacultureNight` | source-verified |
+| Underfed guard | `manage_fish_pond` ration | — | growth `0.5/day` → weight below 1.5 lb | Night | `growthDays` | status | — | `careForFishPond`, `advanceAquacultureNight` | source-verified |
+| Dead-fish sale guard | `sell_fish` | — | `DEAD_FISH_NOT_SALEABLE` | — | — | alert | no cash | `sellFish` | source-verified |
+| Duplicate/sold-twice guard | `sell_fish` | — | inventory decrement/splice; `INSUFFICIENT_INVENTORY` | — | non-negative inventory invariant | — | — | `sellFish`, `assertNonNegative` | source-verified |
+| Day/year boundary | Night | canonical order | day 365 → next year; `pondActionInSeason` carry-over; `maturedYearIndex` | `advanceAquacultureNight` | pond state retained; invariants on read | observation after restore | — | `tick.ts#runTick`, `pondActionInSeason` | source-verified |
 
-## Trace
+## Fixed-seed 365-day arithmetic (source-derived; not a run)
 
-| Trace element | Value |
+Recorded configuration for the planned probe: seed
+`fish-pond-audit-2026-12-28`, ruleset `realism_v1`, standard opening scenario,
+365-day horizon. This pass did not execute it.
+
+Per-acre (1 acre, 500 fingerlings, 120 nights, no drought/hot stress, plan
+ration):
+
+| Case | Revenue (500¢/lb × grade) | Variable cost | Operating margin |
+|---|---:|---:|---:|
+| Care every 3 days, grade A | 420 lb × 550 = 231,000¢ | 150,000 stock + 20,000 care + 1,100 disposal = 171,100¢ | **+59,900¢** |
+| Care daily, grade A | 231,000¢ | 150,000 + 60,000 + 1,100 = 211,100¢ | **+19,900¢** |
+| Care every 3 days, grade B | 420 lb × 500 = 210,000¢ | 171,100¢ | **+38,900¢** |
+| Unattended, grade C | ~58 lb × 425 ≈ 24,650¢ | ~150,000¢ | **≈ −125,350¢** |
+
+Notes:
+
+- Survival comes from compounding `0.005` for 120 Nights, with health-100
+  no-stress conditions, yielding ≈280 survivors from 500 (44% mortality; the
+  published docs say "roughly 45% grow-out mortality").
+- The 400,000¢/acre pond capital is excluded from operating margin. Payback on
+  pond capital alone is ~6.7 years at +59,900¢/acre/year under ideal
+  conditions.
+- The minimum shipped owned field is 35 acres, so a real pond requires
+  14,000,000¢ pond capital plus 6,426,000¢ land. Opening cash is 10,000,000¢
+  and the operating line cap is 5,000,000¢; land may be financed up to 80% LTV,
+  but pond capital needs collateral-backed debt. This is an economic viability
+  caveat, not a technical harness fault.
+- Terminal NAV includes the pond structure (400,000¢/acre, condition-priced)
+  and unsold fish inventory; the forced-liquidation basis applies the shared
+  structures haircut (0.5) and inventory haircut (0.85), so a pen-only year can
+  still lose on the liquidation mark.
+
+## Guard path summary (all fail safely, source-verified)
+
+| Path | Result |
 |---|---|
-| Public tool / schema | The whole fish surface: `build_fish_pond`, `stock_fish_pond`, `create_fish_harvest_work_order`, `harvest_fish_pond`, `sell_fish`, `manage_fish_pond`, `get_fish_pond_status`, `advance_aquaculture_night`. |
-| Registration / availability | `cropAnimalExpansionToolEntries` (`crop-animal-expansion.ts:471-842`); no state predicates; `sell_fish` in the `markets` domain. |
-| Handler | `buildFishPond`, `stockFishPond`, `createFishHarvestWorkOrder`, `harvestFishPond`, `sellFish`, `careForFishPond`, `advanceAquacultureNight`. |
-| Engine mutation | Pond and structure creation, stocking, Night growth/mortality/water/disease, harvest lot, sale consumption, care. |
-| Scheduler / Night caller | `aquaculture` TickSystem (`systems.ts:116-126`) plus the scheduler work-order progression that completes a fish harvest (`scheduler/index.ts:2671-2679`). |
-| Persisted state / invariants | `extendedSystems.aquaculture.ponds`, `inventory`, `structures`, `ledger`, `notices`, `workOrders`; `assertExpansionState` (`invariants-extra.ts:222-257`) plus the core hub (`invariants.ts:127-148`). |
-| Observation / alert | `get_fish_pond_status`, field `aquaculture` row, pond notices and `pond:*` alerts, `fishOutletRefusalAlerts`. |
-| Ledger / NAV | Build: equipment/cash; stock: livestock/cash; care/aerate/treat/repair/disposal: expense/cash; sale: cash/livestock_sales. NAV: structure basis + condition write-down, inventory lots, cash. |
-| Exact source symbols | `scoreFarmRun`, `computeNav`, `assertStateInvariants`, `advanceAquacultureNight`, `harvestFishPond`, `sellFish`, `repairFishPond`. |
-| Evidence class | source-verified (structure); arithmetic (budget); no runtime probe. |
+| 21st pond | `POND_LIMIT_REACHED` (not reachable with 6 shipped parcels, F-16) |
+| Over-stocking >500/acre | `FINGERLING_CAP_EXCEEDED` and invariant |
+| Out-of-season stock/harvest | `OUT_OF_SEASON` |
+| Water shortfall | persisted shortage, `POND_WATER_SHORTAGE` notice, higher mortality |
+| Underfed fish | growth halved to 0.5/day; harvest below 1.5 lb |
+| Dead-fish lot | `DEAD_FISH_NOT_SALEABLE` |
+| No harvest work order | `WORK_ORDER_REQUIRED` |
+| Inactive harvest order | `WORK_ORDER_NOT_ACTIVE` (also triggered by F-01 timing) |
+| No survivors | `NO_SURVIVORS`, no lot |
+| Same lot twice | `INSUFFICIENT_INVENTORY` / removed lot |
+| Lien on fish lot | `SALE_REQUIRES_LIEN_RELEASE` |
 
-## Fixed-seed budget arithmetic (counterfactual, per acre, source-derived)
+## Repeatability notes
 
-Assumptions: 500 fingerlings/acre, 300c each, 120 Nights at plan ration, daily or 3-day care, no drought, grade from final health. All figures are cents per acre. **None of this was run.**
+- A second cycle is structurally supported: after harvest the pond is
+  unstocked, and `stockFishPond` resets growth/health/survival. Two 120-day
+  cycles cannot both fit cleanly inside the 60–330 season from day 60 only if
+  care/season timing is tight (60→180, 181→301 works); a cycle crossing the year
+  boundary is admitted by `pondActionInSeason` for a prior-year stock.
+- Persistence: `aquaculture` is part of `ExtendedSystemsState`; snapshots parse
+  it, invariants validate it, and observation rereads it. No separate store
+  table is needed.
+- The invariant hub runs on every validated tick, so a corrupted pond
+  (`health >100`, `fingerlings > cap`, duplicate id, negative residue) fails at
+  the phase boundary.
 
-| Line | Value |
-|---|---|
-| Pond capital (NAV asset) | 400,000 |
-| Fingerlings + feed | 150,000 |
-| Baseline survival `0.995^120` | 54.8% (274 survivors/acre) |
-| Harvest pounds | 411 lb/acre |
-| Revenue, grade A (550c/lb) | 226,050 |
-| Revenue, grade B (500c) | 205,500 |
-| Revenue, grade C (425c) | 174,675 |
-| Care (40 visits x 500c on a 35-acre pond) | ~571/acre |
-| Mortality disposal (226 deaths x 5c) | 1,130 |
-| Operating margin, A | ~74,350 |
-| Operating margin, B | ~53,800 |
-| Operating margin, C | ~22,970 |
-| Operating margin at the 40% survival floor, B | -1,700 (loss) |
+## Gaps
 
-Reading: the price was calibrated so a managed pond clears a positive margin at A/B even after ~45% mortality (`lat.md/marketing-channels.md:147-151`, committed-artifact; `provisional.ts:829-837`). The margin is real but small against 400,000c/acre of capital, and it turns negative at the survival floor. One 365-day year completes at most one cycle, so the capital payback is several cycles. This is a plausibility check, not proof of profitability.
+- **F-08** — economic entry/payback and missing per-pond economics readout.
+- **F-16** — 20-pond cap non-binding with the catalog; pond id reuse.
+- **F-01** — repeatability of the harvest leg is phase-sensitive.
+- **F-14** — no ongoing feed/maintenance cost past maturity.
+- The 500¢/lb catalog price is a provisional, 15%-tolerance estimate, not a
+  sourced market anchor.
 
-## Invariants and durability
+## Technical support vs economic viability
 
-- `assertStateInvariants` runs after every mutating tool and at phase boundaries (`runner/dispatcher.ts:1618-1640`, `state/invariants.ts:127-148`).
-- Pond invariants: 20-pond cap, unique ids, acres > 0, fingerlings integer within the per-acre cap, health/survival 0..100, growth 0..120, residue finite >= 0 (`invariants-extra.ts:222-257`).
-- Inventory lot: unique id, non-negative quantity/value; fish grade is an arbitrary string so it persists.
-- No fish receivable is created: `sell_fish` is cash-settled (`animal-enterprises.ts:1633-1640`).
-- NAV prices the pond structure (stage 1) and any unsold fish inventory.
-- Missing: pond field linkage, pond-structure linkage, mass balance, and a check that `survivalPct` agrees with `fingerlings`.
-
-## Guard-path results
-
-| Guard | Result | Class |
-|---|---|---|
-| 21st pond | Handler refuses `POND_LIMIT_REACHED`, dispatcher reports `HARNESS_ERROR` | fail (FP-21) |
-| Over-stocking an acre | Handler refuses `FINGERLING_CAP_EXCEEDED`, dispatcher reports `HARNESS_ERROR` | fail (FP-21) |
-| Build on the leased opening field | Handler refuses `FIELD_NOT_OWNED`, dispatcher reports `HARNESS_ERROR` | fail (FP-21) |
-| Out-of-season stock/harvest | `OUT_OF_SEASON` (registered) | pass |
-| Repeat care/aerate/treat | `ALREADY_*` unregistered -> `HARNESS_ERROR` | fail (FP-21) |
-| Dead-fish sale | `DEAD_FISH_NOT_SALEABLE` unregistered, no cure | fail (FP-21) |
-| Water shortfall | Delivered < demand, health and mortality change, notice | pass (FP-25/28 caveats) |
-| Underfed fish | Half growth | pass (FP-27) |
-| Repair at full condition | `NOTHING_TO_REPAIR` unregistered -> `HARNESS_ERROR` | fail (FP-21) |
-
-## Findings
-
-- **FP-20 (Critical)** - repeatability is impossible without a reachable harvest.
-- **FP-21 (Critical)** - several guard paths are harness faults rather than safe refusals.
-- **FP-22 (High)** - repair mints NAV far beyond its cost, distorting any profit comparison between agents that repair and agents that do not.
-- **FP-32 (Medium)** - ledger drift: the stocking asset is never relieved, so accounting profit and NAV tell different stories.
-- Note: score is computed from NAV; the pond repair exploit alone can dominate a year's operating margin.
-
-## Proposed regressions
-
-- Positive: a dispatcher-driven 365-day run builds, stocks, grows, harvests and sells at least one pond, then repeats a second cycle, with NAV reconciling to the structure plus inventory plus cash.
-- Negative: each guard path above returns a registered domain code, no state change and no harness fault.
+- **Technical support:** partial — all handlers, persistence, observations,
+  alerts, ledger, NAV and invariants are present; F-01 and medium gaps remain.
+- **Economic viability:** not established for a standalone 365-day fish
+  enterprise. Source arithmetic shows positive per-acre operating margin under
+  careful management, but capital intensity and the whole-field pond rule make
+  a first-season pond a financed, multi-year investment rather than a profitable
+  one-season enterprise. No runtime seed proves entity profitability.

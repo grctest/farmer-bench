@@ -1,38 +1,69 @@
 # Stage 7 — Saved seed and relicensing
 
-**Result: partially functional.** `SAVED_SEED_PRICE_SHARE` and
-`relicenseSeedLot` are live, but there is no flower saved-seed/hybrid guard
-(FLW-03, Medium) and the flower SKUs carry no hybrid flag.
+## Scope
 
-Gates: **E/R/X/F/O pass; S partial; P pass.**
+Verify `SAVED_SEED_PRICE_SHARE` and `relicenseSeedLot` are live only where genuinely
+applicable; a path that lets a cut-flower hybrid be saved or relicensed to bypass identity
+or expense is a defect. Confirm refuge/identity requirements for flower crops where
+relevant.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| `SAVED_SEED_PRICE_SHARE = 0.3`; `placeInputOrder` prices saved seed at 30% of gross and mints an uncertified, untested, ambient-shed lot with 0.8 vigour and 75% germination defaults | `engine/input-market.ts#SAVED_SEED_PRICE_SHARE` (303), `#placeInputOrder` (821–832), `#mintOrderedSeedLot` (544–592) | source-verified |
-| `relicenseSeedLot` returns a new lot with `traitLicensed: true`; `relicense_seed` tool charges the published stewardship fine once via `receiptKey = seed_receipt:<lotId>` | `engine/input-market.ts#relicenseSeedLot` (529–531); `tools/registry/inputs.ts#inputsToolEntries` relicense branch (520–592) | source-verified |
-| Planting refuses an unlicensed saved trait lot (`seedLotPlantingEligibility`) and checks trait/identity at plant order | `tools/registry-work-order-planting.ts` (1180–1193); `engine/specialty-contracts.ts#stewardshipAudit` | source-verified |
-| `order_input` accepts `savedSeed`/`saved_seed`/`farmSaved` for **any** `category: 'seed'` product; flower SKUs are `category: 'seed'`, so saved flower seed is purchasable with no hybrid/trait flag | `tools/registry/inputs.ts#inputsToolEntries` (269–275, 345–375); `catalog/data/products/seed.json` flower rows | source-verified |
-| No flower SKU carries a hybrid/f1 flag; `InputProductSchema` and `SeedLotState` have no hybrid field | `catalog/products.ts#InputProductSchema`, `engine/state/foundation-seams.ts#SeedLotState` | source-verified |
-| Saved flower seed would still mint a lot with product id `seed-cut_flowers`/`seed-sunflower_flowers` and be consumed/expensed at planting — identity and expense are not bypassed, but true-to-type quality is unguarded | `input-market.ts#placeInputOrder` (851–878), `#consumeSeedInventoryForPlantOrder` | source-verified |
-| Refuge requirement is checked at order via `refugeOrderGate` (20%) and only binds products with a signed refuge programme; no flower-specific refuge obligation exists in current catalog | `input-market.ts#refugeOrderGate` (1253–1333), `#refugeRequirementForSeedProduct` (1167+) | source-verified |
+| Saved-seed pricing live | YES | `src/farmbench/engine/input-market.ts` line 820-831: `savedSeedOrder = product.category === 'seed' && options?.savedSeed === true`, cost = 30% (`SAVED_SEED_PRICE_SHARE`) |
+| Flower hybrid guard | **FAIL** | there is no hybrid / saved-seed eligibility check anywhere in `order_input`, `placeInputOrder`, `mintOrderedSeedLot` or `flower-contract.ts`; `savedSeed: true` is accepted for `seed-cut_flowers` and `seed-sunflower_flowers` |
+| Saved lot quality | PASS | `mintOrderedSeedLot` marks saved lots `certified: false`, default germination 75, vigor 0.8, ambient storage |
+| Licence default | **FAIL** | `traitLicensed` defaults to `!saved`, so saved flower seed becomes `traitLicensed: false` and planting blocks with `LICENSE_REQUIRED` (a grant/patent concept that does not apply to non-trait flower hybrids) |
+| `relicenseSeedLot` applicability | **FAIL** | `relicenseSeedLot` (line 528) sets `traitLicensed: true` unconditionally; `relicense_seed` (inputs.ts:516) accepts any lot with a `seedLot` and charges a flat fine |
+| Refuge requirement | PASS (not applicable) | `refugeRequirementForSeedProduct` returns undefined for the flower SKUs; `refugeOrderGate` → `OK`; no false refuge/identity requirement |
+| Trap: saved seed bypasses expense | YES | 30% cost price lowers the seed expense without a sourced "saved flower seed" model |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and schema.** `order_input` accepts `savedSeed`, `germTested`, `traitLicensed`, `vigor`, `purity`, `storageCondition`, `harvestYear`; `relicense_seed` accepts `seedLotId`. Schemas from `inputActionSchema`.
-- **Registration and availability.** Both in `inputsToolEntries`; `M/A/E` phase.
-- **Handler → engine mutation.** Saved order → 30% price, named uncertified lot, `SAVED_SEED_PRICE_SHARE` applied to gross; relicensing → fine posting + new `traitLicensed: true` lot + licensing receipt. Unlicensed saved trait lot is refused at plant order with an enabling tool.
-- **Scheduler/Night caller.** No Night caller for saved seed; eligibility is checked at plant booking and dispatch (the same identity gate as stage 5).
-- **Persisted state and invariants.** `lot.seedLot` fields, `specialtyIdentity.licensingReceipt`, program marker for the fine, ledger posting.
-- **Observation/alert.** `get_inventory` exposes seed-lot quality; refusal codes name the enabling tool (`order_input` / `relicense_seed`).
-- **Ledger/NAV settlement.** Saved-price discount is an order-time cash saving; relicensing fine posts to `losses`/`cash`. Expense still posts once at planting (stage 6).
-- **Exact source symbols.** As in the evidence matrix.
+1. `order_input` reads `savedSeed`, `germTested`, `traitLicensed`, germination/storage
+   args (`src/farmbench/tools/registry/inputs.ts` lines 267-292, 345-360).
+2. `placeInputOrder` (`input-market.ts:824`) applies `SAVED_SEED_PRICE_SHARE` to any
+   `category: 'seed'` product without checking crop or cultivar type.
+3. `mintOrderedSeedLot` (line 538) mints an uncertified lot; `traitLicensed = options?.traitLicensed ?? !saved`.
+4. At planting, `registry-work-order-planting.ts:1218` matches
+   `lot.seedLot?.traitLicensed === false` → posts a stewardship fine and returns
+   `LICENSE_REQUIRED` with `enablingTool: 'relicense_seed'`.
+5. `relicense_seed` (`inputs.ts:516-590`) resolves any inventory lot with a `seedLot`,
+   charges `STEWARDSHIP_FINE_CENTS`, and stores `relicenseSeedLot(lot.seedLot)`.
+6. For flower crops, step 4 is semantically wrong: an F1/annual flower mix is not a
+   patented trait. The tool "fixes" the state but never asks whether the product is
+   eligible for saved seed.
 
-## Finding
+## Findings
 
-**FLW-03 (Medium).** There is no guard that marks a cut-flower or ornamental
-sunflower SKU as hybrid and refuses saved seed / relicensing for it. A generic
-`savedSeed: true` order can buy cheap bin-run flower seed and a
-`relicense_seed` call can clear a trait breach for any flower lot. Exact fix
-and regressions: `findings-and-fixes.md#FLW-03`.
+- **FLW-03 (High)** — no cut-flower saved-seed/hybrid guard. `savedSeed` buys flower SKUs at
+  30% of list; any such lot then trips the trait-licence path; `relicense_seed` clears it
+  for a fee with no crop/hybrid eligibility check. The effect is an economically
+  exploitable 70% seed discount for flowers.
+- **FLW-14 (Low)** — `traitLicensed` naming/default is reused for saved flower seed
+  (message "saving patented trait seed is a licence breach").
+
+## Fixes
+
+- Add `saved_seed_allowed: boolean` (or `open_pollinated`/`hybrid`) to each `seed.json`
+  product row, validate in `InputProductSchema`, and reject `savedSeed: true` for flower
+  SKUs in `src/farmbench/tools/registry/inputs.ts` and
+  `src/farmbench/engine/input-market.ts#placeInputOrder`.
+- Make `mintOrderedSeedLot` set `traitLicensed: undefined` for non-trait saved seed so the
+  licence gate never fires, and restrict `relicenseSeedLot`/`relicense_seed` to trait lots.
+- Add a `savedSeedEligible(cropId, product)` predicate in `src/farmbench/catalog/products.ts`.
+
+## Regression scenarios
+
+- Positive: a non-hybrid cover crop can be ordered `savedSeed: true` at 30% cost and
+  planted without a `LICENSE_REQUIRED` block.
+- Negative: `order_input { productId: 'seed-cut_flowers', savedSeed: true }` must be
+  refused with a specific `SAVED_SEED_NOT_ELIGIBLE` code; `relicense_seed` on a flower lot
+  must be refused.
+
+## Status
+
+- Evidence class: **source-verified**
+- Runtime probe: not performed
+- Outcome: **Defective** (Hybrid/saved-seed path unguarded; pending fix)

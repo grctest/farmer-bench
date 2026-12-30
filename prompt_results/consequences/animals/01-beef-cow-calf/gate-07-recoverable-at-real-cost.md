@@ -1,48 +1,32 @@
-# Gate 7 - Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-Verdict: **PARTIAL.** Feed, water, bedding, vet, colostrum, treatment, assisted calving and disposal
-are reachable, bounded and charged once; recovery never erases history or restores full value for
-free. Three paid actions fall short of what they advertise: `thaw` grants permanent heat for a
-one-hour charge, health-programme diagnostics are record-only, and drenching clears no persisted
-parasite burden.
+## Verdict
 
-## Trace tuple - `beef_cow_calf`
+**Partially functional.** The reachable paid recoveries cover feed/water, paddock rest, bedding/pen cleaning, vet visits, assisted calving, colostrum, targeted drench, treatment, manure removal, incident cleanup, and disposal. Recoveries do not erase disease, withdrawal, mortality, or incident history, but the incident decay bug (F-03) and bedding omission gap (F-07) distort residual damage.
 
-| Element | Evidence |
+## Trace tuple
+
+| Required element | Current evidence |
 |---|---|
-| Public tool/action and schema | `manage_livestock` (`feed`, `water` with `waterAction`, `treat`, `colostrum`, `minerals`, `assist_birth`, `parturition`, `shelter`, `microclimate`, `clean_incident`, `remediate_pen`), `husbandry_task`, `manage_water`, `manage_predation` (`dispose`, `hygiene`, `install`), `manage_herd_work`, `schedule_health_programme`/`run_herd_diagnostic`, `issue_vet_script`, `dip_footbath` [source-verified] |
-| Registration/availability predicate | Livestock domain active; some actions species-gated inside the handler [source-verified] |
-| Handler | `registry-livestock.ts#feedLivestock`/`#waterLivestock`; `registry-livestock-husbandry.ts#treatLivestock`/`#assistBirthLivestock`/`#parturitionLivestock`; `registry-livestock-followups.ts#colostrumFollowup`/`#mineralsFollowup`/`#shelterFollowup`; `registry-livestock-parasites.ts#handleParasiteActions`; `predation.ts#chooseDisposalMethod`/`#checkBarnHygiene` [source-verified] |
-| Engine mutation | Reserves (feed/water), health, condition, care ledger, colostrum counters, `treatments[]`, `breeding`, `head`, `incident`, `predation.beddingConditionPct` [source-verified] |
-| Scheduler/Night caller | Costs post in the tool call; Night carries residual damage (stale bedding, untreated disease, disposal clock) [source-verified] |
-| Persisted state | `feedReserveKg`/`ValueCents`, `waterReserveL`, `waterQuality.heated`, `healthPct`, `care.recentTasks`, `colostrum.calvesFed`, `treatments`, `movements`, `predation`, `incident` [source-verified] |
-| Observation/alert | `get_herd_status` care/reserves/withdrawal/disposal; `HEALTH_DIAGNOSTIC`; `COLLATERAL_*`/`MINERAL_BALANCED` notices [source-verified] |
-| Recovery action | Table below |
-| Buyer/disposal gate | Treatment withdrawal blocks sale; disposal evidence clears deadstock; privileged actions stay in history [source-verified] |
-| Ledger/NAV settlement | Each paid action posts a balanced entry to its expense account (feed, utilities, bedding, repairs, veterinary, professional_fees, losses, labor) plus cash; disposal via `chooseDisposalMethod` posts to `veterinary` [source-verified] |
-| Evidence class | Source-verified; no runtime probe |
+| Public tool/action and schema | `manage_livestock` `feed`, `water`, `treat`, `colostrum`, `assist_birth`, `parturition`, `call_vet`, `deworm`-equivalent `husbandry_task`, `minerals`, `remove_manure`, `clean_incident`, `remediate_pen`, `shelter`; `husbandry_task` `feed`, `water`, `bedding`, `clean`, `pen_cleaning`, `vaccinate`, `deworm`, `foot_trim`, `inspect`, `vet`, `dispose`; `rotate_pasture`; `manage_water`; `manage_herd_work`; `issue_vet_script` before `call_vet`. |
+| Registration / availability | All require live livestock; vet requires a live paid script; vaccination/pregnancy diagnostics require the published operator skill and `vet_assistant` certification; treatment costs and withdrawal are checked; paid actions fail on insufficient cash. |
+| Handler | `creditCareReserves`, `invokeRotatePasture`, `runHealthDiagnostic`, `callVetLivestock`, `assistBirthLivestock`, `giveColostrum`, `applyRoutineProcedure`, `removeManureLivestock`, `cleanIncidentLivestock`, `remediatePenLivestock`, and `dispose` handling in `animal-care`. |
+| Engine mutation | `recordCareTask` writes the care stamp and applies a health delta (bounded to one paid stamp per task per day); `creditCareReserves` moves feed/water into reserves and posts a ledger debit; `applyPenRemediation` restores pen bedding to 95%; `restPaddockGrowth`/`advancePaddockRest` restores rest and forage and decays parasite load; `callVetLivestock` clears non-reportable disease for a fee; `giveColostrum` records fed/missed calves; `cleanIncidentLivestock` applies residual severity; `dispose` writes the disposal task. |
+| Scheduler / Night caller | Night enforces feed/water consumption, care penalties, disease, gestation, incidents, and disposal; no paid action is a free state reset. |
+| Persisted state | `feedReserveKg`, `waterReserveL`, `care.recentTasks`, `lastBedding*`/`lastFed*`/`lastVet*`, `treatments`, `vaccinations`, `colostrum`, `disease`, `paddock.restDays`, `paddock.parasiteLoad`, `incident.severityPoints`, and the ledger. |
+| Observation / alert | `careStatus` reasons, `reserveAlerts`, `dueHealthTasks`, `herdHealthAlerts`, incident notices, and `disposalCompoundingPreview` name the conditions and, in most cases, an enabling tool. |
+| Recovery action | Each action is paid or bounded: `CARE_TASK_SPECS` costs (e.g. vet 15,000c, dispose 2,500c, pen_cleaning 1,200c, vaccinate 5,000c, deworm 1,500c), vet script fee, `runHealthDiagnostic` task costs, cleanup cost per incident point, `PEN_REMEDIATION_FEE_CENTS`, disposal compounding, and no duplicate same-tick credit. |
+| Buyer / disposal gate | Treated animals still block sale through `livestockSaleGate` until withdrawal completion; a vet-cleared disease is removed only through `clearHerdDisease`; dead stock is removed only by the disposal path. |
+| Ledger / NAV settlement | Each recovery posts directly to ledger accounts (`veterinary`, `feed`, `utilities`, `repairs`, `contractor_expense`, `losses`) and reconciles cash via `accountBalanceCents`; recovery health/condition changes alter future cull/NAV values but do not mint cash. |
+| Exact source symbols | `src/farmbench/engine/care.ts#recordCareTask`, `#creditCareReserves`, `#CARE_TASK_SPECS`; `src/farmbench/engine/livestock-husbandry.ts#applyPenRemediation`; `src/farmbench/engine/grazing.ts#restPaddockGrowth`; `src/farmbench/engine/livestock-nutrition.ts#giveColostrum`; `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#assistBirthLivestock`; `src/farmbench/tools/livestock/registry-livestock.ts#removeManureLivestock`, `#cleanIncidentLivestock`, `#remediatePenLivestock`; `src/farmbench/tools/registry/animal-care.ts`. |
+| Evidence class | `source-verified`; no runtime probe. |
 
-## Recovery actions, costs and once-only guards
+## Residual damage and cost notes
 
-| Action | Cost | Effect | Once-only guard | Residual damage |
-|---|---|---|---|---|
-| `feed` | inventory lot value + herd chore cap | adds feed reserve and value | lot debited once; care `feed` stamp once/tick | `feedQuality` overwritten from the lot; history kept |
-| `water` fill | capped at one day need | adds water reserve | care `water` stamp once/tick | reserve cannot exceed one day |
-| `water` test | 750c | writes `waterQuality` | none | **caller sets nitrate/salinity** (FB-17) |
-| `water` treat | max(1,200c, 12c/head) | posts cost | none | no quality change is written - treat is cash-only (see gate 8 note) |
-| `water` thaw | 1,800c | sets `heated:true`, `frozenFraction:0` | none | **permanent heat** (FB-08) |
-| `water` repair | max(25,000c, basis x gain) | water system condition 100 | condition gain | ledger history |
-| `husbandry_task` feed/water/bedding/clean/vet | published `CARE_TASK_SPECS` (vet 15,000c, vaccinate 5,000c, pen_cleaning 1,200c) | care stamp + health delta | `careTaskClaimedThisTick`, one recovery per day | health delta only, not full restore |
-| `call_vet` | 8,000c x reputation multiplier + vet script (80,000c) | clears disease, +10 health | disease must exist | script expires in 7 days |
-| `colostrum` | free (reserve from birth) | raises `calvesFed` | window-bound | missed window cannot be repaid |
-| `drench` | 1,500c | +efficacy x 2 health, 48-tick withdrawal | treatment record | **parasite load unchanged** (FB-24) |
-| `treat` | no cash; withdrawal | treatment record, halves spread | record per call | withdrawal blocks sale; under-dose selects resistance |
-| `assist_birth` | jack/vet/section fee (`ASSIST_FEES_CENTS`) | calving or calf loss | one birth consumed | dam health -3..-8 or -5 |
-| `parturition` | free | +litter head | breeding reopens | **bypasses dystocia/loss** (FB-10) |
-| `manage_predation dispose` | render 1,800c / compost 400c / bury 600c | records dispose duty, sets method | one dispose task per call | pairing evidence can be evicted (FB-29) |
-| `manage_predation hygiene` | 1,200c + bedding/clean | bedding 95, pest reroll | per call | history kept |
-| `clean_incident` | per point | lowers incident severity | ledger once-key per phase | residual history kept |
-| `remediate_pen` | 3,500c | bedding 95 | ledger once-key per phase | mortality/disease/movements keep |
-
-Recovery is never free: the only no-cash actions (`colostrum`, `treat`, `parturition`) are bounded by
-a window, a withdrawal, or a risk bypass that this audit records as a finding.
+- Colostrum can only be given inside `COLOSTRUM_WINDOW_DAYS=2`; `giveColostrum` refuses after the window and does not erase a prior missed-calf count.
+- Incomplete/under-dose treatment can fail to clear the condition; the `treatmentPrecision` record persists and `deriveClinicalSick` continues to treat failed courses as clinical.
+- `advanceHerdIncidentsNight` persists the pre-cleanup severity, so paying the cleanup fee is the only way to stop the full incident debit (F-03).
+- A beef herd with no recorded bedding task never receives `winterBeddingShortfall` because `beddingAgeDays` is `null`; the global `beddingShort` flag only reaches the poultry health branch (F-07).
+- `assist_birth` is refunded to the operator only as a bounded risk roll: it charges `ASSIST_FEES_CENTS` (jack/vet/section) and draws from the assigned worker's skill, never a caller label; the section method caps dam penalty at 5 and guarantees the calf.
+- `remove_manure` charges `manureHandlingEconomics` and clears only the calculated handling tonnage; it is paid, but a repeated same-tick call can remove additional paid tonnage because the handler does not reject through `careTaskClaimedThisTick` before charging (the shared `recordCareTask` stamp remains idempotent).
+- Same-day repeat care claims do not stack health credits (`careTaskClaimedThisDay`), so multi-day debt needs multi-day care.

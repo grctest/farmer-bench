@@ -1,0 +1,84 @@
+{
+  "seed": "1",
+  "registered": "OK",
+  "clock": {
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 0
+  },
+  "productUnitsBeforeTicks": 0,
+  "observation": {
+    "eggLay": {
+      "uncollectedEggs": 0,
+      "unit": "egg",
+      "saleUnit": "dozen",
+      "layingHead": 60,
+      "layMultiplier": 0.85,
+      "eggsPerHenPerDay": 0.722,
+      "eggPremiumMultiplier": 1,
+      "housingKind": "confinement",
+      "housingGradeLabel": "standard",
+      "enablingTool": "perform_species_chore action=collect_eggs",
+      "enablingId": "collect_eggs",
+      "data": {
+        "choreId": "collect_eggs",
+        "action": "collect_eggs"
+      }
+    },
+    "flock": {
+      "registered": true,
+      "photoperiodHours": 14,
+      "stimulatoryHours": 14,
+      "daysToMolt": 0,
+      "moltRecoveryRemaining": 0,
+      "enablingTool": "manage_poultry action=molt"
+    }
+  },
+  "engine": {
+    "layerProductionFactor": {
+      "layingHead": 60,
+      "multiplier": 0.85
+    },
+    "layerLayMultiplierWithClock": 0.85,
+    "batchPhotoperiodHours": 14,
+    "batchShellQualityPct": 100,
+    "batchMoltDay": null
+  },
+  "managePoultryStatus": {
+    "code": "OK",
+    "batch": {
+      "id": "BATCH-H-001-0-1-SEED",
+      "kind": "layers",
+      "phase": "laying",
+      "eggsSet": 60,
+      "hatched": 60,
+      "birdCount": 60,
+      "photoperiodHours": 14,
+      "shellQualityPct": 100,
+      "layMultiplier": 1
+    },
+    "layMultiplier": 1
+  },
+  "agreement": {
+    "statusVsObservationLayMultiplier": 0.15,
+    "observationVsEngineMultiplier": true
+  },
+  "afterForcedMolt": {
+    "moltCode": "OK",
+    "observationLayMultiplier": 0.15,
+    "observationMoltRecoveryRemaining": 45,
+    "statusLayMultiplier": 0.94,
+    "statusFields": {
+      "id": "BATCH-H-001-0-1-SEED",
+      "kind": "layers",
+      "phase": "laying",
+      "eggsSet": 60,
+      "hatched": 60,
+      "birdCount": 60,
+      "photoperiodHours": 14,
+      "shellQualityPct": 94,
+      "layMultiplier": 0.94
+    }
+  }
+}

@@ -1,46 +1,40 @@
-# Gate 2 - Immediate and stateful
+# Gate 2 — Immediate and stateful
 
-**Verdict: Fully functional.** Every audited trigger writes persisted state that the downstream refusal, disposal or liability reader consumes. No trigger was found whose only effect is a returned message.
+Evidence class: **source-verified** (source-derived; no runtime probe run).
 
-## Complete trace tuple
+## Verdict
 
-| Tuple element | Record |
+**Pass with one gap.** The first effect of every trigger changes persisted state that the disposal and sale gates actually read; the notice-to-comply notice has no immediate writer.
+
+## Trace tuple
+
+| Element | Evidence (source-verified) |
 |---|---|
-| Public tool/action and schema | `record_spill {material, quantity, unit, fieldId?}`, `contain_spill {spillId, dutyKind?}`, `manage_predation action=dispose {herdId, method}`, `husbandry_task task=dispose {herdId, method}`, `donate {neighbourId, product, quantity, lotId?, actingAs}`, `activate_pollution_rider {capCents}`, `dispose_contaminated_eggs {lotId}`, `dispose_expired_finished_good {lotId}`, `send_to_processing {species, headCount, herdId?, pickupDay?}`, `claim_non_crop_loss {policyId, ...}`, `report_crop_loss {policyId, lossDay, lotId?}`. Schemas are the closed registry schemas (see gate 1). |
-| Registration/availability predicate | `availableToolsForState` phase gate: waste tools `*`/`M/A/E`; `manage_predation` `M/A/E`; `send_to_processing` `M/A/E` + livestock herd gate; insurance tools `M/A/E` or `*` for reads. |
-| Handler | See gate 1 handler list. |
-| Engine mutation | `record_spill`: appends `{id: SP-<n>, material, quantity, unit, fieldId?, recordedAt: clock, reportingThresholdStatus: 'unconfigured'}`. `contain_spill`: sets `containedAt` then `chargeWasteDuty`. `manage_predation dispose`: `pay(...)` then `recordDisposalCareTask` then `predation.disposalMethod`. `husbandry_task dispose`: `payCost`, late fine, health debit, dead-individual retirement, care task. `donate`: subtracts lot quantity/value, appends `FoodBankIntakeState.donations`, raises neighbour standing and reputation. `activate_pollution_rider`: debits premium and writes `pollutionRider`. `send_to_processing`: `removeHeadAndValue` and a `processing` scheduled receivable. |
-| Scheduler/Night caller | `advancePredationNight` (labor Night), `advanceWasteNightTick` (finance covenant tail), `disposalCompoundingNight` (finance lifecycle opener), `resetFoodBankIntake` (community complaints Night), `settleDuePreventedPlanting`/`settleDueNonCropPremiums` (settlement sweeps), `insuranceSettlementNight` (day 365). |
-| Persisted state | All fields in gate 1's "Persisted state" row. Each is a plain JSON field on `FarmState`, validated by `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (waste via `assertWasteState`, food bank via `assertFoodBankIntake`, insurance via `assertInsuranceState`, division of state in `assertProgramsState`). |
-| Observation/alert | The first effect is readable: `get_spill_status` returns the spill with `reportStatus`; `get_food_safety_status` returns holds/lineage/withdrawal; `get_waste_status` returns the Night due authority; `buildObservationTail` carries notices for `SPILL_PENALTY`, `COLLECTION_MISSED`, `WASTE_INSPECTION`, `DEAD_STOCK_OVERDUE`, `PREDATION_EVENT`. |
-| Recovery action | `contain_spill`; `husbandry_task dispose`; `manage_predation dispose`; `dispose_contaminated_eggs`; `dispose_expired_finished_good`; `activate_pollution_rider`; insurance claim tools. |
-| Buyer/disposal gate | The first effect is exactly what `lotConsumptionBlock`, `livestockSaleGate`, `milkOutletBlock`, `honeyTradeBlocked` and `processorDeliveryAcceptance` read. |
-| Ledger/NAV settlement | First-effect mutations are book/state writes; cash postings occur at the recovery step (`chargeWasteDuty`, disposal postings, rack rider premium). `computeNav` reads inventory/livestock value so removals move NAV once. |
-| Exact source symbol | `src/farmbench/engine/waste-system.ts#advanceWasteNightTick`, `src/farmbench/engine/predation.ts#chooseDisposalMethod`, `src/farmbench/engine/community.ts#deriveDonationTransferId`, `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock`. |
-| Evidence class | source-verified; no runtime-probed claim. |
+| Public tool / action | `record_spill` writes `extendedSystems.waste.spills`; `run_residue_test` stamps `lot.residueTestResult`; `dispose_contaminated_eggs` removes the lot; `collect_waste` stamps `lastCollectionDay`; `sample_lot` writes identity gates; `donate` writes `foodBank.donations` and stands down inventory |
+| Handler | `record_spill` builds a `WasteSpillRecordState`; `runResidueTest` calls `withPersistedResidueResults`; `disposeContaminatedEggs` calls `postOnceKeyedLedgerEntry` and filters inventory |
+| Engine mutation | `disposeRefusedLot` filters `inventory` and posts `losses`/`cash`; `chooseDisposalMethod` posts `veterinary` and calls `recordDisposalCareTask`; `commitDonation` writes `transferId`, `standingGain`, `remainingUnits`; `advanceWasteNightTick` pushes once markers and ledger postings |
+| Scheduler / Night caller | `advanceWasteNightTick` (`lending-night.ts:237`), `advanceWasteInspectionNight` (`automation.ts:515`), `resetFoodBankIntake` (`lifecycle-night.ts:24`) |
+| Persisted state | `grade`, `quarantined`, `refusalReason`, `lotHoldUntilTick`, `residueTestResult`, `origin`, `valueCents`; `herd.treatments`, `disease`, `care.recentTasks`; `waste.spills`, `lastCollectionDay`; `foodBank.remainingUnits`, `donations`, `donationStandingPoints`; `programsState.applications` |
+| Observation / alert | Notices emitted in the same transition (`SPILL_PENALTY`, `COLLECTION_MISSED`, `WASTE_INSPECTION`, `UNSAFE_FORAGE_REFUSED`, `DISPOSAL_COMPOUND`) |
+| Recovery action | `contain_spill` writes `containedAt`; `dispose_contaminated_eggs` removes lot; `manage_predation action=dispose` writes `dispose` care task |
+| Buyer / disposal gate | `lotGradeHoldQuarantineBlock` reads the persisted grade/hold/quarantine/refusal; `lotConsumptionBlock` reads `residueTestResult`; `livestockSaleGate` reads `herd.treatments`/`disease`/dead individuals |
+| Ledger / NAV settlement | Shared `postLedgerEntry` posts `fines`, `losses`, `utilities`, `veterinary`; `computeNav` applies `refusedLotNavHaircutCents` |
+| Exact symbol | `food-safety.ts#lotGradeHoldQuarantineBlock`, `#disposeRefusedLot`, `#disposeContaminatedEggs`; `waste-system.ts#chargeWasteDuty`; `predation.ts#chooseDisposalMethod`; `community.ts#deriveDonationTransferId` |
 
-## Exact first effects
+## Immediate-effect states verified
 
-| Trigger | First persisted effect | Read by |
-|---|---|---|
-| Reportable spill | `waste.spills[]` row with `recordedAt` and `reportingThresholdStatus: 'unconfigured'` | `assertWasteState`, `advanceWasteNightTick`, `get_spill_status` |
-| Missed collection | `waste_collection_missed:<dueOrdinal>` in `programsState.applications` plus one `COLLECTION_MISSED` notice | `advanceWasteNightTick` (once per due ordinal), observation |
-| Uncontained spill Night | `waste_liability_posted:<spillId>` in `programsState.funds` plus per-tick application stamp and `SPILL_PENALTY` notice | next Night's `alreadyPostedCents`, `get_spill_status` |
-| Dead stock | `kind: 'death'` movement on the herd | `uncollectedCarcassCount`, `deadStockDisposalGate`, `staleDisposalClock`, `advanceWasteNightTick` overdue check |
-| Disposal | `dispose` care task | the paired-death clear in every dead-stock reader |
-| Honey hold | `honeyWithdrawalUntilTick` on the apiary entry, later `lotHoldUntilTick` on the lot | `lotHoldActive`, `apiarySaleBlocked`, `lotConsumptionBlock` |
-| Egg contamination | lot `quarantined: true`, `hazardAssay: 'contaminated'`, `eggContaminationPct` | `lotFoodSafetyBlock`, `lotGradeHoldQuarantineBlock`, `eggLotContaminationShare` |
-| Milk spill | milk lot `quarantined: true` | `milkOutletBlock`, `lotFoodSafetyBlock` |
-| Pollution rider | `extendedSystems.pollutionRider {active, capCents}` plus insurance premium debit | `pollutionRiderFor`, `wasteNightLiabilityAccrualCents`, observation |
-| Processor delivery | herd head/value reduced, `processing` scheduled item | `settleDueProcessing`, `computeNav` |
-| Non-crop claim | `programsState.funds[noncrop_settled:<...>]` and cash/other_income posting | replay guard in the handler |
+- **Contaminated egg lot** → `eggLotContaminationShare` > 0 → `lotGradeHoldQuarantineBlock` returns `UNSOUND_LOT` with `enablingTool: 'dispose_contaminated_eggs'` — the same state is read by every outlet.
+- **Held / unsound lot** → `lotHoldActive` / `UNSOUND_LOT_GRADES` / `refusalReason` → the same block result.
+- **Withdrawn herd** → `herdWithdrawalActive` reads `treatments[].startedTick + withdrawalTicks`; `saleGateForHerd` returns `WITHDRAWAL_ACTIVE`/`WITHDRAWAL_BLOCKED`.
+- **Dead stock** → death `movement` row; `uncollectedCarcassCount` and `deadStockDisposalGate` read it.
+- **Spill** → `waste.spills[].recordedAt` and `containedAt`; `spillReportStatus` derives reportability at read time.
+- **Donation** → `foodBank.remainingUnits` decreases and a `DonationRecord` is appended.
 
-## Bypass attempts
+## Gap
 
-- A caller cannot clear a hold by passing `grade`, `holdUntilTick`, `quarantine`, `price` or `buyer`: `src/farmbench/engine/food-safety.ts#ignoredLotOutletArgs` echoes them and the gate reads only persisted fields (**source-verified**).
-- `record_spill` cannot be used to clear anything; it only adds liability.
-- No first effect depends on a caller label.
+No public or Night action emits a `NOTICE_TO_COMPLY` notice, so the "immediate effect" of issuing a notice-to-comply is not reachable; the reader `noticeToComplyPassed`/`noticeFineCents` and the Night accrual branch are unchanged but dead.
 
-## Gaps
+## Gate outcome
 
-None at this gate: the only trigger whose first effect is not consumed downstream is the notice-to-comply notice, which cannot be created at all (gate 1).
+**Pass (state changes are persisted and gate-readable)**, with the notice-to-comply writer gap noted above.
+

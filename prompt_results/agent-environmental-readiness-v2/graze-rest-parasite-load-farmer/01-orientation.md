@@ -1,80 +1,68 @@
-# Stage 1 — Orientation
+# Stage 1 — Orientation (paddock readout before allocation)
 
-**Question:** does the paddock readout expose parasite load, days grazed and days rested *before allocation*?
+**Question:** does the paddock readout expose parasite load, days grazed and
+days rested before allocation?
 
-Persona note: the agent starts with no paddocks in the opening state (`scenario.ts` has no
-`paddocks` seam), so the loop is: `assign_pasture` → `establish_paddock` → `rotate_pasture`
-(or `move_herd`) → `graze_paddock`. It needs a load/rest readout to choose where to graze.
+**Evidence classes:** `source-verified` + `runtime-probed`
+([probe-orientation.seed1.out](probes/probe-orientation.seed1.out))
 
-## Design intent (docs)
+## What the public surface exposes
 
-- `lat.md/livestock-systems.md#Housing and grazing` — `grazing.ts#grazePaddock`,
-  `restPaddockGrowth`, `PARASITE_DECAY_PER_REST_DAY`; rotation and residual bounds; the nightly
-  rest clock `advancePaddocksNight`; `move_herd`/`rotate_pasture` persist `HerdState.paddockId`
-  and `graze_paddock` refuses a mismatched location.
-- `lat.md/livestock-systems.md#Welfare and husbandry` — `drenchEfficacy`, FEC validity window.
-- `lat.md/tools.md#Agent tools` — the observation is the agent's ground truth; a read must be
-  on `Observation` or a registered read tool to be visible.
+The grazing readout is published as
+`get_observation().infrastructure.derived.graze[]`, built by
+`paddockCleanReadout` in
+[`src/farmbench/engine/observe-views.ts`](../../../src/farmbench/engine/observe-views.ts)
+(lines 1137–1220; derivedForField at line 2494) and assembled by `projectEnvironmentalDerived` (line 1284).
+Each row carries:
 
-## What works (source-verified)
+| Field | Source | Runtime value (seed 1, P-1 after 7 graze days) |
+|---|---|---|
+| `paddockId` | `state.paddocks[].id` | `P-1` |
+| `parasiteLoad` | persisted `parasiteLoad` | `0.35` |
+| `parasiteLoadFloor` | `PARASITE_CLEAN_FLOOR` = `0.01` | `0.01` |
+| `daysToClean` | geometric decay `ceil(log(floor/load)/log(0.95))` | `70` |
+| `restDays` | persisted rest clock | `0` |
+| `restDaysRequired` | `PADDOCK_REST_DAYS_REQUIRED` = `21` | `21` |
+| `parasiteBand` | clean / low / moderate / high | `high` |
+| `residualCm` / `residualBand` | residual sward | `11.681` / `ok` |
+| `herdId` | herd currently assigned to the paddock | `H-002` |
+| `rotation` | `rotationGate` verdict (`ok`, `code`, `restDaysShort`) | `PASTURE_REST_REQUIRED`, short `21` |
 
-- `src/farmbench/engine/grazing.ts#26-46` — `PaddockState` carries `parasiteLoad` (0..1),
-  `restDays`, `forageKgHa`, ceiling fields, `residualCm`, `fenceOk`, `waterHeated`. `assertPaddock`
-  (219-240) bounds load to 0..1 and rest days to a non-negative integer.
-- `src/farmbench/engine/observe-views.ts#595-619` — `PaddockCleanReadout` is a complete
-  per-paddock view: `parasiteLoad`, `parasiteLoadFloor`, `daysToClean`, `restDays`,
-  `restDaysRequired`, `parasiteBand`, `residualBand`, `herdId` and the shared `rotation` gate.
-- `src/farmbench/engine/observe-views.ts#866-943` — `paddockCleanReadout(...)` computes it, using
-  `PARASITE_CLEAN_FLOOR` (676), `PARASITE_DECAY_PER_REST_DAY`, `PADDOCK_REST_DAYS_REQUIRED` and
-  `rotationGate`. It is assembled in `projectEnvironmentalDerived` (1011, graze at 1060-1065)
-  from `state.paddocks` plus `field.coverGrazingPaddock`.
-- `src/farmbench/engine/livestock-husbandry.ts#989-1022` — `parasiteLoadForHerd(state, herd)`
-  resolves the herd's paddock (assigned `paddockId`, else `housingId`) and returns the load with
-  derived `intakeFactor`, `healthPenaltyPerDay` and `fecTargetEpg`.
-- `src/farmbench/tools/registry/housing.ts` — allocation is real and validated:
-  `establish_paddock` (1155) starts a paddock at `restDays: PADDOCK_REST_DAYS_REQUIRED` (1252,
-  1285) so it is immediately enterable; `rotate_pasture` (1129) and `graze_paddock` (1295) call
-  `checkRotation` (703/891) and refuse a fence-down, frozen-water or under-rested paddock;
-  `graze_paddock` refuses a herd standing in a different paddock (873-885).
-- `src/farmbench/tools/registry/foundation.ts#492-508` — `get_herd_status` publishes the
-  assigned `paddockId` and a `drench` block (resistance / last product).
+So **parasite load, the floor, days-to-clean, days rested and the rotation gate
+are exposed** before allocation, and the cleaner readout is reachable from the
+single `get_observation` call.
 
-## Broken / missing for an AI agent
+## What is missing
 
-- **[High] The paddock readout is built but never reaches the agent.** `buildObservationTail`
-  (`observe-views.ts#2799`) returns `derived: projectEnvironmentalDerived(...)`, but
-  `observe.ts#buildObservation` (4013) destructures `tail` at 4054-4106 **without** `derived`,
-  and the returned `Observation` (interface at 2674; return at 4331) has no `derived` field.
-  `buildObservationTail` has only one caller (`buildObservation`), so `PaddockCleanReadout` is
-  dead for providers — exercised only by tests.
-- No registered read tool exposes it: `get_observation`, `get_fields`, `get_soil_report` and
-  `manage_pasture action=status` (`field-work.ts#1525-1537`, which returns only pasture acres and
-  forage) omit it; `get_field_status`'s `derivedForField` (`observability.ts#2341-2362`) returns
-  nectar/vernalization/drainage/population/drift but **not** `graze` or `stocking`.
-- The only pre-allocation load hints are indirect: `get_herd_status` gives `paddockId` but not
-  its load; the Night `PADDOCK_PARASITE_LOAD` notice (`livestock-tick.ts#965-977`) fires only
-  once `load >= 0.3` and carries no `enablingTool`.
-- **Days grazed is not persisted per paddock** — `PaddockState` has `restDays` but no graze-day
-  counter; the per-herd `lastGrazeYearIndex`/`lastGrazeDay` stamps are written only on the animal
-  (`housing.ts#763-766`, `930-935`). An agent cannot see *why* a load is high.
-- Per-herd derived consequences (`intakeFactor`, `healthPenaltyPerDay`, `fecTargetEpg`) are not
-  surfaced in any read; they exist only inside the tick and in the notice message text.
+1. **Days grazed is not exposed anywhere.** `HerdState.lastGrazeDay` /
+   `lastGrazeYearIndex` are persisted (`state/herd-state.ts:227–234`) and read
+   only by the one-bout-per-day gate (`tools/registry/housing.ts:170–181`);
+   no observation, herd view or `get_herd_status` publishes them
+   ([probe-orientation.seed1.out](probes/probe-orientation.seed1.out)
+   `hasDaysGrazedField: false`, `herdView.lastGrazeDay: null`). The agent can
+   see `restDays` (days since the herd left) but not how many days the paddock
+   was grazed or the run of days the herd has stayed on it.
+2. **The readout is only under `get_observation`.** `get_field_status` (the
+   `enablingTool` documented on the derived environmental readouts) does not
+   publish `graze` (`derivedForField` in
+   `src/farmbench/tools/registry/observability.ts:2494` returns only the
+   five field-scoped readouts), and `get_herd_status` does not publish the
+   paddock load either. A `get_field_status` caller cannot see the paddock
+   readout.
+3. **The herd view does not publish the paddock link.** `get_observation`
+   `herds[]` has no `paddockId` field (the getter returned `null`); an agent has
+   to read the paddock row's `herdId` back-link or call `get_herd_status`
+   (`housing.paddockId`), which is where the link does exist.
+4. **`enablingTool` points at `manage_livestock action=drench`** on every graze
+   row, but drench has no effect on the paddock load (see Stage 2/4/5), so the
+   published remedy cannot actually clear the readout.
+5. The paddock readout's `rotation.code` reports `PASTURE_REST_REQUIRED`
+   (a useful read) but a tool call that returns that code becomes a
+   `HARNESS_ERROR` (Stage 2) — the readout and the action path disagree.
 
-## Fix (exact file/symbol)
+## Outcome
 
-1. `src/farmbench/engine/observe.ts#Observation` — add `derived?: EnvironmentalDerivedReadout`
-   and include `derived` from `buildObservationTail` in the `buildObservation` return (after the
-   4054-4106 destructure). This publishes `derived.graze` and `derived.stocking` to providers.
-2. `src/farmbench/tools/registry/observability.ts#derivedForField` — append `graze`/`stocking`
-   rows for the field (or register a `get_paddock_status` read in
-   `src/farmbench/tools/registry/housing.ts#housingToolEntries`) so an agent can query one paddock.
-3. `src/farmbench/engine/observe-views.ts#paddockCleanReadout` — add `grazeDays`/
-   `lastGrazeYearIndex`/`lastGrazeDay`; add them to `grazing.ts#PaddockState` and to the
-   `graze_paddock`/`rotate_pasture` state writes (`tools/registry/housing.ts#734-744`, `939-950`).
-4. `src/farmbench/engine/observe-views.ts#paddockCleanReadout` — add the per-herd derived
-   `intakeFactor`/`healthPenaltyPerDay`/`fecTargetEpg` for any `herdId` in the paddock.
-5. `src/farmbench/engine/livestock-tick.ts` (`PADDOCK_PARASITE_LOAD` notice, 965-977) — set
-   `enablingTool: 'manage_livestock action=drench'` so the text-only agent gets a structured next
-   step (as `HERD_ATTRITION` already does at 961-963).
-
-**Status:** math and tool reachability are live; pre-allocation observability is the gap.
+**Partially supported.** Parasite load and days rested are cleanly exposed in
+one public read with a floor and a decay-derived `daysToClean`; days grazed is
+not exposed, the slice is absent from `get_field_status`, and the single
+`enablingTool` is mis-targeted.

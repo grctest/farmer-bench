@@ -1,40 +1,57 @@
-# Custom grain-haul contractor entity audit (`hauling`)
+# Prompt: The custom grain-hauling contractor (FarmBench individual-entity audit)
 
-**Audit record.** Seed `audit-hauling-2026` · ruleset `standard` (`configId: standard`) · opening scenario `buildStartingState` canonical home-place farm (one 40.0-acre field `F-001`, 10,000,000c opening cash, starting fleet including `grain_truck_25t`, contractor standing 50, `allowExternalLabor` default true, day 1 morning) · horizon 365 days / 1,460 ticks (`yearIndex` 0; year-boundary and second-cycle behaviour reasoned from source, not executed). Runtime behaviour was **not re-probed**: no operator authorization for a dispatcher probe was supplied. This is a read-only, source-first audit; no test, check chain, provider or source file was run or modified.
-
-Evidence classes used throughout: **source-verified** (current code read directly), **committed-artifact** (checked-in reference/manifest output), **runtime-probed** (none in this audit), **historical** (prior reports or changelog prose; never used to establish current status).
+Audit of the `hauling` custom-hire service against `prompts/plan-prompt/contractors-03-custom-hauling.md`. Re-derived from current source on 2026-12-28, with one fixed-seed public-dispatcher probe.
 
 ## Overall verdict
 
-**Partially functional.** The `hauling` service is honestly recorded-only: a future booking persists `effectKind: 'recorded_only'`, Night settlement posts the locked cost once and grants +2 standing, it moves no grain and writes no field effect, and the real delivery path (`schedule_delivery` → `haul_load` → `settle_elevator`) is separate and gated. The recorded-only loop is therefore real, but the central physical-pool mechanic is not conserved (immediate hires never record crew-day drawdown; settled bookings release it), booking identity is recycled across years, and the capacity-shortfall recovery hint points haul orders at a hire that cannot resolve them.
+**Partially functional**
 
-- **Technical support:** partially functional. Exposed, reachable, executable and observable for a future-window booking; capacity accounting, cancellation identity and some published readouts are defective. No Critical defect (no money mint or year-0 harness crash) was found.
-- **Economic:** not viable as a production choice. The hire delivers no field work, no grain movement and no truck/operator substitution; it is a pure expense at 700–1,750c/acre (28,000–70,000c on the opening 40-acre field) on top of the real freight path. The committed reference-year artifact records all three seeds unprofitable (`docs/reference/scripted-year-baseline.json`), so neither the 700c base nor the reference year can establish this service's profitability.
+The custom-hauling loop exists and is reachable: the agent can discover 8-week hauling quotes, book a real field into a capacity-checked week, pay a 25% cancellation penalty, settle the locked cost and +2 standing at Night, and the hire is persisted as `recorded_only` with no grain movement. A fixed-seed public-dispatcher probe confirmed those core paths.
 
-Finding counts: **0 Critical · 3 High · 8 Medium · 10 Low**.
+However, the capacity and quote presentation is not internally consistent. In `npc_arena` runs the booking gate ignores the NPC share that every read tool applies; the market quote is computed from standing/bookings-adjusted remaining capacity while the charge is computed from raw seeded remaining capacity; `get_shared_market` publishes a different hauling capacity and price from `get_contractor_market`; an in-window `startDay` with a long `endDay` escapes the 8-week horizon; and no hauling-specific observation alert names the recorded-only next action. Those are material advertised-capability and economic-clarity defects, not core-loop blockers.
 
-## Documents
+- **Technical support:** functional with material defects. Core recorded-only booking, cancellation, Night settlement and standing mechanics are implemented and the principal path was runtime-probed; capacity/quote consistency and hauling alerting need fixes.
+- **Economic viability:** not established. The probe covered a single fixed-seed booking/cancel/honour cycle; it did not run a 365-day season, and neither the 700¢/acre reference rate nor one seed proves profitability.
 
-| Section-3 stage | Document | Stage verdict |
+## Evidence and scenario
+
+- Evidence classes used: `source-verified` (current tree), `runtime-probed` (fixed-seed public dispatcher), `committed-artifact` (existing tests, not executed here), `historical` (prompt implementation notes).
+- Runtime probe: `probes/probe-hauling.ts`, output `probes/probe-hauling-output.json`.
+- Fixed seed: `contractors-custom-hauling-probe-2026-12-28`.
+- Ruleset / scenario: standard ruleset, shipped catalog via `loadCatalogBundle()`, `createRun` starting farm (including the default NPC competitor arena), Morning day 1; additional scenario states were day 218 (week 31, peak) and day 5 Night.
+- Horizon: single-cycle and edge-case probes, not a 365-day terminal season. No `bun test`, full check chain, live model provider or source modifications were used.
+
+## Stage verdicts
+
+| # | Stage | Verdict |
 |---|---|---|
-| 1 Identity, service ID and discovery | [01-identity-discovery.md](01-identity-discovery.md) | Fully functional (Low drift) |
-| 2 What it does versus what it records | [02-recorded-vs-effects.md](02-recorded-vs-effects.md) | Partially functional |
-| 3 Best and worst time to hire (seasonal capacity) | [03-seasonal-capacity.md](03-seasonal-capacity.md) | Partially functional |
-| 4 Booking, lead time and capacity | [04-booking-lead-time.md](04-booking-lead-time.md) | Partially functional |
-| 5 Pricing, rate curves and reputation | [05-pricing-rate-reputation.md](05-pricing-rate-reputation.md) | Partially functional |
-| 6 Quality of service and enabling-tool gates | [06-quality-enabling-gates.md](06-quality-enabling-gates.md) | Fully functional (recorded-only boundary) |
-| 7 Cancellation, penalties and failure modes | [07-cancellation-failures.md](07-cancellation-failures.md) | Partially functional |
-| 8 Interaction with fields, herds, machines and staff | [08-fields-herds-machines-staff.md](08-fields-herds-machines-staff.md) | Partially functional |
-| 9 Settlement and ledger/NAV | [09-settlement-ledger-nav.md](09-settlement-ledger-nav.md) | Partially functional |
-| 10 Standing and reputation consequences | [10-standing-reputation.md](10-standing-reputation.md) | Fully functional (pricing leak noted in stage 5) |
-| 11 Observation and the next enabling tool | [11-observation-next-tool.md](11-observation-next-tool.md) | Partially functional |
-| 12 Profit, invariants and repeatability | [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md) | Not verifiable at runtime; economically not viable |
+| 1 | Identity, service ID and discovery | Partially functional |
+| 2 | Recorded-only versus real effect | Fully functional |
+| 3 | Seasonal capacity windows | Partially functional |
+| 4 | Booking, lead time and capacity | Partially functional |
+| 5 | Pricing, rate curves and reputation | Partially functional |
+| 6 | Service quality and enabling gates | Fully functional |
+| 7 | Cancellation, penalties and failure modes | Fully functional |
+| 8 | Fields, herds, machines and staff | Fully functional |
+| 9 | Settlement, ledger and NAV | Fully functional |
+| 10 | Standing and reputation consequences | Fully functional |
+| 11 | Observation and next enabling tool | Partially functional |
+| 12 | Profit, invariants and repeatability | Partially functional (technical); economic not established |
 
-- Findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md)
-- Method, evidence classes and what was not checked: [verification.md](verification.md)
+## Report contents
 
-## Three most important findings
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-identity-discovery.md](01-identity-discovery.md)
+- [02-recorded-vs-effects.md](02-recorded-vs-effects.md)
+- [03-seasonal-capacity.md](03-seasonal-capacity.md)
+- [04-booking-lead-time.md](04-booking-lead-time.md)
+- [05-pricing-rate-reputation.md](05-pricing-rate-reputation.md)
+- [06-quality-enabling-gates.md](06-quality-enabling-gates.md)
+- [07-cancellation-failures.md](07-cancellation-failures.md)
+- [08-fields-herds-machines-staff.md](08-fields-herds-machines-staff.md)
+- [09-settlement-ledger-nav.md](09-settlement-ledger-nav.md)
+- [10-standing-reputation.md](10-standing-reputation.md)
+- [11-observation-next-tool.md](11-observation-next-tool.md)
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)
 
-1. **HL-H1 (High)** — weekly crew-day drawdown is not durable: the immediate `hire_contractor` branch never persists its crew-days, and a settled booking is deleted from `scheduled`, so the "physical pool" can be re-booked without limit within a week (`hire-contractor.ts`, `coop-system.ts`).
-2. **HL-H2 (High)** — booking ids omit the year and are allocated only against live bookings, so a cancelled-and-rebooked window reuses an id; the second cancellation appends a duplicate `NOTICE-CONTRACTOR-FORFEIT-<id>` and is rejected by the state invariant, forcing full settlement instead of the 25% term (`hire-contractor.ts:615-621`, `coop-system.ts:796`, `invariants.ts:1394-1397`).
-3. **HL-H3 (High)** — the scheduler's `CAPACITY_SHORTFALL` notice names `hire_contractor` as the fallback for every queued order, including haul orders, but a `hauling` hire is recorded-only and can never clear the queue (`scheduler/index.ts:1378-1401`, `hire-contractor.ts:628-712`).

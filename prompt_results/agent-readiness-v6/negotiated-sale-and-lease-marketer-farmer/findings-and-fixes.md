@@ -1,319 +1,317 @@
-# Findings and fixes — negotiated sale and lease marketer
-
-Verdict **Partially functional**: the session, counterquote, relationship, sale-settlement and
-expiry rails are live and source-verified, but the negotiated lease does not bind the agreed rent and
-the negotiated-sale outlet skips shared sale gates. Severity reflects risk to a scored 365-day run.
-All claims are **source-verified** unless explicitly labelled committed-artifact or historical. No
-tests, dispatcher probe or live model were run; each fix is paired with a proposed regression
-scenario that an operator can run later (not executed here).
-
----
-
-## NSL-01 [High] — Negotiated rent never binds: annual total clamped as a per-acre rate
-
-**Where.** Fair-price mark: `src/farmbench/tools/registry/advanced-systems.ts#catalogSubjectMarkCents:154-164`
-returns `Math.round(parcel.acres * catalogLeaseRentPerAcreCents(state, parcel))` — an **annual total**
-(e.g. `river_bottom_80` at 80 acres × ~26,000 c/acre ≈ 2,080,000 c). Binding:
-`src/farmbench/tools/registry/leases.ts#settleNegotiatedLeaseTool:600-601` calls
-`clampLeaseRentPerAcreCents(agreedPriceCents)` and passes the result as `annualRentCentsPerAcre` to
-`createLeaseAgreement` (`:617-626`). The clamp band is `[24,500, 33,000]` c/acre
-(`engine/lease-engine.ts#LEASE_RENT_PER_ACRE_BAND_CENTS:96-117`, `engine/calibrated-finance.ts:596-601`).
-
-**Why.** The accepted offer's agreed price is ~1.9–2.2M cents, always far above 33,000, so the clamp
-returns the ceiling every time. `createLeaseAgreement` then multiplies by acres, producing a rent of
-`acres × 33,000` regardless of negotiation. The negotiated economic variable is discarded; the
-handler even echoes the unrelated `agreedPriceCents` in its result (`:674`), misleading the agent.
-
-**Lineage.** This is NEG-01 re-confirmed at its **current** symbol owner. The originally described
-form ("`catalogSubjectMarkCents` has no `lease` branch") is resolved — the branch now exists — so it
-is not re-reported as open. The still-open economic defect is this unit mismatch.
-
-**Fix.** In `leases.ts#settleNegotiatedLeaseTool`, convert the session's annual-total agreed price to
-a per-acre rate before clamping: `const annualRentCentsPerAcre = clampLeaseRentPerAcreCents(agreedPriceCents / parcel.acres);`
-rounding to whole cents. Keep the catalog mark as the annual total (it matches the buyer/landlord
-session semantics); alternatively change `catalogSubjectMarkCents`'s lease branch to return
-`catalogLeaseRentPerAcreCents(state, parcel)` and keep settlement's per-acre clamp — but do both,
-not one. Publish the chosen unit on the session (`unit: 'USD/year' | 'USD/acre/year'`) in
-`publicNegotiationSessions` so the band shown to the agent uses the same unit. Return the bound
-`annualRentCents`/`annualRentCentsPerAcre` (not the raw agreed total) in `data`.
-
-**Positive regression scenario.** Open a lease session on `river_bottom_80`, negotiate a *low*
-in-band agreed price and settle; then repeat with a *high* in-band agreed price on another parcel.
-Assert `lease.annualRentCentsPerAcre` equals `agreedPriceCents / parcel.acres` (rounded) and is
-strictly lower in the first case — i.e. the negotiated concession changes the bound rent.
-
-**Negative regression scenario.** Force an out-of-band agreed total (e.g. 100 cents or 100,000,000
-cents) and assert the bound per-acre rent is clamped into `[24,500, 33,000]`, the lease id is unique
-and no cash posts at bind time (rent still settles only on Night installments).
-
----
-
-## NSL-02 [High] — `settle_negotiated_sale` bypasses the shared sale gates
-
-**Where.** `src/farmbench/tools/registry/advanced-systems.ts#settleNegotiatedSaleTool:606-833`. Grep
-confirms no `lienSaleGuard`, `lienSaleStatusForLot`, `lotConsumptionBlock`,
-`lotGradeHoldQuarantineBlock`, `byproductSaleGate` or `bushelOnlyLotBlock` anywhere in the file.
-Compare `src/farmbench/engine/market-system.ts:1510-1572` (Night fill) and
-`src/farmbench/tools/registry/markets-tool-sell-spot.ts:431` (daytime `sell_spot`), which call them.
-`markets.ts#sellSpotLot:994-999` only checks `gradedLotSettlementBlock` (withdrawal/expired).
-
-**Why.** A pledged lot, an active residue hold/quarantine/unsound grade, a byproduct-restricted lot
-or a non-bushel lot can be laundered through negotiation for cash, defeating the lender's co-payee
-claim and the food-safety/unit gates that every other outlet enforces. Lineage: prior sales-audit
-F1/F2, re-derived from current source.
-
-**Fix.** In `advanced-systems.ts#settleNegotiatedSaleTool`, before `sellSpotLot`, resolve the lot and
-call the same authorities in the same order as `sell_spot`: `bushelOnlyLotBlock(lot)`,
-`lotGradeHoldQuarantineBlock(lot, state.clock)`, `lotConsumptionBlock(lot, state.clock, { seed,
-requireTraceability })`, `byproductSaleGate(lot.productId)` and
-`lienSaleStatusForLot(state, lot.id)` / `lienSaleGuard`. Return each gate's `code`, `reason` and
-`enablingTool` (`pay_off_lien`/`release_lien`, `get_food_safety_status`, `dispose_expired_finished_good`)
-without mutating the session or inventory.
-
-**Positive regression scenario.** With a pledged lot that `sell_spot` refuses with
-`SALE_REQUIRES_LIEN_RELEASE`, an accepted negotiated sale of the same lot must return the same code
-and `enablingTool`, leave the lot in inventory and post no cash.
-
-**Negative regression scenario.** A clean, unpledged, in-band bushel lot with no hold still settles
-once, consumes the lot, posts the balanced ledger entry and flips `note:'settled'`.
-
----
-
-## NSL-03 [Medium] — Grade-blind band and authoritative price; sample-grade misreport
-
-**Where.** `advanced-systems.ts#settleNegotiatedSaleTool:736-798`: `markCents = marketPrice(market,
-marketCrop(lot.productId)) || lot.valueCents / lot.quantity` (raw mark), used both for the band
-(`:740`) and as `authoritativePriceCentsPerUnit` passed to `sellSpotLot` (`:797`). Passing that
-argument skips `spotQuoteForLot` (`markets.ts:1014-1017`) and therefore `settledLotPriceCents`' grade
-adjustment. At `markets.ts:1036-1039`, a `sample`-grade lot settles at `authoritativePriceCents` (raw
-mark) while the handler reports `priceCents: agreedPriceCents` (`:823`).
-
-**Why.** The band is 0.5×–2× the **raw** mark, not the grade-adjusted quote, so a low-grade lot can
-negotiate far above what any posted outlet pays; and for `sample` lots the reported price differs
-from the settled price. Lineage: prior sales-audit F3/F6 (band disclosed from a different mark is
-NSL-06 here).
-
-**Fix.** Derive the mark from the canonical lot reader: `const quote = spotQuoteForLot(state,
-lot.id, session.counterpartyId, allowOrnamental);` use `quote.priceCentsPerUnit` (or
-`settledLotPriceCents`) for both `markCents` and the authoritative price, and refuse when
-`quote.refusal` is present. Report the actual settled unit price as `sale.revenueCents / quantity`
-instead of `agreedPriceCents`, or explicitly label `agreedPriceCents` as the deal term and add
-`settlePriceCents`.
+# Findings and fixes
+
+Re-derived on 2026-12-28 from current `src/farmbench/` source. Evidence class is
+`source-verified` throughout; no fixed-seed dispatcher probe was executed.
+
+## Resolved from the prior pass
+
+### NEG-01 — Lease negotiation could not be opened (resolved)
+
+**Historical:** the prior report marked lease negotiation opening as unavailable
+because `catalogSubjectMarkCents` had no lease branch.
+
+**Current source status: resolved.**  
+`src/farmbench/tools/registry/advanced-systems.ts#catalogSubjectMarkCents`
+now checks `subjectKind === 'lease'`, resolves the catalog parcel, and returns
+`parcel.acres * catalogLeaseRentPerAcreCents(state, parcel)` (lines 165–174).
+`open_negotiation` accepts `subjectKind: 'lease'` at lines 415–416 and calls
+`createNegotiationSession` at lines 492–505.
+
+This is an **economic** bug, not an opening-reachability bug: the branch now
+computes an annual total while `settle_negotiated_lease` consumes it as a
+per-acre rent (NEG-03 below).
+
+## Open findings
+
+### NEG-03 — Critical — negotiated lease rent is unit-mismatched and double-scaled
+
+**Exact source owner:** `src/farmbench/tools/registry/leases.ts#settle_negotiated_lease`
+(lines 763–784), using `src/farmbench/engine/lease-engine.ts#clampLeaseRentPerAcreCents`
+and `src/farmbench/engine/lease-engine.ts#createLeaseAgreement`.
+
+**Evidence:** `source-verified`.
+
+**Finding:** the lease negotiation mark is an **annual total**:
+`catalogSubjectMarkCents` returns
+`parcel.acres * catalogLeaseRentPerAcreCents(...)`
+(`advanced-systems.ts:165-174`), and `negotiationAgreedPriceCents` is therefore
+an annual-total-like value. `settle_negotiated_lease` then passes that value to
+`clampLeaseRentPerAcreCents(agreedPriceCents)` and stores the result as
+`annualRentCentsPerAcre`; `createLeaseAgreement` multiplies it by `parcel.acres`
+again (`annualRentCents = input.acres * input.annualRentCentsPerAcre`).
+
+For any catalog parcel, the fair annual total is already far above the published
+per-acre band (`24,500..33,000` cents/acre). For example, with the catalog's
+`home_place_40` statement of `22,500` cents/acre, the fair total for 40 acres is
+`900,000` cents, but the settlement path clamps `900,000` to `33,000` as if it
+were per-acre and creates a lease with `40 * 33,000 = 1,320,000` cents annual
+rent. The negotiated number (`900,000`) is neither preserved nor compared to the
+actual lease obligation (`1,320,000`).
+
+**Fix:**
+
+1. In `settle_negotiated_lease`, convert the session total to a per-acre rate
+   before clamping:
+   `const annualRentCentsPerAcre = clampLeaseRentPerAcreCents(Math.round(agreedPriceCents / parcel.acres));`
+   or, preferably, change the lease session's fair-price unit to cents per acre
+   at open and document that unit in the session projection.
+2. Add an invariant assertion that the bound lease's `annualRentCents` agrees
+   with the accepted session value within the published band and that the
+   returned `agreedPriceCents` reports the actual total rent bound.
+3. Add a lease settlement test that uses a parcel above one acre and asserts
+   the exact total rent, not just `lease.sessionId`.
+
+**Positive regression scenario:** open a lease session on a multi-acre catalog
+parcel, accept a fair annual total, settle once, and assert
+`lease.annualRentCents === acceptedAnnualTotal` (or the intentionally defined
+per-acre conversion) and `lease.acres === parcel.acres`.
+
+**Negative regression scenario:** supply an out-of-band total or a caller
+`parcelId`/`leaseId` that conflicts with the session subject; assert
+`VALIDATION_ERROR`/`UNKNOWN_PARCEL`/`ALREADY_HELD` before any lease, field, or
+parcel is persisted.
+
+### NEG-02 — High — accepted lease sessions can settle after expiry
+
+**Exact source owner:** `src/farmbench/tools/registry/leases.ts#settle_negotiated_lease`
+(lines 717–746).
+
+**Evidence:** `source-verified`.
+
+**Finding:** unlike `settle_negotiated_sale` (which calls
+`expireNegotiationSession` at `advanced-systems.ts:639-663`), the lease
+settlement handler finds an accepted session and immediately checks
+`negotiationAcceptedOffer` and `negotiationAgreedPriceCents` without checking
+`expiresYearIndex`/`expiresDay` or persisting an expired status. On the day after
+expiry, before the next Night sweep, a stale accepted rent quote can still bind
+a lease. The Night sweep (`advanceFinancialLifecycles` at
+`financial-lifecycle.ts:214-242`) would expire it only after the call.
+
+**Fix:** mirror the sale path at the top of `settle_negotiated_lease`:
+
+```ts
+const liveSession = expireNegotiationSession(
+  session,
+  state.clock.yearIndex,
+  state.clock.day,
+);
+if (liveSession.status !== session.status) {
+  return { /* persist liveSession, code: 'EXPIRED', enablingTool: 'reopen_negotiation' */ };
+}
+```
+
+**Positive regression scenario:** accept a lease at the final valid day, advance
+to `expiresDay + 1`, call `settle_negotiated_lease`; assert `EXPIRED`, no lease
+is appended, and the returned session is `expired`.
+
+**Negative regression scenario:** expire a session, call `reopen_negotiation`
+with a fresh day; assert a new window and a newly seeded reservation are
+produced, and the old quote cannot bind.
+
+### NEG-04 — High — negotiated sale bypasses the shared lot settlement guard and grade settlement
+
+**Exact source owner:** `src/farmbench/tools/registry/advanced-systems.ts#settle_negotiated_sale`
+(lines 769–831); shared guard is
+`src/farmbench/tools/settlement-guard.ts#lotSettlementGuard`.
+
+**Evidence:** `source-verified`.
+
+**Finding:** `settle_negotiated_sale` calls `sellSpotLot` directly. It never
+calls `lotSettlementGuard`. `sellSpotLot` performs its own graded-lot check and
+crop-share/haul reservation checks, but does not enforce the full shared guard:
+food-safety quarantine (`lotFoodSafetyBlock`), byproduct non-sale
+(`byproductSaleGate`), lien release (`lienSaleGuard`), or contract-review
+consent (`contractReviewBlock`). It also uses raw `marketPrice` as the mark
+(`advanced-systems.ts:769-772`) instead of the canonical
+`settledLotPriceCents` quality/grade path used by `sell_spot`. A pledged lot,
+quarantined lot, or grade-discounted lot can therefore leave through this
+alternative sale outlet.
+
+**Fix:** before any pricing or sale mutation:
+
+1. Resolve one lot (the session subject or the validated requested lot).
+2. Call `lotSettlementGuard({ state, lots: [lot], foodSafety: true, graded: true, byproduct: true, lien: true, consent: true })` and return its code/enabling tool unchanged.
+3. Derive the mark and settlement check from the same canonical lot pricing
+   authority used by `sell_spot`/`sellSpotLot` (`settledLotPriceCents` plus
+   `lotQualityPricingInputs`), then verify the accepted price against that mark.
+4. Keep the shared `sellSpotLot` only after the guard and pricing pass.
+
+**Positive regression scenario:** on a clean, unpledged, saleable lot, settle a
+valid output session and assert exactly one inventory decrement, one balanced
+cash/crop-sales posting, and one buyer-standing update.
+
+**Negative regression scenario:** pledge the lot (or quarantine it / make it a
+byproduct / place it under an unconsented contract) and attempt the same
+negotiated settlement; assert the same refusal code and `enablingTool` as
+`sell_spot`, with no inventory, cash, or ledger change.
+
+### NEG-05 — High — relationship factor moves the hard reservation threshold opposite to standing
+
+**Exact source owner:** `src/farmbench/engine/negotiation.ts#negotiationRelationshipFactor`
+(lines 188–204) and `src/farmbench/engine/negotiation.ts#seededReservationPriceCents`
+(lines 206–243).
+
+**Evidence:** `source-verified`.
+
+**Finding:** `negotiationRelationshipFactor` decreases as the relationship score
+rises (`1 - weight * ((score - 50) / 50) * 0.5`). The opening quote uses the
+smaller factor to reduce the opening concession (good for a high-standing
+farmer), but `seededReservationPriceCents` also multiplies the **reservation
+spread** by that same factor. Consequently:
+
+- for `farmer_buys` (input, lease, wage), a better relationship raises the
+  counterparty's minimum acceptance price toward fair—worse for the farmer;
+- for `farmer_sells` (output), a better relationship lowers the buyer's maximum
+  acceptance price toward fair—also worse for the farmer.
+
+The landlord profile is the clearest example: at score 50, a 35%-weight landlord
+with an 8% reservation spread has a reservation of `0.92 × fair`; at score 85,
+`factor = 0.878`, so the reservation becomes `0.92976 × fair`, a harder threshold
+for the tenant despite higher standing. The visible opening quote improves, while
+the hidden acceptance threshold worsens.
+
+**Fix:** use an inverse relationship factor for the reservation spread, while
+keeping the opening-concession factor as is:
+
+```ts
+const reservationRelationshipFactor =
+  RELATIONSHIP_FACTOR_MIN + RELATIONSHIP_FACTOR_MAX -
+  negotiationRelationshipFactor(profile, score);
+const spread =
+  (profile.reservation_spread_pct / 100) * reservationRelationshipFactor;
+```
+
+The resulting factor is bounded by the published band and increases with
+standing, so a high-standing seller grants a larger discount (lower minimum)
+and a high-standing buyer grants a larger premium (higher maximum). Document the
+direction in the `negotiationRelationshipFactor` doc comment.
+
+**Positive regression scenario:** with a fixed profile and fair price, compare
+score 85 to score 50 for both an output and a lease session; assert the score-85
+reservation is higher for output and lower for lease while the opening quote is
+favorable in both directions.
+
+**Negative regression scenario:** set `relationship_weight_pct` to 0 and assert
+the reservation and opening quote equal their neutral-score values; set an
+out-of-range profile and assert catalog validation rejects it.
+
+### NEG-06 — Medium — negotiated leases bound after an installment day lose that installment, while NAV assumes it was paid
+
+**Exact source owner:** `src/farmbench/tools/registry/leases.ts#settle_negotiated_lease`
+lines 780–789; `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight`
+lines 392–435; `src/farmbench/engine/scoring.ts#contractedLeaseRentCents`
+lines 1640–1663.
+
+**Evidence:** `source-verified`.
+
+**Finding:** `createLeaseAgreement` assigns fixed installments on the canonical
+days `1` and `215`. `settle_negotiated_lease` does not post the first installment
+when binding a lease after day 1 (unlike `bid_on_land_auction`, which explicitly
+books the missed auction installment). `leaseRentNight` only posts on days 1 and
+215, so a lease bound on day 2 or later can never collect its day-1 installment.
+The scoring helper then computes `paid = LEASE_INSTALLMENT_DAYS.map(day => day < state.clock.day)`,
+which marks that missed installment as paid and removes it from NAV
+obligations. The result is free rent and an overstated NAV.
+
+**Fix:** make the lease's payment schedule and scoring authority agree with the
+binding date. Either post a pro-rated/first installment immediately at settlement
+using a one-time ledger marker (the land-auction pattern), or persist explicit
+`installmentPaidYear/paid` state and have `contractedLeaseRentCents` read that
+state instead of inferring payment from the clock.
+
+**Positive regression scenario:** bind a fixed lease on day 2, then run Night
+through day 215; assert the first installment is posted once and the second is
+posted once, and NAV reflects the remaining obligation exactly.
+
+**Negative regression scenario:** bind a lease after both installment days and
+assert it cannot acquire a full year of land access with zero rent; either
+require a pro-rated/at-binding payment or mark the missed installment as an
+unpaid obligation.
+
+### NEG-07 — Medium — new-parcel lease negotiation uses generic landlord standing instead of the named landlord
+
+**Exact source owner:** `src/farmbench/tools/registry/advanced-systems.ts#open_negotiation`
+lines 455–476; `src/farmbench/engine/reputation.ts#landlordReputationKey`
+lines 161–177; `src/farmbench/tools/registry/leases.ts#settle_negotiated_lease`
+lines 757–762.
+
+**Evidence:** `source-verified`.
+
+**Finding:** for a lease subject, `open_negotiation` resolves
+`landlordReputationKey(state, subjectId)`. `landlordReputationKey` looks up a
+lease by `leaseId`; when `subjectId` is a new parcel id, it finds no agreement
+and returns `COUNTERPARTY.landlord`. The caller-supplied named landlord in
+`counterpartyId` never affects `relationshipScore` or `resolvedReputationKey`.
+The settlement handler separately selects the session's named landlord (or the
+first catalog landlord) when creating the lease, so the party whose standing was
+priced is not the party being bound.
+
+**Fix:** for `subjectKind === 'lease'`, resolve standing in this order:
+an existing lease's `landlordId` for `subjectId`, then a valid named
+`counterpartyId` in `catalog.community.landlords`, then the generic landlord
+key. Reject a caller-named landlord that is not in the catalog. Keep the same
+resolution in settlement and in the observation projection.
+
+**Positive regression scenario:** open a lease negotiation with
+`counterpartyId: 'landlord-orchard'` on a new parcel; assert
+`resolvedReputationKey === 'landlord-orchard'` and that a high score changes the
+negotiated terms relative to a low score.
+
+**Negative regression scenario:** supply an unknown named landlord; assert
+`VALIDATION_ERROR`/`UNKNOWN_COUNTERPARTY` and no session creation or lease
+binding.
+
+### NEG-08 — Low — accepted-session expiry is absent from the named deadline wall
+
+**Exact source owner:** `src/farmbench/engine/observe-alerts.ts#namedDeadlines`
+lines 1006–1022.
+
+**Evidence:** `source-verified`.
+
+**Finding:** the deadline projection skips every negotiation with
+`status !== 'open'`. An accepted session still has a settlement deadline
+(`settle_negotiated_sale` enforces it), but once accepted it disappears from the
+deadline wall. The agent must inspect `get_negotiation_status` manually to see
+the expiry and can miss a pending settlement.
+
+**Fix:** include `status === 'accepted'` sessions whose `note !== 'settled'` in
+the deadline loop, with an enabling hint pointing to
+`settle_negotiated_sale` (output) or `settle_negotiated_lease` (lease).
+
+**Positive regression scenario:** accept a session, advance one day, and assert
+`namedDeadlines` contains its expiry with the correct settlement tool.
+
+**Negative regression scenario:** settle the session first; assert the deadline
+is removed and a settled session cannot re-emit an expiry.
+
+### NEG-09 — Low — caller-supplied duplicate session ID can poison the invariant sweep
+
+**Exact source owner:** `src/farmbench/tools/registry/advanced-systems.ts#open_negotiation`
+lines 451–454 and 506–514; `src/farmbench/engine/state/invariants-advanced-systems.ts#assertNegotiationSession`
+lines 626–663.
+
+**Evidence:** `source-verified`.
+
+**Finding:** `open_negotiation` accepts any non-empty caller `sessionId` and
+appends it without checking existing sessions. The next Night invariant sweep
+rejects duplicate session ids. A caller can therefore create an invalid state
+that fails at the phase boundary instead of receiving a recoverable
+`VALIDATION_ERROR`.
+
+**Fix:** before mutating, reject a supplied `sessionId` already present in
+`state.negotiation.sessions` with a registered code (for example
+`DUPLICATE_SESSION`) and no state change.
+
+**Positive regression scenario:** open a session with a fresh id; assert it is
+persisted and returned.
+
+**Negative regression scenario:** open with an id already in the session list;
+assert the duplicate is rejected and the existing session is unchanged.
+
+## Verification gap
+
+No `bun test`, full check chain, live provider, or fixed-seed dispatcher probe
+was run. The findings above are source-derived; the positive and negative
+scenarios describe the tests/probes that should be added or run by an authorized
+follow-up.
 
-**Positive regression scenario.** A `C`-grade lot (0.72× grade factor) whose raw mark is 500 c cannot
-settle at an agreed 900 c; settlement uses the grade-adjusted quote and reports that price.
-
-**Negative regression scenario.** A conforming lot with an in-band agreed price still settles at the
-agreed price and the reported `settlePriceCents` equals `revenueCents / quantity`.
-
----
-
-## NSL-04 [Medium] — `make_negotiation_offer` provider schema omits `quantity`/`unit` and marks `priceCents` readOnly
-
-**Where.** `advanced-systems.ts#makeNegotiationOfferTool:520-528` has no hand-written schema, so
-`registry.ts#fallbackInputSchema` + `mutationToolArgKeys:391-413` narrow it to described words.
-Committed manifest `docs/reference/tools/negotiation-3.json` shows `priceCents` with
-`readOnly: true` (from `input-schema-fallbacks.ts#READ_ONLY_IGNORED_ARG_KEYS:764-780`) and no
-`quantity` or `unit`, although the handler reads all three (`advanced-systems.ts:555-572`).
-`PRICE_ARGS_USED_BY_TOOL:783-793` whitelists `priceCents` for this tool but does not clear its
-`readOnly` flag.
-
-**Why.** A schema-conforming provider cannot express a unit-bound offer, and the writable price is
-advertised as output-only; the offer-time quantity/unit guards are unreachable from the public
-surface (lineage: prior F8, now a schema defect).
-
-**Fix.** Give the tool an explicit `schemaWithExtraArgs('make_negotiation_offer','negotiation',{
-priceCents:{type:'number',minimum:1}, quantity:{type:'number',exclusiveMinimum:0},
-unit:{type:'string'}})` so the extras override the global `readOnly` fragment; or add a
-per-tool override in `input-schema-fallbacks.ts#toolArgSchema` for keys in
-`PRICE_ARGS_USED_BY_TOOL`. Keep `ignoredArgs` behaviour for caller `fairPriceCents`.
-
-**Positive regression scenario.** A provider submits `{sessionId, priceCents, quantity: 40, unit:'bu'}`
-and the offer persists with quantity/unit; settlement validates them against the lot.
-
-**Negative regression scenario.** An unknown key or a non-positive `priceCents` is rejected by
-`validateToolArgs` with `VALIDATION_ERROR` before the handler runs; `fairPriceCents` is still echoed
-in `ignoredArgs`.
-
----
-
-## NSL-05 [Medium] — Lease settlement has no live expiry re-check; accepted sessions have no deadline
-
-**Where.** `src/farmbench/tools/registry/leases.ts#settleNegotiatedLeaseTool:538-678` never calls
-`expireNegotiationSession`, unlike `advanced-systems.ts#settleNegotiatedSaleTool:626-650`.
-`src/farmbench/engine/observe-alerts.ts:802-818` emits `negotiation_expiry` only when
-`session.status === 'open'`, so an `accepted` session that the Night sweep will expire is invisible
-in the per-round deadline view. `expireNegotiationSession` does expire accepted sessions
-(`negotiation.ts:693`).
-
-**Why.** If an agent settles a lease on a day after the window but before the Night sweep, the
-accepted session can still bind; and the agent receives no warning that its accepted deal is about to
-go stale. Residual of NEG-02, whose originally described form is resolved.
-
-**Fix.** At the top of `settleNegotiatedLeaseTool`, mirror the sale handler:
-`const live = expireNegotiationSession(session, state.clock.yearIndex, state.clock.day);` and if the
-status changed, persist it and return `EXPIRED` with `expiresYearIndex`, `expiresDay` and
-`enablingTool:'reopen_negotiation'`. In `observe-alerts.ts#namedDeadlines`, include `accepted`
-sessions (push the same `negotiation_expiry` key with a distinct kind such as
-`negotiation_settlement_due`) so an accepted deal has a visible deadline.
-
-**Positive regression scenario.** An accepted lease session whose window passed returns `EXPIRED`
-from `settle_negotiated_lease`, flips to `expired`, and `reopen_negotiation` restores it.
-
-**Negative regression scenario.** An accepted lease session inside its window still binds with a
-unique lease id and no notice; an `open` session still shows its existing expiry deadline (no
-duplicate rows).
-
----
-
-## NSL-06 [Medium] — Status read publishes a stale band
-
-**Where.** `src/farmbench/tools/registry/advanced-systems-negotiation.ts#publicNegotiationSessions:29-31`
-computes `markCents = persisted.fairPriceCents` (the mark at open) and `acceptedBand =
-negotiatedSaleBand(markCents)`. Settlement re-derives `markCents` from live
-`marketPrice(market, marketCrop(lot.productId))` (`advanced-systems.ts:736-740`).
-
-**Why.** Any market move between open and settle changes the enforced band while the status read
-keeps showing the old one; an agent can negotiate into a price that looked in-band.
-
-**Fix.** In `publicNegotiationSessions`, compute the mark from the same live authority settlement
-uses — resolve the subject lot in `state.inventory`, call `spotQuoteForLot` (or `marketPrice` on its
-product) — and pass that mark to `negotiatedSaleBand`; fall back to `persisted.fairPriceCents` only
-when no lot resolves. Share one helper between the read and settlement so they cannot diverge.
-
-**Positive regression scenario.** After a seeded market-price move, `get_negotiation_status` shows a
-band whose `minCents`/`maxCents` equal the band used by a subsequent `settle_negotiated_sale`.
-
-**Negative regression scenario.** With no price move and a resolvable lot, the published band is
-unchanged from today's value; with no lot, the read still returns a non-null band from the
-persisted open mark.
-
----
-
-## NSL-07 [Medium] — Below-threshold offers are `ACCEPTED` then rejected at settlement
-
-**Where.** `src/farmbench/engine/negotiation.ts#submitNegotiationOffer:526-539` accepts every offer at
-or below `negotiationAcceptancePriceCents` for `farmer_sells` (`:347-368`), with no band check.
-`advanced-systems.ts#settleNegotiatedSaleTool:740-765` then rejects an out-of-band agreed price and
-flips the session to `refused` with `note:'out_of_band'`.
-
-**Why.** A lowball locks an `accepted` session that cannot actually settle; the agent only learns at
-settlement, after the deal is committed. Lineage: prior sales-audit F5.
-
-**Fix.** In `submitNegotiationOffer`, before the acceptance branch, reject a price outside
-`negotiatedSaleBand(fairPriceCents)` with `code:'INVALID'` and data `{band,
-reason:'offer outside published engine-mark band'}` (keep the session `open`). Include the band in
-every `COUNTERED` result data so the agent can bid within it.
-
-**Positive regression scenario.** A 1-cent offer on a 500-cent mark returns `INVALID` with the
-published band and the session stays `open` with no offer appended.
-
-**Negative regression scenario.** An in-band offer still follows today's `ACCEPTED`/`COUNTERED`/
-`REFUSED` transition rules and counterquote arithmetic.
-
----
-
-## NSL-08 [Low] — Duplicate session id and unknown subject fail opaquely
-
-**Where.** `advanced-systems.ts#openNegotiationTool:438-492` uses a caller `sessionId` without
-checking `sessions.some(...)` and never resolves the subject (lot/parcel/crop) at open. The duplicate
-is caught only by `invariants-advanced-systems.ts#assertNegotiationSession:560-583`, surfacing as
-`VALIDATION_ERROR {reason:'INVARIANT_VIOLATION'}` from `dispatcher.ts:1626-1638`.
-
-**Why.** An agent cannot distinguish a duplicate id from an unknown subject and gets no named
-recovery hint. Lineage: prior sales-audit F7.
-
-**Fix.** In `openNegotiationTool`, after resolving `subjectId`/`subjectKind`, return
-`DUPLICATE_SESSION` when the id already exists and `UNKNOWN_SUBJECT` when the subject cannot be
-resolved to a lot (for `output`), a catalog parcel (for `lease`), a crop/product (for `input`) or a
-wage band (for `wage`); include the resolved candidates in data.
-
-**Positive regression scenario.** A second `open_negotiation` with the same `sessionId` returns
-`DUPLICATE_SESSION` and leaves the original session unchanged.
-
-**Negative regression scenario.** A fresh id with a valid `output` lot still opens with a redacted
-session and a seeded reservation.
-
----
-
-## NSL-09 [Low] — Public session projection omits settled state and outcome reason
-
-**Where.** `advanced-systems-negotiation.ts#publicNegotiationSessions:32-54` maps `status`,
-`note` is absent, so a settled session still reads `status:'accepted'`; an out-of-band refusal reads
-`refused` with no reason. `settle_negotiated_sale`/`settle_negotiated_lease` set `note:'settled'`.
-
-**Why.** The agent cannot tell a completed deal from an open one, nor why a deal was refused, from
-the status tool.
-
-**Fix.** Add `note` and a derived `settled: session.note === 'settled'` to the mapped shape, plus
-`lastOutcome` from the latest offer/result code (e.g. `out_of_band`, `expired`, `withdrawn`).
-
-**Positive regression scenario.** After a successful settlement, `get_negotiation_status` returns a
-row with `settled:true` and `note:'settled'`.
-
-**Negative regression scenario.** A freshly opened session returns `settled:false` and no outcome;
-the hidden reservation fields remain absent (redaction regression guard).
-
----
-
-## NSL-10 [Low] — No negotiation observation slice; stale lever gate; proxy-only lens
-
-**Where.** `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` has no negotiation
-slice (grep: no `negotiat`); `observe-alerts.ts:802-818` deadlines only `open` sessions (NSL-05);
-`src/farmbench/engine/profit-opportunities.ts:610-611` gates the `negotiation` lever on
-`state.fields.length > 0` while its `requires` says "a lot or standing crop to price";
-`src/farmbench/runner/lifecycle-drivers-environmental.ts:1412-1418` registers
-`44-negotiated-sale-farmer` through `marketLens` (a price proxy), and the committed
-`docs/reference/scripted-year-baseline.json:1294-1302` row is therefore not a real-tool lane.
-
-**Why.** The agent cannot see open sessions/bands in its per-round observation, the lever appears on
-a farm with no saleable lot, and no committed artifact proves the negotiation tools work end to end.
-
-**Fix.** Add a bounded `negotiation` slice to `buildSalesObservationSlices` (open/accepted counts,
-nearest expiry, current band and enabling tool) sourced from `publicNegotiationSessions`; gate the
-lever on a saleable inventory lot or an open session (`sell_spot`-style predicate); add a real-tool
-persona lane that calls `open_negotiation`/`make_negotiation_offer`/`settle_negotiated_sale` with a
-`sell_spot` control arm and regenerate the lens artifact.
-
-**Positive regression scenario.** With a saleable lot and no fields, `get_profit_levers` shows the
-negotiation lever as available and `get_observation` carries the negotiation slice.
-
-**Negative regression scenario.** With no lot and no open session, the lever is unavailable and the
-observation slice is empty — no fabricated opportunity.
-
----
-
-## NSL-11 [Low] — `negotiation` domain absent from both dry-run sets; phase inconsistency
-
-**Where.** `src/farmbench/tools/registry.ts#DRY_RUN_DOMAINS:235-247` and
-`src/farmbench/tools/input-schema-fallbacks.ts#DRY_RUN_DOMAINS:328` both omit `negotiation`;
-`advanced-systems.ts#withdrawNegotiationTool:841` is phase `'M/A/E'` while the other negotiation
-tools are `'*'`.
-
-**Why.** An agent cannot preview an offer or settlement against isolated state, so it cannot cheaply
-check band/expiry outcomes. The phase mismatch is cosmetic (mutations are dispatcher-blocked at
-Night) but confusing. Lineage: prior sales-audit F13.
-
-**Fix.** Add `'negotiation'` to both `DRY_RUN_DOMAINS` sets and align `withdraw_negotiation` to
-`'*'` (or document the restriction in its description). Ensure `withDryRunEntries` wraps the
-negotiation entries and the fallback schemas include `dry_run`.
-
-**Positive regression scenario.** `make_negotiation_offer` with `dry_run:true` returns a
-`DryRunPreview` with `stateChanged:false` and a digest, leaving the session untouched.
-
-**Negative regression scenario.** `get_negotiation_status` with `dry_run:true` is rejected with
-`VALIDATION_ERROR` at `/dry_run`, as for other read-only tools.
-
----
-
-## Verified working (not findings)
-
-- **source-verified** — redaction; seeded hidden reservation; caller-forged values ignored; F108-01
-  relationship accumulation; Night expiry wiring; live sale-expiry re-check; one settlement per
-  accepted session via `note:'settled'`; unique lease id/notices/installments; NAV has no leased-land
-  double count; buyer standing unified across negotiation and elevator sale.
-- **committed-artifact** — tool manifests under `docs/reference/tools/negotiation*.json` and
-  `leases-2.json` corroborate the exported schemas; `scripted-year-baseline.json` corroborates the
-  proxy-only lens.
-- **runtime-probed** — none. **historical** — prior `44-negotiated-sale-farmer` finding IDs and the
-  prompt's NEG-01/NEG-02/F108-01 notes were used only as leads.

@@ -1,67 +1,45 @@
-# Stage 7 — Shortfall
+# Shortfall
 
-Question: is `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT` applied as a real buyback on undelivered
-quantity, and what does it do to standing and later settlement?
+## Scope
 
-## What the docs promise
+Is `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT` applied as a real buyback on undelivered quantity?
 
-`lat.md/marketing-channels.md` (`Forward contracts and collections`): shortfalls book the buyback
-and crop-sale lien; "Seller shortfalls book the buyback and crop-sale lien but do not blacklist the
-buyer or set a buyer-default marker." The shortfall penalty is a published constant, and the
-shortfall-cancellation band is 10–15c/bu.
+## Live caller chain
 
-## What the code does (source-verified, seed-1 probe)
+- `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT = 15` (`marketing-contracts.ts:136`).
+- `settleDueForwardContracts` (`marketing-contracts.ts:1460-1540`):
+  - `shortfallAdder = max(0, round(15 × (2 − standing.termsMultiplier)))` (line 1472).
+  - `buybackPrice = spotPrice + shortfallAdder` (line 1479).
+  - `penaltyCents = round(shortfallQuantity × buybackPrice)` (line 1480).
+  - `payOrAccrue(ledger, 'marketing', penaltyCents)` → cash debit first, remainder to `accounts_payable` (lines 1485-1500).
+  - On `shortfallQuantity > 0`: `seller_shortfall:<id>` marker, contract `status = 'defaulted'`, `CONTRACT_DEFAULT` notice. The farm's own shortfall does not blacklist the buyer.
+- `contractCancelOutcome` (`marketing-contracts.ts:1727`) reuses the same adder for cancellations.
 
-`marketing-contracts.ts#settleDueForwardContracts` lines 1330–1451:
+## Probe evidence (`--seed 1`)
 
-- `shortfallAdder = max(0, round(15 × (2 − standing.termsMultiplier)))`; neutral standing gives
-  15c. `buybackPrice = spot + shortfallAdder`; `penaltyCents = shortfall × buybackPrice`.
-- `payOrAccrue` posts a marketing debit, a cash credit for what cash covers, and an
-  `accounts_payable` remainder (lines 1348–1366). It is a real buyback, not a flat 15c fee.
-- It then writes `buyerDefaultKey(contract.id)` onto `programsState.applications` (lines 1367–1377),
-  docks `marketSalePaths.counterpartyStanding` by 25 and calls `recordDefaultReputation`
-  (lines 1378–1411), and schedules `LIEN-<contractId>` of kind `contract_buyback_lien`
-  (lines 1412–1427) plus a `CONTRACT_DEFAULT` notice.
+- `FWD-0-120-0006`: soybean forward 600 bu, due day 160 morning.
+- 200 bu injected; delivered 194 paid (gross 200, 6 bu shrink), **shortfallQuantity = 400**.
+- Settlement: `revenueCents 242,064` − `penalty 465,600` = `settlementCents −223,536`; `status = defaulted`.
+- `465,600 / 400 = 1,164c/bu` = soybean delivery spot 1,149c + 15c adder → the adder is applied and the **whole market replacement value** is charged, not just 15c/bu.
+- Ledger: `marketing` debit 465,600 / `cash` credit 465,600 (paid in cash because cash was sufficient).
+- Notice: "Forward contract FWD-0-120-0006 short by 400 bu; buyback 465600c posted to payable BUYBACK-FWD-0-120-0006".
+- `get_contract_settlement` returned `shortfallQuantity: 400`, `settlementCents: -223536`.
 
-Probe (seed 1, 40 bu delivered against a 100-bu forward): cash delta −9,260c (19,240 revenue −
-28,500 buyback), scheduled `LIEN-FWD-0-1-0001` amount 28,500, marker
-`buyer_default:FWD-0-1-0001`, invariants PASS.
+## Interpretation
 
-## What is broken
+The docs' "shortfall penalty" is not a 15c/u fee on undelivered bushels: it is a **buyback at delivery-day spot plus 15c** for the whole short quantity. That is a real economic outcome (the farm must buy replacement grain at market), and it is correctly wired. Agents should be told this formula, because the constant's name (`...PENALTY_CENTS_PER_UNIT`) understates the cost by a factor of the spot price (~77× in this probe).
 
-1. **Seller shortfall is re-read as a *buyer* default.** The marker written at line 1369 is the
-   same key the deferred-payment path reads at lines 878–884. Probe: a deferred-pay contract with
-   40/100 delivered and a 60-bu shortfall was later paid with
-   "Deferred payment received (buyer default haircut 9200c)" — a 50% haircut of the 18,400c
-   receivable (`BUYER_DEFAULT_HAIRCUT_PCT`) — and `spot_elevator` was added to
-   `blacklistedBuyers`, its standing cut by 25, and `recordDefaultReputation` called, all because
-   the *farm* under-delivered. This contradicts `lat.md/marketing-channels.md` line 37 and costs the
-   farm real money; it also blocks later deliveries to that buyer through
-   `buyerStandingBlock`.
-2. **The crop-sale lien is inert.** `contract_buyback_lien` is created here and only ever deleted
-   here (lines 843–862, when the contract is no longer open). No lien guard, sale gate, payable
-   wall or tool reads it (`grep contract_buyback_lien` matches only this file;
-   `PAYABLE_SCHEDULED_KINDS` in `src/farmbench/engine/finance/obligations-night.ts` does not include
-   it). It also duplicates a penalty already posted through `payOrAccrue`.
-3. **Wet shortfall is invariant-invalid** (stage 5): `delivered + shortfall ≠ quantity` after shrink.
-4. **`forwardDefaultOutcome` fields are dropped.** It returns `salesLiened: true` and
-   `blacklisted: true` (`src/farmbench/engine/transaction-friction.ts` lines 203–233), but the
-   settlement reads only `standingHit`/`netLossCents`; the blacklist it promises is instead applied
-   later to the wrong party via the marker bug.
+## Findings
 
-## How to fix
+### F-09 (Low) — notice says payable even when paid from cash
 
-- Write a distinct `seller_shortfall:<contractId>` marker (or none), and never let the
-  buyer-default haircut/blacklist path read it. Add `contract.status === 'pending_payment'` to the
-  deferred payment filter.
-- Either wire `contract_buyback_lien` into `lienSaleGuard`/the payable wall or delete it; do not
-  book the same 28,500c twice.
-- Reconcile the shortfall arithmetic with shrink and `deliveredQuantity` (stage 5 fix).
-- If a seller default should blacklist, do it on the farm's own credit-standing record, not the
-  buyer's.
+See [06-settlement.md](06-settlement.md).
 
-## Evidence
+### F-13 (informational) — receipt labels the full buyback as `penaltyCents`
 
-- `source-verified`: marketing-contracts.ts lines 863–1039, 1330–1451; obligations-night.ts;
-  transaction-friction.ts.
-- `runtime-probed`: the two probe rows above (shortfall; deferred-pay haircut/blacklist).
+`forwardSettlementReceipt.penaltyCents` is the whole spot+adder buyback, while the published constant name suggests a 15c/u penalty. This is an observability/naming mismatch rather than a defect; exposing the `spot` and `adder` components separately would make the receipt auditable.
+
+## Status
+
+- Evidence class: `runtime-probed` + `source-verified`.
+- Outcome: **pass** — the buyback is a real cash/AP posting on undelivered quantity; the naming and notice wording are misleading.

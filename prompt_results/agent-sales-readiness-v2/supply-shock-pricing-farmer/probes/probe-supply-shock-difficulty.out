@@ -1,0 +1,20 @@
+[
+  {
+    "difficulty": "standard",
+    "stored": 1,
+    "derived": 1,
+    "supplyShockMultiplierInUse": 1
+  },
+  {
+    "difficulty": "hard",
+    "stored": null,
+    "derived": 1.5,
+    "supplyShockMultiplierInUse": 1
+  },
+  {
+    "difficulty": "stress",
+    "stored": null,
+    "derived": 2.5,
+    "supplyShockMultiplierInUse": 1
+  }
+]

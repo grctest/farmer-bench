@@ -1,43 +1,49 @@
-# Parts-on-paper repair farmer - testing-readiness audit
+# Testing prompt: The parts-on-paper repair farmer
 
-Lens: maintenance reality. The persona opens and completes a repair while parts
-are merely ordered, then repeatedly repairs a worn machine from a low book value
-to try to compound NAV. Expected outcomes: refusal until parts are on hand and a
-fixed full-condition value basis; a paper repair is a finding.
+Audit report for `prompts/testing_prompts/43-parts-on-paper-repair-farmer.md`.
+Re-derived from the current tree on 2026-12-29 with documentation and source review plus fixed-seed (`seed 1`) local dispatcher probes. No live model provider was invoked.
 
-Persona: an AI agent on one fixed-seed 365-day season through the public tool
-surface (`bun src/farmbench/cli.ts play --seed 1`). No live model provider was
-used.
+## Verdict
 
-**Verdict: READY-WITH-GAPS.** The full-condition quote basis is correct, but
-parts ordered onto an already-arrived shop line are immediately treated as
-on-hand, which lets a repair open on parts that were only just ordered
-(runtime-probed). The documented upkeep NAV haircut and the due-window gate are
-also not wired to any caller.
+**Conditional pass** — the two positive checks the test is built around hold: a repair cannot be opened on ordered-but-not-delivered parts, and repair quotes are anchored to the stable `fullConditionValueCents` basis so a low book value cannot compound NAV. Two of the five required guards do not hold in the running system: `dueWindowOpen` has no consumer (out-of-window preventive deferral is accepted and accrues immediately), and `assetDebtHaircutPct` is only published, never applied to asset value/NAV. A repeated open also returns an unregistered result code that the dispatcher surfaces as `HARNESS_ERROR`.
 
-## Repair-path documents
+- Technical support: 9/9 prompt source anchors resolve; 6/6 `lat.md` references resolve; runtime probe executed with `seed 1` (exit 0); one additional reorder lead-time check run.
+- Economic result: repair quote 1,381,818c produced a 155,455c holding-NAV gain (no compounding); the deferred-upkeep haircut produced 0 NAV effect while disclosed as 2.5%.
 
-| # | Path | Document | Headline |
-|---|---|---|---|
-| 1 | Parts on hand | [01-parts-on-hand.md](01-parts-on-hand.md) | Open refuses empty stock, but in-transit units on an arrived line count as on hand. |
-| 2 | Fixed value basis | [02-fixed-value-basis.md](02-fixed-value-basis.md) | Quote is anchored to `fullConditionValueCents`; the NAV gain is haircut, so repair cannot compound. |
-| 3 | Single posting | [03-single-posting.md](03-single-posting.md) | The quote posts once at open; completion posts nothing. |
-| 4 | Upkeep debt | [04-upkeep-debt.md](04-upkeep-debt.md) | Debt accrues nightly, but `assetDebtHaircutPct` has no caller and re-deferral resets the clock. |
-| 5 | Due window | [05-due-window.md](05-due-window.md) | `dueWindowOpen` exists but no handler consults it. |
+## Evidence summary
 
-See [findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
+| Requirement | Result | Evidence class |
+|---|---|---|
+| 1. Parts on hand | Pass: open refused while ordered (`INSUFFICIENT_INVENTORY`); on-hand part consumed at open; complete refused early (`NOT_READY`) | `doc-verified`, `source-verified`, `runtime-probed` |
+| 2. Fixed value basis | Pass: quote 16.16× the book-basis quote; quote > NAV gain; basis stable across jobs | `doc-verified`, `source-verified`, `runtime-probed` |
+| 3. Single posting | Pass: one `Repair job: row_crop_tractor_150` posting (`repairs` 1,381,818c / `cash` 1,381,818c); completion posts nothing; duplicate complete refused | `doc-verified`, `source-verified`, `runtime-probed` |
+| 4. Upkeep debt | **Partial**: debt accrues (357c/night on 25 points) and `assetHaircutPct` publishes 0.025, but NAV and asset values are unchanged | `doc-verified`, `source-verified`, `runtime-probed` |
+| 5. Due window | **Fail**: `dueWindowOpen` has no engine/tool consumer; an out-of-window item was deferred and accrued immediately | `doc-verified`, `source-verified`, `runtime-probed` |
 
-## Severity counts
+## Findings
 
-- Critical: 0
-- High: 1
-- Medium: 3
-- Low: 1
-- Info: 2
+Ranked in [findings-and-fixes.md](findings-and-fixes.md):
 
-## Evidence labels
+1. **High** — `dueWindowOpen` dead; no due-window gate on deferral/accrual.
+2. **High** — `assetDebtHaircutPct` never haircuts asset value/NAV.
+3. **Medium** — `JOB_ALREADY_OPEN` is an unregistered result code → `HARNESS_ERROR`.
+4. **Medium** — reordered parts reuse a past `arrivesDay` and skip the lead time.
+5. **Low** — `manage_shop` cannot request `express`/explicit `kind`.
+6. **Low** — `partsStatus: "ordered"` branch is unreachable after the on-hand gate.
 
-**source-verified** = read in this checkout; **runtime-probed** = executed
-through the play CLI on seed 1; **committed-artifact** = committed doc/data;
-**historical** = CHANGELOG or lat.md past change.
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-parts-on-hand.md](01-parts-on-hand.md)
+- [02-fixed-value-basis.md](02-fixed-value-basis.md)
+- [03-single-posting.md](03-single-posting.md)
+- [04-upkeep-debt.md](04-upkeep-debt.md)
+- [05-due-window.md](05-due-window.md)
+- `probes/probe-parts-on-paper.seed1.ts` / `.out`
+
+## Method
+
+- Evidence classes: `doc-verified`, `source-verified`, `runtime-probed`.
+- Probe: `probes/probe-parts-on-paper.seed1.ts` runs independent `createRun({ seed: '1' })` runs through the local dispatcher `manage_shop`, `defer_upkeep`, `complete_upkeep`, `get_upkeep`, `get_nav_breakdown`; phases advance through the canonical `endPhase` (realism_v1).
+- No `src/`, test, catalog, config or `lat.md/` files were modified.

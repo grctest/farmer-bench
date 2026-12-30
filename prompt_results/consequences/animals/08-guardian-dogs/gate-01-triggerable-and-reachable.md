@@ -1,97 +1,44 @@
-# Gate 1 - Triggerable and reachable
+# Gate 1 — Triggerable and reachable
 
-**Verdict: Partially functional.**
+**Verdict: Partially met** (source-verified; no runtime probe).
 
-Every case below is traced from a registered public tool to a persisted mutation. A helper
-that no public path reaches is not counted.
+Public buy, chore, assignment, Night predation, mortality, fire/spill and incident-cleanup paths are reachable. The required handling/bite case is not reachable from any public tool (finding H1), and two preconditions for assignment are not exposed by the tool descriptions or alerts (finding H2).
 
-## Trace tuple
+## Complete trace tuple
 
-- **Public tool/action and schema**: `buy_livestock` (species `guardian_dog`, head 1..4);
-  `register_species_detail` and `perform_species_chore` (`walk_guardian_dogs`,
-  `repair_yard`, `water_yard`, `mortality_pickup`); `manage_predation`
-  (`register`, `assign_guardian`, `install`, `hygiene`, `dispose`, `risk`, `status`);
-  `manage_livestock` (`feed`, `water`, `call_vet`, `clean_incident`, `sell`, `auction`);
-  `cull_livestock`; `send_to_processing`; `pledge_collateral`.
-- **Registration and availability predicate**: all entries are sorted into
-  `src/farmbench/tools/registry.ts#TOOL_REGISTRY`. `manage_livestock`, `manage_predation`,
-  `perform_species_chore` and `buy_livestock` are phase `M/A/E`; `get_species_status` is phase
-  `*` (the `manage_predation` risk/status actions remain inside the `M/A/E` tool entry).
-  `send_to_processing`, `sell_product` and `cull_livestock` sit behind
-  `hasDomain(state,'livestock')` (`src/farmbench/tools/registry.ts#availableToolsForState`),
-  which a guardian herd activates.
-- **Handler**: `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`;
-  `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries`;
-  `src/farmbench/tools/registry/predation.ts#predationToolEntries`;
-  `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock`;
-  `src/farmbench/tools/registry/animal-care.ts#animalCareEntries`.
-- **Engine mutation**: `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`,
-  `#guardianWalkReduction`, `#withoutGuardianWalkStamp`;
-  `src/farmbench/engine/predation.ts#registerPredation`, `#assignGuardian`,
-  `#advancePredationNight`, `#installPredatorControl`, `#checkBarnHygiene`,
-  `#chooseDisposalMethod`.
-- **Scheduler/Night caller**: `src/farmbench/engine/labor-system.ts#runNightDomainPasses`
-  calls `advancePredationNight` then `advanceSpeciesChoresNight` then
-  `advanceHerdIncidentsNight` in that fixed order.
-- **Persisted state**: `HerdState.head/valueCents/healthPct/feedReserveKg/waterReserveL/care`,
-  `HerdState.workingAnimal`, `HerdState.yardSiting`,
-  `HerdState.predation.{events,controls,guardianHerdIds,disposalMethod,beddingConditionPct,pestCount,lastHygieneDay,guardianWalkYearIndex,guardianWalkDay}`,
-  `HerdState.speciesDetail.lastGuardianWalk{YearIndex,Day}`, `HerdState.movements`, `HerdState.incident`,
-  `ExtendedSystemsState.herdIdHighWater`, the ledger.
-- **Observation/alert**: `src/farmbench/engine/species-husbandry.ts#speciesChoreAlerts`,
-  `src/farmbench/engine/predation.ts#predationAlerts`, `#predationRiskView`,
-  `src/farmbench/engine/observe-views.ts` herd fields `predationRiskBand`,
-  `predationProtectionPct`, `predationRecoverySteps`, `daysToPeak`, `historicalEvents`,
-  `src/farmbench/engine/wellbeing-system.ts#ownerStatusPayload`.
-- **Recovery action**: feed/water/vet care, `walk_guardian_dogs`, `repair_yard`, `water_yard`,
-  predator controls, barn hygiene, carcass disposal, `buy_livestock`.
-- **Buyer/disposal gate**: product/processing/auction/live-sale/deadstock outlets listed in
-  `gate-08-valued-and-refused-correctly.md`.
-- **Ledger/NAV settlement**: `src/farmbench/engine/ledger.ts#postLedgerEntry`;
-  `src/farmbench/engine/livestock-value.ts#livestockSaleBookValueEntries`,
-  `#livestockWriteOffEntries`; `src/farmbench/engine/scoring.ts#computeNav` (livestock bucket,
-  forced haircut 0.85).
-- **Evidence class**: source-verified; committed-artifact for catalog JSON and the guardian-dog
-  test file (not executed).
+| Field | Current source |
+|---|---|
+| Public tool / action / schema | `buy_livestock` (schema `species` literal union from `ANIMAL_IDS` minus `bees`, `head` integer >=1, optional `housing: confined|range`, `housingId`, `facilityId`); `perform_species_chore` (required `choreId`/`chore`, `herdId`); `register_species_detail`; `get_species_status`; `manage_predation` (`action`: `register|assign_guardian|install|dispose|risk|hygiene|status`; `assign_guardian` takes `herdId` + `guardianHerdId`; `install` takes `controlId` and optional `permit`); `manage_livestock` (`feed`, `water`, `treat`, `report_disease`, `depopulate`, `clean_incident`); `open_incident` (`kind`); `cull_livestock`, `euthanize_livestock`, `rehome_livestock`, `process_livestock`; observe tools `get_observation`, `get_herd_status`, `get_owner_status`, `get_wellbeing_status`. |
+| Registration / availability predicate | `buy_livestock`: phase `M/A/E`, no state predicate (a farm with no livestock can buy; `availableToolsForState` only gates `prerequisite: 'livestock'` tools). `manage_predation`, `perform_species_chore`, `register_species_detail`: phase `M/A/E`, no state predicate; herd resolution is inside the handler. `get_species_status`: phase `*`. `manage_livestock`: `available: state.livestock.length > 0`, `prerequisite: 'livestock'`. `cull_livestock`, `process_livestock`, `euthanize_livestock`, `rehome_livestock`: `available: state.livestock.length > 0`. |
+| Handler | `buyLivestock` (`src/farmbench/tools/livestock/registry-livestock-sales.ts`); `performSpeciesChore` / `registerSpeciesDetail` (`engine/species-husbandry.ts`, called from `tools/registry/species-husbandry.ts`); `assignGuardian` / `registerPredation` / `installPredatorControl` / `chooseDisposalMethod` / `checkBarnHygiene` (`engine/predation.ts`, called from `tools/registry/predation.ts`). |
+| Engine mutation | Buy writes a new `HerdState` with `workingAnimal: true`, `yardSiting: {secured, sheltered, water}`, `valueCents`, starter `feedReserveKg`/`waterReserveL` (only when no same-species herd exists; a replacement joins the existing dog herd). Chore writes `speciesDetail`, `healthPct`, `yardSiting`, `waterReserveL`, `predation.guardianWalk*` (only if `predation` exists). Assign writes `predation.guardianHerdIds`. Predation Night writes kill/injury/stress events, removes head/value, appends a `death` movement and ledger write-off, and clears the walk stamp when a kill empties the dog herd. |
+| Scheduler / Night caller | `labor-system.ts#runNightDomainPasses`: `advancePredationNight` (line ~571), `advanceSpeciesChoresNight` (~580), `advanceHerdIncidentsNight` (~581). `livestock-tick.ts#advanceHerdForTick` calls `settleMortality` and clears the walk stamp on an emptied herd (line ~1844). |
+| Persisted state | `HerdState` fields: `head`, `valueCents`, `healthPct`, `conditionScore`, `feedReserveKg`, `waterReserveL`, `workingAnimal`, `yardSiting`, `care` (feed/water/vet/bedding/dispose stamps + `recentTasks`), `speciesDetail`, `predation` (`events`, `controls`, `guardianHerdIds`, `disposalMethod`, `beddingConditionPct`, `pestCount`, `guardianWalkYearIndex/Day`), `movements`, `incident`; `state.ledger`, `state.notices`. |
+| Observation / alert | `get_observation` → `buildObservationTail` (includes `speciesChoreAlerts` and `predationAlerts`, per-herd `predationRiskBand`, `predationProtectionPct`, `predationRecoverySteps`, `daysToPeak`, `historicalEvents`); `manage_predation action=risk` → `predationRiskView` (includes `guardianWalkEfficacyPct`, protection before/after, recovery); `get_species_status` returns `speciesDetail` + due count; `get_herd_status` includes `care`, alerts and a `predationRiskBand`. |
+| Recovery action | `perform_species_chore` (`walk_guardian_dogs`, `water_yard`, `repair_yard`), `manage_livestock` (`feed`, `water`, `treat`), `manage_predation` (`install`, `hygiene`, `dispose`), `buy_livestock` restock, `euthanize_livestock`. |
+| Buyer / disposal gate | `livestockSaleGate` returns `WORKING_ANIMAL_NOT_SALEABLE` for any species whose cull product/price is absent (`guardian_dog`); `process_livestock` rejects because `animal.products` is empty; `manage_predation action=dispose` chooses `render|compost|bury`; `rehome_livestock` removes the herd without the gate (bypass). |
+| Ledger / NAV settlement | Buy: debit `livestock` + `inventory` (starter feed), credit `cash`. Chores: debit `labor`, credit `cash`. Controls: debit `repairs`, credit `cash`. Hygiene: debit `bedding` (CARE_EXPENSE_ACCOUNTS), credit `cash` + care tasks. Disposal: debit `veterinary`, credit `cash`. Predation kill: `losses`/`livestock` write-off. NAV: `livestockNavValueCents` → `computeNav`; forced sale applies 0.85 livestock haircut in `forcedLiquidationNav`. |
+| Exact source symbol | `buyLivestock`, `herdCapacity` logic (`WORKING_DOG_CAP` `livestock-constants.ts:17`), `performSpeciesChore` (`species-husbandry.ts:281`), `guardianWalkReduction` (`:605`), `assignGuardian` (`predation.ts:301`), `predationRisk` (`:376`), `advancePredationNight` (`:895`), `settleMortality` (`livestock-tick-helpers.ts:383`), `advanceHerdForTick` (`livestock-tick.ts:1844`). |
+| Evidence class | source-verified |
 
-## Case-by-case reachability
+## Required case reachability
 
-| Case | Public path | Persisted effect | Verdict |
-|---|---|---|---|
-| Buy a working dog | `buy_livestock species=guardian_dog` | New `HerdState` with `workingAnimal: true`, `yardSiting`, 3-day feed/water reserve, 40,000 c + 45 c starter feed posted | Reachable |
-| Feed / water / vet | `manage_livestock action=feed|water|call_vet`, `husbandry_task` | `care` stamps, reserves, health, cash postings | Reachable (vet needs `issue_vet_script`) |
-| Yard repair | `perform_species_chore choreId=repair_yard` | `yardSiting.{secured,sheltered}` true, 12,000 c posting | Reachable only while `housing==='confined'` or `housingId` set |
-| Yard water | `perform_species_chore choreId=water_yard` | `+40 L`, `yardSiting.water=true`, water care stamp, 400 c | Reachable |
-| Walk | `perform_species_chore choreId=walk_guardian_dogs` | `speciesDetail.lastGuardianWalk*`; `predation.guardianWalk*` **only if the dog herd already has a predation seam** | Reachable but deterrence stamp conditional |
-| Opt dog into predation | `manage_predation action=register herdId=<dog>` | `predation` seam `{events:[],controls:[],beddingConditionPct:90,pestCount:4}` | Reachable |
-| Assign guardian | `manage_predation action=assign_guardian` | `protected.predation.guardianHerdIds += dogId` | Reachable only after register+walk+water freshness |
-| Predation event | Night `advancePredationNight` | `events +=`, head removal, `death` movement, write-off posting | Reachable |
-| Death from neglect | Night `settleMortality` | head loss, mortality debt, `death` movement | Reachable |
-| Dog death clears walk | mortality and predation-kill paths | `withoutGuardianWalkStamp` | Reachable in those two paths |
-| Dog death clears walk on sale | `manage_livestock action=sell` | **not cleared** | Gap (`GD-SALE-LEAVES-STAMP`) |
-| Unassign / reassign | none | none | **Not reachable** (`GD-NO-UNASSIGN`) |
-| Bite liability | Night `advanceHerdIncidentsNight` | condition requires a pre-existing dog incident with `history.length === 1` | **Not reachable** (`GD-BITE-UNREACHABLE`) |
-| Dog product sale | `process_livestock` | refused `UNKNOWN_PRODUCT` | Reachable refusal |
-| Dog processing | `send_to_processing` | accepted; scheduled `productId: 'guardian_dog'` payout | Reachable (inconsistent, `GD-PROCESSING-PHANTOM`) |
-| Dog live sale | `manage_livestock action=sell` | 0 c/head, herd kept at head 0 | Reachable (`GD-ZERO-SALVAGE`) |
-| Dog auction | `manage_livestock action=auction` | book-value bid ladder, herd removed at 0 head | Reachable |
-| Dog collateral | `pledge_collateral` | refused: collateral must resolve to machine/structure/lot | Reachable refusal |
+| Required case | Public path | Status |
+|---|---|---|
+| Buy up to 4 working dogs | `buy_livestock species=guardian_dog head=n`; `HERD_CAPACITY_CAPS.guardian_dog = WORKING_DOG_CAP`; overrun → `WORKING_DOG_LIMIT_EXCEEDED` with no ledger/state mutation | Reachable |
+| Feed / water / vet care | `manage_livestock action=feed` (`cattle-grain`), `action=water`, `action=treat`; `careStatus` derives staleness | Reachable |
+| Walk / yard care | `perform_species_chore walk_guardian_dogs|water_yard|repair_yard`; `register_species_detail` optional | Reachable (with H2 preconditions) |
+| Assignment | `manage_predation action=register` on the protected herd, then `action=assign_guardian` | Reachable; requires the dog herd also registered and watered (H2) |
+| Injury | Predation `injury` event subtracts 5 health; `manage_livestock action=treat` | Reachable |
+| Death | `advancePredationNight` kill when `head=1` and event draws; nightly `settleMortality` from neglect; `euthanize_livestock` | Reachable |
+| Yard failure | Buy `housing: "range"` with no `housingId` → `yardSiting {secured:false, sheltered:false}`; or a regressed siting record | Reachable (not producible by a fix-then-break action; no yard-damage seeder) |
+| Fire / spill | `open_incident kind=barn_fire|chemical_spill` → `seedHerdIncidentsFromEvents` → `advanceHerdIncidentsNight` (includes `guardian_dog` in `HERD_INCIDENT_SPECIES`) | Reachable (health/condition/feed only; yard not affected) |
+| Bite liability | No public action; `get_owner_status` never passes `guardianDogs`; `postGuardianDogLiability` only from `advanceHerdIncidentsNight` | **Not reachable (H1)** |
+| Unassign / move dog to another herd | No `unassign` action in `manage_predation` | **Not reachable (M4)** |
 
-## Required proof
+## Gate-specific findings
 
-- Care, yard, walk, assignment, predation-event and death cases have public paths. **Met** with
-  the caveats above.
-- Every care/fatigue/injury/yard/assignment/death case reachable without undocumented
-  prerequisites. **Not met**: the walk/assign chain needs a separate `manage_predation
-  action=register` on the dog herd and fresh water care before assignment.
-- Helpers alone do not count. **Met**: every helper cited here has the public caller named.
-
-## Evidence
-
-Source-verified: `species-husbandry.ts#performSpeciesChore` (walk branch writes the predation
-stamp only inside `if (herd.predation !== undefined)`), `#guardianWalkReduction`,
-`predation.ts#assignGuardian`, `#advancePredationNight`,
-`registry-livestock-sales.ts#buyLivestock` (new-herd branch), `labor-system.ts#runNightDomainPasses`.
-Committed-artifact: `tests/unit/entity-readiness/animals-guardian-dog.test.ts` builds the dog
-seam by calling `registerPredation` on the dog before walking (lines 107-117) - the test itself
-supplies the prerequisite the public flow does not.
+- **H1** — handling risk readout and bite settlement unreachable from the public surface.
+- **H2** — `assign_guardian` refuses a freshly walked, newly bought dog unless the dog herd is separately registered and has a fresh water-care stamp; the refusal is `GUARDIAN_WALK_STALE`.
+- **M4** — no unassign/reassign path; a dead dog's id stays in `guardianHerdIds`.
+- **M7** — fire/spill path reaches dog health but not `yardSiting`.

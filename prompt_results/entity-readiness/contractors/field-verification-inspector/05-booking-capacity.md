@@ -1,32 +1,27 @@
-# Stage 5 — Booking, lead time, capacity and idempotency
+# 05 — Booking, lead time and capacity
 
-**Verdict: Pass with findings.** Each check is idempotent within a day and rework hours are integers bound to the prior work order/field; two advertised recovery/bypass details are broken or undisclosed (VER-H2, VER-L3).
+**Stage verdict: Partial.** There is no lead time; a check runs synchronously. Same-day repeat calls return the recorded outcome (`duplicate: true`) without re-charging, and rework hours are integer. But idempotency is only same-day (later days re-charge, FVI-08), standalone audits bypass capacity while field checks consume it (FVI-09), and a failing check can consume machine/operator capacity even though the prompt expects verification not to invent capacity blockers.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Same-day duplicate returns stored result, no mutation | `scheduler.ts:723-740`; `verification.ts#verificationOutcomeFor:699-713` | source-verified |
-| Integer rework hours, PASS 0 / ISSUE 1 | `verification.ts:578-583` | source-verified |
-| Rework bound to work order and field via `-V` order | `scheduler.ts:846-854` (`createWorkOrder`, `fieldId: prior.fieldId`), `:1137-1143` | source-verified |
-| No double credit posting | `verification.ts:800-833` (`creditSettlementYearIndex`, `cleanAuditCreditCents(state) === 0`) | source-verified |
-| Operation-bound checks go through capacity activation | `scheduler.ts:871-901` (`activateOperationWorkOrder`, `OVER_CAPACITY` → `end_phase`) | source-verified |
-| Standalone bypasses capacity with `STANDALONE-AUDIT` | `scheduler.ts:743-745, 856-870` | source-verified |
-| No live producer for `reworkComplete` | `scheduler.ts:1137-1143`; `delegation.ts:319, 452, 633, 646`; grep of `src` | source-verified |
+| Gate | Result | Evidence (source symbol) | Class |
+|---|---|---|---|
+| Exposed | Pass | `verify_field` registry/schema | source-verified |
+| Reachable | Pass | Complete work order; machine/operator (or standalone); phases M/A/E | source-verified |
+| Executed | Pass | `verificationOutcomeFor` same-day dedupe; `allocateWorkOrderId` persisted sequence; `recordVerificationOutcome` key `(workOrderId, checkKind, yearIndex, day)` | source-verified (no runtime probe) |
+| Effective | Partial | Duplicate same-day returns recorded outcome with no charge; later-day repeats re-evaluate and can re-charge (FVI-08) | source-verified |
+| Observable and recoverable | Partial | Duplicate response exposes `duplicate: true`; `OVER_CAPACITY` names `end_phase`; standalone path hides whether capacity was consumed | source-verified |
+| Settled and durable | Partial | Verify work order id uses the persisted sequence; verify order persisted in `state.workOrders`; outcome persisted | source-verified |
+| Repeatable and economical | Partial | No lead time; capacity policy inconsistent across kinds (FVI-09); repeat penalties (FVI-08) | source-verified |
 
-## Complete trace
+## Trace
 
-- **Tool/action & schema:** `verify_field` (stage 1).
-- **Registration/availability:** phase `M/A/E`.
-- **Handler:** duplicate short-circuit, then machine/operator/zone validation, evidence, work-order allocation (`allocateWorkOrderId`, `:839-843`), inline completion, downstream, persistence.
-- **Engine mutation:** `createWorkOrder` (`operation: 'verify_field'`, `effectData: { kind: 'verify_field', checkKind }`) and, for a `stand_count` ISSUE, a proposed replant work order (`followUpOrderId`, `:964-1003`); hired checker pay/fatigue accrual (`:924-948`).
-- **Scheduler/Night:** no queued verify work remains; the `-V` order is completed in the call; the replant follow-up is a proposal needing `activate_work_order`.
-- **Persistence/invariants:** `verificationKey(workOrderId, checkKind, yearIndex, day)`; `recordVerificationOutcome` dedupes by key (`:778-780`) and caps outcomes at `MAX_VERIFICATION_OUTCOMES = 200` (`:684`).
-- **Observation/alert:** `followUpOrderId`, `replantFeasible`, `extraCostCents`, `spoilageDockedCents`, `downstreamCode` in result data (`:1162-1168`).
-- **Ledger/NAV:** once-only credit and correction postings (stage 10).
-- **Evidence class:** source-verified.
-
-## Findings
-
-- VER-H2 (High): no caller stamps `reworkComplete`, so a recheck cannot clear an ISSUE.
-- VER-L3 (Low): standalone audits bypass capacity without disclosing it in the result.
+- **Public call.** `verify_field` with `workOrderId` + optional `checkKind` + `machineId`/`operatorId`; synchronous result. No booking queue or scheduled callback.
+- **Same-day idempotency.** `verificationOutcomeFor(state, prior.id, checkKind)` builds key `${workOrderId}:${checkKind}:${yearIndex}:${day}` and returns the stored record (`duplicate: true`) before any new charge or work order. `recordVerificationOutcome` also refuses a duplicate exact key.
+- **Rework hours.** `evaluateVerificationCheck` returns `reworkHours = reasons.length === 0 ? 0 : 1` — integer, non-negative. The record is bound to `workOrderId` + `checkKind`; field can be resolved from the work order. Missing-record pricing adds up to 4 owner hours via `priceMissingRecord` (bounded by 24/day).
+- **Capacity.** Non-standalone checks call `activateOperationWorkOrder`; if `active.status !== 'active'` the handler returns `OVER_CAPACITY` with `enablingTool: 'end_phase'`. Standalone `feed_audit`/`calibration_check` instead use `reserveWorkOrder(verify, 'STANDALONE-AUDIT', operatorId)` → activate → advance → complete without a capacity check. No dedicated inspector capacity exists.
+- **Lead time.** None: the verify order is advanced by `hoursNeeded` immediately and completed in the same handler.
+- **Repeat checks / credit stacking.** The clean-audit credit has a settlement-year guard (once per run); same-day duplicates do not re-evaluate. Across days the same order/check can produce a new outcome; `verificationFieldsFor` dedupes the latest per `(workOrderId, checkKind)` for `checks`/`issues`, but downstream penalties are not guarded (FVI-08).
+- **Persisted state/invariants.** `workOrderIdSequence` increments; verify work order `effectData: {kind:'verify_field', checkKind}` is allowed by `assertStateInvariants` (`EFFECT_VERIFY`). On a stand_count issue, the generated replant order violates planting invariants (FVI-02).
+- **Findings.** FVI-02, FVI-08, FVI-09.
+- **Runtime status.** Not re-probed.

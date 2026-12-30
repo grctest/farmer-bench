@@ -1,46 +1,27 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-Scope: real coupling paths must carry a single specialist failure into the
-tractor, root cellar/cooler, other lots, fields, florist demand, workers,
-contractors and shared capacity.
+Evidence class: `source-verified`.
 
-## Coupling paths (source-verified)
+## Real coupling paths
 
-| Carrier | Path | Source symbol |
+| Path | What propagates | Source symbol |
 |---|---|---|
-| Power unit <-> implement | Wear is applied to the working implement and the power unit; breakdown pauses the bound order; repair resumes the exact paused ids | `machinery-system.ts:497/518`, `pausedWorkOrderIdsForMachine` (`machinery-repair.ts:303`), `repairResumeWorkOrderIds` |
-| Machine -> order -> field | A broken machine pauses the order; the stand stays in the field past its window, so `harvestDelayDays` and storage decay continue | `scheduler/index.ts` carry-over, `crop-completion.ts:556` |
-| Cellar -> every root lot | One structure condition multiplies every stored root lot's Night decay | `rootStructureConditionFactor` (`storage-logistics.ts:215`), consumed at `crop-quality.ts:1487-1496` |
-| Cellar structure wear | Structure condition falls every 30th day, so all resident lots decay faster together | `structuresWearNight` (`finance/structure-wear-night.ts`) |
-| Cooler -> every held bunch lot | One cooler capacity and one condition serve all held flower lots; failure toggles the decay mode for each | `flowerCoolerLoadBunches` (`infrastructure-assets.ts:401`), `advanceStoredCropQuality` (`crop-quality.ts:1296-1333`) |
-| Florist demand | Annual headroom is per flower crop and shared by all fields/lots; one settlement reduces it for the year | `floristDemandCapBunches`/`flowerDemandHeadroom` (`flower-enterprise.ts:430-468`) |
-| Workers | Hand-cut harvest requires a 4-person crew (`cut_flowers`), and cut labour consumes the worker's daily shift cap | `capacity.ts:183-189`, `postFlowerCutLabour` (`labor.ts:296-329`) |
-| Owner | Owner hours cap (10 h sustainable / 12 h cap) and fatigue >= 90 gate | `scheduler/capacity.ts`, `operatorQualifiedForOperation` (`scheduler/index.ts:275`) |
-| Contractor | Custom harvest bookings draw on a finite per-service crew-day pool | `contractorPoolCrewDays`, `bookContractor` (`contractor-capacity.ts`) |
-| Shared machine slots | One specialist unit = one order at a time; `duplicateEquipmentAcquisition` forbids a second unit of the same `equipmentId` | `machinery.ts:593-600` |
+| Specialist implement → power unit | A mounted harvester/lifter takes its own wear/breakdown probability from `workingMachineId`, not just the tractor; `applyMachineWear` on the implement reduces condition and resale; a breakdown pauses the order and removes the slot | `machinery-system.ts` 240–560; `workingMachineId`; `capacity.ts` 380–425 |
+| Specialist breakdown → shared crew/capacity | `capacityResourcesForState` excludes `outOfService`/grounded/laid-up/undelivered machines, reducing `machines` slots; paused order releases handler but the window may close | `capacity.ts` |
+| Crop picker/stone → machine + lot | `postHarvestLedger` stone strike posts repair cash and condition loss (1–6 pt) while `stoneBruiseDockagePct` docks the lot quantity; `rockIngestionOutcome` adds `machine.downtimeDays` (2–?); `lifterBreakagePct` 6 % for beet without lifter | `crop-completion-harvest.ts` 575–620, 1137–1155, 1349–1355 |
+| Root lot → cellar/cooler shared capacity | `rootOccupancyCwt` counts only root weight units in the structure; `storageCapacityAvailable` gates intake; `advanceStoredCropQuality` uses the structure's condition (`rootStructureConditionFactor`) and temperature, so a warm/damaged cellar speeds every lot in it | `storage-logistics.ts:410,368,925`; `crop-quality.ts` 1540–1560 |
+| Root lot → storage quality records | `transferGrainLot` clears stale co-storage stamps; `potatoCellarRotSharePct` uses persisted temperature/RH; cellar condition multiplies loss | `storage-logistics.ts:1083`; `crop-quality.ts:1292,1530` |
+| Flower lot → cooler and florist demand | One 2,400-bunch cooler gates all flower lots (`flowerCoolerLoadBunches` sums); a full cooler refuses holding; `settleFloristDemand` demand cap is shared across all lots of a crop that day; a failed cooler downgrades held lots to cull | `infrastructure-assets.ts:430,564`; `flower-enterprise.ts:438,478` |
+| Flower lot → cull/disposal chain | Partial florist take stamps leftover as cull in place; `sell_direct` on a cull lot calls `disposeFlowerLot` (25 c/bunch) and removes it; `flowerLotMassPathRefusal` blocks mass outlets | `flower-enterprise.ts:478,700`; `market-channels.ts` |
+| Specialist machine → shop/parts | `repair_machine` and `openRepairJob` share `machineRepairQuote`, parts inventory, bay hours, `readyTick`, and `repairResumeWorkOrderIds`; `orderParts` lead days delay the job | `shop.ts:179,308,434`; `machinery.ts:1090` |
+| Machinery → NAV and credit | `withRecomputedResale` updates `resaleValueCents`; `computeNav` sums machinery resale; `auctionRealisedGrossCents` reads the same appraisal basis; `pledgedCollateralValueCents` reads the same basis | `scoring.ts:862`; `machinery.ts:493,2058` |
+| Fire/spill → site/field/worker | `settleMachineSpills` attributes `spreadFieldId`/`spreadImplementId`/`workerExposed`, posts containment and cleanup; `settleMachineFireLoss` decreases resale and posts loss; pivot fire spreads to bounded crop/structure/worker loss | `machinery-system.ts:2097`, `emergency-response.ts` |
+| Frost event → root lots | `applyRootFrostExposure` uses the `frost` event trigger (18 % annual probability) and operates on every unprotected root lot, across years | `agronomy.ts:1313,2409`; `crop-quality.ts:505` |
 
-## Worst-case chain (bounded)
+## Worst-case snowball (source-derived)
 
-1. Beet lifter breaks mid-window (Night breakdown, `machinery-system.ts:426`).
-2. Order pauses; the tractor is idle but the only lifter is `outOfService`
-   until `readyTick`, and repair parts add 2-5 days
-   (`repairPartsDelayDays`, `machinery.ts:997`).
-3. The Sep 20-Nov 15 window closes; further harvest is refused
-   (`registry-work-order-harvest.ts:318-365`).
-4. Beets stay in the ground past the window: frost gate, then the clamp
-   storage path (`store_root_crop`) with warm/wet/frozen condition multipliers.
-5. Buyer grade falls; the sugar-beet value factor and spot quote fall; cull or
-   feed diversion are the only exits.
-6. Terminal state is bounded: a zero-quantity lot is dropped, a bankrupt run is
-   gated, and no path mints recovery cash.
+A 42-day beet-lifter acquisition lead + breakdown in the sugar-beet window → order pauses with no replaceable lifter → window closes → retain stand to next year or lift late → sugar drops / tare rises; if lifted after frost/tare, `sugarBeetGradeForMeasuredQuality` returns sample, `valueFactor` 0.75, and a late lift meets `rootFrostExposureLossPct` and `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` (up to 3×) in a wet/frozen clamp → buyer sees `sample`; `florist_demand` analog: cull lots go to `flower_cull` at −60 % or `disposeFlowerLot` at 25 c/bunch.
 
-The same chain on flowers runs through the cooler: a broken cutter delays the
-cut past the cut window (the order is then unsettleable), or a broken cooler
-queues the harvest with `COOLING_REQUIRED` and decays held lots to cull.
+## Verdict
 
-## Gate verdict
-
-**Passes.** The propagation paths are real state-to-state links, not labels:
-structure condition to lot decay, cooler condition to flower decay, worker
-hours to cut settlement, contractor pool to booked work. The chain terminates
-in bounded lot/machine/buyer states.
+**Functional** for propagation. All specialist consequences cross into shared capacity, structures, workers/contractors and NAV through live helpers. The only break is the unheld-flower decay leak (F-02) and the missing replacement booking (F-04).

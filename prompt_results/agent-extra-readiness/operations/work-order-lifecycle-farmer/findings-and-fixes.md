@@ -1,112 +1,96 @@
-# Findings and fixes — work-order lifecycle (re-run)
+# Findings and fixes
 
-**Verdict: READY-WITH-GAPS.** The legal-edge table is authoritative and terminal orders cannot be rebound to a new field or operation, but the public activation alias set is inconsistent, terminal membership is copied across the codebase, illegal transitions carry a misleading domain code, and several specialist writers set terminal status without the guarded settlement path.
+Re-derived on 2026-12-29 from commit `412ab859d`. Severity-ranked; every finding cites a file/symbol with its live caller chain or a seeded probe.
 
-Every finding below cites a file/symbol pair with its live-caller chain or a committed artifact. **No tests and no fixed-seed dispatcher probe were run** at the operator's instruction; runtime behaviour was not re-probed.
+## Summary
 
-## Severity summary
+The core contract holds: `ALLOWED` (`src/farmbench/engine/scheduler/work-orders.ts:578`) is the single guard behind every lifecycle helper and refuses off-list transitions with `FarmBenchError('LIMIT_REACHED')`; terminal orders could not be rebound to a new field, operation, machine or operator in the seed-1 probes. The defects below are bypasses, vocabulary gaps and edge-case fractures around that core.
 
-| ID | Severity | Finding |
-|---|---|---|
-| F1 | **Medium** | `activate_work_order` drops the advertised `workOrderId` alias → `UNKNOWN_ID` on legal activate/resume |
-| F2 | **Medium** | Terminal-status set duplicated in 11 places / 9 files; owner not authoritative for terminal classification |
-| F3 | **Medium** | Illegal transitions reachable via pause/cancel report `LIMIT_REACHED`, not a transition-specific domain code |
-| F4 | Low | Neighbouring lifecycle guards still throw `TypeError` → latent `HARNESS_ERROR` classification |
-| F5 | Low | `store_grain`/`draw_grain` published in `WORK_ORDER_OPERATIONS` with no creator path |
-| F6 | Low | Four specialist families write `status:'complete'` directly, bypassing `completeWorkOrder`/settlement |
-| F7 | Low | Two documented helpers have no live caller (`customHireWindowCostCents`, `workOrderResumePriority`) |
-| F8 | Low | Observation exposes status/operation but no legal-transition readout; terminal orders filtered |
-| F9 | Low | No fixed-seed lifecycle-transition evidence (runtime not re-probed this run) |
+## F-01 — Direct `proposed → complete` status write (Medium)
 
----
+`createWinteriseIrrigationWorkOrder` builds an order with `createWorkOrder` (status `proposed`) and, when no machine/operator is supplied, writes `status: 'complete'` and `progressPct: 100` onto the state array directly (`src/farmbench/tools/registry-work-orders.ts:2749-2752`). It never calls `completeWorkOrder`, so `assertTransition` is bypassed and the transition `proposed → complete` — which is **not** in `ALLOWED` — enters persisted state.
 
-## F1 [Medium] Activation rejects the advertised `workOrderId` alias
+- Caller chain: `winterise_irrigation` tool (`src/farmbench/tools/registry/field-work.ts:471`) → `createWinteriseIrrigationWorkOrder` (`registry-work-orders.ts:2601`) → inline object write at L2749.
+- Why it matters: the invariant "every status change goes through `assertTransition`" is false, and the order never passes the `completeWorkOrder` contract (binding release, `lastMachineId` snapshot). A future transition-table change cannot protect this path.
+- Fix: replace the inline object with `completeWorkOrder({ ...order, progressPct: 100, status: 'active' })` after an explicit `activateManualWorkOrder`/`queueWorkOrder`, or add a dedicated `completeRecordedOrder(order, reason)` helper in `work-orders.ts` that `assertTransition(order, 'complete')` allows for the recorded-only path (i.e. add `complete` to `ALLOWED.proposed` only if that edge is truly intended).
+- Regression test: call `winterise_irrigation` on a pivot field with no machine/operator and assert the resulting order status is terminal **and** the transition was legal (or the tool returns `VALIDATION_ERROR` asking for a machine).
 
-- **Where:** `src/farmbench/tools/registry/scheduler.ts#activate_work_order` wrapper (:396–401) reads `workOrderId`/`work_order_id`/`id`/`orderId`; it calls `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` (:442) with unmodified args. That helper's id lookup (:159) reads only `id`, `orderId`, `order_id` and returns `UNKNOWN_ID` at :162–163. `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES` (:278) normalises `work_order_id → workOrderId`, not to `orderId`.
-- **Live-caller chain:** provider/agent call `activate_work_order({workOrderId})` → wrapper finds a paused order → `activateOperationWorkOrder` sees `id === ''` → `UNKNOWN_ID`. `get_work_order_resume`'s description (registry/scheduler.ts:1182) tells the agent to "Pass workOrderId". Committed artifact `src/farmbench/tools/input-schema-fallbacks.json`: `activate_work_order` has **no** `workOrderId` key while `pause_work_order`, `cancel_work_order`, `reorder_work_order` and `verify_field` do.
-- **Why:** a legal activation/resume edge is unreachable through the alias the neighbouring tools and the resume helper advertise, so the lifecycle stalls at an `UNKNOWN_ID` dead end.
-- **Fix:** in `activateOperationWorkOrder` (:159) use `stringArgAny(input, 'id', 'orderId', 'order_id', 'workOrderId')`; add `workOrderId` to `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:1199`) and to the `activate_work_order` entry of `TOOL_ARG_KEYS_BY_NAME`, then regenerate `input-schema-fallbacks.json`. Add a contract check that all work-order lifecycle tools share `WORK_ORDER_ID_PROPERTIES` (registry/scheduler.ts:121).
-- **Evidence:** source-verified + committed-artifact. No runtime probe.
+## F-02 — Lifecycle guards throw `TypeError` → `HARNESS_ERROR` (Medium, latent)
 
-## F2 [Medium] Terminal-status set duplicated outside its owner
+`classifyToolError` (`src/farmbench/tools/tool-codes.ts:1090`) maps any untyped `TypeError` to `HARNESS_ERROR` with `harness: true` and the dispatcher pushes a harness fault (`src/farmbench/runner/dispatcher.ts:1598`). Three lifecycle helpers used by tools throw `TypeError` for a *domain* ordering mistake:
 
-- **Where:** owner edge table `src/farmbench/engine/scheduler/work-orders.ts#ALLOWED` (:562–581) and module-private `TERMINAL_ORDER_STATUSES` (:1605). Copies: `observe-views.ts:35` (`TERMINAL_WORK_ORDER_STATUSES`, used :4821), `runner/phase-advance.ts:32` (used :102), and inline `['complete','cancelled','failed']` arrays in `agronomy-field-weather.ts:171`, `animal-enterprises.ts:354`, `registry/infrastructure.ts:1094`, `registry-work-order-harvest.ts:372,765`, `registry-work-order-planting.ts:937,1990`, `work-order-planning.ts:315`. `carry-over.ts#isPaused` (:318–323) similarly re-enumerates the paused family.
-- **Why:** adding a terminal status to `WORK_ORDER_STATUSES`/`ALLOWED` silently leaves 11 consumers stale; the advertised constant is not authoritative for the "is terminal?" decision that drives observation filtering, night carry-over and completion checks.
-- **Fix:** export `isTerminalWorkOrderStatus(status)` derived from `ALLOWED[status].length === 0` and `isPausedWorkOrderStatus(status)` from the `paused_` members of `WORK_ORDER_STATUSES`; replace every Set/inline array and `isPaused` body with those helpers; add a source check forbidding new literal copies outside `work-orders.ts`.
-- **Evidence:** source-verified (file/line table in stage document 02). No runtime probe.
+- `completeWorkOrder` below 100 % — `work-orders.ts:1567`
+- `resumeWorkOrder` on a non-paused status — `work-orders.ts:880`
+- `advanceWorkOrder` on a non-active status — `work-orders.ts:1190`
+- plus `activateWorkOrder` when no binding is present / capability verdict fails — `work-orders.ts:770-780`
 
-## F3 [Medium] Illegal transitions report `LIMIT_REACHED`
+Probe proof (`probes/probe-vocabulary.seed1.ts` → `.out`, `engineGuardSeam`): `completeWorkOrder({progressPct: 50})`, `resumeWorkOrder(complete)` and `advanceWorkOrder(complete)` all produce `{thrown: "TypeError", code: "HARNESS_ERROR", harness: true}`, whereas `pauseWorkOrder` / `cancelWorkOrder` / `reserveWorkOrder` on the same complete order produce `LIMIT_REACHED` with `harness: false`.
 
-- **Where:** `work-orders.ts#assertTransition` (:1825–1831) throws `FarmBenchError('LIMIT_REACHED', …)`; `core/errors.ts:82` defines that message as "A configured action limit has been reached.".
-- **Live-caller chain:** `pause_work_order` (`registry/scheduler.ts:487` → `pauseWorkOrder` → `assertTransition` :824) on a non-active order; `cancel_work_order` (`registry/scheduler.ts:533` → `cancelWorkOrder` → `assertTransition` :869) on a terminal order. Dispatcher (`dispatcher.ts:1555–1574`) + `tool-codes.ts#classifyToolError` (:1025) keep the code with `harness: false` — a **clean domain error**, but semantically wrong. An agent may retry with different resources/priority instead of correcting the verb.
-- **Fix:** add `INVALID_WORK_ORDER_TRANSITION` to `core/errors.ts#ERROR_CODES`/`ERROR_MESSAGES` and register it in `tool-codes.ts#CANONICAL_TOOL_ERROR_CODES` / `DOMAIN_REJECTION_CODES`; throw it (or `VALIDATION_ERROR`) from `assertTransition`.
-- **Evidence:** source-verified. No runtime probe.
+Reachability today: **not reachable** through the dispatcher — `resume_work_order` guards with `isPaused`, `activate_operation_work_order` only calls `resumeWorkOrder` for `paused_*` statuses, `runScheduler` filters `status === 'active'` (`scheduler/index.ts:746`), and there is no `complete_work_order` tool. So the seam is latent, not live (seed-1 probes end with `harnessErrorsRecorded: 0`).
 
-## F4 [Low] Lifecycle guards still throw `TypeError` (latent harness faults)
+- Fix: throw `new FarmBenchError('VALIDATION_ERROR', 'cannot resume a <status> work order')` (or `LIMIT_REACHED`) for status preconditions in `resumeWorkOrder` / `advanceWorkOrder` / `completeWorkOrder`; keep `TypeError` only for missing bindings that are programmer invariants. Then any future tool that forwards an order id without a pre-check returns a clean domain code instead of failing the attempt as a harness fault.
+- Regression test: `expect(classifyToolError(() => ...)).toMatchObject({ code: 'VALIDATION_ERROR', harness: false })` for each guard.
 
-- **Where:** `completeWorkOrder` (:1531), `resumeWorkOrder` (:847, :850), `advanceWorkOrder` (:1160), `activateWorkOrder` (:755, :759), `commitZone` (:1385). `tool-codes.ts#classifyToolError:1030` maps any unexpected throw to `HARNESS_ERROR` with `harness: true`; `dispatcher.ts:1559–1561` records it as a harness error that fails the attempt.
-- **Reachability note:** current public paths shield these (`isPaused` at `registry/scheduler.ts:1338`; bound-machine check at :1422–1429; `try/catch` at `registry-work-order-activation.ts:1162–1170`; fresh full-progress orders in the verify path at :846–900; `advanceWorkOrder`/`commitZone` called only from engine ticks). The prompt's suspected "illegal call escapes as harness fault" is therefore **not reproduced via the current tool surface** — this is a latent defect for future callers, not an observed one.
-- **Fix:** convert all five guards to `FarmBenchError` with the new transition code from F3 (or `VALIDATION_ERROR`), matching `lat.md/error-model.md`'s throw-kind convention.
-- **Evidence:** source-verified. No runtime probe.
+## F-03 — `start_work_order` accepts non-executable operations (Medium)
 
-## F5 [Low] Reserved storage operations in the published vocabulary
+`start_work_order` validates only membership in `WORK_ORDER_OPERATIONS` (`src/farmbench/tools/registry-work-orders.ts:936`). Two entries (`store_grain`, `draw_grain`) are documented as "reserved for a future queue-backed path" (`work-orders.ts:99-103`), `milking` has no producer anywhere in `src/`, and `herd_work` is only valid through a herd-work session (`herd-work.ts:342`). Probing `start_work_order` for each yields `OK` and a `proposed` order; activating them then fails (`NO_CAPABLE_EQUIPMENT` in a fresh run for `store_grain`; `MACHINE_OUT_OF_SERVICE` when the starter tractor has broken; `NOT_FOUND` for `herd_work`), leaving dead-end orders that can only be cancelled.
 
-- **Where:** `work-orders.ts#WORK_ORDER_OPERATIONS` (:96–100) includes `store_grain`/`draw_grain` with a "Reserved for a future queue-backed path" comment. `src/farmbench/tools/registry/storage.ts#STORAGE_WORK_ORDER_OPERATIONS` (:118–142) states no work order is minted and capacity failures return an enabling tool (`build_structure`), `queued: false`. No creator call site exists.
-- **Why:** the published operation list promises operations the runtime cannot create.
-- **Fix:** remove them until implemented, or move to a `RESERVED_WORK_ORDER_OPERATIONS` subset labelled `reserved` in the observation; add a check that every published operation has a creator call site.
-- **Evidence:** source-verified. No runtime probe.
+- Evidence: `probes/probe-vocabulary.seed1.ts` → `.out` (`reservedOperations`), plus the 26-operation sweep described in [03-operation-vocabulary.md](03-operation-vocabulary.md).
+- Fix: in `createOperationWorkOrder`, reject the reserved operations with `VALIDATION_ERROR` and an `enablingTool` (`store_grain` → `manage_storage`, `milking` → `manage_herd_work`), or filter them out of the tool-accepted operation list while keeping them in the type union.
+- Regression test: `start_work_order` with `store_grain` / `draw_grain` / `milking` returns `VALIDATION_ERROR` (never `OK` with a `proposed` order).
 
-## F6 [Low] `completeWorkOrder` is not the only terminal-status writer
+## F-04 — Terminal orders stay mutable through advisory tools (Low)
 
-- **Where / live callers:**
-  - `src/farmbench/engine/animal-enterprises.ts:1359–1361` (fish harvest; active-status guard at :1320, bindings left set).
-  - `src/farmbench/tools/registry-work-orders.ts:2577–2583` (winterise irrigation).
-  - `src/farmbench/tools/registry/infrastructure.ts:1101–1110` (tile repair; inline terminal filter at :1094).
-  - `src/farmbench/tools/registry/machinery/hire-contractor.ts:973,1150,1197,1242` (synthetic `WO-CONTRACTOR-*` rows).
-  
-  All write `status:'complete'` directly; none call `assertTransition`, `withReleasedBindings`, `lastMachineId` or `recordCompletedWorkOrder` (the only live settlement caller is `scheduler/index.ts:2540`).
-- **Why:** "single settlement path" holds only for scheduler-driven orders; immutability depends on per-writer ad-hoc guards rather than the owner table.
-- **Fix:** route these through `completeWorkOrder` or a shared `finalizeWorkOrder` wrapper; mint synthetic contractor rows through a helper that derives the terminal status from `ALLOWED`; stamp `settledTick`/`settlementId` and call `recordCompletedWorkOrder` where a log entry is meaningful.
-- **Evidence:** source-verified. No runtime probe.
+Probe `probe-lifecycle.seed1.ts` on a `complete` order: `reorder_work_order` returns `OK` and changes `priority` to 9; `set_resume_conditions` returns `OK` and writes `resumeConditions` onto the completed order. Neither mutates status/operation/field (so this is not rebinding), but the terminal order is not immutable.
 
-## F7 [Low] Documented helpers with no live caller
+- Chain: `reorder_work_order` (`registry/scheduler.ts:556`) → `reorderWorkOrder` (`carry-over.ts:502`, no status guard); `set_resume_conditions` (`registry/scheduler.ts:1255`) → `setResumeConditions` (`carry-over.ts:221`, no status guard).
+- Fix: in both handlers, refuse when `isTerminalWorkOrderStatus(order.status)` with `LIMIT_REACHED`, or reuse a shared `assertMutableStatus` helper.
+- Regression test: both tools on a `complete` order return `LIMIT_REACHED` and the state hash is unchanged.
 
-- **Where:** `src/farmbench/engine/scheduler/work-orders.ts#customHireWindowCostCents` (:1860–1900), named in `lat.md/scheduler.md:15`, has **no caller anywhere in `src/farmbench`** (grep: definition only). `src/farmbench/engine/operational-rule-helpers.ts#workOrderResumePriority` (:8), named in `lat.md/engine-support.md`, is referenced only by test files and public re-exports (`public/engine.ts:918`, `public/engine-misc.ts:108`) — no runtime call site.
-- **Why:** the prompt's rule — a published helper with no caller is a defect — applies directly; docs advertise pricing/resume policy that the engine never executes.
-- **Fix:** wire `customHireWindowCostCents` into the custom-hire booking tool (replacing any duplicated quote math), and use `workOrderResumePriority` in `carry-over.ts#sortPausedOrdersForResume` (:494) instead of a local max; otherwise remove both from the docs/public barrels.
-- **Evidence:** source-verified (grep over `src/`, `tests/`, `scripts/`). No runtime probe.
+## F-05 — `paused_zone_blocked` has no producer (Low)
 
-## F8 [Low] Orientation lacks a legal-transition readout
+`WORK_ORDER_STATUSES` includes `paused_zone_blocked` and the scheduler/observation/carry-over branches handle it, but no live code path calls `pauseWorkOrder(..., 'zone_blocked', ...)`. All eleven `pauseWorkOrder(` call sites pass `'weather'` or `'operator'` (verified by grep). The observation alert branch for `paused_zone_blocked` is therefore dead.
 
-- **Where:** `WorkOrderObservation` (`observe.ts:1949–2002`) publishes `status`/`operation`/gates but no `legalTransitions`/`availableOperations` (grep: no such symbol in `src/farmbench`). `observe-views.ts:4820–4821` filters terminal orders from the main view; `get_work_orders` (`registry/observe.ts:450`) is the only full-history read.
-- **Why:** an agent cannot see which verb is legal next from its own observation, and cannot confirm completion without an extra tool call. `lat.md/scheduler.md` does not publish the status list or edge table either.
-- **Fix:** export a read-only transition accessor from `work-orders.ts#ALLOWED` and add `legalTransitions` to `WorkOrderObservation`; add a bounded `recentlyCompleted` slice or stop filtering terminal orders.
-- **Evidence:** source-verified. No runtime probe.
+- Fix: either wire the zone-block pause in the zone gate path, or drop the status from `WORK_ORDER_STATUSES`/`ALLOWED` (and the alert branch) so the vocabulary matches what the runtime can produce.
+- Regression test: a zone-blocked attempt produces a `paused_zone_blocked` order and resumes it, or the status is removed.
 
-## F9 [Low] No fixed-seed lifecycle evidence artifact
+## F-06 — Terminal status set duplicated in three places (Low)
 
-- **Where:** `docs/reference/scripted-year-baseline.json` records 365-day runs for three seeds (outcomes, NAVs, profit, hashes) but no work-order transition sequence or terminal/rebind probe; `scripts/check-reference-year.ts` recomputes those values. `lat.md/validity-evidence.md` documents nightly harness and counterfactuals but no lifecycle lens. Runtime was **not re-probed** this run per operator instruction.
-- **Why:** a cosmetic completion (status flip without settlement) or a rebind bug would not be detected by committed evidence.
-- **Fix:** add a separate `--seed 1` scripted lifecycle probe (create → activate → advance → complete → illegal cancel/pause/resume/delegate assertions on the terminal order) and commit its transcript digest; extend `assertWorkOrders` to require released bindings / `settledTick` on terminal orders.
-- **Evidence:** committed-artifact + source-verified. No runtime probe.
+`TERMINAL_WORK_ORDER_STATUSES` is declared twice (`src/farmbench/runner/phase-advance.ts:32`, `src/farmbench/engine/observe-views.ts:143`) with identical literals, separate from `WORK_ORDER_STATUSES` (`work-orders.ts:127`). Adding a terminal status to one and not the other silently changes observation filtering vs phase-advance cleanup.
 
-## Verified working (no change needed)
+- Fix: export one `TERMINAL_WORK_ORDER_STATUSES` / `isTerminalWorkOrderStatus` from `work-orders.ts` and import it in both places.
 
-- **source-verified:** `WORK_ORDER_STATUSES` (10) and `WORK_ORDER_OPERATIONS` (25) are the closed vocabularies validated by `invariants.ts#assertWorkOrders:904–910` at night close and on snapshot reads.
-- **source-verified:** `ALLOWED` (`work-orders.ts:562–581`) is the single edge table; terminal rows are empty; `assertTransition` is called by all seven status helpers.
-- **source-verified:** no tool mutates a work order's `fieldId` or `operation`; `delegateWorkOrder` (`delegation.ts:823–842`) refuses non-queued/non-proposed orders; `reorder_work_order` changes priority only.
-- **source-verified:** `completeWorkOrder` is idempotent, releases bindings and stamps `lastMachineId`; `recordCompletedWorkOrder` (`operations-log.ts:159–164`) dedupes by `workOrderId`, correcting the prior audit's F5.
-- **source-verified:** settlement faults on terminal orders are stored as `settlementFailedReason` + one deduplicated notice instead of an illegal `complete → failed` transition (`scheduler/index.ts:143–175`).
-- **source-verified:** `classifyToolError` keeps `FarmBenchError` codes with `harness: false` and only maps unexpected throws to `HARNESS_ERROR` (`tool-codes.ts:1017–1030`).
+## F-07 — Documented helpers with zero callers (Low)
 
-## Resolved / changed since prior audit
+`lat.md/scheduler.md#Work orders` and `lat.md/machinery-labor.md` state that `customHireWindowCostCents` prices recorded custom-hire windows. In this tree it has **no caller** (one occurrence = its definition, `work-orders.ts:1896`), and the repo's own `scripts/check-unused-exports.ts` reports it plus `zoneStepPolygon` (`work-orders.ts:1090`), `shop.ts#bookCustomHireReplacement` and `shop.ts#customHireWindowQuoteView` as new unused exports.
 
-The prior report in this folder was treated only as a historical lead. Comparing its five findings to current source:
+- Fix: wire `customHireWindowCostCents` into the recorded-window completion handler (or delete the doc claim and the export), and fold `zoneStepPolygon` back to module-private (it is only used internally by `advanceWorkOrder`).
 
-- **Prior F5 (settlement not once-only) — RESOLVED.** `operations-log.ts#recordCompletedWorkOrder:159–164` dedupes by `workOrderId`, and `lat.md/finance-night.md:55` documents the once-only binding. Replaced by the narrower F6 (non-scheduler writers bypass the path).
-- **Prior F1 (illegal lifecycle calls escape as `HARNESS_ERROR`) — NOT REPRODUCED on the current public tool surface.** The reachable illegal pause/cancel path goes through `assertTransition`'s `FarmBenchError` → `classifyToolError:1025` → clean domain rejection (`harness: false`); the cited `TypeError` guards are shielded by tool pre-checks or `try/catch`. Downgraded to latent F4, with the genuinely wrong code tracked as F3.
-- **Prior F2 (terminal set duplicated in two modules) — STILL PRESENT AND BROADER.** Now 11 copies across 9 files (stage 2 table) plus paused-status re-enumeration in `carry-over.ts#isPaused`.
-- **Prior F3 (`assertTransition` reports `LIMIT_REACHED`) — STILL PRESENT** (`work-orders.ts:1827–1830`), now with a named live caller chain (`pause_work_order`, `cancel_work_order`).
-- **Prior F4 (reserved `store_grain`/`draw_grain`) — STILL PRESENT** (`work-orders.ts:99–100`, `registry/storage.ts:118–142`).
+## F-08 — Fish harvest sets `complete` directly and keeps bindings (Low)
 
-New findings introduced by this re-run: F1 (activation alias), F6 (direct terminal writers), F7 (uncalled documented helpers), F8 (transition readout), F9 (evidence gap).
+`harvestFishPond` (`src/farmbench/engine/animal-enterprises.ts:1447-1449`) maps the active fish-harvest order to `status: 'complete'` without `completeWorkOrder`. Because `withReleasedBindings` is skipped, a completed order can retain non-null `machineId`/`operatorId`, and `recordCompletedWorkOrder` does not run.
+
+- Caller chain: `harvest_fish_pond` tool → `harvestFishPond` (guards `status === 'active'`, then direct write).
+- Fix: `completeWorkOrder({ ...order, progressPct: 100 })` followed by `recordCompletedWorkOrder`.
+
+## F-09 — Terminal refusal is masked by machine gates (Low)
+
+`activateOperationWorkOrder` (`src/farmbench/tools/registry-work-order-activation.ts:143`) runs argument and machine serviceability refusals (L223-272) before the only status guard (`reserveWorkOrder` → `assertTransition`). Probe result: `activate_work_order` on a `complete` order with a broken tractor returned `MACHINE_OUT_OF_SERVICE`, not a terminal-status code — the agent is told to fix the machine although the order can never be activated again.
+
+- Fix: check `isTerminalWorkOrderStatus(order.status)` immediately after the order lookup and return `LIMIT_REACHED` with `{status: order.status}`; do it before machine/operator validation.
+- Regression test: `activate_work_order` on a complete order with a healthy or broken machine both return the terminal-status refusal.
+
+## F-10 — Terminal orders disappear from the observation; legal next actions are not published (Low)
+
+`WorkOrderObservation` (`src/farmbench/engine/observe.ts:2858`) exposes `status` and `operation` but no `allowedTransitions`/`availableOperations`; and `observe-views.ts:7331-7332` filters every terminal order out of `observation.workOrders`. Probe: after completion `terminalVisibleInObservation: false` while `state.workOrderCount: 1`; the agent must call `get_work_orders` to see what happened. Alert hints for next actions exist only for `proposed`/`paused_*`/`queued`, not for `active`.
+
+- Fix: derive `allowedTransitions` from `ALLOWED[order.status]` and include it on `WorkOrderObservation`; keep a bounded `recentlyCompleted` slice (or make the filter explicit in the docs) so a completing agent can confirm settlement.
+- Regression test: observation of a just-completed order still reports its id and terminal status.
+
+## Positive controls (verified, no fix needed)
+
+- `ALLOWED` → `assertTransition` → `FarmBenchError('LIMIT_REACHED')` covers all 8 transition helpers; `LIMIT_REACHED` is registered in `ERROR_CODES` (`core/errors.ts:31`).
+- `completeWorkOrder` is idempotent (`work-orders.ts:1568`) and the completion settlement loop runs only for orders advanced this tick, so re-settlement is structurally impossible (`scheduler/index.ts:2556-2700`).
+- `work-order-lifecycle-property.test.ts` exhaustively drives generated command streams and passes; `work-orders.test.ts` passes.
+- Probe `probe-settlement.seed1.ts` shows the order byte-identical across four further phase transitions, `progressPct: 100`, bindings released, and `WORK_ORDER_COMPLETE` emitted.
+

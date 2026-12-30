@@ -1,81 +1,37 @@
-# Stage 7 · Dressing yield
+# 07 — Dressing yield
 
-**Lens question:** under `--seed 1`, compare lots with different yields; the
-price gap must be real.
+Under `--seed 1`, compare lots with different yields; the price gap must be real.
 
-## What the code actually does
+## Source trace (`source-verified`)
 
-There is **no lot-carried dressing yield**. Dressing is a hard-coded share
-inside each sale handler, and there are three authorities:
+- [`MEAT_DRESSING_SHARE`](/workspace/farmer-bench/src/farmbench/engine/livestock-processing.ts:50): broiler 0.72, layer 0.70, feedlot 0.62, swine 0.74, sheep 0.50, dairy_cow 0.55, beef_cow_calf 0.60.
+- [`dressingShareFor`](/workspace/farmer-bench/src/farmbench/engine/livestock-processing.ts:79) returns the published share, 1 for a non-meat species.
+- [`carcassWeightLb`](/workspace/farmer-bench/src/farmbench/engine/livestock-processing.ts:61) converts live kg → lb × share.
+- Live consumers:
+  - [`livestockProductLotAmounts`](/workspace/farmer-bench/src/farmbench/engine/animal-enterprises.ts:202) — `quantity = headCount × carcassWeightLb`, then `valueCents = base × quantity × gradeMultiplier`.
+  - [`animal-care.ts:1440`](/workspace/farmer-bench/src/farmbench/tools/registry/animal-care.ts:1440) (`process_livestock`) passes `dressingShareFor(herd.speciesId)` for every meat lot.
+  - [`markets.ts:2185`](/workspace/farmer-bench/src/farmbench/tools/registry/markets.ts:2185) (`send_to_processing`) uses the same helper for `graded-carcass`, `pork`, `meat-chicken`.
+- **Sheep exception:** `send_to_processing` handles `species === 'sheep'` in a separate branch at [`markets.ts:2194`](/workspace/farmer-bench/src/farmbench/tools/registry/markets.ts:2194): `payoutPerHead = Math.round(20000 × gradeMultiplier(sheepGrade))`, `payoutBasis = "lamb cull value per head (B)"`. It does **not** apply the 50% dressing share or the catalog `lamb` price.
 
-| Outlet | Dressing share | Source |
-|--------|----------------|--------|
-| `process_livestock` → inventory lot | **none (1.00)** | animal-care.ts:1332-1340 → `livestockProductLotAmounts` (animal-enterprises.ts:160): `quantity = head × weightKg / KG_PER_LB`; `value = basePrice × quantity` |
-| Live auction book value | **0.74 for every species** | registry-livestock-depth.ts:162: `pricePerLb × weightLb × 0.74` |
-| `send_to_processing` | **0.62 feedlot, 0.74 swine, 0.72 broiler**; sheep flat 20,000 c/head; beef/dairy state cull quote | markets.ts:1686-1724 |
+## Seed-1 probe results (`runtime-probed`)
 
-All of these are inline numeric literals in tool handlers; none is exported,
-named, observed or stamped on a lot. In `src`, "dressing" appears only in
-comments and those payout-basis strings (markets.ts:1695/1700/1708,
-registry-livestock-depth.ts:140).
+`process_livestock` with 5 head at different live weights:
 
-Because the share is a constant per species, two lots of the same species cannot
-have different dressing yields - the only lot-to-lot price variation comes from
-weight and grade. The stage as written (compare lots with different yields)
-cannot be exercised; the meaningful comparison is across outlets.
+| Species / live weight | Dressed quantity | Grade | Lot value |
+|---|---|---|---|
+| sheep 60 kg | 331 lb (≈5 × 60 × 2.2046 × 0.50) | A | 59,580c |
+| sheep 100 kg | 551 lb (≈5 × 100 × 2.2046 × 0.50) | A | 99,180c |
+| swine 100 kg | 816 lb (≈5 × 100 × 2.2046 × 0.74) | B | 55,080c |
 
-## What is broken or missing
+The 60 → 100 kg live-weight gap produced 331 → 551 lb and 59,580 → 99,180c, a real price gap.
 
-### F-04 (high) · `process_livestock` mints carcass lots at full live weight
+`send_to_processing` on the same sheep species:
 
-`livestockProductLotAmounts` converts live kg to lb and multiplies by the
-catalog product price with no dressing share. For products whose catalog unit is
-carcass weight (`graded-carcass` 210 c/lb "Provisional carcass anchor",
-`meat-chicken` 130 c/lb "Broiler meat", `lamb` 180 c/lb) this overstates the lot
-by 1/dressing ≈ 35–61%.
+- 5 sheep: `payoutBasis: "lamb cull value per head (B)"`, `basePayoutCents: 90,000` (5 × 20,000 × 0.9), `carcassGrade: "B"`, `gradeMultiplier: 0.9`, `payoutCents: 91,171` with welfare/standing. No dressing-share or live-weight term appears.
+- 5 swine at 100 kg: `payoutBasis: "pork at 74% dressing per head (B)"`, `basePayoutCents: 55,620` — consistent with `process_livestock`'s 816 lb pork lot.
 
-Seed-1 probe (one 600 kg head, direct call of the exported helper):
+## Verdict
 
-```
-mint graded-carcass {"quantity":1323,"valueCents":277830}   processor 62%: 172225
-mint meat-chicken    {"quantity":1323,"valueCents":171990}   processor 62%: 106616
-mint lamb            {"quantity":1323,"valueCents":238140}   processor 62%: 147622
-mint pork            {"quantity":1323,"valueCents":99225}    processor 62%:  61509
-```
+**Dressing yield is real in `process_livestock` and the swine/broiler/feedlot processor path.** The sheep processor branch bypasses it entirely and settles a flat 20,000c/head cull value, so the same flock prices differently by outlet. The dressing shares are also not exposed in observation or any read tool, so an agent cannot quote a carcass before committing head.
 
-(`pork` is catalogued as "Pork (live)", so its 75 c/lb may legitimately be a live
-basis; `graded-carcass`, `meat-chicken` and `lamb` are carcass products.)
-The overvalued lot then settles through `sell_product`, where the grade haircut
-applies but the missing dressing does not: the minted value is the cap and the
-agent receives the overvaluation in cash.
-
-**Fix:** publish one `DRESSING_SHARE_BY_PRODUCT` table and use it in
-`livestockProductLotAmounts` (skip it for live-basis products such as pork) and
-in every processor/auction payout.
-
-### F-11 (medium) · Three dressing authorities, all unnamed magic numbers
-
-The same 600 kg feedlot is valued at:
-- `process_livestock`: 1323 lb × 210 = 277,830 c (no dressing);
-- auction: 1323 lb × 210 × 0.74 = 205,592 c;
-- processor: 1323 lb × 210 × 0.62 = 172,225 c.
-
-That is a 61% spread between the highest and lowest outlet for the same animal.
-The auction's flat 0.74 is also applied to layers and dairy cows, where it has no
-meaning, and the sheep processor is the only species with a flat per-head payout.
-
-**Fix:** define the shares once (per product/species), export them for the
-observation and the quote tools, and assert that every outlet uses the same
-value for the same product.
-
-## Evidence
-
-- `src/farmbench/engine/animal-enterprises.ts#livestockProductLotAmounts`,
-  `#KG_PER_LB`
-- `src/farmbench/tools/registry/animal-care.ts` (`process_livestock`, lines
-  1156-1524)
-- `src/farmbench/tools/registry/markets.ts` (`send_to_processing`, lines
-  1686-1724)
-- `src/farmbench/tools/livestock/registry-livestock-depth.ts#auctionBookValueCentsPerHead`
-- Probe: seed 1, `/tmp/opencode/probe-grade-tiers.ts` (arithmetic over the
-  exported helper with 600 kg and the catalog prices).
+Evidence class: `source-verified` + `runtime-probed` (fixed seed `1`).

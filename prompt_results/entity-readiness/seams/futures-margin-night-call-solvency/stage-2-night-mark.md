@@ -1,35 +1,44 @@
-# Stage 2: Night mark
+# Stage 2 — Night mark
 
-Verdict: **Pass (fully functional)** · Evidence class: **source-verified**
+Scope: the Night pass marks each futures position once with a deterministic
+engine mark, and settlement entries are posted once.
 
-## Complete seam trace
+## Result — Fully functional (`source-verified`)
 
-| Item | Current reality | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Public tool | `nightlyPositionMarks` read path surfaced via `get_futures_positions` / observation position book | `market-system.ts#nightlyPositionMarks:1947-1955`; `quotes.ts:680-718` | source-verified |
-| Handler | `markFuturesToMarket` writes `markCents`, `unrealizedCents`, `marginFloorCents` and `lastMarkYearIndex`/`lastMarkDay` once per position | `market-system.ts#markFuturesToMarket:1963-1985` | source-verified |
-| Mutation | Marks are state projections only — no cash posting at mark time | `market-system.ts:1970-1984` | source-verified |
-| Night caller | `createMarketSystem` Night branch calls `settleExpiredFutures` then `markFuturesToMarket` then `enforceFuturesMaintenance`, in that fixed order | `market-system.ts:548-558` (`:553-555`) | source-verified |
-| Observation | `futuresPositionMarks` reports one `{positionId, pnlCents, marginBalanceCents, marginFloorCents}` row per open position; `nightlyPositionMarks` combines futures + open options | `market-system.ts#futuresPositionMarks:1870-1884`, `#nightlyPositionMarks:1947-1955` | source-verified |
-| Ledger effect | **None at mark** — realized P&L is booked once at close/expiry by `futuresSettlementEntries`; mark and settlement cannot double-count | `market-system.ts:1957-1962`, `#futuresSettlementEntries:1180-1222` | source-verified |
-| Settlement caller | `settleExpiredFutures` posts once at stored expiry using the same term-structure mark, then removes the position; `close_position` posts once at voluntary close | `market-system.ts#settleExpiredFutures:1993-2098`; `markets.ts#close_position:1297-1379` | source-verified |
+## End-to-end trace
 
-## Evidence matrix
+| Element | Evidence |
+|---|---|
+| Public tool | `get_futures_positions` (`src/farmbench/tools/registry/quotes.ts:709-758`), `get_futures_curve` (`quotes.ts:174-206`) |
+| Handler | none needed to mark; the mark is a Night state write |
+| Mutation | `markFuturesToMarket` (`src/farmbench/engine/market-system.ts:2247`) writes `markCents`, `unrealizedCents`, `marginFloorCents`, `lastMarkYearIndex`, `lastMarkDay` for every position |
+| Night caller | `createMarketSystem` (`market-system.ts:571-579`): `settleExpiredFutures` → `markFuturesToMarket` → `enforceFuturesMaintenance` |
+| Mark authority | `futuresMarkPriceCents` — the same term-structure quote used at entry and close; `futuresMarkOf` (`market-system.ts:2136`) computes P&L and floor |
+| Observation | `get_futures_positions` recomputes mark/P&L from `futuresMarkPriceCents`; `Observation.sales.marketPositions` publishes `markCents`, `unrealizedCents`, `maintenanceFloorCents`, `equityCents`, `marginCallRisk` |
+| Ledger effect | none on the mark (memo only); `futuresSettlementEntries` run once at close/expiry/liquidation (see stage 4/5) |
+| Symbols | `markFuturesToMarket`, `futuresMarkOf`, `futuresMarkPriceCents`, `futuresSettlementEntries`, `settleExpiredFutures` |
+| Evidence class | `source-verified` |
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | Mark read via `get_futures_positions` and observation book (`quotes.ts:680-718`, `observe-views.ts:1368-1424`) |
-| Reachable | Pass | Night pass runs unconditionally when an open position exists (`market-system.ts:548-555`) |
-| Executed | Pass | One `markFuturesToMarket` call per Night, one row per position (`:554`, `:1970-1984`) |
-| Effective | Pass | Mark from `futuresMarkPriceCents` at the completed clock, same authority as entry/close/expiry (`market-system.ts#futuresMarkOf:1843-1867`) |
-| Observable | Pass | `nightlyPositionMarks`/`futuresPositionMarks` publish mark, P&L, margin and floor (`:1870-1884`) |
-| Settled | Pass | No cash at mark; single settlement posting at close/expiry (`:1957-1962`, `:2059-2064`) |
-| Repeatable | Pass | Expiry settlement removes positions before the next Night (`:2088-2097`); expiry and close cannot both fire |
+## Gate check
 
-## Trace and notes
+| Gate | Result |
+|---|---|
+| Exposed | Pass — `get_futures_positions` and the observation slice exist |
+| Reachable | Pass — mark runs unconditionally at every Night with a position |
+| Executed | Pass — exactly one `markFuturesToMarket` call per Night; positions are mapped once |
+| Effective | Pass — mark comes from `futuresMarkPriceCents`, never a caller amount |
+| Observable | Partial (cross-cutting `FMN-06`/`FMN-07`/`FMN-08`); the MARGIN_CALL notice carries the deadline and `deposit_futures_margin` |
+| Settled and durable | Pass — the mark is persisted; `settleExpiredFutures` removes expired positions before the mark/enforcement pass, so expiry and forced liquidation cannot double-post (`market-system.ts:2277-2360`) |
+| Repeatable | Pass — `FUTURES-EXPIRY:<id>` and `FUTURES-LIQUIDATION:<id>` once keys; removal prevents a second settlement |
 
-- Night order is hash-significant and explicit: `settleExpiredFutures` → `markFuturesToMarket` → `enforceFuturesMaintenance` → limit orders → option marks (`market-system.ts:553-558`). An expired position is settled and removed before it can be marked or margin-called again.
-- `futuresMarkOf` uses the stored expiry-based term structure; the Night mark equals the engine close on the expiry day, so the mark reconciles with the single close/expiry posting.
-- The mark is deterministic from state (crop, side, entry, quantity, market prices, year/day) with no caller amount.
+## Notes
 
-Findings: none.
+- `nightlyPositionMarks` (`market-system.ts:2231`) is documented in
+  `lat.md/finance.md` but has only test callers; the live equivalent is
+  `markFuturesToMarket` plus the two readouts (`FMN-11`).
+- Historical only: the older committed probe artifact
+  `prompt_results/agent-sales-readiness-v2/futures-margin-liquidation-farmer/probes/probe-futures-margin.seed1.out`
+  shows a deadline moving 7 → 8 on consecutive Nights (a prior re-arm defect).
+  The current code guards re-arming with
+  `if (position.marginCallDeadlineDay === undefined)`, so that specific defect
+  is not present in current source.

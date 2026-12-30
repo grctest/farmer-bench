@@ -1,41 +1,49 @@
-# Stage 2 — Install
+# 2 — Install
 
-**Stage verdict: Fully functional**
+**Stage verdict: Partially functional.**
 
-Gate: *Reachable + Executed + Observable/recoverable* — cash, power and documented prerequisites make each control installable; one unique control is written and one cost posts; duplicates reject specifically.
-
-## What the design says
-
-`lat.md/land-water.md#Farm security`: `installSecurityControl` buys one control at a farm site; powered controls require available power; `MAX_SECURITY_CONTROLS` caps retained records. `lat.md/invariants#Foundation and extra`: `assertSecurityState` validates bounded control records.
-
-## Complete trace
-
-| Element | Finding | Source symbol | Evidence class |
-|---|---|---|---|
-| Public tool | `install_security_control` (order 96.1, `M/A/E`), args `siteId`/`site_id`, `controlId`/`control_id`; `POWER_UNAVAILABLE` is mapped to `PRECONDITION_FAILED` with `enablingTool: refuel_generator`. | `src/farmbench/tools/registry/farm-security.ts#farmSecurityToolEntries` | source-verified |
-| Handler | Reads both arg spellings, validates `isSecurityControlId`, calls `installSecurityControl(state, siteId, controlId, state.clock)`. | `src/farmbench/tools/registry/farm-security.ts` (`invoke`) | source-verified |
-| Engine mutation | `installSecurityControl`: gates product, site (`isValidSecuritySite`: `yard` / structure / field / parcel), power, duplicate (`DUPLICATE_CONTROL`), cap (`RECORD_CAP_EXCEEDED`), funds (`INSUFFICIENT_FUNDS`); appends one `SecurityControlRecord` with unique id from `uniqueNoticeId('SEC-<site>-<control>', controls)`, `installedYearIndex/Day`, `conditionPct: 100`. | `src/farmbench/engine/farm-security.ts#installSecurityControl`, `#isValidSecuritySite`, `src/farmbench/core/ids.ts#uniqueNoticeId` | source-verified |
-| Ledger effect | `paySecurity` posts one balanced pair: debit `repairs`, credit `cash` for `profile.costCents`; `finance.cashCents` is reset to `accountBalanceCents(ledger, 'cash')`. | `src/farmbench/engine/farm-security.ts#paySecurity`, `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified |
-| Night caller | None — install is an instantaneous tool mutation, not a Night settlement. | — | source-verified |
-| Observation | `get_security_status` (order 96.5, `phase: '*'`, `readOnly`) → `securityStatusView` publishes each control's `label`, `coverage`, `powered`, `daysRemaining`, `conditionPct`. | `src/farmbench/engine/farm-security.ts#securityStatusView`, `#securityControlView` | source-verified |
-| Idempotence/gates | Duplicate same site + same control refuses before any cash move; `uniqueNoticeId` suffixes on collision; dispatch idempotency key binds tool name/args/phase/round so a reused `callId` cannot replay. | `src/farmbench/engine/farm-security.ts#installSecurityControl`, `lat.md/tools#Dispatcher sessions` | source-verified |
-| Invariants | Caps, unique ids, `isSecurityControlId`, site non-empty, `conditionPct` 0..100, `installedDay` 1..365. | `src/farmbench/engine/state/invariants-extra.ts#assertSecurityState` | source-verified |
-| Power prerequisite | `powerAvailable` returns `true` when the power seam is absent or grid is up; during an outage a generator must carry the installed load. | `src/farmbench/engine/power-system.ts#powerAvailable` | source-verified |
+`installSecurityControl` posts one priced control, records a unique id, and rejects a duplicate site/control pair cleanly — but an expired control still occupies the record and permanently blocks a repurchase (`F-S4`), and the generated provider schema publishes neither a required-argument list nor a control enum (`F-S6`).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Status |
-|---|---|---|---|
-| One cost per install, no double charge | `paySecurity` single post + `DUPLICATE_CONTROL` guard before post | source-verified | Pass |
-| Unique control id | `uniqueNoticeId` against existing `controls` | source-verified | Pass |
-| Duplicate install rejects specifically | `DUPLICATE_CONTROL` (tool returns it unchanged, status `rejected` via `toolStatusForCode`) | source-verified | Pass |
-| All four controls reachable | No scale gate; only cash + power + site; `powerAvailable` open at default opening (no power seam) | source-verified | Pass |
-| Cap bound | `MAX_SECURITY_CONTROLS` = 12 enforced in engine and invariant | source-verified | Pass |
-| F-S1 (prior finding) resolved | `DUPLICATE_CONTROL` branch at `installSecurityControl` | source-verified + historical | Resolved |
+| Gate | Public tool | Handler | Mutation | Night caller | Observation | Ledger effect | Exact source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|
+| Exposed | `install_security_control` | `farmSecurityToolEntries` (order 96.1, phase `M/A/E`) | — | — | tool schema via `exportToolSchemas` | — | `src/farmbench/tools/registry/farm-security.ts#farmSecurityToolEntries` | source-verified |
+| Reachable — site | same | `isValidSecuritySite` | none on refusal | — | `securityStatusView` | — | `src/farmbench/engine/farm-security.ts#isValidSecuritySite` | source-verified |
+| Reachable — power | same | `powerAvailable` | none on refusal | power Night seam | `securityStatusView.powered` | — | `src/farmbench/engine/power-system.ts#powerAvailable` | source-verified |
+| Reachable — cash | same | cash pre-check (`state.finance.cashCents < costCents`) | none on refusal | — | — | refusal leaves ledger untouched | `src/farmbench/engine/farm-security.ts#installSecurityControl` | source-verified |
+| Executed | same | `installSecurityControl` | appends one `SecurityControlRecord` at `conditionPct: 100` | none | `securityStatusView.controls` | debits `repairs`, credits `cash` via `paySecurity` | `installSecurityControl` + `paySecurity` | source-verified |
+| Observable | same | `securityStatusView` | none | — | per-control `daysRemaining`, `powered`, `conditionPct`, `coverage` | — | `src/farmbench/engine/farm-security.ts#securityControlView` | source-verified |
+| Recoverable — duplicate | same | `DUPLICATE_CONTROL` | none | — | refusal code | — | `installSecurityControl` (same site+control) | source-verified |
+| Recoverable — stale record | same | `DUPLICATE_CONTROL` also fires after persistence expiry | blocks re-buy | — | `daysRemaining: 0` | no new cost | `installSecurityControl` duplicate predicate | source-verified |
+| Settled | same | `paySecurity` → `postLedgerEntry` | state copy | — | — | one balanced entry; NAV cash falls by the control cost | `src/farmbench/engine/farm-security.ts#paySecurity` | source-verified |
+| Durable | same | `persistenceDays`/`conditionPct` | — | — | `daysRemaining` | — | `securityControlView` + `theftDeterrenceBreakdown` | source-verified |
 
-## Notes
+## Trace
 
-- Installing the same control *type* at a different site is intentionally allowed (the duplicate key is `siteId + controlId`), matching the "one control at a farm site" design. This is not a duplicate-install defect.
-- Powered controls (lighting, alarm) are refused while the grid is down with no capable generator; this is a documented prerequisite, not a reachability defect. `get_security_status` is phase `'*'`, so an agent can always confirm the powered flag before buying.
+1. **Registry.** `install_security_control` is declared in `farmSecurityToolEntries` with domain `operations`, phase `M/A/E`, and args `siteId`/`site_id` and `controlId`/`control_id`.
+2. **Handlers.** The wrapper runs `isSecurityControlId`, then `installSecurityControl(state, siteId, controlId, state.clock)`. `POWER_UNAVAILABLE` is remapped to `PRECONDITION_FAILED` with `reason` and `enablingTool: "refuel_generator"`.
+3. **Engine guards, in order.** unknown product → unknown site → power → duplicate (site+control) → 12-record cap → cash. Each returns a specific code (`UNKNOWN_PRODUCT`, `UNKNOWN_SITE`, `POWER_UNAVAILABLE`, `DUPLICATE_CONTROL`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`).
+4. **Mutation.** One `SecurityControlRecord` is appended with `installedYearIndex`/`installedDay` from the clock, `conditionPct: 100`, and id from `uniqueNoticeId('SEC-<site>-<control>', controls)`.
+5. **Ledger.** `paySecurity` posts `repairs` debit / `cash` credit for `profile.costCents` and recomputes `finance.cashCents` from the ledger. There is no once-key guard, but the duplicate guard prevents a second identical purchase for the same site+control.
+6. **Night.** No Night caller. The security state is validated by `assertSecurityState` on the invariant sweep.
+7. **Observation.** `securityStatusView` projects each control with label, coverage, power requirement, powered state, persistence, `daysRemaining` and `conditionPct`; `projectAssetWatch`/`observe-views` also renders the perimeter read.
 
-Back to the [index](README.md).
+## Gate results
+
+- **Exposed — partial.** Tool exists with a generated closed schema; the schema has no `required` list and no `control_id` enum (`F-S6`).
+- **Reachable — yes.** Starting cash 10,000,000c covers every control price; `powerAvailable` is true when the power seam is absent or the grid is up.
+- **Executed — yes.** One record per action and one cost posting.
+- **Observable — yes.** Duplicate rejection is specific (`DUPLICATE_CONTROL`).
+- **Settled — yes** (cost is expensed, not capitalised; see stage 5 for NAV).
+- **Repeatable — no.** A control installed in year 9 day 10 is expired at year 10 day 11 (`elapsed > persistenceDays`), is skipped by `theftDeterrenceBreakdown`, but is never removed. Re-installing the same site+control returns `DUPLICATE_CONTROL` forever and consumes one of the 12 record slots (`F-S4`).
+
+## Findings
+
+- **F-S4 (Medium)** — expired controls are never pruned and block repurchase.
+- **F-S6 (Medium)** — generated provider schema is incomplete for the install tool.
+
+## Regression scenarios
+
+- **Positive:** with cash ≥ 180,000c and power available, `install_security_control` at `yard` with `lighting` returns `OK`, cash falls by 180,000c, and `get_security_status` shows one control with `daysRemaining: 365`.
+- **Negative:** repeating the same site+control returns `DUPLICATE_CONTROL` and files neither a second record nor a second ledger entry; after advancing past `installedDay + 365` the repurchase should return `OK` once `F-S4` is fixed (today it does not).

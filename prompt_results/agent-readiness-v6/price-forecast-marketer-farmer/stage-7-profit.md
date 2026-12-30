@@ -1,53 +1,64 @@
 # Stage 7 — Profit
 
-**Stage verdict: Not verifiable (source-derived upper bound: at best break-even).**
+Goal: reconcile information spend, forecast/plan records, actual sale price, freight/queue/dockage, receivables, cash and NAV across accurate, inaccurate and no-information controls; separate timing support from persona economics.
 
-The accounting loop is live and durable: information spend, freight, queue, dockage, penalties, receivables, cash and NAV all post through the ledger and are read by scoring. But the persona's specific claim — that *forecast accuracy* produces profit through report-day timing — has no measurement lane, and its only live price-information seam saturates at +1% regardless of accuracy. [source-verified / source-verified (arithmetic)]
+## Gate summary
 
-## Evidence matrix
-
-| Gate | Evidence | Source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | No single "profit" tool; reconciliation is across `get_value_of_information`, `get_forecast_calibration`, `get_marketing_plan`, `get_market_prices`, `get_observation`, `get_balance_sheet`, `get_cash_flow_statement`. All registered once and provider-visible. | `registry/info-value.ts`, `registry/info-economy.ts`, `registry/observe.ts`, `registry/finance-tax.ts` | source-verified |
-| Reachable | All read tools phase `'*'`; balance-sheet/cash-flow reads available in M/A/E via `finance-tax.ts` orders 26–27. | `tool-catalog.md#Money and risk`; `registry.ts#availableToolsForState` | source-verified |
-| Executed | Information spend posts `professional_fees`/`cash` (advice), `equipment`/`cash` (sensors) and expense cash debits (subscriptions); sale posts `crop_sales`/`cash`; freight, dock, queue and penalties debit `marketing`/credit `cash`; collections and receivables post once. | `info-advice.ts#628–647`; `info-economy.ts#393–398,554–558`; `markets-tool-sell-spot.ts#786–848`; `logistics.ts#1230–1246`; `engine/marketing-contracts.ts#323,832` | source-verified |
-| Effective | `scoreFarmRun` recomputes NAV from posted balances and asset pricers; `bankruptcyReason` is authoritative; forced/holding basis selected from outcome. | `engine/scoring.ts#1291–1345`; `engine/finance.ts`/`engine/ledger.ts` | source-verified |
-| Observable | `get_value_of_information.forecastCalibration` exposes MAE/RMSE/bias and a read-only `actual` price for the latest elapsed price forecast; `get_marketing_plan` exposes the coherence grade; `get_observation` exposes forecast count/spread and opportunities. | `info-value.ts#151–172`; `engine/observe.ts#4264–4272` | source-verified |
-| Settled/durable | Double-entry ledger rejects unbalanced postings; `postCappedLiabilityOnce`, `payOrAccrue` style guards and once keys prevent duplicate settlement; snapshot hashes rederive state. | `engine/ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`; `lat.md/finance#Once-only settlement keys` | source-verified |
-| Repeatable/economical | A correct agent can repeat spot/elevator sales each season, and rejection paths are non-destructive. **No fixed-seed lane measures accurate vs inaccurate forecasts sold on a report day**; the named persona lane is a proxy that injects a caller-valued lot and calls only `end_phase`. | `validity/persona-lanes.ts#63–170,226–230`; `validity/runtime-reprobe.ts#13–50,66` | source-verified |
-
-## Profit reconciliation (what actually changes NAV)
-
-| Component | Source-derived effect | Evidence class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Market terminal | −12,000c cash; NAV adds back catalog cost via `sensorCapitalCents` (net ≈ 0 NAV, cash spent) | source-verified |
-| `market_news` subscription | −24,000c cash, no residual NAV; waives $500 analyst visit, reduces lag 1 day, 0.65 multiplier | source-verified |
-| Price advice visit | −50,000c unless covered (then 0); posts `professional_fees`/`cash`; stages signal | source-verified |
-| Forecast submission | No cash, no ledger, no NAV effect; only descriptive calibration | source-verified |
-| Marketing plan | No cash, no ledger, no NAV effect | source-verified |
-| Report-day step | Up to ±180 bps on corn/soy/wheat quote; decays ~12%/day; indirectly changes sale cash | source-verified (arithmetic) |
-| Advice price signal | Engine quote × bounded multiplier, cap 100 bps (1%); only live "information moves price" seam | source-verified |
-| Spot sale | `crop_sales` income, `cash` debit/credit, lot consumed, freight/spread/dock/queue debited to `marketing` | source-verified |
-| Elevator sale | Scale ticket, drying, shrink, grade/mycotoxin dockage, freight, once-only settlement | source-verified |
-| Forward sale | Delivery penalties, receivables, collection/haircut, standing | source-verified |
-| NAV | `scoreFarmRun` over holding/forced basis; all info spend is a real cost | source-verified |
+| Exposed | pass | Accounting views are public: `get_balance_sheet`, `get_cash_flow_statement`, `get_nav_breakdown`, observation ledger/cash, `get_forecast_calibration`, `get_marketing_plan`. `source-verified`. |
+| Reachable | pass | all require no prerequisites; `get_nav_breakdown` and reports are phase-free reads. `source-verified`. |
+| Executed | pass (source path) | every cash movement goes through `postLedgerEntry`; NAV goes through `computeNav`; final score through `scoreFarmRun`. `source-verified`. |
+| Effective | pass | information spend hits cash and expense accounts; sales credit `crop_sales` and debit cash/receivables; fees debit `storage`/`marketing`; receivables collect via `settleDueCollections`; sensor cost is capitalised into the `sensors` NAV bucket. `source-verified`. |
+| Observable / recoverable | pass | ledger memos name the source/signal/ticket; `buildObservation` exposes cash, ledger, payable wall; `get_nav_breakdown` shows buckets; `get_forecast_calibration` exposes accuracy separately. `source-verified`. |
+| Settled / durable | pass | postings use stable once keys (`DEFERRED-PAY:<id>`, `elevatorSettlementTicketId`), ledger balance invariant; NAV is recomputed from state, not a counter. `source-verified`. |
+| Repeatable / economical | **not verifiable** | no fixed-seed 365-day run; `scoreFarmRun` has no forecast-accuracy reward; the accurate/inaccurate/no-info control is not modelled in any lane (PFM-02, PFM-08). |
 
-## Source-derived economic bound (not runtime-probed)
+## Trace / reconciliation
 
-Opening: 40 acres, corn base 500c/bu, reference ~180 bu/ac → ≈ 7,200 bu potential sale (APH basis; no claim about realized yield). [source-verified (arithmetic)]
+| Money item | Authoritative source | Ledger posting | Evidence |
+|---|---|---|---|
+| Advice purchase | `get_advice` → `visitCostCents` (after subscription waiver) | `professional_fees` debit / `cash` credit; owner hours charged | source-verified |
+| Sensor purchase | `buy_sensor` → catalog `costCents × quantity` | `equipment` debit / `cash` credit; sensor becomes a `sensors` NAV asset at catalog cost until lifetime expiry (`sensorCapitalCents`) | source-verified |
+| Subscription purchase | `subscribe` → catalog `costCents` (365-day term) | `professional_fees` debit / `cash` credit; no refund on cancel | source-verified |
+| Spot sale | `sell_spot` → `sellSpotLot` engine quote (grade, standing, advice ±1%) | `cash` (or `receivables`) debit net revenue; `storage` debit drying; `crop_sales` credit gross; `marketing` debit friction and queue idle | source-verified |
+| Spot delivery miss | `applyDeliveryWindowMisses` at Night | `marketing` loss / `cash` credit 8 c/bu (`DELIVERY_MISS_PENALTY_CENTS_PER_BU`), standing docked | source-verified |
+| Elevator settlement | `settle_elevator` → `destinationRealizedPriceCents`, ticket + `settlementCashReconciliation` | balanced ledger; reconciles advertised ticket net to posted cash or returns `SETTLEMENT_RECONCILIATION_FAILED` | source-verified |
+| Forward contract delivery | `settleDueForwardContracts` at Night | `cash`/`receivables` vs `crop_sales` and buyback/fee postings; shortfall penalty; deferred-pay receivable collected later | source-verified |
+| Direct sale | `sell_direct` → `directSalePriceCents`, `directLabourCostCents` | channel proceeds to cash, labour to expense; standing adjusted | source-verified |
+| Receivables collection | `settleDueCollections` | `cash` debit / `receivables` credit | source-verified |
 
-- `market_analyst` accuracy 0.6, bias +0.10 (`engine/info-network.ts#113–121`). With market terminal (0.7) + `market_news` (0.65) + `adviceQualityMultiplier` = (0.6−0.1)×1 = 0.5, `fidelityMultiplier = max(0.15, 0.7×0.65×0.5) = 0.2275`; `stalenessMultiplier = 1` after the 1-day lag reduction. `adviceObservation` value ≈ truth×(1.10 ± 0.4×0.2275) = truth×[1.009, 1.191]. `adviceBoundedMultiplier` clamps drift to the published +100 bps cap (`engine/market-advice.ts#533–555`). **Every delivered price signal therefore pushes the sale price to +1%, independent of forecast accuracy.** [source-verified (arithmetic)]
-- Maximum advice gain on 7,200 bu at 500c/bu ≈ 7,200 × 5c = 36,000c = $360. Information bundle cost = 12,000c + 24,000c = 36,000c = $360 (analyst visit waived). **Upper bound is exactly break-even; any yield shortfall, missed sale, extra visit or non-price topic makes it negative.** [source-verified (arithmetic)]
-- The report-day step (≤1.8%) is observable from `get_market_prices` by any agent and is not caused by this persona's information purchase, so it cannot be counted as a forecast-driven edge. [source-verified]
-- Without the bundle, a single analyst visit costs $500 against the same ≤$360 gain. [source-verified (arithmetic)]
+### NAV and scoring
 
-This bound is **not** a runtime result and is not a claim that seed 1 or a generic reference run is profitable. It shows only that, on the shipped opening and published constants, the information-to-timing path has no positive accuracy-dependent margin.
+- `src/farmbench/engine/scoring.ts#computeNav` = `cash + inventory + machinery + structures + livestock + apiary + growingCrops + perennialStands + land + receivables + prepaidExpenses + coopEquity + automationAssets + sensors + waterRights + margin + ecosystemCredits + environmentalQuality + npcCapacityAdjustment + certificationNavCents − debts` (per `navCore`/`navAssetTotalCents`).
+- `src/farmbench/engine/scoring.ts#scoreFarmRun` computes opening and terminal holding and forced-liquidation bases; `profitCents = terminal.total - opening.total`; bankruptcy overrides outcome to `bankrupt`/forced basis.
+- Liabilities (`operating_line`, `term_loan`, `accounts_payable`) reduce NAV via `navCore`.
+- The information spend therefore shows up as: cash down (professional fees, subscriptions), sensor asset up (sensor cost), and no change from forecast/plan records.
+- **Forecast accuracy is absent from NAV and profit.** `forecastCalibrationReport` is not imported by `scoring.ts`. Marketing-plan coherence is not imported by `scoring.ts`.
 
-## Findings in this stage
+### Accurate vs inaccurate vs no-information controls
 
-- **PFM-08 (High)** — no accurate-vs-inaccurate report-day lane. See `findings-and-fixes.md`.
-- **PFM-10 (High)** — calibration is descriptive only (cross-stage).
-- **PFM-11 (High)** — plan grade ignores outcome (cross-stage).
-- **PFM-12 (High)** — bias-saturated advice cap and at-best break-even economics.
-- **PFM-14 (Medium)** — runtime probe seams never touch the persona path.
-- **PFM-17 (Low)** — persona lane horizon is 90 days, not the 365-day horizon claimed in its comment.
+- There is no built-in control lane. A source search of `forecastCalibrationReport` yields only `info-economy.ts`, `info-value.ts`, `persona-lanes.ts` (text label only) and tests. `forecast.forecastCalibrationReport` is **not** a settlement input.
+- `persona-lanes.ts` defines `v6-price-forecast-timing-farmer` as a **proxy** (`proxy: true`): `transform` seeds a `CF-PERSONA-LOT` with `valueCents` 150,000 (careful) vs 20,000 (control); `steps` is a single `end_phase`. It does not submit forecasts, enable/step report days, or sell on a report day. So the persona's claimed accuracy edge is not measured.
+- The only information→settlement bridge is `adviceSalePriceMultiplier` in `sell_spot`: a delivered `price` signal moves the engine quote toward the signal but is capped at 100 bps (`ADVICE_SALE_PRICE_CAP_BPS`). That is timing support, not forecast accuracy.
+
+## Gaps / notes
+
+- **PFM-02 (High, open):** accuracy is a purely descriptive score; high accuracy yields no cash, terms or NAV benefit. This is the central economic defect for this persona (source-verified impossibility of the claimed edge).
+- **PFM-08 (High, open):** no fixed-seed lane compares accurate vs inaccurate forecasts sold on a report day. The only persona lane is a proxy lot-value seed.
+- `sensorCapitalCents` capitalises sensors at cost until lifetime expiry, so sensor purchases are near NAV-neutral at purchase and then expire — they reduce liquidity but do not register a loss while active.
+- The persona cannot monetise forecast accuracy via forward contracts, basis signals, HTA or min-price, because those read only `adviceBasisLockDecision`/`adviceHtaDecision` (paid advice), never `forecastCalibrationReport`.
+- Economic viability conclusion: **not verifiable** from source alone; source shows no forecast-accuracy payoff.
+
+## Evidence matrix summary
+
+| Sub-check | Result | Class |
+|---|---|---|
+| Information spend is posted and priced | yes (`professional_fees`, `equipment`) | source-verified |
+| Sale price / fees / queue / dockage reconcile to ledger | yes (settlement ticket reconciliation) | source-verified |
+| Receivables created and collected | yes (`settleDueCollections`) | source-verified |
+| NAV includes cash, inventory, receivables, sensors, debt | yes (`computeNav`) | source-verified |
+| Forecast accuracy affects profit/NAV | **no** (PFM-02) | source-verified |
+| Accurate vs inaccurate vs no-info control exists | **no** (PFM-08) | source-verified |
+| 365-day fixed-seed result | not run | — |
+

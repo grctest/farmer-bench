@@ -1,44 +1,62 @@
-# Stage 8: Observation and alerts
+# 8. Observation and alerts
 
-**Stage verdict: Partially functional** — evidence class **source-verified** (no runtime probe was performed).
+## Scope
+
+Verify `get_infrastructure_status`, `buildObservation` and the
+inspection/failure alerts disclose each pump's condition, due day, overdue days
+and failed state, and the next enabling tool (`inspect_infrastructure_asset`,
+`repair_infrastructure_asset`, a `construct` work order); hidden due dates are
+agent friction.
+
+## Verdict
+
+**Partially functional.** `get_infrastructure_status` exposes condition, due
+day, overdue days, failed, service factor and enabling tool; the observation
+carries the same asset rows plus the unified `assetWatch` with
+`overdueDays`/`enablingTool`; due and failure notices carry enabling tools.
+Defects: the status tool's `daysUntilDue` is naive and clamps to 0 (PUMP-07);
+the observation `assets` rows omit `overdueDays`/`repairCostCents`; a healthy
+pump watch row points at `get_water_status`, which exposes no pump state
+(PUMP-09).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `get_infrastructure_status` and the observation asset watch are provider-visible, registered once |
-| Reachable | PASS | status tool `phase:'*'`; observation built every `buildObservation` call |
-| Executed | PASS | both read the same persisted asset records |
-| Effective | PARTIAL | status tool discloses the full pump row; `AssetWatchView` omits due day/overdue/service detail (`PU-STATUS-FIELD-PARITY`) |
-| Observable and recoverable | PARTIAL | alerts carry `enablingTool`, but the watch does not show the 110-day due clock without an extra status call |
-| Settled and durable | PASS | read-only projections; no state mutation |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| `get_infrastructure_status` rows | pass | source-verified | spreads the asset + `overdueDays`, `daysUntilDue`, `enablingTool`, `serviceFactor`, `serviceAvailable`, `waterServiceAvailable` (`registry/infrastructure.ts` 446–501) |
+| `enablingTool` selection | pass | source-verified | failed → `repair_infrastructure_asset`; overdue → `inspect_infrastructure_asset`; else `null` (458–463) |
+| Status countdown | **fail** | source-verified | `daysUntilDue: Math.max(0, asset.dueDay - state.clock.day)` is naive (459) (PUMP-07) |
+| `buildObservation` asset rows | partial | source-verified | `observation.infrastructure.assets` exposes `id`, `kind`, `conditionPct`, `dueDay`, `daysUntilDue`, `failed`, `floodProtected` (`observe-views.ts` 4099–4110); omits `overdueDays`, `repairCostCents`, `enablingTool` |
+| `assetWatch` row | pass | source-verified | `projectAssetWatch` publishes kind/condition/serviceState/enablingTool/affects/dueDay/overdueDays/daysUntilDue/repairCostCents (`observe-views.ts` 3644–3820) |
+| Healthy pump status target | **fail** | source-verified | `STATUS_TOOL_BY_WATCH_KIND.pump = 'get_water_status'` (`observe-views.ts` 3610–3619); that tool exposes no pump condition/due/status (PUMP-09) |
+| Due notice | pass | source-verified | `advanceInfrastructureNight` emits `INFRASTRUCTURE_INSPECTION_DUE` with `enablingTool: 'inspect_infrastructure_asset'` (3495–3510) |
+| Failure notice | pass | source-verified | `INFRASTRUCTURE_FAILED` + `INFRASTRUCTURE_FAILED_PUMP` with `failedAssetIds` and `enablingTool: 'repair_infrastructure_asset'` (3511–3542) |
+| Notice → alert tool mapping | pass | source-verified | `noticeEnablingTool` preserves `notice.enablingTool` (`observe-alerts.ts` 5927–5950); actionable notices retain it (`observe-views.ts` 7749–7768) |
+| Overdue state visible | pass | source-verified | `assetWatch.overdueDays` and `get_infrastructure_status.overdueDays` are both populated |
+| Hidden due date | none | source-verified | due day appears in asset rows and asset watch; due notice is pushed |
 
 ## Complete trace
 
-- **Public tool / action + schema:** `get_infrastructure_status` (`phase:'*'`, read-only, closed empty schema) in `src/farmbench/tools/registry/infrastructure.ts#...` (lines 415–470); `observe` tool calls `buildObservation`.
-- **Availability predicate:** none — available in every phase.
-- **Handler:** status tool maps every asset to a full row (§1); observation's `buildObservation` (`src/farmbench/engine/observe.ts#4013`) assembles `assetWatch: projectAssetWatch(state)` (`observe-views.ts#2800`) and merged alerts (`observe.ts#4679`).
-- **Engine mutation:** none (read-only).
-- **Scheduler/Night caller:** Night emits `INFRASTRUCTURE_FAILED`, `INFRASTRUCTURE_INSPECTION_DUE`, kind-specific failure and `PUMP_DEPENDENT_ORDER_BLOCKED` notices; `noticeEnablingTool` (`observe-alerts.ts#4567–4580`) honours `notice.enablingTool` first, then the code map where `INFRASTRUCTURE_FAILED → repair_infrastructure_asset` (line 4446), then sales hints.
-- **Persisted state and invariants:** observations are projections of persisted rows; no write.
-- **Observation/alert:** `get_infrastructure_status` discloses `conditionPct`, `dueDay`, `overdueDays`, `daysUntilDue`, `failed`, `enablingTool`, `serviceFactor`, `serviceAvailable`, `waterServiceAvailable` (pump/well), plus field blocking codes. `AssetWatchView` (observe.ts#2662–2670) exposes only `assetId`, `kind`, `condition`, `serviceState`, `affects`, `enablingTool`, `pausedWorkOrderIds`, with `enablingTool` chosen as repair/inspect/ok by failed/overdue/degraded state (`observe-views.ts#2588–2613`). Rows and paused-id lists are capped (`MAX_ASSET_WATCH_ROWS`, `MAX_ASSET_WATCH_PAUSED_ORDERS`).
-- **Ledger/NAV settlement:** none.
-- **Exact source symbols:** `get_infrastructure_status` handler, `buildObservation`, `projectAssetWatch`, `AssetWatchView`, `noticeEnablingTool`, `mappedNoticeTool`.
-- **Evidence class:** source-verified.
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tool/action | `get_infrastructure_status` (phase `*`, order 59.94), `get_observation` (infrastructure view), notices/opportunities | source-verified |
+| Exact schema | read-only, generated identity/fallback schema | source-verified |
+| Availability predicate | phase `*`; no prerequisite | source-verified |
+| Dispatcher | status handler is read-only; observation is built by the tick system and by `get_observation` | source-verified |
+| Handler | `registry/infrastructure.ts` 446–501; `observe.ts#buildObservation` (5509, infrastructure at 6488) → `observe-views.ts#projectInfrastructureView` (6968) | source-verified |
+| Engine mutation | none (read-only) | source-verified |
+| Scheduler/Night caller | `advanceInfrastructureNight` writes notices; `observation` tick system rebuilds the view | source-verified |
+| Persisted state & invariants | reads `extendedSystems.infrastructure.assets` and `state.notices`; no write | source-verified |
+| Observation/alert | `assets`, `assetWatch`, `notices` with enabling tools; `INFRASTRUCTURE_INSPECTION_DUE`/`INFRASTRUCTURE_FAILED*` | source-verified |
+| Ledger/NAV settlement | not applicable (read-only) | source-verified |
+| Exact source symbols | `buildObservation`, `projectAssetWatch`, `projectInfrastructureView`, `infrastructureOverdueDays`, `infrastructureDaysUntilDue` | source-verified |
 
-## Entity-specific checks
+## Notes
 
-- Inspection/failure notices disclose state and the next enabling tool (`inspect_infrastructure_asset` / `repair_infrastructure_asset`) and are surfaced in the alert slice with `notice.enablingTool` preserved.
-- The watch does not publish `dueDay`/`overdueDays`/`daysUntilDue`/`serviceFactor` for the pump, so an agent that does not call the status tool cannot see the 110-day clock. This is the sole stage gap.
-- Capped projections are bounded and read-only; no hidden state is written.
+- `observation.infrastructure.assets` uses the year-aware
+  `infrastructureDaysUntilDue`, while `get_infrastructure_status` uses the naive
+  day-of-year subtraction — the two readouts disagree (PUMP-07).
+- The `construct` enabling path is not discoverable from the pump row; the
+  watch row's `enablingTool` names `repair_infrastructure_asset` /
+  `inspect_infrastructure_asset` only.
 
-## Findings
-
-- `PU-STATUS-FIELD-PARITY` **Low** — observation asset rows carry fewer fields than `get_infrastructure_status`. Exact fix and regression scenarios in [findings-and-fixes.md](findings-and-fixes.md).
-
-## Resolved since prior audit
-
-- Re-verified: `observe-views.ts#noticeEnablingTool` honours `notice.enablingTool` (the prior "honours enablingTool" resolution holds). The `AssetWatchView` field-parity gap remains open and is re-reported with the same finding ID.
-
-Back to the [pack index](../README.md).

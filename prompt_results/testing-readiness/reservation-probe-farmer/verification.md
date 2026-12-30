@@ -1,28 +1,77 @@
-# Verification - reservation-probe farmer
+# Verification
 
-## Verified
+Runtime and static verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+Runtime probes used Bun 1.5.0 with `createRun({ seed: '1' })`, `createSession` and `invokeTool`.
 
-- Source: `engine/negotiation.ts`, `tools/registry/advanced-systems-negotiation.ts`,
-  `tools/registry/advanced-systems.ts`, `tools/registry/leases.ts`,
-  `tools/tool-codes.ts`, `engine/state/advanced-systems-state.ts`.
-- Runtime, seed 1, play CLI:
-  - opened a `neg-buyer-standard` output/corn session with caller
-    `fairPriceCents: 1`, `reserve: 0`, `relationshipScore: 100`,
-    `counterpartyId: elevator` -> engine fair price 460, score 50, all four echoed in
-    `ignoredArgs`;
-  - four offers 600/590/580/570 -> three `COUNTERED` (counteroffers 453, 454, 454;
-    relationship score 52/54/56) then `REFUSED`;
-  - public session carried `markCents` and `acceptedBand` and no reservation.
+## Source symbol anchors
 
-## Not verified
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/tools/registry/advanced-systems-negotiation.ts#publicNegotiationSessions` | yes | yes (line 13) | yes | 6 |
+| `src/farmbench/engine/negotiation.ts#seededReservationPriceCents` | yes | yes (line 207) | yes | 5 |
+| `src/farmbench/engine/negotiation.ts#negotiatedSalePriceWithinBand` | yes | yes (line 148) | yes | 3 |
+| `src/farmbench/engine/negotiation.ts#counterpartyKind` | yes | yes (line 33) | yes | 47 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes (line 5509) | yes | 50 |
 
-- No accepted session was settled, so the 0.5x-2x band refusal was not exercised on a
-  real lot (it needs output inventory and an accepted session). Source-verified only.
-- Reopen reseeding was read in source, not probed across days.
-- No live model provider was invoked.
+## Additional live path anchors
 
-## Commands used
+| Anchor | Purpose | Observed |
+|---|---|---|
+| `src/farmbench/engine/negotiation.ts#negotiatedSaleBand` | published 0.5×–2× band (line 132) | returns `{230, 920, 0.5, 2}` at mark 460 |
+| `src/farmbench/engine/negotiation.ts#createNegotiationSession` | persists seeded reservation (line 373) | writes `fairPriceCents`, `runSeed`, `reservationPriceCents` |
+| `src/farmbench/engine/negotiation.ts#submitNegotiationOffer` | offer/accept/counter logic (line 463) | uses persisted `fairPriceCents`, ignores caller argument |
+| `src/farmbench/engine/negotiation.ts#reopenNegotiationSession` | day re-anchoring (line 612) | day-2 reopen reseeds reservation `416` → `396` |
+| `src/farmbench/tools/registry/advanced-systems.ts#settleNegotiatedSaleTool` | settlement gate (line 619) | band check at lines 773–797; returns `VALIDATION_ERROR` |
+| `src/farmbench/tools/tool-codes.ts#PRICE_OUT_OF_BAND` | registered handler/domain code | present at lines 376 and 938; zero emitters in `src/farmbench` |
+| `src/farmbench/tools/registry/advanced-systems.ts#openNegotiationTool` | open handler (line 391) | ignores caller `fairPriceCents`/`relationshipScore`/`reserve` |
 
-```
-bun src/farmbench/cli.ts play --seed 1 --max-tool-names 1 --script /tmp/opencode/negotiation-probe.txt
-```
+## Source files cited
+
+- `src/farmbench/engine/negotiation.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/observe-alerts.ts` — present (negotiation expiry alert only)
+- `src/farmbench/tools/registry/advanced-systems.ts` — present
+- `src/farmbench/tools/registry/advanced-systems-negotiation.ts` — present
+- `src/farmbench/tools/registry/consultation.ts` — present
+- `src/farmbench/tools/tool-codes.ts` — present
+
+## lat.md references
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-domains.md#Negotiation session redaction` | yes (line 83) |
+| `lat.md/enterprise-economics.md#Options and negotiation` | yes (line 45) |
+| `lat.md/information-programs.md#Professional consultations` | yes (line 67) |
+| `lat.md/providers.md#Fidelity and perturbation` | yes (line 59) |
+| `lat.md/error-model.md#Tool result codes` | yes (line 17) |
+
+## Runtime probes executed
+
+1. Projection probe: `open_negotiation` with caller-overridden `fairPriceCents`,
+   `relationshipScore`, `reserve`, `bidSpreadFraction`; compared raw state session against
+   `get_negotiation_status`, `make_negotiation_offer`, `withdraw_negotiation` and
+   `get_observation` for secret keys/values.
+2. Seeding probe: `seededReservationPriceCents` across seeds/days/profiles; engine recomputation of
+   the stored session `reservationPriceCents`; caller-tampered offer counterquote comparison.
+3. Band probe: 0.1× and 10× mark offers; boundary truth table for `negotiatedSalePriceWithinBand`;
+   crafted accepted 10× settlement; 0.5× in-band settlement; cash/ledger/NAV comparison.
+4. Conflict probe: `counterpartyKind` canonical id map; caller spoof of `counterpartyKind` and
+   `counterpartyId`; agronomist consultation request and status conflict fields.
+5. Inference probe: full counter-quote schedule and linear extrapolation against the hidden
+   reservation; day-2 reopen; recursive exact-number scan of observation/offer/status payloads.
+6. Existing regression suites as corroboration:
+   `bun test tests/unit/engine/negotiation-options-marketing.test.ts
+   tests/unit/engine/enh-negotiation-persisted-price.test.ts
+   tests/unit/engine/wave4-negotiation-options-roll.test.ts` → 16 pass, 0 fail.
+
+No live model provider was called. Probe scripts were written under `/tmp`, not in the repository.
+
+## Summary
+
+- Anchors checked: 5 (plus 7 supporting path anchors)
+- Missing anchors: 0
+- Zero-caller anchors: 0
+- Unexported anchors: 0
+- lat.md references unresolved: 0
+- High-severity findings: 0
+- Low-severity findings: 1 (generic rejection code, see `findings-and-fixes.md`)

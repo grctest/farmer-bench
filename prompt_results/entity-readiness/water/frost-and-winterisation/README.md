@@ -1,34 +1,41 @@
-# Frost protection, winterisation and burst pipe — individual-entity audit
+# Frost protection, winterisation and burst pipe — FarmBench entity audit
 
-Prompt: `prompts/plan-prompt/water-05-frost-and-winterisation.md`. Re-run against the **current** source tree at `/workspace/farmer-bench` (no commit hash assumed; all claims re-derived from current files). Prior report files in this folder were treated as historical leads only.
+Source-derived audit of the single cold-season hazard entity
+(`frostPlantingGate`, `frostProtectionOutcome`, winterisation deadline 280,
+`burstPipeOutcome`) against `prompts/plan-prompt/water-05-frost-and-winterisation.md`.
 
-## Overall verdict
+Re-derived from the current tree on 2026-12-29. No runtime probe was run.
 
-| Axis | Verdict |
-|---|---|
-| **Overall** | **Partially functional** |
-| Technical support | **Partially functional** — the whole cold-season hazard loop exists as persisted, dated state with live callers: the ≤0 °C stand-failure risk at planting, the 18,000¢ priced frost lift that reaches the crop-kill gate, the day-280 winterisation deadline and 6,000¢ close-out, the 65,000¢ burst bill and 21-day physical irrigation gate, and the `repair_burst_pipe` recovery are all source-verified. Three material observability/helper defects remain (FW-01, FW-05, FW-06). |
-| Economic viability | **Not verifiable** — no authorized fixed-seed dispatcher probe was run, so no runtime cash/NAV/365-day terminal result is claimed. The published arithmetic is internally coherent (6,000¢ winterise + 18,000¢ frost vs 65,000¢ burst) but that is source-derived pricing, not an observed profitable season. |
+## Verdict
 
-## Persona record (fixed, no probe)
+**Partially functional.**
 
-- **Seed**: `1` (fixed, recorded for reproducibility; not executed)
-- **Ruleset**: default / standard
-- **Opening scenario**: `standard` 365-day farm
-- **Horizon**: one crop year, 365 days, 4 phases/day (1,460 ticks)
-- **Runtime**: **not re-probed** — no fixed-seed dispatcher probe was authorized; all evidence is static source/symbol evidence.
+- Technical support: **strong, source-verified** for the core hazard chain. Every
+  named constant, gate, seed roll, price, deadline, repair path, alert field and
+  NAV contributor exists with a live caller; two year-boundary/observation defects
+  remain (see findings).
+- Economic result: **not established.** No fixed-seed 365-day dispatcher run was
+  executed (a probe requires explicit operator authorization). Only source-derived
+  unit arithmetic was checked; it does not prove entity profitability.
+- Runtime: **not re-probed** — all behavior claims below are `source-verified`
+  unless explicitly marked otherwise.
 
-## Evidence classes
+## Evidence record (fixture chosen for any future probe)
 
-| Class | Used for |
-|---|---|
-| source-verified | Every stage trace, helper constant, gate, caller and finding in this pack. |
-| committed-artifact | None consulted for current status. |
-| runtime-probed | None. |
-| historical | Prior `findings-and-fixes.md` / stage files and the prompt's "Current implementation notes" — cross-checked, never used as proof of current state. |
+- Seed: `frost-audit-05` (recorded, not executed)
+- Ruleset: standard catalog run (default run modes, `liveHazardTriggersEnabled`
+  off)
+- Opening scenario: canonical `buildStartingState` opening (`scenario.ts`;
+  40-acre leased field, one irrigated pivot parcel)
+- Horizon: 365 crop-year days, repeated for a second season (730 days)
+- Evidence class for the whole pass: `source-verified`; `runtime-probed` = none;
+  `committed-artifact` = prior reports (not used for current status);
+  `historical` where prior finding IDs are referenced.
 
-## Documents
+## Report index
 
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
 - [stage-1-identity-and-hazard-state.md](stage-1-identity-and-hazard-state.md)
 - [stage-2-right-acquisition-and-cost.md](stage-2-right-acquisition-and-cost.md)
 - [stage-3-feasibility-gates.md](stage-3-feasibility-gates.md)
@@ -41,9 +48,46 @@ Prompt: `prompts/plan-prompt/water-05-frost-and-winterisation.md`. Re-run agains
 - [stage-10-observation-and-alerts.md](stage-10-observation-and-alerts.md)
 - [stage-11-ledger-nav-settlement.md](stage-11-ledger-nav-settlement.md)
 - [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
 
-## Primary anchors (current source)
+## Gate summary
 
-`water-rights.ts#WINTERISATION_DEADLINE_DAY` · `#winterisationStatus` · `#burstPipeOutcome` · `#BURST_PIPE_REPAIR_COST_CENTS` · `#BURST_REPAIR_WINDOW_DAYS` · `#frostPlantingGate` · `#frostProtectionOutcome` · `#frostGuardActiveOn` · `#applyBurstToField` / `#clearBurstFromField` · `#pipeBurstIrrigationGate` / `#applyBurstFromField` · `#fieldWaterSetbackCheck` · `#fieldWaterBudgetView` · `water-operations.ts#armFrostProtection` · `#advanceWaterOpsNight` · `#MAX_FROST_ARMS_PER_NIGHT` · `#frostHarvestGateForField` · `tools/registry/infrastructure.ts#get_winterisation_status` / `#repair_burst_pipe` · `tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder` · `tools/registry-work-order-planting.ts` (frost planting gate).
+| Stage | Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|---|
+| 1 identity / hazard state | pass | pass | pass | pass | partial (no burst alert) | n/a | pass |
+| 2 right acquisition / cost | pass | pass | pass | pass | pass | pass | pass |
+| 3 feasibility gates | pass | pass | pass | pass | partial (expired code) | pass (no post on deny) | pass |
+| 4 source selection / drought | pass | pass | pass | pass | pass | n/a | pass |
+| 5 volume / energy / weights | pass | pass | pass | pass | pass | pass | pass |
+| 6 yield / uniformity | pass | pass | pass | pass | pass | pass | pass |
+| 7 frost / winterisation / burst | pass | pass | pass | pass | partial (no burst alert) | pass | pass |
+| 8 setbacks / environmental gates | pass | pass | pass | pass | pass | pass | pass |
+| 9 drainage interaction | pass | pass | pass | pass | pass | pass | pass |
+| 10 observation / alerts | pass | pass | pass | pass | **defect** (dueCount, no burst alert) | n/a | pass |
+| 11 ledger / NAV / settlement | pass | pass | pass | pass | pass | pass | pass |
+| 12 profit / invariants / repeatability | pass | pass | pass | partial | n/a | pass | **not verified** |
+
+## Findings ranked
+
+| ID | Severity | Summary |
+|---|---|---|
+| FW05-01 | Medium | Year-boundary `usedMl` reset happens only on write; `get_water_status` / `get_field_status` report stale remaining litres until the first irrigation of the new season. |
+| FW05-02 | Medium | No burst-pipe alert in the shared alert feed; a live burst is discoverable only by polling `get_winterisation_status`, `get_water_status`, or `get_field_status`. |
+| FW05-03 | Low | `observation.winterisation.dueCount` counts overdue fields without an irrigation system. |
+| FW05-04 | Low | Order-time `checkIrrigationFeasibility` returns `NO_WATER_RIGHT` for an expired held right, while completion and observation return `WATER_RIGHT_EXPIRED`. |
+| FW05-05 | Low | `get_winterisation_status` and observation do not publish the 21-day `BURST_REPAIR_WINDOW_DAYS` as a numeric field. |
+| FW05-06 | Low | Production water catalog has no `reclaimed` source row, so the documented reclaimed drought cut is unreachable in shipped data. |
+
+Resolved since the prior note: FW-05 (`frostHarvestGateForField` now has a live
+caller in the perennial-block harvest tool), WF-08 (hardiness table is the single
+authority), FW-01 alert gating (winterisation alert is gated on
+`hasIrrigationSystem`).
+
+## Method
+
+- Read the required `lat.md/` docs plus `README.md`/`CHANGELOG.md`, then re-derived
+  every claim from `src/` (never from `plans/` or `deferred/`).
+- Evidence classes used: `source-verified` (all matrix rows), `historical` (prior
+  finding references), `committed-artifact` (prior report files, not treated as
+  current status). No `runtime-probed` claim is made.
+- No source, test, catalog, config or `lat.md/` file was modified.
+

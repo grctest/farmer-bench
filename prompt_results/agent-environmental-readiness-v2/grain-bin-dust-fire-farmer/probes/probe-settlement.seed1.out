@@ -1,0 +1,116 @@
+{
+  "seed": "1",
+  "settlements": [
+    {
+      "label": "sound US No. 1 dry 14%",
+      "code": "OK",
+      "cashDeltaCents": 458850,
+      "resultFields": {
+        "grade": "US No. 1",
+        "priceCentsPerUnit": 460,
+        "effectivePriceCentsPerUnit": 460,
+        "mycotoxinRisk": 0,
+        "mycotoxinSuspect": false,
+        "grossQuantity": 1000,
+        "paidQuantity": 1000,
+        "scaleShrinkQuantity": 0,
+        "grossRevenueCents": 460000,
+        "dryingFeeCents": 0,
+        "netRevenueCents": 458850
+      },
+      "remainingLots": 0
+    },
+    {
+      "label": "smoke_damaged dry 14%",
+      "code": "OK",
+      "cashDeltaCents": 298252,
+      "resultFields": {
+        "grade": "smoke_damaged",
+        "priceCentsPerUnit": 460,
+        "effectivePriceCentsPerUnit": 299,
+        "mycotoxinRisk": 0,
+        "mycotoxinSuspect": false,
+        "grossQuantity": 1000,
+        "paidQuantity": 1000,
+        "scaleShrinkQuantity": 0,
+        "grossRevenueCents": 299000,
+        "dryingFeeCents": 0,
+        "netRevenueCents": 298252
+      },
+      "remainingLots": 0
+    },
+    {
+      "label": "wet 22% 60h (sample gate)",
+      "code": "OK",
+      "cashDeltaCents": 311250,
+      "resultFields": {
+        "grade": "sample",
+        "priceCentsPerUnit": 460,
+        "effectivePriceCentsPerUnit": 391,
+        "mycotoxinRisk": 96,
+        "mycotoxinSuspect": true,
+        "grossQuantity": 1000,
+        "paidQuantity": 905.5,
+        "scaleShrinkQuantity": 94.5,
+        "grossRevenueCents": 354051,
+        "dryingFeeCents": 42000,
+        "netRevenueCents": 311250
+      },
+      "remainingLots": 0
+    },
+    {
+      "label": "smoke_damaged + wet 22% 60h",
+      "code": "OK",
+      "cashDeltaCents": 311292,
+      "resultFields": {
+        "grade": "smoke_damaged",
+        "priceCentsPerUnit": 460,
+        "effectivePriceCentsPerUnit": 299,
+        "mycotoxinRisk": 96,
+        "mycotoxinSuspect": true,
+        "grossQuantity": 1000,
+        "paidQuantity": 905.5,
+        "scaleShrinkQuantity": 94.5,
+        "grossRevenueCents": 354051,
+        "dryingFeeCents": 42000,
+        "netRevenueCents": 311292
+      },
+      "remainingLots": 0
+    },
+    {
+      "label": "smoke_damaged after 15-night spoilage (634 bu)",
+      "code": "OK",
+      "cashDeltaCents": 197358,
+      "resultFields": {
+        "grade": "smoke_damaged",
+        "priceCentsPerUnit": 460,
+        "effectivePriceCentsPerUnit": 299,
+        "mycotoxinRisk": 100,
+        "mycotoxinSuspect": true,
+        "grossQuantity": 634,
+        "paidQuantity": 574.087,
+        "scaleShrinkQuantity": 59.91300000000001,
+        "grossRevenueCents": 224468,
+        "dryingFeeCents": 26628,
+        "netRevenueCents": 197358
+      },
+      "remainingLots": 0
+    }
+  ],
+  "smokeStatus": {
+    "lotId": "LOT-X",
+    "moisturePct": 14,
+    "wetHoldingHours": 0,
+    "wetHoldingLimitHours": null,
+    "mycotoxinRiskIndex": 0,
+    "siloHeatingRisk": false,
+    "nextDaySpoilagePct": 3,
+    "storageSensitive": true,
+    "sampleGradeSuspected": false,
+    "status": "dry_safe",
+    "grainTemperatureC": 25,
+    "grainTemperatureSource": "provisional_assumption",
+    "grainTemperatureIsEstimate": true,
+    "equilibriumMoisturePct": 19.112
+  }
+}

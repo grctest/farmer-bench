@@ -1,88 +1,37 @@
-# Findings and fixes — The row hoe (`row_hoe`)
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Every open finding names the exact file/symbol to change and a paired positive/negative regression scenario. Evidence classes are `source-verified` unless noted. No runtime probe was performed for this audit.
+Re-derived from current source on 2026-12-29 for
+`prompts/plan-prompt/equipment-26-row-hoe.md`. Evidence class `source-verified`
+only — runtime behaviour was not re-probed.
 
-## Ranked open findings
+## Open findings
 
-| ID | Severity | Status | Title | Stage |
-|---|---|---|---|---|
-| RH-USED-NAV | Medium | Open | Used purchase mints NAV ~58.6% below its 210,000¢ price | 2 |
-| HOE-01 | Medium | Open (partial) | Row-spacing/canopy refusal exists only in the explicit activation tool; booking and scheduler auto-dispatch bypass it | 10/12 |
-| WEED-01 | Medium | Open (partial) | No persisted herbicide-resistance relief from a successful hoe pass | 10 |
-| RH-DRY-ENABLER | Low | Open | Dry-tank pause/low-reserve notice lacks a structured `enablingTool: 'refuel'` | 6/12 |
+| Id | Severity | Finding | Fix (file/symbol) | Positive regression | Negative regression |
+|---|---|---|---|---|---|
+| F-01 | Medium | `weed` is absent from `SPECIALTY_FOR_OPERATION` (`src/farmbench/engine/scheduler/index.ts`, lines 249-268). Consequently `operatorQualifiedForOperation` only applies `FIELD_WORK_MIN_SKILL` for a `weed` order (no `machine_operator` specialty), and activation's `machineOperation` (`registry-work-order-activation.ts` line 569) is false so the `PPE_REQUIRED` gate and `ppeReady` stamp are skipped. A hand without the machine-operator specialty can drive the 75 hp tractor/row hoe. | Add `weed: 'machine_operator'` to `src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION`. Keep the existing `equipmentOperationSafetyGate` (equipment_training) path. | Worker with `machine_operator` specialty + `equipment_training` + PPE binds a `weed` order and gets `ppeReady: true`; no `SPECIALTY_REQUIRED`/`PPE_REQUIRED`. | Worker without `machine_operator` gets `SPECIALTY_REQUIRED`; worker without PPE gets `PPE_REQUIRED`; the order stays unchanged. |
+| F-02 | Medium | The 0.5 h attach switch and 4.0 km travel are not charged when the implement is supplied only through the work order's `tool` argument. `start_work_order(operation:'weed', tool:'row_hoe')` sets `order.configuredAttachmentId`, but `resolveMachineBinding` (`src/farmbench/tools/registry-work-order-activation.ts` line 1346) reads only `input.attachmentId` / the machine's stamped attachment, so `checkMachineConfigure` sees `nextAttachmentId: undefined`, `switchHours: 0`, `machineStampChanged: false`. The scheduler still resolves `configuredAttachmentId` for condition scaling, so the pass runs for free of attach time. | In `resolveMachineBinding`, fall back to `order.configuredAttachmentId` (or charge the switch when `order.configuredAttachmentId` differs from the machine's current stamp), and pass it to `checkMachineConfigure` so `switchKm`/`switchHours` are stamped by the activation block at lines 1223-1243. | Create a `weed` order with `tool: 'row_hoe'`, activate with the 75 hp tractor → `order.switchHoursPending === 0.5`, `totalDistanceKm` grows by `0.5×8 = 4.0`, and the first tick burns the switch before field hours. | Activate a second order whose machine is already stamped with the row hoe → no extra switch hours/kilometres are added. |
+| F-03 | Medium | Row-width and working-depth settings are not exposed or checked for the hoe. `configure_machine` (`src/farmbench/tools/registry/machinery-configure.ts`) accepts `tyrePressureKpa`, `implementWeightKg`, `ballastKg` but no `rowSpacingM` / `workingDepth`. Row spacing comes only from `field.zones[].rowSpacingM` and the sole gate is `< 0.3 m` → `ROW_SPACING_MISMATCH` (`registry-work-order-activation.ts` line 929). The published 6.1 m working width is never matched to the planted spacing, and no depth input can trigger/avoid injury. | Add a `rowSpacingM`/`workingDepth` setting to `configure_machine` (`machinery-configure.ts`) stamped on `machine.configure`, and compare it with the field zone spacing and the catalog `working_width_m` in the activation weed gate; feed a depth deviation into `weedPassTimingOutcome`. | A 6.1 m hoe configured for 0.75 m rows passes a 0.75 m field; a mismatched width (e.g. 0.45 m vs 6.1 m) is refused with a specific code; a too-deep setting discloses before the pass. | A configured spacing that matches the field is admitted; a 0.25 m field still returns `ROW_SPACING_MISMATCH`. |
+| F-04 | Low | The advertised 4 %/year auction depreciation (0.4 floor) is a dead legacy constant: `AUCTION_HOURS_SCALE`, `AUCTION_AGE_DEPRECIATION_PER_YEAR`, `AUCTION_MIN_AGE_FACTOR` (`src/farmbench/engine/machinery.ts` lines 1912-1914) have no live caller; `auctionRealisedGrossCents` (line 2058) prices via `appraisalResaleCents` (0.05/yr, 0.4 cap). Separately, `buy_machine` stamps `acquisitionYearIndex/Day` only for `bulk_tank`, so a row hoe's auction passes `ageYears = 0` and calendar aging is omitted (resale/NAV use the hours proxy). | Remove or re-document the three legacy constants in `machinery.ts`; or stamp `acquisitionYearIndex/Day` on every purchased machine in `tools/registry/machinery.ts` (and `lease_machine`), then read `machineAgeYearsAt` in `auctionRealisedGrossCents`. | A row hoe bought in year 0 and held into year 2 carries an acquisition date and its auction/NAV age reflects the calendar; the documented age curve matches code. | A used row hoe with no acquisition date keeps `ageYears: 0` (documented) rather than silently applying a conflicting 4 % curve. |
+| F-05 | Low | `get_machinery_status` / field observation omit `weedStage`, `weedPressure`, `hoeInjuryRisk`, `rowCrop`, `rowSpacingM` and `weedControl.nextEnablingTool` whenever `field.weedSeedbank` is `undefined` (only populated by the first agronomy tick), so an opening observation does not disclose where to start or the injury risk. `observe-views.ts` lines 5564-5595. | Change the guard to default seedbank (e.g. `field.weedSeedbank ?? DEFAULT_WEED_SEEDBANK`) as done in `observe-alerts.ts` line 2858, so the weed block is always present. | Opening observation prints `weedStage`/`weedPressure`/`weedControl.nextEnablingTool: 'start_work_order'`. | A field with no crop stand still prints the weed block without crashing; a large-stage field still omits `weedControl`. |
 
-Critical: 0. High: 0. Medium: 3. Low: 1.
+## Re-verified resolved (not re-reported)
 
----
+| Item | Evidence |
+|---|---|
+| COMMON-06 `recommendationId` admitted on `buy_machine` | `tools/input-schema-fallbacks.ts` `DEALER_HANDLER_ARG_KEYS.buy_machine` and `TOOL_ARG_ALIASES.recommendation_id` |
+| COMMON-08 explicit lay-up codes | `machinery-logistics.ts` `lay_up_machine` returns `NO_COVERED_STORAGE` / `SHED_FAILED` / `SHED_FULL` and posts one 8,500¢ line |
+| Post-invoke invariants | `runner/dispatcher.ts` line 1660 `assertStateInvariants(nextState)` |
+| F-EQ-02 odometer every phase | `machinery-system.ts` line 723 unconditional `applyMachineOdometer` |
+| Row-spacing / canopy activation gates | `registry-work-order-activation.ts` lines 898-990 (`ROW_SPACING_MISMATCH`, `CANOPY_CLOSED`, `WEED_PRESSURE_BELOW_THRESHOLD`) |
 
-## RH-USED-NAV — Medium (open)
+## Out of scope / noted
 
-**Claim.** A used `row_hoe` costs `used_price_cents = 210,000` but is minted at condition 58 / 2,000 h with `fullConditionValueCents = purchase_price_cents = 400,000` and `resaleValueCents = realisticResaleValueCents(...)`. That arithmetic yields **87,000¢** (400,000 × 0.58 = 232,000; ×(1 − 0.40 hours − 0.10 age) = 116,000; ×(1 − 0.25 haircut) = 87,000). The agent pays 210,000¢ and books 87,000¢ — a 123,000¢ (58.6%) instantaneous NAV gap not disclosed by the advertised price triplet. This is materially misleading used-entry economics (not a money mint).
+- WEED-01 (no separate persisted herbicide-resistance field; `spray_field`
+  tracks only `sprayApplications`): remains open, but the row hoe's own
+  mechanical pass does persist `field.weedResistance`.
 
-**Evidence.** `src/farmbench/tools/registry/machinery.ts#buyMachine` (used mint at lines 1162–1196), `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#resaleValueAtCondition`, `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents`, `#USED_MACHINE_SALE_HAIRCUT_PCT = 0.25`, `src/farmbench/engine/scoring.ts#scoreFarmRun` (NAV sums `machine.resaleValueCents`).
+## Notes
 
-**Exact fix.** `src/farmbench/tools/registry/machinery.ts#buy_machine` handler and `src/farmbench/engine/machinery.ts#realisticResaleValueCents`: for a catalog used listing, set the minted `fullConditionValueCents` to the **used** price basis (or stamp an explicit `purchaseCostCents`-derived book basis) and compute `resaleValueCents` once from that basis at condition/hours, so the recorded NAV at acquisition equals the published condition/hours resale of the price paid. Disclose the residual in the buy result (`resaleValueCents`) so the entry economics are observable. Keep `realisticResaleValueCents` as the single sale authority; do not add a second haircut. Update the `USED_MACHINE_CONDITION` mint comment accordingly.
+- Prior report contents were replaced: findings re-derived from the current tree.
+- No fixed-seed dispatcher probe was executed.
 
-**Regression scenarios.**
-- **Positive:** Buying a used `row_hoe` for 210,000¢ records a `resaleValueCents` consistent with the 210,000¢ used basis at condition 58 / 2,000 h, and an immediate `sell_machine` realises that same basis once (no unexplained NAV drop, no double haircut).
-- **Negative:** A used purchase followed by immediate sale must not realise less than its published condition/hours basis, and the opening NAV delta must equal (sale quote − 210,000) exactly once. A new purchase must keep the 400,000¢ full-condition basis unchanged.
-
----
-
-## HOE-01 — Medium (open, partial)
-
-**Claim.** The explicit tool `activate_operation_work_order` refuses `ROW_SPACING_MISMATCH` (`rowSpacingM < 0.3`) and `CANOPY_CLOSED` (`lateCanopy` stages) for a hoe (registry-work-order-activation.ts:856–889), but `createOperationWorkOrder` (booking) has no such gate and scheduler auto-dispatch calls `activateWorkOrder` (work-orders.ts:748), which only checks the machine/operator capability verdict. A queued `weed` order can therefore be auto-dispatched on tight rows or a closed canopy and only incur after-the-fact `WEED_PASS_INJURY` / seedbank spread at completion, rather than a specific non-destructive refusal with an enabling tool.
-
-**Evidence.** `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` (gate present), `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`/`#resolveOperationSeams` (no gate), `src/farmbench/engine/scheduler/work-orders.ts#activateWorkOrder` (capability verdict only), `src/farmbench/engine/scheduler/index.ts#runScheduler` (line 1417 auto-dispatch), `src/farmbench/engine/application-constraints.ts#weedPassTimingOutcome`.
-
-**Exact fix.** Promote the two gates into the shared `ActivationCapabilityVerdict` (`src/farmbench/engine/scheduler/work-orders.ts#ActivationCapabilityVerdict` / `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`) so scheduler dispatch and direct activation agree (`scheduler.md#Activation parity`), and add an up-front check in `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` that reads `field.zones[].rowSpacingM` and `field.cropStand.stage` from state and returns `ROW_SPACING_MISMATCH` / `CANOPY_CLOSED` with `enablingTool` (`manage_work_windows`/`plant_field`) before the order is queued. Reuse `weedPassTimingOutcome` rather than duplicating stage logic.
-
-**Regression scenarios.**
-- **Positive:** A `weed` order on a 0.25 m row crop or a flowering canopy is refused at booking with `ROW_SPACING_MISMATCH`/`CANOPY_CLOSED`, names the enabling tool, leaves state/cash/orders unchanged, and the same refusal occurs if the order reaches scheduler auto-dispatch.
-- **Negative:** A medium-weed, aligned-row, vegetative row crop still books and dispatches normally, and a successful hoe pass still reduces `weedSeedbank`.
-
----
-
-## WEED-01 — Medium (open, partial)
-
-**Claim.** `weedResistanceForOrder` (crop-operations.ts:181) now writes a mechanical `weedResistance` stamp with `mode: 'hoe'|'weeder'` (partially resolving the old "resistance never moves on a hoe pass" claim). However, no path reduces persisted **chemical/herbicide** resistance memory (`field.sprayApplications` / agronomy resistance) when a hoe pass succeeds, so a farmer cannot use inter-row cultivation to relieve same-mode herbicide resistance — the specific capability in the prompt remains unimplemented.
-
-**Evidence.** `src/farmbench/engine/crop-operations.ts#weedResistanceForOrder` and `#applyFieldOperationCompletion` (weed block), `src/farmbench/engine/application-constraints.ts#resistanceStampAfterPass` (mechanical accrual), `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder` (chemical resistance via `sprayApplications`), `src/farmbench/engine/agronomy.ts` resistance model.
-
-**Exact fix.** `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` (weed block): when `decision.allowed` and `timing.injuryPct === 0`, apply a published cultivation credit to the persisted chemical-resistance memory (e.g. reduce `field.sprayApplications` by a bounded, once-per-order `WEED_HERBICIDE_RESISTANCE_RELIEF` value, stamped by `order.id` for idempotency) and expose the credit via `observe-views.ts` `weedControl` readout. Centralize the credit constant in `src/farmbench/engine/application-constraints.ts` beside `weedToolEconomics`; do not let caller labels set it.
-
-**Regression scenarios.**
-- **Positive:** A successful `row_hoe` pass on a field with accumulated `sprayApplications` reduces that persisted counter by exactly the published credit once, and `get_field_status` reports the relief.
-- **Negative:** A sprayed field still accrues resistance per pass, and a rejected/failed hoe pass (large weeds, non-row, low skill) grants no relief.
-
----
-
-## RH-DRY-ENABLER — Low (open)
-
-**Claim.** When a machine tank hits the 5 L reserve, `applyMachineColdExposure`-adjacent `applyFuelReserveNotices` emits `FUEL_RESERVE_LOW` with the message "refuel before further field work" but no structured `enablingTool`; the dry-order pause reason is `machine refuel — tank dry`. Grounded and structural-break notices do carry structured `enablingTool: 'repair_machine'`, so the recovery hint is inconsistent for the most common field interruption.
-
-**Evidence.** `src/farmbench/engine/machinery-system.ts#applyFuelReserveNotices` (lines 2313–2342), dry pause at lines 589–597, `src/farmbench/engine/machinery.ts#lowFuelReserveObservation`/`#FUEL_RESERVE_LOW_ALERT_CODE`.
-
-**Exact fix.** Add `enablingTool: 'refuel'` to the `FUEL_RESERVE_LOW` notice in `src/farmbench/engine/machinery-system.ts#applyFuelReserveNotices` (and to the dry-tank pause notice added for the `dry` set), then verify the reference with `validateRegisteredToolReference` as other notices do.
-
-**Regression scenarios.**
-- **Positive:** A dry tank pause/low-reserve notice carries `enablingTool: 'refuel'`, which passes registered-tool validation and is shown by `get_status`.
-- **Negative:** A machine with fuel above the 5 L reserve emits no such notice, and calling `refuel` clears `lowReserve` on the next observation.
-
----
-
-## Resolved since prior audit (do not re-report as open)
-
-| ID | Resolution | Current source |
-|---|---|---|
-| COMMON-06 | `recommendationId` admitted in `buy_machine` schema; snake alias normalised | `input-schema-fallbacks.ts#fallbackArgKeysFor`, `registry-types.ts#TOOL_ARG_ALIASES` |
-| COMMON-08 | Lay-up returns explicit `NO_COVERED_STORAGE`/`SHED_FAILED` and posts one 8,500¢ line | `machinery-logistics.ts#lay_up_machine` |
-| "Invariants only at effect/tick boundaries" | Post-call invariants run on dispatcher state | `runner/dispatcher.ts#invokeToolCore` (assertStateInvariants), `engine/tick.ts#runTick` |
-| F-EQ-02 | Odometer runs unconditionally every phase/ruleset | `machinery-system.ts#applyMachineOdometer` (line 671) |
-| COMMON-03 / non-row, clean-field, large-weed gates | Aliases, post-call invariants and those activation gates resolved | `runner/dispatcher.ts`, `registry-work-order-activation.ts:832–919` |
-| RH-COLD-CAP (prior row-hoe report) | Annual cold-exposure night cap now enforced | `machinery.ts#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6`, `machinery-system.ts#applyMachineColdExposure` line 2643 |
-| "Calibration coverage gap for implements" | No fake weeder interval by design; row-spacing/depth/tyre checks exposed | `calibration.ts#CALIBRATION_KINDS`, activation gate, `machinery-system.ts#applyCalibrationConsequences` |
-
-Historical items retained as open with partial status: HOE-01 and WEED-01 (prompt note line 106). No runtime probe was performed; committed artifacts are dated evidence, not proof of today's behavior.
-
-Back to the [pack index](README.md).

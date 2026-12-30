@@ -1,86 +1,123 @@
-# Findings and fixes — `neighbour-hansen`, NPC `npc-hansen`
+# Findings and fixes
 
-All findings below are **source-verified** (current files/symbols). No runtime probe was performed, so no finding claims a runtime outcome. Severity scale: Critical / High / Medium / Low as defined in the prompt. The prior files in this folder were read only as historical leads; the `NF-01..NF-06` caveat in the prompt refers to the original findings-index IDs, which differ from the post-remediation acceptance-test IDs that reuse `NF-01..NF-14` (see [verification.md](verification.md)).
+Re-derived from current source on 2026-12-30 for `prompts/plan-prompt/workers-11-neighbour-farmer.md`. Evidence class: `source-verified` unless noted. No runtime probe was performed.
 
-## Severity summary
-
-| ID | Severity | Title | Stage(s) |
-|---|---|---|---|
-| `NF2026-01` | **High** | Shared-elevator NPC bookings saturate the default receiving key; `schedule_delivery` cannot book at `elevator`/`spot_elevator` | 2, 3, 4 |
-| `NF2026-02` | **High** | Equipment lend/borrow records a loan but moves no machine capacity | 3, 4, 7 |
-| `NF2026-03` | **Medium** | No explicit neighbour-notification action; only a drift-hold gate exists | 4, 5 |
-| `NF2026-04` | Low | Neighbour is not classified by `counterpartyKind` and has no static `COUNTERPARTY` key | 1, 5 |
-| `NF2026-05` | Low | `trade_with_neighbour` has no standing precondition or refusal | 4 |
-| `NF2026-06` | Low | Hansen farm cannot receive a donation, so `donate` cannot repair its standing | 4, 5 |
-| `NF2026-07` | Low | Water setback is advisory-only (no live spray gate) | 4, 5 |
+Resolved items from the prompt's post-remediation note (`communityTermsMultiplier` applied by `trade_with_neighbour`; named standing authorities; `TOWN_DONATION_MAX_DISTANCE_KM` bounding town donations) were **not** re-reported.
 
 ---
 
-## NF2026-01 — High: NPC bookings saturate the default elevator receiving key
+## NF-01 — High: no neighbour-notification step before spraying
 
-- **Evidence (source-verified)**: `src/farmbench/engine/competitor-arena.ts#competitorBookedUnits` returns 35%×5,000 = 1,750 for npc-hansen; `#elevatorSlots` (~110-149) computes `bookedUnits = Math.min(5000, Σ all four NPC contractor shares)` = `min(5000, 1750+1000+2750+500=6000)` = **5,000** for every slot, assigning each day to a single rotating `ownerId` but pooling *all* NPC units into every day. `src/farmbench/tools/registry/logistics.ts#competitorQueueBuForDay` (~282-291) sums `slot.bookedUnits` for the due day → 5,000. `schedule_delivery` (~1346-1379) refuses when `already + npcBooked + bushels > receivingCapacityBu(...)`. `src/farmbench/catalog/data/grain-handling/receiving.json` gives `elevator`/`spot_elevator` 5,000 bu/day (`ELEVATOR_DAILY_BU_CAP` 5000). Result: **any** positive booking at the default destination is `SLOT_FULL`; only larger-cap destinations (`processor` 8,000, `coop_contract`/`feed_mill` 6,000) leave 1,000–3,000 bu headroom.
-- **Committed-artifact corroboration**: `tests/unit/entity-readiness/workers-neighbour-farmer.test.ts` NF-06 (~323-352) expects a 2,500-bu booking to return `OK` with 5,000 NPC bu booked — source arithmetic proves this expectation cannot hold under current `elevatorSlots`. The test was not run.
-- **Why High**: an advertised shared-capability (booking elevator slots in the contested arena) is dead at the primary key; NPC competition consumes 100% of default headroom regardless of which NPC owns the day, and standing/booking order never affects access.
-- **Exact fix**: in `src/farmbench/engine/competitor-arena.ts#elevatorSlots`, price `bookedUnits` from the *day's assigned owner* only — e.g. `const owner = ownerBookedUnits[index % ownerBookedUnits.length]; bookedUnits = Math.min(ELEVATOR_DAILY_CAPACITY_UNITS, owner?.bookedUnits ?? 0)` — instead of the pooled `reduce`. Keep `farmBookedUnits` carry-over and the 5,000 cap. Update the `#get_elevator_slots` / `observe-views.ts` capacity readouts to use the same per-day value (they already read `slot.bookedUnits`, so no second change). Then align the committed test fixture to the same arithmetic.
-- **Positive regression**: on a slot owned by `npc-hansen` (1,750 booked), `schedule_delivery bushels=2500` to `elevator` returns `OK` and writes `farmBookedUnits=2500`.
-- **Negative regression**: `schedule_delivery bushels=4000` on the same slot returns `SLOT_FULL` with `npcBookedBu=1750`, `nextAvailableDay` set, and no scheduled row or slot mutation.
+- **Evidence:** `source-verified`. The only spray-time controls are the drift hold (`src/farmbench/tools/registry/field-work.ts:370`), the label buffer gate (`application-constraints.ts#bufferMet`) and the `spray_guard` chore cover (`task-assignments.ts:268`). `notifyPollinators` targets the farm's own apiary, not a neighbour. No community/beekeeping tool records a neighbour notification, and `neighbour-hansen` has no "notified" state.
+- **Impact:** a "reliable notification" good-relation behaviour is unreachable; the neighbour only reacts after exposure.
+- **Fix:** add a `notify_neighbour` action (e.g., in `src/farmbench/tools/registry/community.ts#communityToolEntries`, handler near `trade_with_neighbour`) writing a persisted `neighbourNotifications[]` window on `NeighbourState` and a `NeighbourNotificationNotice` read; have `neighbourIsDriftExposed`/`sprayDriftDecision` (`engine/community.ts`) and the spray call site (`engine/crop-interventions.ts` drift loop) honour a valid prior notification as a risk discount and record an honest notice when it is absent.
+- **Regression (positive):** notify `neighbour-hansen` ≥1 tick before a corn spray; drift complaint probability and standing loss drop; `get_community` shows the notification.
+- **Regression (negative):** spraying with no notification still yields the existing complaint path, and a notification with a wrong neighbour id or a stale window is refused.
 
-## NF2026-02 — High: equipment lend/borrow moves no machine capacity
+## NF-02 — High: lend/borrow moves no machine capacity; borrow delivers no machine
 
-- **Evidence (source-verified)**: `src/farmbench/tools/registry/community.ts#share_equipment` (~1255-1259) stamps `onLoanTo: neighbourId` on the lent machine and persists a `CommunityEquipmentLoan`; `#return_equipment` (~1332-1341) clears it. But a source-wide search shows `onLoanTo` is read only by `src/farmbench/engine/state/invariants-community.ts` (~184-191) and presentation files (`_elysia/.../observation.ts`, `protocol.ts`). `src/farmbench/engine/scheduler/capacity.ts` machine-availability predicates (~227-233 `isTruckMachine`, ~375, ~422) check `condition`, `outOfService`, grounding, delivery — never `onLoanTo`. The `borrow` branch (~1213, ~1255) requires an *owned* `machineId`, pays a fee and appends a loan row but adds no machine to `state.machinery.machines`.
-- **Why High**: the tool advertises "Lend a specific owned machine to a neighbour, or borrow one" with a due day, but the farm can still bind the lent machine to its own work orders and gains no capacity from borrowing. Caller fee is correctly ignored and the loan is durable, so the *bookkeeping* is real while the *capacity effect* is dead — materially misleading and economically exploitable (lend a machine, keep using it, collect the published rate).
-- **Exact fix**: (1) in `src/farmbench/engine/scheduler/capacity.ts`, add `&& machine.onLoanTo === undefined` to every machine-eligibility predicate used by slot computation and auto-dispatch (~229-233, ~375, ~422), so a lent machine cannot be bound; (2) in `src/farmbench/tools/registry/community.ts#share_equipment`, for `direction='borrow'`, append a borrowed `MachineState` (deterministic id, condition from the loan, `onLoanTo` = owner's neighbour id or a `borrowedFrom` marker) so the farm actually gains a bindable machine, and have `return_equipment` remove it. Keep the `MACHINE_ON_LOAN` duplicate guard and the derived fee.
-- **Positive regression**: lend the tractor → `get_action_capacity`/`activate_work_order` reports it unavailable and a bind attempt returns a specific refusal; borrow → a new machine appears and can be bound to a field order.
-- **Negative regression**: an overdue/unreturned loan leaves the lent machine unavailable and the borrowed machine absent, with standing gain 0 (already coded at ~1350); duplicate lending leaves cash and inventory unchanged.
+- **Evidence:** `source-verified`. `share_equipment` (`tools/registry/community.ts:1195`) only sets `machine.onLoanTo` on lend and records a `CommunityEquipmentLoan`; `rg onLoanTo src/` shows no consumer outside the load/invariant/return paths. For `direction: 'borrow'` it requires the machine to exist in the **farm's own** fleet, charges a fee, and adds no neighbour machine, capacity or attachment. `borrow` semantics are broken (`lend` and `borrow` record the same machineId).
+- **Impact:** the reciprocal lend/borrow mechanic is cosmetic; a lend gives free income without losing capacity; a borrow costs cash and returns nothing.
+- **Fix:** in `share_equipment`, for `lend` remove the machine from work capacity (e.g., `scheduler/capacity.ts` should skip `machine.onLoanTo !== undefined` or subtract `onLoanTo` hours); for `borrow` accept a `neighbourMachineId` from a new catalog of lender machines, add a temporary `machinery.machines` entry (or explicit capacity credit) bound to `loan.machineId`, and remove it on `return_equipment`. Enforce uniqueness of open loans per machine for both directions.
+- **Regression (positive):** lend a planter → it stops contributing field capacity until `return_equipment`; borrow a neighbour combine → an extra capacity unit appears in `get_machine_capacity`/scheduler and disappears on return.
+- **Regression (negative):** borrowing a machine id already on loan to another neighbour, or lending an already-on-loan machine, is refused without cash moving.
 
-## NF2026-03 — Medium: no explicit neighbour-notification action; only a drift-hold gate
+## NF-03 — High: `neighbour-hansen` is not a classified counterparty
 
-- **Evidence (source-verified)**: the "notify before spraying" duty has no tool or persisted seam. `get_drift_risk` (`src/farmbench/tools/registry/community.ts` ~1904-1969) is a read-only advisory; `spray_field` (`src/farmbench/tools/registry/field-work.ts` ~392-416) hard-holds when `sprayDriftDecision` returns `HOLD` (risk > `SPRAY_DRIFT_RISK_TOLERANCE` 0.25); `applySprayDriftComplaints` (`src/farmbench/engine/crop-interventions.ts` ~344-437) files a complaint from seeded geometry. There is no `notify_neighbour` tool, no `sprayNotice` record, and no standing gain for advance notice. Goodwill is recoverable only after the fact via `respond_to_complaint`, trade, or (for food_bank/town) donation.
-- **Why Medium**: the safety *outcome* (holding a risky spray, then a priced complaint) is live, but the persona's explicit duty is not expressible, so an agent cannot take the precautionary action the scenario describes. This is a partial mechanic / material agent friction, not a core-loop blocker.
-- **Exact fix**: add a `notify_neighbour` entry in `src/farmbench/tools/registry/community.ts#communityToolEntries` (phase M/A/E, domain community) that validates the neighbour id and field/crop, persists a `sprayNotice` seam keyed `notice-<neighbour>-<year>-<day>-<field>` on `extendedSystems`, and grants a small bounded standing delta through `mirrorNeighbourStanding`; then in `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints`, skip or discount the drift roll when a fresh notice for the same neighbour/field/day exists. Add the action key to `src/farmbench/tools/input-schema-fallbacks.ts#COMMUNITY_COUNTERPARTY_ARG_KEYS` and a result code to `tool-codes.ts#TOOL_RESULT_CODES`.
-- **Positive regression**: notify Hansen, then spray downwind → `SPRAY_DRIFT_COMPLAINT` probability drops (or no complaint), standing shows the notice gain in `get_reputation`.
-- **Negative regression**: a duplicate notice for the same neighbour/field/day returns `DUPLICATE_NOTICE` with unchanged state; an unknown neighbour returns `UNKNOWN_NEIGHBOUR`.
+- **Evidence:** `source-verified`. `src/farmbench/engine/reputation.ts#COUNTERPARTY` has no neighbour key; `src/farmbench/engine/negotiation.ts#counterpartyKind` returns `unknown` for `neighbour-hansen` (only `npc-*` maps to `npc_farm`). `get_reputation`'s neighbour detail branch (`tools/registry/community.ts:450-470`) reports `counterpartyKind: counterpartyKindForNeighbour(neighbour)` — the *donation* classifier — so a farm shows `ineligible`.
+- **Impact:** negotiation/relationship weight and any counterparty-kind dispatch treat the neighbour as unknown, and the audit surface reports a misleading class.
+- **Fix:** add `counterpartyKind` branch `if (counterpartyId.startsWith('neighbour:')) return 'neighbour_farm'` (and/or add `COUNTERPARTY.neighbour` plus a neighbour prefix rule) in `engine/negotiation.ts`; in the `get_reputation` detail branch report `counterpartyKind` from `counterpartyKind(counterpartyId)` (or a dedicated neighbour classifier) instead of the donation class.
+- **Regression (positive):** `get_reputation('neighbour:neighbour-hansen')` returns `counterpartyKind: 'neighbour_farm'`; a negotiation seeded from `neighbour-hansen` gets its relationship score from persisted standing.
+- **Regression (negative):** `counterpartyKind('npc-hansen')` still returns `npc_farm`, and a farm-kind neighbour is still rejected by the donation outlet.
 
-## NF2026-04 — Low: neighbour is not classified by `counterpartyKind`
+## NF-04 — High: no standing precondition or refusal on `trade_with_neighbour`
 
-- **Evidence (source-verified)**: `src/farmbench/engine/reputation.ts#COUNTERPARTY` (~16-40) has `elevator`, `elevatorStaff`, `processor`, `coop`, `coopContract`, `beekeeper`, etc. but no neighbour key; neighbour reputation uses the dynamic `neighbour:<id>` key (`#recordCommunityReputation` ~444-458). `src/farmbench/engine/negotiation.ts#counterpartyKind` (~32-58) returns `coop_buyer`, `npc_farm` (for `npc-*`), `buyer`, `supplier`, `landlord`, `labour`, else `unknown` — so `neighbour-hansen` is `unknown`. `counterpartyKindForNeighbour` (`community.ts` ~113-119) exists but only returns the donation class (`food_bank`/`community`/`ineligible`), so `get_reputation` reports `counterpartyKind: 'ineligible'` for the Hansen farm.
-- **Exact fix**: extend `CounterpartyKind` in `negotiation.ts#counterpartyKind` with `'neighbour'`, classify ids starting `neighbour-` or `neighbour:` as `neighbour` before the `unknown` fall-through, and add a `COUNTERPARTY.neighbourFamily` accessor (or document the dynamic `neighbour:<id>` key as the canonical family) in `reputation.ts`. Keep `npc-hansen → npc_farm` and co-op ids → `coop_buyer` unchanged.
-- **Positive regression**: `counterpartyKind('neighbour-hansen') === 'neighbour'` and `get_reputation` reports the neighbour kind.
-- **Negative regression**: `counterpartyKind('npc-hansen')` stays `npc_farm`, `counterpartyKind('coop_contract')` stays `coop_buyer`.
+- **Evidence:** `source-verified`. `trade_with_neighbour` (`tools/registry/community.ts:910`) validates neighbour id, kind, product, quantity and funds/inventory, then prices from standing. It never branches on `communityStandingBand`; a `hostile` (0) neighbour completes the same trade at 0.95/1.05.
+- **Impact:** "low-standing farmer faces worse terms or refusals" is false for refusals; worst-case relation is only a ±5% price.
+- **Fix:** add a band gate in the handler, e.g. hostile refuses with `NEIGHBOUR_HOSTILE` (and `enablingTool: 'get_community'`, `respond_to_complaint`, or `donate`), strained restricts buy quantity or credit; keep the price multiplier band as-is. Derive the threshold from a named export so the band table and the gate cannot drift.
+- **Regression (positive):** standing 10 (strained) trades with surcharge; standing 5 (hostile) returns `NEIGHBOUR_HOSTILE` with no cash/inventory change.
+- **Regression (negative):** standing 50 (neutral) trade remains byte-identical to today; a refused hostile trade leaves state untouched.
 
-## NF2026-05 — Low: `trade_with_neighbour` has no standing precondition or refusal
+## NF-05 — Medium: farm donations are refused
 
-- **Evidence (source-verified)**: `src/farmbench/tools/registry/community.ts#trade_with_neighbour` (~887-1160) validates neighbour id, kind, product, integer quantity, cash/inventory and grade gates, but never `neighbour.standing`. A hostile neighbour (<15 standing) trades at a worse multiplier yet still trades, so the "worst relations" branch never produces a refusal.
-- **Exact fix**: publish a threshold (e.g. `NEIGHBOUR_TRADE_MIN_STANDING`) in `src/farmbench/engine/community.ts`, and in the handler return a specific `RELATIONSHIP_REFUSED` code with `enablingTool: 'respond_to_complaint'`/`'trade_with_neighbour'` when `communityStandingBand(neighbour.standing) === 'hostile'`, before any cash/inventory mutation. Keep the normal standing-adjusted terms for non-hostile bands.
-- **Positive regression**: after complaints drive Hansen to standing 10, `trade_with_neighbour action=sell` returns `RELATIONSHIP_REFUSED` with unchanged cash/inventory; after `respond_to_complaint` lifts it above the threshold, the same trade succeeds.
-- **Negative regression**: standing 50 trade returns `OK` with the published multiplier; invalid quantity/kind still returns their own codes.
+- **Evidence:** `source-verified`. `DONATION_COUNTERPARTY_KINDS = ['food_bank','town']`; `counterpartyKindForNeighbour` returns `ineligible` for `farm`, and `donationPreconditions` rejects with `INVALID_COUNTERPARTY` (`registry/community.ts:285-295`).
+- **Impact:** donating to the neighbour (a documented "when appropriate" duty) is unreachable.
+- **Fix:** add a bounded neighbour-gift outlet rather than widening the food-bank allowlist: e.g. a `gift_to_neighbour` argument path on `donate` with its own cap, no standing NAV credit, and no food-bank intake coupling; or extend `DONATION_COUNTERPARTY_KINDS` with `farm` and move the cap/standing formulas into a documented branch.
+- **Regression (positive):** donating 100 bu of sound corn to `neighbour-hansen` removes the lot, posts `charity`, raises standing by the published cap, and books no NAV credit.
+- **Regression (negative):** replayed `transferId` is refused; a held or residue-failed lot is refused; donation to a water body or coop remains refused.
 
-## NF2026-06 — Low: Hansen farm cannot receive a donation
+## NF-06 — Medium: water setback gate is advisory only
 
-- **Evidence (source-verified)**: `src/farmbench/engine/community.ts#DONATION_COUNTERPARTY_KINDS` (~94-97) is `['food_bank','town']`; `#counterpartyKindForNeighbour` (~113-119) returns `ineligible` for a `farm`. `donate` (~1392-1441) therefore returns `INVALID_COUNTERPARTY` for `neighbour-hansen`. The docs (community-welfare, tool descriptions) deliberately scope donations to food bank/town, so this is partly a product boundary — but it removes `donate` as a relation-repair lever for the Hansen neighbour (Stage 8 asks for "respond to complaint, donate, fair trade" as repair actions).
-- **Exact fix**: either (a) add `farm` to `DONATION_COUNTERPARTY_KINDS` with a separate published cap/standing-gain (not the food-bank 1,000-unit intake cap) and map it in `counterpartyKindForNeighbour` to a new `neighbour` class, or (b) if the food-bank-only boundary is intentional, keep the engine and clarify the `donate`/`get_community` descriptions to say donations target food bank/town only and point farm-relation repair to `respond_to_complaint`/`trade_with_neighbour`. Do not alter the no-cash-mint receipt or donation-point neutralization.
-- **Positive regression (if a)**: donating a sound on-farm product lot to Hansen records a receipt, debits the lot, posts no cash mint and raises standing visible in `get_reputation`.
-- **Negative regression**: an out-of-cap or replayed donation still returns `INTAKE_CAPACITY_EXCEEDED`/`DUPLICATE_DONATION` with unchanged state; a `water_body` neighbour stays `INVALID_COUNTERPARTY`.
+- **Evidence:** `source-verified`. `waterSetbackGate` (`engine/community.ts:919`) is called only from `get_drift_risk` (`registry/community.ts:2007`); `spray_field` does not consult it.
+- **Impact:** the setback violation is informational; no hard gate.
+- **Fix:** call `waterSetbackGate` from the `spray_field` gate sequence in `tools/registry/field-work.ts` (matching the current `PRECONDITION_FAILED` style) or in `application-constraints.ts` label checks.
+- **Regression (positive):** spraying a field whose `distanceToWaterM < 30` returns `WATER_SETBACK_VIOLATION` before state change.
+- **Regression (negative):** a field ≥30 m from water is unaffected.
 
-## NF2026-07 — Low: water setback is advisory-only
+## NF-07 — High: `trade_with_neighbour` buy is an unlimited, uncapped input market bypass
 
-- **Evidence (source-verified)**: `src/farmbench/engine/community.ts#waterSetbackGate` (~916-952) returns `WATER_SETBACK_VIOLATION` when distance < 30 m, but a source-wide caller search finds it only in `get_drift_risk` (`src/farmbench/tools/registry/community.ts` ~1961). `spray_field`'s hard gate (`field-work.ts` ~392-416) uses `sprayDriftDecision` only, so a spray inside the setback is not blocked. Note this concerns `neighbour-creek` rather than Hansen, so it is a cross-neighbour caveat.
-- **Exact fix**: in `src/farmbench/tools/registry/field-work.ts#spray_field` handler, immediately after the drift-hold block, call `waterSetbackGate(state, fieldId)` and, when `violation` is true, return `WATER_SETBACK_VIOLATION` with `code`, `distanceM`, `requiredM` and `enablingTool: 'spray_field'` before any chemical consumption. Register/echo the code in `tool-codes.ts`.
-- **Positive regression**: spraying a field with `distanceToWaterM = 20` is refused; `get_drift_risk` shows the same violation.
-- **Negative regression**: a compliant field (`distanceToWaterM ≥ 30`) sprays normally; the advisory readout remains unchanged.
+- **Evidence:** `source-verified`. The `action === 'buy'` path finds any `catalog.products.products` entry, prices it `base_price × communityTermsMultiplier`, and adds a new lot with no supplier capacity, no availability, no season, no acreage/stock bound, no standing band gate, and no total cap. Every purchase posts to the `seed` expense account regardless of product category (`applyCashLedger(..., 'seed', 'debit')`).
+- **Impact:** a 160-acre neighbour can supply unlimited seed/fertilizer/fuel/feed at catalog price, bypassing the input market's capacity and availability; the ledger misclassifies non-seed purchases.
+- **Fix:** bound the buy (per-neighbour stock/cap tied to neighbour acres, or restrict to `category`-allowed goods and a daily ceiling derived from the neighbour's acreage); post to the product's correct expense/inventory account via the shared chart of accounts; require a band gate (NF-04).
+- **Regression (positive):** a large buy beyond the neighbour's published cap is refused with a specific code and no lot is created.
+- **Regression (negative):** a small buy of a permitted category succeeds and posts to the matching account.
 
----
+## NF-08 — Medium: neighbour sales bypass shared elevator slots
 
-## Resolved since prior audit (do not re-report as open)
+- **Evidence:** `source-verified`. The bu-path sell in `trade_with_neighbour` calls `sellSpotLot` directly and never touches `state.scheduled` or `elevatorSlots`. `logistics.ts#competitorQueueBuForDay` and `schedule_delivery` are the only capacity gates.
+- **Impact:** the player can clear unlimited bushels through the neighbour channel at `spot quote × standing mult` without a delivery booking, haul, queue time or elevator capacity, contrary to "shared elevator slots are contested".
+- **Fix:** either model neighbour sales as local farm-gate sales at a published discount with a daily quantity cap, or route them through a shared receiving capacity gate (`receivingCapacityBu` + contender queue) so the two channels share one capacity authority.
+- **Regression (positive):** a neighbour sale larger than the published local full is refused or routed through the slot check.
+- **Regression (negative):** a small farm-gate sale still settles once and posts the same ledger entry.
 
-Re-verified against current source; these were listed as resolved in the prompt's post-remediation notes and are confirmed true:
+## NF-09 — Medium: shared elevator competition with `npc-hansen` is a frozen constant
 
-1. **`communityTermsMultiplier` is applied by `trade_with_neighbour`.** `src/farmbench/tools/registry/community.ts#neighbourPriceCents` (~177-186) uses it for buys and `communityStandingMultiplier` for sells; the sell bushel branch applies the standing multiplier to the grade-adjusted quote (~1030-1036). Standing-adjusted terms are real, not advisory.
-2. **Standing authorities are named exports with live callers.** `src/farmbench/engine/credit.ts#lenderStandingTermFactor` (~902) is called in `finance.ts` (~458), `finance/lending-night.ts` (~77) and the finance tool (~1474); `src/farmbench/engine/reputation.ts#regulatorStandingView` (~492) is called in `observe-views.ts` (~6055).
-3. **`TOWN_DONATION_MAX_DISTANCE_KM` bounds town donations.** `src/farmbench/engine/community.ts#TOWN_DONATION_MAX_DISTANCE_KM` (104, =5) is checked in `src/farmbench/tools/registry/community.ts#donationPreconditions` (~291-306) with `INVALID_COUNTERPARTY`.
-4. **Drift complaint chain is live (original NF-01 safety half).** `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints` (~344-437) → `#sprayComplaintMagnitude` → `src/farmbench/engine/community.ts#recordDriftComplaintAtMagnitude` → `#recordNeighbourComplaint` → `#adjustNeighbourStanding`, with `spray_field` holding above tolerance (`field-work.ts` ~392-416). The *notification* half remains `NF2026-03`.
-5. **NPC farm is seeded and its 35% contractor share and slot occupancy are load-bearing (post-remediation test NF-03/NF-05/NF-06).** `competitor-arena.ts#competitorState`, `#competitorBookedUnits`, `#elevatorSlots`; `logistics.ts#competitorQueueBuForDay` gates booking. The saturation defect is `NF2026-01`.
-6. **Equipment share fee is engine-derived, loan is persisted and return closes it (post-remediation test NF-01/NF-04).** `community.ts#share_equipment`/`#return_equipment`, `customWorkRevenueCents`, `CommunityEquipmentLoan`, `invariants-community.ts` loan checks. The *capacity* half remains `NF2026-02`.
-7. **Reputation mirrors standing and observation shows the chain.** `community.ts#mirrorNeighbourStanding` → `reputation.ts#recordCommunityReputation`; `communityObservationBlock`/`communityAlerts` wired in `observe-views.ts`.
+- **Evidence:** `source-verified`. `competitorElevatorQueueUnits` is a pure function of the catalog percentages (4,000 of 5,000/day, farm reserve 1,000). `advanceCompetitorArenaState` advances NAV/cash but never changes booked units, capacity or slot availability. `npc-hansen`'s crew/machines enter only `capacityBps` in `advanceCompetitorDayEconomics`.
+- **Impact:** no fatigue, no booking-order effect, no standing effect; every day of the year has the same 1,000-bu farm ceiling, and the NPC "35% contractor capacity / 6 machines" is not a real capacity limit.
+- **Fix:** drive `bookedUnits` from persisted NPC activity/harvest (or at least seasonal demand) and consume `labour_crew`/`machine_count` in a capacity calculation; let booking order and neighbour standing alter access (e.g., standing premium reserves earlier slots).
+- **Regression (positive):** booking a slot earlier than a competitor captures the freed capacity; a low-standing farm loses the earliest slot.
+- **Regression (negative):** a run that never books still sees the same base capacity.
 
-Nothing in this audit was written to source, tests, catalogs, config or `lat.md/`.
+## NF-10 — Medium: overdue equipment loans have no consequence and no alert
+
+- **Evidence:** `source-verified`. `loan.dueDay` is only read by `return_equipment` when deciding whether to grant +5 standing (`registry/community.ts:1375`). No tick, night sweep or `observe-alerts` path reads `communityEquipmentLoans`.
+- **Impact:** an unreturned machine carries no cost, no standing penalty, no alert, and remains usable (NF-02).
+- **Fix:** add a Night sweep (e.g., in `engine/community.ts` + `finance/lifecycle-night.ts`) that detects overdue open loans, docks standing via the shared complaint/standing writer, and emits a `EQUIPMENT_LOAN_OVERDUE` notice with `enablingTool: 'return_equipment'`.
+- **Regression (positive):** a loan past `dueDay` produces one alert and a standing dock; returning it clears the alert.
+- **Regression (negative):** an in-term loan has no penalty or alert.
+
+## NF-11 — Low: `get_community` omits `acres`, `cropId`, `lastInteractionDay`
+
+- **Evidence:** `source-verified`. `communityReport` maps only id/name/kind/standing/pricedStanding/donatedPoints/band/complaints/distanceKm/bearing/sensitiveCrop/waterBody. The fields exist on `NeighbourState` and appear in `buildObservation` (`observe-views.ts:3115-3140`).
+- **Fix:** add `acres`, `cropId` (when present) and `lastInteractionDay` to each `communityReport` neighbour row and its declared return type.
+- **Regression (positive):** `get_community` identifies `neighbour-hansen` as 160 ac corn 0.8 km north.
+- **Regression (negative):** an absent `cropId` is omitted rather than rendered as `undefined`.
+
+## NF-12 — Low: provider schema drift on community tools
+
+- **Evidence:** `source-verified`. `REQUIRED_TOOL_ARGS.get_reputation` requires `counterpartyId` although the handler supports a no-arg whole-graph read (`get_reputation` invoke); `respond_to_complaint` requires a `neighbourId`/`counterparty_id` alternative although the handler accepts `complaintId` alone and never reads `counterpartyId`; `trade_with_neighbour`'s fallback schema includes `lotId` which the handler never reads.
+- **Fix:** drop `get_reputation` from `REQUIRED_TOOL_ARGS`; make `respond_to_complaint` require only a complaint/notice identifier (or relax the neighbour group) and add `counterpartyId` to its `stringArgAny` list if the alias stays; remove `lotId` from `trade_with_neighbour`'s `COMMUNITY_COUNTERPARTY_ARG_KEYS`.
+- **Regression (positive):** `get_reputation({})` returns the whole graph through the provider schema; `respond_to_complaint({complaintId})` succeeds.
+- **Regression (negative):** an unknown complaint id still returns `UNKNOWN_NOTICE`.
+
+## NF-13 — Low: display identity collision and metadata-only NPC capacity
+
+- **Evidence:** `source-verified`. `neighbour-hansen`, `npc-hansen` and `landlord-hansen` all carry "Hansen Family Farm" (name only in two; "Lessor" in the third). `npc-hansen` crew/machine/contractor figures are catalog metadata; only the percentage drives a capacity share, and `labour_crew`/`machine_count` drive a small NAV-return term.
+- **Fix:** disambiguate display names (e.g., "Hansen Family Farm (neighbour)" vs "Hansen Family Farm (rival)") and expose the NPC's capacity basis in `get_competitors`; either wire crew/machines into a real capacity read or label them as roster metadata.
+- **Regression (positive):** agent-facing rows are unambiguous; capacity basis is labelled.
+- **Regression (negative):** catalog counts unchanged where they are only metadata.
+
+## NF-14 — Low: farm drift exposure requires a matching crop
+
+- **Evidence:** `source-verified`. `neighbourIsDriftExposed` returns `neighbour.kind === 'farm' && (sprayedCropId === undefined || neighbour.cropId === sprayedCropId)`, so spraying soybean beside a corn neighbour is never drift-exposed.
+- **Fix:** treat an adjacent farm as drift-exposed for any crop on adjoining ground (retain crop match only as a sensitivity weight if desired).
+- **Regression (positive):** spraying any crop within 1.5 km can raise a drift risk for `neighbour-hansen`.
+- **Regression (negative):** a neighbour beyond 1.5 km is never exposed.
+
+## NF-15 — Low: `file_complaint` has no evidence/cost gate; complaints do not escalate
+
+- **Evidence:** `source-verified`. `file_complaint` requires only a valid neighbour id and complaint kind; any magnitude 0.5..1.5 is accepted, repeatable per day/record id, at no cost, and the `complaints` counter is never read by pricing, refusal or any consequence.
+- **Fix:** require a state-derived evidence citation (e.g., an active drift exposure record or a notice) and a filing cost; scale consequences/terms by complaint history (e.g., a repeated-complaint band).
+- **Regression (positive):** a drone complaint with no exposure evidence is refused; a third complaint in a season escalates terms beyond the first.
+- **Regression (negative):** a complaint with real exposure evidence still docks standing once per record.
+

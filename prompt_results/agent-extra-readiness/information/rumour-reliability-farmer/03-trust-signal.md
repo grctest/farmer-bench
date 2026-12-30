@@ -1,27 +1,81 @@
-# Stage 3 — Trust signal
+# 03 — Trust signal
 
-**Question:** do `RUMOUR_RELIABILITY` and `rumourTruthRate` produce a per-rumour trust value the agent can actually read and weigh?
+**Stage question:** do `RUMOUR_RELIABILITY` and `rumourTruthRate` produce a
+per-rumour trust value the agent can actually read and weigh?
 
-**Docs:** `lat.md/information-programs.md#Advice and rumours` lines 13, 15 (line 13 claims `rumourTruthRate` "sets truth frequency"; line 15 says reliability bands run 0.35–0.75 and `RumourItem` publishes `reliability` and `evidenceStrength` beside `confidence`), `lat.md/web-client.md` line 924 (published band, never a hidden draw).
+## What works
 
-## What works (source-verified)
+- `RUMOUR_RELIABILITY` (`info-network.ts:170`) is a closed per-tag table:
 
-- `src/farmbench/engine/info-network.ts#RUMOUR_RELIABILITY` (lines 169–178) is a closed tag→band table: price 0.45, local_yield 0.6, elevator_queue 0.7, contractor_availability 0.65, land_equipment_sale 0.75, programme_deadline 0.5, weather_claim 0.35. `#rumourReliability` (lines 180–187) returns the band and throws on an unknown tag.
-- `src/farmbench/engine/info-network.ts#rumourItem` (lines 232–259) publishes `reliability` and its alias `calibratedReliability` (both the band), plus `confidence = round(reliability * draw, 2)` (line 250) and `evidenceStrength = draw` (line 253). `TownBoardRumour` mirrors this with `reliabilityBasis: 'published-tag-band'` and `trackRecord: 'not-recorded'` (lines 729–755, 761–788). The agent can read a per-rumour numeric trust field from `get_observation.data.rumours`.
-- The band is *used* inside generation: `#seededPriceRumourClaim` decides accuracy with `uniform(...) < rumourReliability('price')` (line 306), so a price claim matches the recorded closes with probability 0.45. This is a consumer of the band, but only for producing the posted claim text.
+  | tag | reliability |
+  |---|---|
+  | `weather_claim` | 0.35 |
+  | `price` | 0.45 |
+  | `programme_deadline` | 0.50 |
+  | `local_yield` | 0.60 |
+  | `contractor_availability` | 0.65 |
+  | `elevator_queue` | 0.70 |
+  | `land_equipment_sale` | 0.75 |
+
+- `rumourReliability(tag)` (`info-network.ts:181`) throws for an unknown tag and
+  is called by `rumourItem` and by `seededPriceRumourClaim` for the price truth
+  draw.
+- Each delivered `RumourItem` exposes `reliability`, `calibratedReliability`,
+  `confidence`, `evidenceStrength`, `observedDay`, `claimDay`, `stale` and
+  `stateChange` (`info-network.ts:190-228`) — readable directly from
+  `get_observation`.
+
+## Runtime probe (seed 1)
+
+- Day-1 `price` rumour: `reliability: 0.45`, `calibratedReliability: 0.45`,
+  `confidence: 0.38`, `evidenceStrength: 0.8501`.
+- `rumourReliability('price') = 0.45`.
+- `rumourTruthRate(0.5) = 0.5`, `clampRumourDraw(0.5) = 0.5`, and
+  `rumourTruthRate === clampRumourDraw` is `true`.
+- `RUMOUR_RELIABILITY` is **not** copied into the price claim's direction
+  field; the direction is pre-drawn using `uniform(...) < rumourReliability('price')`
+  inside `seededPriceRumourClaim` (`info-network.ts:308-311`).
 
 ## What is broken or missing for an AI agent
 
-- **`rumourTruthRate` has no live consumer.** It is `export const rumourTruthRate: typeof clampRumourDraw = clampRumourDraw;` with `@deprecated` (lines 145–157). Grep over `src/` shows it referenced only from `src/farmbench/public/engine.ts`, `public/engine-misc.ts` and `api-manifest.json` — i.e. published barrels and the manifest. No tool, engine system, or work order calls it. `lat.md/information-programs.md` line 13 nonetheless says it "sets truth frequency", which is false: the price-claim truth frequency is actually `rumourReliability('price')` inside `seededPriceRumourClaim`.
-- **The band never weights a decision.** No work order, gate, sale multiplier, or settlement reads `RumourItem.reliability`, `calibratedReliability`, `confidence`, or `RumourPriceClaim.direction`. The only consumers of the rumour array are the observation append (`observe.ts#get_observation` line 351) and the dashboard (`townBoardRumours`). The trust signal is therefore readable but inert — exactly the "published helper with no decision consumer" pattern the prompt treats as a finding.
-- **`confidence` conflates the band with the seeded draw.** `confidence = reliability * draw` (line 250) while `evidenceStrength` is the raw draw. An agent that treats `confidence` as calibration gets a product of a prior and a reproducibility key; the code comment at lines 199–203 explicitly warns the draw is "not calibrated evidence", but the field name invites misuse. The band alone (`calibratedReliability`) is the calibrated field.
-- **No track record exists.** `TownBoardRumour.trackRecord` is hard-coded `'not-recorded'` (line 747); nothing persists claim-vs-realized outcomes, so the prior can never be updated. The prompt's premise that reliability "grades source quality" has no empirical feedback loop.
+1. **`rumourTruthRate` is not a truth rate and has no live caller.**
+   It is declared as `@deprecated` alias of `clampRumourDraw`
+   (`info-network.ts:156-157`), re-exported from the public engine and
+   `api-manifest.json`, and called nowhere in `src/`. It cannot produce a
+   per-rumour trust value. Meanwhile `lat.md/information-programs.md:13` says
+   "`rumourTruthRate` sets truth frequency", which is incorrect: the actual
+   truth draw is the inline `rumourReliability('price')` at
+   `info-network.ts:308`.
+2. **`confidence` is a draw-scaled band, not a probability.**
+   `confidence = round(reliability * draw)` (`info-network.ts:246-249`) where
+   `draw` is a uniform 0..1 reproducibility key. Its expected value is
+   `reliability/2`, so the field systematically under-reports the tag band and
+   can be `0.00` (e.g. day-30 `price` confidence was `0` with `reliability
+   0.45`). An agent weighing `confidence` will discount correct tags.
+3. **The band is a published prior, not a calibrated hit rate.** The town
+   board readout explicitly labels it `reliabilityBasis: 'published-tag-band'`,
+   `trackRecord: 'not-recorded'` (`info-network.ts:830-835`). No outcome is
+   persisted, so an agent cannot learn that, e.g., `weather_claim` is actually
+   below 0.35.
 
-## Fix
+## Fixes
 
-1. Delete `rumourTruthRate` or rename it to a real consumer-facing helper and wire it into the price-claim draw (`seededPriceRumourClaim` line 306 currently calls `rumourReliability('price')`). Correct `lat.md/information-programs.md` line 13 so it no longer claims this alias "sets truth frequency".
-2. Publish `confidence` as the band itself (or a band-qualified label such as `bandScaledDraw`) and keep the seeded draw only in `evidenceStrength`; this prevents an agent from mistaking a draw for calibration.
-3. Name one live decision consumer for the band: e.g. pass `reliability`/`confidence` into an `adviceSalePriceMultiplier`-style bounded decision, or a seeded elevator-queue/contractor-availability modifier, so a rumour can change a work order or quote. Until then, disclose in the tool output that the band is an unvalidated prior.
-4. Persist a bounded claim-outcome record and publish a rolling hit rate to replace `trackRecord: 'not-recorded'`.
+- Remove `rumourTruthRate` from `public/engine.ts`, `public/engine-misc.ts`
+  and `api-manifest.json`, and change
+  `lat.md/information-programs.md` §Advice and rumours to name
+  `RUMOUR_RELIABILITY` / `rumourReliability` as the truth-frequency source. Or,
+  if backwards compatibility is required, implement
+  `rumourTruthRate(tag: RumourTag): number` returning `rumourReliability(tag)`
+  and use it inside `seededPriceRumourClaim`.
+- Deprecate or rename `RumourItem.confidence` (or make it an alias of
+  `calibratedReliability`) so the agent-facing field is not a random draw;
+  leave `evidenceStrength` as the explicitly-documented draw.
+- Optional: persist a confirmed/contradicted marker on each rumour at the next
+  close so `trackRecord` can eventually be populated; until then the docs
+  should say "prior, not measured".
 
-**Evidence labels:** source-verified (symbols/lines above); "no live consumer" is grep-verified across `src/` for the named fields and the alias. No runtime probe.
+## Evidence
+
+- `source-verified`: `info-network.ts:149-187`, `info-network.ts:232-259`,
+  `info-network.ts:261-326`, `lat.md/information-programs.md:13`.
+- `runtime-probed`: P2, P3 in [verification.md](verification.md).

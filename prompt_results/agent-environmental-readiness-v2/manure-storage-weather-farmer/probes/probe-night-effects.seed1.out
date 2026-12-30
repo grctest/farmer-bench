@@ -1,0 +1,35 @@
+{
+  "seed": "1",
+  "overflow": {
+    "levelAtCap": 1,
+    "fineCents": 12000,
+    "notices": [
+      "MF-TINY is over capacity"
+    ],
+    "secondNightFineCents": 0,
+    "marks": [
+      "MF-TINY"
+    ]
+  },
+  "compost": {
+    "pileCode": "OK",
+    "windrowId": "COMPOST-0-1-0",
+    "turnCodes": [
+      "OK",
+      "OK",
+      "OK"
+    ],
+    "cured": true,
+    "labourHours": 6.5,
+    "cureLabourCashCents": 14092,
+    "curePostings": [
+      {
+        "memo": "Compost cure labour: COMPOST-0-1-0"
+      }
+    ],
+    "repeatNightCashCents": 0,
+    "alerts": [
+      "manure:cured:COMPOST-0-1-0"
+    ]
+  }
+}

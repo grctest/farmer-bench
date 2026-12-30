@@ -1,86 +1,48 @@
-# Stage 6 — Residue test
+# Residue test
 
-**Question:** invoke the residue screen through its public surfaces
-(`run_residue_test`, and `residueTestAcrossLots` inside the livestock sale path);
-does a failure reject or reprice the lot?
+## Scope
 
-## What the docs say
+Invoke the residue screen through its public surfaces (`run_residue_test`, and `residueTestAcrossLots` inside the livestock sale path); does a failure reject or reprice the lot?
 
-- `lat.md/compliance-trade.md` (Food safety): `residueTestOutcome` decides pass
-  or fine; `RESIDUE_TEST_FEE_CENTS` is 1,500 and `RESIDUE_TEST_FINE_CENTS` 30,000;
-  `RESIDUE_TESTED_PRODUCTS` is a static authority.
-- `lat.md/scoring.md` (Settlement trust boundaries): the draw is keyed on the
-  stable `productId:lotId` coordinate of the `events` stream and a persisted
-  result is replayed rather than re-rolled.
+## Source chain (`source-verified`)
 
-## Live-caller chains (verified)
+Public surfaces:
 
-- Tool: `src/farmbench/tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries`
-  registers `run_residue_test` (order 63.71, `observe`, M/A/E),
-  `cancel_residue_test` (63.72) and `clear_honey_residue` (63.73).
-  `#residueLabGate` refuses a live withdrawal/quarantine before the draw; the
-  draw is `food-safety.ts#residueTestOutcome` with
-  `withdrawalActive: false` (safe only because the gate already refused).
-- Sale paths: `engine/livestock-sale-gate.ts#livestockResidueTest` and
-  `tools/livestock/registry-livestock-sales.ts` (rejection + fine),
-  `tools/registry/markets.ts` (`sell_product` persists the outcome first,
-  ~1048-1082), `tools/registry/quotes.ts` (`get_residue_status` readout).
-- Persistence: `food-safety.ts#withPersistedResidueResults` writes
-  `lot.residueTestResult`; every later draw replays it (`residueTestOutcome`
-  returns `persisted` first).
+- `run_residue_test` (`src/farmbench/tools/registry/food-safety-residue-lab.ts:189`) charges `RESIDUE_TEST_FEE_CENTS = 1_500`, persists `residueTestResult` on the lot via `withPersistedResidueResults` / `withResidueRetestResult`, and posts `RESIDUE_TEST_FINE_CENTS = 30_000` when the draw fails.
+- `dispose_residue_failed_lot` (line 519) writes a failed lot off at book value.
+- `get_residue_status` (`src/farmbench/tools/registry/quotes.ts:856`) previews `residueTestAcrossLots` without charging.
+- Sale-side: `sell_product` calls `residueTestAcrossLots` (`markets.ts:1514`) and `sellLivestockProduct` (the engine handler, `registry-livestock-sales.ts:890`) calls it again and returns `RESIDUE_REJECTED`, posts the fine once, and docks `livestock_buyer` standing by 10.
+- `sell_spot` for grain never calls `residueTestOutcome` / `residueTestAcrossLots`; grain is not in `RESIDUE_TESTED_PRODUCTS`.
 
-## Verdict
+Why a lawful failure is hard to reach:
 
-**Works as a gate, but the failure state is a dead end.**
+1. `residueTestOutcome` (`food-safety.ts:252`) has only two nonzero failure risks: `WITHDRAWAL_RESIDUE_RISK = 0.65` when `withdrawalActive`, and `UNTRACEABLE_FOREIGN_MATTER_RISK = 0.20` when `traceable === false`. Baseline risks are 0.
+2. `run_residue_test` calls `residueLabGate` first (`food-safety-residue-lab.ts:51`), which returns `WITHDRAWAL_ACTIVE` for any lot whose source herd is in withdrawal — and then calls `residueTestOutcome` with `withdrawalActive: false` hardcoded (line 279). So a lawful screen is always 0 risk.
+3. The only remaining failure source is `traceable: false` (20% foreign matter), but `sell_product` refuses untraceable lots with `TRACEABILITY_INCOMPLETE` before the residue gate is reached (`registry-livestock-sales.ts:848-858`).
 
-What works:
+## Runtime probe (seed 1) — `runtime-probed`
 
-- A failed screen **rejects** the livestock product sale with `RESIDUE_REJECTED`,
-  posts a 30,000-cent fine once (`residueFineOnceKey`), records a violation and
-  docks `livestock_buyer` standing by 10
-  (`registry-livestock-sales.ts` ~796-909).
-- NAV also moves: `engine/scoring.ts` prices +100 cents per persisted pass and
-  −500 per persisted fail, capped at ±10,000 (`RESIDUE_NAV_*`).
-- The draw cannot be re-rolled on another day: `residueTestOutcome` keys
-  `rngPhaseCoordinate(0,'stable',kind, productId:lotId)`, with no clock in the
-  coordinate.
+| Call | Result |
+|---|---|
+| `run_residue_test` on corn lot | `VALIDATION_ERROR`, `{productId:"corn", reason:"product is not residue-tested"}` |
+| `run_residue_test` on traceable clean milk/eggs | `OK`, `passed: true`, `feeCents: 1500`, `feePosted: true`, cash −1,500 |
+| `run_residue_test` on eggs from a herd with active withdrawal | `WITHDRAWAL_ACTIVE`, ticksRemaining 98 / daysRemaining 25, `feePosted: false` |
+| `run_residue_test` on untraceable `UNT-MILK-4` (`foreign-matter`) | `OK`, `passed: false`, `reason: "FOREIGN_MATTER"`, `fineCents: 30000`, cash delta −31,500 |
+| `sell_product` after that persisted failure | `TRACEABILITY_INCOMPLETE` (blocked before residue gate) |
+| `dispose_residue_failed_lot` on the failed lot | `OK`, `writtenOffCents: 5000` |
 
-What is broken:
+`runDetectionSweep` with `violationKind: 'spray_label'` (no relation to residue) confirms the inspection lottery machinery is live in the same Night pass, but no clean residue-rejection sale path was reachable.
 
-- **M-03 (High): a failure is permanent and has no named remedy.**
-  `residueTestResult` has exactly one writer (`withPersistedResidueResults`) and
-  no clearing writer anywhere in `src/` (grep-verified). `cancel_residue_test`
-  returns `ALREADY_TESTED` for a completed screen, `get_food_safety_status`
-  does not publish the result, and `RESIDUE_REJECTED` carries no `enablingTool`.
-  An agent that uses the advertised lab service on an untraceable lot can
-  permanently block that lot with no in-game cure.
-- **M-08 (Medium): readouts disagree with the gate.**
-  `get_food_safety_status` omits the persisted `residueTestResult`, and
-  `quotes.ts#getResidueStatus` calls `residueTestAcrossLots` with an aggregate
-  `withdrawalActive` but no per-lot `withdrawalActiveForLot`, while the sale
-  gate uses the per-lot probe (`food-safety.ts#lotWithdrawalProbe`). The
-  preview can therefore say "withdrawal" for a clean lot, or miss a held one.
-- If cash is below the fine, the sale path records the violation but skips the
-  fine and the `residueFinePosted` marker; the lot is still permanently blocked.
+## Verdict for this stage
 
-## Fix
+**The residue lab fee and persistence work; the residue *failure* path is effectively dead for lawful saleable lots.**
 
-- Add a recovery path: after the underlying cause is gone (withdrawal lapsed,
-  traceability repaired), allow one paid re-sample that replaces the persisted
-  result, or name disposal as the only exit in `RESIDUE_REJECTED`.
-- Publish `residueTestResult` (and the remedy) in `get_food_safety_status` and
-  on `SaleableLotObservation`/`ProductLotObservation`.
-- Make `get_residue_status` use `withdrawalActiveForLot` like the sale gate.
-- Add `enablingTool` to the `RESIDUE_REJECTED` payload.
+- A failing screen can only be created for an untraceable lot, which is already unsellable for the same residue-tested products.
+- The 30,000 c fine, `RESIDUE_REJECTED` rejection and buyer-standing −10 in `sellLivestockProduct` are therefore unreachable through normal play for a traceable lot; they only fire for an old save that already carries a persisted failed result.
+- Grain has no residue screening at all (by design — `RESIDUE_TESTED_PRODUCTS` excludes crops).
 
-## Evidence
+## Suggested fix
 
-Source-verified: `engine/food-safety.ts#residueTestOutcome`,
-`#residueTestAcrossLots`, `#withPersistedResidueResults`,
-`#lotWithdrawalProbe`, `#RESIDUE_TEST_FEE_CENTS`, `#RESIDUE_TEST_FINE_CENTS`;
-`tools/registry/food-safety-residue-lab.ts#foodSafetyResidueLabToolEntries`,
-`#residueLabGate`; `engine/livestock-sale-gate.ts#livestockResidueTest`;
-`tools/livestock/registry-livestock-sales.ts`; `tools/registry/markets.ts`;
-`tools/registry/quotes.ts#getResidueStatus`; `engine/scoring.ts`
-(`RESIDUE_NAV_PASS_CREDIT_CENTS`, `RESIDUE_NAV_FAIL_WRITE_DOWN_CENTS`,
-`RESIDUE_NAV_BUCKET_CAP_CENTS`).
+- Let a traceable lot's screen be able to fail: either (a) compute `withdrawalActive` from persisted herd state inside `run_residue_test` so a treatment-then-test case can fail instead of short-circuiting to `WITHDRAWAL_ACTIVE`, or (b) add a persisted lot contamination field (e.g. `residueRiskPct` stamped by off-label/spray-withdrawal events) that `residueTestOutcome` consumes.
+- Do not hardcode `withdrawalActive: false` in `run_residue_test` (`food-safety-residue-lab.ts:279`).
+- Add a regression test: a traceable product lot with a nonzero residue risk must be able to produce `RESIDUE_REJECTED` at `sell_product` and post the once-keyed fine.

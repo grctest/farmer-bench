@@ -1,54 +1,66 @@
 # Stage 4 — Termination
 
-**Stage verdict: Partially functional.** Direct termination is live (C-60-1 resolved), but the **Effective** gate fails on a second N-credit authority and skipped cereal-rye immobilization (F-60-02, Low).
+## Scope
 
-The agent calls `terminate_intercrop` (`M/A/E`) with `fieldId`/`field_id`. It must enforce a 30-day minimum age, one-time termination, a per-cover N credit, residue return, forage removal, sensible zoned-field behavior, and year-boundary-safe timestamps. The direct companion path must stay distinct from the `terminate_crop` work-order cover path.
+`terminate_intercrop` (`M/A/E`) with `fieldId`/`field_id`. Verify minimum age, one-time
+termination, per-cover N credit, residue, forage removal, zoned-field behaviour and year-boundary
+timestamps. Keep this direct companion path distinct from `terminate_crop` work-order cover
+termination.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Tool registered once, `field_work`, `M/A/E`, order 153 | source-verified | `src/farmbench/tools/registry/intercropping.ts` lines 86–131 |
-| Handler terminates a standing companion directly; work-order path only as fallback enabling tool | source-verified | `registry/intercropping.ts` lines 95–129 (`companionField !== undefined` → `terminateIntercrop`) |
-| Provider schema admits `field_id` | source-verified (static schema import) | `terminate_intercrop` keys: `action, crop, cropLoadPct, crop_id, crops, field_id, neighbouringCrop, nitrogenForm, nitrogenTiming, residueViolation, soilMoistureMm, soilNSupplyLbAc, soilTempC, verb, dry_run` |
-| Minimum age 30 days, one-time stamp, year-aware age | source-verified | `src/farmbench/engine/intercropping.ts#INTERCROP_MIN_TERMINATION_AGE_DAYS` 88, `#terminateIntercrop` 438–447 (age `(yearIndex-plantedYearIndex)*365 + day-plantedDay`), `#coverTerminationReady` 478–491 |
-| N credit and residue | source-verified | `#terminateIntercrop` lines 448–469: `nitrogenKgHa = profile.nitrogenCreditKgHa`; `applyNutrients`; `residueKgHa += biomassKgHa * 0.6`; `forageKgHa = 0`; `terminatedYearIndex/terminatedDay` stamped |
-| Companion N authority differs from the standard cover path | source-verified | `src/farmbench/engine/soil.ts#coverCropNitrogenCredit` 963–968 used by `src/farmbench/engine/crop-operations.ts` line 1490 (`applyFieldOperationCompletion` terminate_cover work order); companion path never calls it |
-| Residue-fate helper exists but is advisory/unposted | source-verified | `soil.ts#residueFateNitrogenCreditKgHa` 973–981 and `#residueFateWeedSeedbankFactor` 989–991 ("ADVISORY until a termination caller threads fate"; "Do not post both") |
-| Cereal-rye immobilization is advisory only | source-verified | `src/farmbench/engine/nutrient-recommendations.ts#cerealRyeImmobilizationPenaltyLbAc` 237–251, used only at line 654 inside `#cornNitrogenRecommendation`; consumers are `authoritativeCreditedNRecommendation` → `registry-work-orders.ts` (fertilizer guidance) and `registry/observe.ts` (read) |
-| Competition ends at age 60 | source-verified | `intercropping.ts#intercropFactor` lines 501–506; agronomy consumer `src/farmbench/engine/agronomy.ts` line 1846 |
-| Zoned-field behavior | source-verified | `terminateIntercrop` writes field-level `soil` and `residueKgHa`; `FieldState` keeps field-level forage/soil shared across zones (`field-state.ts` lines 225–235). The doc claims "including on zoned fields" (`lat.md/crops.md` §Intercropping); no per-zone fan-out exists in this path. |
-| Committed behavior evidence | committed-artifact | `tests/unit/engine/intercropping.test.ts` lines 116–130 asserts N to soil, forage 0, factor 1, no alerts after termination. Dated evidence, not a current runtime claim. |
+| Gate | Evidence | Source symbol | Class |
+|---|---|---|---|
+| Exposed (registry) | order 153, `terminate_intercrop`, domain `field_work`, phase `M/A/E`, no `placeholder`, no `available`/`prerequisite` | `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries` | source-verified |
+| Exposed (schema) | closed field_work schema admits `fieldId`/`field_id`; unknown keys rejected | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Reachable | handler finds an active `field.intercrop` (or a bound `terminate_cover` work order); no equipment, labor-capacity, cost or certification gate | `src/farmbench/tools/registry/intercropping.ts`; `src/farmbench/engine/intercropping.ts#terminateIntercrop` | source-verified |
+| Executed (handler) | active companion → `terminateIntercrop(state, fieldId, clock)`; declined → `ENABLING_TOOL_REQUIRED` with `enablingTool: terminate_crop`, `alternativeTool: start_work_order`, `workOrderOperation: terminate_cover` | `src/farmbench/tools/registry/intercropping.ts` | source-verified |
+| Executed (age gate) | `age = (yearIndex - plantedYearIndex)*365 + day - plantedDay`; `< INTERCROP_MIN_TERMINATION_AGE_DAYS` (30) → `PRECONDITION_FAILED` | `src/farmbench/engine/intercropping.ts#terminateIntercrop`, `#coverTerminationReady`, `#INTERCROP_MIN_TERMINATION_AGE_DAYS` | source-verified |
+| Executed (one-time) | `terminatedYearIndex !== undefined` → `PRECONDITION_FAILED`; termination stamps `terminatedYearIndex`/`terminatedDay`; a replant overwrites the object, which re-arms termination | `src/farmbench/engine/intercropping.ts#terminateIntercrop`, `#plantIntercrop` | source-verified |
+| Effective (N credit) | `nitrogenKgHa = profile.nitrogenCreditKgHa` (clover 55, vetch 70, rye 25, oats 20, cover_mix 43) applied through `applyNutrients(field.soil, { nitrogenKgHa })`; **not** derived from standing biomass and **not** through `coverCropNitrogenCredit` | `src/farmbench/engine/intercropping.ts#terminateIntercrop`; `src/farmbench/engine/soil.ts#applyNutrients`, `#coverCropNitrogenCredit` | source-verified |
+| Effective (residue) | `residueKgHa += biomassKgHa * 0.6` where `biomassKgHa = field.forageKgHa ?? 0` | `src/farmbench/engine/intercropping.ts#terminateIntercrop` | source-verified |
+| Effective (forage removal) | `forageKgHa: 0` (also clears any co-existing `cover_mix` stand biomass) | same | source-verified |
+| Zoned-field behaviour | termination acts on whole-field `field.soil`/`field.forageKgHa`, not per zone; the standard cover path has zone-specific credits (`zonedCoverTerminationNitrogenKgHa`) that this path does not consult | `src/farmbench/engine/crop-operations.ts#applyCoverTermination` | source-verified |
+| Year-boundary timestamps | stamps `terminatedYearIndex`/`terminatedDay` and computes age across `yearIndex*365`; a day-336 plant is eligible on day 1 of the next year (age 30) | `src/farmbench/engine/intercropping.ts#terminateIntercrop` | source-verified |
+| Distinction from `terminate_crop` WO | `applyFieldOperationCompletion('terminate_cover')` runs `applyCoverTermination` first, then calls `terminateIntercrop` if an active intercrop remains — so a field with both a cover_mix stand and an intercrop posts **two** N credits and two residue additions | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` lines ~1676–1690 | source-verified |
+| Scheduler/Night | none on the direct path; a `terminate_cover` work order can also call this via `applyFieldOperationCompletion` | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified |
+| Observation/alert | `intercropAlerts` stops for the terminated field; `field:*:cover_ready` requires `coverTerminationReady`; after termination both clear | `src/farmbench/engine/observe-alerts.ts#enterpriseAlerts`; `src/farmbench/engine/intercropping.ts#intercropAlerts` | source-verified |
+| Ledger/NAV | no cash posting; the soil N credit increases future nutrient supply but is not valued directly in NAV; residue feeds later organic-matter/erosion reads | `src/farmbench/engine/intercropping.ts#terminateIntercrop`; `src/farmbench/engine/soil.ts` | source-verified |
+| Return payload | `{ fieldId, costCents: 0 }` only — no N credit or residue in the response | `src/farmbench/engine/intercropping.ts#terminateIntercrop` | source-verified |
 
-## Complete trace
+## Prior-finding re-check
 
-- **Public tool/action and exact schema.** `terminate_intercrop`, `field_work`, `M/A/E`, action `terminate_intercrop`. Provider schema admits `field_id` (so the Exposed field-id defect is specific to `plant_intercrop`). No required alternatives are declared, so an empty call reaches the handler and returns `ENABLING_TOOL_REQUIRED` / `UNKNOWN_FIELD` rather than a named validation error (F-60-06).
-- **Registration and availability predicate.** One entry; no `available`/`prerequisite`; provider-visible; no duplicate/shadow registration.
-- **Handler.** `registry/intercropping.ts` lines 95–129: finds a standing companion (`intercrop !== undefined && terminatedYearIndex === undefined`); if none, looks for a bound `terminate_cover` work order with machine and active/reserved status; if neither, returns `ENABLING_TOOL_REQUIRED` with `enablingTool: 'terminate_crop'`, `alternativeTool: 'start_work_order'`, `workOrderOperation: 'terminate_cover'`. Otherwise calls `terminateIntercrop`.
-- **Engine mutation.** `engine/intercropping.ts#terminateIntercrop`: rejects unknown field/missing intercrop (`UNKNOWN_FIELD`), already-terminated (`PRECONDITION_FAILED`), age < 30 (`PRECONDITION_FAILED`), unknown profile (`UNKNOWN_PRODUCT`); then applies `profile.nitrogenCreditKgHa` N via `applyNutrients`, adds 60% of standing biomass to `residueKgHa`, zeroes `forageKgHa`, and stamps `terminatedYearIndex`/`terminatedDay`. No cash posting (cost 0).
-- **Scheduler/Night caller.** No scheduler call in the direct path. The distinct standard-cover path is `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` line 1490, which uses `coverCropNitrogenCredit(biomassKgHa)` and honors `ResidueFate` when supplied. `terminate_crop` work orders go through `src/farmbench/tools/registry-work-orders.ts#createTerminateWorkOrder` (refuses healthy non-cover stands with `NOT_A_COVER`).
-- **Persisted state and invariants.** `field.intercrop.terminatedYearIndex`, `terminatedDay`, `field.soil` N pools, `field.residueKgHa`, `field.forageKgHa`; invariant checks at `invariants-extra.ts` lines 548–565. Year math is absolute-day based, so a day-365 planting terminated on day-1 of the next year ages 1 day — correct.
-- **Observation/alert.** `coverTerminationReady` drives `get_intercrop_status.terminationEligibility`; `fieldDecisionProjection` emits `field:*:cover_ready` with `requires terminate_intercrop`; `intercropAlerts` drops the standing-companion alert after termination.
-- **Ledger/NAV settlement.** No cash entry. N enters the soil pool; `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` prices soil N/P/K quality, so the N credit reaches NAV indirectly through the signed soil-quality bucket, not through a posted ledger amount. Residue is a field record consumed by later residue/soil paths (`lat.md/crops.md`).
-- **Exact source symbols.** `src/farmbench/tools/registry/intercropping.ts#terminate_intercrop`; `src/farmbench/engine/intercropping.ts#terminateIntercrop`, `#coverTerminationReady`, `#INTERCROP_PROFILES`, `#INTERCROP_MIN_TERMINATION_AGE_DAYS`; `src/farmbench/engine/soil.ts#coverCropNitrogenCredit`, `#residueFateNitrogenCreditKgHa`, `#applyNutrients`; `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`; `src/farmbench/engine/nutrient-recommendations.ts#cerealRyeImmobilizationPenaltyLbAc`, `#cornNitrogenRecommendation`; `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`; `src/farmbench/tools/registry-work-orders.ts#createTerminateWorkOrder`, `#terminationAllowedForStand`.
-- **Evidence class.** source-verified; schema from static import.
+- **C-60-1 (prior Critical: terminate_intercrop refused a standing companion) — resolved in
+  current source.** The handler's first branch finds the active `field.intercrop` and calls
+  `terminateIntercrop`, which terminates directly. Evidence: source-verified.
+- **M-60-1 (prior: cover-ready alert missing) — resolved in current source.** `enterpriseAlerts`
+  emits `field:<id>:cover_ready` with `requires: 'terminate_intercrop'` and `enablingTool:
+  'terminate_intercrop'`; `salesAlertEnablingTool` maps that id. Note the emitter is
+  `enterpriseAlerts`, not `fieldDecisionProjection` as the prompt note states (report drift).
 
-## Source arithmetic and the F-60-02 defect
+## Defects
 
-- `INTERCROP_PROFILES.cereal_rye.nitrogenCreditKgHa = 25`; `clover = 55`, `vetch = 70`, `cover_mix = 43`. These are fixed catalog-like values, not biomass-derived. By contrast the standard cover path computes `coverCropNitrogenCredit(biomassKgHa, 3%) = round(biomass × 0.03)` kg/ha. For 2,000 kg/ha biomass that is 60 kg/ha — a different number from every companion profile.
-- `cerealRyeImmobilizationPenaltyLbAc(daysBeforePlanting)` returns 30 lb N/ac when fewer than 10 days separate termination from planting, and 0 otherwise. Its **only** caller is the advisory `cornNitrogenRecommendation`; neither `terminateIntercrop` nor `applyFieldOperationCompletion` consumes it. A cereal-rye companion terminated 5 days before corn planting therefore banks +25 kg/ha N with **no** immobilization penalty applied to the soil — the two authorities do not compose.
-- `residueFateNitrogenCreditKgHa` (removed → 0) is not threaded by any termination caller, so a companion whose biomass is effectively removed (or heavily grazed) still banks the full fixed N credit.
+- **F-60-05 (Medium) — dead `boundTerminate` branch and wrong code.** When a field has no active
+  companion but a `terminate_cover` work order exists, the handler does not refuse with
+  `ENABLING_TOOL_REQUIRED`; it falls through to `terminateIntercrop`, which returns
+  `UNKNOWN_FIELD` for a field that exists but has no intercrop. The "alternative path" never
+  terminates a cover.
+- **F-60-02 (Low) — second N-credit authority / no rye immobilization.** Companion termination
+  applies a fixed profile credit and never consults `coverCropNitrogenCredit` (3% of biomass) or
+  `cerealRyeImmobilizationPenaltyLbAc`; `cerealRyeImmobilizationPenaltyLbAc` has no caller that
+  reads a persisted intercrop record (only `cornNitrogenRecommendation` when a caller supplies
+  `coverCropId`/`coverTerminationDaysBeforePlanting`, which no live tool does).
+- **F-60-08 (Medium) — fixed N credit regardless of biomass and replant re-arm.** A companion
+  grazed down to 800 kg/ha still banks the full 55 kg N/ha; replanting resets
+  `terminatedYearIndex`, so one field can bank the "one-time" credit repeatedly every 30 days.
+- **F-60-06 (High) — cover_mix double bank.** A field with both a `cover_mix` `cropStand` and a
+  `cover_mix` companion banks `COVER_MIX_NITROGEN_CREDIT_LB_AC` via `applyCoverTermination` and
+  the 43 kg/ha companion credit via `terminateIntercrop` in one `terminate_cover` completion.
+- **F-60-12 (Low) — whole-field only / zoned drift.** `terminateIntercrop` ignores zones and
+  zeroes `forageKgHa` for the whole field, which can wipe a co-existing cover stand's biomass.
 
-## Gate assessment
+## Gate result
 
-- **Exposed — pass** (`field_id` present); missing required alternatives is a Low cross-cutting issue (F-60-06).
-- **Reachable — pass** (30-day age and one-time guard are state-derived; `cover_ready` alert + enabling tool are published).
-- **Executed — pass** (direct mutation; no partial write on rejection; C-60-1 resolved).
-- **Effective — FAIL** (F-60-02): N credit uses a second authority and ignores residue fate and rye immobilization; zoned fields are handled only at field level.
-- **Observable and recoverable — pass** (eligibility, ready alert, enabling tool).
-- **Settled and durable — pass** (no cash; state stamps survive nightly invariants; year math absolute).
-- **Repeatable and economical — pass mechanically** (replant allowed after termination stamp); the economic value of the N credit is overstated for late-terminated rye (F-60-02).
+**Partially functional.** Direct termination, age gate, one-time stamp and N credit work;
+the N-credit authority, zoned parity, response observability and work-order composition do not.
 
-## Findings raised here
-
-- **F-60-02 (Low)** — second nitrogen-credit authority; skips rye immobilization and residue fate. See [findings-and-fixes.md](findings-and-fixes.md).

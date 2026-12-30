@@ -1,58 +1,36 @@
-# Stage 2 - Collection
+# Collection
 
-Status: **BROKEN (unreachable at published constants)**. The collection settler works, but nothing
-books a collection under the shipped default, so the stage is a shell.
+## Scope
 
-## What the docs say
+Does `settleDueCollections` post a reduced receipt when a buyer defaults?
 
-- `lat.md/marketing-channels.md` - `settleDueCollections` "collects receivables", with
-  `BUYER_DEFAULT_HAIRCUT_PCT` pricing a permanent default loss "at the published
-  `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT` recovery rate", and
-  `BUYER_DEFAULT_COLLECTION_DELAY_DAYS` as the delay before the farm's collection attempt lands.
+## What the design says
 
-## What the code does (live path)
+- [[lat.md/marketing-channels]] — `settleDueCollections` collects receivables, with `BUYER_DEFAULT_HAIRCUT_PCT` pricing a permanent default loss at `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT` recovery.
+- [[lat.md/finance#Ledger]] — every cash movement is a double-entry posting.
 
-- `src/farmbench/engine/market-system.ts#createMarketSystem` calls
-  `settleDueForwardContracts` on **every** phase (`market-system.ts:548`), before the
-  night-only block.
-- `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` calls
-  `settleDueCollections` at `marketing-contracts.ts:1040`.
-- `src/farmbench/engine/marketing-contracts.ts#settleDueCollections` (`:323-371`) filters
-  `kind === 'collection'` items that are due (evening only, `:327`), posts
-  `cash` debit / `marketing` credit and emits `COLLECTION_RECEIVED`. It is amount-agnostic: it
-  pays the booked amount and knows nothing about a default or a haircut.
-- The only producer of `collection` items is the buyer-default cascade
-  (`marketing-contracts.ts:940-967`), and it books one only when
-  `recoverableCents = round(haircutCents * BUYER_DEFAULT_COLLECTION_RECOVERY_PCT) > 0`.
-  `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0` (`:163`).
+## Source truth
 
-## Runtime evidence (seed 1)
+- `src/farmbench/engine/marketing-contracts.ts#settleDueCollections` (line 352) runs only in the `evening` phase and only over `state.scheduled` rows with `kind === 'collection'`. It posts the **full** `amountCents` to `cash` (debit) / `marketing` (credit) and emits `COLLECTION_RECEIVED`. It never consults `BUYER_DEFAULT_HAIRCUT_PCT` and never reduces the amount.
+- The haircut lives one level up, in `settleDueForwardContracts` (`marketing-contracts.ts:1013-1025`): `haircutCents = Math.round(receivableCents * BUYER_DEFAULT_HAIRCUT_PCT)`, `paidCents = receivableCents - haircutCents`, then a neutral debit to `marketing` closes the receivable. This posts the reduced receipt without `settleDueCollections` ever running.
+- The only writer of a `collection` row is the same default branch (`marketing-contracts.ts:1087-1104`), and it is gated on `recoverableCents = Math.round(haircutCents * BUYER_DEFAULT_COLLECTION_RECOVERY_PCT) > 0`. Because `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0` (line 171), `recoverableCents` is always 0 and `collectionBooking` is always `[]`.
+- Live-caller chain: `settleDueCollections` ← `settleDueForwardContracts` (`marketing-contracts.ts:1182`) ← `settleDueForwardContracts` called every tick from `createMarketSystem` (`src/farmbench/engine/market-system.ts:569`) ← `createMarketSystem` registered in `src/farmbench/engine/systems.ts:278`.
 
-- Probe `/tmp/opencode/probe-default-appeal.ts`: after the buyer-default settlement, notices are
-  `[BUYER_DEFAULT, BUYER_DEFAULT_WRITE_OFF]` - no `COLLECTION_PENDING` and no scheduled
-  collection exists. Cash lands at the payment day (day 2 evening), not 30 days later.
-- Probe `/tmp/opencode/probe-default-appeal-2.ts`: a hand-booked collection item of 5,000c does
-  settle (`cash delta 5000`, notice `COLLECTION_RECEIVED`) **only when a contract exists**.
-  With `market.contracts` undefined, `settleDueForwardContracts` early-returns at
-  `marketing-contracts.ts:837-839`, so the collection stays pending forever (`cash delta 0`,
-  item retained, no notice).
+## Probe evidence (`--seed 1`)
 
-## What works
+- Probe `D1` (injected `buyer_default` marker, payment day 20 evening): `scheduledCollections: []`, `notices: ["BUYER_DEFAULT","BUYER_DEFAULT_WRITE_OFF"]`, `cashDelta: 23000` of `46000`. The reduced receipt is posted by `settleDueForwardContracts`, not by a collection row.
+- Pre-existing probe `probes/probe-default-appeal-2.ts`: a manually injected `collection` row pays when a contracts array exists (`cash delta 5000`) and is silently stranded when `state.market.contracts === undefined` (`cash delta 0`, row left in `scheduled`).
+- 365-day walk (`C1`): no `collection` row is ever created.
 
-- The settler itself is real: it posts cash and a balanced marketing credit, removes the item
-  and emits a notice.
+## Findings
 
-## What is broken or missing
+### F-07 (Medium) — the collection/delay path is dead because recovery is 0
 
-- `BUYER_DEFAULT_COLLECTION_DELAY_DAYS` has no observable effect at the published constants; the
-  collection machinery is dead code unless the recovery share is recalibrated.
-- `settleDueCollections` is nested inside a function that returns early when no contract array
-  exists, so a collection could never settle in a contract-free state.
+`BUYER_DEFAULT_COLLECTION_RECOVERY_PCT` is published as 0 (`marketing-contracts.ts:171`), so the default branch computes `recoverableCents = 0`, `collectionBooking = []`, and the 30-day `BUYER_DEFAULT_COLLECTION_DELAY_DAYS` window is never used. `settleDueCollections` therefore has no live input from the default path and is only reachable through manually injected `collection` rows. A second seam: `settleDueForwardContracts` early-returns when `state.market?.contracts === undefined` (`marketing-contracts.ts:978`), so even a scheduled `collection` row is never settled in a state without a contracts array.
 
-## Fix
+**Fix:** either (a) calibrate a non-zero `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT` (and lower `BUYER_DEFAULT_HAIRCUT_PCT` to keep the total loss at 50%) so the 30-day collection and `settleDueCollections` are a live path, or (b) remove the collection-booking branch and document that the default loss is permanent and immediate. Also move `settleDueCollections` ahead of the `state.market?.contracts === undefined` early-return so scheduled receipts always settle.
 
-- Either calibrate a positive `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT` (and reconcile the 50%
-  haircut with the documented permanent loss), or delete the delay/collection path and document
-  the haircut as final.
-- Move `settleDueCollections` into its own Night/evening pass (or call it before the
-  `market.contracts === undefined` early return) so it does not depend on an unrelated seam.
+## Status
+
+- Evidence class: `runtime-probed` + `source-verified`.
+- Outcome: **no** — `settleDueCollections` does not itself apply a default haircut, and the collection row it would consume is never created (`recovery = 0`); the default haircut is applied in `settleDueForwardContracts` instead.

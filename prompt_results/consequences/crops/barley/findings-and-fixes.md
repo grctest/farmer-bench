@@ -1,144 +1,99 @@
 # Findings and fixes — barley
 
-Severity per the shared consequence contract. All findings are **source-verified** unless stated; none was runtime-probed (no probe authorized). Dynamic field, zone and lot ids are named as patterns (`F-001`, `L-<fieldId>-<zoneId>-barley-Y<year>`, `L-<orderId>`), never invented.
+Severity per shared contract: Critical (state corruption, harness crash, money mint, core-loop blocker), High (major missing consequence, exploitable bypass, material compliance or valuation failure), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/document/helper drift).
+
+All findings **source-verified** on 2026-12-29. No runtime probes were authorized.
 
 ## Resolved since prior audit
 
-| Prior finding | Status | Implementing symbol / reason |
+| Prior id | Status | Implementing symbol |
 |---|---|---|
-| F1 (High) — unharvested barley writes no carry-over marker | **Still open** | `src/farmbench/engine/field-history.ts#UNHARVESTED_HISTORY_MARKERS:689` still lists only `pumpkin` and `dry_bean`. Re-reported as current F9. |
-| F2 (Medium) — protein acceptance band has historical drift | **Resolved (documentation authority)** | `src/farmbench/engine/crop-quality.ts#MALTING_PROTEIN_BAND_PCT:1903` is the single 9–12.5% authority consumed by `maltingBarleyQuality:1930`, `maltingContractClaimStatus` (`specialty-contracts.ts:456`), `settle_specialty_contract` (`markets-specialty.ts:1439`) and `get_field_status` (`observability.ts:759`). No 11.5–13.5% band remains in source, so there is nothing to average. |
-| F3 (Low) — no lot-level dryer-temperature warning for barley | **Partially resolved; still open** | `src/farmbench/engine/drying.ts#planDryerBatch:1096` now returns `heatDamageShare` and `maxDryingAirTempC`, and `manage_storage` discloses both (`src/farmbench/tools/registry/storage.ts:1465-1469`). The barley-specific 43 °C malting ceiling from `grain-handling.json:113` is still not consumed (`maxDryingAirTempCForCrop` returns 60 for barley); re-reported as current F7. |
-| Prior gate verdicts (Gates 1–4, 7–9 marked Pass) | **Superseded, not resolved** | Those gates traced whole-field completion handlers. The canonical opening is zoned ("Realism zones are unconditional", `src/farmbench/engine/scenario.ts#attachRealismZonesToField:414`, `#buildStartingState:731`), so the scheduler runs the zone commit path (`scheduler/index.ts:2644-2706`) and the whole-field malting/protein/germination code is not reached. Current Gate 1–4 and 8 verdicts are Partial. |
-| Prior Gate 5 (Partial) | **Confirmed** | Stand and bin state survive rollover; the unharvested marker is still absent. |
+| prior F4 (part) — raw `TypeError` from `plant_field` with an existing stand | **Resolved** | `src/farmbench/tools/registry-work-order-planting.ts` returns coded `FIELD_OCCUPIED` / `REPLANT_REQUIRED` |
+| prior F6 — 15 % severe moisture gate not enforced as a refusal | **Resolved** | `elevatorMoistureDisposition` + `assertLotSaleable` in `markets-tool-sell-spot.ts`, `logistics.ts`, `community.ts` → `ELEVATOR_REJECTED` |
+| prior F2 (part) — host-group rotation pressure absent | **Partially resolved** | `ROTATION_PATHOGEN_HOST_GROUPS` adds `winter_wheat`/`barley` to `sorghum_small_grain`; `fieldDiseasePressureFromState` writes it to `field.cropQuality`. The DON settlement route remains open (see F2 below). |
 
-## F1 (Critical) — The canonical zoned path drops the malting-barley protein, grade and germination chain
+## F1 — High — `settle_elevator` re-prices a storage-downgraded `feed` lot at the malting premium
 
-- **Where:** `src/farmbench/engine/crop-zone-commit.ts#settleZonedHarvest:307-685` has no `maltingBarleyQuality`, no `barleyProteinPctFromNitrogen`, no `proteinPct`/`germinationPct`/`fusariumRejected` on the lot; `src/farmbench/engine/crop-zones.ts#harvestZone:1414-1424` builds a `harvestReport` without them. `src/farmbench/engine/spatial-nutrients-spray-health.ts#applyFertilizerToZones:519-582` never writes `field.proteinInputs` (only `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder:618-659` does).
-- **Caller chain:** `plant_field` → `createPlantingWorkOrder:828` → `createZonedPlantingWorkOrder:1800`; `fertilise_field` → zoned fertiliser order → `applyZoneDECommit` case `fertilize` → `applyFertilizerToZones` (`crop-zone-commit.ts:1286-1433`); `harvest_field` → `createZonedHarvestWorkOrder:675` → `applyZoneDECommit` case `harvest` → `settleZonedHarvest`. All orders carry `zones`, and the scheduler skips whole-field `applyCropWorkOrderCompletion` for them (`scheduler/index.ts:2674-2678`).
-- **Before/after:** before, `field.proteinInputs` absent and lot has no protein/germination; after harvest, the lot is graded from moisture/test weight/DON only, `harvestReport.proteinPct` stays undefined. A later `settle_specialty_contract` on a signed `malting_barley` contract returns `MALTING_SPEC_REQUIRED` (`markets-specialty.ts:1430-1453`), and even with a report it requires `lot.grade === 'malting'` (`:1476-1480`), which the zoned ladder never produces.
-- **Ledger/NAV:** the 150 ¢/bu malting premium (14,250 ¢/ac at 95 bu/ac) is never posted; NAV carries the lot at the lower feed/US-number value. N and drying costs are still posted.
-- **Severity:** Critical. This is the prompt's central malting consequence and it is unreachable in the standard opening.
-- **Exact fix:** extract one `maltingHarvestFactors({ proteinInput, germinationPct, stand, donRiskPct, fusariumRejected })` helper in `crop-quality.ts`, call it from both `applyHarvestCompletion` and `settleZonedHarvest`, stamp `proteinPct`/`germinationPct`/`fusariumRejected` on the zoned lot and report; record N passes in a field-level accumulator from `applyFertilizerToZones` (same timing weighting as `barleyProteinPctFromNitrogen`).
-- **Negative regression:** on the standard opening, `plant_field` barley, `fertilise_field` 120 lb/ac N as top dress, `harvest_field` → assert `lot.harvestReport.proteinPct` is defined and `lot.grade` can be `malting`; then `sign_specialty_contract programmeId=malting_barley`, file documents, `settle_specialty_contract` → must not return `MALTING_SPEC_REQUIRED`.
-- **Positive regression:** the same plan on a zone-less fixture must produce the same protein and grade as the whole-field path (byte-equal lot fields except dynamic ids), proving one authority.
+- **Files / symbols:** `src/farmbench/tools/registry/logistics.ts` (`settle_elevator` handler, ~lines 1950–1995); `src/farmbench/engine/specialty-contracts.ts#maltingBarleySettlementCents`, `#maltingContractClaimStatus`; `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `#grainGradeAfterStorageDays`.
+- **Caller chain:** `settle_elevator` → `effectiveGradeForLot` (returns `feed` after aging) → `settledLotPriceCents` (feed price) → malting block (recomputes `specsMet` from `lot.harvestReport.germinationPct`, not the aged `lot.germinationPct`; no `harvestedGrade === 'malting'` guard) → `maltingBarleySettlementCents` → `price + MALTING_PREMIUM_CENTS_PER_BU`.
+- **Persisted before/after:** before: lot `grade: 'feed'` (aged), `germinationPct` decayed. after: same state but cash paid at `price + 150 c/bu` instead of feed price, ledger posts once.
+- **Ledger / NAV effect:** overstates cash by up to 150 c/bu × quantity and NAV through the same amount.
+- **Fix:** gate the malting block on `effectiveGrade === 'malting'` (or `lot.grade === 'malting'`) and compute the claim from `typeof lot.germinationPct === 'number' ? lot.germinationPct : report.germinationPct`; require `protein`/`moisture` from the persisted lot and `fusariumRejected !== true`; do not enter the malting branch for `lot.grade === 'feed'`.
+- **Positive regression:** a malting lot that ages (germination <95 or `storage_sensitive` 120-day downgrade) settles at the feed price at `settle_elevator`; a fresh in-spec malting lot still gets +150 c/bu.
+- **Negative regression:** drive `advanceStoredCropQuality` to downgrade a malting lot to `feed`, then `settle_elevator`; assert no malting premium and `receipt` malting line absent.
 
-## F2 (High) — `settle_elevator` pays a malting premium from a frozen harvest report, ignoring grade and contract
+## F2 — High — cereal→barley Fusarium rotation pressure never reaches the DON settlement
 
-- **Where:** `src/farmbench/tools/registry/logistics.ts#settle_elevator:1826-1865`. The condition is `lot.grade === 'malting' || lot.grade === 'feed'`; `specsMet` comes from `maltingContractClaimStatus` (`specialty-contracts.ts:456-495`) reading `lot.harvestReport.{proteinPct,germinationPct}`, `lot.moisturePct`, `lot.donRiskPct`, `lot.fusariumRejected`. It ignores `effectiveGrade` (computed at `:1741-1753`) and requires no signed `malting_barley` contract.
-- **Caller chain:** `settle_elevator` tool → lot must be at the elevator (`haul_load` + `schedule_delivery`) → `sellSpotLot(..., priceIsStateDerived=true)` (`:1923-1939`).
-- **Before/after:** a legacy `feed` lot with report protein 11%, moisture 12%, germination 96% settles at `settledPrice + 150` ¢/bu. A lot capped to `sample` by bin mixing, inspection reveal or a storage mycotoxin index still receives the premium because only `lot.grade` is read. The premium is folded into the price and has no ticket line (`:1990-2001`).
-- **Ledger/NAV:** cash and marketing post the inflated amount; the ticket reconciles to that cash, so the variance check cannot catch the grade mismatch. NAV moves with cash.
-- **Reachability:** only lots whose harvest report carries protein and germination, which in this tree is the legacy whole-field harvest; zoned lots cannot satisfy `specsMet`. Latent in the canonical opening.
-- **Severity:** High.
-- **Exact fix:** delete the generic-elevator uplift or gate it on `lot.harvestReport.contractSettlementMode === 'contract'` plus a persisted `malting_barley` signed contract and `effectiveGrade === 'malting'`; recompute germination from `lot.germinationPct` with elapsed holding decay, never the frozen report; print the premium as its own `SettlementTicketLine`.
-- **Negative regression:** mint a `feed` lot (protein 13%) with a report saying 11% and germination 96; `settle_elevator` → must pay no more than the feed grade quote and must not add 150.
-- **Positive regression:** a `malting` lot with a signed contract and effective grade malting settles at market + 150 exactly once, with a `malting_premium` ticket line and reconciled cash.
+- **Files / symbols:** `src/farmbench/engine/crop-zones.ts#cropWeatherStress` (inoculum filter is same-crop only); `src/farmbench/engine/crop-completion-harvest.ts` (`diseasePressure = (stand.infectionPressure ?? 0) * wetnessShare`, `donRiskPct`); `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`, `#fieldDiseasePressureFromState`.
+- **Caller chain:** preceding `winter_wheat` in `field.fieldHistory` → `rotationPathogenPressure` (host group `sorghum_small_grain`) → written only to `field.cropQuality.diseasePressure` / `harvestQualityOverlay` record; the barley DON path reads `stand.infectionPressure` from `cropWeatherStress`, whose `inoculum` counts only `record.cropId === stand.cropId`.
+- **Persisted before/after:** before: field history contains wheat. after: `donRiskPct`/`fusariumRejected` unchanged by the cereal predecessor; no malting refusal from rotation.
+- **Ledger / NAV effect:** none directly; malting premium survives high-Fusarium rotation (under-priced risk).
+- **Fix:** compute `inoculum` in `cropWeatherStress` from `rotationPathogenPressure(field.fieldHistory, stand.cropId)` or `diseaseIntervalInoculum({ history: field.fieldHistory, cropId: stand.cropId, currentYearIndex })`, matching the field-quality path.
+- **Positive regression:** wheat predecessor + wet heading + no fungicide yields higher `donRiskPct` than bare/fallow predecessor, crosses 50, and `maltingBarleyQuality` rejects to `feed`.
+- **Negative regression:** clean predecessor (no cereal) keeps `donRiskPct` below the reject threshold in the same weather.
 
-## F3 (High) — Germination decay never reaches a malting/feed lot
+## F3 — High — `field.proteinInputs` never cleared; pre-plant N never captured
 
-- **Where:** `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality:1522-1543` returns inside the `lot.grade === 'malting' || lot.grade === 'feed'` branch before `decayedGerminationPct` at `:1557-1567`. At sale, `src/farmbench/engine/market-sale-paths.ts#lotQualityPricingInputs:203-231` never supplies `holdingDays`, so `cropQualityRefusal` (`crop-quality.ts:2374-2394`) always computes decay over zero days.
-- **Caller chain:** Night agronomy `advanceStoredCropQuality` (`agronomy.ts:2196`) → lot grade/storage; sale `settledLotPriceCents` → `cropQualityRefusal`.
-- **Before/after:** a 96% germination lot at 16% moisture held 60 days should read about 86% germination (5 points/30 days) and fail the 95% malting gate; instead the lot keeps 96% and its malting claim until `grainGradeAfterStorageDays` drops it at 180 effective days (120 real days for storage-sensitive barley).
-- **Ledger/NAV:** up to 120 days of malting premium/value retained after the physical gate should have failed.
-- **Severity:** High.
-- **Exact fix:** compute `storedGermination` before the malting/feed early return and write it with the regraded lot; add `holdingDays` (from `storageQuality.storedYearIndex/Day`) to `lotQualityPricingInputs`.
-- **Negative regression:** `germinationPct 96`, `moisturePct 16`, storage record 60 days, grade `malting` → Night must persist germination ≤ 86 and the sale must resolve `feed`.
-- **Positive regression:** `germinationPct 96`, `moisturePct 12`, 60 days → germination stays > 95 and the malting claim survives.
+- **Files / symbols:** `src/farmbench/engine/crop-operations.ts#applyFertilizerCompletion` (`proteinInputs` only when `field.cropStand?.cropId === 'barley'`); `src/farmbench/engine/crop-completion-harvest.ts#maltingBarleyHarvestSettlement`; `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` (no clear on planting/harvest/rollover).
+- **Caller chain:** `fertilise_field` before planting → `cropStand` undefined → `proteinInputs` not written. After planting, `fertilise_field` writes; after harvest the value remains on the field and is read by the next barley harvest even without a fresh N program; a non-barley crop in between does not clear it.
+- **Persisted before/after:** before: pre-plant N field. after: `field.proteinInputs === undefined` → `maltingBarleyHarvestSettlement` returns `factor 0.7`, `grade: 'feed'`; a re-planted barley reads stale `proteinInputs` from a prior year.
+- **Ledger / NAV effect:** misses the malting premium for a correctly-managed crop (or grants it without fresh N) depending on the path.
+- **Fix:** write a pending seedbed N record keyed to the field when a N fertilizer completes and a barley stand is planned, or accumulate into `proteinInputs` when the field is fallow and then attach at `applyPlantCompletion`; clear `field.proteinInputs` in `applyPlantCompletion` (new crop) and `applyHarvestCompletion` after reading it.
+- **Positive regression:** N applied before planting, then plant barley, harvest → protein computed from that N (not `feed` fallback); a following-year barley with no N gets the 0-N protein, not the prior year's.
+- **Negative regression:** apply high N one year, harvest, then plant barley with zero N → protein must be ~8.62 %, not the stale prior value.
 
-## F4 (Medium) — Harvest germination is the planted seed's, not the harvested crop's; barley has no sprout-damage path
+## F4 — Medium — Skipped barley harvest writes no unharvested carry-over marker
 
-- **Where:** `src/farmbench/engine/crop-completion.ts#resolvedSeedGerminationPct:381-399` (base from the seed lot, default 96) is passed as `harvestGerminationPct` at `crop-completion-harvest.ts:973-998,1420`; `sproutDamagePctForHarvest` is applied only to `winter_wheat` (`crop-completion-harvest.ts:1333-1346`; `harvest.ts:626-641`).
-- **Caller chain:** `harvest_field` → `applyHarvestCompletion`; in the standard opening the zoned path does not use this at all, but the same seed-derived logic exists in the whole-field path.
-- **Before/after:** a barley crop harvested at 20% moisture after rain still stamps germination 96 (or the seed lot's value); wet harvest cannot lower it.
-- **Ledger/NAV:** no malting loss from wet harvest through germination; only DON and moisture docks apply.
-- **Severity:** Medium (one of the two malting gates is not a consequence of the crop).
-- **Exact fix:** derive harvest germination from harvest condition (moisture above the grain-handling typical band, days delayed, rain) with a clamp, as wheat's sprout path does, and keep the seed-lot factor for planting only.
-- **Negative regression:** harvest barley at 20% moisture, 10 days late, rain at cut → `lot.germinationPct < 95` and grade `feed`.
-- **Positive regression:** timely dry harvest → germination ≥ 95.
+- **Files / symbols:** `src/farmbench/engine/field-history.ts#UNHARVESTED_HISTORY_MARKERS` (only `pumpkin`, `dry_bean`); `#withUnharvestedCarryoverMarker`; `src/farmbench/engine/scheduler/carry-over.ts#writeCarryOverFieldMarker`; `src/farmbench/engine/crop-completion.ts#advanceFieldCrop` (year boundary).
+- **Caller chain:** day-365 Night → `writeCarryOverFieldMarker(field, 'barley', yearIndex)` → no-op for barley; `terminate_crop` clears the stand with no history row.
+- **Persisted before/after:** before: mature barley stand. after: `cropStand` persists and blocks replant with `FIELD_OCCUPIED`; after `terminate_crop`, no `fieldHistory` row and no marker.
+- **Ledger / NAV effect:** none; consequence memory lost.
+- **Fix:** add a barley entry to `UNHARVESTED_HISTORY_MARKERS` (and its marker string) so the year-boundary writer records the no-yield row and `unharvestedCarryoverFitnessFactor` prices it.
+- **Positive regression:** a barley stand left at day 365 writes a no-yield history row; a following barley/cereal receives the bounded carry factor <1.
+- **Negative regression:** a harvested barley field writes a yielded row and the carry factor is exactly 1.
 
-## F5 (Medium) — Fusarium inoculum ignores the preceding cereal's host-group pressure
+## F5 — Medium — Planting-window penalties do not match the catalog window
 
-- **Where:** `src/farmbench/engine/crop-zones.ts:1940-1945` sets inoculum to `(fieldHistory where cropId === stand.cropId).length / 3`. `rotationPathogenPressure` (`crop-quality.ts:1722-1749`) is used only in `refinedRotationQualityFactor:675` and grid quality (`spatial/grid-tick.ts:982`), never in infection pressure or DON.
-- **Caller chain:** agronomy zone telemetry → `stand.infectionPressure` → `harvest_field` → `donRiskPct` (`crop-completion-harvest.ts:1147-1164`; `crop-zone-commit.ts:487-499`) → `donAdjustedMycotoxinRisk` → sample refusal.
-- **Before/after:** barley after winter wheat with no barley history gets inoculum 0; after three barley years it gets 1. The shared `sorghum_small_grain` host group (`crop-quality.ts:1652-1663`) does not raise DON.
-- **Ledger/NAV:** a preceding cereal does not raise DON rejection or the sample cap; only the quality factor (≤8% haircut) moves.
-- **Severity:** Medium.
-- **Exact fix:** set `inoculum: Math.max(sameCropCount / 3, rotationPathogenPressure(history, stand.cropId))` in the infection-pressure call.
-- **Negative regression:** barley after winter wheat, skip the heading fungicide, wet canopy → `donRiskPct` strictly greater than the same weather after a clean rotation.
-- **Positive regression:** clean rotation, same weather → lower DON and malting preserved when sprayed at head.
+- **Files / symbols:** `src/farmbench/engine/timing-curves.ts#CALIBRATED_PLANTING_WINDOWS.spring_grain` (optimal 91–115, late tier from 122), `#calibratedPlantingCropForCrop` (barley → `spring_grain`), `#PLANTING_SLOPES.barley` (optimalDay 105), `catalog/data/crops/barley.json` window Mar 20–Apr 25, optimal Mar 25–Apr 10.
+- **Caller chain:** `applyPlantCompletion` uses the calibrated branch for any crop with a calibrated group, so the legacy barley slope is unused.
+- **Persisted before/after:** early planting (Jan day 79–90) gets `plantingFitness` 1, and late planting from day 101–121 has no tier; only day ≥122 penalizes.
+- **Ledger / NAV effect:** under-priced early/late risk.
+- **Fix:** add a barley-specific calibrated entry (or a `spring_grain` early tier) matching the catalog window; start the late tier after the catalog optimal end (day 100) / window end (115) rather than 122.
+- **Positive regression:** planting on day 85 or day 118 yields a factor <1; planting inside 91–115 yields 1.
+- **Negative regression:** planting inside the catalog optimum computes no penalty.
 
-## F6 (Medium) — `proteinInputs` is never cleared, so a prior barley season prices the next
+## F6 — Medium — No proactive barley alerts for protein, Fusarium/DON, planting deadline, cold seedbed or harvest moisture
 
-- **Where:** `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestFieldChanges:404-473` removes only `cropStand`; `src/farmbench/engine/crop-operations.ts:618-659` accumulates into `field.proteinInputs`; no clear exists anywhere in `src/farmbench` (grep for `proteinInputs` shows no reset).
-- **Caller chain:** harvest completion → next season's `fertilise_field`/`harvest_field` reads the stale record at `crop-completion-harvest.ts:978-1007`.
-- **Before/after:** year 1 with heavy N (protein 14%, feed) leaves year 2 barley at 14% even with no N; year 1 low N (malting) can keep year 2 malting with no N. Only the stale `proteinPct` is read, while the observation fallback (`observability.ts:743-753`) recomputes from current soil N, so the readout can disagree with settlement.
-- **Ledger/NAV:** wrong malting premium/feed haircut for the whole next season.
-- **Severity:** Medium (whole-field path only; zoned path never writes it).
-- **Exact fix:** clear `proteinInputs` when `cropStand` is cleared at harvest and when a new crop is planted.
-- **Negative regression:** year 1 top-dress 150 lb/ac N → feed; year 2 barley with 0 N → protein must reflect current N, not 14%.
-- **Positive regression:** year 1 in-band malting; year 2 150 lb/ac N → must become feed.
+- **Files / symbols:** `src/farmbench/engine/observe-alerts.ts` (no barley protein/DON/planting/harvest moisture alerts); read surfaces `observe-views.ts` (`donRiskPct`, `drydown`), `tools/registry/observability.ts` (`projectedGrainProteinPct`, `get_crop_guide`).
+- **Caller chain:** `buildObservation` → alerts list; none derived from `field.proteinInputs.proteinPct`, `stand.infectionPressure`, `finalPlantingDayForCrop('barley')`, `soil.temperatureC`, or wet-harvest risk.
+- **Persisted before/after:** state is unchanged by absence of an alert.
+- **Ledger / NAV effect:** agent can lose malting premium without a pre-emptive warning.
+- **Fix:** add bounded alerts in `observe-alerts.ts`: protein projection outside `MALTING_PROTEIN_BAND_PCT`, `donRiskPct` near `MALTING_DON_REJECT_RISK_PCT`, `clock.day` approaching `finalPlantingDayForCrop('barley')`, soil temp below `PLANTING_SLOPES.barley.minSoilTempC`, and harvest moisture above `elevator_drying_gate_pct`/`elevator_severe_moisture_pct` for a mature stand, each with `enablingTool` (`fertilise_field`/`harvest_field`/`plant_field`/`manage_storage`).
+- **Positive regression:** the alerts fire with a resolvable `enablingTool` before the irreversible point.
+- **Negative regression:** an in-band, clean, on-time field emits none.
 
-## F7 (Medium) — The published 43 °C malting drying ceiling is not consumed
+## F7 — Medium — Malting drying ceiling is 60 °C, catalog note says 43 °C
 
-- **Where:** `src/farmbench/engine/drying.ts#maxDryingAirTempCForCrop:1908-1912` special-cases only `dry_bean` (35 °C) and returns `MAX_DRYING_AIR_TEMP_C` (60) for barley; `grain-handling.json:113` publishes 43 °C for barley. `effectiveDryingAirTempC:1920-1928` reads persisted dryer state, and no tool writes `dryer.airTemperatureC`, so the dryer runs at 60 °C and `cropHeatDamageShare:1956-1977` returns 0.
-- **Caller chain:** `manage_storage dry_batch` → `planDryerBatch(..., { dryingTempC, cropId })` → `dryGrainLot`; Night dryer automation (`automation-effects.ts:834-855`).
-- **Before/after:** drying malting barley at 50 °C causes no heat damage and no germination loss, although it is above the catalog 43 °C limit.
-- **Ledger/NAV:** malting quality retained after an over-temperature dry; no discount.
-- **Severity:** Medium (the `overheated` stamp also gates germination decay, F3).
-- **Exact fix:** add a per-crop `max_drying_air_temp_c` to the grain-handling profile (barley 43), read it in `maxDryingAirTempCForCrop`, price heat damage above it, and expose a bounded dryer-temperature setter if the persisted field is meant to be used.
-- **Negative regression:** dry barley at 50 °C → `heatDamageShare > 0` and germination loss.
-- **Positive regression:** dry at 40 °C → zero heat damage.
+- **Files / symbols:** `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C` (60), `#maxDryingAirTempCForCrop` (only `dry_bean` → 35), `#effectiveDryingAirTempC`; `catalog/data/grain-handling.json` barley `handling_notes`.
+- **Caller chain:** `manage_storage set_drying_temp` / `dry_batch` → `effectiveDryingAirTempC` → `cropHeatDamageShare`.
+- **Persisted before/after:** barley can be dried at 60 °C with only the generic heat-share; no malting-specific 43 °C limit or flag.
+- **Ledger / NAV effect:** malting germination can be damaged without the catalog-mandated limit.
+- **Fix:** add a `MALTING_BARLEY_DRYING_AIR_TEMP_C = 43` ceiling applied when the lot grade is `malting` (or crop is barley), and disclose it in `get_storage_status`.
+- **Positive regression:** setting 60 °C on a malting lot is refused/capped at 43; a 60 °C batch on a feed lot is allowed.
+- **Negative regression:** drying at ≤43 °C leaves germination unchanged.
 
-## F8 (Medium) — Zoned planting applies only the legacy timing slope
+## F8 — Low — Channel/receiving route notes
 
-- **Where:** `src/farmbench/engine/crop-zones.ts#plantZone:493-529` uses `plantingDateYieldFactor` and omits `calibratedPlantingYieldFactor`, `finalPlantingCoverage` × `FINAL_PLANTING_VOID_FACTOR`, `unharvestedCarryoverFitnessFactor`, the mulch-before-cultivate bonus and herbicide carryover, all of which the whole-field `applyPlantCompletion` applies (`crop-completion.ts:835-868, 985-1019`).
-- **Caller chain:** `plant_field` → `createZonedPlantingWorkOrder:1800` → `plantZone`.
-- **Before/after:** on the standard opening, a May 20 barley planting takes the 0.005/day legacy slope but not the 0.7 final-planting void or the calibrated 0.01/day tier; an unharvested prior year costs nothing; mulch earns nothing.
-- **Ledger/NAV:** over/under-stated stand yield potential and therefore NAV and harvest value.
-- **Severity:** Medium.
-- **Exact fix:** share one `plantingFitness(...)` helper between `applyPlantCompletion` and `plantZone` (calibrated tiers, final coverage, carry-over, mulch, herbicide).
-- **Negative regression:** zoned vs zone-less plant on the same day after an unharvested year → identical fitness and both < 1.
-- **Positive regression:** on-time clean planting → fitness 1 on both paths.
+- `src/farmbench/catalog/data/markets/markets.json`: `coop_contract` does not include `barley`; `spot_elevator` and `food_hub` do. Malting buyers are reached via `spot_elevator`, `food_hub` and the `malting_barley` specialty contract; `feed_mill` exists only as a `haul_load` / `receiving.json` buyer key (`logistics.ts` line ~212).
+- **Fix (documentation or catalog):** add `barley` to `coop_contract` if malting cooperative delivery is intended, or document the route on `get_crop_guide`.
 
-## F9 (Medium) — Unharvested barley writes no carry-over marker (prior F1)
+## F9 — Low — Unexercised seams
 
-- **Where:** `src/farmbench/engine/field-history.ts#UNHARVESTED_HISTORY_MARKERS:689-693`; consumers `#unharvestedHistoryMarkers:720`, `#unharvestedCarryoverFitnessFactor:745`; scheduler reader `src/farmbench/engine/scheduler/carry-over.ts#carryOverFieldMarkers:30-62`.
-- **Before/after:** a barley planting row with no yield produces no marker; the successor's fitness is exactly 1.
-- **Ledger/NAV:** no carry-over haircut; the stand still blocks the field.
-- **Severity:** Medium.
-- **Exact fix:** add `barley` (and the other small grains that share the host group) to the marker table, or document explicitly why only pumpkin/dry bean qualify.
-- **Negative regression:** plant barley, never harvest, roll over, plant barley or wheat → fitness < 1.
-- **Positive regression:** harvest, roll over → fitness 1.
+- `src/farmbench/engine/crop-quality.ts#cropQualityRefusal` has a `holdingDays` branch that no barley caller supplies (`lotQualityPricingInputs` does not pass `holdingDays`); `harvestQualityOverlay` writes `field.cropQuality.diseasePressure` which no settlement reads.
+- **Fix:** wire `holdingDays` from lot storage age into `lotQualityPricingInputs` for barley (or remove the dead branch), and either feed `fieldDiseasePressureFromState` into the DON path (overlaps F2) or label it advisory-only.
 
-## F10 (Medium) — Zoned harvest writes no harvest summary
+## Known-good anti-laundering behaviour (not findings)
 
-- **Where:** `upsertHarvestSummary` is called only from the whole-field completions `src/farmbench/engine/crop-completion-harvest.ts:1704-1734` (grain) and `src/farmbench/engine/crop-completion.ts:1663-1681` (flower cuts); `src/farmbench/engine/crop-zone-commit.ts:1006-1260` never writes one.
-- **Caller chain:** `harvest_field` → zone commit → `manage_harvest status` reads `harvestSummaries` (`harvest-logistics.ts`).
-- **Before/after:** a standard zoned harvest leaves the year recap empty; the `fieldId:cropId:yearIndex` invariant sees no row.
-- **Ledger/NAV:** none (observation/reporting).
-- **Severity:** Medium.
-- **Exact fix:** call `upsertHarvestSummary` from the zone harvest commit with the zone lot, acres, revenue and cost.
-- **Negative regression:** zoned harvest → `manage_harvest status` must contain the field/crop-year row.
-- **Positive regression:** the row's `netCents === revenueCents − costCents` and a duplicate completion does not append a second row.
-
-## F11 (Low) — `deliver_to_coop` accepts barley that the `coop_contract` channel excludes
-
-- **Where:** `src/farmbench/catalog/data/markets/markets.json:43-61` (no `barley` in `coop_contract.crop_ids`); `src/farmbench/tools/registry/community.ts#deliver_to_coop:511-875` accepts any bushel lot and pays `channel.price_premium_pct` (2%).
-- **Before/after:** barley delivered to the co-op receives a premium and patronage although the catalog channel does not list it.
-- **Ledger/NAV:** balanced cash/equity patronage postings; co-op equity NAV.
-- **Severity:** Low.
-- **Exact fix:** gate `deliver_to_coop` on `channel.crop_ids.includes(lot.productId)` (return `UNSUPPORTED_CROP`) or add barley to the channel row if intended; persist and check the settlement ticket id.
-- **Negative regression:** `deliver_to_coop` with a barley lot → must be refused (or explicitly listed).
-- **Positive regression:** corn delivery still succeeds and posts patronage once.
-
-## F12 (Low) — A signed malting contract does not count as an open buyer contract at harvest
-
-- **Where:** `src/farmbench/engine/crop-completion.ts#hasOpenContractForCrop:491-498` reads only `state.market.contracts` with `status === 'open'`; signed specialty contracts live in `extendedSystems.signedSpecialtyContracts` (`src/farmbench/tools/registry/markets-specialty.ts#withSignedContracts:131-143`). Consumers: `contractSettlementMode` at `crop-completion-harvest.ts:953-966` and `crop-zone-commit.ts:540-549`.
-- **Caller chain:** `sign_specialty_contract programmeId=malting_barley` → harvest → `contractFactor = CONTRACT_FALLBACK_FACTOR` (0.8) despite the signed contract.
-- **Before/after:** the lot value and spot quote are 20% below the contracted band; the specialty settlement pays its own contract price, so the discount only hits NAV and any spot/feed sale of the same lot.
-- **Ledger/NAV:** lower inventory/growing value until the specialty settlement; no double payment.
-- **Severity:** Low.
-- **Exact fix:** make `hasOpenContractForCrop` also read signed specialty contracts for the crop (or pass the specialty contract status into `contractSettlementMode`).
-- **Negative regression:** sign a malting contract, harvest, assert the harvest report `contractSettlementMode` is `contract`, not `spot_fallback`.
-- **Positive regression:** no contract → `spot_fallback` and 0.8 as today.
+- Caller `grade`, price, `proteinPct`/`moisturePct`/`germinationPct` keys on malting claims are echoed in `ignoredArgs`.
+- `settledLotPriceCents` resolves persisted DON/moisture/germination; a feed/DON lot is not paid malting at spot, food hub or specialty contract.
+- Duplicate settlement is refused by `ALREADY_SETTLED` before any ledger write.

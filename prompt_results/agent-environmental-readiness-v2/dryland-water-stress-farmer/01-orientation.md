@@ -1,48 +1,42 @@
-# Stage 1 - Orientation
+# 01 — Orientation
 
-Re-audit against the current tree. Evidence **source-verified**; no runtime
-probe or season run was executed.
+## Scope
 
-## What works (source-verified)
+`get_field_status` and `get_climate`: does the agent see soil water content, recent rainfall, ET demand, and the forecast dry spell?
 
-- `get_field_status` (`src/farmbench/tools/registry/observability.ts` ~496)
-  publishes `soilWaterMm`, soil texture and nutrient pools (~589-600), the
-  resolved Ky stage and Ky with a fallback flag (~940-951), `etDeficitFactor`
-  and a derived ET demand/actual/deficit block (~953-971). The full field
-  observation adds field capacity, wilting point and hydraulic properties
-  (`src/farmbench/engine/observe-views.ts` ~3641-3657).
-- Rain is on the field record (`rainMmLast24h`, `rainMmLast48h`,
-  `seasonPrecipMm`; written at Night from
-  `src/farmbench/engine/agronomy.ts` ~1564-1566).
-- `get_climate` reports the active multi-year regime and its catalog
-  definition (`src/farmbench/tools/registry/advanced-systems.ts` ~2884).
-- `get_weather_forecast` gives 1-7 day forecasts with bands; the detailed
-  central-80% bands need a `weather_premium` subscription
-  (`src/farmbench/tools/registry/observe.ts` ~500-560).
-- `get_events` lists drought events, and `arm_disaster_campaign` with
-  `eventId` publicly arms one on a future day
-  (`src/farmbench/engine/events.ts#armCatalogEvent`).
+## What works
 
-## Gaps for an agent
+- **Soil water and rainfall.** `get_field_status` returns `soilWaterMm`, `waterFilledPoreSpace`, `rainMmLast24h`, `rainMmLast48h`, `seasonPrecipMm` (`src/farmbench/tools/registry/observability.ts` order for `get_field_status`; projection in `src/farmbench/engine/observe.ts#buildObservation`). Seed-1 probe day 1 returned `soilWaterMm: 140` (loam, FC 200, WP 80) and `rainMmLast24h: 0`. Over the probe year the same read tracked soil water down to the wilting point (80) and back up after a 56 mm rain day.
+- **Forecast.** `get_weather_forecast` (`src/farmbench/tools/registry/observe.ts`) requires `days` in 1..7 and returns per-day `precipMm` and `et0Mm` point values with p10/p50/p90 confidence bands. A 7-day seed-1 forecast returned `et0Mm` 2.7–3.5 mm/day and a 0 mm precipitation day inside the horizon, so an agent can read a dry spell before it lands.
+- **Climate regime.** `get_climate` (`src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries`) returns the persisted regime + definition once the climate system has ticked.
+- **Water budget read.** `get_field_status.fieldWaterBudget` publishes `rightsMl`, `usedMl`, `wellCapacityLpm`, `winterisation` and the drought-curtailed capacity.
 
-- No joined decision view: soil water, Kc, forecast ET and stage Ky are never
-  combined into "days until stress at this stage", and Kc is not published at
-  all (Medium, **M3**).
-- The ET numbers shown are derived, not settled: `etActualMm` is
-  `et0 x etDeficitFactor`, `etDeficitFactor` is the pre-amendment
-  `min(availability, Ky)`, and `waterStressKy` is a third number
-  (Medium, **M4**).
-- A declared drought is not reflected in the weather view or the rain record,
-  even though the soil settlement zeroes rain and raises ET 1.5x
-  (Medium, **M5**).
-- The water-stress alert points at `get_soil_report` (soil tests) and advises
-  irrigation on a no-irrigation lens (Medium, **M6**).
-- In the canonical zoned opening there is no whole-field stand, so the Ky
-  readout describes a stand that does not exist while zone stands carry
-  waterQuality 1 (Critical, **C1**).
+## What is broken or missing
 
-## Verdict
+1. **Drought diagnostics never surface for a zoned crop (the default).** On seed 1 F-001 (2 zones) when the zone corn stand reached flowering: `get_field_status` returned `crop: null`, `waterStressKyStage: null`, `etDeficitFactor: null`, `waterStressKy: undefined`, while the zones array showed `Z-01/Z-02: {cropId:"corn", stage:"flowering"}`. `src/farmbench/engine/observe.ts#buildObservation` sources `waterStressKy*`/`etDeficitFactor` from `source.cropStand` (field-level), which is undefined because `plant_field` commits the stand to `field.zones[].cropStand` (`src/farmbench/engine/scheduler/index.ts#applyZoneDECommit`). `get_zone_detail` exposes only `cropId/stage/yieldPotentialPct/pestLevel`; `get_observation` zones add `standStage/gddAccrued/gddTarget` but no water/ET fields.
+2. **ET demand is not on the field weather read.** `get_field_microclimate` (the `get_field_weather` alias in `src/farmbench/tools/input-schema-fallbacks.ts`) returns `localWeather: {tMinC, tMaxC, precipMm, windMs}` and `regionalPrecipMm` but omits `et0Mm`. ET demand is only reachable via `get_observation.weather` or `get_weather_forecast`.
+3. **`get_climate` is empty on day 1 before the first tick.** Seed-1 day-1 morning returned `{regime:null, history:[], definition:null}`; after the first `end_phase` it returned `climate-normal` (neutral). `scenario.ts#buildStartingState` never seeds `state.climate`; only `weather.ts#createClimateSystem` writes it. This contradicts `lat.md/weather.md#Climate regimes` ("year zero reports a real regime instead of neutral").
+4. **The water-stress alert is unreachable and wrongly worded.** `src/farmbench/engine/observe-alerts.ts` raises `crop:water_stress:<field>` only when `field.cropStand.etDeficitFactor < 0.85` — never true on a zoned field. It also says "check irrigation" and tags `advisoryOnly: true` even though the live settlement path is `WATER_STRESS_KY`; the `enablingTool` is `get_soil_report`, which rejects a `fieldId` argument (`VALIDATION_ERROR`) and reports a soil test, not water.
 
-**Exposed and functional** for raw field/soil/weather/climate state. The
-drought condition is visible and can be armed publicly, but the water numbers
-are partly synthetic and the joined decision view is still missing.
+## Runtime evidence (seed 1)
+
+| Read | Observed |
+|---|---|
+| `get_field_status` day 1 | `soilWaterMm: 140`, `rainMmLast24h: 0`, `crop: null`, `waterStressKyStage: null`, `etDeficitFactor: null` |
+| `get_field_status`, zones flowering | field-level water fields `null`; `zones` only `cropId/stage/yieldPotentialPct` |
+| `get_weather_forecast {days:7}` | `et0Mm` + `precipMm` p10/p50/p90 per day |
+| `get_climate` day 1 morning | `{regime:null,history:[],definition:null}` |
+| `get_climate` after `end_phase` | `climate-normal` (neutral), `severity: 0.775` |
+| `get_field_microclimate` | no `et0Mm` |
+
+## How to fix
+
+- Publish per-zone stand diagnostics: in `src/farmbench/engine/observe.ts#buildObservation` (zone mapping) and `src/farmbench/tools/registry/observability.ts` (`get_field_status` zones), call `waterStressKyDiagnostics({cropId, stage})` per zone and read the zone stand's `waterStressKyStage` / `etDeficitFactor`; include `etDeficitFactor`, `waterStressKy`, `waterStressKyStage`, `etDemandMm`, `etActualMm`.
+- Add `et0Mm`, `solarMj`, `relativeHumidityPct` to the `get_field_microclimate` row (`observe-views.ts#weatherView` already computes them).
+- Seed `state.climate` in `scenario.ts#buildStartingState`/`createRun` with `advanceClimateState({enabledExtremePack}, clock, seed, catalog, variableRegimeEnabled)`, or resolve a read-side regime in the `get_climate` handler when `state.climate` is absent.
+- Reword the water-stress alert, set `advisoryOnly: false`, point `enablingTool` at `get_field_status`/`get_zone_detail`, and branch the message for rainfed vs irrigated runs.
+
+## Evidence classes
+
+`source-verified`, `runtime-probed` (seed-1 orientation probe), `artifact` (scripted baseline climate-neutral seed-1 attempt).
+

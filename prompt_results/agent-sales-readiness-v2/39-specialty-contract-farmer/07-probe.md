@@ -1,89 +1,79 @@
-# Stage 7 — Probe
+# Probe — sell with missing documents and forged marks under `--seed 1`
 
-Question: sell with missing documents and forged marks under `--seed 1`; confirm rejection
-names the enabling tool.
+All probes were run with `bun` against the current tree using `createRun({ seed: '1' })`, `createSession` and `invokeTool` from `src/farmbench/runner/dispatcher.ts`. No live model provider was called.
 
-Probe surface: `bun run farmbench play --seed 1 --commands '<json array>'` (the same
-`createSession`/`invokeTool` dispatcher a model run uses; no test suite, no provider). Four
-short probes were run; all calls below are verbatim observed envelopes (trimmed to the
-relevant fields).
+## P-1 — Missing documents are rejected and name the fixing tool
 
-## Probe P1 — missing documents, then filed documents, then gates
+Staged a signed `ip_corn` contract with only `approved_seed_sku` filed, plus a conforming harvest lot.
 
-Commands: `get_specialty_terms(ip_corn)` → `sign_specialty_contract(ip_corn)` →
-`settle_specialty_contract(lotId L-002, contractId, quantity 100, priceCentsPerUnit 99999,
-passedSpec true)` → file the four documents → `sample_lot(L-002, ip_corn)`.
+`settle_specialty_contract { contractId, lotId, quantity: 100 }` →
 
-Observed:
+```json
+{ "code": "MISSING_DOCUMENT",
+  "data": { "contractId": "SPEC-TEST-IP",
+            "missing": ["isolation_record", "cleanout_log", "off_type_sample"],
+            "enablingTool": "file_specialty_document" } }
+```
 
-- `get_specialty_terms` → `OK`, documents
-  `["approved_seed_sku","isolation_record","cleanout_log","off_type_sample"]`, premium 50.
-- `sign_specialty_contract` → `OK`, `contractId: "SPEC-0-1-ip_corn-1"`.
-- First settle → `MISSING_DOCUMENT`,
-  `{"contractId":"SPEC-0-1-ip_corn-1","missing":["approved_seed_sku","isolation_record","cleanout_log","off_type_sample"],"enablingTool":"file_specialty_document"}`.
-- Each `file_specialty_document` → `OK`, `filed: true`, shrinking `remaining[]`.
-- `sample_lot` → `OK` with
-  `gates {"approvedSku":false,"isolation":false,"cleanout":false,"cleanoutEvidence":"no_evidence","offType":false,"refuge":true,"audit":true,"allMet":false}`
-  and `failed ["approvedSku","isolation","cleanout","offType"]`.
+**Pass** — rejection is specific and names the enabling tool.
 
-## Probe P2 — forged identity marks at settlement
+## P-2 — Forged caller marks are ignored or rejected
 
-Command: `settle_specialty_contract(lotId L-002, contractId, quantity 100,
-priceCentsPerUnit 99999, passedSpec true, cleanoutHoursLogged 99, isolationDistanceM 100,
-offTypePct 0.01)`.
+- Forged identity keys (`passedSpec`, `ipPremiumCentsPerBu`, `cleanoutHoursLogged`, `cleanoutHoursRequired`, `offTypePct`, `isolationDistanceM`, `variety`) are not in the closed schema → `VALIDATION_ERROR: must NOT have additional properties`.
+- Forged allowed keys (`priceCentsPerUnit: 1`, `grade: 'grade_1'`, `discountCents: 9999`, `contractKind: 'malting_barley'`) →
+  - `code: OK`
+  - `ignoredArgs: ["priceCentsPerUnit","discountCents","grade","contractKind"]`
+  - `priceCentsPerUnit: 460`, `ipPremiumCentsPerBu: 50`, `settlementCents: 51000`
+  - `programmeTerms.name: "Malting barley contract"` (misleading echo — C-1)
+- A conforming lot settled for 51,000c; a non-conforming lot (wrong SKU, no cleanout) returned `IDENTITY_GATES_FAILED` with `settlementCents: 0` even when forged with `priceCentsPerUnit: 999`.
 
-Observed: `VALIDATION_ERROR`,
-`{"tool":"settle_specialty_contract","issues":[{"path":"","message":"must NOT have additional properties"}],"ignoredArgs":["priceCentsPerUnit"]}`.
-The forged identity marks are refused by the closed schema; the forged price is echoed as
-ignored.
+**Pass on price/identity, with the C-1 echo defect.**
 
-## Probe P3 — no contract named
+## P-3 — Gate failure names the enabling tool (wrongly)
 
-Commands: `sample_lot(L-002, ip_corn)` → `settle_specialty_contract(lotId L-002, quantity 100)`
-(no `contractId`, no documents ever filed).
+`IDENTITY_GATES_FAILED` payload:
 
-Observed: settle → `IDENTITY_GATES_FAILED`,
-`{"lotId":"L-002","programmeId":"ip_corn","failed":["approvedSku","isolation","cleanout","offType"],"identityGates":{...},"identityRecord":{"programmeId":"ip_corn","isolationRequiredM":50,"cleanoutHoursLogged":0,"cleanoutHoursRequired":0,"cleanoutEvidence":"no_evidence","stewardshipAuditPassed":true,...},"enablingTool":"sample_lot","settlementCents":0}`.
+```json
+{ "code": "IDENTITY_GATES_FAILED",
+  "data": { "failed": ["approvedSku","cleanout"],
+            "enablingTool": "sample_lot",
+            "settlementCents": 0 } }
+```
 
-The document check did not run at all: with no `contractId` the handler reaches the identity
-gate with zero documents filed (`markets-specialty.ts:1004-1039` is the only document check;
-`:1142-1227` is the gate).
+The response names `sample_lot`, which in fact re-derives the same gates and cannot repair them. **Fail** (see F-02).
 
-## Probe P4 — slot reservation
+## P-4 — Delivery window gate
 
-Command: `settle_specialty_contract(lotId L-002, quantity 10, reserveSlot true,
-buyer "florist", deliverySlot "morning")`.
+- Contract signed day 1, delivery day 240, settled at day 100 → `DELIVERY_WINDOW_NOT_OPEN` naming `end_day`. **Working** for same-year signing.
+- Contract signed on day 250 → `deliveryYearIndex: 1`, `deliveryDay: 240`; settled immediately at day 250 (year 0) with all docs and gates met → **`OK`, 51,000c**. **Bug** (see F-01): the settlement gate compares only `clock.day < contract.deliveryDay` and ignores `deliveryYearIndex`.
 
-Observed: `{"ok":false,"code":"SLOT_RESERVED","data":{"buyer":"florist","slot":"morning","reservations":1,"dueDay":1,"scheduledId":"SPEC-DELIV-florist-morning-0-1-1"}}`.
-A successful reservation is reported as a failed envelope.
+## P-5 — `record_isolation` caller distance
 
-## What works
+- `record_isolation { fieldId: 'F-001', distanceM: 999 }` → `OK`, persists `isolationDistanceM: 999`, `isolationMet: true`.
+- `record_isolation { fieldId: 'F-NOPE', distanceM: 999 }` → `OK`, `isolationMet: true` (no state change).
+- **Fail** — isolation evidence is caller-asserted and unknown ids succeed (F-03 / G-3 / C-4).
 
-- Missing documents are refused with the exact missing list and the enabling tool
-  (`MISSING_DOCUMENT` → `file_specialty_document`).
-- Caller identity marks cannot reach the handler; caller price marks are echoed as ignored.
-- A non-conforming lot is blocked with `settlementCents: 0` and the failed gate list.
-- Identity is recomputed from state (the `identityRecord` contains derived values, not the
-  forged ones).
+## P-6 — `settle_specialty_contract` without contract or identity
 
-## What is broken
+A lot with no contract and no persisted identity settled at 46,000c (market 460c × 100 bu, `ipPremiumCentsPerBu: 0`). The tool is therefore usable as a plain commodity outlet, not only as a programme settlement (F-10).
 
-- **source-verified (Medium)** Documents are enforced only on the contract route; P3 shows a
-  no-contract settlement sailing past the document check. A lot with passing identity but no
-  filed paperwork would be paid the programme premium.
-- **source-verified (High)** A fully planted lot loses its seed-lot identity evidence (stage
-  3), so a conforming lot can still fail this gate.
-- **source-verified (Low)** `IDENTITY_GATES_FAILED` always names `sample_lot`
-  (`markets-specialty.ts:1214-1226`), even when the failed gate is isolation
-  (`record_isolation`), cleanout (`manage_sprayer clean` + bin prep) or SKU (`order_input`).
-- **source-verified (Low)** `SLOT_RESERVED` reads as a rejection (P4).
+## P-7 — Observation after sampling
 
-## Fix
+`get_observation` sales keys were `saleableLots, gradeDiscountLadder, assetSales, elevator`. `sales.identityPreserved` was absent after `sample_lot` persisted `specialtyIdentity.programmeId = ip_corn` (O-2 / F-05).
 
-- Enforce the programme document list on every premium-paying settlement, not only when
-  `contractId` is supplied (`markets-specialty.ts:1004-1039`).
-- Map each failed gate to its own enabling tool in the `IDENTITY_GATES_FAILED` payload
-  (`:1214-1226`).
-- Reclassify `SLOT_RESERVED` as informational (`registry-types.ts:420-431`).
+## P-8 — Signing & document filing
 
-Evidence: **runtime-probed** (`--seed 1`), with source references.
+`sign_specialty_contract { programmeId: 'ip_corn', quantity: 1000 }` → `OK`, contract `SPEC-0-1-ip_corn-1`; `file_specialty_document` valid doc → `filed: true` with remaining list; bogus doc → `VALIDATION_ERROR` listing `accepted` documents and naming `get_specialty_terms`.
+
+## Summary
+
+| Probe | Result |
+|---|---|
+| P-1 missing docs rejection | pass |
+| P-2 forged price/identity | pass with echo defect |
+| P-3 gate-failure enabling tool | fail (names `sample_lot`) |
+| P-4 delivery window | fail on late-signed contract year |
+| P-5 isolation | fail (caller-asserted, unknown id OK) |
+| P-6 flat settlement | gap |
+| P-7 observation | fail (identityPreserved omitted) |
+| P-8 sign/file | pass |

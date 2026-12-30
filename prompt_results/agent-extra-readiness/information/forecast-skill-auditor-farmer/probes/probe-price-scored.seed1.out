@@ -1,0 +1,108 @@
+{
+  "seed": "1",
+  "timeline": [
+    {
+      "clock": {
+        "yearIndex": 0,
+        "day": 1,
+        "phase": "morning",
+        "ticks": 0
+      },
+      "closeHistoryDays": null,
+      "verified": 0,
+      "pending": 3,
+      "priceMetrics": null,
+      "intervalCoverage": {
+        "submissions": 3,
+        "verifiedIntervals": 0,
+        "insideCount": 0,
+        "coverage": null
+      },
+      "errors": []
+    },
+    {
+      "clock": {
+        "yearIndex": 0,
+        "day": 2,
+        "phase": "morning",
+        "ticks": 4
+      },
+      "closeHistoryDays": [
+        1
+      ],
+      "verified": 1,
+      "pending": 2,
+      "priceMetrics": null,
+      "intervalCoverage": {
+        "submissions": 3,
+        "verifiedIntervals": 1,
+        "insideCount": 1,
+        "coverage": 1
+      },
+      "errors": [
+        {
+          "id": "FC-0-1-3",
+          "variable": "tMaxC",
+          "targetYearIndex": 0,
+          "targetDay": 2,
+          "forecast": 12,
+          "actual": 12.5,
+          "absoluteError": 0.5,
+          "squaredError": 0.25,
+          "brierScore": null
+        }
+      ]
+    },
+    {
+      "clock": {
+        "yearIndex": 0,
+        "day": 3,
+        "phase": "morning",
+        "ticks": 8
+      },
+      "closeHistoryDays": [
+        1,
+        2
+      ],
+      "verified": 2,
+      "pending": 1,
+      "priceMetrics": {
+        "verified": 1,
+        "meanAbsoluteError": 42,
+        "rootMeanSquaredError": 42,
+        "bias": 42,
+        "brierScore": null
+      },
+      "intervalCoverage": {
+        "submissions": 3,
+        "verifiedIntervals": 2,
+        "insideCount": 2,
+        "coverage": 1
+      },
+      "errors": [
+        {
+          "id": "FC-0-1-1",
+          "variable": "price",
+          "targetYearIndex": 0,
+          "targetDay": 2,
+          "forecast": 500,
+          "actual": 458,
+          "absoluteError": 42,
+          "squaredError": 1764,
+          "brierScore": null
+        },
+        {
+          "id": "FC-0-1-3",
+          "variable": "tMaxC",
+          "targetYearIndex": 0,
+          "targetDay": 2,
+          "forecast": 12,
+          "actual": 12.5,
+          "absoluteError": 0.5,
+          "squaredError": 0.25,
+          "brierScore": null
+        }
+      ]
+    }
+  ]
+}

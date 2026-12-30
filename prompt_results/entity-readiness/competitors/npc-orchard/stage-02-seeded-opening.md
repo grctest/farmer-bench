@@ -1,46 +1,45 @@
-# Stage 2 - Seeded opening
+# Stage 2 — Seeded opening
 
-Fixed config: seed `audit-npc-orchard-2026`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. No runtime probe; runtime behaviour is not re-probed. A competitor is a scripted actor and must never read live farm state.
+**Stage verdict: Partially functional** (source-verified; runtime not re-probed).
 
-Question: does `competitorOpeningEconomics` derive cash, debt and NAV from the shared seed rather than from live farm state?
+Scope: `competitorOpeningEconomics` derives cash, debt and NAV from the shared seed, not from live farm state.
 
-## Evidence matrix
+## Evidence configuration
 
-| Gate | Evidence | Class | Verdict |
+- Seed (for any follow-up): `orchard-audit-2026`
+- Ruleset: `realism_v1`
+- Opening scenario: `createRun({ seed: 'orchard-audit-2026' })`, standard opening catalog
+- Horizon: 365 days / 1,460 ticks
+- Runtime probe: not run
+
+## Pass/fail gates
+
+| Gate | Requirement | Current evidence | Result |
 |---|---|---|---|
-| Exposed | `competitorOpeningEconomics` is exported from `src/farmbench/engine/competitor-arena.ts` and shared by the engine arena and the runner arena | source-verified | pass |
-| Reachable | Called by `competitorState` (engine) and `competitorFarm` (runner) at arena creation, before any tick | source-verified | pass |
-| Executed | `competitorJitter(key)` = `(parseInt(sha256-canonical({competitorJitter:key}).slice(0,12),16) / 2^48) * 2 - 1` | source-verified | pass |
-| Effective | NAV = `round(starting_nav_cents * (1 + noise * 0.02))`, standing = `round(50 + noise*5)`, cash = `round(NAV * (aggressive ? 0.12 : 0.22))`; no farm input | source-verified | pass |
-| Observable | `get_competitors` publishes the resulting `navCents`, `cashCents`, `standing` per row; the seed itself is never published | source-verified | pass |
-| Repeatable | Same seed + same catalog id -> same hash -> same noise in every lane | source-verified | pass |
+| Seed-derived | Opening NAV, standing and cash are a deterministic function of the seed | `competitorOpeningEconomics` uses `competitorJitter` with the key `${seed}:${definition.id}`, whose digest comes from `canonicalHash`; `createRun` passes `options.seed` to `createCompetitorArenaState`. `source-verified` | Pass |
+| Isolation | The opening never reads live farm state | The function accepts only `CompetitorDefinition` and `seed`; no `FarmState` argument. `source-verified` | Pass |
+| Field coverage | Cash, debt and NAV are derived | Source derives `navCents`, `standing`, `cashCents` and `noise`; it has no debt field anywhere in `NpcCompetitorState` or `competitorOpeningEconomics`. `source-verified` | Partial (NO-16) |
+| Published bounds | Opening jitter and behaviour effects are bounded and observable | NAV is bounded by a ±2% jitter (`1 + noise * 0.02`), standing by 50±5, and cash by 12%/22% of NAV; `get_competitors` exposes the resulting values. The `balanced` row therefore uses 22% cash. `source-verified` | Pass |
 
-## Full trace
+## Complete trace
 
-| Step | Public surface | Catalog row | Handler / symbol | Engine mutation | Observation | Ledger / NAV effect | Evidence class |
+| Public tool / action | Catalog row | Handler | Engine mutation | Observation | Ledger / NAV effect | Exact source symbol(s) | Evidence class |
 |---|---|---|---|---|---|---|---|
-| Hash draw | (internal) | `npc-orchard` | `src/farmbench/engine/competitor-arena.ts#competitorJitter` | none | none | none | source-verified |
-| Opening | `createRun` / `get_competitors` | `npc-orchard` | `src/farmbench/engine/competitor-arena.ts#competitorOpeningEconomics` | writes `NpcCompetitorState.navCents`, `cashCents`, `standing` | three published fields | none to the farm ledger | source-verified |
-| State row | (internal) | `npc-orchard` | `src/farmbench/engine/competitor-arena.ts#competitorState` | `acres: 180`, `cropIds`, `labourCrew: 2`, `machineCount: 3`, `contractorCapacityPct: 20`, `lastActionYearIndex: 0`, `lastActionDay: 1` | `publicCompetitorRows` | none | source-verified |
-| Runner twin | (no live caller) | `npc-orchard` | `src/farmbench/runner/competitors.ts#createCompetitorArena` -> `competitorFarm` | none (pure value) | tests/validity exports only | none | source-verified |
+| `createRun` (opening) | `npc-orchard` row | `createRun` → `createCompetitorArenaState` → private `competitorState` → `competitorOpeningEconomics` | Stores `NpcCompetitorState` for each row in `state.competitors.competitors`, with `navCents`, `cashCents`, `standing`, `lastActionYearIndex: 0`, `lastActionDay: 1` | Later `get_competitors` returns the stored values | No farm ledger posting; NPC cash/NAV do not alter opening farm NAV | `src/farmbench/engine/facade.ts#createRun` (lines 200-207), `src/farmbench/engine/competitor-arena.ts#competitorOpeningEconomics` (lines 163-185), `#competitorState` (lines 187-207) | `source-verified` |
+| `get_competitors` (read) | Same row | `competitorsTool` | None; read-only | `publicCompetitorRows` returns the stored opening rows; `startingParcelAcres` is appended from the catalog | None | `src/farmbench/tools/registry/advanced-systems.ts#competitorsTool` (lines 3061-3206), `src/farmbench/engine/competitor-arena.ts#publicCompetitorRows` | `source-verified` |
 
-## Source-derived bounds for `npc-orchard`
+## Seeded arithmetic
 
-Because `noise ∈ [-1, 1]` and `starting_nav_cents = 165,000,000`:
+For `npc-orchard` (`behaviour: balanced`, `starting_nav_cents: 165000000`), the source path is:
 
-| Quantity | Formula | Exact bounds |
-|---|---|---|
-| NAV | `round(165,000,000 * (1 + 0.02*noise))` | 161,700,000 .. 168,300,000 cents |
-| Standing | `round(50 + 5*noise)` | 45 .. 55 |
-| Cash (balanced -> 22%) | `round(NAV * 0.22)` | 35,574,000 .. 37,026,000 cents |
+1. `noise = competitorJitter("${seed}:npc-orchard")` in `[-1, 1]` from a canonical SHA-256-based hash.
+2. `navCents = max(0, round(165000000 * (1 + 0.02 * noise)))`.
+3. `standing = round(50 + 5 * noise)`.
+4. `cashCents = round(navCents * 0.22)` because `balanced` is not `aggressive`.
 
-These are bounds, not the value for the chosen seed: the seed-specific noise would require executing `canonicalHash`, which this audit did not do (no runtime probe). The bounds hold for every seed, including `audit-npc-orchard-2026`.
+These equations are source-derived; no fixed-seed numeric instance was executed. The opening does not include a debt balance (NO-16), so the stage's stated cash/debt/NAV triple is incomplete.
 
-## Notes
+## Result
 
-- No farm state is an input: the function signature is `(definition, seed)` and the only `state` read anywhere in `advanceCompetitorArenaState` is `state.competitors` (arena) and the clock. A competitor never reads fields, inventory, cash or the farm's private archive.
-- The opening does not post to the farm ledger and does not enter the farm's NAV. The only farm-NAV link from the arena is `src/farmbench/engine/scoring.ts#npcCapacityNavAdjustmentCents`, which reads elevator slots, not the competitor NAV rows (see stage 4 / NO-10).
-- The engine arena stores no `behaviour` field; the tick resolves behaviour from the competitor catalog by id, and the catalog hash is pinned at restore, so a replay cannot silently change the orchard's return class.
-- The runner twin (`createCompetitorArena`) has no production caller (NO-05); its opening economics are nonetheless identical because both call the same `competitorOpeningEconomics`.
+The opening is deterministic, seed-bound, and isolated from live farm decisions. It is **not fully functional** against the staged contract because `debt` is absent, and the published annual-return band is not part of the observable row (NO-15, NO-16).
 
-**Verdict: Fully functional.**

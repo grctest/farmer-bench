@@ -1,59 +1,46 @@
-# Stage 3 — Field delta encode
+# 03 — Field delta encode
 
-**Question (prompt §3.3):** does the live codec pack sorted dirty chunks with
-per-chunk lengths and a deterministic payload?
+**Stage question:** does the live codec pack sorted dirty chunks with per-chunk lengths and a deterministic payload?
 
-## Docs consulted
+**Outcome: pass on packing/determinism, with a storage defect.** `encodeRecordFieldDelta` → `encodeChunkSlices` → shared `encodeDelta` produces a sorted, length-prefixed, deterministic `grid-chunk-delta-v1` record. The persisted record, however, keeps the full base raster *and* the delta, so the delta duplicates data rather than replacing it.
 
-- `lat.md/spatial-internals.md#Delta encoding` — `encodeDelta` is the shared
-  deterministic codec; `grid-chunk-delta-v1` uses explicit `chunkLens`.
-- `lat.md/spatial-realism.md#Grid snapshots` — "the tick produces
-  `grid-chunk-delta-v1` via `encodeFieldDelta` or `encodeRecordFieldDelta`".
+## Evidence
 
-## What works
+### Probe 02/03 — persisted record shape and size (`runtime-probed`)
 
-- `src/farmbench/engine/spatial/grid-tick.ts#encodeFieldDelta:2112-2128` and
-  `#encodeRecordFieldDelta:2135-2160` both funnel into `#encodeGridChunkDelta:2085-2108`
-  → `#encodeChunkSlices:2059-2082`. Chunk ids come from a sorted `dirtyList()`
-  (`:2123`, `:2145-2147`), `chunkLens` is computed per chunk from
-  `chunkCellRange(...).rows * .cols` (:2067-2070) — authoritative for short 5/10 m
-  edge chunks — and all dirty slices are packed into one Float32 vector in
-  ascending chunk order (:2071-2078).
-- The vector is fed to the shared `encodeDelta(packed, [0], total)` (:2080),
-  producing `snapshot-delta.ts#GridDelta` (`grid-delta-v1`) with a base64
-  little-endian Float32 payload, FNV-1a `checksum` and `checksumV2` over geometry
-  + payload, no timestamps or wall clock (`snapshot-delta.ts:95-117`). Clean chunks
-  emit no bytes (`total === 0 → encodeDelta(packed, [], 1)`).
-- The wrapper record is `GridChunkDelta` (`grid-tick.ts:2039-2050`) with
-  `kind: 'grid-chunk-delta-v1'`, `gridChunks`, `chunkLens`, `cells`, `cellsPerChunk`
-  and the inner `delta`.
+Command: `bun /tmp/probe-delta2.ts` (tick 1, seed 1; reads the newest `grid_snapshot` row).
 
-## What is broken or missing
+```
+GEOM  {"fieldId":"F-001","widthM":200,"heightM":809,"cellM":1,
+       "rows":809,"cols":200,"cells":161800,"checksum":"697b51af","checksumV2":"b507ee37"}
+SIZE  {"recordJsonBytes":36314470,"baseRasterRawBytes":11649600,"deltaCells":2912400}
+REPLAY_TICK1 {"checksum":"b657016d","live":"b657016d","match":true,
+              "deltaStats":{"F-001":{"layers":18,"chunks":936,"cells":2912400}}}
+```
 
-- **`encodeFieldDelta` has no live caller (M1).** A source-wide search finds the
-  definition at `grid-tick.ts:2112` and no call in `src/`. Its only callers are
-  committed tests: `tests/unit/engine/grid-tick-wiring.test.ts:438`,
-  `tests/unit/engine/p1-spatial-realism.test.ts:220`,
-  `tests/unit/engine/grid-audit-fixes.test.ts:604`. The live writer is
-  `persistence/grid-snapshots.ts#encodeAllLayerDeltas:71-83` →
-  `grid-tick.ts#encodeRecordFieldDelta:2135` (chain:
-  `snapshot-storage.ts#writeSnapshotImpl:104` → `grid-snapshots.ts#persistGridSnapshots:51`
-  → `encodeAllLayerDeltas:78`). Yet `lat.md/spatial-realism.md:21,45` and
-  `lat.md/spatial-internals.md:51` name `encodeFieldDelta` as the producer used for
-  phase-snapshot replay. The documented live entry point is dead; a functionally
-  equivalent one is live.
-- The delta covers **whole dirty chunks** from the persisted record's dirty bits,
-  not just changed cells (`encodeRecordFieldDelta:2145-2148`). Since the same
-  record also stores full base rasters, this makes the delta redundant (M3, see
-  stage 5/8).
+- `deltaCells` = 18 × 161,800 = every cell of every layer, because all 936 chunks were dirty.
+- `recordJsonBytes` (36,314,470) is ~3.1× the raw Float32 base (11,649,600) and **contains both** the full base and the full delta. For a clean-chunk-only design the record should be near the raw base; here it is larger than a plain full snapshot would be.
+- `checksumV2` is present and matches on restore (`REPLAY_TICK1`).
 
-## Fix
+### Source trace (`source-verified`)
 
-- Pick one: call `encodeFieldDelta(seed, fieldId, layer, world)` from the
-  persistence writer (e.g., have `snapshotSessionGrid`/`persistGridSnapshots` use
-  the live-world encoder), **or** rename `encodeRecordFieldDelta` to
-  `encodeFieldDelta` / collapse the two into one public entry point and update
-  `lat.md/spatial-realism.md:21,45` and `lat.md/spatial-internals.md:51` to name
-  the actual live producer.
+- `src/farmbench/engine/spatial/grid-tick.ts#encodeGridChunkDelta` (private) builds `{kind:'grid-chunk-delta-v1', fieldId, layer, cells, cellsPerChunk, gridChunks, chunkLens, delta}`.
+- `src/farmbench/engine/spatial/grid-tick.ts#encodeChunkSlices` computes `chunkLens` from `chunkCellRange` (short edge chunks at 5/10 m), packs the dirty slices into a contiguous `Float32Array`, and calls `encodeDelta(packed, [0], total)` — one logical chunk over the packed vector.
+- `src/farmbench/engine/spatial/grid-tick.ts#encodeRecordFieldDelta` is the encoder the persistence layer calls; it re-derives geometry via `createGridRef`, restores `record.dirtyBits`, and encodes `record.layers[layer]`.
+- `src/farmbench/engine/spatial/parallel/snapshot-delta.ts#encodeDelta` is the shared deterministic codec: `sortedChunkIds`, little-endian Float32 bytes, base64 `payloadB64`, FNV-1a `checksum`, and `checksumV2` over cells/chunkCells/chunks/payload; no wall-clock input.
+- `src/farmbench/persistence/grid-snapshots.ts#encodeAllLayerDeltas` sorts `Object.keys(record.layers)` before encoding, so the wire record is deterministic.
+- `src/farmbench/engine/spatial/grid-tick.ts#encodeFieldDelta` (the exported live-grid encoder documented in the `lat.md` docs) has **zero live callers** in `src/` — only `tests/unit/engine/{grid-tick-wiring,p1-spatial-realism,grid-audit-fixes}.test.ts` (F-04).
 
-**Evidence label:** source-verified + committed-artifact (caller inventory).
+### Documentation mismatch (`source-verified`)
+
+- `lat.md/spatial-realism.md#Grid snapshots` says the tick produces `grid-chunk-delta-v1` "via `encodeFieldDelta` or `encodeRecordFieldDelta`"; in fact only persistence (`grid-snapshots.ts`) calls `encodeRecordFieldDelta`, and the grid tick never calls either.
+- `lat.md/spatial-internals.md#Delta encoding` says "For phase snapshots the grid tick uses a `grid-chunk-delta-v1` variant via `encodeFieldDelta`" — same inaccuracy.
+- The inline comment on `encodeRecordFieldDelta` says "with the base rasters retained only for clean chunks", but `persistGridSnapshots` spreads `{ ...record, deltas }` and leaves `record.layers` fully populated.
+
+## Works / broken / fix
+
+- **Works:** sorted chunk ids, explicit per-chunk `chunkLens` (authoritative at 5/10 m), deterministic base64 payload and dual checksums; the shared bench codec is reused, not forked.
+- **Broken (F-02):** full base + delta duplicates the dirty cells, inflating the stored JSON (~3× raw base) and making "delta" purely additive.
+- **Broken (F-04):** `encodeFieldDelta` is a published helper with no live caller; docs cite it as the replay encoder.
+- **Fix:** pick one representation — either zero dirty cells in the persisted base raster and keep the delta as authoritative, or drop the delta when the base is full. Correct the two `lat.md` references and the `encodeRecordFieldDelta` comment to match the live caller chain.
+

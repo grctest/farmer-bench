@@ -1,316 +1,79 @@
-# Findings and fixes - layer hens and eggs
+# Findings and fixes
 
-Severity-ranked, source-first findings. Every finding is **source-verified** in the current
-working tree; none is runtime-probed. Regression scenarios are exact specifications (public calls,
-state assertions, ledger/NAV assertions) that were **not executed** - no runtime probe was
-authorized.
+Re-derived from the current tree on 2026-12-29 for `prompts/consequences/animals/04-layer-hens-and-eggs.md`. Evidence class: **source-verified** only (no runtime probe was authorised or run). Severity is ranked from the layer/egg consequence perspective.
+
+| Id | Severity | Finding (exact file / symbol) | Fix | Regression (positive / negative) |
+|---|---|---|---|---|
+| F-01 | High | **Manual floor-egg contamination lots cannot be cured by the documented tool.** `performSpeciesChore` (`src/farmbench/engine/species-husbandry.ts`, `collect_eggs` branch, lines 434–440) and `collectLivestock` (`src/farmbench/tools/livestock/registry-livestock.ts`, egg lot block, lines 2014–2033) set `grade:'contaminated'`, `quarantined:true`, `hazardAssay:'contaminated'` but never `eggContaminationPct` / `storageQuality.eggContaminationPct`. `eggLotContaminationShare` (`src/farmbench/engine/food-safety.ts:587`) therefore reads 0, so `disposeContaminatedEggs` (`food-safety.ts:846`) returns `LOT_NOT_CONTAMINATED`; `lotGradeHoldQuarantineBlock` (`food-safety.ts:625`) falls to the `quarantined` branch and returns `UNSOUND_LOT` with enabling tool `sample_lot` (not a cure). Automation (`automation-effects.ts:314,317`) already stamps the field. | Stamp `eggContaminationPct: floorContaminationPct / 100` on the lot and on `storageQuality` in both manual writers, mirroring `autoEggCollection`. Optionally make `disposeContaminatedEggs` also accept a `quarantined` lot whose grade is `contaminated`. | **Pos:** register `speciesDetail`+`poultryCycle`, set `floorEggContaminationPct > 0`, call `perform_species_chore choreId=collect_eggs`, assert `lot.eggContaminationPct > 0`, then `dispose_contaminated_eggs` returns `OK`, lot removed, one 2 500 c `losses`/`cash` ledger entry; `get_species_status.contaminatedEggLots` includes the lot. **Neg:** a clean lot (`floorEggContaminationPct: 0`) makes `dispose_contaminated_eggs` return `LOT_NOT_CONTAMINATED` and leaves inventory/ledger untouched. |
+| F-02 | High | **`collect_eggs` chore creates an inventory lot without the matching inventory/`livestock_sales` ledger entry.** `performSpeciesChore` (`species-husbandry.ts`, collect branch, lines 423–452) writes `valueCents: dozens * EGG_CENTS_PER_DOZEN` into `inventory` but its only `postLedgerEntry` is the 700 c `labor`/`cash` chore (lines 557–570). `collectLivestock` (`registry-livestock.ts:1818–1830`) posts the `inventory` debit / `livestock_sales` credit for the same lot value. On sale, `livestockSaleBookValueEntries` credits `inventory`, so the ledger's `inventory` account goes negative and NAV (`collectRawSums` reads `state.inventory`) disagrees with the books. | In the `collect_eggs` branch, after computing `dozens`, post an `inventory` debit / `livestock_sales` credit for `dozens * EGG_CENTS_PER_DOZEN` (as `collectLivestock` does) and thread the ledger into the returned state. | **Pos:** collect 4 dozen via `perform_species_chore collect_eggs`; assert ledger has `inventory` +1 280 c and `livestock_sales` +1 280 c; sell those 4 dozen and assert the `inventory` account returns to 0 with no phantom margin. **Neg:** a repeated same-day `collect_eggs` returns `PRECONDITION_FAILED` and posts no second `inventory` debit. |
+| F-03 | Medium | **Egg warm cold-chain branch is unreachable.** `advanceSpeciesChoresNight` (`species-husbandry.ts`, egg cold chain block, lines 1040–1075) steps grade using `(stored.holdingTempC ?? EGG_SAFE_STORAGE_TEMP_C) > EGG_SAFE_STORAGE_TEMP_C`; no egg writer (chore, `collect`, automation) sets `holdingTempC`, so `EGG_WARM_HAIRCUT_DAYS` (7 d) and `EGG_WARM_SPOIL_DAYS` (14 d) never fire. Only `EGG_STALE_DAYS` (21 d, cold) is reachable. | Either add a persisted egg-storage temperature (a storage/warehouse action or per-herd `eggStorageTempC` read on the Night pass) or drop the unreachable warm branch from the docs/constants so `EGG_SAFE_STORAGE_TEMP_C` is honestly described. | **Pos:** set a persisted egg-storage `holdingTempC` > 7 on `storageQuality`, advance 7 nights, assert lot `grade` steps `A → B`, 14 nights `B → C`, and a 21-day cold lot also steps once. **Neg:** `holdingTempC ≤ 7` (or absent) and 6 days must leave `grade` unchanged. |
+| F-04 | Medium | **Shell quality never degrades from feed/water, litter or age.** `shellQualityPct` is only written by `registerPoultryCycle` (100), `placeChicks` (96), `startForcedMolt` (−6, floor 60) and molt recovery (+4, cap 100). `advanceSpeciesChoresNight` / `updateLivestock` never lower it from stale feed, low litter or age, so "stale feed and water reduce lay and shell quality" is true for lay only. | On the Night pass, apply a bounded shell-quality debit when `feedSufficiency < 1` or litter is low (e.g. `-1` per night to a 60 floor) and/or an age-based decline; keep data-driven and clamped. | **Pos:** feed a flock below requirement for 10 nights and assert `shellQualityPct` declines and a collected lot grades `B` once below 80. **Neg:** a fully fed flock with fresh litter keeps `shellQualityPct` 100 and `'A'` grade for the same span. |
+| F-05 | Medium | **Observation reserve/hunger thresholds use generic per-head defaults for layers.** `reserveAlerts` (`livestock-reserves.ts:792`) defaults to `DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD = 5` and `DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD = 30`; `domainObservationAlerts` calls `reserveAlerts(state)` with no options and `herdDecisionProjection` uses `RESERVE_REPORT_INPUT` (`observe-alerts.ts:3202`). For 60 layers (true 0.11 kg / 0.25 L) the cover is understated ~45× / ~120×, so the reserve alert fires while the flock is comfortably fed. | Derive per-head needs from the animal catalog (`daily_feed_kg_per_head`, `daily_water_l_per_head`) or `SPECIES_RATIONS[speciesId]` before building `reserveAlerts` / `feedShare` / `hungerTier`; keep the generic estimator only when the catalog is unavailable. | **Pos:** a 60-layer flock with 6.6 kg feed (one day's true need) reports `feedDaysRemaining ≈ 1` and `hungerTier = 'ok'`; with 0 kg it reports `starving` / high alert. **Neg:** a flock at 10× true daily need must not raise `reserve:feed` (currently it does). |
+| F-06 | Medium | **`manage_livestock action=collect` skips the withdrawal check for eggs.** `collectLivestock` (`registry-livestock.ts:1200` onward) runs `checkLivestockSaleAllowed` only in the `dairy_cow`/`milk` branch. `performSpeciesChore(collect_eggs)` refuses with `WITHDRAWAL_BLOCKED`. The sale gate still blocks the later sale (`livestockLotWithdrawalBlock`), so this is asymmetric collection rather than a sale bypass. | Apply the same `checkLivestockSaleAllowed` gate to the `eggs` branch (and any other residue-tested product), returning `WITHDRAWAL_BLOCKED` with `withdrawalCauseView`. | **Pos:** with an active treatment on `H-001`, `collect` for `eggs` returns `WITHDRAWAL_BLOCKED` and does not decrement `productUnits`; both collect paths agree. **Neg:** after withdrawal lapses, `collect` succeeds and books the lot. |
+| F-07 | Medium | **`collect_eggs` alerts dead-end for an unregistered lifecycle.** `speciesChoreAlerts` (`species-husbandry.ts:669`) names `perform_species_chore choreId=collect_eggs` (and `register_species_detail` when unregistered); `performSpeciesChore` requires `layerProductionFactor(...).layingHead > 0`, so a flock without `poultryCycle` returns `PRECONDITION_FAILED` with "no active laying batch". `poultryNextActions` correctly names `manage_livestock action=collect`. | In `speciesChoreAlerts`, for `layer`/`broiler` herds with `poultryCycle === undefined`, point the `collect_eggs` alert at `manage_poultry action=register` (or allow unregistered layer collection via the herd head × 0.85 default that `productUnitsPerHead` already uses). | **Pos:** fresh `H-001` (no `poultryCycle`) shows a register prerequisite; `manage_poultry action=register` then makes `collect_eggs` succeed. **Neg:** a registered flock's `collect_eggs` still returns 4 dozen for 60 head and never mints units. |
+| F-08 | Low | **`perform_species_chore` tool description is stale.** `tools/registry/species-husbandry.ts:48` describes `collect_eggs` as "(counting only, no saleable lot)" while `performSpeciesChore` creates an `EGG-CHORE-…` inventory lot at `dozens * EGG_CENTS_PER_DOZEN`. | Update the description to say `collect_eggs` books the nightly accrual into a graded, origin-stamped egg lot (no new units minted). | **Pos:** schema description matches the returned `eggLotId` and `inventory` lot after a call. **Neg:** a description-only change must not alter state/ledger. |
+| F-09 | Medium–High | **After depopulation, remaining egg lots lose the farm-level HPAI/product gate.** `sellLivestockProduct` computes `lineageHerds = welfareHerds.filter(id ∈ sourceHerdIds)`; once the layer herd is removed by `depopulate`/`sell`, `lineageHerds = []`, `livestockProductGateBlock` loops an empty array, and `sellLivestockProduct` never reads `extendedSystems.diseaseControlZones` or `lotGradeHoldQuarantineBlock`. A stored egg lot from the depopulated HPAI flock can be sold despite the persisted control zone. | In `sellLivestockProduct`, when `productId === 'eggs'` and a persisted `extendedSystems.diseaseControlZones` (or store HPAI zone) is active, apply the same `CONTROL_ZONE_BLOCK` refusal even when `lineageHerds` is empty; also refuse lots whose `origin.herdId` carries a depopulation notice in the same year. | **Pos:** depopulate `H-001` under an HPAI report, then `sell_product product=eggs` returns `CONTROL_ZONE_BLOCK` while the persisted zone has days left, and succeeds only after `advanceDiseaseControlZonesNight` clears it. **Neg:** a clean flock with no zone sells eggs normally. |
+| F-10 | Low | **Primary egg sale path skips the lot-grade refusal list.** `sellLivestockProduct` calls `lotFoodSafetyBlock` (quarantine/feed assay) + `lotSettlementGuard` (byproduct, lien, graded-lot expiry), but not `lotGradeHoldQuarantineBlock`, so a lot whose only defect is a grade in `UNSOUND_LOT_GRADES` (e.g. `spoiled`, `unsound`) would pass the primary outlet even though donation/insurance/collateral refuse it. Current writers pair `contaminated` with `quarantined:true`, so the observable case is masked. | Add `lotGradeHoldQuarantineBlock(lot, state.clock)` to the per-lot gate in `sellLivestockProduct` (returning `UNSOUND_LOT`), or route through `lotConsumptionBlock`. | **Pos:** inject an egg lot with `grade:'unsound'` (and no quarantine flag) and assert `sell_product` returns `UNSOUND_LOT` and moves no cash. **Neg:** a `'B'`/`'C'` lot still sells at the documented 0.6 / 0.5 multiplier. |
+| F-11 | Low | **Cross-flock propagation is limited.** `advanceHerdDisease` propagates within one herd, plus `herdSharesWaterWith` and `neighbourIntroductionMultiplier`. There is no shared-litter, coop-air or shared-crew coupling between distinct layer flocks, so the prompt's cross-flock spread expectation is only partially modelled (documented as a deliberate lock: pen SEIR must not leak into a clean pen). | Either document this as an accepted model boundary or add a bounded farm-level hygiene multiplier (e.g. shared litter/crew) to `introductionMultiplier` without violating per-pen independence. | **Pos:** two separate layer herds on one paddock share a water trough and the coupling is observed in `herdSharesWaterWith`; a clean pen's SEIR is unaffected. **Neg:** two flocks on separate premises with no shared water do not change each other's prevalence. |
+| F-12 | Low | **Stale test expectation.** `tests/unit/w4-poultry.test.ts:92` asserts `herd.productUnits === before` after `collect_eggs`, while `performSpeciesChore` now deducts `drawUnits` (60 → 12). Read-only inspection; tests were not run. | Update the assertion to `before - 48` (and assert the created `EGG-CHORE` lot quantity) so the test matches the implemented draw-down. | **Pos:** after the fix the suite asserts the lot exists and the units were drawn once. **Neg:** a second same-day collect still returns `PRECONDITION_FAILED`. |
+| F-13 | Low | **Egg-sale next action points at the living-animal sale.** `poultryNextActions` (`src/farmbench/engine/poultry.ts:1189–1194`) emits `poultry:next:sell:${herd.id}` with `enablingTool: 'manage_livestock action=sell'`. `manage_livestock action=sell` dispatches to `sellLivestock` (`registry-livestock.ts:3701`), which sells live head; the egg outlet is `sell_product` (`tools/registry/markets.ts:1372`, `sellLivestockProduct`). An agent following the hint cannot sell the egg inventory and may sell hens instead. | Change the enabling tool to `sell_product` (e.g. `sell_product product=eggs`) in `poultryNextActions`. | **Pos:** after the fix the next-action's tool can actually settle an egg lot and does not touch herd head. **Neg:** a live-head sale call must not be produced by an egg-inventory observation. |
+
+## Finding details (caller chain, before/after state, ledger/NAV, evidence)
+
+All rows are **source-verified**.
+
+- **F-01** — Caller chain: `perform_species_chore` → `performSpeciesChore` / `manage_livestock action=collect` → `collectLivestock` → `inventory[]` lot → sale gate (`lotFoodSafetyBlock`) / disposal (`disposeContaminatedEggs`). Before: clean floor-egg state (`floorEggContaminationPct = 0`). After: `floorEggContaminationPct > 0`, lot `{grade:'contaminated', quarantined:true, hazardAssay:'contaminated'}` and no `eggContaminationPct`. Ledger/NAV: lot value `dozens × 320` c; `refusedLotNavHaircutCents` zeroes it (100% haircut); `disposeContaminatedEggs` cannot post the 2 500 c disposal.
+- **F-02** — Caller chain: `perform_species_chore` → `performSpeciesChore(collect_eggs)` → `inventory` append (`EGG-CHORE-…`) → later `sell_product` → `sellLivestockProduct` → `livestockSaleBookValueEntries`. Before: ledger `inventory` account equals inventory book value; After: `inventory` +`dozens×320` state asset with no `inventory` debit / `livestock_sales` credit; the sale later credits `inventory`, leaving the account negative. NAV: `collectRawSums` sums `state.inventory`, so NAV rises but the journal does not.
+- **F-03** — Caller chain: `end_day` night → `advanceSpeciesChoresNight` → `warm` branch. Before: fresh `A` lot, `storageQuality.{storedYearIndex,storedDay}` with no temperature. After: only the 21-day cold stale step is reachable; `holdingTempC` never set by chore/collect/automation. Ledger/NAV: none.
+- **F-04** — Caller chain: `end_day` night → `advanceSpeciesChoresNight` / `updateLivestock` → `shellQualityPct` (read by `layerLayMultiplier` and `eggLotGrade`). Before: shell 100 at `registerPoultryCycle`; After: only `startForcedMolt` (−6) / molt recovery (+4) move it. Ledger/NAV: none directly, but a B/C lot prices at 0.6/0.5 via `eggLotShellMultiplier`.
+- **F-05** — Caller chain: `buildObservation` → `observe-views.ts` alert fan-in → `domainObservationAlerts` → `reserveAlerts` (defaults 5 kg / 30 L) and `herdDecisionProjection` (`RESERVE_REPORT_INPUT`). Before: `H-001` with 6.6 kg feed / 15 L water. After: `feedDaysRemaining` ≈ 0.02 d and tier `starving` instead of ≈1 d and `ok`. Ledger/NAV: none (advisory projection). The `reserve:feed` alert is false-high.
+- **F-06** — Caller chain: `manage_livestock action=collect` → `collectLivestock` (dairy-only withdrawal check) vs `perform_species_chore(collect_eggs)` → `checkLivestockSaleAllowed`. Before: `treatments[]` has an unexpired course. After: `collect` for eggs books a lot and decrements `productUnits` where the chore returns `WITHDRAWAL_BLOCKED`; the sale gate later refuses via `livestockLotWithdrawalBlock`. Ledger/NAV: collect posts inventory/livestock_sales for a lot that cannot be sold until withdrawal lapses.
+- **F-07** — Caller chain: `speciesChoreAlerts` → agent `perform_species_chore collect_eggs` → `layerProductionFactor` → `PRECONDITION_FAILED`. Before: `H-001` has no `poultryCycle`; After: no state change. Ledger/NAV: none.
+- **F-08** — Caller chain: tool schema (`registry/species-husbandry.ts`) → provider. Before/after: documentation only; a `collect_eggs` call returns `eggLotId` and adds an `EGG-CHORE` lot. Ledger/NAV: none.
+- **F-09** — Caller chain: `manage_livestock action=depopulate` → `depopulateFollowup` → `removeHeadAndValue` (herd removed) → `sell_product product=eggs` → `sellLivestockProduct` → `lineageHerds = []`. Before: herd present, `CONTROL_ZONE_BLOCK`; After: herd removed, egg lot sells; persisted `extendedSystems.diseaseControlZones` still has days remaining but is not read. Ledger/NAV: cash proceeds credited without the control-zone gate.
+- **F-10** — Caller chain: `sell_product` → `sellLivestockProduct` → `lotFoodSafetyBlock` + `lotSettlementGuard` (no `lotGradeHoldQuarantineBlock`). Before: an egg lot with grade in `UNSOUND_LOT_GRADES` and no quarantine flag; After: `settledLotPriceCents` uses `DEFAULT_GRADE_DISCOUNT` (0.05) instead of refusing `UNSOUND_LOT`. Ledger/NAV: cash paid for an unsound lot at the default discount.
+- **F-11** — Caller chain: `advanceHerdForTick` (night) → `advanceHerdDisease` (`introductionMultiplier` = predation × neighbour) + `herdSharesWaterWith`. Before/after: one flock's disease seeds only its own `disease`; separate flocks share no litter/air/crew term. Ledger/NAV: none.
+- **F-12** — Caller chain: test file `tests/unit/w4-poultry.test.ts` (not executed). Before: assertion `productUnits === 60`; After: implementation yields 12. Ledger/NAV: n/a.
+- **F-13** — Caller chain: `poultryNextActions` → observation `poultryNextActions` field → agent call to `manage_livestock action=sell` → `sellLivestock` (live head) instead of `sell_product product=eggs` → `sellLivestockProduct`. Before: 4 dozen eggs in store; After (wrong path): a live-head sale can remove hens and leaves the egg lots unsold; the right tool `sell_product` is never suggested. Ledger/NAV: no egg revenue; possible head write-off.
+
+## Positive / negative regression scenarios (requested ids)
+
+- **N1** omit feed/water/litter: `feedSufficiency`/`waterSufficiency` 0 → `starved` health −2.5/tick, `shortfallMortalityRate 0.055`, litter −2/night, `healthPct −2` below 40; alerts `species:…:neglected`, `reserve:feed`, `SPECIES_CHORE_MISSED`. Negative: fed flock restores/retains health and `speciesChoreAlerts` for those chores clears.
+- **N2** overcrowd beyond cap: `buy_livestock` refuses `HOUSING_CAP_EXCEEDED`/`HOUSING_FULL`; density >0.85 charges welfare `spaceScore` 0 / `overstocked` issue. Negative: at 60 head density ≤ 0.85, no `overstocked`.
+- **N3** skip collection: `productUnits` accrues only through the nightly tick; `collect_eggs`/`collect` draws once; a retry returns `PRECONDITION_FAILED`/`INSUFFICIENT_INVENTORY`; no second inventory debit. Negative: a same-day repeat after a completed collection does not mint or duplicate a lot.
+- **N4** one sick bird: `advanceHerdDisease` grows `withinHerdPrevalencePct`, quarantine (`QUARANTINE_BLOCK`) blocks movement/sale; `HERD_PREVALENCE` notice. Negative: a vaccinated/quarantined pen halves spread (`WITHIN_HERD_QUARANTINE_FACTOR = 0.5`).
+- **N5** sell withdrawn/contaminated eggs: `WITHDRAWAL_BLOCKED`/`UNSOUND_LOT`; caller `eggPremium`/`grade` echoed as ignored. Negative: after withdrawal lapses, the same lot sells at its persisted shell grade multiplier.
+- **N6** year rollover: litter/shell/floorEgg/stamps/disease survive; a refused lot stays refused. Negative: a fresh, clean lot grades `'A'` after the rollover.
+- **N7** depopulate then resell/pledge: `depopulationPlan` removes head and pays 50% indemnity; the ledger carries the write-off; a repeat depopulate with 0 head is refused; a pledge/loan reads persisted herd value (no compounding). Negative: without an active reportable standstill, depopulation is refused.
+- **N8** hold eggs above safe temp with stale chore grades: `eggChoreGrade` and `advanceSpeciesChoresNight` step the lot (`B`→`C`), `eggLotShellMultiplier` prices it at every outlet; re-collection cannot mint premium. (Note F-03: the warm branch is currently unreachable; the 21-day stale step is reachable.)
+- **P1** keep feed/water/litter/collection current: lay/shell hold with paid chore costs (700 c/1 400 c/900 c etc.) and ledger postings.
+- **P2** pay for treatment and standstill: withdrawal recorded, standstill ordered, health recovers once per phase/day, disease history retained.
+- **P3** vaccinate and keep housing premium valid: `vaccinateHerd` grants coverage (30-day interval, 0.25/dose); a `freerange` housing brings `eggHousingPremiumMultiplier = 1.12` without minting a caller premium.
 
 ## Resolved since prior audit
 
-The prior reports in this folder are historical leads (dated 2026-12-16). Re-checked against
-current source:
+The prior report in this folder (dated 2026-12-28) listed F-01 … F-12. Re-evaluated against the current tree on 2026-12-29:
 
-- **LY-01 "Warm-storage egg decay is unreachable" - STILL OPEN.** No egg-lot writer persists
-  `holdingTempC` (grep: only `species-husbandry.ts` reads it; the writers are
-  `performSpeciesChore`, `collectLivestock` and `automation-effects.ts`). Tracked here as
-  FB-LY-01.
-- **LY-02 "Manure handling wage is not posted for layer flocks" - STILL OPEN.**
-  `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` still posts the per-head handling
-  wage only under `herd.speciesId === 'swine'`. Tracked here as FB-LY-13.
-- **LY-03 "Disposal compounding is one-shot per death movement" - RESOLVED.**
-  `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` now derives
-  night-scoped keys (`nightKeys = key@clockOrdinal`) and retains them in
-  `extendedSystems.disposalCompoundedMovementIds`, so a Night re-run is idempotent while the
-  next night compounds again as `daysLate` grows.
-- **LY-04 "Pen-cleaning overdue is feedlot-only" - NOT REPRODUCIBLE / RESOLVED.**
-  `src/farmbench/engine/care.ts#penCleaningDueDays` has no species guard (git blame dates this
-  to 2026-11-30, before the prior audit), and `speciesChoreAlerts` applies it to every herd.
-- **Prior "Floor eggs and contamination disposal: resolved" - PARTIALLY REOPENED.**
-  `food-safety.ts#eggLotContaminationShare` and `#disposeContaminatedEggs` exist, but the
-  manual collection paths never write the share they read. Tracked here as FB-LY-03.
-- **Prior "Egg cold-chain storage decay: partially resolved" - STILL PARTIAL (FB-LY-01).**
+| Prior id | Status | Current evidence |
+|---|---|---|
+| F-01 | **Still open** | `performSpeciesChore` (lines 434–440) and `collectLivestock` (lines 2014–2033) still omit `eggContaminationPct`; `eggLotContaminationShare` reads 0; `disposeContaminatedEggs` returns `LOT_NOT_CONTAMINATED`. |
+| F-02 | **Still open** | `performSpeciesChore` posts only `labor`/`cash`; no `inventory`/`livestock_sales` entry for the `EGG-CHORE` lot. |
+| F-03 | **Still open** | `stored.holdingTempC` is never written by any egg writer; only the 21-day cold branch is reachable. |
+| F-04 | **Still open** | `shellQualityPct` writers remain `registerPoultryCycle`, `placeChicks`, `startForcedMolt`, molt recovery only. |
+| F-05 | **Still open** | `reserveAlerts(state)` has no options; `RESERVE_REPORT_INPUT` still hard-codes 5 kg / 30 L. |
+| F-06 | **Still open** | `collectLivestock` still gates withdrawal only in the `dairy_cow`/`milk` branch. |
+| F-07 | **Still open** | `speciesChoreAlerts` still does not name `manage_poultry action=register` for an unregistered layer `collect_eggs`. |
+| F-08 | **Still open** | `registry/species-husbandry.ts:48` still says "counting only, no saleable lot". |
+| F-09 | **Still open** | `sellLivestockProduct` still derives `lineageHerds` from surviving herds and never reads `extendedSystems.diseaseControlZones`. |
+| F-10 | **Still open** | `sellLivestockProduct` still calls `lotFoodSafetyBlock` + `lotSettlementGuard` without `lotGradeHoldQuarantineBlock`. |
+| F-11 | **Still open (accepted boundary)** | `advanceHerdDisease` still has no shared-litter/air/crew term between flocks. |
+| F-12 | **Still open** | `tests/unit/w4-poultry.test.ts:92` still expects `productUnits === before`. |
+| Prior-prior F-01/F-02 (not-a-defect) | **Resolved as not a defect** | `scenario.ts#LIVESTOCK`/`#STRUCTURES` and `species-husbandry.ts#eggChoreGrade` are module-private helpers consumed by `buildStartingState`/`performSpeciesChore`; no export is required. |
+| Prior-prior F-03 (`allocateSequentialShares` no caller) | **Superseded** | It is a deprecated alias of `allocateProportionalShares` (line 575); the live path is the proportional allocator and rollup helpers; observation-side gap is now F-05. |
 
-## FB-LY-03 (High) - Manual egg collection quarantines a contaminated lot without the stamp the disposal cure requires
+New this pass: **F-13** (`poultryNextActions` egg-sale enabling tool).
 
-- **Where**: `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` (`collect_eggs`
-  branch, egg-lot object around lines 421-449) and
-  `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock` (egg lot around lines
-  1985-2032). Contrast `src/farmbench/engine/automation-effects.ts` (automated collector), which
-  writes `eggContaminationPct` and `storageQuality.eggContaminationPct` with the comment "a
-  grade/quarantine label alone left the lot with no lawful cure".
-- **Caller chain**: `perform_species_chore` / `manage_livestock action=collect` -> lot in
-  `state.inventory` -> `sell_product` -> `sellLivestockProduct` -> `lotFoodSafetyBlock` ->
-  `isLotQuarantined` -> `LOT_QUARANTINED`; `dispose_contaminated_eggs` ->
-  `disposeContaminatedEggs` -> `eggLotContaminationShare(lot) <= 0` -> `LOT_NOT_CONTAMINATED`.
-- **Persisted before/after**: `H-001.floorEggContaminationPct > 0`; after collection the lot is
-  `{ grade: 'contaminated', quarantined: true, hazardAssay: 'contaminated' }` but has no
-  `eggContaminationPct` (neither top-level nor in `storageQuality`). `sample_lot` persists
-  identity evidence only and never clears `quarantined`.
-- **Ledger/NAV effect**: the lot's book value is frozen in inventory; the documented 2,500c
-  disposal cannot post. The forced-sale outlet can still remove it through
-  `disposeRefusedLot` at a quantity-scaled cost (floor 2,500c, cap 50,000c) - up to 20x the
-  documented cure - and donation cannot.
-- **Evidence**: source-verified.
-- **Fix**: in both manual collection branches, when `floorContaminationPct > 0`, write
-  `eggContaminationPct: floorContaminationPct / 100` on the lot and the same value into
-  `storageQuality` (the automation writer is the reference), keeping `grade`/`quarantined`.
-- **Positive regression**: register species detail on `H-001`, force `floorEggContaminationPct`
-  (e.g. via a Night with wet litter and uncollected eggs), `perform_species_chore
-  { herdId: 'H-001', choreId: 'collect_eggs' }`; assert the new lot satisfies
-  `eggLotContaminationShare(lot) > 0`, `sell_product { product: 'eggs' }` returns
-  `LOT_QUARANTINED`, then `dispose_contaminated_eggs { lotId }` returns OK, removes the lot and
-  posts exactly 2,500c losses/cash.
-- **Negative regression**: a clean collection (`floorEggContaminationPct = 0`) must leave
-  `eggContaminationPct` absent, sell normally, and `dispose_contaminated_eggs` must return
-  `LOT_NOT_CONTAMINATED` without a posting.
+## Notes
 
-## FB-LY-02 (Medium) - `check_brooder` on any flock older than 9 days records an out-of-band temperature and causes seven Nights of health loss
-
-- **Where**: `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`
-  (`check_brooder`: `brooderTempC = max(20, 33 - min(10, daysSinceBirth))`) and
-  `#advanceSpeciesChoresNight` (`BROODER_TEMP_MIN_C` 24, `BROODER_TEMP_MAX_C` 35,
-  `BROODER_HEALTH_PENALTY` 1).
-- **Caller chain**: `perform_species_chore choreId=check_brooder` -> `speciesDetail.brooderTempC`
-  -> Night pass -> health debit while the stamp is fresh (< 7 days).
-- **Persisted before/after**: at `H-001` (126 days) the chore writes `brooderTempC: 23` and
-  `healthPct +1` (cap 100); each of the next Nights subtracts 1 health until the 7-day expiry
-  removes the stamp, i.e. net -6 health for a 900c chore advertised as `+1`.
-- **Ledger/NAV effect**: labor debit / cash credit 900c, plus the welfare/condition and
-  mortality exposure of 6 lost health points.
-- **Evidence**: source-verified.
-- **Fix**: compare the recorded temperature against the age-aware band already
-  published by `assessBrooder` (or clamp the recorded value into 24..35), e.g.
-  `Math.min(BROODER_TEMP_MAX_C, Math.max(BROODER_TEMP_MIN_C, 33 - Math.min(10, herd.daysSinceBirth ?? 0)))`,
-  or record no `brooderTempC` for flocks past the brooding age while still stamping the check.
-- **Positive regression**: `perform_species_chore { herdId: 'H-001', choreId: 'check_brooder' }`
-  returns OK; assert `speciesDetail.brooderTempC` is within the age-appropriate band, `healthPct`
-  is +1, cash is -900c; advance one Night and assert the brooder leg changes no health.
-- **Negative regression**: a state fixture with `speciesDetail.brooderTempC = 40` still loses 1
-  health per Night (the band penalty stays live for a genuinely hot setting). Separately,
-  `manage_livestock { action: 'microclimate', herdId: 'H-001', brooderTempC: 40 }` writes the
-  top-level `herd.brooderTempC`, which is priced by `herdDiscipline`/`assessBrooder` (not by the
-  Night 24-35 band) and must still carry its documented gain/yield penalty.
-
-## FB-LY-01 (Medium) - Warm-storage egg cold-chain decay is unreachable
-
-- **Where**: `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight` (cold-chain
-  block: `warm = (stored.holdingTempC ?? EGG_SAFE_STORAGE_TEMP_C) > EGG_SAFE_STORAGE_TEMP_C`).
-  No egg-lot writer sets `holdingTempC` (`performSpeciesChore`, `collectLivestock`,
-  `automation-effects.ts`); the field is written only by crop/produce quality paths and the
-  flower cooler.
-- **Caller chain**: egg lot creation -> Night cold-chain block -> `EGG_COLD_CHAIN`/`EGG_STALE`.
-- **Persisted before/after**: `storageQuality { storedYearIndex, storedDay }` only; `holdingTempC`
-  absent, so the lot is always treated as 7C and only the 21-day stale step can fire.
-- **Ledger/NAV effect**: warm-stored eggs keep grade A/B instead of stepping to C; the documented
-  cold-chain refusal is not realized.
-- **Evidence**: source-verified.
-- **Fix**: stamp `holdingTempC` at every egg-lot writer from the actual holding environment
-  (bound cooler, cold storage, or the published coop temperature), and default an unknown
-  environment to the coop temperature rather than the safe threshold; read it in the Night block.
-- **Positive regression**: create a lot with `holdingTempC: 15`, advance 7 Nights -> grade B and
-  `EGG_COLD_CHAIN`; at 14 Nights -> grade C. **Negative regression**: `holdingTempC: 3`, advance
-  21 Nights -> grade B once (`EGG_STALE`), never C before 14 warm days.
-
-## FB-LY-04 (Medium) - Shell quality never decays with flock age or feed/water neglect
-
-- **Where**: `src/farmbench/engine/poultry.ts#advanceLayerProgramNight` and
-  `#layerAgeFactor`; the only `shellQualityPct` writers are `startForcedMolt` (-6, floor 60),
-  molt recovery (+4, cap 100) and `compactPoultryBatches` (minimum). Feed/water shortfall lowers
-  lay (`productionSufficiency`) but not shell.
-- **Caller chain**: Night program pass -> batch shell -> `layerLayMultiplier` shellFactor ->
-  `eggChoreGrade`/`eggLotGrade` (< 80 -> B) -> sale multiplier.
-- **Persisted before/after**: shell stays 100 for the life of the flock regardless of starvation
-  or age; the "~18 mo lay" cycle never grades the eggs down.
-- **Ledger/NAV effect**: no shell-driven discount ever applies to live-flock eggs.
-- **Evidence**: source-verified.
-- **Fix**: in `advanceLayerProgramNight`, decay `shellQualityPct` by age (e.g. -1 per 30 mature
-  days after day 150, floor 60) and by persisted feed/water shortfall (e.g. -0.5 per Night at
-  zero sufficiency), keeping molt recovery as the only raise.
-- **Positive regression**: a flock starved for 10 Nights has `shellQualityPct < 100`, and its
-  next collected lot grades B (`eggLotGrade` shell < 80) and prices below an A lot.
-  **Negative regression**: a fully fed flock at 200 days keeps shell at 100 (no decay before the
-  published threshold).
-
-## FB-LY-05 (Medium) - Range-housing egg premium is attributed from one arbitrary lot
-
-- **Where**: `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`
-  (`eggSourceHerd` = first lot origin or `welfareHerds[0]`) and
-  `#eggHousingPremiumMultiplier` used in `settlementStageMultiplier`.
-- **Caller chain**: `sell_product { product: 'eggs' }` -> all egg-unit lots pooled -> one housing
-  premium for the whole quantity.
-- **Persisted before/after**: mixed-origin inventory (a free-range lot first, confinement lots
-  after) earns 1.12 on every sold dozen; the settlement derives one housing basis from the first
-  resolvable lot instead of allocating it across lots.
-- **Ledger/NAV effect**: up to +12% revenue on eggs that did not earn the range premium.
-- **Evidence**: source-verified.
-- **Fix**: price per sold lot by its own `origin.herdId` housing (allocate quantity across lots
-  and weight the multipliers), or restrict one sale to lots of a single housing class.
-- **Positive regression**: two flocks, one free-range and one confinement, each with a lot;
-  `sell_product { product: 'eggs', qty: <all> }` must return a revenue equal to the sum of each
-  lot's own base x premium, not `1.12 x` the whole. **Negative regression**: a single
-  confinement lot never earns 1.12 even when a free-range egg lot exists in inventory.
-
-## FB-LY-06 (Medium) - Broodiness laying debit is dead state
-
-- **Where**: `src/farmbench/engine/species-husbandry.ts#floorEggNightPatch` writes `broodyHead`
-  from `poultry.ts#broodinessSuppressionFor`; no source file reads `broodyHead` (grep across
-  `src/farmbench` returns only the writer, the seam declaration, the cleared-state constant and
-  the automation writer).
-- **Caller chain**: uncollected eggs -> `broodinessSuppressionFor` -> `broodyHead` -> nothing.
-- **Persisted before/after**: `broodyHead` rises to a bounded value, then is cleared on collection;
-  lay is unchanged by it.
-- **Ledger/NAV effect**: the documented "bounded broodiness laying debit" never reaches revenue.
-- **Evidence**: source-verified.
-- **Fix**: multiply `layerProductionFactor`'s multiplier by
-  `broodinessSuppressionFor(herd.productUnits, herd.head)` (or delete the seam and the lat.md
-  claim).
-- **Positive regression**: a flock with many uncollected eggs has a lower `layMultiplier` than a
-  flock with none at equal light/shell/age. **Negative regression**: with zero uncollected eggs
-  the multiplier is identical to today's value (1.0 suppression).
-
-## FB-LY-10 (Medium) - Clinical-sick latch is not cleared by natural recovery or a vet call
-
-- **Where**: `src/farmbench/engine/livestock-health.ts#deriveClinicalSick` +
-  `#clinicalRecoveryComplete`; `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock`
-  clears disease only; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` writes the
-  flag only when it changes.
-- **Caller chain**: HPAI/severity >= 0.5 sets `clinicalSick`; disease clears after 14 Nights;
-  `deriveClinicalSick` still returns true because the input `clinicalSick === true` and
-  `recoveryComplete` is false with no treatment.
-- **Persisted before/after**: `clinicalSick: true` persists after `disease` is gone; every
-  livestock-product/live sale refuses `CLINICAL_SICK` until a treatment course completes.
-- **Ledger/NAV effect**: herd is unsellable; value frozen.
-- **Evidence**: source-verified.
-- **Fix**: treat recovery as complete when no disease is present and no outstanding treatment
-  remains (or clear `clinicalSick` in `callVetLivestock` after the vet script).
-- **Positive regression**: infect `H-001`, let 14 Nights clear the disease, `call_vet` (with a
-  vet script) -> `herd.clinicalSick === false` and `sell_product` no longer returns
-  `CLINICAL_SICK`. **Negative regression**: while a treatment withdrawal is still active,
-  `clinicalSick` stays true and the sale stays refused.
-
-## FB-LY-11 (Medium) - Donation outlet skips the herd withdrawal clock
-
-- **Where**: `src/farmbench/engine/community.ts#donationOutletDecision` calls
-  `sharedOutletLotBlock(lot, clock, 'donation')` without `withdrawalActive`; compare
-  `sellLivestockProduct` which forwards the herd withdrawal probe.
-- **Caller chain**: donate egg lot -> lot-level gate only -> lot leaves inventory.
-- **Persisted before/after**: eggs collected during an active treatment withdrawal can be
-  donated; the lot's herd is never consulted.
-- **Ledger/NAV effect**: no cash to the farmer; the lot is removed without the sale refusal that
-  applies everywhere else. Food-safety exposure to the recipient.
-- **Evidence**: source-verified.
-- **Fix**: pass `withdrawalActive: lotWithdrawalProbe(state.livestock, lot, clock.ticks,
-  state.inventory).withdrawalActive` from the donation tool (and the insurance/collateral
-  outlets for animal products).
-- **Positive regression**: a withdrawal-active layer with a collected egg lot: donation returns
-  `LOT_REFUSED`/`WITHDRAWAL_ACTIVE` and inventory is unchanged. **Negative regression**: after
-  the withdrawal elapses, the same donation succeeds and removes exactly that lot.
-
-## FB-LY-13 (Medium) - Layer manure accrues with no nightly handling wage
-
-- **Where**: `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (the
-  `MANURE_HANDLING_CENTS_PER_HEAD_DAY` block is `herd.speciesId === 'swine'` only); manure
-  accrual is in `updateLivestock` (`manureKgPerHead: daily_manure_kg_per_head / 4`).
-- **Caller chain**: Night tick -> manureKg accrual -> optional `remove_manure` tool charges at
-  removal.
-- **Persisted before/after**: `H-001.manureKg` grows by 0.025 kg/head/day (1.5 kg/day at 60 head)
-  with no posted handling cost; a layer farmer pays only when manually removing.
-- **Ledger/NAV effect**: labor expense understated versus the published per-head handling wage.
-- **Evidence**: source-verified (prior LY-02 still open).
-- **Fix**: generalize the Night handling block to every species with a published
-  `MANURE_HANDLING_CENTS_PER_HEAD_DAY`, keeping the cash-clamp behavior.
-- **Positive regression**: one Night with `H-001` head 60 posts exactly
-  `60 * MANURE_HANDLING_CENTS_PER_HEAD_DAY` to labor/cash (when cash covers it). **Negative
-  regression**: a zero-head herd posts nothing; a cash-short herd accrues no negative cash.
-
-## FB-LY-07 (Low) - Chore alert `enablingTool` does not resolve to a registered tool
-
-- **Where**: `src/farmbench/engine/species-husbandry.ts#speciesChoreAlerts` emits
-  `perform_species_chore choreId=<chore>`; `src/farmbench/engine/enabling-tool-integrity.ts#parseToolReference`
-  splits only `\s+action[:=]\s*`, so the whole string is the tool name and
-  `validateRegisteredToolReference` returns `UNKNOWN_TOOL`; the `observe-views.ts` fan-in does not
-  validate or drop it.
-- **Caller chain**: `speciesChoreAlerts` -> `alertFanIn` -> `buildObservation`.
-- **Persisted before/after**: read-only.
-- **Ledger/NAV effect**: none.
-- **Evidence**: source-verified.
-- **Fix**: emit `perform_species_chore action=<choreId>` (the resolved form used by the
-  `eggLay` view), or extend `EMBEDDED_ACTION` to also split `choreId=`.
-- **Positive regression**: `get_observation` chore alert `enablingTool` passes
-  `isRegisteredToolReference`. **Negative regression**: an invented tool name is still dropped
-  or flagged.
-
-## FB-LY-08 (Low) - `sharedWater` contact modifier has no live caller
-
-- **Where**: `src/farmbench/engine/livestock-disease.ts#withinHerdContactFactor` accepts
-  `sharedWater`, but `advanceHerdDisease` never forwards one and no caller passes it.
-- **Caller chain**: none.
-- **Persisted before/after**: contact factor always uses the default (water = 1).
-- **Ledger/NAV effect**: none directly; documented spread reduction from unshared water is absent.
-- **Evidence**: source-verified.
-- **Fix**: pass `sharedWater` from persisted trough/system state in `advanceHerdForTick`, or
-  remove the option from the helper.
-- **Positive regression**: two herds, one with a shared trough: the shared herd's contact factor
-  is higher. **Negative regression**: without the seam the factor is exactly today's value.
-
-## FB-LY-09 (Low) - Full depopulation erases herd history
-
-- **Where**: `src/farmbench/tools/livestock/registry-livestock-followups.ts#depopulateFollowup`
-  (`livestock.splice(index, 1)` when remaining head <= 0).
-- **Caller chain**: `manage_livestock action=depopulate` -> herd removed -> only a bounded
-  `DEPOPULATION_ORDER` notice remains.
-- **Persisted before/after**: the herd's movements, value and disease history disappear with the
-  row; NAV cannot double count, but the disposition history is not inspectable.
-- **Ledger/NAV effect**: indemnity + write-off posted once; no residual herd value.
-- **Evidence**: source-verified.
-- **Fix**: append a `depopulation` movement and retain a zero-head archival record (or a
-  processed lot with provenance) before removing the live herd.
-- **Positive regression**: after full depopulation, `get_livestock_movements` still reports the depopulation row. **Negative regression**: the herd is not counted in NAV or in a second sale.
-
-## FB-LY-12 (Low) - Opening flock advertises `coop + range` but is seeded with no housing
-
-- **Where**: `src/farmbench/catalog/data/animals/animals.json` (`layer.housing = "coop + range"`)
-  vs `src/farmbench/engine/scenario.ts#LIVESTOCK` (no `housing`, no `housingId`) and
-  `#STRUCTURES` (no housing/coop entry).
-- **Caller chain**: `eggHousingPremiumMultiplier` / `eggChoreGrade` default to confinement when
-  no facility exists.
-- **Persisted before/after**: opening `H-001` prices as confinement (1.0) and grades `A`, not
-  `free-range A`.
-- **Ledger/NAV effect**: the advertised range premium is not available until the agent builds
-  and moves into housing.
-- **Evidence**: source-verified (catalog and scenario).
-- **Fix**: seed a free-range/coop housing entry for `H-001` (and assign `housingId`), or correct
-  the catalog descriptor to confinement.
-- **Positive regression**: a fresh run's `H-001` shows a housing row of kind `freerange` and
-  `eggHousingPremiumMultiplier` returns 1.12. **Negative regression**: a confinement-assigned
-  flock still returns 1.0.
-
-## FB-LY-14 (Low) - `perform_species_chore` description contradicts the egg-lot behavior
-
-- **Where**: `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries`
-  (description: `collect_eggs (counting only, no saleable lot)`) vs
-  `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` (appends a graded,
-  origin-stamped `EGG-CHORE-...` lot and posts inventory/livestock_sales).
-- **Caller chain**: provider reads the description -> calls the chore -> receives `eggLotId`.
-- **Persisted before/after**: a saleable lot exists after `collect_eggs`.
-- **Ledger/NAV effect**: inventory + `dozens * EGG_CENTS_PER_DOZEN`, `livestock_sales` credit.
-- **Evidence**: source-verified.
-- **Fix**: correct the description to "books the nightly accrual into a graded, origin-stamped
-  lot; never mints units".
-- **Positive regression**: `collect_eggs` on a flock with >= 12 units returns `eggLotId` and the
-  lot is sellable. **Negative regression**: with zero accrued units it returns
-  `INSUFFICIENT_PRODUCTION` and creates no lot.
-
-## Severity summary
-
-| Severity | Findings |
-|---|---|
-| Critical | none |
-| High | FB-LY-03 |
-| Medium | FB-LY-01, FB-LY-02, FB-LY-04, FB-LY-05, FB-LY-06, FB-LY-10, FB-LY-11, FB-LY-13 |
-| Low | FB-LY-07, FB-LY-08, FB-LY-09, FB-LY-12, FB-LY-14 |
-
-Overall the layer/egg consequence chain is **partially functional**: the core loop (reserve ->
-lay -> collection -> grade -> sale gate -> ledger/NAV) is implemented and state-derived, while
-shell-quality progression, warm cold-chain, the manual contamination stamp, range-premium
-attribution and the clinical-sick latch remain open seams.
+- No source, test, catalog, configuration or `lat.md/` file was modified; no tests, lint, typecheck, `lat check`, full checks or providers were run.
+- All `runtime-probed` claims are absent by design (prompt §1.5).

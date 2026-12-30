@@ -1,50 +1,36 @@
-# Stage 6 — Settled and durable
+# Stage 6 — Settled and durable (survival across tick, phase, year)
 
-**Gate:** cash, receivables, inventory and NAV post once; invariants and
-snapshots survive the next tick, phase and year boundary; scoring includes the
-relevant assets and liabilities.
+## Scope
 
-## Evidence matrix
+Persisted standing/state must survive the next tick, phase and year boundary; the score must include
+the relevant asset/liability; invariants must re-validate the persisted seam; settlement must post
+once.
 
-| Check | Evidence | Class |
-|---|---|---|
-| NAV includes creek standing | `scoring.ts#environmentalQualityBreakdown` standing loop (629–653) iterates every `state.neighbours` (including the creek) and books `(pricedStanding − 50) × STANDING_CENTS_PER_POINT`, constant 400 (414), neutral 50 (412) | source-verified |
-| Donated standing neutralized; complaint losses price | `scoring.ts` 637–649 subtracts `donationStandingPoints` capped by standing; the creek is ineligible for donations (`DONATION_COUNTERPARTY_KINDS`), so its standing is entirely complaint/equipment-derived | source-verified |
-| Landlord standing is a separate resolved key | `scoring.ts` 655–659 uses `getReputationScore(state, landlordReputationKey(state))` — resolved since prior audit, not a creek concern | source-verified (resolved) |
-| Cash posts once, replay-safe | `respond_to_complaint` → `applyCashLedger` (`registry/community.ts` 188–212, 1849–1862) posts one `repairs` debit + `cash` credit; the complaint record is consumed so a retry cannot restore twice (671–695) | source-verified |
-| Invariants on every tick | `tick.ts#runTick` (83–120) calls `assertStateInvariants(current)` (117); `assertCommunity` validates unique id, boolean `waterBody`, integer 0..100 standing, complaint bounds (`invariants-community.ts` 17–66); `assertReputation` validates graph records (199–232) | source-verified |
-| Standing/score survive snapshot reload | `invariants-standing-reload.ts#assertStandingReloadRoundTrip` (22–91) compares sorted neighbour ids/standing, `communityStandingMultiplier`, reputation keys and scores before/after `canonicalStringify`/`parsePersistedState`; wired into the invariant hub (`invariants.ts` 113) | source-verified |
-| Night complaint settlement persists | `finance-system.ts` 159 → `communityComplaintsNight` → `applyCommunityComplaintEvents` writes standing + complaint records + notices into the returned state; `tick.ts` validates it | source-verified |
-| Year boundary | Standing has no seasonal reset: `createNeighbourState` seeds 50 only at opening (`scenario.ts` 752–765); no code resets `neighbours[].standing` at a year rollover. A debit in year N persists into N+1 | source-verified |
-| Ledger single-posting | `applyCashLedger` derives `finance.cashCents` from the posted ledger via `accountBalanceCents` (registry 196–211), so cash cannot be posted twice for one mitigation | source-verified |
+## Evidence (`source-verified`)
 
-## Complete trace
+| Requirement | Evidence |
+|---|---|
+| Persistence across tick | `runTick` (`engine/tick.ts:83`) does not touch `state.neighbours` or `state.reputation`; no reset path for neighbour standing (only `resetFoodBankIntake` resets the daily donation cap/points, `community.ts:resetFoodBankIntake`) |
+| Persistence across year boundary | `adjustNeighbourStanding` stores `lastInteractionYearIndex = clock.yearIndex`; no code zeroes standing at New Year; NAV and community reads key off persisted fields |
+| Invariants | `assertStateInvariants` (`state/invariants.ts:256`) includes `{domain:'community', check: assertCommunity}` (`invariants.ts:193`) and `assertCommunityEquipmentLoans`; `assertCommunity` (`invariants-community.ts:18-70`) validates `id`, `name`, `kind` (incl. `water_body`), `acres`, `distanceKm >= 0`, `bearing`, `sensitiveCrop` boolean, `waterBody` boolean, integer `standing` 0..100, `complaints >= 0`, optional `cropId`, `lastInteraction*` bounds |
+| NAV/scoring inclusion | `environmentalQualityBreakdown` (`scoring.ts:656-679`) includes every `state.neighbours` row: `standingCents += (pricedStanding - 50) * 400`, donation points neutralised; the term is part of the signed quality bucket summed into NAV (`scoring.ts:766-776`) and `scoreFarmRun` (`scoring.ts:1408`) |
+| Ledger settlement once | Complaint mitigation posts `applyCashLedger(... 'repairs', debit)` once per call, keyed by the caller's complaint processing; `file_complaint` is idempotent by `recordKey`; drift complaints are idempotent by `NOTICE-SPRAY-DRIFT-…` |
+| Reputation settlement once | `adjustReputation` writes the keyed record; regulator double-hit protection is irrelevant to neighbours; the complaint path mirrors the *applied* delta so the row and graph agree |
+| Snapshot durability | The neighbour record and reputation record are plain fields of `FarmState` (`state/types.ts`), so the existing state snapshot/serialisation persists them; no separate store |
 
-- **Public tool/action + exact schema:** `file_complaint`,
-  `respond_to_complaint`, `share_equipment`/`return_equipment` (the cash and
-  standing writers relevant to the creek).
-- **Registration/availability predicate:** as earlier stages.
-- **Handler / engine mutation:** standing + reputation mirror (stage 3);
-  mitigation cash ledger (registry 1849–1862).
-- **Scheduler/Night caller:** `finance-system.ts` 159 night chain.
-- **Persisted state/invariants:** `neighbours[]`,
-  `reputation.counterparties['neighbour:neighbour-creek']`, ledger; validated
-  by `assertCommunity`, `assertReputation`, `assertStandingReloadRoundTrip`.
-- **Observation/alert:** `communityReport.pricedStanding`, `communityConduct`
-  (`observe-views.ts` 2149), `externalities.environmentalQuality.standingCents`
-  (`observe.ts` type 3198–3205).
-- **Ledger/NAV settlement:** `scoring.ts#scoreFarmRun` consumes
-  `environmentalQuality.totalCents` (which includes `standingCents`) into the
-  scored NAV; no separate receivable is created for a neighbour complaint.
-- **Exact source symbols:** `scoring.ts#STANDING_CENTS_PER_POINT`,
-  `#environmentalQualityBreakdown`; `state/invariants-community.ts#assertCommunity`,
-  `#assertReputation`; `state/invariants-standing-reload.ts#assertStandingReloadRoundTrip`;
-  `tick.ts#runTick`.
-- **Evidence class:** source-verified; no runtime snapshot/tick probe.
+## Contract details
 
-## Assessment
+- Neighbour record shape: `id`, `name`, `kind`, `acres`, `cropId?`, `distanceKm`, `bearing`,
+  `sensitiveCrop`, `waterBody`, `standing`, `complaints`, `lastInteractionYearIndex?`,
+  `lastInteractionDay?`.
+- Reputation record: `score`, `defaults`, `violations`, `lastUpdateYearIndex`, `lastUpdateDay`,
+  `lastReason`, pre-seeded for `neighbour:neighbour-creek`.
+- NAV conduct basis: only points above neutral 50 that were **not** earned from donations are
+  priced upward; complaint losses always price (documented in `community.ts:487-492` and
+  `scoring.ts:657-679`).
 
-**Pass.** The creek is included in scored NAV through persisted standing, the
-reputation key and neighbour row survive tick and reload checks, cash for a
-complaint response posts once, and no seasonal reset erases standing. This is a
-static guarantee; actual 365-day terminal state was not probed.
+## Gate result
+
+**Settled and durable — pass (source).** Neighbour standing and its `neighbour:<id>` reputation
+mirror are plain persisted state, included in NAV, validated by the invariant hub, and not reset by
+the tick. No runtime tick probe was performed.

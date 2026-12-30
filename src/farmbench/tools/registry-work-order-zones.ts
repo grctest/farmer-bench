@@ -409,6 +409,140 @@ export function bindRunnableCropWorkOrder(
     }
   }
 
+  if (order.operation === 'plant' && context?.catalog !== undefined) {
+    const rows = context.catalog.equipment.machines;
+    const planterCandidates = freeMachines
+      .map((machineId) =>
+        state.machinery.machines.find(
+          (candidate) => candidate.machineId === machineId,
+        ),
+      )
+      .map((owned) => ({
+        owned,
+        entry:
+          owned === undefined
+            ? undefined
+            : rows.find(
+                (row) => row.id === (owned.equipmentId ?? owned.machineId),
+              ),
+      }))
+      .filter(
+        (candidate) =>
+          candidate.owned !== undefined &&
+          candidate.entry !== undefined &&
+          candidate.entry.mount === 'tractor' &&
+          candidate.entry.capabilities.includes('plant'),
+      );
+    for (const { owned, entry } of planterCandidates) {
+      if (owned === undefined || entry === undefined) continue;
+      const requiredHp = entry.required_power_hp;
+      for (const candidateMachine of freeMachines) {
+        if (candidateMachine === owned.machineId) continue;
+        const powerUnit = state.machinery.machines.find(
+          (candidate) => candidate.machineId === candidateMachine,
+        );
+        const powerRow =
+          powerUnit === undefined
+            ? undefined
+            : rows.find((row) => row.id === powerUnit.equipmentId);
+        const powerHp = powerRow?.power_hp ?? null;
+        if (
+          requiredHp !== null &&
+          requiredHp !== undefined &&
+          (powerHp === null || powerHp < requiredHp)
+        ) {
+          continue;
+        }
+        for (const candidateOperator of operatorIds) {
+          const activated = activateOperationWorkOrder(
+            state,
+            {
+              id: order.id,
+              machineId: candidateMachine,
+              operatorId: candidateOperator,
+              attachmentId: owned.machineId,
+            },
+            resources,
+            catalog,
+            context?.seed,
+          );
+          if (activated.code === 'OK' || activated.code === 'QUEUED') {
+            return view(activated);
+          }
+        }
+      }
+    }
+  }
+
+  if (order.operation === 'fertilize' && context?.catalog !== undefined) {
+    const rows = context.catalog.equipment.machines;
+    const spreaderCandidates = freeMachines
+      .map((machineId) =>
+        state.machinery.machines.find(
+          (candidate) => candidate.machineId === machineId,
+        ),
+      )
+      .map((owned) => ({
+        owned,
+        entry:
+          owned === undefined
+            ? undefined
+            : rows.find(
+                (row) => row.id === (owned.equipmentId ?? owned.machineId),
+              ),
+      }))
+      .filter(
+        (candidate) =>
+          candidate.owned !== undefined &&
+          candidate.entry !== undefined &&
+          candidate.entry.capabilities.includes('fertilize'),
+      );
+    for (const { owned, entry } of spreaderCandidates) {
+      if (owned === undefined || entry === undefined) continue;
+      const requiredHp = entry.required_power_hp;
+      const powerCandidates =
+        entry.mount === 'tractor'
+          ? freeMachines.filter((machineId) => machineId !== owned.machineId)
+          : [owned.machineId];
+      for (const candidateMachine of powerCandidates) {
+        const powerUnit = state.machinery.machines.find(
+          (candidate) => candidate.machineId === candidateMachine,
+        );
+        const powerRow =
+          powerUnit === undefined
+            ? undefined
+            : rows.find((row) => row.id === powerUnit.equipmentId);
+        const powerHp = powerRow?.power_hp ?? null;
+        if (
+          requiredHp !== null &&
+          requiredHp !== undefined &&
+          (powerHp === null || powerHp < requiredHp)
+        ) {
+          continue;
+        }
+        for (const candidateOperator of operatorIds) {
+          const activated = activateOperationWorkOrder(
+            state,
+            {
+              id: order.id,
+              machineId: candidateMachine,
+              operatorId: candidateOperator,
+              ...(entry.mount === 'tractor'
+                ? { attachmentId: owned.machineId }
+                : {}),
+            },
+            resources,
+            catalog,
+            context?.seed,
+          );
+          if (activated.code === 'OK' || activated.code === 'QUEUED') {
+            return view(activated);
+          }
+        }
+      }
+    }
+  }
+
   if (order.operation === 'spray' && context?.catalog !== undefined) {
     const rows = context.catalog.equipment.machines;
     const implementCandidates = freeMachines

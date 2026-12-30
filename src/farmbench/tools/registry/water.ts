@@ -18,7 +18,10 @@ import {
   DEFAULT_ELECTRICITY_CENTS_PER_KWH,
   DEFAULT_PUMP_EFFICIENCY,
   DEFAULT_WELL_FLOW_LPM,
+  DROUGHT_ENERGY_UPLIFT_PCT,
+  droughtEnergyUpliftFactor,
   droughtSeverityForState,
+  ensureFieldWater,
   fieldSetbackDistancesFromFeatures,
   irrigationEnergyCostCents,
   irrigationWindowAdvice,
@@ -36,6 +39,7 @@ import type {
   ToolInvocationContext,
 } from '../registry-types.ts';
 import { asRecord, numberArg, stringArgAny } from '../registry-types.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
 
 const WELL_TEST_COST_CENTS = 25_000;
 
@@ -121,6 +125,10 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Return water rights, well capacity, annual use and recent irrigation energy.',
+      inputSchema: schemaWithExtraArgs('get_water_status', 'water', {
+        plannedMm: { type: 'number', minimum: 0 },
+        plannedAcres: { type: 'number', minimum: 0 },
+      }),
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const rights = state.water?.rights ?? [];
@@ -178,11 +186,14 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
                 capacityLpm: waterSourceDailyCapacityLpm(source, severity),
                 costCentsPerMl: waterSourceCostCents(source, 1),
                 // The catalog tariff is the pump's ideal-energy figure; the
-                // settled bill also divides by pump efficiency.
+                // settled bill also divides by pump efficiency and applies the
+                // active drought uplift.
                 pumpEfficiency: DEFAULT_PUMP_EFFICIENCY,
+                droughtEnergyUpliftPct: DROUGHT_ENERGY_UPLIFT_PCT,
                 settledCostCentsPerMl:
                   Math.round(
                     (source.energy_kwh_per_ml / DEFAULT_PUMP_EFFICIENCY) *
+                      droughtEnergyUpliftFactor(severity) *
                       source.energy_cost_cents_per_kwh *
                       100,
                   ) / 100,
@@ -231,12 +242,20 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
               ),
             })),
             fields: state.fields.map((field) => {
-              const fieldWells = (state.water?.wells ?? []).filter(
-                (well) => well.id === `WELL-${field.id}`,
+              const resolved = ensureFieldWater(
+                state.water,
+                field,
+                state.clock.yearIndex,
+                field.parcelFeatures,
+                state.clock.day,
               );
-              const fieldRight = (state.water?.rights ?? []).find(
-                (right) => right.id === `WR-${field.id}`,
-              );
+              const fieldWells = resolved === undefined ? [] : [resolved.well];
+              const fieldRight =
+                resolved === undefined
+                  ? (state.water?.rights ?? []).find(
+                      (right) => right.id === `WR-${field.id}`,
+                    )
+                  : resolved.right;
               const wellCapacityMmAtAcres = fieldWells.reduce(
                 (total, well) =>
                   total +
@@ -276,6 +295,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
                       electricityCentsPerKwh:
                         fieldRight?.energyCostCentsPerKwh ??
                         DEFAULT_ELECTRICITY_CENTS_PER_KWH,
+                      droughtSeverity: severity,
                     })
                   : undefined;
               return {
@@ -676,9 +696,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
           distanceToWellM: catalog.distanceToWellM,
           distanceToHouseM: catalog.distanceToHouseM,
         };
-        const ignoredOverrides = keys.filter(
-          (key) => input[key] !== undefined,
-        );
+        const ignoredOverrides = keys.filter((key) => input[key] !== undefined);
         try {
           const updated = {
             ...withFieldSetbacks(field, distances),

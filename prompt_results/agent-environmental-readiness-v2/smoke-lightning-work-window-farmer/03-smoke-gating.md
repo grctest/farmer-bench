@@ -1,45 +1,106 @@
-# Stage 3 - Smoke gating
+# 03 — Smoke gating
 
-## What works (source-verified)
+## Scope
 
-- `SMOKE_RESTRICT_INDEX = 55` is the closure threshold and 35 the marginal one
-  (`assessWorkWindow`, `work-windows.ts:214-219`): `closed` at >=55, `marginal`
-  at >=35, else `open`, with `smoke:<index>` reasons.
-- A closed window sets the spray code `SMOKE_RESTRICTED`; `spray_field` calls
-  `closedWindowBlock` (`src/farmbench/tools/registry/field-work.ts:385-388`,
-  helper `:187-219`) and refuses with `WORK_WINDOW_CLOSED` in the data, the
-  reason codes and an enabling tool. `harvest_field` does the same
-  (`field-work.ts:683-691`).
-- A `wildfire_smoke` event really blocks: the event system bumps the cached
-  index to 80 (`events.ts:1003-1018`), and the assessment path re-checks active
-  events when supplied (`work-windows.ts:203-212`).
-- Work orders can carry `smoke_index_max` as a resume condition
-  (`src/farmbench/engine/scheduler/carry-over.ts#ResumeConditions:125-132`,
-  evaluated at `:253-258`).
-- Smoke also reaches the apiary through the cached index: forage is curtailed
-  and honey taint accumulates (`src/farmbench/engine/apiary-quality.ts:61-89`,
-  `bees-winter-storage.ts:90-104`, `bees.ts:1122-1126`). That is the only
-  economic effect of smoke besides the work gate.
+Does a seeded smoke restriction actually block spray and outdoor work when the
+index is high?
 
-## Gaps for an agent
+## Source verification (`source-verified`)
 
-- **The public spray read ignores trafficability** (P18-M3, Medium): the read
-  surfaces call `assessWorkWindow` without `sprayTrafficable`, so the reported
-  spray code can be `OK` on a saturated field
-  (`registry/work-windows.ts:48`; `observe-views.ts:2254`, `:2387`, `:3720`;
-  `observability.ts:2395`, `:2831`).
-- **Queued and active orders are not held by the window** (H1, High): the
-  queued dispatch loop and the active-order loop never consult the gate
-  (`scheduler/index.ts:1236-1262`, `:964-1084`), so a queued spray runs on a
-  smoke day.
-- The marginal band (35-54) produces only a reason string; `workWindowAlerts`
-  alerts at >=55 only (`work-windows.ts:390-398`), with no event source
-  (P18-L2, P18-L3, Low).
-- Smoke is farm-wide; wind direction does not differentiate upwind fields
-  (Low, by design of the shared gate).
+Entry points that refuse a smoke-closed window:
 
-## Verdict
+- `src/farmbench/tools/registry/field-work.ts` `spray_field` (order 15) calls
+  `workWindowBlock(state, fieldId, 'spray')` before validation/booking.
+- `src/farmbench/tools/registry/field-work.ts` `harvest_field` (order 17) calls
+  `workWindowBlock(state, fieldId, 'harvest', trafficOverride)`.
+- `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` (used
+  by `start_work_order` for till/weed/stone-pick/etc.) calls
+  `workWindowGateForOrder(state, operation, trafficable)`.
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts` calls
+  `workWindowBlock` so a paid contractor pass cannot enter a refused field.
+- `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` holds paused
+  orders with `SMOKE_RESTRICTED`; the scheduler auto-resume paths pass
+  `workWindowGateForDispatch`.
+- `src/farmbench/tools/work-window-gates.ts#workWindowBlock` returns
+  `PRECONDITION_FAILED` with `code: WORK_WINDOW_CLOSED`, `reason: SMOKE_RESTRICTED`,
+  `reasons: ["smoke:<n>"]`, `enablingTool` and `restartDelayHours`.
 
-**Reachable and functional at creation/resume, not continuously enforced.**
-Smoke really blocks the spray and harvest tools and resume paths, but the
-scheduler can still run the same work once it is queued or active.
+## Runtime probe (`runtime-probed`)
+
+Seed `1`, pinned to smoke-closed day 3 (`smoke=58`, `lightning=false`):
+
+- `manage_work_windows action=read` → all three verdicts `closed`,
+  `code: SMOKE_RESTRICTED`, `reasons: ["smoke:58"]`, alert `workwindow:smoke`.
+- `spray_field{field_id, product_id, rate_l_ac}` →
+  `PRECONDITION_FAILED { code: WORK_WINDOW_CLOSED, reason: SMOKE_RESTRICTED,
+  reasons: ["smoke:58"], enablingTool: manage_work_windows }`.
+- `harvest_field{field_id}` → the same
+  `PRECONDITION_FAILED / WORK_WINDOW_CLOSED / SMOKE_RESTRICTED`.
+- `start_work_order{operation: till}` and `{operation: weed}` →
+  `SMOKE_RESTRICTED` with `enablingTool: manage_work_windows`.
+- `get_spray_stop_status` → `workWindow.spray: { status: closed,
+  code: SMOKE_RESTRICTED }`.
+- `get_observation` → `weather.workWindow` all `closed` and the
+  `workwindow:smoke` alert.
+- Day 2 (`smoke=1`, open) allowed the call to proceed to product validation
+  (`NOT_FOUND` for a fake product rather than a window refusal).
+
+### Probe: active wildfire smoke (read/write mismatch)
+
+State with an active `wildfire_smoke` event and cached seam `smokeIndex: 1`:
+
+- `get_observation` → `weather.smokeIndex: 1`, `weather.workWindow` all `open`.
+- `spray_field` → `PRECONDITION_FAILED` with `WORK_WINDOW_CLOSED`,
+  `reason: SMOKE_RESTRICTED`, `reasons: ["smoke:80"]`.
+
+So a live smoke event blocks the write path while every read path reports open.
+
+## What works
+
+- A seeded smoke index ≥ 55 blocks new spray, harvest, outdoor `start_work_order`
+  calls and contractor hires, with a machine-readable code and reason.
+- `get_observation`, `manage_work_windows` and `get_spray_stop_status` publish the
+  smoke-closed verdict and an alert with `enablingTool`.
+- Paused-order resumption is held with `SMOKE_RESTRICTED`.
+
+## What is broken or missing
+
+1. **In-flight and queued work orders ignore the smoke gate (High).** A till
+   order activated on open day 2 was pinned to smoke-closed day 3 and ticked with
+   `end_phase`: it stayed `active` and progressed from `0%` to `72.7%` remaining
+   distance (not paused, no notice). The scheduler's active-order tick loop and
+   queued-dispatch loop never call `workWindowGateForDispatch`; only the resume
+   paths do (see `src/farmbench/engine/scheduler/index.ts` around lines 860–1120
+   and 1240–1330; `workWindowGateForDispatch` is only used at 1844 and 1946).
+2. **Read paths are blind to a live `wildfire_smoke` event (High).** See the
+   probe above; `assessWorkWindow` in `observe-views.ts`, `observability.ts` and
+   `tools/registry/work-windows.ts` calls omit `activeEvents`.
+3. **`plant_field` and `fertilise_field` bypass the outdoor gate (Medium).**
+   On smoke-closed day 3, `plant_field` reached the frost gate
+   (`FROST_RISK`), and with `frostOverride: true` reached seed validation — no
+   `SMOKE_RESTRICTED`. `createFertilizerWorkOrder` and
+   `createPlantingWorkOrder` never call `workWindowGateForOrder`.
+4. **Spray trafficability read disagrees with the write gate (High).** See
+   F3; on a non-trafficable field `get_spray_stop_status` says
+   `open / OK` while `spray_field` refuses `TRAFFICABILITY`.
+
+## How to fix it
+
+- Enforce the window in the scheduler's tick loop: before progressing an
+  `active` or dispatching a `queued` order, call
+  `workWindowGateForDispatch(state, order, field, completedClock)` and pause
+  with `pauseWorkOrder(order, 'weather', code, day, year)` when the code is not
+  `OK` (add a notice with the gate's `enablingTool`). This reuses the same
+  authority as the resume gate and closes the mid-order loophole.
+- Add the `activeEvents`/`completedTick` options to every `assessWorkWindow`
+  call that reads live state, or have `assessWorkWindow` default them from
+  `state.events` and `state.clock.ticks`.
+- Gate `plant_field` and `fertilise_field` with
+  `workWindowGateForOrder(state, 'outdoor', field.trafficable || trafficOverride)`.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: **new spray/harvest/outdoor bookings blocked correctly; in-flight
+  work, event smoke reads and planting/fertilising still bypass the gate**
+

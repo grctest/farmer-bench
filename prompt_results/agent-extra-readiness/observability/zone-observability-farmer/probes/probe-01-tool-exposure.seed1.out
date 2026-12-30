@@ -1,0 +1,120 @@
+{
+  "seed": "1",
+  "fields": 1,
+  "fieldsWithZones": 1,
+  "zonesPerField": [
+    2
+  ],
+  "firstFieldId": "F-001",
+  "firstFieldAcres": 40,
+  "firstZoneId": "Z-01",
+  "firstZoneAcres": 20,
+  "gridRef": {
+    "fieldId": "F-001",
+    "cellM": 1,
+    "originEastingM": 0,
+    "originNorthingM": 0,
+    "widthCells": 200,
+    "heightCells": 809,
+    "chunkCells": 64
+  },
+  "herds": 1,
+  "herdCohorts": [
+    0
+  ],
+  "herdIndividuals": [
+    0
+  ],
+  "toolCount": 520,
+  "exported": [
+    {
+      "name": "get_zone_detail",
+      "available": true
+    },
+    {
+      "name": "get_grid_status",
+      "available": true
+    },
+    {
+      "name": "get_zone_alerts",
+      "available": true
+    },
+    {
+      "name": "get_herd_status",
+      "available": true
+    },
+    {
+      "name": "get_nav_breakdown",
+      "available": true
+    }
+  ],
+  "calls": {
+    "get_grid_status": {
+      "ok": true,
+      "code": "OK",
+      "dataKeys": [
+        "grids",
+        "nextCursor",
+        "snapshotId",
+        "total"
+      ]
+    },
+    "get_zone_detail": {
+      "ok": true,
+      "code": "OK",
+      "dataKeys": [
+        "acres",
+        "cells",
+        "cellsTotal",
+        "cropId",
+        "diseaseLevel",
+        "fieldId",
+        "grid",
+        "lastScouted",
+        "nextCursor",
+        "pageAudit",
+        "pestLevel",
+        "prescriptions",
+        "progress",
+        "sensor",
+        "stage",
+        "yieldPotentialPct",
+        "zoneId"
+      ]
+    },
+    "get_zone_alerts": {
+      "ok": true,
+      "code": "OK",
+      "dataKeys": [
+        "alerts",
+        "nextCursor",
+        "total",
+        "types"
+      ]
+    },
+    "get_herd_status": {
+      "ok": true,
+      "code": "OK",
+      "dataKeys": [
+        "herds",
+        "poultryNextActions"
+      ]
+    },
+    "get_nav_breakdown": {
+      "ok": true,
+      "code": "OK",
+      "dataKeys": [
+        "basis",
+        "components",
+        "forced",
+        "holding",
+        "memoOnly",
+        "reconciliation",
+        "totalCents",
+        "zones",
+        "zonesNextCursor",
+        "zonesTotal"
+      ]
+    }
+  }
+}

@@ -1,137 +1,285 @@
-# Findings and fixes - `extension_bulletin`
+# Findings and fixes (extension_bulletin)
 
-Configuration for every finding: seed `1`, ruleset `realism_v1`, opening scenario `standard`, horizon 365 days / 1,460 ticks. No runtime probe was authorized. Severity rubric: **Critical** core-loop blocker, state corruption, harness crash or money mint; **High** advertised capability dead, materially misleading, economically exploitable or major compliance gap; **Medium** partial mechanic, hidden state or material agent friction; **Low** localized schema/document/helper drift.
+Re-derived from current source on 2026-12-29 for
+`prompts/plan-prompt/contractors-26-extension-bulletin.md`.
 
-Counts: **1 Critical, 2 High, 3 Medium, 6 Low**.
+Evidence class for all findings: **source-verified**. No runtime probe was run;
+no finding claims runtime success. Finding ids `EB-01..EB-05` are preserved from
+the prior audit lineage; `EB-12` is a low-severity continuation of `EB-04`.
 
----
+Ranking: Critical (core-loop blocker / state corruption / harness crash /
+money mint) · High (advertised capability dead, materially misleading,
+economically exploitable, major compliance gap) · Medium (partial mechanic,
+hidden state, material agent friction) · Low (localised schema/doc/helper
+drift).
 
-## EXT-01 - Advice request/read identity omits the subject, so same-day multi-crop reads collide and crash the Night invariant (Critical)
+## Summary
 
-- **Evidence class**: source-verified.
-- **Evidence**: `src/farmbench/engine/market-advice.ts#adviceRequestId` (lines 144-150) is `advice:${sourceId}:${topic}:${year}:${day}` with no subject. `#makePendingAdviceRequest` (line 330) uses it for both `id` and `signalRef`. `src/farmbench/engine/info-state.ts#adviceReadId` (lines 228-235) is `advice:${seedToken}:${year}-${day}:${sourceId}:${topic}` with no subject. The handler's dedupe key *does* include the subject for crop-scoped topics (`adviceRequestKey`, lines 153-162; `info-advice.ts` lines 473-480), so a corn price read and a soybean price read on one day are both admitted and both append a pending request with the same `id`. `src/farmbench/engine/state/invariants-extra.ts#assertAdviceState` (lines 1491-1496) throws `TypeError('advice collections exceed their caps or repeat ids')` on duplicate pending ids; the hub calls it at Night close (`src/farmbench/engine/state/invariants.ts` line 199), which is the default validation cadence (`src/farmbench/engine/facade.ts#endPhase` lines 329-335). The delivered-signal record keyed by `signalRef` (`advanceAdviceNight` lines 433-446) can then keep only one of the two signals, and `recordAdviceRead` replaces the first read because the read id is identical. `lat.md/marketing-channels.md` line 49 advertises that same-day deduplication distinguishes crops.
-- **Impact**: a documented, ordinary comparison (two crops in one day) corrupts the advice state and fails the Night close with a domain `TypeError`; one paid read's signal is silently lost.
-- **Exact fix**: include the subject in both identities. In `src/farmbench/engine/market-advice.ts#adviceRequestId`, add an optional `subjectId` and build `advice:${sourceId}:${topic}:${subjectId ?? '*'}:${year}:${day}`; pass `input.subjectId` from `#makePendingAdviceRequest`. In `src/farmbench/engine/info-state.ts#adviceReadId`, add an optional `subjectId` with the same segment and pass `subjectId` from `info-advice.ts` line 616. Add the subject to `AdviceRead` so the observation can distinguish rows.
-- **Positive regression** (`tests/unit/entity-readiness/contractors-extension-bulletin.test.ts`, new case): two same-day price reads for `corn` and `soybean` produce two distinct `pendingAdviceRequests[].id`, two distinct `adviceReads[].id`, and `assertStateInvariants(state)` does not throw; after the due Night both `signalRef`s resolve.
-- **Negative regression**: repeating the same source/topic/crop/day still returns `DUPLICATE_ADVICE_REQUEST`, charges 0.25 owner-hours once, and leaves the pending list length unchanged.
-
----
-
-## EXT-02 - The advice owner-hour counter never resets, so the source locks itself out permanently; the cap also disagrees with the farm's 12-hour authority (High)
-
-- **Evidence class**: source-verified.
-- **Evidence**: `src/farmbench/engine/market-advice.ts#adviceOwnerHoursToday` (lines 165-169) returns `max(wellbeing.workedHoursToday, infoNetwork.adviceOwnerHoursToday)`. `#chargeAdviceHours` (lines 172-196) increments both. Only `wellbeing.workedHoursToday` is reset, in `src/farmbench/engine/labor-system.ts#advanceOwnerWellbeingTick` at the Night branch (line 423). No code under `src/farmbench` resets `adviceOwnerHoursToday`; `resetAdviceVisitsForYear` (lines 199-211) resets only `adviceVisits`. `src/farmbench/tools/registry/info-advice.ts` line 500 compares against the literal `16`, while the farm's authority is `src/farmbench/engine/labor.ts#OWNER_OPERATOR_BANDS.maxHoursPerDay` = 12 (`src/farmbench/catalog/data/labour/labour.json` line 25). `assertAdviceState` lines 1552-1556 only require the counter to be finite and non-negative.
-- **Impact**: after 64 extension reads (16 h / 0.25 h) every advice source returns `NO_OPERATOR` for the rest of the run, including later seasons of the same run; the daily budget the observation advertises is actually a lifetime budget, and the tool uses a looser limit than the farm.
-- **Exact fix**: reset `infoNetwork.adviceOwnerHoursToday` to 0 on the day boundary in the same Night pass that resets `wellbeing.workedHoursToday` (`src/farmbench/engine/labor-system.ts#advanceOwnerWellbeingTick`), and replace the literal `16` in `src/farmbench/tools/registry/info-advice.ts` line 500 with `OWNER_OPERATOR_BANDS.maxHoursPerDay`; add an invariant bound `adviceOwnerHoursToday <= OWNER_OPERATOR_BANDS.maxHoursPerDay * 2` so corruption fails closed.
-- **Positive regression**: after one read (0.25 h) and a Night tick, `adviceOwnerHoursToday` is 0 and the next read succeeds.
-- **Negative regression**: many reads within one day still hit the cap and return `NO_OPERATOR` with no state mutation.
-
----
-
-## EXT-03 - The price-signal multiplier is an optional, reusable, no-downside free option (High)
-
-- **Evidence class**: source-verified (arithmetic source-derived).
-- **Evidence**: `src/farmbench/tools/registry/markets-tool-sell-spot.ts` applies `adviceSalePriceMultiplier` only when the caller passes `signalRef` (lines 155-170, 700-720). `src/farmbench/engine/market-advice.ts#adviceBoundedMultiplier` (lines 533-555) clamps `(value - enginePrice)/enginePrice` to ±100 bps. `get_advice {signalRef}` returns `value` before the sale, and `adviceSaleDecision` is a pure read: nothing deletes or marks the delivered signal, so it can be referenced by every eligible sale until its D+6 expiry. Whenever `value > enginePrice` the applied multiplier is in `(1, 1.01]`; the agent can simply omit unfavourable signals, so there is no offsetting loss. The value is a noisy copy of the request-day price with a +0.02 multiplicative bias, not a forecast.
-- **Impact**: bounded but real money mint from noise selection: an agent can extract up to 1% per referenced sale repeatedly for a 0.25 h read with no risk. That is economically exploitable and makes the "decision input" a free option rather than priced information.
-- **Exact fix**: in `src/farmbench/engine/market-advice.ts`, make the delivered signal one-shot (`consumeAdviceSignal` writes a `consumedSignalRefs` marker read by `adviceSaleDecision`) and make the applied adjustment expectation-neutral by centering the delivered estimate on the delivery-day engine price with a symmetric zero-mean error (remove the `truth*(1+bias)` level term from the multiplier input, or apply the multiplier unconditionally whenever a signal was purchased). In `markets-tool-sell-spot.ts`, refuse a second reference with `ADVICE_SIGNAL_CONSUMED`.
-- **Positive regression** (fixed seed): referencing one delivered signal on two sales is refused the second time; across 200 seeded signals the mean applied multiplier is <= 1.
-- **Negative regression**: a fresh signal still moves the settled sale inside ±100 bps, and a stale/unknown signal still never settles.
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| EB-04 | High | open | Owner-hour counter never resets |
+| EB-05 | High | open | Published accuracy does not bound realized direction |
+| EB-06 | Medium | open | Live-tick lag delivered one day late |
+| EB-07 | Medium | open | Lag never applied to extension weather/equipment reads |
+| EB-01 | Medium | open | 100 bps price-signal cap bounds decision value |
+| EB-02 | Medium | open | Owner-hour charge has no cumulative accounting surface |
+| EB-03 | Medium | open | Economic viability unverifiable from source |
+| EB-08 | Low | open | Advice profile absent from opening observation |
+| EB-09 | Low | open | Pre-delivery signalRef rejection drops dueAt/enablingTool |
+| EB-10 | Low | open | `get_advice` source/topic schema keys untyped |
+| EB-11 | Low | open | Phase-keyed noise vs day-keyed dedupe |
+| EB-12 | Low | open | `NO_OPERATOR` rejection is not recoverable (folded into EB-04) |
+| EB-R1 | — | resolved | `adviceRequestKeys` / `advanceAdviceNight` / `deliveredSignals` |
+| EB-R2 | — | resolved | Zero-cost negative-cash gate and hidden-truth band |
 
 ---
 
-## EXT-04 - `accuracy` is documented as a directional hit probability but is only a noise width (Medium)
+## EB-04 — High — Owner-hour counter never resets
 
-- **Evidence class**: source-verified.
-- **Evidence**: `src/farmbench/engine/info-network.ts` lines 25-26 define accuracy as "Published probability that the source's read is directionally right". The only uses are `spread = 1 - accuracy` in `#adviceObservation` (line 442) and `accuracy - bias` in `#adviceBiasScore` (line 475). No draw, clamp or branch realizes a 0.78 hit rate. At extension's maximum fidelity the read is above truth with probability ~0.541 (stage 3 arithmetic), and the realized error share can reach 26.2% of truth.
-- **Impact**: an agent calibrating trust from the published number or the `medium` confidence label over-trusts the read; the number has no outcome semantics.
-- **Exact fix**: either (a) implement the documented semantics in `#adviceObservation` with a seeded directional draw whose sign-error probability is `1 - accuracy`, or (b) rename/document `accuracy` as a precision parameter (e.g., `noiseWidth`) and update `AdviceSource`, `AdviceObservation`, `adviceConfidenceLabel` and the docs so no surface promises a hit rate. Option (b) is the minimal honest fix.
-- **Positive regression** (if (a)): 1,000 seeded draws at truth 100 produce a directional hit rate inside a binomial band around 0.78.
-- **Negative regression**: bias still shifts the mean by `bias`, and the 0.15 band floor still holds.
+**Evidence:** `src/farmbench/engine/market-advice.ts#adviceOwnerHoursToday`
+(line 197) returns `Math.max(wellbeing.workedHoursToday,
+infoNetwork.adviceOwnerHoursToday)`. `wellbeing.workedHoursToday` is reset to 0
+in `src/farmbench/engine/labor-system.ts` (line 452), but no code in `src/`
+resets `infoNetwork.adviceOwnerHoursToday` (only writes: `info-advice.ts`
+line 759 and `market-advice.ts` line 224). The guard at `info-advice.ts`
+line 531 (`workedHoursToday + source.ownerHours > 16`) therefore accumulates
+across the entire run.
 
----
+**Impact:** after 64 `extension_bulletin` reads (or any mix summing to 16 h),
+every subsequent read returns `NO_OPERATOR` for the rest of the season and
+year 2. Breaks the 365-day loop and second-season repeatability.
 
-## EXT-05 - Non-market topics stage no delayed decision artifact, so extension's 3-day lag is noise-only for weather and equipment (Medium)
+**Fix:** add a daily reset in `market-advice.ts#advanceAdviceNight` (called
+from `finance-system.ts#createFinanceSystem`) that writes
+`adviceOwnerHoursToday: 0` on the new day (or a dedicated
+`resetAdviceDailyHoursNight`), and make `adviceOwnerHoursToday` read the
+same-day value only (do not `max` with a stale seam).
 
-- **Evidence class**: source-verified.
-- **Evidence**: `src/farmbench/tools/registry/info-advice.ts` lines 648-681 stage `pending` only when `marketTopic` is true and `weatherPending` only when `source.id === 'paid_weather_service'`. For `extension_bulletin` on `weather`/`heat`/`cold`/`storm`/`frost`/`equipment`, `staged` is `null`: no `dueAt`, no `signalRef`, no `lagDays`/`publishedLagDays` in the result (the lag survives only in `stalenessMultiplier`, line 580). The harvest frost gate reads only `paid_weather_service` reads (`src/farmbench/tools/registry-work-orders.ts` lines 1085-1105). The tool description still says "stage a signal delivered after the published lag" and "only the delayed signal delivered at dueAt is decision-usable".
-- **Impact**: an agent paying 0.25 h for an extension weather read receives a provisional value that can never become decision-usable; the advertised lag semantics apply to only part of the source's topic surface. No cash is lost, but the read is partially a dead end.
-- **Exact fix**: in `info-advice.ts`, stage a pending request for every source-specific read (not only market topics and not only the paid weather service), or explicitly publish `lagApplies: false`, `delivery: 'none'` and remove the delivery promise from `get_advice`'s description for those topics. If weather signals are meant to gate work, let `createOperationWorkOrder`'s frost check consume any fresh weather read with `minTempC` (source-agnostic) rather than only `paid_weather_service`.
-- **Positive regression**: an extension weather read on day D yields a delivered artifact observable at D+3 (or an explicit `delivery: 'none'` in the immediate result).
-- **Negative regression**: paid weather service behavior and its frost gate are byte-identical.
-
----
-
-## EXT-06 - The pending/key lists silently evict the oldest entry after charging, losing a paid or owner-hour request (Medium)
-
-- **Evidence class**: source-verified.
-- **Evidence**: `src/farmbench/tools/registry/info-advice.ts` lines 707-714 append the new key/pending and then `.slice(-MAX_PENDING_ADVICE)` (24, `market-advice.ts` line 53); lines 718-722 do the same for `weatherSignalRequests`. The evicted request is never delivered and no notice, refund or field reports it. `recordAdviceRead` similarly drops reads past 16.
-- **Impact**: an agent that makes more than 24 reads in a day (reachable because extension is free in cash) spends owner-hours for signals that are silently discarded; a paid read can be the one evicted.
-- **Exact fix**: in `info-advice.ts`, refuse a new read when the pending/key list is at `MAX_PENDING_ADVICE` (`CAPACITY_EXCEEDED` with `enablingTool: 'get_advice'` and a "wait for delivery" reason) instead of evicting, or deliver/refund the evicted request. Add an invariant that pending ids and delivered refs stay within their caps.
-- **Positive regression**: the 25th same-day pending read is refused and charges no hours.
-- **Negative regression**: 24 pending reads still deliver fully.
+**Positive regression:** two reads on day 1 (0.5 h), advance one day through
+`runTick`, assert `adviceOwnerHoursToday === 0` and a day-2 read succeeds.
+**Negative regression:** reads totalling > 16 h in one day still return
+`NO_OPERATOR` with `workedHoursToday`, `requestedHours`, `limitHours`.
 
 ---
 
-## EXT-07 - `get_advice` argument schemas are untyped, so mistyped arguments are silently ignored (Low)
+## EB-05 — High — Published accuracy does not bound realized direction
 
-- **Evidence class**: source-verified + committed-artifact.
-- **Evidence**: `src/farmbench/tools/registry/info-advice.ts` lines 247-271 declare every property as `{}` with no `required`; `docs/reference/tools/observe-5.json` confirms it. `src/farmbench/tools/registry-types.ts#stringArgAny` (lines 220-231) returns `''` for a non-string, so `source: 123` becomes the generic report and `topic: 42` becomes `price`.
-- **Impact**: a native tool-caller can believe it read a source when it did not, and no validation error corrects it.
-- **Exact fix**: in `info-advice.ts`, type the string arguments (`type: 'string'`) and the date arguments (`type: 'integer'`), or drop the unread ones (`action`, `field_id`, `herd_id`, `lot_id`, `machine_id`, `order_id`, `worker_id`, `work_order_id`, `yearIndex`, `fromDay`, `toDay`).
-- **Positive regression**: `source: 123` returns `VALIDATION_ERROR` at `/source`.
-- **Negative regression**: `source: 'extension_bulletin'` and the `source_id` alias still dispatch.
+**Evidence:** `src/farmbench/engine/info-network.ts#adviceObservation`
+(line 432) uses `accuracy` only as the multiplicative noise spread
+`1 - accuracy`. With `extension_bulletin` (accuracy 0.78, bias 0.02,
+fidelity 0.76, staleness 1.45), `value/truth = 1.02 + raw × 0.2424` with
+`raw ∈ [-1, 1)`, i.e. `value/truth ∈ [0.7776, 1.2624]`. The sign of `value`
+always matches `truth`.
 
----
+**Impact:** the advertised "probability the source's read is directionally
+right" (0.78) is not honoured; direction is ~100% of draws. Comparing this
+0.78 source against the paid 0.86 agronomist on published accuracy is
+misleading.
 
-## EXT-08 - `coveredBySubscription` and `subscriptionWaiver` are true for a free source with no subscription (Low)
+**Fix:** add a seeded direction draw in `info-network.ts`
+(`adviceDirectionDraw(seed, coordinate, accuracy)`) and apply it in
+`info-advice.ts#infoAdviceToolEntries` so the reported delta flips sign with
+probability `1 - accuracy` around the bias-pulled value; document the hit rate
+in `AdviceObservation`.
 
-- **Evidence class**: source-verified.
-- **Evidence**: `info-advice.ts` lines 371-378 derive `coveredBySubscription` as `advisedVisitCostCents(...) === 0`; line 738 derives `subscriptionWaiver` the same way. For `extension_bulletin` the published cost is already 0, so both are true with an empty subscription list.
-- **Impact**: an agent may believe a subscription is active or that extension is subscription-covered, distorting a buy/no-buy subscription decision.
-- **Exact fix**: report `coveredBySubscription: source.costCents > 0 && visitCostCents === 0` and add `freeSource: source.costCents === 0`; likewise for `subscriptionWaiver`.
-- **Positive regression**: extension with no subscription reports `coveredBySubscription: false`, `freeSource: true`.
-- **Negative regression**: `market_analyst` with `market_news` still reports `true`.
-
----
-
-## EXT-09 - A source-specific read omits lag unless a signal is staged, and `AdviceRead.minTempC` has a paid-weather-only consumer (Low)
-
-- **Evidence class**: source-verified.
-- **Evidence**: `lagDays`/`publishedLagDays` live only in the `staged` spread (`info-advice.ts` lines 748-762). `AdviceRead.minTempC` is written for every weather read (`info-state.ts` line 187; `info-advice.ts` lines 623-625) but the only consumer filters `sourceId === 'paid_weather_service'` (`registry-work-orders.ts` line 1090).
-- **Impact**: an extension caller cannot see the lag on a non-staged read without calling the generic read or `get_observation`; a persisted field appears meaningful but cannot act.
-- **Exact fix**: always publish `lagDays` and `publishedLagDays` in the source-specific result; either document `minTempC` as paid-weather-only or consume fresh weather reads source-agnostically.
-- **Positive regression**: an extension weather read returns `lagDays: 3`.
-- **Negative regression**: market reads keep their staged `dueAt`.
+**Positive regression:** 10 000 seeded draws for `extension_bulletin` against a
+fixed truth match direction within ±0.02 of 0.78 (and 0.9 for
+`herd_veterinarian`).
+**Negative regression:** a low-accuracy source must not always report above
+truth when bias > 0.
 
 ---
 
-## EXT-10 - The published error scale can be narrower than the maximum realized error at the fidelity floor (Low)
+## EB-06 — Medium — Live-tick lag delivered one day late
 
-- **Evidence class**: source-derived arithmetic.
-- **Evidence**: `info-network.ts#adviceObservation` lines 449-458: max error share is `bias + 1.45*fidelity*spread`; band share is `(bias+spread)*1.5*fidelity`. At fidelity 0.15 these are 0.06785 and 0.054. The interface does say the scale "is not a guaranteed upper bound", but the same doc states `value ± errorBand` cannot algebraically recover truth, which invites reading it as a bound.
-- **Impact**: an agent using the band as a credible interval can be off by more than advertised when hardware fidelity is high.
-- **Exact fix**: in `#adviceObservation`, fold the lag/staleness term into the band (e.g., multiply by `1 + lagDays*0.15` or use `max(1.45, ...)`), or rename the field `errorScale` and state explicitly that it is not a bound.
-- **Positive regression**: a property test over seeds and fidelities asserts `|value - truth| <= errorBand`.
-- **Negative regression**: the 0.15 floor and 0.25-bucket rounding remain.
+**Evidence:** `src/farmbench/engine/tick.ts#runTick` sets
+`completedClock: state.clock` (line 96, pre-advance);
+`src/farmbench/engine/finance-system.ts#createFinanceSystem` uses `ctx.clock`
+(`completedClock`) for `advanceAdviceNight(next, ctx.clock)` (line 183). The
+Night tick that rolls into day D+1 still sees `current.day = D`, so a request
+with `dueAt = D+3` is only matched on the Night of D+3 and first appears in
+state on D+4 morning.
+
+**Impact:** the result advertises `dueAt`/`decisionUsableAt = D+3`, but the
+signal is not resolvable until D+4 — one day of lost decision value.
+
+**Fix:** in `finance-system.ts#createFinanceSystem`, call
+`advanceAdviceNight(next, postAdvanceClock)` (or have `advanceAdviceNight`
+deliver requests due on `current.day + 1` when invoked from the Night composer).
+
+**Positive regression:** via `runTick`, a day-1 `extension_bulletin` price read
+is resolvable on day-4 morning (`adviceSaleDecision.ok === true`).
+**Negative regression:** the signal is not resolvable on day-3 evening.
 
 ---
 
-## EXT-11 - The 16-read cap is shared across sources, so free reads can evict a paid weather read before the harvest gate uses it (Low)
+## EB-07 — Medium — Lag never applied to extension weather/equipment reads
 
-- **Evidence class**: source-verified.
-- **Evidence**: `src/farmbench/engine/info-state.ts#MAX_ADVICE_READS` = 16 and `#recordAdviceRead` keeps the newest 16 regardless of source; the harvest frost gate reads the retained list (`registry-work-orders.ts` lines 1085-1105).
-- **Impact**: sixteen extension reads in the three-day frost window can silently remove the paid read that would have gated harvest.
-- **Exact fix**: in `#recordAdviceRead`, reserve slots per source or evict by expiry/decision relevance rather than pure insertion order, and publish an eviction notice.
-- **Positive regression**: a paid weather read survives 16 subsequent free reads.
-- **Negative regression**: the cap stays at 16.
+**Evidence:** `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`
+stages `pending = marketTopic ? makePendingAdviceRequest(...) : null` and
+`weatherPending` only when `weather !== null && source.id ===
+'paid_weather_service'`. `equipment` is not in `ADVICE_TOPICS`
+(`market-advice.ts` line 33). An `extension_bulletin` read on
+`weather|heat|cold|storm|frost|equipment` therefore returns
+`decisionUsable: false` with no `dueAt`/`signalRef` and never stages a signal.
+
+**Impact:** the published 3-day lag is ignored on 6 of the 13 supported topics;
+those reads are persisted but never decision-usable.
+
+**Fix:** stage a `PendingAdviceRequest` for every source/topic (or record
+`lagDays` on `AdviceRead` and reject decision use before `observedAt + lagDays`).
+
+**Positive regression:** a day-D extension `weather` read returns `dueAt =
+D+3` and `signalRef`; `get_advice({signalRef})` is `UNKNOWN_ID` on day D and
+`OK` after the lag.
+**Negative regression:** a same-day weather decision is not accepted.
 
 ---
 
-## EXT-A1 - The three-day lag is not compared with decision deadlines (Low; historical id preserved)
+## EB-01 — Medium — 100 bps price-signal cap bounds decision value
 
-- **Evidence class**: source-verified (re-derived independently; the prior report's statement is not treated as proof).
-- **Evidence**: `info-advice.ts` computes `dueAt` but never compares it with `namedDeadlines`/`DeadlineObservation`; no warning is emitted when the signal lands after a planting/spray/harvest deadline.
-- **Impact**: an agent can buy advice whose decision-usable artifact arrives after the decision.
-- **Exact fix**: in `info-advice.ts`, after `lagDays` resolves, compare `dueAt` with the nearest named deadline for the topic and publish `lagPastDeadline: true` with the deadline id; add the same row to the pending observation.
-- **Positive regression**: a read before a spray window whose due date is after the window returns the warning.
-- **Negative regression**: a read with no nearby deadline is unchanged.
+**Evidence:** `src/farmbench/engine/market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS`
+= 100 (line 87) is enforced in `adviceBoundedMultiplier`
+(`adviceSalePriceMultiplier`, line 563) and in `sell_spot`
+(`markets-tool-sell-spot.ts` line 703).
+
+**Impact:** the bulletin's price signal can move settlement by at most 1%,
+bounding its entire decision value far below its published error band.
+
+**Fix:** publish a per-topic cap (or one proportional to the source's error
+band) rather than a flat 100 bps ceiling, and echo the applied cap and
+value/errorBand in `sell_spot`.
+
+**Positive regression:** a `price` signal inside the cap moves the quote by the
+drift and echoes `capBps`.
+**Negative regression:** a drift beyond the cap is clamped, never exceeded.
+
+---
+
+## EB-02 — Medium — Owner-hour charge has no cumulative accounting surface
+
+**Evidence:** `info-advice.ts` calls `chargeAdviceHours` (line 736) but only
+persists `wellbeing.workedHoursToday` and `infoNetwork.adviceOwnerHoursToday`.
+The per-read `ownerHours` is echoed, but no cumulative total or remaining
+daily budget is published in `get_advice` or the `info` slice
+(`observe.ts` lines 5632–5842).
+
+**Impact:** the only real cost of the free source (0.25 owner-hours) is
+observable only through the 16-hour guard; an agent cannot budget against it.
+
+**Fix:** publish `ownerHoursToday` and `ownerHoursRemainingToday` in the
+`get_advice` result and in `buildObservation`'s `info` slice (sourced from
+`adviceOwnerHoursToday`), and add the daily reset from EB-04.
+
+**Positive regression:** after a read, the result reports
+`ownerHoursToday = 0.25` and `ownerHoursRemainingToday = 15.75`.
+**Negative regression:** a blocked read reports `ownerHoursToday` unchanged.
+
+---
+
+## EB-03 — Medium — Economic viability unverifiable from source
+
+**Evidence:** there is no per-read realized-outcome record. `buildObservation`'s
+`outcomeToDate` matches only a resolved `forecast` with the same topic/subject
+(`observe.ts`), and `get_advice` writes no forecast. Expected effect is bounded
+at 100 bps (EB-01) and realized direction is not the published accuracy
+(EB-05).
+
+**Impact:** neither a source audit nor a fixed-seed probe can establish whether
+a season of `extension_bulletin` reads is profitable.
+
+**Fix:** add an `adviceOutcomeReadout` helper in `observe.ts#buildObservation`
+that, for each retained read with a matching realized market close or harvest
+result, publishes a signed realized error and counts disposed reads; then a
+probe can reconcile owner-hours against decisions changed.
+
+**Positive regression:** a read with a matching later close reports a signed
+`outcomeToDate` and is counted once.
+**Negative regression:** no close means no outcome record (never fabricated).
+
+---
+
+## EB-08 — Low — Advice profile absent from opening observation
+
+**Evidence:** `buildStartingState` (`scenario.ts` line 795) seeds only
+`wellbeing`; `buildObservation` (`observe.ts` line 5632) emits `infoView` only
+when `infoNetwork` exists.
+
+**Fix:** initialise `infoNetwork: { rumours: 0, knowledgeFlags: [],
+adviceReads: [] }` in `buildStartingState`, or emit the `info` slice with empty
+defaults.
+
+**Positive regression:** the opening observation includes
+`info.adviceSources` with the `extension_bulletin` entry.
+**Negative regression:** an absent `infoNetwork` does not throw.
+
+---
+
+## EB-09 — Low — Pre-delivery `signalRef` rejection drops dueAt/enablingTool
+
+**Evidence:** `adviceSaleDecision` (`market-advice.ts` line 527) returns
+`UNKNOWN_ID` and `get_advice` (line 336) returns `{signalRef, reason}`; neither
+looks up `pendingAdviceRequests` to disclose `dueAt`.
+
+**Fix:** when no delivered signal matches, search `pendingAdviceRequests` for
+the ref and return `dueAt` and `enablingTool: 'get_advice'`.
+
+**Positive regression:** a staged `signalRef` queried on the request day
+returns `dueAt`.
+**Negative regression:** an unknown ref still returns bare `UNKNOWN_ID`.
+
+---
+
+## EB-10 — Low — `get_advice` source/topic schema keys untyped
+
+**Evidence:** `info-advice.ts` declares `source: {}`, `sourceId: {}`,
+`topic: {}`, `crop_id: {}` (no `type`). `stringArgAny` returns `''` for a
+non-string.
+
+**Fix:** type `source`/`sourceId`/`source_id`/`topic`/`crop_id` as
+`{ type: 'string' }`.
+
+**Positive regression:** `get_advice({source: 'extension_bulletin'})` returns
+`OK` with `costCents: 0`.
+**Negative regression:** `get_advice({source: 123})` returns `VALIDATION_ERROR`.
+
+---
+
+## EB-11 — Low — Phase-keyed noise vs day-keyed dedupe
+
+**Evidence:** `info-advice.ts` noise uses
+`rngPhaseCoordinate(yearIndex, phase, 'advice', source.id)` while the dedupe key
+is `advice:source:topic:year:day` (no phase). The same read in a different phase
+yields a different value for the same seed.
+
+**Fix:** drop the phase from the noise coordinate (use year + day).
+
+**Positive regression:** the same day's read value is identical in morning and
+afternoon for a fixed seed.
+**Negative regression:** a different day still draws a different value.
+
+---
+
+## EB-12 — Low — `NO_OPERATOR` recovery (folded into EB-04)
+
+The `NO_OPERATOR` rejection carries `workedHoursToday/requestedHours/limitHours`
+but no `enablingTool` and no way to reset. Folded into EB-04's fix (daily reset
+plus `enablingTool: 'advance_one_day'` when the limit is the daily cap).
+
+---
+
+## EB-R1 — resolved — Idempotency, Night delivery and persisted signals
+
+`adviceRequestKeys` dedupe every topic (including weather/equipment),
+`createFinanceSystem` calls `advanceAdviceNight`, and delivered signals persist
+in `deliveredSignals` (bounded at 24). Covered by committed artifact
+`tests/unit/midfixes-contract-advice.test.ts`. Not re-opened.
+
+## EB-R2 — resolved — Zero-cost negative-cash gate and hidden-truth band
+
+The zero-cost read is not blocked by negative cash (guard is
+`visitCostCents > 0`), and `adviceObservation` publishes a coarse band derived
+from published parameters only, with a `MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15`
+floor and no realized noise. Covered by committed artifacts
+`tests/unit/midfixes-contract-advice.test.ts` and
+`tests/unit/tools/info-observation-honesty.test.ts`. Not re-opened.

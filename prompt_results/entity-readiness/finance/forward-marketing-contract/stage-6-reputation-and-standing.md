@@ -1,39 +1,36 @@
 # Stage 6 — Reputation and standing
 
-**Stage verdict: Partially functional.** Reputation multipliers and the default memory are state-derived and exposed once; a default is remembered and appealable. One shortfall applies two near-identical standing hits across the two inputs that `getBuyerStanding` blends (FWD-2026-05), and a seller shortfall is misattributed to the buyer (FWD-2026-03).
-
-Persona/seed: seed `1`, default ruleset, standard opening, 365-day horizon. Runtime not re-probed.
+Scope from section 3.6: `COUNTERPARTY`, `reputationPriceMultiplier` / `reputationTermsMultiplier` / `reputationServiceFeeMultiplier` and `recordDefaultReputation` change the terms from persisted standing, not a caller label; a default is remembered.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Status |
-|---|---|---|---|
-| `COUNTERPARTY` keys are published once | `engine/reputation.ts#COUNTERPARTY:16-40` | source-verified | present |
-| Price/terms/service multipliers derive from persisted scores | `reputation.ts#reputationPriceMultiplier`, `#reputationTermsMultiplier`, `#reputationServiceFeeMultiplier`, `buyer-standing.ts#getBuyerStanding` | source-verified | present |
-| Forward delivery uses standing from state, not a caller label | `marketing-contracts.ts:1156-1160` (`getBuyerStanding(next, contract.buyer)`), `#settleDueForwardContracts` | source-verified | present |
-| A default is remembered | `reputation.ts#recordDefaultReputation:262-274` (score, `defaults`, `lastReason`); `marketSalePaths.blacklistedBuyers`, `counterpartyStanding` | source-verified | present |
-| Appeal restores standing/reputation and clears markers | `market-channels.ts#appeal_contract_default` → `restoreDefaultReputation`, `clearReputationViolations`, `clearBuyerDefaultMarkers` | source-verified | present |
-| One shortfall = one standing consequence | two hits at `marketing-contracts.ts:1386-1411` feeding `getBuyerStanding:172-177` | source-verified | **fails** → FWD-2026-05 |
-| Buyer standing is exposed once with a complete schema | `finance.ts#financeToolEntries`, `finance-credit.ts#financeCreditToolEntries`, `market-channels.ts#get_market_standing` | source-verified | present |
+| Trace leg | Evidence (exact symbol) | Evidence class |
+|---|---|---|
+| Counterparty keys | `src/farmbench/engine/reputation.ts#COUNTERPARTY` (`elevator`, `elevatorStaff`, `processor`, `landlord`, `coop`, `coopContract`, `inputSupplier`, `regulator`, …); buyer channel ids resolve through `src/farmbench/engine/buyer-standing.ts#buyerStandingKey` / `#standingKeyForBuyer` | source-verified |
+| Single standing read | `buyer-standing.ts#getBuyerStanding` blends persisted reputation (`counterpartyReputationMultipliers`), delivery standing, regulator compliance factor and the persisted blacklist; never a caller score | source-verified |
+| Multipliers | `reputation.ts#reputationPriceMultiplier` = `0.95 + score/1000` (neutral 50 → 1.0); `#reputationTermsMultiplier` = `0.9 + score/500` (neutral 50 → 1.0); `#reputationServiceFeeMultiplier` = `2 − price` (used on service/input pricing) | source-verified |
+| Price effect on forward | `settleDueForwardContracts`: `reputationBasePrice = round(effectiveBasePrice × standing.priceMultiplier)`, then `qualityAdjustedPriceCents(..., lot.grade)` | source-verified |
+| Shortfall-terms effect | `shortfallAdder = round(15 × (2 − standing.termsMultiplier))`; standing can move the adder only within ±10% | source-verified |
+| Sale reputation write | full delivery with no shortfall calls `buyer-standing.ts#recordBuyerSale` → `reputation.ts#recordSaleReputation` (+1, or +2 when revenue ≥ 50,000¢) | source-verified |
+| Default reputation write | `marketing-contracts.ts` calls `reputation.ts#recordDefaultReputation(next, contract.buyer, haircutCents)` only in the `buyerDefaults` branch of `duePayments` | source-verified |
+| Default evidence chain | `marketing-contracts.ts#buyerDefaultKey` = `buyer_default:<contractId>`; **no write site** in `src/` (grep only finds the definition, `clearBuyerDefaultMarkers`, and read sites) → branch unreachable in normal play (FWD-07) | source-verified |
+| Seller shortfall | writes `sellerShortfallKey` (`seller_shortfall:<id>`), `CONTRACT_DEFAULT` notice, `status: 'defaulted'`; does **not** call `recordDefaultReputation`, does not blacklist the buyer by design, and does not change farm reputation | source-verified |
+| Appeal path | `src/farmbench/tools/registry/market-channels.ts#appeal_contract_default` requires `prior.blacklistedBuyers.includes(buyer)`; grants on a seeded draw; on grant calls `restoreDefaultReputation` and `clearBuyerDefaultMarkers` | source-verified |
+| Readout | `market-channels.ts#get_market_standing` returns persisted `defaults`, `blacklistedBuyers`, `counterpartyStanding`, `directSales` | source-verified |
 
-## Complete trace
+## Full trace
 
-- **Public tool / action / schema.** `get_market_standing` (`market-channels.ts#marketChannelsToolEntries`, order 79 area), `get_reputation` (`community.ts`), `appeal_contract_default` (order 79, domain markets, action `appeal_default`, phase M/A/E, hand-written schema via declared/arg aliases), `get_lender_status`, `get_contract_terms`. The appeal handler accepts `buyer`/`buyerId`, `evidence`/`evidenceType`/`notes`/`reason`; caller `filed`/`inspectorSignoff`/`weatherRecord` booleans are echoed in `ignoredArgs`.
-- **Registration / availability.** `reputation.ts#COUNTERPARTY` is a constant, not a tool; no duplicate registration exists for the standing tools (`TOOL_BY_NAME` uniqueness assertion). Appeal is phase M/A/E; reads are phase `*`.
-- **Dispatcher boundary.** `validateToolArgs` / `normalizeToolArgKeys` / `invokeToolCore`; post-mutation invariant check at `dispatcher.ts:1620`.
-- **Handler.** `appeal_contract_default` requires a persisted blacklist entry and `appealEvidenceSatisfied(state, evidence)` (buyer_default marker, safety inspection sign-off, or force-majeure weather record), charges a 25,000c fee with `INSUFFICIENT_FUNDS → borrow_operating_line`, clears the blacklist and buyer-default markers, restores `counterpartyStanding`, and calls `restoreDefaultReputation`.
-- **Engine mutation.** `recordDefaultReputation` writes `−hit` (−25 for ≤100,000c loss, −30 above) through `adjustReputation`, incrementing `defaults`; `getBuyerStanding` averages `reputationScore` and `deliveryStanding`, applies `regulatorComplianceFactor` (0.25 weight) and returns `priceMultiplier`/`termsMultiplier`; delivery settlement multiplies the persisted price by `standing.priceMultiplier` and the shortfall adder by `2 − standing.termsMultiplier`.
-- **Scheduler / Night caller.** No standing-only Night pass; `covenantsNight` reads NAV and lender standing, and `community.ts`/`coop-system.ts` adjust reputations through the same `adjustReputation` authority.
-- **Persisted state / invariants.** `state.reputation.counterparties[...]`, `state.extendedSystems.marketSalePaths.{counterpartyStanding,blacklistedBuyers,defaults}`, `programsState.applications` buyer-default markers. `invariants-community.ts` validates community/reputation; `invariants-standing-reload.ts#assertStandingReloadRoundTrip` pins keys across snapshot round-trips.
-- **Observation / alert.** `get_market_standing` publishes standing bands and multipliers; `observe-alerts.ts:3258` emits `contract:blacklist:<buyer>` naming `get_market_standing` and `appeal_contract_default`; `observe-views.ts:1904-1937` publishes `defaultMarkers`, `blacklistedBuyers`, `appealEvidenceReady`.
-- **Ledger / NAV settlement.** Appeal fee posts `marketing`/`cash`; default and appeal do not change NAV (reputation is explicitly not valued into NAV, `reputation.ts:1-5`). Cash effects flow only through the priced sale/buyback paths.
-- **Economics.** Neutral score 50 yields exactly 1.0 for both multipliers; standing effects are bounded (`reputationBand`, clampScore) and never caller-supplied.
+1. **Standing at settlement.** `getBuyerStanding(next, contract.buyer)` reads state only. Its `priceMultiplier` scales the delivery price; `termsMultiplier` softens/hardens the shortfall adder. A caller cannot pass a score, band or multiplier.
+2. **Positive feedback.** A completed forward delivery with no shortfall adds +1/+2 reputation to the buyer via `recordBuyerSale`, which shifts `priceMultiplier` by +0.001/+0.002 — a real but tiny term change.
+3. **Default memory, seller side.** A seller shortfall sets the contract `status: 'defaulted'`, persists the `seller_shortfall:<id>` marker and notice, and posts the buyback. This is remembered in contract state; it does not adjust reputation (the farm is the defaulter, and the standing table is used for counterparty pricing).
+4. **Default memory, buyer side.** The `buyerDefaults` branch reads `buyer_default:<contractId>` from `programsState.applications`. It applies `BUYER_DEFAULT_HAIRCUT_PCT = 0.5`, blacklists the buyer, lowers `counterpartyStanding` by 25, calls `recordDefaultReputation` (25/30 point hit) and can schedule a collection (currently zero recovery, `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0`). **No tool or engine writer produces that marker**, so the whole branch is dead in the current public loop.
+5. **Appeal.** `appeal_contract_default` is reachable only if the buyer is in `blacklistedBuyers`, which only the dead buyer-default branch writes. The only other admissible appeal evidence (`safety_inspection_done:`, force majeure) still fails the blacklist precondition.
 
-## Findings
+## Gate result
 
-- FWD-2026-05 (Medium): double standing hit for one shortfall/default.
-- FWD-2026-03 (High): the seller-shortfall path writes the *buyer*-default marker, so the buyer takes a reputation hit, standing loss and blacklist for the seller's failure.
+**Partially functional (source-verified).** Standing genuinely changes forward terms from persisted state and a completed delivery feeds standing back; but the advertised buyer-default reputation consequence is not reachable, and the seller side has no reputation effect.
 
-## Resolved since prior audit
+## Findings touching this stage
 
-- The prompt's standing requirements are otherwise met: `COUNTERPARTY`, the three multiplier helpers and `recordDefaultReputation` are live and reachable, and default memory plus appeal are source-verified. No further resolution to report.
+- **FWD-07 (High):** buyer-default branch unreachable — no writer of `buyer_default:<contractId>`, so `BUYER_DEFAULT_HAIRCUT_PCT`, `recordDefaultReputation` (buyer default), buyer blacklisting, collection scheduling and the `appeal_contract_default` path are dead in normal play.
+- **FWD-15 (Low, shared):** the readout does not distinguish standing-relevant enabling tools by status.

@@ -1,68 +1,155 @@
 # Verification
 
-**Persona:** harvest-operations coordinator · **Run record:** seed = not run (source-only; no dispatcher probe authorized) · rulesetId = `realism_v1` · opening scenario = `standard` · horizon = 365 days (1,460 ticks) · committed-artifact record: seeds `1`/`2`/`3`, 365 days, `docs/reference/scripted-year-baseline.json`.
+Re-derived 2026-12-29 for `prompts/scenario-prompts/33-harvest-logistics-farmer.md`.
+This pass is a **source audit**. Runtime behaviour was **not** re-probed: no
+fixed-seed dispatcher run, no `bun test`, no full check chain, no live model
+provider (the prompt requires explicit operator authorisation for a dispatcher
+probe, which was not supplied).
 
-## Method and constraints
+## Recorded provenance
 
-This was a source-only audit in `/workspace/farmer-bench` under the operator constraints:
+| Field | Value |
+|---|---|
+| seed | `farmbench` (`src/farmbench/engine/scenario.ts#OPENING_SEED`) |
+| rulesetId | `realism_v1` (`src/farmbench/engine/run-config.ts`) |
+| opening scenario | `standard` (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`) |
+| horizon | 365 days × 4 phases = 1460 ticks (`engine/clock.ts`) |
+| evidence classes | `source-verified` (all claims), `source-derived` (arithmetic), `committed-artifact` (existing unit tests/changelog read for context), `historical` (prompt status notes only) |
 
-- No test, full check chain or live model provider was run.
-- No dispatcher probe was authorized, so no fixed-seed public-dispatcher run was executed.
-- No source, test, catalog, configuration or `lat.md/` file was modified.
-- `plans/` and `deferred/` were not read.
+## Documents read (design first, per prompt)
 
-Evidence classes used: **source-verified** (direct reads and greps of current source), **committed-artifact** (`docs/reference/tools/*.json`, `docs/reference/scripted-year-baseline.json`), **historical** (the prompt's prior V33 ids, each re-derived). **runtime-probed**: none.
+All non-test Markdown under `lat.md/` (excluding `lat.md/tests/**` and
+`lat.md/.cache/**`), with emphasis on:
+`lat.md/crop-operations.md`, `lat.md/crops.md`, `lat.md/machinery-labor.md`,
+`lat.md/scheduler.md`, `lat.md/community-welfare.md`, `lat.md/finance.md`,
+`lat.md/scoring.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`,
+`lat.md/tool-domains.md`, `lat.md/lat.md`, `lat.md/provenance-integrity.md`,
+plus root `README.md` and `CHANGELOG.md`.
 
-## Reading completed
+`plans/` and `deferred/` were not read (as instructed). Prior reports in other
+`prompt_results/` folders were not used to establish status.
 
-- All non-test Markdown directly under `lat.md/` (59 files), plus root `README.md` and `CHANGELOG.md`.
-- Current source around the persona loop: `engine/harvest-logistics.ts`, `tools/registry/harvest-logistics.ts`, `tools/registry/machinery/hire-contractor.ts`, `engine/contractor-capacity.ts`, `engine/coop-system.ts` (contractor settlement/forfeiture), `engine/reputation.ts`, `tools/registry/community.ts`, `tools/registry/machinery.ts`, `tools/registry-work-order-harvest.ts`, `engine/crop-completion.ts`, `engine/crop-completion-harvest.ts`, `engine/harvest.ts`, `engine/harvest-summary.ts`, `engine/state/field-state.ts`, `engine/state/invariants-extra.ts`, `engine/state/invariants.ts`, `engine/observe-views.ts`, `engine/scheduler/capacity.ts`, `engine/labor-system.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts`, `tools/registry-types.ts`, `runner/tool-validation.ts`.
+## Anchor resolution (every symbol named in prompt §4)
 
-## Evidence-producing checks
+| Anchor | Resolved | Location / note |
+|---|---|---|
+| `tools/registry/harvest-logistics.ts#harvestLogisticsToolEntries` | yes | order 115.1, `M/A/E` |
+| `tools/registry/machinery.ts#machineryToolEntries` | yes | entry 43, 71.9, 72, 72.5 incl. `get_contractor_market`, `hire_contractor`, `cancel_contractor_booking` |
+| `tools/registry/community.ts#communityToolEntries` | yes | `get_reputation` 428, `get_community` 497 |
+| `tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | generated from `TOOL_ARG_KEYS_BY_NAME` + `COMMON_TOOL_ARG_KEYS` + audited entries |
+| `engine/harvest-logistics.ts#assignGrainCart` | yes | line 82 |
+| `engine/harvest-logistics.ts#bookCustomCrew` | yes | line 119 |
+| `engine/harvest-logistics.ts#setStrawFate` | yes | line 210 |
+| `engine/harvest-logistics.ts#harvestLogisticsAlerts` | yes | line 230 |
+| `engine/contractor-capacity.ts#contractorWeekQuote` | yes | line 342 |
+| `engine/contractor-capacity.ts#bookContractor` | yes | line 382 |
+| `engine/contractor-capacity.ts#cancellationPenaltyFromCostCents` | yes | line 535 |
+| `engine/contractor-capacity.ts#reputationAdjustedContractorCapacityPct` | yes | line 574 |
+| `engine/coop-system.ts#settleDueContractorBookings` | yes | line 1208; single Night caller in `labor-system.ts` |
+| `engine/scheduler/capacity.ts#capacityResourcesForState` | yes | line 350; does not read logistics |
+| `engine/scheduler/index.ts#createSchedulerSystem` | yes | line 2299 |
+| `engine/machinery-system.ts#createMachinerySystem` | yes | Night fuel/wear path; reads only machine-bound progress |
+| `engine/machinery.ts#machineFuelBurnL` | yes | line 1627 |
+| `engine/machinery.ts#applyMachineWear` | yes | line 252 |
+| `engine/machinery.ts#COLD_WEAR_MULTIPLIER` (current note) | yes | line 154 |
+| `engine/crop-completion.ts#residueKgHaForHarvest` | yes | line 535; ignores `strawFate` |
+| `engine/crop-completion.ts#applyCropWorkOrderCompletion` | yes | line 1743 |
+| `engine/crop-operations.ts#applyFieldOperationCompletion` | yes | line 1645 |
+| `engine/state/field-state.ts#FieldState` | yes | `strawFate?` at line 53 |
+| `engine/reputation.ts#adjustReputation` | yes | line 196 |
+| `engine/observe.ts#buildObservation` | yes | line 5509; tail includes logistics alerts |
+| `engine/state/invariants-extra.ts#assertHarvestLogisticsState` | yes | line 1211 |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | line 256; registers harvest logistics check at line 214 |
+| `engine/scoring.ts#computeNav` | yes | line 1141 |
+| `engine/scoring.ts#scoreFarmRun` | yes | line 1408 |
+| `tools/registry.ts#TOOL_REGISTRY` | yes | line 882 |
+| `tools/registry.ts#providerVisibleTools` | yes | line 1006 |
+| `tools/registry.ts#exportToolSchemas` | yes | line 1208 |
+| `tools/registry.ts#availableToolsForState` | yes | line 1092 |
+| `runner/tool-validation.ts#validateToolArgs` | yes | line 252 |
+| `tools/registry-types.ts#normalizeToolArgKeys` | yes | line 354 |
+| `runner/dispatcher.ts#invokeTool` | yes | line 961 (core at 1124) |
 
-| Check | Result | Used for |
-| --- | --- | --- |
-| `grep -rn "strawFate"` over `src/farmbench` | only `state/field-state.ts` (declaration), `engine/harvest-logistics.ts` (writer), `engine/observe-views.ts` (display) | HLF-03, HLF-12 |
-| `grep -rn "starvationRisk"` over `src/farmbench` | only `harvest-logistics.ts`, `observe-views.ts` (alert fan-in) and the invariant bounds | HLF-02 |
-| `grep -rn "harvestLogistics"` | registry, tool entry, engine, observation, invariants; no scheduler/capacity caller | HLF-02, stage 1 |
-| `grep -rn "settleDueContractorBookings"` | one Night caller: `engine/labor-system.ts#runNightDomainPasses` | stage 6 |
-| `grep -rn "handHarvest"` | `scheduler/capacity.ts`, `crop-completion.ts`, `crop-zone-commit.ts`, `registry-work-order-harvest.ts`, `harvest-logistics.ts` | HLF-06, V33-02 re-check |
-| `docs/reference/tools/field-work-17.json` `manage_harvest` inputSchema | no `orderId`, `startDay`, `days`, `acres`; has `cart_id`, `cartCapacityBu`, `crew_id`, `crop_id`, `field_id`, `fate` | HLF-04 |
-| `docs/reference/tools/*.json` for the five orientation tools | exact provider property lists recorded in stage 1 | stage 1 |
-| Static re-implementation of `argWords` + `mutationToolArgKeys` over the `manage_harvest` description | `orderId`, `startDay`, `days`, `acres` fail the word match; `cartId`, `crewId`, `fieldId`, `cropId`, `fate`, `cartCapacityBu` pass | HLF-04 |
-| `docs/reference/scripted-year-baseline.json` seeds 1/2/3 | `profitable: false`, profit −23,045,970 / −27,508,202 / −16,597,981 cents | stage 7 (context only) |
+All 36 prompt anchors resolve; no missing file or symbol.
 
-No tests were run; the two source-derived claims that would normally be pinned by tests (HLF-04 schema parity and HLF-01 duplicate lot ids) are stated with the exact source chain and proposed regression scenarios instead.
+## Cross-checks performed (source-level)
 
-## Artifact record
+1. **Registry / schema ownership** — module-evaluated `exportToolSchemas()` for
+   `manage_harvest`, `hire_contractor`, `cancel_contractor_booking`,
+   `harvest_field`, `get_field_status`, `get_action_capacity`,
+   `get_machinery_status`, `get_contractor_market`, `get_reputation`,
+   `get_community`, `get_work_orders`; compared every hander-read key against
+   `fallbackArgKeysFor("manage_harvest")` and `AUDITED_TOOL_ARG_KEYS`.
+   `manage_harvest` advertises all keys it reads; `hire_contractor` gets the
+   documented domain-wide migration schema (no parity failure on the keys the
+   handler actually consumes).
+2. **Registration uniqueness** — `harvestLogisticsToolEntries` spread once into
+   `TOOL_REGISTRY` (line 142); no duplicate `manage_harvest`.
+3. **Availability** — `manage_harvest`, `hire_contractor`,
+   `cancel_contractor_booking` in `M/A/E`; all read tools `*`; `hire_contractor`
+   `available: externalLaborAllowed`; `manage_harvest` has no such gate (HL-08).
+4. **Engine callers** — exhaustive `rg` over `src/` (excluding tests) for
+   `starvationRisk`, `strawFate`, `harvestLogistics`, `handHarvestCrewCovers`,
+   `settleDueContractorBookings`, `contractor_booking`,
+   `reputationAdjustedContractorCapacityPct`. Confirmed single writers and the
+   absence of production consumers for cart starvation and straw fate.
+5. **Phase/settlement wiring** — `runNightDomainPasses` is reached from
+   `createLaborSystem` for both owner-only and hired farms; it calls
+   `settleDueContractorBookings` once. Confirmed a defended owner-only call omits
+   `grainHandling` (optional).
+6. **Invariants** — `assertHarvestLogisticsState` is registered in
+   `assertStateInvariants`; bounded ids/dates/risk; caps 8/12; no year field.
+7. **NAV / scoring** — `computeNav` has no harvest-logistics bucket;
+   `outstandingObligationsCents` includes pending contractor bookings;
+   `scoreFarmRun` is unaffected by carts/straw.
+8. **Capacity** — `capacityResourcesForState` derives crew from payroll and
+   fleet from serviceable machines; logistics records are not capacity.
+9. **Fuel/wear** — `machinery-system.ts` only burns/wears machines with
+   `lastProgressTick === clock.ticks` and `lastProgressHours > 0` bound to a real
+   machine; contractor orders have no real machine binding.
+10. **Test evidence (committed artifact, not runtime)** —
+    `tests/unit/engine/harvest-logistics.test.ts` confirms the current intended
+    behaviours (up to the 8-crew/12-cart caps, `SLOT_FULL`, crew coverage by
+    acres) and shows no year scope or consumption assertion;
+    `tests/unit/w1-harvest-logistics.test.ts` covers validation only.
 
-The only seed-bearing evidence consulted is the committed reference artifact: seeds `1`, `2`, `3`, ruleset `realism_v1`, opening scenario `standard`, 365 days, driver `scripted_farm_year`. It is not a harvest-logistics persona run and does not establish persona profitability.
+## What this pass does NOT establish
 
-## Could not be verified
+- No fixed-seed 365-day dispatcher execution, so no runtime success claim, no
+  terminal scheduler/ledger/inventory/NAV snapshot, and no terminal invariants
+  observed on a real run.
+- No measurement of persona profitability; the prompt states seed-1 or generic
+  reference profitability does not establish persona economics, and we did not
+  substitute it.
+- No live model provider, no `bun test`, no check chain (per prompt).
+- No claim about commit-time history beyond the read `CHANGELOG.md` and unit
+  tests (labelled `committed-artifact`).
 
-- Runtime behaviour of any tool call, including whether a full 365-day persona run reaches terminal state without harness faults.
-- Persona profitability, or any comparison against the reference farm.
-- Whether the grid/Night close, ledger, inventory and NAV invariants survive a coordinated harvest year end-to-end.
-- A second full harvest cycle end-to-end (source-level blockers for it are recorded in HLF-01, HLF-05 and HLF-09).
+## Prompt status notes reconciled
 
-## Claim-to-evidence self-check
+- **V33-02 (resolved)** — crew booking now gates hand harvest at order creation
+  (`handHarvestCrewCovers` in `harvest-gates.ts` and
+  `registry-work-order-harvest.ts`; contractor path too). Not re-reported as
+  open. **HL-03** is the distinct residual activation bypass.
+- **V33-01 (still open)** — verified: cart starvation remains alert-only.
+  Reported as **HL-01**.
+- **V33-03 (still open)** — verified: straw fate is persisted and display-only.
+  Reported as **HL-02**.
 
-| Headline claim | Evidence |
-| --- | --- |
-| Cart starvation is alert-only | `assignGrainCart`, `harvestLogisticsAlerts`, grep of `starvationRisk` |
-| Straw fate is unconsumed | `setStrawFate`, `FieldState.strawFate`, `observe-views.ts`, grep |
-| Crew booking gates hand harvest | `handHarvestCrewCovers` call in `createHarvestWorkOrder` (V33-02 re-verified) |
-| Crew records are year-blind/lifetime-capped | `CustomCrewBooking` shape, overlap loop, `MAX_CUSTOM_CREWS`, `handHarvestCrewCovers` |
-| Crew coverage ignores acres | `handHarvestLabourRequirementForCrop`, `handHarvestCrewCovers` |
-| Exported schema omits four args | committed `field-work-17.json` + `mutationToolArgKeys` |
-| Contractor bookings settle at Night | `runNightDomainPasses` → `settleDueContractorBookings` |
-| Next-year capacity is not debited | `bookedCrewDaysForWeek` year filter |
-| Immediate contractor harvest can duplicate lot ids | literal `WO-CONTRACTOR-HARVEST`, `L-${order.id}`, unique-id invariant |
-| Flower labour is charged twice | `bookCustomCrew` cost + `applyFlowerHarvestCompletion` cut labour |
+## Deliverables written
 
-## Deliverables
+All files in `prompt_results/agent-readiness-v6/harvest-logistics-farmer/`:
 
-- `README.md` — index and overall verdict.
-- `01-orientation.md` … `07-profit.md` — one document per section-3 stage, each with an evidence matrix and the complete trace.
-- `findings-and-fixes.md` — HLF-01 … HLF-15 with fixes and positive/negative regression scenarios.
-- `verification.md` — this file.
+- `README.md`
+- `01-orientation.md`
+- `02-grain-carts.md`
+- `03-custom-crews.md`
+- `04-standing-effects.md`
+- `05-straw-fate.md`
+- `06-cost-settlement.md`
+- `07-profit.md`
+- `findings-and-fixes.md`
+- `verification.md`
+
+`prior/` and `probes/` (if present) were not touched; no `src/`, test, catalog,
+config or `lat.md/` file was modified.

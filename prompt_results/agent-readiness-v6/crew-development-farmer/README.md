@@ -1,42 +1,78 @@
-# Agent-readiness audit — The crew-development farmer
+# Prompt 55 — The crew-development farmer
 
-**Overall verdict: Partially functional.** Technical support for the worker-record loop (hire → specialty → certify → spend limit → roster → score → settle) is present in current source, but several advertised worker-record controls are not reachable through the provider-facing schema, one safety credential is a dead gate, and the newly added over-authority rejection code is not registered and therefore becomes a dispatcher `HARNESS_ERROR`. Economic viability is **Not verifiable** from source alone; no runtime season was re-probed.
+Audit of FarmBench's agentic readiness for a **people-builder** strategy: specialty assignment, paid certification and training, bounded delegated spend authority, standing duty rosters, worker performance/reliability/review scoring, and the economics of a 365-day season.
 
-## Evidence basis (recorded before findings)
+Re-derived from current source on 2026-12-29 (`src/`, `lat.md/`, `README.md`, `CHANGELOG.md`).
+Method: **source-first static verification**. No `bun test`, no full check chain, no live model provider, and **no fixed-seed public-dispatcher probe** (no operator authorization was supplied).
 
-| Item | Value | Source |
+## Overall verdict
+
+**Partially functional** (source-verified; runtime not re-probed)
+
+- **Technical support — Partially functional.** Every stage of the crew loop resolves to a registered, provider-visible tool, a live handler, a persisted engine seam and a Night/settlement caller. The prior open finding CW-02 (a matching specialty clearing equipment work without a named safety certificate) is now **source-verified resolved** by `equipmentOperationSafetyGate`, which both `operatorQualifiedForOperation` and `activateOperationWorkOrder` call. Three Medium and six Low defects remain open — wrong recovery hint, cost-proxy spend authority, non-idempotent manual rounds, and several documentation/edge issues. None is a money mint or a state-corruption defect.
+- **Economic viability — Not verifiable.** No fixed-seed 365-day run was executed. Published constants (hire 5,000c base with 1.25–1.4× peak surge, $125 training, 6,000c exam, 6% comp premium, 1,800c/acre delegated proxy, 12% lease rent factor) support a plausible but unproven margin. Seed 1 and the generic reference year are **not** claimed as evidence for this persona.
+
+## Recorded run-context (recorded before evidence)
+
+| Field | Value | Evidence |
 |---|---|---|
-| Fixed seed | `1` (operator-specified probe seed; not executed) | prompt §2; `src/farmbench/runner/scripted.ts#scriptedRun` default seed `'1'` |
-| Ruleset | `realism_v1` (default) | `src/farmbench/engine/run-config.ts:233`; `src/farmbench/runner/run-provenance.ts:69` |
-| Opening scenario/state | `farm-year-1y` baseline opening (365-day) built by `src/farmbench/engine/scenario.ts#buildStartingState`; opening seed `farmbench` | `src/farmbench/runner/scenario-library.ts:78-84`; `src/farmbench/engine/scenario.ts:313` |
-| Active domains | derived at runtime from state by `src/farmbench/engine/active-domains.ts#activeDomains` (`farm`, `machinery`, `storage`, plus `livestock`/`apiary` if present); `manage_workforce` itself has no domain prerequisite | source-verified |
-| Horizon | 365 crop-year days / 4 phases / 1,460 ticks | `src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#PHASES_PER_DAY`, `#TICKS_PER_CROP_YEAR`; `lat.md/simulation.md` |
-| Runtime probe | **Not re-probed.** No dispatcher, model provider, test suite, check chain or simulator run was executed. All findings are source-derived or read from committed artifacts. | operator constraint |
+| Seed | `--seed 1` (proposed; **not executed**) | probe not authorized, so `runtime-probed` = none |
+| Ruleset id | `realism_v1` | `src/farmbench/engine/run-config.ts` (`rulesetId: 'realism_v1'`) — source-verified |
+| Opening state | day 1, morning, year 0; cash 10,000,000c; field `F-001` 40 ac; 10 delivered machines; 0 employed workers | `src/farmbench/engine/scenario.ts#buildStartingState` — source-verified |
+| Active domains at opening | `farm`, `livestock`, `machinery`, `storage` | `src/farmbench/engine/active-domains.ts#activeDomains` — source-verified |
+| Horizon | 365 days / 1,460 phase ticks, 4 phases/day | `lat.md/simulation.md`, `README.md` — source-verified |
+| Phase clock | M/A/E/N (+ R reflection) | `src/farmbench/tools/registry.ts#TOOLS_BY_PHASE` — source-verified |
 
-Claim labels used below: **source-verified** (derived from current source), **committed-artifact** (committed JSON is dated evidence, not proof of today's runtime), **historical** (prior audit lead only), **runtime-probed** (none in this audit).
+## Stage results
 
-## Stage documents
+| # | Stage | Exposed | Reachable | Executed | Effective | Observable/Recoverable | Settled/Durable | Repeatable/Economical | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| 01 | Orientation | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | n/a | **Fully functional** (source) |
+| 02 | Specialties | ✅ | ✅ | ✅ | ⚠️ | ✅ | ✅ | ✅ | **Partially functional** (CW-07) |
+| 03 | Certification & training | ✅ | ✅ | ✅ | ✅ | ⚠️ | ✅ | ✅ | **Partially functional** (CW-08) |
+| 04 | Spend authority | ✅ | ✅ | ✅ | ⚠️ | ⚠️ | ✅ | ✅ | **Partially functional** (CW-04, CW-05, CW-09, CW-10) |
+| 05 | Rosters | ✅ | ✅ | ✅ | ✅ | ⚠️ | ✅ | ⚠️ | **Partially functional** (CW-06, CW-11) |
+| 06 | Scores | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | **Fully functional** (source) |
+| 07 | Profit | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ | **Not verifiable** economically |
 
-1. [01-orientation.md](01-orientation.md) — `get_hire_market`, `get_worker_performance`, `manage_workforce action=gaps`, observation `readiness`.
-2. [02-specialties.md](02-specialties.md) — `manage_workforce action=specialty`, skill floors, recovery via `train_worker`, qualification and harvest effect.
-3. [03-certification-training.md](03-certification-training.md) — `train_worker` vs `manage_workforce action=certify`, named safety certificates, certification gates, ledger.
-4. [04-spend-authority.md](04-spend-authority.md) — `manage_workforce action=spend_limit`, `delegate_work_order`, `APPROVAL_REQUIRED`, units and recovery.
-5. [05-rosters.md](05-rosters.md) — `manage_workforce` roster/`spray_duty`/`run_round`/`gaps`, `advanceStandingDuties`, attendance, owner-only, overdue, duplicate retry.
-6. [06-scores.md](06-scores.md) — quality/reliability/review-discipline separation, Night folds, conduct, withholding.
-7. [07-profit.md](07-profit.md) — hiring/training/cert/wages/incidents/work-quality vs output and terminal NAV.
+## Findings index
 
-## Findings summary
+| ID | Severity | Title | Status |
+|---|---|---|---|
+| CW-01 | High (prior) | Spend limit unbounded above | **Resolved** (source) — `MAX_SPEND_AUTHORITY_CENTS` + `AUTHORITY_EXCEEDED` |
+| CW-02 | Medium (prior) | Matching specialty satisfies `operatorQualifiedForOperation` without a named safety certificate (checked only for spray) | **Resolved** (source) — `equipmentOperationSafetyGate` in scheduler + activation |
+| CW-03 | Medium (prior) | Same-day duplicate duty completions / notice ids | **Resolved** (source) — `nextDutyCompletionId` + `lastDoneDay`/interval guard |
+| CW-04 | **Medium** | `APPROVAL_REQUIRED` names `set_autonomy_policy` as the enabling tool, not `manage_workforce` | Open |
+| CW-05 | **Medium** | Spend authority compares a provisional per-acre cost proxy, not the order's real cost | Open |
+| CW-06 | **Medium** | Manual `run_round` is not cadence- or day-idempotent: repeat charges, duplicate completions, inflated duty hours | Open |
+| CW-07 | Low | Specialty changes qualification and chore grading, not scheduler capacity or harvest settlement | Open |
+| CW-08 | Low | `train_worker` description contradicts its certification branch; cash pre-check and `SKILL_CAPPED` order misapplied | Open |
+| CW-09 | Low | `delegateWorkOrder` idempotent early-return skips qualification and spend authority | Open |
+| CW-10 | Low | `setSpendLimit` accepts non-foreman or unavailable workers and has no clear action | Open |
+| CW-11 | Low | A roster with no `herdId` records a completion with no care effect | Open |
+| CW-12 | Low | `set_worker_schedule` silently clears `timeOffDays` when omitted | Open |
 
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: **2 High, 7 Medium, 4 Low** (0 Critical). Top findings:
+## Report contents
 
-- **CD-01 (High)** — `AUTHORITY_EXCEEDED`, the new `setSpendLimit` guard path, is an unregistered tool code and is converted by the dispatcher into a `HARNESS_ERROR` recorded in `session.harnessErrors`.
-- **CD-02 (High)** — a matching production specialty satisfies `operatorQualifiedForOperation` for every operation except spray without any named safety certificate; `evaluateWorkSafety`'s `equipment_operation → equipment_training` gate has no live caller. (Prior `CW-02` / `F-CW-01`, still open.)
-- **CD-03 (Medium)** — `verify_task` cannot express `outcome`/`reviewerId` and `set_autonomy_policy` cannot express `autoVerify` through the provider-facing schema, so the agent can only approve work and cannot grant foreman self-review.
+- [01-orientation.md](01-orientation.md)
+- [02-specialties.md](02-specialties.md)
+- [03-certification-training.md](03-certification-training.md)
+- [04-spend-authority.md](04-spend-authority.md)
+- [05-rosters.md](05-rosters.md)
+- [06-scores.md](06-scores.md)
+- [07-profit.md](07-profit.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-## Resolved since prior audit
+## Evidence classes used
 
-The prompt's "Current implementation notes (post-remediation)" name `CW-01`, `CW-03` as resolved and `CW-02` as still open. Current source confirms the first two are resolved and the third remains open; see the dedicated "Resolved since prior audit" subsection in [findings-and-fixes.md](findings-and-fixes.md). The named matching report `prompt_results/agent-readiness-v6/crew-development-farmer/findings-and-fixes.md` did not exist at audit start (the target folder was created by this run), so no prior report text was consulted; only the prompt's inline notes and a sibling audit were treated as historical leads.
+- **source-verified** — read from the current `src/` tree (symbols, callers, constants).
+- **committed-artifact** — a checked-in test or document is present, not executed.
+- **runtime-probed** — **none** in this pass.
+- **historical** — prior audit notes, used only to preserve finding IDs.
 
-## Verification
+## Scope
 
-See [verification.md](verification.md) for what was checked, how, and what remains unverifiable without a runtime probe.
+In scope: the public tool surface for crew development and the engine/Night/settlement path it drives.
+Out of scope: foreman org-politics beyond spend/review mechanics, agronomy depth, marketing, the farmer's home life and post-death succession planning.
+

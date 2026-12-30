@@ -1,45 +1,44 @@
-# Stage 12: Failure modes and recovery
+# Failure modes and recovery.
 
-**Stage verdict: Fully functional.** Evidence classes: **source-verified**. No runtime probe.
+## Scope
 
-## Evidence matrix
+Force each guard: seven-day lead not cleared, out-of-scope crop, mud, frost, rain on windrow, full storage, missing or unqualified operator, dry tank, grounded machine, overdue service, cold start, rejected quote or sale. Verify each rejection is specific and non-destructive with a disclosed next enabling tool; confirm no path mints cash, duplicates the asset, half-applies a cut or strands a queued order. `assertStateInvariants` must hold across every failure and retry.
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | Each guard emits a registered code (`CANONICAL_TOOL_ERROR_CODES`/`DOMAIN_REJECTION_CODES`) with a specific reason and enabling tool. |
-| Reachable | PASS | Guards run before any cash/condition/inventory write; dry-run previews available in the machinery/field-work domains. |
-| Executed | PASS | Dispatcher classifies agent input as `VALIDATION_ERROR` (`harness: false`) and checks post-invoke invariants on every mutation. |
-| Effective | PASS | Rejections consume nothing; retries are non-destructive; idempotent settlement keys prevent double posting. |
-| Observable and recoverable | PASS | `buildObservation` alerts name next enabling tools; `paused_operator` order with `machine breakdown` names `repair_machine` + `activate_work_order`. |
-| Settled and durable | PASS | `assertStateInvariants` post-invoke (dispatcher.ts line 1620) and daily/annual invariants hold on rejection and retry. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run; guard paths verified statically. |
+## Evidence class and reference run
 
-## Complete trace
+- Evidence class: **source-verified**. No runtime probe was run.
+- Reference run if probed: seed `farmbench`, `standard` ruleset, canonical opening state, 365-day horizon.
 
-- **Public tool/action & schema:** all cutter actions; `dry_run` injected by `withDryRunEntries` for machinery/labor/field_work/scheduler domains (`tool-domains#Dry run`); `cancel_machine_order`, `unlay_machine`, `draw_machine_from_layup`, `repair_machine`, `refuel`, `activate_work_order`, `sell_forage` are recovery tools.
-- **Registration / availability:** dispatcher `invokeToolCore` applies guards in fixed order (call-id, JSON, size, hash/3-strike, phase, labor/dry-run flags, undefined, prerequisite domains, bankruptcy, closed schema) before `tool.invoke` (`tools.md#Dispatcher sessions`).
-- **Handler / invariants:** every handler returns the original `state` object on a refusal (e.g. `buy_machine` lines 843–901, `lay_up_machine` lines 1545–1628, `manage_forage` lines 55–224). `postLedgerEntry` rejects unbalanced postings; `postOnceKeyedLedgerEntry`/`hasLedgerOnceKey` dedupe repair/spill/leak; `allocateWorkOrderId` prevents id reuse after rejection.
-- **Scheduler / Night caller:** paused orders carry `pausedReason`; `autoResumeDecision` cancels past-cap/closed windows, holds operator pauses, and re-validates gates before resuming (`scheduler#Carry-over and resume`). Night wear pass pauses orders on dry tank, grounded machine, breakdown, fire or structural break (machinery-system.ts lines 531–601).
-- **Persisted state / invariants:** state is immutable on rejection; `assertStateInvariants` plus `assertNoCatalogReferences` run after every invoked mutation; `toolStatusForCode` collapses codes to `rejected`/`queued`/`partial` without harness faults.
-- **Observation / alert:** codes `LEAD_TIME_EXCEEDS_HORIZON`, `CROP_SCOPE_MISMATCH`, `MACHINE_LAID_UP`, `COLD_START_REFUSED`, `FUEL_EMPTY`, `STORAGE_FULL`, `DUE_SERVICE`, `MACHINE_OUT_OF_SERVICE`, `TRAFFICABILITY`, `WORK_WINDOW_CLOSED`, `SALE_REQUIRES_LIEN_RELEASE`, `UNKNOWN_ID`, `STALE_ADVICE`, `INSUFFICIENT_CASH`; `noticeEnablingTool` resolves hints fail-closed.
-- **Ledger / NAV:** no cash move on a rejected quote or sale; no half-applied cut (failed bale posts a notice, leaves windrow ready); no stranded order without a disclosed enabling tool.
+## Verdict for this stage
 
-## Guard-by-guard (source-verified)
+**Fully functional (source-verified), with the stage-5/6 gaps noted.** Every named guard has an explicit, non-destructive rejection or pause with an enabling hint; invariants run post-invoke and at the tick boundary.
 
-| Forced guard | Specific code | Enabling / recovery |
-|---|---|---|
-| 7-day lead not cleared | `LEAD_TIME_EXCEEDS_HORIZON` / `LEAD_TIME_AFTER_PLANTING_WINDOW` | `buy_machine {used:true}` or earlier order |
-| Out-of-scope crop | `CROP_SCOPE_MISMATCH` / `UNKNOWN_PRODUCT` | `configure_machine` |
-| Mud / frost | `FROZEN_GROUND` / `TRAFFICABILITY` | `get_field_status`; `trafficOverride` priced |
-| Rain on windrow | rain haircut in `foragePriceFactor` + `forage:rain` alert | `manage_forage` cure/sell |
-| Full storage | `STORAGE_FULL` with next storage / sell hint | `manage_forage`/`sell_forage` |
-| Missing/unqualified operator | `NO_OPERATOR` / `OPERATOR_EXHAUSTED` / `TIER_NOT_QUALIFIED` | `hire_worker`/`rest_worker`/`manage_workforce` |
-| Dry tank | `FUEL_EMPTY` + `'machine refuel — tank dry'` pause | `refuel` |
-| Grounded machine | `MACHINE_OUT_OF_SERVICE` (grounded_until_serviced) | `repair_machine`/`schedule_maintenance` |
-| Overdue service | `DUE_SERVICE` | `schedule_maintenance` |
-| Cold start | `COLD_START_REFUSED` | `refuel` winter grade / `unlay_machine` |
-| Rejected quote / sale | `PRECONDITION_FAILED`/`UNKNOWN_ID`/`SALE_REQUIRES_LIEN_RELEASE` | `pay_off_lien`/`release_lien`/`relist` |
+## Guard matrix
 
-## Findings
+| Guard | Code / surface | Enabling tool | Destructive? | Evidence |
+|---|---|---|---|---|
+| 7-day lead not cleared | `buy_machine` / `lease_machine` `LEAD_TIME_EXCEEDS_HORIZON`; binding `MACHINE_NOT_DELIVERED` | `buy_machine` (used) | No — order not created | source-verified |
+| Out-of-scope crop | `CROP_SCOPE_MISMATCH` (`machineCapabilityVerdict`); `IMPLEMENT_INCOMPATIBLE` (configure/work-order) | `configure_machine` | No | source-verified |
+| Mud / forced work | `weatherWearMultiplier` ×2.5 and forced ×1.5; mud alert `machine:mud:*`; trafficability gate | `get_field_status` | No (penalty, not refusal) | source-verified |
+| Frost / frozen ground | scheduler pause `frozen_ground` / `FROZEN_GROUND` notice; `workWindowGate` | `get_field_status` | No | source-verified |
+| Rain on windrow | curing rain hits, quality −6/hit, 15% price haircut | `manage_forage` | No (consequence) | source-verified |
+| Full storage | `STORAGE_FULL` on bale with `nextStorage` / `enablingTool`; windrow left intact | `manage_forage` | No | source-verified (mow path gap **F-02**) |
+| Missing/unqualified operator | `NO_OPERATOR`, `OPERATOR_EXHAUSTED`; scheduler queues when no slot | `manage_workforce` / `hire_worker` | No | source-verified |
+| Dry tank | `FUEL_EMPTY`; tick pauses `'machine refuel — tank dry'` | `refuel` | No | source-verified |
+| Grounded machine | `MACHINE_OUT_OF_SERVICE` (`reason: grounded_until_serviced`); tick pauses `MACHINE_GROUNDED` | `repair_machine` | No | source-verified |
+| Overdue service | `DUE_SERVICE` | `schedule_maintenance` | No | source-verified |
+| Cold start | `COLD_START_REFUSED`; alert ≥25% | `refuel` (winter diesel) | No | source-verified |
+| Rejected repair quote | all refusals return state unchanged; `REPAIR_ALREADY_PENDING`; `ALREADY_SETTLED` once-key | `repair_machine` | No | source-verified |
+| Rejected sale | `MACHINE_IN_USE`, `PRECONDITION_FAILED` (sprayer hygiene), `LEASED`/no resale; uncontained spill/contamination | `manage_sprayer`, `manage_dairy` | No | source-verified |
+| Double-book | `claimedMachineIds`, `TRUCK_DOUBLE_BOOKING_CODE` (trucks), capability refusals | — | No | source-verified |
+| Invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` on post-invoke state (`runner/dispatcher.ts` line ~1660) and at `runTick` boundary; `assertSummaryInvariants` every tick | — | — | source-verified |
 
-None at this stage. Back to the [pack index](README.md).
+## Full trace
+
+- Every guard returns the original `state` object (no partial mutation) on refusal; once-keyed settlement paths (`repairLedgerOnceKey`, `postOnceKeyedLedgerEntry`) block double posting.
+- Work-order pauses keep the order (`status: paused_operator/paused_weather`) with a reason and are resumable (`resume_work_order` / auto-resume).
+- `applyForageWorkOrderCompletion` converts a failed bale into a `FORAGE_BALE_BLOCKED` notice with the order requeued and `reverseWorkOrderCosts` called (`scheduler/index.ts`), so no half-applied cut strands an order.
+
+## Notes
+
+- The only guard gap is storage capacity not being checked at `mow_forage` scheduling (F-02), which is a missing early refusal, not a destructive path.

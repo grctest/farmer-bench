@@ -1,36 +1,52 @@
-# Stage 2 — Work enabled and compatibility (power, mount, crop scope, headers/options)
+# 2. Work enabled and compatibility (power, mount, crop scope, headers/options)
 
-**Stage verdict: Partially functional**
-Evidence: **source-verified** + **committed-artifact**. No runtime probe.
+## Scope
+
+`haul`, `unload_grain`, `transport_machine` capabilities on a 25-short-ton payload.
+Verify the capability gate, payload/GVW/spring-frost-axle checks, the 150-mile CDL farm
+exemption, a legal load that actually moves bushels, and refusal of an overweight or
+out-of-exemption order.
 
 ## Evidence matrix
 
-| # | Claim | Exact source symbol | Result | Class |
-|---|---|---|---|---|
-| 2.1 | Truck carries `haul`/`unload_grain`/`transport_machine`, 25-short-ton payload | `equipment.json#263-267`; `EQUIPMENT_OPERATIONS#26-27` | Pass | committed-artifact |
-| 2.2 | `checkMachineConfigure` refuses incompatible implement/header/load | `machinery.ts#checkMachineConfigure#849-981` (`IMPLEMENT_INCOMPATIBLE#820-826`, `LOADER_OVERLOAD`) | Pass | source-verified |
-| 2.3 | Haul order checks payload, 80,000-lb GVW, Feb–Apr 15,000-lb axle before binding | `crop-haul.ts#haulLoadGate#387-455`; `scheduler/index.ts#haulComplianceVerdict#424-495`; `calibrated-livestock.ts#axleLimitLb#710-713`, `#CALIBRATED_MACHINERY#669-671` | Pass | source-verified |
-| 2.4 | CDL 150-mile farm exemption gates binding from persisted distance | `registry-work-order-activation.ts#536-577`; `task-assignments.ts#cdlGateForHaul#312-342`, `#FARM_CDL_EXEMPT_MILES=150#210` | Pass (but unreachable: see TR-CDL-UNREACHABLE) | source-verified |
-| 2.5 | Legal load moves bushels to buyer/bin and settles | `tool/logistics.ts#haul_load#946-1291`; `crop-haul.ts#applyHaulWorkOrder#463-710` (deterministic receipt lot, storage handling fee, provenance) | Pass | source-verified |
-| 2.6 | Overweight/out-of-exemption order refused, not silently hauled | `haulComplianceVerdict` returns `GVW_BREACH`/`AXLE_FROST_LIMIT`/`PAYLOAD_EXCEEDED`; activation returns `REGULATORY_BLOCK`; `haul_load` returns gate code before freight post (`logistics.ts#1127-1133, #1198-1228`) | Pass | source-verified |
-| 2.7 | Payload weight computed from actual crop test weight | `crop-haul.ts#410-411` and `scheduler/index.ts#445` use fixed `DEFAULT_BUSHEL_WEIGHT_LB=56` (`elevator.ts#40`); `crop-quality.ts#publishedTestWeightBandForCrop#2669-2685` exists but is used only for grading | **Fail** — TR-PAYLOAD-WEIGHT | source-verified |
-| 2.8 | `unload_grain` capability executable on the truck | `machinery-logistics.ts#unload_grain#616-793` rejects `machine.grainTankCapacityBu === undefined` (`#638-644`); truck `grain_tank_bu: null` (`equipment.json#262`) | **Fail** — TR-UNLOAD-DEAD | source-verified |
+| Stage gate | Public tool / symbol | Exact schema / source | Handler | State mutation | Observation / ledger | Evidence |
+|---|---|---|---|---|---|---|
+| Capability gate | `machineCapabilityVerdict` (`src/farmbench/engine/scheduler/machine-capability.ts`) | bound `boundEquip.capabilities` must include `haul` / `unload_grain` / `transport_machine` | activate + auto-dispatch share the gate | — | refusal `NO_CAPABLE_EQUIPMENT`; `TRUCK_ALREADY_BOUND` for a second truck order | source-verified |
+| Truck double-booking | `src/farmbench/engine/scheduler/capacity.ts#truckDoubleBookingRefusal` | `TRUCK_DOUBLE_BOOKING_CODE = 'TRUCK_ALREADY_BOUND'` | `machineCapabilityVerdict` | — | refusal names bound order; `enablingTool: get_action_capacity` | source-verified |
+| Payload cap | `src/farmbench/engine/crop-haul.ts#haulLoadGate` | `payload_tons: 25` → `floor(25*2000/56) = 892 bu` | called from `haul_load`, `schedule_delivery` | — | `PAYLOAD_EXCEEDED {capacityBu, payloadTons}` | source-verified |
+| GVW | `haulLoadGate` + `src/farmbench/engine/calibrated-livestock.ts#CALIBRATED_MACHINERY.grossVehicleWeightLb` | 80,000 lb | same | — | `GVW_BREACH` (unreachable at 25 t payload: 49,952 lb < 80,000 lb) | source-verified |
+| Spring frost axle | `haulComplianceVerdict` / `haulLoadGate` / `activateOperationWorkOrder` | `axleLimitLb(month 2..4) = 15,000 lb`, 3 axles → ≤ 803 bu | activation + haul | — | `SPRING_FROST_AXLE_LIMIT` / `AXLE_FROST_LIMIT` with `maxBu`/`perAxleLb` | source-verified |
+| CDL exemption | `src/farmbench/engine/task-assignments.ts#cdlGateForHaul` + `FARM_CDL_EXEMPT_MILES = 150` | distance from `regulatoryHaulDistanceKm(order)` | `activateOperationWorkOrder`, `operatorQualifiedForOperation` | — | `REGULATORY_BLOCK` with reasons; **unreachable** (max dest 42 km = 26 mi) | source-verified (finding F-GT-04) |
+| Legal haul moves grain | `haul_load` (`src/farmbench/tools/registry/logistics.ts:1019`) → `applyHaulWorkOrder` | `haul_grain {lotId, bushels, dest}`; requires same-day `schedule_delivery` | `applyHaulWorkOrder` (`crop-haul.ts`) | moves `bushels` into `L-<order.id>-ELEV` buyer lot in `ELEVATOR_RECEIVING_STRUCTURE_ID`; decrements source lot | `storage` debit / `cash` credit handling fee (3¢/bu), `elevator.tickets++`, booking consumed | source-verified |
+| Elevator settlement | `settle_elevator` | `src/farmbench/tools/registry/logistics.ts` | `sellSpotLot` / ticket builder | `cash` credit, `marketing` debit, queue idle; grade/dockage | `buildSettlementTicket` reconciles posted cash | source-verified |
+| Unload capability | `unload_grain` (`machinery-logistics.ts:591`) | requires `machine.grainTankCapacityBu` | `machineryToolEntries`/logistics | rejects `grain_truck_25t` (`grain_tank_bu: null`) | `VALIDATION_ERROR: machine has no grain tank` | source-verified (finding F-GT-02) |
 
-## Complete trace
+## Trace
 
-- **Public tool / action + schema.** `configure_machine` (`machinery`, `configure`, `M/A/E`, declared TypeBox handler keys in `input-schema-fallbacks.json`); `haul_load` (`logistics`, `haul_load`, `M/A/E`, generated closed schema); `activate_work_order` / `create_operation_work_order` work-order path; `unload_grain` (`machinery`, `unload_grain`, `M/A/E`).
-- **Registration and availability.** All single-entry (`registry.ts#TOOL_BY_NAME`); `configureMachineToolEntry` exported once via `machinery.ts#configureToolEntries#103`; `haul_load` gated by delivery booking + slot (`logistics.ts#1094-1105, #1313-1322`).
-- **Handler.** `configure_machine` resolves attachment/header against the catalog (`machinery-configure.ts#250-343`), calls `checkMachineConfigure#348-379`, stamps `configure` seam (`#645-688`). `haul_load` resolves buyer/queue/machine, calls `haulLoadGate#1127-1133`, creates a `haul` work order with `haul_grain` effect (`#1134-1144`), then `activateOperationWorkOrder#1186-1194` before posting freight.
-- **Engine mutation.** `applyMachineWear`/odometer on progress; `applyHaulWorkOrder` moves `hauledBushels` from source lot to `L-<order.id>-ELEV` and posts `storage`/`cash` handling fee (`crop-haul.ts#469-710`); `checkMachineConfigure` charges field-edge switch km/hours to a bound order (`machinery-configure.ts#718-780`).
-- **Scheduler / Night caller.** `machineCapabilityVerdict` binds truck work to catalog capabilities and refuses laid-up/grounded/overdue units (`scheduler/machine-capability.ts`); `machineBreakdownProbability` and `applyMachineWear` run on the machinery tick; `activateOperationWorkOrder` runs the CDL/axle/compliance gates at dispatch (`registry-work-order-activation.ts#533-629`).
-- **Persisted state and invariants.** `machine.attachmentId`/`headerId`/`configure`, `state.workOrders` with `haul_grain` effect, `state.inventory` received lot, `state.scheduled` delivery; `assertStateInvariants` post-invoke and post-tick; work-order machine references validated (`invariants.ts#934-940`).
-- **Observation / alert.** `get_machinery_status` publishes `capabilities`, `payloadTons`, `configure`, `installedOptions`; `haul_load` returns `truckCapacityBu`, `distanceKm`, `freightCents`, gate data, enabling tool `activate_work_order`; axle refusal returns `reschedule`/`reduce_bushels` hint (`haulComplianceVerdict#436, #469`).
-- **Ledger / NAV settlement.** Freight `marketing` debit / `cash` credit (`logistics.ts#1230-1245`); handling fee `storage` debit / `cash` credit (`crop-haul.ts#555-564`); grain value moves by `takeRatio` into the received lot (`#565-575`); no caller price accepted.
-- **Exact source symbols.** `equipment.json#263-267`; `catalog/equipment.ts#8-30`; `engine/machinery.ts#849-981`; `engine/crop-haul.ts#387-455, #463-710`; `engine/scheduler/index.ts#424-502`; `engine/calibrated-livestock.ts#669-671, #710-713`; `engine/task-assignments.ts#210, #276-342`; `tools/registry-work-order-activation.ts#536-629`; `tools/registry/logistics.ts#946-1291`; `tools/registry/machinery-configure.ts#145-794`; `tools/registry/machinery-logistics.ts#616-793`; `engine/crop-quality.ts#2669-2685`.
-- **Evidence class.** source-verified for gates; committed-artifact for catalog capability/payload row.
+1. `haul_load` requires a same-day `schedule_delivery` booking covering the bushels, then
+   runs `haulLoadGate(boundMachine, bushels, day, equipmentCatalog)`; a non-haul machine or a
+   truck that is out of service is not selected. On success it creates a `haul` work order
+   with `{kind:'haul_grain', lotId, bushels, dest}`, activates it (binding a truck and
+   `W-owner` or a named operator), posts freight (`marketing` debit / `cash` credit) and
+   returns the queue projection. On completion `applyHaulWorkOrder` posts the per-bushel
+   handling fee and moves the grain into a buyer lot; a second completion is suppressed by the
+   deterministic `L-<order.id>-ELEV` idempotency key.
+2. Capability is enforced per-bound-machine (`machineCapabilityVerdict`), not fleet-wide: a
+   non-truck cannot bind a haul order.
+3. Overweight loads: an ordered load above 892 bu is refused `PAYLOAD_EXCEEDED`; in Feb–Apr
+   any load above 803 bu is refused the spring-frost axle limit with the maximum bushels in
+   `data`; the GVW guard exists but cannot be reached by a 25-ton payload.
+4. The CDL gate is reached on activation/dispatch but cannot fire because every destination
+   distance is inside the 150-mile exemption (finding F-GT-04).
+5. `unload_grain` cannot execute for the truck because the truck carries no grain tank
+   (finding F-GT-02). The truck's real unloading path is `haul_load` + `settle_elevator`.
 
-## Gate assessment
+## Status
 
-Exposed ✓ · Reachable ✓ (haul) · Executed ✓ (haul) · Effective ✓ (haul) · Observable ✓ · Settled ✓ · Repeatable ✓ (source-level). For `unload_grain` on this truck: advertised but not executable (TR-UNLOAD-DEAD); for non-56-lb crops the payload/GVW/axle math is wrong (TR-PAYLOAD-WEIGHT).
+- Evidence: `source-verified`; runtime not probed.
+- Outcome: **Partially functional**. Core legal haul path works in source; four defects
+  remain: F-GT-01 (road fuel distance), F-GT-02 (dead `unload_grain` capability),
+  F-GT-03 (56 lb/bu payload weight), F-GT-04 (unreachable CDL gate).
+- Cross-cutting: F-GT-01 (fuel), F-GT-03 (payload). GVW note: 25 t payload (49,952 lb) is
+  below the 80,000 lb GVW limit, so `GVW_BREACH` is unreachable for this entity.
 
-Back to the [pack index](README.md).

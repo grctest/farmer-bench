@@ -1,42 +1,42 @@
-# Stage 6: Wear, service and breakdown
+# 06 — Wear, service and breakdown
 
-**Stage verdict: Not functional** — **source-verified**; no runtime probe.
+## Scope
+
+Dryer condition loss with running hours, mid-batch failure, removal of drying
+capacity on failure, pre-failure alert, service work orders and burner/parts
+replacement.
+
+## Trace
+
+| Gate | Tool / action & schema | Registration / availability | Handler | Engine mutation | Persisted state / invariants | Observation | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Wear | none | — | — | no writer reduces `state.dryer.conditionPct` | `conditionPct` accepted by invariant | published read-only | — | `src/farmbench/engine/state/types.ts#DryerAssetState` | `source-verified` |
+| Breakdown | none | — | — | no seeded roll sets `outOfService` | `outOfService` accepted by invariant | none | — | `src/farmbench/engine/state/invariants-extra.ts#assertDryerAssetState` | `source-verified` |
+| Failure gate | `manage_storage action=dry_batch` | `storageToolEntries` 25 | `dryBatch` → `dryerIsServiced` | rejects with `DRYER_BROKEN` when `outOfService` or `conditionPct <= 0` | no mutation | `enablingTool: repair_infrastructure_asset` | none | `src/farmbench/tools/registry/storage.ts#dryerIsServiced` | `source-verified` |
+| Service | `serviceDryer` engine only | no tool registration | — | resets condition 100 and clears `outOfService`, posts 15,000 c repairs/cash | `conditionPct` | none | repairs debit / cash credit | `src/farmbench/engine/infrastructure-assets.ts#serviceDryer` | `source-verified` |
+| Parts/burner | none | — | — | none | — | — | — | — | `source-verified` |
+| Pre-failure alert | none | — | — | no observation alert on dryer condition | — | — | — | `src/farmbench/engine/observe.ts#buildObservation` | `source-verified` |
+| Broken capacity removal | `dry_batch` + Night controller | — | `dryBatch`; `autoGrainDrying` | both refuse/`AUTOMATION_DRYER_UNSERVICED` when not serviced | none | controller notice | none | `src/farmbench/engine/automation-effects.ts#autoGrainDrying` | `source-verified` |
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Gate | Result | Detail |
 |---|---|---|
-| Exposed | FAIL | No wear/breakdown/service tool or action for the dryer. |
-| Reachable | FAIL | No caller reaches the condition/hazard helpers. |
-| Executed | FAIL | `dry_batch` checks `dryerIsServiced` but nothing ever makes a dryer unserviced in a reachable run. |
-| Effective | FAIL | Running hours never reduce `conditionPct`; no mid-batch failure exists. |
-| Observable and recoverable | FAIL | `DRYER_BROKEN` refusal exists but its named recovery tool cannot repair the dryer (GD-RECOVERY). |
-| Settled and durable | PARTIAL | `DryerAssetState.conditionPct`/`outOfService` fields are validated when injected, but no writer maintains them. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run; no service cost is ever posted. |
+| Exposed | partial | `DRYER_BROKEN` exists; no wear/service tool |
+| Reachable | no | no way to reach an unserviced dryer in normal play |
+| Executed | no | no wear/breakdown writer |
+| Effective | no | condition never changes |
+| Observable | no | no condition alert |
+| Settled / durable | no | service never settles |
+| Repeatable | no | — |
 
-## Complete trace
+## Note
 
-- **Public tool/action + schema.** None. `manage_storage` action list (`storage.ts#2355-2404`) has no `service_dryer`, `repair_dryer` or wear action. `repair_machine` (`machinery-repair.ts#57`) targets `state.machinery.machines`, not `state.dryer`.
-- **Registration / availability predicate.** `dryBatch` reads `persistedDryer` and calls `dryerIsServiced` (`storage.ts#586-592`: `outOfService !== true && (conditionPct === undefined || > 0)`); the gate is live, but with no writer of `outOfService`/`conditionPct` it can never fire in a reachable run. The Night path mirrors it (`automation-effects.ts#799-814` `AUTOMATION_DRYER_UNSERVICED`).
-- **Handler / engine mutation.** `src/farmbench/engine/infrastructure-assets.ts#dryerServiceAdjustedBatch` (2492-2598) is the only condition/hazard-aware batch planner (computes `serviceFactor` from condition/out-of-service, `fuelStarved`, overflow → `commercialDryingFeeCents`) — **it has no callers** (source-verified grep across `src/`). `#serviceDryer` (2607-2658) is a priced 15,000c recovery writer — **also no callers**. `#DRYER_SERVICE_COST_CENTS = 15_000` (#2473) is published but never posted by a live path.
-- **Scheduler/Night caller.** None for wear/breakdown. `machinery-system.ts#createMachinerySystem` applies wear/hazard to machines only; `state.dryer` is absent from its fleet pass.
-- **Persisted state / invariants.** `state/invariants-extra.ts#assertDryerAssetState` (1230-1259) validates condition (0–100) and out-of-service boolean **if present**; no helper mutates them.
-- **Observation / alert.** No dryer wear/failure notice in `observe.ts`/`observe-alerts.ts`; the only failure-facing code is `DRYER_BROKEN` from `dryBatch`, whose enabling tool is wrong (GD-RECOVERY).
-- **Ledger/NAV.** `serviceDryer` would post a balanced `repairs`/`cash` line, but is dead; no dryer service cost ever reaches the ledger.
-- **Evidence class:** source-verified.
+The prompt's "a failed dryer removes drying capacity and leaves the wet lot on
+its holding clock" is true of the gate code, but the failure state is
+unreachable because nothing ever writes it. `dryerServiceAdjustedBatch`'s
+`serviceFactor` (condition/100) is also only called by tests.
 
-## Entity-specific checks
+## Status
 
-- Condition/hazard path applies to dryer operation? **No** — helpers exist but unwired.
-- Failed dryer removes capacity and leaves wet lot on its clock? **No** — unreachable.
-- Observation alerts before failure? **No.**
-- Service/burner/parts reachable with cost/time? **No** — `serviceDryer` is dead; no work-order binding exists for a dryer.
-- Broken dryer cannot claim dried grain? **Partially** — the gate exists if a dryer is injected, but recovery is impossible.
-
-## Findings
-
-- **GD-WEATHER — Medium** — condition/derating helper dead and no storm path reaches the dryer.
-- **GD-RECOVERY — High** — no reachable service path for a failed dryer.
-- **GD-06 — High** — no dryer exists to wear or break.
-
-Back to the [pack index](../README.md).
+- Outcome: **Not functional**. Finding GD-03.

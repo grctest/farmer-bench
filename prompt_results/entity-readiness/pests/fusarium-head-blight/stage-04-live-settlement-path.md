@@ -1,72 +1,33 @@
 # Stage 4 — Live settlement path
 
-**Verdict: fully functional** (with the winter-wheat DON-stamp defect recorded
-in stage 6 / FH-01). Evidence: **source-verified**.
+## Scope
+
+Verify `advancePestPressure` (called from `agronomy.ts`), `diseaseInfectionPressure` via `crop-zones.ts`, and `sclerotiniaDiseasePressure` via `crop-completion-harvest.ts#sclerotiniaHarvestSettlement` where applicable actually change persisted crop/zone quality or yield for `fusarium_head_blight`.
+
+## Verdict: Fully functional (source-verified)
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
-|---|---|---|
-| E | `applyHarvestCompletion`, `settleZonedHarvest` are engine exports; harvest tools registered in `field-work`/`scheduler` | source-verified |
-| R | Mature stand + completed `harvest_crop` work order binds the path; both whole-field and zoned field states reach it | source-verified |
-| X | `applyHarvestCompletion` at `crop-completion-harvest.ts:589`; `applyZoneDECommit` → `settleZonedHarvest` at `crop-zone-commit.ts:1065` | source-verified |
-| F | `diseaseFactor` (from `fusariumTimingAdjustment`) multiplies `settledValueFactor`; grade and DON risk persisted on lot | source-verified |
-| O | Lot carries `donRiskPct`, `fusariumRejected`, `diseasePressure`, `sprayedAtHead` in `harvestReport` | source-verified |
-| S | Lot stored in inventory; NAV reads lot value; `assertStateInvariants` checks lot bounds | source-verified |
+| Check | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Bounded per-day pressure advance | `pests.ts#advancePestPressure` (line 87) | source-verified | pass — called from `agronomy.ts#pestPressureComponents` (line 966) on every per-field tick |
+| Pressure feeds live quality | `agronomy.ts#fieldPestQuality` (line 1047) | source-verified | pass — selected profile's guild only; susceptible stage gating zeroes pressure outside flowering; `pestQuality(pressure)` becomes daily `pestQuality` on the stand |
+| Disease pressure persisted | `crop-zones.ts#cropWeatherStress` (2000) → `infectionPressure` | source-verified | pass — derived from `diseaseInfectionPressure` using `stand.gddAccrued`, live leaf-wetness hours, `CANOPY_SUSCEPTIBILITY_BY_STAGE` and field history; 0.3× when a recent disease spray exists |
+| Persisted to the stand | `crop-zones.ts#withStandTelemetry` (1948) | source-verified | pass — `infectionPressure` + `leafWetnessHours` are stamped onto `field.cropStand` |
+| Live disease quality divisor | `agronomy.ts:1783–1789` | source-verified | pass — `fieldPestQuality(..., (greenhouse)* (1 + 0.5*infectionPressure), ...)` divides quality by that factor, so higher persisted pressure lowers `cumulativeQuality` and hence harvested yield |
+| Zoned field path | `agronomy.ts:2217–2270` | source-verified | pass — computes per-zone pressure and `zonePest` quality via the same helpers |
+| Harvest settlement reads persisted pressure | `crop-completion-harvest.ts:1203–1231` | source-verified | pass — wheat/barley combine `stand.infectionPressure` with persisted `leafWetnessHours / threshold` and pass it to `fusariumTimingAdjustment` |
+| Zoned harvest parity | `crop-zone-commit.ts:584–620` | source-verified | pass — same timing helper on the zoned commit path |
+| `sclerotiniaDiseasePressure` | `pests.ts:683`, `crop-completion-harvest.ts#sclerotiniaHarvestSettlement` (297) | source-verified | **not applicable** — only `dry_bean`/`sunflower`; fusarium does not go through it |
+| `advancePestPressure` alone is not a persisted accumulator | `pestPressureComponents` recomputes from seed each tick; the persisted pressure is `infectionPressure` | source-verified | note — the live persisted variable for head blight is `stand.infectionPressure`, not the `PestPressure` struct |
 
-## Complete trace
+## Operational trace
 
-- **Public tool/action and schema:** `harvest_field` / `createHarvestWorkOrder`
-  (order 18-19 in `field-work.ts`) and `activate_work_order` /
-  `resume_work_order` (`scheduler.ts`); generated schemas admit
-  `field_id`/`fieldId`, `order_id`, `machine_id`, `operator_id`, `zone_id`.
-- **Registration/availability:** work-order group registered once; `TOOL_BY_NAME`
-  duplicate guard; `availableToolsForState` applies `M/A/E` phase and domain gates.
-- **Handler:** `applyHarvestCompletion` (`crop-completion-harvest.ts:589+`).
-  For `winter_wheat`/`barley` (`:1121-1164`):
-  `fungicideSprayedAtHead({sprays, headingOrdinal: stand.plantingYear*365 + stand.predictedFloweringDay})`;
-  `wetnessShare = clamp(stand.leafWetnessHours / max(1, 15))`;
-  `diseasePressure = clamp((stand.infectionPressure ?? 0) × wetnessShare)`;
-  `timing = fusariumTimingAdjustment({cropId, sprayedAtHead, diseasePressure})`;
-  `diseaseFactor = timing.valueFactor`, `diseaseGrade = timing.grade`;
-  barley additionally gets `donRiskPct = round(diseasePressure × 100)` and
-  `fusariumRejected = timing.grade === 'sample'`.
-- **Engine mutation:** `settledValueFactor` multiplies
-  `quality × grading × contract × malting × diseaseFactor × … × pestValueFactor`
-  (`:1367-1379`), and `harvestToInventory` mints the lot (`:1407-1574`) with
-  grade from `worstGrade([...])`, value from `base_price × settledValueFactor`.
-  `pestEconomics` from `pestSettlementEconomics` is stamped at `:1580`.
-  Zoned parity: `settleZonedHarvest` (`crop-zone-commit.ts:307+`, called at
-  `:1065`) computes the same FHB timing at `:473-499` and mints a zone lot.
-- **Scheduler/Night caller:** the scheduler completes harvest work orders and
-  calls the completion handler; Night storage grading (`advanceStoredCropQuality`)
-  regrades wet barley lots; `runTick` order keeps finance/scoring after agronomy.
-- **Persisted state/invariants:** lot stored in `state.inventory`; `donRiskPct`
-  bounded 0..100 by `assertInvariantsFoundation` (`state/invariants-foundation.ts:142`);
-  harvest summary rows validated by `assertHarvestSummaryState`.
-- **Observation/alert:** lot quality and mycotoxin risk exposed by
-  `observe-views.ts#buildSalesObservationSlices` (`:1301-1341`) and
-  `mycotoxinRiskIndex` readouts; `crop:infection` and the barley spray-window
-  alert warn before harvest.
-- **Ledger/NAV settlement:** sale paths call
-  `market-sale-paths.ts#settledLotPriceCents` and
-  `markets.ts#effectiveGradeForLot` (`:865`), so a sample/DON lot pays less at
-  spot, elevator, direct and Night fills; NAV uses the lot's booked value.
-
-## Key sub-paths verified
-
-- `fungicideSprayedAtHead` (`crop-completion.ts:1297-1321`) requires a
-  fungicide product, a head/flowering stage tag (`flower|heading|head|10.5.1|anthesis`)
-  and completion within `HEAD_SPRAY_WINDOW_DAYS` of the stand's projected
-  flowering ordinal — so a calendar spray cannot buy protection.
-- `fusariumTimingAdjustment` (`crop-quality.ts:2006-2031`): unsprayed pressure
-  ≥ 0.5 → `valueFactor 0.55-0.7`, grade `sample`; ≥ 0.25 → `0.88`, `US No. 3`;
-  sprayed → `1.0-1.05`, `US No. 1/2`. A severe outbreak visibly lowers grade
-  and value. This is the state-derived FHB loss driver at harvest.
-- `pestSettledValueFactor` is intentionally bypassed for disease profiles at
-  `crop-completion-harvest.ts:1358-1366` (disease loss is priced by the timing
-  helper above, avoiding a double count). See "Resolved since prior audit" in
-  README — not an open finding.
-- `donAdjustedMycotoxinRisk` (`crop-quality.ts:1915-1927`) is called inside
-  `drying.ts#mycotoxinRiskIndex:1370-1373` when `context.donRiskPct` is present,
-  and `effectiveGradeForLot` passes the same persisted field risk.
+- **Public tool/action:** no direct tool; the pressure is observed through `scout_field`, `get_field_status` and the observation alerts (`crop:infection`, `crop:spray_window`, `pest:threshold`, `pest:forecast`).
+- **Handler / engine mutation:** `agronomy.ts` per-field tick → `cropWeatherStress` → `infectionPressure`; `fieldPestQuality` → `pestQuality`; `withStandTelemetry` → `field.cropStand`.
+- **Scheduler / Night caller:** `src/farmbench/engine/tick.ts#runTick` (83) drives the agronomy system on every phase; `settledPestProfileId` is stamped only on the Night phase (`agronomy.ts:2100–2110`).
+- **Persisted state / invariants:** `field.cropStand.infectionPressure`, `field.cropStand.leafWetnessHours`, `field.cumulativeQuality`; `state/invariants.ts#assertCropStands` validates `cumulativeQuality` in 0–1 but not `infectionPressure`/`leafWetnessHours`.
+- **Observation / alert:** `crop:infection:<field>` at ≥ 0.5; `crop:spray_window:<field>` (barley only); `pest:threshold:<field>:<profileId>`.
+- **Ledger / NAV / scoring:** no direct posting at this step; the loss is realized at harvest (stage 6) and reflected in lot value/NAV.
+- **Exact symbols:** `agronomy.ts#pestPressureComponents`, `#fieldPestQuality`, `crop-zones.ts#cropWeatherStress`, `#withStandTelemetry`, `pest.ts#diseaseInfectionPressure`.
+- **Evidence class:** `source-verified`.

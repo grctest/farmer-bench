@@ -1,0 +1,231 @@
+{
+  "seed": "1",
+  "orientation": {
+    "code": "OK",
+    "obsPower": null,
+    "energyQuotes": 2
+  },
+  "openingPowerStatus": {
+    "code": "OK",
+    "power": null,
+    "available": true,
+    "exportQuote": {
+      "exportableKwh": 0,
+      "tariffCentsPerKwh": 8,
+      "buyCentsPerKwh": 8,
+      "gridDown": false,
+      "creditCents": 0
+    },
+    "gridExportShare": 0.5,
+    "settlementDueDay": 365
+  },
+  "outageNoGenerator": {
+    "reportCode": "OK",
+    "reportData": {
+      "days": 2,
+      "maxDays": 30,
+      "cause": "unspecified",
+      "outageDaysRemaining": 2,
+      "powerAvailable": false
+    },
+    "gatedOperation": {
+      "code": "PRECONDITION_FAILED",
+      "data": {
+        "siteId": "yard",
+        "controlId": "lighting",
+        "reason": "POWER_UNAVAILABLE",
+        "enablingTool": "refuel_generator"
+      }
+    },
+    "available": false,
+    "power": {
+      "gridUp": false,
+      "generatorKw": 0,
+      "generatorFuelL": 0,
+      "autoTransfer": false,
+      "outageDaysRemaining": 2,
+      "cause": "unspecified",
+      "outageNights": 0,
+      "outageFuelUsedL": 0,
+      "outageFuelCostCents": 0
+    },
+    "exportQuote": {
+      "exportableKwh": 0,
+      "tariffCentsPerKwh": 8,
+      "buyCentsPerKwh": 8,
+      "gridDown": true,
+      "creditCents": 0
+    }
+  },
+  "generatorPurchase": {
+    "code": "OK",
+    "assetKind": "generator_auto_transfer",
+    "costCents": 2800000,
+    "generatorKw": 20,
+    "generatorFuelL": 200,
+    "autoTransfer": true
+  },
+  "generatorStatus": {
+    "generatorKw": 20,
+    "generatorFuelL": 200,
+    "autoTransfer": true,
+    "available": true
+  },
+  "standaloneSurplusQuote": {
+    "standaloneSurplus": {
+      "generatedKwh": 1000,
+      "meteredKwh": 480,
+      "enablingTool": "settle_power_export"
+    },
+    "meterAfterQuote": null
+  },
+  "settleStandaloneNoMeter": {
+    "code": "NO_POWER_EXPORT",
+    "data": {
+      "enablingTool": "settle_energy_contracts",
+      "exportMeterKwh": 0,
+      "exportKwh": 0,
+      "tariffCentsPerKwh": 8,
+      "creditCents": 0,
+      "ignoredArgs": [],
+      "canonicalTool": "sell_power_export",
+      "aliasTool": "settle_power_export"
+    }
+  },
+  "outageReport": {
+    "code": "OK",
+    "data": {
+      "days": 2,
+      "maxDays": 30,
+      "cause": "unspecified",
+      "outageDaysRemaining": 2,
+      "powerAvailable": true
+    }
+  },
+  "observationDuringOutage": {
+    "gridUp": false,
+    "outageDaysRemaining": 2,
+    "exportGridDown": true,
+    "exportCreditCents": 0
+  },
+  "outageNight": {
+    "clockAfter": {
+      "yearIndex": 0,
+      "day": 2,
+      "phase": "morning",
+      "ticks": 4
+    },
+    "power": {
+      "gridUp": false,
+      "generatorKw": 20,
+      "generatorFuelL": 199,
+      "autoTransfer": true,
+      "outageDaysRemaining": 1,
+      "cause": "unspecified",
+      "outageNights": 1,
+      "outageFuelUsedL": 1,
+      "outageFuelCostCents": 135
+    },
+    "cashDelta": -300908,
+    "utilitiesDelta": 160135
+  },
+  "inputMarket": {
+    "code": "OK",
+    "productCount": 73,
+    "categories": [
+      "bedding",
+      "bee_supply",
+      "crop_protection",
+      "feed",
+      "fertilizer",
+      "fuel",
+      "housing",
+      "livestock",
+      "seed",
+      "soil_amendment"
+    ],
+    "utilityProducts": []
+  },
+  "electricityOrder": {
+    "code": "NOT_FOUND",
+    "data": {
+      "productId": "",
+      "rawCode": "UNKNOWN_ID"
+    }
+  },
+  "waterStatusNoArgs": {
+    "code": "OK"
+  },
+  "waterStatusWithPlannedMm": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "get_water_status",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ]
+    }
+  },
+  "conversion": {
+    "code": "OK",
+    "siteId": "ENERGY-0-1"
+  },
+  "earlySettlement": {
+    "code": "NOT_DUE",
+    "data": {
+      "settlementDueDay": 365,
+      "currentDay": 1,
+      "enablingTool": "settle_energy_contracts"
+    }
+  },
+  "energySettlement": {
+    "code": "OK",
+    "revenueCents": 69984,
+    "kwhGenerated": 17497,
+    "exportKwh": 8749,
+    "cashDelta": 69984,
+    "meterAfterSettle": 8749,
+    "receivablesAfterSettle": 69992
+  },
+  "powerExport": {
+    "code": "OK",
+    "data": {
+      "exportKwh": 8749,
+      "tariffCentsPerKwh": 8,
+      "creditCents": 69992,
+      "accumulatedExportKwh": 8749,
+      "lastExportYearIndex": 0,
+      "lastExportDay": 365,
+      "ignoredArgs": [
+        "priceCents",
+        "tariffCentsPerKwh",
+        "exportKwh"
+      ],
+      "canonicalTool": "sell_power_export",
+      "aliasTool": "settle_power_export"
+    },
+    "cashDelta": 69992,
+    "otherIncomeDelta": 69992,
+    "meterAfter": 0
+  },
+  "powerExportReplay": {
+    "code": "NOTHING_TO_SETTLE"
+  },
+  "yearEndAutoNight": {
+    "clockAfter": {
+      "yearIndex": 1,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 1460
+    },
+    "exportMeterAfter": 0,
+    "energyNotices": [
+      "ENERGY_AUTO_SETTLED"
+    ],
+    "otherIncome": 118368,
+    "exportedKwh": 7398,
+    "exportCreditTotalCents": 59184
+  }
+}

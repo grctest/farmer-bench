@@ -1,0 +1,74 @@
+{
+  "seed": "1",
+  "breached": {
+    "createCode": "QUEUED",
+    "stopNotice": [
+      {
+        "code": "SPRAY_STOP_BREACH",
+        "message": "Spray WO-002 worked through wind cutoff on F-001"
+      }
+    ],
+    "cashBefore": 9998443,
+    "cashAfterStop": 9995443,
+    "stopPenaltyCents": 3000,
+    "ledgerEntries": [
+      {
+        "memo": "Spray herbicide-broadleaf (WO-002)",
+        "lines": [
+          {
+            "account": "crop_protection",
+            "direction": "debit",
+            "amountCents": 4000
+          },
+          {
+            "account": "inventory",
+            "direction": "credit",
+            "amountCents": 4000
+          }
+        ]
+      },
+      {
+        "memo": "Spray stop breach rebook (WO-002)",
+        "lines": [
+          {
+            "account": "crop_protection",
+            "direction": "debit",
+            "amountCents": 3000
+          },
+          {
+            "account": "cash",
+            "direction": "credit",
+            "amountCents": 3000
+          }
+        ]
+      }
+    ],
+    "violationsAfterSettlement": [
+      "spray_drift"
+    ],
+    "violationsAfterSweep": [
+      {
+        "kind": "spray_drift",
+        "day": 111
+      },
+      {
+        "kind": "spray_stop_breach",
+        "day": 111
+      }
+    ],
+    "inspectionFineNotices": [
+      "Inspector fined a spray_plant_back violation (8000c)",
+      "Inspector fined a spray_label violation (5000c)",
+      "Inspector fined a spray_drift violation (7500c)",
+      "Inspector fined a spray_stop_breach violation (6000c)"
+    ],
+    "fineCents": -26500,
+    "cashAfterInspection": 9968943
+  },
+  "compliant": {
+    "createCode": "QUEUED",
+    "stopBreachNotices": 0,
+    "violationsAdded": 0,
+    "ledgerDeltaCents": 0
+  }
+}

@@ -1,54 +1,72 @@
-# Stage 1 - Policy integrity: encode, decode, and what status exposes
+# Stage 1 — Policy integrity
 
-Lens question: *does the policy round-trip through encode and decode, and does status expose sum insured, coverage share and notice day?*
+## Question
 
-## What the docs say
+Does the policy round-trip through encode and decode, and does status expose sum
+insured, coverage share and notice day?
 
-- `lat.md/enterprise-economics.md#Upkeep, insurance, and lending`: non-crop policies are "encoded and checked by `encodeNonCropPolicy`, `decodeNonCropPolicy`, and `claimNoticeMet`, with `COINSURANCE_REQUIRED_PCT` setting the coverage share."
-- `lat.md/information-programs.md#Insurance`: `get_insurance_status` "reports crop policies, totals, decoded non-crop policies, active status, and claim counts"; non-crop cover is "punitive when underinsured".
-- `lat.md/tool-catalog.md#Money and risk`: the insurance group "creates and manages crop and asset insurance".
-- `lat.md/finance-night.md#Insurance and payroll`: premiums bill nightly and settle at year end.
+## Evidence
 
-## The live code path
-
-- Encode/decode: `src/farmbench/engine/non-crop-insurance.ts#encodeNonCropPolicy` (411-449), `#decodeNonCropPolicy` (452-492), `#findNonCropPolicy` (495-504).
-- Enrollment: `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` -> `enroll_non_crop_policy` (1263-1397). It requires a real machine/equipment/structure (`non-crop-insurance.ts#hasInsuredAsset` 565-567), refuses a duplicate id, validates sum insured, deductible and renewal day, ignores the caller rate, and derives it from the asset class (`#nonCropRateForAsset` 553-558).
-- Status: `src/farmbench/tools/registry/observe.ts#observeToolEntries` -> `get_insurance_status` (1192+). The non-crop rows are built at 1211-1260 by decoding every `noncrop_policy:` application and adding `active`, `claims`, `basePremiumCents` and `renewalPremiumCents`.
-- Persisted policy seam: `programsState.applications` (`non-crop-insurance.ts#NON_CROP_POLICY_PREFIX`, 350) plus a write-only count seam `extendedSystems.nonCropInsurance.policies` (`state/types.ts` 255, written at `insurance.ts` 1387-1390, validated at `state/invariants-extra.ts` 2711-2715).
+- `source-verified` — `src/farmbench/engine/non-crop-insurance.ts`
+  - `encodeNonCropPolicy` (line 466) serialises
+    `noncrop_policy:<id>:<sum>:<rate>:<renewal>:<deductible>:<carried>:<required>`
+    (8 colon parts).
+  - `decodeNonCropPolicy` (line 507) requires exactly 8 parts, rejects a
+    non-finite field and non-integer cents, and returns the same shape used by
+    `enroll_non_crop_policy`.
+  - `listNonCropPolicies` / `findNonCropPolicy` read the `programsState.applications`
+    seam; `encodeNonCropPolicy` validates positive/whole-cent fields and a
+    `renewalDay` in 1..365.
+- `source-verified` — `get_insurance_status` (`src/farmbench/tools/registry/observe.ts:1264`)
+  decodes every `noncrop_policy:` entry and returns the raw record plus
+  `active`, `claims`, `basePremiumCents`, `renewalPremiumCents`.
+- `source-verified` — `get_non_crop_insurance` (`src/farmbench/tools/registry/insurance.ts:1331`)
+  returns `requiredCents`, `carriedCents`, `coinsurancePct`, `deductibleCents`,
+  `renewalDay`, `policyActive`, and `lossDay` when a loss is supplied.
+- `source-verified` — the tool-facing `nonCropPolicyStatus` helper
+  (`src/farmbench/engine/non-crop-insurance.ts:951`) computes `coinsurancePct`
+  and `penaltyFactor`, but no tool calls it; it is only exported and tested.
 
 ## What works
 
-- **Round-trip.** Probed: `encodeNonCropPolicy({policyId:'M-001', sumInsuredCents:123456, rate:0.02, renewalDay:200, deductibleCents:5000, carriedCents:100000, requiredCents:98765})` -> `noncrop_policy:M-001:123456:0.02:200:5000:100000:98765` and `decodeNonCropPolicy` returns an equal object. The id is URI-encoded, so a `:` in an id cannot shift fields.
-- **Encode validates its inputs**: non-empty id, whole non-negative cents, finite non-negative rate, renewal day in 1..365.
-- **One policy per asset id**: `findNonCropPolicy` refuses a second enrollment with `ALREADY_FILED`.
-- **Caller rate is ignored**, not trusted: `ignoredArgs: ['rate']` and the engine rate is persisted.
-- **Status decodes the persisted policies** and reports sum insured, rate, renewal day, deductible, carried/required, active state, claim count and current renewal premium.
-- **Structures (including the opening grain bin) are insurable**: probed at seed 1, every opening structure (`barn`, `machine_shed`, `grain_bin_hopper`, `fuel_tank`, `water_system`, `perimeter_fence`) resolves to asset class `structure` at rate `0.015`.
+- The policy record survives encode → decode in both directions; the apps-string
+  seam is a real, deterministic serialisation, not a stub.
+- `enroll_non_crop_policy` refuses an unknown asset id (`UNKNOWN_ID`), refuses
+  over-insurance above `nonCropAssetValueCents`, and rejects a deductible at or
+  above the sum insured.
+- `sumInsuredCents`, `carriedCents`, `requiredCents` and `renewalDay` are all
+  visible to the agent through `get_insurance_status`.
 
 ## What is broken or missing
 
-**M - status never exposes the notice window or the real coverage share.**
-`get_insurance_status` (`observe.ts` 1211-1260) publishes the decoded record and premium only. There is no notice day, notice deadline, loss-day, claim window or `claimNoticeMet` field, and no replacement value. The helper written for exactly that summary, `non-crop-insurance.ts#nonCropPolicyStatus` (874-912), has **no live caller**: its only references are the public barrels (`src/farmbench/public/engine.ts`, `public/engine-production.ts`) and `api-manifest.json`. It also throws on a zero replacement value because it calls `coinsurancePenaltyFactor` unconditionally (probed: `RangeError: replacement value must be finite and positive`).
-
-**M - the persisted `requiredCents` cannot reveal under-insurance.**
-`enroll_non_crop_policy` stores `requiredCents = round(sumInsuredCents * 0.8)` (`insurance.ts` 1361). A policy is therefore always exactly "adequately covered" against its own stored requirement, while the claim path recomputes the requirement from the real asset value (`non-crop-insurance.ts#nonCropRequiredCents` 607-623). Status shows the self-referential number, not the one the claim will use.
-
-**L - decode is not the mirror of encode.**
-`decodeNonCropPolicy` only checks field count, non-empty id, finiteness and safe-integer-ness (452-492). Probed: `noncrop_policy:M-001:-5:-1:0:0:0:0` decodes to `{sumInsuredCents:-5, rate:-1, renewalDay:0, ...}`, and feeding that to `nonCropPremiumCents` throws `RangeError: sum insured must be finite and non-negative`. Nothing in `state/invariants.ts` validates encoded non-crop policies: `state/invariants-insurance.ts#assertInsuranceState` walks only `state.insurance.policies` (crop) and has no `noncrop` reference at all.
-
-**L - the policy can outlive its asset silently.**
-No sale path cancels a non-crop policy: `sell_machine` (`tools/registry/machinery.ts`) and `sell_structure` (`tools/registry/structures.ts`) never read `programsState.applications`. Stage 4 shows this is economically exploitable, not just cosmetic.
-
-**L - the count seam is a second, write-only authority.**
-`extendedSystems.nonCropInsurance.policies` is written from a filter over applications (`insurance.ts` 1377-1379) and read by nobody; status recounts the applications itself (`observe.ts` 1211). The invariant only requires a non-negative count, so it can drift from the policy list without a failure.
-
-**L - `assetCovered` is dead.**
-`non-crop-insurance.ts#assetCovered` (329-347) models "a newly purchased structure is uncovered until reported", but it has no caller outside the public barrels. Nothing checks a purchase-report day at claim time.
+1. **Notice window and claim deadline are not exposed by status.** Neither
+   `get_insurance_status` nor `get_non_crop_insurance` returns
+   `CLAIM_NOTICE_DAYS` (30) or a `claimDeadlineDay`. The claim denial path does
+   return `noticeDays`, so the number only appears after a late claim. An agent
+   planning a claim cannot read the 30-day rule from state.
+2. **No computed coverage share in status.** `get_insurance_status` publishes the
+   raw `carriedCents` and `requiredCents` but not `coinsurancePct` or
+   `penaltyFactor`; `get_non_crop_insurance` exposes `coinsurancePct` only when a
+   loss is supplied. `nonCropPolicyStatus` already computes both fields and is
+   simply not wired into `observe.ts`.
+3. **Persisted `requiredCents` is not the authority the claim path uses.**
+   `enroll_non_crop_policy` (line ~1615) stores
+   `requiredCents = sumInsured × 0.8`, while `nonCropRequiredCents` (line 678)
+   recomputes `assetValue × 0.8` for peril-backed claims. Status therefore shows
+   a `requiredCents` that can disagree with what a real claim will apply.
+4. **`renewalDay` is stored but never displayed as a claim-window deadline.**
+   `settleDueNonCropPremiums` only bills on `renewalDay`; the agent cannot see
+   the date on which the policy will lapse from `get_insurance_status` other
+   than the raw `renewalDay` field.
 
 ## Fixes
 
-- Call `nonCropPolicyStatus` from `get_insurance_status` (or inline the same fields) and pass the real `nonCropAssetValueCents`; add `noticeDays: CLAIM_NOTICE_DAYS`, `noticeDeadlineDay`, `replacementValueCents`, `penaltyFactor` and `assetPresent` to each non-crop row. Guard `replacementValueCents <= 0` before `coinsurancePenaltyFactor`.
-- Stop persisting a self-referential `requiredCents`, or publish both `requiredPersistedCents` and `requiredFromAssetCents` with their basis labels.
-- Make `decodeNonCropPolicy` reject the same ranges `encodeNonCropPolicy` enforces (rate >= 0, cents >= 0, renewal 1..365), and add an `assertNonCropPolicies` check to the invariant hub.
-- On every asset sale, cancel or flag its non-crop policy (or refuse the sale until the policy is cancelled), and require `hasInsuredAsset` at claim time.
-- Delete the count seam or reconcile it in an invariant; remove `assetCovered` or wire it.
+- In `observe.ts` `get_insurance_status`, map each non-crop policy through
+  `nonCropPolicyStatus({...})` (or at minimum add `penaltyFactor`,
+  `coinsurancePct`, `noticeDays: CLAIM_NOTICE_DAYS`) so coverage share and the
+  notice window are readable before a claim.
+- Make `enroll_non_crop_policy` persist `requiredCents` from
+  `nonCropRequiredCents` (asset value × 0.8) rather than
+  `sumInsured × COINSURANCE_REQUIRED_PCT`, or drop the stored field so one
+  authority (`nonCropRequiredCents`) remains.
+

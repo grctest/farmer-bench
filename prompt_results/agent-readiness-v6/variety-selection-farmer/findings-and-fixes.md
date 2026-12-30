@@ -1,200 +1,197 @@
-# Findings and fixes — variety-selection farmer
+# Findings and fixes
 
-Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint) →
-**High** (advertised capability dead, materially misleading, economically exploitable, major
-compliance gap) → **Medium** (partial mechanic, hidden state, material friction) → **Low**
-(localized schema/document/helper drift).
+Re-derived **2026-12-29** from current source for
+`prompts/scenario-prompts/56-variety-selection-farmer.md`.
 
-| ID | Severity | Title | Evidence class |
-|---|---|---|---|
-| VS-03 | **High** | Variety premium/discount silently lost on 1-cent-per-unit seed SKUs | source-verified |
-| VS-01 | **Medium** | Ranker takes no field or market destination; no persisted decision | source-verified |
-| VS-04 | **Medium** | Late-season variety sell-out unreachable (demandIndex never supplied) | source-verified |
-| VS-06 | **Low** | `resolveVarietyTraits().yieldPotentialFactor` computed but unused — dual authority | source-verified |
+Evidence classes: `source-verified` for all static claims; two pure, non-mutating boundary reads
+(`exportToolSchemas` / `validateToolArgs`) are marked `runtime-probed (pure boundary read)` and
+establish only schema acceptance, not dispatcher, scheduler or economic behaviour. No fixed-seed
+public-dispatcher probe was run. Severity scale: Critical → High → Medium → Low.
 
-No Critical findings. VS-02 is resolved (below). Every finding has an exact file/symbol fix and a
-positive and negative regression scenario. No source, test, catalog, config or `lat.md` file was
-modified during this audit; fixes are proposals only.
+## Resolved since the prior pass (re-verified in source)
 
----
+| id | Prior status | Current source evidence |
+|---|---|---|
+| VS-02 (High) | fixed | `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder` now enumerates free machines/operators, activates a capable pair, and falls back to `queueWorkOrder(order,'phase_capacity')`; `createPlantingWorkOrder` calls `maybeActivateCropWorkOrder(..., { requireRunnable: true })` (`registry-work-order-planting.ts:1723`). |
 
-## VS-03 — High — Variety premium/discount silently lost on 1-cent-per-unit seed SKUs
+VS-01 is only **partially** addressed: `get_variety_ranking` accepts `fieldId` and applies
+`soilClassYieldMultiplier` at the tool layer (`observe.ts:1760`), but `rankVarieties` still takes
+only `cropId`, `remainingSeasonGdd` and `frostRisk` and no ranking decision is persisted. Kept open
+below.
 
-**Observation (source-verified).** In `order_input`, the variety premium and early-order
-discount are applied to the **unit** price with whole-cent rounding:
+## Open findings
 
-```
-src/farmbench/tools/registry/inputs.ts#inputsToolEntries (order_input) L243-262
-  amount_cents: Math.max(1, applyPremiumMultiplier(product.base_price.amount_cents,
-                                                   premiumPct - availability.discountPct))
-src/farmbench/catalog/varieties.ts#applyPremiumMultiplier L169
-  return Math.round(Math.max(0, baseCents * (1 + premiumPct / 100)));
-```
+### VS-01 — Ranking is per-crop maturity/cold only; no field-stress/market input, no persisted decision (Medium)
 
-Catalog seed products `seed-corn`, `seed-soybean`, `seed-sorghum`, `seed-sunflower`,
-`seed-dry_bean`, `seed-sugar_beet` price at **1 cent/unit** (`catalog/data/products/seed.json`).
-For `corn_full_110rm` (premium +6%), `Math.round(1 × 1.06) = 1`; for engine `corn-115rm`
-(premium +12%), `Math.round(1 × 1.12) = 1`. The early extra discount (`varietyOrderAvailability`
-`discountPct` up to 6-8%; `catalog/varieties.ts#varietyOrderAvailability` L206-220) is likewise
-rounded away. The higher-yield genetics (1.06 factor, or 1.05 catalog) are therefore bought at
-the base price, while the `seedCostCentsPerAcre` authority that would price the premium
-(`catalog/varieties.ts#varietySeedCostCentsPerAcre` L142-156) is bypassed in catalog runs because
-planting consumes real inventory (`registry-work-order-planting.ts` L1613-1617, L1668-1682).
+- **Where:** `src/farmbench/engine/varieties.ts#rankVarieties` (line 255),
+  `#rankVarietiesCanonical` (336); `src/farmbench/tools/registry/observe.ts#observeToolEntries`
+  `get_variety_ranking` (1702, handler 1713–1795).
+- **Current behaviour:** the only per-field input is `field.soilClass` folded at the tool layer.
+  Compaction, stone load, lime status, water, disease pressure and market destination
+  (`get_specialty_terms` `approvedSkuIds` / premium, `get_market_offers`) are not consumed, and the
+  chosen ranking is not persisted (a pure read).
+- **Effect:** a variety "fit" edge cannot be expressed in one call; the agent must cross-reference
+  `get_field_status`, `get_soil_status` and `get_specialty_terms` by hand. Nothing records which
+  ranking drove a planting.
+- **Fix:** add optional `fieldStress` (compaction, stoneLoad, lime, water) and `destination`
+  (programme approved seeds/premium) inputs to `rankVarietiesCanonical`/`get_variety_ranking` (or
+  accept and document that the call is soil-class-only), and persist a small
+  `varietyRankingDecision` keyed by year/field when a planting is created.
+- **Positive regression:** with a class-B field, `get_variety_ranking` reports
+  `assumptions.soilClassYieldMultiplier === 0.85` and every `expectedYieldFactor` scaled by 0.85.
+- **Negative regression:** passing a destination programme must not be silently ignored — it is
+  either consumed or echoed in `ignoredArgs`.
 
-**Why it matters (source-verified).** Variable fit is the persona's whole edge and its price.
-A free +6% yield ceiling is an economically exploitable gap: the agent captures the upside of a
-premium SKU without paying for it, and the early-order discount incentive is inert on the most
-common row-crop seed units. This is *materially misleading* and *economically exploitable* → High.
+### F-VS-01 — `get_variety_ranking` provider schema strips `remainingGdd` and `frostRisk` (High)
 
-**Exact fix (proposed).**
-1. `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` (`order_input`, L243-262): stop
-   pre-rounding the premium into `base_price.amount_cents`. Carry the selected variety's
-   `premiumPct − discountPct` as an explicit order option (e.g. `varietyPremiumPct`) on the
-   product passed to `placeInputOrder`.
-2. `src/farmbench/engine/input-market.ts#placeInputOrder` (around L813-832, where
-   `grossCostCents` and `costCents` are computed): apply the premium/discount to the **order
-   total** after quantity, with a single integer-cent round:
-   `varietyAdjustedCents = Math.max(1, Math.round(grossCostCents * (1 + premiumPct / 100)))`.
-   Keep the `depositCents`, `costCents`, `valueCents` and ledger postings derived from that one
-   number so there is one pricing authority.
-3. Keep `seedProductIdForVariety(product.id, varietyId)` (identity) unchanged; the fix is price
-   only. Optionally record `varietyPremiumPct` in `data` and echo it in `ignoredArgs`-style
-   disclosure if a caller supplies a competing price.
-4. Add the same total-level adjustment to the read-side quote
-   (`src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote`) so the displayed
-   `unitPriceCents` and `depositCents` agree with what `placeInputOrder` settles.
+- **Where:** `src/farmbench/tools/registry.ts#READ_ARG_ALLOWLIST` (305–334) and
+  `#readToolArgKeys` (352–392), applied by `#fallbackInputSchema` (449–469) to the `get_variety_ranking`
+  entry (`observe.ts:1702`).
+- **Observation (`runtime-probed (pure boundary read)`):**
+  - `validateToolArgs(findTool('get_variety_ranking'), { crop_id:'corn', remainingGdd:900 })` →
+    `ok:false`, "must NOT have additional properties";
+  - same for `{ crop_id:'corn', frostRisk:0.2 }`;
+  - `{ crop:'corn' }` → rejected; `cropId` / `crop_id` → accepted; `field_id` / `fieldId` → accepted.
+- **Effect:** the handler's explicit-assumption branch (`observe.ts:1715–1745`, `assumptions.remainingGdd`
+  and `assumptions.frostRisk`) is unreachable from the provider surface. The description advertises
+  "supplied remainingGdd/frostRisk override those assumptions" while the closed schema rejects them.
+  The agent silently falls back to the calendar/forecast defaults.
+- **Fix:** give `get_variety_ranking` a hand-written closed schema (crop/cropId/crop_id, fieldId/field_id,
+  remainingGdd, frostRisk) or add the keys to the read-tool allowlist so the provider surface matches
+  the handler; also allow the documented `crop` alias.
+- **Positive regression:** `validateToolArgs` accepts `{crop_id:'corn', remainingGdd:900, frostRisk:0.2}`;
+  the handler echoes both in `assumptions`.
+- **Negative regression:** unknown keys still fail with "additional properties"; a read tool must not
+  accept an arbitrary caller-priced field.
 
-**Regression scenarios (proposed tests, not run).**
-- **Positive:** order 30,000 `seed-corn` seeds with `variety=corn_full_110rm` (+6% premium)
-  on day 10 → `costCents` = `round(30,000 × 1 × 1.06 × earlyDiscountFactor)` > 30,000 and
-  `depositCents` = 10% of that total; delivered inventory `valueCents` equals `costCents`.
-- **Negative:** order the same seeds with an unknown variety → `UNKNOWN_ID`, no ledger change;
-  order with a variety whose crop mismatches → `VALIDATION_ERROR`; confirm a caller-supplied
-  `priceCents`/`premiumCents` cannot override the state-derived premium (echo in `ignoredArgs`).
+### F-VS-02 — `get_soil_report` field-scoped call rejected by the provider schema (High)
 
----
+- **Where:** `src/farmbench/tools/registry/observe.ts` `get_soil_report` (976–...; handler reads
+  `fieldId`/`field_id` at 988) + `registry.ts#readToolArgKeys`.
+- **Observation (`runtime-probed (pure boundary read)`):**
+  - `validateToolArgs(get_soil_report, {field_id:'F1'})` → `ok:false` ("additional properties");
+  - the exported schema has only `cursor, days, from_day, limit, mode, to_day, year_index, zone_id`;
+  - the `get_soil_status` alias does accept `field_id` (its description names `fieldId`).
+- **Effect:** the primary soil read cannot be scoped to a field through the provider schema, so
+  per-field soil-test history from `get_soil_report` is unreachable; only `get_field_status` (pH,
+  texture) or the `get_soil_status` alias work.
+- **Fix:** add "Optional fieldId/field_id returns one field" to the `get_soil_report` description,
+  or declare an explicit schema; keep `get_soil_status` as the alias.
+- **Positive regression:** `validateToolArgs(get_soil_report,{field_id:'F1'})` passes and returns one field.
+- **Negative regression:** an unknown field returns `VALIDATION_ERROR` ("field does not exist") rather
+  than silently returning every field.
 
-## VS-01 — Medium — Ranker takes no field or market destination; no persisted decision
+### F-VS-03 — Refuge compliance rests entirely on caller-supplied acre numbers (High)
 
-**Observation (source-verified).** `src/farmbench/engine/varieties.ts#rankVarieties(cropId,
-remainingSeasonGdd, frostRisk)` L198-238 has no field or destination input. The public read
-`observe.ts#get_variety_ranking` L1599, L1632-1650 accepts an optional `fieldId` and applies
-`soilClassYieldMultiplier` **after** `rankVarietiesCanonical` sorts, so the multiplier rescales
-all choices uniformly and cannot change their order. `get_market_offers` (observe.ts L1716-1767)
-is a separate read with no crop filter. No caller writes a ranking/decision record: grep of
-`rankVarieties|rankVarietiesCanonical` shows call sites only at `observe.ts` L1632 and
-`registry-work-order-planting.ts` L1747 (advisory result), plus the definitions. The chosen
-variety *is* persisted on the stand (`crop-completion.ts` L1117-1127) — it is the *decision
-record and its field/destination rationale* that are absent.
+- **Where:** `src/farmbench/tools/registry/inputs.ts` `order_input` refuge args →
+  `src/farmbench/engine/input-market.ts#refugeOrderGate` (1252–1333) and `#placeInputOrder` (635,
+  `specialtyIdentity`); settlement reads the same persisted numbers in
+  `tools/registry/markets-specialty.ts#deriveIdentityRecord` (280–370). The plant-time path
+  `createPlantingWorkOrder` (1679–1720) also calls `seedOrderRefugeCheck`, though the provider
+  schema for `plant_field` currently rejects refuge args.
+- **Current behaviour:** on the first seed order for a refuge-requiring programme there is no
+  persisted identity, so `refugeOrderGate` uses `attested.refugeAcres` / `attested.refugeTotalAcres`
+  from the caller. `placeInputOrder` then stores those numbers on the scheduled lot's
+  `specialtyIdentity`, and every later order/settlement treats them as the persisted truth.
+- **Effect:** a caller can satisfy a signed refuge obligation (and the settlement gate) with
+  arbitrary acreage numbers; no field, crop, or planted refuge cover is validated. The published
+  "refuge acres are persisted through order_input" posture is honest about persistence but does not
+  make the refuge real.
+- **Fix:** record refuge against an actual field/acres (e.g. require a refuge field/zone record with
+  a non-host crop) or check a persisted refuge cover/acreage source at `refugeOrderGate` and at
+  settlement; echo any unattached caller numbers in `ignoredArgs`.
+- **Positive regression:** sign an ip_corn contract, order seed with `{refugeAcres:20, refugeTotalAcres:100}`
+  and no matching planted refuge field → `REFUGE_REQUIRED`, not `OK`.
+- **Negative regression:** after a real refuge field/zone is recorded, the order and settlement pass
+  and `refugeComplianceMet` is true.
 
-**Why it matters.** The persona's advertised edge is ranking against **field stress and market
-destination** each season. The tool layer provides field class only, and the agent must join
-compaction/stone/lime and destination prices manually; nothing persists why a choice was made.
-This matches the prompt's still-open note and is a *partial mechanic / hidden state* → Medium.
+### F-VS-04 — Repeated stewardship fine for one saved-trait breach (Medium)
 
-**Exact fix (proposed).**
-1. Extend `src/farmbench/engine/varieties.ts#rankVarietiesCanonical` input with optional
-   `fieldId` and `marketDestinationId`/`destinationPriceCents`; thread a bounded
-   `soilGradingQualityFactor`-style field-stress factor (compaction, stone, lime) and a
-   destination premium into `expectedYieldFactor` **before sorting**, so ordering can change.
-2. In `observe.ts#get_variety_ranking`, replace the post-sort scalar multiply (L1644-1650) with
-   the engine-level field/destination inputs and publish which destination was used.
-3. Persist the chosen decision: add an optional `varietyDecision` seam (crop, fieldId,
-   destination, chosen id, ranked alternatives, day/year, basis) written by
-   `plant_field`/`createPlantingWorkOrder` and validated by
-   `engine/state/invariants.ts#assertStateInvariants`; expose it on `get_field_status`.
-   Keep the market-destination premium advisory unless a signed specialty/malting contract
-   actually pays it (single settlement authority).
+- **Where:** `src/farmbench/tools/registry-work-order-planting.ts:1220`,
+  `src/farmbench/tools/registry-work-order-activation.ts:734`,
+  `src/farmbench/tools/registry/inputs.ts:541` (`relicense_seed`),
+  `src/farmbench/engine/specialty-contracts.ts#postStewardshipFine` (646, no once-key).
+- **Effect:** a failed plant and a later activate/`relicense_seed` each post the 50,000-cent fine, so an
+  agent that follows `enablingTool: 'relicense_seed'` pays twice for the same breach.
+- **Fix:** key the fine once per seed lot (e.g. an application/ledger marker
+  `stewardship_fine:<seedLotId>`) or charge only in `relicense_seed` and make the refusal paths
+  read-only.
+- **Positive regression:** the first unlicensed plant attempt posts 50,000c; the retry and the
+  relicense charge nothing further for that lot.
+- **Negative regression:** relicensing a never-fined lot still charges the 50,000c fine once.
 
-**Regression scenarios.**
-- **Positive:** two fields of different soil class + compaction and two destinations (commodity
-  elevator vs malting contract) produce different top-ranked varieties and a persisted
-  `varietyDecision` that survives the next tick and the year boundary.
-- **Negative:** unknown `fieldId`/destination or a malformed price → `UNKNOWN_ID`/
-  `VALIDATION_ERROR` with no decision written; a call with no destination falls back to the
-  current behavior (no crash, no invented premium).
+### F-VS-05 — `order_input` refuge readout ignores persisted refuge state (Medium)
 
----
+- **Where:** `src/farmbench/engine/input-market.ts#placeInputOrder` (the `seedOrderRefugeCheck`
+  call around 985–1000 passes only `refugeAcres`/`refugeTotalAcres`, no `state`/`productId`/`policy`).
+- **Effect:** when a signed programme required refuge and the real persisted gate passed, the response
+  still reports `refugeChecked:false, refugeCompliant:null` because the reporting helper never saw the
+  state. The agent cannot tell the gate was enforced.
+- **Fix:** call `seedOrderRefugeCheck({policy:'strict', state, productId, ...})` or spread the
+  `refugeOrderGate` result (`required`, `compliant`) into the order response.
+- **Positive regression:** with a signed refuge programme and persisted compliant refuge, the order
+  response reports `refugeCompliant:true` (and `required:true`).
+- **Negative regression:** with a shortfall the order returns `REFUGE_SHORTFALL` and no scheduled item,
+  no ledger posting and no cash debit.
 
-## VS-04 — Medium — Late-season variety sell-out unreachable
+### F-VS-06 — `supplierOrderFill` has no production caller (Low)
 
-**Observation (source-verified).** `catalog/varieties.ts#varietyOrderAvailability` L188-221
-computes `available = availableUnits > 0 && !(demandIndex ≥ 0.95 && orderDay > 120)` and an
-early-window `discountPct` from `demandIndex`. Both `order_input` call sites pass only
-`{ varietyId, orderDay }` (`inputs.ts` L232-235 and L480-483), so `demandIndex` defaults to 0.5
-and `availableUnits` to `+Infinity`. The sell-out branch is unreachable and the returned note
-"late order: limited SKU availability and higher price" is never accompanied by unavailability.
-The discount is derived from a constant 0.5 demand rather than state (and is itself rounded away
-for 1c units — see VS-03).
+- **Where:** `src/farmbench/engine/input-market.ts#supplierOrderFill` (144); only referenced by
+  `tests/unit/engine/input-macro-stockout.test.ts`.
+- **Effect:** the published helper is dead; the live path uses `inputAvailability` +
+  `supplierConstrainedQuantity` + `supplyShockRationingPct` inline.
+- **Fix:** call `supplierOrderFill` from `placeInputOrder` in place of the inline min/floor, or remove
+  it from the public engine surface.
+- **Positive regression:** an oversize order above `INPUT_STOCK_CAPS` still returns `PARTIAL_FILL`.
+- **Negative regression:** an order at/below stock with 100% availability fills fully.
 
-**Why it matters.** An advertised availability/timing mechanic is dead and its note is
-materially misleading → **Medium** (partial mechanic / hidden state).
+### F-VS-07 — Order-side refuge docstring contradicts the live hard gate (Low)
 
-**Exact fix (proposed).**
-1. In `inputs.ts#order_input` (L232-235, L480-483), derive `demandIndex` from persisted state —
-   e.g. `uniform(context.seed, 'markets', state.clock.day, 'variety_demand:'+varietyId, 0)`
-   or a catalog/SKU demand field — and pass `availableUnits` from the product's stock seam
-   (`state.extendedSystems.inputMarket.stock` already exists, used in `placeInputOrder` L676-681).
-2. Use the **same** derived demand and stock in both the pre-check (L232) and the result echo
-   (L480) so the agent sees the same decision the gate enforces.
-3. Allow a caller `demandIndex`/`availableUnits` only as an *advisory* read on
-   `market-input-quote`; the order path must derive it from state (echo caller keys in
-   `ignoredArgs`).
+- **Where:** `src/farmbench/engine/input-market.ts#seedOrderRefugeCheck` JSDoc (324–328) says
+  "Order-side only — it checks and reports; the planting-side block is owned by planting activation".
+- **Effect:** `placeInputOrder` (line 635) and `createPlantingWorkOrder` both hard-gate on
+  `refugeOrderGate`, so the comment is stale.
+- **Fix:** update the comment to describe the fail-closed gate.
 
-**Regression scenarios.**
-- **Positive:** with `demandIndex ≥ 0.95` after day 120 (fixed seed), ordering that SKU returns
-  `STOCK_OUT` with the published note; before day 60 the early discount applies and is visible
-  in `costCents`.
-- **Negative:** with low demand and positive stock, ordering succeeds and no `STOCK_OUT` is
-  emitted; a caller-supplied `demandIndex` cannot force availability (echoed as ignored).
+### F-VS-08 — `varietyOrderAvailability` sell-out branch unreachable through `order_input` (Low)
 
----
+- **Where:** `src/farmbench/catalog/varieties.ts#varietyOrderAvailability` (189+);
+  `src/farmbench/tools/registry/inputs.ts` `order_input` (226) passes only `varietyId` and `orderDay`.
+- **Effect:** `demandIndex` always defaults to 0.5 and `availableUnits` to infinity, so the
+  `demand >= 0.95 && orderDay > 120` stock-out branch and the per-SKU stock cap are dead through the
+  tool. The availability test is also day-only, not year-scoped.
+- **Fix:** derive a deterministic demand/availability from state (supplier stock, programme
+  popularity) and include the year index, or delete the dead branch.
+- **Positive regression:** a hot SKU after day 120 returns `STOCK_OUT` from `order_input`.
+- **Negative regression:** a normal SKU on day 50 returns the early-order discount in `varietyAvailability`.
 
-## VS-06 — Low — `resolveVarietyTraits().yieldPotentialFactor` computed but unused
+### F-VS-09 — Zoned settlement omits variety stress-trait reweighting (Low)
 
-**Observation (source-verified).** `engine/crop-completion.ts#resolveVarietyTraits` L416-457
-returns `yieldPotentialFactor` from the catalog row or engine table, but its only live caller
-(`applyPlantCompletion`, L869) uses `coldTolerance`, `droughtTolerance` and
-`diseaseResistance`; the yield multiplier comes solely from
-`effectData.varietyYieldFactor` (L1065), which `createPlantingWorkOrder` computes separately
-(`registry-work-order-planting.ts` L810-825). The two currently agree, but they are two
-authorities for the same concept.
+- **Where:** `src/farmbench/engine/crop-zones.ts` applies `varietyYieldFactor` and `varietyId`
+  (519, 548, 572) only; `src/farmbench/engine/crop-completion.ts#resolveVarietyTraits` computes
+  drought/disease tolerance (870) and reweights sensitivities (1075–1100) for whole-field stands.
+- **Effect:** on a field with management zones (`field.zones` present), a variety's drought and
+  disease resistance do not reweight stress; the same variety behaves differently by field shape.
+- **Fix:** resolve variety traits in `crop-zones.ts` and apply the same water/pest weight scaling, or
+  explicitly document the divergence.
+- **Positive regression:** a drought-tolerant variety on a zoned field loses less yield under water
+  stress than on the equivalent whole field.
+- **Negative regression:** a variety with no traits keeps the baseline weights on both paths.
 
-**Why it matters.** Localized helper drift / latent double-source; not a current wrong number →
-**Low**.
+### F-VS-10 — `v6.logistics.pendingInputs` counts the wrong scheduled kind (Low)
 
-**Exact fix (proposed).** Make `effectData.varietyYieldFactor` the single authority and have
-`resolveVarietyTraits` stop returning `yieldPotentialFactor` (or assert parity via a pure check
-invoked at planting completion). If kept, document `yieldPotentialFactor` as advisory-only in
-`lat.md/enterprise-economics.md` with `settlementInput: false`.
+- **Where:** `src/farmbench/engine/observe.ts#v6ObservationViews` (460–465) filters
+  `item.kind === 'input_order' || item.kind === 'fuel_delivery'`; actual input deliveries are kind
+  `input_delivery` (`engine/input-market.ts#placeInputOrder`). The top-level
+  `Observation.pendingInputs` (`observe-views.ts:7011`) correctly uses `input_delivery`.
+- **Effect:** the v6 logistics slice always reports `pendingInputs: 0` for seed/input orders.
+- **Fix:** filter `input_delivery` in `v6ObservationViews`.
+- **Positive regression:** an `order_input` order increments `v6.logistics.pendingInputs` to 1.
+- **Negative regression:** delivery removes it.
 
-**Regression scenarios.**
-- **Positive:** planting a catalog and an engine variety yields the same `varietyYieldFactor`
-  from the stand as from `resolveVarietyTraits`.
-- **Negative:** a deliberately mismatched catalog row cannot silently change realized yield
-  without changing the persisted stand factor.
+## Regression-scenario convention
 
----
-
-## Resolved since prior audit (historical)
-
-The target folder contained **no prior report file** when this audit started; the prompt's
-"Current implementation notes (post-remediation)" are treated as **historical** leads only. Both
-were re-derived from current source (source-verified):
-
-- **VS-02 — resolved.** Prior claim: `plant_field`/`bindRunnableCropWorkOrder` lacked auto-binding
-  with a queue fallback. Current source confirms resolution:
-  `registry-work-order-planting.ts#createPlantingWorkOrder` calls
-  `maybeActivateCropWorkOrder(..., { requireRunnable: true })` (L1661-1663);
-  `registry-work-orders.ts#activateCropWorkOrderCore` routes the no-resource case to
-  `bindRunnableCropWorkOrder` (L2677-2686); `registry-work-order-zones.ts#bindRunnableCropWorkOrder`
-  loops free machines × operators and queues on `phase_capacity` when the fleet is busy,
-  returning `NO_CAPABLE_EQUIPMENT` only when no delivered machine exists (L477-525). Verified;
-  not re-probed at runtime.
-- **VS-01 — partially addressed.** Prior claim: `get_variety_ranking` did not accept a field.
-  Current source confirms the tool now accepts `fieldId`/`field_id` and applies the field's
-  soil-class yield multiplier (`observe.ts` L1599, L1620-1630, L1644-1650). The engine-level
-  ranking still takes no field/destination input and no decision is persisted, so VS-01 remains
-  open at Medium (above). Verified; not re-probed at runtime.
-
-No other historical finding IDs were available to re-check.
+All regressions above are proposed as source-unit tests in the existing suites
+(`tests/unit/engine/input-macro-stockout.test.ts`, `tests/unit/engine/soil-grading.test.ts`,
+`tests/unit/engine/varieties.test.ts`, `tests/unit/tool-schema-parity.test.ts`). None were run in this
+pass (audit constraint: no `bun test`).

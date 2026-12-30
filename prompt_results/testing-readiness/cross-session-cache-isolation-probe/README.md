@@ -1,77 +1,39 @@
-# Cross-session cache-isolation probe - testing-readiness record
+# Testing prompt: The cross-session cache-isolation probe
 
-Prompt: `prompts/testing_prompts/59-cross-session-cache-isolation-probe.md`.
+Audit report for `prompts/testing_prompts/59-cross-session-cache-isolation-probe.md`. Re-derived from current source and fixed-seed runtime probes on 2026-12-29.
 
-Lens: two concurrent seeded sessions must not share module-level caches or memoized
-rollups. Identical seeds must still reproduce identical hashes and different seeds must
-not see a stale cached value. Persona: an operator running two interleaved sessions on
-seeds `1` and `2`; no live model provider was invoked.
+## Verdict
 
-**Verdict: PASS WITH NOTES.** The surfaces the prompt names are isolated: each
-`createSession` call owns a distinct `GridWorld` with its own `RollupCache`, zone
-means are keyed by cache scope plus grid identity, geometry, strip set and dirty
-version, and dirty bumps drop entries instead of serving stale values. Canonical
-hashing is uncached, and the cached serializer is a `WeakMap` under an opt-in
-verification mode. Same-seed runs in one process reproduced identical state hashes
-after a phase tick; seed 2 diverged. One high-severity leak remains: the pending
-zone-commit deltas that `crop-zone-commit` queues are still process-global and are
-drained by any world ticking the same field id (F1). Direct engine callers without a
-`GridWorld` also share a mutable default grid store (F2), and a lens-seed memo is
-unbounded and keyed by seed alone (F3).
+**Pass with findings** — simulation state and cache isolation hold: two concurrent seeded sessions with different seeds have distinct state hashes, distinct grid checksums, distinct roll-up cache scopes, and no cached zone mean crosses between worlds; two same-seed runs reproduce the identical state hash and grid checksum. One live cross-session telemetry leak was runtime-confirmed (`get_grid_status` reads the process-global `lastGridTickStats()`), one latent unscoped delta queue (`queueZoneCommitDelta`) was found in the grid tick, and several low-severity memo/liveness caveats remain.
 
-## Technical result
+- Technical support: 4/4 source anchors resolve; 5/5 prompt verification checks exercised at runtime.
+- Economic/score effect: none observed — roll-up caching is memo-only; state hashes and NAV inputs were byte-identical with cold and warm caches.
 
-- **Grid-world isolation**: `createSession` creates `createGridWorld()` per session
-  (`src/farmbench/runner/dispatcher.ts`, 431); tool context passes
-  `gridWorld`/`rollupCache` (1546-1547). Runtime probe: two worlds had different store
-  objects and rollup scopes (`world-2`, `world-3`).
-- **Rollup memoization**: `src/farmbench/engine/spatial/parallel/rollup-cache.ts#cachedZoneMean`
-  keys on `[scope, gridIdentity:fieldId:geometry, zoneId, layer, strips, version]`
-  (125-170). A mutation cached in world A was not returned in world B; a dirty bump
-  forced a recompute in A.
-- **Dirty invalidation**: `#markRollupDirty` clears entries and bumps the version (79-85);
-  `#notifyZoneCommits` bumps every live cache (210-214) - conservative, never stale.
-- **Registry memoization**: the tool registry is immutable (`src/farmbench/tools/registry.ts`),
-  catalog bundles are frozen and content-fingerprinted (`src/farmbench/catalog/loader.ts`),
-  and the dispatcher's `snapshotCache`/`toolNameCache` live on each `ToolSession`
-  (`src/farmbench/runner/dispatcher.ts`, 304-317, 489-501, 675-694, 1728-1740).
-- **Determinism**: two seed-1 runs ticked once in one process produced the same
-  `stateHash` (`5ac4b658...`); a seed-2 run produced a different one (`e69b87ac...`).
-- **Archives stay comparable**: `src/farmbench/validity/bundles.ts#compareRunArchives`
-  diffs manifests by path/size/hash without executing either run; `identical`
-  additionally requires the same run id and root hash.
+## Evidence summary
 
-## Economic result
+| Check | Result | Evidence class |
+|---|---|---|
+| Grid-world isolation (`cachedZoneMean` keyed by world + grid identity + strips) | Pass | `runtime-probed` |
+| Dirty invalidation (`markRollupDirty` / `notifyZoneCommits` / grid tick bump) | Pass | `runtime-probed` |
+| Registry memoization (catalog + tool schema/arg surface) | Pass with caveat (`SURFACE_CACHE` returns mutable Set) | `runtime-probed` + `source-verified` |
+| Determinism preserved (same seed → identical state hash + checksum) | Pass | `runtime-probed` |
+| No cross-seed leakage | Pass for state/caches; one cross-session telemetry leak | `runtime-probed` |
+| Dispatcher state hashing / canonical hash | Pass (uncached `canonicalHash`, per-session snapshot cache re-verified) | `source-verified` |
+| Archive comparability (`compareRunArchives`) | Pure comparator; no production caller | `source-verified` |
 
-Not a cash metric. The comparability result is that identical seeds reproduce hashes
-and different seeds diverge, so leaderboard comparisons are not contaminated by memo
-caches. F1 is the exception with scoring relevance: a leaked zone delta changes a
-session's raster N/P/K/pH/spray deposit, which reaches NAV through grid quality, so
-two concurrent sessions could score each other's field work.
+## Files
 
-## Documents
+- [01-grid-world-and-rollup-cache.md](01-grid-world-and-rollup-cache.md) — roll-up cache keying, grid-world isolation and dirty invalidation.
+- [02-process-global-maps.md](02-process-global-maps.md) — process-global maps and per-session scoping (includes the `lastGridTickStats()` leak and unscoped delta queue).
+- [03-determinism-and-archives.md](03-determinism-and-archives.md) — dispatcher/canonical hashing, determinism and archive comparison.
+- [04-registry-memoization.md](04-registry-memoization.md) — catalog and tool-schema memoization.
+- [05-cross-seed-leakage.md](05-cross-seed-leakage.md) — cross-seed versus cross-session observations.
+- [verification.md](verification.md) — source-anchor checks and probe transcripts.
+- [findings-and-fixes.md](findings-and-fixes.md) — findings ranked by severity with file/symbol-level fixes.
 
-| # | Cache surface | Document | Headline |
-|---|---|---|---|
-| 1 | Grid world and rollup cache | [01-grid-world-and-rollup-cache.md](01-grid-world-and-rollup-cache.md) | Per-session world and scope; identity+version key; dirty invalidation. |
-| 2 | Process-global maps | [02-process-global-maps.md](02-process-global-maps.md) | Pending zone deltas leak across worlds; default store keyed by seed only. |
-| 3 | Determinism and archives | [03-determinism-and-archives.md](03-determinism-and-archives.md) | Memo-only caches; same-seed hash equality; archive comparison. |
+## Method
 
-## Evidence labels
+- Probes used fixed seeds `1` and `2`, both `zonesEnabled: true, gridEnabled: true`, advancing four phases per session unless stated otherwise. No live model provider was invoked.
+- Evidence classes: `runtime-probed` where a command in [verification.md](verification.md) produced the recorded values; `source-verified` where only code inspection applies.
+- Probe scripts lived under `/tmp/`; no `src/`, `tests/`, catalog, config or `lat.md/` file was modified.
 
-- **source-verified** - `src/farmbench/engine/spatial/grid-tick.ts`,
-  `src/farmbench/engine/spatial/parallel/rollup-cache.ts`,
-  `src/farmbench/engine/crop-zone-commit.ts`,
-  `src/farmbench/runner/dispatcher.ts`, `src/farmbench/core/canonical.ts`,
-  `src/farmbench/core/rng.ts`, `src/farmbench/runner/scenario-library.ts`,
-  `src/farmbench/validity/bundles.ts`.
-- **runtime-probed** - `/tmp/opencode/cache-isolation-probe.ts` and
-  `/tmp/opencode/determinism-probe.ts` against the current source. See
-  [verification.md](verification.md).
-- **committed-artifact** - `lat.md/spatial-internals.md`,
-  `lat.md/spatial-realism.md#Parallel determinism and caching`,
-  `lat.md/design-decisions.md#Immutable state` and `#Resource discipline`,
-  `lat.md/runner-internals.md#Observation and result caching`,
-  `lat.md/validity.md`, root `README.md`.
-
-See [findings-and-fixes.md](findings-and-fixes.md).

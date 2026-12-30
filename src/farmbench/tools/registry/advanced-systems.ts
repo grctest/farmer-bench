@@ -6,6 +6,18 @@ import {
   recordBuyerSale,
 } from '../../engine/buyer-standing.ts';
 import {
+  AMES_ANCHOR,
+  amesAnchorGapForSeason,
+  amesPrecipitationAnchorGapForSeason,
+  amesPrecipitationAnchorGapMm,
+  DEFAULT_ENABLED_EXTREME_PACK,
+  extremeAnnualProbability,
+  extremeSeverityMidpoint,
+  LIVE_NORMAL_ANNUAL_PRECIP_MM,
+  meteorologicalSeasonForMonth,
+  weatherRegimeForClimateKind,
+} from '../../engine/calibrated-weather.ts';
+import {
   competitorArenaSummary,
   publicCompetitorRows,
 } from '../../engine/competitor-arena.ts';
@@ -24,11 +36,18 @@ import {
   ecosystemFieldPracticeEligible,
   ecosystemNavCents,
   ecosystemPendingClawbackCents,
+  ecosystemPracticeEligible,
   ecosystemSettlementCents,
   ecosystemSettlementMarker,
   ecosystemSettlementOnceKey,
   verifyEcosystemCreditsFromState,
 } from '../../engine/ecosystem-markets.ts';
+import {
+  activeHazardCount,
+  compoundEventFactor,
+  DISASTER_CAMPAIGN_ARMING_COST_CENTS,
+  isEventActive,
+} from '../../engine/events.ts';
 import {
   createFieldZones,
   describeFieldZones,
@@ -90,6 +109,7 @@ import {
   submitNegotiationOffer,
   withdrawNegotiationSession,
 } from '../../engine/negotiation.ts';
+import { seasonToDatePrecipMm } from '../../engine/observe-views.ts';
 import {
   type OptionExpirySeries,
   openOptionPosition,
@@ -111,12 +131,29 @@ import {
   getReputationScore,
   landlordReputationKey,
 } from '../../engine/reputation.ts';
+import { variableRegimeEnabledFor } from '../../engine/run-config.ts';
 import { computeNav } from '../../engine/scoring.ts';
 import type {
   EcosystemMarketRecordState,
   FarmState,
   OptionsPositionState,
 } from '../../engine/state/types.ts';
+import {
+  activeCompoundDisasters,
+  advanceClimateState,
+  COMPOUND_DISASTER_CAMPAIGNS,
+  climateRegimeForYear,
+  compoundDisasterSchedule,
+  HEAT_SPIKE_MAX_UPLIFT_C,
+  HEAT_SPIKE_MIN_UPLIFT_C,
+  HEAT_SPIKE_PROBABILITY,
+  heatSpikeProbabilityForRegime,
+  heatSpikeUpliftForDay,
+  REGIME_ET0_MULTIPLIER,
+  REGIME_SOLAR_WIND,
+  weatherMonthForRunDay,
+  wetStateForDay,
+} from '../../engine/weather.ts';
 import {
   type CompetitorArena,
   type CompetitorFarm,
@@ -2142,29 +2179,23 @@ const enrollEcosystemTool: OrderedToolDefinition = {
           },
         };
       }
-      const loggedActions = Array.isArray(input['loggedActions'])
-        ? (input['loggedActions'] as unknown[]).filter(
-            (action): action is string => typeof action === 'string',
-          )
-        : [];
-      const eligibility = ecosystemFieldPracticeEligible(state, {
-        fieldId,
-        acres,
-        practice,
-        loggedActions,
-      });
-      const fieldReasons = eligibility.reasons.filter((reason) =>
-        ['no_field', 'unknown_field'].includes(reason),
-      );
-      if (fieldReasons.length > 0) {
+      if (
+        !ecosystemPracticeEligible(
+          program,
+          stringArg(input, 'cropId'),
+          practice,
+        )
+      ) {
         return {
           state,
-          code: 'FIELD_PRACTICE_INELIGIBLE',
-          data: { fieldId, reasons: eligibility.reasons },
+          code: 'VALIDATION_ERROR',
+          data: {
+            programId,
+            practice,
+            reason: 'practice is not eligible for this crop and programme',
+          },
         };
       }
-      const records = state.ecosystemMarkets?.records ?? [];
-      const requestedRecordId = stringArg(input, 'recordId');
       const crpConflict = crpConservationConflict(
         state,
         fieldId,
@@ -2181,6 +2212,33 @@ const enrollEcosystemTool: OrderedToolDefinition = {
           },
         };
       }
+      const loggedActions = Array.isArray(input['loggedActions'])
+        ? (input['loggedActions'] as unknown[]).filter(
+            (action): action is string => typeof action === 'string',
+          )
+        : [];
+      const eligibility = ecosystemFieldPracticeEligible(state, {
+        fieldId,
+        acres,
+        practice,
+        loggedActions,
+      });
+      // A catalog-term enrollment cannot pay the registry fee for a claim the
+      // field cannot support: block acreage and missing practice up front.
+      if (!eligibility.ok) {
+        return {
+          state,
+          code: 'FIELD_PRACTICE_INELIGIBLE',
+          data: {
+            fieldId,
+            reasons: eligibility.reasons,
+            enablingTool: 'plant_field',
+            evidenceTool: 'file_log_entry',
+          },
+        };
+      }
+      const records = state.ecosystemMarkets?.records ?? [];
+      const requestedRecordId = stringArg(input, 'recordId');
       // One shared enrollment authority: the season path and this annual tool
       // must refuse the same duplicate/conflicting practices.
       const guards = ecosystemEnrollmentGuards(
@@ -2276,7 +2334,6 @@ const enrollEcosystemTool: OrderedToolDefinition = {
         data: {
           record,
           feeCents,
-          ...(eligibility.ok ? {} : { pendingEvidence: eligibility.reasons }),
           ...(requestedRecordId === '' && loggedActions.length === 0
             ? {}
             : {
@@ -2386,6 +2443,9 @@ const verifyEcosystemTool: OrderedToolDefinition = {
           record: verified,
           accepted: outcome.accepted,
           reasons: outcome.reasons,
+          ...(outcome.accepted && verified.status === 'verified'
+            ? {}
+            : { enablingTool: 'plant_field', evidenceTool: 'file_log_entry' }),
         },
       };
     },
@@ -3011,24 +3071,357 @@ const climateTool: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Report the active multi-year climate regime, bounded history, last update and matching catalog definition. Returns an empty regime when the run is still in neutral year zero.',
-    invoke: (state: FarmState, _args, context) => {
+      'Report the active multi-year climate regime, bounded history, last update and matching catalog definition. Before the first climate tick, year zero resolves a real catalog-backed regime from the run seed.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        includeHistory: { type: 'boolean' },
+        includeDefinition: { type: 'boolean' },
+      },
+    },
+    invoke: (state: FarmState, args, context) => {
+      const rawArgs =
+        typeof args === 'object' && args !== null
+          ? (args as Record<string, unknown>)
+          : {};
+      const includeHistory = rawArgs.includeHistory !== false;
+      const includeDefinition = rawArgs.includeDefinition !== false;
       const active = state.climate?.regime;
+      const previewSeed =
+        context?.seed ?? state.runConfig?.weatherSeed ?? 'farmbench';
+      const previewRegime =
+        active ??
+        advanceClimateState(
+          state.climate,
+          state.clock,
+          previewSeed,
+          context?.catalog?.climate,
+        )?.regime;
       const definition =
-        active === undefined
+        previewRegime === undefined
           ? undefined
           : context?.catalog?.climate?.regimes.find(
-              (regime) => regime.id === active.regimeId,
+              (regime) => regime.id === previewRegime.regimeId,
             );
+      // Pre-season drought risk: the catalog climate regimes and event catalog
+      // carry the probabilities an agent needs to size drought exposure before
+      // planting, so they are published alongside the active regime.
+      const droughtRegimeProbability =
+        context?.catalog?.climate?.regimes
+          .filter((regime) => regime.kind === 'drought')
+          .reduce((total, regime) => total + regime.annual_probability, 0) ??
+        null;
+      const droughtEvent = context?.catalog?.events?.events.find(
+        (event) => event.id === 'drought',
+      );
+      const severeDroughtEvent = context?.catalog?.events?.events.find(
+        (event) => event.id === 'severe_drought',
+      );
+      const severeDroughtBand =
+        severeDroughtEvent === undefined
+          ? null
+          : {
+              eventId: severeDroughtEvent.id,
+              annualProbability:
+                severeDroughtEvent.annual_probability ??
+                extremeAnnualProbability('severe_drought'),
+              durationTicks: severeDroughtEvent.duration_ticks,
+              yieldLossMidpoint: (() => {
+                try {
+                  return extremeSeverityMidpoint('severe_drought', 'yieldLoss');
+                } catch {
+                  return null;
+                }
+              })(),
+            };
+      const eventOutlook = [
+        ...(droughtEvent === undefined
+          ? []
+          : [
+              {
+                eventId: droughtEvent.id,
+                name: droughtEvent.name,
+                annualProbability: droughtEvent.annual_probability,
+                durationTicks: droughtEvent.duration_ticks,
+                severity: droughtEvent.severity,
+                active: isEventActive(
+                  state.events,
+                  'drought',
+                  state.clock.ticks,
+                ),
+              },
+            ]),
+        ...(severeDroughtEvent === undefined
+          ? []
+          : [
+              {
+                eventId: severeDroughtEvent.id,
+                name: severeDroughtEvent.name,
+                annualProbability: severeDroughtEvent.annual_probability,
+                durationTicks: severeDroughtEvent.duration_ticks,
+                severity: severeDroughtEvent.severity,
+                active: isEventActive(
+                  state.events,
+                  'severe_drought',
+                  state.clock.ticks,
+                ),
+              },
+            ]),
+      ];
+      const campaign = state.runConfig?.activeDisasterCampaign;
+      const disasterCampaign =
+        campaign === undefined
+          ? {
+              active: false,
+              availableCampaigns: Object.keys(COMPOUND_DISASTER_CAMPAIGNS),
+              retainerCents: DISASTER_CAMPAIGN_ARMING_COST_CENTS,
+              enablingTool: 'arm_disaster_campaign',
+            }
+          : (() => {
+              const schedule = compoundDisasterSchedule(
+                campaign.campaignId,
+                campaign.startDay,
+              );
+              const activeStages = activeCompoundDisasters(
+                campaign.campaignId,
+                campaign.startDay,
+                state.clock.day,
+              );
+              const lastStep = schedule[schedule.length - 1];
+              const finished =
+                lastStep !== undefined && state.clock.day > lastStep.endDay;
+              const hazards = activeHazardCount(
+                state,
+                activeStages,
+                campaign.campaignId,
+              );
+              return {
+                active: !finished,
+                finished,
+                campaignId: campaign.campaignId,
+                startDay: campaign.startDay,
+                schedule,
+                activeStages,
+                activeHazardCount: hazards,
+                compoundFactor: compoundEventFactor(hazards),
+                retainerCents: DISASTER_CAMPAIGN_ARMING_COST_CENTS,
+                enablingTool: finished
+                  ? 'arm_disaster_campaign'
+                  : 'respond_to_incident',
+              };
+            })();
+      const effectiveShifts =
+        previewRegime === undefined
+          ? null
+          : (() => {
+              const severity = Math.max(
+                0,
+                Math.min(1, previewRegime.severity ?? 1),
+              );
+              const solarWind =
+                REGIME_SOLAR_WIND[previewRegime.kind] ??
+                REGIME_SOLAR_WIND.neutral;
+              return {
+                precipitationMultiplier:
+                  1 +
+                  ((previewRegime.precipitationMultiplier ?? 1) - 1) * severity,
+                temperatureDeltaC:
+                  (previewRegime.temperatureDeltaC ?? 0) * severity,
+                growingSeasonShiftDays:
+                  previewRegime.growingSeasonShiftDays ?? 0,
+                solarMultiplier: 1 + (solarWind.solarMultiplier - 1) * severity,
+                windMultiplier: 1 + (solarWind.windMultiplier - 1) * severity,
+                et0Multiplier:
+                  1 +
+                  ((REGIME_ET0_MULTIPLIER[previewRegime.kind] ?? 1) - 1) *
+                    severity,
+              };
+            })();
+      const climateCatalog = context?.catalog?.climate;
+      const regimeProbabilities = (climateCatalog?.regimes ?? []).map(
+        (regime) => ({
+          kind: regime.kind,
+          annualProbability: regime.annual_probability,
+        }),
+      );
+      const outlook =
+        previewRegime === undefined
+          ? null
+          : {
+              expectedRemainingYears: Math.max(
+                0,
+                previewRegime.endsYearIndex - state.clock.yearIndex + 1,
+              ),
+              endsYearIndex: previewRegime.endsYearIndex,
+              nextYearCandidate: climateRegimeForYear(
+                previewSeed,
+                state.clock.yearIndex + 1,
+                climateCatalog,
+                variableRegimeEnabledFor(state.runConfig),
+              ),
+              regimeProbabilities,
+            };
+      const planning =
+        previewRegime === undefined
+          ? null
+          : {
+              kind: previewRegime.kind,
+              waterDemand:
+                previewRegime.kind === 'drought' ||
+                previewRegime.kind === 'heat'
+                  ? 'elevated'
+                  : previewRegime.kind === 'wet' ||
+                      previewRegime.kind === 'cool'
+                    ? 'reduced'
+                    : 'normal',
+              heatRisk:
+                previewRegime.kind === 'heat'
+                  ? 'elevated'
+                  : previewRegime.kind === 'cool'
+                    ? 'reduced'
+                    : 'normal',
+              growingSeasonShiftDays: previewRegime.growingSeasonShiftDays ?? 0,
+              notes: [
+                previewRegime.kind === 'drought'
+                  ? 'Drought: favour drought-tolerant crops, pre-size irrigation and conserve soil water.'
+                  : previewRegime.kind === 'wet'
+                    ? 'Wet: check drainage and trafficability before field work; disease pressure is elevated.'
+                    : previewRegime.kind === 'heat'
+                      ? 'Heat: favour heat-tolerant or early-maturing crops and protect flowering stages.'
+                      : previewRegime.kind === 'cool'
+                        ? 'Cool: use longer-season crops; frost risk and delayed maturity are elevated.'
+                        : 'Neutral: plan against the long-run catalog baseline.',
+              ],
+            };
+      // Season-to-date realized precipitation and calibrated spell structure:
+      // one surface so the agent can compare rain against its basis and plan
+      // the next week around the Markov wet/dry sequence.
+      const weatherRegime = weatherRegimeForClimateKind(previewRegime?.kind);
+      const today = state.clock.day;
+      const seasonPrecip = seasonToDatePrecipMm(
+        state,
+        previewSeed,
+        climateCatalog,
+      );
+      const currentWetState = wetStateForDay(previewSeed, today, weatherRegime);
+      const spellToDate = (() => {
+        let wetDays = 0;
+        let wetRun = 0;
+        let dryRun = 0;
+        let longestWetSpell = 0;
+        let longestDrySpell = 0;
+        for (let day = 1; day <= today; day += 1) {
+          const stateForDay = wetStateForDay(previewSeed, day, weatherRegime);
+          if (stateForDay.wet) {
+            wetDays += 1;
+            wetRun += 1;
+            dryRun = 0;
+            longestWetSpell = Math.max(longestWetSpell, wetRun);
+          } else {
+            wetRun = 0;
+            dryRun += 1;
+            longestDrySpell = Math.max(longestDrySpell, dryRun);
+          }
+        }
+        return {
+          wetDaysToDate: wetDays,
+          dryDaysToDate: today - wetDays,
+          longestWetSpellDays: longestWetSpell,
+          wettestDrySpellDays: longestDrySpell,
+          currentWetStreakDays: currentWetState.wetStreakDays,
+          currentDryStreakDays: currentWetState.dryStreakDays,
+          pWetTomorrow: currentWetState.pWetTomorrow,
+        };
+      })();
+      const spellForecast = Array.from(
+        { length: Math.max(0, Math.min(7, 365 - today)) },
+        (_unused, index) => {
+          const day = today + index + 1;
+          const forecastState = wetStateForDay(previewSeed, day, weatherRegime);
+          return {
+            day,
+            isWetDay: forecastState.wet,
+            pWetTomorrow: forecastState.pWetTomorrow,
+            wetStreakDays: forecastState.wetStreakDays,
+            dryStreakDays: forecastState.dryStreakDays,
+            meteorologicalSeason: forecastState.season,
+          };
+        },
+      );
+      const seasonSummary = {
+        day: today,
+        seasonToDatePrecipMm: seasonPrecip,
+        seasonAnchorGapMm: amesPrecipitationAnchorGapForSeason(
+          seasonPrecip,
+          today,
+        ),
+        amesAnchorGapMm: amesAnchorGapForSeason(seasonPrecip, today),
+        anchorBasis: 'live-normal-805mm' as const,
+        liveNormalAnnualPrecipMm: LIVE_NORMAL_ANNUAL_PRECIP_MM,
+        amesAnchorAnnualPrecipMm: AMES_ANCHOR.annualPrecipitationMm,
+        anchorOffsetMm: amesPrecipitationAnchorGapMm(),
+        currentMeteorologicalSeason: meteorologicalSeasonForMonth(
+          weatherMonthForRunDay(today),
+        ),
+        regimeEndsDay: previewRegime?.endsDay ?? null,
+        regimeEndsYearIndex: previewRegime?.endsYearIndex ?? null,
+        precipitationMultiplier:
+          previewRegime?.precipitationMultiplier ??
+          definition?.precipitation_multiplier ??
+          null,
+        ...spellToDate,
+        spellForecast,
+      };
       return {
         state,
         code: 'OK',
         data: {
-          regime: active ?? null,
-          history: state.climate?.history ?? [],
-          definition: definition ?? null,
+          regime: previewRegime ?? null,
+          effectiveShifts,
+          outlook,
+          planning,
+          seasonSummary,
+          enabledExtremePack:
+            state.climate?.enabledExtremePack ??
+            state.runConfig?.enabledExtremePack ??
+            DEFAULT_ENABLED_EXTREME_PACK,
+          history: includeHistory ? (state.climate?.history ?? []) : [],
+          definition: includeDefinition ? (definition ?? null) : null,
           lastUpdateYearIndex: state.climate?.lastUpdateYearIndex,
           lastUpdateDay: state.climate?.lastUpdateDay,
+          regimeBasis:
+            active === undefined && previewRegime !== undefined
+              ? 'resolved from seed before the first climate tick'
+              : 'persisted climate state',
+          spikeProbabilityBand: {
+            probabilityPct: Math.round(HEAT_SPIKE_PROBABILITY * 100),
+            minUpliftC: HEAT_SPIKE_MIN_UPLIFT_C,
+            maxUpliftC: HEAT_SPIKE_MAX_UPLIFT_C,
+            activeMonths: [6, 7, 8],
+            basis:
+              'weather.ts#applyClimateRegime / weather.ts#applyClimateRegimeState seeded heat-spike draw for crop-year months 6-8 (dailyWeather is the base draw)',
+            enablingTool: 'get_weather_forecast',
+            regimeKind: previewRegime?.kind ?? 'neutral',
+            regimeProbabilityPct: Math.round(
+              heatSpikeProbabilityForRegime(previewRegime?.kind ?? 'neutral') *
+                100,
+            ),
+            todayUpliftC: heatSpikeUpliftForDay(
+              previewSeed,
+              state.clock.day,
+              previewRegime?.kind ?? 'neutral',
+              state.climate?.heatSpikeEnabled !== false,
+            ),
+            heatSpikeEnabled: state.climate?.heatSpikeEnabled !== false,
+          },
+          regimeProbability: definition?.annual_probability ?? null,
+          droughtOutlook: {
+            regimeProbability: droughtRegimeProbability,
+            eventOutlook,
+            severeDroughtBand,
+          },
+          disasterCampaign,
         },
       };
     },

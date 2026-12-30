@@ -1,51 +1,50 @@
 # Gate 8 — Valued and refused correctly
 
-**Gate verdict: Partially functional.** Grade truth is shared through `persistedFlowerSaleGrade` at most outlets and caller labels cannot lift a cull, but three valuation/refusal seams are inconsistent: `sell_direct` ignores `flowerLotHoldingFailed` (F16) and the seeded demand cap (F17), and lot book value is not prorated on a partial settlement (F5).
+**Verdict: Partially functional** (source-verified).
 
 ## Trace tuple
 
-| Field | Value |
+| Element | Evidence |
 |---|---|
-| Public tool / action & schema | `settle_florist_demand`, `sell_direct channel=florist_direct|flower_cull`, `sell_spot`, `sell_product`, `donate`/feed/compost/insurance paths if registered, `disposeFlowerLot`. |
-| Registration / availability | `diversificationToolEntries:597` (136.6, M/A/E), `marketChannelsToolEntries#sell_direct:466`, spot/elevator tools with `cropSaleRedirectFor` unit-aware redirects. |
-| Handler | `settleFloristDemand` (`flower-enterprise.ts:470`), `directSaleEffectiveGrade` (`market-channels.ts:169`), `settledLotPriceCents` (`market-sale-paths.ts:476`), `disposeRefusedLotForForcedSale` (`market-channels.ts:209`), `flowerLotMassPathRefusal` (`flower-enterprise.ts:61`). |
-| Engine mutation | Lot removal or relabel, `cash`/`crop_sales`/`losses` postings, `settlements[]` append. |
-| Scheduler / Night caller | Sale handlers are dispatcher-owned; Night `advanceFlowerEnterpriseNight` reports the settled amount. |
-| Persisted state | `lot.grade`, `lot.storageQuality.flowerQuality`, `storageStructureId`, `settlements[]`, ledger postings. |
-| Observation / alert | `flowerEnterpriseObservation.gradeLadder` (haircuts 0/8/22/65 % from `GRADE_DISCOUNTS`), `get_flower_enterprise_budget`, refusal codes with enabling tools. |
-| Recovery action | Accepted cull sale or paid disposal. |
-| Buyer / disposal gate | accepted grades per markets.json, demand cap, cooler serviceability, mass-path refusal. |
-| Ledger / NAV | `settledLotPriceCents` grade haircut then `min(book, quote)` cap; disposal posts `losses`. |
-| Evidence | **source-verified**; **committed-artifact** for `lat.md/flowers.md:53-61`, `markets.json:101-130`. |
+| Public tool / action and schema | `settle_florist_demand`, `sell_direct` (`florist_direct`, `flower_cull`), `sell_product` (redirect only), `process_harvest_lot`, `donate`, forced sale |
+| Registration / availability predicate | `sell_direct` requires a `direct`/`contract` channel carrying the crop; `settle_florist_demand` requires the crop id in `FLOWER_CROP_IDS` |
+| Handler | `market-channels.ts` `sell_direct` invoke; `flower-enterprise.ts#settleFloristDemand` |
+| Engine mutation | Inventory consumed; `flowerDemand.settlements[]` appended; cash posting |
+| Scheduler / Night caller | None at sale; settlement notice next Night |
+| Persisted state | `inventory[].grade`, `storageQuality.flowerQuality.grade`, `storageStructureId`, `quantity`, `flowerDemand.settlements[]` |
+| Observation / alert | `FLOWER_SETTLEMENT` notice; refusal codes `QUALITY_REFUSED`, `UNACCEPTED_GRADE`, `COOLING_REQUIRED`, `CAPACITY_EXCEEDED` |
+| Recovery action | `disposeFlowerLot` at 25 c/bunch |
+| Buyer / disposal gate | `markets.json` `florist_direct.accepted_grades = florist_a/b/c`; `flower_cull.accepted_grades = cull`; `settleFloristDemand` refuses `cull` |
+| Ledger / NAV settlement | `cash` debit / `crop_sales` credit in both routes; `losses` debit in disposal |
+| Exact source symbol | `persistedFlowerSaleGrade` (`flower-quality.ts`), `GRADE_DISCOUNTS` (`grade-discounts.ts`), `settledLotPriceCents` (`market-sale-paths.ts:645`), `flowerLotHoldingFailed` (`infrastructure-assets.ts:612`) |
+| Evidence class | `source-verified` + `committed-artifact` |
 
-## Grade → price → cash path
+## Grade truth and refusal
 
-1. **Harvest grade** — `evaluateFlowerQuality` → `flowerHarvestGrade` assigns `florist_a/b/c/cull` at stress 88/72/50 (`flower-quality.ts:76-79`); stored on `lot.grade` and `storageQuality.flowerQuality` (`crop-quality.ts:940-959`, `crop-completion.ts:1600`).
-2. **Night decay** — `advanceFlowerQuality` cascades the grade down (never up) and stamps `lot.grade` (`crop-quality.ts:1352`).
-3. **Sale-grade authority** — `persistedFlowerSaleGrade` reads `lot.grade` if it is a valid flower grade, else the snapshot, else `cull` (`flower-quality.ts:235-249`). Both `settleFloristDemand` (`flower-enterprise.ts:524`) and `directSaleEffectiveGrade`/`finishedGoodSaleGrade` (`market-channels.ts:148-199`) use it.
-4. **Price** — `settledLotPriceCents` applies `GRADE_DISCOUNTS` (0 / 0.08 / 0.22 / 0.65) to the market quote via `qualityAdjustedPriceCents` and caps payable by lot book value (`market-sale-paths.ts:572-575,694-708`). A `cull` lot therefore never earns premium cash; the florist path refuses it outright (`flower-enterprise.ts:535-537`).
-5. **Cash** — `settleFloristDemand` posts `cash` debit / `crop_sales` credit once (`flower-enterprise.ts:614-633`); `sell_direct` posts through its own settlement path keyed by channel/crop/day (`market-channels.ts:938-945`).
+- The sale grade is the **worst** of the stamped `lot.grade` and
+  `storageQuality.flowerQuality.grade` (`persistedFlowerSaleGrade`); a caller
+  `grade` argument is ignored by both routes (`ignoredArgs` reported).
+- `flowerLotHoldingFailed(state, lot)` forces `cull` when the stamped cooler is
+  missing, unserviceable or failed, for both routes.
+- Grade haircuts: `florist_a 0`, `florist_b 0.08`, `florist_c 0.22`, `cull 0.65`
+  (`GRADE_DISCOUNTS`); `cull` is excluded from `florist_direct` and refused by
+  `settle_florist_demand`.
+- A cull lot can only leave via `flower_cull` (−60 %) or `disposeFlowerLot`.
+  `process_harvest_lot`, `donate` and the forced-sale handler all call
+  `disposeFlowerLot` for a flower cull lot — no cash is minted.
+- `sell_product` redirects flower bunches to `sell_direct`; a bushel-only outlet
+  refuses them via `bushelOnlyLotBlock` (`FLOWER_BUNCH_ONLY`), and the
+  `sell_direct` handler rejects a flower lot offered under a non-flower crop
+  label (`UNIT_MISMATCH`).
 
-## Bypass attempts and outcomes
+## Defects
 
-| Attempt | Result | Source |
-|---|---|---|
-| Relabel cull to `florist_a` at `settle_florist_demand` | Caller grade not read; `persistedFlowerSaleGrade` wins; cull → `QUALITY_REFUSED` | `flower-enterprise.ts:523-537` |
-| Relabel cull at `sell_direct channel=florist_direct` | `directSaleEffectiveGrade` returns persisted grade; accepted Grades exclude cull → `UNACCEPTED_GRADE` then paid disposal | `market-channels.ts:169-199,763-795` |
-| Split a cull lot and sell halves | Both halves carry the same grade/snapshot; no premium mint; disposal cost per bunch | `flower-enterprise.ts:680-745` |
-| Donation / feed / compost / insurance / forced sale of a cull lot | `flowerLotMassPathRefusal` returns `FLOWER_BUNCH_ONLY`; forced-sale branch calls `disposeFlowerLot`, posts `losses`, no cash mint | `flower-enterprise.ts:61-85`, `market-channels.ts:209-245` |
-| Second florist settlement same day | `ALREADY_SETTLED` on `${Y}:${crop}:${day}` | `flower-enterprise.ts:496-500` |
-| Exceed demand cap in `settle_florist_demand` | `CAPACITY_EXCEEDED` | `:508-510` |
-| Supply caller price/headroom/capacity | keys echoed in `ignoredArgs` | `diversification.ts:619-625` |
-| Sell above demand cap via `sell_direct channel=florist_direct` | **Succeeds** — only channel `daily_capacity_units` (2,400) applies; no `flowerDemandHeadroom` read anywhere in `market-channels.ts`. **F17 (High)** | `market-channels.ts:938-957`, grep: no headroom caller |
-| Sell a lot stamped to a **failed** cooler at premium via `sell_direct` | **Succeeds** at pre-failure grade; only `flowerCoolingGate` (serviceable cooler exists) is checked, not `flowerLotHoldingFailed` on the lot. **F16 (High)** | `market-channels.ts:799-814` vs `flower-enterprise.ts:523-524` |
-| Partial florist settlement then hold the remainder | Remainder relabelled `cull` but retains full `valueCents` — NAV double count. **F5 (High)** | `flower-enterprise.ts:583-613` |
-
-## Per-entity verdict (gate 8)
-
-| Entity | Valuation/refusal verdict |
-|---|---|
-| Crop | Grade derived from state, monotone, canonical haircuts; heat term dead but indirect effect retained (F19). |
-| Stand | Counter-derived cut number and grade stay state-derived. |
-| Bunch lot | Grade truth shared at most outlets; failed-cooler truth not shared (F16). |
-| Florist outlet | Anti-laundering strong; demand cap and holding truth bypassable via second registered outlet (F16/F17); partial-settlement value error (F5). |
+- **Demand cap bypass (F-03):** `sell_direct channel=florist_direct` does not
+  consult `flowerDemandHeadroom`, so the seeded annual cap is optional.
+- **Price parity (F-04):** `settle_florist_demand` caps at the
+  labour-discounted book value (≈433 c/bunch for a 1-acre `florist_a` lot) while
+  `sell_direct` pays the 18 % channel premium without a book cap (≈767 c/bunch),
+  so the same lot has two different prices.
+- **Partial settlement quirk (F-11):** a partial `settle_florist_demand` rewrites
+  the leftover of the taken lot to `cull` even though it is still inside vase
+  life.

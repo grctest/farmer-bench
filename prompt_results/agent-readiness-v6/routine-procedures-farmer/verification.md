@@ -1,64 +1,97 @@
-# Verification record — routine-procedures farmer
+# Verification
 
-## What this audit did
+Static re-verification on **2026-12-29** against the current `src/` and
+`lat.md/` tree. No runtime probe was run (no operator authorisation), and no
+`bun test`, full check chain, or live model provider was invoked.
 
-Source-first static verification of the current `/workspace/farmer-bench` tree. Findings were formed from current source and docs before consulting any prior readiness/sales/environmental report; the only prior leads used were the RP ids and "resolved/still-open" notes embedded in the prompt itself, treated as **historical** and re-verified.
+## Run parameters recorded for the evidence
 
-## Operator constraints honored
-
-| Constraint | Status |
+| Field | Value |
 |---|---|
-| No `bun test`, `npm test`, test harness, CI or full check chain | Honored — no test command run |
-| No subagents / nested helper agents | Honored — all work done in this session |
-| No live model provider / LLM API | Honored |
-| No source, test, catalog, config or `lat.md/` modification | Honored — only the ten report markdown files in the target folder were written |
-| Fixed-seed dispatcher probe | **Skipped** (no explicit operator authorization); runtime behavior not re-probed |
-| Write only to `prompt_results/agent-readiness-v6/routine-procedures-farmer/` | Honored |
+| Seed | Not re-probed; illustrative `--seed 1` only |
+| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`) |
+| Livestock detail | `individual` default (standard `herd` also valid) |
+| Opening scenario | `buildStartingState` (`src/farmbench/engine/scenario.ts`): `H-001` `layer` 60 head |
+| Horizon | 365 days × 4 phases = 1,460 ticks |
+| Runtime probe | Not run |
 
-## Docs read (all non-test Markdown directly under `lat.md/`, plus root files)
+## Evidence classes
 
-Read in full this session: `lat.md/livestock-systems.md`, `livestock.md`, `community-welfare.md`, `machinery-labor.md`, `compliance-trade.md`, `finance.md`, `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `state-seams.md`, `invariants.md`, `simulation.md`, `scoring.md`, `lat.md`, `provenance-integrity.md`, plus root `README.md` and `CHANGELOG.md`. Directory listing of `lat.md/` confirmed the remaining non-test docs exist; excluded `lat.md/tests/**` and `lat.md/.cache/**` per the prompt, and read no `plans/` or `deferred/` material. Design-doc claims are labelled **source-verified** (docs) or **committed-artifact** where a dated claim was corroborated by code; no doc claim was treated as runtime proof.
-
-## Source symbols inspected (current owner, not older aggregates)
-
-| Area | Symbols |
+| Class | Used for |
 |---|---|
-| Registry / dispatch | `tools/registry.ts#TOOL_REGISTRY,TOOL_BY_NAME,providerVisibleTools,availableToolsForState,exportToolSchemas,fallbackInputSchema,withRequiredArgs,LIVESTOCK_ONLY_TOOLS`; `tools/registry-types.ts#TOOL_ARG_ALIASES,normalizeToolArgKeys`; `tools/input-schema-fallbacks.ts#fallbackArgKeysFor,toolArgSchema,V6_MANAGE_LIVESTOCK_ACTION_KEYS,ALL_TOOL_ARG_KEYS`; `runner/dispatcher.ts#invokeTool,invokeToolCore`; `runner/tool-validation.ts#validateToolArgs` |
-| Tool surface | `tools/livestock/livestock.ts#livestockToolEntries,livestockGuide`; `tools/livestock/registry-livestock.ts#manageLivestock,MANAGE_LIVESTOCK_ACTIONS,LIVESTOCK_ACTION_HANDLERS,cullQuoteForHerd,sellLivestock`; `tools/livestock/registry-livestock-husbandry.ts#routineProcedureHusbandry,HUSBANDRY_ACTION_HANDLERS,pregnancyCheckLivestock,assistBirthLivestock,treatLivestock`; `tools/livestock/lifecycle-verbs.ts#LIFECYCLE_VERB_GUIDE`; `tools/registry/foundation.ts#PLACEHOLDER_TOOLS,herdStatus`; `tools/registry/animal-care.ts#animalCareToolEntries(get_welfare_report),issue_vet_script`; `tools/registry/observe.ts#observeToolEntries(get_observation)`; `tools/registry/workforce.ts#workforceToolEntries`; `tools/registry/labor-training.ts#laborTrainingToolEntries(train_worker)` |
-| Engine | `engine/routine-husbandry.ts#ROUTINE_PROCEDURES,procedureAllowsSpecies,OWNER_ROUTINE_SKILL,routineOperatorSkill,stockOperatorQualified,routineProcedureQualified,MAX_PROCEDURES_PER_HERD,COMPLICATION_WITHDRAWAL_DAYS,husbandryProcedureScore,isRoutineProcedure,applyRoutineProcedure`; `core/rng.ts#RNG_STREAMS` |
-| Workforce | `engine/workforce.ts#WORKER_SPECIALTIES,setWorkerSpecialty,certExamPassProbability,attemptCertification` |
-| Health / welfare / sale | `engine/livestock-health.ts#recordTreatment,withdrawalTicksRemaining,isWithdrawalComplete,checkLivestockSaleAllowed`; `engine/livestock-husbandry.ts#assessTreatmentPrecision` (via handler); `engine/livestock-welfare.ts#herdWelfare,procedureSaleMultiplier`; `engine/livestock-sale-gate.ts#livestockSaleGate,procedureAdjustedSaleCents,livestockSaleEnablingTool,LIVESTOCK_SALE_GATE_CODES`; `engine/livestock/call-vet.ts#callVetLivestock` |
-| Observation | `engine/observe.ts#buildObservation` (procedure slice at `:559-567`); `engine/observe-views.ts#herdWithdrawalClocks` (doc-level) |
-| Settlement / durability | `engine/ledger.ts#postLedgerEntry,accountBalanceCents`; `engine/scoring.ts#scoreFarmRun,environmentalQualityBreakdown,livestockNavValueCents` (doc-level); `engine/state/invariants.ts#assertStateInvariants`; `engine/state/invariants-extra.ts#assertCropAnimalCareState,assertExpansionState`; `engine/state/herd-state.ts#HerdState,HusbandryProcedureRecord`; `engine/run-config.ts#resolveLivestockDetail,resolveRunConfig`; `engine/scenario.ts#buildStartingState` |
+| `source-verified` | all current-state claims in stages 1–7 and findings |
+| `committed-artifact` | tests in `tests/unit/...` cited as existing coverage (not re-run) |
+| `runtime-probed` | none |
+| `historical` | prior report IDs RP-01/02/03 only |
 
-Searches performed (ripgrep): `followUpDueDay`, `procedureSaleMultiplier|procedureAdjustedSaleCents|husbandryProcedureScore`, `husbandry.routine`, `procedures` in `observe-views.ts`/`scoring.ts`, `dehorn|castrate|tag_id|hoof_trim|dental|pen_cleaning` in `tools/`, `MANAGE_LIVESTOCK_ACTIONS`, `procedureMultiplier`, `train_worker`, `issue_vet_script`, `workforce/specialty/certify` symbols, invariant function owners.
+## Source symbol anchors
 
-## Verification results by prompt requirement (§4)
+| Anchor | File present | Symbol present | Exported | Current owner / notes |
+|---|---|---|---|---|
+| `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` | yes | yes | yes | order 81 `manage_livestock` |
+| `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestockHusbandry` | file yes | **not in this file** | — | moved to `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#manageLivestockHusbandry` (exported, line 80) |
+| `src/farmbench/tools/registry/workforce.ts#workforceToolEntries` | yes | yes | yes | `manage_workforce` |
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes | yes | sorted, duplicate names throw |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | uses `providerVisibleTools` |
+| `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | yes | yes | yes | per-tool key table |
+| `src/farmbench/tools/input-schema-fallbacks.ts#toolArgSchema` | yes | yes | yes | `action` → `{type:'string'}` |
+| `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | yes | snake→camel aliasing |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes | yes | shared Ajv + arg policy |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | yes | line 961 |
+| `src/farmbench/engine/routine-husbandry.ts#ROUTINE_PROCEDURES` | yes | yes | yes | six procedures |
+| `src/farmbench/engine/routine-husbandry.ts#procedureAllowsSpecies` | yes | yes | yes | species authority |
+| `src/farmbench/engine/routine-husbandry.ts#routineOperatorSkill` | yes | yes | yes | state-derived skill |
+| `src/farmbench/engine/routine-husbandry.ts#applyRoutineProcedure` | yes | yes | yes | cash, RNG, record, health |
+| `src/farmbench/engine/routine-husbandry.ts#MAX_PROCEDURES_PER_HERD` | yes | yes | yes | 20 |
+| `src/farmbench/engine/routine-husbandry.ts#husbandryProcedureScore` | yes | yes | yes | score 0..1 |
+| `src/farmbench/engine/routine-husbandry.ts#ROUTINE_SAFETY_CERTIFICATION` | yes | yes | yes | `livestock_safety` |
+| `src/farmbench/core/rng.ts#RNG_STREAMS` | yes | yes | yes | includes `husbandry.routine` |
+| `src/farmbench/engine/workforce.ts#WORKER_SPECIALTIES` | yes | yes | yes | `stockperson` minSkill 0.5 |
+| `src/farmbench/engine/workforce.ts#setWorkerSpecialty` | yes | yes | yes | enforces floor |
+| `src/farmbench/engine/workforce.ts#attemptCertification` | yes | yes | yes | 6,000 c seeded exam |
+| `src/farmbench/engine/livestock-health.ts#recordTreatment` | yes | yes | yes | returns `TreatmentRecord` |
+| `src/farmbench/engine/livestock-health.ts#checkLivestockSaleAllowed` | yes | yes | yes | withdrawal gate |
+| `src/farmbench/engine/livestock-husbandry.ts#assessTreatmentPrecision` | yes | yes | yes | dose/route gate |
+| `src/farmbench/engine/livestock-welfare.ts#welfareIndex` | yes | yes | yes | alias of `herdWelfare` at line 302 |
+| `src/farmbench/engine/livestock-welfare.ts#procedureSaleMultiplier` | yes | yes | yes | 0.97..1.03 |
+| `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents` | yes | yes | yes | shared helper |
+| `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | yes | yes | yes | publishes `procedureMultiplier` |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | line 5509 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | |
+| `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState` | yes | yes | yes | procedure cap/ids |
 
-| Requirement | Result |
-|---|---|
-| Registry/dispatch parity for `livestockToolEntries`, `manageLivestockHusbandry` (now `registry-livestock-husbandry.ts`), `workforceToolEntries` | Confirmed: one `manage_livestock` registration; layered dispatch to `HUSBANDRY_ACTION_HANDLERS`; `manage_workforce` one entry. |
-| `TOOL_REGISTRY`, `exportToolSchemas`, `TOOL_ARG_KEYS_BY_NAME`, `toolArgSchema`, `normalizeToolArgKeys`, `validateToolArgs`, `invokeTool` | Confirmed: generated closed provider schemas, alias normalization before validation, duplicate-name guard. `action` is free-form string, so all five procedure ids are admitted. |
-| `tag_id` rather than invented `tag`; aliases; required herd/operator args; phase locks | Confirmed: `tag_id` canonical, `scrapie_tag` alias, no `tag`; `herd_id`/`operator_id` aliases; phase `M/A/E` on the mutation tool. |
-| `ROUTINE_PROCEDURES`, `procedureAllowsSpecies`, `routineOperatorSkill`, `applyRoutineProcedure`, `MAX_PROCEDURES_PER_HERD`, `husbandry.routine`, complications, unique bounded records | Confirmed all, with the uniqueness-invariant caveat (RP-03b) and the dead follow-up field (RP-02). |
-| Workforce enabling: `WORKER_SPECIALTIES`, `setWorkerSpecialty`, `attemptCertification`, `ROUTINE_SAFETY_CERTIFICATION`; rejection names real tool | Confirmed; `stockperson`/`livestock_safety` both satisfy the gate; `train_worker`/`manage_workforce` registered; availability caveat RP-NEW-02. |
-| Health/vet: `recordTreatment`, `assessTreatmentPrecision`, `checkLivestockSaleAllowed`, `manageLivestockHusbandry` | Confirmed shared withdrawal and balanced fee postings. |
-| Downstream: `husbandryProcedureScore`, `welfareIndex`, `buildObservation`, `livestockSaleGate` | Confirmed live consumers; `procedureMultiplier` published but unconsumed (RP-NEW-04). |
-| Settlement/durability: `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`, `assertExpansionState` | Cash/ledger parity confirmed; procedure cap/kind/day validated by `assertCropAnimalCareState` (current owner, called from `assertStateInvariants`), not `assertExpansionState`. No direct procedure NAV bucket; effect via health and realized cash. |
+## Behaviour checks actually performed (static)
 
-## Evidence-class accounting
+- Confirmed the registry entry is unique and reaches the handler chain by
+  following imports (`livestockToolEntries` → `manageLivestock` →
+  `manageLivestockHusbandry` → `HUSBANDRY_ACTION_HANDLERS`).
+- Confirmed `applyRoutineProcedure` posts only ledger-derived cash, uses
+  published constants, draws on the named RNG stream, and appends a bounded
+  record.
+- Confirmed `checkLivestockSaleAllowed` reads the same `herd.treatments` list a
+  complication writes.
+- Searched for every `followUpDueDay` occurrence (only the declaration and the
+  write) and every `procedureSaleMultiplier`/`procedureAdjustedSaleCents`
+  call site (two live in `registry-livestock.ts`).
+- Confirmed `MANAGE_LIVESTOCK_ACTIONS` and the `manage_livestock` description do
+  not contain the five target action names.
+- Confirmed `get_herd_status`'s returned object has no `procedures` field.
+- Confirmed `get_welfare_report` and `get_observation` do publish the procedure
+  score and aggregate counts.
 
-- **source-verified** — all stage matrices and all six findings.
-- **committed-artifact** — `CHANGELOG.md` cash-invariant fix note (stage 5), `scoring.md` reference-year/seed-3 context (stage 7); corroborated by source where stated.
-- **runtime-probed** — none. No fixed-seed dispatcher probe, no test command, no model call.
-- **historical** — RP-01/RP-02/RP-03 ids and prompt-provided resolved/still-open notes; used only as leads and re-verified.
+## Not verified
 
-## What remains unverified
+- No dispatcher execution, no seed-1 365-day run, no economic measurement.
+  All economics in stage 7 are source-derived arithmetic.
+- No test command was run; committed tests are cited as `committed-artifact`
+  only.
 
-1. Dispatcher admission/round-budget behavior for a real `manage_livestock action:dehorn` call, and a full 365-day persona run — no probe authorized.
-2. Persona or seed-1 profitability — no run; no published procedure EV readout (RP-NEW-01); structural asymmetries documented in `stage-07-profit.md`.
-3. Uniform premium realization across every sale outlet — a source-verified gap (RP-NEW-04); the fix direction is proposed, not implemented.
+## Scope compliance
 
-## Deliverable inventory
+- No files under `src/`, `tests/`, catalogs, config, or `lat.md/` were modified.
+- `prior/` and `probes/` did not exist in this report directory and were left
+  untouched.
+- Only the report files in this directory were rewritten.
 
-`README.md`, `stage-01-orientation.md`, `stage-02-skill-gating.md`, `stage-03-execution.md`, `stage-04-downstream-reads.md`, `stage-05-vet-interplay.md`, `stage-06-complication-costs.md`, `stage-07-profit.md`, `findings-and-fixes.md`, `verification.md`.

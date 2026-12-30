@@ -70,6 +70,7 @@ import { gradeMultiplier } from '../../engine/market-sale-paths.ts';
 import { withdrawalCauseView } from '../../engine/observe-views.ts';
 import type { GeneticsRecordState } from '../../engine/state/advanced-systems-state.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
+import { waterSystemStatus } from '../../engine/water-operations.ts';
 import { dailyWeather } from '../../engine/weather.ts';
 import {
   asRecord,
@@ -229,17 +230,39 @@ export function manageLivestockDepth(
         tMinC = 10;
       }
     }
+    const seed =
+      typeof context?.seed === 'string'
+        ? context.seed
+        : (state.runConfig?.weatherSeed ?? 'farmbench');
+    const heatedWater = waterSystemStatus(
+      state,
+      herd,
+      seed,
+      state.clock.day,
+    ).heaterEffective;
     const report = reserveQualityReport({
       feedReserveKg: herd.feedReserveKg ?? 0,
       feedReserveValueCents: herd.feedReserveValueCents ?? 0,
       waterReserveL: herd.waterReserveL ?? 0,
       tMinC,
-      heatedWater: input['heatedWater'] === true,
+      heatedWater,
       dailyFeedKg: animal?.daily_feed_kg_per_head ?? 0,
       dailyWaterL: animal?.daily_water_l_per_head ?? 0,
       head: herd.head,
     });
-    return { state, code: 'OK', data: { herdId, tMinC, ...report } };
+    return {
+      state,
+      code: 'OK',
+      data: {
+        herdId,
+        tMinC,
+        heatedWater,
+        ...report,
+        ...(input['heatedWater'] === undefined
+          ? {}
+          : { ignoredArgs: ['heatedWater'] }),
+      },
+    };
   }
 
   if (action === 'genetics' || action === 'mating_plan') {

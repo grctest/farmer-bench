@@ -1,95 +1,137 @@
-# Verification record
+# Verification
 
-**Audit header:** seed `1` (designated) · ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks · persona: beef cow-calf + alfalfa/cover forage · source-only, runtime **not re-probed**.
+Audit date: 2026-12-28 · Seed: `1` · Ruleset: `realism_v1` · Opening scenario: default seed-1 standard farm · Horizon: 365-day attempt.
 
-## What was read
+## Method and scope
 
-- **Design docs:** every non-test Markdown page directly under `lat.md/` (including
-  `web-client.md`, `operator-dashboard.md` and the 60-odd domain pages), plus root `README.md` and
-  `CHANGELOG.md`. `lat.md/tests/**` and `lat.md/.cache/**` were excluded. `plans/` and `deferred/`
-  were **not** read.
-- **Source:** the seam files named by the prompt and their call sites (see the checklist below),
-  including `active-domains.ts`, `tick.ts`, `systems.ts`, `forage.ts`, `forage-constants.ts`,
-  `registry-work-order-forage.ts`, `livestock-ration.ts`, `livestock-nutrition.ts`,
-  `livestock-tick.ts`, `registry-livestock.ts`, `intercropping.ts`, `grazing.ts`, `soil.ts`,
-  `manure-application.ts`, `manure-storage.ts`, `registry/manure.ts`,
-  `registry/manure-storage.ts`, `soil-amendments.ts`, `crop-nutrients.ts`, `bees.ts`,
-  `apiary-quality.ts`, `registry-apiary-harvest.ts`, `registry-livestock-sales.ts`,
-  `scheduler/index.ts`, `scheduler/capacity.ts`, `scheduler/carry-over.ts`,
-  `registry/scheduler.ts`, `registry/markets.ts`, `markets.ts`, `storage-logistics.ts`,
-  `scoring.ts`, `scenario.ts`, `state/invariants-extra.ts`, `housing.ts`, `registry/housing.ts`,
-  `registry-work-orders.ts`, `crop-operations.ts` and the opening catalog rows.
-- **Commands:** read-only inspection only - `ls`, `wc -l`, `grep`, `sed`, `read`. No `bun`, no
-  build, no test, no provider, no dispatcher probe was run.
+- Source-first audit of the public tool chain: `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler / Night → observation → ledger / scoring → invariants.
+- Read all non-test Markdown directly under `lat.md/` relevant to the prompt, plus root `README.md` and `CHANGELOG.md`; used `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, and `lat.md/tools.md` as the current implementation map. `plans/` and `deferred/` were not used.
+- No `bun test`, full check chain, or live model provider was run, per the prompt.
+- Runtime evidence consists of three minimal fixed-seed public-dispatcher probes. The full 365-day season was not run (the phase cascade is too expensive for the fixed-seed probe budget; the day loop took roughly 12 s per simulated day in this container).
+- Source files, tests, catalogs, configuration and `lat.md/` were not modified.
 
-## Prompt section-4 symbol checklist
+## Prompt source anchor verification
 
-`V` = source-verified in current code. `D` = verified against committed docs only. `P` = verified
-and part of the cattle+forage persona. `X` = verified but outside the chosen persona (apiary/bees).
+All anchors named in section 4 of the prompt resolve in the current tree.
 
-| # | Symbol | Status | Note |
-| --- | --- | --- | --- |
-| 1 | `engine/active-domains.ts#activeDomains` | V P | farm + herd/apiary/machinery/storage/manure/aquaculture presence rules |
-| 2 | `engine/state/types.ts#FarmState` | V P | `FarmCore & Partial<ExtendedFarmSystems>` (line 584) |
-| 3 | `engine/systems.ts#createStandardSystems` | V P | assembles the frozen system set |
-| 4 | `engine/tick.ts#runTick` | V P | order validation, clock first, summary invariants |
-| 5 | `engine/state/invariants.ts#assertStateInvariants` | V P | hub order read; per-domain delegates |
-| 6 | `engine/forage.ts#FORAGE_CROPS` | V P | only `alfalfa` and `cover_mix` |
-| 7 | `engine/forage.ts#applyForageWorkOrderCompletion` | V P | mow/rake/bale settlement |
-| 8 | `tools/registry-work-order-forage.ts#forageToolEntries` | V P | one `manage_forage` entry |
-| 9 | `engine/livestock-ration.ts#evaluateRation` | V P | species ration completeness |
-| 10 | `tools/registry/inputs.ts#inputsToolEntries` | V P | `order_input`, `mix_tmr`, ... |
-| 11 | `engine/intercropping.ts#grazeCoverCrop` | V P | **F-01** |
-| 12 | `engine/grazing.ts#grazePaddock` | V P | shared paddock take |
-| 13 | `engine/soil.ts#applyNutrients` | V P | delegates to `applyNutrientFlux` |
-| 14 | `engine/bees.ts#pollinationFactor` | V X | coverage from effective hives × required |
-| 15 | `engine/bees.ts#effectiveHives` | V X | health × `placementFactor` |
-| 16 | `tools/livestock/registry-livestock-bees.ts#manageBees` | V X | wrapper; harvest routed |
-| 17 | `tools/livestock/registry-livestock-bees-actions.ts#manageBeesPlace` | V X | persists `placementFactor`/`placementConfigured` |
-| 18 | `engine/agronomy.ts#fieldPestQuality` | V P | called from the agronomy tick |
-| 19 | `engine/manure-application.ts#calculateManureNutrients` | V P | profile → lb → kg/ha |
-| 20 | `engine/manure-storage.ts#advanceManureStorageNight` | V P | fill/draw/cure/mass ledger |
-| 21 | `engine/manure-storage.ts#applyFinishedCompost` | V P | **F-02** |
-| 22 | `tools/registry/manure-storage.ts#manureStorageToolEntries` | V P | one `manage_manure` |
-| 23 | `tools/registry/manure.ts#manureToolEntries` | V P | one `apply_manure`, one `sell_bulk_lot` |
-| 24 | `engine/soil-amendments.ts#applySoilAmendment` | V P | paid amendment records |
-| 25 | `tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney` | V X | lot mint, grade, hold |
-| 26 | `engine/apiary-quality.ts#honeyGrade` | V X | A/B/C/processing |
-| 27 | `tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` | V P | livestock sale gate |
-| 28 | `engine/scheduler/index.ts#runScheduler` | V P | dispatch, preempt, Night carry-over |
-| 29 | `engine/scheduler/capacity.ts#capacityResourcesForState` | V P | crew/fleet/wellbeing-derived |
-| 30 | `engine/scheduler/carry-over.ts#autoResumeDecision` | V P | fixed-order re-validation |
-| 31 | `tools/registry/scheduler.ts#schedulerToolEntries` | V P | lifecycle verbs + capacity |
-| 32 | `tools/registry/markets.ts#marketsToolEntries` | V P | `sell_forage`, `sell_product`, `sell_spot`, ... |
-| 33 | `engine/markets.ts#sellSpotLot` | V P | one settlement choke |
-| 34 | `engine/storage-logistics.ts#consumeInventoryQuantity` | V P | lot consume, value pro-rata |
-| 35 | `engine/scoring.ts#scoreFarmRun` | V P | dual-basis NAV, profit |
-| 36 | `engine/observe.ts#buildObservation` | D P | exported at line 4013; 4,826-line owner not read end to end |
+| Anchor | File | Symbol present | Exported | Status |
+|---|---|---|---|---|
+| `src/farmbench/engine/active-domains.ts#activeDomains` | yes | yes | yes | resolved |
+| `src/farmbench/engine/state/types.ts#FarmState` | yes | yes | yes | resolved |
+| `src/farmbench/engine/systems.ts#createStandardSystems` | yes | yes | yes | resolved |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | resolved |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | resolved |
+| `src/farmbench/engine/forage.ts#FORAGE_CROPS` | yes | yes | yes | resolved |
+| `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion` | yes | yes | yes | resolved |
+| `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` | yes | yes | yes | resolved |
+| `src/farmbench/engine/livestock-ration.ts#evaluateRation` | yes | yes | yes | resolved |
+| `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` | yes | yes | yes | resolved |
+| `src/farmbench/engine/intercropping.ts#grazeCoverCrop` | yes | yes | yes | resolved |
+| `src/farmbench/engine/grazing.ts#grazePaddock` | yes | yes | yes | resolved |
+| `src/farmbench/engine/soil.ts#applyNutrients` | yes | yes | yes | resolved |
+| `src/farmbench/engine/bees.ts#pollinationFactor` | yes | yes | yes | resolved |
+| `src/farmbench/engine/bees.ts#effectiveHives` | yes | yes | yes | resolved |
+| `src/farmbench/tools/livestock/registry-livestock-bees.ts#manageBees` | yes | yes | yes | resolved |
+| `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesPlace` | yes | yes | yes | resolved |
+| `src/farmbench/engine/agronomy.ts#fieldPestQuality` | yes | yes | yes | resolved |
+| `src/farmbench/engine/manure-application.ts#calculateManureNutrients` | yes | yes | yes | resolved |
+| `src/farmbench/engine/manure-storage.ts#advanceManureStorageNight` | yes | yes | yes | resolved |
+| `src/farmbench/engine/manure-storage.ts#applyFinishedCompost` | yes | yes | yes | resolved |
+| `src/farmbench/tools/registry/manure-storage.ts#manureStorageToolEntries` | yes | yes | yes | resolved |
+| `src/farmbench/tools/registry/manure.ts#manureToolEntries` | yes | yes | yes | resolved |
+| `src/farmbench/engine/soil-amendments.ts#applySoilAmendment` | yes | yes | yes | resolved |
+| `src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney` | yes | yes | yes | resolved |
+| `src/farmbench/engine/apiary-quality.ts#honeyGrade` | yes | yes | yes | resolved |
+| `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` | yes | yes | yes | resolved |
+| `src/farmbench/engine/scheduler/index.ts#runScheduler` | yes | yes | yes | resolved |
+| `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` | yes | yes | yes | resolved |
+| `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` | yes | yes | yes | resolved |
+| `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` | yes | yes | yes | resolved |
+| `src/farmbench/tools/registry/markets.ts#marketsToolEntries` | yes | yes | yes | resolved |
+| `src/farmbench/engine/markets.ts#sellSpotLot` | yes | yes | yes | resolved |
+| `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity` | yes | yes | yes | resolved |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | resolved |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | resolved |
+| `src/farmbench/engine/apiary-quality.ts#driftExposureForPlacement` | yes | yes | yes | resolved |
+| `src/farmbench/engine/bees.ts#colonyWaterHaulCostCents` | yes | yes | yes | resolved |
+| `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics` | yes | yes | yes | resolved |
 
-## What was not verified
+The three "current implementation notes" symbols were also resolved and their callers checked: `foundation.ts` and `observe-views.ts` call `driftExposureForPlacement`; `registry-livestock-bees-actions.ts` and `observe-views.ts` call `colonyWaterHaulCostCents`; `observability.ts`, `observe-alerts.ts`, `observe-views.ts` and `observe.ts` consume `waterStressKyDiagnostics`.
 
-- **No runtime behaviour.** Nothing was dispatched, ticked or scored. Claims that an order
-  activates, that a 365-day run reaches terminal state, or that a persona profits remain open.
-- **No tests.** The prompt and the operator both forbid `bun test` and the check chain.
-- **No live provider or dispatcher probe** (not authorized).
-- The full 4,826-line observation builder, the full scheduler (2,711 lines) and the full markets
-  registry (2,096 lines) were inspected at their relevant symbols only, not line by line.
-- Prior `agent-readiness*` / `code-quality*` reports were not consulted before findings were formed
-  (the prompt allows them only as leads); the prompt's own implementation notes were treated as
-  historical.
+## Source files cited
 
-## Proposed minimal probe if authorization is later granted
+All 33 cited `src/...ts` files are present (the full list is the unique files in the anchor table above plus `src/farmbench/tools/registry-work-order-zones.ts` and `src/farmbench/tools/registry-work-order-activation.ts` for the F19-03 call chain).
 
-A fixed-seed (`--seed 1`), provider-free dispatcher probe over the canonical opening:
+## `lat.md` references checked
 
-1. `plant_field` a cover-mix or alfalfa stand on F-001; buy a mower and baler;
-2. mow → rake → bale; assert one `hay` lot and `FORAGE-L-...` record exists;
-3. feed the hay to a bought beef herd; assert reserve rises and inventory falls;
-4. apply manure to F-001; assert soil N/P/K rise and the herd pool falls by the same kg;
-5. call `graze_cover_crop` on the 40-acre field and on a 1-acre field; assert the *total* manure
-   and soil-N credits are equal (this fails today by the area factor - F-01);
-6. apply a cured windrow; sum the amendment per-tick N over 365 days plus the manure N and compare
-   with the windrow's published N (F-02);
-7. set a forage budget with cash 0 and assert no ledger purchase is posted (F-04).
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/crops.md` | yes |
+| `lat.md/crop-operations.md` | yes |
+| `lat.md/livestock.md` | yes |
+| `lat.md/livestock-systems.md` | yes |
+| `lat.md/environmental-systems.md` | yes |
+| `lat.md/state-model.md` | yes |
+| `lat.md/state-seams.md` | yes |
+| `lat.md/invariants.md` | yes |
+| `lat.md/simulation.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/marketing-channels.md` | yes |
+| `lat.md/events-markets.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/lat.md` | yes |
+| `lat.md/provenance-integrity.md` | yes |
 
-Until such a probe runs, the honest verdict for runtime gates is **not verifiable**.
+## Runtime probes
+
+All probes are in-memory (`createRun({ seed: '1' })` → `createSession` → `invokeTool`); no live model provider was called. All run from the repository root.
+
+| Probe | Command | What it established | Seed / harness | Evidence class |
+|---|---|---|---|---|
+| Orientation | `bun prompt_results/agent-readiness-v6/integrated-two-enterprise-farmer/probes/probe-19-orientation.ts` | Opening state, 533 admitted tools, availability of all primary seam tools, five orientation reads return `OK` | seed 1, opening day 1 evening, default ruleset | `runtime-probed` |
+| Bees + crop seam | `bun prompt_results/agent-readiness-v6/integrated-two-enterprise-farmer/probes/probe-19-beecrop-loop.ts` | `manage_bees establish` + `place` persist `placementFactor 0.655` and seam; `order_input` partial fill + next-morning delivery; `plant_field` no-arg path returns `QUEUED`; `activate_work_order` returns `alreadyScheduled: true`; order remains queued after one day | seed 1, warmed-seedbed day 101 morning field state for the seam test | `runtime-probed` |
+| Activation diagnostic | `bun prompt_results/agent-readiness-v6/integrated-two-enterprise-farmer/probes/probe-19-activation-diagnostic.ts` | With explicit `machine_id`/`attachmentId`/`operator`, `activate_work_order` activates a proposed plant order (`status: active`, power unit + planter configured); reveals the queued/auto-bind defect | seed 1, warmed-seedbed day 101 morning field state | `runtime-probed` |
+
+Probe logs:
+
+- `probes/probe-19-orientation.seed1.log`
+- `probes/probe-19-beecrop-loop.seed1.log`
+- `probes/probe-19-activation-diagnostic.seed1.log`
+
+Runtime observations used in the report:
+
+- Opening: `cashCents 10,000,000`; field `F-001` 40 ac bare; herd `H-001` 60 layers; apiary empty; opening fleet includes `row_crop_tractor_150` and `planter_8row`.
+- After `manage_bees establish`: apiary `B-001` with 20,000 population and 80% health; after `place`: `placement: near_bloom`, `placementFactor: 0.655`, seam `{colonyId, fieldId: "F-001", siteKind: "near_bloom"}`.
+- Seed order: requested 220 lb, fulfilled 198 lb (`PARTIAL_FILL`), delivered next morning (`day 102`).
+- Plant: `plant_field` no-arg returned `QUEUED` with `queuedReason: "phase_capacity"`; `activate_work_order` returned `OK alreadyScheduled: true`; after `advance_one_day`, status remained `queued`, `cropStand: null`.
+- Diagnostic: `activate_work_order` with `machine_id: row_crop_tractor_150`, `attachmentId: planter_8row`, `operator: W-owner` on a proposed order returned `OK` and activated it.
+
+## Evidence-class ledger
+
+| Claim type | Where used |
+|---|---|
+| `source-verified` | All 39 prompt anchors and 3 current-note symbols; handler → engine → scheduler/Night → observation → ledger/scoring chains; F19-02 and F19-04; sales and return-flow gates; combined NAV |
+| `runtime-probed` | Orientation reads/availability; `manage_bees establish/place` persistence; seed order/delivery; `plant_field` queue and `activate_work_order` no-op; explicit-binding activation (diagnostic) |
+| `historical` | Only the carried-forward finding ids F19-01/F19-02 from the prompt's implementation notes; both were re-checked against current source |
+| `committed-artifact` | Not used as current proof; no probes or prior reports were treated as current truth |
+
+## What remains unverified
+
+- Flowering-stage `pollination.factor` read and harvest-valued pollination settlement were source-verified, not runtime-probed at flowering.
+- Harvest, honey harvest/sale, and all cash settlements were source-verified, not runtime-probed.
+- Full 365-day repeatability and the economic result for the persona were not established.
+- The alternate cattle + crop loop was cross-checked at source only for the prompt-listed anchors; F19-02 is open.
+
+## Summary
+
+- Prompt anchors checked: 39; unresolved: 0.
+- Current-note symbols checked: 3; unresolved: 0.
+- `lat.md` references checked: 20; unresolved: 0.
+- Fixed-seed dispatcher probes run: 3.
+- Findings: F19-01 resolved; F19-02 Medium open; F19-03 High open; F19-04 Low open.
+- Overall verdict: **Partially functional** (technical partial; economic not established).

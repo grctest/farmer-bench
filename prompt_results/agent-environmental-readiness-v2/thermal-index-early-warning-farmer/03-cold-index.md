@@ -1,38 +1,70 @@
-# Stage 3 - Cold index
+# 3. Cold index
 
-## What works (source-verified)
+How `coldStressIndex`, the wind-chill danger band and threshold are computed and
+delivered.
 
-- `coldStressIndex(tempC, windMps)` is the NWS wind-chill formula with a
-  calm-wind guard that returns the air temperature below 1.34 m/s
-  (`src/farmbench/engine/livestock-depth.ts:290-297`).
-- `stressIsDangerous(index, 'cold')` compares with
-  `COLD_DANGER_WINDCHILL_C` (-12 C) (`livestock-depth.ts:300-306`), and the live
-  livestock tick uses it: a dangerous wind chill adds a health/mortality penalty
-  that windbreaks and shelter reduce
-  (`src/farmbench/engine/livestock-tick.ts:236-252`).
-- The tick publishes a `COLD_STRESS_DANGER` night notice naming the wind chill,
-  the air minimum and the shelter remedy, and the notice maps to
-  `manage_livestock` (`livestock-tick.ts:295-307`,
-  `src/farmbench/engine/observe-alerts.ts:4470`).
-- The observation and `get_herd_status` publish the same cold danger boolean
-  (`observe-views.ts:4171`, `foundation.ts:607`) and the status tool publishes
-  the threshold.
+**Status: works (source-verified and runtime-probed).**
 
-## Gaps for an agent
+## The computation
 
-- **One threshold for every species and age.** `-12 C` is used unchanged for
-  calves, poultry, shorn sheep and adult cattle (Medium/Low, L2).
-- **Warning is post-hoc.** The notice fires in the same Night tick that applies
-  the penalty; there is no forecast cold alert, unlike the partial heat-window
-  alerts (Medium, M1).
-- **One daily wind value.** The index uses the day's tMin and a single windMs,
-  so a windy night inside a calm day is not distinguished (Low, adjacent to
-  L2).
-- The cold threshold is not published in the observation (only in
-  `get_herd_status`), so an agent reading the observation cannot compute a cold
-  margin (Low, L5).
+- `coldStressIndex(tempC, windMps)` (`src/farmbench/engine/livestock-depth.ts:290`)
+  is the NWS wind-chill formula in Celsius, converting m/s to km/h. Below
+  `CALM_WIND_MPS = 1.34` m/s (`livestock-depth.ts:259`) it returns the air
+  temperature, so a calm cold day is never flagged as windy.
+- `COLD_DANGER_WINDCHILL_C = -12` (`livestock-depth.ts:257`) is the danger
+  threshold, applied by `stressIsDangerous(index, 'cold')` as `index <= -12`.
+- Unlike heat, there is a single cold rule: the tick, the observation and the
+  `get_herd_status` readout all call
+  `stressIsDangerous(coldStressIndex(tMinC, windMs), 'cold')`
+  (`src/farmbench/engine/livestock-tick.ts:241`,
+  `src/farmbench/engine/observe-views.ts:6278`,
+  `src/farmbench/tools/registry/foundation.ts:641`).
 
-## Verdict
+## How the live tick uses cold
 
-**Functional**: the cold index is live, consequential, and shelter relief is
-real. Its warning timing and species calibration are the remaining gaps.
+`thermalReserveForHerd` (`src/farmbench/engine/livestock-tick.ts:217`) adds the
+wind-chill leg on top of the air-temperature bands in `thermalBandsForDay`
+(`tMinC <= -20` → +1.5 health, +0.03/365 mortality; `tMinC <= -15` → +0.5
+health). When `coldDanger && windChillC < tMinC` it adds
+`(tMinC - windChillC) * 0.05 * coldFactor` health penalty and
+`min(0.01, addedPenalty * 0.0005)` mortality (`livestock-tick.ts:243`).
+`shelterThermalRelief` (`src/farmbench/engine/livestock-ration.ts:1185`) sets the
+cold factors: windbreak `0.6`, field shelter `0.35`, barn `0.1`, open ground
+`1.0` with no relief.
+
+At Night the tick then pushes a high-severity notice:
+
+- `COLD_STRESS_DANGER` — `"<herd> wind chill <X> C (air <Y> C): shelter or
+  windbreak cuts the night's cold load"` (`livestock-tick.ts:309`), enabling
+  tool `manage_livestock` (`src/farmbench/engine/observe-alerts.ts:5635`).
+
+## What works
+
+- The wind-chill leg is live in the tick and drives real health/mortality
+  changes and a real notice.
+- The `coldDanger` flag is computed from the *current* day's `tMinC`/`windMs`,
+  so a morning observation read gives the agent the same-day warning before the
+  Night tick applies the load.
+- Seed-1 census: **48 cold-danger days**, minimum wind chill **-19 °C** on day
+  309. The minimum ambient temperature on a cold-danger day was -10.4 °C, i.e.
+  the index genuinely fires on wind-chill days above the -12 °C air band.
+
+## What is broken or missing
+
+- **No pre-emptive cold forecast alert (Medium).** Heat has forecast-window
+  alerts (layer / feedlot / broiler; see `05-delivery.md`); cold does not. The
+  only herd-level cold signal other than the same-day `coldDanger` boolean is
+  the `COLD_STRESS_DANGER` notice, which is emitted atomically with the Night
+  tick that already applied the penalty. An agent that only reads alerts (not
+  the herd block) learns about cold damage after it lands.
+- The notice text says "shelter or windbreak cuts the night's cold load" but does
+  not name a concrete tool call or `shelterKind` value; the enabling tool is
+  `manage_livestock`, with no action hint (contrast the heat alerts, which say
+  `manage_livestock action:shelter`).
+
+## Fix
+
+Add a cold-window forecast alert mirroring the layer heat-window alert (same
+`forecastWeatherWithConfidence` seed authority, computed on `tMinC`/`windMs` via
+`coldStressIndex`), and include an `action:shelter` hint in the notice. See
+[findings-and-fixes.md](findings-and-fixes.md) F-4.

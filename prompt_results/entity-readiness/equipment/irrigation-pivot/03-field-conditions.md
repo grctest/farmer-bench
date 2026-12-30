@@ -1,40 +1,45 @@
-# Stage 3: Best and worst field conditions (trafficability, mud, frost, wear, fuel)
+# 03 — Best and worst field conditions
 
-**Stage verdict: Fully functional** — evidence class **source-verified**. No runtime probe was performed.
+## Scope
+
+Best: a field below field capacity with an ET deficit worth closing. Worst: a saturated/waterlogged field (more water wastes fuel, risks runoff) or frozen conditions (burst pipes, frozen ground). Verify the wear formula, cold vs warm `wearFactor`, `machineGrounded`/`GROUNDED_CONDITION`, and pump fuel burn through `machineFuelBurnL`.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Trace element | Exact source | Evidence |
 |---|---|---|
-| Exposed | PASS | wear/grounding/fuel helpers exported from `engine/machinery.ts`; status publishes condition, grounded, fuel regime |
-| Reachable | PASS | Night machinery pass reads persisted field weather/soil for every operating order |
-| Executed | PASS | `applyMachineWear`, `fuelBurnAgainstReserve`, `machineGrounded`, `breakdownHazard` invoked in `createMachinerySystem` |
-| Effective | PASS | condition, hours, fuel tank and work-order pause all change |
-| Observable and recoverable | PASS | notices `FROZEN_GROUND`, `MACHINE_GROUNDED`, `FUEL_RESERVE_LOW`; enabling tools named |
-| Settled and durable | PASS | resale recomputed through `withRecomputedResale`; invariants bound field water/conditions |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed mud/frost/freeze run executed |
+| Wear formula | `src/farmbench/engine/machinery.ts#applyMachineWear`: `wearPoints = min(5, hours * wearFactor * 0.1 * weatherWearMultiplier(input.weather) * (1 + overloadWearUplift))`; condition floored at 0; engine hours accumulate; `withRecomputedResale` recomputes NAV | source-verified |
+| Weather multiplier | `src/farmbench/engine/machinery.ts#weatherWearMultiplier`: mud `waterFraction >= 0.85` → ×2.5, frozen `< 2 °C` → ×1.6, forced `trafficOverride` → ×1.5; returns 1 with no context | source-verified |
+| Cold vs warm wear factor | `src/farmbench/engine/machinery-system.ts` (wear loop): `wearFactor = (freezing ? COLD_WEAR_MULTIPLIER : 0.5) * (1 + fuelQualityUpliftPct) * (1 + foulingUplift)` where `COLD_WEAR_MULTIPLIER = 4` | source-verified |
+| Grounding | `src/farmbench/engine/machinery.ts#GROUNDED_CONDITION = 40`, `machineGrounded(machine) = condition < 40`; `machineWorkRateFactor` returns 0 below 40; the machinery loop pauses the order with `grounded` when a machine crosses 40 mid-order | source-verified |
+| Saturation gate | `src/farmbench/engine/water-rights.ts#checkIrrigationFeasibility`: `soil.waterMm >= fieldCapacityMm` → `SOIL_SATURATED`; below wilting point with no stand → `BELOW_WILTING_POINT` (both before permit/well accounting, non-destructive) | source-verified |
+| Trafficability | `src/farmbench/engine/soil.ts#isTrafficable` (frozen below 2 °C / ~95% field capacity); `createMachinerySystem` pauses an active field order on frozen ground with `frozen_ground` unless `trafficOverride` | source-verified |
+| Fuel burn | `src/farmbench/engine/machinery.ts#machineFuelBurnL(hours, rate, calibrationUplift, terrainUplift, qualityUplift)`; `terrainFuelUplift` adds 0.15 mud / 0.05 frozen / 0.10 forced; per-machine rate from catalog `fuel_l_per_hour` (12 for the pivot) | source-verified |
+| Fuel draw / reserve | `src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve` keeps a 5 L floor; `fuelTankL` stamped at purchase (catalog `fuel_capacity_l: 100` → `catalogFuelStamp`), so the pivot *is* in the fuel regime | source-verified |
+| Dry tank gate | machinery loop: `fuelDraw.dry` pauses the order on the tick that empties usable fuel; no wear/engine hours accrue on that tick | source-verified |
+| Pump energy | `src/farmbench/engine/water-rights.ts#irrigationEnergyKwh` (well `pumpEfficiency`, `energyKwhPerMl`), `irrigationEnergyCostCents` posts `utilities`/`cash` at completion | source-verified |
+| Cold/freeze burst | `src/farmbench/engine/water-rights.ts#winterisationStatus` / `burstPipeOutcome` / `applyBurstToField`; Night writer `src/farmbench/engine/agronomy-field-weather.ts` + `agronomy.ts` (`burstCostPosted: true`) | source-verified |
+| Observation | `FieldWaterServiceObservation.waterBudget` (soil water, field capacity, ET deficit), `nextRejectionCode`; `get_machinery_status` exposes `fuelTankL`, `usableL`, cold/flags | source-verified |
 
-## Complete trace
+## Gate results
 
-- **Public tool/action and schema.** No dedicated condition tool; conditions enter through `irrigate_field` (field id/depth), `get_field_status`, `get_machinery_status`, `manage_work_windows`. Field soil/water and weather are persisted state, not caller quantities.
-- **Registration/availability.** `fieldWorkToolEntries` and `observabilityToolEntries` are phase-aware; helpers are exports with no registry entry (correct — they are engine authorities).
-- **Handler/engine mutation.** `weatherWearMultiplier` uses water fraction ≥0.85 → 2.5× mud, temperature <2 °C or `freezing` → 1.6× frozen, with `trafficOverride` 1.5×. `applyMachineWear` computes `wearPoints = min(5, hours × wearFactor × 0.1 × weatherMultiplier × (1+overloadUplift))`; the Night caller sets `wearFactor = (freezing ? COLD_WEAR_MULTIPLIER=4 : 0.5) × (1+fuelQualityUpliftPct)`. Grounding uses `GROUNDED_CONDITION=40`. `machineFuelBurnL(hours, catalog fuel_l_per_hour=12, uplifts)` then `fuelBurnAgainstReserve` draws only above the 5 L reserve; a dry tank pauses the order without accruing wear/hours on the dry tick.
-- **Scheduler/Night caller.** `machinery-system.ts#createMachinerySystem` (~380–528) runs wear/fuel/breakdown per operating order; lines 531–602 pause bound orders on `frozen_ground`, grounding, breakdown and `machine refuel — tank dry`. `work-windows.ts#workWindowGate` and `soil.ts#isTrafficable` (freeze <2 °C, ~95% field-capacity wet threshold) gate field work earlier in the tick.
-- **Persisted state/invariants.** `machine.condition`, `engineHours`, `fuelTankL`, `mudWorkHours`, `weatherWearDeltaPct`; field `soil.waterMm`, `fieldCapacityMm`, `wiltingPointMm`; `workOrders[].status='paused_operator'` with reason. `assertStateInvariants` bounds conditions 0–100 and non-negative fuel/water.
-- **Observation/alert.** `get_machinery_status` exposes `grounded`, `condition`, `freezing`, `coldStartRiskPct`, `usableFuelL`, `lowFuelReserve`, `fuelCapacityL`, `pumpRateLPerHour`, `weatherWearDeltaPct`. Notices `FROZEN_GROUND`, `MACHINE_GROUNDED`, `FUEL_RESERVE_LOW`, `MACHINE_COLD_EXPOSURE`; `workWindowAlerts` codes `TRAFFICABILITY`, `SMOKE_RESTRICTED`, `LIGHTNING_WINDOW`.
-- **Ledger/NAV settlement.** Condition loss writes resale through `withRecomputedResale`→`realisticResaleValueCents`; fuel expense posts `fuel`/`inventory` at completion from the delivered price; no cash for a refused pass.
+| Gate | Result |
+|---|---|
+| Exposed | Pass — the gates are live in `checkIrrigationFeasibility` and the machinery loop |
+| Reachable | Pass — saturation and freezing are physically reachable from persisted field/weather state |
+| Executed | Pass — `SOIL_SATURATED` rejects before any state write; frozen-ground pause is posted by the machinery system |
+| Effective | Pass — best-case irrigation closes the ET deficit up to field capacity; worst-case (saturated) is refused and (over-application) records `wastedWaterMm` in `IrrigationEventState`; runoff risk is carried by `fieldWaterSetbackCheck` warnings in `assertIrrigationOrderGates` |
+| Observable / recoverable | Pass — rejection data names `fieldId`, `waterMm`, `fieldCapacityMm`; the next actionable step is to wait for drainage/ET; frozen-ground pause auto-resumes via the scheduler |
+| Settled / durable | Pass — `waterMm`, saturation and `IrrigationEventState` persist; burst stamps persist through the year |
+| Repeatable | Pass — condition wears per pass; wear formula bounded at 5 points per tick |
 
-## Entity-specific checks
+## Notes
 
-- Best case: field near capacity but below it with an ET deficit worth closing → feasibility passes, delivery factor = stage weight × uniformity × setback, soil water rises toward `fieldCapacityMm`.
-- Worst case A (saturated): `checkIrrigationFeasibility` returns `SOIL_SATURATED` when `waterMm >= fieldCapacityMm` before any permit/well/energy accounting; caller state unchanged.
-- Worst case B (waterlogged/mud): `weatherWearMultiplier` 2.5× and `terrainFuelUplift` 0.15 for water fraction ≥0.85; `FORCED_WORK_WEAR_MULTIPLIER` 1.5× on override.
-- Worst case C (frozen): `frozen_ground` pause, `machineGrounded` if condition <40, `FROZEN_GROUND` notice naming `get_field_status`; cold-season wear 4× vs 0.5× warm verified at `machinery-system.ts` ~438–440.
-- `applyMachineWear` and `breakdownHazard` formulas match the prompt exactly (`machinery.ts` ~265–311); breakdown cap 0.25 standalone and 0.6 under neglect/cold via `machineBreakdownProbability`.
-- Pump fuel burn is debited through `machineFuelBurnL` against the pivot's own 100 L tank (`fuelRateLPerHour` reads the catalog 12 L/h; `fuelTankL !== undefined` and `isPowerUnit` hold for a bound pivot).
+- The prompt's phrase "a saturated or waterlogged field where more water wastes fuel" is only partly represented: a saturated field is **refused** (`SOIL_SATURATED`), not accepted as wasteful. Over-application on a non-saturated field is accepted and recorded as `wastedWaterMm`.
+- `terrainFuelUplift`/`weatherWearMultiplier` take a `MachineWeatherContext` built by `workWeatherContext` (`machinery-system.ts`) from the field soil water fraction and field temperature.
 
-## Findings
+## Stage outcome
 
-- None stage-specific. Pack-wide PV-01 (rate dead) affects the "best rate" case but is recorded at stages 2/4.
+**Fully functional (technical)** — best/worst condition behaviours are real, bounded and persisted.
 
-Back to the [pack index](README.md).
+**Evidence class:** source-verified. **Runtime:** not probed.

@@ -1,256 +1,67 @@
-# Findings and fixes - tool-result truncation auditability
+# Findings and fixes
 
-**Verdict: NOT READY.** The 512 KiB bounding function is conservative and
-attaches a canonical digest, but the agent-visible pipeline cuts every tool
-result at 2,000 characters without a digest, the delta baseline is the
-unbounded projection, herd care is never preserved, and the digest cannot be
-verified by the agent.
+Re-derived on 2026-12-29 for `prompts/extra-prompts/observability/13-tool-result-truncation-auditability-farmer.md` against the current tree plus fixed-seed `--seed 1` dispatcher probes (see [verification.md](verification.md)). Severity is agent-readiness impact: how much a decision can go wrong when a tool read is bounded.
 
-Evidence: source-verified (docs and cited symbols in this checkout).
-Runtime-probed: none - the runner brief forbids running tests or simulations,
-and every finding cites a file/symbol pair with its live-caller chain instead
-of a `--seed 1` probe.
+## F1 — Critical — Oversized live read throws while building the digest
 
-## Summary
+- **Where:** `src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData` line 570 (`canonicalHash(data)`), reached from `src/farmbench/runner/dispatcher.ts:1092` (`invokeToolDispatch`), called by `invokeTool` (`dispatcher.ts:961`) and `invokeBatch` (`dispatcher.ts:1806`).
+- **What happens:** for an over-cap payload with any `undefined`-valued property (or non-finite number), `canonicalHash` throws (`src/farmbench/core/canonical.ts:152` and `:136`). Every natural seed-1 `get_observation` has 19 `undefined` optional fields (`fields[0].pendingSoilTest`, `infrastructure.machines[].readyTick`, `externalities.neighbours[].lastInteractionDay`, …). `boundToolResultData` has no try/catch around the digest, and `invokeToolDispatch` does not wrap it either. The throw escapes `invokeTool` and is caught only at the provider batch boundary (`src/farmbench/providers/session.ts:1225-1280`), which classifies the day `agent_failure` / `harness_error`. No transcript entry or bounded envelope is produced.
+- **Observed (seed 1, injected 3,000-field state):** `probe-06` — `invokeTool(session, 'get_observation', {})` threw `TypeError: Canonical JSON does not allow values of type undefined`; `harnessErrorsRecorded: 0`, `transcriptEntries: 0`. `probe-03` also shows `boundToolResultData` throwing on `{optional: undefined}` and on `NaN`.
+- **Fix:** hash a JSON-clean value: `digest: canonicalHash(JSON.parse(text))`; and/or make `canonicalHash` skip undefined object properties and map non-finite numbers to `null` to match `JSON.stringify`. Wrap the digest in a try/catch and return `{truncated: true, bytes, limit, reason: 'digest_unavailable'}` on failure so a read is bounded rather than thrown.
+- **Regression test:** feed `boundToolResultData` a real `get_observation`-shaped payload over the cap (with `undefined` fields) and assert `truncated === true` and a string `digest`.
 
-| Severity | Count | Findings |
-|---|---|---|
-| Critical | 0 | - |
-| High | 2 | F1, F2 |
-| Medium | 7 | F3, F3b, F4, F5, F7, F8, F9 |
-| Low | 6 | F10, F11, F12, F13, F14, F15 |
+## F2 — High — Normal reads are cut to 2,000 chars with no critical fields and no structured truncation flag
 
----
+- **Where:** `src/farmbench/providers/conversation.ts#toolResultContent` lines 115-150, called by `appendBatchResults` (`conversation.ts:151`) from `runProviderDay` (`providers/session.ts:1212`).
+- **What happens:** a day-1 seed-1 `get_observation` is 100,625 bytes — under `MAX_TOOL_RESULT_BYTES` (524,288), so `boundToolResultData` returns it unchanged. `toolResultContent` then serializes the envelope and slices the first 2,000 chars, appending `…[truncated]`. Because `alerts` and `deadlines` are emitted near the end of the observation object, the model sees neither. There is no `digest`, no `critical` block, no `truncated` boolean or `limit` — only a raw marker.
+- **Observed (seed 1):** `probe-08` — `modelFacingMessage.chars: 2043`, `visibleAlertIds: []` (0/18), `visibleDeadlineIds: []` (0/7), `hasDigestField: false`, `hasCriticalField: false`, `hasTruncatedField: false`.
+- **Fix:** replace the raw slice with a structure-aware bound. Reuse `decisionCriticalPreview` + a bounded preview string, and put `truncated`, `bytes`, `limit`, `digest`, `critical` ahead of the filler; e.g. call a shared `boundForModel(envelope)` that returns `{ok, code, stateHash, data: boundToolResultData(data)}` and only truncates the preview string. At minimum, emit a structured `{truncated: true, bytes, limit}` wrapper instead of a mid-JSON slice.
+- **Regression test:** call `appendBatchResults` with a real 100 KB `get_observation` envelope and assert the tool message contains every critical alert id and deadline id with an `enablingTool`.
 
-## High
+## F3 — High — The bounded envelope is itself cut mid-`critical` at 2,000 chars
 
-### F1 - Provider conversation re-truncates every tool result at 2,000 chars without a digest
+- **Where:** same `src/farmbench/providers/conversation.ts#toolResultContent` lines 136-150 (`boundToolResultData(result.data)` then `payload.slice(0, MAX_TOOL_RESULT_PREVIEW_CHARS)`).
+- **What happens:** even when `boundToolResultData` has produced a valid `{truncated, bytes, limit, digest, critical, preview}`, the outer envelope serialization plus the `critical` array exceeds 2,000 chars. The cut lands inside `critical` (or mid-alert-message), dropping the deadlines and never reaching the `CRITICAL:` preview line.
+- **Observed (seed 1, 8 critical alerts + 8 deadlines):** `probe-07` — message ends `…"message":"critica…[truncated]`; `containsCriticalHeader: false`, `containsAllCriticalAlertIds: true`, `containsEnablingTool: true`. Digest survives (it precedes `critical`).
+- **Fix:** do not re-cut `boundToolResultData`'s output in `toolResultContent`. Build the tool message from the envelope fields directly and cap only the `preview` string; if a hard 2,000-char model cap is required, use a summary renderer that keeps `digest`, all critical alert/deadline ids, and their `enablingTool`/`deadlineDay` first (same logic as `criticalPreviewText`'s summary branch, but keeping ids instead of `"N item(s)"`).
 
-- Evidence:
-  `src/farmbench/providers/conversation.ts#toolResultContent`
-  (`conversation.ts:122-145`) slices the serialized envelope at
-  `MAX_TOOL_RESULT_PREVIEW_CHARS` (`src/farmbench/runner/limits.ts:23`, 2,000)
-  and appends `…[truncated]`.
-  `src/farmbench/providers/conversation.ts#appendBatchResults`
-  (`conversation.ts:148-179`) is the only path from dispatcher results into the
-  provider conversation, called by `src/farmbench/providers/session.ts#runProviderDay`
-  (`session.ts:1191-1200`).
-  `src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData` only
-  engages above `MAX_TOOL_RESULT_BYTES` = 512 KiB (`dispatcher-transcript.ts:248`,
-  `limits.ts:20`).
-- Impact: for 2,001 B < payload < 512 KiB the model receives a mid-JSON cut with
-  no `bytes`, `limit`, `digest` or `critical`. Above 512 KiB the `critical`
-  block and `preview` can be cut out of the 2,000-char slice. The 512 KiB
-  auditable boundary is effectively unreachable in provider runs.
-- Fix: rewrite `toolResultContent` to render a structure-aware summary:
-  `code`, `roundsLeft`, then for bounded data
-  `truncated`, `bytes`, `limit`, `digest`, capped `critical` ids/enabling
-  tools and a short `preview`; cap each section independently and never slice
-  the concatenated JSON. Alternatively raise the conversation cap to
-  `MAX_TOOL_RESULT_BYTES` and let `trimConversation` own the budget. Add a unit
-  test at 50 KiB asserting the digest survives.
+## F4 — Medium — No orientation tells the agent about the cap or the truncation envelope
 
-### F2 - Delta baseline records the un-truncated projection
+- **Where:** `src/farmbench/providers/prompt.ts` `PROMPT_TEMPLATE_LINES` (line 149) and the `get_observation` description (`src/farmbench/tools/registry/observe.ts:328`).
+- **What happens:** neither the prompt template nor the tool schema mentions the 512 KiB cap, the `truncated`/`bytes`/`limit`/`digest`/`critical`/`preview` schema, or that reads may be bounded. The description is only "Return the current agent-visible observation."
+- **Observed (seed 1):** `probe-01` — prompt has no `truncated` or `524288`; tool schema declares `mode`, `limit`, `cursor`, etc. but no truncation notice; the forced envelope itself does carry all six fields.
+- **Fix:** add one prompt template line and extend the description: "Reads are capped at 524,288 bytes. A capped read returns `{truncated, bytes, limit, digest, critical, preview}`; read `critical` first and treat `preview` as filler."
 
-- Evidence: `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext`
-  stores `LAST_PROJECTED_OBSERVATION.set(session, projected)` (`dispatcher-transcript.ts:95-96`)
-  before returning the delta (`:97`); the caller
-  `src/farmbench/runner/dispatcher.ts#invokeToolDispatch` bounds the result
-  afterwards (`dispatcher.ts:1048-1054`), and the provider conversation cuts it
-  again (`conversation.ts:142-144`). `src/farmbench/engine/observe.ts#observationDelta`
-  (`observe.ts:4723-4813`) covers only nine families and omits `rounds`,
-  `phaseLocks`, `cashFlow`, `readiness.herdCare`, `capacity`, `owner`,
-  `pendingInputs`, `storage`, `opportunities`, `sales` and
-  `activity.transcript`.
-- Impact: after a truncated full read, `mode:'delta'` diffs against content the
-  agent never saw; unchanged hidden content is never re-delivered, and changes
-  to omitted sections are invisible.
-- Fix: pass a `delivered` flag (or the bounded payload) into
-  `observationWithSessionContext` and update the baseline only when the
-  delivered view was not cut; when the previous view was truncated, return a
-  full view or a `truncatedPrevious: true` marker. Extend `ObservationDelta`
-  to the decision sections above, or add `notCovered: string[]`.
+## F5 — Medium — `decisionCriticalPreview` looks for a `herdCare` shape the observation never emits
 
----
+- **Where:** `src/farmbench/runner/dispatcher-transcript.ts#decisionCriticalPreview` lines 509-515 (`record['herdCare']`), against `src/farmbench/engine/observe.ts:6499` (`readiness.herdCare`).
+- **What happens:** the real observation nests due herd care under `readiness.herdCare`. The extractor only reads top-level `herdCare`, so no herd-care records are preserved by that branch; due feed/water care must survive only if it also appears as an alert (`reserve:feed:H-001` did at seed 1).
+- **Observed (seed 1):** `probe-04` — `criticalHasHerdCare: false`; observation keys include `readiness` and no top-level `herdCare`.
+- **Fix:** read both: `const herdCare = record['herdCare'] ?? (record['readiness'] as { herdCare?: unknown } | undefined)?.herdCare`. Also add a regression case with a due `readiness.herdCare` entry.
 
-## Medium
+## F6 — Medium — The estimator flags any shared reference as a cycle, so real reads never use the fast path
 
-### F3 - Critical extraction never preserves herd care
+- **Where:** `src/farmbench/runner/dispatcher-transcript.ts#estimateJsonBytes` lines 399-404 (permanent `WeakSet` `seen`), invoked at `boundToolResultData` line 549.
+- **What happens:** a repeated object reference (a DAG, not a cycle) returns `limit + 1`. The seed-1 observation shares 86 subtree objects (e.g. `herds[0].welfare` === `herds[0].detail.welfare`), so the 100,625-byte day-1 read estimates as `524,289` and a 68-byte payload with two references also estimates as `524,289`. Every real read therefore falls back to `JSON.stringify` for sizing, contradicting `lat.md/runner-internals.md#Observation and result caching` ("avoids serializing every read just to size it") and pushing normal reads into the F1 digest path.
+- **Observed (seed 1):** `probe-02` — `sharedReferenceDag` estimate 524,289 vs actual 68; natural observation estimate 524,289 vs actual 100,625, `returnedTruncated: false`.
+- **Fix:** track the active recursion path (`Set<object>` adding on push, deleting on pop) instead of a permanent `seen` set; return `limit + 1` only on a true cycle, and count shared references each time they serialize.
 
-- Evidence: `decisionCriticalPreview` reads top-level
-  `record['herdCare']` (`dispatcher-transcript.ts:232`), but the observation
-  nests it at `readiness.herdCare` (`src/farmbench/engine/observe.ts:3336-3342`,
-  populated at `:4625-4638`, `herdCare: herdCareWithDueDay(...)` at `:4633`).
-  `grep herdCare src/farmbench` finds no top-level producer. The only test
-  covers top-level alerts/deadlines
-  (`tests/unit/engine/p0-observation-pipeline.test.ts:102-131`).
-- Fix: read `record.readiness?.herdCare`; add a test built from a real
-  `buildObservation` payload with a due herd-care row.
+## F7 — Medium — The digest cannot be verified after the session (no persisted original or digest)
 
-### F3b - Enabling tools are dropped past the eighth alert, and notices are never critical
+- **Where:** `src/farmbench/runner/dispatcher-transcript.ts#recordTranscriptEntry` (374-385), `src/farmbench/engine/observe.ts#TranscriptObservation` (3064-3077), and the run store — none persist tool result payloads, digests, or `bytes`.
+- **What happens:** the prompt's contract says the digest verifies the truncation against the original. Locally it does (`probe-03`: `digestMatchesOriginal: true`, `digestMatchesJsonRoundTrip: true`). But after the call, the original exists only in the live state, the bounded envelope is only in the in-memory idempotency map, and the transcript stores no digest. `probe-03` found no digest in `session.transcript` and no original retained in the session's idempotency map; the run store has no tool-result persistence.
+- **Fix:** record `{resultDigest, resultBytes, resultLimit}` on the `TranscriptObservation` in `recordTranscriptEntry` (`dispatcher.ts:1101`), and expose it in the persisted transcript so an external auditor can verify `digest` against a reproduced observation (or at least detect boundary tampering). Keep raw payloads unpersisted.
 
-- Evidence: `critical['alerts'] = wakeWorthy.slice(0, 8)`
-  (`dispatcher-transcript.ts:216`); beyond that only ids survive
-  (`criticalRecordIds`, `:170-179, :219`), with no `enablingTool`, `deadlineDay`
-  or message. `notices` (which carry `enablingTool`,
-  `NoticeObservation` at `observe.ts:2043-2056`) are never read
-  (`decisionCriticalPreview`, `:185-243`). The prompt path treats this as
-  unacceptable and reports `droppedCriticalEnablingTools`
-  (`prompt.ts:908-916`).
-- Fix: emit `{id, severity, enablingTool, deadlineDay}` stubs for overflow
-  alerts; add `notices` to the critical families with the same cap.
+## F8 — Low — `estimateJsonBytes` can under-count values with `toJSON`
 
-### F4 - The digest is not verifiable by the agent and the original is not recoverable
+- **Where:** `src/farmbench/runner/dispatcher-transcript.ts#estimateJsonBytes` lines 406-416 (`Object.entries`).
+- **What happens:** the estimator walks own enumerable keys rather than the serialized representation, so an object with a `toJSON` method (e.g. `Date`) estimates as `{}` while `JSON.stringify` emits a long string. The "estimate under cap ⇒ serialized under cap" guarantee is then not structural. No current observation uses `toJSON`.
+- **Fix:** when an object has a callable `toJSON`, measure `Buffer.byteLength(JSON.stringify(value), 'utf8')` for that subtree (or reject such values in observation data).
 
-- Evidence: `digest: canonicalHash(data)` (`dispatcher-transcript.ts:274`) over
-  data the agent never holds. `recordTranscriptEntry`
-  (`dispatcher-transcript.ts:101-115`) stores only
-  `{tick, phase, round, toolCalls, errorCode}`; the provider transcript keeps
-  call names and argument digests but no tool result data
-  (`src/farmbench/providers/session.ts#TranscriptEntry`, `session.ts:89-150`),
-  and retained provider turns are capped at 5,000 rows per run
-  (`lat.md/architecture.md#Run persistence and archival`). `preview` is a JSON
-  prefix (`dispatcher-transcript.ts:276-279`) and cannot reproduce the digest.
-  No tool can page the original.
-- Fix: persist the bounded payload (or digest + tool name + args + state hash)
-  on the transcript entry; add a `nextRead` hint and optional per-section
-  digests; document digest semantics in the tool description.
+## F9 — Low — Critical preview summary degrades to `"N item(s)"` and drops ids
 
-### F5 - Digest computation is unguarded against non-canonical data
+- **Where:** `src/farmbench/runner/dispatcher-transcript.ts#criticalPreviewText` lines 523-545.
+- **What happens:** when the `critical` JSON exceeds `MAX_CRITICAL_RESULT_PREVIEW_CHARS` (1,200), the preview's `CRITICAL:` line replaces each array with `"N item(s)"` and `"number"`, losing the alert/deadline ids and `enablingTool` from the preview string. The top-level `critical` object still holds them (until F3 cuts it in the model layer).
+- **Observed (seed 1, 8 large critical alerts):** `probe-04` `hugeCriticalPreview` — `criticalLineChars: 49`, `startsWithSummaryMarker: true`, `summaryMode: true`, `criticalLineHasAlertId: false`; top-level `critical` still retained all 8 alert ids.
+- **Fix:** in the summary branch, keep at least `[{id, severity, enablingTool, deadlineDay}]` for the highest-priority entries instead of `"N item(s)"`, and preserve `droppedAlertIds`/`droppedDeadlineIds`.
 
-- Evidence: `canonicalHash(data)` at `dispatcher-transcript.ts:274` sits
-  outside the `try/catch` that guards `JSON.stringify` (`:250-259`), in
-  `boundToolResultData` (`:246`), called by
-  `invokeToolDispatch` (`dispatcher.ts:1047-1054`) with no local catch; provider
-  runs classify the throw as a harness fault (`session.ts:1209-1226`).
-  `src/farmbench/core/canonical.ts#encode` rejects `undefined` (`canonical.ts:114-118`),
-  non-finite/unsafe numbers (`:103-111`), sparse arrays (`:147-149`),
-  accessors/symbols (`:150-153, :186-189`), non-plain prototypes (`:180-184`)
-  and cycles (`:120-122`) - all values `JSON.stringify` accepts.
-- Fix: wrap the digest in `try/catch` and fall back to
-  `sha256HexUtf8(text)` with `digestBasis: 'json-text'`, or normalize `data`
-  through a JSON round-trip first. Evidence computation must never throw.
-
-### F7 - Cap, digest fields and delta mode are undocumented to the agent
-
-- Evidence: `get_observation` is registered with no `inputSchema` and a
-  one-line description (`src/farmbench/tools/registry/observe.ts:313-361`);
-  `observationModeFromArgs` silently defaults unknown modes to `full`
-  (`dispatcher-transcript.ts:49-55`); `PROMPT_TEMPLATE_LINES`
-  (`src/farmbench/providers/prompt.ts:143-156`) never mentions truncation and
-  `delta` appears nowhere under `src/farmbench/providers/`.
-- Fix: add a closed schema for `mode` (and the provenance flag), document the
-  cap and bound fields in the description, add a protocol line (bump
-  `PROMPT_TEMPLATE_VERSION`), and reject unknown modes.
-
-### F8 - Two different fidelity transforms for the same run level
-
-- Evidence: `get_observation` uses `applyObservability`
-  (`dispatcher-transcript.ts:82-97` -> `observability.ts:185-275`); other reads
-  use `applyAgentObservability`
-  (`dispatcher-transcript.ts:71-80` -> `observability.ts:351-375`), and
-  `playBriefing` applies the latter directly to an `Observation`
-  (`src/farmbench/runner/play.ts:176-185`). At `delayed`,
-  `applyObservability` drops active alerts by `expiresAtTick`
-  (`observability.ts:226-230`) while `applyAgentObservability` leaves alerts
-  alone (`:292-298, :440-443`). At `missing`, only the generic transform drops
-  `alerts`/`deadlines` (`MISSING_RECORD_KEYS`, `:301-324`). `noisy` scalar noise
-  is unreachable because no caller passes `noisyScalars: true`
-  (`:371, :421-433`).
-- Fix: one authoritative transform; disclose omitted ids and enabling tools;
-  never drop critical alerts.
-
-### F9 - Critical alerts hidden by observability are never disclosed to the agent
-
-- Evidence: `unobservableCriticalAlerts` is computed at `prompt.ts:544-561`
-  and stored only on `PromptWindow` (`prompt.ts:81-92, :937-939`). `PromptWindow`
-  is returned to `runProviderDay` as evidence (`session.ts:783-818`) and never
-  rendered into the prompt; no tool result carries it.
-- Fix: render the hidden critical ids/enabling tools into the prompt or the
-  bounded result with an explicit `hiddenByObservability` marker.
-
----
-
-## Low
-
-### F10 - The `critical` block is not bounded by construction
-
-- Evidence: whole alert/deadline records, the whole `cashFlow` object and up to
-  8 herd-care rows are returned in `critical`
-  (`dispatcher-transcript.ts:207-242, :275`); only the preview string is capped
-  at 1,200 (`:263-269`). If `critical` pushed the bounded object over 512 KiB,
-  `toolResultContent` would bound the bounded object again
-  (`conversation.ts:130`), nesting a digest.
-- Fix: serialize and cap `critical`, falling back to id/enabling-tool stubs,
-  and assert the returned object's byte length.
-
-### F11 - Estimator edges: `toJSON` under-count and shared references counted as cycles
-
-- Evidence: `estimateJsonBytes` sizes objects from `Object.entries`
-  (`dispatcher-transcript.ts:145-150`), so a `toJSON` value such as `Date`
-  counts as `{}` while `JSON.stringify` expands it; a single `WeakSet` for the
-  whole traversal (`:123, :138-139`) makes a shared reference return
-  `limit + 1`. No `toJSON` exists under `src/farmbench` and no `new Date(` is
-  constructed under `src/farmbench/tools/`, so the first is latent; the
-  second is a false positive that forces serialization.
-- Fix: treat non-plain prototypes as `limit + 1`, track only active ancestors,
-  and add unit cases for a DAG and a `Date`.
-
-### F12 - The unserializable path loses every audit field and reports a meaningless size
-
-- Evidence: `{truncated, bytes: estimate, limit, reason}` on a
-  `JSON.stringify` throw (`dispatcher-transcript.ts:250-259`); for cycles/BigInt
-  the estimate is exactly `limit + 1` (`:136, :138`).
-- Fix: include a best-effort top-level key list, the real text length when
-  available, and an error-message preview; do not report the estimate as
-  `bytes`.
-
-### F13 - Removals are invisible to the critical extractor
-
-- Evidence: `changedRecords` reads an array or `{added, changed}` and ignores
-  `removedIds` (`dispatcher-transcript.ts:161-168`).
-- Fix: publish `removedCritical` ids (with the same cap) from `removedIds`.
-
-### F14 - Conversation collapse is a lossy layer without a digest contract
-
-- Evidence: `trimConversation` rewrites older tool messages to
-  `slice(0, 240)` + `…[collapsed]` (`conversation.ts:182, :238-255`), called
-  every round from `session.ts:809-813`.
-- Fix: collapse to a structured summary that keeps `code`, `digest`, `limit`
-  and critical ids.
-
-### F15 - Idempotent replay can return a pre-mutation read inside one batch
-
-- Evidence: `idempotencyKey` for a call without `callId` is
-  `native:${roundsUsed}:${digest}` (`dispatcher.ts:921-940`); `invokeBatch`
-  runs every call with `countRound=false` (`dispatcher.ts:1812-1822`), so
-  `roundsUsed` is constant. A batch `[get_observation, plant_field,
-  get_observation]` serves the third call from the first's cache entry
-  (`dispatcher.ts:1039-1043, :1069`).
-- Fix: include the state hash in the key for read-only tools, or skip the
-  cache when the state changed since the entry was written.
-
----
-
-## Verified working (not findings)
-
-- **Conservative estimator for plain JSON** - exact string/key sizing, 24-byte
-  number over-count, structural punctuation:
-  `dispatcher-transcript.ts:118-159`.
-- **Real-byte re-check before truncation** - the estimate alone never decides:
-  `dispatcher-transcript.ts:247-261`.
-- **Published cap is a named constant** - `MAX_TOOL_RESULT_BYTES = 512 * 1024`:
-  `src/farmbench/runner/limits.ts:20`.
-- **Digest is canonical over the full original** - `canonicalHash` is a pure,
-  versioned, key-order-stable function: `src/farmbench/core/canonical.ts:68-70`.
-- **Alerts and deadlines are front-loaded with dropped-id counts** -
-  `decisionCriticalPreview`: `dispatcher-transcript.ts:199-228`.
-- **Prompt-side floor cut preserves critical alerts, deadlines and enabling
-  tools and records the drops** - `truncatePromptToFloor`,
-  `prompt.ts:378-484`, window evidence `:917-950`.
-- **`cachedObservation` key covers every observation option, full transcript
-  content included, and the cache stores full views** -
-  `src/farmbench/engine/observe.ts:786-813, :781-783`; its only caller is
-  `buildDayPrompt` (`prompt.ts:523`).
-- **Projection precedes bounding on the dispatcher path** -
-  `dispatcher.ts:1048-1054`.

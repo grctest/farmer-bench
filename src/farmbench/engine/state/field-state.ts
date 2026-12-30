@@ -121,6 +121,20 @@ export interface FieldState {
   readonly phosphorusStratification?: number;
   /** Provisional annual erosion loss (kg/ha) from slope x rain x cover. */
   readonly erosionLossKgHa?: number;
+  /**
+   * Last night's settled soil-loss split (kg/ha) from the annual erosion rate
+   * plus the per-event waterway sediment debit. Purpose: makes the realized
+   * debit observable so an agent can see what was actually charged. Owner:
+   * agronomy settlement; Sync: written on the Night phase from the same
+   * `eventSoilLossKgHa` that debits soil nutrients.
+   */
+  readonly lastNightlySoilLoss?: {
+    readonly totalKgHa: number;
+    readonly erosionKgHa: number;
+    readonly waterwaySedimentKgHa: number;
+    readonly day: number;
+    readonly yearIndex: number;
+  };
   /** Acres of this field managed as pasture rather than cropland. */
   readonly pastureAcres?: number;
   readonly enrolledAcres?: number;

@@ -1,72 +1,87 @@
-# Verification — `soybean_aphid`
+# Verification
 
-## Read (design intent)
+## Audit method
 
-- Root `README.md` and `CHANGELOG.md` in full.
-- All non-test Markdown directly under `lat.md/`, with emphasis on
-  `precision-agronomy.md`, `crops.md`, `weather.md`, `compliance-trade.md`,
-  `enterprise-economics.md`, `scoring.md`, `finance-night.md`, `tool-catalog.md`,
-  `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `simulation.md`,
-  `season-workflows.md`, `invariants.md`, `state-model.md`, `crop-operations.md`,
-  `scheduler.md`, `validity.md`, `environmental-systems.md`, `glossary.md` and
-  the other domain docs; `lat.md/tests/**` and `lat.md/.cache/**` excluded.
-  `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` used as
-  the current implementation map. `plans/` and `deferred/` not used for status.
-- The audit prompt `prompts/plan-prompt/pest-02-soybean-aphid.md` in full.
-- Prior files in `prompt_results/entity-readiness/pests/soybean-aphid/` treated as
-  historical leads only.
+- Source-first read of the current working tree (2026-12-29 UTC).
+- `lat.md/` docs read first: `precision-agronomy.md`, `crops.md`, `weather.md`,
+  `compliance-trade.md`, `enterprise-economics.md`, `scoring.md`, `finance-night.md`,
+  `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, plus root `README.md` and `CHANGELOG.md`.
+- Every claim traced through: `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` →
+  `availableToolsForState` → `invokeTool` → handler → engine mutation → Night/scheduler →
+  observation → ledger/scoring → invariants.
+- No source, test, catalog, config or `lat.md` file was modified.
+- No `bun test`, full check chain, or live model provider was run.
+- No fixed-seed dispatcher probe was run (no operator authorization). Runtime behaviour is
+  therefore **not** claimed.
 
-## Source inspected (current reality)
+## Evidence classes
 
-- `src/farmbench/engine/pests.ts` — profiles, pressure math, advisory helpers,
-  settlement economics, scouting alerts (all key symbols, 1–1457).
-- `src/farmbench/engine/agronomy.ts` — `pestPressureComponents`,
-  `fieldPestQuality`, `fieldPestSuppression`, `weedCompletionCharges`,
-  `fieldMoaResistance`, nightly tick and `settledPestProfileId` stamp.
-- `src/farmbench/engine/crop-completion-harvest.ts` — disease-pressure branch,
-  `settlementProfile`, `pestSettledValueFactor`/`pestSettlementEconomics`, lot
-  `valueCentsPerUnit` and `pestEconomics`.
-- `src/farmbench/engine/crop-zones.ts` — `diseaseInfectionPressure` live caller.
-- `src/farmbench/engine/beneficials.ts`, `src/farmbench/engine/wildlife.ts`,
-  `src/farmbench/engine/application-constraints.ts`,
-  `src/farmbench/engine/spatial-nutrients-spray-health.ts` — resistance,
-  beneficial and wildlife seams.
-- `src/farmbench/tools/registry/field-work.ts`, `field-work-advisory.ts`,
-  `field-work-resistance.ts`, `observability.ts`, `info-economy.ts` — public
-  tool surface and gates.
-- `src/farmbench/engine/observe.ts`, `observe-alerts.ts`, `observe-views.ts`,
-  `tick.ts`, `scoring.ts`, `market-sale-paths.ts`,
-  `src/farmbench/engine/state/invariants.ts`, `src/farmbench/runner/dispatcher.ts`,
-  `src/farmbench/catalog/data/crops/soybean.json` — observation, settlement,
-  invariants, catalog value.
-- Caller census by grep for every named helper in the prompt across `src/`.
+| Class | Meaning | Used here? |
+|---|---|---|
+| source-verified | Directly read from the current source tree | Yes — every material claim |
+| committed-artifact | Committed report/test output | No — not relied on |
+| runtime-probed | Executed dispatcher probe | No |
+| historical | Prior report | No — re-derived from source |
 
-## Configuration declared
+## Fixed-seed persona / scenario
 
-seed `1` (declared persona, not executed), ruleset `realism_v1`, canonical
-`standard` opening, horizon 365 days (4 phases/day).
+The persona is a full 365-day soybean operator with aphid pressure. A concrete seed, ruleset,
+opening scenario and horizon are **not recorded** because no dispatcher run was executed. Source
+arithmetic (soybean catalog: `yield_ceiling = 70 bu/ac`, `base_price = 1,150 ¢/bu` → 80,500 ¢/acre)
+is used only to bound expectations, and is labelled as such.
 
-## Not done
+## Prompts / anchors resolved
 
-- No `bun test`, check chain, CI, or test harness of any kind (operator forbade).
-- No fixed-seed public-dispatcher probe (no explicit operator authorization);
-  runtime behavior **not re-probed**.
-- No live model provider / LLM API.
-- No source, test, catalog, config or `lat.md/` modifications.
+| Anchor | Result |
+|---|---|
+| `pests.ts#PEST_PROFILES` → `soybean_aphid` | present at `src/farmbench/engine/pests.ts:354` |
+| `pests.ts#pestDegreeDaysForDay` | present, `:882` |
+| `pests.ts#leafWetnessHours` | present, `:910` |
+| `pests.ts#diseaseInfectionPressure` | present, `:1002` (throws for non-disease, correct guard) |
+| `pests.ts#pestDegreeDayPressure` | present, `:1039` — advisory/forecast only |
+| `pests.ts#pestDailyGrowth` | present, `:1186` — zero production callers |
+| `pests.ts#pestLossBand` | present, `:1256` — via `pestSettlementEconomics` |
+| `pests.ts#projectResistanceTrajectory` | present, `:1308` — advisory desk read only |
+| `pests.ts#pestTreatmentDecision` | present, `:1097` — live threshold alert/scout |
+| `pests.ts#advancePestPressure` | present, `:87` — live via `agronomy.ts#pestPressureComponents` |
+| `pests.ts#pestSettlementEconomics` | present, `:852` — harvest settlement |
+| `pests.ts#pestSettledValueFactor` | present, `:727` — harvest/zone settlement |
+| `pests.ts#pestCropValueCentsPerAcre` | present, `:715` — replaces flat proxy |
+| `pests.ts#pestObservationAlerts` | present, `:749` — published in `observe-views.ts:7640` |
+| `agronomy.ts#fieldMoaResistance` | present, `:627` — live same-mode resistance |
+| `application-constraints.ts#resistanceFactorAfterSpray` | present, `:1814` |
+| `beneficials.ts#beneficialSuppression` / `cropRelevantBeneficialSuppression` | present, `:489` / `:464` |
+| `wildlife.ts#wildlifeFieldFactor` | present, `:595` |
+| `crop-completion-harvest.ts#applyHarvestCompletion` | present |
+| `crop-zones.ts#diseaseInfectionPressure` use | `:2086` |
 
-## Evidence classes used
+No anchor cited by the prompt was missing. No 0-caller symbol was claimed as settlement.
 
-- **source-verified** — all stage gates and all five findings (SA-01…SA-05).
-- **committed-artifact** — referenced only as historical lead (prior report,
-  CHANGELOG entries); not used to establish current status.
-- **runtime-probed** — none.
-- **historical** — prior audit contents and plan/digest notes about advisory
-  helpers; current status re-derived from source.
+## Cross-checks performed
 
-## Result
+1. **Duplicate registration** — `scout_field`, `spray_field`, `release_beneficials` each occur once
+   in the registry (`field-work.ts:708`, `:348`, `:1876`). No shadow/placeholder entry.
+2. **Provider schema** — `spray_field` uses `schemaWithExtraArgs` + `REQUIRED_TOOL_ARGS`
+   (`field_id`, `product_id`, `rate_l_ac` alternatives); `release_beneficials` has
+   `REQUIRED_TOOL_ARGS` (`fieldId`/`field_id`, `beneficialId`/`beneficial_id`); `scout_field` has no
+   hand-written schema and gets `fallbackInputSchema` which carries `fieldId`/`zoneId` through
+   `COMMON_TOOL_ARG_KEYS`.
+3. **Availability** — all three are phase-gated (`scout_field: '*'`, `spray_field`/`release_beneficials`:
+   `'M/A/E'`) and domain `field_work`; no state gate hides them on a planted soybean field.
+4. **Caller-forged economics** — neither `spray_field` nor `release_beneficials` accepts caller
+   efficacy or cost; charge comes from `treatmentProfileForGuild` / `BENEFICIAL_PROFILES`.
+5. **Idempotency / duplicate** — `duplicateSprayForField` → `DUPLICATE_SPRAY`;
+   `beneficialReleasedToday` → `DUPLICATE_RELEASE`; `weedCompletionCharges` uses ledger order tags
+   (`weedChargeOrderTag`) so a completed spray is charged once.
+6. **Harvest settlement** — `pestValueFactor` sits in the `settledValueFactor` product
+   (`crop-completion-harvest.ts:1443-1463`) and `wall`-uses `diseasePressure`; see F-01.
+7. **Zone path parity** — `crop-zone-commit.ts` repeats the same gating (F-09).
+8. **Invariants** — `assertFieldChemicalState` bounds `fieldMoaResistance` in `[0,1]`
+   (`invariants.ts:763`); `qualityAccumulator.pestQualitySum` is checked finite (F-1262).
 
-Overall **Partially functional**. Technical support is partially functional
-(two High caller/input gaps, one Medium single-guild masking gap, two Low
-documented/unmeasured gaps); economic viability **not verifiable** from a
-source-only audit. A source-only audit can establish the SA-01/SA-02/SA-03
-defects; it cannot claim the dispatcher path or a profitable 365-day aphid season.
+## What remains unverified
+
+- Actual dispatcher execution of a full aphid season (no authorization).
+- Signed economics / NAV / `scoreFarmRun` output for a fixed seed.
+- Whether a second-season resistance carryover run completes the year boundary without a harness
+  fault (source suggests it does; not executed).

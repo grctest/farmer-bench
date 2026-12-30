@@ -1,0 +1,58 @@
+{
+  "seed": "5",
+  "installCode": "OK",
+  "installData": {
+    "fieldId": "F-001",
+    "costCents": 3800000,
+    "system": {
+      "spacingM": 15,
+      "depthM": 1.1,
+      "drainageCoefficientMmPerDay": 12,
+      "installCostCentsPerAcre": 95000
+    },
+    "tileCondition": 1,
+    "waterwayFraction": 0.075,
+    "wetSpotFraction": 0.12,
+    "geometrySource": {
+      "waterwayFraction": "derived_from_slope",
+      "wetSpotFraction": "derived_from_soil_class"
+    },
+    "waterwayCondition": 1
+  },
+  "nav": {
+    "beforeInstallCents": 22137700,
+    "afterInstallCents": 22137700,
+    "installDeltaCents": 0,
+    "blowoutStateCents": 18542900,
+    "repairedStateCents": 21415700
+  },
+  "capacity": {
+    "healthyMmPerDay": 12,
+    "blownMmPerDay": 1.0799999999999998,
+    "repairedMmPerDay": 10.8,
+    "designMmPerDay": 12,
+    "conditionAfterBlowout": 0.6,
+    "conditionAfterRepair": 0.9,
+    "waterwayAfterBlowout": 0.7,
+    "waterwayAfterRepair": 0.9
+  },
+  "repairCostCents": 304000,
+  "waterloggingFactor": {
+    "wfps0_70": {
+      "healthy": 0.6000000000000005,
+      "blown": 0.41800000000000015
+    },
+    "wfps0_80": {
+      "healthy": 0.20000000000000018,
+      "blown": 0.017999999999999794
+    },
+    "wfps0_90": {
+      "healthy": 0,
+      "blown": 0
+    }
+  },
+  "sedimentLossAt40mm": {
+    "healthy": 188.7,
+    "blown": 203.17
+  }
+}

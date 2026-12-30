@@ -1,0 +1,45 @@
+{
+  "seed": "1",
+  "capped": {
+    "action": "set_drying_temp",
+    "cropId": "corn",
+    "dryerId": "dryer-on-farm",
+    "airTemperatureC": 60,
+    "maxDryingAirTempC": 60,
+    "capped": true,
+    "created": true,
+    "overCeiling": false,
+    "predictedHeatDamageShare": 0,
+    "enablingTool": "manage_storage",
+    "enablingAction": "dry"
+  },
+  "overCeiling": {
+    "action": "set_drying_temp",
+    "cropId": "corn",
+    "dryerId": "dryer-on-farm",
+    "airTemperatureC": 90,
+    "maxDryingAirTempC": 60,
+    "capped": false,
+    "created": false,
+    "overCeiling": true,
+    "predictedHeatDamageShare": 0.26999999999999996,
+    "enablingTool": "manage_storage",
+    "enablingAction": "dry"
+  },
+  "dry": {
+    "code": "OK",
+    "heatDamageShare": 0.09,
+    "dryingTempC": 90,
+    "maxDryingAirTempC": 60,
+    "dryingTempSource": "persisted_dryer_state"
+  },
+  "lotAfter": {
+    "grade": "heat_damaged",
+    "heatDamageShare": 0.09,
+    "heatDamageApplied": {
+      "tempC": 90,
+      "share": 0.09,
+      "moisturePct": 22
+    }
+  }
+}

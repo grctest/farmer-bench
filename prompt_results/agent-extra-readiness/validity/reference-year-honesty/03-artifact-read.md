@@ -1,78 +1,32 @@
-# Stage 3 - Artifact read
+# 03 — Artifact read: is the committed artifact parsed and validated?
 
-Question: is the committed artifact parsed and validated rather than trusted?
+## Source trace (`source-verified`)
 
-## What the code does
+- `readReferenceArtifact` (`scripts/reference-year-common.ts:153`) reads `REFERENCE_OUTPUT` and passes the parsed JSON to `parseReferenceArtifact` (`scripts/reference-year-common.ts:115`).
+- `parseReferenceArtifact` validates against the TypeBox `ReferenceArtifactSchema` (`scripts/reference-year-common.ts:94`): required `kind`, `schemaVersion`, `driver`, `ruleset`, `days`, `allFields`, `years`, `seeds`, `attempts`, `scenarioSeed`; each attempt requires `seed`, `outcome`, integer NAVs/profit, boolean `profitable`, non-negative integer `harvestedCropLots` and non-empty `finalHash`.
+- It rejects duplicate `seeds`, duplicate attempt seeds, and — when present — an `artifactHash` that does not equal `canonicalHash(content)`.
+- `additionalProperties: true` is allowed on both schemas, so unknown/unverified fields pass through.
 
-`scripts/reference-year-common.ts#readReferenceArtifact` is:
+## Runtime probe (`probes/probe-orientation.seed1.ts`)
 
-```ts
-export function readReferenceArtifact(): Record<string, unknown> {
-  return JSON.parse(readFileSync(REFERENCE_OUTPUT, 'utf8')) as Record<string, unknown>;
-}
-```
+Three malformed variants were fed to `parseReferenceArtifact`:
 
-(`reference-year-common.ts` lines 62-67). It is a bare `JSON.parse` plus a type assertion. There is
-no schema, no version check and no shape narrowing. Its only caller is
-`scripts/check-reference-year.ts` (line 115), which then applies ad-hoc checks:
+| Variant | Rejected | Error |
+|---|---|---|
+| duplicate seeds (`1,1,3`) | yes | `reference-year artifact has duplicate seeds` |
+| wrong `artifactHash` | yes | `reference-year artifact seal does not match its content` |
+| attempt missing `finalHash` | yes | `Invalid reference-year artifact: /attempts/0 must have required property 'finalHash'` |
 
-- `artifact['kind'] !== 'reference-year-baseline'` -> problem (lines 142-144);
-- `artifact['years']` compared with the recomputed years (lines 145-150);
-- `artifact['attempts']` must be an array of exactly `REFERENCE_SEEDS.length` (lines 151-153);
-- per attempt: found by `seed`, then field equality (lines 176-228);
-- `artifact['scenarioSeed']` must be `'1'` (lines 259-261);
-- `mechanicBands` must be an array; per known scenario basis/min/max equality (lines 262-287);
-- `mechanicScenarios` must be an array; per scenario hash/ledger/flow/outcome/core (lines 289-330);
-- `lensCounterfactuals` must be an array of exactly `COUNTERFACTUAL_LENSES.length` and each fresh
-  lens must match a recorded entry (lines 332-358).
-
-Other readers parse the same file independently with their own guards:
-`src/_elysia/app/src/lens-evidence.ts#buildLensEvidence` (lines 62-96) skips malformed lens entries
-rather than failing, and `src/_elysia/app/src/baseline-evidence.ts` reads a different committed
-input, not this artifact.
+The real committed artifact parses cleanly and exposes all attempt fields.
 
 ## What works
 
-- A malformed JSON file throws instead of being used.
-- `kind`, `years`, the attempt set size, `scenarioSeed`, band fields and lens completeness are checked.
-- Per-attempt comparisons are exact (`!==`) on integers, so a float or string cannot pass as a NAV.
+- Parsing is real, not `JSON.parse` trust: shape, duplicates and a present seal are enforced. A malformed artifact throws rather than silently returning `undefined`.
+- `readReferenceArtifact` is a live helper: `scripts/check-reference-year.ts:116` calls it on every check.
 
-## What is broken or missing
+## What is weak
 
-### Metadata is trusted, not validated
+- The committed artifact has **no seal**, and the parser deliberately accepts that (it documents the committed file predates the seal). So an edit to the committed JSON would pass `readReferenceArtifact` unless it broke shape/duplicates; the only defence is the driver recomputation in `check-reference-year.ts`. **F4**.
+- The parser does not check per-attempt arithmetic (`terminal - opening === profit`) or `profitable === profit > 0`; those live in `referencePolicyEvidenceFromArtifact` (`src/farmbench/validity/reference-artifact.ts:89-91`), which is a separate V5 path. The drift script still compares recorded numbers to fresh ones, so arithmetic drift is caught indirectly.
+- The stale `ruleset: "standard"` is accepted with no warning, and `ruleset`/`difficulty` are not compared by the drift check. **F4**.
 
-None of `schemaVersion`, `driver`, `ruleset`, `days`, `allFields` or `seeds` is ever checked. The
-committed artifact says `schemaVersion: 2`, `driver: "scripted_farm_year"`, `ruleset: "standard"`,
-`days: 365`, `allFields: true`, `seeds: ["1","2","3"]`
-(`docs/reference/scripted-year-baseline.json` lines 2-8). `ruleset: "standard"` is not even a valid
-value of the live `RulesetId` (`'realism_v1'`,
-`src/farmbench/engine/state/advanced-systems-state.ts` line 18), and `allFields` is consumed by a
-different module (`src/farmbench/validity/reference-sample.ts` lines 196-207) without validation.
-A v1 artifact with the same `attempts` array would be accepted as v2.
-
-### Duplicate seed entries are not rejected explicitly
-
-The attempt list is matched by `find(seed)`, and only its length is checked
-(`check-reference-year.ts` lines 151-181). `[seed 1, seed 1, seed 2]` fails indirectly ("missing
-attempt for seed 3") instead of a named duplicate error, and any extra per-attempt fields are
-ignored.
-
-### No validation at the shared reader
-
-Because validation lives in the checker, any new consumer of `readReferenceArtifact` inherits none
-of it. `src/farmbench/validity/reference-sample.ts#collectPartialReferenceEvidence` takes
-`committedArtifact: unknown` and reads only `attempts[].seed` and `allFields`
-(`reference-sample.ts` lines 125-140, 196-199), so it trusts everything else.
-
-## Findings opened in this stage
-
-- `RYH-04` - artifact read is `JSON.parse` + cast; metadata (`schemaVersion`, `driver`, `ruleset`,
-  `days`, `allFields`, `seeds`) is never validated and `ruleset: "standard"` is stale (Medium).
-
-## Fix sketch
-
-Define one TypeBox schema for the artifact (`kind`, `schemaVersion`, `driver`, `ruleset: 'realism_v1'`,
-`days`, `allFields`, `years`, unique `seeds`, attempt rows, bands, scenarios, lenses) and validate it
-with the shared Ajv instance in `readReferenceArtifact`; have the checker and
-`reference-sample.ts` consume the narrowed type. Reject duplicate attempt seeds by name and
-regenerate the artifact with live metadata.

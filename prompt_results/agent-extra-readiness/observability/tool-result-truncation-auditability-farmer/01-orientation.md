@@ -1,89 +1,35 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
+
+## Scope
+
+Does the agent see the result-size limit and the fact that a read was bounded before it relies on the data?
 
 ## Contract
 
-The agent should be able to see the result-size limit, and to know that a read
-was bounded, *before* it relies on the returned data.
-
-Docs:
-- `lat.md/runner-internals.md#Turn transcripts` - "`boundToolResultData`
-  returns `{truncated, bytes, limit, digest, critical, preview}` under
-  `MAX_TOOL_RESULT_BYTES` = 512 KiB. This is the boundary that keeps a large
-  observation from consuming the agent's context while preserving
-  decision-critical fields."
-- `lat.md/providers.md#Prompt module` - the prompt module is where the bounded
-  result enters the model's context.
-- `lat.md/providers.md#Agent observability` - the prompt pipeline "preserves
-  severity, enabling tools and critical fields under truncation".
+`lat.md/runner-internals.md#Turn transcripts` says `boundToolResultData` returns `{truncated, bytes, limit, digest, critical, preview}` under `MAX_TOOL_RESULT_BYTES` = 512 KiB, and that this boundary keeps a large observation from consuming context while preserving decision-critical fields. `lat.md/providers.md#Prompt module` says the prompt carries a 12,000-character observation budget plus a truncation marker and a critical alert/deadline payload.
 
 ## What works
 
-- **The bounded envelope is self-describing when it is produced.**
-  `src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData` returns
-  `truncated: true`, the real UTF-8 `bytes`, the published `limit`, a 64-hex
-  `digest`, an optional `critical` block and a `preview`
-  (`dispatcher-transcript.ts:270-280`). The envelope around it keeps
-  `roundsLeft`, `navCents`, `availableTools` and `stateHash`
-  (`src/farmbench/runner/dispatcher.ts:707-753`).
-- **The cap is a named constant, not a literal.**
-  `src/farmbench/runner/limits.ts#MAX_TOOL_RESULT_BYTES` is `512 * 1024`
-  (`limits.ts:20`), with named preview constants at `limits.ts:23-26`.
-- **The prompt-side floor cut is explicit.** When the prompt is cut to the
-  usable floor, `truncatePromptToFloor` prepends a truncation marker and keeps
-  critical alerts/deadlines (`src/farmbench/providers/prompt.ts:378-484`).
+- The cap is a single exported constant: `MAX_TOOL_RESULT_BYTES = 512 * 1024` (`src/farmbench/runner/limits.ts:20`).
+- When the bounded envelope is produced (in isolation), it self-describes: `truncated: true`, `bytes`, `limit`, `digest`, optional `critical`, `preview` (`src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData`, lines 548-577). A caller cannot mistake a bounded payload for a complete one — the top-level `truncated` flag and the numeric `limit` are present in the same object (`probe-01`, `probe-03`).
+- The prompt observation path has its own visible truncation marker (`truncatePromptToFloor` in `src/farmbench/providers/prompt.ts:392`, output `{"truncated":true, ...}`) and `PromptWindow.truncated` (`prompt.ts:954`).
+- A cap breach by the estimator's fast path is safe: when `estimate` exceeds the cap but the actual bytes do not, the data is returned untouched (`boundToolResultData` lines 549-563; `probe-01` natural read 100,625 B returned unbounded).
 
 ## What is broken or missing for an AI agent
 
-### F7 (Medium) - The cap, the digest fields and delta mode are undocumented to the agent
-
-Evidence, source-verified:
-- `src/farmbench/tools/registry/observe.ts#observeToolEntries` registers
-  `get_observation` with the description "Return the current agent-visible
-  observation." (`registry/observe.ts:316-321`). It has **no `inputSchema`**, no
-  mention of `MAX_TOOL_RESULT_BYTES`, no mention of `truncated`/`digest`, and no
-  mention of the `mode` argument.
-- `src/farmbench/runner/dispatcher-transcript.ts#observationModeFromArgs`
-  reads `mode` and silently maps anything that is not exactly `'delta'` to
-  `'full'` (`dispatcher-transcript.ts:49-55`). With no schema, a typo such as
-  `{mode:'diff'}` is accepted, charged a round, and returns a full view with no
-  warning.
-- `src/farmbench/providers/prompt.ts#PROMPT_TEMPLATE_LINES` (the fixed protocol
-  the model reads every round, `prompt.ts:143-156`) contains no line about
-  result truncation, digest verification or delta reads. The word `delta` does
-  not occur anywhere under `src/farmbench/providers/`.
-- The 512 KiB limit is only published in operator docs
-  (`lat.md/runner-internals.md`, `lat.md/providers.md`), which are not part of
-  the model's prompt.
-
-Impact: the agent can only learn that a read was bounded *after* the fact by
-noticing the marker, and it is never told that `mode:'delta'` exists or how to
-verify the digest. It cannot orient before relying on the data, which is the
-stage's contract.
-
-### F1 (High, shared with stage 3) - Orientation is undermined by a second, smaller cut
-
-Even a correct bounded envelope is not what the model receives. See
-[03-digest-and-preview.md](03-digest-and-preview.md): `toolResultContent`
-slices the serialized tool message at 2,000 characters with a bare
-`…[truncated]` marker (`providers/conversation.ts:122-145`). For the common case
-(2,000 B < payload < 512 KiB) the agent sees raw data cut mid-JSON and never
-sees `bytes`, `limit` or `digest` at all, because `boundToolResultData` did not
-engage. The agent therefore cannot even orient on the published cap from what
-it receives.
+- **No pre-read disclosure of the limit.** The prompt template (`PROMPT_TEMPLATE_LINES`, `src/farmbench/providers/prompt.ts:149`) never mentions the 512 KiB cap, the `truncated`/`digest`/`critical`/`preview` schema, or that a read can come back bounded. The `get_observation` schema description is only "Return the current agent-visible observation." (`src/farmbench/tools/registry/observe.ts:328`). `probe-01` scanned the seed-1 prompt (78,242 chars) and schema: no `truncated`, no `524288`, no cap mention (the `digest`/`preview`/`limit` substrings that appear are unrelated names such as `build_digester` and `wetHoldingLimitHours`).
+- **The agent never sees the bound when it matters most.** A normal day-1 `get_observation` (100,625 B) is not bounded, then is cut to 2,000 chars in the conversation layer with only a raw `…[truncated]` suffix and no structured flag (`probe-08`; see Stage 3/5 and F2). So the agent gets a loss flag for a bounded payload only in the >512 KiB path — which currently throws (see below) — and a data-dependent, unaccounted cut for everything in between.
+- **The >512 KiB path cannot be relied on to orient anyone.** `boundToolResultData` computes the digest from the raw object via `canonicalHash(data)` (`dispatcher-transcript.ts:570`). Every natural seed-1 `get_observation` contains `undefined` optional fields (`data.fields[0].pendingSoilTest`, `data.infrastructure.machines[0].readyTick`, `data.externalities.neighbours[0].lastInteractionDay`, 19 paths in total), and `canonicalHash` rejects `undefined` (`src/farmbench/core/canonical.ts:152`). `probe-06` drives an over-cap live `get_observation` through `invokeTool`: the call throws `TypeError: Canonical JSON does not allow values of type undefined` instead of returning `{truncated, bytes, limit, digest, critical, preview}`. No transcript entry and no `harnessError` is recorded.
 
 ## How to fix
 
-1. Give `get_observation` a closed `inputSchema` declaring
-   `mode: { enum: ['full','delta'] }` (and the provenance flag), and reject an
-   unknown mode with `VALIDATION_ERROR` instead of defaulting to full
-   (`registry/observe.ts:313-361`, `dispatcher-transcript.ts:49-55`).
-2. Extend the tool description with the cap and the bound fields: "Results are
-   capped at 512 KiB; an oversized result returns `truncated`, `bytes`,
-   `limit`, `digest`, `critical` and `preview`; `mode:'delta'` returns changes
-   since the previous read."
-3. Add one protocol line to `PROMPT_TEMPLATE_LINES` (bump
-   `PROMPT_TEMPLATE_VERSION`) telling the model to treat a `truncated` result as
-   incomplete, to read `critical`, and to re-read with narrower arguments rather
-   than assume the omitted tail.
-4. Make the provider conversation cap disclose the same fields (F1), otherwise
-   orientation is still defeated below 512 KiB.
+- Add an orientation line to `PROMPT_TEMPLATE_LINES` (`src/farmbench/providers/prompt.ts:149`) and the `get_observation` description (`src/farmbench/tools/registry/observe.ts:328`), e.g. "Reads are capped at 524,288 bytes; a capped read returns `{truncated, bytes, limit, digest, critical, preview}` — read `critical` first."
+- Fix the live throw (F1): in `boundToolResultData`, hash a JSON-clean projection (`JSON.parse(text)`), or make `canonicalHash` accept `undefined`-valued object fields by skipping them (matching `JSON.stringify`). If a digest still cannot be produced, return a typed `{truncated, bytes, limit, reason}` envelope rather than throwing.
+- Make the model-facing cut use the same structured marker so `truncated` and `limit` are visible on every bounded result (F2/F3).
+
+## Evidence
+
+- `probe-01-orientation.seed1.ts` / `.out` — prompt and schema scan, natural read, forced bound envelope.
+- `probe-06-overcap-live.seed1.ts` / `.out` — live over-cap throw, zero harness/transcript records.
+- `probe-08-natural-read-cut.seed1.ts` / `.out` — natural read through the 2,000-char conversation cut.
+

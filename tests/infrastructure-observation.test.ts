@@ -1,7 +1,7 @@
 /** Infrastructure observation assets and field-derived drainage probability (EC2-031, EC2-042). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
-import { blowoutProbabilityForField } from '../src/farmbench/engine/agronomy-field-weather.ts';
+import { nightlyBlowoutRisk } from '../src/farmbench/engine/agronomy-field-weather.ts';
 import type { InfrastructureAssetState } from '../src/farmbench/engine/infrastructure-assets.ts';
 import { buildObservationContext } from '../src/farmbench/engine/observe-views.ts';
 import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
@@ -10,6 +10,8 @@ import type { FarmState } from '../src/farmbench/engine/state/types.ts';
 import {
   DEFAULT_TILE_SYSTEM,
   type FieldDrainage,
+  STORM_RAIN_MM,
+  STORM_WIND_MS,
 } from '../src/farmbench/engine/tile-drainage.ts';
 import { weatherForRunDay } from '../src/farmbench/engine/weather.ts';
 import { findTool } from '../src/farmbench/tools/registry.ts';
@@ -101,7 +103,8 @@ function stormDay(state: FarmState): number {
       yearIndex: state.clock.yearIndex,
       day,
     });
-    if (weather.precipMm >= 25 || weather.windMs >= 15) return day;
+    if (weather.precipMm >= STORM_RAIN_MM || weather.windMs >= STORM_WIND_MS)
+      return day;
   }
   throw new Error('seed has no storm-qualifying day');
 }
@@ -163,17 +166,12 @@ describe('get_drainage_status blowout probability', () => {
       outletBlocked: true,
     });
     const stormState = onDay(state, stormDay(state));
-    const weather = weatherForRunDay({
-      seed: SEED,
-      climate: state.climate,
-      yearIndex: state.clock.yearIndex,
-      day: stormState.clock.day,
-    });
-    const expected = blowoutProbabilityForField({
+    const expected = nightlyBlowoutRisk({
+      state: stormState,
       field,
-      rainMm: weather.precipMm,
-      windMs: weather.windMs,
-      storm: true,
+      seed: SEED,
+      yearIndex: stormState.clock.yearIndex,
+      day: stormState.clock.day,
     });
     expect(publishedProbability(stormState, field.id)).toBeCloseTo(
       expected,

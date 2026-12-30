@@ -1,64 +1,80 @@
-# Macro coupling - agent-sales readiness audit (v2 re-run)
+# The macro-coupling farmer — agentic readiness audit
 
-**Lens:** beta pass-through from commodity prices into input quotes, with a
-hard-coded zero energy leg.
-**Persona:** an AI agent playing one 365-day season through the public tool
-surface, tracking commodity moves, reading beta-adjusted input quotes and
-selling only when the coupled input cost still leaves a margin. No live model
-provider was invoked.
-**Scope:** agentic farming operations and system function only. Crop yields,
-livestock and machinery are audited only where the macro-coupled path touches
-them.
+Audit of `prompts/sales-prompts/06-macro-coupling-farmer.md` against the
+current `src/` and `lat.md/` tree on 2026-12-28. The lens is narrow: whether
+beta pass-through from commodity prices into input quotes is exposed,
+reachable, functional and correctly settled through the public tool surface
+over a full 365-day season — including the named suspect seam of a hard-coded
+zero energy leg.
 
 ## Verdict
 
-**READY-WITH-GAPS.** The commodity leg of macro coupling is live end to end:
-the seeded evening corn close moves `commodityMovePct`, `inputMarketQuote` and
-`placeInputOrder` apply the published betas to the supplier quote, caller
-prices are ignored and echoed, and the adjusted cost settles into cash, prepaid
-inventory, NAV and supplier standing.
+**Conditional pass — the commodity-leg coupling is live, observable and
+settles real cash and inventory/NAV, but the energy leg is hard-coded to zero
+and the calibration baseline is split.**
 
-The named suspect is confirmed: **the energy leg is structurally dead**. Every
-caller passes `energyMovePct = 0` (the parameter default), and
-`macroCouplingReadout` hard-codes `energyMovePct: 0`, so the energy betas -
-including diesel's 0.6 - multiply zero. There is no energy price series in
-`MarketState` or anywhere else in the engine. The coupling is commodity-only in
-practice. Two further gaps weaken the signal: the "commodity move" folds the
-seasonal price path into the beta input (probe: -12.39% total at day 225 vs
--3.72% market deviation), and the coupling anchor (corn market profile base
-460c) is a different, lower-confidence number than the calibrated FSA reference
-(442c) with no joined check.
+- Technical support: **7/7** prompt anchors resolve with live caller chains
+  (0 zero-caller symbols).
+- Runtime-probed (seed 1): `get_input_market` quote, `order_input` settlement,
+  delivery into inventory, `sell_spot` rejection and honest sale were all
+  exercised; the macro-adjusted price is the price that debits cash.
+- 365-day evidence: seeded full-year series (derived), committed 365-day
+  reference artifact (seed 1: NAV 12,064,668, profit −23,045,970,
+  harvestedCropLots 0) and the season-extreme dispatch probe; the interactive
+  day loop is ~8.7 s/day on this machine.
+- Material defects: F-01 High (energy leg dead), F-02/F-03/F-04/F-05/F-09
+  Medium (calibration split, beta registration, no combined read, hidden
+  saleable lot, one-year horizon harvest 0), F-06/F-07/F-08 Low — see
+  [findings-and-fixes.md](findings-and-fixes.md).
 
-## Stage documents
+## Report contents
 
-| # | Stage (prompt section 3) | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Two read tools expose both sides; the per-round observation exposes neither. |
-| 2 | Beta table | [02-beta-table.md](02-beta-table.md) | Four real beta rows; every energy beta is unreachable. |
-| 3 | Reference move | [03-reference-move.md](03-reference-move.md) | Reads the real evening close, but against a non-seasonal base. |
-| 4 | Adjusted quote | [04-adjusted-quote.md](04-adjusted-quote.md) | Beta applied to the shock-adjusted supplier quote on read and order. |
-| 5 | Calibration | [05-calibration.md](05-calibration.md) | FSA calibrated reference serves programs only; coupling uses the catalog base. |
-| 6 | Live wiring | [06-live-wiring.md](06-live-wiring.md) | Three live callers, including both the read and the mutation path. |
-| 7 | Caller-price rejection | [07-caller-price-rejection.md](07-caller-price-rejection.md) | Caller price echoed as `ignoredArgs`; engine quote settles. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Adjusted cost hits cash/NAV/standing; no artifact isolates the input leg. |
+- [README.md](README.md) — this index
+- [verification.md](verification.md) — source anchors, live-caller chains and probe index
+- [01-orientation.md](01-orientation.md) — seeing commodity prices and input quotes together
+- [02-beta-table.md](02-beta-table.md) — `MACRO_COUPLING_BETAS` and the zeroed energy leg
+- [03-reference-move.md](03-reference-move.md) — `commodityReferenceMovePct` from the evening close
+- [04-adjusted-quote.md](04-adjusted-quote.md) — `macroAdjustedUnitPriceCents` over the supplier quote
+- [05-calibration.md](05-calibration.md) — `FSA_CALIBRATED_REFERENCE_CENTS` vs the coupling baseline
+- [06-live-wiring.md](06-live-wiring.md) — live callers for every named helper
+- [07-caller-price-rejection.md](07-caller-price-rejection.md) — caller prices rejected, engine quote wins
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — fixed-seed cash, NAV and 365-day evidence
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes
 
-Findings are ranked in [findings-and-fixes.md](findings-and-fixes.md).
+## Evidence classes
 
-## Evidence labels
+- `doc-verified` — root `README.md` and the non-test `lat.md` docs relevant to
+  this lens (enterprise-economics, catalog-domains, validity, validity-evidence,
+  marketing-channels, machinery-labor, events-markets, simulation,
+  tool-catalog, tools, tool-plumbing, tool-domains, state-model,
+  season-workflows, finance).
+- `source-verified` — symbol present, exported, traced to a live caller.
+- `derived` — seeded pure-helper result (365-day evening-close series).
+- `runtime-probed` — fixed-seed (`seed 1`) dispatcher runs through the public
+  tool surface; scripts and captured output in `probes/`.
 
-- **source-verified** - file/symbol pair read in this checkout, with its
-  live-caller chain where one exists.
-- **probe (pure)** - `bun -e` over engine pure functions at seed `1`
-  (markets/input-market only; no catalog load, no test files).
-- **probe (dispatch)** - one `createRun({seed:'1'})` + `createSession` +
-  `invokeTool` call. No test suite, provider or model was run.
-- **committed-artifact** - a checked-in JSON/doc under `docs/reference/`.
+## Probe index (seed 1)
+
+| Probe | Result |
+|---|---|
+| `probes/probe-macro-orientation.seed1.ts` | day 2: corn 462 / base 460 → move 0.43; 73 quotes; no combined read; harvested-lot slice hidden |
+| `probes/probe-macro-quote-order.seed1.ts` | day-5 close: corn 475 → move 3.26; fertilizer 56; real orders debit cash 113,010; delivery in inventory |
+| `probes/probe-macro-caller-price.seed1.ts` | macro keys rejected `VALIDATION_ERROR`; `priceCents` echoed; `sell_spot` forged price refused; honest sale at 475 |
+| `probes/probe-macro-energy-leg.seed1.ts` | 18/18 indexed quotes `energyMovePct: 0`; energy betas non-zero; +10% energy gap quantified |
+| `probes/probe-macro-calibration.seed1.ts` | coupling base 460 vs FSA 442; at 475 coupling move 3.26% vs FSA 7.47% |
+| `probes/probe-macro-season-series.seed1.ts` | 365 seeds: corn 389–514; move −15.43%..+11.74%; 309 days ≥1% |
+| `probes/probe-macro-year-extremes.seed1.ts` | day 117 high (fertilizer 57, real order) and day 230 low (52) from seeded closes |
+| `probes/probe-macro-reference-year.seed1.ts` | committed seed-1 365-day scripted year: NAV 12,064,668, profit −23,045,970, harvestedCropLots 0 |
 
 ## Method
 
-All non-test `lat.md` docs plus `README.md` were read first. Then the named
-symbols were traced to live callers in `src/farmbench`, and the seeded pricing
-math was exercised with two lightweight probes (no tests, per operator
-constraint). A full 365-day provider-driven season was not run: it needs a live
-model and a season's worth of compute, and every finding here is provable from
-a live-caller chain or a fixed-seed probe.
+- Evidence classes are recorded per claim; no `runtime-probed` claim is made
+  without a script and captured output in `probes/`.
+- Every `src/...ts#symbol` cited was checked for file presence, symbol
+  presence, export status and a live caller chain in `src/`.
+- Every `lat.md/...` path and heading anchor cited was checked against the
+  current documentation tree.
+- Probes use the public dispatcher (`createRun` + `createSession` +
+  `invokeTool`) and fixed seed `1`; they do not modify `src/`, tests, catalogs,
+  config or `lat.md/`.
+

@@ -1,37 +1,54 @@
-# Gate 3 — Progressive and bounded (`cover_mix`)
+# Gate 03 — Progressive and bounded
 
-Verdict: **Partially pass** [source-verified]. Biomass and seedbank are clamped and progressive; the N and service credits are not proportional on two of four routes, and the largest forage value is created instantly at planting.
+**Verdict: Partially functional.**
+
+The thermal biomass curve, N credit scaling, seedbank clamp and grazing
+floor/rest bounds exist and are integer-bounded. However the 5,000¢/ac service
+credit and the 0.85 seedbank suppression do **not** scale with biomass or seed
+set, so a failed or late-seeded stand receives the same service credit as a
+healthy one.
 
 ## Trace tuple
 
-- **Public tool/action and schema**: `plant_intercrop`, `graze_cover_crop`, `terminate_intercrop`, `terminate_crop`.
-- **Registration/availability predicate**: as Gate 1.
-- **Handler**: `plantIntercrop`, `grazeCoverCrop`, `terminateIntercrop`, `applyCoverTermination`.
-- **Engine mutation**: `forageKgHa`, `intercrop.grazing`, `weedSeedbank`, soil N, residue.
-- **Scheduler/Night caller**: agronomy tick; scheduler completion loop.
-- **Persisted state**: as Gate 2.
-- **Observation/alert**: `get_intercrop_status` (`forageKgHa`, `qualityFactor`, `parasiteLoad`); `coverMix` field view (`forageKgHa`, `nitrogenCreditPotentialLbAc`).
-- **Recovery action**: grazing (consumes), termination (banks), re-seed.
-- **Buyer/disposal gate**: none.
-- **Ledger/NAV settlement**: see Gate 9.
-- **Exact source symbols**: `coverMixGddFraction`, `coverMixBiomassKgHa`, `COVER_MIX_FULL_BIOMASS_KG_HA`, `advanceWeedSeedbank`, `MIN_COVER_FORAGE_KG_HA`, `FORAGE_KG_PER_HEAD_DAY`, `MAX_GRAZING_RECORDS`, `INTERCROP_PROFILES`.
-- **Evidence class**: source-verified.
+| Element | Evidence |
+|---|---|
+| Public tool | `plant_field`, `terminate_crop`, `graze_cover_crop`, `plant_intercrop` |
+| Handler | `applyCoverTermination` (`crop-operations.ts`), `grazeCoverCrop` / `terminateIntercrop` (`intercropping.ts`) |
+| Engine mutation | `coverMixBiomassKgHa`, `coverMixGddFraction`, `applyNutrients`, `advanceWeedSeedbank`, `residueKgHa` |
+| Scheduler / Night caller | `agronomy.ts` (per-tick GDD, biomass, `advanceWeedSeedbank`) |
+| Persisted state | `field.cropStand.gddAccrued`, `field.forageKgHa`, `field.soil.nitrogenKgHa`, `field.weedSeedbank`, `field.residueKgHa`, `ledger` |
+| Observation | `coverMix.gddFraction`, `coverMix.forageKgHa`, `coverMix.stage` |
+| Recovery | `terminate_crop` (late), `graze_cover_crop` (bounded) |
+| Buyer gate | none (unsellable) |
+| Ledger / NAV | service credit `5,000 × field.acres` (flat, once per field-year) |
+| Evidence class | `source-verified` |
 
-## What is progressive and bounded
+## Bounds and clamps (source-verified)
 
-| Quantity | Rule | Bound |
-|---|---|---|
-| Cover biomass | `6178 × clamp(gddAccrued/gddTarget,0,1) × min(1, plantingFitness)`, zero on a failed stand [source-verified: `phenology.ts` 576-606] | 0–6,178 kg/ha |
-| Grazing take | `min(available − 800, 25 × head × days)` [source-verified: `intercropping.ts` 323-335] | residual floor 800 kg/ha; `days` 1–30 |
-| Grazing records | appended per bout [source-verified: `intercropping.ts` 337-339] | 8 per intercrop/field (`MAX_GRAZING_RECORDS`), reset when a new intercrop is planted |
-| Weed seedbank | `clamp(current + (escaped?0.06:0.01)×days − (controlled?0.18:0) − (cover?0.05:0)×days, 0, 1)` at 1/4 day per tick [source-verified: `soil.ts` 1263-1280; `agronomy.ts` 1481-1492] | 0–1 |
-| Whole-field cover N | `38 lb/ac × 1.12085 × biomassFraction` [source-verified: `crop-operations.ts` 1478-1491] | 0–42.59 kg/ha |
-| Zoned cover N | `38 lb/ac × 1.12085 × zoneAcres / fieldAcres` per cover zone [source-verified: `crop-operations.ts` 1411-1444] | full per-zone credit, no biomass term |
-| Intercrop termination N | fixed `profile.nitrogenCreditKgHa` = 43 kg/ha for `cover_mix` [source-verified: `intercropping.ts` 448-461] | constant |
-| Service credit | flat `5,000¢/ac`, posted once per field-year [source-verified: `crop-operations.ts` 1527-1572] | flat |
+- **GDD**: catalog `gdd = { base_c: 0, upper_c: 25, to_maturity_c_days: 750 }`.
+  `coverMixGddFraction` clamps `gddAccrued / gddTarget` to `0..1`.
+- **Biomass**: `COVER_MIX_FULL_BIOMASS_KG_HA = 6178`;
+  `coverMixBiomassKgHa(stand) = round(6178 × fraction × fitness)` with fitness
+  clamped to `0..1`; `'failed'` stand returns `0`.
+- **N credit (whole-field)**: `round(38 lb/ac × 1.12085 × biomassFraction)`
+  kg/ha into `applyNutrients`; `biomassFraction` clamped `0..1`. Full credit =
+  `42.6 kg/ha`.
+- **Residue**: `field.residueKgHa + round(biomassKgHa × 0.6)`.
+- **Seedbank**: `advanceWeedSeedbank` clamps to `0..1`, daily growth
+  `escaped ? 0.06 : 0.01`, control `-0.18`, cover `-0.05`, scaled by `days`
+  (agronomy uses `days: 1 / AGRONOMY_TICKS_PER_DAY`). On termination
+  `weedSeedbank = old × 0.85`.
+- **Grazing**: floor `800 kg/ha`; consumption
+  `min(available − 800, 25 kg/head/day × head × days)`; cost
+  `max(1, round(consumedKgHa × 0.4))` cents; rest `21 days`; max `8` records.
+- **Service credit**: **not bounded by biomass** — `5,000 × field.acres` whenever
+  `isCoverMix && !coverCreditAlreadyPosted` (F3).
+- **Seedbank multiplier**: fixed `0.85` regardless of `biomassFraction` or
+  `seedSet` (F4/F5).
 
-## Failures
+## Verdict rationale
 
-- **F-01 (Critical): forage is not progressive on the intercrop path.** `plantIntercrop` adds the full profile forage (6,178 kg/ha for `cover_mix`) immediately [`intercropping.ts` 193-194]; no GDD, age or establishment factor limits it. A graze the same day can consume 5,378 kg/ha, bounded only by the 800 kg/ha floor.
-- **F-03 (High): N credit is proportional on one route and flat on the others.** The same terminated cover pays 0–42.6 kg/ha through `terminate_cover` whole-field, a full 42.6 kg/ha per zone through the zoned order, a full 42.6 kg/ha plus organic matter and compaction relief through harvest, and a fixed 43 kg/ha through `terminate_intercrop`.
-- **F-04 (High): the service credit has no progress or quality term.** It posts for a failed or grazed-down stand at the same 5,000¢/ac as a full canopy [`crop-operations.ts` 1527-1572].
+- Progressive decay/growth exists for biomass and N.
+- The headline economic credit is a flat constant, so the "delayed degradation"
+  requirement (late seeding / poor establishment reduces the service legacy)
+  is **refuted** for the 5,000¢/ac credit and for the weed-suppression factor.

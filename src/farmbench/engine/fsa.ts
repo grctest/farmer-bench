@@ -9,6 +9,7 @@ import {
   type ArcBenchmarkValidation,
   acreageSpotCheck,
   arcPaymentCents,
+  FSA_ACREAGE_SPOT_TOLERANCE_PCT,
   FSA_PLC_REFERENCE_CENTS,
   FSA_SPOT_CHECK_CODE,
   filedAcreageFor,
@@ -27,6 +28,7 @@ import type { FarmState } from './state/types.ts';
 export interface FsaPaymentReadoutInput {
   readonly crop: string;
   readonly spotCheck?: boolean;
+  readonly yearIndex?: number;
 }
 
 /** State-derived FSA payment, sharing settlement's evidence and price tables. */
@@ -73,10 +75,9 @@ export function fsaPaymentReadout(
   input: FsaPaymentReadoutInput,
 ): FsaPaymentReadout {
   const crop = fsaCropKey(input.crop);
-  const yearIndex = fsaProgramYearIndexFor(
-    state.clock.yearIndex,
-    state.clock.day,
-  );
+  const yearIndex =
+    input.yearIndex ??
+    fsaProgramYearIndexFor(state.clock.yearIndex, state.clock.day);
   const applications = state.programsState?.applications ?? [];
   const electionEntry = applications.find(
     (entry) =>
@@ -91,7 +92,11 @@ export function fsaPaymentReadout(
   const eligibility = fsaEligibilityForState(state, crop, yearIndex);
   const enrolled =
     election !== null && !eligibility.reasons.includes('MISSED_ENROLMENT');
-  const documentsComplete = fsaDocumentClosureReady(applications, crop);
+  const documentsComplete = fsaDocumentClosureReady(
+    applications,
+    crop,
+    yearIndex,
+  );
   const baseAcres = state.programs.baseAcres[crop] ?? 0;
   const aphYield = state.programs.aph[crop] ?? 0;
   const referenceCents =
@@ -112,7 +117,7 @@ export function fsaPaymentReadout(
     verification = acreageSpotCheck({
       filedAcres: filed.filedAcres,
       plantedAcres: evidence.acres,
-      tolerancePct: 5,
+      tolerancePct: FSA_ACREAGE_SPOT_TOLERANCE_PCT,
     });
   }
   const summary: FsaPaymentReadout = {

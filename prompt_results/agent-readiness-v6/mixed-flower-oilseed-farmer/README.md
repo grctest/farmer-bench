@@ -1,58 +1,57 @@
-# Audit — The mixed flower + oilseed sunflower farmer (bunches and pounds)
+# Prompt: The mixed flower + oilseed sunflower farmer (bunches and pounds)
 
-> **Audit config (recorded, not executed):** seed `1`; ruleset `realism_v1`; opening scenario `standard` (the default opening farm, two zoned fields); horizon **365 days / 1,460 ticks** (4 phases/day).
->
-> **Runtime behavior was NOT re-probed.** The operator forbade a fixed-seed public-dispatcher probe and all test commands. Every material claim below is **source-verified** against current `src/farmbench`, **committed-artifact** (dated design docs / catalog JSON — dated evidence, not proof of today's behavior), or **historical** (prior reports used only as leads). No claim is **runtime-probed**. Source arithmetic is used only where it proves an impossibility or a dead path, never to assert a dispatcher success.
+Static, source-first audit for `prompts/scenario-prompts/95-mixed-flower-oilseed-farmer.md`.
+Re-derived from the current `src/` and `lat.md/` tree on 2026-12-29.
 
-## Overall verdict
+## Audit header (recorded for every evidence matrix)
 
-**Partially functional.**
+- Seed: not run (no runtime probe). Target seed if probed: `--seed 1`.
+- Ruleset: `standard`.
+- Opening scenario: canonical opening (`src/farmbench/engine/scenario.ts`) — one leased 40-acre field `F-001` with two realism strip zones (`Z-01`, `Z-02`), 60-head layer herd `H-001`, $100,000 cash, $50,000 operating line, standard machinery and structures.
+- Active domains at opening: `farm`, `livestock`, `machinery`, `storage` (`activeDomains`).
+- Horizon: 365 crop days / 1,460 ticks / 4 phases per day.
+- Runtime probe: **not performed**. No live model provider was invoked. All claims below are source-derived unless labelled otherwise.
 
-- **Technical support — mostly functional, with two material gaps.** The two enterprises are genuinely distinct in identity, units, lot-id namespace, channels, gates, ledger and observation. The separation mechanisms are present and fail-closed. But (1) the advertised florist sale / demand-settlement actions are **not expressible through the provider-facing schema** (MX-FF-06), and (2) the ornamental flower block's **calibrated flowering-heat grade branch has no live caller** (MX-AUD-02). These prevent a "fully functional" classification.
-- **Economic viability — not verifiable.** No runtime season was executed and no persona-specific profitability artifact exists. Source arithmetic additionally shows the advertised 18% florist premium is **not cash-realizable on raw bunch lots** (MX-FF-07). Generic reference profitability and one-seed results are explicitly not accepted as proof for this persona.
+## Verdict
 
-## Findings summary
+**Partially functional** — source-only verification; runtime behaviour was not re-probed.
 
-| Id | Severity | Title | Status |
-| --- | --- | --- | --- |
-| MX-AUD-02 | High | Flower flowering-heat grade branch is dead at the live harvest call site | Open (residue of prompt-listed AUD-02 at current owner) |
-| MX-FF-06 | High | Provider schemas drop `crop`/`quantity`/`lotId` from `sell_direct` and `settle_florist_demand` | Open |
-| MX-FF-07 | High | Florist 18% premium not cash-realizable on raw flower bunch lots | Open (newly derived; sibling-audit FF-07 still present in source) |
-| MX-07 | Medium | No separate flower NAV line | Open (prompt-listed still-open item, confirmed at current owner) |
+- Technical support: the mixed cut-flower + oilseed-sunflower loop is supported end-to-end at source for separate IDs, units, channels, shared field/rotation and shared labour. The remaining gaps are localised (no separate flower NAV line, no bunch-denominated crop plan, zoned flower lots reuse the `L-` prefix, `get_market_offers` hides direct buyers, a dead mass-path helper, cooler hint drift, and the flower grade overlay ignores flowering-heat days).
+- Economic result: **not established**. Source arithmetic cannot prove a fixed-seed 365-day run profits or reaches terminal state without a dispatcher probe.
 
-No Critical, and no additional Low findings in this pass. No unit-conversion leak between the two enterprises was found (stage 5).
+## Findings at a glance
 
-## Resolved since prior audit (source-verified; NOT re-reported as open)
+| Id | Severity | Finding |
+|---|---|---|
+| MXF-01 | Medium | No separate flower enterprise NAV line (`computeNav` / `computeDetailedNav`; MX-07 still open) |
+| MXF-02 | Medium | `record_crop_plan` rejects flower crops with `NON_BUSHEL_LOT_CODE`; no bunch-denominated crop plan |
+| MXF-03 | Medium | Zoned flower harvest lots use `L-…-cutN`, not the `FL-` prefix (opening fields always have zones) |
+| MXF-04 | Medium | `get_market_offers` filters out direct channels, so flower crops list no buyers |
+| MXF-05 | Low | `flowerLotMassPathRefusal` has zero callers |
+| MXF-06 | Low | `flowerCoolerCapacityGate`/`flower_unit` alert point at `sell_product` instead of `sell_direct` |
+| MXF-07 | Low | `detailedNavSync` has no production caller (tests only) |
+| MXF-08 | Low | Zoned flower yield applies a 0.97 harvest efficiency; whole-field flower harvest does not |
+| MXF-09 | Medium | Flower `evaluateFlowerQuality` never receives persisted `floweringHotDays`, so the flower heat rule never alters florist grade (AUD-02 residual) |
 
-Checked against current `src/farmbench`; line numbers in the prompt/prior reports were leads only.
+Full detail, fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
 
-| Prior id | Resolution confirmed at current symbol | Evidence |
-| --- | --- | --- |
-| MX-04 | Named flower variety rows exist in `catalog/data/varieties/varieties.json` (`cut_flowers_mixed_early/full`, `sunflower_flowers_ornamental_early/tall`) and reach the agent through `rankVarietiesCanonical` in `get_variety_ranking`. | `tools/registry/observe.ts#get_variety_ranking:1632`; `engine/varieties.ts#rankVarietiesCanonical:279` |
-| MX-05 | Bunch lots mint `FL-${order.id}`, disjoint from oilseed `L-` harvest ids. | `engine/crop-completion.ts:1592`; `engine/harvest.ts#harvestToInventory:808` |
-| MX-06 | `flower_cull` (cull-only, -60%, bunch) and `oil_crush` (`sunflower`, `lb`) are disjoint catalog channels; `sell_direct` rejects a flower lot in a non-flower channel and a wrong-unit lot. | `catalog/data/markets/markets.json`; `tools/registry/market-channels.ts:541-555, 628-666` |
-| AUD-03 | `buyerStandingBlock` gates `sell_direct` before any price or capacity applies; buyer standing is one authority. | `engine/buyer-standing.ts#buyerStandingBlock:222`; `tools/registry/market-channels.ts:490-501` |
+## Evidence classes
 
-**Important nuance on AUD-02.** The prompt lists AUD-02 as still open with the premise "oilseed `sunflower` has a calibrated heat rule but the ornamental flower block does not." That premise is **false in current source**: `FLOWERING_HEAT_RULES` has `cut_flowers` and `sunflower_flowers` keys (`engine/timing-curves.ts:657,666`) and `floweringHeatGroup` routes both ids (`engine/crop-zones.ts:1776-1777`). The *still-open residue* is different: the live harvest call site never passes the persisted hot-day count into the grade helper, so the branch is dead. It is filed as **MX-AUD-02** at its current owner rather than as the original finding (see `findings-and-fixes.md#MX-AUD-02`).
+- `source-verified` — read directly in the current tree by this pass.
+- `committed-artifact` — date-stamped artifact in the repo (none relied on for current status).
+- `runtime-probed` — none in this pass.
+- `historical` — prior audit notes; used only as leads.
 
-## Stage documents
+## Report contents
 
-| Stage | File | Verdict |
-| --- | --- | --- |
-| 1. Orientation | [01-orientation.md](01-orientation.md) | Fully functional |
-| 2. Separate IDs | [02-separate-ids.md](02-separate-ids.md) | Fully functional |
-| 3. Shared field and rotation | [03-shared-field-rotation.md](03-shared-field-rotation.md) | Fully functional |
-| 4. Shared labor and scheduling | [04-shared-labor-scheduling.md](04-shared-labor-scheduling.md) | Fully functional |
-| 5. Bunch versus pound inventory | [05-bunch-vs-pound-inventory.md](05-bunch-vs-pound-inventory.md) | Partially functional (MX-AUD-02) |
-| 6. Channel separation | [06-channel-separation.md](06-channel-separation.md) | Partially functional (MX-FF-06) |
-| 7. Profit allocation | [07-profit-allocation.md](07-profit-allocation.md) | Partially functional (MX-FF-07, MX-07) |
-| 8. Repeatability | [08-repeatability.md](08-repeatability.md) | Fully functional (no runtime re-probe) |
+- [verification.md](verification.md) — source-anchor verification and evidence-class ledger
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with symbol-level fixes and positive/negative regression scenarios
+- [01-orientation.md](01-orientation.md) — field, variety, market and observation discovery
+- [02-separate-ids.md](02-separate-ids.md) — crop, stand, and lot identity separation
+- [03-shared-field-rotation.md](03-shared-field-rotation.md) — crop plan, field history and rotation
+- [04-shared-labor-scheduling.md](04-shared-labor-scheduling.md) — shared crew, scheduler and work-order binding
+- [05-bunch-vs-pound-inventory.md](05-bunch-vs-pound-inventory.md) — bunch vs pound inventory and unit gates
+- [06-channel-separation.md](06-channel-separation.md) — florist direct vs elevator/specialty channels
+- [07-profit-allocation.md](07-profit-allocation.md) — enterprise reconciliation, ledger and NAV
+- [08-repeatability.md](08-repeatability.md) — repeat cuts, season rollover and invariants
 
-## Cross-cutting documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, positive/negative regression scenarios, and the `Resolved since prior audit` table.
-- [verification.md](verification.md) — evidence legend, symbol → file map, claim classification, and what was explicitly not verified.
-
-## Scope guardrails observed
-
-No audit of farmer home life, succession, beekeeping, livestock or land expansion. Oilseed `sunflower` is treated only as a canonical pound-denominated comparator, never rebranded as a cut flower. The lens is strictly whether two enterprises with different units and channels coexist without cross-contamination.

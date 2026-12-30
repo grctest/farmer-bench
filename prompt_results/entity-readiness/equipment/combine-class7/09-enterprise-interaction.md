@@ -1,37 +1,43 @@
-# Stage 9: Interaction with the enterprise it serves (grain handling, storage, custom-hire fallback)
+# 09 — Interaction with storage/handling and the enterprise it serves
 
-**Stage verdict: Fully functional** — all claims **source-verified** from current `src/`; no runtime probe was performed.
+**Stage verdict: Fully functional (source-verified).** `unload_grain` moves real
+onboard lots into bins under capacity, the grain-handling catalog resolves
+profiles, the wet-holding clock starts at harvest and `hire_contractor`
+`combine_harvest` is a genuine fallback with a real field effect.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (source-verified) |
-|---|---|---|
-| Exposed | PASS | `unload_grain`, `hire_contractor`, `manage_storage`, work-order tools registered once |
-| Reachable | PASS | capacity/catalog/cash gates state-derived; contractor capacity checked in market view |
-| Executed | PASS | completion writes real lots; unload moves lots to a real bin; contractor harvest writes real field effect |
-| Effective | PASS | storage capacity and wet-holding clocks persist; no grain from a job that never ran |
-| Observable and recoverable | PASS | BIN_FULL/TANK_CAPACITY codes, storage and contractor market reads |
-| Settled and durable | PASS | inventory/ledger post once; invariants post-invoke/tick |
-| Repeatable and economical | NOT VERIFIED | no seeded dispatcher run was executed |
+| Gate | Finding | Evidence | Class |
+|---|---|---|---|
+| Unload | `unload_grain` binds only lots whose id is `L-<harvestOrderId>` (or `grainTankRemainderOf`), caps at tank and bin, splits via `splitGrainLotForUnload`, decrements `grainTankBu`; refuses `GRAIN_TANK_EMPTY`, `NO_GRAIN_TO_UNLOAD`, `TANK_CAPACITY` | `tools/registry/machinery-logistics.ts#unloadGrainToolEntry`; `engine/machinery.ts#splitGrainLotForUnload` | source-verified |
+| No phantom grain | lot must exist and be onboard; moved quantity derived from lot, not `grainTankBu` | same handler | source-verified |
+| Bin capacity | `storageCapacityAvailable(used, capacity)`; full bin → `TANK_CAPACITY` with `availableBu` | `engine/storage-logistics.ts#storageCapacityAvailable` | source-verified |
+| Handling catalog | `loadGrainHandlingCatalog` loads profiles; `safeStorageMoisture(moisture, max)` and `grainHandlingProfileForCrop` resolve corn/oilseed classes | `src/farmbench/catalog/grain-handling.ts#loadGrainHandlingCatalog`; `engine/drying.ts#safeStorageMoisture` | source-verified |
+| Wet-holding clock | `withWetHoldingClockAtHarvest(lot, …)` stamped in harvest completion for wet lots; `advanceWetHoldingClocks` runs Night in `market-system` | `engine/drying.ts#wetHoldingClockAtHarvest`, `#withWetHoldingClockAtHarvest`; `engine/crop-completion-harvest.ts` (~1689); `engine/storage-logistics.ts#advanceWetHoldingClocks`; `engine/market-system.ts` | source-verified |
+| Contractor fallback | `hire_contractor service: combine_harvest` checks contractor capacity, field maturity, harvest window, header crop scope, settles real harvest via synthetic order; scheduler raises `hire_contractor can cover …` alert | `tools/registry/machinery/hire-contractor.ts`; `engine/scheduler/index.ts` | source-verified |
+| Contractor combine loss | `contractorCombine` uses `isCombineHarvestCrop` so a matched contractor harvest also pays combine loss/base loss | `engine/crop-completion-harvest.ts` | source-verified |
 
-## End-to-end trace
+## Trace
 
-| Step | Current source (exact symbol) | Evidence |
-|---|---|---|
-| Capacity | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` + `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` count only delivered, serviceable, non-grounded, non-laid-up fleet machines | source-verified |
-| Receiving asset | `src/farmbench/catalog/grain-handling.ts#loadGrainHandlingCatalog` (loaded by `catalog/loader.ts`); `crop-completion-harvest.ts` resolves `handlingProfile = grainHandling?.profiles.find(...)`, carries `handling_class`, `safe_storage_moisture_pct.max`, `short_term_holding_hours.min` onto the lot | source-verified |
-| Storage gate | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` + `storedQuantityInStructure`; BIN_FULL gate in `crop-completion-harvest.ts` lines 680–714; unload gate in `registry/machinery-logistics.ts#unloadGrainToolEntry` lines 683–701 | source-verified |
-| Wet clock | `src/farmbench/engine/drying.ts#wetHoldingClockAtHarvest` + `#safeStorageMoisture` + `#clearWetClockIfDry`; `storage-logistics.ts` advances `wetHoldingHours` by elapsed hours and emits `WET_HOLDING_LIMIT`; clocks begin at harvest | source-verified |
-| Grain reality | `src/farmbench/engine/harvest.ts#harvestToInventory` mints `L-<order id>` only at work-order completion; `unload_grain` moves only lots whose id/lineage resolves to a real harvest order for that machine | source-verified |
-| Custom combine | `src/farmbench/tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry` accepts `combine_harvest`, checks real contractor market capacity, locks cost, and writes a genuine `harvest_crop` effect (contractor brings its own combine/header); a downown farm combine is thus substitutable capacity | source-verified |
+| Layer | Detail |
+|---|---|
+| Public tools | `unload_grain`, `hire_contractor`, `get_storage_status`, `manage_storage` |
+| Registration | `machinery-logistics.ts#unloadGrainToolEntry` (71.5); `machinery/hire-contractor.ts#hireContractorToolEntry` (72) |
+| Schema | `hire_contractor` keys include `service`, `fieldId`, `cropId`, `acres`, `bookOnly`; `unload_grain` keys include `machineId`, `binId`, `bushels` (CC7-04) |
+| Handler | `unload_grain` moves lot portions and writes `storageStructureId`; `hire_contractor` books crew-days and calls harvest completion |
+| Engine mutation | inventory lots (`storageStructureId`, `grainTankRemainderOf`), `machine.grainTankBu`, structures; contractor hire writes a completed work order |
+| Scheduler / Night | `advanceWetHoldingClocks` in market-system; `advanceStoragePestsNight` etc.; scheduler fallback alert naming `hire_contractor` |
+| Persisted state | lot quantity/value/`storageStructureId`/wet-holding hours; machine tank; `workOrders` synthetic contractor row; contractor bookings |
+| Observation | `get_storage_status`, `get_machinery_status`, `GRAIN_TANK_UNLOADED` notice, storage alerts (`storage:aeration:<lot>`) with `manage_storage` |
+| Ledger / NAV | contractor hire posts `contractor_expense`/cash; grain stays inventory until sale; NAV reads lot value |
+| Invariants | `invariants-foundation` bounds grain tank; inventory invariants check lot quantity/value; storage invariants bound structure quantities |
 
-## Entity-specific checks
+## Findings touched
 
-- The combine is counted as capacity only from the serviceable delivered fleet; a grounded/laid-up unit fails binding rather than completing for free.
-- Grain only appears from a completed combine job or a capacity-checked custom-hire booking; no phantom lots.
+- **CC7-04 (Low)** — `structureId` alias missing from exported `unload_grain` schema (binId works).
+- **CC7-03 (Medium)** — tank level not published by status.
 
-## Findings
+## Runtime
 
-- No stage-specific finding.
+Not probed.
 
-Back to the [index](README.md).

@@ -1,35 +1,45 @@
-# Stage 8 — Evidence and settlement
+# 08 — Evidence and settlement
 
-**Question:** does the fixed-seed A/B show an advice/decision change plus correct scoring, or is the purchase cosmetic?
+Question: does the fixed-seed A/B show an advice/decision change plus correct scoring, or is the purchase cosmetic?
 
-## Evidence standard and constraint
+## Harness
 
-The operator forbade running tests and the fixed-seed dispatcher probe. **Runtime behavior was not re-probed.** This stage therefore relies on static file/symbol evidence: each claim below cites a live caller chain (caller → callee) in the current checkout. No committed seed-1 A/B artifact for sensor purchase was found in the workspace.
+All probes use `createRun({ seed: '1' })` + `createSession` + `invokeTool` from `src/farmbench/runner/dispatcher.ts`, i.e. the fixed-seed public tool surface. No live model provider was invoked. Scripts and captured outputs are under `probes/`.
 
-## Static A/B (seed-1, derived from source, not executed)
+## A/B result summary (seed 1)
 
-Both arms share the same seeded draws: `sensorIrrigationAdvice` draws `uniform(seed, 'sensors', current.day, rngPhaseCoordinate(yearIndex, 'morning', 'moisture', fieldId), 0)` (`src/farmbench/engine/sensor-irrigation.ts` lines 246–252), and `forecastWeather` draws on the `weather` stream. Buying a sensor changes only the multiplier inputs, not the seed or stream.
+| Observation | Without purchase | With `soil_moisture_probe` | Evidence |
+|---|---|---|---|
+| Cash | `10,000,000` | `9,976,000` | `probe-sensor-ab.seed1.out` |
+| `sensorNoiseMultiplier` | `1` | `0.62` | `:noise` |
+| `sensorIrrigationAdvice.advisedMm` | `0` | `3` | `:advice` |
+| `sensorIrrigationAdvice.noiseMultiplier` | `1` | `0.62` | `:advice` |
+| `sensorIrrigationAdvice.confidencePct` | `0` | `38` | `:advice` |
+| `schedule_irrigation` | `NO_IRRIGATION_NEEDED` | `WELL_CAPACITY_EXCEEDED` (suggested `0.42`) | `:irrigationDecision` |
+| NAV `sensors` bucket | `0` | `24,000` | `:nav` |
+| Holding NAV | `22,137,700` | `22,137,700` | `:nav` |
+| Owned after 4 phase ticks (day 2) | — | `1` sensor still active | `:persistence` |
 
-| Step | No purchase | After `buy_sensor` (seed 1) |
-|---|---|---|
-| `advisedMm` | `noise = 1` → `errorMm = ±12 mm` → deficit from unfiltered reading | `noise ≤ 0.62` for a probe → narrower `errorMm` → different `advisedMm`/`confidencePct`; `schedule_irrigation` books `mm = advisedMm` work order (`crop-animal-expansion.ts:312–332`) |
-| `get_weather_forecast` bands | `sensorMultiplier = 1` → unmodified `forecastInterval` | `tightenForecastInterval(..., 0.5)` for a weather station (`observe.ts:540–583`), halved band |
-| `get_advice` bands | sensor factor 1 | sensor factor folded into `fidelityMultiplier` → `publishedForecast` narrows bands (`info-advice.ts:545–608`) |
-| NAV | cash unchanged, `sensors` bucket 0 | cash debited `costCents`, `sensors` bucket `+costCents` (`scoring.ts:817,905,964`); forced basis applies 0.5 haircut (line 1067) |
+Weather station A/B (`probe-sensor-ab.seed1.out` → `forecast`): `get_weather_forecast` `tMaxC` band `10.4–14.8` → `11.5–13.7`; observation `weather.forecastOutlook` unchanged at `11.5–13.7`.
 
-Conclusion from static evidence: **the purchase is not cosmetic.** It changes a priced irrigation work order, narrows two tool-visible forecast bands, and lands in a reconciled NAV bucket. The decision impact is real state mutation at `createIrrigateWorkOrder` → `assertIrrigationOrderGates`, not an advisory notice.
+Settlement A/B (`probe-sensor-settlement.seed1.out`): `probe + weather_station` (`89,000c`) → holding NAV flat (`22102280`), forced NAV `-44,500` (50% sensor haircut), terminal payout `-44,500`, reconciliation balanced.
 
-## What is broken or missing
+## Is the purchase cosmetic?
 
-- **L4 (Low): no committed paired evidence artifact.** `lat.md/scoring.md#Evidence and counterfactual lanes` commits careful-versus-control counterfactuals on a fixed seed for 24 persona lanes, but no sensor A/B is present (`docs/reference/scripted-year-baseline.json` holds 120 environmental lenses and 3 reference attempts, none for sensors). Without a seed-1 paired run, the exact `advisedMm` delta and NAV delta for a purchase are not published, so a regression that breaks the fidelity chain would not be caught by committed evidence.
-- **F2 (Medium): the most visible band does not move.** The always-on observation `weather.forecastBand`, `forecastOutlook` and field `weatherOutlook.band` stay at unowned-sensor width (`observe-views.ts#forecastBandDay` → `observe-alerts.ts#publishedForecastBand`), so an agent relying only on its status view would observe no fidelity change from a weather station. See `06-forecast-confidence.md`.
-- **F3 (Medium): no cross-store invariant**, so a future transform could keep NAV while losing advice fidelity. See `03-ownership-state.md`.
+**No for the core loop.** The purchase changes:
 
-## How to fix
+1. the live noise multiplier (`1 → 0.62`),
+2. the field observation's `irrigationAdvice` (`advisedMm 0 → 3`, `confidencePct 0 → 38`),
+3. the decision branch of `schedule_irrigation` (`NO_IRRIGATION_NEEDED` → `WELL_CAPACITY_EXCEEDED`),
+4. the `get_weather_forecast` confidence bands (halved with a weather station), and
+5. the NAV `sensors` bucket (`24,000c`) and forced-liquidation payout.
 
-1. Add a scripted seed-1 A/B (purchase vs no purchase) that records `advisedMm`, `confidencePct`, `get_weather_forecast` band widths, `get_advice` bands and both NAV bases, and commit it alongside the other counterfactual artifacts. Derive it from the same fixed-seed dispatcher the benchmark uses; do not add a second settlement multiplier.
-2. Apply the fixes in `06-forecast-confidence.md` and `03-ownership-state.md` before publishing the artifact, so the A/B demonstrates the change on every surface the agent reads.
+It is **partially cosmetic / blocked** in two places:
 
-## Doc cross-reference
+- The weather station's fidelity never reaches the paid weather advice path because `get_advice` rejects weather topics (`F-01`, `probe-weather-advice.seed1.out`).
+- Observation-published forecast bands ignore the owned weather station (`F-02`), so only `get_weather_forecast` reflects the purchase.
+- The sensor-advised irrigation depth exceeds well capacity; the work order is only created after the agent follows `suggestedMm` through `irrigate_field` (`F-03`, `probe-sensor-irrigation-order.seed1.out`).
 
-`lat.md/scoring.md#Evidence and counterfactual lanes` requires committed careful-versus-control evidence on a fixed seed; that practice is not extended to the owned-sensor lens. `lat.md/providers.md#Fidelity and perturbation` guarantees observability changes what the model sees, never canonical state — the sensor loop respects this (multipliers are observational inputs; purchases are real cash/NAV mutations).
+## Verdict
+
+**Works with defects.** The A/B proves a real advice/decision change and correct NAV scoring at fixed seed 1. Three defects bound the claim: blocked weather advice, un-tightened observation forecast bands, and the capacity-gated sensor-advised order. See [findings-and-fixes.md](findings-and-fixes.md).

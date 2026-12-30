@@ -1,78 +1,95 @@
-# Stage 4 - Anthesis heat
+# 04 — Anthesis heat
 
-Re-audit, static only: no runtime probe. **source-verified**.
+## Scope
+
+Flowering heat factor and heat kill at anthesis; does extreme heat during
+bloom destroy pollination?
 
 ## What works
 
-- `src/farmbench/engine/timing-curves.ts#FLOWERING_HEAT_RULES` (lines 585-675)
-  publishes per-crop two-band rules: `thresholdC`/`minimumHotDays` for graded
-  loss and `killThresholdC`/`killMinimumHotDays` for stand death.
-  `floweringHeatYieldFactor` (lines 678-696) applies the graded curve only in
-  the crop's flowering stage.
-- `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates` (lines
-  140-269) counts flowering hot days above the crop threshold (lines 154-171),
-  applies the heat-dome impact band only when the crop's own
-  `floweringHeatMinimumHotDays()` is met (lines 174-187, helper at lines
-  67-73), and kills on the crop's own lethal band (lines 247-260).
-- `HEAT_DOME_REQUIRED_HOT_DAYS = 5` now arms only the heat dome
-  (`src/farmbench/engine/events.ts`, lines 528-534 and 791-796); it no longer
-  gates crop flowering kill. **This part of the prompt's remediation claim is
-  verified.**
-- The dome's temperature uplift is settled once in
-  `src/farmbench/engine/weather.ts#resolveWeatherForDay` (lines 2098-2121) and
-  reaches the agronomy field read because `createAgronomySystem` passes
-  `events` and `tick` (`agronomy.ts`, lines 1272-1273). The dome loss band is
-  passed into the flowering gate (`agronomy.ts`, lines 1627 and 1913).
-- The crop flowering-heat alert and `get_field_status` publish the hot-day
-  count and factor (`observe-alerts.ts`, lines 1346-1379;
-  `observe-views.ts`, lines 3853-3855).
+- **The heat response curve is live and stage/gated.** `FLOWERING_HEAT_RULES`
+  and `floweringHeatYieldFactor` (`src/farmbench/engine/timing-curves.ts:585,678`)
+  are consumed by `evaluateCropKillGates` (`src/farmbench/engine/crop-kill-gates.ts:140`),
+  which is called from both whole-field and zoned agronomy
+  (`src/farmbench/engine/agronomy.ts:1889`, `src/farmbench/engine/crop-zones.ts`).
+  - Runtime probe (corn `VT_R1`): 31/32 °C → 1.000; 33–38 °C with 1, 2, 4 hot
+    days → 0.925, 0.850, 0.700. In `evaluateCropKillGates` at 40 °C the verdict
+    reached `killCause: 'heat'` (kill threshold 38, strict `>`).
+  - `floweringHotDays` increments only on the **night** tick when
+    `tMaxC > thresholdC`, and per-crop `minimumHotDays` gates the loss
+    (`floweringHeatMinimumHotDays`, `crop-kill-gates.ts:67`). The resolved
+    F34-01 split is confirmed: the dome arming constant
+    `HEAT_DOME_REQUIRED_HOT_DAYS = 5` no longer gates crop heat kill.
+  - Evidence: runtime-probed.
+- **Heat loss reaches crop yield.** The `floweringHeatFactor` verdict is folded
+  into `thermalQuality` (`agronomy.ts:2053`) and the daily quality product,
+  so it reduces biological yield; the heat kill sets `stage: 'failed'`,
+  `deathCause: 'heat'`.
+- **Heat-dome impact adds to the band.** `createEventSystem` publishes
+  `impactBandMidpoint` (0.075) and `tMaxUpliftC` (9 °C for high severity)
+  (`src/farmbench/engine/events.ts:830-870`); agronomy passes
+  `events: state.events` into `weatherForRunDay` (`agronomy.ts:1299-1304`)
+  and feeds `domeLossPerDay` into `evaluateCropKillGates`, so a dome at
+  flowering multiplies the loss and can kill.
+- **Observation surfaces heat damage.** `crop:flowering_heat:<field>` alerts
+  on `floweringHotDays` and the factor (`src/farmbench/engine/observe-alerts.ts:1607`),
+  and `get_field_status` exposes `floweringHotDays` in the field read.
 
-## Gaps
+## What is broken or missing for an AI agent
 
-- **[High] Anthesis heat never reaches bee pollination, honey or colony
-  health (H1 / F34-01, still present).** The bee-side authorities read no heat
-  term:
-  - `src/farmbench/engine/agronomy-field-weather.ts#canonicalPollinationFactor`
-    (lines 8-28) passes only hives, acres and `forageWeatherFactor`.
-  - `src/farmbench/engine/bees.ts#pollinationFactor` (lines 688-713) reads
-    hives, acres, crop sensitivity and forage weather.
-  - `updateColony` (lines 410-439) reads nectar flow, mites, mortality and
-    forage weather.
-  - The colony nectar-flow path (`bees.ts`, lines 1291-1327) reads
-    `forageIndex`, not `floweringHeatFactor`; `FLOWERING_HEAT_RULES` never
-    appears in `bees.ts` (grep: zero matches).
-  Heat can still reach a pollination contract indirectly: if the stand is
-  killed its stage becomes `failed`, `bloomOverlapDays` stops and the contract
-  settles a booking fee only (`bees.ts`, lines 1729-1736 and 1788-1809). That
-  is stand failure, not a bee-side heat effect.
-- **`forageWeatherFactor` cannot price heat even in principle**
-  (`bees.ts`, lines 722-746): its temperature term is
-  `0.25 + 0.75 * clamp01((meanC - 5) / 20)`, which is already 1 at a mean of
-  25 C, so a 40 C bloom day scores exactly like a mild one. Only rain and wind
-  reduce it.
-- **Heat-dome uplift never reaches the apiary (new, N4).** The apiary tick
-  calls `weatherForRunDay` without `events`/`tick` (`bees.ts`, lines
-  1068-1073); `get_apiary_quality` (`foundation.ts`, lines 783-788), the
-  observation weather view (`observe-views.ts`, lines 4501-4506) and
-  `forage_report` (`registry-livestock-bees-actions.ts`, lines 1566-1571) do
-  the same. During an active dome the field sees +5 to +9 C but the bees and
-  every apiary readout see the undomed day.
-- **The catalog advertises apiary impact that no apiary code consumes**:
-  `heat_dome` and `heat_wave` both declare `"affected_systems": [...,
-  "apiary"]` (`src/farmbench/catalog/data/events/events.json`, lines 164 and
-  173), yet `heat_dome` appears in no apiary module. `heat_dome` is also
-  excluded from staged watch/warning notices (`events.ts`, line 310), so there
-  is no advance apiary heat warning (new, N7).
-- Colony water demand is not heat-scaled (`consumeColonyWater`, `bees.ts`,
-  lines 128-136, draws a flat 1 L/tick), so a hot spell does not increase the
-  water the agent must supply.
-- Doc drift: `lat.md/weather.md` says `HEAT_DOME_REQUIRED_HOT_DAYS` is
-  "(1 day)" while `events.ts` exports 5 (and `lat.md/events-markets.md` says
-  five). (Low, N10)
+1. **Anthesis heat never reaches bee pollination.** `canonicalPollinationFactor`
+   (`src/farmbench/engine/agronomy-field-weather.ts:12`) accepts only
+   crop/hives/acres/weather and has no `floweringHeatFactor` parameter, and
+   `pollinationFactor` (`bees.ts:747`) consumes only a weather flight factor.
+   Runtime probe: `canonicalPollinationFactor` returned **1.000** at
+   tMin/tMax 20/33, 25/38 and 30/42; `forageWeatherFactor` saturated at 1.0
+   by mean 25 °C. So the pollutant heat factor changes crop yield but does
+   **not** reduce bee pollination service.
+2. **Anthesis heat never reaches honey or colony health.** `createApiarySystem`
+   computes its day's weather at `bees.ts:1169` without `events`/`tick`, and
+   `forageIndex` only drops above the 35 °C `FORAGE_MAX_BLOOM_TEMP_C`
+   (0.65 at 33–35 °C, 0.2 above 35 °C). A 33 °C anthesis day (above the 32 °C
+   corn/soybean threshold) is invisible to honey; only a >35 °C day (e.g. a
+   heat dome's 9 °C uplift would do it) reduces it — and the apiary tick does
+   not even see the dome's uplift. Runtime probe: heat dome event at day 130
+   left apiary weather at 31.9 °C and honey unchanged.
+3. **The heat dome uplift is absent from the observation and apiary weather.**
+   Observation `weather.tMaxC` was 31.9 °C on a day whose agronomy-resolved
+   tMax was 40.9 °C. An agent planning hive/field work sees the wrong
+   temperature. (Also reported in [01-orientation.md](01-orientation.md).)
+4. **There is no pre-bloom warning; the alert is retrospective.**
+   `crop:flowering_heat` fires only after `floweringHotDays >= 1`, i.e. after
+   the first hot day has already been scored, and advises irrigation even
+   though no irrigation path reduces `floweringHeatFactor`. The alert's
+   `enablingTool` is only `get_field_status`, with no actionable heat hedge.
+5. **The heat kill threshold is strict (`>`), so exactly 38 °C misses the kill.**
+   Corn's `killThresholdC` is 38 and the gate tests `tMaxC > 38`; a 38.0 °C
+   day is treated as non-lethal. (Calibration edge worth confirming.)
 
-## Verdict
+## How to fix it
 
-**Live for crops, absent for bees.** The five-day arming constant is
-correctly decoupled from crop kill, but F34-01 itself is not resolved: no heat
-term reaches pollination service, honey gain or colony health, and the dome's
-heat does not even reach apiary weather reads.
+- Thread the flowering heat verdict into pollination: extend
+  `canonicalPollinationFactor` with an optional `floweringHeatFactor` (or a
+  `heatLoss` argument) and multiply it into the returned factor; update the
+  flowering-stage tick (`agronomy.ts:1433`), zoned tick (`agronomy.ts:2303`),
+  and harvest completion (`crop-completion-harvest.ts:237`) to pass it.
+- Pass `events: state.events, tick: completedClock.ticks` into the apiary
+  tick's `weatherForRunDay` call (`bees.ts:1169`), and into
+  `buildObservationContext`'s `todayWeather` and `projectApiaryBlocks`'s
+  weather source, so a heat dome's uplift is visible.
+- Make the heat at anthesis affect pollination contract settlement and honey
+  (see [05-pollination-contracts.md](05-pollination-contracts.md)).
+- Add a forecast-driven pre-bloom heat alert (use `forecastWeather` +
+  `FLOWERING_HEAT_RULES[group].thresholdC`) that fires before flowering.
+- Decide whether the lethal condition should be `>=` at `killThresholdC`; if
+  so, change `crop-kill-gates.ts:258` and the matching test.
+
+## References
+
+- `lat.md/crops.md` — Planting timing and weather losses; Crop development
+- `lat.md/events-markets.md` — heat-dome event and `floweringHeatYieldFactor`
+- `lat.md/weather.md` — Field weather, forecasts, per-field settlement
+- `lat.md/livestock.md` — Apiary `pollinationFactor`
+- Source: `timing-curves.ts`, `crop-kill-gates.ts`, `agronomy.ts`,
+  `agronomy-field-weather.ts`, `crop-completion-harvest.ts`, `bees.ts`,
+  `apiary-quality.ts`, `events.ts`, `observe-alerts.ts`

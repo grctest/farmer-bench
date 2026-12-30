@@ -1,50 +1,28 @@
-# Gate 7 - Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-Are calibration, cleaning, repair, parts, reseed/replant and replacement reachable, bounded
-and charged once without free full-value restoration?
+Requirement: recalibration, cleaning, repair, parts, reseed/replant and replacement are reachable, bounded and charged once without free full-value restoration.
 
-## Trace record
+## Trace tuple
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `calibrate_equipment`, `clean_implement`, `repair_machine`, `manage_shop` (order parts / open / complete), `plant_field` (`replant: true`), `buy_machine`/`lease_machine`, `lay_up_machine`/`unlay_machine`/`draw_machine_from_layup`, `respond_to_incident` **[source-verified]** |
-| Registration/availability predicate | phase `M/A/E`; `calibrationKindsForMachine`; repair vendor/skill/fatigue gates; shop bay and parts bounds |
-| Handler | `tools/registry/machinery-logistics.ts#calibrateToolEntry`, `#cleanImplementToolEntry`; `tools/registry/machinery-repair.ts#repairToolEntries`; `engine/shop.ts` |
-| Engine mutation | `calibrationDays[kind]`, `lastCleanout*`, machine condition/outOfService/readyTick/repairResumeWorkOrderIds, new stand on replant |
-| Scheduler/Night caller | `engine/machinery-system.ts#completeReadyRepairs`, `#runScheduledMaintenance`; `engine/shop.ts#completeRepairJob` |
-| Persisted state | calibration stamps, repair job fields, shop jobs/parts, new machine records, new stand |
-| Observation/alert | repair quote, downtime days, parts status, `REPAIR_COMPLETED`, maintenance notices |
-| Recovery action | recalibrate, clean, repair, order parts, service, replant, replace |
-| Buyer/disposal gate | repaired machine still valued at condition/hours; auction/sale |
-| Ledger/NAV settlement | `repairs`/`cash`/`inventory` postings; once keys for repair and spill cleanup |
-| Exact source symbol | `engine/machinery.ts#machineRepairQuote`; `tools/registry/machinery-repair.ts#repairToolEntries` |
-| Evidence class | source-verified |
-
-## Recovery comparison
-
-| Recovery | Cost | Time | Once-only guard | Real effect |
+| Recovery | Public tool / call | Cost & bounding | Once-only mechanism | Evidence |
 |---|---|---|---|---|
-| Recalibrate planter | 1 worker hour (hired pay) | immediate | none - a repeat same day re-stamps and re-charges hired hours | clears the 12% seed error at completion |
-| Clean implement | 2,500c + 1 worker hour | immediate | **none** - a repeat same day charges again | only writes `lastCleanout*`/`foulingPct`; no settlement reads it |
-| Repair machine | condition-gain quote (current resale basis), parts | 1-5+ days, peak/express | `hasLedgerOnceKey(repairLedgerOnceKey(...))` | restores condition, pauses then resumes persisted orders |
-| Routine service | condition-gain quote | Night | service resets hour/odometer clocks | clears the `DUE_SERVICE` binding block |
-| Replant | new seed + fuel/wear | new order | new work order settles once | replaces a failed stand, bounded by remaining GDD |
-| Replace planter | catalog price/lease + T2 qualification | 21/28 days | duplicate-equipment refusal | new capacity |
-| Winter lay-up | 8,500c | Night | year stamp | cold-exposure exemption; removes capacity |
-| Draw from lay-up | 0c | immediate | `ALREADY_DRAWN_OUT` | returns capacity; **strictly dominates paid `unlay_machine` (8,500c)** |
-| Fire cleanup | 4,500c + repair quote | incident deadline | per-fire once key | restores a burned machine |
+| Recalibrate planter | `calibrate_equipment` `{machineId, kind:'planter'}` | worker hours from `CALIBRATION_WORKER_HOURS.planter=1`; named worker pay or owner hours; stamps `calibrationDays.planter = dayOrdinal` | idempotent stamp overwrite; no cash double post | source-verified |
+| Clean fouled planter | `clean_implement` `{machineId}` | `2500 c` repairs debit/cash credit + 1 worker hour; resets `foulingPct` to 0 | `lastCleanoutDay/Year` stamp; `IMPLEMENT_FOULED` gate at ≥0.5 | source-verified |
+| Repair | `repair_machine` (dealer/yard, express) | `machineRepairQuote`: parts + labour from current resale basis; express +50%, 1 day faster; yard needs stocked spare-parts lot + 4 worker hours | `repairLedgerOnceKey` / `ALREADY_SETTLED`; `REPAIR_ALREADY_PENDING` while `readyTick` future; `repairResumeWorkOrderIds` | source-verified |
+| Shop job | `manage_shop {action:'order'|'open'|'complete'}` | parts cost `SHOP_PARTS.costCents`, lead time; bay 4 h/job against `bayHours` | one open job per machine; `completeRepairJob` `ALREADY_CONTAINED` | source-verified |
+| Routine service | `schedule_maintenance` → Night `runScheduledMaintenance` | `machineMaintenanceCostCents` (condition-gain quote); heals to condition 100, resets `lastServiceEngineHours`/`odometerKm`; insufficient cash defers with notice | `maintenanceScheduled` cleared; single Night debit | source-verified |
+| Winter lay-up | `lay_up_machine` | `MACHINE_LAY_UP_COST_CENTS` (repairs/cash), requires covered shed capacity | `ALREADY_LAID_UP`; `layUpYearIndex`; `layUpThroughYearIndex` covers spring | source-verified |
+| Unlay | `unlay_machine` / `draw_machine_from_layup` | `unlay_machine` charges storage-prep; `draw_machine_from_layup` free per its docstring, clears stamps without changing condition/resale | clears all lay-up stamps | source-verified |
+| Reseed / replant | `plant_field` with `replant:true` after `REPLANT_REQUIRED` | consumes a second seed tranche and posts a second `seed` debit/inventory credit; bounded by `remainingSeasonGdd`/replant advice (no minted seed) | existing failed stand occupies field; `FIELD_OCCUPIED` prevents overwrite without replant flag | source-verified |
+| Replacement cover | `shopAlerts` / `quoteCustomHireReplacement` | fee `coverDays*8500 + acres*900`; recorded-only | no lots/inventory minted | source-verified |
+| Broken-row-unit mid-order | breakdown pauses order (`pauseWorkOrder`), `repair_machine` captures `repairResumeWorkOrderIds`, completion resumes exactly those | downtime from `repairDowntimeDays`; parts lead time `repairPartsDelayDays` | repair resume list rewritten each job | source-verified |
 
-## Gate-specific proof
+## Per asset
 
-- Repair is priced from the machine's current resale basis and restores through the same
-  condition writer as NAV, so a repair is loss-making rather than a full-value mint.
-- Replant is a fresh, fully priced order; it cannot mint seed, crop or cash.
-- The cleaning and lay-up pairs are the weak points: `clean_implement` has no consequence
-  consumer and no once guard, and `draw_machine_from_layup` makes the paid `unlay_machine`
-  dominated.
-- The auction outlet can realise above the carrying mark (see Gate 8), which is a
-  full-value-restoration bypass in economic terms.
+- `planter_8row`: full recovery chain bounded and paid. `calibrate_equipment` is the only fix for the 12% seed error; `clean_implement` only helps after a fouling baseline exists.
+- `planter_16row`: same; T2 qualification is acquisition-side and cannot be bypassed by repairing.
+- `potato_planter_4row`: same plus replant must stay inside the potato window; replant burns another seed tranche and still scores the late `calibratedPlantingYieldFactor`.
 
-**Verdict: Partially functional.** Calibration, repair, service, replant and replacement are
-reachable and priced; cleaning has no consequence, lay-up has a dominated paid path, and the
-auction outlet can recover more than the carrying value.
+## Gate result
+
+**Fully functional.** All paid recovery paths are reachable, bounded, and idempotent; no free full-value restoration was found. `clean_implement` is only effective once fouling has a baseline (finding F3, gate-limited).

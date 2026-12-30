@@ -1,105 +1,32 @@
-# Stage 1 — Orientation (re-audit)
+# 01 — Orientation
 
-Question: does the agent see the bands, their ranges and the deviation-review
-rules?
+**Loop stage:** does the agent see the calibration bands, their ranges and the deviation-review rules?
 
 ## What the docs promise
 
-`lat.md/validity.md#Calibration and performance` (validity.md:19–25) calls
-per-domain calibration bands "the finer gate":
-`src/farmbench/validity/calibration.ts#evaluateCalibrationBands` compares modeled
-values with `#CALIBRATION_BANDS` tolerances and `#calibrationAcceptanceGate`
-turns band dispositions into a publish decision. "Fail-closed deviation waivers
-are scoped and expire through `#CALIBRATION_DEVIATION_REVIEWS` and
-`#deviationReviewFor`."
+- `lat.md/validity.md#Calibration and performance` says per-domain calibration bands are the finer gate: `evaluateCalibrationBands` compares modeled values with `CALIBRATION_BANDS` tolerances, `calibrationAcceptanceGate` turns dispositions into a publish decision, and "Fail-closed deviation waivers are scoped and expire through `CALIBRATION_DEVIATION_REVIEWS` and `deviationReviewFor`".
+- `lat.md/validity-evidence.md#Coverage registers and calibration bands` describes the coverage cross-check between required source constants and bands.
+- Neither document promises a tool surface. Both describe a release/validity pipeline.
 
-`lat.md/validity.md#Publication gates` (line 11) adds that "an out-of-band
-calibration metric passes only with `waived: true`", that V8 requires exactly one
-metric per band id, and that a band held open by `#CALIBRATION_ACCEPTANCE_BLOCKERS`
-fails even when its metric claims a pass. `lat.md/validity-evidence.md#Coverage
-and methodology` (line 65) says band gaps are policed from the other side: a new
-catalog constant without a band or a recorded exclusion fails before release.
+## What the code actually exposes
 
-The documented contract is four-layered: bands with ranges, observations per
-band, scoped/expiring reviews as the only way to waive, and a blocker registry
-that overrides waivers. Nothing in the docs states calibration is operator-only
-(a fresh search of `lat.md/validity.md` for "operator-only", "agent", "tool
-surface" and "deviation review" returned no matches).
+- **No agent-facing surface.** `src/farmbench/tools/registry.ts#TOOL_REGISTRY` builds the public tool list (882). A runtime enumeration of `listTools()` returned **526 tools; zero** match `calibration band`, `deviation review` or `waiver`.
+  - `calibrate_equipment` is the equipment-maintenance sense explicitly excluded by `lat.md/validity.md` ("not the equipment-maintenance `calibrate_equipment` routine").
+  - `get_forecast_calibration` scores forecast submissions, not calibration bands.
+- **No observation field.** `src/farmbench/engine/observe.ts#buildObservation` (5509) carries farm state only; no validity/calibration/waiver state is published to the agent.
+- **No state mutation path.** `src/farmbench/validity/calibration.ts#CALIBRATION_DEVIATION_REVIEWS` (1520) is a compile-time `readonly` array. There is no tool, action, dispatcher route or artifact input that accepts a review.
+- **Docs accuracy.** `lat.md/validity.md` does not claim agent visibility, so the docs are not lying — but the prompt's framing ("does the agent see the bands…") assumes an orientation surface that does not exist.
 
-## What actually exists (re-verified in current source)
+## Verdict for this stage
 
-- Band table: `src/farmbench/validity/calibration.ts#CALIBRATION_BANDS`
-  (calibration.ts:396) with ~90 entries, spread with
-  `src/farmbench/validity/calibration-bands-late.ts#LATE_CALIBRATION_BANDS`
-  (calibration.ts:819).
-- Review registry: `src/farmbench/validity/calibration.ts#CalibrationDeviationReview`
-  (calibration.ts:1496–1512) and `#CALIBRATION_DEVIATION_REVIEWS`
-  (calibration.ts:1515–1586), five entries, each carrying `bandId`, `sourceId`,
-  `sourceVersion: 'packet-v1'`, inclusive `observedMin/Max`, `expiresOn:
-  '2027-12-31'`, `decision`, owner, issue and rationale.
-- Blocker registry: `#CALIBRATION_ACCEPTANCE_BLOCKERS` (calibration.ts:312–331),
-  three entries (`market-analyst-accuracy`, `market-analyst-bias`,
-  `waterlogging-onset`), validated by `#assertCalibrationBlockerRegistry`
-  (calibration.ts:334–375).
+**Not agent-reachable (by design for the current benchmark).** Documented guarantee is a release gate; an agent playing the farm never sees bands, ranges or review rules and cannot attach a review.
 
-## What the agent can see
+## Evidence
 
-Verdict: **not exposed to the agent** (unchanged from prior audit).
+- `source-verified`: `src/farmbench/tools/registry.ts#listTools`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/validity/calibration.ts#CALIBRATION_DEVIATION_REVIEWS`.
+- `runtime-probed`: `/tmp/list-calib-tools.ts` enumerated 526 tools with 0 calibration-band/review hits.
+- `doc-verified`: `lat.md/validity.md#Calibration and performance`, `lat.md/validity-evidence.md#Coverage registers and calibration bands`.
 
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY` has no tool that projects
-  bands, reviews, the acceptance gate or the blocker registry. A fresh grep for
-  `get_calibration_status` / `calibration_status` over all `*.ts` found no
-  matches; a grep over `src/farmbench/tools/registry/**` for `calibration`
-  found only machinery/equipment calibration
-  (`machinery-logistics.ts`, `machinery.ts`, `scheduler.ts`, `inputs.ts`) and
-  sensor recalibration (`machinery-repair.ts`).
-- The only calibration-named agent tool is
-  `get_forecast_calibration` from
-  `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries`
-  (info-economy.ts:1364–1366), which scores the agent's own submitted forecasts
-  (MAE/RMSE/bias/Brier/coverage). `src/farmbench/engine/observe.ts#buildObservation`
-  points at it as `forecast.enablingTool` (observe.ts:694) — re-confirmed this
-  run. That is forecast accuracy, not publication calibration.
-- `get_corn_mrtn_n_rate_band` is an agronomic nitrogen band; machine and sensor
-  "calibration" use `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`.
-- The only place the review list is printed is the operator script:
-  `scripts/calibration-report.ts#runCalibrationReport` emits `deviationReviews`
-  in its JSON output (calibration-report.ts:1433).
-- `src/farmbench/public/ops-validity.ts` (lines 17–24) exposes only
-  `CALIBRATION_ACCEPTANCE_BLOCKERS` plus blocker helpers from the calibration
-  module; the bands and reviews are not public API. The only other new item is
-  `src/farmbench/validity/baselines.ts` re-exports (baseline validation, not
-  bands/reviews).
-- `src/farmbench/tools/input-schema-fallbacks.json` contains arg keys for
-  `get_forecast_calibration` but no `get_calibration_status` keys.
+## Fix
 
-An AI agent in a 365-day season therefore learns nothing about the calibration
-contract from its tool surface, and the shared word "calibration" actively
-misdirects it toward forecast scoring and machine calibration.
-
-## What is broken or missing for an AI agent
-
-- No read of bands, ranges, observed values, waiver state or expiry (F3).
-- No way to distinguish "this number is calibrated" from "this number is a
-  provisional estimate" inside the loop; the provenance registers are
-  operator-side only.
-- Naming collision between three calibration concepts (F3).
-
-## How to fix
-
-Add a read-only `get_calibration_status` tool (phase `*`) projecting
-`CALIBRATION_BANDS`, the latest `CalibrationBandResult`s, the matching review
-(decision, range, `expiresOn`), `calibrationAcceptanceGate` and
-`CALIBRATION_ACCEPTANCE_BLOCKERS`; register its argument keys in
-`src/farmbench/tools/input-schema-fallbacks.ts`/`.json`. If calibration is meant
-to stay operator-only, state that explicitly in `lat.md/validity.md` and rename
-the agent-facing forecast tool to avoid the collision. See **F3** in
-`findings-and-fixes.md`.
-
-## Stage verdict
-
-| Check | Result |
-| --- | --- |
-| Exposed (agent can discover it) | No — operator script only |
-| Reachable (a live path invokes it) | Yes, for the operator: `release.ts` → `calibration-report` |
-| Functional (real mutation/settlement) | Yes as a release report; no farm-state mutation |
+Either state explicitly in `lat.md/validity.md` that calibration bands are exclusively a pre-release gate with no agent surface (so audits do not expect an agent path), or add a read-only `get_calibration_bands` observation/tool if the benchmark wants the agent able to reason about them. See `findings-and-fixes.md#F-01`.

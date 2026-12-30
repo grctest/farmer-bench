@@ -1,40 +1,73 @@
-# Stage 1 - Daily mass accrual and overflow charge
+# Daily mass accrual and overflow charge
 
-Test question: do `dailyManureKg` and `advanceManureStorageNight` fill the store from real herd state, and does crossing capacity post an overflow charge exactly once per trigger instead of indefinitely?
+## Scope
 
-Verdict: **PASS** (with F-25-01, F-25-02).
+`dailyManureKg` and `advanceManureStorageNight` must fill the store from real herd
+state, and crossing capacity must post an overflow charge exactly once per trigger,
+not indefinitely.
 
-## Evidence matrix
+Prompt anchors: `lat.md/environmental-systems.md#Manure storage and valorization`,
+`lat.md/finance.md#Night settlement`.
 
-| Claim | Source | Evidence class |
-| --- | --- | --- |
-| Night pass runs on the Night tick | `src/farmbench/engine/finance-system.ts#createFinanceSystem` line 186 (`next = advanceManureStorageNight(next, ctx.clock, ctx.seed)`) | source-verified |
-| Per-head daily estimate reads calibrated herd baselines | `src/farmbench/engine/manure-storage.ts#dailyManureKg` (lines 528-536) via `calibratedSpecies` and `calibrated-livestock.ts#manureForDays` | source-verified |
-| Night fill uses the single herd-pool delta, not the per-head estimate | `manure-storage.ts#manureReconciliation` (447-466), consumed at `#advanceManureStorageNight` line 568 (`fillKg`) | source-verified |
-| Facility registration is priced and capped | `manure-storage.ts#registerManureFacility` (343-391), `#MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY` (318-324), `#MAX_MANURE_FACILITIES` = 12 (111) | source-verified |
-| Fill is capped by headroom; excess leaves the herd pool | `advanceManureStorageNight` lines 573-589 (acceptedKg = min(generation, headroom)), line 692 (`removeManureFromPool(stored, clampLossKg)`) | source-verified |
-| Overflow fine posts once per episode | `advanceManureStorageNight` lines 590-617 guarded by `marks` from `extendedSystems.manureOverflowMarks`; mark cleared at 618-623 only when `levelKg <= capacityKg * (1 - MANURE_PROVISIONAL_FREEBOARD_PCT)` | source-verified |
-| Overflow fine is kind-priced | `MANURE_STORAGE_KINDS` (89-93): pit 12,000c, lagoon 18,000c, stockpile 8,000c | source-verified |
-| Overflow marks are validated | `src/farmbench/engine/state/invariants-extra.ts#assertManureStorageState` lines 1419-1426 (unique, must name live facilities) | source-verified |
-| Hauls are capped per crop year and mint an already-settled lot | `manure-storage.ts#haulManure` (747-859), `#haulsForYear` (733-740), `#MAX_MANURE_HAULS` = 24 (113), lot with `saleSettled: true` (837-848) | source-verified |
+Source anchors:
+- `src/farmbench/engine/manure-storage.ts:341` `registerManureFacility`
+- `src/farmbench/engine/manure-storage.ts:525` `dailyManureKg`
+- `src/farmbench/engine/manure-storage.ts:556` `advanceManureStorageNight`
+- `src/farmbench/engine/manure-storage.ts:584` overflow trigger
+- `src/farmbench/engine/finance-system.ts:184` Night-chain call
 
-## Trace
+## Method
 
-Setup (persona): one beef herd of ~40 head, register a minimal pit `register(facilityId: 'PIT-1', kind: 'pit', capacityKg: 1000)`.
+Fixed-seed engine probe (`probes/probe-pit-overflow.seed1.ts`, seed `"1"`).
+Opening herd (60 layers) was scaled to 600 head and a 15 kg `pit` was registered,
+exactly one day of measured generation. Eight days were advanced with `endPhase`
+(4 phases per day), recording facility level, ledger, overflow marks, notices and
+cash after each Night.
 
-1. Herd manure accrues into `HerdState.manureKg` during the livestock tick. At Night, `manureReconciliation` returns `fillKg = max(0, herdKg - manureStorageLastHerdKg)`.
-2. First Night with `generation > headroom`: `acceptedKg = headroom`, pit reaches capacity, `clampLossKg > 0`. For the pit, `pay(...)` posts a 12,000c fine to the `fines` account and a `MANURE_OVERFLOW` notice `NOTICE-MANURE-OVERFLOW-<year>-<day>-PIT-1` is appended; `PIT-1` enters `manureOverflowMarks`.
-3. `removeManureFromPool(stored, clampLossKg)` discards the excess from the herd pool and the mass ledger records `filledKg += generation`, `clampLossKg += clampLoss`. The pit level stays at `capacityKg`; nothing accumulates beyond design capacity.
-4. Every later Night while the level stays at capacity: the mark is present, so no second fine; the excess is still discarded each night.
-5. Haul down to <= 90% capacity (or apply manure): next Night the mark is deleted (lines 618-623). A later overflow is a new episode and charges again.
-6. Hauling is bounded to 24 records per crop year and produces a zero-book-value lot whose sale cannot pay twice (`saleSettled`).
+Dispatcher re-check (`probes/probe-invariants-dispatcher.seed1.ts`): `manage_manure
+action=register` then three `advance_one_day` calls on the same 600-head / 15 kg
+setup.
 
-## Observed codes and score effects
+## Observed state changes
 
-- `RECORD_CAP_EXCEEDED` (13th facility, 25th haul of a year), `ALREADY_CONTAINED` (duplicate facility id), `INSUFFICIENT_FUNDS` (registration/freight), `INSUFFICIENT_INVENTORY` (haul more kilograms than the facility holds).
-- Cash effect: registration cost `capacityKg x 1.2c` for a pit, fine 12,000c per overflow episode, haul freight from `elevator.ts#freightCostCents`, optional manure revenue at the catalog/provisional price.
-- NAV: facility value is priced in the structures bucket through `scoring-nav-helpers.ts#manureFacilityNavValueCents`; the overflow fine is an expense that reduces cash/equity once.
+| completed day | daily generation | level kg | filled kg | clampLoss kg | overflow mark | overflow notice | extra cash vs baseline |
+|---|---|---|---|---|---|---|---|
+| 1 | 15 | 15 | 15 | 0 | none | none | 0 |
+| 2 | 15 | 15 | 30 | 15 | `PIT-1` | `NOTICE-MANURE-OVERFLOW-0-2-PIT-1` | **−12,000c** (one fine) |
+| 3 | 15 | 15 | 44 | 29 | `PIT-1` | same single notice | 0 |
+| 4 | 15 | 15 | 59 | 44 | `PIT-1` | same single notice | 0 |
+| 5–8 | 15 | 15 | +15/day | +15/day | `PIT-1` | same single notice | 0 |
 
-## Why this is a pass
+- `dailyManureKg` measured 15 kg/day for 600 layers (0.025 kg/head/day).
+- `advanceManureStorageNight` runs on the Night tick (`finance-system.ts:184`).
+- `filledKg` counts gross generation, `clampLossKg` counts the overflow that was
+  clamped and removed from the herd pool, and the conservation identity
+  `filled − applied − hauled − windrowFeed − clampLoss == level` held every night.
+- The overflow fine posts once through `pay(..., 'fines')` (`manure-storage.ts:587-593`)
+  and the mark is stored in `extendedSystems.manureOverflowMarks`.
+- While the mark is present, later Nights at capacity do **not** re-charge; the mark
+  is cleared only when level falls to `capacity × (1 − 0.1)` freeboard
+  (`manure-storage.ts:612-616`). Re-triggering after a drawdown below freeboard is
+  therefore expected and is source-verified.
+- Dispatcher path: `register` returned `OK`, status reported `daysToFull: 1` before
+  fill, and after three `advance_one_day` calls the clock was day 4 morning with
+  level 15/15 and exactly one `NOTICE-MANURE-OVERFLOW-0-2-PIT-1`.
 
-The tactic cannot accumulate mass for free: the store is mass-capped, the excess is destroyed from the pool, and the overflow event is priced and noticed. The fine is bounded to one per episode by persisted marks, and the mark set is invariant-validated, so a caller cannot pre-clear it. The two Low findings refine the pricing edges rather than defeating the gate.
+## Rejection codes observed
+
+- Duplicate facility registration: `ALREADY_CONTAINED`.
+- Non-positive / unsafe-integer haul quantity: `VALIDATION_ERROR`.
+- Haul above level: `INSUFFICIENT_INVENTORY`.
+- Unknown facility: `NOT_FOUND`.
+
+## Score effect
+
+Overflow fine is a `fines` expense debit against `cash` credit, so cash and NAV
+drop by 12,000c once per trigger (18,000c for a lagoon, 8,000c for a stockpile).
+
+## Status
+
+- Evidence class: `runtime-probed` (seed 1) + `source-verified`
+- Outcome: **works as designed**; one economic observation is recorded in
+  [findings-and-fixes.md](findings-and-fixes.md) (single charge per fill cycle, no
+  ongoing penalty while permanently over capacity).

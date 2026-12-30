@@ -1,51 +1,47 @@
 # Stage 4 — Growth or milk reach
 
-**Stage result: Partially functional.** A complete ration reaches gain and milk
-**volume** through the live `herdDiscipline` → `finalizeHerdTick` path, and TMR
-top-dress adds a persisted 1.1× milk-volume factor. It does **not** change milk
-fat/protein, which are priced components (TMR-06).
+## Claimed reality
 
-## Gate classification
+A complete ration changes `dailyGainCeilingKg` or milk components through the
+live species ration path, not just a notice.
 
-| Gate | Result | Evidence |
+## Trace
+
+| Link | Where | Evidence class |
 |---|---|---|
-| Exposed | pass | feed/mix tools; `manage_dairy` collect path |
-| Reachable | pass | dairy herd + TMR lot + parlor/tank per `livestock.md#Dairy and processing` |
-| Executed | pass | `herdDiscipline` multiplies gain/yield by `outputMultiplier` |
-| Effective | partial | gain and milk volume respond; `deriveMilkComponents` ignores ration entirely (`rationBasis:'volume-only'`) |
-| Observable | pass | `get_herd_status` ration card, `milkFatPct`/`milkProteinPct` readouts |
-| Settled / durable | pass | feed reserve/value and product units persist; feed expense posted |
-| Repeatable / economical | pass mechanics / not evidenced economics | TMR-07 |
-
-## Complete trace
-
-| Public tool | Handler | Mutation | Night caller | Observation | Ledger effect | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|
-| `manage_livestock action=feed` | `registry-livestock.ts#feed handler` | stamps `feedReserveKg/ValueCents`, `feedLot`, `fedTMRUntilDay/Year` | `livestock-tick.ts#advanceHerdForTick` → `herdDiscipline` (l.855) | `herdRationProjection`, `get_herd_status` | feed expense at consumption | `livestock-husbandry.ts#herdDiscipline` (l.278–315), `livestock-ration.ts#evaluateRation` | source-verified |
-| gain | n/a (engine) | `avgWeightKg` updated | `livestock-tick.ts#finalizeHerdTick` l.549–563 | `growth_curve` readout | none directly | `livestock-growth.ts#dailyGainCeilingKg` (l.206) via `#cohortGrowthPotentialKg`, multiplied by `discipline.gainMultiplier` (l.559) | source-verified |
-| milk volume | `manage_dairy action=collect` (sales path) | `productUnits` accrues | `livestock-tick-helpers.ts#dailyProductForHerd` (l.536–564) | bulk tank / `get_dairy_status` | milk sale at settlement | `livestock-tick-helpers.ts` l.551–556 (`fedTMRUntilYear/Day` → 1.1×), `#yieldMultiplier` | source-verified |
-| milk components | `registry-livestock.ts` l.1738; `registry-livestock-sales.ts` l.1190; `foundation.ts` l.678; `livestock-tick.ts` l.1726 | stores `milkFatPct`/`milkProteinPct` | `livestock-tick.ts#advanceHerdForTick` | component readouts | `milkSettlementMultiplier` prices fat/protein | `dairy-operations.ts#deriveMilkComponents` (l.1158–1191), `#milkSettlementMultiplier` (l.1200) | source-verified |
+| Night caller | `herdDiscipline` invoked every livestock tick from `advanceHerdForTick` (`src/farmbench/engine/livestock-tick.ts:857`) | source-verified |
+| Ration → discipline multiplier | `livestock-husbandry.ts:283-311`: `rationOutput = completeness.outputMultiplier * (1 - rationDebit)`; `gainMultiplier *= rationOutput`; for dairy `yieldMultiplier *= rationOutput`; incomplete dairy also adds `(1 - outputMultiplier) * DAIRY_TMR_HEALTH_PENALTY_MAX` (3) health per day (`:305-306`, `:1856`) | source-verified |
+| Discipline → effective multipliers | `livestock-tick.ts:914-957`: `effectiveDiscipline` folds heat/parasite/thermal terms into `gainMultiplier` and `yieldMultiplier` | source-verified |
+| Growth leg | `livestock-tick.ts:547-568`: `gainKg = min(feedGainKg, cohortGrowthPotentialKg(species, weight)) * discipline.gainMultiplier`; `dailyGainCeilingKg` is `livestock-growth.ts:206` and is consumed by `cohortGrowthPotentialKg` (`livestock-health.ts:334-347`) and per-head `advanceAnimalsGrowth` (`livestock-cohorts.ts:688-706`) | source-verified |
+| Milk leg | `livestock-tick-helpers.ts:533-561`: `dailyMilkKg(...) * ... * yieldMultiplier * (fedTMR active ? 1.1 : 1)` | source-verified |
+| Milk top-dress | stamped by `mix_tmr` and by feeding a `tmr-ration` lot (`inputs.ts:1123-1146`, `registry-livestock.ts:940-946`); consumed at `livestock-tick-helpers.ts:547-552` | source-verified |
+| Milk components | `src/farmbench/engine/dairy-operations.ts#deriveMilkComponents` (`:1098-1131`) reads `daysInMilk`, `scc`, `mastitisCases`; returns `rationBasis: 'volume-only'`; pricing at `milkSettlementMultiplier` (`:1141`) | source-verified |
+| NAV | `src/farmbench/engine/scoring.ts#computeNav` (`:1141`) via `collectRawSums` inventory sum (`:852-858`); feed expense on consumption `livestock-tick.ts:688-705` | source-verified |
+| Observation | `herd.ration.outputMultiplier` / `missing` / `complete` (`observe-alerts.ts:4955-4967`); `fedTMRUntil*` is **not** projected (no reference in `observe*.ts`) | source-verified |
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
+| Gate | Result | Evidence | Evidence class |
 |---|---|---|---|
-| Completeness scales gain via live species path | source-verified | `livestock-husbandry.ts` l.281–297 `rationOutput = completeness.outputMultiplier*(1-rationDebit)` → `gainMultiplier`; `livestock-tick.ts` l.559 applies it to gain | **supports** |
-| `dailyGainCeilingKg` participates in gain | source-verified | `livestock-growth.ts#dailyGainCeilingKg` (l.206); `livestock-tick.ts#finalizeHerdTick` uses `cohortGrowthPotentialKg` (l.558) which calls the ceiling (`livestock-cohorts.ts` l.702) | **supports** |
-| Completeness scales milk volume | source-verified | `livestock-husbandry.ts` l.298–307 (`yieldMultiplier *= rationOutput` for dairy) → `dailyProductForHerd` l.558 | **supports** |
-| Top-dress stamp persisted and consumed | source-verified | `herd-state.ts#fedTMRUntilDay/Year` (l.215–216), `invariants-livestock.ts` l.130, `livestock-tick-helpers.ts` l.551–556 | **supports** |
-| Ration changes milk fat/protein | source-verified | `dairy-operations.ts#deriveMilkComponents` inputs only `daysInMilk, scc, mastitisCases`; returns `rationBasis:'volume-only'` | **contradicts** (TMR-06) |
-| Component premium is economically live | source-verified | `dairy-operations.ts#milkSettlementMultiplier` l.1222–1226 applies fat/protein adjustment (clamped 0.7–1.25) | **supports the impact of TMR-06** |
-| Species identity authority for ration paths | source-verified | `calibrated-livestock.ts#normalizeCalibratedSpeciesId` (l.173) has no `dairy_cow` key in `ENGINE_SPECIES_TO_CALIBRATED` (l.151–164); `evaluateRation` keys `SPECIES_RATIONS` by the raw species id, so the dairy ration path is unaffected | **supports (no dairy ration defect from this)** |
-| Economics evidenced | none | no TMR-vs-single-feed lens artifact; no probe | **not established** (TMR-07) |
+| Complete ration reaches gain for growth species | yes — through `cohortGrowthPotentialKg`/`dailyGainCeilingKg` × `gainMultiplier` | `livestock-tick.ts:557-567`, `livestock-health.ts:334-347`, `livestock-growth.ts:206` | source-verified |
+| Complete ration reaches dairy milk volume | yes — `yieldMultiplier` on `dailyMilkKg`, plus the 1.1 top-dress | `livestock-tick-helpers.ts:533-561` | source-verified |
+| Dairy growth leg (`dailyGainCeilingKg`) | not the live channel — `COHORT_DAILY_GAIN_KG` has no `dairy_cow` entry, so `cohortGrowthPotentialKg('dairy_cow', …)` is 0 | `livestock-health.ts:288-293`, `:338-347` | source-verified |
+| Complete ration changes milk fat/protein | **no** — `deriveMilkComponents` has no ration input and reports `rationBasis: 'volume-only'` | `dairy-operations.ts:1098-1131` | source-verified (TMR-06) |
+| Incomplete TMR reduces milk and health | yes — output multiplier (<1) applied to yield and a scaled health penalty (up to 3/day) | `livestock-husbandry.ts:290-311` | source-verified |
+| Ration completeness is derived from persisted state (not caller nutrition claim) | yes — `feedLot.components` only | `livestock-husbandry.ts:283` | source-verified |
+| Top-dress disclosed to agent | **no** — `fedTMRUntil*` absent from observation | `rg fedTMR src/farmbench/engine/observe*.ts` → none | source-verified |
+| Value reaches NAV | yes — inventory lot value and feed reserve value are both in the inventory bucket | `scoring.ts:852-858`, `:1141` | source-verified |
 
-## Resolved since prior audit
+## Verdict
 
-- "Completeness scales gain/milk volume" remains source-verified.
-- TMR-05 ("top-dress stamp not persisted") is **resolved**: the stamp is persisted,
-  invariant-checked, and consumed by the live tick.
-- TMR-06 remains open (now stated precisely: volume-only, not component reach).
+**Partially functional.** A complete farm-mixed four-component TMR does reach
+live milk volume (1.0× completeness, plus the 1.1× seven-day top-dress) and
+health; the gain ceiling path is not the dairy channel. Two gaps: fat/protein
+is volume-only (TMR-06) and the top-dress stamp granted by `mix_tmr` is neither
+tied to feeding nor observable (TMR-05).
 
-## Findings touching this stage
+## Next enabling tool
 
-TMR-06 (Medium), TMR-07 (Low). See [findings-and-fixes.md](findings-and-fixes.md).
+`manage_livestock action=collect` (to realize milk), `get_observation`
+(`herd.ration`), `mix_tmr`.
+

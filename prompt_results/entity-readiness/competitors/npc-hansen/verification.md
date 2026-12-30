@@ -1,54 +1,116 @@
-# Verification - `npc-hansen` audit
+# Verification
 
-**Fixed context (recorded, not probed):** seed `1`; ruleset `realism_v1` (the sole ruleset); opening scenario `standard` (`CANONICAL_OPENING_ID`), standard difficulty, full observability, individual livestock detail, 1 m zones/grid; horizon 365 days / 1 crop year / 1,460 ticks.
+Static re-verification on 2026-12-28 against the current `src/` and `lat.md/`
+tree. No runtime probe was run (`bun test`, the check chain and live providers
+were not invoked).
 
-**Constraints honoured:** no tests and no check chain were run; no live model provider was called; no source, test, catalog, configuration or `lat.md/` file was modified. This audit is source-first and source-only.
+Recorded probe configuration (definition only): seed `npc-hansen-audit-01`,
+ruleset `standard`, opening scenario `standard` 365-day, horizon 365 days,
+public dispatcher.
 
-## Evidence classes
+## Source symbol anchors
 
-- **source-verified** - read directly in the current source tree (file and symbol cited in each stage doc).
-- **committed-artifact** - catalog JSON, committed reference baselines (`docs/reference/*.json`) or committed tests. Dated evidence, not proof that today's source behaves identically.
-- **runtime-probed** - would require executing FarmBench. **None was performed**; no operator authorization was given.
-- **historical** - prior report or prompt note. Used only to avoid reusing resolved ids, never to establish current status.
+`Export` column: `n/a` means the symbol is intentionally not exported (tool
+name or module-private helper) — not a defect.
 
-## Method
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` | Evidence class |
+|---|---|---|---|---|---|
+| `src/farmbench/engine/competitor-arena.ts#competitorOpeningEconomics` | yes | yes (l.163) | yes | 6 | `source-verified` |
+| `src/farmbench/engine/competitor-arena.ts#publicCompetitorRows` | yes | yes (l.344) | yes | 7 | `source-verified` |
+| `src/farmbench/engine/competitor-arena.ts#advanceCompetitorArenaState` | yes | yes (l.544) | yes | 4 | `source-verified` |
+| `src/farmbench/engine/competitor-arena.ts#NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY` | yes | yes (l.26) | yes | 3 | `source-verified` |
+| `src/farmbench/tools/registry/logistics.ts#competitorQueueBuForDay` | yes | yes (l.305) | yes | 7 | `source-verified` |
+| `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries` | yes | yes (l.3211) | yes | 4 | `source-verified` |
+| `src/farmbench/engine/scoring.ts#npcCapacityNavAdjustmentCents` | yes | yes (l.1367) | yes | 5 | `source-verified` |
+| `src/farmbench/tools/registry/advanced-systems.ts#get_competitors` (tool name) | yes | yes (l.3064) | n/a — registry tool | 4 | `source-verified` |
+| `src/farmbench/engine/competitor-arena.ts#npcCapacityOccupancyRatio` | yes | yes (l.33) | yes | 2 | `source-verified` |
+| `src/farmbench/engine/competitor-arena.ts#npcCapacityNavAdjustmentForArena` | yes | yes (l.48) | yes | 6 | `source-verified` |
+| `src/farmbench/engine/competitor-arena.ts#competitorArenaSummary` | yes | yes (l.359) | yes | 14 | `source-verified` |
+| `src/farmbench/engine/competitor-arena.ts#elevatorSlots` | yes | yes (private helper) | n/a — module-private | 22 | `source-verified` |
+| `src/farmbench/tools/registry/foundation.ts#sharedMarketReport` | yes | yes (l.~963) | n/a — module-private | 2 | `source-verified` |
 
-1. Read the audit prompt in full and the design docs relevant to the entity: `lat.md/machinery-labor.md`, `events-markets.md`, `marketing-channels.md`, `enterprise-economics.md`, `runner-scripts.md`, `architecture.md`, `tool-plumbing.md`, `tool-catalog.md`, `tool-domains.md`, `tools.md`, `scoring.md`, `state-model.md`, `simulation.md`, `scheduler.md`, `catalog.md`, `catalog-loaders.md`, `catalog-domains.md`, plus root `README.md` and `CHANGELOG.md`. The whole `lat.md/` tree (including tests) was searched for `competitor`, `NPC`, `arena`, `elevator slot` and `shared market`, and the remaining non-test docs were read in a fresh-context documentation pass whose digest was reviewed. That pass found no statement contradicting the elevator saturation, the matrix readout, the display-only contractor share or the unreleased farm reservation. The one tension it flagged is NH-11: `glossary.md` defines NAV as the `computeNav` result, `validity.md`/`validity-evidence.md`/`web-client.md` treat NPC and relative-NAV rows as non-scoring context, and `design-decisions.md` says `SCORING_POLICY_HASH` binds both haircut tables and the outcome-basis rule - none of which accounts for a post-`computeNav` NPC-capacity adjustment to scored NAV.
-2. Started at the registry (`TOOL_REGISTRY` -> `advancedSystemsToolEntries`, `logisticsToolEntries`, `foundationToolEntries`), then followed `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys` and `invokeTool` to the handlers.
-3. Traced each handler to its engine mutation, tick/Night caller, persisted state, invariant, observation/alert and ledger/NAV settlement. Searched for callers of every named helper (`competitorQueueBuForDay`, `elevatorSlots`, `shareArenaCapacity`, `clearSharedMarket`, `relativeNavRanking`, `npcCapacityNavAdjustmentCents`, `withFarmSlotReservation`, `advanceCompetitorArena*`, `createCompetitorArena*`).
-4. Cross-checked committed tests as dated intent evidence only (`tests/unit/contractmarket-fixes-elevator-slots.test.ts`, `tests/standing-pricing.test.ts`, `tests/unit/entity-readiness/workers-neighbour-farmer.test.ts`, `tests/haul-capacity.test.ts`, `tests/unit/entity-readiness/contractors-custom-baling.test.ts`). They were read, never executed.
-5. Re-derived the opening economics arithmetically from the documented formula (`competitorJitter` = first 12 hex digits of the SHA-256 of the canonical JSON under the `farmbench-canonical-json-v1\0` domain, mapped to [-1,1]). This replication runs outside the engine and is labelled source-derived arithmetic, not a runtime probe.
+## Source files cited
 
-## Verification matrix
+| File | Present |
+|---|---|
+| `src/farmbench/engine/competitor-arena.ts` | yes |
+| `src/farmbench/engine/facade.ts` | yes |
+| `src/farmbench/engine/observe-views.ts` | yes |
+| `src/farmbench/engine/observe-alerts.ts` | yes |
+| `src/farmbench/engine/scoring.ts` | yes |
+| `src/farmbench/engine/systems.ts` | yes |
+| `src/farmbench/runner/dispatcher.ts` | yes |
+| `src/farmbench/runner/competitors.ts` | yes |
+| `src/farmbench/tools/registry/advanced-systems.ts` | yes |
+| `src/farmbench/tools/registry/logistics.ts` | yes |
+| `src/farmbench/tools/registry/foundation.ts` | yes |
+| `src/farmbench/engine/tick.ts` | yes |
+| `src/farmbench/engine/state/invariants-advanced-systems.ts` | yes |
+| `src/farmbench/catalog/competitors.ts` | yes |
+| `src/farmbench/catalog/loader.ts` | yes |
+| `src/farmbench/catalog/data/competitors/competitors.json` | yes |
 
-| Finding | Verified how | Result |
+## `lat.md` references
+
+| Reference | Resolved (heading present) | Evidence class |
 |---|---|---|
-| NH-07 | Sum of catalog `contractor_capacity_pct` vs `ELEVATOR_DAILY_CAPACITY_UNITS` vs `receiving.json` band; gate comparisons read in `logistics.ts` | Confirmed: 6,000 -> clamped 5,000 = capacity; every same-day elevator booking refused |
-| NH-08 | `remainingReceivingBu` body and all three consumers read; compared with the gate | Confirmed: NPC queue absent from the readout |
-| NH-09 | `bookContractor` read end to end; searched all `contractorCapacityPct`/`farmContractorSharePct` users | Confirmed: share only in `get_competitors` display |
-| NH-10 | All `farmBookedUnits` writers/readers searched; booking removal paths read; invariant read | Confirmed: increment-only mirror; only separate per-field bounds |
-| NH-11 | `scoreFarmRun`, `withNpcCapacityAdjustment`, `npcCapacityNavAdjustmentCents`, `assembleNav`, `FORCED_LIQUIDATION_HAIRCUTS`, `NAV_BUCKET_PRODUCERS` read | Confirmed: constant 20 bps, post-hoc, opening-inclusive, undisclosed |
-| NH-12 | `advanceCompetitorArenaState` return formula read; 21 bps/day arithmetic | Confirmed: unbounded compounding (about 2.15x/year mean for Hansen at seed 1) |
-| NH-13 | `competitorQueueBuForDay` body and all five call sites read; receiving bands read | Confirmed: destination-agnostic; 7-day capacity passed as one day |
-| NH-14 | `elevatorSlots` owner/index logic; `competitorArenaSummary` shares; catalog sum | Confirmed: 120% declared, rotating single owner label |
-| NH-15 | Opening stamp vs guard vs `runTick` completed clock | Confirmed: day 1 skipped |
-| NH-16 | Tool entry and both booking refusals read | Confirmed: no enabling hint, no refusal from the read; `scheduleHaulBooking` lacks `nextAvailableDay` |
-| NH-17 | Loader cross-reference and all `starting_parcel_ids` consumers searched; parcels JSON read | Confirmed: validate-only; four competitors on one 160-ac parcel |
-| NH-18 | Callers of `createCompetitorArena`/`advanceCompetitorArena` searched in `src/` | Confirmed: none in production |
-| NH-19 | All reads/writes of `contractorCapacityPct` searched | Confirmed: never written |
-| NH-20 | Header comment vs `competitorOpeningEconomics` | Confirmed: comment contradicted |
+| `lat.md/tool-catalog.md` | yes | `source-verified` |
+| `lat.md/tool-plumbing.md` | yes | `source-verified` |
+| `lat.md/tools.md` | yes | `source-verified` |
+| `lat.md/machinery-labor.md#Contractor capacity` | yes (l.77) | `source-verified` |
+| `lat.md/events-markets.md#Supply shocks and competitors` | yes (l.39) | `source-verified` |
+| `lat.md/marketing-channels.md#Elevator and freight` | yes (l.77) | `source-verified` |
+| `lat.md/enterprise-economics.md#Ancillary income` | yes (l.9) | `source-verified` |
+| `lat.md/runner-scripts.md#Stress packs and scenario families` | yes (l.37) | `source-verified` |
+| `lat.md/scoring.md` | yes | `source-verified` |
+| `lat.md/tool-domains.md` | yes | `source-verified` |
 
-## Claims this audit does not establish
+## Witness chain (source-verified, not runtime-probed)
 
-- It does not claim that any fixed-seed 365-day run completes, that the arena tick produces a particular state hash, or that the score adjustment has a particular runtime value. Those require a runtime probe, which was not authorized.
-- It does not claim which of the contradictory committed tests currently pass. They cannot all hold under the current source (`SLOT_FULL` vs `OK` at the shared elevator; slot `bookedUnits` 5,000 vs 0), but no test was run.
-- It does not re-establish the resolved prior findings NH-01/NH-03/NH-02 beyond confirming their named symbols exist and are wired: `npcCapacityNavAdjustmentCents` is called from `scoreFarmRun`, `shareArenaCapacity`/`clearSharedMarket`/`relativeNavRanking` are called from `get_competitors`, and `elevatorSlots` reads all four catalog rows. NH-04/NH-05 are continued as NH-16.
-- Economic statements are source-derived (rates, caps and formula outputs), not measured run results.
+1. **Exposure.** `TOOL_REGISTRY` (registry.ts) contains one `get_competitors`
+   entry (advanced-systems.ts l.3064, `phase: '*'`, `domain: 'competitors'`,
+   read-only), admitted by `providerVisibleTools` and exported by
+   `exportToolSchemas`; also listed in `EXPANSION_TOOL_NAMES`.
+2. **Availability.** `availableToolsForState` admits it in all four phases and
+   the reflection window (no `available`/`prerequisite` predicate);
+   `normalizeToolArgKeys` + `validateToolArgs` accept `{}`.
+3. **Dispatch.** `invokeTool` → `invokeToolCore` → handler returns the same
+   state, `code: 'OK'` (no mutation, no idempotency side effect).
+4. **Engine.** `get_competitors` reads `publicCompetitorRows`, `shareArenaCapacity`,
+   `clearSharedMarket`, `relativeNavRanking`, `competitorArenaSummary` and
+   `contractorContext` — all pure projections of `state.competitors`.
+5. **Tick.** `createCompetitorSystem` is installed by `createStandardSystems`
+   (systems.ts) and both `endPhase` (facade.ts) and `createSession`
+   (dispatcher.ts); `runTick` asserts the exact system set and order.
+   `advanceCompetitorArenaState` is deterministic and idempotent for a given
+   completed clock.
+6. **Effect.** `competitorQueueBuForDay` subtracts the pooled NPC occupancy
+   (4,000/5,000 bu/day under the shipped catalog) from
+   `receivingCapacityBu`; `schedule_delivery` refuses overload with `SLOT_FULL`
+   and a `nextAvailableDay`; `get_elevator_matrix` / `remainingReceivingBu`
+   show the same free capacity.
+7. **Settlement.** `scoreFarmRun` and `navFor` apply a −16 bps terminal NAV
+   adjustment derived from 0.80 occupancy; no arena ⇒ adjustment 0 (identical).
+8. **Observation.** `get_observation` exposes an `elevator` slice naming
+   `get_elevator_slots`; the "fully booked" alert exists but is unreachable in
+   the shipped catalog (NH-L1).
 
-## Verdict recap
+## Summary
 
-- **Overall: Partially functional.**
-- **Technical result: Partially functional** - the entity is exposed once, reachable in every phase, tick-driven and idempotent per day, and the score lever fires; but shared-capacity allocation is pathological, slot bookkeeping drifts, and the contractor share never binds.
-- **Economic result: not viable as designed** - a permanent shared-elevator blockade, a constant -20 bps NAV drag applied to both bases, and uncapped NPC NAV compounding, with no offsetting income or competitive reward to the farm.
+| Check | Result |
+|---|---|
+| Source symbol anchors | 13 checked, 0 missing |
+| Cited source files | 16 checked, 0 missing |
+| `lat.md` references | 10 checked, 0 unresolved |
+| Unexported anchors that are defects | 0 |
+| Open findings | 1 High, 1 Medium, 2 Low |
+| Runtime probes | 0 (not authorized) |
+| Overall verdict | **Partially functional** (source-only) |
 
-Counts: Critical 1, High 3, Medium 4, Low 6.
+## What a runtime probe would still need to prove
+
+Not claimed in this pass: a fixed-seed public-dispatcher run that (a) opens
+with the arena, (b) advances across the 365-day horizon, (c) observes the
+SLOT_FULL refusal and next-available-day recovery, and (d) shows terminal
+`scoreFarmRun` NAV reflecting the −16 bps occupancy adjustment with an
+identical no-arena control.

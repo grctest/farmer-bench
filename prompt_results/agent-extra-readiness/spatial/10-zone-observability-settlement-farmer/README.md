@@ -1,72 +1,44 @@
-# Zone-observability-settlement farmer — agent-readiness audit (re-run)
+# Prompt: The zone-observability-settlement farmer
 
-**Lens:** zonal crop lifecycle and per-zone settlement settle each planted zone exactly once under
-`realism_v1`. **Persona:** an AI agent running a full 365-day season through the public tool
-surface, planting/harvesting a multi-zone field and driving the named zone helpers, comparing
-per-zone crop state and notices before/after.
+Audit of the zonal crop lifecycle and exactly-once per-zone settlement through the public tool surface and the live engine under `realism_v1`, seed 1. Re-derived from current source and fixed-seed probes on 2026-12-29.
 
-**Verdict: READY-WITH-GAPS.** The end-to-end loop is live: whole-field verbs fan out over every
-zone with explicit per-zone outcome lines (`zone-fanout.ts#planPlantFanout/#planHarvestFanout`),
-the agronomy tick advances each planted zone once per phase
-(`crop-zones.ts#advanceAllZones` ← `agronomy.ts:2124`), and per-zone harvest settlement is
-idempotent by construction (`scheduler/zone-commit.ts#applyZoneCompletion` + `commitZone` bit
-+ `applyZoneDECommit` stand guards). Two observability seams remain: the mixed-field skip notice
-lives only in the immediate tool result and never reaches `state.notices`/`get_observation`, and
-`get_zone_detail` reports the *whole-field* stand stage and fabricates cell membership instead of
-the zone's own stand.
+## Verdict
 
-## Evidence discipline
+**Conditionally ready — the zonal lifecycle is live and per-zone settlement is exactly-once, but an all-ineligible whole-field booking still charges seed, and the skipped-zone notice is not persisted.**
 
-- **source-verified** = read in the current checkout (all findings below); live caller chains are
-  given for every cited symbol.
-- **committed-artifact** = a committed test/doc was read for existence only.
-- **historical** = CHANGELOG/lat.md past change or the prior report in this folder.
-- **Runtime behavior was NOT re-probed.** The operator forbids test commands, so no fixed-seed
-  `--seed 1` dispatcher/script probe was executed this run. Findings rest on current file/symbol
-  evidence and live-caller chains, not runtime observation. No live model provider was invoked.
-  The prior report's findings were treated as historical leads and re-derived from current source.
+- **Live and correct:** `planPlantFanout`/`planHarvestFanout` enumerate all zones with dedup; `plantZone` plants one zone per commit; `advanceAllZones` is called once per tick by the live agronomy system and advances each planted zone exactly once; `harvestZone` mints one lot per zone; `applyZoneCompletion` and `applyZoneDECommit` are idempotent through `committedZones`.
+- **Broken / missing (see [findings-and-fixes.md](findings-and-fixes.md)):** when zero zones are eligible, whole-field `plant_field` still books an active order, consumes seed and settles nothing (High); whole-field `harvest_field` still books an active order (Medium); `MIXED_FIELD_USE_ZONE_TOOL` exists only in the immediate tool response, not in `state.notices` or on the order (Medium); per-zone GDD, stand status and quality are not exposed to the agent (Medium); `include_zones` is advertised but rejected by the schema (Low).
 
-## Stage documents
+## Stage results
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Per-zone crop state is exposed by `get_observation`, but `get_zone_detail` shows field-level stage and fake cells. |
-| 2 | Plan fanout | [02-plan-fanout.md](02-plan-fanout.md) | Whole-field scope enumerates all zones once; explicit scope is caller-limited by design. |
-| 3 | Mixed-field notice | [03-mixed-field-notice.md](03-mixed-field-notice.md) | Skips are head-lined at call time but the notice is not persisted. |
-| 4 | Plant | [04-plant.md](04-plant.md) | One planted stand per zone via the D/E commit; raw `TypeError` seam in the helper. |
-| 5 | Advance | [05-advance.md](05-advance.md) | `advanceAllZones` maps every zone once per phase at `gddScale 0.25`. |
-| 6 | Harvest | [06-harvest.md](06-harvest.md) | One zone-unique lot per harvested zone; skip zones are not booked. |
-| 7 | Settlement | [07-settlement.md](07-settlement.md) | Commit bit + stand guards make completion idempotent and exactly-once. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Exactly-once holds statically; skip observability is the gap. |
+| Stage | Question | Result |
+|---|---|---|
+| [01 Orientation](01-orientation.md) | Does the agent see zones and crop state before acting? | Partially — zones + `cropId`/`stage` exposed; per-zone GDD/stand status/quality omitted |
+| [02 Plan fanout](02-plan-fanout.md) | Do fanout plans cover all zones with no skips or duplicates? | Works — all zones enumerated, duplicates removed, skip codes per zone |
+| [03 Mixed-field notice](03-mixed-field-notice.md) | Is a skipped zone surfaced as a visible notice? | Visible in response; not persisted to state or order |
+| [04 Plant](04-plant.md) | Is every intended zone planted exactly once? | Per-zone path works; all-ineligible whole-field booking erroneously books and charges seed |
+| [05 Advance](05-advance.md) | Does every planted zone advance once per tick? | Works — live tick and direct helper; fallow zones unchanged |
+| [06 Harvest](06-harvest.md) | Does each planted zone settle a harvest? | Works — one lot per zone; all-ineligible whole-field harvest still books |
+| [07 Settlement](07-settlement.md) | Is per-zone commit idempotent with no double-count? | Works — `committedZones` bit; re-commit is a no-op |
+| [08 Evidence and settlement](08-evidence-settlement.md) | Does every planted zone settle exactly once, or are zones skipped silently? | Exactly once for eligible zones; skips are visible in the booking response only |
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact
-file/symbol fixes.
+## Evidence summary
 
-## Docs read (non-test lat.md + root README)
+- Runtime probes: 5 fixed-seed (`--seed 1`) `bun` probes under `probes/` (see [verification.md](verification.md)).
+- Source verification: every helper named by the prompt has a live caller (caller chains listed in each stage document and in [verification.md](verification.md)).
+- Year-scale evidence: committed `realism/bench/bench.json` records a 365-day, 1,460-tick, seed-1 `realism_v1` run (`finalStateHash a8713b8e…1e54c8`); full live 365-day dispatcher years were not re-run because a single year takes ~2.41M ms. This limitation is recorded in [verification.md](verification.md).
 
-`spatial-realism.md`, `engine-support.md`, `crops.md`, `architecture.md`, `simulation.md`,
-`scheduler.md`, `season-workflows.md`, `spatial-internals.md`, `precision-agronomy.md`,
-`crop-operations.md`, `invariants.md`, `tools.md`, `tool-catalog.md`, `tool-domains.md`,
-`tool-plumbing.md`, `api-barrels.md`, `public-api.md`, `error-model.md`, `state-model.md`,
-`state-seams.md`, `design-decisions.md`, plus root `README.md`. (`plans/`, `lat.md/tests/**`,
-`lat.md/.cache/**` were not read.)
+## Report contents
 
-## Out of scope (per prompt guardrails)
+- [verification.md](verification.md) — evidence classes, probe results, caller chains, year-scale limitation
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+- [01-orientation.md](01-orientation.md)
+- [02-plan-fanout.md](02-plan-fanout.md)
+- [03-mixed-field-notice.md](03-mixed-field-notice.md)
+- [04-plant.md](04-plant.md)
+- [05-advance.md](05-advance.md)
+- [06-harvest.md](06-harvest.md)
+- [07-settlement.md](07-settlement.md)
+- [08-evidence-settlement.md](08-evidence-settlement.md)
+- `probes/` — executable seed-1 probes and their captured `.out` results
 
-Zone alert paging (`observability/08`) and zone commit composition (`operations/06`) are not
-audited as separate concerns; zones/VRA are treated as always on, not optional. Farmer home life,
-succession and post-death planning are excluded.
-
-## Resolved since prior audit
-
-- The prior "no committed end-to-end multi-zone flow test" (F6) is **partially resolved**:
-  `tests/unit/runner/zone-tools.test.ts:762` (zone verbs) and `:854` (whole-field fan-out) now
-  plant two zones, book/run orders, harvest two zones, mint two distinct lots and sell them.
-  They still fast-forward maturity with `matureStands` rather than driving `advanceAllZones`
-  through real season ticks, so a tick-driven advance-to-harvest probe remains open (Low finding).
-- All named helpers were re-checked and have live callers; no "published helper with no caller"
-  defect was found in this lens (`planPlantFanout` ← `registry-work-order-planting.ts:1946`,
-  `planHarvestFanout` ← `registry-work-order-harvest.ts:700`, `mixedFieldNotice` ← three
-  work-order tools, `advanceAllZones` ← `agronomy.ts:2124`, `applyZoneCompletion` ←
-  `scheduler/index.ts:1147`, `plantZone`/`harvestZone`/`settleZonedHarvest` ←
-  `crop-zone-commit.ts:922/1081/1065`, `zoneCropValues` ← `scoring.ts:1469`).

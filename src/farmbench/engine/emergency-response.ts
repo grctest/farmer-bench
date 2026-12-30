@@ -6,7 +6,7 @@
  * incidents keep their existing state and hashes.
  */
 import { uniform } from '../core/rng.ts';
-import type { SimClock } from './clock.ts';
+import { clockAtTick, type SimClock } from './clock.ts';
 import {
   accountBalanceCents,
   hasLedgerOnceKey,
@@ -18,6 +18,7 @@ import {
   machineFireLossPct,
 } from './machinery.ts';
 import type { CropStand } from './phenology.ts';
+import { generatorInfrastructureFactor } from './power-system.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState, MachineState } from './state/types.ts';
 
@@ -172,6 +173,22 @@ export const REPLANT_YIELD_FACTOR = 0.85;
 /** Late-response surcharge on an escalated incident, as a cost multiplier. */
 export const INCIDENT_LATE_COST_MULTIPLIER = 1.5;
 
+/**
+ * Per-asset surcharge on targeted flood playbook actions. Purpose: protecting
+ * one machine or structure must cost less than protecting the whole fleet, so
+ * the playbook charges a base action cost plus this per targeted asset.
+ */
+export const FLOOD_TARGET_ASSET_COST_CENTS = 500;
+
+/**
+ * Surface water a paid `pump` action removes from each affected field, as a
+ * shared of its standing pond depth, and the soil-water ceiling it pumps the
+ * profile down toward (upper 85% of the available-water band).
+ */
+export const FLOOD_PUMP_POND_REMOVAL_SHARE = 0.75;
+export const FLOOD_PUMP_SOIL_WATER_BAND = 0.85;
+export const FLOOD_PUMP_MAX_SOIL_REMOVAL_MM = 25;
+
 /** True when a string names a published incident kind. */
 export function isIncidentKind(value: string): value is IncidentKind {
   return Object.hasOwn(INCIDENT_PLAYBOOKS, value);
@@ -184,7 +201,120 @@ function incidentContainmentFraction(
 ): number {
   const total = INCIDENT_PLAYBOOKS[kind].actions.length;
   if (total <= 0) return 1;
-  return Math.min(1, incident.actions.length / total);
+  const distinct = new Set(incident.actions.map((entry) => entry.action));
+  return Math.min(1, distinct.size / total);
+}
+
+/** Effective deadline in whole days for one incident. */
+function incidentDeadlineDays(
+  incident: Pick<IncidentState, 'deadlineDays'>,
+  kind: IncidentKind,
+): number {
+  return Math.max(
+    INCIDENT_PLAYBOOKS[kind].deadlineDays,
+    incident.deadlineDays ?? 0,
+  );
+}
+
+/** Whole-day deadline implied by a linked event's exclusive expiry tick. */
+function descriptorDeadlineDays(
+  clock: SimClock,
+  descriptor: IncidentDescriptor | undefined,
+  fallback: number,
+): number {
+  if (descriptor === undefined || descriptor.deadlineTick <= 0) return fallback;
+  const lastCovered = clockAtTick(descriptor.deadlineTick - 1);
+  const openedAbsolute = clock.yearIndex * 365 + clock.day;
+  const lastAbsolute = lastCovered.yearIndex * 365 + lastCovered.day;
+  return Math.max(fallback, lastAbsolute - openedAbsolute);
+}
+
+/** Absolute playbook deadline resolved back to a crop-year day. */
+function incidentDeadline(
+  openedYearIndex: number,
+  openedDay: number,
+  deadlineDays: number,
+): { readonly deadlineYearIndex: number; readonly deadlineDay: number } {
+  const absolute = openedYearIndex * 365 + openedDay + deadlineDays;
+  return {
+    deadlineYearIndex: Math.floor((absolute - 1) / 365),
+    deadlineDay: ((absolute - 1) % 365) + 1,
+  };
+}
+
+/** Failed stand targeted by a replant action, honouring caller asset ids. */
+function replantTargetField(
+  state: FarmState,
+  assetIds?: readonly string[],
+  replantedFieldIds?: ReadonlySet<string>,
+): FarmState['fields'][number] | undefined {
+  const failed = state.fields.filter(
+    (field) =>
+      field.cropStand?.stage === 'failed' &&
+      replantedFieldIds?.has(field.id) !== true,
+  );
+  if (failed.length === 0) return undefined;
+  if (assetIds !== undefined && assetIds.length > 0) {
+    return failed.find((field) => assetIds.includes(field.id));
+  }
+  return failed[0];
+}
+
+/** Horizon through which a flood playbook action keeps targeted assets safe. */
+function floodProtectionHorizonFor(
+  state: FarmState,
+  clock?: SimClock,
+): { readonly yearIndex: number; readonly day: number } {
+  const current = clock ?? state.clock;
+  const activeFlood = [...state.events]
+    .reverse()
+    .find(
+      (event) =>
+        event.eventId === 'flood' &&
+        event.startTick <= current.ticks &&
+        current.ticks < event.expiresAtTick,
+    );
+  if (activeFlood !== undefined) {
+    const lastCovered = clockAtTick(activeFlood.expiresAtTick - 1);
+    return { yearIndex: lastCovered.yearIndex, day: lastCovered.day };
+  }
+  const absolute =
+    current.yearIndex * 365 +
+    current.day +
+    INCIDENT_PLAYBOOKS.flood.deadlineDays;
+  return {
+    yearIndex: Math.floor((absolute - 1) / 365),
+    day: ((absolute - 1) % 365) + 1,
+  };
+}
+
+/** Readiness of the farm's backup generator for a power_outage playbook action. */
+export type PowerOutageGeneratorReadiness =
+  | { readonly ready: true }
+  | {
+      readonly ready: false;
+      readonly code: 'NO_GENERATOR_SOURCE' | 'GENERATOR_NEEDS_FUEL';
+    };
+
+/**
+ * A `power_outage` playbook must not charge for a no-op: the generator needs
+ * installed capacity and fuel before `start_generator` can transfer load.
+ */
+export function powerOutageGeneratorReadiness(
+  state: FarmState,
+): PowerOutageGeneratorReadiness {
+  const power = state.extendedSystems?.power;
+  if (
+    power === undefined ||
+    power.generatorKw <= 0 ||
+    generatorInfrastructureFactor(state) <= 0
+  ) {
+    return { ready: false, code: 'NO_GENERATOR_SOURCE' };
+  }
+  if (power.generatorFuelL <= 0) {
+    return { ready: false, code: 'GENERATOR_NEEDS_FUEL' };
+  }
+  return { ready: true };
 }
 
 /** Applies the physical asset protection a completed playbook action implies. */
@@ -195,13 +325,54 @@ export function applyPlaybookAssetEffect(
   clock?: SimClock,
   assetIds?: readonly string[],
 ): FarmState {
+  if (kind === 'power_outage' && action === 'start_generator') {
+    const power = state.extendedSystems?.power;
+    if (power === undefined) return state;
+    if (!powerOutageGeneratorReadiness(state).ready) return state;
+    return {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        power: { ...power, autoTransfer: true },
+      },
+    };
+  }
+  if (kind === 'power_outage' && action === 'check_cold_chain') {
+    const current = state.extendedSystems?.herdWork ?? {
+      sessions: [],
+      drenchResistance: {},
+      lastDrenchProduct: {},
+      directChores: {},
+      fridgeTempC: 4,
+      fridgeExcursions: 0,
+    };
+    const now = clock ?? state.clock;
+    // Protect the cold chain through the current day plus the playbook's
+    // response window so a manual check has a measurable effect.
+    const absolute = now.yearIndex * 365 + now.day + 2;
+    return {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        herdWork: {
+          ...current,
+          fridgeTempC: 4,
+          coldChainProtectionThroughDay: ((absolute - 1) % 365) + 1,
+          coldChainProtectionYearIndex: Math.floor((absolute - 1) / 365),
+        },
+      },
+    };
+  }
   if (kind === 'replant_squeeze' && action === 'order_seed') {
-    const cropId =
-      state.fields.find((field) => field.cropStand?.stage === 'failed')
-        ?.cropStand?.cropId ?? 'corn';
+    const targetField = replantTargetField(state, assetIds);
+    const cropId = targetField?.cropStand?.cropId;
+    if (cropId === undefined) return state;
     const yearIndex = clock?.yearIndex ?? state.clock.yearIndex;
     const day = clock?.day ?? state.clock.day;
-    const id = `seed-replant-${yearIndex}-${day}-${cropId}`;
+    const baseId = `seed-replant-${yearIndex}-${day}-${cropId}`;
+    const id = state.inventory.some((lot) => lot.id === baseId)
+      ? `${baseId}-${targetField.id}`
+      : baseId;
     if (state.inventory.some((lot) => lot.id === id)) return state;
     const cost =
       INCIDENT_PLAYBOOKS.replant_squeeze.actions.find(
@@ -218,8 +389,10 @@ export function applyPlaybookAssetEffect(
     return { ...state, inventory: [...state.inventory, lot] };
   }
   if (kind === 'replant_squeeze' && action === 'replant_field') {
+    const targetField = replantTargetField(state, assetIds);
+    if (targetField === undefined) return state;
     const index = state.fields.findIndex(
-      (field) => field.cropStand?.stage === 'failed',
+      (field) => field.id === targetField.id,
     );
     const field = state.fields[index];
     if (field?.cropStand === undefined) return state;
@@ -254,8 +427,22 @@ export function applyPlaybookAssetEffect(
             ],
           };
     }
+    const {
+      deathCause: _clearedDeathCause,
+      hailDamagePct: _clearedHailDamage,
+      frostDamagePct: _clearedFrostDamage,
+      crustLossPct: _clearedCrustLoss,
+      crustEventLossPct: _clearedCrustEventLoss,
+      crustEventPeakMm: _clearedCrustEventPeak,
+      crustEventDay: _clearedCrustEventDay,
+      crustRain48hMm: _clearedCrustRain,
+      replantRecommended: _clearedReplantRecommended,
+      ...replantBase
+    } = previous;
+    const replantPopulationFactor =
+      previous.populationFactor * REPLANT_YIELD_FACTOR;
     const replanted: CropStand = {
-      ...previous,
+      ...replantBase,
       plantingDay: day,
       plantingYear: yearIndex,
       stage: 'planted',
@@ -263,7 +450,16 @@ export function applyPlaybookAssetEffect(
       dailyQuality: 1,
       cumulativeQuality: REPLANT_YIELD_FACTOR,
       biologicalYieldPerAcre: 0,
-      populationFactor: previous.populationFactor * REPLANT_YIELD_FACTOR,
+      populationFactor: replantPopulationFactor,
+      ...(previous.targetPlantsPerAcre === undefined
+        ? {}
+        : {
+            emergedPlantsPerAcre:
+              Math.round(
+                previous.targetPlantsPerAcre * replantPopulationFactor * 100,
+              ) / 100,
+          }),
+      replantRecommended: false,
       qualityAccumulator: null,
       qualityHistory: [],
       floweringHotDays: 0,
@@ -284,22 +480,19 @@ export function applyPlaybookAssetEffect(
     };
   }
   if (kind === 'flood' && action === 'move_machinery') {
-    const targets =
-      assetIds === undefined || assetIds.length === 0
-        ? undefined
-        : new Set(assetIds);
-    const yearIndex = clock?.yearIndex ?? state.clock.yearIndex;
-    const throughDay = (clock?.day ?? state.clock.day) + 1;
+    if (assetIds === undefined || assetIds.length === 0) return state;
+    const targets = new Set(assetIds);
+    const horizon = floodProtectionHorizonFor(state, clock);
     return {
       ...state,
       machinery: {
         machines: state.machinery.machines.map((machine) =>
-          targets === undefined || targets.has(machine.machineId)
+          targets.has(machine.machineId)
             ? {
                 ...machine,
                 floodSafe: true,
-                floodProtectedThroughDay: throughDay,
-                floodProtectedYearIndex: yearIndex,
+                floodProtectedThroughDay: horizon.day,
+                floodProtectedYearIndex: horizon.yearIndex,
               }
             : machine,
         ),
@@ -307,35 +500,99 @@ export function applyPlaybookAssetEffect(
     };
   }
   if (kind === 'flood' && action === 'sandbag') {
-    const targets =
-      assetIds === undefined || assetIds.length === 0
-        ? undefined
-        : new Set(assetIds);
-    const yearIndex = clock?.yearIndex ?? state.clock.yearIndex;
-    const throughDay = (clock?.day ?? state.clock.day) + 1;
+    if (assetIds === undefined || assetIds.length === 0) return state;
+    const targets = new Set(assetIds);
+    const horizon = floodProtectionHorizonFor(state, clock);
     return {
       ...state,
       structures: state.structures.map((structure) =>
-        targets === undefined || targets.has(structure.id)
+        targets.has(structure.id)
           ? {
               ...structure,
               floodProtected: true,
-              floodProtectedThroughDay: throughDay,
-              floodProtectedYearIndex: yearIndex,
+              floodProtectedThroughDay: horizon.day,
+              floodProtectedYearIndex: horizon.yearIndex,
             }
           : structure,
       ),
     };
   }
+  if (kind === 'flood' && action === 'pump') {
+    const targets =
+      assetIds !== undefined && assetIds.length > 0
+        ? state.fields.filter((field) => assetIds.includes(field.id))
+        : state.fields;
+    if (targets.length === 0) return state;
+    const targetIds = new Set(targets.map((field) => field.id));
+    return {
+      ...state,
+      fields: state.fields.map((field) => {
+        if (!targetIds.has(field.id)) return field;
+        const soil = field.soil;
+        const span = Math.max(0, soil.fieldCapacityMm - soil.wiltingPointMm);
+        const pumpFloorMm =
+          soil.wiltingPointMm + FLOOD_PUMP_SOIL_WATER_BAND * span;
+        const soilRemovalMm = Math.min(
+          FLOOD_PUMP_MAX_SOIL_REMOVAL_MM,
+          Math.max(0, soil.waterMm - pumpFloorMm),
+        );
+        const drainage = field.drainage;
+        const pumpedDrainage =
+          drainage === undefined || drainage.pondDepthMm === undefined
+            ? drainage
+            : {
+                ...drainage,
+                pondDepthMm:
+                  drainage.pondDepthMm * (1 - FLOOD_PUMP_POND_REMOVAL_SHARE),
+              };
+        return {
+          ...field,
+          soil: { ...soil, waterMm: soil.waterMm - soilRemovalMm },
+          ...(pumpedDrainage === drainage ? {} : { drainage: pumpedDrainage }),
+        };
+      }),
+    };
+  }
   return state;
+}
+
+/** Field ids a flood `pump` action will lower (given optional targeting). */
+export function floodPumpTargetFieldIds(
+  state: FarmState,
+  assetIds?: readonly string[],
+): readonly string[] {
+  if (assetIds !== undefined && assetIds.length > 0) {
+    return state.fields
+      .filter((field) => assetIds.includes(field.id))
+      .map((field) => field.id);
+  }
+  return state.fields.map((field) => field.id);
 }
 
 /** Actions still outstanding on an incident, for agent-facing results. */
 function remainingPlaybookActions(
   incident: Pick<IncidentState, 'actions'>,
   kind: IncidentKind,
+  state: FarmState,
 ): readonly string[] {
   const done = new Set(incident.actions.map((entry) => entry.action));
+  if (kind === 'replant_squeeze') {
+    const replanted = new Set(
+      incident.actions
+        .filter((entry) => entry.action === 'replant_field')
+        .map((entry) => entry.fieldId)
+        .filter((fieldId): fieldId is string => fieldId !== undefined),
+    );
+    const failedUnreplanted = state.fields.some(
+      (field) =>
+        field.cropStand?.stage === 'failed' && !replanted.has(field.id),
+    );
+    return INCIDENT_PLAYBOOKS[kind].actions
+      .map((entry) => entry.id)
+      .filter((id) =>
+        id === 'replant_field' ? failedUnreplanted : !done.has(id),
+      );
+  }
   return INCIDENT_PLAYBOOKS[kind].actions
     .map((entry) => entry.id)
     .filter((id) => !done.has(id));
@@ -347,6 +604,8 @@ export interface IncidentActionRecord {
   readonly yearIndex: number;
   readonly day: number;
   readonly costCents: number;
+  /** Field targeted by a per-field action (replant_field), when given. */
+  readonly fieldId?: string;
 }
 
 /** One bounded incident with its response progress. */
@@ -367,6 +626,13 @@ export interface IncidentState {
   readonly eventId?: string;
   readonly severity?: 'low' | 'medium' | 'high';
   readonly deadlineTick?: number;
+  /**
+   * Per-incident deadline override in whole days. Set from a linked event's
+   * `expiresAtTick` when that is longer than the playbook default, so a
+   * multi-day flood does not keep charging nightly losses after the water
+   * has already receded.
+   */
+  readonly deadlineDays?: number;
   readonly respondedByTick?: number;
 }
 
@@ -394,10 +660,14 @@ export type IncidentResult =
         readonly contained: boolean;
         readonly remainingActions?: readonly string[];
         readonly deadlineDay?: number;
+        readonly deadlineYearIndex?: number;
         readonly lossPerDayCents?: number;
         readonly enablingTool?: string;
         readonly floodSafe?: boolean;
         readonly floodProtected?: boolean;
+        readonly protectedAssetIds?: readonly string[];
+        readonly affectedFieldIds?: readonly string[];
+        readonly costCents?: number;
         readonly eventId?: string;
         readonly severity?: 'low' | 'medium' | 'high';
         readonly deadlineTick?: number;
@@ -422,6 +692,11 @@ export function openIncident(
   }
   const draw = uniform(seed, 'events', clock.day, `incident:${kind}`, 0);
   const id = `INC-${clock.yearIndex}-${clock.day}-${Math.floor(draw * 1_000_000)}`;
+  const deadlineDays = descriptorDeadlineDays(
+    clock,
+    descriptor,
+    profile.deadlineDays,
+  );
   const incident: IncidentState = {
     id,
     kind,
@@ -430,6 +705,7 @@ export function openIncident(
     status: 'open',
     actions: [],
     lossPosted: false,
+    ...(deadlineDays > profile.deadlineDays ? { deadlineDays } : {}),
     ...(descriptor === undefined
       ? {}
       : {
@@ -460,7 +736,7 @@ export function openIncident(
       incidentId: id,
       contained: false,
       remainingActions: profile.actions.map((entry) => entry.id),
-      deadlineDay: clock.day + profile.deadlineDays,
+      ...incidentDeadline(clock.yearIndex, clock.day, deadlineDays),
       lossPerDayCents: profile.lossPerDayCents,
       enablingTool: 'respond_to_incident',
       ...(descriptor === undefined
@@ -485,6 +761,27 @@ export function incidentResponseOnceKey(
   return `settlement:incident-response:${incidentId}:${action}`;
 }
 
+/** Known candidate ids for a flood playbook action, or undefined if untargeted. */
+function floodActionTargetIds(
+  state: FarmState,
+  kind: IncidentKind,
+  action: string,
+): ReadonlySet<string> | undefined {
+  if (kind !== 'flood') return undefined;
+  if (action === 'move_machinery') {
+    return new Set(
+      state.machinery.machines.map((machine) => machine.machineId),
+    );
+  }
+  if (action === 'sandbag') {
+    return new Set(state.structures.map((structure) => structure.id));
+  }
+  if (action === 'pump') {
+    return new Set(state.fields.map((field) => field.id));
+  }
+  return undefined;
+}
+
 /** Performs one playbook action, charging its cost to the farm. */
 export function respondToIncident(
   state: FarmState,
@@ -497,31 +794,91 @@ export function respondToIncident(
   const index = incidents.findIndex((candidate) => candidate.id === incidentId);
   const incident = incidents[index];
   if (incident === undefined) return { ok: false, code: 'UNKNOWN_ID' };
-  if (incident.status !== 'open' && incident.status !== 'escalated') {
+  const replantContinuation =
+    incident.kind === 'replant_squeeze' && action === 'replant_field';
+  if (
+    incident.status !== 'open' &&
+    incident.status !== 'escalated' &&
+    !replantContinuation
+  ) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
   const profile = INCIDENT_PLAYBOOKS[incident.kind];
   const step = profile.actions.find((entry) => entry.id === action);
   if (step === undefined) return { ok: false, code: 'VALIDATION_ERROR' };
+  if (incident.kind === 'power_outage' && action === 'start_generator') {
+    const readiness = powerOutageGeneratorReadiness(state);
+    if (!readiness.ready) return { ok: false, code: readiness.code };
+  }
   const late = incident.status === 'escalated';
-  if (incident.actions.some((entry) => entry.action === action)) {
+  const replantRelevant =
+    incident.kind === 'replant_squeeze' &&
+    (action === 'replant_field' || action === 'order_seed');
+  const replantedFieldIds = new Set(
+    incident.actions
+      .filter((entry) => entry.action === 'replant_field')
+      .map((entry) => entry.fieldId)
+      .filter((fieldId): fieldId is string => fieldId !== undefined),
+  );
+  const replantTarget = replantRelevant
+    ? replantTargetField(
+        state,
+        assetIds,
+        action === 'replant_field' ? replantedFieldIds : undefined,
+      )
+    : undefined;
+  if (replantRelevant && replantTarget === undefined) {
+    return { ok: false, code: 'NO_FAILED_STAND' };
+  }
+  const duplicate = incident.actions.some(
+    (entry) =>
+      entry.action === action &&
+      (action === 'replant_field' || action === 'order_seed'
+        ? entry.fieldId === replantTarget?.id
+        : true),
+  );
+  if (duplicate) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
   if (incident.actions.length >= MAX_INCIDENT_ACTIONS) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
+  const floodTargetIds = floodActionTargetIds(state, incident.kind, action);
+  let targetedAssetIds: readonly string[] | undefined;
+  if (floodTargetIds !== undefined) {
+    if (assetIds === undefined || assetIds.length === 0) {
+      // Pump may leave the target implicit (every field); machinery/sandbag
+      // must name what they protect.
+      if (action !== 'pump') return { ok: false, code: 'VALIDATION_ERROR' };
+    } else {
+      targetedAssetIds = [...new Set(assetIds)];
+      if (targetedAssetIds.some((id) => !floodTargetIds.has(id))) {
+        return { ok: false, code: 'UNKNOWN_ASSET' };
+      }
+    }
+  }
+  const resolvedAssetIds = targetedAssetIds ?? assetIds;
   // One playbook action settles once per incident. The persisted action list
   // is the observation record; the ledger once-key is authoritative, so a
   // dropped record heals instead of charging the action a second time.
-  const onceKey = incidentResponseOnceKey(incident.id, action);
+  const onceKeyScope =
+    replantRelevant && replantTarget !== undefined
+      ? `${action}:${replantTarget.id}`
+      : action;
+  const onceKey = incidentResponseOnceKey(incident.id, onceKeyScope);
   const priorPosting = state.ledger.postings.find(
     (posting) => posting.onceKey === onceKey,
   );
+  const baseActionCostCents =
+    step.costCents +
+    (targetedAssetIds === undefined
+      ? 0
+      : FLOOD_TARGET_ASSET_COST_CENTS * targetedAssetIds.length);
   const chargedCents =
     priorPosting === undefined
       ? late
-        ? Math.round(step.costCents * INCIDENT_LATE_COST_MULTIPLIER)
-        : step.costCents
+        ? Math.round(baseActionCostCents * INCIDENT_LATE_COST_MULTIPLIER)
+        : baseActionCostCents
       : priorPosting.entries
           .filter(
             (entry) =>
@@ -538,9 +895,13 @@ export function respondToIncident(
       yearIndex: clock.yearIndex,
       day: clock.day,
       costCents: chargedCents,
+      ...(replantRelevant && replantTarget !== undefined
+        ? { fieldId: replantTarget.id }
+        : {}),
     },
   ];
-  const contained = actions.length >= profile.actions.length;
+  const distinctActions = new Set(actions.map((entry) => entry.action));
+  const contained = distinctActions.size >= profile.actions.length;
   const updated: IncidentState = {
     ...incident,
     actions,
@@ -571,12 +932,16 @@ export function respondToIncident(
   const ledger = settlement.ledger;
   const nextIncidents = [...incidents];
   nextIncidents[index] = updated;
+  const pumpedFieldIds =
+    incident.kind === 'flood' && action === 'pump'
+      ? floodPumpTargetFieldIds(state, resolvedAssetIds)
+      : undefined;
   const withAssets = applyPlaybookAssetEffect(
     state,
     incident.kind,
     action,
     clock,
-    assetIds,
+    resolvedAssetIds,
   );
   return {
     ok: true,
@@ -597,10 +962,25 @@ export function respondToIncident(
     data: {
       incidentId,
       contained,
-      remainingActions: remainingPlaybookActions(updated, incident.kind),
-      deadlineDay: clock.day + profile.deadlineDays,
+      remainingActions: remainingPlaybookActions(
+        updated,
+        incident.kind,
+        withAssets,
+      ),
+      ...incidentDeadline(
+        incident.openedYearIndex,
+        incident.openedDay,
+        incidentDeadlineDays(incident, incident.kind),
+      ),
       lossPerDayCents: profile.lossPerDayCents,
       enablingTool: 'respond_to_incident',
+      costCents: chargedCents,
+      ...(targetedAssetIds === undefined
+        ? {}
+        : { protectedAssetIds: targetedAssetIds }),
+      ...(pumpedFieldIds === undefined
+        ? {}
+        : { affectedFieldIds: pumpedFieldIds }),
       respondedByTick: clock.ticks,
       ...(incident.eventId === undefined ? {} : { eventId: incident.eventId }),
       ...(incident.severity === undefined
@@ -700,33 +1080,34 @@ export function advanceIncidentsNight(
   const incidents = cleaned.extendedSystems?.incidents;
   if (incidents === undefined) return cleaned;
   const now = clock.yearIndex * 365 + clock.day;
-  const compoundFactor = Math.min(
-    2,
-    Math.max(
-      1,
-      state.events.find(
-        (event) =>
-          event.compoundFactor !== undefined &&
-          event.startTick <= clock.ticks &&
-          clock.ticks < event.expiresAtTick,
-      )?.compoundFactor ?? 1,
-    ),
-  );
+  let compoundFactor = 1;
+  for (const event of state.events) {
+    if (
+      event.compoundFactor === undefined ||
+      event.startTick > clock.ticks ||
+      clock.ticks >= event.expiresAtTick
+    ) {
+      continue;
+    }
+    compoundFactor = Math.max(compoundFactor, event.compoundFactor);
+  }
+  compoundFactor = Math.min(2, compoundFactor);
   let ledger = cleaned.ledger;
   let changed = false;
   const next = incidents.map((incident) => {
     const profile = INCIDENT_PLAYBOOKS[incident.kind];
+    const deadlineDays = incidentDeadlineDays(incident, incident.kind);
     const opened = incident.openedYearIndex * 365 + incident.openedDay;
     const elapsed = now - opened;
     if (
       (incident.status !== 'open' && incident.status !== 'escalated') ||
-      elapsed <= profile.deadlineDays
+      elapsed <= deadlineDays
     ) {
       return incident;
     }
     if (
       incident.lastLossAbsoluteDay !== undefined &&
-      now - incident.lastLossAbsoluteDay < profile.deadlineDays
+      now - incident.lastLossAbsoluteDay < deadlineDays
     ) {
       return incident;
     }
@@ -734,9 +1115,9 @@ export function advanceIncidentsNight(
     if (lossCount >= MAX_UNMITIGATED_LOSSES) return incident;
     const deadlineIndex = Math.max(
       1,
-      Math.floor((elapsed - 1) / profile.deadlineDays) + 1,
+      Math.floor((elapsed - 1) / deadlineDays) + 1,
     );
-    const deadlineKey = `${incident.kind}:${opened + profile.deadlineDays * deadlineIndex}`;
+    const deadlineKey = `${incident.kind}:${opened + deadlineDays * deadlineIndex}`;
     const onceKey = incidentLossOnceKey(incident.id, deadlineKey);
     const marked = (incident.lossDeadlineKeys ?? []).includes(deadlineKey);
     if (hasLedgerOnceKey(ledger, onceKey)) {
@@ -797,8 +1178,7 @@ export function advanceIncidentsNight(
       ...(droppedLossKeys === 0
         ? {}
         : {
-            lossKeysDropped:
-              (incident.lossKeysDropped ?? 0) + droppedLossKeys,
+            lossKeysDropped: (incident.lossKeysDropped ?? 0) + droppedLossKeys,
           }),
     } as IncidentState;
   });
@@ -824,9 +1204,28 @@ export function incidentAlerts(state: FarmState): readonly {
   readonly remainingActions: readonly string[];
   readonly deadlineDay: number;
   readonly deadlineYearIndex: number;
+  /** Projected cash loss if the next deadline is missed unmitigated. */
+  readonly projectedNextLossCents: number;
+  /** Asset ids a flood playbook action can target, when one is open. */
+  readonly floodAssetTargets?: {
+    readonly machines: readonly string[];
+    readonly structures: readonly string[];
+  };
   /** Older loss keys dropped by the bounded incident list, if any. */
   readonly lossKeysDropped: number;
 }[] {
+  let compoundFactor = 1;
+  for (const event of state.events) {
+    if (
+      event.compoundFactor === undefined ||
+      event.startTick > state.clock.ticks ||
+      state.clock.ticks >= event.expiresAtTick
+    ) {
+      continue;
+    }
+    compoundFactor = Math.max(compoundFactor, event.compoundFactor);
+  }
+  compoundFactor = Math.min(2, compoundFactor);
   return (state.extendedSystems?.incidents ?? [])
     .filter(
       (incident) =>
@@ -834,15 +1233,24 @@ export function incidentAlerts(state: FarmState): readonly {
     )
     .map((incident) => {
       const profile = INCIDENT_PLAYBOOKS[incident.kind];
+      const deadlineDays = incidentDeadlineDays(incident, incident.kind);
       // The deadline is an absolute-day quantity (the Night pass compares it
       // that way); publish it back as year/day so a year-crossing deadline is
       // not shown as a day number past 365.
       const deadlineAbsolute =
-        incident.openedYearIndex * 365 +
-        incident.openedDay +
-        profile.deadlineDays;
+        incident.openedYearIndex * 365 + incident.openedDay + deadlineDays;
       const deadlineYearIndex = Math.floor((deadlineAbsolute - 1) / 365);
       const deadlineDay = ((deadlineAbsolute - 1) % 365) + 1;
+      const containment = incidentContainmentFraction(incident, incident.kind);
+      const lossCount = incident.lossCount ?? 0;
+      const projectedNextLossCents =
+        lossCount >= MAX_UNMITIGATED_LOSSES
+          ? 0
+          : Math.round(
+              profile.lossPerDayCents *
+                (1 - containment * 0.75) *
+                compoundFactor,
+            );
       return {
         id: `incident:${incident.id}`,
         kind: 'event' as const,
@@ -852,6 +1260,17 @@ export function incidentAlerts(state: FarmState): readonly {
         remainingActions: remainingPlaybookActions(incident, incident.kind),
         deadlineDay,
         deadlineYearIndex,
+        projectedNextLossCents,
+        ...(incident.kind === 'flood'
+          ? {
+              floodAssetTargets: {
+                machines: state.machinery.machines.map(
+                  (machine) => machine.machineId,
+                ),
+                structures: state.structures.map((structure) => structure.id),
+              },
+            }
+          : {}),
         lossKeysDropped: incident.lossKeysDropped ?? 0,
       };
     });

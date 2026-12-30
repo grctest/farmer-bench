@@ -1,43 +1,37 @@
-# Stage 4 - Milk grade
+# 04 — Milk grade (`milkGrade` / `milkSettlementMultiplier`)
 
-**Persona objective:** an agent that improves grade should be paid for it. A grade change must change price or acceptance, not only a label.
+**Question:** check `milkGrade` and `milkSettlementMultiplier`; are grades applied at settlement?
 
-**Docs read:** `lat.md/livestock.md` (Dairy and processing), `lat.md/marketing-channels.md` (Chains and sale paths), `lat.md/enterprise-economics.md` (Chains and sale paths).
+## Verdict
 
-## Documented intent
+**Applied indirectly — grades are derived from the same priced multiplier and the multiplier is settled; the grade label itself is not a separate haircut.**
 
-`milkGrade` and `shouldDryOff` handle quality and lifecycle (`lat.md/livestock.md`). Grade-adjusted sale paths connect production to buyers and a grade downgrade always cuts payable cash (`lat.md/enterprise-economics.md`).
+## Live-caller chain (`source-verified`)
 
-## Traced chain
+- `src/farmbench/engine/dairy-operations.ts#milkGrade` (line 683) calls `#milkComponentPricing` and returns `{grade, multiplier, reasons}` where the grade is `premium` if `netMultiplier ≥ 0.95` and no reasons, `standard` if `≥ 0.8`, else `utility`.
+- Callers: `#milkOutletBlock` (842), `registry-livestock.ts#collectLivestock` (1955 — writes `grade` on the lot), `registry-livestock-sales.ts#sellLivestockProduct` (1337 — fallback derive), `milkGrade` itself is surfaced in the collect and sale readouts.
+- Settlement path: the lot's frozen `netPriceMultiplier` (computed at collect through `milkComponentPricing` → `milkSettlementMultiplier`) is multiplied into `baseRevenueCents` at `sellLivestockProduct` (lines ~1369–1385). `milkGrade`'s label is derived `multiplier`, never a second discount — as the source comment says, "no second discount is applied".
+- Documented in `lat.md/livestock.md#Dairy and processing` (grading + SCC ladder) and `lat.md/enterprise-economics.md#Chains and sale paths`.
 
-```
-collectLivestock
-  -> milkGrade({fat,protein,scc}) -> lot.grade   (persisted)
-sellLivestockProduct
-  -> settledMilkPricingFromLots -> MILK_GRADE_RANK worst grade (readout only)
-  -> productGrade = productId === 'milk' ? null : worstGrade(...)   // milk grade excluded
-  -> milkSettlementValueCents(baseRevenue, lot netMultiplier)
-milkOutletBlock
-  -> milkGrade(...).grade   // returned in data, never branched on
-```
+## Probe evidence (`runtime-probed`, seed 1)
 
-`milkGrade` returns `{grade, multiplier, reasons}`. Every caller reads only `.grade`; `MilkGradeResult.multiplier` has **no reader**. No branch in `milkOutletBlock` or `sellLivestockProduct` tests the grade. The milk price is the component/SCC multiplier, which `milkGrade` merely summarises.
+- Live collect at fat 3.47 / protein 2.98 / scc 100 → `componentMultiplier 0.943`, `sccDiscount 1.022`, `netPriceMultiplier 0.963`, **`milkGrade: "standard"`**.
+- Live sale of that lot → `milkGrade: "standard"`, `milkNetPriceMultiplier: 0.963`, `revenueCents: 9542`.
+- Lower components (fat 2.9 / protein 2.8, scc 100) → net 0.865 → would grade `standard` (≥0.8). A `utility` grade requires a net multiplier below 0.8; only a fat/protein drop to the clamp floor (~0.7) or an SCC penalty gets there.
+- The grade multiplier is never applied twice: `milkNetMultiplierApplied = min(lot.netMultiplier, ceiling)` is the only settlement multiplier.
 
-## What works
+## What is broken or missing
 
-- Grade is derived from the same pricing function that settles, so it cannot claim a premium the multiplier does not contain.
-- The grade is persisted on the collected lot and the sale reports the worst grade across sold lots (`MILK_GRADE_RANK`), so the agent gets an honest post-hoc summary.
-- Milk is deliberately kept out of the canonical crop grade table (`productGrade = null`), which avoids applying a grain haircut to a fluid product.
+1. **Grade label and the crop grade table collide in observation.** A milk lot labelled `standard` reads `gradeDiscountRate: 0.28` from the crop grade table in `buildSalesObservationSlices` (see 01-orientation). The label is not a canonical crop grade; `productGrade` is deliberately `null` for milk in `sellLivestockProduct` (line ~765) but the observation does not do the same.
+   *Fix:* make the sales observation skip the canonical grade table for milk lots and quote via the lot's `netPriceMultiplier`.
 
-## What is broken
+2. **No independent grade outcome or acceptance.** The prompt asks whether grades change price or acceptance; the answer is: `milkGrade` is a *label* over a priced multiplier (no separate price step, no acceptance gate by grade). That is defensible but should be explicit in the docs: the grade has no authority beyond the multiplier; if a scoring demand expects a grade-driven premium/discount, it does not exist separately.
 
-1. **Grade does not gate acceptance or price.** `milkOutletBlock` accepts `utility` grade exactly like `premium`; only SCC rejection, dump share and lot holds refuse. The processor's 1.25 ceiling is not grade-aware. See F-13.
-2. **The grade label can contradict the price.** P2 shows `premium` at net 0.970 (below base) and `standard` at 0.949 - the band names are not price bands. A `premium` lot can settle below a `standard` lot on another day.
-3. **Grade is invisible before sale.** Observation never publishes it (Stage 1), so an agent cannot steer by it.
-4. **The grade's reasons are the only place some thresholds appear** (`elevated SCC` at 200k), and they are not surfaced in results.
+3. **The grade is frozen at collect.** Later herd SCC/component changes do not reprice a held lot — intentional (FB-10-01) but the sale readout cannot explain the frozen inputs (see 02-component-pricing).
 
 ## Fixes
 
-- Decide one story: either grade is a display band (rename to `milkQualityBand`, document that price is the multiplier) or make it settle (e.g., a grade-indexed premium/penalty applied inside `milkSettlementMultiplier`, with the lot grade as the input).
-- Publish the grade and its reasons in the dairy observation and in `milk_test`.
-- Delete `MilkGradeResult.multiplier` if it stays unread, or use it as the single source of the price band.
+- Exclude milk from the canonical grade-discount table in observation.
+- Persist the grade's `multiplier` on the lot and echo it at sale.
+- Document explicitly that milk grades are presentational labels over `milkSettlementMultiplier`.
+

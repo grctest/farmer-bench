@@ -1,27 +1,64 @@
 # Stage 9 — Failure modes and recovery
 
-**Verdict: Fully functional.** Every enumerated blade failure mode has a specific, non-destructive rejection/pause with a named enabling tool and a recovery path.
+**Stage verdict: Fully functional (source-verified), with one weak hint.**
+Every listed failure has a specific, non-destructive code and a named recovery
+tool; the missing-attachment refusal points at `configure_machine` even when
+the blade is not owned (Low, BLF-L1). No runtime probe was performed.
 
-**Persona:** seed `3`, `standard`, 365 days. **Runtime:** not re-probed; source-verified.
+Seed `1`, ruleset `realism_v1`, opening scenario `buildStartingState`, horizon
+365 days.
+
+## Requirement
+
+Enumerate a missing attachment, mismatched job, grounded site, empty tank,
+breakdown, cold-start refusal and lien-blocked sale; each rejection must be
+specific, non-destructive and recoverable.
 
 ## Evidence matrix
 
-| Failure | Where detected | Code / reason | Non-destructive? | Enabling tool / recovery | Source symbol | Class | Verdict |
-|---|---|---|---|---|---|---|---|
-| Missing attachment | `configure_machine#resolveFleetBinding` | `UNKNOWN_MACHINE` | yes (state unchanged) | `buy_machine` | `registry/machinery-configure.ts#resolveFleetBinding` (46–60) | source-verified | Pass |
-| Mismatched job | `constructAttachmentGate`, `machineCapabilityVerdict` | `WRONG_ATTACHMENT` / `IMPLEMENT_INCOMPATIBLE` + detail | yes | `configure_machine` (or priced `misuseOverride` +25%) | `application-constraints.ts` (2001), `machine-capability.ts` (382–479) | source-verified | Pass |
-| Grounded site/machine | Night pass `machineGrounded` | `MACHINE_GROUNDED`, order paused `machine grounded — service required` | yes (pause, no loss) | `repair_machine` / `schedule_maintenance`, then activate | `machinery-system.ts` (335, 541, 638), `observe-alerts.ts#noticeEnablingTool` | source-verified | Pass |
-| Empty tank | Night `fuelBurnAgainstReserve` dry | `FUEL_EMPTY`, order paused `machine refuel — tank dry` | yes | `refuel`, then `activate_work_order` | `machinery-system.ts` (413–419, 588–600), `observe-views.ts` (4930–4932) | source-verified | Pass |
-| Breakdown | Night `machineBreakdownProbability`/roll | `MACHINE_BREAKDOWN`, order paused, `outOfService`/`readyTick` | yes | `repair_machine`, then `activate_work_order` | `machinery-system.ts` (421–437, 559–570), `observe-views.ts` (4927–4929) | source-verified | Pass |
-| Cold-start refusal | `machineCapabilityVerdict` at activation | `COLD_START_REFUSED`, 'summer diesel cannot start a cold machine' | yes | `refuel` (winter diesel) / `lay_up_machine` | `machine-capability.ts` (270–288), `tool-codes.ts#COLD_START_REFUSED` | source-verified | Pass |
-| Lien-blocked sale | `sell_machine` | `SALE_REQUIRES_LIEN_RELEASE` | yes | `pay_off_lien`, then `release_lien` | `registry/machinery.ts#sell_machine` (1489–1503) | source-verified | Pass |
+| Failure | Code | Non-destructive | Recovery path (source-verified) | Source |
+|---|---|---|---|---|
+| Missing attachment (required id not bound/owned) | `IMPLEMENT_INCOMPATIBLE` + `requiredAttachmentId` | yes (no state returned changed) | `enablingTool: configure_machine`; if the blade is not in `state.machinery.machines` the hint should be `buy_machine` (BLF-L1) | `src/farmbench/engine/scheduler/machine-capability.ts` |
+| Mismatched job (e.g. spray/till on a blade) | `NO_CAPABLE_EQUIPMENT` / `IMPLEMENT_INCOMPATIBLE` ("configured implement cannot perform …") | yes | `enablingTool: configure_machine`; bind a capable attachment or buy one | same |
+| Wrong construct sub-task (via `configure_machine operation=dig` on blade) | `WRONG_ATTACHMENT` | yes | reconfigure with the correct attachment (`configure_machine`) | `checkMachineConfigure` → `constructAttachmentGate` |
+| Grounded site (untrafficable field) | `WORK_ORDER_PAUSED` (status `paused_weather`) | yes (pauses only) | wait for the window (`advance_one_day`) or set `trafficOverride` (priced extra wear/fuel) | `src/farmbench/engine/scheduler/index.ts` trafficability gate |
+| Empty tank | `FUEL_EMPTY` on activation; paused order reason `machine refuel — tank dry` | yes | `refuel` (then `activate_work_order`); `enablingTool` on alert is `refuel` | `machineCapabilityVerdict`; `createMachinerySystem`; `observe-views.ts` |
+| Breakdown | `outOfService` + `readyTick`; paused order `machine breakdown` | yes | `repair_machine` then `activate_work_order`; paused operator-held orders resume from `repairResumeWorkOrderIds` | `createMachinerySystem`; `observe-views.ts` |
+| Cold-start refusal (summer diesel, freezing) | `COLD_START_REFUSED` | yes | `refuel` with winter diesel, or `lay_up_machine` / `unlay_machine` | `machineCapabilityVerdict` (`COLD_START_UPSET_PCT`) |
+| Grounded machine (condition < 40) | `MACHINE_OUT_OF_SERVICE` ("grounded_until_serviced") | yes | `repair_machine`; observation alert names it | `machineGrounded` / `machineCapabilityVerdict` |
+| Overdue service (100 h / 500 km) | `DUE_SERVICE` | yes | `schedule_maintenance` (phase E) then Night | `machineServiceOverdue` |
+| Lien-blocked sale | `SALE_REQUIRES_LIEN_RELEASE` | yes | `pay_off_lien` then `release_lien` (guard supplies `enablingTool`) | `sell_machine`; `list_machine_auction`; `lienSaleGuard` |
+| Leased kit sale | `LEASED_MACHINE` | yes | return at lease expiry (`terminate_lease` hint) | `sell_machine`; `list_machine_auction` |
+| Refused sale while in use | `MACHINE_IN_USE` | yes | `cancel_work_order` | `sell_machine` |
+| Lay-up refused | `NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL`, `MACHINE_BUSY` | yes | repair/build a shed or free space; `dry_run` preview is `PREVIEW_ONLY` | `layUpToolEntry` |
+| Configure before bind (current contract) | accepted for a single-capability attachment | n/a | `plannedOnly: true` or charged to a live order | `configureMachineToolEntry` |
 
-## Complete trace
+## End-to-end trace
 
-- **Missing attachment.** Configuring a blade that is not owned returns `UNKNOWN_MACHINE` with `enablingTool: buy_machine`; the dispatcher treats the rejection as a tool-level `rejected`/`error`, not a harness fault, and commits no state.
-- **Mismatched job.** A `dig`/`lift`/`carry` construct job bound to a blade is refused at configuration (`WRONG_ATTACHMENT`, detail lists `suitable: grade`) and at activation (`IMPLEMENT_INCOMPATIBLE`, `enablingTool: configure_machine`). An overload above the blade's 1.2 t rating returns `LOADER_OVERLOAD` with `overloadRatio`. The only acceptance of a wrong attachment is the explicit `misuseOverride: true`, which prices +25% hours and is disclosed in the result — free will, not a silent bypass.
-- **Grounded / frozen / dry / breakdown.** The Night pass detects each and pauses the order with a distinct `pausedReason` while leaving the machine and ledger intact; notices and observation messages name the next tool. A grounded machine stops wear and hours on the pause tick; a dry unit cannot draw fuel.
-- **Cold start.** Activation of a summer-diesel blade in freezing season returns `COLD_START_REFUSED` with `enablingTool: refuel`; `refuel` with winter grade clears `coldStartRiskPct` to 0, and lay-up removes the exposure entirely.
-- **Lien sale.** `lienSaleGuard` refuses sale of a pledged blade with `SALE_REQUIRES_LIEN_RELEASE`, naming `pay_off_lien`/`release_lien`; no cash or asset moves.
+- **Exposed** — all refusal codes are registered in
+  `src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES`/`TOOL_RESULT_CODES`
+  (e.g. `IMPLEMENT_INCOMPATIBLE`, `NO_CAPABLE_EQUIPMENT`, `FUEL_EMPTY`,
+  `COLD_START_REFUSED`, `DUE_SERVICE`, `SALE_REQUIRES_LIEN_RELEASE`).
+- **Reachable** — each refusal is produced by the same validator the success
+  path uses (`machineCapabilityVerdict`, `resolveFleetBinding`, `lienSaleGuard`,
+  `coveredShedForLayUp`), before any state write.
+- **Executed** — handlers return the original `state` unchanged on rejection;
+  the dispatcher classifies codes via `classifyToolError`/`toolStatusForCode`
+  and does not commit a change.
+- **Effective** — every refusal names the prerequisite and the enabling tool,
+  and the observation layer repeats it (alerts / paused order hints).
+- **Observable and recoverable** — after the named action (buy/configure/refuel,
+  repair, schedule_maintenance, wait/override, lien release), the same call
+  succeeds; there is no hidden-state lock.
+- **Settled and durable** — rejections post no ledger entry; recoveries post
+  exactly once.
+- **Repeatable** — the three-strike call lock clears at the next phase
+  (`LIMIT_REACHED` with `lockedUntilPhase`), so an agent can retry after fixing.
 
-**Finding(s):** none. Back to the [pack index](README.md).
+## Notes
+
+- BLF-L1: the `requiredAttachmentId` mismatch path sets
+  `enablingTool: 'configure_machine'` unconditionally; when `requiredAttachmentId`
+  is not in `state.machinery.machines` it should say `buy_machine`. The
+  `attachmentKind` path already names `buy_machine`.
+- No runtime probe was performed.

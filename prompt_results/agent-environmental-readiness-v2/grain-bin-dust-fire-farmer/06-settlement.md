@@ -1,23 +1,54 @@
-# Stage 6 — Settlement
+# 06 — Settlement
 
-Question: are smoke-damaged grades and spoilage reflected in delivered bushels and revenue?
+## Scope
 
-## What works
+Are smoke-damaged grades and spoilage reflected in delivered bushels and revenue?
 
-- **source-verified** the entry loss and the Night explosion both reduce lot quantity and value and post balanced inventory credits, so delivered bushels and the inventory book agree.
-- **source-verified** `smoke_damaged` is a first-class grade in the single canonical discount table at 35% (`grade-discounts.ts:45`), forwarded by `elevator.ts:319-335` and read by `market-sale-paths.ts` (`gradeDiscountRate`, `qualityAdjustedPriceCents`, lines 380-405). The previous "no smoke-damage discount band" gap is closed.
-- **source-verified** `effectiveGradeForLot` is used by the spot quote (`markets.ts:865`) and the elevator path (`logistics.ts:1741-1742`), and the settlement ticket carries grade-discount lines (`elevator.ts#buildSettlementTicket`).
-- **source-verified** a refused lot pays zero through `refusedSaleDisposal` (`market-sale-paths.ts`), and `settlementGradeCapForLot` (`crop-quality.ts:2693-2730`) applies a monotonic sample cap when it is used.
-- **source-verified** `sell_spot` computes a monotonic cap (`crop-quality.ts:2721-2726`), so the inversion below is not universal.
+## Mechanics (source-verified)
 
-## Gaps
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts` calls
+  `settlementGradeCapForLot` (`src/farmbench/engine/crop-quality.ts`, line 2877) with the
+  profile-aware mycotoxin risk and the `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD` (50). The cap only
+  downgrades to `sample` when the sample ceiling is *worse* than the persisted grade, so a
+  `smoke_damaged` (0.35) lot is not overwritten by `sample` (0.15) — that is the
+  "single discount authority" fix.
+- `sell_spot` scales moisture (`scaleShrinkQuantity`), charges the elevator drying fee for wet
+  grain, and prices `grade` through the canonical `GRADE_DISCOUNTS`
+  (`src/farmbench/engine/grade-discounts.ts`): `smoke_damaged: 0.35`, `sample: 0.15`.
+- The `sell_spot` result publishes `grade`, `mycotoxinRisk`, `mycotoxinSuspect`,
+  `grossQuantity`, `paidQuantity`, `scaleShrinkQuantity`, `grossRevenueCents`,
+  `dryingFeeCents`, `netRevenueCents` — the settlement is observable, not advisory.
 
-- **The smoke grade can be replaced by the cheaper `sample` grade** at `effectiveGradeForLot` and `binGradeAfterMixing`, raising payable cash (H1). For crops without a sample refusal (corn, wheat, soybean), `sample` (15% off) pays more than `smoke_damaged` (35% off).
-- The forced-liquidation inventory haircut is a flat 0.85 (`scoring.ts:1054-1080`), grade-blind: a smoke/sample lot is marked at 85% of book in liquidation even though its outlet value is far lower. That is a scoring-basis gap rather than a double count, but it flatters the liquidation mark.
-- The loss is booked immediately (`losses`/`inventory`) and the sale later books less revenue, so the P&L narrative shows the damage twice (not double-counted in cash).
-- The old report's claim that sample grade is refused outright at the elevator does not match current code: no elevator path refuses `sample`; it is only discounted (dry-bean severe moisture and barley DON refusals are separate, moisture/DON gates).
+## Runtime probe
 
-## Fix
+`probes/probe-settlement.seed1.ts` (seed 1, day 300 evening, 1,000 bu corn, 460 c/bu market
+quote) — output `probes/probe-settlement.seed1.out`.
 
-- Use `worstGrade` in `effectiveGradeForLot` and `binGradeAfterMixing` so a cap can only lower a grade.
-- Consider carrying grade into the forced-liquidation inventory haircut, or document why 0.85 is the intended outlet mark.
+| Lot | `grade` | `mycotoxinRisk` | `paidQuantity` | effective c/bu | drying fee | `netRevenueCents` |
+|---|---|---|---|---|---|---|
+| sound US No. 1, 14% | `US No. 1` | 0 | 1000 | 460 | 0 | 458,850 |
+| `smoke_damaged`, 14% | `smoke_damaged` | 0 | 1000 | 299 (460×0.65) | 0 | 298,252 |
+| 22%, 60 wet h | `sample` | 96 | 905.5 (94.5 shrink) | 391 (460×0.85) | 42,000 | 311,250 |
+| `smoke_damaged` + 22%, 60 wet h | `smoke_damaged` | 96 | 905.5 | 299 | 42,000 | 311,292 |
+| `smoke_damaged` after 15-night spoilage (634 bu), 135 wet h | `smoke_damaged` | 100 | 574.087 (59.913 shrink) | 299 | 26,628 | 197,358 |
+
+## Findings
+
+- **Smoke damage reaches cash.** A `smoke_damaged` lot pays 299 c/bu vs 460 c/bu for a sound
+  lot (35% haircut); it is never quietly upgraded to `sample` (0.15) when it also crosses the
+  mycotoxin threshold — the persisted-grade comparison in `settlementGradeCapForLot` keeps the
+  worse grade. The probe confirms `grade: "smoke_damaged"` and `effectivePriceCentsPerUnit: 299`
+  at `mycotoxinRisk: 96`, `mycotoxinSuspect: true`.
+- **Spoilage reaches delivered bushels.** The 634 bu remaining after 15 nights delivered only
+  574.087 paid bu after the 22% moisture scale shrink and paid 197,358c (with a 26,628c drying
+  fee) rather than the 458,850c a sound 1,000 bu lot fetched.
+- **Settlement is honest about what it does.** No caller-supplied grade or price overrides the
+  result (the sale path enforces `effectiveGradeForLot` / engine quote), and the response
+  carries delivered quantity, shrink, fees and grade for the agent to audit.
+
+## Verdict for this stage
+
+**Working.** Smoke-damaged grades, sample-grade mycotoxin suspicion and wet spoilage all reach
+delivered bushels and net revenue; the 0.35 smoke haircut and 0.15 sample cap are applied
+through one canonical table.
+

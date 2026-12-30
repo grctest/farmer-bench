@@ -1,38 +1,20 @@
-# Stage 7: Repair and parts
+# 7. Repair and parts
 
-**Stage verdict: Fully functional** — evidence class **source-verified**; no runtime probe.
+## Scope
+
+Verify `repair_machine` quoting through `repairQuoteCents`/`repairNetNavCents`, the 2/4 day base plus parts delay, express 1.5x, the yard path (half cash, stocked spare-parts lot, worker skill >= 0.5, 4 crew-hours), and single NAV/cash settlement.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `repair_machine` (`machinery-repair.ts#repairToolEntries`, order 46) and `manage_shop` (`shop.ts#shopToolEntries`) registered once with typed schemas. |
-| Reachable | PASS | Yard path gated on spare-parts lot + employed worker skill ≥0.5; `NO_OPERATOR`, `INSUFFICIENT_SKILL`, `PARTS_UNAVAILABLE`, `INSUFFICIENT_CASH` named. |
-| Executed | PASS | Handler quotes through `machineRepairQuote`, posts once via `postOnceKeyedLedgerEntry`, stamps downtime. |
-| Effective | PASS | Condition restored at ready tick; paused operator orders resume from persisted list; NAV debited once. |
-| Observable and recoverable | PASS | `REPAIR_ALREADY_PENDING`, `ALREADY_SETTLED`, `MACHINE_AT_FULL_CONDITION`; resume list in status. |
-| Settled and durable | PASS | `repairLedgerOnceKey` once-key guard; parts inventory decremented; resume list rewritten. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run. |
+| Gate | Tool / action (schema) | Engine symbol | Predicate / branch | Persisted state | Observation / alert | Ledger / NAV | Evidence |
+|---|---|---|---|---|---|---|---|
+| Repair quote | `repair_machine` (explicit `Type.Object`: `machineId` required; `conditionGain` 1..100 default 20; `vendor` dealer/yard; `workerId`; `express`) | `machineRepairQuote`, `dealerRepairQuoteCents`, `repairQuoteCents`, `repairNetNavCents` | dealer quote on `realisticResaleValueCents` (leased: condition basis); express x1.5; `conditionGainApplied = min(100, condition+gain)-condition` | `condition`, `outOfService: true`, `readyTick`, `repairTimeDays`, `repairVendor`, `partsStatus`, `workshopJobId`, `repairResumeWorkOrderIds` | result publishes `repairQuote`, `downtimeDays`, `netNavCents` | `postOnceKeyedLedgerEntry` with `repairLedgerOnceKey`; debit `repairs`, credit `cash` (labour) and `inventory` (parts); replay -> `ALREADY_SETTLED` | `source-verified` |
+| Downtime maths | `repair_machine` | `repairDowntimeDays`, `repairPartsDelayDays` | base 2 if gain <= 20 else 4; parts delay 0 in stock / 5 peak / 2 otherwise; -1 express, -1 yard; floor 1 | `readyTick` 4 ticks/day | status `readyTick` | — | `source-verified` |
+| Yard repair | `repair_machine { vendor: 'yard' }` | handler | requires a stocked `spare-parts` lot (quantity >= 1) else `PARTS_UNAVAILABLE`; requires worker skill >= 0.5 else `INSUFFICIENT_SKILL`; 4 crew-hours (`REPAIR_YARD_LABOUR_HOURS`) accrued to worker or owner; cash = labourCents (half the quote) + parts value | `inventory` decrements the lot | result `labour` block with hours/pay | debit `repairs`; credit `cash` + `inventory` | `source-verified` |
+| Express | `repair_machine { express: true }` | handler | +50% quote, -1 day; `partsStatus: 'express'` when parts not in stock | `expressRequested` | result `express:true` | quote includes 1.5x | `source-verified` |
+| No double NAV | `repair_machine` | `repairNetNavCents` | `repairValueGainCents - cost`; NAV moves once via condition write | — | `netNavCents` in result | one posting; once-key | `source-verified` |
+| Rejection safety | `repair_machine` | handler | `UNKNOWN_MACHINE`, `VALIDATION_ERROR`, `MACHINE_AT_FULL_CONDITION`, `REPAIR_ALREADY_PENDING`, `OPERATOR_EXHAUSTED`, `PARTS_UNAVAILABLE`, `INSUFFICIENT_CASH` return the unchanged `state` | — | actionable codes | — | `source-verified` |
 
-## Trace
+## Stage verdict
 
-- **Quote authority.** `repairQuoteCents` (`machinery.ts:1042`) = max(1, round(resaleBasis × gain/100)) × 1.5 when express (`REPAIR_EXPRESS_MULTIPLIER` 1.5). `dealerRepairQuoteCents` uses current resale as basis; published full-basis quote retained for audit only. `repairNetNavCents` = `repairValueGainCents` − charged cost (lines 1078–1102).
-- **Downtime.** `repairDowntimeDays` base 2/4 + `repairPartsDelayDays` (0 in stock / 5 peak / 2 otherwise), −1 express, −1 yard, floor 1 (`machinery.ts:997–1039`). `machineRepairQuote` sets yard `labourCents = round(quote/2)` and `partsCents` from the consumed lot, dealer `partsCents = 0` (`machinery.ts:1129–1172`).
-- **Yard path.** Requires a `spare-parts` lot with quantity ≥1 and a worker with `skill ≥ 0.5` and not injured/ill/exhausted; consumes 4 crew-hours (`REPAIR_YARD_LABOUR_HOURS = 4`, `machinery-repair.ts:40, 356`); owner-only farms record workload hours instead.
-- **Resume wiring.** `pausedWorkOrderIdsForMachine` captures `paused_operator` orders bound to the machine; the list is persisted as `repairResumeWorkOrderIds` and rewritten on every repair so a stale list cannot resume orders the new job never paused; `createMachinerySystem`'s completion pass resumes exactly that record (`machinery.ts:1178–1192`, B489).
-- **Once-key posting.** `repairLedgerOnceKey(machineId, job:condition:gain)` + `hasLedgerOnceKey` guard before any write; `postOnceKeyedLedgerEntry` posts `repairs` debit of `quote.totalCents` (parts + labour) once (`machinery-repair.ts:322–334, 415–425`).
-- **Shop.** `manage_shop` (`shop.ts#SHOP_PARTS`: oil filter 2500¢/2 d, belt 4000/3, hose 3200/2, bearing 5500/5, shear pin 800/1) orders parts with delivery day and sequences repair jobs against `DEFAULT_SHOP_BAY_HOURS` 16; `completeRepairJob` calls the same `repairMachine` and clears `outOfService`.
-- **Symbols.** `machinery.ts#repairQuoteCents`, `#repairPartsDelayDays`, `#repairDowntimeDays`, `#repairNetNavCents`, `#machineRepairQuote`, `#pausedWorkOrderIdsForMachine`; `machinery-repair.ts#repairToolEntries`, `#REPAIR_YARD_LABOUR_HOURS`; `shop.ts#orderParts`, `#openRepairJob`, `#completeRepairJob`, `#SHOP_PARTS`; `ledger.ts#postOnceKeyedLedgerEntry`, `#hasLedgerOnceKey`, `#repairLedgerOnceKey`.
-
-## Entity-specific checks
-
-- Express costs 1.5×; yard repair costs half the cash quote plus a consumed spare-parts lot and 4 crew-hours of a skill ≥0.5 worker — source-verified.
-- NAV debits the true cost once via the once-key; a replay returns `ALREADY_SETTLED`.
-- Return-to-service is 2/4 days plus parts delay (2/5/0), shortened by express/yard — source-verified.
-- Costly given the 21-day replacement lead: a broken 300 hp tractor with parts ordered at peak is down 7 days.
-
-## Findings
-
-- No stage-specific finding.
-
-Back to the [pack index](README.md).
+**Fully functional (source-verified)** — the repair path is caller-price-proof, prices from the shared valuation authority, and posts cash/inventory/NAV exactly once.

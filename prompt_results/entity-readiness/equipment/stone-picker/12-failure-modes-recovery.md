@@ -1,56 +1,48 @@
-# Stage 12: Failure modes and recovery
+# 12 — Failure modes and recovery
 
-**Stage verdict: Fully functional.** Evidence class **source-verified**; no runtime probe. Every forced guard returns a specific, non-destructive code and names a live enabling tool (one Low disclosure polish item, ST-HINT).
+Stage verdict: **Fully functional (source-verified)**.
+No runtime probe was performed.
 
-## Evidence matrix
+## Guard matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | all guard codes are registered in `tools/tool-codes.ts` and reachable through handlers |
-| Reachable | PASS | guards read persisted state; caller labels cannot forge success |
-| Executed | PASS | rejections happen before `applyEffects`/state mutation; Night pauses preserve the order |
-| Effective | PASS | no cash mint, asset duplication or half-applied pass on rejection paths |
-| Observable and recoverable | PASS | codes + enabling tools + notices; retry after the enabling action succeeds |
-| Settled and durable | PASS | `assertStateInvariants` on post-invoke state and on tick |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+| Guard | Trigger | Rejection / pause | Non-destructive? | Next enabling tool | Evidence |
+|---|---|---|---|---|---|
+| Mud / saturated | `field.trafficable === false` | scheduler pauses order (`field not trafficable`) | yes (state, order kept) | `get_field_status` / `advance_one_day` / `trafficOverride` | `scheduler/index.ts`; `soilTrafficabilityReason` |
+| Frost / frozen | temperature < 2 °C or frozen work tick | scheduler pauses untrafficable field; machinery tick pauses `FROZEN_GROUND` | yes | `get_field_status` | `machinery-system.ts`; `scheduler/index.ts`; `machineCapabilityVerdict` cold gate |
+| Missing power unit | `machineId` omitted on activation | `VALIDATION_ERROR {field:'machineId'}`; `NO_CAPABLE_EQUIPMENT` on a bare tractor | yes | `buy_machine` / `configure_machine` | `activateOperationWorkOrder`; `machineCapabilityVerdict` |
+| Power unit too small / wrong implement | hp < 75 or capability mismatch | `IMPLEMENT_INCOMPATIBLE` with required/offered hp | yes | `configure_machine` / `buy_machine` | `checkMachineConfigure`; `machineCapabilityVerdict` |
+| Unqualified operator | missing `machine_operator` specialty or skill | `INSUFFICIENT_SKILL` / `NO_OPERATOR` | yes | `manage_workforce` / `train_worker` | `operatorQualifiedForOperation`; activation preflight |
+| Dry tank | usable fuel below first-session burn | `FUEL_RESERVE_INSUFFICIENT` / `FUEL_EMPTY`; mid-pass dry pauses order | yes | `refuel` | activation preflight; `fuelBurnAgainstReserve`; machinery tick |
+| Grounded machine | condition < 40 | `MACHINE_OUT_OF_SERVICE {reason:'grounded_until_serviced'}`; `MACHINE_GROUNDED` notice | yes | `repair_machine` / `schedule_maintenance` | `machineCapabilityVerdict`; `machineGrounded` |
+| Overdue service | 100 h / 500 km reached | `DUE_SERVICE`; `SERVICE_DUE` notice | yes | `schedule_maintenance` | `machineServiceOverdue`; `runScheduledMaintenance` |
+| Cold start | summer diesel in freeze | `COLD_START_REFUSED` | yes | `refuel` (winter grade) | `machineCapabilityVerdict`; `coldStartFailureRisk` |
+| Field below stone ceiling | `stoneLoad <= ceiling` | `BELOW_STONE_CEILING {fieldId, stoneLoad, ceiling}` | yes (no order created) | `get_field_status` | `createOperationWorkOrder` |
+| Laid up | `layUpYearIndex === current` | `MACHINE_LAID_UP` | yes | `unlay_machine` | `machineLaidUpForYear` |
+| Lease expired | expiry day reached | `MACHINE_NOT_DELIVERED {reason:'lease_expired'}` | yes | `buy_machine` | `machineCapabilityVerdict`; `resolveMachineBinding` |
+| Rejected repair quote | full condition / pending / no parts / no cash | specific code; no ledger or inventory write | yes | `repair_machine` / `schedule_maintenance` / `borrow_operating_line` | `repair_machine` ordering |
+| Rejected sale | leased / in use / lien / herd bound | `LEASED_MACHINE` / `MACHINE_IN_USE` / `SALE_REQUIRES_LIEN_RELEASE` | yes | sell/auction with guards cleared | `sell_machine`; `machinery-auction.ts` |
+| Duplicate purchase | second `buy_machine` for same equipment | `DUPLICATE_EQUIPMENT` | yes | `sell_machine` | `buy_machine` |
+| Idempotent purchase replay | repeat same order | `OK` with `idempotentReplay`; no second asset | yes | — | `buy_machine` |
+| Double booking | machine/operator held by another live order | `MACHINE_BUSY` / `OPERATOR_BUSY` | yes | `cancel_work_order` | `boundMachineIds` / `boundOperatorIds` |
+| Pass half-apply | dry/traffic/breakdown mid-pass | order paused with progress retained; `advanceWorkOrder` idempotent on replay | yes | resume | scheduler pause + `resumeWorkOrder` |
 
-## Forced guards (source-verified)
+## Trace
 
-| Guard | Rejection code / behaviour | Enabling tool | Non-destructive evidence |
-|---|---|---|---|
-| Mud / saturated | wear ×2.5; `STONE_PICK_POOR_CONDITION` with compaction | `manage_work_windows` | `weatherWearMultiplier` (`machinery.ts` line 179); `crop-operations.ts` lines 2052–2101 |
-| Frozen / untrafficable | `FROZEN_GROUND` pause, no wear on the freeze tick | `get_field_status` (notice text) | `machinery-system.ts` lines 295–304, 532–540, 626–636 |
-| Forced override | ×1.5 wear, disclosed `trafficOverride` | none (deliberate) | `FORCED_WORK_WEAR_MULTIPLIER` line 173 |
-| Missing/unqualified power unit | `IMPLEMENT_INCOMPATIBLE` (hp/capability), `MACHINE_OUT_OF_SERVICE`, `NO_OPERATOR`, `INSUFFICIENT_SKILL` | `configure_machine`, `manage_workforce`, `buy_machine` | `machineCapabilityVerdict` lines 565–610, 764–799; activation lines 273–523 |
-| Dry tank | `FUEL_RESERVE_INSUFFICIENT` pre-flight; Night "machine refuel — tank dry" pause | `refuel` | `registry-work-order-activation.ts` lines 961–996; `machinery-system.ts` lines 511–517 |
-| Grounded picker | `MACHINE_OUT_OF_SERVICE` with `grounded_until_serviced`; Night `MACHINE_GROUNDED` pause | `repair_machine`, `schedule_maintenance` | `resolveFleetBinding` lines 103–115; `machinery-system.ts` lines 638–648 |
-| Overdue service | `DUE_SERVICE` / `SERVICE_NOT_DUE`; `SERVICE_DUE` notice | `schedule_maintenance` | `machinery-configure.ts` 129–139; `machinery.ts` 1644–1661; `machinery-system.ts` 2694–2711 |
-| Cold start | `COLD_START_REFUSED` (summer diesel, freezing) | `refuel` | `machine-capability.ts` lines 270–288 |
-| Below stone ceiling | `BELOW_STONE_CEILING` before order commit | (none in data; ST-HINT) | `registry-work-orders.ts` lines 951–963 |
-| Rejected quote / sale | `INSUFFICIENT_CASH`, `PARTS_UNAVAILABLE`, `ALREADY_SETTLED`, `LEASED_MACHINE`, `SALE_REQUIRES_LIEN_RELEASE`, `MACHINE_IN_USE` | `borrow_operating_line`, `manage_shop`, `cancel_work_order`, `terminate_lease`, `release_lien` | `machinery-repair.ts` lines 121–445; `machinery.ts` 1478–1518 |
-| Laid-up hitch | `MACHINE_LAID_UP` | `unlay_machine` | `resolveFleetBinding` 91–101; activation 1331–1341 |
+- All guards execute **before** the mutating write in their handler (create
+  order, activate, repair, sale), or pause an already-progressed order while
+  preserving progress. Ledger posts are one-shot (`postOnceKeyedLedgerEntry`,
+  `hasLedgerOnceKey`).
+- Rejections return a stable `code` and `data`; the dispatcher only accepts
+  codes registered in `isKnownToolCode` and runs `assertStateInvariants` on the
+  returned state (`src/farmbench/runner/dispatcher.ts`).
+- No guard returns a normalised/clamped state that could mint cash or duplicate
+  assets; the `validateToolArgs`/`normalizeToolArgKeys` layer has already
+  stripped caller naming of machine ids on acquisition.
 
-## Trace summary
+## Observations
 
-- **Registration/availability:** codes registered in `tools/tool-codes.ts` (e.g. `BELOW_STONE_CEILING` lines 200/737, `COLD_START_REFUSED` lines 177/732) so enabling-tool validation accepts them.
-- **Handler → engine mutation:** every handler above returns `{state, code, data}` *before* `applyEffects`; order pauses use `pauseWorkOrder` with `pausedReason`/`pausedDay` so the order is preserved, not destroyed.
-- **Scheduler/Night caller:** `createMachinerySystem` pauses and notifies; `scheduler/carry-over.ts` bounds retention and re-validates resume conditions (`setResumeConditions`, `resumeConditionsMet`, `autoResumeDecision`).
-- **Persisted state/invariants:** unchanged state on rejection; `assertStateInvariants(nextState)` post-invoke (`dispatcher.ts` line 1620) and post-tick (`tick.ts` lines 109–118).
-- **Observation/alert:** notices carry stable ids (`addNoticeOnce`) and mostly carry `enablingTool`; ST-HINT covers the few that do not.
-- **Ledger/NAV settlement:** no posting on rejection; retries post once via idempotency keys/once-keys.
-
-## Entity-specific checks
-
-- No path mints cash, duplicates the asset, half-applies a pass, or strands a queued order — **PASS** by source inspection of guard-before-post ordering and idempotent replay (`buy_machine` replay marker lines 927–957; repair `ALREADY_SETTLED`; auction once-fee).
-- `assertStateInvariants` holds across failure and retry — **PASS** (post-invoke + post-tick calls), subject to no runtime probe.
-
-## Findings
-
-- [ST-HINT](findings-and-fixes.md#st-hint--some-stone-picker-refusalsalerts-omit-an-explicit-enablingtool-field) — Low (disclosure polish only; guards themselves are specific and safe).
-
-## Resolved since prior audit
-
-- Post-call invariants and `BELOW_STONE_CEILING` refusal (prompt note) — resolved and verified here.
-- `COMMON-08` explicit lay-up codes are reachable in recovery (`lay_up_machine` NO_COVERED_STORAGE/SHED_FAILED/SHED_FULL).
-
-Back to the [pack index](README.md).
+- Pause reasons persist on the order; `get_action_capacity` and the machine
+  observation name the governing constraint and enabling tool.
+- `STONE_PICK_POOR_CONDITION` (wet/frozen completion) is a notice, not a
+  rejection; it discloses `manage_work_windows` so the next pass picks a dry
+  window.

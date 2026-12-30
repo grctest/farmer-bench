@@ -1,0 +1,218 @@
+{
+  "seed": "1",
+  "sleep": {
+    "code": "OK",
+    "clock": {
+      "yearIndex": 0,
+      "day": 3,
+      "phase": "morning",
+      "ticks": 8
+    },
+    "stateHash": "11c0c7b3856e8d54189fe608f31443ea9faa57bc0e471d7fecd5b5c10ae99bf3",
+    "sleepData": {
+      "days": 2,
+      "interrupt": "none",
+      "wouldWakeNow": false,
+      "wakeTriggers": [],
+      "requestedDays": 2,
+      "simulatedDays": 2,
+      "reflectionsSkipped": 2,
+      "wakeReason": {
+        "reason": "completed"
+      },
+      "quietDay": true
+    },
+    "phaseCommittedTicks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "phaseCommittedPhases": [
+      "morning",
+      "afternoon",
+      "evening",
+      "night",
+      "morning",
+      "afternoon",
+      "evening",
+      "night"
+    ],
+    "phaseCommits": 8
+  },
+  "step": {
+    "code": "OK",
+    "clock": {
+      "yearIndex": 0,
+      "day": 3,
+      "phase": "morning",
+      "ticks": 8
+    },
+    "stateHash": "11c0c7b3856e8d54189fe608f31443ea9faa57bc0e471d7fecd5b5c10ae99bf3",
+    "phaseCommittedTicks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "phaseCommittedPhases": [
+      "morning",
+      "afternoon",
+      "evening",
+      "night",
+      "morning",
+      "afternoon",
+      "evening",
+      "night"
+    ],
+    "phaseCommits": 8,
+    "calls": [
+      {
+        "tool": "end_phase",
+        "code": "OK",
+        "before": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "morning",
+          "ticks": 0
+        },
+        "after": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "afternoon",
+          "ticks": 1
+        }
+      },
+      {
+        "tool": "end_phase",
+        "code": "OK",
+        "before": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "afternoon",
+          "ticks": 1
+        },
+        "after": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "evening",
+          "ticks": 2
+        }
+      },
+      {
+        "tool": "end_phase",
+        "code": "OK",
+        "before": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "evening",
+          "ticks": 2
+        },
+        "after": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "morning",
+          "ticks": 4
+        }
+      },
+      {
+        "tool": "end_day",
+        "code": "OK",
+        "before": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "morning",
+          "ticks": 4
+        },
+        "after": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "morning",
+          "ticks": 4
+        }
+      },
+      {
+        "tool": "end_phase",
+        "code": "OK",
+        "before": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "morning",
+          "ticks": 4
+        },
+        "after": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "afternoon",
+          "ticks": 5
+        }
+      },
+      {
+        "tool": "end_phase",
+        "code": "OK",
+        "before": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "afternoon",
+          "ticks": 5
+        },
+        "after": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "evening",
+          "ticks": 6
+        }
+      },
+      {
+        "tool": "end_phase",
+        "code": "OK",
+        "before": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "evening",
+          "ticks": 6
+        },
+        "after": {
+          "yearIndex": 0,
+          "day": 3,
+          "phase": "morning",
+          "ticks": 8
+        }
+      }
+    ]
+  },
+  "sameFinalClock": true,
+  "sameFinalStateHash": true,
+  "horizonClamp": {
+    "code": "OK",
+    "clock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0
+    },
+    "sleepData": {
+      "days": 5,
+      "interrupt": "none",
+      "wouldWakeNow": false,
+      "wakeTriggers": [],
+      "requestedDays": 5,
+      "simulatedDays": 0,
+      "reflectionsSkipped": 0,
+      "wakeReason": {
+        "reason": "completed"
+      },
+      "quietDay": true,
+      "clampedToDays": 0
+    },
+    "note": "horizonEndAbsoluteDay=0 at run start so remaining days clamp to 0"
+  }
+}

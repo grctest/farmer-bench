@@ -1,42 +1,65 @@
-# Stage 7 — Profit and persona economics
+# Stage 7 — Profit
 
-**Evidence metadata:** seed `'farmbench'` · rulesetId `'realism_v1'` · opening scenario `buildStartingState` / `farm-year-1y` · horizon 365 days · **evidence class: source-verified arithmetic**. No 365-day run was executed; no fixed-seed dispatcher probe was run. Does **not** claim seed-1 or reference profitability.
+**Scope:** can a recorded 365-day irrigated year pay for rights, pumping, service, frost
+protection and winterisation, and avoid enough stress loss to be worth it? Separate technical
+support from persona economics, repeat a second irrigation cycle, and verify terminal water,
+ledger, NAV and invariants rather than inferring profit from a reference farm.
 
-**Verdict: Not verifiable from source alone.** Technical support is Partial (stages 1–6). Persona profitability cannot be established by static reads; the source-derived arithmetic below shows why the water edge is narrow and why a live 365-day paired run would be needed.
+**Frame:** seed not executed (static audit; no dispatcher probe); ruleset `realism_v1`;
+difficulty `standard` (opening cash 10,000,000 c); opening = default `buildStartingState`
+(40-ac `home_place_40` lease, field `F-001` with two opening strip zones + `gridRef`);
+horizon 365 days.
 
-## What the persona pays for (source-derived arithmetic)
+## Evidence matrix
 
-| Cost item | Authority | Exact value | Notes (source-verified) |
-|---|---|---|---|
-| Water right (one year) | `water.ts:368–372` | `annual_limit_ml × 2,500 × years + max_flow_lpm × 100 × years + field.acres × 1,000` cents | Catalog sources: `domestic_well` 25 ML / 150 LPM; `river_surface_right` 80 ML / 420 LPM (`catalog/data/water/water.json`). Field acres (not caller acres) price the third term. |
-| Well test | `water.ts:39` | 25,000 cents | Fixed. |
-| Pumping energy | `water-rights.ts:892–932, 1927–1932` | `energyKwh × right.tariff` (catalog 12/11 cents per kWh; fallback 12) | Charged on full applied mm over `order.acres`; wasted water still billed. |
-| Frost protection arm | `water-rights.ts:1382` | 18,000 cents per field-night | Survival ≤ 0.85; uses actual `tMinC` at Night. |
-| Pivot service | `water-operations.ts:61` | 6,000 cents | +8 uniformity points (or maintained 95). |
-| Winterisation | `water-rights.ts:1038` | 6,000 cents | Avoids 65,000-cent burst + 21-day irrigation lock. |
-| Burst repair (if skipped) | `water-rights.ts:1041–1044` | 65,000 cents + 21-day lock | Only fires past day 280 (F27-05). |
+| Capability | Public tool/action & schema | Registration & availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state + invariants | Observation / alert | Ledger / NAV | Exact symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Cost stack (rights) | `buy_water_right` | `waterToolEntries` 104, `M/A/E` | inline | 282,000 c (80 ML river surface right, 420 LPM, 40 ac, 1 yr) or 117,500 c (25 ML domestic 150 LPM) | n/a | `water.rights[]` | `get_water_status` | debit `land`, credit `cash`; NAV residual 40,000 c (`40 × 1,000`) | `src/farmbench/tools/registry/water.ts#waterToolEntries`; `src/farmbench/engine/water-rights.ts#acquireWaterRight`; `src/farmbench/engine/scoring.ts#waterRightCapitalCents` | source-verified (arithmetic) |
+| Cost stack (pumping) | `irrigate_field` completion | `fieldWorkToolEntries` 15.1, `M/A/E` | `applyIrrigateCompletion` | energy = `ML × (energy_kwh_per_ml / 0.65) × tariff`; river 80 ML at 0.9 kWh/ML × 11 c/kWh ≈ **1,218 c/yr**; default 25 ML ≈ 608 c/yr | scheduler completion | `utilities` debit | `projectedEnergyCostCents` | debit `utilities`, credit `cash` | `src/farmbench/engine/water-rights.ts#irrigationEnergyCostCents`, `#irrigationVolumeLitres` | source-verified (arithmetic) |
+| Cost stack (service / frost / winter) | `manage_water_ops`, `inspect_pivot`, `test_well`, `winterise_irrigation` | as in stages 2-5 | as in stages 2-5 | pivot service 6,000 c; well test 25,000 c; frost arm 18,000 c/night; winterise 6,000 c/yr; burst repair 65,000 c | Night burst writer | `pivotUniformityPct`, `waterOps.frostArms`, `winterisedYearIndex`, `burstUntilDay` | `BURST_PIPE`, `FROST_PROTECTION_RESULT` | `repairs` / `crop_protection` / `utilities` debits | `src/farmbench/engine/water-operations.ts`; `src/farmbench/engine/water-rights.ts` | source-verified |
+| Avoided stress loss | (agronomy tick) | no tool | `etDeficitYieldFactor` | Ky stack: corn flowering `VT_R1` is the highest calibrated Ky (1.5 stage weight); a 494 mm river right can cover the ~500 mm corn requirement in a normal year, up to 2.80 mm/day of reliable well capacity | `createAgronomySystem` | `cumulativeQuality` → `harvestedYield` → lot quantity | `waterStressKyStage`, `etDeficitFactor` | yield → `crop_sales` on sale | `src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `#etDeficitYieldFactor`; `src/farmbench/engine/agronomy.ts` | source-verified (mechanism only) |
+| Terminal state / invariants | `get_nav_breakdown`, `get_water_status`, `get_observation` | reads | scoring + invariants | `scoreFarmRun`; `assertStateInvariants` each tick | Night + scoring | `water.rights[].usedMl`, `irrigationEvents`, ledger balanced, `waterRights` NAV bucket | `get_nav_breakdown` `basisLabels` | `profitCents = terminal − opening` on holding or forced basis | `src/farmbench/engine/scoring.ts`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified |
+| Second cycle | repeat `buy_water_right` + `irrigate_field` in year 1 | same tools | `normalizeWater` resets `usedMl` at the crop-year boundary; expired right returns `WATER_RIGHT_EXPIRED` on the order gate; re-buying writes the same `WR-`/`WELL-` ids | n/a | `ensureFieldWater`/`normalizeWater` | `usedMl` reset only for a new `lastIrrigationYearIndex`; `expiresYearIndex` gate | `WATER_RIGHT_EXPIRED` notice names `buy_water_right` | re-buy costs again | `src/farmbench/engine/water-rights.ts#normalizeWater`, `#ensureFieldWater`; `src/farmbench/engine/water-rights.ts#WATER_RIGHT_EXPIRED_CODE` | source-verified |
 
-## What the persona gets back (source-derived)
+## Economics from source arithmetic (not a demonstrated result)
 
-- **Right NAV residual**: `scoring.ts#waterRightCapitalCents` L390–403 = `right.acres × 1,000` cents, zero after expiry. For a 40-acre field that is 40,000 cents of NAV against a 1-year domestic-well price of `25×2,500 + 150×100 + 40×1,000 = 117,500` cents — a static 77,500-cent spread before any crop value. A surface right costs `80×2,500 + 420×100 + 40×1,000 = 282,000` cents with the same 40,000-cent residual.
-- **Annual water ceiling**: domestic well 25 ML over 40 acres = `25e6 / (40 × 4,046.8564224) ≈ 154 mm` for the whole crop year; river surface 80 ML ≈ 494 mm. A corn stand needs far more than 154 mm, so the domestic well cannot remove full ET stress.
-- **Drought fragility**: `waterSourceDroughtAvailability` (`catalog/water.ts:63–79`) gives wells `1 − severity×0.25` (0.75 at severity 1) but surface rights zero at `severity ≥ 0.35 + (1−reliability)×0.5`; with the shipped 75%-reliable river source the cutoff is 0.475, so a high-severity drought makes the larger right **unpurchasable** (`water.ts:410–424`) and any held surface right deliver zero capacity (`wellCapacityMm` → 0 → `WELL_CAPACITY_EXCEEDED`).
-- **Avoided stress loss** is real but bounded: live Ky path `1 − Ky × (1 − ETa/ETm)` (`yield.ts#etDeficitYieldFactor` L312–328) feeds stand quality → harvest value; `etWaterQualityCounterfactual` (`agronomy.ts:218–261`) compares irrigated (ETm×0.85) against rainfed. No paired lens measures *this persona's* payoff — the environmental lens registry `COUNTERFACTUAL_LENSES` does not contain an irrigation-first lane (prior F2/F27 historical lead; `lat.md/scoring.md:95–101` describes 24 *v6* persona lanes but the irrigation/winterisation lens was reported as a soil-fertility proxy in the historical audit, not re-probed here).
-- **Sale side**: graded lots settle at engine quote through every outlet (stage 6); moisture/quality gates are identical, so irrigation cannot mint cash by relabelling. Forced-liquidation NAV applies a 0.7 haircut to water rights (`scoring.ts:1068`).
+- **Right cost is the dominant line.** On the opening 40-ac field, one year of `river_surface_right`
+  costs **282,000 c** for 80 ML (494 mm) and 315 LPM reliable flow (2.80 mm/day). The alternative
+  `domestic_well` costs **117,500 c** for 25 ML (154 mm) and 138 LPM (1.23 mm/day). Buying water
+  is a multi-year decision because the ledger debits the whole price to `land` (not re-scored)
+  while NAV credits only the flat `40 × 1,000 = 40,000 c` residual — i.e. the river right is
+  capital-destructive by ~242,000 c (86% of the spend) in year 1 unless the yield benefit clears
+  that gap, and the domestic well by ~77,500 c (66%).
+- **Pumping energy is trivial.** 80 ML at the catalog rate is ≈1,218 c/yr; it does not change the
+  decision.
+- **Winterisation is priced to be taken.** 6,000 c avoids a 65,000 c burst and 21 days of
+  disabled irrigation; a single avoided burst pays for ten winterisations.
+- **Frost protection is an option, not a baseline.** 18,000 c per night with a bounded +0.2/+0.35
+  survival lift; only worth arming when the forecast is genuinely near a tender crop's hardiness.
+- **Pivot service / test well**: pivot service is 6,000 c for up to +8 uniformity; well test is
+  dead spend (**IRR-05**), and pivot service is unreachable from a degraded state without caller
+  invention (**IRR-06**).
+- **The opening grants a free 25 ML default right** for the `home_yard` parcel, so an agent that
+  never buys a right still has 154 mm on 40 acres — the "irrigation-first" edge starts with a
+  latent right, not from zero.
+- **Caveat:** corn at 200 bu/ac × 40 ac × 460 c/bu ≈ 3.68M c gross (reference figure, not a
+  demonstrated yield). Even a small percentage yield recovery from avoiding a flowering ET deficit
+  can dwarf the 282,000 c right cost — which is precisely why the missing metering in IRR-01 and
+  the 2.25× amplification in IRR-02 make the *current* economics undefined rather than attractive.
 
-## Second cycle / repeatability (static)
+## Stage verdict and technical vs economic separation
 
-- Right expiry is `yearIndex + max(1, years)` (`water-rights.ts:332`); a 1-year right must be re-bought each year, and `usedMl` carries over on re-buy (L330), so the annual cap cannot be reset.
-- Winterisation is year-stamped (`winterisedYearIndex === yearIndex`, L1068–1070), so close-out must be repeated each year.
-- Repeat-irrigation settlement is single-shot per order in normal flow (scheduler filters complete orders), but F27-08 means a repeated *direct* completion would double-charge — a guard-path concern, not a demonstrated public exploit.
-- Invariants survive a tick: `state/invariants.ts:210` runs `assertSensingMarketingWaterState`; rights/wells/events are bounded and unique (`invariants-sensing-marketing-water.ts:359–432`).
-- Terminal: `scoreFarmRun` returns both holding and forced NAV; `terminalSettlementPayout` posts only on the forced basis (`scoring.md` L13, L29).
+- **Technical support**: partially functional. The un-zoned settlement path, frost/winter loop and
+  NAV/ledger reconciliation exist. The default zoned opening field bypasses all water accounting
+  (**IRR-01**, Critical), so the 365-day loop is not technically complete.
+- **Economic result**: **not demonstrated**. No fixed-seed 365-day dispatcher run was performed
+  (operator authorization not supplied). Generic reference-run profitability is negative on seeds
+  1-3 and does not speak to this persona. Source arithmetic bounds the cost stack but cannot prove
+  that a season turns a profit.
+- **Second cycle**: the annual reset (`normalizeWater`) and expiry gate exist, but because water
+  use is not recorded on the default zoned field (**IRR-01**), a second cycle cannot be verified
+  until that is fixed. Terminal water/ledger/NAV invariants (`assertWater`,
+  `assertStateInvariants`) are structurally sound on the un-zoned path.
 
-## Why no profitability claim is made
-
-1. No test/CI or live provider was authorized; a fixed-seed 365-day dispatcher probe was explicitly skipped.
-2. Profit depends on seeded weather, event draws, the chosen field's crop and full-season completion — none can be re-derived statically without executing the engine.
-3. Committed reference artifacts (`docs/reference/scripted-year-baseline.json`, seeds 1/2/3, fallback 3) are **committed-artifact** evidence for a generic scripted year, not this irrigation-first persona; `lat.md/scoring.md:101` itself notes all three reference attempts are `profitable: false`.
-4. Generic seed-1/reference profitability would not establish persona profitability (prompt constraint).
-
-**Bottom line:** technical support = Partially functional; persona economics = Not verifiable. The source-derived spread (right price ≫ NAV residual; domestic-well cap ≈ 154 mm/yr; surface right drought cutoff ≈ 0.475) makes the water-first edge narrow and gives the operator concrete numbers for a future paired 365-day probe.
+**Blocker**: no runtime probe authorization; all economic statements above are
+`source-verified` arithmetic, not `runtime-probed` evidence.

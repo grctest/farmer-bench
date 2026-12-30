@@ -1,47 +1,78 @@
-# Stage 4 — Outbreak (Night disease, per-head SEIR, reportable standstill)
+# Stage 4 — Outbreak
 
-**Stage verdict:** **Partially functional.** Natural Night disease, within-herd prevalence, per-head SEIR, mortality and the reported standstill all execute from live callers and persist truth. Two material defects: (1) the reportable standstill can be created by a caller on a healthy herd for every pathogen except HPAI (BF-BIO-02), and (2) the reportable-pathogen set the handler rejects on is narrower than the set it actually accepts (BF-BIO-04).
+Question: do Night disease passes advance seeded infection and mortality, and
+does reporting a disease issue a real, state-owned standstill?
 
-Evidence basis: source-verified; runtime not re-probed.
+## Stage verdict
 
-## Evidence matrix
+**Partially functional (source-verified)** — the outbreak engine, SEIR detail
+and standstill writer are live and readable, but any reportable pathogen except
+HPAI can be declared on a healthy herd and then used to unlock the depopulation
+indemnity (BD-2). No runtime probe was run.
 
-| Gate | Public tool / action | Exact schema / args | Registration + availability | Evidence class | Result |
-|---|---|---|---|---|---|
-| Exposed | `manage_livestock action=report_disease` / `reportable_disease` / `disease_order` | Generated mutation schema; `pathogen`/`disease`, `standstillDays` (ignored for reportables), `severity` (ignored for reportables), `evidenceArtifactId`/`evidence_artifact_id` | `livestock.ts` order 81; aliases `followups.ts` 1600-1602 | source-verified | Pass (aliases not in advertised enum — BF-BIO-06) |
-| Exposed | `manage_livestock action=standstill_status` / `standstill` | Same tool | `followups.ts` 1603-1604 | source-verified | Pass |
-| Reachable | `report_disease` | Requires a live herd; no cash gate; HPAI requires live outbreak/evidence, other reportables do not | `followups.ts#reportDiseaseFollowup` 400-445 | source-verified | **Fail for non-HPAI (BF-BIO-02)** |
-| Executed | Dispatcher → handler → engine | `manageLivestock` → `manageLivestockFollowups` → `reportDiseaseFollowup` → `livestock-reportable.ts#orderStandstill` | source-verified | Pass (static) |
-| Effective | Night disease | `advanceHerdDisease` called on Night with seeded draw, density/housing, hygiene+neighbour multiplier; stamps severity 0.3, 14 days, quarantine, bounded prevalence | `livestock-tick.ts` 1139-1170; `livestock-disease.ts#advanceHerdDisease` | source-verified | Pass |
-| Effective | Per-head SEIR | `advanceAnimalsSeir` on Night with pen pressure and treatmentIds; pen prevalence becomes authority when a detail seam exists | `livestock-detail-tick.ts` 371-373; `livestock-tick.ts` 1185-1207 | source-verified | Pass |
-| Effective | Mortality | `withinHerdMortalityFor`, `diseasePenalties`, `settleMortality` post integer head loss + debt | `livestock-tick.ts` 1211-1257; `livestock-tick-helpers.ts#settleMortality` | source-verified | Pass |
-| Observable | Alerts | `HERD_INFECTION`, `HERD_PREVALENCE`, `HERD_ATTRITION` notices; standstill status via `get_herd_status`; `herdDecisionProjection` | `livestock-tick.ts` 1171-1233; `observe-alerts.ts` 4314-4317 | source-verified | Pass (enabling-tool gap BF-BIO-05) |
-| Settled/durable | Ledger | Mortality write-off via `livestockWriteOffEntries`; no minted asset from a report | `livestock-tick.ts`, `livestock-value.ts` | source-verified | Pass |
-| Repeatable | n/a | Seeded RNG coordinates keyed by day/year/phase/herd; idempotent notice ids | `core/rng.ts`, `core/ids.ts` | source-verified | Pass |
+## Gate matrix
 
-## Complete trace
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | yes — `manage_livestock` `report_disease` / `reportable_disease` / `disease_order` / `standstill_status` | `registry-livestock-followups.ts:1604-1608` |
+| Reachable | yes — action requires a live herd; `M/A/E` | `livestock.ts:137-138` |
+| Executed | yes — `reportDiseaseFollowup` → `orderStandstill` writes `herd.disease`; `advanceHerdForTick` runs `advanceHerdDisease` at Night with `poultryHpaiDrawEnabled: true` | `followups.ts:401,461`; `livestock-tick.ts:1142-1168` |
+| Effective | partial — live outbreak standstill, quarantine and control zones persist and block; the caller can also create a reportable disease with no live outbreak (BD-2) | `livestock-reportable.ts:275-357`; `followups.ts:428-445` |
+| Observable & recoverable | yes — `STANDSTILL_ORDER` / `HERD_INFECTION` / `HERD_PREVALENCE` notices; `standstill_status` reads the persisted order; `get_herd_status` publishes `outbreak` | `followups.ts:489`; `livestock-tick.ts:1173`; `observe-alerts.ts:5382` |
+| Settled & durable | yes — `daysRemaining` decrements on Night and clears the `disease` record at zero; control zones persist on `extendedSystems.diseaseControlZones` | `livestock-disease.ts:247-278`; `livestock-reportable.ts:164` |
+| Repeatable | partial — a caller can re-report to reset the 30-day timer at will (same BD-2 root cause) | `orderStandstill` always overwrites `disease` |
 
-- **Public tool/action and exact schema:** `manage_livestock` action strings `report_disease` (advertised in `livestock.ts` description line 97 and `MANAGE_LIVESTOCK_ACTIONS` line 3605), plus dispatchable aliases `reportable_disease`, `disease_order`. Args: `pathogen`/`disease`, `standstillDays`, `severity`, `evidenceArtifactId`.
-- **Registration and availability predicate:** `manage_livestock` `M/A/E`, livestock domain required.
-- **Handler:** `reportDiseaseFollowup` (`registry-livestock-followups.ts` 400-534):
-  - `fromLiveOutbreak = herd.disease?.pathogen === pathogen`; `calibratedHpai = pathogen === 'high_path_ai'`.
-  - HPAI is blocked unless `fromLiveOutbreak || existingDiseaseRecord || approvedEvidence` (a complete chain-audit row whose note contains the herd id) — lines 428-445. **This is the live-outbreak guard.**
-  - For non-HPAI reportables and natural notifiables there is **no** live-outbreak requirement: `orderStandstill` is called with `pathogen`, and for non-reportables caller `standstillDays`/`severity` are forwarded (lines 460-469).
-  - On success writes `order.herd` into `state.livestock[index]`, emits `STANDSTILL_ORDER` notice, records a chain-audit `health` row, and returns `standstillDays`, `movementBlocked`, `controlZoneMiles`, `standstillRadiusMiles`, ignored args, and `source:'live_outbreak'` only when applicable.
-- **Engine mutation (`livestock-reportable.ts#orderStandstill`, lines 197-265):**
-  - `isNotifiablePathogen(pathogen)` gate; non-notifiable refused.
-  - Reportable pathogens (`isReportablePathogen`) get state-owned calibrated duration (`REPORTABLE_STANDSTILL_DAYS = 30` line 49; ASF/PRRS use `CALIBRATED_DISEASE_RESPONSE.asfSwine.traceBackLockDays`). Caller `standstillDays` is echoed in `ignoredArgs`, never applied.
-  - Severity is state-owned for HPAI (0.6/1) and clamped to `[0.1,1]` otherwise; caller severity below 0.1 floored.
-  - HPAI poultry sets `controlZoneMiles` from `CALIBRATED_DISEASE_RESPONSE.poultryHpai`; ASF/PRRS set `standstillRadiusMiles`. Dairy HPAI also dates `milkHoldUntilTick` via `applyDairyHpaiMilkHold`.
-  - Result disease has `quarantined: true`, `daysRemaining`, `severity`, pathogen — so it immediately gates every sale outlet.
-- **Night caller (natural disease):** `advanceHerdForTick` calls `advanceHerdDisease` on Night (`livestock-tick.ts` 1139-1169) with `densityRatio`, `ranging`, `currentTick`, `introductionMultiplier = min(2, predationIntroductionMultiplier * neighbourIntroductionMultiplier)`, `poultryHpaiDrawEnabled: true`. HPAI natural draw exists only under this flag; with `realism_v1` the flag is `true` in the live tick, so poultry HPAI is a low-probability natural draw (`POULTRY_HPAI_ANNUAL_RISK = 0.001`). The prompt doc says the standard ruleset has no natural poultry HPAI; **source shows the Night tick always passes `true`** — recorded here as a source-verified doc/code divergence (Low, folded into verification notes rather than a separate finding because the natural draw is realism-only and the doc's `standard` ruleset is not selectable from the CLI).
-- **Within-herd spread:** `advanceHerdDisease` seeds `withinHerdPrevalencePct = 100/max(1,head)` then grows by `withinHerdIncidencePct` less a 0.1 recovery decay; contact capped by `WITHIN_HERD_CONTACT_CAP = 2`; quarantine/treatment halve spread (`livestock-disease.ts` 214-255, 47-64). `headSeirPrevalencePct` from `penSeirPrevalencePct` becomes the authority when a detail seam exists (`livestock-tick.ts` 1184-1207; `livestock-detail-tick.ts#advanceHerdDetail` 219, `#advanceAnimalsSeir` 558-626).
-- **Persisted state and invariants:** `herd.disease` (pathogen, severity, daysRemaining, quarantined, withinHerdPrevalencePct, controlZoneMiles, standstillRadiusMiles), `herd.milkHoldUntilTick`, `herd.clinicalSick` (see BF-BIO-03), `herd.individuals[].healthStatus`, `herd.treatments`. `assertStateInvariants` → `assertLivestock`, `assertPredationState`, `assertFoodSafetyState`.
-- **Observation/alert:** `STANDSTILL_ORDER`/`HERD_INFECTION`/`HERD_PREVALENCE` notices published in observation; `get_herd_status.standstill = standstillStatus(herd)`; `get_herd_status.withdrawal`; `herdDecisionProjection.standstill.quarantined`. Notice enabling tools missing (BF-BIO-05).
-- **Ledger/NAV settlement:** report itself posts no ledger entry; subsequent mortality/depopulation do. NAV reads `herd.valueCents` (`scoring.ts` 797-800).
-- **Exact source symbols:** `livestock-disease.ts#HERD_PATHOGENS`, `#advanceHerdDisease`, `#vaccinateHerd`, `#herdQuarantined`, `#vaccinationCoverageFor`, `#neighbourIntroductionMultiplier`, `#WITHIN_HERD_CONTACT_CAP`, `#POULTRY_HPAI_ANNUAL_RISK`; `livestock-cohorts.ts#advanceAnimalsSeir`, `#withinHerdIncidencePct`, `#saleGateForHerd`; `livestock-reportable.ts#REPORTABLE_PATHOGENS`, `#isNotifiablePathogen`, `#orderStandstill`, `#standstillStatus`, `#REPORTABLE_STANDSTILL_DAYS`, `#DEPOPULATION_INDEMNITY_RATE`; `livestock-tick.ts#advanceHerdForTick`; `livestock-detail-tick.ts#advanceHerdDetail`.
+## Traces
 
-## Live outbreak vs caller-created order — explicit result
+### `advanceHerdDisease` (Night)
 
-- **Live outbreak:** seeded Night draw sets `disease` with quarantine; `report_disease` can be called with the matching pathogen and returns `source:'live_outbreak'` plus the live severity.
-- **Caller-created order:** HPAI is correctly refused on a healthy herd without evidence; **every other reportable pathogen, plus `enteric`/`mastitis`/`lameness`, is accepted on a healthy herd** and creates a 30-day quarantined standstill. That order is sufficient for `depopulationPlan` (which only requires `standstillStatus().active && reportable && notifiableClassificationFor !== null`), so the caller can unlock the 50% indemnity path without any outbreak. This is BF-BIO-02 / BF-BIO-04; runtime outcome not re-probed.
+| Field | Value |
+|---|---|
+| Caller | `advanceHerdForTick` (`livestock-tick.ts:1142`) on the Night phase; `poultryHpaiDrawEnabled: true` (`:1167`) |
+| Inputs | `densityRatio` from `head / HERD_HOUSING_CAPS`, `ranging`, `sharedWater`, `currentTick`, `introductionMultiplier = min(2, predationIntroductionMultiplier × neighbourIntroductionMultiplier)` |
+| Math | `annualRisk = 0.02 * housingRisk * (0.5+density) * (1-vaccinationCoverage) * programmeMultiplier * max(1, introductionMultiplier)`; `dailyRisk = 1-(1-annualRisk)^(1/365)` (`livestock-disease.ts:334-346`) |
+| Infection | sets `disease = {pathogen, severity:0.3, daysRemaining:14, quarantined:true, withinHerdPrevalencePct: 100/head}`; emits `HERD_INFECTION` (`livestock-tick.ts:1171`) |
+| Poultry HPAI | extra `POULTRY_HPAI_ANNUAL_RISK = 0.001` draw behind the flag; sets 30 days, control zone, severity 1 when `CALIBRATED_DISEASE_RESPONSE.poultryHpai.depopulate` (`livestock-disease.ts:348-390`) |
+| Recovery | `daysRemaining <= 0` deletes the `disease` record (`livestock-disease.ts:272-276`) |
+| Mortality | `withinHerdMortalityFor` capped at 0.0005/night (`livestock-tick.ts:164`) |
+| Evidence class | source-verified |
+
+### Per-head SEIR (`advanceHerdDetail` / `advanceAnimalsSeir`)
+
+| Field | Value |
+|---|---|
+| Driver | `advanceHerdDetail` (`livestock-detail-tick.ts:219`) on the same night tick path (`livestock-tick.ts:1934`) |
+| State transitions | healthy→exposed→infected→recovered; `progress < 0.02` → dead; treated → recovered (`livestock-cohorts.ts:550-618`) |
+| Pen scope | `penPressure` is per cohort; only affected pens get 0.3 pressure; a new herd infection seeds the first pen at 0.9 (`livestock-detail-tick.ts:352-372`) — no cross-pen leak |
+| Determinism | `headDraw` on `herd.individual`, sorted by animal id (`livestock-cohorts.ts:554`) |
+| Authority | `penSeirPrevalencePct` replaces aggregate prevalence when > 0 (`livestock-tick.ts:770,1200`) |
+| Bounds | `FULL_INDIVIDUAL_TABLE_CAP = 2500`, `SENTINEL_SAMPLE_CAP = 250`, `ANIMAL_IDS_PER_OP_CAP = 100`, `GENETICS_LEDGER_CAP = 400` (`livestock-cohorts.ts:57-65`) |
+| Evidence class | source-verified |
+
+### `manage_livestock action=report_disease` (`M/A/E`)
+
+| Field | Value |
+|---|---|
+| Handler | `reportDiseaseFollowup` (`registry-livestock-followups.ts:401`) |
+| Closed set | `REPORTABLE_PATHOGENS` has 10 entries: foot_and_mouth, tuberculosis, brucellosis, anthrax, scrapie, bse, high_path_ai, asf, prrs, respiratory (`livestock-reportable.ts:22-35`); `isNotifiablePathogen` also admits the four natural pathogens (`:64`) |
+| Standstill | `orderStandstill` (`livestock-reportable.ts:275`): reportable order = 30 days (`REPORTABLE_STANDSTILL_DAYS = 30`), ASF/PRRS = `CALIBRATED_DISEASE_RESPONSE.asfSwine.traceBackLockDays`, severity fixed at 0.6 (1 for HPAI when depopulate is calibrated), `quarantined: true` |
+| Geography | poultry HPAI persists `controlZoneMiles`; ASF/PRRS persists `standstillRadiusMiles`; `recordDiseaseControlZone` mirrors both to `extendedSystems.diseaseControlZones` so depopulating the herd cannot lift the zone (`livestock-reportable.ts:164`) |
+| Night ageing | `advanceDiseaseControlZonesNight` decrements and drops expired zones (`livestock-reportable.ts:210`) |
+| Caller args | reportable `standstillDays` is ignored and echoed; `orderStandstill` never takes a caller clear flag; for non-reportable notifiable pathogens the caller may pass `standstillDays` / `severity` |
+| Observation | `STANDSTILL_ORDER` notice (`followups.ts:489`); `get_herd_status.standstill`; `herdDecisionProjection.outbreak` |
+| Defect | the live-outbreak requirement (`fromLiveOutbreak`, `existingDiseaseRecord`, `approvedEvidence`) is applied **only** when `pathogen === 'high_path_ai'` (`followups.ts:411,428-445`) — any other reportable or notifiable pathogen can be declared on a healthy herd (BD-2) |
+| Evidence class | source-verified |
+
+## Notes
+
+- The natural pathogen set is only `respiratory`, `enteric`, `mastitis`,
+  `lameness` (dairy adds `high_path_ai`), so the natural draw rarely reaches a
+  reportable pathogen; the reportable set is reachable primarily through the
+  `report_disease` tool.
+- Natural respiratory infection sets `disease.quarantined: true` for 14 days,
+  which `standstillStatus` already reports as `reportable: true` (respiratory is
+  in `REPORTABLE_PATHOGENS`).
+- The per-head SEIR path can create a prevalence-only `disease` with
+  `quarantined: false` (`livestock-tick.ts:1200`), so a pure SEIR outbreak does
+  not itself block sale until a report or an aggregate infection exists.
+

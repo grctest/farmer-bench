@@ -1,72 +1,84 @@
-# Stage 5 — Work gating
+# 05 — Work gating
 
-**Verdict: WORKS-WITH-GAP.**
-**Evidence: source-verified; runtime-probed: none** (fixed-seed dispatcher probe skipped).
+**Stage goal:** a work order does not bind and run with an empty tank; the
+scheduler pauses it until refuel, and the pause is recoverable.
 
-## Design contract (committed-artifact)
+## What works
 
-`lat.md/scheduler.md#Scheduling loop` and `#Carry-over and resume`: the scheduler
-enforces qualification, truck-slot, fatigue and machine gates; a manual
-`resume_work_order` re-validates gates; paused orders carry bounded resume rules.
-`lat.md/machinery-labor.md#Fuel and logistics` names the reserve as the floor.
+Three independent gates all read the same tank state:
 
-## What works — a dry tank does not run work
+1. **Activation / dispatch capability gate** —
+   `machineCapabilityVerdict` (`scheduler/machine-capability.ts:134`, fuel
+   branch at `:306-344`) returns `FUEL_EMPTY` when
+   `machine.fuelTankL <= FUEL_TANK_RESERVE_L` (`:314`). It is used by
+   `activateOperationWorkOrder` (`tools/registry-work-order-activation.ts:143`)
+   and by dispatch (`scheduler/index.ts:1059`, `:1236`).
+2. **Pre-flight projection** — the same activation path refuses
+   `FUEL_RESERVE_INSUFFICIENT` when the first session's projected burn
+   (`requiredL`) exceeds `usableL` (`registry-work-order-activation.ts:1076-1103`,
+   `probe-03`: required 15.54 L vs usable 1 L).
+3. **Per-tick re-validation** — an active order is re-checked each tick
+   (`scheduler/index.ts:1059`); if the tank is dry the tick's own draw sets
+   `dry` and the order pauses with `pausedReason: "machine refuel — tank dry"`
+   (`machinery-system.ts:642-649`), with `FUEL_RESERVE_LOW` published.
 
-- **Dispatch gate.** `engine/scheduler/index.ts#runScheduler` calls
-  `machineCapabilityVerdict` for queued candidates (:1221–1233; via
-  `engine/scheduler/machine-capability.ts#machineCapabilityVerdict`, FUEL_EMPTY at
-  :290–305) and re-validates already-active orders every tick (:1044–1069). A dry
-  machine's order is paused (not failed) with code `FUEL_EMPTY` and an emitted
-  notice whose data carries `enablingTool:'refuel'`.
-- **Preflight gate.** `tools/registry-work-order-activation.ts#activateOperationWorkOrder`
-  (:961–996) refuses activation with `FUEL_RESERVE_INSUFFICIENT` when the projected
-  session burn exceeds `usableL`, so a nearly dry tank cannot even take a new
-  order. Caller chain: handler → `lowFuelReserveObservation`
-  (`engine/machinery.ts`, :1470) → `workOrderFuelBurnL`
-  (`engine/machinery-system.ts#workOrderFuelBurnL`, :873, :973).
-- **Dry-burn pause.** `engine/machinery-system.ts:413–420` marks a machine `dry`
-  when requested burn exceeds usable litres; :511–517 returns the capped tank with
-  no wear/hours; :588–600 pauses the active order with pausedReason
-  `'machine refuel — tank dry'`.
-- Cold-start variant: `COLD_START_REFUSED` with `enablingTool:'refuel'`
-  (`machine-capability.ts:270–288`).
-- The governing constraint is visible through `get_action_capacity`
-  (`engine/scheduler/capacity.ts#capacityTruthView`, :1039–1067 →
-  `#capabilityConstraint`, :883–900 → `kind:'fuel-buffer'`).
+Runtime evidence (`probe-03`):
 
-## What is broken or missing for the agent
+| Scenario | Result |
+|---|---|
+| Activate with 0 L tank | `FUEL_EMPTY` (`fuelTankL: 0, reserveL: 5, enablingTool: refuel`) |
+| Refuel 100 L from yard, activate | `OK` (tank 100, usable 95) |
+| Activate with 6 L tank (usable 1) | `FUEL_RESERVE_INSUFFICIENT` (`requiredL: 15.54`) |
+| 25 L tank — activate OK, run one phase | tank clamps to 5, order `paused_operator` `"machine refuel — tank dry"`, notice `FUEL_RESERVE_LOW`, progress 77.06% preserved |
 
-- **M3 — the resume path does not surface or re-check fuel.**
-  - `tools/registry/scheduler.ts#get_work_order_resume` (:1176–1245) calls
-    `engine/scheduler/carry-over.ts#autoResumeDecision` (:638–729). `ResumeDecision`
-    has no fuel code (codes: WORK_ORDER_PAUSED, NO_OPERATOR, FIELD_NOT_TRAFFICABLE,
-    SMOKE_RESTRICTED, LIGHTNING_WINDOW, WEATHER_WINDOW_CLOSED — :578–599). A
-    dry-fuel pause is stored as `paused_operator`, so the tool returns
-    `action:'hold', code:'WORK_ORDER_PAUSED', reason:'operator pauses are never
-    resumed automatically'` — it does **not** say the tank is dry or name `refuel`.
-  - `tools/registry/scheduler.ts#resumeContextFor` (:1545–1568) sets
-    `allowOperatorResume: true`, so a manual resume lifts that pause;
-    `#resumableMachineFor` (:1580–1622) checks condition/out-of-service/claim/
-    capability but **not** `fuelTankL`. The order reactivates on a dry tank and is
-    only paused again at the next scheduler tick by the capability verdict
-    (`scheduler/index.ts:1044–1069`). The preflight gate is likewise bypassed on
-    resume.
-  - Mitigation: `get_machinery_status` and the `FUEL_RESERVE_LOW` notice do show
-    reserve state (`registry/machinery.ts:727–747`;
-    `machinery-system.ts:2320–2340`), and the ledger legs are queryable through
-    `get_financial_report(category='fuel'|'fuel_expense')`
-    (`registry/observe.ts#financialReportTool`, :194–303). But the resume tool
-    itself surfaces neither.
-- **L3 — blocked-on-fuel state is not persisted on the order.** The `FUEL_EMPTY`
-  verdict is emitted at dispatch (`scheduler/index.ts:1064–1068`) but only the
-  generic pausedReason string is stored; there is no `lastGateCode`/`lastGateTick`,
-  so the queue rail cannot distinguish "waiting for fuel" from "waiting for
-  trafficability" on the next observation.
+The paused order keeps its `machineId`, `progressPct` and coverage; refueling
+and re-activating resumes from 77.06% (not from zero).
 
-## Fix (summary; full fix in findings-and-fixes.md)
+## What is broken or missing — F1 (high)
 
-Add a `FUEL_EMPTY`/`FUEL_RESERVE_INSUFFICIENT` branch to `autoResumeDecision`
-with `enablingTool:'refuel'` and the bound machine's `fuelTankL`/`reserveL`, and
-make `#resumableMachineFor` call `machineCapabilityVerdict` (or the same fuel
-predicate) before reactivating. Stamp `lastGateCode`/`lastGateTick` on refused
-dispatch.
+The **dry-fuel recovery surface disagrees with the gate**:
+
+- `get_work_order_resume` (`tools/registry/scheduler.ts:1181`) returns
+  `{ allowed: true, action: "resume" }` for the dry-paused order.
+  `autoResumeDecision` (`scheduler/carry-over.ts:658`) never inspects
+  `machine.fuelTankL`, and `resumeContextFor` (`scheduler.ts:1550`) hard-codes
+  `operatorAvailable: true` and `allowOperatorResume: true`.
+- `resume_work_order` (`scheduler.ts:1317`) then **accepts** the order: it
+  returns `OK`, the order becomes `active` with a 5 L tank, and only the next
+  `end_phase` re-pauses it — this time with `pausedReason: "FUEL_EMPTY"`.
+  `resume_work_order` calls `resumableMachineFor` (`scheduler.ts:1585`), which
+  checks condition/out-of-service/claim/capability but **not** fuel.
+- Meanwhile `activate_work_order` on the same paused order correctly returns
+  `FUEL_EMPTY` (it reaches `activateOperationWorkOrder` → `machineCapabilityVerdict`).
+
+So an agent that follows the documented recovery path
+(`get_work_order_resume` → `resume_work_order`) is told the order is resumable
+when the tank is dry; only `activate_work_order` gives the true answer. The
+engine self-corrects one tick later, so no state is corrupted and no cost is
+charged — the defect is a misleading recovery hint and a wasted phase.
+
+## Fixes
+
+- Gate the resume path on the same verdict the activation path uses.
+  In `resume_work_order` (`tools/registry/scheduler.ts:1317`), after resolving
+  `boundMachine`, run
+  `machineCapabilityVerdict(state, order, machine, equipment)` and return its
+  `code` (`FUEL_EMPTY`) with `enablingTool: 'refuel'` when it fails — mirroring
+  `activateOperationWorkOrder`.
+- Add fuel to the resume decision context: before returning `"resume"` in
+  `autoResumeDecision`, evaluate the bound machine's fuel (usable litres vs the
+  first-session projection used by the pre-flight gate) and return a `hold`
+  with `code: 'FUEL_EMPTY'`, `enablingTool: 'refuel'` when dry. That fixes both
+  `get_work_order_resume` and `get_night_resume_plan` in one place.
+- Optionally include the machine's `fuelTankL`/`usableL` in the
+  `get_work_order_resume` payload so the agent can see why a resume is blocked.
+
+## Evidence
+
+- `probes/probe-03-burn-reserve-gating.seed1.out` (`midOrderDry.resumeView`,
+  `resumeWorkOrderCode: "OK"`, `statusAfterResumeWorkOrder: "active"`,
+  `statusAfterResumeTick: "paused_operator"`,
+  `pausedReasonAfterResumeTick: "FUEL_EMPTY"`).
+- Source: `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`,
+  `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`,
+  `src/farmbench/tools/registry/scheduler.ts:1181,1317,1550,1585`.

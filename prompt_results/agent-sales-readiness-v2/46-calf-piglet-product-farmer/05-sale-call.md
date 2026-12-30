@@ -1,31 +1,54 @@
-# Stage 5 - Sale call
+# 05 — Sale call
 
-**Question:** call `sellLivestockProduct` through the dispatcher; is the engine-derived quote authoritative and is a caller-supplied price rejected?
+## Scope
 
-## What the docs say
+Call `sellLivestockProduct` through the dispatcher; confirm the engine-derived quote is authoritative and a caller-supplied price is rejected.
 
-- [[tools#Dispatcher sessions]]: the registry declares tools, the dispatcher admits a call, and a handler returns a replacement state that is committed only after validation.
-- [[tool-domains#Result codes]]: handler rejections are stable codes, not harness faults.
-- [[tool-domains#Schema fallbacks]]: provider schemas are closed; declared-but-unread arguments must be honoured, echoed or rejected ([[tool-domains#Ignored argument policy]]).
+## Source trace
 
-## What the code does
+- `sellLivestockProduct` is exported at `src/farmbench/tools/livestock/registry-livestock-sales.ts:481`.
+- Two live dispatcher callers:
+  - `sell_product` (order 52) in `src/farmbench/tools/registry/markets.ts:1372`, which calls `sellLivestockProduct` at line 1537 after residue testing.
+  - `sell_direct` in `src/farmbench/tools/registry/market-channels.ts:499` (livestock products are only selectable where a catalog channel lists the product; no channel lists `beef-calf` or `piglet`).
+- `PRODUCT_PRICE_ARGS` (`registry-livestock-sales.ts:217`) contains `price`, `priceCents`, `price_cents`, `priceCentsPerUnit`, `pricePerUnit`, `unitPriceCents`, `pricePerKg`, `priceCentsPerKg`, `priceCentsPerHead`, `priceCentsPerKg`. Any of them in the input returns `INVALID_SALE` with `reason: 'product price is catalog-controlled'` before the product is loaded.
+- The authoritative quote is `livestockProductBaseQuoteCents(product)` (line 228) fed into `settledLotPriceCents`; no caller number reaches the price.
 
-Route: `sell_product` (`src/farmbench/tools/registry/markets.ts:909-1125`) -> `sellLivestockProduct` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:476`). A second outlet, `sell_direct`, reuses the same handler for livestock products (`src/farmbench/tools/registry/market-channels.ts:1021`).
+## Runtime evidence (`runtime-probed`, seed 1)
 
-- **Caller price refused:** any key in `PRODUCT_PRICE_ARGS` (`price`, `priceCents`, `pricePerUnit`, `unitPriceCents`, `pricePerKg`, `pricePerHead`, ...; `:206-217`) returns `INVALID_SALE` with `{field, reason: 'product price is catalog-controlled'}` before any state change (`:518-530`). The provider schema also strips these keys (`src/farmbench/tools/input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS`, `#PRICE_ARGS_USED_BY_TOOL`).
-- **Engine quote authoritative:** `livestockProductBaseQuoteCents` reads the catalog `base_price`, and `settledLotPriceCents` applies lot grade plus the state-derived stages (welfare, certification, honey standing, egg shell/housing) at `:649-683`, `:1226-1245`.
-- **Product aliases:** `sell_product` normalizes `product`/`productId`/`crop`/`product_id` before invoking (`src/farmbench/tools/registry/markets.ts:915-920`).
-- **Kind gate:** a product whose catalog category is not `livestock` returns `UNKNOWN_ID` (`:531-536`); a mapped-but-unknown product returns `INVALID_SALE` (`:537-546`).
-- **Quantity:** `qty`/`quantity` must be a positive safe integer and no more than the matching-unit inventory (`:631-645`).
+`probes/probe-sale-call.ts`:
 
-## Assessment
+- `sell_product { product: 'beef-calf', quantity: 2, priceCentsPerHead: 999999 }` → `INVALID_SALE { field: 'priceCentsPerHead', reason: 'product price is catalog-controlled' }`.
+- `sell_product { product: 'beef-calf', quantity: 2, price: 1 }` → `INVALID_SALE { field: 'price', reason: 'product price is catalog-controlled' }`.
+- A clean `sell_product { product: 'beef-calf', quantity: 2 }` at grade A returns `OK`, `priceCentsPerUnit: 150000`, `revenueCents: 300000` (catalog 150,000¢ × 2 head).
+- A clean `sell_product { product: 'piglet', quantity: 5 }` returns `OK`, `priceCentsPerUnit: 5000`, `revenueCents: 25000`.
 
-**Works:** the sale is engine-priced; caller prices, grades and quality stamps are refused or echoed as ignored (`:487-516`); the handler returns a replacement state and the dispatcher commits it. A second call with a different price cannot change settlement.
+The public sale tool for young stock is `sell_product`; `sell_direct` cannot be used for these products because no catalog channel (`src/farmbench/catalog/data/markets/markets.json`) lists a livestock product. That is consistent with `lat.md/tool-plumbing.md`.
 
-**Broken or missing for an AI agent:**
-- On a weaned lot the declared `head`/`headCount` are ignored (reported only in `ignoredArgs`, `:1347-1356`, `:1541-1543`) - the agent may believe it sold head when it sold inventory units.
-- `channel` is honoured only for `honey_extracted`; for piglet/beef-calf it is silently dropped (`:606-611`), not echoed in `ignoredCallerArgs`.
-- `product: 'manure'` (a catalog livestock product) returns `INVALID_SALE` rather than redirecting to the bulk-manure outlet `sell_bulk_lot` (`src/farmbench/tools/registry/manure.ts`).
-- The tool is hidden without a livestock domain (see stage 6 / F6).
+## Caller-supplied quality/attestation arguments
 
-**Fix:** echo `channel` (and any other conditional argument) in `ignoredArgs` when unused, add a redirect for `manure` to `sell_bulk_lot`, and reject `head` on weaned lots with an explicit message instead of a bare ignored-args list.
+The handler also echoes ignoring `grade`, `qualityGrade`, `premium`, `buyerStanding`, `weight`, `weightKg`, `lotId`, `inventoryLotId` and the other keys in `ignoredCallerArgs` (lines 491-530). The `sell_product` route additionally echoes `head`/`headCount` as `ignoredArgs` for weaned lots (`sellLivestockProduct` reports them at line 1667) so an agent cannot believe it removed live head twice.
+
+## Friction note
+
+`sell_product` wraps the `sellLivestockProduct` result and posts `spotSaleFrictionCents` on top (`markets.ts:1545-1565`). On the full 6-head beef + 10-head piglet probe the gross revenue was 950,000¢ and the cash delta was 947,625¢ (2,375¢ friction). This friction is not mentioned in `lat.md/enterprise-economics.md#Chains and sale paths` for livestock products, and calling `sellLivestockProduct` directly (as a unit test might) does not apply it.
+
+## What works
+
+- The engine quote is authoritative; caller prices are rejected with a stable code and field name.
+- `sell_product` accepts both `product` and its aliases (`productId`, `crop`, `product_id`).
+- Quantity aliases `qty` / `quantity` both work, and short quantity returns `INSUFFICIENT_INVENTORY`.
+
+## What is broken or missing for an AI agent
+
+- **F-06 (Low): livestock sales through `sell_product` are silently reduced by a spot-sale friction that is not documented for livestock products**, so the agent's expected proceeds differ from the quote by ~0.25%.
+- No `sell_product` preflight/quote tool exists for livestock products; the only quote the agent can see is the misquoted 1¢ `sales.saleableLots` entry (F-01).
+
+## Fix
+
+- Document the `spotSaleFrictionCents` step in `lat.md/enterprise-economics.md#Chains and sale paths` for livestock products (or zero it for catalog-priced livestock products).
+- Publish a `get_product_quote` (or add a `quote: true` mode to `sell_product`) that returns the engine-derived `priceCentsPerUnit`, `productQualityMultiplier` and expected revenue before the sale.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: **pass** — engine quote authoritative, caller price rejected.

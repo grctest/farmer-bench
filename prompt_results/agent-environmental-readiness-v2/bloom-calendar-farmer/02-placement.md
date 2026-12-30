@@ -1,45 +1,25 @@
-# Stage 2 - Placement
+# Placement
 
-Question: does placing hives beside anthesis crops raise the nectar baseline,
-and does the wildflower calendar matter for placement?
+## Scope
 
-## What works (source-verified)
+`manage_bees place`, `bloomBonusForField`, `near_bloom_placement_factor`; does placing hives beside anthesis crops raise the nectar baseline?
 
-- `manage_bees place` / `reposition` create or update an apiary seam with a
-  validated `fieldId` (`registry-apiary-upkeep.ts#parseHiveBriefing`, 34-93;
-  `#upsertApiarySeam`, 97-114).
-- `bloomBonusForField` (`apiary-quality.ts` 902-946) returns a 1.25 nectar
-  multiplier for a stand of a `BLOOM_CROPS` crop at `flowering`/`grain_fill`,
-  and the colony tick multiplies it into daily nectar (`bees.ts` 1246-1304).
-- `BLOOM_CROPS` is `canola, sunflower, pumpkin, potato, alfalfa, cover_mix`
-  (876-883); all six are real catalog crops with a flowering stage.
-- Geography is priced from the seam, and move stress / reposition cost settle.
+## What works
 
-## Gaps for an agent
+- `manage_bees action=place` validates the site against `yard | near_bloom | spray_adjacent` (`src/farmbench/engine/bees.ts#isApiaryPlacement`) and writes `placement`, `placementFactor`, `placementConfigured` and a persisted seam when `fieldId`/`siteKind`/`standPlanId` are passed (`src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesPlace`, `parseHiveBriefing`). `evidence: source-verified, runtime-probed` (P4).
+- `near_bloom` multiplies the nectar baseline by `catalog.apiary.colony.near_bloom_placement_factor` (1.15) through `apiaryPlacementFactor`, then by the seam-derived `geographyForageFactor` (`distanceToBloomKm` 0 for a `BLOOM_CROPS` stand, water 0/0.95, sheltered shade/windbreak). `evidence: source-verified, runtime-probed` (P4: factor 1.092 with `waterDistanceKm=1`; 1.15 with `waterCheckPassed:true`).
+- `bloomBonusForField` returns `nectarMultiplier: 1.25, blooming: true` for a `BLOOM_CROPS` stand at `stage` `flowering`/`grain_fill` (`src/farmbench/engine/apiary-quality.ts#bloomBonusForField`). `evidence: source-verified, runtime-probed` (P2).
+- The tick multiplies `daily_nectar_flow_kg * placementFactor * bloomMultiplier * (1 - sitingHazard)` for seamed colonies, so placement and bloom compound (`src/farmbench/engine/bees.ts`, `createApiarySystem`). `evidence: source-verified`.
+- Measured one-day honey gain at day 150 (same weather): bloom + near_bloom 0.21040 kg vs bloom + yard 0.18295 kg (+15.0%) vs vegetative/blackout 0.05050 kg. `evidence: runtime-probed` (P2).
 
-- **`near_bloom` is label-only.** `apiaryPlacementFactor`
-  (`bees.ts` 179-187) pays the catalog 1.15 whenever `site === 'near_bloom'`,
-  even with no linked field or bloom. `bloomField` is computed in
-  `manageBeesPlace` (179-205) but used only for geography. A split daughter
-  inherits the factor without a seam (1165-1183). R-M6.
-- **A field link cannot be removed.** Reposition merges the seam and keeps the
-  prior `fieldId`; place is one-shot. Once linked, the hive stays exposed to
-  crop-dearth multipliers. R-M7.
-- **Wildflowers do not help placement.** Because the tick only applies the
-  wildflower gap factor to seam-linked hives, placing a hive near wildflowers
-  with no field link changes nothing, and linking to a non-blooming field is
-  worse than leaving the hive unlinked (R-H1; `bees.ts` 1246-1272).
-- **Two drift readouts disagree.** `driftExposureForPlacement`
-  (`apiary-quality.ts` 866-873) is a static proximity factor used by
-  `get_apiary_quality` (`foundation.ts` 888) and the observation block
-  (`observe-views.ts` 4358); the actual tick roll uses
-  `beeDriftExposureFactor` with wind direction, standoff and a seeded draw
-  (`bees.ts` 1196-1228). The published exposure is not the settled exposure.
-- `potato` is a weak nectar source but the list is a modelling choice, not a
-  reachability bug.
+## What is broken or missing
 
-## Verdict
+1. **[Medium] `BLOOM_CROPS` contains unreachable ids and the apiary ignores perennial blocks.** `BLOOM_CROPS = ['potato', ...Object.keys(CROP_POLLINATION)]` includes `apple`, `almond`, `cucumber`, `melon`, `berry` — none are annual `CROP_IDS` (`src/farmbench/catalog/schemas.ts#CROP_IDS`), and the apiary tick reads only `field.cropStand?.cropId` (`src/farmbench/engine/bees.ts`). An apple orchard (`field.perennialBlock`) therefore never grants a bloom bonus or geography lift to an adjacent hive, yet the shared table implies it would. `evidence: source-verified`.
+2. **[Low] `near_bloom` is honoured without any field link.** `apiaryPlacementFactor('near_bloom')` returns 1.15 even when the colony has no seam; `apiaryGeographyFromLandscape` then returns the neutral `DEFAULT_APIARY_GEOGRAPHY`. The hive earns the full placement lift while foraging on the wildflower calendar only. `evidence: source-verified`.
+3. **[Low] Placement schema omits `site`.** `manage_bees` input schema advertises `site_kind` but the handler reads `site`; an agent must recover from the `VALIDATION_ERROR`/`allowedSites` payload. `evidence: runtime-probed` (P10).
+4. **[Low] `place` is one-shot.** `placementConfigured` locks the colony, so any later move must go through `reposition` (which is correct) but the error text on a second `place` does not name the enabling tool. `evidence: source-verified` (`manageBeesPlace`).
 
-**Reachable and functional for crop bloom, but the placement labels are
-gameable and irreversible.** Bloom-adjacent placement raises nectar; the
-`near_bloom` label pays without the bloom, and a bad link cannot be undone.
+## Status
+
+- Evidence classes: `doc-verified`, `source-verified`, `runtime-probed`.
+- Outcome: **Works** — placement visibly raises the nectar baseline; fix F8 covers the unreachable bloom ids.

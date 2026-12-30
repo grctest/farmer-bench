@@ -1,52 +1,51 @@
-# Stage 3 - Dump decisions
+# 03 — Dump decisions: `tankDumpNotice`, forced dumps and what is actually removed
 
-Lens: when milk must be dumped, does the decision actually remove saleable
-milk, and is the loss booked once?
+**Stage goal:** when the cold chain breaks, saleable milk is removed, the loss is posted, and the agent can see why.
 
-## What works (source-verified)
+## The dump authority
 
-- `src/farmbench/engine/dairy-operations.ts#tankDumpShare` is a graded 0..1
-  share from the 4 C safe maximum to the 9 C full dump (lines 635-648).
-- `#tankDumpNotice` (lines 693-712) is now live in both places: the Night herd
-  tick emits `WARM_TANK`/`COOLER_FAILURE` notices
-  (`livestock-tick.ts` lines 608-625) and the observation alert layer
-  re-derives them from the same event authority
-  (`observe-alerts.ts` lines 1854-1880). The former dead WARM_TANK branch is
-  resolved.
-- New production is scaled by the graded share
-  (`src/farmbench/engine/livestock-tick-helpers.ts#productUnitsPerHead`,
-  lines 534, 550).
-- A full dump (`dumpShare >= 1`) at Night zeroes the herd's milk and posts a
-  `Dumped bulk milk loss` entry (`livestock-tick.ts` lines 627-654, 1811).
+`tankDumpShare(tankTempC)` (`src/farmbench/engine/dairy-operations.ts` ~568) is the single graded gate:
 
-## Gaps for an agent
+- `<= TANK_TEMP_SAFE_MAX_C` (4 °C) → `0`
+- `>= TANK_TEMP_FULL_DUMP_C` (9 °C) → `1`
+- linear in between, rounded to 0.001.
 
-- **Below 9 C nothing is dumped, despite the notice.** At a 0.4 share the
-  notice says "milk partly dumped" (`dairy-operations.ts` lines 708-710) but
-  held `productUnits` are untouched and no loss is posted; only new
-  production is cut. Held milk can be cooled and sold in full later. The only
-  real dump is the 9 C step.
-- **The night-emergency tool is a second, fabricated loss authority.** See
-  finding H1: `resolve_night_emergency kind=cooler_failure` books a flat one
-  unit per dairy herd regardless of held milk, zeroes every dairy herd's milk,
-  ignores `herdId`, has no once-key and can duplicate its notice id.
-- **Warm milk attempted through `collect` is destroyed without a loss
-  posting or notice.** `src/farmbench/tools/livestock/registry-livestock.ts`
-  lines 1690-1737 decrement the bucket and return `COOLER_FAILURE`, while the
-  Night path books a loss for the same event.
-- **Sale is all-or-nothing, not graded.** See stage 4: any tank above 4 C is
-  refused by `milkAndBlock` before the graded sale multiplier can apply.
-- The dump notice carries no cents lost (`dairy-operations.ts` lines 693-712)
-  even though `#dumpedMilkLossCents` computes the value (lines 1356-1383).
+`tankDumpNotice({ herdId, isDairy, night, coolerFailure, dumpShare, productUnits, tankTempC })` (~626) returns a notice with `code`:
 
-## Fix
+- `WARM_TANK` when the tank is warm but no cooler event is active (reachable after a failure recovers or on a hot day with a weak cooler);
+- `COOLER_FAILURE` when `coolerFailure` is set;
+- `null` when nothing is at risk.
 
-Make the graded dump the single loss authority: reduce held units by the
-graded share, book exactly that value once, and have the notice report the
-same cents. Delete the flat one-unit default in `resolveNightEmergency` and
-scope any emergency effect to the named herd behind an once-key.
+It is emitted from `finalizeHerdTick` (`livestock-tick.ts` ~612) on Night and re-projected as an observation alert (`observe-alerts.ts` ~2154, "Same authority as the Night tick").
 
-## Verdict
+## What each consumer does with `dumpShare`
 
-**Partially functional**: the 9 C full dump works; the graded share is a
-production haircut, not a dump, and the emergency tool double-books.
+| Consumer | Behaviour |
+|---|---|
+| Night production (`livestock-tick-helpers.ts#productUnitsPerHead`) | `dailyMilk × (1 - dumpShare)`; **0** at `dumpShare >= 1` |
+| Night dump (`livestock-tick.ts` ~631) | on `dumpShare >= 1`: post `Dumped bulk milk loss` debit `losses` / credit `livestock_sales` via `dumpedMilkLossCents(heldUnits)` and set `productUnits: 0` |
+| `collect` (`registry-livestock.ts#collectLivestock`) | `milkAndBlock` uses `tankCoolingOk` (≤ 4 °C): anything above 4 dumps the **entire** `stockUnits` with `COOLER_FAILURE` and no ledger entry (F4) |
+| `sell_product` (`registry-livestock-sales.ts#sellLivestockProduct`) | `dumpShare >= 1` → refuse `COOLER_FAILURE`; otherwise `revenue × (1 - dumpShare)` plus `milkSpoilageShare(tankTempC, 24 × daysUncollected)` |
+| `resolve_night_emergency kind=cooler_failure` (`labor.ts` ~1821) | **uncovered**: posts `dumpedMilkLossCents({productUnits: 1})` per dairy herd and zeroes every dairy herd (F1) |
+
+## What works
+
+- A night-time full dump really removes the milk (`productUnits: 0`) and posts a real cash-neutral `losses`/`livestock_sales` ledger entry (probe: 1,200 units at 9 °C → `losses` debit ≈ 38 ¢/unit × 1,200, no cash movement). Pinned by `tests/unit/entity-readiness/equipment-bulk-milk-tank.test.ts` "a warm night dumps the load and debits losses without touching cash".
+- The graded share is honoured on both production (so milk keeps arriving at 50% as the tank warms) and the sale path (a 6 °C tank sells at 60%).
+- There is no `dump_milk` verb; the dump is automatic and the guide says so (`src/farmbench/tools/livestock/lifecycle-verbs.ts`), so a player cannot dodge the loss.
+- `WARM_TANK` is no longer dead code: it is reachable on hot days with a healthy but under-sized cooler.
+
+## What is broken or misleading
+
+1. **The night-emergency cooler path fabricates and multiplies the loss** (High, F1). An uncovered `resolve_night_emergency kind=cooler_failure` posts a fixed 1-unit loss per dairy herd and then zeroes the entire bucket; probe showed 1,500 units destroyed for 76 cents. It is also not gated on an active `cooler_failure` event, so it can be invoked on any day.
+2. **No action ends an active cooler-failure event** (High, F2). `service_cooler` bought during the event does nothing, and the catalog duration (2 ticks × 3 °C) guarantees 3 → 6 → 9 °C = full dump. Only a precisely-timed `cool_tank` between the ticks can downgrade it.
+3. **Collect turns a graded 4–9 °C tank into an all-or-nothing dump** (Medium, F4). The docs promise a graded partial dump at sale; an agent that calls `collect` at 6 °C loses 100% of the bucket with no `losses` posting.
+4. **`COOLER_FAILURE` notice wording is premature** (Low, F8): the message says "milk dumped" even when `dumpShare === 0` and nothing has been dumped yet.
+5. **Power outages masquerade as cooler failures.** `!powerAvailable(state)` sets `coolerFailure`, so a blackout raises `COOLER_FAILURE` and the notice's enabling tool points at the tank, not power (see F5).
+
+## Verdict for this stage
+
+**Consequential but with a broken side door.** The real warm-tank dump is solid; the night-emergency override is the hazard.
+
+**Evidence:** `source-verified` + `runtime-probed` (seed `1`).
+

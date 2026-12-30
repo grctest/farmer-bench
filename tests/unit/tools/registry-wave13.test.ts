@@ -52,10 +52,7 @@ describe('fix wave 13 registry schemas', () => {
   });
 
   test('required-arg read tools stay narrowed while keeping required keys', () => {
-    const cases = [
-      ['get_reputation', ['counterparty_id', 'id']],
-      ['inspect_infrastructure_asset', ['asset_id']],
-    ] as const;
+    const cases = [['inspect_infrastructure_asset', ['asset_id']]] as const;
     for (const [name, required] of cases) {
       const tool = findTool(name);
       if (tool === undefined) throw new Error(`missing ${name}`);

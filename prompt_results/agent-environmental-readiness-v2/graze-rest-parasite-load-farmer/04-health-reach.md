@@ -1,73 +1,82 @@
-# Stage 4 — Health reach
+# Stage 4 — Health reach (load consumed by the herd tick)
 
-**Question:** does the load change intake, condition or health through the herd tick, or is it
-stored but never consumed?
+**Question:** does the load change intake, condition or health through the
+herd tick, or is it stored but never consumed?
 
-**Verdict: the formerly suspected dead seam is RESOLVED.** The load is read on Night and folded
-into yield, gain, health, a booked realized loss and a mortality share; the resulting health
-reaches NAV.
+**Evidence classes:** `source-verified` + `runtime-probed`
+([probe-health-reach.seed1.out](probes/probe-health-reach.seed1.out))
 
-## Design intent (docs)
+## Verdict: the dead seam is fixed — the load is consumed
 
-- `lat.md/livestock-systems.md#Predation and barn hygiene` — the Night tick raises a
-  `HERD_ATTRITION` notice when predation, heat or **parasites** remove value.
-- `lat.md/livestock-systems.md#Welfare and husbandry` — `drenchEfficacy`, health/welfare and the
-  care-ledger FEC diagnostic.
-- `lat.md/scoring.md#NAV and outcomes#Single-authority valuation adjustments` — terminal herd
-  value rescales opening by surviving head, health and condition, so health reaches value once.
-- Prompt's suspected dead/advisory seam: a load persisted and validated but never read by the
-  herd tick.
+`parasiteLoadForHerd` (`src/farmbench/engine/livestock-husbandry.ts:993`)
+resolves the herd's paddock (`herd.paddockId`, falling back to
+`herd.housingId` when it names a paddock) and turns the persisted load into:
 
-## What works (source-verified)
+| Engine output | Formula (at `load = 0.8`) | Consumed by |
+|---|---|---|
+| `intakeFactor` | `1 - 0.25*load` → `0.8` | `effectiveYieldMultiplier`, `gainMultiplier`, `parasiteLossCents` |
+| `healthPenaltyPerDay` | `load * 0.3` → `0.24` | `dHealth` → `adjustedHealthPct` |
+| `fecTargetEpg` | `load * 1500` → `1200` | `PADDOCK_PARASITE_LOAD` notice + `HERD_ATTRITION` message |
+| `mortality` term | `load * PARASITE_CONSEQUENCE_MORTALITY_SHARE` (0.0001) | `dMortality` |
 
-- `src/farmbench/engine/livestock-husbandry.ts#989-1022` — `parasiteLoadForHerd(state, herd)`
-  resolves the herd's paddock and derives:
-  - `intakeFactor = 1 − 0.25 × load` (1018) — up to a 25% intake hit at load 1;
-  - `healthPenaltyPerDay = 0.3 × load` (1019) — up to 0.3 health points/night;
-  - `fecTargetEpg = 1500 × load` (1020) — an advisory target shown in the notice.
-- `src/farmbench/engine/livestock-tick.ts#874` — `advanceHerdForTick` calls it every tick.
-  Consumption is real, not a notice:
-  - **Yield / gain** — `parasite.intakeFactor` multiplies `effectiveYieldMultiplier` (915-922)
-    and `effectiveDiscipline.gainMultiplier` (931-940); it is the production path, so a heavy
-    load directly cuts output.
-  - **Health** — `dHealth = discipline.healthPenalty + parasite.healthPenaltyPerDay` on Night
-    (946-948) and is written into `healthPct`.
-  - **Realized loss** — `parasiteLossCents = (1 − intakeFactor) × valuePerHead × head ×
-    REALIZED_LOSS_DAILY_VALUE_SHARE` on Night (901-908), summed into `realizedLossCents` (909-910)
-    and published as `HERD_ATTRITION` with an enabling tool (950-963).
-  - **Mortality** — `consequenceMortality = parasite.load × PARASITE_CONSEQUENCE_MORTALITY_SHARE`
-    (978-984; constant `0.0001` at 157) adds a nightly mortality share.
-  - **Notice** — `PADDOCK_PARASITE_LOAD` fires when `load >= 0.3` (965-977) with the FEC target.
-- `src/farmbench/engine/scoring.ts#569-754` — `environmentalQualityBreakdown` computes
-  `herdConditionCents += livestockNavValueCents(herd, openingHerd) - herd.valueCents` (670-678).
-- `src/farmbench/engine/zone-observability.ts#321-360` — `livestockNavValueCents` rescales opening
-  book value by `healthRatio` and `conditionRatio` (both bounded), so the health penalty and any
-  mortality/condition drift move NAV exactly once.
-- `src/farmbench/tools/registry/foundation.ts#405-408, 560-569` — `get_herd_status` reports
-  drench resistance and raises a `DRENCH_RESISTANCE` alert, giving an animal-side feedback read.
+`src/farmbench/engine/livestock-tick.ts` reads `parasiteLoadForHerd` at line
+876 and uses it in:
 
-## Broken / missing for an AI agent
+- intake/gain/yield multipliers (lines 916–948),
+- `dHealth = discipline.healthPenalty + parasite.healthPenaltyPerDay` (line 949),
+- `parasiteLossCents` (line 903) inside `realizedLossCents` (line 912),
+- `consequenceMortality` (line 982),
+- the `PADDOCK_PARASITE_LOAD` notice on load `>= 0.3` (line 967) and the
+  `HERD_ATTRITION` notice (line 955).
 
-- The FEC target (`fecTargetEpg`) is derived and published in the notice but is **not** what the
-  FEC test measures (see `05-profit.md`, F2) — the diagnostic cannot confirm the load the tick
-  is penalizing.
-- The derived `intakeFactor`/`healthPenaltyPerDay` are not on the agent-facing observation or a
-  read tool (`01-orientation.md`); an agent sees the consequences only after they settle.
-- The `PADDOCK_PARASITE_LOAD` notice lacks a structured `enablingTool` (965-977), unlike
-  `HERD_ATTRITION` (961-963).
-- `conditionScore` drift from parasites is not separately modelled here: the health hit reaches
-  NAV through `healthRatio`, while `conditionRatio` is only moved by other systems. That is a
-  design choice, not a dead seam, but the prompt's "condition" hook is only partially exercised.
+### Runtime confirmation
 
-## Fix (exact file/symbol)
+From a real `move_herd` → `graze_paddock(days: 7)` production path
+(`load 0.35`), one real night tick through `createLivestockSystem`:
 
-1. `src/farmbench/engine/livestock-tick.ts` (`PADDOCK_PARASITE_LOAD`, 965-977) — add
-   `enablingTool: 'manage_livestock action=drench'`; add `intakeFactor`/`healthPenaltyPerDay` to
-   the notice data for agent legibility.
-2. `src/farmbench/engine/observe-views.ts#paddockCleanReadout` — surface the per-herd derived
-   factors (see `01-orientation.md` fix 4).
-3. Keep `parasiteLoadForHerd` as the single authority; any future condition-score debit should be
-   applied here or in `advanceHerdForTick`, not duplicated in a tool.
+```json
+"reachable": {"paddockLoad": 0.35, "intakeFactor": 0.913, "healthPenaltyPerDay": 0.11, "fecTargetEpg": 525},
+"reachableAfterNightTick": {
+  "healthPct": 99.89, "realizedLossCents": 870,
+  "parasiteNotice": "H-002 paddock P-1 parasite load 0.35: FEC target ~525 epg, then manage_livestock action=drench"
+}
+```
 
-**Status:** health reach is live and source-verified; the prior "derived but not debited" finding
-is resolved.
+Isolated 0.8-load stress tick against a clean 0.0 control:
+
+| Arm | healthPct | realizedLossCents | conditionScore |
+|---|---|---|---|
+| clean | 100 | 0 | 5 |
+| loaded 0.8 | 99.76 | 2000 | 5 |
+
+`healthDebitPerNight: 0.24`, `loadReachesHealth: true`,
+`loadReachesRealizedLoss: true` (`probe-health-reach.seed1.out`).
+
+A herd with no `paddockId` resolves `paddockId: null, load: 0` — the link is
+strictly the persisted paddock assignment, so a herd can never be affected by
+a paddock it is not standing on.
+
+## What is still missing for an agent
+
+1. **Condition score did not move on a single tick** (`conditionScore` stayed
+   `5` in both the clean and 0.8-loaded one-night arms). Condition moves through
+   `herdSufficiency` on a slower feed-deficit timescale; at a single night the
+   load shows up in health and realized loss but not condition. The lens says
+   "intake, condition or health" — two of the three respond.
+2. **No direct NAV write for load.** `computeNav` has no parasite bucket; the
+   load reaches NAV only indirectly via healthPct (in
+   `livestockNavValueCents`) and via realized loss/head loss. That is the
+   intended chain and it works (Stage 5).
+3. **Drench cannot clear the source.** `drenchEfficacy`
+   (`livestock-husbandry.ts:942`) only changes the herd's INTRA-herd programme
+   (health `+ efficacy*2`, `drenchPlanId`, 48-tick withdrawal); the paddock's
+   `parasiteLoad` is never touched. An agent that follows the notice's advice
+   ("FEC target ~N epg, then manage_livestock action=drench") can never lower
+   the paddock load — only rest and the 0.95 decay can.
+
+## Outcome
+
+**Supported.** The previously-flagged "stored but never consumed" seam is
+live: load reaches intake, health, realized loss, mortality and NAV. The
+remaining gap is on the remedy side (drench ≠ paddock clearance), not the
+consumption side.

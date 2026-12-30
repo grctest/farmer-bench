@@ -1,58 +1,58 @@
-# Stage 1 - Tool exposure
+# 01 — Tool exposure
 
-**Verdict:** WORKS-WITH-GAPS
+## Scope
 
-**Question:** is the observe tool registered, routed by the dispatcher and callable
-from a fixed-seed run?
+Is the observe tool registered, routed by the dispatcher and callable from a
+fixed-seed run (and is the obligations read tool that the deadline rows name
+also live)?
 
-## What works
+## What the docs promise
 
-- `get_observation` is registered in `src/farmbench/tools/registry/observe.ts:312-362`
-  (`observeToolEntries`, order 0, `phase: '*'`, no `available` predicate).
-- It is assembled into the immutable registry by `src/farmbench/tools/registry.ts:134`
-  and sorted by `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (`registry.ts:844-905`).
-- `src/farmbench/tools/registry.ts#availableToolsForState` (`registry.ts:1054-1088`)
-  applies only phase, `available`, prerequisite and livestock gates; `get_observation`
-  has none, so it is admitted in every interactive phase and in reflection.
-- The dispatcher route is `src/farmbench/runner/dispatcher.ts#invokeTool`
-  (`dispatcher.ts:944`) -> `invokeToolCore` (`dispatcher.ts:1084`) -> `findTool`
-  (`registry.ts:1002`). The observation tool is read-only and returns the same state.
-- The provider loop does not even need a tool call: `src/farmbench/providers/prompt.ts#buildDayPrompt`
-  (`prompt.ts:497`) rebuilds `buildObservation` every round (`prompt.ts:523-539`), so
-  the deadline slice is in the prompt by default.
-- `get_upcoming_obligations` is likewise registered at
-  `src/farmbench/tools/registry/finance.ts:1128-1193` (order 26.5, `phase: '*'`) and
-  admitted with no gate.
-- A fixed-seed run is a real public entry: `farmbench run [--seed <value>]` is
-  declared at `src/farmbench/cli.ts:26`, routed by
-  `src/farmbench/cli/commands/run.ts#runRunCommand`, and the scripted driver defaults
-  to the dispatcher path (`src/farmbench/runner/scripted.ts:461-465`). Settings
-  default to a fixed seed (`lat.md/cli-and-operations.md` describes
-  `src/farmbench/settings.ts#resolveSeed` returning `'1'` in fixed mode).
+- `lat.md/tools.md#Observations` — `src/farmbench/engine/observe.ts#buildObservation`
+  projects deadlines (with `Observation.deadlines`) into one `Observation`.
+- `lat.md/tools.md#Tool registry` — the registry declares what exists, the
+  dispatcher decides what is allowed now, and observations decide what the agent
+  sees.
+- `lat.md/finance.md#Obligations, tax, and bankruptcy` — `get_upcoming_obligations`
+  aggregates payables through `upcomingObligationItems` and the same items feed
+  `Observation.cashFlow`.
 
-## What is broken or missing
+## What the code does (source-verified)
 
-- **Documented `get_observation` options are not expressible.** The handler reads
-  `includeProvenanceGapReport` (`observe.ts:323-329`), and `lat.md/providers.md`
-  documents `get_observation({mode:'delta'})` (line 79). The generated provider
-  schema for `get_observation` contains neither `mode` nor
-  `includeProvenanceGapReport`: `readToolArgKeys` (`registry.ts:346-389`) keeps only
-  `READ_ARG_ALLOWLIST` keys and described ids (`registry.ts:304-328`), and the
-  fallback inventory has no entry for them
-  (`src/farmbench/tools/input-schema-fallbacks.json`). Dispatch validation uses the
-  same narrowed closed schema (`registry.ts:882-884`), so a provider call with
-  either argument is a `VALIDATION_ERROR`. Only an invoke-context caller could set
-  the provenance flag, and no caller does.
+- `src/farmbench/tools/registry/observe.ts` — `observeToolEntries` registers
+  `get_observation` at order 0, domain `observe`, phase `*`; it calls
+  `buildObservation(state, ...)` and returns `deadlines` inside the view.
+- `src/farmbench/tools/registry/finance.ts` (tool entry order 26.5) registers
+  `get_upcoming_obligations` at phase `*`, read-only; it returns
+  `upcomingObligationItems(state, requested)` plus `deadlines` via
+  `upcomingNamedDeadlines(state, requested)`.
+- `src/farmbench/tools/registry.ts#TOOL_REGISTRY` is the immutable superset;
+  `providerVisibleTools` hides placeholders, and both tools are non-placeholder.
+- `src/farmbench/runner/dispatcher.ts#invokeTool` is the only route from a
+  provider call to the handler; there is no alternative observe seam.
 
-## Fix
+Live-caller chain:
 
-- Give `get_observation` a hand-written closed schema (or add `mode` and
-  `includeProvenanceGapReport` to `READ_ARG_ALLOWLIST`) so the documented delta and
-  provenance options are reachable, and keep the narrower no-arg default.
+`get_observation` (registry) → `dispatcher.invokeTool` → `observeToolEntries`
+handler → `observe.ts#buildObservation` → `observe-views.ts` deadline assembly →
+`observe-alerts.ts#namedDeadlines` / `obligationDeadline` / `scheduledDeadline`.
 
-## Evidence chain
+## Probe evidence (`--seed 1`)
 
-`observeToolEntries` (`observe.ts:312`) -> `TOOL_REGISTRY` (`registry.ts:844`) ->
-`availableToolsForState` (`registry.ts:1054`) -> `invokeTool` (`dispatcher.ts:944`)
--> `buildObservation` (`observe.ts:4013`) -> `Observation.deadlines`
-(`observe.ts:3433`).
+`probes/probe-01-tool-exposure.seed1.ts` (output `probe-01-tool-exposure.seed1.out`):
+
+- `findTool('get_observation') === true`, `findTool('get_upcoming_obligations') === true`;
+  both are in `providerVisibleTools()`.
+- Dispatched from a fresh seed-1 session:
+  - `get_observation` → `ok: true`, `code: "OK"`, `deadlines` is an array with 7
+    rows on day 1.
+  - `get_upcoming_obligations` → `ok: true`, `code: "OK"`, returning the expected
+    keys (`items`, `totalCents`, `overdueCents`, `horizonDays`, `deadlines`,
+    `planningDeadlines`, ...).
+
+## Verdict
+
+**Pass.** Both tools are exposed, provider-visible, phase-`*`, and callable
+through the dispatcher from a fixed-seed run. The deadline slice is genuinely
+observable state, not an operator-only view.
+

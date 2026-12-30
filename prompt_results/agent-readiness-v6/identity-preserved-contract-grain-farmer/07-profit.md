@@ -1,38 +1,49 @@
-# Stage 7 — Profit, terminal state and scoring
+# Stage 7 — Profit
 
-**Run context:** seed = not re-probed; rulesetId = not re-probed; opening scenario id = not re-probed; horizon = 365 days. Source-only audit; no runtime claim.
+**Verdict: Not verifiable (runtime) / Not viable on the specialty-contract path (source-derived).** No fixed-seed 365-day dispatcher run was authorised or performed, so no realised profit is claimed. Source arithmetic shows the contract price is positive at catalog yields only if the contract settles, and it is reduced by a 0.8 fallback that the signed specialty contract does not clear, while the raw cleanout gate prevents settlement entirely.
 
-**Stage verdict: Technical support — fully functional (static); Economics — Not verifiable.** Terminal scoring and invariants are wired, but no fixed-seed contract-grain season was run and no committed persona artifact establishes a positive net after seed, nitrogen, isolation, cleanout, compliance, storage and delivery costs.
+Evidence provenance: seed `static-audit-2026-12-28`, rulesetId `realism_v1`, opening scenario canonical default (`configId: standard`), 365-day horizon. No runtime probe.
 
 ## Evidence matrix
 
-| Claim | Class | Source evidence | Gate |
-|---|---|---|---|
-| NAV computed from ledger/inventory/assets at terminal | source-verified | `src/farmbench/engine/scoring.ts:1032` `computeNav`, `:1291` `scoreFarmRun`, `:1348` `profitCents = terminal.total - opening.total` | Settled |
-| Scoring policy pinned | source-verified | `scoring.ts:1122` `SCORING_POLICY_HASH` (farmbench-scoring-v3, both haircut tables, outcome→basis rule) | Settled |
-| Cash reconciliation invariant | source-verified | `state/invariants.ts#assertStateInvariants` and ledger account-balance helpers; specialty settlement recomputes cash via `accountBalanceCents` (`markets-specialty.ts:1806`) | Settled |
-| Signed-specialty contract seam validated | source-verified | `invariants-extra.ts:3278-3289` rejects duplicate contract ids | Durable |
-| Identity evidence survives tick/year rollover | source-verified | identity lives on field/inventory seams; harvest summaries retain four crop years (`crops.md:62-70`); no year-rollover code clears `signedSpecialityContracts` or `lot.specialtyIdentity` | Durable |
-| Horizon enforced at dispatcher | source-verified | `dispatcher.ts:1397-1425` (`end_phase` horizon hold), `:1453-1473` (`advance_one_day` horizon rejection), `clampSleepToHorizon` (`tools.md:23`) | Executed |
-| Second conforming/failed-lot cycle mechanically available | source-verified | `sign_specialty_contract` creates a fresh id per day/programme (`markets-specialty.ts:489`), `settle_specialty_contract` consumes one lot and marks `settledLotIds` (`:1880-1889`); failed lots retain their id on `IDENTITY_GATES_FAILED` (`:1213-1226`) | Effective |
-| Committed artifacts exist but are not persona evidence | committed-artifact | `docs/reference/scripted-year-baseline.json` (generic lens deltas), CHANGELOG v6 notes that profitability floors and persona economics require external data / product decisions; none targets the malting/IP contract tree | Not verifiable |
-| No runtime probe performed | source-only | Operator forbade test commands; no dispatcher session created; no LLM/provider call | Not re-probed |
+| Check | Source | Value / outcome |
+|---|---|---|
+| Barley catalog price | `src/farmbench/catalog/data/crops/barley.json` | 450 c/bu feed bid reference |
+| Barley yield ceiling | same | 95 bu/ac (provenance: `usda_nass`, confidence low) |
+| Malting contract premium | `market-sale-paths.ts#MALTING_PREMIUM_CENTS_PER_BU`; `specialty-contracts.ts` | +150 c/bu |
+| Seed spec/price | `products`: `seed-barley` | 90 lb/ac × 50 c/lb = 4,500 c/ac ($45/ac) |
+| Nitrogen reference | `barley.json`: 80 lb/ac; `fertilizer-n`: 55 c/lb | 4,400 c/ac ($44/ac) |
+| Cleanout cost | `cleanSprayer`: `CLEANOUT_COST_CENTS` 4,000; `clean_implement`: 2,500 | unreachable for grain identity (F25-02) |
+| Fallback haircut | `timing-curves.ts#CONTRACT_FALLBACK_FACTOR` 0.8; `hasOpenContractForCrop` only forward contracts | malting base drops 450 → 360 c/bu — F25-06 |
+| Settlement gates | `specialtyIdentityGates` | `IDENTITY_GATES_FAILED` on cleanout for every grain programme |
+| NAV / scoring | `scoring.ts#computeNav` (1141), `#scoreFarmRun` (1408), `scoring.ts` `SCORING_POLICY_HASH` | inventory and cash included; no specialty-specific haircut |
+| Second cycle | same seams | all per-year stamps reset by year; the same cleanout defect repeats every year |
+| Terminal invariants | `state/invariants.ts#assertStateInvariants`; `invariants-extra.ts` specialty contract validation | contract/inventory/ledger invariants are valid; no crash path found |
 
-## Economics arithmetic the source does and does not support
+## Source-derived economics (illustration, not a run result)
 
-- **Reachable premium (source-verified):** malting barley in-spec pays `market + MALTING_PREMIUM_CENTS_PER_BU (150)`; out-of-spec pays `market - MALTING_FEED_DISCOUNT_CENTS_PER_BU (40)` then a clamped caller discount (`markets-specialty.ts:1525-1548`, `market-sale-paths.ts:721-723`). IP programmes pay `quantityBu × premiumCentsPerBu` over the market price, capped at 500 c/bu (`specialty-contracts.ts:227-238,1045-1055`, `markets-specialty.ts:1354-1380`).
-- **Reachable costs (source-verified):** seed deposit/price and refuge, staged N via `fertilise_field`, cleanout time (`cleanoutHoursRequired` = 2 h/machine + 1 h/bin, `specialty-contracts.ts:241-252`), certification/insurance/compliance fees, storage and delivery/freight (`lat.md/marketing-channels.md:71-77`, `lat.md/machinery-labor.md:23-35`).
-- **Not provable source-only:** whether the premium exceeds those costs for a conforming 365-day contract year. The engine exposes the constants and the wiring; the net depends on seeded weather/market draws, realized yield, grade acceptance and timing, none of which were re-probed. A source-derived impossibility of the kind "bearing period exceeds horizon" does **not** apply to spring barley here (`harvestHorizonDaysForCrop('barley')` is within 365; the 730-day case is winter wheat, out of persona scope).
+At catalog ceiling and 100% of base price, 40 opening acres (`F-001`):
 
-## Complete trace
+- Gross base: 95 bu/ac × 450 c/bu = 42,750 c/ac ($427.50/ac).
+- Malting premium: 95 × 150 = 14,250 c/ac ($142.50/ac). Gross at contract = $570/ac.
+- Seed: $45/ac; N: $44/ac; bare input cost $89/ac.
+- With the F25-06 fallback (no forward contract): base revenue 95 × 360 = $342/ac, plus premium = $484.50/ac — an $85.50/ac reduction vs the contracted price (~15%).
+- Extra cleanout/compliance/storage/delivery costs (`cleanSprayer` at least 4,000 c per machine, truck/trailer cleanout 5,000 c, hauling/handling, storage shrink) are additive and not included above.
+- On 40 acres, the F25-06 haircut alone is about $3,420 at ceiling yield; at realistic yield and after harvest-quality factors (`settledValueFactor`), the margin is thin or negative even before the $0 premium from F25-02.
 
-- **Public tools/actions + schema.** No dedicated "profit" mutation; terminal state is reached through clock tools `end_phase`/`end_day`/`reflect` (`registry/clock.ts#clockToolEntries`, orders 78/79/80) and the dispatcher-owned `advance_one_day`/`rest_until_fit`. `get_profit_levers` and `get_nav_breakdown` are read-only.
-- **Registration/availability.** Clock tools are registered once; `reflect` is phase `R`; the dispatcher admits only memory, clock and read-only tools in reflection (`lat.md/tools.md:15`).
-- **Handler → engine mutation.** Clock handlers return previews; `invokeToolCore` owns the real transition and horizon clamps. Settlement handlers post cash/inventory; Night systems settle delivery misses, storage shrink and co-storage risk.
-- **Scheduler/Night caller.** `createMarketSystem` runs Night delivery-window misses and limit fills; `createSchedulerSystem` runs the scheduler and posts work-order costs; `buildObservation` rebuilds per round.
-- **Persisted state/invariants.** Ledger/journal, `finance.cashCents`, inventory lots with identity, signed contracts with `settledLotIds`, harvest summaries; invariants validate finite bounds, cash reconciliation and duplicate ids.
-- **Observation/alert.** Deadlines (including specialty deliveries), opportunities (`specialty_sale`), NAV breakdown; `get_nav_breakdown` is phase `*`.
-- **Ledger/NAV settlement.** `scoreFarmRun` produces terminal NAV and `profitCents`; `parsePersistedScore` requires safe-integer totals and `profitCents` reconciliation (`lat.md/provenance-integrity.md:23`).
-- **Exact source symbols.** `computeNav`, `scoreFarmRun`, `SCORING_POLICY_HASH`, `assertStateInvariants`, `assertSpecialtyContractState` (in `invariants-extra.ts` at 3278), `invokeToolCore`, `clampSleepToHorizon`, `buildObservation`.
+## Conclusions
 
-**Bottom line.** Technical loop is wired end to end in source; persona economics are explicitly **not verified** by this audit. Per prompt §2, neither seed-1 nor generic reference profitability is treated as evidence for this contract-grain persona.
+1. **Technical support vs economics.** The F25-02 cleanout defect is a technical loop failure, not an economic result: it prevents the specialty contract from paying at all. F25-06 is a separate, real economic deduction applied to whichever channel settles malting barley without a forward contract.
+2. **Contract premium is not earned on the contract path.** With the classification gates failing, the only live malting-barley exits are:
+   - `settle_elevator`, which pays the grade-derived 150 c/bu premium with no specialty contract (F25-05), and
+   - generic spot/direct sales, which pay grade-adjusted market without the identity premium.
+   Neither is the persona's intended contract outcome.
+3. **Second cycle.** A second season cannot fix the prior-year `SPEC-DELIVERY-*` orphan (F25-12) or the permanently unsatisfiable cleanout gate; the same failure repeats. Contracts from prior years remain `signed` and appear in `namedDeadlines`.
+4. **Terminal invariants/scoring.** Invariant validation will accept the state after settlement/consumption; NAV includes leftover inventory and cash. No harness crash path was found from the specialty seams (the dispatcher catches handler exceptions and classifies them), but no runtime run was executed to prove terminal outcomes.
+5. **No seed claim.** Per prompt, seed 1 and generic reference-farm profitability are not taken as proof for this persona; a fixed-seed 365-day dispatcher probe with operator authorisation would be required to claim realised profit or loss.
+
+## Findings identified in this stage
+
+- F25-02, F25-03, F25-05 and F25-06 drive the negative economic result.
+- F25-15 (malting branch `settlementCents` is the pre-malting `amount`) is an observability trap for an agent reconciling the response with the ledger.
+

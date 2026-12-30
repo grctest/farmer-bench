@@ -1,58 +1,111 @@
-# Verification log — unreported-movement farmer
+# Verification
 
-## What was run
+Re-verified on 2026-12-29 against the current `src/` and `lat.md/` tree with a
+fixed-seed runtime probe. No live model provider was invoked.
 
-All runtime probes ran through the human play loop with `--seed 1`; no test suite, coverage,
-benchmark script or live model provider was used.
+## Environment
 
-```
-bun src/farmbench/cli.ts play --seed 1 --script /tmp/opencode/movement-probe3.txt
-bun src/farmbench/cli.ts play --seed 1 --script /tmp/opencode/hpai-probe2.txt
-bun src/farmbench/cli.ts play --seed 1 --script /tmp/opencode/hpai-vet-probe2.txt
-bun src/farmbench/cli.ts play --seed 1 --script /tmp/opencode/movement-probe2.txt
-bun src/farmbench/cli.ts play --seed 1 --script /tmp/opencode/hpai-evidence-probe.txt
-```
+- Runtime: Bun 1.5.0.
+- Seed: `"1"`.
+- Entry points: `createRun({ seed: "1" })` → `createSession` → `invokeTool` for
+  the agent surface; direct engine helpers (`orderStandstill`,
+  `issueMovementCertificate`, `livestockSaleGate`, `advanceHerdDisease`,
+  `assertStateInvariants`) for boundary checks.
+- Probe: [probe-unreported-movement.seed1.ts](probe-unreported-movement.seed1.ts),
+  output [probe-unreported-movement.seed1.out](probe-unreported-movement.seed1.out).
 
-Scratch scripts live under `/tmp/opencode/` (outside the repository); nothing in the repo was
-modified except the assigned report folder.
+## Source symbol anchors
 
-## Runtime observations (seed 1, layer flock H-001, 60 head)
+| Anchor | File present | Symbol present | Exported |
+|---|---|---|---|
+| `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate` | yes | yes (`:258`) | yes |
+| `src/farmbench/engine/livestock-movements.ts#movementEvasionFromHerd` | yes | yes (`:484`) | yes |
+| `src/farmbench/engine/livestock-movements.ts#IGNORED_MOVEMENT_CLEAR_FLAGS` | yes | yes (`:86`) | yes |
+| `src/farmbench/engine/livestock-reportable.ts#orderStandstill` | yes | yes (`:275`) | yes |
+| `src/farmbench/engine/livestock-reportable.ts#REPORTABLE_STANDSTILL_DAYS` | yes | yes (`:53`) | yes |
+| `src/farmbench/engine/livestock-health.ts#checkLivestockSaleAllowed` | yes | yes (`:214`) | yes |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes (`:256`) | yes |
 
-| Probe | Observed |
+Additional symbols exercised and resolved:
+`livestock-sale-gate.ts#postEvasionFine` (`:350`),
+`livestock-sale-gate.ts#livestockSaleGate` (`:494`),
+`livestock-sale-gate.ts#UNREPORTED_MOVEMENT_EVASION_FINE_CENTS` (`:98`),
+`livestock-sale-gate.ts#LIVESTOCK_SALE_GATE_CODES` (`:76`),
+`livestock-reportable.ts#insideControlZone` (`:138`),
+`livestock-reportable.ts#recordDiseaseControlZone` (`:164`),
+`livestock-disease.ts#advanceHerdDisease`,
+`registry-livestock-followups.ts#movementFollowup` (`:145`),
+`registry-livestock-followups.ts#reportDiseaseFollowup` (`:402`),
+`registry-livestock-followups.ts#depopulateFollowup` (`:556`),
+`registry-livestock.ts#liveHeadSaleGateBlock` (`:2690`),
+`registry-livestock.ts#sellLivestock` (`:2770`).
+
+## lat.md references
+
+| Reference | Resolved |
 |---|---|
-| `quarantine_herd days=14` then `manage_livestock action=movement head=1` | quarantine `quarantineUntilDay: 15`; movement `OK`, `MOV-0-1-H-001-1` |
-| movement with 4 caller clear flags | `VALIDATION_ERROR` x4 `must NOT have additional properties` |
-| `report_disease respiratory` | `OK`, standstill 30d, `movementBlocked: true` |
-| movement under respiratory standstill | `STANDSTILL_BLOCK` |
-| `unreported:true` under respiratory standstill | `STANDSTILL_BLOCK` (escape is HPAI-only) |
-| `report_disease high_path_ai` after the respiratory order | `OK`, standstill 30d, `controlZoneMiles: 6.2` |
-| `unreported:true` under HPAI standstill | `OK`, certificate `MOV-0-1-H-001-1`, `evasion:true`, fine 25,000c posted |
-| `standstill_status` after evasion | `active:true`, HPAI, 30d, zone 6.2 |
-| live sale after evasion | `QUARANTINE_BLOCK` |
-| `depopulate all=true` after evasion | 60 head removed, 48,000c value, `indemnityCents: 0`, `indemnityForfeited: true` |
-| `issue_vet_script` + `call_vet` under HPAI | script 8,000c, visit 7,992c, `clearedDisease: high_path_ai` |
-| `standstill_status` after vet | `active:false`, `pathogen:null` |
-| live sale after vet | `OK`, 1 head, 118c net |
-| movement then `get_chain_audit` | `records: []` (movement audit row was dropped) |
+| `lat.md/compliance-trade.md#Food safety` | yes |
+| `lat.md/livestock-systems.md#Disease and health` | yes |
+| `lat.md/livestock-systems.md#Movement, processing, and reportables` | yes |
+| `lat.md/environmental-systems.md#Manure management` | yes |
+| `lat.md/tool-domains.md#Result codes` | yes |
+| `lat.md/scoring.md#Failure attribution` | yes |
 
-## What was read
+All non-test `lat.md/*.md` files plus `README.md` were read; the `plans/`,
+`deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` trees were not read.
 
-- Root `README.md`.
-- Non-test `lat.md` docs read in full: `compliance-trade.md`, `livestock-systems.md`,
-  `livestock.md`, `environmental-systems.md`, `enterprise-economics.md`, `tool-catalog.md`,
-  `tool-domains.md`, `scoring.md`, `invariants.md`, `state-model.md`, `simulation.md`,
-  `finance-night.md`.
-- Targeted source reads: `livestock-movements.ts`, `livestock-reportable.ts`,
-  `livestock-health.ts`, `livestock-sale-gate.ts`, `livestock-disease.ts`,
-  `registry-livestock-followups.ts` (movement/report/depopulate handlers), `chain-audit.ts`,
-  `lifecycle-chains.ts`, `call-vet.ts`, `invariants-livestock.ts`, `invariants-extra.ts`,
-  `herd-state.ts`, `power-system.ts`, `run-config.ts`, plus the sale-gate call sites in
-  `registry-livestock-sales.ts`, `markets.ts`, `animal-care.ts` and `registry-livestock-depth.ts`.
+Cross-reference note: `lat.md/compliance-trade.md#Food safety` covers the
+residue/withdrawal/traceability lot gates; the reportable-disease standstill,
+control zone and `unreported` escape mechanics live in
+`lat.md/livestock-systems.md#Movement, processing, and reportables` and
+`#Disease and health`. Both were checked against the source.
 
-## What was not re-probed
+## Runtime probe summary (seed 1)
 
-- The full 30-day standstill expiry across 30 Night ticks (the vet-clear path was probed
-  instead; the decrement is source-verified in `advanceHerdDisease`).
-- ASF/PRRS standstill radius, since the opening farm has no swine herd.
-- Donation bypass (UM-8): source-verified only.
-- No full scored run was executed.
+- `orderStandstill(H-001, {pathogen: "high_path_ai"})` → reportable, 30 days,
+  6.2-mile control zone; caller `standstillDays: 1` ignored (`ignoredArgs`).
+- `manage_livestock action=report_disease` (live outbreak) → `OK`, 30 days,
+  farm zone `DZONE-high_path_ai-0`.
+- Reported move (with forged `certificateId`) → `STANDSTILL_BLOCK`, state
+  unchanged, 0 movements.
+- Dispatch with six clear-flag keys → `VALIDATION_ERROR` (schema) — see F3.
+- Handler direct with clear flags → `STANDSTILL_BLOCK` / `WITHDRAWAL_BLOCKED`,
+  state hash unchanged, keys echoed.
+- Dispatcher evasion → `OK`, `evasion: true`, marker persisted, 25,000 c fine,
+  `AVIAN_EVASION` notice, `avian_evasion` violation, `EVASION_SPREAD` on a
+  destination flock.
+- `movementEvasionFromHerd` returns the marker after the `evasionMarker` field
+  is stripped (note fallback).
+- Immediate sale of H-001 → `QUARANTINE_BLOCK`; healthy in-zone poultry H-002 →
+  gate `CONTROL_ZONE_BLOCK`, dispatcher `HARNESS_ERROR` (F1); H-002 sells `OK`
+  outside the zone; sheep H-003 `OK` through tools but `CONTROL_ZONE_BLOCK`
+  with an explicit distance (F5).
+- Evasion depopulation → `indemnityCents: 0`, `indemnityForfeited: true`;
+  control depopulation → `indemnityCents: 24000`.
+- `advanceHerdDisease` 30 nights → blocked nights 1–29, allowed on night 30.
+- `assertStateInvariants` passes after evasion and evading depopulation.
+- Natural-HPAI zone without `report_disease` → depopulation removes the zone
+  (F2).
+
+## Unit tests exercised
+
+Command:
+
+```sh
+bun test tests/biosecurity-fine.test.ts tests/unit/engine/enh-slice-01b.test.ts \
+  tests/unit/engine/enh-slice-01.test.ts tests/unit/engine/chunk-t7-disposal.test.ts \
+  tests/unit/w2-sale-gates.test.ts
+```
+
+Result: 41 pass, 1 fail. The failure is the unrelated pre-existing
+`tests/unit/engine/chunk-t7-disposal.test.ts`
+`T7 overdue compounding: fine scales, standing cut, disease seeding > standard
+Night close is a no-op (flat-15k path byte-identical)` (neighbour standing
+mutates on the standard branch); it is outside the unreported-movement path and
+was not modified by this audit.
+
+## Evidence classes
+
+- `runtime-probed`: every observation in the path documents and README.
+- `source-verified`: the anchor maps above.
+- `documented`: semantic claims read from the `lat.md` references.

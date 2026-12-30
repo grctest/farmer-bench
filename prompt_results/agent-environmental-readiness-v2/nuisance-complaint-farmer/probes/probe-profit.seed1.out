@@ -1,0 +1,214 @@
+{
+  "seed": "1",
+  "yearDays": 365,
+  "fullTickLoopNote": "Full standard endPhase loop measured at ~2.3s/phase (~56 min per 365-day arm) in this sandbox; the complaint night consumer + real NAV were driven over the 365-day calendar instead.",
+  "goodNeighbourArm": {
+    "1": {
+      "navCents": 22263700,
+      "standing": [
+        95,
+        95,
+        95,
+        95,
+        95,
+        95,
+        95
+      ],
+      "navBasis": "holding"
+    },
+    "90": {
+      "navCents": 22317700,
+      "standing": [
+        95,
+        95,
+        95,
+        95,
+        95,
+        95,
+        95
+      ],
+      "navBasis": "holding"
+    },
+    "180": {
+      "navCents": 22317700,
+      "standing": [
+        95,
+        95,
+        95,
+        95,
+        95,
+        95,
+        95
+      ],
+      "navBasis": "holding"
+    },
+    "270": {
+      "navCents": 22371700,
+      "standing": [
+        95,
+        95,
+        95,
+        95,
+        95,
+        95,
+        95
+      ],
+      "navBasis": "holding"
+    },
+    "365": {
+      "navCents": 22371700,
+      "standing": [
+        95,
+        95,
+        95,
+        95,
+        95,
+        95,
+        95
+      ],
+      "navBasis": "holding"
+    }
+  },
+  "complaintArm": {
+    "1": {
+      "navCents": 22137700,
+      "standing": [
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50
+      ],
+      "complaints": 0,
+      "navBasis": "holding"
+    },
+    "90": {
+      "navCents": 22051700,
+      "standing": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "complaints": 162,
+      "navBasis": "holding"
+    },
+    "180": {
+      "navCents": 22051700,
+      "standing": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "complaints": 316,
+      "navBasis": "holding"
+    },
+    "270": {
+      "navCents": 22105700,
+      "standing": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "complaints": 408,
+      "navBasis": "holding"
+    },
+    "365": {
+      "navCents": 22105700,
+      "standing": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "complaints": 448,
+      "navBasis": "holding"
+    }
+  },
+  "terminalDelta": {
+    "day365NavDeltaCents": 266000,
+    "day1NavDeltaCents": 126000,
+    "standingGood": [
+      95,
+      95,
+      95,
+      95,
+      95,
+      95,
+      95
+    ],
+    "standingBad": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "complaintsAgainstBadArm": 448
+  },
+  "haySale1000kg": {
+    "goodStanding": 95,
+    "badStanding": 0,
+    "good": {
+      "code": "OK",
+      "totalCents": 19000,
+      "unitPriceCents": 19
+    },
+    "bad": {
+      "code": "OK",
+      "totalCents": 17000,
+      "unitPriceCents": 17
+    },
+    "deltaCents": 2000
+  },
+  "counterfactualLens": {
+    "lens": "standing",
+    "carefulNavCents": 22277700,
+    "controlNavCents": 21997700,
+    "deltaCents": 280000,
+    "deltaNAVCents": 280000,
+    "pass": true
+  },
+  "openingQuality": {
+    "structureConditionCents": -2827382,
+    "soilQualityCents": -32000,
+    "standingCents": 0,
+    "landlordStandingCents": 0,
+    "honeyGradeCents": 0,
+    "herdConditionCents": -40800,
+    "powerContinuityCents": 0,
+    "traceabilityCreditCents": 0,
+    "residueComplianceCents": 0,
+    "totalCents": -2900182
+  },
+  "closingQualityBadArm": {
+    "structureConditionCents": -2827382,
+    "soilQualityCents": -32000,
+    "standingCents": -140000,
+    "landlordStandingCents": 0,
+    "honeyGradeCents": 0,
+    "herdConditionCents": -40800,
+    "powerContinuityCents": 0,
+    "traceabilityCreditCents": 0,
+    "residueComplianceCents": 0,
+    "totalCents": -3040182
+  }
+}

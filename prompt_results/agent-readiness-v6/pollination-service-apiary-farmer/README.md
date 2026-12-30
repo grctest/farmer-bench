@@ -1,44 +1,79 @@
-# Audit index — pollination-service apiary (colonies rented out, no honey)
+# Prompt: The pollination-service apiary (colonies rented out, no honey)
 
-Prompt: `prompts/scenario-prompts/100-pollination-service-apiary-farmer.md`
-Audit family: `agent-readiness-v6`
-Method: **source-first** audit of the current `/workspace/farmer-bench/src/farmbench` tree and current design docs. No tests, no dispatcher/model probe, no source modifications.
+Re-derived audit report for `prompts/scenario-prompts/100-pollination-service-apiary-farmer.md`.
+Source review date: **2026-12-28**. No source, test, catalog, configuration or `lat.md/` file was modified.
 
-## Persona and evidence posture (recorded before findings)
+## Fixed audit configuration (for any future re-probe)
 
-| Item | Recorded choice | Basis |
-| --- | --- | --- |
-| Agent persona | AI agent playing a full rented-pollination apiary: establish living colonies, sign one pollination contract per crop year, place/brief them on a blooming field, let the Night settlement earn the fee, never sell honey from reserved colonies | Prompt §2; `lat.md/livestock.md#Apiary` |
-| Fixed seed | `100-pollination-apiary` (string seed recorded for any future fixed-seed evidence; **not** seed 1 assumed profitable) | Prompt §2; no profitability asserted here |
-| Ruleset / detail | `realism_v1`, livestock detail `individual` (single mode; no CLI cell/detail switch) | `lat.md/livestock.md#Herds` → `src/farmbench/engine/run-config.ts#resolveRunConfig` / `#resolveLivestockDetail` |
-| Opening scenario | Canonical standard opening: `apiary: []`, `apiaryContracts` absent → agent must `manage_bees action=establish` (catalog `max_colonies` 30, `hive_value_cents` 25000) before contracting | `src/farmbench/engine/scenario.ts:790`; `src/farmbench/catalog/data/apiary/apiary.json` |
-| Horizon | 365 days, 4 phases/day, 1,460 ticks, one crop year; settlement on Night at/after `contract.endDay` | `lat.md/livestock.md#Apiary`; `src/farmbench/engine/bees.ts#createApiarySystem` |
-| Dispatcher probe | **Skipped** — operator forbids tests and live providers. Runtime behavior **not re-probed**. All conclusions are static file/symbol evidence. | Operator constraint; prompt §2 |
-| Evidence labels | **source-verified** (derived from current source), **committed-artifact** (read-only docs/JSON artifacts), **historical** (prior-report leads), **runtime-probed** (none in this audit) | Prompt §2 |
+| Setting | Recorded value |
+|---|---|
+| Seed | `pollination-service-apiary-audit-2026-12-28` |
+| Ruleset | `realism_v1` (the only supported ruleset; `resolveRunConfig`) |
+| Opening scenario | Default `createRun` standard opening: 10,000,000 cents cash, one 40-acre field `F-001`, no crop stand, `apiary: []`, standard difficulty, full observability, 1 m spatial defaults, individual livestock detail |
+| Horizon | 365 days / 1,460 ticks (one crop year) |
+| Runtime probe | **Not run** — no operator authorization for a fixed-seed dispatcher probe; no `bun test`; no full check chain; no live model provider |
 
-Source docs read first (non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md`): `lat.md/lat.md`, `lat.md/livestock.md`, `lat.md/runner-scripts.md#Stress packs and scenario families`, `lat.md/validity-evidence.md#Coverage and methodology`, `lat.md/tools.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-catalog.md`, plus `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not used to establish current status.
+## Overall verdict
 
-## Verdict
+**Partially functional — the narrow strategy's core revenue loop is blocked.**
 
-**Partially functional.** The contract loop is real and live end-to-end: registry exposure, colony reservation, calibrated fee authority, state-derived bloom yield, once-keyed settlement and invariant validation all have live callers in current source. One **Low** finding remains open (**PS-01**): a calendar-fallback pollination offer (no field stand bloom window) reserves colonies but stamps no `fieldId` on the contract or `apiarySeams`, so delivery cannot be recorded and the contract can only settle the 25% booking-fee share. The two prior High items (F100-01, F100-02) were re-derived from current source and are **resolved**.
+- **Technical support:** contract exposure, colony reservation, bloom-time pollination yield,
+  settlement bookkeeping and contract invariants are live and source-verified. The advertised
+  paid "rent your colonies out for bloom" path is **unreachable** through the public tool surface:
+  every accepted contract binds a farm-owned field and is classified `direction: 'internal'`,
+  which posts no booking deposit and settles no cash (`PS-02`, Critical).
+- **Economic viability:** **not established**. With no reachable paid pollination fee, a
+  no-honey colony-rental season has no service revenue. Fixed-seed 365-day economics were not
+  runtime-probed, and no shipped scenario or driver executes the offer → accept → settle loop.
+- **Stage verdicts:** exposure **fully functional**; reservation **functional with caveats**
+  (`PS-03`, `PS-04`); fee authority **blocked for revenue** (`PS-02`); yield contribution
+  **partially functional** (live for internal crop pollination, cashless); recurrence and
+  invariants **mostly functional** (`PS-03`, `PS-06`).
+- **Prior findings guard:** `F100-01` (revenue direction branch) and `F100-02` (`cancel_contract`
+  routing + refund/seam release) are **resolved in current source** and are not re-reported. The
+  prior `PS-01` calendar-fallback issue is confirmed at its current owner with an updated
+  mechanism (a `fieldId` is now required at acceptance, but no bloom stand is required).
 
-Severity counts: **Critical 0 · High 0 · Medium 0 · Low 1**.
+## Evidence classes
 
-## Stage documents
+- **source-verified** — read directly from current `src/farmbench/...` and `lat.md/...`.
+- **committed-artifact** — not relied on in this pass; the shipped scenario library and
+  docs are treated as design intent, not as proof of current runtime behaviour.
+- **runtime-probed** — none; no dispatcher probe was authorized.
+- **historical** — prior finding IDs are retained only as leads and re-checked in source.
 
-| Stage | File | Classification | Open findings |
-| --- | --- | --- | --- |
-| 1. Contract exposure | [01-contract-exposure.md](01-contract-exposure.md) | Fully functional | — |
-| 2. Colony reservation | [02-colony-reservation.md](02-colony-reservation.md) | Fully functional | — |
-| 3. Fee authority | [03-fee-authority.md](03-fee-authority.md) | Fully functional | — |
-| 4. Yield contribution | [04-yield-contribution.md](04-yield-contribution.md) | Partially functional | PS-01 (Low) |
-| 5. Recurrence and invariants | [05-recurrence-and-invariants.md](05-recurrence-and-invariants.md) | Fully functional | — |
+## Findings at a glance
 
-## Cross-cutting documents
+| ID | Severity | Title | Evidence |
+|---|---|---|---|
+| PS-01 | Low | Calendar-fallback acceptance has no bloom stand; colonies are reserved with no possible delivery | source-verified |
+| PS-02 | Critical | Paid pollination (`rent-out`) is unreachable; every public acceptance is internal and cashless | source-verified |
+| PS-03 | Medium | Cross-year acceptance uses year-scoped reservation and overwrites the single apiary seam, disconnecting an active contract | source-verified |
+| PS-04 | Medium | `manage_bees` `reposition` can rebind a reserved colony's seam to another field mid-contract | source-verified |
+| PS-05 | Low | No shipped scenario or driver exercises offer → accept → settle; the apiary scenario only inspects | source-verified |
+| PS-06 | Low | `assertApiaryContracts` does not encode one-contract-per-year or require a bound `fieldId` | source-verified |
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, positive and negative regression scenarios, and the "Resolved since prior audit" subsection.
-- [verification.md](verification.md) — evidence matrix roll-up, labeled claims, probe limitations, and the still-open item confirmed at its current symbol owner.
+## Report contents
 
-## Scope guardrails observed
+- [verification.md](verification.md) — method, fixed configuration, symbol and doc verification, limitations.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, positive and negative regressions.
+- [01-contract-exposure.md](01-contract-exposure.md) — `offers`, `accept_contract`, `cancel_contract`, `inspect_contracts`.
+- [02-colony-reservation.md](02-colony-reservation.md) — reservation, seam binding, cancellation and winter loss.
+- [03-fee-authority.md](03-fee-authority.md) — calibrated fee, caller immunity, settlement and the unreachable paid path.
+- [04-yield-contribution.md](04-yield-contribution.md) — bloom pollination factor, honey exclusion and booking-fee fallback.
+- [05-recurrence-and-invariants.md](05-recurrence-and-invariants.md) — year boundary, once-keys and invariant coverage.
 
-Farmer home life, post-death succession, and unrelated tech trees were not audited. Hired labour/contractors are treated only as capacity inputs where a pollination contract directly depends on them (e.g., `beeChoreWorkerAvailable`); labour management is not simulated here. No source, test, catalog, configuration or `lat.md/` file was modified.
+## Method
+
+- Read all non-test Markdown directly under `lat.md/`, plus root `README.md` and `CHANGELOG.md`,
+  with particular attention to `lat.md/livestock.md#Apiary`,
+  `lat.md/livestock.md#Shared apiary gates`, `lat.md/livestock.md#Pollination booking-fee fallback`,
+  `lat.md/runner-scripts.md#Stress packs and scenario families`,
+  `lat.md/validity-evidence.md#Coverage and methodology` and `lat.md/tool-catalog.md`.
+- Started from `TOOL_REGISTRY`, then followed `providerVisibleTools`, `exportToolSchemas`,
+  `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, `invokeTool`, handler,
+  engine mutation, Night settlement, observation, ledger/NAV and invariants.
+- Verified every named symbol in the prompt and the post-remediation notes by file presence,
+  export, callers and live reachability.
+- No runtime probe was run; all material claims are **source-verified** unless noted.
+

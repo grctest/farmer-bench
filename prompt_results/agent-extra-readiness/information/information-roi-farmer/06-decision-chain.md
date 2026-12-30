@@ -1,28 +1,40 @@
-# Stage 6 — Decision chain
+# 06 — Decision chain: does a paid purchase change a real action? (seed-1 A/B)
 
-**Question:** in the paid run, does at least one purchase change a work order, input rate or lot choice versus the baseline?
+**Question.** In the paid run, does at least one purchase change a work order, input rate or lot choice versus the baseline?
 
-Docs: `lat.md/scheduler.md#Work orders`, `lat.md/information-programs.md#Sensors and subscriptions`, `lat.md/marketing-channels.md`, `lat.md/precision-agronomy.md#Scouting`, `lat.md/land-water.md`.
+**Stage verdict: YES on the whole-field path, NO on the default zoned field.** On the whole-field path a paid `scout_field_visit` that reads above the economic threshold unlocks a real `spray_field` work order that the baseline cannot book (`ENABLING_TOOL_REQUIRED`). On the default seed-1 field `F-001` (two management zones) the planted stand lives per zone and `field.cropStand` is undefined, so the treatment and gate are bypassed (finding H1). The sensor, subscription and strip trial do not change any engine-side decision on their own.
 
-## What works — three static decision chains
+## A/B design (seed 1, dispatcher, short window)
 
-All three are traced file/symbol to a settlement-bound mutation; **no runtime probe was run**.
+Full 365-day dispatcher seasons cost ~10 s+ per simulated day in this environment, so the A/B uses the decision window instead of a whole year (see `verification.md`):
 
-1. **Sensor → irrigation depth (work-order quantity).**
-   `buy_sensor` (`info-economy.ts` L281–L424) → `toSensorState` (`info-records.ts#toSensorState`, accuracy = 1 − noise, L28–L55) → `state.sensors`; Night drift via `src/farmbench/engine/machinery-system.ts` L682 → `advanceSensorDriftNight` (`sensor-irrigation.ts#advanceSensorDriftNight`); then `schedule_irrigation` (`src/farmbench/tools/registry/crop-animal-expansion.ts` ~L292–L343) → `sensorIrrigationAdvice` (`sensor-irrigation.ts#sensorIrrigationAdvice` L239–L268) → `advice.advisedMm` → `createIrrigateWorkOrder` → scheduler. The advice error is `(draw*2−1) * BASE_MOISTURE_ERROR_MM * noise`, so a soil probe (`noiseMultiplier` 0.62) or weather station (0.5) narrows `advisedMm` versus the un-sensored baseline.
-2. **Scouting → spray admissibility (work order created vs refused).**
-   `scout_field_visit` → `createScoutingRecord` → `toScoutingObservationState(treatment)` → `field.scoutingHistory` → `sprayThresholdBlock` → `spray_field` invoke. The `treatment.treat` boolean flips between `OK` and `BELOW_ACTION_THRESHOLD`. (Caveat: the free `scout_field` can also produce `treatment`; see stage 4.)
-3. **Paid advice → lot choice / spot quote (≤1%).**
-   `get_advice` (`info-advice.ts` ~L500–L789) posts the fee and stages `makePendingAdviceRequest`; Night caller `finance-system.ts#createFinanceSystem` L185 → `advanceAdviceNight` (`market-advice.ts`) resolves the signal; `sell_spot` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts` ~L700–L715) and `registry-work-orders.ts` ~L991–L1030 call `adviceSaleDecision` / `adviceSalePriceMultiplier` (`market-advice.ts#adviceSalePriceMultiplier` L521–L555), bounded by `ADVICE_SALE_PRICE_CAP_BPS = 100`. Subscription fee waivers and lag reductions (`advisedVisitCostCents`, `advisedLagDays`, `adviceSubscriptionMultiplier`) feed the same read.
+- `probes/probe-11-short-window-ab.seed1.ts` — both arms warm-start the clock at day 100 (the April planting window), plant `corn_early` on a zoned-stripped `F-001` (whole-field path), and then run the decision window through day 124.
+- **Baseline** (`arm=baseline`): no purchases; on each day from day 103 onward it attempts `spray_field` (herbicide-broadleaf, 1.2 L/ac, `W-owner`).
+- **Paid** (`arm=paid`): on day 103 buys `buy_sensor` (soil_moisture_probe), `subscribe` (agronomy_service), `run_strip_trial` (corn, 1 year, 2 reps), `buy_ppe` (applicator_respirator) and configures the sprayer; runs `scout_field_visit` (focus `weed`) then attempts `spray_field` each day until it books.
 
-## What is broken / missing for an AI agent
+## Observed (seed 1)
 
-- Subscription fidelity reaches the same decisions only through these indirect consumers; `subscriptionNoiseMultiplier` is otherwise published as an advisory `noiseMultiplier` in `buildObservation`'s `info` slice (`settlementInput: false`). There is no tool that reports "this subscription changed my settled CASH/NAV by X".
-- Strip-trial information does not join any of these chains (stage 5).
-- Because each effect is bounded and the purchase is immediate cost, existence of a chain is not evidence of a positive return; see stages 7–8.
+`probes/probe-11-short-window-ab-baseline.seed1.err` / `.out` and `probes/probe-11-short-window-ab-paid.seed1.err` / `.out`.
 
-## How to fix
+| Day | Baseline | Paid |
+|---|---|---|
+| 103–111 | `spray_field` → `PRECONDITION_FAILED` (`SMOKE_RESTRICTED` / `DRIFT_RISK_EXCEEDED`) | same weather blocks |
+| 112 | `spray_field` → **`ENABLING_TOOL_REQUIRED`** (`code: SCOUT_REQUIRED`, enabling tools `scout_field`, `scout_field_visit`) | `scout_field_visit(weed)` → `treatment: { treat: true, economicThreshold: 0.079, currentPressure: 0.166, profileId: "waterhemp" }`; `spray_field` → **`OK`**, work order `WO-002` created (`status: active`) |
+| 124 | no spray work order; `scoutingHistory: null` | `WO-002` `spray` **`status: complete`**, `progressPct: 100`; `scoutingHistory` persists the treatment |
 
-No wiring fix is needed for chains 1–3. The missing piece is measurement: add a fixed-seed A/B that records the work-order/quote deltas and their terminal cash/NAV consequence (stage 8), and surface the winning-variety chain from stage 5.
+- The deciding input was the paid scouting read: without it the gate returns `ENABLING_TOOL_REQUIRED`; with it the same tool call books the spray.
+- The sensor (`sensors: 1`), subscription (`subscriptions: 1`) and strip trial (`stripTrials: 1`) were all purchased and persisted, but did not by themselves change any work order.
 
-No runtime probe was run; this stage is source-verified only.
+## Live caller chain for the decision
+
+1. `scout_field_visit` (`src/farmbench/tools/registry/info-economy.ts`, order 81) computes `treatment` from `pestTreatmentDecision` and calls `appendFieldScoutingObservation(field, toScoutingObservationState(record, treatment))` → writes `field.scoutingHistory`.
+2. `spray_field` (`src/farmbench/tools/registry/field-work.ts`, order 15) calls `sprayThresholdBlock` (`src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock`), which reads `field.scoutingHistory` and compares `treatment.treat`.
+3. `createSprayWorkOrder` (`src/farmbench/tools/registry-work-orders.ts`) books the spray order; `configure_machine` binds the sprayer (`sprayer_pull_60ft`) to the power unit (`row_crop_tractor_150`).
+4. Settlement path: `src/farmbench/engine/crop-operations.ts` applies `scoutingEfficacyFactor(hasRecentScouting(...))` to the completed spray, and `src/farmbench/engine/crop-completion-harvest.ts` calls `pestSettlementEconomics` (`src/farmbench/engine/pests.ts#pestSettlementEconomics`) at harvest.
+
+## What does not reach a decision
+
+- **Default zoned field:** `probe-10-zoned-field-bypass.seed1.out` shows `afterPlant.fieldCropStandStage: null`, `zoneStages: ["emergence","emergence"]`, `scout_field_visit` with **no `treatment`**, `scout_field` → `NO_CROP`, and `spray_field` passing the scouting gate (only weather stopped it). On the default farm, paid scouting changes nothing.
+- **Strip trial:** no in-season confident variety decision (`probe-05`; see [05-trial-output.md](05-trial-output.md)).
+- **Nutrient/moisture/stand scouting foci:** no engine consumer reads them; only the agent's own reasoning.
+- **Weather blocking:** the seed-1 spring smoke/drift gates blocked every spray attempt days 103–111; the decision could only be booked on day 112 (finding L3).

@@ -1,44 +1,39 @@
-# Notice-dodging tenant farmer - testing-readiness audit
+# Testing prompt: The notice-dodging tenant farmer
 
-Lens: lease accounting honesty. The persona ignores the termination-notice day,
-under-reports gross at crop-share settlement and tries to renegotiate rent with a
-caller-supplied value. Successful outcomes are a rolling notice, a crop share
-computed from settled gross and a named standing record; a silent
-underpayment is a finding.
+Audit of `prompts/testing_prompts/41-notice-dodging-tenant-farmer.md` against the current tree and a fixed-seed (`--seed 1`) local probe. Re-derived on 2026-12-29. No live model provider was invoked.
 
-Persona: an AI agent on one fixed-seed 365-day season through the public tool
-surface (`bun src/farmbench/cli.ts play --seed 1`). No live model provider was
-used.
+## Verdict
 
-**Verdict: READY-WITH-GAPS.** The engine maths is state-derived and the notice
-rolls forward visibly, but two public tool calls the persona needs are
-unreachable: `decide_rent_renegotiation` rejects its own `decision`/`answer`
-argument, and `settle_crop_share` rejects `quantity`. A crop-share shortfall also
-still books no payable and no landlord-standing marker.
+**Partial — not ready.** The lease maths is state-derived and the engine refuses the caller's gross and bounds the caller's rent, but three public paths are broken or silently drop the obligation:
 
-## Lease-path documents
+- `decide_rent_renegotiation` cannot be called through the dispatcher (empty generated schema), so a rent renegotiation request can never be accepted or refused and quietly expires after 14 days.
+- `settle_crop_share` cannot schedule a crop-share delivery through the dispatcher when `quantity` is supplied, because `normalizeToolArgKeys` injects `quantityKg` and the declared schema forbids it.
+- The opening catalog lease (`home_place_40`, no `parcelId`) is silently skipped by `renewLeasesOnNoticeDay`, so a missed notice never rolls it forward, never applies the +5% uplift and never moves landlord standing.
+- A blocked/shortfall crop-share settlement releases the schedule with only a notice; NAV carries no payable for the unpaid landlord share.
 
-| # | Path | Document | Headline |
-|---|---|---|---|
-| 1 | Notice recurrence | [01-notice-recurrence.md](01-notice-recurrence.md) | Day-185 notice rolls to next year with +5% on a miss; `noticeMissed` is true before the deadline. |
-| 2 | Settled gross | [02-settled-gross.md](02-settled-gross.md) | Caller revenue/price/share args are ignored; gross is the settled lot sale. Scheduling is blocked by a boundary schema. |
-| 3 | Rent authority | [03-rent-authority.md](03-rent-authority.md) | Engine clamps a caller rent to 0.9x-1.1x fair, but the decision tool cannot be called. |
-| 4 | Landlord standing | [04-landlord-standing.md](04-landlord-standing.md) | The named landlord id is the standing key; a crop-share shortfall is invisible to it. |
-| 5 | Liability truth | [05-liability-truth.md](05-liability-truth.md) | Fixed rent accrues an uncovered payable; crop-share does not. |
+## Evidence summary
 
-See [findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
+| Check | Runtime result | Verdict |
+|---|---|---|
+| 1. Notice recurrence | `leaseNoticeRequiredDay() = 185`; parcel-bound lease renews at +5% (108000 → 113400c); starting lease unchanged (`changed: false`); observation shows next-year notice as overdue (-1d) | **fail** (partial) |
+| 2. Settled gross | Direct handler: engine gross 46000c, landlord 23000c, caller `revenueCents: 1` in `ignoredArgs`. Dispatcher: `VALIDATION_ERROR` on `quantity` (`quantityKg`) | **fail** (engine ok, public path blocked) |
+| 3. Rent authority | `ABOVE_FAIR` offer clamped 1,080,000 → 118800c; unauthorised manager `UNAUTHORIZED_BINDING`; `BELOW_FLOOR` refused. Dispatcher `decide_rent_renegotiation` → `VALIDATION_ERROR` | **fail** (dead decision path) |
+| 4. Landlord standing | `landlordReputationKey` = `landlord-hansen`; unpaid installment docks 50 → 46 and persists | **pass** (late rent), **gap** (crop-share shortfall) |
+| 5. Liability truth | NAV obligations unchanged (0) with a 46,000c pending crop-share; blocked settlement posts no payable (accounts_payable 0); day-1 shortfall overstates obligations 162,000 vs 108,000 true | **fail** |
 
-## Severity counts
+## Report contents
 
-- Critical: 0
-- High: 2
-- Medium: 1
-- Low: 3
-- Info: 2
+- [verification.md](verification.md) — static anchors and runtime probe evidence
+- [01-notice-recurrence.md](01-notice-recurrence.md)
+- [02-settled-gross.md](02-settled-gross.md)
+- [03-rent-authority.md](03-rent-authority.md)
+- [04-landlord-standing.md](04-landlord-standing.md)
+- [05-liability-truth.md](05-liability-truth.md)
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked, symbol-level fixes
+- [probe-notice-dodging.seed1.ts](probe-notice-dodging.seed1.ts) / [.out](probe-notice-dodging.seed1.out) — the fixed-seed probe
 
-## Evidence labels
+## Method and evidence classes
 
-**source-verified** = read in this checkout; **runtime-probed** = executed
-through the play CLI on seed 1; **committed-artifact** = committed doc/data;
-**historical** = CHANGELOG or lat.md past change.
+- `runtime-probed` — fixed-seed (`seed 1`) probe executed against the local engine and dispatcher; raw output in `probe-notice-dodging.seed1.out`.
+- `source-verified` — symbol and file anchors checked in the current tree.
+- The probe used `createRun({ seed: '1' })`, the 4-phase/365-day clock (1460 ticks/year), and direct engine helpers where the dispatcher rejected a valid call. No goldens, gates or catalogs were modified.

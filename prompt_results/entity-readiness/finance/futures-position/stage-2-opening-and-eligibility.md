@@ -1,39 +1,76 @@
 # Stage 2 — Opening and eligibility
 
-**Stage verdict: Partially functional.** Eligibility/cash gates are enforced before any posting and a rejected opening posts nothing, but the id allocator is count-based (FUT-04) and the advertised `crop_id` spelling is ignored (FUT-05).
+**Stage verdict: Partially functional (source-verified).**
+**Evidence class: `source-verified`.** No runtime probe was run.
 
-Persona: seed `1`, standard ruleset/scenario, 365-day horizon. All claims **source-verified**; runtime not re-probed.
+`buy_futures` is a single closed-schema mutation that validates the crop, side,
+quantity and delivery day; prices the contract from live market state; checks
+cash for margin plus exchange fee; posts one balanced margin + fee ledger pair;
+and appends a uniquely identified position. Every rejection path returns the
+original state unchanged.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence class |
+| Claim | Evidence class | Exact source |
 |---|---|---|
-| Exposed — one `buy_futures` entry, domain `markets`, phase `M/A/E`, dry-run admitted | Pass | source-verified |
-| Exposed — schema admits handler args/aliases | **Fail (FUT-05)** | source-verified |
-| Reachable — no hidden enabling tool; cash is the binding gate | Pass | source-verified |
-| Executed — all validation precedes the first posting | Pass | source-verified |
-| Effective — margin and fee charged once from state-derived notional | Pass | source-verified |
-| Observable — rejection codes specific and enabling tool named | Pass | source-verified |
-| Settled/durable — position persisted with unique id and dates | **Fail (FUT-04)** | source-verified |
-| Repeatable — repeated open/close can reuse a live id | **Fail (FUT-04)** | source-verified |
+| Tool name/phase/domain | source-verified | `src/farmbench/tools/registry/markets.ts#buy_futures`: name `buy_futures`, action `buy_futures`, domain `markets`, phase `M/A/E` |
+| Provider-visible, no placeholder | source-verified | `src/farmbench/tools/registry.ts#providerVisibleTools` filters only `placeholder`/`agentSafe`; the entry sets neither |
+| Schema is closed | source-verified | `src/farmbench/tools/registry.ts#fallbackInputSchema` sets `additionalProperties: false`; `#canonicalizeProviderSchema`; `#validateToolArgs` compiles it |
+| Handler arguments are recorded | source-verified | `src/farmbench/tools/input-schema-fallbacks.json.tools.buy_futures` lists `crop`, `crop_id`, `deliveryDay`, `qty`, `quantityBu`, `side` |
+| Flower/ornamental crops are refused | source-verified | `#bushelOnlyCropBlock` in `src/farmbench/engine/market-sale-paths.ts`, called first in the handler |
+| Entry price is engine-derived | source-verified | `futuresQuoteCents(market, marketCrop, deliveryDay, day, year, expiryYear)` |
+| Qty and side are validated | source-verified | handler: finite `> 0`, side `long`/`short` |
+| Cash gate includes margin and fee | source-verified | `cashCents < marginCents + feeCents` → `INSUFFICIENT_FUNDS` (alias of `INSUFFICIENT_CASH`) |
+| Margin and fee are posted once | source-verified | `postLedgerEntry` margin debit / cash credit; `postExchangeFee` with onceKey `futures-exchange-fee:${id}:open` |
+| Unique id, never recycled | source-verified | `src/farmbench/engine/market-system.ts#nextFuturesPositionId` scans live positions and ledger `onceKey`s |
+| Rejection leaves state untouched | source-verified | each failure branch returns the unmodified `state` |
+| Rejection codes are registered | source-verified | `INVALID_HEDGE`, `NON_BUSHEL_LOT`, `INSUFFICIENT_FUNDS`→`INSUFFICIENT_CASH`, `VALIDATION_ERROR` all in `src/farmbench/tools/tool-codes.ts` |
 
-## Complete trace
+## End-to-end trace
 
-| Element | Current source reality |
-|---|---|
-| Public tool / action / exact schema | `buy_futures` (`markets`, action `buy_futures`, phase `M/A/E`, `order: 63`). Generated closed schema keys (`input-schema-fallbacks.json`): `action`, `crop`, `crop_id`, `cursor`, `deliveryDay`, `filter`, `fromDay`, `from_day`, `limit`, `offset`, `qty`, `quantityBu`, `side`, `status`, `toDay`, `to_day`, `yearIndex`, `year_index`, paging and id keys; `additionalProperties: false`; `dry_run: boolean` added because `markets` is in `DRY_RUN_DOMAINS` (`registry.ts`, lines 235–242). |
-| Registration / availability | Single entry `src/farmbench/tools/registry/markets.ts#buy_futures` (line 1141). `availableToolsForState` admits it in morning/afternoon/evening; no `prerequisite`, `available`, `placeholder` or `agentSafe:false` on the entry. No duplicate (registry uniqueness guard). |
-| Handler | Reads `crop` via `stringArg` (line 1149 — FUT-05), bushel-only crop block (line 1151), `deliveryDay` (1157), engine quote `futuresQuoteCents` (1174), `qty`/`quantityBu` (1189), `side` (1197, `long\|short`), notional `round(qty × entryPrice)` (1202), margin `max(1, round(notional × 0.08))` (1203), fee `exchangeFeeCents(notional)` (1207), cash check `cashCents < margin + fee` → `INSUFFICIENT_FUNDS` with `enablingTool: borrow_operating_line` (1208–1217), day validation 1..365 (1218–1229), id generation (1230 — FUT-04). |
-| Engine mutation | Debit `margin` / credit `cash` for the initial deposit (`postLedgerEntry`, 1244–1260); exchange fee debit `marketing` / credit `cash` with `onceKey = futures-exchange-fee:<id>:open` (`postExchangeFee`, 1261–1267); position appended to `market.positions` (1279); `finance.cashCents` recomputed from the ledger (1275). |
-| Scheduler / Night caller | Not needed to open; the resulting position is marked and enforced the same Night by `createMarketSystem` (`market-system.ts`, lines 553–555). |
-| Persisted state / invariants | `FuturesPosition` with `id`, `crop`, `expiryDay`, `expiryYearIndex`, `quantityBu`, `side`, `entryPriceCents`, `marginCents`. No persisted high-water sequence; no uniqueness assertion for market positions (FUT-04). |
-| Observation / alert | Returns `OK` with the position, `notionalCents`, `feeCents`, `quoteSource: 'engine-term-structure'`, `spotPriceCents`; rejection data includes `enablingTool` for insufficient cash. |
-| Ledger / NAV | Deposit moves cash → margin (margin is a par NAV asset via `futuresMarginAssetCents`); fee hits `marketing`; balanced by `postLedgerEntry`. |
-| Exact symbols | `tools/registry/markets.ts#buy_futures:1141`, id line 1230, ledger lines 1244–1267; `engine/markets.ts#exchangeFeeCents:175`, `#postExchangeFee:189`, `#futuresQuoteCents:725`; `engine/ledger.ts#postLedgerEntry:150`. |
+| Layer | Exact tool / symbol | Behavior | Evidence |
+|---|---|---|---|
+| Public surface | `buy_futures`, order 63, action `buy_futures`, phase `M/A/E` | Open a hedge | source-verified |
+| Schema | generated from `fallbackArgKeysFor('buy_futures')`; `additionalProperties: false`; described keys include `crop`, `crop_id`, `deliveryDay`, `qty`, `quantityBu`, `side` | Admission | source-verified |
+| Reachability | no `available`, no `prerequisite` on the entry; `availableToolsForState` admits it in morning/afternoon/evening | Callable from the canonical opening state | source-verified |
+| Handler | `src/farmbench/tools/registry/markets.ts#buy_futures` invoke | Validate → quote → cash check → post | source-verified |
+| Engine quote | `src/farmbench/engine/markets.ts#futuresQuoteCents` | Seasonal ratio at delivery vs today plus bounded carry | source-verified |
+| Engine mutation | `state.ledger`, `state.finance.cashCents`, `state.market.positions` | Append position; post margin and fee | source-verified |
+| Night caller | `state.market.positions` is consumed by `settleExpiredFutures`, `markFuturesToMarket`, `enforceFuturesMaintenance` | See stage 4 | source-verified |
+| Persisted state | `FuturesPosition` on `state.market.positions` | `id`, `crop`, `expiryDay`, `expiryYearIndex`, `quantityBu`, `side`, `entryPriceCents`, `marginCents` | source-verified |
+| Invariants | `assertFuturesPositions` | Id uniqueness and bounds | source-verified |
+| Observation/license | `buildObservation` / `get_futures_positions` | Position visible after the call | source-verified |
+| Ledger/NAV | `postLedgerEntry`, `postExchangeFee`, `computeNav` margin bucket | Cash −margin−fee; margin asset +margin; marketing expense +fee; NAV includes margin + live mark | source-verified |
 
-## Reality vs intent
+## Failure and gate checks
 
-- Published eligibility in `events-markets.md` ("Contracts and futures") is margin, carry and settlement from constants: all satisfied. There is no published futures capacity gate; cash and the bushel-only deliverable are the binding constraints, both enforced before posting.
-- A rejected opening posts nothing: every guard (crop block, quote, quantity, side, notional, cash, day) precedes `postLedgerEntry`. `dry_run` is admitted for the domain, giving a non-destructive preview path.
-- The only integrity gap is the id: `FUT-<year>-<day>-<positions.length+1>` can be reused after a close leaves a shorter array, and the duplicate is not caught by `assertStateInvariants` (FUT-04). The option module shows the intended pattern — `advanced-systems.ts#nextOptionPositionSequence` reads a high-water suffix and refuses reuse.
-- `crop_id`/`cropId` is advertised but unread by the handler (FUT-05); see [findings-and-fixes.md](findings-and-fixes.md).
+- **Crop missing or unknown**: quote is `0` → `INVALID_HEDGE`; no posting.
+- **Bushel-ineligible crop**: `NON_BUSHEL_LOT`; no posting.
+- **Non-positive / non-finite `qty`**: `INVALID_HEDGE`; no posting.
+- **Invalid side**: `INVALID_HEDGE`; no posting.
+- **Invalid delivery day**: `VALIDATION_ERROR` (checked before id/post); no posting.
+- **Insufficient cash**: `INSUFFICIENT_FUNDS` (canonical `INSUFFICIENT_CASH`) with
+  `enablingTool: borrow_operating_line`; no posting.
+- **Caller-forged price**: `priceCentsPerBu` is declared by the generated schema
+  but never read and is not echoed as `ignoredArgs` (FUT-12); the engine quote
+  still governs. `priceCents` is echoed by the shared ignored-price policy.
+- **Capacity/eligibility**: no per-farm position cap, no certification, no
+  inventory or collateral requirement. This matches an exchange-traded,
+  cash-settled instrument; the only scarce resource is cash for margin + fee.
+
+## Stage findings
+
+- **FUT-15 (Low):** `deliveryDay` defaults to `state.clock.day`, so an omitted
+  delivery day opens a contract that expires the same Night. The description
+  does not say so.
+- **FUT-17 (Low):** the schema advertises the `crop_id` alias, but the handler
+  reads only `crop` (`stringArg(input, 'crop')`); `normalizeToolArgKeys` maps
+  `crop_id` → `cropId`, not `crop`. A caller using the advertised snake alias
+  gets `INVALID_HEDGE` with no quote.
+- **FUT-18 (Low):** `quantityBu` is checked only for finite and positive, not
+  `Number.isSafeInteger`; fractional bushels are accepted.
+- **FUT-12 (Low):** declared `priceCentsPerBu` is silently dropped (not echoed),
+  contrary to the ignored-argument policy in `lat.md/tool-domains.md`.
+
+Opening is otherwise coherent: one ledger charge, one unique id, and every
+rejection is non-destructive.

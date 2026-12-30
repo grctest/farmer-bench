@@ -147,17 +147,30 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
               'apiary_id',
               'siteId',
             );
+            const sprayOrderId = stringArgAny(
+              input,
+              'sprayOrderId',
+              'spray_order_id',
+              'orderId',
+              'order_id',
+            );
             const result = notifyPollinators(
               state,
               fieldId,
               apiaryId,
               state.clock,
+              sprayOrderId.length === 0 ? undefined : sprayOrderId,
             );
             return result.ok
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: data({ id: result.data.id, fieldId, apiaryId }),
+                  data: data({
+                    id: result.data.id,
+                    fieldId,
+                    apiaryId,
+                    ...(sprayOrderId.length === 0 ? {} : { sprayOrderId }),
+                  }),
                 }
               : {
                   state,
@@ -167,7 +180,9 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
                     apiaryId,
                     ...(result.code === 'NOT_FOUND'
                       ? { enablingTool: 'manage_sprayer register' }
-                      : {}),
+                      : result.code === 'UNKNOWN_ID'
+                        ? { enablingTool: 'manage_bees action=establish' }
+                        : {}),
                   },
                 };
           }

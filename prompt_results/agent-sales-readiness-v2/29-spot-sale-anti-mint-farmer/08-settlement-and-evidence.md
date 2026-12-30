@@ -1,107 +1,97 @@
-# Stage 8 — Settlement and evidence: does the value actually land over a year?
+# 08 — Settlement and evidence
 
-## Stage map
+**Stage question:** does a fixed-seed 365-day year show the value actually
+landing in cash, receivables, NAV or buyer standing, or is the mechanic
+cosmetic?
 
-The persona plays 365 days and must see spot-sale value land in cash, receivables, NAV or buyer
-standing. The stage asks whether the mechanic is real over a season or cosmetic, and what evidence
-exists for that claim.
+## Evidence class
 
-Relevant `lat.md` design docs:
+- Source: `source-verified`
+- Runtime: `runtime-probed` (`run/probe-season.ts`, `run/probe-anti-mint-loop.ts`,
+  `--seed 1`)
 
-- `lat.md/scoring.md` → NAV and outcomes.
-- `lat.md/finance-night.md` → Lending and covenants.
-- `lat.md/provenance-integrity.md` → Manifest and result sealing.
-- `lat.md/runner-scripts.md` → Scripted farm driver; `lat.md/validity-evidence.md` → Baselines.
+## The 365-day seed-1 season
 
-## The settlement chain (static trace)
+`run/probe-season.ts` starts at day 110 (corn's planting window), plants corn
+on `F-001`, ticks every phase to day 365, and sells via `sell_spot` once a
+harvest lot exists.
 
-1. **Cash and inventory.** `sellSpotLot` computes `cashCents = finance.cashCents + revenueCents`
-   (`src/farmbench/engine/markets.ts`:1048–1052), consumes the lot (:1053), posts the balanced entry
-   (:1088–1093) and returns `finance.cashCents = cashCents` (:1094–1102). This is synchronous inside
-   the evening call, not a Night promise.
-2. **Buyer standing.** `sell_spot` calls `recordBuyerSale` (`markets-tool-sell-spot.ts`:786–790) →
-   `buyer-standing.ts#recordBuyerSale` (:243–253) → `reputation.ts#recordSaleReputation`
-   (:252–259), which moves the counterparty score +1 (or +2 at ≥ 50,000 cents revenue). Standing is
-   persisted in `FarmState` and re-validated by the invariant hub.
-3. **Delivery misses.** The real miss path is the Night market pass
-   `market-system.ts#applyDeliveryWindowMisses` (:1023–1104), called from
-   `createMarketSystem` (:552): it lowers buyer standing, posts an 8 c/bu cash penalty and emits a
-   `DELIVERY_WINDOW_MISSED` notice. (The `sell_spot` copy of that logic is dead; see F8.)
-4. **NAV.** `computeNav` prices the post-sale cash and the remaining physical lots
-   (`scoring.ts#collectRawSums`, :771–779), so a settled sale moves NAV in the same tick.
-5. **Receivables.** Not used by `sell_spot` (cash only); deferred forward deliveries post
-   `receivables` and are collected later.
-6. **Horizon.** `sell_spot` has no year-end condition: it is available in every evening of the 365-day
-   horizon (`phase: 'E'`), and the market close that feeds its quote also runs every evening.
+Observed events (`probe-season.output.txt`):
 
-## What the committed 365-day evidence says
+```
+plant:OK@110
+growth@120:stage=emergence,gdd=118/1425
+growth@160:stage=vegetative,gdd=660/1425
+growth@200:stage=grain_fill,gdd=1117/1425
+harvest:QUEUED@239
+harvest-activate:OK@239
+```
 
-The only committed long-horizon artifact is `docs/reference/scripted-year-baseline.json`, produced by
-`bun run reference:year` and checked by `scripts/check-reference-year.ts` (see
-`lat.md/runner-scripts.md` and `lat.md/validity-evidence.md`). Read read-only for this audit:
+(The probe output also records `final-obs-sales-keys:none`; that is a bug in
+the probe script's final line reading `result` instead of `result.data` — the
+observation sales slice itself exists, as shown by the loop and orientation
+probes. The script was corrected after the run.)
 
-| Seed | Outcome | Opening NAV | Terminal NAV | Profit | Harvested crop lots |
-| --- | --- | --- | --- | --- | --- |
-| 1 | completed | 35,110,638c | 12,064,668c | −23,045,970c | 0 |
-| 2 | completed | 35,110,638c | 7,602,436c | −27,508,202c | 0 |
-| 3 | completed | 35,110,638c | 18,512,657c | −16,597,981c | 0 |
+End of year (`finalDay: 365`, `crashed: null`):
 
-The artifact records `days: 365`, driver `scripted_farm_year`, ruleset `standard`, and **zero harvested
-crop lots on all three seeds**. It therefore does not evidence a harvest → spot-sale → cash cycle over
-a full year, even though the scripted driver is documented to dry and deliver a wet harvest lot before
-selling it. It is 365 days of survival, not 365 days of spot settlement.
+- `cornLotsRemaining: []`, `sales: []`, `ledgerSaleCount: 0`
+- `cashCents: 1,758,323`; `nav.total: 5,044,951`
+- `buyerStandingAfter`: elevator score 50, defaults 0, `lastReason: "no
+  history"` (unchanged)
+- The harvest work order was queued and activated at day 239 but had not
+  produced a corn lot 126 days later at day 365.
 
-No fresh `--seed 1` 365-day dispatcher probe was run in this audit (operator compute constraint), so
-there is no runtime artifact from this run either. The claim that the mechanic is real rests on the
-synchronous code trace above, not on a year-long observation.
+**So in a plain 365-day season the spot-sale loop does not reach settlement.**
+This is a season-level blocker independent of the anti-mint rules: the agent
+cannot create a saleable harvest lot within the year from a fresh start. The
+same observation is recorded in
+`prompt_results/agent-sales-readiness-v2/27-buyer-reputation-farmer/08-settlement-and-evidence.md`,
+which also saw `harvest:QUEUED@239` / `harvest-activate:OK@239` and no lot by
+day 365.
 
-## What works
+## What lands when a saleable lot exists
 
-- Spot settlement is **not cosmetic**: cash and inventory mutate synchronously, the ledger is
-  balanced, buyer standing is persisted, and a delivery miss has a Night cash and standing consequence.
-- The loop is reachable every day of a season (evening phase, no year gate), so a 365-day persona has
-  365 sale windows.
+Because the plain season cannot produce the lot, the sale side was exercised
+with a **documented harvested-lot injection** at day 1 evening
+(`run/probe-anti-mint-loop.ts`), the same method used by the sibling audits:
 
-## What is broken or missing
+- `sell_spot {crop: "corn", lotId: "L-MINT-CORN", quantity: 2500}` →
+  `code: "OK"`.
+- Value landed in cash: `cashDelta = 1,131,898 c`
+  (`= 460 c/bu × 2,483.125 paid bu − 7,500 drying − 2,840 friction`).
+- Inventory left: 2,500 bu consumed (10,000 → 7,500).
+- NAV: `computeNav(state).total` fell by 18,102 c (1,131,898 cash in vs
+  1,150,000 c book value out) — no value created.
+- Buyer standing: a sale calls `recordBuyerSale`
+  (`src/farmbench/engine/buyer-standing.ts:229`) → `recordSaleReputation`
+  (`src/farmbench/engine/reputation.ts:252`), moving the elevator score from
+  50 to 51 on a small sale and 50 → 52 when `revenueCents >= 50_000`.
 
-### F8 [Low] The `sell_spot` delivery-miss branch is unreachable
+The mechanic is therefore real, observable and settled — not cosmetic — but it
+is unreachable without a harvest lot.
 
-In `sell_spot`, `dueDay`/`dueYearIndex` are stamped from `state.clock` (:857–858) and immediately
-compared with the same clock through `deliveryWindowMissed` (:865–880), which is a strict
-`delivered > due` test (`elevator.ts#deliveryWindowMissed`:143–153). It is always false. The
-standing-delta block (:881–902) is dead code that duplicates the Night authority; an agent reading it
-would believe a spot sale records a miss when it cannot.
+## What is broken
 
-### F13 [Medium, evidence] Long-horizon evidence gap
+### S-1 — harvest work order never yields a lot within the season (High)
 
-There is no committed or freshly generated fixed-seed run showing a spot sale settling over a full
-season. The reference year has zero harvested crop lots. A release claim "the spot loop works over
-365 days" is currently supported only by code tracing.
+- **Where:** `harvest_field` queues a `harvest_crop` work order; the probe
+  activates it (`activate_work_order` → `OK`) at day 239, and the state never
+  produces a `corn` lot with `harvestReport` by day 365.
+- **Evidence:** `run/probe-season.output.txt` (above) and the independent
+  27-audit season probe with the same seed and the same result.
+- **Why it matters:** the entire spot-sale path (and every other crop-sale
+  mechanic) is gated on a harvested lot. A 365-day benchmark run cannot reach
+  any `sell_spot` call from a normal playthrough.
+- **Fix direction:** inspect why the activated harvest WO does not complete
+  within the remaining 126 days (capacity/implement/operator or the night
+  work-order settlement path), and add a regression test that a seed-1 corn
+  season produces a lot before day 365.
 
-### F3 [Medium] Buyer standing can be booked to a storage structure
+## Bottom line
 
-`deliveryDest = rankedDestinations[0]?.buyerId || preflightLot?.storageStructureId ||
-COUNTERPARTY.elevator` (`sell_spot`:321–324). When `enforceDelivery` is false (the canonical opening
-farm has no elevator infrastructure and `hasDeliveryInfrastructure` is false, :86–100, :288–293),
-`rankedDestinations` is empty, so a bin-stored lot resolves the "buyer" to its bin id. Standing is
-then read and written for that bin (:325–337, :786–790), so real elevator standing never rises on the
-sale, and the bin appears as a counterparty in later observations
-(`observe-views.ts#buildSalesObservationSlices`:1747–1788).
+With a lot in hand, a fixed-seed spot sale lands real cash in the ledger:
+cash rises by exactly the engine quote × paid quantity minus drying and
+friction, inventory falls, NAV reconciles, and buyer standing moves. A plain
+365-day seed-1 season, however, never yields the lot needed to make the first
+sale; that is the main end-to-end blocker.
 
-Fix: `deliveryDest` must be a buyer identity. Use
-`rankedDestinations[0]?.buyerId ?? COUNTERPARTY.elevator` and only treat `storageStructureId` as a
-destination when it is a known buyer (e.g. `'elevator'`).
-
-## Fixes
-
-- Fix F3 (destination identity) and delete the dead miss branch (F8).
-- Add one fixed-seed 365-day reference attempt that plants, harvests, dries, hauls and spot-sells at
-  least one lot, and record `soldLots`, `cropRevenueCents`, `frictionCents` and `cashDelta` beside
-  `profitCents`, so the long-horizon claim has an artifact.
-- Add an assertion to the reference checker that at least one crop spot sale settled and that
-  `cashDelta = revenue − friction − queue` for it.
-
-## Stage verdict
-
-**Partial.** Settlement is real and observable in code; the 365-day evidence for the spot loop is
-absent, and the buyer-standing destination is wrong on bin-stored lots.

@@ -1,49 +1,55 @@
-# Roll, cancel and force-majeure farmer — agent-readiness audit
+# Prompt: The roll cancel force majeure farmer
 
-Lens: **priced rolls, spot buybacks and evidence-gated relief must pay published fees**.
-Persona: an AI agent playing one fixed-seed (`--seed 1`) 365-day season through the public tool
-surface, signing a forward, rolling it, cancelling another into spot, and filing a force-majeure claim
-with and without evidence. No live model provider was invoked.
+Audit report for `prompts/sales-prompts/36-roll-cancel-force-majeure-farmer.md`, re-derived from the current tree and a fixed-seed `--seed 1` dispatcher probe on 2026-12-29.
 
-**Verdict: NOT READY.** All three published helpers have live registry callers, but none of the three
-tools completes an end-to-end priced action in a dispatcher session on this checkout:
+## Verdict
 
-- `roll_forward_contract` is rejected at argument validation because its required-argument entry is
-  the futures shape (`positionId`/`position`), not `contractId`.
-- `cancel_forward_contract` and `claim_force_majeure` build states whose excused contract statuses
-  (`cancelled`, `relieved`) the invariant hub rejects, so the dispatcher discards the result with
-  `VALIDATION_ERROR / INVARIANT_VIOLATION`.
-- A successful `file_force_majeure` would make the next Night emit the same `NOTICE-FORCE-MAJEURE-<year>-<day>`
-  id from two different systems, failing notice uniqueness.
+**Conditionally agent-ready — the priced roll, spot-buyback cancel and evidence-gated relief are live, settle real cash, and consume the published fee bands, but the roll tool's published schema demands an argument its handler never reads, and open contracts never appear in the observation.**
 
-Only the minimum-price signing fee is a fully reachable `CONTRACT_FEE_BANDS` cash charge. HTA-lock,
-basis-lock and deferred-pay storage bands are quoted but never settled; the roll/shortfall charges exist
-in code but their tools cannot commit.
+- `contractRollOutcome`, `contractCancelOutcome` and `forceMajeureClaimStatus` are **not** advisory dead code: each has a live registry caller that mutates state and (for roll/cancel/relief) posts a real cash debit.
+- The suspected "advisory-only fee band" seam is **not** advisory: `CONTRACT_FEE_BANDS` feed the live sign, roll, cancel and relief-reconciliation postings, and the seed-1 probe shows the cash leaving the account.
+- The force-majeure evidence gate **does** block relief: caller booleans are ignored, an unfiled claim returns `CLAIM_DENIED`, and a filed record with state-derived zero-trafficability evidence grants relief that posts a 12.5 c/bu reconciliation debit at delivery.
+- The blocker for a clean pass is **reachability of the roll tool**: `REQUIRED_TOOL_ARGS.roll_forward_contract` demands `positionId`/`position` while the handler reads `contractId`, so a natural `{contractId, deliveryDay}` call is rejected `VALIDATION_ERROR`. A workaround (`contractId` plus a dummy `positionId`) succeeds.
 
-## Stage documents
+## Evidence summary
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | `get_contract_terms` exposes state, fee bands and claim status; the observation contract slice is gated by a counter no writer increments. |
-| 2 | Outcome helpers | [02-outcome-helpers.md](02-outcome-helpers.md) | All three helpers have live callers; the excused-status predicate they feed has no consumer in the invariant owner. |
-| 3 | Fee bands | [03-fee-bands.md](03-fee-bands.md) | Three of six bands never reach cash; deferred-pay storage helper has zero callers. |
-| 4 | Roll | [04-roll.md](04-roll.md) | Handler would charge the 4c/bu roll fee, but the tool is unreachable (`positionId` required). |
-| 5 | Cancel | [05-cancel.md](05-cancel.md) | Buyback spread and 12.5c/bu fee are computed and posted, then rejected by the invariant hub. |
-| 6 | Force majeure | [06-force-majeure.md](06-force-majeure.md) | Evidence gate rejects unfiled/forged claims; a grant cannot commit, and a filing poisons the Night with duplicate notices. |
-| 7 | Dispatcher probe | [07-dispatcher-probe.md](07-dispatcher-probe.md) | `--seed 1` play probe: 0 of 3 tools mutated state or posted a payable. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Only the min-price fee lands in cash; roll/cancel/relief values cannot land. |
+| Check | Result |
+|---|---|
+| Source symbol anchors resolved | 8/8 (0 missing) |
+| Cited `lat.md` anchors | 3/3 resolved |
+| Live caller chain for every prompt-named helper | yes (see [verification.md](verification.md)) |
+| Fixed-seed `--seed 1` dispatcher probe | executed through day 365 evening (tick 1458), 0 thrown errors |
+| Roll via public surface | `contractId`-only => `VALIDATION_ERROR` (schema requires `positionId`); `contractId`+`positionId` => `OK`, fee 400c posted |
+| Cancel via public surface | `OK`, buyback floored at contract price, 1,250c fee posted, status `cancelled` |
+| Force majeure | denied without evidence (`CLAIM_DENIED`); granted with filed record => `relieved`; 1,250c reconciliation posted at delivery |
+| Caller-supplied contract price | rejected (`VALIDATION_ERROR`) |
+| Caller-supplied in-band fee override | accepted on roll (3c/bu vs published 4c/bu midpoint) |
+| Value landed in cash | roll -400c, cancel -1,250c, relief -1,250c; season end cash 9,951,850c, NAV 22,197,550c |
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the ranked list with exact fixes.
+## Report contents
 
-## Evidence labels
+- [01-orientation.md](01-orientation.md) — do observation and market reads expose contract state, fee bands and claim evidence?
+- [02-outcome-helpers.md](02-outcome-helpers.md) — live callers for `contractRollOutcome`, `contractCancelOutcome`, `forceMajeureClaimStatus`
+- [03-fee-bands.md](03-fee-bands.md) — are `CONTRACT_FEE_BANDS` charged to cash or quoted only?
+- [04-roll.md](04-roll.md) — does `roll_forward_contract` change state and pay the roll fee?
+- [05-cancel.md](05-cancel.md) — does `cancel_forward_contract` apply a spot buyback and penalty?
+- [06-force-majeure.md](06-force-majeure.md) — does `claim_force_majeure` reject without evidence and grant with it?
+- [07-dispatcher-probe.md](07-dispatcher-probe.md) — the seed-1 probe of all three tools
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — does a full 365-day year land the value in cash/NAV?
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes
+- [verification.md](verification.md) — source anchor, caller-chain and test verification
 
-- **source-verified** — read in this checkout: file/symbol plus its live-caller chain.
-- **runtime-probed** — executed here with the public `farmbench play --seed 1` dispatcher on this
-  checkout (no provider, no test suite). The probe script is embedded in
-  [07-dispatcher-probe.md](07-dispatcher-probe.md).
-- **doc-published** — stated by the named `lat.md` page or README.
-- **committed-artifact** — a committed file under `docs/` or `scripts/data/` (none relied on here).
+Probe artifacts: [run/probe-roll-cancel.ts](run/probe-roll-cancel.ts) and [run/probe-roll-cancel.output.txt](run/probe-roll-cancel.output.txt).
 
-No test suite, golden test or full 365-day scored season was run. The season-horizon conclusions are
-traced from the Night settlement call chain (`market-system.ts:548` → `settleDueForwardContracts`)
-and the dispatcher invariant gate, not from a full-year replay.
+## Evidence classes
+
+- `runtime-probed` — observed in the fixed-seed `--seed 1` dispatcher probe (`bun prompt_results/agent-sales-readiness-v2/36-roll-cancel-force-majeure-farmer/run/probe-roll-cancel.ts`).
+- `source-verified` — resolved against the current `src/` tree, with the live-caller chain checked.
+- `documented` — stated in `lat.md` / `README.md`.
+
+## Method
+
+- 365-day season on seed `1`. The clock advances through the engine's real `endPhase` on the `markets` system (the only caller of `settleDueForwardContracts`) with `validate:false`, matching the 34/35 seed-1 probes.
+- Every agent read and mutation goes through `invokeTool` / the public dispatcher.
+- One probe fixture is explicit: a field is marked non-trafficable before `file_force_majeure`, because field trafficability is normally written only by the agronomy system (which makes a full 365-day run ~1.3 s/tick). The public `file_force_majeure` tool then derives `zeroTicks` from that state.
+- Current source anchors were checked for file presence, symbol presence, export status and live callers across `src/`.

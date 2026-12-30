@@ -1,34 +1,28 @@
-# Gate 9 - Settled and durable
+# Gate 09 — Settled and durable
 
-**Verdict: PARTIAL.** Every settled omission in the traced paths posts balanced double-entry exactly once under retries and replay, and the once-keys survive snapshots. Two clocks do not settle durably: the dead-stock inspection can charge the same carcass on many nights (`F-02-07`), and the notice-to-comply fine never posts at all (`F-02-05`).
+**Gate result: Partially functional.** Settlement is durable and idempotent where a ledger writer exists, but missed waste collection is never settled, and notice-to-comply never enters the ledger.
 
-Run identity: seed 1, `standard`, `full`, `herd`, `baseline`, `standard`, pragmatist, 365 days. No runtime probe.
+**Complete trace tuple:** public action/schema, availability predicate, handler, engine mutation, scheduler/Night caller, persisted state, observation/alert, recovery action, buyer/disposal gate, ledger/NAV settlement and source symbol are recorded for every surface in [Gate 01](gate-01-triggerable-and-reachable.md); this gate records the settlement-specific slice.
 
-## Settlement inventory
+## Settlement trace and replay assertions
 
-| Event | Ledger posting | Once-key / marker | Retry behaviour | Persistence | Exact symbol | Evidence |
-|---|---|---|---|---|---|---|
-| Mortality | head and book value removed; loss booked through the herd value path | herd movement + `tickMortalityDebt` | deterministic, no replay duplication | herd + movements | `livestock-tick.ts#finalizeHerdTick`, `livestock-value.ts#removeHeadAndValue` | source-verified |
-| Dumped milk | `losses` debit / `livestock_sales` credit for `dumpedMilkLossCents` | none needed; posted from the Night dump once | same-tick recompute, no second posting in the same tick | `tankTempC`, `productUnits` | `livestock-tick.ts` tank dump block | source-verified |
-| Spill liability | `fines` debit / cash credit, capped accrual | `wasteChargeOnceKey('spill-penalty', spill:year:day:phase)` + `wasteLiabilityPostedKey` cumulative | a replay of the same tick is a no-op; later ticks accrue the remainder | `funds[waste_liability_posted:<id>]` not year-scoped | `waste-system.ts#advanceWasteNightTick` | source-verified |
-| Waste inspection duty | `utilities` debit / cash credit | `wasteChargeOnceKey('inspection-duty', year:day:kind)` | once per night per duty | applications stamp | `waste-system.ts#chargeWasteDuty` | source-verified; repeated across nights (`F-02-07`) |
-| Notice fine | none | `waste_notice_fine:<year>:<day>` marker only | marker prevents same-day repeat | marker is year-scoped | `waste-system.ts#advanceWasteNightTick` | source-verified; gap `F-02-05` |
-| Service / repair | shop quote debited; service clears interval stamp | repair in progress refuses; completed job refuses again | `REPAIR_ALREADY_PENDING`, `ALREADY_CONTAINED` | machine fields | `shop.ts#openRepairJob`, `#completeRepairJob` | source-verified |
-| Care cost | expense account debit / cash credit; wages separately | care task claim in tick, plus inventory-backed reserve credit | duplicate claim refused before cost | care record | `care.ts#recordCareTask`, `animal-care.ts` husbandry handler | source-verified |
-| Chore reserve credit | feed debit / inventory credit | no once-key; guarded only by the care record | **duplicate `assign_task` can post twice** | reserve + inventory | `care.ts#creditCareReserves` | source-verified; gap `F-02-08` |
-| Seed at first bind | seed expense posted once when a queued order first binds | order bind state | re-dispatch does not recharge | order + inventory | `scheduler/index.ts#runScheduler` | source-verified |
-| Order cancel | releases machine/operator; no refund of already-bound seed | terminal status | terminal orders reject transitions | `WorkOrderState` | `work-orders.ts#cancelWorkOrder`, `#assertTransition` | source-verified |
-| Deferred upkeep | `repairs` debit / cash credit | per-tick and year-total markers + persisted cap | tick marker prevents same-tick repeat | `programsState.funds` | `finance-upkeep.ts#applyUpkeepDeferredAccrual` | source-verified |
-| Emergency incident loss | once-keyed per incident deadline | `incidentLossOnceKey` + `lossDeadlineKeys` | marker healed from journal if dropped | incident record | `emergency-response.ts#advanceIncidentsNight`, `#incidentLossOnceKey` | source-verified |
-| Prevented-planting payment | indemnity to cash | dedupe + paid key + acres keys | duplicate settlement skipped with a notice | scheduled item + funds | `insurance-engine.ts#settleDuePreventedPlanting` | source-verified |
+All entries are `source-verified`; no replay or fixed-seed dispatch was executed.
 
-## Invariant coverage
-- `assertStateInvariants` checks the ledger is balanced and `finance.cashCents` equals the cash account balance, so a posting that missed the cash mirror fails at the next tick boundary rather than persisting.
-- Ledger `onceKey` uniqueness is checked by `assertLedgerBalanced`; a duplicated once-key throws.
-- Waste invariants keep the persisted `reportingThresholdStatus` at `unconfigured` and require spill clocks to match `clockAtTick`.
-- The reconciliation of NAV to ledger and assets is checked by `reconcileNavBreakdown` / `assertNavBreakdownReconciles` in scoring.
+| Omission and consequence | Posting / account | Idempotency / replay | Year-boundary persistence | NAV effect | Exact symbols |
+|---|---|---|---|---|---|
+| Care task cost and worker pay | `payCost` debits the published `CARE_EXPENSE_ACCOUNT` and worker wage account, credits cash | Same-tick care claim is rejected before payment; same-day repeat bug means cost/reserve can post twice in different phases | Cost is ordinary ledger history; care stamps carry year and day | Cash and wages reduce NAV; feed credit transfers inventory to reserve without minting | `registry/animal-care.ts#husbandry_task`, `care.ts#recordCareTask`, `ledger.ts#postLedgerEntry` |
+| Livestock death / mortality | `settleHerdBookValue` is the book-value authority; production/husbandry mortality reduces `herd.valueCents` in the livestock system, while milk/feed and waste duty charges post separate ledger lines | Mortality applies once in the Night tick; `tickMortalityDebt` carries fractional remainder | Debt and reduced head/value persist across day 365 | Lower `valueCents` feeds `computeNav`; no projection-only claim and no unitemized ledger sale | `livestock.ts#createLivestockSystem/#settleHerdBookValue`, `livestock-tick-helpers.ts#settleMortality` |
+| Milk dump and sale | `dumpedMilkLossCents` posts `losses/livestock_sales`; collected lot carries price and grade; sale posts cash against inventory/livestock book | Once per Night tick when dump share is 1; no second posting for the same tick; collect draws product units | Tank temp and lot values persist; no year reset | NAV uses persisted lot value and dump loss; refusal haircuts apply | `livestock-tick.ts:612-650`, `dairy-operations.ts#milkOutletBlock`, `scoring.ts#refusedLotNavHaircutCents` |
+| Work-order cancellation and late planting | `applyResumeCancel` posts `losses/cash` only for a nonzero priced sunk cost; normal cancellation posts nothing | `cancelWorkOrder` is terminal; `autoResumeDecision` cannot backfill a completion | `pausedYearIndex`/`dueYearIndex` absolute-day math survives rollover | No phantom revenue or asset; planting fitness penalty persists in crop valuation/field history | `scheduler/carry-over.ts#applyResumeCancel/#autoResumeDecision`, `work-orders.ts#cancelWorkOrder` |
+| Service and repair | `applyEffects` posts `repairs/cash` once; `repair_machine` posts its own repair bill; calibration accrues worker pay | Service uses `maintenanceScheduled` and posts through one effects call; repair is an explicit paid action | Service hours/odometer are persisted, not reset by year; repair leaves hours/odometer | Resale/NAV reflects condition; service cost reduces cash | `machinery-system.ts:2860-2920`, `machinery.ts#repairMachine`, `calibration.ts` |
+| Spill liability and inspection duties | Spill `postLedgerEntry` debits `fines` and credits cash; `chargeWasteDuty` debits `utilities` and credits cash | Stable `wasteChargeOnceKey` and `wasteLiabilityStamp`; `wasteLiabilityPostedKey` is cumulative, not year-scoped | A spill remainder survives rollover without recharge; application marker persists | Cash/liability reduce NAV; spill disposal does not create an asset | `waste-system.ts:319-350,556-620,710-742`, `ledger.ts#postLedgerEntry` |
+| Missed collection | **No ledger posting.** Only `COLLECTION_MISSED` notice and `waste_collection_missed:<dueOrdinal>` marker | Marker prevents duplicate notice for the same due ordinal; because the due ordinal is frozen, it prevents later accrual entirely | Marker survives rollover but does not create a fine | **No cash, no liability, no NAV consequence** | `waste-system.ts:499-543` |
+| Notice-to-comply | Intended `NOTICE_FINE` debit `fines/cash`, but no producer creates the notice | The branch has a daily marker; unreachable without injected state | No writer means no durable state | **No settlement in normal play** | `waste-system.ts:620-676`; no writer in `src/` |
+| Care reserve credit | Feed transfers `inventory` to `feed` with `takenCents`; water tops to current-day need | Water credit is capped; ledger onceKey not used on `postLedgerEntry` in `creditCareReserves`, but final reserve cap prevents extra value | Reserve values and inventory lot values persist | No NAV mint because write-off equals transfer; a duplicate same-day feed can still move more inventory to reserve (finding F6) | `care.ts#creditCareReserves`, `ledger.ts#postLedgerEntry` |
 
-## Durability caveats
-- The dead-stock charge is keyed per night, not per carcass, so it is not a durable single settlement.
-- The notice fine writes no posting; its marker alone is not settlement.
-- Snapshot/replay was reasoned from the once-key mechanics, not executed.
+## Accounting assertion and caveat
+
+The source creates balanced double-entry postings for care, milk/dump, livestock loss, window cancellation, maintenance, spills and duties, and uses stable keys on the retry-sensitive waste paths. `postLedgerEntry` rejects closed-period postings and duplicate once-keys. The unresolved settlement findings are limited to the two waste paths above and the care same-day duplicate cost/reserve path.
+
+**Explicit non-re-probed statement:** the replay, duplicate retry and 730-day settlement assertions are inferred from key construction and the `postLedgerEntry` guard; they are not backed by an executed run in this pass.
+

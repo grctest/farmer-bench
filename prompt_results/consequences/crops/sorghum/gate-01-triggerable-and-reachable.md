@@ -1,48 +1,48 @@
 # Gate 1 — Triggerable and reachable
 
-> Required proof: a public plant/harvest/spray/store order or Night path reaches each omission;
-> the frost-tail and explicit-0.65 drought cases must be reachable.
-
-**Verdict: Pass (with two caveats carried to Gates 6 and 8).**
-Run identity: seed 1, requested `standard`/`full`/`herd`/`baseline`/`standard`/`pragmatist`,
-resolved `realism_v1`/`individual`, 365 days (730 for year-boundary). Runtime not re-probed.
+**Verdict:** Partially functional (source-verified). Every omission in the prompt has a
+registered public path, but the zoned drought path does not consume the Ky curve (F-01),
+the thin-stand/replant path is not reachable for sorghum (F-03), the per-point wet dock
+is not reachable (F-02), and disease pressure is unreachable (F-04).
 
 ## Trace tuple
 
-| Element | Evidence |
+| Element | Evidence (source-verified unless marked) |
 |---|---|
-| Public tool/action and schema | `plant_field` (field_work, phase `*`; `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`), `harvest_field` (phase `*`, optional `headerId`, combine settings, `frostOverride`), `spray_field` (M/A/E), `fertilise_field`, `irrigate_field`; `activate_work_order` (`src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries`); `manage_storage` / `store_grain` / `dry_batch` / `aerate` (`src/farmbench/tools/registry/storage.ts#storageToolEntries`); `sell_spot` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`); `settle_elevator` (`src/farmbench/tools/registry/logistics.ts#logisticsToolEntries`). |
-| Registration and availability predicate | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` is the immutable superset; `#availableToolsForState` filters by phase, prerequisite domain and farm state. Sorghum needs no special domain: field_work/markets/storage are always present on the opening farm. |
-| Handler | `#createPlantingWorkOrder` (`src/farmbench/tools/registry-work-order-planting.ts`), `#createHarvestWorkOrder` (`src/farmbench/tools/registry-work-order-harvest.ts`), `#createTerminateWorkOrder` (`src/farmbench/tools/registry-work-orders.ts`), storage handlers in `src/farmbench/tools/registry/storage.ts`. |
-| Engine mutation | Planting mints a persisted `cropStand` (`src/farmbench/engine/crop-completion.ts#applyPlantCompletion` → `src/farmbench/engine/phenology.ts#createCropStand`); harvest settles the lot (`src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` → `src/farmbench/engine/harvest.ts#harvestToInventory`). |
-| Scheduler/Night caller | `src/farmbench/engine/scheduler/index.ts` advances queued orders and calls `applyCropWorkOrderCompletion` when an order reaches `complete`; agronomy advances the stand each tick and Night closes the day. |
-| Persisted state | `field.cropStand` (cropId `sorghum`), soil N/P/K and water, `field.weedSeedbank`, `field.fieldHistory`, inventory lots with `productId: 'sorghum'`, ledger postings, notices. |
-| Observation/alert | `get_field_status`/`get_crop_guide`; `crop:water_stress` alert with `get_soil_report`; frost damage, lodging and standing-shatter alerts (`src/farmbench/engine/observe-alerts.ts`); `SILO_HEATING` / `WET_HOLDING_SPOILAGE` notices; `get_storage_status` risk readout. |
-| Recovery action | Replant after a failed stand (harvest/terminate gates in `#terminationAllowedForStand` / `#createPlantingWorkOrder`), drying/aeration, disposal of refused lots. |
-| Buyer/disposal gate | `sell_spot` severe-moisture gate at the sorghum profile (18%), `settledLotPriceCents`, `buildSettlementTicket`; refused-lot disposal. |
-| Ledger/NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry`; inventory and growing crops enter `src/farmbench/engine/scoring.ts#computeNav`. |
-| Exact source symbols | `src/farmbench/catalog/data/crops/sorghum.json`; `src/farmbench/catalog/schemas.ts#CROP_IDS`; `src/farmbench/engine/yield.ts#WATER_STRESS_KY`, `#waterStressCropIdFor` (`sorghum → 'sorghum'`), `#waterStressStageFor` (always `overall`), `#etDeficitYieldFactor`; `src/farmbench/engine/agronomy.ts#etWaterQualityFactor` (live at the tick). |
-| Evidence class | source-verified; catalog values committed-artifact. |
+| Public tool/action + schema | `plant_field` (`src/farmbench/tools/registry/field-work.ts:255`), `harvest_field` (`:655`), `spray_field` (`:348`), `fertilise_field` (`:598`), `terminate_crop` (`:585`), `manage_storage` (`registry/storage.ts:2593`), `sell_spot` (`markets-tool-sell-spot.ts:123`), `settle_elevator` (`logistics.ts:1486`), `sell_direct` (`market-channels.ts:499`), `donate` (`community.ts:1415`), `get_replant_advice` (`observability.ts:2892`), `store_grain` (`storage.ts:2661`) |
+| Registration / availability | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (`:882`); phase/availability filtering via `availableToolsForState`; crop ids validated against `catalog/schemas.ts#CROP_IDS` (sorghum included at `:50`) |
+| Handler | `createPlantOrder` (`registry-work-order-planting.ts`), zoned branch `createZonedPlantingWorkOrder` (`:1861`), `createHarvestOrder` (`registry-work-order-harvest.ts`), `manage_storage`/`store_grain` (`registry/storage.ts`), sales (`registry/logistics.ts`, `markets-tool-sell-spot.ts`, `market-channels.ts`) |
+| Engine mutation | `plantingWindowsForCrop` / `outsideCatalogWindowWarning` (`tools/work-order-planning.ts:190/274`), `applyPlantCompletion` (`crop-completion.ts:785`), `plantZone` (`crop-zones.ts:503`), `commitZone` (`crop-zone-commit.ts:1115`), `advanceStandDay`/`advanceZoneTick` (`phenology.ts:1263`, `crop-zones.ts:708`), `evaluateCropKillGates` (`crop-kill-gates.ts`), `applyHarvestCompletion` (`crop-completion-harvest.ts`), `dryGrainLot`/`aerateGrainLot` (`drying.ts`) |
+| Scheduler / Night caller | `agronomy.ts` per-phase crop tick: whole-field `etWaterQualityFactor` at `:1979`; zoned `qualityForZone` at `:2205` (waterlogging only); kill gates at `:~1898`; `market-system.ts` Night shrink; `storage-logistics.ts#advanceWetHoldingClocks` (`:959`) |
+| Persisted state | `field.cropStand` and `field.zones[].cropStand` (stage, gddAccrued, cumulativeQuality, qualityHistory, infectionPressure, waterStressKyStage, etDeficitFactor), `field.cropQuality`, `field.soil` / `weedSeedbank` / `compaction`, `state.inventory` lots, `market`, `ledger`, `finance` |
+| Observation / alert | `buildObservation` (`observe.ts:5509`), `get_field_status` (`observability.ts:504`), `get_crop_guide` (`:1824`), `plantingWindowDeadlines` (`work-order-planning.ts:313`), `environmentalReadinessAlerts` (frost `:1598`, water stress `:1900`), `storageAerationAlerts` (`observe-alerts.ts:3413`) |
+| Recovery action | `get_replant_advice`, `plant_field replant:true` (only after failed stand / trigger), `manage_storage dry_batch`/`aerate`, `spray_field`, `terminate_crop`, `sell_spot`/`settle_elevator`/`donate` |
+| Buyer/disposal gate | `settledLotPriceCents` (`market-sale-paths.ts:645`), `assertLotSaleable` (`elevator.ts`), `elevatorMoistureDisposition` (`sell_spot ~500`), `donationPreconditions` (`community.ts:279`) |
+| Ledger/NAV | `postLedgerEntry` (`ledger.ts:150`), `computeNav`/`scoreFarmRun` (`scoring.ts:1141/1408`), `assertStateInvariants` (`state/invariants.ts:256`) |
+| Symbols | `WATER_STRESS_KY` (`yield.ts:199`), `waterStressCropIdFor` (`:229`), `waterStressStageFor` (`:257`), `etDeficitYieldFactor` (`:319`), `etWaterQualityFactor` (`agronomy.ts:189`), `calibratedPlantingYieldFactor` (`timing-curves.ts:402`), `finalPlantingCoverage` (`:1020`), `advanceWetHoldingClocks`, `mycotoxinRiskIndex` (`drying.ts:1422`), `grainGradeAfterStorageDays` (`crop-quality.ts:3022`) |
+| Evidence class | source-verified; source-derived for the weather arithmetic; no runtime probe |
 
-## Reachability notes
+## Reachability of the specific omissions
 
-- **Frost tail is reachable.** The catalog planting window runs to Jul 5 (Jan day 186) while the
-  published final-planting day is Jan 170 (Jun 19, `src/farmbench/engine/timing-curves.ts#FINAL_PLANTING_DAYS`
-  via `NON_RMA_FINAL_PLANTING_DAYS`). A Jul 5 planting is bookable, is priced `void_uninsured`
-  (0.7 fitness, `#FINAL_PLANTING_VOID_FACTOR`) plus the 0.6%/day late tier from Jan 172
-  (`#CALIBRATED_PLANTING_WINDOWS.sorghum`), and the stand is killed by frost through
-  `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates` at the default 0 °C hardiness
-  (`src/farmbench/engine/weather.ts#frostHardinessForCrop`, no sorghum entry).
-- **Explicit-0.65 drought is reachable.** `waterStressCropIdFor('sorghum')` returns `'sorghum'`,
-  `waterStressStageFor` returns `'overall'` for every stage, and `kyForCropStage('sorghum','overall')`
-  returns 0.65. The value is consumed at `src/farmbench/engine/agronomy.ts:1946` inside
-  `etWaterQualityFactor`, whose result becomes the stand's `waterQuality` in the daily quality product.
-- **Caveat (Gate 6):** sorghum is absent from `FROST_CROP_HARDINESS_C`, so
-  `src/farmbench/engine/water-rights.ts#frostPlantingGate` (keyed off `FROST_TENDER_CROPS`) returns
-  `gated: false` and a May/June frost does not require an override at planting, even though the
-  agronomy kill gate would kill the stand at about −2.2 °C (0 °C hardiness, tender slope 2.2).
-- **Caveat (Gate 8):** the sorghum grain profile has `elevator_shrink_pct_per_moisture_point: null`
-  and `elevator_drying_fee_cents_per_bu_per_point: null`, so wet sorghum settles with zero scale
-  shrink and a flat 8¢/bu drying charge.
-
-Historical lead: the prior sorghum audit claimed this same reachability; it is not used as proof.
+- **Late planting + Oct/Nov frost tail:** reachable. Plant `sorghum` on run day 127
+  (Jul 5) via `plant_field`; the catalog window ends Jul 5, `finalPlantingCoverage` is
+  `void_uninsured` (×0.7) on the whole-field path (skipped on the zoned path), and
+  `calibratedPlantingYieldFactor('sorghum', 186)` = 0.91. Source-derived weather shows
+  the stand reaches only `grain_fill` (1163–1179 GDD against the 1235 maturity gate) and
+  is killed by the Nov 1 frost (`FROST_CROP_HARDINESS_C.sorghum = 2`,
+  `evaluateCropKillGates`).
+- **Explicit 0.65 drought curve:** reachable only on the **whole-field** path.
+  `waterStressCropIdFor('sorghum') → 'sorghum'`, `waterStressStageFor('sorghum', stage)
+  → 'overall'`, `etDeficitYieldFactor` uses Ky 0.65, and `etWaterQualityFactor` is called
+  in `agronomy.ts:1979`. The default zoned path (`qualityForZone`, `:2205`) computes only
+  `waterloggingStressFactor(zoneWfps)` and never calls the Ky curve (F-01).
+- **Heat above 38 °C:** reachable via `FLOWERING_HEAT_RULES.sorghum` (`thresholdC:38`,
+  `killThresholdC:42`, `timing-curves.ts:613`) and `heatStressFactor(tMaxC, upperTempC)`.
+- **Wet grain at harvest / damp bin:** reachable — sorghum handling profile
+  (`typical_harvest_moisture_pct` 20–26, `safe_storage_moisture_pct` 13–13.5),
+  `estimateFieldHarvestMoisturePct`, `moistureCoupledHarvestLossPct`, 24–36 h wet clock,
+  Night `grainNightShrinkLoss` (1.25× storage-sensitive) and `siloHeatingRisk`.
+- **Never harvest:** reachable — the stand persists; `FIELD_OCCUPIED` blocks a successor;
+  no phantom lot is minted; `standingShatterPct` accrues.
+- **Not reachable:** thin-stand replant for sorghum (F-03), per-point wet dock for 14–18 %
+  sorghum (F-02), weather-driven disease pressure for sorghum (F-04).

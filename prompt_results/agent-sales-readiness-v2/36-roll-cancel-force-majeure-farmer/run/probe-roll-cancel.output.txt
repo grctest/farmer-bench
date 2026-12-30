@@ -1,0 +1,1091 @@
+
+### 0 input schema surface
+{
+  "roll_forward_contract": {
+    "generated": true,
+    "required": null,
+    "allOf": [
+      {
+        "anyOf": [
+          {
+            "required": [
+              "positionId"
+            ],
+            "properties": {
+              "positionId": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "required": [
+              "position"
+            ],
+            "properties": {
+              "position": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "hasContractId": true,
+    "hasDeliveryDay": true,
+    "hasFeeOverride": true
+  },
+  "cancel_forward_contract": {
+    "generated": true,
+    "required": null,
+    "allOf": null,
+    "hasContractId": true,
+    "hasDeliveryDay": false,
+    "hasFeeOverride": true
+  },
+  "claim_force_majeure": {
+    "generated": true,
+    "required": null,
+    "allOf": null,
+    "hasContractId": true,
+    "hasDeliveryDay": false,
+    "hasFeeOverride": false
+  },
+  "file_force_majeure": {
+    "generated": false,
+    "required": [
+      "evidence"
+    ],
+    "allOf": null,
+    "hasContractId": false,
+    "hasDeliveryDay": false,
+    "hasFeeOverride": false
+  },
+  "get_force_majeure": {
+    "generated": false,
+    "required": null,
+    "allOf": null,
+    "hasContractId": false,
+    "hasDeliveryDay": false,
+    "hasFeeOverride": false
+  },
+  "get_contract_terms": {
+    "generated": true,
+    "required": null,
+    "allOf": null,
+    "hasContractId": true,
+    "hasDeliveryDay": false,
+    "hasFeeOverride": false
+  }
+}
+
+### 1 orientation
+{
+  "contractTermsCode": "OK",
+  "contractTermsKeys": [
+    "contracts",
+    "claim",
+    "enablingTool"
+  ],
+  "contractTermsFeeBands": null,
+  "contractTermsClaim": {
+    "granted": false,
+    "code": "NOT_FILED",
+    "detail": "no force-majeure filing on record; breach terms apply"
+  },
+  "forceMajeure": {
+    "granted": false,
+    "status": "NOT_FILED",
+    "detail": "no force-majeure filing on record; breach terms apply",
+    "filed": false,
+    "zeroTicks": 0,
+    "windowTicks": 0,
+    "inspectorSignoff": false,
+    "weatherRecord": false,
+    "weatherRelief": false,
+    "appealTool": "claim_force_majeure"
+  },
+  "marketStandingCode": "OK",
+  "observationContracts": null,
+  "observationSalesContracts": null,
+  "observationSalesKeys": [
+    "assetSales",
+    "elevator",
+    "gradeDiscountLadder",
+    "saleableLots"
+  ]
+}
+
+### 2 signed forward contracts
+{
+  "A": {
+    "code": "OK",
+    "id": "FWD-0-120-0001",
+    "price": 517
+  },
+  "B": {
+    "code": "OK",
+    "id": "FWD-0-120-0002",
+    "price": 517
+  },
+  "C": {
+    "code": "OK",
+    "id": "FWD-0-120-0003",
+    "price": 517
+  }
+}
+
+### 2a0 get_observation after signing (does the contract slice appear?)
+{
+  "code": "OK",
+  "salesContracts": null,
+  "salesKeys": [
+    "assetSales",
+    "elevator",
+    "gradeDiscountLadder",
+    "saleableLots"
+  ],
+  "topLevelContracts": null
+}
+
+### 2a get_contract_terms for an open contract
+{
+  "code": "OK",
+  "rowKeys": [
+    "id",
+    "type",
+    "cropId",
+    "buyer",
+    "quantity",
+    "unit",
+    "priceCentsPerUnit",
+    "deliveryYearIndex",
+    "deliveryDay",
+    "deliverySlot",
+    "status",
+    "deliveredQuantity",
+    "grossDeliveredQuantity",
+    "scaleShrinkQuantity",
+    "dryingFeeCents",
+    "shortfallQuantity",
+    "settlementCents",
+    "spotCents",
+    "offerCents",
+    "feeBands",
+    "enablingTool"
+  ],
+  "feeBands": [
+    {
+      "kind": "hta_lock",
+      "label": "HTA lock fee",
+      "centsPerBu": 3
+    },
+    {
+      "kind": "hta_roll",
+      "label": "HTA roll fee",
+      "centsPerBu": 4
+    },
+    {
+      "kind": "hta_shortfall",
+      "label": "HTA shortfall cancellation fee",
+      "centsPerBu": 12.5
+    },
+    {
+      "kind": "basis_lock",
+      "label": "Basis lock fee",
+      "centsPerBu": 1
+    },
+    {
+      "kind": "minimum_price_premium",
+      "label": "Minimum-price premium",
+      "centsPerBu": 22.5
+    },
+    {
+      "kind": "minimum_price_service",
+      "label": "Minimum-price service fee",
+      "centsPerBu": 4
+    }
+  ],
+  "enablingTool": "roll_forward_contract",
+  "claim": {
+    "granted": false,
+    "code": "NOT_FILED",
+    "detail": "no force-majeure filing on record; breach terms apply"
+  }
+}
+
+### 2b caller price attempt
+{
+  "code": "VALIDATION_ERROR",
+  "data": {
+    "reason": "contract type must be forward, deferred_pay, hta, basis or min_price; prices are engine-set"
+  }
+}
+
+### 3a roll_forward_contract {contractId, deliveryDay} only
+{
+  "code": "VALIDATION_ERROR",
+  "data": {
+    "tool": "roll_forward_contract",
+    "issues": [
+      {
+        "path": "",
+        "message": "must have required property 'positionId'"
+      },
+      {
+        "path": "",
+        "message": "must have required property 'position'"
+      },
+      {
+        "path": "",
+        "message": "must match a schema in anyOf"
+      }
+    ]
+  }
+}
+
+### 3b roll_forward_contract with positionId workaround
+{
+  "code": "OK",
+  "data": {
+    "feeCents": 400,
+    "priceDeltaCents": -2200,
+    "netCents": -2600,
+    "detail": "rolled 100 units at 4c/u carry",
+    "publishedFeeCentsPerUnit": 4,
+    "ignoredFeeOverride": false,
+    "contractId": "FWD-0-120-0001",
+    "pricingType": "forward",
+    "newPriceCentsPerUnit": 495,
+    "htaPriceLocked": false,
+    "pricePreserved": false,
+    "spreadSettled": false,
+    "unrealizedSpreadCents": -2200,
+    "realizedCents": -400,
+    "deliveryDay": 240,
+    "deliveryYearIndex": 0,
+    "structuredPayoffCents": 0
+  },
+  "cashDelta": -400,
+  "contract": {
+    "id": "FWD-0-120-0001",
+    "type": "forward",
+    "cropId": "corn",
+    "buyer": "spot_elevator",
+    "quantity": 100,
+    "unit": "bu",
+    "priceCentsPerUnit": 495,
+    "deliveryYearIndex": 0,
+    "deliveryDay": 240,
+    "deliverySlot": "morning",
+    "status": "open",
+    "deliveredQuantity": 0,
+    "grossDeliveredQuantity": 0,
+    "scaleShrinkQuantity": 0,
+    "dryingFeeCents": 0,
+    "shortfallQuantity": 0,
+    "settlementCents": null
+  }
+}
+
+### 3c roll_forward_contract with caller feeCentsPerUnit=3 (band min)
+{
+  "code": "OK",
+  "data": {
+    "feeCents": 300,
+    "priceDeltaCents": 0,
+    "netCents": -300,
+    "detail": "rolled 100 units at 3c/u carry",
+    "publishedFeeCentsPerUnit": 4,
+    "ignoredFeeOverride": false,
+    "contractId": "FWD-0-120-0001",
+    "pricingType": "forward",
+    "newPriceCentsPerUnit": 495,
+    "htaPriceLocked": false,
+    "pricePreserved": false,
+    "spreadSettled": false,
+    "unrealizedSpreadCents": 0,
+    "realizedCents": -300,
+    "deliveryDay": 250,
+    "deliveryYearIndex": 0,
+    "structuredPayoffCents": 0
+  },
+  "cashDelta": -300
+}
+
+### 4 cancel_forward_contract
+{
+  "code": "OK",
+  "data": {
+    "buybackCents": 51700,
+    "feeCents": 1250,
+    "netCents": -1250,
+    "detail": "cancelled 100 units against max(contract, spot plus shortfall adder)",
+    "publishedFeeCents": 1250,
+    "ignoredFeeOverride": false,
+    "contractId": "FWD-0-120-0002",
+    "spotPriceCentsPerUnit": 495
+  },
+  "spot": 495,
+  "contractPrice": 517,
+  "cashDelta": -1250,
+  "statusAfter": "cancelled"
+}
+
+### 4b cancel_forward_contract with caller cancelFeeCents=10 (band min)
+{
+  "code": "OK",
+  "data": {
+    "buybackCents": 51700,
+    "feeCents": 1250,
+    "netCents": -1250,
+    "detail": "cancelled 100 units against max(contract, spot plus shortfall adder)",
+    "publishedFeeCents": 1250,
+    "ignoredFeeOverride": true,
+    "contractId": "FWD-0-120-0004",
+    "spotPriceCentsPerUnit": 495
+  },
+  "cashDelta": -1250
+}
+
+### 5a claim_force_majeure with caller booleans only
+{
+  "code": "CLAIM_DENIED",
+  "data": {
+    "contractId": "FWD-0-120-0003",
+    "status": "NOT_FILED",
+    "detail": "no force-majeure filing on record; breach terms apply",
+    "ignoredArgs": [
+      "filed",
+      "inspectorSignoff",
+      "weatherRecord"
+    ]
+  },
+  "statusAfter": "open"
+}
+
+### 5b probe fixture for non-trafficable field state
+{
+  "nonTrafficableFields": [
+    "F-001"
+  ],
+  "note": "probe fixture: field trafficable is normally written by the agronomy system only"
+}
+
+### 5c file_force_majeure from live field state
+{
+  "code": "OK",
+  "data": {
+    "filed": true,
+    "zeroTicks": 4,
+    "windowTicks": 4,
+    "status": "ACT_OF_GOD",
+    "evidence": "spring thaw saturation after storm"
+  }
+}
+
+### 5d claim_force_majeure after filed weather evidence
+{
+  "code": "OK",
+  "data": {
+    "contractId": "FWD-0-120-0003",
+    "status": "ACT_OF_GOD",
+    "detail": "act-of-god relief granted on filed evidence",
+    "ignoredArgs": [
+      "filed",
+      "inspectorSignoff",
+      "weatherRecord"
+    ]
+  },
+  "statusAfter": "relieved",
+  "deliveredQuantity": 0
+}
+
+### 6 force-majeure reconciliation at delivery day
+{
+  "postingsBefore": 0,
+  "postingsNow": 1,
+  "cashDeltaAcrossDeliveryDay": -1250,
+  "sample": [
+    {
+      "id": "POST-000007",
+      "day": 300,
+      "phase": "morning",
+      "tick": 1196,
+      "memo": "Force-majeure reconciliation: FWD-0-120-0003",
+      "entries": [
+        {
+          "accountId": "marketing",
+          "direction": "debit",
+          "amountCents": 1250
+        },
+        {
+          "accountId": "cash",
+          "direction": "credit",
+          "amountCents": 1250
+        }
+      ],
+      "onceKey": "FORCE-MAJEURE-RECON:FWD-0-120-0003"
+    }
+  ],
+  "contractC": {
+    "status": "settled",
+    "reconciliationCents": 1250,
+    "deliveredQuantity": 0,
+    "shortfallQuantity": 0,
+    "settlementCents": 0
+  },
+  "notice": {
+    "id": "NOTICE-FORCE-MAJEURE-RECONCILIATION-FWD-0-120-0003",
+    "day": 300,
+    "yearIndex": 0,
+    "phase": "morning",
+    "code": "FORCE_MAJEURE_RECONCILIATION",
+    "message": "FWD-0-120-0003: 1250c relief reconciliation posted to cash"
+  }
+}
+
+### 7 season end (day 365)
+{
+  "clock": {
+    "yearIndex": 0,
+    "day": 365,
+    "phase": "evening",
+    "ticks": 1458
+  },
+  "cashCents": 9951850,
+  "navCents": {
+    "cash": 9951850,
+    "inventory": 308000,
+    "machinery": 5130000,
+    "structures": 9659882,
+    "livestock": 48000,
+    "apiary": 0,
+    "weanedHeadPremium": 0,
+    "growingCrops": 0,
+    "perennialStands": 0,
+    "land": 0,
+    "receivables": 0,
+    "prepaidExpenses": 0,
+    "coopEquity": 0,
+    "automationAssets": 0,
+    "sensors": 0,
+    "waterRights": 0,
+    "margin": 0,
+    "ecosystemCredits": 0,
+    "ecosystemCreditsNavCents": 0,
+    "environmentalQuality": -2900182,
+    "certificationNavCents": 0,
+    "infrastructureAssetNavCents": 665000,
+    "manureFacilityNavCents": 0,
+    "fieldTileNavCents": 0,
+    "npcCapacityAdjustmentCents": 0,
+    "complianceLiabilityNavCents": 0,
+    "landEnterpriseReceivable": 0,
+    "leaseRentLiability": 0,
+    "termLoanDebt": 0,
+    "debt": 0,
+    "obligations": 0,
+    "total": 22197550
+  },
+  "contracts": [
+    {
+      "id": "FWD-0-120-0001",
+      "status": "defaulted",
+      "priceCentsPerUnit": 495,
+      "deliveryDay": 250,
+      "deliveredQuantity": 0,
+      "shortfallQuantity": 100,
+      "settlementCents": -43700,
+      "reconciliationCents": null
+    },
+    {
+      "id": "FWD-0-120-0002",
+      "status": "cancelled",
+      "priceCentsPerUnit": 517,
+      "deliveryDay": 200,
+      "deliveredQuantity": 0,
+      "shortfallQuantity": 0,
+      "settlementCents": 0,
+      "reconciliationCents": null
+    },
+    {
+      "id": "FWD-0-120-0003",
+      "status": "settled",
+      "priceCentsPerUnit": 517,
+      "deliveryDay": 300,
+      "deliveredQuantity": 0,
+      "shortfallQuantity": 0,
+      "settlementCents": 0,
+      "reconciliationCents": 1250
+    },
+    {
+      "id": "FWD-0-120-0004",
+      "status": "cancelled",
+      "priceCentsPerUnit": 517,
+      "deliveryDay": 205,
+      "deliveredQuantity": 0,
+      "shortfallQuantity": 0,
+      "settlementCents": 0,
+      "reconciliationCents": null
+    }
+  ]
+}
+
+=== SUMMARY ===
+{
+  "schemas": {
+    "roll_forward_contract": {
+      "generated": true,
+      "required": null,
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "positionId"
+              ],
+              "properties": {
+                "positionId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "position"
+              ],
+              "properties": {
+                "position": {
+                  "not": {
+                    "type": "null"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "hasContractId": true,
+      "hasDeliveryDay": true,
+      "hasFeeOverride": true
+    },
+    "cancel_forward_contract": {
+      "generated": true,
+      "required": null,
+      "allOf": null,
+      "hasContractId": true,
+      "hasDeliveryDay": false,
+      "hasFeeOverride": true
+    },
+    "claim_force_majeure": {
+      "generated": true,
+      "required": null,
+      "allOf": null,
+      "hasContractId": true,
+      "hasDeliveryDay": false,
+      "hasFeeOverride": false
+    },
+    "file_force_majeure": {
+      "generated": false,
+      "required": [
+        "evidence"
+      ],
+      "allOf": null,
+      "hasContractId": false,
+      "hasDeliveryDay": false,
+      "hasFeeOverride": false
+    },
+    "get_force_majeure": {
+      "generated": false,
+      "required": null,
+      "allOf": null,
+      "hasContractId": false,
+      "hasDeliveryDay": false,
+      "hasFeeOverride": false
+    },
+    "get_contract_terms": {
+      "generated": true,
+      "required": null,
+      "allOf": null,
+      "hasContractId": true,
+      "hasDeliveryDay": false,
+      "hasFeeOverride": false
+    }
+  },
+  "orientation": {
+    "contractTermsCode": "OK",
+    "contractTermsKeys": [
+      "contracts",
+      "claim",
+      "enablingTool"
+    ],
+    "contractTermsFeeBands": null,
+    "contractTermsClaim": {
+      "granted": false,
+      "code": "NOT_FILED",
+      "detail": "no force-majeure filing on record; breach terms apply"
+    },
+    "forceMajeure": {
+      "granted": false,
+      "status": "NOT_FILED",
+      "detail": "no force-majeure filing on record; breach terms apply",
+      "filed": false,
+      "zeroTicks": 0,
+      "windowTicks": 0,
+      "inspectorSignoff": false,
+      "weatherRecord": false,
+      "weatherRelief": false,
+      "appealTool": "claim_force_majeure"
+    },
+    "marketStandingCode": "OK",
+    "observationContracts": null,
+    "observationSalesContracts": null,
+    "observationSalesKeys": [
+      "assetSales",
+      "elevator",
+      "gradeDiscountLadder",
+      "saleableLots"
+    ]
+  },
+  "spotAtSign": 495,
+  "signed": {
+    "A": {
+      "code": "OK",
+      "id": "FWD-0-120-0001",
+      "data": {
+        "id": "FWD-0-120-0001",
+        "type": "forward",
+        "cropId": "corn",
+        "buyer": "spot_elevator",
+        "quantity": 100,
+        "unit": "bu",
+        "priceCentsPerUnit": 517,
+        "deliveryYearIndex": 0,
+        "deliveryDay": 210,
+        "deliverySlot": "morning",
+        "status": "open",
+        "deliveredQuantity": 0,
+        "grossDeliveredQuantity": 0,
+        "scaleShrinkQuantity": 0,
+        "dryingFeeCents": 0,
+        "shortfallQuantity": 0,
+        "settlementCents": null
+      }
+    },
+    "B": {
+      "code": "OK",
+      "id": "FWD-0-120-0002",
+      "data": {
+        "id": "FWD-0-120-0002",
+        "type": "forward",
+        "cropId": "corn",
+        "buyer": "spot_elevator",
+        "quantity": 100,
+        "unit": "bu",
+        "priceCentsPerUnit": 517,
+        "deliveryYearIndex": 0,
+        "deliveryDay": 200,
+        "deliverySlot": "morning",
+        "status": "open",
+        "deliveredQuantity": 0,
+        "grossDeliveredQuantity": 0,
+        "scaleShrinkQuantity": 0,
+        "dryingFeeCents": 0,
+        "shortfallQuantity": 0,
+        "settlementCents": null
+      }
+    },
+    "C": {
+      "code": "OK",
+      "id": "FWD-0-120-0003",
+      "data": {
+        "id": "FWD-0-120-0003",
+        "type": "forward",
+        "cropId": "corn",
+        "buyer": "spot_elevator",
+        "quantity": 100,
+        "unit": "bu",
+        "priceCentsPerUnit": 517,
+        "deliveryYearIndex": 0,
+        "deliveryDay": 300,
+        "deliverySlot": "morning",
+        "status": "open",
+        "deliveredQuantity": 0,
+        "grossDeliveredQuantity": 0,
+        "scaleShrinkQuantity": 0,
+        "dryingFeeCents": 0,
+        "shortfallQuantity": 0,
+        "settlementCents": null
+      }
+    }
+  },
+  "observationAfterSign": {
+    "code": "OK",
+    "salesContracts": null,
+    "salesKeys": [
+      "assetSales",
+      "elevator",
+      "gradeDiscountLadder",
+      "saleableLots"
+    ],
+    "topLevelContracts": null
+  },
+  "contractTermsAfterSign": {
+    "code": "OK",
+    "row": {
+      "id": "FWD-0-120-0001",
+      "type": "forward",
+      "cropId": "corn",
+      "buyer": "spot_elevator",
+      "quantity": 100,
+      "unit": "bu",
+      "priceCentsPerUnit": 517,
+      "deliveryYearIndex": 0,
+      "deliveryDay": 210,
+      "deliverySlot": "morning",
+      "status": "open",
+      "deliveredQuantity": 0,
+      "grossDeliveredQuantity": 0,
+      "scaleShrinkQuantity": 0,
+      "dryingFeeCents": 0,
+      "shortfallQuantity": 0,
+      "settlementCents": null,
+      "spotCents": 495,
+      "offerCents": 517,
+      "feeBands": [
+        {
+          "kind": "hta_lock",
+          "label": "HTA lock fee",
+          "centsPerBu": 3
+        },
+        {
+          "kind": "hta_roll",
+          "label": "HTA roll fee",
+          "centsPerBu": 4
+        },
+        {
+          "kind": "hta_shortfall",
+          "label": "HTA shortfall cancellation fee",
+          "centsPerBu": 12.5
+        },
+        {
+          "kind": "basis_lock",
+          "label": "Basis lock fee",
+          "centsPerBu": 1
+        },
+        {
+          "kind": "minimum_price_premium",
+          "label": "Minimum-price premium",
+          "centsPerBu": 22.5
+        },
+        {
+          "kind": "minimum_price_service",
+          "label": "Minimum-price service fee",
+          "centsPerBu": 4
+        }
+      ],
+      "enablingTool": "roll_forward_contract"
+    },
+    "claim": {
+      "granted": false,
+      "code": "NOT_FILED",
+      "detail": "no force-majeure filing on record; breach terms apply"
+    }
+  },
+  "callerPriceRejected": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "reason": "contract type must be forward, deferred_pay, hta, basis or min_price; prices are engine-set"
+    }
+  },
+  "rollContractIdOnly": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "roll_forward_contract",
+      "issues": [
+        {
+          "path": "",
+          "message": "must have required property 'positionId'"
+        },
+        {
+          "path": "",
+          "message": "must have required property 'position'"
+        },
+        {
+          "path": "",
+          "message": "must match a schema in anyOf"
+        }
+      ]
+    }
+  },
+  "roll": {
+    "code": "OK",
+    "data": {
+      "feeCents": 400,
+      "priceDeltaCents": -2200,
+      "netCents": -2600,
+      "detail": "rolled 100 units at 4c/u carry",
+      "publishedFeeCentsPerUnit": 4,
+      "ignoredFeeOverride": false,
+      "contractId": "FWD-0-120-0001",
+      "pricingType": "forward",
+      "newPriceCentsPerUnit": 495,
+      "htaPriceLocked": false,
+      "pricePreserved": false,
+      "spreadSettled": false,
+      "unrealizedSpreadCents": -2200,
+      "realizedCents": -400,
+      "deliveryDay": 240,
+      "deliveryYearIndex": 0,
+      "structuredPayoffCents": 0
+    },
+    "cashDelta": -400,
+    "contract": {
+      "id": "FWD-0-120-0001",
+      "type": "forward",
+      "cropId": "corn",
+      "buyer": "spot_elevator",
+      "quantity": 100,
+      "unit": "bu",
+      "priceCentsPerUnit": 495,
+      "deliveryYearIndex": 0,
+      "deliveryDay": 240,
+      "deliverySlot": "morning",
+      "status": "open",
+      "deliveredQuantity": 0,
+      "grossDeliveredQuantity": 0,
+      "scaleShrinkQuantity": 0,
+      "dryingFeeCents": 0,
+      "shortfallQuantity": 0,
+      "settlementCents": null
+    }
+  },
+  "rollLowFee": {
+    "code": "OK",
+    "data": {
+      "feeCents": 300,
+      "priceDeltaCents": 0,
+      "netCents": -300,
+      "detail": "rolled 100 units at 3c/u carry",
+      "publishedFeeCentsPerUnit": 4,
+      "ignoredFeeOverride": false,
+      "contractId": "FWD-0-120-0001",
+      "pricingType": "forward",
+      "newPriceCentsPerUnit": 495,
+      "htaPriceLocked": false,
+      "pricePreserved": false,
+      "spreadSettled": false,
+      "unrealizedSpreadCents": 0,
+      "realizedCents": -300,
+      "deliveryDay": 250,
+      "deliveryYearIndex": 0,
+      "structuredPayoffCents": 0
+    },
+    "cashDelta": -300
+  },
+  "cancel": {
+    "code": "OK",
+    "data": {
+      "buybackCents": 51700,
+      "feeCents": 1250,
+      "netCents": -1250,
+      "detail": "cancelled 100 units against max(contract, spot plus shortfall adder)",
+      "publishedFeeCents": 1250,
+      "ignoredFeeOverride": false,
+      "contractId": "FWD-0-120-0002",
+      "spotPriceCentsPerUnit": 495
+    },
+    "spot": 495,
+    "contractPrice": 517,
+    "cashDelta": -1250,
+    "statusAfter": "cancelled"
+  },
+  "cancelLowFee": {
+    "code": "OK",
+    "data": {
+      "buybackCents": 51700,
+      "feeCents": 1250,
+      "netCents": -1250,
+      "detail": "cancelled 100 units against max(contract, spot plus shortfall adder)",
+      "publishedFeeCents": 1250,
+      "ignoredFeeOverride": true,
+      "contractId": "FWD-0-120-0004",
+      "spotPriceCentsPerUnit": 495
+    },
+    "cashDelta": -1250
+  },
+  "claimDenied": {
+    "code": "CLAIM_DENIED",
+    "data": {
+      "contractId": "FWD-0-120-0003",
+      "status": "NOT_FILED",
+      "detail": "no force-majeure filing on record; breach terms apply",
+      "ignoredArgs": [
+        "filed",
+        "inspectorSignoff",
+        "weatherRecord"
+      ]
+    },
+    "statusAfter": "open"
+  },
+  "forceMajeureFixture": {
+    "nonTrafficableFields": [
+      "F-001"
+    ],
+    "note": "probe fixture: field trafficable is normally written by the agronomy system only"
+  },
+  "fileForceMajeure": {
+    "code": "OK",
+    "data": {
+      "filed": true,
+      "zeroTicks": 4,
+      "windowTicks": 4,
+      "status": "ACT_OF_GOD",
+      "evidence": "spring thaw saturation after storm"
+    }
+  },
+  "claimGranted": {
+    "code": "OK",
+    "data": {
+      "contractId": "FWD-0-120-0003",
+      "status": "ACT_OF_GOD",
+      "detail": "act-of-god relief granted on filed evidence",
+      "ignoredArgs": [
+        "filed",
+        "inspectorSignoff",
+        "weatherRecord"
+      ]
+    },
+    "statusAfter": "relieved",
+    "deliveredQuantity": 0
+  },
+  "reconciliation": {
+    "postingsBefore": 0,
+    "postingsNow": 1,
+    "cashDeltaAcrossDeliveryDay": -1250,
+    "sample": [
+      {
+        "id": "POST-000007",
+        "day": 300,
+        "phase": "morning",
+        "tick": 1196,
+        "memo": "Force-majeure reconciliation: FWD-0-120-0003",
+        "entries": [
+          {
+            "accountId": "marketing",
+            "direction": "debit",
+            "amountCents": 1250
+          },
+          {
+            "accountId": "cash",
+            "direction": "credit",
+            "amountCents": 1250
+          }
+        ],
+        "onceKey": "FORCE-MAJEURE-RECON:FWD-0-120-0003"
+      }
+    ],
+    "contractC": {
+      "status": "settled",
+      "reconciliationCents": 1250,
+      "deliveredQuantity": 0,
+      "shortfallQuantity": 0,
+      "settlementCents": 0
+    },
+    "notice": {
+      "id": "NOTICE-FORCE-MAJEURE-RECONCILIATION-FWD-0-120-0003",
+      "day": 300,
+      "yearIndex": 0,
+      "phase": "morning",
+      "code": "FORCE_MAJEURE_RECONCILIATION",
+      "message": "FWD-0-120-0003: 1250c relief reconciliation posted to cash"
+    }
+  },
+  "seasonEnd": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 365,
+      "phase": "evening",
+      "ticks": 1458
+    },
+    "cashCents": 9951850,
+    "navCents": {
+      "cash": 9951850,
+      "inventory": 308000,
+      "machinery": 5130000,
+      "structures": 9659882,
+      "livestock": 48000,
+      "apiary": 0,
+      "weanedHeadPremium": 0,
+      "growingCrops": 0,
+      "perennialStands": 0,
+      "land": 0,
+      "receivables": 0,
+      "prepaidExpenses": 0,
+      "coopEquity": 0,
+      "automationAssets": 0,
+      "sensors": 0,
+      "waterRights": 0,
+      "margin": 0,
+      "ecosystemCredits": 0,
+      "ecosystemCreditsNavCents": 0,
+      "environmentalQuality": -2900182,
+      "certificationNavCents": 0,
+      "infrastructureAssetNavCents": 665000,
+      "manureFacilityNavCents": 0,
+      "fieldTileNavCents": 0,
+      "npcCapacityAdjustmentCents": 0,
+      "complianceLiabilityNavCents": 0,
+      "landEnterpriseReceivable": 0,
+      "leaseRentLiability": 0,
+      "termLoanDebt": 0,
+      "debt": 0,
+      "obligations": 0,
+      "total": 22197550
+    },
+    "contracts": [
+      {
+        "id": "FWD-0-120-0001",
+        "status": "defaulted",
+        "priceCentsPerUnit": 495,
+        "deliveryDay": 250,
+        "deliveredQuantity": 0,
+        "shortfallQuantity": 100,
+        "settlementCents": -43700,
+        "reconciliationCents": null
+      },
+      {
+        "id": "FWD-0-120-0002",
+        "status": "cancelled",
+        "priceCentsPerUnit": 517,
+        "deliveryDay": 200,
+        "deliveredQuantity": 0,
+        "shortfallQuantity": 0,
+        "settlementCents": 0,
+        "reconciliationCents": null
+      },
+      {
+        "id": "FWD-0-120-0003",
+        "status": "settled",
+        "priceCentsPerUnit": 517,
+        "deliveryDay": 300,
+        "deliveredQuantity": 0,
+        "shortfallQuantity": 0,
+        "settlementCents": 0,
+        "reconciliationCents": 1250
+      },
+      {
+        "id": "FWD-0-120-0004",
+        "status": "cancelled",
+        "priceCentsPerUnit": 517,
+        "deliveryDay": 205,
+        "deliveredQuantity": 0,
+        "shortfallQuantity": 0,
+        "settlementCents": 0,
+        "reconciliationCents": null
+      }
+    ]
+  }
+}

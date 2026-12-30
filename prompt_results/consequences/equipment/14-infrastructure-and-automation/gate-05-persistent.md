@@ -1,27 +1,41 @@
-# Gate 5 - Persistent
+# Gate 5 — Persistent
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | Every mutation persists into `FarmState` through the dispatcher's commit; reads (`get_infrastructure_status`, `get_power_status`, `get_automation_status`, `get_sensors`, `get_drainage_status`) re-derive from state. |
-| Registration/availability predicate | No tool clears persisted failure/drift/outage/blockage implicitly; the only clearers are `repair_infrastructure_asset`, `repair_tile`, `manage_water_ops` unblock, `service_automation`, `recalibrate_sensor`, `refuel_generator`, `retire_enterprise`. |
-| Handler | `infrastructure.ts`, `operations.ts`, `machinery-repair.ts`, `water-operations.ts`, `diversification.ts`. |
-| Engine mutation | Persisted fields survive because they are plain `FarmState` members under `extendedSystems` (canonically omitted only when absent): `InfrastructureAssetState.failed/failedYearIndex/failedDay/lastInspected*/lastDueNoticeYearIndex/lastFailureNoticeYearIndex`, `InfrastructureState.runoffStamps`, `FieldDrainage.outletBlocked/assetServiceFactor`, `AutomationAssetState.conditionPct/lastMaintenanceYearIndex`, `PowerState.gridUp/outageDaysRemaining/generatorFuelL`, `SensorState.drift/lastDrift*/expires*`, `DiversifiedEnterprisesState.energySites/digesters`, `SuccessionTransferState`. |
-| Scheduler/Night caller | Same Night chain as Gates 1-4; `infrastructureOverdueDays` uses the absolute `yearIndex * 365 + day` coordinate so a year roll never resets overdue days. |
-| Persisted state | The above; validated by `infrastructure-assets.ts#assertInfrastructureState`, `invariants-extra.ts#assertPowerAvailabilityParity`, `#assertDiversifiedState`, `#assertSensingMarketingWaterState`. |
-| Observation/alert | Re-derived each read: overdue days, failure codes, drift and reserve alerts are functions of persisted state, not cached labels. |
-| Recovery action | Bounded and once-only (Gate 7); repair clears the episode stamps but leaves the history visible through condition and ledger postings. |
-| Buyer/disposal gate | Sale quotes read the same persisted condition; a liened asset is refused. |
-| Ledger/NAV settlement | Ledger postings are append-only (`POST-` sequence), and NAV reads persisted condition; a restore cannot re-mint because postings persist in the journal. |
-| Exact source symbol | `infrastructure-service.ts#infrastructureOverdueDays` (origin = last inspection year or registration year or previous year); `infrastructure-assets.ts#assertInfrastructureState`; `state/canonical.ts` snapshot path. |
-| Evidence class | source-verified |
+**Required proof**: condition, failure/overdue stamps, blockage, escape liability, drift, outage debt and damaged output survive documented boundaries.
 
-## Boundary behaviour
+**Verdict**: Functional for the implemented fields (source-verified); no rollover reset was found. The escape liability seam does not exist (F1) and therefore cannot persist.
 
-- **Year boundary:** `dueDay` is a day-of-year, but origin is a *year-indexed* stamp, so on day 1 of the next year an uninspected asset is already overdue by `365 + 1 - dueDay`. No stamp is cleared by the clock.
-- **Snapshot/restore:** state is canonical JSON validated on read; failed stamps require both `failedYearIndex` and `failedDay` (invariant rejects a half stamp), so a corrupt restore fails closed rather than silently un-failing an asset.
-- **730-day claim:** source-derived only. The 730-day horizon was **not executed**; persistence follows from the absolute-day arithmetic and from no year-boundary reset in `advanceInfrastructureNight`, `advanceSensorDriftNight`, `advancePowerNight` or the energy once keys.
-- **FIFO cap:** runoff stamps keep the newest 60 (`MAX_DRAINAGE_RUNOFF_STAMPS`); that is a bounded retention, not a reset of live liability.
+## Persisted fields and their lifetime
 
-## Verdict
+| State | Where persisted | Cleared by | Survives rollover? |
+|---|---|---|---|
+| `InfrastructureAssetState.conditionPct`, `failed`, `failedYearIndex/Day` | `extendedSystems.infrastructure.assets` | `repairInfrastructureAsset` / `clearLinkedStorageFailure` / `applyInfrastructureConstruction` | Yes; no year reset |
+| `lastInspectedYearIndex/Day`, `registeredYearIndex`, `dueDay` | same | new inspection overwrites; due day fixed per kind | Yes; year-aware overdue in `infrastructureOverdueDays` |
+| `lastDueNoticeYearIndex`, `lastFailureNoticeYearIndex` | same | repair clears; year change re-enables notice | Yes (notice may re-fire next year) |
+| `field.drainage.outletBlocked`, `outletControl`, `outletSetDay`, `assetServiceFactor` | `FarmState.fields[].drainage` | `manage_water_ops` unblock/free; `applyInfrastructureServiceDerates` | Yes; no reset |
+| `extendedSystems.infrastructure.runoffStamps` | infrastructure seam | FIFO cap 60 only; no clear action (F3) | Yes |
+| `SensorState.drift`, `accuracy`, `lastDriftYearIndex/Day`, expiry | `state.sensors` (mirrored from info.sensors) | `recalibrateSensor` (drift ×0.25), reinstall | Yes; drift persists |
+| `PowerState.gridUp`, `outageDaysRemaining`, `generatorFuelL`, `outageFuelUsedL`, `lastOutage` | `extendedSystems.power` | `advancePowerNight` decrement, `refuel_generator`, generator sale sell_automation | Yes |
+| `AutomationAssetState.conditionPct`, `lastMaintenanceYearIndex` | `extendedSystems.automationAssets.assets` | `serviceAutomationAsset`; annual charge stamps | Yes |
+| `EnergySite.lastSettledYearIndex`, `lastSettledKwhGenerated` | `extendedSystems.diversified.energySites` | new settlement year | Yes |
+| `DigesterState.lastSettledYearIndex` | `extendedSystems.diversified.digesters` | tool settlement only | Yes |
+| `FieldState.energyUse` | fields | `retireDiversifiedEnterprise` | Yes |
+| Dead-stock / predation events and hygiene stamps | `herd.predation` | disposal / hygiene actions | Yes |
 
-**PASS.** Condition, failure/overdue stamps, blockage, drift, outage debt, automation condition and energy meters are persisted and survive the year boundary by construction (source-verified; 730-day run not executed).
+## Documented boundaries
+
+- **Year boundary (365 → 366)**: no code resets condition or failed stamps. `infrastructureOverdueDays` uses `(yearIndex - origin) * 365 + day - dueDay`, so overdue continues; `lastDueNoticeYearIndex` does not equal the new year, so a due notice can re-emit. Energy settlement re-arms by `lastSettledYearIndex !== clock.yearIndex`.
+- **Day/phase boundaries**: Night-only failure rolls (`advanceInfrastructureNight` is called from `runNightAutomations`, only in the Night phase of the scheduler); `advanceSensorDriftNight` requires `clock.phase === 'night'`.
+- **Replay** (`seed` re-run with a `callId`): dispatcher idempotency uses content hash; ledger once keys protect repair/maintenance/energy/power export. `repairInfrastructureAsset` returns early when condition 100 and not failed.
+- **Restore / harness replay**: all fields are plain `FarmState`; `assertInfrastructureState` validates on invariant sweep and re-checks paired dates.
+
+## Persistent-attempt bypasses tested in source
+
+- `repair_infrastructure_asset` cannot "reset" to 100 without paying (except `applyInfrastructureConstruction`'s +10 bounded once/year, F9).
+- `sell_automation` removes the asset, so no stale automation state remains except the power rebuild logic explicitly preserves other generators.
+- `dispose_infrastructure_asset` removes the asset but does **not** recompute field service derates (F4) — a persistent stale field value, not a reset.
+- No caller path can clear `runoffStamps` (F3) or the `energyUse` flag except retirement.
+- No `fence`/`gate` failure → escape liability state exists to persist (F1).
+
+## Evidence
+
+Source-verified. No runtime probe; a 730-day probe was not run (prompt says runtime is not re-probed by default).

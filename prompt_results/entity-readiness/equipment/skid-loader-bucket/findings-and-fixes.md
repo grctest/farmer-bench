@@ -1,100 +1,45 @@
-# Findings and fixes — skid loader bucket (`skid_loader_bucket`)
+# Findings and fixes
 
-Source-first re-audit. Ranked Critical / High / Medium / Low. Every finding names the exact file/symbol to change and a paired positive and negative regression scenario. No source, test, catalog, config or `lat.md/` file was modified.
+Re-derived on 2026-12-29 from current source for
+`prompts/plan-prompt/equipment-39-skid-loader-bucket.md`.
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| SLB-CONSTRUCT-GAIN | Critical | Open | Construct condition gain is a flat 10 points, not priced by work performed |
-| SLB-USED-NAV | Medium | Open | Used purchase enters NAV ~56% below its 75,000c price |
-| SLB-GATES-DEAD | Medium | Open | Loader sub-task suitability, overload and operator-safety gates are unreachable at work-order activation |
-| SLB-03-ECON | Medium | Open | No fixed-seed 365-day profitability evidence for the attachment |
-| SLB-LAYUP-AUTO | Low | Open | Night lay-up ignores `layUpRequested`; every machine is laid up and charged 8,500c in a freeze |
+Evidence class for every finding: **source-verified** unless marked otherwise.
+No runtime probe was performed.
 
-No High finding. No finding was re-probed at runtime.
+| Id | Severity | Finding | Fix (file / symbol) | Positive regression | Negative regression |
+|---|---|---|---|---|---|
+| SLB-C1 (EQ-C1) | **Critical** | `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction` grants a flat `CONSTRUCT_CONDITION_GAIN_PCT = 10` regardless of work performed, and `construct` never charges the structure or prices hours. Opening structures carry ~9.33 M¢ of condition basis over 6 structures; one construct each yields ~0.93 M¢ of structure NAV for a 150 k¢ bucket + ~50–70 k¢ fuel. Source arithmetic only, no runtime run. | Price the job from work delivered (worked hours × published construct rate) or from the structure's condition basis, cap the gain by `hours / plannedHours`, and post a matching repair/construction cost to the ledger; keep `applyStructureConstruction` idempotent on `lastConstructWorkOrderId`. | After a completed construct order, `conditionGainApplied` equals the hours-scaled gain and a ledger debit ≥ the greened NAV is posted; a second job in the same year with partial hours gives a strictly smaller gain. | A zero-hour or reused-`workOrderId` call applies 0 gain and posts no ledger entry; a job that delivers 5 % of planned hours cannot produce the full 10-point gain. |
+| SLB-H1 | **High** | Loader construct suitability, overload, tip hazard and operator-certification gates are unreachable from the public tool path. `machineCapabilityVerdict` runs the loader block only when `order.effectData.subTask !== undefined` (`src/farmbench/engine/scheduler/machine-capability.ts:477-560`), and no tool ever stamps `subTask` on a construct order (`createOperationWorkOrder` reads `requiredAttachmentId`/`attachmentKind` only). `order.actualLoadT` is likewise never stamped; `configure_machine` reads `subTask`, `actualLoadT`, `misuseOverride` from args but its closed exported schema omits them. Result: an untrained operator (`loader_operation` cert) can run loader construct, a bucket is never refused for `grade`, and an overloaded lift never fires `LOADER_OVERLOAD`. | `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`: accept and persist `subTask` (`CONSTRUCT_SUB_TASKS`) and `actualLoadT` on `construct_structure`; `src/farmbench/tools/input-schema-fallbacks.ts`: add `subTask`/`sub_task`, `actualLoadT`/`actual_load_t`, `misuseOverride` to `configure_machine`'s schema; pass `subTask`/`actualLoadT`/`ratedLoadT` in `src/farmbench/tools/registry-work-order-activation.ts#resolveMachineBinding`. | A construct order with `subTask: 'grade'` bound to a bucket is refused `WRONG_ATTACHMENT` with `configure_machine` as enabling tool; an order with `actualLoadT > ratedLoadT` (0.8 T) is refused `LOADER_OVERLOAD`; a worker lacking `loader_operation` is refused with `train_worker`. | A `dig` order at `actualLoadT: 0.5` on a bucket and a `grade` order on a blade both activate; a trained operator clears the cert gate. |
+| SLB-H2 | **High** | The bucket is a standalone construct machine, not an attachment: the catalog row is `mount: "self_propelled"`, `kind: "loader"`, `capabilities: ["construct"]`, and `machineCapabilityVerdict` accepts the bucket itself as the bound `machineId` (no `attachment` resolved, `boundEquip.kind === 'loader'`, `construct` in capabilities, `requiredAttachmentId === boundEquip.id`). The 3,000,000¢ `skid_loader` is therefore never required for bucket work; 150,000¢ buys the same `construct` capability. | `src/farmbench/catalog/data/equipment.json`: give the three loader attachments `mount: "tractor"`/a new `"loader"` mount and `capabilities` that only bind through a loader power unit; `src/farmbench/engine/scheduler/machine-capability.ts`: require a `loader`-kind power unit when the bound row is a skid-loader attachment. | A bucket-scoped construct order bound to a bare bucket is refused `IMPLEMENT_INCOMPATIBLE` naming `configure_machine` and a loader power unit. | A bucket configured on a `skid_loader` (or accepted mount) activates and works. |
+| SLB-M1 | Medium | A structure `construct` order is tied to a field and consumes field work: `createOperationWorkOrder` resolves `fieldId` (falling back to the first trafficable field), and `planOperationCapacity` plans the whole field at the bucket's 1.8 m width and fallback 6 kph (~18.7 h for a 40-acre field). A frozen soil on that field pauses the structure job (`frozenPaused` in `machinery-system.ts`), and the field cannot carry a crop order meanwhile. | `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`: let construct take a structure footprint (or `acres: 0` / yard plan) instead of borrowing field geometry; `src/farmbench/engine/scheduler/index.ts`: exempt `construct` from field trafficability pauses. | A construct order on a 40-acre field that is frozen does not pause; completed hours depend on the structure footprint, not the field. | A construct order with the field intentionally unavailable still completes without blocking a planting order on the same field. |
+| SLB-M2 | Medium | `applyStructureConstruction` refuses a second construct on the same structure in the same crop year (`structure.constructYearIndex === input.clock.yearIndex`). The prompt asks only for idempotence on `lastConstructWorkOrderId`. The once-per-year cap is hidden from the tool result and blocks a second legitimate job. | `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction`: drop the year gate or return an explicit `ALREADY_CONSTRUCTED_THIS_YEAR` code from the work-order path with an enabling tool. | A second, distinct work order on a structure in the same year either applies or is refused with a code naming the year gate. | A replayed `workOrderId` applies 0 gain without a false refusal. |
+| SLB-M3 | Medium | `configure_machine` accepts a bind with no `operation`; the committed test `tests/unit/final-equip-skidloader.test.ts` ("omitting operation refuses a loader attachment before any state write") expects `IMPLEMENT_INCOMPATIBLE`. Current handler only checks capability when `operation !== undefined` (`checkMachineConfigure`). The committed suite and current source disagree. | `src/farmbench/tools/registry/machinery-configure.ts`: require an `operation` (or a live bound order's operation) for a single-capability attachment before any state write; or update the committed test if the behaviour is intended. | Omitting `operation` on a loader-attachment bind returns `IMPLEMENT_INCOMPATIBLE` with no state change. | Supplying `operation: 'construct'` on the same bind returns `OK` with `switchHours: 0.5`. |
+| SLB-L1 | Low | `configure_machine`'s exported closed schema omits `subTask`/`sub_task`, `actualLoadT`/`actual_load_t` and `misuseOverride`, even though the handler reads them (`src/farmbench/tools/input-schema-fallbacks.json` `tools.configure_machine`). Those arguments would be rejected by `validateToolArgs` before reaching the handler. | Regenerate `src/farmbench/tools/input-schema-fallbacks.json`/`TOOL_ARG_KEYS_BY_NAME` from the handler surface (or hand-add the keys) for `configure_machine`. | Calling `configure_machine` with `subTask: 'dig'` reaches the construct gate instead of `VALIDATION_ERROR`. | An unknown key still returns `VALIDATION_ERROR`. |
+| SLB-L2 | Low | A new or used loader-family acquisition arrives with a full tank for free: `src/farmbench/tools/registry/machinery.ts#loaderFuelStamp` stamps `fuelTankL = fuelCapacityL` (70 L for the bucket via `defaultFuelCapacityL('loader')`) with no diesel posting (≈8,400¢ at the 120¢/L fallback). | `src/farmbench/tools/registry/machinery.ts#buy_machine`: charge delivered fuel at `dieselQuoteCentsPerL` (or stamp the tank at the published reserve only). | A new bucket's purchase debits the delivered 70 L at the published diesel price, or the tank starts empty. | A refuel call still fills the tank and pays diesel. |
+| SLB-L3 | Low | The prompt's implementation notes call `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` an exported authority; it is module-local (line 2518). Behaviour (runs every phase, every ruleset) is correct. | Export the helper or correct the note; no behavioural change needed. | `applyMachineOdometer` is importable by the probe/test harness. | — |
+| SLB-L4 | Low | The attachment-capability refusal in `machineCapabilityVerdict` (`src/farmbench/engine/scheduler/machine-capability.ts:815-828`) returns `IMPLEMENT_INCOMPATIBLE` without an `enablingTool`, unlike the sibling wrong-attachment path. | Add `enablingTool: 'configure_machine'` to that refusal's `data`. | The refusal names `configure_machine`. | — |
+| SLB-L5 | Low | There is no cold-start "refusal" code on the public path: `coldStartFailureRisk` raises the breakdown probability and an alert (`machine:cold_start`), and recovery is `refuel` with winter diesel or `lay_up_machine`. The prompt's stage-9 "cold-start refusal" is therefore not a discrete refusal in current source. | Document the probabilistic design, or add a `COLD_START_REFUSAL` gate at activation when `winterDiesel === false` and `isFreezingSeason(day)`. | A freezing-day activation on summer diesel returns `COLD_START_REFUSAL` with `refuel` as enabling tool. | A winter-diesel refuel clears the gate. |
 
----
+## Previously reported items re-checked (not re-reported)
 
-## SLB-CONSTRUCT-GAIN — Critical (open)
+- COMMON-06 (`recommendationId` in `buy_machine` schema): resolved —
+  `src/farmbench/tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS`
+  admits `recommendationId` for `buy_machine`.
+- COMMON-08 (`lay_up_machine` silent Night no-op): resolved —
+  `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` is a
+  provider-visible tool returning `NO_COVERED_STORAGE` / `SHED_FAILED` /
+  `INSUFFICIENT_FUNDS` and posting an 8,500¢ line.
+- Invariants only at effect/tick boundaries: resolved —
+  `src/farmbench/runner/dispatcher.ts:1660` calls `assertStateInvariants` on
+  post-invoke state.
+- F-EQ-02 (odometer realism-only): resolved — `applyMachineOdometer` runs
+  unconditionally each phase in `createMachinerySystem`.
+- SLB-01 (attachment selectors reaching the construct gate): resolved for
+  `requiredAttachmentId`/`attachmentKind`; the separate `subTask`/`actualLoadT`
+  gate remains dead (SLB-H1).
 
-**Claim.** A `construct` work order bound to `skid_loader_bucket` restores a flat `CONSTRUCT_CONDITION_GAIN_PCT = 10` structure condition points regardless of hours worked, bucket rated load, actual load, fuel burned, or pre-existing damage. One minimal dig order restores as much as a full day of earthmoving, so the attachment's work has no priced effect on the structure condition or resale that NAV consumes. The gain is idempotent on `lastConstructWorkOrderId`.
+## Regression-suite note
 
-**Evidence.** **source-verified**: `src/farmbench/engine/infrastructure-assets.ts#CONSTRUCT_CONDITION_GAIN_PCT` (line 111 = 10), `#applyStructureConstruction` (1540–1609; gain clamp 1567, idempotency 1571, condition write 1580, resale recompute 1581–1589); `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` pins `conditionGain` at 867 and 891 and echoes a caller value in `ignoredArgs` (846–848, 1313–1315); `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` (1605–1613) passes that gain; `src/farmbench/engine/scheduler/index.ts` calls the completion at 2616. The prompt's current-implementation note confirms EQ-C1 remains Critical.
-
-**Exact fix.** `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction` — replace the flat `conditionGain` with a priced gain derived from persisted work inputs already on the completed order (`lastProgressHours`, `actualLoadT`, `effectData.kind`, and the bound machine's catalog `ratedLoadT` / `suitableConstructTasks`), clamped to `[0, 100]` and floored at the current flat 10 so a minimal order still restores a priced minimum. Thread the computed gain through `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`; keep `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` as the caller-value-rejecting boundary and add the priced inputs to `ignoredArgs` when supplied by the caller. Retain the `lastConstructWorkOrderId` once-key.
-
-**Regression scenarios.**
-- **Positive:** two completed bucket orders of different worked hours/load on identical damaged structures restore materially different condition and resale; scaling hours up monotonically increases the gain and a replay of the same `workOrderId` restores nothing extra.
-- **Negative:** a minimal/zero-hour order restores only the published priced minimum; a caller-supplied `conditionGain` is still ignored/echoed and cannot inflate the write; condition and resale never exceed 100/full basis.
-
----
-
-## SLB-USED-NAV — Medium (open)
-
-**Claim.** A used bucket costs 75,000c but mints at condition 58 / 2,000 h with `fullConditionValueCents = 150,000c` and `resaleValueCents = realisticResaleValueCents(...) = 32,625c`. The published "used price" is discounted again by condition (58%), hours (0.40), age (0.10) and a 0.25 sale haircut, so 56.5% of the purchase price vanishes from NAV at acquisition and an immediate resale nets only ≈16,646c.
-
-**Evidence.** **source-verified** arithmetic: `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` used mint at 1162–1196; `src/farmbench/engine/machinery.ts#realisticResaleValueCents` (580–595), `#resaleValueAtCondition` (506–518), `#USED_MACHINE_SALE_HAIRCUT_PCT` (1897 = 0.25); `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents` (122–137); `src/farmbench/engine/scoring.ts#computeNav` (780–781). Catalog used price is **committed-artifact** (`equipment.json` 456).
-
-**Exact fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents` / `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (used-mint branch) — derive the acquisition basis from the catalog used price so the condition/hours/age/haircut stack is applied once, not on top of an already-discounted price: for a used purchase stamp `fullConditionValueCents` from the used price and recompute resale from that basis (or publish and use a single reconciled used-basis helper shared by NAV and the sale quote). Keep new-unit behavior unchanged.
-
-**Regression scenarios.**
-- **Positive:** buying used at 75,000c recognises a NAV consistent with the published used basis; an immediate `sell_machine` reconciles to the minted NAV with exactly one commission/transport deduction and no second haircut.
-- **Negative:** a used purchase cannot mint NAV above its price; new-vs-used NAV differs only by the published condition/hours basis; flipping used cannot create cash.
-
----
-
-## SLB-GATES-DEAD — Medium (open)
-
-**Claim.** The activation-time loader block in `machineCapabilityVerdict` is gated on `constructEffect?.subTask !== undefined`, but no writer ever stamps `subTask` into `effectData`: `createOperationWorkOrder` builds `constructEffect` with only `conditionGain`, `requiredAttachmentId` and `attachmentKind` (864–894), and `start_work_order` passes no `effectData`. Consequently the sub-task suitability gate, overload refusal, tip-hazard and `loaderOperatorSafetyGate` never run at activation, and `loaderOverloadWearUpliftPct` has no live settlement caller (`applyMachineWear` is called at `machinery-system.ts` 497/518 without `loadT`/`ratedLoadT`). Only the optional exact-attachment selector gate (SLB-01, resolved) still fires.
-
-**Evidence.** **source-verified**: `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` (112; exact-attachment gate 385–424; dead `subTask` block 435–519); `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` (864–894); `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` (342–382); `src/farmbench/engine/machinery.ts#applyMachineWear` (265–295) and `src/farmbench/engine/application-constraints.ts#loaderOverloadWearUpliftPct` (2043–2057); grep shows no `subTask:` writer in `src/farmbench`.
-
-**Exact fix.** `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` — read `subTask`/`sub_task` from input, validate against `CONSTRUCT_SUB_TASKS`, and stamp it into `constructEffect` (and advertise it in `start_work_order`'s schema via `schemaWithExtraArgs`). Then pass `actualLoadT` and `ratedLoadT` from the bound machine/catalog into `applyMachineWear` in `src/farmbench/engine/machinery-system.ts#createMachinerySystem` so overload uplift is settled, keeping `machineCapabilityVerdict` as the single activation authority.
-
-**Regression scenarios.**
-- **Positive:** a construct order stamped `subTask: 'grade'` bound to a bucket refuses at activation with `WRONG_ATTACHMENT` and `enablingTool: 'configure_machine'`; an overloaded bucket lift is refused and, when accepted, increases wear via `loaderOverloadWearUpliftPct`.
-- **Negative:** a bucket order with `subTask: 'dig'` and rated load still binds and completes; a caller-supplied `subTask` outside the published enum is rejected rather than silently widening the gate.
-
----
-
-## SLB-03-ECON — Medium (open)
-
-**Claim.** No fixed-seed 365-day run establishes that the attachment is economically viable: construction value delivered per bucket-hour is unmeasured (because the gain is flat), and source-derived immediate-resale arithmetic is strongly negative for both new (≈55,875c loss) and used (≈58,354c loss) purchases. Neither generic reference profitability nor one seed establishes entity profitability.
-
-**Evidence.** **source-verified** wiring plus **source-derived** arithmetic (stages 8 and 10); **committed-artifact** reference-year seed `3` in `lat.md/scoring.md`. No **runtime-probed** evidence exists.
-
-**Exact fix.** Add a scripted, fixed-seed 365-day scenario (seed `3`, `standard` ruleset, committed opening state) that buys/uses/services/resells the bucket, publishes cash and NAV deltas plus hours/condition persistence, and asserts a non-negative construction-value-per-hour measure once SLB-CONSTRUCT-GAIN is priced. Keep the scenario opt-in so it does not enter scored runs. Wire the result into the reference-year checker; do not claim profitability from a single seed.
-
-**Regression scenarios.**
-- **Positive:** the scripted season reaches terminal state with a reconciled cash/NAV ledger and a bucket-specific value-per-hour figure; a second season starts from persisted hours/condition.
-- **Negative:** a run that cannot complete the construct work or that double-posts fuel/repair/resale fails the reconciliation rather than being reported profitable.
-
----
-
-## SLB-LAYUP-AUTO — Low (open)
-
-**Claim.** `applyMachineLayUp` starts with `const automatic = true`, so in any freezing season every owned machine — including the bucket — is laid up and charged 8,500c on the first freezing night regardless of `layUpRequested`. The non-automatic branch that consults `layUpRequested` is unreachable, so the public `lay_up_machine` tool's request decision is a dead gate and the 8,500c is forced on the agent.
-
-**Evidence.** **source-verified**: `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` (2442–2489; `automatic = true` at 2443, unreachable request check at 2446–2459 and 2463), `#MACHINE_LAY_UP_COST_CENTS` (2356 = 8,500); `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` (1517–1745) posts the same charge once and returns explicit `NO_COVERED_STORAGE`/`SHED_FAILED` codes. `lat.md/machinery-labor.md` documents tool-driven lay-up (**committed-artifact**).
-
-**Exact fix.** `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` — set `automatic = false` (or gate the nightly pass on `machine.layUpRequested === true`) so only machines explicitly requested through `lay_up_machine` are laid up and charged; keep the covered-shed, busy-machine and `layUpProtectionActive` guards. If automatic protection is intended, update the documented authority and emit a notice that no cash was posted without an explicit request.
-
-**Regression scenarios.**
-- **Positive:** a freezing night with no `layUpRequested` leaves the bucket in service with no 8,500c debit; calling `lay_up_machine` lays it up once and posts exactly one 8,500c line.
-- **Negative:** a machine already laid up for the year is not charged twice; a laid-up bucket still cannot bind to a work order until `unlay_machine`.
-
----
-
-## Resolved since prior audit (verified in current source; not re-reported as open)
-
-| Prior ID | Status | Current-source evidence |
-|---|---|---|
-| COMMON-06 — `recommendationId` absent from closed `buy_machine` schema | Resolved | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` (1401) merges `#DEALER_HANDLER_ARG_KEYS` (1367–1373) listing `recommendationId`; `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES` (313) maps `recommendation_id`; `src/farmbench/runner/dispatcher.ts#invokeToolCore` normalizes at 1361. |
-| COMMON-08 — lay-up was a silent Night no-op | Resolved | `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` (1517–1745) is provider-visible, returns `NO_COVERED_STORAGE`/`SHED_FAILED`, posts one 8,500c line. SLB-LAYUP-AUTO above is a distinct, narrower drift. |
-| "Invariants only at effect/tick boundaries" | Resolved | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` called from `src/farmbench/runner/dispatcher.ts#invokeToolCore` (1620) on post-invoke state. |
-| F-EQ-02 — odometer live only in realism ruleset | Resolved | `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` called unconditionally at 671 in every ruleset/phase; CHANGELOG line 139. |
-| SLB-01 (was High) — attachment selectors reach construct gate | Resolved | `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` reads `requiredAttachmentId`/`attachmentKind` (881–894); `start_work_order` advertises them (`src/farmbench/tools/registry/scheduler.ts` 348–367); `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` enforces them (385–424). |
-| SLB-02 / SLB-CONFIGURE-BEFORE-BIND — "configure-before-bind refused" | Resolved (source supersedes prompt caveat) | `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry` description at 152–153 explicitly permits pre-bind configuration; with no bound order `checkMachineConfigure` returns ok (962–980) and result carries `plannedOnly: true` (852–854). Unowned attachment still refused by `#resolveFleetBinding` (46–60). |
-| SLB-DOC — repair-basis drift | Resolved | `lat.md/machinery-labor.md` documents stable `fullConditionValueCents`; `src/farmbench/engine/machinery.ts#dealerRepairQuoteCents` (1062) and `#machineRepairQuote` (1129) use it. |
-| Prior pack index note ("12-stage skeleton") | Superseded | The current prompt specifies 10 section-3 stages; this pack has one document per prompt stage. Prior files `11-*` / `12-*` were stale and removed from the target folder. |
-
-Back to the [pack index](README.md).
+Every fix above should land with the paired positive/negative test in the
+existing `tests/unit/entity-readiness/equipment-skid-loader.test.ts` and
+`tests/unit/final-equip-skidloader.test.ts`. No tests were run in this audit.

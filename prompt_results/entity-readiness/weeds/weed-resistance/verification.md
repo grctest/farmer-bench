@@ -1,111 +1,108 @@
-# Verification — weed-tool ladder and resistance
+# Verification
 
-## Evidence classes used
+Re-derived on 2026-12-29 against the current `src/` and `lat.md/` tree.
+**No runtime probe was run**: the prompt allows a fixed-seed dispatcher probe only with explicit
+operator authorization, and none was granted in this task.
 
-- **source-verified** — derived by direct reads and caller-census greps of the
-  current tree during this audit.
-- **source-derived** — arithmetic/control-flow consequences of current source
-  (e.g. what a charge would be); not a run result.
-- **committed-artifact** — checked-in files dated before this audit; treated as
-  historical context, not proof of today's behavior.
-- **runtime-probed** — **none**. No dispatcher/LLM run was executed.
-- **historical** — prior report files in this folder, used only as leads.
+## Fixed audit context
 
-## Design docs read (section 1)
-
-The section-1 focus set of `lat.md/` docs — `crops.md`,
-`compliance-trade.md`, `precision-agronomy.md`, `enterprise-economics.md`,
-`finance-night.md`, `scoring.md`, and the current implementation-map docs
-`tool-catalog.md`, `tool-plumbing.md`, `tool-domains.md`, `tools.md` — plus
-root `README.md` and `CHANGELOG.md` (all non-test Markdown; `lat.md/tests/**`
-and `lat.md/.cache/**` excluded). Other `lat.md/` topic files were not needed
-for this single entity. `plans/` and `deferred/` were not used to establish
-current status (a `core_plans` grep hit for `projectResistanceTrajectory` was
-treated as historical only).
-
-## Source files read / symbols checked (section 4)
-
-- `engine/application-constraints.ts` — `resistanceFactorAfterSpray` (1785–1806),
-  `RESISTANCE_SAME_MODE_TRIP` (1774), `RESISTANCE_UNDERDOSE_INCREMENT` (1777),
-  `+0.05` tank-mix (1804), `RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS` (1816),
-  `resistanceStampAfterPass` (1823), `crossFieldResistanceUplift` (1858),
-  `weedToolDecision` (912–967), `WEED_TOOL_ECONOMICS` (1600–1610),
-  `weedPassChargeCents` (1696), `weedLadderCostOrdering` (1710),
-  `weedStageFromSeedbank` (883), `carryoverPlantBackMet` (438),
-  `scoutingVisibleResistance` (1874), `DUPLICATE_SPRAY` (1138).
-- `engine/agronomy.ts` — `fieldMoaResistance` (623–732, call sites 669/720),
-  `priorYearSpraysByMode` (531–567), `priorYearResistanceAdvisory` (582),
-  `weedCompletionCharges` (776–842), `weedChargeOrderTag` /
-  `ledgerRecordsWeedOrder` / `withWeedOrderTags` (740–769), nightly seedbank /
-  carryover writers (1481/1493), charge settlement (2213–2226),
-  `fieldMoaResistance` used for efficacy at 1713.
-- `engine/spatial-nutrients-spray-health.ts` — `applySprayToZones` zone
-  spray, resistance caller at 860, `weedToolDecision` caller at 756.
-- `engine/pests.ts` — `projectResistanceTrajectory` (1294–1329),
-  `pestTreatmentChargeCents` (295), `PEST_PROFILES.waterhemp` (476–489, 1,800¢/ac),
-  `treatmentProfileForGuild` (586–618), `pestGuildForProduct` (572).
-- `engine/soil.ts` — `advanceWeedSeedbank` (1263), `projectWeedSeedbank` (1287),
-  `decayHerbicideCarryover` (1338).
-- `engine/crop-operations.ts` — `weedResistanceForOrder` (181–252),
-  `weedToolDecision` application at 1676–1679, completion effects 1713–1819,
-  `applySprayWorkOrderCore` cost path (863–942).
-- `engine/agronomy-charges.ts` — `settleAgronomyCharges` (26–108).
-- `tools/registry/field-work-resistance.ts` — full file (270 lines):
-  `sprayResistanceDecision`, `sprayThresholdBlock`, `RESISTANCE_LIMIT`,
-  `SCOUT_REQUIRED`, `withRecordedSprayMode`.
-- `tools/registry-work-orders.ts`, `registry-work-order-activation.ts`,
-  `registry/scheduler.ts` — work-order creation/binding, weed implement
-  resolution, failure codes.
-- `tools/registry/field-work.ts` (scout), `tools/registry/observability.ts`
-  (`weedRiskView`, `get_field_status`), `engine/observe-alerts.ts`
-  (`fieldDecisionProjection`, weed alerts), `engine/observe.ts#buildObservation`,
-  `engine/tick.ts#runTick`, `engine/state/invariants.ts#assertFieldChemicalState`.
-- `tools/registry.ts` (`TOOL_REGISTRY`, `TOOL_BY_NAME`, `providerVisibleTools`,
-  `availableToolsForState`, `exportToolSchemas`),
-  `runner/dispatcher.ts` (`invokeTool`, `invokeToolCore`, `normalizeToolArgKeys`,
-  `validateToolArgs`, idempotency, `harnessErrors`),
-  `tools/tool-codes.ts` (`RESISTANCE_LIMIT`, `WEED_RESISTANCE_LIMIT`,
-  `DUPLICATE_SPRAY`, `HOE_NON_ROW_CROP`, `WEED_TOO_LARGE_FOR_MECHANICAL`).
-- `runner/lifecycle-drivers-environmental.ts` — `weedCareLens`,
-  `v6-spray-resistance-care-farmer` and companion lenses (1794–1823).
-
-## Caller-census results (source-verified)
-
-| Symbol | Production callers | Other callers |
+| Item | Value | Source |
 |---|---|---|
-| `resistanceFactorAfterSpray` | `agronomy.ts:669,720`; `spatial-nutrients-spray-health.ts:860` | `pests.ts:1320` (inside `projectResistanceTrajectory` itself) |
-| `fieldMoaResistance` | `field-work-resistance.ts:32`; `invariants.ts:714`; `agronomy.ts:1713`; `observe-alerts.ts:2555,4010` | — |
-| `projectResistanceTrajectory` | **none** | `tests/unit/engine/pests.test.ts` only |
-| `projectWeedSeedbank` | `observability.ts:484`; `observe-alerts.ts:2531` (both advisory) | — |
-| `advanceWeedSeedbank` / `decayHerbicideCarryover` | `agronomy.ts:1481` / `:1493` | — |
-| `resistanceStampAfterPass` / `crossFieldResistanceUplift` | `crop-operations.ts:211` / `:237` | — |
-| `weedToolDecision` | `crop-operations.ts:1679`; `spatial-nutrients-spray-health.ts:756` | re-export at `:1262` |
-| `weedPassChargeCents` | `agronomy.ts:825` | — |
-| `pestTreatmentChargeCents` | `agronomy.ts:826,835` | — |
+| Seed | `farmbench` | default `context?.seed ?? 'farmbench'` in `field-work.ts` / `agronomy.ts` |
+| Ruleset | `realism_v1` | `src/farmbench/engine/run-config.ts:236` |
+| Opening scenario | shipped catalog, `buildStartingState`, lease `home_place_40`, field `F-001` (40 ac, class B) | `src/farmbench/engine/scenario.ts:522,702` |
+| Horizon | 365 days = 1,460 ticks (4 phases/day) | `clock.ts`, `core/calendar.ts` |
+| Runtime probe | not performed | — |
 
-## Configuration recorded
+## Source anchors
 
-Seed `3` (fixed), ruleset `standard`, canonical opening with a row-crop field
-carrying the `waterhemp` weed profile and `weedSeedbank = 0.15`, 365-day
-horizon (4 phases/day). No fixed-seed dispatcher probe was run.
+All cited paths and symbols exist and are exported where the report cites them.
 
-## Not done
+| Anchor | Present | Exported | Files | Occurrences (`src/`) | Live caller verified |
+|---|---|---|---|---|---|
+| `engine/soil.ts#advanceWeedSeedbank` | yes | yes | 6 | 10 | `agronomy.ts:1513` tick |
+| `engine/soil.ts#decayHerbicideCarryover` | yes | yes | 5 | 8 | `agronomy.ts:1525` tick |
+| `engine/soil.ts#projectWeedSeedbank` | yes | yes | 5 | 10 | advisory reads only |
+| `engine/application-constraints.ts#resistanceFactorAfterSpray` | yes | yes | 6 | 11 | `agronomy.ts:691,742`; `spatial-nutrients-spray-health.ts:872` |
+| `engine/application-constraints.ts#weedToolDecision` | yes | yes | 3 | 7 | `crop-operations.ts:1728`; `spatial-nutrients-spray-health.ts:765` |
+| `engine/application-constraints.ts#WEED_TOOL_ECONOMICS` | yes | yes | 1 | 7 | read via `weedToolEconomics` |
+| `engine/application-constraints.ts#weedPassChargeCents` | yes | yes | 2 | 3 | `agronomy.ts:851` |
+| `engine/pests.ts#projectResistanceTrajectory` | yes | yes | 2 | 3 | `observability.ts:3036` read-only tool |
+| `engine/agronomy.ts#fieldMoaResistance` | yes | yes | 6 | 14 | tick + gate + observation |
+| `engine/observe-alerts.ts#weedManagementAlerts` | yes | yes | 2 | 3 | `observe-views.ts:7639` |
+| `engine/application-constraints.ts#carryoverPlantBackMet` | yes | yes | 2 | 3 | `field-work.ts:308` |
+| `engine/pests.ts#pestTreatmentChargeCents` | yes | yes | 3 | 6 | `agronomy.ts:850`, `registry-work-orders.ts:2377` |
+| `engine/beneficials.ts#MIN_SUPPRESSION` | yes | yes | 1 | 3 | `beneficials.ts` |
+| `engine/tick.ts#runTick` | yes | yes | 6 | 8 | run loop |
+| `engine/observe.ts#buildObservation` | yes | yes | 15 | 34 | observation slot |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | 15 | 30 | inside `runTick` |
+| `engine/state/invariants.ts#assertFieldChemicalState` | yes | yes | 1 | 2 | hub entry `:191` |
 
-- No `bun test`, npm test, check chain, CI or harness execution (operator
-  forbids tests to save compute).
-- No fixed-seed dispatcher probe (no explicit operator authorization).
-- No live model provider / LLM API call.
-- No source, test, catalog, config or `lat.md/` modification — this audit
-  writes only the report files in this folder.
+## Caller matrix (exact)
 
-## Result
+| Helper | Production callers | Settlement? |
+|---|---|---|
+| `resistanceFactorAfterSpray` | `agronomy.ts#fieldMoaResistanceDetail` (`:691`, `:742`), `spatial-nutrients-spray-health.ts#applySprayToZones` (`:872`), `observe-alerts.ts#fieldDecisionProjection` (`:4807`), `pests.ts#projectResistanceTrajectory` (`:1334`) | yes (via field quality ceiling) |
+| `weedToolDecision` | `crop-operations.ts:1728`, `spatial-nutrients-spray-health.ts:765` (re-exported at `:1275`) | yes |
+| `weedPassChargeCents` | `agronomy.ts:851` (`weedCompletionCharges`) | yes |
+| `advanceWeedSeedbank` | `agronomy.ts:1513`; `projectWeedSeedbank` | yes |
+| `decayHerbicideCarryover` | `agronomy.ts:1525`; `observe-alerts.ts:4688` (projection read) | yes |
+| `projectWeedSeedbank` | `observe-alerts.ts:2876`, `observability.ts:497`, `observe-views.ts:5512` | no (advisory) |
+| `projectResistanceTrajectory` | `observability.ts:3036` | no (advisory) |
+| `fieldMoaResistance` | `agronomy.ts:1748,2267`, `observe-alerts.ts:2900,4768`, `observe-views.ts:4762,5474`, `registry-work-orders.ts:2462`, `field-work-resistance.ts:32`, `invariants.ts:763` | yes (gate + quality) |
+| `weedManagementAlerts` | `observe-views.ts:7639` | no (observation) |
+| `carryoverPlantBackMet` | `field-work.ts:308` | yes (plant gate) |
+| `pestTreatmentChargeCents` | `agronomy.ts:850`, `registry-work-orders.ts:2377` | yes |
 
-Overall **Partially functional**. Technical support for the current-season
-weed-tool ladder and same-mode resistance loop is fully present and
-source-verified (live dynamics, live callers, real work order and ledger,
-bounded persistence, specific failure codes). The published multi-season
-resistance projection still has no production caller (WR-01), two disclosure /
-recovery-quality defects remain (WR-03, WR-05), the chemical ladder cost is
-advisory-only (WR-04), and economic viability plus a 365-day terminal run are
-**not verifiable** from a source-only audit. Open findings: 2 Medium, 2 Low;
-1 prior Low finding resolved.
+## Tool surface (loaded from current registry, not a test)
+
+Loaded via `providerVisibleTools()` / `findTool()` (533 visible tools):
+
+| Tool | Domain | Phase | Registered | Notes |
+|---|---|---|---|---|
+| `start_work_order` | scheduler | M/A/E | yes | `operation`, `tool` admitted; untyped in schema |
+| `activate_work_order` | scheduler | M/A/E | yes | weed gate inside handler |
+| `scout_field` | field_work | `*` | yes | ladder + resistance readout |
+| `spray_field` | field_work | M/A/E | yes | chemical rung |
+| `get_field_status` | observe | `*` | yes | `weedRisk` |
+| `get_spray_stop_status` | observe | `*` | yes | advisory `resistanceTrajectory` |
+| `manage_sprayer` | field_work | M/A/E | yes | cleanout / residue |
+| `get_crop_guide` | observe | `*` | yes | no carryover field (WR-06) |
+| `manage_work_windows` | observe | M/A/E | yes | recovery hint |
+
+## Code / error codes verified present
+
+`HOE_NON_ROW_CROP`, `WEED_TOO_LARGE_FOR_MECHANICAL`, `ROW_SPACING_MISMATCH`, `CANOPY_CLOSED`,
+`WEED_PRESSURE_BELOW_THRESHOLD`, `RESISTANCE_LIMIT`, `DUPLICATE_SPRAY`, `LABEL_RATE_EXCEEDED`,
+`LABEL_VIOLATION`, `INSUFFICIENT_FUNDS`, `ENABLING_TOOL_REQUIRED`, `SCOUT_REQUIRED`,
+`WEED_SEEDBANK_HIGH`, `WEED_RESISTANCE_BUILDING`, `WEED_RESISTANCE_LIMIT`,
+`HERBICIDE_CARRYOVER_HIGH` (`src/farmbench/tools/tool-codes.ts`).
+
+## Documents read (design first)
+
+`lat.md/crops.md`, `lat.md/precision-agronomy.md`, `lat.md/compliance-trade.md`,
+`lat.md/enterprise-economics.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`,
+`lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`,
+`lat.md/tools.md`, `lat.md/crop-operations.md`, `lat.md/scheduler.md`, `lat.md/invariants.md`,
+`lat.md/spatial-realism.md`, `lat.md/spatial-internals.md`, `lat.md/state-model.md`,
+`lat.md/environmental-systems.md`, plus root `README.md` and `CHANGELOG.md`.
+(`lat.md/tests/**` and `lat.md/.cache/**` excluded.)
+
+## Committed-artifact evidence (read, not executed)
+
+- `tests/unit/biofixes-weeds.test.ts` — resistance increments, prior-season ordering, row-hoe
+  pricing at the hoe tier, carryover decay, profile authority.
+- `tests/unit/entity-readiness/equipment-mechanical-weeder.test.ts` — mechanical relief of
+  spray resistance (`MW-25-13`), clean-field refusal (`MW-25-14`), weeder fleet capacity.
+- `tests/unit/entity-readiness/equipment-row-hoe.test.ts`, `tests/pest-weed-gates.test.ts`,
+  `tests/unit/w2-spray.test.ts`, `tests/unit/engine/soil.test.ts`, `tests/unit/engine/pests.test.ts`.
+
+These are dated evidence that the helpers were exercised when committed; they are not proof the
+current tree behaves identically at runtime.
+
+## Not verified (requires a fixed-seed dispatcher probe, not authorized)
+
+1. That a 365-day run reaches terminal state without harness faults with a weed-only program.
+2. That the second-season seedbank/carryover/resistance difference survives a full rollover in a
+   live run.
+3. Any realized profit/NAV reconciliation from weed passes.

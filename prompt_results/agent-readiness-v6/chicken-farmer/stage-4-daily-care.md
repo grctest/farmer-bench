@@ -1,56 +1,137 @@
-# Stage 4 - Daily care
+# Stage 4 — Daily care
 
-**Verdict: Partially functional**
+Question: do feed, water, egg collection, poultry chores, husbandry, and
+predator control persist, charge once, and feed the daily tick without a
+capacity or accounting hole?
 
-Every care route is exposed and mutates persisted truth, and costs post once through the ledger. But the species-chore route bypasses the phase crew-hour and herd-chore capacity gates that `manage_livestock` and `husbandry_task` enforce (CHK-09), the paid `collect_eggs` chore is dominated by the free `manage_livestock action=collect` (CHK-17), and the paid water test accepts caller-forged quality and heater values (CHK-11).
+## Stage verdict
 
-## Evidence matrix
+**Fully functional (source-verified)** for the core care loop; two medium
+friction findings (F-05 housing cost uncharged, F-10 species chores bypass the
+scheduler's crew capacity). No runtime probe was run.
 
-| Claim | Evidence class | Source |
+## Gate matrix
+
+| Gate | Result | Evidence |
 |---|---|---|
-| `manage_livestock` is one registration, phase `M/A/E`, permissive schema, with `feed/water/collect` in its advertised action set | source-verified | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` (order 81); `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock`; `MANAGE_LIVESTOCK_ACTIONS` (line 3597) |
-| `manage_water` is a wrapper that re-invokes `manage_livestock` with `action: 'water'` | source-verified | `livestock.ts` (order 81.2, lines 181-199) |
-| Feed draws an inventory lot, charges no cash, credits feed reserve and stamps the ration seam; ration completeness is enforced unless the agent opts into the haircut | source-verified | `#feedLivestock` (`evaluateRation`, `allowIncompleteRation`) |
-| Water fill requires a working water source and is capped at current-day need (1.5x in drought); test charges the published fee and persists `waterQuality` | source-verified | `#waterLivestock`, `src/farmbench/engine/water-operations.ts#waterSystemStatus`, `src/farmbench/engine/livestock-husbandry.ts#stockWaterOutage` |
-| Water `test` reads `nitratePpm`, `salinityPpt` and `heated` from caller input | source-verified (defect) | `#waterLivestock` (lines 2178-2181) |
-| `collect` for layers draws accrued egg units, respects the Night breakage deduction, books an `egg`-unit lot at catalog value, and clears floor-egg state | source-verified | `#collectLivestock` (lines 1194-1251, 1865-1872, 1996-2011); `src/farmbench/engine/species-husbandry.ts#collectableFloorEggUnits` |
-| `perform_species_chore` is one registration, phase `M/A/E`, with `SPECIES_CHORES` costs/intervals: brooder 900c/7d, litter 1,400c/14d, eggs 700c/1d | source-verified | `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries`; `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES` |
-| Species chores charge a flat labour ledger entry but do not record operator hours or call `recordDirectHerdChore` | source-verified (defect) | `#performSpeciesChore` (lines 553-569); `recordDirectHerdChore` is called only from `registry-livestock.ts` and `herd-work.ts` |
-| `husbandry_task` binds operator skill and phase crew hours before charging | source-verified | `src/farmbench/tools/registry/animal-care.ts#animalCareEntries` (order 90, lines 443-525) |
-| `manage_predation` is one registration, phase `M/A/E`, with `register/install/assign_guardian/dispose/risk/hygiene/status` | source-verified | `src/farmbench/tools/registry/predation.ts#predationToolEntries` |
-| Predation Night pass decays bedding, drifts pests, draws bounded kill/injury events, posts death write-offs and raises dead-stock notices | source-verified | `src/farmbench/engine/predation.ts#advancePredationNight`; live caller `labor-system.ts#runNightDomainPasses` (line 539) |
-| Predator controls are priced 35,000/8,000/18,000/10,000c with permit only for trapping | source-verified | `src/farmbench/engine/predation.ts#PREDATOR_CONTROLS` |
-| Predation seam invariants bound events at 24, controls at 8, valid predator/control ids, bounded bedding/pests, no walk stamp on an empty herd | source-verified | `src/farmbench/engine/state/invariants-livestock.ts#assertPredationState` |
+| Exposed | yes — `manage_livestock`, `manage_water`, `husbandry_task`, `perform_species_chore`, `manage_predation` each one registry entry | `livestock.ts:126`, `:238`, `animal-care.ts:370`, `species-husbandry.ts:39`, `predation.ts:23` |
+| Reachable | yes — `manage_livestock`/`manage_water` require a herd (`available: state.livestock.length > 0`); the rest have no predicate | registry predicates |
+| Executed | yes — each handler mutates `state` through its engine function | `feedLivestock`, `waterLivestock`, `collectLivestock`, `performSpeciesChore`, `advancedHusbandryTask`, `managePredation` |
+| Effective | yes — reserves, productUnits, care ledger, litter, predator efficacy all change and the live tick consumes them | `livestock-tick.ts`, `livestock-tick-helpers.ts` |
+| Observable & recoverable | yes — `reserveQualityReport` / `poultryAlerts` / `herdDetailView` disclose cover and due chores; rejections name the enabling tool | `reserveQualityReport`, `poultryAlerts` |
+| Settled & durable | yes — care ledger posts once, no duplicate charge on retry; `assertPredationState` validates | `postLedgerEntry`, `invariants-livestock.ts` |
+| Repeatable & economical | yes — chore intervals are per-day/7-day; overtime cap `HERD_CHORE_PHASE_CAP = 8` per phase | `engine/herd-work.ts:61` |
 
-## Trace
+## Traces
 
-| Route | Handler / engine mutation | Persisted state | Observation / ledger |
-|---|---|---|---|
-| `manage_livestock action=feed` | `#feedLivestock`: debits kg from one or more lots, credits `feedReserveKg/feedReserveValueCents`, stamps `feedLot`; may stamp a material-vector exposure; direct-chore allowance via `recordDirectHerdChore` | herd reserve, `feedQuality`, `feedLot`, material-vector markers | `RESERVE_ALERT`/care alerts; no cash moves (inventory was purchased earlier) |
-| `manage_livestock action=water` | `#waterLivestock` (fill/test/treat/thaw/repair): fill credits the reserve up to need; test/treat/thaw/repair post fees to `professional_fees`/`utilities` | `waterReserveL`, `waterQuality` | Ledger debit expense / credit cash |
-| `manage_water` | wrapper -> `manageLivestock({...args, action:'water'})` | same as water | same |
-| `manage_livestock action=collect` | `#collectLivestock`: draws `productUnits`, books an inventory lot (`unit: egg` for eggs), posts `inventory` debit / `livestock_sales` credit | `productUnits`, `productUnitsByProductId`, floor-egg seams, `inventory` | Lot is saleable via `sell_product`; revenue is recognized at collection and costed at sale |
-| `perform_species_chore chore=check_brooder` | `#performSpeciesChore`: stamps `brooderTempC` (33 - min(10, age), floor 20) and last-check day | `speciesDetail` | Night expires the stamp after 7 days and penalizes out-of-band temps |
-| `perform_species_chore chore=manage_litter` | raises litter by 20 (cap 100), records `bedding` care | `speciesDetail`, `care.recentTasks` | Night decays 2/night and docks health below 40% |
-| `perform_species_chore chore=collect_eggs` | draws `min(floor(units/12), floor(layingHead*0.08))` dozens into an egg lot, clears floor-egg state, stamps the day | `productUnits`, `speciesDetail`, `inventory` | Charged 700c to labour/cash |
-| `husbandry_task task=bedding/clean/inspect` | `recordCareTask`, crew-hour gate, health credit, bedding/clean stamps | `care.recentTasks`, `care.lastBedding*`, `care.lastInspection*` | Health delta; wage ledger for bound hands |
-| `manage_predation action=register` | `registerPredation`: seeds `{events: [], controls: [], beddingConditionPct: 90, pestCount: 4}` | `HerdState.predation` | Status lists the herd |
-| `manage_predation action=install` | `installPredatorControl`: charges control cost, appends a control record | `predation.controls` | Ledger debit repairs / credit cash |
-| `manage_predation action=hygiene` | `checkBarnHygiene`: charges 1,200c + bedding + clean costs, records two care tasks, resets bedding to 95 and pests from the seed | `predation.beddingConditionPct/pestCount/lastHygieneDay`, `care` | `PREDATION`/hygiene alerts |
-| `manage_predation action=dispose` | `chooseDisposalMethod`: charges the method cost, records one `dispose` care task | `predation.disposalMethod`, `care.recentTasks` | Dead-stock countdown clears one carcass |
-| `manage_predation action=status` | Read-only projection plus `predationAlerts`; every alert's `enablingTool` is overwritten to `manage_predation` | none | none |
+### `manage_livestock` `feed`
 
-## Capacity accounting
+| Field | Value |
+|---|---|
+| Tool / action | `manage_livestock` `action=feed` (`M/A/E`, `available: state.livestock.length > 0`) |
+| Schema | `{action:'feed', herdId, components?, rationId?, inventoryLotId?, quantityKg?, bunkCmPerHead?, transitionDays?, moldRisk?}` |
+| Handler | `feedLivestock` (`registry-livestock.ts`) |
+| Engine mutation | credits `feedReserveKg` from a feed inventory lot (lot drawn at cost), updates `feedReserveValueCents`; optionally records care task; applies ration quality / `feedQualityFromValue` |
+| Tick consumption | `runLivestockTick` → `feedNeedPerHead = animal.daily_feed_kg_per_head / 4` per tick (`livestock-tick.ts:1350`), drawn from `herd.feedReserveKg`; sufficiency feeds `herdSufficiency` → health/condition/mortality/yield |
+| Cost | cash charged at `order_input` (feed lot); `feed` itself posts no new cash |
+| Ledger | inventory debit / cash at purchase; `livestock` reserve value on the asset side |
+| Observation | `get_herd_status` feed-cover days (`reserveCoverageDays`, `livestock-reserves.ts:272`; `UNBOUNDED_DAYS_SENTINEL 999` when need is 0); `reserveQualityReport` alerts |
+| Source symbol | `feedLivestock`, `reserveCoverageDays`, `herdSufficiency` |
+| Evidence class | source-verified |
 
-- `manage_livestock` care actions go through `recordDirectHerdChore`: the first 8 chores per herd per phase are included, each extra one posts `herdChoreOvertimeCostCents` (`src/farmbench/engine/herd-work.ts#recordDirectHerdChore`, `HERD_CHORE_PHASE_CAP = 8`).
-- `husbandman_task` checks the bound worker's shift cap and the phase's remaining crew hours (`animal-care.ts`, lines 443-525).
-- `perform_species_chore` does neither: it posts `profile.costCents` to `labor`/`cash` and records only a per-chore-per-phase stamp. Three poultry chores can be run every phase with no capacity reservation.
-- `assign_task` (scheduler) publishes the herd-chore cap and overtime rate, so the omitted path is an inconsistency, not a missing publication.
+### `manage_livestock` `water` and `manage_water`
 
-## Findings touching this stage
+| Field | Value |
+|---|---|
+| Tool / action | `manage_livestock` `action=water`; wrapper `manage_water` forwards `{...args, action:'water'}` (`livestock.ts:238-256`) |
+| Handler | `waterLivestock` |
+| Engine mutation | `waterReserveL` topped to current-day need (1.5× during drought); thaw frozen waterers; quality test / treat / repair water system; needs an operating water system (otherwise refusal names the repair tool) |
+| Tick consumption | `waterNeedPerHead = dailyWaterLPerHead/4 × drought multiplier` (`livestock-tick-helpers.ts`); `waterFreezeFraction` reduces usable water below 0 °C |
+| Costs | documented in the tool result; repair via infrastructure asset |
+| Observation | `get_herd_status` water cover days, frozen-waterer flag |
+| Source symbol | `waterLivestock`, `reserveCoverageDays`, `waterFreezeFraction` |
+| Evidence class | source-verified |
 
-- **CHK-09 (Medium)** - species chores bypass crew-hour and herd-chore capacity.
-- **CHK-11 (Medium)** - water test persists caller-supplied quality/heater values.
-- **CHK-12 (Medium)** - duplicate poultry alerts; several alerts lack an `enablingTool`.
-- **CHK-17 (Medium)** - `collect_eggs` chore is dominated by the free `manage_livestock action=collect`.
-- **CHK-18 (Low)** - `manage_predation action=dispose` charges even when no disposal record can be added.
+### `manage_livestock` `collect` (eggs)
+
+| Field | Value |
+|---|---|
+| Tool / action | `manage_livestock` `action=collect` `{product:'eggs'}` (no `available` cap) |
+| Handler | `collectLivestock` (`registry-livestock.ts:1200`) |
+| Engine mutation | validates product ∈ `animal.products` and daily-collectable (`layer` → `['eggs']`); `stockUnits = collectableFloorEggUnits(herd, …)` = floor of persisted `productUnits` net of floor-egg loss; `unitsPerPriceUnit = 12`; `valueCents = round(320 × eggs / 12)`; ledger `inventory` debit / `livestock_sales` credit; lot `LIV-<herd>-<year>-<day>-<phase>-<postings+1>` with `unit: 'egg'`, `grade: eggLotGrade` (`B` if shell < 80, `free-range A` if range, else `A`; `contaminated`), `storageQuality`, `origin {herdId, day, yearIndex}`; clears `CLEARED_FLOOR_EGG_STATE` |
+| Repeatability | one lot per call; `collect` is not crew-capped |
+| Observation | `poultryNextActions` suggests `manage_livestock action=collect` when `productUnits ≥ 12` |
+| Source symbol | `collectLivestock`, `collectableFloorEggUnits`, `eggLotGrade` |
+| Evidence class | source-verified |
+
+### `perform_species_chore` (poultry: `check_brooder`, `manage_litter`, `collect_eggs`)
+
+| Field | Value |
+|---|---|
+| Tool / action | `perform_species_chore` `{herdId, choreId}` (`M/A/E`) |
+| Registration | `speciesHusbandryToolEntries` (`species-husbandry.ts:39`); no `available` predicate |
+| Handler | `performSpeciesChore` (`engine/species-husbandry.ts`) |
+| Costs / intervals | `check_brooder` 900 c / 7 d / +1 health; `manage_litter` 1400 c / 14 d / +2 health and `litterConditionPct +20`; `collect_eggs` 700 c / 1 d (plus lot mint) |
+| `collect_eggs` preconditions | requires a registered layer batch (`layerProductionFactor(...).layingHead > 0`) — an **unregistered** layer herd cannot use this chore (`PRECONDITION_FAILED: no active laying batch`); must use `manage_livestock collect` (F-08, Low) |
+| Crew capacity | `performSpeciesChore` pays `costCents` and consumes **no** crew hours ⇒ it bypasses the scheduler's per-phase crew capacity that `husbandry_task` enforces (`animal-care.ts:518`) (F-10, Medium) |
+| Tool description drift | the schema description says `collect_eggs` is "counting only, no saleable lot", but the handler does mint `EGG-CHORE-<herd>-<year>-<day>` inventory lot of `dozens*12` eggs (F-11, Low) |
+| `collect_eggs` cap | `min(floor(stockUnits/12), floor(layingHead × 0.08))` dozens = 0.96 eggs/head/day ≥ the 0.85 accrual ⇒ not binding |
+| Observation | chore result carries `costCents`, new `litterConditionPct` |
+| Source symbol | `performSpeciesChore`, `SPECIES_CHORES`, `eggChoreGrade` |
+| Evidence class | source-verified |
+
+### `husbandry_task`
+
+| Field | Value |
+|---|---|
+| Tool / action | `husbandry_task` `{herdId, task, ...}` (`M/A/E`, `available` requires a herd) |
+| Schema | task enum of `CARE_TASKS` (feed, water, bedding, clean, pen_cleaning, vaccinate, deworm, foot_trim, shear, inspect, vet, dispose, …) |
+| Handler | `animal-care.ts:370` branch; applies `CARE_TASK_SPECS` cost/health delta; validates crew capacity via `phaseCapacity(...).crewHours` (`:495-527`), records `careTasks` and a wage account |
+| Engine mutation | `careTasks` record (`recordCareTask`), health delta, cost ledger posting, payroll for crew hours |
+| Scheduler | consumes `capacityResourcesForState(state).crew` hours and records the completion |
+| Observation | `herdDetailView` care-duty coverage |
+| Source symbol | `husbandry_task` registry entry, `CARE_TASK_SPECS`, `recordCareTask` |
+| Evidence class | source-verified |
+
+### `manage_predation` (`register` / `install` / `hygiene` / `status` / `dispose`)
+
+| Field | Value |
+|---|---|
+| Tool / action | `manage_predation` (one entry, `predation.ts:23`, `M/A/E`) |
+| Handler | predation action dispatcher (`src/farmbench/engine/predation.ts`) |
+| Engine mutation | controls have catalog costs (`fence` 35,000 / `.65` efficacy, `night_penning` 8,000 / `.45`, `lighting` 18,000 / `.25`, `trap` 10,000 / `.7` + permit); risk capped at 0.2; `hygiene` 1.5× reduction, decays nightly; `dispose` moves carcasses by method (`render .85`, `compost .9`, `bury 1`); max 24 events |
+| Scheduler / Night caller | `runLivestockTick` consumes `predationIntroductionMultiplier(herd)` and applies the fox-raid head loss nightly (`livestock-tick.ts:1155`), posting a `realizedLossCents` notice that names `manage_predation action=install` |
+| Persisted state / invariant | `herd.predation` (`controls[]`, `events[]`, `hygienePct`), validated by `assertPredationState` (`invariants-livestock.ts`) |
+| Observation | `get_herd_status` predation status + `predationLossCents` notice |
+| Source symbol | `predationToolEntries`, `managePredation`, `assertPredationState`, `predationIntroductionMultiplier` |
+| Evidence class | source-verified |
+
+### What the tick consumes (care → production link)
+
+`runLivestockTick` (`engine/livestock-tick.ts`), per tick:
+
+- feed `0.11 kg/head/4` (poultry), water `0.25 L/head/4`;
+- `herdSufficiency` → `deficiency`, `nextHealthPct`, `feedSufficiency`, `waterSufficiency`;
+- `settleMortality` → `dailyMortality` (live caller, `livestock-tick-helpers.ts:444`;
+  base 0.0002/day plus deficiency/hazard terms);
+- `productUnits` for a layer: `(0.85 × yieldMultiplier × wildlife(0.9) × min(1, layingHead/headAfterFox) × layerCycle.multiplier)/4`
+  (registered) or `0.85 × yieldMultiplier / 4` (unregistered fallback);
+- `floorEggNightPatch` ages accrued `productUnits` each Night (grace 2 days,
+  21-day max, broodiness saturation 6 eggs/head, max suppression 0.5) — so
+  uncollected eggs degrade slowly; daily collection avoids it.
+
+### Costs actually charged vs. declared
+
+| Item | Charged? | Source |
+|---|---|---|
+| feed (catalog) | yes | `order_input` |
+| water | free (reserve fill) | `waterLivestock` |
+| species chore | yes (flat cost) | `SPECIES_CHORES` |
+| `husbandry_task` | yes + crew wages | `CARE_TASK_SPECS` |
+| predator controls | yes | `PREDATOR_CONTROLS` |
+| `HOUSING_GUIDE_MATRIX.housingCostCentsPerHeadDay` (confinement 2 c/head/day) | **no** — no caller | grep across `src/` (F-05) |
+| `create_housing` capital | **no** — free capacity | `invokeCreateHousing` (F-05) |
+
+So a chicken farmer's operations are cheap in the model: only feed, chores and
+predator controls cost money; labour, housing capital and housing upkeep are
+not charged for an owner-run operation.

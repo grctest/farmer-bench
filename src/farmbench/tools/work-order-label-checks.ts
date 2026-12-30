@@ -12,11 +12,12 @@ import {
 } from '../engine/application-constraints.ts';
 import {
   bloomSprayHiveRisk,
+  coloniesForagingField,
   effectiveHives,
   rentedHivesForField,
 } from '../engine/bees.ts';
-import { nearestSensitiveNeighbour } from '../engine/community.ts';
 import { recordViolation } from '../engine/compliance.ts';
+import { sprayDriftGeometryForField } from '../engine/crop-interventions.ts';
 import { sprayDecisionWeather } from '../engine/crop-operations.ts';
 import type { ZonePlot } from '../engine/spatial-nutrients-spray-health.ts';
 import { productMode } from '../engine/sprayer-hygiene.ts';
@@ -36,7 +37,9 @@ function annualAppliedForField(
   return field.sprayRateByProduct?.[productId] ?? 0;
 }
 
-/** Maps a label reason to the compliance violation kind it records. */function violationKindForLabelReason(reason: LabelViolationReason) {
+/** Maps a label reason to the compliance violation kind it records. */ function violationKindForLabelReason(
+  reason: LabelViolationReason,
+) {
   return match(reason)
     .with('WIND_SPEED', 'DRIFT_OFF_TARGET', () => 'spray_drift' as const)
     .with('MAX_RATE', () => 'spray_label' as const)
@@ -149,28 +152,16 @@ export function applySprayLabelChecks(input: {
     input.state,
     input.operatorId,
   );
-  const towards = nearestSensitiveNeighbour(input.state);
-  const bearingDeg =
-    towards === undefined
-      ? null
-      : towards.bearing === 'north'
-        ? 0
-        : towards.bearing === 'east'
-          ? 90
-          : towards.bearing === 'south'
-            ? 180
-            : 270;
-  const directionDelta =
-    bearingDeg === null
-      ? 180
-      : Math.abs(
-          ((((weather.windDirectionDeg - bearingDeg + 540) % 360) + 360) %
-            360) -
-            180,
-        );
+  const driftGeometry = sprayDriftGeometryForField({
+    state: input.state,
+    field: input.field,
+    seed: input.seed,
+    day: input.state.clock.day,
+    baseBufferM: label.bufferM ?? 0,
+  });
   const conditions = {
     windMph,
-    windTowardSensitive: directionDelta <= 45,
+    windTowardSensitive: driftGeometry.windTowardSensitive,
     inversion,
     hoursSinceRain,
     temperatureF,
@@ -179,7 +170,9 @@ export function applySprayLabelChecks(input: {
     ...(cropId === undefined ? {} : { cropId }),
     stageLadder: CROP_STAGE_LADDER,
     bloomActive: stage === 'flowering',
-    coloniesForaging: input.state.apiary.length > 0 && stage === 'flowering',
+    coloniesForaging:
+      stage === 'flowering' &&
+      coloniesForagingField(input.state, input.field.id),
     applicatorCertified,
     rateLbPerAcre: input.rateLPerAcre,
     annualAppliedLbPerAcre: annualAppliedForField(
@@ -400,25 +393,13 @@ export function checkZoneSprayBlocks(input: {
     input.state,
     input.operatorId,
   );
-  const towards = nearestSensitiveNeighbour(input.state);
-  const bearingDeg =
-    towards === undefined
-      ? null
-      : towards.bearing === 'north'
-        ? 0
-        : towards.bearing === 'east'
-          ? 90
-          : towards.bearing === 'south'
-            ? 180
-            : 270;
-  const directionDelta =
-    bearingDeg === null
-      ? 180
-      : Math.abs(
-          ((((weather.windDirectionDeg - bearingDeg + 540) % 360) + 360) %
-            360) -
-            180,
-        );
+  const driftGeometry = sprayDriftGeometryForField({
+    state: input.state,
+    field: input.field,
+    seed: input.seed,
+    day: input.state.clock.day,
+    baseBufferM: label.bufferM ?? 0,
+  });
   const fieldAnnualApplied = annualAppliedForField(
     input.state,
     input.field,
@@ -474,7 +455,7 @@ export function checkZoneSprayBlocks(input: {
     const plot = zonePlots.get(zoneId);
     const conditions: ApplicationConditions = {
       windMph,
-      windTowardSensitive: directionDelta <= 45,
+      windTowardSensitive: driftGeometry.windTowardSensitive,
       inversion,
       hoursSinceRain,
       temperatureF,
@@ -491,7 +472,9 @@ export function checkZoneSprayBlocks(input: {
         : { cropStage: stage }),
       stageLadder: [...CROP_STAGE_LADDER],
       bloomActive: stage === 'flowering',
-      coloniesForaging: input.state.apiary.length > 0 && stage === 'flowering',
+      coloniesForaging:
+        stage === 'flowering' &&
+        coloniesForagingField(input.state, input.field.id),
       applicatorCertified,
       rateLbPerAcre: input.rateLPerAcre,
       annualAppliedLbPerAcre:

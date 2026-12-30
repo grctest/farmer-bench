@@ -1,42 +1,42 @@
-# Stage 8 — Failure modes and recovery
+# 08 — Failure modes and recovery
 
-**Verdict: Fully functional.**
+**Stage verdict: functional for the enumerated rejections (all specific, non-destructive, no cash minted); minor code-specificity drift.**
 
-Every enumerated failure mode has a specific, registered, non-destructive code and an actionable recovery path; none mints cash.
+## Failure-mode matrix
 
-## Evidence matrix
-
-| Failure mode | Code / data | Exact source symbol | Evidence class |
-|---|---|---|---|
-| No meter | `NO_POWER_EXPORT` (alias remap `NOTHING_TO_SETTLE`), `enablingTool:'settle_energy_contracts'` | `power-system.ts#settlePowerExport` L693–702; `diversification.ts#settlePowerExportTool` L132–137 | source-verified |
-| Caller-supplied kWh | ignored, echoed in `ignoredArgs`; meter from state | `diversification.ts` L105–107; `power-system.ts#powerExportQuoteCents` L607–610 | source-verified |
-| Duplicate settlement | `ALREADY_SETTLED` with sequence diagnostics | `power-system.ts#settlePowerExport` L673–692 | source-verified |
-| Caller-supplied price | ignored, echoed in `ignoredArgs`; tariff from `catalogPowerPrices` | `diversification.ts` L104–107; `power-system.ts#catalogPowerPrices` L69–87 | source-verified |
-| Grid outage | `GRID_DOWN` → registry `PRECONDITION_FAILED`, `enablingTool:'get_power_status'`, meter intact | `power-system.ts` L659–669; `diversification.ts` L132–135 | source-verified |
-| Lien-blocked payout | `SALE_REQUIRES_LIEN_RELEASE`, `enablingTool:'release_lien'` | `diversification.ts#powerExportLienBlock` L82–95, L117–123 | source-verified |
-| Missing enabling tool | `settle_energy_contracts` named by no-meter refusal and opportunity surface | `profit-opportunities.ts` L1050–1057; `power-system.ts` L698 | source-verified |
-| Duplicate site-year | `ALREADY_SETTLED` / `NOT_DUE` | `diversified-enterprises.ts#settleEnergyContracts` L911–932 | source-verified |
-| Invalid outage input | `VALIDATION_ERROR` / `ALREADY_OUT` | `power-system.ts#reportGridOutage` L268–286 | source-verified |
-
-## End-to-end trace
-
-- **Public tool / action / schema.** `sell_power_export`, `settle_power_export`, `settle_energy_contracts`, `report_grid_outage`, `get_power_status`. Codes are drawn from the registered vocabulary (`tools/tool-codes.ts#SALE_REQUIRES_LIEN_RELEASE` L388; `core/errors.ts` L45, L91).
-- **Registration / availability predicate.** As in stages 4–6; all refusals occur inside a phase-admitted, validated call or at the dispatcher boundary.
-- **Handler.** Boundary validation first (`dispatcher.ts` L1346–1381: shape → `validateToolArgs` → `unsupportedArgs` policy), then lien (`powerExportLienBlock`), then engine `settlePowerExport` with ordered gates grid → duplicate → positive quote. Each failure returns the original `state` object.
-- **Engine mutation.** Only the success branch of `settlePowerExport` mutates state; refusal branches return unchanged state, so no cash or meter drift on failure.
-- **Scheduler / Night caller.** `runTick` asserts invariants after each tick; failed calls leave state untouched, so no invariant violation arises from rejection.
-- **Persisted state / invariants.** Unchanged on refusal; once-keys and sequence stamps durably block replay (`hasLedgerOnceKey`).
-- **Observation / alert.** Refusal `data` carries the specific reason and next tool; `get_power_status` supplies the outage/hazard view; opportunity surface supplies the state-aware next tool.
-- **Ledger / NAV settlement.** No posting on any refusal; no receivable or cash minted.
-- **Evidence class:** source-verified.
+| Failure | Trigger | Code returned | Data / enabling tool | State / cash effect | Class |
+|---|---|---|---|---|---|
+| No meter | `sell_power_export` with `exportMeterKwh = 0` or absent power seam | `NO_POWER_EXPORT` (canonical) / `NOTHING_TO_SETTLE` (alias) | `enablingTool: 'settle_energy_contracts'`, `exportMeterKwh: 0`, quote echoed | none; no posting (`power-system.ts:803-812`, `diversification.ts:158-170`) | source-verified |
+| No energy site | `settle_energy_contracts` with no sites | `NO_ENERGY_SITES` | `enablingTool: 'convert_field_to_energy'` | none (`diversified-enterprises.ts:1076-1083`) | source-verified |
+| Caller-supplied kWh | `sell_power_export { exportKwh: 999 }` | `OK`/`NO_POWER_EXPORT` per state | echoed in `ignoredArgs: ['exportKwh']` | quote still reads state; `exportKwh` cannot move cash (`diversification.ts:133-137`) | source-verified |
+| Caller-supplied price/tariff | `{ priceCents, tariffCentsPerKwh }` | same as state | echoed in `ignoredArgs`; schema admits `tariffCentsPerKwh`/`exportKwh` but not `priceCents` in the provider property table (F-PE-07) | none | source-verified |
+| Duplicate settlement (meter cleared) | second `sell_power_export` after OK | `NO_POWER_EXPORT` / `NOTHING_TO_SETTLE`, not `ALREADY_SETTLED` (F-PE-06) | `enablingTool: 'settle_energy_contracts'` | none; once-key also blocks the ledger | source-verified |
+| Duplicate settlement (replay with a live balance) | same `(year, creditSequence)` called again with `exportableKwh > 0` | `ALREADY_SETTLED` | `lastExportYearIndex`, `lastExportSequence`, `exportCreditSequence`, `enablingTool: 'get_power_status'` | none | source-verified |
+| Grid outage | `gridUp = false` | engine `GRID_DOWN` → tool `PRECONDITION_FAILED` | `reason: 'grid_down'`, `enablingTool: 'get_power_status'`, `exportMeterKwh` echoed | meter intact, no cash (`power-system.ts:762-779`) | source-verified |
+| Lien-blocked payout | energy site id is pledged | `SALE_REQUIRES_LIEN_RELEASE` | `reason`, `enablingTool: pay_off_lien` or `release_lien`, quote echoed | no posting (registry pre-check + engine mirror) | source-verified |
+| Missing enabling tool | p2p with no known next step | n/a — every rejection names a tool | — | — | source-verified |
+| Outage on credit (silent loss) | `settleEnergyContracts` while `gridUp = false` | `OK` (contract paid) | `data.exportKwh` still reported; no notice | export kWh dropped, meter unchanged (F-PE-04) | source-verified |
+| Not due | `settle_energy_contracts` before day 365 | `NOT_DUE` | `settlementDueDay: 365`, `currentDay`, `enablingTool: 'settle_energy_contracts'` | none | source-verified |
 
 ## Recovery paths
 
-- **No meter →** call `settle_energy_contracts` at day 365 M/A/E; meter appears; retry sale.
-- **Caller price/kWh →** remove them (or leave them echoed in `ignoredArgs`); settlement still uses state truth.
-- **Duplicate →** wait for a fresh meter credit sequence (a new site-year settlement); replay is a no-op, not a double pay.
-- **Outage →** read `get_power_status`, wait for `advancePowerNight` to restore the grid or call `refuel_generator` for farm load; retry sale on a live grid.
-- **Lien →** call `release_lien` after payoff; retry sale.
-- **Wrong phase →** retry in M/A/E; night/reflection refusals are non-destructive.
+- **No meter**: `settle_energy_contracts` → if no sites, `convert_field_to_energy` → at day 365 settle again → `sell_power_export`.
+- **Grid down**: `get_power_status` → wait for `advancePowerNight` to restore the grid, or wait out the outage; refuel/backup does not island the meter (`settlePowerExport` requires `gridUp`).
+- **Lien**: `pay_off_lien` then `release_lien`, then retry.
+- **Duplicate**: no action needed — money is already settled once.
 
-Back to the [pack index](README.md).
+## Trace
+
+- **Exposed/Reachable**: both export tools are in `M/A/E`, so every failure path is reachable by a normal call.
+- **Executed**: the dispatcher validates the args, then the handler returns a registered code (`tool-codes.ts` contains all six codes); unknown codes would be harness faults and none of these are unknown.
+- **Effective**: every rejection path returns the input state unchanged, so no cash/ledger/meter mutation is possible.
+- **Observable**: each rejection carries a structured `reason` and `enablingTool`, and the current quote.
+- **Durable**: no state change on rejection.
+
+## Findings
+
+- **F-PE-06 (Low)**: `ALREADY_SETTLED` is unreachable for the common duplicate-after-cleared-meter case.
+- **F-PE-07 (Low)**: `priceCents` not in the provider schema.
+- **F-PE-08 (Low)**: `GRID_DOWN` mapped to `PRECONDITION_FAILED`.
+- **F-PE-04 (Medium)**: outage on credit silently discards the export share; that path has no rejection at all.
+

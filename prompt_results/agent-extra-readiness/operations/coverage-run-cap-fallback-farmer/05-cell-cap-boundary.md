@@ -1,56 +1,91 @@
-# Stage 5 — Cell-cap boundary
+# 05 — Cell-cap boundary
 
-**Question:** past `WORK_ORDER_MASK_CELL_CAP`, does the path silently return null?
+**Question:** past `WORK_ORDER_MASK_CELL_CAP`, does the path silently return
+null?
 
-**Verdict: the *helper* silently returns null, but the *live advance path* is not silent — it logs
-a fallback and persists a reason. However, the trigger is resolution-driven, contradicting the
-lens.**
+## What the code says
 
-## What works (source-verified)
+- `coverageGridForOrder` returns `null` when `grid.cells >
+  WORK_ORDER_MASK_CELL_CAP` (`src/farmbench/engine/scheduler/work-orders.ts:
+  1012`). That helper is silent.
+- The only live caller, `advanceWorkOrder`, does **not** silently absorb the
+  null. When the grid is null it inspects `order.coverage.cellM` and the
+  computed cell count and logs a cap reason (`work-orders.ts:1328-1344`):
 
-- `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_CELL_CAP` is `100_000` (:896).
-  `#coverageGridForOrder` returns `null` at :976 once `grid.cells > cap`, with no note of its own
-  — exactly the prompt's suspected seam for direct callers.
-- The live caller re-derives the reason: `advanceWorkOrder` (:1244–1247) sees `grid === null`,
-  computes `cells = areaSqM/(cellM²)` (:1292–1295), and for a supported `cellM` with `cells > cap`
-  calls `noteMaskFallback(order.id, '<n> cells over cap', onNote)` and sets
-  `maskDetail = 'cell-cap'` (:1301–1303). `doneRuns` then use `permilleBandsForProgress`
-  (:1305) and `progressPct` stays acres-exact (:1307). Live note chain is the same as Stage 4:
-  `onNote` → `emit` effect `WORK_ORDER_MASK_FALLBACK` (`scheduler/index.ts:1124–1130`) →
-  `applyEffects` → `state.notices`.
-- `workOrderCoverageNote` maps `maskDetail:'cell-cap'` to `{mapState:'unavailable', reason:'cell-cap',
-  capValue:100000}` (:1439–1444), surfaced in `get_observation` and rendered by the dashboard
-  (`coverage-receipt.tsx:103–118,149–153`). Neither invariants nor progress regress:
-  `assertCoverageInvariants(next)` runs at :1327 and the state hub re-checks on commit.
+  - `cellM` outside 1/5/10 → `noteMaskFallback(..., 'unsupported cellM ...')`,
+    `maskDetail = 'unsupported-resolution'`;
+  - `cells > WORK_ORDER_MASK_CELL_CAP` → `noteMaskFallback(..., '<n> cells over
+    cap')`, `maskDetail = 'cell-cap'`;
+  - otherwise it still falls back to permille bands.
 
-## Gaps — F2 [High]
+- `workOrderCoverageNote` maps `maskDetail` to a bounded note:
+  `{ mapState: 'unavailable', reason: 'cell-cap', capValue: 100000 }`
+  (`work-orders.ts:1462-1478`), and `observe-views.ts:3027-3031` attaches that
+  as `coverageNote` on the observation's work-order rows.
 
-The fallback is **resolution-driven**, not cap-driven-in-the-abstract:
+## What the fixed-seed probe shows
 
-- Derivation: `coverageGridForOrder` uses `cellM = order.coverage.cellM ?? 10` (:949) and the
-  square synthesis `sideM = sqrt(acres * 4046.8564224)` (:952–960). Cells ≈ `acres * 4046.86 / cellM²`.
-- On the opening field `F-001` (40 acres, `scenario.ts:707–712`):
-  `cellM: 1` ≈ 161,874 cells → `> 100,000` → fallback;
-  `cellM: 5` ≈ 6,475 cells and `cellM: 10` ≈ 1,619 cells → full mask. The agent's raster
-  resolution choice alone flips the fallback.
-- `lat.md/scheduler.md#Coverage and zones` calls the cap "a risk control, not a semantic change"
-  and `lat.md/README` frames the lens as fallback "not by raster resolution". Both are true only
-  for progress/acres, not for whether the mask degrades.
+`probe-01` (seed 1, F-001 = 40 acres):
 
-Secondary: **F6 [Low]** — `coverageGridForOrder` still returns a bare `null` to any direct caller
-other than `advanceWorkOrder`, so cap, bad acres and bad geometry are indistinguishable there.
-There is no live direct caller in `engine/` or `tools/` today (only `advanceWorkOrder`), so the
-impact is an API/ergonomics defect rather than a live agent blocker.
+| acres | cellM | grid cells | grid null? |
+|---|---|---|---|
+| 24 | 1 | 97,344 | no |
+| 24.7 | 1 | — | yes |
+| 25 | 1 | — | yes |
+| 40 | 1 | — | yes |
+
+Because the grid is `ceil(sideM / cellM)` per side, the practical threshold at
+1 m is slightly below 100,000 cells (~24.6 acres), not exactly 100,000 m².
+
+`probe-01` advances the 40-acre order 2 h at `cellM: 1`:
+
+- `doneAcres: 24`, `progressPct: 60` (acres-exact, same as `cellM: 5/10`);
+- `doneRuns: 2` (permille bands);
+- `maskDetail: 'cell-cap'`;
+- note: `[work-orders] mask cap exceeded; falling back to permille bands:
+  WO-R1 (161874 cells over cap)`;
+- `invariantError: null`.
+
+`probe-02` and `probe-04` drive the same order through the public tool
+surface (`start_work_order` with `zones: ['Z-01','Z-02'], cellM: 1`):
+
+- While active, `get_observation` shows
+  `coverageNote: { mapState: 'unavailable', reason: 'cell-cap', capValue: 100000 }`
+  and `doneAcres` (`probe-04` step 1).
+- On completion, `get_work_orders` returns the raw order with
+  `coverage.maskDetail: 'cell-cap'`, `doneRuns: 2`, `committedZones:
+  ['Z-01','Z-02']` (`probe-02` final).
+- The fallback notice is persisted and readable via `get_notices`
+  (`capNoticeCount: 2` across two advances in `probe-04`).
+
+## Verdict
+
+**Works on the live path — the cell cap is not silent.** The helper returns
+null, but the scheduler detects it, logs a cap-specific note, records
+`maskDetail: 'cell-cap'`, and preserves acres-exact progress and invariants.
+The remaining gaps are: (a) terminal orders drop the bounded `coverageNote`
+from `get_observation` (terminal statuses are filtered at
+`src/farmbench/engine/observe-views.ts:7334`); (b) the cap is computed from
+`order.acres` on a synthetic square rather than field geometry; (c) the
+`cell-cap` note can be confused with the resolution-mismatch note (stage 6).
 
 ## Fix
 
-- Make the mask decision resolution-independent if that is the intended contract: derive the
-  work-order coverage grid at a fixed canonical `cellM` (or cap the effective resolution by
-  acres) so `cellM: 1` and `cellM: 10` on the same field yield the same map state. If the
-  resolution-sensitive behaviour is intended, publish `derivedCells` in `coverageNote` and
-  correct the "not by raster resolution" claim in `lat.md/scheduler.md` and the prompt lens.
-- For F6, replace the bare `null` with `{ ok:false, reason:'cell-cap'|'cell-m'|'geometry' }`
-  (or export `coverageGridRefusalReason`) so direct callers can distinguish a cap from bad input.
+1. Keep the cap check, but compute grid area from the real field geometry and
+   surface `coverageNote` for terminal orders as well (e.g., a `get_work_order`
+   read or an archival slice in `get_work_orders`).
+2. Emit a distinct notice code for cells-over-cap (not the generic
+   `WORK_ORDER_MASK_FALLBACK_NOTE`) or include the cap name and value in the
+   note text so the agent can tell cell-cap from run-cap.
+3. Document the ceil-based effective threshold (or reject `acres` that would
+   round over the cap at the chosen `cellM`).
 
-**Evidence:** source-verified (`work-orders.ts:896,949–976,1244–1247,1292–1305,1439–1444`;
-`scenario.ts:707–712`; `scheduler/index.ts:1124–1130`; committed test inventory).
+## Evidence
+
+- `source-verified`: `src/farmbench/engine/scheduler/work-orders.ts:1012`,
+  `:1328-1344`, `:1462-1478`;
+  `src/farmbench/engine/observe-views.ts:3027-3031`, `:7333-7335`.
+- `runtime-probed`: `probes/probe-01-caps-boundaries.seed1.out` (`resolution.1`,
+  `cellBoundary`), `probes/probe-02-dispatcher-cap-order.seed1.out`,
+  `probes/probe-04-mid-order-observation.seed1.out`.
+

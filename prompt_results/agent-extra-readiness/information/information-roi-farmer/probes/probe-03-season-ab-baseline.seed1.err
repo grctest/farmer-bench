@@ -1,0 +1,16 @@
+[baseline] setup {"fieldId":"F-001","acres":40,"needUnits":1340000,"plantPower":"utility_tractor_75","plantImplement":"planter_8row","combine":"combine_class7","cornHeader":"corn_header_8row"}
+[baseline] configure_planter {"code":"OK"}
+[baseline] order_seed {"code":"PARTIAL_FILL","quantity":1206000,"amountCents":1085400}
+[baseline] order_herbicide {"code":"PARTIAL_FILL","quantity":54,"amountCents":89716}
+[baseline] topup_seed {"code":"PARTIAL_FILL","quantity":134596,"short":134000,"orderQty":148889,"onHand":1206000}
+[baseline] seed_ready {"day":6,"onHand":1340596,"needUnits":1340000}
+[baseline] at_plant_window {"clock":{"yearIndex":0,"day":100,"phase":"morning","ticks":396}}
+[baseline] unlay_machine {"machineId":"utility_tractor_75","code":"OK","costCents":8500}
+[baseline] unlay_machine {"machineId":"planter_8row","code":"OK","costCents":8500}
+[baseline] reconfigure_planter {"code":"OK"}
+[baseline] plant_field {"attempt":0,"day":100,"code":"SMOKE_RESTRICTED","soilTempC":null,"message":null,"data":{"fieldId":"F-001","day":100,"restartDelayHours":0,"enablingTool":"manage_work_windows"}}
+[baseline] plant_field {"attempt":1,"day":101,"code":"SMOKE_RESTRICTED","soilTempC":null,"message":null,"data":{"fieldId":"F-001","day":101,"restartDelayHours":0,"enablingTool":"manage_work_windows"}}
+[baseline] plant_field {"attempt":2,"day":102,"code":"OK","soilTempC":null,"message":null}
+[baseline] stand_ready {"day":112,"standReady":false,"stage":null}
+[baseline] crop_stage {"day":112,"stage":null}
+[baseline] crop_stage {"day":142,"stage":null}

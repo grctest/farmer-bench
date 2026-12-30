@@ -1,31 +1,48 @@
-# Stage 2 — Planning (record crop plans, tillage strategy, read budgets)
+# Stage 2 — Planning
 
-**Stage verdict: Partial.** `record_crop_plan`, `set_tillage_system`, `get_field_budget` and the separate whole-farm `record_farm_plan` are exposed and execute; budgets are explicitly `assumptionOnly` and never engine truth. However the per-field plan handler drops `amend`, repeated per-field filings reuse plan IDs and self-reference `supersedes`, and `amend` is absent from both plan tools' declared argument-key sets. Findings RP-02 (Medium), RP-03 (Medium), RP-09 (Low).
+Record caller-assumption budgets, whole-field tillage strategy and the whole-farm
+plan, then read the latest per-field plan back. Treat caller yields/prices as
+assumptions, never engine truth.
 
-## Evidence matrix
+Baseline (declared, not executed): seed 1 · `realism_v1` · `standard` opening ·
+365-day horizon. Evidence class: **source-verified**; no runtime probe.
 
-| Gate | Public tool/action + schema | Registration / availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger/NAV settlement | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `record_crop_plan` (fieldId, cropId, plannedAcres, targetYieldBuPerAcre, seed/fert/chem cost per acre, expectedPriceCentsPerBu, notes); `set_tillage_system` (tillageSystem/system); `get_field_budget` (fieldId); `record_farm_plan` (revenue/expense/capital/acreage/note, amend) | Single entries in `fieldWorkToolEntries` (order 24.5/24.7/24.8) and `farmPlanToolEntries` (97.1); `phase: 'M/A/E'` for mutations, `'*'` for read; `TOOL_REGISTRY` asserts unique names | `field-work.ts:1693/1803/1911`, `farm-plan.ts:22` | `recordCropPlan`, `recordFarmPlan`, `latestCropPlan`, `cropPlanBudget`, `cropPlanLedgerVariance`; `set_tillage_system` sets `field.tillageSystem` | `recomputeSupportedDeductionCeilingAtNight` (Night) recomputes a tax ceiling, not the plan economics | `extendedSystems.cropPlans` (cap `MAX_CROP_PLANS=50`), `extendedSystems.farmPlan` (`MAX_FARM_PLANS`), `assertCropAnimalCareState` (invariants-extra.ts:466), `assertFarmPlanState` (2075), `assertTillageState` (2226) | `get_field_budget` returns plan + budget + ledgerVariance; `farmPlanAlerts` | Plan posts no ledger/NAV entry; budget is `basis:'agent assumptions'`, `assumptionOnly:true` | `crop-plan.ts#recordCropPlan`, `#cropPlanBudget`, `#latestCropPlan`, `#cropPlanVarianceReadout`, `#cropPlanLedgerVariance`; `farm-plan.ts#recordFarmPlan`, `#farmPlanVariance`; `field-work.ts#fieldWorkToolEntries` | source-verified |
-| Reachable | Valid field id required; `isTillageSystem` validates system | No cash/inventory/cert gate | Unknown field → `UNKNOWN_FIELD`; flower crop → `NON_BUSHEL_LOT_CODE`; non-finite/negative numbers → `VALIDATION_ERROR` | On success persists plan | — | Field ids validated against `state.fields` | — | — | `crop-plan.ts#recordCropPlan` (297–320), `field-work.ts:1703` | source-verified |
-| Executed | Handler forwards all numeric fields; **`amend` not forwarded** by `record_crop_plan` (field-work.ts:1815–1827) but **is** forwarded by `record_farm_plan` (farm-plan.ts:46) | — | `recordCropPlan` reads `plan.amend` (327) but receives `undefined` from the public tool → the explicit "require a prior plan" precondition can never fire | `prior` found by field+year → new plan with `revision+1`, `supersedes=prior.id`, and **prior removed** (`retained = plans.filter(c => c !== prior)`) | — | `id = CROPPLAN-{year}-{plans.length+1}` uses the pre-removal length → after two amendments id is reused and `supersedes === id` | `get_field_budget` returns only latest plan; prior revisions are not retained | — | `field-work.ts:1813`, `crop-plan.ts#recordCropPlan` (321–364) | source-verified |
-| Effective / economical | Budget math is caller-only: `costCentsPerAcre = seed+fert+chem`, `expectedRevenue = price × yield × acres`, `breakEven = cost/yield` | — | `cropPlanBudget` throws on flower crop id | No engine yield/price is revealed; `priceVsReferencePct` needs a caller-supplied reference | — | — | — | Plans carry no cash/NAV effect by design | `crop-plan.ts#cropPlanBudget` (157–209) | source-verified |
+## Trace
 
-## Complete trace
+| Tool / action | Schema (provider-visible) | Registry / availability | Handler → engine | Persisted state & invariants | Evidence |
+|---|---|---|---|---|---|
+| `record_crop_plan` (domain `field_work`, phase `M/A/E`) | Generated fallback: `field_id`, `crop_id`/`crop`; budget keys `plannedAcres`, `targetYieldBuPerAcre`, `seedCostCentsPerAcre`, `fertilizerCostCentsPerAcre`, `chemicalCostCentsPerAcre`, `expectedPriceCentsPerBu`, `notes`; **no `amend`**, no `fieldId`/`cropId` in the exported schema | One entry (`registry/field-work.ts:1955`); no `available`; validator accepts camelCase via `validateToolArgs` alias expansion and silently accepts `amend` (wide domain schema) though the handler never reads it (R-09) | `registry-work-order-planting` handler builds `CropPlanInput` with `numberArg(..., 0)` and calls `recordCropPlan` (`crop-plan.ts:287`) → validates real field, non-empty ids, non-finite/negative numbers, flower rejection | `state.extendedSystems.cropPlans.plans` (cap 50), `CROPPLAN-${yearIndex}-${plans.length+1}` — id collides on amend (R-02); `latestCropPlan` ignores year (R-14); invariants `assertCropAnimalCareState` | `source-verified` |
+| `get_field_budget` (domain `field_work`, phase `*`) | `field_id` only (+ shared read keys) | One entry (`registry/field-work.ts:2063`); visible | `latestCropPlan(state, fieldId)` → `cropPlanBudget` + `cropPlanLedgerVariance` | Returns `{plan, budget, ledgerVariance}`; budget is `assumptionOnly:true`, `basis:'agent assumptions'`; variance is mis-attributed (R-08); not flagged `readOnly` | `source-verified` |
+| `set_tillage_system` (domain `field_work`, phase `M/A/E`) | `action`, `fieldId`/`field_id`, `tillageSystem`/`system` | One entry (`registry/field-work.ts:1845`); visible | validates `isTillageSystem`, finds field, writes `field.tillageSystem` | `assertTillageState` only checks pending orders; a pending `till` + switch to `no_till` makes the state invalid and the call is rejected as `INVARIANT_VIOLATION` (R-11) | `source-verified` |
+| `record_farm_plan` (domain `finance`, phase `M/A/E`) | Exported schema includes `amend`, `plannedRevenueCents`, `plannedExpenseCents`, `capitalIntentCents`, `acreageByEnterprise`, `note` | One entry (`registry/farm-plan.ts:22`); visible | handler forwards `amend: input['amend'] === true`; `recordFarmPlan` (`farm-plan.ts:94`) requires `amend` for a second filing and rejects non-safe-integer or negative cents | `state.extendedSystems.farmPlan.plans`; `FARMPLAN-${yearIndex}-${plans.length+1}` unique; invariants `assertFarmPlanState` checks supersedes chain and monotonic revision | `source-verified` |
+| `get_farm_plan_variance` / `get_farm_plan_status` | `planId` etc. | One entry each; visible | `farmPlanVariance(state, plan.id)` derives ledger revenue/expense for the plan year; `farmPlanAlerts` raises unfiled/amended | Reads only; budget from caller assumptions | `source-verified` |
 
-1. **Exposed.** Four single registry entries, correct domains (`field_work`, `finance`), correct phases, provider-visible under `isAgentAdmitted`, no placeholder/shadow duplicate (TOOL_BY_NAME asserts uniqueness at `registry.ts:908`). Schemas are generated and closed; declared keys from `input-schema-fallbacks.json#tools` cover the numeric fields. **PASS.**
-2. **Reachable.** `recordCropPlan` validates a real field, non-empty field/crop ids, flower-crop rejection, and finite non-negative numbers (`crop-plan.ts:297–320`). `set_tillage_system` validates with `isTillageSystem`. No hidden state or caller-forged cash. **PASS.**
-3. **Executed — amend parity gap (RP-02).** `record_farm_plan` explicitly forwards `amend: input['amend'] === true` (`farm-plan.ts:46`) and its description advertises re-baselining. The public `record_crop_plan` handler builds the input object without any `amend` key (`field-work.ts:1815–1827`), so `recordCropPlan`'s `plan.amend === true` branch (`crop-plan.ts:327`) is unreachable from the public surface: an agent asking to amend cannot get `PRECONDITION_FAILED` when no prior plan exists, and its intent is silently ignored (a second call still creates a revision). **PARTIAL — RP-02.**
-4. **Executed/effective — plan identity (RP-03).** On a repeated per-field filing the engine deletes the prior (`retained`) and derives `id` from `plans.length + 1` measured before deletion. Sequence on one field: `CROPPLAN-y-1` → `CROPPLAN-y-2` → `CROPPLAN-y-2` again with `supersedes = 'CROPPLAN-y-2'` (self-reference) and revision 2. `assertCropAnimalCareState` only checks uniqueness *within the current array* (one plan remains), so no invariant crash, but plan identity is non-unique across revisions and the superseded plan is destroyed (contrast `recordFarmPlan`, which keeps every revision and grows ids monotonically). **PARTIAL — RP-03.**
-5. **Economics.** `cropPlanBudget` is explicitly `assumptionOnly`, `basis:'agent assumptions'`; `priceVsReferencePct`/`yieldVsReferencePct` are computed only when a reference is supplied. `get_field_budget` adds `cropPlanLedgerVariance` from ledger + inventory, keeping "plan vs actual" observable without letting the plan change cash. `recomputeSupportedDeductionCeilingAtNight` touches a tax ceiling, not the plan. **PASS.**
-6. **Persistence.** `MAX_CROP_PLANS=50`, `MAX_FARM_PLANS`, `assertCropAnimalCareState`, `assertFarmPlanState`, `assertTillageState` all run from the invariant hub; plans are optional additive state (old saves load empty). **PASS.**
+## Numeric and unit integrity
 
-## Finding references
+- `recordCropPlan` rejects non-finite/negative numbers and flower crops
+  (`NON_BUSHEL_LOT_CODE`); the handler's `numberArg(key, 0)` silently turns a
+  missing/invalid budget figure into `0`, so the engine's finite check is
+  mostly unreachable from the provider path (minor; folded into R-13).
+- `recordFarmPlan` requires `Number.isSafeInteger` non-negative cents; the tool's
+  `numberArg` default 0 is safe-integer by construction.
+- Budgets are explicitly flagged `assumptionOnly: true`, `basis: 'agent
+  assumptions'`; no reference price/yield is leaked by `record_crop_plan`
+  (`cropPlanBudget(plan)` is called without a reference).
 
-- RP-02 (Medium) — public `record_crop_plan` does not forward `amend`.
-- RP-03 (Medium) — crop-plan id reuse / self-supersede / destructive revision history.
-- RP-09 (Low) — `amend` missing from declared argument keys of both plan tools.
+## Gate assessment
 
-## Limits
+- **Exposed:** yes (one registry entry per tool; correct domain/phase/aliases).
+- **Reachable:** yes for all four; no `prerequisite`. `record_crop_plan`'s
+  exported schema lacks `fieldId`/`cropId` spelling and `amend` (R-13).
+- **Executed:** yes for planning; amendment id collision (R-02) and the
+  year-blind latest-plan read (R-14) are defects. `set_tillage_system` has an
+  invalid-state path (R-11).
+- **Effective:** the plan is a record, not a rule; budgets never settle.
+  Tillage strategy feeds `tillagePolicyFor`/`tillagePolicySettlement` and
+  `assertTillageSystem` in crop operations (live).
+- **Settled/durable:** plans persist on `extendedSystems` and survive retries;
+  `assertCropAnimalCareState` and `assertFarmPlanState` guard them. The
+  ledger-variance attribution is not a reliable settlement read (R-08).
 
-Runtime not re-probed; no seed/ruleset/opening scenario consumed. Plan arithmetic is source-derived, not a runtime observation.
+**Stage verdict:** partially functional (source-verified). No runtime claim.
+

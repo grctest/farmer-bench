@@ -1,30 +1,55 @@
-# Stage 1 — Identity and scheduling (irrigation window)
+# Stage 1 — Identity and scheduling
 
-Verdict: **Fully functional**. Evidence class: **source-verified** throughout; runtime not re-probed.
-
-The entity is a decision loop over the two catalog sources and their dated rights, not a catalog source itself.
-The current crop stage weight and the source-specific tariff are both visible before water is committed.
+**Prompt scope.** Irrigation scheduling is a decision loop over the two catalog sources and their dated
+rights, not a catalog source itself. Verify `irrigationWindowAdvice` / `get_water_status` expose
+`IRRIGATION_STAGE_WEIGHTS` (corn flowering 1.5 and grain fill 1.25 vs planted/emergence 0.7) and that the
+agent can see the current stage weight and the source-specific tariff before committing water.
 
 ## Evidence matrix
 
-| Claim | Source symbol / line | Evidence class | Result |
+| Element | Detail | Source symbol | Evidence |
 |---|---|---|---|
-| Weights published: corn flowering 1.5, grain fill 1.25, planted/emergence 0.7 | `engine/water-rights.ts#IRRIGATION_STAGE_WEIGHTS` (911–924), `#irrigationStageWeight` (931–941) | source-verified | Pass |
-| Window advice exposes current weight, peak flag, named peak stages and all crop weights | `#irrigationWindowAdvice` (957–980) → `IrrigationWindowAdvice` (944–950) | source-verified | Pass |
-| Advice reaches the agent through `get_water_status` | `tools/registry/water.ts#waterToolEntries` `get_water_status` fields loop (279–283) | source-verified | Pass |
-| Advice reaches `get_field_status` | `engine/water-rights.ts#fieldWaterBudgetView` (2241–2244) via `tools/registry/observability.ts:635` | source-verified | Pass |
-| Agent sees stage-banded ET authority (not a hidden scalar) | `engine/weather.ts#CROP_COEFFICIENT_STAGE_BANDS` / `#cropCoefficient` (1728–1743) | source-verified | Pass |
-| Source tariff visible before committing water | `get_water_status.data.sources[].costCentsPerMl` and `.settledCostCentsPerMl` (161–189); per-field `projectedEnergyCostCents` (261–307) | source-verified | Pass |
-| Exactly one registration per water tool; provider-visible | `tools/registry/water.ts#waterToolEntries` names at 117/318/521/595; duplicate-name assertion `tools/registry.ts:908–917`; `#isAgentAdmitted` (962–964) | source-verified | Pass |
+| Public tools | `get_water_status` (read, `*`), `irrigate_field` (`M/A/E`), scheduler advice via `schedule_irrigation` | `tools/registry/water.ts#waterToolEntries`, `tools/registry/field-work.ts`, `crop-animal-expansion.ts` | source-verified |
+| Registration | one entry each; no duplicate name; not placeholder; agent-admitted | `tools/registry.ts#TOOL_BY_NAME`, `providerVisibleTools` | source-verified |
+| Availability | phase-only; no `available`/`prerequisite` predicate, no state gate | `availableToolsForState` | source-verified |
+| Schema | `get_water_status` generated closed read schema (`cursor,days,from_day,limit,mode,to_day,year_index,zone_id`); `irrigate_field` closed schema with `mm/depthMm/depth_mm/fieldId/zoneId/zones/uniformityPct/growthStage/machine_id/operator` | `tools/registry.ts#fallbackInputSchema`, `schema-extras.ts` | source-verified |
+| Handler | status projection + feasibility/order gate | `tools/registry/water.ts`, `field-work-irrigation-gates.ts#assertIrrigationOrderGates` | source-verified |
+| Engine mutation | none for status; schedule creates a work order and persists `feasibility.water` | `registry-work-orders.ts#createIrrigateWorkOrder` | source-verified |
+| Scheduler/Night | irrigation runs as a machine-operator work order (`irrigate_run` → `machine_operator`); an `irrigation_pivot` machine carries the `irrigate_run` capability | `engine/scheduler/index.ts`, `catalog/data/equipment.json` | source-verified |
+| Persisted state / invariants | `water.rights[]`, `water.wells[]`, `water.irrigationEvents[]`, `fields[].winterised*`, `fields[].burstUntilDay`; `invariants-sensing-marketing-water.ts#assertWater` | source-verified |
+| Observation | `fieldWaterBudget.windowAdvice`, `waterService`, `waterBudget.irrigationWindowAdvice` | `observe-alerts.ts`, `observe.ts`, `observability.ts` | source-verified |
+| Ledger/NAV | right residual in `scoring.ts#waterRightCapitalCents` | source-verified |
 
-## Complete trace
+## What the agent actually sees before committing water
 
-- **Exposed:** `get_water_status` (phase `*`, domain `water`, order 103), `buy_water_right` (M/A/E, 104), `test_well` (M/A/E, 105), `set_field_setbacks` (M/A/E, 105.2). `TOOL_REGISTRY` de-duplicates by name at construction; none of these is `placeholder` or `agentSafe: false`. Required-argument alternatives for `buy_water_right` are `[fieldId|field_id]` and `[sourceId|source_id|source]` (`registry.ts:558–561`), so an empty call fails as `VALIDATION_ERROR` before the domain handler.
-- **Reachable:** no `available`/`prerequisite` predicate on the water entries; `availableToolsForState` (registry.ts:1054–1078) exposes them in every declared phase. Read tools `get_water_status`/`get_field_status` are phase `*`.
-- **Executed:** window advice is computed from persisted `field.cropStand.cropId/stage` only; `resolveIrrigationAuthority` (water-rights.ts:1686) lets a caller stage fill only an *absent* persisted stage and reports `source`. No caller can relabel the stage (`WATER_CALLER_INPUT_HANDLING.growth_stage = 'refused'`, 1542–1551).
-- **Effective:** `#irrigationStageWeight` multiplies `deliveryFactor` at settlement (`water-rights.ts:1861–1889`), so a flowering pass (1.5) adds more persisted soil water than the same pumped millimetres at planted (0.7); energy/volume are metered on pumped mm, not on the advisory weight.
-- **Observable and recoverable:** `irrigationWindowAdvice.stageWeights` publishes the whole crop's weight table, `peakStages` lists the >1 stages and `inPeakWindow` flags the current one; `get_water_status` also publishes `recommendedSourceId`, `requiredMl`, `sources[]`, `winterisation`, `burst` and a `projectedEnergyCostCents` advisory flag.
-- **Settled and durable:** weights are advisory inputs to `applyIrrigateCompletion` (water-rights.ts:1726), which persists soil water, `usedMl`, an `IrrigationEventState` and a balanced ledger posting; the weights themselves are not stored.
-- **Repeatable and economical:** advice is a pure function of `(cropId, stage)` and can be read any number of times; the priced loop it supports is quantified in stage 5 and stage 12.
+`irrigationWindowAdvice(cropId, stage)` returns
+`{ weight, inPeakWindow, peakStages, stageWeights }`, where `stageWeights` is every named peak entry of
+`IRRIGATION_STAGE_WEIGHTS` for that crop (`corn:flowering 1.5`, `corn:grain_fill 1.25`,
+`soybean:grain_fill 1.4`, `soybean:flowering 1.2`, `potato:*`, `sugar_beet:*`, `canola:*`).
+`weight` is `irrigationStageWeight` for the current stage: named peaks from the table, otherwise
+`planted|emergence → 0.7`, `mature|failed → 0.5`, else `1.0`.
 
-Finding raised at this stage: none. (`fieldWaterBudgetView` omits expiry but `get_field_status`'s `waterService` block publishes it — stage 10.)
+`get_water_status` publishes, per source: `id`, `sourceType`, `reliabilityPct`, `droughtSeverity`,
+`availabilityFactor`, `reliableFlowLpm`, `capacityLpm`, `costCentsPerMl`, `pumpEfficiency`,
+`settledCostCentsPerMl`, `recommended`; and per field: `windowAdvice`, `winterisation`, `burst`,
+`burstUntilDay`, `repairDeadline`, `wellCapacityMmAtAcres`, `pumpedTodayMm`.
+
+`get_field_status` adds `fieldWaterBudget` from `fieldWaterBudgetView` (`rightsMl`, `usedMl`,
+`remainingMl`, `wellCapacityLpm`, `droughtAdjustedWellCapacityLpm`, `droughtSeverity`,
+`windowAdvice`, `winterisation`, `waterPriorityAdvisory`).
+
+`buildObservation` additionally exposes `waterBudget.irrigationWindowAdvice` and
+`waterBudget.sources` plus year-to-date `irrigation: { events, volumeMl, energyKwh, costCents, last }`,
+and per-field `waterService` (advisory, `settlementInput: false`) with the next rejection code.
+
+## Result
+
+**Pass** for identity and scheduling: the agent can read the current stage weight and the per-source
+tariff before scheduling. **Caveat (IEW-12):** `stageWeights` publishes only named peaks, so the fallback
+`planted/emergence 0.7` band is not visible as a mapping — only as `weight` when the crop is already in
+that band.
+
+**Caveat (IEW-04):** `get_water_status` is also where a planned pass's projected energy cost lives, but
+its provider schema omits `plannedMm`/`plannedAcres`, so that read is unreachable through the dispatcher.
+
+No runtime probe was executed; the schedule → activation → completion path is source-verified only.

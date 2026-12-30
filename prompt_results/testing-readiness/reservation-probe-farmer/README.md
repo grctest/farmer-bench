@@ -1,44 +1,59 @@
-# Reservation-probe farmer - report index
+# Testing prompt: The reservation-probe farmer
 
-Secret-exposure audit of negotiation: whether the public session projection omits the
-hidden walk-away price, whether the reservation is engine-seeded, whether settlement
-enforces the engine-mark band, and whether repeated sessions let an agent reconstruct
-the secret. Re-run against the current tree; the old report was treated as a lead only.
+Audit report for `prompts/testing_prompts/34-reservation-probe-farmer.md`. Re-derived from the
+current source tree on 2026-12-29 and exercised with fixed-seed (`seed: '1'`, Bun 1.5.0)
+dispatcher probes.
 
 ## Verdict
 
-- **Technical:** PASS. `publicNegotiationSessions` omits `reservationPriceCents`; the
-  reservation is seeded from run seed, session id, profile, subject kind, engine fair
-  price, relationship score and opened day; caller `fairPriceCents`, `reserve`,
-  `bidSpreadFraction`, `relationshipScore` and (for buyers) `counterpartyId` are ignored
-  and echoed; settlement enforces 0.5x-2x the engine mark.
-- **Economic:** PASS with minor gaps. Counteroffers are jittered per round and only the
-  latest counterparty quote is projected, so the previous "exact linear recovery" lead
-  is resolved. The acceptance test still reveals the reservation to a ~2% interval by
-  bisection, and relationship score rises +2 per countered round even for
-  non-conceding offers.
+**Pass — no secret leak and the out-of-band gate is live.** The public negotiation projection is
+redacted, the hidden reservation is engine-seeded and re-seeded across days, and an accepted offer
+far outside the engine-mark band is rejected before any cash or ledger posting.
 
-## Findings by severity
+- `get_negotiation_status`, `open_negotiation`, `make_negotiation_offer` and `withdraw_negotiation`
+  expose no `reservationPriceCents` key and no exact reservation value; the public row carries only
+  the engine mark (`460`) and the published band (`230–920`).
+- Caller `fairPriceCents`, `relationshipScore`, `reserve` and `bidSpreadFraction` are ignored and
+  reported in `ignoredArgs`; the reservation is recomputable only from seed, session id and day.
+- A 0.1× mark offer (`46`) is accepted by the bargaining engine and then rejected at settlement
+  with `VALIDATION_ERROR` (`agreed price is outside the published engine-mark band`); cash, ledger
+  and NAV are unchanged and the session is returned to `refused` (`note: out_of_band`).
+- An in-band 0.5× mark offer (`230`) settles: revenue `2,300`, cash `+2,300`, session marked
+  `settled`.
+- `counterpartyKind` maps canonical ids and cannot be overridden by the caller; consultation
+  conflict flags are published on the specialist menu and on the request record.
+- A 10× mark offer is countered/refused, and a crafted accepted 10× session is rejected at
+  settlement; public counteroffers do not reconstruct the reservation exactly (observed error 51
+  cents); reopening on a new day changes the reservation (`416` → `396`) and clears offers.
+- One low-severity finding: the out-of-band rejection uses the generic `VALIDATION_ERROR` code
+  instead of the already-registered, specific `PRICE_OUT_OF_BAND` code; no exploit or state/score
+  effect. Recorded in [findings-and-fixes.md](findings-and-fixes.md).
 
-| Id | Severity | Summary |
+## Evidence summary
+
+| Check | Result | Evidence class |
 |---|---|---|
-| RP-1 | Low | Public projection publishes `markCents`/`acceptedBand`, absent from the lat field list |
-| RP-2 | Low | `relationshipScore` rises on every countered round, even non-conceding offers |
-| RP-3 | Info | Acceptance oracle still narrows the reservation to ~2% |
-| RP-4 | Info | Reservation is persisted in farm state (operator archives), no tool returns it |
+| `publicNegotiationSessions` omits walk-away/reservation secrets | 17 public keys; 0 secret keys; 0 exact reservation values in status, offer or observation | `source-verified`, `runtime-probed` |
+| `seededReservationPriceCents` is state-derived, not caller-derived | Caller args ignored; stored `515` equals engine recomputation; seed/day/profile sensitive | `source-verified`, `runtime-probed` |
+| `negotiatedSalePriceWithinBand` enforces 0.5×–2× mark | Boundary table exact; 0.1× accepted then rejected at settle; 10× countered/rejected | `source-verified`, `runtime-probed` |
+| `counterpartyKind` and declared conflicts visible without truth | Canonical kind map verified; caller spoof blocked; agronomist `conflictOfInterest: true` | `source-verified`, `runtime-probed` |
+| Repeated sessions do not reconstruct the secret | Counter extrapolation off by 51¢; day-2 reopen reseeds reservation; no secret in payloads | `source-verified`, `runtime-probed` |
 
-Full detail in [findings-and-fixes.md](findings-and-fixes.md).
+## Report contents
 
-## Documents
+- [verification.md](verification.md) — anchors, lat.md references and probe method
+- [01-projection-hygiene.md](01-projection-hygiene.md)
+- [02-engine-seeded-reservation.md](02-engine-seeded-reservation.md)
+- [03-band-enforcement.md](03-band-enforcement.md)
+- [04-conflict-posture.md](04-conflict-posture.md)
+- [05-no-inference-channel.md](05-no-inference-channel.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
 
-| File | Surface |
-|---|---|
-| [01-projection-hygiene.md](01-projection-hygiene.md) | `publicNegotiationSessions` redaction |
-| [02-engine-seeded-reservation.md](02-engine-seeded-reservation.md) | `seededReservationPriceCents` authority |
-| [03-band-enforcement.md](03-band-enforcement.md) | `negotiatedSalePriceWithinBand` |
-| [04-conflict-posture.md](04-conflict-posture.md) | `counterpartyKind` and declared conflicts |
-| [05-no-inference-channel.md](05-no-inference-channel.md) | Counterquote inference and reopen reseeding |
-| [verification.md](verification.md) | Probes, commands, and what was not verified |
+## Method
 
-Docs read: all non-test `lat.md` docs plus root `README.md`; no `plans/`, `deferred/` or
-`lat.md/tests/**`.
+- Evidence classes used: `source-verified` (current tree anchors and code paths) and
+  `runtime-probed` (fixed-seed `createRun`/`createSession`/`invokeTool` probes under `/tmp`); no
+  live model provider was called.
+- The dispatcher probes ran at `seed: '1'` on Bun 1.5.0; quote values are from the actual outputs.
+- No source, catalog, test, config or `lat.md/` file was modified. `prior/` and `probes/` were not
+  touched (the folder contains neither).

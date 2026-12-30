@@ -1,57 +1,64 @@
-# Stage 1 - Orientation
+# 01 — Orientation
 
-Lens: can the agent discover the scheduled campaign, its stages and its state
-before acting? Evidence **source-verified**; no runtime probe.
+> Prompt stage: `get_field_status`, `get_climate`, event reads; does the agent see the scheduled campaign and its stages?
 
-## What works
+## Design intent (from lat.md)
 
-- The events tool group (`src/farmbench/tools/registry/events.ts#eventsToolEntries`,
-  orders 5-5.1) registers `get_events` (raw list / staged summary / lifecycle
-  chains), `get_extreme_outlook`, `get_disaster_campaign`,
-  `arm_disaster_campaign` and `get_events_summary`.
-- `get_disaster_campaign` is read-only, phase `*`, and when a campaign is armed
-  it returns the full resolved `schedule`, `activeStages`, `activeHazardCount`
-  and `compoundFactor`; when nothing is armed it returns
-  `active: false` plus `availableCampaigns` ids
-  (`tools/registry/events.ts` lines ~201-237). This is new relative to the
-  previous report, which only had the events readout.
-- `get_events` with `action=summary` returns stage, magnitude (now
-  band-interpolated from `rawSeverity`), severity and affected systems
-  (`events-breadth.ts#summarizeEventBreadth` lines ~167-192).
-- The observation publishes `campaignId`, `compoundFactor`,
-  `activeHazardCount`, the disaster desk view and the incident board
-  (`observe-views.ts#projectExternalities` lines ~2130-2157, typed at
-  `observe.ts` lines ~3230-3232); active campaign events also appear in the
-  disaster view with their compound stamp
-  (`disaster-recovery-view.ts#disasterRecoveryView` lines ~136-220).
-- `get_field_status` and `get_climate` provide the farm baseline, and
-  `get_incident_status` exposes open incidents with remaining actions and
-  deadline days.
+- `lat.md/weather.md#Climate regimes` — compound campaigns are scheduled by
+  `COMPOUND_DISASTER_CAMPAIGNS`, `compoundDisasterSchedule` and `activeCompoundDisasters` in
+  `weather-compound-disasters.ts` (re-exported through `weather.ts`), and agents read the active
+  **climate regime** through `get_climate` (`advanced-systems.ts#advancedSystemsToolEntries`).
+- `lat.md/events-markets.md#Events` — compound campaigns "can additionally be armed at cost through
+  `src/farmbench/engine/events.ts#armDisasterCampaign` or a `disasterCampaign` run-config selection,
+  whose retainer is charged to professional fees."
+- `lat.md/tool-catalog.md#Info, compliance, and systems` — `eventsToolEntries` inspects active events and
+  their effects.
 
-## Re-audit status
+## Source verification — `source-verified`
 
-- Previous "Medium": readout does not say whether the campaign is on track
-  versus elapsed/skipped - **still present**. `get_disaster_campaign` shows
-  `schedule` and `activeStages`, but `activeStages` is schedule-derived, so it
-  can list stages that never materialised (`findings-and-fixes.md` N3).
-- Previous "Medium": nothing armed by default - **still present** (M4), though
-  the `compound-disaster-year` scenario and `availableCampaigns` mitigate
-  discovery.
-- New this pass: the observation's `compoundFactor`/`activeHazardCount` do not
-  agree with the engine/tool values (N4), and an unarmed campaign cannot be
-  previewed - `campaignId`/`activeStage` are declared in the fallback schema
-  but ignored by the handler (N3/N10).
+| Surface | Symbol | Result |
+|---|---|---|
+| Campaign catalogue | `src/farmbench/engine/weather-compound-disasters.ts#COMPOUND_DISASTER_CAMPAIGNS` | 5 shipped campaigns incl. `wind_hail_flood_replant` |
+| Schedule resolver | `.../weather-compound-disasters.ts#compoundDisasterSchedule` | pure, validates `startDay` 1–365 and campaign id |
+| Active-step filter | `.../weather-compound-disasters.ts#activeCompoundDisasters` | calendar-day window, inclusive |
+| Campaign read tool | `src/farmbench/tools/registry/events.ts#eventsToolEntries` → `get_disaster_campaign` (order 5.06, phase `*`, read-only) | present, registered |
+| Event reads | `get_events`, `get_events_summary`, `get_extreme_outlook` (5 / 5.1 / 5.05) | registered |
+| Climate read | `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries` → `get_climate` | registered; **does not mention the campaign** |
+| Observation | `src/farmbench/engine/observe-views.ts#projectWeatherView` → `weather.stormOutlook` | surfaces campaign steps when armed |
+| Externalities | `src/farmbench/engine/observe-views.ts#projectExternalities` → `externalities.activeHazardCount`, `campaignId`, `disaster` | surfaces count/id only |
 
-## Gaps for an agent
+What the agent can see on a fresh `createRun({ seed: '1' })`:
 
-- Discovery of an unarmed campaign is a bare id list; there is no name, step
-  count, span or hazard mix without arming it.
-- No "next step" countdown, no skipped-step flag, no on-track/elapsed verdict.
-- Two readouts publish different `activeHazardCount` values under the same
-  name; the observation one includes incidents and does not dedupe campaign
-  steps, and its expiry test is inclusive where the engine's is exclusive.
+- `get_climate` returns `regime: null` (neutral year zero) and no campaign information.
+- `get_disaster_campaign` returns `{ active: false, availableCampaigns: [5 ids] }` — no cost, no
+  `enablingTool`, and no indication that arming costs 250,000c.
+- `get_observation` returns `weather.stormOutlook` **only when armed**; otherwise the field is absent.
+- `get_events action=summary` is **rejected by the provider schema** (see F4): the agent must know to call
+  `get_events_summary` instead.
 
-## Verdict
+## Runtime probe — `runtime-probed`
 
-**Exposed and functional** for reads; preview and status semantics are
-incomplete.
+Fixed-seed `createRun({ seed: '1' })` + `createSession`, then `invokeTool`:
+
+```
+get_disaster_campaign -> OK {"active":false,"availableCampaigns":["derecho_recovery","wet_spring_chain","hail_replant_squeeze","wind_hail_flood_replant","wind_derecho_chain"]}
+arm_disaster_campaign {campaignId:'wind_hail_flood_replant', startDay:10} -> OK {costCents:250000}
+get_observation -> weather.stormOutlook = {campaignId, steps:[wind/hail/flood/replant_squeeze with active:false, daysUntilStart]}
+externalities.activeHazardCount = 0
+get_events {action:'summary'} -> VALIDATION_ERROR "must NOT have additional properties"
+get_events_summary -> OK {"events":[],"count":0}
+```
+
+## Verdict — Partial
+
+The campaign schedule is discoverable **once armed** via `get_disaster_campaign` and (partially) via
+`get_observation.weather.stormOutlook`, and the available campaigns are listed when inactive. Gaps:
+
+- `get_climate` — the prompt's named orientation tool — carries no campaign state.
+- The inactive `get_disaster_campaign` response omits the retainer (`DISASTER_CAMPAIGN_ARMING_COST_CENTS`,
+  250,000c) and the `enablingTool: 'arm_disaster_campaign'` hint (the active response does publish
+  `enablingTool`).
+- Advertised `get_events action=summary` / `action=chains` cannot be called because the generated schema
+  has neither `action` nor `view` (see `findings-and-fixes.md` F4).
+- There is no `disasterCampaignSchedule`-style preview of a campaign before paying for it; an agent must
+  read the source or arm blindly.

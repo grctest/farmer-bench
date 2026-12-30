@@ -1,0 +1,14 @@
+mapped beef-calf true species "beef_cow_calf"
+mapped piglet true species "swine"
+mapped pork true species "swine"
+mapped cull-cow true species "beef_cow_calf"
+mapped honey_extracted true species null
+mapped hatchery-chick false species null
+mapped semen-straw false species null
+mapped manure false species null
+mapped weaned_piglet true species "swine"
+mapped weaned_lamb true species "sheep"
+piglet speciesIds: ["swine"]
+beef-calf speciesIds: ["beef_cow_calf"]
+sell hatchery-chick: INVALID_SALE {"productId":"hatchery-chick","reason":"catalogued livestock product has no source species mapping"}
+sell weaned_piglet: NOT_FOUND {"productId":"weaned_piglet","rawCode":"UNKNOWN_ID"}

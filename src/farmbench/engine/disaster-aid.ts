@@ -12,10 +12,12 @@ export type DisasterAidKind = (typeof DISASTER_AID_KINDS)[number];
 /** Catalog event ids that can trigger feed or grazing aid. */
 export const FORAGE_DISASTER_EVENTS = [
   'drought',
+  'severe_drought',
   'flood',
   'winter_storm',
   'forage_failure',
   'heat_wave',
+  'heat_dome',
   'cold_snap',
 ] as const;
 

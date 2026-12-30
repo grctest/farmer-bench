@@ -1,75 +1,47 @@
-# Stage 4 — Tillage interaction
+# 04 Tillage interaction
 
-**Stage verdict: Fully functional.** `set_tillage_system` persists a published
-policy; `start_work_order operation=till` refuses no-till/strip-till, binds
-through `activate_work_order`, and `applyFieldOperationCompletion` settles
-residue, seedbed, fuel/wear and compaction once per order. **Evidence class:
-source-verified**; runtime not re-probed.
+Public path: `set_tillage_system` (`M/A/E`), then `start_work_order operation=till` (`M/A/E`), then `activate_work_order` (`M/A/E`). There is no `till_field` tool.
 
-## Public surface, registration, availability
+## Evidence matrix
 
-| Tool / action | Exact source symbol | Registry | Phase / domain |
-|---|---|---|---|
-| `set_tillage_system` | `tools/registry/field-work.ts#fieldWorkToolEntries` L1693 | order 24.5 | `M/A/E` / `field_work` |
-| `start_work_order` (`operation=till`) | `tools/registry/scheduler.ts#schedulerToolEntries` L342 → `tools/registry-work-orders.ts#createOperationWorkOrder` L822 | order 10 | `M/A/E` / `scheduler` |
-| `activate_work_order` | `scheduler.ts` L388 → `registry-work-order-activation.ts#activateOperationWorkOrder` | order 12 | `M/A/E` / `scheduler` |
+| Gate | Public tool / action | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `set_tillage_system` (field_work, order 24.5, `M/A/E`) | one registration; schema admits `field_id`, `system` | `field-work.ts` writes `field.tillageSystem`; validates via `isTillageSystem` | none | persisted on `FieldState` | reflected in `get_field_status` | none | `src/farmbench/tools/registry/field-work.ts#set_tillage_system` | source-verified |
+| Exposed | `start_work_order` (scheduler, order 10) with `operation: 'till'` | one registration; schema admits `operation`, `depthCm`, `passes`, `trafficOverride` | `createOperationWorkOrder` → `planTillEffect` (bounds depth 0–20 cm, passes 1–3, optional deep-till settings) → creates a `till` order with `effectData.kind: 'till_soil'` | `runScheduler` advances it | `WorkOrderState` with effect data; `allocateWorkOrderId` monotonic | `withActivationView` | fuel/wear posted on dispatch | `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` | source-verified |
+| Exposed | `activate_work_order` (scheduler, order 12) | one registration | `activateOperationWorkOrder` computes the shared `machineCapabilityVerdict` and binds machine/operator | scheduler | order status `active` | `enablingTool` on refusal | none | `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` | source-verified |
+| Reachable | all three | `set_tillage_system` and `till` need only an existing field and a capable machine + operator; no hidden state | — | — | — | — | — | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` | source-verified |
+| Executed | dispatcher | args validated, aliases normalized, one rejection independent | — | `createSchedulerSystem` → `runScheduler` → completion calls `applyFieldOperationCompletion` (scheduler index line ~2633) | — | — | — | `src/farmbench/engine/scheduler/index.ts#runScheduler` | source-verified |
+| Effective | policy engine | `TILLAGE_POLICIES` (conventional/reduced/strip_till/no_till/ridge) with fuel, erosion, residue-ordering and compaction factors; `tillagePolicyFor` defaults to conventional | `applyFieldOperationCompletion` reads `tillagePolicyFor` and writes `residueKgHa`, `compaction`, `deepCompaction`, `rootingDepthCm`, `seedbedQuality`, `weedSeedbank`, phosphorus stratification | both dispatch (`till` fuel multiplier) and completion | field state; invariants `assertSoilState` | — | fuel × `tillagePolicyFor(...).fuelMultiplier` at dispatch | `src/farmbench/engine/tillage-policy.ts#TILLAGE_POLICIES` | source-verified |
+| Effective | no-till refusal | `tillageSystemForbids(field,'till')` for `no_till`/`strip_till` | `createOperationWorkOrder` returns `TILLAGE_SYSTEM_CONFLICT` before creating an order | — | no state mutation | — | no charge | `tillage-policy.ts#TILLAGE_FORBIDDEN_OPERATIONS` | source-verified |
+| Effective | residue / erosion | `tillagePolicySettlement` decays residue by `2×(1−retention)` per tick and relieves compaction slowly; erosion uses `erosionMultiplier` | `settleFieldWeatherAndSoil` in `agronomy-field-weather.ts` on every agronomy tick | agronomy tick | `residueKgHa`, `compaction` persisted | `get_erosion_status` | none | `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil` | source-verified |
+| Observable & recoverable | `get_field_status` | shows `compaction`, `seedbedPrepared`, `seedbedQuality`, `seedbedCurrentYear`, `erosionLossKgHa` | — | — | — | — | — | `observability.ts#getFieldStatus` | source-verified |
+| Settled & durable | once | completion is keyed by order id and zone commits are idempotent; dispatcher applies completion once (`!isZoneCommittableOp` guard) | — | — | survives tick boundary | — | fuel/wear posted exactly once per order | `scheduler/index.ts` completion branch | source-verified |
+| Repeatable | second pass | same path; depth/pass inputs re-validated | — | — | — | — | — | — | source-verified |
 
-There is **no** `till_field` tool; the public path is `start_work_order` with
-`operation: 'till'`, as the prompt instructs. No duplicate registration found.
+## Trace
 
-## Exact schema / arguments observed
+- `set_tillage_system` validates the system string against `isTillageSystem` and writes `field.tillageSystem` directly. It is a plain field write with no schedule or cost.
+- `start_work_order operation=till` runs `createOperationWorkOrder`:
+  1. refuses `till` where `tillageSystemForbids` (`no_till`, `strip_till`; `ridge` forbids `plow` only);
+  2. runs `planTillEffect` to normalize `depthCm` and `passes` into `till_soil` effect data;
+  3. runs `workWindowGateForOrder(state, 'till', isTrafficable(field.soil) || trafficOverride)` — the outdoor window;
+  4. creates the order with `trafficOverride` persisted when supplied.
+- `activate_work_order` binds a capable machine and operator through `activateOperationWorkOrder`.
+- On completion, `createSchedulerSystem` calls `applyFieldOperationCompletion`:
+  - `compactionAfterPass` (wet WFPS >0.85 adds flat +0.15) then `relieved = wetBase × (compactionRetention / depthFactor) × policy.compactionFactor`, `compacted = min(1, relieved + uplift)`;
+  - `residueRetention` blends the policy's `residueRetention`, implement condition and seedbed quality;
+  - `soil.organicMatterPct` rises slightly from residue;
+  - `seedbedPrepared`/`seedbedQuality`/`seedbedYearIndex` are stamped for same-year planting reads;
+  - `waterway`/erosion multipliers come from the policy.
+- Fuel and wear at dispatch multiply by `tillagePolicyFor(field).fuelMultiplier`.
 
-- `set_tillage_system`: `fieldId`/`field_id`, `tillageSystem`/`system` ∈
-  `conventional|reduced|strip_till|no_till|ridge` (validated by
-  `tillage-policy.ts#isTillageSystem` L59; unknown → `VALIDATION_ERROR`).
-- `start_work_order`: `operation` (default `till`), `fieldId`, `depthCm` 0.1–20,
-  `passes` 1–3, `trafficOverride`, `requiredAttachmentId`/`attachmentKind`;
-  `planTillEffect` (registry-work-orders.ts L413–457) rejects out-of-band depth/
-  passes and stamps `kind:'till_soil'`.
+## Defects observed
 
-## Handler → engine mutation → settlement
+- **CT-10 (Medium).** `start_work_order operation=till` uses the raw `isTrafficable(field.soil)` predicate in the outdoor window gate, so a tile-reopened field is refused as `TRAFFICABILITY` even though `field.trafficable` (and the observation) is true (same root cause as CT-04).
+- **CT-11 (Low).** `set_tillage_system` accepts a change with no cost, soil condition or one-change-per-year guard; a field can flip policies every phase. The description says "shapes residue, compaction and erosion on later till passes", so this is documented, but there is no friction against policy churn.
+- **CT-12 (Low).** `get_field_status` does not publish the active `tillageSystem`, so the agent cannot confirm its own policy choice from the field read (only `seedbed*` and compaction are published).
 
-| Step | Exact source symbol | Effect |
-|---|---|---|
-| Policy write | `field-work.ts#set_tillage_system` L1699–1718 | Persists `field.tillageSystem`; no ledger cost (strategy record only). |
-| Policy table | `engine/tillage-policy.ts#TILLAGE_POLICIES` L19–56, `#tillagePolicyFor` L64 | Per-system fuel/erosion/residue/compaction multipliers: conventional 1/1/0.5/1; reduced 0.7/0.7/0.65/0.9; strip_till 0.5/0.5/0.75/0.8; no_till 0.05/0.25/0.9/0.7; ridge 0.8/0.6/0.7/0.85. |
-| No-till refusal | `TILLAGE_FORBIDDEN_OPERATIONS` L71–79 (`strip_till`/`no_till` forbid `till`,`plow`); `registry-work-orders.ts` L967–977 returns `TILLAGE_SYSTEM_CONFLICT` with `tillageConflictReason`; also enforced in `hire-contractor.ts` L306–313, `coop-system.ts` L1040, and `invariants-extra.ts` L2237 | Public path refuses before a chargeable order exists. |
-| Per-tick policy | `tillage-policy.ts#tillagePolicySettlement` L140–163 | Retention/residue decay and compaction relief even without a till pass; conservative default when `tillageSystem` absent. |
-| Completion | `engine/crop-operations.ts#applyFieldOperationCompletion` L1596, till branch L1833–1956 | `machinePhysicsForOrder` L384–440 resolves implement weight/tyre/lane; `compactionAfterPass` L448–466 computes wet base + uplift; `residueRetention` L1889–1897, `compactionRetention`/`relieved`/`compacted` L1901–1956; `deepCompaction`/`rootingDepthCm` L1939–1951; seedbed stamp L1906–1913; failed-stand clearing L1972–1998. |
-| Fuel/wear | `engine/scheduler/index.ts#runScheduler` (posts fuel/wear), `engine/machinery.ts#weatherWearMultiplier` L179–201, `#terrainFuelUplift` L205–224; policy fuel multiplier `tillageFuelMultiplier` L113 | Fuel scaled by policy (no_till 0.05×); mud/frozen/forced multipliers applied at the machinery pass; keyed by order id so replay is once-only. |
-| Zone commits | `scheduler/zone-commit.ts#applyZoneCompletion` | `till` is in `ZONE_COMMITTABLE_OPS`; `zoneFactor = factor^(zoneAcres/orderAcres)` composes to the whole-field multiplier. |
+## Status
 
-## Persisted state, invariants, observation, settlement
-
-- **State:** `field.tillageSystem`, `residueKgHa`, `compaction`, `deepCompaction`,
-  `rootingDepthCm`, `seedbedPrepared`/`seedbedQuality`,
-  `lastTillageYearIndex`/`lastTillageDay`, `plowRequiredNext`.
-- **Invariants:** `state/invariants.ts#assertStateInvariants` L161 calls
-  `assertTillageState`; `invariants-extra.ts` L2237 calls `assertTillageSystem`
-  on every order.
-- **Observation:** `get_field_status` publishes tillage-derived residue/soil via
-  `observability.ts` L591–599; work-order status via `scheduler.ts` tool group.
-- **Ledger/NAV:** till fuel/wear post through the scheduler/machinery path;
-  `computeNav` (`scoring.ts#computeNav` L1032) reads compaction in the
-  `environmentalQuality.soilQualityCents` bucket (L605–625), with forced
-  haircut `0` (L1073) — book-only.
-- **Repeatability:** `commitZone` and completion are idempotent; re-applying an
-  order id settles the same effect data rather than minting a second mutation.
-
-## Gate assessment
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass — two entries, correct phases/domains, schemas admit all arguments | Registry symbols above |
-| Reachable | Pass — no hidden prerequisite; policy write has no cash gate | Handlers |
-| Executed | Pass — no-till refusal + `activate_work_order` + real completion caller | L967–977, L1833–1956 |
-| Effective | Pass — residue/erosion/fuel/compaction variables change; quality fold at harvest | `soilGradingQualityFactor`, `scoring.ts` |
-| Observable/recoverable | Pass — `TILLAGE_SYSTEM_CONFLICT` names the system/reason | L970–975 |
-| Settled/durable | Pass — once-keyed postings; invariants cover tillage and orders | `ledger.ts`, `invariants.ts` |
-| Repeatable/economical | Pass (technical); economics not verifiable (Stage 7) | Above |
-
-## Material claims
-
-- **source-verified**: policy table, no-till refusal, residue/compaction
-  settlement, fuel/wear multipliers, zone committability.
-- **not re-probed**: no work order was activated or replayed.
+- Evidence class: `source-verified`.
+- Outcome: **functional** in source — policy selection, booking, activation, settlement, refusal and fuel/wear are all live and single-writer; only the shared-gate issue (CT-04/CT-01) touches this stage.

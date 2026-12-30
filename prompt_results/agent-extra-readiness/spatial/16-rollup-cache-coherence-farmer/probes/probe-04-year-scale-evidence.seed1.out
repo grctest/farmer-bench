@@ -1,0 +1,21 @@
+{
+  "constants": {
+    "TICKS_PER_CROP_YEAR": 1460,
+    "GRID_TICKS_PER_YEAR": 1460,
+    "ticksPerDay": 4
+  },
+  "fullYearArtifact": {
+    "ticks": 1460,
+    "singleMode": {
+      "cellM": 1,
+      "zonesEnabled": true,
+      "gridEnabled": true,
+      "livestockDetail": "individual"
+    },
+    "tickP95Ms": 6265.164194999961,
+    "gridNightCloseP95Ms": 53.639185999985784,
+    "finalStateHash": "a8713b8ee93cd68b6377f7e9e52b8a4f5f1453fe94cc614e2800347d8c1e54c8"
+  },
+  "artifactPresent": true,
+  "note": "Full 365-day live dispatcher years were not run in this environment; year-scale evidence rests on this artifact plus source verification."
+}

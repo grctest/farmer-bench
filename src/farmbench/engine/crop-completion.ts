@@ -135,7 +135,12 @@ import {
   applyIrrigateCompletion,
   applyWinteriseCompletion,
 } from './water-rights.ts';
-import { weatherForRunDay } from './weather.ts';
+import {
+  type FieldWeatherProfile,
+  fieldWeatherProfileForField,
+  weatherForField,
+  weatherForRunDay,
+} from './weather.ts';
 import {
   biologicalYield,
   establishmentBonusPct,
@@ -607,7 +612,22 @@ export function estimateHarvestMoisture(
   seed: string | undefined,
   drydownRateOverridePctPerDay?: number,
   climate?: FarmState['climate'],
+  field?: { readonly id: string; readonly microclimate?: FieldWeatherProfile },
 ): number | null {
+  const dayWeather = (input: {
+    readonly yearIndex: number;
+    readonly day: number;
+  }) =>
+    field === undefined
+      ? weatherForRunDay({ seed: seed as string, climate, ...input })
+      : weatherForField({
+          seed: seed as string,
+          climate,
+          yearIndex: input.yearIndex,
+          day: input.day,
+          fieldId: field.id,
+          profile: fieldWeatherProfileForField(field),
+        });
   if (profile?.handling_class === 'produce') {
     // Fruit water is a maturity signal, not grain moisture: no field drydown
     // or elevator gate applies. The catalog's typical harvest band is the
@@ -625,9 +645,7 @@ export function estimateHarvestMoisture(
     }
     const weatherDays = Array.from({ length: 4 }, (_, index) => {
       const day = ((((completedClock.day - index - 1) % 365) + 365) % 365) + 1;
-      return weatherForRunDay({
-        seed,
-        climate,
+      return dayWeather({
         yearIndex: completedClock.yearIndex,
         day,
       });
@@ -671,7 +689,7 @@ export function estimateHarvestMoisture(
       const { yearIndex, day } = clockFromAbsoluteRunDay(
         maturityOrdinal + index + 1,
       );
-      return weatherForRunDay({ seed, climate, yearIndex, day });
+      return dayWeather({ yearIndex, day });
     },
   );
   const humidity = weatherDays.map((weather) => weather.relativeHumidityPct);
@@ -1564,10 +1582,9 @@ export function applyFlowerHarvestCompletion(
       `crop ${crop.id} has no state-derived ornamental harvest overlay`,
     );
   }
-  const biologicalYieldPerAcre = biologicalYield(
-    stand.yieldPotentialPerAcre,
-    stand.cumulativeQuality,
-  );
+  const biologicalYieldPerAcre =
+    biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality) *
+    Math.max(0, Math.min(1, stand.hailYieldFactor ?? 1));
   const harvestedYieldPerAcre = Math.max(
     0,
     biologicalYieldPerAcre * quality.quantityFactor,
@@ -1683,6 +1700,11 @@ export function applyFlowerHarvestCompletion(
       Math.round(
         baseLot.quantity * (stand.valuation?.harvestCostCentsPerUnit ?? 0),
       ),
+    ...(stand.crustLossPct === undefined
+      ? {}
+      : {
+          crustingLossShare: Math.min(1, Math.max(0, stand.crustLossPct / 100)),
+        }),
   });
   const summaryPatch =
     harvestSummaries === summaryBasis ? {} : { harvestSummaries };

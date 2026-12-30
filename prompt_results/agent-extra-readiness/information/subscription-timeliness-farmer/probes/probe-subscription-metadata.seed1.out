@@ -1,0 +1,96 @@
+{
+  "seed": "1",
+  "freshObservation": {
+    "infoPresent": false,
+    "infoKeys": [],
+    "catalogueKeys": [
+      "beneficials",
+      "maxActivePerField",
+      "enablingTool",
+      "intercropProfiles",
+      "sensors",
+      "agritourismOfferings",
+      "trainingSystems",
+      "perennialCrops",
+      "securityControls",
+      "ecosystemPrograms",
+      "channels",
+      "parcels",
+      "rentBand",
+      "optionsContracts"
+    ],
+    "hasSubscriptionCatalogue": false,
+    "opportunitiesMentioningSubscription": []
+  },
+  "freshInfoNetworkCatalogue": {
+    "code": "OK",
+    "subscriptionIds": [
+      "market_news",
+      "weather_premium",
+      "agronomy_service",
+      "advisory_desk"
+    ],
+    "hasEnablingToolOnCatalogue": false
+  },
+  "freshGetSubscriptions": {
+    "code": "OK",
+    "hasEnablingToolOnCatalogue": false
+  },
+  "freeSourceCoverage": {
+    "code": "OK",
+    "sources": [
+      {
+        "id": "neighbour_coffee",
+        "costCents": 0,
+        "coveredBySubscription": true
+      },
+      {
+        "id": "extension_bulletin",
+        "costCents": 0,
+        "coveredBySubscription": true
+      },
+      {
+        "id": "crop_consultant",
+        "costCents": 15000,
+        "coveredBySubscription": false
+      },
+      {
+        "id": "herd_veterinarian",
+        "costCents": 25000,
+        "coveredBySubscription": false
+      },
+      {
+        "id": "farm_lender",
+        "costCents": 0,
+        "coveredBySubscription": true
+      },
+      {
+        "id": "equipment_dealer",
+        "costCents": 0,
+        "coveredBySubscription": true
+      },
+      {
+        "id": "market_analyst",
+        "costCents": 50000,
+        "coveredBySubscription": false
+      },
+      {
+        "id": "paid_weather_service",
+        "costCents": 2000,
+        "coveredBySubscription": false
+      }
+    ]
+  },
+  "retroactiveRead": {
+    "askCode": "OK",
+    "askCostCents": 50000,
+    "askLagDays": 1,
+    "cashAfterVisit": 9950000,
+    "readAfterSubscribe": {
+      "chargedCostCents": 0,
+      "deliveredLagDays": 0,
+      "lagDays": 1,
+      "costCents": 50000
+    }
+  }
+}

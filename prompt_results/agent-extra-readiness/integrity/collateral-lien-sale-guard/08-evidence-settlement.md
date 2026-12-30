@@ -1,29 +1,24 @@
-# Stage 8: Evidence and settlement
+# 08 — Evidence and settlement
 
-**Question:** does a fixed-seed (`--seed 1`) year plus the lender harnesses show blocked pledged sales and cash-moving covenant remedies, or are they advisory-only?
+## Year-scale evidence available
 
-## Evidence actually collected
+- Committed seed-1 reference: `docs/reference/scripted-year-baseline.json` (`days: 365`, seeds `1,2,3`; seed 1 `outcome: completed`, `openingNavCents: 35110638`, `terminalNavCents: 12064668`, `finalHash 362bcd64…`). It is produced by `bun run reference:year` (`lat.md/runner-scripts.md`). It does **not** exercise `pledge_collateral`, `sell_product`-lien refusals, or the covenant check, so it cannot confirm the lien loop directly.
+- A full 365-day live dispatcher year was not run (roughly 10 s per simulated day in this environment). This limitation is recorded in [verification.md](verification.md).
 
-Per the runner brief, no tests, harnesses or season simulations were run in this audit. Evidence is static: documented contracts, source symbols, and complete live-caller chains. Each conclusion below names the chain it rests on; no `--seed 1` output is claimed.
+## Fixed-seed runtime evidence (seed 1)
 
-## Stage-by-stage result
+| Guarantee | Evidence | Result |
+|---|---|---|
+| A pledged asset is visible to the agent | `get_lender_status` → `pledgedCollateral`/`pledgedCollateralIds` | pass |
+| A pledged asset cannot be sold | `sell_product` → `SALE_REQUIRES_LIEN_RELEASE`, no state/cash change | pass |
+| The guard gates a real sales handler | 15+ live call sites; 19 passing unit tests covering direct, product, elevator, forced-sale disposal | pass |
+| Lien release requires a payoff | `release_lien` before payoff refused; after `pay_off_lien` it succeeds | pass |
+| Covenant breach detected on live state | `checkLenderCovenants` at day 306 detects `insurance_maintained`; live caller `covenantsNight` ← `finance-system.ts:190` | pass |
+| Remedy moves cash and posts the ledger | `POST-000002` 25,000 c `professional_fees`/`cash`, cash 10000000 → 9975000 | pass |
+| Cure window is idempotent | day 307: 0 cash delta, 0 postings | pass |
+| Default after cure day | day 314: `covenant_default:0`, `COVENANT_DEFAULT` notice | pass |
+| Rate step-up affects the charged rate | stored and read, but band-clamped at 875 bps on this baseline | inert on baseline (F6) |
 
-| Stage | Question | Answer | Authority |
-| --- | --- | --- | --- |
-| 1. Orientation | Does the agent see pledges and lien status? | Mostly yes: `get_lender_status` + `observation.lender`; no lot badge. | `finance.ts` 1500-1770, `observe.ts` 3954-4000 |
-| 2. Pledge | Does a real asset become pledged with no release? | Yes, state-derived and idempotent; pending pledge is advisory-only. | `finance-credit.ts` 781-891, `lender.ts` 637-791 |
-| 3. Sale probe | Is a pledged sale blocked? | Not reliably. Guarded at main outlets; bypassed by haul, processing, negotiation, co-op, neighbour, donation, crop share. | see [03-sale-probe.md](03-sale-probe.md) |
-| 4. Lien guard | Does the guard gate the actual handler? | Yes where called; not enforced by `sellSpotLot`, so it is a convention, not an invariant. | `markets.ts` 932-1084, `lender.ts` 844-934 |
-| 5. Covenant check | Is a breach detected on live state and NAV? | Yes: Night pass from day 306, marker pass at day 275. One covenant has no writer; debt double-counts interest. | `lending-night.ts` 149-195, `lender.ts` 1018-1256 |
-| 6. Remedy probe | Does `covenantRemedy` debit cash or only notice? | Waiver fee debits cash and steps the rate; default is rating/reputation plus notice. Late-charge cure and duplicate markers are broken. | `lender.ts` 546-564, 1129-1255 |
-| 7. Settlement | Is the fee/step-up posted and does cash change? | Yes for the waiver fee (balanced posting, cash projection); yes for the step-up (next Night's rate). Default settles no cash. | `ledger.ts` 150-191, `lending-night.ts` 71-85 |
+## Final outcome
 
-## Bottom line
-
-- **Pledged sales:** partially functional. The lien guard is real and blocks at the main crop, livestock-product, direct, elevator, specialty, forward, machinery, structure, land, perennial, power-export, manure and fish outlets, but six settlement paths consume pledged lots without it, and the haul path rewrites the lot id so the main elevator outlet can sell pledged grain. The guarantee "pledged assets cannot be sold" is not a system invariant.
-- **Covenant remedies:** partially functional. The waiver fee is a genuine cash-moving remedy routed through a balanced ledger posting, and the rate step-up is applied to interest. The default path is advisory beyond a rating band and reputation, and the late-season remedy can crash the invariant on a duplicate cure marker.
-- **Not advisory-only:** the fee and step-up are live. **Not fully enforced:** the sale block and the default are not.
-
-## Reproducing the evidence
-
-No probe was run. A future authorized run could replay the chains above with `--seed 1` and inspect `get_lender_status`, `observation.lender`, the ledger postings for `Covenant waiver request`, and the `lender_spread_step_up_pts` funds key.
+The narrow lens holds end-to-end: a pledged asset is blocked from every sale outlet until a payoff-gated lien release, and a covenant breach debits cash through a real balanced ledger posting. The gaps are secondary: no per-lot lien badge on inventory readouts, a dead `no_collateral_sale_without_consent` marker writer, a dead memo-only lien-lock branch, and a rate step-up that is masked by the calibrated rate band on the seed-1 baseline.

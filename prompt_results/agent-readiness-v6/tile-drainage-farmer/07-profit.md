@@ -1,45 +1,59 @@
-# Stage 7 — Profit (tiled vs neglected vs blocked vs repaired)
+# 07 Profit
 
-**Stage verdict:** Not verifiable in this pass for economic viability. The source exposes the cost/NAV seams and the tiled/neglected/blocked/repaired state differences, but no fixed-seed dispatcher season, paired lens counterfactual, or committed artifact was re-run. Generic reference profitability is explicitly not accepted as proof of this persona.
+## Scope
 
-Seed `1` / standard / default opening / 365 days. Cost figures below are **source-derived arithmetic**, not measured outcomes.
+Compare tiled, neglected, blocked-outlet, and repaired fields through workable days, yield,
+crop sale gates, maintenance/repair cash, capital value, and NAV.
 
-## Source-derived cost facts (all source-verified)
+## What is source-derivable
 
-| Item | Authority | Value |
-| --- | --- | --- |
-| Tile install | `src/farmbench/engine/tile-drainage.ts#DEFAULT_TILE_SYSTEM` + `#tileInstallationCostCents` | 95,000 c/acre (`$950/ac`) × whole field acres; handler charges `field.acres` (`field-work.ts:1449`) |
-| Tile design envelope | `tile-drainage.ts#TILE_DESIGN_BOUNDS` | spacing 5–60 m, depth 0.3–3 m, coefficient 1–50 mm/day — but **not applied to caller input** (TD-01/D-02) |
-| Annual tile maintenance | `tile-drainage.ts#tileAnnualMaintenanceCents` | 250 c/acre (`$2.50/ac`), charged to `utilities` on day 1 (`automation.ts:384–424`); does not reverse decay (TD-11) |
-| Annual waterway maintenance | `tile-drainage.ts#waterwayAnnualMaintenanceCents` | 1,200 c/acre × `waterwayFraction`; always 0 because the fraction is never positive (TD-04) |
-| Blowout repair | `tile-drainage.ts#tileBlowoutRepairCostCents` | 8% of installed per-acre cost = 7,600 c/acre (`$76/ac`) per blowout, engine-derived |
-| Frequency | `tile-drainage.ts#tileBlowoutProbability/#stormTileBlowoutProbability` + nightly roll | ≈0.0127/night at as-new, 1% slope, no storm → ≈4.6 expected blowouts/year and ≈99% chance of ≥1 (TD-05) |
-| Cash/ledger treatment | `field-work.ts:1461–1473`, `infrastructure.ts:1072–1084`, `crop-interventions.ts:190–209` | debit `structures`, credit `cash`; cash reduced once; no expense recognition (D-01) |
-| NAV treatment | `src/farmbench/engine/scoring.ts#rawNavSums:784–796`, `#computeDetailedNav` | `structures` = `state.structures[]` + registered infrastructure/manure facilities; ledger `structures` balance is **not** scored → tile spend leaves NAV down by cash with no scored asset |
+All figures below are **source-verified** arithmetic (no runtime probe); they are a model of the
+mechanics, not a measured seed result.
 
-## Comparison that source can and cannot establish
+| Lever | Formula in source | Value for the 40-acre opening field | Class |
+|---|---|---|---|
+| Install capital | `acres × DEFAULT_TILE_SYSTEM.installCostCentsPerAcre` (`95000`) | 3,800,000 c ($38,000) | source-verified |
+| Contractor install | `tilingRatePerAcre = contractorRate(12_000, remaining)` (12,000–30,000 c/ac, ceiling 2.5×) | ~480,000–1,200,000 c ($4,800–$12,000), no geometry | source-verified |
+| Annual upkeep | `tileAnnualMaintenanceCents = acres×250` + `waterwayAnnualMaintenanceCents = acres×waterwayFraction×1200` (C-slope 0.15, B 0.075, A 0.025) | 17,200 c (C) / 13,600 c (B) / 11,200 c (A) | source-verified |
+| Blowout repair | `round(acres × installCostCentsPerAcre × 0.08)` | 304,000 c ($3,040) per blowout | source-verified |
+| Blowout odds | storm night only: `base×(1+1.4×intensity)` capped 0.95; base adds rain 0.10, slope 0.04, condition, age; at most one per season | per-storm chance | source-verified |
+| Yield channel | `drainedWaterloggingFactor` subtracts only `0.05 × reliefShare` from WFPS before the 0.55–0.80 stress curve, plus soil-water removal lowering denitrification/leaching | small-to-moderate quality uplift in wet spells | source-verified |
+| Trafficability channel | `tileReopensField` extends `field.trafficable` into the 0.85–0.95 available-water band | earlier field access, **but booking gates reject it (TD-02)** | source-verified |
+| NAV treatment | `fieldTileValueCents = round(cost×acres×condition×effective/design)` inside `structures` | install is NAV-neutral at condition 1; blowout/repair lower it | source-verified |
+| Cash treatment | install debits `structures`; repair debits `structures` (TD-01); upkeep debits `utilities` | liquidity cost upfront, no repair expense P&L | source-verified |
 
-- **Tiled vs neglected:** source-verified that a tiled field has a non-zero `effectiveDrainageCoefficientMmPerDay` (up to the 12 mm/day design), non-zero `drainageTrafficabilityGain` (up to 0.25), WFPS relief up to 0.05, and `tileReopensField` can mark it trafficable when an identical undrained field is not (`tile-drainage.ts:185–203, 289–331, 369–429`; `agronomy.ts:1457–1472`). Whether the extra workable days cover $950/ac + $2.50/ac/yr + blowout repairs **requires a run**.
-- **Blocked outlet / controlled outlet:** source-verified that blocked outlets cut the coefficient to 25% and controlled retention to 35–60%, which raises soil water and lowers trafficability (`tile-drainage.ts:191–193`; `water-operations.ts#controlledDrainageRetention`); the tradeoff is lower nitrate leaching (`soil.ts#updateSoilWithFlux:541–549, 610–616`). Net profit sign is not derivable without a run.
-- **Repaired vs left blown:** source-verified that `repairTileBlowout` restores `tileCondition ≥ 0.9` and clears `tileBlowout`, restoring the coefficient; the direct tool charges 7,600 c/ac once (`infrastructure.ts:1058–1138`). Because blowout is near-certain and has no cooldown (TD-05), "repair promptly" can become a repeated cash drain rather than a one-time fix; sign not verified.
-- **Waterway / wet-spot:** cannot be compared at all through the public surface — both fractions are pinned to 0 on every install path (TD-04), and the sediment term that does compute is divided by 365 (TD-06). Any "maintained waterway pays" claim is unsupported.
-- **Sale gates:** all crop outlets use the engine quote and persisted lot truth (`tool-catalog.md` §Markets and logistics, committed-artifact; `src/farmbench/engine/markets.ts#sellSpotLot`, source-verified). No drainage-specific price premium exists; drainage can only pay through cost avoidance and yield/timing.
+## Comparison (source-derived)
 
-## Reference artifacts (historical / committed-artifact only)
+| Field state | Workable days | Blowout exposure | Yield | Cash out | NAV |
+|---|---|---|---|---|---|
+| Untiled / neglected | raw-soil limited (`isTrafficable` only) | none | baseline | 0 | baseline |
+| Tiled (healthy) | `field.trafficable` extended into 0.85–0.95 band; scheduler/harvest accept | storm-night probability, ≤1/yr | `drainedWaterloggingFactor` + lower leaching | $38,000 install + ~$112–172/yr | capital retained |
+| Tiled + blocked outlet | coefficient ×0.25 (plus retention) | +0.08 probability additive | collapses toward undrained | same | NAV collapses (effective/design) |
+| Tiled + blown out | coefficient ×0.15×0.6 = 9% of design | locked until repair | waterlogging returns | +$3,040 repair | NAV collapses; repair restores |
 
-- `lat.md/scoring.md` §NAV and counterfactual evidence (**committed-artifact**) records 120 paired lenses on seed `3`, with all three reference attempts `profitable: false` at the time of writing. `CHANGELOG.md` (**historical**) records later rebalancing and regeneration. These are dated evidence; neither establishes that seed `1` is profitable for a drainage-only persona, and **no artifact was regenerated or re-checked here**.
-- The prompt's persona explicitly does not irrigate, trade, or run livestock, so no generic reference profit figure transfers to it.
+## Economic result
 
-## Evidence matrix
+- **Not established.** No fixed-seed public-dispatcher probe was authorised or run.
+- **Committed artifact (dated).** `docs/reference/scripted-year-baseline.json` (ruleset
+  `standard`, 365 days, seeds 1–3) records every seed unprofitable (`profitCents` −23.0M,
+  −27.5M, −16.6M) with `harvestedCropLots: 0` (**committed-artifact**). That is not a drainage
+  persona result and proves nothing about this strategy.
+- **Committed lens (dated).** The same artifact's `lensCounterfactuals` contains
+  `storm-tile-blowout-farmer` (seed 3, metric NAV, `deltaCents: 142479`, `pass: true`)
+  (**committed-artifact**): historically the blowout mechanic did move NAV in a careful/control
+  pair, but it is a single seed and does not establish persona profitability today.
+- **Source-derived economics.** The $38,000 install on a 40-acre field is ~38% of opening cash
+  and cannot be recovered from one season of yield/trafficability uplift; it is only "affordable"
+  because `fieldTileValueCents` keeps the capital in NAV. That makes the tile-drainage persona
+  economically **marginal rather than clearly profitable** in a single 365-day season, and the
+  TD-03 contractor path (≈1/3–1/8 the price) is the rational route, which is itself a pricing
+  inconsistency.
+- **TD-04** compounds this: a 50 mm/day design at the same flat price increases every yield and
+  trafficability lever for free.
 
-| Gate | Status | Source symbol(s) | Evidence class |
-| --- | --- | --- | --- |
-| Cost authorities | Pass (source) | `tile-drainage.ts#DEFAULT_TILE_SYSTEM/#tileInstallationCostCents/#tileBlowoutRepairCostCents/#tileAnnualMaintenanceCents` | source-verified |
-| Ledger posting | Partial — D-01 | `field-work.ts:1461–1473`, `infrastructure.ts:1072–1084`, `crop-interventions.ts:190–209` | source-verified |
-| NAV treatment | Partial — D-01 | `scoring.ts#rawNavSums:784–796/#computeDetailedNav` | source-verified |
-| Worked-days/yield channel | Pass (technically), unverified economically | `tile-drainage.ts#tileReopensField`, `agronomy.ts:1457–1472`, `soil.ts#updateSoilWithFlux`, `yield.ts#WATER_STRESS_KY` | source-verified |
-| Waterway economics | Fail — TD-04/TD-06 | `field-work.ts:1432–1447`, `agronomy.ts:1508–1530` | source-verified |
-| Sale gates | Pass | `markets.ts#sellSpotLot`, `tools/registry/market-sale-redirect.ts#cropSaleRedirectFor` | source-verified |
-| Persona profitability | **Not verifiable** | no dispatcher/lens run; no live provider | runtime not re-probed |
+## Status
 
-**Bottom line:** technical support for the drainage lifecycle is source-verified as mostly live; economic viability for this persona is **not verifiable** without a fixed-seed run, which the operator did not authorize.
+- Evidence class: **source-verified** + **committed-artifact** (dated)
+- Runtime probe: not performed
+- Outcome: economic viability not established; technical support is partial.
+

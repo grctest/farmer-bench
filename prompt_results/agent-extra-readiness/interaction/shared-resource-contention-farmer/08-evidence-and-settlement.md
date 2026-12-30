@@ -1,32 +1,59 @@
-# Stage 8 — Evidence and settlement
+# 08 — Evidence and settlement
 
-**Question:** Does the fixed-seed probe show bookings bounded by the pool and penalties consistent at settlement, or is exclusivity cosmetic?
+**Question.** Does the fixed-seed probe show bookings bounded by the pool and penalties
+consistent at settlement, or is exclusivity cosmetic?
 
-## Probe status (explicit)
+## What works
 
-**Runtime behaviour was NOT re-probed.** The operator forbade tests and test harnesses, and the prompt's fixed-seed `--seed 1` dispatcher probe was skipped. No `bun test`, scoring run, or live model call was executed. Every statement below is static file/symbol evidence from the current tree, with live-caller chains. Any claim about observed runtime numbers is deliberately absent.
+- Night settlement is live and reachable from the public dispatcher: `advance_one_day` →
+  `createLaborSystem` (`src/farmbench/engine/labor-system.ts:601`) →
+  `runNightDomainPasses` (`:551`) → `settleDueContractorBookings`
+  (`src/farmbench/engine/coop-system.ts:1208`). The same pass handles due field effects
+  (`contractorBookingFieldEffect`), tiling installation, harvest maturity deferral, and
+  forfeiture through `settleBookingForfeiture` (`coop-system.ts:808`).
+- Seed-1 settlement probe (`probe-03`, days 1→4):
+  - Booking `CONTRACTOR-till-0-F-001-3-2` (day 3, 4 crew-days, locked 103,600c) settled on
+    the day-3 Night tick: notice `CONTRACTOR_BOOKING_SETTLED` with the exact locked cost,
+    cash moved by the locked cost plus same-day farm costs, contractor standing rose by 2
+    (`44 → 46`; the ×2 matches `CONTRACTOR_BOOKING_SETTLE_STANDING`), and the scheduled row
+    was removed.
+  - The weekly gate bounded the open bookings correctly while they were open:
+    weeks 0–3 were tracked independently and a contended same-week request was refused
+    (`probe-02`).
+  - Penalties at cancellation were consistent across enterprises (25%/25%); the cash delta
+    matched the sum of penalties exactly (stage 7).
+- The fixed-seed evidence is deterministic and reproducible with the three committed probe
+  scripts under `probes/` (seed `1` via `createRun` and the public dispatcher).
 
-## What the code shows at settlement
+## What is broken or missing for an AI agent
 
-- **Future bookings are charged once.** `settleDueContractorBookings` (`src/farmbench/engine/coop-system.ts:1138–1309+`) selects `contractor_booking` rows due on the absolute day `yearIndex*365 + day` (1144–1151), dedupes by `NOTICE-CONTRACTOR-BOOKING-<id>` (1154–1155), defers at most three times on insufficient cash (1216–1245), expires stale rows after 7 days with a 25% forfeiture (1162–1187), and settles real field work via `contractorBookingWorkOrder` / `contractorEffect` paths. It is called in the Night domain pass (`lat.md/finance-night.md:55`, `labor-system.ts#runNightDomainPasses`).
-- **Forfeiture is uniform and once-keyed.** `settleBookingForfeiture` (`coop-system.ts:740–816`) posts the 25% cash entry or an uncovered obligation keyed `contractor_booking_forfeiture:<id>`, removes the scheduled item, emits one `CONTRACTOR_BOOKING_FORFEITED` notice, and applies -3 standing. All cancellation/lapse paths converge on it (see `07-cancellation-consistency.md`).
-- **Enabling-work discipline is live.** A booked drill/plant is fulfilled only by a bound `plant_field` work order (`tools/registry-work-order-planting.ts:274`); unbound or cross-field orders forfeit the penalty without posting full cost. `plant_field`/`spray_field` bookings are disclosed with `enablingApplied` in observation (`observe-views.ts:5496–5503`).
-- **Recorded-only bookings are disclosed, not silently charged twice.** `recordedOnlyContractorBookingsForState` (`workforce.ts:1326–1344`) lists bookings with `effectKind: 'recorded_only'`; `get_labor_status` publishes them (`labor.ts:2126`). `RECORDED_ONLY_CONTRACTOR_SERVICES` (`hire-contractor.ts:68–72`) keeps baling/hauling/trucking to cost + standing only; grain moves through delivery tools.
-- **Custom-job market also calls `bookContractor` live** (`engine/custom-job-market.ts:154–161` via `customJobFieldEffect`, called from `acceptCustomJob:424–426`), but with a hardcoded seed `'farmbench'` and **no** `bookedCrewDaysForWeek` context — so repeated accepted custom jobs in a week do not contend with each other or with `hire_contractor` bookings. This is a secondary instance of the same missing-drawdown seam (F1) and is worth noting because the prompt's "two enterprises" scenario could be enacted through this tool.
+1. **Weekly exclusivity is partly cosmetic because settlement re-opens the week.** The
+   `probe-03` settlement shows week 0 booked falling `8 → 4` and available rising `7 → 9`
+   the morning after the crew worked 4 crew-days, and a new day-5 booking for another 4
+   crew-days succeeding in the same week. The scheduled item is filtered out at settlement
+   (`coop-system.ts` filter in `settleBookingForfeiture` and the settled branch), and
+   `bookedCrewDaysForWeek` (`hire-contractor.ts:119`) never reads a settled marker. The
+   weekly pool is enforced against *open* bookings, not against *worked* crew-days.
+2. **The committed 365-day reference artifact carries no contractor metrics.** The
+   `docs/reference/scripted-year-baseline.json` seed-1 attempt holds only
+   outcome/openingNAV/terminalNAV/profit/hash (`attempts[0]`). There is no pool drawdown,
+   booking count, competition share, or settlement/penalty evidence at year scale, so a
+   year-long contention claim can only be source-traced, not artifact-verified. This is
+   recorded as a verification limitation, not a code defect.
+3. **No public probe/regression pins the mid-week release.** The contract tests cover
+   quote surface and cancellation parity (`tests/contractor-quote.test.ts`), but none assert
+   that a settled booking continues to consume the week's pool. That is why this hole is
+   invisible to the current test suite.
 
-**Live caller chain (settlement):**
-Night tick → `runNightDomainPasses` (`labor-system.ts`) → `settleDueContractorBookings` (`coop-system.ts:1138`) → for due rows: `contractorBookingWorkOrder` (`coop-system.ts:854`) + field effect, or `settleBookingForfeiture` (`coop-system.ts:740`) → `contractorBookingCancellationCents` (`coop-system.ts:729`) → `cancellationPenaltyFromCostCents` (`contractor-capacity.ts:496`) → `CONTRACTOR_CANCELLATION_PCT` (`contractor-capacity.ts:123`).
+## How to fix
 
-## Verdict on exclusivity
-
-**Partly cosmetic.** The penalty side is genuinely consistent at settlement (one 25% rule across enterprises and lapse paths). The exclusivity side is only partly real:
-
-- Future/`bookOnly` reservations are bounded, accumulated, and settled — genuinely exclusive within a week and service.
-- Immediate `hire_contractor` bookings check capacity but write no drawdown (F1), so repeated same-week immediate hires across two enterprises/fields are not bounded, and the post-booking readout does not show them. With no probe run, this conclusion rests on: the sole `contractor_booking` writer being `hire-contractor.ts:645` (future branch) and the immediate branch's success path (1211–1316) containing no such write.
-- Next-year bookings are checked against a different year's context (F2).
-- The public pool helper (`contractorPoolCrewDays`, F3) and the labour `crewPool` readout (F5) can both show a stale availability to an agent that uses them instead of `get_contractor_market`.
-
-## How to fix / recommended verification (not executed)
-
-- Apply F1, F2, F3, F5 fixes from `findings-and-fixes.md`.
-- When permitted, add the prompt's fixed-seed two-enterprise booking/cancellation probe to a scripted baseline: under `--seed 1`, book the same service/week on two fields via `hire_contractor`, reconcile `bookedCrewDays` against `get_contractor_market`'s `poolCrewDays`/`availableCrewDays`, then cancel one booking from each enterprise and assert equal `penaltyCents` for equal locked costs. This was **not** run here.
+- Persist a settled crew-day marker for the service/week at the successful settlement
+  branch (write `hire_contractor_crew:${year}:${week}:${service}` with the per-week share
+  of the settled window) and have `bookedCrewDaysForWeek` count it. Cancellation/lapse
+  must not write it.
+- Add a dispatcher regression test with the same shape as `probe-03`: book day 3, advance
+  to day 4, assert `bookedCrewDays` retains the worked crew-days and a same-week rebook is
+  refused if the weekly pool is exhausted.
+- If year-scale confidence is required, extend the reference artifact to include a
+  contractor summary (pool/booked/available per service/week, bookings, cancellations,
+  forfeited cents) and regenerate it in the reference run.

@@ -1,85 +1,84 @@
-# `mycorrhizal_inoculant` / `seed_treatment` — FarmBench individual-entity readiness audit
+# Prompt: biological seed treatments and inoculants (FarmBench individual-entity audit)
 
-**Entity.** Biological seed treatments and inoculants: `mycorrhizal_inoculant`
-(2,600¢/acre, uptake 1.12, 120-day window) and `seed_treatment`
-(1,500¢/acre, uptake 1.05, 60-day window), both in the `soil_amendment` product
-category. Prompt: `prompts/plan-prompt/input-06-biologicals.md`. Re-audit of the
-current source; prior files in this folder are treated as historical leads only.
+Individual-entity audit for `prompts/plan-prompt/input-06-biologicals.md`, entity
+`mycorrhizal_inoculant / seed_treatment` (Biologicals, 2,600¢ / 1,500¢ per acre).
+Re-derived from current source on 2026-12-29.
 
-**Persona record (declared, no runtime probe).** Fixed seed `1`, ruleset
-`realism_v1` (the only ruleset — `resolveRunConfig` always returns it), canonical
-opening `standard`, horizon 365 days / 1,460 ticks, 4 interactive phases per day
-(10/10/10 rounds plus 10 reflection). The seed is recorded for reproducibility of
-the persona; because no dispatcher probe was authorized, **no runtime result is
-claimed under this seed**.
+## Verdict
 
-**Evidence legend.**
-- **source-verified** — derived from current `src/` or current `lat.md/` text in this session.
-- **committed-artifact** — checked-in catalog/data/reference files (dated evidence, not proof of today's runtime).
-- **runtime-probed** — none in this audit (no tests, no fixed-seed dispatcher probe, no live provider).
-- **historical** — claims carried from the prior report in this folder; not used to establish current status.
+**Partially functional** (source-verified).
 
-## Overall verdict
+- **Technical support:** the catalog identity, purchase path, application path and
+  the physical-quality yield channel are live and wired end to end. Four defects
+  keep the entity short of fully functional: the out-of-window refusal returns an
+  unregistered code that the dispatcher turns into `HARNESS_ERROR` (BIO-1); the
+  advertised treated-seed/prepaid planting path has no production writer (BIO-10);
+  expired amendment records are never pruned and permanently consume the field slot
+  cap (BIO-3); and a partial inventory lot is silently ignored in favour of a full
+  cash charge (BIO-12).
+- **Economics:** not proven viable. Source-derived arithmetic over the published
+  crop weights puts the maximum yield uplift of a 120-day mycorrhizal application
+  at roughly 1.2–1.4% of harvest yield (corn / soybean), worth less than the
+  2,418–2,600¢/acre cost at catalog prices (BIO-4). Runtime economics were not
+  probed.
 
-- **Overall: Partially functional.**
-- **Technical support: partially functional.** Both profiles are catalog-backed,
-  purchasable through `order_input`, and applied through a single registered
-  `applySoilAmendment` handler that posts once, stores a bounded dated record and
-  feeds a real uptake multiplier (1.12 / 1.05, capped at 1.2) into the agronomy
-  quality product. Observation discloses inventory, caps, expiry and effects.
-  Three source-level gaps remain: an unregistered `OUT_OF_WINDOW` rejection that
-  escalates to `HARNESS_ERROR` (BIO-1, Critical), an uncapped prepaid-treated-seed
-  record path (BIO-2, High), and unpruned expired records (BIO-3, Medium).
-- **Economic viability: not verifiable from source alone.** No committed
-  biologicals counterfactual lens and no fixed-seed response run exist; no
-  profitability claim is made (BIO-4).
+## Recorded probe configuration (not executed)
 
-## Stage index (section 3)
+No dispatcher probe was run: operator authorization was not supplied. Any future
+probe should be pinned to the following, which is what this audit describes:
 
-Each stage is a separate document with an evidence matrix and the complete
-tool → handler → engine → scheduler/Night → observation → ledger/NAV → invariant
-trace.
+| Field | Value |
+|---|---|
+| Opening scenario | `crops-only-year` (`src/farmbench/runner/scenario-library.ts#SCENARIOS`) |
+| Seed | `scenario-crops-only` |
+| Difficulty / observability | `standard` / `full` |
+| Horizon | 365 days |
+| Opening state | `buildStartingState` (`src/farmbench/engine/scenario.ts`): field `F-001`, 40 ac, cash 10,000,000¢, no amendment inventory |
+| Input under test | `mycorrhizal_inoculant` (2,600¢/ac, 120 d) and `seed_treatment` (1,500¢/ac, 60 d) |
 
-| # | Stage | Document | Result |
-|---|-------|----------|--------|
-| 1 | Identity and catalog | [stage-01-identity-and-catalog.md](stage-01-identity-and-catalog.md) | fully functional |
-| 2 | Purchase and inventory | [stage-02-purchase-and-inventory.md](stage-02-purchase-and-inventory.md) | fully functional |
-| 3 | Application mechanics | [stage-03-application-mechanics.md](stage-03-application-mechanics.md) | fully functional |
-| 4 | Best and worst use | [stage-04-best-and-worst-use.md](stage-04-best-and-worst-use.md) | partially functional (BIO-1) |
-| 5 | Interaction with the enterprise | [stage-05-enterprise-interaction.md](stage-05-enterprise-interaction.md) | fully functional |
-| 6 | Observation and alerts | [stage-06-observation-and-alerts.md](stage-06-observation-and-alerts.md) | fully functional |
-| 7 | Failure modes and recovery | [stage-07-failure-modes-and-recovery.md](stage-07-failure-modes-and-recovery.md) | partially functional (BIO-1, BIO-2, BIO-3) |
-| 8 | Profit, invariants, repeatability | [stage-08-profit-and-repeatability.md](stage-08-profit-and-repeatability.md) | partially functional / economics not verifiable |
+## Evidence classes
 
-Supporting: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md).
+| Class | Use in this report |
+|---|---|
+| `source-verified` | Current `src/` and `lat.md/` reads and derived arithmetic — used for every claim below |
+| `committed-artifact` | Not used (no prior reports were relied on for current status) |
+| `runtime-probed` | None |
+| `historical` | Used only to carry forward the BIO-1/2/3/4/9 finding ids from the prompt notes |
 
-## Source anchors (source-verified)
+## Stage results
 
-- `src/farmbench/engine/soil-amendments.ts#AMENDMENT_PROFILES` — both profiles,
-  `MAX_AMENDMENTS_PER_FIELD = 6`, `MAX_AMENDMENT_UPTAKE_FACTOR = 1.2`,
-  `AMENDMENT_OVER_APPLICATION_PENALTY_CENTS_PER_ACRE = 900`,
-  `applySoilAmendment`, `recordPrepaidAmendment`, `amendmentUptakeFactor`,
-  `amendmentAlerts`.
-- `src/farmbench/catalog/data/products/soil_amendment.json` — committed rows for
-  both ids with `base_price.unit = 'acre'`.
-- `src/farmbench/tools/registry/soil-amendments.ts#soilAmendmentToolEntries` —
-  `apply_soil_amendment` (order 24.95) and `get_amendment_status` (order 24.96).
-- `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` — calls
-  `recordPrepaidAmendment` for a treated seed lot with no second ledger entry.
-- `src/farmbench/engine/agronomy.ts` (lines 1844, 2015) — live consumer of the
-  uptake and water factors.
-- `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES` / `#DOMAIN_REJECTION_CODES`
-  — code registry; `src/farmbench/runner/dispatcher.ts` (lines 1575–1588) —
-  unregistered-code escalation to `HARNESS_ERROR`.
+| Stage | Document | Source-verified result |
+|---|---|---|
+| 1. Identity and catalog | [stage-01-identity-and-catalog.md](stage-01-identity-and-catalog.md) | Fully functional |
+| 2. Purchase and inventory | [stage-02-purchase-and-inventory.md](stage-02-purchase-and-inventory.md) | Fully functional |
+| 3. Application mechanics | [stage-03-application-mechanics.md](stage-03-application-mechanics.md) | Partially functional (BIO-9, BIO-12, BIO-14) |
+| 4. Best and worst use | [stage-04-best-and-worst-use.md](stage-04-best-and-worst-use.md) | Partially functional (BIO-1, BIO-3) |
+| 5. Enterprise interaction | [stage-05-enterprise-interaction.md](stage-05-enterprise-interaction.md) | Partially functional (BIO-4, BIO-10) |
+| 6. Observation and alerts | [stage-06-observation-and-alerts.md](stage-06-observation-and-alerts.md) | Partially functional (BIO-13, BIO-15) |
+| 7. Failure modes and recovery | [stage-07-failure-modes-and-recovery.md](stage-07-failure-modes-and-recovery.md) | Partially functional (BIO-1, BIO-12, BIO-16) |
+| 8. Profit and repeatability | [stage-08-profit-and-repeatability.md](stage-08-profit-and-repeatability.md) | Partially functional (BIO-2, BIO-3, BIO-4) |
 
-## Resolved since prior audit
+## Report contents
 
-- The treated-seed **double charge** no longer reproduces: the prepaid record is
-  written by `crop-completion.ts#applyPlantCompletion` through
-  `soil-amendments.ts#recordPrepaidAmendment` with no `postLedgerEntry` call.
-  Source-verified this session; not re-reported as an open finding. (The related
-  cap bypass is still open as BIO-2, and the absence of a production writer for
-  the `seedTreatment` flag is reported as BIO-5.)
-- Prior "technical support fully functional" framing is narrowed to
-  "partially functional" because the out-of-window rejection is now traced to a
-  dispatcher `HARNESS_ERROR` path, which the prompt classifies as a harness fault.
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-01-identity-and-catalog.md](stage-01-identity-and-catalog.md)
+- [stage-02-purchase-and-inventory.md](stage-02-purchase-and-inventory.md)
+- [stage-03-application-mechanics.md](stage-03-application-mechanics.md)
+- [stage-04-best-and-worst-use.md](stage-04-best-and-worst-use.md)
+- [stage-05-enterprise-interaction.md](stage-05-enterprise-interaction.md)
+- [stage-06-observation-and-alerts.md](stage-06-observation-and-alerts.md)
+- [stage-07-failure-modes-and-recovery.md](stage-07-failure-modes-and-recovery.md)
+- [stage-08-profit-and-repeatability.md](stage-08-profit-and-repeatability.md)
+
+## Method
+
+- Source-first: the loop was re-traced from `TOOL_REGISTRY` through
+  `providerVisibleTools` / `exportToolSchemas`, `availableToolsForState`,
+  `validateToolArgs` / `normalizeToolArgKeys`, `invokeTool`, handlers, engine
+  mutations, the tick, observation, ledger/NAV and invariants.
+- No `bun test`, full check chain or live model provider was run, per the prompt.
+- One read-only registry introspection (`exportToolSchemas`) was used to confirm
+  the provider-visible input schemas; it does not execute a run or a dispatcher
+  call and is recorded as `source-verified`.
+- No source, tests, catalogs, configuration or `lat.md/` files were modified.

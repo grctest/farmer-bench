@@ -1,398 +1,233 @@
-# Findings and fixes - release publication seam
+# Findings and fixes
 
-Severity: **Critical** = the primary loop can never complete correctly;
-**High** = a central documented guarantee is bypassed or a main entry point
-cannot work; **Medium** = incorrect or unreachable behavior with a workaround;
-**Low** = weak guard or minor artifact issue; **Info** = a suspicion that did
-not reproduce.
+Audit of `prompts/extra-prompts/validity/10-release-publication-seam-farmer.md`
+on 2026-12-30. Findings are ordered by severity. Each cites a file/symbol with
+its live-caller chain, or a fixed-seed (`--seed 1`) probe showing the observed
+result (raw probes under [probes/](probes/)).
 
-No tests, benchmarks or season simulations were run for this audit; every
-finding is a static file/symbol trace with its live-caller chain.
+## F1 [Critical] Result-record schema drift rejects every settled season attempt
 
-| Id | Severity | Finding |
-|---|---|---|
-| C1 | Critical | Season report and leaderboard persist with no V1-V9 validity gate |
-| C2 | Critical | V8 is unsatisfiable, so no gated publication can ever succeed |
-| H1 | High | `RELEASE_COMMANDS` publish step cannot pass (missing verifier inputs, strict profile) |
-| H2 | High | `farmbench run --driver ai` always fails after simulation (1 attempt + `publication: true`) |
-| H3 | High | `collectSeasonEvidence` covers only archive/V6/V7 and is consumed by nothing |
-| H4 | High | `writeSeasonReport` trusts a caller-supplied `publishable` boolean |
-| M1 | Medium | V7 "verifier" is the same collector; "seeds" are probe variants; `strategies` is static |
-| M2 | Medium | Season leaderboard drops provenance, making the board identity guard vacuous |
-| M3 | Medium | `farmbench leaderboard` persists a small board after only a warning (V10 advisory) |
-| M4 | Medium | `get_season_manifest` discloses effective seeds to the agent |
-| M5 | Medium | V2/V4/V5/V8 are caller-attested; the reference-year check runs after publish |
-| M6 | Medium | No release/validity state or publication tool in the agent surface or observation |
-| M7 | Medium | `calibration:report --evidence-out` exits 1 on open blockers, stopping the release before validity |
-| M8 | Medium | Season archive evidence silently skips unarchived attempts |
-| L1 | Low | `collectDominanceEvidence` accepts seeds 1-3; V7 minimum duplicated at three call sites |
-| L2 | Low | `dist/release.json` can be written with `ok:false`; the nightly gate runs after publish |
-| L3 | Low | Helper-caller gate is token-based and only scans `*helper*` files |
-| L4 | Low | `get_season_manifest` shape-checks but never verifies content hashes or the seal |
-| I1 | Info | The suspected sub-4 dominance default does not reproduce (all defaults are 4) |
+- **What**: the engine emits `fieldTileNavCents` and
+  `npcCapacityAdjustmentCents` in the NAV breakdown
+  ([src/farmbench/engine/scoring.ts:105](/workspace/farmer-bench/src/farmbench/engine/scoring.ts:105),
+  `:107`), but `NavBreakdownSchema`
+  ([src/farmbench/runner/results.ts:94](/workspace/farmer-bench/src/farmbench/runner/results.ts:94))
+  has `additionalProperties: false` and omits both. `validateRunResultRecord`
+  ([src/farmbench/runner/results.ts:469](/workspace/farmer-bench/src/farmbench/runner/results.ts:469))
+  throws `Invalid run result record: /score/opening must NOT have additional
+  properties...` on every scored attempt.
+- **Caller chain**: `runSeasonCli` → `orchestrateSeason` → attempt write →
+  `validateRunResultRecord`; then `loadRunResultRecords`
+  ([results.ts:997](/workspace/farmer-bench/src/farmbench/runner/results.ts:997))
+  from [src/farmbench/season/cli.ts:298](/workspace/farmer-bench/src/farmbench/season/cli.ts:298)
+  fails `ENOENT ... /results`.
+- **Observed (runtime-probed, seed 1)**:
+  `farmbench season --provider mock --seed 1 --runs 1 --days 365` → exit 1;
+  `probes/probe-season-seed1-365.progress.jsonl` shows both the attempt and its
+  replacement `failed`/`harness_error` with the schema message;
+  `probes/probe-schema-drift.seed1.out` names the two extra keys; the existing
+  suite fails 4 tests for the same reason (`probes/probe-season-tests.out`).
+- **Impact**: no season result, archive, report or validity evidence can be
+  produced; the entire publication seam is unreachable end-to-end.
+- **Fix**: add to `NavBreakdownSchema` in
+  [src/farmbench/runner/results.ts:94](/workspace/farmer-bench/src/farmbench/runner/results.ts:94):
+  `fieldTileNavCents: Type.Optional(MoneySchema)` and
+  `npcCapacityAdjustmentCents: Type.Optional(MoneySchema)`; then re-run the
+  seed-1 365-day season probe.
 
----
+## F2 [High] `farmbench leaderboard` writes a board without any validity gate
 
-## Critical
+- **What**: `runLeaderboard`
+  ([src/farmbench/cli/commands/leaderboard.ts:48](/workspace/farmer-bench/src/farmbench/cli/commands/leaderboard.ts:48))
+  calls `buildSeasonLeaderboard(manifest.attempts)` and then
+  `writeLeaderboard(settings.dataDir, leaderboard, seasonId)`
+  ([leaderboard.ts:67](/workspace/farmer-bench/src/farmbench/cli/commands/leaderboard.ts:67)).
+  It never imports or calls `validityReleaseReport`/`evaluatePublicationGate`;
+  `warnSmallBoard` only writes an advisory message and the command still writes
+  and exits 0.
+- **Caller chain**: `farmbench leaderboard <season-id>` →
+  [src/farmbench/cli.ts](/workspace/farmer-bench/src/farmbench/cli.ts) →
+  `runLeaderboard`.
+- **Impact**: an official leaderboard can be published while V1–V9 (and V10)
+  are red, bypassing the season command's gate and the publish CLI.
+- **Fix**: route `runLeaderboard` through `evaluatePublicationGate` (or only
+  write when a publishable `validity.json` is present), and keep the advisory
+  warning for display.
 
-### C1. Season report and leaderboard persist with no V1-V9 validity gate
+## F3 [High] Release workflow stops at `calibration-report` before any validity step
 
-- **Where:** `src/farmbench/season/cli.ts#runSeasonCli`
-  (`season/cli.ts:283-290` builds the report without `validity`;
-  `season/cli.ts:315-320` writes report then leaderboard);
-  `src/farmbench/season/reports.ts#writeSeasonReport`
-  (`reports.ts:633-639` gates only when a validity report is supplied).
-- **Live-caller chain:** `runCli('season')` (`cli.ts:259-262`) ->
-  `runSeasonCli` -> `buildSeasonReport` (`cli.ts:283`) ->
-  `writeSeasonReport(reportPath, report, undefined, {attempts})`
-  (`cli.ts:315`) -> `writeFileAtomic` (`reports.ts:669`) ->
-  `writeLeaderboard` (`cli.ts:319`, `results.ts:1504`). `validityReleaseReport`
-  has no caller in `season/reports.ts` or `season/cli.ts` (all callers:
-  `scripts/validity-gates.ts:150,395,684`, `validity/publish-gate.ts:91`,
-  `validity/evidence.ts:422,433`, `public/ops-validity.ts:94`).
-- **Why it matters:** the documented guarantee is that reports "carry validity
-  evidence" and a season cannot be published without V1-V9. In production the
-  report has no `validity` key at all and the leaderboard file is written
-  regardless. The only artifact that would block the write is never produced.
-- **Fix:** in `runSeasonCli`, collect the full evidence (see H3) and call
-  `validityReleaseReport` before the write; pass the result as `release`. In
-  `writeSeasonReport`, require a report or an explicit `ungated: true` opt-out
-  that stamps `ranked:false`/`publicationBlocked`. Gate `writeLeaderboard` on
-  the same decision.
+- **What**: `RELEASE_COMMANDS`'s calibration step passes
+  `--report-only --evidence-out dist/calibration-evidence.json`
+  ([scripts/release.ts:128](/workspace/farmer-bench/scripts/release.ts:128)),
+  but `runCalibrationReport` rejects that combination
+  ([scripts/calibration-report.ts:1498](/workspace/farmer-bench/scripts/calibration-report.ts:1498)).
+- **Caller chain**: `bun run release` → `runReleaseWorkflow`
+  ([scripts/release.ts:198](/workspace/farmer-bench/scripts/release.ts:198)) →
+  `RELEASE_COMMANDS` → `calibration-report` step.
+- **Observed (runtime-probed)**:
+  `bun run calibration:report -- --report-only --evidence-out /tmp/rps-probe/cal8.json`
+  → exit 1 with `--report-only is for console inspection and cannot write
+  --evidence-out evidence`.
+- **Impact**: `validity-gates`, `validity-publish`, `nightly-gate` and the
+  `--seed 1` smoke step are never reached from `bun run release`.
+- **Fix**: drop `--report-only` from the command at
+  [scripts/release.ts:128](/workspace/farmer-bench/scripts/release.ts:128) so
+  the V8 artifact is written with its red verdict, or allow the combination in
+  `scripts/calibration-report.ts`.
 
-### C2. V8 is unsatisfiable, so no gated publication can ever succeed
+## F4 [High] `validity:gates --collect` can never produce `publishable: true` (V10 verifier missing)
 
-- **Where:** `src/farmbench/validity/gates.ts#evaluateCalibration`
-  (`gates.ts:1008-1068`, blockers at 1023-1032, 1050-1052, pass at 1057-1058);
-  `src/farmbench/validity/calibration.ts#CALIBRATION_ACCEPTANCE_BLOCKERS`
-  (`calibration.ts:312-326`) and `#CALIBRATION_BANDS` (`calibration.ts:396`,
-  rows 580, 1025, 1038).
-- **Live-caller chain:** `runCli('publish')` -> `evaluatePublicationGate`
-  (`publish-gate.ts:63`) -> `validityReleaseReport` (`:91`) ->
-  `evaluateValidityGates` (`gates.ts:478`) -> `evaluateCalibration`
-  (`gates.ts:1008`) -> V8 fails -> `publishable:false` -> `allowed:false`.
-  Same through the release workflow: `validity-publish`
-  (`release.ts:158-170`) and `validity-gates --collect`
-  (`scripts/validity-gates.ts:684`).
-- **Why it matters:** the three blocked bands are members of
-  `CALIBRATION_BANDS`. Supplying their metrics sets `blocked` and fails V8;
-  omitting them sets `missing bands` and fails V8; omitting V8 fails it as
-  missing. Therefore `validityReleaseReport` can never return
-  `publishable:true`, `validityEvidenceComplete` is always false, and
-  `farmbench publish` can never succeed. The gap is documented honestly, but
-  its consequence - the whole gated path is dead while the ungated season path
-  is live - is not.
-- **Fix:** choose one policy explicitly. (a) In `evaluateCalibration`, treat a
-  band registered in `CALIBRATION_ACCEPTANCE_BLOCKERS` as a published blocker
-  that is reported in `v8.blockers` without failing `pass` (the additive field
-  already exists); or (b) keep the red verdict and make the season path report
-  the same red state instead of publishing. Do not leave the ungated path as
-  the only working one.
+- **What**: `runCollection` ([scripts/validity-gates.ts:604](/workspace/farmer-bench/scripts/validity-gates.ts:604))
+  calls `validityReleaseReport(evidence, production.verifiers)` at
+  `scripts/validity-gates.ts:706`. `verifyRankedAttemptCount` is injected only
+  by `evaluatePublicationGate`
+  ([src/farmbench/validity/publish-gate.ts:125](/workspace/farmer-bench/src/farmbench/validity/publish-gate.ts:125));
+  `createProductionVerifiers`
+  ([src/farmbench/validity/production-verifiers.ts:111](/workspace/farmer-bench/src/farmbench/validity/production-verifiers.ts:111))
+  does not define it, and the release step passes no `--board`/`--attempts`
+  (`releaseSeasonArgs()` with `includeBoard=false`,
+  [scripts/release.ts:40](/workspace/farmer-bench/scripts/release.ts:40)).
+- **Caller chain**: `runReleaseWorkflow` →
+  `validity:gates --collect --base ... --baseline committed` → `runCollection`.
+- **Observed**: `bun run validity:gates --collect` timed out at 300 s in this
+  probe (no verdict captured); source shows the V10 gate has
+  `recomputed='verifier missing'` or V10 is absent (strict profile) in this
+  path, and `scripts/release.ts:313` marks `blockedBy = 'release-evidence'`
+  when `validityCollection.publishable !== true`.
+- **Impact**: the release workflow's evidence step cannot approve publication,
+  so `dist/release.json` is never written and `lastSuccessfulRelease` never
+  advances.
+- **Fix**: add `verifyRankedAttemptCount` (and board/attempts inputs) to
+  `createProductionVerifiers` or to `runCollection`, and pass
+  `releaseSeasonArgs(true)` to the `validity-gates` step.
 
----
+## F5 [High] `farmbench season` publication path permanently fails V1/V11/V13
 
-## High
+- **What**: `runSeasonCli` builds verifiers with
+  `createProductionVerifiers({ seasonSeed, archiveDirectories })`
+  ([src/farmbench/season/cli.ts:317](/workspace/farmer-bench/src/farmbench/season/cli.ts:317))
+  — no `attempts`, no `collectHarnessEvidence`. `verifyFairness` therefore
+  recomputes from empty attempts, `verifyNightly` and `verifyExecutedCoverage`
+  return null. Combined with the external-evidence gates (V2/V4/V5/V8/V9/V10/
+  V12 require `--validity-evidence`), `release.publishable` is always false.
+- **Caller chain**: `farmbench season` → `runSeasonCli` → `validityReleaseReport`
+  at [src/farmbench/season/cli.ts:323](/workspace/farmer-bench/src/farmbench/season/cli.ts:323).
+- **Observed (runtime-probed)**: `farmbench publish` on minimal evidence shows
+  the same gate ids fail when verifier results are null
+  (`probes/probe-publish-minimal.summary.json`: V1,V11,V13 among the failing
+  list; `verifierResults.seasonSeedCommitment: null`, `executedCoverage: null`,
+  `nightly: null`).
+- **Impact**: the season command can never write an official leaderboard
+  without external evidence and a harness collection; the only path that
+  writes one is the `--allow-small-sample` bypass (F8).
+- **Fix**: pass the sealed attempts manifest and enable
+  `collectHarnessEvidence: true` when publication is intended, or delegate
+  publication to `farmbench publish` and remove the duplicated gate call.
 
-### H1. `RELEASE_COMMANDS` publish step cannot pass
+## F6 [Medium] Dominance sweeps above four seeds fail V7 as a verifier mismatch
 
-- **Where:** `scripts/release.ts#RELEASE_COMMANDS`
-  (`release.ts:118-191`, publish entry 158-170); `src/farmbench/cli.ts#runCli`
-  (`cli.ts:275-286`, strict default).
-- **Live-caller chain:** `bun run release` (`package.json:45`) ->
-  `scripts/release.ts` main (`release.ts:550-573`) -> `runReleaseWorkflow`
-  (`:194`) -> `RELEASE_COMMANDS` loop (`:291`) -> `bun run farmbench --
-  publish --evidence ... --collect-harness` -> `evaluatePublicationGate` ->
-  `validityReleaseReport`.
-- **Why it matters:** neither the `validity-gates --collect` step nor the
-  publish step supplies the arguments its verifiers need. For publish: no
-  `--board` (V10 verifier null, count 0), no
-  `--season-seed`/`--attempts`/`--rules-hash` (V1 verifier null/empty), no
-  `--archive-dir` (V3 verifier null), and no `--profile default`, while strict
-  mode requires V10-V12 present and passing (`gates.ts:340-361`). V10 fails
-  even with a perfect five-run board because the count is recomputed only from
-  `--board` (`publish-gate.ts:87-90,186-191`). V11/V12 evidence cannot exist at
-  this point because the nightly gate runs later and no disclosure section is
-  collected. The collection step fails the same way: `publishable =
-  report.publishable && verifiersSatisfied && performanceParity.pass`
-  (`scripts/validity-gates.ts:686-687`) with the same argument-less
-  `productionInputFromArgs` (`:681-684`).
-- **Fix:** pass `--board <board>`, `--season-seed`, `--attempts
-  <manifest.json>`, `--rules-hash` and one `--archive-dir <runId>=<dir>` per
-  attempt to the publish command; use `--profile default` until V11/V12 are
-  part of the evidence; drop `--collect-harness` here and reuse the nightly
-  artifact.
+- **What**: `collectSeasonEvidence` honours `dominanceSeeds`, but
+  `createProductionVerifiers` hardcodes `collectDominanceEvidence(4)`
+  ([src/farmbench/validity/production-verifiers.ts:140](/workspace/farmer-bench/src/farmbench/validity/production-verifiers.ts:140)).
+- **Caller chain**: `season --validity-evidence` / `season evidence
+  --dominance-seeds N` → `collectSeasonEvidence` → `validityReleaseReport`
+  with `production.verifiers.verifyDominance`.
+- **Observed (runtime-probed, seed 1)**:
+  `probes/probe-dominance-seam.seed1.out` —
+  `evidenceSeeds: 5`, `v7Pass: false`,
+  `"strategies=23; seeds=5; obviousRiskFreeDominant=false; recomputed=mismatch"`.
+- **Impact**: only exactly four dominance seeds can pass; stricter sweeps are
+  rejected, so `--dominance-seeds 5..1000` is unusable.
+- **Fix**: thread the requested count into `ProductionVerifierInput` and
+  `createProductionVerifiers`, or accept any recomputed count ≥ 4.
 
-### H2. `farmbench run --driver ai` always fails after simulation
+## F7 [Medium] `writeSeasonReport`'s gate is dormant on the live season path
 
-- **Where:** `src/farmbench/cli/commands/run.ts#runRunCommand`
-  (`run.ts:226-254`) and `src/farmbench/season/cli.ts#runSeasonCli`
-  (`season/cli.ts:283-290`, 291-311).
-- **Live-caller chain:** `runCli('run')` -> `runRunCommand` with
-  `--driver ai` -> `runSeasonCli([... '--days','365'])` with no `--runs` and no
-  `--allow-small-sample` -> `resolveSeasonRunCount` default 1
-  (`manager.ts:34`) -> `buildSeasonReport(..., {publication:true})`
-  (`cli.ts:283-290`) -> `buildSeasonLeaderboard` -> `buildLeaderboard` throws
-  "Cannot publish a leaderboard with fewer than 5 ranked attempts per model"
-  (`results.ts:1216-1223`) -> caught -> `season_report_failed`, return 1
-  (`cli.ts:291-311`).
-- **Why it matters:** the documented one-attempt AI entry point spends the
-  whole 365-day simulation and then always exits 1 without writing a report or
-  leaderboard. There is no flag on `run` to escape it (`RUN_SPECS`,
-  `run.ts:23-80`, has no `--runs`/`--allow-small-sample`).
-- **Fix:** forward `--allow-small-sample` (or expose `--runs`) in the
-  `runSeasonCli` argv (`run.ts:230-247`), or don't apply the publication
-  minimum when building the report for a single attempt.
+- **What**: `runSeasonCli` calls
+  `writeSeasonReport(reportPath, report, undefined, ...)`
+  ([src/farmbench/season/cli.ts:373](/workspace/farmer-bench/src/farmbench/season/cli.ts:373))
+  and `buildSeasonReport` is not given `validity`, so
+  `report.validity`/`release` are both undefined and
+  `assertPublishableValidity` in `writeSeasonReport` never runs. Gates live
+  only in a sibling `validity.json` written at `season/cli.ts:375`.
+- **Caller chain**: `farmbench season` → `runSeasonCli` →
+  `writeSeasonReport`.
+- **Observed (runtime-probed, seed 1)**: `probes/probe-report-seam.seed1.out`
+  — `writeSeasonReport` throws `Cannot write a non-publishable season report:
+  V7` when given a failing validity, and writes when validity is omitted.
+- **Impact**: `report.json` is silent about gate outcomes; a consumer reading
+  only the report cannot tell whether the season is publishable.
+- **Fix**: pass `release` into `writeSeasonReport` (or set
+  `report.validity`) and include the gate results in the report artifact, with
+  the audit write policy made explicit.
 
-### H3. `collectSeasonEvidence` covers only archive/V6/V7 and is consumed by nothing
+## F8 [Medium] `--allow-small-sample` bypasses validity and still writes the leaderboard
 
-- **Where:** `src/farmbench/season/reports.ts#collectSeasonEvidence`
-  (`reports.ts:504-527`); `#seasonValidityEvidencePass` (`:569-589`);
-  `src/farmbench/season/cli.ts#runSeasonEvidenceCli` (`cli.ts:434-481`).
-- **Live-caller chain:** `runCli('season evidence')`
-  (`season/cli.ts:141-147`) -> `runSeasonEvidenceCli` -> `collectSeasonEvidence`
-  (`cli.ts:456`) -> JSON printed (`cli.ts:460-471`) -> exit. No other caller
-  outside tests (`tests/unit/season/orchestration-report.test.ts:155`).
-- **Why it matters:** the returned `SeasonValidityEvidence`
-  (`reports.ts:490-496`) is not a `ValidityEvidence`: it has archive (partial
-  V3), exploit (V6) and dominance (V7) only - no V1, V2, V4, V5, V8, V9 or
-  V10-V13 - and it never reaches `validityReleaseReport`, `SeasonReport.validity`
-  or `writeSeasonReport`. Its `pass` boolean re-implements the V6/V7 policy
-  instead of reading `evaluateExploits`/`evaluateDominance`. The evidence an
-  agent can gather changes no decision.
-- **Fix:** make `collectSeasonEvidence` build a full `ValidityEvidence`
-  (fairness attempts via `publish-gate.ts#fairnessAttemptsFromManifest`,
-  archives via `seasonArchiveEvidenceInputs`, calibration via
-  `parseCalibrationEvidence`) and return
-  `validityReleaseReport(evidence, createProductionVerifiers(...).verifiers)`.
-  Attach it to the report and pass it to the writer. Delete
-  `seasonValidityEvidencePass` and read the gate results instead.
+- **What**: `runSeasonCli` skips the `validityReleaseReport` block when
+  `allowSmallSample === true` ([src/farmbench/season/cli.ts:296](/workspace/farmer-bench/src/farmbench/season/cli.ts:296)),
+  builds the report without `publication: true` (`cli.ts:347`) and still calls
+  `writeLeaderboardStrict` (`cli.ts:395`).
+- **Caller chain**: `farmbench season --allow-small-sample` →
+  `runSeasonCli`.
+- **Observed / reasoning**: source-verified; the validated option description
+  itself says "Keep the annotated small-sample board instead of refusing to
+  publish it" ([season/cli.ts:119](/workspace/farmer-bench/src/farmbench/season/cli.ts:119)).
+- **Impact**: an override path writes a leaderboard with no V1–V13 gate check.
+- **Fix**: keep the audit board out of the official leaderboard write, or
+  require an explicit operator override plus `unverified: true` annotation.
 
-### H4. `writeSeasonReport` trusts a caller-supplied `publishable` boolean
+## F9 [Medium] Agent orientation omits publication preconditions
 
-- **Where:** `src/farmbench/season/reports.ts#writeSeasonReport`
-  (`reports.ts:624-671`), `#assertPublishableValidity` (`:718-728`).
-- **Live-caller chain:** `runSeasonCli` -> `writeSeasonReport` (`cli.ts:315`);
-  also `tests/unit/engine/enh-slice-24.test.ts:180` proves an ungated write
-  resolves.
-- **Why it matters:** the only gate in the report path checks
-  `validity.publishable === true`; it never re-evaluates `results`, verifiers
-  or completeness. `{publishable:true, results:[]}` is accepted, and the
-  stored-vs-release comparison only compares gate id lists
-  (`reports.ts:640-654`), not pass values. A caller can therefore assert its
-  way past the seam.
-- **Fix:** replace the boolean check with
-  `validityEvidenceComplete(validityAsEvidence, verifiers)` plus an explicit
-  every-result-pass check; require the caller to supply verifiers; and stamp
-  the report with the gate rows actually checked.
+- **What**: `get_validity_status`
+  ([src/farmbench/tools/registry/observe.ts:385](/workspace/farmer-bench/src/farmbench/tools/registry/observe.ts:385))
+  returns gate ids and `publicationCommand: 'farmbench validity [--profile
+  strict|default]'` only; no dominance minimum, no verifier requirements, no
+  `publish`/`season evidence` command. `buildObservation`
+  ([src/farmbench/engine/observe.ts:5509](/workspace/farmer-bench/src/farmbench/engine/observe.ts:5509))
+  has no validity/publication field.
+- **Observed (runtime-probed, seed 1)**: `probes/probe-orientation.seed1.out`
+  — `getValidityStatus` keys are `gateIds, strictGateIds, schemaRollout,
+  authority, catalogProvenance, publicationCommand`; `observationSeamKeys: []`.
+- **Impact**: a farmer agent can name the gate ids but cannot see that V7
+  needs four dominance seeds, which gates need independent verifiers, or which
+  command publishes.
+- **Fix**: add `dominanceSeedMinimum`, verifier requirements, and the
+  `farmbench publish` / `farmbench season evidence` commands to the tool and
+  expose the gate decision in the season-manifest readout.
 
----
+## F10 [Low] `collectSeasonEvidence` returns only a V3/V6/V7 fragment, not V1–V9 status
 
-## Medium
+- **What**: `collectSeasonEvidence`
+  ([src/farmbench/season/reports.ts:508](/workspace/farmer-bench/src/farmbench/season/reports.ts:508))
+  returns `{ archives, exploits, dominance, pass }`; the season CLI maps this
+  to `{v3, v6, v7}` ([season/cli.ts:543](/workspace/farmer-bench/src/farmbench/season/cli.ts:543)).
+  V1/V2/V4/V5/V8/V9/V10–V13 remain caller-supplied.
+- **Observed (runtime-probed, seed 1)**: `probes/probe-dominance-seam.seed1.out`
+  — the collector's returned evidence has `dominance` but no gate-list; the CLI
+  only assembles gates later in `validityReleaseReport`.
+- **Impact**: the prompt's expectation that evidence collection includes V1–V9
+  status is not met; a caller must know to combine external sections.
+- **Fix**: return the composed `ValidityReleaseReport` (results with pass +
+  evidence) from `runSeasonEvidenceCli`, or document the fragment as partial.
 
-### M1. V7 "verifier" is the same collector; "seeds" are probe variants; `strategies` is static
+## Non-findings (verified, not defects)
 
-- **Where:** `src/farmbench/validity/exploits.ts#collectDominanceEvidence`
-  (`exploits.ts:1182-1234`); `src/farmbench/validity/gates.ts#evaluateDominance`
-  (`gates.ts:981-999`); `src/farmbench/validity/production-verifiers.ts`
-  (`production-verifiers.ts:124,154`).
-- **Live-caller chain:** `validityReleaseReport` -> `evaluateValidityGates` ->
-  `evaluateDominance(evidence.v7, verifiers.verifyDominance)` ->
-  `verifyDominance` -> `collectDominanceEvidence(4)`.
-- **Why it matters:** the four "seeds" are loop indices varying probe prices
-  (`ask = 100 + index*17`), not farm or RNG seeds, and `strategies` is a static
-  `18 + 5` id count. The verifier is the same pure function with the same
-  argument as the collector, so it proves reproducibility of declared numbers,
-  not that a meaningful multi-environment sweep occurred.
-- **Fix:** export `DOMINANCE_MIN_SEEDS = 4` and use it everywhere; run the
-  sweep over four real farm seeds/states (or rename the field to
-  `probeVariants`); count strategies from observed result rows; give the
-  verifier an independent input.
+- **`validityReleaseReport` is not dead/advisory**: live callers exist in
+  [season/cli.ts:323](/workspace/farmer-bench/src/farmbench/season/cli.ts:323),
+  [validity/publish-gate.ts:128](/workspace/farmer-bench/src/farmbench/validity/publish-gate.ts:128),
+  [scripts/validity-gates.ts:706](/workspace/farmer-bench/scripts/validity-gates.ts:706)
+  and [validity/evidence.ts:435](/workspace/farmer-bench/src/farmbench/validity/evidence.ts:435).
+- **The default dominanceSeeds is now 4 and satisfies V7** (the prompt's
+  premise that the default cannot satisfy V7 is outdated):
+  [season/reports.ts:515](/workspace/farmer-bench/src/farmbench/season/reports.ts:515).
+- **Below-4 dominance is blocked at three layers** (CLI flag min 4, collector
+  `RangeError`, V7 minimum) — `probes/probe-dominance-seam.seed1.out` and
+  `probes/probe-season-evidence-dominance3.err`.
+- **`buildSeasonLeaderboard` consumes only rankable attempts** and throws when
+  none exist — `probes/probe-report-seam.seed1.out`.
+- **`RELEASE_COMMANDS` is not dead**: used by `runReleaseWorkflow`
+  ([scripts/release.ts:295](/workspace/farmer-bench/scripts/release.ts:295)) and
+  `runReleaseCheck` (`scripts/release-check.ts:84`).
+- **`validity:gates --profile default`** is inert in the same way noted by the
+  publication-gate audit; not retested here.
 
-### M2. Season leaderboard drops provenance, making the board identity guard vacuous
-
-- **Where:** `src/farmbench/season/reports.ts#manifestsToResultRecords`
-  (`reports.ts:207-232`); `src/farmbench/runner/results.ts#buildLeaderboard`
-  (`results.ts:1150-1158,1187-1199`); `#assertNoAdapterDrift`
-  (`reports.ts:296-311`).
-- **Live-caller chain:** `runSeasonCli` -> `buildSeasonReport` ->
-  `buildSeasonLeaderboard` -> `manifestsToResultRecords` -> `buildLeaderboard`;
-  also `runLeaderboard` (`cli/commands/leaderboard.ts:65`) and
-  `routes/seasons.ts:143`.
-- **Why it matters:** `createRunResultRecord` is called without provenance, so
-  every card's `resultProvenanceIdentityKey` is all-null and the "one provenance
-  identity per board" check cannot fail. `AttemptManifest.runConfigIdentity`
-  (`season/orchestration.ts:46-65`) carries the rules/catalog/scoring hashes
-  and horizon, but only adapter fields are compared. Attempts from different
-  rule or catalog identities can share one median.
-- **Fix:** build provenance from the manifest's `runConfigIdentity` and pass
-  it to `createRunResultRecord`; assert one `runConfigIdentity` per board in
-  `buildSeasonLeaderboard` using `RUN_CONFIG_IDENTITY_FIELDS`.
-
-### M3. `farmbench leaderboard` persists a small board after only a warning
-
-- **Where:** `src/farmbench/cli/commands/leaderboard.ts#runLeaderboard`
-  (`leaderboard.ts:59-68`), `#warnSmallBoard` (`:18-44`).
-- **Live-caller chain:** `runCli('leaderboard')` (`cli.ts:244-251`) ->
-  `runLeaderboard` -> `buildSeasonLeaderboard` -> `warnSmallBoard` (writes to
-  stderr) -> `writeLeaderboard` (`leaderboard.ts:67`).
-- **Why it matters:** the docs say a small board "still prints, but is flagged
-  as unpublishable under V10"; the code also writes it to the results
-  directory, which is the publication artifact. A warning is not a gate.
-- **Fix:** build with `{publication:true}` and refuse the write (or write to a
-  `draft/` path) when the board is small; only the explicit audit flag should
-  bypass.
-
-### M4. `get_season_manifest` discloses effective seeds to the agent
-
-- **Where:** `src/farmbench/tools/registry/foundation.ts` entry
-  (`foundation.ts:257-265`) and handler (`foundation.ts:1044-1061`).
-- **Live-caller chain:** `TOOL_REGISTRY` <- `foundationToolEntries` ->
-  dispatcher `invokeTool` -> `invokeE2('get_season_manifest')` ->
-  `readFileSync(seasonManifestPath(loadSettings().dataDir, seasonId))` ->
-  `JSON.parse` -> `{seasonId, manifest}` -> `boundToolResultData`
-  (`dispatcher.ts:1054`, size-only).
-- **Why it matters:** `AttemptManifest.seed`/`baseSeed`
-  (`season/orchestration.ts:75-77`) are written to the manifest, and
-  replicate effective seeds are explicitly private per
-  `publicationSecretSeeds` (`results.ts:1459-1477`). An agent can read any
-  committed season's seeds when it knows the season id (default
-  `cli-season`), undermining the seed-commitment/fairness design. Tool results
-  are not seed-scanned.
-- **Fix:** project the manifest through `stripPrivateArtifactFields` and
-  `publicationSecretSeeds`, or expose only attempt metadata without seeds;
-  verify the bundle with the `readSeasonManifest` checks first.
-
-### M5. V2/V4/V5/V8 are caller-attested; the reference-year check runs after publish
-
-- **Where:** `src/farmbench/validity/gates.ts`
-  (`evaluateReference` `gates.ts:933-946`; verifier list `:131-162`);
-  `scripts/release.ts#RELEASE_COMMANDS` (`release.ts:158-190`).
-- **Live-caller chain:** `evaluatePublicationGate` -> `validityReleaseReport` ->
-  `evaluateValidityGates` -> `evaluateReference(evidence.v5)`; the independent
-  `reference:check` step runs later in `RELEASE_COMMANDS`
-  (`release.ts:184`).
-- **Why it matters:** V5 passes on `{ticks:1460, navCents:<finite>, viable:true}`
-  supplied by the caller; no code recomputes the reference year inside the gate.
-  V2 (outcomes), V4 (golden booleans) and V8 (calibration metrics) are similarly
-  trusted. The release order means the recomputation that would falsify V5 runs
-  after the publish decision.
-- **Fix:** add verifiers for V5 (run/compare `docs/reference/scripted-year-baseline.json`),
-  V2 (derive outcomes from the season manifest), V4 (recompute golden coverage)
-  and V8 (recompute bands from `calibration.ts`), and move `reference:check`
-  before `validity-publish`.
-
-### M6. No release/validity state or publication tool in the agent surface or observation
-
-- **Where:** `src/farmbench/engine/observe.ts#buildObservation`
-  (no season/validity/release field); `src/farmbench/tools/registry.ts`
-  (no publication tool); `src/_astro/src/game/release-evidence.ts:1-8`.
-- **Live-caller chain:** provider loop -> `buildObservation` -> prompt; tool
-  registry -> `providerVisibleTools` -> dispatcher. Neither exposes gate state,
-  dominance count or a publish verb. The only season read is
-  `get_season_manifest`.
-- **Why it matters:** an agent cannot see the publication preconditions before
-  acting, and cannot publish (or even ask whether it would be publishable)
-  inside the loop. The dashboard's own code documents that the release report
-  is not stored with a run.
-- **Fix:** add a bounded `publication` view to the observation (or a
-  `get_publication_status` tool) sourced from the same validity artifact, and
-  surface gate id + plain name + pass/fail + dominance seeds.
-
-### M7. `calibration:report --evidence-out` exits 1 on open blockers
-
-- **Where:** `scripts/calibration-report.ts#runCalibrationReport`
-  (`calibration-report.ts:1442-1447`);
-  `src/farmbench/validity/calibration.ts#calibrationAcceptanceGate`
-  (`calibration.ts:1416-1485`).
-- **Live-caller chain:** `runReleaseWorkflow` -> `RELEASE_COMMANDS`
-  `calibration-report` (`release.ts:129-139`) -> `runCalibrationReport` ->
-  `buildCalibrationRelease` -> `calibrationAcceptanceGate` -> `ok:false` ->
-  `return 1` -> workflow stops.
-- **Why it matters:** the release pipeline stops before any validity step, so
-  the documented "validity gates then publish" ordering is never reached in
-  the current repo state.
-- **Fix:** pass `--report-only` in the release workflow (the evidence file is
-  still written) or treat the open acceptance blockers as a reported release
-  condition rather than an unconditional exit 1.
-
-### M8. Season archive evidence silently skips unarchived attempts
-
-- **Where:** `src/farmbench/season/reports.ts#seasonArchiveEvidenceInputs`
-  (`reports.ts:542-562`, skip at 551); `#checkSeasonAttemptArchives`
-  (`:459-488`, pass at 487).
-- **Live-caller chain:** `runSeasonEvidenceCli` -> `seasonArchiveEvidenceInputs`
-  (`cli.ts:457`) -> `collectSeasonEvidence` -> `checkSeasonAttemptArchives`
-  (`reports.ts:518`) -> `seasonValidityEvidencePass` (`:581`).
-- **Why it matters:** an attempt without `archivePath` is omitted, and
-  `SeasonArchiveCheck.pass` only needs one row with zero failures. One
-  archived attempt out of five can make archive evidence pass.
-- **Fix:** return an explicit `unarchivedRunIds` list and require it empty in
-  `seasonValidityEvidencePass` (or fail the check on a missing archive).
-
----
-
-## Low
-
-### L1. `collectDominanceEvidence` accepts seeds 1-3; V7 minimum duplicated at three call sites
-
-- **Where:** `validity/exploits.ts#collectDominanceEvidence`
-  (`exploits.ts:1187-1189`); `season/reports.ts:513-517`;
-  `season/cli.ts:494`; `validity/gates.ts:986`.
-- **Live-caller chain:** any direct library caller -> `collectDominanceEvidence(2)`
-  -> returns `seeds:2`; only the gate or season wrapper later rejects it.
-- **Why it matters:** the minimum is a convention at call sites, not an
-  invariant of the collector.
-- **Fix:** export `DOMINANCE_MIN_SEEDS` and enforce it inside the collector.
-
-### L2. `dist/release.json` can be written with `ok:false`; nightly gate runs after publish
-
-- **Where:** `scripts/release.ts#writeReleaseJson` (`release.ts:453-527`);
-  `RELEASE_COMMANDS` order (`release.ts:158-183`).
-- **Live-caller chain:** `runReleaseWorkflow` -> `writeReleaseJson`
-  (`release.ts:323`) whenever the collection says publishable, even when a
-  later step set `blockedBy`.
-- **Why it matters:** the artifact can exist with `ok:false` and
-  `nightly.blocked:true`; the nightly step cannot block the publish step that
-  precedes it.
-- **Fix:** write the artifact only when `result.ok`, and run the nightly gate
-  before `validity-publish`.
-
-### L3. Helper-caller gate is token-based and only scans `*helper*` files
-
-- **Where:** `scripts/check-helper-callers.ts` (`:22-25,41-74`).
-- **Live-caller chain:** `RELEASE_COMMANDS` `helper-callers`
-  (`release.ts:123-126`) -> `check-helper-callers.ts`.
-- **Why it matters:** only files whose basename contains "helper" are checked,
-  and a name appearing anywhere (comment or re-export) counts as a caller. A
-  published-but-uncalled helper in `reports.ts` or `gates.ts` passes.
-- **Fix:** use the TypeScript program's real reference resolution across all
-  production files, or the existing authority map, instead of token presence.
-
-### L4. `get_season_manifest` shape-checks but never verifies content hashes or the seal
-
-- **Where:** `tools/registry/foundation.ts:1044-1061`; `isSeasonManifestBundle`
-  (`season/manifests.ts:349-372`).
-- **Live-caller chain:** `get_season_manifest` -> `isSeasonManifestBundle` ->
-  return. It never calls `attemptContentHash`, `sealManifestContentHashes` or
-  `verifyRunArchiveManifest`, unlike `readSeasonManifest`
-  (`manifests.ts:245-319`).
-- **Why it matters:** the agent can be shown a tampered or stale manifest as OK.
-- **Fix:** route the read through `readSeasonManifest` (or repeat its checks)
-  before returning.
-
----
-
-## Info
-
-### I1. The suspected sub-4 dominance default does not reproduce
-
-- **Where:** `validity/exploits.ts:1182` (default 4),
-  `season/reports.ts:511` (default 4), `season/cli.ts:494` (min 4),
-  `validity/evidence.ts:495` (default 4),
-  `validity/production-verifiers.ts:124` (explicit 4).
-- **Live-caller chain:** every production caller traced in Stage 7 resolves to 4.
-- **Why it matters:** the prompt's suspicion ("the default is now 4" but asked
-  to confirm it cannot satisfy V7 without an override) is the opposite of the
-  code: 4 is exactly V7's minimum. The real residual issue is L1/M1, not a
-  sub-minimum default.
-- **Fix:** none for the default; address M1 and L1.

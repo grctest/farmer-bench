@@ -1,71 +1,87 @@
-# Verification — corn → soybean rotation seam
+# Verification
 
-## Read (docs first)
+Re-derived on 2026-12-29 from the current `src/`, `lat.md/` and `tests/` tree.
+**No runtime probe was run.** No test command, full check chain or live model
+provider was invoked.
 
-- All focused non-test design docs under `lat.md/`: `lat.md/crops.md` (crop entity
-  contract, "Yield and harvest", "Crop quality and rotation memory", "Nutrients and
-  fertilizer"), `lat.md/land-water.md#Crop history and rotation`,
-  `lat.md/nutrient-herd-detail.md#Timing and retention`, `lat.md/lat.md`,
-  `lat.md/simulation.md#Phase clock`, and the implementation-map docs
-  `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`.
-- Root `README.md` and `CHANGELOG.md`.
-- Prompt `prompts/plan-prompt/crops-18-corn-soybean-rotation-seam.md` in full.
-- Prior report in the target folder (historical lead only), including RS-01/02/03.
-- Source (current): `engine/field-history.ts`, `engine/yield.ts`,
-  `engine/crop-nutrients.ts`, `engine/nutrient-demand.ts`, `engine/crop-quality.ts`,
-  `engine/crop-zones.ts`, `engine/crop-zone-commit.ts`,
-  `engine/crop-completion.ts`, `engine/crop-completion-harvest.ts`,
-  `engine/agronomy.ts`, `engine/observe-views.ts`, `engine/observe-alerts.ts`,
-  `engine/scheduler/index.ts`, `engine/clock.ts`, `engine/scoring.ts`,
-  `engine/state/invariants-extra.ts`, `tools/registry.ts`,
-  `tools/registry-types.ts`, `tools/registry/field-work.ts`,
-  `tools/registry/harvest-logistics.ts`, `tools/registry/observability.ts`,
-  `tools/registry-work-order-planting.ts`, `tools/registry-work-order-harvest.ts`,
-  `tools/registry-work-orders.ts`, `tools/schema-extras.ts`,
-  `tools/input-schema-fallbacks.ts`, `runner/tool-validation.ts`,
-  `runner/dispatcher.ts`, `catalog/data/crops/{corn,soybean,cover_mix}.json`.
+## Evidence classes
 
-## Configuration recorded for evidence
-
-| Parameter | Value |
+| Class | Use in this report |
 |---|---|
-| Seed | `3` (recorded persona; reference-profitable per committed artifact — not executed) |
-| Ruleset | `realism_v1` (`run-config.ts#DEFAULT_CONFIG.rulesetId`) |
-| Opening | canonical working farm, standard opening strip zones on every field |
-| Horizon | 365 days, 4 phases/day, 1,460 ticks |
+| `source-verified` | Every function, caller, schema and invariant claim below was read from current source. |
+| `committed-artifact` | Committed tests are cited as assertions, not executed. |
+| `runtime-probed` | Not used (no operator authorization). |
+| `historical` | Prompt notes / prior report only; not used to establish current status. |
 
-## Not done (operator constraints)
+## Design docs read first
 
-- No `bun test`, `npm test`, check chain, CI, or harness of any kind.
-- No fixed-seed dispatcher probe (no explicit authorization); **runtime behavior was
-  not re-probed**. All conclusions are source-derived; none claim runtime success.
-- No live model provider / LLM API.
-- No modification to source, tests, catalogs, config or `lat.md/`.
-- No persistent state was written outside the report folder.
+- `lat.md/crops.md` (and `#Crop quality and rotation memory`, `#Nutrients and fertilizer`)
+- `lat.md/land-water.md` (and `#Crop history and rotation`)
+- `lat.md/nutrient-herd-detail.md` (and `#Timing and retention`)
+- `lat.md/lat.md`
+- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`
+- `README.md`, `CHANGELOG.md`
 
-## Verification method
+`lat.md/tests/**`, `lat.md/.cache/**`, `plans/` and `deferred/` were not used.
 
-Start at `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
-`availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool`
-→ handler → engine mutation → scheduler/Night → observation → ledger/scoring →
-invariants. For every named helper in section 4 of the prompt, all callers were
-searched across `src/farmbench/`; a helper with no live caller was reported as dead
-(RS-C) rather than assumed implemented. Stage results use the seven gates
-E/R/X/F/O/S/P from the prompt.
+## Source symbol anchors (seam symbols)
 
-## Evidence-class register
+| Anchor | File | Exported | Occurrences in `src/` | Runtime caller? |
+|---|---|---|---|---|
+| `field-history.ts#withFieldHistory` | yes | yes | 14 | yes — crop-completion-harvest.ts L468, crop-operations, etc. |
+| `field-history.ts#rotationAcceptance` | yes | yes | 12 | yes — planting work order (whole-field only), crop-zones.ts L1660 |
+| `field-history.ts#plantingRotationQuality` | yes | yes | 5 | yes — registry-work-order-planting.ts L1598, L2173 |
+| `field-history.ts#withPlantingHistoryQuality` | yes | yes | 1 | **no production caller** (F-06) |
+| `yield.ts#continuousCornYieldFactor` | yes | yes | 2 | yes via `continuousCornFactorForHistory` → `harvestedYield` (whole-field only) |
+| `yield.ts#consecutiveCornSeasons` | yes | yes | 2 | yes via `continuousCornFactorForHistory` |
+| `yield.ts#harvestedYield` | yes | yes | 49 | yes — crop-completion-harvest.ts L902, observe-views.ts L4406 |
+| `crop-nutrients.ts#settleCropNutrientsAtHarvest` | yes | yes | 8 | yes — crop-completion-harvest.ts L908, crop-zone-commit.ts L857, crop-completion.ts L1577 |
+| `nutrient-demand.ts#cropNitrogenFixationFraction` | yes | yes | 11 | yes — crop-nutrients.ts L244; spatial grid-tick L1101 |
+| `crop-zones.ts#zoneHarvestYieldPerAcre` | yes | yes | 5 | yes — crop-zone-commit.ts L841/L852 (no rotation context) |
+| `crop-zones.ts#appendZoneHistory` | yes | yes | 2 | yes — crop-zones.ts L1554 (no per-crop-year dedupe) |
 
-| Class | Used for |
-|---|---|
-| source-verified | all current-code findings, arithmetic and control-flow claims |
-| committed-artifact | seed-3 profitability note in `CHANGELOG.md` (dated, not re-run) |
-| runtime-probed | none |
-| historical | prior report's RS-01/02/03, used only as leads |
+## Tool-surface verification
 
-## Result
+| Check | Result | Evidence class |
+|---|---|---|
+| `plant_field` registry entry exists once, domain `field_work`, phase `*`, no prerequisite | pass | source-verified (`registry/field-work.ts` L255, `registry.ts` L1092) |
+| `harvest_field` registry entry exists once, domain `field_work`, phase `*` | pass | source-verified (`field-work.ts` L655) |
+| Both are provider-visible and exported via `exportToolSchemas` | pass | source-verified (`registry.ts#providerVisibleTools` L1006, `exportToolSchemas` L1208) |
+| Dispatcher validates args against a closed Ajv schema (`additionalProperties: false`) | pass | source-verified (`runner/tool-validation.ts#validateToolArgs` L252-327) |
+| `plant_field` schema admits `rotationPolicy` / `strictPolicy` | **fail** | source-verified (F-02) |
+| `get_field_status` publishes `fieldHistory` (last 4) | pass | source-verified (`observability.ts` L1159) |
+| `get_nutrient_status` publishes soil N/P/K pools (field-level only) | partial | source-verified (F-04) |
+| `get_zone_detail` publishes per-zone soil pools | **fail** | source-verified (description claims soil; payload omits it) |
+| Zoned harvest settles through `applyZoneDECommit` / `settleZonedHarvest` | pass | source-verified (`scheduler/index.ts` L2660-2691) |
+| Opening field is zoned by default | pass | source-verified (`scenario.ts` L725-741) |
 
-Overall **Partially functional**. Technical support is present for history,
-establishment quality and the nutrient hand-off; the 5/10/15% continuous-corn ladder
-is bypassed on the default zoned path (RS-A, High) and the soybean legume credit is a
-flat catalog constant (RS-B, Medium), with four Low helper/schema/observability gaps.
-Economic viability is **not established** by this source-only audit.
+## Invariant verification
+
+| Invariant | Result | Evidence class |
+|---|---|---|
+| `fieldHistory` ≤ 4 and sorted, unique `yearIndex` | pass | source-verified (`invariants-extra.ts` L2619+) |
+| `zoneHistories` ≤ 4, sorted, unique `cropId:yearIndex` | pass for normal harvests; **violable** by `appendZoneHistory` repeat cuts (F-09) | source-verified |
+| Invalid `rotationAcceptance` year throws before mutation | pass | source-verified (`field-history.ts` L160-162) |
+| Soil pools non-negative and flux mass-balanced | pass | source-verified (`soil.ts#validateNutrientPools`, `assertNutrientMassBalance`) |
+| Legume credit is reconciled against a tracked fixed-N source | **fail** | source-verified (F-03) |
+
+## Runtime probe status
+
+- Fixed-seed dispatcher run: **not performed** (no operator authorization).
+- 365-day terminal-state check: **not performed**.
+- Because of that, no `runtime-probed` claim is made about:
+  - continuous-corn penalty actually firing in a canonical run;
+  - the legume credit actually persisting and raising the next corn's yield;
+  - NAV / scoring including the relevant assets and liabilities;
+  - harness survival across a year boundary.
+
+## Summary
+
+- Seam anchors checked: 11; missing: 0; production-orphaned: 1
+  (`withPlantingHistoryQuality`).
+- High findings: 2 (F-01 zoned continuous-corn bypass; F-02 unreachable strict
+  rotation gate).
+- Medium findings: 3 (F-03 minted legume credit; F-04 hidden zoned nutrient
+  state; F-05 zoned planting rotation telemetry).
+- Low findings: 5 (F-06–F-10).
+- Overall verdict: **Partially functional**; economic result not re-probed.

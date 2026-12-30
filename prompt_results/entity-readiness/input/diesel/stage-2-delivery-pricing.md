@@ -1,53 +1,47 @@
 # Stage 2 — Delivery pricing
 
-Question: do `fuelBulkDiscountRate` and `fuelDeliveryCostCents` apply only to
-delivered volume, and can they reduce the price below the published floor?
+Bulk tiers and the delivery fee must price delivered volume only, and the result must not fall below the published floor or throw on a reachable shortfall.
 
-## Gate assessment
+## Verdict
 
-| Gate | Result | Basis |
-|---|---|---|
-| E — Exposed | Pass | `refuel` with no `machineId` is the next-morning yard-delivery path. |
-| R — Reachable | Pass | 10,000,000c opening cash, 2,000 L yard cap, summer clean opening lot. |
-| X — Executed | Pass | `scheduleFuelDelivery` posts one cash expense and stamps one scheduled delivery with a unique id. |
-| F — Effective | Pass for delivered litres; **partial overall** | Floor and tiers are volume-bound; the shortfall leg can throw (D-02) and the catalog fee leg is advisory (D-09). |
-| O — Observable | Pass | Tool result discloses `costCents`, `discountRate`, `discountCents`, `quotedDeliveryCents`, `delivery`; `get_observation` publishes tiers/fee. |
-| S — Settled | Pass | One `prepaid_expenses`/`cash` posting at order; one `inventory`/`prepaid_expenses` posting at arrival. |
-| P — Repeatable | Pass | Unique `FUEL-`/`FUEL-LOT-` ids; lot existence guard prevents double-credit. |
+**Partially functional (source-verified).** The yard-delivery path applies the tier to the delivered volume and floors the per-litre base at 120 c/L inside `fuelDeliveryCostCents`. Two defects undermine the contract: a fractional shortfall reaches an integer-only cost helper and throws a harness error (D-02); tankless/TMR burn is also priced through the delivered-price helper, so non-delivered operating burn carries the 15 c/L fee and tier (D-04). Catalog fee/tier duplication remains (D-07).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Tiers are 1,000 L→5%, 500 L→2%, first-match/no stacking | `src/farmbench/engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS:16-19`, `#fuelBulkDiscountRate:27-35` | source-verified |
-| Delivered cents = `litres × max(120, quote) + 15`, minus the tier discount | `fuel-pricing.ts#fuelDeliveryCostCents:42-55` | source-verified |
-| Floor is `Math.max(DIESEL_PRICE_CENTS_PER_L, dieselCentsPerL)`; sub-floor quote clamped | `fuel-pricing.ts:52`; `tests/fuel-pricing.test.ts:23-29` | source-verified + committed-artifact |
-| Yard restock rejects over-yard-capacity with `TANK_CAPACITY` | `tools/registry/machinery-logistics.ts#orderYardFuel:1343-1363` | source-verified |
-| One cash expense at order: `prepaid_expenses` debit / `cash` credit | `machinery-logistics.ts#scheduleFuelDelivery:1273-1285` | source-verified |
-| Unique lot and delivery ids; one scheduled `fuel_delivery` item | `machinery-logistics.ts:1265-1272`, `:1294-1308` | source-verified |
-| Arrival adds litres once under the unique lot id; skips if already present | `engine/machinery-system.ts#deliverDueFuel:1125-1207` (guard `:1149-1155`) | source-verified |
-| Arrival is a Morning system pass | `machinery-system.ts#createMachinerySystem:264-268` (and internal `phase !== 'morning'` guard at `:1127`) | source-verified |
-| Fractional `litres` throws `RangeError` in the pricing helper | `fuel-pricing.ts:46-48` (`Number.isSafeInteger`) | source-verified |
-| Test pins `fuelDeliveryCostCents(1000) === 128_250` | `tests/fuel-pricing.test.ts:16-21` | committed-artifact |
-| Prior audit recorded volume-only tiers and floor as live | prior `findings-and-fixes.md` | historical |
+| Check | Result | Evidence class | Exact source | Notes |
+| --- | --- | --- | --- | --- |
+| Non-stacking tiers (500 L → 2%, 1,000 L → 5%) | pass | source-verified | `src/farmbench/engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS`, `#fuelBulkDiscountRate` | Highest matching tier returned; `litres` must be finite and non-negative. |
+| Tier applies to delivered volume in `refuel` yard order | pass | source-verified | `src/farmbench/tools/registry/machinery-logistics.ts#orderYardFuel`, `#scheduleFuelDelivery` | Full yard restock passes `litres`; a machine shortfall passes `shortfall` (not total tank fill). |
+| Delivery fee and discount computed on total delivered cost | pass | source-verified | `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents` | `gross = litres × (base + 15)`, minus `round(gross × tier)`. At 1,000 L: 128,250 c (128.25 c/L); at 500 L: 66,150 c (132.30 c/L). |
+| No price below the published floor | partial | source-verified | `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents` | Floors the per-litre base at the code constant `DIESEL_PRICE_CENTS_PER_L` (120), not the catalog base; effective delivered prices remain above 120 under the current tiers. Pump and burn paths do not use this floor. |
+| Fractional delivered volume handled | fail | source-verified | `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents`; `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` | `fuelDeliveryCostCents` requires a safe integer `litres`, but `space = capacity - tankBefore` (tank values are 2-decimal) gives `fill`/`shortfall` fractions. With an empty yard and 199.5/200 L tank, a refuel of 10 L produces shortfall 0.5 → `RangeError` → `HARNESS_ERROR`. (D-02) |
+| Pump path integer cents | fail | source-verified | `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` (pump branch) | `costCents = fill × (quote + 20)` is not rounded; a fractional `fill` can produce fractional cents passed to `postLedgerEntry`. Same root cause as D-02. |
+| Burn uses undelivered price | fail | source-verified | `src/farmbench/engine/machinery.ts#deliveredFuelPriceCentsPerL`, `#fuelConsumptionPosting`; `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts` | Tankless machine burn multiplies `burnLitres` by `deliveredFuelPriceCentsPerL(burnLitres, quote)`; that adds 15 c/L and applies the bulk tier to per-operation litres. (D-04) |
+| Delivery is a one-time prepaid → inventory conversion | pass | source-verified | `src/farmbench/tools/registry/machinery-logistics.ts#scheduleFuelDelivery`; `src/farmbench/engine/machinery-system.ts#deliverDueFuel` | `scheduleFuelDelivery` posts `prepaid_expenses` vs `cash` and schedules a unique `fuel_delivery`; `deliverDueFuel` posts `inventory` vs `prepaid_expenses`, mints the lot once (duplicate-lot guard), and removes the scheduled row. |
+| Alternative delivery path obeys the yard cap and grade | fail | source-verified | `src/farmbench/tools/registry/inputs.ts` (`order_input`); `src/farmbench/engine/input-market.ts#placeInputOrder`, `#deliverDueInputOrders` | Catalog supplier bulk discounts are applied, but no delivery fee and no 2,000 L cap are applied (fuel stock cap is 50,000 L), and the lot carries no `fuelGrade`. (D-05) |
 
-## Complete trace
+## Operational trace
 
-- **Public tool:** `refuel` (`tools/registry/machinery-logistics.ts:796-804`), yard branch when `machineId` is empty (`:857-864`).
-- **Handler:** `orderYardFuel` (`:1323-1398`) validates horizon and yard cap, calls `fuelDeliveryCostCents` (`:1364`), then `scheduleFuelDelivery` (`:1376-1381`). Machine shortfall branch calls `fuelDeliveryCostCents` at `:1013`.
-- **Mutation:** one scheduled item (`kind: 'fuel_delivery'`, `productId: 'diesel'`, `quantity: litres`, `inventoryLotId: lotId`) and one ledger posting; cash reduced by `costCents` (`:1290-1293`).
-- **Night / Morning caller:** `createMachinerySystem.run` → `deliverDueFuel` (`machinery-system.ts:268`, `:1125`), which posts `inventory` debit / `prepaid_expenses` credit and stamps one summer-grade diesel lot (`:1156-1191`) plus a `FUEL_DELIVERED` notice (`:1193-1203`).
-- **Observation:** `refuel` result carries `costCents`, `discountRate`, `discountCents`, `delivery`, `quotedDeliveryCents`, `yardCapacityL`; `get_observation.fuel` publishes `bulkTiers` and `deliveryFeeCentsPerL` (`observe.ts:293-301`); `pendingFuelLitres` is visible through the refuel result and observation of scheduled items (`observe.ts:342`).
-- **Ledger effect:** at order — `prepaid_expenses` debit, `cash` credit (`machinery-logistics.ts:1278-1284`); at arrival — `inventory` debit, `prepaid_expenses` credit (`machinery-system.ts:1156-1173`). Both balanced through `engine/ledger.ts#postLedgerEntry`.
-- **Exact authority symbols:** `fuel-pricing.ts#fuelBulkDiscountRate`, `#fuelDeliveryCostCents`, `machinery-logistics.ts#scheduleFuelDelivery`, `#orderYardFuel`, `machinery-system.ts#deliverDueFuel`.
+| Layer | Source symbol / record |
+| --- | --- |
+| Public tool | `refuel` (`machineId` absent = yard delivery; `machineId` present + shortfall = yard draw plus next-morning delivery); `order_input` alternative |
+| Handler | `refuelToolEntry.invoke` → `orderYardFuel` / `scheduleFuelDelivery` / `refuelTank`; `order_input` → `placeInputOrder` |
+| Mutation | `scheduled` `fuel_delivery` with `amountCents`, `quantity`, `inventoryLotId`, `dueYearIndex`, `dueDay`; `inventory` diesel lot; `ledger`; `finance.cashCents` |
+| Tick / Night caller | `createMachinerySystem` calls `deliverDueFuel` each tick (morning only) in the `machinery` slot; `createSupplyShockSystem` runs `revalidateSupplyShockExposure` in the `supplyShocks` slot |
+| Observation | `get_observation.fuel.pendingDeliveries`, `bulkTiers`, `deliveryFeeCentsPerL`, `quoteCentsPerL`; `structures` shows `fuel_tank` condition/capacity in `TANK_CAPACITY` refusals |
+| Ledger effect | Order: debit `prepaid_expenses`, credit `cash`; receipt: debit `inventory`, credit `prepaid_expenses`; machine yard draw: debit `fuel_expense`, credit `inventory`; pump: debit `fuel_expense`, credit `cash` |
+| Exact symbols | `src/farmbench/engine/fuel-pricing.ts#fuelBulkDiscountRate`, `#fuelDeliveryCostCents`, `#FUEL_BULK_DISCOUNT_TIERS`, `#FUEL_DELIVERY_FEE_CENTS_PER_L`; `src/farmbench/engine/machinery.ts#deliveredFuelPriceCentsPerL`, `#dieselQuoteCentsPerL`; `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`, `#orderYardFuel`, `#scheduleFuelDelivery` |
+| Evidence class | source-verified |
 
-## Findings touching this stage
+## Gate decision
 
-- **D-02 (High):** the yard shortfall leg passes a possibly-fractional `shortfall` into `fuelDeliveryCostCents` (`machinery-logistics.ts:995`, `:1013`). The helper requires a safe integer (`fuel-pricing.ts:46-48`) and throws a `RangeError`, which the dispatcher classifies as a harness error. Tank levels are rounded to 2 decimals (`:954`, `:1063-1065`), so `space`, `fill`, `fromYard` and `shortfall` can be fractional after any burn. Exact fix and regression scenarios in `findings-and-fixes.md`.
-- **D-09 (Low):** the catalog's `quote_adjustments` are parsed but never consumed; the 15c/20c fees are engine constants.
+- **Executed:** a yard delivery posts exactly one prepaid cash expense and adds litres once under a unique `inventoryLotId`.
+- **Effective:** the tier/fee composition is live for delivery; not effective for burn (D-04) or the alternative order path (D-05).
+- **Settled:** scheduled delivery and inventory conversion reconcile at cost; NAV carries inventory at book value.
 
-## Resolved since prior audit
+## Findings tied to this stage
 
-Volume-only tiers, sub-floor clamping, one-time posting with a unique lot id, and
-non-destructive `TANK_CAPACITY` refusals on the yard path are all live and were
-checked against the current source, not re-reported as open.
+- **D-02** (High) — fractional shortfall throws `HARNESS_ERROR`; pump cost not rounded.
+- **D-04** (High) — burn priced with delivery fee and bulk tier.
+- **D-07** (Medium) — catalog delivery fee and tier bands are not read by the refuel path.
+- **D-05** (High) — `order_input` diesel delivery bypasses the yard cap, fee and grade.

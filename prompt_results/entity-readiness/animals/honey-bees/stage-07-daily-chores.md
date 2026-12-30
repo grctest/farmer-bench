@@ -1,34 +1,29 @@
-# Stage 7 - Daily chores: best and worst
+# Stage 7 — Daily chores (best and worst)
 
-**Verdict: partial.** Every bee chore is dispatched through one `manage_bees` tool, is worker-availability-gated, is capped at 8 direct-charge chores per colony-phase with a priced overtime path, and mutates persisted colony state. But no chore ever binds a qualified worker or records hours against one (HB-01), most chores post no wage at all, and the `sell_honey`/`sell`/`trade` actions the wrapper recognises have no handler (HB-05).
+**Verdict: Partially functional.**
+
+Evidence class: `source-verified` only.
 
 ## Evidence matrix
 
-| Seam | Exact source symbol | Evidence class | Result |
+| Gate | Evidence | Source symbol | Class |
 |---|---|---|---|
-| Chore router | `registry-livestock-bees.ts#manageBees` / `manageBeesCore` | source-verified | 20+ actions route to distinct handlers
-| Direct-charge set | `registry-livestock-bees.ts#DIRECT_CHARGE_CHORE_ACTIONS` (place, feed, water, treat, requeen, split, reposition, harvest, clean_storage, ventilate_storage) | source-verified | these record `choreCount`
-| Phase cap | `apiary-gates.ts#APIARY_CHORE_PHASE_CAP:8`; `registry-livestock-bees.ts#withApiaryChoreCount` | source-verified | 9th chore posts `apiaryChoreOvertimeCost` (900¢ = 0.5 h × 1,800¢) once per colony-phase key, `CHORE_CAP_EXCEEDED` notice
-| Worker gate | `src/farmbench/engine/labor-system.ts#beeChoreWorkerAvailable` | source-verified | owner-only farm: owner fatigue <90; with crew: any worker available for the chore hours
-| Worker binding | none - no `planChore`/`recordOperatorHoursWorked` call in any bee handler | source-verified | hours are never reserved or recorded (HB-01)
-| Wage posting | only harvest posts `apiaryExtractionLabour` (labour/cash); feed/water/treat/requeen/split post supplies only | source-verified | "charges wages once" is not met for most chores
-| Chore hours table | `labor-system.ts#BEE_CHORE_HOURS` (place 1, feed 1, water 0.5, treat 2, requeen 1, split 2, reposition 2, harvest 4, extraction 3, clean_storage 1) | source-verified | published, used only for availability/extraction pricing
-| Blocked chore recovery | `beeChoreBlocked` returns `WORKER_UNAVAILABLE` with `enablingTool:'rest_worker'` and employed ids | source-verified | specific, non-destructive
-| Chore economy | `manageBeesWater` (utilities), `manageBeesPlace`/`manageBeesReposition` (professional_fees, caller rate), `manageBeesCleanStorage` (storage 1,200¢), harvest (labour)
-| Dead sale actions | `src/farmbench/tools/livestock/apiary.ts:29-36` intercepts `sell_honey`/`sell`/`trade`, then `manageBeesCore` returns `VALIDATION_ERROR` (HB-05) | source-verified | no state change
+| Exposed | `manage_bees` exposes `feed`, `water`, `treat`, `requeen`, `split`, `place`, `reposition`, `harvest`, `clean_storage`, `dispose_colony`, `sell_hive`, `plan_move`, `stand_upkeep` | `apiary.ts`, `registry-livestock-bees.ts`, `registry-apiary-upkeep.ts` | source-verified |
+| Reachable | Every chorus handler first calls `beeChoreBlocked(state, chore, colonyId)`, blocking with `WORKER_UNAVAILABLE` when no fit owner/worker is available | `beeChoreBlocked`, `labor-system.ts#beeChoreWorkerAvailable` | source-verified |
+| Executed | Chores mutate persisted `state.apiary[]` (syrup, water, mite treatment, queen status, split records) and post a ledger entry per action | `registry-livestock-bees-actions.ts`, `registry-apiary-harvest.ts` | source-verified |
+| Executed | Direct-charge counter: `withApiaryChoreCount` stamps `chorePhaseKey`/`choreCount`, caps at `APIARY_CHORE_PHASE_CAP` (8), then posts one-keyed overtime (professional_fees/cash) and a `CHORE_CAP_EXCEEDED` notice | `registry-livestock-bees.ts#withApiaryChoreCount` | source-verified |
+| Effective (gap) | Chores do **not** create a scheduler work order, reserve worker hours, or decrement availability. `beeChoreWorkerAvailable` only checks that some worker could take `BEE_CHORE_HOURS[chore]`; the same worker remains available for unlimited subsequent chores | `labor-system.ts#beeChoreWorkerAvailable`, `registry-livestock-bees.ts` (no `workOrders` write) | source-verified |
+| Effective | Harvest charges real extraction labour via `apiaryExtractionLabour` (state/owner wage), `harvestApiaryHoney` once per apiary day and calls `beeChoreBlocked` | `registry-apiary-harvest.ts#harvestApiaryHoney` | source-verified |
+| Observable | Blocked chore returns `WORKER_UNAVAILABLE` with `enablingTool: rest_worker` and applicable `workerIds`; chore count published via `get_apiary_quality` | `beeChoreBlocked`, `foundation.ts#apiaryQuality` | source-verified |
+| Settled | Wages: harvest posts labour/cash once; extra chores past cap post overtime once-keyed. Feed/treat/requeen/split post product cost once | handlers | source-verified |
+| Durable | `chorePhaseKey`/`choreCount` persist on the colony record; `APIARY_CHORE_PHASE_CAP` per colony/phase | `invariants-livestock.ts` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Tool/schema.** `manage_bees` (order 82, M/A/E), `get_bee_treatment_guard` (order 41, `*`).
-- **Handler.** `manageBees` wraps `manageBeesCore`; the chore counter is applied to the result, the chosen colony defaults to `apiary[0]` when `colonyId` is absent.
-- **Engine mutation.** Colony health/water/honey/queen/mite/reserve fields plus `chorePhaseKey`/`choreCount`.
-- **Scheduler/Night caller.** No scheduler work order is created for any chore; the Night apiary system settles the consequences.
-- **Persisted state/invariants.** `choreCount` non-negative safe integer, `chorePhaseKey` string (`invariants-livestock.ts:712-715`).
-- **Observation.** `manage_bees inspect` returns condition plus the live `apiaryObservationProjection`; `get_apiary_quality` publishes `choreCount`/`choreCapacityBound`/`directChargeChores`.
-- **Ledger/NAV.** Per-action postings above; colony value moves with health.
+`manage_bees` → `manageBees` → `manageBeesCore` → per-action handler → `beeChoreBlocked` (availability only) → state mutation + ledger → `withApiaryChoreCount` (phase counter, cap, overtime).
 
-## Stage findings
+## Findings
 
-- **HB-01 (Medium, preserved):** chores are availability-checked but never bound or recorded against a worker; extraction wages use the roster average without charging a worker's hours.
-- **HB-05 (Low):** recognised sale actions have no handler.
-- **HB-13 (Low):** `stand_upkeep` stamps `waterCheckPassed:true` and +1 health for a fee with no actual water check or worker gate.
+- **F-01 (High, HB-01 — still open):** bee chores are "direct-charge": they check that an owner or hired hand exists at the instant of the call but never bind a qualified worker, queue an assignment, or consume worker hours. A single available worker therefore supports unlimited same-phase chores across colonies (each capped independently at 8) with no scheduler contention, and `rest_worker` recovery is not required. This fails the stage gate "each chore binds capacity / binds a qualified resource". The same pattern is used by harvest's `beeChoreBlocked` check.
+- **F-05 (Medium, HB-03):** capability failures mostly return `VALIDATION_ERROR` rather than dedicated apiary codes.
+- Blocked chores are not charged and leave state untouched (`result.state === state` short-circuits the chore counter), so a blocked chore is recoverable rather than paid and forgotten.

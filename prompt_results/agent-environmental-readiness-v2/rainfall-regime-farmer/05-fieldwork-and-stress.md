@@ -1,65 +1,53 @@
 # Stage 5 — Fieldwork and stress effects
 
-**Question.** Do rain-driven trafficability and crop water stress change real
-daily decisions, not just notices?
+## Scope
 
-**Evidence.** Source-verified; runtime not re-probed.
+Rain-driven trafficability and crop water stress change real daily decisions.
 
-## Intended design
+## What works (`source-verified`, `runtime-probed`)
 
-`lat.md/weather.md#Work windows` defines `workWindowForDay`, `assessWorkWindow`
-and codes `LIGHTNING_WINDOW`/`SMOKE_RESTRICTED`/`TRAFFICABILITY`/`OK`; spray,
-harvest and outdoor verdicts all respect trafficability, and field-work tools
-refuse a closed window with `WORK_WINDOW_CLOSED`. `lat.md/weather.md#Field
-weather` says `settleFieldWeatherAndSoil` is the field-level bridge between
-regional weather and soil water, with `updateSoilWithFlux` the sole writer of
-tile drainage. `lat.md/crops.md#Crop development` says GDD accrues only while
-the seedbed is trafficable and daily quality is a geometric stress product.
+- `agronomy-field-weather.ts#settleFieldWeatherAndSoil` resolves local weather
+  (`weatherForField`) and applies precipitation and `et0` at quarter-day scale
+  to `soil.ts#updateSoilWithFlux` (with flood/drainage/tile terms).
+- `soil.ts#isTrafficable` / `soilTrafficabilityReason` gate work on:
+  - `temperatureC < 2` → `'frozen'`
+  - plant-available water fraction ≥ `TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION`
+    (0.85) or WFPS ≥ `TRAFFICABILITY_MAX_WFPS` (0.75) → `'saturated'`
+- `agronomy.ts` recomputes `trafficable` per tick from `isTrafficable`, and
+  `get_field_status` exposes `trafficable`, `trafficabilityReason`,
+  `waterFilledPoreSpace`, `soilWaterMm`.
+- Work windows (`work-windows.ts#assessWorkWindow`) combine trafficability,
+  smoke and lightning; `get_observation.weather.workWindow` and
+  `workWindowForecast` expose the verdicts; `manage_work_windows` reads them.
+- Water stress: `soilWeatherFlux.waterFlux.evapotranspirationMm` feeds
+  `agronomy.ts#etWaterQualityFactor` →
+  `yield.ts#etDeficitYieldFactor` (`1 - Ky * (1 - ETa/ETm)`), for which
+  `WATER_STRESS_KY` and `waterStressStageFor` are in `yield.ts`.
+  `get_field_status` exposes `waterStressKy` and `waterStressKyStageFallback`.
 
-## What works (source-verified)
+## What is broken or missing
 
-- `weather.ts#assessWorkWindow` / `work-window.ts` verdicts are published in the
-  weather view (`observe-views.ts` 2319–2329) and per field (`3731–3734`), with
-  `enablingTool: window.spray.enablingTool ?? 'manage_work_windows'`. Field spray
-  carries tomorrow's `forecastBand` beside the verdict (3740–3752).
-- `isTrafficable` has two gates — frozen ground below 2 °C and a ~95%
-  field-capacity wet threshold (`lat.md/weather.md#Work windows`). GDD accrual
-  is gated on trafficability (`agronomy.ts` 1459).
-- Rain reaches soil: `settleFieldWeatherAndSoil` (agronomy.ts 1354–1365) divides
-  precipitation and et0 into quarter-day flux, `soil.ts#updateSoilWithFlux`
-  writes tile drainage, and pond depth / drainage notices are produced.
-- Water stress is live, not cosmetic: `agronomy.ts#etWaterQualityFactor` (182)
-  and `etDeficitYieldFactor` (166, used at 246–252 and 1946) price stage-specific
-  ET deficits through `yield.ts#WATER_STRESS_KY` (199) and
-  `yield.ts#etDeficitYieldFactor` (312). The legacy `waterStressFactor` is
-  advisory only.
-- Heat-dome uplift settles once in `weather.ts#resolveWeatherForDay` (2098–2121),
-  moving tMax/tMin/et0/rh by the persisted event magnitude.
+- **Low — rain-driven trafficability rarely binds.** A seed-1 loam soil-only
+  sweep (4 ticks/day, `updateSoilWithFlux`) produced 1 saturated tick out of
+  1,460; frozen ground ruled 360. The wet threshold (85% PAW / 75% WFPS) is
+  rarely reached. The project documentation says "~95% field-capacity wet
+  threshold", which does not match the constants. (F-10)
+- **Low — the observation has no forecast-driven saturation warning**: the
+  agent sees today's `trafficabilityByFieldId`, but not "forecast p90 rain will
+  close this field tomorrow". The 3-day `workWindowForecast` carries
+  smoke/lightning verdicts, not rain-driven saturation. (F-10)
+- **Not a wall, but a caveat — water stress needs a stand.** The Ky readout is
+  only attached to a field when `cropStand` exists; bare fields show
+  `soilWaterMm`/WFPS but no projected water-stress channel.
 
-## What is broken or missing for the agent
+## Fixes
 
-1. **Two drought predicates in the agronomy pass.**
-   `settleFieldWeatherAndSoil` receives the event-only `drought`
-   (`agronomy.ts` 1275–1279, passed at 1360), while the ET-potential line uses
-   `droughtForEt = droughtActiveForState(state, ...)` (1280, used at 1952),
-   which also counts a drought climate regime. A drought regime therefore
-   lifts ET potential but does not get the field-weather drought treatment.
-   → Finding **M5**.
-2. **The spray decision's forecast is today's realized band, not a forward
-   spell.** The field `forecastBand` beside the spray verdict is a one-day
-   band (observe-views.ts 3740–3752) and the public forecast omits band/streak
-   structure (**H4**) and is regime-blind (**H1**). An agent cannot reliably
-   schedule a multi-day spray window against an upcoming dry run.
-3. **Closed windows are actionable but the forecast that explains them is
-   split across two tools with different truth** (H1 vs the regime-aware
-   `forecastOutlook`), which can under- or over-state rain-driven closures.
-
-## Fix
-
-- Pass one drought predicate (or both explicitly named) into
-  `settleFieldWeatherAndSoil` so a drought regime applies the same rain/ET
-  treatment in settlement and stress — change the `drought:` argument at
-  `agronomy.ts#1360` to the shared predicate already computed at 1280.
-- Expose wet/dry streaks on the forward forecast rows (H4) and make
-  `get_weather_forecast` regime-aware (H1) so the spray/harvest verdict and its
-  published band describe the same day.
+- Reconcile the threshold vs documentation: either make `lat.md/weather.md`
+  state 85% PAW / 75% WFPS, or lower the gate if the rainfall lens needs
+  rain-driven trafficability.
+- Add a forecast-based trafficability warning to `workWindowForecast` using
+  `forecastWeatherWithConfidence(...).confidence.precipMm.p90` plus current
+  soil water.
+- Surface `waterStressKy` and the `etDeficitFactor` projection for the current
+  stand in `get_field_status` (already partly present — verify it renders on
+  the field row, not only on the observation detail).

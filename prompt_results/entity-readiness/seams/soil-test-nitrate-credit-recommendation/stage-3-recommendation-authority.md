@@ -1,34 +1,72 @@
 # Stage 3 — Recommendation authority
 
-**Stage verdict: Fail.** `authoritativeCreditedNRecommendation` is a shared *rate* helper, but it takes the soil-nitrate credit as a caller-supplied input, so it does not consume "the same credit" across paths. The advice path, the fertilizer-order path and the settlement path each compute a different credited amount for the same test, and no path checks whether the test has already been settled.
+**Gate under test.** `authoritativeCreditedNRecommendation` consumes the
+same credit, never a separate invented value.
 
-## Complete trace
+**Result: Partially functional (source-verified).**
 
-| Element | Source-verified detail |
-|---|---|
-| Public tool (advice) | `get_corn_mrtn_n_rate_band` (`src/farmbench/tools/registry/observe.ts:690`, order 18, phase `'*'`, `schemaWithExtraArgs` with `previousCropId`/`fieldId` at `:696-701`). |
-| Advice handler | `observe.ts:702-...`: picks the newest available test (`:759-767`), `nitrateCredit = soilTestNitrateCredit(test, clock, field.cropStand !== undefined)` (`:768-775`), `nitrateCreditLbAc = creditedKgHa × 0.892179` (`:776-777`, local `KG_HA_TO_LB_ACRE` at `:167`), then `authoritativeCreditedNRecommendation({...soilNitrateLbNPerAcre: nitrateCreditLbAc})` (`:789-798`). |
-| Public tool (order) | `fertilise_field` (`field-work.ts:589`, order 16) and the scheduler `operation:'fertilize'` branch (`scheduler.ts:371-372`), both → `createFertilizerWorkOrder` (`registry-work-orders.ts:1358`). |
-| Order handler credit | `registry-work-orders.ts:1608-1620`: newest available test, then `soilTestNitrateCredit(latest, clock, false)` — hardcoded non-growing. `:1621-1632`: `decayedNitrateCreditLbPerAcre = nitrateCreditDecay(kgHaToLbAc(measuredKgHa), ageDays, halfLifeDays)` with **`nitrateCreditDecay` default `halfLifeDays = 60`** (`nutrient-timing.ts:129-144`). `:1652-1660` calls `authoritativeCreditedNRecommendation` with `soilNitrateLbNPerAcre: decayedNitrateCreditLbPerAcre`. |
-| Mutation | Advice is read-only (`state` returned unchanged). The order creates a work order; it warns when the requested rate is below the credited rate (`:1662-1666`) but does not override the caller rate. |
-| Night caller | None on the advice path. The order is settled by the normal work-order completion path; settlement of the test is the Night chain of stage 2. |
-| Observation | `adjustmentsApplied: ['soil_test_nitrate']` and `creditKinds` on the MRTN tool (`:812-829`); the order echoes `corn_underfed` warnings and engine credited rate. |
-| Ledger effect | Advice: none. Order: inventory reservation + work-order postings on activation/settlement (out of scope for credit authority). |
-| Exact symbols | `nutrient-recommendations.ts#authoritativeCreditedNRecommendation` (`:463-483`), `#cornNitrogenRecommendation` (`:579-731`, soil nitrate netted at `:627,:633,:647-664`), `soil-test.ts#soilTestNitrateCredit` (`:485-526`), `nutrient-timing.ts#nitrateCreditDecay` (`:129-144`). |
-| Evidence class | **source-verified**. |
+- Exposed — yes: `get_corn_mrtn_n_rate_band` is registered
+  (`observe.ts:761`) and `fertilise_field` returns the credited
+  recommendation for corn.
+- Reachable — yes: the read accepts `field_id` and resolves the latest
+  available test.
+- Executed — n/a: the read is advisory; the fertiliser order echoes the
+  recommendation and a `corn_underfed` warning.
+- Effective — **no**: the two consumers of the same test compute the
+  freshness factor with two different rules (STN-02).
+- Observable — yes: `nitrateCredit`, `creditedRecommendation`,
+  `creditKinds` and `adjustmentsApplied` are returned.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol | Finding | Gate |
-|---|---|---|---|---|
-| Both paths call the shared rate helper | source-verified | `observe.ts:789`, `registry-work-orders.ts:1652` → `authoritativeCreditedNRecommendation:463-483` | none | Effective |
-| Rate helper consumes a caller-supplied credit | source-verified | input type `Parameters<typeof cornNitrogenRecommendation>[0]` includes `soilNitrateLbNPerAcre` (`:586`); netted at `:627-633` | F-03 | Recommendation authority |
-| Advice uses weighted credit, growth-gated, 30-day | source-verified | `observe.ts:771-777` → `soilTestNitrateCredit:516-518` | F-03 | Recommendation authority |
-| Order uses raw measured value, no growth gate, 60-day decay | source-verified | `registry-work-orders.ts:1620` (`false`), `:1621-1632` (`measuredKgHa`, 60-day default) | F-03 | Recommendation authority |
-| Same test yields materially different credit | source-verified (arithmetic) | at age 30 d on a growing field: advice `0.5×measured`, order `0.5^(30/60)=0.707×measured` | F-03 | Recommendation authority |
-| Neither path checks `nitrateCreditSettlement` | source-verified | no guard at `soilTestNitrateCredit:485-526` or in either consumer | F-02 | Effective |
-| No-double-count rule protects only the *soybean embedded* credit | source-verified | `cornNitrogenRecommendation:643-650` (subtracts embedded 40 lb only); nothing analogous for a settled soil test | F-02 | Recommendation authority |
+| Check | Evidence class | Source |
+|---|---|---|
+| Advice credit uses `soilTestNitrateCredit(latest, clock, field.cropStand !== undefined)` | source-verified | `src/farmbench/tools/registry/observe.ts:839-848` |
+| Advice feeds that credit into `authoritativeCreditedNRecommendation` | source-verified | `observe.ts:860-868` |
+| Order builder calls `soilTestNitrateCredit(latest, clock, false)` then always decays | source-verified | `src/farmbench/tools/registry-work-orders.ts:1667-1681` |
+| Order builder feeds the decayed value into the same authority | source-verified | `registry-work-orders.ts:1701-1710` |
+| `nitrateCreditDecay` uses the same 30-day half-life | source-verified | `src/farmbench/engine/nutrient-timing.ts:129-144` |
+| Credit subtraction is floored at zero (no inflation) | source-verified | `src/farmbench/engine/nutrient-recommendations.ts:579-670` (`cornNitrogenRecommendation`), `:463-484` (`authoritativeCreditedNRecommendation`) |
+| Same authority used by both consumers | source-verified | `nutrient-recommendations.ts:463` (6 occurrences in `src/`: 2 callers + declaration + type reference) |
+| Settlement uses the `cropStand !== undefined` predicate | source-verified | `src/farmbench/engine/soil-test.ts:551-556` |
+| `soil_test` result read uses the same predicate | source-verified | `field-work.ts:1308-1315`; `observe.ts:1023-1028` |
 
-## Assessment
+## Divergence table (STN-02)
 
-The shared helper correctly centralises the MRTN band, credit kinds and the "do not subtract the embedded soybean credit twice" rule (`:643-650`). It does **not** centralise the nitrate credit: that value is an input, and the two producers of the input disagree. On a growing field a 30-day-old test reduces the advised rate by roughly half the measured nitrate, but the fertilizer order is told the credit is ~70% of the measured value — a ~41% relative discrepancy that changes the authoritative rate the agent acts on. Because neither producer checks the settlement stamp, the credit survives into the recommendation after it has already been applied to the soil pool. This is the seam's central failure and is why the stage is scored Fail.
+| Consumer | Freshness on bare ground | Freshness with a standing crop |
+|---|---|---|
+| `get_corn_mrtn_n_rate_band` (`observe.ts:839`) | `1` (no decay for any age) | `0.5 ** (age / 30)` |
+| `settleSoilTestNitrateCredits` (`soil-test.ts:551`) | `1` | `0.5 ** (age / 30)` |
+| `createFertilizerWorkOrder` (`registry-work-orders.ts:1667-1681`) | `0.5 ** (age / 30)` | `0.5 ** (age / 30)` |
+| `soil_test` response credit (`field-work.ts:1308`) | `1` | `0.5 ** (age / 30)` |
+
+On bare ground — the pre-plant window in which the N rate is chosen — the
+advice reports an undecayed credit and the order warns with a decayed
+credit from the same record.
+
+## End-to-end trace
+
+| Leg | Detail |
+|---|---|
+| Public tool | `get_corn_mrtn_n_rate_band` (`observe.ts:761`, order 18, domain `observe`); `fertilise_field` (`field-work.ts:598`, order 16) |
+| Handler | `observeToolEntries` → `get_corn_mrtn_n_rate_band` invoke (`observe.ts:778`); `createFertilizerWorkOrder` (`registry-work-orders.ts:1407`) |
+| Mutation | none (read-only advice). The order only adds `cornWarnings` / `creditedNRecommendation` |
+| Night caller | none |
+| Observation | `nitrateCredit` (`measuredKgHa`, `freshnessFactor`, `creditedKgHa`, `ageDays`, `halfLifeDays`, `lbPerAcre`, `activeGrowingConditions`), `creditedRecommendation`, `creditKinds`, `adjustmentsApplied` |
+| Ledger effect | none |
+| Exact source symbols | `authoritativeCreditedNRecommendation` (`nutrient-recommendations.ts:463`), `cornNitrogenRecommendation` (`:579`), `soilTestNitrateCredit` (`soil-test.ts:490`), `nitrateCreditDecay` (`nutrient-timing.ts:129`) |
+| Evidence class | source-verified (all rows) |
+
+## Notes
+
+- `authoritativeCreditedNRecommendation` itself is a thin wrapper around
+  `cornNitrogenRecommendation`; it does not inflate the credit and floors
+  the recommended rate at zero. The defect is upstream: the two callers
+  hand it different credit values for the same test.
+- The recommended rate is advisory: `createFertilizerWorkOrder` keeps the
+  caller/prescription rate and only emits a `corn_underfed` warning when the
+  requested rate is below the credited rate (stage 4).
+
+## Findings surfaced in this stage
+
+- STN-02 (High) — one test yields two different freshness-weighted credits.

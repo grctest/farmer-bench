@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import type { EventsCatalog } from '../../../src/farmbench/catalog/schemas.ts';
+import { majorFloodDurationTicks } from '../../../src/farmbench/engine/calibrated-weather.ts';
 import {
   INSPECTION_FINE_CENTS,
   recordSprayStopBreachViolations,
@@ -9,9 +10,11 @@ import {
 import {
   createEventSystem,
   eventSeverityMagnitude,
+  floodLiveBandForState,
   isEventActive,
 } from '../../../src/farmbench/engine/events.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { saturationWaterMm } from '../../../src/farmbench/engine/soil.ts';
 import type {
   EventState,
   NoticeState,
@@ -76,7 +79,7 @@ describe('event and cycle integration', () => {
     expect(eventSeverityMagnitude({ severity: 'low' })).toBeCloseTo(0.4);
     expect(
       eventSeverityMagnitude({ severity: 'high', compoundFactor: 2 }),
-    ).toBe(1);
+    ).toBe(2);
   });
 
   test('spray-stop breaches are priced and deduped per field and day', () => {
@@ -206,30 +209,77 @@ describe('event and cycle integration', () => {
     };
     const system = createEventSystem(floodCatalog);
     const initial = buildStartingState(catalog);
+    const saturatedFields = initial.fields.map((field) => ({
+      ...field,
+      rainMmLast48h: 100,
+      soil: { ...field.soil, waterMm: saturationWaterMm(field.soil) },
+    }));
+    const base = { ...initial, fields: saturatedFields };
+    let floodDay = 0;
+    for (let day = 1; day <= 365; day += 1) {
+      if (
+        floodLiveBandForState({
+          state: base,
+          seed: 'flood-hook',
+          yearIndex: 0,
+          day,
+        }).exceed
+      ) {
+        floodDay = day;
+        break;
+      }
+    }
+    expect(floodDay).toBeGreaterThan(0);
+    const startTick = (floodDay - 1) * 4 + 3;
     const state = {
-      ...initial,
+      ...base,
       clock: {
         ...initial.clock,
         yearIndex: 0,
-        day: 100,
+        day: floodDay,
         phase: 'night' as const,
-        ticks: 400,
+        ticks: startTick,
       },
     };
     const next = system.run(state, {
       completedClock: state.clock,
       seed: 'flood-hook',
     });
+    const floodEvent = next.events.find((event) => event.eventId === 'flood');
+    expect(floodEvent?.expiresAtTick).toBe(
+      startTick + majorFloodDurationTicks(4),
+    );
     expect(
       next.extendedSystems?.incidents?.some(
         (incident) => incident.kind === 'flood',
       ),
     ).toBe(true);
+    // Onset night opens the incident and alert but does not damage assets yet.
     expect(
       next.notices.some((notice) => notice.code === 'FLOOD_ASSET_DAMAGE'),
+    ).toBe(false);
+    expect(
+      next.machinery.machines.every(
+        (machine, index) =>
+          machine.condition ===
+          (initial.machinery.machines[index]?.condition ?? 0),
+      ),
+    ).toBe(true);
+    // A later night with the same open incident charges exposure.
+    const laterClock = {
+      ...state.clock,
+      phase: 'night' as const,
+      ticks: startTick + 4,
+    };
+    const later = system.run(
+      { ...next, clock: laterClock },
+      { completedClock: laterClock, seed: 'flood-hook' },
+    );
+    expect(
+      later.notices.some((notice) => notice.code === 'FLOOD_ASSET_DAMAGE'),
     ).toBe(true);
     expect(
-      next.machinery.machines.some(
+      later.machinery.machines.some(
         (machine, index) =>
           machine.condition <
           (initial.machinery.machines[index]?.condition ?? 0),
@@ -244,7 +294,7 @@ describe('event and cycle integration', () => {
       'compound_disaster_year',
     );
     expect(driven.runConfig?.activeDisasterCampaign?.campaignId).toBe(
-      'hail_replant_squeeze',
+      'wind_hail_flood_replant',
     );
   });
 });

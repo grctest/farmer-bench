@@ -1,40 +1,62 @@
-# Stage 12: Profit, invariants and repeatability
+# Stage 12 — Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable.** Evidence class: **source-verified** for structure; no fixed-seed dispatcher run was executed, so no runtime success is claimed.
+## Status
+
+**Partially functional.** Invariants and scoring include both trucks, the
+per-truck clocks are persisted independently, and the guard paths fail closed.
+The required fixed-seed 365-day with/without comparison was **not run**, and
+source arithmetic does not show the second truck paying for itself
+(SGT-F-07); economic viability is therefore **not established**.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Requirement | Public tool / action | Registration / availability predicate | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol (evidence class) |
+|---|---|---|---|---|---|---|---|---|---|
+| 365-day with/without reconciliation | `buy_machine` / `lease_machine` / `haul_load` / `sell_machine` | not run | — | — | — | — | — | — | **not runtime-probed** |
+| Kit identity, acquisition, pricing | see stage 1 | — | — | — | — | — | — | — | source-verified |
+| Per-truck hours/km/condition service clocks persist | `schedule_maintenance`, `repair_machine`, `get_machinery_status` | per-machine state fields; no per-year reset (except lay-up protection) | handlers | `engineHours`, `odometerKm`, `condition`, `lastServiceEngineHours`, `calibrationDays`, `repairResumeWorkOrderIds` are per machine | `applyMachineOdometer` every tick; `runScheduledMaintenance` at Night | invariants validate machine seams/ids/values; two ids allowed | status per machine | — | `engine/machinery.ts#machineHoursUntilService`, `engine/machinery-system.ts#applyMachineOdometer` (source-verified) |
+| Repeat second season independent clocks | — | same fields remain on the same machine across year boundary; lay-up protection year is `yearIndex + 1` | — | — | — | invariant hub is called at every validated tick and snapshot read | — | — | `engine/machinery-system.ts#applyMachineLayUp`, `engine/state/invariants.ts#assertStateInvariants` (source-verified) |
+| Guard paths fail safely | see stage 11 | — | — | — | — | — | — | — | source-verified |
+| Invariants include both assets | — | `assertStateInvariants` validates unique machine ids among the id collections, machine seams, and non-negative resale/purchase; `dispatcher.ts` calls it on post-invoke state | — | — | `runTick` at Night; `endPhase` validates on night close | `state.machinery.machines` all checked | — | — | `engine/state/invariants.ts#assertStateInvariants`, `runner/dispatcher.ts` line 1660 (source-verified) |
+| Scoring includes both assets and costs | — | `scoreFarmRun` machinery = sum of `machine.resaleValueCents`; forced liquidation `machinery: 0.75` haircut; equipment purchase/repair/lay-up post to cost accounts | — | — | — | — | — | `NavBreakdown.machinery` | `engine/scoring.ts#scoreFarmRun`, `#FORCED_LIQUIDATION_HAIRCUTS` (source-verified) |
+
+## Source-derived economics (no runtime probe)
+
+| Item | Value / basis | Source |
 |---|---|---|
-| Exposed | PASS | All with/without tools are registered. |
-| Reachable | PASS | Both trucks acquirable; opening cash covers purchase. |
-| Executed | PASS | Handlers and Night systems wired. |
-| Effective | PARTIAL | Both assets' cash/hours/km/condition/NAV persist; economic comparison is arithmetic only. |
-| Observable and recoverable | PASS | Status/observation expose both units. |
-| Settled and durable | PASS | Invariants at post-invoke; NAV includes both machines. |
-| Repeatable and economical | NOT VERIFIED | No runtime probe; economic viability not established. |
+| Payload per load | 892 bu (25 t × 2,000 / 56); 803 bu Feb–Apr | `engine/freight.ts#TRUCK_CAPACITY_BU`, `#DEFAULT_BUSHEL_WEIGHT_LB` |
+| Freight per load (18 km) | 18 × 185 = 3,330¢ | `engine/freight.ts#PROVISIONAL_FREIGHT_CENTS_PER_KM` |
+| Fuel per load (18 km) | 18 × 0.35 = 6.3 L → 756¢ at 120¢/L (before tiers/tax) | `engine/machinery.ts#dieselQuoteCentsPerL`, `#machineFuelBurnL`; live path uses field-plan distance (SGT-F-03) |
+| New purchase | 4,500,000¢ = in freight terms ~1,352 loads | catalog row |
+| Used purchase | 2,362,500¢; NAV drops to 978,750¢ → 1,383,750¢ write-down (SGT-F-04) | `buy_machine` + `realisticResaleValueCents` |
+| Lease | 101,250¢/mo × 12 = 1,215,000¢/yr | `lease_machine` |
+| Winter lay-up | 8,500¢ per truck; automatic in freezing season (both trucks) | `applyMachineLayUp` |
+| Fixed costs per year | 100 h service quote (condition-gain-based), repairs, calibration; plus doubled fuel | `machineMaintenanceCostCents`, `repair_machine` |
 
-## Complete trace
+Because owning the truck does not remove the freight line (SGT-F-07) and the
+extra load capacity is the only revenue-side effect, a fixed-seed 365-day run
+comparing the farm with and without `grain_truck_second` is required to decide
+profitability. The baseline also has no explicit harvest hauling deadline that a
+second truck would relieve in source; this needs to be measured in the probe.
 
-- **Public tool/action and schema.** Acquisition (`buy_machine`/`lease_machine`/`sell_machine`), operations (`haul_load`, `refuel`, `repair_machine`, `lay_up_machine`, `schedule_maintenance`, `calibrate_equipment`), disposal (`list/settle/relist_machine_auction`), read tools (`get_machinery_status`, `get_elevator_matrix`, `get_action_capacity`).
-- **Registration/availability.** Verified in `src/farmbench/tools/registry.ts#TOOL_REGISTRY`/`#providerVisibleTools`/`#availableToolsForState`/`#exportToolSchemas` (844–1171).
-- **Handler.** Verified per stages 1–11.
-- **Engine mutation / Night caller.** `src/farmbench/engine/tick.ts#runTick` drives the four-phase clock; `src/farmbench/engine/machinery-system.ts#createMachinerySystem` runs wear, fuel, breakdown, odometer, lay-up, cold exposure and scheduled maintenance every tick/Night; `src/farmbench/engine/observe.ts#buildObservation` publishes state.
-- **Persisted state/invariants.** `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (127) checks duplicate machine ids (1363), machine→structure refs (799), work-order→machine refs (934–940) and machine money bounds (1568–1574); dispatcher calls it on post-invoke state (`dispatcher.ts`, 1618–1625) and at effect/tick boundaries.
-- **Observation/alert.** `buildObservation` (`observe.ts`), `observe-alerts.ts` enabling-tool map (`unload_grain → GRAIN_TANK_FULL`, etc., 4462).
-- **Ledger/NAV settlement.** `src/farmbench/engine/ledger.ts#postLedgerEntry` is the single posting authority; cash is recomputed from `accountBalanceCents(ledger,'cash')`. `src/farmbench/engine/scoring.ts#scoreFarmRun` sums every machine's `resaleValueCents` into the `machinery` NAV bucket (780–784, 882–893) — both trucks are included; liabilities (term loans, deferred maintenance) are separate buckets.
-- **Exact source symbols.** `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/runner/dispatcher.ts#invokeToolCore`.
+## Technical vs economic result
 
-## Entity-specific checks
-
-- **With/without reconciliation (source arithmetic only):** new truck 4,500,000¢ (used 2,362,500¢, lease 101,250¢/mo) + 7-day lead; fuel line `distanceKm × 0.35 × loads` per truck; maintenance at 100 h/500 km; lay-up 8,500¢/yr; repair `parts+labour`; sale/auction net of 3% + 15,000¢. The counterfactual — extra bushels delivered before the harvest window closes — cannot be established without a run.
-- **Shared bottlenecks bound the upside:** per-buyer receiving bands (logistics.ts 120–142), bin free space (`storageCapacityAvailable`, 762–767) and the 500 bu/h dryer (drying.ts 372) cap the marginal value of a second truck; two trucks re-order capacity rather than create it at a saturated buyer.
-- **Second season:** hours, `odometerKm`, condition, `lastServiceEngineHours` and `coldExposureCount` are persisted on `MachineState` and keyed by `machineId`, so a second 365-day path can read the same second truck's accumulated state; `withRecomputedResale` keeps NAV synced to condition across the year boundary.
-- **Guard paths fail safely:** documented in stage 11.
-- **Technical support vs economic viability:** support is strong (every mechanic wired per ID); viability is unproven and is further weakened by TR2-USED-NAV, TR2-OWNER-FREIGHT-FUEL and TR2-QUEUE-IDLE-UNPOSTED. Per the prompt, generic or one-seed profitability cannot establish this entity's economics.
+- **Technical support:** present at source for identity, acquisition, binding,
+  gates, wear/service/repair/lay-up, resale and scoring; partial on queue
+  settlement (SGT-F-01), route fuel (SGT-F-03), trailer config (SGT-F-06),
+  capabilities (SGT-F-05) and contractor fallback (SGT-F-02).
+- **Economic viability:** **not established.** Without a run we cannot claim the
+  second truck earns its keep; source arithmetic flags the used write-down and
+  the freight double-charge as factors against it.
 
 ## Findings
 
-- No new finding. This stage is **Not verifiable** because runtime re-probe was forbidden, not because a defect was found.
+- **SGT-F-07 (Medium):** freight is charged on owned hauling, removing the
+  direct freight saving.
+- Economic viability remains **not verifiable** without the fixed-seed probe.
 
-Back to the [pack index](README.md).
+## Assessment
+
+Invariants, scoring and per-truck persistence are implemented and consistent.
+The parallelisation claim is technically plausible (two truck slots, two active
+loads, independent state) but its economic payoff is unproven.

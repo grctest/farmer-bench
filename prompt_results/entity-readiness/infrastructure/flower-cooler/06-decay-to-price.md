@@ -1,37 +1,30 @@
-# Stage 6: Decay-to-price
+# 06 — Decay-to-price
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe).
+**Verdict:** Fully functional (source-verified).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `sell_direct`, `sell_spot` and `settle_florist_demand` are provider-visible market tools |
-| Reachable | PASS | phase `M/A/E`; unit and grade gates admit bunch lots only to florist/cull channels |
-| Executed | PASS | `settledLotPriceCents` is the shared price authority with state-derived inputs |
-| Effective | PASS | `GRADE_DISCOUNTS` 0 / 0.08 / 0.22 / 0.65 for florist_a/b/c/cull |
-| Observable and recoverable | PASS | `flowerEnterpriseObservation#gradeLadder` publishes the haircuts |
-| Settled and durable | PASS | one cash/crop-sales posting via the sale handler, caller prices ignored |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed sale sequence was executed |
+| Gate | Detail | Symbol / file | Class |
+|---|---|---|---|
+| Grade table | `GRADE_DISCOUNTS` includes `florist_a: 0`, `florist_b: 0.08`, `florist_c: 0.22`, `cull: 0.65` (one canonical object re-exported by `market-sale-paths.ts`) | `grade-discounts.ts#GRADE_DISCOUNTS` (15-66); `market-sale-paths.ts#GRADE_DISCOUNTS` (408) | source-verified |
+| Price | `settledLotPriceCents` applies the grade haircut to the engine quote per unit, with `lotQualityPricingInputs` from persisted evidence | `market-sale-paths.ts#settledLotPriceCents` (645) | source-verified |
+| Florist outlet | `settleFloristDemand` reads `persistedFlowerSaleGrade` (worst of stamped label and decayed snapshot), forces `cull` when `flowerLotHoldingFailed`, and prices each taken bunch through `settledLotPriceCents` | `flower-enterprise.ts` (526-590) | source-verified |
+| Direct outlet | `sell_direct` gates each flower lot via `flowerLotCoolingGate` and prices through the same grade path; `flower_cull` channel accepts cull only | `market-channels.ts` (700-860), `markets.json` channel row | source-verified |
+| Specialty outlet | `settle_specialty_contract` refuses without a serviceable cooler (`COOLING_REQUIRED`) | `markets-specialty.ts` (1026-1035) | source-verified |
+| Caller overrides | `sell_direct`/`settle_florist_demand` ignore caller grade/price keys (`ignoredArgs`) | `flower-enterprise.ts`; `market-channels.ts` | source-verified |
+| Cull cannot mint | cull settles only through `flower_cull` at −60 %; `QUALITY_REFUSED` when no saleable grade remains; disposal costs 25 c/bunch | `flower-enterprise.ts` (547-552), `disposeFlowerLot` (695) | source-verified |
+| Decay reaches cash | grade written on the lot at Night is the value `persistedFlowerSaleGrade` reads at sale | `flower-quality.ts#persistedFlowerSaleGrade` (340) | source-verified |
 
 ## Trace
 
-- **Grade table:** `src/farmbench/engine/market-sale-paths.ts#GRADE_DISCOUNTS` (lines ~367–368) aliases the canonical `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS`; `DEFAULT_GRADE_DISCOUNT` floors unknown grades. `src/farmbench/engine/flower-quality.ts#FLOWER_GRADES` is the ordered ladder.
-- **Persisted grade authority:** `src/farmbench/tools/registry/market-channels.ts#directSaleEffectiveGrade` (lines ~169–200) uses `persistedFlowerSaleGrade(lot)` — the Night-decayed `lot.grade` or `storageQuality.flowerQuality.grade` — and never a caller grade label; `gradeAccepted` refuses cull lots at non-cull channels (line ~672), so a cull lot cannot be sold as florist_a.
-- **Price authority:** `settledLotPriceCents` (`market-sale-paths.ts#476`) combines `channelPrice` from `directSalePriceCents`, `lotQualityPricingInputs(lot, …)` and the decoded grade; caller `priceCents` keys are in the ignored-argument policy and echoed. `florist_direct` carries an 18 % premium and 2,400 bunches/day; `flower_cull` pays −60 % and accepts cull only (committed catalog rows reported in `lat.md/flowers.md`).
-- **Every outlet:** `sell_direct`/`sell_spot` use the same grade reader; `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` uses `persistedFlowerSaleGrade` and floors to cull when `flowerLotHoldingFailed` (line ~524). `bushelOnlyLotBlock`/`NON_BUSHEL_LOT` reject bunch lots on elevator/futures/drying paths (`lat.md/marketing-channels.md#Unit-aware crop sale routing`).
-- **Economics:** a cool-held florist_a bunch retains price × (1−0); a warm-held b/c/cull lot loses 8 % / 22 % / 65 % at the same buyer. The chain from persisted grade to cash is source-verified; actual profit is not probed.
-- **Gate defect outside this stage:** both sale paths can accept unstored bunches (FC3-UNHELD-BUNCH-SALE, stage 8); the gate does not change *how* a lot is priced once accepted.
+- **Exposed:** `settle_florist_demand`, `sell_direct` (`florist_direct`, `flower_cull`), `settle_specialty_contract`.
+- **Reachable:** only lots with `storageStructureId` on a serviceable cooler pass; cull inventory has the `flower_cull` / disposal exit.
+- **Executed:** all three outlets recompute `persistedFlowerSaleGrade` from the lot; no caller label is read.
+- **Effective:** a downgraded lot pays visibly less (`0.92`, `0.78`, `0.35` of the reference price) and a cull lot cannot settle at florist premium.
+- **Observable:** the settlement payload reports bunch counts and revenue; `flowerEnterpriseBudget` books the ledger revenue.
+- **Settled:** cash plus `crop_sales` credit in one `postLedgerEntry`; `settleFloristDemand` writes a `FLOWER_SETTLEMENT` notice keyed per day.
+- **Repeatable:** `ALREADY_SETTLED` guard on the same day; `flowerDemandHeadroom` caps daily bunches.
 
-## Entity-specific checks
+## Gaps
 
-- `settledLotPriceCents` consumes decayed grade: **yes** (source-verified).
-- `GRADE_DISCOUNTS` covers florist grades: **yes** (source-verified).
-- Caller cannot override grade/price: **yes** (source-verified).
-- Cull not sold as a: **yes** (source-verified).
-
-## Findings
-
-- No stage-specific finding. Cross-stage dependencies: FC3-UNHELD-BUNCH-SALE (High), FC3-COOLER-CODES-UNREGISTERED (Critical).
-
-Back to the [pack index](README.md).
+- None in this stage. Pricing hooks are shared and the grade ladder is monotonic.

@@ -1,55 +1,42 @@
-# Stage 1 — Orientation
+# Orientation
 
-**Question:** does the agent see operator skill, authority, fatigue and daylight windows
-before binding orders?
+## Scope
 
-**Contract (`lat.md`):**
-- `lat.md/scheduler.md#Scheduling loop` — the scheduler "assigns qualified operators, honors
-  daylight"; `operatorQualifiedForOperation` "applies certification gates"; `createSchedulerSystem`
-  "enforces qualification, truck-slot, and fatigue rules".
-- `lat.md/machinery-labor.md#Worker skill, authority, and standing rosters` — specialties,
-  certifications, spend authority and standing rosters are published through `manage_workforce`.
-- `lat.md/environmental-systems.md#Worker safety` — certifications, PPE and hazard readouts are
-  published via `get_safety_status`.
+Does the agent see operator skill, authority, fatigue and daylight windows before binding orders?
 
-## What works (source-verified)
+## Contract
 
-- `tools/registry/observe.ts#get_observation` (:316) → `engine/observe.ts#buildObservation`
-  (:4013) → `engine/observe-views.ts#buildObservationContext` (:4494) → `workOrderGateView`
-  (:2084). This view publishes, per non-terminal work order: `operatorQualified` computed live by
-  `operatorQualifiedForOperation` (:2106-2111), `operatorFatigue` (:2112), and `daylightLegal =
-  phaseCapacity(state.clock, capacityResourcesForState(state)).fieldHours > 0` (:2114-2116).
-  Queued orders additionally publish `fairness` (`waitTicks`, `starvationWaitTicks`,
-  `longestWaiting`) at :4834-4840.
-- `engine/observe.ts#CrewReadinessObservation` (:1767-1810) exposes each hired hand's `skill`,
-  `fatigue`, `certifications`, `spendLimitCents`, `qualifiedOperations`, `specialty`,
-  `stockChoresQualified`, `dutyCount` and `dutyStatus`; built by `buildObservation` and exposed
-  as `crew` on the observation (observe.ts:4110, :4626).
-- `engine/observe-alerts.ts#resolveDate` (:330-342) sets `daylightHours` from
-  `daylightHoursForRunDay`, and `buildObservationContext` attaches it as `date` (:4336). So the
-  seasonal daylight-hours window **is** visible to the agent through `get_observation`.
-- `engine/observe.ts#DateObservation` also carries `phase`, and the work-order view carries the
-  bound `operatorId`/`machineId` (:4852-4854), so a legal binding is verifiable from observation.
+- `lat.md/scheduler.md#Scheduling loop` says the scheduler assigns qualified operators and honors daylight.
+- `lat.md/machinery-labor.md#Worker skill, authority, and standing rosters` defines specialties, earned certifications, bounded spend authority and standing rosters.
+- `lat.md/environmental-systems.md#Worker safety` defines the hazard/certification gate and fatigue multiplier.
+- `get_observation` (`src/farmbench/tools/registry/observe.ts:328`) returns the capacity block from `phaseCapacity` (`src/farmbench/engine/scheduler/capacity.ts:470`) with `daylightHours` and `fieldHours` for the current phase and all four phases (`src/farmbench/engine/observe-views.ts:7938-7951`).
+- The same observation returns `owner` wellbeing (fatigue, score, band, hours) and `readiness.crew` per employed hand (skill, fatigue, specialty, `qualifiedOperations`, `spendLimitCents`) from `src/farmbench/engine/observe-views.ts:7045-7232`.
+- Bound orders in `get_observation.workOrders` carry `operatorQualified`, `operatorFatigue` and `daylightLegal` from `workOrderGateView` (`src/farmbench/engine/observe-views.ts:3034-3070`).
+
+## Runtime evidence (seed 1)
+
+Probe: `probes/probe-orientation.seed1.ts` / `probes/probe-orientation.seed1.out`.
+
+- `get_observation` returned `capacity.daylightHours = 10.9948`, `capacity.fieldHours = 5.4974` in morning and a `phases` table for morning/afternoon/evening/night.
+- Company-visible worker (`W-1`, hired `machine_operator`, certified `equipment_training`) returned `fatigue: 0`, `skill: 1.22`, `specialty: "machine_operator"`, `qualifiedOperations` (24 operations) and `spendLimitCents: null`.
+- The owner block returned `fatigue: 0`, `band: "good"`, `ownerHoursCap: 12`, `ownerHoursUsed: 0`.
+- A bound order in `get_observation.workOrders` exposed `operatorQualified: true`, `operatorFatigue: 0`, `daylightLegal: true`.
+- `get_action_capacity` did **not** expose `daylightHours`, `fieldHours` or a `phases` table (`hasDaylightHours: false`, `hasFieldHours: false`, `hasPhases: false`).
+- `manage_workforce action=status` returned only `{workerId, specialty, minSkill, skill, certAttempts}` — no fatigue, spend limit or certifications.
+- `get_work_orders` returned the raw work-order record (`status`, `operatorId`, `machineId`, ...) without `operatorQualified`, `operatorFatigue` or `daylightLegal`; only `get_observation.workOrders` carries the gate truth.
+
+## What works
+
+- `get_observation` gives the complete pre-binding picture: daylight/field hours per phase, owner fatigue and hours, crew skill/fatigue/specialty/qualified operations/authority, and per-order qualification/fatigue/daylight flags once bound.
+- `daylightLegal` is computed from the same `phaseCapacity(...).fieldHours > 0` authority the scheduler uses (`src/farmbench/engine/observe-views.ts:3065`).
 
 ## What is broken or missing for an AI agent
 
-- **F5 (Low).** `tools/registry/scheduler.ts#get_action_capacity` (:194, data block :268-334)
-  publishes `windowHours`, `crewHours`, `availableCrewHours`, `ownerStatus` and queue counts but
-  **not** `daylightHours`, `fieldHours`, `nightLights` or a `bindingAllowed` flag — even though
-  `engine/scheduler/capacity.ts#phaseCapacity` (:457-504) computes all of them and
-  `createSchedulerSystem` (:2306, :2530) dispatches against exactly that `fieldHours`. At Night
-  without lights, `crewHours` stays positive while `fieldHours` is 0, so the natural planning tool
-  gives a positive-hours reading when nothing can bind.
-- **F3 (Low).** `operatorQualified` and refusal payloads are bare booleans; the agent cannot tell
-  whether a worker failed on skill, specialty, certification, fatigue, spend authority or duty
-  commitment.
+- The scheduler-owned `get_action_capacity` readout omits `daylightHours`/`fieldHours`; an agent that plans from the capacity tool has to call `get_observation` to learn the daylight window. (Finding F3)
+- `manage_workforce action=status` omits `fatigue`, `spendLimitCents` and `certifications`, so the roster status tool cannot answer "is this hand rested and authorized?" without farming `get_observation`. (Finding F3)
+- `get_work_orders` omits the gate truth that `get_observation.workOrders` adds, so the dedicated work-order view cannot prove a binding was legal. (Finding F3)
 
-## Fix
+## Verdict
 
-- Add `daylightHours: capacity.daylightHours`, `fieldHours: capacity.fieldHours`,
-  `nightLights: resources.nightLights === true` and `bindingAllowed: capacity.fieldHours > 0`
-  to `get_action_capacity`'s returned `data` (scheduler.ts:268-334).
-- Return a structured `{ ok, reason }` from `operatorQualifiedForOperation` and surface a
-  `disqualifiers: string[]` in `CrewReadinessObservation`/`WorkOrderObservation`.
+**Works through `get_observation`; status tools are incomplete.** All four orientation inputs are observable before binding, but the dedicated capacity, workforce-status and work-order tools do not publish the same doors.
 
-**Evidence:** source-verified; no runtime probe (per operator constraint).

@@ -1,26 +1,97 @@
 # Stage 2 — Plan and fees
 
-**Stage verdict:** **Partially functional (source-verified); runtime not re-probed.** Initial MMP filing, its $250 fee and the ≥1,000 AU construction-review fee path are live and settle through the ledger. The distinct synthetic-N (`get_nmp_status` / `file_report report_type=nmp`) path is correctly voluntary and unpriced. The advertised annual-update fee, grace and late-penalty machinery cannot fire inside a 365-day season (MF-09), and the status read disagrees with Night on the grace boundary (MF-01). The generic filing fallback that trusts caller `daysLate` is dead code (MF-03).
+Goal: file the mandatory MMP, pay its modelled fees, record the construction review,
+and distinguish it from the voluntary synthetic NMP.
+
+## Tool and action surface (source-verified)
+
+| Tool / action | Phase | Handler | Evidence |
+|---|---|---|---|
+| `file_report` `report_type=mmp` \| `manure_management_plan` | `M/A/E` | `compliance.ts#complianceToolEntries` → `fileManureManagementPlan(state,'auto',context)` | source-verified |
+| `file_report` `report_type=mmp_initial` | `M/A/E` | same → `kind:'initial'` | source-verified |
+| `file_report` `report_type=mmp_annual_update` | `M/A/E` | same → `kind:'annual_update'` | source-verified |
+| `file_report` `report_type=construction_review` \| `construction_review_passed` | `M/A/E` | same entry → `recordConstructionReview(applications, yearIndex)` | source-verified |
+| `file_report` `report_type=nmp` \| `nutrient_management_plan` | `M/A/E` | `fileNutrientManagementPlan` | source-verified |
+| `file_report` `report_type=application_records` \| `nitrogen_application_records` | `M/A/E` | `fileAnnualNitrogenApplicationRecords` | source-verified |
+| `get_nmp_status` | `*` | `compliance.ts` → `complianceRequirements(state)` | source-verified |
+| `get_mmp_status` | `*` | `manureManagementStatus` (read-only) | source-verified |
+
+`file_report` aliases: `report_type` / `reportType` both read; values lower-cased and
+trimmed. Provider schema advertises `report_type`; `reportType` is reachable through the
+domain migration validation set. `get_mmp_status` is explicitly read-only and charges
+nothing.
+
+## Fee arithmetic (source-verified)
+
+`src/farmbench/engine/manure-management.ts`:
+
+- `MMP_INITIAL_FILING_FEE_CENTS = 25_000` ($250).
+- `manureManagementAnnualFeeCents(au) = min(50_000, max(1_500, round(au × 15)))`.
+  `MMP_ANNUAL_FEE_MIN_CENTS = 1_500`, `MMP_ANNUAL_FEE_CAP_CENTS = 50_000`,
+  `MMP_ANNUAL_FEE_CENTS_PER_AU = 15`.
+- `mmpConstructionPermitFeeCents(au) = 25_000` when `au ≥ 1_000`, else 0.
+- Initial filing fee = `25_000 + constructionPermitFeeQuoteCents`.
+- Annual update fee = `annualFeeCents × annualFeeDueYearIndices.length` (arrears charged
+  for every unpaid due year in one filing), and `lastAnnualFeePaidYearIndex` is set to
+  `max(dueYearIndices)`.
+
+`fileManureManagementPlan` refusal paths are specific and non-destructive:
+`VALIDATION_ERROR` (no animal catalog / bad fee), `PREREQUISITE` (`mmp_required` false;
+annual before initial; no annual fee due; legacy filing has no anniversary),
+`ALREADY_FILED` (second initial), `INSUFFICIENT_FUNDS` with
+`enablingTool: borrow_operating_line`. Rejections return the unchanged `state`.
+
+On success the entry debits `professional_fees` and credits `cash` via
+`postLedgerEntry`, recalculates `finance.cashCents` from the ledger, increments
+`compliance.filings`, and persists `manureManagementPlan`:
+`initialFiledAt = clock`, `anniversaryMonth = calendarMonthForCropYearDay(day)`,
+`anniversaryDayOfCropYear = day`, `recordsRetainedThroughYearIndex = yearIndex + 5`,
+`submissionStatus = 'simulation_recorded_unverified'`. Response publishes
+`feeAssessment: 'provisional_unverified'` and `externalSubmission: 'not_performed'` —
+the explicit simulation-only/no-external-submission status is present.
+
+## Cadence and retention (source-verified)
+
+- `mmpPIndexUpdateDue` / `mmpSoilTestDue`: 4-year intervals, called only from
+  `mmpCadenceStatus` (via `manureManagementStatus.annualUpdateCadence`); informational,
+  not enforced by a Night sweep. Within a 1-year horizon both are always false.
+- `mmpSoilSamplesRequired(acres) = ceil(acres / 10)`: informational.
+- `mmpAnniversaryMonthDue`: informational; tells whether the day is in the anniversary month.
+- `MMP_RECORD_RETENTION_YEARS = 5`, persisted on the filing as
+  `recordsRetainedThroughYearIndex`. `complianceLiabilityNavValueCents`
+  (`scoring-nav-helpers.ts`) keeps the paid fee as a NAV liability while the retention
+  stamp is live and drops it after.
+- `MMP_CALIBRATED_FRAMEWORK.syntheticNThresholdEnforcement = 'disabled'` and
+  `syntheticNmpThresholdEnforcementStatus()` returns the same. `get_nmp_status` publishes
+  `filingRequirementEvaluation: 'synthetic_nmp_not_mandated'`,
+  `thresholdEnforcement: 'disabled'`, `manureMmpEvaluation: 'see_get_mmp_status'` — the
+  synthetic NMP is clearly separate from the mandatory MMP path.
+
+## Construction review
+
+`recordConstructionReview(applications, yearIndex)` writes
+`construction_review:<year>:passed` into `state.programsState.applications`
+(idempotent). `file_report report_type=construction_review` accepts an optional
+`year_index`/`yearIndex` (default current) and returns `alreadyRecorded`. The paid page
+is handled by the Night sweep in stage 6.
 
 ## Evidence matrix
 
-| Gate | Public tool / exact schema | Registration & availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `file_report` (M/A/E) with `report_type` ∈ `mmp` / `manure_management_plan` / `mmp_initial` / `mmp_annual_update` / `construction_review` / `construction_review_passed` / `nmp` / `nutrient_management_plan`; optional `year_index`/`yearIndex`; `record_construction_review` (M/A/E); `get_nmp_status` (`*`); `get_mmp_status` (`*`) | Single `file_report` (`compliance.ts#complianceToolEntries` order 34), `record_construction_review` (`finance-filings.ts` order 21.97), `get_nmp_status` (order 40), `get_mmp_status` (order 38). Generated schema admits `report_type`, `year_index`/`yearIndex`; `manage_manure`/`file_report` not in `REQUIRED_TOOL_ARGS` | `file_report` switches on normalized `report_type`: mmp kinds → `fileManureManagementPlan(state, kind, context)`; construction review → `recordConstructionReview(applications, yearIndex)`; nmp → `fileNutrientManagementPlan` | `fileManureManagementPlan` posts a balanced `professional_fees` debit / `cash` credit and writes `manureManagementPlan` with filing id `MMP-<INITIAL|ANNUAL>-<year>-<index>`, `coveredCropYearIndices`, `animalUnitCapacity`, `feeCents`, `recordsRetainedThroughYearIndex = year + 5`, `submissionStatus: 'simulation_recorded_unverified'` | `sweepMmpDeadlines` inside `settlementSweepsNight` (Night) charges construction-review overdue once; annual-update late penalty uses `mmpCadenceWindow(...,30)` | `extendedSystems.compliance.manureManagementPlan` (initialFiledAt, anniversaryMonth, anniversaryDayOfCropYear, filings, lastAnnualFeePaidYearIndex, initialFeePaid); `programsState.applications` markers; `assertManureManagementPlanState` checks filing ids unique, covered years, capacity `> 500`, retention `filedYear+5`, `simulation_recorded_unverified` | `get_mmp_status` returns `feeCollection: 'implemented_provisional_simulation_only'`, `filingWorkflow: 'simulation_recorded_unverified'`, `externalSubmission: 'not_performed'`; `get_nmp_status` publishes NMP coverage + `complianceRequirements` rows including `mmp:annual_update` with `enablingTool: file_report` | `postLedgerEntry` debits `professional_fees` / credits `cash`; `complianceLiabilityNavValueCents` adds each retained filing's `feeCents` to NAV while `recordsRetainedThroughYearIndex >= yearIndex` | `tools/registry/compliance.ts#fileManureManagementPlan` (~65), `#complianceToolEntries#file_report` (~483), `tools/registry/finance-filings.ts#record_construction_review`, `engine/compliance.ts#sweepMmpDeadlines` (628), `#MMP_ANNUAL_UPDATE_GRACE_DAYS` (565), `engine/scoring-nav-helpers.ts#complianceLiabilityNavValueCents` (64), `engine/state/manure-invariants.ts#assertManureManagementPlanState` (128) | source-verified |
-| Reachable | Filing requires `context.catalog.animals`; `mmpRequired` must be true (i.e. >500 AU, reachable via `manureStorageAnimalUnits`); cash ≥ fee; initial required before annual; annual requires `dueYearIndices.length > 0`; construction review requires ≥1,000 AU | `availableToolsForState`: compliance/finance domains are not livestock-gated; phase M/A/E | `fileManureManagementPlan` returns `PREREQUISITE` below threshold, `ALREADY_FILED`, `INSUFFICIENT_FUNDS` with `borrow_operating_line` hint; `construction_review` requires a safe-integer `year_index` >= 0 | — | Night sweep checks `nowAbs >= initialAbs + 90` before penalizing construction review | — | Notice `CONSTRUCTION_REVIEW_REQUIRED` with `enablingTool: file_report`; `CONSTRUCTION_REVIEW_OVERDUE` mapped to `file_report` | — | `tools/registry/compliance.ts#fileManureManagementPlan` (79–158), `engine/compliance.ts#sweepMmpDeadlines` (710–776) | source-verified |
-| Executed | Dispatcher admits M/A/E; Night mutations blocked, so filings are Morning/Afternoon/Evening only | `invokeToolCore` phase gate | `file_report` invokes the correct helper; `record_construction_review` writes `construction_review:<year>:passed` idempotently (`recordConstructionReview` returns a copy if already present) | Balanced posting; cash updated from `accountBalanceCents(ledger,'cash')` | Sweep runs on Night only | — | `alreadyRecorded` flag tells the agent a repeat was a no-op | — | `engine/compliance.ts#recordConstructionReview` (610), `runner/dispatcher.ts#invokeToolCore` (1242) | source-verified |
-| Effective | Initial fee = 25,000c + `mmpConstructionPermitFeeCents(effectiveAU)` (25,000c at ≥1,000 AU); annual fee = min(50,000, max(1,500, 15×AU)). Filing persists the *effective* AU into `animalUnitCapacity`, so the construction-review sweep reads the same number | — | — | — | `sweepMmpDeadlines` charges 25,000c once (`CONSTRUCTION_REVIEW_PENALIZED_KEY`) when AU ≥1,000 and review not passed; MMP late penalty = min(45,000c, 10% of the requirement-derived annual fee) | — | — | Fees reduce cash once; filing fee re-enters NAV as `complianceLiabilityNavCents` until retention lapses | `engine/manure-management.ts#manureManagementAnnualFeeCents/mmpConstructionPermitFeeCents`, `engine/compliance.ts#MMP_LATE_PENALTY_PCT/MMP_LATE_PENALTY_CAP_CENTS/CONSTRUCTION_REVIEW_PENALTY_CENTS` | source-verified |
-| Observable/recoverable | `get_mmp_status` discloses all fee quotes, due/current status and `statusTool` pointers; `get_nmp_status` discloses `complianceRequirements` rows (`mmp:annual_update`, `enablingTool: file_report`); overdue notice names `file_report`; `record_construction_review` and `file_report report_type=construction_review` are two idempotent recovery paths | — | — | — | — | — | `noticeEnablingTool` maps `MMP_ANNUAL_UPDATE_LATE`, `CONSTRUCTION_REVIEW_OVERDUE`, `CONSTRUCTION_REVIEW_REQUIRED` → `file_report` | — | `engine/observe-alerts.ts#noticeEnablingTool` (4512–4515), `engine/compliance.ts#complianceRequirements` (~997) | source-verified |
-| Settled/durable | Filing survives ticks/year boundary via `manureManagementPlan` + ledger; invariant rejects inconsistent dates, pre-initial annual years, mismatched retention, duplicate filing ids | — | — | — | — | `assertManureManagementPlanState` enforces `filing.recordsRetainedThroughYearIndex === filedAt.yearIndex + 5`, `mmpApplicable(animalUnitCapacity)`, one initial filing, `lastAnnualFeePaidYearIndex === latestAnnualYear` | — | `postLedgerEntry` monotonic POST ids; `assertLedgerBalanced` | `engine/state/manure-invariants.ts#assertManureManagementPlanState`, `engine/ledger.ts#postLedgerEntry` | source-verified |
-| Repeatable/economical | Re-filing `mmp_initial` → `ALREADY_FILED`; repeat construction review → `alreadyRecorded: true`, no extra fee; repeat annual while `paidThrough >= dueYear` → `PREREQUISITE`. Guard paths fail safely | — | — | — | — | — | — | No second fee charged on repeat | `tools/registry/compliance.ts#fileManureManagementPlan` (104–113), `engine/compliance.ts#recordConstructionReview` | source-verified |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed — schema admits `report_type` values and `year_index` | Pass | fallback arg keys include `report_type`, `year_index`, `yearIndex`; description lists every type |
+| Reachable — status/quote precedes filing | Pass | `get_mmp_status` → `M/A/E` `file_report`; `mmpRequired=false` gives a clean `PREREQUISITE` |
+| Executed — validation → handler → ledger | Pass | `postLedgerEntry` balanced posting; fees computed from `effectiveAnimalUnits` not caller input |
+| Effective — fee + persisted plan + anniversary | Pass | plan state written and read by `get_mmp_status`, `complianceRequirements`, `sweepMmpDeadlines` |
+| Observable — exact failure codes and next tool | Pass | `enablingTool: borrow_operating_line`, `statusTool: get_mmp_status` |
+| Settled — fee posts once, NAV exposure | Pass | one ledger entry per filing; `complianceLiabilityNavValueCents` |
+| Repeatable — second filing refused | Pass | `ALREADY_FILED` for initial; annual update gated by `annualFeeDueYearIndices` |
 
-## Complete trace
+## Outcome
 
-1. **Initial filing:** with a registered lagoon pushing `effectiveAnimalUnits > 500`, `file_report report_type=mmp_initial` computes `feeCents = 25,000 + constructionPermitFeeQuote` where the latter is 25,000 only at ≥1,000 AU. `isInitial` is true when `initialFiledAt === undefined`. It charges via `postLedgerEntry`, stores `initialFiledAt`, `anniversaryMonth = calendarMonthForCropYearDay(clock.day)`, `anniversaryDayOfCropYear = clock.day`, and `recordsRetainedThroughYearIndex = clock.yearIndex + 5`.
-2. **Synthetic N vs mandatory MMP:** `file_report report_type=nmp` → `fileNutrientManagementPlan` (voluntary, no fee/threshold enforcement); `get_nmp_status` returns a voluntary status plus the active requirement list and a pointer to `get_mmp_status`. The prompt asked to distinguish these — source confirms they are separate authorities.
-3. **Annual fee and cadence:** `manureManagementAnnualFeeDueYears` uses `mmpCadenceWindow(plan, clock)` default grace 0; `sweepMmpDeadlines` uses grace 30; `mmpCadenceView` (observation) and `complianceRequirements` use grace 30. Status/help text and Night disagree on when "late" begins (MF-01).
-4. **Construction review:** at ≥1,000 AU, `sweepMmpDeadlines` checks a `construction_review_checked:<year>` marker. Within 90 days of filing it emits `CONSTRUCTION_REVIEW_REQUIRED`; after 90 days with no pass it posts a 25,000c fine once and emits `CONSTRUCTION_REVIEW_OVERDUE`. Recovery: `file_report report_type=construction_review` or `record_construction_review`. Both write `construction_review:<year>:passed`. **This is the only MMP cadence mechanic reachable within 365 days.**
-5. **Explicit simulation-only labeling:** status fields `feeCollection: 'implemented_provisional_simulation_only'`, `filingWorkflow: 'simulation_recorded_unverified'`, `externalSubmission: 'not_performed'` are returned by `manureManagementStatus` and echoed in filing data. No external submission occurs (source-verified).
-6. **Generic fallback (MF-03):** after the requirement-specific branch returns for every known id, a second identical `.find()` can never match, so the `daysLate`-priced penalty branch is unreachable; `daysLate`/`dailyPenaltyCents`/`capCents` are also filtered out of the provider schema by `mutationToolArgKeys`. It is dead/latent, not exploitable today.
+Fully functional for initial filing, fees, construction-review recording and synthetic-NMP
+separation. Caveat: `get_mmp_status` quotes the annual due year with zero grace (F-01),
+and the unfiled-initial case has no enforcement anywhere (F-04, stage 6).
 
-**Findings referenced:** MF-01 (Medium), MF-03 (Low), MF-09 (High), MF-13 (Low).
+Evidence classes: `source-verified`; runtime behaviour not re-probed.
+

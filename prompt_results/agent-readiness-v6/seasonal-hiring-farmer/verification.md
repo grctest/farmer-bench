@@ -1,60 +1,128 @@
-# Verification — seasonal-hiring farmer
+# Verification
 
-This document records **what was checked, how, and what remains unverifiable**. It is a source-first audit: findings were derived from current `lat.md/` design docs and current `src/farmbench` files before consulting sibling reports; the sibling `crew-development-farmer` and `large-crew-multi-foreman-farmer` findings were used only as historical leads and re-derived at current symbols.
+Re-verification on **2026-12-29** against the current `src/farmbench` and `lat.md/` tree. No fixed-seed dispatcher probe, season run, `bun test`, live provider or full check chain was run. The only executables run were read-only module introspection and pure-function evaluation.
 
-## Constraints honoured
+## Method
 
-| Constraint | How it was honoured |
+1. Read the design docs (non-test `lat.md/*.md`), plus `README.md` and `CHANGELOG.md`; `lat.md/machinery-labor.md`, `scheduler.md`, `community-welfare.md`, `environmental-systems.md`, `finance.md`, `finance-night.md`, `scoring.md`, `invariants.md`, `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `lat.md`, `provenance-integrity.md`.
+2. Traced every cited anchor in the current tree (`src/...ts#symbol`), counted identifier occurrences across `src/`, and confirmed file presence.
+3. Read-only introspection with `bun -e` over `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, and `validateToolArgs`: duplicate registration, domain/action/phase, whether the generated schema admits each handler alias (camel and snake), provider visibility.
+4. Pure-function evaluation of `onboardingRampDaysRemaining` to confirm the observation phase mismatch (F-03).
+5. Evidence classes: `source-verified` for every claim except the committed baseline referenced in stage 7 (`committed-artifact`) and the prior audit trail (used as a lead only).
+
+## Source symbol anchors
+
+| Anchor | File | Symbol | Exported | Occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes | yes | 13 |
+| `src/farmbench/tools/registry.ts#providerVisibleTools` | yes | yes | yes | 10 |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | 13 |
+| `src/farmbench/tools/registry.ts#availableToolsForState` | yes | yes | yes | 5 |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | yes | 8 |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | yes | 40 |
+| `src/farmbench/tools/registry/labor.ts#laborToolEntries` | yes | yes | yes | 5 |
+| `src/farmbench/engine/labour-management.ts#externalLaborAllowed` | yes | yes | yes | 15 |
+| `src/farmbench/engine/labour-management.ts#hireMarketPoolSize` | yes | yes | yes | 7 |
+| `src/farmbench/engine/labour-management.ts#hireMarketCandidate` | yes | yes | yes | 8 |
+| `src/farmbench/engine/labour-management.ts#hireSurgeMultiplier` | yes | yes | yes | 9 |
+| `src/farmbench/engine/labour-management.ts#hiringCostCents` | yes | yes | yes | 8 |
+| `src/farmbench/engine/labour-ramp.ts#onboardingRampDays` | yes | yes | yes | 8 |
+| `src/farmbench/engine/labour-ramp.ts#onboardingRampDaysRemaining` | yes | yes | yes | 8 |
+| `src/farmbench/engine/task-assignments.ts#planChore` | yes | yes | yes | 8 |
+| `src/farmbench/engine/task-assignments.ts#rollTaskAttendance` | yes | yes | yes | 10 |
+| `src/farmbench/engine/labor.ts#workerAvailable` | yes | yes | yes | 41 |
+| `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` | yes | yes | yes | 25 |
+| `src/farmbench/engine/crew-morale.ts#moraleBand` | yes | yes | yes | 8 |
+| `src/farmbench/engine/crew-morale.ts#resignationRisk` | yes | yes | yes | 19 |
+| `src/farmbench/engine/labor.ts#updateWorkerDay` | yes | yes | yes | 19 |
+| `src/farmbench/engine/labor.ts#settleWorkerPay` | yes | yes | yes | 6 |
+| `src/farmbench/engine/labor-system.ts#createLaborSystem` | yes | yes | yes | 6 |
+| `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | yes | yes | no (internal) | 4 |
+| `src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/engine/labour-management.ts#PAYROLL_DEADLINE_DAYS` | yes | yes | yes | 6 |
+| `src/farmbench/engine/labour-management.ts#payrollPenaltyCents` | yes | yes | yes | 12 |
+| `src/farmbench/engine/labour-management.ts#workersCompPremiumCents` | yes | yes | yes | 8 |
+| `src/farmbench/engine/labour-management.ts#workersCompClaimCents` | yes | yes | yes | 6 |
+| `src/farmbench/engine/finance/payroll-night.ts#payrollPenaltyNight` | yes | yes | yes | 3 |
+| `src/farmbench/engine/labour-management.ts#setLabourReserve` | yes | yes | yes | 3 |
+| `src/farmbench/engine/labour-management.ts#resolveNightEmergency` | yes | yes | yes | 5 |
+| `src/farmbench/engine/labour-management.ts#reserveDrawCostCents` | yes | yes | yes | 2 |
+| `src/farmbench/engine/labor-system.ts#rollWorkerIllness` | yes | yes | no (internal) | 2 |
+| `src/farmbench/tools/registry/labor-performance.ts#laborPerformanceToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/engine/worker-performance.ts#workerPerformanceReport` | yes | yes | yes | 7 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 43 |
+| `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | yes | yes | yes | 11 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 517 |
+| `src/farmbench/engine/ledger.ts#accountBalanceCents` | yes | yes | yes | 519 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 27 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 32 |
+| `src/farmbench/engine/state/invariants-foundation.ts#assertFoundationSeams` | yes | yes | yes | 3 |
+| `src/farmbench/engine/workforce.ts#MAX_SPEND_AUTHORITY_CENTS` | yes | yes | yes | 2 |
+| `src/farmbench/engine/delegation.ts#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` | yes | yes | yes | 2 |
+
+All 46 anchors resolve; no symbol is missing. `runNightDomainPasses` and `rollWorkerIllness` are intentionally internal (only the owning module calls them), not exported — not a defect (the prior report's "unexported anchor" rows were removed).
+
+## Additional symbols resolved in this pass
+
+- `src/farmbench/engine/labour-management.ts#hireMarketWageAskCents`, `#workersCompFarmCostCents`, `#NIGHT_EMERGENCY_KINDS`, `#NIGHT_EMERGENCY_HOURS`, `#HIRE_MARKET_BASE_COST_CENTS`
+- `src/farmbench/engine/labor-system.ts#resolvePersistedNightEmergencies` (internal, 495), `#nightFatigueAfterRecovery`
+- `src/farmbench/engine/labour-ramp.ts#elapsedHireDays`, `#onboardingHoursFactorForWorker`, `#ONBOARDING_HOURS_MULTIPLIER`
+- `src/farmbench/engine/task-assignments.ts#unattendedLossCoverFactor`, `#reliabilityScoreFor`, `#gradeTaskWork`, `#choreHoursForWorkerOnDay`
+- `src/farmbench/engine/scheduler/capacity.ts#phaseCapacity`, `#crewHoursAfterReserves`, `#crewSlotsAfterReserves`
+- `src/farmbench/engine/observe-alerts.ts#crewPayRampProjection`, `#labourComplianceObservation`, `#labourReserveObservation`
+- `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`
+- `src/farmbench/engine/workforce.ts#reserveHoursForState`
+- `src/farmbench/engine/water-rights.ts#BURST_PIPE_REPAIR_COST_CENTS`
+- `src/farmbench/tools/registry/labor.ts#onCallWageCents` (internal), `#UNATTENDED_LOSS...` via `unattendedLossCoverFactor`
+
+## Registry / schema introspection (read-only, `bun -e`)
+
+- Duplicate registration check: `TOOL_REGISTRY.filter(name===n)` returns exactly 1 for each of `hire_worker`, `get_hire_market`, `set_worker_schedule`, `fire_worker`, `assign_task`, `pay_payroll`, `set_workers_comp`, `set_labour_reserve`, `resolve_night_emergency`, `get_worker_performance`, `get_action_capacity`, `get_upcoming_obligations`, `get_observation`, `delegate_work_order`, `advance_one_day`.
+  - Phases: `hire_worker` `M/A/E`; `get_hire_market` `*`; `set_worker_schedule` `M/A/E`; `pay_payroll` `M/A/E`; `set_labour_reserve` `M/A/E`; `resolve_night_emergency` `M/A/E`; `get_worker_performance` `*`; `get_action_capacity` `*`; `get_upcoming_obligations` `*`.
+- Provider visibility: all 15 are in `providerVisibleTools()`.
+- `validateToolArgs(hire_worker)` accepts camel and snake aliases (`hourlyWageCents`, `hourly_wage_cents`, `reliabilityScore`, `reliability_score`, `shiftHours`, `seasonPhase`, `candidateIndex`).
+- `exportToolSchemas` for `hire_worker` is a closed schema (`additionalProperties: false`) that includes `index`, `candidateIndex`, `reliability_score`, `no_show_prob`, `season_phase`, `workers_comp`, `compCovered`, `certifications`, `certs`, `worker_id`, etc.
+- `onboardingRampDaysRemaining({skill:0.5,hiredDay:60,hiredYearIndex:0}, 'planting', clock)` = 16; the same call with `'morning'` (what the observation passes) = 14 → confirms F-03.
+
+## lat.md references checked
+
+| Reference | Resolved |
 |---|---|
-| No tests / test commands | No `bun test`, `npm test`, harness, check chain or CI check was run. No source behavior was executed. |
-| No live model provider / LLM API | None invoked. |
-| No subagents or nested helpers | All reads, greps and writes were performed in this session. |
-| No source/config/catalog/lat.md modification | Only the ten report markdown files in `prompt_results/agent-readiness-v6/seasonal-hiring-farmer/` were written. |
-| Fixed-seed dispatcher probe | **Skipped.** The operator did not authorize a probe; runtime behavior is explicitly marked **not re-probed**. |
-| Write only to the target folder | All deliverables are in `prompt_results/agent-readiness-v6/seasonal-hiring-farmer/`; that folder was created by this run. |
+| `lat.md/machinery-labor.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/community-welfare.md` | yes |
+| `lat.md/environmental-systems.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/invariants.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/lat.md` | yes |
+| `lat.md/provenance-integrity.md` | yes |
 
-## Evidence basis recorded
+## Evidence log
 
-| Item | Value | Label |
-|---|---|---|
-| Seed | `1` (operator example; not executed) | source-verified |
-| Ruleset | `rulesetId: 'realism_v1'` default (`run-config.ts:233`), difficulty/configId `standard` (`scenario.ts:769`, `run-provenance.ts:20`); committed baseline `ruleset: standard` | source-verified + committed-artifact |
-| Opening scenario | `buildStartingState` baseline: no `state.labour`, no `runConfig`, cash 10,000,000c, operating line 5,000,000c, `crewHint → hire_worker` | source-verified |
-| Horizon | 365 days / 4 phases / 1,460 ticks | source-verified |
-| Runtime probe | **not re-probed** | operator constraint |
+| Id | Check | Command / read | Result | Class |
+|---|---|---|---|---|
+| E-01 | Anchor existence + occurrence counts | `rg -c` over all 46 anchors | all resolved, 0 missing | source-verified |
+| E-02 | Single registration per labour tool | `bun -e` over `TOOL_REGISTRY` | 1 each | source-verified |
+| E-03 | Provider visibility | `bun -e` over `providerVisibleTools()` | 15/15 visible | source-verified |
+| E-04 | Schema alias admission | `bun -e` `validateToolArgs` on camel/snake | all accept | source-verified |
+| E-05 | Ramp phase mismatch | `bun -e` `onboardingRampDaysRemaining` | 16 vs 14 | source-verified |
+| E-06 | Night emergency discard | read `labor-system.ts:495-546` | losses/cost dropped | source-verified |
+| E-07 | Bare-hire reliability | read `labor.ts:521-556` | caller value accepted | source-verified |
+| E-08 | Night/penalty/NAV arithmetic | read `labor-system.ts`, `payroll-night.ts`, `scoring.ts` | consistent | source-verified |
+| E-09 | Committed 365-day baseline | read `docs/reference/scripted-year-baseline.json` | scripted driver, not this persona | committed-artifact |
+| E-10 | Runtime dispatcher / 365-day run | not executed (no operator authorization) | — | — |
 
-## Design docs read (prompt §1)
+## Summary
 
-Read all non-test Markdown files directly under `lat.md/` (the `lat.md/tests/**` and `lat.md/.cache/**` trees were excluded), plus root `README.md`. Key documents: `machinery-labor.md`, `scheduler.md`, `community-welfare.md`, `environmental-systems.md`, `finance.md`, `finance-night.md`, `scoring.md`, `invariants.md`, `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md` (via the catalog/domain docs), `lat.md/lat.md`, `provenance-integrity.md`, `simulation.md`, `state-model.md`, `error-model.md`, `runner-internals.md`. Full `CHANGELOG.md` was not read line-by-line (48k); it is not an implementation map and the prompt names the current implementation docs instead. `plans/`, `deferred/`, `core_plans/`, `future_plans/` were not consulted.
-
-## What was checked and how (prompt §4 trace)
-
-| Area | Symbols/files checked | Result |
-|---|---|---|
-| Registry & dispatcher parity | `tools/registry.ts#TOOL_REGISTRY, #providerVisibleTools:968, #exportToolSchemas:1157, #availableToolsForState:1054, #fallbackInputSchema:435, #mutationToolArgKeys:392`; `runner/tool-validation.ts#validateToolArgs:252`; `tools/registry-types.ts#normalizeToolArgKeys`; `runner/dispatcher.ts#invokeTool`; `tools/input-schema-fallbacks.ts#handlerArgSurfaceFor:680`; `tools/tool-codes.ts`; `docs/reference/tools/labor.json` | Single entry per named labour tool; correct phase/domain. Aliases and snake→camel normalization confirmed. Provider surface for `hire_worker`/`set_worker_schedule` is narrower than the handler surface (SH-06, SH-08); `get_hire_market`'s `season_phase` is honoured (LCF-16 resolved). Emergency/finance/hire rejection codes registered; `NIGHT_EMERGENCY_UNCOVERED` is a notice-code inconsistency only (SH-11). |
-| Hiring | `tools/registry/labor.ts:321-753`; `engine/labour-management.ts#externalLaborAllowed:148, #hireMarketPoolSize:613, #hireMarketCandidate:711, #hireSurgeMultiplier:608, #hiringCostCents:671` | Seeded pool/candidate/surge/ledger/cash verified; unique id, headcount and wage-band guards present. Caller trust defects SH-01–03 confirmed at current symbols. |
-| Onboarding | `engine/labour-ramp.ts#onboardingRampDays:55, #onboardingRampDaysRemaining:68, #onboardingHoursFactorForWorker:87`; `engine/task-assignments.ts#planChore:1036-1050`; `engine/scheduler/capacity.ts:353-358`; `observe-alerts.ts:4350` | H-03 resolved; real elapsed-day ramp, 1.25× hours, capacity discount and readouts verified. |
-| Morale / Night labour | `engine/crew-morale.ts:6-16`; `engine/labor.ts#workerAvailable:499, #updateWorkerDay:178, #settleWorkerPay:399`; `engine/labor-system.ts#createLaborSystem:568-1184` | Fatigue, morale EWMA, injury/illness/quit rolls, wage accrual and one-shot withholding (LCF-01 resolved) verified. `set_worker_schedule` schema gap SH-06; capacity overstatement SH-07. |
-| Payroll & comp | `tools/registry/labor-payroll.ts:15-223`; `engine/labour-management.ts#PAYROLL_DEADLINE_DAYS:572, #payrollPenaltyCents:770, #workersCompPremiumCents:786, #workersCompClaimCents:798, #workersCompFarmCostCents:825`; `engine/finance/payroll-night.ts:19-175`; `engine/finance-system.ts:162-163` | Separate wage/premium postings, partial pay, accrual clearing, incremental penalty and cash reconciliation verified. |
-| Emergency cover | `tools/registry/labor.ts:1524-1861`; `engine/labour-management.ts#setLabourReserve:198, #resolveNightEmergency:267, #reserveDrawCostCents:223`; `engine/labor-system.ts#resolvePersistedNightEmergencies:464-517, #runNightDomainPasses:557` | H-01 resolved (Night caller present). Caller wage/hours exploit SH-04, bond/head defects SH-05, dead constant SH-10, notice drift SH-11. |
-| Observation / performance | `tools/registry/labor-performance.ts:19-152`; `engine/worker-performance.ts#workerPerformanceReport:368-403`; `engine/observe.ts:1770-1858,3336-3351,4625-4630`; `engine/observe-alerts.ts#crewPayRampProjection:4342, #noticeEnablingTool:4490-4529` | `moraleBand`, `resignationRisk`, reliability, ramp and pay wall observable; enabling hints present except `NIGHT_EMERGENCY_*`. |
-| Settlement & durability | `engine/ledger.ts#postLedgerEntry, #accountBalanceCents`; `engine/scoring.ts#scoreFarmRun, :1551-1583`; `engine/state/invariants.ts:1438-1439, #assertStateInvariants`; `engine/state/invariants-foundation.ts` | Balanced postings, cash recomputation, obligations NAV, worker-id uniqueness and per-tick invariants verified. |
-| Economics | `docs/reference/scripted-year-baseline.json`; `engine/scenario.ts:82-83`; `catalog/data/labour/labour.json` (via sibling lead) | Committed baseline unprofitable on seeds 1/2/3; no seasonal-hiring artifact; persona profitability not established. |
-| Prior item status | prompt inline notes; sibling findings files | H-01/H-03 resolved and not re-reported; H-02 re-reported as SH-01 at its current owner. |
-
-## Changes from prior audits verified as resolved (not open)
-
-- **H-01 (Night emergency):** `labor-system.ts#resolvePersistedNightEmergencies:464-517` → `runNightDomainPasses:557` → both Night branches (`:628`, `:1174`). Engine defaults price the draw; the caller wage/hours defect is confined to the public action (SH-04).
-- **H-03 (ramp readout):** hire result `registry/labor.ts:743-747`, chore plan `task-assignments.ts:1117`, observation `observe-alerts.ts:4350`, capacity `capacity.ts:356`.
-- **LCF-01 (one-shot withholding):** `labor-system.ts:651-666` filters to just-failed task ids.
-- **LCF-16 (`get_hire_market` phase):** `input-schema-fallbacks.ts:450-456` audits `seasonPhase`/`season_phase` as honoured.
-
-## What remains unverifiable in this audit
-
-1. **Runtime success of any tool call.** `invokeTool` dispatch, `availableToolsForState` filtering in a live provider session, and the phase clock were not executed. A static source path is not proof the dispatcher reaches a handler.
-2. **Seed-1 or persona profitability.** No fixed-seed 365-day seasonal-hiring reference run was produced or replayed; no margin decomposition exists. Committed artifacts are dated evidence, not today's behavior.
-3. **Actual seeded outcomes.** Which candidates appear in a given week, whether a quit/injury draw fires, and whether a covered emergency occurs on a given seed were not sampled — only the deterministic code paths and published bands were verified.
-4. **Year-boundary end of a real run.** Cross-year arithmetic was read (`elapsedHireDays`, `daysBetweenStamps`), but no run reached tick 1,460.
-5. **Exact provider-schema emission at runtime.** The committed `docs/reference/tools/labor.json` is a dated artifact; current source derivation was re-derived statically via `mutationToolArgKeys`/`handlerArgSurfaceFor`, but no schema was exported by running the registry.
-
-All material claims in the stage documents are therefore labelled **source-verified**, **committed-artifact**, or **historical**; none is labelled **runtime-probed**.
+- Anchors checked: 46; missing: 0; unexported (intentional): 2.
+- Registered tools checked: 15; duplicates: 0; provider-hidden: 0.
+- lat.md references unresolved: 0.
+- Runtime-probed claims: 0.
+- Overall verdict: **Partially functional** (source-only).

@@ -228,6 +228,12 @@ export function applySoilAmendment(
     readonly catalog?: AmendmentPriceCatalog;
     readonly requireInventory?: boolean;
     readonly inventoryLotId?: string;
+    /**
+     * Explicit application charge, used when the caller already owns the
+     * amendment mass (a cured compost windrow). When absent the per-acre
+     * catalog price applies.
+     */
+    readonly costCentsOverride?: number;
   } = {},
 ): AmendmentResult {
   const index = state.fields.findIndex((candidate) => candidate.id === fieldId);
@@ -275,8 +281,12 @@ export function applySoilAmendment(
         )
       : 0;
   const cashCostCents =
-    Math.max(1, Math.round(field.acres * catalogPriceCentsPerAcre)) +
-    overApplicationPenaltyCents;
+    Math.max(
+      1,
+      Math.round(
+        options.costCentsOverride ?? field.acres * catalogPriceCentsPerAcre,
+      ),
+    ) + overApplicationPenaltyCents;
   const consumedLot = consumeAmendmentInventory(
     state,
     amendmentId,

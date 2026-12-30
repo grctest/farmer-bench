@@ -1,42 +1,114 @@
-# Verification — `landlord-hansen`
+# Verification
 
-## Persona, seed, ruleset, horizon
+Source-first re-verification on **2026-12-30** against the current `src/` and `lat.md/`
+tree. **No runtime probe was run** (`bun test`, the full check chain and a live provider
+were not executed). All statements below are `source-verified` unless marked
+`committed-artifact`.
 
-| Field | Value |
+## Fixed persona parameters used for evidence
+
+| Parameter | Value |
 |---|---|
-| Seed | `farmerbench-lh-audit-2026-12-18-fixed` (chosen for this audit; no committed run replayed) |
-| Ruleset | `standard` |
-| Opening scenario | default home-place farm: single `starting_lease` parcel `home_place_40` (40 acres, `catalog/data/parcels.json:8-16`), `landlordId: landlord-hansen`, catalog 22,500 c/ac adjusted by `STARTING_LEASE_ANNUAL_RENT_FACTOR = 0.12` → 108,000 c/yr in two 54,000 c installments |
-| Horizon | 365 crop days / 1,460 ticks / four phases per day |
+| Seed | `landlord-hansen-entity-2026` |
+| Ruleset | `realism_v1` |
+| Opening scenario | `standard` |
+| Horizon | 365 days (1,460 ticks) |
+| Entity | `landlord-hansen` (named lessor, 40 acres, `home_place_40`) |
 
-## What was checked
+## Anchor verification
 
-- Read the permitted design docs first: all non-test Markdown directly under `lat.md/` (focus: `community-welfare.md`, `land-water.md`, `marketing-channels.md`, `compliance-trade.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`), plus root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not used to establish status.
-- Resolved every prompt-named symbol against the current tree: `catalog/data/community/neighbours.json`, `catalog/data/community/landlords.json`, `reputation.ts#COUNTERPARTY`, `#DEFAULT_REPUTATION_SCORE`, `#reputationBand`, `#reputationPriceMultiplier`, `#reputationTermsMultiplier`, `#adjustReputation`, `#recordCommunityReputation`, `#landlordReputationKey`, `#regulatorStandingView`, `observe.ts#buildObservation`, `tick.ts#runTick`, `scoring.ts#scoreFarmRun`/`#environmentalQualityBreakdown`, `state/invariants.ts#assertStateInvariants`/`#assertReputation` (hub-delegated).
-- Traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` phase index → `validateToolArgs`/`normalizeToolArgKeys` → handler → engine mutation → Night caller (`finance-system.ts:168/183`, `lending-night.ts:131`, `obligations-night.ts:393/401`) → observation → ledger/NAV → invariants/snapshot reload.
-- Searched callers of each named helper; confirmed `expireRentRenegotiationsForState`, `renewLeasesOnNoticeDay`, `leaseRentNight`, `assertReputation`, `assertStandingReloadRoundTrip` are live; confirmed `landlordReputationKey` is used by all current landlord standing writers.
-- Re-verified the three caveats in the prompt's "Remaining caveat" paragraph (LH-H1, LH-M1, LH-L1) and added two new schema/observation findings (LH-C1, LH-L2).
+Each symbol was located in the current tree and its callers traced.
 
-## Method note on schema reflection
+| Anchor | File present | Symbol present | Occurrences in `src/**/*.ts` | Class |
+|---|---|---|---|---|
+| `src/farmbench/engine/reputation.ts#COUNTERPARTY` | yes | yes | 155 | `source-verified` |
+| `src/farmbench/engine/reputation.ts#reputationBand` | yes | yes | 17 | `source-verified` |
+| `src/farmbench/engine/reputation.ts#reputationPriceMultiplier` | yes | yes | 16 | `source-verified` |
+| `src/farmbench/engine/reputation.ts#reputationTermsMultiplier` | yes | yes | 12 | `source-verified` |
+| `src/farmbench/engine/reputation.ts#adjustReputation` | yes | yes | 53 | `source-verified` |
+| `src/farmbench/engine/reputation.ts#landlordReputationKey` | yes | yes | 15 | `source-verified` |
+| `src/farmbench/engine/reputation.ts#recordCommunityReputation` | yes | yes | (writer; reads `neighbour:<id>`) | `source-verified` |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | 41 | `source-verified` |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | 8 | `source-verified` |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | 26 | `source-verified` |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | 30 | `source-verified` |
+| `src/farmbench/engine/credit.ts#lenderStandingTermFactor` | yes | yes | 9 | `source-verified` (context anchor) |
+| `src/farmbench/engine/reputation.ts#regulatorStandingView` | yes | yes | 3 | `source-verified` (context anchor) |
+| `src/farmbench/engine/work-windows.ts#workWindowGateForOrder` | yes | yes | 8 | `source-verified` (context anchor) |
 
-To confirm the generated schema exactly, a **read-only** module import was executed (`bun -e` calling `exportToolSchemas()` and `findTool()`; no dispatcher invocation, no `runTick`, no state mutation, no model/provider call). This established that `decide_rent_renegotiation` exposes only `action, verb, dry_run` in its provider schema and that `decision`/`answer` are absent from both provider and dispatch schemas. Consistent with the operator constraints, this is reported as **source-verified** (static schema derivation from current source), not as `runtime-probed` behavior.
+## Source files cited
 
-## Evidence-class ledger
+- `src/farmbench/catalog/data/community/landlords.json` — present (1 row: `landlord-hansen`)
+- `src/farmbench/catalog/data/community/neighbours.json` — present (`neighbour-hansen` is a separate record)
+- `src/farmbench/catalog/schemas.ts` — `landlords` schema (`id`, `name`, `acres` only)
+- `src/farmbench/catalog/community.ts` — loads/validates `landlords.json`
+- `src/farmbench/engine/lease-shared.ts` — `NAMED_LANDLORD_ID = 'landlord-hansen'`, `landlordStandingDelta`
+- `src/farmbench/engine/scenario.ts` — `buildStartingState` binding + reputation seed
+- `src/farmbench/engine/reputation.ts` — reputation graph
+- `src/farmbench/engine/negotiation.ts` — `counterpartyKind` → `landlord`
+- `src/farmbench/engine/lease-engine.ts` — `leaseRentMultiplier`, `leaseRenewalTerms`,
+  `renewLeasesOnNoticeDay`, `renegotiateLeaseRent`, `decideRentRenegotiationForState`,
+  `expireRentRenegotiationsForState`, `createLeaseAgreement`, `leaseIdentityConflict`
+- `src/farmbench/engine/finance/obligations-night.ts` — `leaseRentNight`
+- `src/farmbench/engine/finance/lending-night.ts` — `settlementSweepsNight` → `renewLeasesOnNoticeDay`
+- `src/farmbench/engine/finance-system.ts` — Night composer order
+- `src/farmbench/engine/scoring.ts` — `environmentalQualityBreakdown` (`landlordStandingCents`)
+- `src/farmbench/engine/observe-views.ts` — observation `reputation` projection
+- `src/farmbench/engine/observe-alerts.ts` — `namedDeadlines` lease rows
+- `src/farmbench/engine/state/invariants.ts` — `assertLeaseRentObligations`
+- `src/farmbench/engine/state/invariants-community.ts` — `assertReputation`
+- `src/farmbench/engine/state/invariants-standing-reload.ts` — standing reload round-trip
+- `src/farmbench/tools/registry/leases.ts` — `create_lease`, `settle_negotiated_lease`,
+  `get_lease_status`, `give_lease_notice`, `terminate_lease`, `lease_pasture`
+- `src/farmbench/tools/registry/land-auctions.ts` — `request_rent_renegotiation`,
+  `decide_rent_renegotiation`
+- `src/farmbench/tools/registry/community.ts` — `get_reputation`, `negotiate_lease`
+- `src/farmbench/tools/registry/advanced-systems.ts` — `open_negotiation`
+- `src/farmbench/tools/registry.ts` — `TOOL_REGISTRY`, `availableToolsForState`,
+  `validationSchemaFor`, `validationInputSchema`
+- `src/farmbench/tools/input-schema-fallbacks.ts` / `.json` — argument key tables
+- `src/farmbench/runner/tool-validation.ts` — `validateToolArgs`
 
-| Class | Used for |
-|---|---|
-| `source-verified` | All current file/symbol claims, arithmetic (rent 108,000c; NAV 400c/point; fair-rent band; rent-down/standing-up ratchet), call graphs, generated schema reflection |
-| `committed-artifact` | `landlords.json` (`landlord-hansen`, 40 acres), `neighbours.json` (`neighbour-hansen` flags), `parcels.json` (40-acre lease), `negotiation/profiles.json`, `lat.md` prose, prior `scoring.md` seed-3 lens artifact |
-| `runtime-probed` | **None** |
-| `historical` | Prior audit folder (README/stages/findings/verification dated 2026-12-16) used only as a lead for probe targets and finding IDs |
+## lat.md references read
 
-## Explicitly not performed
+All non-test Markdown directly under `lat.md/` was read, including: `community-welfare.md`,
+`land-water.md`, `marketing-channels.md`, `compliance-trade.md`, `finance-night.md`,
+`scoring.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`,
+`invariants.md`, `engine-support.md`, `state-model.md`, `core-primitives.md`,
+`architecture.md`, plus root `README.md` and `CHANGELOG.md`. `lat.md/tests/**` and
+`lat.md/.cache/**` were excluded.
 
-- No `bun test`, `npm test`, test harness, check chain or CI command.
-- No live model provider / LLM API call.
-- No fixed-seed dispatcher probe (no operator authorization); runtime behavior is **not re-probed**. Committed artifacts are dated evidence, not proof of today's behavior.
-- No source, test, catalog, configuration or `lat.md/` modification; only the ten report files in `prompt_results/entity-readiness/workers/landlord-hansen/` were written.
+## Evidence matrix (overall)
 
-## Verdict restatement
+| Check | Result | Class |
+|---|---|---|
+| `landlord-hansen` catalog row exists (40 ac) | yes | `source-verified` |
+| Opening lease carries `landlordId: landlord-hansen` | yes | `source-verified` |
+| Reputation key seeded + persisted | yes (score 50) | `source-verified` |
+| `reputationBand` / price / terms multipliers correct | yes | `source-verified` |
+| Standing prices renewal rent | yes (but opening lease skipped) | `source-verified` |
+| Standing prices renegotiation | yes (decision tool unreachable) | `source-verified` |
+| Standing prices NAV | yes (`400 c/point`) | `source-verified` |
+| Standing prices new lease | no | `source-verified` |
+| `landlordReputationKey(lease)` → `landlord-hansen` | yes | `source-verified` |
+| Observation exposes standing band | yes (`observation.reputation[]`) | `source-verified` |
+| Observation exposes next enabling tool for the lessor | no | `source-verified` |
+| Night sweep wires rent + renewal | yes (`settlementSweepsNight`, `leaseRentNight`) | `source-verified` |
+| Invariants guard reputation bounds | yes (`assertReputation`) | `source-verified` |
+| Runtime dispatcher behaviour | **not probed** | — |
+| 365-day fixed-seed profit | **not probed** | — |
 
-**Overall: Partially functional.** Technical support: **Partially functional** (identity, rent/notice/Night settle, persisted standing and NAV pass; decision tool dead — LH-C1). Economic: **not established**; no run executed, and source arithmetic shows an exploitable rent/standing ratchet (LH-H1) that would activate once LH-C1 is repaired. Stage results and finding severities are in [README.md](README.md) and [findings-and-fixes.md](findings-and-fixes.md).
+## Committed artifacts consulted (dated evidence only)
+
+- `tests/unit/entity-readiness/workers-landlord.test.ts` — `LAND-01` (named lessor
+  reachability), `LAND-02` (`landlordReputationKey` + NAV bucket = 14,000c at +35 standing),
+  `LAND-06` (`adjustReputation(...)` expectations). **Not run** in this pass; the file is
+  not dispositive for current runtime behaviour.
+
+## Not verified
+
+- No fixed-seed public-dispatcher probe (operator authorisation was not given).
+- No 365-day run, no provider, no `bun test`, no full check chain.
+- No second-season runtime persistence check (source: state survives tick/phase/year and
+  `assertStandingReloadRoundTrip` pins reload — `source-verified`, not `runtime-probed`).
+

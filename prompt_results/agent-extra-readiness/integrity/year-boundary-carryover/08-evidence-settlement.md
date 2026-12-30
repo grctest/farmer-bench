@@ -1,57 +1,41 @@
-# Stage 8 - Evidence and settlement
+# 08 — Evidence and settlement
 
-## What this stage is for
+Stage goal: answer whether a fixed-seed year shows TTL, caps, holds and ages intact past day 365, or do they reset at the boundary.
 
-Decide, from the traced evidence, whether a fixed-seed 365-day year shows TTL, caps, holds and lifecycle ages intact past the boundary or resetting, and state how each guarantee is settled.
+## Fixed-seed evidence (seed 1)
 
-## Guarantee-by-guarantee verdict
+Everything below is `runtime-probed` via the public dispatcher (`probe-year-boundary.seed1.ts` / `probe-resume-read.seed1.ts`), using the committed `seed 1` run seed and disclosed fixtures (clock at day 360; one due date; one option position).
 
-| Guarantee | Evidence | Verdict |
-| --- | --- | --- |
-| Pause TTL is continuous across day 365 | `pausedDays` -> `absoluteRunDay`; Night check `createSchedulerSystem`; all pause writers stamp `pausedYearIndex` | Holds when `pausedYearIndex` is present; F-02 for legacy/restored orders |
-| Pause TTL is capped at 21 days | `AUTO_CANCEL_PAUSED_DAYS` and `isPastAutoCancelThreshold` | Holds; Night path duplicates the comparator (F-09) |
-| Machine hold survives the boundary | `isStale` -> `pausedDays`; `releaseStaleMachine` each Night | Holds for age; incomplete release (F-03), off-by-one and reassign (F-10) |
-| Machine hold ends | `MACHINE_HOLD_DAYS = 5`, `isStale` uses `>` | Ends on day 6, not day 5, and can be re-bound the same pass |
-| Overdue bump is capped at 7 | `OVERDUE_BUMP_CAP`; `overdueBumps` persisted | Cap logic holds, but no live due-date producer (F-01) |
-| Overdue orders cancel after 21 days | `OVERDUE_AUTO_CANCEL_DAYS`; `overdueCancelDue` | Logic holds, unreachable (F-01); uses `>` rather than `>=` (F-09) |
-| Lifecycle records age across the boundary | `financialLifecyclesNight` -> `advanceFinancialLifecycles`; year-pair comparators | Holds when year fields are present; F-06 when absent |
-| The boundary is exercised by the default season | `SEASON_HORIZON_DAYS = 365`; attempt loop | Does not hold: no Night runs with year 1 unless `--days >= 366` (F-04) |
+| Check | Pre-boundary | After boundary (year 1 day 2) | Later (year 1 day 16) | Settled? |
+|---|---|---|---|---|
+| Paused TTL (`WO-001`) | paused at day 360, `pausedYearIndex 0` | `pausedDays 7`, still `paused_operator` | `pausedDays 21` → cancelled on the year 1 day 16 Night | "auto-cancelled after 21 paused days" |
+| Machine hold | `machineId` bound | `machineId: null`, `stale: true`, `machineHoldRemainingDays 0` | unchanged | yes, at 7 days |
+| Overdue bump (`WO-002`) | `priority 0`, `overdueBumps 0`, due abs 357 | `priority 7`, `overdueBumps 7`, `overdueDays 9` | `overdueDays 23`, bumps still 7, `cancelled` (`overdue_window_closed`) | yes, capped and cancelled at 22 days overdue |
+| Resume decision (read path) | — | `hold` (`SMOKE_RESTRICTED`) | `cancel` — "paused 21 days, past the 21-day cap" | consistent always |
+| Calendar-keyed lifecycle (option) | `open`, expires year 1 day 5 | `open` | `expired` + `OPTION_AUTO_SETTLED` on the year 1 day 5 Night | yes |
+| Legacy paused order (`pausedYearIndex: null`) | — | `pausedDays` returns **0** (would restart the 21-day TTL) | — | **reset — F2** |
 
-## What a fixed-seed run would be expected to show (not executed)
+## Verdict against the stage question
 
-Per the operator brief, no season simulation or test was run. If one were run with `--seed 1 --days 366`:
+The bounded carry-over state is **intact past day 365** for orders carrying `pausedYearIndex` / `dueYearIndex`:
 
-1. Pause an order on year 0 day 345.
-2. Sleep six days from day 360 to reach year 1 day 1.
-3. The Night of year 0 day 365 sees `pausedDays` 20 and leaves the order paused; the Night of year 1 day 1 sees 21 and cancels it with `STALE_PAUSED_ORDER`.
-4. A second order paused on day 361 shows `machineHoldRemainingDays` 4, 5, then release at day 2 of year 1.
-5. A lifecycle record ending on year 0 day 365 settles on that Night; one ending on year 1 day 1 settles on the next.
+- `MACHINE_HOLD_DAYS = 5` survived the boundary (released at 7 absolute paused days).
+- `OVERDUE_BUMP_CAP = 7` was honoured before and after the boundary (priority 7 held, no further bumps).
+- `AUTO_CANCEL_PAUSED_DAYS = 21` cancelled at 21 absolute paused days across the boundary.
+- Calendar-keyed lifecycle records (option expiry) settled on their year-1 expiry date without resetting.
+- All live `autoResumeDecision` callers pass `currentYearIndex` (monotonic basis), so the read line and mutate line agree.
 
-This follows from `absoluteRunDay(0, 345) = 344`, `absoluteRunDay(1, 1) = 365` and `isPastAutoCancelThreshold(21) = true`. It is a static derivation, not an observed probe.
+Exceptions recorded in `findings-and-fixes.md`:
 
-## What is settled and what is not
+1. Default 365-day season attempt ends at absolute day 365 (`yearIndex 1, day 1`), so post-boundary Nights never run in the default benchmark — F1.
+2. A persisted/legacy paused order without `pausedYearIndex` falls back to crop-year subtraction and restarts the TTL at the boundary — F2.
+3. `pause_work_order` always writes an operator pause; weather/zone pause kinds are unreachable through the tool surface — F3.
+4. Doc/code off-by-one on overdue auto-cancel (21 vs 22 days) — F4.
+5. `structuresWearNight` uses `day % 30` and stretches the cadence across the boundary — F5.
+6. No cross-year unit test exists for the paused-order TTL/bump cap — F6.
 
-- Settled: the clock, calendar conversion and year-pair lifecycle comparators are continuous; pause/hold/overdue helpers consume them correctly when the year fields exist.
-- Not settled by the default benchmark: the cross-year Nights themselves, because the default horizon ends at the boundary (F-04).
-- Not reachable: overdue priority bumps and overdue auto-cancel through the public surface, because no work order receives a due date (F-01).
-- Not correct for legacy state: orders without `pausedYearIndex` (F-02) or lifecycle records without year fields (F-06).
+## Committed seed-1 artifacts read
 
-## Harness and scoring notes
+- `docs/reference/scripted-year-baseline.json`: `seeds: ['1','2','3']`, seed 1 `outcome: completed`, `terminalNavCents 12,064,668`, `profitCents -23,045,970`, `harvestedCropLots 0`, `finalHash 362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b`.
+- `docs/reference/consequence-wheat-730d-baseline.json`: seed 1, `days: 730`, day-365 boundary contract (pre year 0 day 365 → post year 1 day 1, no state diff except the clock).
 
-- The attempt's terminal score is taken from the final state at the horizon (`src/farmbench/season/attempt.ts` lines 624-654); paused orders still holding machines are not settled at season end, but no further simulation runs, so this does not change the within-season carryover result.
-- `clock.ticks` is monotonic across years, so tick-keyed holds (`resumeAfterTick`, `lastProgressTick`) remain correct across the boundary; `clockAtTick` reconstructs the year for yesterday-style alerts.
-
-## Fixes carried from this stage
-
-1. Make a cross-year attempt part of the standard evidence set (F-04).
-2. Backfill year fields on restore and assert them (F-02, F-05, F-06).
-3. Give the overdue path a due-date producer or remove it (F-01).
-4. Complete stale release and stop re-binding before the resume decision (F-03, F-10).
-
-## Cross-references
-
-- `lat.md/scheduler.md#Carry-over and resume`
-- `lat.md/finance-night.md#Lifecycle and structure wear`
-- `lat.md/core-primitives.md#Calendar`
-- `lat.md/scoring.md#Scoring and benchmark#NAV and outcomes`
-- All findings: [findings-and-fixes.md](findings-and-fixes.md)

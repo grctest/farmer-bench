@@ -1,109 +1,283 @@
-# Findings and fixes — landlord counterparty
+# Findings and fixes
 
-All evidence below is **source-verified** from the current tree (paths and symbols are exact; line numbers are from this audit's reads). No test command, live provider or dispatcher probe was run. Findings are ranked by the prompt's severity definitions. Every finding gives an exact file/symbol fix and a positive and negative regression scenario.
+Re-derived from current source on 2026-12-30. Every entry below is **source-verified** unless it
+names a committed test file (then that expectation is a `committed-artifact`). No runtime probe was
+performed.
 
----
+Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint/leak),
+**High** (advertised capability dead, materially misleading, economically exploitable, major
+compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low**
+(localized schema/document/helper drift).
 
-## LL-01 — Negotiated lease settlement discards the agreed price and always books band-max fixed rent (High)
+## Critical
 
-- **Evidence:** `open_negotiation` derives the lease fair-price base as a **total annual rent** in `catalogSubjectMarkCents` (`src/farmbench/tools/registry/advanced-systems.ts:154-163`, `parcel.acres * catalogLeaseRentPerAcreCents(...)`). `settle_negotiated_lease` then treats the session's `agreedPriceCents` as a **per-acre** rate: `const annualRentCentsPerAcre = clampLeaseRentPerAcreCents(agreedPriceCents)` (`src/farmbench/tools/registry/leases.ts:600-601`) and passes `structure: 'fixed'` unconditionally (`:621`). `LEASE_RENT_PER_ACRE_BAND_CENTS` is `[24500, 33000]` (`lease-engine.ts:97-100`), so any successfully negotiated total (e.g. 40 acres × 27,000c = 1,080,000c) is clamped to 33,000c/acre and re-priced to 1,320,000c/year. The negotiated price, any `terms`, and the chosen lease form never reach `createLeaseAgreement`. Unlike `settle_negotiated_sale`, there is no `negotiatedSalePriceWithinBand` equivalent and no `ignoredArgs` echo.
-- **Impact:** The agent's landlord negotiation is a rubber stamp: the lease always pays the catalog maximum for a fixed lease. Materially misleading and economically exploitable against the agent; it also breaks stage 9's "no two forms collapse into the same cash amount".
-- **Fix:** In `src/farmbench/tools/registry/leases.ts#settle_negotiated_lease`, derive `agreedPerAcre = Math.round(agreedPriceCents / parcel.acres)`, validate it with a new `negotiatedLeaseRentWithinBand(markCents, agreedPriceCents)` helper in `src/farmbench/engine/negotiation.ts` (mirroring `negotiatedSalePriceWithinBand`), and pass the validated per-acre rate plus the session's negotiated `structure`/`terms` to `createLeaseAgreement`. Echo any clamped value in `ignoredArgs`. Reject out-of-band deals with `VALIDATION_ERROR` + `enablingTool: 'reopen_negotiation'` instead of silently clamping.
-- **Positive regression:** Open a lease negotiation on a 40-acre parcel, accept a 25,000c/acre deal; `settle_negotiated_lease` books `annualRentCents = 1,000,000` and `structure` from the negotiation, and `get_lease_status` reads back the agreed number.
-- **Negative regression:** An agreed 99,999,999c total is rejected with `VALIDATION_ERROR`/`reopen_negotiation` and leaves cash, NAV, lease and session state unchanged (no clamp-to-max).
+### LL-C1 — `decide_rent_renegotiation` is not callable through the dispatcher
+- **Where**: `src/farmbench/tools/registry/land-auctions.ts#decide_rent_renegotiation` (tools
+  entry at order 108.5), `src/farmbench/tools/input-schema-fallbacks.ts` (`TOOL_ARG_KEYS_BY_NAME`,
+  `ALL_TOOL_ARG_KEYS`, `COMMON_TOOL_ARG_KEYS`), `src/farmbench/tools/registry.ts#validationSchemaFor`,
+  `src/farmbench/runner/tool-validation.ts#validateToolArgs`.
+- **Evidence**: the tool has no hand-written `inputSchema` and no per-tool key table, so its
+  provider schema is `['action'] + COMMON_TOOL_ARG_KEYS`; it does not advertise `requestId` or
+  `decision`. Its `validationInputSchema` is `validationSchemaFor('leases', true)`, i.e.
+  `additionalProperties:false` over `VALIDATION_ARG_KEYS`. `decision` is not in
+  `ALL_TOOL_ARG_KEYS` or any `TOOL_ARG_KEYS_BY_NAME` entry, so AJV rejects a call carrying
+  `{ requestId, decision }`. `requestId` happens to be allowed only because
+  `manage_consultation` also names it.
+- **Impact**: both request tools (`request_rent_renegotiation`, `negotiate_lease`) return
+  `enablingTool: 'decide_rent_renegotiation'` and persist a pending request that can only expire.
+  The advertised renegotiation loop is dead for schema-constrained providers. The committed
+  `workers-landlord.test.ts` (LAND-08) passes only because it calls `findTool(...).invoke`
+  directly, bypassing `validateToolArgs`.
+- **Fix**: add a hand-written closed `inputSchema` to `decide_rent_renegotiation` (or at least
+  `TOOL_ARG_KEYS_BY_NAME['decide_rent_renegotiation'] = ['requestId','request_id','decision','id','answer','managerId','manager_id']` plus `REQUIRED_TOOL_ARGS`), let the schema advertise both
+  `requestId`/`id` and `decision` (enum `accept|refuse`), and add the keys to `ALL_TOOL_ARG_KEYS`
+  / `HANDLER_ARG_KEY_MAPS` so `validationSchemaFor` admits them.
+- **Regression**: positive — dispatch `request_rent_renegotiation` then `decide_rent_renegotiation`
+  through `validateToolArgs` + `invokeTool` and assert the rent changes and the notice posts;
+  negative — dispatch `{ requestId, decision: 'bogus' }` and assert `VALIDATION_ERROR`, and
+  dispatch `{ requestId, decision: 'accept' }` on an expired request and assert a specific `EXPIRED`.
 
-## LL-02 — Flex and crop-share lease forms are unreachable from the public tool surface (High)
+### LL-C2 — crop-share / flex rent is optional and duplicable (no per-lease-year authority)
+- **Where**: `src/farmbench/tools/registry/leases.ts#settle_crop_share` (order 29.5),
+  `src/farmbench/engine/lease-engine.ts#settleDueCropShare`,
+  `src/farmbench/engine/lease-engine.ts#payableLeaseInstallmentCents`.
+- **Evidence**: `payableLeaseInstallmentCents` returns `0` for `structure === 'flex' ||
+  'crop_share'`, so `leaseRentNight` never charges them. Settlement only happens if the agent
+  voluntarily calls `settle_crop_share`; `uniqueId('CS-<y>-<d>-<seq>-<leaseId>')` mints a new
+  scheduled item per call with no once-per-lease-per-year key. `settleDueCropShare` settles each
+  scheduled item once but there is no guard against a second schedule for the same lease/year.
+- **Impact**: a tenant can hold a crop-share/flex lease for a full year and pay **zero** rent with
+  no standing dock, no clawback and no omission notice; conversely, calling `settle_crop_share`
+  repeatedly can post the annual flex rent multiple times. Both directions break "rent posts once".
+- **Fix**: introduce a single `leaseStructureSettlementKey(leaseId, yearIndex)` authority used by
+  both a Night auto-schedule (e.g. on the day-215 installment for flex; at harvest for crop-share)
+  and the tool, rejecting a second settlement for the same lease-year; apply `landlordStandingDelta`
+  on settlement/skip. Add the same authority to `get_lease_status`/`get_upcoming_obligations`.
+- **Regression**: positive — a flex lease settles exactly one annual amount and a second
+  `settle_crop_share` is refused (`ALREADY_SETTLED`); negative — a crop-share lease with no tool
+  call still produces a due obligation on the Night sweep and docks standing when unpaid.
 
-- **Evidence:** `create_lease` is the only tool that can create `structure: 'flex' | 'crop_share' | 'grazing'` (handler reads `stringArg(input, 'structure')`, `leases.ts:447-455`), but it declares no hand-written `inputSchema`. Its generated provider schema comes from `fallbackInputSchema` (`registry.ts:435-444, 853-867`) using `fallbackArgKeysFor('create_lease')`; `TOOL_ARG_KEYS_BY_NAME['create_lease']` in `src/farmbench/tools/input-schema-fallbacks.json` does not list `structure`, and `mutationToolArgKeys` would drop it anyway because 'structure' is absent from the tool description. `structure` is in the broad `VALIDATION_ARG_KEYS` (`registry.ts:637-649`), so a direct dispatcher caller can set it while a provider agent cannot. `lease_pasture` creates only `grazing`; `settle_crop_share` cannot create a lease.
-- **Impact:** Two of the four advertised lease forms are dead from the agent's point of view; stage 9's "all four distinct and selectable" fails.
-- **Fix:** Add `structure` (and `leaseStructure`/`lease_structure` alias) to `TOOL_ARG_KEYS_BY_NAME['create_lease']` in `src/farmbench/tools/input-schema-fallbacks.json`, add the word "structure" to the `create_lease` description in `src/farmbench/tools/registry/leases.ts`, and regenerate the fallback JSON. Add a positive schema-parity regression so `structure` cannot silently disappear again.
-- **Positive regression:** A native provider call `create_lease{parcelId, structure:'flex'}` produces a lease whose `structure==='flex'` and whose Night settlement uses the flex trigger basis.
-- **Negative regression:** `create_lease{structure:'unsupported'}` returns `VALIDATION_ERROR` with no lease, field or parcel mutation.
+## High
 
-## LL-03 — No agent-side accept / counter / refuse action on negotiation sessions (High)
+### LL-H1 — `create_lease` provider schema omits `structure`
+- **Where**: `src/farmbench/tools/registry/leases.ts#create_lease` (reads `stringArg(input, 'structure')`),
+  `src/farmbench/tools/input-schema-fallbacks.ts` (no `structure` in `TOOL_ARG_KEYS_BY_NAME['create_lease']`
+  or `COMMON_TOOL_ARG_KEYS`), `src/farmbench/tools/registry.ts#fallbackInputSchema` (`additionalProperties:false`).
+- **Evidence**: `ALL_TOOL_ARG_KEYS` contains `structure` (so dispatch would accept it), but the
+  provider-facing closed schema does not advertise it and the description says only "cash rent".
+- **Impact**: schema-driven providers cannot select `flex` or `crop_share` lease creation; two of
+  the four advertised forms are unreachable from the tool surface. `grazing` has `lease_pasture`.
+- **Fix**: add `structure` to `TOOL_ARG_KEYS_BY_NAME['create_lease']` with an enum
+  (`fixed|flex|crop_share|grazing`), and name the structures in the description.
+- **Regression**: positive — provider schema for `create_lease` exposes `structure` and a
+  `structure:'crop_share'` dispatch succeeds; negative — `structure:'bogus'` returns
+  `VALIDATION_ERROR`.
 
-- **Evidence:** The only negotiation-domain tools are `get_negotiation_status`, `open_negotiation`, `make_negotiation_offer`, `withdraw_negotiation` and `settle_negotiated_sale` (`advanced-systems.ts#advancedSystemsToolEntries:3077-3101`) plus `reopen_negotiation` (`leases.ts:679`). `submitNegotiationOffer` (`negotiation.ts:461-587`) auto-decides `ACCEPTED`/`COUNTERED`/`REFUSED` from hidden thresholds; the agent can only submit a fresh `priceCents`. There is no `accept_offer`, `counter_offer` or `refuse_offer` action in `src/farmbench/tools` (grep for `action: 'accept'|'counter'|'refuse'` returns only delegation/custom-job tools). `make_negotiation_offer`'s handler reads `input['terms']` (`advanced-systems.ts:514`), but `terms` is not in the provider schema (`TOOL_ARG_KEYS_BY_NAME['make_negotiation_offer']` and `COMMON_TOOL_ARG_KEYS` omit it), so terms cannot be negotiated natively.
-- **Impact:** An agent cannot accept the landlord's counterquote; echoing it as a new offer is re-evaluated against a different per-round threshold. This is the matching audit's still-open agent-autonomy gap.
-- **Fix:** Add registered `negotiate_offer` actions `accept` / `counter` / `refuse` in a new entry in `src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries` backed by new engine helpers in `src/farmbench/engine/negotiation.ts` (e.g. `acceptCounterpartyOffer(session)` using the persisted latest counterparty offer, `refuseNegotiationSession(session)`). Add `terms` to `TOOL_ARG_KEYS_BY_NAME['make_negotiation_offer']` and thread it into `settle_negotiated_lease`.
-- **Positive regression:** After a `COUNTERED` result, `make_negotiation_offer{action:'accept'}` accepts the landlord's persisted counterquote and produces an `accepted` session with the agreed price visible in `get_negotiation_status`.
-- **Negative regression:** `action:'accept'` on a session with no counterparty offer, or on an expired/refused session, returns `PRECONDITION_FAILED`/`EXPIRED` without changing offers, cash, NAV or standing.
+### LL-H2 — the opening lease is exempt from the day-185 renewal sweep
+- **Where**: `src/farmbench/engine/scenario.ts#buildStartingState` (starting lease created without
+  `parcelId`), `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay` (the guard
+  `if (agreement.parcelId === undefined && (timely === null || timely > LEASE_NOTICE_DAY)) continue;`).
+- **Evidence**: the opening lease has no `parcelId`; with no notice filed, the sweep skips it
+  entirely — no `leaseRenewalTerms`, no 5% missed-notice uplift, no `landlordStandingDelta`, no
+  `LEASE_RENEWAL` notice and no rent update. `namedDeadlines` still publishes `lease:<id>:notice`
+  and `lease:<id>:renewal` for it, so the agent sees a deadline that has no consequence.
+- **Impact**: the default landlord relationship (the farm's only starting lease) never exercises
+  renewal pricing or missed-notice penalties.
+- **Fix**: stamp `parcelId` on the starting lease (or drop the `parcelId === undefined` exemption
+  and key renewal on `agreement.leaseId`), so `renewLeasesOnNoticeDay` processes every active lease.
+- **Regression**: positive — on day 185 with no notice the opening lease renews with the +5%
+  uplift and a notice; negative — a timely notice terminates it and clears the notice entries.
 
-## LL-04 — Landlord standing moves the hidden lease walk-away price in the wrong direction (High)
+### LL-H3 — `terminate_lease` bypasses the notice deadline and the standing penalty
+- **Where**: `src/farmbench/tools/registry/leases.ts#terminate_lease` (order 29.8).
+- **Evidence**: the handler marks the agreement `terminated` at any day with no notice check, no
+  `leaseEarlyTerminationCents` posting (the payload is explicitly "published advisory settlement
+  values; no cash posts"), no standing change and no clawback; it also removes all scheduled share
+  settlements for the lease.
+- **Impact**: the whole notice/renewal rule (`give_lease_notice`, day-185 auto-renew + uplift) is
+  bypassable: an agent can abandon a lease instantly with zero cost. It also lets a tenant escape
+  a conservation-restriction lease before the breach clawback.
+- **Fix**: gate `terminate_lease` behind `give_lease_notice` (or the notice deadline), post the
+  early-termination settlement and apply a negative `landlordStandingDelta`; preserve a pending
+  conservation clawback.
+- **Regression**: positive — `terminate_lease` after a timely notice posts the advisory settlement
+  and docks standing once; negative — a mid-term `terminate_lease` without notice is refused with
+  `enablingTool: 'give_lease_notice'`.
 
-- **Evidence:** `negotiationRelationshipFactor` returns `1 - weight*((score-50)/50)*0.5` (`negotiation.ts:187-203`), so low standing gives a factor >1 (0.35 weight: score 0 → 1.175, score 100 → 0.825). `seededReservationPriceCents` computes `spread = reservation_spread_pct/100 * factor` and `effectiveSpread = direction === 'farmer_buys' ? -spread : spread` (`:223-241`). Every non-`output` subject — including `lease` — is `farmer_buys` (`:157-162`), so a low-standing tenant gets a **lower** hidden reservation (landlord accepts a cheaper rent). By contrast `openingCounterQuoteCents` uses `sign = +1` for `farmer_buys` (`:272-277`), so the opening ask is higher for low standing — the two directions contradict each other. The committed regression only asserts `reservation > 0` (`tests/unit/entity-readiness/workers-landlord.test.ts:165-175`), so the inversion is unpinned.
-- **Impact:** "Worst relations produce worse rent or refusal" fails for the primary negotiation path; the counterparty is not consistently simulating hostility.
-- **Fix:** In `src/farmbench/engine/negotiation.ts#seededReservationPriceCents`, flip the sign to `const effectiveSpread = direction === 'farmer_buys' ? spread : -spread` so a low score raises the seller/landlord walk-away and lowers a buyer's; keep `negotiationRelationshipFactor` and `counterQuoteForRound` unchanged. Add a bounded monotonicity assertion to the negotiation profile tests.
-- **Positive regression:** With the `neg-landlord-standard` profile and identical seed/day, `seededReservationPriceCents(score=15) > seededReservationPriceCents(score=85)` for `subjectKind:'lease'`.
-- **Negative regression:** For `subjectKind:'output'`, the same score change moves the reservation the opposite way (buyer with low standing pays less), so the fix does not invert sale negotiations.
+### LL-H4 — unbounded rent renegotiation ratchet (once LL-C1 is fixed)
+- **Where**: `src/farmbench/engine/lease-engine.ts#decideRentRenegotiationForState`,
+  `src/farmbench/engine/lease-engine.ts#renegotiateLeaseRent`,
+  `src/farmbench/tools/registry/land-auctions.ts#request_rent_renegotiation`,
+  `src/farmbench/tools/registry/community.ts#negotiate_lease`.
+- **Evidence**: `renegotiateLeaseRent` prices `fair = current × cycle × (1 + (50 − score)/1000)`
+  and a floor of `0.9 × fair`. `request_rent_renegotiation` accepts a caller `proposedRentCents` at
+  that floor; `decide_rent_renegotiation('accept')` applies `newAnnualRentCents = floor`. There is
+  no per-year/per-lease cap: `lastRenegotiatedYearIndex` is written by `withLeaseAnnualRent` but
+  never read. Each accepted request also adds +1 landlord standing, lowering the next fair rent.
+- **Impact**: repeated request+accept calls (same day or successive days) drive rent down ~10% per
+  cycle without bound and raise standing (and therefore the NAV `landlordStandingCents` bucket).
+- **Fix**: enforce one renegotiation per lease per year (read `lastRenegotiatedYearIndex`), require
+  a posted reason/notice, cap the total annual change, and prevent the +1 standing gain from being
+  farmed by the same actor.
+- **Regression**: positive — a second request in the same lease-year is refused
+  (`ALREADY_RENEGOTIATED`); negative — a requested rent below the floor is `NOT_ACCEPTABLE` and
+  leaves rent unchanged.
 
-## LL-05 — `adjustReputation` writes the abstract landlord key while reads re-resolve it (Medium)
+### LL-H5 — a refused renewal leaves the lease active with the old terms
+- **Where**: `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay` (the `if (terms.renews)
+  … else if (timely !== null …)` branch) and `#leaseRenewalTerms` (`renews = … && landlordScore >= 15`).
+- **Evidence**: when `landlordScore < 15`, `terms.renews` is false. With no timely notice the
+  `else if` does not run, so the lease is neither renewed nor terminated; the notice string still
+  reads `renewal: refused`. The lease keeps billing the old installments next year.
+- **Impact**: the landlord's refusal is cosmetic; a hostile tenant keeps the land, contradicting
+  "a poor relationship produces … refusal".
+- **Fix**: when `terms.renews` is false and no timely notice exists, mark the agreement
+  `terminated: true` (or schedule a non-renewal end) and emit the refusal notice with an enabling
+  tool.
+- **Regression**: positive — with standing below 15 and no notice, the lease terminates at the
+  renewal and the next year's rent does not post; negative — standing ≥ 15 renews on the new terms.
 
-- **Evidence:** `getCounterpartyReputation` maps `COUNTERPARTY.landlord` to `landlordReputationKey(state)` (`reputation.ts:140-143`), but `adjustReputation` writes `[counterpartyId]` verbatim (`:232-248`). A caller following the documented key (`adjustReputation(state, 'landlord', delta, reason)`) creates/updates the `'landlord'` record, which `getReputationScore(state, 'landlord')` then ignores in favour of `landlord-hansen`. Live engine writers pass the resolved key (`landlordReputationKey(next, leaseId)` in `lease-engine.ts:1626, 1945` and `obligations-night.ts:434`), but the exported helper and the committed LAND-06 regression (`tests/unit/entity-readiness/workers-landlord.test.ts:316-325`) use the abstract key.
-- **Impact:** Standing injected through the public reputation API is silently invisible; a plausible agent-facing integration can believe it changed terms when NAV/negotiation still read neutral standing.
-- **Fix:** At the top of `src/farmbench/engine/reputation.ts#adjustReputation`, canonicalize `const key = counterpartyId === COUNTERPARTY.landlord ? landlordReputationKey(state) : counterpartyId` and use `key` for the read, the violation-mark checks and the `[key]` write; leave other ids unchanged.
-- **Positive regression:** `adjustReputation(base, 'landlord', +30, 'good dealing')` makes `getReputationScore(base, 'landlord')` and `environmentalQualityBreakdown(...).landlordStandingCents` both reflect 80.
-- **Negative regression:** `adjustReputation` on an unrelated id (e.g. `processor`) still writes only that id and does not touch any landlord record.
+## Medium
 
-## LL-06 — `settle_negotiated_lease` has no offer-expiry guard (Medium)
+### LL-M1 — `lease_pasture` does not bind the named lessor (standing splits)
+- **Where**: `src/farmbench/tools/registry/leases.ts#lease_pasture` (`createLeaseAgreement` call
+  omits `landlordId`), `src/farmbench/engine/reputation.ts#landlordReputationKey`.
+- **Evidence**: `lease_pasture` has no `landlordId` input and never stamps one, so
+  `landlordReputationKey(state, leaseId)` returns the abstract `COUNTERPARTY.landlord`. A grazing
+  lease's rent/standing is therefore tracked on a different key than `landlord-hansen`.
+- **Fix**: default `landlordId` to the first catalog lessor (`NAMED_LANDLORD_ID`) and accept
+  `landlordId`/`landlord_id` with `UNKNOWN_LANDLORD` validation, mirroring `create_lease`.
+- **Regression**: positive — a pasture lease is bound to `landlord-hansen` and its standing
+  matches `get_reputation('landlord')`; negative — an unknown `landlordId` is rejected.
 
-- **Evidence:** `settle_negotiated_sale` calls `expireNegotiationSession` and returns `EXPIRED` with `enablingTool:'reopen_negotiation'` (`advanced-systems.ts:626-650`). `settle_negotiated_lease` (`leases.ts:554-583`) checks only `subjectKind`, accepted offer, agreed price and `note === 'settled'`; an `accepted` session past `expiresYearIndex/expiresDay` is still bindable before the Night sweep (`financial-lifecycle.ts:215-238`) expires it.
-- **Impact:** The published 14-day window is not enforced on the lease settlement outlet; a stale accepted offer can bind a lease after expiry.
-- **Fix:** In `settle_negotiated_lease`, call `expireNegotiationSession(session, state.clock.yearIndex, state.clock.day)` before the accepted-offer checks, mirror the `EXPIRED` branch of `settle_negotiated_sale`, and only mutate state when the live session remains `accepted`.
-- **Positive regression:** An accepted lease session opened on day 1 (expires day 15) bound on day 16 returns `EXPIRED` with `reopen_negotiation`, leaving state untouched.
-- **Negative regression:** Binding on day 14 still succeeds and marks the session `settled` exactly once.
+### LL-M2 — owner-binding authority is missing on four lease tools
+- **Where**: `src/farmbench/tools/registry/leases.ts#lease_pasture`, `#give_lease_notice`,
+  `#terminate_lease`, `#enroll_crp` (none call `hasLeaseBindingAuthority`).
+- **Evidence**: `create_lease`, `settle_negotiated_lease`, `negotiate_lease`,
+  `request_rent_renegotiation` and `decide_rent_renegotiation` do check it; the four above do not.
+- **Impact**: a non-owner manager (`managerId`) can bind a grazing lease, file a notice,
+  terminate a lease and enroll CRP, bypassing `ORG_OWNER_ID`.
+- **Fix**: add the same `hasLeaseBindingAuthority` gate to all four handlers.
+- **Regression**: positive — `managerId: 'W-foreman'` is refused with `UNAUTHORIZED_BINDING` and
+  no mutation; negative — an omitted manager is accepted as the owner.
 
-## LL-07 — Expiry deadline names a read tool; no explicit rounds-remaining / next action (Medium)
+### LL-M3 — `adjustReputation` does not resolve the landlord key that reads do
+- **Where**: `src/farmbench/engine/reputation.ts#adjustReputation` / `#getCounterpartyReputation`.
+- **Evidence**: writes key the map by the raw `counterpartyId`; reads redirect
+  `COUNTERPARTY.landlord` to `landlordReputationKey(state)`. A write to `'landlord'` is therefore
+  never observed by a read of `'landlord'`. The committed LAND-06 test (`adjustReputation(base(),
+  'landlord', 30)` expecting `relationshipScore` 80) cannot hold against current source.
+- **Fix**: resolve the key inside `adjustReputation` before writing
+  (`counterpartyId === COUNTERPARTY.landlord ? landlordReputationKey(state) : counterpartyId`),
+  and expose the resolved key in the result.
+- **Regression**: positive — adjusting `'landlord'` raises `get_reputation('landlord')`; negative
+  — the named and abstract keys never diverge (`reputationReport` has one landlord row).
 
-- **Evidence:** `namedDeadlines` pushes `negotiation_expiry` with `enablingTool:'get_negotiation_status'` (`observe-alerts.ts:802-818`), and the LAND-10 regression pins exactly that (`tests/unit/entity-readiness/workers-landlord.test.ts:463-470`). `publicNegotiationSessions` (`advanced-systems-negotiation.ts:13-55`) exposes `maxRounds`, `offers`, `status`, `relationshipScore` and expiry, but no `roundsRemaining` and no `nextEnablingTool`; an accepted lease session gets no `settle_negotiated_lease` hint.
-- **Impact:** A missed negotiation deadline is observable but the recovery action is not disclosed by the deadline; the agent must infer `reopen_negotiation` from a notice only emitted by the Night sweep.
-- **Fix:** In `src/farmbench/engine/observe-alerts.ts#namedDeadlines`, set the negotiation-expiry enabling tool to `reopen_negotiation`; in `src/farmbench/tools/registry/advanced-systems-negotiation.ts#publicNegotiationSessions`, add `roundsRemaining: Math.max(0, maxRounds - highestOfferedRound)` and `nextEnablingTool` (`make_negotiation_offer` when open, `settle_negotiated_lease` when accepted-lease, `reopen_negotiation` when lapsed). Update the LAND-10 regression expectation.
-- **Positive regression:** A lapsed lease negotiation's `negotiation_expiry` deadline and `get_negotiation_status` row both name `reopen_negotiation`, and an open session reports `roundsRemaining: 5` before any offer.
-- **Negative regression:** A `settled` session publishes no expiry deadline and no reopen hint.
+### LL-M4 — profile selection at negotiation open is caller-controlled
+- **Where**: `src/farmbench/tools/registry/advanced-systems.ts#open_negotiation`.
+- **Evidence**: `profileId` wins over `counterpartyKind`, so passing `profileId: 'neg-supplier-standard'`
+  with `subjectKind: 'lease'` creates a session whose `counterpartyKind` is forced to `'landlord'`
+  (by `createNegotiationSession`) but whose standing was resolved as buyer standing and whose
+  rounds/expiry came from the supplier profile. `make_negotiation_offer` later re-derives the
+  profile from `session.counterpartyKind`, mixing two profiles in one session.
+- **Fix**: when `subjectKind === 'lease'`, force `neg-landlord-standard` and the landlord standing
+  source regardless of `profileId`/`counterpartyKind`; reject a mismatched profile with a
+  `VALIDATION_ERROR` naming the landlord profile.
+- **Regression**: positive — a lease negotiation always reports the landlord profile parameters;
+  negative — a lease open with `profileId:'neg-supplier-standard'` is rejected.
 
-## LL-08 — `unenroll_crp` clears a leased conservation restriction without clawback or standing hit (Medium)
+### LL-M5 — the reputation report shows the stale abstract `landlord` key
+- **Where**: `src/farmbench/engine/reputation.ts#reputationReport`,
+  `src/farmbench/tools/registry/community.ts#get_reputation` (no-arg path).
+- **Evidence**: `createReputationState` pre-seeds both `'landlord'` (via `COUNTERPARTY`) and
+  `'landlord-hansen'`; `reputationReport` reads the map directly and bypasses the
+  `getCounterpartyReputation` redirect, so a moved named score is accompanied by a `<landlord>: 50`
+  row.
+- **Fix**: have `reputationReport` resolve `COUNTERPARTY.landlord` to the active lessor key (or
+  drop it from the pre-seed), and tag the row as the active lessor.
+- **Regression**: positive — the no-arg report shows one landlord row with the live score;
+  negative — a `landlord-hansen` adjustment never leaves a second stale landlord row.
 
-- **Evidence:** `enroll_crp` writes `conservationRestriction: {code:'CRP_COVER', clawbackCents:25000}` onto the signed lease (`leases.ts:2224-2242`). `unenroll_crp` removes the `crp:` application and strips the restriction via `withoutConservationRestriction` (`:2268-2300`) with no `applyLeaseClawback`, no ledger posting and no `adjustReputation`. The clawback authority `applyLeaseClawback` (`lease-engine.ts:1723-1807`) is only called from `crpRentalNight` (`transfers-night.ts:379`).
-- **Impact:** A tenant can unilaterally erase the landlord's conservation term before the payment sweep, so the restriction is not durable across the season.
-- **Fix:** In `src/farmbench/tools/registry/leases.ts#unenroll_crp`, when the parcel has an active lease with `conservationRestriction`, refuse with `CONSERVATION_DUTY_OUTSTANDING` + `enablingTool:'honour_land_enterprise_duty'`/`settle_crop_share`, or route through `applyLeaseClawback(state, leaseId, state.clock)` and `adjustReputation(standingKey, -2, 'conservation duty abandoned')` behind a once key before clearing the seam.
-- **Positive regression:** Unenrolling a restricted leased parcel after a cash-crop stand exists posts a once-keyed 25,000c clawback and docks the named landlord id, or is refused with a named recovery tool.
-- **Negative regression:** Unenrolling an owned parcel with no lease restriction remains a no-clawback state change; repeating the call cannot post the clawback twice.
+### LL-M6 — direct `create_lease` ignores landlord standing
+- **Where**: `src/farmbench/tools/registry/leases.ts#catalogLeaseRentPerAcreCents`.
+- **Evidence**: rent is `parcel.annual_rent_cents_per_acre` clamped to the Story County band; no
+  reputation multiplier or refusal is applied. Standing only pulls terms on renewal
+  (`leaseRentMultiplier`) and renegotiation.
+- **Impact**: a hostile tenant lands a new lease at the same rent as a trusted tenant.
+- **Fix**: apply `leaseRentMultiplier(landlordScore)` (and a refusal band below 15) in
+  `create_lease`, documenting the band.
+- **Regression**: positive — score 100 yields a 5% lower lease rent; negative — score 0 is refused
+  with `LANDLORD_REFUSED`.
 
-## LL-09 — Grazing and auction lease paths skip owner binding authority and named-lessor stamping (Medium)
+### LL-M7 — a negotiated lease is always `fixed`
+- **Where**: `src/farmbench/tools/registry/leases.ts#settle_negotiated_lease` (`structure: 'fixed'`).
+- **Evidence**: the settlement ignores any structure; the four forms are only reachable via
+  `create_lease` (fixed/flex/crop_share/grazing) or `lease_pasture` (grazing).
+- **Fix**: carry a negotiated `structure` (validated enum) on the session and pass it to
+  `createLeaseAgreement`.
+- **Regression**: positive — an accepted `subjectKind:'lease'` session with `structure:'flex'`
+  settles a flex lease; negative — an unknown structure is rejected before mutation.
 
-- **Evidence:** `create_lease` and `settle_negotiated_lease` and both rent-renegotiation tools call `hasLeaseBindingAuthority` (`leases.ts:388-401, 540-553`; `land-auctions.ts:683-696, 789-802`). `lease_pasture` (`leases.ts:1319-1579`) and `bid_on_land_auction` (`land-auctions.ts:304-573`) do not, and both call `createLeaseAgreement` without `landlordId` (`leases.ts:1498-1516`; `land-auctions.ts:513-521`). `landlordReputationKey(state, leaseId)` then falls back to `COUNTERPARTY.landlord` (`reputation.ts:175-177`), which reads the *first active lease's* lessor in NAV.
-- **Impact:** A non-owner can bind grazing/auction leases (`ORG_OWNER_ID = 'W-owner'`, `delegation.ts:30`), and those leases have no named lessor, so their standing is ambiguous.
-- **Fix:** Add the same `hasLeaseBindingAuthority(stringArgAny(input,'managerId','manager_id'))` gate returning `UNAUTHORIZED_BINDING`/`assign_report` to both tools, and pass `landlordId` resolved from `context.catalog.community.landlords[0]?.id ?? NAMED_LANDLORD_ID` into both `createLeaseAgreement` calls.
-- **Positive regression:** An owner-bound `lease_pasture` and a won rent auction both create a lease with `landlordId === 'landlord-hansen'` and `get_reputation` reflects that lessor.
-- **Negative regression:** `managerId:'W-foreman'` on either tool returns `UNAUTHORIZED_BINDING` and leaves leases, parcels, fields and cash unchanged.
+### LL-M8 — grazing settles identically to fixed
+- **Where**: `src/farmbench/engine/lease-engine.ts#leaseStructureSettlement` (the
+  `structure === 'fixed' || 'grazing'` branch).
+- **Evidence**: both return `{ landlordCents: annualRentCents }`. Grazing differs only in its
+  pricing basis (`per_acre`/`per_aum`) and in materialising `pastureAcres`/`forageKgHa`; the cash
+  schedule is the fixed two-installment schedule.
+- **Fix/decide**: document grazing as a fixed-rent arrangement on a pasture field, or give it a
+  grazing-specific settlement (e.g. AUM-basis in-season billing) if the "distinct cash amount"
+  requirement is intended.
+- **Regression**: positive — a grazing lease produces a distinct per-AUM quote from a fixed cash
+  lease on the same field; negative — a grazing lease never prices from a crop-share split.
 
-## LL-10 — `settle_negotiated_lease` silently ignores declared `parcelId` / `landlordId` (Medium)
+### LL-M9 — negotiation observability gaps
+- **Where**: `src/farmbench/tools/registry/advanced-systems-negotiation.ts#publicNegotiationSessions`,
+  `src/farmbench/engine/lease-engine.ts#decideRentRenegotiationForState`.
+- **Evidence**: the public session shows `maxRounds`/`offers` but no `roundsRemaining` or next
+  enabling action; and `decide_rent_renegotiation` on a request already swept to `expired` returns
+  `ALREADY_DECIDED` rather than `EXPIRED` (the specific code is only emitted if the sweep has not
+  run on the same day).
+- **Fix**: publish `roundsRemaining` and `nextEnablingTool`; return `EXPIRED` for a request whose
+  status is `expired` (distinct from `ALREADY_DECIDED`).
+- **Regression**: positive — a session after one offer reports `roundsRemaining: maxRounds - 1`;
+  negative — a decision on a swept request returns `EXPIRED`.
 
-- **Evidence:** The generated provider schema for `settle_negotiated_lease` includes `parcelId`/`parcel_id` and `landlordId`/`landlord_id` (`src/farmbench/tools/input-schema-fallbacks.json`, tool entry). The handler never reads either (it uses `session.subjectId` and `context.catalog.community.landlords`), and its result has no `ignoredArgs` field (`leases.ts:584-675`), contrary to the ignored-argument policy in `lat.md/tool-domains.md#Ignored argument policy`.
-- **Impact:** A caller who supplies these advertised fields cannot tell that they were discarded; material agent friction and a schema/handler parity gap.
-- **Fix:** In `settle_negotiated_lease`, collect `['parcelId','parcel_id','landlordId','landlord_id'].filter(k => input[k] !== undefined)` into `ignoredArgs` and return it in `data`; alternatively remove both from the generated schema.
-- **Positive regression:** A call carrying `parcelId:'different_parcel'` still binds the session subject but echoes `ignoredArgs:['parcelId']`.
-- **Negative regression:** A call with no such fields returns no `ignoredArgs`, and the bound parcel always equals `session.subjectId`.
+## Low
 
-## LL-11 — No invariant requires a lease's `landlordId` to have a seeded reputation record (Low)
+### LL-L1 — `negotiationToolEntries` omits `reopen_negotiation`
+- **Where**: `src/farmbench/tools/registry/advanced-systems.ts#negotiationToolEntries`.
+- **Evidence**: it filters `advancedSystemsToolEntries` only; `reopen_negotiation` is registered in
+  `leases.ts` with `domain: 'negotiation'` and is absent from the view.
+- **Fix**: build the view from all entries whose `tool.domain === 'negotiation'`.
+- **Regression**: positive — `negotiationToolEntries` contains `reopen_negotiation`; negative — it
+  still contains no non-negotiation domain.
 
-- **Evidence:** `assertLeaseRentObligations` (`src/farmbench/engine/state/invariants.ts:1453-1477`) validates only that `landlordId` is a non-empty string and that installments sum to annual rent. It never checks `state.reputation.counterparties[landlordId]`. This is the still-open LL-A1/LH-A1 historical lead.
-- **Impact:** A lease with an unseeded lessor (e.g. a hand-edited or future-catalog id) silently reads neutral 50 in negotiation and NAV.
-- **Fix:** Extend `assertLeaseRentObligations` to require `state.reputation?.counterparties?.[lease.landlordId] !== undefined` for every non-terminated lease, or seed the key at lease creation in both `create_lease` and `settle_negotiated_lease`.
-- **Positive regression:** The opening state and an owner-created `landlord-hansen` lease pass `assertStateInvariants`.
-- **Negative regression:** A lease whose `landlordId` is `landlord-unknown` throws a `TypeError` at the next tick's invariant check.
+### LL-L2 — `resolvedReputationKey` reports the abstract key for a lease negotiation
+- **Where**: `src/farmbench/tools/registry/advanced-systems.ts#open_negotiation`.
+- **Evidence**: a lease negotiation's `subjectId` is a **parcel** id, so
+  `landlordReputationKey(state, subjectId)` finds no lease and returns `'landlord'`; the read then
+  redirects through `getReputationScore` to the named lessor, so the number is right but the
+  reported key is misleading.
+- **Fix**: resolve to the lease record (match by `parcelId`) before calling
+  `landlordReputationKey`.
+- **Regression**: positive — the tool reports `resolvedReputationKey: 'landlord-hansen'` for a
+  lease negotiation; negative — an unknown parcel negotiation is rejected.
 
-## LL-12 — `open_negotiation` accepts an unvalidated landlord counterparty id (Low)
+### LL-L3 — conservation-break notice code `LEASE_CLARITY_BREACH`
+- **Where**: `src/farmbench/engine/lease-engine.ts#applyLeaseClawback`.
+- **Evidence**: the notice code is `LEASE_CLARITY_BREACH` (pinned in
+  `tests/lease-settlement.test.ts` and `workers-landlord.test.ts`), not a lease-breach name.
+- **Fix**: rename to `LEASE_CONSERVATION_BREACH` and update the pinned tests, or add an alias entry.
+- **Regression**: positive — the breach notice resolves to the registered code; negative — an
+  unregistered code fails `requireToolResultCode`.
 
-- **Evidence:** For non-buyer profiles, `counterpartyId` is taken verbatim from the caller (`advanced-systems.ts:447-452`); `create_lease` validates against `catalog.community.landlords` and returns `UNKNOWN_LANDLORD` (`leases.ts:431-446`), but `open_negotiation` does not. `isLandlord` is derived from profile/kind, and `resolveReputationKey` uses `landlordReputationKey(state, subjectId)` instead of the supplied id (`:453-463`), so a bogus id is stored on the session and displayed by `get_negotiation_status` while settlement resolves to a named lessor.
-- **Impact:** Cosmetic/unknown lessor ids are visible in agent observations; harmless to cash but materially misleading.
-- **Fix:** In `open_negotiation`, when `isLandlord`, resolve `counterpartyId` from `context.catalog.community.landlords` (default `NAMED_LANDLORD_ID`) and reject or echo an unknown caller id as `ignoredArgs:['counterpartyId']`.
-- **Positive regression:** A landlord negotiation opened without a counterparty id shows `landlord-hansen` in `get_negotiation_status`.
-- **Negative regression:** `counterpartyId:'landlord-unknown'` is refused with `UNKNOWN_LANDLORD` or echoed as ignored, and cannot change the standing source.
-
-## LL-13 — Invariants do not detect a vanished unpaid-rent obligation (Low)
-
-- **Evidence:** `assertStateInvariants` checks unique lease ids and unique active parcel/field leases (`invariants.ts:1418-1433`) and installment integrity (`:1453-1477`), but nothing links a passed due day to either a `settlement:lease-rent:<id>:<year>:<day>` once key or an `uncovered_obligation:lease_rent:<id>:<day>:<year>` marker written by `leaseRentNight` (`obligations-night.ts:401-497`).
-- **Impact:** A snapshot that drops an unpaid marker while keeping the lease passes invariants; the observable payable wall would then understate the obligation.
-- **Fix:** Add to `assertLeaseRentObligations` a check over `programsState.applications` and `ledger.postings` that, for each non-terminated fixed/grazing lease and each installment day `< current day` in the current year, either a once-keyed posting or an uncovered-obligation marker exists; exempt opening states with `day < first installment day`.
-- **Positive regression:** A day-215 state with an unpaid second installment and its marker passes invariants.
-- **Negative regression:** Deleting the marker from that state throws at `assertStateInvariants`, while a fully paid lease remains valid.
+### LL-L4 — conservation restrictions exist only through CRP enrollment
+- **Where**: `src/farmbench/tools/registry/leases.ts#enroll_crp` (the only writer of
+  `conservationRestriction`), `src/farmbench/engine/agronomy.ts` conservation field gate.
+- **Evidence**: `create_lease`/`lease_pasture` have no conservation term input; the restriction and
+  its 25000c clawback are attached only after CRP enrollment on a leased parcel.
+- **Fix/decide**: if leased-land conservation terms are expected independently of CRP, add a
+  lease-creation parameter and notice-day obligation; otherwise document that CRP is the sole
+  conservation channel.
+- **Regression**: positive — a lease created with a conservation code blocks planting and posts a
+  clawback on breach; negative — an unrestricted lease is unaffected.

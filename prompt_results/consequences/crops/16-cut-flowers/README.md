@@ -1,50 +1,133 @@
 # Consequence audit — annual cut flowers (`cut_flowers`)
 
+Re-derived on 2026-12-29 from the current tree for
+`prompts/consequences/crops/16-cut-flowers.md`. Every claim below was re-read
+from `src/` and the shipped catalogs in this pass; the prior contents of this
+folder were treated only as historical leads.
+
 ## Scope
 
-Audited entity: catalog crop `cut_flowers` (`src/farmbench/catalog/data/crops/cut_flowers.json`; a `CROP_IDS` + `FLOWER_CROP_IDS` member, `category: 'flowers'`, `stand_life_years: 1`, 45,000 seeds/ac, 650 °C·d per-cut GDD basis, planting run-days 91–140 / optimal 100–125, four cut windows June/July/August/September 1–20, 12,000 bunch/ac ceiling, 650 ¢/bunch reference, `light` pollination, 130 lb N/ac reference, `water_sensitivity_peak: flowering`).
-
-Four sub-entities are covered in every gate:
-
-1. **Crop** — catalog identity, GDD/phenology, planting/frost/heat timing, pollination and water/N stress.
-2. **Stand** — `FlowerCuttingState` (`createFlowerCuttingState`, `flowerCutCycleForYear`, `expectedCutsPerYear: 4`), whole-field and zoned cut paths, cut counter, labour/PPE gates.
-3. **Bunch lot** — integer `bunch` quantity, `flowerHarvestGrade`/`flowerLotGrade`/`storageQuality.flowerQuality`, `advanceFlowerQuality` nightly decay, `flower_cooler` holding at 3.5 °C / 92.5 % RH.
-4. **Florist outlet** — `floristDemandCapBunches`, `flowerDemandHeadroom`, `settleFloristDemand`, `FLORIST_DEMAND_MIN_BUNCHES`/`MAX_BUNCHES`, `persistedFlowerSaleGrade`, `disposeFlowerLot`, refusal/anti-laundering across every outlet.
-
-Out of scope: oilseed `sunflower` and ornamental `sunflower_flowers` except where their shared machinery (`ROTATION_PATHOGEN_HOST_GROUPS`, `FLOWERING_HEAT_RULES`, `FLOWER_GRADES`, cooler) is read by a `cut_flowers` caller. Bees, coolers, labour and buyers are treated only as capacity/buyer paths coupled to `cut_flowers`.
+`cut_flowers` only (annual, repeat-cut, `stand_life_years: 1`, 45,000 seeds/ac,
+650 °C·d per cut, planting run days 32–81 / Jan DOY 91–140, four June–September
+cut windows at run days 92–111, 122–141, 153–172, 184–203, bunch sale unit,
+`florist_a/b/c/cull` grading, `flower_cooler` cold chain). Adjoining systems are
+audited only as the capacity or buyer path for this crop: pollination/hives, the
+shared flower cooler, the cut crew, `rotationPathogenPressure`, frost hardiness,
+and the florist/cull buyer outlets. Oilseed `sunflower` and `sunflower_flowers`
+are used only as rotation and parity references.
 
 ## Run identity
 
-| Item | Value |
+| Field | Value |
 |---|---|
-| Seed / ruleset | `1` / `standard` |
-| Opening scenario | Standard opening: zoned fields (`scenario.ts#buildOpeningStripZonesForField` gives every field two strip zones), cash, no flower cooler, no flower inventory. Zoned path is the default; whole-field path is the zone-less seam. |
-| Observability / livestock detail | `full` / `herd` |
-| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365 days; 730 days for year-boundary and stand-carry-over claims |
-| Realism variant | `realism_v1` where zone/weather seams matter |
-| Repeat seeds | `2`, `3` recorded as deterministic repeats; **not executed** |
-| Runtime probing | **Not re-probed.** No fixed-seed public-dispatcher probe was authorized. No tests, lint, typecheck, `lat check`, full checks or providers were run. All claims are static source or committed-artifact evidence. |
+| Seed | 1 (repeat seeds 2 and 3) |
+| Ruleset | `standard` |
+| Opening scenario | default opening farm |
+| Observability / detail | `full` / livestock detail `herd` |
+| Perturbation | `baseline` |
+| Difficulty | `standard` |
+| Stance | `pragmatist` |
+| Horizon | 365 days; 730 days for year-boundary / stand carry-over |
+| Realism seam | `realism_v1` recorded for zone/weather seams |
 
-Evidence classes: **source-verified** (read directly from `src/farmbench/**`), **committed-artifact** (catalog JSON, `lat.md/**`, `README.md`, `CHANGELOG.md`), **runtime-probed** (none this audit), **historical** (prior `prompt_results/` used only as leads).
+**Runtime probes were not run.** The prompt permits a fixed-seed public
+dispatcher probe only with explicit operator authorization; none was supplied,
+and tests, lint, typecheck, `lat check`, full checks and live providers were not
+executed. All results below are static.
+
+## Evidence classes
+
+| Class | Use in this report |
+|---|---|
+| `source-verified` | Read directly in current `src/` (function bodies, callers, constants). Used for every causal claim. |
+| `committed-artifact` | Shipped catalog JSON (`cut_flowers.json`, `grain-handling.json`, `markets.json`). |
+| `runtime-probed` | **None.** No probe was authorized. |
+| `historical` | Prior contents of this folder, used only as leads and for the "Resolved since prior audit" ledger. |
 
 ## Overall verdict
 
 **Partially functional.**
 
-The flower contract is real and has live callers: closed two-crop identity, bunch units, four catalog windows with a shared whole-field/zoned readiness gate, persisted per-cut counters, state-derived A/B/C/cull grading, nightly vase-life decay to forced cull, cooler `COOLING_REQUIRED`/`COOLER_FULL` codes, a seeded florist demand cap with one settlement per crop/year/day, paid cull disposal at non-premium outlets, and a day-365/730 replay pin for the cut cycle. However, the **default zoned path bypasses most of the consequence machinery** (zone stands are advanced with neutral water/N/pest/management/pollination quality; zoned cuts skip the cooler and crew/PPE gates; zoned cuts price zero delay and no nutrient export), the whole-field path stamps cold-chain setpoints without assigning the lot to a cooler or consuming capacity, pollination never reaches grade, and a partial florist settlement leaves the sold bunches' value on the leftover cull lot (NAV double count). A second, independently registered florist outlet (`sell_direct channel=florist_direct`) does not consume the seeded demand cap or the once-per-day settlement key at all. The neglect → degradation → refusal → settlement chain therefore cannot be certified end-to-end for the default path.
+### Technical-support result — Partially functional
 
-### Technical support
+A real, registered path exists from `plant_field` through `harvest_field`
+(whole-field and zoned fan-out), `manage_storage action=hold_flowers`,
+`settle_florist_demand`, `sell_direct`, `disposeFlowerLot` and
+`get_flower_enterprise_budget`. Readiness gates are shared between booking, zoned
+fan-out and completion (`flowerStandHarvestReady` → `flowerHarvestReady`); the
+persisted cut counter, grade ladder, vase-life decay, cooler gates and
+demand-headroom settlement are all wired to live callers. Pollination, water
+stress, nitrogen sufficiency, flowering heat, rotation pathogen pressure and
+frost hardiness all reach persisted stand state through live callers.
 
-**Partially functional.** Working: fifth-cut and out-of-window rejection at booking and completion (`flowerStandHarvestReady`, `flowerHarvestReady`, `applyFlowerHarvestCompletion` re-check), per-cut stand reset, grade derivation from persisted stand health, nightly monotonic decay to `cull`, cool-down refusal codes, once-only florist settlement key, cull exclusion from the premium demand path, paid disposal, replay-stable cut-cycle assertion. Defective: zonal agronomy quality is neutral (finding F1), whole-field lots stamped cold-held without structure (F2), zoned cuts skip cooler/crew/PPE (F3/F4), pollination absent from grade (F6), failed-cooler override missing at `sell_direct` (F16), enabling-tool alias misroutes flower recovery (F11), unheld flower lots hidden from storage status (F12), no cut-window deadline alert (F10), provisional hardiness not disclosed (F14).
+Twelve source-verified seams still break the promised consequence model; the
+five that matter most:
 
-### Economic result
+1. A whole-field (zone-less) flower lot is stamped with the cooler setpoints at
+   harvest although it is never placed in the cooler, so `advanceStoredCropQuality`
+   infers `holdingMode: 'cooler'` and an unrefrigerated lot decays at 1 vase-day
+   per night instead of 4.75 (F-01).
+2. The zoned harvest commit deliberately skips `settleZonedHarvest` for flower
+   crops, so zoned cuts debit **no** soil N/P/K export and hard-code
+   `daysDelayed: 0`, removing the delayed-cut grade penalty on the default path
+   (F-02).
+3. `sell_direct` on `florist_direct` (2,400 bunches/day, +18 %) does not consult
+   `flowerDemandHeadroom`, so the seeded annual demand cap (120–480 bunches) is
+   optional, and the same lot prices ~77 % higher than through
+   `settle_florist_demand` (F-03, F-04).
+4. No in-season sclerotinia profile and no humid-hold mould seam apply to
+   `cut_flowers`, so the contamination failure class has no persisted mutation
+   (F-05); the `floweringHotDays` grade term in `flowerHarvestGrade` is dead
+   because the only caller never passes it (F-06).
+5. Not observable / not enforced: cut windows and the 325-GDD flowering entry
+   are unpublished and `gddToNextCut` is 650-based (F-07); provisional frost
+   hardiness is never disclosed (F-08); the `flower_cutter` worker specialty is
+   defined but not enforced (F-09); an annual flower stand survives a year
+   boundary with a reset cut counter and re-books four cuts of NAV (F-10).
 
-**Partially credible, not verified.** Catalog figures imply a large gross reference (12,000 bunch/ac × 650 ¢ ≈ $78,000/ac against ~$3,600/ac seed at 45,000 seeds/ac, per-cut hand labour, a $4,000 cooler and ~$11/day operating cost), so the enterprise is not obviously uneconomic. Realised revenue is path-dependent in unintended ways: whole-field lots carry `flowerCutHoursValueFactor` (0.5–1) that zoned lots lack, the 18 % florist channel premium is structurally swallowed by the lot-book cap, the seeded demand cap (120–480 bunches) is tiny next to thousands of bunches on hand yet is bypassable through `sell_direct`, a partial settlement destroys the remainder as cull while retaining its value, and a surviving annual stand renews four cuts at the day-365 boundary without replanting. These are source-derived bounds, not measured seed-1 results; no run was executed.
+### Economic result — not viable through the sanctioned florist route
+
+- The cooler is mandatory to harvest (`flowerCoolingGate` queues the order and
+  `COOLING_REQUIRED` blocks `hold_flowers` and `sell_direct`). Its published
+  operating cost at 3.5 °C / 92.5 % RH is
+  `flowerCoolerOperatingCostCents` = 1,485 + 225 = **1,710 c/day = 624,150 c/yr**
+  (`FLOWER_COOLER_BASE_ENERGY_CENTS_PER_DAY` 900, `..._HANDLING_...` 200), before
+  the 400,000 c build (`FLOWER_COOLER_CAPITAL_CENTS`).
+- The seeded annual florist cap (`floristDemandCapBunches`, 120–480 bunches/yr)
+  tops out at 480 × 650 c = **312,000 c** gross at the base quote, and
+  `settleFloristDemand` prices off the labour-discounted lot book value
+  (`flowerCutHoursValueFactor`, 0.667 at 1 acre, 0.5 at 2+ acres) with no
+  `florist_direct` premium. The sanctioned route cannot cover the cooler's
+  operating cost even at its ceiling.
+- `sell_direct channel=florist_direct` (2,400 bunches/day, +18 %) is the only
+  route that reaches volume, and it is exactly the route that ignores the annual
+  demand cap (F-03).
 
 ## Coverage caveats
 
-- Per-entity verdicts for immediate damage, delayed degradation, propagation, persistence, observation, paid recovery, valuation/refusal and settlement are distributed across gates 1–10; every sub-entity is addressed in each gate where the mechanism exists, and gaps are called out explicitly rather than assumed.
-- `lat.md/` non-test Markdown files were read in full where they bear on flowers (`flowers.md`, `crops.md`, `enterprise-economics.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`) and searched for flower/cooler/zone/settlement anchors elsewhere; no status claim rests on an unread document. `plans/`, `deferred/`, prompt prose and prior reports were not used to establish status.
-- Runtime numbers (realised seed-1 bunches, grades, NAV, demand draw) are explicitly **not re-probed**; all numeric statements are catalog values or formula bounds with their evidence class.
-- The historical folder `prompt_results/consequences/crops/cut-flowers/` (without the `16-` prefix) was consulted **after** the source trace and is treated as historical only. Its 15 findings were each re-verified against current source; none is resolved, and this report adds five new findings. See `findings-and-fixes.md` → "Resolved since prior audit".
+- No runtime evidence exists for hash/persistence claims; layer-1 state
+  assertions are derived from the persisted field shapes named in the code.
+- `realism_v1` grid/zone seams were read, not executed. Zones are enabled in
+  `standard`, so the zoned findings are live-path findings; whole-field findings
+  apply to zone-less fields and to direct whole-field harvests.
+- `lat.md` statements were checked against source. Two doc statements do not
+  match the live call graph and are recorded as findings: the no-cooler fallback
+  for unstamped lots (`flowers.md` storage paragraph, F-01) and the
+  `FLOWERING_HEAT_RULES` band inside `flowerHarvestGrade` (F-06).
+- `prior/` and `probes/` (absent in this workspace) were not touched.
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)

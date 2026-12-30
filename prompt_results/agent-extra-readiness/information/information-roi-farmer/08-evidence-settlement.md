@@ -1,25 +1,40 @@
-# Stage 8 — Evidence and settlement
+# 08 — Evidence and settlement: verdict on the paid-information ROI
 
-**Question:** does the fixed-seed A/B show an observable decision and settlement delta, or does paid information remain pure cost?
+**Question.** Does the fixed-seed A/B show an observable decision and settlement delta, or does paid information remain pure cost?
 
-Docs: `lat.md/scoring.md#NAV and counterfactual evidence` and `#Evidence and counterfactual lanes`, `lat.md/validity-evidence.md`, `lat.md/season-workflows.md#Reports`.
+**Stage verdict: MIXED, leaning to pure cost on the default seed-1 configuration.** The paid scouting read *can* change a real spray decision on the whole-field path (the spray gate flips from refusal to a completed work order), but:
+1. On the default seed-1 field (two management zones) the scouting treatment and spray gate are bypassed entirely, so paid information changes nothing and is pure cost.
+2. Inside the short window the decision shows up only as cost (cash −174,719¢, NAV −260,806¢).
+3. The committed year-scale seed-1 reference harvests zero crop lots (`harvestedCropLots: 0`), so no settled yield ROI exists to offset the cost.
+4. The paid `scout_field_visit` is dominated by the free `scout_field` walk for the spray gate wherever the gate works (`probe-07`).
+5. Strip trials cannot produce a confident variety decision in a single 365-day season (`probe-05`).
 
-## What works — harness exists
+## What the fixed-seed evidence shows
 
-- The counterfactual machinery is present: `src/farmbench/runner/scenario-library.ts#runLensCounterfactual` runs careful-vs-control pairs on a fixed seed (fallback `'3'`, seeds `['2','3','1']`), reads a `metric` of `nav` or `cash`, and sets `pass` only when careful−control is strictly positive; it carries both terminal hashes (`lat.md/scoring.md#NAV and counterfactual evidence`, committed artifact `docs/reference/scripted-year-baseline.json` with 120 lenses).
-- `src/farmbench/engine/observe.ts#buildObservation` and `get_value_of_information` make both arms inspectable through the public surface, and the dispatcher records state hash and NAV on every result.
+| Contract | Evidence | Result |
+|---|---|---|
+| Orientation before spend | `probe-01`, `probe-04`, `probe-08` | Default `get_observation` has no `info` slice until first purchase; `get_info_network` / `get_value_of_information` do expose the catalogue on day 1 |
+| `get_value_of_information` descriptive only | `probe-01` | No cash/NAV/sensor mutation (`mutatedCash: false`, `mutatedNav: false`) |
+| Four purchase tools real | `probe-01`, `probe-11` | All exposed in every phase; real cash debits (24,000 / 42,000 / 2,500 / 8,200) and persisted state |
+| Scouting produces actionable output | `probe-11` (whole-field), `probe-10` (zoned) | Whole-field: `treatment.treat: true` + spray gate flip. Zoned default: no treatment; `scout_field` returns `NO_CROP` |
+| Decision changes a work order | `probe-11` | Baseline `ENABLING_TOOL_REQUIRED`; paid `spray` work order `WO-002 complete` |
+| Settlement delta | `probe-11` + `docs/reference/scripted-year-baseline.json` | Short window: cash −174,719¢, NAV −260,806¢; year reference: 0 harvested crop lots |
+| Strip-trial decision | `probe-05` | `confidence: "low"` after 1 year; `varietyId` only at 3 years; no consumer of `state.stripTrials[].varietyId` |
+| Free-vs-paid gate parity | `probe-07` | Free walk and paid visit both pass `sprayThresholdBlock` and set efficacy factor 1 |
 
-## What is broken / missing for an AI agent
+## Limitations recorded (per orchestrator guidance)
 
-- **No paid-vs-unpaid purchase A/B is committed.** Repo-wide search of the lens registry (`src/farmbench/runner/lifecycle-drivers-environmental.ts`) finds only a **proxy** lens `v6-paid-weather-service-farmer` built with `proxyLens(lotLens(...))` over a synthetic `weather_service` lot (valueCents 18,000 vs 0, ~L1765–L1784); it does not call `subscribe`, `buy_sensor`, `scout_field_visit` or `run_strip_trial` and does not traverse the public tool surface. The other advice-shaped lenses (`cash-bid-weight-advice-farmer`, `advice-rumour-price-signal-farmer`, `price-forecast-farmer`) are market-price path transforms, not purchase A/Bs.
-- `get_value_of_information`, `forecastCalibrationReport` and `adviceSignalView` are read-only: they can describe value but cannot produce the paid-vs-unpaid delta themselves.
-- Consequently the observable answer under this lens is: **decision deltas are statically traceable, settlement deltas are mechanically reachable, but no committed artifact shows they exceed purchase cost**. Paid information remains, from the benchmark's evidence point of view, unmeasured cost.
+Full 365-day dispatcher seasons were not re-run: the simulation costs ~10 s+ per
+simulated day (~60 min per year). The report substitutes the fixed-seed short
+window (`probe-11`, day 100–124), engine/source caller traces and the committed
+seed-1 reference artifact (`docs/reference/scripted-year-baseline.json`). See
+`verification.md`.
 
-## How to fix
+## Conclusion for the lens
 
-1. Add a `LensCounterfactualSpec` to `src/farmbench/runner/lifecycle-drivers-environmental.ts` named e.g. `info-roi-farmer`, with arm transform `extendedSystems.infoNetwork + state.sensors + cash` and settlement steps that call the real purchase tools through `invokeTool` (not a synthetic lot): paid arm calls `buy_sensor`/`subscribe`/`scout_field_visit`/`run_strip_trial` on `--seed 1`; control arm does not. Use `metric: 'nav'` and a second spec with `metric: 'cash'`.
-2. Run via `src/farmbench/runner/scenario-library.ts#runLensCounterfactual` on `V6_PERSONA_COUNTERFACTUAL_SEED` (or an explicit `--seed 1`), keep both terminal hashes, and publish through `publishLensCounterfactual` with `pass = careful − control > 0`. Record the decision delta (irrigation `advisedMm`, spray work-order id, advice `signalRef`) alongside the NAV/cash delta so the A/B is observable, not just a number.
-3. Add the artifact to `docs/reference/scripted-year-baseline.json` (or a sibling info-ROI artifact) and cite it from `lat.md/scoring.md#NAV and counterfactual evidence`.
-4. If the project instead intends information to be an unscored strategy choice, state that explicitly in `lat.md/information-programs.md#Sensors and subscriptions` so this lens is not read as a guarantee.
-
-No runtime probe was run (operator constraint); this conclusion is source- and artifact-verified only.
+Paid information **does** alter a real decision and a real work-order state on
+the whole-field path, and it does so at an observable cost. It does not
+demonstrate a positive return on the default seed-1 setup: the zoned-field
+stand bypass removes the decision, the free walk dominates the paid scouting
+visit, strip trials do not mature within a year, and the committed seed-1
+year-scale reference has no harvested lot to settle a yield benefit against.

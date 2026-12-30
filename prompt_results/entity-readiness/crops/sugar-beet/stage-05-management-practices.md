@@ -1,40 +1,25 @@
-# Stage 5 — Management practices: best and worst (`sugar_beet`)
+# Stage 05 — Management practices: best and worst
 
-**Result: fully functional.** Gates E R X F O S P pass. Evidence: source-verified (no runtime probe).
+**Verdict: Partially functional** — the crop-scoped lifter gate and field interventions are live, but the mandatory lifter cannot be acquired off-season (F-07).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Stone-free prepared seedbed, 55,000 seeds/ac, 0.65 stand, correct depth | `crop-interventions.ts#plantingSeedbedFactor`, `#downForceEstablishmentFactor`; `seed-populations.ts#seedPopulationForCrop`; `sugar_beet.json#planting` | source-verified |
-| Irrigation, weed control, defoliation scheduling change persisted state | `field-work.ts#irrigate_field`/`#spray_field`; `crop-operations.ts#applySprayWorkOrder`, `#applyFertilizerWorkOrder`; `soil.ts#advanceWeedSeedbank`; `scheduler` work orders | source-verified |
-| Label / PHI / REI compliance | `crop-interventions.ts#reiEntryOutcome` (supervisor override requires logged id; block entered anyway → illness + violation), `#sprayCoverageEfficacy`, `application-constraints.ts#weedStageFromSeedbank`, `tools/registry/field-work-resistance.ts#sprayResistanceDecision` | source-verified |
-| Next-season plow scheduled, not optional | `field-history.ts#PLOW_OBLIGATION_HISTORY_MARKERS`; `scheduler/carry-over.ts#plowObligationResumeDecision`; `crop-completion.ts#1021` 0.85 penalty | source-verified |
-| Crop-scoped lifter enforced by machine scope | `scheduler/machine-capability.ts#harvestImplementCoversCrop` (#90), `#machineCapabilityVerdict` (#112), root-crop bound-implement gate (#961-979); `equipment.json#beet_defoliator_lifter` `crop_scope: ['sugar_beet']`; `tools/registry/machinery.ts#127` | source-verified |
-| Blocked work is recoverable, not paid-and-forgotten | `work orders` bind or queue before seed consumption (prompt §101 remediation); refusal codes carry `enablingTool` and leave state unchanged (`invokeToolInternal` witnesses pre/post hash) | source-verified |
-| Generic lifter that bruises roots | `harvestQualityOverlay#diggerTypeId` bruise branch is potato-specific (#908-918); root breakage/tare for sugar beet flows from `sugarBeetQuality` tare and `harvestQualityOverlay#stoneStatePct`, not a generic-harvester label | source-verified (qualification below) |
+| Gate | Verification | Source symbol | Evidence |
+|---|---|---|---|
+| Exposed | `beet_defoliator_lifter` exists in the equipment catalog (`kind: specialist`, `capabilities: ["harvest"]`, `crop_scope: ["sugar_beet"]`, 200 hp required, 8.5M¢ new) | `catalog/data/equipment.json:891-916` | source-verified |
+| Reachable | `harvest_field` with a bound generic combine is refused at order time (`IMPLEMENT_INCOMPATIBLE`); `activate_work_order` requires an owned scoped lifter or a bound header (`root-crop harvest requires an owned scoped lifter`); `machineCapabilityVerdict` enforces the same rule for auto-dispatch | `tools/registry-work-order-harvest.ts:365-395`, `tools/registry-work-order-activation.ts:1400-1640`, `engine/scheduler/machine-capability.ts:1040-1070` | source-verified |
+| Executed | Harvest settlement applies a 6% tare/breakage penalty only when no `beet`/`lifter` machine is bound (legacy unpriced fallback), recording `lifterBreakagePct` on the harvest report | `engine/crop-completion-harvest.ts:1347-1355` | source-verified |
+| Effective | Planting seedbed/depth/down-force population factors, sprayer efficacy/hygiene/label/PHI/REI and irrigation gates all mutate persisted state; a blocked work order is refused before payment (seed/fertilizer not consumed) | `engine/crop-interventions.ts`, `tools/registry/field-work.ts`, `engine/crop-operations.ts` | source-verified |
+| Effective | `plant_field` after a root crop is a hard `PLOW_REQUIRED` prerequisite (till must complete first); `plowRequiredNext` also prices a 0.85 yield penalty | `tools/registry-work-order-planting.ts:1524-1540`, `engine/crop-completion.ts:1022` | source-verified |
+| Observable | `get_field_status` publishes `stoneLoad`, `soilTempC`, `cold_seedbed` warnings, `plowRequiredAlert`, and workload/PHI alerts with enabling tools | `tools/registry/observability.ts:901`, `engine/observe-alerts.ts` | source-verified |
+| Repeatable | The scoped lifter persists on the machine fleet; a second sugar-beet season can reuse it; the plow obligation carries over via field history | `engine/field-history.ts:823`, `engine/scheduler/carry-over.ts:721` | source-verified |
 
-## Complete trace
+## Trace notes
 
-| Element | Current reality |
-|---|---|
-| Public tool / action + schema | `plant_field`, `spray_field`, `irrigate_field`, `fertilise_field`, `harvest_field` (`tools/registry/field-work.ts#291/370/470/589/646`) with whole-field and `zoneId`/`zones[]` scope; `scout_field`, `set_tillage_system` (#1693), `manage_harvest`, `manage_storage`, `hire_contractor`/`buy_machine`/`configure_machine`. Closed schemas via `registry.ts#844-905`. |
-| Registration / availability | Single registry entries; phase locks via `toolsForPhase` (#1037), state gates via `availableToolsForState` (#1054); spray without a scouting read on a crop with a pest profile is refused with `ENABLING_TOOL_REQUIRED`/`SCOUT_REQUIRED`. |
-| Handler → mutation | `field-work.ts` creates work orders; `crop-operations.ts#applySprayWorkOrder`/`#applyFertilizerWorkOrder`/`#applyFieldOperationCompletion` settle field state; `crop-completion.ts#applyPlantCompletion` settles stand/population/fitness. |
-| Scheduler / Night caller | `scheduler/index.ts` binds machine/operator capacity, `machineCapabilityVerdict` gates activation and auto-dispatch; `agronomy.ts` per-tick irrigation/uptake/weed effects; Night pest/carryover pass. |
-| Persisted state / invariant | `FieldState` (seedbed, weedSeedbank, herbicideCarryover, rei, tillageSystem, `plowRequiredNext`), `CropStand`, machine stamps; `assertStateInvariants` validates field/order/machine state. |
-| Observation / alert | `get_field_status` publishes trafficability, pH, stone, weed/resistance/carryover, REI, plow-required alert; `scout_field` publishes cost-ordered weed advice; harvest forecast shows grade/value before the lift. |
-| Ledger / NAV | Each intervention posts fuel/wear/labour/input debits keyed by order id (single-shot replay); rejected orders do not debit; NAV includes machinery/inventory. |
-| Evidence class | source-verified. |
+- The "mandatory plow the next season" is real (hard order gate + history marker).
+- Off-season acquisition: `buy_machine` / `lease_machine` call `liftingWindowRefusal`, which compares `today + leadTimeDays` to the harvest window end of the *current* year. After ~Oct 4, a `beet_defoliator_lifter` (42-day lead) is refused with `OUTSIDE_LIFTING_WINDOW` and cannot be purchased for the following season until the window opens again (F-07).
+- The 6% `lifterBreakagePct` fallback in settlement is effectively dead through the public surface because the activation gate already refuses a non-lifter binding for root crops.
 
-## Assessment
+## Relevant findings
 
-The best-practice path (prepared stone-free seedbed, correct population and depth, split N,
-scouted sprays with REI compliance, timely defoliation via the scoped lifter, plow scheduled)
-is simulated through persisted work-order state. Worst practice (wet/frozen seedbed,
-untrafficable field, out-of-calibration planter/sprayer, skipped defoliation) fails through
-gates and graded consequences rather than being silently accepted. One qualification: the
-"generic lifter bruises roots" effect is explicitly implemented for potato (`diggerTypeId`
-branch) and for sugar beets only through tare/stone-derived quality; the machine-scope gate
-still rejects a non-scoped implement at binding time, so the bruise mechanism is not the
-primary enforcement for sugar beets.
+- F-07 (Medium): off-season `beet_defoliator_lifter` purchase/lease refused by the same-year lifting-window gate.

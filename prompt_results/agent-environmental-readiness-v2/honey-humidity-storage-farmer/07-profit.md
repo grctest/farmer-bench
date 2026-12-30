@@ -1,34 +1,44 @@
-# Stage 7 - Profit
+# 07 — Profit
 
-## Assessment
+## Scope
 
-No fixed-seed 365-day run was executed (operator constraint: static audit only),
-so this stage is reasoning from source and committed artifacts, not measured
-profit.
+Does a fixed-seed 365-day year reward good storage and punish humid or crystallized honey, or is storage cosmetic?
 
-- Storage quality is economically real in the engine: honey grade multipliers
-  1 / 0.9 / 0.72 / 0.4 reach the lot value and the sale price, holds block cash,
-  and buyer bands move the price. Weather-driven moisture, warmth and humidity do
-  move the stored grade at Night (stages 3-6, source-verified).
-- The agent's edge should be keeping honey cool and dry, harvesting before
-  crystallization and selling graded lots. The Night path supports the model,
-  but two High distortions mean the grade is only loosely tied to that skill:
-  the storage clock counts calendar days since January (N3) and the first
-  Night's moisture/purity defaults freeze for the season (N4).
-- The agent cannot actually choose the storage climate - there is no structure,
-  insulation, ventilation or cooling control (previous L2) - so "good storage"
-  is not an action the agent can take.
-- The profit loop itself is blocked: on an apiary-only farm `sell_product` is
-  hidden (N1) and a harvested honey lot is refused as untraceable (N2). The
-  committed reference baseline is unprofitable for the scripted year
-  (`docs/reference/scripted-year-baseline.json`, committed-artifact) and no
-  apiary-only margin artifact exists.
+## What the model says
 
-## Assessment of the edge
+- Storage quality is wired into valuation: `apiaryStorageQuality` → `lotGradeMultiplier` → minted lot `valueCents` → `settledLotPriceCents` at sale. A downward grade always cuts payable cash (multipliers 1 / 0.9 / 0.72 / 0.4).
+- The weather chain runs on the Night tick from the seeded daily weather (`relativeHumidityForDay` → `weatherForRunDay` → `advanceHoneyStorage`), so a fixed seed produces a deterministic storage climate; the same seed and same harvest day produce the same grade.
+- A seed-1 model-level 365-day run of the exact storage chain (honey present from the day-60 nectar season) shows the consequence of over-storing:
+  - day 60: `A`, loss 1.2 %, stored humidity 68 %;
+  - day 120: `C`, loss 9.4 %;
+  - day 180: `C`, loss 13.2 %;
+  - day 240: `C`, loss 16.1 %;
+  - day 300: `C`, loss 18.6 %;
+  - day 360: `processing`, loss 20.8 %.
+  Storage is therefore not cosmetic: holding honey for the full year without selling downgrades it to processing by late season under seed 1.
+- The carryover cost is priced (`HONEY_CARRYOVER_STORAGE_CENTS_PER_LB_WEEK = 3`, [bees.ts:486](../../../src/farmbench/engine/bees.ts)) and posted once per week by `manageBeesStorage`.
 
-The weather-to-storage-to-price chain is live on the hive, but a honey-focused
-agent cannot currently convert it into cash without a livestock domain and
-test-only lot surgery. Even with the outlet fixed, the calendar storage clock
-and frozen quality defaults would punish careful storage almost as much as
-neglect. Fix N1-N4 (and N5 for the storage economics) before judging
-profitability with a fixed-seed season run.
+## What breaks the profit loop today
+
+1. **The cash leg is blocked (H-1).** Because harvested honey lots have no traceability origin, `sell_product` rejects them with `TRACEABILITY_INCOMPLETE`. A full 365-day honey play harvests honey and then fails to convert any of it to cash through the public tool surface. This is the dominant blocker for a profitable year and is independent of storage quality.
+2. **Storage cost is avoidable.** Carryover is only charged when `manage_bees action:storage` is called; an agent that never invokes it avoids the weekly cost while still being allowed to harvest/sell. That creates a non-obvious profitable-neglect strategy.
+3. **Temperature half of the storage model is inert.** Under seed 1, stored temperature never exceeds 30 °C (no `storage too warm`) and never stays under 10 °C for 90 days (no crystallization), so the profit effect of storage is essentially the humidity/moisture path. The warm/cool narrative is under-calibrated even though the code supports it.
+4. **No storage-choice lever.** An agent cannot buy a cool/dry store to protect grade; it can only time harvest and sales. If the benchmark intends "good storage" as a controllable decision, it is currently a pure wait/over-store trade-off.
+
+## Economic verdict
+
+Storage quality is **live and consequential**, not cosmetic: the probe showed identical 66 lb lots worth 33,000 cents (A) vs 13,200 cents (processing) with the same weather seed, and the 365-day model shows a held lot degrading to processing. However, the fixed-seed year is **not currently profitable through the public tool surface** because the sale step cannot settle untraceable honey lots. After the H-1 fix, a profitable strategy exists: harvest within capacity, sell promptly (or during low-humidity windows) before the humidity-driven grade loss compounds, and price residue holds.
+
+## What to verify after fixes
+
+- A full seed-1 365-day dispatcher run (`createRun` + `createSession`) that establishes a colony, harvests honey in the Evening during the nectar season, sells each lot, and records cash, lot grades, `storageLossPct` and terminal NAV.
+- A paired counterfactual: same seed, same harvest quantities, one run sells promptly and one holds to day 300; the prompt-sale run must show higher realised honey revenue.
+- A negative test that a colony under forced-treatment withdrawal cannot harvest or sell while a clean sibling colony can.
+
+## Evidence
+
+- `source-verified`: storage→grade→lot value→settlement chain; carryover constant and posting path.
+- `runtime-probed` (seed 1): grade/value differences; parseable 365-day `advanceHoneyStorage` + `dailyWeather` run; `TRACEABILITY_INCOMPLETE` sale block.
+- Not executed: full 365-day dispatcher season run (runtime cost), so the absolute terminal NAV/profit figure is not measured.
+- Lat references: [lat.md/livestock.md](../../../lat.md/livestock.md), [lat.md/enterprise-economics.md](../../../lat.md/enterprise-economics.md), [lat.md/weather.md](../../../lat.md/weather.md).
+

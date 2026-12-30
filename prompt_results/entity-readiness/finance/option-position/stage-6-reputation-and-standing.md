@@ -1,16 +1,45 @@
-# Stage 6 — Reputation and standing (option)
+# Stage 6 — Reputation and standing
 
-Verdict: **Partially functional**. Evidence class: **source-verified**. No runtime probe was run.
+**Scope.** Verify `COUNTERPARTY`, `reputationPriceMultiplier` / `reputationTermsMultiplier` /
+`reputationServiceFeeMultiplier` and `recordDefaultReputation` change the terms from persisted
+standing rather than a caller label, and that a default is remembered.
 
-| Gate | Evidence | Result |
-|---|---|---|
-| Standing is persisted, not caller-supplied | `reputation.ts#COUNTERPARTY`, `#getReputationScore`, `#getCounterpartyReputation` read `state.reputation.counterparties`; `open_option` uses `getReputationScore(state, COUNTERPARTY.processor)` and never a caller score; `standingPriceFactor` clamps to 0..100 and is neutral (1.0) at 50. | Pass |
-| Multipliers live and state-derived | `reputationPriceMultiplier` (0.95 + score/1000), `reputationTermsMultiplier` (0.9 + score/500), `reputationServiceFeeMultiplier` (2 − price multiplier) — all clamp score and cannot take a caller value. | Pass |
-| Defaults remembered | `recordDefaultReputation` (lines 262–274) calls `adjustReputation` with a −25/−30 hit and reason `forward contract defaulted`; `adjustReputation` increments `defaults` and stamps year/day/reason, so a default persists across ticks and snapshots. | Pass |
-| Standing changes option terms | `options.ts#standingPriceFactor` widens/tightens stored premium by up to ±10% (`quoteOptionPremiumCents` line 115; 2-arg `optionPremiumCentsPerUnit` line 152). OP-02 (premium includes the factor and matches the ledger) remains resolved. | Pass |
-| Correct counterparty for the instrument | `COUNTERPARTY` has `elevator`, `elevatorStaff`, `processor`, `landlord`, `vet`, `agronomist`, `cropConsultant`, `nutritionist`, `contractor`, `beekeeper`, `workers`, `regulator`, `coop`, `coopContract`, `inputSupplier` — no options broker/exchange key. The option premium reads the **meat processor** score, which option activity never moves (OPT-A). | Partial — OPT-A |
-| Read-side term parity | `get_option_contracts#getOptionContracts` quotes premium with no `standingScore`, so at non-neutral standing the published quote differs from the charged premium; neither row publishes the factor (OPT-F). | Partial — OPT-F |
+**Outcome:** option terms respond to persisted standing through
+`options.ts#standingPriceFactor` using `COUNTERPARTY.processor`; a caller cannot send a score. The
+instrument has no default path, so `recordDefaultReputation` does not apply to options (it is the
+forward-marketing default authority).
 
-**Trace (complete).** Public tools/actions: `get_reputation` (`getCounterpartyReputation`/`getReputationScore`), `get_options`, `get_option_contracts`, `open_option`; enabling tools from refusals (`borrow_operating_line`, `appeal_contract_default`). Registration/availability: `get_reputation` has required alternative `['counterpartyId','counterparty_id','id']` (`tools/registry.ts#REQUIRED_TOOL_ARGS`); option tools as in stage 1. Handler: `advanced-systems.ts#openOptionTool.invoke` line 1106; `quotes.ts#getOptionContracts` lines 240–247; reputation mutations in `reputation.ts#adjustReputation`, `#recordProcessorStanding`, `#recordDefaultReputation`, `#recordInputSupplierStanding`. Engine mutation: `state.reputation.counterparties[key]` with score/defaults/violations and last-update stamp. Scheduler/Night caller: none for reputation reads; defaults are written by contract/marketing settlement paths, not Night. Persisted state/invariants: `state/invariants-standing-reload.ts#assertStandingReloadRoundTrip` (called from the hub at `state/invariants.ts` line 195) plus `state/invariants-community.ts` checks; reputation keys survive a snapshot round-trip. Observation: `get_reputation`, `get_options` term fields, `BUYER_SUSPENDED` block with `appeal_contract_default`. Ledger/NAV settlement: reputation changes terms only; no NAV posting. Exact symbols above. Evidence class: **source-verified**; runtime not re-probed.
+## Evidence matrix
 
-Findings: OPT-A (Medium, wrong counterparty), OPT-F (Low, read-side quote omits standing). See `findings-and-fixes.md`.
+| Property | Source evidence | Result | Evidence class |
+|---|---|---|---|
+| Counterparty key | `reputation.ts#COUNTERPARTY` (`processor`, `elevator`, …); `getReputationScore` returns persisted score (neutral 50) | state-derived | source-verified |
+| Premium standing factor | `options.ts#standingPriceFactor` — `1 + (50 − clamp(score,0,100))/500`, rounded to 3 dp (neutral 50 = exactly 1.0, range 0.9–1.1); applied in `#quoteOptionPremiumCents` and the 2-arg `#optionPremiumCentsPerUnit` | terms change with standing | source-verified |
+| Caller cannot set score | `open_option` does not read any score/standing arg; it calls `getReputationScore(state, COUNTERPARTY.processor)` | caller-proof | source-verified |
+| Stored vs ledger parity | `openOptionPosition` stores the standing-adjusted `premiumCentsPerUnit`; the handler posts `premiumCentsPerUnit × quantity` — identical | OP-02 resolved | source-verified |
+| Other standing multipliers | `reputation.ts#reputationPriceMultiplier`, `#reputationTermsMultiplier`, `#reputationServiceFeeMultiplier` (neutral 1.0, ±5%/±10% bands) apply to sale price, credit terms and service fees — not option premiums | documented separation | source-verified |
+| Default memory | `reputation.ts#recordDefaultReputation` (`-25` / `-30` on a forward default) writes the persisted counterparty record; an option has no counterparty default event | not applicable to options | source-verified |
+| Persistence | `reputation.counterparties` is part of `FarmState`; `assertStandingReloadRoundTrip` guards the round-trip | standing survives ticks/saves | source-verified |
+| Downstream effect | a lower score raises (or a higher score lowers) the premium quote and the stored premium; the next `open_option` charges it | consequential | source-verified |
+
+## Trace
+
+- `open_option` (`advanced-systems.ts`) → `standingScore = getReputationScore(state, COUNTERPARTY.processor)`
+  → `openOptionPosition({ ..., standingScore })` → `optionPremiumCentsPerUnit(..., standingScore)`
+  → `quoteOptionPremiumCents(..., standingScore)` → `standingPriceFactor(score)`.
+- No option tool reads a caller-supplied reputation/standing field; `ignore`/`ignoredArgs` covers
+  price-like fields only.
+- Options do not call `adjustReputation` or `recordDefaultReputation` on open or settle, so trading
+  options neither improves nor damages standing. A standing default (from a forward contract)
+  persists and is read back on the next option open.
+
+## Findings relevant to this stage
+
+- **F-02 (Low)** — the *margin* side of the option seam does not use standing (the
+  `futuresMaintenanceFloorCents` standing-aware floor is futures-only), so a low-standing broker
+  widens the option premium but not the option maintenance floor.
+
+## Status
+
+- Evidence class: `source-verified` only; runtime not re-probed.
+- Outcome: **fully functional** for premium standing; no default path exists for the instrument.

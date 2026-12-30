@@ -1,198 +1,191 @@
-# Findings and fixes — reputation-as-collateral farmer
+# Findings and fixes
 
-**Verdict: PARTIALLY READY.** Two open findings, both **Medium**, at the exact symbol owners
-named in the prompt's current-implementation notes. No Critical or High finding was found in
-this narrow strategy. All claims below are **source-verified** in this checkout; no
-dispatcher probe and no test command were run, so no dispatcher-path success is asserted.
+Re-derived on 2026-12-28 from current source for `prompts/scenario-prompts/114-reputation-as-collateral-farmer.md`.
 
-Severity ranking: Critical > High > Medium > Low. Each finding carries an exact file/symbol
-fix and one positive and one negative regression scenario.
+Evidence class: `source-verified` (plus one `committed-artifact` note on prior IDs). No runtime probes were executed. Fixed items from the prior pass (`counterpartyReputationMultipliers`, `buyerStandingBlock`, `regulatorComplianceFactor`, `recordDefaultReputation`, `regulatorStandingView`) are **not** re-reported as open; the still-open REP-01/REP-02 are at their current owners and narrowed where source changed.
 
----
-
-## REP-01 [Medium] The service-fee discount applies only to the vet
-
-- **Where (current symbol owner):**
-  - `src/farmbench/engine/consultation.ts#requestConsultation`, lines 463-474 —
-    `feeMultiplier = specialistId === 'vet' ? reputationServiceFeeMultiplier(getReputationScore(state, COUNTERPARTY.vet)) : 1`.
-  - `src/farmbench/engine/consultation.ts#advanceConsultationNight`, lines 601-603 and 622 —
-    `vetTerms` is applied to reply confidence only for `specialistId === 'vet'`.
-  - `src/farmbench/tools/registry/consultation.ts#consultationToolEntries`, lines 250-252 —
-    `vetStanding`, `cropConsultantStanding`, `nutritionistStanding` are published in
-    `manage_consultation action=status` from `consultation.ts#vetConsultStanding`,
-    `#cropConsultantStanding`, `#nutritionistConsultStanding` (1647-1683), each carrying
-    `score/band/price/terms`.
-  - Secondary instance: `src/farmbench/tools/registry/machinery/hire-contractor.ts:604-613`
-    prices the hire from `contractorWeekQuote` (`src/farmbench/engine/contractor-capacity.ts#contractorWeekQuote`,
-    323-355) with no standing term, although `hire-contractor.ts:1262-1276` writes
-    `COUNTERPARTY.contractor` standing +2 on an honoured job.
-- **Why:** `reputationServiceFeeMultiplier` (`reputation.ts#119-121`) is the documented
-  service-fee authority (`2 - reputationPriceMultiplier(score)`; neutral 50 → 1.0,
-  score 85 → 0.97, score 100 → 0.95), but only the vet's fee is routed through it.
-  A strategy that deliberately builds nutritionist/agronomist standing sees the better
-  `terms` in status yet pays the full catalog fee in cash — the standing edge is
-  advertised but not settled. Contractor standing is written but never prices the hire.
-- **Evidence:** **source-verified** (branch at `consultation.ts:465-470`; no other
-  `reputationServiceFeeMultiplier` call for those specialists — the full caller set is
-  `consultation.ts:467`, `animal-care.ts:1662`, `call-vet.ts:49`, `input-market.ts:690`,
-  `market-input-quote.ts:81`). **Not runtime-probed.**
-- **Exact fix:**
-  1. In `src/farmbench/engine/consultation.ts`, add a closed mapping next to
-     `SPECIALIST_TOPICS`:
-     `const STANDING_FEE_COUNTERPARTY: Readonly<Partial<Record<SpecialistId, string>>> = { vet: COUNTERPARTY.vet, agronomist: COUNTERPARTY.agronomist, nutritionist: COUNTERPARTY.nutritionist };`
-     and replace lines 465-470 with
-     `const standingKey = STANDING_FEE_COUNTERPARTY[specialistId];`
-     `const feeMultiplier = standingKey === undefined ? 1 : reputationServiceFeeMultiplier(getReputationScore(state, standingKey));`
-     Keep `Math.max(1, Math.round(specialist.costCents * feeMultiplier))` and the existing
-     `costCents` persisted on `ConsultationRecord`, so old saves stay valid.
-  2. In `src/farmbench/engine/consultation.ts#advanceConsultationNight` (line 622), apply
-     the same mapped specialist's `reputationTermsMultiplier(getReputationScore(...))` to
-     `confidence`, so the published `terms` value actually changes the reply instead of
-     being a status-only number.
-  3. Optional but consistent: in `src/farmbench/tools/registry/machinery/hire-contractor.ts`
-     (line 604), scale `quotedRatePerAcre` by
-     `reputationServiceFeeMultiplier(getReputationScore(state, COUNTERPARTY.contractor))`
-     before `lockedCostCents`, and disclose the standing basis in the result
-     (`ignoredArgs` still reports caller over-market offers).
-  4. Do **not** change `DEFAULT_REPUTATION_SCORE` or the multiplier constants: neutral 50
-     must stay byte-identical for untouched saves.
-- **Positive regression scenario:** fixed seed `rep-collateral-114`, `realism_v1`, canonical
-  opening, 365-day horizon. Drive `vet`, `agronomist` and `nutritionist` scores to 100
-  through the live writers (repeat bookings + resolved non-verification replies, within
-  `MAX_CONSULTS_PER_SPECIALIST=6` per year), then call
-  `manage_consultation action=request` for each. Assert returned `costCents === Math.max(1, Math.round(SPECIALISTS[id].costCents * 0.95))`, the `professional_fees` ledger debit equals that number, `finance.cashCents` mirrors `accountBalanceCents`, and `status` `terms` equals the confidence multiplier applied at Night. For the contractor variant, assert the hired cost falls below the seed/capacity quote at contractor score 100.
-- **Negative regression scenario:** same seed, untouched opening (all scores 50). Assert
-  `costCents === SPECIALISTS[id].costCents` for every specialist (no drift at neutral), and
-  a caller-supplied `score`, `band`, `feeMultiplier` or `priceMultiplierCents` argument is
-  either rejected by the closed schema or echoed in `ignoredArgs` and has no effect on the
-  fee or ledger. Also assert a cancelled consult still refunds exactly the recorded
-  `costCents` (`consultation.ts#cancelConsultation`, 1529-1645).
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| REP-01 | Medium | **Still open (narrowed)** | Agronomist consult fee and contractor fee ignore standing; status publishes multipliers that never reduce cash |
+| REP-02 | Medium | **Still open** | Score-band buyer blacklist has no remediation path and is invisible to `get_market_standing` |
+| REP-03 | Medium | New | Flat `+1/+2` per sale can be farmed by splitting one lot into many partial `settle_elevator` tickets |
+| REP-04 | Low | New | Regulator standing only ratchets down; `regulatorStandingView.nextEnablingTool` says `file_report`, which cannot clear an open violation |
+| REP-05 | Low | New | Standing changes are aggregate-only; no per-event record id or history beyond the overwritten `lastReason` |
+| REP-06 | Low | New | A second season cannot start from persisted standing (fresh run reseeds neutral; published scenarios ≤ 365 days) |
+| REP-07 | Low | New | `spotQuoteForLot` and Night limit fills use raw reputation, not blended buyer standing, so they can disagree with `sell_spot`/`settle_elevator` after a delivery miss |
 
 ---
 
-## REP-02 [Medium] Score-band blacklist has no remediation path
+## REP-01 — Agronomist consultation fee and contractor fee never fall with standing (Medium, still open, narrowed)
 
-- **Where (current symbol owner):**
-  - `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock`, lines 222-235 — for
-    `blacklistCause === 'band'` it returns `enablingTool: 'get_market_standing'`; its own
-    comment (215-221) states "A score-band blacklist has no appeal path today".
-  - `src/farmbench/tools/registry/market-channels.ts#appeal_contract_default`, lines
-    286-307 — refuses unless `(prior.blacklistedBuyers ?? []).includes(buyer)`.
-  - `src/farmbench/tools/registry/market-channels.ts#get_market_standing`, lines 442-461 —
-    returns only `defaults`, `blacklistedBuyers`, `counterpartyStanding`, `directSales`;
-    the generated schema (`src/farmbench/tools/input-schema-fallbacks.json`,
-    `get_market_standing`) has no `buyer` key.
-  - `src/farmbench/engine/reputation.ts#recordSaleReputation` (252-259) via
-    `buyer-standing.ts#recordBuyerSale` (243-253) is the only positive elevator writer,
-    and every sale outlet calls `buyerStandingBlock` first (`markets-tool-sell-spot.ts:203`,
-    `logistics.ts:1560`, `markets.ts:176/1429`, `community.ts:577`).
-- **Why:** `getBuyerStanding` marks a buyer `blacklisted` when either the persisted list
-  contains it (`cause: 'list'`) or `reputationBand(score) === 'blacklisted'` (`score < 15`,
-  `cause: 'band'`, `reputation.ts#reputationBand:93-100`). A listed buyer can appeal with
-  evidence and a 25,000c fee (`restoreDefaultReputation` +30, standing +10,
-  `marketing-contracts.ts#restoreDefaultReputation:195-219`). A band-blocked buyer is
-  pointed at a read-only tool that cannot show the score, band or cause, and the appeal
-  refuses it because it is not on the list. Since the only positive writer is a sale and
-  sales are blocked, the score can never climb back above 15 — a permanent lockout.
-- **Evidence:** **source-verified** (all four call paths and the sole positive writer
-  read in this checkout). **Not runtime-probed.**
-- **Exact fix:**
-  1. In `src/farmbench/tools/registry/market-channels.ts#appeal_contract_default`, replace
-     the membership-only guard (286-295) with a cause-aware guard:
-     `const standing = getBuyerStanding(state, buyer);`
-     `const appealable = (prior.blacklistedBuyers ?? []).includes(buyer) || standing.blacklistCause === 'band';`
-     and refuse only when `!appealable`. Keep `appealEvidenceSatisfied` (296-307) and the
-     25,000c fee (308-318) unchanged; `evidenceTool: 'file_force_majeure'` remains the
-     disclosed evidence path.
-  2. In the granted branch (414-420), ensure the reputation write lands on the canonical
-     key even for a band cause: pass `standingKeyForBuyer(state, buyer)` into
-     `restoreDefaultReputation`, and, when `record.defaults === 0`, still add a bounded
-     remediation credit via `adjustReputation(state, standingKeyForBuyer(state, buyer), APPEAL_REPUTATION_RESTORATION_POINTS, 'contract appeal granted', state.clock)` so the score crosses the `blacklisted` band. Clear the `buyer_default:` markers as today.
-  3. In `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock` (229-234), return
-     `appeal_contract_default` for both causes and update the stale comment (215-221).
-  4. In `src/farmbench/tools/registry/market-channels.ts#get_market_standing` (442-461),
-     accept an optional `buyer`/`buyerId` and return per-buyer `score`, `band`,
-     `priceMultiplier`, `termsMultiplier`, `blacklistCause` from
-     `getBuyerStanding(state, standingKeyForBuyer(state, buyer))`, alongside the existing
-     aggregate fields. Add the key to `src/farmbench/tools/input-schema-fallbacks.ts` so
-     the provider schema exposes it.
-  5. In `src/farmbench/engine/observe-alerts.ts:3259-3260`, name `get_reputation` (which
-     already shows band/score) or the appeal tool instead of only `get_market_standing`.
-     Optionally move `buyerStanding` ahead of `buyerTerms` in
-     `src/farmbench/engine/observe-views-slices.ts#SALES_SLICE_PRUNE_ORDER` (51-69) so the
-     standing row is not pruned first; this is a presentation fix, not the core remedy.
-- **Positive regression scenario:** fixed seed `rep-collateral-114`, `realism_v1`, canonical
-  opening, 365-day horizon. Drive the elevator score to 0 with a recorded default
-  (`marketing-contracts.ts#recordDefaultReputation` path, state-derived), confirm
-  `sell_spot` and `settle_elevator` both return `BUYER_SUSPENDED` with
-  `enablingTool: 'appeal_contract_default'`, confirm `get_market_standing buyer=elevator`
-  returns `score: 0, band: 'blacklisted', blacklistCause: 'band'`, then file an appeal with
-  corroborated evidence and 25,000c cash. Assert score rises above 15, `blacklisted` is
-  false, and the next `sell_spot` succeeds and credits elevator standing through
-  `recordBuyerSale`.
-- **Negative regression scenario:** same seed and blocked score. Assert an appeal with
-  no/uncorroborated evidence returns `APPEAL_DENIED`, insufficient cash returns
-  `INSUFFICIENT_FUNDS` with `enablingTool: 'borrow_operating_line'`, and both leave the
-  blacklist, score, ledger and cash unchanged. Assert a caller-supplied `score`, `band` or
-  `blacklisted:false` argument cannot clear the block (closed schema / `ignoredArgs`), and
-  `restoreDefaultReputation` still refuses to raise a counterparty whose `defaults <= 0`
-  (`marketing-contracts.ts:200-203`). Finally assert untouched saves (score 50, no
-  blacklist) still have `buyerStandingBlock(...) === null`.
+**Where**
+
+- `src/farmbench/engine/consultation.ts#requestConsultation` — `feeMultiplier` at lines 492-501 has branches for `vet` and `nutritionist`, then `: 1` for `agronomist` (and every other specialist).
+- `src/farmbench/engine/consultation.ts#cropConsultantStanding` (1852-1866) and `src/farmbench/tools/registry/consultation.ts:250-252` publish `cropConsultantStanding.price` / `.terms`, which no handler consumes.
+- `src/farmbench/engine/contractor-capacity.ts#bookContractor` (426-432) and `#contractorQuotedRateCents` — the rate is derived from `quote.remainingCapacityPct` (the market quote), and the comment states "Standing changes queue priority, never price". Only `contractorAllocationFactor` (561-590) consumes the score.
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts` (rate via `contractorRate`, no fee multiplier) and `src/farmbench/engine/custom-job-market.ts:236` (passes `contractorScore` only into capacity).
+
+**Why it matters**
+
+The strategy is explicitly "lower professional fees". As written, an agent cannot convert agronomist or contractor standing into lower cash fees; the status readout advertises a multiplier that has no effect.
+
+**Exact fix**
+
+1. In `requestConsultation`, replace the `vet/nutritionist/else` chain with a beat table, e.g. `SPECIALIST_COUNTERPARTY: Record<SpecialistId, string | null>` mapping `vet→COUNTERPARTY.vet`, `nutritionist→COUNTERPARTY.nutritionist`, `agronomist→COUNTERPARTY.agronomist`; compute `feeMultiplier = id && score ? reputationServiceFeeMultiplier(score) : 1`. Add a regression assertion that the published `cropConsultantStanding.price` equals the inverse of the applied fee multiplier.
+2. In `contractor-capacity.ts#bookContractor`, compute `rateCents = Math.round(contractorQuotedRateCents(...) × reputationServiceFeeMultiplier(options.contractorScore ?? 50))`; mirror in `tilingRatePerAcre` and the `hire_contractor` quote path so the quoted rate and charged rate match. Keep `contractorAllocationFactor` for capacity; remove the "never price" comment. Update `get_contractor_rate`/contractor desk readouts to publish both the capacity factor and the fee multiplier.
+
+**Regression scenarios**
+
+- **Positive:** with contractor standing 100 vs 50, a `hire_contractor` quote for the same service/week is 5% lower at 100 and capacity ordering is unchanged; an `agronomist` consult at 100 costs 14,250c (`15,000 × 0.95`) and `manage_consultation status` reports the same `cropConsultantStanding.price` that the ledger charged.
+- **Negative:** at standing 50 both fees are exactly the published base; a caller-supplied `rateCents`/`feeCents`/`score` argument is ignored; nutritionist and vet behaviour is unchanged from today (25000→23750, 12000→11400 at 100), preventing a double multiplier.
 
 ---
 
-## Resolved since prior audit
+## REP-02 — Score-band buyer blacklist has no remediation path and is invisible (Medium, still open)
 
-No prior report exists in the target folder `prompt_results/agent-readiness-v6/reputation-as-collateral-farmer/`
-(created during this audit). The only historical lead is
-`prompt_results/agent-sales-readiness-v2/27-buyer-reputation-farmer/` (prior finding IDs
-F1–F13), read for IDs and probe hints only — **historical**, used to establish no current
-status. Per the prompt note, no claim there was formally removed as resolved; the following
-items were instead re-verified live in current source (**source-verified**) and are **not**
-re-reported as open:
+**Where**
 
-| Item | Current symbol owner | Current evidence |
-|---|---|---|
-| `counterpartyReputationMultipliers` is live | `src/farmbench/engine/reputation.ts#counterpartyReputationMultipliers` (180-190) | Callers `buyer-standing.ts:158`, `consultation.ts:1653/1665/1679`; derives from `getReputationScore`, never a caller label. |
-| `buyerStandingBlock` is live | `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock` (222-235) | Seven live call sites in sell/settle/delivery/negotiation paths (stage 4 matrix). |
-| `regulatorComplianceFactor` is live | `src/farmbench/engine/buyer-standing.ts#regulatorComplianceFactor` (115-127) | Applied in `getBuyerStanding` price and terms (`buyer-standing.ts:178, 203-207`); reaches spot (`markets-tool-sell-spot.ts:461`), forward (`marketing-contracts.ts:1159`) and processor (`markets.ts:1832`) settlement. |
-| `recordDefaultReputation` is live | `src/farmbench/engine/reputation.ts#recordDefaultReputation` (262-274) | Callers `credit.ts:672` and `marketing-contracts.ts:1037, 1407`; persisted defaults and score. |
-| `regulatorStandingView` is published | `src/farmbench/engine/reputation.ts#regulatorStandingView` (492-515) → `observe-views.ts:6055` → `observe.ts:4584-4586` | `Observation.regulatorStanding` with `score/band/filings/openViolations/nextEnablingTool`. |
-| `REPUTATION_TRUSTED_MIN_SCORE` added | `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` (90) | Used by `reputationBand` (95); new/relevant symbol per prompt note. |
-| Processor standing prices payouts | `src/farmbench/tools/registry/markets.ts:1832` | `welfareAdjustedBaseCents * processorStanding.priceMultiplier` — prior doc-overstatement lead F12 no longer matches source. |
+- `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock` (208-225): when `blacklistCause === 'band'`, returns `enablingTool: 'get_market_standing'`.
+- `src/farmbench/tools/registry/market-channels.ts#get_market_standing` (475-494): returns only `defaults`, `blacklistedBuyers`, `counterpartyStanding`, `directSales` — no score/band/cause.
+- `src/farmbench/tools/registry/market-channels.ts#appeal_contract_default` (317-324): refuses any buyer not in `blacklistedBuyers` ("buyer is not blacklisted").
+- `src/farmbench/engine/observe-alerts.ts:3678-3692`: emits a blacklist alert only for list entries, never for a band block.
 
-Runtime behavior was **not re-probed**: the optional fixed-seed dispatcher probe was
-skipped, and no test command was run. Committed artifacts (docs, schemas, manifests) are
-dated evidence only.
+**Why it matters**
 
-## Secondary source-verified observations (historical leads, not re-ranked as open)
+A buyer whose score falls below 15 (e.g. processor standing after `recordWelfareReputation` hits) is refused at every outlet and the agent is handed a read call as its recovery action. There is no way to raise the score because every sale to that buyer is blocked; the strategy stalls on a dead-end state.
 
-These remain visible in current source but are outside the two open items designated by the
-prompt. They are recorded here and in `verification.md` for completeness, **not** promoted
-to Critical/High/Medium/Low findings:
+**Exact fix**
 
-- `src/farmbench/engine/market-system.ts#counterpartySalePriceCents` (1443) still has no
-  non-test caller (prior F4); the live price math is in `getBuyerStanding` /
-  `settledLotPriceCents`.
-- `src/farmbench/tools/registry/logistics.ts#rankHaulDestinations` (432-526) and
-  `#getElevatorMatrix` (789-798) do not call `buyerStandingBlock`, though `settle_elevator`
-  does (1560) (prior F6).
-- `src/farmbench/tools/registry/market-channels.ts#get_market_standing` (442-461) still
-  cannot show the score/band/cause that the band block names as its enabling tool (prior
-  F7) — carried into REP-02's fix rather than ranked separately.
-- `market-channels.ts:319-333` still computes `reviewDraw` and echoes it while
-  `const granted = true` (prior F8); `reputation.ts:537-546` still exports five alias
-  names with no in-repo callers (prior F9).
-- `marketing-contracts.ts:1037, 1407` pass raw `contract.buyer` to
-  `recordDefaultReputation` instead of `standingKeyForBuyer(state, contract.buyer)` (prior
-  F3); stage 5 documents this as a key-folding observation.
-- `observe-views-slices.ts#SALES_SLICE_PRUNE_ORDER` (51-69) can prune the `buyerStanding`
-  row under the 900-char budget (prior F13), though `get_reputation` and
-  `get_market_standing` remain unbudgeted read tools.
-- `logistics.ts:1788/1811` re-derives elevator price/terms from the blended score using
-  `reputationPriceMultiplier`/`reputationTermsMultiplier`, so `regulatorComplianceFactor`
-  does not reach the elevator ticket even though it reaches spot/forward/processor
-  (prior F10-adjacent). Elevator applies both price and terms multipliers; spot applies
-  only price.
-- `marketing-contracts.ts:1159` re-multiplies a signed forward delivery price by
-  `standing.priceMultiplier` (prior F11).
+1. Add `blacklistCause` and `reputationScore`/`band` (and the score needed to exit the band) to `get_market_standing` per buyer by calling `getBuyerStanding` for the union of `blacklistedBuyers`, `counterpartyStanding` keys and `state.reputation.counterparties` keys; include `nextEnablingTool`.
+2. In `buyerStandingBlock`, for `band` return a real remediation tool (either `appeal_contract_default` after widening it, or a new `rebuild_buyer_trust` action) instead of `get_market_standing`.
+3. Widen `appeal_contract_default`'s guard from `prior.blacklistedBuyers.includes(buyer)` to `getBuyerStanding(state, buyer).blacklistedCause !== null`; on a granted appeal for a band cause, raise the score by a bounded amount (e.g. `max(0, 15 - score)` plus a small buffer) or require a trial delivery. Keep the evidence gate and fee.
+4. Emit a `contract:band_blacklist:<buyer>` alert in `observe-alerts.ts` and mention the recovery tool.
+
+**Regression scenarios**
+
+- **Positive:** put a processor at score 10 with no list entry → `buyerStandingBlock` returns `BUYER_SUSPENDED` with an appealable enabling tool; `get_market_standing` reports `band: 'blacklisted'`, `blacklistCause: 'band'`; after an admissible appeal with the seeded draw below 0.5, score rises above 15 and `send_to_processing` succeeds.
+- **Negative:** an un-blacklisted buyer cannot invoke the appeal (`VALIDATION_ERROR`); an appeal with no persisted default/force-majeure evidence is `APPEAL_DENIED` regardless of the free-text argument; a caller-supplied score/cause is ignored; list-cause behaviour (including the `appeal_contract_default` path) is unchanged.
+
+---
+
+## REP-03 — Sale splitting farms buyer reputation at zero marginal cost (Medium, new)
+
+**Where**
+
+- `src/farmbench/engine/reputation.ts#recordSaleReputation` (252-259): `gain = revenueCents >= 50_000 ? 2 : 1`.
+- `src/farmbench/tools/registry/logistics.ts#settle_elevator` (1690-1745): partial settlements are allowed with a per-day `-Q<bu>-N<n>` replay key; the handler applies no per-ticket fee; `recordBuyerSale` runs on every ticket (`:2092`).
+
+**Why it matters**
+
+A single 9,000c lot split into 18 × 500c partial settlements yields the same +36 points as 18 separate harvests, moving the elevator from 50 to 86 (trusted, `priceMultiplier` 1.036) in one day. The strategy's "earned through sale behavior" premise becomes a free button; a rational agent ignores all other reputation levers.
+
+**Exact fix**
+
+Replace the per-call flat gain with a cumulative-revenue milestone on the counterparty record: add `saleRevenueCents` (and maybe `saleRevenueYearIndex`) to `CounterpartyReputationState`; in `recordSaleReputation` add `revenueCents`, compute `milestones = floor((before + revenue) / THRESHOLD) - floor(before / THRESHOLD)` (e.g. THRESHOLD = 50,000c, capped at +2 per call), and only the milestone crossings raise the score. Update `assertReputation` bounds. Alternative if a smaller patch is preferred: scale gain by revenue band (`>= 500_000c → +2`, `>= 50_000c → +1`, else 0).
+
+**Regression scenarios**
+
+- **Positive:** splitting a 900,000c lot into 18 tickets of 50,000c produces the same score change as one 900,000c ticket (e.g. +2 rather than +36), and a first 50,000c sale still raises the score by the documented amount.
+- **Negative:** two calls for the same already-settled ticket still hit `ALREADY_SETTLED` and do not re-award any milestone; a zero/negative revenue sale awards nothing; replaying a state snapshot with the persisted cumulative counter reproduces the same score (no double counting).
+
+---
+
+## REP-04 — Regulator standing only ratchets down and the advertised remedy is wrong (Low, new)
+
+**Where**
+
+- `src/farmbench/engine/reputation.ts#recordViolationReputation` (277-300) and `src/farmbench/engine/compliance.ts` (490, 618, 758) are the only writers to `COUNTERPARTY.regulator`, all negative.
+- `src/farmbench/engine/reputation.ts#regulatorStandingView` (492-515): `nextEnablingTool = openViolations > 0 ? 'file_report' : 'get_reputation'`.
+- `src/farmbench/tools/registry/compliance.ts#file_report` (483-520): handles NMP/application records/MMP/construction review; it does not inspect or close existing violations.
+- `src/farmbench/engine/buyer-standing.ts#regulatorComplianceFactor` (114-130) prices the regulator score into every buyer multiplier, so the one-way ratchet permanently discounts all sales.
+
+**Why it matters**
+
+The strategy can protect regulator standing (avoid violations) but cannot build it; after any violation the compliance factor is permanently reduced. The `file_report` hint points to a tool that does not clear the open violation, so an agent loop follows a dead end.
+
+**Exact fix**
+
+1. Add a bounded positive writer for timely/clean compliance, e.g. in the annual compliance audit (`compliance.ts#auditComplianceFilings`) award `adjustReputation(state, COUNTERPARTY.regulator, +1, 'clean compliance year')` when no violations occurred in the year; cap by one per year.
+2. Change `regulatorStandingView.nextEnablingTool` to reflect the real remedy: if `openViolations > 0`, return the next open filing's enabling tool (e.g. `file_report` only when the open item is a fileable obligation), otherwise `get_compliance_status`/`get_mmp_status`.
+
+**Regression scenarios**
+
+- **Positive:** with an open late filing, `regulatorStandingView` names the filing tool that clears that obligation; filing it and completing the year clean raises regulator score by one and increases `regulatorComplianceFactor` by the published weight.
+- **Negative:** a second `recordViolationReputation` on the same day/kind is idempotent (existing `violationMarks` guard); a clean year without any filings does not grant the bonus; the factor at neutral 50 remains exactly 1.0000.
+
+---
+
+## REP-05 — Standing is an aggregate with no per-event record id (Low, new)
+
+**Where**
+
+- `src/farmbench/engine/reputation.ts#adjustReputation` (200-239) writes one `CounterpartyReputationState` per counterparty (`score`, `defaults`, `violations`, `lastUpdateYearIndex/Day`, `lastReason`).
+- `src/farmbench/engine/state/invariants-community.ts#assertReputation` (200-232) validates bounds but no event history exists.
+
+**Why it matters**
+
+The stage-3 gate asks for one standing record with a unique id. Today every write overwrites `lastReason`, and no per-event id is available for replay attribution. The earned path cannot be audited from state alone, and two calls giving the same score can only be distinguished by the last reason.
+
+**Exact fix**
+
+Add a bounded `events?: readonly { id: string; delta: number; reason: string; yearIndex: number; day: number }[]` (cap e.g. 50, newest-first, derive id from the caller's existing stable key where available or `rep-<year>-<day>-<counterparty>-<n>`) to `CounterpartyReputationState`; append in `adjustReputation`; validate bounds and uniqueness in `assertReputation`. Keep the aggregate fields for compatibility.
+
+**Regression scenarios**
+
+- **Positive:** two different sales on the same day produce two distinct event ids with their deltas, and a replay of the same settlement key does not append a duplicate (event id derived from the same key).
+- **Negative:** a 51st event retains only the 50 newest (bounded); reloading a snapshot preserves the exact order and ids (`assertStandingReloadRoundTrip` grew to cover the array); omitted `events` in old saves parses as an empty array without breaking the aggregate.
+
+---
+
+## REP-06 — No second season starts from persisted standing (Low, new)
+
+**Where**
+
+- `src/farmbench/runner/scenario-library.ts` — all full-year scenarios are 365 days (`farm-year-1y`, `crops-only-year`, etc.).
+- `src/farmbench/engine/scenario.ts#buildStartingState` (522-820) always seeds `createReputationState([...Object.values(COUNTERPARTY), …])` at 50 (`:805`).
+- `src/farmbench/runner/dispatcher.ts` (1469-1490) advances `yearIndex` at the 365-day boundary when a run crosses it, but no published scenario crosses it.
+
+**Why it matters**
+
+The "repeatable and economical" gate wants a default remembered and a second season starting from persisted standing. In the shipped benchmark a fresh attempt always resets standing to neutral, so there is no multi-season career; the strategy can only be played within one 365-day run.
+
+**Exact fix**
+
+Either (a) document the single-season boundary explicitly in `lat.md/community-welfare.md` and the prompt, or (b) add an opt-in carryover: `buildStartingState` accepts an optional `reputationSeed` / prior snapshot and `run-config` exposes a `carryoverFromRunId`, and add a published 2-year scenario (`days: 730`) so a second season can start from persisted standing.
+
+**Regression scenarios**
+
+- **Positive:** with a 730-day scenario, a default on day 100 is still visible in `get_reputation` and still discounts `settle_elevator` on day 400; a buyer vendored at 85 keeps its trusted band in year 2.
+- **Negative:** the default 365-day scenario's state hash and golden snapshot are byte-identical to today when no carryover option is supplied; a new run without a carryover still starts at 50.
+
+---
+
+## REP-07 — Raw vs blended standing in `spotQuoteForLot` and limit fills (Low, new)
+
+**Where**
+
+- `src/farmbench/engine/markets.ts#spotQuoteForLot` (860-930) uses `getReputationScore(state, buyerId)` (raw), not `getBuyerStanding(...).score` (blended with delivery standing).
+- `src/farmbench/engine/market-system.ts#settleLimitOrdersNight` (1962) fills at `spotQuoteForLot` price.
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts:320,475` and `logistics.ts:1657,1917` use `getBuyerStanding` (blended).
+
+**Why it matters**
+
+After a delivery-window miss, the limit-order fill and the `spotQuoteForLot` readout can settle at a different price than `sell_spot`/`settle_elevator`. Agents cannot trust the pre-trade quote, and the same lot can have two prices in one day.
+
+**Exact fix**
+
+In `spotQuoteForLot`, replace `getReputationScore(state, buyerId)` with `getBuyerStanding(state, buyerId).score` (import from `buyer-standing.ts`, which already imports `markets`-free reputation helpers), or pass a `standing` argument from callers that have already computed it. Re-run the spot/limit quote parity tests.
+
+**Regression scenarios**
+
+- **Positive:** seed a delivery standing of 20 for the elevator while reputation is 70 → `spotQuoteForLot`, `sell_spot`, `settle_elevator` and a limit-order fill all quote the same price (blended band).
+- **Negative:** with no delivery standing, the quote equals today's raw-reputation quote byte-for-byte; the `regulatorComplianceFactor` is applied once (no double application).
+
+---
+
+## Notes
+
+- Prior report contents were replaced; this pass re-derives findings from current source only.
+- No runtime probes were executed (no authorization).
+- Resolved-in-source check: `counterpartyReputationMultipliers`, `buyerStandingBlock`, `regulatorComplianceFactor`, `recordDefaultReputation` and `regulatorStandingView` are live and are not re-reported; the only carried-forward items are REP-01 and REP-02 at their current owners.
+

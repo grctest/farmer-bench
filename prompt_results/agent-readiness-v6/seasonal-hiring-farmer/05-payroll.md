@@ -1,41 +1,68 @@
 # Stage 5 — Payroll
 
-**Persona action:** pay integer wages before the 7-day deadline, keep wages and covered-hand comp premiums as separate lines, preserve partial-payment state, avoid double charges, recover from insufficient funds.
+**Goal:** `pay_payroll` must settle integer wage amounts before the seven-day deadline, post wages and covered-hand comp premiums separately, preserve partial-payment state and avoid duplicate charges; trace Night ageing, `payrollPenaltyNight`, workers-comp claims, withheld pay, upcoming obligations, cash/ledger reconciliation and retry after insufficient funds.
 
-**Stage verdict:** **Fully functional.** `pay_payroll` settles once per call with a real ledger pair for wages and a distinct `insurance` line for the comp premium, supports partial payment, clears same-day accrual to prevent a second Night payable, and the Night composer ages the bill and posts only the incremental compounding penalty. Retry paths and reconciliation are present. No open high-severity finding is specific to this stage.
+**Stage status: Fully functional (source-verified).** No payroll-specific defect was found in this pass. Wage settlement is once-only, partial payments persist, the premium is a distinct posting, and the late penalty compounds incrementally.
 
-## Gate table
+## Public surface
 
-| Gate | Status | Basis |
-|---|---|---|
-| Exposed | Pass | `pay_payroll` (`tools/registry/labor-payroll.ts:15-223`), `action: 'pay'`, `phase: 'M/A/E'`, single registration; schema admits `amountCents`/`amount_cents`. |
-| Reachable | Pass | Requires `state.labour` and `wagesPayableCents > 0`; on the opening owner-only farm there is no bill, which is correct. Insufficient funds returns `INSUFFICIENT_FUNDS` + `borrow_operating_line`. |
-| Executed | Pass | `validateToolArgs` → handler posts via `postLedgerEntry` (`:113-148`); dispatcher commits once; no Night double-post. |
-| Effective | Pass | Wages debit `labor`/credit `cash`; premium debits `insurance`/credit `cash`; `wagesPayableCents` reduced; `payAccruedCents` cleared so Night cannot re-accrue the same pay. |
-| Observable and recoverable | Pass | Returns `paidCents`, `premiumCents`, `remainingPayableCents`, `coveredHands`, `payBasisCents`, `reviewWithheldCents`; `PAYROLL_NOW`, `PAYROLL_LATE_PENALTY`, `CRITICAL_TASK_REVIEW_FAILED` notices with enabling tools. |
-| Settled and durable | Pass | Cash recomputed from ledger; `payrollDueDay`, `payrollOverdueDays`, `payrollPenaltyAssessedCents` persist across ticks/years; the assessed high-water mark is clamped when the bill shrinks (`payroll-night.ts:156-174`). |
-| Repeatable and economical | Pass | Partial payments accumulate; a second call pays only the remaining bill; the late penalty is incremental `cumulative - assessed` so it never double-posts. |
+| Item | Value |
+|---|---|
+| Tool / action | `pay_payroll` / action `pay`, order 49.9 |
+| Domain / phase | `labor` / `M/A/E` |
+| Schema | generated closed fallback; `amountCents` and `amount_cents` both accepted; `dry_run` accepted |
+| Handler | `laborPayrollToolEntries` (`tools/registry/labor-payroll.ts:19-210`) |
+| Engine | `settleWorkerPay` (`labor.ts:402`), `payrollPenaltyCents` (`labour-management.ts:785`), `workersCompPremiumCents` (`:801`), `workersCompClaimCents` (`:813`), `workersCompFarmCostCents` (`:840`) |
+| Night callers | `createLaborSystem` (`labor-system.ts:1088-1114`) and `payrollPenaltyNight` (`finance/payroll-night.ts:20-176`) |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / exact schema:** `pay_payroll`, order 49.9, domain `labor`, action `pay`, phase `M/A/E`, `description` names the 7-day deadline and distinct comp line (`labor-payroll.ts:19-24`). Handler reads `amountCents`/`amount_cents` (`:35-39`), default = full `wagesPayable`.
-- **Registration & availability predicate:** single entry; no `available`, no `prerequisite`; `providerVisibleTools` includes it; `normalizeToolArgKeys` mirrors `amount_cents`.
-- **Handler → engine mutation:** guards `state.labour === undefined || wagesPayable <= 0` (`:27-34`), amount integer `0 < amount <= wagesPayable` (`:40-50`), `unionRepLabourBlock` (`:51-62`), covered-share math from `workerSeams.workersCompCovered` and current accrual with last-settled fallback (`:63-101`), cash check including premium (`:103-112`), wage ledger (`:113-129`), premium ledger (`:130-148`), partial remaining (`:149`), accrual clearing `min(paid, accrued)` per worker (`:153-168`), deadline field preservation/reset (`:170-201`).
-- **Scheduler / Night caller:** Night labour pass accrues pay to wages (`labor-system.ts:963-967,1143-1148`) and stamps `payrollDueDay`/`payrollOverdueDays` using `daysBetweenStamps(...) - PAYROLL_DEADLINE_DAYS` (`:1064-1085`); the 7-day deadline is `labour-management.ts#PAYROLL_DEADLINE_DAYS:572`. Finance composer calls `payrollPenaltyNight` (`finance-system.ts:162-163`) which posts the incremental compounding fine (`finance/payroll-night.ts:94-155`, curve `labour-management.ts#payrollPenaltyCents:770-783`). The reserve bond never pays fines (`payroll-night.ts:23-24`).
-- **Persisted state and invariants:** `labour.wagesPayableCents`, `labour.payrollDueDay/YearIndex`, `labour.payrollOverdueDays`, `labour.payrollPenaltyAssessedCents`, `worker.payAccruedCents`, `worker.lastSettledPayCents`, `worker.withheldPayCents`, `ledger`, `finance.cashCents`. One withholding release path exists (`labor-system.ts:651-666`, LCF-01 resolved).
-- **Observation / alert:** `PAYROLL_NOW` (`labor-system.ts:1089-1101`, enabling tool `pay_payroll` via `observe-alerts.ts:4504`), `PAYROLL_LATE_PENALTY` (`payroll-night.ts:140-153`), `PAYROLL_LATE_PENALTY`/`LABOUR_FILING_UNFILED` read by `labourComplianceObservation` (`observe-alerts.ts:4358-4384`); `get_upcoming_obligations` includes the wages payable wall.
-- **Ledger / NAV settlement:** wages (`labor`→`cash`) and premium (`insurance`→`cash`) post once each per call; unpaid wages remain an obligations NAV liability (`scoring.ts:1583`); late fines post to `fines`/`cash` once per increment. `assertLedgerBalanced` guards every state check.
+| Gate | Trace | Exact symbol | Class |
+|---|---|---|---|
+| Exposed | single entry, provider-visible, `M/A/E` | `labor-payroll.ts:19` | source-verified |
+| Reachable | requires `state.labour` and `wagesPayableCents > 0`; union-rep advice may block with an enabling tool | `labor-payroll.ts:25-60` | source-verified |
+| Amount validation | `amountCents` default = full bill; safe integer `1..wagesPayable`; invalid → `VALIDATION_ERROR` with no state change | `labor-payroll.ts:40-49` | source-verified |
+| Cash gate / retry | `amountCents + premiumCents > cashCents` → `INSUFFICIENT_FUNDS` (`enablingTool: borrow_operating_line`), state untouched, so a retry after borrowing works | `labor-payroll.ts:88-100` | source-verified |
+| Wages posting | one balanced `labor` debit / `cash` credit for `amountCents` | `labor-payroll.ts:101-118`; `postLedgerEntry` (`ledger.ts:150`) | source-verified |
+| Comp premium | `coveredShare = coveredPay/totalPay` from `workerSeams.workersCompCovered ?? true` (falls back to `lastSettledPayCents` when no accrual); `premium = workersCompPremiumCents(round(amount × share))`; posted as a separate `insurance` debit / `cash` credit | `labor-payroll.ts:64-121`; `labour-management.ts:801` | source-verified |
+| Partial payment | `remaining = wagesPayable - amountCents`; `wagesPayableCents: remaining`; `payrollDueDay`/`payrollDueYearIndex`/`payrollOverdueDays`/`payrollPenaltyAssessedCents` preserved while `remaining > 0` | `labor-payroll.ts:122-180` | source-verified |
+| Same-day accrual drawdown | payment draws down each hand's `payAccruedCents` up to the accrued total so the Night pass cannot double-accrue the same wages | `labor-payroll.ts:126-153` | source-verified |
+| Full settlement | `remaining === 0` → `payrollOverdueDays = 0`, `payrollPenaltyAssessedCents = 0`, due stamps omitted (cleared) | `labor-payroll.ts:156-171` | source-verified |
+| Once-only | a second call sees `wagesPayableCents === 0` → `VALIDATION_ERROR`; `wagesPayableCents` is state, not caller-controlled; the ledger post is not re-issued | `labor-payroll.ts:27-38` | source-verified |
+| Night accrual | `settleWorkerPay` converts each hand's accrual into `wagesPayableCents` at Night | `labor-system.ts:995-1000`; `labor.ts:402` | source-verified |
+| Review withholding | only a ticket-derived `failedCriticalPayCents` can withhold; escrow in `withheldPayCents`; release via `verify_task` | `labor.ts:402-445`, `delegation.ts` | source-verified |
+| 7-day deadline | first Night with a positive bill stamps `payrollDueDay`/`payrollDueYearIndex`; `payrollOverdueDays = max(0, daysBetween(due, now) - 7)` re-derived each Night | `labor-system.ts:1088-1114`; `PAYROLL_DEADLINE_DAYS` (`labour-management.ts:587`) | source-verified |
+| Late penalty | `payrollPenaltyNight` posts incremental `payrollPenaltyCents(wages, overdueDays) - payrollPenaltyAssessedCents` to `fines`/`cash`; high-water mark on `labour.payrollPenaltyAssessedCents`; clamped down when a payment shrinks the bill so a later increase can still post | `finance/payroll-night.ts:94-176`; `labour-management.ts:785` | source-verified |
+| Comp claims (injury hook) | Night injury → `workersCompClaimCents(severity, dailyWage, daysLost)` → `workersCompFarmCostCents(claim, covered)` → `insurance`/`cash`; covered = 5,000c deductible; never from the reserve bond | `labor-system.ts:1048-1087`; `labour-management.ts:813-849` | source-verified |
+| Upcoming obligations | `upcomingObligationItems` emits `payroll-deadline` / `payroll-now` with amount and due day; overdue flag when `payrollOverdueDays > 0` | `finance/obligations-night.ts:99-125` | source-verified |
+| Observation | `labourComplianceView` exposes `payrollOverdueDays`, `assessedPenaltyCents`, `lastPenaltyNight`; `PAYROLL_NOW` notice maps to `pay_payroll` | `observe-alerts.ts:5482-5545, 5668` | source-verified |
+| NAV / liabilities | `outstandingObligationsCents` includes `labour.wagesPayableCents` and every worker's `withheldPayCents`, so unpaid wages reduce NAV once | `scoring.ts:1668-1707` | source-verified |
+| Year boundary | `daysBetweenStamps(payrollDueYearIndex, payrollDueDay, clock.yearIndex, clock.day)` spans the year rollover and the due stamp survives | `labor-system.ts:236-245, 1090-1114` | source-verified |
+| Invariants | `assertStateInvariants` reconciles `finance.cashCents`; worker pay bounded; `labourManagement` sub-seams bounded | `state/invariants.ts:256`, `state/invariants-extra.ts:3089-3160` | source-verified |
+
+## Penalty arithmetic (source only)
+
+- Day D Night: wages accrue, `payrollDueDay = D`, `payrollOverdueDays = 0`.
+- Day D+8 Night: `daysBetween = 8` → `overdueDays = 1` → penalty `round(wages × 0.02)`.
+- Day D+9 Night: `overdueDays = 2` → cumulative `round(wages × (1.02² − 1))`, and only the delta over the stored high-water mark posts.
+- A partial payment on the way down clamps the high-water mark to the new, smaller cumulative quote so the next late night still posts the increment.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Symbol |
+| Check | Result | Class |
 |---|---|---|
-| Deadline 7 days, penalty `(1+0.02)^d - 1` | source-verified | `labour-management.ts:572,575,770-783` |
-| Wages and comp premium posted as separate balanced lines | source-verified | `labor-payroll.ts:113-148` |
-| Partial payment preserves remaining payable and due stamp | source-verified | `labor-payroll.ts:149-201` |
-| Same-day accrual cleared to prevent double payable | source-verified | `labor-payroll.ts:150-168`; `lat.md/machinery-labor.md:45` |
-| Night ages bill; finance posts incremental fine only | source-verified | `labor-system.ts:1064-1085`; `finance/payroll-night.ts:94-155`; `finance-system.ts:162-163` |
-| Insufficient funds is non-destructive with enabling tool | source-verified | `labor-payroll.ts:103-112` |
-| Unpaid wages in obligations NAV | source-verified | `scoring.ts:1551-1583` |
-
-Runtime behavior was **not re-probed**; no claim that a payroll call succeeded at runtime.
+| Exposed, schema admits both amount spellings | pass | source-verified |
+| Reachable with wages payable; union hold names its tool | pass | source-verified |
+| Integer amount bounded to the bill | pass | source-verified |
+| Wages and comp premium posted on separate ledger lines | pass | source-verified |
+| Partial payment persists and does not double-accrue | pass | source-verified |
+| Full payment clears due day and penalty high-water | pass | source-verified |
+| Once-only (second call cannot re-charge) | pass | source-verified |
+| 7-day deadline stamped and re-derived across nights/years | pass | source-verified |
+| Night late penalty incremental and clamped | pass | source-verified |
+| Comp claim posting uses covered/uncovered schedule | pass | source-verified |
+| Withheld pay escrow and release | pass | source-verified |
+| Upcoming obligations expose payroll | pass | source-verified |
+| Insufficient funds leaves state untouched and retryable | pass | source-verified |
+| Unpaid wages + withheld pay counted once in NAV | pass | source-verified |
+| Runtime probe | not run | — |

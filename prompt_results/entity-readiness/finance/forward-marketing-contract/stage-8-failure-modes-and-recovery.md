@@ -1,44 +1,38 @@
 # Stage 8 — Failure modes and recovery
 
-**Stage verdict: Not functional for the two advertised recovery paths; partially functional for rejection handling.** Insufficient cash, blacklist, capacity, moisture, invalid dates, no market quote and forged terms all fail specifically and non-destructively; missed delivery and buyer default have non-destructive money paths. But `cancel_forward_contract` and `claim_force_majeure` write statuses the invariant rejects, so both recovery tools are dead through the dispatcher (FWD-2026-01), and the buyback lien notice advertises an unenforced mechanism (FWD-2026-06).
-
-Persona/seed: seed `1`, default ruleset, standard opening, 365-day horizon. Runtime not re-probed.
+Scope from section 3.8: insufficient cash, ineligible collateral, a missed notice, a covenant breach, a caller-forged price, a duplicate settlement and a blocked sale. Verify each rejection is specific, non-destructive and recoverable without minting cash.
 
 ## Evidence matrix
 
-| Failure | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| Insufficient cash (min-price fee, appeal fee, negative cancel net) | `marketing-contracts.ts:631-637`, `market-channels.ts:309-318`, `advanced-systems.ts:1835-1844` | source-verified | specific `INSUFFICIENT_FUNDS`, enabling `borrow_operating_line`, no posting |
-| Ineligible collateral / pledged lot at delivery | `marketing-contracts.ts:1186-1194`, `lender.ts#lienSaleGuard` | source-verified | skipped, counted, notice with `pay_off_lien` |
-| Missed notice / missed delivery | `settleDueForwardContracts:1367-1451`, `payOrAccrue` | source-verified | buyback payable + `CONTRACT_DEFAULT`, non-destructive |
-| Covenant breach | `lender.ts#checkLenderCovenants`, `#covenantRemedy`, `finance/lending-night.ts#covenantsNight` | source-verified | priced, 7-day cure, default after 313 |
-| Caller-forged price / floor / basis | `signForwardContract:533-621`, `priceHtaContract:763-807`, `sellSpotLot(engineDerived=true)` | source-verified | ignoredArgs or bounded clamp; no caller economics reach state |
-| Duplicate settlement | `settleDueForwardContracts` filters `status === 'open'` / `deliverySlot === phase`; contracts are settled in place | source-verified | non-destructive on replay |
-| Blocked sale | `buyerStandingBlock` in `settleDueForwardContracts:1118-1135`; `SALE_REQUIRES_LIEN_RELEASE` at outlets | source-verified | `CONTRACT_BUYER_BLOCKED` notice, no shortfall assessed |
-| Cancel recovery | `advanced-systems.ts#cancelForwardContractTool` → `cancelledForwardTerms` → `invariants.ts:1805` | source-verified | **dead** → FWD-2026-01 |
-| Force-majeure recovery | `advanced-systems.ts#claimForceMajeureTool` → `relievedForwardTerms` → `invariants.ts:1805` | source-verified | **dead** → FWD-2026-01 |
-| Buyback lien notice | `marketing-contracts.ts:1412-1448` | source-verified | misleading → FWD-2026-06 |
+| Failure | Tool / caller | Code / result | Non-destructive? | Recovery | Evidence class |
+|---|---|---|---|---|---|
+| Insufficient cash — min-price fee | `sign_marketing_contract` → `signForwardContract` | `INSUFFICIENT_FUNDS` with `requiredCents`; original state returned | Yes (no ledger write before check) | earn/borrow cash, retry | source-verified |
+| Insufficient cash — basis lock fee | same | `INSUFFICIENT_FUNDS`; original state returned | Yes | retry | source-verified |
+| Insufficient cash — HTA lock fee | `price_hta` → `priceHtaContract` | `INSUFFICIENT_FUNDS` with `requiredCents`, `cashCents`, `enablingTool: 'borrow_operating_line'` | Yes | borrow or retry later | source-verified |
+| Insufficient cash — roll / cancel | `roll_forward_contract` / `cancel_forward_contract` | `INSUFFICIENT_FUNDS` with `enablingTool: 'borrow_operating_line'` | Yes (checked before ledger write) | borrow/retry | source-verified |
+| Ineligible collateral (lien-blocked lot) | `settleDueForwardContracts` | lot skipped; quantity becomes `shortfallQuantity`; buyback via `payOrAccrue`; `CONTRACT_DEFAULT` notice with `enablingTool: 'pay_off_lien'` when blocked | Yes (no sale, balanced ledger) | `pay_off_lien` → `release_lien` before delivery | source-verified |
+| Missed delivery deadline | `settleDueForwardContracts` | buyback at `spot + 15¢/bu`; `status: 'defaulted'`; `CONTRACT_DEFAULT` | Yes | none for that contract; sign new | source-verified |
+| Missed / absent force-majeure evidence | `claim_force_majeure` | `CLAIM_DENIED` with `status: NOT_FILED/EVIDENCE_MISSING`; state unchanged; `ignoredArgs` | Yes | `file_force_majeure` from real non-trafficable field state, then re-claim | source-verified |
+| Force-majeure granted, then delivery day | `settleDueForwardContracts` | **defect**: `status` becomes `settled` on zero delivered/shortfall → `assertStateInvariants` throws | **No** (harness crash) | blocked until FWD-05 fixed | source-verified |
+| Moisture-excused lot mixed with dry inventory | `settleDueForwardContracts` | **defect**: over-delivery / `moistureRejectedQuantity` overshoot → invariant throws | **No** (harness crash) | blocked until FWD-06 fixed | source-verified |
+| Covenant breach | `covenantsNight` → `checkLenderCovenants` | waiver fee (25,000¢), cure-by day 313, spread step-up, default after cure window; does not block the contract | Yes | `cure` / waiver / pay down | source-verified |
+| Caller-forged price | `sign_marketing_contract` / `sellSpotLot` | `price`/`priceCents` rejected; out-of-band `floor`/`basis` clamped and echoed; settlement ignores caller price | Yes | call with no price | source-verified |
+| Caller-forged roll/cancel fee | `roll_forward_contract` / `cancel_forward_contract` | out-of-band fee ignored (`ignoredFeeOverride`) | Yes | call with published band | source-verified |
+| Duplicate settlement | `settleDueForwardContracts` | delivery filter `status === 'open'`; payment filter `receivableCents > 0`; ledger once-keys `DEFERRED-PAY:<id>`, `FORCE-MAJEURE-RECON:<id>` | Yes (idempotent) | none needed | source-verified |
+| Duplicate contract id | `signForwardContract` | monotonic per-day sequence computed from all contracts | n/a | n/a | source-verified |
+| Blocked sale — blacklisted buyer | `settleDueForwardContracts` → `buyerStandingBlock` | `CONTRACT_BUYER_BLOCKED` notice once; no penalty; contract stays `open` | Yes | listed blacklist: `appeal_contract_default`; band blacklist: no appeal (`get_market_standing`) | source-verified |
+| Blocked sale — quarantined lot | `settleDueForwardContracts` | **gap**: lot is not filtered by `lotFoodSafetyBlock` (FWD-09) | No gate applied | blocked until FWD-09 fixed | source-verified |
 
-## Complete trace
+## Full trace notes
 
-- **Public tool / action / schema.** Recovery tools: `cancel_forward_contract` (order 122.6, domain markets, action `cancel_contract`, phase `*`), `claim_force_majeure` (advanced-systems group, order 122.7, domain `markets`, phase `*`), `roll_forward_contract` (order 122.5), `appeal_contract_default` (market-channels, order 79), `file_force_majeure` (compliance, order 39.5), `pay_off_lien`/`release_lien` (finance-credit aliases). Their generated schemas admit `contractId`/`contract_id` via `COMMON_TOOL_ARG_KEYS`; `roll_forward_contract`'s advertised option-style keys are drift (FWD-2026-07).
-- **Registration / availability.** All single registrations; `TOOL_BY_NAME` uniqueness assertion. `appeal_contract_default` is gated by a persisted blacklist entry at handler level, not at availability level, so the rejection code is specific.
-- **Dispatcher boundary.** `runner/tool-validation.ts#validateToolArgs` checks schemas; `normalizeToolArgKeys` mirrors aliases; `invokeToolCore` calls the handler; `dispatcher.ts:1618-1634` calls `assertStateInvariants(nextState)` and converts a throw to `VALIDATION_ERROR / INVARIANT_VIOLATION` with the original state retained. **This is the boundary that kills both recovery tools.**
-- **Handler.** `cancelForwardContractTool` validates contract id/open status/quote, computes `contractCancelOutcome` with bounded fee override, checks cash for a negative net, posts one or two balanced ledger entries, then writes `cancelledForwardTerms`. `claimForceMajeureTool` requires a filed state record and evidence, then writes `relievedForwardTerms`. `appeal_contract_default` posts its fee and restores standing/reputation/markers.
-- **Engine mutation.** Intended mutations (ledger postings, status change, ledger `marketing`/`cash` lines) are computed but **not committed** for cancel/relief because the post-call invariant rejects the state. The shortfall/other rejection paths post through `payOrAccrue` and remain valid.
-- **Scheduler / Night caller.** `settleDueForwardContracts` is the phase-driven failure processor; `covenantsNight` handles covenant default; no scheduler work order is involved.
-- **Persisted state / invariants.** `state/invariants.ts:1805` status whitelist; `:1824-1851` status arithmetic; `reputation.ts`/`buyer-standing.ts` for standing; `programsState.applications` for markers.
-- **Observation / alert.** `CONTRACT_DEFAULT`, `BUYER_DEFAULT`, `BUYER_DEFAULT_WRITE_OFF`, `CONTRACT_BUYER_BLOCKED`, `FORCE_MAJEURE_RECONCILIATION`, `APPEAL_GRANTED`, `APPEAL_DENIED` notices; `enablingTool` hints `pay_off_lien`, `borrow_operating_line`, `appeal_contract_default`, `file_force_majeure`, `get_market_standing`.
-- **Ledger / NAV settlement.** Valid paths are balanced; the dead cancel/relief paths post nothing in practice. `payOrAccrue` prevents cash truncation; `recordBuyerSale` only credits standing on a clean full delivery.
+- Every fee path checks cash before the ledger write and returns the untouched `state` on failure, so a rejected opening/roll/cancel mints nothing.
+- `payOrAccrue` debits the expense and credits cash only up to available cash; the rest becomes `accounts_payable`, so a shortfall cannot drive cash arbitrarily negative.
+- The buyback penalty is `shortfallQuantity × (spot + adder)`; the farm is not paid for undelivered bushels, so a seller shortfall is a real cost, not a premium monetisation.
+- `contractCancelOutcome` floors the buyback at `max(contractPrice, spot + 15)`, so cancelling cannot convert the forward premium to cash.
+- `claim_force_majeure` and `get_force_majeure` ignore caller booleans (`ignoredArgs`) and read `state.forceMajeure` plus recorded notice/weather state.
+- The two Critical defects (FWD-05, FWD-06) are the only failure modes that are not non-destructive: they throw at the end-of-tick `assertStateInvariants`.
+- `appeal_contract_default` is specific (`APPEAL_DENIED`, `INSUFFICIENT_FUNDS` at 25,000¢) and non-destructive, but its blacklist precondition is unreachable today (FWD-07).
 
-## Findings
+## Gate result
 
-- FWD-2026-01 (Critical): cancel and force-majeure recovery are advertised but dead.
-- FWD-2026-06 (Medium): buyback lien is an orphan scheduled item; notice overstates enforcement.
-- FWD-2026-03 (High): buyer default is misattributed from a seller shortfall.
-- FWD-2026-05 (Medium): double standing hit.
-- FWD-2026-07 (Low): schema drift on roll/price-hta aliases.
-
-## Resolved since prior audit
-
-- **FWD-D (buyback cash gate):** resolved — `payOrAccrue` makes the missed-delivery path non-destructive; no cash mint and no silent sweep.
+**Partially functional (source-verified).** Most rejections are specific, atomic and recoverable without minting cash; two critical settle paths corrupt state, one gate (food safety) is missing, and the buyer-default/appeal path is dead.

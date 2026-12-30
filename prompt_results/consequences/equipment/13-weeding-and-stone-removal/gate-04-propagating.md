@@ -1,45 +1,40 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-Whether real callers reach later implements/harvesters, adjacent fields,
-stored lots, buyers/field value, neighbours and shared capacity.
+**Result:** Partially functional.
+**Evidence class:** `source-verified` (no runtime probe).
 
-| Trace field | Evidence |
+## Gate contract fields
+
+| Field | Value |
 |---|---|
-| Public tool/action and schema | `harvest_field`, `sell_spot`, `settle_elevator`, `store_grain`, `start_work_order`, `activate_work_order`, `sell_machine`, `get_nav_breakdown`. |
-| Registration/availability predicate | Harvest/market/storage/machinery domains; additional fields exist only after a land purchase/lease. |
-| Handler | `registry-work-order-harvest.ts`; `markets-tool-sell-spot.ts`; `logistics.ts`; `storage.ts`; `machinery.ts`; `observability.ts`. |
-| Engine mutation | `crop-completion-harvest.ts#applyHarvestCompletion` and `#postHarvestLedger` (stone dockage, rock damage, grading factor); `market-sale-paths.ts#settledLotPriceCents`; `storage-logistics.ts`; `crop-operations.ts#weedResistanceForOrder` (shared-machine carrier). |
-| Scheduler/Night caller | Harvest scheduler completion; market/storage handlers; machinery Night passes. |
-| Persisted state | Harvested `CommodityLot` quantity, value, grade, `bruisePct`; `fieldHistory`; `field.weedResistance`; stored lots; machine condition. |
-| Observation/alert | Harvest quality readout; `weedManagementAlerts`; field status stone risk; machinery status. |
-| Recovery action | Stone pick before harvest, weed pass, spray, drying/grading, repair. |
-| Buyer/disposal gate | `settledLotPriceCents` at spot/direct/elevator/specialty/livestock outlets; donation, lien and collateral gates. |
-| Ledger/NAV settlement | Harvest lot book value; sale cash; repairs; `environmentalQualityBreakdown` stone/compaction bucket. |
-| Exact source symbol | `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/crop-operations.ts#weedResistanceForOrder`. |
-| Evidence class | source-verified |
+| Public tool / action | `start_work_order`, `activate_work_order`, `harvest_field`, `sell_spot`, `settle_elevator`, `sell_direct`, `manage_sprayer clean`, `buy_machine` |
+| Availability predicate | phases above; harvest needs a header covering the crop |
+| Handler | `applyFieldOperationCompletion`, `applyCropWorkOrderCompletion` (`crop-completion.ts:1743`), harvest settlement (`crop-completion-harvest.ts`), `weedResistanceForOrder` |
+| Engine mutation | lot `harvestedQuantity`, `valueCentsPerUnit`, `harvestReport.stoneLoad`; `field.fieldHistory`; next-season `managementQuality`; source lot dockage; machine `condition` |
+| Scheduler / Night caller | `scheduler` completion, `agronomy` tick (`managementQuality`), `machinery` tick (wear) |
+| Persisted state | inventory lots, field history, `weedResistance` stamps across fields, machine condition/resale |
+| Observation / alert | `crop:stone_load:<field>`, `crop:handling_risk:<field>` (potato/pumpkin), `weed:<field>:resistance`, harvest loss attribution |
+| Recovery action | stone pick before harvest, rotate crop, clean shared implement |
+| Buyer / disposal gate | all crop outlets consume the lot's stored quantity/unit value |
+| Ledger / NAV | crop-sale postings plus `repairs`/`cash` stone-strike posting; machine resale write-down |
+| Exact source symbols | `crop-completion-harvest.ts:552-640` (stone strike), `:994-1014` (dockage), `:1440-1452` (value factor), `:1509-1514` (quantity), `crop-quality.ts#refinedRotationQualityFactor` (680) → `:713`, `agronomy.ts:2071` (`managementQuality`), `crop-operations.ts:225-241` (cross-field resistance) |
+| Evidence class | `source-verified` |
 
-**Verdict: PASS (bounded).**
+## Propagation paths
 
-Source-derived spread paths:
+1. **Stone → harvester** — `stoneDamageProbability(field.stoneLoad)` rolls at harvest; on a hit the combine takes `min(6, 2 × max(1, load))` condition points (`withRecomputedResale`), posts `8,500 × max(1, load)` to `repairs`, and the lot carries `harvestReport.stoneLoad`. Both the land and the machine truth move together.
+2. **Stone → stored lot value** — `stoneDockage` reduces harvested quantity (`(1 − stoneDockage)` at `:1509-1514`) and, separately, `soilGradingQualityFactor` multiplies `settledValueFactor` through `stoneQualityFactor` (`:1440-1452`). Every downstream outlet (spot, elevator, direct, donation) consumes the lot's stored quantity/value, so no outlet can launder it.
+3. **Weed seedbank → next season** — escaped seedbank grows `+0.06/day`; the rotation memory feeds `refinedRotationQualityFactor`, which multiplies `managementQuality` (a stand quality channel) on the following crop (`agronomy.ts:2071`), so weed escapes cost the next season's quality as well as the current seedbank.
+4. **Weed → shared implement → neighbouring field** — `weedResistanceForOrder` (`crop-operations.ts:225-241`) finds another field whose last stamp names the same `machineId` and whose stamp is newer than the implement's last cleanout, then carries 20 % (cap 0.30) of the source peak via `crossFieldResistanceUplift`. Propagation is equipment-first, not distance-first; adjacency alone moves nothing.
+5. **Wear → later capacity** — `machineWorkRateFactor` slows the implement below condition 70 and stops it below 40 (`machinery.ts:362-369`), and `checkMachineConfigure`/`machineCapabilityVerdict` block binding a grounded unit.
+6. **Broken machine → shared crew/tractor capacity** — the scheduler pauses the bound order and the tractor cannot be double-bound; other orders queued behind it slip.
 
-- Field -> harvested lot: `stoneDockage` reduces harvested quantity and
-  `soilGradingQualityFactor` (which includes `stoneQualityFactor`) multiplies
-  `settledValueFactor`; `bruisePct` is stamped on the lot and consumed by
-  storage/post-harvest and sale paths.
-- Field -> harvester: `rockIngestionOutcome` posts 25,000c repair and two days
-  downtime without a trap; a stone-sensitive crop adds a seeded per-load
-  damage charge (8,500c x load) and up to 6 condition points.
-- Field -> next season: `weedSeedbank`, `stoneLoad`, `compaction` and
-  `fieldHistory` persist; `rotationWeedPressure` and `soilMemoryYieldFactor`
-  read them.
-- Shared machine -> other field: an uncleaned machine carries a capped 20%
-  share (max 0.3) of the prior field's resistance stamp to the next field.
-- Shared capacity: one 75 hp tractor means a weed order and a stone order
-  cannot bind the same machine; a breakdown consumes the cohort's crew hours.
-- Field value: `environmentalQualityBreakdown` writes stone down up to 15% and
-  compaction up to 20% of the soil-quality component.
+## Where propagation stops (source-verified)
 
-Explicitly out of scope per the engine: off-farm spread to neighbours and water
-bodies (`infrastructure-assets.ts#OFF_FARM_SPREAD_SCOPE`,
-`#offFarmSpreadPolicy`). Cross-field spread is reachable only after acquiring a
-second field; the opening has one.
+- **No adjacency spread of weed seedbank.** `advanceWeedSeedbank` is per field and excludes a spatial neighbour term; `realism_v1` grid kernel tracks `weedSeedbank01` per cell (`spatial/reserved-kernels.ts:114-160`, `spatial/grid-tick.ts:970-980`) but with no cross-cell wind/dispersal coupling. A skipped pass does not infect an adjacent field's seedbank.
+- **No soil-sensitive field/land value.** Farmland valuation is a fixed band (`calibrated-finance.ts:701`), and land-auction pricing does not read `stoneLoad` or `weedSeedbank`; a buyer does not discount the field (F-12).
+- **Zoned completion** drops the cross-field resistance carrier because no stamp is written (F-01).
+
+## Result
+
+Partially functional: the stone → machine → lot chain and the rotational quality chain are live and share one persistence truth; weed seedbank does not propagate spatially to neighbours, and there is no field-value consequence to propagate into.

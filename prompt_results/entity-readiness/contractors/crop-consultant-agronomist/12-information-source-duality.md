@@ -1,71 +1,67 @@
-# Stage 12 - Information-source duality and commercial bias
+# Stage 12 — Information-source duality and commercial bias
 
-**Stage verdict: Partially functional.** The same expert identity appears as
-the paid `crop_consultant` advice source with the same 15,000c price and the
-same 0.86/0.12 accuracy/bias and a declared conflict, as a distinct surface from
-the `agronomist` specialist. The bias is modelled (value pulled by +0.12,
-fidelity discounted to 0.9, error band widened), not treated as free truth.
-But the two surfaces advise on different subject matter (the source has no
-pest/disease topic at all), their lags differ (1 vs 3 days), and the
-second-opinion correction exists only on the specialist side.
+**Stage verdict:** Functional with caveats (source-verified; not runtime-probed).
 
-Fixed context: seed `agronomist-audit-2026` (reasoning only), ruleset
-`realism_v1`, opening `buildStartingState(loadCatalogBundle())`, horizon 365
-days / 1,460 ticks. Runtime not re-probed.
+The same expert appears twice as two distinct, documented surfaces:
+
+- **Specialist** `agronomist` (Crop consultant): 15,000¢, 3-day reply lag,
+  0.86 accuracy, 0.12 bias, `conflict: true`, `crop` topic only.
+- **Information source** `crop_consultant`: 15,000¢, 1-day delivery lag,
+  0.86 accuracy, 0.12 bias, `sellsRecommendation: true`.
+
+Pricing, accuracy and bias are consistent. The lag differs (3 days for a paid
+consultation reply vs. 1 day for an information-source visit); this is
+explicitly documented in `lat.md/information-programs.md`, and the
+`agronomy_service` subscription (42,000¢/yr) can waive the source visit fee and
+reduce its lag — the specialist consult fee is never waived.
 
 ## Evidence matrix
 
-| Requirement | Evidence (current source) | Class | Status |
-| --- | --- | --- | --- |
-| Same expert appears as `crop_consultant` info source | `info-network.ts#PUBLISHED_ADVICE_SOURCES` lines 73-81: `id:'crop_consultant'`, `kind:'agronomist'` | SV | Pass |
-| Priced 15,000c | line 77 `costCents: 15_000`; charged to `professional_fees` in `info-advice.ts` 628-647 | SV | Pass |
-| Consistent accuracy/bias | 0.86 / 0.12 (lines 75-76) equals `SPECIALISTS.agronomist` 49-50 | SV | Pass |
-| Conflict represented | `sellsRecommendation: true` (line 80); published as `conflictOfInterest` (`adviceObservation` 466; tool data 769) | SV | Pass |
-| Bias modelled as bias, not truth | `value = truth*(1+bias) + noise*(1-accuracy)*|truth|` (442-445); `adviceQualityMultiplier` applies `(accuracy-bias)*0.9` (490-498); `adviceConflictDiscount` 0.9 (479-482) | SV | Pass |
-| Distinct surfaces | specialist state in `extendedSystems.consultations`; source read is stateless advice with its own catalog entry and lag | SV | Pass |
-| Lags consistent or justified | source lag 1 (line 78), specialist lag 3 (line 48); `information-programs.md` line 15 and `info-network.ts` 31-36 document them as separate clocks | SV | Pass by design, disclosed |
-| Agent told advice may be self-serving | `conflictOfInterest` in the source list (370), read result (769) and advice observation (466) | SV | Pass |
-| Second opinion corrects a biased recommendation | specialist: `resolve_second_opinion` clears the hold using `extension_bulletin` (`sellsRecommendation:false`, 63-71); info source: no correction path | SV | Partial (specialist only) |
-| Same expert gives the same subject matter | source topics are market/weather/equipment (`ADVICE_TOPICS` 33-41, weather topics 74-80); no pest/disease topic exists | SV | Fail as a duality claim |
+| Gate | Public tool/action and schema | Registration / availability | Handler / mutation | Persisted state / invariants | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Info source profile | `get_advice` `sourceId: 'crop_consultant'` + a topic (`yield`, `price`, `equipment`, …) | `infoAdviceToolEntries` order 54, phase `*`, `readOnly: false` | `adviceSource('crop_consultant')` → `{ accuracy: 0.86, bias: 0.12, costCents: 15000, lagDays: 1, ownerHours: 1, sellsRecommendation: true }`; `adviceObservation` pulls the reported value toward bias with noise scaled by `1 - accuracy`, publishes a coarse error band | `adviceReads` retained (16 cap) | `get_advice` returns `sources[]` with `conflictOfInterest: true`; `get_info_network` returns `adviceSources` with `sellsRecommendation: true` | visit fee debit `professional_fees`/`cash` (or waived by subscription) | `engine/info-network.ts#PUBLISHED_ADVICE_SOURCES`, `#adviceObservation`, `#adviceQualityMultiplier`; `tools/registry/info-advice.ts#get_advice` | source-verified |
+| Conflict modelled as bias | same | n/a | `adviceConflictDiscount` = 0.9 for `sellsRecommendation`; `adviceQualityMultiplier = clamp((accuracy - bias) * conflictDiscount, 0.15, 1)` = 0.666 for `crop_consultant`; reported value biased by `truth * (1 + bias) + noise` | per-read `bias`, `accuracy`, `errorBand` persisted | `conflictOfInterest` on the returned observation | n/a | `engine/info-network.ts#adviceBiasScore`, `#adviceConflictDiscount`, `#adviceQualityMultiplier`, `#adviceObservation` | source-verified |
+| Subscription waives the visit fee | `subscribe` / `subscribe_renew` (`agronomy_service`) | `info-economy.ts` | `advisedVisitCostCents('crop_consultant', 15000, subscriptionRecords, current)` → 0 while active; `advisedLagDays(1, …, 'crop_consultant')` → 0 | `subscriptionRecords` persisted | `get_advice` price shows `coveredBySubscription: true` | fee waived; subscription paid once | `engine/info-subscriptions.ts#SUBSCRIPTION_CATALOG` (`agronomy_service`), `#advisedVisitCostCents`, `#advisedLagDays` | source-verified |
+| Distinct surfaces | `manage_consultation` vs `get_advice` / `get_info_network` | separate tool entries | No code path conflates the specialist record with an advice read: `consultation.ts` reads `PUBLISHED_ADVICE_SOURCES` only via `adviceSource('extension_bulletin')` in `resolveSecondOpinion` | separate persisted seams (`consultations.requests` vs `infoNetwork.adviceReads`) | `status` lists `SPECIALISTS`; observation `infoNetwork.adviceSources` lists `crop_consultant` | separate ledgers | `engine/consultation.ts#SPECIALISTS`; `engine/info-network.ts#PUBLISHED_ADVICE_SOURCES`; `engine/observe.ts` line 5730 (`adviceSources`) | source-verified |
+| Self-serving advice disclosed | tool description + observation | n/a | Tool description states `conflict: true`, "disclosed bias"; `adviceConflictDiscount` applies; `get_advice` returns `conflictOfInterest` | n/a | `infoNetwork.adviceSources[].sellsRecommendation === true` | n/a | `tools/registry/consultation.ts#consultationToolEntries` (description); `engine/observe.ts` | source-verified |
+| Second opinion can correct a biased recommendation | `manage_consultation action=resolve_second_opinion` | 92.6 | `resolveSecondOpinion` uses the non-conflicted `extension_bulletin` source (or a supplied second paid consult); `cleared` requires all actionable replies | `secondOpinion` persisted | alert carries `secondOpinion` | free (see AGRO-02) | `engine/consultation.ts#resolveSecondOpinion` | source-verified |
 
-## Full trace
+## Trace
 
-| Layer | Detail | Class |
-| --- | --- | --- |
-| Public tool/action | `get_advice {sourceId:'crop_consultant', topic}`; `manage_consultation` for the specialist | SV |
-| Exact schema | `get_advice` schema `info-advice.ts` 247-271 | SV |
-| Registration/availability | `get_advice` phase `*`, readOnly declared false (it charges) | SV |
-| Handler | `info-advice.ts` 274-803; specialist handler `consultation.ts` registry | SV |
-| Engine mutation | advice posts professional_fees and records an advice read, pending signal and request key; specialist posts fee and record | SV |
-| Scheduler/Night caller | delivered advice signals in `advanceAdviceNight` (`finance-system.ts` 185); consult reply line 184 | SV |
-| Persisted state | `infoNetwork.adviceReads/pendingAdviceRequests/deliveredSignals`; `consultations.requests` | SV |
-| Observation/alert | advice alerts and consult alerts are separate; `adviceAlerts` names `get_advice` | SV |
-| Ledger/NAV | both debit `professional_fees` and credit `cash`; sale use of a price signal is capped at 100 bps (`market-advice.ts` 65, 521-555) | SV |
+1. **What the source actually models.** `adviceObservation` returns
+   `value = truth * (1 + bias) + noise * (1 - accuracy) * max(1,|truth|)` with a
+   coarse published `errorBand`. So `crop_consultant`'s advice is pulled 12%
+   toward the product-selling direction and noisy at 14% of scale; it is never
+   the hidden truth, and `value ± errorBand` cannot recover the truth.
+2. **Discount chain.** `adviceQualityMultiplier('crop_consultant')` = round(min(1,
+   (0.86 - 0.12) * 0.9), 3) = 0.666. That multiplier feeds the read's fidelity,
+   tightening the noise band less than an unconflicted source.
+3. **Duality consistency check.**
+   - Fee: specialist 15,000 = source 15,000.
+   - Accuracy: 0.86 = 0.86.
+   - Bias: 0.12 = 0.12.
+   - Conflict: `conflict: true` = `sellsRecommendation: true`.
+   - Lag: 3 days (consultation reply) vs 1 day (source delivery) — documented as
+     distinct latencies in `lat.md/information-programs.md` line 15 and unit test
+     `AGRO-008`.
+4. **Subscription interaction.** `agronomy_service` (42,000¢, 365 days) waives
+   the `crop_consultant` visit fee and reduces its lag by 1 day, but cannot
+   waive the specialist consultation fee or shorten the 3-day reply. That is a
+   genuine economic alternative to paying per consult, not a hidden discount on
+   the specialist.
+5. **Recovery from bias.** After a conflicted `seek_second_opinion`, the agent can
+   call `resolve_second_opinion` to reconcile against the non-conflicted
+   `extension_bulletin` source (or book a second paid consult and pass its id);
+   `sprayThresholdBlock` then permits spraying once `cleared`. The gap is the
+   free/instant/re-rollable draw and the post-clear hint (AGRO-01/AGRO-02).
 
-## Detail
+## Defects touching this stage
 
-The duality is real at the identity/economics level but not at the capability
-level. The source's advice is grounded in engine state (`adviceTopicTruth`,
-weather truth), while the specialist's reply is not grounded at all - the
-source is the more competent "agronomist" of the two. The source also has a
-subscription that waives its fee and removes its 1-day lag (`agronomy_service`,
-`info-subscriptions.ts` 59-71), so the same expert is cheaper and faster as an
-information source than as a specialist.
-
-The bias is handled honestly on the source side: the reported value is pulled
-by +12%, the error band is widened from published parameters (never the
-realized draw), and the sale multiplier is clamped to ±1%, so a biased read can
-move a quote only a little. The specialist's bias lowers confidence and shifts
-the suggestion bucket, which (after the conflict rewrite) produces more
-verification rather than more treatment.
-
-## Findings touching this stage
-
-- **AGR-AUD-01 (High)** - the specialist side is ungrounded while the source
-  side is grounded.
-- **AGR-AUD-07 (Low)** - no second-opinion/correction path on the source side;
-  lags differ 1 vs 3 by design.
-
-## Not re-probed
-
-No advice read was purchased.
+- **AGRO-02 (Medium):** the second-opinion source (`extension_bulletin`) is
+  priced 0, lagged 3 days, and requires 0.25 owner hours when read through
+  `get_advice`, but `resolveSecondOpinion` charges none of them and re-rolls the
+  confidence draw each day until cleared.
+- **AGRO-03 (Low):** the `crop_consultant` reputation key is written by the
+  specialist path but not read; the source is standing-neutral by design (§
+  `get_advice` description), so this is a readout inconsistency, not a pricing
+  exploit.

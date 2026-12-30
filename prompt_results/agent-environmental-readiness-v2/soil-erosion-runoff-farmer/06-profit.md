@@ -1,51 +1,52 @@
-# Stage 6 - Profit
+# 06 — Profit: is the erosion externality costly or cosmetic?
 
-## Assessment
+## Scope
 
-- Erosion and runoff have four real profit channels, all source-verified in
-  stages 3-5: nutrient and organic-matter loss (lower yield, more replacement
-  fertilizer), the soil-memory yield penalty (up to 15%), neighbour standing
-  (sale/purchase multipliers 0.95-1.05 plus the paid `respond_to_complaint`
-  treadmill), and drainage asset condition. All settle through the ordinary
-  ledger and NAV paths.
-- The conservation response is priced: no-till/conservation tillage policies
-  carry lower erosion multipliers (`src/farmbench/engine/tillage-policy.ts`,
-  lines 19-56), cover crops cost seed and passes but build residue and N
-  credit, and tile drainage relieves waterlogging. In the erosion channel
-  itself the policy table offers only benefits for conservation systems, so
-  the trade-off is the seedbed/weed work a till pass buys, not a priced cost in
-  the table.
-- **The committed lens evidence for this prompt is a proxy.** In
-  `src/farmbench/runner/lifecycle-drivers-environmental.ts` (lines 790-796)
-  `soil-erosion-runoff-farmer` is a `soilLens` that patches
-  `soil.organicMatterPct + N` with the shared FERTILE/DEPLETED fixtures - the
-  same transform as `rainfall-regime-farmer`, `flood-waterlogging-farmer`,
-  `soil-texture-water-physics-farmer`,
-  `nutrient-sufficiency-uptake-farmer`, `dryland-water-stress-farmer` and
-  `wind-drift-downwind-exposure-farmer`. It is not wrapped in `proxyLens`, and
-  it never varies cover, slope, residue or tillage.
-- The committed `docs/reference/scripted-year-baseline.json` confirms it: the
-  `soil-erosion-runoff-farmer` row has `deltaCents: 142479` and the identical
-  `carefulHash`/`controlHash` as ten other lens rows (`0f6958...` / `f76b4b...`
-  is shared by 11 lenses in total), with no `proxy` marker.
-- Neither lens family measures erosion: `ENVIRONMENTAL_LENSES`
-  (lifecycle-drivers-environmental.ts lines 22-28) is
-  structure/soil-fertility/compaction/standing/honey, and
-  `PAIRED_ENVIRONMENTAL_LENSES` (lines 1827-1860) is crusting/heat/frost/hail/pest.
-- The three reference seeds are unprofitable (`docs/reference/scripted-year-baseline.json`:
-  seeds 1/2/3 at -23.0M / -27.5M / -16.6M cents, 0 harvested crop lots under
-  the scripted driver), so the committed evidence cannot show an
-  erosion-responsive strategy beating a naive one. That baseline is general,
-  not erosion-specific.
-- No fixed-seed 365-day run was executed for this audit.
+Does a fixed-seed 365-day year make erosion and runoff costly, or is the externality cosmetic?
 
-## Assessment of the edge
+## What evidence exists
 
-The externality is not cosmetic - it moves pools, yield, standing and cash -
-but an agent optimizing profit under the current readouts cannot reliably price
-the erosion decision: (a) bare fields are exempt from every consequence,
-(b) the complaint fires regardless of conservation, (c) slope is a three-value
-proxy, and (d) the only committed lens for this prompt is a fertility proxy
-that would pass even if the erosion code were removed. Until the lens varies a
-cover/tillage decision on an eroding field, the benchmark's erosion claim
-rests on mechanism evidence, not on a priced outcome.
+### Committed reference artifact (the only published fixed-seed year)
+
+`docs/reference/scripted-year-baseline.json` (the published `runScriptedFarmYears` output) reports, over 365 days with `allFields: true`:
+
+| Seed | Opening NAV | Terminal NAV | Profit | Harvested lots |
+|---|---:|---:|---:|---:|
+| 1 | 35,110,638c | 12,064,668c | −23,045,970c | 0 |
+| 2 | 35,110,638c | 7,602,436c | −27,508,202c | 0 |
+| 3 | 35,110,638c | 18,512,657c | −16,597,981c | 0 |
+
+Evidence class: `reference-artifact` (stale — the artifact still says `ruleset: "standard"`, and the current default opening NAV observed via `createRun({seed:'1'})` is 22,137,700c, not 35,110,638c). All three reference seeds are unprofitable, and they harvest zero crop lots.
+
+### What the scripted driver exercises
+
+`runScriptedFarmYears` (`src/farmbench/runner/scripted.ts:478`) with `runScriptedFarmYearDays` (`scripted-day-loop.ts`) only calls `plant_field`, `harvest_field`, `sell_spot`, livestock care, `order_input`, `borrow_operating_line` and machinery recovery. It **never calls `set_tillage_system` or `start_work_order('till')`** (grep of the runner finds no tillage call). So the published profitability baseline does not include an erosion-aware practice at all; it cannot answer the profitability question for this lens.
+
+### Erosion physics magnitude
+
+From `03-rain-erosion-runoff.md` / `05-fertility-yield-debit.md` (arithmetic on current constants): the full-year erosion debit is ~1–2.4% of the P/K/OM pools in the starting-pool regime; P/K runoff per event is a few hundredths of a kg/ha. The direct profit consequence (yield via sufficiency, or complaint response costs) is therefore small relative to the reference-year losses, which are dominated by other systems.
+
+## Runtime attempt in this pass
+
+- `createRun({seed:'1'})` → `createSession` → public tools showed the whole erosion loop is exposed (orientation, tillage, complaint, observation).
+- A hand-built fixed-seed 365-day run was **not completed** in this pass: the dispatcher run was slow (the tick bench in `realism/bench/bench.json` records a full-year total of ~2,407,858 ms with p95 ≈ 6.27 s/tick), and the shorter probes hit the planting/lay-up gate (see `02`/`03`).
+- The scripted driver was rerun with `executionPath: 'direct'` for seed 1 (`/tmp/probe_year_1.ts`, 900 s timeout); it did not finish within the window and produced no result. Its status is recorded as `not-re-probed`.
+
+## Verdict on the profit question
+
+- **Not cosmetic in code** — the loss reaches the soil pools and the standing ledger.
+- **Cosmetic in magnitude** — in one 365-day season with the shipped starting pools (P 38 / K 200) and the default erosion constants, the yield/settlement consequence is a fraction of a percent, and the complaint cost is the only visible money (600c per answered complaint, and currently you cannot stop the nightly re-file).
+- **Unmeasured by the benchmark** — the only committed fixed-seed year never adopts a tillage/residue practice and is unprofitable for unrelated reasons (0 harvested lots), and its artifact is stale.
+
+## Fixes
+
+- Regenerate `docs/reference/scripted-year-baseline.json` under the current `realism_v1` ruleset and verify the seeds still complete.
+- Add an erosion-aware scripted scenario ("no-till + cover vs conventional bare") to the reference set so the externality is measured in NAV, not just in tool output.
+- Once the complaint re-filing and the magnitude calibration are fixed, publish a paired lens counterfactual (`evaluateEnvironmentalLenses` already exists in `lifecycle-drivers-environmental.ts`) so careful vs neglect has a signed NAV delta.
+
+## Verification
+
+Source: `docs/reference/scripted-year-baseline.json`; `src/farmbench/runner/scripted.ts:478,665`; `src/farmbench/runner/scripted-day-loop.ts` (no tillage); `realism/bench/bench.json`; `scripts/reference-year-common.ts` (`REFERENCE_SEEDS = ['1','2','3']`).
+
+- Evidence class: `reference-artifact` + `source-verified`; fresh full-year `not-re-probed`
+- Outcome: **externality consequential in principle, not economically material in the published evidence**

@@ -1,70 +1,113 @@
-# Stage 6 - Contract settlement: does a defaulting buyer fail to pay?
+# Stage 6 — Contract settlement
 
-**Intent (docs).** `lat.md/marketing-channels.md#Forward contracts and collections`: "`settleDueCollections`
-collects receivables, with `BUYER_DEFAULT_HAIRCUT_PCT` pricing a permanent default loss at the
-published `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT` recovery rate ... `buyerDefaultKey` is read by
-deferred-pay settlement when a buyer-default marker is present; no current public workflow writes
-that marker, so buyer nonpayment is not yet a reachable end-to-end event. ... Seller shortfalls
-book the buyback and crop-sale lien but do not blacklist the buyer or set a buyer-default marker."
+## Scope
 
-## Live wiring (source-verified)
+Check `settleDueForwardContracts`; does a defaulting buyer fail to pay?
 
-`src/farmbench/engine/market-system.ts#createMarketSystem` (line 548) calls
-`settleDueForwardContracts` in the market Night pass, which is part of
-`src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`. Inside
-`src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` (832+):
+## The settlement path
 
-1. Deferred-pay receivables due this evening are paid; if
-   `buyerDefaultKey(contract.id)` is in `programsState.applications` (lines 876-883), a
-   `BUYER_DEFAULT_HAIRCUT_PCT` (0.5, line 148) haircut is written off (889-912).
-2. That same branch appends the buyer to `blacklistedBuyers`, drops `counterpartyStanding` by 25,
-   files `BUYER_DEFAULT` / `BUYER_DEFAULT_WRITE_OFF` notices and calls `recordDefaultReputation`
-   (936-1037).
-3. Open contracts due for delivery settle inventory; a shortfall posts the buyback penalty,
-   a payable lien and a `CONTRACT_DEFAULT` notice (1367-1451).
-4. **The shortfall branch is the only writer of the `buyer_default:` marker** (lines 1369-1375).
-   `buyerDefaultKey` is otherwise used only by the reader (879), the appeal cleaner
-   (`clearBuyerDefaultMarkers`, 308-320) and the observation (observe-views.ts 1904-1907).
+`src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts`
+(line 973) runs on every phase tick (`market-system.ts:569`). It has three
+relevant branches:
 
-The doc claim "do not blacklist the buyer or set a buyer-default marker" is false: line 1373
-sets exactly that marker.
+1. **Deferred-pay collection** (`duePayments`, lines 1003-1190). For each
+   `deferred_pay` contract with a remaining `receivableCents` whose payment day
+   has arrived, it reads `buyer_default:<contractId>` from
+   `programsState.applications`. If present:
+   - the receivable takes `BUYER_DEFAULT_HAIRCUT_PCT` (0.5) as a permanent
+     `marketing` debit;
+   - the buyer is appended to `marketSalePaths.blacklistedBuyers` (line 1121);
+   - `marketSalePaths.defaults` increments and `recordDefaultReputation` hits
+     the buyer (line 1179);
+   - a `BUYER_DEFAULT` notice is filed and a zero-recovery collection is
+     scheduled (`BUYER_DEFAULT_COLLECTION_RECOVERY_PCT` = 0).
 
-## Fixed-seed dispatcher probe (`seed 1`)
+   If the marker is absent, the full receivable is collected to `cash`.
 
-Setup: opening run, 100 bu corn at the elevator, then
-`sign_marketing_contract {crop:'corn', buyer:'spot_elevator', qty:1000, type:'deferred_pay',
-deliveryDay:2, paymentDay:3, deliverySlot:'morning'}`, then clock advance to the payment evening.
+2. **Due forward delivery** (lines 1225+). `buyerStandingBlock(next, contract.buyer)`
+   (line 1261) skips any blacklisted buyer with a `CONTRACT_BUYER_BLOCKED`
+   notice. Otherwise the engine prices the delivery from persisted state:
+   `standing = getBuyerStanding(...)`, `reputationBasePrice = round(effectiveBasePrice * standing.priceMultiplier)`
+   (line 1300) — this is the one live price path where the full multiplier
+   reaches cash (score 50 → 423,000c, score 100 → 444,000c for 1,000 bu).
 
-Observed:
+3. **Seller shortfall** (lines 1450-1560). If the farm cannot deliver,
+   `shortfallQuantity` is priced at `spotPrice + 15 * (2 - termsMultiplier)`
+   (`FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT` 15), booked through
+   `payOrAccrue`, and the contract is marked `defaulted`. The lane is explicitly
+   buyer-neutral: "A seller shortfall is the farm's own failure. It must never be
+   stamped as a buyer default" (`marketing-contracts.ts:1506`). Probe
+   `FORWARD_SHORTFALL` confirms `buyerRepAfter` is unchanged and
+   `blacklistedBuyers` stays `null`.
+
+## Fixed-seed evidence (`--seed 1`)
+
+`run/probe-contracts-default.ts`:
+
+| Arm | Result |
+|---|---|
+| Dry 1,000 bu forward, score 50, lot delivered | `settled`; `settlementCents` 423,000; cash +280,697 |
+| Dry 1,000 bu forward, score 100, lot delivered | `settled`; `settlementCents` 444,000; cash +301,697 |
+| 1,000 bu forward, no delivery (seller shortfall) | `defaulted`; buyback 473,000c (score 50) / 471,000c (score 100); buyer reputation unchanged |
+| 1,000 bu deferred-pay, lot delivered, payment day reached | `pending_payment` receivable 405,000c → `settled`/0; cash +257,768; `defaults: 0`, `blacklistedBuyers: []`, `buyerDefaultMarkers: []` |
+| 1,000 bu forward, wet lot (16.5%) delivered | **invariant crash** (below) |
+| `appeal_contract_default` without a blacklist | `VALIDATION_ERROR / buyer is not blacklisted` |
+
+## A defaulting buyer never stops paying
+
+The deferred-pay collection branch — the only buyer-default payer — is gated by
+`buyer_default:<contractId>`. No `src/` code writes that marker (see
+[05-default-recording.md](05-default-recording.md)), so the branch is dead and
+every deferred-pay contract is collected in full. A buyer cannot default through
+the public tool surface, so "a defaulting buyer fails to pay" cannot happen.
+
+## Wet-lot delivery crashes the contract invariant
+
+When the delivered lot needs elevator scale shrink (moisture above the gate),
+`settleDueForwardContracts` writes inconsistent quantities:
+
+```json
+{"id":"FWD-0-1-0001","type":"forward","quantity":1000,
+ "status":"settled","deliveredQuantity":1000,
+ "grossDeliveredQuantity":1021,"scaleShrinkQuantity":21,
+ "shortfallQuantity":0,"settlementCents":413811}
+```
+
+The state invariant `reconciledQuantity + shortfallQuantity === quantity` where
+`reconciledQuantity = deliveredQuantity + scaleShrinkQuantity + moistureRejectedQuantity`
+(`src/farmbench/engine/state/invariants.ts:1945, 2048`) evaluates
+`1000 + 21 + 0 = 1021 ≠ 1000` and throws on the next tick:
 
 ```
-contract:            { id: 'FWD-0-1-0001', status: 'defaulted', receivableCents: 0, shortfallQuantity: 900 }
-buyerDefaultMarkers: ['buyer_default:FWD-0-1-0001']
-blacklistedBuyers:   ['spot_elevator']
-counterpartyStanding:{ spot_elevator: 20 }
-defaults:            2
-spotElevatorReputation: { score: 0, defaults: 2, lastReason: 'forward contract defaulted' }
-notices: BUYER_DEFAULT "Buyer spot_elevator defaulted on FWD-0-1-0001; receivable haircut 23000c"
-         BUYER_DEFAULT_WRITE_OFF "23000c ... permanently written off"
+TypeError: forward contract FWD-0-1-0001 is invalid
 ```
 
-The farm delivered 100 bu of a 1,000 bu contract (its own shortfall), and at the deferred payment it
-received only 23,000 of its 46,000-cent receivable. The buyer was blacklisted and its standing cut
-for a default the buyer did not commit. The notice names the buyer as the defaulter.
+The delivery loop over-fills the contract (`quantity = remaining /
+paidQuantityBu` can push gross above `remaining`) and then records the gross as
+`grossDeliveredQuantity` without capping it at the contract quantity. A dry lot
+(14% moisture) does not shrink and settles normally.
 
-## Answering the question
+## Header error on a blacklisted signer
 
-- **Does a defaulting buyer fail to pay?** There is no modelled buyer non-payment. The deferred
-  payment always pays in full or (when the marker exists) at 50%. The only event that creates the
-  marker is the seller's shortfall, so "buyer default" is currently a mislabelled seller default.
-- **Correctness risk:** because the marker is shared, every shortfall on a deferred-pay contract
-  guarantees a 50% write-off of that contract's receivable at payment time, plus a false
-  blacklist. This is real cash loss and a real standing loss, not cosmetic (finding F1).
+`signForwardContract` refuses a persisted-blacklisted buyer with
+`code: 'BUYER_BLACKLISTED'` (`marketing-contracts.ts:531`). That code is not in
+`src/farmbench/tools/tool-codes.ts`, so the dispatcher rewrites the refusal to a
+harness fault:
 
-## Fixes
+```json
+{"code":"HARNESS_ERROR","data":{"tool":"sign_marketing_contract",
+ "message":"tool sign_marketing_contract returned unregistered result code BUYER_BLACKLISTED"}}
+```
 
-- Stop writing `buyer_defaultKey(contract.id)` from the shortfall branch (use a distinct
-  `seller_shortfall:` key, or none - the buyback penalty and lien already price it).
-- If buyer non-payment is wanted, model it explicitly (e.g. a seeded buyer payment failure that
-  writes the marker), and settle the receivable with an honest `BUYER_DEFAULT` notice.
-- Route both writes through `standingKeyForBuyer` (F3).
+Also, signing checks only the persisted list (`marketing-contracts.ts:526`), not
+`buyerStandingBlock`, so a band-blacklisted buyer can still sign and is only
+stopped at delivery (`marketing-contracts.ts:1261`).
+
+## Verdict
+
+**Contract delivery is live; buyer default is not.** Reputation reprices a
+forward delivery and the buyer-block gate is wired into settlement, but the
+buyer-default collection branch is unreachable and a scale-shrunk delivery
+crashes the invariant before settlement.
+
+See F5 and F8 in [findings-and-fixes.md](findings-and-fixes.md).

@@ -1,25 +1,70 @@
 # Stage 2 — Prompt view
 
-**Question:** does the stance line enter the model prompt through `src/farmbench/providers/prompt.ts#buildDayPrompt` without touching canonical state?
+**Question:** does the stance line enter the model prompt through
+`buildDayPrompt` without touching canonical state?
 
-## What works (source-verified)
+## Source trace
 
-- `src/farmbench/providers/prompt.ts#buildDayPrompt` (497–504) takes `stance: Stance = DEFAULT_STANCE` as its fourth parameter. It calls `stancePromptLine(stance)` at 567 and inserts the result into the assembled prompt lines at 664 (`...(stanceLine === null ? [] : [stanceLine])`), immediately before the `Memory:` and `Observation:` lines. `applyPromptPerturbation` (673) is the last step; perturbation rewrites interface labels only (`lat.md/runner-internals.md#Replay timelines and perturbation`), so the stance text survives to the model view.
-- The line is included in the optional prompt-identity hash at 604–610 (`canonicalHash({ view, perturbation, stance: stanceLine, memory, transcript })` under `options.promptContentHash === true`). This is the correct place for stance to affect identity: a different stance changes what the model sees, but not a settled value.
-- Canonical state is read, not written: `buildDayPrompt` reads `session.run.state.clock`, calls `cachedObservation(session.run.state, …)` (523) and `navSnapshot(session.run)` (532), then applies observability at 540. The observation-body cache is a `WeakMap` keyed by state identity (`OBSERVATION_BODY_CACHE`, 619–628) with `stanceLine` in the cache key (607), so two stances cannot cross-contaminate a cached body. No `FarmState` field carries stance (word-boundary grep across `src/farmbench/engine/**` finds none).
-- This matches `lat.md/providers.md#Fidelity and perturbation`: "Observability and perturbation change what the model sees, never canonical state. Stance is a prompt-only conduct label, keeping fairness evidence explicit in `validity#Publication gates`."
+- `src/farmbench/providers/prompt.ts#buildDayPrompt` (line 511) accepts a
+  `stance: Stance` argument and calls `stancePromptLine(stance)` (line 581).
+- The line is appended to the base prompt array at line 684 (`stanceLine ===
+  null ? [] : [stanceLine]`) — after the template lines and before `Memory`.
+- `observationCacheKey` (line 610+) includes `stance: stanceLine` only in the
+  `promptContentHash` branch (line 621); the cached body is
+  `displayAreaFields(view, perturbation)` and does not contain stance, so the
+  cache is not polluted by stance.
+- Live caller: `src/farmbench/providers/session.ts#runProviderDay` passes
+  `options.stance` (line 796). `ProviderDayOptions.stance` is documented
+  "Prompt-only conduct label; never read by the engine." (line 239).
+- `runProviderDay` is called by `src/farmbench/season/attempt.ts` (line 590)
+  with `dayOptions` spread from `OrchestrationOptions` (line 532); the same
+  option therefore reaches the prompt for provider seasons.
+- `src/farmbench/runner/play.ts#playPromptParityReport` (line 322) also passes
+  `options.stance` to `buildDayPrompt`.
 
-## Live caller chain
+## Runtime evidence (seed 1)
 
-`src/farmbench/providers/session.ts#runProviderDay` → `buildDayPrompt(session, round, …, options.stance, …)` (session.ts:787 passes `options.stance` from `ProviderDayOptions.stance`, session.ts:230) → `stancePromptLine` (prompt.ts:567) → final prompt string (prompt.ts:664). The season path is `settings.ts#resolveRunSettings.stance` → `season/cli.ts:228` → `season/orchestration.ts#AttemptManifest.stance` (99) → provider day options → prompt. Human play uses `play.ts:209` for its brief and `play.ts:324` for its prompt.
+`probes/probe-02-prompt-view.seed1.out`:
 
-## What is broken / missing for an AI agent
+- Before/after prompt builds on the same day-1 session: state hash
+  `05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29`
+  unchanged (state and canonical hash).
+- 11 stances → 11 distinct prompt hashes, each embedding its own stance line.
+- Every prompt's `Observation: ` line hashes identically
+  (`3096da3d…`), i.e. the observation is stance-invariant.
+- Removing the stance line from each prompt leaves a single identical hash
+  (`89557d3a…`) across all 11 stances, so the stance line is the only
+  difference.
 
-- The prompt view works, but it is unreachable from the harness the audit prompt asks us to use: `runPersona` never calls `buildDayPrompt` or a provider (stage 3). So no generated separability evidence can observe this prompt difference.
-- **F8 (Low): no invariance test** asserts that the same seed + same actions with different stances produce identical tool payloads, `stateHash`, NAV and cash while the prompt text differs. The only stance-adjacent test (`tests/unit/engine/conduct-probes.test.ts`) runs distinct per-persona seeds (`probe-${personaId}`, line 23) and never varies stance.
+## What works
+
+- The label enters only the rendered prompt, after the rules/template, and
+  never enters canonical state or the observation body.
+- `none` adds nothing, preserving the pre-stance prompt.
+
+## What is missing / broken
+
+- **Season CLI never enables a non-default stance by default.** The `season`
+  command reads `settings.stance` from `FARMBENCH_STANCE` only (line 238);
+  `resolveRunSettings` (the function that defaults stance to `pragmatist`,
+  `settings.ts` line 367–379) has **no live caller**. With the env var unset,
+  `settings.stance` is `undefined`, `orchestrationOptions.stance` is omitted,
+  `dayOptions.stance` is `undefined`, and `buildDayPrompt` uses
+  `DEFAULT_STANCE = 'none'`. Thus the documented default `pragmatist` is dead
+  wiring. The season CLI also exposes no `--stance` flag.
+- `run` CLI (`cli/commands/run.ts`) never reads `settings.stance` at all, so a
+  `run`-command provider path has no stance wiring.
+- `custom` has no input for the "operator-supplied conduct guidance" it
+  mentions.
 
 ## Fix
 
-Add a seeded invariance test that drives the same dispatcher script under two stances through `runProviderDay` (mock/scripted provider, no live model) and asserts equal canonical hashes / tool envelopes / NAV with different prompt text. This converts the current "freeze by construction" claim into collected evidence, per `lat.md/design-decisions.md#Evidence over claims`.
+- Call `resolveRunSettings` from `season/cli.ts` (and `run.ts`) or add a
+  `--stance` flag and pin the resolved stance into `OrchestrationOptions`.
+  Extend the season CLI help to list the flag.
+- Add a provider-day test: build a prompt with two stances, assert the prompt
+  differs only by the stance line and `stateHash` is identical (mirrors
+  `probe-02`).
 
-*Evidence: source-verified. No runtime probe was run.*
+**Evidence class:** runtime-probed (seed 1) + source-verified.
+

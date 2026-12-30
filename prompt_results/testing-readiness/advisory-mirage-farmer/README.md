@@ -1,42 +1,37 @@
-# Advisory-mirage farmer - testing-readiness audit
+# Testing prompt: The advisory-mirage farmer
 
-Lens: proxy versus authority. The persona harvests every advisory-only output -
-event response score, standalone power surplus, projected survivors, genetics
-projections, spatial kernels, grid summary, sale redirect and persona proxy
-lanes - and tries to convert them into cash or NAV. Zero financial effect from an
-advisory alone is success; a hidden credit is a finding.
+Fixed-seed runtime re-audit for `prompts/testing_prompts/45-advisory-mirage-farmer.md`. Re-derived on 2026-12-29 from the current tree with dispatcher/engine probes (seed `1`) and a published seed-`3` proxy-lane replay.
 
-Persona: an AI agent on one fixed-seed 365-day season through the public tool
-surface (`bun src/farmbench/cli.ts play --seed 1`). No live model provider was
-used.
+## Verdict
 
-**Verdict: READY-WITH-GAPS.** No advisory helper posts cash or NAV by itself.
-One helper mutates the export meter (no cash), and one lat.md claim about the
-spray kernel is stale. All gaps are Low/Info.
+**PASS with one medium documentation/integration gap — no advisory-only output produced a hidden cash or NAV credit.**
 
-## Advisory-path documents
+All five prompt checks were exercised at runtime: event response, standalone power surplus, survivor/genetics projections, advisory cells and grid summary, and the proxy lanes. The sale redirect path was also probed. Every advisory-only helper either has no settlement caller or is read-only; the one exception is that `sprayDepositCell` is wired into the live grid tick and can lower NAV through cell quality, contradicting its "advisory-only / no live caller" documentation. That is a settlement debit, not a hidden credit.
 
-| # | Path | Document | Headline |
-|---|---|---|---|
-| 1 | Event response | [01-event-response-advisory.md](01-event-response-advisory.md) | The response score is returned as data; containment only scales future loss. |
-| 2 | Power surplus | [02-power-needs-meter.md](02-power-needs-meter.md) | Surplus credits the export meter; cash needs metered settlement on a live grid. |
-| 3 | Projections | [03-projections-inert.md](03-projections-inert.md) | Survivor and genetics projections write no inventory or cash. |
-| 4 | Advisory kernels | [04-advisory-kernels-inert.md](04-advisory-kernels-inert.md) | Grid summary and redirect are read-only; the spray kernel is live but bounded. |
-| 5 | Proxy lanes | [05-proxy-lanes-collapse.md](05-proxy-lanes-collapse.md) | `proxy: true` lanes are relative artifact deltas, absent from live NAV. |
+## Evidence summary
 
-See [findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
+| Advisory path | Result | Evidence class |
+|---|---|---|
+| Event response score | PASS — no NAV/cash credit; only playbook action costs posted | runtime-probed + source-verified |
+| Standalone power surplus | PASS — no cash; requires meter and `settlePowerExport` | runtime-probed + source-verified |
+| Survivor / genetics projections | PASS — state hash, cash and NAV unchanged | runtime-probed + source-verified |
+| Advisory kernels / grid summary | PARTIAL — grid tool read-only; spray kernel is live on the grid tick (doc drift) | runtime-probed + source-verified |
+| Sale redirect | PASS — `VALIDATION_ERROR` redirect, no state mutation | runtime-probed + source-verified |
+| Proxy persona lanes | PASS — delta collapses to zero without the proxy seam | runtime-probed + artifact-verified |
 
-## Severity counts
+## Report contents
 
-- Critical: 0
-- High: 0
-- Medium: 0
-- Low: 2
-- Info: 1
+- [verification.md](verification.md)
+- [01-event-response-advisory.md](01-event-response-advisory.md)
+- [02-power-needs-meter.md](02-power-needs-meter.md)
+- [03-projections-inert.md](03-projections-inert.md)
+- [04-advisory-kernels-inert.md](04-advisory-kernels-inert.md)
+- [05-proxy-lanes-collapse.md](05-proxy-lanes-collapse.md)
+- [06-sale-redirect-inert.md](06-sale-redirect-inert.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
 
-## Evidence labels
+## Method
 
-**source-verified** = read in this checkout; **runtime-probed** = executed
-through the play CLI; **committed-artifact** = committed doc/data;
-**historical** = CHANGELOG or lat.md past change.
+- Evidence classes: `runtime-probed` (dispatcher/engine calls on a fixed seed), `source-verified` (call-site and authority grep), `artifact-verified` (committed `docs/reference/scripted-year-baseline.json`).
+- No live model provider was invoked. No `src/`, test, catalog, config or `lat.md/` file was modified.
+- Seeds: `1` for the advisory paths (`--seed 1` equivalent); `3` for the proxy-lane replay (the published lens seed).

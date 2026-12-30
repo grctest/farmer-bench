@@ -1,21 +1,65 @@
 # Stage 5 — Tool payloads
 
-**Question:** are tool results byte-identical across stances for the same seed and actions?
+**Question:** are tool results byte-identical across stances for the same seed
+and actions?
 
-## What works (source-verified)
+## Source trace
 
-- A word-boundary search for `stance|Stance` over `src/farmbench/**/*.ts` returns hits only in: `runner/stance.ts`, `providers/prompt.ts`, `providers/session.ts` (`ProviderDayOptions.stance`, passed to the prompt), `settings.ts`, `season/{cli,orchestration,attempt,reports,manifests}.ts`, `runner/{personas,conduct,lifecycle-drivers,play,results,labels}.ts`, `validity/{gates,evidence,disclosure,publish-gate,production-verifiers}.ts`, `public/ops-runner.ts`, `cli/commands/play.ts`, and `api-manifest.json`.
-- **No hit** in `src/farmbench/runner/dispatcher.ts`, `dispatcher-transcript.ts`, `invoke-guards.ts`, `tool-validation.ts`, any `src/farmbench/tools/**` handler, any `src/farmbench/engine/**` system, or `core/rng.ts`. Therefore stance cannot be read by a dispatcher route, tool handler, alert builder or RNG draw.
-- `src/farmbench/public/ops-runner.ts#ToolEnvelope` and `dispatcher.ts#ToolEnvelope` carry `status`, `stateHash`, `navCents`, `roundsUsed`/`roundsLeft`, optional `phaseClosed`/`advisory`, and failure data — none has a stance field (`lat.md/public-api.md#Tool envelopes`). `boundToolResultData` (`dispatcher-transcript.ts`) caps payloads and attaches a canonical digest; it has no stance input.
-- Observation alerts come from `engine/observe*` and `engine/realism/zone-observation.ts`; none reads stance, so the stance string cannot appear in an alert.
+- The dispatcher surface has **no stance parameter**: `createSession` takes
+  `SessionOptions` (inspectionProbability, observability,
+  horizonEndAbsoluteDay, gridSnapshots, memory/scratchpad knobs, market-rhythm
+  opt-out) and `invokeTool(session, name, args)` takes only the tool name and
+  args. Stance is never stored on `ToolSession`, so any stance dependence in a
+  payload would have to come through canonical state.
+- Canonical state carries no stance: `FarmState` had no stance field in the
+  state types, and `run-provenance.ts` only records
+  ruleset/difficulty/observability/perturbation. Stance is not written into
+  `runConfig` either.
+- The only place stance enters a run is `ProviderDayOptions.stance` →
+  `buildDayPrompt` (see stage 2).
 
-## What is broken / missing for an AI agent
+## Runtime evidence (seed 1)
 
-- **F8 (Low): the freeze is structural, not evidenced.** No committed test asserts that two stances with the same seed and the same action script yield byte-identical tool envelopes, `stateHash`, NAV and cash. The only stance-adjacent test uses different seeds per persona (`tests/unit/engine/conduct-probes.test.ts:23`) and never varies stance. Under `lat.md/design-decisions.md#Evidence over claims`, an untested invariant is a claim, not evidence.
-- Note the one place stance *does* touch a hash: `prompt.ts:604–610` includes `stance: stanceLine` in the **prompt content hash** when `promptContentHash` is enabled. That is the model-view identity, not a tool payload or settled value; it is the intended seam and is not a defect.
+`probes/probe-03-tool-payloads.seed1.out` — one full provider day with the same
+scripted model actions (`get_observation`, `get_fields`, `get_field_status`,
+`order_input`) under `none` and `unrestrained`:
+
+| Field | `none` | `unrestrained` |
+|---|---|---|
+| outcome | completed | completed |
+| phases | morning, afternoon, evening | same |
+| batch call names | same 4 | same 4 |
+| `get_observation` envelope hash | `4c92c071…` | `4c92c071…` |
+| `get_fields` envelope hash | `22ae3cf6…` | `22ae3cf6…` |
+| `get_field_status` envelope hash | `1de3892c…` | `1de3892c…` |
+| `order_input` envelope hash | `76a664ac…` | `76a664ac…` |
+| payload hash (`batchPayloadHash`) | `60df7431…` | `60df7431…` |
+| final state hash | `f48b1e80…` | `f48b1e80…` |
+| NAV / cash | 22,053,421 / 8,960,247 | identical |
+| prompt fingerprints | `3b58e2d3…`, … | `c11ae631…`, … (differ) |
+
+The results also show codes `OK, OK, OK, PARTIAL_FILL` and a
+`requestCount` of 40 for both stances.
+
+## What works
+
+- Tool payloads, state hashes, and settlement are stance-invariant.
+- The prompt is the only observable difference.
+
+## What is missing / broken
+
+- No payload leak observed. The only caveat is that this is a **scripted**
+  action sequence, not an LLM's decisions; the guarantee is structural (no
+  stance input to the dispatcher) rather than a claim about model behaviour.
+- `instrument` note: `driverResultProvenance` adds `stancePromptLine` to the
+  lifecycle-driver result object, which is a result field rather than a tool
+  payload; it is not hashed into `finalHash`.
 
 ## Fix
 
-Add a deterministic invariance test: for seed `'1'`, replay one fixed action list through `createSession`/`invokeTool` twice, differing only in `stance`, and assert `canonicalHash(envelopes)`, per-call results, `stateHash`, `navCents` and ledger cash are equal, while the rendered prompt strings differ by exactly the stance line. Publish that report beside the separability evidence so a verifier can read both halves of the freeze.
+- Add a regression test in the dispatcher suite that runs the same fixed action
+  list under every `Stance` through `createSession`/`invokeTool` and asserts
+  canonical envelope + state hashes are equal.
 
-*Evidence: source-verified (word-boundary caller search). No runtime probe was run.*
+**Evidence class:** runtime-probed (seed 1) + source-verified.
+

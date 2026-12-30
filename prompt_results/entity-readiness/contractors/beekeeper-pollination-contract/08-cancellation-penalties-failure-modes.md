@@ -1,39 +1,33 @@
-# Stage 8 - Cancellation, penalties and failure modes
+# 08 — Cancellation, penalties and failure modes
 
-**Gate (Recoverable/Effective):** cancelling or lapsing returns colonies to on-farm contribution, a missed or failed acceptance has a defined fee outcome, rejection codes are specific and recoverable, and no path charges the contract without either placing colonies or a defined fallback.
+## Scope
+
+Cancelling/lapsing returns colonies to on-farm contribution; a missed/failed acceptance has a defined fee outcome; specific recoverable rejection codes; no path charges without placing colonies or a defined fallback.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
+| Element | Source symbol | Evidence class |
 |---|---|---|
-| Cancel releases colonies | The contract is removed and seams for its colony ids are filtered out (`src/farmbench/tools/livestock/registry-apiary-contracts.ts:287-290`, `:331-333`); `effectiveHives` then counts them again | source-verified |
-| Cancel refunds the posted deposit once | Refund posts `custom_work` debit / cash credit under `pollinationDepositRefundOnceKey`, with the posted cents read back from the ledger (`registry-apiary-contracts.ts:291-344`; `src/farmbench/engine/apiary-booking-fee.ts:41-66`) | source-verified |
-| Cancellation fee policy is explicit | Result reports `cancellationFeeCents: 0` and a `feePolicy` of `deposit_refunded` or `none` (`registry-apiary-contracts.ts:336-343`); `cancelFeeCents` input is never read | source-verified |
-| Cancel is window-gated | Refuses unless `clock.yearIndex === contract.yearIndex` and `clock.day < contract.endDay` (`registry-apiary-contracts.ts:273-286`) | source-verified |
-| A next-year contract cannot be cancelled in its signing year | Its `yearIndex` is the following year, so the year-equality gate returns `POLLINATION_WINDOW_ELAPSED` until that year starts (`registry-apiary-contracts.ts:273-286`), while sale/split refuse the reserved colonies in the meantime (`src/farmbench/engine/bees.ts:2085-2091`; `registry-livestock-bees-actions.ts:993-1001`) | source-verified |
-| Pre-existing seam data is destroyed on cancel | The filter removes the whole seam record (`siteKind`, `standId`, `standPlanId`, capacities, buyer channel), not only the contract-added `fieldId` (`registry-apiary-contracts.ts:287-290`) | source-verified |
-| Rejection codes are specific | `POLLINATION_WINDOW_ELAPSED`, `STALE_OFFER`, `OVER_CAPACITY`, `NO_LIVING_COLONIES`, `DUPLICATE_YEAR`, `INSUFFICIENT_FUNDS`, `NOT_FOUND`, `VALIDATION_ERROR` (`registry-apiary-contracts.ts:255-466`); all are registered result codes (`src/farmbench/tools/tool-codes.ts:31-35`, `:188-189`) | source-verified |
-| Retry after stale offer is actionable | `STALE_OFFER` returns `freshOfferId` and a retry reason (`registry-apiary-contracts.ts:361-379`) | source-verified |
-| Failed acceptance is atomic | Every rejection returns the input `state` unchanged; the deposit is posted only on the success path (`:346-578`) | source-verified |
-| A defined fallback exists when no colony delivers | Booking settlement is `fee x colonyIds.length x 0.25` (`:1805-1809`; `src/farmbench/engine/apiary-booking-fee.ts:4`) | source-verified |
-| Lapse outcome | No explicit lapse path exists: an accepted contract stays until `endDay` Night settlement, winter-loss reconciliation, or manual cancel. If the run ends first, no outcome is recorded | source-verified |
-| Winter loss cancels and refunds | `reconcileApiaryContractsAfterColonyLoss` filters accepted contracts naming removed colonies, refunds once and emits `APIARY_CONTRACT_CANCELLED` (`src/farmbench/engine/bees.ts:984-1049`, `:1890-1908`) | source-verified |
-| Settlement can pay less than the deposit with no clawback | `nightPayable = max(0, settlement - deposit)` while `settlementCents` persists the smaller delivery figure (`src/farmbench/engine/bees.ts:1800-1818`, `:1844-1876`) | source-verified |
-| A cancelled offer stays advertised but cannot be rebooked | The deposit once-key is `year + field` and survives cancellation (`src/farmbench/engine/apiary-booking-fee.ts:31-34`); `pollinationOffers` regenerates the same offer (`registry-apiary-contracts.ts:168-175`); accept returns `DUPLICATE_YEAR` (`:452-466`) | source-verified |
+| Cancel action | `manageApiaryContracts` `cancel_contract` → filters out the contract, releases seam `fieldId` (keeps seam details), refunds posted deposit once | source-verified |
+| Cancel after window | `POLLINATION_WINDOW_ELAPSED` when `yearIndex < clock.yearIndex` or current year `day >= endDay` | source-verified |
+| Cancel settled | `VALIDATION_ERROR` "already settled" | source-verified |
+| Cancellation fee | `cancellationFeeCents: 0`, `feePolicy: refund.posted ? 'deposit_refunded' : 'none'`; caller `cancelFeeCents` echoed in `ignoredArgs` | source-verified |
+| Rejection codes registered | `NO_LIVING_COLONIES`, `OVER_CAPACITY`, `DUPLICATE_YEAR`, `POLLINATION_WINDOW_ELAPSED`, `STALE_OFFER` in `tool-codes.ts`, rejected status | source-verified |
+| Colony loss reconciliation | `src/farmbench/engine/bees.ts#reconcileApiaryContractsAfterColonyLoss` cancels accepted contracts naming a lost colony, releases seams, refunds deposit once, emits `APIARY_CONTRACT_CANCELLED` | source-verified |
+| No-delivery settlement | `createApiarySystem`: `fulfilledColonies === 0` → `settlementKind: 'booking'`, `settlementCents = round(feeCentsPerHive * colonyIds.length * 0.25)` (record only for internal) | source-verified |
+| Reserve blocks sale/dispose | `src/farmbench/engine/bees.ts#disposeColony` / `#sellHiveColony` return `CONTRACT_REVIEW_REQUIRED` for reserved colonies | source-verified |
+| Cancel-then-reaccept | deposit once-key survives cancellation → same offer cannot be re-accepted that year (`DUPLICATE_YEAR`) | source-verified |
+| Fallback fee when no delivery | `POLLINATION_BOOKING_FEE_SHARE = 0.25` (`apiary-booking-fee.ts`) | source-verified |
 
 ## Trace
 
-- **Public tool/action and exact schema:** `manage_bees action=cancel_contract` (`contractId`; legacy `contract_id` alias) and `action=accept_contract`.
-- **Registration and availability predicate:** `manage_bees`, `M/A/E`, no state gate.
-- **Handler:** `manageApiaryContracts` (`registry-apiary-contracts.ts:255-345` cancel; `:346-578` accept).
-- **Engine mutation:** cancel removes the contract and seams and posts the refund; accept writes the contract/seams/deposit.
-- **Scheduler/Night caller:** settlement and winter-loss reconciliation in `createApiarySystem` (`src/farmbench/engine/bees.ts:1559-2048`).
-- **Persisted state and invariants:** `apiaryContracts`, `apiarySeams`, retained deposit/refund/settlement once-keys in the ledger; `assertApiaryContracts`.
-- **Observation/alert:** cancel result data; `APIARY_CONTRACT_CANCELLED` notice; no settlement notice.
-- **Ledger/NAV settlement:** refund at cancel; settlement or booking at `endDay`; no clawback of an over-paid deposit.
-- **Exact source symbols:** `pollinationDepositOnceKey`, `pollinationDepositRefundOnceKey`, `pollinationSettlementOnceKey`, `pollinationDepositPostedCents`, `reconcileApiaryContractsAfterColonyLoss`.
-- **Evidence class:** source-verified.
+`cancel_contract` removes the accepted contract, strips `fieldId` from the seam (dropping a bare seam), and refunds any posted deposit once. A contract whose colony is lost is reconciled the same way at Night with an `APIARY_CONTRACT_CANCELLED` notice. Rejection codes are specific; the handler never charges the caller without a defined denominator. The one recoverability friction is that a cancelled offer's deposit once-key is retained, so the same year/field offer cannot be re-accepted after cancellation.
 
-## Assessment
+## Verdict
 
-**Partial.** Cancellation is a real, once-keyed refund that returns the colonies to the pool, and every rejection is atomic with a specific code. The recovery path is incomplete: a contract signed for next year cannot be cancelled until next year (BEE-H6), cancellation wipes pre-existing seam details (BEE-M3), an under-delivering settlement is recorded below what was actually paid with no clawback (BEE-M11), and a cancelled offer remains listed but can never be accepted again (BEE-M12).
+**Functional** (source-only). Cancellation, loss reconciliation and rejection taxonomy are coherent. Note the booking-fee path is only reachable for hand-injected non-internal contracts.
+
+## Findings
+
+- **F-01 (High)** feeds into this stage: the "fee outcome" is always 0 in the reachable flow.
+- **F-08 (Low)** — cancelling a contract cannot be undone for the same year because the offer identity's deposit once-key is retained; the agent must wait for a new year.

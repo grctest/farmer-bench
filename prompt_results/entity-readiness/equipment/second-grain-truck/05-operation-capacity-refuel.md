@@ -1,44 +1,42 @@
-# Stage 5: Operation, capacity, buffers and refuelling
+# Stage 5 — Operation, capacity, buffers and refuelling
 
-**Stage verdict: Partially functional.** Evidence class: **source-verified**. No runtime probe was performed.
+## Status
+
+**Partially functional.** Refuelling, the shared 2,000 L yard tank, bulk
+pricing, the pump premium and the 5 L reserve are implemented. The elevator
+queue wait is computed and quoted but never settled or turned into a time cost
+on the owned-truck `haul_load` path (SGT-F-01), and the haul still pays full
+commercial freight (SGT-F-07).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `refuel`, `haul_load`, `schedule_delivery`, `get_elevator_matrix`, `get_action_capacity` single registry entries. |
-| Reachable | PASS | Yard tank, cash and delivery slot gates admit a correct refuel/haul. |
-| Executed | PASS | Yard FIFO draw + ledger + delivery booking consumption all route to real handlers. |
-| Effective | PARTIAL | Tank, book and capacity change; but owner hauls pay freight *and* fuel, and queue idle is disclosed but not posted at haul time. |
-| Observable and recoverable | PASS | Matrix shows per-buyer remaining capacity, queue wait and idle cost; failures return `SLOT_FULL`, `TANK_CAPACITY`, `INSUFFICIENT_FUNDS`. |
-| Settled and durable | PASS | Ledger cash recomputed from `accountBalanceCents`; post-invoke invariants run. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run. |
+| Requirement | Public tool / action | Registration / availability predicate | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol (evidence class) |
+|---|---|---|---|---|---|---|---|---|---|
+| Truck burns 0.35 L/km from its 300 L tank | automatic on haul progress | catalog `fuel_l_per_km = 0.35`, `fuel_capacity_l = 300`; fuel stamped at acquisition (`catalogFuelStamp`) | machinery tick | `roadHaulBurnL` draws `fuelBurnAgainstReserve`; never below 5 L; dry tank pauses order | `createMachinerySystem` | `machine.fuelTankL`, `fuelCapacityL`; invariants bound | `FUEL_RESERVE_LOW` alert (`refuel`) | tank inventory draw | `engine/machinery-system.ts#roadHaulBurnL`, `engine/machinery.ts#fuelBurnAgainstReserve` (source-verified) |
+| Refuel from 2000 L yard tank, 5 L reserve | `refuel` (`machineId`, `litres`, optional `source: yard|pump`, optional `grade`) — generated schema | `machinery`; phase `M/A/E`; machine id must exist; `litres` positive integer | `refuelToolEntry` | yard draw FIFO from diesel inventory; shortfall schedules next-morning delivery; capacity check against `YARD_TANK_CAPACITY_L = 2000`; sets `winterDiesel` only if every drawn litre is winter grade; pump path adds 20¢/L; `refuelTank` caps at tank capacity | next-morning `orderYardFuel` delivery is a scheduled item processed at the Morning/ETa tick | tank litres, inventory lots, `winterDiesel`, `coldStartRiskPct=0` on winter pump fill; invariants bound | `get_machinery_status` reports `fuelTankL`, `usableFuelL`, `lowFuelReserve` | `fuel_expense`/`cash` for pump; yard deliveries post via input order; `ledger` once | `tools/registry/machinery-logistics.ts#refuelToolEntry`, `engine/machinery.ts#YARD_TANK_CAPACITY_L`, `#FUEL_TANK_RESERVE_L`, `#refuelTank` (source-verified) |
+| Two concurrent truck refuels cannot overdraft the yard tank | two `refuel` calls | sequential state machine; yard stock read per call | same | first draws up to stock, second draws the remainder and schedules the rest; `TANK_CAPACITY` rejects if yard + incoming + shortfall > 2000 L | delivery scheduled next morning | inventory + scheduled item; no negative fuel lot | response returns `fuelTankL` and `source` | cash only for shortfall delivery | `tools/registry/machinery-logistics.ts#refuelToolEntry` (source-verified) |
+| Diesel quote uses catalog base, shock + macro | `refuel` / `get_input_market` read | `dieselQuoteCentsPerL` reads `products` row `diesel.base_price` (fallback 120¢) then `supplyShockPriceMultiplier` and `macroAdjustedUnitPriceCents` | refuel / input quote | — | — | — | — | quote only; order posts | `engine/machinery.ts#dieselQuoteCentsPerL` (source-verified) |
+| Delivered price adds 15¢/L and bulk tier (2% at 500 L, 5% at 1,000 L) | `refuel` yard delivery path / input order | `deliveredFuelPriceCentsPerL` = `(base + 15) × (1 − bulkRate)`; `FUEL_BULK_DISCOUNT_TIERS` | refuel / input order | `fuelDeliveryCostCents` | — | delivery scheduled item | — | cash debit on delivery | `engine/machinery.ts#deliveredFuelPriceCentsPerL`, `engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS` (source-verified) |
+| Elevator pump adds 20¢/L | `refuel` with `source: pump` | `ELEVATOR_PUMP_PREMIUM_CENTS_PER_L = 20`; winter grade selectable at pump | refuel | immediate cash `fuel_expense` debit, `fuelTankL` filled, grade stamped | — | `winterDiesel` true if pump summer? (pump grade is caller purchase choice) | — | cash debit | `engine/machinery.ts#ELEVATOR_PUMP_PREMIUM_CENTS_PER_L` (source-verified) |
+| Shared elevator queue (first and second truck) | `haul_load`, `schedule_delivery`, `settle_elevator` | `receivingCapacityBu` per buyer band (grain-handling `receiving.json`); `remainingReceivingBu` subtracts farm bookings + competitor queue | `haul_load` calls `unifiedReceivingQueue` | **quote only**: response carries `queueWaitHours`/`queueIdleCents`; `applyHaulWorkOrder` posts no idle cost and adds no wait time (SGT-F-01) | — | `scheduled` delivery bookings; per-buyer capacity | `get_elevator_matrix` / `get_elevator_slots` expose free capacity | no queue ledger for owned haul; `settle_elevator`/`sell_spot` do post `queue_idle` | `tools/registry/logistics.ts#unifiedReceivingQueue`, `engine/elevator.ts#queueIdleCostCents` (source-verified) |
+| Adding the second truck does not simply re-order the same queue | — | per-buyer receiving capacity gates each booking; two trucks must book capacity (or different buyers); but queue wait/demurrage is not settled (SGT-F-01) | — | — | — | `scheduled` rows | matrix shows used/free per buyer | — | `tools/registry/logistics.ts#receivingDestinationCapacities` (source-verified) |
 
-## Complete trace
+## Derived arithmetic
 
-- **Public tool/action and schema.** `refuel` (`src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`, phase M/A/E, accepts `machineId`, `litres`, `source ∈ {yard,pump}`, optional `grade`), `haul_load`/`schedule_delivery`/`settle_elevator`/`get_elevator_matrix` (`src/farmbench/tools/registry/logistics.ts#logisticsToolEntries`, 797–1293).
-- **Registration/availability.** All admitted via `providerVisibleTools` (`src/farmbench/tools/registry.ts`, 968–970); `installRegisteredToolNames` validates enabling-tool hints (973–975).
-- **Handler — refuel.** `machinery-logistics.ts#refuel.invoke` (805–1163): validates litres/source/grade (806–836), single shared `dieselQuoteCentsPerL` (845–853), yard restock when no machineId (854–864), resolves machine and capacity (865–916), pump branch with 20¢/L premium (918–990), yard FIFO branch (991–1162) with `yardDieselLitres`/`consumeDiesel`/`pendingFuelLitres`, capacity guard (998–1012), delivery on shortfall (1106–1126).
-- **Handler — logistics.** `logistics.ts#haul_load.invoke` (946–1293): freight from `freightCostCents(distanceKm, truckLoads)` (1088–1090), `unifiedReceivingQueue` idle/wait (1102–1106), `haulLoadGate` (1127–1133), work order + booking consumption (1134–1168), activation (1182–1229), freight ledger (1230–1246). `schedule_delivery.invoke` (1298–1400) enforces per-destination capacity (1346–1379).
-- **Engine mutation.** `src/farmbench/engine/machinery.ts#refuelTank` (613–643) caps fill; `#fuelBurnAgainstReserve` (1493–1513) preserves the 5 L floor; `#dieselQuoteCentsPerL` (1424–1455) uses catalog base with 120¢/L fallback, supply shocks and macro coupling; `#deliveredFuelPriceCentsPerL` (1378–1389) adds 15¢/L and the bulk tier; `ELEVATOR_PUMP_PREMIUM_CENTS_PER_L = 20` (1397), `YARD_TANK_CAPACITY_L = 2000` (1394), `FUEL_TANK_RESERVE_L = 5` (1400). Bulk tiers from `src/farmbench/engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS` (2% @500 L, 5% @1000 L).
-- **Scheduler/Night caller.** `refuel` is handler-driven; nightly fuel events (`applyYardTankLeak`, `applyFuelColdNotice`, `applyFuelReserveNotices`) run in `createMachinerySystem` (`machinery-system.ts`, 667–681). Delivery arrivals processed at Night (686–688).
-- **Persisted state/invariants.** Yard diesel lots in `state.inventory`, `fuelTankL`/`winterDiesel`/`calibrationDays` on `MachineState`, `scheduled[]` delivery bookings; invariants bound machine money and check scheduled references.
-- **Observation/alert.** `get_elevator_matrix` (logistics.ts 797–930) publishes `remainingCapacityBu` per buyer, `queueWaitHours`, `queueIdleCostCents`, `queuedBu`, accepted/deferred bushels; `lowFuelReserveObservation` alert `FUEL_RESERVE_LOW` (`machinery.ts#lowFuelReserveObservation`, 1470–1486).
-- **Ledger/NAV settlement.** Pump refuel posts `fuel_expense/cash` (machinery-logistics.ts 932–948); yard draw posts `fuel_expense/inventory` (1079–1098); freight posts `marketing/cash` (logistics.ts 1230–1246); queue idle posts `marketing/cash` only at `settle_elevator` (1964–1985).
-- **Exact source symbols.** `src/farmbench/engine/machinery.ts#YARD_TANK_CAPACITY_L`, `#FUEL_TANK_RESERVE_L`, `#ELEVATOR_PUMP_PREMIUM_CENTS_PER_L`, `#dieselQuoteCentsPerL`, `#deliveredFuelPriceCentsPerL`, `#refuelTank`; `src/farmbench/engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS`, `#fuelDeliveryCostCents`; `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`; `src/farmbench/tools/registry/logistics.ts#receivingCapacityBu`, `#remainingReceivingBu`, `#elevatorQueueCost`.
-
-## Entity-specific checks
-
-- **Two concurrent refuels:** both draw from the same 2,000 L yard tank via `consumeDiesel(state.inventory, fromYard)`; the second call sees the reduced inventory, so it cannot overdraft. A shortfall is converted into a next-morning delivery bounded by `deliveryOutsideHorizon`.
-- **Shared elevator queue is per-buyer, not one band:** `BUYER_RECEIVING_CAPACITY_BU` (logistics.ts 120–126, built from the grain-handling catalog receiving bands) gives each canonical destination its own `capacity_bu_per_day`; `remainingReceivingBu` (151–166) is displayed per destination. A second truck routed to a *different* receiver with free capacity is genuinely independent of the first — the prior "one shared queue" framing is not what current source does (see verification.md, Resolved since prior audit).
-- **Same-destination cap is real:** `schedule_delivery` checks `already + npcBooked + bushels > capacityBu` (1349), returning `SLOT_FULL` with `nextAvailableDay`; a 25-short-ton load is ~893 bu (`truckCapacityBu`), so two loads (~1,786 bu) fit inside a 5,000 bu/day band but a third may not.
-- **Queue wait is a time cost:** `queueWaitHours`/`queueIdleCents` are computed from farm + NPC bookings (`unifiedReceivingQueue`, 548–573) and returned by `haul_load` (1279–1280) and `get_elevator_matrix`.
-- **TR2-OWNER-FREIGHT-FUEL (Medium):** `haul_load` posts contractor freight for *every* work order (1230–1246), while `machinery-system.ts#roadHaulBurnL` also burns the owner's diesel; an owner-operated second truck pays both for the same haul.
-- **TR2-QUEUE-IDLE-UNPOSTED (Medium):** `queueIdleCents` is disclosed by `haul_load` but not posted there; `applyHaulWorkOrder` (`crop-haul.ts`, 463–700) posts only the handling fee. Grain routed to a bin/dryer never pays idle cost.
+- Tank: 300 L × 0.35 L/km → ~857 km range; a 18 km elevator round trip uses
+  ~6.3 L per load (1 load = 892 bu); two parallel trucks each burn their own.
+- A 1,000 L yard delivery gets the 5% tier: `(120 + 15) × 0.95 = 128.25¢/L`;
+  a 500 L delivery gets `(120 + 15) × 0.98 = 132.3¢/L`; pump is 140¢/L.
+- Elevator pump +20¢/L is on top of the current diesel quote.
 
 ## Findings
 
-- **TR2-OWNER-FREIGHT-FUEL (Medium)** — freight and own diesel both charged on an owner haul.
-- **TR2-QUEUE-IDLE-UNPOSTED (Medium)** — queue idle disclosed but not posted on non-sale paths.
+- **SGT-F-01 (High):** queue wait is quoted but not settled/timed on the
+  owned-truck `haul_load` path.
+- **SGT-F-07 (Medium):** owned truck still pays commercial freight.
 
-Back to the [pack index](README.md).
+## Assessment
+
+The refuel and pricing mechanics are complete and the yard tank is a genuine
+shared resource. The shared elevator queue is observable but not economically
+binding on the owned-haul completion path.

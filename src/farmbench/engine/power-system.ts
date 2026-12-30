@@ -66,6 +66,16 @@ export interface PowerState {
     readonly endedYearIndex: number;
     readonly endedDay: number;
   };
+  /** Reported outage days consumed in the current crop year (annual budget). */
+  readonly outageDaysUsedYear?: number;
+  /** Total outage nights elapsed in the current crop year. */
+  readonly outageDaysTotalYear?: number;
+  /** Outage nights in the current crop year where automation load was unserved. */
+  readonly outageDaysUnservedYear?: number;
+  /** Crop-year stamp for the yearly outage counters; a stale stamp resets them. */
+  readonly outageYearIndex?: number;
+  /** True when the outage cause was operator-supplied rather than event-driven. */
+  readonly simulated?: boolean;
 }
 
 /** Published engine-derived net-metering tariff (cents per exported kWh). */
@@ -129,6 +139,9 @@ export const GENERATOR_FAILED_CONDITION_PCT = 20;
 
 /** Upper bound on a single reported outage. */
 export const MAX_OUTAGE_DAYS = 30;
+
+/** Published annual cap on reported outage days; resets at each year rollover. */
+export const MAX_OUTAGE_DAYS_PER_YEAR = 60;
 
 /**
  * Condition-derived service factor of a registered infrastructure generator.
@@ -210,7 +223,7 @@ export function generatorReserveHoursForState(state: FarmState): number {
   if (power === undefined) return 0;
   const burn = generatorBurnForNight(power.generatorKw);
   if (burn <= 0) return 0;
-  return Math.max(0, power.generatorFuelL) / burn * 24;
+  return (Math.max(0, power.generatorFuelL) / burn) * 24;
 }
 
 /** Neutral factor: the consumer reads a missing bucket as full availability. */
@@ -219,13 +232,65 @@ export const POWER_AVAILABILITY_NEUTRAL = 1;
 /** Precision of the derived bucket (three decimals, no new RNG). */
 const POWER_AVAILABILITY_PRECISION = 1000;
 
-// @lat: [[spatial-realism#Spatial realism#Grid truth]]
+/** Event ids whose severity can take the grid down. */
+const STORM_OUTAGE_EVENT_IDS = [
+  'storm',
+  'derecho',
+  'hail',
+  'blizzard',
+  'winter_storm',
+] as const;
+
+/** Active storm event whose window covers the current tick, if any. */
+export function activeStormOutageEvent(
+  state: FarmState,
+): { readonly eventId: string; readonly id: string } | undefined {
+  const now = state.clock.ticks;
+  return [...state.events]
+    .reverse()
+    .find(
+      (event) =>
+        (STORM_OUTAGE_EVENT_IDS as readonly string[]).includes(event.eventId) &&
+        event.startTick <= now &&
+        now < event.expiresAtTick,
+    );
+}
+
+/** True while an open or escalated power-outage incident exists. */
+export function openPowerOutageIncident(state: FarmState): boolean {
+  return (state.extendedSystems?.incidents ?? []).some(
+    (incident) =>
+      incident.kind === 'power_outage' &&
+      (incident.status === 'open' || incident.status === 'escalated'),
+  );
+}
+
 /**
- * Derives the NAV availability bucket from real power state: a live grid (or
- * no power seam) is fully available; an outage is the generator's coverage of
- * the installed load times the share of the reported outage its fuel covers.
+ * True when `report_grid_outage extend` is justified by an active storm event
+ * or an open power-outage incident; a caller cannot extend an outage forever on
+ * a healthy, storm-free grid.
  */
-export function derivePowerAvailabilityFactor(state: FarmState): number {
+export function outageExtendBacked(state: FarmState): boolean {
+  return (
+    activeStormOutageEvent(state) !== undefined ||
+    openPowerOutageIncident(state)
+  );
+}
+
+/** Yearly availability ratio from the current-year outage counters, if any. */
+function yearlyAvailabilityRatio(
+  power: PowerState,
+  yearIndex: number,
+): number | undefined {
+  if (power.outageYearIndex !== yearIndex) return undefined;
+  const total = power.outageDaysTotalYear ?? 0;
+  const unserved = power.outageDaysUnservedYear ?? 0;
+  if (total <= 0) return undefined;
+  return Math.max(0, Math.min(1, 1 - unserved / total));
+}
+
+/** Current-tick power availability: grid, generator coverage and endurance. */
+function currentPowerAvailabilityFactor(state: FarmState): number {
   const power = state.extendedSystems?.power;
   if (power === undefined || power.gridUp) return POWER_AVAILABILITY_NEUTRAL;
   if (!generatorUsable(state)) return 0;
@@ -240,11 +305,44 @@ export function derivePowerAvailabilityFactor(state: FarmState): number {
   const nightsCovered = burn > 0 ? power.generatorFuelL / burn : 0;
   const nightsNeeded = Math.max(1, power.outageDaysRemaining);
   const endurance = Math.min(1, nightsCovered / nightsNeeded);
-  const factor = Math.max(0, Math.min(1, coverage * endurance));
+  return Math.max(0, Math.min(1, coverage * endurance));
+}
+
+// @lat: [[spatial-realism#Spatial realism#Grid truth]]
+/**
+ * Derives the NAV availability bucket from real power state: the current-tick
+ * grid/generator factor, capped by the crop-year served share so an earlier
+ * unhandled outage still leaves a terminal mark after the grid recovers.
+ */
+export function derivePowerAvailabilityFactor(state: FarmState): number {
+  const power = state.extendedSystems?.power;
+  if (power === undefined) return POWER_AVAILABILITY_NEUTRAL;
+  const current = currentPowerAvailabilityFactor(state);
+  const yearly = yearlyAvailabilityRatio(power, state.clock.yearIndex);
+  const factor = yearly === undefined ? current : Math.min(current, yearly);
   return (
     Math.round(factor * POWER_AVAILABILITY_PRECISION) /
     POWER_AVAILABILITY_PRECISION
   );
+}
+
+/** Published annual power-continuity summary for status tools and observations. */
+export function powerContinuitySummary(state: FarmState): {
+  readonly availabilityFactor: number;
+  readonly outageDaysUsedYear: number;
+  readonly outageDaysTotalYear: number;
+  readonly outageDaysUnservedYear: number;
+  readonly maxOutageDaysPerYear: number;
+} {
+  const power = state.extendedSystems?.power;
+  const sameYear = power?.outageYearIndex === state.clock.yearIndex;
+  return {
+    availabilityFactor: derivePowerAvailabilityFactor(state),
+    outageDaysUsedYear: sameYear ? (power?.outageDaysUsedYear ?? 0) : 0,
+    outageDaysTotalYear: sameYear ? (power?.outageDaysTotalYear ?? 0) : 0,
+    outageDaysUnservedYear: sameYear ? (power?.outageDaysUnservedYear ?? 0) : 0,
+    maxOutageDaysPerYear: MAX_OUTAGE_DAYS_PER_YEAR,
+  };
 }
 
 // @lat: [[scoring#Scoring and benchmark#NAV and outcomes#Optional NAV buckets and settlement posting#Bucket producers and basis labels]]
@@ -319,6 +417,17 @@ export function reportGridOutage(
       },
     };
   }
+  const stormEvent = activeStormOutageEvent(state);
+  if (extend && stormEvent === undefined && !openPowerOutageIncident(state)) {
+    return {
+      ok: false,
+      code: 'NO_ACTIVE_STORM',
+      data: {
+        cause: prior?.cause ?? 'unspecified',
+        outageDaysRemaining: priorRemaining,
+      },
+    };
+  }
   const knownCauses = new Set<string>([
     ...STORM_OUTAGE_EVENT_IDS,
     'power_outage',
@@ -329,15 +438,40 @@ export function reportGridOutage(
     typeof cause === 'string' && knownCauses.has(cause)
       ? cause
       : 'unclassified';
+  const callerSimulated =
+    cause !== undefined && cause !== 'unspecified' && stormEvent === undefined;
   const causeToStore =
-    extend && prior?.cause !== undefined
-      ? knownCauses.has(prior.cause)
-        ? prior.cause
-        : 'unclassified'
-      : normalizedCause;
+    stormEvent !== undefined
+      ? stormEvent.eventId
+      : extend && prior?.cause !== undefined
+        ? knownCauses.has(prior.cause)
+          ? prior.cause
+          : 'unclassified'
+        : normalizedCause;
+  const simulatedToStore =
+    stormEvent !== undefined
+      ? false
+      : extend && prior?.simulated !== undefined
+        ? prior.simulated
+        : callerSimulated;
   const outageDaysRemaining = extend
     ? Math.min(MAX_OUTAGE_DAYS, Math.max(priorRemaining, days))
     : days;
+  const sameYear = prior?.outageYearIndex === state.clock.yearIndex;
+  const usedYear = sameYear ? (prior?.outageDaysUsedYear ?? 0) : 0;
+  const additionalDays = extend
+    ? Math.max(0, outageDaysRemaining - priorRemaining)
+    : outageDaysRemaining;
+  if (usedYear + additionalDays > MAX_OUTAGE_DAYS_PER_YEAR) {
+    return {
+      ok: false,
+      code: 'ANNUAL_OUTAGE_LIMIT',
+      data: {
+        cause: causeToStore,
+        outageDaysRemaining: priorRemaining,
+      },
+    };
+  }
   return {
     ok: true,
     state: applyPowerAvailabilityBucket({
@@ -352,6 +486,13 @@ export function reportGridOutage(
           autoTransfer: prior?.autoTransfer ?? false,
           outageDaysRemaining,
           cause: causeToStore,
+          simulated: simulatedToStore,
+          outageYearIndex: state.clock.yearIndex,
+          outageDaysUsedYear: usedYear + additionalDays,
+          outageDaysTotalYear: sameYear ? (prior?.outageDaysTotalYear ?? 0) : 0,
+          outageDaysUnservedYear: sameYear
+            ? (prior?.outageDaysUnservedYear ?? 0)
+            : 0,
           // A fresh report starts a new outage receipt window; an extend keeps
           // the running night/fuel counters.
           ...(!extend
@@ -459,6 +600,12 @@ export function advancePowerNight(state: FarmState): FarmState {
   const fuelUsedTotal =
     Math.round(((power.outageFuelUsedL ?? 0) + litres) * 100) / 100;
   const fuelCostTotal = (power.outageFuelCostCents ?? 0) + costCents;
+  const sameYear = power.outageYearIndex === state.clock.yearIndex;
+  const outageDaysTotalYear =
+    (sameYear ? (power.outageDaysTotalYear ?? 0) : 0) + 1;
+  const outageDaysUnservedYear =
+    (sameYear ? (power.outageDaysUnservedYear ?? 0) : 0) +
+    (powerAvailable(state) ? 0 : 1);
   const next: PowerState = {
     ...(remaining === 0 ? withoutCause : power),
     outageDaysRemaining: remaining,
@@ -467,6 +614,9 @@ export function advancePowerNight(state: FarmState): FarmState {
       0,
       Math.round((power.generatorFuelL - litres) * 100) / 100,
     ),
+    outageYearIndex: state.clock.yearIndex,
+    outageDaysTotalYear,
+    outageDaysUnservedYear,
     ...(remaining === 0
       ? {
           lastOutage: {
@@ -523,15 +673,6 @@ export function advancePowerNight(state: FarmState): FarmState {
   });
 }
 
-/** Event ids whose severity can take the grid down. */
-const STORM_OUTAGE_EVENT_IDS = [
-  'storm',
-  'derecho',
-  'hail',
-  'blizzard',
-  'winter_storm',
-] as const;
-
 /** Bounded outage length from a storm's severity; null for a non-storm event. */
 export function stormOutageDays(eventId: string, severity = 1): number | null {
   if (!(STORM_OUTAGE_EVENT_IDS as readonly string[]).includes(eventId)) {
@@ -576,44 +717,20 @@ export function installGenerator(
 ): FarmState {
   const prior = state.extendedSystems?.power;
   const autoTransfer =
-    options.grantAutoTransfer === false
-      ? (prior?.autoTransfer ?? false)
-      : true;
+    options.grantAutoTransfer === false ? (prior?.autoTransfer ?? false) : true;
   return applyPowerAvailabilityBucket({
     ...state,
     extendedSystems: {
       ...state.extendedSystems,
       power: {
+        // Preserve the running outage receipt and yearly counters; an install
+        // mid-outage must not erase what already happened.
+        ...prior,
         gridUp: prior?.gridUp ?? true,
         generatorKw: (prior?.generatorKw ?? 0) + Math.max(0, kw),
         generatorFuelL: (prior?.generatorFuelL ?? 0) + Math.max(0, fuelL),
         autoTransfer,
         outageDaysRemaining: prior?.outageDaysRemaining ?? 0,
-        ...(prior?.cause === undefined ? {} : { cause: prior.cause }),
-        ...(prior?.exportMeterKwh === undefined
-          ? {}
-          : { exportMeterKwh: prior.exportMeterKwh }),
-        ...(prior?.exportedKwh === undefined
-          ? {}
-          : { exportedKwh: prior.exportedKwh }),
-        ...(prior?.exportCreditCents === undefined
-          ? {}
-          : { exportCreditCents: prior.exportCreditCents }),
-        ...(prior?.exportCreditTotalCents === undefined
-          ? {}
-          : { exportCreditTotalCents: prior.exportCreditTotalCents }),
-        ...(prior?.lastExportYearIndex === undefined
-          ? {}
-          : { lastExportYearIndex: prior.lastExportYearIndex }),
-        ...(prior?.lastExportDay === undefined
-          ? {}
-          : { lastExportDay: prior.lastExportDay }),
-        ...(prior?.exportCreditSequence === undefined
-          ? {}
-          : { exportCreditSequence: prior.exportCreditSequence }),
-        ...(prior?.lastExportSequence === undefined
-          ? {}
-          : { lastExportSequence: prior.lastExportSequence }),
       },
     },
   });
@@ -626,41 +743,23 @@ export function creditPowerExportMeter(
 ): FarmState {
   const power = state.extendedSystems?.power;
   if (!Number.isFinite(kwh) || kwh <= 0) return state;
-  // No grid, no export: a downed grid cannot accept metered kWh, matching the
-  // standalone surplus gate (`standalonePowerSurplusKwh`).
-  if (power !== undefined && !power.gridUp) return state;
+  // Metering is storage, not payment: a downed grid strands the export cash
+  // (settlePowerExport still refuses GRID_DOWN) but the kWh stay on the meter
+  // so they can be claimed once the grid returns instead of evaporating.
   const metered = Math.round(kwh);
   return applyPowerAvailabilityBucket({
     ...state,
     extendedSystems: {
       ...state.extendedSystems,
       power: {
+        ...power,
         gridUp: power?.gridUp ?? true,
         generatorKw: power?.generatorKw ?? 0,
         generatorFuelL: power?.generatorFuelL ?? 0,
         autoTransfer: power?.autoTransfer ?? false,
         outageDaysRemaining: power?.outageDaysRemaining ?? 0,
-        ...(power?.cause === undefined ? {} : { cause: power.cause }),
         exportMeterKwh: (power?.exportMeterKwh ?? 0) + metered,
-        ...(power?.exportedKwh === undefined
-          ? {}
-          : { exportedKwh: power.exportedKwh }),
-        ...(power?.exportCreditCents === undefined
-          ? {}
-          : { exportCreditCents: power.exportCreditCents }),
-        ...(power?.exportCreditTotalCents === undefined
-          ? {}
-          : { exportCreditTotalCents: power.exportCreditTotalCents }),
-        ...(power?.lastExportYearIndex === undefined
-          ? {}
-          : { lastExportYearIndex: power.lastExportYearIndex }),
-        ...(power?.lastExportDay === undefined
-          ? {}
-          : { lastExportDay: power.lastExportDay }),
         exportCreditSequence: (power?.exportCreditSequence ?? 0) + 1,
-        ...(power?.lastExportSequence === undefined
-          ? {}
-          : { lastExportSequence: power.lastExportSequence }),
       },
     },
   });
@@ -836,12 +935,12 @@ export function settlePowerExport(
       extendedSystems: {
         ...state.extendedSystems,
         power: {
+          ...power,
           gridUp: power?.gridUp ?? true,
           generatorKw: power?.generatorKw ?? 0,
           generatorFuelL: power?.generatorFuelL ?? 0,
           autoTransfer: power?.autoTransfer ?? false,
           outageDaysRemaining: power?.outageDaysRemaining ?? 0,
-          ...(power?.cause === undefined ? {} : { cause: power.cause }),
           exportMeterKwh: 0,
           exportedKwh: accumulatedExportKwh,
           exportCreditCents: quote.creditCents,

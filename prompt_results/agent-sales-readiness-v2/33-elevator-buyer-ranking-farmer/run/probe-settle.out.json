@@ -1,0 +1,316 @@
+{
+  "rank": {
+    "code": "OK",
+    "dest": "direct_csa",
+    "rankedBuyerId": "direct_csa",
+    "topOffer": {
+      "buyerId": "direct_csa",
+      "disposition": "accept",
+      "netRevenueCents": 278280,
+      "premiumCentsPerBu": 101,
+      "basisCentsPerBu": 0,
+      "discountCents": 0,
+      "dryingCents": 0,
+      "transportCostCents": 2220,
+      "queueWaitHours": 0,
+      "queueIdleCostCents": 0,
+      "acceptedTodayBu": 500,
+      "deferredBu": 0,
+      "remainingCapacityBu": 2000
+    },
+    "npcBookedBu": 4000,
+    "farmBookedBu": 0
+  },
+  "booking": {
+    "code": "OK",
+    "data": {
+      "id": "DELIVERY-1",
+      "dueDay": 201,
+      "dueYearIndex": 0,
+      "kind": "delivery",
+      "amountCents": null,
+      "productId": "direct_csa",
+      "quantity": 500,
+      "unit": "bu"
+    }
+  },
+  "haul": {
+    "code": "OK",
+    "dest": "direct_csa",
+    "workOrderId": "WO-001",
+    "activationCode": "OK",
+    "freightCents": 2220,
+    "queueWaitHours": 0,
+    "queueIdleCents": 0,
+    "data": {
+      "id": "WO-001",
+      "operation": "haul",
+      "fieldId": "F-001",
+      "acres": 40,
+      "enterpriseId": "F-001",
+      "domain": "crop",
+      "machineId": null,
+      "operatorId": null,
+      "priority": 0,
+      "dueDay": null,
+      "createdTick": 801,
+      "status": "proposed",
+      "progressPct": 0,
+      "totalDistanceKm": 28.166,
+      "remainingDistanceKm": 28.166,
+      "areaRateAcH": 7.116634986335999,
+      "startedTick": null,
+      "lastProgressTick": null,
+      "lastProgressHours": 0,
+      "pausedReason": null,
+      "pausedDay": null,
+      "pausedYearIndex": null,
+      "effectData": {
+        "kind": "haul_grain",
+        "lotId": "L-SETTLE-PROBE",
+        "bushels": 500,
+        "dest": "direct_csa"
+      },
+      "dest": "direct_csa",
+      "bookingDest": "direct_csa",
+      "rankingBypassed": true,
+      "requestedDest": "direct_csa",
+      "rankedBuyerId": "direct_csa",
+      "deliveryEnforcementEnabled": true,
+      "workOrderId": "WO-001",
+      "enablingTool": "activate_work_order",
+      "activationArgs": {
+        "id": "WO-001",
+        "machineId": "grain_truck_25t",
+        "operatorId": "W-owner"
+      },
+      "activationCode": "OK",
+      "truckCapacityBu": 893,
+      "truckLoads": 1,
+      "distanceKm": 12,
+      "freightCents": 2220,
+      "queuedBu": 4000,
+      "queueWaitHours": 0,
+      "queueIdleCents": 0,
+      "acceptedBu": 500,
+      "deferredBu": 0,
+      "rankedDestinations": [
+        {
+          "buyerId": "direct_csa",
+          "netRevenueCents": 278280,
+          "basisCents": 0,
+          "premiumCents": 50500,
+          "queueWaitHours": 0
+        },
+        {
+          "buyerId": "coop_contract",
+          "netRevenueCents": 233723,
+          "basisCents": 0,
+          "premiumCents": 4500,
+          "queueWaitHours": 0
+        },
+        {
+          "buyerId": "spot_elevator",
+          "netRevenueCents": 226670,
+          "basisCents": 0,
+          "premiumCents": 0,
+          "queueWaitHours": 0
+        }
+      ]
+    }
+  },
+  "ticksToReceipt": 4,
+  "receipt": {
+    "id": "L-WO-001-ELEV",
+    "productId": "corn",
+    "quantity": 499,
+    "storageStructureId": "elevator",
+    "buyerId": "direct_csa",
+    "moisturePct": 14
+  },
+  "standingBefore": {},
+  "standingAfter": {},
+  "settle": {
+    "code": "OK",
+    "data": {
+      "lotId": "L-WO-001-ELEV",
+      "ticketId": "SETTLE-WO-001-0-202-L-WO-001-ELEV",
+      "workOrderId": "WO-001",
+      "quantity": 499,
+      "dest": "direct_csa",
+      "buyerId": "direct_csa",
+      "rankedBuyerId": "direct_csa",
+      "buyerReputationScore": 50,
+      "buyerStanding": null,
+      "deliveryEnforcementEnabled": true,
+      "rankedBuyerPremiumCentsPerBu": 96,
+      "premiumCentsPerBu": 96,
+      "basisCentsPerBu": 0,
+      "realizedPriceCentsPerBu": 531,
+      "rankedNetRevenueCents": 262749,
+      "flooredPriceCentsPerUnit": 500,
+      "reputationTermsMultiplier": 0.997,
+      "deliveryMissPenaltyCents": 0,
+      "paidQuantity": 499,
+      "priceCentsPerUnit": 500,
+      "rawQuoteCentsPerBu": 531,
+      "ignoredArgs": [],
+      "dryingFeeCents": 0,
+      "dryingService": true,
+      "dryingFeeStatus": "not_required",
+      "shrinkQuantityBu": 0,
+      "grade": "US No. 3",
+      "gradeDiscountCents": 13248,
+      "canonicalGradeHaircutCents": 13248,
+      "extraDockageCents": 0,
+      "crackedGrainPct": 0,
+      "crackedDockageCents": 0,
+      "moistureSpreadPts": 0,
+      "mycotoxinRisk": 0,
+      "mycotoxinRiskCoefficient": 0.02,
+      "mycotoxinSuspect": false,
+      "moistureDiscountPreviewCents": 0,
+      "projectedMoisturePctAfterDrydown": 14,
+      "queuedBu": 3501,
+      "farmBookedBu": 0,
+      "npcBookedBu": 4000,
+      "queueWaitHours": 0,
+      "queueCostCents": 0,
+      "revenueCents": 249500,
+      "netRevenueCents": 249500,
+      "settlementCents": 249500,
+      "settlementTicket": {
+        "lines": [
+          {
+            "label": "gross",
+            "amountCents": 262748
+          },
+          {
+            "label": "grade_discount",
+            "amountCents": -13248
+          }
+        ],
+        "grossCents": 262748,
+        "deductionsCents": -13248,
+        "netCents": 249500
+      },
+      "ticketLines": [
+        {
+          "label": "gross",
+          "amountCents": 262748
+        },
+        {
+          "label": "grade_discount",
+          "amountCents": -13248
+        }
+      ]
+    },
+    "cashBeforeCents": 9907530,
+    "cashAfterCents": 10157030,
+    "cashDeltaCents": 249500,
+    "navBeforeCents": 22078716,
+    "navAfterCents": 22078716,
+    "navDeltaCents": 0,
+    "receiptStillPresent": false,
+    "settlementsCount": 1,
+    "settledRow": {
+      "ticketId": "SETTLE-WO-001-0-202-L-WO-001-ELEV",
+      "lotId": "L-WO-001-ELEV",
+      "yearIndex": 0,
+      "day": 202,
+      "netCents": 249500,
+      "workOrderId": "WO-001",
+      "lines": [
+        {
+          "label": "gross",
+          "amountCents": 262748
+        },
+        {
+          "label": "grade_discount",
+          "amountCents": -13248
+        }
+      ],
+      "grossCents": 262748,
+      "deductionsCents": -13248,
+      "appliedGrade": "US No. 3",
+      "harvestGrade": "US No. 3"
+    }
+  },
+  "settleLowBook": {
+    "code": "OK",
+    "data": {
+      "lotId": "L-SETTLE-LOWBOOK",
+      "ticketId": "SETTLE-L-SETTLE-LOWBOOK-0-202-L-SETTLE-LOWBOOK",
+      "workOrderId": "L-SETTLE-LOWBOOK",
+      "quantity": 499,
+      "dest": "direct_csa",
+      "buyerId": "direct_csa",
+      "rankedBuyerId": "direct_csa",
+      "buyerReputationScore": 52,
+      "buyerStanding": null,
+      "deliveryEnforcementEnabled": true,
+      "rankedBuyerPremiumCentsPerBu": 96,
+      "premiumCentsPerBu": 96,
+      "basisCentsPerBu": 0,
+      "realizedPriceCentsPerBu": 531,
+      "rankedNetRevenueCents": 262749,
+      "flooredPriceCentsPerUnit": 200,
+      "reputationTermsMultiplier": 1.001,
+      "deliveryMissPenaltyCents": 0,
+      "paidQuantity": 499,
+      "priceCentsPerUnit": 200,
+      "rawQuoteCentsPerBu": 531,
+      "ignoredArgs": [],
+      "dryingFeeCents": 0,
+      "dryingService": true,
+      "dryingFeeStatus": "not_required",
+      "shrinkQuantityBu": 0,
+      "grade": "US No. 3",
+      "gradeDiscountCents": 13248,
+      "canonicalGradeHaircutCents": 13248,
+      "extraDockageCents": 0,
+      "crackedGrainPct": 0,
+      "crackedDockageCents": 0,
+      "moistureSpreadPts": 0,
+      "mycotoxinRisk": 0,
+      "mycotoxinRiskCoefficient": 0.02,
+      "mycotoxinSuspect": false,
+      "moistureDiscountPreviewCents": 0,
+      "projectedMoisturePctAfterDrydown": 14,
+      "queuedBu": 3501,
+      "farmBookedBu": 0,
+      "npcBookedBu": 4000,
+      "queueWaitHours": 0,
+      "queueCostCents": 0,
+      "revenueCents": 99800,
+      "netRevenueCents": 99800,
+      "settlementCents": 99800,
+      "settlementTicket": {
+        "lines": [
+          {
+            "label": "gross",
+            "amountCents": 113048
+          },
+          {
+            "label": "grade_discount",
+            "amountCents": -13248
+          }
+        ],
+        "grossCents": 113048,
+        "deductionsCents": -13248,
+        "netCents": 99800
+      },
+      "ticketLines": [
+        {
+          "label": "gross",
+          "amountCents": 113048
+        },
+        {
+          "label": "grade_discount",
+          "amountCents": -13248
+        }
+      ]
+    },
+    "cashDeltaCents": 99800
+  }
+}

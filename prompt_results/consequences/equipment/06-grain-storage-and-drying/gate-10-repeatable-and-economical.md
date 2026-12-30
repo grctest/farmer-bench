@@ -1,18 +1,42 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-| Trace field | Evidence |
+## Verdict
+
+**Pass (source-level) / economic viability not re-probed.** The storage and drying engine is deterministic, has no hidden wall-clock or provider dependency, and supports a second crop year (730 days) without a state reset. Support cost (audit/harness cost under ~$0.30) is separate from economic viability; the economic result is not measured because no probe was run.
+
+## Repeatability checks
+
+| Requirement | Evidence | Status |
+|---|---|---|
+| Second season reaches a terminal state without harness faults | `clock.ts#advancePhase` rolls `yearIndex + 1, day 1`; no code path deletes wet clocks, lots, structures, ledger or payables on rollover; `assertStateInvariants` runs each tick. | Source-verified |
+| Deterministic storage/drying draws | `uniform(seed, stream, day, coordinate, ...)` used for failure rolls (`infrastructure-night:<year>:<asset>`), explosion (`storage-explosion:<structure>`), bale spread (`bale-spread:<structure>`); no `Math.random`. | Source-verified |
+| Canonical state stability | Optional storage fields are omitted when absent; canonical JSON and snapshot hash order are deterministic (`canonicalStringify`). | Source-verified |
+| Guards fail safely | `store_grain` rejects failed/over-cap/mixed bins with coded refusal and unchanged state; `dryBatch` checks `DRYER_BROKEN`, `ALREADY_DRY`, `NO_DRYER_FUEL`, `INSUFFICIENT_FUNDS`, `UNSAFE_STORAGE` before committing; `enter_bin` denies unsafe entry without incident cost; `repair_infrastructure_asset` no-ops at full condition. | Source-verified |
+| No free full-value restoration | Recovery lowers quantity or charges cash/fuel; repairs only recover condition, not lost lots; `sell_structure` capped at recorded cost basis and requires an empty structure. | Source-verified |
+| Support cost separated from economic result | This report is a static audit; no model/provider calls were made, and the task's harness support cost is independent of the farm's simulated profitability. | Process fact |
+
+## Economic viability (not measured)
+
+- Source-level arithmetic implies the storage prescriptions are usually cheaper than the avoided loss: prep 2,500¢ vs a 0.4× spoilage multiplier; bait 4,000¢ vs a 40-point spread; clean 7,500¢ vs refusal; repair 71,250¢ vs continued 1.25× spoilage and failed-store refusal; drying fee (corn 6¢/bu) + fuel vs a severe-moisture `ELEVATOR_REJECTED`.
+- These are qualitative source comparisons only. No fixed-seed dispatcher probe, terminal NAV, net profit, or liquidation basis was computed in this pass. Seed 1 (and repeat seeds 2/3) remain unexecuted.
+- The 730-day carryover claim follows from the clock and persistence code, not from an executed two-season run.
+
+## Gate record
+
+| Field | Evidence |
 |---|---|
-| Public tool/action and schema | A second storage season with the same tools; no new ids are minted by the audit. |
-| Registration/availability predicate | Tools remain registered; year-scoped stamps roll over; structures and assets persist. |
-| Handler | Same handlers as season one. |
-| Engine mutation | `clock.ts#advancePhase` rolls the year with no state reset; prep stamps re-price only in their year; failed assets persist until repaired; pest population persists. |
-| Scheduler/Night caller | Same Night passes every day of the second season. |
-| Persisted state | Lots, structures, assets, batches (capped 24), dryer tank, ledger. |
-| Observation/alert | Year-stamped notices re-emit once per new year for still-failing assets. |
-| Recovery action | Same paid actions, minus dryer service (unreachable). |
-| Buyer/disposal gate | Same persisted grade truth. |
-| Ledger/NAV settlement | `scoring.ts#scoreFarmRun` publishes dual-basis NAV; carryover inventory remains marked at the same basis. |
-| Exact source symbol | `src/farmbench/engine/infrastructure-service.ts#infrastructureDueDay`; `src/farmbench/engine/clock.ts#advancePhase`. |
-| Evidence class | source-verified |
+| Public tool/action and schema | Any public storage/drying sequence repeated over 365/730 days; `runTick` |
+| Registration / availability predicate | `availableToolsForState`; `runTick` system order; seed passed into Night systems |
+| Handler | Public handlers plus deterministic Night systems |
+| Engine mutation | `advancePhase` year rollover; deterministic RNG streams; no wall-clock input |
+| Scheduler / Night caller | `markets`, `scheduler`, `events`, `observation` fixed order |
+| Persisted state | Full `FarmState`; snapshot canonical hash; ledger and NAV |
+| Observation / alert | Read surfaces persistent across seasons; notices bounded |
+| Recovery action | Same recovery actions and costs in season 2; no free reset |
+| Buyer / disposal gate | Same gate in season 2; year-boundary does not regrade |
+| Ledger / NAV settlement | `computeNav`/`forcedLiquidationNav`; `assertStateInvariants` each tick |
+| Exact source symbol and evidence class | `clock.ts#advancePhase`; `tick.ts#runTick`; `scoring.ts#computeNav`; `source-verified` (runtime economic result not verified) |
 
-**Verdict: PASS technically / PARTIAL economically.** A second season reaches a terminal state without a harness fault by construction (pure rollover, bounded queues, capped populations, once-keyed charges). Economically, the on-farm drying fuel cost (~10.2 c/bu/point at 0.02 gal/bu/point and ~135 c/L delivered diesel) is several times the commercial overflow schedule (2 c/bu/point + 10 c/bu base) that cannot be reached; pest bait is optional while contamination is bypassable at spot; and the dryer-controller capital has no earning path. Guards fail safely (refusals leave state unchanged), but the economic viability of the drying enterprise is capped by F-06-01/F-06-02.
+## Gate decision
+
+- Repeatable and economical: **Pass** on repeatability and guard safety; **economic viability not verified** (no probe authorized).

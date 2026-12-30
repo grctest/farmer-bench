@@ -1,42 +1,76 @@
-# The lime-capable spreader (`lime_capable_spreader`) — entity-readiness audit
+# The lime-capable spreader (FarmBench individual-entity audit)
 
-**Overall verdict: Partially functional**
+Source re-derivation of `prompts/plan-prompt/equipment-24-lime-capable-spreader.md`
+against the current tree on **2026-12-29**. No source, test, catalog, config or
+`lat.md/` file was modified. No fixed-seed dispatcher probe was executed.
 
-This is a **source-only, source-verified** audit of the current codebase. No test command, no fixed-seed dispatcher probe and no live model provider was used. Dynamic outcomes are therefore labelled *not re-probed*; static registration, wiring and arithmetic are labelled *source-verified*; catalog rows are *committed-artifact*; prior-audit IDs are *historical*.
+## Overall verdict
 
-| Result | Summary |
-|---|---|
-| **Technical support** | Mostly source-wired end to end: one catalog entry with the exact literals; seven-day lead and price triplet disclosed pre-purchase and enforced at buy/lease; kit + `fertilize` capability gate at booking and at dispatch; pH/inventory/tractor/operator gates; wear, service, breakdown, repair, lay-up, cold-soak, auction/NAV, observation and invariants all have live callers. Gaps: 400 kg hopper is a load-count stamp rather than a per-pass cap; lime sufficiency and staleness are warnings, not booking gates; the default (auto-bind) `apply_lime` booking cannot bind a tractor + spreader and is mislabelled `phase_capacity` when it queues. |
-| **Economic viability** | **Not established.** No fixed-seed 365-day run was executed. Source arithmetic shows a used unit bought at 1,260,000¢ is minted into NAV at ~522,000¢ (~59% below price), and a single profitable seed is not claimed. |
+**Partially functional** — the catalog identity, acquisition, configuration, fuel,
+wear, service, repair, lay-up, resale/auction and ledger/scoring chain are wired
+end to end in current source, but the spreader-specific agronomy is only
+partially consequential:
 
-**Persona adopted:** standard ruleset, fixed seed 3 (a reference-profitable seed used only as a naming anchor, **not** as profitability evidence), default opening 365-day crop-year farm with an acidic silt-loam field and the opening `utility_tractor_75` (75 hp) in the fleet; the spreader is **not** in `starting_fleet`; horizon = 365 days / 4 phases per day (1,460 ticks). The agent plans around the 7-day acquisition lead, buys or leases the 12.2 m spreader with the `lime_spreader_kit`, checks tractor/operator, books tonnage against a soil-test recommendation, respects trafficability and staleness, services, repairs, lays up and finally keeps/relists/auctions the machine.
+- the 400 kg hopper is a stamped/reported figure, not a per-pass tonnage cap
+  (`LIME_HOPPER_CAPACITY_KG`), and no refill cycle exists;
+- stale-lime and pH-sufficiency warnings do not gate booking (only the pH ceiling
+  does);
+- the worn-spreader rate penalty is caller-claimed rather than derived from the
+  spreader's persisted condition, and the spreader's own condition does not slow
+  a lime pass;
+- a lime order cannot bind an unconfigured spreader through its own
+  `attachmentId` argument, so binding depends on pre-configured fleet state.
 
-## Stage index
+### Technical support vs. economic viability
 
-| # | Stage document | Stage verdict |
-|---|---|---|
-| 1 | [Identity, catalog and discovery](01-identity-catalog-discovery.md) | Fully functional |
-| 2 | [Acquisition — cash, lease, lead time and used condition](02-acquisition-cash-lease-lead-used.md) | Fully functional |
-| 3 | [Factory option and compatibility](03-factory-option-compatibility.md) | Partially functional |
-| 4 | [Best and worst field conditions](04-field-conditions.md) | Fully functional |
-| 5 | [Settings and calibration](05-settings-calibration.md) | Fully functional |
-| 6 | [Operation, capacity, buffers and refuelling](06-operation-capacity-refuel.md) | Partially functional |
-| 7 | [Wear, service and breakdown](07-wear-service-breakdown.md) | Fully functional |
-| 8 | [Repair and parts](08-repair-parts.md) | Fully functional |
-| 9 | [Winter lay-up and cold start](09-winter-layup-cold-start.md) | Fully functional |
-| 10 | [Crop and enterprise interaction](10-crop-enterprise-interaction.md) | Partially functional |
-| 11 | [Resale, auction and NAV](11-resale-auction-nav.md) | Partially functional |
-| 12 | [Failure modes and recovery](12-failure-modes-recovery.md) | Fully functional |
-| 13 | [Profit, invariants and repeatability](13-profit-invariants-repeatability.md) | Not verifiable |
+- **Technical support:** Partially supported (source-verified). 11 of 13 stage
+  paths are source-wired; two stages carry material gaps (hopper/refill and
+  spreader-condition authority).
+- **Economic viability:** **Not verified** — no fixed-seed 365-day run was
+  probed. Only source-derived unit arithmetic is reported (`verification.md`).
 
-## Companion documents
+## Evidence classes used
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regression scenarios, and **Resolved since prior audit**.
-- [verification.md](verification.md) — evidence classes, sources inspected, probes (none) and limits.
+- `source-verified` — read from current `src/` and `lat.md/`.
+- `source-derived arithmetic` — closed-form arithmetic on published constants
+  (may prove a cost or impossibility; never proves a dispatcher path succeeds).
+- `runtime-probed` — **none** in this pass.
+- `committed-artifact` / `historical` — only used to locate probes, never to
+  establish current status.
+
+## Report contents
+
+- [01-identity-catalog-discovery.md](01-identity-catalog-discovery.md)
+- [02-acquisition-cash-lease-lead-used.md](02-acquisition-cash-lease-lead-used.md)
+- [03-factory-option-compatibility.md](03-factory-option-compatibility.md)
+- [04-field-conditions.md](04-field-conditions.md)
+- [05-settings-calibration.md](05-settings-calibration.md)
+- [06-operation-capacity-refuel.md](06-operation-capacity-refuel.md)
+- [07-wear-service-breakdown.md](07-wear-service-breakdown.md)
+- [08-repair-parts.md](08-repair-parts.md)
+- [09-winter-layup-cold-start.md](09-winter-layup-cold-start.md)
+- [10-crop-enterprise-interaction.md](10-crop-enterprise-interaction.md)
+- [11-resale-auction-nav.md](11-resale-auction-nav.md)
+- [12-failure-modes-recovery.md](12-failure-modes-recovery.md)
+- [13-profit-invariants-repeatability.md](13-profit-invariants-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Persona / evidence record
+
+- Seed (planned probe): `farmbench-spreader-2026` (not executed).
+- Ruleset: default (`runConfig` realism defaults).
+- Opening scenario: standard 365-day crop farm with a lime-acidic field, owned
+  75 hp+ tractor, 7-day acquisition lead, `lime_capable_spreader` owned or leased.
+- Horizon: 365 days / four phases a day.
 
 ## Findings at a glance
 
-- Medium 4 · Low 1 · Critical 0 · High 0.
-- Top findings: LM-USED-NAV (used NAV mint 59% below price), LIME-01 hopper load count is not a tonnage cap, LIME-02 sufficiency/staleness are advisory, plus a new auto-bind reachability gap for default `apply_lime` bookings.
-
-Back to top: [README](README.md).
+| ID | Severity | Summary |
+|---|---|---|
+| F01 | High | Worn-spreader rate penalty is caller-claimed, not derived from persisted condition |
+| F02 | High | 400 kg hopper is a weight stamp, not a per-pass tonnage cap; no refill cycle |
+| F03 | Medium | Stale-lime / pH sufficiency are advisory, not booking gates |
+| F04 | Medium | Lime activation cannot bind an unconfigured spreader via `attachmentId` |
+| F05 | Medium | Spreader condition does not slow a lime pass (only till/weed scale rate) |
+| F06 | Low | `LIME_SUFFICIENCY_PH_MIN` / in-band lime can lower pH toward 6.8 |

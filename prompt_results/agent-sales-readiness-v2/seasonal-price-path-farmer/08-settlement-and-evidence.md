@@ -1,67 +1,51 @@
-# Stage 8 — Settlement and evidence: does pulse value land anywhere real?
+# 8. Settlement and evidence
 
-## What the docs promise
+**Question:** does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-`lat.md/scoring.md#NAV and outcomes`: NAV is the single source of truth, with
-holding and forced-liquidation bases. `lat.md/validity.md`: a real effect is
-probe-backed, not cosmetic. `lat.md/provenance-integrity.md`: every publication
-claim can be re-derived from bytes.
+## Verdict
 
-## What lands where
+**Real settlement, not cosmetic.** A `--seed 1` sale moves cash, posts a balanced ledger entry, charges friction and credits buyer standing. The year-long market system produces 365 real closes. Two scope facts limit a pure timing farm: there is no opening grain inventory, and a default no-op farm goes bankrupt before day 365.
 
-| Channel | Pulse effect | Evidence |
-|---------|--------------|----------|
-| Cash | Real at sale: 46,000c gross / 45,885c net on a 100-bu day-1 corn sale | `probes/probe-spot-sale.ts` |
-| Buyer standing | Real: elevator 50 → 51 after a sale | same probe |
-| Receivables | Real for deferred-pay contracts; spot is cash | `marketing-contracts.ts#settleDueForwardContracts` |
-| NAV | Only on sale or contract settlement: inventory is carried at book (`scoring.ts#collectRawSums` sums `lot.valueCents`), so the seasonal path does not mark NAV while grain is stored | `scoring.ts`, `probe-pulse-sale.ts` |
-| Forward/HTA/futures | Full pulse transmissible (contract price is state-derived and not book-capped) | `marketing-contracts.ts` 1279-1297, `markets.ts#futuresMarkPriceCents` |
+## Source trace
 
-## 365-day evidence
+- `sellSpotLot` (`markets.ts:951`) computes `grossRevenueCents`, subtracts `dryingFeeCents`, consumes the named lot via `consumeInventoryQuantity`, and posts a balanced journal entry: debit `cash` (or `receivables`), debit `storage` for drying fees, credit `crop_sales`.
+- `sell_spot` (`markets-tool-sell-spot.ts:900+`) runs `recordBuyerSale(result.state, deliveryDest, result.revenueCents)`, recalculates `finance.cashCents` from the ledger, and applies `spotSaleFrictionCents` (fee + slippage) as a `marketing`/`cash` posting.
+- `lat.md/finance.md#Ledger` and `lat.md/events-markets.md#Markets and prices` both state the sale settles against inventory lots and that every quote is state-derived.
+- `recordBuyerSale` / `getBuyerStanding` (`src/farmbench/engine/buyer-standing.ts`) is the standing authority; `lat.md/marketing-channels.md#Elevator and freight` binds it to `buyerStandingKey`.
 
-- `probes/probe-market-path.ts` walks all 365 evening closes at seed 1:
-  deterministic, mean-reverting (lag-1 0.8836), corn range 389-514c around a
-  454.2c mean.
-- `probes/probe-pulse-sale.ts` settles real sales at the same seed: the
-  harvest-window quote pays 403c/bu while the strongest quote day (514c) still
-  pays only 460c because of the book cap.
-- The committed reference artifact `docs/reference/scripted-year-baseline.json`
-  records three full 365-day scripted attempts (seeds 1/2/3) at profit
-  −23,045,970 / −27,508,202 / −16,597,981 cents. It predates the single-mode
-  migration (it declares `ruleset: "standard"`), and I did not run
-  `reference:check`, so treat it as committed context rather than fresh proof.
+## Fixed-seed probes (`--seed 1`)
 
-## What is broken / missing
+**Spot sale settlement** (`probes/probe-spot-sale.ts`):
 
-1. **The committed "pulse_grain_sale" mechanic scenario does not time a
-   pulse.** `src/farmbench/runner/scripted.ts` `SALES_MECHANIC_SPECS` creates a
-   lot, advances exactly two phases (morning→afternoon→evening) and sells on
-   day 1, where the seasonal factor is ~1.0001. It proves a grain sale settles,
-   not that selling into a pulse pays.
-2. **The committed "limit_order_fill" scenario never fills.** It only calls
-   `place_limit_order` (with an absurd 50,000c limit) and stops; the artifact
-   records `targetValueFlowCents: 0` and a single `place_limit_order` code.
-   The Night fill path is not exercised by the reference evidence.
-3. **No committed pulse-timing counterfactual.** The 120 published lenses
-   (`lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`) price other
-   seams; none isolates "sell at pre-harvest pulse vs. fixed day". The claimed
-   edge has no reproducible artifact.
-4. **NAV does not mark the path.** Because inventory is at book, an agent that
-   holds grain through a rally sees no NAV improvement until it sells, and
-   then only up to book. The pulse is not reflected in the score while held.
-5. **No fixed-seed evidence that the persona is profitable.** The scripted
-   attempts are all unprofitable; the pulse scenario's profit is dominated by
-   lot book vs. quote, not seasonality.
+- gross 46,000c, revenue 46,000c, friction 115c, cash delta 45,885c;
+- `getBuyerStanding` elevator 50 → 51;
+- cash unchanged on the rejected forged-price attempt.
 
-## Fix
+**Timing across the season** (dispatcher probe in [06-timing-decision.md](06-timing-decision.md)):
 
-- Extend `pulse_grain_sale` to advance the market to a documented pulse day
-  (or open the state on that day's close) before selling, and assert the
-  realized price differs from the neutral-day price.
-- Extend `limit_order_fill` through a Night so the fill actually posts, and
-  assert a non-zero `targetValueFlowCents`.
-- Add a paired lens (same opening, one arm sells at the pre-harvest peak day,
-  the other at harvest) through the declarative `LensCounterfactualSpec` and
-  regenerate the reference artifact with `bun run reference:year`.
-- Reconcile the book-cap decision from finding F1 before claiming the persona
-  can profit from rallies.
+- day 150 (quote 450) → gross 45,000, cash +44,887;
+- day 225 (quote 403) → gross 40,300, cash +40,199;
+- day 300 (quote 469, capped at book 460) → gross 46,000, cash +45,885;
+- day 360 (quote 485, capped at book 460) → gross 46,000, cash +45,885.
+
+**365-day system evidence** (`probes/probe-market-path.ts` and the 365-night probe in [05-market-system-wiring.md](05-market-system-wiring.md)):
+
+- 365 evening closes recorded (`closeHistoryLength: 365`), `lastClose` day 365, path min 389 / max 514 / mean ~454;
+- the realized harvest-window mean (399.45) sits below the pre-harvest window mean (458.91), so the seasonal pulse genuinely moves the close.
+
+**Full-year engine probe** (ad-hoc `createRun({ seed: '1' })` → 1,460-phase loop with grid stripped for compute budget):
+
+- at day 225 evening a 100 bu corn lot sold through the dispatcher at the engine quote 401c: gross 40,100c, cash +40,000c;
+- the best evening quote seen was 514c on day 118;
+- the default unmanaged farm became insolvent and the tick loop stopped at day 328 (`finalClock.day: 328`, `closeHistoryLength: 327`).
+
+## Scope findings (not defects in the market path)
+
+- `lat.md/events-markets.md#Markets and prices` is obeyed: quotes are state-derived and can be re-read by settlement, observation and tools without drift.
+- `NAV` moves with cash minus inventory book value consumed; because of the book-value cap (F2), the timing edge is bounded above by the lot's harvest book value.
+- The opening inventory (`scenario.ts:180-203`) contains no crop lots, and corn's harvest window opens around day 263, so the year-1 pre-harvest pulse (day 150) cannot be sold directly; only the post-harvest recovery (days ~263-365) is reachable in year 1.
+- A timing-only farm cannot survive 365 days: the unmanaged default run goes bankrupt at day 328. This is a scoping fact for the persona, not a bug in the seasonal price path.
+
+## Evidence class
+
+`runtime-probed` (seed 1 spot-sale, timing, 365-night and full-year probes) + `source-verified` (ledger and standing wiring).

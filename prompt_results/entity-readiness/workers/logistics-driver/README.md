@@ -1,51 +1,91 @@
-# Logistics driver entity audit (`logistics` role) — re-run
+# The logistics driver — entity-readiness audit
 
-**Scope:** one stakeholder only — the `logistics` "Logistics driver" (role string `logistics`, wage band 1700–3000¢/hr), the haul gate (`cdlGateForHaul`, `FARM_CDL_EXEMPT_MILES = 150`, skill ≥ 0.5), the 25-short-ton grain-truck payload, the 15,000 lb Feb–Apr spring-frost axle limit, the 80,000 lb GVW, elevator queue wait, the 5 L fuel reserve, and the explicit rule that per-diem is not simulated. Hired logistics driving is kept strictly distinct from CONTRACTOR hauling (the latter is a `recorded_only` booking that settles cost/standing without moving grain). Workers are working capacity only — no home/off-duty simulation.
+Audit of `prompts/plan-prompt/workers-06-logistics-driver.md`, re-derived from the
+current tree on 2026-12-30. Source-only pass: no fixed-seed dispatcher probe was
+run, and no test command was executed (per prompt).
 
-**Evidence basis:** source-only. No `bun test`, no check chain, no live model provider, and **no fixed-seed dispatcher probe** (operator-forbidden). Seed label `farmbench-audit-logistics-01` carried from the prior pack as a **historical** label only; it was not executed. Ruleset `standard`; opening scenario "default home-place farm"; horizon 365 days (4 phases/day, 1,460 ticks). Every claim is labelled **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. No runtime success is claimed.
+## Verdict
 
-## Overall verdict
+**Partially functional.**
 
-| Axis | Result |
-|---|---|
-| Overall | **Partially functional** (source-verified) |
-| Technical support | **Partially functional** — the hired driver is created at the published band, paid once, tracked for fatigue/injury/morale/performance, and haul orders bind through engine gates that post freight, settle grain and survive invariants; but three High, one Medium and five Low findings remain. |
-| Economic viability | **Not verifiable** from source alone; not inferred from the scripted reference or one seed. Wages, freight, fuel and queue-idle cost are priced and observable, but no fixed-seed 365-day run was probed. |
+The `logistics` driver is simulated end to end as *hired, wage-priced working
+capacity*: `hire_worker role=logistics` → wage band 1700–3000 ¢/hr →
+specialty/skill gate → CDL/exemption gate → 25-short-ton payload and
+spring-frost axle gates → `schedule_delivery` → `haul_load` → operator binding →
+per-tick hours → Night payroll → observation → NAV. However, three advertised
+road/weight compliance gates are mis-parameterised and the published 0.5 haul
+skill floor is unreachable, so a benchmark farmer cannot reason about the
+rules exactly as the prompt states.
 
-## Gate crosswalk
+- **Technical support:** wired with gaps. Every cited tool and symbol resolves
+  with a live caller; five material behavioural gaps remain (LOG-01..LOG-05).
+- **Economic result:** not established. No 365-day fixed-seed run was executed
+  in this pass; only source arithmetic is reported. Hired-hauling economics are
+  kept strictly separate from CONTRACTOR hauling.
+- **Runtime re-probe:** not performed (no operator authorization obtained).
 
-| Gate | Verdict |
-|---|---|
-| Exposed | Pass |
-| Reachable | Partial (LOG-02, LOG-04) |
-| Executed | Pass with caveat (LOG-01, LOG-05, LOG-06) |
-| Effective | Partial (LOG-01, LOG-03, LOG-07) |
-| Observable and recoverable | Pass with caveat (LOG-01, LOG-06) |
-| Settled and durable | Pass |
-| Repeatable and economical | Not verifiable (no runtime probe) |
+## Findings (summary)
 
-## Section-3 stage documents (one per stage)
+| Id | Severity | Finding |
+|---|---|---|
+| LOG-01 | High | All haul weight gates weigh every crop at 56 lb/bu |
+| LOG-02 | High | CDL requirement is unreachable (all destinations ≤ 42 km vs 150 mi) |
+| LOG-03 | High | Compliance rejections name unregistered enabling tools |
+| LOG-04 | Medium | GVW gate compares grain weight only to 80,000 lb (never binds) |
+| LOG-05 | Medium | Published `HAUL_MIN_SKILL` 0.5 is shadowed by the 0.6 specialty floor |
+| LOG-06 | Medium | `workerSkillFactor` is never consumed by the haul path |
+| LOG-07 | Medium | Missed delivery windows never affect the driver's performance |
+| LOG-08 | Medium | `buildObservation` blocked-haul hints and queue state are incomplete |
+| LOG-09 | Low | `verifyTask` haul review covers `haul` but not `transport_machine` |
+| LOG-10 | Low | Handler aliases `destination` / `operator` absent from the exported schema |
+| LOG-11 | Low | `runNightDomainPasses` is module-private (cited as a symbol) |
+| LOG-12 | Low | `WorkerState.housing` morale modifier contradicts the "no housing" premise |
 
-1. [stage-01-identity-and-hire.md](stage-01-identity-and-hire.md) — role string, hire paths, wage band, worker vs contractor
-2. [stage-02-assignment-and-conditions.md](stage-02-assignment-and-conditions.md) — best/worst hauls, distance/skill/CDL gate, queue and fuel visibility
-3. [stage-03-skills-certifications-training.md](stage-03-skills-certifications-training.md) — skill factor, training, CDL exam, exemption radius
-4. [stage-04-scheduling-capacity-queue-fuel.md](stage-04-scheduling-capacity-queue-fuel.md) — capacity, daily shift cap, queue wait, 5 L reserve, Night recovery
-5. [stage-05-task-assignment-review-authority.md](stage-05-task-assignment-review-authority.md) — TASK_KIND_SPECS, delegateWorkOrder, verifyTask, rollback
-6. [stage-06-payroll-morale-retention.md](stage-06-payroll-morale-retention.md) — settleWorkerPay, overtime, penalty, comp, morale/resignation, no per-diem
-7. [stage-07-safety-ppe-health.md](stage-07-safety-ppe-health.md) — rollInjury, workerAvailable, payload/GVW/frost-axle safety gates
-8. [stage-08-performance-coaching-autonomy.md](stage-08-performance-coaching-autonomy.md) — tiers, coach/warn, autonomy, late delivery, failed review
-9. [stage-09-duties-and-state-interactions.md](stage-09-duties-and-state-interactions.md) — grain to buyer, freight/shrink, queue, fuel debit, observation
-10. [stage-10-failure-modes.md](stage-10-failure-modes.md) — no-show, injury, quit, gate rejection, failed review
-11. [stage-11-observation-and-enabling-tool.md](stage-11-observation-and-enabling-tool.md) — observation fields, alerts, next enabling action
-12. [stage-12-economics-invariants-repeatability.md](stage-12-economics-invariants-repeatability.md) — wages/freight/fuel/NAV, invariants, second season, technical vs economic
+Full fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
 
-## Gate-level rollups (retained from the prior pack, refreshed)
+## Report contents
 
-[01-exposed.md](01-exposed.md) · [02-reachable.md](02-reachable.md) · [03-executed.md](03-executed.md) · [04-effective.md](04-effective.md) · [05-observable-recoverable.md](05-observable-recoverable.md) · [06-settled-durable.md](06-settled-durable.md) · [07-repeatable-economical.md](07-repeatable-economical.md)
+Evidence gate files (prompt §3 preamble):
 
-## Findings and verification
+- [01-exposed.md](01-exposed.md)
+- [02-reachable.md](02-reachable.md)
+- [03-executed.md](03-executed.md)
+- [04-effective.md](04-effective.md)
+- [05-observable-recoverable.md](05-observable-recoverable.md)
+- [06-settled-durable.md](06-settled-durable.md)
+- [07-repeatable-economical.md](07-repeatable-economical.md)
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings (LOG-01..LOG-09), exact file/symbol fixes, positive and negative regression scenarios, and "Resolved since prior audit".
-- [verification.md](verification.md) — what was checked, what was not run, evidence-class ledger.
+Stage files (prompt §3 stages 1–12):
 
-**Top findings:** LOG-01 (all haul weight gates use 56 lb/bu for every crop), LOG-02 (CDL requirement unreachable in normal play), LOG-04 (`logistics` role has no dedicated capability; real haul gate is 0.6 `machine_operator` specialty).
+- [stage-01-identity-and-hire.md](stage-01-identity-and-hire.md)
+- [stage-02-assignment-and-conditions.md](stage-02-assignment-and-conditions.md)
+- [stage-03-skills-certifications-training.md](stage-03-skills-certifications-training.md)
+- [stage-04-scheduling-capacity-queue-fuel.md](stage-04-scheduling-capacity-queue-fuel.md)
+- [stage-05-task-assignment-review-authority.md](stage-05-task-assignment-review-authority.md)
+- [stage-06-payroll-morale-retention.md](stage-06-payroll-morale-retention.md)
+- [stage-07-safety-ppe-health.md](stage-07-safety-ppe-health.md)
+- [stage-08-performance-coaching-autonomy.md](stage-08-performance-coaching-autonomy.md)
+- [stage-09-duties-and-state-interactions.md](stage-09-duties-and-state-interactions.md)
+- [stage-10-failure-modes.md](stage-10-failure-modes.md)
+- [stage-11-observation-and-enabling-tool.md](stage-11-observation-and-enabling-tool.md)
+- [stage-12-economics-invariants-repeatability.md](stage-12-economics-invariants-repeatability.md)
+
+- [verification.md](verification.md) — anchor/caller verification and evidence classes.
+
+## Evidence classes used
+
+- **source-verified** — read from the current `src/` and `lat.md/` tree in this pass.
+- **committed-artifact** — read from the committed test suite (`tests/...`) or an
+  existing report; treated as dated evidence, not proof of today's behaviour.
+- **runtime-probed** — not used in this pass.
+- **historical** — prior-audit note only (e.g. the "LOG-01..LOG-09 open" caveat).
+
+## Method
+
+- Read `lat.md/` non-test docs plus `README.md` and `CHANGELOG.md`; no `plans/`
+  or `deferred/` was used to establish current status.
+- Traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
+  `availableToolsForState` → `invokeTool` → handler → engine mutation →
+  scheduler/Night → `buildObservation` → ledger/scoring → invariants.
+- Checked caller counts for every named helper with `rg`.
+- No source, tests, catalogs, config or `lat.md/` files were modified.

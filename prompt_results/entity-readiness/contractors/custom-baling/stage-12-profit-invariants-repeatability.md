@@ -1,82 +1,101 @@
-# Stage 12 - Profit, invariants and repeatability
+# Stage 12 — Profit, invariants and repeatability
 
-Fixed parameters: seed `farmbench-audit-baling-01`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. No runtime probe; runtime behaviour **not re-probed**.
-
-## Verdict
-
-- **Technical support: partially functional.** The quote -> book -> honour/penalty -> ledger -> standing -> observation loop exists and is internally consistent, but no production effect reaches the farm, the capacity readouts disagree, and two legal sequences can fail the Night invariants.
-- **Economic viability: not viable.** A baling hire produces nothing saleable and consumes no capacity elsewhere; its only benefit is bounded contractor standing. Its direct NAV effect is strictly negative for every seed.
-- **Full 365-day fixed-seed run: not verifiable** in this audit (no dispatcher probe authorized).
+**Stage verdict:** Not verifiable at runtime (no fixed-seed 365-day run was
+executed). Source-verified technical support is present; economic viability is
+not established by source arithmetic.
 
 ## Evidence matrix
 
-| Gate | Public tool/action and exact schema | Registration and availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV settlement | Exact source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | 5 baling tools (hire, cancel, 2 market reads, machinery status) | orders 72 / 72.5 / 71.9 / 43 / foundation 136 | handlers | - | - | - | - | - | `src/farmbench/tools/registry/machinery/hire-contractor.ts` | source-verified |
-| Reachable | hire/cancel | `M/A/E`, external labour | - | - | - | - | - | - | `hire-contractor.ts` line 206 | source-verified |
-| Executed | hire | cash / capacity | - | posting, order, booking | Night settlement | ledger, scheduled, work orders | - | one posting | `coop-system.ts` lines 1138-1457 | source-verified |
-| Effective | production | - | - | no feed/field/crew effect | - | - | - | - | `forage.ts#baleForage` unreachable from the hire | source-verified |
-| Observable | - | - | - | - | - | - | quotes, bookings, windrows, `allowExternalLabor` | - | `observe-views.ts` lines 5431-5807 | source-verified |
-| Settled | - | - | - | - | - | booking liability + cash | - | NAV neutral across settlement | `scoring.ts#outstandingObligationsCents` | source-verified |
-| Durable | - | - | - | - | - | survives tick/year except BAL-01 | - | - | `invariants.ts#assertStateInvariants` | source-verified |
-| Repeatable | second booking | new week | - | - | - | pool per week, standing persists, quotes recompute | - | - | `contractor-capacity.ts#contractorPoolCrewDays` | source-verified |
-| Economical | 40 acres | any seed | - | - | - | - | - | 56,000 to 140,000 cents cost on a bookable week, 0 revenue | `contractor-capacity.ts#BASE_RATE_CENTS` | source-verified |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | All baling actions are registered and provider-visible (Stage 01). | source-verified |
+| Reachable | Default opening state (`buildStartingState`) has `allowExternalLabor` true, contractor score 50, a real field and a seeded contractor market; a baling quote is immediately reachable. | source-verified |
+| Executed | `hire_contractor` → `bookContractor` for immediate and booked paths; Night settlement is called once per Night via `src/farmbench/engine/labor-system.ts#runNightDomainPasses`; `runTick` has no competing caller. | source-verified |
+| Effective | The service charges 1400–3500¢/acre (locked), records crew-days and a completed `bale_straw` marker, and does not create feed (Stage 02). | source-verified |
+| Observable | `buildObservation` exposes quotes, booking rows, windrows, external-labour flag and alerts; `get_machinery_status` / `get_contractor_market` / `get_shared_market` share the engine quote. | source-verified |
+| Recoverable | Every refusal in Stage 07 is a structured code with an enabling tool; `CONTRACTOR_UNAVAILABLE` is non-throwing at the tool boundary and reports a next week. | source-verified |
+| Settled | Ledger posts once, cancellation removes the item, NAV includes the cost and counts live bookings as obligations. | source-verified |
+| Repeatable | `(seed, 'contractors', yearIndex*365+week*7, rngPhaseCoordinate(yearIndex,'Morning',service,week))` reseeds both pool and share per year; booking IDs are high-watered over scheduled/notices/funds. | source-verified |
 
-## Trace
+## Source-derived economic bounds (not a profitability claim)
 
-### 1. Fixed-seed season reconciliation (analytical, no runtime)
+For baling: `baseRate = 1400¢/acre`, ceiling `= 3500¢/acre`.
 
-All figures are deltas against the same opening; no absolute cash is assumed. 40-acre field (`F-001`), `crewDays = 4`. Quote values for the fixed seed come from Stage 3's source-derived table (RNG formula recomputed; not runtime-probed).
+| Field | Cost at base | Cost at ceiling |
+|---|---|---|
+| 40 acres | 56,000¢ | 140,000¢ |
+| 100 acres | 140,000¢ | 350,000¢ |
 
-| Step | Cash | Booking liability | Feed/forage inventory | NAV change | Contractor standing |
-|---|---|---|---|---|---|
-| Immediate hire, week 0 @ 1,400 c/ac | -56,000 | 0 | 0 | -56,000 | +2 (50 -> 52) |
-| Immediate hire, week 24 @ 2,710 c/ac | -108,400 | 0 | 0 | -108,400 | +2 |
-| Book at week 21 @ 2,030 c/ac | 0 | +81,200 | 0 | -81,200 | 0 |
-| Honour at Night | -81,200 | -81,200 | 0 | 0 | +2 |
-| Cancel before Night | -20,300 | -81,200 | 0 | +60,900 | -3 |
-| Let it expire (same 25%) | -20,300 | -81,200 | 0 | +60,900 | -3 |
+A 40-acre alfalfa hay estimate from `baleForage` (base 18¢/kg, 6,000 kg/ha,
+0.85 yield recovery, `quality=1`):
+`40 ac / 2.47105 = 16.19 ha × 6,000 × 0.85 ≈ 82,554 kg × 18¢ ≈ 1,485,972¢`
+gross. The baling hire is therefore roughly 3.8%–9.4% of gross hay value at
+those assumptions (5.7%–14.1% on a 4,000 kg/ha cover mix). These are
+state-source arithmetic ranges only: the hire is recorded-only, so it has no
+value unless the farmer also runs the `manage_forage` path (or already owns a
+baler), and hay prices/yields depend on seed, weather, stand, quality, storage
+and storage loss.
 
-No row has a positive NAV delta, and no row creates feed. The hire's quote, locked cost and penalty all reconcile to `round(rate x acres)` and `round(locked x 0.25)`.
+## Invariants and persistence
 
-### 2. Economic derivation for any seed
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on the
+  Night close (or with `validate`), with `assertScheduledItems` in
+  `invariants-extra.ts` validating each `contractor_booking`:
+  - unique composite identity `(year, fieldId, id)`;
+  - positive integer `amountCents` and `quantity`;
+  - `productId` is a known `CONTRACTOR_SERVICE_IDS` member;
+  - `supplierId` references a real field.
+- `programsState.funds` entries must be finite non-negative numbers
+  (`invariants.ts` / `invariants-extra.ts`); the `hire_contractor_crew` marker
+  satisfies this.
+- `runTick` advances the clock once, the scheduled item/ledger/reputation/
+  marker survive the next tick and year boundary; `advancePhase` rolls
+  `yearIndex` without resetting the reputation graph.
+- Night cash deferral/forfeiture (the resolved C-05) is live: an unaffordable
+  booked baling hire defers up to 3 nights, then forfeits 25% and −3 standing.
+- No `assertStateInvariants` path was found that throws on a normal baling
+  hire; the only `RangeError` guards are on direct engine callers with invalid
+  crew-days/offer or zero capacity rate calculation, which the tool
+  pre-validates.
 
-- Direct return: revenue 0, inventory 0, field effect 0; cost C = rate x acres with rate in [1,400, 3,500] c/acre. Profit = -C < 0.
-- Only indirect benefit: +2 contractor standing. The allocation factor moves by 2/250 = 0.008 per 2 points, and the rate responds at most by `d(rate)/d(score) = 1400 * 3 * booked * (1 - physicalRemaining) / 250`. At the extreme booked = 1, physicalRemaining = 0.5 that is 8.4 c/acre per point (16.8 c/acre for 2 points); at 10% booked it is 1.5 c/acre per point (3 c/acre). Recovering a 56,000-cent hire therefore requires on the order of thousands of future contractor acres - far beyond one 365-day season - and the standing gain also has no NAV or score bucket of its own (`scoring.ts` values no reputation into NAV).
-- Cancelling after booking dominates honouring for a recorded-only service unless 5 standing points are worth 75% of the locked cost: honour costs +100% of C for +2, cancel costs 25% of C for -3. At 40 acres base, the 5-point swing is priced at 42,000 cents.
+## Guard-path summary (source, not runtime-probed)
 
-One seed cannot prove this, and neither can the 1,400-cent reference rate; the argument above is the source-derived reason it holds generally.
-
-### 3. Repeatability
-
-- The pool reseeds every week from `(seed, yearIndex, service, weekIndex)` and is stateless (`contractor-capacity.ts` lines 142-163), so a repeat read is identical and a later week is a fresh draw.
-- Standing persists across bookings and years and saturates at 100 (factor 1.2) or 0 (factor 0.8).
-- Quote history is **not persisted**: quotes are recomputed from the seed, score and bookings. Determinism, not storage, makes history reproducible. No state records a past quote.
-- A second booking in a later week works; the same-week immediate repeat sees the full pool again (BAL-09), and the 32-booking cap bounds retained windows.
-
-### 4. Guard paths
-
-| Guard | Source result |
+| Scenario | Source result |
 |---|---|
-| Peak starvation / 0% capacity | `bookContractor` returns `CONTRACTOR_UNAVAILABLE` with a hint; `contractorRate` throws a pure `RangeError` at exactly 0. Not hit on the fixed seed (tightest 16.13%). |
-| Wet swath | Not modelled by the hire; the owned forage path refuses severe moisture and prices wet bales (Stage 6). |
-| Wrong phase | `PHASE_NOT_ALLOWED` at Night (`dispatcher.ts` lines 1178-1191). |
-| Cancellation | 25% posted once, -3 standing, item removed, no phantom feed (Stage 7). |
-| Phantom feed after cancel | None: no forage writer on the path. |
-| Invariant crash | BAL-01 (land sale) and BAL-06 (booking-id reuse) are legal sequences that trip `assertStateInvariants`. |
+| Peak week 24 exhaustion | `CONTRACTOR_UNAVAILABLE` + next bookable week (if any) |
+| 0% remaining | `CONTRACTOR_UNAVAILABLE`; no cash/ledger |
+| Missing field | `UNKNOWN_FIELD` |
+| Wrong phase | `PHASE_NOT_ALLOWED` |
+| Below quote | `VALIDATION_ERROR` with `quotedRatePerAcre` |
+| External labour disabled | tool hidden + `EXTERNAL_LABOR_DISABLED` |
+| Wet swath | `PREREQUISITE`/`WET_BALING_COMBUSTION_RISK` in `baleForage`; no feed minted |
+| Cancellation | 25% penalty, −3 standing, no feed |
+| Cancel twice | `UNKNOWN_BOOKING`, no double debit |
+| Honoured booking | one ledger charge, +2 standing, no feed |
+| Settled booking drawdown | release bug CB-AUD-04 |
+| Rebooking across years | year-keyed pool; markers `year`-keyed |
 
-### 5. Invariants
+## Fixed-seed probe proposal (not executed)
 
-`assertStateInvariants` (`invariants.ts`) is the fail-fast gate at Night close: unique ids across notices, scheduled items and work orders (`1358-1444`), field references on work orders (`928-932`), cash equal to the ledger, and contractor booking shape (`invariants-extra.ts` lines 753-775). A baling booking made and settled within one tick passes these; the two sequences in BAL-01/BAL-06 do not.
+- Seed: `custom-baling-audit-2026`.
+- Ruleset: default.
+- Opening: `buildStartingState(catalog)`.
+- Horizon: 365 days / 1,460 ticks.
+- Probe steps: `get_machinery_status` → capture baling 8-week quotes;
+  `get_contractor_market` → cross-check; `hire_contractor` immediate on
+  `F-001` (baling) → assert ledger/cash/work-order/standing/marker, no hay
+  lot; `get_contractor_market` again → assert drawdown; book a future baling
+  window; advance to due Night and settle → assert one charge; repeat with a
+  cancel; assert 25% penalty and −3; repeat across year boundary and assert
+  pool reseeds.
+- This probe requires operator authorization; it was not run here.
 
-### 6. Terminal state
+## Technical support vs economic viability
 
-A 365-day baling-only season has no engine path that ends the run early (bankruptcy is possible only through the cash cost or unrelated systems), so it should reach day 365 and score; but the dispatcher-level run was not executed, so this is **not verified**. The committed CB tests exercise tool-level states only.
-
-## Findings
-
-All 17 findings; the ones specific to this stage are BAL-01, BAL-02, BAL-05, BAL-06, BAL-09.
-
-## Not re-probed
-
-No 365-day run, no tool dispatch and no test execution was performed. Profit figures are source-derived arithmetic on the published formulas; runtime success is not claimed.
+- **Technical support:** partially functional (source-verified). Core loop
+  exists; CB-AUD-01..05 are material defects/frictions; CB-AUD-06..09 are
+  localized drift.
+- **Economic viability:** **not established**. Neither the 1400¢ reference
+  rate, a single seed, nor source arithmetic proves profitability; the
+  recorded-only design means the cost is real without a production effect,
+  and the farmer still needs a curing/storage path to realise hay value.

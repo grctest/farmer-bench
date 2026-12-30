@@ -12,12 +12,57 @@ import type { EventState, FarmState } from './state/types.ts';
 // @lat: [[weather#Weather and climate#Work windows]]
 /** Smoke index band: values >= 55 restrict outdoor work. */
 export const SMOKE_RESTRICT_INDEX = 55;
+/** Smoke index at which bee flight starts to be curtailed. */
+export const SMOKE_MARGINAL_INDEX = 35;
+/**
+ * Calibrated baseline share of days with restricting smoke (>= 55). A flat
+ * 0–100 draw closed half the year; this band matches a realistic regional
+ * smoke season while the catalogued `wildfire_smoke` event supplies the acute
+ * 80-index episode.
+ */
+export const SMOKE_RESTRICTED_DAY_SHARE = 0.05;
+/** Calibrated baseline share of marginal smoke days (35–54). */
+export const SMOKE_MARGINAL_DAY_SHARE = 0.2;
 /** Probability of a lightning window on a warm summer day. */
 export const LIGHTNING_BASE_PROBABILITY = 0.06;
 /** Canonical rejection code for a closed spray or harvest window. */
 export const WORK_WINDOW_CLOSED = 'WORK_WINDOW_CLOSED';
 
-const WILDFIRE_SMOKE_WORK_INDEX = 80;
+/** Smoke index the catalogued wildfire-smoke event imposes on an active day. */
+export const WILDFIRE_SMOKE_WORK_INDEX = 80;
+
+/**
+ * Maps a uniform `weather.ops` draw to a calibrated smoke index. The same
+ * stream coordinate is preserved so replays stay stable; only the band
+ * boundaries change, keeping clean air common, marginal smoke occasional and
+ * restricted smoke rare.
+ */
+function calibratedSmokeIndex(draw: number): number {
+  const restrictedStart = 1 - SMOKE_RESTRICTED_DAY_SHARE;
+  const marginalStart = restrictedStart - SMOKE_MARGINAL_DAY_SHARE;
+  if (draw >= restrictedStart) {
+    return Math.min(
+      100,
+      SMOKE_RESTRICT_INDEX +
+        Math.round(
+          ((draw - restrictedStart) / SMOKE_RESTRICTED_DAY_SHARE) *
+            (100 - SMOKE_RESTRICT_INDEX),
+        ),
+    );
+  }
+  if (draw >= marginalStart) {
+    return (
+      SMOKE_MARGINAL_INDEX +
+      Math.round(
+        ((draw - marginalStart) / SMOKE_MARGINAL_DAY_SHARE) *
+          (SMOKE_RESTRICT_INDEX - SMOKE_MARGINAL_INDEX - 1),
+      )
+    );
+  }
+  return Math.round(
+    (Math.max(0, draw) / marginalStart) * (SMOKE_MARGINAL_INDEX - 1),
+  );
+}
 
 /** Optional assessment inputs for spray trafficability and event smoke. */
 export interface WorkWindowOptions {
@@ -88,6 +133,18 @@ export interface WindowAssessment {
   readonly code: string;
   /** Tool that an agent can call to resolve or re-check this verdict. */
   readonly enablingTool: string;
+  /** Hours an outdoor crew must wait after a lightning window closes work. */
+  readonly restartDelayHours: number;
+  /**
+   * Named cause when the trafficability leg blocks work, so a flood refusal
+   * does not point the agent at `install_tile`.
+   */
+  readonly blockingCause?: 'flood' | 'trafficability';
+}
+
+/** Lightning window probability for one calendar day (summer-weighted). */
+export function lightningWindowProbabilityForDay(day: number): number {
+  return LIGHTNING_BASE_PROBABILITY * (day >= 120 && day <= 260 ? 2 : 0.4);
 }
 
 /** Derives one day's flags from seed, year and calendar on `weather.ops`. */
@@ -104,7 +161,7 @@ export function workWindowForDay(
   );
   const smoke = uniform(seed, 'weather.ops', day, coordinate, 0);
   const lightning = bernoulli(
-    LIGHTNING_BASE_PROBABILITY * (day >= 120 && day <= 260 ? 2 : 0.4),
+    lightningWindowProbabilityForDay(day),
     seed,
     'weather.ops',
     day,
@@ -114,7 +171,7 @@ export function workWindowForDay(
   return {
     yearIndex,
     day,
-    smokeIndex: Math.round(smoke * 100),
+    smokeIndex: calibratedSmokeIndex(smoke),
     lightningWindow: lightning,
     restartDelayHours: lightning ? 2 : 0,
   };
@@ -157,7 +214,6 @@ export function advanceWorkWindowNight(
     clock.day >= DAYS_PER_CROP_YEAR
       ? { yearIndex: clock.yearIndex + 1, day: 1 }
       : { yearIndex: clock.yearIndex, day: clock.day + 1 };
-  const previous = state.extendedSystems.workWindow.today;
   const today = workWindowForDay(seed, upcoming.yearIndex, upcoming.day);
   const resolvedOptions = resolveWorkWindowOptions(
     options,
@@ -173,7 +229,7 @@ export function advanceWorkWindowNight(
   const cachedToday = smokeActive
     ? {
         ...today,
-        smokeIndex: Math.max(today.smokeIndex, previous.smokeIndex),
+        smokeIndex: Math.max(today.smokeIndex, WILDFIRE_SMOKE_WORK_INDEX),
       }
     : today;
   return {
@@ -197,15 +253,18 @@ export function assessWorkWindow(
     options,
     positionalCompletedTick,
   );
-  const sprayTrafficable = resolvedOptions.sprayTrafficable ?? true;
-  const activeEvents = resolvedOptions.activeEvents;
-  const completedTick = resolvedOptions.completedTick;
-  const eventSmoke =
-    activeEvents !== undefined &&
-    completedTick !== undefined &&
-    isEventActive(activeEvents, 'wildfire_smoke', completedTick)
-      ? WILDFIRE_SMOKE_WORK_INDEX
-      : 0;
+  const sprayTrafficable = resolvedOptions.sprayTrafficable ?? trafficable;
+  const activeEvents = resolvedOptions.activeEvents ?? state.events ?? [];
+  const completedTick =
+    resolvedOptions.completedTick ?? state.clock?.ticks ?? 0;
+  const restartDelayHours = today?.restartDelayHours ?? 0;
+  const eventSmoke = isEventActive(
+    activeEvents,
+    'wildfire_smoke',
+    completedTick,
+  )
+    ? WILDFIRE_SMOKE_WORK_INDEX
+    : 0;
   const smoke =
     eventSmoke === 0
       ? (today?.smokeIndex ?? 0)
@@ -214,10 +273,21 @@ export function assessWorkWindow(
   const smokeStatus: WindowAssessment['status'] =
     smoke >= SMOKE_RESTRICT_INDEX
       ? 'closed'
-      : smoke >= 35
+      : smoke >= SMOKE_MARGINAL_INDEX
         ? 'marginal'
         : 'open';
-  const smokeReasons = smoke >= 35 ? [`smoke:${smoke}`] : [];
+  const smokeReasons = smoke >= SMOKE_MARGINAL_INDEX ? [`smoke:${smoke}`] : [];
+  const floodActive = isEventActive(activeEvents, 'flood', completedTick);
+  const trafficBlockingCause = (
+    blocked: boolean,
+  ): 'flood' | 'trafficability' | undefined =>
+    blocked ? (floodActive ? 'flood' : 'trafficability') : undefined;
+  const trafficEnablingTool = (blocked: boolean): string =>
+    !blocked
+      ? 'manage_work_windows'
+      : floodActive
+        ? 'respond_to_incident'
+        : 'install_tile';
   const sprayCode = lightning
     ? 'LIGHTNING_WINDOW'
     : !sprayTrafficable
@@ -245,8 +315,12 @@ export function assessWorkWindow(
       ...smokeReasons,
     ],
     code: sprayCode,
-    enablingTool:
-      sprayCode === 'TRAFFICABILITY' ? 'install_tile' : 'manage_work_windows',
+    enablingTool: trafficEnablingTool(sprayCode === 'TRAFFICABILITY'),
+    restartDelayHours,
+    ...(() => {
+      const cause = trafficBlockingCause(sprayCode === 'TRAFFICABILITY');
+      return cause === undefined ? {} : { blockingCause: cause };
+    })(),
   };
   const harvestCode = lightning
     ? 'LIGHTNING_WINDOW'
@@ -270,10 +344,12 @@ export function assessWorkWindow(
         ...smokeReasons,
       ],
       code: harvestCode,
-      enablingTool:
-        harvestCode === 'TRAFFICABILITY'
-          ? 'install_tile'
-          : 'manage_work_windows',
+      enablingTool: trafficEnablingTool(harvestCode === 'TRAFFICABILITY'),
+      restartDelayHours,
+      ...(() => {
+        const cause = trafficBlockingCause(harvestCode === 'TRAFFICABILITY');
+        return cause === undefined ? {} : { blockingCause: cause };
+      })(),
     },
     outdoor: {
       status:
@@ -288,10 +364,12 @@ export function assessWorkWindow(
         ...smokeReasons,
       ],
       code: outdoorCode,
-      enablingTool:
-        outdoorCode === 'TRAFFICABILITY'
-          ? 'install_tile'
-          : 'manage_work_windows',
+      enablingTool: trafficEnablingTool(outdoorCode === 'TRAFFICABILITY'),
+      restartDelayHours,
+      ...(() => {
+        const cause = trafficBlockingCause(outdoorCode === 'TRAFFICABILITY');
+        return cause === undefined ? {} : { blockingCause: cause };
+      })(),
     },
   };
 }
@@ -360,6 +438,27 @@ export interface WorkWindowObservation {
   readonly restartDelayHours: number;
 }
 
+/**
+ * Effective smoke index for readouts: the cached seam value overlaid with an
+ * active `wildfire_smoke` event. Returns null when the seam is absent so a
+ * fresh session can distinguish an unenabled seam from clean air.
+ */
+export function effectiveWorkWindowSmokeIndex(
+  state: FarmState,
+  completedTick = state.clock.ticks,
+): number | null {
+  const cached = state.extendedSystems?.workWindow?.today;
+  if (cached === undefined) return null;
+  const eventSmoke = isEventActive(
+    state.events,
+    'wildfire_smoke',
+    completedTick,
+  )
+    ? WILDFIRE_SMOKE_WORK_INDEX
+    : 0;
+  return Math.max(cached.smokeIndex, eventSmoke);
+}
+
 /** Reads smoke/lightning from the cached seam, neutral when it is absent. */
 export function observedWorkWindow(state: FarmState): WorkWindowObservation {
   const today = state.extendedSystems?.workWindow?.today;
@@ -380,6 +479,7 @@ export function workWindowAlerts(state: FarmState): readonly {
 }[] {
   const today = state.extendedSystems?.workWindow?.today;
   if (today === undefined) return [];
+  const smokeIndex = effectiveWorkWindowSmokeIndex(state) ?? today.smokeIndex;
   const alerts: {
     id: string;
     kind: 'event';
@@ -387,12 +487,20 @@ export function workWindowAlerts(state: FarmState): readonly {
     severity: 'low' | 'medium' | 'high';
     enablingTool: string;
   }[] = [];
-  if (today.smokeIndex >= SMOKE_RESTRICT_INDEX) {
+  if (smokeIndex >= SMOKE_RESTRICT_INDEX) {
     alerts.push({
       id: 'workwindow:smoke',
       kind: 'event',
-      message: `Air quality index ${today.smokeIndex} restricts outdoor work`,
+      message: `Air quality index ${smokeIndex} restricts outdoor work`,
       severity: 'high',
+      enablingTool: 'manage_work_windows',
+    });
+  } else if (smokeIndex >= SMOKE_MARGINAL_INDEX) {
+    alerts.push({
+      id: 'workwindow:smoke_advisory',
+      kind: 'event',
+      message: `Air quality index ${smokeIndex} is marginal for outdoor work`,
+      severity: 'low',
       enablingTool: 'manage_work_windows',
     });
   }

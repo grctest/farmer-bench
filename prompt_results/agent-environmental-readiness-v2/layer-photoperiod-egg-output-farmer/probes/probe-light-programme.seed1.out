@@ -1,0 +1,205 @@
+{
+  "seed": "1",
+  "setLight16": {
+    "code": "OK",
+    "data": {
+      "id": "BATCH-H-001-0-1-SEED",
+      "hours": 16,
+      "batchesUpdated": 1
+    },
+    "persisted": [
+      16
+    ],
+    "cashDeltaCents": 0,
+    "lightCostCents": 0
+  },
+  "bounds": {
+    "hours8": {
+      "code": "OK",
+      "persisted": [
+        8
+      ]
+    },
+    "hours18": {
+      "code": "OK",
+      "persisted": [
+        18
+      ]
+    },
+    "hours7": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "herdId": "H-001",
+        "hours": 7
+      },
+      "persisted": [
+        18
+      ]
+    },
+    "hours19": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "herdId": "H-001",
+        "hours": 19
+      },
+      "persisted": [
+        18
+      ]
+    },
+    "missingHours": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "manage_poultry",
+        "issues": [
+          {
+            "path": "/action",
+            "message": "must be equal to constant"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'herd_id'"
+          },
+          {
+            "path": "/action",
+            "message": "must be equal to constant"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'eggs'"
+          },
+          {
+            "path": "/action",
+            "message": "must be equal to constant"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'herd_id'"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'eggs'"
+          },
+          {
+            "path": "/action",
+            "message": "must be equal to constant"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'batchId'"
+          },
+          {
+            "path": "/action",
+            "message": "must be equal to constant"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'batch_id'"
+          },
+          {
+            "path": "/action",
+            "message": "must be equal to constant"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'herd_id'"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'batchId'"
+          },
+          {
+            "path": "/action",
+            "message": "must be equal to constant"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'herd_id'"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'batch_id'"
+          },
+          {
+            "path": "/action",
+            "message": "must be equal to constant"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'hours'"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'herd_id'"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'hours'"
+          },
+          {
+            "path": "/action",
+            "message": "must be equal to constant"
+          },
+          {
+            "path": "",
+            "message": "must have required property 'herd_id'"
+          },
+          {
+            "path": "/action",
+            "message": "must be equal to constant"
+          },
+          {
+            "path": "/action",
+            "message": "must be equal to constant"
+          },
+          {
+            "path": "",
+            "message": "must match a schema in anyOf"
+          }
+        ]
+      }
+    },
+    "unknownHerd": {
+      "code": "NOT_FOUND",
+      "data": {
+        "herdId": "H-NOPE",
+        "hours": 14
+      }
+    }
+  },
+  "multiBatch": {
+    "batchCount": 2,
+    "setAll": {
+      "code": "OK",
+      "data": {
+        "id": "BATCH-H-001-0-1-SEED",
+        "hours": 15,
+        "batchesUpdated": 2
+      },
+      "persisted": [
+        15,
+        15
+      ]
+    },
+    "setOne": {
+      "code": "OK",
+      "data": {
+        "id": "BATCH-H-001-0-1-1",
+        "hours": 10,
+        "batchesUpdated": 1
+      },
+      "persisted": [
+        15,
+        10
+      ]
+    }
+  },
+  "broilerGated": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "herdId": "H-BROILER-LIGHT",
+      "speciesId": "broiler",
+      "reason": "light and molt are layer programs",
+      "enablingTool": "manage_poultry action=status"
+    }
+  }
+}

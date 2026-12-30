@@ -1,99 +1,122 @@
 # Findings and fixes
 
-Severity-ranked. Every finding cites a file/symbol pair with its live-caller chain or a
-committed artifact. No fixed-seed dispatcher probe was run for this audit (operator
-compute constraint); that absence is itself recorded under F-58-06.
+Re-derived 2026-12-30 from the current tree with fixed-seed (`--seed 1`)
+dispatcher probes. Evidence classes: `runtime-probed`, `source-verified`,
+`blocked`.
 
-## F-58-01 (High) — RFV testing can only lower the settled quote
+## F-1 (High) — `sell_bulk_lot` sells hay at a flat catalog price and bypasses RFV
 
-**Where:** `src/farmbench/engine/forage.ts:911-913` (`baseRfv = lot.qualityPct ?? 80` +
-±8 noise), `:1344` (`qualityPct` capped at 100), `:522`/`:583-594` (bale quality from
-stand × base quality), versus `src/farmbench/tools/registry/markets.ts:802` (untested
-defaults to `rfv = 100`) and `:816-823` (quote × clamp(rfv/100, 0.6, 1.2)).
+- **Where:** `src/farmbench/tools/registry/manure.ts#sellBulkLot` (tool
+  `sell_bulk_lot`, line 957); `src/farmbench/engine/diversified-enterprises.ts#byproductSaleGate`
+  returns `sellable: true` for `hay`/`silage`.
+- **Live-caller chain:** `sell_bulk_lot` → `sellBulkLot` → `postLedgerEntry`
+  (`cash`/`other_income`). `byproductSaleGate(lot.productId)` allows hay.
+- **Observed (seed 1):** 100 kg of hay sold via `sell_bulk_lot` for 1800¢
+  (18¢/kg) while `sell_forage` paid 11–12¢/kg for the same lots; the provenance
+  `FORAGE-LOT-A-HAY.quantityKg` stayed 1000 after the bulk sale.
+- **Impact:** an agent that wants the best hay price skips RFV testing and
+  `sell_forage` entirely; the RFV mechanic is bypassable, and the provenance
+  lot / storage occupancy goes stale.
+- **Fix:** in `sellBulkLot`, reject `hay`/`silage` (return the `sell_forage`
+  enabling tool), or route the sale through `sellSpotLot`
+  (`src/farmbench/engine/markets.ts`) so RFV, storage spoilage and provenance
+  sync apply. If allowed, debit the forage provenance lot via the same
+  `forage.lots.map` sync used by `sellSpotLot`.
 
-**Live chain:** `manage_forage` test → `testForageLot` →
-`advanceForageNight` resolves `rfv` → `applyForageTestResult` revalues the lot →
-`sell_forage` multiplies the quote by the same factor.
+## F-2 (High) — RFV is never surfaced in the observation
 
-**Impact:** a lab test costs 4,500c and, for any lot of quality ≤ 100, moves the factor
-from 1.0 to ≤ 1.0. Testing good hay is strictly worse than not testing it.
+- **Where:** `src/farmbench/engine/observe.ts#buildObservation` /
+  `SaleableLotObservation` (no `rfv` field), `v6ObservationViews` forage block
+  (`lots` omits `testedRfv`), `src/farmbench/engine/forage.ts#advanceForageNight`
+  (`tests.filter(t => t.rfv === undefined)` deletes resolved tests).
+- **Observed (seed 1):** after a test resolved, `observation.v6.forage.tests`
+  was `[]`; `v6.forage.lots` only showed `valueCentsPerKg` 12 → 11; the hay
+  `sales.saleableLots` row had no RFV field.
+- **Fix:** add `testedRfv` to `SaleableLotObservation` and the `v6.forage.lots`
+  mapper in `observe.ts`; keep the latest resolved test on the lot (or only
+  prune async-pending tests) so the RFV number remains readable.
 
-**Fix:** publish an RFV curve centred so good hay tests above 100 (premium alfalfa ~150),
-or default untested lots to the low end of the curve (80). Name the curve constant and add
-a calibration band.
+## F-3 (High) — observation hay quote disagrees with the settled price
 
-## F-58-02 (High) — the sales observation is pruned to `undefined`
+- **Where:** `src/farmbench/engine/observe-views.ts` saleableLots mapping:
+  `netQuoteCentsPerUnit = basePrice × (1-grade) × standing` uses the raw market
+  base (18¢/kg) and ignores the lot book-value cap / RFV.
+- **Observed (seed 1):** hay row `basePriceCentsPerUnit: 18`,
+  `netQuoteCentsPerUnit: 18`, `spotQuoteCentsPerUnit: 12`; `sell_forage` paid 12
+  (or 11 after RFV). The agent sees 18 when the engine pays 11–12.
+- **Fix:** quote hay rows via `spotQuoteForLot` and publish that as the
+  authoritative `netQuoteCentsPerUnit`, or hide `netQuoteCentsPerUnit` for
+  forage rows and use `spotQuoteCentsPerUnit`.
 
-**Where:** `src/farmbench/engine/observe-views-slices.ts:48` (`SALES_SLICE_CHAR_BUDGET = 900`),
-`:51-69` (`SALES_SLICE_PRUNE_ORDER`, `saleableLots` seventh), `:85-92` (`boundSalesSlices`
-deletes whole slices until the JSON fits), called from
-`src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`.
+## F-4 (Medium) — hay saleable lot is crowded out of the 4-row slice
 
-**Impact:** the agent cannot see saleable hay lots, their tested RFV, buyer terms or the
-forage sale tool before selling; the first thing that fits is whatever survives the prune.
+- **Where:** `src/farmbench/engine/observe-views-slices.ts` `SALES_SLICE_LIMIT = 4`;
+  `observe-views.ts` sorts inventory by id and slices before mapping.
+- **Observed (seed 1):** with the default `L-001..L-004` inventory plus
+  `L-HAY-*`, the hay rows were dropped entirely (0 hay rows); renaming to
+  `A-HAY` made one appear. Even then the slice-char budget trimmed 4 hay rows
+  down to 1.
+- **Fix:** sort the saleable slice by descending lot value (or keep at least one
+  row per `enablingTool`) and ensure range/slice limits don't silently remove
+  the only forage lot.
 
-**Fix:** reserve a minimum for `saleableLots` (e.g. 300 chars for one row) in the prune
-order, or split the projection per domain with per-domain budgets.
+## F-5 (Medium) — `sell_forage_byproduct` opportunity is never rendered
 
-## F-58-03 (Medium) — the committed persona lens is a hay book-value proxy
+- **Where:** `src/farmbench/engine/observe.ts#selectObservedOpportunities`
+  reserves only `PERSONA_CRITICAL_OPPORTUNITY_SLOTS = 1` slot for all
+  persona-critical ids; `sell_cull` wins the slot.
+- **Observed (seed 1):** observation `opportunities` never contained
+  `sell_forage_byproduct`, even with a hay lot present (availability report says
+  `available: true`). Its label also promises a seed sale (`sell_forage` rejects
+  seed, see F-6).
+- **Fix:** raise `PERSONA_CRITICAL_OPPORTUNITY_SLOTS` or order critical ids by
+  relevance; remove seed from the `sell_forage_byproduct` availability condition
+  in `profit-opportunities.ts`.
 
-**Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts:668-707` (`saleLens`),
-`:704-706` (prices **corn**, not hay), `:1514-1523` (lens 58, product `hay`);
-`docs/reference/scripted-year-baseline.json:1421-1427` (`deltaCents: 55910`, seed 3,
-`pass: true`).
+## F-6 (Medium) — the RFV test cannot pay for itself
 
-**Impact:** the lens never tests RFV, seed or byproduct sale; it would pass even if those
-paths were removed.
+- **Where:** `src/farmbench/engine/forage.ts` `FORAGE_TEST_COST_CENTS = 4_500`;
+  qualityPct is invariant-bound to ≤ 100 (`invariants-extra.ts`), so the RFV
+  factor is bounded by ~1.08 and a 1¢/kg round-trip.
+- **Observed (seed 1):** a quality-100 lot tested RFV 97 → 12¢/kg (no change);
+  a quality-95 lot tested RFV 92 → 11¢/kg (a *loss*). Cost 4,500¢ vs ±~1,000¢
+  per 1,000 kg lot.
+- **Fix:** calibrate `FORAGE_TEST_COST_CENTS` down, or widen the RFV band /
+  round the revalued lot to sub-cent precision, so a verified high-RFV lot
+  outweighs the test.
 
-**Fix:** replace with a scripted scenario that cuts, bales, tests and sells hay, and sells
-one straw lot, asserting per-step cash and inventory deltas.
+## F-7 (Medium, blocker) — full 365-day season probe is too slow to sample
 
-## F-58-04 (Medium) — the straw-income once guard is unarmed
+- **Where:** `src/farmbench/runner/phase-advance.ts` (`end_phase wake_in_days`).
+- **Observed (seed 1):** one `wake_in_days: 5` sleep took 29.8 s (≈6 s/day);
+  a full year would be ≈36 min.
+- **Fix/next step:** an out-of-band season run, or a headless fast-forward that
+  returns terminal NAV without a 365-day interactive loop.
 
-**Where:** `src/farmbench/engine/market-sale-paths.ts:249-257` (helpers with no callers),
-`:642` (inline guard reading `incomePostedStamp === STRAW_INCOME_POST_KEY`); all minters
-write `null` (`crop-completion-harvest.ts:582`, `crop-operations.ts:2342`,
-`crop-zone-commit.ts:1200`).
+## F-8 (Medium) — `sellLivestockProduct` has no byproduct sale path
 
-**Impact:** the guard can never be true, so double-income suppression is dead by
-construction; the dead helpers also mislead readers into thinking it is enforced.
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`
+  checks `isMappedLivestockProduct` (line 548) and rejects `manure` with
+  `INVALID_SALE`; `NON_ANIMAL_LIVESTOCK_PRODUCTS` only whitelists
+  `honey_extracted`.
+- **Observed (seed 1):** `sell_product {product: 'manure', qty: 10}` →
+  `INVALID_SALE "catalogued livestock product has no source species mapping"`.
+  The only live byproduct outlet is `sell_bulk_lot`.
+- **Fix:** document/surface `sell_bulk_lot` as the byproduct outlet (add it to
+  the observation) or add `manure` to `NON_ANIMAL_LIVESTOCK_PRODUCTS` with a kg
+  quantity path.
 
-**Fix:** stamp the key when straw income posts, or delete the constant, helpers and guard.
+## F-9 (Low) — `sell_forage` not advertised; enabling tool says `sell_spot`
 
-## F-58-05 (Low) — `sell_forage` silently picks the first matching lot
+- **Where:** `observe-views.ts` sets `enablingTool: 'sell_spot'` for saleable
+  lots regardless of product; `sell_spot` does work for hay in phase E.
+- **Fix:** for `hay`/`silage` rows advertise `sell_forage` (or both).
 
-**Where:** `src/farmbench/tools/registry/markets.ts:732-737`.
+## Notes
 
-**Impact:** with several hay lots an agent gets no ranking or listing and can sell the
-wrong lot by omitting `lotId`.
+- Every prompt anchor resolves in the current tree (§ verification.md).
+- No dead/zero-caller symbol found for the four cited anchors:
+  `FORAGE_STORAGE` (22 occurrences), `sellLivestockProduct` (9),
+  `seedOrderDepositCents` (2: decl + `input-market.ts:1010`), `buildObservation` (34).
+- `prior/` and `probes/` were left untouched.
 
-**Fix:** when `lotId` is omitted, return the ranked candidate list instead of selling the
-first match.
-
-## F-58-06 (Low) — no fixed-seed season evidence for this lens
-
-**Where:** committed artifacts above; the project's tick cost (seconds per phase) makes a
-365-day replay hours long, and the operator forbade it for compute reasons.
-
-**Impact:** every season-level claim in this report is source-verified, not
-runtime-probed.
-
-**Fix:** add a short scripted sales-mechanic scenario (like `scripted.ts`'s hay step) that
-covers the RFV test resolution and one bulk byproduct sale, so the evidence is cheap.
-
-## F-58-07 (Low) — the seed refusal names only the buy path
-
-**Where:** `src/farmbench/engine/diversified-enterprises.ts:303-309`
-(`NOT_SELLABLE`, enabling `order_input`).
-
-**Impact:** an agent holding seed is told to buy more, not to plant it.
-
-**Fix:** name the planting work order as the use path in the refusal data.
-
-## Passes worth recording
-
-- `FORAGE_STORAGE`/capacity is live and enforced (stage 2).
-- `sell_forage` rejects caller price marks and settles the engine quote (stage 4).
-- Seed has no sale path by design, and the 10% deposit is a cost, not a phantom
-  receivable (stages 5, 7).
-- Digestate is correctly unsellable and routed to `apply_digestate` (stage 6).

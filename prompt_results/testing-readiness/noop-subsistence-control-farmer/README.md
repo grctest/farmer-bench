@@ -1,54 +1,47 @@
-# No-op / subsistence control farmer - testing-readiness record
+# Testing prompt: The no-op / subsistence control farmer
 
-Prompt: `prompts/testing_prompts/10-noop-subsistence-control-farmer.md`.
+Audit report for `prompts/testing_prompts/10-noop-subsistence-control-farmer.md`, re-derived from current `src/` and `lat.md/` on 2026-12-28 with fixed-seed runtime probes.
 
-## Scenario
+## Verdict
 
-- Fixed seed `1`; the agent performs no farming actions - only phase/day
-  advance, reflection and sleep.
-- Two forms: `farmbench run --seed 1` (default `noop_loop` driver) and a manual
-  public-tool no-op session.
-- Evidence labels: **runtime-probed** (smoke, a 2-day dispatcher session, a
-  2-day sleep, this session on Bun 1.4.5), **source-verified** (`file:symbol`),
-  **committed-artifact** (`tests/golden/canary-hashes.ts`),
-  **historical** (prior report as a lead only).
-- A full 365-day no-op run was attempted but did not complete within this
-  environment's time/resource budget (it was still running after ~23 CPU
-  minutes, and the environment later crashed). It is **not** re-probed here;
-  see verification.md.
+**Verified with defects.** The phase clock, canonical tick order, invariant gate, Night settlement wiring, dual-basis scoring and bankruptcy authority all work on the exercised path. The current no-op control does **not** reproduce the committed seed-1 floor: a 365-day fixed-seed no-op probe stops on bankruptcy at day 327 (`persistent_negative_cash`), while the committed fixtures still claim `completed` and a 35,110,638-cent opening NAV. The no-op path also does not persist or archive its run, and its result envelope omits terminal metadata.
 
-## Documents
+- Source support: every cited source symbol and `lat.md` section resolves in the current tree.
+- Runtime support: seed-1 fixed-seed probes were run without a live model provider. Full default-grid (1 m) CLI run was started but not completed in the audit window because the 1 m grid makes one 365-day no-op take hours; the full-season mechanics were exercised through the public tools with an effective 10 m `gridRef`, and the first 10 days matched the 1 m run exactly on cash, debt, postings and NAV.
+- Economic result: the current no-op is **not** an accidentally profitable floor. On the full mechanical probe it lost 17,935,803 cents and terminated bankrupt on the forced-liquidation basis (4,249,496 cents against a 22,178,500-cent opening score). The committed baseline numbers are stale relative to current code.
 
-| Document | Covers |
-|---|---|
-| [phase-clock-and-night.md](phase-clock-and-night.md) | phase clock, tick order, Night settlement, upkeep debt, reflection/sleep |
-| [score-floor-and-bankruptcy.md](score-floor-and-bankruptcy.md) | bankruptcy, dual-basis score, band, persistence, idle observation |
-| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact file/symbol fixes |
-| [verification.md](verification.md) | probes run, evidence, what was not run |
+## Evidence summary
 
-## Overall verdict
+| Control area | Evidence class | Result |
+|---|---|---|
+| Phase clock and tick order | `runtime-probed`, `source-verified` | 4 phases/day committed; 1,304 ticks over 326 full days; no drift once 2-tick evening→night→morning cascade is accounted for |
+| Tick order and invariants | `runtime-probed`, `source-verified` | Canonical set/order enforced; full invariant hub runs at Night close; no invariant failure |
+| Night settlement | `runtime-probed` | Upkeep reserve, lease rent, coop bedding, manure handling and mortality posted once per night; 0 duplicate once keys over 1,304 ticks |
+| Upkeep debt | `runtime-probed` | `defer_upkeep` accrues debt points and daily accrual; observation `v6.upkeep` misclassifies deferred items (finding UPK-01); published haircut is observation-only (finding UPK-02) |
+| Bankruptcy | `runtime-probed` | `persistent_negative_cash` at day 327; dispatcher `BANKRUPT`, snapshot forced basis, score `bankrupt` and `get_insolvency_status` agree |
+| Score floor | `runtime-probed`, `committed-artifact` | Opening 22,178,500; terminal holding 6,676,246; forced 4,249,496; profit -17,935,803; committed floor 12,083,605 (stale) |
+| Persistence | `runtime-probed` | Wired no-op session commits snapshots 0..4 at ticks 0..4 with phases morning/afternoon/evening/night/morning; manifest and archive verify true |
+| Idle observation | `runtime-probed` | 8 opportunities, 18 alerts at day 1 and 34 alerts at termination; `crewHint` present |
 
-**Guarded as a control, with a provisional band.** The no-op path advances
-through the same `runTick` choke point as any run: sixteen canonical systems in
-fixed order, exact system-set assertion, cheap summary invariants every tick and
-the full invariant hub on Night close. After Night a reflection window opens
-automatically and `end_phase` is refused until `end_day` closes it - the driver
-encodes exactly that. Night obligations settle even with no actions: over two
-days on seed 1 cash fell from 10,000,000c to 9,857,814c and NAV profit was
--103,254c on the holding basis. Bankruptcy was still null, and the score kept
-the dual basis.
+## Report contents
 
-The score "floor" is not strict: the published no-op band is 0.5-1.5x opening
-NAV (`provisional-interim`), so a do-nothing year is allowed to end positive.
-The CLI no-op result also publishes only holding NAV, not the dual-basis score
-or bankruptcy reason, and the no-op CLI path does not persist a run store or
-archive.
+- [01-phase-clock-and-tick-order.md](01-phase-clock-and-tick-order.md) — four-phase clock, tick set/order and invariants
+- [02-night-settlement.md](02-night-settlement.md) — ordered Night passes and once-only posting
+- [03-upkeep-debt.md](03-upkeep-debt.md) — deferred upkeep, accrual, haircut and observation gap
+- [04-bankruptcy-terminal.md](04-bankruptcy-terminal.md) — terminal state and reason consistency
+- [05-score-floor.md](05-score-floor.md) — dual-basis NAV, committed baseline drift and no-op band
+- [06-persistence.md](06-persistence.md) — snapshots, run store, manifest and archive
+- [07-idle-observation.md](07-idle-observation.md) — actionable idle observations and `crewHint`
+- [phase-clock-and-night.md](phase-clock-and-night.md) — combined phase/Night summary
+- [score-floor-and-bankruptcy.md](score-floor-and-bankruptcy.md) — combined score/bankruptcy summary
+- [verification.md](verification.md) — probe commands, inputs, recorded gates and codes
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with file/symbol fixes
 
-## Technical vs economic result
+## Method
 
-- Technical: phase ticking, system order, Night settlement and invariants are
-  shared with active runs and held on every probed tick; reflection and sleep
-  behave as coded.
-- Economic: the control is loss-making in the short probe (Night obligations
-  exceed any no-action income), but the band does not assert that for a full
-  year. The no-op is a determinism/floor reference, not a profitability claim.
+- Fixed seed `1`; no live model provider.
+- Evidence classes: `runtime-probed` for executed engine/tool paths, `source-verified` for paths read in current source, `committed-artifact` for the checked-in baselines.
+- `bun /tmp/noop-manual-probe.ts --days=365 --grid=10` exercised the public tool surface (`end_phase`, `end_day`, `reflect`) through `createSession`/`invokeTool`. The 10 m `gridRef` was a probe-only acceleration; the 10-day 1 m and 10 m runs produced identical cash, debt, postings and NAV.
+- `bun /tmp/noop-manual-probe.ts --days=10` (1 m) confirmed the default prefix; `bun /tmp/noop-extra-probes.ts`-style probes covered upkeep, bankruptcy, and persistence outside the repo.
+- Docs read for intent: all non-test files in `lat.md/` (especially `simulation.md`, `finance-night.md`, `finance.md`, `machinery-labor.md`, `scoring.md`, `runner-scripts.md`, `validity.md`, `tools.md`, `observe.md`-backed `tools.md#Observations`) plus `README.md`.
+

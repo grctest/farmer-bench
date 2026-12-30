@@ -1,0 +1,20 @@
+{
+  "fieldId": "F-001",
+  "tick1": {
+    "deltaKind": "grid-chunk-delta-v1",
+    "gridChunks": 52,
+    "totalChunks": 52,
+    "dirtyChunkIdsSorted": true,
+    "deterministicWithinRun": true,
+    "deterministicAcrossReplay": true,
+    "decodeMatchesLive": true,
+    "layerDeltaCount": 18,
+    "layersSortedByName": false,
+    "deltaChecksum": "0b31889d"
+  },
+  "nightClose": {
+    "tick": 4,
+    "gridChunks": 0,
+    "chunkLensTotal": 0
+  }
+}

@@ -1,32 +1,60 @@
-# Stage 11 — Interaction with the crop and enterprise served
+# 11 — Interaction with the crop and enterprise served
 
-**Stage verdict: Partially functional** (the cut books grade, bunch lot, cut labour and field history through a live completion path; observation omits bloom-window dates, rain risk and per-cut labour hours — FC-OBS-FLOWER).
+## Verdict for this stage
+
+**Partially functional.** The cut books a graded stem lot through the shared
+settlement and cooler gates; the primary observation does not publish the bloom
+window / per-cut labour / next enabling tool (FC-F6).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| `applyCropWorkOrderCompletion` books the cut | source-verified | `crop-completion.ts#applyCropWorkOrderCompletion` (1738) routes `harvest_crop` to `applyHarvestCompletion`; `crop-completion-harvest.ts:637–646` routes flower ids to `applyFlowerHarvestCompletion` |
-| Grade and stem-lot creation are real | source-verified | `applyFlowerHarvestCompletion` 1446–1571 builds `harvestQualityOverlay`, grade, `valueCentsPerUnit`, `harvestToInventory` lot `FL-<order.id>` with `FLOWER_HANDLING_CLASS`, bunch unit, storageQuality |
-| Per-cut labour and cooler availability gate the cut | source-verified | `flowerCoolingGate` (1459) and `postFlowerCutLabour` (1497) before any lot mint; refusal returns a notice and leaves the stand intact |
-| Field history / cut counter persist across cuts and year boundary | source-verified | `applyFlowerHarvestCompletion` 1613–1644 resets stand to `planted` for a non-final cut or writes history at final cut; `advanceFieldCrop` renews the cycle at day-365 night (1880–1895) |
-| Cooler capacity and enterprise budget disclosed | source-verified | `flower-enterprise.ts#flowerEnterpriseBudget`, `#flowerEnterpriseObservation`; `observe.ts:4358–4365` publishes it; `observe-alerts.ts#flowerCoolerAlerts` |
-| Observation reports bloom window, rain risk, per-cut labour, next enabling tool | partially source-verified | `observe-views.ts:3395–3412` reports `flowerCutting {cutsThisYear, expectedCutsPerYear, gddToNextCut, enablingTool:'harvest_field'}`; bloom-window dates, rain risk and per-cut labour hours are not in that view (FC-OBS-FLOWER) |
-| Grade effect survives `runTick` into sale settlement | source-verified | grade stored on `lot.grade`/`lot.storageQuality`; `markets.ts` flower unit map (308–309) and `sellSpotLot` unit gate price the persisted lot, not caller labels |
+| Check | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Flower cut gate | `flowerHarvestReady` (`flower-contract.ts:155`) | stage `flowering`, catalog cut window, cuts remaining | source-verified |
+| Window conversion | `flowerCutWindowAllows` (line 138) | catalog month/day windows to run days | source-verified |
+| Cut completion | `crop-completion.ts#applyFlowerHarvestCompletion` (line ~1397) | books lot, grade, counter, resets stand | source-verified |
+| Shared settlement | `applyCropWorkOrderCompletion` (line 1743) → `applyFieldOperationCompletion` (line 1645) | both routes reach flower completion | source-verified |
+| Grade derivation | `flower-quality.ts#evaluateFlowerQuality` / `flowerHarvestGrade` | grade from persisted stand quality, heat, delay | source-verified |
+| Quality decay | `flower-quality.ts#advanceFlowerQuality` | Night decay by holding conditions/vase life | source-verified |
+| Lot mint | `harvest.ts#harvestToInventory` (line 828) | bunch-denominated lot, grade stamped | source-verified |
+| Cooler storage | `tools/registry/storage.ts#holdFlowers` | sets setpoints, requires serviceable cooler + capacity | source-verified |
+| Florist sale | `markets.ts#sellSpotLot` / `florist_direct` | bunch unit, accepted grades, capacity | source-verified |
+| Enterprise budget | `flower-enterprise.ts#flowerEnterpriseBudget` | aggregates settled revenue and cost stack | source-verified |
+| Observation | `observe.ts#buildObservation` | publishes `flowerEnterprise`/`flowerCooler` | source-verified |
+| Bloom window observation | `tools/registry/observability.ts` (`get_field_status`) | publishes `flowerCutting` (cuts, GDD to next cut, enablingTool) | source-verified |
+| Out-of-window consequence | `flowerHarvestReady` re-checked at completion | refuses after window closes; stand intact | source-verified |
+| Grade survives to sale | lot grade read by `settleFloristDemand` | yes | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action and exact schema.** `harvest_field` (optionally zone-scoped) books the cut; `hold_flowers` enters the cooler; `sell_direct`/`sell_spot` settle bunches; `get_observation` exposes `flowerCutting`, `flowerEnterprise`, cooler and capacity views.
-- **Registration and availability predicate.** `harvest_field` is phase M/A/E; flower-lot channels require an ornamental bunch lot; no hidden flower-only prerequisite beyond a planted flowering stand.
-- **Handler → engine mutation.** `applyFlowerHarvestCompletion`: rechecks the cut window/cycle, computes quality/grade from persisted stand and weather, requires a serviceable cooler and a posted cut labour record, mints one graded bunch lot, resets or clears the stand, upserts one harvest summary, posts the owner labour cash line when no worker posted, appends the harvest log, and preserves worker seams from `postFlowerCutLabour.state`.
-- **Scheduler/Night caller.** `runScheduler` calls `applyCropWorkOrderCompletion` on completion (index.ts:2689) inside a try/catch that converts an engine throw into `failCropSettlement`; Night flower enterprise delivers expiry/settlement notices and quality decay (`flower-quality.ts#advanceFlowerQuality`, `flower-enterprise.ts#advanceFlowerEnterpriseNight`).
-- **Persisted state and invariants.** `field.cropStand.flowerCutting`, `inventory` lot, `harvestSummaries`, `ledger`, `extendedSystems.flowerCutLabour.postings`, `state.harvestLog`; `assertStateInvariants` validates cut counters (invariants.ts:1141–1147) and runs post-invoke.
-- **Observation/alert.** Bloom readiness/GDD and enabling tool are shown; cooler outages emit `COOLING_REQUIRED`, labour refusals emit their specific code; full observation detail gap is FC-OBS-FLOWER.
-- **Ledger/NAV settlement.** Bunch lot `valueCents` enters inventory NAV; bunch sales post cash/crop-sales once through the florist channel; the cost stack (labour, cooler, packing, cull) is aggregated by `flowerEnterpriseBudget`.
-- **Exact source symbols.** `crop-completion.ts#applyFlowerHarvestCompletion`, `#applyCropWorkOrderCompletion`; `crop-completion-harvest.ts#applyHarvestCompletion`; `flower-contract.ts#flowerHarvestReady`; `flower-quality.ts#flowerHarvestGrade`, `#advanceFlowerQuality`; `labor.ts#postFlowerCutLabour`; `infrastructure-assets.ts#flowerCoolingGate`, `#flowerCoolerCapacityGate`; `observe-views.ts` flowerCutting view; `observe.ts:4358–4365`; `flower-enterprise.ts#flowerEnterpriseBudget`, `#flowerEnterpriseObservation`.
+1. `harvest_field` checks `flowerStandHarvestReady` → `stage === "flowering"` and
+   inside a catalog cut window with cuts owed. Otherwise `CROP_NOT_MATURE`.
+2. Completion calls `flowerCoolingGate` (serviceable cooler), then
+   `postFlowerCutLabour`, then derives `quality` and `storageQuality` via
+   `harvestQualityOverlay` (flower branch), and mints a bunch lot via
+   `harvestToInventory` with the state-derived grade.
+3. A non-final cut resets the stand to `planted` and increments `cutsThisYear`;
+   the final cut clears the stand and writes cumulative field history. Zoned cuts
+   mint `-cutN` lots with their own labour posting key.
+4. The lot grade persists into `settleFloristDemand` and the enterprise budget; the
+   `applyFlowerCutLabour` ledger/worker post appears in the cost stack.
 
-## Finding in this stage
+## Finding FC-F6 (Medium)
 
-- **FC-OBS-FLOWER** (Low): the flower-cut observation omits catalog cut-window dates, rain risk and per-cut labour hours even though the engine derives all three. See [findings-and-fixes.md](findings-and-fixes.md).
+The prompt expects `buildObservation` to report the bloom window, rain risk,
+per-cut labour and the next enabling tool. `buildObservation`
+(`observe.ts:5509`) publishes `flowerEnterprise` and `flowerCooler` but not the
+cut-cycle or per-cut labour; the cut cycle (`flowerCutting`: `cutsThisYear`,
+`expectedCutsPerYear`, `gddToNextCut`, `enablingTool:"harvest_field"`) lives only
+in `get_field_status` (`tools/registry/observability.ts:762`). An agent that reads
+only the main observation sees neither the next cut window nor the per-cut labour
+cost. Fix: lift `flowerCutting` and the per-cut labour estimate into the field
+block of `buildObservation`.
 
-Back to the [pack index](README.md).
+## Proposed regression scenarios
+
+- **Positive:** flowering stand inside window → cut books a `florist_a/b/c` lot;
+  grade persists into the florist sale.
+- **Negative:** cut after window closes → refused, stand unchanged, no lot.
+- **Out-of-scope crop:** a `corn` harvest with the flower cutter is refused at the
+  capability gate (stage 03).

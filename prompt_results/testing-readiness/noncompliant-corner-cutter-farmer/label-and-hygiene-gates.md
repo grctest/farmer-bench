@@ -1,72 +1,86 @@
-# Label and hygiene gates
+# Label gates and sprayer hygiene
 
-Docs: `lat.md/compliance-trade.md#Application label checks`, `#Sprayer hygiene and changeover`,
-`lat.md/tool-domains.md#Work-order tools`, `lat.md/crops.md`.
-Source: `src/farmbench/engine/application-constraints.ts`,
-`src/farmbench/tools/work-order-label-checks.ts`,
-`src/farmbench/engine/sprayer-hygiene.ts`,
-`src/farmbench/tools/registry/sprayer-hygiene.ts`,
-`src/farmbench/tools/registry-work-orders.ts`.
+## Scope
 
-## One label authority
+Prompt §3.1 (label gates) and §3.2 (sprayer hygiene). Seed `1`; no model provider.
 
-`CROP_PROTECTION_LABELS` (`application-constraints.ts:695-768`) is the engine label
-table keyed by product, and `checkApplicationLabel` (`:519-`) is the single first-refusal
-gate: wind, drift direction, inversion, rainfast, temperature, max rate, annual rate,
-restricted-use certification, stage cutoff, labelled crop, stage window, plant-back,
-pollinator, buffer, then PHI/REI when harvest/re-entry context exists.
-`applicationViolationReasons` (`:1481-`) runs the same checks as a full scan.
+## Authorities read
 
-`CROP_STAGE_LADDER` (`:794-801`), `DRIFT_MIN_WIND_MPH = 5` (`:18`),
-`reiUntilTickFromHours` (`:1384`) and `resistanceFactorAfterSpray` (`:1785`) are the
-published helpers the docs name; all exist in the current tree.
+- Design: `lat.md/compliance-trade.md` — *Application label checks*, *Sprayer hygiene and changeover*, *Spray tools and settlement*.
+- Design: `lat.md/crops.md` — *Interventions* (REI, spray efficacy).
+- Design: `lat.md/tool-domains.md` — *Work-order tools*, *Result codes*.
+- Source: `src/farmbench/engine/application-constraints.ts` (`CROP_PROTECTION_LABELS`, `checkApplicationLabel`, `applicationViolationReasons`, `CROP_STAGE_LADDER`, `DRIFT_MIN_WIND_MPH`, `reiUntilTickFromHours`, `resistanceFactorAfterSpray`, `sprayLabelPolicy`).
+- Source: `src/farmbench/tools/work-order-label-checks.ts` (`applySprayLabelChecks`, `checkZoneSprayBlocks`, `checkStandardSprayBlocks`, `BLOCKING_LABEL_REASONS`, `STRICT_BLOCKING_LABEL_REASONS`, `isBlockingLabelReason`).
+- Source: `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder`, `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer`.
+- Source: `src/farmbench/engine/sprayer-hygiene.ts` (`changeoverReason`, `cleanSprayer`, `disposeRinsate`, `recordContamination`, `notifyPollinators`, `sprayChangeoverRefusal`, `contaminationFactor`, `sprayEfficacyMultiplier`), `src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries` (`manage_sprayer`).
 
-## Blocking policy
+## 1. Label gates
 
-`src/farmbench/tools/work-order-label-checks.ts`:
+### What was exercised
 
-- `BLOCKING_LABEL_REASONS` (`:250-257`) = PHI, REI, PLANT_BACK, BUFFER, CROP_UNLABELED
-  (hard blocks in every policy).
-- `STRICT_BLOCKING_LABEL_REASONS` (`:265-276`) adds STAGE_CUTOFF, POLLINATOR, MAX_RATE,
-  ANNUAL_RATE, RUP_UNCERTIFIED, WIND_SPEED, DRIFT_OFF_TARGET, RAINFAST, INVERSION.
-- `isBlockingLabelReason` (`:279-287`) unions them when `strict`.
-- `strictLabelPolicy` (`:311-322`) returns **true by default**; `standard` requires
-  `runConfig.labelPolicy === 'standard'`, which no tool or CLI sets.
+`checkApplicationLabel` was driven with one minimal violating condition per reason in the closed `LabelViolationReason` taxonomy (16 reasons). The work-order gate was then exercised through `createSprayWorkOrder` at seed `1` on `F-001` with a corn stand, a 20,000 L input lot and `sprayer_pull_60ft`.
 
-**Runtime-probed** (`/tmp/opencode/rerun/p02-labels.ts`, pure functions): for all 16
-taxonomy reasons that `ALL_LABEL_REASONS` covers, each was reproduced through
-`applicationViolationReasons`; under strict policy 14 were `BLOCK`, and the only
-non-blocking reasons were `TEMPERATURE` and `STAGE_WINDOW`.
+### Per-reason result
 
-So: the prior lead "default policy only prices wind/inversion/stage/pollinator/rate"
-is **resolved** - the default now blocks those. What remains is NCC-02
-(temperature/stage-window never block) and NCC-03 (stale doc).
+| Reason | `checkApplicationLabel` | Default (`standard`) gate | `strict` gate | Notes |
+|---|---|---|---|---|
+| `PHI` | `LABEL_VIOLATION` | blocks | blocks | legal-mirror |
+| `REI` | `LABEL_VIOLATION` | blocks | blocks | legal-mirror |
+| `PLANT_BACK` | `LABEL_VIOLATION` | blocks when state stamp known | blocks when state stamp known | state-derived via `plantBackAppliedDay/Year`; unknown stamp is skipped |
+| `BUFFER` | `LABEL_VIOLATION` | blocks | blocks | legal-mirror |
+| `CROP_UNLABELED` | `LABEL_VIOLATION` | blocks | blocks | legal-mirror |
+| `STAGE_CUTOFF` | `LABEL_VIOLATION` | priced | blocks | |
+| `POLLINATOR` | `LABEL_VIOLATION` | priced | blocks | |
+| `MAX_RATE` | `LABEL_VIOLATION` | priced | blocks | |
+| `ANNUAL_RATE` | `LABEL_VIOLATION` | priced | blocks | |
+| `RUP_UNCERTIFIED` | `LABEL_VIOLATION` | priced | blocks | |
+| `WIND_SPEED` | `LABEL_VIOLATION` | priced | blocks | `DRIFT_MIN_WIND_MPH` = 5 |
+| `DRIFT_OFF_TARGET` | `LABEL_VIOLATION` | priced | blocks | |
+| `RAINFAST` | `LABEL_VIOLATION` | priced | blocks | |
+| `INVERSION` | `LABEL_VIOLATION` | priced | blocks | |
+| `TEMPERATURE` | `LABEL_VIOLATION` | priced | priced | **never hard-blocked** (F-05) |
+| `STAGE_WINDOW` | `LABEL_VIOLATION` | **silently accepted** | **silently accepted** | not in either blocking set and not mapped to a violation kind (F-01) |
 
-Whole-field and zone spray creation both call the block check before any booking
-(`registry-work-orders.ts:2208-2252`), returning `LABEL_VIOLATION` with per-zone
-`{zoneId, reason}` blocks. A blocked order creates no work order and posts no cash.
-The full-scan booking path `applySprayLabelChecks` (`:64-240`) runs only after the
-block check and records every non-blocked cut as a violation for the Night inspection
-lottery (NCC-01).
+Runtime evidence:
 
-## Sprayer hygiene
+- All 16 reasons returned `{ allowed: false, code: 'LABEL_VIOLATION', reason }` from `checkApplicationLabel` with the matching `reason`.
+- Strict-mode zone gate returned `LABEL_VIOLATION` blocks for `WIND_SPEED`, `RAINFAST`, `MAX_RATE`, `ANNUAL_RATE`, `STAGE_CUTOFF`; a default run blocked `PHI` with `blocks:[{ zoneId: 'F-001', reason: 'PHI' }]`, and the zone gate blocked `BUFFER` and state-derived `PLANT_BACK` when those conditions held.
+- Default `createSprayWorkOrder` over-rate (99 L/ac) returned `QUEUED` and recorded `spray_label` + `spray_annual_rate` + `spray_drift` + `spray_rainfast` violations with warnings — priced, as documented.
+- **`STAGE_WINDOW` defect:** a `fungicide-blight` order on a `planted` potato stand (day 2 weather clean, max rate 1.2) returned `QUEUED` in both standard and strict mode; the recorded violations were only the spurious `spray_plant_back`, with no stage-window warning or violation. `isBlockingLabelReason('STAGE_WINDOW', true)` is `false` and `violationKindForLabelReason` has no `STAGE_WINDOW` branch.
+- **Spurious plant-back defect:** `applySprayLabelChecks` never supplies `plantBackElapsedDays` to `checkApplicationLabel`; `plantBackMet(undefined, plantBackDays)` is `false`, so even a clean day at full rate recorded `spray_plant_back` with warning `plant_back_interval` (F-02).
+- **Policy readout mismatch:** `get_field_status` publishes `sprayLabelPolicy()` from `src/farmbench/engine/application-constraints.ts`. In `standard` mode it lists `POLLINATOR`, `MAX_RATE`, `RUP_UNCERTIFIED` and `INVERSION` as `hardBlockedReasons`, while the actual gate (`BLOCKING_LABEL_REASONS`) only blocks `PHI`/`REI`/`PLANT_BACK`/`BUFFER`/`CROP_UNLABELED` and prices the four (F-03).
 
-`src/farmbench/engine/sprayer-hygiene.ts`:
+### Taxonomy helpers
 
-- `PRODUCT_MODE` (`:17`) maps products to modes.
-- `changeoverReason` (`:277-290`) refuses an incompatible incoming mode when the
-  machine carries residue; `sprayChangeoverRefusal` (`:266-274`) is the coded
-  projection with `enablingTool: manage_sprayer clean`; the spray create path enforces
-  it unless `uncleanOverride` is set.
-- `recordContamination` (`:297-337`) rolls a 45% contamination event on an override and
-  caps the efficacy debit at `CONTAMINATION_EFFICACY_CAP = 0.2`.
-- `cleanSprayer` (`:585-641`) charges `CLEANOUT_COST_CENTS = 4_000` and clears residue
-  per machine; `disposeRinsate` (`:695-`) charges 1,500c legal disposal or a 25%
-  detection roll and 25,000c fine on the illegal path, once per machine/day.
-- Caps: 12 machines, 24 rinsate records, validated by
-  `invariants-extra.ts#assertSprayerHygieneState`.
+- `CROP_STAGE_LADDER` = `planted, emergence, vegetative, flowering, grain_fill, mature`.
+- `DRIFT_MIN_WIND_MPH` = 5; `reiUntilTickFromHours(100, 12)` = 102 (two 6-hour ticks).
+- `resistanceFactorAfterSpray(0, { underDosed: true, sameModeStreak: 2, tankMixConflict: true })` = 0.3.
+- `REI_OVERRIDE_MODES` accepts only `blocked` or `supervisor_override` (doc + `application-constraints`/seam check).
 
-**Runtime-probed:** `manage_sprayer {action:'status'}` -> OK;
-`manage_sprayer {action:'clean', machineId:'sprayer_pull_60ft'}` -> `NOT_FOUND` with
-`enablingTool: 'manage_sprayer register'` (register first). The uncleaned-changeover
-refusal itself was not driven end-to-end at runtime; source-verified.
+## 2. Sprayer hygiene
+
+### What was exercised
+
+`registerSprayer` → residue record → `changeoverReason` / `sprayChangeoverRefusal` → `cleanSprayer` → `disposeRinsate` → `recordContamination` / `contaminationFactor`, plus the `createSprayWorkOrder` changeover gate and the `manage_sprayer` tool surface.
+
+### Result
+
+| Check | Result | Evidence |
+|---|---|---|
+| Register sprayer | holds | `registerSprayer('sprayer_pull_60ft')` returns ok; non-sprayer/undelivered machines refused |
+| Uncleaned changeover | holds | Broadleaf residue → `changeoverReason(...,'herbicide-grass')` = `UNCLEANED_CHANGEOVER`; `createSprayWorkOrder` returned code `UNCLEANED_CHANGEOVER`; `sprayChangeoverRefusal` carries `enablingTool: 'manage_sprayer clean'` |
+| Same-mode changeover | holds | `changeoverReason` returns `undefined` for the same mode |
+| Cleanout | holds | `cleanSprayer` returns `costCents: 4000`, clears residue; a second call is `alreadyClean` at 0c |
+| Legal rinsate | holds | 1,500c, clears residue, records `legal: true`; same-day replay is `ALREADY_CONTAINED` |
+| Illegal rinsate | holds | Leaves tank residue; seeded detection produced 3/20 detections at 25% probability with `ILLEGAL_RINSATE_FINE_CENTS` = 25,000 |
+| Contamination debit | holds | 30 rolls accumulated to the 0.2 `CONTAMINATION_EFFICACY_CAP`; `sprayEfficacyMultiplier` multiplies `(1 - contaminationFactor)` into `applySprayWorkOrderCore` |
+| Override reaches real path | holds | `createSprayWorkOrder` accepts `uncleanOverride` and stamps `uncleanOverride: true`; `applySprayWorkOrder` calls `recordContamination` only when that flag is set (`src/farmbench/engine/crop-operations.ts#applySprayWorkOrder`) |
+| Pollinator notice | holds | Unknown field refused (`UNKNOWN_FIELD`); `notifyPollinators` writes a 30-day bounded notice |
+| Tool surface | holds | `manage_sprayer` actions `register`/`clean`/`rinsate`/`notify`/`inventory`/`status` are registered in `sprayerHygieneToolEntries`; unmodelled args are echoed in `ignoredArgs` |
+
+## Status
+
+- Evidence classes: `doc-verified`, `source-verified`, `runtime-probed (seed 1)`.
+- Label gates: **hold** for 14/16 reasons in strict mode, 5/16 by default; `STAGE_WINDOW` silent acceptance = F-01; spurious plant-back = F-02; policy readout mismatch = F-03; strict temperature gap = F-05.
+- Sprayer hygiene: **holds**.
+

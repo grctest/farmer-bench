@@ -1,68 +1,32 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-Question: do observation and market reads expose contract state, fee bands and claim evidence
-requirements before the agent acts?
+**Question:** do observation and market reads expose contract state, fee bands and claim evidence requirements?
 
-## What the design docs promise
+## Verdict
 
-- `lat.md/marketing-channels.md` ([[marketing-channels#Forward contracts and collections]]): forward
-  offers, premiums, shortfall penalties, buyer-default risk, roll/cancel helpers that ignore
-  out-of-band fee overrides, and `CONTRACT_FEE_BANDS` for HTA locks/rolls/shortfalls, basis,
-  minimum-price and deferred-pay storage.
-- `lat.md/compliance-trade.md` ([[compliance-trade#Compliance filings]] and
-  [[compliance-trade#Perception schemas and observation]]): force-majeure evidence must be persisted
-  and inspectable; absent evidence fails closed.
-- `lat.md/events-markets.md` ([[events-markets#Contracts and futures]]): contract pricing variants,
-  delivery windows, margin and settlement consequences are published, and `get_futures_curve` is the
-  board read for futures.
+**Partially — contract state and fee bands are exposed by reads, but the observation never shows open contracts and nothing names the force-majeure filing tool.**
 
-## What actually exists
+## What works
 
-| Surface | Where | What it exposes |
-|---|---|---|
-| `get_contract_terms` | `src/farmbench/tools/registry/quotes.ts#getContractTerms` (722–776) | Every contract row plus `spotCents`, `offerCents`, the six-band `feeBands` menu, and a `claim` status (`NOT_FILED` / `EVIDENCE_MISSING` / `ACT_OF_GOD`). Per-contract `enablingTool: roll_forward_contract`, top-level `cancel_forward_contract`. **Works.** |
-| `get_contract_settlement` | `src/farmbench/tools/registry/quotes.ts#getContractSettlement` (778–813) | Pricing variant, price, shrink/drying, shortfall, settlement, receivable, status. **Works.** |
-| `get_force_majeure` | `src/farmbench/tools/registry/compliance.ts` (800–865) | Filed/zero/window ticks, inspector signoff, weather record, `granted`, `status`, `detail`, `appealTool: claim_force_majeure`. Caller tick/boolean args are echoed in `ignoredArgs`, never read. **Works.** |
-| Observation saleable lots | `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (1248–1366) | Lot grade, grade discount rate, buyer-standing multiplier, net quote, moisture/mycotoxin risk, authoritative spot quote, `enablingTool: sell_spot`. **Works.** |
-| Observation buyer standing | same (1767–1788) | Counterparty score/band/multipliers plus three fee bands (`hta_lock`, `hta_roll`, `hta_shortfall`). **Works when `state.reputation.counterparties` is non-empty**, which it is at opening (`src/farmbench/engine/scenario.ts:811`). |
-| Observation contract slice | same (1902–1939), typed at `src/farmbench/engine/observe.ts:2460-2470` | `feeBands`, settlement receipts, default markers, blacklisted buyers, `appealEvidenceReady`. **Effectively hidden.** |
+- **Contract terms read exists.** `get_contract_terms` (`src/farmbench/tools/registry/quotes.ts:763`) returns each contract row with its live `spotCents`, `offerCents`, `feeBands`, and an `enablingTool: 'roll_forward_contract'`, plus a top-level `claim` status (`quotes.ts:794`). In the probe it returned every contract field plus the six published fee bands (`hta_lock` 3, `hta_roll` 4, `hta_shortfall` 12.5, `basis_lock` 1, `minimum_price_premium` 22.5, `minimum_price_service` 4) — `runtime-probed` (probe output `### 2a`).
+- **Force-majeure gate read exists.** `get_force_majeure` (`src/farmbench/tools/registry/compliance.ts:814`) returns `granted`, `status`, `filed`, `zeroTicks`, `windowTicks`, `inspectorSignoff`, `weatherRecord`, `weatherRelief` and `appealTool: 'claim_force_majeure'` — `runtime-probed` (probe output `### 1`).
+- **Fee bands are also exposed on two other reads.** `get_negotiation_status` (`src/farmbench/tools/registry/advanced-systems.ts:220`) returns `contractFeeBands`, and the budgeted sales observation (`src/farmbench/engine/observe-views.ts:2826`) publishes `slices.contracts.feeBands` once a contract event has been recorded.
+- **Media/spot context is available.** `get_market_standing` (`src/farmbench/tools/registry/market-channels.ts:475`) reads defaults, blacklist and counterparty standing — `runtime-probed` (`code: OK`).
 
-## Findings
+## What is broken or missing for an AI agent
 
-### O1 [Medium] The observation contract slice is gated on a counter no writer increments
+1. **Open contracts are invisible in `get_observation`.** `Observation.contracts` is declared at `src/farmbench/engine/observe.ts:3596` but `buildObservation` never assigns it. After signing three forward contracts in the probe, `get_observation` returned `sales.contracts: null` and top-level `contracts: null`, with sales keys only `assetSales, elevator, gradeDiscountLadder, saleableLots` (`runtime-probed`, `### 2a0`). The `sales.contracts` slice in `observe-views.ts:2819` is gated on `marketSalePaths.contracts > 0 || defaultMarkers ... || appealEvidenceReady`, so it stays hidden until a contract has already settled.
+2. **The force-majeure filing tool is not pointed to.** `get_force_majeure` advertises `appealTool: 'claim_force_majeure'` but never the prerequisite `file_force_majeure` (`compliance.ts:814`), and `get_contract_terms`'s `claim` object carries only `{granted, code, detail}` (`quotes.ts:794`). `file_force_majeure` appears in `src/` only at its own definition and one evidence hint (`market-channels.ts:333`), so an agent has to discover it from the tool list.
+3. **The contract row's enablement is roll-only.** `get_contract_terms` sets `enablingTool: 'roll_forward_contract'` on every row and `enablingTool: 'cancel_forward_contract'` at the envelope level; neither `claim_force_majeure` nor `file_force_majeure` is named.
 
-- **Where:** `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (1917–1921) tests
-  `(marketPaths?.contracts ?? 0) > 0`. Every writer of `marketSalePaths` preserves the prior value:
-  `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses` (1111),
-  `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` (976, 1394),
-  `src/farmbench/tools/registry/market-channels.ts` (1104–1106, 1318–1320), and the sale writers.
-  `marketSalePaths` is not created by the opening state (`src/farmbench/engine/scenario.ts` has no
-  write). So `contracts` stays 0/undefined for an ordinary holder.
-- **Why it matters:** after signing a forward, the agent's observation carries no contract rows and
-  no fee-band/appeal-evidence slice until some unrelated default or appeal marker appears. `lat.md`
-  [[finance#Final finance parity pass]] advertises the contract slice as the observation disclosure.
-- **Evidence:** source-verified chain above; runtime-probed with `--seed 1`:
-  `sign_marketing_contract` returned `OK` for `FWD-0-1-0001`, and a following `get_observation`
-  contained no `"contracts":{...}` key.
-- **Fix:** derive the gate from live state instead of the stale counter, e.g.
-  `(state.market?.contracts?.length ?? 0) > 0 || defaultMarkers.length > 0 || appealEvidenceReady`,
-  or increment `marketSalePaths.contracts` in `signForwardContract` and decrement on terminal
-  status. Add open-contract rows (id, delivery day/slot, status, remaining quantity) with
-  `enablingTool: get_contract_terms` so the agent can see a delivery clock in the briefing.
+## How to fix
 
-### O2 [Low] Observation shows fee bands partially and without the claim gate
+- **Populate the observation contract slice.** In `src/farmbench/engine/observe.ts#buildObservation`, add a `contracts` view built from `state.market.contracts` (id, buyer, cropId, quantity, priceCentsPerUnit, deliveryDay, status), and extend the gate in `observe-views.ts:2819` to include `(state.market?.contracts ?? []).some((c) => c.status === 'open')`.
+- **Name the filing tool on the gate read.** Add `filingTool: 'file_force_majeure'` to the `get_force_majeure` payload (`compliance.ts:814`) and to the `claim` object returned by `get_contract_terms` (`quotes.ts:794`), and echo what evidence is missing (`weatherRecord`/`inspectorSignoff`) per contract.
+- **List per-contract enabling tools.** In `get_contract_terms`, return an `enablingTools` array (`['roll_forward_contract', 'cancel_forward_contract', 'claim_force_majeure']`) rather than a single string.
 
-- **Where:** the buyer-standing slice publishes only three of the six bands
-  (`observe-views.ts:1770-1786`), and the contract slice publishes the other three but only when O1's
-  gate is open.
-- **Why:** a text-only agent cannot see the full fee menu or the force-majeure claim status from the
-  briefing; it must know to call `get_contract_terms` / `get_force_majeure`.
-- **Evidence:** source-verified.
-- **Fix:** publish the full `contractFeeBandMenu()` and the claim status once in the buyer-standing
-  slice (or in a dedicated marketing block) regardless of the contract counter.
+## Evidence classes
 
-## Verdict for the stage
-
-Orientation is **partially ready**: dedicated contract reads expose everything an agent needs, but
-the always-on observation that is supposed to summarize it is effectively dark, and the fee/claim
-summary is split across two optional slices.
+- `runtime-probed`: probe `### 1`, `### 2a`, `### 2a0`.
+- `source-verified`: `quotes.ts:763/794`, `compliance.ts:814`, `advanced-systems.ts:220`, `observe.ts:3596`, `observe-views.ts:2819/2826`, `market-channels.ts:475`, `market-channels.ts:333`.
+- `documented`: `lat.md/marketing-channels.md` (fee bands, roll/cancel), `lat.md/compliance-trade.md` (evidence gates), `lat.md/events-markets.md` (contracts and events).

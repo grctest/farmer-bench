@@ -1,41 +1,64 @@
-# Stage 6 — Quality of service and enabling-tool gates
+# Stage 06 — Quality of service and enabling-tool gates
 
-**Verdict: Partial.** The no-till and trafficability refusals are real and non-forgeable, but the outdoor work-window gate is not applied to contractor tillage, and the seedbed part of the till quality is never written.
+**Verdict: Partially functional (source-verified).**
+No-till is genuinely refused at hire time (and re-checked at Night settlement),
+trafficability is a real gate, and the observation names `set_tillage_system` as
+the enabling tool. The outdoor work-window gate that the owned till path enforces
+is bypassed by the contractor path (F-03), and the trafficability gate ignores
+tile drainage relief (F05).
 
 ## Evidence matrix
 
-| # | Material claim | Evidence class | Source |
-|---|---|---|---|
-| 6.1 | A no-till (or strip-till) field refuses the hire with `TILLAGE_SYSTEM_CONFLICT` and `enablingTool: set_tillage_system` | source-verified | `hire-contractor.ts` L306–317; `src/farmbench/engine/tillage-policy.ts#TILLAGE_FORBIDDEN_OPERATIONS` L71–79, `#tillageConflictReason` L82–91, `#tillageSystemForbids` L94–99 |
-| 6.2 | The refusal is on persisted field state, not a caller label: the handler looks the field up by `fieldId` and reads `field.tillageSystem` | source-verified | `hire-contractor.ts` L285, L306 |
-| 6.3 | The owned-machine till order is refused the same way | source-verified | `src/farmbench/tools/registry-work-orders.ts` L967–977 |
-| 6.4 | At Night a booked till on a now-no-till field is skipped with `CONTRACTOR_TILLAGE_CONFLICT` and no charge | source-verified | `src/farmbench/engine/coop-system.ts` L1247–1270 |
-| 6.5 | Invariants refuse a persisted till work order on a forbidden field | source-verified | `src/farmbench/engine/state/invariants-extra.ts` L2237 (`assertTillageSystem`) |
-| 6.6 | Frozen (<2 °C) and saturated ground refuse the hire with `FIELD_NOT_TRAFFICABLE` and a reason-specific enabling tool | source-verified | `hire-contractor.ts` L318–332; `src/farmbench/engine/soil.ts#soilTrafficabilityReason` L466–476 |
-| 6.7 | At Night an untrafficable booked till defers up to 3 days, then forfeits 25%; the notice names `set_drainage_outlet`/`end_day` | source-verified | `coop-system.ts` L1271–1309 |
-| 6.8 | Residue, compaction, weed, organic-matter and lime effects settle through `applyFieldOperationCompletion` | source-verified | `src/farmbench/engine/crop-operations.ts` L1833–2039 |
-| 6.9 | The owned till path applies `workWindowGateForOrder(state, 'till', trafficable)` (outdoor window: lightning/smoke); the contractor path does not | source-verified | `src/farmbench/tools/registry-work-orders.ts` L1058–1074; `src/farmbench/engine/work-windows.ts#workWindowOperationForOrder` L331–338; `hire-contractor.ts` L306–332 (no window gate) |
-| 6.10 | The seedbed seam is not written by contractor till | source-verified | `crop-operations.ts` L1871–1878, L1906–1913; `hire-contractor.ts` L1187–1207 |
+| Requirement | Public tool / action | Handler / engine | Persisted state | Observation / alert | Source symbol | Class |
+|---|---|---|---|---|---|---|
+| No-till refuses the hire | `hire_contractor {service:'till'}` | `tillageSystemForbids(field,'till')` → `TILLAGE_SYSTEM_CONFLICT` with `tillageSystem`, `reason`, `enablingTool: 'set_tillage_system'` | state returned unchanged | code in tool result | `hire-contractor.ts:338`; `src/farmbench/engine/tillage-policy.ts#tillageSystemForbids` | source-verified |
+| Strip-till also refuses (ridge allows) | — | `TILLAGE_FORBIDDEN_OPERATIONS`: `no_till`/`strip_till` forbid `till` and `plow`; `ridge` forbids only `plow` | — | reason string | `tillage-policy.ts#TILLAGE_FORBIDDEN_OPERATIONS` | source-verified |
+| No-till refused again at settlement | booked `till` → Night | `settleDueContractorBookings` checks `tillageSystemForbids(target,'till')`, removes the booking and posts `CONTRACTOR_TILLAGE_CONFLICT` with **no charge** | scheduled item removed | notice names `set_tillage_system` | `src/farmbench/engine/coop-system.ts#settleDueContractorBookings` | source-verified |
+| Caller label cannot override persisted no-till | — | handler reads `field.tillageSystem` from state; no input key for tillage system | — | — | `hire-contractor.ts:338`, `tillage-policy.ts` | source-verified |
+| Trafficability gate | `hire_contractor` | `!isTrafficable(field.soil)` → `FIELD_NOT_TRAFFICABLE`; reason `frozen`/`saturated`; enabling tool `end_day` or `manage_water_ops action:outlet` | unchanged | code + enabling tool | `hire-contractor.ts:350`; `soil.ts#soilTrafficabilityReason` | source-verified |
+| Wet/frozen booked hire deferred, not charged | booked `till` → Night | settles only when trafficable; otherwise defers up to 3 nights then forfeits; no charge while deferred | `dueDay` advanced, deferral counter | `CONTRACTOR_BOOKING_DEFERRED` | `coop-system.ts:1341` | source-verified |
+| Residue/mulch consequences live through completion | `till` effect | `residueRetention` from `tillagePolicyFor(field)`; wet `compactionAfterPass`; organic matter, weed, phosphorus | `state.fields` | field readout | `crop-operations.ts#applyFieldOperationCompletion` | source-verified |
+| Outdoor work-window gate | owned till work order | `workWindowGateForOrder(state,'till',trafficable)` → `outdoor`; smoke ≥55 or lightning refuses | — | code/enabling tool | `src/farmbench/engine/work-windows.ts#workWindowGateForOrder` | source-verified |
+| Observation names next enabling tool | observation / alerts | `CONTRACTOR_SERVICE_ENABLING_TOOL.till='hire_contractor'`; notice tool map; booking alert names `cancel_contractor_booking` / `hire_contractor` | — | `tillBookingAlerts` | `src/farmbench/engine/observe-alerts.ts#tillBookingAlerts` | source-verified |
 
-## Full trace
+## Trace
 
-- **Public tool/action and exact schema.** `hire_contractor` (`service: 'till'`, `fieldId`, optional `startDay`/`bookOnly`); `set_tillage_system` (`field_work`, phase `M/A/E`) is the enabling tool.
-- **Registration and availability predicate.** `hireContractorToolEntry`; `setTillageSystemToolEntry` in `field-work.ts` L1690–1720.
-- **Handler.** `hireContractorToolEntry.tool.invoke`; booked effect in `contractorBookingFieldEffect`.
-- **Engine mutation.** `applyFieldOperationCompletion` till branch.
-- **Scheduler/Night caller.** Night settlement `settleDueContractorBookings`; the immediate path is synchronous.
-- **Persisted state and invariants.** `field.tillageSystem`, `field.soil`, `field.residueKgHa`, `field.compaction`, `field.seedbedPrepared?`, tillage stamps; `assertTillageSystem` on completed orders.
-- **Observation/alert.** Field observations publish `tillageSystem` and `trafficabilityReason` (`observe-views.ts` L3414–3416, L3536); notice map `TILLAGE_SYSTEM_CONFLICT → set_tillage_system`, `FIELD_NOT_TRAFFICABLE → end_day`, `CONTRACTOR_TILLAGE_CONFLICT → set_tillage_system` (`observe-alerts.ts` L4406–4414).
-- **Ledger/NAV.** No charge on a refused hire; no charge on the Night no-till skip.
-- **Exact source symbol.** `tillageSystemForbids`, `isTrafficable`, `workWindowGateForOrder`.
-- **Evidence class.** source-verified.
+1. **No-till refusal.** At hire time (immediate and future-booking alike) the
+   handler calls `tillageSystemForbids(field, 'till')` before any cash, capacity or
+   notice mutation. A no-till or strip-till field gets
+   `TILLAGE_SYSTEM_CONFLICT` with `enablingTool: 'set_tillage_system'` and the
+   input state object returned by reference. There is no input field a caller could
+   use to override the persisted `field.tillageSystem`.
+2. **Settlement re-check.** A booking made while the field was conventional, then
+   re-planned to no-till before Night, is not charged. The Night sweep removes the
+   scheduled row and emits `CONTRACTOR_TILLAGE_CONFLICT` with no cash posting and
+   no standing change.
+3. **Trafficability.** Immediate hires check `isTrafficable(field.soil)` and
+   refuse wet/frozen ground with a specific reason and the two recovery tools.
+   Booked till defers while the field is untrafficable (up to the shared deferral
+   cap, then forfeits). The till effect itself still computes a wet-compaction
+   penalty through `compactionAfterPass`, even though the gate normally prevents
+   that condition from being reached.
+4. **Residue / soil consequences.** The till branch of
+   `applyFieldOperationCompletion` applies the field's `TillagePolicy`
+   (residue retention, compaction factor), wet/frozen uplift, organic-matter
+   incorporation from residue, weed seedbank suppression, phosphorus stratification
+   retention, clearing of `plowRequiredNext`, failed-stand clearing, and lime
+   incorporation. This is a live field manager, not an advisory label.
+5. **Work-window.** The owned path applies
+   `workWindowGateForOrder(state, operation, trafficable)` both at work-order
+   creation (`registry-work-orders.ts`) and at dispatch (`scheduler/index.ts`).
+   `workWindowOperationForOrder('till')` returns `'outdoor'`. The contractor hire
+   never calls that gate, and `workWindowBlock` only accepts `'spray' | 'harvest'`.
 
 ## Findings
 
-- **CT-02 (High)** missing seedbed seam.
-- **CT-03 (Medium)** missing work-window weather gate.
-- **CT-07 (Medium)** Night no-till skip waives the cancellation term.
-
-## Assessment
-
-The no-till gate is genuine and layered (hire, Night, work-order creation, invariants). The trafficability gate is genuine at hire time and priced into compaction at settlement. The weather window is the gap: a contractor till can run when the outdoor window is closed for lightning or smoke, while the same operation with an owned machine is held. A caller-supplied field label cannot override anything because the handler accepts no field label at all; it resolves the field id against persisted state.
+- **F-03 (Medium):** a contractor till can be completed on a smoke-restricted or
+  lightning day; the owned till path would refuse it. The same applies to booked
+  till settlement. Fix both entry points to consult the `outdoor` work-window
+  verdict.
+- **F-05 (Medium):** the till trafficability gate uses raw soil state while the
+  daily `field.trafficable` flag accounts for tile drainage relief, so the gate can
+  disagree with the observation.
+- **F-02 (Medium):** the residue/soil consequences are applied, but the prepared
+  seedbed stamp is not.

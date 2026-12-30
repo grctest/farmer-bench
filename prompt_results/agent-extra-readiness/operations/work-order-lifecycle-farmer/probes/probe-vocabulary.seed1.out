@@ -1,0 +1,257 @@
+{
+  "statusVocabulary": [
+    "proposed",
+    "reserved",
+    "queued",
+    "active",
+    "paused_weather",
+    "paused_operator",
+    "paused_zone_blocked",
+    "complete",
+    "cancelled",
+    "failed"
+  ],
+  "operationVocabulary": [
+    "till",
+    "plant",
+    "fertilize",
+    "spray",
+    "weed",
+    "terminate_cover",
+    "irrigate_run",
+    "harvest",
+    "unload_grain",
+    "roll",
+    "mulch",
+    "stone_pick",
+    "bale_straw",
+    "haul",
+    "transport_machine",
+    "construct",
+    "custom_hire",
+    "winterise_irrigation",
+    "verify_field",
+    "mow_forage",
+    "rake_forage",
+    "bale_forage",
+    "milking",
+    "herd_work",
+    "store_grain",
+    "draw_grain"
+  ],
+  "engineGuardSeam": {
+    "completeWorkOrder_below_100": {
+      "thrown": "TypeError",
+      "message": "cannot complete a work order below 100%",
+      "code": "HARNESS_ERROR",
+      "harness": true
+    },
+    "resumeWorkOrder_on_complete": {
+      "thrown": "TypeError",
+      "message": "cannot resume a complete work order",
+      "code": "HARNESS_ERROR",
+      "harness": true
+    },
+    "advanceWorkOrder_on_complete": {
+      "thrown": "TypeError",
+      "message": "cannot advance a complete work order",
+      "code": "HARNESS_ERROR",
+      "harness": true
+    },
+    "authorize_on_complete": {
+      "thrown": "FarmBenchError",
+      "message": "invalid work order transition: complete -> active",
+      "code": "LIMIT_REACHED",
+      "harness": false
+    },
+    "reserveWorkOrder_on_complete": {
+      "thrown": "FarmBenchError",
+      "message": "invalid work order transition: complete -> reserved",
+      "code": "LIMIT_REACHED",
+      "harness": false
+    },
+    "pauseWorkOrder_on_complete": {
+      "thrown": "FarmBenchError",
+      "message": "invalid work order transition: complete -> paused_weather",
+      "code": "LIMIT_REACHED",
+      "harness": false
+    },
+    "cancelWorkOrder_on_complete": {
+      "thrown": "FarmBenchError",
+      "message": "invalid work order transition: complete -> cancelled",
+      "code": "LIMIT_REACHED",
+      "harness": false
+    }
+  },
+  "toolInvalidOperation": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "operation": "plow"
+    }
+  },
+  "toolLegalPath": {
+    "startCode": "OK",
+    "status": "proposed",
+    "activateCode": "OK",
+    "endPhaseCode": "OK",
+    "finalStatus": "complete"
+  },
+  "runtimeStatusesObserved": [
+    "complete"
+  ],
+  "transitionMatrix": {
+    "proposed": {
+      "reserve": "accepted",
+      "queue": "accepted",
+      "activate": "LIMIT_REACHED",
+      "resume": "HARNESS_ERROR",
+      "advance": "HARNESS_ERROR",
+      "complete": "LIMIT_REACHED",
+      "cancel": "accepted",
+      "fail": "LIMIT_REACHED",
+      "pause_weather": "LIMIT_REACHED",
+      "pause_operator": "LIMIT_REACHED",
+      "pause_zone": "LIMIT_REACHED"
+    },
+    "reserved": {
+      "reserve": "LIMIT_REACHED",
+      "queue": "accepted",
+      "activate": "HARNESS_ERROR",
+      "resume": "HARNESS_ERROR",
+      "advance": "HARNESS_ERROR",
+      "complete": "LIMIT_REACHED",
+      "cancel": "accepted",
+      "fail": "LIMIT_REACHED",
+      "pause_weather": "LIMIT_REACHED",
+      "pause_operator": "LIMIT_REACHED",
+      "pause_zone": "LIMIT_REACHED"
+    },
+    "queued": {
+      "reserve": "accepted",
+      "queue": "LIMIT_REACHED",
+      "activate": "HARNESS_ERROR",
+      "resume": "HARNESS_ERROR",
+      "advance": "HARNESS_ERROR",
+      "complete": "LIMIT_REACHED",
+      "cancel": "accepted",
+      "fail": "LIMIT_REACHED",
+      "pause_weather": "LIMIT_REACHED",
+      "pause_operator": "LIMIT_REACHED",
+      "pause_zone": "LIMIT_REACHED"
+    },
+    "active": {
+      "reserve": "LIMIT_REACHED",
+      "queue": "accepted",
+      "activate": "LIMIT_REACHED",
+      "resume": "HARNESS_ERROR",
+      "advance": "accepted",
+      "complete": "accepted",
+      "cancel": "accepted",
+      "fail": "accepted",
+      "pause_weather": "accepted",
+      "pause_operator": "accepted",
+      "pause_zone": "accepted"
+    },
+    "paused_weather": {
+      "reserve": "LIMIT_REACHED",
+      "queue": "LIMIT_REACHED",
+      "activate": "HARNESS_ERROR",
+      "resume": "HARNESS_ERROR",
+      "advance": "HARNESS_ERROR",
+      "complete": "LIMIT_REACHED",
+      "cancel": "accepted",
+      "fail": "accepted",
+      "pause_weather": "LIMIT_REACHED",
+      "pause_operator": "LIMIT_REACHED",
+      "pause_zone": "LIMIT_REACHED"
+    },
+    "paused_operator": {
+      "reserve": "LIMIT_REACHED",
+      "queue": "LIMIT_REACHED",
+      "activate": "HARNESS_ERROR",
+      "resume": "HARNESS_ERROR",
+      "advance": "HARNESS_ERROR",
+      "complete": "LIMIT_REACHED",
+      "cancel": "accepted",
+      "fail": "accepted",
+      "pause_weather": "LIMIT_REACHED",
+      "pause_operator": "LIMIT_REACHED",
+      "pause_zone": "LIMIT_REACHED"
+    },
+    "paused_zone_blocked": {
+      "reserve": "LIMIT_REACHED",
+      "queue": "LIMIT_REACHED",
+      "activate": "HARNESS_ERROR",
+      "resume": "HARNESS_ERROR",
+      "advance": "HARNESS_ERROR",
+      "complete": "LIMIT_REACHED",
+      "cancel": "accepted",
+      "fail": "accepted",
+      "pause_weather": "LIMIT_REACHED",
+      "pause_operator": "LIMIT_REACHED",
+      "pause_zone": "LIMIT_REACHED"
+    },
+    "complete": {
+      "reserve": "LIMIT_REACHED",
+      "queue": "LIMIT_REACHED",
+      "activate": "LIMIT_REACHED",
+      "resume": "HARNESS_ERROR",
+      "advance": "HARNESS_ERROR",
+      "complete": "accepted",
+      "cancel": "LIMIT_REACHED",
+      "fail": "LIMIT_REACHED",
+      "pause_weather": "LIMIT_REACHED",
+      "pause_operator": "LIMIT_REACHED",
+      "pause_zone": "LIMIT_REACHED"
+    },
+    "cancelled": {
+      "reserve": "LIMIT_REACHED",
+      "queue": "LIMIT_REACHED",
+      "activate": "LIMIT_REACHED",
+      "resume": "HARNESS_ERROR",
+      "advance": "HARNESS_ERROR",
+      "complete": "LIMIT_REACHED",
+      "cancel": "LIMIT_REACHED",
+      "fail": "LIMIT_REACHED",
+      "pause_weather": "LIMIT_REACHED",
+      "pause_operator": "LIMIT_REACHED",
+      "pause_zone": "LIMIT_REACHED"
+    },
+    "failed": {
+      "reserve": "LIMIT_REACHED",
+      "queue": "LIMIT_REACHED",
+      "activate": "LIMIT_REACHED",
+      "resume": "HARNESS_ERROR",
+      "advance": "HARNESS_ERROR",
+      "complete": "LIMIT_REACHED",
+      "cancel": "LIMIT_REACHED",
+      "fail": "LIMIT_REACHED",
+      "pause_weather": "LIMIT_REACHED",
+      "pause_operator": "LIMIT_REACHED",
+      "pause_zone": "LIMIT_REACHED"
+    }
+  },
+  "reservedOperations": {
+    "store_grain": {
+      "startCode": "OK",
+      "status": "proposed",
+      "activateCode": "MACHINE_OUT_OF_SERVICE"
+    },
+    "draw_grain": {
+      "startCode": "OK",
+      "status": "proposed",
+      "activateCode": "MACHINE_OUT_OF_SERVICE"
+    },
+    "milking": {
+      "startCode": "OK",
+      "status": "proposed",
+      "activateCode": "MACHINE_OUT_OF_SERVICE"
+    },
+    "herd_work": {
+      "startCode": "OK",
+      "status": "proposed",
+      "activateCode": "NOT_FOUND"
+    }
+  },
+  "finalStateHash": "44cda6dac371491ab23e3724d9843d9f48285486895ec646d9344e9bb3e411af"
+}

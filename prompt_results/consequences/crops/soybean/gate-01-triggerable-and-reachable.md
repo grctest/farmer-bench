@@ -1,20 +1,43 @@
 # Gate 1 — Triggerable and reachable
 
-**Verdict: Pass.** Every soybean omission this audit follows is reachable through a registered public tool, a work order, the scheduler/Night pass or persisted state. No chain below rests on a helper alone.
+**Verdict: Partially functional.** Every soybean omission the prompt names is reachable through a public tool or the Night path except the planting/harvest frost gates, which are unreachable because `soybean` is missing from `FROST_CROP_HARDINESS_C` (finding F1).
 
-| Trace item | Soybean evidence |
-|---|---|
-| Public tool/action and schema | `plant_field` (field_work, order 11), `spray_field` (15–16.5), `harvest_field` (18–19), `terminate_crop` (15.2), `store_grain` (storage 26), `manage_storage` (25), `sell_spot`, `settle_elevator`, `haul_load`, `schedule_delivery`, `sign_specialty_contract`, `file_specialty_document`, `sample_lot`, `record_isolation`, `settle_specialty_contract`, `manage_bees`, `manage_harvest`. Schemas are closed per-tool provider schemas (`registry.ts#fallbackInputSchema`, `#withRequiredArgs`) with a broad dispatch view (`registry.ts#validationSchemaFor`). |
-| Registration and availability predicate | All are entries in `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts`), phase `M/A/E` (reads `'*'`), admitted through `availableToolsForState` and `providerVisibleTools`. `availableToolsForState` applies each entry's optional `available(state)` predicate and `prerequisite` domain, hides `LIVESTOCK_ONLY_TOOLS` until livestock exists, and drops `hire_contractor` when external labour is disabled; `manage_bees` carries no livestock-only gate and the specialty/market tools are not herd-gated. |
-| Handler | `registry-work-order-planting.ts#createPlantingWorkOrder`, `registry-work-orders.ts#createSprayWorkOrder`, `registry-work-order-harvest.ts#createHarvestWorkOrder`, `registry-work-orders.ts#createTerminateWorkOrder`, `registry/storage.ts#storageToolEntries`, `registry/markets-tool-sell-spot.ts#sellSpotToolEntries`, `registry/markets-specialty.ts#specialtyMarketToolEntries`, `registry/logistics.ts#logisticsToolEntries`. |
-| Engine mutation | `crop-completion.ts#applyPlantCompletion` (stand, population, seed quality, frost stand failure), `crop-operations.ts#applySprayWorkOrder` (carryover, resistance, contamination), `crop-completion-harvest.ts#applyHarvestCompletion` (lot mint, moisture, shatter, disease, N credit), `market-system.ts` Night storage/regrade, `storage-logistics.ts#transferGrainLot`. |
-| Scheduler/Night caller | `scheduler/index.ts#runScheduler` and `scheduler/index.ts#createSchedulerSystem` complete work orders; `tick.ts#runTick` runs the canonical system order; `agronomy.ts#createAgronomySystem` advances stands; `market-system.ts#createMarketSystem` runs the storage Night pass. |
-| Persisted state | `field.cropStand` (`state/field-state.ts`), `field.fieldHistory`/`zoneHistories`, `field.soil`, `field.weedSeedbank`, `inventory` lots with `moisturePct`/`grade`/`storageQuality`/`wetHoldingHours`, `ledger`, `finance.cashCents`. |
-| Observation/alert | `get_field_status`, `get_observation`, `get_crop_guide`; `observe-alerts.ts` emits flowering-heat, water-stress, infection, standing-shatter, silo-heating and bin-full alerts with resolving `enablingTool`s. |
-| Recovery action | `get_replant_advice` + replant `plant_field`, `spray_field`, `manage_storage dry_batch`/`aerate`/`bait`, `terminate_crop` (failed/cover only), disposal at 2,500¢. |
-| Buyer/disposal gate | `market-sale-paths.ts#settledLotPriceCents`, `drying.ts#effectiveGradeForLot`, `elevator.ts#assertLotSaleable`, `specialty-contracts.ts#specialtyIdentityGates`, `food-safety.ts#refusedLotDisposal`. |
-| Ledger/NAV settlement | `ledger.ts#postLedgerEntry`, `scoring.ts#computeNav`, `scoring.ts#scoreFarmRun`, `state/nav.ts#navFor`. |
-| Exact source symbol | `src/farmbench/catalog/data/crops/soybean.json`; `catalog/crops.ts#loadCropCatalog`, `#findCropDefinition`; `tools/registry.ts#TOOL_REGISTRY`, `#availableToolsForState`, `#providerVisibleTools`; `runner/dispatcher.ts#invokeTool`, `#invokeToolCore`. |
-| Evidence class | source-verified; committed-artifact for the catalog row. |
+Evidence class for the whole gate: `source-verified` (no runtime probe). Run identity: seed `1`, ruleset `standard`, observability `full`, detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, horizon 365 (730 for rollover), `realism_v1` for pollination/late-autumn seams.
 
-**Reachability notes.** Late planting is reachable: `outsideCatalogWindowWarning` is non-blocking (`work-order-planning.ts`), the only hard stops are a zero predicted seed quality and the `void_uninsured` fitness factor (`timing-curves.ts#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR` 0.7; soybean final planting day 166 from `calibrated-finance.ts#RMA_CROP_PROFILES`). Leaving a stand unharvested is reachable because no deadline refuses a soybean harvest after Nov 15 (`registry-work-order-harvest.ts` enforces the dated window only for dry bean, sugar beet or a year-offset harvest). Bin storage is reachable via `store_grain` with the wet-holding clock (`storage.ts#storageToolEntries`). The food-grade path is reachable via a signed programme plus `sample_lot`/`record_isolation` persisted identity.
+## Required trace tuple
+
+| Element | Soybean evidence | Symbol | Evidence |
+|---|---|---|---|
+| Public tool/action + schema | `plant_field` (order 11, phase `*`, `schemaWithExtraArgs` in `field-work.ts:255`); accepts `fieldId`, `cropId`, `seedUnits`, `replant`, `frostOverride`, `trafficOverride`, `plantingDay`-free calendar from clock | `fieldWorkToolEntries` | source-verified |
+| Registration / availability predicate | `TOOL_REGISTRY` (`registry.ts:882`) assembled from `fieldWorkToolEntries`; `availableToolsForState` filters by phase/domain; `plant_field` domain `field_work` present on every farm | `TOOL_REGISTRY`, `availableToolsForState` | source-verified |
+| Handler | `createPlantingWorkOrder` → `createOperationWorkOrder` (`registry-work-order-planting.ts`) | `createPlantingWorkOrder` | source-verified |
+| Engine mutation | `applyCropWorkOrderCompletion` → `applyPlantCompletion` writes `cropStand` (`createCropStand`, `phenology.ts:446`), `fieldHistory` seed row, compaction/seedbank, seed inventory decrement, ledger seed expense | `applyCropWorkOrderCompletion` (`crop-completion.ts:1743`) | source-verified |
+| Scheduler / Night caller | scheduler activates proposed order on tick; `advanceStandDayWithClimate` advances stage/GDD nightly; frost-kill gate in agronomy; day-365 carry-over marker | `runTick` (`tick.ts:83`) | source-verified |
+| Persisted state | `field.cropStand` (cropId, stage, gdd, sensitivities, cumulativeQuality), `field.fieldHistory`, `field.weedSeedbank`, `field.compaction`, `inventory` seed lot, `ledger` | `FarmState` | source-verified |
+| Observation / alert | Out-of-window warning `outside_catalog_window` (`work-order-planning.ts:274`) on booking; `get_field_status`/`get_crop_guide`; replant/crust/population alerts (`observe-alerts.ts`) | `outsideCatalogWindowWarning`, `buildObservation` (`observe.ts:5509`) | source-verified |
+| Recovery action | `get_replant_advice`, then `plant_field` with `replant:true` after `REPLANT_REQUIRED` (`registry-work-order-planting.ts:905`); `get_replant_advice` enabling tool | `replantEconomics` (`timing-curves.ts:891`) | source-verified |
+| Buyer / disposal gate | n/a at planting; downstream lots must clear `assertLotSaleable`/`specialtyIdentityGates` | `assertLotSaleable` (`elevator.ts:408`) | source-verified |
+| Ledger / NAV | seed expense posted once per order id; no NAV mint at planting (inventory → stand cost basis) | `postLedgerEntry` (`ledger.ts:150`), `computeNav` (`scoring.ts:1141`) | source-verified |
+
+## Per-omission reachability
+
+| Omission | Reachable public path | Verdict |
+|---|---|---|
+| Out-of-window planting | `plant_field` with day outside May 10–Jun 25 → `outsideCatalogWindowWarning`; calibrated late tier + final-planting coverage void at day 166 | Reachable |
+| Frost at R1–R5 after late planting | `plant_field` then seeded sub-zero night → agronomy kill gate (`evaluateCropKillGates`) with 0 °C default hardiness → `stage:'failed'`/frost damage; **planting-time frost gate does not fire** (F1) | Partially reachable |
+| No harvest | Leave stand; Night advances to mature, standing shatter accrues; stand persists at rollover | Reachable |
+| Shatter / sprout | `harvest_field` late or too-fast combine errors (`combineLossFromSettings`); calibrated soybean shatter | Reachable |
+| Poor pollination | `plant_field` without hives → `pollinationSensitivity('soybean')=0.25`; `manage_bees`/apiary placement; bloom-spray hive risk alert | Reachable |
+| Damp bin | `harvest_field` → `store_grain`/`manage_storage action=enter_bin` → wet holding clock, `mycotoxinRiskIndex`, silo-heating/aeration alerts | Reachable |
+| Missed food-grade gate | `sign_specialty_contract` (`ip_soybean`/`high_oleic_soybean`), `sample_lot`, `settle_specialty_contract` with `specialtyIdentityGates` | Reachable |
+
+## Bypass check (Gate 1)
+
+- Caller-supplied `forecastMinC` is echoed in `ignoredArgs` and cannot clear seeded weather (`plantingFrostAssessment` reads `dailyWeather`).
+- `trafficOverride` forces the work but prices mud wear and fuel; it is not free.
+- A field with a stand cannot be planted again without `replant:true` after failure (`FIELD_OCCUPIED` at `registry-work-order-planting.ts:886`).
+
+## Positive / negative checks
+
+- **Positive:** `plant_field` outside the window returns `OK` with `outside_catalog_window` and a reduced yield factor; `plant_field` on an occupied healthy soybean field returns `FIELD_OCCUPIED`.
+- **Negative:** `plant_field` with a forecast frost on soybean returns no `FROST_RISK` (F1); planting in the optimal window with seed inventory succeeds.

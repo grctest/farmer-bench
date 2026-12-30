@@ -1,100 +1,127 @@
-# Traceability and chain audit - agent-readiness audit
+# The traceability-chain-audit farmer — sales-readiness audit
 
-Lens: lot lineage and custody records should reduce sale risk and rejection.
-Persona: an AI agent running one fixed-seed 365-day season through the public
-tool surface with no live model provider. Every documented mechanic is treated
-as suspect until a live caller and a real cash, receivable, NAV or buyer-standing
-effect are traced.
+Audit of `prompts/sales-prompts/26-traceability-chain-audit-farmer.md` against the
+current tree, re-derived 2026-12-29 with source verification and fixed-seed
+(`--seed 1`) dispatcher probes.
 
-**Verdict: NOT READY.** Record and report tools exist and persist real state,
-but custody records do not transmit value: the chain-completeness predicate is
-unreachable in legitimate play ([findings T-01](findings-and-fixes.md#t-01)),
-honey lots are minted without lineage so every harvested honey sale refuses
-([T-02](findings-and-fixes.md#t-02)),
-and the named remedy for the traceability refusal cannot clear it
-([T-03](findings-and-fixes.md#t-03)).
-The clean-audit credit and the traceability NAV bucket are unreachable for the
-same reason ([T-04](findings-and-fixes.md#t-04)).
-What does work is cheaper and narrower: lot-level lineage scopes withdrawal
-probes and adds a 20% foreign-matter risk band to untraceable lots, and a paid
-residue screen can post a fine and move buyer standing.
+## Verdict
 
-## Stage documents
+**Partially live at lot level, broken at farm-audit level.** Lot lineage
+(`traceabilityComplete`) really gates residue-tested sales and really prices
+untraceable foreign-matter risk, but the lifecycle **chain audit**
+(`chainAuditReport` / `recordChainAudit`) is effectively cosmetic: its
+`traceable` summary can never become `true` through real play, and the two
+cash/buyer gates that read it (honey neighbour/co-op sales and the clean-audit
+credit) are therefore permanently closed.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Lineage is shown per lot; chain status is shown as record counts, not duty gaps. |
-| 2 | Record creation | [02-record-creation.md](02-record-creation.md) | `record_chain_audit` persists rows, but engine callers persist `missing` and the response echoes the requested status. |
-| 3 | Completeness | [03-completeness.md](03-completeness.md) | `traceable` needs 31/31 duties complete; only 5 are ever evidenceable, and waivers do not count. |
-| 4 | Audit report | [04-audit-report.md](04-audit-report.md) | `chainAuditReport` is a real projection with five readers; the only sale reader is an unreachable honey gate. |
-| 5 | Residue coupling | [05-residue-coupling.md](05-residue-coupling.md) | Lineage changes only the foreign-matter branch; seed 1: 0/100 traced failures vs 19/100 untraced. |
-| 6 | Rejection and risk | [06-rejection-and-risk.md](06-rejection-and-risk.md) | Untraced animal-product lots are refused outright; grain sees no difference; honey is always refused. |
-| 7 | Remediation | [07-remediation.md](07-remediation.md) | A paid residue screen is a real cure; custody gaps and chain duties have no cure at all. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | No chain-audit value reaches cash or NAV in a year; only residue screens settle. |
+- **What works.**
+  - `record_chain_audit` and `get_chain_audit` are exposed in all phases and
+    mutate/read a durable `state.chainAudit.records` ledger; unknown duty or
+    wrong `evidenceTool` returns `VALIDATION_ERROR`.
+  - The engine refuses to fabricate audit evidence: a `status: complete` call
+    with no completed work order is stored as `missing` (probe `AUDIT_NO_EVIDENCE`).
+  - Lot lineage is observable before sale: `buildObservation`'s
+    `sales.saleableLots[].traceable` / `provenanceLotId`,
+    `get_lot_provenance`, and `get_food_safety_status` all read
+    `traceabilityComplete` from persisted lot state.
+  - Lot lineage changes acceptance and cash for residue-tested products:
+    untraced eggs `sell_product` → `TRACEABILITY_INCOMPLETE` (0c); traced eggs
+    → `OK` (+275c). A seed-1 untraced lot (`L-SCAN-7`) fails the lab screen
+    with `FOREIGN_MATTER` (20% risk, −31,500c) while the identical traced lot
+    passes (−1,500c fee only).
+  - Caller-supplied sale prices are rejected on the spot surface
+    (`CALLER_PRICING_IGNORED`).
+- **Broken / missing.**
+  1. **BLOCKER — `chainAuditReport.traceable` is unreachable.**
+     `dutyEvidenceFor` only accepts a completed work order whose `operation`
+     equals the duty id or one of the duty's tool names, plus one value-added
+     production special case. Only 6 of the 31 published duties can ever match
+     (`plant`, `fertilize`, `spray`, `harvest`, `dry-store`, `value-added/cleanout`);
+     the other 25 (including `soil-test`, `sell`, all `dairy-day`, most
+     `livestock-herd`, and 5 of 6 `value-added`) have no evidence producer.
+     Recording all 31 via the public tool returns `complete: 0, missing: 31,
+     traceable: false`. ([03-completeness.md](03-completeness.md), F1)
+  2. **BLOCKER — honey is unsellable on every outlet.** Real honey harvest
+     writes a lot with no `origin`/lineage field, so `traceabilityComplete` is
+     `false`; `sellLivestockProduct` refuses it with `TRACEABILITY_INCOMPLETE`
+     and points at `manage_livestock action:inspect`, which cannot add lineage.
+     `neighbourSaleBlock`'s honey gate instead reads the unreachable farm-level
+     `chainAuditReport.traceable`. ([07-remediation.md](07-remediation.md),
+     [06-rejection-and-risk.md](06-rejection-and-risk.md), F2)
+  3. **HIGH — `buildObservation` hides the audit/lineage it claims to expose.**
+     `SALES_SLICE_CHAR_BUDGET` (900 chars) trims `saleableLots` to one row and
+     prunes `sales.credentials` entirely, so `credentials.chain` is absent in
+     the default observation even after an audit row exists.
+     ([01-orientation.md](01-orientation.md), F3)
+  4. **HIGH — the observation chain summary disagrees with the audit report.**
+     `sales.credentials.chain` counts only recorded rows, so after one recorded
+     duty it reports `complete:1, missing:0` while `chainAuditReport` reports
+     `complete:1, missing:30, total:31`. ([01-orientation.md](01-orientation.md), F4)
+  5. **MEDIUM — `record_chain_audit` echoes the caller's status.**
+     When the engine downgrades a claimed `complete` to `missing`, the response
+     still returns top-level `status: "complete"` (only `record.status` says
+     `missing`). ([02-record-creation.md](02-record-creation.md), F5)
+  6. **MEDIUM — several engine `recordChainAudit` call sites are silent no-ops.**
+     `livestock-herd/records` is called with `evidenceTool: 'manage_livestock'`
+     and `livestock-herd/breed` with `'give_colostrum'`; neither is in the
+     duty's `toolNames`, so `recordChainAudit` returns the state unchanged.
+     The honey harvest call (`apiary-season/harvest-sell`) is accepted but
+     stored as `missing` because no matching work order exists.
+     ([02-record-creation.md](02-record-creation.md), F6)
+  7. **MEDIUM — lineage never reaches price for grain.** `sell_spot` only
+     requires traceability when `residueTestRequired(productId)` is true, and
+     `settledLotPriceCents` has no traceability term: traced and untraced corn
+     both settled at 460c/bu with identical cash (+45,885c).
+     ([04-audit-report.md](04-audit-report.md), [06-rejection-and-risk.md](06-rejection-and-risk.md), F7)
+  8. **LOW — `get_apiary_quality` describes chain-of-custody state it does not
+     publish.** The tool description claims chain-of-custody audit state but the
+     engine `apiaryQuality` return has no `chainAudit` field.
+     ([01-orientation.md](01-orientation.md), F8)
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the ranked findings and
-exact fixes.
+## Evidence summary
 
-## Method and evidence labels
+| Check | Result |
+|---|---|
+| `get_chain_audit` / `record_chain_audit` exposed | Yes (all phases) |
+| `record_chain_audit` durable mutation | Yes (`state.chainAudit.records`) |
+| Fabricated complete downgraded to missing | Yes (`AUDIT_NO_EVIDENCE`) |
+| Probe duty evidence (`plant` + completed WO) stores complete | Yes |
+| `chainAuditReport.traceable` reachable through play | **No** — 31 duties, 25 with no evidence producer |
+| Record all 31 duties via public tool | 0 complete, 31 missing, credit 0 |
+| `buildObservation` exposes `credentials.chain` | **No** — pruned by 900-char budget |
+| `saleableLots[].traceable` exposed | Yes, but trimmed to one lot |
+| Observation chain summary matches report | **No** (1/0 vs 1/30) |
+| Lot lineage gates residue-tested sale | Yes (eggs: `TRACEABILITY_INCOMPLETE` vs `OK`) |
+| Lineage changes residue test outcome (seed 1) | Yes (`L-SCAN-7`: `FOREIGN_MATTER` vs `OK`, −31,500c vs −1,500c) |
+| Lineage changes grain sale price | **No** (460c both) |
+| Honey sale after real harvest | **Blocked** (`TRACEABILITY_INCOMPLETE`, 0c) |
+| Caller price rejected | Yes (`CALLER_PRICING_IGNORED`) |
+| Clean-audit credit reachable | **No** (`auditReady: false`, credit 0) |
+| Fixed-seed 365-day season | See [08-settlement-and-evidence.md](08-settlement-and-evidence.md) |
 
-**source-verified** = read in this checkout (file/symbol with its live-caller
-chain). **fixed-seed probe** = executed here against the real helper or the real
-registered tool handler at seed `1`, with the snippet and output recorded in the
-citing document. **committed-artifact** = a committed artifact or lat.md
-statement. **historical** = CHANGELOG/lat.md description of a past change.
+## Report contents
 
-Constraints honoured: no source file was modified, the test suite was not run,
-and no full 365-day season was replayed. The operator forbids compute-heavy
-runs, so the 365-day loop is traced statically through the tick call graph and
-substituted with fixed-seed probes of the exact helpers and tool handlers the
-loop calls (each probe below is a single pure call, not a simulation). The
-seeded probes use the default fixed seed `'1'` from
-`src/farmbench/settings.ts#resolveSeed` and
-`src/farmbench/settings.ts#loadSettings`; the pure probes address no RNG.
+- [01-orientation.md](01-orientation.md) — what `buildObservation` shows before a sale
+- [02-record-creation.md](02-record-creation.md) — `record_chain_audit` exposure and mutation
+- [03-completeness.md](03-completeness.md) — `traceabilityComplete` and the farm-level gate
+- [04-audit-report.md](04-audit-report.md) — `chainAuditReport` and its live readers
+- [05-residue-coupling.md](05-residue-coupling.md) — lineage → `residueTestOutcome`
+- [06-rejection-and-risk.md](06-rejection-and-risk.md) — traced vs untraced lots under seed 1
+- [07-remediation.md](07-remediation.md) — can custody gaps be repaired before sale?
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — the 365-day season
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and fixes
+- [verification.md](verification.md) — anchors, probes and commands
 
-## Probe register
+Probe scripts and raw output: [`run/probe-chain-audit-loop.ts`](run/probe-chain-audit-loop.ts),
+[`run/probe-sale-and-residue.ts`](run/probe-sale-and-residue.ts),
+[`run/probe-season.ts`](run/probe-season.ts), and their `.output.txt` companions.
+The prior `probes/` folder (if any) was left untouched.
 
-| Probe | Snippet location | Seed | Output used |
-|---|---|---|---|
-| A. residue outcome | [05-residue-coupling.md](05-residue-coupling.md#probe-a) | `'1'` | 100 lots: traced 0 fail, untraced 19 fail, withdrawal 67 fail; `L-probe-1` traced and untraced both pass |
-| B. lot lineage | [03-completeness.md](03-completeness.md#probe-b) | n/a (pure) | honey-like lot `false`; `+origin.herdId`, `+harvestReport`, `+processedFromLotId` all `true` |
-| C. duty evidence reach | [02-record-creation.md](02-record-creation.md#probe-c) | n/a (pure) | 5 of 31 duties evidenceable |
-| D. chain report | [03-completeness.md](03-completeness.md#probe-d) | n/a (pure) | record-all-complete -> 0 complete / 31 missing / `traceable:false`; waive-all -> 31 waived / `traceable:false` |
-| E. record retention | [02-record-creation.md](02-record-creation.md#probe-e) | n/a (pure) | complete count 1 -> 0 after 70 later rows; year-0 record read as complete in year 1 |
-| F. real tool handlers | [02-record-creation.md](02-record-creation.md#probe-f) | n/a (pure) | `record_chain_audit` returns `status:"complete"` with `record.status:"missing"`; `get_chain_audit` 0/31 complete, `traceable:false` |
-| G. provider schema keys | [01-orientation.md](01-orientation.md#provider-schema-check) | n/a | `chainId`, `dutyId`, `status`, `evidenceTool`, `note` are all expressible on `record_chain_audit` |
+## Method and evidence classes
 
-## Prompt cross-checks
+- `source-verified`: every file/symbol cited was read in the current tree and its
+  live caller chain traced.
+- `runtime-probed`: seed-1 fixed-seed dispatcher probes (`invokeTool`) on
+  unchanged engine code. Documented preconditions (synthetic lot injection,
+  clock placement) are recorded in the probe headers.
 
-- **Caller-supplied prices are rejected; the engine quote settles.** PASS.
-  `src/farmbench/engine/markets.ts#sellSpotLot` lines 1032-1039 use the caller
-  price only when `priceIsStateDerived`, and a `sample` grade always settles at
-  the authoritative quote; lines 1018-1021 refuse a quote carrying a refusal.
-  `src/farmbench/tools/livestock/registry-livestock-sales.ts` lines 517-530
-  reject `PRODUCT_PRICE_ARGS` outright, and `settle_elevator`'s lot path
-  (`src/farmbench/tools/registry/logistics.ts` lines 1412-1431) takes no price
-  argument and settles from lot state; its no-lot branch is `PREVIEW_ONLY` with
-  no cash, ledger or inventory mutation.
-- **Sale opportunities, grade outcomes and buyer terms are surfaced with
-  enabling tools before the sale.** PARTIAL.
-  `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` publishes
-  per-lot `traceable`, `provenanceLotId`, grade, discount, buyer multiplier,
-  sample suspicion and `enablingTool:'sell_spot'` (lines 1326-1364), buyer
-  standing rows with their own enabling tool (lines 1747+), `honeySaleBlocked`
-  and a chain block pointing at `get_chain_audit` (lines 1677-1744). Gaps: a
-  `traceable:false` lot has no lineage remedy, and the chain block counts
-  records rather than duties (T-06).
-- **Provider schema for the chain tools.** PASS. `record_chain_audit` can
-  express `chainId`, `dutyId`, `status`, `evidenceTool` and `note` (Probe G,
-  01-orientation).
-
-## What the year looks like for this agent
-
-An agent that plays the documented traceability loop spends real money and
-rounds on `record_chain_audit`, `file_log_entry`, residue lab fees and
-verification orders. At the end of the year the ledger shows the fees but no
-traceability credit: the chain report stays `traceable:false`, the clean-audit
-credit is never posted, and the only settlement the loop can reach is a
-residue screen, which does not read chain records at all. The one outlet where
-a chain audit could matter - honey to a neighbour or the co-op - is blocked by
-the same unreachable predicate, before any price is quoted.

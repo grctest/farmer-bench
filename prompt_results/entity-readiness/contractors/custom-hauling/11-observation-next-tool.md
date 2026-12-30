@@ -1,49 +1,42 @@
-# Stage 11 — Observation and the next enabling tool
+# 11. Observation and the next enabling tool
 
-**Audit record.** Seed `audit-hauling-2026` · ruleset `standard` · opening `buildStartingState` · horizon 365 days / 1,460 ticks. Runtime not re-probed.
+## Scope
 
-**Stage verdict: Partially functional.** The observation publishes the quotes, booking, recorded-only flag and next tool; hauling-specific alerts are missing and several booking readouts are re-derived inconsistently.
+Verify `buildObservation` and `runTick` disclose the 8-week quotes, booked share, remaining crew-days, booked week/field, locked cost, recorded-only status and external-labour policy; and that alerts name the next action (wait for grain, rebook, meet the quote, run the delivery path, or cancel).
+
+## Trace
+
+| Gate | Trace | Evidence | Result |
+|---|---|---|---|
+| **Exposed** | Observation `contractor` object carries `bookings` (id, service, fieldId, weekIndex, crewDays, lockedCostCents, recordedOnly, nextEnablingTool, standing deltas, cancellation penalty) plus `quotes` for every service, including `hauling` 8-week rows (pool, seeded/booked days, remaining, available, quoted rate, peak week, nextAvailableWeek). Top-level `allowExternalLabor` is present. | `observe-views.ts:8089-8525`; `observe.ts:4677-4760,6038` | source-verified + runtime-probed |
+| **Reachable** | Observation is built per provider round in `buildObservation`; `runTick` commits the state and invariant checks; the probe called public tools + `buildObservation`. | `observe.ts:5509-5525`; `tick.ts:83-137`; probe `bookedHire` | runtime-probed |
+| **Executed** | Probe observation booking had `recordedOnly:true`, `nextEnablingTool:'haul_load'`, `lockedCostCents:28000`, week/field/crewDays, `remainingCapacityPct:92.86`; hauling quotes had 8 weeks; `allowExternalLabor:true`. Settlement notice named `schedule_delivery/scheduleHaul/haul_load/sell_spot`. | probe `bookedHire`, `nightSettlement` | runtime-probed |
+| **Effective** | Quotes and booked share are state-derived; the tool response and settlement notice name the separate delivery path. However the observation booking `remainingCapacityPct` is computed on a reduced basis (F-05), the shared market block differs (F-04), and there is no hauling-specific alert (F-08). | `observe-views.ts:8112-8150,8205-8235`; `observe-alerts.ts:3243-3355` | source-verified + runtime-probed |
+| **Observable & recoverable** | `nextEnablingTool` is present in tool data and booking rows; `get_contractor_market` hint is attached to `CONTRACTOR_UNAVAILABLE` notices; the settlement notice is explicit. Recovery does not require hidden state; the agent can inspect `get_contractor_market` and `get_machinery_status`. Missing: an alert for hauling/trucking bookings and a `next` field on `scheduledDeadline` for hauling. | `observe-alerts.ts:736-757,3267-3355`; probe | source-verified + runtime-probed |
+| **Settled & durable** | Observation is rebuilt from persisted state; no hidden state. | `observe.ts:5509-5525` | source-verified |
+| **Repeatable & economical** | Fixed-seed observation is deterministic; economic guidance is limited by the quoting/alert gaps above. | probe output | runtime-probed |
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Exact source | Verdict |
-|---|---|---|---|---|
-| 11.1 | `buildObservation` discloses 8-week quotes for hauling | source-verified | `observe-views.ts#buildObservationTail` `quoteWeeksFor('hauling', …)` (5716–5720) consumed by `contractor.quotes.hauling` (5776–5783) and `observe.ts#Observation.contractor` (3265–3335) |
-| 11.2 | It discloses booked share and remaining crew-days | source-verified | Each week carries `poolCrewDays`, `bookedCrewDays`, `remainingCapacityPct`, `availableCrewDays`, `quotedRateCents` (5509–5541) |
-| 11.3 | It discloses booked week and field, locked cost and recorded-only | source-verified | `contractor.bookings[]` (5431–5505): `weekIndex`, `fieldId`, `crewDays`, `lockedCostCents`, `ratePerAcre`, `recordedOnly`, `nextEnablingTool`, `cancellationPenaltyCents` |
-| 11.4 | It discloses whether external labour is allowed | source-verified | `Observation.allowExternalLabor` (`observe.ts:2724, 4376`) |
-| 11.5 | `runTick` is the tick choke point and the observation is a reporting slot | source-verified | `tick.ts#CANONICAL_SYSTEM_ORDER` (26–43) names `observation`; `runTick` (83–120) advances the clock, runs systems in order and checks invariants. The observation payload itself is assembled by the runner per round through `buildObservation` |
-| 11.6 | Alerts name the next action for every hauling booking state | source-verified | **Fail**: `contractorBookingAlerts` covers `baling`, `plant`, `drill` (2921–2976) and `tillBookingAlerts` covers `till` (2898–2919); `hauling`/`trucking` get no alert, and `scheduledDeadline` attaches `enablingTool` only for `plant`/`drill` (546–572) (HL-L6) |
-| 11.7 | A refusal names the next tool | source-verified | `CONTRACTOR_UNAVAILABLE` notice text names `get_contractor_market` (`hire-contractor.ts:558-579, 726-747`); `NOTICE_TOOL_BY_CODE` maps `CONTRACTOR_UNAVAILABLE`/`FORFEITED`/`SETTLED` to `get_contractor_market` (`observe-alerts.ts:4408-4411`) |
-| 11.8 | The settlement notice names the real delivery path | source-verified | `coop-system.ts` (1410–1413, 1446): "deliver through schedule_delivery/scheduleHaul/haul_load/sell_spot" for hauling |
-| 11.9 | No hidden state is required to recover | source-verified | Partially: quote, capacity and next tool are published; but the `CAPACITY_SHORTFALL` recovery hint for a haul order points at `hire_contractor` (`scheduler/index.ts:1378-1401`), which cannot recover a haul (HL-H3) |
-| 11.10 | Per-booking readouts use the same year, week and aggregate as the gate | source-verified | **Fail**: `observe-views.ts` calls `contractorWeekQuote(seed, service, weekIndex)` without the current `yearIndex` (5458–5462, 5481–5485) so year ≥ 1 reads year 0; `weekIndex` is re-derived from `dueDay` (5435) instead of the persisted `item.weekIndex`; `graphRemaining` passes only that one booking's `quantity` (5463); `bookingsRemainingCapacityPct` is the min over those isolated values (5812–5817); `workforce.ts#crewPoolStatus` (1239–1273) ignores the agent's own bookings entirely (HL-M8) |
+| Claim | Exact source symbol | Evidence class | Outcome |
+|---|---|---|---|
+| 8-week hauling quotes in observation | `quoteWeeksFor`, `contractor.quotes.hauling` | source-verified + runtime-probed | pass |
+| Booked share/remaining crew-days visible | `contractorWeeks` fields | runtime-probed | pass |
+| Booked week/field/locked cost visible | `contractor.bookings` | runtime-probed | pass |
+| Recorded-only and next tool visible | `recordedOnly`, `nextEnablingTool` | runtime-probed | pass |
+| External-labour policy visible | `allowExternalLabor` | runtime-probed | pass |
+| Observation booking capacity consistent | `observe-views.ts:8112-8150` | runtime-probed | F-05 Medium |
+| Shared market capacity consistent | `foundation.ts` | runtime-probed | F-04 Medium |
+| Hauling alert names next action | `contractorBookingAlerts`, `scheduledDeadline` | source-verified | F-08 Medium |
+| Settlement notice names delivery tools | `coop-system.ts:1577-1579` | runtime-probed | pass |
 
-## Full trace
+## Findings
 
-| Layer | Detail |
-|---|---|
-| Public tool/action and schema | `get_observation` (observe, phase `*`), `get_machinery_status`, `get_contractor_market`, `get_shared_market`, `get_worker_exposure`. |
-| Registration and availability predicate | All `*` or `M/A/E` reads; `hire_contractor` availability as stage 1. |
-| Handler | `buildObservation` → `observe-views.ts#buildObservationTail`; `contractorMarketView`. |
-| Engine mutation | None (read-only). |
-| Scheduler/Night caller | `runTick` drives systems; observation is a reporting pass. |
-| Persisted state and invariants | Reads `scheduled`, `reputation`, `notices`. |
-| Observation/alert | `contractor.{bookings, quotes, contractorScore, contractorBand, contractorAllocationFactor, bookingsRemainingCapacityPct, npcContractorCapacityPct}`; `allowExternalLabor`. |
-| Ledger/NAV settlement | Not applicable. |
-| Exact source symbols | `buildObservation`, `buildObservationTail`, `contractorBookingAlerts`, `tillBookingAlerts`, `scheduledDeadline`, `crewPoolStatus`, `recordedOnlyContractorBookingsForState`. |
-| Evidence class | source-verified. |
+- **F-08 (Medium)** no hauling/trucking alert in `contractorBookingAlerts` and no enabling tool on `scheduledDeadline` for hauling.
+- **F-05 (Medium)** observation booking capacity uses a reduced context (92.86 vs market 45.45 in probe).
+- **F-04 (Medium)** shared market capacity/price differs from the market tool.
 
-## Detail
+## Stage verdict
 
-The observation is rich: a hauling week strip, a booking row with its recorded-only flag and next tool, the standing factor, and the external-labour policy. An agent can see the 8-week market, the week and field it holds, what it locked, and that it must deliver through `haul_load`/`schedule_delivery`/`sell_spot`.
+**Partially functional.** The observation and settlement notice disclose the required booking, recorded-only and next-tool facts, but the alert channel is silent for hauling, and the booking-row capacity readout can contradict the market quote.
 
-Three gaps weaken it. First, a live hauling booking produces no alert and its deadline carries no `enablingTool`, so in the alert-first view it is just a payable. Second, the booking row re-prices with `yearIndex` defaulting to 0, derives the week from `dueDay` rather than the persisted `weekIndex`, and computes remaining capacity from one booking in isolation; `crewPoolStatus` ignores bookings altogether. Third, the scheduler's capacity-shortfall hint for a haul order names the one tool that cannot fix it.
-
-## Findings raised
-
-- HL-H3 (High) — capacity-shortfall hint points haul orders at a recorded-only hire.
-- HL-M8 (Medium) — inconsistent booking/quote re-derivation across observation and labour status.
-- HL-L6 (Low) — no hauling/trucking booking alert or enabling tool on the deadline.
-- HL-L7 (Low) — repeated refusals mint suffixed twin notices.
-- HL-L8 (Low) — the observation quote type declares 4 of the 9 emitted services (`observe.ts:3289-3328` vs `observe-views.ts:5736-5807`).

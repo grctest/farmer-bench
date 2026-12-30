@@ -1,79 +1,69 @@
-# Stage 4 — SCC
+# 04 — SCC
 
-**Verdict: Partially functional.**
+## Scope
 
-SCC testing is a live, paid, skill-gated action: `run_herd_diagnostic kind=scc`
-derives a seeded result, mutates `herd.scc`/`mastitis`, posts a mastitis treatment with
-a milk withdrawal, and posts its cost to the ledger. Caller-supplied `operatorSkill`
-is ignored. The defect is authority drift: the live collect/sale block is the
-`MILK_SCC_THRESHOLDS.limit = 400` (thousands/mL) gate, while the calibrated pricing
-ladder premiums ≤100k, penalizes 350–500k and rejects ≥750k, so most of the penalty
-band and the `SCC_REJECTED` sale branch are unreachable.
+Trace `schedule_health_programme kind=scc`, `run_herd_diagnostic kind=scc`,
+result consumption, mastitis treatment, discount/premium/rejection thresholds, and
+caller-skill trust.
+
+## Stage verdict
+
+**Partially functional (source-verified).** Scheduling, the skill-gated diagnostic,
+SCC/mastitis mutation, treatment withdrawal and the premium/reject ladder all exist
+and are live. The stage fails the **identical-threshold** criterion: collect dumps
+milk at SCC > 400 (`sccLimit: 400`) while settlement penalises 350–500k and rejects
+only at ≥ 750k (MC-05, High). The tool descriptions still advertise a stale
+200k/400k ladder.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence | Class |
-| --- | --- | --- | --- |
-| Exposed | Pass | `schedule_health_programme`, `run_herd_diagnostic`, `get_herd_health_status` at `src/farmbench/tools/registry/herd-health.ts:20-166` (orders 94.1-94.3, domain livestock, phase `M/A/E` / `'*'` for the read). Generated schemas admit `herdId`/`herd_id`, `kind`/`task` via `fallbackArgKeysFor` | source-verified |
-| Reachable | Pass | tools gated by `state.livestock.length > 0` and `prerequisite: 'livestock'`; `LIVESTOCK_ONLY_TOOLS` admits them once a herd exists (`registry.ts:1041-1078`); `HEALTH_TASKS.scc` costs 800c, minSkill 0.6, 30-day interval (`herd-health-programme.ts:50-55`) | source-verified |
-| Executed | Pass | `scheduleHealthProgramme` (`herd-health-programme.ts:108`); `runHealthDiagnostic` (`209-411`) checks skill, due date, cash, draws on `health.treatment`, records `result`, forwards `antibioticScreenPositive`, mutates `herd.scc`, posts `recordTreatment` + ledger + notice. Tool derives skill from `routineOperatorSkill(state, operatorId)` and echoes `operatorSkill` in `ignoredArgs` (`herd-health.ts:69-108`) | source-verified |
-| Effective | Partial | SCC result = seeded `80 + result×420`; >250k ⇒ mastitis, `mastitisSccUplift(+300)` and a `milkDiscardMaxHours/24×4`-tick withdrawal (`herd-health-programme.ts:288-312`). `milkSccDiscountFactor` delegates to `milkSettlementMultiplier` → `sccPriceAdjustmentCentsPerCwt` (`dairy-operations.ts:1148-1155`, `calibrated-livestock.ts:411-445`) | source-verified |
-| Observable / recoverable | Partial | `get_herd_health_status` returns tasks, due rows, coverage; `get_herd_status` and `manage_dairy get_dairy_status` publish herd SCC/mastitis/withdrawal countdown; `herdWithdrawalClocks` names the blocking treatment (`observe-views.ts`) | source-verified |
-| Settled / durable | Pass | paid diagnostic posts `veterinary` debit / `cash` credit and re-derives `finance.cashCents` from the posted ledger (`herd-health-programme.ts:362-400`), satisfying the cash/ledger invariant | source-verified |
-| Repeatable / economical | Not re-probed | no SCC test cycle executed; interval 30 days fits a 365-day season | not re-probed |
+| Gate | Public surface | Registration → availability | Handler / engine | Persisted state | Evidence |
+|---|---|---|---|---|---|
+| Exposed | `schedule_health_programme` | `herdHealthToolEntries` (`registry/herd-health.ts`), order 94.1, phase `M/A/E`, `available: livestock>0`, prerequisite `livestock` | handler → `scheduleHealthProgramme` (`herd-health-programme.ts`) | `herd.healthProgramme.tasks` | source-verified |
+| Exposed | `run_herd_diagnostic` | `herdHealthToolEntries`, order 94.2, phase `M/A/E`, same gate | handler → `runHealthDiagnostic` | task result, `herd.scc`, `herd.mastitis`, `herd.treatments` | source-verified |
+| Exposed | `manage_dairy action=treat_mastitis` | `animalCareToolEntries`, phase `M/A/E` | clears `mastitis`, clamps `scc` to `80`, records withdrawal | `herd.treatments` | source-verified |
+| Reachable | `HEALTH_TASKS.scc` | cost `800c`, `minSkill 0.6`, interval 30 days, `diagnostic: true` | `runHealthDiagnostic` | `lastDone*`, `result` | source-verified |
+| Executed | skill trust | handler computes `routineOperatorSkill(state, operatorId)` (owner = 1); caller `operatorSkill` echoed in `ignoredArgs` | `routineOperatorSkill` | — | source-verified |
+| Effective | SCC result consumed | `runHealthDiagnostic kind=scc` writes `measuredScc = 80 + result*420`; mastitis when `>250`, then `mastitisSccUplift(herd.scc,1)` | `mastitisSccUplift` | `herd.scc`, `herd.mastitis`, treatment `mastitis-antibiotic` (16 ticks) | source-verified |
+| Effective | thresholds | premium `<=100k` (+40 c/cwt), penalty `350–500k` (−75), reject `>=750k`; `milkGrade` elevated `>200` | `sccPriceAdjustmentCentsPerCwt`, `milkSettlementMultiplier` | — | source-verified |
+| Observable | due tasks / coverage | `dueHealthTasks`, `herdHealthAlerts`, `get_herd_health_status` | `taskIsDue`, `healthProgrammeCoverage` | derived | source-verified |
 
-## Full trace
+## Trace detail
 
-1. **Schedule**: `schedule_health_programme kind=scc` → `scheduleHealthProgramme`
-   adds a bounded (max 12) task to `herd.healthProgramme`.
-2. **Test**: `run_herd_diagnostic kind=scc` → tool checks named worker availability
-   and `stockperson` specialty, derives skill via `routineOperatorSkill`, ignores
-   caller `operatorSkill`, passes seeded `operatorId`/certifications and `seed`.
-3. **Engine**: `runHealthDiagnostic`: skill gate → `taskIsDue` → cash gate → seeded
-   `result` → `HealthTaskRecord` with `result` → SCC branch mutating `herd.scc`,
-   `herd.mastitis` and `treatments` → `recordCareTask` → balanced ledger posting →
-   `HEALTH_DIAGNOSTIC` notice → `finance.cashCents` refresh.
-4. **Mastitis treatment**: `manage_dairy action=treat_mastitis` clears cases and raised
-   SCC once per phase and posts a withdrawal (`animal-care.ts:2089`), gating later
-   milk sale.
-5. **Pricing**: `milkSccDiscountFactor(scc)` → `milkSettlementMultiplier` with
-   reference fat/protein → `sccPriceAdjustmentCentsPerCwt` (premium +40 ≤100k,
-   penalty −75 in 350–500k, reject ≥750k or positive antibiotic screen).
-6. **Collect sale gates**: `milkAndBlock` uses `sccLimit = MILK_SCC_THRESHOLDS.limit
-   = 400` (`registry-livestock.ts:1687`, `registry-livestock-sales.ts:1019`);
-   `milkOutletBlock` uses the calibrated reject via `settlement.rejected`
-   (`dairy-operations.ts:960`).
-7. **Ledger/NAV/invariants**: diagnostic fee and mastitis treatment post balanced
-   entries; `herd.scc`/`mastitis` are finite/non-negative and safe-integer checked
-   (`invariants-livestock.ts:117-119`).
+- **Schedule:** `scheduleHealthProgramme` builds a `HealthTaskRecord` with id
+  `HP-${herdId}-${kind}`, `dueDay = clock.day`, status `scheduled`, capped at
+  `MAX_HEALTH_TASKS_PER_HERD` (12).
+- **Diagnose:** `runHealthDiagnostic` checks `operatorSkill >= t.minSkill`
+  (`operatorSkill` is the engine-resolved `routineOperatorSkill`, not a caller
+  field); `vaccinate`/`preg_check` also require `vet_assistant` certification.
+  It draws `uniform(seed, 'health.treatment', day, phase, 0)` and records the
+  result. A task not yet due returns `TASK_NOT_DUE` with `nextDueDay`,
+  `nextDueYearIndex`, `nextDueDate`.
+- **SCC mutation:** for `kind=scc` and species `dairy_cow`,
+  `measuredScc = round(80 + result*420)`; `mastitis = measuredScc > 250`;
+  the persisted SCC becomes `mastitisSccUplift(herd.scc ?? measuredScc, 1)` when
+  mastitis, else `measuredScc`; `mastitis` is set to `(herd.mastitis ?? 0) + 1` or
+  reset to `0`; on mastitis a `mastitis-antibiotic` treatment is added with
+  `withdrawalTicks = round(96/24*4) = 16`.
+- **Treatment:** `manage_dairy action=treat_mastitis` (or the generic `treat`
+  action) clears active cases, clamps SCC to `MASTITIS_TREATMENT_BASELINE_SCC` (80)
+  and posts a 16-tick milk withdrawal; cost is `VET_VISIT_FEE_CENTS`.
+- **Caller-skill trust:** `run_herd_diagnostic` accepts `operatorSkill` in its
+  schema but returns it as `ignoredArgs`; the effective skill comes from the named
+  `operatorId` worker via `routineOperatorSkill`, and the owner path resolves to 1.
+- **Thresholds:** the calibrated settlement table
+  (`sccPriceAdjustmentCentsPerCwt`) is the authority for pricing; the collect gate
+  uses a separate `sccLimit` (see MC-05).
 
-## Findings and leads
+## Gaps
 
-- **High (MF-05)**: two SCC authorities disagree. `MILK_SCC_THRESHOLDS.limit = 400`
-  hard-blocks collect and sale at >400k (`dairy-operations.ts:1141-1145`,
-  `milkAndBlock:817-825`), while `CALIBRATED_DAIRY.sccRejectCellsPerMl = 750_000`
-  and the penalty band is 350–500k (`calibrated-livestock.ts:350-355`). Consequences:
-  the 400–500k penalty band and the 500–750k unpriced band are unreachable; the
-  `SCC_REJECTED` branch of `milkOutletBlock` never fires on a live herd; a 401k cow
-  is dumped while a 600k cow is only discounted. Fix: one ladder in `CALIBRATED_DAIRY`;
-  set `MILK_SCC_THRESHOLDS.limit` to the calibrated reject or remove the 400k
-  `milkAndBlock` gate; make `sccPriceAdjustmentCentsPerCwt` monotone piecewise
-  linear so `SCC 600` never prices above `SCC 400`.
-- **Medium (MF-04)**: sale-side withdrawal uses `welfareHerds.some(...)` over every
-  dairy herd rather than the sold lots' source herd ids (`registry-livestock-sales.ts:950-957`),
-  while `lotWithdrawalProbe`/`matchingWithdrawalActive` already scope by lineage
-  (`food-safety.ts:97-105,188-213`). A treatment on any herd blocks every milk lot.
-  Fix: use the computed `sourceHerdIds`/`lineageHerds` and return the blocking ids.
-- **Medium (MF-09)**: collect's first `checkLivestockSaleAllowed(herd.id, treatments,
-  ticks)` is herd-wide (`registry-livestock.ts:1624-1628`) before the per-cow
-  `saleGateForHerd(..., rawIds)` (`1656-1661`), so selecting clean cows cannot milk
-  while any cow is in withdrawal. Fix: pass `rawIds` to the first check or let
-  `saleGateForHerd` own both.
-- **Low**: `allowEarly` is read by the `run_herd_diagnostic` handler
-  (`herd-health.ts:104`) but is absent from every fallback/validation key table, so
-  it is rejected at dispatch and unreachable (`grep allowEarly` only in three places).
-
-## Not verified
-
-No diagnostic or mastitis treatment was executed (`not re-probed`). The unreachable
-SCC bands are proved by comparing the two threshold constants, not by a run.
+- **MC-05 (High):** collect passes `sccLimit: 400` to `milkAndBlock`
+  (`registry-livestock.ts`), while the sale path passes
+  `MILK_SCC_THRESHOLDS.limit` (750) and the calibrated table penalises 350–500k
+  and rejects at 750k. The 400–750k penalized band is therefore unreachable
+  through `collect`, one parlor-calibration lapse (+120 SCC) can flip a healthy
+  herd into a full dump, and the `get_herd_status`/`milk_test` descriptions still
+  say "SCC discount tiers 200k/400k".
+- `run_herd_diagnostic kind=scc` setting `mastitis: 0` on a clean test can clear a
+  previously recorded case count; worth confirming intent (not separately ranked).
+- No runtime probe of the schedule→diagnostic→treatment→sale chain was run.

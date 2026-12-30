@@ -1,79 +1,120 @@
 # Verification
 
-This file records how each claim in the milk-component/SCC audit was derived, what
-evidence class it carries, and what was deliberately not done.
+Source re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+No runtime probe was run (no fixed-seed dispatcher probe; no live model provider).
 
-## Constraints honoured
+## Method
 
-| Constraint | Status |
-| --- | --- |
-| No tests, test commands, full check chain or CI | Honoured — nothing was executed |
-| No live model provider / LLM API | Honoured |
-| No fixed-seed public-dispatcher probe | Honoured — no dispatcher call was made |
-| No `runtime-probed` claims | Honoured — no claim carries that label |
-| No source/test/catalog/config/`lat.md` modification | Honoured — only files under `prompt_results/agent-readiness-v6/milk-component-scc-farmer/` were written |
-| No subagents or nested helpers | Honoured — all work done in this session |
-| `plans/` and `deferred/` not read | Honoured |
-| Prior report used only as a lead | Honoured — the prior sales audit at `prompt_results/agent-sales-readiness-v2/18-milk-components-scc-farmer/` was read for finding IDs/probes only; no status was inherited |
+- Read all non-test Markdown directly under `lat.md/` plus root `README.md` and
+  `CHANGELOG.md`; treated `tool-catalog.md`, `tool-plumbing.md`, `tools.md` as the
+  implementation map.
+- For every prompt anchor: file present, symbol present, exported, and identifier
+  occurrence count across `src/` (a count of 1 means declaration only → no caller).
+- Traced the public surface: `TOOL_REGISTRY` → `availableToolsForState` →
+  `exportToolSchemas` → `fallbackArgKeysFor` → `normalizeToolArgKeys` →
+  `validateToolArgs` → `invokeTool` → handler → engine mutation → Night tick →
+  observation → ledger/scoring → invariants.
+- Evidence classes: `source-verified` only; no `runtime-probed` or
+  `committed-artifact` claims.
 
-## Evidence classes
+## Source symbol anchors
 
-- **source-verified** — read directly in current `src/farmbench` during this pass.
-- **committed-artifact** — asserted by a committed design doc, the published reference
-  artifact or the changelog, not re-derived from code.
-- **historical** — a prior-report lead (including the prompt's post-remediation notes);
-  never proof of current status.
-- **not re-probed** — would require a run; no run was made.
+| Anchor | File | Symbol | Exported | Occ. in `src/` |
+|---|---|---|---|---|
+| `tools/livestock/livestock.ts#livestockToolEntries` | yes | yes | yes | 4 |
+| `tools/registry/animal-care.ts#animalCareToolEntries` | yes | yes | yes | 3 |
+| `tools/registry/herd-health.ts#herdHealthToolEntries` | yes | yes | yes | 3 |
+| `tools/livestock/registry-livestock.ts#sellLivestockProduct` | yes | yes (re-export) | yes | 9 |
+| `tools/registry.ts#TOOL_REGISTRY` | yes | yes | yes | 12 |
+| `tools/registry.ts#availableToolsForState` | yes | yes | yes | 3 |
+| `tools/registry.ts#exportToolSchemas` | yes | yes | yes | 13 |
+| `tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes | 7 |
+| `tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | yes | 7 |
+| `runner/tool-validation.ts#validateToolArgs` | yes | yes | yes | 3 |
+| `runner/dispatcher.ts#invokeTool` | yes | yes | yes | 39 |
+| `engine/dairy-operations.ts#dailyMilkKg` | yes | yes | yes | 10 |
+| `engine/dairy-operations.ts#lactationCurveFraction` | yes | yes | yes | **1** |
+| `engine/dairy-operations.ts#shouldDryOff` | yes | yes | yes | 5 |
+| `engine/dairy-operations.ts#dryOffEconomics` | yes | yes | yes | 4 |
+| `engine/dairy-operations.ts#rebreedingStatus` | yes | yes | yes | 6 |
+| `engine/livestock-tick.ts#advanceHerdForTick` | yes | yes | yes | 3 |
+| `tools/livestock/registry-livestock-husbandry.ts#manageLivestockHusbandry` | yes | yes | yes | 3 |
+| `engine/dairy-operations.ts#deriveMilkComponents` | yes | yes | yes | 13 |
+| `engine/dairy-operations.ts#milkComponentPricing` | yes | yes | yes | 7 |
+| `engine/dairy-operations.ts#milkSccDiscountFactor` | yes | yes | yes | 4 |
+| `engine/dairy-operations.ts#milkSettlementValueCents` | yes | yes | yes | 4 |
+| `engine/calibrated-livestock.ts#CALIBRATED_DAIRY` | yes | yes | yes | 38 |
+| `engine/calibrated-livestock.ts#woodLactationYieldLbPerDay` | yes | yes | yes | 4 |
+| `engine/calibrated-livestock.ts#sccPriceAdjustmentCentsPerCwt` | yes | yes | yes | 4 |
+| `engine/calibrated-livestock.ts#dairyDryOffDue` | yes | yes | yes | 13 |
+| `engine/herd-health-programme.ts#HEALTH_TASKS` | yes | yes | yes | 6 |
+| `engine/herd-health-programme.ts#scheduleHealthProgramme` | yes | yes | yes | 4 |
+| `engine/herd-health-programme.ts#runHealthDiagnostic` | yes | yes | yes | 3 |
+| `engine/herd-health-programme.ts#dueHealthTasks` | yes | yes | yes | 4 |
+| `engine/dairy-operations.ts#dairyTankTick` | yes | yes | yes | 3 |
+| `engine/dairy-operations.ts#nextTankTempC` | yes | yes | yes | 2 |
+| `engine/dairy-operations.ts#tankDumpShare` | yes | yes | yes | 12 |
+| `engine/dairy-operations.ts#tankDumpNotice` | yes | yes | yes | 5 |
+| `engine/dairy-operations.ts#milkAndBlock` | yes | yes | yes | 9 |
+| `tools/livestock/registry-livestock.ts#manageLivestock` | yes | yes | yes | 8 |
+| `engine/livestock-health.ts#checkLivestockSaleAllowed` | yes | yes | yes | 22 |
+| `engine/food-safety.ts#matchingWithdrawalActive` | yes | yes | yes | 20 |
+| `engine/livestock-sale-gate.ts#livestockSaleGate` | yes | yes | yes | 13 |
+| `engine/observe.ts#buildObservation` | yes | yes | yes | 16 |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 |
+| `engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 26 |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 28 |
+| `engine/state/invariants-livestock.ts#assertLivestock` | yes | yes | yes | 5 |
+| `engine/dairy-operations.ts#headWeightedTankTempC` | yes | yes | yes | 2 |
+| `engine/dairy-operations.ts#milkSettlementMultiplier` | yes | yes | yes | 5 |
+| `engine/dairy-operations.ts#milkGrade` | yes | yes | yes | 8 |
+| `engine/dairy-operations.ts#milkPayableCeiling` | yes | yes | yes | 4 |
+| `engine/dairy-operations.ts#milkSpoilageShare` | yes | yes | yes | 4 |
+| `engine/dairy-operations.ts#bulkTankObservation` | yes | yes | yes | 12 |
+| `engine/dairy-operations.ts#coolerForHerdWithTank` | yes | yes | yes | 5 |
+| `engine/dairy-operations.ts#bulkTankOccupancyLitres` | yes | yes | yes | 3 |
+| `engine/dairy-operations.ts#milkOutletBlock` | yes | yes | yes | 3 |
+| `engine/workforce.ts#workerSkillFactor` | yes | yes | yes | 9 |
+| `engine/routine-husbandry.ts#routineOperatorSkill` | yes | yes | yes | 7 |
+| `engine/livestock-reportable.ts#milkHoldStatus` | yes | yes | yes | 9 |
 
-## Claim ledger
+## Caller-less exports (zero-caller anchors)
 
-| Claim | Class | How derived |
-| --- | --- | --- |
-| `realism_v1` and `livestockDetail: individual` are fixed per run | source-verified | `src/farmbench/engine/run-config.ts#resolveRunConfig` (line 233), `#resolveLivestockDetail` (line 139) |
-| `get_observation`/`get_herd_status` are provider-visible phase-`'*'` reads; `manage_dairy`/herd-health tools are phase-`M/A/E` livestock tools | source-verified | `registry/observe.ts:316`, `registry/foundation.ts:137`, `registry/animal-care.ts:1922`, `registry/herd-health.ts:20-166` |
-| Tool registry assembles once, rejects duplicate names, filters by `availableToolsForState` | source-verified | `tools/registry.ts#TOOL_REGISTRY:844`, `#TOOL_BY_NAME:908`, `#availableToolsForState:1054`, `#exportToolSchemas:1157` |
-| Dispatcher validates arguments and applies idempotency before the handler | source-verified | `runner/dispatcher.ts#invokeTool:944`, `#invokeToolCore:1084` (validation 1362); `runner/tool-validation.ts#validateToolArgs:252` |
-| Provider schemas include handler keys and aliases | source-verified | `input-schema-fallbacks.ts#fallbackArgKeysFor:1401`, `registry-types.ts#TOOL_ARG_ALIASES:270`, `#normalizeToolArgKeys:354` |
-| Lactation yields follow Wood's curve with 3-milking factor and missed-session debit; dry-off at 245 | source-verified | `dairy-operations.ts#dailyMilkKg:153`, `#missedMilkingFactor:168`, `#shouldDryOff:1109`; `calibrated-livestock.ts#woodLactationYieldLbPerDay:363`, `#dairyDryOffDue:451`; `livestock-tick.ts:1036-1126` |
-| Night tick applies tank physics, graded dump and a posted full-dump loss | source-verified | `dairy-operations.ts#nextTankTempC:207`, `#dairyTankTick:661`, `#tankDumpNotice:693`; `livestock-tick.ts:608-650,1544-1553`; `livestock-tick-helpers.ts:536-564` |
-| SCC diagnostic is paid, skill-gated, mutates herd SCC and posts a withdrawal; caller skill ignored | source-verified | `herd-health-programme.ts#runHealthDiagnostic:209-411`; `registry/herd-health.ts:69-108` (skill from `routineOperatorSkill`, `operatorSkill` echoed) |
-| Collect passes persisted worker skill into component pricing | source-verified | `registry-livestock.ts:1743-1748`; `dairy-operations.ts#milkComponentPricing:1392-1434`; `workforce.ts#workerSkillFactor:1190-1209` |
-| Component/SCC pricing normalizes against 1,850 c/cwt clamped 0.7..1.25 | source-verified | `dairy-operations.ts#milkSettlementMultiplier:1200-1245`, `#MILK_CLASS_III_BASE_CENTS_PER_CWT:1194`; `calibrated-livestock.ts:339-404` |
-| Sale revenue uses catalog 42 c/lb, not the calibrated base | source-verified (arithmetic) | `catalog/data/products/livestock.json:67-76`; `registry-livestock-sales.ts#livestockProductBaseQuoteCents:223`, line 1242-1253 |
-| 42 c/lb = 4,200 c/cwt = $42/cwt ≠ the note's $19/cwt and the 1,850 c/cwt midpoint | source-verified (arithmetic) | 1 cwt = 100 lb; `CALIBRATED_DAIRY.classIiiBaseCentsPerCwt` |
-| 1.25 processor ceiling published in the gate but not applied at settlement | source-verified | `dairy-operations.ts#milkOutletBlock:962-968`; `registry-livestock-sales.ts:1249-1253` |
-| 400k block vs 750k calibrated reject; penalty band mostly unreachable | source-verified | `MILK_SCC_THRESHOLDS:1141-1145`, `milkAndBlock:817-825`; `calibrated-livestock.ts:350-355,411-445` |
-| Graded dump/spoilage haircuts dead on sale (gate refuses >4 °C first) | source-verified | `milkAndBlock:808-816`; `sellLivestockProduct:1022-1043` before `1257-1288`; `milkSpoilageShare:722` |
-| Sale withdrawal checks all dairy herds, not source lots | source-verified | `registry-livestock-sales.ts:703-705,741-749,950-957`; `food-safety.ts#lotWithdrawalProbe:188-213` |
-| Collect gates one herd's temp; sale and observation use head-weighted mean | source-verified | `registry-livestock.ts:1671,1686`; `registry-livestock-sales.ts:938`; `dairy-operations.ts#headWeightedTankTempC:488`; `observe.ts:355`, `observe-views.ts:4304,5364` |
-| Tank capacity soft gate with `usedL > capacity`, no occupancy invariant | source-verified | `registry-livestock.ts:1559-1583`; `invariants-livestock.ts:103-104`; `machinery.ts:94`, `herd-state.ts:286` |
-| `get_herd_status` dumpShare is `>3 ? 1 : 0` | source-verified | `registry/foundation.ts:674-677` |
-| Manual `dry_off` sets 305 and zeroes productUnits without a loss | source-verified | `registry-livestock-husbandry.ts#dryOffLivestock:117-197` |
-| `sell_product` vanishes with a raw milk lot and no herd | source-verified | `registry.ts#availableToolsForState:1058-1077` |
-| `allowEarly` is an unadvertised, rejected handler argument | source-verified | `registry/herd-health.ts:104`; no occurrence in `input-schema-fallbacks.ts` key tables |
-| `componentTest*` fields have no writer | source-verified | `grep componentTestYearIndex` — only `herd-state.ts`, `observe-views.ts`, `invariants-sensing-marketing-water.ts` |
-| Fractional milk quantity rejected at sale | source-verified | `registry-livestock-sales.ts:635-638` |
-| Ledger postings balance and cash is re-derived after fees | source-verified | `ledger.ts#postLedgerEntry:150-189`, `#assertLedgerBalanced:438`; `herd-health-programme.ts:396-399` |
-| Committed mixed reference is unprofitable on seeds 1-3 | committed-artifact | `lat.md/validity-evidence.md#Baselines`, `docs/reference/scripted-year-baseline.json` |
-| Prior MC-01/MC-02 resolved at current symbols | source-verified | `registry-livestock-sales.ts:487-515,938`; `registry-livestock.ts:1743-1748`; `dairy-operations.ts:1420-1432` |
+| Anchor | Occurrences | Note |
+|---|---|---|
+| `engine/dairy-operations.ts#lactationCurveFraction` | 1 (declaration only) | MC-07; live curve is `woodLactationYieldLbPerDay` |
 
-## What was not verified
+## Source files cited
 
-- **Runtime behaviour of every stage.** No test, dispatcher call, provider session or
-  365-day run was executed. Reachability, dispatch validation, idempotency, single
-  posting, terminal state and all "effective" claims are derived from code and
-  invariants, not observed.
-- **Economic viability of the persona.** No milk-quality fixed-seed margin exists;
-  only source arithmetic and the committed mixed reference (unprofitable) are
-  available.
-- **Alternate outlets and other sale paths beyond `sellLivestockProduct`** — checked
-  only through shared gate/engine symbols, not executed.
-- **The prior audit's P1/P2/P3 probes** — treated as historical and not re-run.
+All present: `calibrated-livestock.ts`, `dairy-operations.ts`, `food-safety.ts`,
+`herd-health-programme.ts`, `ledger.ts`, `livestock-health.ts`,
+`livestock-sale-gate.ts`, `livestock-tick.ts`, `livestock-tick-helpers.ts`,
+`livestock-welfare.ts`, `livestock-reportable.ts`, `observe.ts`, `observe-views.ts`,
+`observe-alerts.ts`, `scoring.ts`, `state/invariants.ts`,
+`state/invariants-livestock.ts`, `runner/dispatcher.ts`, `runner/tool-validation.ts`,
+`tools/input-schema-fallbacks.ts`, `tools/livestock/livestock.ts`,
+`tools/livestock/registry-livestock.ts`,
+`tools/livestock/registry-livestock-husbandry.ts`,
+`tools/livestock/registry-livestock-sales.ts`, `tools/registry.ts`,
+`tools/registry/foundation.ts`, `tools/registry/observability.ts`,
+`tools/registry/animal-care.ts`, `tools/registry/herd-health.ts`,
+`tools/registry/markets.ts`, `tools/registry/community.ts`,
+`engine/community.ts`, `engine/state/herd-state.ts`,
+`engine/state/invariants-sensing-marketing-water.ts`,
+`engine/state/invariants-foundation.ts`, `engine/livestock-cohorts.ts`,
+`engine/value-added-processing.ts`.
 
-## Residual risk
+## lat.md references
 
-Highest-risk unmeasured areas for an authorized future fixed-seed run: (1) the 2.27×
-milk-price authority conflict, (2) whether the unconditional 1.25 cap and graded
-dump/spoilage can be reached once MF-02/MF-03 are fixed, and (3) whether a
-multi-herd premium-milk farm can clear the withdrawal/tank-lineage gates and post a
-single cash leg over a full season. These should be probed first; none is claimed here.
+All resolved: `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `livestock.md`,
+`livestock-systems.md`, `compliance-trade.md`, `marketing-channels.md`,
+`finance.md`, `tool-domains.md`, `state-seams.md`, `invariants.md`,
+`simulation.md`, `scoring.md`, `lat.md`, `provenance-integrity.md`.
+
+## Verification limits
+
+- No fixed-seed public-dispatcher probe was authorized or run, so every stage
+  outcome is source-only. Source-derived arithmetic can establish formulas and
+  reachability, not that a dispatcher path succeeds at runtime.
+- No `bun test`, full check chain, or live model provider was run.
+- `src/`, `tests/`, catalogs, config and `lat.md/` were not modified.

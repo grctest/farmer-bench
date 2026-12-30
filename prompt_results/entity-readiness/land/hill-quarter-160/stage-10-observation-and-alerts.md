@@ -1,30 +1,40 @@
-# Stage 10 — Observation and alerts (`hill_quarter_160`)
+# Stage 10 — Observation and alerts
 
-**Stage verdict: Fully functional.** Field and auction reads disclose the C soil class, erosion/stone/compaction exposure, the engine reserve and pre-bid neighbour competition, deadlines and the next enabling tool. No relevant deadline is hidden. The one disclosure gap is HQ-03 (pre-acquisition slope/erosion exposure absent from the lot row), recorded in `findings-and-fixes.md`.
+Run identity: `seed = "1"`, `rulesetId = "realism_v1"`, opening scenario `standard`, horizon 365 days. Evidence class: **source-verified** (no probe run).
+
+## Gate assessment
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | pass | `get_field_status` (1.5), `get_land_auctions` (106), `get_observation` / `buildObservation`; `zoneBriefingAlerts` merged in |
+| Reachable | pass | all read tools are `phase: '*'` and domain-free |
+| Executed | source-verified only | `buildObservation` runs each round in provider loop; not run here |
+| Effective | partially | soil class is visible; erosion exposure is zero/null until managed (F5); deadlines include lease notice/renewal and rent |
+| Observable & recoverable | pass | deadlines carry `enablingTool`; notices/refusals carry specific codes and enabling tools |
+| Settled & durable | pass | observation is a pure read of persisted state; `MAX_OBSERVED_NOTICES = 100`, `NEAR_TERM_DEADLINE_DAYS = 3` |
+| Repeatable & economical | n/a | read stage |
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| `get_field_status` publishes soil class, erosion, stone, compaction, trafficability, lime, drainage | source-verified | `tools/registry/observability.ts:591-707` |
-| `get_land_auctions` publishes soil class, reserve, neighbour bids, window, daysUntilClose | source-verified | `land-auctions.ts:229-271` |
-| `buildObservation`, `MAX_OBSERVED_NOTICES = 100`, `NEAR_TERM_DEADLINE_DAYS = 3` | source-verified | `engine/observe.ts#buildObservation:4013`; `observe-views.ts:30,33` |
-| Lease notice/renewal alerts with `give_lease_notice`/`get_lease_status` enabling tools | source-verified | `observe-alerts.ts:781-800` |
-| `zoneBriefingAlerts` surfaced in observation under `realism_v1` | source-verified | `zone-observation.ts#zoneBriefingAlerts:45`; `observe-views.ts:5034` |
-| Rejection codes name enabling tools and suggested bids | source-verified | `land-auctions.ts:404-483`; `leases.ts:882-891,1063-1072` |
+| Item | Surface | Implementation | Source symbol | Evidence |
+|---|---|---|---|---|
+| Field read | `get_field_status` | `soilClass`, `trafficabilityReason`, `waterFilledPoreSpace`, `compaction`, `stoneLoad`, `tileInstalled`, `tileBlowout`, `effectiveDrainageMmPerDay`, `erosionLossKgHa` | `tools/registry/observability.ts`, `observe-views.ts:5311` | source-verified |
+| Auction read | `get_land_auctions` | `soilClass`, `parcelFeatures` when present, `reserveCentsPerAcre`, `windowCode`, `daysUntilClose`, `topNeighbourId` | `land-auctions.ts:144-330` | source-verified |
+| Observation builder | `buildObservation` | assembles alerts, deadlines, notices, fields, auctions; zone alerts merged | `engine/observe.ts#buildObservation`, `observe-views.ts:7597` | source-verified |
+| Notice cap | — | `MAX_OBSERVED_NOTICES = 100`; actionable notices kept first/priority, passive remainder by tail, overflow reported in `noticesDropped` | `observe-views.ts:138, 7780-7800` | source-verified |
+| Near-term deadline window | — | `NEAR_TERM_DEADLINE_DAYS = 3`; named deadlines within `NAMED_DEADLINE_HORIZON_DAYS = 60`, negative overdue clamped at −7 with `overdue: true` | `observe-views.ts:141, 7670-7700`, `observe-alerts.ts:362-363, 786-826` | source-verified |
+| Lease notice alert | observation deadline | `lease:<id>:notice` (`lease_notice`, enabling `give_lease_notice`) and `lease:<id>:renewal` (`lease_renewal`, enabling `get_lease_status`) | `observe-alerts.ts:987-1005` | source-verified |
+| Lease rent deadline | observation deadline | `upcomingObligationItems` → `lease_rent` deadline with `get_upcoming_obligations` | `observe-alerts.ts:1040-1050` | source-verified |
+| Zone briefing alerts | observation alerts | `zoneBriefingAlerts(state)` flattened into `alertFanIn` | `realism/zone-observation.ts:53`, `observe-views.ts:7597` | source-verified |
+| Erosion read | `get_erosion_status` | `erosionLossKgHa`, `slopePct`, `coverPct`, `runoffPKgHa/KKgHa` | `observability.ts:2680-2725` | source-verified |
 
-## Complete trace
+## Notes
 
-- **Public tool/action + exact schema.** `get_field_status`, `get_land_auctions`, `get_lease_status`, `get_erosion_status`, `get_drainage_status`, `get_observation`, `get_upcoming_obligations`. All `phase: '*'` except obligation reads; generated closed schemas accept `fieldId`/`field_id`, `auctionId`, paging and `include_zones`. Single registrations; no prerequisites.
-- **Registration and availability predicate.** Reads are agent-admitted and always available. `enablingToolCoverageReport` validates every advertised hint against provider-visible names (`registry.ts#enablingToolCoverageReport:1010-1016`).
-- **Handler.** `get_field_status` maps each field row with `soilClass` from state (`observability.ts:600`) and erosion/stone/compaction/drainage from state (`observability.ts:640-707`). `get_land_auctions` computes the reserve and neighbour preview (`land-auctions.ts:167-272`). `buildObservation` folds notices, deadlines, opportunities and alerts into a bounded observation (`observe.ts#buildObservation:4013`; `observe-views.ts#buildObservationTail:4896`).
-- **Engine mutation.** None; all are reads. `observe-alerts.ts` computes deadlines from persisted notices/scheduled items without writing state.
-- **Scheduler/Night caller.** `get_observation` is invoked per round by the runner; `buildObservationContext`/`buildObservationTail` include `zoneBriefingAlerts` and near-term deadlines (`daysUntil <= NEAR_TERM_DEADLINE_DAYS`) and cap notices at `MAX_OBSERVED_NOTICES` (`observe-views.ts:5128,5225-5229`).
-- **Persisted state and invariants.** Observations read `state.notices`, `state.obligations`, `state.scheduled`, `state.leases`, `state.landAuctions`, `state.fields`. No state writes; alerts are projections (`enabling-tool-integrity.ts#validateRegisteredToolReference` checks hint names).
-- **Observation/alert.** `lease_notice` at `lease.noticeDay` → `give_lease_notice`; `lease_renewal` at `lease.renewalDay` → `get_lease_status` (`observe-alerts.ts:781-800`). `get_lease_status` publishes `noticeMissed`/`noticeRequiredDay` (`leases.ts#leaseNoticeStatus:220-256`) and `pendingLeaseSettlements` quotes. `zoneBriefingAlerts` adds cause chains and enabling tools (`zone-observation.ts:45-69`).
-- **Ledger/NAV settlement.** Observations include `navCents` and `stateHash` in tool envelopes (`registry.ts#exportToolSchemas:1204-1215`), so the agent sees state-derived NAV with each result; no posting occurs.
-- **Exact symbols.** `observability.ts:591-707`; `land-auctions.ts:229-271`; `observe.ts#buildObservation:4013`; `observe-views.ts#MAX_OBSERVED_NOTICES:30`, `#NEAR_TERM_DEADLINE_DAYS:33`, `#buildObservationTail:4896`; `observe-alerts.ts:781-800`; `realism/zone-observation.ts#zoneBriefingAlerts:45`.
+- Every enabling tool named in the lease/rent/zone alerts resolves through the provider-visible registry; `validateRegisteredToolReference` guards them.
+- A **hidden deadline** would be a finding, but the lease notice and renewal dates are published in both `get_lease_status` (including `noticeMissed`) and the observation deadlines, and the rent installments are in the payable wall.
+- The only observability gap is erosion exposure for an unmanaged parcel (F5); the low soil class itself is disclosed by both `get_field_status` and `get_land_auctions`.
 
-## Note on HQ-03
+## Stage verdict
 
-The auction lot row publishes `soilClass: 'C'` but neither `slopePct` nor an erosion exposure note, and `hill_quarter_160` has `features: []` so no `floodRisk`/`programEligible` flags appear. The agent can still infer the C-class via `slopePctForField` only after acquiring a field; before the bid, the lot gives no explicit erosion disclosure. This is a material agent-friction finding (HQ-03), not a hidden deadline.
+**Fully functional (source-verified)** for disclosure of soil class, notices, deadlines and enabling tools; the erosion exposure caveat is F5 (stage 1/5).
+

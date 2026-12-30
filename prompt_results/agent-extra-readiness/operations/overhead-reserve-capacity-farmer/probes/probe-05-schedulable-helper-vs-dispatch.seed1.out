@@ -1,0 +1,14 @@
+{
+ "resources": {
+  "crew": 3,
+  "machines": 10
+ },
+ "reserveHoursPerDay": 2.36,
+ "schedulableCrewSlots": 2,
+ "crewSlotsAfterReserves": {
+  "crewHours": 17.41,
+  "slots": 3
+ },
+ "dispatchSlots": 3,
+ "note": "dispatchSlots = 3 with zero bound operators/machines; schedulableCrewSlots = 2"
+}

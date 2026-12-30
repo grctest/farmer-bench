@@ -1,0 +1,329 @@
+{
+  "seed": "1",
+  "clock": {
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 0
+  },
+  "fieldIds": [
+    {
+      "id": "F-001",
+      "acres": 40,
+      "cropId": null
+    }
+  ],
+  "orientation": {
+    "observationInfoSlicePresent": false,
+    "infoKeys": [],
+    "infoEnablingTool": null,
+    "availableSubscriptionsCount": null,
+    "firstAvailableSubscription": null,
+    "sensorCatalogueCount": 5,
+    "sensorCatalogueFirst": {
+      "id": "rain_gauge",
+      "name": "Tipping-bucket rain gauge",
+      "kind": "field_sensor",
+      "costCents": 18000,
+      "installOwnerHours": 1,
+      "coverageAcres": 80,
+      "lifetimeDays": 1825,
+      "noiseMultiplier": 0.72,
+      "description": "Field rainfall and canopy-wetness observations with a modest noise reduction."
+    },
+    "sensorCatalogueEnablingTool": "release_beneficials",
+    "opportunitiesMentioningInfo": [],
+    "infoToolsExposedByPhase": {
+      "buy_sensor": {
+        "morning": true,
+        "afternoon": true,
+        "evening": true,
+        "night": true
+      },
+      "subscribe": {
+        "morning": true,
+        "afternoon": true,
+        "evening": true,
+        "night": true
+      },
+      "scout_field_visit": {
+        "morning": true,
+        "afternoon": true,
+        "evening": true,
+        "night": true
+      },
+      "run_strip_trial": {
+        "morning": true,
+        "afternoon": true,
+        "evening": true,
+        "night": true
+      },
+      "get_value_of_information": {
+        "morning": true,
+        "afternoon": true,
+        "evening": true,
+        "night": true
+      },
+      "get_sensors": {
+        "morning": true,
+        "afternoon": true,
+        "evening": true,
+        "night": true
+      },
+      "get_subscriptions": {
+        "morning": true,
+        "afternoon": true,
+        "evening": true,
+        "night": true
+      },
+      "get_scouting_history": {
+        "morning": true,
+        "afternoon": true,
+        "evening": true,
+        "night": true
+      },
+      "get_trial_results": {
+        "morning": true,
+        "afternoon": true,
+        "evening": true,
+        "night": true
+      }
+    }
+  },
+  "valueOfInformation": {
+    "code": "OK",
+    "dataKeys": [
+      "summary",
+      "sensors",
+      "subscriptions",
+      "scouting",
+      "trialEstimates",
+      "forecastCalibration",
+      "pricing"
+    ],
+    "summary": "Information portfolio: 0 sensor(s) active, 0 subscription(s) active, 0 field(s) scouted, 0 strip trial(s) recorded. Forecast calibration and per-row pricing are in the structured fields.",
+    "pricingHasSensors": 5,
+    "pricingHasSubscriptions": 4,
+    "pricingHasScouting": 1,
+    "pricingSensorFirst": {
+      "id": "rain_gauge",
+      "costCents": 18000,
+      "ownerHours": 1,
+      "enablingTool": "buy_sensor"
+    },
+    "pricingScoutingFirst": {
+      "fieldId": "F-001",
+      "costCentsPerVisit": 2500,
+      "ownerHoursPerVisit": 0.75,
+      "enablingTool": "scout_field_visit"
+    },
+    "pricingTrialFirst": null,
+    "cashBefore": 10000000,
+    "cashAfter": 10000000,
+    "navBefore": 22137700,
+    "navAfter": 22137700,
+    "mutatedCash": false,
+    "mutatedNav": false,
+    "sensorCountBefore": 0,
+    "sensorCountAfter": 0
+  },
+  "buySensor": {
+    "code": "OK",
+    "data": {
+      "sensor": "soil_moisture_probe",
+      "kind": "soil_probe",
+      "quantity": 1,
+      "fieldId": "F-001",
+      "costCents": 24000,
+      "ownerHours": 1.5,
+      "noiseMultiplier": 0.62,
+      "installed": [
+        {
+          "id": "SEN-soil_moisture_probe-0-1-1",
+          "sensorId": "soil_moisture_probe",
+          "kind": "soil_probe",
+          "fieldId": "F-001",
+          "installedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "expiresYearIndex": 4,
+          "expiresDay": 1,
+          "noiseMultiplier": 0.62,
+          "coverageAcres": 60,
+          "costCents": 24000
+        }
+      ],
+      "catalogAuthority": "engine/info-sensors.ts#SENSOR_CATALOG"
+    },
+    "cashBefore": 10000000,
+    "cashAfter": 9976000,
+    "cashDelta": -24000,
+    "navDelta": 0,
+    "installedSensorsInInfo": 1,
+    "sensorsInState": 1
+  },
+  "subscribe": {
+    "code": "OK",
+    "data": {
+      "subscription": {
+        "subscriptionId": "agronomy_service",
+        "kind": "agronomy",
+        "startedAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "expiresYearIndex": 0,
+        "expiresDay": 365,
+        "costCents": 42000,
+        "noiseMultiplier": 0.65,
+        "coveredSourceIds": [
+          "crop_consultant"
+        ],
+        "lagReductionDays": 1
+      },
+      "costCents": 42000,
+      "ownerHours": 0.5,
+      "expiresAt": {
+        "yearIndex": 0,
+        "day": 365
+      }
+    },
+    "cashBefore": 9976000,
+    "cashAfter": 9934000,
+    "cashDelta": -42000,
+    "subscriptionRecords": [
+      {
+        "subscriptionId": "agronomy_service",
+        "kind": "agronomy",
+        "startedAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "expiresYearIndex": 0,
+        "expiresDay": 365,
+        "costCents": 42000,
+        "noiseMultiplier": 0.65,
+        "coveredSourceIds": [
+          "crop_consultant"
+        ],
+        "lagReductionDays": 1
+      }
+    ]
+  },
+  "scoutFieldVisit": {
+    "code": "OK",
+    "costCents": 2500,
+    "ownerHours": 0.75,
+    "sensorMultiplier": 0.62,
+    "subscriptionMultiplier": 0.65,
+    "recordFocus": "nutrient",
+    "recordValues": {
+      "nitrateNitrogenKgHa": 53.933,
+      "phosphorusKgHa": 41.138,
+      "potassiumKgHa": 204.093,
+      "ph": 6.6,
+      "organicMatterPct": 4.116
+    },
+    "recordPrecision": 0.778,
+    "recordErrorBand": {
+      "nitrateNitrogenKgHa": 3.977,
+      "phosphorusKgHa": 2.355,
+      "potassiumKgHa": 12.396,
+      "ph": 0.077,
+      "organicMatterPct": 0.217
+    },
+    "cashBefore": 9934000,
+    "cashAfter": 9931500,
+    "cashDelta": -2500,
+    "historyCount": 1
+  },
+  "runStripTrial": {
+    "code": "OK",
+    "dataKeys": [
+      "trial",
+      "costCents",
+      "ownerHours",
+      "noiseMultiplier",
+      "estimate"
+    ],
+    "costCents": 8200,
+    "ownerHours": 2.5,
+    "trial": {
+      "id": "TRIAL-0-1-1",
+      "fieldId": "F-001",
+      "cropId": "corn",
+      "varietyA": "corn_early_95rm",
+      "varietyB": "corn_full_110rm",
+      "startYearIndex": 0,
+      "startDay": 1,
+      "durationYears": 1,
+      "replicates": 2,
+      "costCents": 8200,
+      "ownerHours": 2.5,
+      "noiseMultiplier": 0.65
+    },
+    "estimate": {
+      "trialId": "TRIAL-0-1-1",
+      "fieldId": "F-001",
+      "cropId": "corn",
+      "varietyA": "corn_early_95rm",
+      "varietyB": "corn_full_110rm",
+      "durationYears": 1,
+      "completedYears": 0,
+      "results": [],
+      "annualMeanDifference": null,
+      "standardError": null,
+      "confidence80": null,
+      "nextResultYearIndex": 1,
+      "confidence": "none"
+    },
+    "cashBefore": 9931500,
+    "cashAfter": 9923300,
+    "cashDelta": -8200,
+    "stripTrialsInInfo": 1,
+    "stripTrialsInState": 1,
+    "varietyGuideSample": null
+  },
+  "postGetSensors": {
+    "code": "OK",
+    "activeCount": 1,
+    "catalogueCount": 5,
+    "residualBySensorId": {
+      "SEN-soil_moisture_probe-0-1-1": 24000
+    }
+  },
+  "postGetSubscriptions": {
+    "code": "OK",
+    "activeCount": 1,
+    "noiseMultiplier": 0.65
+  },
+  "postGetScoutingHistory": {
+    "code": "OK",
+    "summaries": [
+      {
+        "fieldId": "F-001",
+        "focus": "nutrient",
+        "visits": 1,
+        "latestObservedAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "precision": 0.778
+      }
+    ],
+    "recordCount": 1
+  },
+  "postGetTrialResults": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "get_trial_results",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ]
+    }
+  }
+}

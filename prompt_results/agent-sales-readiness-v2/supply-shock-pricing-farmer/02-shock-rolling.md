@@ -3,94 +3,95 @@
 **Question:** does `rollSupplyShocks` draw seeded shocks from the catalog on a
 live caller?
 
-**Verdict: LIVE BUT EMPTY AT THE CANONICAL SEEDS.** The wiring is real; the
-lottery outcome at `--seed 1` (and at the committed reference seeds) is zero
-shocks for the whole 365-day season.
+## Live caller chain
 
-## Expected from the docs
+`src/farmbench/engine/supply-shocks.ts#rollSupplyShocks` has one production
+caller: `src/farmbench/engine/supply-shocks.ts#advanceSupplyShocks`, which calls
+it once on the first day of a new `yearIndex` (`lastUpdateYearIndex` gate).
 
-- `lat.md/events-markets.md` (Supply shocks and competitors): shocks are pure
-  functions of seeded state; the runner arena and engine tick see identical
-  opening economics.
-- `lat.md/catalog-domains.md`: the supply-shock catalog is a validated domain
-  table, and bundle assembly rejects category references no product belongs to.
-- `lat.md/simulation.md` (Determinism): all draws are addressed by
-  seed/stream/day/phase/index.
+The live chain is:
 
-## What works (source-verified)
+1. `src/farmbench/catalog/loader.ts#loadCatalogBundle` loads
+   `src/farmbench/catalog/data/supply-shocks/shocks.json`.
+2. `src/farmbench/engine/systems.ts#catalogSystemOptions` constructs
+   `createSupplyShockSystem({ definitions: catalog.supplyShocks.shocks, products: catalog.products })`.
+3. `src/farmbench/engine/systems.ts#createStandardSystems` registers the
+   `supplyShocks` tick system.
+4. `src/farmbench/runner/dispatcher.ts#createSession` passes the catalog
+   system options into the session; the system's `run` method receives
+   `completedClock` and `systemSeed(context)` (the run seed).
+5. `src/farmbench/engine/tick.ts#runTick` executes the system on the night
+   tick of day 1 of each year.
 
-- `src/farmbench/engine/supply-shocks.ts#advanceSupplyShocks` expires records
-  (`expireSupplyShocks`), and when `supplyShocks.lastUpdateYearIndex !==
-  clock.yearIndex` calls `rollSupplyShocks` with `day: 1` and the run seed. It
-  creates records only for definitions that rolled and are not already active,
-  then appends start/expiry notices (`appendShockNotices`) and re-validates
-  exposure (`revalidateSupplyShockExposure`).
-- `src/farmbench/engine/supply-shocks.ts#createSupplyShockSystem` wraps it as the
-  `supplyShocks` `TickSystem`.
-- Live-caller chain: `src/farmbench/runner/dispatcher.ts#createSession` →
-  `src/farmbench/engine/systems.ts#catalogSystemOptions` → `createSupplyShockSystem`
-  (when `catalog.supplyShocks` exists) → `createStandardSystems` pushes it →
-  `runTick` → `advanceSupplyShocks` → `rollSupplyShocks`.
-- `src/farmbench/catalog/loader.ts#buildCatalogBundle` loads
-  `src/farmbench/catalog/supply-shocks.ts#loadSupplyShockCatalog` from
-  `src/farmbench/catalog/data/supply-shocks/shocks.json` and cross-checks
-  `affected_product_categories` against the product catalog
-  (`loader.ts` `assertSupplyShockReferences`, line ~845).
+`lat.md/events-markets.md#Supply shocks and competitors` documents the same
+roll, and `lat.md/catalog-domains.md#Products, markets, and finance` describes
+the catalog load path.
 
-## Fixed-seed probes (runtime-probed)
+## Seed / catalog evidence
 
-`rollSupplyShocks({seed, definitions, yearIndex, day: 1})`:
+`probes/probe-supply-shock-roll.ts` calls
+`rollSupplyShocks({ seed, definitions, yearIndex, day: 1 })` with the loaded
+catalog definitions and checks seeds 1–60:
 
-| seed | year 0 (the scored season) | year 1 | year 2 |
-|---|---|---|---|
-| 1 | — | — | — |
-| 2 | — | — | — |
-| 3 | — | `shock-fertilizer-spike` | — |
+- Catalog probabilities: fuel `0.05`, fertilizer `0.08`, parts `0.10`,
+  grid `0.04`, bridge `0.03`, broadband `0.04`.
+- **Seed 1 rolls nothing in years 0, 1 and 2.**
+- First seed with an input shock in year 0: **seed 10** (`shock-fuel-rationing`).
+- First fertilizer seed: **seed 13** (`shock-fertilizer-spike`).
+- Seeds 30 and 43 roll two shocks in the same year.
 
-Seed 1 stays empty through year 4 as well; seed 2 first rolls in year 4 and
-seed 3 first rolls in year 1.
+Runtime confirmation through the dispatcher (seed 10 and seed 13,
+`probes/probe-supply-shock-full-year.seed10.ts` and
+`probes/probe-supply-shock-fertilizer.seed13.ts`):
 
-- `advanceSupplyShocks` on a real `createRun({seed:'1'})` state at
-  `{yearIndex: 0, day: 1}`: `started: []`, `records: 0`.
-- Sweeping seeds 1–100 at year 0: only 24 seeds roll any shock. Seeds 1–6 roll
-  none; the first is seed 7 (`shock-parts-shortage`). Seed 10 rolls
-  `shock-fuel-rationing`; seed 13 rolls `shock-fertilizer-spike`.
-- Seed 1 with `frequencyMultiplier: 2.5` (stress) does roll
-  `shock-fertilizer-spike` in year 0, proving the draw is seeded and the catalog
-  is consumable.
+- Seed 10: after the first `advance_one_day`, `get_supply_shocks` returned
+  active `SS-0-shock-fuel-rationing`, started day 1, expired day 29.
+- Seed 13: active `SS-0-shock-fertilizer-spike`, started day 1, expired day 72.
+- Seed 1: after the first `advance_one_day`, `get_supply_shocks` returned
+  `active: []` and diesel remained `120` c/L, multiplier `1`, ration `100`
+  (`probes/probe-supply-shock-seed1.ts`).
 
-The catalog's annual probabilities are 0.05, 0.08, 0.10, 0.04, 0.03 and 0.04
-(sum 0.34), so roughly two years in three are shock-free by construction. The
-canonical seed happens to be one of them for at least five consecutive years.
+## Findings
 
-## Gaps
+### F3 — seed 1 never exercises the mechanic (Medium, reachability)
 
-- **S1 (High):** a fixed-seed 365-day season at `--seed 1` never exercises
-  rolling, records, multipliers or rationing. The committed reference seeds are
-  `['1','2','3']` (`scripts/reference-year-common.ts#REFERENCE_SEEDS`) and the
-  counterfactual lens seed is `'3'`
-  (`src/farmbench/runner/scenario-library.ts#LENS_COUNTERFACTUAL_FALLBACK_SEED`);
-  none of them rolls a year-0 shock at standard difficulty.
-- **S4 (Medium):** `advanceSupplyShocks` reads
-  `input.state.runConfig?.shockFrequencyMultiplier` directly. `resolveRunConfig`
-  stores that field only when it is ≤ 1 (`src/farmbench/engine/run-config.ts`
-  lines ~287–289), so hard (1.5) and stress (2.5) runs roll at 1.0. The event
-  system does it correctly with `shockFrequencyMultiplierFor`
-  (`src/farmbench/engine/events.ts`, line ~1241).
-- **S15 (Low):** the lifecycle drivers force `shockFrequencyMultiplier: 2` or
-  `3` into `runConfig` (`src/farmbench/runner/lifecycle-drivers.ts` lines 850,
-  861, 1235), but the run-config invariant bounds that field to [0, 1]
-  (`src/farmbench/engine/state/invariants-advanced-systems.ts` line 522). The
-  only in-repo high-frequency setups are therefore invalid states if validated.
+The prompt suggests playing a fixed seed "for example `--seed 1`". Seed 1
+rolls no supply shock in year 0 (nor years 1–2), because the annual input
+probabilities are only 5% for fuel and 8% for fertilizer. A full 365-day run
+on seed 1 therefore contains no active shock to observe, quote, ration or
+settle: the persona's whole edge is untestable on that seed.
 
-## Fixes
+**Fix options:**
 
-1. **Guarantee a shock-bearing season** (S1): either normalise the annual draw
-   so one shock per year is selected by weight when no Bernoulli arm fires, or
-   publish a shock-bearing benchmark seed set (seeds 7+ verified) and use it for
-   seasons and reference lenses. A guaranteed draw keeps determinism: pick by a
-   second seeded index over the catalog, never by wall clock.
-2. Use `shockFrequencyMultiplierFor(input.state.runConfig)` inside
-   `advanceSupplyShocks` (S4), matching `events.ts`.
-3. Replace the out-of-range driver overrides with a dedicated, validated option
-   (e.g. `createSupplyShockSystem({frequencyMultiplier})`) (S15).
+- Document a known shock seed (seed 10 for fuel, seed 13 for fertilizer) in the
+  persona prompt and the benchmark seed set, or
+- guarantee at least one input-side shock per standard season via a
+  calibration change in `src/farmbench/catalog/data/supply-shocks/shocks.json`
+  (raise `annual_probability`), or
+- add an engine option / scenario fixture that seeds a fuel or fertilizer
+  shock for scenario runs without changing the canonical leaderboard seed.
+
+### F2 — difficulty does not scale supply-shock frequency (Medium, wiring)
+
+`src/farmbench/engine/supply-shocks.ts#advanceSupplyShocks` computes:
+
+`input.frequencyMultiplier ?? input.state.runConfig?.shockFrequencyMultiplier ?? 1`
+
+`resolveRunConfig` (`src/farmbench/engine/run-config.ts#resolveRunConfig`)
+deliberately stores `shockFrequencyMultiplier` only when it is <= 1; hard and
+stress tiers derive their multipliers (1.5 / 2.5) through
+`src/farmbench/engine/run-config.ts#shockFrequencyMultiplierFor`, which the
+event system calls (`src/farmbench/engine/events.ts`). The supply-shock system
+never calls `shockFrequencyMultiplierFor`, so hard/stress difficulty increases
+event frequency but leaves supply-shock frequency at 1.0.
+
+**Fix:** use `shockFrequencyMultiplierFor(input.state.runConfig)` in
+`advanceSupplyShocks` when `input.frequencyMultiplier` is absent, matching the
+event system and the difficulty docs (`lat.md/runner-scripts.md#Difficulty,
+conduct, and stewardship`).
+
+## Verdict
+
+**Pass with caveats.** `rollSupplyShocks` draws seeded catalog shocks on a
+live tick caller; reachability is real on seeds 10/13, but the suggested seed 1
+is unexercised and hard/stress difficulty ignores the supply-shock multiplier.

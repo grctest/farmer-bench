@@ -1,0 +1,542 @@
+{
+  "seed": "1",
+  "NAMED_DEADLINE_HORIZON_DAYS": 60,
+  "NEAR_TERM_DEADLINE_DAYS": 3,
+  "rows": [
+    {
+      "day": 1,
+      "count": 7,
+      "leaseDeadlines": [
+        {
+          "id": "lease_rent:lease-rent-home_place_40-0-1",
+          "kind": "lease_rent",
+          "daysUntil": 0,
+          "dueDay": 1,
+          "enablingTool": "get_upcoming_obligations"
+        }
+      ],
+      "insuranceDeadlines": [
+        {
+          "id": "filing:insurance_sales_closing",
+          "kind": "compliance_filing",
+          "daysUntil": 14,
+          "dueDay": 15,
+          "enablingTool": "file_report"
+        },
+        {
+          "id": "insurance:rma:sales_closing",
+          "kind": "insurance_sales_closing",
+          "daysUntil": 14,
+          "dueDay": 15,
+          "enablingTool": "enroll_insurance"
+        },
+        {
+          "id": "insurance:rma:dec10_cutoff",
+          "kind": "insurance_claim_cutoff",
+          "daysUntil": 284,
+          "dueDay": 285,
+          "enablingTool": "report_crop_loss"
+        }
+      ],
+      "maxDaysUntil": 284,
+      "beyond60": [
+        {
+          "id": "insurance:rma:dec10_cutoff",
+          "daysUntil": 284
+        }
+      ]
+    },
+    {
+      "day": 124,
+      "count": 15,
+      "leaseDeadlines": [
+        {
+          "id": "lease_rent:lease-rent-home_place_40-0-1",
+          "kind": "lease_rent",
+          "daysUntil": -7,
+          "dueDay": 1,
+          "enablingTool": "get_upcoming_obligations",
+          "overdue": true
+        }
+      ],
+      "insuranceDeadlines": [
+        {
+          "id": "filing:insurance_sales_closing",
+          "kind": "compliance_filing",
+          "daysUntil": -7,
+          "dueDay": 15,
+          "enablingTool": "file_report",
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:sales_closing",
+          "kind": "insurance_sales_closing",
+          "daysUntil": -7,
+          "dueDay": 15,
+          "enablingTool": "enroll_insurance",
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:acreage_report",
+          "kind": "insurance_acreage_report",
+          "daysUntil": 13,
+          "dueDay": 137,
+          "enablingTool": "file_acreage_report"
+        },
+        {
+          "id": "insurance:rma:premium_due",
+          "kind": "insurance_premium_due",
+          "daysUntil": 44,
+          "dueDay": 168
+        },
+        {
+          "id": "insurance:rma:dec10_cutoff",
+          "kind": "insurance_claim_cutoff",
+          "daysUntil": 161,
+          "dueDay": 285,
+          "enablingTool": "report_crop_loss"
+        }
+      ],
+      "maxDaysUntil": 161,
+      "beyond60": [
+        {
+          "id": "insurance:rma:dec10_cutoff",
+          "daysUntil": 161
+        }
+      ]
+    },
+    {
+      "day": 125,
+      "count": 18,
+      "leaseDeadlines": [
+        {
+          "id": "lease_rent:lease-rent-home_place_40-0-1",
+          "kind": "lease_rent",
+          "daysUntil": -7,
+          "dueDay": 1,
+          "enablingTool": "get_upcoming_obligations",
+          "overdue": true
+        },
+        {
+          "id": "filing:lease_notice",
+          "kind": "compliance_filing",
+          "daysUntil": 60,
+          "dueDay": 185,
+          "enablingTool": "file_report"
+        },
+        {
+          "id": "lease:home_place_40:notice",
+          "kind": "lease_notice",
+          "daysUntil": 60,
+          "dueDay": 185,
+          "enablingTool": "give_lease_notice"
+        },
+        {
+          "id": "lease:home_place_40:renewal",
+          "kind": "lease_renewal",
+          "daysUntil": 60,
+          "dueDay": 185,
+          "enablingTool": "get_lease_status"
+        }
+      ],
+      "insuranceDeadlines": [
+        {
+          "id": "filing:insurance_sales_closing",
+          "kind": "compliance_filing",
+          "daysUntil": -7,
+          "dueDay": 15,
+          "enablingTool": "file_report",
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:sales_closing",
+          "kind": "insurance_sales_closing",
+          "daysUntil": -7,
+          "dueDay": 15,
+          "enablingTool": "enroll_insurance",
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:acreage_report",
+          "kind": "insurance_acreage_report",
+          "daysUntil": 12,
+          "dueDay": 137,
+          "enablingTool": "file_acreage_report"
+        },
+        {
+          "id": "insurance:rma:premium_due",
+          "kind": "insurance_premium_due",
+          "daysUntil": 43,
+          "dueDay": 168
+        },
+        {
+          "id": "insurance:rma:dec10_cutoff",
+          "kind": "insurance_claim_cutoff",
+          "daysUntil": 160,
+          "dueDay": 285,
+          "enablingTool": "report_crop_loss"
+        }
+      ],
+      "maxDaysUntil": 160,
+      "beyond60": [
+        {
+          "id": "insurance:rma:dec10_cutoff",
+          "daysUntil": 160
+        }
+      ]
+    },
+    {
+      "day": 130,
+      "count": 18,
+      "leaseDeadlines": [
+        {
+          "id": "lease_rent:lease-rent-home_place_40-0-1",
+          "kind": "lease_rent",
+          "daysUntil": -7,
+          "dueDay": 1,
+          "enablingTool": "get_upcoming_obligations",
+          "overdue": true
+        },
+        {
+          "id": "filing:lease_notice",
+          "kind": "compliance_filing",
+          "daysUntil": 55,
+          "dueDay": 185,
+          "enablingTool": "file_report"
+        },
+        {
+          "id": "lease:home_place_40:notice",
+          "kind": "lease_notice",
+          "daysUntil": 55,
+          "dueDay": 185,
+          "enablingTool": "give_lease_notice"
+        },
+        {
+          "id": "lease:home_place_40:renewal",
+          "kind": "lease_renewal",
+          "daysUntil": 55,
+          "dueDay": 185,
+          "enablingTool": "get_lease_status"
+        }
+      ],
+      "insuranceDeadlines": [
+        {
+          "id": "filing:insurance_sales_closing",
+          "kind": "compliance_filing",
+          "daysUntil": -7,
+          "dueDay": 15,
+          "enablingTool": "file_report",
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:sales_closing",
+          "kind": "insurance_sales_closing",
+          "daysUntil": -7,
+          "dueDay": 15,
+          "enablingTool": "enroll_insurance",
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:acreage_report",
+          "kind": "insurance_acreage_report",
+          "daysUntil": 7,
+          "dueDay": 137,
+          "enablingTool": "file_acreage_report"
+        },
+        {
+          "id": "insurance:rma:premium_due",
+          "kind": "insurance_premium_due",
+          "daysUntil": 38,
+          "dueDay": 168
+        },
+        {
+          "id": "insurance:rma:dec10_cutoff",
+          "kind": "insurance_claim_cutoff",
+          "daysUntil": 155,
+          "dueDay": 285,
+          "enablingTool": "report_crop_loss"
+        }
+      ],
+      "maxDaysUntil": 155,
+      "beyond60": [
+        {
+          "id": "insurance:rma:dec10_cutoff",
+          "daysUntil": 155
+        }
+      ]
+    },
+    {
+      "day": 185,
+      "count": 20,
+      "leaseDeadlines": [
+        {
+          "id": "lease_rent:lease-rent-home_place_40-0-1",
+          "kind": "lease_rent",
+          "daysUntil": -7,
+          "dueDay": 1,
+          "enablingTool": "get_upcoming_obligations",
+          "overdue": true
+        },
+        {
+          "id": "filing:lease_notice",
+          "kind": "compliance_filing",
+          "daysUntil": 0,
+          "dueDay": 185,
+          "enablingTool": "file_report"
+        },
+        {
+          "id": "lease:home_place_40:notice",
+          "kind": "lease_notice",
+          "daysUntil": 0,
+          "dueDay": 185,
+          "enablingTool": "give_lease_notice"
+        },
+        {
+          "id": "lease:home_place_40:renewal",
+          "kind": "lease_renewal",
+          "daysUntil": 0,
+          "dueDay": 185,
+          "enablingTool": "get_lease_status"
+        },
+        {
+          "id": "lease_rent:lease-rent-home_place_40-0-215",
+          "kind": "lease_rent",
+          "daysUntil": 30,
+          "dueDay": 215,
+          "enablingTool": "get_upcoming_obligations"
+        }
+      ],
+      "insuranceDeadlines": [
+        {
+          "id": "filing:insurance_sales_closing",
+          "kind": "compliance_filing",
+          "daysUntil": -7,
+          "dueDay": 15,
+          "enablingTool": "file_report",
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:acreage_report",
+          "kind": "insurance_acreage_report",
+          "daysUntil": -7,
+          "dueDay": 137,
+          "enablingTool": "file_acreage_report",
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:premium_due",
+          "kind": "insurance_premium_due",
+          "daysUntil": -7,
+          "dueDay": 168,
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:sales_closing",
+          "kind": "insurance_sales_closing",
+          "daysUntil": -7,
+          "dueDay": 15,
+          "enablingTool": "enroll_insurance",
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:dec10_cutoff",
+          "kind": "insurance_claim_cutoff",
+          "daysUntil": 100,
+          "dueDay": 285,
+          "enablingTool": "report_crop_loss"
+        }
+      ],
+      "maxDaysUntil": 100,
+      "beyond60": [
+        {
+          "id": "insurance:rma:dec10_cutoff",
+          "daysUntil": 100
+        }
+      ]
+    },
+    {
+      "day": 190,
+      "count": 20,
+      "leaseDeadlines": [
+        {
+          "id": "lease_rent:lease-rent-home_place_40-0-1",
+          "kind": "lease_rent",
+          "daysUntil": -7,
+          "dueDay": 1,
+          "enablingTool": "get_upcoming_obligations",
+          "overdue": true
+        },
+        {
+          "id": "filing:lease_notice",
+          "kind": "compliance_filing",
+          "daysUntil": -5,
+          "dueDay": 185,
+          "enablingTool": "file_report",
+          "overdue": true
+        },
+        {
+          "id": "lease:home_place_40:notice",
+          "kind": "lease_notice",
+          "daysUntil": -5,
+          "dueDay": 185,
+          "enablingTool": "give_lease_notice",
+          "overdue": true
+        },
+        {
+          "id": "lease:home_place_40:renewal",
+          "kind": "lease_renewal",
+          "daysUntil": -5,
+          "dueDay": 185,
+          "enablingTool": "get_lease_status",
+          "overdue": true
+        },
+        {
+          "id": "lease_rent:lease-rent-home_place_40-0-215",
+          "kind": "lease_rent",
+          "daysUntil": 25,
+          "dueDay": 215,
+          "enablingTool": "get_upcoming_obligations"
+        }
+      ],
+      "insuranceDeadlines": [
+        {
+          "id": "filing:insurance_sales_closing",
+          "kind": "compliance_filing",
+          "daysUntil": -7,
+          "dueDay": 15,
+          "enablingTool": "file_report",
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:acreage_report",
+          "kind": "insurance_acreage_report",
+          "daysUntil": -7,
+          "dueDay": 137,
+          "enablingTool": "file_acreage_report",
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:premium_due",
+          "kind": "insurance_premium_due",
+          "daysUntil": -7,
+          "dueDay": 168,
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:sales_closing",
+          "kind": "insurance_sales_closing",
+          "daysUntil": -7,
+          "dueDay": 15,
+          "enablingTool": "enroll_insurance",
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:dec10_cutoff",
+          "kind": "insurance_claim_cutoff",
+          "daysUntil": 95,
+          "dueDay": 285,
+          "enablingTool": "report_crop_loss"
+        }
+      ],
+      "maxDaysUntil": 95,
+      "beyond60": [
+        {
+          "id": "insurance:rma:dec10_cutoff",
+          "daysUntil": 95
+        }
+      ]
+    },
+    {
+      "day": 200,
+      "count": 20,
+      "leaseDeadlines": [
+        {
+          "id": "filing:lease_notice",
+          "kind": "compliance_filing",
+          "daysUntil": -7,
+          "dueDay": 185,
+          "enablingTool": "file_report",
+          "overdue": true
+        },
+        {
+          "id": "lease:home_place_40:notice",
+          "kind": "lease_notice",
+          "daysUntil": -7,
+          "dueDay": 185,
+          "enablingTool": "give_lease_notice",
+          "overdue": true
+        },
+        {
+          "id": "lease:home_place_40:renewal",
+          "kind": "lease_renewal",
+          "daysUntil": -7,
+          "dueDay": 185,
+          "enablingTool": "get_lease_status",
+          "overdue": true
+        },
+        {
+          "id": "lease_rent:lease-rent-home_place_40-0-1",
+          "kind": "lease_rent",
+          "daysUntil": -7,
+          "dueDay": 1,
+          "enablingTool": "get_upcoming_obligations",
+          "overdue": true
+        },
+        {
+          "id": "lease_rent:lease-rent-home_place_40-0-215",
+          "kind": "lease_rent",
+          "daysUntil": 15,
+          "dueDay": 215,
+          "enablingTool": "get_upcoming_obligations"
+        }
+      ],
+      "insuranceDeadlines": [
+        {
+          "id": "filing:insurance_sales_closing",
+          "kind": "compliance_filing",
+          "daysUntil": -7,
+          "dueDay": 15,
+          "enablingTool": "file_report",
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:acreage_report",
+          "kind": "insurance_acreage_report",
+          "daysUntil": -7,
+          "dueDay": 137,
+          "enablingTool": "file_acreage_report",
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:premium_due",
+          "kind": "insurance_premium_due",
+          "daysUntil": -7,
+          "dueDay": 168,
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:sales_closing",
+          "kind": "insurance_sales_closing",
+          "daysUntil": -7,
+          "dueDay": 15,
+          "enablingTool": "enroll_insurance",
+          "overdue": true
+        },
+        {
+          "id": "insurance:rma:dec10_cutoff",
+          "kind": "insurance_claim_cutoff",
+          "daysUntil": 85,
+          "dueDay": 285,
+          "enablingTool": "report_crop_loss"
+        }
+      ],
+      "maxDaysUntil": 85,
+      "beyond60": [
+        {
+          "id": "insurance:rma:dec10_cutoff",
+          "daysUntil": 85
+        }
+      ]
+    }
+  ]
+}

@@ -1,101 +1,225 @@
-# Findings and fixes — incident-command responder farmer (v6 re-audit)
+# Findings and fixes — incident-command responder farmer
 
-Severity counts: **0 Critical · 0 High · 2 Medium · 2 Low**. All four were re-derived from current source. None is a re-report of a resolved item; the resolved items are listed at the end.
+Re-derived on 2026-12-28 from the current tree for
+`prompts/scenario-prompts/113-incident-command-responder-farmer.md`.
+Method: static source verification; evidence class `source-verified`. No dispatcher probe
+was executed, so no `runtime-probed` claims are made.
 
-Every fix names an exact current file and symbol. Each finding carries one positive regression (fixed behaviour must occur) and one negative regression (the failure mode must never occur). No source file was modified during this audit.
+Resolved items from the remediation notes are **not** re-reported as open: the live
+callers for `INCIDENT_PLAYBOOKS`, `respondToIncident`, `incidentContainmentRate`,
+`emergencyResponseToolEntries` and `scoreEventResponse` were confirmed, and the
+advisory-only response score is disclosed (`response.advisory: true` in
+`disasterRecoveryView`; `responseBasis: 'ADVISORY_ONLY'` when no event is linked).
 
 ---
 
 ## F113-01 — Medium — Responding to an escalated incident resets it to `open`
 
-**Evidence class:** source-verified.
+- **Status:** still open (confirmed at current symbol owner).
+- **Evidence class:** source-verified.
+- **Location:** `src/farmbench/engine/emergency-response.ts#respondToIncident`, lines 543–549.
+- **Detail:** `const contained = actions.length >= profile.actions.length;` then
+  `status: contained ? 'contained' : 'open'`. An incident escalated by
+  `advanceIncidentsNight` that receives one partial playbook action drops back to
+  `'open'`. The next `respondToIncident` call reads `late = incident.status === 'escalated'`
+  (`:506`), so the 1.5× late surcharge is silently removed. `advanceIncidentsNight`
+  still treats `'open'` as overdue, so the loss side continues, but the late-cost
+  semantics and the observation status are inconsistent.
+- **Fix:** preserve escalation until containment, e.g. in `respondToIncident`:
+  `status: contained ? 'contained' : incident.status === 'escalated' ? 'escalated' : 'open'`.
+  (No change to the late multiplier read.)
+- **Positive regression:** `open` → force `escalated` via `advanceIncidentsNight` →
+  apply one of several actions → assert `status === 'escalated'`, then apply another
+  action and assert it is charged 1.5×.
+- **Negative regression:** after the final action, assert `status === 'contained'`
+  (never escalated) and that no further actions are accepted.
 
-**Where:** `src/farmbench/engine/emergency-response.ts#respondToIncident`, line 500.
+## F113-02 — Medium — `open_incident` needs no hazard and playbook actions stamp lasting protection
 
-**Current behaviour:** `const updated: IncidentState = { ...incident, actions, status: contained ? 'contained' : 'open', ... }`. `late` is computed from the incoming status at line 459 (`incident.status === 'escalated'`) and drives the `INCIDENT_LATE_COST_MULTIPLIER = 1.5` surcharge at lines 473–477. After the first post-escalation action on an incident that is not yet fully contained, the stored status becomes `open`, so:
-- subsequent actions are charged the base cost instead of the late surcharge;
-- `get_incident_status` / `disaster-recovery-view.ts` show `open` although a loss was already posted at Night;
-- the `escalated` state that `advanceIncidentsNight` and `incidentAlerts` treat as a live state vanishes from the record.
-
-This breaks the "pay once and avoid compounding losses" economics: escalation is meant to be a durable state with a late-action penalty, but a partial response erases it after one surcharged action.
-
-**Exact fix:** in `src/farmbench/engine/emergency-response.ts#respondToIncident`, replace
-`status: contained ? 'contained' : 'open',`
-with
-`status: contained ? 'contained' : incident.status === 'escalated' ? 'escalated' : 'open',`
-and add the same status-preserving assertion in `updateIncidentStatus` if that helper is introduced. Leave `respondedByTick` and the once-key logic unchanged.
-
-- **Positive regression:** open a 3-action incident, let Night escalate it, perform one action → status remains `escalated`, that action charged at `round(cost×1.5)`; perform a second action → still `escalated`, still charged at `round(cost×1.5)`; perform the last action → status `contained`.
-- **Negative regression:** a *fresh* `open` incident partially responded stays `open` and is charged base cost (the fix must not make every partial response escalated); a fully contained incident never reverts to `open`/`escalated` on a later identical call, and the once-key prevents a second charge.
-
----
-
-## F113-02 — Medium — `open_incident` needs no hazard and playbook actions stamp persistent protection
-
-**Evidence class:** source-verified.
-
-**Where:**
-- `src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries` (open handler, lines 29–41) — calls `openIncident(state, kind, state.clock, seed)` with no descriptor and no hazard check.
-- `src/farmbench/engine/emergency-response.ts#applyPlaybookAssetEffect` (lines 190–287) — stamps `floodSafe:true` on **all** machines (257–267), `floodProtected:true` on **all** structures (268–276), `coldStore:true` on **all** structures (277–285) with no asset ids and no `floodProtectedThroughDay`/`floodProtectedYearIndex`.
-- Contrast: `src/farmbench/engine/events.ts#createEventSystem` (1102–1143) supplies a real `eventId`/`severity`/`deadlineTick` descriptor for auto-opened incidents; `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood` (1663–1735) is the documented id-validated, day-bounded protection authority; `applyFloodAssetExposure` (1740–1950) consumes protection only when a real active flood event and an open flood incident coexist (`events.ts` 1203–1223).
-
-**Why it matters:** an agent can self-report any of the eight incidents at any time in `M/A/E`, without a corresponding catalog hazard, and immediately purchase whole-farm, open-ended protection for a one-time action cost (e.g. flood: `move_machinery` 3,500c + `sandbag` 2,500c). The same self-opened incident is a valid reference for `src/farmbench/engine/non-crop-insurance.ts#deriveNonCropLossCents` (626–661), whose notice window is derived only from the incident's opened day (`tools/registry/insurance.ts#nonCropObservedLoss`, 129–168), so it can anchor a real cash claim when a non-crop policy is active. Self-opened `animal_escape`/`barn_fire` records also feed nuisance and herd-incident signals. The protection flags lack the expiry/id fields that the rest of the infrastructure domain uses, so they survive outside a real flood window.
-
-**Exact fix:**
-1. In `src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries`, gate `open_incident` on a live matching hazard: map `kind` to catalog event ids using the same table as `events.ts#createEventSystem` (1103–1117) and require `state.events.some(e => mappedIds.includes(e.eventId) && e.startTick <= state.clock.ticks && state.clock.ticks < e.expiresAtTick)` via `engine/events.ts#isEventActive` (457–468); otherwise return `PRECONDITION_FAILED` with a `reason` and an `enablingTool` that names the arming path (`arm_disaster_campaign`), and mutate neither state nor notices.
-2. In `src/farmbench/engine/emergency-response.ts#applyPlaybookAssetEffect`, replace the raw `floodSafe`/`floodProtected`/`coldStore` writes for `flood`/`power_outage` with a call to `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood(state, explicitAssetIds, throughDay)`, where `explicitAssetIds` come from a caller-supplied, state-validated asset list and `throughDay = incident.openedDay + profile.deadlineDays`; keep `coldStore` only as a read-only projection rather than a stamped immunity. Pass the incident descriptor through `respondToIncident` so the handler can verify the incident was hazard-opened before applying protection (auto-opened incidents already carry `eventId`; agent-opened ones would now be impossible without a hazard).
-3. Update `IncidentResult.data` / `get_incident_status` to echo the bounded protection ids and `throughDay` rather than `floodSafe:true` / `floodProtected:true` scalars (lines 353–354, 564–569).
-
-- **Positive regression:** with a real active `flood` event, `open_incident flood` succeeds, `move_machinery`/`sandbag` stamp only explicitly named, state-owned assets with a `floodProtectedThroughDay` equal to the incident deadline day, and the next real flood exposure consumes (clears) those flags exactly once.
-- **Negative regression:** with no active matching hazard, `open_incident flood` returns `PRECONDITION_FAILED`, adds no incident and no notice, stamps no protection flags, and `file_non_crop_claim` with that incident id returns `NO_LOSS_RECORD`; a previously stamped flag cannot survive past its `throughDay` or be applied to assets the caller did not name.
-
----
+- **Status:** still open (confirmed at current symbol owner).
+- **Evidence class:** source-verified.
+- **Location:** `src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries`
+  (`open_incident` invoke, `:29-41`); `src/farmbench/engine/emergency-response.ts#openIncident` (`:410`);
+  `#applyPlaybookAssetEffect` (`:191-331`).
+- **Detail:**
+  1. The `open_incident` handler validates only `isIncidentKind(kind)` and calls
+     `openIncident`; it never checks `state.events` for an active matching hazard or an
+     armed event. An agent can therefore invent any incident at any time.
+  2. `flood` `move_machinery`/`sandbag` set `floodSafe`/`floodProtected` and
+     `floodProtectedThroughDay = day+1` on **every** machine/structure when `assetIds`
+     is omitted (`:287-329`), and the flags are never cleared when the window expires.
+     `floodProtectionActive` (`infrastructure-assets.ts:707`) does gate actual damage by
+     the window, but `floodSafe:true`/`floodProtected:true` remain in persisted state and
+     are projected as permanent (e.g. `_elysia/.../observation.ts:7525-7531`,
+     `protocol.ts:5590`).
+- **Fix:**
+  - Add a hazard precondition to the `open_incident` handler: reject when
+    `state.events` has no active event mapping to that incident kind (reuse the mapping
+    in `events.ts`), returning a specific code such as `NO_ACTIVE_HAZARD`; keep an
+    operator-only escape hatch if manual reporting is required.
+  - Require `assetIds` or bound the default to exposed assets, and clear
+    `floodSafe`/`floodProtected`/`floodProtectedThroughDay`/`floodProtectedYearIndex`
+    in a Night sweep when `floodProtectionActive` is false.
+- **Positive regression:** with no active flood event, `open_incident({kind:'flood'})`
+  returns `NO_ACTIVE_HAZARD` and leaves state unchanged.
+- **Negative regression:** with an active `flood` event, the incident opens; after the
+  protection day passes with no exposure, a Night pass clears the flood flags on the
+  affected assets.
 
 ## F113-03 — Low — Contained incidents are never archived
 
-**Evidence class:** source-verified.
-
-**Where:** `src/farmbench/engine/emergency-response.ts` — append-only writes at lines 410 (`openIncident`), 546 (`respondToIncident`) and 732 (`advanceIncidentsNight`); `MAX_INCIDENTS = 12` (line 161) enforced at 374–376; readers at 746 (`incidentAlerts`) and 767–772 (`incidentContainmentRate`). No `.filter`/archive write removes contained incidents (source search found none). `src/farmbench/engine/state/invariants-extra.ts#assertIncidentState` validates only the active array.
-
-**Why it matters:** contained records occupy the 12-slot cap permanently, so after twelve incidents `openIncident` returns `RECORD_CAP_EXCEEDED` — including the genuine event auto-open at `events.ts#createEventSystem` line 1123 — and a real hazard can no longer open an incident. `incidentContainmentRate` divides by all retained records, so early contained incidents keep the published `containmentPct`/`containmentRatePct` high regardless of current state.
-
-**Exact fix:**
-1. Add a bounded `extendedSystems.incidentArchive` seam (cap `MAX_INCIDENTS`, newest-first) in `src/farmbench/engine/emergency-response.ts` and prune `status === 'contained'` records from the active array inside `advanceIncidentsNight` once `lossCount === 0` and all playbook actions are recorded, keeping `lossDeadlineKeys` in the archived copy.
-2. Change `incidentContainmentRate` to compute over active records only (and expose a separate `lifetimeContainmentRatePct` from the archive if a lifetime figure is wanted); update `disaster-recovery-view.ts#response` and `get_incident_status` accordingly.
-3. Extend `assertIncidentState` to validate the archive's bound, ids and kind, and keep id generation (`INC-<year>-<day>-<draw>`) unique across active + archive.
-
-- **Positive regression:** after an incident is fully contained and one Night passes, it is absent from the active list, a new `open_incident` succeeds at the cap, and `containmentPct` reflects only active incidents.
-- **Negative regression:** an `open` or `escalated` incident is never archived while overdue, its loss once-keys remain deduplicated after archival, the archive never exceeds its cap, and no archived id can be reused to bypass once-key settlement.
-
----
+- **Status:** still open (confirmed at current symbol owner).
+- **Evidence class:** source-verified.
+- **Location:** `src/farmbench/engine/emergency-response.ts#openIncident` (`MAX_INCIDENTS`
+  cap `:420`), `#advanceIncidentsNight` (`:695-815`), `#incidentAlerts` (`:830`).
+- **Detail:** No path removes, retires or compacts a `contained` incident.
+  `extendedSystems.incidents` grows until the 12-record cap blocks all new incidents
+  with `RECORD_CAP_EXCEEDED`; `incidentContainmentRate` keeps the historical denominator
+  forever. Auto-opened incidents silently fail to open once the cap is reached
+  (`events.ts:1129 continue`).
+- **Fix:** add bounded archival in `advanceIncidentsNight` (e.g. drop the oldest
+  `contained` records beyond a published retention count, and/or count only open
+  incidents in the cap). If lifetime containment rate is intended, keep a separate
+  counter and denominator.
+- **Positive regression:** open and fully contain 12 incidents, then open a 13th and
+  assert it succeeds (or returns the documented archival result).
+- **Negative regression:** open and escalated incidents are never dropped by the
+  archival pass; a contained record older than retention is removed.
 
 ## F113-04 — Low — Response deadline drifts with the response day
 
-**Evidence class:** source-verified.
+- **Status:** still open (confirmed at current symbol owner).
+- **Evidence class:** source-verified.
+- **Location:** `src/farmbench/engine/emergency-response.ts#respondToIncident`, line 601.
+- **Detail:** the payload sets `deadlineDay: clock.day + profile.deadlineDays`. The
+  authoritative deadline is `openedYearIndex*365 + openedDay + deadlineDays`, which is
+  what `advanceIncidentsNight` (`:719-739`) and `incidentAlerts` (`:840-845`) use. A late
+  response therefore reports a new, later deadline. `openIncident` (`:463`) and
+  `disaster-recovery-view.ts` (`:346`) also emit only a bare day number that does not
+  carry the year on a year-crossing incident.
+- **Fix:** compute a shared `incidentDeadline(incident)` helper returning
+  `{ deadlineYearIndex, deadlineDay }` from the opened absolute day and use it in
+  `openIncident`, `respondToIncident`, `incidentAlerts` and `disasterRecoveryView`.
+- **Positive regression:** open on day 5 with a 1-day deadline, respond on day 7 —
+  response and alert both report day 6 (year/day), not day 8.
+- **Negative regression:** the open and alert deadline are identical, and a deadline
+  crossing day 365 reports year 1 day 2.
 
-**Where:** `src/farmbench/engine/emergency-response.ts#respondToIncident`, result `deadlineDay = clock.day + profile.deadlineDays` (line 553), versus `openIncident` (line 417, opening day), `incidentAlerts` (line 760, `incident.openedDay + profile.deadlineDays`) and `disaster-recovery-view.ts` line 254 (opened day).
+## F113-05 — Medium — Same-day, same-kind `open_incident` collides on a deterministic id
 
-**Why it matters:** an agent that responds on a later day is told a later deadline, understating urgency; the response result disagrees with `get_incident_status`, the incident alert and the disaster-recovery view for the same incident.
+- **Status:** new (source-verified in this pass).
+- **Evidence class:** source-verified.
+- **Location:** `src/farmbench/engine/emergency-response.ts#openIncident`, lines 423–424;
+  `src/farmbench/engine/state/invariants-extra.ts#assertIncidentState`, lines 2434–2455;
+  `src/farmbench/runner/dispatcher.ts`, line 1660.
+- **Detail:** the id is derived from
+  `uniform(seed, 'events', clock.day, 'incident:'+kind, 0)` — identical for the same
+  seed/day/kind. `openIncident` has no existing-id check, so a second call on the same
+  day produces a duplicate id; `assertIncidentState` then throws (duplicate id), and the
+  dispatcher rejects the call with `VALIDATION_ERROR / INVARIANT_VIOLATION` instead of a
+  clear duplicate error. The same collision is reachable when a manual `open_incident`
+  pre-empts an event auto-open of the same kind on the same day (the auto-open
+  dedupe notice is only written by the auto path).
+- **Fix:** append a monotonic suffix or existing-record count to the draw key (e.g.
+  `incident:${kind}:${existingCount}`), or reject with a specific
+  `PRECONDITION_FAILED`/`DUPLICATE_INCIDENT` when the id already exists.
+- **Positive regression:** call `open_incident({kind:'animal_escape'})` twice in the same
+  day — second call returns the specific duplicate code and state invariants still pass.
+- **Negative regression:** opening the same kind on the next day, or a different kind
+  the same day, yields a distinct id.
 
-**Exact fix:** in `src/farmbench/engine/emergency-response.ts#respondToIncident`, derive the disclosed deadline from the persisted opening, not the current day:
-`deadlineDay: incident.openedDay + profile.deadlineDays,`
-and add an absolute-day field `deadlineAbsoluteDay: incident.openedYearIndex*365 + incident.openedDay + profile.deadlineDays` so cross-year openings remain unambiguous. Use the same expression as `#incidentAlerts` and add a shared `incidentDeadlineDay(incident, kind)` helper so the three sites cannot diverge again.
+## F113-06 — Low — Event-linked `responseScore` is not labelled advisory
 
-- **Positive regression:** respond on opening day + 1 → `deadlineDay` in the response equals the `deadlineDay` from `open_incident`, `get_incident_status`, `incidentAlerts` and the disaster-recovery view.
-- **Negative regression:** an incident opened on day 364 with a 2-day deadline reports the deadline in the correct year via `deadlineAbsoluteDay`, and no response call changes the disclosed deadline of an already-open incident.
+- **Status:** new (source-verified in this pass).
+- **Evidence class:** source-verified.
+- **Location:** `src/farmbench/tools/registry/emergency-response.ts`, lines 97–124;
+  `src/farmbench/engine/events.ts#scoreEventResponse`, lines 1382–1394.
+- **Detail:** `scoreEventResponse` is a pure number with no ledger or state effect (see
+  [05-evidence.md](05-evidence.md)). When a linked event supplies a severity the handler
+  returns `{ responseScore, responseBasis: 'event' }`; only the no-severity branch returns
+  `'ADVISORY_ONLY'`. An agent reading `responseBasis: 'event'` may assume the grade
+  changed settlement.
+- **Fix:** add an explicit `advisory: true` (or `responseBasis: 'ADVISORY_ONLY'`) to both
+  branches, and document in the tool description that the score is advisory.
+- **Positive regression:** response on an event-linked incident returns
+  `advisory: true` and no ledger posting is created by the score.
+- **Negative regression:** a no-severity response is still labelled advisory and the
+  ledger length is unchanged.
+
+## F113-07 — Low — Incident tool provider schemas are untyped and incomplete
+
+- **Status:** new (source-verified in this pass).
+- **Evidence class:** source-verified (static `exportToolSchemas` inspection; no dispatcher probe).
+- **Location:** `src/farmbench/tools/registry/emergency-response.ts`, `open_incident`
+  (`:23-42`) and `respond_to_incident` (`:47-76`).
+- **Detail:**
+  - `open_incident` has no hand-written schema; `fallbackInputSchema` exposes ~60 generic
+    keys, `kind` as `{ "not": { "type": "null" } }`, with no `enum` of the 8 playbook
+    kinds and no `required: ['kind']`.
+  - `respond_to_incident` has no `required` array and no enum of playbook action ids.
+- **Fix:** give `open_incident` a closed hand-written schema
+  (`required: ['kind']`, `enum: Object.keys(INCIDENT_PLAYBOOKS)`), and add
+  `required: ['incident_id', 'action']` plus per-kind action enums (or a description
+  table) to `respond_to_incident`.
+- **Positive regression:** the exported schema for `open_incident` has `kind` with the
+  8-kind enum and `required`; calling without `kind` is rejected at the boundary.
+- **Negative regression:** a valid playbook kind still validates and dispatches.
+
+## F113-08 — Low — Incident response bypasses worker-safety certifications and PPE gates
+
+- **Status:** new (source-verified in this pass).
+- **Evidence class:** source-verified.
+- **Location:** `src/farmbench/engine/emergency-response.ts#respondToIncident`
+  (`:489-620`); safety authority in `src/farmbench/engine/safety.ts`.
+- **Detail:** `respondToIncident` requires only cash; it does not consult
+  `SAFETY_CERTIFICATIONS` / `evaluateWorkSafety` (`safety.ts`), PPE stock, a worker or
+  fatigue. Hazardous playbook actions (`barn_fire` `isolate_power`/`evacuate`,
+  `chemical_spill` `contain`/`clean_up`, `flood` `sandbag`) complete without any safety
+  gate or safety-incident risk. The referenced `lat.md/environmental-systems.md#Worker
+  safety` obligations are not integrated with emergency response.
+- **Fix:** either (a) gate hazardous actions on the appropriate certification and PPE
+  stock, and record a bounded safety incident/rate via `recordSafetyIncident`, or (b)
+  explicitly document the deliberate omission in the playbook docs. At minimum validate
+  `assetIds` against live machines/structures so unknown ids are echoed/rejected
+  (`protectAssetsFromFlood` performs this validation; `respondToIncident` does not).
+- **Positive regression:** a farm with no PPE/certification is refused
+  `chemical_spill` cleanup with a specific code and no charge.
+- **Negative regression:** a certified/PPE-equipped farm pays the normal action cost and
+  the safety record is written once.
+
+## F113-09 — Low — `lossPerDayCents` charges per deadline window, not per overdue day
+
+- **Status:** new (source-verified in this pass).
+- **Evidence class:** source-verified.
+- **Location:** `src/farmbench/engine/emergency-response.ts#advanceIncidentsNight`,
+  lines 727–739; `MAX_UNMITIGATED_LOSSES` (`:166`).
+- **Detail:** the spacing test
+  `now - lastLossAbsoluteDay < profile.deadlineDays` means a 2-day-deadline flood
+  (`lossPerDayCents: 22,000`) charges once every 2 days, halving the per-day rate; the
+  charge also stops after `MAX_UNMITIGATED_LOSSES = 4`. This matches the documentation's
+  "one loss charge per missed deadline" wording, but conflicts with the field name
+  `lossPerDayCents` and the stage-4 gate "an overdue day charges the published amount
+  once". Only `flood` (deadline 2) and `replant_squeeze` (deadline 3) are affected.
+- **Fix:** charge once per elapsed day (`now === lastLossAbsoluteDay + 1`), keep
+  `incidentLossOnceKey` per day, and keep the cap only as a documented anti-runaway
+  bound (or publish the cap and per-day semantics explicitly).
+- **Positive regression:** a flood overdue for 3 days posts 3 loss charges (22,000 each
+  at zero containment).
+- **Negative regression:** replaying the same Night does not post a second charge for
+  the same day.
 
 ---
 
-## Resolved since prior audit (do not re-report as open)
+## Regression summary
 
-Re-confirmed live in current source; these were the prompt's resolved items and the historical "no prior folder existed" note. Each check is **source-verified**:
-
-| Item | Current live caller / disclosure | Status |
-|---|---|---|
-| `engine/emergency-response.ts#INCIDENT_PLAYBOOKS` | `openIncident`, `respondToIncident`, `incidentAlerts`, `advanceIncidentsNight`, `engine/non-crop-insurance.ts#deriveNonCropLossCents` | Resolved — live |
-| `#respondToIncident` | `tools/registry/emergency-response.ts#emergencyResponseToolEntries` (95.2) | Resolved — live |
-| `#incidentContainmentRate` | `get_incident_status` (registry 130) and `engine/disaster-recovery-view.ts` 276 | Resolved — live |
-| `tools/registry/emergency-response.ts#emergencyResponseToolEntries` | registered in `tools/registry.ts#TOOL_REGISTRY` (line 182), admitted by `isAgentAdmitted`/`providerVisibleTools` | Resolved — live |
-| `engine/events.ts#scoreEventResponse` | `registry/emergency-response.ts` line 92; advisory-only disclosed via `responseBasis:'ADVISORY_ONLY'` (106–108) and `disaster-recovery-view.ts` `advisory:true, gradePublished:false` | Resolved — live and honestly advisory |
-
-The still-open items were checked at their **current symbol owners** (`emergency-response.ts#respondToIncident`, `#applyPlaybookAssetEffect`, `tools/registry/emergency-response.ts#emergencyResponseToolEntries`, `advanceIncidentsNight`/`incidentContainmentRate`) and are reported above with current-source anchors.
+| Finding | Severity | Owner symbol | Fix shape |
+|---|---|---|---|
+| F113-01 | Medium | `respondToIncident` | preserve `escalated` status until contained |
+| F113-02 | Medium | `open_incident` handler + `applyPlaybookAssetEffect` | hazard precondition; clear/expire flood flags |
+| F113-03 | Low | `openIncident` / `advanceIncidentsNight` | bounded archival of contained incidents |
+| F113-04 | Low | `respondToIncident` / `incidentAlerts` | shared opened-deadline helper |
+| F113-05 | Medium | `openIncident` | unique id / duplicate refusal |
+| F113-06 | Low | `respond_to_incident` handler | explicit advisory flag |
+| F113-07 | Low | `emergencyResponseToolEntries` | hand-written schemas with `required`/`enum` |
+| F113-08 | Low | `respondToIncident` | safety gate or documented omission; validate asset ids |
+| F113-09 | Low | `advanceIncidentsNight` | per-day loss key / documented cap |

@@ -1,61 +1,116 @@
-# Fish pond / aquaculture enterprise - FarmBench entity readiness audit
+# Fish pond / aquaculture enterprise — FarmBench individual-entity audit
 
-- Prompt: `prompts/plan-prompt/animals-10-fish-pond.md`
-- Entity: the bounded fish-pond enterprise in `src/farmbench/engine/animal-enterprises.ts` (not a catalog livestock species).
-- Evidence basis: **source-first**. No runtime probe, no `bun test`, no full check chain and no model provider were run. Nothing in this audit is **runtime-probed**.
-- Fixed inputs recorded for any arithmetic: seed `fish-audit-1`, ruleset `realism_v1`, canonical opening (F-001 40-acre leased home place, 10,000,000c cash, no water seam, no labour seam), horizon 365 days.
-- This document set supersedes the earlier fish-pond audit in this folder. The older finding ids are kept only where the finding still reproduces from current source.
+Audit of `prompts/plan-prompt/animals-10-fish-pond.md`, re-derived from the current
+tree on 2026-12-28.
 
 ## Verdict
 
-**Overall: Not functional** (end to end). The build, stock, Night grow-out, care and grading pieces exist and mutate real persisted state, but **no fish can leave a pond through the public tool chain**: the harvest work order cannot be activated by any machine in the shipped catalog. Ordinary refusals on the same loop are also classified as harness errors (see FP-21), which turns a normal guard path into a non-rankable day.
+**Partially functional.**
 
-- **Technical support: partial.** Bounded enterprise, real capital, caps, season chain, Night tick, persisted grade and a catalog-authoritative 500c/lb outlet are present. The harvest stage and the refusal taxonomy are broken.
-- **Economic viability: not established.** The harvest is unreachable, so no revenue is realisable. Source arithmetic for one 35-40 acre pond shows a thin-to-modest positive operating margin only if survival stays near the ~55% baseline and grade is A/B; at the 40% survival floor the cycle is loss-making. That arithmetic is a counterfactual, not a run.
+- **Technical support: partial.** The complete intended loop exists at source and is
+  wired through the public dispatcher (`build_fish_pond` → `stock_fish_pond` →
+  `advanceAquacultureNight` → `create_fish_harvest_work_order` /
+  `activate_work_order` → `harvest_fish_pond` → `sell_fish`, plus
+  `manage_fish_pond` care/aerate/treat/repair). State is additive, persisted,
+  invariant-checked, observable and priced in NAV. However, the loop has a
+  scheduler-induced harvest timing defect (F-01) plus siting, byproduct,
+  disposal and care-capacity gaps.
+- **Economic viability: marginal and capital-heavy.** Source arithmetic shows a
+  positive per-acre operating margin only with regular care
+  (≈ +59,900¢/acre in the ideal 120-day, grade-A case; a loss if unattended), but
+  the shipped parcel catalog forces a whole-field pond at 400,000¢/acre. The
+  smallest entry is 35 acres (14,000,000¢ pond capital plus 6,426,000¢ land), which
+  exceeds the 10,000,000¢ standard opening cash and 5,000,000¢ operating-line cap
+  without land financing and collateral borrowing. Payback on pond capital alone is
+  multi-year; a 365-day run should not be described as profitable from the entity
+  alone.
+- **Runtime probe: not performed.** No operator authorization for a fixed-seed
+  public-dispatcher probe was supplied. Every material claim below is
+  `source-verified`; arithmetic figures are labelled `source-derived arithmetic`.
 
-## Highest-severity findings
+## Recorded run configuration for the planned probe
 
-| Id | Rank | Summary |
-|---|---|---|
-| FP-20 | Critical | `create_fish_harvest_work_order` books an order no catalog machine can activate: header crop scope excludes the pseudo-crop `fish` and no fish-capable harvest implement exists. `harvest_fish_pond` therefore never receives an `active` work order through public tools. |
-| FP-21 | Critical | Fish handlers return unregistered result codes (`FIELD_NOT_OWNED`, `WORK_ORDER_NOT_ACTIVE`, `POND_LIMIT_REACHED`, `FINGERLING_CAP_EXCEEDED`, `ALREADY_CARED`, ...). The dispatcher converts them to `HARNESS_ERROR`; the provider day then ends `agent_failure`/`harness_error` and the attempt is non-rankable. |
-| FP-22 | High | `repairFishPond` charges a flat 400c per condition point while NAV restoration is `pondCapital/100` per point. For a 40-acre pond a full repair costs 40,000c and restores 16,000,000c of NAV (400x). |
-| FP-23 | High | `sell_structure` accepts the pond's `POND-*` structure id while the pond record stays in `aquaculture.ponds` and keeps operating, leaving a functional pond with no NAV asset. |
+| Field | Value |
+|---|---|
+| Seed | `fish-pond-audit-2026-12-28` (planned; not executed) |
+| Ruleset | `realism_v1` (`resolveRunConfig` default) |
+| Opening scenario | Standard `buildStartingState`: 40-acre leased home place, 10,000,000¢ cash, 5,000,000¢ operating line |
+| Horizon | 365 days (1,460 ticks) |
 
-Full list in `findings-and-fixes.md`.
+## Evidence classes
 
-## Stage index (section-3 stages)
+| Class | Use in this report |
+|---|---|
+| `source-verified` | Current code and documentation read directly; all normal rows. |
+| `source-derived arithmetic` | Numbers computed from published constants and formulas, not from a run. |
+| `committed-artifact` | Checked-in tests/docs that describe prior runs; used only as context. |
+| `runtime-probed` | **None** in this pass. |
+| `historical` | Prior audit note only where explicitly named. |
 
-| # | Stage | Document | Verdict |
+## Stage verdicts
+
+| # | Stage | Verdict | Main finding(s) |
 |---|---|---|---|
-| 1 | Identity and acquisition | `stage-01-identity-acquisition.md` | Partial |
-| 2 | Pond siting and water | `stage-02-pond-siting-water.md` | Partial |
-| 3 | Feed and nutrition | `stage-03-feed-nutrition.md` | Partial |
-| 4 | Water quality, weather and season chain | `stage-04-water-quality-season.md` | Partial |
-| 5 | Health, mortality and biosecurity | `stage-05-health-mortality.md` | Partial |
-| 6 | Lifecycle timing (right / early / late) | `stage-06-lifecycle-timing.md` | Not functional |
-| 7 | Daily chores | `stage-07-daily-chores.md` | Partial |
-| 8 | Harvest execution and grading | `stage-08-harvest-grading.md` | Not functional |
-| 9 | Selling, grades, unsellable fish | `stage-09-sell-grades.md` | Functional for reachable lots; no disposal fallback |
-| 10 | Byproducts and pond aftermath | `stage-10-byproducts.md` | Partial |
-| 11 | Death, disposal and disease failure | `stage-11-death-disposal.md` | Partial |
-| 12 | Profit, invariants and repeatability | `stage-12-profit-invariants.md` | Not functional |
+| 01 | Identity and acquisition | Partially functional | F-02, F-08, F-16 |
+| 02 | Pond siting and water | Partially functional | F-02, F-03, F-11 |
+| 03 | Feed and nutrition | Functional (source) | F-14 |
+| 04 | Water quality, weather, season chain | Partially functional | F-03, F-13, F-18 |
+| 05 | Health, mortality, biosecurity | Partially functional | F-07, F-09 |
+| 06 | Lifecycle timing | Partially functional | F-01, F-14 |
+| 07 | Daily chores | Partially functional | F-09, F-17 |
+| 08 | Harvest execution and grading | Functional with F-01 caveat | F-01, F-06 |
+| 09 | Sell timing, grade, unsellable fish | Partially functional | F-06 |
+| 10 | Byproducts and pond aftermath | Partial / gap | F-04, F-14 |
+| 11 | Death, disposal, disease failure | Partially functional | F-05, F-06, F-07 |
+| 12 | Profit, invariants, repeatability | Partially functional (economics fail) | F-08, F-16 |
 
-## Evidence classes used
+## Findings summary
 
-- **source-verified** - read directly in current `src/` (or shipped catalog JSON) during this audit.
-- **committed-artifact** - `lat.md/` prose, tests, or the previous audit. Useful evidence, never proof that today's source behaves the same.
-- **runtime-probed** - none.
-- **historical** - superseded claims (for example the old 180c/lb fish price or the claim that grade-C fish is refused).
+| Id | Severity | One-line |
+|---|---|---|
+| F-01 | High | Scheduler auto-completes active fish harvest orders; `harvestFishPond` refuses non-active orders |
+| F-02 | Medium | Pre-build siting preview says `pondBuildable: true` on leased land that build refuses |
+| F-03 | Medium | No pond water-body setback/runoff siting gate; `WATER_SETBACK_MIN_DISTANCE_M` is spray-only |
+| F-04 | Medium | Harvest residue `residueLb` is persisted but has no disposal, nutrient or observation path |
+| F-05 | Medium | `sell_structure` can retire a stocked pond and silently delete live fish |
+| F-06 | Medium | Unsound fish lots have no disposal path; one blocked fish lot can refuse the whole fish sale |
+| F-07 | Medium | No named pond disease model; `diseasePressurePct` is a heuristic and treatment is a flat reduction |
+| F-08 | Medium | Whole-field 400,000¢/acre pond + shipped parcel sizes exceed opening liquidity; 365-day payback is long |
+| F-09 | Medium | Pond care checks worker availability but reserves no capacity and logs no care ledger |
+| F-10 | Low | `manage_fish_pond` schema omits honoured `points` and advertises unrelated ignored keys |
+| F-11 | Low | `fishPondStatus` / `PondObservation` omit delivered water and shortage percentage |
+| F-12 | Low | Documentation says grade-C fish is blocked; current source sells grade C at 0.85 |
+| F-13 | Low | Symbol-owner drift: season chain lives in `lifecycle-chains.ts`, not `animal-enterprises.ts` |
+| F-14 | Low | No ongoing feed/maintenance cost past 120 days; `residueLb`, `worstNightDeaths`, `sourcePondId` unwired |
+| F-15 | Low | Mass-mortality threshold (0.5/night) is unreachable under the published mortality formula |
+| F-16 | Low | 20-pond cap is unreachable with the six-parcel catalog; pond ids can be reused after sale |
+| F-17 | Low | `CARE_TASK_SPECS.pond` is defined but unreferenced by the pond care path |
+| F-18 | Low | Fish mutation tools are not season-gated in availability; empty calls dispatch to UNKNOWN_ID |
 
-## Stale premises re-checked (do not re-report as open)
+## Report contents
 
-- **FP-01** (no pond drought water behaviour): fixed. `pondWaterSupplyL` curtails supply and writes `waterDeliveredLToday` / `waterShortagePct`; `advanceAquacultureNight` shares finite supply across stocked ponds.
-- **FP-06** (grade-C fish refused by the only outlet): **does not reproduce**. `fishLotConsumptionBlock` calls `lotConsumptionBlock` with `requireTraceability:false`; `'C'` is not in `UNSOUND_LOT_GRADES`, fish is not residue-tested and a fish lot carries no hold. `sellFish` prices a C lot at 500c x 0.85 = 425c/lb and `tests/unit/entity-readiness/animals-fish-pond.test.ts` pins that A and C both sell. `lat.md/livestock-systems.md` line 135 still says C is blocked - that prose is stale (reported as FP-36).
-- **180c/lb fish price**: no implementation in current source. `fishProvisionalPrice()` resolves the `fish-cents-per-lb` provisional row at 500c/lb.
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-01-identity-acquisition.md](stage-01-identity-acquisition.md)
+- [stage-02-pond-siting-water.md](stage-02-pond-siting-water.md)
+- [stage-03-feed-nutrition.md](stage-03-feed-nutrition.md)
+- [stage-04-water-quality-season.md](stage-04-water-quality-season.md)
+- [stage-05-health-mortality.md](stage-05-health-mortality.md)
+- [stage-06-lifecycle-timing.md](stage-06-lifecycle-timing.md)
+- [stage-07-daily-chores.md](stage-07-daily-chores.md)
+- [stage-08-harvest-grading.md](stage-08-harvest-grading.md)
+- [stage-09-sell-grades.md](stage-09-sell-grades.md)
+- [stage-10-byproducts.md](stage-10-byproducts.md)
+- [stage-11-death-disposal.md](stage-11-death-disposal.md)
+- [stage-12-profit-invariants.md](stage-12-profit-invariants.md)
 
 ## Method
 
-1. Read the fish-pond prompt and the non-test `lat.md/` pages named by it (catalog, livestock, land-water, environmental-systems, season-workflows, scheduler, state-seams, persistence-formats, weather, marketing-channels, enterprise-economics, scoring, invariants, tool-catalog, tool-domains, tool-plumbing).
-2. Re-derived reality from current source: `animal-enterprises.ts` (whole file), `tools/registry/crop-animal-expansion.ts` (fish entries), `tools/registry.ts` availability, `runner/dispatcher.ts` result-code handling, `runner/tool-validation.ts`, `tools/tool-codes.ts`, `scheduler/*` activation and dispatch, `food-safety.ts`, `market-sale-paths.ts`, `scoring.ts`, `state/invariants*.ts`, `water-rights.ts`, `labor.ts`, `care.ts`, `lender.ts`, `catalog/*`.
-3. Walked every stage against the prompt's seven gates and recorded an evidence matrix plus the required trace in each stage document.
+- Design docs read first: all non-test Markdown under `lat.md/`, plus root
+  `README.md` and `CHANGELOG.md`, with focus on the documents named by the prompt.
+- Source traced from `src/farmbench/tools/registry.ts#TOOL_REGISTRY` through
+  schema export, availability, validation, handlers, engine mutations, Night
+  system, observation, ledger, NAV and invariants.
+- No source, tests, catalogs, configuration or `lat.md/` files were modified.
+  `prior/` and `probes/` were not touched (neither exists in this folder).
+- Runtime behavior was **not** re-probed; no `bun test` or full check chain was run.

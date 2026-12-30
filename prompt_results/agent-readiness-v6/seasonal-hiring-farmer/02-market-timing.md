@@ -1,43 +1,62 @@
-# Stage 2 — Market timing (`hire_worker action=hire`, phase M/A/E)
+# Stage 2 — Market timing (`hire_worker`)
 
-**Persona action:** hire into depth ahead of peaks, respecting the seeded pool and the honesty of phase-derived pricing. This is the stage where the persona's edge lives — and where three High findings sit.
+**Goal:** `hire_worker` (`action=hire`, phase M/A/E) must expose role, candidate `index`, `seasonPhase`/`season_phase`, skill, wage, shift, reliability, certifications and comp aliases; trace seeded pool selection, surge pricing, hiring-cost ledger posting, headcount/duplicate-ID guards, and whether omitting skill/reliability truly binds the selected candidate rather than caller defaults.
 
-**Stage verdict:** **Partially functional.** The mechanic runs end-to-end (seeded pool, candidate selection, surge/desperation cost, unique ids, headcount guard, ledger and worker seam) but three caller-trust defects let an agent buy better/cheaper hands than the seeded market offers: SH-01 (no-index reliability/no-show), SH-02 (default skill 1.0), SH-03 (caller `seasonPhase` pricing). The exported hire schema also omits those keys (SH-08).
+**Stage status: Partially functional (source-verified).** The registered tool, handler, guards and ledger posting are live and non-destructive; **F-01 (High, previously H-02) is still open**: a hire with no candidate `index` still accepts caller-authored `reliabilityScore` (and derives `noShowProb` from it) instead of binding a seeded candidate.
 
-## Gate table
+## Public surface
 
-| Gate | Status | Basis |
-|---|---|---|
-| Exposed | **Fail** | Exactly one registry entry (correct: `tools/registry/labor.ts:314`, domain `labor`, phase `M/A/E`, `available: externalLaborAllowed`), provider-visible. Generated schema omits `seasonPhase`, `shiftHours`, `reliabilityScore`, `noShowProb`, `escalationContact`, `compCovered` (SH-08; committed `docs/reference/tools/labor.json`). |
-| Reachable | Pass | `externalLaborAllowed` true by default (`labour-management.ts:148-150`; opening state has no `runConfig`, source-verified); no cash besides the $50+ hire cost; cash 10,000,000c opening. |
-| Executed | Pass | Dispatcher validation → handler `registry/labor.ts:321-753`; normalized aliases; `postLedgerEntry` and `upsertWorkerSeam` run synchronously. |
-| Effective | **Fail (caller-trust)** | Skill (SH-02), reliability/no-show (SH-01) and phase pricing (SH-03) can be caller-authored inside published bands; seed is not authoritative on the no-index path. |
-| Observable and recoverable | Pass (partial) | Rejection codes `WORKER_ID_RESERVED`, `HEADCOUNT_EXCEEDED`, `VALIDATION_ERROR`, `CATALOG_REQUIRED`, `WAGE_OUT_OF_BAND`, `DUPLICATE_WORKER`, `INSUFFICIENT_FUNDS` are registered in `tool-codes.ts`; insufficient funds names `borrow_operating_line`. Discarded values are echoed in `ignoredArgs` — but the echo lies about reliability/no-show/seasonPhase still being used (SH-01/03). |
-| Settled and durable | Pass | One balanced ledger posting (`labor` debit / `cash` credit, `:684-700`), cash recomputed as `cashCents - HIRING_COST_CENTS` (`:714-717`), `labour.workers` and `workerSeams` persisted; worker id uniqueness and ledger balance guarded by invariants. |
-| Repeatable and economical | Fail (exploit) | Repeated no-index calls at reliability 0.98 / no-show 0 and off-peak `seasonPhase` produce a cheaper, better crew than the seed allows (SH-01–03); a retry with a different `workerId` gets a new id (guard is per id). |
+| Item | Value |
+|---|---|
+| Tool / action | `hire_worker` / action `hire`, order 47 |
+| Domain / phase | `labor` / `M/A/E` (no night hire) |
+| Availability | `available: externalLaborAllowed` (`labour-management.ts:149`; `runConfig.allowExternalLabor !== false`) |
+| Schema | generated closed fallback (`exportToolSchemas`); admits `role`, `skill`, `index`/`candidateIndex`, `seasonPhase`/`season_phase`, `hourlyWageCents`/`hourly_wage_cents`, `shiftHours`/`shift_hours`, `reliabilityScore`/`reliability_score`, `noShowProb`/`no_show_prob`, `certifications`/`certs`, `workersComp*`/`compCovered`, `escalationContact`/`escalation_contact`, `cdlExemptMiles`/`cdl_exempt_miles`, `workerId` (validated by introspection) |
+| Handler | `labor.ts#laborToolEntries` invoke (`tools/registry/labor.ts:335-745`) |
+| Result codes | `OK`, `VALIDATION_ERROR`, `HEADCOUNT_EXCEEDED`, `WORKER_ID_RESERVED`, `DUPLICATE_WORKER`, `CATALOG_REQUIRED`, `WAGE_OUT_OF_BAND`, `INSUFFICIENT_FUNDS` |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / exact schema:** `hire_worker`, `action: 'hire'`, `phase: 'M/A/E'`, `domain: 'labor'`, `available: externalLaborAllowed` (`registry/labor.ts:314-320`). Handler keys: `workerId`, `role`, `seasonPhase`/`season_phase`, `index`/`candidateIndex`, `skill`, `hourlyWageCents`/`hourly_wage_cents`, `shiftHours`/`shift_hours`, `certifications`/`certs`, `reliabilityScore`/`reliability_score`, `noShowProb`/`no_show_prob`, `escalationContact`, `cdlExemptMiles`, `workersComp` aliases (`:322-611`). Advertised/committed provider keys are the subset listed in SH-08.
-- **Registration & availability predicate:** `tools/registry.ts#TOOL_REGISTRY` (single entry), `#providerVisibleTools:968`, `#exportToolSchemas:1157`, `#availableToolsForState:1054`; `isAgentAdmitted` excludes placeholders; `hire_worker` has no `placeholder`. `normalizeToolArgKeys` (`registry-types.ts`) mirrors snake→camel before the handler; `validateToolArgs` (`tool-validation.ts:252`) uses the broad labour validation schema so undeclared-but-known keys still reach the handler.
-- **Handler → engine mutation:** headcount guard `employed.length >= OWNER_SPAN_OF_CONTROL (10)` (`:332-341`, `delegation.ts:34`); reserved owner id (`:325-330`); role enum (`:342-356`); phase/pool/candidate (`:360-397`); skill ceiling (`:400-431`); wage band from catalog `bands` (`:434-486`); shift cap 0..12 (`:487-498`); certifications must be empty (`:499-515`); reliability/no-show (`:518-569`); comp flag (`:598-611`); cash precheck (`:612-621`); `WorkerState` (`:622-636`); duplicate id (`:637-641`); `hireWorker(existing, worker)` (`:642-646`); `upsertWorkerSeam` writes reliability/no-show/comp (`:647-659`); `postLedgerEntry` (`:684-700`). `WorkerState.morale = 75` (`:635`).
-- **Scheduler / Night caller:** no Night caller for hire; hired hands become slots through `scheduler/capacity.ts#capacityResourcesForState:348-358` (`crew = 1 + employed`, hours discounted by `onboardingHoursFactorForWorker`). Dispatch qualification at `scheduler/index.ts#operatorQualifiedForOperation` (skill floor, specialty, 1.5× shift cap).
-- **Persisted state and invariants:** `state.labour.workers`, `state.workerSeams`, `state.extendedSystems.labourManagement`, `state.ledger`, `state.finance.cashCents`. `engine/state/invariants.ts:1438-1439` enforces unique labour worker ids; ledger balance via `assertLedgerBalanced`.
-- **Observation / alert:** response echoes `hiringCostCents`, `urgencyPremiumCents`, `seasonPhase`, `clockDerivedSeasonPhase`, `surgeMultiplier`, `marketPoolSize`, `wageBasis`, `marketIndex`/`marketSkill`/`marketReliabilityScore`/`marketWageAskCents`, `onboardingDays`, `rampDaysRemaining` (`:720-752`); `get_hire_market` publishes the pool/origin (`:923-938`). Observation `crewHint` points new farms to `hire_worker`.
-- **Ledger / NAV settlement:** hiring cost is a `labor` expense debited against `cash` (`:684-700`); it lowers holding and forced NAV through cash once. No receivable is created.
+| Gate | Trace | Exact symbol | Class |
+|---|---|---|---|
+| Exposed | single entry; provider-visible; schema admits every handler alias above | `TOOL_REGISTRY`, `exportToolSchemas`; verified by bun introspection | source-verified |
+| Reachable | `externalLaborAllowed` (default true); no prerequisite domain; `M/A/E` | `labor.ts:339` (`available`) | source-verified |
+| Headcount guard | `state.labour.workers.filter(employed).length >= OWNER_SPAN_OF_CONTROL` (10) → `HEADCOUNT_EXCEEDED` with `max`. The owner is not a stored worker record (`W-owner` is handled synthetically), so the cap is on hired hands. | `labor.ts:352-362`, `delegation.ts:38` | source-verified |
+| Reserved / duplicate ids | `W-owner` → `WORKER_ID_RESERVED`; an existing id → `DUPLICATE_WORKER`; otherwise `W-<sequence>` | `labor.ts:349-352, 629-641` | source-verified |
+| Role + wage band | role ∈ operator/field/livestock/logistics/foreman; band from catalog `labour.wage_bands` via `ROLE_WAGE_BAND`; missing bands → `CATALOG_REQUIRED`; wage outside `[min,max]` → `WAGE_OUT_OF_BAND` | `labor.ts:364-470`; `ROLE_WAGE_BAND` (`labour-management.ts:132`) | source-verified |
+| Phase is state-derived | `seasonPhase = onboardingPhaseForDay(clock.day)` (planting 60–150, harvest 240–300, calving 1–40); a caller `seasonPhase` is discarded and echoed in `ignoredArgs` | `labor.ts:389-399`; `onboardingPhaseForDay` (`task-assignments.ts:174`) | source-verified |
+| Seeded pool selection | `week = floor((day-1)/7)`; pool size 12–16 off-peak, 6–9 peak; `index` clamped to `[0, poolSize-1]`; `hireMarketCandidate` draws skill/reliability from the `labor.market` stream | `hireMarketPoolSize` (`labour-management.ts:628`), `hireMarketCandidate` (`:726`); `labor.ts:400-424` | source-verified |
+| Skill ceiling | with an index: candidate skill (or `min(declared, candidate)`); without: `max(pool skill)`; over-ceiling declared values echoed in `ignoredArgs` | `labor.ts:426-463` | source-verified |
+| **Reliability / no-show** | with an index: `min(declared, candidate.reliabilityScore)`; **without an index: caller's value (default 0.85) accepted up to 0.98**, then `noShowProb = 1 - reliabilityScore` | `labor.ts:539-575` | source-verified (F-01) |
+| Wage ask | with index: `marketWageAskCents` clamped to band, overridden by caller (echoed); without index: default 2000 | `labor.ts:471-493` | source-verified |
+| Certifications | non-empty `certifications`/`certs` rejected: `VALIDATION_ERROR` with `enablingTool: manage_workforce` | `labor.ts:497-514` | source-verified |
+| Shift bounds | `shiftHours` in `(0, 12]` | `labor.ts:464-477` | source-verified |
+| Cash gate + rollback | `cashCents < hiringCostCents` → `INSUFFICIENT_FUNDS` with `enablingTool: borrow_operating_line`, state unchanged | `labor.ts:600-613` | source-verified |
+| Ledger posting | one balanced entry: `labor` debit / `cash` credit `hiringCostCents`; `finance.cashCents` reduced by the same amount; `extendedSystems.labourManagement.workers` reflects the roster | `labor.ts:683-716`; `postLedgerEntry` (`ledger.ts:150`) | source-verified |
+| Surge pricing | `hiringCostCents(phase, reliability)` = 5000 × surge (planting 1.35 / harvest 1.4 / calving 1.25) × reliability upcharge (peak only, `1 + (0.85-rel)*0.5`); `urgencyPremiumCents = cost - 5000` echoed | `labour-management.ts:686-703` | source-verified |
+| Persisted worker | `WorkerState` with `role`, `skill`, `hourlyWageCents`, `shiftHours`, `fatigue 0`, `payAccruedCents 0`, `employed true`, `certifications []`, `hiredDay`, `hiredYearIndex`, `morale 75`; seam carries `reliabilityScore`, `noShowProb`, `workersCompCovered` (default true) | `labor.ts:615-662` | source-verified |
+| Onboarding reply | `onboardingDays` and `rampDaysRemaining` from `onboardingRampDays`/`onboardingRampDaysRemaining` using the day-derived phase | `labor.ts:737-746` | source-verified |
+| Observation after hire | `crewHint`; `get_action_capacity.crew` grows; observation crew row publishes skill/reliability/morale/ramp | `observe.ts`, `capacityResourcesForState` | source-verified |
+| Invariant | `assertLabourWorkers` validates unique ids, bounds on skill `[0.3,2]`, shift `(0,12]`, wage ≥ 0, fatigue `[0,100]`, pay ≥ 0 | `state/invariants-foundation.ts:405-451` | source-verified |
+
+## Caller-economics check
+
+- **Skill cannot be inflated** above the seeded pool ceiling in any path.
+- **Wage cannot fall outside the catalog band**, and a named candidate's ask is the default.
+- **Reliability can be inflated without an index** (F-01): `{reliabilityScore: 0.98}` with no `index` yields a 0.98-reliability, 0.02-no-show hand at base `$50` (also no market wage ask), while an indexed or seeded hand of the same week is capped at the drawn value. The `hiringCostCents` upcharge (peak only, only below 0.85) does not price a perfect hand.
+- **Certifications, seasonPhase, noShowProb, cdlExemptMiles** are caller-supplied but are either rejected or discarded/derived, and echoed under `ignoredArgs` when discarded.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Symbol |
+| Check | Result | Class |
 |---|---|---|
-| Seeded pool size and candidate fields | source-verified | `labour-management.ts#hireMarketPoolSize:613`, `#hireMarketCandidate:711` |
-| Surge 1.35/1.4/1.25 and low-reliability upcharge | source-verified | `labour-management.ts:562-569,671-684` |
-| Hiring cost posted once to labor/cash | source-verified | `registry/labor.ts:684-717` |
-| Headcount and duplicate-id guards | source-verified | `registry/labor.ts:325-341,637-641` |
-| Wage band from catalog, not caller | source-verified | `registry/labor.ts:434-486` |
-| Default skill bypasses ceiling | source-verified | SH-02; `registry/labor.ts:400-424` |
-| Caller reliability/no-show accepted on no-index path | source-verified | SH-01 (H-02); `registry/labor.ts:518-569`, `task-assignments.ts:432-438` |
-| Caller phase prices the hire | source-verified | SH-03; `registry/labor.ts:360-380,587-591` |
-| Hire schema omits handler keys | source-verified + committed-artifact | SH-08; `docs/reference/tools/labor.json` |
-
-Runtime behavior was **not re-probed**; a fixed-seed dispatcher probe was not authorized. Nothing here claims a hire call succeeded at runtime.
+| Single registry entry; provider-visible; correct phase/domain | pass | source-verified |
+| Schema admits every handler argument and alias (camel/snake) | pass (introspected) | source-verified |
+| Candidate index bounds + seeded week/phase selection | pass | source-verified |
+| Surge pricing + hiring-cost ledger posting once | pass | source-verified |
+| Headcount cap (10), duplicate id, reserved owner id | pass | source-verified |
+| Cash rollback on insufficient funds | pass | source-verified |
+| Omitting skill binds the pool ceiling | pass | source-verified |
+| Omitting reliability binds a seeded candidate | **fail (F-01)** | source-verified |
+| Certifications rejected at hire | pass | source-verified |
+| Runtime probe | not run | — |

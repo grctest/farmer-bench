@@ -1,83 +1,90 @@
-# Stage 4 - Close update: does `stepMarketPrices` apply the spike to a new, persistent evening close?
+# 04 — Close update
 
-## What the code does
+**Question:** does `stepMarketPrices` apply the event bump to a new, persistent
+evening close?
 
-- `src/farmbench/engine/markets.ts#stepMarketPrices` runs only on the evening
-  phase (`if (phase !== 'evening') return state`) and is idempotent within a day
-  via `lastClose`. It mean-reverts from `state.basePricesCents ??
-  state.pricesCents` and returns `pricesCents` = the **unshocked** close,
-  `basePricesCents` = the same value, and `lastClose = {yearIndex, day}`.
-  It contains no event logic at all.
-- `src/farmbench/engine/market-system.ts#createMarketSystem` is the event
-  layer: it reads active `price_spike` events from `source.events`, steps the
-  market, then writes `pricesCents = basePrices * spikeMultiplier` and
-  `spikeMultiplier` into the persisted `MarketState`. On a new close it also
-  calls `recordMarketClose`, which appends the **spiked** prices to
-  `closeHistory` (`src/farmbench/engine/markets.ts#recordMarketClose`).
-
-## Probe results (seed 1, armed event)
-
-Armed `price_spike` at day 1 morning (`startTick 0`, `expiresAtTick 4`), three
-phases driven through `endPhase`, then read:
-
-```
-clock night day 1
-plain corn 462   lastClose {yearIndex:0, day:1}
-armed corn 610   base 462   spike 1.32   lastClose {yearIndex:0, day:1}
-armed closeHistory last corn 610 (day 1)
-after one more day: spike 1, corn 458
-```
-
-A morning-start event read at the *next* evening (6 phases):
-
-```
-clock evening day 2
-quoteCorn 610   base 462   spike 1   closeHistory [[1,610]]
-```
+**Result:** the system path writes a real bumped evening close that later sales
+read, but the bump is applied by `createMarketSystem` rather than
+`stepMarketPrices`, and the spiked close **leaks past `expiresAtTick`** until
+the next evening step.
 
 ## What works
 
-- The spike is applied to the unshocked close, so it never compounds into the
-  mean-reverting deviation (the doc claim in
-  `lat.md/events-markets.md#Markets and prices` is true).
-- The bumped close is persisted in state, survives the phase, and later sale
-  reads see it (`spotQuoteForLot` -> `marketPrice` -> `pricesCents`).
-- Close idempotency (`lastClose`) prevents a second close in one day.
+- `stepMarketPrices` (`src/farmbench/engine/markets.ts:582`) is the evening
+  close authority: it returns unchanged for non-evening phases, is idempotent
+  per `lastClose`, recomputes mean-reverting prices from
+  `basePricesCents`, writes the unshocked close into `basePricesCents` and
+  `pricesCents`, and stamps `lastClose`.
+- `createMarketSystem` wraps that step: it reads active `price_spike` records
+  (`market-system.ts:480-498`), computes `spikeMultiplier` (1.32), sets
+  `pricesCents = basePricesCents × spikeMultiplier` while the event is active
+  (`marketAfterEvent`, `market-system.ts:519-530`), and calls
+  `recordMarketClose` on a new close (`market-system.ts:532-538`). Because
+  `basePricesCents` stays unshocked, the bump never compounds into the
+  reverting deviation.
+- `runtime-probed`: the day-3 evening close in `closeHistory` is
+  `{ day: 3, pricesCents: { corn: 609, ... } }` while the unshocked base close
+  is `461`; so the bumped close is persisted and readable via
+  `get_market_prices` (`probes/probe-price-spike-loop.seed1.out`,
+  `closeHistoryDay3`). `lastClose` advanced to `{ day: 3 }` on the evening
+  tick.
+- The price bump is visible before the evening close too: after the day-3
+  morning tick, `pricesCents.corn` is 605 while `lastClose.day` is still 2
+  (`probes/probe-price-spike-loop.seed1.out`). This matches the documented
+  intent that the same close is observable on every phase of the day.
 
 ## What is broken or missing for an AI agent
 
-1. **`spikeMultiplier` goes stale and contradicts `pricesCents`.** After the
-   event expires, `createMarketSystem` recomputes `spikeMultiplier = 1` every
-   tick but `stepMarketPrices` does not recompute `pricesCents` outside the
-   evening, so the spiked close remains current until the next evening close.
-   The probe shows `pricesCents.corn = 610`, `basePricesCents.corn = 462`,
-   `spikeMultiplier = 1` at evening day 2. The field is documented as "Active
-   price-spike multiplier applied to the unshocked close"
-   (`src/farmbench/engine/markets.ts#MarketState`), so it lies for up to a day.
-   An agent that watches `spikeMultiplier` (or `marketEventReadout.active`)
-   will think the spike is over while the high price is still sellable.
-2. **Two close authorities.** `src/farmbench/engine/marketing-plan.ts`
-   (`marketClosesForDay`, line 77) calls `stepMarketPrices` directly to replay
-   closes; that path has no event overlay, so it disagrees with the
-   `closeHistory` that `recordMarketClose` wrote on a spike day.
-   `realizedMarketPriceCents` prefers the recorded (spiked) history, so
-   forecast verification and plan evaluation can score against a price the
-   replay path never produces.
-3. **Report-night repricing mixes with the overlay.**
-   `src/farmbench/engine/market-rhythm.ts#advanceMarketRhythmNight` steps both
-   `pricesCents` (spiked at that point) and `basePricesCents` by the report bps
-   and records a new close. The next evening re-derives from the base, so the
-   report is applied to the spike transiently and the close history gains a
-   report-and-spike entry - consistent only because the base also moved.
+1. **Stale spiked close after expiry (cash-relevant).**
+   On a tick where no event is active, `createMarketSystem` sets
+   `spikeMultiplier = 1` but sets `pricesCents` from
+   `steppedMarket.pricesCents` (the previous spiked close) rather than from
+   `basePricesCents` (`market-system.ts:519-530`). The unshocked close is only
+   restored when `stepMarketPrices` next runs on an evening tick.
+   `runtime-probed` (seed 1, armed day 3, window `[8, 12)`):
+   - day 4 morning: `spikeMultiplier: 1`, `baseCorn: 461`, `corn: 609`;
+   - day 4 evening: quote 609 and `sell_spot` settles
+     `effectivePriceCentsPerUnit: 609` even though the event expired at tick 12;
+   - day 5 morning: `corn: 471` after the day-4 evening close.
+   (`probes/probe-price-spike-expiry.seed1.out`).
+   The natural seed-7 roll shows the same leak:
+   `startTick: 95, expiresAtTick: 99`, yet at day 26 morning `spikeMultiplier: 1`
+   and `corn: 628` (`baseCorn: 476`), and a day-26 evening sale still settles at
+   628 (`probes/probe-natural-roll.seed7.out`).
+2. **`stepMarketPrices` itself knows nothing about events.** The overlay lives
+   only in `createMarketSystem`. Direct callers such as
+   `marketing-plan.ts:77` call `stepMarketPrices` without the event overlay,
+   so forecast verification/calibration sees unshocked closes while settlement
+   sees bumped closes. The documentation in `events-markets.md` says event
+   spikes are applied to the unshocked close as part of the market step, which
+   reads as if `stepMarketPrices` owned the overlay.
+3. **The spike can appear without a new close.** Because the overlay is
+   re-applied from the prior base prices on any active tick, the morning after
+   a spike starts shows a bumped `pricesCents` with the previous day's
+   `lastClose`. This is defensible (the docs call the close "observable on
+   every phase"), but the close age is not published beside the quote.
 
-## How to fix
+## Fix
 
-- Move the event overlay into `stepMarketPrices` (or a shared
-  `applyPriceEventOverlay(market, events)` called by every close writer) so
-  `spikeMultiplier` and `pricesCents` are always written together, and reset the
-  overlay at expiry.
-- Alternatively, keep the overlay in `createMarketSystem` but have
-  `marketing-plan.ts#marketClosesForDay` replay through the same function
-  (pass events) instead of calling `stepMarketPrices` directly.
-- Do not record the event-adjusted price in `closeHistory`, or tag the record
-  with `spikeMultiplier` so forecast verification can exclude event days.
+- Restore the unshocked close when the event is inactive: in
+  `createMarketSystem`, set `pricesCents` from `steppedMarket.basePricesCents`
+  whenever `spikeMultiplier === 1` (or compute `pricesCents` from
+  `basePricesCents` on every tick), so expiry clears the overlay immediately.
+- Extract `applyMarketEventOverlay(market, events, clock)` and call it from
+  both `createMarketSystem` and any direct `stepMarketPrices` path
+  (e.g. the marketing-plan forecast walk), or move event awareness into
+  `stepMarketPrices` by passing the active multiplier.
+- Publish `closeAgeDays` / `eventAdjusted` beside `pricesCents` in
+  `get_market_prices` and the observation `market` block.
+
+## Evidence
+
+- `doc-verified`: `lat.md/events-markets.md#Markets and prices`,
+  `lat.md/events-markets.md#Events`, `lat.md/simulation.md#Tick ordering`.
+- `source-verified`: `markets.ts#stepMarketPrices`,
+  `markets.ts#recordMarketClose`, `market-system.ts#createMarketSystem`,
+  `market-system.ts#priceSpikeLifecycleNotices`,
+  `marketing-plan.ts` (`stepMarketPrices` caller).
+- `runtime-probed`: `probes/probe-price-spike-loop.seed1.out`,
+  `probes/probe-price-spike-expiry.seed1.out`,
+  `probes/probe-natural-roll.seed7.out`.

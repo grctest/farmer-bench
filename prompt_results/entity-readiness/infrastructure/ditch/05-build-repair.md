@@ -1,52 +1,57 @@
-# Stage 5: Build, repair and condition restoration
+# 5. Build, repair and condition restoration
 
-**Stage verdict: Fully functional (source-verified).** No runtime probe was performed.
+## Scope
 
-## Persona / frame
+`repairInfrastructureAsset` must restore condition to 100 and `failed:false`;
+`clearLinkedStorageFailure` must do the same for a linked asset;
+`CONSTRUCT_CONDITION_GAIN_PCT = 10` and the construct path must restore
+condition from a real `construct` work order, idempotently; a failed job must not
+grant condition or cash for free.
 
-Seed `ditch-audit-1`, ruleset `standard`, opening `standard`, horizon 365 days. Repair path A: paid `repair_infrastructure_asset`. Path B: a completed `construct_infrastructure` work order plus `repair_infrastructure_asset` with its `work_order_id`.
+## Verdict
+
+**Partially functional.** The direct repair and the construct claim are present
+and idempotent, but the construct path is blocked by the field gate
+([DITCH-01](findings-and-fixes.md)), its completion is inert and
+unannounced ([DITCH-02](findings-and-fixes.md)), and the construct
+restore keeps notice-suppression stamps
+([DITCH-11](findings-and-fixes.md)).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (source-verified) |
-|---|---|---|
-| Exposed | PASS | `repair_infrastructure_asset` and the `construct` work-order tool are registered once, provider-visible. |
-| Reachable | PASS | Known asset; cash ≥ repair cost, or a completed construct work order bound to the asset. |
-| Executed | PASS | Handler routes to `repairInfrastructureAsset` or `applyInfrastructureConstruction`. |
-| Effective | PASS | Condition → 100 / +10, `failed:false`, notice stamps cleared; service derate refreshed. |
-| Observable and recoverable | PASS | `NO_REPAIR_NEEDED`, `INSUFFICIENT_CASH`, `PRECONDITION_FAILED` (with binding reason) are specific and non-destructive. |
-| Settled and durable | PASS | Repair posts the recorded cost once; idempotency stamp prevents double gain. |
-| Repeatable and economical | Not re-probed | No fixed-seed run executed. |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Exposed `repair_infrastructure_asset` | pass | source-verified | `tools/registry/infrastructure.ts` 319–443; phase M/A/E; order 59.93; one registry entry |
+| Schema | pass (with alias gap) | source-verified | declared: `assetId` (required), `work_order_id`, `order_id`; required group adds `asset_id`; validation admits camel `workOrderId` while handler reads snake only (DITCH-08) |
+| Reachable | pass | source-verified | no state prerequisite; cash checked only on the direct branch |
+| Direct repair branch | pass | source-verified | rejects if `!failed && condition>=100` (`PRECONDITION_FAILED`, `NO_REPAIR_NEEDED`); checks cash (`INSUFFICIENT_CASH` + `borrow_operating_line`); calls `repairInfrastructureAsset` |
+| `repairInfrastructureAsset` effect | pass | source-verified | `conditionPct: 100`, `failed:false`, inspection stamps, `withoutNoticeStamps`, ledger debit `repairs` / credit `cash` for `existing.repairCostCents` | 
+| Construct-claim branch | pass with prerequisites | source-verified | finds a `status === 'complete'`, `operation === 'construct'` order whose `effectData.kind === 'construct_infrastructure'` and `effectData.assetId === assetId`; else `PRECONDITION_FAILED`; then `applyInfrastructureConstruction` |
+| `applyInfrastructureConstruction` | pass | source-verified | `+CONSTRUCT_CONDITION_GAIN_PCT` (10), cap 100, idempotent on `lastConstructWorkOrderId`, once per `constructYearIndex`, clears `failed` when condition exceeds 20, posts no cash, emits `INFRASTRUCTURE_CONSTRUCTED` |
+| Construct order creation | pass | source-verified | `createOperationWorkOrder`: `operation:'construct'` + `assetId` → `effectData: {kind:'construct_infrastructure', assetId, conditionGain: CONSTRUCT_CONDITION_GAIN_PCT}`; ignores caller `conditionGain` (published constant) |
+| Construct work order completion mutates the asset | **fail** | source-verified | `engine/crop-operations.ts#applyFieldOperationCompletion` handles only `construct_structure`; `construct_infrastructure` returns state unchanged; completion notice is the generic `WORK_ORDER_COMPLETE` — DITCH-02 |
+| Construct route reachable while failed | **fail** | source-verified | scheduler blocks the order on the blocked field — DITCH-01 |
+| Idempotency | pass | source-verified | re-running the same work order returns `applied:false`, handler returns `PRECONDITION_FAILED` / `NO_CONSTRUCT_REMAINING`; a second direct repair is a no-op |
+| No free condition on a failed job | pass | source-verified | `repair_infrastructure_asset` with a non-complete progress order (or a cancelled one) fails the `status === 'complete'` check; `applyInfrastructureConstruction` requires a work-order id present in state |
+| `clearLinkedStorageFailure` | pass | source-verified | `engine/infrastructure-assets.ts` 1144–1173 sets `failed:false`, condition 100, inspection stamps; called from `tools/registry/machinery-repair.ts#repair_structure` |
+| `applyStructureConstruction` | pass | source-verified | structures only: `engine/infrastructure-assets.ts` 1731–1840, called by `applyFieldOperationCompletion` |
+| Ledger | pass | source-verified | direct repair posts one debit to `repairs`, credit `cash`; construct plan posts work-order fuel/operator costs and no repair cash; claim posts 0 |
+| NAV | pass | source-verified | direct repair restores condition to 100 → NAV restored through the single pricer |
 
 ## Complete trace
 
-- **Public tool / action + schema.** `repair_infrastructure_asset` / `action: 'repair_infrastructure'`, phase `M/A/E`, at `tools/registry/infrastructure.ts:301`; reads `assetId`, `work_order_id`/`order_id`. `construct` work orders created through the scheduler group (`createOperationWorkOrder`, `tools/registry-work-orders.ts:822`) with `assetId`/`structureId`.
-- **Registration / availability predicate.** Registered once; accepted aliases `work_order_id`/`order_id` admitted by schema (`normalizeToolArgKeys` mirrors snake/camel).
-- **Handler.** `tools/registry/infrastructure.ts:307–412`: unknown asset → `UNKNOWN_ID`; with a `work_order_id`, require a `complete` `construct` work order whose `effectData.kind === 'construct_infrastructure'` and `assetId` matches, else `PRECONDITION_FAILED` (lines 316–344); call `applyInfrastructureConstruction` (345); otherwise guard `NO_REPAIR_NEEDED`/`INSUFFICIENT_CASH` and call `repairInfrastructureAsset` (377–395).
-- **Engine mutation.**
-  - `engine/infrastructure-assets.ts#repairInfrastructureAsset` (1003): `conditionPct:100`, `failed:false`, inspection stamps set, `withoutNoticeStamps` clears notice stamps (1015–1025); posts `repairs` debit / `cash` credit of `repairCostCents` (1028–1047); `applyInfrastructureServiceDerates` (1048).
-  - `engine/infrastructure-assets.ts#applyInfrastructureConstruction` (1066): idempotent on `lastConstructWorkOrderId` (1085); `conditionPct = min(100, conditionPct + CONSTRUCT_CONDITION_GAIN_PCT)` (1095–1098, gain 10 from line 111); strips failure stamps if condition rises above `STRUCTURE_FAILED_CONDITION_PCT` (1099–1120); emits `INFRASTRUCTURE_CONSTRUCTED` (1133–1146); posts no cash here.
-  - `engine/infrastructure-assets.ts#applyStructureConstruction` (1540) is the parallel structure authority, also idempotent on `lastConstructWorkOrderId` (1571) and recomputing resale on the storm-damage basis.
-  - `clearLinkedStorageFailure` (975) restores a linked bin/silo/cooler asset to condition 100 / `failed:false` with no second charge (storage-specific, out of ditch scope).
-  - `createOperationWorkOrder` (registry-work-orders.ts:843–868) binds `construct` to a known asset id with effect `{kind:'construct_infrastructure', assetId, conditionGain: CONSTRUCT_CONDITION_GAIN_PCT}`; a caller `conditionGain` is ignored. Work-order costs post through `postWorkOrderCosts` (scheduler/index.ts:2127).
-- **Scheduler / Night caller.** `runScheduler` settles completed construct work orders; the condition gain is applied by the tool handler when the agent calls repair with the completed `work_order_id`.
-- **Persisted state and invariants.** Asset stamps `lastConstructWorkOrderId`/`lastConstructMachineId`; `assertInfrastructureState` validates asset state.
-- **Observation / alert.** Status tool reports `enablingTool: repair_infrastructure_asset` for a failed/overdue ditch; construct emits `INFRASTRUCTURE_CONSTRUCTED`.
-- **Ledger / NAV settlement.** Paid repair posts cost once; construct posts no second cash charge; NAV restored through condition (Stage 9).
-- **Evidence class.** source-verified.
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Direct repair tool | `repair_infrastructure_asset` → `repairInfrastructureAsset` (`engine/infrastructure-assets.ts` 1175–1234) | source-verified |
+| Construct order | `start_work_order {operation:'construct', assetId}` → `createOperationWorkOrder` (`tools/registry-work-orders.ts` 833–880) | source-verified |
+| Construct lifecycle | `activate_work_order` → scheduler progress → `applyFieldOperationCompletion` (no-op for `construct_infrastructure`) → `WORK_ORDER_COMPLETE` | source-verified |
+| Claim step | `repair_infrastructure_asset {assetId, work_order_id}` → `applyInfrastructureConstruction` (1241–1332) | source-verified |
+| Idempotency key | `lastConstructWorkOrderId` + `constructYearIndex` | source-verified |
+| Persisted state | `conditionPct`, `failed`, `lastConstructWorkOrderId`, `lastConstructMachineId`, `constructYearIndex`, `lastInspected*`, `lastFailureNoticeYearIndex` (retained — DITCH-11) | source-verified |
+| Observation | `get_infrastructure_status` shows condition/failed; `INFRASTRUCTURE_CONSTRUCTED` notice names the order and new condition | source-verified |
+| Exact source symbols | `repairInfrastructureAsset`, `applyInfrastructureConstruction`, `applyStructureConstruction`, `clearLinkedStorageFailure`, `CONSTRUCT_CONDITION_GAIN_PCT`, `STRUCTURE_FAILED_CONDITION_PCT` | source-verified |
 
-## Entity-specific checks (ditch)
+## Evidence class
 
-- `repairInfrastructureAsset` sets condition 100 and `failed:false`; `CONSTRUCT_CONDITION_GAIN_PCT = 10`; `applyInfrastructureConstruction` is idempotent on `lastConstructWorkOrderId`.
-- A construct work order is keyed by `assetId` and binding is validated in the tool handler (`constructEffect.assetId === assetId`); a failed/missing job cannot grant condition — `PRECONDITION_FAILED` with reason and `NO_CONSTRUCT_REMAINING` on a repeat.
-- A rejected repair mints no condition or cash: all rejection branches return the original `state`.
+`source-verified`. No runtime probe was run.
 
-## Resolved since prior audit
-
-- Confirmed current: construct work orders are `construct_infrastructure` keyed by `assetId` with binding validated in `tools/registry/infrastructure.ts:316–345`. No new finding.
-
-## Findings
-
-- No stage-specific finding. Work-order completion → condition restoration through the dispatcher was not runtime-probed.
-
-Back to the [pack index](README.md).

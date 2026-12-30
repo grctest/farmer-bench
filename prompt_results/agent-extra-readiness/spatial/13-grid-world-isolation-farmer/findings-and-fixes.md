@@ -1,239 +1,282 @@
-# Findings and fixes — grid-world-isolation farmer
+# Findings and fixes
 
-**Verdict: READY-WITH-GAPS.** Per-session worlds/caches are real and the agent-visible
-`get_grid_status` carries a live checksum and cache version/bumps. One High finding (process-global
-zone-commit delta queue), two Medium observability findings, and five Low hygiene/coverage findings
-remain. All findings are **source-verified**; runtime behavior was **not re-probed** (operator
-constraint). Each finding cites a live file/symbol chain.
+Severity-ranked findings for the grid-world-isolation lens, derived from the
+current tree on 2026-12-29 with seed `1` probes. Each finding cites a
+file/symbol chain and, where applicable, the observed probe result.
 
-## Severity summary
+## Summary
 
-| Severity | IDs | Count |
+| ID | Severity | Finding |
 |---|---|---|
-| High | F1 | 1 |
-| Medium | F2, F3 | 2 |
-| Low | F4, F5, F6, F7, F8 | 5 |
-| **Total** | | **8** |
+| F-01 | **High** | Zone-commit deltas queued by the live scheduler are unscoped; another session that ticks next drains and applies them. |
+| F-02 | Medium | `get_grid_status` reads process-global `lastGridTickStats()` instead of the session's world stats. |
+| F-03 | Medium | `get_grid_status` returns `liveGrid: null` before the first phase tick, hiding checksum and cache scope/version/bumps during orientation. |
+| F-04 | Low | `notifyZoneCommits` bumps every live cache (all sessions and the global singleton), not just the owning world. |
+| F-05 | Low | Session operator telemetry exposes every live session's cache scope via `liveRollupCacheStats()`. |
+| F-06 | Low | `cachedFieldRollup` and `staleZoneMean` have no production callers. |
+| F-07 | Low | No year-scale two-session isolation evidence; the committed seed-1 full-year artifact stores no grid checksum or cache telemetry. |
+| F-08 | Low | `get_grid_status` surfaces only cache scope/version/bumps, hiding hits/misses/entries needed to observe cache independence. |
 
 ---
 
-## F1 [High] — Zone-commit raster deltas are process-global; the world-scoped seam is unwired
+## F-01 (High): Unscoped zone-commit deltas leak between worlds
 
-**File/symbol + live chain:** `src/farmbench/engine/crop-zone-commit.ts#queueZoneRasterDeltas`
-(`:1565-1605`) calls `queueZoneCommitDelta(delta)` with **no scope** at `:1590` and `:1599`.
-Reached via `writeZonePlots` (`:1634`) ← `applyZoneCompletion` (`:200`) and `applyZoneDECommit`
-(`:754`) ← `src/farmbench/engine/scheduler/index.ts:1167` and `:2661`. Destination:
-`src/farmbench/engine/spatial/grid-tick.ts#queueZoneCommitDelta` (`:444-467`) writes to the
-module-global `pendingZoneCommitDeltas` (`:414`) keyed `${fieldId}::${zoneId}`. Drain:
-`grid-tick.ts#drainZoneCommitDeltas` (`:469-491`) always includes the global map (`:475`) and is called
-by `applyGridTickToState` at `:1697` and `:1818` with `(field.id, options.world, seed)`. The
-world/seed-scoped maps (`pendingZoneCommitDeltasByWorld` `:415-418`, `pendingZoneCommitDeltasBySeed`
-`:419-422`, `pendingDeltaMap` `:424-441`) have **no live caller passing a `scope`**.
+**Claim and trace**
 
-**Why it is a finding:** with two `--seed 1` sessions on the same field, a zone commit in A queues a
-delta into the global map; B's next tick drains it and applies A's N/P/K/pH/OM/spray delta to B's
-raster (`applyZoneCommitDeltas`, `:511-595`) and then bumps B's cache (`:1853-1857`). B's
-`gridLiveChecksum` changes for a reason outside B — a genuine cross-session raster write. `seed` is
-not part of the delta key; equal seeds/field ids share the row.
+- `src/farmbench/engine/crop-zone-commit.ts#queueZoneRasterDeltas` (lines
+  2017–2056) calls `queueZoneCommitDelta(delta)` at lines 2042 and 2051 with
+  **no scope argument**.
+- Live call chain: `src/farmbench/engine/scheduler/index.ts:1182` (zone
+  completion inside the scheduler tick) and `scheduler/index.ts:2678`
+  (whole-field fan-out inside the scheduler tick) → `applyZoneDECommit`
+  (`crop-zone-commit.ts:1089`) → `writeZonePlots` (`crop-zone-commit.ts:2060`)
+  → `queueZoneRasterDeltas`. `applyPenManureZoneSpread`
+  (`crop-zone-commit.ts:213–237`) reaches the same `writeZonePlots` path.
+- `src/farmbench/engine/spatial/grid-tick.ts#drainZoneCommitDeltas` (line 476)
+  unconditionally includes the unscoped map: `const maps = [pendingZoneCommitDeltas]`
+  (line 481), then adds the passed world's map only if present. Therefore any
+  session's grid tick for a field drains the global unscoped deltas for that
+  `fieldId` — even when the tick belongs to `world B`.
+- `lat.md/spatial-realism.md#Grid truth` promises run-scoped world truth; the
+  per-world store is isolated, but this side queue is not.
 
-**Fix (exact):**
-1. Add a `scope?: GridWorld | string` parameter to `crop-zone-commit.ts#queueZoneRasterDeltas` and
-   `writeZonePlots`, and thread it from `applyZoneCompletion`/`applyZoneDECommit` (add a `scope`
-   param there too). Pass the session world from `scheduler/index.ts:1167,2661` (the scheduler
-   context already carries run identity; add `gridWorld` to `StandardSystemOptions` as agronomy does).
-2. Forward it: `queueZoneCommitDelta(delta, scope)` at `crop-zone-commit.ts:1590,1599`.
-3. In `grid-tick.ts#drainZoneCommitDeltas`, when `world`/`seed` is supplied, drain **only** that
-   scope's map; make the global `pendingZoneCommitDeltas` a legacy-only fallback for world-less
-   callers.
-4. Clear the owning scope's map in `resetGridTickStore(world)` (`:373-380`) and in
-   `session-snapshot.ts#restoreSessionMutable` (`:141-147`).
+**Probe (seed 1, `/tmp/probe-grid-isolation.ts`)**
 
----
+Two fresh sessions D and E on seed `1` were ticked once, then one unscoped
+`queueZoneCommitDelta({ fieldId: "F-001", zoneId: "Z-01", nitrogenKgHa: 100 })`
+was queued (matching the live caller's call shape) and only E was ticked:
 
-## F2 [Medium] — `get_grid_status` reads process-global last-tick stats
+```text
+meanNBefore: d = 96.03122202615066, e = 96.03122202615066
+meanNAfter:  d = 96.03122202615066, e = 146.09302671500868
+deltaAppliedToE: true, deltaAppliedToD: false
+```
 
-**File/symbol + live chain:** `src/farmbench/tools/registry/grid.ts#liveGridSummary` calls
-`lastGridTickStats()` with **no world argument** at `:96`. `grid-tick.ts#lastGridTickStats(world?)`
-(`:329-333`) returns `world?.lastStats ?? lastStats`, so the no-arg form returns the module-global
-`lastStats` (`:322`), which `applyGridTickToState` overwrites on every tick (`:1859`) while also
-storing the correct per-world copy at `options.world.lastStats = stats` (`:1860`). The tool uses
-those global stats for `lod.degraded`, `phase`, `cells`, `chunks`, `dirtyBefore`, `dirtyClosed`,
-`fieldQDay`, `qDayByZone` and `tickChecksum` (`grid.ts:105-121`). By contrast the operator view
-`src/_elysia/app/src/sessions/observation.ts#spatialView` correctly reads `world.lastStats`
-(`:5066`).
+E received a delta it did not queue; D did not receive its own.
 
-**Why it is a finding:** two sessions ticking the same field make B's `get_grid_status` report A's
-last tick statistics (LOD/quality/phase/checksum). `entry.checksum` and `liveChecksum` in the same
-payload are world-correct, so the row mixes session-private and cross-session values — misleading
-isolation evidence.
+**Fix**
 
-**Fix:** at `grid.ts:96`, call `lastGridTickStats(world)` (the `world` variable is already in scope at
-`:60`). Optionally remove the no-arg global form from tool-facing code entirely.
+1. Thread a scope through the commit path: add a `world?: GridWorld` (or
+   `seed`) parameter to `applyZoneDECommit` and `queueZoneRasterDeltas`
+   (`crop-zone-commit.ts:1089`, `2017`) and pass the scheduler's session world
+   from `scheduler/index.ts` (both call sites). Call
+   `queueZoneCommitDelta(delta, world)`.
+2. In `drainZoneCommitDeltas` (`grid-tick.ts:476–493`), include
+   `pendingZoneCommitDeltas` **only** when no world/seed scope is supplied.
+   When a world is supplied, drain only that world's map (and the optional
+   seed map if it is explicitly scoped to the same session).
+3. Add a regression test that exercises the live scheduler call path with two
+   worlds sharing a field id and asserts world B's tick does not change world A's
+   raster mean.
 
 ---
 
-## F3 [Medium] — Spatial telemetry is computed then dropped at the agent-facing status boundary
+## F-02 (Medium): `get_grid_status` reports another session's tick stats
 
-**File/symbol + live chain:** `src/farmbench/runner/session-commit.ts#sessionSpatialTelemetry`
-(`:42-52`) returns `{ checksum, rollupCache, scopes }`. It is surfaced via
-`dispatcher.ts#sessionOperatorTelemetry` (`:611-663`) with `rollupCache` at `:653` and `spatial`
-at `:654`. The only agent-facing consumer is `dispatcher.ts#invokeToolCore:1644-1650`, which calls
-`tools/tool-codes.ts#withObservationRounds` (`:111-132`) — that function's type accepts only
-`roundsUsed`/`roundsLeft`/`phaseLocks` and attaches only `rounds` and `phaseLocks`. The spatial and
-rollupCache fields are discarded. They survive only into attempt manifests (`season/attempt.ts:697`)
-and the operator dashboard (`observation.ts#spatialView:5168-5174`).
+**Claim and trace**
 
-**Why it is a finding:** the prompt requires "the status payload emitted by dispatcher.ts" to
-surface each session's checksum and cache version/bumps so leakage is observable in a seeded run.
-The agent playing through tools sees neither in `get_observation`; only `get_grid_status` (and only
-after a raster entry exists) provides them.
+- `src/farmbench/tools/registry/grid.ts#liveGridSummary` line 97:
+  `const stats = lastGridTickStats().find((stat) => stat.fieldId === field.id);`
+  It does not pass `context.gridWorld`.
+- `src/farmbench/engine/spatial/grid-tick.ts#lastGridTickStats` (line 335)
+  accepts a world and returns `world.lastStats` when provided; otherwise it
+  returns the process-global `lastStats`.
+- `applyGridTickToState` writes both (`grid-tick.ts:1873–1874`), so the global
+  copy is always the most recently ticked session's stats.
+- Live caller: `get_grid_status` invoke (`grid.ts:135–230`), reached from
+  `src/farmbench/runner/dispatcher.ts:1586–1590` (tool context includes
+  `gridWorld` and `rollupCache`).
 
-**Fix:** extend `withObservationRounds` in `tools/tool-codes.ts` to take a `spatial` and
-`rollupCache` field (or add `withSpatialTelemetry`) and attach them at `dispatcher.ts:1644-1650`:
-`data = withSpatialTelemetry(data, telemetry.spatial, telemetry.rollupCache)`. Keep fields bounded
-and advisory (no settlement effect).
+**Probe (seed 1)**
 
----
+Session A ticked through `night`; after another session ticked, calling
+`get_grid_status` on A returned `liveGrid.lod.phase = "afternoon"`, which was
+the other session's last phase, not A's own (`worldAOwnPhase: "night"`,
+`worldBOwnPhase: "night"`, `globalLastPhase: "afternoon"`).
 
-## F4 [Low] — Zone commits bump every live cache, not the owning world's
+**Fix**
 
-**File/symbol + live chain:** `rollup-cache.ts#notifyZoneCommits` (`:210-214`) loops
-`liveRollupCaches()` and calls `markRollupDirty` on all caches. Live caller:
-`scheduler/index.ts:1182` (`import` at `:66`), inside the scheduler system which holds no session
-reference. Test only checks the global cache (`tests/unit/parallel-rollup-cache.test.ts:112-118`).
-
-**Why it is a finding:** A's commit bumps B's `version`/`bumps` and clears B's entries. Values remain
-correct (memo-only), but cache telemetry is not session-private, and the stage-6 guarantee ("bump
-only the owning world's cache") is violated.
-
-**Fix:** `notifyZoneCommits(committedZoneCount: number, cache?: RollupCache)`: when `cache` is given,
-`markRollupDirty(cache, reason)` only; otherwise keep the global fan-out. Add `rollupCache` to the
-scheduler system options from `dispatcher.ts#createSession:435-456` and pass it at
-`scheduler/index.ts:1182`. Add a two-session regression asserting B's bumps unchanged.
+Pass the world: `const stats = lastGridTickStats(context.gridWorld).find(...)`
+in `grid.ts:97` (the helper is already world-aware). Also remove or isolate the
+global `lastStats` fallback for session calls so a tool cannot accidentally fall
+back to it.
 
 ---
 
-## F5 [Low] — WeakRef registry is never pruned; global fallbacks remain
+## F-03 (Medium): No orientation (checksum/cache) before the first tick
 
-**File/symbol:** `rollup-cache.ts#liveCaches`/`liveRollupCaches` (`:34-39, 60-67`): dead `WeakRef`s
-are skipped but never removed, so the array grows with every cache ever created. `grid-tick.ts`
-`resolveStore(world)` (`:363-367`) and `applyGridTickToState:1855` still fall back to `gridStore` /
-`globalRollupCache` when no world is passed. `resetGridTickStore` has no live caller in `src/`.
+**Claim and trace**
 
-**Why it is a finding:** long-lived processes accumulate WeakRef wrappers; a caller that omits
-`world` silently shares process state.
+- `src/farmbench/tools/registry/grid.ts#liveGridSummary` returns `null` when
+  `gridEntryFor(context.seed, field.id, world)` is `undefined` (lines 55–63).
+- `createRun`/`createSession` do not allocate field grids; allocation happens
+  in `applyGridTickToState` → `ensureFieldGrid` (`grid-tick.ts:1605–1620`).
+- The `get_grid_status` payload contains `grid` geometry but no `seed`, cache
+  scope, checksum or version when `liveGrid` is `null`.
 
-**Fix:** prune dead refs inside `liveRollupCaches()` (filter/splice). Require `world` on production
-entry points or gate the legacy fallback behind an explicit named option; call `resetGridTickStore`
-from a session teardown hook.
+**Probe (seed 1)**
 
----
+Immediately after `createSession` (opening Morning phase), `get_grid_status`
+returned:
 
-## F6 [Low] — Orientation is blind until the first raster entry is allocated
+```text
+openingLiveGrid: null
+openingGridKeys: ["fieldId","grid","liveGrid","activeOrders","dirtyZones","snapshotLayers"]
+openingStoreSize: 0
+```
 
-**File/symbol:** `tools/registry/grid.ts#liveGridSummary` returns `null` when
-`gridEntryFor(context.seed, field.id, world)` is undefined (`:62-63`), so its `cache.scope`/
-`checksum` block (`:99-126`) is absent for a fresh session. `observation.ts#spatialView` likewise
-returns `undefined` when `byField.size === 0` (`:5161`).
+The agent cannot verify which world/cache it owns — or compare checksums across
+sessions — until it has already ended a phase.
 
-**Why it is a finding:** the agent cannot see which world/cache it owns before it acts (stage 1).
+**Fix**
 
-**Fix:** emit a world/cache identity block from `get_grid_status` independent of `liveGridSummary`
-(always include scope, seed, `gridLiveChecksum`, `rollupCacheStats`), even with no live entries.
-
----
-
-## F7 [Low] — Published helpers with no live caller
-
-**File/symbol:** `rollup-cache.ts#cachedFieldRollup` (`:177-194`) and
-`rollup-cache.ts#rollupCacheVersion` (`:70-72`) have no `src/` caller (only the unit test).
-`grid-tick.ts#resetGridTickStore` (`:373-380`) has no `src/` caller. The lat.md docs additionally
-note `pool.ts#verifyNightCloseParity` and `layers.ts#resampleFieldGridToCellM` as exported with no
-live caller (`lat.md/spatial-internals.md:33,43`) — outside this lens but the same pattern.
-
-**Why it is a finding:** the prompt's rule: a published function with no caller is a defect to
-record, not a passing result.
-
-**Fix:** wire each into a live reader (e.g. `cachedFieldRollup` for a whole-field rollup in
-`get_grid_status`; `rollupCacheVersion` in telemetry) or demote to private/test-only exports.
+Either (a) allocate the opening field grids in `createSession` (or lazily in
+`get_grid_status`) through `ensureFieldGrid` with the session world, or (b)
+keep allocation lazy but include deterministic orientation fields in the
+payload (`worldScope: context.rollupCache.scope`, `seed`, `cacheVersion`,
+`cacheBumps`, `status: "unallocated"`) so a run's identity is visible before
+its first tick. (a) is preferable because it also makes the checksum readable.
 
 ---
 
-## F8 [Low] — Named probes do not exercise world isolation
+## F-04 (Low): Zone-commit invalidation is global, not owning-world-only
 
-**File/symbol:** `cli/commands/smoke.ts#runSmokeCommand` (`:31-79`) only advances a clock and prints a
-hash; its notice says it does not run farm mechanics (`:74-75`). `scripts/bench/parallel-bench.ts`
-imports shard kernels/`nightCloseSync`/LOD/delta codecs (`:14-35`) but not `rollup-cache.ts` or
-`createGridWorld`; its rasters are synthetic arrays shared across worker counts (`:133-134,227-258`).
-`tests/unit/parallel-rollup-cache.test.ts#two-session world isolation` (`:121-164`) uses **different**
-seeds (`:125,131`), direct moisture mutation (`:154-159`) and no zone commit or `get_grid_status`.
-No runtime probe was re-executed here.
+**Claim and trace**
 
-**Why it is a finding:** the scenario the prompt asks the agent to run (same seed/field, two sessions,
-`--seed 1`, `get_grid_status`) has no corresponding probe; a green test/bench run would not detect
-F1 or F2.
+- `src/farmbench/engine/spatial/parallel/rollup-cache.ts#notifyZoneCommits`
+  (lines 260–265) obtains every live cache from `liveRollupCaches()` and calls
+  `markRollupDirty(cache, reason)` on each.
+- Live caller: `src/farmbench/engine/scheduler/index.ts:1197` calls
+  `notifyZoneCommits(committedZones)` with no world/seed, so a commit in one
+  session invalidates all sessions' caches and `globalRollupCache`.
+- The docs (`lat.md/spatial-realism.md#Parallel determinism and caching`)
+  describe this as intended ("bumps every live world-scoped cache"), and it is
+  memo-only, so it cannot change math or hashes. It does, however, defeat the
+  prompt's "only the owning world's cache version" criterion and creates
+  cross-session cache churn.
 
-**Fix:** add a fixed-seed dispatcher regression with two `--seed 1` sessions and a real zone commit;
-optionally add `scripts/bench/grid-isolation-bench.ts` that builds two `createGridWorld()` instances
-and reports checksums/cache stats.
+**Probe (seed 1)**
+
+After two sessions warmed their caches,
+`notifyZoneCommits(1)` bumped both session caches (`bumpsBefore` → `bumpsAfter`
+for A and B) and set `lastBumpReason = "zone-commits:1"`.
+
+**Fix**
+
+Add a `world?: GridWorld` parameter to `notifyZoneCommits`; when supplied,
+call `markRollupDirty(world.rollupCache, reason)` only. Pass
+`context.gridWorld` from the scheduler's zone-commit path. Keep the broadcast
+fallback only for unscoped/legacy callers.
 
 ---
 
-## Resolved since prior audit
+## F-05 (Low): One session's telemetry enumerates other sessions' cache scopes
 
-Prior report in this folder (historical lead only) listed F1–F5. Re-verification against current
-source:
+**Claim and trace**
 
-- **Prior F1 (global zone-commit deltas):** infrastructure partially added — `pendingZoneCommitDeltasByWorld`
-  (WeakMap), `pendingZoneCommitDeltasBySeed` and `queueZoneCommitDelta(delta, scope?)` now exist —
-  **but the only live callers pass no scope** (`crop-zone-commit.ts:1590,1599`), so production still
-  uses the global map. **Not resolved in effect** → current F1 (High).
-- **Prior F2 (global last-tick stats):** `lastGridTickStats(world?)` and `world.lastStats` now exist
-  and the operator dashboard reads the world copy (`observation.ts:5066`) — **but the agent tool
-  still calls the no-arg form** (`grid.ts:96`). **Partially resolved; not on the agent surface** →
-  current F2 (Medium).
-- **Prior F3 (zone commits bump all caches):** `notifyZoneCommits` still fans out to every live
-  cache (`rollup-cache.ts:210-214`). **Not resolved** → current F4.
-- **Prior F4 (WeakRef registry never pruned):** unchanged. **Not resolved** → current F5.
-- **Prior F5 (global store/cache fallback):** unchanged (`grid-tick.ts:363-367,1855`). **Not resolved** →
-  current F5.
+- `src/farmbench/runner/session-commit.ts#sessionSpatialTelemetry` (lines 42–53)
+  returns `scopes: liveRollupCacheStats()` — the process-wide registry from
+  `rollup-cache.ts#liveRollupCacheStats` (lines 268–285).
+- `sessionOperatorTelemetry` (`dispatcher.ts:624–669`) embeds this in a
+  session's status, and `season/attempt.ts:700` records it in attempt manifests.
 
-No prior finding is fully resolved; two have scaffolding that has not been wired into live callers.
+**Probe (seed 1)**
 
-## Suspected seams that are not present in this checkout
+Session A's telemetry listed scopes `world-6`, `world-3`, `world-2`, `world-1`
+from four live sessions.
 
-The prompt asked to verify four suspected dead/advisory seams. Source verification shows:
+**Fix**
 
-1. **`createGridWorld` owns `store`/`rollupCache`:** yes — `grid-tick.ts:349-357`; live caller
-   `dispatcher.ts#createSession:431` (and replay `grid-snapshots.ts:238`). Not a defect.
-2. **`createRollupCache` fresh per world:** yes — default arg in `createGridWorld`; `globalRollupCache`
-   is only the no-world fallback (`rollup-cache.ts:202`). Not a defect.
-3. **`markRollupDirty` bumps version + clears entries, scoped to passed cache:** yes —
-   `rollup-cache.ts:79-85`. Not a defect.
-4. **`cachedZoneMean` key field/zone/layer/version only, no world id; no live readers:** **false** —
-   key includes `cache.scope` (world id) and per-grid object identity (`rollup-cache.ts:125-145,142`)
-   and there is a live reader (`tools/registry/grid.ts#liveGridSummary:69-80`). This suspected seam is
-   resolved. (`cachedFieldRollup` still has no live reader → F7.)
-5. **`applyGridTickToState` bumps `world.rollupCache` not the singleton:** yes on the tick path —
-   `grid-tick.ts:1853-1857` with world supplied by `agronomy.ts:2261-2265`. The separate
-   `notifyZoneCommits` fan-out remains (F4).
+Return only the session's own cache scope in
+`sessionSpatialTelemetry` (`rollupCacheStats(session.gridWorld.rollupCache)` is
+already there; drop or rename `scopes`), and expose the global registry only
+through a privileged operator function outside the per-session payload.
 
-## Finding-to-stage map
+---
 
-| Finding | Stages | Severity |
-|---|---|---|
-| F1 | 3, 4, 7, 8 | High |
-| F2 | 1, 8 | Medium |
-| F3 | 1, 8 | Medium |
-| F4 | 5, 6, 8 | Low |
-| F5 | 2, 5, 7 | Low |
-| F6 | 1, 2 | Low |
-| F7 | 5 | Low |
-| F8 | 1, 8 | Low |
+## F-06 (Low): Published cache helpers have no production caller
 
-## Probe / evidence-label note
+**Claim and trace**
 
-No `bun test`, `bun scripts/bench/parallel-bench.ts`, or fixed-seed dispatcher probe was executed:
-the operator forbade tests and runtime probes. All findings above are derived from **current source**
-and committed docs; the prior report in this folder was used only as a historical lead and its
-status is re-verified in the "Resolved since prior audit" section.
+- `src/farmbench/engine/spatial/parallel/rollup-cache.ts#cachedFieldRollup`
+  (line 227) is exported and described in
+  `lat.md/spatial-realism.md#Parallel determinism and caching`, but only
+  `tests/unit/parallel-rollup-cache.test.ts` calls it.
+- `src/farmbench/engine/spatial/parallel/rollup-cache.ts#staleZoneMean`
+  (line 198) is exported and has no caller anywhere in `src/` or `tests/`.
+
+**Probe/scan**
+
+`rg -n "cachedFieldRollup\\(|staleZoneMean\\(" src` returned only their
+declarations; the sole reader of `cachedZoneMean` is
+`src/farmbench/tools/registry/grid.ts:73` (`get_grid_status`).
+
+**Fix**
+
+Wire `cachedFieldRollup` into a field-level readout (scoring/observation or
+`get_grid_status`) if the docs promise it as the field rollup reader; otherwise
+remove it from the docs and mark it test-only. Delete or document
+`staleZoneMean` if no UI/readout consumes the stale generation.
+
+---
+
+## F-07 (Low): No year-scale isolation evidence
+
+**Claim and trace**
+
+- `realism/bench/bench.json` is the committed seed-1 full-year (`ticks: 1460`)
+  artifact. It records `finalStateHash`, tick timings and grid night-close
+  timings, but no per-world `gridLiveChecksum`, no `rollupCache` scope/version
+  and no two-session comparison.
+- No committed dispatcher script runs two concurrent 365-day sessions and
+  records their checksums/caches. All published isolation tests are short
+  (`tests/unit/parallel-rollup-cache.test.ts` uses four interleaved phases).
+
+**Fix**
+
+Extend the year bench/report output with `gridLiveChecksum`, cache
+scope/version/bumps and a two-session seed-1 interleaved-year probe; write the
+result to `realism/bench/` so later audits can compare terminal spatial state
+without running a full year.
+
+---
+
+## F-08 (Low): `get_grid_status` hides most cache statistics
+
+**Claim and trace**
+
+- `src/farmbench/tools/registry/grid.ts#liveGridSummary` lines 123–127 returns
+  only `{scope, version, bumps}` from `rollupCacheStats(cache)`, even though
+  `rollupCacheStats` (`rollup-cache.ts:106–130`) also returns `entries`, `hits`,
+  `misses`, `lastBumpReason` and `staleEntries`.
+- `sessionSpatialTelemetry` (`session-commit.ts:49`) exposes the full object to
+  operator telemetry, but the agent-facing grid tool does not.
+
+**Probe (seed 1)**
+
+`get_grid_status` after a warm showed `cache: { scope: "world-2", version: 5,
+bumps: 5 }`; the underlying stats were `hits: 2, misses: 4, entries: 2,
+staleEntries: 2`. A cross-session hit would not be visible from the tool payload
+except indirectly through version/bumps.
+
+**Fix**
+
+Return the full `rollupCacheStats(cache)` object in `liveGrid.cache` (or add
+`hits`, `misses`, `entries`, `staleEntries`, `lastBumpReason`), so an agent or
+auditor can distinguish a memo hit from a recompute in a seeded run.
+
+---
+
+## Notes
+
+- The suspected cache-key leak (a shared cache returning another world's zone
+  mean) is **not present** in the current key: `zoneKeyFor`
+  (`rollup-cache.ts:146–169`) includes `cache.scope`, the grid object identity
+  (`gridIdentityFor`, line 132) and the exact strip geometry. The previously
+  suspected "field/zone/layer/version only" key has been superseded.
+- `markRollupDirty` itself is correctly scoped to the passed cache
+  (`rollup-cache.ts:88–103`) and clears `entries` after copying one generation
+  into `staleEntries`.
+- `createGridWorld` does own its own `store` and `rollupCache`
+  (`grid-tick.ts:355–362`); the live caller is
+  `src/farmbench/runner/dispatcher.ts:443` inside `createSession`.

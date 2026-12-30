@@ -1,49 +1,72 @@
-# Stage 2 - What it actually does versus what it only records
+# 02 — What it actually does versus what it only records
 
-**Stage question (section 3.2):** determine whether a consultation changes real wage or working-condition outcomes or only appends a record. Verify the handler produces advice that a labour or cost gate consumes, that the 0.80/0.06 draw shapes a real wage or condition decision, and that no path charges the fee with the advice never materialising.
+## Scope
 
-**Fixed context:** seed `contractors-union-representative`; ruleset `realism_v1`; opening `buildStartingState(loadCatalogBundle())`; horizon 365 days. Source-only; runtime **not re-probed**.
+Determine whether a union-rep consultation changes real wage or
+working-condition outcomes or only appends a record; whether the handler
+produces advice that a labour or cost gate consumes; whether the 0.80/0.06 draw
+shapes a real decision; and whether any path charges the fee without the advice
+materialising.
 
 ## Evidence matrix
 
-| Gate | Check | Evidence | Class |
-|---|---|---|---|
-| Executed | Booking appends one record | `requestConsultation` returns `withConsultations(state,[...retained, record])` (`consultation.ts` :540-547) | source-verified |
-| Executed | Reply resolves at Night | `advanceConsultationNight` fills `confidence`, `suggestion`, `conflictNoted` once `now >= arrival` (`consultation.ts` :593-712); sole caller `finance-system.ts` :184 | source-verified |
-| Effective | Advice has a live consumer | `unionRepLabourBlock` is imported and called only by `pay_payroll` (`src/farmbench/tools/registry/labor-payroll.ts` :2, :51-62) | source-verified |
-| Effective | Advice changes a wage term | **No.** No consumer writes `hourlyWageCents`, a condition, a schedule, or a compliance flag from union advice. Wage writers `hire_worker` (`labor.ts` :467-486) and `pay_bonus` raise (`labor.ts` :2006-2013, :2034-2036) never call the block | source-verified |
-| Effective | Advice changes a cost gate | Yes: `pay_payroll` returns `BELOW_ACTION_THRESHOLD` or `ADVICE_EXPIRED` and leaves state untouched (`labor-payroll.ts` :51-62) | source-verified |
-| Effective | Advice grounded in labour state | **No.** `advanceConsultationNight` reads only `briefQuality`, `SPECIALISTS[id]`, one seeded `draw` and vet standing (`consultation.ts` :613-641). No worker, wage, morale, fatigue, injury or payroll state is read | source-verified |
-| Effective | Draw shapes advice | `confidence = clamp((accuracy*briefQuality - bias + (draw-0.5)*0.2)*terms, 0.3, 1)` (:621-631); `suggestion` is `seek_second_opinion` when confidence < 0.6 else a bucket of `CONFIDENT_CONSULT_SUGGESTIONS` indexed by `draw` (:635-641). For `union_rep` `conflict` is false, so `biasShift` is 0 and the 0.06 bias only lowers confidence | source-verified |
-| Effective | Fee never charged with no materialisation | Booking posts the fee in the same returned state as the record (`consultation.ts` :523-547). The reply always resolves at the first Night at/after arrival if the run reaches it. A day-364 booking on a 365-day run resolves on the terminal night and is never readable (UR-06), so the fee is charged for unobservable advice in that window | source-verified arithmetic; runtime not re-probed |
+| Gate | Public tool / action | Registration / predicate | Handler → engine | Persisted state | Observation | Check | Evidence |
+|---|---|---|---|---|---|---|---|
+| Booking record | `consult_union_rep` / `manage_consultation request` | M/A/E, no gate | `requestConsultation` (`:375-575`) | `extendedSystems.consultations.requests[]` | `consultationAlerts` pending card (`replyState:'pending'`) | pass | source-verified |
+| Reply generation | Night (`advanceConsultationNight`) | `now >= arrival` | `uniform(seed,'consult.reliability',day,'reply:<id>')`; `confidence = clamp(0.3,1, round((accuracy*briefQuality - bias + (draw-0.5)*0.2)*1000)/1000)` | `confidence`, `suggestion` | `replyState:'ready'` alert; `status` shows suggestion/confidence | pass | source-verified |
+| Advice → gate | `pay_payroll` | `labor-payroll.ts:51` calls `unionRepLabourBlock(state)` | block when latest union advice is stale or `suggestion==='seek_second_opinion'` or `confidence<0.6` | — | refusal `ADVICE_EXPIRED` / `BELOW_ACTION_THRESHOLD`, `enablingTool:'manage_consultation'` | pass (gate exists) | source-verified |
+| Advice → wage/condition term | none | no writer of `hourlyWageCents`, shift/condition fields reads consultations | — | — | — | **absent** | source-verified |
+| Suggestion semantics | — | shared `CONSULT_SUGGESTIONS` set (`treat/change_plan/investigate/no_action/seek_second_opinion`) | not specialised by topic | `suggestion` string | `consultEnablingTool` maps labour to crop tools (URN-01) | **defect** | source-verified |
+| Paid-without-advice path | request | horizon guard + arrival inside the year | fee posted at request; reply resolves at arrival night | fee + record together | pending alert while unresolved | pass | source-verified |
+| Advice values hidden truth | — | draw is seeded on `consult.reliability`, independent of hidden farm truth | — | only confidence/suggestion | no truth field published | pass | source-verified |
 
 ## Complete trace
 
-- **Public tool/action and schema:** `manage_consultation {action:'request', specialistId:'union_rep', topic:'labour', brief}` or `consult_union_rep {brief}` (`registry/consultation.ts` :59-163, :358-375).
-- **Registration/availability:** `TOOL_REGISTRY` (`registry.ts` :844), no predicate, `M/A/E`.
-- **Handler:** `manage_consultation.invoke` case `request` (`registry/consultation.ts` :174-209); `consult_union_rep.invoke` (:378-410).
-- **Engine mutation:** `requestConsultation` (`consultation.ts` :367-586) on booking; `advanceConsultationNight` (:593-788) on the Night tick.
-- **Scheduler/Night caller:** `createFinanceSystem` -> `advanceConsultationNight(next, ctx.clock, ctx.seed)` (`finance-system.ts` :130-195, call :184).
-- **Persisted state/invariants:** `extendedSystems.consultations.requests`; `ConsultationRecord` (`consultation.ts` :214-261); `assertConsultationState` (`invariants-extra.ts` :1565).
-- **Observation/alert:** `consultationAlerts` (`consultation.ts` :1422) -> `observe-views.ts` :5061.
-- **Ledger/NAV:** `postLedgerEntry` professional_fees/cash (`consultation.ts` :523-539); `accountBalanceCents` cash (:545); NAV via cash (`scoring.ts` :1291).
-- **Exact source symbols:** `SPECIALISTS`, `CONFIDENT_CONSULT_SUGGESTIONS`, `requestConsultation`, `advanceConsultationNight`, `unionRepLabourAdvice`, `unionRepLabourBlock`, `laborPayrollToolEntries`, `laborToolEntries` (`pay_bonus`, `hire_worker`).
+- **Exposed:** `consult_union_rep` and `manage_consultation request` are
+  provider-visible with closed schemas.
+- **Reachable:** cash ≥ 5,000, brief ≥ 12 chars, no `labour` prerequisite.
+- **Executed:** `requestConsultation` posts one balanced ledger entry
+  (`professional_fees` debit / `cash` credit, 5,000c) and appends a
+  `ConsultationRecord`. At the arrival night, `advanceConsultationNight`
+  resolves the record with a seeded `confidence` and a `suggestion`.
+- **Effective:** the only consumer is `unionRepLabourBlock`, called by
+  `pay_payroll` (`src/farmbench/tools/registry/labor-payroll.ts:51`) and by
+  `namedDeadlines` for the payroll obligation (`observe-alerts.ts:1135`). A
+  stale or low-confidence reply refuses payroll payment until rebooked.
+  Nothing changes a wage rate, shift rule, working condition, compliance
+  record, or labour capacity. A fresh confident reply is a **no-op** (the farmer
+  could already pay).
+- **Observable:** pending/ready/expired alerts; `status` shows suggestion,
+  confidence, expiry; the payroll deadline carries `unionHold` when blocked.
+- **Settled:** fee posts at request time; no second ledger path.
+- **Economics:** the 0.80/0.06 draw is consequential *only negatively*: a
+  low roll produces `seek_second_opinion` (probability rises sharply for briefs
+  near the 12-char minimum, where `briefQuality ≈ 0.66` → `skill ≈ 0.53` →
+  expected confidence ≈ 0.47). The reply can block payroll but can never
+  improve a wage/condition outcome.
 
-## Reality vs intent
+## Assessment
 
-The union rep is **not** a wage or working-condition advisor in effect. It is a payroll-disbursement hold with a stored, confidence-labelled suggestion. The reply record is real and observable, and the payroll gate is real, but:
+- Does the consultation change a **wage** outcome? **No.**
+- Does it change a **working-condition** outcome? **No.**
+- Does it change any **consequential** outcome? **Yes** — it can block
+  `pay_payroll` (`BELOW_ACTION_THRESHOLD`/`ADVICE_EXPIRED`), which then exposes
+  the farm to the compounding 7-day late-payroll penalty through
+  `payrollPenaltyNight`.
+- Is there a path that charges the fee and never resolves the advice? Only if
+  the 365-day run ends before the arrival night; the horizon guard refuses such
+  a booking up front (`arrival.yearIndex > clock.yearIndex`). Otherwise the
+  advice always resolves.
 
-- no wage term, schedule, comp flag, safety record or condition is ever written from the advice;
-- the raise (`pay_bonus`) and the hire wage (`hire_worker`) are not gated at all, so the claim that the rep "blocks wage setting" is false;
-- the advice itself is not derived from any labour state: it is a draw from `[0,1)` indexed by brief **length** (via `briefQuality`) plus the specialist constants. Two briefs of the same length about different grievances are indistinguishable.
+## Status
 
-A minimal 12-character brief gives `briefQuality = 0.66`, `skill = 0.528`, `confidence in [0.368, 0.568]` - always below 0.6, so it **always** blocks payroll. A brief of 80+ characters gives `briefQuality = 1`, `confidence in [0.64, 0.84]` - never blocks. Padding a brief with filler therefore guarantees the gate passes, and the 0.80/0.06 "quality" never has to reflect anything.
+**Partially functional** (source-verified; not runtime-probed).
+
+The entity is not merely a recorded receipt — the draw feeds a live payroll
+gate — but the advertised wage/working-condition advice product does not exist.
 
 ## Findings
 
-- **UR-01 (High)** - union advice cannot change a wage or working-condition term; only `pay_payroll` is gated and `pay_bonus`/`hire_worker` bypass it.
-- **UR-04 (Medium)** - union advice is ungrounded in labour state; brief length alone saturates the draw.
-
-## Stage verdict
-
-**Fail (partially functional).** The advice is recorded and gates one cash action, but it does not deliver the advertised wage/working-condition judgement, and the quality draw is not a function of farm labour reality.
+- URN-02 (Medium): no wage or working-condition term is ever changed.
+- URN-01 (High): the ready reply's enabling tool points at crop tools, not the
+  real consumer `pay_payroll`.

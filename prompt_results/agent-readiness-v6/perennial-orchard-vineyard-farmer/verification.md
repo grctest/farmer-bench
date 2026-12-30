@@ -1,71 +1,79 @@
 # Verification
 
-> Seed `1` (declared, not executed) · Ruleset `realism_v1` · Opening `standard` · Horizon 365 days / 1,460 ticks
-> Evidence: source-verified only; no fixed-seed dispatcher probe was authorized.
+Re-verification on **2026-12-28** against the current source tree. Static reads only: no `bun test`, no check chain, no dispatcher probe, no model provider.
 
-## Method
+## Audit context
 
-1. Read the prompt in full, then every non-test Markdown file directly under `lat.md/`
-   (excluding `lat.md/tests/**` and `lat.md/.cache/**`) plus root `README.md` and
-   `CHANGELOG.md`.
-2. Traced the perennial-block subsystem source-first: `TOOL_REGISTRY` →
-   `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` →
-   `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation →
-   agronomy/Night callers → observation/alerts → ledger/NAV → invariants.
-3. Swept call sites for every named engine helper (grep over `src/farmbench`) and read the
-   NAV, scoring, lender, storage, transplant, structure and invariant consumers.
-4. Consulted prior perennial audits only after forming findings, as historical leads.
+- Seed: fixed seed `1` (declared). Ruleset: standard. Opening: standard opening state (`buildStartingState`) — field `F-001`, 40 acres, cash 10,000,000c, operating line 5,000,000c. Horizon: 365 days (`yearIndex 0`, day 1 → day 365).
+- Evidence classes: `source-verified` = read from current source with the exact symbol named; `committed-artifact` = an existing committed report/artifact value; `runtime-probed` = an observed dispatcher run (none here); `historical` = a prior report's id.
+- `src/` and `tests/` were not malformed or modified.
 
-## Claim ledger
+## Prompt-cited source anchors
 
-| Claim | Evidence | Status |
-| --- | --- | --- |
-| Nine block tools are registered once each (the prompt says "eight") | `registry/perennial-blocks.ts#perennialBlockToolEntries`; `TOOL_BY_NAME` throws on duplicates | source-verified |
-| All block tools are provider-visible and phase-gated (`M/A/E`, reads `'*'`) | registry entries + `isAgentAdmitted` | source-verified |
-| Apple/grape/peach/cherry cannot bear inside a 365-day run | bearing-age arithmetic in `04-yield-path.md` | source-verified (arithmetic) |
-| Strawberry (bearing 1) can harvest and sell in-horizon | `PERENNIAL_PROFILES.strawberry`, `harvestBlock`, `sellPerennialFruitLot` | source-verified |
-| The block structure is NAV'd once in `structures`, not in `perennialStands` | `scoring.ts#collectRawSums` lines 790-796, `#cropAssetValues` lines 1462-1503 | source-verified |
-| Holding block mark = resale; forced = 0.5 × resale | `structureNavBasisCents`/`structureWriteDownCents` + `FORCED_LIQUIDATION_HAIRCUTS` | source-verified (arithmetic) |
-| Removal is holding-NAV neutral | code reading; also pinned by a committed test (not re-run) | source-verified + committed-artifact |
-| Three sale refusal codes are unregistered and become `HARNESS_ERROR` | `perennial-blocks.ts` codes vs `tool-codes.ts`; dispatcher lines 1575-1588; session lines 1358-1360 | source-verified |
-| Thinning cannot improve the factor | only crop-load term is an over-target penalty | source-verified |
-| Disease pressure has no producer | call-site sweep of `recordBlockDiseasePressure` | source-verified |
-| `plant_transplants` can bypass block occupancy | `createPlantingWorkOrder`, `useTransplantBatch`, `applyPlantCompletion` | source-verified |
-| Cheapest opening block is 24,000,000c vs 15,000,000c cash+line | `scenario.ts` F-001 40 ac, cash/line constants; profile cost | source-verified (arithmetic) |
-| Strawberry structure is retained after harvest | `harvestBlock` writes no structure; scoring counts it | source-verified (arithmetic) |
-| The committed reference year is unprofitable on all three seeds | `docs/reference/scripted-year-baseline.json` (opening 35,110,638c; profits −23,045,970 / −27,508,202 / −16,597,981) | committed-artifact |
-| Prior audits raised the same bearing-horizon issue | `prompt_results/entity-readiness/perennial/*/findings-and-fixes.md` (PA-01, PG-01, …) | historical |
+| Anchor | File | Symbol | Present | Role in this audit |
+|---|---|---|---|---|
+| `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` | yes | yes (exported) | yes | Registry entries for all 9 block tools |
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes | yes | Spreads the perennial group (line 160), asserts unique names |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | Exports provider-visible schemas (generated + hand-written) |
+| `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | yes | yes | yes | Fallback arg keys (includes `establish_perennial_block`, `thin_perennial_fruit`, `prune_perennial_block`, `get_perennial_status`) |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | yes | Boundary validation + dispatch |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes | yes | Ajv validation, aliases, unsupported-arg policy |
+| `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` | yes | yes | yes | 5 profiles, costs, windows, bearing ages |
+| `src/farmbench/engine/perennial-blocks.ts#TRAINING_SYSTEM_FACTORS` | yes | yes | yes | Yield/cost multipliers |
+| `src/farmbench/engine/perennial-blocks.ts#establishBlock` | yes | yes | yes | Establishment mutation |
+| `src/farmbench/engine/perennial-blocks.ts#perennialBlockValueCents` | yes | yes | yes | Establishment cost / NAV basis |
+| `src/farmbench/engine/perennial-blocks.ts#pruneBlock` | yes | yes | yes | Dormant prune |
+| `src/farmbench/engine/perennial-blocks.ts#thinFruit` | yes | yes | yes | Fruit thin |
+| `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` | yes | yes | yes | Overdue care / harvest alerts |
+| `src/farmbench/engine/perennial-blocks.ts#recordBlockYield` | yes | yes | yes | Annual yield history |
+| `src/farmbench/engine/perennial-blocks.ts#harvestBlock` | yes | yes | yes | Harvest settlement |
+| `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` | yes | yes | yes | Quality multiplier |
+| `src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot` | yes | yes | yes | Book-value fruit sale |
+| `src/farmbench/engine/perennial-blocks.ts#removeBlock` | yes | yes | yes | Capital exit |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | All cash/equipment/labor postings |
+| `src/farmbench/engine/lender.ts#lienSaleGuard` | yes | yes | yes | Fruit-lot and structure lien gates |
+| `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity` | yes | yes | yes | Fruit-lot inventory consumption |
+| `src/farmbench/engine/state/field-state.ts#PerennialBlockState` | yes | yes | yes | Persisted block record |
+| `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState` | yes | yes | yes | Block validation (line 582) |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | Invariant sweep entry |
+| `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | yes | yes | yes | `plant_field` refuses a block field |
+| `src/farmbench/engine/crop-valuation.ts#perennialStandValueCents` | yes | yes | yes | `CropStand` kind `'perennial'` (alfalfa), not blocks |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | Dual-basis scoring |
+| `src/farmbench/engine/scoring.ts#computeDetailedNav` | yes | yes | yes | Breakdown / reconciles |
+| `src/farmbench/engine/state/nav.ts#detailedNavSync` | yes | yes | yes | Exported wrapper, **zero callers** (F-12) |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | Observation builder |
+| `src/farmbench/engine/observe-alerts.ts#perennialPaybackAlerts` | yes | yes | yes | Payback alert (line 1343) |
+| `src/farmbench/engine/lender.ts#recordWarehouseReceipt` | yes | yes | yes | Present, not on the fruit path |
+| `src/farmbench/engine/lender.ts#hasWarehouseReceipt` | yes | yes | yes | Present |
+| `src/farmbench/engine/lender.ts#warehouseReceiptKey` | yes | yes | yes | Present |
+| `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight` | yes | yes | yes | 0.5%/month structure wear on blocks |
+| `src/farmbench/engine/observe-alerts.ts#finalizeAlert` | yes | yes | yes | Alert finalisation |
+| `src/farmbench/engine/weather.ts#frostHardinessForRunDay` | yes | yes | yes | Block hardiness |
 
-## What was not verified
+## Prompt-cited `lat.md` documents
 
-- **No runtime probe.** No fixed-seed dispatcher call, no tool invocation against a live
-  session, no 365-day run. Every claim about a path *succeeding* is source-derived only;
-  the audit proves defects and impossibilities, never runtime success.
-- **No tests and no check chain.** `bun test`, the aggregate `check`, `reference:check`
-  and the validity gates were not run. Tests cited in this report are read as committed
-  artifacts, not as current results.
-- **No live model provider.** No provider was called or configured.
-- **No catalog hash / seed reproduction.** Source-derived numbers use published constants;
-  exact cents at a given seed vary with the seeded noise draw and are reported as ranges.
-- **One documented count discrepancy.** The scenario prompt says "eight public block
-  tools"; current source registers nine (`establish`, `prune`, `thin`, `harvest`, `sell`,
-  `record_block_yield`, `remove`, `get_perennial_profiles`, `get_perennial_status`). The
-  prompt text is stale relative to source; no tool is duplicated or shadowed.
+All 20 exist: `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `crops.md`, `crop-operations.md`, `land-water.md`, `enterprise-economics.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `finance-night.md`, `scoring.md`, `state-model.md`, `state-seams.md`, `invariants.md`, `scheduler.md`, `simulation.md`, `lat.md`, `provenance-integrity.md`, `season-workflows.md`. Root `README.md` and `CHANGELOG.md` were read.
 
-## Canonical artifacts this audit relies on
+## Source-derived arithmetic (no runtime)
 
-- `src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID` = `standard`;
-  opening clock year 0, day 1, morning, tick 0 (`clock.ts#createOpeningClock`).
-- `src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR` 365,
-  `#TICKS_PER_CROP_YEAR` 1,460.
-- `src/farmbench/engine/run-config.ts#resolveRunConfig` → `rulesetId: 'realism_v1'`.
-- `docs/reference/scripted-year-baseline.json` (dated; ruleset label `standard` is
-  historical) for the mixed scripted farm only.
+| Quantity | Value | Source |
+|---|---|---|
+| Opening field | `F-001`, 40 acres (only opening field) | `engine/scenario.ts:702` |
+| Opening cash | 10,000,000c | `engine/scenario.ts:80` (`STARTING_CASH_CENTS`) |
+| Operating line | 5,000,000c | `engine/scenario.ts:81` (`OPERATING_LINE_CENTS`) |
+| Cheapest establishment (40 ac) | strawberry 600,000c/ac → 24,000,000c (22,080,000c with `spur_pruned` 0.92 cost factor) | `PERENNIAL_PROFILES.strawberry`, `TRAINING_SYSTEM_FACTORS` |
+| Apple / grape / peach / cherry establishment (40 ac, open_center) | 72M / 88M / 60M / 80M c | same |
+| Bearing gate | `age = yearIndex - establishedYearIndex + 1`; establishes at year 0 → age 1 forever in a 365-day run (no year rollover) | `harvestBlock`, `clock.ts` |
+| First harvest year (apple/grape/peach/cherry) | year 3 / 2 / 2 / 4, i.e. day 731–1461 — outside horizon | arithmetic |
+| First harvest day (strawberry) | any day ≥ establishment day + 1 in year 0 (same-day rejected) | `harvestBlock` |
+| Strawberry quality factor (age 1, pruned, target load) | 0.25 + 1/1.5 = 0.917 × noise [0.97, 1.00] → 0.889–0.917 (US No. 1) | `perennialBlockFactor` |
+| Strawberry revenue (40 ac, open_center, pruned) | 40 × 14,000 lb × q × 110 c/lb × 0.5 haircut ≈ 27.4M–28.2M c | `harvestBlock`, `fastBearingProvisionalHaircutPct` (50) |
+| Strawberry costs (40 ac) | 24.0M establishment + 0.48M prune | `establishBlock`, `pruneBlock` |
+| Strawberry margin | ≈ +2.9M to +3.8M c (open_center, before owner hours); +4.2M with `spur_pruned` | arithmetic |
+| Block salvage after 12 monthly wears | 94% of basis (`0.5` condition points on days divisible by 30) | `structuresWearNight` |
 
-## Limits
+## Limits of this verification
 
-This is a source-only audit of one narrow strategy. It establishes wiring, gates,
-accounting identities and a bearing-age impossibility from current source. It cannot
-establish that any dispatcher path succeeds at runtime, and it does not re-rank the
-benchmark. The persona verdict is therefore "partially functional" with an economic
-not-viable result for the four named crops inside the scored horizon.
+- No dispatcher call was made, so no claim of runtime success is made anywhere in this report.
+- `perennialStandValueCents` is the value path for `CropStand.valuation.kind === 'perennial'` (alfalfa), **not** for orchard blocks; blocks are valued through `state.structures[]` only.
+- Whale/symbol search was done with `rg`/`grep` over `src/` and `tests/`; no code or data was edited.

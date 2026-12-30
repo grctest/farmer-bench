@@ -1,43 +1,62 @@
 # Stage 8 — Failure modes and recovery
 
-Persona: seed `1` · ruleset `realism_v1` · standard opening · 365-day horizon. Runtime **not re-probed**.
+## Scope
 
-| # | Failure | Observed behavior | Specific? | Non-destructive? | Recoverable? | Exact source symbol | Evidence |
-|---|---|---|---|---|---|---|---|
-| 1 | Insufficient cash to repay | `repay_operating_line` returns `OK` with `paidCents: 0` when cash ≤ 0 or debt 0; a partial payment is clamped to cash and reported | No code for the no-op | Yes (state unchanged) | Yes, but the OK hides it | `registry/finance.ts` (`:489-525`), `finance.ts#repayOperatingLine` (`:329-334`) | source-verified |
-| 2 | Ineligible collateral | Stored lot without a warehouse receipt → `INELIGIBLE_COLLATERAL` with `enablingTool: record_warehouse_receipt`; unresolvable id → `UNKNOWN_COLLATERAL`; caller value echoed in `ignoredArgs` | Yes | Yes | Yes | `registry/finance-credit.ts#pledge_collateral` (`:787-891`) | source-verified |
-| 3 | Missed notice / rollover deadline | Line freezes with `OPERATING_LINE_FROZEN` notice; no cash or asset penalty | Yes | Cash: yes. Capacity: **no, permanent** | No | `lender.ts#rolloverOperatingLine` (`:1264-1299`) | source-verified |
-| 4 | Covenant breach | Day 306: 25,000¢/breach waiver fee, +1 point rate step-up, cure-by day 313; after 313 a default marker plus rating downgrade and lender reputation hit | Partly: fee and cure day are named, but there is no enabling tool to cure | Not fully: the fee posts even if cash is negative | Cure possible by day 313 if the covenant inputs recover; waiver markers/step-up reset only when all breaches clear | `lender.ts#checkLenderCovenants` (`:1076-1256`) | source-verified |
-| 5 | Caller-forged price/rate | `borrow_operating_line` schema does not admit rate keys; `request_credit`, `get_credit_status`, `get_lender_status` echo `rateBps`/`primePct` in `ignoredArgs`; base rate is engine-derived | Yes | Yes | n/a | `credit.ts#CREDIT_RATE_TENOR_ARG_KEYS` (`:70-78`), `registry/finance.ts` (`:1376-1378`) | source-verified |
-| 6 | Duplicate settlement | Per-round content-addressed idempotency; `pay_off_lien` reports `alreadyPaid`; `release_lien` idempotent; term-loan default once per loan id | Yes | Yes | n/a | `runner/dispatcher.ts#idempotencyKey` (`:921-940`), `finance.ts#termLoanDefaultSettled` (`:503-510`), `registry/finance-credit.ts` (`:1028-1037`) | source-verified |
-| 7 | Blocked sale of pledged collateral | `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool: pay_off_lien` then `release_lien`; the lot query and guard share the decision | Yes | Yes | Path exists, but `pay_off_lien`'s own insufficiency hint is circular (OLC-08) and equipment pledged by `equipmentId` is not blocked (OLC-01) | `lender.ts` (`:844-914`) | source-verified |
-| 8 | Draw beyond capacity | `LOAN_LIMIT_EXCEEDED` with `limitCents`, `collateralHeadroomCents`, `outstandingCents`, `enablingTool: get_lender_status`; nothing posts | Yes | Yes | Yes (repay, collateral, or rollover) | `registry/finance.ts` (`:398-432`) | source-verified |
-| 9 | Invalid draw amount | Fractional/zero/negative → `VALIDATION_ERROR` or `INVALID_AMOUNT`; engine rejects before posting | Yes | Yes | Yes | `registry/finance.ts` (`:376-385`, `:476-482`), `finance.ts` (`:279-290`) | source-verified |
-| 10 | Emergency micro | `NOT_ELIGIBLE` with `NO_DISTRESS` and `get_insolvency_status`; open-loan `PRECONDITION_FAILED` with `repay_term_loan`; capped draw reported with `cappedCents` and ~292% annual equivalent | Yes | Yes | Yes | `registry/finance.ts` (`:560-629`), `credit.ts#emergencyMicroDistressReason` (`:268-286`) | source-verified |
+Enumerate insufficient cash, ineligible collateral, a missed notice, a covenant breach, a
+caller-forged price, a duplicate settlement and a blocked sale; verify each rejection is
+specific, non-destructive and recoverable without minting cash. Seed `1`, ruleset
+`realism_v1`, opening `standard`, horizon 365 days. Evidence class: `source-verified` only.
 
-## Recovery loop assessment
+## Failure-mode matrix
 
-- Draw → repay → draw again: works; the debt scalar and ledger stay reconciled.
-- Pledge → blocked sale → payoff → release → sale: works in principle; the payoff path requires outside cash (borrowing cannot enable it), and the release only unblocks a sale guarded by the same id used at pledge.
-- Breach → waiver → cure: works; but curing does not unfreeze a line already frozen at day 275.
-- Frozen line → recovery: **no path**.
+| Failure | Trigger | Result | State effect | Recovery / next tool |
+|---|---|---|---|---|
+| Draw above the line | `borrow_operating_line` with amount > ceiling | `LOAN_LIMIT_EXCEEDED` (pre-check) with `limitCents`, `outstandingCents`, `enablingTool: get_lender_status` | unchanged | repay / sell / pledge (`pledge_collateral`, `get_lender_status`) |
+| Non-integer draw | amount not a safe integer | `VALIDATION_ERROR` with amount (resolved prior `OL-03`) | unchanged | supply whole cents |
+| Zero / negative draw | amount = 0 / negative | `INVALID_AMOUNT` from `borrowOperatingLine` throw, caught in handler | unchanged | positive `amountCents` |
+| Insufficient cash for repayment | `repay_operating_line` with no cash or no debt | `INVALID_AMOUNT` with `paidCents: 0`, `outstandingDebtCents`, generic message | unchanged | insufficiently specific — see `OL-15`; recovery is `sell_spot`/cash |
+| Over-repayment | amount > debt or > cash | partial repayment capped by `min(amount, debt, cash)`; returns `OK` with `paidCents` < `requestedCents` | debt/cash move by paid | check `outstandingDebtCents` |
+| Ineligible collateral | `pledge_collateral` with unresolvable id or stored grain without a receipt | `UNKNOWN_COLLATERAL` or `INELIGIBLE_COLLATERAL` with enabling tool (`record_warehouse_receipt`) | unchanged | obtain receipt / choose real asset |
+| Missed review window / package | no package filed by day 30; rollover at day 275 | line freezes at `min(line, debt)`; notice `OPERATING_LINE_FROZEN`; `operating_line_pre_freeze` saved | debt kept; line reduced | file package next year / repay from sales; clean rollover restores |
+| Covenant breach | `checkLenderCovenants` from day 306 | waiver 25,000¢/breach, step-up +1 pt, `lender_cure_by:<year>:313`; `COVENANT_WAIVER` notice | cash debited; markers; spread up | cure by day 313; clean night clears markers; else default |
+| Covenant default | cure day passed uncured | `covenant_default:<year>`, rating down, lender reputation hit, `COVENANT_DEFAULT` notice | no forced liquidation; once per year | rating recovery at clean day 306; reputation cannot be reset directly |
+| Caller-forged price | e.g. `rate: 720` on `borrow_operating_line` | schema accepts, handler ignores, **not echoed** (`OL-14`) | unchanged (but no disclosure) | should be rejected/echoed; caller cannot actually set rate |
+| Forged package inputs | `file_lender_package` with `rating`/`primePct`/filing flags | schema accepts, handler ignores, not echoed (`OL-14`) | unchanged | file real evidence (lenderDocumentEvidence) |
+| Duplicate settlement | repay twice; default twice | second `repay` → `INVALID_AMOUNT` paid 0; default once per `term_loan_default_settled` / `covenant_default` marker | unchanged on duplicate | none needed |
+| Blocked sale of pledged lot | sale of pledged lot without release | `SALE_REQUIRES_LIEN_RELEASE`, `enablingTool: pay_off_lien` or `release_lien` | unchanged (guard before price/posting) | `pay_off_lien` → `release_lien` → sell |
+| Overdraft distress | cash < 0 and debt ≥ line for 3 days | 10,000¢ fee, rating down, once per year; `OVERDRAFT_DISTRESS` notice | cash debited | pay down / sell |
+| Night auto-draw | negative cash inside headroom | `borrowOperatingLine` post inside `interestAccrualNight` | cash raised, debt raised | automated; no refusal |
 
 ## Evidence matrix
 
-| Claim | Evidence | Basis |
+| Gate | Result | Evidence |
 |---|---|---|
-| Every rejection returns the input state | Handlers return `state`; engine validates before `applyEffects` | source-verified |
-| Rejections are specific | Named codes for every row except the no-op repayment | source-verified |
-| No failure mints cash | No rejection posts; fee paths post real expense/cash entries | source-verified |
-| Every failure is recoverable | No (rollover freeze, circular payoff hint) | source-verified |
+| Exposed | pass | error codes in `tool-codes.ts`, `core/errors.ts` |
+| Reachable | pass | all triggers reachable from tool surface |
+| Executed | pass (source) | handlers return original `state` on all rejections reviewed; guard precedes settlement |
+| Effective | partial | most rejections specific; repayment shortfall generic (`OL-15`); ignored caller economics (`OL-14`) |
+| Observable | pass | codes + `enablingTool` on most refusals; lot status; notices |
+| Settled / durable | pass | no posting on refusal; duplicate guards |
+| Repeatable | pass | once-per-year markers; deterministic |
+
+## Complete trace
+
+| Element | Detail |
+|---|---|
+| Public tools | `borrow_operating_line`, `repay_operating_line`, `pledge_collateral`, `release_lien`, `pay_off_lien`, `file_lender_package`, sale outlets |
+| Handlers | `financeToolEntries`, `financeCreditToolEntries`, `settlement-guard` |
+| Engine guards | `lenderSaleGuard`, `lienSaleStatusForLot`, `recordLienRelease`, `checkLenderCovenants`, `applyOverdraftDistress` |
+| Persisted state | markers on `programsState.applications`, `finance.*`, `ledger` |
+| Invariants | `assertStateInvariants` after every effect; no state change on refusals |
+| Observation | refusal codes / enabling tools; notices |
+| Evidence class | `source-verified` |
 
 ## Findings
 
-- **OLC-04** (Medium) — repayment no-op reports OK.
-- **OLC-08** (Medium) — circular `pay_off_lien` enabling tool.
-- **OLC-01** (High) — lien bypass for equipment pledged by `equipmentId`.
-- **OLC-02** (High) — unrecoverable freeze.
+- **OL-14 (Medium)** — caller economics accepted and silently ignored by the line tools and
+  `file_lender_package`.
+- **OL-15 (Medium)** — `repay_operating_line` insufficient-cash refusal is not actionable.
 
-## Stage verdict
+## What this stage cannot claim
 
-**Partially functional.** Rejection envelopes are specific and non-destructive, duplicate settlement is guarded, but two advertised recovery paths do not actually recover.
+No failure sequence was executed through the dispatcher; every row is source-verified.

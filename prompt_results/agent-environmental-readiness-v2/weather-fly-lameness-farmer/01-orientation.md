@@ -1,58 +1,57 @@
-# Stage 1 - Orientation
+# 01 — Orientation
 
-Static re-audit; no runtime probe was run.
+> Stage 1 of the operational loop: can the agent see hot/wet weather, herd health, fly and lameness pressure, footbath and shear status before the season lands?
 
-## What works (source-verified)
+## Design intent (docs)
 
-- Daily weather carries `tMaxC` and `precipMm`; `weatherForRunDay` delegates to
-  the single regime-aware `weatherForStateRead`, so the hot/wet signal the
-  husbandry tick sees is the same published forecast
-  (`src/farmbench/engine/weather.ts#weatherForRunDay`,
-  `#weatherForStateRead`; `lat.md/weather.md#Daily weather`).
-- `get_herd_status` publishes health, condition, `bcsTrend`, welfare, withdrawal,
-  care and ration status (`src/farmbench/tools/registry/foundation.ts`, lines
-  380-580, `bcsTrend` at line 491).
-- `get_welfare_report` now reports `bcsTrend` per herd when the herd is tracked
-  (`src/farmbench/tools/registry/animal-care.ts`, lines 899-901).
-- The standard observation carries a `flyRiskBand` (`off` / `managed` /
-  `high`) per herd (`src/farmbench/engine/observe-views.ts`, lines 4305-4317)
-  and, for sheep, wool `daysSinceShear`/`clipTakenThisYear` from the herd
-  decision projection (`observe-alerts.ts`, lines 4263-4274; fanned in at
-  `observe.ts`, line 4446).
-- `manage_livestock action=programme_status` returns FEC age, EPG, drench
-  product, footbath rotation, last footbath, fly window id/day and housing-check
-  age (`src/farmbench/tools/livestock/registry-livestock-parasites.ts`, lines
-  336-374).
-- `get_herd_health_status` publishes scheduled tasks, due work and coverage
-  (`src/farmbench/tools/registry/herd-health.ts`, lines 134-165).
+- Weather is the largest exogenous input; forecasts carry p10/p50/p90 bands: `lat.md/weather.md` §Forecasts, §Daily weather; `lat.md/environmental-systems.md` §Environmental readiness integration.
+- Husbandry hazards are never fully opt-in: heat intake slides from 32 °C, fly strike from 27 °C, wet-cold bedding from 7 days: `lat.md/livestock-systems.md` §Welfare and husbandry.
+- Herd status/health and welfare report publish condition and BCS trend: `lat.md/nutrient-herd-detail.md` §Body condition and hazards; `lat.md/livestock-systems.md` §Welfare and husbandry.
+- Pen state (`lamenessScoreForHerd`, `ammoniaPpmForHerd`, `fleeceConditionGrade`) is the published scoring surface: `lat.md/livestock-systems.md` §Disposal compounding and pen recovery actions.
 
-## Gaps for an agent
+## What the code does (source-verified)
 
-- **The fly readout is wrong after year 0.** `flyRiskBand` compares
-  `clock.day` (1..365) with `parasiteProgramme.flyControlDay` (an absolute
-  `yearIndex * 365 + day` ordinal), so from year 1 onward the difference is
-  negative and every herd reads `high` even after paying for control
-  (Medium; see `findings-and-fixes.md` M3).
-- **No lameness readout exists.** `lamenessScoreForHerd` is called only inside
-  the Night discipline; neither `get_herd_status`, `get_welfare_report`,
-  `programme_status` nor the observation publishes the 0..3 score or the
-  cull threshold (`livestock-husbandry.ts`, lines 2106-2128).
-- **The only fly/footbath status readout is undiscoverable.** The
-  `manage_livestock` description never mentions `footbath`, `fly_control`,
-  `drench`, `fec_test`, `housing_check` or `programme_status`, and
-  `programme_status` returns `flyControlDay` as an absolute ordinal while its
-  sibling fields are relative day ages (Medium; M5).
-- **No alert before fly/lameness penalties.** `observe-alerts.ts` has heat
-  windows for layers/feedlots but no fly-window or footbath-due alert. The only
-  warning is a `HUSBANDRY_DISCIPLINE` notice with no `enablingTool`, and
-  `herdDiscipline` caps notices at three (`notices.slice(0, 3)`), so the fly or
-  footbath notice can be dropped in a hot, ration-stressed season
-  (`livestock-husbandry.ts`, line 607; `livestock-tick.ts`, lines 988-1002).
-- Shearing status is `daysSinceShear` plus a clip flag; the 120-day
-  `shearReliefActive` window itself is not published.
+| Surface | Symbol | What the agent actually sees |
+|---|---|---|
+| Observation | `src/farmbench/engine/observe.ts#buildObservation` → `observe-views.ts#projectHerdBlocks` | `weather` (current day + `forecastOutlook` 7-day bands), `herds[].flyRiskBand` ('off'/'managed'/'high'), `herds[].lamenessScore` (0–3) + `lamenessBand` ('clear'/'watch'/'cull'), `herds[].wool.daysSinceShear` |
+| Weather | `src/farmbench/engine/weather.ts#weatherForStateRead`, `dailyWeather` | `tMaxC`, `precipMm`, `relativeHumidityPct`, `pWetTomorrow`, `meteorologicalSeason` |
+| Herd status | `src/farmbench/tools/registry/foundation.ts#herdStatus` (`get_herd_status`) | health, reserves, `bcsTrend`, housing; **no** `flyRiskBand`, `lamenessScore`, footbath age or fly-control age |
+| Welfare | `get_welfare_report` (`src/farmbench/tools/registry/animal-care.ts`) | welfare index, `bcsTrend` for tracked herds |
+| Health programme | `get_herd_health_status` (`src/farmbench/tools/registry/herd-health.ts`) | due health tasks (lameness score, FEC, SCC, vaccination) |
+| Predation/hygiene | `manage_predation action=status` (`src/farmbench/tools/registry/predation.ts`) | registered herds, controls, recent events |
 
-## Verdict
+Implementation notes:
+- `flyRiskBand` is derived from `isFlySeason(weatherView.tMaxC)` and a `flyControlDay` freshness check in `src/farmbench/engine/observe-views.ts#projectHerdBlocks` (line ~6596).
+- `lamenessScore` is derived from the same `lamenessScoreForHerd` helper the Night tick uses (`observe-views.ts` ~6615), so the readout cannot disagree with the observation helper (it can disagree with what the tick applies when a parasite programme exists — see [03-lameness-pressure.md](03-lameness-pressure.md)).
+- The live weather read is the state resolver `weatherForStateRead` (regime + enabled extreme events), not raw `dailyWeather`; on seed 1 the two differ (see [verification.md](verification.md)). An agent should read weather from `get_observation`, not recompute.
 
-**Partially exposed.** Weather and raw herd state are visible, but the
-fly/lameness decision variables are either absent (lameness score), wrong
-(`flyRiskBand`), or buried behind an unadvertised action.
+## Runtime probe (seed 1, current tree)
+
+- Seed 1 (`createRun({ seed: '1' })`, live climate): 112 fly-season days (`tMaxC ≥ 27`) from day **81** to day **214**; 20 wet days (`precipMm > 3`) starting day **12**.
+- `buildObservation` on day 81 (fly season, unmanaged): `flyRiskBand: "high"`, `lamenessScore: 0`, `wool.daysSinceShear: 3`.
+- After `manage_livestock action=fly_control`: `flyRiskBand: "managed"`.
+- On wet day 12 (no footbath): `lamenessScore: 1`, `lamenessBand: "watch"`.
+- `get_herd_status` returned `bcsTrend` and welfare data via `get_welfare_report`; it did **not** include fly or lameness readouts.
+
+## What works
+
+- The agent **can see the season coming**: the 7-day `forecastOutlook` is published with temperature/precip bands and `pWetTomorrow`; `flyRiskBand` and `lamenessScore` are computed from the same live weather the Night tick uses.
+- Pressure is visible **before** the penalty lands: on day 81 the observation already reads `high` and later that night `herdDiscipline` applies the 0.65/night penalty.
+- Footbath and shear status are indirectly visible: `wool.daysSinceShear` and `wool.clipTakenThisYear` show shearing; `lamenessScore` and `flyRiskBand` collapse to `clear`/`managed` when the agent has acted.
+
+## What is broken or missing for an agent
+
+- **No enabling-tool hints on the pressure fields (F5).** `flyRiskBand` and `lamenessScore` carry no `enablingTool` and no alert is emitted by `predationAlerts`/`observe-alerts` for fly or lameness. The agent sees "high"/"watch" but must already know to call `manage_livestock action=fly_control`, `dip_footbath` or `shear_wool`.
+- **`get_herd_status` omits the fly/lameness readouts (F5).** The main herd read (`foundation.ts#herdStatus`) publishes `bcsTrend` but nothing about `flyRiskBand`, `lamenessScore`, footbath age (`footbathOrdinalFor`) or `flyControlDay`. An agent that only calls `get_herd_status` never sees pressure.
+- **No footbath age / fly-control age in the observation.** `flyRiskBand` is a coarse band and `lamenessScore` is a score; the agent cannot read "days since footbath" or "fly control valid through day" without tracking its own calls. `footbathOrdinalFor` exists in the engine but is not projected.
+- **No advisory for spring shearing.** Nothing in the observation suggests shearing ahead of the fly season; `wool.daysSinceShear` is present but the agent must know the season threshold `FLY_SEASON_MIN_TEMP_C = 27`.
+
+## Fixes
+
+- In `src/farmbench/engine/observe.ts` (`HerdObservation`) and `observe-views.ts#projectHerdBlocks`, add:
+  - `flyRiskEnablingTool: 'manage_livestock action=fly_control'` when `flyRiskBand === 'high'`;
+  - `lamenessEnablingTool: 'dip_footbath'` when `lamenessScore >= 1`;
+  - `daysSinceFootbath` (from `footbathOrdinalFor(herd)`), `flyControlValidThroughDay`, and `shearReliefActive: boolean`.
+- In `src/farmbench/tools/registry/foundation.ts#herdStatus`, add the same `flyRiskBand`, `lamenessScore`, `lamenessBand`, `daysSinceFootbath` and `shearReliefActive` fields from `lamenessScoreForHerd` / `flyWindowId`.
+- In `src/farmbench/engine/observe-alerts.ts`, add a `fly-season` alert (`code: 'FLY_SEASON_UNCONTROLLED'`, enabling `manage_livestock action=fly_control`) and a `footbath-overdue` alert when `lamenessScoreForHerd` crosses 1 in a wet month.
+

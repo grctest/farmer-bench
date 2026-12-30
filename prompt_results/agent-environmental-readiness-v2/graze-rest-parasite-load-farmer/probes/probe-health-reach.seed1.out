@@ -1,0 +1,59 @@
+{
+  "seed": "1",
+  "reachable": {
+    "paddockLoad": 0.35,
+    "herdHealthPctBefore": 100,
+    "readout": {
+      "paddockId": "P-1",
+      "load": 0.35,
+      "intakeFactor": 0.913,
+      "healthPenaltyPerDay": 0.11,
+      "fecTargetEpg": 525
+    }
+  },
+  "reachableAfterNightTick": {
+    "healthPct": 99.89,
+    "conditionScore": 5,
+    "realizedLossCents": 870,
+    "parasiteNotice": "H-002 paddock P-1 parasite load 0.35: FEC target ~525 epg, then manage_livestock action=drench",
+    "attritionNotice": "H-002 realized loss 870 cents (predation 0, heat 0, parasites 870); manage_predation action=install controlId=electric_fence or manage_livestock action=drench"
+  },
+  "stress": {
+    "clean": {
+      "healthPct": 100,
+      "realizedLossCents": 0,
+      "conditionScore": 5,
+      "loadReadout": {
+        "paddockId": "P-1",
+        "load": 0,
+        "intakeFactor": 1,
+        "healthPenaltyPerDay": 0,
+        "fecTargetEpg": 0
+      }
+    },
+    "loaded": {
+      "healthPct": 99.76,
+      "realizedLossCents": 2000,
+      "conditionScore": 5,
+      "loadReadout": {
+        "paddockId": "P-1",
+        "load": 0.8,
+        "intakeFactor": 0.8,
+        "healthPenaltyPerDay": 0.24,
+        "fecTargetEpg": 1200
+      },
+      "parasiteNotice": "H-002 paddock P-1 parasite load 0.8: FEC target ~1200 epg, then manage_livestock action=drench",
+      "attritionNotice": "H-002 realized loss 2000 cents (predation 0, heat 0, parasites 2000); manage_predation action=install controlId=electric_fence or manage_livestock action=drench"
+    },
+    "healthDebitPerNight": 0.24,
+    "loadReachesHealth": true,
+    "loadReachesRealizedLoss": true
+  },
+  "detachedHerdLoadReadout": {
+    "paddockId": null,
+    "load": 0,
+    "intakeFactor": 1,
+    "healthPenaltyPerDay": 0,
+    "fecTargetEpg": 0
+  }
+}

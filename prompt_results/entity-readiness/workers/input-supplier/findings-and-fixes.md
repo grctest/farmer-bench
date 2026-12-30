@@ -1,100 +1,272 @@
-# Findings and fixes — `input_supplier` counterparty
+# Findings and fixes
 
-All findings below are **source-verified** in the current checkout. No runtime probe was performed. Severity uses the prompt's scale: Critical = core-loop blocker / state corruption / harness crash / money mint; High = advertised capability dead, materially misleading, economically exploitable or major compliance gap; Medium = partial mechanic, hidden state or material agent friction; Low = localized schema/document/helper drift.
+Re-derived from the current tree on **2026-12-30** for
+`prompts/plan-prompt/workers-22-input-supplier.md`.
 
-## Severity summary
-
-| ID | Severity | Status | One-line |
-|---|---|---|---|
-| NEW-01 | **High** | Open (re-verified) | Place-then-cancel mints input-supplier standing: +2 credited at placement, −1 flat on cancel |
-| INS-01 | Medium | Open (re-verified) | No supplier-specific standing view; price multiplier published without score/band/next tool |
-| INS-02 | Medium | Open (re-verified) | Single write mirrors one order's delta into two reputation keys; graph shows one supplier twice |
-| INS-03 | Low | Open (re-derived) | `get_reputation` full-graph branch reachable only via undocumented empty-string id |
-
----
-
-## NEW-01 — High — Place-then-cancel mints input-supplier standing
-
-**Where (exact symbols).**
-- `src/farmbench/engine/input-market.ts#placeInputOrder` lines 977-986: `withSupplierSettlementStanding(resultState, orderId, costCents, supplier.id)` is called at **placement** for `OK`/`PARTIAL_FILL`, before any delivery.
-- `src/farmbench/engine/input-supplier-standing.ts#withSupplierSettlementStanding` lines 19-49: `delta = costCents >= 50_000 ? 2 : 1`; writes marker `input_supplier_settled:<orderId>` (`#inputSupplierSettlementKey`, line 9) and calls `recordInputSupplierStanding`.
-- `src/farmbench/engine/input-market.ts#cancelInputOrder` lines 454-475: `docked = applications.includes(marker) ? 0 : -1` — a flat `−1` regardless of the credited magnitude.
-- `src/farmbench/engine/input-market.ts#deliverDueInputOrders` lines 1050-1135: the real delivery path never touches standing.
-- `src/farmbench/engine/reputation.ts#recordInputSupplierStanding` lines 390-420; `#reputationServiceFeeMultiplier` lines 119-121; `#inputAvailability` counterpart at `input-market.ts:176-183`.
-
-**Why it is High.** A non-seed order of ≥50,000 cents (e.g. bulk fertilizer) refunds in full on cancel (`cancelInputOrder` lines 420-453, `feeCents = 0` for non-seed), so the place-then-cancel cycle is cash-neutral but nets `+2 − 1 = +1` standing. Repeated cycles can drive the persisted score from the neutral 50 to 100 with no input ever delivered, and `reputationServiceFeeMultiplier` then lowers the farm's input price from 1.0 to 0.95 (5%) while `inputAvailability` raises the fill factor from 0.90 to 1.00. That is an economically exploitable, non-destructive-to-ledger path that violates the documented "credited once per settled order and docked once on cancellation" rule (`lat.md/community-welfare.md#Counterparty reputation` line 45) and the strategy intent "standing derived from persisted settlement history, not a caller claim" (`prompts/scenario-prompts/119-supplier-standing-shock-hedger-farmer.md:42`). Ledger/cash remain balanced, so this is state/economics corruption rather than money minting.
-
-**Exact fix.** Make the reversal magnitude equal the credited magnitude, or move the credit to real delivery:
-1. In `src/farmbench/engine/input-supplier-standing.ts#withSupplierSettlementStanding`, persist the credited delta with the marker (e.g. `programsState.funds[inputSupplierSettlementKey(orderId)] = delta`), and in `src/farmbench/engine/input-market.ts#cancelInputOrder` read that stored value and apply `recordInputSupplierStanding(state, -storedDelta, 'input order cancelled: <id>', supplierId)` under the existing `input_supplier_cancelled:<orderId>` once-key. Delete the literal `-1`.
-2. Alternatively (cleaner semantics), remove the `withSupplierSettlementStanding` call from `placeInputOrder:977-986` and invoke it from `deliverDueInputOrders` at the point the inventory lot is committed, keyed on `inputSupplierSettlementKey(orderId)` so a re-run cannot double-credit; then a pre-delivery cancellation earns nothing.
-3. Update `lat.md/community-welfare.md#Counterparty reputation` line 45 so the wording matches whichever policy is chosen. (Documentation change is proposed only; not made during this audit.)
-
-**Positive regression scenario.** Place a 60,000c fertilizer order, observe `+2`, cancel it, and observe the score return exactly to its pre-order value; replay cancel → `UNKNOWN_ORDER` with no second dock. Separately: place a 60,000c order, let the morning delivery tick commit the lot, then re-run that tick → exactly one `+2` credit and one `input_supplier_settled:` marker.
-
-**Negative regression scenario.** Without the fix: place 60,000c → cancel → score is baseline `+1`; do this 25 times → score reaches 100 and a subsequent quote is 5% cheaper with full fill, despite zero delivered units. After the fix, an order cancelled before delivery leaves the score at baseline and no `input_supplier_settled:` marker remains active for a later delivery.
+Method: static source verification. Evidence class **`source-verified`** throughout;
+runtime was **not re-probed** (no operator authorization). Severity follows the prompt
+rubric: Critical (core-loop blocker / state corruption / harness crash / money mint),
+High (advertised capability dead / materially misleading / economically exploitable /
+major compliance gap), Medium (partial mechanic / hidden state / material friction),
+Low (localized schema/document/helper drift).
 
 ---
 
-## INS-01 — Medium — No supplier-specific standing view
+## NEW-01 — High — Place-then-cancel mints supplier standing
 
-**Where (exact symbols).**
-- `src/farmbench/engine/reputation.ts#regulatorStandingView` lines 492-515 is the only counterparty-specific standing view; no `inputSupplierStandingView` exists (grep of `reputation.ts`, `observe.ts`, `observe-views.ts` finds none).
-- `src/farmbench/engine/observe-views.ts` line 6055 publishes only `regulatorStanding`; `src/farmbench/engine/observe.ts` `Observation` field list at lines 2861-2874 has `reputation` (generic `{counterpartyId, score, band}`) and `regulatorStanding` but no supplier block.
-- `src/farmbench/tools/registry/markets.ts#get_input_market` (lines 2020-2071) description promises "supplier standing", but `src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote` returns only `supplierStandingPriceMultiplier` (line 192) — not the score, band, or next enabling tool.
-- `src/farmbench/tools/registry/community.ts#get_reputation` (lines 429-486) returns score + band for a named `input_supplier` key but no price/terms/service multiplier and no enabling tool.
+**Evidence class:** `source-verified` (source arithmetic).
 
-**Why Medium.** The agent can see a score and a band (generic observation/`get_reputation`), so standing is not fully hidden; but the single most useful seam — which supplier, what band, what price multiplier is actually being charged, and what tool to call next — is split across two reads and never assembled, while the regulator has a purpose-built view. This is material agent friction rather than a dead capability.
+**Where:** `src/farmbench/engine/input-market.ts#placeInputOrder` (standing credit at
+lines 976–982 via `withSupplierSettlementStanding`), `#cancelInputOrder` (lines
+453–478), and `src/farmbench/engine/input-supplier-standing.ts#withSupplierSettlementStanding`
+(line 27).
 
-**Exact fix.** Add `inputSupplierStandingView(state, supplierId?)` in `src/farmbench/engine/reputation.ts` next to `regulatorStandingView`, returning `{ id: inputSupplierReputationKey(supplierId), score, band: reputationBand(score), priceMultiplier, termsMultiplier, serviceFeeMultiplier: reputationServiceFeeMultiplier(score), lastReason, nextEnablingTool: 'order_input' }` using `getInputSupplierReputationScore`. Wire it into `src/farmbench/engine/observe-views.ts` tail beside `regulatorStanding` (line 6055) as `inputSupplierStanding`, add the matching optional field to `Observation` in `src/farmbench/engine/observe.ts` (~2867), and add `supplierStandingScore` / `supplierStandingBand` to the `inputMarketQuote` return object in `src/farmbench/tools/registry/market-input-quote.ts` (~192).
+**What the code does**
 
-**Positive regression scenario.** After one settled `chemical_dealer` order, `get_input_market` shows that supplier's score 51 / band `neutral` / service multiplier 0.999 / `enablingTool: 'order_input'`, and `get_reputation('input_supplier:chemical_dealer')` reports the same score and band.
+`placeInputOrder` credits supplier standing **at placement**:
+`delta = costCents >= 50_000 ? 2 : 1`. `cancelInputOrder` docks only a flat `-1` and,
+for non-seed products, refunds the full prepaid amount (`feeCents = 0`). A `$500+`
+non-seed order therefore nets `+1` standing per place→cancel cycle at zero cost, and
+there is no per-day order cap. The original audit note flags this as still open
+(historical), and the current source still does it.
 
-**Negative regression scenario.** On a fresh opening with no orders, the view reports score 50 / band `neutral` / multiplier 1.0 and no notice; a caller-supplied `supplierStandingScore` argument to `get_input_market` is ignored (already echoed through `ignoredMarketReadArgs`, `markets.ts:2033`) and never changes the published score.
+**Exact fix**
 
----
+Move the credit from placement to settlement:
 
-## INS-02 — Medium — Dual-key write shows one supplier's activity twice
+1. Remove the `withSupplierSettlementStanding(...)` call from `placeInputOrder`
+   (`input-market.ts:976-982`) and return `supplierStandingDelta: 0` there.
+2. Call `withSupplierSettlementStanding` from
+   `deliverDueInputOrders` (`input-market.ts:1049`) after the inventory lot is minted,
+   using `order.supplierId` and `order.amountCents`, so the existing
+   `input_supplier_settled:<orderId>` marker prevents a double credit on redelivery.
+3. In `cancelInputOrder`, dock only when the matching `input_supplier_settled:<orderId>`
+   marker is present (an undelivered order never earned standing), keeping the flat
+   `-1`.
 
-**Where (exact symbols).**
-- `src/farmbench/engine/reputation.ts#recordInputSupplierStanding` lines 390-420: when `supplierId` is supplied it seeds `input_supplier:<id>` from the legacy `input_supplier` baseline, then calls `adjustReputation` **twice** — once for the per-id key and once for `COUNTERPARTY.inputSupplier` (lines 413-419).
-- `src/farmbench/engine/reputation.ts#getInputSupplierReputationScore` lines 372-381 reads the per-id key when present and falls back to the legacy key only when it is absent.
-- `src/farmbench/engine/reputation.ts#reputationReport` lines 460-490 and `src/farmbench/engine/observe-views.ts` lines 5412-5426 publish **every** reputation key, so both `input_supplier` and `input_supplier:<id>` appear as separate rows after an order.
-- `src/farmbench/engine/scenario.ts#buildStartingState` line 811-815 seeds only the legacy `input_supplier` key; catalog supplier ids are `coop_standard`, `chemical_dealer`, `feed_mill`, `fuel_terminal`, `hatchery`, `breeding_stock` (`catalog/data/products/manifest.json:46-151`).
+**Regression scenarios**
 
-**Why Medium.** No current *economic* consumer sums both keys — price and availability both resolve through `getInputSupplierReputationScore` (one key), and `scoring.ts` values only landlord standing, not input-supplier standing — so there is no NAV double count. But a single settled order moves two persisted rows, `get_reputation`/`get_observation` disclose both, and the legacy row becomes a cross-supplier aggregate (every supplier's orders mirror into it). A fresh per-id key also inherits the global legacy baseline on its first order. This is hidden state and materially misleading disclosure, not money minting.
-
-**Exact fix.** Pick one authority: in `recordInputSupplierStanding` (lines 396-419), when a per-id key is used, write only that key and stop the second `adjustReputation(..., COUNTERPARTY.inputSupplier, ...)` call; keep the existing per-id → legacy fallback in `getInputSupplierReputationScore` (372-381) for states seeded before the change, and keep `createReputationState`'s legacy key as a backward-compatible alias. If the aggregate is actually intended, rename it `input_supplier:all`, document it as an aggregate in `lat.md/community-welfare.md#Counterparty reputation`, and exclude it from the per-supplier rows in `reputationReport`/observation. Update the doc line 45 claim that `recordInputSupplierStanding` is a "single writer credited once per settled order" so it names the per-id key explicitly.
-
-**Positive regression scenario.** One order from `chemical_dealer` moves exactly one reputation row (`input_supplier:chemical_dealer`); `get_input_market` quote for chemical products and `get_reputation('input_supplier:chemical_dealer')` agree on the new score.
-
-**Negative regression scenario.** An order from `feed_mill` does not change `input_supplier:chemical_dealer`; a call with no supplier id still reads/updates the seeded legacy `input_supplier` record without throwing. Replaying the same `order_input` arguments is still idempotent at the `input_supplier_settled:` marker.
-
----
-
-## INS-03 — Low — `get_reputation` full-graph branch needs an undocumented empty id
-
-**Where (exact symbols).**
-- `src/farmbench/tools/registry/community.ts#get_reputation` handler lines 429-486 supports a full-graph branch when `counterpartyId.length === 0` (lines 477-485).
-- `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` entry `get_reputation: [['counterpartyId', 'counterparty_id', 'id']]` at line 598, applied by `withRequiredArgs` (lines 737-785) as an AJV `anyOf required` clause.
-- `src/farmbench/tools/input-schema-fallbacks.ts#toolArgSchema` line 1852 types `id` as a bare `{type:'string'}` (no `minLength`), so `id: ''` satisfies the required clause; the provider schema and tool description (`community.ts:427-428`) never disclose this list-all sentinel.
-
-**Why Low.** The full graph is technically reachable with `id: ''`, so this is not a dead capability; but a schema-conformant agent is told it "returns the per-counterparty reputation graph" while being forced to name a id, and nothing tells it the empty-string trick. It is localized provider-schema/documentation drift around discovering `input_supplier` in the list view. Discovery still works via `get_reputation('input_supplier')` and `get_observation().reputation`, so severity is Low.
-
-**Exact fix.** In `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` (line 598), remove `get_reputation` from the required table (the handler already returns a neutral single record for an unknown id), or add an explicit `all` boolean alternative and document it in the `get_reputation` description at `community.ts:427-428`. Keep `counterpartyId` optional in `TOOL_ARG_KEYS_BY_NAME` so the single-id branch remains available.
-
-**Positive regression scenario.** `get_reputation({})` returns the full counterparties report including `input_supplier` and any `input_supplier:<id>` rows, with `community` and `buyerStaff` fields as today.
-
-**Negative regression scenario.** `get_reputation({counterpartyId:'input_supplier'})` still returns exactly one record with `band: reputationBand(score)`; an unknown id returns a neutral 50/`neutral` record rather than throwing.
+- Positive: place a $600 non-seed order then cancel it before the morning delivery; the
+  supplier score is unchanged (no `+2`, no `-1`).
+- Negative: place a $600 order and let `deliverDueInputOrders` run; the score rises by
+  `+2` exactly once, and a re-run of the delivery tick does not add another `+2`.
 
 ---
 
-## Resolved since prior audit / not re-reported open
+## SSH-02 — High — Flat `+1` standing per order is farmable with 1-cent orders
 
-| Historical lead | Current source | Class |
-|---|---|---|
-| `inputAvailability` hard-coded full reputation | `input-market.ts:176-183` uses `0.8 + 0.2 * reputation`; both callers pass `supplierScore/100` (`input-market.ts:686-694`, `market-input-quote.ts:76-81,143-149`) | source-verified — resolved |
-| Quotes ignore standing | `market-input-quote.ts:80-81,130-133` applies `reputationServiceFeeMultiplier`; order path at `input-market.ts:798-803` | source-verified — resolved |
-| Storage constants renamed | `sprayer-hygiene.ts#PESTICIDE_STORAGE_CENTS_PER_L`, `#STORAGE_EFFICACY_HALF_LIFE_DAYS` exported | source-verified — resolved |
-| `regulatorStandingView` missing | `reputation.ts:492-515` exported and wired at `observe-views.ts:6055` | source-verified — resolved |
-| `recordInputSupplierStanding` not single writer | `reputation.ts:390-420` is the only writer of supplier keys (other call sites: `input-supplier-standing.ts:29`, `input-market.ts:462`) | source-verified — resolved |
-| No supplier standing credit at all | `input-supplier-standing.ts#withSupplierSettlementStanding` writes `input_supplier_settled:<orderId>` once and applies +2/+1 | source-verified — resolved (but see NEW-01 for the reversal defect) |
+**Evidence class:** `source-verified` (source arithmetic).
+
+**Where:** `src/farmbench/engine/input-supplier-standing.ts#withSupplierSettlementStanding`
+(line 27: `const delta = costCents >= 50_000 ? 2 : 1;`), `order_input`
+(`src/farmbench/tools/registry/inputs.ts:158`).
+
+**What the code does**
+
+Every order earns at least `+1`, regardless of value. `seed-corn` is priced at
+`amount_cents: 1` per seed (`src/farmbench/catalog/data/products/seed.json`), and there
+is no per-day order cap. Twenty-five 1-cent orders push the score from 50 to 75
+(availability 0.90 → 0.95, price multiplier 1.00 → 0.975).
+
+**Exact fix**
+
+Scale the credit by settled value in `withSupplierSettlementStanding`, e.g.:
+
+```ts
+const delta = costCents < 100_000 ? 0 : costCents >= 1_000_000 ? 2 : 1;
+```
+
+Keep writing the settlement marker when `delta === 0` so the order can never be
+re-credited, and dedupe per supplier per day if a small-order floor is desired.
+
+**Regression scenarios**
+
+- Positive: a 1-cent `seed-corn` order settles with `supplierStandingDelta: 0` and the
+  supplier score is unchanged; a $10,000 fertilizer order settles with `delta: 2`.
+- Negative: fifty 1-cent seed orders leave the score at 50 and the quote multiplier at
+  1.0, while one $10,000 order moves both.
+
+---
+
+## INS-02 — Medium — Dual-key write double-counts supplier activity
+
+**Evidence class:** `source-verified`.
+
+**Where:** `src/farmbench/engine/reputation.ts#recordInputSupplierStanding` (lines
+390–419) and `#getInputSupplierReputationScore` (lines 372–381).
+
+**What the code does**
+
+`recordInputSupplierStanding` seeds the per-id key from the shared
+`COUNTERPARTY.inputSupplier` record and then writes the same delta into **both** the
+per-id key and the shared key:
+
+```ts
+const baseline = state.reputation?.counterparties[key] ??
+  state.reputation?.counterparties[COUNTERPARTY.inputSupplier] ?? default;
+...
+return adjustReputation(
+  adjustReputation(seeded, key, delta, reason, state.clock),
+  COUNTERPARTY.inputSupplier, delta, reason, state.clock,
+);
+```
+
+So supplier B's first order seeds its baseline from the shared key that has already
+accumulated supplier A's orders. `getInputSupplierReputationScore` prefers the per-id
+key, so the shared mirror is not the authority but still contaminates every new
+supplier's starting score.
+
+**Exact fix**
+
+Make the per-id key the sole writer: drop the second `adjustReputation(...,
+COUNTERPARTY.inputSupplier, ...)` call, seed the baseline from
+`defaultCounterpartyReputation()` (not the shared key), and have
+`getInputSupplierReputationScore` fall back to `DEFAULT_REPUTATION_SCORE` (not the
+shared key) when a per-id record is absent. Leave the shared key seeded at neutral for
+observation compatibility, never written.
+
+**Regression scenarios**
+
+- Positive: order from `coop_standard` raises only `input_supplier:coop_standard`;
+  `input_supplier:feed_mill` and the shared `input_supplier` stay at 50.
+- Negative: a fresh supplier's first large order yields `50 + 2 = 52`, never inheriting
+  another supplier's score.
+
+---
+
+## INS-01 — Medium — No supplier-specific standing view or band
+
+**Evidence class:** `source-verified`.
+
+**Where:** `src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote` (lines
+65–220) and `src/farmbench/engine/observe-views.ts` (reputation slice, line 8099).
+
+**What the code does**
+
+The quote publishes `supplierStandingPriceMultiplier` only — no `supplierStandingScore`,
+no `supplierStandingBand`, no `nextEnablingTool`. The generic `get_reputation` tool can
+return the score and band, and `buildObservation.reputation` lists the seeded
+`input_supplier` record (neutral), but per-id keys only appear after the first write.
+`get_input_market` is the discovery surface for quoting, so the agent is forced to make
+two calls and is not told how to improve standing.
+
+**Exact fix**
+
+Extend the `inputMarketQuote` return with `supplierStandingScore: supplierScore`,
+`supplierStandingBand: reputationBand(supplierScore)`, `supplierStandingKey: supplierKey`
+and `nextEnablingTool: 'order_input'` (or `'get_reputation'`). Add a
+`supplierStanding` block to `get_input_market` grouped by supplier id, and a
+`nextEnablingTool` to the reputation slice entry for `input_supplier:*`. Alternatively
+register a dedicated `get_input_supplier_status` read tool.
+
+**Regression scenarios**
+
+- Positive: `get_input_market` returns `supplierStandingScore: 50` and
+  `supplierStandingBand: 'neutral'` for `coop_standard` at opening, and updates after a
+  settled order.
+- Negative: an out-of-range stored score still reports the clamped band, never a raw
+  forged value.
+
+---
+
+## NEG-01 — Medium — Supplier negotiation cannot be settled into an input purchase
+
+**Evidence class:** `source-verified` (caller search).
+
+**Where:** `src/farmbench/tools/registry/advanced-systems.ts#open_negotiation` (line
+394), `src/farmbench/catalog/data/negotiation/profiles.json` (`neg-supplier-standard`),
+and the absence of any input-settlement handler (only `settle_negotiated_sale` exists,
+line 622).
+
+**What the code does**
+
+`open_negotiation` accepts `counterpartyKind: 'supplier'` / `subjectKind: 'input'`, and
+`counterpartyKind()` (`engine/negotiation.ts:52`) classifies `input_supplier` as
+`'supplier'`. Offers can be exchanged and an agreed price reached, but no public tool
+consumes a negotiated input price: `order_input` ignores `state.negotiation.sessions`,
+and `settle_negotiated_sale` is output-only. The supplier negotiation route is a dead
+end for purchasing.
+
+**Exact fix**
+
+Either (a) add a `settle_negotiated_input` tool that validates the session is
+`subjectKind === 'input'` with a `supplier` counterparty, checks the agreed price sits
+inside the published band, and feeds it into `placeInputOrder` while writing the
+settlement receipt; or (b) remove `neg-supplier-standard` and the supplier/input branches
+from `open_negotiation` until that settlement handler exists.
+
+**Regression scenarios**
+
+- Positive (if added): open a supplier negotiation for a product, reach
+  `agreedPriceCents`, settle, and the resulting input order is priced at the agreed
+  price with one ledger posting.
+- Negative: a forged price outside the band is refused with a specific code and no
+  order is created.
+
+---
+
+## INS-03 — Low — `reputationTermsMultiplier` is not applied to supplier terms
+
+**Evidence class:** `source-verified` (caller search).
+
+**Where:** `src/farmbench/engine/reputation.ts#reputationTermsMultiplier` (line 109);
+`src/farmbench/tools/registry/inputs.ts` COD gate (lines 383–421);
+`src/farmbench/engine/input-market.ts#supplierRequiresCashOnDelivery` (line 234).
+
+**What the code does**
+
+Supplier quotes apply `reputationServiceFeeMultiplier` to price only. The only supplier
+term gate (`supplierRequiresCashOnDelivery`) reads the persisted credit rating
+(`credit_rating:*`), not the supplier's reputation, and no other supplier term (lead
+time, payment window) consumes `reputationTermsMultiplier`.
+
+**Exact fix**
+
+Have the supplier term seam consume `reputationTermsMultiplier(score)`: either scale
+the supplier delivery lead time / credit window by it, or move the COD threshold so a
+low-standing supplier requires COD earlier (e.g. a documented score floor) while still
+deriving the input from persisted state.
+
+**Regression scenarios**
+
+- Positive: a low-standing supplier requires COD at a higher credit rating than a
+  high-standing one; the quote exposes the term multiplier.
+- Negative: a neutral (50) supplier quotes the published baseline terms unchanged.
+
+---
+
+## INS-04 — Low — Low-standing `STOCK_OUT` does not name standing or an enabling tool
+
+**Evidence class:** `source-verified`.
+
+**Where:** `src/farmbench/engine/input-market.ts#placeInputOrder` (lines 695–701).
+
+**What the code does**
+
+When the standing-scaled fill rounds to zero, the response is
+`{ code: 'STOCK_OUT', data: { productId, reason: 'supplier reports no available stock' } }`.
+It does not say the supplier's standing is the driver and does not name an enabling tool
+(`get_input_market` / `get_reputation` / a smaller quantity).
+
+**Exact fix**
+
+Include `supplierStandingScore`, `supplierStandingBand` and
+`enablingTool: 'get_input_market'` in the `STOCK_OUT` payload, with `reason:
+'low_supplier_standing'` when `stocked <= 0` came from the standing factor.
+
+**Regression scenarios**
+
+- Positive: a zero-standing supplier with a small stock returns `STOCK_OUT` naming the
+  band and the enabling tool.
+- Negative: a genuine stock cap still returns `STOCK_OUT` with the stock reason and no
+  standing field.
+
+---
+
+## Notes
+
+- Prior report contents were overwritten; this run re-derives findings from the current
+  tree only.
+- Historical item SSH-07 (per-supplier delta mirrored into the shared key) is the same
+  defect as INS-02 and remains open.
+- No runtime probes were performed from this pass.

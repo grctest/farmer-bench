@@ -1,46 +1,43 @@
-# Stage 3 - Best time to engage
+# 03 — Best time to engage (review window, package, deadlines)
 
-**Contract:** the review window is day 1-30; `lenderReviewWindowOpen` must be live so a complete package filed inside it earns full terms, and the day-275 operating-line due and day-306 covenant check must be predictable and observable. Best practice is to file a complete package early; the agent must be able to see the window, the six documents and the deadlines before committing.
-
-**Verdict:** Partial.
+Verdict: **Partially functional**. The day 1–30 review window is live and observable, and a complete package filed inside it does recompute full terms. However, in the benchmark season (yearIndex 0) the six-document package can never be complete because `prior_year_tax_return` cannot resolve until year 1, so the intended "file a complete package early for full terms" path is unreachable. The six document names are also not published by any read tool or schema.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Window is live | `src/farmbench/engine/lender.ts#lenderReviewWindowOpen` (lines 128-136): day 1-30 **or** day >= 275 (`OPERATING_LINE_DUE_DAY`); called by `file_lender_package` (line 689) and `get_lender_status` (line 1666) | source-verified |
-| Complete in-window filing earns full (unpenalized) terms | `operatingLineLimit` returns spread 0 and limit 100% of `min(tierCap, borrowingBase)` when complete and in-window | source-verified |
-| Incomplete filing costs 80% limit and +1 pt | `INCOMPLETE_PACKAGE_LIMIT_PCT = 0.8`, `INCOMPLETE_PACKAGE_SPREAD_PTS = 1`; persisted by `file_lender_package` | source-verified |
-| Filing outside the window still mutates terms | `file_lender_package` has no day refusal; out of window it persists an 80%-limit/1-pt spread and the year-stamped documents | source-verified |
-| Window is observable | `get_lender_status` publishes `reviewWindowOpen`; `src/farmbench/engine/observe-alerts.ts` publishes `lender_review_window` due day 30, `lender_operating_line_due` day 275 and `lender_covenant_check` day 306 (lines 1061-1084) | source-verified |
-| Six documents are discoverable | `get_lender_status.package.missing` lists all six from `LENDER_PACKAGE_DOCUMENTS` before any filing; `file_lender_package` input documents array | source-verified |
-| Deadlines are predictable | due day constants 30 / 275 / 306 / cure 313; `get_upcoming_obligations` adds `line_due`/`covenant_check` only when term loans exist (`finance.ts` lines 273-280) | source-verified |
-| Early filing is safe | at the canonical opening, `borrowingBaseFromState` is 0 (leased land, untagged herd, no prepaid inputs, no insured crops, no warehouse receipts), so a complete filing persists `lender_line_limit = 0` and `borrow_operating_line` refuses every positive draw | source-verified arithmetic |
-
-Arithmetic (source-derived): `operatingLineLimit(5_000_000, 0, complete)` = `round(min(5_000_000, 0) * 1.0)` = 0 cents. The opening operating line is 5,000,000 cents (`src/farmbench/engine/scenario.ts:82-83`).
+| Check | Symbol / source | Result | Evidence |
+|---|---|---|---|
+| Review window constants | `lender.ts` `REVIEW_WINDOW_OPEN_DAY = 1`, `REVIEW_WINDOW_CLOSE_DAY = 30` | present | source-verified |
+| Window live test | `lender.ts#lenderReviewWindowOpen` | true for days 1–30 and day ≥ 275 (second review window) | source-verified |
+| Window consumed by filing | `finance-credit.ts#file_lender_package` | `inReviewWindow = lenderReviewWindowOpen(state.clock.day)`; non-window filing applies incomplete terms | source-verified |
+| Window consumed by rollover | `lender.ts#rolloverOperatingLine` | `filedInWindow = typeof filedDay === 'number' && Number.isSafeInteger(filedDay) && lenderReviewWindowOpen(filedDay)` | source-verified |
+| Six documents enforced | `lender.ts#LENDER_PACKAGE_DOCUMENTS`, `lenderPackageStatus` | six names; missing returns list | source-verified |
+| Document evidence is real | `finance-credit.ts#lenderDocumentEvidence` | ledger, prior tax marker, policies, leases, crop plans; projection artifact via accountant | source-verified |
+| **Year-0 completeness** | `lenderDocumentEvidence` `prior_year_tax_return` branch: `if (yearIndex < 1) return { enablingTool: 'advance_one_day' }` | no complete package possible in year 0 (standard opening is yearIndex 0) | source-verified; corroborated by direct handler call returning `packageComplete:false`, `missingEvidence` includes `prior_year_tax_return` |
+| Deadlines observable | `observe-alerts.ts` `dayDeadline('lender:review', …)`; `get_upcoming_obligations` (`line_due`, `covenant_check`); `get_lender_status` (`rollover.dueDay`, `nextCovenantCheckDay`) | yes | source-verified |
+| Document names observable | `get_lender_status` response; `file_lender_package` schema | **not** published; schema is `{type:'array', items:{type:'string'}}` | source-verified |
+| Backdating blocked | `file_lender_package` writes `lender_filed_day:<year>` from `state.clock.day`; no caller day arg | yes | source-verified |
 
 ## Trace
 
-- **Public tool/action and exact schema:** `file_lender_package` (`documents: string[]`, optional `projectionArtifactId: string`, year-stamped markers); `get_lender_status` (`whatIf` family); `borrow_operating_line` (`amountCents|amount`, `consent`).
-- **Registration and availability predicate:** unconditional, phase `M/A/E`.
-- **Handler:** `finance-credit.ts#file_lender_package`, `finance.ts#get_lender_status`.
-- **Engine mutation:** `operatingLineLimit` writes `lender_line_limit:<year>:cents` and `lender_line_spread:<year>:pts` into `programsState.funds`; `borrow_operating_line` enforces the limit.
-- **Scheduler/Night caller:** `covenantsNight` evaluates covenants day 275 and from day 306; `rolloverOperatingLine` at day 275.
-- **Persisted state and invariants:** `programsState.funds`/`applications`; `assertProgramsState` bounds the marker years and cure day.
-- **Observation/alert:** `lender_review_window`, `lender_operating_line_due`, `lender_covenant_check`, `get_lender_status.reviewWindowOpen`, `lenderObservation`.
-- **Ledger/NAV settlement:** none at filing; spread later prices interest.
-- **Exact source symbol:** `src/farmbench/engine/lender.ts#lenderReviewWindowOpen`, `#operatingLineLimit`.
-- **Evidence class:** source-verified; no runtime probe.
+- **Public tool.** `get_lender_status` (order 31, phase `*`), `file_lender_package` (order 21.65, phase `M/A/E`), `get_upcoming_obligations` (order 26, phase `*`).
+- **Availability.** Unconditional in `availableToolsForState`; all are visible in the standard morning phase.
+- **Handler.**
+  - `get_lender_status` returns `reviewWindowOpen`, `package`, `filedDocuments`, `lineLimit`, `persistedLineLimitCents`, `persistedSpreadPts`, `rollover`, `nextCovenantCheckDay`.
+  - `file_lender_package` resolves the six documents and persists `lender_doc:<year>:<doc>` plus `lender_filed_day:<year>`.
+- **Engine mutation.** `programsState.applications` and `programsState.funds` (limit/spread/filed day). No change to `finance` or `ledger` on filing; no interest or fee is charged for filing.
+- **Scheduler/Night.** `covenantsNight` calls `rolloverOperatingLine` only on day 275; `checkLenderCovenants` records breaches on day 275 and prices them from day 306. `settleDueCreditDisbursements` runs nightly.
+- **Observation/alert.** `lender:review` deadline (`file_lender_package` enabling tool) at day 30; `lender:line` at day 275; `lender:covenant` at day 306. `lenderObservation` is only present when there is pledged collateral, a breach or a default.
+- **Ledger/NAV.** No posting on filing. Terms only affect future draws/accruals.
+- **Invariants.** `assertProgramsState` accepts the year-stamped document markers and `lender_cure_by` bounds.
 
-## Assessment
+## Source-derived arithmetic (year 0 standard opening)
 
-The clock is live and observable, and the window really changes persisted terms. Two things break the "best practice" claim:
+- Starting `operatingLineCents` = 5,000,000¢; opening borrowing base (no receipted grain) = 0.
+- `operatingLineLimit` floors an empty base at the tier cap, so an *incomplete* year-0 filing gives `limitCents = 4,000,000` (80%) and `spreadPts = 1`; standing band `WATCH`.
+- Even with 5 of 6 documents (balance sheet, insurance proof, lease copies, crop plan, no projection), `packageComplete` stays false in year 0 because `prior_year_tax_return` requires `yearIndex >= 1` plus a `tax_filed:` marker.
+- Effective consequence: an agent in a 365-day season cannot buy the advertised "complete package earns full terms" outcome. It is stuck at 80% limit and +1 pt spread for the year.
 
-1. On the canonical opening farm the borrowing base is zero, so an early complete filing sets the draw ceiling to zero. The status readout then shows `lineLimit.limitCents = 0` even though the farm could have drawn 5,000,000 cents before filing. Filing early is only beneficial after the farm has built eligible collateral (owned land equity, insured growing crops, prepaid inputs, tagged livestock or receipted grain).
-2. A filing on days 31-274 is outside the window but still records a complete package, and the day-275 rollover reads only package completeness - not the window or the persisted `lender_filed_day`. The window is therefore not a hard gate for rollover.
+## Notes
 
-The second review window (day 275 onward) is real and is the only window in which a farm with collateral can file and still roll the line in the same day.
-
-## Findings
-
-- LEND-05 (early complete filing can zero the line), LEND-08 (window not enforced at rollover).
+- `lenderReviewWindowOpen` reopens at day 275 (documented in the comment as "the second review window opens"). This matches the docs but means a filing on days 275+ is also treated as in-window.
+- The completeness blocker is a design/horizon mismatch: the correct fix is either (a) a first-year exemption/alternative evidence for `prior_year_tax_return`, or (b) explicitly documenting that year 0 is always incomplete and adjusting the prompt economics.

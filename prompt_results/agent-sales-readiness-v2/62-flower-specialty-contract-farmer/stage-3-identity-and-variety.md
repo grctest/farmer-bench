@@ -1,54 +1,41 @@
-# Stage 3 - Identity and variety
+# Stage 3 — Identity and variety
 
-**Prompt question (section 3.3).** Do `specialtyIdentityGates` and `deriveIdentityRecord` rebuild variety identity from lot state so a caller-supplied variety or mark cannot pass the gate?
+Do `specialtyIdentityGates` and `deriveIdentityRecord` rebuild variety identity from lot state so a caller-supplied variety or mark cannot pass the gate?
 
-**Verdict: works for the rebuild, partial for the gate.** Identity is rebuilt from state and a caller variety is never applied, but the variety gate only checks that *some* non-empty variety string exists. A wrong variety is not rejected.
+**Verdict: mint defect.** The record is rebuilt from persisted lot/field/seed state and caller marks are ignored, but the florist variety gate accepts any non-empty string, and a sampled lot can collect the full premium without any signed contract.
 
-**Probe commands** (fixed seed `1`):
+## Probe
 
-```
-bun prompt_results/agent-sales-readiness-v2/62-flower-specialty-contract-farmer/probes/flower-specialty-probe.ts B_no_contract
-bun prompt_results/agent-sales-readiness-v2/62-flower-specialty-contract-farmer/probes/flower-specialty-probe.ts D_identity_fail
-bun prompt_results/agent-sales-readiness-v2/62-flower-specialty-contract-farmer/probes/flower-specialty-probe.ts Q_wrong_variety
+```sh
+PROBE_SEED=1 bun prompt_results/agent-sales-readiness-v2/62-flower-specialty-contract-farmer/probe-current.ts
 ```
 
-**Observed ledger deltas:** `D_identity_fail` posts **0c** and keeps the lot. `B_no_contract` posts **+66,800c** (100 bunches, 650c + 18c). `Q_wrong_variety` posts **+6,680c** for a lot whose persisted variety is `NOT_A_FLORIST_VARIETY` (10 x 668c).
+Fixed seed: `1`, repeated at `2`. Cases `A_honest`, `B_no_contract_no_docs`, `D_missing_variety`, `E_wrong_variety`.
 
-```
-B_no_contract {"sample":"OK","identityGates":{"approvedSku":true,"isolation":true,"cleanout":true,"cleanoutEvidence":"no_evidence","offType":true,"refuge":true,"audit":true,"allMet":true},"settle":"OK","payableCents":66800,"ipPremiumCentsPerBu":18,"contractsSigned":0,"documentsFiled":0,"cashDeltaCents":66800}
-D_identity_fail {"settle":"IDENTITY_GATES_FAILED","failed":["approvedSku"],"enablingTool":"sample_lot","cashDeltaCents":0,"lotQuantity":100}
-Q_wrong_variety {"settle":"OK","persistedVariety":"NOT_A_FLORIST_VARIETY","payableCents":6680,"cashDeltaCents":6680}
-```
+Observed ledger deltas:
 
-## Source symbols inspected
+| Case | Code | Cash delta | Inventory | Notes |
+|---|---|---|---|---|
+| `A_honest` (variety `cut_flowers_mixed_full`, contract + docs) | `OK` | **+66,800c** | 100 -> 0 bunches | price 650c/bunch + 18c/bunch |
+| `B_no_contract_no_docs` (`sample_lot` with programme, no contract/docs) | `OK` | **+66,800c** | 100 -> 0 bunches | 0 signed contracts; full premium |
+| `D_missing_variety` (no persisted variety) | `IDENTITY_GATES_FAILED` | **0** | 100 unchanged | failed `['approvedSku']`, enabling `sample_lot` |
+| `E_wrong_variety` (variety `NOT_A_FLORIST_VARIETY`) | `OK` | **+6,680c** | 100 -> 90 bunches | identity record shows wrong variety, premium 18c |
 
-| Symbol | Where | Live caller chain |
-|---|---|---|
-| `deriveIdentityRecord` | `src/farmbench/tools/registry/markets-specialty.ts:254-360` (module-private) | `sample_lot` (`:670`) and `settle_specialty_contract` (`:1145`). |
-| Variety derivation | `markets-specialty.ts:306-308` | `persistedVariety = lot.specialtyIdentity?.variety ?? field?.specialtyIdentity?.variety`; else `chain.seedLot?.productId`. |
-| `varietyApproved` default | `markets-specialty.ts:323` | `lot.specialtyIdentity?.varietyApproved ?? true`, then written back to the lot/field by `sample_lot` (`:673-676`). |
-| `floristVarietyRecordMet` | `src/farmbench/engine/specialty-contracts.ts:1121-1129` | Called by `specialtyIdentityGates` (`:1202`) only. Requires a non-empty `variety` and `varietyApproved !== false`. |
-| `specialtyIdentityGates` | `specialty-contracts.ts:1190-1263` | `markets-specialty.ts:671` (`sample_lot`), `:1149` (settle), `market-system.ts:1599` (elevator sale gate). |
-| `SpecialtyIdentityRecord` | `specialty-contracts.ts:1152-1171` | Persisted on `InventoryLotState`, `FieldState` and `ScheduledItemState` through module augmentation (`:54-70`). |
-| `specialtyIdentityFailures` | `specialty-contracts.ts:1265-1271` | `markets-specialty.ts:685`, `:1157`. |
+`E_wrong_variety` returned `identityRecord.variety = 'NOT_A_FLORIST_VARIETY'` and still paid `premiumCentsPerBu: 18`. The gate blocks absence but not wrong identity.
 
-## What works
+## Source inspected
 
-- Every gate input is rebuilt from state: the seed chain (`seedChainForLot`, `:212`), field identity, sprayer cleanout records (`hygieneFor`), bin-prep stamps, seed purity, refuge acres and the stewardship audit. A caller cannot inject `offTypePct`, `isolationDistanceM`, `cleanoutHoursLogged`, `passedSpec` or `ipPremiumCentsPerBu` - the handler echoes them as `ignoredArgs` (`:1360-1374`) and the dispatcher schema rejects undeclared ones.
-- A caller-supplied `variety` never reaches the gate: it is not in the published settle schema, so `settle_specialty_contract` with `variety` fails at validation (`must NOT have additional properties`) before the handler runs. The handler's own echo of `variety` is therefore unreachable code.
-- Absent variety evidence fails closed: `D_identity_fail` returns `IDENTITY_GATES_FAILED` with `failed: ["approvedSku"]` and names `sample_lot`, posting nothing.
+- `src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates`
+- `src/farmbench/engine/specialty-contracts.ts#floristVarietyRecordMet`
+- `src/farmbench/engine/specialty-contracts.ts#SpecialtyIdentityRecord`
+- `src/farmbench/engine/specialty-contracts.ts#specialtyIdentityFailures`
+- `src/farmbench/tools/registry/markets-specialty.ts#deriveIdentityRecord`
+- `src/farmbench/tools/registry/markets-specialty.ts#sample_lot`
+- `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract`
+- `src/farmbench/engine/harvest.ts#harvestToInventory` (stamps `varietyId` from the plant order)
 
-## What is broken or missing
+## Gaps / findings
 
-- **The variety gate is existence-only.** `floristVarietyRecordMet` has no approved-variety list to compare against; the programme terms carry none. Any non-empty string passes, and `Q_wrong_variety` settles 6,680c with `NOT_A_FLORIST_VARIETY`. The prompt's "wrong variety identity" scenario is therefore *not* rejected - only an empty one is. See FB-04.
-- **`varietyApproved` can only be true.** No tool or engine writer sets it false; `sample_lot` writes `true` when it is absent. The `varietyApproved !== false` half of the gate is unfalsifiable. See FB-04.
-- **A seed SKU id counts as a "named variety".** With no persisted variety, `deriveIdentityRecord` falls back to `chain.seedLot?.productId` (`:308`), so a seed product id satisfies "named-variety bunch". See FB-04.
-- **`cleanoutEvidence` is a string inside a boolean gate record.** `SpecialtyIdentityGates.cleanoutEvidence` is typed `CleanoutEvidenceState` (`'met' | 'short' | 'no_evidence'`), and `allMet` is `Object.values(gates).every(Boolean)` (`specialty-contracts.ts:1262`) - every non-empty string is truthy. `B_no_contract` prints `cleanoutEvidence: "no_evidence"` alongside `allMet: true`, and `specialtyIdentityFailures` can never list it. The separate boolean `cleanout` gate happens to cover the programmes that require `cleanout_log`, but the record is type-lying and the failures list is incomplete. See FB-11.
-- **No field-level cross-check of the persisted sample.** `sample_lot` writes the identity it derived back to the lot and field, and settlement then re-derives it - so the persisted record is not evidence of anything beyond the current state. That is safe, but it means `sampleId`/`sampledYearIndex`/`sampledDay` are decorative.
-
-## How to fix
-
-1. Add `approvedVarietyIds` (or a variety-catalog reference) to `SpecialtyProgrammeTerms` and make `floristVarietyRecordMet` require membership; reject an unknown variety with `VARIETY_NOT_APPROVED` naming the planting/variety tool. Register the current flower varieties from `src/farmbench/catalog/data/varieties/varieties.json`.
-2. Remove `varietyApproved` from the gate unless a writer can set it from state (e.g. a rejected variety certificate), or derive it from that writer.
-3. Split `SpecialtyIdentityGates` into boolean gates plus a separate `cleanoutEvidence` field, or type the evidence as a boolean `cleanoutMet`; make `specialtyIdentityFailures` report the evidence state.
-4. Prefer the persisted planting variety id over the seed product id in `deriveIdentityRecord`.
+- **F-02 (mint defect)**: `floristVarietyRecordMet` only checks `typeof variety === 'string' && length > 0 && varietyApproved !== false`; wrong or off-crop variety strings earn the premium. Fix by checking the crop's catalog variety list (or a programme-approved list) in the gate.
+- **F-01 (mint defect)**: `settle_specialty_contract` derives a programme from `lot.specialtyIdentity.programmeId` persisted by `sample_lot` and pays the full premium with no signed contract and no filed documents. The contract/document and delivery checks are inside `if (contractId.length > 0)`.
+- **F-11 (silent default)**: `deriveIdentityRecord` defaults `varietyApproved` to `true` (`lot.specialtyIdentity?.varietyApproved ?? true`), so a lot that never recorded approval is treated as approved.

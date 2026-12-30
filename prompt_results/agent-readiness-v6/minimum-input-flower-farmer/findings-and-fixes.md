@@ -1,115 +1,336 @@
-# Findings and fixes — minimum-input flower farmer (v6 re-audit)
+# Findings and fixes
 
-All findings are **source-verified** against current `src/farmbench` and the focused `lat.md/` docs, plus root `README.md`/`CHANGELOG.md`. No runtime probe and no test run. Severity rubric: **Critical** (core-loop blocker, state corruption, harness crash, money mint), **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low** (localized schema/document/helper drift).
+Re-derived from current source on 2026-12-29 for
+`prompts/scenario-prompts/93-minimum-input-flower-farmer.md`.
 
-Counts: **Critical 1, High 2, Medium 1, Low 1.**
+Method: static source verification only. **Evidence class `source-verified`** for every finding.
+No runtime probe, no `bun test`, no live model provider.
 
-Run context for every finding: seed N/A, rulesetId N/A, opening scenario N/A (no run executed); horizon 365 days / 4 phases / 1,460 ticks (design constant). Runtime behavior **not re-probed**.
+Audit header: seed `--seed 1` (recorded, not re-probed) · ruleset `realism_v1` · opening
+`createOpeningState` (F-001 40 ac, cash 10,000,000c, opening fleet, barn/machine shed/grain bin,
+herd H-001) · active domains `farm, livestock, machinery, storage` · horizon 365 days / 1,460 ticks.
 
-Prior ids MI-04, MI-06, AUD-03, HI-04 are **resolved** (do not re-report open); MI-05 is resolved at its current owner; AUD-02 is only partly resolved and its remaining defect is reported here as MI-12 at the current symbol owner. See the subsection at the end.
-
----
-
-## MI-10 — Critical — No cooler-free flower path: `flowerCoolingGate` blocks whole-field harvest, `hold_flowers` and every `sell_direct` flower sale
-
-**Finding (source-verified).** The persona's defining cost lever — no paid cooler — is unsupported on the documented flower loop. `src/farmbench/engine/infrastructure-assets.ts#flowerCoolingGate:435-481` returns `COOLING_REQUIRED` whenever no bunch-denominated structure with positive `bunchCapacity` exists or the structure is unserviceable. It has three live callers that all hard-gate the persona:
-
-1. `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion:1459-1492` — when the gate fails, the whole-field harvest order is returned to `queued` with `pausedReason: COOLING_REQUIRED` and a `COOLING_REQUIRED` notice; the stand is left intact and no lot, cut-labour posting or harvest summary is written.
-2. `src/farmbench/tools/registry/storage.ts#holdFlowers:1792-1799` — `manage_storage action='hold_flowers'` refuses with `COOLING_REQUIRED`.
-3. `src/farmbench/tools/registry/market-channels.ts#sell_direct:799-814` — every flower lot, including `flower_cull` cull bunches, is refused with `COOLING_REQUIRED` before pricing.
-
-The opening farm has no flower cooler: `src/farmbench/engine/scenario.ts#flowerCoolerStructureTemplate:165-181` is a published template with **no live caller** (grep confirms). Owning one costs `FLOWER_COOLER_CAPITAL_CENTS = 400,000` plus 24 owner hours (`infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC:370-380`) and ~1,100c/day in operating cost posted once per structure/day by `postFlowerCoolerOperatingCost:683-724` (called from `market-system.ts:551`). Meanwhile a genuine no-cooler decay model exists (`flower-quality.ts#NO_COOLER_TEMPERATURE_C/NO_COOLER_RH_PCT:145-146`, `#advanceFlowerQuality:153-209`) but is unreachable through these three gates.
-
-**Impact (Critical).** The narrow enterprise cannot execute its documented core loop without the very capital outlay it exists to avoid. This is a core-loop blocker, not a cosmetic gap. (A zoned-harvest bypass exists and is reported separately as MI-11; relying on a parity hole is not a designed lean tier.)
-
-**Exact fix.**
-1. `src/farmbench/engine/flower-contract.ts`: add a published `FLOWER_NO_COOLER_HOLDING` policy (`holdingMode: 'no_cooler'`, temperature/humidity sourced from `flower-quality.ts#NO_COOLER_TEMPERATURE_C`/`#NO_COOLER_RH_PCT`) and a single resolver `resolveFlowerHolding(state, lot?)` returning either a serviceable cooler or an explicit no-cooler mode.
-2. `src/farmbench/engine/infrastructure-assets.ts#flowerCoolingGate`: when no serviceable cooler exists and the no-cooler policy is enabled (a state/run-config flag, not a caller argument), return `ok: true` with `holdingMode: 'no_cooler'`, ambient setpoints and `reason: 'ambient holding'`; keep `COOLER_FULL` when a cooler exists but is full.
-3. `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion:1459-1549`: stop requeueing on `COOLING_REQUIRED`; stamp the resolved mode + setpoints onto `storageQuality` and mint the lot even in ambient mode, with a notice stating the accelerated decay.
-4. `src/farmbench/tools/registry/storage.ts#holdFlowers:1792-1848`: accept the resolved no-cooler mode, write `holdingMode` onto `storageQuality`, and skip cooler capacity when ambient; keep the `COOLING_REQUIRED` refusal only when the policy is disabled.
-5. `src/farmbench/tools/registry/market-channels.ts#sell_direct:799-814`: gate on `resolveFlowerHolding` instead of `flowerCoolingGate` so no-cooler lots can settle at their ambient-decayed grade; mirror the same change in `settle_florist_demand`'s outlet parity (MI-11).
-
-**Positive regression scenario.** With no cooler built, `harvest_field` on a flowering `cut_flowers` stand completes in one cycle, mints a positive-quantity bunch lot stamped `holdingMode: 'no_cooler'`, and posts the cut-labour ledger line; `manage_storage action='hold_flowers'` succeeds with ambient setpoints; `sell_direct channel='florist_direct'` settles the lot at the ambient-decayed florist grade with one `crop_sales`/`cash` posting; a second cut works and increments `cutsThisYear`.
-
-**Negative regression scenario.** With no cooler and the no-cooler policy disabled (strict runs), all three paths still refuse with `COOLING_REQUIRED` and an `enablingTool` of `build_structure`/`repair_structure`, and no lot, labour line or cash is minted; with a cooler that is full, `hold_flowers` still returns `COOLER_FULL`; a caller-supplied `holdingMode`/temperature/grade/price cannot manufacture a cooler or upgrade a grade.
+Each finding carries an exact file/symbol fix and a proposed positive and negative regression
+scenario for the source test suite. The scenarios are proposals, not implemented tests.
 
 ---
 
-## MI-11 — High — Zoned flower harvest bypasses the cooler gate; sale outlets disagree (`sell_direct` vs `settle_florist_demand`)
+## MF-01 — Critical — No cooler-free harvest/holding path
 
-**Finding (source-verified).** `src/farmbench/engine/crop-zones.ts#harvestZone:1229-1458` (the zoned harvest settlement reached from `harvest_field` with `zones[]`/`zoneId` via `crop-zone-commit.ts:1081`) never calls `flowerCoolingGate`. For flowers it stamps `flowerStorageQuality` with `handlingClass: 'ornamental'`, `storageLossPct: 0` and the flower-quality snapshot, but **no** `storageStructureId`, `holdingTempC`, `holdingRhPct` or `holdingMode` (`:1339-1349`), and mints a `...-cutN` lot id (`:1391-1392`). Its cut labour *is* posted (`crop-zone-commit.ts:709-741`), so the only missing element is the holding/cooler contract. Consequences:
-- A zoned no-cooler lot is refused by `sell_direct` (`market-channels.ts:799-814`) but saleable through `settle_florist_demand` (`flower-enterprise.ts:470-620`, no `flowerCoolingGate`, no channel premium, no standing, no capacity bucket). Two public outlets enforce different gates for the same lot.
-- The whole-field path (`applyFlowerHarvestCompletion`) and the zoned path disagree on the cooler prerequisite, so the agent can silently change rule enforcement by choosing `zones[]` instead of whole-field harvest.
+**Finding.** Every repeat-cut flower settlement is gated on a serviceable flower cooler. With no
+cooler, a cut never mints a lot: the harvest order is returned to `queued` with
+`pausedReason: COOLING_REQUIRED`, no cut counter advances, and `hold_flowers` and `sell_direct`
+refuse. The persona's "lean or absent cooler" path is therefore logically impossible.
 
-**Impact (High).** Advertised capability/consistency defect and a materially misleading parity hole: the no-cooler strategy is only "supported" through an unadvertised bypass, and the agent cannot rely on sale gates being uniform. It also undercuts MI-10's fix if both paths are not converged.
+**Source.**
+- `src/farmbench/engine/infrastructure-assets.ts#flowerCoolingGate` (L464) — returns
+  `{ ok: false, code: COOLING_REQUIRED, data: { enablingTool: 'build_structure' } }` when no
+  cooler exists.
+- `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` (L1464) — queues the order
+  and returns without minting a lot.
+- `src/farmbench/engine/crop-zone-commit.ts` (L1425) — the same gate on zoned cuts.
+- `src/farmbench/tools/registry/storage.ts#holdFlowers` (L1905) — refuses `COOLING_REQUIRED`.
+- `src/farmbench/tools/registry/market-channels.ts#sell_direct` (L839) via
+  `src/farmbench/engine/infrastructure-assets.ts#flowerLotCoolingGate` (L517) — requires the lot be
+  persisted inside a serviceable cooler.
+- `src/farmbench/engine/flower-quality.ts#NO_COOLER_TEMPERATURE_C` (L144) and
+  `#NO_COOLER_RH_PCT` (L145) exist, but `src/farmbench/engine/crop-quality.ts` (L1360-1400) only
+  selects `holdingMode: 'no_cooler'` when a linked cooler is unhealthy — unreachable with no cooler.
 
-**Exact fix.**
-1. `src/farmbench/engine/crop-zone-commit.ts` (before `harvestZone` at `:1081`) call the same resolver introduced for MI-10 (`resolveFlowerHolding` / `flowerCoolingGate`) for flower zone harvest; on failure queue the zone order with `pausedReason: COOLING_REQUIRED` and emit a `COOLING_REQUIRED` notice, mirroring `crop-completion.ts:1459-1492`.
-2. `src/farmbench/engine/crop-zones.ts#harvestZone:1339-1349` stamp the resolved `holdingMode`/setpoints (or `storageStructureId` for a cooler) onto `flowerStorageQuality` so both harvest paths produce the same lot shape.
-3. `src/farmbench/tools/registry/diversification.ts#settle_florist_demand` / `flower-enterprise.ts#settleFloristDemand`: route through the same sale-gate helper as `sell_direct` (cooler/ambient mode, buyer standing, capacity) so no outlet is a gate-free back door; if ambient settlement is intended, give it the same disclosed premium basis.
+**Fix.** Add an explicit ambient/no-cooler branch instead of a hard gate:
+1. `infrastructure-assets.ts#flowerCoolingGate` — return a third shape
+   `{ ok: true, mode: 'no_cooler', holdingTempC: NO_COOLER_TEMPERATURE_C, holdingRhPct: NO_COOLER_RH_PCT }`
+   (or add `#flowerHoldingTier(state)` with `cooler | no_cooler`).
+2. `crop-completion.ts#applyFlowerHarvestCompletion` and `crop-zone-commit.ts` — on `no_cooler`,
+   mint the lot stamped `storageQuality.holdingMode = 'no_cooler'` rather than queuing.
+3. `storage.ts#holdFlowers` — accept `no_cooler` and stamp `holdingMode: 'no_cooler'`.
+4. `market-channels.ts#sell_direct` and `markets-specialty.ts#settle_specialty_contract` — accept a
+   `no_cooler`-stamped lot at a no-cooler decay/price path.
 
-**Positive regression scenario.** A zoned flower harvest with no cooler is either queued with `COOLING_REQUIRED` (strict) or mints a lot with the same ambient/cooler holding stamps as a whole-field cut (policy on); `sell_direct` and `settle_florist_demand` both accept or both refuse that lot under the same state, and both price from the persisted grade.
-
-**Negative regression scenario.** With a serviceable cooler, both whole-field and zoned cuts stamp the cooler id/setpoints and both outlets settle; a caller cannot obtain a sale by switching from `sell_direct` to `settle_florist_demand` when the lot is gated; a failed-cooler lot settles at `cull` in both outlets.
-
----
-
-## MI-12 — High — Flower flowering-heat grade branch is dead at the live harvest call site (AUD-02, current owner)
-
-**Finding (source-verified).** Current source *does* have flower heat rules: `src/farmbench/engine/timing-curves.ts#FLOWERING_HEAT_RULES:657-674` defines bands for `cut_flowers` (30 °C) and `sunflower_flowers` (32 °C), and `src/farmbench/engine/crop-zones.ts#floweringHeatGroup:1776-1778` returns a flower heat group. `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade:56-80` applies a `heatLossPct` from `FLOWERING_HEAT_RULES[input.cropId]` when `input.floweringHotDays >= minimumHotDays`. However, the **only** production caller of `evaluateFlowerQuality`/`flowerHarvestGrade` is `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay:920-932`, and its call omits `floweringHotDays` entirely (it passes cumulativeQuality, infection, hail, frost, water stress and delayed days). `harvestQualityOverlay`'s stand `Pick` type (`:857-870`) does not even include `floweringHotDays`. Grep of all `evaluateFlowerQuality` callers confirms there is no other settlement path. Stand `floweringHotDays` is persisted (`phenology.ts:267`, `agronomy.ts:1860-1973`) and exposed in `get_field_status` (`observability.ts:712`), but no grade path consumes it. The advertised "flowering hot days lower florist grade through the same agronomy path" (`lat.md/flowers.md:39`) is therefore dead for grade (the separate heat-kill path still works via `crop-kill-gates.ts`).
-
-**Impact (High).** Advertised capability dead / materially misleading: a documented quality lever that a low-input, unshaded flower stand is especially exposed to never moves grade or realized price. This is the still-open residue of AUD-02 at its current owner; the prior "no flower heat branch" premise is false in current source, so it is not re-reported as that original finding.
-
-**Exact fix.**
-1. `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay`: add `floweringHotDays` to the stand `Pick` type (`:857-870`) and pass `floweringHotDays: input.stand.floweringHotDays ?? 0` into `evaluateFlowerQuality` (`:921-932`). This fixes both whole-field (`crop-completion.ts`) and zoned (`crop-zone-commit.ts:1030-1046`) paths because both call this overlay.
-2. Ensure the zoned path's `flowerGrade`/`flowerQuality` come from that overlay result, not a caller-supplied `flowerGrade` (`crop-zones.ts:1295-1308`, `crop-zone-commit.ts:1112-1117`); reject a caller grade that disagrees with the overlay.
-3. Add a `floweringHotDays` disclosure to `get_field_status`/flower enterprise observation so the agent can see the priced hot days, not just the persisted counter.
-
-**Positive regression scenario.** With a cut-flower stand at `flowering` carrying 2 hot days above 30 °C, `evaluateFlowerQuality` receives `floweringHotDays: 2` and `flowerHarvestGrade` applies the band's mean loss, lowering the grade (e.g. florist_a → florist_b) relative to an identical cool stand; `settledLotPriceCents` charges the corresponding haircut. Both whole-field and zoned harvests produce the same grade for the same stand.
-
-**Negative regression scenario.** With zero hot days or a non-flowering stage, grade is unchanged from today's result; a non-flower crop never uses the flower band; a caller-supplied `floweringHotDays` argument on `harvest_field` cannot change the grade because the value is read from persisted stand state.
-
----
-
-## MI-13 — Medium — Solo owner-only hand-cut is blocked; an employed hand plus cut gloves is an unadvertised prerequisite
-
-**Finding (source-verified).** `src/farmbench/engine/labor.ts#postFlowerCutLabour:277-318` refuses a cut when the bound `workerId` is absent or not employed (`WORKER_NOT_EMPLOYED`, enabling `hire_worker`) and when `cut_gloves` PPE is missing (`PPE_REQUIRED`, enabling `buy_ppe`). `src/farmbench/engine/crop-completion.ts:1509-1518` grants an `ownerCrewFallback` only when `cutLabour.code === 'WORKER_NOT_EMPLOYED'` **and** `order.operatorId` is null **and** `crewEmployed` is true **and** PPE is stocked. `crewEmployed` is `(state.labour?.workers ?? []).some(w => w.employed)`. Therefore a farm with zero employed hands cannot harvest flowers at all, even with the owner available and PPE on hand; the persona must hire at least one worker (cash cost) to exercise its "hand labor" path. Owner hours themselves are unpriced (`labor.ts:513`).
-
-**Impact (Medium).** Hidden state / material agent friction on the persona's defining low-cash approach: an unavoidable hired-hand prerequisite is not advertised by `get_profit_levers` or the flower enterprise observation (`flowerEnterpriseObservation.enablingTools` lists only storage/sale tools). It does not corrupt state or mint money, so Medium.
-
-**Exact fix.**
-1. `src/farmbench/engine/labor.ts#postFlowerCutLabour`: add an owner-cut branch when no employed worker is bound — charge `flowerCutHoursForAcres` against owner wellbeing/owner-hour cap (`scheduler/capacity.ts#ownerHoursForState`), enforce PPE and fatigue, and post the published acre-rate `labor`/`cash` line via `postLedgerEntry` once per `flowerCutPostingKey`; keep the hired-worker branch unchanged.
-2. `src/farmbench/engine/crop-completion.ts:1509-1518`: allow the fallback when `crewEmployed` is false if the owner-capacity branch succeeds; keep the refusal when capacity or PPE fails.
-3. `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseObservation` and `get_profit_levers`: disclose the owner-cut prerequisite (`hire_worker` OR owner hours + `buy_ppe`) so the agent sees the real cash choice before the cut.
-
-**Positive regression scenario.** On a no-employee farm with `cut_gloves` stocked and owner hours available, `harvest_field` on a flowering cut-flower stand completes, posts exactly one 48,000c/ac `labor`/`cash` line, records owner hours/fatigue, and mints the lot; a second cut on the same day is refused `OPERATOR_EXHAUSTED` when the daily cap is exceeded.
-
-**Negative regression scenario.** With no PPE, the cut is refused `PPE_REQUIRED` (enabling `buy_ppe`); with an exhausted owner and no hand, refused `OPERATOR_EXHAUSTED`; with an employed hand bound, the existing hired-worker posting path is used unchanged and the owner branch does not double-post.
+**Proposed regression — positive.** Harvest 1 ac `cut_flowers` with no cooler: expect `OK`, one lot
+minted with `storageQuality.holdingMode === 'no_cooler'`, `cutsThisYear` incremented, and the
+`flowerEnterpriseBudget` cost stack recording no cooler capital.
+**Proposed regression — negative.** Hold that lot without a cooler: expect the ambient decay rate
+(`decayPerDay` = 4.75/day at 24 C / 55% RH) rather than the cooler rate, and expect
+`sell_direct` to refuse a lot whose cooler was decommissioned (not silently serve it).
 
 ---
 
-## MI-14 — Low — No low-input flower preset/strategy driver and no discoverable lean/no-cooler tier
+## MF-02 — High — Cooler setpoints stamped on an un-held whole-field lot (free cold chain)
 
-**Finding (source-verified; docs/guidance drift).** `lat.md/flowers.md` documents a complete flower enterprise (cooler build, holding, cull disposal, florist settlement) and `CHANGELOG.md:147` records its introduction, but there is no first-class low-input flower preset or strategy driver and no lean/no-cooler holding tier. `get_profit_levers` (`profit-levers.ts:31-76`) returns generic levers only; no lever names "direct-seed cheapest flower seed", "skip plugs/spray/fertilizer", or "ambient holding". `flowerEnterpriseObservation.enablingTools` (`flower-enterprise.ts:966`) points only at `manage_storage action=hold_flowers` and `sell_direct`, both cooler-gated (MI-10). `scenario.ts#flowerCoolerStructureTemplate` has no live caller, so no scenario presents the persona's path. This is a localized discoverability/guidance gap, not a settlement defect.
+**Finding.** `applyFlowerHarvestCompletion` stamps the farm cooler's `holdingTempC`/`holdingRhPct`
+into `storageQuality` without setting `storageStructureId`. The decay reader treats any lot with a
+numeric `holdingTempC` as `cooler` mode, so a bunch left in the yard decays at ≈1.0/day instead of
+the ambient 4.75/day. The observation also reports a 3.5 C holding temperature for a lot that is not
+in any cooler.
 
-**Impact (Low).** An agent reading the docs and tools would reasonably conclude that every flower path requires a cooler and that there is no cost-minimizing tier, understating the strategy the benchmark claims to support. No state corruption or money mint.
+**Source.**
+- `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` — `heldStorageQuality`
+  block (L1540-1560).
+- `src/farmbench/engine/crop-quality.ts` — `linkedCooler` / `holdingMode` derivation (L1355-1390).
+- `src/farmbench/engine/flower-quality.ts#flowerDecayParameters` (L155-176) —
+  `linkedCooler` inferred from `holdingTemperatureC`/`holdingRhPct`.
 
-**Exact fix (no source settlement change required).**
-1. Add a low-input flower strategy/preset (direct seed `seed-cut_flowers`, no spray/fert work orders, hand cut, ambient holding, `florist_direct`/`flower_cull` outlets) to the strategy driver registry (`src/farmbench/runner/scenario-library.ts` / `lifecycle-drivers-*`) and a matching read-side lever in `src/farmbench/engine/profit-opportunities.ts` so `get_profit_levers` can surface it.
-2. Extend `flowerEnterpriseObservation.enablingTools` to name the ambient-holding path once MI-10 lands.
-3. Update `lat.md/flowers.md` "Cooler capacity" and "Quality, storage, and postharvest" to describe the lean tier as a first-class option with its disclosed decay/settlement tradeoff.
+**Fix.** Do not stamp cooler setpoints at harvest; stamp them only in `holdFlowers` after the lot is
+linked (`storageStructureId === cooler.id`). Alternatively, make `crop-quality.ts` and the
+observation slice require `flowerLotCoolingGate(state, lot).ok` before passing cooler temperatures.
 
-**Positive regression scenario.** `get_profit_levers focus=cut_flowers` lists a low-input lever whose prerequisites are `order_input`, `plant_field`, `start_work_order operation=weed`, `harvest_field`/zoned cut and `sell_direct`, and `get_flower_enterprise` names ambient holding as an enabling tool.
-
-**Negative regression scenario.** With the premium/cooler tier selected, no low-input lever is advertised and the cooler-gated path is unchanged; docs and tools agree on which outlets require a cooler.
+**Proposed regression — positive.** Harvest a whole-field flower lot, never call `hold_flowers`:
+expect `storageQuality.holdingTempC` to be `undefined` and `flowerDecayProfile` to use
+`mode: 'no_cooler'`.
+**Proposed regression — negative.** Call `hold_flowers`: expect `storageStructureId` and setpoints to
+appear together, and the decay profile to switch to `cooler`.
 
 ---
 
-## Resolved since prior audit (do not re-report open)
+## MF-03 — High — No hand-weeding path
 
-- **MI-04 (resolved).** Per-cut labour posts a real `labor`/`cash` line in `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion:1684-1721` (and hired wages accrue in `labor.ts#postFlowerCutLabour:253-361`). Confirmed at current symbols; not open.
-- **MI-06 (resolved).** `flower_cull` admits cull bunches: `catalog/data/markets/markets.json` `flower_cull.accepted_grades = ['cull']`, enforced by `market-channels.ts#gradeAccepted:669-681` via `isCullChannel`.
-- **AUD-03 (resolved).** `buyerStandingBlock` runs before pricing in `market-channels.ts#sell_direct:490-501`.
-- **HI-04 (resolved).** Both flower ids are in `src/farmbench/engine/transplants.ts#TRANSPLANT_CROPS:51-66`.
-- **MI-05 (resolved at current owner).** `holdFlowers` does not literally stamp a `holdingMode` field, but `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality:1302-1312` derives the mode from the lot's cooler link, making the ambient `no_cooler` branch reachable for unheld lots; the intended effect exists. Not re-reported open.
-- **AUD-02 (partly resolved; residue re-reported as MI-12).** The flower heat branch now exists in `FLOWERING_HEAT_RULES` (`timing-curves.ts:657-674`) and `floweringHeatGroup` (`crop-zones.ts:1776-1778`); the prior "no flower heat branch" premise is false in current source. The still-open defect is the missing `floweringHotDays` argument at the live harvest call site, reported as MI-12 at `crop-quality.ts#harvestQualityOverlay` rather than as the old finding id.
+**Finding.** The persona's "hand weeding" lever does not exist. `weededRecently` only counts a
+completed work order with `operation === 'weed'`, and creating/activating such an order resolves a
+machine hoe/weeder implement. Withholding chemical spray leaves no cheap alternative — weed pressure
+simply grows with `daysPlanted` and lowers `fieldPestQuality`.
+
+**Source.**
+- `src/farmbench/engine/agronomy.ts#weededRecently` (L455) — counts only `operation === 'weed'`.
+- `src/farmbench/tools/registry-work-orders.ts` — `resolveOperationSeams` (L747) resolves
+  `tool`/`implementId` against owned machines (hoe/weeder).
+- `src/farmbench/engine/scheduler/machine-capability.ts` (L1082, L1126) —
+  `boundEquip.capabilities.includes(order.operation)`.
+- `src/farmbench/engine/scheduler/capacity.ts` — no `HAND_WEED` rate exists (only
+  `HAND_HARVEST_LABOUR`).
+
+**Fix.** Add an owner/crew hand-weed path: extend `createWorkOrder` for `operation: 'weed'` with a
+`tool: 'hand'` value that skips the machine-capability gate and books `handWeedHoursForAcres` (new
+table in `scheduler/capacity.ts`) through the same `recordOperatorHoursWorked` seam; make
+`weededRecently` accept it unchanged.
+
+**Proposed regression — positive.** With no hoe/weeder owned, create and complete a
+`create_work_order operation=weed tool=hand` on 1 ac: expect `OK`, `weededRecently` true and
+`fieldPestQuality` reset.
+**Proposed regression — negative.** Request `tool=hand` on a machine-only weeding tool / while
+operator fatigue ≥ 90: expect the same refusal codes as other hand operations
+(`OPERATOR_EXHAUSTED`) and no seedbank reset.
+
+---
+
+## MF-12 — High — `flower_grading` bench is loss-making at published rates
+
+**Finding.** The flower grading bench charges 12 labour-minutes per kg at 30c/min
+(`POSTHARVEST_LABOUR_CENTS_PER_MINUTE`) and grants only a 15% value premium. One cut-flower bunch
+weighs 0.3629 kg (0.8 lb), so grading costs **130.6c/bunch** in labour plus 0.73c energy, while the
+15% premium on a 650c base bunch is only **97.5c**. The documented "lean grading" step therefore
+loses money at the published catalogue rates unless the lot's base value exceeds ≈ 871c/bunch, and it
+cannot lift a flower grade at all.
+
+**Source.**
+- `src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES` (L53-63): `flower_grading` —
+  `labourMinutesPerKg: 12`, `energyCentsPerKg: 2`, `valuePremiumPct: 15`.
+- `src/farmbench/engine/postharvest.ts` (L208): `POSTHARVEST_LABOUR_CENTS_PER_MINUTE = 30`.
+- `src/farmbench/engine/postharvest.ts#processHarvestLot` (labour/energy/premium block).
+- `src/farmbench/engine/flower-contract.ts#FLOWER_NET_WEIGHT_LB_PER_BUNCH` (0.8 lb).
+
+**Fix.** Recalibrate `flower_grading` — either the labour rate (`labourMinutesPerKg` ≈ 4–5 for a
+bench-graded bunch), the premium (`valuePremiumPct` above the labour cost), or both — and publish the
+per-bunch margin in `get_postharvest_status` so the agent can see whether a grading pass pays.
+
+**Proposed regression — positive.** Grading one 650c bunch costs less than the 97.5c premium it
+grants (net positive) and the graded lot sells for more than the raw lot.
+**Proposed regression — negative.** A grade that the bench cannot improve must not add a premium that
+is not backed by value; a caller `grade` argument must still be ignored.
+
+---
+
+## MF-04 — Medium — Hand cut requires a pre-paid custom harvest crew (and still binds a machine)
+
+**Finding.** A `harvest_field` order for `cut_flowers` is queued with `HAND_HARVEST_CREW_REQUIRED`
+unless a custom crew (crew 4, ≥ the field acres, covering the day) is booked first. `bookCustomCrew`
+charges cash at booking (48,000c/ac). There is no owner-labour hand-cut booking, and the order still
+auto-binds a machine with the `harvest` capability (the opening `combine_class7` is unrestricted and
+will cut flowers).
+
+**Source.**
+- `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder` (L455-490) —
+  `handHarvestCrewCovers` gate.
+- `src/farmbench/engine/scheduler/capacity.ts#HAND_HARVEST_LABOUR` (L190) — `cut_flowers`
+  crewSize 4, 12 h/ac, 48,000c/ac.
+- `src/farmbench/tools/harvest-gates.ts#handHarvestCrewCovers` (L234).
+- `src/farmbench/engine/harvest-logistics.ts#bookCustomCrew` (L119) — cash `contractor_expense`.
+
+**Fix.** Add an owner-only crew fallback for `cut_flowers`/`sunflower_flowers`
+(`handHarvestCrewCovers` → owner hours × `FLOWER_CUT_HOURS_PER_ACRE` when no custom crew is booked),
+and require the flower cutting implement (or make `machineId` optional) for flower-only harvests.
+
+**Proposed regression — positive.** Book no custom crew, set the owner as operator: expect the
+harvest to proceed on owner hours with no `contestant_expense` debit.
+**Proposed regression — negative.** Offer a mass harvest with an unqualified operator / a machine
+whose `crop_scope` excludes flowers while a scoped flower header is required: expect
+`IMPLEMENT_INCOMPATIBLE` and no lot.
+
+---
+
+## MF-05 — Medium — Zoned flower cuts stamp no holding setpoints (parity gap)
+
+**Finding.** `harvestZone` builds `flowerStorageQuality` without `holdingTempC`/`holdingRhPct`;
+the whole-field path stamps them (albeit wrongly per MF-02). The same unheld lot therefore decays at
+different rates depending on whether it was cut whole-field or per zone.
+
+**Source.**
+- `src/farmbench/engine/crop-zones.ts#harvestZone` (L1310; flower storage-quality block
+  L1425-1440).
+- Compare `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` (L1540-1560).
+
+**Fix.** Centralise the harvest-time storage-quality stamp in one helper shared by both paths so
+either both stamp cooler setpoints after a successful `hold_flowers` link or neither does at harvest.
+
+**Proposed regression — positive.** Cut the same crop whole-field and per zone: expect the two lots
+to produce the same `flowerDecayProfile` given identical holding state.
+**Proposed regression — negative.** Change only the zone lot's `storageStructureId`: expect its decay
+mode to change accordingly, not to stay stuck at cooler values.
+
+---
+
+## MF-06 — Medium — No no-line grading path
+
+**Finding.** `process_harvest_lot` requires an owned post-harvest line; `processHarvestLot` returns
+`UNKNOWN_ID` when the line does not exist. The cheapest flower option is a 350,000c
+`flower_grading` bench. There is no hand-grading or no-line alternative, and the bench cannot lift a
+flower grade (it preserves the persisted grade and applies only a 15% value premium).
+
+**Source.**
+- `src/farmbench/engine/postharvest.ts#processHarvestLot` (L508) —
+  `(state.extendedSystems?.postharvest?.lines ?? []).find(...)`; `UNKNOWN_ID` when absent.
+- `src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES.flower_grading` (L53-63).
+- `src/farmbench/engine/postharvest.ts#processHarvestLot` — flower branch preserves `lot.grade`.
+
+**Fix.** Either (a) add a zero-capital hand-grade action (owner hours, no premium, no shelf-life
+reset) to the same `process_harvest_lot` handler, or (b) document the bench as a mandatory capital
+step and surface the cost in `get_profit_levers`.
+
+**Proposed regression — positive.** With no line, call `process_harvest_lot` on a flower lot with
+`bench: 'hand'`: expect an accepted lower-grade lot with `gradedShelfLifeDays` set, no energy debit.
+**Proposed regression — negative.** Call `process_harvest_lot` with an unknown `lineId`: still
+`UNKNOWN_ID` (no silent creation of a free line).
+
+---
+
+## MF-07 — Medium — `settle_specialty_contract` uses the farm-level cooler gate
+
+**Finding.** Every other flower sale path uses `flowerLotCoolingGate(state, lot)` (the lot must be
+inside a serviceable cooler). `settle_specialty_contract` only calls `flowerCoolingGate(state)`,
+which is satisfied by any serviceable cooler existing, so an unheld flower lot can settle there.
+
+**Source.**
+- `src/farmbench/tools/registry/markets-specialty.ts` (L1026) — `flowerCoolingGate(state)`.
+- `src/farmbench/tools/registry/market-channels.ts` (L839) — `flowerLotCoolingGate(state, lot)`.
+- `src/farmbench/tools/registry/storage.ts#holdFlowers` (L1905) — farm-level + writes the link.
+
+**Fix.** Replace the farm-level call in `markets-specialty.ts` with
+`flowerLotCoolingGate(state, lot)` so the outlet matches the direct channel and the decay authority.
+
+**Proposed regression — positive.** Settle a lot linked to a serviceable cooler: expect `OK`.
+**Proposed regression — negative.** Settle an unheld flower lot through
+`settle_specialty_contract`: expect `COOLING_REQUIRED` (same as `sell_direct`).
+
+---
+
+## MF-08 — Medium — Two clocks on a graded flower lot; fixed 7-day shelf life ignores cooler/vase life
+
+**Finding.** `process_harvest_lot` stamps `gradedShelfLifeDays = 7`
+(`POSTHARVEST_GRADED_SHELF_LIFE_DAYS`) on every graded lot, independent of holding temperature or
+the flower's vase life. `advancePostharvestNight` expires the lot at that fixed 7 days and writes
+down 60%. Separately, `advanceFlowerQuality` still runs on the graded id (the skip only exempts
+`processed_*` product ids), so the same lot has two independent expiry clocks.
+
+**Source.**
+- `src/farmbench/engine/postharvest.ts` (L200) — `POSTHARVEST_GRADED_SHELF_LIFE_DAYS = 7`.
+- `src/farmbench/engine/postharvest.ts#advancePostharvestNight` (L759).
+- `src/farmbench/engine/crop-quality.ts` — flower decay branch skips only `processed_*` (L1337-1350).
+
+**Fix.** Make the graded shelf life for flowers derive from the persisted flower vase life
+(`remainingVaseLifeDays`) and the holding tier (`cooler` vs `no_cooler`), and skip flower vase decay
+for a lot that has been graded if the shelf-life clock already owns expiry (or use one clock).
+
+**Proposed regression — positive.** Grade a `florist_a` lot with 7 vase days in a cooler: expect
+shelf life ≥ the vase-life curve, not a hard 7 days.
+**Proposed regression — negative.** Grade a `no_cooler` lot: expect it to expire faster than the
+cooler lot of the same grade, and only one write-down posting per lot.
+
+---
+
+## MF-09 — Low — `holdFlowers` never persists `holdingMode`
+
+**Finding.** `FlowerNightInput.holdingMode` exists, but no writer sets `storageQuality.holdingMode`;
+the decay path and the observation slice infer the mode from the linked structure. The persisted
+lot therefore has no record of whether it was deliberately held in ambient air.
+
+**Source.** `src/farmbench/tools/registry/storage.ts#holdFlowers` (L1871) writes
+`holdingTempC`/`holdingRhPct` and `storageStructureId`, not `holdingMode`;
+`src/farmbench/engine/flower-quality.ts#flowerDecayParameters` (L162) infers it.
+
+**Fix.** Write `holdingMode` in `holdFlowers` (and in the harvest stamp from MF-01/MF-02) so the
+persisted truth matches what the decay reader and the observation display.
+
+**Proposed regression — positive.** After `hold_flowers`, `lot.storageQuality.holdingMode ===
+'cooler'`; after the MF-01 ambient branch, `'no_cooler'`.
+**Proposed regression — negative.** A lot with no `holdingMode` must not silently default to cooler
+unless a linked serviceable structure proves it.
+
+---
+
+## MF-10 — Low — `supplierOrderFill` has no production caller
+
+**Finding.** `supplierOrderFill` is imported only by `tests/unit/engine/input-macro-stockout.test.ts`.
+`placeInputOrder` re-implements the same fill arithmetic inline, so the helper is dead code and the
+two can drift.
+
+**Source.** `src/farmbench/engine/input-market.ts#supplierOrderFill` (L144);
+`#placeInputOrder` (L595, inline fill at L692-745).
+
+**Fix.** Route `placeInputOrder` through `supplierOrderFill` (or delete the helper) so one authority
+prices a short fill.
+
+**Proposed regression — positive.** A stock-out order returns `PARTIAL_FILL` with the same fillable
+quantity from both the helper and the dispatcher.
+**Proposed regression — negative.** Zero-availability returns `STOCK_OUT` with no inventory and no
+cash move.
+
+---
+
+## MF-11 — Low — `get_storage_status` flower rows omit structure id, cooler gate and graded shelf life
+
+**Finding.** The flower rows in `get_storage_status` report grade/vase life/temp but not
+`storageStructureId`, not the cooler gate state, and not the 7-day graded shelf life. When a lot has
+`storageQuality`, its `enablingTool` is `'get_storage_status'` (the same tool) — a dead-end hint.
+
+**Source.** `src/farmbench/tools/registry/observability.ts#get_storage_status` (L342-375).
+
+**Fix.** Add `storageStructureId`, a cooler gate result, and (for `-GRADED` ids)
+`gradedShelfLifeDays` / remaining days; set enablingTool to `sell_direct` or
+`manage_storage action=hold_flowers` as appropriate.
+
+**Proposed regression — positive.** A held cooler lot reports `structureId` and `coolerGate.ok:
+true`; an unheld lot reports `coolerGate.ok: false` and `enablingTool: build_structure`.
+**Proposed regression — negative.** A lot with unknown storage state must not report a fabricated
+cooler.
+
+---
+
+## Resolved in current source (do not re-report)
+
+| Prior id | Status | Evidence |
+|---|---|---|
+| prior MI-04 (per-cut labour ledger line) | **Resolved** | `crop-completion.ts#applyFlowerHarvestCompletion` posts `labor`/`cash`; `labor.ts#postFlowerCutLabour` accrues the worker |
+| prior MI-06 (`flower_cull` admits cull) | **Resolved** | `markets.json` `flower_cull.accepted_grades = ["cull"]`; `direct-channels.ts#channelAcceptsGrade` |
+| AUD-03 (standing before pricing) | **Resolved** | `market-channels.ts#sell_direct` calls `buyerStandingBlock` before price derivation |
+| HI-04 (transplant crops) | **Resolved** | `transplants.ts#TRANSPLANT_CROPS` includes `cut_flowers`, `sunflower_flowers` |
+| AUD-02 (flower heat branch) | **Resolved** | `crop-zones.ts#floweringHeatGroup` → `FLOWERING_HEAT_RULES.cut_flowers/sunflower_flowers` |
+| High (zoned harvest bypass) | **Resolved** | `crop-zone-commit.ts` (L1425) calls `flowerCoolingGate` and queues |
+
+## Severity summary
+
+| Severity | Count | Ids |
+|---|---|---|
+| Critical | 1 | MF-01 |
+| High | 3 | MF-02, MF-03, MF-12 |
+| Medium | 5 | MF-04, MF-05, MF-06, MF-07, MF-08 |
+| Low | 3 | MF-09, MF-10, MF-11 |

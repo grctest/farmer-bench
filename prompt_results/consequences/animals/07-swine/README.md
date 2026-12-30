@@ -1,89 +1,96 @@
-# Consequence audit - swine
+# Consequence audit — swine
 
-Catalog species `swine` (aliases `swine_finish`, `pig`, `hog`) followed source-first from pen
-density, water and ration failure through pen-to-pen disease, manure and mortality to condemned
-or downgraded pigs, processing refusal and persistent herd state.
+Static, source-first consequence audit for `prompts/consequences/animals/07-swine.md`.
+Re-derived from the current tree on **2026-12-29**; no prior plan prose or historical report was
+treated as truth. Every prior report file in this folder was overwritten in place.
 
-## Scope
+## 1. Run identity
 
-- Enterprise: `swine` - confinement housing, feeds `cattle-grain`/`soy-meal`/`fodder-roots`/
-  `mineral-mix`, products `pork`, `piglet`, `manure`, purchase age 180 days, cap 100 head
-  (0-8 sows), per the committed catalog row
-  (`src/farmbench/catalog/data/animals/animals.json`).
-- Coupled systems audited only as they touch swine: pens/housing, stock water, manure facilities
-  (`facility_swine_finisher_small`, `_commercial`, `facility_swine_nursery_standard`), MMP
-  compliance, processors, live/cull buyers, ledger and NAV.
-- Aliases are label variants only. Herd ids in this report are `HerdState.id` values allocated
-  from persisted state (`allocateHerdId` / `herdIdHighWater`), never invented.
+| Field | Value |
+|---|---|
+| Seed | `1` (repeat seeds `2`, `3` — source-derived, not executed) |
+| Ruleset | `standard` (`realism_v1` only where its extra seams matter) |
+| Observability | `full` |
+| Livestock detail | `herd` (default; per-head SEIR/individual seams noted where relevant) |
+| Opening scenario | default standard opening (starter `MF-START-SWINE` facility + apiary) |
+| Perturbation | `baseline` |
+| Difficulty | `standard` |
+| Stance | `pragmatist` |
+| Horizon | `365` days; `730` days for persistent herd / carcass / disease state |
+| Runtime probe | **not executed** (no operator authorization; default is no re-probe) |
 
-## Run identity
+Evidence classes used below:
 
-| Field | Requested default | Source-resolved truth in this build |
-|---|---|---|
-| Seed | `1`; repeats `2` and `3` specified, not executed | Draws are seed-addressed per stream (`src/farmbench/core/rng.ts#uniform`); no runtime probe was authorized, so no seeded outcome is claimed |
-| Ruleset | `standard` | `realism_v1` only: `src/farmbench/engine/run-config.ts#resolveRunConfig` always resolves `rulesetId: 'realism_v1'`; `standard` is not a resolvable label in this build |
-| Opening scenario | canonical opening | `src/farmbench/engine/scenario.ts#buildStartingState`: one layer herd `H-001`; swine must be bought |
-| Observability | `full` | `full` is a supported observability tier |
-| Livestock detail | `herd` | `src/farmbench/engine/run-config.ts#resolveLivestockDetail` defaults to `individual`; `herd` is this audit's requested view of the same state |
-| Perturbation | `baseline` | `baseline` |
-| Difficulty | `standard` | `standard` |
-| Stance | `pragmatist` | Prompt stance only; not engine state |
-| Horizon | 365 days; 730 for persistent herd/carcass state | 4 phases/day; year rollover is `day 365 -> 1` with `yearIndex + 1` |
+- **source-verified** — read directly from current `src/`/`catalog/`/`lat.md` in this pass.
+- **committed-artifact** — a constant/table/schema present in the committed tree.
+- **runtime-probed** — none in this pass.
+- **historical** — prior reports/prompt text, used only as leads, never as proof.
 
-Runtime behavior was **not** re-probed. No probe was authorized, so no dispatcher call, test,
-lint, typecheck, `lat check`, full check or live provider was run.
+## 2. Overall verdict
 
-## Evidence classes
+**Partially functional** (source-verified only).
 
-- **source-verified** - read in current `src/farmbench/**` in this session.
-- **committed-artifact** - catalog JSON, `lat.md/` design docs, root README/CHANGELOG.
-- **runtime-probed** - none in this audit (not authorized).
-- **historical** - prior `prompt_results/` reports, used only as leads.
+- **Technical support: partially functional.** The swine herd is fully reachable through public
+  dispatchers (`buy_livestock`, `manage_livestock`, `husbandry_task`, `cull_livestock`,
+  `process_livestock`, `send_to_processing`, `sell_product`, `apply_manure`, `quarantine_herd`,
+  `manage_herd_work`, `get_herd_status`) and the main failure chains are stateful, progressive,
+  observable, recoverable and settled once. Three consequence seams are incomplete (unreachable
+  pen-manure zone spread; outlet weight-authority mismatch for an unweighed pen; no manure storage
+  capacity/overflow event) and two readout/alias seams are inconsistent. See
+  [findings-and-fixes.md](findings-and-fixes.md).
+- **Economic result: not re-probed.** No fixed-seed dispatcher run was executed; no cash/NAV
+  figures in this report are observed runtime results. All economics are source-derived.
 
-A helper, constant, notice or schema with no live caller is not counted as an implemented
-consequence; where a capability exists only as an uncalled helper it is reported as a gap.
+## 3. Catalogue identity (verified)
 
-## Overall verdict
+- Catalog id `swine` in `src/farmbench/catalog/data/animals/animals.json` (`units` "0-100 (0-8
+  sows)", `housing` confinement, feeds `cattle-grain`/`soy-meal`/`fodder-roots`/`mineral-mix`,
+  products `pork`/`piglet`/`manure`, `daily_feed_kg_per_head` 2.5, `daily_water_l_per_head` 8,
+  `daily_manure_kg_per_head` 1.5, `purchase_age_days` 180, `purchase_price_cents_per_head` 30000).
+- Manure facilities `facility_swine_finisher_small` (design 1000 head, 0.4 AU),
+  `facility_swine_finisher_commercial` (2400, 0.4), `facility_swine_nursery_standard` (3500, 0.1),
+  all `is_cfo: true`.
+- `ANIMAL_IDS` / `ClosedAnimalIdSchema` (`src/farmbench/catalog/schemas.ts`) contain `swine` only;
+  `pig`, `hog`, `swine_finish` are **engine aliases** in
+  `src/farmbench/engine/calibrated-livestock.ts#SPECIES_ID_ALIASES`, not catalog ids. See F-03.
+- Caps: `HERD_HOUSING_CAPS.swine = 100`, `HERD_CAPACITY_CAPS.swine = 100`, `MAX_SOW_HEAD = 8`.
+  `swine` maps to calibrated role `swine_finish` (120 d, FCR 3, 0.0003/day, 1.5 kg manure,
+  entry 25 kg, market 140 kg, cull `pork`); `swine_nursery` and `swine_sow` baselines exist but the
+  role derivation helper has no live caller (see F-07).
 
-**Partially functional.**
+## 4. Coverage summary
 
-### Technical support - partial
+| Gate | Result |
+|---|---|
+| 1 Triggerable and reachable | Partially — all upkeep/failure paths reachable except `penManureZoneSpread` (F-01) |
+| 2 Immediate and stateful | Pass — first effects mutate persisted `HerdState`/care/ration/manure/debt/disease |
+| 3 Progressive and bounded | Pass — clamps and bounds on density, ration, disease, mortality debt |
+| 4 Propagating | Partial — shared-water bounded to `paddockId`; confinement pen-to-pen spread only via premises proximity (F-06) |
+| 5 Persistent | Pass — health, care ages, ration stamps, disease, quarantine, withdrawal, manure, debt, grade history persist across day/year |
+| 6 Observable and actionable | Partial — `get_herd_status` bunk readout disagrees with tick (F-02); alias schema seam (F-03) |
+| 7 Recoverable at real cost | Pass — thinning/feed/water/ration/vet/cleanup/cull with once-per-day/phase guards |
+| 8 Valued and refused correctly | Partial — grade held at all outlets; `process_livestock` weight authority differs (F-04) |
+| 9 Settled and durable | Pass — ledger posts once; mortality/processing/sale book value reconciles |
+| 10 Repeatable and economical | Pass (source) — second herd cycle reachable; no harness fault in source; runtime not re-probed |
 
-Wired and source-verified: buy/feed/water/breed/sell/process/cull through the registry; the
-Night livestock tick with density, thermal, disease, mortality-debt and manure accrual; sow
-gestation and farrowing; creep and cold-wet assessments; the dedicated pork carcass grade at the
-processing outlets; the authoritative sale gate (standstill, quarantine, withdrawal, clinical
-sickness, deadstock, certificate); processor capacity and welfare floors; the manure
-application/MMP authorities; and the once-posted ledger settlement.
+## 5. Coverage caveats
 
-Broken or missing seams (details in `findings-and-fixes.md`): the first farrow with an unset
-creep zone kills a quarter of the whole herd, not a quarter of the litter (SW-01); manual birth
-tools reset the dam's age and open a nightly creep/cold-wet loss loop (SW-02); processed pork
-lots lose their carried welfare score at sale (SW-03); water `test` accepts caller nitrate and
-`treat` changes nothing (SW-04); `remove_manure` prices from caller `storageDays` (SW-05); the two
-live cull outlets disagree on welfare (SW-06); the hidden `processor_delivery` outlet accepts
-unweighed swine and leaks future slot capacity (SW-07); the sow/nursery role resolver has no
-caller (SW-08); manure overflow reaches no field, water or neighbour (SW-12); pen structure
-condition is inert (SW-13).
+- Source-only: every claim is **source-verified** unless marked otherwise; no runtime probe, no
+  tests/lint/typecheck/`lat check`/providers were run.
+- `advanceReproduction` (`livestock-growth.ts`) is confirmed advisory — no non-test caller; the
+  live breeding authority is `advanceHerdGestation` on the Night tick.
+- `penManureZoneSpread` → `applyPenManureZoneSpread` exists only behind a `manure_soil` work-order
+  effect that no public tool produces; the live swine manure-to-field path is `apply_manure`.
+- `livestockRoleForHerd` / `resolveLivestockRoleForHerd` / `housingCapForLivestockRole` have no
+  non-test callers; the current tick uses `HERD_HOUSING_CAPS[herd.speciesId] = 100` and
+  `calibratedFeedConversionRatio('swine') = 3`.
+- No manure storage capacity or overflow event exists: accrual is unbounded kg until removed, and
+  the audit does not infer a spill from accrual alone (F-08).
+- Dynamic herd ids are whatever `HerdState.id` values persist; no new ids or species were invented.
 
-### Economic support - partial; viability negative for buy-finish-sell
+## 6. Report contents
 
-Every outlet prices and settles through the ledger, but the catalog economics do not close for a
-buy-finish-sell cycle. Source-derived (provisional catalog values, cents): buy 100 swine at
-30,000/head = 3,000,000 plus 3-day starter feed; all exits are far below book - live/cull ~13,200
-(unweighed, 100 kg default x 165 c/kg x 0.8 condition) to ~19,300 (weighed 146 kg), processor pork
-~17,900/head (322 lb x 0.74 dressing x 75 c/lb, grade A), piglet 5,000/head. Processing or selling
-therefore realizes a large negative margin against the 30,000/head book value, and NAV falls by
-the difference. The enterprise is only defensible if the herd is treated as a capital asset that
-produces piglets/manure, and even then the current piglet and manure revenues do not cover the
-purchase price. This is a calibration finding, not a settlement failure: the ledger stays
-balanced.
-
-## Coverage caveats
-
-- No runtime evidence: seeded infection, death, grade and fine outcomes are not claimed as
-  observed, only as source-derived paths.
-- The natural-farrow creep bug and the manual-birth loop are derived from the exact call order in
-  `advanceHerdForTick`; a runtime probe with an authorized seed would be the confirming step.
-- Prior swine reports are historical leads; see `Resolved since prior audit` in
-  `findings-and-fixes.md`.
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md) … [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

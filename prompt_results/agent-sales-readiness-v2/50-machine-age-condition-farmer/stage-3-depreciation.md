@@ -1,41 +1,65 @@
-# Stage 3 - Depreciation
+# Stage 3 — Depreciation
 
-**Question:** `AUCTION_AGE_DEPRECIATION_PER_YEAR` - does age actually reduce realized price at settlement?
+## Scope
 
-**Status: works at auction; it is not the constant that governs the direct-sale outlet.**
+`AUCTION_AGE_DEPRECIATION_PER_YEAR`: does age actually reduce realised price at
+settlement?
 
-## What the docs promise
+## Verdict
 
-`lat.md/machinery-labor.md#Acquisition and auctions` says auction outcomes depend on `machineAgeYears` and that `auctionRealisedGrossCents` decides the sale. `lat.md/scoring.md#Single-authority valuation adjustments` notes the machinery NAV-versus-sale split is known and reported.
+**Age does reduce realised price, but not through the named constant.**
+`AUCTION_AGE_DEPRECIATION_PER_YEAR` is **dead**.
 
-## What the code does (live chain)
+- `AUCTION_AGE_DEPRECIATION_PER_YEAR = 0.04` is declared at
+  `src/farmbench/engine/machinery.ts#AUCTION_AGE_DEPRECIATION_PER_YEAR` and has
+  **zero live callers** anywhere in `src/farmbench` or `tests` (grep returns only
+  the declaration). Its siblings `AUCTION_HOURS_SCALE` and
+  `AUCTION_MIN_AGE_FACTOR` are likewise unused; a comment above them says they
+  were removed from the hammer.
+- The live age curve is a hard-coded `0.05` per year inside
+  `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents`
+  (`aging = Math.min(0.4, ageYears * 0.05)`), consumed through
+  `realisticResaleValueCents`.
 
-- `src/farmbench/engine/machinery.ts#AUCTION_AGE_DEPRECIATION_PER_YEAR = 0.04` (`machinery.ts:1835`), floored by `AUCTION_MIN_AGE_FACTOR = 0.4` (`machinery.ts:1837`).
-- `auctionRealisedGrossCents` (`machinery.ts:1954-2010`): `ageFactor = max(0.4, 1 - ageYears*0.04)` and the gross is `book * conditionFactor * hoursFactor * ageFactor * (1 + noisePct)`.
-- Settled by `src/farmbench/tools/registry/machinery-auction.ts#settle_machine_auction` line 214; previewed by `get_auction_quote` (`quotes.ts:559`) and the observation (`observe-views.ts:1509`); `auctionHammerWithReserve` (`machinery.ts:2033-2050`) adds the reserve gate.
-- The direct `sell_machine` outlet does **not** call this curve: it uses `machineSaleQuoteCents` -> `realisticResaleValueCents` -> `appraisalResaleCents`, whose aging term is `min(0.4, ageYears*0.05)` (`src/farmbench/engine/transaction-friction.ts:133-135`), plus a 25% used-sale haircut.
+Live settlement chains that use age:
+
+- `sell_machine` → `machineSaleQuoteCents(machine, state.clock)` →
+  `realisticResaleValueCents(..., clock)` → `machineAgeYearsAt` → `appraisalResaleCents`.
+- `auctionRealisedGrossCents` (`machinery.ts#auctionRealisedGrossCents`) passes
+  `ageYears = 0` when unstamped (deliberate, to avoid double-counting hours) and
+  otherwise `machineAgeYearsAt(..., {yearIndex, day})`.
 
 ## What works
 
-- Age is a real multiplier on the auction hammer, with a floor so a very old machine cannot go to zero from age alone. A 3-year machine loses 12% at auction.
-- The same derived gross gates the reserve (`auctionMeetsReserve`) and prices settlement, so the reserve cannot be compared to a different number than the hammer.
+- Age genuinely reduces a realised quote once a machine carries an acquisition
+  date (probe: 1,140,000c at age 0 vs 712,500c at age 3 for the same machine).
+- The age factor is capped at 0.4, so age can never zero a machine.
 
-## What is broken or missing for an AI agent
+## What is broken
 
-1. **The named constant is not the sale authority.** The primary direct-sale tool uses a different age curve (5%/yr, capped at 0.4) and a 25% haircut, so `AUCTION_AGE_DEPRECIATION_PER_YEAR` only describes the auction channel. An agent reading the docs cannot infer the direct-sale quote.
-2. **The observation preview understates the hammer for bought machines.** It passes `machineBookValueCents` instead of `fullConditionValueCents` and omits acquisition dates (`observe-views.ts:1507-1518`), so the displayed age factor can differ from settlement.
-3. **Age is zero for the first 364 days of a purchased machine's life** when an acquisition stamp exists, and hours-based otherwise; within one season the 4%/yr term barely moves. The mechanic is real but season-inert for new kit.
+- The published constant that the docs and prompt name does nothing; the real
+  curve is an undocumented magic number (`0.05`) in another module. Anyone
+  auditing or tuning depreciation at `AUCTION_AGE_DEPRECIATION_PER_YEAR` changes
+  nothing.
+- For almost every machine the age input is inert because no acquisition date is
+  stamped (see [stage-2-age-proxy.md](stage-2-age-proxy.md)); only `bulk_tank`
+  ages on the calendar.
 
 ## Fixes
 
-- Publish one age-depreciation table shared by auction and direct sale (or explicitly label the direct sale as a dealer-wholesale channel with its own curve) in `src/farmbench/engine/machinery.ts`.
-- Make the observation auction preview call the same `auctionHammerWithReserve` input builder as `get_auction_quote` (`src/farmbench/tools/registry/quotes.ts:558-574`).
-- Add a machinery valuation band to the calibration registry so the 4%/yr and 1,000 h/yr assumptions are measured rather than provisional.
+- Either delete `AUCTION_AGE_DEPRECIATION_PER_YEAR`, `AUCTION_HOURS_SCALE` and
+  `AUCTION_MIN_AGE_FACTOR` from `src/farmbench/engine/machinery.ts`, or make
+  `AUCTION_AGE_DEPRECIATION_PER_YEAR` the single constant imported by
+  `transaction-friction.ts#appraisalResaleCents`'s `aging` term and delete the
+  literal `0.05`.
+- Fix the age-stamp reachability in `buy_machine`/`scenario.ts` so the depreciation
+  path is live for the whole fleet.
 
 ## Evidence
 
 | Claim | Evidence |
 |---|---|
-| Age reduces hammer | source-verified: `machinery.ts:1987-1991` -> `machinery-auction.ts:214` |
-| Direct sale uses another curve | source-verified: `machinery.ts:1905-1910` -> `580-595`; `transaction-friction.ts:133-135` |
-| Preview basis differs | source-verified: `observe-views.ts:1507-1518` |
+| `AUCTION_AGE_DEPRECIATION_PER_YEAR` has zero callers | `source-verified` — grep over `src/farmbench`, `tests` |
+| Live age depreciation is `0.05`/yr in `appraisalResaleCents` | `source-verified` — `transaction-friction.ts` |
+| Age lowers a stamped quote | `runtime-probed` (pure helper, seed 1) |
+| Auction zeroes unstamped age | `source-verified` — `auctionRealisedGrossCents` |

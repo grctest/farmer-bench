@@ -1,0 +1,2 @@
+{"label":"livestock_direct_sale","code":"TRACEABILITY_INCOMPLETE","data":{"productId":"eggs","lotIds":["L-EGG1"],"enablingTool":"manage_livestock action:inspect"}}
+{"label":"note","remark":"direct_csa crop_ids excludes eggs, yet the sale was reached through the direct channel"}

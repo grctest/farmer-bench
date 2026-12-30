@@ -1,44 +1,45 @@
-# Stage 5 - Reporting
+# Stage 5 — Reporting
 
-Fixed config: seed `audit-npc-orchard-2026`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. No runtime probe; runtime behaviour is not re-probed.
+**Stage verdict: Partially functional** (source-verified; runtime not re-probed).
 
-Question: does `relativeNavRanking` place the competitor beside the farm without mixing it into the official leaderboard or revealing hidden reservations?
+Scope: `relativeNavRanking` places the competitor beside the farm without mixing it into the official leaderboard or revealing hidden reservations.
 
-## Evidence matrix
+## Evidence configuration
 
-| Gate | Evidence | Class | Verdict |
+- Seed (for any follow-up): `orchard-audit-2026`
+- Ruleset: `realism_v1`
+- Opening scenario: `createRun({ seed: 'orchard-audit-2026' })`, standard opening catalog
+- Horizon: 365 days / 1,460 ticks
+- Runtime probe: not run
+
+## Pass/fail gates
+
+| Gate | Requirement | Current evidence | Result |
 |---|---|---|---|
-| Exposed | `relativeNavRanking` (runner), `relativeNavEvidence` (validity), `publicCompetitorRows` (engine); tools `get_competitors`, `get_shared_market`, `get_elevator_slots` | source-verified | pass |
-| Reachable | `get_competitors` calls `relativeNavRanking(computeNav(state).total, arena)`; the web Neighbours desk renders `competitor-plan.ts#relativeNav`; `relativeNavEvidence` is exported for validity but has no production caller | source-verified | pass |
-| Executed | Rows include an explicit farm row (`isFarm: true`), sorted by NAV descending, ties sharing a rank | source-verified | pass |
-| Effective - unofficial | `buildLeaderboard` consumes only run result records; no competitor row enters it; web note "Relative NAV is context only, never part of the official score." | source-verified | pass |
-| Effective - beside the farm | Farm row uses `computeNav` (unadjusted); scored NAV applies the arena adjustment, so the two differ by 0.2% | source-verified | partial |
-| Observable | Rows carry rank, id, name, NAV and relative %; standing/band are dropped; the arena publishes no band | source-verified | partial |
-| Hidden reservations | No seed, RNG state or per-slot private reservation is published; competitor NAV/cash/standing are intentionally public | source-verified | pass |
-| Settled | Reporting is read-only; no ledger or NAV mutation | source-verified | pass |
+| Relative presentation | Farm and NPC rows appear together with rank and relative percentage | `relativeNavRanking` builds a farm row plus one copied row per NPC, sorts descending and assigns shared ranks on ties. `get_competitors` returns `relativeNavRows`. `source-verified` | Pass |
+| Official-board separation | No NPC row enters the official leaderboard | `buildLeaderboard` consumes only `RunResultRecord`s; `season/reports.ts#tagBoardRows` and `#joinBoardViews` enforce `official` / `neighbour` / `audit` separation and refuse mixed views. No code path feeds competitor rows into `buildLeaderboard`. `source-verified` | Pass |
+| Hidden-state disclosure | The competitor report does not expose hidden private reservations or secret seeds | `get_competitors` does not expose the arena seed or raw scheduled rows; it returns competitor rows, shared capacity, a read-only clearing projection, and relative rows. Shared elevator occupancy is intentionally published through `get_elevator_slots`, not the relative-NAV row. `source-verified` | Pass |
+| One NAV basis | Relative rows use the same arena occupancy-adjusted NAV as scoring and `get_nav_breakdown` | `relativeNavRanking` attempts the adjustment, but the live `competitorsTool` passes a `CompetitorArena` object with no `elevatorSlots`; `npcCapacityOccupancyRatio` therefore returns 0 and the adjustment is never applied. `source-verified` | Fail (NO-11) |
+| No double adjustment | Applying the relative-row adjustment cannot double-count the state score adjustment | `get_competitors` passes raw `computeNav(state).total`, not `navFor`, so a fixed path would avoid double adjustment if it receives elevator slots. The current path has the opposite defect: it applies none. `source-verified` | Partial |
 
-## Full trace
+## Complete trace
 
-| Step | Public surface | Catalog row | Handler / symbol | Engine mutation | Observation | Ledger / NAV effect | Evidence class |
+| Public tool / action | Catalog row | Handler | Engine mutation | Observation | Ledger / NAV effect | Exact source symbol(s) | Evidence class |
 |---|---|---|---|---|---|---|---|
-| Arena rows | `get_competitors` | all rows | `src/farmbench/tools/registry/advanced-systems.ts#competitorsTool` | none | `competitors: publicCompetitorRows(state.competitors)` | none | source-verified |
-| Relative NAV | `get_competitors` | all rows | `src/farmbench/runner/competitors.ts#relativeNavRanking` | none | `relativeNavRows` (`rank`, `navCents`, `relativeToFarmPct`, `isFarm`) | none | source-verified |
-| Validity evidence | (no live caller) | all rows | `src/farmbench/validity/competitors.ts#relativeNavEvidence` | none | `farmRank`, `beatingFarm`, `rows` | none | source-verified |
-| Web desk | Neighbours desk | all rows | `src/_astro/src/game/competitor-plan.ts#relativeNav` / `competitorRows` | none | unofficial table with "Band: not reported" when absent | none | source-verified |
-| Official board | season report / leaderboard | - | `src/farmbench/runner/results.ts#buildLeaderboard`, `src/farmbench/season/reports.ts#tagBoardRows` | none | `BoardSource 'official'` rows only; no producer for `'neighbour'` exists | none | source-verified |
+| `get_competitors` (relative rows) | `npc-orchard` plus the three other catalog rows | `competitorsTool` builds a runner `CompetitorArena`, calls `relativeNavRanking(computeNav(state).total, arena)` and returns `relativeNavRows` | Read-only | Rows show `rank`, `id`, `name`, `navCents`, `relativeToFarmPct`, `isFarm`; `npc-orchard` is represented separately from the farm | Intended: compare farm NAV with NPC NAV; actual: farm NAV is raw `computeNav` and misses the NPC occupancy write-down for this relative view (NO-11) | `src/farmbench/tools/registry/advanced-systems.ts#competitorsTool` (lines 3071-3175), `src/farmbench/runner/competitors.ts#relativeNavRanking` (lines 284-321), `src/farmbench/engine/competitor-arena.ts#npcCapacityNavAdjustmentForArena` (lines 48-57) | `source-verified` |
+| `get_nav_breakdown` | Same arena can supply occupancy | `get_nav_breakdown` calls `withNpcCapacityAdjustmentForState` for detailed and forced NAV | Read-only | Reports an explicit `npcCapacityAdjustmentCents` bucket when occupied | Adds the same occupancy penalty to the reported NAV (and the state score adds it at settlement) | `src/farmbench/tools/registry/observability.ts` lines 1613-1620, `src/farmbench/engine/scoring.ts#withNpcCapacityAdjustmentForState` (lines 1387-1395), `src/farmbench/engine/scoring.ts#scoreFarmRun` (lines 1434-1458) | `source-verified` |
+| Official season board | No NPC catalog row is admitted | `manifestsToResultRecords` → `buildLeaderboard` | None | Official rows are provider/model attempts only; `boards` are tagged `official` / `audit`, and `joinBoardViews` refuses mixed sources | No NPC NAV effect on official score or ranking | `src/farmbench/season/reports.ts#tagBoardRows` (lines 147-164), `#assertSingleBoardSource` (lines 171-181), `#joinBoardViews` (lines 188-205), `src/farmbench/runner/results.ts#buildLeaderboard` (line 1212 onward) | `source-verified` |
+| Validity view | No NPC row | `relativeNavEvidence` wraps `relativeNavRanking` for validation evidence | Read-only | Returns farm rank, count, beating competitors and rows | Does not mutate scores | `src/farmbench/validity/competitors.ts#relativeNavEvidence` (lines 33-50) | `source-verified` |
 
-## Source-derived arithmetic
+## Why the relative NAV is inconsistent
 
-- At open the farm NAV is 35,110,638c (committed artifact) while the four NPCs are 52M, 165M(±2%), 420M(±2%) and 780M(±2%) cents: every NPC, including the orchard at ~4.6-4.8x the farm, stands above the farm. The farm row is rank 5 of 5.
-- During the year the orchard compounds at 12..16 bps/day (+55% to +79%) while the committed scripted-year artifact records the farm falling from 35.1M to 7.6M-18.5M cents across seeds 1-3. The gap widens monotonically (NO-17).
-- A tie shares a rank: two rows with equal `navCents` get the earlier row's rank, which is the documented behaviour and is covered by committed tests (not run).
+`relativeNavRanking` contains:
 
-## Notes
+- `adjustedFarmNav = farmNavCents + npcCapacityNavAdjustmentForArena(arena, farmNavCents)`.
 
-- The official board is untouched by the arena: there is no code path that converts competitor rows into leaderboard entries. The `'neighbour'` member of `BoardSource` is a type with no producer, so "relative NAV beside the official board" is realised only inside `get_competitors` and the web desk, not as a tagged board view in the season report.
-- The farm NAV shown in the relative row is `computeNav(state).total`, i.e. without `npcCapacityNavAdjustmentCents`; the leaderboard uses `scoreFarmRun`, which includes it. A reader comparing the unofficial row to the official score sees a 0.2% discrepancy (NO-10).
-- `RelativeNavRow` publishes no standing or band even though `NpcCompetitorState` carries standing; the arena has no band field at all. The web desk's Band column therefore renders "not reported".
-- The `get_competitors` description says "no hidden NAV or sale price is exposed", while the payload publishes each competitor's exact `navCents` and `cashCents` by design (`publicCompetitorRows` is documented as public-safe). The wording is ambiguous rather than a state leak; no seed or private farm state is disclosed.
-- Tool reachability in the text prompt: `get_competitors` is not in `INFORMATION_DOMAIN_TOOL_NAMES` or `EXPANSION_TOOL_NAMES`, and the text prompt caps tool names at 200 of roughly 500 registered tool-name literals, so it can fall past the cut (native schemas remain complete). The exact rendered slice was not re-probed (NO-16). `get_elevator_slots` is kept visible by the elevator alerts' enabling tool.
+That adjustment is only nonzero when `arena.elevatorSlots` has capacity and bookings. The runner `CompetitorArena` interface (`src/farmbench/runner/competitors.ts:42-50`) has no `elevatorSlots` field, and `competitorsTool` constructs an arena from competitor rows only (`advanced-systems.ts:3079-3102`). As a result, `npcCapacityOccupancyRatio` sees `undefined` and returns 0. The relative row therefore displays the raw `computeNav(state).total`, while `navFor`, `get_nav_breakdown` and `scoreFarmRun` add an occupancy bucket. This is a reporting defect, not a proof that the official board is contaminated.
 
-**Verdict: Partially functional.** The competitor is correctly kept unofficial and beside the farm, and no hidden reservation is leaked; the farm NAV shown is not the scored NAV, the published band is absent, and no neighbour board view exists.
+## Result
+
+The relative view is correctly isolated from the official leaderboard and does not disclose the raw seed. It is **partially functional** because the one intended occupancy adjustment in the relative path is dead in the live handler, so the API can show two different NAVs for the same arena state (NO-11).
+

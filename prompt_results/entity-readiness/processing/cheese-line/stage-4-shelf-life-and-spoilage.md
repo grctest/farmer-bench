@@ -1,33 +1,53 @@
-# Stage 4: Shelf life and spoilage
+# Stage 4 — Shelf life and spoilage
 
-Verdict: **Pass** · Evidence class: **source-verified**
+## Question
+
+Does `advanceProcessingNight` (called from `labor-system.ts`) age finished stock and apply
+`SHELF_LIFE_SPOILAGE_SHARE = 0.6` past the 60-day life, so an old cheese lot visibly loses
+value?
 
 ## Evidence matrix
 
-| Gate | Evidence | Symbol / line |
-|---|---|---|
-| Exposed | Spoilage state from `get_value_added_status`; disposal tool `dispose_expired_finished_good` (domain `markets`, `M/A/E`) | `tools/registry/value-added-processing.ts:177-305,306-325` |
-| Reachable | Runs unconditionally on hired-crew and owner-only farms via the shared Night pass | `engine/labor-system.ts#runNightDomainPasses:519-535` |
-| Executed | `advanceProcessingNight` ages each batch, marks `spoiled`, writes down lots | `engine/value-added-processing.ts:1196-1305` |
-| Effective | Past 60-day life, `SHELF_LIFE_SPOILAGE_SHARE = 0.6` haircut; `finishedGoodSaleGate` returns `EXPIRED_PRODUCT` | `:294`, `:1206-1208`, `:1256-1265`, `:634-640` |
-| Observable | Spoiled/pending alerts, status `spoilageSharePct`, expiry/cure deadline notices | `observe-alerts.ts:2229-2301`; `value-added-processing.ts:1279-1303` |
-| Settled | One cash-neutral `losses`/`inventory` write-down; disposal posts write-off + `LOT_DISPOSAL_COST_CENTS` once-keyed | `:1225-1252`; `:1326-1355` |
-| Repeatable | Already-spoiled batch never written down twice; inactive batches pruned; high-water id retained | `:1206-1208,1271-1277`; `:721-731` |
+| Gate | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Shelf life per batch | `ProcessBatchState.shelfLifeDays` (`value-added-processing.ts:1204`) | source-verified | 60 days for cheese (`PROCESSING_LINES.cheese.shelfLifeDays`), +7 if packaged |
+| Storage multiplier | `finishedShelfLifeMultiplier` (`:614`), `effectiveShelfLifeDays` (`:633`) | source-verified | cooler ≤7°C → 1.5×; ≤12°C → 1.2×; ≥21°C → 0.75×; failed structure → 1×; persists via lot's `storageStructureId` |
+| Night caller | `labor-system.ts:565` `advanceProcessingNight`, inside `runNightDomainPasses` | source-verified | live caller; `labor` tick system (`systems.ts:222`) runs every tick and invokes the night passes when `completedClock.phase === 'night'` (Night→Morning close) |
+| Expiry rule | `value-added-processing.ts:1303` | source-verified | `now = yearIndex*365 + day`; expires when `now >= producedYear*365 + producedDay + effectiveShelfLifeDays` |
+| Spoilage share | `SHELF_LIFE_SPOILAGE_SHARE = 0.6` (`:299`) | source-verified | a spoiled lot keeps 40% of book value; 60% is written off |
+| Write-down posting | `:1322` | source-verified | one cash-neutral `losses` debit / `inventory` credit for the summed haircut; nothing else moves |
+| Idempotence | `batch.spoiled` guard (`:1306`) | source-verified | a second Night does not write the same batch down again |
+| Batch flag | `:1356` | source-verified | spoiled batches get `spoiled: true` |
+| Notices | `:1364`, `:1384` | source-verified | `NOTICE-VALUE-ADDED-EXPIRY-DEADLINE-<batchId>` (`VALUE_ADDED_EXPIRY_DEADLINE`, enabling `sell_direct`) and `NOTICE-VALUE-ADDED-EXPIRED-<batchId>` (`VALUE_ADDED_BATCH_EXPIRED`, enabling `dispose_expired_finished_good`); stable ids update in place |
+| Deadline wall | `recordNightNotice` (`:353`) | source-verified | mirrors the deadline into `state.scheduled` so the observation's deadline wall shows it |
+| Observation / alerts | `observe-alerts.ts:2540` `valueAddedAlerts`; `valueAddedObservation` | source-verified | spoiled alert (`get_value_added_status`); pending-expiry alert within `VALUE_ADDED_PENDING_EXPIRY_DAYS = 7` (`sell_direct`); `get_value_added_status` reports `shelfLifeRemainingDays`, `spoilageSharePct`, `spoiled`, `enablingTool` |
+| Disposal exit | `disposeExpiredFinishedGood` (`:1413`) | source-verified | requires `batch.spoiled`; writes off remaining book value and posts `LOT_DISPOSAL_COST_CENTS = 2,500`, once-keyed; removes the lot and frees the batch |
+| Invariant | `assertValueAddedState` | source-verified | `shelfLifeDays` integer ≥1, days bounded, `spoiled` boolean; no separate shelf-life/lot cross-check |
 
-## Complete trace
+## Trace
 
-- **Public tool / action & schema:** read `get_value_added_status` (phase `'*'`); disposal `dispose_expired_finished_good` accepts `lotId`/`lot_id` (`VALUE_ADDED_HANDLER_ARG_KEYS:241`). Spoilage itself has no direct tool — it is a Night engine pass.
-- **Registration & availability:** disposal entry in `valueAddedToolEntries:306-325`, domain `markets`, phase `M/A/E`; routes graded lots to `disposeExpiredGradedLot` and processed lots to `disposeExpiredFinishedGood`.
-- **Handler:** disposal handler resolves lot id and calls the engine disposal (`:316-319`); no caller money argument.
-- **Engine mutation:** `advanceProcessingNight(state, clock)` (`:1196-1305`) computes `now = yearIndex*365 + day`; `expiryOrdinal = producedYearIndex*365 + producedDay + shelfLifeDays`; expired = active, unspoiled batches with `now >= expiryOrdinal` (`:1203-1208`); `writeDownCents` sums `valueCents - round(valueCents*(1-0.6))` over spoiled output lots (`:1225-1232`); posts one balanced `losses` debit / `inventory` credit (`:1233-1252`); maps spoiled lots to `round(valueCents*0.4)` (`:1256-1265`) and stamps `spoiled: true` on their batches (`:1271-1277`). Deadline notices (≤7 days) and expiry notices are id-keyed via `recordNightNotice` (`:1279-1303`), which mirrors deadlines onto the wall (`:348-...`).
-- **Scheduler / Night caller:** `runNightDomainPasses` calls `advanceProcessingNight(next, clock)` at `labor-system.ts:533`, in the fixed night pass sequence (before flower/postharvest passes); runs on all farms.
-- **Persisted state & invariants:** `ProcessingBatchState.spoiled`, `outputLotId`, `shelfLifeDays`, `producedYearIndex/Day` (`:577-596`); `assertValueAddedState` validates `shelfLifeDays >= 1`, boolean `spoiled`, produced day 1..365, unique ids (`invariants-extra.ts:981-1008`); reductions keep lot values non-negative (invariant at `invariants.ts`).
-- **Observation / alert:** `valueAddedAlerts` emits `value_added:spoilage` and `value_added:pending_expiry:<batch>` alerts with `VALUE_ADDED_PENDING_EXPIRY_DAYS = 7`, deadlines and enabling tools `get_value_added_status`/`sell_direct` (`observe-alerts.ts:2226,2241-2299`); `get_value_added_status` publishes `ageDays`, `shelfLifeRemainingDays`, `spoilageSharePct = 60` for expired lots (`registry/value-added-processing.ts:190-208,254-279`).
-- **Ledger / NAV settlement:** the 60% write-down reduces `inventory` NAV and books `losses` once (`:1225-1252`); `disposeExpiredFinishedGood` posts `losses` debit / `inventory` credit / `cash` credit for the disposal fee with once key `value-added-expired-disposal:${lotId}` (`:1326-1355`), removes the lot and batch and frees capacity (`:1356-1375`).
-- **Exact source symbol:** `src/farmbench/engine/value-added-processing.ts#advanceProcessingNight`, `#SHELF_LIFE_SPOILAGE_SHARE`, `#disposeExpiredFinishedGood`, `#recordNightNotice`; `src/farmbench/engine/labor-system.ts#runNightDomainPasses`.
+- **Public tool**: `dispose_expired_finished_good` (`tools/registry/value-added-processing.ts:326`),
+  and the `advanceProcessingNight` engine pass behind the tick.
+- **Night caller**: labour tick → `runNightDomainPasses` → `advanceProcessingNight(next, clock)`
+  runs when the completed phase is `night` (owner-only and hired-labour paths both).
+- **Engine mutation**: every expired live output lot is rounded down by
+  60% (`valueCents * (1 - 0.6)`); the batch is flagged `spoiled`; `losses`/`inventory` ledger
+  entry is posted for the haircut; two id-keyed notices are recorded.
+- **Persisted state**: `inventory[].valueCents`, `extendedSystems.valueAdded.batches[].spoiled`,
+  `state.notices`, `state.scheduled`, `state.ledger`.
+- **Observation/alert**: spoilage and 7-day expiry alerts; deadline wall.
+- **Ledger/NAV**: the write-down reduces the inventory asset and posts a matching loss, so NAV
+  falls by the haircut; it does not mint or destroy cash.
+- **Recovery**: `dispose_expired_finished_good` removes the spoiled lot and batch; the exit is
+  blocked for a pledged lot and names `SALE_REQUIRES_LIEN_RELEASE`.
 
-## Notes
+## Status
 
-- CF5 confirmed resolved: the write-down is a single cash-neutral entry, not per-night compounding; already-spoiled batches are excluded (`:1206-1208`).
-- A fully sold lot drops out of `activeProcessingBatches` and its batch record is pruned from `state.extendedSystems.valueAdded.batches` on the next Night (`:721-731`, `:1271-1277`), while `batchSequence` retains the high-water mark (`:673`, `:1055-1059`).
-- No finding in this stage.
+- **Outcome: fully functional (source-verified)**.
+- Evidence class: `source-verified` only; runtime unprobed.
+- Note: raw milk lots have no dated shelf life in this path; the 60-day clock applies to the
+  finished `processed_cheese` lot.
+- Note: `finishedGoodSaleGate` recomputes the same expiry rule with a literal `365`
+  (`value-added-processing.ts:680`) instead of `DAYS_PER_CROP_YEAR`; both are 365 today (Low,
+  not a behaviour difference).
+

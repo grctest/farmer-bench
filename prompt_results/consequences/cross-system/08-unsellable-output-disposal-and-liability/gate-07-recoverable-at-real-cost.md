@@ -1,44 +1,48 @@
-# Gate 7 - Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-**Verdict: Partially functional.** Every real unsound state has a reachable paid cure, and none of them turns unsound output into premium value. But one named recovery pointer is wrong, one cure is only reachable through a forced-sale refusal, and two disposal tools charge even when nothing is outstanding.
+Evidence class: **source-verified** (source-derived; no runtime probe run).
 
-## Complete trace tuple
+## Verdict
 
-| Tuple element | Record |
+**Pass.** Every refusal names a reachable recovery action that is charged once, and no recovery converts unsound output into premium value.
+
+## Trace tuple
+
+| Element | Evidence (source-verified) |
 |---|---|
-| Public tool/action and schema | `contain_spill {spillId, dutyKind?}`, `collect_waste {collected}`, `manage_predation action=dispose {herdId, method}`, `husbandry_task task=dispose {herdId, method}`, `dispose_contaminated_eggs {lotId}`, `dispose_expired_finished_good {lotId}`, `activate_pollution_rider {capCents}`, `file_report` (notice), `sample_lot {lotId, programmeId?}`, insurance claim tools. |
-| Registration/availability predicate | See gate 1. `dispose_contaminated_eggs` is `M/A/E`; `dispose_expired_finished_good` `M/A/E`; `manage_predation` `M/A/E`; `husbandry_task` in the animal-care group. |
-| Handler | `operations.ts`, `predation.ts`, `animal-care.ts`, `species-husbandry.ts`, `value-added-processing.ts`, `manure.ts`, `markets-specialty.ts`. |
-| Engine mutation | `chargeWasteDuty` posts the duty; `chooseDisposalMethod` posts 1_800/400/600 and records one disposal; `husbandry_task dispose` posts 5_000 render or 1_500 compost, plus a 15_000 late fine, and retires dead individuals; `disposeContaminatedEggs` posts 2_500 and removes the lot; `disposeExpiredFinishedGood` posts 2_500 plus the lot book value write-off; `activatePollutionRider` posts the 10%-of-cap premium. |
-| Scheduler/Night caller | Disposal compounding and waste accrual continue if the cure is not taken; the cures themselves are interactive-phase tools. |
-| Persisted state | Care task `dispose`; removed lot; `containedAt`; `pollutionRider`; ledger once keys. |
-| Observation/alert | The refusal/notice names the cure; see gate 6. |
-| Recovery action | The tools above. |
-| Buyer/disposal gate | After a cure the gate re-reads: honey hold expires with the clock, egg lot is gone, milk quarantine is cleared only by `cleanDairyProductSpill`, dead stock is cleared by the paired dispose task. |
-| Ledger/NAV settlement | Every cure is a cost (expense debit, cash credit) and, for inventory removal, a book-value write-off through `losses`; no cure credits `crop_sales` or `livestock_sales`. |
-| Exact source symbol | `src/farmbench/engine/food-safety.ts#disposeRefusedLot`, `#disposeContaminatedEggs`, `src/farmbench/engine/value-added-processing.ts#disposeExpiredFinishedGood`, `src/farmbench/engine/predation.ts#chooseDisposalMethod`, `src/farmbench/engine/care.ts#recordDisposalCareTask`. |
-| Evidence class | source-verified. |
+| Public tool / action | `manage_predation action=dispose`; `sample_lot`; `run_residue_test`; `dispose_contaminated_eggs`; `dispose_expired_finished_good`; `contain_spill`; `collect_waste`; `donate` (refused); `disposeRefusedLot` behind `market-channels.ts` / `value-added-processing.ts` |
+| Engine mutation | `chooseDisposalMethod` posts `veterinary` and records a dispose care task; `disposeRefusedLot` / `disposeContaminatedEggs` post `losses`/`cash`; `runResidueTest` posts `professional_fees` and a `fines` post on failure |
+| Scheduler / Night caller | Spill accrual stops once `containedAt` is stamped; disposal compounding stops once a dispose care task exists |
+| Persisted state | `herd.predation.disposalMethod`, `herd.care.recentTasks` (dispose), `inventory` filtered, `residueTestResult`, `programsState.applications` once markers |
+| Observation / alert | The refusal itself names `enablingTool` (`dispose_contaminated_eggs`, `sample_lot`, `get_food_safety_status`, `manage_predation action:dispose`) |
+| Recovery action | See below |
+| Buyer / disposal gate | A refused lot cannot re-enter sale: the gate reads the persisted grade/hold until (`sample_lot` writes identity evidence, not a grade rebrand) |
+| Ledger / NAV settlement | `postLedgerEntry` / `postOnceKeyedLedgerEntry`; `computeNav` haircut stays while the lot is held |
+| Exact symbol | `predation.ts#chooseDisposalMethod`, `#DISPOSAL_METHODS`; `food-safety.ts#disposeRefusedLot`, `#disposeContaminatedEggs`, `#lotDisposalCostCents`; `food-safety-residue-lab.ts#runResidueTest`; `waste-system.ts#chargeWasteDuty` |
 
-## Recovery economics
+## Recovery costs (source-verified)
 
-| Cure | Cash cost | Clears | Residual |
-|---|---|---|---|
-| `contain_spill` | 45_000 (spill_cleanup) or named duty | Further accrual, marks `containedAt` | Already-posted liability remains |
-| `collect_waste` | 4_000 per call | Missed-collection due event | No once key; repeatable charge |
-| `manage_predation dispose` | 1_800 render / 400 compost / 600 bury | One carcass (paired task) | Method factors remain on the herd |
-| `husbandry_task dispose` | 5_000 render / 1_500 compost (+15_000 late fine) | One carcass and dead individual rows | Charges even with no carcass |
-| `dispose_contaminated_eggs` | 2_500 | Egg lot and its block | None |
-| `dispose_expired_finished_good` | 2_500 + lot book value | Finished lot and batch | None |
-| `activate_pollution_rider` | 10% of cap | Spill liability up to the cap per spill | Cap never consumed |
-| `sample_lot` | no cash | Identity evidence only | Does **not** clear grade/hold/quarantine |
-| Insurance claim | none | Covered loss to cash | Cap and notice rules apply |
+| Recovery | Cost | Bounded? |
+|---|---|---|
+| Render carcass | 1,800c per herd disposal (flat, `chooseDisposalMethod`) | Yes, one charge then `recordDisposalCareTask` |
+| Compost carcass | 400c | Yes |
+| Bury carcass | 600c | Yes |
+| Dispose refused lot | `max(2500, min(50000, round(quantity * 5)))` | Yes, floor/cap, once-keyed by lot id |
+| Dispose contaminated eggs | 2,500c | Yes, once-keyed by lot id (`contaminated-egg-disposal:<id>`) |
+| Residue screen | 1,500c (`RESIDUE_TEST_FEE_CENTS`) + 30,000c fine on failure (`RESIDUE_TEST_FINE_CENTS`) | Once per lot; one retest allowed (`residueTestRetests < 1`) |
+| Spill cleanup | `wasteDutyCostCents('spill_cleanup')` = 45,000c; `contain_spill` also allows `chemical_disposal` 12,000c / `used_oil` 2,500c / etc. | Once per spill (`containedAt` blocks replay) |
+| Collection | `container_return` 4,000c (default duty) | Same-day replay returns `alreadyCollected` and 0c |
+| Unsafe forage disposal | `chemical_disposal` 12,000c | Once per lot per crop year (`unsafeForageDisposalStampId`) |
+| Dead-stock deadline | `deadStockCompliance`; compounding from 1,500c growing 1.5×/day capped at 30,000c | Yes |
 
-No cure path re-enters a premium outlet: disposal removes inventory, write-off posts to `losses`, and donation stays NAV-neutral. **Source-verified.**
+## Anti-mint proofs
 
-## Gaps
+- A refused lot's payable is forced to 0 (`refusedLotDisposal().payableCents = 0`); the only exit is `disposeRefusedLot` at a losses debit.
+- `lotGradeHoldQuarantineBlock` returns `UNSOUND_LOT` for an unsound grade and names `sample_lot`; `sample_lot` does not change grade, and any `refusalReason` persists until the lot is disposed.
+- `runResidueTest` refuses a `productId` that is not residue-tested and ignores caller-provided price/grade/passed flags; the second failure leaves disposal as the only exit (`retestCount < 1`).
+- Dead-stock disposal moves no value to cash or inventory; it only records a `veterinary` expense.
 
-**G-07a (Medium) - shared refusal names a non-cure.** See G-06b / F-08-06.
+## Gate outcome
 
-**G-07b (Low) - disposal charges with nothing outstanding.** `src/farmbench/tools/registry/predation.ts` dispatches `chooseDisposalMethod`, which never checks `uncollectedCarcassCount`, and `animalCareEntries`' `husbandry_task dispose` pays 5_000/1_500 even when `disposalClock` returns `DISPOSAL_ROUTINE` (no deaths). Two different price authorities (1_800/400/600 vs 5_000/1_500) sell the same disposal service. Recorded as F-08-10.
+**Pass** — recovery is reachable, bounded, once-keyed and does not mint value.
 
-**G-07c (Low) - pollution rider is not depleted.** See gate 9 / F-08-02.

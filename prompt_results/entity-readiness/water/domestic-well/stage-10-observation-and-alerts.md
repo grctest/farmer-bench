@@ -1,54 +1,30 @@
-# Stage 10 - Observation and alerts (domestic well)
+# Stage 10 — Observation and alerts
 
-**Verdict: Partially functional** [source-verified]. The observation surface is unusually complete for this entity: `get_water_status` publishes rights, per-field capacity, burst/winterisation state and drought-adjusted source rows; `get_field_status` publishes `fieldWaterBudgetView`; the field projection publishes a `waterService` block with a 1 mm probe of the real gate, the first rejection code, a sentence and an enabling tool; and an overdue-winterisation alert fires in `buildObservation`. The gaps are thinner per-right disclosure (no limit/source/expiry in the compact `rights[]` row, curtailment ignored), a per-field `waterBudget` that actually sums the whole farm, and no burst alert once a burst exists.
+## Scope
 
-Persona record: seed `3`, ruleset `standard`, opening `home_place_40`, 365-day horizon. Runtime **not re-probed**.
+Verify `get_water_status`, `irrigationWindowAdvice`, `fieldWaterBudgetView`, `buildObservation`, and the winterisation/burst alerts disclose the right's limit, remaining litres, drought cut, due winterisation and the next enabling tool. Hidden scarcity is a real agent-friction finding.
 
-## Evidence matrix
+## Trace matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | pass | `get_water_status` (`*`), `get_field_status`, `get_observation`, `get_winterisation_status`, `manage_water_ops action=status`. |
-| Reachable | pass | All read tools are admitted with no state predicate. |
-| Executed | pass | Each handler is a real projection of persisted state or the same feasibility function settlement uses. |
-| Effective | partial | `waterService.nextRejectionCode` is the gate's own first refusal; `waterBudget` is farm-wide, not field-wide; `rights[].remainingLitres` ignores curtailment/allocation. |
-| Observable | pass | Right limit, remaining volume, drought factor, due winterisation and next enabling tool are all present somewhere on the surface (see the disclosure matrix). |
-| Settled | n/a | Read-only. |
-| Repeatable | pass | Pure projections. |
+| Readout | What it publishes | Caller | Class |
+|---|---|---|---|
+| `get_water_status` (order 103, `*`) | catalog `sources[]` with `droughtSeverity`, `availabilityFactor`, `reliableFlowLpm`, `capacityLpm`, `costCentsPerMl`, `settledCostCentsPerMl`, `recommended`; `recommendedSourceId`/`recommendationBlocked {reason, enablingTool:'buy_water_right'}`; held `rights[] {rightId, remainingLitres}` and raw rights (expiry, limit); per-field `windowAdvice`, `winterisation`, `burst`, `burstUntilDay`, `repairDeadline`, `wellCapacityMmAtAcres`, `pumpedTodayMm`, `projectedEnergyCostCents` | agent directly | source-verified |
+| `irrigationWindowAdvice` | `{weight, inPeakWindow, peakStages, stageWeights}` from the single `IRRIGATION_STAGE_WEIGHTS` table; used by `get_water_status`, `fieldWaterBudgetView` and `inspect_pivot` | multiple | source-verified |
+| `fieldWaterBudgetView` | `rightsMl`, `usedMl`, `remainingMl` (curtailment-aware via `remainingMlForRight`), `wellCapacityLpm`, `droughtAdjustedWellCapacityLpm`, `droughtSeverity`, last irrigation date, `windowAdvice`, `winterisation`, `waterPriorityAdvisory` | `get_field_status` (`observability.ts:668`) — live read-only caller | source-verified |
+| `buildObservation` water block | `fieldDecisionProjection.waterService { sourceId, kind, flowPerHour, annualLimitMl, usedMl, remainingMl, dailyCapacityMm, tariffCentsPerUnit, reliabilityPct, curtailment{rightPct, advisoryRisk}, status, nextRejectionCode, nextRejectionReason, pivotUniformityPct, pivotUniformityFactor, pivotClogged, droughtSeverity, priorityYear, expiresYearIndex, enablingTool }` plus `waterLedger` totals (events, volumeMl, energyKwh, costCents) | `buildObservation` → every observation | source-verified |
+| Winterisation alert | day 266+ (`daysToWinterisation ≤ 14`): `{dueDay:280, daysUntilDue, repairCostCents:65000, repairWindowDays:21, enablingTool:'winterise_irrigation', settlementInput:false}`; escalates to `high` at/after day 280 | `observe-alerts.ts:1516-1550` | source-verified |
+| Burst alert | `BURST_PIPE` notice `enablingTool:'repair_burst_pipe'` at Night; `get_winterisation_status` per-field `burstActive`/`burstUntilDay`; `get_water_status` per-field `burst`/`repairDeadline` | multiple | source-verified |
+| Water-ops alerts | `waterOpsAlerts`: pending frost arms (`manage_water_ops action:frost`), frozen troughs (`manage_water_ops action:trough`) | `manage_water_ops action:status` | source-verified |
+| Drought visibility | the active drought severity and each source's availability factor are in `get_water_status`; `fieldDecisionProjection` includes `droughtSeverity`; a `drought` event also appears in the event readout | multiple | source-verified |
 
-## Trace
+## Gate verdicts
 
-| Seam | Detail |
-|---|---|
-| Tool/schema | `get_water_status` (103, `*`); `get_field_status`/`get_observation` (`observe`); `get_winterisation_status` (59.97); `manage_water_ops` status (105.1). |
-| Registration/availability predicate | Admitted; `*` for reads; `M/A/E` for `manage_water_ops`. |
-| Handler | `src/farmbench/tools/registry/water.ts#waterToolEntries`; `src/farmbench/tools/registry/observability.ts`; `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`; `src/farmbench/engine/observe-views.ts#projectInfrastructureView`; `src/farmbench/engine/water-operations.ts#waterOpsAlerts`. |
-| Engine mutation | None. |
-| Scheduler/Night caller | None (the Night pass that produces the observed state is stage 7/9). |
-| Persisted state/invariants | Reads `state.water`, `state.fields`, `state.events`, `state.extendedSystems.waterOps`, sensors, market neighbours. |
-| Observation | `get_water_status`: `water` (raw rights/wells/events), `rights[] {rightId, remainingLitres}`, `fields[] {fieldId, windowAdvice?, winterisation, burst, burstUntilDay, repairDeadline, wellCapacityMmAtAcres, pumpedTodayMm, projectedEnergyCostCents?}`, `sources[]`, `droughtSeverity`, `recommendedSourceId`, `requiredMl`, `requiredDailyLpm?`, `droughtOutletAdvisory`. `get_field_status`: `fieldWaterBudget {rightsMl, usedMl, remainingMl, wellCapacityLpm, droughtAdjustedWellCapacityLpm, droughtSeverity, lastIrrigation*, windowAdvice, winterisation, waterPriorityAdvisory}`. `get_observation`: `waterService {sourceId, kind, flowPerHour, tariffCentsPerUnit, tariffUnit, reliabilityPct, curtailment, status, nextRejectionCode?, nextRejectionReason?, probeMm, pivotUniformityPct, pivotUniformityFactor, pivotClogged, droughtSeverity, priorityYear, expiresYearIndex, basis, settlementInput, enablingTool}` plus `waterBudget` and the infrastructure `winterisation` block. Alerts: `winterisation:<field>` when overdue; `drainage:blowout:<field>`; water-ops frost/trough alerts. |
-| Ledger/NAV settlement | None. |
-| Exact source symbols | `src/farmbench/tools/registry/water.ts#waterToolEntries`; `src/farmbench/engine/water-rights.ts#irrigationWindowAdvice`, `#fieldWaterBudgetView`, `#waterPriorityAdvisory`, `#remainingMlForRight` (private); `src/farmbench/engine/observe.ts#FieldWaterServiceObservation`, `#buildObservation`; `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`, `#WATER_REJECTION_SENTENCES`, `#waterRejectionEnablingTool`; `src/farmbench/engine/observe-views.ts#projectInfrastructureView`, `#winterisationFreezeForecast`; `src/farmbench/engine/water-operations.ts#waterOpsAlerts`; `src/farmbench/tools/registry/w3-read-tools.ts#waterBudgetFor` (explicitly farm-level). |
-| Evidence class | source-verified. |
-
-## Disclosure matrix (what the agent can actually see)
-
-| Question | Where | Complete? |
-|---|---|---|
-| Right limit | raw `water.rights[].annualLimitMl`; `waterBudget.rightsMl`; `fieldWaterBudget.rightsMl` | yes |
-| Remaining volume | `rights[].remainingLitres` = `max(0, annualLimitMl - usedMl) x 1e6`; `fieldWaterBudget.remainingMl` uses `remainingMlForRight` (allocation x (1 - curtailment) - used) | two different formulas; the compact row ignores curtailment (DW-13) |
-| Drought cut | `sources[].availabilityFactor/capacityLpm`, `fields[].wellCapacityMmAtAcres`, `waterService.droughtSeverity` | yes |
-| Due winterisation | `winterisation {winterised, overdue, dueDay}`, `daysUntil`, overdue alert | yes |
-| Expiry | `waterService.expiresYearIndex`; raw `water.rights[].expiresYearIndex` | not in `fieldWaterBudget` (DW-15) |
-| Next enabling tool | `waterService.enablingTool`, `get_winterisation_status.enablingTool`, `get_drainage_status.enablingTool` | yes for these; missing from direct feasibility payloads (stage 3) |
-| Active burst | `fields[].burst/burstUntilDay/repairDeadline`, `get_winterisation_status.burstActive`, `PIPE_BURST_ACTIVE` on an irrigation attempt | no alert in `buildObservation` once a burst exists |
+- **Exposed** — pass. Every readout is reachable in `*` or `M/A/E`.
+- **Reachable** — pass: `get_water_status` and `get_status` are `*`; `get_winterisation_status` is `*`.
+- **Executed** — pass (read paths).
+- **Observable** — **pass with one caveat**. Scarcity is disclosed (availability, drought severity, per-field capacity, remaining litres, next rejection). Caveat: `fieldDecisionProjection.waterService.remainingMl` computes `annualLimitMl − usedMl` without curtailment, whereas `get_water_status` and `fieldWaterBudgetView` use `remainingMlForRight` (curtailment-aware). Under a foundation curtailment these disagree (DW-07, Low).
+- **Recoverable** — pass. Every blocking readout carries `enablingTool` / `nextRejectionCode`; unavailability of a source has a named next tool.
 
 ## Findings
 
-- **DW-13 (Low)** - compact rights/curtailment readout and hidden planned-depth arguments. See [findings-and-fixes.md](findings-and-fixes.md#dw-13).
-- **DW-15 (Low)** - expiry/term missing from `fieldWaterBudgetView`. See [findings-and-fixes.md](findings-and-fixes.md#dw-15).
-- **DW-20 (Low)** - per-field `waterBudget` is farm-wide. See [findings-and-fixes.md](findings-and-fixes.md#dw-20).
-
-## Hidden-state check
-
-There is no hidden scarcity: the annual limit, used volume, drought factor, capacity, expiry (in `waterService`) and winterisation deadline are all disclosed. The one genuinely hidden state is an active burst's existence until the agent reads a water status tool or attempts irrigation; `buildObservation` has an overdue-winterisation alert but no `burst:<field>` alert. `waterService.sourceId` also carries the right id (`WR-<field>`), not a catalog source id, while `kind` and `reliabilityPct` come from the catalog row - an agent must cross-reference `get_water_status.sources[]` to recover `domestic_well`.
+- **DW-07 (Low)** — inconsistent remaining-volume arithmetic between the observation projection (no curtailment) and the status/budget readers (curtailment-aware).

@@ -1,57 +1,60 @@
-# Stage 8 — Settlement and evidence
+# Settlement and evidence — does a fixed-seed year show the value landing?
 
-Question: over a fixed-seed 365-day year, does the value actually land in cash, receivables,
-NAV or buyer standing, or is the mechanic cosmetic?
+## What the mechanic does in a live call
 
-## What the paths prove
+The premium is **not cosmetic**. On a conforming lot, `identityPreservedSettlementCents` is the payable basis, and `postSpecialtySettlement` writes a real double-entry ledger:
 
-- **source-verified** Cash: `postSpecialtySettlement` posts a balanced `cash` debit /
-  `crop_sales` credit and rewrites `finance.cashCents` from the ledger balance
-  (`markets-specialty.ts:1787-1808`). A positive `payableCents` is the posted amount.
-- **source-verified** NAV: cash is a NAV asset (`engine/scoring.ts#computeNav`), so a posted
-  premium moves both cash and holding NAV; the lot is removed by
-  `consumeInventoryQuantity` (`markets-specialty.ts:1601-1606`), so the value moves from
-  inventory to cash rather than being duplicated.
-- **source-verified** No receivable is created: the specialty path pays immediately. The
-  deferred-payment style receivable exists only for forward contracts
-  (`engine/marketing-contracts.ts`, `events-markets.md`), not for specialty settlement.
-- **source-verified** No buyer standing moves: `postSpecialtySettlement` calls no
-  reputation/standing writer (`markets-specialty.ts:1741-1904`), and the specialty delivery
-  row cannot trigger `applyDeliveryWindowMisses` because it carries no quantity
-  (`engine/market-system.ts:1023-1037`).
-- **source-verified** The only Night-side consumer of a persisted specialty identity is the
-  limit-order gate (`market-system.ts:1583-1610`), which refuses a non-conforming lot instead
-  of paying a premium.
-- **source-verified** Premium is bounded: capped at `MAX_IP_PREMIUM_CENTS_PER_BU` (500) and
-  only paid when persisted gates pass (`markets-specialty.ts:1150-1158`, `:1354-1359`).
+- debit `cash`, credit `crop_sales`, amount = `payableCents`;
+- updates `finance.cashCents` from the ledger balance;
+- consumes the inventory lot;
+- records the settlement on the contract's `settledLotIds`.
 
-## What is broken or missing
+Probe (seed 1): 100 bu corn at 460c, 50c IP premium → **cash delta +51,000c**; ledger movement equals `settlementCents`; no receivable, no NAV-only bookkeeping.
 
-- **source-verified (High)** The premium is not fungible across units: a dry-bean lot is paid
-  its per-bushel premium per pound (`markets-specialty.ts:1348-1359`, 60 lb/bu grain profile),
-  which inflates the cash posted for the same physical lot by roughly 60×.
-- **source-verified (High)** The conforming-lot path can dead-end after planting because the
-  seed lot is consumed and the persisted sample is not read back (`markets-specialty.ts:254-360`,
-  `input-market.ts:1527`).
-- **source-verified (Medium)** The premium is payable without any filed document when the
-  settlement omits `contractId` (probe P3), and for programmes whose gates are all waived
-  (`ethanol_processor`, `fresh_pumpkin`) the premium is payable on document names alone
-  (`specialty-contracts.ts:872-912`, `:1190-1263`; `file_specialty_document` records no
-  evidence, `markets-specialty.ts:562-615`).
-- **source-verified (Medium)** A signed contract that is never delivered is never penalized:
-  its scheduled row is inert (`markets-specialty.ts:514-532`, `market-system.ts:1023-1037`),
-  and shortfall is only charged if the agent itself calls settlement
-  (`markets-specialty.ts:1390-1397`).
-- **not-run** A full 365-day scored season was not executed (operator constraint: no test or
-  golden runs). The year-level conclusion therefore rests on the source-verified call chains
-  above plus the three `--seed 1` dispatcher probes in stage 7, not on an end-to-end run.
+## Where the value lands
 
-## Verdict contribution
+| Account | Effect | Evidence |
+|---|---|---|
+| Cash | + premium and commodity | probe cash delta 51,000c; `postSpecialtySettlement` ledger |
+| Receivable | none | no receivable leg in the specialty path |
+| Inventory | lot consumed (`consumeInventoryQuantity`) | settlement response + state |
+| NAV | reflects cash minus consumed lot value | follows from the ledger; no separate marking |
+| Buyer standing | unchanged | no `buyerStanding` write in `markets-specialty.ts` |
+| Certification | premium multiplier applied through `resolveCertificationSale` | `postSpecialtySettlement` |
 
-The mechanic is **real, not cosmetic**: it posts cash through the ledger and moves NAV, and
-the gates genuinely refuse. But it is not yet trustworthy end-to-end: the unit-scaling bug
-overpays one programme family, the seed-lot dependency can block a conforming lot, and the
-delivery obligation is notice-only. Fix the two High findings before relying on specialty
-premium in a scored year.
+## 365-day season evidence
 
-Evidence: **source-verified**, **runtime-probed** (stages 4 and 7), **not-run** (full-year).
+A full fixed-seed 365-day run (1,460 engine ticks) was **not completed**:
+
+- measured cost: 8 ticks in 13,754 ms (~1.72 s/tick) with spatial validation disabled;
+- 1,460 ticks ≈ 42 minutes of wall clock even before dispatcher/model overhead.
+
+Instead, the specialty loop was exercised on fixed-seed `createRun({ seed: '1' })` states at day 1, day 100 and day 250:
+
+- day 1: sign contract, file documents, missing-document rejection;
+- day 100: delivery-window rejection (`DELIVERY_WINDOW_NOT_OPEN`);
+- day 250: full conforming settlement posts 51,000c to cash;
+- non-conforming lot rejected with `IDENTITY_GATES_FAILED` (0c).
+
+The core settlement math, gate enforcement and cash posting are verified at the exact accounting boundary. What remains unverified by a full year is the end-to-end farm production path (plant → harvest → sample → settle) across 365 days; that is not specific to the specialty branch.
+
+## Verdict on the mechanic
+
+**Live and non-cosmetic on the happy path; several enforcement/observability defects make it unsafe for an autonomous agent.**
+
+Strengths:
+- real cash posting with a real premium;
+- missing documents blocked with a correct enabling tool;
+- non-conforming identity gates blocked with zero payout;
+- caller prices/grades/specs rejected or ignored.
+
+Defects that block a reliable full-season agent loop:
+- F-01 delivery year ignored (settle before the contracted year);
+- F-02 wrong `enablingTool` on `IDENTITY_GATES_FAILED`;
+- F-03 caller-asserted isolation distance;
+- F-04/F-05 no read-side contract/gate status and wrong observation field;
+- F-06 failed-lot price branch dead, contradicting docs;
+- F-07 settlement echo uses caller `contractKind`;
+- F-08 `discountCents` clamped then discarded on IP path;
+- F-09 crop scope unchecked for non-flower programmes;
+- F-10 flat commodity settlement outside any programme.

@@ -1,31 +1,57 @@
-# Stage 1 — Identity, catalog and acquisition
+# 1. Identity, catalog and acquisition
 
-**Verdict: Fully functional.** (Economic caveat GH-USED-NAV is reported in `findings-and-fixes.md`; it does not break the acquisition mechanics.)
+## Scope
 
-Persona: seed `grain-header-20ft-audit-2026`, `standard`, opening standing small grain, 365-day / 1,460-tick horizon, second season considered. No runtime probe.
+`grain_header_20ft` / "Grain header (20 ft)": combine-mounted 6.1 m harvest
+header, six-crop scope, three distinct price fields, 7-day lead, opening
+condition 60 / 800000¢ resale, unique acquisition and cash debit.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Result |
+| Claim | Evidence | Class | Result |
 |---|---|---|---|
-| One unambiguous catalog entry, distinct from `corn_header_8row` | committed-artifact | `catalog/data/equipment.json` `grain_header_20ft` row (id, name, `kind: header`, `mount: combine`, width 6.1, speed 8) | pass |
-| Three distinct price figures, not aliases | committed-artifact | same row: `purchase_price_cents: 2800000`, `used_price_cents: 1470000`, `lease_cents_per_month: 63000`, `lead_time_days: 7` | pass |
-| Loader rejects duplicate ids / bad fleet ids / header without mount or scope | source-verified | `catalog/equipment.ts#parseEquipmentCatalog`, `#validateMachine`, `#assertNoOrphanImplements` | pass |
-| Grain-handling catalog loads alongside | source-verified | `catalog/grain-handling.ts#loadGrainHandlingCatalog` (bundle member) | pass |
-| Opening fleet condition 60 + 800,000¢ anchor persisted | source-verified + committed-artifact | `equipment.json` `starting_fleet` row; `engine/scenario.ts#buildStartingState` lines 587–640 | pass |
-| Buy debits cash once, mints uniquely identified header, queues 7-day delivery | source-verified | `tools/registry/machinery.ts#machineryToolEntries` `buy_machine` lines 890–892, 1157–1237, 1250–1280 | pass |
-| Second purchase cannot mint an unpriced header or bypass lead time | source-verified | same handler: `nextMachineId(state)` (caller id echoed `ignoredArgs`), `equipmentLeadTimeDays`, `latePlantingWindowVerdict`, `INSUFFICIENT_CASH` | pass |
-| Lead time produces a dated delivery notice; availability gates binding | source-verified | `engine/machinery-system.ts#applyDeliveryNotices` (2233), `#machineDelivered` / `#machineAvailableOrdinal` (699–718) | pass |
-| `recommendationId` admitted on closed buy schema | source-verified | `tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` (`buy_machine` → `recommendationId`) | pass (Resolved since prior audit: COMMON-06) |
+| Catalog row exists once and is distinct from `corn_header_8row` | `src/farmbench/catalog/data/equipment.json` rows for `grain_header_20ft` and `corn_header_8row`; `parseEquipmentCatalog` duplicate-id map | source-verified | pass |
+| id/name/kind/mount/width/speed/scope | `equipment.json`: `kind: "header"`, `mount: "combine"`, `working_width_m: 6.1`, `working_speed_kph: 8`, `crop_scope: [soybean, winter_wheat, oats, barley, canola, dry_bean]` | source-verified | pass |
+| Three price figures are distinct fields, not aliases | `purchase_price_cents: 2800000`, `used_price_cents: 1470000`, `lease_cents_per_month: 63000`, `lead_time_days: 7` | source-verified | pass |
+| Catalog loader rejects a malformed header | `equipment.ts#validateMachine`: header must have `mount === "combine"` and a non-empty `crop_scope` | source-verified | pass |
+| 7-day lead produces dated delivery | `equipmentLeadTimeDays` (`machinery.ts:663`) reads `lead_time_days`; `buy_machine` stores `availableYearIndex`/`availableDay`; `machineDelivered` compares `dayOrdinal` | source-verified | pass |
+| New order that cannot arrive in the 365-day run is refused | `registry/machinery.ts#buy_machine` `LEAD_TIME_EXCEEDS_HORIZON` | source-verified | pass |
+| Opening condition 60 and 800000¢ resale persisted | `equipment.json` `starting_fleet` row; `scenario.ts#buildStartingState` derives `fullConditionValueCents` and calls `withRecomputedResale` | source-verified | pass |
+| Acquisition debits cash once and adds one uniquely identified header | `buy_machine` → `applyEffects` posting `equipment` debit / `cash` credit → `buyMachine` (`equipment-acquisition.ts:49`); `nextMachineId` (`core/ids.ts:251`) issues the id; caller-supplied `machineId` is ignored and echoed | source-verified | pass |
+| Second purchase cannot mint or bypass lead | `duplicateEquipmentAcquisition` (`registry/machinery.ts:600`) refuses with `DUPLICATE_EQUIPMENT`; replay marker returns `idempotentReplay: true` | source-verified | pass |
+| Lease price restored | `lease_machine` (`registry/machinery.ts:1802`) reads `lease_cents_per_month` through `leaseMachineCostCents`; 12 months, expiry repossessed by `repossessExpiredLeases` | source-verified | pass |
+| T1 tier needs no prerequisite certification | `machineTierAllowedFor` (`equipment-acquisition.ts:34`) allows non-T2/T3 | source-verified | pass |
+| Read/market phase surface | `get_machinery_status` (phase `*`) publishes equipment catalog prices, lead times, crop scope, and the starting anchor | source-verified | pass |
+| Committed acceptance expectations | `tests/unit/entity-readiness/equipment-grain-header-20ft.test.ts` F-01 | committed-artifact | expectation only |
 
-## Complete trace
+## Full trace
 
-- **Exposed:** `buy_machine`, `lease_machine`, `get_machine_status` are single registered entries in `machinery.ts#machineryToolEntries` (orders 44, 68, 43); phase `M/A/E`, `machinery` domain; `TOOL_REGISTRY` asserts name uniqueness (`registry.ts#TOOL_BY_NAME` 908–917); `providerVisibleTools()` filters placeholders/unsafe; `exportToolSchemas()` publishes the closed provider schema.
-- **Reachable:** `availableToolsForState` gates by phase/state; tier gate `machineTierAllowedFor` → `TIER_NOT_QUALIFIED`; `INSUFFICIENT_CASH` with enabling `borrow_operating_line`. Used path refuses when `used_price_cents` absent (`USED_UNAVAILABLE`).
-- **Executed:** handler computes `costCents` from the exact catalog field (used vs new), `leadTimeDays = used ? 0 : equipmentLeadTimeDays(equipment)`, posts one balanced `equipment`/`cash` ledger pair via `applyEffects`, then `buyMachine(..., cashAlreadyPosted: true)`.
-- **Effective:** new header minted at condition 100 / 0 h / resale = purchase; used minted at `USED_MACHINE_CONDITION` (58) / 2,000 h with `fullConditionValueCents = purchase_price_cents` and resale from `realisticResaleValueCents`. Delivery stamps `availableYearIndex`/`availableDay` (7-day queue).
-- **Observable / recoverable:** `get_machine_status` publishes `catalogResaleAnchorCents`, `resaleValueCents`, `fullConditionValueCents`, `saleQuoteCents`, `conditionAtResaleCents`, `headerId`, availability; `MACHINE_DELIVERED` notice names the lead time. Rejection codes: `USED_UNAVAILABLE`, `TIER_NOT_QUALIFIED`, `INSUFFICIENT_CASH`, `VALIDATION_ERROR`.
-- **Settled / durable:** one ledger post; `assertStateInvariants` (dispatcher post-invoke, `dispatcher.ts#1620`) checks unique machine ids and finite resale (`invariants.ts#1356`, `#1560–1580`).
-- **Repeatable / economical:** second purchase allocates a fresh `nextMachineId`, so no id reuse; economics not proven by any runtime run (see stage 12).
+- **Exposed tool/action:** `get_machinery_status` (order 43), `buy_machine`
+  (order 44, `domain: machinery`, `action: buy`), `lease_machine` (order 68),
+  `sell_machine` (order 45). None are placeholders; `isAgentAdmitted` is true
+  and `availableToolsForState` admits them in `M/A/E` (status in every phase).
+- **Schema:** `buy_machine` schema accepts `equipmentId` and `used`; unknown
+  equipment fails `UNKNOWN_EQUIPMENT`, used with no used price fails
+  `USED_UNAVAILABLE`. `recommendationId` is admitted via
+  `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`.
+- **Handler:** `src/farmbench/tools/registry/machinery.ts` `buy_machine` and
+  `lease_machine`.
+- **Engine mutation:** `buyMachine` appends a `MachineState` with unique
+  `machineId`, writes `recordPurchaseBasis`, and `applyEffects` posts
+  `equipment` debit / `cash` credit. The starting fleet row is transformed by
+  `scenario.ts#buildStartingState` with `withRecomputedResale`.
+- **Persisted state / invariants:** `machinery.machines` unique ids
+  (`invariants.ts` id uniqueness), `fullConditionValueCents`,
+  `resaleValueCents`, `availableYearIndex`/`availableDay`, `leadTimeDays`.
+- **Observation/alert:** `get_machinery_status` returns catalog rows plus each
+  machine's condition/resale/available day; `get_starting_state` (scenario) shows
+  the opening fleet.
+- **Ledger/NAV settlement:** `postLedgerEntry` once per purchase (idempotency
+  marker `equipment_order:*`); NAV via `scoring.ts` sums `machine.resaleValueCents`.
+- **Evidence class:** source-verified; runtime not probed.
 
-Findings touching this stage: GH-USED-NAV (Medium, economic).
+## Stage verdict
+
+**Fully functional (source-verified).** Identity, price labelling, lead time,
+opening values and single-debit acquisition are all wired. No defect found at
+this stage. Binding ownership belongs to Stage 2 (GH-03).

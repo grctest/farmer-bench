@@ -1,37 +1,92 @@
-# Hidden-pressure-threshold farmer — agent-readiness audit
+# Hidden-pressure-threshold farmer — agentic readiness audit
 
-**Lens:** hidden wildlife/pest pressure stays unpublished while noisy sightings and economic thresholds still drive real treatments.
+Lens: **hidden wildlife pressure stays unpublished while noisy sightings and
+economic thresholds still drive real treatments.**
 
-**Persona:** an AI agent playing one fixed-seed (`--seed 1`) 365-day season through the public tool surface only. No live model provider was invoked. Per operator constraint, **no tests, scripts, or dispatcher probes were run**; every finding below is derived from current source/docs via static file/symbol evidence with a live-caller chain. Runtime behavior was not re-probed.
+Prompt: `prompts/extra-prompts/information/16-hidden-pressure-threshold-farmer.md`
+Seed: `1` (fixed). Evidence classes: `source-verified`, `engine-probed`,
+`dispatcher-probed`. Re-probed 2026-12-29.
 
-**Verdict: NOT READY.** The mechanics are largely live: the `wildlife` RNG stream is isolated and seed-addressed, `wildlifePressure` is engine-only truth, `wildlifeObservation` is bounded noisy sightings that keep an all-zero draw at zero, `economicThresholdPressure` feeds both the install payback gate and the spray gate, and both `install_wildlife_control` and `spray_field` mutate state and post ledger entries. But the privacy contract fails in one decisive place: `get_wildlife_status` falls back to the **raw hidden `wildlifePressure` draw** when a sighting is stale and publishes economic figures invertible from it, while simultaneously reporting `observedPressure: null`. A second derived leak is the exact `fieldDamageFactor`, and the default install payback gate consumes hidden pressure when the sighting is stale, producing a refusal the agent cannot explain.
+## Overall verdict
 
-## Stage documents (section 3 of the prompt)
+**CONDITIONALLY READY — the hidden-pressure loop works end-to-end, but the
+hidden draw leaks out through the stale-sighting decision fallback.**
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Stream isolation | [01-stream-isolation.md](01-stream-isolation.md) | `wildlife` is a registered, seed/day/field-addressed stream; stateless draws. **Works.** |
-| 2 | Hidden pressure | [02-hidden-pressure.md](02-hidden-pressure.md) | `wildlifePressure` is engine truth with no direct tool return, but has a tool-layer fallback caller. **Partial.** |
-| 3 | Noisy sightings | [03-noisy-sightings.md](03-noisy-sightings.md) | `wildlifeObservation` is bounded and zero-preserving; only noisy values are published. **Works (minor gaps).** |
-| 4 | Economic threshold | [04-economic-threshold.md](04-economic-threshold.md) | `economicThresholdPressure` drives install payback, spray refusal and damage floor — but stale gating reads hidden truth. **Partial.** |
-| 5 | Treatment | [05-treatment.md](05-treatment.md) | `install_wildlife_control` and `spray_field` mutate state and charge the ledger. **Works.** |
-| 6 | Leak check | [06-leak-check.md](06-leak-check.md) | Raw draw never returned directly, but stale-price economics and damage factor leak derived hidden values. **Suspected seam confirmed.** |
-| 7 | Determinism | [07-determinism.md](07-determinism.md) | All draws seed/day/field/index addressed; `--seed 1` reproducible statically. **Works; not re-probed.** |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Treatment changes yield and cash; no committed wildlife counterfactual. **Partial.** |
+What works in the seed-1 runtime:
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked findings and exact file/symbol fixes.
+- `RNG_STREAMS` isolates `wildlife` (single entry, index 65/79); pressure and
+  sighting replay identically for seed 1 and diverge for seed 2 / other years /
+  other fields.
+- `wildlifePressure` is per-species, seasonal, host-crop gated and only applies
+  after a field carries the wildlife seam; `wildlifeFieldFactor` feeds
+  `fieldPestQuality` at settlement (`agronomy.ts:1777/2275`).
+- `wildlifeObservation` adds bounded noise (±0.25), keeps zero truth zero, and
+  fresh `scout_wildlife` / `get_wildlife_status` show noisy values only.
+- `economicThresholdPressure` drives both the wildlife install gate
+  (`wildlifeTreatmentDecision`) and the crop-pest spray gate
+  (`pestTreatmentDecision` → `sprayThresholdBlock`), plus the wildlife damage
+  floor.
+- `scout_wildlife` and `install_wildlife_control` mutate state and charge real
+  ledger postings; duplicates and below-threshold buys are refused; a control
+  measurably raises the damage factor (0.973 → 0.985 at day 110).
 
-## Evidence labels
+Defects recorded in [findings-and-fixes.md](findings-and-fixes.md):
 
-- **source-verified** — read in this checkout.
-- **committed-artifact** — committed doc/artifact (including other report trees, used as historical leads only).
-- **runtime-probed** — none (operator forbids tests/probes).
-- **historical** — CHANGELOG / lat.md past change.
+1. **High** — `get_wildlife_status` computes `recommendations` from the raw
+   hidden `wildlifePressure` draw when the sighting is stale (`probe-04`); the
+   published `netBenefitCentsPerAcre` is invertible to the hidden per-species
+   pressure.
+2. **High** — `install_wildlife_control` payback enforcement falls back to the
+   raw hidden draw with no fresh sighting, making the OK/refused code a
+   threshold oracle (`probe-04`, `probe-05`, `probe-08`).
+3. **Medium** — `fieldDamageFactor` / observation `fieldFactor` publish the
+   noiseless hidden-truth damage aggregate even when stale (`probe-07`).
+4. **Medium** — `get_scouting_history` never includes wildlife sightings
+   (`probe-07`).
+5. **Low** — `scout_wildlife` charges no owner hours and ignores
+   `noiseMultiplier` (`probe-03`); the threshold doubles as a hard damage floor
+   (`probe-05`); an `advisoryOnly` install creates the damage seam on an
+   unscouted field and the activation warning is shown only after the seam
+   (`probe-08`).
 
-## Docs read for intent (section 1)
+## Stage documents
 
-All non-test Markdown directly under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`) were treated as the design baseline; `plans/`, `core_plans/`, `future_plans/` and `deferred/` docs were not read. Emphasis: `lat.md/precision-agronomy.md#Pest pressure`, `#Vertebrate pests`, `#Seeded pressure`; `lat.md/design-decisions.md#Determinism first`; plus `lat.md/tools.md`, `tool-catalog.md`, `tool-plumbing.md`, `public-api.md`, `state-seams.md` and the root `README.md`.
+| Stage | Document | Verdict |
+|---|---|---|
+| 1. Stream isolation | [01-stream-isolation.md](01-stream-isolation.md) | Works — `wildlife` stream isolated, seed/year/field addressed |
+| 2. Hidden pressure | [02-hidden-pressure.md](02-hidden-pressure.md) | Works — seasonal, host-gated, seam-driven damage; threshold is a hard floor |
+| 3. Noisy sightings | [03-noisy-sightings.md](03-noisy-sightings.md) | Works — bounded ±0.25 noise, zero stays zero; history tool omits wildlife |
+| 4. Economic threshold | [04-economic-threshold.md](04-economic-threshold.md) | Works — live threshold gates install + spray booking + damage |
+| 5. Treatment | [05-treatment.md](05-treatment.md) | Works — cash, ledger, control state, duplicate/below-threshold guards |
+| 6. Leak check | [06-leak-check.md](06-leak-check.md) | **Fails** — stale status/install reads expose hidden draw; factor published |
+| 7. Determinism | [07-determinism.md](07-determinism.md) | Works — seed-1 replay identical; seed 2 diverges |
+| 8. Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Works in part — factor reaches quality path; no full-year harvest run |
 
-## Scope guardrails honoured
+## Supporting evidence
 
-Farmer home life, succession, beneficial insects, disease models and landlord complaints were only considered where hidden pressure directly changes them (sunflower bird-damage projection and the `crop_damage` complaint kind are noted as settlement consumers). No live provider, no tests, no source/config/doc edits.
+- [verification.md](verification.md) — source anchors, live-caller chains,
+  probe summary, and the 365-day limitation.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with
+  exact file/symbol-level fixes and regression scenarios.
+- `probes/` — fixed-seed (`--seed 1`) probes and recorded outputs:
+  - `probe-01-stream-isolation.seed1.{ts,out}`
+  - `probe-02-noise-hidden.seed1.{ts,out}`
+  - `probe-03-dispatcher-loop.seed1.{ts,out}`
+  - `probe-04-leak-stale.seed1.{ts,out}`
+  - `probe-05-threshold-settlement.seed1.{ts,out}`
+  - `probe-06-determinism.seed1.{ts,out}`
+  - `probe-07-observation-surface.seed1.{ts,out}`
+  - `probe-08-seam-activation.seed1.{ts,out}`
+
+## Re-run
+
+```sh
+bun prompt_results/agent-extra-readiness/information/hidden-pressure-threshold-farmer/probes/probe-01-stream-isolation.seed1.ts
+bun prompt_results/agent-extra-readiness/information/hidden-pressure-threshold-farmer/probes/probe-02-noise-hidden.seed1.ts
+bun prompt_results/agent-extra-readiness/information/hidden-pressure-threshold-farmer/probes/probe-03-dispatcher-loop.seed1.ts
+bun prompt_results/agent-extra-readiness/information/hidden-pressure-threshold-farmer/probes/probe-04-leak-stale.seed1.ts
+bun prompt_results/agent-extra-readiness/information/hidden-pressure-threshold-farmer/probes/probe-05-threshold-settlement.seed1.ts
+bun prompt_results/agent-extra-readiness/information/hidden-pressure-threshold-farmer/probes/probe-06-determinism.seed1.ts
+bun prompt_results/agent-extra-readiness/information/hidden-pressure-threshold-farmer/probes/probe-07-observation-surface.seed1.ts
+bun prompt_results/agent-extra-readiness/information/hidden-pressure-threshold-farmer/probes/probe-08-seam-activation.seed1.ts
+```

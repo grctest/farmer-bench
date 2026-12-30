@@ -1,47 +1,50 @@
-# Stage 3 - Best time to engage
+# Stage 3 — Best time to engage
 
-Fixed evidence parameters: seed `farmbench-audit-equipment-dealer-01`, ruleset `realism_v1` (difficulty `standard`, observability `full`), opening `buildStartingState`, horizon 365 days / 1,460 ticks. Source-only; runtime **not re-probed**. Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+**Stage verdict:** Partially functional (source-verified; not runtime-probed).
 
-## Scope
-
-The dealer read is free and same-day (0c, 0-day lag, 0.25 owner-hours), but a new machine takes 7-42 days to arrive. Can an agent see the lead time, request advice early enough, and is the advice's freshness enforced rather than assumed?
+The dealer read is free (0¢) and immediate (0-day lag), with a published 3-day
+freshness window (`ADVICE_FRESHNESS_DAYS = 3`). The tier lead time is visible
+before committing: `get_machinery_status` returns catalog `leadTimeDays` for
+every machine and per-owned-machine `delivered`/`availableDay`, and the
+`buy_machine` response returns `leadTimeDays` and `queuePosition`. Freshness is
+enforced, not assumed: `buy_machine` rejects a recommendation past its
+`expiresAt` with `STALE_ADVICE`, and `get_advice` rejects an expired retained
+read with `STALE_ADVICE`.
 
 ## Evidence matrix
 
-| Seam | Public tool/action and exact schema | Registration and availability predicate | Handler and engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV settlement | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Cheap, immediate advice | `get_advice { source:'equipment_dealer', topic:'equipment' }` | phase `*`, no gate | fee `costCents 0`; lag `advisedLagDays(0, ...)` stays 0; owner hours 0.25 charged | none | `adviceOwnerHoursToday` and wellbeing `workedHoursToday` | result publishes `costCents`, `ownerHours`, `observedAt` | no ledger entry for a 0c visit | `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES` (102-111), `src/farmbench/engine/info-subscriptions.ts#advisedLagDays` (194-208) | source-verified |
-| Freshness window | read id / read expiry | `ADVICE_FRESHNESS_DAYS = 3` | `expiresAt = addInfoDays(current, 3)` stored on the read | none | `adviceReads[].expiresAt`; bounded to 16 reads | `adviceAlerts` warns 2 days before expiry and names `get_advice`; the compact `info` view republishes expiry and age | none | `src/farmbench/tools/registry/info-advice.ts#ADVICE_FRESHNESS_DAYS` (71), `src/farmbench/engine/info-state.ts#adviceAlerts` (263-305), `#ADVICE_FRESHNESS_WARNING_DAYS` (263) | source-verified |
-| Freshness enforced at consumption | `buy_machine { recommendationId }` | machinery domain, phase `M/A/E` | `infoNotExpired(read.expiresAt, current)` else `STALE_ADVICE` with `enablingTool: 'get_advice'` | none | clock comparison on absolute days | specific rejection | no cash change | `src/farmbench/tools/registry/machinery.ts#buy_machine` (1012-1030) | source-verified (committed-artifact: ED-02 negative test) |
-| Stale read check | `get_advice { adviceReadId }` | phase `*` | `staleRead` returns `STALE_ADVICE` with the expired id and enabling tool before any charge | none | read record | specific rejection | none | `src/farmbench/tools/registry/info-advice.ts` (291-302), `src/farmbench/engine/info-state.ts#infoNotExpired` (337-345) | source-verified |
-| Lead time visible before ordering | `get_machinery_status` | phase `*` | publishes `equipmentCatalog[].leadTimeDays`, `purchasePriceCents`, `usedPriceCents`, `tier`, `capabilities` and each owned machine's `delivered`/`availableDay`/`availableYearIndex` | none | read-only | the agent sees the 7-42 day figure and any pending arrival | none | `src/farmbench/tools/registry/machinery.ts#get_machinery_status` (673-690, 712-718) | source-verified |
-| Order-time guards | `buy_machine` | phase `M/A/E` | computes `arrivalOrdinal = today + leadTimeDays` and refuses past day 365 (`LEAD_TIME_EXCEEDS_HORIZON`), a crop final-planting deadline (`LEAD_TIME_AFTER_PLANTING_WINDOW`) and a harvest lifting window (`OUTSIDE_LIFTING_WINDOW`) before cash moves | none | none | refusal carries `leadTimeDays`, `availableDay`, `enablingTool` and an alternative | no cash change | `src/farmbench/tools/registry/machinery.ts#buy_machine` (970-998), `#latePlantingWindowVerdict` (506-541), `#liftingWindowRefusal` (182-217) | source-verified (committed-artifact: ED-07 tests) |
-| Advice staging for lag | pending advice | only market topics and the paid weather service create a pending request (`pending = marketTopic ? ... : null`; `weatherPending` only for `paid_weather_service`) | equipment advice returns no `signalRef`/`dueAt`; `decisionUsable: false` is terminal for the equipment read | none | no pending equipment record | result labels `advisoryOnly: true` | none | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` (648-681, 744-745) | source-verified (EQD-08) |
+| Gate | Public tool/action and exact schema | Registration and availability predicate | Handler | Engine mutation / persisted state | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Free, immediate read | `get_advice` `source=equipment_dealer`, `topic=equipment` | Order 54; phase `*`; exact source | `visitCostCents = advisedVisitCostCents(...) = 0`; `lagDays = advisedLagDays(...) = 0`; no `PendingAdviceRequest` is staged for a market/equipment read | `AdviceRead.expiresAt = current + 3 days`; request key recorded; `adviceOwnerHoursToday` +0.25 | Response publishes `costCents: 0`, `publishedLagDays: 0`, `ownerHours: 0.25`, `freshnessDays: 3`, `expiresAt`, `decisionUsable: false` | No ledger posting when the fee is 0 | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`, `#ADVICE_FRESHNESS_DAYS`; `src/farmbench/engine/info-subscriptions.ts#advisedVisitCostCents`, `#advisedLagDays` | source-verified |
+| Lead time visible before commit | `get_machinery_status` (phase `*`) returns `equipmentCatalog[].leadTimeDays/purchasePriceCents/usedPriceCents`, per-machine `delivered`, `availableDay`, `leadTimeDays`; `buy_machine` returns `leadTimeDays`, `queuePosition`, `delivered` | `get_machinery_status` order 43; `buy_machine` order 44, phase `M/A/E` | `get_machinery_status` reads catalog; `buy_machine` reads `equipmentLeadTimeDays(equipment)` | Machine persists `leadTimeDays`, `orderedYearIndex/Day`, `availableYearIndex/Day` when > 0 | `get_machinery_status` and `buy_machine` responses; `MACHINE_DELIVERED` notice on the arrival Night tick | Purchase posts at order time (cash/loan), asset enters inventory immediately | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/engine/machinery.ts#equipmentLeadTimeDays`, `#machineDelivered` | source-verified |
+| Freshness enforced | `get_advice` with an expired `adviceReadId`/`read_id`; `buy_machine` with an expired `recommendationId` | Same tools | `staleRead` returns the expired read → `STALE_ADVICE`; `buy_machine` calls `infoNotExpired` → `STALE_ADVICE` with `enablingTool: 'get_advice'` | No mutation on the refusal | Specific rejection code and next enabling tool | No charge on the refusal | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`; `src/farmbench/engine/info-state.ts#infoNotExpired`; `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | source-verified |
+| Same-day dedupe | Repeated `get_advice` for the same source/topic on one crop-year day | Same tool | Request key `advice:<source>:<topic>:<yearIndex>:<day>` is persisted in `adviceRequestKeys`; a repeat returns `DUPLICATE_ADVICE_REQUEST` | No second read or owner-hour charge | Clear code with `requestKey` | No charge | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` | source-verified |
+| Recommendation read-back | The response carries `adviceReadId`; `buildObservation` `info.adviceReads` carries the id but not the recommendation | Same tools | `get_advice` with an active `adviceReadId` does not return the stored read (only stale reads short-circuit) | n/a | Agent must retain `recommendationId`/`recommendation` from the original response | n/a | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`; `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
 
-## Full trace
+## Trace
 
-1. Early in the year, the agent reads the dealer's terms from the observation (free, same-day, 0.25h, accuracy 0.65, bias 0.20, seller conflict).
-2. It calls `get_machinery_status` and sees each catalog machine's `leadTimeDays` (0 for yard/immediate rows, 7-42 for ordered rows) and any already-ordered machine's `availableDay`.
-3. It calls `get_advice(topic:'equipment')`, gets a persisted recommendation valid for 3 days, and can buy with `recommendationId` within that window.
-4. `buy_machine` re-checks the lead against the season horizon and crop windows, so an order that could not arrive in time is refused before cash moves. Ordering early is therefore the best practice the source supports: the advice is free and fresh, the lead is published, and late orders are refused rather than silently arriving next year.
-5. The 0-day lag means no delivered-signal wait exists for the equipment topic, but the read itself is labelled `decisionUsable: false`; its recommendation is nevertheless consumed within the freshness window (EQD-08).
+1. Before ordering, the agent calls `get_machinery_status` and reads
+   `equipmentCatalog[].leadTimeDays` (0–42 days), `purchasePriceCents`,
+   `usedPriceCents`, `sellerConflict`, and the per-machine `delivered` flag.
+2. It calls `get_advice(sourceId: 'equipment_dealer', topic: 'equipment')`:
+   free, immediate, 0.25 owner-hours, 3-day expiry, returning a persisted
+   `recommendation` with `enablingTool: 'buy_machine'`.
+3. `buy_machine` stamps `availableYearIndex/Day = today + leadTimeDays` (used:
+   immediate) and reports `queuePosition`. Because the recommended read expires
+   in 3 days, the agent must order within that window or re-read on a later day.
+4. The Night machinery pass emits `MACHINE_DELIVERED` on the arrival day and
+   `machineDelivered` gates binding from that day onward.
 
-## Gate verdicts
+## Defects touching this stage
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | **Pass** | All fields are on provider-visible tools. |
-| Reachable | **Pass** | Free read, no gate. |
-| Executed | **Pass (source-verified)** | Lag 0, hours charged, expiry stored. |
-| Effective | **Pass** | Freshness is enforced at both the stale-read check and the buy gate, not assumed. |
-| Observable/recoverable | **Pass** | Expiry alerts, stale codes and enabling tools are published. |
-| Settled/durable | **n/a** | No money for the 0c read. |
-| Repeatable/economical | **Pass (source-verified)** | One read per dealer/topic/day; re-read on a later day is allowed. |
+- **EQD-06 (Low):** the recommendation is not projected into `buildObservation`
+  and an active `adviceReadId` does not return it, so an agent that trimmed its
+  context cannot recover the recommendation without paying/re-blocking the same
+  day's dedupe.
+- **EQD-07 (Low, documentation):** the lead-time "by tier" summary is not an
+  exact tier table; the live values are per catalog row.
 
-## Findings touched
+## Evidence class
 
-- EQD-08 (Low): the equipment read is labelled provisional/non-decision-usable even though the recommendation is consumed.
+`source-verified` throughout. No runtime probe was performed.
 
-## Verdict
-
-**Pass** (source-verified). The cheap, fast read and the long lead time are both visible, and advice freshness is enforced at consumption. No runtime claim is made.

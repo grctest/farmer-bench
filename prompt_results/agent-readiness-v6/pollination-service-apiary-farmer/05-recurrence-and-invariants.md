@@ -1,33 +1,74 @@
-# Stage 5 — Recurrence and invariants
+# 5. Recurrence and invariants
 
-**Classification: fully functional.** `assertApiaryContracts` runs at every phase boundary and survives tick/year transitions; fresh offers are recomputed per call; one accepted contract per year and no double credit are enforced by the offer year selection, the `DUPLICATE_YEAR` checks and the once-keyed ledger markers. No finding at this stage.
+**Stage verdict: mostly functional — contracts survive ticks and year boundaries, settlement
+is once-keyed and invariant-checked, and fresh offers skip a used year. The invariant is narrower
+than the handler rule and the cross-year seam path is unsafe (`PS-03`, `PS-06`).**
 
-## Complete trace
-
-| Step | Current reality (exact symbol / line) | Evidence class |
-| --- | --- | --- |
-| Public tool / action | `manage_bees action=offers|accept_contract|cancel_contract|inspect_contracts` (`apiary.ts#invokeApiaryTool:20-27`); offers recomputed on each call, so they are fresh against current state. | source-verified |
-| Exact schema | Standard `manage_bees` closed schema; no rule/scoring argument is admitted (`input-schema-fallbacks.ts#fallbackArgKeysFor:1401-1420`, `REJECTED_PRICE_ARG_KEYS:752`). | source-verified |
-| Registration / availability | Single `manage_bees` entry (`apiary.ts:42-55`), M/A/E. | source-verified |
-| Handler | `pollinationOffers` year selection (`:144-152`): if any contract exists for the candidate year, `yearIndex += 1`, capped at `currentYear + 1`. `accept_contract` rejects a second accepted contract in the same year (`DUPLICATE_YEAR`, `:380-392`) and a re-posted deposit (`DUPLICATE_YEAR`, `:452-466`, `:542-551`). `cancel_contract` removes the contract and frees seams (`:319-344`). | source-verified |
-| Engine mutation | Settlement flips `status` to `settled` once at Night (`bees.ts:1844-1876`); winter loss reconciles accepted contracts naming removed colonies (`bees.ts:1892-1908`, `:1015-1044`). Settled contracts retain their historical colony ids (`invariants-livestock.ts:803-810`). | source-verified |
-| Scheduler / Night caller | Apiary system runs each tick (`systems.ts:186`); settlement guarded by `status === 'accepted' && yearIndex === clock.yearIndex && day >= endDay && phase === 'night'` (`bees.ts:1704-1711`); each leg posted under `pollinationSettlementOnceKey(contractId, yearIndex)` (`bees.ts:1912-1949`). | source-verified |
-| Persisted state / invariants | `assertApiaryContracts` (`invariants-livestock.ts:763-864`): validates id uniqueness, day/year bounds, `acceptedDay < startDay` for same-year, live colonies for accepted status, no settlement data on accepted, re-derived settlement for settled, and no overlapping accepted contracts sharing a colony (`:851-864`). Invoked by `assertStateInvariants` (`invariants.ts:165`) at every phase boundary. | source-verified |
-| Observation / alert | `derivedApiaryBuyerStanding` counts settled vs missed contracts from state (`specialty-contracts.ts:136-168`); `get_apiary_quality`/`get_field_status` publish contract-linked colony detail (`foundation.ts:888`, `observability.ts:765-807`); cancellation/settlement notices are persisted (`bees.ts:1044`, `:1833-1875`). | source-verified |
-| Ledger / NAV settlement | `pollinationOfferKey` strips GDD-derived days to a weather-independent identity (`apiary-booking-fee.ts:10-24`); deposit/refund/settlement once-keys share it (`:31-43`, `:74-88`); `pollinationDepositPostedCents` reads the posted advance from the journal (`:52-66`). Settled income is in `custom_work`, included in NAV via the ledger/score path. | source-verified |
+`assertApiaryContracts` is registered in the authoritative invariant list and runs on full state
+validation. It checks contract ids, dates, statuses, live colonies while accepted, no overlapping
+accepted colony windows, and re-derives settlement from `settlementKind` and `feeFactor`. The
+public offer/accept path enforces one contract per year by skipping a year that already has a
+contract and rejecting a duplicate offer/deposit. The invariant itself does not enforce the
+one-contract-per-year rule or that an accepted contract carries a `fieldId`.
 
 ## Evidence matrix
 
-| Claim | Check | Result | Class |
-| --- | --- | --- | --- |
-| `assertApiaryContracts` is live | Called from `assertStateInvariants` (`invariants.ts:165`) | Pass | source-verified |
-| Survives tick boundary | Invariant runs at every phase boundary; settlement guarded by Night + endDay | Pass | source-verified |
-| Survives year boundary | `yearIndex` bounds; settled history retains ids; accepted requires live colonies | Pass | source-verified |
-| One contract per year | Offer year advances past any existing year; `DUPLICATE_YEAR` on second accepted | Pass | source-verified |
-| No double credit | deposit/refund/settlement once-keyed; night payable nets the real posted deposit | Pass | source-verified |
-| Fresh offers | `pollinationOffers` recomputed from current fields/colonies/contracts on each call | Pass | source-verified |
+| Gate | Public tool / action | Schema / registration | Handler | Engine mutation | Scheduler / Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | contract state validation | `assertStateInvariants` → domain row `apiary contracts` | — | pure validator | runs on full state validation and Night close | `assertApiaryContracts` | throws on invalid state | — | `src/farmbench/engine/state/invariants.ts#STATE_INVARIANT_DOMAINS` (row at line 175); `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` | source-verified |
+| Exposed | fresh offers | `manage_bees` `offers` | `pollinationOffers` | read-only | — | reads `apiaryContracts`; skips a used year; returns none past next year | offer list or explanatory `reason` | none | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#pollinationOffers` | source-verified |
+| Reachable | year boundary | `accept_contract` | accept branch | rejects duplicate accepted contract for current year; stale offer returns `freshOfferId`; offer id carries `yearIndex` | Night settlement at `endDay` | contract `yearIndex` and `acceptedYearIndex` validated | `contractDaysRemaining` across the year boundary | settlement once-key includes year | `src/farmbench/tools/livestock/registry-apiary-contracts.ts`; `src/farmbench/engine/apiary-booking-fee.ts#pollinationSettlementOnceKey` | source-verified |
+| Executed | invariant checks | — | `assertApiaryContracts` | — | every full validation; `runTick` invokes; `assertStateInvariants` includes it | unique ids; non-empty ids; `yearIndex >= 0`; `startDay`/`endDay` 1..365; `endDay >= startDay`; `feeCentsPerHive >= 0`; non-empty `colonyIds`; `acceptedYearIndex <= yearIndex`; same-year `acceptedDay < startDay`; status in `accepted|settled`; `settlementKind` in `booking|delivery` | throws `TypeError` on violation | — | `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` | source-verified |
+| Executed | colony liveness | — | `assertApiaryContracts` | — | — | accepted contracts require every named colony to exist; settled contracts retain departed ids | — | — | `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` | source-verified |
+| Executed | no overlapping windows on shared colonies | — | `assertApiaryContracts` | — | — | nested loop rejects two accepted contracts whose windows overlap and share a colony | — | — | `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` | source-verified |
+| Executed | settlement recomputation | — | `assertApiaryContracts` | — | — | `bookingSettlement = round(fee × colonies × 0.25)`; delivery is floored at booking; `expectedSettlement` must equal persisted `settlementCents` | — | matches Night settlement | `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` | source-verified |
+| Effective | once-keyed cash | — | `postOnceKeyedLedgerEntry` | deposit, refund and settlement each use an offer-key marker | Night | ledger markers survive state repair | — | no duplicate credit for the same contract-year | `src/farmbench/engine/apiary-booking-fee.ts#pollinationDepositOnceKey`; `#pollinationDepositRefundOnceKey`; `#pollinationSettlementOnceKey` | source-verified |
+| Observable & recoverable | status readout | `get_observation`, `get_apiary_quality` | projection | none | — | `contractStatus`, `contractSettlementDue`, `contractSettlementNotice`, `settlementKind`, `settlementNote` | agent can see an unsettled contract past its end day | — | `src/farmbench/engine/observe-views.ts` (contract block) | source-verified |
+| Settled & durable | retention | — | `createApiarySystem` | settled contracts kept while `yearIndex` delta <= retention window | Night | `HARVEST_SUMMARY_RETENTION_YEARS` pruning; once keys remain | `inspect_contracts` returns retained history | — | `src/farmbench/engine/bees.ts#createApiarySystem` | source-verified |
+| Repeatable | next-year offers | — | `pollinationOffers` | once a year has any contract, `yearIndex += 1`; if `yearIndex > currentYear + 1`, no offers | — | `contracts.some(contract => contract.yearIndex === yearIndex)` | offers shift to next year | — | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#pollinationOffers` | source-verified |
 
-## Notes / non-finding observations
+## Trace detail
 
-- **Stale-offer friction (observed, not raised as a finding):** after `cancel_contract` removes the current-year contract, `pollinationOffers` again advertises that year's offer because its year-selection only inspects persisted contracts, while `accept_contract` then deterministically refuses it with `DUPLICATE_YEAR` because the deposit once-key still exists in the journal. This is consistent with the documented rule that the deposit marker "survives a cancelled contract, so the same offer can never post a second deposit in the same year" (`apiary-booking-fee.ts:26-30`), and the refusal is specific and non-destructive. It is recorded here as an evidence note, not counted among findings, because re-booking in the same year is intentionally blocked. **source-verified**
-- **Sweep coverage note (not a finding):** `lat.md/runner-scripts.md#Stress packs and scenario families` maps the apiary lens to scenario `apiary-fortnight` / family `S-O9` / driver `apiary_season_loop` (`scenario-library.ts:119-125`, `:446-451`); the driver only calls `manage_bees action=inspect` (`lifecycle-drivers.ts:919-927`) over 14 days. Thus the shipped sweep exercises apiary inspection but never books a pollination contract, so it cannot itself prove a 365-day rented-colony season. Reported as an evidence limitation in `verification.md`, not a core-loop defect. **source-verified**
+- **Invariant coverage.** `assertApiaryContracts` checks every accepted contract names live colonies,
+  unique ids and no overlapping colony windows; it verifies settled contracts carry consistent
+  `fulfilledColonies`, `feeFactor`, `settlementKind` and `settlementCents`. It is listed in
+  `STATE_INVARIANT_DOMAINS` and therefore runs on full state validation (including Night close). The
+  Night settlement itself recomputes the same fields before writing them, so a settlement cannot
+  drift from its invariant.
+- **One contract per year.** `pollinationOffers` chooses `yearIndex = projectedThisYear ?
+  currentYear : currentYear + 1`, then increments while `contracts.some(c => c.yearIndex ===
+  yearIndex)`, and returns `[]` when the result exceeds `currentYear + 1`. `accept_contract`
+  re-derives `currentOffers` and only accepts an offer from that set, rejects a duplicate accepted
+  contract for the current clock year with `DUPLICATE_YEAR`, and rejects a duplicate offer id or
+  already-posted deposit once-key. The invariant does **not** encode this rule directly
+  (`PS-06`).
+- **Year boundary.** Contract ids and once keys include the year; `pollinationSettlementOnceKey`
+  uses the offer key plus contract year, so a repair that re-enters a contract cannot settle twice.
+  `acceptedYearIndex` may be earlier than `yearIndex`, allowing a next-year contract to be booked
+  in advance. The invariant only requires `acceptedDay < startDay` when the acceptance and contract
+  years match.
+- **Fresh offers after settlement.** Once the year's contract settles, it remains in
+  `apiaryContracts` (settled history) so offers for that year stay skipped. After the clock rolls
+  to the next year, a fresh offer set is generated from the next year's stands or the nectar-season
+  fallback.
+- **Gaps.** The invariant does not enforce "one accepted contract per year" or require a
+  `fieldId` on an accepted contract, both of which the handler relies on. The cross-year accept
+  path can also accept a next-year contract on a colony already bound to a current-year contract,
+  overwriting the single seam (`PS-03`).
+
+## Stage gates
+
+- Exposed: **yes** — invariant registered; offers and inspect readbacks are public.
+- Reachable: **yes** — contracts survive ticks and year boundaries; fresh offers skip used years.
+- Executed: **yes** — invariant runs on full validation; Night settlement recomputes.
+- Effective: **yes** — once keys and settlement recomputation prevent double credit.
+- Observable & recoverable: **yes** — contract countdown and settlement-due notice.
+- Settled & durable: **yes** — settled history retained; invalid state throws.
+- Repeatable: **partial** — handler-level one-contract-per-year is not mirrored in the invariant,
+  and cross-year seam handling is unsafe (`PS-03`, `PS-06`).
+
+## Findings touching this stage
+
+- [PS-03 — Medium](findings-and-fixes.md#ps-03--medium--cross-year-acceptance-and-single-seam-overwrite)
+- [PS-06 — Low](findings-and-fixes.md#ps-06--low--assertapiarycontracts-omits-one-per-year-and-field-binding)
+

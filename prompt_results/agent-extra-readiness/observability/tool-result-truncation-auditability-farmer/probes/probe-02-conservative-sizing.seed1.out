@@ -1,0 +1,78 @@
+{
+  "seed": "1",
+  "limit": 524288,
+  "suite": {
+    "emptyObject": {
+      "estimate": 2,
+      "actualJsonBytes": 2,
+      "conservativeWhenSerializable": true,
+      "jsonError": null
+    },
+    "emptyArray": {
+      "estimate": 2,
+      "actualJsonBytes": 2,
+      "conservativeWhenSerializable": true,
+      "jsonError": null
+    },
+    "smallNested": {
+      "estimate": 78,
+      "actualJsonBytes": 31,
+      "conservativeWhenSerializable": true,
+      "jsonError": null
+    },
+    "multiByteUnicode": {
+      "estimate": 55,
+      "actualJsonBytes": 55,
+      "conservativeWhenSerializable": true,
+      "jsonError": null
+    },
+    "jsonEscapes": {
+      "estimate": 50,
+      "actualJsonBytes": 50,
+      "conservativeWhenSerializable": true,
+      "jsonError": null
+    },
+    "nonFiniteNumbers": {
+      "estimate": 59,
+      "actualJsonBytes": 19,
+      "conservativeWhenSerializable": true,
+      "jsonError": null
+    },
+    "sharedReferenceDag": {
+      "estimate": 524289,
+      "actualJsonBytes": 68,
+      "conservativeWhenSerializable": true,
+      "jsonError": null
+    },
+    "cycle": {
+      "estimate": 524289,
+      "actualJsonBytes": null,
+      "conservativeWhenSerializable": null,
+      "jsonError": "JSON.stringify cannot serialize cyclic structures."
+    },
+    "bigint": {
+      "estimate": 524289,
+      "actualJsonBytes": null,
+      "conservativeWhenSerializable": null,
+      "jsonError": "JSON.stringify cannot serialize BigInt."
+    },
+    "withUndefinedValue": {
+      "estimate": 48,
+      "actualJsonBytes": 10,
+      "conservativeWhenSerializable": true,
+      "jsonError": null
+    }
+  },
+  "naturalObservation": {
+    "actualJsonBytes": 100625,
+    "estimate": 524289,
+    "estimateExceedsLimit": true,
+    "returnedTruncated": false,
+    "note": "estimate tripped limit+1 on a shared-reference DAG while the serialized payload stayed under the cap"
+  },
+  "forcedOverCap": {
+    "truncated": true,
+    "bytes": 625025,
+    "limit": 524288
+  }
+}

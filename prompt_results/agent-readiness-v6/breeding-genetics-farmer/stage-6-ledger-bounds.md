@@ -1,38 +1,60 @@
-# Stage 6 — Ledger bounds (get_genetics cursor/limit, cap, IDs, offspring at birth)
+# Stage 6 — Ledger bounds
 
-**Stage verdict:** Partially functional. The 400-record cap, archival order, high-water IDs and paging are implemented; offspring records are written at parturition and at Night detail births. Two defects: `appendGeneticsRecord` has no ID dedupe (BG-M2), and calving mints head without book value (BG-H4, economic). Evidence: source-verified.
+`get_genetics cursor=... limit=...`; genetics record cap, archival order, stable
+animal/parent IDs, offspring creation at birth, duplicate-record prevention, and
+continued recording on large herds.
+
+## Verdict
+
+**Partially functional** (source-verified; not runtime-probed).
+
+- Bounds hold: `GENETICS_LEDGER_CAP = 400`, `appendGeneticsRecord` dedupes by id
+  and prunes dead/sold/culled records before oldest; `assertGenetics` validates
+  the ≤400 bound and unique ids (`MAX_ADVANCED_SYSTEM_ENTRIES = 400`).
+- `nextGeneticsRecordSequence` prevents suffix reuse for purchase/cull ids.
+- **Defects:** `get_genetics` provider schema rejects `cursor` (F-BG-01);
+  newborn ids omit the year (F-BG-07); Night births write no parental EPDs
+  (F-BG-02).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | `get_genetics` provider schema includes `cursor`, `limit`, `herd_id` (commit artifact `docs/reference/tools/genetics.json`). **committed-artifact** |
-| Reachable | Pass | Phase `*`, `readOnly`, no livestock-only gate; defaults to first herd when `herdId` omitted. **source-verified** |
-| Executed | Pass | `getGeneticsStatus` slices `ledger.slice(cursor, cursor+limit)` with `limit` default 50 capped 200, returns `ledgerTotal` and `ledgerCursor` (`registry-livestock-depth.ts#getGeneticsStatus` 962–983). **source-verified** |
-| Effective | Pass | `geneticsStatusForHerd` filters by `herdId` from real `state.genetics.records` (`livestock-cohorts.ts#geneticsStatusForHerd` 1064–1079). **source-verified** |
-| Observable/recoverable | Pass | `ledgerCursor` drives next page; `activeHead`, `pedigreeDepthCap` published. **source-verified** |
-| Settled/durable | Partial | Cap/archival correct, but no duplicate-ID guard; offspring EPDs only carry `birth_weight` from `expressEpd` (weaning/yearling absent), so growth EPDs cannot settle later (BG-H2). **source-verified** |
-| Repeatable/economical | Partial | High-water sequence survives pruning; duplicate append is possible. |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Exposed — paging args | **Fail** | `geneticsTool.inputSchema` (`advanced-systems.ts:2976`) lacks `cursor`; `additionalProperties:false`; `validateToolArgs` rejects `{cursor, limit}` | source-verified |
+| Reachable — handler supports paging | Pass (unreachable) | `getGeneticsStatus` slices `ledger.slice(cursor, cursor+limit)`; returns `ledgerTotal`, `ledgerCursor` | source-verified |
+| Executed — cap and archival | Pass | `GENETICS_LEDGER_CAP = 400`; `appendGeneticsRecord` replaces duplicate id, prunes `dead|sold|culled` first, then `shift()` | source-verified |
+| Executed — duplicate prevention | Pass | id uniqueness enforced in `appendGeneticsRecord` and `assertGenetics` | source-verified |
+| Executed — stable IDs / sequence | Pass | `nextGeneticsRecordSequence` scans retained ids for highest suffix; used for purchase and cull records | source-verified |
+| Effective — offspring creation at birth | Partial | Night detail birth appends `calveAnimals` rows; IDs `<herd>-NB<day>-<n>` omit `yearIndex` (F-BG-07); parental EPDs omitted (F-BG-02) | source-verified |
+| Effective — continued recording on large herds | Partial | `assertAdvancedSystemsState` caps individuals at 5,000; genetics capped at 400; `ensureIndividuals` uses sentinel sample; append still occurs and prunes | source-verified |
+| Settled/durable | Pass | ledger persists in `state.genetics.records`; invariants enforce | source-verified |
 
 ## Complete trace
 
-- **Public tool / action / schema:** `get_genetics(herdId|herd_id, cursor, limit)`.
-- **Registration / availability:** `advancedSystemsToolEntries#geneticsTool` order 116, domain `genetics`, phase `*`, readOnly. **source-verified**
-- **Handler:** `registry-livestock-depth.ts#getGeneticsStatus` → `livestock-cohorts.ts#geneticsStatusForHerd`.
-- **Engine mutation / writers:**
-  - Cap: `GENETICS_LEDGER_CAP = 400` (`livestock-cohorts.ts:73`). `appendGeneticsRecord` (994–1013) appends, then removes `dead`/`sold`/`culled` records first, else shifts the oldest. **source-verified**
-  - Stable IDs: `nextGeneticsRecordSequence` (1017–1031) derives the next suffix from the highest retained record for a prefix; used by purchase writer (`registry-livestock-sales.ts#buyLivestock` 2294–2295, id `${herdId}-P<year>-<day>-<seq>-<head>`) and others. **source-verified**
-  - Offspring at birth (CIP): `parturitionLivestock` → `livestock-cohorts.ts#writeHerdCalvingGenetics` (1422–1469) → `calveAnimals` (1316–1420) builds newborns with sire/dam ids, `epds: {birth_weight: epd}` via `expressEpd` (1040–1061), `inbreedingCoefficient`, and appends them. **source-verified**
-  - Offspring at Night (detail): `livestock-detail-tick.ts#advanceHerdDetail` appends `birthGenetics` (523–525) and `appendDeltaGenetics` generic rows for uncovered births/deaths (168–202). Night `advanceHerdGestation` adds `head` but no genetics row itself; detail tick covers the remainder. **source-verified**
-  - Sire bank: `breedLivestock` appends a catalog sire record with detached EPDs when a catalog `sireId` resolves (`registry-livestock-husbandry.ts:621–637`). **source-verified**
-- **Scheduler / Night caller:** detail-birth genetics are written by `advanceHerdDetail` on the Night/detail tick; `advanceHerdGestation` supplies the head gain. **source-verified**
-- **Persisted state / invariants:** `state.genetics.records`; no invariant specifically on duplicate ids or per-head EPD completeness (invariant hub checks general state shape). **source-verified**
-- **Observation / alert:** `get_genetics` pages the ledger; no genetics-specific alerts. **source-verified**
-- **Ledger / NAV settlement:** none directly (genetics records are inputs to auction adjustment and dairy peak yield). **source-verified**
-- **Evidence class:** source-verified.
+| Element | Detail |
+|---|---|
+| Public tool | `get_genetics` `cursor`/`limit` |
+| Exact schema | `geneticsTool` — no `cursor`; `limit:number` |
+| Handler | `getGeneticsStatus` (`registry-livestock-depth.ts:927`) |
+| Engine | `livestock-cohorts.ts#appendGeneticsRecord`, `#GENETICS_LEDGER_CAP`, `#nextGeneticsRecordSequence`, `#calveAnimals`, `#writeHerdCalvingGenetics` |
+| Night caller | `livestock-tick.ts#advanceHerdDetail` → `calveAnimals` → `appendGeneticsRecord` |
+| Persisted state | `state.genetics.records` |
+| Invariants | `invariants-advanced-systems.ts#assertGenetics`; per-herd `individuals` unique-id check |
+| Observation | `get_genetics` ledger page; `get_herd_status detail=individual` |
+| Ledger/NAV | none (genetics ledger is non-monetary) |
+| Source symbols | `getGeneticsStatus`, `appendGeneticsRecord`, `GENETICS_LEDGER_CAP`, `nextGeneticsRecordSequence`, `calveAnimals`, `ensureIndividuals`, `expressEpd`, `assertGenetics` |
 
-## Notes
+## Notes and gaps
 
-- `appendGeneticsRecord` does not check whether a record id already exists before pushing (`livestock-cohorts.ts#appendGeneticsRecord` 998–1012). Repeated parturition/buy calls with equal derived ids can produce duplicate rows, skewing `geneticsBookValueAdjustment` averages and consuming the 400-record budget — BG-M2. **source-verified**
-- `expressEpd` returns a single scalar stored as `birth_weight` (`livestock-cohorts.ts#calveAnimals` 1413); weaning/yearling EPDs are not stored on offspring rows. Even if growth EPDs were forwarded to `advanceAnimalsGrowth`, the multiplier would be neutral because those traits are zero (BG-H2). **source-verified**
-- Large-herd continuation: purchase and calving writers both call `appendGeneticsRecord`, so the cap/archival path keeps recording; `get_genetics` limit caps a page at 200 and exposes `ledgerCursor`. **source-verified**
+- The handler's paging is dead code from the provider's point of view because
+  the closed schema does not admit `cursor` (F-BG-01).
+- Newborn ids: `calveAnimals` builds `${herdId}-NB${day}-${damIndex+1}`; two
+  calves born on the same day of different years collide. `appendGeneticsRecord`
+  would overwrite the row, and the animal table would contain duplicate ids that
+  `assertAdvancedSystemsState` rejects. Within a single 365-day year this is
+  masked; across the "repeatable" requirement it is a real defect (F-BG-07).
+- Offspring `damId` is the *animal* id in detail mode, but the dam's ledger
+  record id is a purchase id (`H-1-P...`), so `resolveCalvingGenetics` cannot
+  find the dam record — further reducing pedigree/EPD fidelity (part of
+  F-BG-02).
+- No runtime probe was run; see [verification.md](verification.md).

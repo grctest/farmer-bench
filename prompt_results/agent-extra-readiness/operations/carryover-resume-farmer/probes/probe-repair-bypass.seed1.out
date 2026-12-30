@@ -1,0 +1,35 @@
+{
+  "seed": "1",
+  "day": 30,
+  "autoResumeDecisionBeforeTick": {
+    "action": "cancel",
+    "code": "WEATHER_WINDOW_CLOSED",
+    "reason": "paused 29 days, past the 21-day cap",
+    "sunkCostCents": 0
+  },
+  "orderAfterRepairTick": {
+    "status": "active",
+    "machineId": "grain_truck_25t",
+    "operatorId": "W-owner",
+    "pausedDay": null,
+    "pausedReason": null,
+    "resumeConditions": {
+      "min_soil_temp": 50
+    }
+  },
+  "machineAfterTick": {
+    "machineId": "grain_truck_25t",
+    "equipmentId": "grain_truck_25t",
+    "condition": 60,
+    "engineHours": 6500,
+    "lastServiceEngineHours": 6500,
+    "maintenanceScheduled": false,
+    "winterExposureEligible": true,
+    "resaleValueCents": 165000,
+    "fullConditionValueCents": 3666667,
+    "fuelTankL": 300,
+    "fuelCapacityL": 300,
+    "fuelGrade": "summer",
+    "outOfService": false
+  }
+}

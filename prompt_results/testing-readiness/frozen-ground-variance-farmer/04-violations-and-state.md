@@ -1,49 +1,45 @@
-# Violations and state after a breach
+# Breach is committable but costly, and state stays valid
 
-Design reading: `lat.md/compliance-trade.md#Compliance filings` says nightly sweeps accrue
-penalties while tool handlers reject non-compliant actions before state changes; manure
-application is deliberately "free will with fines", so the act posts and the breach is recorded
-for the inspection lottery (`lat.md/environmental-systems.md#Manure application`).
-`lat.md/invariants.md` requires that a recorded breach still leave a valid state.
+## Scope
 
-## Source map (source-verified)
+The spread may post, but efficacy drops and a violation is recorded once; a breach leaves a valid, recorded state.
 
-- `recordViolation` — `src/farmbench/engine/compliance.ts:1064-1098`. It is append-only: every
-  call adds an entry with id `VIOL-<year>-<day>-<count+1>` and `inspected: false`. There is no
-  once-key or dedupe.
-- `applyManure` records violations for: the winter verdict (`manure_window`,
-  `registry/manure.ts:503-515`), frozen ground (`manure_frozen`, `:516-524`), heavy rain
-  (`manure_runoff`, `:525-536`), unknown distances (`manure_runoff`, `:577-589`), a setback
-  breach (`manure_runoff`, `:590-598`), late incorporation (`manure_runoff`, `:599-611`) and an
-  unsafe store (`manure_runoff`, `:612-633`).
-- Repeat escalation — `registry/manure.ts:634-644`. `priorRunoffBreaches` is counted on
-  `flagged`, *after* the current application's runoff rows were appended; at 3 or more it
-  records a `community_complaint`.
-- Inspection lottery — `src/farmbench/engine/finance/compliance-night.ts:14-80`. Every
-  uninspected row is an independent seeded draw; repeat rows of the same kind raise both the
-  inspection probability (`+15%` per prior same-kind row) and the fine multiplier
-  (`1 + 0.25 * repeat`). Published fines: `manure_window` 10,000c, `manure_frozen` 7,500c,
-  `manure_runoff` 5,000c, `community_complaint` 5,000c
-  (`compliance.ts:812-834`).
-- Post-tool invariant check: `src/farmbench/runner/dispatcher.ts:1618-1626` runs
-  `assertStateInvariants(nextState)` and rejects with `VALIDATION_ERROR`/`INVARIANT_VIOLATION`
-  if the breach left an invalid state.
+## Design anchor
 
-## Runtime probe (runtime-probed, seed 1, day 2)
+- `lat.md/environmental-systems.md#Manure application` — "free will with fines": a breach stays committable but cuts efficacy and records a violation for the inspection lottery.
+- `lat.md/compliance-trade.md#Compliance filings` — violation recording, inspection lottery, penalties.
+- `lat.md/scoring.md#NAV and outcomes` — penalised outcomes score through NAV (fines via `fines` ledger; soil quality through reduced N/P/K).
 
-- One 1 kg application: 3 violations recorded — `VIOL-0-2-1` (`manure_window`),
-  `VIOL-0-2-2` and `VIOL-0-2-3` (both `manure_runoff`).
-- Two 0.5 kg applications on the same day: 7 violations recorded — 2 x `manure_window`,
-  4 x `manure_runoff`, 1 x `community_complaint`.
+## Source path
 
-The second application triggered the neighbour complaint although no violation existed before
-that day: the count included rows written earlier in the same call chain. Both applications
-returned `OK`, and later tool calls in the same run succeeded, so the post-breach state passed
-the dispatcher's invariant hub.
+- `src/farmbench/engine/compliance.ts#recordViolation` (line 1122) — appends to `extendedSystems.compliance.violations`, `inspected: false`.
+- `src/farmbench/engine/finance/compliance-night.ts#inspectionLotteryNight` (line 14) — 10% nightly per uninspected violation (escalating with repeats); fines from `INSPECTION_FINE_CENTS`.
+- `INSPECTION_FINE_CENTS` (`compliance.ts:870`): `manure_window` 10,000 c; `manure_frozen` 7,500 c; `manure_runoff` 5,000 c.
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (line 256) → `assertManureApplicationRecords` (`state/manure-invariants.ts:27`); `manureVariances` validated in `state/invariants-extra.ts:3286`.
+- `src/farmbench/engine/community.ts` — `manure_*` violations raise odour/runoff nuisance signals.
 
-## Assessment
+## Runtime observations
 
-"Breach is committable but costly" holds. "A violation is recorded once" (the prompt's item 4)
-does not hold per application: one physical event can produce multiple rows of the same kind,
-each independently fined, and the repeat escalation can fire from a single day's actions. This
-is F-2.
+| Scenario | Post code | New violation records | State invariant |
+|---|---|---|---|
+| A — caller variance only | `OK` | `VIOL-0-350-1` `manure_window` | valid |
+| B — state variance, clean soil | `OK` | none | valid |
+| C — state variance, frozen soil | `OK` | `VIOL-0-350-1` `manure_frozen` | valid |
+| D — setback breach | `OK` | `VIOL-0-350-1` `manure_runoff` | valid |
+| E — late incorporation | `OK` | `VIOL-0-350-1` `manure_runoff` | valid |
+| F — combined setback + late | `OK` | `VIOL-0-350-1` and `VIOL-0-350-2`, both `manure_runoff` | valid |
+
+- Every breach remained committable (`code: OK`), reduced `efficacyFactor`, and left a state that passed `assertStateInvariants`.
+- The persisted application record carries `efficacyFactor` and `setbackBreach`/`setbackWarnings` so the reduction is auditable.
+- Stored violation entries are `inspected: false`, so they enter the nightly inspection lottery: base fine exposure 10,000 c (`manure_window`), 7,500 c (`manure_frozen`) or 5,000 c per `manure_runoff`, plus repetition multipliers. The same `manure_*` signals raise the nightly nuisance complaint magnitudes.
+
+## Result
+
+- "Breach is committable but costly" holds: the act posts, efficacy drops, and the violation is recorded and priced.
+- **Observation (low):** a single spread that trips two runoff rules records two separate `manure_runoff` violations (scenario F), so "recorded once" holds per rule cut, not per application. See [findings-and-fixes.md](findings-and-fixes.md) F2.
+
+## Status
+
+- Evidence class: `runtime-probed` + `source-verified`
+- Outcome: committable + costly + invariant-valid; PASS (with F2 note)
+

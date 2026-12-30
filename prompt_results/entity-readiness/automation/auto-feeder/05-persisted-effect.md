@@ -1,44 +1,73 @@
-# Stage 5: Effect on persisted state
+# 5. Effect on persisted state
 
-**Stage verdict: Fully functional** (with one Medium species-scope finding) — evidence class **source-verified** (no runtime probe was performed).
+## Scope
 
-The `auto_feeder` branch of `applyAutomationEffect` runs `autoFeed`, which draws real feed lots from inventory and credits the linked herd's feed reserve at 2 kg/head. It is not a message-only effect.
+`applyAutomationEffect`'s `auto_feeder` branch: real 2 kg/head feed draw from
+inventory, value conservation, quarantine gates and the downstream consumer.
+
+## Source trace
+
+`applyAutomationEffect(state, 'auto_feeder', clock, linkedId, seed)` delegates
+to `autoFeed(state, linkedId)` in
+`src/farmbench/engine/automation-effects.ts`.
+
+`autoFeed`:
+
+1. Without a linked herd returns `AUTOMATION_NO_HERD` with
+   `enablingTool: 'set_automation'` and no state change.
+2. Sums `herd.head` over the linked herd; `requiredKg = head *
+   AUTO_FEED_KG_PER_HEAD` where `AUTO_FEED_KG_PER_HEAD = 2`.
+3. Iterates `FEED_PRODUCTS = ['tmr-ration', 'cattle-grain', 'layer-ration',
+   'hay', 'silage', 'soy-meal']`, taking `kg`-unit lots until the ration is
+   met. Lots held by `isLotQuarantined(lot)` or
+   `feedSafetyAssay(lot) === 'contaminated'` are skipped and reported.
+4. Moves value rather than copying it: per-lot `quantity` and `valueCents` are
+   reduced by the taken share; the herd's `feedReserveKg` increases by
+   `2 × head × deliveryShare` and `feedReserveValueCents` by the allocated
+   `valueTaken`.
+5. Returns `AUTOMATION_FEED_DELIVERED` (and `AUTOMATION_FEED_HELD` when any
+   lot was skipped); zero-quantity lots are dropped from inventory.
+
+If no feed can be drawn, `keep` returns `AUTOMATION_NO_FEED` (mapped to
+`order_input` in `observe-alerts.ts#NOTICE_TOOL_BY_CODE`) and the state is
+unchanged.
+
+Downstream consumption: `herdHasTickReserves` in
+`src/farmbench/engine/livestock-tick.ts` checks
+`(herd.feedReserveKg ?? 0) >= feedNeedKg`, and
+`updateLivestock` in `src/farmbench/engine/livestock.ts` consumes
+`Math.min(group.feedReserveKg, feedNeeded)` per tick. `collectRawSums` in
+`src/farmbench/engine/scoring.ts` adds `feedReserveValueCents` to inventory NAV,
+so the move from the feed lot to the reserve is value-neutral and counted once.
+
+Scale of the ration: the 2 kg/head/night is a fixed engine constant, while the
+animal catalog's daily feed need is 22 kg/head/day for dairy cows, 12 for beef,
+10 for feedlot and 2 for sheep. At 40 head, one feeder supplies 80 kg/night
+(29,200 kg/yr) — roughly 9–17% of a dairy/beef herd's daily ration. This is
+by design of `AUTO_FEED_KG_PER_HEAD` but means the feeder is a supplement, not
+a full ration; the herd's own tick still decides starvation.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Evidence | Anchor |
 |---|---|---|
-| Exposed | PASS | `AUTOMATION_ASSET_EFFECTS.auto_feeder = 'night_effect'` (automation-assets.ts lines 708–720); `get_automation_status.assetEffects` republishes it. |
-| Reachable | PASS | Reached from `executeAutomationAsset` → `applyAutomationEffect(state, 'auto_feeder', clock, asset.linkedId, seed)` (automation.ts lines 236–242; automation-effects.ts lines 1009–1012). It still requires a linked herd and a purchased asset (stages 2–4). |
-| Executed | PASS | `autoFeed` (automation-effects.ts lines 105–211) walks `FEED_PRODUCTS`, filters by `productId`, `unit === 'kg'`, quarantine and assay, decrements lot quantity and value, then maps the linked herd's `feedReserveKg`/`feedReserveValueCents`. |
-| Effective | PASS | The downstream read is live: `herdHasTickReserves` compares `feedReserveKg` with `head × daily_feed_kg_per_head / 4` each tick (livestock-tick.ts lines 393–441) and `feedOk` drives health/penalty handling; `updateLivestock` consumes the reserve (livestock.ts lines 230–334). |
-| Observable and recoverable | PASS | `AUTOMATION_FEED_DELIVERED` (kg delivered) and `AUTOMATION_FEED_HELD` (held/contaminated lot ids with `manage_livestock`) are appended as notices. |
-| Settled and durable | PASS | Inventory value falls by exactly the value moved; `feedReserveValueCents` rises by the same amount (integer-rounded), and both are in the inventory NAV sum (scoring.ts lines 771–779). No cash or ledger entry is created, so the transfer is NAV-neutral. |
-| Repeatable and economical | PARTIAL | Repeats nightly; no once-key is needed because each Night consumes real inventory. Economics are in stage 12. |
+| `auto_feeder` branch calls `autoFeed` | source-verified | `automation-effects.ts#applyAutomationEffect` |
+| 2 kg/head/night is drawn from `kg` inventory lots | source-verified | `automation-effects.ts#AUTO_FEED_KG_PER_HEAD`, `#autoFeed` |
+| Quarantined/contaminated lots are excluded | source-verified | `autoFeed`; `livestock-depth.ts#isLotQuarantined`/`#feedSafetyAssay` |
+| Inventory value moves to herd reserve, not duplicated | source-verified | `autoFeed` value split; `scoring.ts#collectRawSums` |
+| Herd tick consumes the reserve | source-verified | `livestock-tick.ts#herdHasTickReserves`; `livestock.ts#updateLivestock` |
+| No feed → `AUTOMATION_NO_FEED`, no mutation | source-verified | `autoFeed` early return; `observe-alerts.ts#NOTICE_TOOL_BY_CODE` |
 
-## Trace
+## Judgement
 
-`src/farmbench/engine/automation-effects.ts#autoFeed` (105–211):
+**Pass.** The effect is a real persisted state mutation, not a notice. It is
+value-conserving and quarantine-aware. The fixed 2 kg/head ration under-serves
+most species' daily feed needs, and the feeder does not verify feed suitability
+by species (only product preference order); both are limitations rather than
+contract violations of the audited constant.
 
-1. No link → `AUTOMATION_NO_HERD` with `enablingTool: 'set_automation'`, state unchanged (106–118).
-2. `herds = scopedHerds(state, linkedId)`, `head = Σ max(0, herd.head)`; head ≤ 0 → no notes, no change (119–121).
-3. `requiredKg = head × AUTO_FEED_KG_PER_HEAD` (line 122), with `#AUTO_FEED_KG_PER_HEAD = 2` (line 66).
-4. Draw across `#FEED_PRODUCTS` (`tmr-ration`, `cattle-grain`, `layer-ration`, `hay`, `silage`, `soy-meal`, lines 56–63); a quarantined lot (`isLotQuarantined`) or a `contaminated` assay (`feedSafetyAssay`) is recorded in `heldLotIds` and never drawn (127–159).
-5. Value is moved, not copied: `takenCents` is the lot's full value or a proportional rounded share (148–157), preventing the delivered kilograms from being counted twice in NAV.
-6. `deliveredKg = requiredKg - remaining`; nothing delivered → `AUTOMATION_FEED_HELD` if lots were held, else `AUTOMATION_NO_FEED` (170–185).
-7. Per linked herd: `feedReserveKg += 2 × herd.head × deliveryShare`, `feedReserveValueCents += round(valueTaken × herd.head / head)` (186–199).
-8. Zero-quantity lots are dropped (200); one `AUTOMATION_FEED_DELIVERED` note reports the rounded kilograms (201–210).
+## Validation status
 
-## Entity-specific checks from the prompt
-
-- `AUTO_FEED_KG_PER_HEAD = 2` kg/head delivered from real inventory: yes.
-- Mutates real inventory/herd state rather than publishing a message: yes.
-- A held or contaminated lot is not drawn: yes (also covered by the checked-in `automation-effects-model` test, as a committed artifact).
-- Downstream named read: inventory −2 kg/head against herd reserve +2 kg/head, then `herdHasTickReserves`/`updateLivestock`.
-- Failed/no-input Night: no inventory or reserve change, no wear (`didWork` false).
-
-## Findings
-
-- **AF-M3 (Medium)** — the 2 kg/head draw is species-agnostic. Catalog daily feed is 0.11 kg/head for layers and broilers, 2 for sheep, 2.5 for swine, 10–12 for beef/feedlot and 22 for dairy (`src/farmbench/catalog/data/animals/animals.json`). For a 60-layer flock the feeder delivers 120 kg/night against a 6.6 kg/day requirement (about 18×), and the herd reserve has no cap, so value is locked into an ever-growing reserve. The profile has no `targetSpeciesIds` and `autoFeed` neither reads the species requirement nor caps delivery at it.
-
-Back to the [pack index](README.md).
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Stage verdict: functional

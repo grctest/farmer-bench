@@ -1,139 +1,216 @@
-# Findings and exact fixes — acreage-report and spot-check farmer
+# Findings and fixes
 
-All findings were re-derived from current `src/farmbench`. Evidence classes are stated per finding. No source, test, catalog, config or `lat.md/` file was modified by this audit. No runtime probe, model call or test command was run.
+Re-derived on 2026-12-29 from the current tree for `prompts/scenario-prompts/91-acreage-report-spot-check-farmer.md`.
 
-## Severity summary
+Method: static source verification. Evidence class `source-verified` only — no runtime probe, no `bun test`, no model provider. The audit did not modify source, tests, catalogs, configuration or `lat.md/`.
 
-| ID | Severity | Stage(s) | Evidence class |
-|---|---|---|---|
-| ACR-01 | Critical | 2, 7 | source-verified (static schema export cross-checked to source) |
-| ACR-02 | High | 1, 2, 7 | source-verified |
-| ACR-03 | High | 3, 7 | source-verified |
-| ACR-04 | Medium | 4 | source-verified (static schema export) |
-| ACR-05 | Medium | 6, 7 | source-verified |
-| ACR-06 | Low | 7 | source-verified |
-| ACR-07 | Low | 3 | source-verified |
+Existing A-03 mitigations confirmed: `get_fsa_payment` returns `acreageSpotCheck` from `fsaPaymentReadout`, and `fsaElectionDayFor` exists as a single-day helper. A-03 is **not** re-reported as open.
 
 ---
 
-## ACR-01 — Critical — `file_acreage_report` drops every acreage argument from its exported provider schema
+## F-01 — Critical — Caller-supplied ARC benchmark price mints the capped FSA payout
 
-**Where:** `src/farmbench/tools/registry/finance.ts#financeToolEntries` (`file_acreage_report` at 1931-2078, handler reads `filedAcres`/`acres` at 1943-1947); `src/farmbench/tools/registry.ts#fallbackInputSchema` (435-465) and `#mutationToolArgKeys` (392-413); `src/farmbench/tools/input-schema-fallbacks.json` recorded keys `['acres','action','crop','filedAcres','filed_acres','year','yearIndex']`; `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` (491-608) has no entry.
+**Where:** `src/farmbench/tools/registry/finance-filings.ts#record_arc_benchmark` (line 207), `src/farmbench/engine/programs.ts#recordArcBenchmark` (line 1437), consumed by `src/farmbench/engine/programs.ts#postFsaArcPlc` (lines 1637–1695).
 
-**Observed:** `mutationToolArgKeys` keeps a key only when one of its words matches a word in the tool description/name/action after singularization. The description "File the per-crop acreage report directly … Re-filing the same year and acreage is idempotent" yields `file, crop, acreage, report, year, …`. `filedAcres` → words `filed`, `acres` → singularized `filed`, `acre`; neither is in the described set. `acres` → `acre`, also absent. A static `exportToolSchemas()` inspection confirms the provider properties are `action, crop, crop_id, year, yearIndex, dry_run` plus unrelated common keys — `filedAcres`, `filed_acres` and `acres` are all absent. With only schema-admitted arguments the handler computes `filedAcres = 0` and returns `VALIDATION_ERROR` (finance.ts:1953-1965).
+**Defect:** `record_arc_benchmark` accepts any positive safe-integer `priceCentsPerBu` (or `price`) and writes `funds['fsa_arc_benchmark_<crop>'] = avgYield × price`. The state validation only checks the *yields* (within 25% of APH, at least 3 years); it never cross-checks the price against `FSA_CALIBRATED_REFERENCE_CENTS[crop]`. `postFsaArcPlc` prices ARC directly from the stored benchmark. A caller can set a huge price and take the per-crop `FSA_PAYMENT_LIMIT_CENTS` (12,500,000c).
 
-**Impact:** `file_acreage_report` is the only direct filing tool and the only timely path (the `apply_grant answers.filedAcres` alternative is deadline-closed after day 137, `programs registry:1313-1327`). The persona's core mutation is therefore not expressible through the advertised public tool surface. Dispatch validation would accept a guessed `filedAcres` (`validationSchemaFor('finance', true)` includes all recorded keys, registry.ts:638-653, 882-884), but a native tool caller sees no such property and `additionalProperties: false` discourages supplying it. Exposed gate fails.
+**Fix:** In `record_arc_benchmark` (or `recordArcBenchmark`), derive the benchmark price from a persisted, caller-independent authority — e.g. reject `priceCentsPerBu` outside a published band around `FSA_CALIBRATED_REFERENCE_CENTS[crop]` (or ignore the caller price and use the calibrated reference / recorded seasonal close). Add a state-backed regression in `validateArcBenchmarkAgainstState` that compares the stored `fsa_arc_benchmark_<crop>` against the APH and reference price before `postFsaArcPlc` pays.
 
-**Evidence class:** source-verified. The schema inspection executed only a module import of `exportToolSchemas()`/`providerVisibleTools()`; no farm state was created, no dispatcher path was invoked.
-
-**Exact fix:** give `file_acreage_report` a hand-written closed schema via `schemaWithExtraArgs('file_acreage_report','finance',{ filedAcres:{type:'number',exclusiveMinimum:0}, filed_acres:{type:'number',exclusiveMinimum:0}, acres:{type:'number',exclusiveMinimum:0} })` (mirroring `schema-extras.ts#schemaWithExtraArgs`), and add `REQUIRED_TOOL_ARGS.file_acreage_report = [['filedAcres','filed_acres','acres']]` in `registry.ts#REQUIRED_TOOL_ARGS`. Alternatively, extend `TOOL_ARG_KEYS_BY_NAME` and make `mutationToolArgKeys` preserve these three keys by name; the hand-written schema is preferred because it keeps the numeric bound in the provider surface. Do not change the handler's positive-number check.
-
-**Positive regression:** `exportToolSchemas()` for `file_acreage_report` lists all three acre aliases with a positive-number constraint; a call `{crop:'corn', filedAcres:20}` at day ≤ 137 writes `acreage_report:<year>:corn:20:<day>`, `fsa_acreage_day:<year>:corn:<day>` and `filed:acreage_report:<year>:<day>` and returns `OK`; a same-year same-acre replay returns `ALREADY_FILED` with the original filed day.
-
-**Negative regression:** `{crop:'corn'}` fails at the boundary with a named `/filedAcres` (or `anyOf`) path before the handler runs; `{crop:'corn', filedAcres:0}` is rejected by the handler as `VALIDATION_ERROR`; `{crop:'corn', year:99}` is rejected for a non-current year; a day-138 filing returns `DEADLINE_PASSED/ACREAGE_REPORT_LATE`.
+**Regression scenarios:**
+- *Positive:* `record_arc_benchmark({crop:'corn', yields:[180,180,180], priceCentsPerBu: 442})` succeeds; day-215 ARC payment is ≤ `plc/arc` formula with reference price.
+- *Negative:* `record_arc_benchmark({crop:'corn', yields:[180,180,180], priceCentsPerBu: 100000})` is rejected with a named price-band code; if a pre-existing fund is over-band, `postFsaArcPlc` withholds with `ARC_BENCHMARK_INVALID`.
 
 ---
 
-## ACR-02 — High — Two FSA election-deadline authorities are published; the signup-window election cannot pay in a 365-day run
+## F-02 — High — A-01 still open: two FSA election-deadline authorities
 
-**Where:** `src/farmbench/engine/programs.ts#FSA_AUTHORITATIVE_DEADLINE_DAY` (122), `#FSA_ENROLMENT_DEADLINE_DAY` (123), `#fsaEligibility` (350-382, uses day 30 at :364), `#fsaElectionDayFor` (146-185, maps signup days to 30 at :184), `#fsaProgramYearIndexFor` (136-144); `src/farmbench/engine/calibrated-finance.ts#FSA_CALIBRATED_RULES` (286-295), `#fsaSignupOpen` (298-306), `#fsaElectionDeadlineFor` (323-330), `#FSA_DEADLINE_BASIS_DAY` (320); `src/farmbench/tools/registry/programs.ts#apply_grant` (gate :1189-1209, eligibility basis :1241-1255, FSA definition :173-189); `src/farmbench/tools/registry/finance.ts#upcomingNamedDeadlines` (266-272), `get_fsa_payment` rejection/success payloads (1987-1988, 2068-2069), `get_upcoming_obligations` payload (1180-1185); `src/farmbench/engine/observe-alerts.ts#deadline rows` (986-1013, `fsa:election_basis` at 1001-1005).
+**Where:** `src/farmbench/engine/programs.ts#FSA_ENROLMENT_DEADLINE_DAY` (=30, line 123), `src/farmbench/engine/calibrated-finance.ts#FSA_DEADLINE_BASIS_DAY` (=30, line 333), `fsaElectionDeadlineFor` (line 336, dynamic 30/345), `FSA_AUTHORITATIVE_DEADLINE_DAY` (line 122, unused), `FSA_PROGRAM_DEFINITION.deadlineDay` (registry `programs.ts:178`, 30), `fsaEligibility` (line 364), reads at `observe-alerts.ts:1218–1245`, `finance.ts:272–278`, `finance.ts:1241–1246`, `registry/observe.ts:1449–1456`, and the live `apply_grant` OR at `registry/programs.ts:1192–1207`.
 
-**Observed:** at a signup-window day (259–345) `fsaElectionDeadlineFor` returns 345 and is published as `electionDeadlineDay` and the `fsa_election`/`fsa:election` deadline, while `FSA_DEADLINE_BASIS_DAY`/`FSA_ENROLMENT_DEADLINE_DAY` = 30 is simultaneously published as `deadlineBasis` and the extra `fsa:election_basis` deadline. `apply_grant` gates on the dynamic authority (`day > authoritativeDeadlineDay → DEADLINE_PASSED`, :1192) but evaluates eligibility with `enrolledDay: signupBasis ? FSA_ENROLMENT_DEADLINE_DAY : enrolledDay` (:1245), which the `fsaElectionDayFor` helper also folds to 30 (:184). `fsaProgramYearIndexFor` assigns a signup election to `yearIndex + 1`, while `postFsaArcPlc` pays only in `clock.yearIndex` (`programs.ts:1516`) and the reference horizon is 365 days (`core/calendar.ts:6`, `season/manager.ts:9`). A signup-window election therefore cannot produce a payment inside the scored season; only the legacy day-30 election pays at day 215. No readout discloses this.
+**Defect:** Reads and eligibility still publish the day-30 authority while the live `apply_grant` accepts day ≤ 30 **or** day 259–345 (via `fsaElectionDeadlineFor`). `get_upcoming_obligations` returns `deadlineBasis: 30` beside `electionDeadlineDay: 345`; `deadlineObservation` emits both `fsa:election` (345 in window) and `fsa:election_basis` (30). On day 346 the rejection still reports `deadlineDay: 30`.
 
-**Impact:** two authorities for one concept are materially misleading (High). An agent that follows the advertised Sep 16–Dec 11 signup window spends late-season rounds on an election that can never pay; an agent that uses the day-30 legacy path sees a contradictory "deadline" of 345 in the same panel.
+**Fix:** Collapse to one authority. Make `fsaEligibility` take the resolved enrolment day from `fsaElectionDeadlineFor`/`fsaElectionDayFor`, remove `FSA_ENROLMENT_DEADLINE_DAY`/`FSA_DEADLINE_BASIS_DAY` from the readout constants and `FSA_PROGRAM_DEFINITION.deadlineDay`, and emit a single `fsa_election` deadline everywhere. If the legacy day-30 window is intentionally retained, encode it as a named second window and report both explicitly (with `windowClosed`), never one `deadlineBasis` that contradicts the live OR.
 
-**Evidence class:** source-verified. The impossibility is arithmetic from `fsaProgramYearIndexFor`, `FSA_PAYMENT_DAY` and `DAYS_PER_CROP_YEAR`; no runtime success/failure is claimed.
-
-**Exact fix:** make `fsaElectionDeadlineFor(day)` the single authority. Concretely: (a) change `FSA_ENROLMENT_DEADLINE_DAY` to a function or remove it, and pass `fsaElectionDeadlineFor(state.clock.day)` into `fsaEligibility` calls in `fsaEligibilityForState` (`programs.ts:1051-1086`), `get_fsa_payment` and `apply_grant` (`:1244-1255`) instead of the day-30 constant; (b) set `FSA_PROGRAM_DEFINITION.arc_plc.deadlineDay` (`programs registry:179-180`) from `FSA_CALIBRATED_RULES.signupEndDay`; (c) delete the `fsa:election_basis` deadline row (`observe-alerts.ts:1001-1005`) and the `deadlineBasis: FSA_DEADLINE_BASIS_DAY` fields (`finance.ts:1180, 1987, 2068`); (d) add `targetYearIndex` and `payableWithinHorizon` to `apply_grant`, `get_fsa_payment` and `get_programs` outputs, with `payableWithinHorizon: false` whenever `targetYearIndex > state.clock.yearIndex` for a 365-day horizon. If the legacy day-30 path is to remain, label it explicitly as an in-horizon legacy election rather than a second deadline authority.
-
-**Positive regression:** at day 300 a single `fsa_election`/`fsa:election` deadline of 345 is published, the `fsa:election_basis` row is absent, and a successful signup election reports `targetYearIndex = year+1`, `payableWithinHorizon: false`. At day 20 a single deadline of 30 is published and an election reports `targetYearIndex = year`, `payableWithinHorizon: true` with a day-215 payment.
-
-**Negative regression:** no readout publishes two different election deadlines for the same clock day; an attempted election on day 346 still returns `DEADLINE_PASSED`; `fsaEligibility` no longer references the constant 30.
+**Regression scenarios:**
+- *Positive:* on day 10 and day 300, `get_upcoming_obligations`, `get_programs`, `get_observation` and `apply_grant` all publish the same deadline for the same crop/election.
+- *Negative:* a read must not return a day-30 `deadlineBasis` with a day-345 `electionDeadlineDay`; a day-346 rejection names the closed signup window, not deadline 30.
 
 ---
 
-## ACR-03 — High — A failed spot check has no correction path and its notice names a read-only tool
+## F-03 — High — ARC election cannot produce a payment in the opening crop year
 
-**Where:** `src/farmbench/tools/registry/finance.ts#file_acreage_report` day-137 guard (1979-1996) and same-acre idempotency (1997-2016); `src/farmbench/engine/programs.ts#postFsaArcPlc` failure branch (1588-1614); `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE` `ACREAGE_SPOT_CHECK_FAILED: 'get_fsa_payment'` (4450) and `#noticeEnablingTool` (4567-4581); historical lead CO-13 in `prompt_results/agent-readiness-v6/certified-organic-ecosystem-farmer/findings-and-fixes.md:114-120`.
+**Where:** `src/farmbench/tools/registry/finance-filings.ts#record_arc_benchmark` (lines 246–264), `src/farmbench/engine/programs.ts#recordArcBenchmark` (lines 1476–1495), `ARC_OLYMPIC_MIN_YEARS` (line 1342), `validateArcBenchmarkAgainstState` (line 1379).
 
-**Observed:** the spot check runs at day 215 and merely withholds payment with one `NOTICE-FSA-SPOTCHECK-<crop>-<year>` per crop-year. Re-filing different acres is allowed only through day 137; after that `file_acreage_report` returns `DEADLINE_PASSED/ACREAGE_REPORT_LATE`. The failure code maps to `get_fsa_payment`, a read-only estimator, so the agent is shown the problem but no mutation that can cure it. `FSA_DOCUMENTS_INCOMPLETE` and `FSA_PAYMENT_WITHHELD` notices carry no `enablingTool` at all (`programs.ts:1563-1583, 1616-1629`).
+**Defect:** `record_arc_benchmark` passes `latestYearIndex = state.clock.yearIndex`. In the opening year (`yearIndex = 0`) the 3-year requirement needs 3 yields, which makes `firstYear = 0 - 3 + 1 = -2` and `recordArcBenchmark` throws `RangeError('ARC base history reaches before year zero')`. Fewer than 3 yields fails `arcBenchmarkYieldIssue`. So ARC cannot be recorded in year 0, and `postFsaArcPlc` withholds with `FSA_BENCHMARK_MISSING`. ARC is therefore dead for the whole 365-day season.
 
-**Impact:** an honest late planting or post-deadline crop change permanently loses the payment; a dishonest filing is withheld but cannot be corrected either. This is a major compliance/recoverability gap for a strategy whose entire edge is accurate reporting.
+**Fix:** Represent pre-opening base history with an explicit fixed basis year offset (e.g. `BASE_HISTORY_START_YEAR = -10` or a dedicated `arc_base_history` state array independent of `yearIndex`), or allow the caller to supply the history year indices with a bound that permits pre-run history. Keep the yield-vs-APH tolerance check.
 
-**Evidence class:** source-verified; no runtime probe.
-
-**Exact fix:** (a) add a corrective-report path: allow `file_acreage_report` (or a dedicated `correct_acreage_report`) after day 137 when a current-year report already exists, replacing the filed acreage while preserving the earliest filed day, and post a late-filing penalty from `COMPLIANCE_FILING_REQUIREMENTS` (`compliance-system.ts#COMPLIANCE_FILING_REQUIREMENTS`) via `filingPenaltyCents`; (b) change `NOTICE_TOOL_BY_CODE.ACREAGE_SPOT_CHECK_FAILED` to the corrective tool (or include a second `correctiveTool` field), and give `FSA_DOCUMENTS_INCOMPLETE`/`FSA_PAYMENT_WITHHELD` an explicit `enablingTool` (`close_program_documents` for the former); (c) emit a pre-day-137 warning in `get_programs`/`get_fsa_payment` comparing filed acres with current planted evidence using `fsaPlantedAcresForCrop` so the agent can correct before the cutoff.
-
-**Positive regression:** file 20 corn acres at day 100, plant 40 acres at day 120, correct to 40 at day 130 (or 140 with the penalty path) and the day-215 payment posts; the notice names a mutation tool. **Negative regression:** a deliberate 100-acre filing against 20 acres of evidence still returns `FILED_EXCEEDS_PLANTED`, posts nothing, and cannot create a second payment; the corrective path still requires a positive number and a current-year report.
+**Regression scenarios:**
+- *Positive:* in year 0, `record_arc_benchmark({crop:'corn', yields:[180,180,180], priceCentsPerBu: 442})` succeeds, and day-215 ARC computes a payment.
+- *Negative:* a 1- or 2-year history still fails with a named insufficient-history error; a yield outside 25% of APH is rejected.
 
 ---
 
-## ACR-04 — Medium — `close_program_documents` handler accepts `references`, but the provider schema omits it
+## F-04 — High — FSA document closure gate is bypassable and not year-scoped
 
-**Where:** `src/farmbench/tools/registry/programs.ts#close_program_documents` (`references` read at 1878-1891, `programDocumentClosure` call at 1898-1902); `src/farmbench/tools/registry.ts#fallbackInputSchema` (435-465) / `#mutationToolArgKeys` (392-413); `src/farmbench/engine/programs.ts#programDocumentClosure` (788-803).
+**Where:** `src/farmbench/engine/programs.ts#fsaDocumentClosureReady` (lines 826–839), `programDocsClosedKey` (line 806), consumer `src/farmbench/engine/programs.ts#postFsaArcPlc` (line 1615), marker writer `src/farmbench/tools/registry/programs.ts#programsToolEntries` `close_program_documents` (line 1972).
 
-**Observed:** the tool description advertises "the engine resolves the transitive closure", but a static `exportToolSchemas()` inspection shows `programId`, `documents`, `requiredDocuments` and aliases and no `references`. Because the tool has no hand-written schema, `references` is not in `fallbackArgKeysFor` for this tool and cannot be advertised. Dispatch validation's broad finance schema would accept a guessed `references` key, but the provider cannot express it.
+**Defect:** `fsaDocumentClosureReady(applications, crop)` returns true for any marker whose `programId` ends with `:<crop>`, regardless of program, and for any `arc_plc*` marker regardless of crop. The closure marker has no year component (`program_docs_closed:<programId>`), so a closure written in year 0 satisfies the FSA payment gate in every later year. An agent can therefore release FSA payment by calling `close_program_documents` with `programId:'custom:corn', requiredDocuments:['x'], documents:['x']`, bypassing the FSA trigging path and the current-year acreage-report requirement.
 
-**Impact:** the transitive-closure half of the advertised capability (stage 4 of the prompt) is unreachable from the public surface. The FSA closure itself needs only `acreage_report`, so this is not a core-loop blocker.
+**Fix:** Make the marker year-scoped, e.g. `program_docs_closed:<year>:<programId>`, and change `fsaDocumentClosureReady` to accept only `fsa`, `arc_plc` or `arc_plc:<kind>:<crop>` markers for the current `yearIndex` and matching crop. Remove the generic `endsWith(':'+crop)` branch.
 
-**Evidence class:** source-verified (static schema export cross-checked to source).
-
-**Exact fix:** register a hand-written schema with `schemaWithExtraArgs('close_program_documents','finance',{ references:{type:'object',additionalProperties:{type:'array',items:{type:'string'}}}, requiredDocuments:{type:'array',items:{type:'string'}}, documents:{type:'array',items:{type:'string'}} })`, and add a bounded-entry check in the handler (e.g. cap keys and referenced ids at 64) to match the "bounded and acyclic" intent.
-
-**Positive regression:** exported schema includes `references`; a closure with `requiredDocuments:['a']`, `references:{a:['b']}` and `documents:['a','b']` returns `OK` with `required:['a','b']` and one marker; a cyclic reference map terminates. **Negative regression:** a missing referenced document returns `MISSING_DOCUMENT` with the missing id; an oversized reference map returns `BATCH_TOO_LARGE`; an FSA closure with no current-year acreage report still returns `MISSING_DOCUMENT`.
+**Regression scenarios:**
+- *Positive:* closing `arc_plc` in year 0 with a current-year acreage report gates the year-0 payment; a fresh year-1 closure is required for the year-1 payment.
+- *Negative:* `programId:'custom:corn'` (or `programId:'foo:corn'`) must not satisfy `fsaDocumentClosureReady(applications,'corn')`; a year-0 marker must not satisfy year-1.
 
 ---
 
-## ACR-05 — Medium — Published 10% FSA receivable haircut is quote-only; no pending balance receives it
+## F-05 — Medium — Caller-supplied document strings can fabricate filed evidence
 
-**Where:** `src/farmbench/engine/programs.ts#FSA_RECEIVABLE_HAIRCUT_PCT` (329), `#fsaReceivableValuation` (456-487), `#postFsaArcPlc` call at 1697-1706 and notice text at 1738; `src/farmbench/tools/registry/finance.ts#get_fsa_payment` `receivableValuation` (1844-1853, 1894-1897); `src/farmbench/engine/scoring.ts#computeDetailedNav` receivables at par (`receivables: 'par'` at 133, reads at 811/849/901, haircut table at 1050-1095).
+**Where:** `src/farmbench/tools/registry/programs.ts#programsToolEntries` `close_program_documents` (lines 1867–1875, 1973–1985), `unbackedCropProofs` (line 473).
 
-**Observed:** before day 215 the read quotes `navCents = gross − round(gross × 10%)`. At settlement `fsaReceivableValuation(payment, year, 215, year)` reports `due: true`, `haircutCents: 0`, `navCents: 0`; the helper's only settlement use is to write "receivable haircut 0c" into the `FSA_PAYMENT` notice. No `receivables` ledger entry is created for ARC/PLC (`postLedgerEntry` debits `cash` and credits `gov_payments`), and NAV reads the `receivables` account at par. The 10% haircut never touches a real pending balance.
+**Defect:** `documents` strings are appended directly as `program_doc:<string>` markers with no state-backed proof except `acreage_report` (filtered against current-year state) and a coarse `proof_of_loss<crop>` check (any field event anywhere + a filed acreage report). An agent can close `bee_disaster` or any extended programme by naming its required documents without any underlying evidence.
 
-**Impact:** the quoted haircut is advisory by design (`lat.md/finance.md#Final finance parity pass`), but the prompt explicitly requires verifying that a published haircut is applied to a real pending balance rather than only quoted. It is only quoted; an agent using `receivableValuation` to value a pre-payment farm sees a number that never settles.
+**Fix:** Whitelist each document id against a state-backed producer (e.g. `apiary_inventory` from `state.apiary`, `loss_evidence` from a recorded event/loss, `proof_of_loss_crop` bound to a that-crop loss event), and refuse to persist any document whose backing state is absent (new code, e.g. `DOCUMENT_UNBACKED`).
 
-**Evidence class:** source-verified; no runtime probe.
-
-**Exact fix:** either (a) post a year-scoped `receivables` entry at election/filing for the gross ARC/PLC estimate and settle it at day 215 through `grantReceiptsNight`-style once-key logic, applying `fsaReceivableValuation`'s haircut when the receivable is early; or (b) keep the advisory quotation but rename the field to `advisoryReceivableValuation`, set `binding: false`, and remove its use from the settlement notice so no agent mistakes it for a posted balance. Option (b) is the smaller, documentation-honest change.
-
-**Positive regression:** a pending ARC/PLC balance has one once-keyed `receivables` posting and settles exactly once at day 215 with the haircut reflected if early (option a), or every read labels the quote `binding:false` and no settlement notice mentions a haircut (option b). **Negative regression:** a replay never posts a second FSA receivable; `computeDetailedNav` still counts real receivables once at par; sequestration (5.7%) remains applied exactly once at payment.
+**Regression scenarios:**
+- *Positive:* after a real recorded loss event and filed acreage, the matching proof-of-loss doc closes.
+- *Negative:* `close_program_documents({programId:'bee_disaster', documents:['apiary_inventory','loss_evidence']})` with no corresponding state returns `MISSING_DOCUMENT`/`DOCUMENT_UNBACKED` and writes no marker.
 
 ---
 
-## ACR-06 — Low — Program-state invariant does not validate program-specific key shapes
+## F-06 — Medium — `close_program_documents` is not idempotent; retry trips the unique-key invariant
 
-**Where:** `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (127, delegates at 153); `src/farmbench/engine/state/invariants-extra.ts#assertProgramsState` (1970-2023).
+**Where:** `src/farmbench/tools/registry/programs.ts#programsToolEntries` `close_program_documents` (lines 1972–1982); `src/farmbench/engine/state/invariants-extra.ts#assertProgramsState` (lines 2280–2289); dispatcher `src/farmbench/runner/dispatcher.ts` (line 1660).
 
-**Observed:** `assertProgramsState` rejects empty/duplicate application strings and non-finite/negative fund values, but never parses `acreage_report:` via `parseAcreageReportKey`, never bounds `fsa_paid:<year>:<crop>` to one per crop-year, and never checks that a `program_docs_closed:` marker corresponds to filed documents. The hub therefore cannot fail fast on a corrupted program key even though all public handlers write valid ones.
+**Defect:** `docsToPersist` is appended on every call without checking existing `program_doc:` entries. A second successful close, or a close that shares a document with an earlier one, produces duplicate application strings. `assertProgramsState` rejects duplicates, so the dispatcher returns `VALIDATION_ERROR / INVARIANT_VIOLATION` and discards an otherwise successful-looking close.
 
-**Impact:** a gap in structural coverage, not an observed corruption; recorded as a gap per the prompt rather than assumed coverage.
+**Fix:** Deduplicate `programDocFiledKey` entries against `applications` before appending (as the marker already does), or return `ALREADY_FILED` when the required set is complete and unchanged.
 
-**Evidence class:** source-verified.
-
-**Exact fix:** in `assertProgramsState`, for each `acreage_report:` entry call `parseAcreageReportKey` and reject `null`; require at most one `fsa_paid:<year>:<crop>` per crop-year and that a matching `fsa-arc-plc-payment:<year>:<crop>` ledger once key exists when cash was posted; require `program_docs_closed:<programId>` to be paired with `program_doc:` rows for its required documents. Keep the checks structural (no repair).
-
-**Positive regression:** a valid filed/closed/paid state passes the hub and survives a tick and a snapshot round-trip. **Negative regression:** an injected `acreage_report:bad` key, a duplicate `fsa_paid:` marker or an unbacked closure marker throws a typed `TypeError` naming `assertProgramsState`.
+**Regression scenarios:**
+- *Positive:* calling `close_program_documents` twice with the same inputs is idempotent and returns OK.
+- *Negative:* no valid tool sequence may leave duplicate `program_doc:` strings or throw `INVARIANT_VIOLATION` on a retry.
 
 ---
 
-## ACR-07 — Low — 5% tolerance is compared after rounding variance to two decimals
+## F-07 — Medium — `apply_grant` fall-window `answers.filedAcres` targets the wrong crop year
 
-**Where:** `src/farmbench/engine/programs.ts#acreageSpotCheck` variance computation (1772-1775) and comparison (1775); `#FSA_ACREAGE_SPOT_TOLERANCE_PCT` (923).
+**Where:** `src/farmbench/tools/registry/programs.ts#programsToolEntries` `apply_grant` `arc_plc` branch (lines 1180–1190, 1244–1245, 1310–1380).
 
-**Observed:** `variancePct = Math.round(|filed − planted| / planted × 10000) / 100`, then `variancePct <= tolerancePct`. A variance of e.g. 5.004% rounds to 5.00 and passes, so the effective tolerance is slightly above the published 5%. Both over- and under-filing are subject to the same rounding.
+**Defect:** in the Sep 16–Dec 11 signup window the election targets `programYearIndex = year + 1`, but the `filedAcres` block uses `filingYearIndex = state.clock.yearIndex`. With no prior current-year report it returns `DEADLINE_PASSED` (day > 137) even though the caller supplied a valid acreage; with a prior report it overwrites the current year's already-paid report and leaves the elected programme year with no report.
 
-**Impact:** localized drift in a published compliance tolerance; small but materially wrong at the boundary.
+**Fix:** Use `programYearIndex` for the `filedAcres` write when `signupBasis` is true, and skip the day-137 gate for that coming-year report (or require it be filed by the coming year's own day 137). Do not mutate the current year's report during a fall signup.
 
-**Evidence class:** source-verified.
-
-**Exact fix:** compare the unrounded ratio, e.g. `Math.abs(varianceAcres) <= (tolerancePct / 100) * plantedAcres` (with a documented epsilon only if needed for floating-point equality), while continuing to publish `variancePct` rounded for display. Apply the same predicate in the readout and Night path (they share the helper already).
-
-**Positive regression:** exactly 5.0% variance passes, 4.999% passes. **Negative regression:** 5.004% over-file returns `FILED_EXCEEDS_PLANTED` and withholds payment; 5.004% under-file returns `PLANTED_ACRES_MISMATCH`; zero planted still returns `PLANTED_ACRES_MISMATCH` with 100% variance.
+**Regression scenarios:**
+- *Positive:* on day 300, `apply_grant({programId:'arc_plc', answers:{election:'PLC', crop:'corn', filedAcres:20}})` records `acreage_report:1:corn:20` and leaves the year-0 report untouched.
+- *Negative:* on day 300 with an existing year-0 report, the year-0 report must not change; the response must not report the current-year acreage deadline for a next-year election.
 
 ---
 
-## Resolved since prior audit (not open)
+## F-08 — Medium — Base-acre list and APH are not discoverable before an election
 
-- **A-03 (partial mitigation confirmed):** `get_fsa_payment` now returns `acreageSpotCheck` from `fsaPaymentReadout` (`finance.ts:1898`; `fsa.ts:113-120, 144, 147-149`) and `fsaElectionDayFor` exists (`programs.ts:146-185`). Re-derived from current source; not re-reported as an open finding. The residual no-recovery gap is ACR-03, a distinct issue.
-- **A-01 (still open, re-derived as ACR-02):** confirmed at its current symbol owners — `FSA_ENROLMENT_DEADLINE_DAY` (`programs.ts:123`), `fsaEligibility` (`:364`), `apply_grant` eligibility basis (`programs registry:1245`), `fsa_election_basis` alert (`observe-alerts.ts:1001-1005`) and `deadlineBasis` readouts (`finance.ts:1180, 1987, 2068`).
-- No prior report folder existed at the target path; dated line numbers in other audits were treated only as leads, and all claims here cite current source.
+**Where:** `src/farmbench/engine/observe.ts#buildObservation` (no programs slice), `src/farmbench/tools/registry/observe.ts` `get_programs` (lines 1412–1470), `src/farmbench/tools/registry/observe.ts` `observeToolEntries`.
+
+**Defect:** `get_observation` publishes no base acres or APH. `get_programs` derives its FSA rows only from crops already present as `arc_plc:*` applications. Before the first election the agent cannot see which crops have base acres or what APH to use unless it guesses crop names and calls `get_fsa_payment` per crop.
+
+**Fix:** In `get_programs` (and/or the observation `programs` slice) publish a `baseAcres` / `aph` map for every crop in `state.programs.baseAcres`, plus an `eligibleCrops` list and a single `get_fsa_payment`-style readout summary, even when no election exists.
+
+**Regression scenarios:**
+- *Positive:* opening-state `get_programs` lists `{corn:20, soybean:16, winter_winter:4}` base acres and the matching APH values.
+- *Negative:* no base crop should be omitted solely because no `arc_plc:` application exists.
+
+---
+
+## F-09 — Medium — FSA withholding notices lack structured enabling tools
+
+**Where:** `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE` (lines 5566–5620; only `FSA_PAYMENT` and `ACREAGE_SPOT_CHECK_FAILED` at 5613–5614); emitters in `src/farmbench/engine/programs.ts#postFsaArcPlc` (lines 1568–1630, 1660–1685).
+
+**Defect:** `ACREAGE_REPORT_LATE`, `FSA_PAYMENT_WITHHELD`, `FSA_PLANTED_EVIDENCE_MISSING`, `FSA_DOCUMENTS_INCOMPLETE`, `ARC_BENCHMARK_INVALID`, `FSA_BENCHMARK_MISSING` and `FSA_ALREADY_PAID` have no `noticeEnablingTool` mapping, so the observation alert carries no structured next tool even though the message text names one.
+
+**Fix:** Add mappings: `FSA_DOCUMENTS_INCOMPLETE → close_program_documents`, `ACREAGE_REPORT_LATE`/`ACREAGE_SPOT_CHECK_FAILED` → `file_acreage_report`, `FSA_BENCHMARK_MISSING`/`ARC_BENCHMARK_INVALID` → `record_arc_benchmark`, `FSA_PAYMENT_WITHHELD` → `get_fsa_payment`, `FSA_ALREADY_PAID` → `get_fsa_payment`.
+
+**Regression scenarios:**
+- *Positive:* after a day-215 spot-check failure, `get_observation` returns an alert with `enablingTool: 'file_acreage_report'`.
+- *Negative:* no emitted FSA notice code lacks a registered enabling tool.
+
+---
+
+## F-10 — Low — Hard-coded 5% tolerance in the readout
+
+**Where:** `src/farmbench/engine/fsa.ts#fsaPaymentReadout` (line 115: `tolerancePct: 5`).
+
+**Fix:** Import and use `FSA_ACREAGE_SPOT_TOLERANCE_PCT` in `fsaPaymentReadout`, as `postFsaArcPlc` does. Regression: change the constant in a test fixture and assert both readout and settlement move together.
+
+---
+
+## F-11 — Low — `get_fsa_payment` ARC/PLC branch ignores the requested year
+
+**Where:** `src/farmbench/tools/registry/finance.ts#financeToolEntries` `get_fsa_payment` (lines 1930–1995); `src/farmbench/engine/fsa.ts#fsaPaymentReadout` (line 57, uses `fsaProgramYearIndexFor(order)`).
+
+**Defect:** `targetYearIndex` is computed from `yearIndex`/`year` but only used by the calculator branch; the ARC/PLC branch always uses the clock-derived program year.
+
+**Fix:** Thread `targetYearIndex` into `fsaPaymentReadout` (e.g. an optional `yearIndex` input) and state-bound the eligible year range.
+
+**Regression scenarios:**
+- *Positive:* `get_fsa_payment({programId:'arc_plc', crop:'corn', yearIndex:1})` reports year-1 filed acreage/eligibility.
+- *Negative:* an invalid or future year returns a `VALIDATION_ERROR`, not silently the current year.
+
+---
+
+## F-12 — Low — Missing program-domain invariants
+
+**Where:** `src/farmbench/engine/state/invariants-extra.ts#assertProgramsState` (line 2271).
+
+**Gaps:** no check for `state.programs.baseAcres` / `aph` finiteness/non-negativity; no check that `fsa_paid:<year>:<crop>` has a matching ledger once-key; no check that `program_docs_closed:*` markers reference an existing required document set; no check that at most one `acreage_report:<year>:<crop>` exists per crop-year.
+
+**Fix:** Add these four checks to `assertProgramsState` with positive/negative tests. Negative: a tampered state with a duplicate crop-year report or an orphan `fsa_paid` marker throws.
+
+---
+
+## F-13 — Low — Unknown `programId` accepted; repeat trips duplicate invariant
+
+**Where:** `src/farmbench/tools/registry/programs.ts#programsToolEntries` `apply_grant` unknown-program branch (lines 793–840).
+
+**Fix:** Reject unknown programme ids (`VALIDATION_ERROR` with `knownPrograms`) or skip duplicates (`ALREADY_APPLIED`). Positive: a known program applies once; negative: a repeat or unknown id leaves `applications` unchanged and returns a specific code.
+
+---
+
+## F-14 — Low — `record_arc_benchmark` does not normalise the `wheat` alias
+
+**Where:** `src/farmbench/tools/registry/finance-filings.ts:214–217` (`stringArg(input,'crop')`, checks `ARC_PLC_REFERENCE_CENTS[crop]` which is keyed `winter_wheat`).
+
+**Fix:** Normalise with `fsaCropKey(crop)` before lookup. Regression: `crop:'wheat'` and `crop:'winter_wheat'` both record the same benchmark.
+
+---
+
+## F-15 — Low — Published FSA "receivable haircut" is quoted only
+
+**Where:** `src/farmbench/engine/programs.ts#fsaReceivableValuation` (line 456), `src/farmbench/engine/fsa.ts#fsaPaymentReadout`, `src/farmbench/engine/scoring.ts#FORCED_LIQUIDATION_HAIRCUTS` (`receivables: 1`), `src/farmbench/engine/programs.ts#postFsaArcPlc` (day-215 cash posting).
+
+**Defect/limitation:** the 10% `FSA_RECEIVABLE_HAIRCUT_PCT` is only applied to the read-only `receivableValuation`; FSA pays cash on day 215, so there is no pending FSA receivable balance and NAV prices receivables at par. If the haircut is intended to price a pending balance it has no settlement consumer; otherwise the readout name `receivableValuation` overstates the mechanism.
+
+**Fix (documentation or data):** either (a) rename the readout field to `prepaymentEstimate`/`advisoryValuation` so it is not read as a booked receivable, or (b) post a receivable before day 215 and apply the haircut in NAV. Regression: NAV must not change when only the advisory readout is called.
+
+---
+
+## F-16 — Low — Spot-check alert names the read tool, not the corrective filing tool
+
+**Where:** `src/farmbench/engine/observe-alerts.ts:5614` (`ACREAGE_SPOT_CHECK_FAILED: 'get_fsa_payment'`).
+
+**Fix:** map `ACREAGE_SPOT_CHECK_FAILED` to `file_acreage_report` (or publish both `get_fsa_payment` as observation and `file_acreage_report` as the corrective). Regression: the alert's enabling tool is a write tool that can fix the condition.
+
+---
+
+## F-17 — Low — Unbounded reference graph in `close_program_documents`
+
+**Where:** `src/farmbench/tools/registry/programs.ts:1858–1877`.
+
+**Fix:** cap reference entries and depth (e.g. 64 docs, depth 8) with a specific `VALIDATION_ERROR`. Regression: an oversized/cyclic reference map returns a bounded validation error rather than walking an unbounded structure.
+
+---
+
+## Notes
+
+- Prior report contents were replaced; this run re-derives findings from the current tree.
+- No source, test, catalog, configuration or `lat.md/` file was modified.
+- Runtime probes were not performed; every claim is `source-verified`, with F-01/F-03 arithmetic derived from source constants.
+

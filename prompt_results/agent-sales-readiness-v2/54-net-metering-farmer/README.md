@@ -1,42 +1,64 @@
-# 54 - The net-metering farmer
+# The net-metering farmer
 
-Audit of the narrow sales lens: **electricity as a catalogued input, and grid export settling only metered surplus** - does a power-aware AI agent get a reachable, observable, real net-metering value flow across a full 365-day season?
-
-Evidence labels: **source-verified** (file/symbol plus caller chain), **committed-artifact** (checked-in JSON), **runtime-probed** (dispatcher probe), **historical** (prior artifacts).
-
-No dispatcher probe was executed on this run: the operator forbids test/compute-heavy execution for this audit. Every finding is source-verified with `--seed 1` recorded as the probe convention, plus committed-artifact evidence where an artifact exists.
+Audit of `prompts/sales-prompts/54-net-metering-farmer.md` against the current
+`src/` and `lat.md/` tree. Re-derived on 2026-12-29 with a fixed-seed
+(`--seed 1`) dispatcher probe.
 
 ## Verdict
 
-**Partial - not season-ready for net metering.**
+**Qualified pass.** The meter → receivable → cash loop is real when an agent
+converts a field to a solar/wind energy site: `settle_energy_contracts` credits
+the state export meter, `computeNav` counts the meter at the 8 c/kWh tariff as a
+receivable, and `sell_power_export` (alias `settle_power_export`) cashes it to
+`cash`/`other_income` with the caller's price ignored and the year-end Night
+pass auto-settling a missed manual call.
 
-The power seam is real: `powerAvailable` gates live automation, security, herd-work and digester paths; `reportGridOutage`/`advancePowerNight` mutate state and post priced generator fuel; and a genuine metered-export settlement (`sell_power_export` / `settle_power_export`) exists with an engine-derived tariff and an idempotent ledger key.
+The narrower persona story — buy electricity, then sell surplus from your own
+generator back to the grid — is **not reachable**: there is no `utility`
+electricity input row, and `standalonePowerSurplusKwh` is only quoted by
+`get_power_status`, never credited to the export meter, so `sell_power_export`
+returns `NO_POWER_EXPORT`. The quote's `enablingTool: 'settle_power_export'` is
+a dead end. See [findings-and-fixes.md](findings-and-fixes.md).
 
-But the net-metering loop an agent would actually play is not closed:
+## Evidence classes used
 
-- The electricity catalog row is **quoted but unbuyable** - no supplier policy covers `utility`, so `order_input` refuses it while `get_input_market` still lists it.
-- **Standalone generator surplus has no settlement path** - `creditStandalonePowerSurplus` has no caller, yet the status tools advertise `settle_power_export` as the credit tool.
-- The export meter is credited **only** by converted energy sites, **only** at the day-365 annual settlement, and the sale is a manual `M/A/E` tool. There is no automatic settlement and the meter is **not in NAV**, so a missed final-day sale forfeits the whole net-metering credit.
-- A grid outage does **not** gate irrigation pumping - the only live electricity-cost path - so the power seam and the energy-cost seam are disconnected.
-- The committed evidence for this persona is a **proxy near-duplicate lens** (53 and 54 differ only by a control availability number) that prices the opt-in power-availability NAV bucket and a synthetic electricity lot, never an export meter or settlement.
+- `source-verified` — resolved against the current tree (file/symbol + caller
+  chain).
+- `runtime-probed` — executed under `--seed 1` via the dispatcher
+  ([probes/probe-net-metering.seed1.ts](probes/probe-net-metering.seed1.ts),
+  output in [probes/probe-net-metering.seed1.out](probes/probe-net-metering.seed1.out)).
 
-## Stage documents
+## Stage results
 
-| Stage | Document | Status |
+| Stage | Result | Key evidence |
 |---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | partial - power yes, export term only after the meter is credited |
-| 2 Power availability | [stage-2-power-availability.md](stage-2-power-availability.md) | works for automation/security/fridge/digester; gap: irrigation |
-| 3 Outage handling | [stage-3-outage-handling.md](stage-3-outage-handling.md) | works - state mutation and priced fuel; NAV-neutral by default |
-| 4 Purchased input | [stage-4-purchased-input.md](stage-4-purchased-input.md) | dead - catalogued but unbuyable and unconsumed |
-| 5 Energy cost | [stage-5-energy-cost.md](stage-5-energy-cost.md) | works - real `utilities`/cash debit; cost-only |
-| 6 Export path | [stage-6-export-path.md](stage-6-export-path.md) | partial - metered export real; standalone surplus and season timing not |
-| 7 Caller price | [stage-7-caller-price.md](stage-7-caller-price.md) | works - caller price discarded and echoed |
-| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | partial - real postings, no committed 365-day exercise |
+| 1. Orientation | Partial | `observation.infrastructure.power` is `null` until a power seam exists; `get_power_status` always exposes tariff/quote; `observation.diversified.energyQuotes` exposes conversion quotes. |
+| 2. Power availability | Pass | `powerAvailable` blocks `install_security_control` (`POWER_UNAVAILABLE`) and nightly automation rules (`power_unavailable`). |
+| 3. Outage handling | Pass | `report_grid_outage`/`advancePowerNight` mutate state, burn fuel, post a `utilities` debit and block export while the grid is down. |
+| 4. Purchased input / tariff | Partial | Buy tariff is engine-published (`POWER_BUY_CENTS_PER_KWH = 8`, water-right `energyCostCentsPerKwh`); no `utility` catalog row exists, so `order_input('electricity')` is `NOT_FOUND`. |
+| 5. Energy cost | Pass | `irrigationEnergyCostCents` is charged at irrigation completion and posts a real cost; the pre-irrigation quote is unreachable because `get_water_status` rejects `plannedMm`. |
+| 6. Export path | Partial | `sell_power_export`/`settle_power_export` exist and settle metered export; the only credit source is `settle_energy_contracts` (energy sites). Standalone generator surplus has no live credit caller. |
+| 7. Caller price | Pass | `priceCents`/`tariffCentsPerKwh`/`exportKwh` are echoed in `ignoredArgs`; the 8 c/kWh engine tariff is used. |
+| 8. Settlement evidence | Pass (energy-site path) | Seed-1 probe: 8,749 kWh exported → 69,992 c receivable → 69,992 c cash and `other_income`; year-end Night auto-settles with `ENERGY_AUTO_SETTLED`. |
 
-## Top findings
+## Report contents
 
-1. **F54-H1** - Export credit has a one-day, manual settlement window and is invisible to NAV; a missed day-365 sale loses it entirely.
-2. **F54-H2** - The persona's committed counterfactual never touches net metering; lens 54 is a near-duplicate of lens 53 over the opt-in power bucket plus a synthetic electricity lot.
-3. **F54-H3** - Electricity is a phantom catalog input: quoted at 12 c/kWh, unbuyable (no `utility` supplier), and not the price the power seam uses (8 c/kWh).
+- [stage-1-orientation.md](stage-1-orientation.md)
+- [stage-2-power-availability.md](stage-2-power-availability.md)
+- [stage-3-outage-handling.md](stage-3-outage-handling.md)
+- [stage-4-purchased-input.md](stage-4-purchased-input.md)
+- [stage-5-energy-cost.md](stage-5-energy-cost.md)
+- [stage-6-export-path.md](stage-6-export-path.md)
+- [stage-7-caller-price.md](stage-7-caller-price.md)
+- [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+- `probes/probe-net-metering.seed1.ts` — dispatcher probe
+- `probes/probe-net-metering.seed1.out` — captured output
 
-Full ranked list: [findings-and-fixes.md](findings-and-fixes.md).
+## Method
+
+Fixed seed `1`, public tool surface via `createSession`/`invokeTool`, plus two
+single-tick `runTick` calls (one outage night and one day-365 Night pass). No
+365-day tick loop was executed; the year-end auto-settlement was exercised with
+the same `settleEnergyAtYearEndNight` code path at tick `364*4+3`.

@@ -1,44 +1,45 @@
-# Stage 5: Settings and calibration: best and worst
+# 05 — Settings and calibration
 
-**Stage verdict: Fully functional.** Evidence class **source-verified**; no runtime probe. A stone picker correctly has *no* calibration interval or fake overdue setting.
+Stage verdict: **Fully functional (source-verified)** — no fake calibration
+interval is invented for the picker.
+No runtime probe was performed.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `calibrate_equipment` tool with exact `kind` enum; no stone-picker kind |
-| Reachable | PASS | refuse unknown/not-applicable kinds with `VALIDATION_ERROR`/`CALIBRATION_NOT_APPLICABLE` |
-| Executed | PASS | `applyCalibrationConsequences` runs every tick for real kinds and posts real state |
-| Effective | PASS | spray over-application cash debit, planter stand penalty, till tyre/depth fuel uplift are genuine |
-| Observable and recoverable | PASS | status publishes `calibrationDays`; notices name `calibrate_equipment` |
-| Settled and durable | PASS | calibration days persisted on machine; consequences once per order/day |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+| Check | Result | Evidence | Class |
+|---|---|---|---|
+| Calibration kinds | closed list: planter, sprayer, combine, tyres, cultivator_depth, irrigation, tmr_mixer, thermostat, milking_parlor, mower, baler, mulcher | `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` | source-verified |
+| Intervals | planter 365, sprayer 180, combine 365, tyres 365, … | `src/farmbench/engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` | source-verified |
+| Picker applicability | `calibrationKindsForMachine` returns `[]` for `kind: 'stone_picker'` | `src/farmbench/tools/registry/machinery-logistics.ts#calibrationKindsForMachine` | source-verified |
+| Picker calibration refused | `calibrate_equipment` returns `CALIBRATION_NOT_APPLICABLE` with `reason: 'this implement has no calibration routine'` | same | source-verified |
+| No fake overdue | `applyCalibrationConsequences` skips a machine with no `calibrationDays` unless op is plant/till/bale_forage/bale_straw | `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` | source-verified |
+| Real consequence exists | sprayer over-application waste posts a ledger debit; planter population error; irrigation pivot uniformity reduction; mower forage quality; etc. | same function | source-verified |
+| Traded settings for a picker | none exposed (no screen size/depth/tyre setting on the picker row); `configure_machine` can stamp `implementWeightKg`, `tyrePressureKpa`, `trafficLaneId` generically if supplied | `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry` | source-verified |
+| Bad setting disclosed before work | non-applicable calibration is refused at call time; wet/frozen conditions are disclosed via field observation and the scheduler pause rather than after the fact | `availableTools`/`get_field_status`; `STONE_PICK_POOR_CONDITION` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/schema:** `calibrate_equipment` in `tools/registry/machinery-logistics.ts` (line 112); handler validates `kindRaw` against `CALIBRATION_KINDS` (lines 133–147), refuses `MACHINE_LAID_UP` and `FROZEN_GROUND` with actionable notices (lines 172–195), charges crew hours/cash as priced.
-- **Registration/availability:** phase `M/A/E`, machinery domain; schema closed and alias-normalized via registry.
-- **Canonical kinds/intervals:** `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` (line 39) = `planter`, `sprayer`, `combine`, `tyres` (no `stone_picker`); `#CALIBRATION_INTERVAL_DAYS` (line 76) = planter 365, sprayer 180, combine 365, tyres 365; `calibrationOverdue` (lines 162/298) reads persisted `calibrationDays`.
-- **Handler/engine mutation:** `applyCalibrationConsequences` (`machinery-system.ts` line 1215) runs every tick (called at line 665). For real overdue kinds it posts the sprayer over-application debit (`SPRAYER_UNCALIBRATED`, lines 1257–1311), adds planter population/stand notices (`PLANTER_UNCALIBRATED`, lines 1313–1325), irrigation uniformity loss, and tyre/draft/fuel uplifts through `machineryCalibrationUpliftPct` (`calibration.ts` line 371). No branch matches `stone_pick`.
-- **Purchase stamping:** `deliveredCalibrationDays` (`tools/registry/machinery.ts` lines 324–339) maps only `plant→planter`, `spray→sprayer`, `harvest→combine`; `stone_pick` gets no stamp (`kitCalibrationDays` line 315), so no fake due date is created at acquisition.
-- **Scheduler/Night caller:** `createMachinerySystem` calls `applyCalibrationConsequences` before odometer/service/lay-up (line 665).
-- **Persisted state/invariants:** `machine.calibrationDays` map; `assertStateInvariants` post-invoke/tick.
-- **Observation/alert:** `get_machinery_status` publishes `calibrationDays` (registry/machinery.ts line 781); notices name `calibrate_equipment`.
-- **Ledger/NAV settlement:** only genuine breaches post cash (sprayer waste); no stone-picker charge.
+- **Tool**: `calibrate_equipment` (`order 69`, `'M/A/E'`), `configure_machine`
+  (`order 47.5`, `'M/A/E'`).
+- **Handler**: `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`;
+  `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`.
+- **Engine mutation**: a valid calibration writes `machine.calibrationDays[kind]`
+  and consumes worker hours; `applyCalibrationConsequences` runs per tick in
+  `createMachinerySystem` and posts real effects (sprayer waste, etc.).
+- **Scheduler/Night**: `applyCalibrationConsequences` is called on every tick,
+  after the wear pass, inside `createMachinerySystem`.
+- **Persisted state**: `machine.calibrationDays`, `machine.configure`.
+- **Observation/alert**: observation publishes calibration status/overdue flags;
+  `CALIBRATION_STATUS` notice when `extendedSystems.calibration` exists.
+- **Ledger**: sprayer waste posts `crop_protection`/`cash`; calibration itself
+  charges no direct cash (worker hours through labour).
+- **Invariants**: calibration map shape validated by the machine invariants.
 
-## Entity-specific checks
+## Notes
 
-- `CALIBRATION_KINDS`/`CALIBRATION_INTERVAL_DAYS` do not invent a fake overdue interval for the picker — **PASS**.
-- Screen size, depth and tyre settings are checked where exposed: for stone picking none are exposed, so no setting exists to validate; the calibration tool's strict kind gate refuses a bogus request — **PASS** (scope-appropriate).
-- `applyCalibrationConsequences` moves real state for a genuine tolerance breach — **PASS** (sprayer/planter/till paths).
-- A bad setting would be disclosed before the field is worked rather than surfacing later as bruised crop — **N/A** for the picker; stone bruise is disclosed up-front by `stoneBruiseRiskPct` in observation (Stage 4), and the settled bruise ceiling is in Stage 10.
-
-## Findings
-
-None stage-specific.
-
-## Resolved since prior audit
-
-No prior stage-5 finding. (`F-EQ-02` odometer fix is a machinery-system item recorded in Stage 9.)
-
-Back to the [pack index](README.md).
+- The stone picker is a T1 tractor-mounted implement with no calibration
+  routine, so the 365-day/180-day tables never manufacture an overdue alert or a
+  performance debit for it.
+- Generic `configure_machine` settings (`implementWeightKg`, `tyrePressureKpa`,
+  `trafficLaneId`) are accepted but are only consumed in the planting/tillage
+  paths; for the stone picker they are inert labels, not a misapplied penalty.

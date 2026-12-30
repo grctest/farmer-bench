@@ -1,43 +1,39 @@
-# Stage 2: Purchase and scale gate
+# 02 — Purchase and scale gate
 
-**Stage verdict: Fully functional** - evidence class **source-verified** (no runtime probe was performed).
+## Verdict
+
+**Fully functional** for the 200-head gate, id minting, ledger posting and atomic failure. One Low friction point: the success payload does not return the minted `assetId` (see EC-F4).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `buy_automation` is one registry entry (operations order 76, phase `M/A/E`); generated schema declares `assetKind`, `kind`, `linkedId` plus the shared key set. |
-| Reachable | PASS | No `available`/`prerequisite`; callable morning/afternoon/evening. Scale is read from persisted herds, never from the caller. |
-| Executed | PASS | Handler calls `buyAutomationAsset`, which gates duplicate -> scale -> cap -> cash in that order and posts once. |
-| Effective | PASS | A successful purchase appends the asset, stamps the id high-water and converts cash into equipment; a refused purchase returns the input state. |
-| Observable and recoverable | PASS | Refusals carry `kind`, profile numbers, `minScale`, `scaleBasis`, `currentScale`; `ALREADY_INSTALLED` maps to `PRECONDITION_FAILED` with `enablingTool: get_automation_status`. |
-| Settled and durable | PASS | `automation_asset_seq` persists in `programsState.funds`; the asset array is capped and validated by `assertLeverageState`. |
-| Repeatable and economical | NOT VERIFIED | No run executed; see stage 12. |
+| Check | Source | Result | Evidence |
+|---|---|---|---|
+| Registration | `src/farmbench/tools/registry/operations.ts` (`buy_automation`, order 76, domain `operations`, phase `M/A/E`) | exactly one registry entry; no `available`/`prerequisite` predicate | source-verified |
+| Schema | generated fallback `["action","assetKind","kind","linkedId"]`; closed (`additionalProperties:false`) | admits `assetKind`/`kind`/`linkedId`; no cost field | source-verified |
+| Unknown kind | `operations.ts` handler + `isAutomationAssetKind` | `UNKNOWN_PRODUCT` before any mutation | source-verified |
+| Linked-id existence | `automation-assets.ts#buyAutomationAsset` | `UNKNOWN_ID` when a non-empty `linkedId` does not exist in the right collection | source-verified |
+| Duplicate | `buyAutomationAsset` duplicate filter | `ALREADY_INSTALLED` (tool maps to `PRECONDITION_FAILED`, `data.reason: 'ALREADY_INSTALLED'`) before cash moves | source-verified |
+| Scale gate | `buyAutomationAsset` → `scaleForAsset(state, kind, linkedId) < profile.minScale` | `SCALE_NOT_MET` when fewer than 200 `layer` head | source-verified |
+| Cap gate | `assets.length >= MAX_AUTOMATION_ASSETS` | `RECORD_CAP_EXCEEDED`, enabling tool `sell_automation` | source-verified |
+| Cash gate | `state.finance.cashCents < profile.capitalCents` | `INSUFFICIENT_FUNDS`, enabling tool `borrow_operating_line` | source-verified |
+| ID mint | `nextSequenceAfter('AUTO-ASSET', assets, programsState.funds.automation_asset_seq)` | `AUTO-ASSET-<n>`; high-water stored in `programsState.funds` so sale/re-purchase never reuses an id | source-verified |
+| Ledger posting | `postLedgerEntry` equipment debit / cash credit at `profile.capitalCents`; cash recomputed with `accountBalanceCents` | once, only after every gate passes | source-verified |
+| Generator install | `installGenerator` called only for `generator_auto_transfer` | not called for `egg_collector` | source-verified |
+| Failed purchase | every failure returns `{ ok:false, code }` and the caller returns the original `state` | nothing posted, no asset appended, no seq bump | source-verified |
+| Scale gate source | `scaleFor` reads `state.livestock[].head` filtered by `profile.targetSpeciesIds` (`['layer']`) | a 300-head beef herd fails `SCALE_NOT_MET` (0 layer head); 200 layer head passes | source-verified |
 
 ## Trace
 
-| Element | Record |
-|---|---|
-| Tool/schema | `buy_automation` - `src/farmbench/tools/registry/operations.ts` (order 76, `domain: 'operations'`, `action: 'buy_automation'`, `phase: 'M/A/E'`); provider schema from `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` with `assetKind`/`kind`/`linkedId` and `COMMON_TOOL_ARG_KEYS`. |
-| Registration/availability | Single entry in `operationsToolEntries`; admitted by `providerVisibleTools`; `isToolAvailableInPhase` allows M/A/E only. |
-| Handler | `buy_automation` invoke: validates `isAutomationAssetKind(kind)` (`UNKNOWN_PRODUCT`), reads `linkedId`, calls `src/farmbench/engine/automation-assets.ts#buyAutomationAsset`. |
-| Engine mutation | `buyAutomationAsset`: duplicate check (`ALREADY_INSTALLED`), `scaleForAsset(...) < profile.minScale` (`SCALE_NOT_MET`), `assets.length >= MAX_AUTOMATION_ASSETS` (`RECORD_CAP_EXCEEDED`), `state.finance.cashCents < profile.capitalCents` (`INSUFFICIENT_FUNDS`); then `nextSequenceAfter('AUTO-ASSET', assets, funds['automation_asset_seq'])`, `postLedgerEntry` equipment debit / cash credit, `accountBalanceCents(ledger, 'cash')`, `programsState.funds.automation_asset_seq`, `extendedSystems.automationAssets`, and `installGenerator` only for `generator_auto_transfer`. |
-| Scheduler/Night caller | Not needed for purchase; the installed asset is later consumed by `runNightAutomations` and `chargeAutomationAnnualMaintenance`. |
-| Persisted state/invariants | `AutomationAssetState` with `id: AUTO-ASSET-<n>`, `kind`, optional `linkedId`, install date, `conditionPct: 100`; `assertLeverageState` enforces the cap, kind and 0..100 condition. |
-| Observation | `get_automation_status` assets/profiles and `projectAutomationView` rows. |
-| Ledger/NAV settlement | `equipment` debit 3,200,000c / `cash` credit 3,200,000c; NAV: `automationCapitalCents` adds 3,200,000c to the `automation` bucket and cash falls by the same amount, so holding-basis profit is unchanged at purchase (forced basis drops by the 0.6 haircut). |
-| Exact source symbol | `src/farmbench/engine/automation-assets.ts#buyAutomationAsset`; `src/farmbench/core/ids.ts#nextSequenceAfter`; `src/farmbench/engine/ledger.ts#postLedgerEntry`. |
-| Evidence class | **source-verified**; opening cash 10,000,000c is **committed-artifact** (`src/farmbench/engine/scenario.ts` `STARTING_CASH_CENTS`). |
+- **Public tool/action:** `buy_automation` (`assetKind`, `linkedId`); response carries the profile numbers and the refusal `enablingTool`.
+- **Handler:** `operations.ts` order 76 invoke → `buyAutomationAsset(state, kind, linkedId, state.clock)`.
+- **Engine mutation:** append `AutomationAssetState` `{id, kind, linkedId?, installedYearIndex, installedDay, conditionPct: 100}`; post one balanced ledger entry.
+- **Persisted state:** `extendedSystems.automationAssets.assets`, `programsState.funds.automation_asset_seq`, `ledger`, `finance.cashCents`.
+- **Invariants:** `state/invariants-extra.ts#assertLeverageState` (asset cap, kind, condition 0..100, installed date, maintenance stamp).
+- **Observation/alert:** `get_automation_status`, `projectAutomationView`, `AUTOMATION_MAINTENANCE` notice on first Night after install.
+- **Exact symbols:** `buyAutomationAsset`, `scaleForAsset`, `scaleFor`, `isAutomationAssetKind`, `nextSequenceAfter`, `postLedgerEntry`, `installGenerator`.
+- **Evidence class:** source-verified.
 
-## Entity-specific checks
+## Committed evidence
 
-- The 200-head minimum is computed from real persisted herd state (`scaleForAsset` -> `scaleFor` -> `state.livestock[].head` filtered to `speciesId === 'layer'`); a 199-head flock is refused and a 200-head flock passes.
-- Order of gates: a duplicate with a full cap and no cash still returns `ALREADY_INSTALLED`; scale is checked before the cap and cash. Every refusal returns `{ ok: false, code }` before any ledger or state write, so a failed purchase posts nothing.
-- The id comes from a persisted high-water mark plus existing ids, so selling `AUTO-ASSET-1` cannot let a later purchase reuse it.
-- `linkedId` is not existence-checked directly, but the scale gate makes a bogus or wrong-species link fail (`currentScale: 0`); an unlinked collector scopes the effect farm-wide.
+- `tests/unit/automation-fixes-rules.test.ts` "F7 scale gate counts only the enterprise the asset serves" asserts 200 layer head buys `egg_collector` and a 100-head beef herd does not buy the milker; "F8 a duplicate purchase is refused before cash moves". Cited as committed-artifact, not re-run.
 
-## Findings
-
-- [EC-F5 (Low)](findings-and-fixes.md#ec-f5): an asset bought on day 1 before the Night tick is billed the full annual maintenance that same Night because `lastMaintenanceYearIndex` is only written by the Night pass, not at install.
-
-Back to the [pack index](README.md).

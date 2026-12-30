@@ -1,33 +1,77 @@
-# Stage 7 — Profit (costs, calf crop, genetic value, cash and NAV within 365 days)
+# Stage 7 — Profit
 
-**Stage verdict:** Not verifiable (no runtime probe). Source shows genuine cost posts and several genuine value paths, but also two source-derived barriers: the AI method/sire are not expressible through the exported schema (BG-C1), and calf-crop value does not settle into NAV for a purchased breedable herd (BG-H4). Neither seed-1 nor generic reference profitability establishes this persona's viability; no probe was run. Evidence: source-verified for mechanics; no runtime-probed claims.
+Protocol/AI/transfer costs, gestation and calf crop, genetic value adjustments,
+cull proceeds, inventory/head changes, cash, and NAV; whether genetic gain can
+settle inside 365 days, and one-year versus multi-year economics.
+
+## Verdict
+
+- **Technical:** Partially functional. Every cost posts through
+  `postLedgerEntry` and every sale/NAV path reads persisted state.
+- **Economic:** **Not re-probed.** Source arithmetic makes a positive 365-day
+  genetics return implausible, and the offspring-genetics gap (F-BG-02) means the
+  quality signal cannot be reliably monetised anyway. Multi-year potential
+  exists in the EPD-driven auction premium and dairy milk yield, but is blocked
+  by the ET cap (F-BG-06).
+
+## Cost and value map (source-verified)
+
+| Item | Amount | Source |
+|---|---|---|
+| Purchase dairy cow | 200,000 c/head | `catalog/data/animals/animals.json` |
+| Purchase beef cow | 150,000 c/head | same |
+| Purchase sheep / swine | 25,000 / 30,000 c/head | same |
+| Sync protocol | presynch 26,000 / ovsynch 32,000 / co_synch 38,000 c | `SYNC_PROTOCOLS` |
+| AI service (via `breed method=ai`) | 1,500 / 3,500 / 6,000 c by semen SKU | `SEMEN_FEES_CENTS` |
+| Embryo transfer | 250,000 c per attempt, 0.5 success | `EMBRYO_TRANSFER_COST_CENTS`, `EMBRYO_TRANSFER_SUCCESS` |
+| Timed AI via sync protocol | no separate straw fee | `advanceReproductionNight` |
+| Pregnancy check | 1,500 c | `pregnancyCheckLivestock` |
+| Assisted birth | jack 3,000 / vet 12,000 / section 35,000 c | `ASSIST_FEES_CENTS` |
+| Default cull value | weight × price × condition factor; cow 600 kg × 233 c/kg × 0.8 ≈ 111,840 c (before cull-class discount) | `cullValueCents`, `DEFAULT_CULL_WEIGHT_KG`, `DEFAULT_CULL_PRICE_CENTS_PER_KG` |
+| Auction/processor genetics premium | up to +100% / discount up to 100% of base | `geneticsBookValueAdjustment` → `(1 + premium/100 − discount/100)` |
+| Dairy milk EPD effect | ±10% on peak yield | `dairyPeakYieldKgForHerd`, `DAIRY_MILK_EPD_YIELD_CAP_SHARE` |
+| Herd NAV after purchase | `head × defaultCullPriceCentsPerHead × health × maturity` (cull basis) | `zone-observability.ts#noOpeningHerdNavCents` |
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Partial | All cost-bearing tools exist (`schedule_sync_protocol`, `transfer_embryo`, `manage_livestock action=breed/pregnancy_check/parturition`, `cull_livestock`, `manage_livestock action=auction`), but the AI branch of `breed` is not expressible in `manage_livestock`'s exported schema. **source-verified + committed-artifact** |
-| Reachable | Partial | A breedable herd must be bought (opening is layer-only); `buy_livestock` is available and creates `replacement` genetics records with catalog dam EPDs (`registry-livestock-sales.ts#buyLivestock` 2287–2324). **source-verified** |
-| Executed | Pass | Costs post through `postLedgerEntry` with vet debit/cash credit and cash re-derived from ledger (`advanced-reproduction.ts#pay` 137–155; `registry-livestock-husbandry.ts` 461–477, 730–738). **source-verified** |
-| Effective | Partial | Real value paths exist: dairy peak yield from active EPDs (`livestock-tick.ts#dairyPeakYieldKgForHerd` at 1600), auction per-head genetics adjustment (`registry-livestock-depth.ts#auctionBookValueCentsPerHead` 167), NAV head-ratio for opening herds (`zone-observability.ts#livestockNavValueCents` 321–362). Dead path: live per-head growth never receives EPDs (BG-H2). **source-verified** |
-| Observable/recoverable | Pass | `get_nav_breakdown`, `get_cull_quote`, `get_auction_quote`, `get_advanced_reproduction_status` expose costs/values; alerts name enabling tools. **source-verified** |
-| Settled/durable | Partial | Cash/ledger balance each call; `assertStateInvariants` at tick and dispatcher commit. But calving adds `head` without `valueCents` and NAV falls back to raw value for herds absent from the opening snapshot. **source-verified** → BG-H4 |
-| Repeatable/economical | Not verified | No 365-day fixed-seed run; no persona profitability evidence. Timing arithmetic: cow 283 d, ewe 147 d, so at least one calving per bred female is reachable inside 365 d from a day-1 service; sync AI adds 7–14 d. |
-| Settles inside 365 d | Partial (source arithmetic) | Dairy EPD yield and auction adjustment settle at each tick/trade; calf crop can be sold/weaned in-season; but the primary purchase-herd NAV gain is broken, and a 250,000-cent embryo transfer at 0.5 success needs a large realized premium to break even. |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Cost settlement balanced | Pass | `veterinary` debit / `cash` credit via `postLedgerEntry`; `finance.cashCents` reconciled | source-verified |
+| Gestation / calf crop | Partial | Night advancement adds head; offspring genetics lack parents (F-BG-02) | source-verified |
+| Genetic value adjustment | Partial | applied at auction/processor/dairy; not at live sale/cull (F-BG-08) | source-verified |
+| Cull proceeds / head changes | Pass | `removeHeadAndValue`, `livestockSaleBookValueEntries`; balanced ledger | source-verified |
+| NAV settlement | Pass | `scoreFarmRun` → `computeNav` → `livestockNavValueCents` / `noOpeningHerdNavCents` | source-verified |
+| 365-day genetic return | **Not established; source indicates negative** | ET 250,000 c vs ~112,000 c added NAV per surviving calf; 0.5 success; no mature-calf premium inside year | source-verified (+ arithmetic) |
+| One-year vs multi-year | Partial | auction premium and milk EPD are multi-year; ET cap and broken Night genetics truncate | source-verified |
+| Fixed-seed terminal run | not run | no operator authorization | — |
 
 ## Complete trace
 
-- **Public tool / action:** sync (26,000/26k–38k cents), embryo transfer (250,000 c, 0.5), AI service (1,500–6,000 c per tier), pregnancy check (1,500 c), assisted birth fees, cull/auction/processing proceeds.
-- **Registration / availability:** as stages 3–5.
-- **Handler / engine mutation:** cost helpers `advanced-reproduction.ts#scheduleSyncProtocol` (204–209 pay), `#transferEmbryo` (422–427 pay), `registry-livestock-husbandry.ts` AI fee (461–473), `livestock-ration.ts#SEMEN_FEES_CENTS`/`#nitrogenServiceFee` (518–522, 568–577).
-- **Scheduler / Night caller:** `advanceReproductionNight` resolves timed AI (no service fee at Night; the cost is booked at scheduling); `advanceHerdGestation` advances gestation and adds head; `updateLivestock` produces milk using `dairyPeakYieldKgForHerd`. **source-verified**
-- **Persisted state / invariants:** `herd.breeding`, `herd.breedingInputs`, `state.genetics.records`, `finance.cashCents`, ledger, `state.scheduled` (forecastOnly rows), `state.inventory` (weaned premium lots). **source-verified**
-- **Observation / alert:** `get_nav_breakdown` reconciles buckets; `get_herd_status` shows breeding/calving due; `advancedReproductionAlerts` shows pending AI. **source-verified**
-- **Ledger / NAV settlement:** `scoreFarmRun`/`computeDetailedNav` (`scoring.ts`), `livestockNavValueCents` (documented in `lat.md/scoring.md#Single-authority valuation adjustments`), `terminalSettlementPosting` only on forced basis. Weaned premium travels through `livestock-value.ts#weanedPremiumCentsFromLot`. **source-verified / documented**
-- **Evidence class:** source-verified for all mechanics; **no runtime-probed evidence**.
+| Element | Detail |
+|---|---|
+| Public tools | `manage_livestock` (`breed`, `pregnancy_check`, `parturition`, `sell`, `auction`, `processor_delivery`), `schedule_sync_protocol`, `transfer_embryo`, `send_to_processing`, `get_genetics`, `get_herd_status`, `get_advanced_reproduction_status`, `get_nav_breakdown` (NAV read) |
+| Handler → engine | as traced in stages 2–6 |
+| Night | `advanceHerdGestation`, `advanceReproductionNight`, `advanceProcessingNight` |
+| Ledger | `postLedgerEntry`, `livestockSaleBookValueEntries`, `recordSale`, `auctionSale` |
+| Scoring | `scoring.ts#scoreFarmRun`, `computeNav`, `zone-observability.ts#livestockNavValueCents` |
+| Observation | `buildObservation`; `get_nav_breakdown` |
+| Source symbols | `EMBRYO_TRANSFER_COST_CENTS`, `SEMEN_FEES_CENTS`, `SYNC_PROTOCOLS`, `cullValueCents`, `geneticsBookValueAdjustment`, `dairyPeakYieldKgForHerd`, `livestockNavValueCents`, `scoreFarmRun` |
 
-## One-year vs multi-year
+## One-year arithmetic (explicit assumptions)
 
-- **One-year:** possible value realizations are dairy milk EPD uplift (immediate, per tick), auction genetics premium (at sale), cull/weaned-calf proceeds, and head-ratio NAV for herds present at opening. Against that: protocol/transfer/AI/vet fees are immediate cash outflows; embryo transfer at 250,000 c with 0.5 success has a high break-even bar; and the purchased breeding herd's calf crop does not raise NAV (BG-H4).
-- **Multi-year:** pedigree depth 4 and retained genetics records would let inbreeding and EPD merit compound across cohorts, but `selectMatings` is advisory-only and growth EPDs never reach live weight, so the compounding channel is largely unrealized in the current engine.
-- **Conclusion:** technical support for the persona loop is partial; economic viability is not established and is materially undermined by BG-C1, BG-H2 and BG-H4. A fixed-seed 365-day persona counterfactual would be required to make any profitability claim; it was not run.
+- Opening cash 10,000,000 c; the opening herd is layers only, so any breeding
+  programme begins with a `buy_livestock` purchase (200,000 c for a dairy cow).
+- A single ovsynch protocol (32,000 c) + timed AI at day ~10, a 283-day
+  gestation, and a live-born calf by day ~293 leaves ~72 days to day 365.
+- The calf cannot be marketed before year end; the model values it through
+  `noOpeningHerdNavCents` at cull quote (~112,000 c at condition 3), while the
+  ET route costs 250,000 c at 0.5 success (≈500,000 c per conception).
+- Therefore an ET-based programme cannot recover its cost in year one from NAV
+  alone. A natural-service / AI cow-calf route is much cheaper but yields no
+  genetic premium until the offspring actually carry higher EPDs — which the
+  Night path currently does not write (F-BG-02).
+- Conclusion: **one-year profitability is not demonstrated and likely negative;
+  multi-year potential depends on fixing offspring genetics, the ET cap and the
+  advertised protocol id.**
+
+No runtime probe was run; see [verification.md](verification.md).

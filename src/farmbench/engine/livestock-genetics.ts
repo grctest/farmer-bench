@@ -884,6 +884,7 @@ export function syncProtocolConception(input: {
     readonly semen_sku?: unknown;
   };
   readonly tMaxC?: number;
+  readonly rhPct?: number;
   readonly nitrogenTankLevelPct?: number;
   readonly insemination?: SyncConceptionInput;
 }): {
@@ -910,6 +911,7 @@ export function syncProtocolConception(input: {
       semenSku: selection.semenSku,
       heatDetection,
       ...(input.tMaxC === undefined ? {} : { tMaxC: input.tMaxC }),
+      ...(input.rhPct === undefined ? {} : { rhPct: input.rhPct }),
       ...(nitrogenTankLevelPct === undefined ? {} : { nitrogenTankLevelPct }),
     }),
     heatDetection,

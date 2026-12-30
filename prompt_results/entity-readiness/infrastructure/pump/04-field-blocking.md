@@ -1,40 +1,62 @@
-# Stage 4: Field blocking and work gating
+# 4. Field blocking and work gating
 
-**Stage verdict: Partially functional** — evidence class **source-verified** (no runtime probe was performed).
+## Scope
+
+Verify `infrastructureBlocksField`, `failedInfrastructureKinds`/
+`failedInfrastructureCount` and their live consumers (`housing.ts`,
+`src/farmbench/tools/registry/field-work-irrigation-gates.ts`,
+`src/farmbench/engine/scheduler/index.ts`) block work when a failed pump has a
+matching `fieldId` or no field scope, and that the rejection is specific and
+clears when the asset is repaired.
+
+## Verdict
+
+**Partially functional.** A failed pump does block new irrigation orders
+(`IRRIGATION_ASSET_FAILED`, naming the failed ids and
+`repair_infrastructure_asset`, honouring field scope) and blocks pasture
+assignment (`PASTURE_ASSET_FAILED`), and both clear on repair. It does **not**
+block an in-flight irrigation order (the scheduler gate is drainage-only, and
+`pumpDependentOrdersGate` is notice-only — PUMP-02). A failed pump also does
+not block general field work via `infrastructureBlocksField` by design (that
+helper is limited to `DRAINAGE_ASSET_KINDS`).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | gate helpers and tool rejection codes are registered/reached through live consumers |
-| Reachable | PASS | `assertIrrigationOrderGates` runs on `irrigate_field`/`schedule_irrigation`/`schedule_fertigation`; helper gate reads persisted failed assets |
-| Executed | PARTIAL | new irrigation orders are blocked; an already-dispatched order is not blocked at settlement (`PU-ACTIVE-IRRIGATION-BLOCK`) |
-| Effective | PARTIAL | stock water and NAV change; active-order irrigation water still books under a "blocked" notice |
-| Observable and recoverable | PASS | `IRRIGATION_ASSET_FAILED` names ids/kinds and `repair_infrastructure_asset`; clears on repair |
-| Settled and durable | PASS | gates are pure reads of persisted `failed`; repair clears the gate |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| `infrastructureBlocksField` scope | pass (by design) | source-verified | checks only `DRAINAGE_ASSET_KINDS` (ditch/culvert/lane/field_entrance) (`infrastructure-assets.ts` 1438–1450); a failed pump is excluded |
+| `failedInfrastructureKinds` scope | pass | source-verified | returns all failed asset kinds where `fieldId === fieldId || fieldId === undefined` (`infrastructure-assets.ts` 1425–1436) |
+| Irrigation order gate | pass | source-verified | `assertIrrigationOrderGates` refuses when failed kinds include well/pump with `sequenceIRRIGATION_ASSET_FAILED`, listing `failedAssets`, `failedAssetIds`, `enablingTool: 'repair_infrastructure_asset'` (`field-work-irrigation-gates.ts` 40–60); shared by `irrigate_field`, `schedule_irrigation`, `schedule_fertigation` |
+| Pasture gate | pass | source-verified | `validatePastureAssignment` returns `PASTURE_ASSET_FAILED` with `repair_infrastructure_asset` when any failed kind is present (`housing.ts` 580–600) |
+| Scheduler in-flight gate | **fail** | source-verified | `scheduler/index.ts` uses `infrastructureBlocksField` (1835, 1913, 1265) only; no pump check, so an active irrigation order keeps running after the pump fails (PUMP-02) |
+| Pump order gate | **notice-only** | source-verified | `pumpDependentOrdersGate` (2881) is called only by `applyPumpDependentOrderExposure` (3006), which appends a notice |
+| Rejection specificity | pass | source-verified | codes name failed ids/kinds; `IRRIGATION_ASSET_FAILED` and `PASTURE_ASSET_FAILED` are registered in `tool-codes.ts` |
+| Clears on repair | pass | source-verified | `repairInfrastructureAsset` clears `failed`; `failedInfrastructureKinds` then returns no pump and the gate reopens |
+| Blocking scope | pass | source-verified | an unscoped pump (`fieldId === undefined`) blocks every field; a field-scoped pump blocks only its field (for irrigation and pasture) |
 
 ## Complete trace
 
-- **Public tool / action + schema:** `irrigate_field`, `schedule_irrigation`, `schedule_fertigation` invoke `assertIrrigationOrderGates` via `src/farmbench/tools/registry/field-work.ts#...` (line 483) and `src/farmbench/tools/registry/crop-animal-expansion.ts#...` (lines 325, 358).
-- **Availability predicate:** gate runs only for `effectData.kind === 'irrigate_field'` on a valid field (field-work-irrigation-gates.ts#31–39).
-- **Handler:** `assertIrrigationOrderGates` reads `failedInfrastructureKinds(state, field.id)`; when `well` or `pump` is failed it returns code `IRRIGATION_ASSET_FAILED` with `failedAssets`, `failedAssetIds`, `enablingTool:'repair_infrastructure_asset'` (lines 40–60), and does not book water rights/setbacks.
-- **Engine mutation:** none in the gate itself; it returns the created order unchanged on success and a structured rejection on failure. A failed pump on a field with no `fieldId` is in scope for every field (`failedInfrastructureKinds` matches `asset.fieldId === fieldId || undefined`).
-- **Scheduler/Night caller:** `applyPumpDependentOrderExposure` (infrastructure-assets.ts#2799–2837) re-checks `pumpDependentOrdersGate` at Night for active/reserved `irrigate_field` orders and emits `PUMP_DEPENDENT_ORDER_BLOCKED` at most once per field/day. The scheduler's work-order execution/resume gates (index.ts#969–994, 1809–1820, 1887–1896) call `infrastructureBlocksField`, which blocks only `DRAINAGE_ASSET_KINDS` — **pump is excluded by design** (`infrastructureFieldGate` comment, infrastructure-service.ts#299–301).
-- **Persisted state and invariants:** gates read `asset.failed` from persisted `InfrastructureAssetState`; no synthetic caller values.
-- **Observation/alert:** `get_infrastructure_status` returns `blockingCode`/`failedAssetIds`/`failedKinds`/`scope` from `infrastructureFieldGate` for field-scoped assets; the watch maps pump to the water affect (`ASSET_WATCH_AFFECTS_BY_KIND`).
-- **Ledger/NAV settlement:** a blocked new order posts no water/energy; repair reopens the gate (Stage 5/9).
-- **Exact source symbols:** `failedInfrastructureKinds`, `assertIrrigationOrderGates`, `pumpDependentOrdersGate`, `applyPumpDependentOrderExposure`, `infrastructureBlocksField`, `infrastructureFieldGate`, `PUMP_DEPENDENT_ORDER_BLOCKED_CODE`.
-- **Evidence class:** source-verified.
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tool/action | `irrigate_field` / `schedule_irrigation` / `schedule_fertigation` (order gate); `assign_pasture` via `housing.ts#validatePastureAssignment`; `get_infrastructure_status` exposes `blockingCode` | source-verified |
+| Exact schema | gate is reached through existing tool args; no new field required | source-verified |
+| Availability predicate | reachable at interactive phases; no hidden prerequisite | source-verified |
+| Dispatcher | `assertIrrigationOrderGates` invoked from `field-work.ts` (`irrigate_field`, 448–470) and `crop-animal-expansion.ts` (349, 382) | source-verified |
+| Handler | `assertIrrigationOrderGates` (`field-work-irrigation-gates.ts` 26–137) | source-verified |
+| Engine mutation | returns a rejection result carrying the original `state` (non-destructive) | source-verified |
+| Scheduler/Night caller | `scheduler/index.ts` stalls field work only for drainage-kind failures; `applyPumpDependentOrderExposure` at Night emits the notice | source-verified |
+| Persisted state & invariants | the failed asset's `failed` flag is the single authority; `assertInfrastructureState` validates failure date pairing | source-verified |
+| Observation/alert | `get_infrastructure_status` (`waterServiceAvailable`, `blockingCode`), asset watch `serviceState`, `INFRASTRUCTURE_FAILED*` notices, `PUMP_DEPENDENT_ORDER_BLOCKED` notice at Night | source-verified |
+| Ledger/NAV settlement | no ledger effect on rejection; failed pump remains written down in NAV until repaired | source-verified |
+| Exact source symbols | `failedInfrastructureKinds`, `infrastructureBlocksField`, `pumpDependentOrdersGate`, `applyPumpDependentOrderExposure`, `assertIrrigationOrderGates`, `validatePastureAssignment` | source-verified |
 
-## Entity-specific checks
+## Notes
 
-- A failed pump with a matching `fieldId` **or no field scope** is in scope for `failedInfrastructureKinds` and `pumpDependentOrdersGate` (both use the `undefined`-matches-any rule).
-- Rejection is specific (`IRRIGATION_ASSET_FAILED` / `PUMP_DEPENDENT_ORDER_BLOCKED`) and non-destructive; it clears when `repairInfrastructureAsset` sets `failed:false`.
-- **Gap:** `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` (lines 1726–1894) re-checks only burst pipe, water right and well capacity at settlement — never pump/well infrastructure assets. An order already active when the pump fails still books water, while the Night notice claims it "is blocked."
+- The doc in `lat.md/land-water.md` states "failed wells/pumps refuse
+  `irrigate_field` and failed fences/gates refuse pasture assignment through
+  `failedInfrastructureKinds`"; the code additionally blocks pasture for **any**
+  failed kind (including pump), which is slightly broader than the doc.
+- `infrastructureFieldGate` (used by the scheduler's pause message and by
+  `get_infrastructure_status`) also filters to `DRAINAGE_ASSET_KINDS`, mirroring
+  `infrastructureBlocksField`; it never names a pump.
 
-## Findings
-
-- `PU-ACTIVE-IRRIGATION-BLOCK` **Medium** — failed-pump block for already-dispatched irrigation orders is notice-only, and the notice overstates the enforced reality. Exact fix and regression scenarios in [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](../README.md).

@@ -1,291 +1,185 @@
 # Findings and fixes
 
-Severity: **Critical** = the lens cannot settle on the default path;
-**High** = value is blocked, minted or unreachable; **Medium** = reachable but
-wrong, misattributed or unobservable; **Low** = provenance/evidence debt.
-
-Evidence labels: **source-verified** (file/symbol read here),
-**runtime-probed** (seed-1 `bun` probe executed here, no test suite),
-**committed-artifact** (checked-in artifact read).
-
----
-
-## F1 (Critical) — Default zoned harvest bypasses all stone/rock settlement
-
-**Where:** `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem`
-(zone commits at line 1167; `deGated`/`deZoned` skip at lines 2651–2689) →
-`src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` (harvest case,
-lines 1006–1273) → `#settleZonedHarvest` (lines 307–685) →
-`src/farmbench/engine/crop-zones.ts#harvestZone` (line 1081). The stone/rock
-code lives only in
-`src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion`
-(stone at 911–916/1427, grading at 918–952/1367–1379, rock at 1072–1088), which
-the zoned path never calls.
-
-**Chain:** every opening field is zoned (`scenario.ts`, lines 729–750);
-`isZoneDEOp('harvest')` is true (`crop-zone-commit.ts`, lines 123–135); the
-completion is skipped whenever `deGated && deZoned`.
-
-**Probe (seed 1, potato, zone Z-01):** stone 0 and stone 3 both minted
-5,618 units worth 5,191,032c, with 0 cash delta and no machine downtime. The
-whole-field probe on the same seed/crop at stone 2 minted 10,194/8,461,020 and
-posted −42,000c.
-
-**Impact:** stone dockage, rock repair, downtime, `soilGradingQualityFactor`
-and the harvest summary never settle on the farm an agent actually plays.
-
-**Fix:** in `settleZonedHarvest`, apply the same shared terms as
-`applyHarvestCompletion` (stone dock on quantity **or** value, soil-grading
-factor into `valueFactor`), and settle the rock outcome once per order in
-`applyZoneDECommit`'s harvest case. Extract one shared helper in
-`crop-completion-harvest.ts` so both paths call a single authority; add a
-once-key so zone fan-out cannot double-post the repair.
-
----
-
-## F2 (High) — The rock-trap mitigation has no writer anywhere
-
-**Where:** `src/farmbench/engine/crop-completion-harvest.ts` lines 1074–1077
-reads `effectData.rockTrapEngaged ?? rockTrapEngaged ?? harvestMachine.rockTrap?.engaged ?? false`.
-No producer exists: `RockTrapState` is declared at
-`src/farmbench/engine/state/foundation-seams.ts` line 519 and validated at
-`src/farmbench/engine/state/invariants-foundation.ts` lines 369–376, but a grep
-of `src` finds no write; no tool schema/registry reads or sets `rockTrap`;
-`src/farmbench/catalog/data/equipment.json` has no rock-trap machine or
-attachment; `harvest_field`'s schema has no such argument
-(`src/farmbench/tools/input-schema-fallbacks.ts`, lines 374–381).
-
-**Probe:** a hand-passed `trapEngaged: true` makes the seed-1 harvest pay 0
-instead of −42,000, proving the helper works; no real call can pass it.
-
-**Fix:** add a catalog-backed combine rock-trap option, persist it on
-`MachineState.rockTrap.engaged` through `configure_machine` (or a dedicated
-action), and surface it in observation and the harvest preflight. Until then,
-delete the unreachable parameter or mark it explicitly as a fixture-only seam.
-
----
-
-## F3 (High) — Stone dockage is charged twice on the whole-field path
-
-**Where:** `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion`
-multiplies `(1 - stoneDockage)` into the harvested quantity (line 1427) **and**
-feeds `stoneLoad` into `soilGradingQualityFactor` (lines 918–952), whose
-`stoneQualityFactor` (`src/farmbench/engine/soil-grading.ts`, lines 250–256,
-545) uses the same `stoneBruiseDockagePct × sensitivity`.
-
-**Probe (seed 1, potato):** stone 0 → 11,584 units / 10,923,712c; stone 2 →
-10,194 / 8,461,020. Ratios 0.88 and 0.7744 = 0.88². At stone 3 the realized
-loss is 32.8% versus the documented 18% (0.12 × 1.5).
-
-**Fix:** choose one channel, or partition the published fraction between
-quantity and quality and document the split in
-`lat.md/enterprise-economics.md`. Add a unit assertion that the combined loss
-equals the published dock.
-
----
-
-## F4 (High) — The sales decision slice is always pruned to nothing
-
-**Where:** `src/farmbench/engine/observe-views-slices.ts#boundSalesSlices`
-(lines 82–92), `SALES_SLICE_CHAR_BUDGET = 900` (line 48),
-`SALES_SLICE_PRUNE_ORDER` (lines 51–69); the only caller is
-`src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` at line
-5338 (default budget on).
-
-**Probe (seed 1):** unbounded opening projection = 6,674 chars
-(`saleableLots` 2,976, `buyerStanding` 1,279, `elevator` 1,214, `assetSales`
-856, `buyerTerms` 275). With the budget the function returns `undefined`, and a
-live `get_observation` dispatcher call has no `sales` key.
-
-**Impact:** sale opportunities, grade outcomes and buyer terms with their
-`enablingTool`s never reach the agent before a sale.
-
-**Fix:** raise the budget (about 8,000 chars still fits the 12,000-char prompt)
-or prune per row rather than deleting whole slices; guarantee `saleableLots`
-survives by putting it first in priority or reserving a per-slice floor.
-
----
-
-## F5 (Medium) — Rock downtime is published nowhere
-
-**Where:** `src/farmbench/engine/crop-completion-harvest.ts` line 1534 writes
-`rockIngestionDowntimeDays`; `src/farmbench/engine/harvest.ts` line 182 types it.
-Grep finds no reader. `src/farmbench/engine/machinery-system.ts`
-(`machineryConditionRepairProjection`, lines 2824–2838) reports generic
-downtime but not the cause, and no notice is emitted.
-
-**Fix:** read the field in the machinery observation and emit a
-`ROCK_INGESTION_DOWNTIME` notice with machine, days and resume tick.
-
----
-
-## F6 (Medium) — Documented stone-handling inputs have no caller
-
-**Where:** `src/farmbench/engine/harvest.ts#HarvestLotInput` (`stoneStatePct`
-line 117, `diggerTypeId` line 115, `handHarvestHandling` line 113) and
-`src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` (lines 885–919).
-Grep across `src`: the only occurrences are the declarations and the reads; the
-three live `harvestToInventory` callers
-(`crop-completion-harvest.ts` 1407, `crop-completion.ts` 1591,
-`crop-zones.ts` 1394) pass none of them.
-
-**Fix:** pass `stoneStatePct = (field.stoneLoad ?? 0) * 4`, the resolved
-`diggerTypeId` and the hand-harvest handling mode from the harvest order into
-both helpers, or delete the dead inputs and their docs.
-
----
-
-## F7 (Medium) — `activate_work_order` rejects the published `workOrderId`
-
-**Where:** `src/farmbench/tools/registry-work-order-activation.ts` line 159
-reads `stringArgAny(input, 'id', 'orderId', 'order_id')`. The creation result
-and the other scheduler verbs use `workOrderId`
-(`src/farmbench/tools/registry/scheduler.ts`, lines 476/522/571; the fallback
-schema and `TOOL_ARG_ALIASES` also carry `work_order_id` →
-`workOrderId`, `registry-types.ts` line 282).
-
-**Probe (dispatcher, seed 1):** `start_work_order` created `WO-001`, then
-`activate_work_order {workOrderId: 'WO-001'}` returned `NOT_FOUND
-{id: "", rawCode: "UNKNOWN_ID"}`.
-
-**Fix:** add `'workOrderId', 'work_order_id'` to the `stringArgAny` list at
-line 159 (and keep `id`/`orderId`).
-
----
-
-## F8 (Medium) — Rock ingestion is not gated to a combine or to the rock-bearing machine
-
-**Where:** `src/farmbench/engine/crop-completion-harvest.ts` lines 1072–1088
-calls `rockIngestionOutcome` and `applyHarvestDowntime` unconditionally; the
-only `isCombine` checks in that function price combine loss
-(lines 1013–1031, 1047–1060), not rock.
-
-**Probe (seed 1, corn, stone 2):** the same −25,000c and 8-tick downtime were
-posted to `combine_class7`, to `chisel_plow_12ft` (bound as the harvest
-machine), and the cash bill to `CONTRACTOR`.
-
-**Fix:** gate on `isCombine`, and on `stoneLoad > stoneCeilingByCrop(cropId)`.
-
----
-
-## F9 (Medium) — Contractor/co-op harvest bills the farm for the contractor's combine
-
-**Where:** `src/farmbench/tools/registry/machinery/hire-contractor.ts`
-lines 963–992 (`machineId: 'CONTRACTOR'`) and
-`src/farmbench/engine/coop-system.ts` lines 1005–1019. `postHarvestLedger`
-posts `repairs`/`cash` regardless of machine ownership; `applyHarvestDowntime`
-matches no machine.
-
-**Probe (seed 1, corn, stone 2, machineId `CONTRACTOR`):** cash −25,000,
-`machineFound: false`, no downtime.
-
-**Fix:** skip the farm repair entry for contractor harvests (fold it into the
-fee), or model a contractor machine so condition/downtime settle to the
-contractor.
-
----
-
-## F10 (Medium) — Rock damage ignores the published stone ceiling
-
-**Where:** `src/farmbench/engine/crop-completion-harvest.ts` line 1078
-(`rockPresent: stoneLoad > 0`) versus
-`src/farmbench/engine/soil-grading.ts#stoneCeilingByCrop` (lines 358–362) and
-the order gate in `src/farmbench/tools/registry-work-orders.ts` (lines 951–963)
-that refuses a stone pick at or below the ceiling.
-
-**Probe:** corn at stone 2 pays −25,000c; the ceiling for corn is 1, so at stone
-1 the agent is told no pick is warranted and still pays.
-
-**Fix:** use the ceiling in `rockPresent`, or scale damage by
-`max(0, stoneLoad − ceiling)`.
-
----
-
-## F11 (Medium) — Stone-pick mitigation cannot pay back in 365 days
-
-**Where:** `src/farmbench/catalog/data/equipment.json` (`stone_picker`
-1,500,000c new / 787,500 used / 33,750 per month; not in `starting_fleet`),
-`src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_SERVICE_IDS`
-(no stone service), `src/farmbench/engine/soil-grading.ts` (NAV value
-16,000c/class on F-001 via `scoring.ts` line 610).
-
-**Probe:** `applyFieldOperationCompletion` on a stone-pick order moved F-001
-from 2 to 1 and NAV from 22,511,000 to 22,527,000 (+16,000). Two classes pay
-32,000c; one month's lease costs 33,750c before fuel and hours.
-
-**Fix:** offer stone picking as a contractor service or a cheaper implement, or
-increase the per-class NAV/harvest value so the mitigation can pay inside the
-season.
-
----
-
-## F12 (Medium) — The persona lens that names this prompt prices herd health, not stone
-
-**Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts`
-line 1265: `herdLens('22-stone-bruise-rock-ingestion-farmer', 'herd health +
-value', HEALTHY, WEAK, …)`. The committed artifact records delta 418,333c on
-seed 3 for that lens. The stone `fieldLens` is
-`soil-class-ceiling-stones-farmer` (lines 818–824), and it also changes soil
-N/P/K.
-
-**Fix:** give lens 22 a stone/rock arm (or declare the proxy in its `seam`
-field), and add a paired stone-vs-clean counterfactual to the committed
-artifact.
-
----
-
-## F13 (Low) — Harvest summaries are not written on the zoned path
-
-**Where:** `upsertHarvestSummary` is called only from
-`crop-completion-harvest.ts` line 1707 and `crop-completion.ts` line 1663;
-`settleZonedHarvest`/`applyZoneDECommit` never call it. `manage_harvest status`
-(`src/farmbench/tools/registry/harvest-logistics.ts`) therefore reports no
-grain rows for a default zoned harvest.
-
-**Fix:** write one summary row per order from the zoned settlement (or from an
-order-level aggregation).
-
----
-
-## F14 (Low) — Stone load is static and the opening draw ignores the run seed
-
-**Where:** `src/farmbench/engine/scenario.ts` lines 718–721 use the literal
-`'farmbench'` seed for `initialStoneLoadForTexture`; the only writers of
-`stoneLoad` are the opening, land auctions (`land-auctions.ts` line 64) and the
-two stone-pick decrements (`crop-operations.ts` 2075, `zone-commit.ts` 194).
-Nothing ever raises it (tillage, erosion, incoming rock).
-
-**Fix:** either document stone as a static field property or add a tillage/
-erosion source and a matching invariant; if openings are meant to vary by seed,
-draw on the run seed instead of the literal.
-
----
-
-## F15 (Low) — The bruise alert promises a downgrade the grade ladder cannot reach
-
-**Where:** `src/farmbench/engine/observe-alerts.ts` lines 1549–1563 raise a
-medium `handling_risk` alert for potato/pumpkin on any stone, naming
-`process_harvest_lot`. At max stone the potato overlay bruise is
-`2 + 12 × 0.5 = 8` (`crop-quality.ts`, lines 899–919) and the lot bruise is
-2 or 8 (`crop-completion-harvest.ts`, lines 1265–1274); both grade ceilings
-start at 10 (`crop-quality.ts`, lines 977–982; `postharvest.ts`, lines 113–125).
-
-**Fix:** either scale the stone-driven bruise so it can cross 10 (or lower the
-cap for process lines), or soften the alert to "risk" without naming a
-downgrade that cannot fire.
-
----
-
-## What works (checked, no defect)
-
-- `stoneBruiseDockagePct`, `stoneDamageProbability`, `stoneQualityFactor` and
-  `stoneCeilingByCrop` are pure and match the published numbers
-  (source-verified).
-- `rockIngestionOutcome` posts a real balanced repair entry plus a seeded extra
-  stone bill and condition loss on the whole-field path (runtime-probed).
-- `applyHarvestDowntime` blocks machine binding and expires automatically
-  (source-verified + probe).
-- Stone picking removes exactly one class and raises NAV by 16,000c/class on
-  F-001 (runtime-probed).
-- Caller-supplied sale prices are rejected and the engine quote settles
-  (source-verified; `sell_spot` rejects `priceCents` with `INVALID_SALE`).
+Severity-ranked defects for the stone-bruise / rock-ingestion lens, re-derived on 2026-12-29 from
+the current tree. Every finding cites either a live-caller chain (`source-verified`) or a
+fixed-seed `--seed 1` dispatcher probe (`runtime-probed`, see
+[probes/probe-stone-bruise-season.ts](probes/probe-stone-bruise-season.ts)).
+
+## F1 — HIGH — Rock-ingestion downtime is lost when the harvest order completes
+
+- **Where**:
+  - `src/farmbench/engine/crop-completion-harvest.ts:1150`
+    (`applyHarvestDowntime(state.machinery.machines, order.machineId, …)` inside `applyHarvestCompletion`).
+  - `src/farmbench/engine/crop-zone-commit.ts:1004` (same call inside `settleZonedRockIngestion`).
+  - Helper: `src/farmbench/engine/harvest.ts#applyHarvestDowntime` (562–590) returns the fleet
+    unchanged when `machineId === null`.
+- **Live chain**: `harvest_field` → scheduler completes the order → the completed
+  `WorkOrderState` has `machineId: null` and `lastMachineId: "row_crop_tractor_150"`
+  (probe output, every arm) → `applyHarvestDowntime(..., null, ...)` no-ops.
+- **Probe** (seed 1, `STONY`, zoned): after the harvest the tractor has no `outOfService` and no
+  `readyTick`; `start_work_order { operation: "till", machine_id: "row_crop_tractor_150" }`
+  returned `OK / proposed`. Whole-field `STONY_WHOLEFIELD` is identical even though the lot's
+  `harvestReport.rockIngestionDowntimeDays` is `2`.
+  Counter-evidence: the `PICKED` arm (order still active with `machineId` set) did set
+  `outOfService: true, readyTick: 769`, proving the helper works and the bug is the
+  null-at-completion ordering.
+- **Fix**: use the retained binding — `order.lastMachineId ?? order.machineId` — in both calls
+  (or thread the in-flight `progressed.machineId` from the scheduler completion hook). Then add a
+  regression test: stony harvest → `machine.outOfService === true`, `readyTick === tick + 8`,
+  and `activate_work_order` refused with `MACHINE_OUT_OF_SERVICE` until the tick passes.
+
+## F2 — HIGH — Zoned rock ingestion double-bills the repair (2 × 25,000c)
+
+- **Where**: `src/farmbench/engine/crop-zone-commit.ts#settleZonedRockIngestion` (995–1080) is
+  called from the per-zone harvest loop (`applyZoneDECommit`, ~1699). Each zone re-posts
+  `outcome.damageCostCents` (25,000c) to `repairs`/`cash`.
+- **Probe** (seed 1, `STONY`, two-zone field): two ledger postings
+  `POST-000010` and `POST-000011`, both `"Rock ingestion repair (WO-002) F-001"` with
+  `repairs` debit 25,000 / `cash` credit 25,000. `STONY_WHOLEFIELD` posts exactly one.
+- **Impact**: a two-zone field pays 50,000c for a single rock strike, contradicting
+  `ROCK_INGESTION_DAMAGE_CENTS = 25_000`.
+- **Fix**: post the rock bill and downtime once per work order, not per zone — move the call out
+  of the per-zone loop in `applyZoneDECommit` (after the zone loop, on the final `next` state) or
+  guard it with a persisted `rockSettled` flag / work-order once key.
+
+## F3 — HIGH — Zoned harvest never applies the stone price factor
+
+- **Where**: `src/farmbench/engine/crop-zone-commit.ts#settleZonedHarvest` (450–457) computes
+  `stoneDockage` and passes it to `buildZoneHarvestLot`
+  (`src/farmbench/engine/crop-zones.ts:1482-1485`) which docks **quantity** only. Unlike the
+  whole-field path (`crop-completion-harvest.ts:1001`, `soilGradingQualityFactor`), the zoned path
+  never calls `soilGradingQualityFactor` / `stoneQualityFactor`.
+- **Probe** (seed 1): zoned STONY and CLEAN both quote 917 cwt with the same per-cwt value;
+  whole-field STONY quotes 824 vs CLEAN 936 (0.88× price drag). So on the live default (zoned
+  field) the published `stoneQualityFactor` price leg is dead.
+- **Fix**: compute `soilGradingQualityFactor({ …, stoneLoad: stoneLoadForZone, cropId })` in
+  `settleZonedHarvest` and multiply it into `valueFactor`, mirroring
+  `crop-completion-harvest.ts:1001-1020`.
+
+## F4 — MEDIUM — Stone observation is wrong on zoned fields (ceiling, risk, alert, order gate)
+
+- **Where**:
+  - `src/farmbench/engine/observe-views.ts:5321` — `const cropId = field.cropStand?.cropId;`
+    (undefined on zoned fields) → `stoneCeilingByCrop(undefined)` returns the default 1 and
+    `stoneBruiseRiskPct(load, undefined)` uses 1.0× sensitivity.
+  - `src/farmbench/engine/observe-alerts.ts:1831` — `stoneCeilingByCrop(stand.cropId)` with the
+    whole-field stand → the `crop:stone_load` alert never fires for a zoned crop.
+  - `src/farmbench/tools/registry-work-orders.ts:979` — the `stone_pick` gate reads
+    `field.cropStand?.cropId`; on a zoned potato field with load 1 it would read ceiling 1 and
+    refuse a pass potato needs (ceiling 0).
+- **Probe** (seed 1): observation returns `stoneCeiling: 1`, `stoneBruiseRiskPct: 8`,
+  `stoneAlerts: []` for a zoned potato field with `stoneLoad: 2`; settlement actually applies
+  potato's 1.5× (12%) dockage.
+- **Fix**: add a `resolveStoneCropId(field)` helper (first zone `cropStand.cropId`, else
+  `field.cropStand?.cropId`) and use it in all three places.
+
+## F5 — MEDIUM — No public way to engage a rock trap
+
+- **Where**: `src/farmbench/engine/harvest.ts#rockIngestionOutcome` reads
+  `trapEngaged` from `effectData.rockTrapEngaged` / `machine.rockTrap?.engaged`
+  (`crop-completion-harvest.ts:1138-1144`, `crop-zone-commit.ts:459-465`) and
+  `RockTrapState` exists on `MachineState` (`state/land-state.ts:78`), but **no tool writes it**:
+  `rg "rockTrap" src/farmbench/tools` → 0 writers; `configure_machine` has no trap parameter;
+  `rockTrapEngaged` is not in `tools/input-schema-fallbacks.json`; no seed-1 opening machine
+  carries `rockTrap`.
+- **Impact**: the trap mitigation the mechanic is named after cannot be executed by an agent;
+  only `stone_pick` and a `CONTRACTOR` combine remain.
+- **Fix**: expose a `rockTrapEngaged` (or `engageRockTrap`) action on
+  `configure_machine` (`src/farmbench/tools/registry/machinery-configure.ts`) that stamps
+  `machine.rockTrap = { engaged: true, … }`, and/or seed a factory trap on combine catalog rows
+  in `src/farmbench/catalog/equipment.ts`.
+
+## F6 — MEDIUM — Unsigned root-crop spot sale is classified as a harness fault
+
+- **Where**: `src/farmbench/engine/market-sale-paths.ts#noContractRefusal` returns
+  `NO_CONTRACT`; `NO_CONTRACT` is not in `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES`, so
+  the dispatcher wraps it: `rejectedToolEnvelope(..., 'HARNESS_ERROR',
+  'tool sell_spot returned unregistered result code NO_CONTRACT', harness: true)`.
+- **Probe** (seed 1, potato lot with no contract): `sell_spot` →
+  `HARNESS_ERROR {"harness": true, "message": "tool sell_spot returned unregistered result code NO_CONTRACT"}`.
+  After `sign_marketing_contract` the same call succeeded (`OK`, cash +4,215,887c).
+- **Fix**: register `NO_CONTRACT` in `DOMAIN_REJECTION_CODES` and return
+  `enablingTool: 'sign_marketing_contract'` (it already names `sign_forward_contract` in the
+  spot quote's refusal block — align the two names).
+
+## F7 — MEDIUM — Whole-field path docks the same stone load twice
+
+- **Where**: `crop-completion-harvest.ts:1512` multiplies quantity by `(1 - stoneDockage)`, and
+  `crop-completion-harvest.ts:1001` also folds `stoneQualityFactor` (same `stoneDockage` ×
+  sensitivity) into the value factor.
+- **Probe** (seed 1, whole-field potato, stone load 2): quantity ×0.88 and price ×0.88
+  (824 vs 936 cwt) → 0.7746 of clean value, vs the published 0.04/load × 1.5 = 12% dockage.
+  The zoned path applies only one of them (F3).
+- **Fix**: choose one place for the stone dock at settlement. Either drop the
+  `(1 - stoneDockage)` quantity factor in `crop-completion-harvest.ts:1512` (matching the zoned
+  quantity dock) or zero the `stoneLoad` input to `soilGradingQualityFactor` when quantity is
+  already docked. Then make the zoned and whole-field paths agree.
+
+## F8 — MEDIUM — Zoned lots omit `harvestReport.stoneLoad` and `rockIngestionDowntimeDays`
+
+- **Where**: `crop-zone-commit.ts` stamps `stoneDockage` (1501–1503) but never `stoneLoad`, and
+  never `rockIngestionDowntimeDays`; the whole-field path stamps both
+  (`crop-completion-harvest.ts:1568` and `1620-1621`).
+- **Probe** (seed 1): zoned lot `harvestReport.stoneLoad` is `undefined`,
+  `rockIngestionDowntimeDays` is `null`; `get_spot_quote` therefore returns null stone fields
+  (`observe-views.ts:1692-1706` short-circuits on `harvestStoneLoad === undefined`).
+- **Fix**: stamp `stoneLoad: field.stoneLoad` and
+  `rockIngestionDowntimeDays: settlement.rockOutcome.downtimeDays` in the zoned lot's
+  `harvestReport` build (`crop-zone-commit.ts`, near line 1501).
+
+## F9 — MEDIUM — `get_field_status` publishes only the raw `stoneLoad`
+
+- **Where**: `src/farmbench/tools/registry/observability.ts:673` emits `stoneLoad` plus a
+  fruit-only note; no ceiling, bruise risk, strike odds or after-pick projection.
+- **Impact**: the primary field read cannot be used to plan the pick pass; the enriched block
+  lives only in observation (and is wrong for zoned fields per F4).
+- **Fix**: add the `observe-views.ts:5324-5340` stone block to the field-status field row.
+
+## F10 — LOW — The T2/T3 machinery gate has no reachable operator certification path without a hire
+
+- **Where**: `src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor` checks
+  `state.machinery.operatorQualifiedTiers` (never written anywhere in `src/`) or an employed
+  worker with `equipment_training`.
+  `manage_workforce { action: "certify" }` with no `workerId` returns `UNKNOWN_WORKER` — the owner
+  cannot hold the certificate. The potato harvester is T2, so `buy_machine` answers
+  `TIER_NOT_QUALIFIED` with `enablingTool: manage_workforce` but the action it names needs a
+  `workerId` the error does not mention.
+- **Probe** (seed 1): `buy_machine potato_harvester_2row` → `TIER_NOT_QUALIFIED`;
+  `hire_worker { role: "operator" }` → `OK`, `manage_workforce certify` → `OK` (6,000c),
+  `buy_machine` → `OK` (used, 3,570,000c).
+- **Fix**: either persist `operatorQualifiedTiers` when the owner certifies, or include the
+  `workerId`/`hire_worker` step in the `TIER_NOT_QUALIFIED` data (`enablingSteps`).
+
+## F11 — LOW — Rock-ingestion damage is charged on non-combine root lifters
+
+- **Where**: `rockOutcome` is built for any crop on a field with `stoneLoad > 0`
+  (`crop-completion-harvest.ts:1146`, `crop-zone-commit.ts:467`) and the whole-field
+  `postHarvestLedger` is not guarded by `isCombine`.
+- **Probe** (seed 1): potato (root crop, `potato_harvester_2row`) still receives the 25,000c
+  `Rock ingestion repair` bill.
+- **Fix**: gate the rotor-ingestion branch on a combine-bound harvest
+  (`isCombineHarvestCrop(cropId)` or `isCombine`) in both paths; price root-lifter stone damage
+  through the existing seeded `stones.damage` roll only.
+
+## F12 — LOW — Stone-bruise grade downgrade is load-independent
+
+- **Where**: `crop-completion-harvest.ts:1335-1344` sets `bruisePct = 2 + 6` whenever
+  `rockOutcome.damageCostCents > 0` for potato/pumpkin, independent of `stoneLoad`. The settlement
+  grade ladder only downgrades at `bruisePct >= 10`
+  (`market-sale-paths.ts:684-693`).
+- **Impact**: one stone in the seedbed (`load 1`) and a fully stony field (`load 3`) both book
+  `bruisePct = 8` and both keep `US No. 1`; the grade thread only fires after an additional
+  `daysDelayed > 7` (+2). The bruise channel the docs describe is largely masked.
+- **Fix**: scale the bruise sample by the crop sensitivity curve
+  (`stoneBruiseRiskPct(stoneLoad, cropId)`) instead of a fixed 6-point bump, or lower the
+  downgrade threshold to match the published risk scale.
+
+## Confirmed working (no finding)
+
+- Caller-supplied sale prices are refused (`INVALID_SALE / CALLER_PRICING_IGNORED`) and the
+  engine quote settles the sale (`sell_spot` → `OK`, `cashDelta` positive).
+- `spotQuoteForLot` / `settledLotPriceCents` use the docked lot value as a cap
+  (`source: "lot-value"`, `priceCentsPerUnit < gradeAdjustedMarketPriceCents`).
+- `stone_pick` is reachable, decrements `stoneLoad` 2 → 1 (`crop-operations.ts:2088-2130`), and
+  improves harvested quantity (4,609 → 4,924 cwt per zone).
+- The whole-field harvest path calls all stone/rock helpers (no dead export).

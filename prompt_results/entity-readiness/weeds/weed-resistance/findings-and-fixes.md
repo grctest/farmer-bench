@@ -1,59 +1,227 @@
-# Findings and fixes — weed-tool ladder and resistance
+# Findings and fixes
 
-All findings are **source-verified** against the current tree (no runtime
-probe). Severity: Critical > High > Medium > Low. Exact file/symbol fixes and
-both regression directions are given for every open finding.
+Re-derived from the current tree on 2026-12-29 for `prompts/plan-prompt/weed-03-weed-resistance.md`.
+Every finding is `source-verified`; no runtime probe was authorized or run.
 
-## Open findings
+Severity legend: **Critical** core-loop blocker / money mint; **High** advertised capability
+dead or materially misleading; **Medium** partial mechanic / hidden state / material friction;
+**Low** localized schema, document or helper drift.
 
-| ID | Severity | Finding | Exact file/symbol fix | Positive regression | Negative regression |
-|---|---|---|---|---|---|
-| WR-01 | **Medium** | The published multi-season projection `pests.ts#projectResistanceTrajectory` (1294–1329) has no production caller; caller census finds only its definition in `src/` (tests at `tests/unit/engine/pests.test.ts:142–159`). No cross-season projection reaches settlement or an agent-visible readout, even though the current-season `agronomy.ts#fieldMoaResistance` path is live. The agent cannot compare a hypothetical multi-season same-mode path with live resistance. | Add a read-only `get_resistance_trajectory` entry in `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` (phase `'*'`, domain `observe`) whose handler calls `projectResistanceTrajectory({ initial: fieldMoaResistance(state.workOrders, fieldId), seasons: N, sameModeUsesPerSeason, underDosed, tankMixConflict })` with state-derived inputs, publishes the array under `basis: 'advisory-projection'`, `settlementInput: false`, and an `enablingTool: 'scout_field'`. Add its arg keys to `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` and register any new code in `tool-codes.ts`. Alternatively, if it is intentionally non-agent-facing, delete the helper and remove the doc claim in `lat.md/precision-agronomy.md` and `lat.md/crops.md` (doc change is out of scope for this audit). | An agent calls `get_resistance_trajectory` and receives a 3-season, labelled advisory projection whose `initial` equals the live `fieldMoaResistance`; no ledger/NAV change occurs. | Removing the `settlementInput: false` label, posting a ledger entry from the tool, or using a caller-supplied `initial` fails the walk-the-observation / anti-mint checks; a second season shows the same deterministic array from the same seed. |
-| WR-05 | **Medium** | `RESISTANCE_LIMIT` (`tools/registry/field-work-resistance.ts:259–266`) and `WEED_RESISTANCE_LIMIT` (`tools/registry/observability.ts:459–470`) publish `enablingTool: 'scout_field'`. Scouting only re-reads state; it cannot reduce a built-up same-mode factor. Because `fieldMoaResistance` returns the **peak** across modes, rotating to a new MoA does not lower an existing 0.9 peak either. The real, documented recovery is completed mechanical weed passes (`MECHANICAL_RESISTANCE_RELIEF_PER_PASS = 0.1` each). The rejection is specific and non-destructive but its recovery hint stalls the agent. | Change the `data.enablingTool` on both codes to `start_work_order` (with an `operation: 'weed'` hint and `enablingTools: ['start_work_order','activate_work_order']`), and append to each `reason`: "rotate the mode of action and run a mechanical weed pass to erode the persisted factor." Keep `scout_field` only as a secondary `enablingTools` entry for the freshness prerequisite, not the primary recovery. Update the `weedRisk` alert detail in `observability.ts:461–469` and the `RESISTANCE_LIMIT` reason in `field-work-resistance.ts:265` consistently. | A blocked spray rejection names `start_work_order operation=weed` (and `activate_work_order`); the agent books a mechanical pass, and the factor falls by 0.1 at completion (`crop-operations.ts:692–704`), clearing the gate after enough passes. | Passing `enablingTool: 'scout_field'`, or a hint that asserts mode rotation clears an already-high peak, fails the enabling-tool integrity / recovery check; the rejection still writes no state and posts no charge. |
-| WR-03 | **Low** | The resistance magnitudes behind `resistanceFactorAfterSpray` (trip 2, +0.15 under-dose, +0.05 tank-mix) and `RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS = 0.06` are provisional (`estimate/low`), but the agent-facing readouts (`scout_field` `resistance`/`resistanceLimit`, `get_field_status` `weedRisk.resistance`, `observe-alerts.ts` `sprayResistance`) carry no `provisional`/`basis` tag, unlike the weed-seedbank projection which is labelled advisory. | Add `provisional: true`, `basis: 'estimate-low'` and a short `note` to the resistance objects returned by `src/farmbench/tools/registry/field-work-resistance.ts#sprayResistanceDecision` and by `src/farmbench/tools/registry/observability.ts#weedRiskView`, and to `sprayResistance` in `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` (around 4031–4049). Use the existing `ADVISORY_PROJECTION_BASIS`/`ObservationBasis` vocabulary from `observe.ts`; do not change any settlement value. | Every published resistance magnitude carries a provisional/estimate-low basis and is distinguishable from persisted settlement truth; the walk-the-observation check still passes. | Removing `basis`/`provisional` from a resistance readout that is actually used by settlement, or promoting the provisional number to a calibrated quote, fails the disclosure check; no code path lets the label change cash or efficacy. |
-| WR-04 | **Low** | `WEED_TOOL_ECONOMICS` publishes herbicide at 2,800¢/ac and `scout_field` publishes that cost-ordered ladder, but a chemical weed/spray pass does not charge 2,800: `agronomy.ts#weedCompletionCharges` uses `pests.ts#pestTreatmentChargeCents(profile, acres)` (waterhemp = 1,800¢/ac, `pests.ts:485`) plus the product inventory value in `applySprayWorkOrderCore`, and skips the treatment charge entirely when no weed profile resolves for the crop. The published chemical rung is advisory-only as a cash number, unlike the 800/1,400 mechanical rungs which are charged through `weedPassChargeCents`. | Either (a) route chemical weed passes through `weedPassChargeCents('herbicide', order.acres)` in `agronomy.ts#weedCompletionCharges` so the published ladder equals the cash charge, or (b) keep the profile-based price and change `field-work.ts:996–1008` to publish the resolved per-crop treatment cost (and label `herbicide` as an advisory aggregate). Add a catalog/observation note stating which path is authoritative; do not double-charge the inventory value and the treatment cost. | On a corn/soybean field the cash delta of a chemical weed pass equals the number the agent was shown (either 2,800¢/ac or the published profile rate), and a ledger posting carries exactly one charge per order id. | A caller-supplied price, or a path that charges both the profile treatment and the full 2,800 ladder number, fails the anti-mint / one-charge-per-order check; mechanical weeder/hoe charges remain 800/1,400. |
+No Critical findings were found. One High and three Medium findings are open.
 
-## Resolved since prior audit (do not re-report as open)
+---
 
-- **WR-02 (prior Low: no fixed-seed resistance economics lane).** Current source
-  declares `v6-spray-resistance-care-farmer` plus `v6-weed-seedbank-care-farmer`
-  and `v6-herbicide-carryover-care-farmer` in
-  `src/farmbench/runner/lifecycle-drivers-environmental.ts:1794–1823`.
-  They are explicitly `proxyLens` avoided-loss comparisons, so they establish
-  relative careful-vs-control direction, not a settled resistance cash flow.
-- **`resistanceFactorAfterSpray` has two live callers** (`agronomy.ts:669,720`
-  and `spatial-nutrients-spray-health.ts:860`) and `RESISTANCE_LIMIT` is a
-  registered tool code (`tool-codes.ts:295,778`). Confirmed source-verified.
-- **Night writers for carryover/seedbank and boundary validation are live**
-  (`agronomy.ts:1481,1493`; `invariants.ts:701–718`). Confirmed source-verified.
-- **New/renamed symbols are present and wired:**
-  `application-constraints.ts#carryoverPlantBackMet` → `field-work.ts:344`;
-  `pests.ts#pestTreatmentChargeCents` → `agronomy.ts:826,835`;
-  `application-constraints.ts#weedPassChargeCents` → `agronomy.ts:825`;
-  `beneficials.ts#MIN_SUPPRESSION` → `beneficials.ts:298,378`;
-  `tools/registry/field-work-resistance.ts` publishes `RESISTANCE_LIMIT`.
-- **Stale premise "all resistance helpers advisory-only" is resolved:**
-  `fieldMoaResistance` settles resistance from completed work orders and the
-  spray gate consumes it. Do not re-report it.
+## WR-02 — High — Resistance gate sends the agent to a dead end and rotation cannot clear it
 
-## Not findings (documented design / scope guardrails per prompt §5)
+**Evidence.** `sprayResistanceDecision` (`src/farmbench/tools/registry/field-work-resistance.ts:31`)
+reads the cross-mode peak `fieldMoaResistance` (`src/farmbench/engine/agronomy.ts:627`).
+`sprayThresholdBlock` (`:253-266`) returns `RESISTANCE_LIMIT` with
+`enablingTool: 'scout_field'`. `scout_field` advice (`src/farmbench/tools/registry/field-work.ts:1054`)
+says "rotate mode of action before another spray pass". But the peak map keeps every mode's
+factor (`agronomy.ts:645-760`); spraying a **different** mode does not reduce the peak; only a
+completed `operation: 'weed'` pass reduces every mode by
+`MECHANICAL_RESISTANCE_RELIEF_PER_PASS` (`:500`). The agent can be refused forever while
+following the advice.
 
-- `projectWeedSeedbank` remains an advisory status reader (`weedRisk.advisory:
-  true`) by design — WD-03; retained as advisory, not reported as a defect.
-- `pestDailyGrowth` remains advisory/tests-only in the pest domain; outside
-  this entity's weed-tool loop.
-- The spatial zone path's binary streak proxy
-  (`spatial-nutrients-spray-health.ts:862`) and `tankMixConflict: false` are a
-  documented approximation of the scalar path, not a second settlement
-  authority.
-- The `weedResistance` mechanical stamp is optional and additive; absent seam
-  prices as no mechanical resistance.
+**Fix.** In `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock`,
+when `resistance.blocked`, return `enablingTool: 'start_work_order'`,
+`enablingTools: ['start_work_order', 'activate_work_order']` and a `reason` naming mechanical
+relief. In `src/farmbench/tools/registry/field-work.ts#scout_field` replace the rotation advice
+with the true mechanism (mechanical cultivation lowers the accumulated peak; a new mode starts
+its own factor but does not clear the field peak). If rotation is meant to clear the gate,
+change `#sprayResistanceDecision` to gate on the target mode rather than the peak.
 
-## Severity summary
+**Regression scenarios.**
+- Positive: seed 5 completed same-mode sprays to hit the 0.9 gate; `spray_field` returns
+  `RESISTANCE_LIMIT` whose `data.enablingTool` is a mechanical pass; a completed
+  `operation: 'weed'` order drops `fieldMoaResistance` below 0.9 and the next spray is allowed.
+- Negative: switching to a different mode alone does not clear the block (documents the
+  current rule); a refused booking leaves state, cash and ledger byte-identical.
 
-| Severity | Open IDs | Count |
-|---|---|---|
-| Critical | — | 0 |
-| High | — | 0 |
-| Medium | WR-01, WR-05 | 2 |
-| Low | WR-03, WR-04 | 2 |
+---
+
+## WR-01 — Medium — The published multi-season resistance projection never reaches settlement and is not labelled advisory
+
+**Evidence.** `projectResistanceTrajectory` (`src/farmbench/engine/pests.ts:1308`) is reached only
+from the read-only `get_spray_stop_status` tool (`src/farmbench/tools/registry/observability.ts:3036`).
+It is not called by `agronomy.ts`, `crop-operations.ts`, `ledger.ts` or `scoring.ts`, so no
+projection reaches settlement (the `weed_projection:` alert is likewise
+`settlementInput: false`, `forecast: true`). Unlike `weedRisk` (`advisory: true`), the
+`get_spray_stop_status` response carries no `advisory`/`settlementInput` marker, and the
+projection models 2 same-mode uses per season forever, ignoring rotation and mechanical relief.
+Note: the prior note "tests only / no production caller" is stale — the helper now has a live
+read-only surface.
+
+**Fix.** In `observability.ts#get_spray_stop_status` return
+`resistanceTrajectoryBasis: 'advisory-projection'` and `settlementInput: false` beside
+`resistanceTrajectory`, and document in `lat.md/precision-agronomy.md` that it is a
+hypothetical same-mode calculator. Do not wire it into settlement.
+
+**Regression scenarios.**
+- Positive: two fields, one sprayed and one fresh, return different first-season projections
+  and both responses carry the advisory marker; no ledger, cash or `field.weedSeedbank` change.
+- Negative: the projection function is never called from any settlement module (an import-graph
+  assertion on `src/farmbench/engine/{agronomy,crop-operations,scoring,ledger}.ts`).
+
+---
+
+## WR-03 — Medium — The persisted mechanical resistance stamp is not observable
+
+**Evidence.** `FieldState.weedResistance` (`src/farmbench/engine/crop-operations.ts:150-168`) is
+written at completion (`:1760`) and validated by `assertFieldChemicalState`
+(`src/farmbench/engine/state/invariants.ts:769`), but no read surface publishes it. The only
+disclosure is a notice emitted when `factor >= 0.2` (`crop-operations.ts:1759-1778`). The
+observation `resistanceRisk` (`observe-views.ts:4757`) and `sprayResistance`
+(`observe-alerts.ts:4813`) both read only the spray-order-derived resistance.
+
+**Fix.** Add `weedResistance: { factor, mode, sameModeStreak, yearIndex }` (bounded) to
+`fieldRiskProjection` in `src/farmbench/engine/observe-views.ts` and surface it in
+`FieldRiskAssessment`.
+
+**Regression scenarios.**
+- Positive: after two same-mode mechanical passes in one year, the observation reports
+  `weedResistance.factor > 0` and the reported next-pass efficacy haircut matches
+  `1 - factor * WEED_RESISTANCE_EFFICACY_SHARE`.
+- Negative: a fresh field reports no stamp (or factor 0) and no notice.
+
+---
+
+## WR-11 — Medium — The published herbicide rung price is not the settled cost
+
+**Evidence.** `WEED_TOOL_ECONOMICS.herbicide.costCentsPerAcre = 2800`
+(`src/farmbench/engine/application-constraints.ts:1624-1628`), published through
+`scout_field` (`field-work.ts:1035`). A real herbicide pass is `spray_field` (`operation: 'spray'`)
+and is charged by `weedCompletionCharges` (`agronomy.ts:844-850`) through
+`pestTreatmentChargeCents(profile, acres)`, where the weed profile for corn/soybean is waterhemp
+at `treatmentCostCentsPerAcre: 1800` (`pests.ts:479-490`). The `weed`-order `herbicide` branch
+(`agronomy.ts:836-843`) is unreachable: no tool creates a `weed` order with `spray_field`
+effect data and no catalog implement id includes `herbicide`.
+
+**Fix.** In `scout_field` (or a shared ladder reader) price the herbicide row from the resolved
+weed profile (`pestTreatmentChargeCents` / `treatmentCostCentsPerAcre`) for the crop when one
+exists, and label the constants row as a fallback; alternatively align the profile cost with the
+ladder. Update `lat.md/compliance-trade.md` to name the profile as the chemical-cost authority.
+
+**Regression scenarios.**
+- Positive: for corn, `scout_field.weedLadder` herbicide `costCentsPerAcre` equals the waterhemp
+  profile cost (1,800) and equals the cents `weedCompletionCharges` returns for that pass.
+- Negative: weeder/hoe rows stay 800/1,400 and a crop with no weed profile still falls back to
+  the published constant.
+
+---
+
+## WR-04 — Low — Observation `trip` threshold disagrees with the spray gate
+
+**Evidence.** `fieldRiskProjection` sets `resistanceRisk.trip = sameModeResistance >= 1`
+(`observe-views.ts:4766`); `RESISTANCE_SPRAY_GATE` is `0.9`
+(`application-constraints.ts:1812`) and `weedRisk` alerts already use 0.9
+(`observability.ts:481`). Between 0.9 and 1.0 the observation says "not tripped" while
+`spray_field` refuses.
+
+**Fix.** Import `RESISTANCE_SPRAY_GATE` in `observe-views.ts` and use it for `trip`.
+
+**Regression scenarios.**
+- Positive: at resistance 0.9 the observation reports `trip: true` and `blocked: true`.
+- Negative: at 0.89 both are false.
+
+---
+
+## WR-05 — Low — The catalog weed-ladder row is never loaded
+
+**Evidence.** `WEED_LADDER_CATALOG_ROW` is defined and validated
+(`application-constraints.ts:1658-1680`) and `scout_field` reads `context.catalog.weedLadder`
+(`field-work.ts:717`), but `CatalogBundle` (`src/farmbench/catalog/loader.ts:97-132`) has no
+`weedLadder` key, so `weedLadderSource` is always `'constants'`.
+
+**Fix.** Either add `weedLadder` to `CatalogBundle` and the catalog loader and pass it in the
+invocation context, or delete the dead seam and state `constants` as the single source.
+
+**Regression scenarios.**
+- Positive: a catalog row with a changed weeder price makes `scout_field` report
+  `weedLadderSource: 'catalog'` and the changed price.
+- Negative: the shipped bundle still reports the constants and the same settled charge.
+
+---
+
+## WR-06 — Low — Carryover alert names a tool that does not disclose carryover
+
+**Evidence.** `weedManagementAlerts` (`observe-alerts.ts:2918-2935`) sets
+`enablingTool: 'get_crop_guide'` for `HERBICIDE_CARRYOVER_HIGH`; `get_crop_guide`
+(`observability.ts:1829`) returns no carryover band or plant-back interval.
+
+**Fix.** Point `enablingTool` at `get_field_status` (which returns `weedRisk.carryover` and the
+`HERBICIDE_CARRYOVER_HIGH` detail) or add the plant-back window to `get_crop_guide`.
+
+**Regression scenarios.**
+- Positive: the carryover alert's enabling tool resolves in the registry and its response
+  contains the persisted carryover and the plant-back interval.
+- Negative: carryover below 0.4 emits no alert.
+
+---
+
+## WR-07 — Low — No cash gate on a mechanical weed order
+
+**Evidence.** `createSprayWorkOrder` refuses with `INSUFFICIENT_FUNDS` when cash plus the
+operating line cannot cover `pestTreatmentChargeCents` (`registry-work-orders.ts:2382-2400`).
+`createOperationWorkOrder`/`activateOperationWorkOrder` have no comparable check for
+`operation: 'weed'`; `weedCompletionCharges` posts the cost at the next tick and can push cash
+negative.
+
+**Fix.** In `createOperationWorkOrder` for `operation === 'weed'`, compute
+`weedPassChargeCents(weedToolForOrder(state, ...), acres)` and apply the same cash-plus-line
+test with `enablingTool: 'borrow_operating_line'`.
+
+**Regression scenarios.**
+- Positive: with cash + line below the charge, booking returns `INSUFFICIENT_FUNDS` and state is
+  unchanged; with adequate cash the pass books and posts exactly once.
+- Negative: a second tick after settlement posts no second charge (order-id tag).
+
+---
+
+## WR-08 — Low — The weed work order path is not advertised
+
+**Evidence.** `start_work_order` description (`scheduler.ts:347-356`) mentions only fertilizer;
+`operation` and `tool` are untyped `{not:null}` in the exported schema (verified by loading
+`TOOL_REGISTRY`), and the provider cheat-sheet only lists the keys (`providers/prompt.ts:198`).
+No tool description mentions `operation: 'weed'` or `tool: 'weeder'|'hoe'`.
+
+**Fix.** Extend the `start_work_order` description to enumerate `operation` values and the
+`tool` selector for `weed` (with `get_machinery_status` as the prerequisite), or add a schema
+enum. Keep `lat.md/tool-catalog.md` in sync.
+
+**Regression scenarios.**
+- Positive: the exported description/schema names `weed` and the two implements.
+- Negative: an unknown operation still returns `VALIDATION_ERROR` without mutation.
+
+---
+
+## WR-09 — Low — Published ladder labour hours never reach scheduling
+
+**Evidence.** `labourHoursPerAcre` (0.4/0.6/0.1) is published only at `field-work.ts:1039`; the
+actual hours come from `machinePhysicsForOrder` capacity (catalog width/speed), so the published
+per-acre labour is not a cost driver and can differ by several times.
+
+**Fix.** Either consume the ladder's hours as a minimum per-acre booking estimate in
+`machinePhysicsForOrder` or mark the field `advisory` in the scouting readout and note the
+capacity authority.
+
+**Regression scenarios.**
+- Positive: the readout carries the advisory marker; changing the ladder hours does not change
+  booked order hours.
+- Negative: machine-derived capacity remains the single scheduling authority.
+
+---
+
+## WR-10 — Low — Zone-level resistance store is written and never read
+
+**Evidence.** `applySprayToZones` writes `zone.resistanceByMoa`
+(`spatial-nutrients-spray-health.ts:892`); no reader exists in `src/` and
+`field-zones.ts` does not validate it. The live gate and observation use the field-level
+work-order reconstruction instead.
+
+**Fix.** Remove `resistanceByMoa` from the zone plot or add it to the gate and to
+`assertFieldChemicalState`/zone bounds; do not keep two authorities.
+
+**Regression scenarios.**
+- Positive: an out-of-range zone resistance is rejected by the invariant.
+- Negative: a clean zone reports no resistance entry and the field-level gate is unchanged.

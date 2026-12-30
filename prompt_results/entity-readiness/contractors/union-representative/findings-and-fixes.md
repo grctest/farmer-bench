@@ -1,187 +1,362 @@
-# Findings and fixes - union representative (`union_rep`)
+# Findings and fixes — union representative (`union_rep`)
 
-Audit context: seed `contractors-union-representative`, ruleset `realism_v1`, opening `buildStartingState(loadCatalogBundle())`, horizon 365 days. Source-only audit; no runtime probe, no live provider, no test run. Every fix below is a proposal - no source was modified.
+Re-derived on 2026-12-28 from the current `src/` and `lat.md/` tree for
+`prompts/plan-prompt/contractors-15-union-representative.md`.
+Evidence class for every finding below: **source-verified**. No runtime probe
+was run.
 
-**Summary:** 12 findings - 0 Critical, 3 High, 4 Medium, 5 Low.
+Severity ladder: **Critical** (core-loop blocker, state corruption, harness
+crash or money mint) · **High** (advertised capability dead, materially
+misleading, economically exploitable or major compliance gap) · **Medium**
+(partial mechanic, hidden state or material agent friction) · **Low**
+(localized schema/document/helper drift).
 
-| ID | Severity | Title |
+| ID | Severity | Status | Finding | Evidence |
+|---|---|---|---|---|
+| URN-01 | High | open | Ready-reply alert for a labour reply names crop tools (`spray_field`, `record_crop_plan`, `scout_field`) as the enabling tool, never `pay_payroll`/`manage_consultation` | source-verified |
+| URN-02 | Medium | open | A union-rep consultation never changes a wage or working-condition term; its suggestion has no labour semantics and only a confidence/staleness payroll block is consumed | source-verified |
+| URN-03 | Medium | open | `resolve_second_opinion` can return `cleared: true` for a union reply, but `unionRepLabourBlock` ignores `secondOpinion.cleared`, so the payroll block persists | source-verified |
+| URN-04 | Medium | open | Published `arrivalDay = day + 1` is not usable until the Night tick of that day; a booking on day D first yields advice on day D+2 morning (effective 2-day turn-round) | source-verified |
+| URN-05 | Low | open | `manage_consultation`/`consult_union_rep` failure envelopes discard the engine's reason payload (topic scope, horizon guard, duplicate id, required cents) | source-verified |
+| URN-06 | Low | open | Booking or cancelling a union consultation in the same tick after `close_period` throws `TypeError` (`HARNESS_ERROR`) instead of a domain rejection | source-verified |
+| URN-07 | Low | open | Legacy union records without `expires*` are "fresh forever" in `consultationIsFresh` but synthesised-stale in `unionRepLabourAdvice`, so the alert says `ready` while payroll refuses `ADVICE_EXPIRED` | source-verified |
+| URN-08 | Low | open | Docs omit the union payroll gate from `lat.md/machinery-labor.md#Labor` and describe the reply as "wage/condition guidance" when it is a payroll gate | source-verified |
+| URN-09 | Low | open | `consult_union_rep` is absent from `INFORMATION_DOMAIN_TOOL_NAMES`, so it is not front-loaded in the truncated text-prompt tool list | source-verified |
+
+## Previously reported items re-checked (resolved; not re-reported as open)
+
+- **H-1 resolved:** `consult_union_rep` is registered with a closed
+  (`additionalProperties: false`) schema with a `brief`/`question` `anyOf`,
+  optional `requestKey`/`key`/`letterId`, and hard-coded `specialistId`
+  `union_rep` / topic `labour`.
+- **H-2 resolved:** a same-day duplicate booking with the same `requestKey`
+  returns `DUPLICATE_CONSULT` before any ledger posting; an identical brief
+  within 90 days is also deduped.
+- **S-02 resolved:** `cancelConsultation` reverses any booking standing it
+  granted; the union rep grants none, so nothing to reverse.
+- **Fee, lag, reply resolution and the payroll gate are live** — see
+  `01`–`13`; not re-reported as open.
+- The prompt's remaining caveat is confirmed: **advice never changes a
+  wage/condition term** (URN-02) and **legacy replies never expire in the
+  `consultationIsFresh` predicate** (URN-07).
+
+---
+
+## URN-01 — High — ready-reply alert names crop tools for a labour reply
+
+**Where:**
+`src/farmbench/engine/consultation.ts#consultEnablingTool` (`:1353-1387`);
+consumers `src/farmbench/engine/consultation.ts#consultationAlerts`
+(`:1605``+`, `enablingTool` field) and the observation alert projection.
+
+**What current source does (source-verified):**
+`consultEnablingTool` special-cases `health` and `nutrition`, then falls into
+one generic mapping used for `crop`, `finance`, `contract` **and `labour`**:
+
+```ts
+return match(request.suggestion)
+  .with('treat', () => 'spray_field')
+  .with('change_plan', () => 'record_crop_plan')
+  .with('investigate', () => 'scout_field')
+  .with('seek_second_opinion', () => 'manage_consultation action=resolve_second_opinion')
+  ...
+```
+
+So a resolved `union_rep` reply with `suggestion: 'treat'` publishes an alert
+whose message is `union_rep consult CONSULT-0-5-0 advises treat; enabling tool
+spray_field`. The only real consumer of a union reply is
+`unionRepLabourBlock` → `pay_payroll`. The enabling tool is not named for any
+labour suggestion, and the prompt-side `visibleToolNames` front-loading uses
+enabling tools, so the wrong tool is actively boosted.
+
+**Impact:** an agent that follows the published next step calls a field spray
+(or records a crop plan / scouts a field) on a labour decision. That is
+materially misleading and wastes rounds; the real gate (`pay_payroll`) is never
+named.
+
+**Fix:** in `consultEnablingTool`, add an explicit `request.topic === 'labour'`
+branch: `seek_second_opinion` → `manage_consultation action=resolve_second_opinion`,
+`no_action` → `pay_payroll`, and confident suggestions → `pay_payroll` (or
+`manage_consultation action=status`), mirroring the nutrition branch. Never
+return a crop tool for a labour record.
+
+**Regression scenarios:**
+- Positive: a resolved union reply with `suggestion: 'treat'` publishes
+  `enablingTool` naming `pay_payroll`; a resolved `contract` reply retains its
+  own mapping (e.g. `pay_payroll` is not named for `contract`).
+- Negative: a labour reply's alert/enabling tool never contains `spray_field`,
+  `scout_field` or `record_crop_plan`.
+
+---
+
+## URN-02 — Medium — no wage or working-condition term is ever changed
+
+**Where:**
+`src/farmbench/engine/consultation.ts#unionRepLabourAdvice` (`:1430`),
+`#unionRepLabourBlock` (`:1476`), `#advanceConsultationNight` (`:629`);
+consumer `src/farmbench/tools/registry/labor-payroll.ts:51` (`pay_payroll`);
+`src/farmbench/engine/observe-alerts.ts:1135`.
+
+**What current source does (source-verified):**
+`advanceConsultationNight` computes a generic `confidence` and draws a generic
+`CONSULT_SUGGESTIONS` value (`treat`/`change_plan`/`investigate`/`no_action`/
+`seek_second_opinion`) from the shared reliability draw. For `union_rep`
+(no conflict) the suggestion draw is not biased. `unionRepLabourBlock` converts
+only `suggestion === 'seek_second_opinion' || confidence < 0.6` or staleness
+into a `pay_payroll` refusal (`BELOW_ACTION_THRESHOLD` / `ADVICE_EXPIRED`).
+No symbol reads the suggestion to set `hourlyWageCents`, working conditions,
+shift rules or any labour term; `pay_payroll` only checks the block and then
+pays the already-accrued bill. Absent a union record, payroll is allowed.
+
+**Impact:** the `0.80 accuracy / 0.06 bias` draw is consequential (it can block
+payment), but the entity does not deliver its advertised product — wage and
+working-condition advice. Economically the engagement has no upside and a
+non-trivial chance of a downside (a payroll block near the 7-day deadline with
+late-penalty compounding).
+
+**Fix:** either define a real consumer (e.g. a wage-setting tool that reads a
+fresh union recommendation into a bounded wage band, or a working-condition
+requirement that the recommendation can satisfy) or restate the published
+capability to a "payroll readiness gate" in `lat.md/information-programs.md` and
+the tool description. If kept as a gate, make the positive case meaningful
+(an advisory recommendation that reduces a risk/compliance flag).
+
+**Regression scenarios:**
+- Positive: with fresh confident union advice, a wage-setting call accepts the
+  recommendation within the published band and records the consult id as its
+  basis; a stale/low draw refuses with the existing code.
+- Negative: without any union record, payroll is unchanged and no wage is
+  clamped.
+
+---
+
+## URN-03 — Medium — second-opinion clearance does not release the union gate
+
+**Where:**
+`src/farmbench/engine/consultation.ts#resolveSecondOpinion` (`:1243-1345`),
+`#unionRepLabourBlock` (`:1476-1500`), `#consultEnablingTool` (`:1378-1384`).
+
+**What current source does (source-verified):**
+`SECOND_OPINION_TOPICS.union_rep === 'labour'`, so `resolve_second_opinion`
+accepts the union record and can return `cleared: true` (either from a fresh
+confident second paid reply or from the extension bulletin). However
+`unionRepLabourBlock` reads only the original `suggestion`, `confidence` and
+expiry; it never checks `secondOpinion?.cleared`. `consultEnablingTool` for a
+`seek_second_opinion` reply publishes `resolve_second_opinion` as the next
+step. That call succeeds and changes nothing for the gate.
+
+**Impact:** the documented recovery path from an adverse labour reply is a
+no-op. The agent pays for and resolves a second opinion, gets `cleared: true`,
+and `pay_payroll` still returns `BELOW_ACTION_THRESHOLD`. The only working
+recovery is a new paid consult with a *different* brief (the identical brief is
+blocked by the 90-day duplicate window).
+
+**Fix:** in `unionRepLabourBlock`, treat a fresh `secondOpinion?.cleared === true`
+on the latest record as lifting the block (mirroring how
+`applyNutritionistAdvice` consumes `secondOpinion.cleared`), or stop advertising
+`resolve_second_opinion` for `union_rep` and name the paid rebooking tool
+instead.
+
+**Regression scenarios:**
+- Positive: a union reply with low confidence whose `secondOpinion.cleared`
+  is true allows `pay_payroll`.
+- Negative: the same record without a cleared second opinion still returns
+  `BELOW_ACTION_THRESHOLD` and posts nothing.
+
+---
+
+## URN-04 — Medium — published reply day is one day earlier than the usable day
+
+**Where:**
+`src/farmbench/engine/consultation.ts#requestConsultation` (`:509` arrival),
+`#advanceConsultationNight` (`:644` comparison);
+`src/farmbench/engine/finance-system.ts:182` (Night caller);
+`src/farmbench/engine/tick.ts:83`/`clock.ts#advancePhase`.
+
+**What current source does (source-verified):**
+`requestConsultation` computes `arrival = addInfoDays({day: clock.day}, lagDays)`.
+For `union_rep` (lag 1) a day-D booking records `arrivalDay = D + 1`.
+`advanceConsultationNight` is called only from the finance system's Night pass
+with `completedClock` = the phase that just finished (day D, night), and only
+resolves when `now >= arrivalYearIndex*365 + arrivalDay`. Therefore:
+- Night tick of day D: `now = D < D + 1` → unchanged.
+- Night tick of day D+1: `now = D + 1` → resolved.
+- State entered at the start of day D+2 shows the reply.
+
+The published `arrivalDay` (and the pending alert "reply day D+1") implies the
+advice is available on day D+1, but it is pending throughout day D+1.
+
+**Impact:** an agent that books on day D to inform a day D+1 payroll decision
+cannot consume the advice; the actual turn-round is 2 calendar days from
+booking to first usable phase for the fastest specialist. This directly erodes
+the "fastest 1-day lag" selling point.
+
+**Fix:** either set `arrivalYearIndex/Day` to `addInfoDays(..., lagDays)` and
+document that the reply is available after the Night pass of the arrival day
+(i.e. marginally later), or resolve in the Night pass of the request day when
+`lagDays === 1` (so day D's night resolves a 1-day reply and day D+1 morning
+can use it), and align `arrivalDay`/alerts accordingly.
+
+**Regression scenarios:**
+- Positive: a day-D morning booking with lag 1 produces a resolved record in
+  the observation of day D+1.
+- Negative: a day-D booking never resolves before its arrival night and never
+  resolves in the same tick as the booking.
+
+---
+
+## URN-05 — Low — failure envelopes drop engine detail
+
+**Where:**
+`src/farmbench/tools/registry/consultation.ts` — `manage_consultation`
+`request` branch failure (`data: { specialistId }`) and `consult_union_rep`
+failure (`data: { specialistId: 'union_rep', topic: 'labour' }`).
+
+**What current source does (source-verified):**
+`requestConsultation` returns specific detail on rejection:
+`{ field: 'topic', reason: 'topic outside specialist scope' }`,
+`{ field: 'arrivalYearIndex', reason: 'reply would fall outside the 365-day run horizon',
+arrivalYearIndex, arrivalDay }`, `{ id: <duplicate id> }`, etc. Both tool
+handlers discard everything except the specialist/topic identity.
+
+**Impact:** a day-365 booking returns a bare `VALIDATION_ERROR` with no
+indication that the reply would cross the horizon; a wrong-topic request and
+an over-long brief are indistinguishable. This is material friction for
+recovery, though the state is safe.
+
+**Fix:** forward `result.data` through the error branch (and prefer to add an
+`enablingTool` for `INSUFFICIENT_FUNDS`).
+
+**Regression scenarios:**
+- Positive: booking on day 365 returns `VALIDATION_ERROR` with
+  `arrivalYearIndex` and `arrivalDay` in `data`.
+- Negative: an out-of-scope topic for `union_rep` returns `field: 'topic'`
+  without changing state or ledger.
+
+---
+
+## URN-06 — Low — same-tick post after `close_period` throws
+
+**Where:**
+`src/farmbench/engine/consultation.ts#requestConsultation` (`:561` ledger
+post) and `#cancelConsultation` (`:1736`), against
+`src/farmbench/engine/ledger.ts#postLedgerEntry` (`:161-168`) and
+`src/farmbench/tools/registry/finance-tax.ts` (`close_period`).
+
+**What current source does (source-verified):**
+`close_period` stamps `ledger.closed` with `closedAtTick = clock.ticks`.
+`postLedgerEntry` throws a `TypeError` when `clock.ticks <= closedAtTick`. A
+consultation booked or cancelled in the same tick after `close_period` calls it
+with the same tick and throws, degrading to a harness error.
+
+**Impact:** a valid agent action at the close boundary crashes instead of
+returning a recoverable rejection. State is untouched because the throw
+happens before the return.
+
+**Fix:** pre-check the ledger watermark in the consultation handlers and return
+a domain code (e.g. `LEDGER_PERIOD_CLOSED`) with `enablingTool`.
+
+**Regression scenarios:**
+- Positive: `close_period` then `consult_union_rep` in the same tick returns a
+  recoverable rejection and leaves the state intact.
+- Negative: after the clock advances past the closed tick, the same booking
+  posts normally.
+
+---
+
+## URN-07 — Low — legacy-advice freshness inconsistency
+
+**Where:**
+`src/farmbench/engine/consultation.ts#consultationIsFresh` (`:1390`),
+`#unionRepLabourAdvice` (`:1430-1474`), `#consultationAlerts` (`:1605`).
+
+**What current source does (source-verified):**
+`consultationIsFresh` returns `true` when `expiresYearIndex`/`expiresDay` are
+absent ("legacy snapshots stay fresh"). `unionRepLabourAdvice` instead
+synthesises `arrival + STALE_ADVICE_DAYS` for such a record, so its `stale`
+flag can be `true`.
+
+**Impact:** for a legacy snapshot, the observation can publish a `ready` alert
+(`consultationIsFresh` true) while `unionRepLabourBlock` returns
+`ADVICE_EXPIRED`. Agents cannot reconcile the two readouts.
+
+**Fix:** use one freshness authority — either have `unionRepLabourAdvice`
+delegate to `consultationIsFresh` or make `consultationIsFresh` synthesise
+`arrival + STALE_ADVICE_DAYS` for legacy records.
+
+**Regression scenarios:**
+- Positive: a legacy record (no expiry) older than 90 days shows an expired
+  alert and blocks payroll consistently.
+- Negative: a fresh legacy record shows a ready alert and does not block.
+
+---
+
+## URN-08 — Low — documentation drift
+
+**Where:** `lat.md/machinery-labor.md#Labor` (no mention of the union gate);
+`lat.md/information-programs.md#Professional consultations` (calls the reply
+"wage/condition guidance").
+
+**What current source does (source-verified):**
+`lat.md/information-programs.md` line ~71 says
+`unionRepLabourAdvice`/`unionRepLabourBlock` "turn the resolved,
+freshness-checked reply into wage/condition guidance and a payroll gate" and
+that "a stale or verification-advising reply blocks wage setting until
+rebooked". In code the reply is a generic suggestion string with no wage or
+condition content, and the gate is on `pay_payroll` (paying the accrued bill),
+not wage setting. `lat.md/machinery-labor.md#Labor` describes the payroll
+debit but never mentions the union gate.
+
+**Fix:** either add the labour-specific advice consumer (see URN-02) or align
+the docs: name the gate at `pay_payroll` in `machinery-labor#Labor`, and stop
+describing the suggestion as wage/condition guidance.
+
+**Regression scenarios:**
+- Positive: a doc-link check resolves `unionRepLabourBlock` in
+  `machinery-labor#Labor` and describes the `pay_payroll` gate accurately.
+- Negative: the doc checker fails if a labour reply is described as changing a
+  wage amount.
+
+---
+
+## URN-09 — Low — `consult_union_rep` missing from front-loaded tool list
+
+**Where:**
+`src/farmbench/tools/registry.ts` `INFORMATION_DOMAIN_TOOL_NAMES` (`:222-230`);
+`src/farmbench/providers/prompt.ts` (`visibleToolNames`, 200-name cap); the
+registry has ~527 names.
+
+**What current source does (source-verified):**
+`INFORMATION_DOMAIN_TOOL_NAMES` contains `manage_consultation` and
+`request_consultation` but not `consult_union_rep`. With more than 200 tools,
+the text prompt's name list is truncated and ordered leading with these
+information tools; a text-only agent may never see `consult_union_rep` there.
+Native tool schemas still carry the complete surface.
+
+**Impact:** low; the direct-booking path is discoverable through the canonical
+tool's description and native schemas, but a text-channel agent may miss it.
+
+**Fix:** add `consult_union_rep` to `INFORMATION_DOMAIN_TOOL_NAMES` (as the
+sibling direct specialist tool) or emit it as the enabling tool on the
+consultation alert.
+
+**Regression scenarios:**
+- Positive: with a text-only provider, the first-round prompt names
+  `consult_union_rep`.
+- Negative: the total visible-name list remains at most 200.
+
+---
+
+## Ranking summary
+
+| Rank | ID | Issue |
 |---|---|---|
-| UR-01 | High | Union advice cannot change a wage or working-condition term; only `pay_payroll` is gated |
-| UR-02 | High | `resolve_second_opinion` cannot clear the union payroll block |
-| UR-03 | High | The 5,000c fee is economically dominated: no benefit path, only a block risk |
-| UR-04 | Medium | Union advice is not grounded in labour state; brief length saturates the draw |
-| UR-05 | Medium | `arrivalDay` is the Night-resolution day, not the first usable day |
-| UR-06 | Medium | Last-day booking is charged but the reply is never consumable |
-| UR-07 | Medium | `consultEnablingTool` names crop tools for labour advice |
-| UR-08 | Low | Freshness boundary disagrees with the shared `infoNotExpired` rule |
-| UR-09 | Low | `consult_union_rep` schema/fallback/alias/error-data drift |
-| UR-10 | Low | `assertConsultationState` does not validate several record relations |
-| UR-11 | Low | Retention can drop still-blocking advice; consultation ids are not globally monotonic |
-| UR-12 | Low | Documentation drift around wage setting, standing neutrality and fee/NAV |
-
-Already resolved in current source and **not re-reported**: H-1 (closed `consult_union_rep` schema - confirmed at `src/farmbench/tools/registry/consultation.ts:365-375`), H-2 (same-day duplicate booking deduped by requestKey - `src/farmbench/engine/consultation.ts:417-427`), S-02 (`cancelConsultation` reverses booking standing - for the union path there is no standing to reverse, `consultation.ts:1605-1639`).
-
----
-
-## UR-01 - Union advice cannot change a wage or working-condition term; only `pay_payroll` is gated (High)
-
-**Evidence (source-verified).** `unionRepLabourBlock` (`src/farmbench/engine/consultation.ts#unionRepLabourBlock`, :1293-1318) is consumed only by `pay_payroll` (`src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries`, :51-62). The wage writers never call it: `pay_bonus` changes `hourlyWageCents` from `raisePct` (`src/farmbench/tools/registry/labor.ts#laborToolEntries`, :2006-2013 and :2034-2036) and `hire_worker` sets the starting wage (:467-486). No compliance, safety, comp, schedule or working-condition tool reads union advice. `lat.md/information-programs.md:71` says a stale or verification-advising reply "blocks wage setting", which the code does not do.
-
-**Why it matters.** The entity is sold as a wage/working-condition specialist, but its only effect is a hold on payroll disbursement. An agent can set a raise or hire at any wage while a union hold is active.
-
-**Exact fix.** In `src/farmbench/tools/registry/labor.ts#laborToolEntries`, apply `unionRepLabourBlock(state)` to wage-changing mutations - `pay_bonus` when `raisePct > 0`, and `hire_worker` when `hourlyWageCents` is supplied/effective - returning the block's `code`, `enablingTool`, `reason` and `consultId` with the input state. Alternatively, if the intent really is payroll-only, rename the gate to `unionRepPayrollBlock` and correct `lat.md/information-programs.md` to "gates `pay_payroll` disbursement; it never changes a wage term".
-
-**Positive regression.** With a resolved union reply at confidence 0.4, `pay_bonus({workerId, raisePct: 10})` returns `BELOW_ACTION_THRESHOLD` and `worker.hourlyWageCents` is unchanged; with a high-confidence reply it succeeds and the raise is applied.
-
-**Negative regression.** With no union advice, `pay_bonus` and `hire_worker` behave exactly as today (same code and data, wage applied).
-
----
-
-## UR-02 - `resolve_second_opinion` cannot clear the union payroll block (High)
-
-**Evidence (source-verified).** A low union reply sets `suggestion: 'seek_second_opinion'` (`consultation.ts:638-641`) and `consultEnablingTool` names `manage_consultation action=resolve_second_opinion` (:1193-1196). `resolveSecondOpinion` writes only `record.secondOpinion` (:1167-1176). `unionRepLabourAdvice` returns only `id/confidence/suggestion/stale` (:1247-1284), and `unionRepLabourBlock` branches only on `stale`, `suggestion` and `confidence` (:1293-1318) - it never reads `secondOpinion`. So the engine's own recovery hint is a no-op for this gate. The committed test `tests/unit/engine/consultation-budget-scope.test.ts:309-326` only asserts the action returns `OK`; it never asserts the payroll block clears. Meanwhile the same brief cannot be rebooked for `DUPLICATE_BRIEF_WINDOW_DAYS = 90` (`consultation.ts:109`, :429-448), and stale advice still blocks with `ADVICE_EXPIRED` (:1301-1308).
-
-**Why it matters.** An agent that follows the advertised recovery stays blocked, and the only real clears are another paid consult with a different brief or a season-long wait.
-
-**Exact fix.** In `src/farmbench/engine/consultation.ts#unionRepLabourAdvice`, return `secondOpinionCleared: request.secondOpinion?.cleared === true` (and optionally its confidence); in `#unionRepLabourBlock`, return `null` when `secondOpinionCleared` is true. In `#consultEnablingTool`, for `topic === 'labour'` and `seek_second_opinion`, name `manage_consultation action=resolve_second_opinion` only when that action can clear; otherwise name `manage_consultation action=request`.
-
-**Positive regression.** Low-confidence union reply -> `pay_payroll` blocked; `resolve_second_opinion` with `cleared: true` -> `pay_payroll` succeeds.
-
-**Negative regression.** `resolve_second_opinion` returning `cleared: false` leaves `pay_payroll` blocked with the same code.
-
----
-
-## UR-03 - The 5,000c fee is economically dominated: no benefit path, only a block risk (High)
-
-**Evidence (source-verified + arithmetic).** No scoring, conduct, reputation, production, compliance or wage variable reads a union consultation (stages 2, 7, 9, 10, 11). The only possible state effect beyond the record is the `pay_payroll` hold (`consultation.ts:1293-1318`). Late payroll compounds at `PAYROLL_LATE_RATE_PER_DAY = 0.02` (`src/farmbench/engine/labour-management.ts`, :575, :770-783) and raises resignation risk (`src/farmbench/engine/crew-morale.ts#resignationRisk`). With `q = briefQuality`, `P(block) = clamp(3.8 - 4q, 0, 1)`: 1.0 at 12 chars, 0.6 at 40 chars, 0 at 80+ chars. So the expected payoff is `-5,000c` at best and `-5,000c - payroll penalty - turnover cost` at worst.
-
-**Why it matters.** A rational agent never hires this rep. That is an economic-viability failure of the entity even though every mechanism works.
-
-**Exact fix.** Give the engagement a positive, engine-consumed payoff or stop charging for it: e.g. in `src/farmbench/engine/consultation.ts#advanceConsultationNight`, a passing union reply (`confidence >= 0.6`, `suggestion !== 'seek_second_opinion'`) could reduce a workers-comp premium or late-payroll penalty, or set a documented morale/compliance credit; and `unionRepLabourBlock` should not block indefinitely on stale advice (return a warning, or auto-rebook at a discount) since `SPECIALISTS.union_rep.costCents` is otherwise a pure loss. If no payoff is intended, set `costCents: 0` and remove the payroll hold.
-
-**Positive regression.** A fixed-seed 365-day pair (same seed, with/without one padded-brief union consult) shows `terminal NAV(with) >= terminal NAV(without) - 0` when the fee is removed, or `terminal NAV(with) >= terminal NAV(without) - 5,000 + benefit` when a benefit is added; and a blocked payroll never exceeds the no-consult penalty.
-
-**Negative regression.** Farms that never engage the rep have identical NAV and payroll state before and after the change.
-
----
-
-## UR-04 - Union advice is not grounded in labour state; brief length saturates the draw (Medium)
-
-**Evidence (source-verified).** `advanceConsultationNight` computes `skill = accuracy * briefQuality`, `confidence = clamp((skill - bias + (draw-0.5)*0.2)*terms, 0.3, 1)` and picks a suggestion from `draw` (`consultation.ts:613-641`). `briefQuality = min(1, max(0.5, 0.6 + briefLength/200))` (:497). No worker, wage, morale, fatigue, injury, payroll or condition field is read. Two same-length briefs about different grievances are indistinguishable, and an 80-character padded brief forces `confidence >= 0.64`, so the gate can never block.
-
-**Why it matters.** The 0.80 accuracy / 0.06 bias are not connected to any labour reality; "quality" is verbosity.
-
-**Exact fix.** In `src/farmbench/engine/consultation.ts#advanceConsultationNight`, add a `unionRepLabourSignal(state)` that reads persisted labour state (wages versus `catalog.labour.wage_bands`, `wagesPayableCents` overdue days, fatigue/injury, morale) and use it to select the suggestion and offset confidence; bound the `briefQuality` term (e.g. `0.8 + 0.2*briefQuality`) so length alone cannot saturate.
-
-**Positive regression.** Two states identical except for an overdue payroll or below-band wage produce different union advice for the same brief and seed.
-
-**Negative regression.** Same state, brief and seed remains deterministic and byte-identical.
-
----
-
-## UR-05 - `arrivalDay` is the Night-resolution day, not the first usable day (Medium)
-
-**Evidence (source-verified).** `arrival = addInfoDays(clock, lagDays)` (`consultation.ts:478-481`). `advanceConsultationNight` resolves when `now >= arrival` (:605-611) and is called at the end of the night (`finance-system.ts:184` with `completedClock`, `tick.ts:94-100`). The first interactive phase after that is the next morning. `consultationAlerts` publishes `deadlineDay: request.arrivalDay` and the pending message says "reply day D+1" (:1446, :1472-1474).
-
-**Why it matters.** An agent planning a day-D+1 pay or hiring decision from the published deadline will not have the advice. The effective lead time is one interactive day shorter than advertised.
-
-**Exact fix.** In `src/farmbench/engine/consultation.ts#consultationAlerts`, publish `usableDay = addInfoDays(arrival, 1).day` (and `usableYearIndex`), set `deadlineDay` to it, and phrase the pending message as "resolves on the night of day X; available day X+1". Alternatively resolve replies on the morning tick of the arrival day instead of the night.
-
-**Positive regression.** A booked request's status first shows a suggestion on the day equal to the alert's `deadlineDay`, not one day later.
-
-**Negative regression.** A pending card still reports the unchanged `arrivalDay` as a separate field.
-
----
-
-## UR-06 - Last-day booking is charged but the reply is never consumable (Medium)
-
-**Evidence (source-verified arithmetic).** `requestConsultation` rejects only when `arrival.yearIndex > clock.yearIndex` (`consultation.ts:482-494`). On day 364 of a 365-day run a union request is accepted (arrival day 365), the fee posts (:523-539), and the reply resolves on the terminal Night (`finance-system.ts:184`) with no later agent turn. Day 365 is rejected. No horizon is consulted - the dispatcher knows it (`dispatcher.ts#invokeToolCore`, `horizonEndAbsoluteDay`; `clampSleepToHorizon` in `lat.md/tools.md`), but `requestConsultation` does not receive it.
-
-**Why it matters.** A normal, valid action on the last two days of the season burns 5,000c for advice the agent can never read. It also makes the year-index guard simultaneously too weak at the season boundary and too strict for multi-year runs (a day-365 booking in year 0 is rejected even when year 1 exists).
-
-**Exact fix.** Thread the attempt horizon into the tool context (`ToolInvocationContext` in `src/farmbench/tools/registry-types.ts`, populated from the session's `horizonEndAbsoluteDay`) and in `src/farmbench/engine/consultation.ts#requestConsultation` reject when the first usable day (`arrival + 1`) is past it, with `VALIDATION_ERROR`, `field: 'arrivalDay'`, `reason: 'reply not consumable before horizon'`. For multi-year runs, compare against the horizon instead of the current year index.
-
-**Positive regression.** Day-364 union request on a 365-day run is rejected with that reason and no ledger posting; day-363 is accepted and readable on day 365.
-
-**Negative regression.** A 730-day run accepts a day-365 request in year 0 and resolves it in year 1.
-
----
-
-## UR-07 - `consultEnablingTool` names crop tools for labour advice (Medium)
-
-**Evidence (source-verified).** `src/farmbench/engine/consultation.ts#consultEnablingTool` (:1186-1199) branches only on `suggestion`: `treat -> spray_field`, `change_plan -> record_crop_plan`, `investigate -> scout_field`, `seek_second_opinion -> manage_consultation action=resolve_second_opinion`. A union labour reply with `treat` tells the agent to spray a field.
-
-**Why it matters.** The observation and status cards publish a wrong next step, and the `treat`/`change_plan` hints are unreachable nonsense for a labour topic.
-
-**Exact fix.** In `#consultEnablingTool`, branch first on `request.topic === 'labour'` (or `specialistId === 'union_rep'`) with labour-appropriate hints: pass -> `pay_payroll`, investigate -> `get_worker_exposure`/`manage_workforce`, seek second opinion -> the corrected recovery from UR-02, no_action -> `none`.
-
-**Positive regression.** A union advice card for `investigate` names a labour tool, not `scout_field`.
-
-**Negative regression.** A crop advice card still names `scout_field`.
-
----
-
-## UR-08 - Freshness boundary disagrees with the shared `infoNotExpired` rule (Low)
-
-**Evidence (source-verified + committed-artifact).** `unionRepLabourAdvice` computes `stale: now >= expires` (`consultation.ts:1282`) while `consultationIsFresh` delegates to `infoNotExpired`, which is inclusive (`now <= expires`, `info-state.ts:337-345`; `consultation.ts:1207-1224`). On the expiry day the advice alert says "ready" (fresh) while `unionRepLabourBlock` returns `ADVICE_EXPIRED`. `tests/consultation-conflict.test.ts:327-350` pins the exclusive union behavior.
-
-**Exact fix.** In `unionRepLabourAdvice`, use `stale: !infoNotExpired({expiresYearIndex: expires.yearIndex, expiresDay: expires.day}, state.clock)`; update the committed test expectation to the inclusive boundary.
-
-**Positive regression.** On the expiry day the union block is `null` and the alert is `ready`.
-
-**Negative regression.** On expiry day + 1 the block is `ADVICE_EXPIRED`.
-
----
-
-## UR-09 - `consult_union_rep` schema/fallback/alias/error-data drift (Low)
-
-**Evidence (source-verified).** (a) `fallbackArgKeysFor('consult_union_rep')` (from `src/farmbench/tools/input-schema-fallbacks.json`) lists `action`, `specialistId`, `specialist_id`, `topic`, `subject` which the closed schema does not declare (`registry/consultation.ts:365-375`), so a natural manage-style call is rejected by `additionalProperties: false`. (b) `letterId` is accepted and used as a requestKey (:372, :381), but no mail/letter tool exists in the current registry (grep: `manage_mail` is absent; only this tool mentions `letterId`), so the "routed letter" workflow in the description (:377) is phantom. (c) `consult_union_rep` is missing from `src/farmbench/tools/registry.ts#INFORMATION_DOMAIN_TOOL_NAMES` (:221-229), the priority set that keeps discovery tools inside the 200-name prompt slice (`src/farmbench/providers/prompt.ts:353-370`). (d) The error branch returns `{specialistId, topic}` and drops the underlying `requestConsultation` data (:405-409), so a `DUPLICATE_CONSULT` does not name the existing id.
-
-**Exact fix.** Align the JSON fallback entry with the handler surface (drop the unread keys); remove `letterId` or register the mail route it refers to; add `'consult_union_rep'` to `INFORMATION_DOMAIN_TOOL_NAMES`; spread `result.data` in the error branch.
-
-**Positive regression.** `fallbackArgKeysFor('consult_union_rep')` equals the schema's declared keys; a duplicate request returns the existing consultation id; the tool name is in the information-domain priority set.
-
-**Negative regression.** An undeclared argument is still rejected with `VALIDATION_ERROR`.
-
----
-
-## UR-10 - `assertConsultationState` does not validate several record relations (Low)
-
-**Evidence (source-verified).** `src/farmbench/engine/state/invariants-extra.ts#assertConsultationState` (:1565-1648) checks ids, caps, catalog fee, day bounds, confidence range and suggestion membership, but not: `SPECIALIST_TOPICS[request.specialistId]` contains `request.topic`; `arrival >= requested` on absolute days; `expires >= arrival` when the year is equal; `requestKey` uniqueness; `secondOpinion` shape/confidence; `deliverable` only for an accountant finance reply; or `confidence` present iff `suggestion` present.
-
-**Exact fix.** Extend `assertConsultationState` with those checks (absolute-day comparisons via `yearIndex*365+day`), matching the writers in `consultation.ts`.
-
-**Positive regression.** A hand-built union record with `topic: 'crop'` throws `TypeError`.
-
-**Negative regression.** A normally booked and resolved union record passes.
-
----
-
-## UR-11 - Retention can drop still-blocking advice; consultation ids are not globally monotonic (Low)
-
-**Evidence (source-verified).** `pruneResolvedForRetention` retires resolved records by priority (`consultation.ts:327-364`) whenever a booking would exceed `MAX_CONSULTATIONS`; a fresh union reply that still gates payroll is only priority 2 and can be retired when 24 fresh records exist, silently clearing the block while the fee stays spent. Reachability: in a single 365-day run the annual cap equals the retention cap, so pruning is never reached; it needs a multi-year run (or a restored snapshot) with retained prior-year records. Id suffixes start at `retained.length` (:503-506), so ids are unique among retained records but not globally monotonic across cancellations/prunes. No current invariant is violated (same-prefix reuse of a resolved id is not reachable through the normal clock, because a record requested on day X cannot resolve before day X+1), but the suffix is not a durable identity.
-
-**Exact fix.** In `#pruneResolvedForRetention`, never retire a record whose advice is `unionRepLabourBlock`-active (compute the block or an equivalent priority bump); in `#requestConsultation`, persist a monotonic consultation sequence (like `ledger.nextPostingSequence`) and use it for the id suffix.
-
-**Positive regression.** With a blocking union record among 24 retained, a new booking does not drop it and the block remains until superseded.
-
-**Negative regression.** A consumed, non-gating record is still retired first and the retention cap stays at 24.
-
----
-
-## UR-12 - Documentation drift around wage setting, standing neutrality and fee/NAV (Low)
-
-**Evidence (source-verified against the docs).** `lat.md/information-programs.md:71` says the union reply "blocks wage setting" (it gates `pay_payroll` only; raises and hires are ungated) and does not state that the engagement is standing-neutral. The audit brief points at `lat.md/providers.md` for specialist identities, fees, lags and accuracy/bias, but that file documents model-provider adapters and contains no specialist table (the table is in `information-programs.md`). `lat.md/finance.md` and `lat.md/scoring.md` do not mention consultation fee settlement or its NAV effect.
-
-**Exact fix.** Reword `information-programs.md:71` to "gates `pay_payroll` disbursement; it never changes a wage or working-condition term, and the engagement is standing-neutral". Move/duplicate the provider claim to the correct doc. Add one line to `finance.md#Ledger`/`scoring.md#NAV and outcomes` that a professional fee posts to `professional_fees`/`cash` and reaches NAV through cash.
-
-**Positive regression.** `grep -n "blocks wage setting" lat.md` returns nothing and `grep -n "standing-neutral" lat.md/information-programs.md` returns the union sentence.
-
-**Negative regression.** No source or test file changes; the documented payroll gate still matches `labor-payroll.ts:51-62`.
-
----
-
-## Out-of-scope observations (not counted in the union tally)
-
-- `applyNutritionistAdvice` can return `SECOND_OPINION_REQUIRED` (`consultation.ts:877-890`) and `COPPER_RISK` (:940-953), neither of which is registered in `src/farmbench/tools/tool-codes.ts`; the dispatcher turns an unregistered handler code into `HARNESS_ERROR` (`dispatcher.ts:1575-1588`). This is a nutritionist-path defect on the shared `manage_consultation` tool, not reachable through the union rep.
-- `close_period` can seal the ledger; a later consultation booking then throws from `postLedgerEntry` (`ledger.ts:161-168`) and is classified as a harness fault. This is a general ledger-writer edge, not union-specific.
+| High | URN-01 | Labour reply alert points at crop tools |
+| Medium | URN-02 | No wage/condition term is ever changed; only a payroll gate |
+| Medium | URN-03 | Second-opinion clearance does not release the payroll gate |
+| Medium | URN-04 | Published arrival day is one day earlier than the usable day |
+| Low | URN-05 | Failure envelopes drop engine detail |
+| Low | URN-06 | Same-tick post after `close_period` throws |
+| Low | URN-07 | Legacy-advice freshness inconsistency |
+| Low | URN-08 | Documentation drift (machinery-labor; "wage/condition guidance") |
+| Low | URN-09 | `consult_union_rep` not front-loaded in the text tool list |

@@ -1,55 +1,39 @@
 # Stage 13 — Profit, invariants and repeatability
 
-Verdict: **not verifiable** (E/R/X/F/O/S source-supported; **P unverified**).
-Evidence: source-verified + committed-artifact. No runtime probe, no tests.
+**Verdict: Not verified** (source-verified reconciliation only; no fixed-seed run).
 
-## End-to-end trace
+## Evidence matrix
 
-| Link | Current evidence |
-|---|---|
-| Public tool / schema | whole registry through `providerVisibleTools()`/`availableToolsForState()`; `get_nav_breakdown`, `get_cash_flow_statement`, `get_balance_sheet`, `get_upcoming_obligations`, `get_field_budget`, `get_action_capacity`. |
-| Registration / availability | `TOOL_REGISTRY` duplicate-name throw at construction; `TOOL_BY_NAME`, `TOOLS_BY_PHASE`, `providerVisibleTools()`, `exportToolSchemas()`; alias entries share canonical handlers. |
-| Handler → engine mutation | every mutation returns a replacement `FarmState` committed by `runner/dispatcher.ts#invokeToolCore`; no handler writes live state directly. |
-| Scheduler / Night caller | `engine/tick.ts#runTick` runs the 16 systems in canonical order, always checks `assertSummaryInvariants`, and (default `validate: true`) `assertStateInvariants`. |
-| Persisted state / invariants | `state/invariants.ts#assertStateInvariants`, plus storage/marketing/water/notice/operations-log sub-invariants; `ledger.ts#assertLedgerBalanced`, `hasLedgerOnceKey`; scoring `reconcileNavBreakdown`/`assertNavBreakdownReconciles`. |
-| Observation / alert | `observe.ts#buildObservation` projects fields, work orders, alerts, deadlines, notices, postings; `profit-opportunities.ts` publishes levers with enabling tools. |
-| Ledger / NAV | `ledger.ts#postLedgerEntry` is the only journal; `scoring.ts#scoreFarmRun`/`#computeNav`/`#forcedLiquidationNav` read balances; `computeDetailedNav` includes inventory lots, receivables, structures, soil/environmental buckets. |
+| Gate | What was verified | Source symbol | Evidence |
+|---|---|---|---|
+| Exposed | Seed cost (`seed-potato` 28¢/lb at 2,200 lb/ac), fertilizer prices, `fungicide-blight` 4,800¢/L, root storage structure costs, forward/specialty contract tools, `get_nav_breakdown`/`get_financial_report` | `src/farmbench/catalog/data/products/seed.json:182`; `crop_protection.json:46`; `src/farmbench/tools/registry/observability.ts` | source-verified |
+| Executed | All potato costs flow through `postLedgerEntry`: seed purchase, fertilizer, labour, fuel, machinery, storage build, drying/curing-independent custom work, freight | `src/farmbench/engine/ledger.ts#postLedgerEntry:150`; `src/farmbench/engine/crop-operations.ts` | source-verified |
+| Effective | Revenue path: `harvestToInventory` value → `settledLotPriceCents` (grade discount, storage dock, contract factor) → cash on sale; receivables/pending contracts settle through the same ledger | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents:645`; `src/farmbench/engine/harvest.ts#harvestToInventory:828` | source-verified |
+| Effective | Inventory and NAV: lots persist in `state.inventory` and subscribe to NAV/scoring; `scoreFarmRun` includes inventory and cash; `assertStateInvariants` runs each tick | `src/farmbench/engine/scoring.ts#scoreFarmRun:1408`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants:256`; `src/farmbench/engine/tick.ts#runTick:83` | source-verified |
+| Observable | `buildObservation` publishes the field/crop/quality/economic view after each tick | `src/farmbench/engine/observe.ts#buildObservation:5509` | source-verified |
+| Repeatable | Rotation memory, mandatory plow, pathogen pressure and storage record are persisted per field/lot; a second potato season must pass the plow gate and be priced under the 3-year rotation pressure | `src/farmbench/engine/field-history.ts`; `src/farmbench/engine/crop-quality.ts:680,1778` | source-verified |
 
-## Reconciliation (source-derived, not executed)
+## Reconciliation notes (paper arithmetic, not realised profit)
 
-| Cost / revenue leg | Authority | Class |
-|---|---|---|
-| Seed pieces 2,200 lb/ac | `catalog/data/crops/potato.json`; `input-market.ts#placeInputOrder`, seed order deposit/refuge gate | committed-artifact + source-verified |
-| N at 200 lb/ac + lime + P/K | `fertilizer.ts#fertilizerNutrientApplication`, `nutrient-timing.ts` gates, `soil.ts#applyNutrients`/`#applyLime` | source-verified |
-| Crop protection / hired sprayer | `sprayer-hygiene.ts`, `contractor-capacity.ts#bookContractor`, `coop-system.ts#settleDueContractorBookings` | source-verified |
-| Curing/cellar | `storage.ts#store_root_crop`, `rootCellarConditionMultiplier`, `specialty-contracts.ts#ware_potato` documents | source-verified |
-| Freight / insurance / custom work | `elevator.ts#buildSettlementTicket`, `insurance-engine.ts`, `finance.ts#publishedCustomWorkOffers` | source-verified |
-| Graded sale / receivables / NAV | `settledLotPriceCents`, `ledger.ts`, `scoring.ts#computeNav` | source-verified |
-| Downgrade / blight / cure failure / 1–12 % per 30 d / plow | `potatoCureOutcome`, `potatoBlightQuality`, `advanceStoredCropQuality`, `PLOW_REQUIRED` gate | source-verified |
+The prompt's reference gross is `550 cwt/ac × 1,200¢/cwt = 660,000¢/ac` (before grade haircut, value factor, storage dock and contract factor). Source-derived arithmetic shows how the realised figure can be far lower:
 
-The catalog's `550 cwt/ac × 1,200¢/cwt = 660,000¢/ac` is a **paper gross**. Grade
-downgrade (`US No.2` 2 %, `sample` 15 %), harvest `valueFactor = 0.75 + storability ×
-0.25`, blight/cure haircuts, nightly shrink, contract gating and the plow duty all
-move the realized figure in source. Without an executed fixed-seed run, no realized
-profit figure is claimed.
+- Harvest value factor: `quality.valueFactor = clamp(0.75 + storability×0.25, 0.8, 1)`; a poor cure (storability 0.55) gives ~0.89.
+- Grade: US No. 2 → 0.98× quote; sample → 0.85× quote; blight/unsprayed/in-window rules may force `US No. 2` or `sample`.
+- Contract: harvest value uses `contractFactor 0.8` without a signed contract, but the sale path hard-refuses (`NO_CONTRACT_CODE`) even though the guide promises the 0.8× fallback (F-01).
+- Storage: nightly loss 1–12%/30 days, plus `rootStorageSettlementDock` (up to 60% cap) from rot/clamp; a 13–16 °C cure can push cellar rot to tens of percent (F-02).
+- Mandatory plow: `PLOW_REQUIRED` blocks the following potato planting until a till pass completes, so a second season incurs a till cost (and a failed rotation interval penalty in yield/quality).
+- Plow/rotation/pathogen pressure persists beyond one year, so a second season is not a repeat of the first.
 
-## Repeatability / guard paths
+These are source-derived properties, not a profitability result. No fixed-seed 365-day dispatcher probe was run (no operator authorization); therefore neither technical terminal-state support nor economic viability is claimed.
 
-- 3-year rotation and `rotationPathogenPressure` persist in `fieldHistory` across
-  the year boundary; the plow marker (`PLOW_OBLIGATION_HISTORY_MARKERS.potato`) and
-  the hard `PLOW_REQUIRED` gate make a second potato season a priced, gated choice
-  (`field-history.ts`, `registry-work-order-planting.ts`).
-- Guard paths exist in source: late planting (`finalPlantingCoverage`), blight
-  harvest (`potatoBlightTimingAdjustment`), no/warm cure (stored-quality path),
-  no contract (`contractSaleMode`) — but the last two currently end in the POT-C1
-  harness fault or the POT-H1 advisory-only gap rather than a clean penalty.
-- **No fixed-seed 365-day potato run, second-season replay or guard-path dispatcher
-  call was executed.** Technical support and economic viability are therefore
-  reported separately: technical support is source-verified partial; economic
-  viability is **not established**.
+## Guard paths (source-verified, not runtime-probed)
 
-## Findings
+- Late planting: day-140 void factor 0.7 (`FINAL_PLANTING_VOID_FACTOR`).
+- Blight harvest: unsprayed ≥0.55 pressure → `sample`; ≥0.3 → `US No. 2`.
+- No cure / warm cellar: storability already low; warm holding raises rot share and dock; no cure clock exists to signal readiness.
+- No contract: sale refuses with `NO_CONTRACT_CODE`; harvest books a 0.8× book value (contradiction, F-01).
+- Rejected harvest: completion re-checks preconditions and does not mint a lot.
 
-- No new finding unique to stage 13. POT-C1 and POT-H1 cap the repeatability
-  story; POT-05 from the prior pack ("no fixed-seed potato economics lane") remains
-  an open evidence gap, recorded here rather than hidden.
+## Relevant findings
+
+- F-01 (High), F-02 (High), F-03 (Medium), F-04 (Medium), F-05 (Medium), F-06 (Medium), F-07 (Low), F-08 (Low).

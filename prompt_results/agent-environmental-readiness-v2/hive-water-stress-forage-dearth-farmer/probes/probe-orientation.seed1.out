@@ -1,0 +1,187 @@
+{
+  "seed": "1",
+  "fresh": {
+    "label": "fresh day 1 morning",
+    "clock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0
+    },
+    "observation": {
+      "waterL": 4,
+      "waterStressed": false,
+      "waterCapacityL": 300,
+      "waterDrawLPerDay": 4,
+      "waterCoverDays": 1,
+      "waterHaulCostCents": 592,
+      "forageIndex": 0.024,
+      "forageGates": {
+        "temperature": 0.2,
+        "wind": 0.2,
+        "rain": 0.84,
+        "frost": 0.7,
+        "bloom": 0.3,
+        "smoke": 1,
+        "drought": 1,
+        "grounded": false
+      },
+      "enablingTool": null
+    },
+    "apiaryQuality": {
+      "waterL": 4,
+      "waterStressed": false,
+      "forageDearthTicks": 0,
+      "droughtSeverity": 0,
+      "forageIndex": 0.024,
+      "enablingTool": null
+    },
+    "inspect": {
+      "waterL": 4,
+      "waterStressed": false,
+      "forageDearth": false,
+      "forageDearthTicks": 0,
+      "forageIndex": 0.024,
+      "forageGates": {
+        "temperature": 0.2,
+        "wind": 0.2,
+        "rain": 0.84,
+        "frost": 0.7,
+        "bloom": 1,
+        "smoke": 1,
+        "drought": 1
+      },
+      "bloomActive": false
+    }
+  },
+  "phaseTrace": [
+    {
+      "phase": "afternoon",
+      "day": 1,
+      "waterL": 3
+    },
+    {
+      "phase": "evening",
+      "day": 1,
+      "waterL": 2
+    },
+    {
+      "phase": "morning",
+      "day": 2,
+      "waterL": 0
+    },
+    {
+      "phase": "morning",
+      "day": 2,
+      "waterL": 0
+    }
+  ],
+  "depleted": {
+    "label": "reserve exhausted",
+    "clock": {
+      "yearIndex": 0,
+      "day": 2,
+      "phase": "morning",
+      "ticks": 4
+    },
+    "observation": {
+      "waterL": 0,
+      "waterStressed": true,
+      "waterCapacityL": 300,
+      "waterDrawLPerDay": 4,
+      "waterCoverDays": 0,
+      "waterHaulCostCents": 600,
+      "forageIndex": 0.14,
+      "forageGates": {
+        "temperature": 0.2,
+        "wind": 1,
+        "rain": 1,
+        "frost": 0.7,
+        "bloom": 0.3,
+        "smoke": 1,
+        "drought": 1,
+        "grounded": false
+      },
+      "enablingTool": "manage_bees action=water"
+    },
+    "apiaryQuality": {
+      "waterL": 0,
+      "waterStressed": true,
+      "forageDearthTicks": 0,
+      "droughtSeverity": 0,
+      "forageIndex": 0.14,
+      "enablingTool": null
+    },
+    "inspect": {
+      "waterL": 0,
+      "waterStressed": true,
+      "forageDearth": false,
+      "forageDearthTicks": 0,
+      "forageIndex": 0.14,
+      "forageGates": {
+        "temperature": 0.2,
+        "wind": 1,
+        "rain": 1,
+        "frost": 0.7,
+        "bloom": 1,
+        "smoke": 1,
+        "drought": 1
+      },
+      "bloomActive": false
+    }
+  },
+  "droughtDay230": {
+    "label": "day 230 medium drought",
+    "clock": {
+      "yearIndex": 0,
+      "day": 230,
+      "phase": "morning",
+      "ticks": 916
+    },
+    "observation": {
+      "waterL": 0,
+      "waterStressed": true,
+      "waterCapacityL": 300,
+      "waterDrawLPerDay": 4,
+      "waterCoverDays": 0,
+      "waterHaulCostCents": 600,
+      "forageIndex": 0.904,
+      "forageGates": {
+        "temperature": 1,
+        "wind": 0.904,
+        "rain": 1,
+        "frost": 1,
+        "bloom": 0.3,
+        "smoke": 1,
+        "drought": 0.125,
+        "grounded": false
+      },
+      "enablingTool": "manage_bees action=water"
+    },
+    "apiaryQuality": {
+      "waterL": 0,
+      "waterStressed": true,
+      "forageDearthTicks": 0,
+      "droughtSeverity": 0.7,
+      "forageIndex": 0.904,
+      "enablingTool": null
+    },
+    "inspect": {
+      "waterL": 0,
+      "waterStressed": true,
+      "forageDearth": false,
+      "forageDearthTicks": 0,
+      "forageIndex": 0.904,
+      "forageGates": {
+        "temperature": 1,
+        "wind": 0.904,
+        "rain": 1,
+        "frost": 1,
+        "bloom": 1,
+        "smoke": 1,
+        "drought": 0.125
+      },
+      "bloomActive": false
+    }
+  }
+}

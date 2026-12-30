@@ -1,50 +1,73 @@
 # Stage 9 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable** for economics/repeatability (no run); **Fully functional** for the invariant and NAV wiring that exists.
+_Evidence as of 2026-12-29. Seed `waste-duty-audit-2026`, ruleset `standard`, standard opening, horizon 365 days. Source-only; no runtime probe._
 
-Evidence frame: seed `1`, `standard`, default opening scenario, 365-day horizon (recorded, **not executed**). All rows **source-verified**; the committed lens artifact is **committed-artifact** and not evidence of today's entity path.
+## Verdict
+
+**Not runtime-verified.** Source inspection confirms the invariants exist and the ledger is single-posted on the intended paths, but there is no fixed-seed dispatcher probe in this pass. The economics cannot be reconciled end to end from source alone: WD-01 makes the spill liability recurring and uncapped, and spreading labour/machinery cost is explicitly `not_modeled`.
 
 ## Evidence matrix
 
-| Requirement | Source symbol / line | Class | Result |
-|---|---|---|---|
-| Facility cost / registration priced once | `manure-storage.ts#registerManureFacility :367-390` (`manureFacilityRegistrationCostCents`, `pay`) | source-verified | Pass |
-| Hauling freight + sale settled once | `manure-storage.ts#haulManure :782-858`; `tools/registry/manure.ts#sellBulkLot :66-88` (`saleSettled`) | source-verified | Pass |
-| Compliance fees / fines integer cents | `waste-system.ts#wasteDutyCostCents :176-182`, `#noticeFineCents :432-442`, `#wasteNightLiabilityAccrualCents :319-353` (safe-integer guards) | source-verified | Pass |
-| Rider premium priced | `waste-system.ts#pollutionRiderPremiumCents :916-921`; `tools/registry/manure.ts:878-919` | source-verified | Pass |
-| Nutrients returned to fields | `manure.ts#applyManure :702-710`; `manure-storage.ts#applyFinishedCompost :1120-1130` | source-verified | Pass |
-| Cash/ledger post once | `ledger.ts#postLedgerEntry :150` with `onceKey`; `wasteChargeOnceKey :307-312`, `wasteLiabilityStamp :288-290` | source-verified | **Partial (F-WD-01, F-WD-03)** |
-| Mass balance invariant | `manure-invariants.ts#assertManureStorageMassConservation :322-375` | source-verified | Pass |
-| Waste/manure state invariants | `invariants-waste.ts#assertWasteState :7-55`; `invariants-extra.ts#assertManureStorageState :1376-1424` | source-verified | Pass |
-| Tick invariants survive | `tick.ts#runTick :83-120` (`assertSummaryInvariants` always, `assertStateInvariants` by default) | source-verified | Pass |
-| NAV includes assets/liabilities | `scoring.ts:789,835`; `scoring-nav-helpers.ts#manureFacilityNavValueCents :46`, `#complianceLiabilityNavValueCents :64`; optional buckets optional in `NavBreakdownSchema` (`lat.md/scoring.md#Audit bucket serialization`) | source-verified | Pass |
-| Second season / due dates persist | `wasteDayOrdinal :126-132`, `collectionMissed :163-173`, year-aware haul cap (`manure-storage.ts:733-740`), `MMP_RECORD_RETENTION_YEARS = 5` | source-verified | structure present, not executed |
-| Fixed-seed 365-day run reaches terminal state | no probe authorized; committed artifacts are dated evidence only | committed-artifact / not re-probed | **Not verifiable** |
-| Entity profitability | no fixed-seed run for `waste duty`; generic reference profit is `profitable: false` on seed 3 (`lat.md/scoring.md#NAV and counterfactual evidence`) | committed-artifact | **Not established** |
+| Gate | Status | Evidence (class) |
+|---|---|---|
+| Cash/ledger agreement | Pass | `chargeWasteDuty` and every Night poster recompute `finance.cashCents` via `accountBalanceCents` (`engine/waste-system.ts:203-215`) — source-verified |
+| Single posting on intended duty path | Pass | `chargeWasteDuty` takes an `onceKey` (`wasteChargeOnceKey`); `contain_spill` sets `containedAt` before charging; `collect_waste` same-day repeat returns `alreadyCollected` — source-verified |
+| Duplicate spill-liability posting | **Fail** | interaction of `advanceWasteNightTick` (`waste-system.ts:546-575`) and `advanceWasteInspectionNight` (`automation.ts:517-545`) — **WD-01** (source-verified) |
+| Waste/spill invariants registered | Pass | `assertWasteState` at `state/invariants.ts:186`; `assertManureStorageState` at `:205`; `assertManureStorageMassConservation` at `:208` — source-verified |
+| Invariants run after handler mutation | Pass | dispatcher `assertStateInvariants(nextState)` (`runner/dispatcher.ts:1660`); `runTick` (`engine/tick.ts`) validates after system passes — source-verified |
+| Mass conservation | Pass | `level = filled − applied − hauled − windrowFeed − clampLoss` within 1 kg (`state/manure-invariants.ts:322-352`) — source-verified |
+| Due dates persist across a tick | Pass | `lastCollectionDay` / `lastCollectionYearIndex` persist in `extendedSystems.waste`; Night derives the absolute ordinal (`waste-system.ts:500-512`) — source-verified |
+| Due dates persist across a year boundary | Pass | `wasteDayOrdinal` and `collectionMissed` cross the 365-day boundary; `get_waste_status` computes `pickupDueYearIndex` (`operations.ts:110-113`) — source-verified |
+| Repeat second season | Partial | `haulsForYear` scopes the 24-haul cap by `yearIndex`; `collectionMissed` uses absolute ordinals; but the spill-liability counter `funds['waste_liability_posted:{id}']` is not year-scoped by design and a still-uncontained spill keeps accruing — source-verified |
+| NAV includes facilities and liabilities | Pass | `manureFacilityNavValueCents` (`scoring.ts:882`); cash/accounts payable from ledger carry the duty and fine liabilities — source-verified |
+| Wrap-up scoring includes the entity | Partial | `environmentalQualityBreakdown` covers environmental quality; the duty cost itself only reaches NAV through cash/AP; no specialised `wasteDuty` score line — source-verified |
+| Fixed-seed 365-day run reaches terminal state | **Not verified** | no dispatcher probe run in this pass — not verified |
+
+## Source-derived economics (seed `waste-duty-audit-2026`, ruleset `standard`, year 0)
+
+Published duty costs (`DUTY_COST_CENTS`, `engine/waste-system.ts:107-120`):
+
+| Duty | Cents |
+|---|---:|
+| `container_return` | 4,000 |
+| `chemical_disposal` | 12,000 |
+| `spill_cleanup` | 45,000 |
+| `used_oil` | 2,500 |
+| `tyres_batteries` | 3,000 |
+| `plastic_twine` | 1,500 |
+| `dead_stock` | 22,000 |
+| `manure_storage` | 8,000 |
+| `dust_control` | 6,000 |
+| `well_decommission` | 350,000 |
+| `noxious_weeds` | 9,000 |
+
+- **Weekly collections:** 365 / 7 ≈ 52 due events. With the `collect_waste` default duty `container_return`, 52 × 4,000 = **208,000 c/yr**; with `manure_storage`, 52 × 8,000 = **416,000 c/yr**.
+- **Spill penalty:** `spillSize × 500 c` (`WASTE_SPILL_BASE_PENALTY_CENTS`), capped at 50,000 c per tick per spill in `wasteNightLiabilityAccrualCents`; WD-01 adds an uncapped `spillSize × 500` every Night from `advanceWasteInspectionNight`.
+- **Storage facility cost:** `capacityKg × {pit 1.2, lagoon 0.8, stockpile 0.4} c`; e.g. 50,000 kg pit = **60,000 c**.
+- **Haul freight:** `distanceKm × ceil(kg / 22,680 kg) × 185 c`; e.g. 20 km, one load = **3,700 c**. Sale revenue is `kg × 1.2 c` provisional (or catalog price).
+- **Compost:** `finishedKg = floor(feedstockKg × 0.55)`; applying to field `F` costs `F.acres × 4,200 c` (catalog `compost`), independent of mass.
+- **Pollution rider:** premium = `capCents × 0.10`; the cap is re-subtracted per spill (WD-03).
+
+## Technical support vs economic result
+
+- **Technical support:** the waste-duty catalogue, collection/spill tools, Night writers, invariants, notices and enabling tools are source-wired. Two blockers are state-level: WD-01 (double/uncapped liability) and WD-02 (dead notice-to-comply producer); the entity is also not a registered facility (WD-04).
+- **Economic viability:** not established. Duty and freight costs are deterministic from the published tables; the repeated spill liability and the unmodelled spreading/labour cost make a 365-day waste cost figure unreliable from source alone. One seed would not establish entity profitability in any case.
 
 ## Complete trace
 
-- **Public tool / schema:** no profit tool specific to `waste duty`; `get_nav_breakdown`, `get_balance_sheet`, `get_cash_flow_statement` and `get_waste_status`/`manage_manure action=status` are the read side.
-- **Registration / availability:** `tools/registry.ts:74-166`; `get_nav_breakdown` at order 6.6 via `observabilityToolEntries` (`tool-catalog.md:15`).
-- **Handler → engine mutation:** all facility/haul/duty/rider mutations are synchronous and post through the ledger helpers above; Night passes add fill, cure, spill accrual, fines and MMP cadence penalties.
-- **Scheduler / Night caller:** `finance-system.ts:186` (manure), `finance/lending-night.ts:168` (waste), `automation.ts:558` (inspection) — all within `runTick` canonical order.
-- **Persisted state / invariants:** facility/windrow/haul/mass-ledger, waste collection/spills, notices, ledger, `programsState`, `pollutionRider`; validated per tick as above; `assertNoticeStableIdReemission` runs only under `FARMBENCH_VALIDATE_SUMMARY=1` (`tick.ts:18-19,110-115`).
-- **Observation / alert:** `buildObservation` and status tools expose the same persisted numbers that settlement prices; no caller label is trusted for cash or nutrients.
-- **Ledger / NAV settlement:** registered manure facilities are priced inside `structures` by registration cost and condition; MMP filing fee stays in `obligations` only while `recordsRetainedThroughYearIndex` has not passed; audit buckets are optional and never double-counted.
+- **Public tool / action and exact schema:** the stage 1 / stage 5 tool set; read-only settling surfaces (`get_waste_status`, `get_spill_status`, `get_observation`).
+- **Registration and availability predicate:** as stage 1.
+- **Handler:** as stage 1/5; Night writers as stage 4/6.
+- **Engine mutation:** ledger postings (`utilities`/`fines`/`cash`/`accounts_payable`), `programsState.applications/funds`, `notices`, `extendedSystems.waste`, `extendedSystems.manureStorage`.
+- **Scheduler / Night caller:** `finance-system.ts:184` (`advanceManureStorageNight`), `finance-system.ts:190` → `lending-night.ts:237` (`advanceWasteNightTick`), `scheduler/index.ts:2326` → `automation.ts:576` (`advanceWasteInspectionNight`).
+- **Persisted state and invariants:** `assertWasteState`, `assertManureStorageState`, `assertManureStorageMassConservation`, `assertManureApplicationRecords` via the invariant hub (`state/invariants.ts:186-208`).
+- **Observation / alert:** `buildObservation.notices`, `manureReadiness`, `manureAlerts`, `get_waste_status.nightSweep`.
+- **Ledger / NAV settlement:** `computeNav` includes cash/AP and `manureFacilityNavValueCents`; `environmentalQualityBreakdown` adjusts book NAV; the waste duty itself has no bespoke NAV line.
+- **Exact source symbols:** `chargeWasteDuty`, `advanceWasteNightTick`, `advanceManureStorageNight`, `manureFacilityNavValueCents`, `assertWasteState`, `assertManureStorageMassConservation`, `wasteNightLiabilityAccrualCents`.
+- **Evidence class:** source-verified.
 
-## Reconciliation sketch (source arithmetic, not a run)
+## Status
 
-- Registration costs a rule-derived `manureFacilityRegistrationCostCents(kind, capacityKg)`, debited once per facility id (cap 12).
-- Each Night, herd manure delta fills headroom; overflow debits the kind's fine once per mark; cure labour debits `COMPOST_CURE_LABOUR_HOURS × COMPOST_LABOUR_CENTS_PER_HOUR` once per windrow.
-- Hauling debits `freightCostCents(distanceKm, loads)`; a sale credits `kg × catalogOrProvisionalPrice`, mints a `saleSettled` lot and later retires it with zero second credit.
-- Waste duties debit published whole cents via `chargeWasteDuty`; the notice fine is 500c/day past 14 days; spill liability is `min(50,000c, penalty - riderCap - alreadyPosted)` **in the finance path**, but a second uncapped post exists in the automation path (F-WD-01).
-- Nutrients returned to fields are efficacy-scaled and priced only through soil N/P/K in `environmentalQualityBreakdown`; there is no direct cash credit for spreading.
-
-## Regression scenarios
-
-- Positive (once fixes land): after a full 365-day seed-1 run, `manureStorage.massLedger` reconciles within 1 kg, one facility/haul/duty charge per event, terminal NAV includes the facility once, and a second season's collection due recomputes from `lastCollectionYearIndex` + 7 without resetting the haul allowance.
-- Negative: a replay of the same Night does not increase `fines` twice for one spill (F-WD-01 fix), does not re-charge `container_return` on a same-day `collect_waste` retry (F-WD-03 fix), and does not apply the rider cap to a second spill (F-WD-02 fix).
-
-## Limits
-
-No `bun test`, no 365-day dispatcher run, no live provider. Technical support is inferred from live symbol graphs; economics are deliberately left unclaimed. The committed `docs/reference/scripted-year-baseline.json` lens set is seed-3 **committed-artifact** evidence, not proof of this entity's current behavior.
+- Evidence class: `source-verified` only
+- Runtime probe: not performed
+- Outcome: not runtime-verified

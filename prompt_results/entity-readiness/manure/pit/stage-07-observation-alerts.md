@@ -1,33 +1,41 @@
-# Stage 7 — Observation and alerts (`pit`)
+# Stage 7 — Observation and alerts
 
-All statements **source-verified**; no runtime probe.
+## Scope
+
+Verify `manureAlerts`, `mmpCadenceView`, `wasteCollectionDue`, `buildObservation` and the inspection/deadline alerts disclose capacity, due dates, fines and the next enabling tool.
 
 ## Evidence matrix
 
-| Gate | Claim | Exact source symbol | Evidence class | Result |
-|---|---|---|---|---|
-| `manureAlerts` | Fill ≥80% or ≤7 days to full ⇒ `manure:full:*` (high at ≥95%); insufficient freeboard ⇒ `manure:unsafe_freeboard:*`; reconciliation, MMP overdue, windrow cured/turn-due. All carry `enablingTool`. | `manure-storage.ts#manureAlerts` `:1169-1269`. | source-verified | Pass |
-| `mmpCadenceView` | Due/overdue years, overdue penalty, `penalizedUnpaidYears`, anniversary day; consumed by alerts and observation. | `manure-storage.ts#mmpCadenceView` `:1290-1360`; `manure-storage.ts:1225-1244`. | source-verified | Pass |
-| `wasteCollectionDue` | Read tool discloses due day and its source (`state_last_collection` / `published_interval` / caller) and last pickup stamps. | `tools/registry/operations.ts#get_waste_status` `:74-174`; `waste-system.ts#wasteCollectionDue` `:135-145`. | source-verified | Pass |
-| `buildObservation` | `manureReadinessObservation` exposes storage kinds (incl. pit overflow fine), per-facility `capacityKg/levelKg/fillPct/freeboardKg/daysToFull/conditionPct/overflowFineCents/enablingTool`, windrows, mass ledger, applications and MMP cadence with `enablingTool:'get_mmp_status'`. | `engine/observe.ts#manureReadinessObservation` `:3847-3950` (facility block `:3887-3901`). | source-verified | Pass |
-| `manage_manure status` | Publishes `dailyGenerationKg` + `nightFillKg` with estimator labels, facilities with `daysToFull`, windrows, haul counters, `mmpCadence`, `turnDue`, alert ids. | `tools/registry/manure-storage.ts:210-259`. | source-verified | Pass |
-| Inspection/deadline alerts | Notice codes `MANURE_OVERFLOW`, `MMP_ANNUAL_UPDATE_LATE`, `CONSTRUCTION_REVIEW_*`, `COLLECTION_MISSED`, `SPILL_PENALTY`, `NOTICE_FINE`, `WASTE_INSPECTION`, `DEAD_STOCK_OVERDUE` map to registered enabling tools. | `observe-alerts.ts#NOTICE_TOOL_BY_CODE` `:4512-4521`, `#noticeEnablingTool` `:4562-4581`; `observe-views.ts:5062` spreads `manureAlerts`. | source-verified | Pass |
+| Channel | What it discloses | Next tool | Evidence |
+|---|---|---|---|
+| `manureAlerts` (`src/farmbench/engine/manure-storage.ts`) | Near-capacity (`fill >= 0.8` or `daysToFull <= 7`, severity high at ≥95%), insufficient freeboard, reconciliation (`herd/storage/fill kg`), `manure:mmp_overdue` with outstanding years and penalty, cured windrows, turn-due windrows. | `manage_manure`; `file_report` for MMP overdue. | `source-verified` |
+| `manureReadinessObservation` (`observe.ts`, private) | `mmp` plan/overdue/penalty/threshold + `get_mmp_status`; pollution rider premium; `storageKinds` (including pit overflow fine); per-facility fill/freeboard/daysToFull/overflow fine/condition + `manage_manure`; windrows (stage/age/cure target); `massLedger`; application records. | `manage_manure`, `get_mmp_status`, `get_manure_applications`. | `source-verified` |
+| `manage_manure action=status` | `dailyGenerationKg` (calibrated estimator), `nightFillKg` (herd-pool estimator), facilities with fill/freeboard/days-to-full, windrows, hauls/this-year/limit, `mmpCadence`, `turnDue`, alert ids. | n/a (read); status includes enabling tool on alerts. | `source-verified` |
+| `get_mmp_status` | AU, threshold, required flag, classification, initial/annual fee quotes and due years, annual update status, construction permit, cadence. | `file_report`. | `source-verified` |
+| `get_waste_status` | Current day, collection day, source (`caller`/`state_last_collection`/`published_interval`), last collection, `nightSweep` due flag and `enablingTool: collect_waste`; does **not** list duties/regulations or a fine. | `collect_waste`. | `source-verified` |
+| `complianceRequirements` | `mmp:annual_update` rows with `dueDay`, `status`, `enablingTool: file_report`, `evidenceRequired`, `recordId`. | `file_report`. | `source-verified` |
+| Night notices | `MANURE_OVERFLOW` → `manage_manure`; `MMP_ANNUAL_UPDATE_LATE` → `file_report`; `CONSTRUCTION_REVIEW_REQUIRED/OVERDUE` → `file_report`; `COLLECTION_MISSED` → `collect_waste`; `NOTICE_FINE` → `get_waste_status`; `WASTE_INSPECTION` → `get_waste_status`; `SPILL_PENALTY` → `contain_spill`. | Mapped in `noticeEnablingTool`. | `source-verified` |
+| `buildObservation` | Exposes the readiness view when a plan, storage or application record exists; separately includes `manureAlerts` through the observation-views alert spread. | within readings. | `source-verified` |
+| `scout_field` | Per-facility `fillFraction` and `daysToFull`, `manureStorageEnablingTool: manage_manure`. | `manage_manure`. | `source-verified` |
 
-## Complete trace
+## Trace
 
-- **Public tool / exact schema.** `manage_manure action=status` (schema stage 1, no extra args required), `get_mmp_status` (read, `*`), `get_waste_status` (read, `*`, optional `collectionDay` 1–365), `get_manure_applications` (read). **source-verified.**
-- **Registration / availability predicate.** All are admitted registry entries; read tools available in every phase; `manage_manure` in M/A/E. **source-verified.**
-- **Handler.** `status` calls `manureAlerts`, `dailyManureKg`, `manureReconciliation`, `daysToFull`, `haulsForYear`, `mmpCadenceView` and returns a labelled projection without mutating state. `get_waste_status` rejects a caller-supplied `day` (`VALIDATION_ERROR`) and derives authority from persisted `lastCollectionDay`. **source-verified.**
-- **Engine mutation.** None on read paths. **source-verified.**
-- **Scheduler / Night caller.** Alerts are recomputed from persisted state after Night postings (overflow marks, cadence penalty stamps, cured windrows). **source-verified.**
-- **Persisted state / invariants.** Read-only; `manureOverflowMarks` and plan/cadence stamps validated at `invariants-extra.ts:1419-1426` and `manure-invariants.ts:128-320`. **source-verified.**
-- **Observation / alert.** `noticeEnablingTool` resolves stale or missing `enablingTool` from code; `validateRegisteredToolReference` in `observe.ts:3858-3862` guarantees advertised tool names exist. **source-verified.**
-- **Ledger / NAV settlement.** No posting from observation; notices are non-destructive and carry specific codes. **source-verified.**
+- **Read tools:** `manage_manure status`, `get_mmp_status`, `get_waste_status`, `get_manure_applications`, `scout_field`, `get_observation`, `get_notices`.
+- **Availability:** all are phase `'*'` except `manage_manure` (`M/A/E`).
+- **Handler / builder:** `manureStorageToolEntries` status; `operationsToolEntries` get_waste_status; `complianceToolEntries` get_mmp_status; `observeToolEntries`; `buildObservation`; `manureAlerts`; `manureReadinessObservation`.
+- **Engine read:** `manureReconciliation`, `daysToFull`, `mmpCadenceView`, `wasteCollectionDue`, `pollutionRiderFor`, `manureManagementStatus`.
+- **Persisted state:** storage, plan, waste last collection, notices, `programsState.applications`.
+- **Invariant:** none for reads.
+- **Ledger / NAV:** none from reads.
+- **Exact symbols:** `manureAlerts`, `mmpCadenceView`, `wasteCollectionDue`, `buildObservation`, `manureReadinessObservation`, `noticeEnablingTool`, `complianceRequirements`, `daysToFull`, `manureReconciliation`.
+- **Evidence class:** `source-verified`.
+
+## Findings touching this stage
+
+- **PIT-03 (Medium):** `get_mmp_status.facilities` omits registered storage facilities; the agent sees the AU jump but not the pit row.
+- **PIT-06 (Low):** `get_waste_status` does not show the duty/regulation table or cost; the `manure_storage` duty is invisible unless named by the caller.
+- **PIT-09 (Low):** facility `conditionPct` is published, but there is no repair/restore action to point to.
 
 ## Verdict
 
-**Pass.** Capacity, fill, days-to-full, due dates, fines and next enabling tools are disclosed on both the tool surface and `buildObservation`.
-
-## Resolved since prior audit
-
-- **Historical F-02 (Low): "No field-scout read of facility fill or days-to-full" — RESOLVED.** Current source exposes `daysToFull` both in `manage_manure status` (`tools/registry/manure-storage.ts:237`) and in `buildObservation` (`engine/observe.ts:3897`), computed by `manure-storage.ts#daysToFull` (`:703-722`). The prior caveat no longer holds; it is retained only as `historical` context. **source-verified current.**
+**Partially functional** — capacity, fill, cure, MMP overdue and inspection channels are rich and actionable; waste duty and storage-facility MMP rows are under-disclosed.

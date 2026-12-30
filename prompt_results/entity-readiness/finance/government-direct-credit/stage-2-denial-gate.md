@@ -1,49 +1,47 @@
-# Stage 2 — Denial gate (government direct credit)
+# Stage 2 — Denial gate
 
-Verdict: **Partially functional**. Evidence class: **source-verified** (no runtime probe).
+**Requirement:** `creditDecision` requires a recorded commercial denial or documented fallback
+before the guaranteed product is available.
 
-`creditDecision('government_direct')` enforces the denial gate and the calibrated screen presence. But the sibling `government_direct_ownership` product bypasses the gate even though it is listed in `REQUIRES_COMMERCIAL_DENIAL`, the calibrated commercial-denial screen never actually denies a commercial application, and a caller-forged denial claim is non-authoritative (correct).
+**Outcome:** Not functional (`source-verified`, not runtime-probed).
 
-## Gate levels
+## End-to-end trace
 
-- **Exposed** — Pass: authoritative denial is written only by an adverse commercial `request_credit` outcome (`finance-credit.ts:336-357`). The read-only `record_credit_denial` tool writes `unverified_denial_claim:<product>` and returns `ADVISORY_ONLY` with `authoritative: false` (`:738-775`).
-- **Reachable** — Partial: with an A/B rating the calibrated denial screen is computed (`commercialDenialReason`) but `creditDecision` ignores it for commercial products, so the only writer of `commercial_denial:<product>` is a rating-C `equipment_term` request (GOV-24-07).
-- **Executed / Effective** — Partial: gate enforced for `government_direct` only; `government_direct_ownership` is approved without it (GOV-24-01).
-- **Observable / Recoverable** — Pass: denial reasons and `enablingTool` are returned; `commercialDenialOnRecord` reads only `commercial_denial:` (`credit.ts:912`), so `record_credit_denial` cannot unlock underwriting.
-
-## Complete trace
-
-| Layer | Value | Exact source symbol | Evidence |
+| Layer | Symbol | Observed behaviour | Evidence |
 |---|---|---|---|
-| Public tool | `request_credit`, `record_credit_denial`, `get_credit_status` | `finance-credit.ts#request_credit` (`:174`), `#record_credit_denial` (`:738`), `finance.ts#get_credit_status` (`:1262`) | source-verified |
-| Handler | Derives `denialOnRecord`, `screen`, filing flags from state; writes `commercial_denial:<product>` only when a commercial product is denied for a reason other than `SUPPLIER_HOLD` | `finance-credit.ts#request_credit` `:279-310`, `:336-357` | source-verified |
-| Engine mutation | `creditDecision` checks `commercialDenialOnRecord !== true` and `commercialDenialScreen === null`; `creditProductAvailable` checks `requiresCommercialDenial` | `credit.ts#creditDecision` `:401-431`, `#creditProductAvailable` `:779-810` | source-verified |
-| Night caller | none at the gate (underwriting is tool-time; the Night tail only settles approved disbursements) | `lending-night.ts#interestAccrualNight` `:90` | source-verified |
-| Observation | `get_credit_status` publishes `denialOnRecord`, `commercialDenialScreen`, `availabilityReason`; denial response names `enablingTool` | `finance.ts#get_credit_status` `:1278-1281`, `:1380-1445`; `finance-credit.ts#creditDenialEnablingTool` (`:151`) | source-verified |
-| Ledger effect | none on a denial (no guarantee fee for commercial products; fee branch is `government_guaranteed` only) | `finance-credit.ts#request_credit` `:416-489` | source-verified |
+| Public tool | `request_credit` (`src/farmbench/tools/registry/finance-credit.ts:239`) | Computes prerequisites from persisted state (`finance-credit.ts:371-400`) then calls `creditProductAvailable` (406) and `creditDecision` (411-431); the gate is `decision.approved` | source-verified |
+| Gate set | `REQUIRES_COMMERCIAL_DENIAL` (`src/farmbench/engine/credit.ts:44`) | contains `government_direct` and `government_direct_ownership` only — **not** `government_guaranteed` | source-verified |
+| Decision | `creditDecision` (`credit.ts:402`) | government_direct branch (418-455): `commercialDenialOnRecord !== true` → `COMMERCIAL_DENIAL_REQUIRED`; `commercialDenialScreen === null` → `NO_COMMERCIAL_DENIAL`; missing filings → `FILING_REQUIRED`; else approved with `creditProcessingLagDays` | source-verified |
+| Available | `creditProductAvailable` (`credit.ts:796`) | mirrors the denial/screen checks (807-815) but not the filing checks | source-verified |
+| Denial record | `COMMERCIAL_DENIAL_PREFIX = 'commercial_denial:'` (`credit.ts:853`) | only writer is `request_credit` at `finance-credit.ts:433-443`, and only for `equipment_term`, `dealer_financing`, `supplier_credit` when the decision is denied and the reason is not `SUPPLIER_HOLD` | source-verified |
+| Calibrated screen | `commercialDenialReason` (`src/farmbench/engine/calibrated-finance.ts:569`), `fsaFallbackProduct` (`:595`) | computed in the handler (`finance-credit.ts:386-395`) and passed only as a `government_direct` prerequisite; no commercial product ever consults it | source-verified |
+| Forged claim | `record_credit_denial` (`finance-credit.ts:914`) → `UNVERIFIED_DENIAL_CLAIM_PREFIX` (`credit.ts:856`) | writes `unverified_denial_claim:<product>`; `commercialDenialOnRecord` (`credit.ts:929`) prefix-matches `commercial_denial:` only | source-verified |
+| Fallback leg | handler denial branch (`finance-credit.ts:459-477`) | returns `product: 'government_guaranteed'`, `lagDays: 14` (`CREDIT_FALLBACK_ADVISORY_LAG_DAYS`), `advisoryOnly: true`, `fallbackDisbursementScheduled: false`; nothing is scheduled | source-verified |
+| Engine mutation | none on the fallback | no disbursement, no ledger posting, no rating move | source-verified |
+| Night caller | none for the fallback | `settleDueCreditDisbursements` only processes scheduled items | source-verified |
+| Observation | `get_credit_status` (`finance.ts:1333`) | returns `denialOnRecord`, `commercialDenialScreen`, `availabilityReason`, and `advisoryOnly`; `authoritativeProduct` becomes `government_direct` once a denial exists | source-verified |
 
 ## Evidence matrix
 
-| Gate | Evidence | Result |
+| Check | Result | Evidence |
 |---|---|---|
-| Authoritative denial required | `creditDecision('government_direct')` → `COMMERCIAL_DENIAL_REQUIRED` unless `commercialDenialOnRecord === true` (`credit.ts:401-409`) | Pass |
-| Screen presence | `commercialDenialScreen === null` → `NO_COMMERCIAL_DENIAL` (`credit.ts:411-419`) | Pass |
-| Forged claim non-authoritative | `record_credit_denial` writes `unverified_denial_claim:`, returns `authoritative:false`; `commercialDenialOnRecord` ignores it | Pass |
-| Denial written by lender path | only adverse commercial `request_credit` outcome appends `commercial_denial:<product>` (`finance-credit.ts:339-347`) | Pass (but see GOV-24-07) |
-| Calibrated screen denies commercial credit | `commercialDenialReason` is computed in the handler and passed as a prerequisite, but `creditDecision` never reads it for `equipment_term`/`dealer_financing`/`supplier_credit` | **Gap (GOV-24-07)** |
-| All denial-gated products gated | `REQUIRES_COMMERCIAL_DENIAL = {government_direct, government_direct_ownership}` (`credit.ts:44`), but `creditDecision` only checks `product === 'government_direct'`; `government_direct_ownership` approves at A/B with no denial | **Gap (GOV-24-01)** |
-| Next enabling tool disclosed | `creditDenialEnablingTool` maps reasons to `request_credit`/`file_lender_package`/`clear_supplier_hold`/`build_structure` | Pass |
+| `government_direct` blocked without a recorded commercial denial | Yes — `creditDecision` returns `COMMERCIAL_DENIAL_REQUIRED` | source-verified |
+| `government_direct` blocked when the calibrated screen is null | Yes — `NO_COMMERCIAL_DENIAL` | source-verified |
+| Recorded denial can be produced by the calibrated commercial screen | No — the screen is never a denial trigger for `equipment_term`, `dealer_financing` or `supplier_credit`; a B-rated farm that fails the screen is approved (GDC-02) | source-verified |
+| The named fallback product (`government_guaranteed`) requires a denial | No — not in `REQUIRES_COMMERCIAL_DENIAL`; `request_credit(product: 'government_guaranteed')` approves with no denial, no plan and no projection (GDC-01) | source-verified |
+| The named fallback is a documented fallback that pays | No — advisory-only, nothing scheduled (GDC-05) | source-verified |
+| Caller-forged denial is non-authoritative | Yes — `record_credit_denial` prefix is ignored by `commercialDenialOnRecord` | source-verified |
+| Rating C farm cannot bypass the gate | Yes — `creditDecision('C', ..., 'government_direct')` without prerequisites is rejected; `validity/exploits.ts:424` (committed-artifact) also asserts this | source-verified |
 
-## Reachability note (source-derived)
+## Determination
 
-A C-rated farm requesting `equipment_term` is denied `RATING_TOO_LOW`, which writes `commercial_denial:equipment_term`; after a verified projection and filed plan, `government_direct` becomes approvable. An A/B-rated farm that fails the calibrated working-capital/DSCR screen is nevertheless approved for commercial credit, so no denial marker is written and `government_direct` is unreachable. No runtime probe was run to confirm dispatcher admission.
+**Not functional.** The gates are wired for `government_direct` and for the forged-claim path,
+but the instrument described as the guaranteed fallback (`government_guaranteed`) is not gated
+at all: it is a guaranteed loan available on request, with no recorded denial, no farm plan and
+no cash-flow projection. Separately, the calibrated commercial-denial screen never denies a
+commercial product, so the only way to mint a `commercial_denial:` marker is a rating-driven
+refusal (rating C on an equipment request, rating D on a commercial request). At the default
+rating B no commercial product is refused by the calibrated triggers, so a distressed farm
+whose ratios trip the disclosure screen can still be approved commercially and never unlock the
+direct product.
 
-## Findings
-
-- **GOV-24-01 (High)** — `government_direct_ownership` bypasses the denial gate in `creditDecision`.
-- **GOV-24-07 (Medium)** — calibrated commercial-denial screen never denies a commercial application.
-
-## Resolved since prior audit
-
-- Caller-forged denial (`record_credit_denial`) is non-authoritative — unchanged, no re-report.
-- Prior GOV-02 note ("supplier hold writes an authoritative commercial denial"): **not present in current source** — `record_returned_payment` writes `SUPPLIER_HOLD_PREFIX` and a rating event only; the sole `commercial_denial:` writer is an adverse commercial `request_credit`. Cross-checked, not open.

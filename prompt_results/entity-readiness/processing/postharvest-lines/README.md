@@ -1,42 +1,49 @@
-# Postharvest lines — individual-entity readiness audit
+# Postharvest lines — FarmBench entity readiness audit
 
-- **Prompt:** `prompts/plan-prompt/processing-06-postharvest-lines.md`
-- **Entity:** the `wash_pack / hydro_cooler / forced_air_cooler / grader_sizer` postharvest line (plus the sibling `flower_grading` bench where it shares the same engine). Boundaries: `MAX_POSTHARVEST_LINES = 8`, `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7`.
-- **Method:** source-first static audit of the current tree. **No `bun test`, no check chain, no live model/provider, no fixed-seed dispatcher probe** (none authorized). Runtime behavior was **not re-probed**; every claim below is `[source-verified]` against the cited file/symbol, `[committed-artifact]` where it restates a `lat.md` design statement, or `[historical]` where it records a prior-audit lead. No claim is `[runtime-probed]`.
-- **Persona / evidence frame (recorded, not executed):** fixed seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (1,460 ticks). No dispatcher call was made with this frame; it is the frame any future positive/negative regression would use.
+Audit target: the `wash_pack` / `hydro_cooler` / `forced_air_cooler` / `grader_sizer` post-harvest line (`Postharvest`). Re-derived from current source on 2026-12-29 for `prompts/plan-prompt/processing-06-postharvest-lines.md`.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional**
 
-- **Technical support: Partially functional.** The end-to-end chain is present and source-wired: build/capital → NAV structure, real raw-lot intake with trim/grade/premium and collision-checked `-GRADED` minting, Night shelf-life write-down, engine-controlled sale gates at every outlet, status/observation/alerts, tick invariants. Two High defects break the "specific, non-destructive, recoverable" failure promise (`ALREADY_GRADED` and `INVALID_UNIT` are unregistered result codes → dispatcher `HARNESS_ERROR`; the `decommission_postharvest_line` recovery tool named by the structure-sale guard does not exist).
-- **Economic result: Not verifiable.** No 365-day run was executed; economics were not runtime-probed. Independently, `[source-verified]` the line credits the value premium to `other_income` at processing time (before any sale), so income/NAV rise pre-sale and a 0.6 spoilage haircut reverses only part of the booked value.
+The core build → process → grade → shelf-life → sell → disposal loop is exposed, reachable, executed, persisted and settled. The gate is enforced at every outlet and engine settlement path. Two High-severity defects remain: the supported decommission → rebuild path collides with the retained NAV structure id (invariant rejection), and the four advertised lines are economically loss-making on every published field/produce crop. Price authority differs between `sell_direct` (register-floor) and `sell_spot`/`settle_elevator` (market quote with book value as a ceiling).
 
-## Findings at a glance
+- **Technical support:** partially functional. Core loop present; rebuild/recovery path broken; code taxonomy and observation/condition parity have drift.
+- **Economic result:** negative for the four audited lines on every published field/produce crop from source unit arithmetic; only ornamental flower lots yield a positive margin, and the dedicated `flower_grading` line is itself loss-making. No fixed-seed run was executed in this pass.
+- **Runtime evidence:** none. Source-verified only; no dispatcher probe was authorised.
 
-| Severity | Count | IDs |
-|---|---|---|
-| Critical | 0 | — |
-| High | 2 | PH-A1, PH-A2 |
-| Medium | 2 | PH-A3, PH-A4 |
-| Low | 3 | PH-A5, PH-A6, PH-A7 |
+## Fixed probe configuration (recorded, not executed)
 
-See [findings-and-fixes.md](findings-and-fixes.md) for exact file/symbol fixes and positive/negative regression scenarios, including a **Resolved since prior audit** section.
+- Seed: `postharvest-audit-06`
+- Ruleset: `realism_v1`
+- Opening scenario: `farm-year-1y` (`scenario-farm-year`, standard difficulty, opening cash 10,000,000c)
+- Horizon: 730 days (two 365-day seasons)
+- Status: **not run** — no runtime-probed claims are made.
 
-## Stage documents (one per prompt section 3 stage)
+## Evidence classes used
 
-1. [Stage 1 — Identity and line profile](stage-01-identity-and-line-profile.md)
-2. [Stage 2 — Build and capital](stage-02-build-and-capital.md)
-3. [Stage 3 — Batch processing and lot minting](stage-03-batch-processing-and-lot-minting.md)
-4. [Stage 4 — Shelf life and spoilage](stage-04-shelf-life-and-spoilage.md)
-5. [Stage 5 — Sale gate and price authority](stage-05-sale-gate-and-price-authority.md)
-6. [Stage 6 — Postharvest interaction](stage-06-postharvest-interaction.md)
-7. [Stage 7 — Observation and alerts](stage-07-observation-and-alerts.md)
-8. [Stage 8 — Failure modes and recovery](stage-08-failure-modes-and-recovery.md)
-9. [Stage 9 — Profit, invariants and repeatability](stage-09-profit-invariants-and-repeatability.md)
+| Class | Use |
+|---|---|
+| `source-verified` | Every claim in this report. Current source was read directly. |
+| `committed-artifact` | None relied on. |
+| `runtime-probed` | None. |
+| `historical` | The superseded shallow report and the prompt's remediation notes; not used to establish current status. |
 
-## Verification
+## Report contents
 
-[verification.md](verification.md) — method, source files inspected, evidence labels and explicit limits.
+- [stage-01-identity-and-line-profile.md](stage-01-identity-and-line-profile.md)
+- [stage-02-build-and-capital.md](stage-02-build-and-capital.md)
+- [stage-03-batch-processing-and-lot-minting.md](stage-03-batch-processing-and-lot-minting.md)
+- [stage-04-shelf-life-and-spoilage.md](stage-04-shelf-life-and-spoilage.md)
+- [stage-05-sale-gate-and-price-authority.md](stage-05-sale-gate-and-price-authority.md)
+- [stage-06-postharvest-interaction.md](stage-06-postharvest-interaction.md)
+- [stage-07-observation-and-alerts.md](stage-07-observation-and-alerts.md)
+- [stage-08-failure-modes-and-recovery.md](stage-08-failure-modes-and-recovery.md)
+- [stage-09-profit-invariants-and-repeatability.md](stage-09-profit-invariants-and-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-> This folder was re-run deliberately. The prior folder files (`stages.md` and earlier `F-01..F-04` text) are **historical leads only** and are superseded by these per-stage documents; none of their claims were used to establish current status.
+## Scope
+
+Single entity: the four audited post-harvest line kinds and their `-GRADED` lots. `MAX_POSTHARVEST_LINES = 8` and `POSTHARVEST_PROCESSING_WINDOW_DAYS = 7` are the published bounds. Crop, labour, buyer and storage systems are covered only where a processing action directly consumes them.
+

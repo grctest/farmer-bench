@@ -1,37 +1,107 @@
-# Stage 6 — Settlement (specialty premium, malting branch, sale-outlet parity)
+# Stage 6 — Settlement
 
-**Run context:** seed = not re-probed; rulesetId = not re-probed; opening scenario id = not re-probed; horizon = 365 days. Source-only audit; no runtime claim.
+**Verdict: Not functional (source-verified).** `settle_specialty_contract` is exposed, bounded by lot quantity, rejects caller price marks and checks lien/quality/byproduct holds. For every grain programme, however, the identity gates are unreachable (F25-02), a lot can be settled at programme premium without a signed contract (F25-03), the elevator outlet pays the malting premium on grade alone (F25-05), and the signed specialty contract does not satisfy the harvest 0.8 contract gate (F25-06).
 
-**Stage verdict: Partially functional.** `settle_specialty_contract` settles against a real lot, enforces signed-contract documents, identity gates, lien, quality, caller-price rejection, and posts one balanced `cash`/`crop_sales` entry with the IP or malting price. However, the other public sale outlets do not enforce identity gates (F25-02, High), and specialty delivery misses have no Night consequence (F25-03, Medium).
+Evidence provenance: seed `static-audit-2026-12-28`, rulesetId `realism_v1`, opening scenario canonical default, 365-day horizon. No runtime probe.
 
 ## Evidence matrix
 
-| Claim | Class | Source evidence | Gate |
+| Requirement | Anchor | Evidence | Result |
 |---|---|---|---|
-| `settle_specialty_contract` registered once, markets, `M/A/E` | source-verified | `markets-specialty.ts:804-821` (`order: 33`, action `settle_specialty`, hand-written `schemaWithExtraArgs`) | Exposed |
-| Schema admits lots, contracts, caller-price/quality decoys | committed-artifact | `input-schema-fallbacks.json` `tools.settle_specialty_contract` (53 keys) includes `lotId`/`lot_id`, `contract_id`, `contractKind`, `quantity`, `priceCentsPerUnit`, `discountCents`, `passedSpec`, `ipPremiumCentsPerBu`, `cleanoutHoursLogged`, `offTypePct`, `isolationDistanceM`, `grade`, `variety`, `proteinPct`, `moisturePct`, `germinationPct`, `malting`, `feedPriceCentsPerBu`, `reserveSlot`, `buyer`, `diversion`; `contractId` via COMMON | Exposed |
-| Real lot, bounded quantity, signed contract required for premium | source-verified | `markets-specialty.ts:896-1013` (`UNKNOWN_LOT`, quantity ≤ lot.quantity, `UNKNOWN_CONTRACT` unless signed); `:997-1039` document completeness and `ALREADY_SETTLED` once guard | Executed / Effective |
-| Caller prices/labels ignored and echoed | source-verified | `markets-specialty.ts:1252-1259,1319-1342,1360-1374,1511-1524`; `priceCentsPerUnit`, `malting`, grade/variety/spec keys in `ignoredArgs`; `validateToolArgs` caller-attestation policy (`runner/tool-validation.ts:97-116`) | Executed |
-| IP premium vs failed-lot discount | source-verified | `identityPreservedSettlementCents` (`specialty-contracts.ts:356-375`) called at `markets-specialty.ts:1375-1380`; premium capped at `MAX_IP_PREMIUM_CENTS_PER_BU = 500` (`market-sale-paths.ts:723`); `failedLotPriceCents` used for canola feed diversion (`:1180-1182`) | Effective |
-| Malting contract vs feed fallback | source-verified | `markets-specialty.ts:1410-1583`: requires signed `malting_barley` contract + `harvestReport.proteinPct`, uses `maltingContractClaimStatus`/`maltingBarleyQuality`, `contractPrice = market + MALTING_PREMIUM_CENTS_PER_BU(150)`, `feedPrice = market - MALTING_FEED_DISCOUNT_CENTS_PER_BU(40)`, calls `maltingBarleySettlementCents` (`:1542-1548`) | Effective |
-| Single cash/crop-sales posting, once per lot | source-verified | `postSpecialtySettlement` (`markets-specialty.ts:1741-1904`) posts `cash` debit / `crop_sales` credit once, recomputes cash via `accountBalanceCents`, marks `contract.settledLotIds`, consumes one slot reservation | Settled / Durable |
-| Shared gates: lien, quality, hold, certification | source-verified | `lienSaleGuard` (`:947-961`), `assertLotSaleable` (`:928-946`), `settledLotPriceCents` refusal (`:1266-1317`), `resolveCertificationSale` (`:1760-1775`) | Effective |
-| Forward family separate | source-verified | `signForwardContract`/`settleDueForwardContracts` (`marketing-contracts.ts`), `sign_marketing_contract` in `markets.ts`; forward deliveries call `lienSaleGuard` before sale (`marketing-channels.md:33-39`) | Effective |
-| Other outlets do NOT enforce identity gates | source-verified | grep `specialtyIdentity\|IDENTITY_GATES_FAILED\|identityGates` under `src/farmbench/tools/` matches only `markets-specialty.ts`, planting, inputs; `sell_spot` (`markets-tool-sell-spot.ts:128-...`) checks quality/lien/price but not identity; `settle_elevator` (`registry/logistics.ts`) uses `assertLotSaleable` (moisture/unit only, `elevator.ts:446-504`) and has its own malting branch at `:1825-1864` that adds the 150 c/bu premium from the harvest report/grade without any identity gate | **Gap — F25-02** |
-| Night delivery misses skip specialty rows | source-verified | `sign_specialty_contract` scheduled row has no `quantity` (`markets-specialty.ts:514-532`); `applyDeliveryWindowMisses` filters `(item.quantity ?? 0) > 1e-9` (`market-system.ts:1027-1037`) | **Gap — F25-03** |
-| Crop-sale redirect is advisory, unit-aware | source-verified | `cropSaleRedirectFor` (`market-sale-redirect.ts`), `rootAwareSaleRedirect`, `bushelOnlyLotBlock` (`market-sale-paths.ts`), used by `sell_product` redirect (`tool-catalog.md:80`) | Effective |
+| Settlement tool exposed | `markets-specialty.ts#settle_specialty_contract` (order 33, `M/A/E`) | action `settle_specialty`, schema includes `lot_id`, `contract_id`, `quantity`, `diversion` | Pass |
+| Real lot + bounded quantity | handler | `quantity = min(requested, lot.quantity)`; consumes via `consumeInventoryQuantity` | Pass (fractional unit allowed — F25-17) |
+| Signed contract gate | handler | `UNKNOWN_CONTRACT` when supplied id missing/cancelled | Pass when supplied |
+| Contract required | handler | `usesPersistedGates` is true when a *sampled lot identity* exists even with no contract | **Fail (F25-03)** |
+| Missing docs | handler | `MISSING_DOCUMENT` names `file_specialty_document` | Pass |
+| Delivery window | handler | day-of-year comparison only | **Fail (F25-08)** |
+| Caller price ignored | handler | `priceCentsPerUnit`, `feedPriceCentsPerBu`, `maltingPriceCentsPerBu`, `passedSpec`, `ipPremiumCentsPerBu`, `cleanoutHours*`, `offTypePct`, `isolationDistanceM`, `grade`, `variety*` echoed in `ignoredArgs` | Pass |
+| Lien gate | `lender.ts#lienSaleGuard` (912) | `SALE_REQUIRES_LIEN_RELEASE` with `pay_off_lien`/`release_lien` | Pass |
+| Quality/hold gate | `lotSettlementGuard`, `assertLotSaleable`, `lotGradeHoldQuarantineBlock` | shared holds/refusals | Pass |
+| IP premium | `specialty-contracts.ts#identityPreservedSettlementCents` (370) | premium when `passedSpec`, failed-lot discount otherwise | Pass (but cleanout blocks) |
+| Malting branch | handler | contract-only; `MALTING_SPEC_REQUIRED`; contract price `price + 150`, feed fallback | Partial — base price already 0.8 |
+| Failed-lot discount | `specialty-contracts.ts#failedLotPriceCents` (345) | 40 c/bu discount; canola diversion branch uses it | Pass |
+| Night delivery misses | `market-system.ts#applyDeliveryWindowMisses` (1049) | requires `(item.quantity ?? 0) > 1e-9` | **Fail (F25-09)** |
+| Spot parity | `markets.ts#sellSpotLot` (951) | checks hold/refusal, lot unit precision, uses engine quote | Pass |
+| Elevator parity | `logistics.ts#settle_elevator` (1486) | pays malting premium on grade alone | **Fail (F25-05)** |
+| Crop-sale redirect | `market-sale-redirect.ts#cropSaleRedirectFor` (59) | advisory only; unit-aware | Pass |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + schema.** `settle_specialty_contract` (markets, action `settle_specialty`, `M/A/E`); compared against `sell_spot` (`E`, `markets-tool-sell-spot.ts:128`), `settle_elevator` (`M/A/E`, `registry/logistics.ts`), `sell_direct` (`M/A/E`), `sign_marketing_contract` (`M/A/E`, forward family), `cropSaleRedirectFor` (advisory). Handlers read driver quote from `marketPrice(market, marketCrop(lot.productId))`.
-- **Registration/availability.** `specialtyMarketToolEntries` spread at `registry.ts:171`; no availability predicate; admitted in M/A/E from opening state. `sell_spot` is `E`-only by phase.
-- **Handler → engine mutation.** `settle_specialty_contract` checks saved-trait seed first (fine + `PLANTING_BLOCKED`), then byproduct/elevator/lien/processed/finished-good gates, quantity bounds, contract documents/once-guard, persisted programme/identity/unit/grade, derives identity and gates, resolves price through `settledLotPriceCents` (lot-quality truth, not caller grade), selects the IP or malting payable, applies shortfall and certification premium, consumes inventory via `consumeInventoryQuantity`, and posts the ledger. `postSpecialtySettlement` is the single cash writer.
-- **Scheduler/Night caller.** Night `limitOrderFillHandling` (`market-system.ts:1495-1610`) re-checks `specialtyIdentityGates` before a cash fill; `applyDeliveryWindowMisses` (`:1023-1117`) handles `delivery` rows with quantity; `settleDueForwardContracts`/`settleDueCollections` settle forward family. The specialty `SPEC-DELIVERY-*` row is skipped by the miss sweep (F25-03).
-- **Persisted state/invariants.** `contract.settledLotIds`, `lot.specialtyIdentity`, `inventory` decremented, ledger/journal balanced, `finance.cashCents = accountBalanceCents(ledger,'cash')`; `assertStateInvariants`/ledger invariants hold the double-entry form.
-- **Observation/alert.** `namedDeadlines` shows `specialty:delivery:<id>` with `settle_specialty_contract`; `buildSalesObservationSlices` points to `sell_spot`/`price_hta`/`sign_marketing_contract`; `get_profit_levers` publishes `specialty_sale`. Refusals are specific: `MISSING_DOCUMENT`, `IDENTITY_GATES_FAILED`, `ALREADY_SETTLED`, `MALTING_SPEC_REQUIRED`, `UNACCEPTED_GRADE`, `UNIT_MISMATCH_CODE`, `SALE_REQUIRES_LIEN_RELEASE`, `CROP_QUALITY_REFUSED`.
-- **Ledger/NAV.** One `cash`/`crop_sales` posting per settled lot; certification premium is additive from `resolveCertificationSale`; NAV reads `finance.cashCents` and inventory at book value; no second posting on replay (`settledLotIds` + once-keyed slot consumption).
-- **Exact source symbols.** `specialtyMarketToolEntries`, `deriveIdentityRecord`, `specialtyIdentityGates`, `identityPreservedSettlementCents`, `maltingBarleySettlementCents`, `clampSpecialtyDiscountCents`, `postSpecialtySettlement`, `settledLotPriceCents`, `lienSaleGuard`, `applyDeliveryWindowMisses`, `cropSaleRedirectFor`.
+### `settle_specialty_contract` (`M/A/E`, order 33, action `settle_specialty`)
 
-**Repeatability.** Replaying the same lot/contract hits `ALREADY_SETTLED` before cash; caller price marks are echoed, never applied. A second conforming season path is mechanically identical (new contract id and lot id), but no second-cycle runtime probe was run.
+**Schema (provider-visible):** `action`, `lot_id`, `contract_id`, `quantity`, `buyer`, `deliverySlot`, `discountCents`, `diversion`, `reserveSlot`, `priceCentsPerUnit`, `feedPriceCentsPerBu`, `maltingPriceCentsPerBu`, `malting`, plus the broad common key surface (canonicalised). Handler reads `lotId`, `contractId`, `quantity`, `contractKind`/`crop`, `diversion`, `buyer`, `deliverySlot`, `reserveSlot`, `discountCents`.
 
-**Economics note.** The premium mechanics are source-verified (150 c/bu malting contract premium, 500 c/bu IP premium cap, 40 c/bu failed-lot/feed discount). Profitability above input and compliance costs is **not verifiable** in this source-only audit.
+**Handler order of gates (`markets-specialty.ts` guard block, ~838–1340):**
+
+1. `savedTraitSeed` detection (caller flags + `seedChain.seedLot.traitLicensed === false` + `seedChain.seedLot.specialtyIdentity.stewardshipAuditPassed === false`) → `PLANTING_BLOCKED`. If the state is the cause, it also sets the lot's `stewardshipAuditPassed: false` and posts a 50,000-cent licence fine via `postLicenceFine`.
+2. `reserveSlot` branch → `reserveProcessorSlot` (no cash).
+3. `lotId` required/present; unknown → `UNKNOWN_LOT`.
+4. `byproductSaleGate`; `assertLotSaleable` (elevator grade/moisture/test weight); `lienSaleGuard`; `lotSettlementGuard` (graded holds/quarantine); finished-good gate; flower cooling gate.
+5. `quantity` finite positive, capped at `lot.quantity`; crop-share and haul reservations checked.
+6. If `contractId` supplied: must be `signed`; all programme documents must be filed (`MISSING_DOCUMENT`); lot not already in `settledLotIds` (`ALREADY_SETTLED`).
+7. Delivery window: `if (state.clock.day < contract.deliveryDay) DELIVERY_WINDOW_NOT_OPEN` (day only).
+8. Programme resolution: contract programme, else lot/field `specialtyIdentity.programmeId`, else `contractKind`. Without any identity/contract, a caller `contractKind` is refused with `SPECIALTY_PROGRAMME_REQUIRED`.
+9. `deriveIdentityRecord` + `specialtyIdentityGates`. If `usesPersistedGates` and `!gates.allMet`:
+   - canola_oil + `diversion: 'feed'` → failed-lot price (`marketPrice - 40`) and posts cash; else
+   - `IDENTITY_GATES_FAILED` with `failed`, `identityRecord`, `enablingTool: sample_lot`, `settlementCents: 0`.
+10. Price: `settledLotPriceCents` from engine market quote, lot value, grade and `lotQualityPricingInputs(lot, contract !== undefined)`.
+11. `contractSettlementCents(quantity, price, clampedDiscount)`.
+12. `ipPremiumCentsPerBu = min(500, programme premium) / (oilseedLbPerBu ?? 1)` when `usesPersistedGates`, else 0.
+13. `identityPreservedSettlementCents({quantityBu: quantity, commodityPriceCentsPerBu: price, ipPremiumCentsPerBu, passedSpec})`.
+14. Shortfall (florist), honey oversupply discount; `payableCents = max(0, ipBase - discounts)`.
+15. **Malting branch** (only when a signed `malting_barley` contract exists):
+    - requires `lot.harvestReport.proteinPct` else `MALTING_SPEC_REQUIRED`;
+    - `maltingContractClaimStatus` reads lot moisture/germination/DON/fusarium;
+    - `specsMet = claim.specsMet === true && harvestedGrade === 'malting' && quality >= 0.75 && passedSpec`;
+    - `contractPrice = price + 150`, `feedPrice = max(1, price - 40)`;
+    - `maltingBarleySettlementCents`; posts `maltingSettlementCents`; returns `grade: specsMet ? 'malting' : 'feed'`, `maltingSpecsMet`, `maltingSettlementCents`, etc.
+16. `postSpecialtySettlement` applies the certification premium, posts `cash`/`crop_sales` once, consumes a processor slot if supplied, and appends `lotId` to `contract.settledLotIds`.
+
+**Engine mutation:** inventory decrement, `contract.settledLotIds`, ledger, finance cash, optional `marketSalePaths.directSales` slot counters. **No** receivable is created (cash sale).
+
+**Night caller:** none for the settlement itself. The lot with a persisted programme identity is blocked from a resting limit fill when gates fail (`market-system.ts` line 1764).
+
+**Observation / alerts:** `IDENTITY_GATES_FAILED` returns `enablingTool: sample_lot`; `DELIVERY_WINDOW_NOT_OPEN` returns `enablingTool: end_day`; `MISSING_DOCUMENT` returns `file_specialty_document`. The outer observation `namedDeadlines` publishes the specialty delivery deadline.
+
+**Invariants / NAV:** `assertStateInvariants` verifies contract invariants and ledger balance; `computeNav`/`scoreFarmRun` value remaining inventory at book and post `crop_sales` to income. Settlement preserves durability (no state mutation outside the returned state; dispatcher commits it).
+
+**Existing pipeline helper calls that are live:**
+- `cleanoutComplete`: called only from `specialtyIdentityGates` (inside `specialty-contracts.ts`).
+- `ipPremiumCents`: called only from `identityPreservedSettlementCents` (inside `specialty-contracts.ts`).
+- `failedLotPriceCents`: called from `identityPreservedSettlementCents` and the canola `diversion: feed` branch in `markets-specialty.ts`.
+- `identityPreservedSettlementCents`: called by `settle_specialty_contract`.
+- `maltingBarleySettlementCents`: called by `settle_specialty_contract` and `logistics.ts#settle_elevator`.
+- `cleanoutEvidenceStatus`: called by `specialtyIdentityGates`, `deriveIdentityRecord`, and the `sample_lot` response.
+
+**Evidence class:** `source-verified`.
+
+### Settlement egress scenarios
+
+| Scenario | Inputs | Result |
+|---|---|---|
+| Signed malting contract, all docs filed, in-spec lot | `contractId`, `lotId`, quantity | `IDENTITY_GATES_FAILED` with `failed: ['cleanout']` — **blocked** (F25-02) |
+| Unsigned lot, `sample_lot(programmeId: 'ethanol_processor')` then settle | `lotId` only | `OK` and +25 c/bu above market — **money mint** (F25-03) |
+| Saved trait seed settlement | `lotId`, `contractId` | `PLANTING_BLOCKED`, 50,000-cent fine, lot stamped failed |
+| Canola failed identity with `diversion: 'feed'` | `diversion: 'feed'` | `OK` at market − 40 c/bu; consumes lot |
+| In-spec malting via elevator without contract | `settle_elevator` | pays market floor + 150 c/bu without identity gates — F25-05 |
+| Malting with signed specialty contract but no forward contract | harvest then specialty/elevator settle | base price already 0.8× due to `hasOpenContractForCrop` — F25-06 |
+
+### Parity with `sell_spot`, `settle_elevator`, `sell_direct`
+
+- `sell_spot` (`markets-tool-sell-spot.ts` → `markets.ts#sellSpotLot`) enforces lot precision, refusal holds, `lienSaleGuard`, `bushelOnlyLotBlock` and engine prices; it does not pay the specialty premium. Good.
+- `sell_direct` (`market-channels.ts` → `direct-channels.ts`) applies its own channel capacity, labour and standing; it does not read specialty identity and therefore cannot mint the specialty premium. Good.
+- `settle_elevator` (`logistics.ts`) is the outlier: its malting branch (`maltingContractClaimStatus` + `maltingBarleySettlementCents`) pays the 150 c/bu malting contract premium on grade/spec alone, no signed specialty contract, no identity gates, no cleanout/isolation/off-type (F25-05). It also uses `hasOpenBuyerContract(state.market?.contracts, lot.productId)`, so a specialty contract does not satisfy its contract-covered check (F25-06 applies here too).
+- `market-sale-redirect.ts#cropSaleRedirectFor` is advisory only and does not mutate; it offers spot/direct/elevator appropriately.
+- Night limit orders enforce a *stricter* identity block (`market-system.ts` line 1764) than `sell_spot`, so a failed-identity lot cannot fill via limit order even though it can be sold on the spot.
+
+### Delivery-window misses (F25-09)
+
+- `sign_specialty_contract` pushes `{id: 'SPEC-DELIVERY-…', kind: 'delivery', dueDay, dueYearIndex, amountCents: null, productId: programmeId}` with **no `quantity` field**.
+- `applyDeliveryWindowMisses` selects `item.kind === 'delivery' && (item.quantity ?? 0) > 1e-9`. Every specialty scheduled row fails that predicate, so specialty deliveries are never counted as missed, never dock standing and never post the 8 c/bu penalty.
+- `postSpecialtySettlement` removes `SPEC-DELIV-*` rows (slot reservations) but not the `SPEC-DELIVERY-*` contract row; it remains and is surfaced as an extra `scheduled:` deadline without an enabling tool (F25-12).
+- **Evidence class:** `source-verified`.
+
+## Findings identified in this stage
+
+- F25-02 (Critical), F25-03 (Critical), F25-05 (High), F25-06 (High), F25-08 (Medium), F25-09 (Medium), F25-12 (Low), F25-15 (Low), F25-17 (Low).
+

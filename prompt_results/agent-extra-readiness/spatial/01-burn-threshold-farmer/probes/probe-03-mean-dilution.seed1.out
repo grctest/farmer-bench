@@ -1,0 +1,47 @@
+{
+  "setup": {
+    "BASE_N": 95,
+    "coveredN": 655.425,
+    "fieldMeanN": 375.2125,
+    "DEMAND_N": 283.8
+  },
+  "burnCurve": {
+    "dilutedFieldMean": {
+      "burnFactor": 1,
+      "phosphorusBurn": 1,
+      "potassiumBurn": 1
+    },
+    "coveredCell": {
+      "burnFactor": 0.772634778012685,
+      "phosphorusBurn": 1,
+      "potassiumBurn": 1
+    },
+    "untouchedCell": {
+      "burnFactor": 1,
+      "phosphorusBurn": 1,
+      "potassiumBurn": 1
+    },
+    "note": "burnFactorsForSoil on the field mean hits the 1.4x trigger at 397.3 kg/ha; at 375.2 it returns 1 (no burn), while the covered cell burns at 0.77."
+  },
+  "coverageCappedRate": {
+    "rate2_fraction0p5": 1,
+    "rate2_fraction1": 2,
+    "rate2_undefined": 2
+  },
+  "partialPass": {
+    "workedFraction": 0.5,
+    "zoneN": {
+      "Z-01": 375.21,
+      "Z-02": 95
+    },
+    "loggedRate": 250,
+    "logWorkedFraction": 0.5
+  },
+  "fullPass": {
+    "zoneN": {
+      "Z-01": 655.43,
+      "Z-02": 95
+    },
+    "loggedRate": 500
+  }
+}

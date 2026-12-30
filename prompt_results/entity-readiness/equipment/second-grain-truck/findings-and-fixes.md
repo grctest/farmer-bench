@@ -1,132 +1,37 @@
-# Findings and fixes — The second grain truck (`grain_truck_second`)
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Every finding names the exact source authority to change and a paired positive/negative regression scenario. All findings are **source-verified** (arithmetic or wiring read from current `src/`); none is runtime-probed.
+Re-derived on **2026-12-29** from the current source tree for the
+`grain_truck_second` entity. All findings below are `source-verified` unless
+marked otherwise. No runtime probe was run.
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| TR2-USED-NAV | Medium | Open | Used purchase mints NAV at ~41% of cash paid |
-| TR2-OWNER-FREIGHT-FUEL | Medium | Open | Owner-operated haul pays contractor freight *and* own diesel |
-| TR2-QUEUE-IDLE-UNPOSTED | Medium | Open | Elevator queue idle disclosed but posted only on the sale path |
-| TR2-DIST-FUEL-BASIS | Low | Open | Distance fuel is a provisional one-way basis with no per-truck route |
-| TR2-PAYLOAD-WEIGHT-DEFAULT | Low | Open | 56 lb/bu corn default used for every truck's payload/GVW gate |
-| TR2-REPAIR-READINESS-DRIFT | Low | Open | Breakdown readiness driven by parts/peak, not condition <20 |
-| TR2-CALIBRATION-STAMP | Low | Open | Truck purchase does not prime the 365-day tyre calibration clock |
-| TR2-CATALOG-START-STATE | Low | Open | No catalog condition/hours/resale anchor for this ID |
+Severity scale: **Critical** = core-loop blocker / state corruption / harness
+crash / money mint; **High** = advertised capability dead, materially
+misleading, economically exploitable, or major compliance gap; **Medium** =
+partial mechanic, hidden state, or material agent friction; **Low** =
+localized schema/document/helper drift.
 
----
+| Id | Severity | Stage | Finding | Exact fix | Positive regression | Negative regression |
+|---|---|---|---|---|---|---|
+| SGT-F-01 | High | 5 / 11 | Elevator queue wait is quoted but not settled on the owned-truck `haul_load` path. `haul_load` computes `queueWaitHours`/`queueIdleCents` via `unifiedReceivingQueue` → `elevatorQueueCost`, then `applyHaulWorkOrder` never posts an idle cost or adds queue time. Only `settle_elevator` and `sell_spot` post `queue_idle`. Two owned trucks can therefore both deliver into the same buyer queue with no demurrage/delay, so the shared-queue bottleneck is advisory only. | In `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder`: compute `elevatorQueueCost`/`unifiedReceivingQueue` for `effectData.dest` at completion, post an `elevator_queue` debit (once-keyed by `haulReceiptLotId(order.id)`) and either add the wait hours to the order or to a per-truck delay seam; publish `queueWaitHours`/`queueIdleCents` on the order's result. Alternatively, make `haul_load` settle the queued portion in `src/farmbench/tools/registry/logistics.ts`. | Two truck loads to the same buyer after capacity is consumed produce a non-zero `queue_idle` ledger line and second load waits (unit test with an over-capacity queue). | A single load inside free receiving capacity produces zero queue-idle debit and no extra delay. |
+| SGT-F-02 | High | 9 / 11 | `hire_contractor` hauling is not a genuine fallback. `RECORDED_ONLY_CONTRACTOR_SERVICES` makes `hauling`/`trucking` bookings `effectKind: 'recorded_only'` (description says "move no grain"), and `haul_load` requires a serviceable owned truck (`NO_CAPABLE_EQUIPMENT` otherwise). With both owned trucks out of service the farm has no tool path to move grain. | In `src/farmbench/tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry`, implement a real contractor haul settlement (consume the lot, create a received elevator lot and handling/ticket) for `hauling`/`trucking`, or have `haul_load` accept a persisted contractor booking as a `machineId: CONTRACTOR` path through `haulComplianceVerdict` with contractor-owned capacity. | With both trucks `outOfService`, a contractor hauling booking moves bushels and mints one received lot/ticket. | Without a truck and without a contractor booking, `haul_load` still rejects `NO_CAPABLE_EQUIPMENT` and moves nothing. |
+| SGT-F-03 | High | 3 / 5 / 12 | Road-haul fuel burn uses the field-geometry distance instead of route distance. `src/farmbench/engine/machinery-system.ts#roadHaulBurnL` uses `chargedRoadKm(order)` (derived from `totalDistanceKm` set by `planOperation` from field width/length) whenever the work order exists; the destination-distance fallback `haulDistanceKmForDest` only fires when `order === undefined`. Fuel burns with the field's geometry, so the 0.35 L/km distance fuel is not tied to the actual elevator/buyer route and is unstable across fields. | In `src/farmbench/engine/machinery-system.ts#roadHaulBurnL`, for `haul`/`transport_machine` compute distance from `order.effectData.dest` via `haulDistanceKmForDest` (or stamp `totalDistanceKm` for haul orders in `src/farmbench/tools/registry-work-orders.ts` / `registry-work-order-activation.ts`). Keep `chargedRoadKm` only for field work. | A 500-bu `haul_load` to `elevator` burns `18 × 0.35 × 1 = 6.3 L` regardless of which field is referenced. | A 1,000-bu haul to `processor` burns `42 × 0.35 × 2 = 29.4 L` and differs from the 18 km elevator load. |
+| SGT-F-04 | Medium | 1 / 10 | Used acquisition books a materially lower NAV than its cash cost. `buy_machine` mints a used `grain_truck_second` at 2,362,500¢ with `condition: 58`, `engineHours: 2000`, `fullConditionValueCents: 4,500,000`, then sets `resaleValueCents = realisticResaleValueCents(...)` = **978,750¢** (condition 58, 40% hours wear, 10% age, 25% haircut). NAV machinery is the sum of `resaleValueCents`, so the purchase immediately writes NAV down by 1,383,750¢; an immediate sale nets ~934k¢ after 3% + 15,000¢. | In `src/farmbench/tools/registry/machinery.ts` (`buy_machine`) either (a) price the used acquisition at the engine resale basis, or (b) give used machines a `fullConditionValueCents`/condition combination that makes `realisticResaleValueCents` match the used price (e.g. `resaleValueCents = costCents` at mint, let wear move it later). | Buy used for 2,362,500¢ → `resaleValueCents` equals (or is within a bounded fraction of) the price, and buy-then-sell net loss is bounded by transaction friction only. | Buying used then immediately selling never recovers the purchase price (`net < cost`) and the NAV loss is disclosed in `buy_machine` result data. |
+| SGT-F-05 | Medium | 2 / 9 | Advertised capabilities `unload_grain` and `transport_machine` are not reachable as meaningful truck actions. The `unload_grain` tool requires `machine.grainTankCapacityBu`, which `grain_truck_second` does not have (`grain_tank_bu: null`), so it returns "machine has no grain tank"; no provider tool creates a `transport_machine` work order with a destination/effect. `EQUIPMENT_OPERATIONS` and the catalog therefore advertise dead capability for this unit. | In `src/farmbench/tools/registry/machinery-logistics.ts#unloadGrainToolEntry`, accept a truck unloading to a `bu` bin (or a receiving structure) with its own capacity gate; or add a public `transport_machine` action. If not intended, remove `unload_grain`/`transport_machine` from the truck rows in `src/farmbench/catalog/data/equipment.json` and from docs. | `unload_grain` on `grain_truck_second` moves a bushel lot from the truck into a bin and clears the tank; `transport_machine` has a provider-visible tool. | `unload_grain` on the truck stays refused with a specific reason, and the catalog no longer advertises the unused capability. |
+| SGT-F-06 | Medium | 4 | No per-unit trailer/load-securement configuration exists. `configure_machine` (`src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`) validates attachments/headers/factory options/tyre pressure but has no trailer id, hitch, axle or load-securement field on `MachineState`. The stage-4 prompt expectation ("records the trailer configuration per unit") is not implemented; there is also no "load securement" check. | Add `trailerConfiguration` (e.g. `trailerId`, `axles`, `ratedPayloadTons`, `loadSecured`) to `MachineState` and a `configure_machine` branch that stamps it per `machineId`, then consume it in `haulLoadGate`/`haulComplianceVerdict`. Or, if trailers are out of scope, record the omission in `lat.md` and drop the expectation. | Configured trailer on `M-SECOND` is persisted per machine; an over-rated trailer is refused with an actionable code. | Configuring `M-SECOND` does not mutate the first truck's configuration, and an unknown trailer id is rejected without state change. |
+| SGT-F-07 | Medium | 5 / 12 | Owned-truck hauling pays full commercial freight plus its own fuel. `haul_load` always posts `freightCostCents(distanceKm, truckLoads)` (185¢/km/load) regardless of whether a farm-owned truck is bound; the truck also burns 0.35 L/km from its tank. The second truck therefore earns no freight saving, only throughput; its capital payback depends entirely on avoiding otherwise-missed delivery windows. | In `src/farmbench/tools/registry/logistics.ts#haul_load` (and `scheduleHaulBooking`), price the freight line from the bound machine's ownership: owned machine = fuel/maintenance only (or a reduced driver cost), contractor = full freight; or explicitly document that 185¢/km is a non-machine transport/driver charge. | A haul bound to `grain_truck_second` posts a lower transport debit than a contractor haul of the same distance. | An unbound/contractor haul still posts the full commercial freight and refuses a farm-owned-truck discount. |
+| SGT-F-08 | Low | 6 | Breakdown downtime differs from the prompt's stated rule. The prompt says readiness in 2 days (5 if condition < 20). Source sets `conditionGain: 20` in the breakdown `machineRepairQuote`, so `repairDowntimeDays` base is 2 days plus a parts delay (0/5/2) with no condition-<20 clause. | In `src/farmbench/engine/machinery.ts#repairDowntimeDays`, either implement a condition-based penalty (e.g. `machine.condition < 20 ? 5 : 2`) or correct the prompt/docs to the live rule. | A broken truck at condition 15 has a longer `readyTick` than one at condition 60, if the rule is adopted. | The current formula (2 + parts delay) is pinned by a unit test so docs and source agree. |
+| SGT-F-09 | Low | 2 | `checkMachineConfigure` is not the operation gate the prompt describes; it is an attachment/header power/capability check. The truck's operation whitelist and payload/GVW/axle/CDL gates live in `machineCapabilityVerdict`, `haulLoadGate`, `haulComplianceVerdict` and `activateOperationWorkOrder`. Treating `checkMachineConfigure` as the binding gate is a documentation/architecture drift, not a runtime hole. | Update `lat.md/machinery-labor.md` and the prompt notes to name `machineCapabilityVerdict` + `haulComplianceVerdict` as the haul binding authorities; no code change required. | A `haul` order bound to a tractor is refused `NO_CAPABLE_EQUIPMENT` before `checkMachineConfigure` is reached. | A truck with no attachment still passes `checkMachineConfigure` and reaches the haul gates. |
+| SGT-F-10 | Low | 10 | Auction valuation curve is the current shared appraisal, not the prompt's "4%/yr to 0.4" description. `machineAgeYears`/`auctionRealisedGrossCents` route through `appraisalResaleCents` (wear up to 60% of hours/5000, aging 5%/yr capped at 40%, plus 25% haircut); `AUCTION_AGE_DEPRECIATION_PER_YEAR = 0.04` and `AUCTION_MIN_AGE_FACTOR = 0.4` are legacy exported constants with no hammer effect. | Update the prompt/`lat.md` to describe the live `appraisalResaleCents` authority, or remove the unused legacy constants so no second valuation path is implied. | Auction hammer for a high-hour truck is strictly below book at every noise draw (±10% band). | No code path reads `AUCTION_AGE_DEPRECIATION_PER_YEAR` to price a hammer (guard test). |
+| SGT-F-11 | Medium | 2 / 3 | Payload and GVW compliance use a flat 56 lb/bu for every crop (`DEFAULT_BUSHEL_WEIGHT_LB` in `freight.ts`, consumed by `haulLoadGate`, `haulComplianceVerdict`, `roadHaulBurnL` and `truckCapacityBu`). `publishedTestWeightBandForCrop` exists but is only used for grading, not load weight. Soybean/wheat/sorghum loads can therefore be under-weighed (e.g. 60 lb/bu soybeans: 892 bu = 53,520 lb, not the 50,000 lb the gate checks), so the payload and axle gates admit an overweight legal load. | In `src/farmbench/engine/crop-haul.ts#haulLoadGate` and `src/farmbench/engine/scheduler/index.ts#haulComplianceVerdict`, resolve the lot's crop and use `publishedTestWeightBandForCrop` (or the lot's `testWeight`) instead of `DEFAULT_BUSHEL_WEIGHT_LB`; thread the lot/crop weight into `haul_load` and activation. | A 60 lb/bu crop load is refused at 834 bu (50,000/60) rather than passing the 892 bu cap. | A 56 lb/bu corn load still passes up to 892 bu. |
 
-## TR2-USED-NAV — Used purchase mints NAV at ~41% of cash paid
+## Notes
 
-**Severity:** Medium · **Status:** Open
-
-**Claim.** `buy_machine` on a used `grain_truck_second` charges 2,362,500¢ but stamps `fullConditionValueCents = equipment.purchase_price_cents = 4,500,000¢` (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, lines 1162–1164). `realisticResaleValueCents` (`src/farmbench/engine/machinery.ts#realisticResaleValueCents`, 580–595) then stacks four discounts through `appraisalResaleCents` (`src/farmbench/engine/transaction-friction.ts#appraisalResaleCents`, 122–137): condition 0.58 → 2,610,000¢; wear min(.6, 2000/5000)=.40; age min(.4, 2×.05)=.10; haircut .25 → **978,750¢** NAV at acquisition, an instant ~1,383,750¢ (= 58% of cash) NAV loss. The used price already embeds the discount; applying the full new-price basis plus a second haircut double-discounts.
-
-**Fix.** `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, buy handler lines 1162–1196: for a used unit, stamp the full-condition basis from the *used* price and mint resale at the cash paid, letting subsequent `withRecomputedResale` apply condition/wear once. Concretely: set `fullConditionBasisCents = used ? (usedPrice as number) : costCents` and `resaleValueCents: used ? usedPrice : costCents` (with `lastServiceEngineHours` still 2000). Optionally add a `machineAgeYearsAt` acquisition-date stamp so a freshly bought used unit does not also take an age-year haircut on day 0.
-
-**Regression scenarios.**
-- Positive: buy a used second truck for 2,362,500¢ and immediately `sell_machine`; NAV at acquisition equals the cash paid within one posting, `get_machinery_status` shows `fullConditionValueCents` = the used price, and a new-vs-used comparison shows only the advertised 52.5% discount.
-- Negative: a used purchase followed by an immediate sale must not realize below the published condition/hours basis (978,750¢ in the *old* scheme is the failure), and the opening NAV delta must equal (sale proceeds − price paid) exactly once with no second haircut.
-
----
-
-## TR2-OWNER-FREIGHT-FUEL — Owner-operated haul pays contractor freight and own diesel
-
-**Severity:** Medium · **Status:** Open
-
-**Claim.** `src/farmbench/tools/registry/logistics.ts#haul_load` posts `freightCostCents(distanceKm, truckLoads)` as `marketing debit / cash credit` for **every** work order (lines 1088–1090, 1230–1246). In parallel, `src/farmbench/engine/machinery-system.ts#roadHaulBurnL` (792–827) burns the owner truck's own diesel (0.35 L/km) from its tank, debited through `fuelConsumptionPosting` (`machinery.ts#fuelConsumptionPosting`, 1345–1375). An owner using the second truck therefore pays a contractor freight rate *and* consumes/buys its own fuel for the same haul — the freight line is not ownership-aware. This makes the two-truck economic case look worse than the physical operation and double-counts the marginal cost.
-
-**Fix.** `src/farmbench/tools/registry/logistics.ts#haul_load` around lines 1230–1246: gate the freight posting on contractor/leased hauling (e.g. `boundMachine === undefined || boundMachine.leased === true`), and for an owner-operated machine rely on the distance-fuel posting only. Mirror the choice in the handler's returned data (`freightCents: 0` for owner hauls) so `get_elevator_matrix` ranking uses the same basis.
-
-**Regression scenarios.**
-- Positive: an owner-operated second truck hauling one 893 bu load to the elevator burns ~6.3 L of its own diesel and posts no `marketing` freight debit; cash moves only by the fuel/yard draw.
-- Negative: a contractor/leased `trucking` or unassigned haul still posts exactly one freight line and no own-tank fuel burn; the agent cannot avoid freight by falsely declaring ownership, and no call posts both legs for one order.
-
----
-
-## TR2-QUEUE-IDLE-UNPOSTED — Queue idle disclosed but posted only on the sale path
-
-**Severity:** Medium · **Status:** Open
-
-**Claim.** `haul_load` computes `queueIdleCents = receiving.idleCostCents` (logistics.ts 1102–1106) and returns it (1279–1280), and `get_elevator_matrix` exposes `queueIdleCostCents` (880–902). But the haul completion writer `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` (463–700) posts only the handling fee (`storage/cash`, 555–564). The idle debit exists solely in `settle_elevator` (`logistics.ts`, 1964–1985). Grain delivered into a bin/dryer rather than sold through the elevator therefore incurs no queue idle cost even though `queueWaitHours` was reported — the time cost is observable but not settled on that path.
-
-**Fix.** `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` (near 555–564): post a `marketing/cash` `Elevator queue idle` line using the idle cost derived from the same `unifiedReceivingQueue` basis used at booking, keyed by `haulReceiptLotId(order.id)` for idempotency; or, if idle should remain a sale-time cost, stop disclosing it as a haul-time `queueIdleCents` in `haul_load` and label it `settlementInput: false`.
-
-**Regression scenarios.**
-- Positive: two trucks hauling to the same buyer on a busy day each post one idle line and the sum equals the disclosed `queueIdleCostCents`; a second completion of the same order posts nothing more.
-- Negative: a load routed into a bin posts no idle debit *only if* it was never exposed as an incurred cost; otherwise the ledger must reconcile to the matrix readout, and no path can pay idle twice.
-
----
-
-## TR2-DIST-FUEL-BASIS — Distance fuel is a provisional one-way basis with no per-truck route
-
-**Severity:** Low · **Status:** Open
-
-**Claim.** `src/farmbench/engine/machinery-system.ts#roadHaulBurnL` (792–827) charges `distanceKm × 0.35 × loads`; distance comes from `chargedRoadKm(order)` (829–838, incremental) or `haulDistanceKmForDest(dest)` when no order. `src/farmbench/engine/crop-haul.ts#recordedHaulDistanceKmBasis` (353–365) and `logistics.ts#HAUL_DISTANCE_KM` (194–203) are fixed provisional one-way distances (18 km elevator, 28 co-op, 42 processor). There is no return leg and no route distinction between the first and second truck; two trucks double the fuel line exactly (correct), but the basis is provisional and undocumented to the agent as such. This is the prompt's "dist-fuel" caveat.
-
-**Fix.** `src/farmbench/engine/crop-haul.ts#recordedHaulDistanceKmBasis` / `src/farmbench/tools/registry/logistics.ts#HAUL_DISTANCE_KM`: expose the distance basis in `get_elevator_matrix` and status (`distanceKm`, round-trip flag), and if round-trip accounting is intended, double the charged km for owner hauls; otherwise publish `basis: 'one-way-provisional'` so the agent can reason about it.
-
-**Regression scenarios.**
-- Positive: two trucks on distinct 893 bu loads to the same elevator each burn 18 × 0.35 = 6.3 L; the matrix reports the same 18 km basis for both.
-- Negative: no haul may burn fuel for zero distance or negative km, and a destination absent from the table must fall back to the published 18 km rather than 0 or a caller-supplied `distanceKm`.
-
----
-
-## TR2-PAYLOAD-WEIGHT-DEFAULT — 56 lb/bu corn default used for every truck's payload/GVW gate
-
-**Severity:** Low · **Status:** Open
-
-**Claim.** `src/farmbench/engine/elevator.ts#DEFAULT_BUSHEL_WEIGHT_LB = 56` (line 40) feeds `truckCapacityBu` (81–88), `truckLoadsForBushels` (91–99), `src/farmbench/engine/crop-haul.ts#haulLoadGate` (387–455) and `src/farmbench/engine/scheduler/index.ts#haulComplianceVerdict` (424–495). `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop` (2669) is the exported per-crop test-weight authority but is not consulted. A 25-short-ton payload of soybeans (60 lb/bu) or a low-test-weight lot is therefore mis-stated (893 bu vs 833 bu), and the spring axle/GVW margins shift with it. This is the prompt's "payload-weight" caveat.
-
-**Fix.** `src/farmbench/engine/elevator.ts#truckCapacityBu` and `src/farmbench/engine/scheduler/index.ts#haulComplianceVerdict`: take an optional `bushelWeightLb` resolved from `publishedTestWeightBandForCrop(lot.productId)` (fall back to 56 only when no product is known) and thread it through `hauling`/`haulLoadGate` call sites.
-
-**Regression scenarios.**
-- Positive: a soybean lot's 25-short-ton haul is refused above 833 bu and accepted at 833 bu, with `payloadTons`/`bushelWeightLb` shown in the verdict.
-- Negative: an unknown-product lot still uses the published 56 lb/bu default; no caller-supplied `bushelWeightLb` can widen the payload beyond the catalog `payload_tons`.
-
----
-
-## TR2-REPAIR-READINESS-DRIFT — Breakdown readiness driven by parts/peak, not condition <20
-
-**Severity:** Low · **Status:** Open
-
-**Claim.** The prompt expects breakdown readiness of 2 days, or 5 if condition <20. `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (487–495) always calls `machineRepairQuote({conditionGain: 20, ...})`; `src/farmbench/engine/machinery.ts#repairDowntimeDays` (1011–1039) then uses `base = conditionGain <= 20 ? 2 : 4` plus `repairPartsDelayDays` 0 in stock / 5 at peak / 2 otherwise. The 5-day value is a *peak-season parts delay*, not a condition-based extension; a condition-5 truck and a condition-60 truck get the same base 2 days when parts are in stock.
-
-**Fix.** `src/farmbench/engine/machinery-system.ts#createMachinerySystem` breakdown block (487–495): derive `conditionGain` from the unit's deficit (e.g. `Math.min(100 - machine.condition, 20)`) and pass `peakSeason` separately, or add an explicit `readinessDays` authority in `machinery.ts#repairDowntimeDays` that returns 5 when `condition < 20` and 2 otherwise, before parts express/yard adjustments.
-
-**Regression scenarios.**
-- Positive: a truck that breaks at condition 15 is out of service for 5 days (in stock) while one at condition 60 is out for 2; only that truck's orders pause.
-- Negative: a truck at condition 20 gets 2 days; no breakdown can return 0 days and `readyTick` is always `currentTick + days*4`.
-
----
-
-## TR2-CALIBRATION-STAMP — Truck purchase does not prime the 365-day tyre calibration clock
-
-**Severity:** Low · **Status:** Open
-
-**Claim.** `src/farmbench/tools/registry/machinery.ts#deliveredCalibrationDays` (324–339) stamps only `plant→planter`, `spray→sprayer`, `harvest→combine`. A bought `grain_truck_second` has capabilities `haul`/`unload_grain`/`transport_machine`, so no `calibrationDays.tyres` is stamped at acquisition even though `src/farmbench/tools/registry/machinery-logistics.ts#calibrationKindsForMachine` admits `truck → ['tyres']` (95) and `CALIBRATION_INTERVAL_DAYS.tyres = 365` (`src/farmbench/engine/calibration.ts#`, 82). The agent must discover and call `calibrate_equipment` to start the clock.
-
-**Fix.** `src/farmbench/tools/registry/machinery.ts#deliveredCalibrationDays`: map `haul`/`transport_machine` (or `kind === 'truck'`) to the `tyres` stamp so a fresh truck starts with `calibrationDays = {tyres: ordinal}`; keep the factory-option path (`kitCalibrationDays`, 315–322) consistent.
-
-**Regression scenarios.**
-- Positive: a new second truck's status shows `calibrationDays.tyres` at the purchase ordinal and `calibrate_equipment {kind:'tyres'}` later resets it for another 365 days.
-- Negative: a sprayer kit bought for a truck still cannot stamp `sprayer` (capability mismatch fails closed), and an overdue tyre clock still raises the fuel/quality consequence at Night.
-
----
-
-## TR2-CATALOG-START-STATE — No catalog condition/hours/resale anchor for this ID
-
-**Severity:** Low · **Status:** Open
-
-**Claim.** The catalog machine row for `grain_truck_second` (`equipment.json`, 277–302) carries price/capability fields but no starting condition, engine hours or resale value; `StartingMachineSchema` (`src/farmbench/catalog/equipment.ts#StartingMachineSchema`, 155–163) applies only to `starting_fleet`, which omits this ID (1001–1062). Used mint values are hardcoded handler constants (`USED_MACHINE_CONDITION = 58`, 2000 h — `machinery.ts`, 654 and tools 1169–1171). Consequently `get_machinery_status#catalogResaleAnchorCents` (machinery.ts tools 809–812) is `null` for the second truck, so an agent cannot compare the purchase valuation to a published opening anchor for this entity.
-
-**Fix.** Either extend `MachineSchema` (`src/farmbench/catalog/equipment.ts#MachineSchema`, 88–152) with optional `starting_condition`/`starting_engine_hours`/`resale_value_cents` and read them in `buy_machine`, or add a non-fleet reference row for `grain_truck_second` in `equipment.json#starting_fleet` purely as a valuation anchor (not as an owned asset). Keep `starting_fleet` validation (`parseEquipmentCatalog`, 206–219) unchanged.
-
-**Regression scenarios.**
-- Positive: status for a bought second truck shows a non-null `catalogResaleAnchorCents` equal to the catalog row's published anchor; a used mint reads condition/hours from the row rather than constants.
-- Negative: adding a duplicate `starting_fleet` machine_id or an unknown id still fails catalog validation, and the first truck's opening anchor is unchanged.
-
----
-
-## Resolved / recast (not open)
-
-- **TR2-SHARED-BOTTLENECK (prior Medium)** — recast, not re-reported as open: current `logistics.ts#BUYER_RECEIVING_CAPACITY_BU` (120–126) and `#remainingReceivingBu` (151–166) give each buyer its own band, so a second truck can target a different receiver with free capacity. A real same-destination cap (per-buyer bu/day shared with NPC bookings, enforced at `schedule_delivery`, 1346–1379) remains and is disclosed; it is a documented economic constraint, not a wiring defect. See `verification.md#Resolved since prior audit`.
+- Findings SGT-F-01, SGT-F-03 and SGT-F-07 need fixed-seed dispatcher probes to quantify
+  the realised effect; the code paths are unambiguous from source.
+- The committed acceptance test `tests/unit/entity-readiness/equipment-second-grain-truck.test.ts`
+  covers F-SGT-01..08 (haul once-only, distance fuel fallback, receiving capacity, load gate,
+  CDL distance, 500 km deadline, sell_spot binding, factory-option schema). It does **not**
+  cover SGT-F-01's queue settlement or SGT-F-03's field-vs-route distance; adding those
+  regressions is the recommended next step.
+- No Critical finding (no core-loop blocker, state corruption, harness crash or money mint)
+  was identified in source.

@@ -1,50 +1,83 @@
 # Stage 2 — Skill gating
 
-**Question (prompt §3.2):** Trace state-derived operator skill, stockperson specialty, livestock-safety certification, and under-skilled rejection recovery.
-
-**Stage verdict: Fully functional**, with one Low fringe defect (an unavailable or terminated worker still satisfies the qualification gate). Dispatcher behavior not runtime-probed.
-
-## Gate assessment
-
-| Gate | Verdict | Note |
-|---|---|---|
-| Exposed | Pass | `manage_workforce` (hire/specialty/certify), `train_worker`, `hire_worker` are all registered, provider-visible, phase `M/A/E`. |
-| Reachable | Pass | No hidden prerequisites: `manage_workforce` has no `available` predicate; `train_worker` needs an employed worker; `hire_worker` has a catalog pricing path. |
-| Executed | Pass (static) | `routineProcedureHusbandry` calls `routineOperatorSkill` then `applyRoutineProcedure`; rejections return real codes and enabling tools. |
-| Effective | Pass | Skill gates at `minSkill`; invasive `dehorn`/`castrate` additionally require certification or `stockperson` specialty. |
-| Observable & recoverable | Pass | `SKILL_TOO_LOW` → `enablingTool: 'train_worker'`; `OPERATOR_NOT_QUALIFIED` → `enablingTool: 'manage_workforce'`. Both are registered tools. `readiness` observation publishes each hand's role/skill/certifications. |
-| Settled & durable | Pass | `train_worker` skill increment and `attemptCertification` pass/`workerSeams` persist on state. |
-| Repeatable & economical | Pass | Rejections are non-destructive (state unchanged); training has a cost and skill cap; certification has seeded pass and retry cooldown. |
-
-## Complete trace
-
-- **Public tool / action / schema**
-  - `manage_livestock` action `dehorn|castrate|tag_id|hoof_trim|dental|pen_cleaning`. Registered exactly once at `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` order 81, name `manage_livestock`, domain `livestock`, action `manage`, phase `M/A/E`. `available: (state) => state.livestock.length > 0`, `prerequisite: 'livestock'`. Generated schema: `action` is a free-form `{type:'string'}` (`input-schema-fallbacks.ts#toolArgSchema L1846`); `operator_id` mirrors to `operatorId` via `TOOL_ARG_ALIASES` (`registry-types.ts:281`); caller `skill` is filtered from the provider schema (`fallbackArgKeysFor` L1417) and echoed in `ignoredArgs` by the handler (L1424). **source-verified**
-  - `manage_workforce` — `src/farmbench/tools/registry/workforce.ts#workforceToolEntries` order 98.1, name `manage_workforce`, domain `labor`, action `manage_workforce`, phase `M/A/E`; cases `hire`, `specialty`, `certify`, `status` (L53-283). **source-verified**
-  - `train_worker` — `src/farmbench/tools/registry/labor-training.ts#laborTrainingToolEntries` order 95, phase `M/A/E`; description states `$125 cost and +0.1 skill (cap 2.0)` and that certification requires `manage_workforce action=certify`; registered and used as the `SKILL_TOO_LOW` enabling tool. **source-verified**
-- **Handler / engine mutation**
-  - `registry-livestock-husbandry.ts#routineProcedureHusbandry (L1382-1466)`: `operatorId = stringArgAny(input,'operatorId','operator_id')` (L1422); `skill = routineOperatorSkill(state, operatorId)` (L1423); caller `skill` ignored (L1424).
-  - `engine/routine-husbandry.ts#routineOperatorSkill (L132-142)`: owner/empty → `OWNER_ROUTINE_SKILL = 1` (L125); otherwise `state.labour.workers.find(id).skill ?? 0`. **Never reads caller input.** **source-verified**
-  - `engine/routine-husbandry.ts#routineProcedureQualified (L171-187)`: owner/empty → true; hired worker must exist and carry either `livestock_safety` in `worker.certifications` OR `state.workerSeams[].specialty === 'stockperson'`. Applied only to `dehorn`/`castrate` at `applyRoutineProcedure` L246-251. **source-verified**
-  - `engine/workforce.ts#WORKER_SPECIALTIES (L39-48)` includes `stockperson: {label:'Stock handling and health', minSkill:0.5}`; `ROUTINE_HUSBANDRY_SPECIALTY='stockperson'`, `ROUTINE_SAFETY_CERTIFICATION='livestock_safety'` (`routine-husbandry.ts:128-129`). **source-verified**
-  - `engine/workforce.ts#setWorkerSpecialty (L991-1011)` checks employment and the specialty's skill floor; `attemptCertification (L1032-…)` charges a seeded exam on `labour.cert`, grants the certificate on pass, and enforces `CERT_RETRY_COOLDOWN`. **source-verified**
-- **Dispatch validation / normalization** — `runner/dispatcher.ts#invokeToolCore (L1084,1361-1362)` applies `normalizeToolArgKeys` then `validateToolArgs` before `tool.invoke`; `registry-types.ts#normalizeToolArgKeys (L354-…)` copies `operator_id` → `operatorId` without deleting the snake key. **source-verified**
-- **Observations / alerts** — `lat.md/tools.md#Observations` documents a `readiness` view with each hand's role, skill, fatigue and certifications; rejection codes `SKILL_TOO_LOW`/`OPERATOR_NOT_QUALIFIED` carry enabling tools at `registry-livestock-husbandry.ts:1441-1445`. **source-verified**
-- **Ledger settlement** — the enabling actions themselves settle cash: `train_worker` debits training cost; `attemptCertification` posts exam fee via ledger; the procedure posts its own cost (see stage 3). **source-verified**
-- **Scheduler / Night** — no scheduler path for skill changes; `train_worker` and `certify` are synchronous mutations, which is appropriate for individual paid actions. **source-verified**
+Question: are operator skill, stockperson specialty, livestock-safety
+certification and under-skilled rejection recovery state-derived and reachable?
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol / line | Result |
+| Gate | Result | Evidence class | Where |
 |---|---|---|---|
-| Skill is state-derived; caller `skill` ignored | source-verified | `routine-husbandry.ts:132-142`; `registry-livestock-husbandry.ts:1422-1424`; `input-schema-fallbacks.ts:1417` | Confirmed (RP-01 sub-item resolved) |
-| `stockperson` specialty satisfies invasive gate | source-verified | `routine-husbandry.ts:171-187`; `workforce.ts:39-48,991-1011` | Confirmed |
-| `livestock_safety` cert satisfies invasive gate | source-verified | `routine-husbandry.ts:181-182`; `workforce.ts:1020-1022,1032-…` | Confirmed |
-| Rejection names real enabling tools | source-verified | `registry-livestock-husbandry.ts:1441-1445`; `labor-training.ts:26`; `workforce.ts:37` | Confirmed |
-| Owner path exempt from skill/qualification | source-verified | `routine-husbandry.ts:125,136,155,176` | Confirmed (by design) |
-| Hired qualification ignores availability/employment | source-verified | `routine-husbandry.ts:171-187` vs `151-169` (`stockOperatorQualified` checks `workerAvailable`) | Confirmed → RP-NEW-02 |
+| Exposed | yes | `source-verified` | `manage_livestock`, `manage_workforce`, `train_worker`, `hire_worker` registered and provider-visible |
+| Reachable | yes | `source-verified` | Open farm has owner (skill 1) and can hire ($50) or buy a herd |
+| Executed | yes (source) | `source-verified` | `routineOperatorSkill` reads state; handler ignores caller `skill` |
+| Effective | yes | `source-verified` | Low-skill and unqualified gates refuse before any cash moves |
+| Observable/recoverable | partial | `source-verified` | `SKILL_TOO_LOW` names `train_worker`; `OPERATOR_NOT_QUALIFIED` names `manage_workforce`; availability gap RP-06 |
+| Durable | yes | `source-verified` | Skill/cert/specialty persist on worker seam |
 
-## Relevant findings
+## Trace
 
-- RP-NEW-02 (Low) — qualification gate omits `workerAvailable`/employment check.
-- RP-01 (resolved, historical) — caller-`skill` filtering and `SKILL_TOO_LOW` enabling tool confirmed fixed; see `findings-and-fixes.md`.
+- State-derived skill
+  - `routineOperatorSkill(state, operatorId)`
+    (`src/farmbench/engine/routine-husbandry.ts#routineOperatorSkill`) returns
+    `OWNER_ROUTINE_SKILL` (`1`) for an empty id or `ORG_OWNER_ID`; otherwise the
+    matched `WorkerState.skill` from `state.labour.workers`; unknown id → `0`.
+  - The handler calls it at
+    `src/farmbench/tools/livestock/registry-livestock-husbandry.ts`
+    (`routineProcedureHusbandry`, line 1451) and passes the result to
+    `applyRoutineProcedure`, which compares it against
+    `ROUTINE_PROCEDURES[action].minSkill` (thresholds: `tag_id` 0.3, `castrate`
+    0.5, `dehorn` 0.6, `hoof_trim` 0.6, `dental` 0.7, `pen_cleaning` 0.3). Below
+    the floor it returns `SKILL_TOO_LOW` before posting anything.
+  - Caller-supplied `skill` is not honoured: `fallbackArgKeysFor` filters `skill`
+    out for `manage_livestock` (`src/farmbench/tools/input-schema-fallbacks.ts`),
+    and the handler echoes any surviving `skill` in `ignoredArgs`.
+  - Evidence: `source-verified`; committed coverage
+    `tests/unit/w1-routine-skill.test.ts` — `committed-artifact`.
+- Stockperson specialty and livestock-safety certification
+  - `WORKER_SPECIALTIES.stockperson = { minSkill: 0.5 }`
+    (`src/farmbench/engine/workforce.ts#WORKER_SPECIALTIES`).
+  - `ROUTINE_HUSBANDRY_SPECIALTY = 'stockperson'`,
+    `ROUTINE_SAFETY_CERTIFICATION = 'livestock_safety'`
+    (`src/farmbench/engine/routine-husbandry.ts`).
+  - `routineProcedureQualified(state, operatorId)` (private, line 158) exempts
+    the owner/empty operator and otherwise requires either the
+    `livestock_safety` certification or a worker seam with
+    `specialty === 'stockperson'`. `applyRoutineProcedure` enforces it for
+    `dehorn` and `castrate` only (`OPERATOR_NOT_QUALIFIED`).
+  - `stockOperatorQualified` (public, line 138) is the stricter shared gate used
+    by `manage_herd_work` and species chores: it additionally requires
+    `workerAvailable(worker, worker.shiftHours)`.
+  - `setWorkerSpecialty` (`src/farmbench/engine/workforce.ts`) refuses a
+    specialty below its `minSkill` floor (`SKILL_TOO_LOW`).
+  - `attemptCertification` (`src/farmbench/engine/workforce.ts#attemptCertification`)
+    charges `CERT_EXAM_COST_CENTS = 6_000`, seeds a pass on the `labour.cert`
+    stream with `CERT_EXAM_BASE_PASS_PROB = 0.7 * min(1, skill/0.5)`, grants the
+    certificate and `+0.1` skill on pass, and stamps a 7-day retry cooldown on
+    failure (`CERT_RETRY_COOLDOWN_DAYS = 7`, `MAX_CERT_ATTEMPTS = 12`).
+  - `train_worker` (`src/farmbench/tools/registry/labor-training.ts`) charges
+    `TRAINING_COST_CENTS = 12_500` for `+0.1` skill (cap 2.0). Passing a
+    `certification` argument routes to `attemptCertification`.
+  - Evidence: `source-verified`.
+- Rejection recovery
+  - `routineProcedureHusbandry` attaches `enablingTool: 'train_worker'` on
+    `SKILL_TOO_LOW` and `enablingTool: 'manage_workforce'` on
+    `OPERATOR_NOT_QUALIFIED` (lines 1471-1473). Both tools exist, and
+    `manage_workforce` exposes `specialty`, `certify` and `hire`
+    (`src/farmbench/tools/registry/workforce.ts#workforceToolEntries`).
+  - The chain works: hire (skill ≥ 0.5) → `manage_workforce action=specialty
+    specialty=stockperson`, or `train_worker` to raise skill, or
+    `manage_workforce action=certify certification=livestock_safety`.
+  - Evidence: `source-verified`.
+- Defect — availability not checked (RP-06)
+  - `routineOperatorSkill` and `routineProcedureQualified` read the worker
+    record without checking `employed` or `workerAvailable`, so a fired,
+    injured, ill, rested-out or time-off hand with stored skill/certificate can
+    still be named as operator. `routineProcedureQualified` does not call
+    `workerAvailable`, unlike `stockOperatorQualified`.
+  - Evidence: `source-verified`.
+
+## Outcome
+
+Skill gating is **live and state-derived**; the rejection path names real
+enabling tools. The gate is incomplete on operator availability (RP-06, Low).
+

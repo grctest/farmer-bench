@@ -1,0 +1,81 @@
+{
+  "seed": "1",
+  "routedNotice": [
+    {
+      "code": "YARD_RUNOFF_TO_DITCH",
+      "message": "Yard runoff routed to ditch on F-001; contain the yard",
+      "inlineEnablingTool": null,
+      "mappedEnablingTool": "contain_spill"
+    }
+  ],
+  "persistedContaminationRisk": false,
+  "spillRecordsAfterRouting": [],
+  "complianceViolationsAfterRouting": [],
+  "standingBefore": [
+    50,
+    50,
+    50,
+    50,
+    50,
+    50,
+    50
+  ],
+  "standingAfter": [
+    50,
+    50,
+    50,
+    50,
+    50,
+    50,
+    50
+  ],
+  "navDeltaCents": 0,
+  "complaintRecordsAfterNightConsumer": [],
+  "runoffComplaintCount": 0,
+  "standingAfterComplaintConsumer": [
+    50,
+    50,
+    50,
+    50,
+    50,
+    50,
+    50
+  ],
+  "containSpillWithNoticeId": {
+    "code": "NOT_FOUND",
+    "data": {
+      "spillId": "NOTICE-YARD-RUNOFF-F-001-0-151",
+      "rawCode": "UNKNOWN_ID"
+    }
+  },
+  "containSpillWithDitchId": {
+    "code": "NOT_FOUND",
+    "data": {
+      "spillId": "YARD-DITCH",
+      "rawCode": "UNKNOWN_ID"
+    }
+  },
+  "observationYardNotice": [
+    {
+      "id": "NOTICE-YARD-RUNOFF-F-001-0-151",
+      "code": "YARD_RUNOFF_TO_DITCH",
+      "message": "Yard runoff routed to ditch on F-001; contain the yard",
+      "day": 151,
+      "yearIndex": 0,
+      "phase": "night",
+      "date": {
+        "yearIndex": 0,
+        "runDay": 151,
+        "month": 7,
+        "calendarDay": 29,
+        "iso": "2026-07-29",
+        "weekday": "Thursday",
+        "season": "summer",
+        "phase": "night",
+        "daylightHours": 14.4
+      },
+      "enablingTool": "contain_spill"
+    }
+  ],
+  "observationFieldsWithYardAlert": []
+}

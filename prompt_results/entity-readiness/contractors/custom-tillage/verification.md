@@ -1,62 +1,142 @@
-# Verification and method
+# Verification
 
-## Scope
+Static re-verification on 2026-12-28 against the current `src/farmbench` and
+`lat.md` tree. No runtime dispatcher probe was executed (no operator
+authorization), and no `bun test`/full-check/live-provider run was performed.
 
-Audit of the single hireable service `till` ("Custom tillage") in FarmBench: service identity and discovery, the seeded pool and seasonal share, the rate curve and reputation factor, booking/lead time, the real field effect, no-till and trafficability gates, cancellation/penalty, settlement/NAV, standing, observation, and repeatability. Other contractor services, machines, herds and whole-farm strategy are out of scope except where the till hire directly depends on them.
+## Evidence context
 
-## Fixed evidence context
+- **Seed:** `contractors-custom-tillage` (reference seed for the audit; formulas are seed-independent).
+- **Ruleset:** `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`).
+- **Difficulty:** `standard`.
+- **Opening scenario:** `buildStartingState(catalog)` (`src/farmbench/engine/scenario.ts`).
+- **Horizon:** 365 days / 1460 ticks.
+- **Evidence classes:** every claim in the stage documents is `source-verified`
+  unless explicitly marked otherwise. There are no `runtime-probed` claims and no
+  `committed-artifact`/`historical` claims relied on for current status.
+- **Runtime status:** not re-probed. The runtime contract is inferred from source
+  and from the committed tests that pin the same behaviour; committed artifacts
+  are not treated as proof today's dispatcher succeeds.
 
-| Item | Value |
-|---|---|
-| Seed | `farmbench-audit-till-07` (recorded; no seeded draw evaluated) |
-| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts` L233) |
-| Opening scenario | `buildStartingState` default: one leased 40-acre field `F-001` (`home_place_40`), $100,000 cash, starting fleet, opening phase `morning` (`initialClock`) |
-| Horizon | 365 days / 4 phases (1,460 ticks) |
-| Working tree | Dirty at audit time (`git status` shows modified/deleted docs and other files); the audit reads the checked-out source, not `HEAD` |
+## Source symbol anchors
 
-## Evidence classes
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/farmbench` |
+|---|---|---|---|---|
+| `engine/contractor-capacity.ts#ContractorService` | yes | yes | yes | 41 |
+| `engine/contractor-capacity.ts#BASE_RATE_CENTS` | yes | yes | yes | 6 |
+| `engine/contractor-capacity.ts#PEAK_WEEK` | yes | yes | yes | 14 |
+| `engine/contractor-capacity.ts#SEASON_SPREAD_WEEKS` | yes | yes | yes | 2 |
+| `engine/contractor-capacity.ts#BASE_POOL_CREW_DAYS` | yes | yes | yes | 7 |
+| `engine/contractor-capacity.ts#contractorPoolCrewDays` | yes | yes | yes | 6 |
+| `engine/contractor-capacity.ts#contractorBookedShare` | yes | yes | yes | 5 |
+| `engine/commercial-helpers.ts#contractorRate` | yes | yes | yes | 10 |
+| `engine/contractor-capacity.ts#CONTRACTOR_RATE_CEILING_MULTIPLE` | yes | yes | yes | 4 |
+| `engine/contractor-capacity.ts#contractorQuotedRateCents` | yes | yes | yes | 23 |
+| `engine/contractor-capacity.ts#bookContractor` | yes | yes | yes | 10 |
+| `engine/contractor-capacity.ts#nextWeekWithCapacity` | yes | yes | yes | 9 |
+| `engine/contractor-capacity.ts#nextWeekWithCapacityFor` | yes | yes | yes | 12 |
+| `engine/contractor-capacity.ts#contractorAvailableCrewDays` | yes | yes | yes | 15 |
+| `engine/contractor-capacity.ts#CONTRACTOR_CANCELLATION_PCT` | yes | yes | yes | 13 |
+| `engine/contractor-capacity.ts#cancellationPenaltyCents` | yes | yes | yes | 7 |
+| `engine/contractor-capacity.ts#reputationAdjustedContractorCapacityPct` | yes | yes | yes | 2 |
+| `tools/registry/machinery.ts#CONTRACTOR_SERVICES` | yes | yes | no (module-private) | 2 |
+| `tools/registry/machinery.ts#hireContractorToolEntry` | yes | yes | yes | 5 |
+| `tools/registry/machinery.ts#getContractorMarketToolEntry` | yes | yes | yes | 2 |
+| `tools/registry.ts#exportToolSchemas` | yes | yes | yes | 13 |
+| `engine/tick.ts#runTick` | yes | yes | yes | 9 |
+| `engine/observe.ts#buildObservation` | yes | yes | yes | 17 |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 517 |
+| `engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 27 |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 29 |
+| `engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` | yes | yes | yes | 2 |
+| `engine/work-windows.ts#workWindowOperationForOrder` | yes | yes | yes | 2 |
+| `engine/coop-system.ts#settleDueContractorBookings` | yes | yes | yes | 3 |
+| `engine/coop-system.ts#contractorBookingFieldEffect` | yes | yes | no (module-private) | 3 |
 
-- **source-verified** — read directly from the current working-tree source in this audit.
-- **committed-artifact** — committed tests/docs; dated evidence, not runtime proof.
-- **runtime-probed** — **none**: no operator authorization, no dispatcher probe, no model provider, no tests or check chain.
-- **historical** — prior reports, CHANGELOG entries and the prompt's implementation notes.
+## Source files cited
 
-## What was read
+- `src/farmbench/engine/commercial-helpers.ts` — present
+- `src/farmbench/engine/consultation.ts` — present
+- `src/farmbench/engine/contractor-capacity.ts` — present
+- `src/farmbench/engine/contractor-terms.ts` — present
+- `src/farmbench/engine/coop-system.ts` — present
+- `src/farmbench/engine/crop-interventions.ts` — present
+- `src/farmbench/engine/crop-operations.ts` — present
+- `src/farmbench/engine/labor-system.ts` — present
+- `src/farmbench/engine/ledger.ts` — present
+- `src/farmbench/engine/machinery.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/observe-alerts.ts` — present
+- `src/farmbench/engine/observe-views.ts` — present
+- `src/farmbench/engine/reputation.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/soil.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/state/invariants-extra.ts` — present
+- `src/farmbench/engine/tick.ts` — present
+- `src/farmbench/engine/tillage-policy.ts` — present
+- `src/farmbench/engine/work-windows.ts` — present
+- `src/farmbench/tools/registry.ts` — present
+- `src/farmbench/tools/registry/machinery.ts` — present
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts` — present
+- `src/farmbench/tools/registry/foundation.ts` — present
+- `src/farmbench/tools/registry/advanced-systems.ts` — present
+- `src/farmbench/tools/registry-work-orders.ts` — present
+- `src/farmbench/tools/work-window-gates.ts` — present
 
-**In full (source):** `src/farmbench/engine/contractor-capacity.ts`; `src/farmbench/tools/registry/machinery/hire-contractor.ts`; `src/farmbench/engine/commercial-helpers.ts` (rate section); `src/farmbench/engine/tillage-policy.ts`.
+## lat.md references read
 
-**In full or substantial sections (docs):** `lat.md/machinery-labor.md` (Contractor capacity and neighbouring sections); `lat.md/scheduler.md` (Contractor service contracts, capacity); `lat.md/crops.md` (Tillage strategy); `lat.md/weather.md` (work windows and trafficability); `lat.md/finance-night.md` (Night contractor settlement); `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` (machinery/contractor references); `lat.md/enterprise-economics.md` (contractor references); `lat.md/engine-support.md` (rate curve); `lat.md/scoring.md` (buyer standing reference); `README.md`; `CHANGELOG.md` (contractor entries).
+`lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`,
+`lat.md/lat.md`, `lat.md/machinery-labor.md`, `lat.md/scheduler.md`,
+`lat.md/simulation.md`, `lat.md/crops.md`, `lat.md/crop-operations.md`,
+`lat.md/land-water.md`, `lat.md/weather.md`, `lat.md/events-markets.md`,
+`lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/tool-domains.md`,
+`lat.md/state-model.md`, `lat.md/invariants.md`, `lat.md/scoring.md`,
+`lat.md/error-model.md`, plus root `README.md` and `CHANGELOG.md`.
 
-**Targeted reads (source):** `src/farmbench/tools/registry/machinery.ts`; `src/farmbench/tools/registry/foundation.ts`; `src/farmbench/tools/registry/advanced-systems.ts`; `src/farmbench/tools/registry/markets.ts`; `src/farmbench/tools/registry/water-operations.ts`; `src/farmbench/tools/registry-work-orders.ts`; `src/farmbench/tools/registry/field-work.ts`; `src/farmbench/tools/registry.ts`; `src/farmbench/tools/tool-codes.ts`; `src/farmbench/tools/input-schema-fallbacks.ts`; `src/farmbench/runner/dispatcher.ts`; `src/farmbench/engine/coop-system.ts`; `src/farmbench/engine/labor-system.ts`; `src/farmbench/engine/crop-operations.ts`; `src/farmbench/engine/crop-interventions.ts`; `src/farmbench/engine/soil.ts`; `src/farmbench/engine/work-windows.ts`; `src/farmbench/engine/reputation.ts`; `src/farmbench/engine/scoring.ts`; `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/state/invariants-extra.ts`; `src/farmbench/engine/state/record-state.ts`; `src/farmbench/engine/state/foundation-seams.ts`; `src/farmbench/engine/observe.ts`; `src/farmbench/engine/observe-views.ts`; `src/farmbench/engine/observe-alerts.ts`; `src/farmbench/engine/competitor-arena.ts`; `src/farmbench/engine/scenario.ts`; `src/farmbench/engine/clock.ts`; `src/farmbench/engine/tick.ts`; `src/farmbench/engine/labour-management.ts`; `src/farmbench/engine/finance/obligations-night.ts`; `src/farmbench/engine/custom-job-market.ts` (adjacent shared-helper caller).
+All resolved. `lat.md/machinery-labor.md` currently states `PEAK_WEEK` for `till`
+is `5`, matching `contractor-capacity.ts#PEAK_WEEK.till = 5`.
 
-**Committed artifacts consulted, not run:** `tests/contractor-quote.test.ts`, `tests/contractor-hire-recorded-only.test.ts`, and the contractor test list (`tests/unit/engine/contractor-forfeiture.test.ts`, `tests/unit/contractfixes-contractors.test.ts`, etc.).
+## Source-derived arithmetic checks
 
-## What was not done
+These are arithmetic derivations from source constants, not runtime claims.
 
-- No `bun test`, no full check chain, no linter, no typecheck command.
-- No live model provider.
-- No public-dispatcher probe (no operator authorization), so no runtime behaviour was observed.
-- No source, tests, catalogs, configuration or `lat.md/` were modified. Only files under `prompt_results/entity-readiness/contractors/custom-tillage/` were written.
-
-## Prompt-versus-source reconciliation
-
-| Prompt phrase | Source reality | Status |
+| Check | Derivation | Result |
 |---|---|---|
-| "9-week-ahead booking scan" | 8-week horizon: `weekCount = 8`; `startWeek > currentWeek + 7` refused; `nextWeekWithCapacityFor` scans at most 8 quotes | Discrepancy in the prompt, not the code; documented as an 8-week horizon |
-| "quote `ceil(rateCents/10)` per acre" | `contractorRate` returns `Math.ceil(rate / 10) * 10`, i.e. whole-dime rounding, then caps at 2.5× base | Prompt wording is a shorthand; code is dime rounding |
-| "peak week 5" | `PEAK_WEEK.till = 5` | Matches source; `lat.md/machinery-labor.md` L85 still says 6 (CT-13) |
-| "30 base crew-days × 0.85–1.15" | `BASE_POOL_CREW_DAYS.till = 30`, `0.85 + 0.3 × draw` | Matches |
-| "2500¢/acre base × (1 + 1.5 × bookedShare²) capped at 6250" | `contractorRate` + `CONTRACTOR_RATE_CEILING_MULTIPLE = 2.5` | Matches |
-| "reputation factor 0.8 + standing/250" | `contractorAllocationFactor` | Matches, but applied to price too (CT-06) |
-| "25% cancellation penalty" | `CONTRACTOR_CANCELLATION_PCT = 0.25` | Matches |
+| Base rate | `BASE_RATE_CENTS.till` | 2500¢/acre |
+| Rate at 100% remaining | `2500 × (1 + 1.5×0²)` | 2500¢/acre |
+| Rate at 50% remaining | `2500 × (1 + 1.5×0.5²)` = 3437.5 → ceil/10×10 | 3440¢/acre |
+| Rate at 80% booked | `2500 × (1 + 1.5×0.8²)` = 4900 | 4900¢/acre |
+| Rate ceiling | `2500 × 2.5` | 6250¢/acre |
+| Crew days (100 ac) | `max(1, ceil(100/10))` | 10 crew-days |
+| Weekly pool band | `round(30 × [0.85, 1.15])` | 26–35 crew-days |
+| Peak week | `PEAK_WEEK.till` | 5 (spread 3) |
+| Cancellation | `round(locked × 0.25)` | 25% |
+| Standing factor | `0.8 + score/250` | 0→0.8, 50→1.0, 100→1.2 |
+| Horizon | `absoluteWeek <= currentAbsoluteWeek + 7` | current + 7 weeks (8 quoted) |
 
-## Limitations
+No source-level impossibility was derived. The only "missing productivity" path
+is F-02 (prepared-seedbed establishment credit is not stamped by contractor till).
 
-- A source-only audit can prove an impossibility or a missing consumer, but cannot prove a dispatcher path succeeds at runtime.
-- The working tree is dirty; findings describe the checked-out files as of 2026-12-18.
-- The opening scenario has one field and integer acreage; partial-acre or multi-field behaviour was reasoned from source, not exercised.
-- `custom-job-market.ts#customJobFieldEffect` (the reverse direction, the farm doing custom work for neighbours) shares `bookContractor` and `contractorBookingWorkOrder`; it hard-codes `seed: 'farmbench'` and also does not persist a pool drawdown. It is out of this entity's scope but is a regression surface for any CT-01/CT-02 fix.
+## What was verified vs not verified
 
-## Result summary
+**Source-verified:** service registration/schema/availability; quote math and
+constants; seeded pool and demand curve; capacity gating and offer handling;
+booking field/window validation and persistence; the real `applyFieldOperationCompletion`
+till effect for immediate and booked paths; no-till/strip-till refusal at hire and
+settlement; trafficability refusal/deferral; cancellation penalty/standing;
+settlement once-only logic; ledger/NAV wiring; scheduled-item invariants;
+observation surfaces and alerts.
 
-Overall **Partially functional**; technical support **Partially functional**; economic result **Not verifiable**. Findings: 0 Critical, 2 High, 7 Medium, 12 Low (see [findings-and-fixes.md](findings-and-fixes.md)).
+**Not verified (not claimed):** runtime dispatcher execution of `hire_contractor`
+or `get_contractor_market`; a fixed-seed 365-day season outcome; economic
+profitability; UI rendering; any behaviour that depends on a live model provider.
+The committed unit tests named in the prompt context
+(`tests/unit/entity-readiness/contractors-custom-tillage.test.ts`,
+`tests/contractor-quote.test.ts`) pin many of these behaviours, but were not run
+and are not proof that today's source still succeeds.
+
+## Blockers
+
+None. Source and docs were sufficient to classify the service and produce the
+deliverables. The audit was intentionally source-only.

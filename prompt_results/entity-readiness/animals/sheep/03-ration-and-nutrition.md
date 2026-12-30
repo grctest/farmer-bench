@@ -1,48 +1,48 @@
-# Stage 03 — Ration and nutrition (good and bad)
+# Stage 03 — Ration and nutrition: good and bad (the copper trap)
 
-**Verdict: partially functional.** The sheep ration card, the copper trap, the 28-day withdrawal and the vet charge are real. One state hole lets the nightly copper dose repeat from the same mineral reserve (SHEEP-08).
+Evidence class: `source-verified` (2026-12-28). Verdict: **Fully functional (source)**.
 
-Context: seed `farmbench`, ruleset `realism_v1`, detail `individual`, opening `standard`, horizon 365 days. No runtime probe.
+## What is expected
+
+Sheep consume hay (2 kg/head/day) and 5 L water/head/day. Silage and sheep-mineral are substitutes. Cattle `mineral-mix` is forbidden: 160 mg Cu/kg, >50 mg/head is toxic, up to 20% mortality, 28-day withdrawal, vet 5,000 + 750/head.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Sheep ration is `hay + sheep-mineral`, substitutes `silage`, forbidden `mineral-mix` | source-verified | `src/farmbench/engine/livestock-ration.ts:73-78` |
-| `evaluateRation` returns `FORBIDDEN_COMPONENT` and a 0.5 output multiplier when a forbidden SKU is fed | source-verified | `livestock-ration.ts:195-294` |
-| Cattle `mineral-mix` carries 160 mg Cu/kg; `sheep-mineral` carries 0 | source-verified | `livestock-ration.ts:330-349` |
-| Only sheep are copper-sensitive; toxic threshold is 50 mg/head | source-verified | `livestock-nutrition.ts:81-105, 125-141` |
-| Dose severity, up to 20% deaths, 28-day (112-tick) withdrawal, 5,000¢ + 750¢/head vet cost | source-verified | `livestock-nutrition.ts:558-635, 91-99` |
-| Vet charge posts to `veterinary`/`cash` when the copper is booked | source-verified | `registry-livestock.ts:774-793`; `registry-livestock-followups.ts:776-803` |
-| Nightly dose reads only persisted lot + `herd.minerals.inventoryKg`, stamped once per lot/year/day | source-verified | `livestock-nutrition.ts:926-978`; `livestock-tick.ts:1944-1958` |
-| Copper withdrawal blocks every outlet through `livestockSaleGate` → `saleGateForHerd` | source-verified | `src/farmbench/engine/livestock-sale-gate.ts:648-666`; `livestock-cohorts.ts:1730-1986` |
-| Pre-feed inventory warning names the safe product and enabling tool | source-verified | `src/farmbench/engine/observe-alerts.ts:3205-3225` |
-| Ration switch charges 0.6 health/day for 7 days | source-verified | `livestock-ration.ts:438-456` |
-| Hay + sheep-mineral complete; cattle mix forbidden | committed-artifact | `tests/unit/entity-readiness/animals-sheep.test.ts:51-72`; `tests/ration-copper-safety.test.ts` |
-| Night copper stamps once per day and not for cattle | committed-artifact | `tests/unit/entity-readiness/animals-sheep.test.ts:423-502` |
+| Gate | Observation | Source symbol | Evidence |
+|---|---|---|---|
+| Exposed | `manage_livestock action=feed|minerals|water`; `husbandry_task action=feed|water`; `buy_livestock` starter reserve | `manage_livestock` entry; `husbandry_task` entry | source-verified |
+| Exposed | `SPECIES_RATIONS.sheep` = required `['hay','sheep-mineral']`, substitutes `['silage','sheep-mineral']`, forbidden `['mineral-mix']` | `src/farmbench/engine/livestock-ration.ts:73–78` | source-verified |
+| Reachable | Feed requires an owned lot from inventory; no `mineral-mix` block on purchase; `allowHazard:true` is the explicit override | `feedLivestock` (`registry-livestock.ts` ~730) | source-verified |
+| Executed | `evaluateRation('sheep', fed)` returns `complete:true, outputMultiplier:1` for hay+sheep-mineral and `complete:false, code:'FORBIDDEN_COMPONENT', outputMultiplier:0.5` when `mineral-mix` is fed | `evaluateRation` (`livestock-ration.ts:195`) | source-verified |
+| Executed | `assessFeedHazard` returns `COPPER_TOXICITY` for `mineral-mix` + sheep (`FEED_COMPOSITION_CATALOG['mineral-mix'].copperMgPerKg=160`) | `livestock-ration.ts` ~336–345, 360–410 | source-verified |
+| Executed | Without `allowHazard:true`, `feedLivestock` refuses with `PRECONDITION_FAILED` / `FEED_HAZARD_REFUSED` before removing feed or cash | `registry-livestock.ts` ~733–752 | source-verified |
+| Executed | With `allowHazard:true`, `assessCopperPoisoning` computes dose = quantityKg×160/head, severity = min(1, dose/50), deaths = floor(head×severity×0.2), withdrawal 28 d = 112 ticks, vet = 5000 + 750×head | `livestock-nutrition.ts:555–633` | source-verified |
+| Executed | `applyCopperPoisoning` mutates `head` (deaths), `healthPct`, `valueCents`, writes a `TreatmentRecord` (or per-animal `withdrawalUntil*` marks), caps attribution at 100 head | `livestock-nutrition.ts` ~780–900 | source-verified |
+| Executed | Ledger: `veterinary` debit / `cash` credit = `vetCostCents`; once-keyed copper dose stamp `copperDoseStampKey(lot, year, day)` prevents double settlement at Night | `registry-livestock.ts` ~755–800; `applyNightlyCopperDose` in `livestock-tick.ts:1968` | source-verified |
+| Effective | Water need is catalog-driven: `(head × 5 L)/4` per tick; supply checked by `waterAvailabilityForHerd` | `livestock-tick.ts:404–413` | source-verified |
+| Effective | `rationSwitchPenalty` charges abrupt switches (<7-day transition); `heatIntakeFactor` scales intake from 32 °C | `livestock-ration.ts:444,937` | source-verified |
+| Observable | `buildObservation` / `domainObservationAlerts` emit `mineral:copper-inventory:<herdId>` (high) when a `mineral-mix` lot is on hand and a sheep herd exists; `observe.ts#copperRiskAlerts` emits `copper-risk:<herdId>` | `observe-alerts.ts:3625–3643`; `observe.ts:4990` | source-verified (SH-02 resolved) |
+| Settled | Vet cost posts once to the ledger; mortality removes head and book value (`settleMortality` / `applyCopperPoisoning`) | `livestock-nutrition.ts`, `livestock-tick-helpers.ts#settleMortality` | source-verified |
+| Durable | Withdrawal record survives the tick and blocks sales through `saleGateForHerd` → `livestockSaleGate` | `livestock-sale-gate.ts:670` | source-verified |
+| Repeatable | Feed/water accrue per tick; a second dose on the same lot/day is deduped by the copper stamp | `copperDoseStampKey`, `applyNightlyCopperDose` | source-verified |
 
-## End-to-end trace
+## Copper math (exact)
 
-- **Exposed.** `manage_livestock` advertises `feed`, `water`, `minerals`, `manage_feed_safety` (`src/farmbench/tools/livestock/livestock.ts:96-97`). `assess_copper_risk` is a read-only tool (`w3-read-tools.ts:574`).
-- **Reachable.** Feed needs an inventory lot in kg; minerals accept only `mineral-mix` or `sheep-mineral` lots; water needs a working water source.
-- **Executed.** Feed handler → `evaluateRation` + `assessFeedHazard` → refuse unless `allowHazard` for the copper mismatch → `applyCopperPoisoning` + vet ledger post + dose stamp (`registry-livestock.ts:650-793, 945-949`). Night → `applyNightlyCopperDose` (`livestock-tick.ts:1948`).
-- **Effective.** Copper kills head, cuts health, writes a 112-tick treatment, and blocks lamb/wool/cull sales until it lapses; the ration completeness multiplier cuts gain.
-- **Observable and recoverable.** `mineral:copper-inventory:<herd>` alert before dosing; `assess_copper_risk` dry run; `warding`/withdrawal alert after (`observe-alerts.ts:3171-3204`).
-- **Settled and durable.** Vet fee and withdrawal persist on ledger and herd; the dose stamp persists.
-- **Repeatable and economical.** Water is sized per head by `sizeWater` (one space per 20 head for sheep); 5 L/head/day is the catalog need.
+- `COPPER_MG_PER_KG_CATTLE_MINERAL = 160` (from `FEED_COMPOSITION_CATALOG['mineral-mix'].copperMgPerKg`).
+- `COPPER_TOXIC_MG_PER_HEAD = 50`.
+- `severity = round(min(1, dose/50) × 100)/100`.
+- `deathsHead = floor(head × severity × 0.2)`.
+- `healthPenalty = (6 + 22 × severity)` (rounded to 0.1).
+- `withdrawalTicks = 28 × 4 = 112`.
+- `vetCostCents = 5000 + 750 × head`.
+- Sheep are the only copper-sensitive species (`copperSpeciesTolerance`); cattle are unaffected.
+
+## Guard rails verified
+
+- A sheep ration of `hay` + `sheep-mineral` is complete; adding `mineral-mix` flips it to `FORBIDDEN_COMPONENT` and halves the output multiplier.
+- The high-severity observation alert fires from inventory presence alone, before any dose (pre-feed disclosure).
+- The 28-day withdrawal is a persisted `TreatmentRecord` the sale gate reads, so a lambs/wool/cull sale is refused with `WITHDRAWAL_BLOCKED`/`WITHDRAWAL_ACTIVE` while active.
 
 ## Findings
 
-### SHEEP-08 (Medium) — the nightly copper dose re-applies from a non-depleting mineral reserve
-
-`applyNightlyCopperDose` requires an active feed lot naming a copper-bearing mineral lot and `herd.minerals.inventoryKg > 0`, then applies the full poisoning assessment and appends the stamp `lotId:year-day` (`livestock-nutrition.ts:926-978`). It never decrements `herd.minerals.inventoryKg`, and the stamp is per **day**, not per dose. The comment in the tick states "the minerals handler already bills the visit when it books the dose" (`livestock-tick.ts:1944-1947`), but the night path can run on a later day with no handler call at all: as long as the copper lot remains the active feed lot and the mineral reserve stays positive, the flock is re-poisoned every night (deaths, health loss, new 28-day withdrawal) with no new vet charge and no mineral consumption.
-
-Fix: decrement the mineral reserve by the daily dose (or gate the dose to a fresh `lastSupplemented` stamp), and post the vet charge on the night path with an idempotent once-key instead of assuming a handler ran.
-Positive scenario: a 10 kg cattle-mineral dose produces exactly one poisoning event and one vet charge; subsequent nights are clean. Negative scenario: a clean sheep-mineral reserve produces no poisoning.
-
-### Good practice / bad practice
-
-- **Good:** hay + sheep-mineral, steady water, a transition of ≥ 7 days between rations, trough space sized for the flock.
-- **Bad:** cattle mineral-mix (forbidden; 20% possible deaths, 112-tick sale block, 5,000¢ + 750¢/head); an abrupt ration switch (acidosis health penalty); undersized troughs (health penalty from `sizeWater`); empty reserves (`feed_reserve_empty` / `water_reserve_empty` reasons in `careStatus`).
-
-The prompt's claim that "cattle mineral-mix carries COPPER_MG_PER_KG 160, and a dose above TOXIC 50 mg/head causes copper toxicity with up to 20% death, a 28-day withdrawal and a vet cost of 5000 plus 750/head" is **source-verified exactly**. The pre-feed warning (SH-02) is **source-verified resolved**.
+None open in this stage. The blocked 1-head/housing-cap and copper-alert premises are refuted by current source.

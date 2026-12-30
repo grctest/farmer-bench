@@ -1,38 +1,33 @@
-# Stage 1 — Identity, catalog and discovery (`sugar_beet`)
+# Stage 01 — Identity, catalog and discovery
 
-**Result: fully functional.** Gates E R X F O S P pass. Evidence: source-verified (no runtime probe).
-Related finding: `SB26-08` (Low, provenance disclosure).
+**Verdict: Functional (source-side)** — exposed, reachable and effective; no runtime probe.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| `sugar_beet` / "Sugar beets" catalog row loads and resolves | `catalog/crops.ts#loadCropCatalog` (#19), `#findCropDefinition` (#236), `catalog/loader.ts#258`; canonical-id guard via `schemas.ts#CROP_IDS` | source-verified |
-| 55,000 seeds/ac, 0.65 final stand, 34 L/ha FS25 reference | `catalog/data/crops/sugar_beet.json#planting`; `catalog/seed-populations.ts#seedPopulationForCrop` (#229) | committed-artifact + source-verified |
-| 1,550 °C-days at 4.4/30 °C, no vernalization; second-highest target | `sugar_beet.json#gdd`; `catalog/data/realism/calibration.json#78`; `catalog/data/crops/README.md#51` | committed-artifact |
-| `root_crop` flag, `SPECIALTY_CROP_IDS`, `CONTRACT_GATED_CROPS` membership | `catalog/crops.ts#219-246`; `engine/timing-curves.ts#1042-1067` (set contains `sugar_beet`) | source-verified |
-| Final planting day 130 published | `engine/timing-curves.ts#NON_RMA_FINAL_PLANTING_DAYS` (#960-968) → `FINAL_PLANTING_DAYS` (#982) → `finalPlantingDayForCrop` (#994) | source-verified |
-| Root profile: 75% moisture, 240–720 h holding (20-day clamp), frost-protection note | `catalog/data/grain-handling.json#profiles[sugar_beet]`; `engine/crop-quality.ts#rootHoldingDays` (#361-382) | committed-artifact + source-verified |
-| Coop contract terms exist at the crop/buyer layer | `sugar_beet.json#base_price` (4,800¢/t, `cooperative_contract`), `markets.json#channels[coop_contract]`; **no** `SPECIALTY_PROGRAMME_TERMS` sugar-beet row | source-verified (qualification: see `SB26-01`) |
-| Guide/window/stage/forecast exposure | `tools/registry/observability.ts#get_crop_guide` (#1674), `#get_field_status` (#498) | source-verified |
+| Gate | Verification | Source symbol | Evidence |
+|---|---|---|---|
+| Exposed | Catalog file loads as `sugar_beet`; `CROP_IDS` includes it; one registry entry each for the sugar-beet tools | `catalog/crops.ts#loadCropCatalog`, `catalog/schemas.ts#CROP_IDS`, `tools/registry.ts#TOOL_REGISTRY` | source-verified |
+| Exposed | Display name `Sugar beets`; `flags: ["root_crop"]`; `base_price` 4,800¢/t cooperative contract; GDD base 4.4 / upper 30 / 1,550 °C-days; planting Mar 25–Apr 30, optimal Apr 1–20; harvest Sep 20–Nov 15; `final_planting_days` 130 (via `FINAL_PLANTING_DAYS`); 55,000 seeds/ac + 0.65 stand | `catalog/data/crops/sugar_beet.json`, `engine/timing-curves.ts#FINAL_PLANTING_DAYS`, `catalog/seed-populations.ts#seedPopulationForCrop` | source-verified |
+| Exposed | `CONTRACT_GATED_CROPS` and `SPECIALTY_CROP_IDS` both include `sugar_beet`; `get_crop_guide` reports `rootCrop: true`, `specialtyCrop: true`, `finalPlantingDay: 130`, `rootContractTerms.withoutContractFactor: 0.8` | `engine/timing-curves.ts#CONTRACT_GATED_CROPS`, `catalog/crops.ts#SPECIALTY_CROP_IDS`, `tools/registry/observability.ts#getCropGuide` | source-verified |
+| Reachable | Tools are `phase: '*'` and in `observe` domain; no placeholder/shadow registration. `get_field_status` is reachable with no prior state. | `tools/registry/observability.ts` (`order 7.5`, `order 1.5`) | source-verified |
+| Executed | `get_crop_guide` returns `plantingWindow`, `optimalWindow`, `harvestWindow`, `toMaturityGDays` (window) and `sugarBeetNote` (sugar 11–21%, tare 4–20%, grade bands, value factor 0.75–1.2) | `tools/registry/observability.ts#getCropGuide` (~2209) | source-verified |
+| Effective | `get_field_status` publishes `gddTarget` 1550, `gddAccrued`, `stage`, `emergedPlantsPerAcre`, and a `sugarBeetQuality` projection (sugar/tare/grade/valueFactor) from live stand + soil state | `tools/registry/observability.ts:1021-1047` | source-verified |
+| Observable | `get_field_status` publishes `contractSettlement` with `mode` (`contract`/`spot_fallback`) and `fallbackFactor: 0.8`, plus the field's planting/harvest window run-days | `tools/registry/observability.ts:879-897,1087-1135` | source-verified |
+| Effective | `SPECIALTY_PROGRAMME_TERMS` contains no sugar-beet programme (the coop channel is `coop_contract` in `markets.json`, not a specialty programme) | `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS`, `catalog/data/markets/markets.json` | source-verified |
 
-## Complete trace
+## Loop trace
 
-| Element | Current reality |
-|---|---|
-| Public tool / action + schema | `get_crop_guide` (`observability.ts#1674`) and `get_field_status` (#498), both read tools; schemas are the closed registry schemas built by `registry.ts#844-905` and exported by `exportToolSchemas` (#1157). Crop guide includes `gdd`, `seedRates`, `typicalFinalStandFraction`, `fs25ReferenceSeedRate`, `nitrogenReferenceLbAc`, `flags`, `rootCrop`, `rootContractTerms`, `plantingWindow`, `optimalWindow`, `finalPlantingDay`, `harvestWindow`, `yieldCeiling`, `basePrice` (#1780-1856). |
-| Registration / availability | Single named registry entry per tool; `TOOL_REGISTRY` uniqueness asserted (#908-917); `isAgentAdmitted` (#962) filters placeholders; `availableToolsForState` (#1054) applies phase/prereq/state gates. |
-| Handler → mutation | Read-only handlers project catalog + state; the crop stand is created by `engine/phenology.ts#createCropStand` through the plant work-order completion, not by the read tools. |
-| Scheduler / Night caller | None required for discovery; `engine/agronomy.ts#createAgronomySystem` advances the stand once a plant order settles. |
-| Persisted state / invariant | Catalog is immutable after load; `CROP_IDS` guard prevents forged ids; `assertStateInvariants` (`state/invariants.ts#127`) validates field/stand state. |
-| Observation / alert | `get_field_status` publishes the sugar-beet projection `sugarContentPct`, `tarePct`, `grade`, `valueFactor`, `rootBulkingStage` (`observability.ts#987-1004`) and contract-settlement mode (#831-855). |
-| Ledger / NAV | No settlement at discovery; `scoreFarmRun` (`engine/scoring.ts#1291`) reads inventory/stands later. |
-| Evidence class | source-verified for code paths; committed-artifact for catalog values. |
+- Discovery: `get_crop_guide` (action `get_crop_guide`, `phase: '*'`) → `findCropDefinition` → catalog row → publishes windows/GDD and `sugarBeetNote`.
+- Field read: `get_field_status` → `fieldProjection` → `sugarBeetQuality` (`engine/crop-quality.ts:345`) with live `cumulativeQuality`, `field.soil.nitrogenKgHa`, `soilWaterFraction(field)` and `standingHarvestDelayDays`.
+- Persistence/invariants: no writes; `ndjson` state untouched. `assertStateInvariants` validates `cropQuality`/`storageQuality` bounds when present (`invariants-sensing-marketing-water.ts:150-200`).
+- Ledger/NAV: none (read-only).
 
-## Assessment
+## Notes
 
-Identity is unambiguous and resolvable; the agent can see the 55,000 seeds/ac population,
-0.65 stand, 1,550 °C-days, 4 °C gate, Mar 25–Apr 30 / Sep 20–Nov 15 windows, 4,800¢/t
-cooperative basis and root flag through the public read tools. The one qualification is
-provenance: every `sugar_beet.json#provenance` row is `estimate`/`low` (`SB26-08`), and the
-cooperative channel is not backed by a `SPECIALTY_PROGRAMME_TERMS` row (`SB26-01`).
+- The sugar-beet catalog is the only crop flagged `root_crop` besides potato and shares the root weight unit ('t'), so `isRootWeightLot`/`rootStorageSettlementDock` paths engage.
+- `SPECIALTY_CROP_IDS` is a second flag; because no specialty programme targets sugar beet, `sign_specialty_contract` is not a sugar-beet outlet.
+- `get_crop_guide` publishes `enablingTool: 'sign_forward_contract'` for the contract note; that name is not a registered tool (F-08). The `rootContractTerms.enablingTool` in the same guide correctly says `sign_marketing_contract`.
+
+## Relevant findings
+
+- F-08 (Medium): `sign_forward_contract` enabling-tool name is unregistered.

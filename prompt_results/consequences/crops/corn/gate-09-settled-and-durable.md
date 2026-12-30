@@ -1,54 +1,74 @@
-# Gate 9 — Settled and durable (corn)
+# Gate 9 — Settled and durable
 
-Run identity: seed `1`, ruleset `standard`, canonical opening, observability `full`,
-livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance
-`pragmatist`, 365-day horizon (730 for year-boundary durability by source inspection).
-No runtime probe was authorized.
+Re-verified 2026-12-29 against current source (unchanged since the 2026-12-28 prior audit).
 
-**Gate verdict: PASS (source-verified), with the NAV caveat from F2.** Seed, fuel,
-spray, drying, freight, crop inventory, receivables, liabilities and NAV post through one
-balanced ledger and one idempotency key per event; no rollover code clears them.
+Verdict: **Pass.** Corn seed, crop effects, harvest lots, sales, drying fees,
+storage losses and NAV post once and survive replay/year rollover under the
+existing once-keys and state invariants. No duplicate completion, retry or
+year-boundary path found that double-books seed, crop inventory or cash.
+
+Run identity: seed `1`, ruleset `standard`, canonical `standard` opening, full
+observability, herd detail, baseline perturbation, standard difficulty,
+pragmatist stance, 365-day horizon (730 for rollover). Evidence class
+`source-verified`.
 
 ## Trace tuple
 
-| Element | Corn evidence |
+| Field | Live evidence |
 |---|---|
-| Public tool/action and schema | `plant_field`, `harvest_field`, `haul_load`, `schedule_delivery`, `settle_elevator`, `sell_spot`, `manage_storage`, `end_day`. |
-| Registration and availability predicate | As in gate 1. |
-| Handler | Work-order creators and sale/storage handlers. |
-| Engine mutation | Ledger postings from work-order completion, sale settlement, storage loss, and terminal settlement. |
-| Scheduler/Night caller | `createSchedulerSystem`; `createMarketSystem`; `createFinanceSystem`; `src/farmbench/season/attempt.ts#terminalSettlementPosting` (forced basis only). |
-| Persisted state | Ledger journal, `finance.cashCents`, inventory lots, `harvestSummaries`, elevator tickets, receivables, liabilities, work-order completion keys, NAV breakdown. |
-| Observation/alert | `get_nav_breakdown`, balance sheet/cash-flow statements, settlement tickets, harvest summaries. |
-| Recovery action | Not applicable to settlement; replay is a no-op by key. |
-| Buyer/disposal gate | Sale gates in gate 8; refused disposal once per lot. |
-| Ledger/NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry` rejects unbalanced postings; `#postCappedLiabilityOnce`; `src/farmbench/engine/scoring.ts#computeNav`; `#forcedLiquidationNav`; `#terminalSettlementPayout`. |
-| Exact source symbol | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/harvest-summary.ts#upsertHarvestSummary`; `src/farmbench/engine/crop-haul.ts#haulReceiptLotId`, `#hasHaulReceipt`; `src/farmbench/engine/drying.ts#dryerBatchOnceKey`; `src/farmbench/engine/elevator.ts#elevatorSettlementTicketId`. |
-| Evidence class | source-verified. |
+| Public tool/action and schema | `plant_field`, `harvest_field`, `store_grain`, `manage_storage`, `sell_spot`, `settle_elevator`, `sell_direct`, `donate`. |
+| Registration / availability | Same as Gates 1–8; all live. |
+| Handler | `registry-work-order-planting.ts`; `registry-work-order-harvest.ts`; `scheduler/index.ts`; `registry/storage.ts`; `markets-tool-sell-spot.ts`; `registry/logistics.ts`; `registry/community.ts`. |
+| Engine mutation | `applyPlantCompletion`; `applyHarvestCompletion`; `harvestToInventory`; `consumeInventoryQuantity`; `postLedgerEntry`; `postCappedLiabilityOnce`; `mark...` stamps. |
+| Scheduler / Night caller | `runTick`; `runSchedulerTick`; `market-system.ts` Night pass; `finance/` Night obligations. |
+| Persisted state | `effectData.seedSettled`, work-order status, lot ids (`L-<order.id>`, `L-<order.id>-STRAW`), `ledger.postings`, `finance.cashCents`, `field.cropStand` removal, `field.fieldHistory`, `harvestSummaries` (`fieldId:cropId:yearIndex`), dry-batch records. |
+| Observation / alert | `get_observation`, `get_nav_breakdown`, `get_balance_sheet`/`get_cash_flow_statement`; `harvestSummaries` via `manage_harvest status`. |
+| Recovery action | N/A (settlement is one-way); `refund`/adjustment only through explicit ledger tooling, no corn-specific path. |
+| Buyer / disposal gate | Same as Gate 8. |
+| Ledger / NAV settlement | `postLedgerEntry`; `computeNav`; `forcedLiquidationBreakdown`; `assertStateInvariants`; `assertLedgerBalanced`. |
+| Exact source symbol | `src/farmbench/engine/scheduler/index.ts` (seed settlement lines 1463–1515); `src/farmbench/engine/crop-completion.ts#applyPlantCompletion`; `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion`; `src/farmbench/engine/harvest.ts#harvestToInventory`; `src/farmbench/engine/grain-handling`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationBreakdown`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`. |
+| Evidence class | `source-verified`. |
 
-## Once-only settlement keys on the corn chain
+## Once-only / replay evidence
 
-| Event | Guard |
-|---|---|
-| Harvest summary row | `fieldId:cropId:yearIndex`; same order id returns unchanged, a different completion aggregates (`src/farmbench/engine/harvest-summary.ts#upsertHarvestSummary`) |
-| Haul receipt lot | Deterministic `L-<order.id>-ELEV`; `hasHaulReceipt` blocks a second mint even though the scheduler fires haul completion through two hooks in one tick |
-| Drying batch | `dryerBatchOnceKey` for fuel and commercial fee |
-| Elevator settlement | `elevatorSettlementTicketId` persisted per payment; a retry echoing lot or receipt id is refused before any ledger write |
-| Refused disposal | `refused-lot-disposal:<lotId>` |
-| Storage pest bait | Structure/lot stamps; a second bait with a fresh population is a no-op |
-| Futures/options | Stable `onceKey` on open/close/roll/settle |
-| Terminal settlement | `terminalSettlementPosting` only on the forced basis, so holding attempts post nothing |
+- **Seed** is posted on dispatch only when `seedSettlementRequired === true` and
+  `seedSettled !== true`; after posting the order is stamped `seedSettled: true`.
+  A duplicate scheduler pass cannot post again. Seed inventory is consumed
+  through `consumeSeedInventoryForPlantOrder`, which refuses a shortfall.
+- **Harvest** creates the deterministic lot `L-<order.id>` (straw
+  `L-<order.id>-STRAW`). The lot removes the stand in the same completion. A
+  zombie replay hits the `field.cropStand?.cropId !== crop.id` guard and cannot
+  mint a second lot; the scheduler's `failCropSettlement` turns a handler error
+  into a failed order rather than a double posting.
+- **Dry/aeration** uses `dryerBatchOnceKey` / `recordFinishedDryingBatch` and a
+  per-lot-day fan-hour counter (`AERATION_MAX_FAN_HOURS_PER_DAY = 24`).
+- **Sales** consume inventory exactly once (`consumeInventoryQuantity`) and post
+  `crop_sales` + `cash`/`receivables`; a second sale finds no lot. Elevator
+  settlement applies reputation once per ticket through
+  `applyReputationTermsToSettlement` / `reputationAlreadyApplied`.
+- **Harvest summaries** are keyed by `fieldId:cropId:yearIndex` and validated by
+  `assertHarvestSummaryState`; a duplicate completion is ignored/aggregated, not
+  double-counted.
+- **Night storage** losses are integer-bounded and roll into `quantity`/`valueCents`;
+  the next Night reads the same lot, so there is no back-dated re-post.
 
-## Year-boundary durability
+## Invariant / NAV durability
 
-- No rollover code truncates `ledger.entries`, inventory lots, receivables or liabilities;
-  `computeNav` at day 730 reads the same records.
-- `harvestSummaries` retain the most recent four crop years (`HARVEST_SUMMARY_RETENTION_YEARS`)
-  and are invariant-checked for unique keys, ordering and money reconciliation.
-- `fieldHistory` keeps four seasons, so rotation and continuous-corn memory survive one
-  full year and enter the next.
-- The standing-crop NAV overstatement on an unharvested stand (F2) is a valuation gap, not
-  a double post; the ledger itself is unaffected.
+- `assertStateInvariants` runs after every validated tick and on persisted reads:
+  ledger cash equals `finance.cashCents`; journal IDs are unique; `posting`
+  sequence advances; crop stand quality ledger is valid; `shatterPct` is not
+  separately bounded in the invariant hub (it is clamped by producer).
+- `assertLedgerBalanced` and `assertSafeInteger` enforce money/quantity integrity.
+- Terminal NAV uses `forcedLiquidationBreakdown` unless the run is a completed
+  outcome (`terminalNavCents`); `FORCED_LIQUIDATION_HAIRCUTS.growing = 0.85`.
+  The harvest lot is removed and cash posted once; the standing crop remains as
+  `growing` on an unharvested field (and is over-valued per F3).
+- Over a 730-day run, no code resets ledger balances, receivables, liabilities or
+  lot grades at the year boundary.
 
-No duplicate posting was found on the traced corn settlement paths. No runtime replay was
-executed; the assertions to run when authorized are listed in `verification.md`.
+## Caveat
+
+- The source-level guard for repeated harvest is a throw into
+  `failCropSettlement`, not an explicit completion marker; it prevents a double
+  lot but can turn a truly duplicated completion into a failed order notice. No
+  runtime probe was run to observe the exact notice sequence.

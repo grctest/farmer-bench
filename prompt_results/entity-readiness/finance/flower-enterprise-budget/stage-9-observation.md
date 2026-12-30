@@ -1,30 +1,73 @@
 # Stage 9 — Observation and auditability of the margin
 
-**Stage verdict:** Partially functional. The margin, cost stack, cull share and demand headroom are published into `buildObservation`, but the cost stack omits required lines (FBE-04), provenance is not surfaced (FBE-09), and the published demand tool schema hides its arguments (FBE-05).
+## Scope
 
-**Persona:** seed `1`, default ruleset, standard opening scenario, 365-day horizon. Runtime not re-probed.
+Verify `buildObservation` reports per-cut revenue, cumulative costs, cull share,
+demand headroom and current net margin so the agent can manage the enterprise.
+A margin visible only in a scoring file is a Medium/High finding with an exact
+fix in `observe.ts#buildObservation`.
 
-## End-to-end trace
+## Verdict
 
-- **Public tool/action & schema:** `get_flower_enterprise_budget` (read-only, phase `*`, `crop_id`/`year_index` in `docs/reference/tools/markets-17.json`, committed-artifact); `buildObservation` output `flowerEnterprise` view.
-- **Registration/availability:** one registry entry, no placeholder; observation runs as the final tick slot.
-- **Handler:** `observe-views.ts:5342` computes `flowerEnterpriseView = flowerEnterpriseObservation(state)`; `observe.ts:4358-4366` includes it only if some crop has revenue, cost, cuts or bunches on hand. `flowerEnterpriseBudget` supplies per-crop `revenueCents`, `labourCents`, `coolerCents`, `packingCents`, `cullLossCents`, `costCents`, `marginCents`, `cullSharePct`, `demandCapBunches`, `settledBunches`, `headroomBunches`, `cutCount`, `bunchesOnHand`, `cullBunches`, and `costStack` with `ledgerPostingIds`/`labourPostingKeys`.
-- **Engine mutation:** none.
-- **Scheduler/Night:** observation reflects post-settlement state each tick; Night notices (expiry/settlement) are in the Inbox.
-- **Persisted state/invariants:** observations are derived views, not persisted; invariants guarantee the underlying seams are well-formed.
-- **Observation/alert:** enabling tools `['manage_storage action=hold_flowers', 'sell_direct']`; `CAPACITY_EXCEEDED` hints `hold_flowers`; grade ladder haircuts published.
-- **Ledger/NAV settlement:** margin is ledger-derived for revenue and the four cost lines but not year-scoped (FBE-02) and not full-cost (FBE-04); NAV is separate from margin.
-- **Exact source symbols:** `engine/observe.ts#buildObservation:4013-4377`, `engine/observe-views.ts:5342`, `engine/flower-enterprise.ts#flowerEnterpriseObservation/#flowerEnterpriseBudget`, `tools/registry/diversification.ts#get_flower_enterprise_budget`, `docs/reference/tools/markets-17.json`.
+**Partially functional** (`source-verified`). The margin, cumulative cost stack,
+cull share and demand headroom are published in the observation and in
+`get_flower_enterprise_budget`; per-cut revenue/cost rows are missing
+(**FBE-12**, Medium). Runtime path not re-probed.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
+| Gate | Evidence | Class |
 |---|---|---|
-| Margin/costs/headroom published in observation | `observe.ts:4358-4366`, `flowerEnterpriseObservation` | source-verified |
-| Per-line posting ids/provenance published | `FlowerCostProvenance`, `flowerEnterpriseBudget:871-896` | source-verified |
-| Grade ladder haircuts published | `flowerEnterpriseObservation.gradeLadder` | source-verified |
-| Cost stack lacks seed/fertility/hire | `FlowerCostProvenance.line` | source-verified (FBE-04) |
-| Provenance gaps not published | no `provenanceGaps` call in observation path | source-verified (FBE-09) |
-| Public schema omits settlement args | `markets-18.json` | committed-artifact (FBE-05) |
+| Margin is agent-visible | `observe.ts#buildObservation` attaches `flowerEnterprise` (`observe.ts:6019-6026`) when any crop has revenue/cost/cuts/bunches; `get_flower_enterprise_budget` returns the same structure for one or all crops | source-verified |
+| Revenue visible | `flowerEnterpriseObservation.revenueCents` + per-crop `revenueCents` and `revenuePostingIds` | source-verified |
+| Cumulative cost stack visible | `costStack` with `labour`, `cooler`, `packing`, `cullLoss` rows, amounts, `ledgerPostingIds` and `labourPostingKeys`; `costCents` = sum of rows | source-verified |
+| Cull share visible | per-crop `cullBunches`, `cullSharePct`; aggregate `cullSharePct` | source-verified |
+| Demand headroom visible | per-crop `demandCapBunches`, `settledBunches`, `headroomBunches`; aggregate and `enablingTools` | source-verified |
+| Current net margin visible | `marginCents = revenueCents - costCents` on every row and aggregate | source-verified |
+| Per-cut revenue | **No.** Only `cutCount` and `costPerCutCents` (aggregate cost / cuts); there is no per-cut revenue, bunch or margin row | source-verified (defect) |
+| Grade ladder visible | `gradeLadder` publishes each florist grade + haircut percent from `GRADE_DISCOUNTS` | source-verified |
+| Observation only when active | `flowerEnterprise` is omitted on an idle farm (no revenue/cost/cuts/bunches); the budget is still reachable through `get_flower_enterprise_budget` | source-verified |
+| Alerts and deadlines | `advanceFlowerEnterpriseNight` emits `FLOWER_EXPIRY_DEADLINE`/`FLOWER_EXPIRED` and `FLOWER_SETTLEMENT` notices; enabling tools point at `sell_direct`/`settle_florist_demand` | source-verified |
 
-**Gates:** Exposed ✓ · Reachable ✓ · Executed ✓ · Effective ✓ · Observable ⚠ (FBE-04/FBE-09/FBE-05) · Settled ⚠ (FBE-02) · Repeatable ✓.
+## Complete trace
+
+- **Public tools / actions:** `get_observation` (read, order 0, phase `*`),
+  `get_flower_enterprise_budget` (order 136.5, phase `*`), `get_notices`.
+- **Schema / registration / availability:** `get_flower_enterprise_budget` read
+  schema (canonical `crop_id`, `year_index`); `get_observation` read schema;
+  both available in all phases; `providerVisibleTools` includes both.
+- **Handler:** `buildObservation` (`observe.ts:5509`) builds the
+  `flowerEnterprise` field from `observe-views.ts#flowerEnterpriseObservation`
+  (`flower-enterprise.ts`); `get_flower_enterprise_budget` calls the same engine
+  helpers directly.
+- **Engine mutation:** none (reads only). The underlying state comes from
+  `flowerEnterpriseBudget`: inventory, ledger, flowerCutLabour, flowerDemand,
+  valueAdded, structures.
+- **Scheduler / Night:** `advanceFlowerEnterpriseNight` (called from
+  `labor-system.ts#runNightDomainPasses`) materialises expiry/settlement notices
+  before observation is rebuilt.
+- **Persisted state / invariants:** the observed rows are computed from
+  persisted `ledger.postings`, `inventory`, `extendedSystems.flowerDemand`,
+  `flowerCutLabour`, `valueAdded`, and `fields`; invariant checks run at the
+  tick and read boundary.
+- **Observation / alert:** `flowerEnterprise` (budget rows), `flowerCooler`
+  (capacity/condition), notices/deadlines for expiry and settlement, enabling
+  tools on every alert/row.
+- **Ledger / NAV:** observed `revenueCents` and `costCents` are ledger-derived;
+  `get_nav_breakdown` independently exposes asset buckets; no observed number
+  replaces a settlement input (read-only projection).
+- **Exact source symbols:** `observe.ts#buildObservation`;
+  `flower-enterprise.ts#flowerEnterpriseObservation`, `#flowerEnterpriseBudget`,
+  `#advanceFlowerEnterpriseNight`; `observe-views.ts#flowerEnterpriseObservation`
+  call; `tools/registry/diversification.ts` order 136.5.
+
+## Finding
+
+- **FBE-12 (Medium):** observation lacks per-cut revenue/cost rows. Fix in
+  `flower-enterprise.ts#flowerEnterpriseBudget` (add `cuts: [{ cut, bunches,
+  revenueCents, costCents }]` derived from `flowerCutLabour.postings` and
+  matched sale postings, then publish it through
+  `observe.ts#buildObservation` and `get_flower_enterprise_budget`).
+- **FBE-10 (Medium):** observed `cullSharePct` is computed only from current
+  inventory lots; culled bunches recorded in `flowerDemand.settlements` are not
+  included, so the displayed cull share can understate actual cull loss.

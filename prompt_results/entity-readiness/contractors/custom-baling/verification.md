@@ -1,84 +1,126 @@
-# Verification log - custom baling (`baling`)
+# Verification — custom baling
 
-Prompt: `prompts/plan-prompt/contractors-05-custom-baling.md`. Source-first, read-only audit.
+Static re-verification on 2026-12-28 against the current `src/` and `lat.md/`
+tree. **No runtime probe was run**; `bun test` and live providers were not
+started. Every row below is `source-verified` unless labelled
+`committed-artifact`.
 
-## Fixed parameters
+## Prompt anchor matrix
 
-| Parameter | Value |
-|---|---|
-| Seed | `farmbench-audit-baling-01` |
-| Ruleset | `realism_v1` (sole ruleset; `resolveRunConfig` always resolves it) |
-| Opening scenario | `standard` (`CANONICAL_OPENING_ID`; `buildStartingState`; `F-001` = 40 acres on the starting lease) |
-| Horizon | 365 days / 1,460 ticks |
-| Runtime probe | none authorized |
+| Anchor (`file#symbol`) | Present | Exported | Live caller / use |
+|---|---|---|---|
+| `src/farmbench/engine/contractor-capacity.ts#ContractorService` | yes | yes | type union includes `baling` |
+| `src/farmbench/engine/contractor-capacity.ts#BASE_RATE_CENTS` | yes | yes | `baling: 1400` |
+| `src/farmbench/engine/contractor-capacity.ts#PEAK_WEEK` | yes | yes | `baling: 24` |
+| `src/farmbench/engine/contractor-capacity.ts#SEASON_SPREAD_WEEKS` | yes | yes | value `3` |
+| `src/farmbench/engine/contractor-capacity.ts#BASE_POOL_CREW_DAYS` | yes | yes | `baling: 30` |
+| `src/farmbench/engine/contractor-capacity.ts#contractorPoolCrewDays` | yes | yes | seeded 0.85–1.15 draw |
+| `src/farmbench/engine/contractor-capacity.ts#contractorBookedShare` | yes | yes | Gaussian around week 24 |
+| `src/farmbench/engine/commercial-helpers.ts#contractorRate` | yes | yes | 1400×(1+1.5×share²), ceil 10¢, cap 2.5× |
+| `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_RATE_CEILING_MULTIPLE` | yes | yes | `2.5` |
+| `src/farmbench/engine/contractor-capacity.ts#contractorQuotedRateCents` | yes | yes | delegates to `contractorRate` |
+| `src/farmbench/engine/contractor-capacity.ts#bookContractor` | yes | yes | hire handler + custom-job market |
+| `src/farmbench/engine/contractor-capacity.ts#nextWeekWithCapacity` | yes | yes | 8-week scan (public API re-export; observation harvest hint) |
+| `src/farmbench/engine/contractor-capacity.ts#nextWeekWithCapacityFor` | yes | yes | live booking scan (`bookContractor`, hire handler) |
+| `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_CANCELLATION_PCT` | yes | yes | `0.25`; re-exported |
+| `src/farmbench/engine/contractor-capacity.ts#cancellationPenaltyCents` | yes | yes | 25% of locked cost |
+| `src/farmbench/engine/contractor-capacity.ts#reputationAdjustedContractorCapacityPct` | yes | yes | 0.8+score/250, capacity only |
+| `src/farmbench/tools/registry/machinery.ts#CONTRACTOR_SERVICES` | yes | **no** | private list used by market view; baling included |
+| `src/farmbench/tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry` | yes | yes | one registry entry, external-labour gated |
+| `src/farmbench/tools/registry/machinery.ts#getContractorMarketToolEntry` | yes | yes | one registry entry, 8-week read |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | provider-visible schemas |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | canonical tick; no second contractor settlement |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | publishes `contractor`, `forage`, `allowExternalLabor` |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | contractor expense/cash posting |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | NAV/terminal basis |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | scheduled booking + program-fund validation |
+| `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` | yes | yes | band threshold; exported |
+| `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion` | yes | yes | live moisture-derived baling settlement authority |
 
-## What was run
+Additional anchors traced:
 
-**Nothing executable.** Per the hard constraints:
+- `src/farmbench/engine/contractor-capacity.ts#contractorWeekQuote`
+- `src/farmbench/engine/contractor-capacity.ts#contractorAvailableCrewDays`
+- `src/farmbench/engine/contractor-capacity.ts#contractorAdjustedRemainingPct`
+- `src/farmbench/engine/contractor-capacity.ts#contractorAllocationFactor`
+- `src/farmbench/engine/coop-system.ts#settleDueContractorBookings`
+- `src/farmbench/engine/coop-system.ts#settleBookingForfeiture`
+- `src/farmbench/engine/coop-system.ts#contractorBookingCancellationCents`
+- `src/farmbench/engine/scheduler/index.ts#CAPACITY_SHORTFALL` (`CONTRACTOR_SERVICE_FOR_OPERATION`)
+- `src/farmbench/engine/observe-views.ts#quoteWeeksFor`
+- `src/farmbench/engine/observe-alerts.ts#contractorBookingAlerts`
+- `src/farmbench/tools/registry/machinery.ts#contractorMarketView`
+- `src/farmbench/tools/registry/foundation.ts#sharedMarketReport`
+- `src/farmbench/tools/registry/machinery.ts#cancel_contractor_booking`
+- `src/farmbench/engine/forage.ts#baleForage`
+- `src/farmbench/engine/forage.ts#projectForageWindrows`
+- `src/farmbench/engine/workforce.ts#crewPoolStatus`
+- `src/farmbench/engine/workforce.ts#recordedOnlyContractorBookingsForState`
 
-- No `bun test` and no part of the `check` chain.
-- No live model provider.
-- No dispatcher probe or play session.
-- No file under `src/`, `tests/`, catalogs, configuration or `lat.md/` was modified.
+## Prompt anchor mismatches (reality vs prompt)
 
-The only computation performed was source-derived arithmetic: the baling pool/quote table was recomputed with a Python port of `src/farmbench/core/rng.ts#uniform` (length-framed BLAKE2b-64 coordinate, high 53 bits). The port was cross-checked against a **historical** runtime-probed value from a prior report (`seed 1`, `combine_harvest`, week 0, pool 25 in `prompt_results/testing-readiness/contractor-only-capacity-guard-farmer/quote-book-cancel.md`). That cross-check validates the arithmetic; it does not make the new figures runtime-probed, and they are labelled source-derived.
-
-## Evidence classes
-
-| Class | Use in this report |
-|---|---|
-| source-verified | Every claim about current behaviour, symbols, constants, guards and reachability, read from current source |
-| committed-artifact | Checked-in tests and documents cited for intended behaviour (e.g. `tests/contractor-quote.test.ts`, `tests/unit/entity-readiness/contractors-custom-baling.test.ts`); they are dated evidence, not proof today's runtime behaves identically |
-| runtime-probed | **None.** No runtime behaviour was observed in this audit |
-| historical | Prior audit reports, used only as leads and for the RNG cross-check, never for current status |
-
-## Sources read
-
-Design documents (all non-test Markdown directly under `lat.md/`, plus root `README.md` and `CHANGELOG.md`), in particular: `machinery-labor.md`, `scheduler.md`, `simulation.md`, `crops.md`, `crop-operations.md`, `land-water.md`, `weather.md`, `livestock.md`, `livestock-systems.md`, `events-markets.md`, `finance.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `architecture.md`, `scoring.md`, `invariants.md`, `state-model.md`, `state-seams.md`, `design-decisions.md`, `glossary.md`, `error-model.md`, `engine-support.md`, `enterprise-economics.md`.
-
-Current source (read directly, no semantic-search dependency):
-
-| Area | Files / symbols |
-|---|---|
-| Capacity and pricing | `engine/contractor-capacity.ts` (all), `engine/commercial-helpers.ts#contractorRate`, `engine/tile-drainage.ts#tileInstallationCostCents` |
-| Hire and market tools | `tools/registry/machinery/hire-contractor.ts` (all), `tools/registry/machinery.ts` (contractor market view, `get_machinery_status`, `get_contractor_market`, `cancel_contractor_booking`), `tools/registry/markets.ts#get_contractor_rate`, `tools/registry/foundation.ts#sharedMarketReport`, `tools/registry/advanced-systems.ts#PUBLISHED_CONTRACTOR_SERVICES` and `get_competitors` |
-| Registry and schema | `tools/registry.ts` (`TOOL_REGISTRY`, `TOOL_BY_NAME`, `availableToolsForState`, `providerVisibleTools`, `exportToolSchemas`, `REQUIRED_TOOL_ARGS`), `tools/registry-types.ts#TOOL_ARG_ALIASES`, `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `tools/input-schema-fallbacks.json` |
-| Night settlement | `engine/coop-system.ts` (`settleBookingForfeiture`, `settleDueContractorBookings`, `contractorBookingWorkOrder`, `contractorTileInstallEffect`), `engine/labor-system.ts#runNightDomainPasses`, `engine/tick.ts#runTick` |
-| Forage / curing / baling | `engine/forage.ts` (windrow curing, wet gate, combustion, `applyForageWorkOrderCompletion`), `engine/crop-operations.ts#applyFieldOperationCompletion` (forage branch, `bale_straw` branch), `tools/registry-work-order-forage.ts`, `tools/registry-work-orders.ts` (`createOperationWorkOrder`, bale gates, activation) |
-| Observation | `engine/observe.ts#buildObservation`, `engine/observe-views.ts#buildObservationTail` contractor/forage blocks, `engine/observe-alerts.ts#contractorBookingAlerts`/`tillBookingAlerts`/`domainObservationAlerts` |
-| Ledger / NAV / invariants | `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts` (`computeNav`, `outstandingObligationsCents`, `scoreFarmRun`), `engine/state/invariants.ts`, `engine/state/invariants-extra.ts#assertScheduledItems`, `engine/state/invariants-notice-dedup.ts`, `engine/finance/obligations-night.ts` |
-| Reputation | `engine/reputation.ts`, `engine/labour-management.ts#externalLaborAllowed`, `engine/workforce.ts#crewPoolStatus`/`recordedOnlyContractorBookingsForState`, `engine/competitor-arena.ts#competitorArenaSummary`, `runner/competitors.ts#shareArenaCapacity` |
-| Land | `tools/registry/leases.ts` (`buy_land`, `sell_land`) |
-| Tests (read, not run) | `tests/contractor-hire-recorded-only.test.ts`, `tests/contractor-quote.test.ts`, `tests/unit/entity-readiness/contractors-custom-baling.test.ts` |
-
-Prior reports consulted **after** forming findings from source: the previous `custom-baling` report in this folder (historical; superseded by this audit) and `prompt_results/testing-readiness/contractor-only-capacity-guard-farmer/` (historical leads and the seed-1 combine pool value).
-
-## Stage coverage
-
-| Stage | Runtime re-probed? | Evidence used |
+| Prompt claim | Current reality | Class |
 |---|---|---|
-| 1 Identity/discovery | no | source-verified; committed tests |
-| 2 Recorded-only | no | source-verified reachability |
-| 3 Seasonal capacity | no | source-verified + source-derived arithmetic |
-| 4 Booking/capacity | no | source-verified; committed tests |
-| 5 Pricing/reputation | no | source-verified; committed tests |
-| 6 Quality gates | no | source-verified |
-| 7 Cancellation/failures | no | source-verified; committed tests |
-| 8 Fields/herds/machines/staff | no | source-verified |
-| 9 Settlement/ledger/NAV | no | source-verified; committed tests |
-| 10 Standing/reputation | no | source-verified; committed tests |
-| 11 Observation/next tool | no | source-verified |
-| 12 Profit/invariants/repeatability | no | source-derived economics; runtime not verifiable |
+| `src/farmbench/tools/registry/machinery.ts#CONTRACTOR_SERVICES` | symbol exists but is module-private (`const`, not exported) | source-verified |
+| "9-week-ahead booking scan through `nextWeekWithCapacity`" | live surface is **8 weeks** (`current..+7`); booking uses `nextWeekWithCapacityFor` over the 8-week quotes; `nextWeekWithCapacity` is only used for harvest hint. Committed test `lat.md/tests/unit-root.md` pins 8 weeks. | source-verified + committed-artifact |
+| `bookContractor` next-week hint "above physical pool cap at trusted standing" | `contractorAvailableCrewDays` caps at physical free crew-days; verified resolved in current source. | source-verified |
+| "missing immediate crew-day drawdown persistence" | Resolved: `hire_contractor_crew:<year>:<week>:<service>` in `programsState.funds` is read by `bookedCrewDaysForWeek`. The residual gap is settled scheduled bookings (CB-AUD-04), not immediate hires. | source-verified |
 
-## Open questions that only a runtime probe could settle
+## Source files reviewed
 
-1. Whether a peak-week `CONTRACTOR_UNAVAILABLE` occurs on any given seed (structurally reachable; not on the fixed seed).
-2. Whether a full 365-day run with baling hires reaches day 365 without harness faults.
-3. Whether the current committed CB tests still pass after the latest source changes (they were not run).
-4. The exact observation JSON a live session renders for `contractor.quotes.baling` (the type omits it; the producer includes it).
+- `src/farmbench/engine/contractor-capacity.ts`
+- `src/farmbench/engine/contractor-terms.ts`
+- `src/farmbench/engine/commercial-helpers.ts`
+- `src/farmbench/engine/coop-system.ts`
+- `src/farmbench/engine/reputation.ts`
+- `src/farmbench/engine/forage.ts`
+- `src/farmbench/engine/labor-system.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/state/invariants-extra.ts`
+- `src/farmbench/engine/state/types.ts`
+- `src/farmbench/engine/scheduler/index.ts`
+- `src/farmbench/engine/scheduler/work-orders.ts`
+- `src/farmbench/engine/crop-operations.ts`
+- `src/farmbench/engine/workforce.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/registry/machinery.ts`
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts`
+- `src/farmbench/tools/registry/foundation.ts`
+- `src/farmbench/tools/registry/advanced-systems.ts`
+- `src/farmbench/tools/input-schema-fallbacks.ts`
+- `src/farmbench/tools/input-schema-fallbacks.json`
+- `src/farmbench/tools/registry-work-orders.ts`
+- `src/farmbench/tools/registry-work-order-forage.ts`
+- `src/farmbench/runner/dispatcher.ts`
+- `src/farmbench/tools/tool-codes.ts`
 
-## Limitations
+Committed artifacts against which expectations were checked (not executed):
+`tests/unit/entity-readiness/contractors-custom-baling.test.ts`,
+`tests/contractor-quote.test.ts`,
+`lat.md/tests/unit-entity-readiness.md`,
+`lat.md/tests/unit-root.md`.
 
-- All economic figures are arithmetic on published formulas, not measured runs.
-- The `baling` entry is exercised only through direct source reasoning; no provider session was opened.
-- Prior reports may preserve finding ids and suggest probes, but no current status in this report rests on them.
+## lat.md references resolved
+
+`lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`,
+`lat.md/machinery-labor.md`, `lat.md/scheduler.md`, `lat.md/simulation.md`,
+`lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/land-water.md`,
+`lat.md/weather.md`, `lat.md/livestock.md`, `lat.md/livestock-systems.md`,
+`lat.md/events-markets.md`, `lat.md/finance.md`, `lat.md/finance-night.md`,
+`lat.md/tool-domains.md`, `lat.md/error-model.md`,
+`lat.md/scoring.md`, `lat.md/invariants.md`. All present.
+
+## Runtime and tooling status
+
+- No `bun test`, full check chain, live model provider, or dispatcher probe
+  was run. Runtime behaviour is therefore **not verified**.
+- Source-derived arithmetic (bounds) was used only for impossibility/range
+  claims, never as a success claim.
+- `prior/` and `probes/` were not present in this report folder and were not
+  touched.

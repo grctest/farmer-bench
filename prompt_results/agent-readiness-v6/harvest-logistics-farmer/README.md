@@ -1,55 +1,74 @@
-# Harvest-logistics farmer — agent-readiness audit (v6)
+# Prompt: The harvest-logistics farmer
 
-**Persona.** A harvest-operations coordinator whose whole edge is logistics: assigning grain carts to stop combine starvation, booking custom harvest crews in non-overlapping windows, setting straw fate for residue and nutrient accounting, and paying fuel and wear honestly. It buys coordination for its own acres; it does not sell custom work to neighbours and does not tune combines, dry grain or market.
+Audit report for `prompts/scenario-prompts/33-harvest-logistics-farmer.md`.
+Re-derived from current source on 2026-12-29. All evidence in this pass is
+**source-verified** unless a row says otherwise.
 
-**Run record.** seed = not run (source-only audit; no dispatcher probe authorized) · rulesetId = `realism_v1` · opening scenario = `standard` · horizon = 365 days (1,460 ticks). The only seed-bearing evidence used is the committed reference artifact, which records seeds `1`, `2`, `3` over 365 days (`docs/reference/scripted-year-baseline.json`).
+## Verdict
 
-**Scope.** Source-first audit of the public tool surface in `/workspace/farmer-bench`. No file under `src/`, `tests/`, `lat.md/`, catalogs or configuration was modified. No test, full check chain, or live model provider was run, and no dispatcher probe was authorized, so **runtime behaviour is not re-probed** anywhere in this folder. `plans/` and `deferred/` were not read.
+- **Overall: Partially functional**
+- **Technical support: Partial.** Orientation reads work, and the regional
+  `hire_contractor` path is a real (immediate and Night-settled) harvest
+  operation. The persona's own coordination seams are not live: grain-cart
+  starvation is alert-only (`HL-01`), straw fate is persisted but unconsumed
+  (`HL-02`), and the custom-crew gate is incomplete and economically unsound
+  (`HL-03`–`HL-05`).
+- **Economic result: not demonstrated — no source path for the persona's
+  coordination edge.** Cart and straw decisions change no yield, residue,
+  nutrient, cost or NAV variable; a custom crew only spends cash and gates
+  hand-harvest fields. No fixed-seed 365-day dispatcher probe was executed
+  (not authorised), so persona profitability is unprobed.
 
-## Overall verdict
+## Provenance recorded with all claims
 
-**Partially functional.**
+| Field | Value |
+|---|---|
+| seed | `farmbench` (canonical default, `src/farmbench/engine/scenario.ts#OPENING_SEED`) |
+| rulesetId | `realism_v1` (`src/farmbench/engine/run-config.ts`) |
+| opening scenario id | `standard` (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`) |
+| horizon | 365 days × 4 phases (`morning/afternoon/evening/night`) = 1460 ticks (`src/farmbench/engine/clock.ts#DAYS_PER_CROP_YEAR`) |
+| evidence classes | `source-verified`, `source-derived`, `committed-artifact`; `historical` only where marked |
+| runtime probes | none — no dispatcher/game tick was run |
 
-- **Technical support: partial.** Orientation reads, contractor-market booking and Night settlement of contractor items are real engine paths. The persona's two signature coordination mechanics are not: cart starvation is alert-only and straw fate is persisted but unconsumed. Crew booking gates hand harvest but carries no capacity, year scope or lifecycle, and the immediate contractor path reuses fixed synthetic order ids.
-- **Economic result: not established (not verifiable source-only).** No fixed-seed persona run was authorized. The committed reference year is unprofitable on all three seeds (profit −23,045,970 / −27,508,202 / −16,597,981 cents), which says nothing directly about this persona but is the only economic evidence available; the persona is not assumed profitable from it.
+## Findings at a glance
 
-## Stage documents
+| ID | Severity | Status | Finding |
+|---|---|---|---|
+| HL-01 | High | Open (V33-01 still open) | Grain-cart starvation is alert-only; no scheduler/production caller |
+| HL-02 | High | Open (V33-03 still open) | Straw fate is stored per field and never consumed (no residue/nutrient/erosion/NAV effect) |
+| HL-03 | High | Open (residual after V33-02) | Hand-harvest crew gate is not enforced on the zoned harvest path or at `activate_work_order` |
+| HL-04 | High | Open | Custom-crew bookings are not year-scoped and are never consumed; one paid crew gates unlimited fields and future seasons |
+| HL-05 | High | Open | Cut-flower harvest pays twice for the same hand labour (mandatory crew booking + cut-labour settlement) |
+| HL-06 | Medium | Open | Cart capacity is caller-authored; duplicate assignments and arbitrary order ids are accepted; no cap recovery |
+| HL-07 | Medium | Open | `get_contractor_market` publishes a reputation/booking-adjusted rate that differs from the rate `hire_contractor` charges |
+| HL-08 | Medium | Open | `manage_harvest action=crew` ignores `externalLaborAllowed` (which gates `hire_contractor`) |
+| HL-09 | Medium | Open | Harvest-logistics records have hard caps (8 crews, 12 carts) and no expiry, prune or clearing action |
+| HL-10 | Low | Open | Crew-overlap alert is unreachable through the tool; status returns alert ids only; empty ids accepted |
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 | [01-orientation.md](01-orientation.md) | Fully functional for reads; Low schema drift |
-| 2 | [02-grain-carts.md](02-grain-carts.md) | Partially functional — record/alert only |
-| 3 | [03-custom-crews.md](03-custom-crews.md) | Partially functional |
-| 4 | [04-standing-effects.md](04-standing-effects.md) | Partially functional |
-| 5 | [05-straw-fate.md](05-straw-fate.md) | Not functional as residue accounting (advisory seam) |
-| 6 | [06-cost-settlement.md](06-cost-settlement.md) | Partially functional |
-| 7 | [07-profit.md](07-profit.md) | Technical partial; economic Not verifiable |
+Full detail, fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
 
-## Cross-cutting documents
+## Report contents
 
-- [findings-and-fixes.md](findings-and-fixes.md) — every finding ranked Critical/High/Medium/Low with an exact file/symbol fix and a positive and negative regression scenario.
-- [verification.md](verification.md) — what was verified, how, and what could not be verified.
+- [README.md](README.md) — this index
+- [01-orientation.md](01-orientation.md) — harvest readiness, capacity, contractor market, status reads
+- [02-grain-carts.md](02-grain-carts.md) — `manage_harvest action=cart` and starvation
+- [03-custom-crews.md](03-custom-crews.md) — `manage_harvest action=crew` and `hire_contractor`
+- [04-standing-effects.md](04-standing-effects.md) — reputation and community standing
+- [05-straw-fate.md](05-straw-fate.md) — `manage_harvest action=straw`
+- [06-cost-settlement.md](06-cost-settlement.md) — ledger, fuel/wear, Night settlement, NAV
+- [07-profit.md](07-profit.md) — year outcome, rewards/punishments, repeatability
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, fixes, regression scenarios
+- [verification.md](verification.md) — anchor map, evidence matrix, method, limits
 
-## Evidence policy
+## Method and scope
 
-Every material claim is labelled **source-verified** (read from current source), **committed-artifact** (read from a checked-in artifact such as `docs/reference/`), **runtime-probed** (none here), or **historical** (a prior report's lead, re-derived from source before use). Prior findings `V33-01`, `V33-02` and `V33-03` from the prompt's implementation notes are treated as historical pointers only. `V33-02` (crew booking gates hand harvest) was re-verified in source and is not re-reported as open. `V33-01` and `V33-03` were re-derived from current source and remain open, restated here under new ids.
+Read all non-test Markdown under `lat.md/` (excluding `lat.md/tests/**` and
+`lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Reality was then
+re-derived from `src/` starting at `TOOL_REGISTRY`, following
+`providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`,
+`validateToolArgs`/`normalizeToolArgKeys`, and `invokeTool` into each handler,
+engine mutation, scheduler/Night caller, observation, ledger/NAV and invariant.
 
-## Headline findings
-
-| Id | Severity | One line |
-| --- | --- | --- |
-| HLF-01 | Critical | Immediate contractor harvest reuses the fixed order id `WO-CONTRACTOR-HARVEST`, so a second harvest mints a duplicate lot id `L-WO-CONTRACTOR-HARVEST` and can fail the Night unique-id invariant. |
-| HLF-02 | High | Cart starvation is alert-only: cart capacity is caller-authored, tied to no machine, and changes no throughput or yield. |
-| HLF-03 | High | Straw fate is persisted on the field and displayed, but nothing reads it for residue, nutrients, erosion, baling or grazing. |
-| HLF-04 | High | The exported `manage_harvest` schema omits `orderId`, `startDay`, `days` and `acres`, so a schema-only provider cannot name the cart's order, book a future/multi-day crew, or price a crew by real acres. |
-| HLF-05 | High | Custom-crew records have no year scope, never expire or release, and can spill past day 365; a year-0 booking covers and blocks the same days in later years, and eight lifetime bookings exhaust the action. |
-| HLF-06 | High | Hand-harvest crew coverage ignores booked acres: a 1-acre booking gates a whole-field hand harvest. |
-| HLF-07 | Medium | A flower harvest covered by a custom crew pays the same hand-labour requirement twice (booking charge plus cut-labour posting). |
-| HLF-08 | Medium | Next-year contractor bookings are not debited from the pool, and the horizon/overlap checks are year-blind. |
-| HLF-09 | Medium | Cart assignments accept non-harvest orders, an empty cart id and duplicates, are never retired, and cap at 12 for the whole run. |
-| HLF-10 | Medium | `harvestLogisticsAlerts` is documented as cart + crew but emits only carts, with no enabling tool. |
-| HLF-11 | Medium | `manage_harvest crew` bypasses the contractor market and contractor standing that `hire_contractor` uses for the same service. |
-| HLF-12 | Medium | `strawFate` is validated by no invariant, and there is no way to clear it. |
-| HLF-13 | Low | Read-surface drift: `get_contractor_market` stays visible when external labour is disabled, read-only machinery/scheduler tools advertise `dry_run`, and `get_field_status` does not export its advertised `include_zones`. |
-| HLF-14 | Low | `manage_harvest` declares no required-argument alternatives, so a bare `cart` call returns `NOT_FOUND` instead of naming the missing order id. |
-| HLF-15 | Low | The harvest-summary recap's net omits contractor and crew fees, so it does not reconcile to the ledger for those fields. |
+No `src/`, test, catalog, config or `lat.md/` file was modified. No `bun test`,
+full check chain or live model provider was run. No fixed-seed dispatcher probe
+was executed, so the report never claims runtime success.

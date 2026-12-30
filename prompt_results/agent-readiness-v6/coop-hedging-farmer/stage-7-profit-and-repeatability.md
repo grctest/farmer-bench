@@ -1,43 +1,83 @@
-# Stage 7 - Profit and repeatability
+# Stage 7 — Profit and repeatability
 
-Persona record: seed `1` (fixed; **no run executed**), ruleset `realism_v1`, `standard` opening, 365-day horizon.
-Verdict: **Not verifiable** - no fixed-seed 365-day persona run exists and none was executed; several settlement defects make any economic result untrustworthy anyway.
+**Audit header:** seed 1 (not executed), ruleset `realism_v1`, opening `standard`,
+horizon 365 days. Evidence class: **source-verified** only. Runtime probe: not
+performed.
 
 ## Scope
 
-Reconcile patronage, contract receipts, hedge P&L, margins, fees and liabilities in both NAV bases; repeat a contract/position cycle; and test default, shortfall, expiry and insufficient-cash recovery through day 365.
+Reconcile patronage, contract receipts, hedge P&L, margins, fees, and liabilities
+in both NAV bases; repeat a contract/position cycle and test default, shortfall,
+expiry, and insufficient-cash recovery through day 365.
 
-## Evidence matrix
+## NAV reconciliation (source-derived, both bases)
 
-| Gate | What is checked | Registration/availability | Handler/engine | Mutation | Night caller | Persisted state and invariants | Observation | Ledger/NAV | Source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Effective | patronage | co-op tools | delivery split + day-365 fallback | cash/equity | finance Night (day 365, before tax audit) | `patronizedBushels <= deliveredBushels`, one settlement per year | co-op slice | `coop_patronage` income; `coop_equity` at 85% | `src/farmbench/engine/finance/transfers-night.ts#patronageNight` | source-verified |
-| Effective | contract receipts | forward tools | delivery posts cash or receivables; payment day collects | inventory/cash | market phase pass | contract invariant + receivable invariant | deadlines | receivables at par; deferred clawback only in terminal settlement | `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` | source-verified |
-| Effective | hedge P&L | futures/options tools | settlement entries balance margin, P&L, other income and AP | margin/cash/AP | market Night | **no futures-position invariant** (CH-05) | `get_futures_positions`, `get_options` | **not in NAV** (CH-06) | `src/farmbench/engine/market-system.ts#futuresSettlementEntries` | source-verified |
-| Effective | fees | roll/cancel/min-price post; HTA lock, basis lock, deferred storage do not | - | marketing/cash | - | - | - | fee not charged (CH-18) | `src/farmbench/engine/calibrated-finance.ts#CONTRACT_FEE_BANDS` | source-verified |
-| Effective | liabilities | call payable posts to `accounts_payable`; buyback posts through `payOrAccrue`; losses beyond futures margin post AP | - | AP | - | obligations bucket in NAV | payable wall | both bases | `src/farmbench/engine/ledger.ts#payOrAccrue` | source-verified |
-| Repeatable | second cycle | the same tools accept a second contract/position; option ids are monotonic; futures ids are count-based (collision, CH-05) | - | - | - | - | - | - | `src/farmbench/tools/registry/markets.ts#marketsToolEntries` | source-verified |
-| Repeatable | failure recovery | shortfall marks the contract defaulted and books a payable; a buyer default can be appealed; an accepted out-of-band negotiation returns to refused; a co-op call defaults after four deferrals | - | - | - | - | notices name enabling tools | - | `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` | source-verified |
-| Repeatable | 365-day terminal | the dispatcher clamps sleep/advance to the horizon; positions can outlive it | - | - | - | - | - | terminal NAV omits their value | `src/farmbench/runner/dispatcher.ts#clampSleepToHorizon` | source-verified |
-| Economical | persona margin | no persona artifact exists | - | - | - | - | - | - | - | **not verifiable** |
+`scoring.ts#computeDetailedNav` → `assembleNav`; `RAW_HAIRCUTS` is all 1 (holding)
+and `FORCED_LIQUIDATION_HAIRCUTS` supplies the forced basis.
 
-## Full trace and reconciliation
+| Economic item | NAV bucket / source | Holding | Forced | Ledger/state truth | Evidence |
+|---|---|---|---|---|---|
+| Co-op equity | `coopEquity` via `coopEquityValueCents(equityCents)` (15% haircut) | already haircut | ×1 (haircut already applied) | `extendedSystems.coop.equityCents` == `coop_equity` ledger; `assertCoopState` | source-verified |
+| Contract receipts (deferred-pay receivable) | `receivables` = `accountBalance('receivables') + exportReceivable` | ×1 | ×1 | `market.contracts[].receivableCents` and ledger | source-verified |
+| Forward settlement cash | `cash` (finance.cashCents) | ×1 | ×1 | `finance.cashCents` refreshed from ledger | source-verified |
+| Hedge P&L (futures/options) | `margin` bucket = `futuresMarginAssetCents` + `openPositionMarkToMarketCents` | ×1 | ×1 | mark equals engine quote; realized once at close/expiry | source-verified |
+| Futures/option margin cash | `margin` ledger balance in the same bucket | ×1 | ×1 | `margin` account; released at close/expiry | source-verified |
+| Option premium | `marketing` expense/income at open; long mark asset in `margin` bucket | mark entered once | ×1 | `state.options.positions[].premiumCentsPerUnit` | source-verified |
+| Fees | `marketing` / `professional_fees` (HTA lock/basis lock/roll/cancel/exchange) | reduces cash/P&L | ×1 | ledger postings with once keys | source-verified |
+| Shortfall buyback | `marketing` debit (cash or `accounts_payable` via `payOrAccrue`) | cash/AP | ×1 | contract `shortfallQuantity`, `settlementCents` | source-verified |
+| Co-op call default debt | `accounts_payable` (payable leg) + `losses` | liability via `obligations` | ×1 | `coop_call_default_cents` and payable markers | source-verified |
+| Option/futures settlement losses | loss beyond margin becomes `accounts_payable` in `futuresSettlementEntries` | via obligations | ×1 | chain balances (see stage-4) | source-verified |
 
-- **Patronage:** delivery pays 5c/bu split 50/50; cash lands in `cash` and `coop_patronage` income, equity in `coop_equity` and the co-op asset. NAV counts the cash fully, the equity at 85%, and the tax audit sees the income. The year-end fallback pays only unpatronized bushels and stamps the year even when the total is zero.
-- **Contract receipts:** a cash contract posts `cash`/`crop_sales`; a deferred-pay contract posts `receivables`/`crop_sales` and later `cash`/`receivables`. A shortfall posts a marketing expense and a cash or AP credit. The receipt lines (gross, shrink, drying, penalty, net) reconcile to the contract's `settlementCents`.
-- **Hedge P&L:** futures open posts margin; close/settlement posts cash `max(0, margin+pnl)`, releases margin, books P&L to `other_income` or `marketing`, and any excess loss to `accounts_payable`. Options post premium and short margin; expiry releases margin and pays/keeps intrinsic.
-- **Both NAV bases:** the holding mark prices co-op equity at 85%, receivables and margin at par, and includes liabilities through obligations. The forced basis haircuts inventory/machinery/structures/land/livestock/growing crops/perennials, but not co-op equity, receivables, prepaid or margin. Open futures/option value is in neither.
-- **Repeat cycle:** nothing in the registry prevents a second forward, option or futures cycle; the only repeat hazards are the futures id reuse and the cancel/relieve invariant rejection.
-- **Failure paths:** shortfall, default, expiry and insufficient cash each have a source path, but the shortfall path can corrupt the contract invariant (CH-01) and the default path misattributes to the buyer (CH-04).
+Stated caveats (source-level, cannot be confirmed without a run):
 
-## Defects and notes
+- The NAV buckets are signed and additive; open marks and realized postings are
+  not double-counted because close/expiry posts `futuresSettlementEntries` once
+  and removes the position.
+- `patronageNight` credits both `cash` and `coop_equity` against
+  `coop_patronage`, so the taxable-in-cash leg and the equity leg are both
+  reflected in NAV once.
+- The 365-night day-365 ordering (patronage before tax audit) is explicit in
+  `finance-system.ts#createFinanceSystem`.
+- `FORCED_LIQUIDATION_HAIRCUTS` does not double haircut co-op equity; the 15%
+  haircut is already in `coopEquityValueCents`.
 
-- **CH-06 (Medium):** open derivative value is missing from NAV, so the terminal score does not reconcile hedge P&L; a losing position that outlives day 365 is invisible to the score and the bankruptcy gate.
-- **CH-03 (High; latent Critical):** a sign/cancel cycle monetizes the 4.5% forward premium (`0.045 x spot - 27.5c/bu`; soybean at the catalog base 1150c is +24.5c/bu) once the status invariant is repaired.
-- **CH-22 (Medium):** the committed counterfactual artifact's hedging lenses are label-only. `futures-margin-liquidation-farmer`, `34-forward-hta-min-price-farmer` and `44-negotiated-sale-farmer` all reduce to the same `marketLens` transform (a 100-bu corn lot with the market price at 550 vs 300) and produce byte-identical careful/control hashes (`73170c7c...` / `1380e027...`) and the same 14,949c delta in `docs/reference/scripted-year-baseline.json` (seed 3). `37-coop-patronage-farmer` is a generic lot-value/grade sale lens, not a patronage lens. These lanes do not exercise forwards, negotiation, futures margin or patronage.
-- **Note (committed-artifact):** the generic standard scripted year is unprofitable on seeds 1-3 (profit -23,045,970 / -27,508,202 / -16,597,981 cents against a 35,110,638-cent opening NAV) and harvests zero crop lots; it is not evidence for or against this persona.
+## Recovery paths (source-derived)
 
-## Residual risk
+| Path | Reachable trigger | Engine result / recovery | Evidence |
+|---|---|---|---|
+| Contract default (seller shortfall) | delivery day with insufficient/blocked/quality-rejected inventory | `payOrAccrue` buyback (`spot + 15c` × terms factor); `seller_shortfall:<id>`; `CONTRACT_DEFAULT` notice; contract `defaulted`; `pay_off_lien` hint on lien block | source-verified |
+| Force-majeure relief | `file_force_majeure` (requires ≥1 non-trafficable field) → `claim_force_majeure` | sets `relieved`; due-date reconciliation posts the fee band once — **but C-01 currently makes the post-reconciliation state invariant-invalid** | source-verified |
+| Option expiry | `settle_option` or Night lifecycle | auto-settled at engine mark; long in-the-money exercises, otherwise expires; short only after expiry; margin released | source-verified |
+| Futures expiry / margin call | Night expiry or `enforceFuturesMaintenance` | margin call notice with 3-day cure (`deposit_futures_margin`), then forced liquidation via the same balanced helper; over-margin loss accrues to `accounts_payable` | source-verified |
+| Insufficient cash on a call/seat | `coop_capital_call`, `join_coop`, `sign_marketing_contract` fee branches | specific `INSUFFICIENT_FUNDS` with `enablingTool: 'borrow_operating_line'`, required/shortfall cents; no mutation | source-verified |
+| Insufficient cash on roll/cancel | `roll_forward_contract` / `cancel_forward_contract` | `INSUFFICIENT_FUNDS` before ledger posts | source-verified |
+| Insufficient inventory on negotiated sale | `settle_negotiated_sale` | `INVENTORY_SHORT` before sale | source-verified |
+| Repeated contract/position cycle | unique ids (`FWD-...`, `nextFuturesPositionId`, `nextMonotonicSequence('OPT-')`, monotonic `POST-` ledger sequence) | retires and new ids cannot collide; `COOPCALL-ENGINE-<year>` is intentionally one per year | source-verified |
 
-- No 365-day run, no persona baseline, no second cycle, no terminal-state artifact: economic viability is genuinely unknown.
-- Even with a run, CH-01/CH-03/CH-06 would have to be fixed before the result could be trusted.
+## Repeatability and day-365 conclusion
+
+- **Source-level:** the secondary cycle is supported (monotonic ids, completed
+  contract statuses, retired futures positions, option ids retained after
+  settlement, `htaLockFee` once key, `CTA` collection once keys).
+- **Blocking defect for repeatability through day 365:** **C-01** — once a
+  `claim_force_majeure` relief contract reaches its delivery date, the Night
+  reconciliation rewrites it to `settled` with `deliveredQuantity 0` and the
+  validation hub throws. This is a terminal harness-level failure before day 365
+  for any run that exercises the advertised force-majeure path.
+- **Not established:** profitability or persona economic viability on seed 1.
+  There was no fixed-seed 365-day probe, and the prompt explicitly forbids
+  treating generic reference profitability as evidence.
+
+## Gate verdict (this pass)
+
+- Exposed / Reachable: pass for the recurring contract, option and futures
+  cycles except H-01 and M-02/M-03.
+- Executed / Effective: source wiring is present; **C-01** prevents the force-
+  majeure cycle from completing; no runtime confirmation of the other cycles.
+- Observable: pass (read tools and notices).
+- Settled / durable: ledger postings and NAV buckets reconcile at the source
+  level; C-01 breaks durability for the relieved path.
+- Repeatable / economical: **not verified** — requires an operator-authorized
+  fixed-seed 365-day probe.
+- **Stage status: not verifiable for economics; partially functional for
+  technical support.**

@@ -1,48 +1,47 @@
-# 05 - Settlement truth
+# Settlement truth
 
-## Intent (docs)
+## Scope
 
-- `lat.md/marketing-channels.md#Specialty contracts` and
-  `lat.md/enterprise-economics.md#Chains and sale paths`: `settledLotPriceCents` makes the
-  engine's graded quote the authoritative payable price; a lot's booked value is only a
-  cost basis, the payable is the lower of booked value and quote, and a zero quote stays
-  zero cash.
-- `lat.md/livestock.md#Apiary#Pollination booking-fee fallback` and the shared apiary gates:
-  contract settlement must be re-derivable from persisted kind and fee factor.
+The contract payable must be recomputed from breach, delivery and grade state.
+Sources: `lat.md/livestock.md#Pollination booking-fee fallback`,
+`lat.md/enterprise-economics.md#Apiary quality`,
+`src/farmbench/engine/bees.ts` settlement block,
+`src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts`,
+`src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`.
 
-## Source truth
+## What the docs say
 
-`src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (lines 476-748):
+- On the contract's `endDay` night the apiary tick settles accepted contracts
+  once, deriving `fulfilledColonies` from live, field-seamed, flowering-overlap
+  colonies and `feeFactor` from
+  `(1 − fallout.feeDockShare) × forageScale × coverage × settlementRiskFactor`.
+- Internal (own-field) contracts post no cash; rent-out contracts post
+  `max(0, settlementCents − depositAppliedCents)`.
+- `assertApiaryContracts` recomputes the expected settlement from
+  `settlementKind`, `fulfilledColonies` and `feeFactor` and rejects a mismatch
+  (`expectedSettlement !== contract.settlementCents`).
+- Honey grade applies through `settledLotPriceCents` / `gradeMultiplier`; a
+  caller grade cannot upgrade a persisted downgrade
+  (`honeyStateGrade` takes the worst of lot and hive state).
 
-- re-derives the grade from lot-carried truth (DON, germination, bruise, moisture) before
-  pricing; caller grade labels cannot clear a persisted refusal;
-- `qualityAdjustedPriceCents(marketPrice, grade)` applies the canonical grade haircut;
-- a refused/unquoted crop returns `priceCentsPerUnit: 0` with a disposal handle;
-- `basePriceCentsPerUnit`/`marketPriceCentsPerUnit` are engine values, and a `valueCents`
-  lot basis can only cap the price (finished goods excepted by a state-derived
-  `processed_*` id, never a caller mark);
-- counterparty reputation and delivery-miss penalties are applied after the grade floor.
+## Runtime probe (seed `1`)
 
-For honey, `src/farmbench/tools/livestock/registry-livestock-sales.ts` passes the catalog
-base price as the market quote and `worstGrade([lot, hive-state])` as the grade, so the
-premium cannot survive a breach/downgrade. The canonical grade table haircuts for the honey
-labels (`A: 0`, `B: 0.1`, `C: 0.28`, `processing: 0.6`) are exactly complementary to the
-apiary multipliers (0.9 / 0.72 / 0.4), so the harvest-side and sale-side prices agree.
+| Observation | Value |
+|---|---|
+| Full delivery, no spray, stand flowering | `settlementCents 725700`, `settlementKind:'delivery'`, `feeFactor 1` |
+| Full delivery, spray, stand flowering | `settlementCents 544275`, `feeFactor 0.75`, `beekeeperFeeDockShare 0.25` |
+| Full delivery, spray, stand past flowering | `settlementCents 725700`, `feeFactor 1`, `beekeeperFeeDockShare 0` |
+| Zero delivery | `settlementKind:'booking'`, `settlementCents 1814` |
+| Re-run settlement on already settled state | ledger postings 1 → 1, cash unchanged (once-key) |
+| Tamper `settlementCents` by +1 and run invariants | throws `settled pollination contract ... has invalid settlement` |
+| Honey sale A/B/C/processing | 500 / 450 / 360 / 200 cents per lb |
 
-Contract settlement truth (`src/farmbench/engine/bees.ts` lines 1783-1852):
+## Verdict
 
-- `settlementCents` for delivery = `round(fee * fulfilled * feeFactor)` and for booking =
-  `round(fee * colonyIds.length * 0.25)`;
-- `feeFactor = (1 - fallout.feeDockShare) * forageScale * coverage * settlementRiskFactor`;
-- every cash leg is once-keyed by `pollinationSettlementOnceKey(contractId, yearIndex)`;
-- the settled contract persists `fulfilledColonies`, `settlementCents`, `settlementKind`,
-  `feeFactor`, `depositAppliedCents` and `pollinationDelivered`;
-- `assertApiaryContracts` recomputes `settlementCents` from kind/fee factor/fulfilled
-  colonies and rejects a mismatch.
-
-## Assessment
-
-Pass. No path was found where a caller price or a contract flag can lift the settled
-payable above the engine quote, and the contract's persisted settlement is independently
-recomputed by the invariant. The two bloom-evidence defects in `01-bloom-breach.md` can
-change *which* factor is applied, but not bypass the recompute.
+**Mostly pass, with F-01.** The settlement is not a caller-supplied figure:
+the amount is derived, once-keyed, re-derived by the invariant, and the honey
+grade discount survives into settlement. However the breach dimension of the
+recompute is fed the wrong flag: `bloomSpray` is recomputed from the stand's
+stage at settlement night rather than from the persisted window evidence, so the
+"breach" term collapses to 0 in the normal window-end settlement (see
+[01-bloom-breach.md](01-bloom-breach.md), F-01).

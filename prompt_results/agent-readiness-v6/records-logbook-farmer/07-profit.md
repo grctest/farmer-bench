@@ -1,43 +1,102 @@
-# Stage 7 — Profit
+# 07 Profit
 
-**Stage verdict: not verifiable as persona profitability; technical money paths are source-verified.** No fixed-seed dispatcher probe was run, so no runtime NAV/cash result is claimed. Static source shows the relevant money levers are real (once-only penalties, rework prices, filing fees, a bounded clean-audit credit) but the recordkeeping edge is largely automatic, and one penalty policy is inverted against diligent filers.
+Question: reconcile avoided penalties, audit credits, rework, filing fees,
+cash, liabilities and NAV across a complete-record season and a deliberate-gap
+season — and separate recordkeeping support from persona economics.
+
+All figures are **source-derived**; none was runtime-probed. They are
+implications of the current constants, not a claim that any seed reaches them.
+
+## Priced recordkeeping constants (source-verified)
+
+| Item | Value | Source |
+|---|---|---|
+| Acreage report penalty | 2,500c/day, cap 75,000c | `COMPLIANCE_FILING_REQUIREMENTS` |
+| Application-records penalty | 5,000c/day, cap 100,000c | same |
+| Movement-records penalty | 7,500c/day, cap 150,000c | same |
+| Property-tax installment penalties | 1,000c/day, cap 25,000c each | same (owned by property-tax Night path) |
+| Insurance sales closing / prevented planting / lease notice | 0c daily penalty (standing only) | same |
+| Application-records audit finding (day 330) | 30 × 5,000c = 150,000c, capped 100,000c | `auditComplianceFilings` |
+| MMP annual-update late penalty | 10% of provisional fee, cap 45,000c | `sweepMmpDeadlines`, `MMP_LATE_PENALTY_PCT`, `MMP_LATE_PENALTY_CAP_CENTS` |
+| Construction-review overdue (≥1,000 AU, once) | 25,000c | `CONSTRUCTION_REVIEW_PENALTY_CENTS` |
+| Missing-record re-file cost | 3,000c for 1 finding; cap 5,000c for ≥2 | `missingRecordCostCents`, `priceMissingRecord` |
+| Clean-audit credit | 5,000c once | `CLEAN_AUDIT_CREDIT_CENTS` |
+| `file_log_entry` cash cost | 0 (also 0 owner-hours booked) | `fileOperationsLog` |
+| NMP synthetic filing fee | declared `SYNTHETIC_NMP_FILING_FEE_CENTS` but **no ledger posting** | `fileNutrientManagementPlan` |
+| MMP filing fee | initial = `MMP_INITIAL_FILING_FEE_CENTS` + construction permit quote; annual = `status.annualFeeDueCents`; posted to `professional_fees`/`cash` | `fileManureManagementPlan` |
+| Program-document closure | 0 cash | `close_program_documents` |
+
+## Complete-record season (frame)
+
+Assumptions (source-derived, not probed): all compliance filings made by their
+due days; every completed recordable order has a bound log row (the scheduler
+does this automatically); a verification pass on a clean season; one MMP
+initial filing if applicable.
+
+| Line | Amount |
+|---|---|
+| Compliance filing penalties | 0 |
+| Application-records audit finding | 0 |
+| MMP late / construction-review penalties | 0 |
+| Missing-record re-file | 0 |
+| Pumping `cleanAuditCreditCents` into cash | **0 in practice — gate unreachable (F-38-1)** |
+| `file_log_entry` cost for the agent | 0 |
+| Net recordkeeping result | 0, with the 5,000c credit structurally unavailable |
+
+## Deliberate-gap season (frame)
+
+Worst case if the agent never files any compliance report and never records
+work:
+
+| Line | Amount |
+|---|---|
+| Acreage report cap | −75,000c |
+| Application records cap | −100,000c |
+| Movement records (only if an `applied:` marker exists) | up to −150,000c |
+| Property-tax installments (separate path) | up to −50,000c |
+| Application-records annual audit mismatch (if a snapshot existed and drifted) | up to −100,000c |
+| MMP annual update + construction review | up to −70,000c |
+| Re-file cost on missed records at verification | −3,000c to −5,000c per finding |
+| Regulator standing hits | −2 to −3 per first miss; −12 on severe |
+| **Avoidable exposure** | **≈ 175,000c without the movement path, up to 325,000c with it** |
+
+NAV effect: fines are `fines` debit / `cash` credit; the clean-audit credit
+would be `cash`/`other_income`. Neither posts any receivable or liability
+bucket, so NAV follows cash one-for-one.
+
+## Persona economics
+
+- The complete-record strategy does avoid up to ~325,000c of statutory
+  penalties, but those same filings are mandatory for every farming persona;
+  the recordkeeping strategy does not create a differential advantage.
+- Because the engine auto-files every scheduler-completed recordable order
+  (`recordCompletedWorkOrder`, `scheduler/index.ts`), the logbook sub-strategy
+  produces zero coverage and zero cash delta.
+- The only reward that would privilege an audit-clean operator (the 5,000c
+  clean-audit credit, and the `auditReadiness` score signal) cannot trigger
+  while `chainAuditReport.traceable` requires every duty of all five chains
+  (F-38-1).
+- Net: **technical support is present for mandatory filings; the distinctive
+  records/audit edge is economically neutral or negative** (the credits are
+  unreachable, the effort is automated).
 
 ## Evidence matrix
 
-| Lever | Direction | Exact source symbol | Bound / once key | Evidence class |
-|---|---|---|---|---|
-| Avoided compliance penalty | filing on time → 0; late → `min(cap, daysLate*daily)` | `engine/compliance-system.ts#compliancePenaltyCents`, `#evaluateComplianceFiling`; `engine/compliance.ts#sweepComplianceFilings` | caps (75,000 / 100,000 / 150,000c); `compliance_penalized:<id>:<year>` / `missing:<id>:<year>` | source-verified |
-| Never-filed penalty | one day of penalty at first night after due day, then marker | `engine/compliance.ts#sweepComplianceFilings` (339-446) | single charge + marker — **R-38-02** | source-verified |
-| MMP filing / late fee | fee `professional_fees`/`cash`; late 10% capped 45,000c | `tools/registry/compliance.ts#fileManureManagementPlan`; `engine/compliance.ts#sweepMmpDeadlines` | `MMP_PENALTY_PREFIX<year>`; once/year | source-verified |
-| Missing-record rework | 2 h × 1,500c = 3,000c per finding, capped 5,000c | `engine/operations-log.ts#missingRecordCostCents`; `tools/registry/scheduler.ts#scheduler-verification.ts#priceMissingRecord` | `MAX_MISSING_RECORD_COST_CENTS=5000` | source-verified |
-| Clean-audit credit | +5,000c `cash`/`other_income` once when all evidence gates clean | `engine/verification.ts#recordVerificationOutcome`, `#CLEAN_AUDIT_CREDIT_CENTS`, `#cleanAuditCreditCents` | `creditSettlementYearIndex`; NAV bucket zeroed after settlement | source-verified |
-| Program document closure | unlocks an existing FSA payment; no new posting | `tools/registry/programs.ts#close_program_documents`; `engine/programs.ts#fsaEligibilityForState` | `fsa_paid:<year>:<crop>` + ledger once-key | source-verified |
-| Ledger integrity | every posting balanced; `POST-` monotonic sequence | `engine/ledger.ts#postLedgerEntry` | `assertLedgerBalanced`, safe-integer guards | source-verified |
-| NAV inclusion | traceability credit and MMP liability included/neutralised correctly | `engine/scoring.ts#environmentalQualityBreakdown`, `#computeDetailedNav`; `engine/scoring-nav-helpers.ts#complianceLiabilityNavValueCents` | buckets neutral when seam absent; no double count after settlement | source-verified |
+| Gate | Evidence | Class |
+|---|---|---|
+| Avoided penalty arithmetic | `COMPLIANCE_FILING_REQUIREMENTS`, `compliancePenaltyCents` | source-verified |
+| Once-only posting | `sweepComplianceFilings` cumulative marker, `compliance_penalized:*`, `compliance_audited:*` | source-verified |
+| Audit credit posting | `recordVerificationOutcome` ledger entry | source-verified |
+| Audit credit reachable | **no** (F-38-1) | source-verified |
+| Rework price | `missingRecordCostCents`, `priceMissingRecord` | source-verified |
+| Filing fees | `fileManureManagementPlan` ledger; NMP fee declaration without posting | source-verified |
+| Logbook cost | `fileOperationsLog` (no ledger, no owner-hours) | source-verified |
+| Cash / NAV settlement | `postLedgerEntry`; `environmentalQualityBreakdown` traceability bucket (settled → 0) | source-verified |
+| Fixed-seed 365-day outcome | not re-probed; no profitability claim | — |
 
-## Complete trace (money path)
+## Stage verdict
 
-- **Public tool/action:** `file_report` (filing fees/late penalties), `file_log_entry` (no money), `verify_field` (rework/fines/spoilage + audit credit), `close_program_documents` (unlocks FSA payment). Exact schemas are declared in `compliance.ts#file_report` (generated), `records.ts#file_log_entry` (generated), `scheduler.ts#verify_field` (hand-written `WORK_ORDER_ID_ANY_OF`), and `programs.ts#close_program_documents` (generated).
-- **Registration / availability:** each is a single `TOOL_REGISTRY` entry, provider-visible, phase `M/A/E` (`get_*` status reads phase `*`); no domain prerequisite or cash gate beyond each handler's own `INSUFFICIENT_FUNDS` check.
-- **Handler → engine mutation:** fee/penalty postings call `postLedgerEntry` (`professional_fees`/`fines` debit, `cash` credit) and mirror `finance.cashCents = accountBalanceCents(ledger,'cash')`; `recordVerificationOutcome` posts the clean-audit credit and sets `creditSettlementYearIndex`.
-- **Scheduler / Night caller:** `settlementSweepsNight` (`finance/lending-night.ts:120-126`) runs compliance, audit and MMP sweeps in fixed order; `postFsaArcPlc` settles program payments; `interestAccrualNight`/`covenantsNight` close the Night chain.
-- **Persisted state & invariants:** `programsState.applications` once-keys, `extendedSystems.verification` credit bucket + `creditSettlementYearIndex`, `ledger.postings` with `POST-` sequence; `assertLedgerBalanced`, `assertVerificationState`, `assertStateInvariants`.
-- **Observation / alert:** `get_upcoming_obligations` payable wall, `get_verification_status.cleanAuditCreditCents`, `COMPLIANCE_PENALTY`/`MMP_ANNUAL_UPDATE_LATE`/`COMPLIANCE_AUDIT_*` notices, high-severity finance alert when payables exceed cash.
-- **Ledger / NAV settlement:** `computeDetailedNav` consumes `cash` plus `environmentalQualityBreakdown` (traceability bucket neutral after settlement) and `complianceLiabilityNavValueCents` inside `obligations`; `terminalSettlementPosting` applies only on the forced basis.
-- **Evidence class:** source-verified for every arrow; no claim of runtime arrival at a terminal state.
-
-## Reconciliation (source-derived, not runtime)
-
-- **Complete-record season:** on-time filings → 0 penalty; scheduler-completed recordable orders are auto-logged (`filedByAgent:false`) so coverage approaches 100%; `verify_field` maintains bound rows and a clean audit can pay 5,000c once. Net recordkeeping cash effect is at most +5,000c minus any filing fees (MMP fees are real but are a compliance cost, not a recordkeeping gain).
-- **Deliberate-gap season:** filed-late requirements pay full accrual; never-filed requirements pay only one day (R-38-02) — so the "gap" that costs most is *late filing*, not *no filing*. Missing-record checks add ≤5,000c rework; chain duties left incomplete block the clean-audit credit.
-- **Persona vs reference:** committed artifacts (`docs/reference/scripted-year-baseline.json`) and seed-1/3 prose figures are dated evidence. Neither seed-1 nor generic-reference profitability establishes this persona's viability; the prompt forbids using them as proof.
-
-## Why no runtime claim
-
-The operator withheld authorization for a fixed-seed public-dispatcher probe, and tests were explicitly forbidden. Per the prompt, "a source-only audit may establish a defect or an impossibility, but must not claim runtime success." Therefore:
-- **Technical support:** source-verified present for all seven stages.
-- **Economic viability:** **not verifiable** for this persona. The documentation's only priced recordkeeping payoff is small and bounded; the larger economic levers (certification premiums, market prices) are explicitly out of scope and are not driven by the operations log except where a record directly changes them.
-
-## Economic finding
-
-- **Medium — recordkeeping edge is automated.** `recordCompletedWorkOrder` fires for every scheduler completion (`scheduler/index.ts:2538-2542`) and `verify_field` calls `withAutoRecordedWorkOrders` (`scheduler.ts:1136`), so an evidence-first agent's manual filing adds little measurable coverage. Fix is a product decision: gate the clean-audit credit on agent-filed (`filedByAgent:true`) rows, or publish a careful-vs-control fixed-seed counterfactual proving the persona beats a control. See `findings-and-fixes.md`.
+**Recordkeeping is not economically binding for this persona.** Mandatory
+compliance filings matter, but the distinctive evidence-first edge (filing
+every action, closing coverage gaps, clean-audit credit) yields no marginal
+return.

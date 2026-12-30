@@ -1,0 +1,23 @@
+52 |       const persisted: GridDeltaSnapshotRecord = {
+53 |         seed,
+54 |         record: { ...record, kind: 'grid-chunk-delta-v1', deltas },
+55 |       };
+56 |       const json = canonicalStringify(persisted);
+57 |       statement.run(
+                     ^
+SQLiteError: database or disk is full
+      errno: 13,
+ byteOffset: -1,
+       code: "SQLITE_FULL"
+
+      at #run (bun:sqlite:195:25)
+      at persistGridSnapshots (/workspace/farmer-bench/src/farmbench/persistence/grid-snapshots.ts:57:17)
+      at writeSnapshotImpl (/workspace/farmer-bench/src/farmbench/persistence/snapshot-storage.ts:107:5)
+      at <anonymous> (/workspace/farmer-bench/src/farmbench/persistence/run-store.ts:1431:9)
+      at transaction (bun:sqlite:472:27)
+      at commitSessionPhase (/workspace/farmer-bench/src/farmbench/runner/session-commit.ts:87:47)
+      at advanceSessionPhase (/workspace/farmer-bench/src/farmbench/runner/phase-advance.ts:162:3)
+      at advanceInteractivePhase (/workspace/farmer-bench/src/farmbench/runner/phase-advance.ts:238:18)
+      at advanceSleepDays (/workspace/farmer-bench/src/farmbench/runner/phase-advance.ts:320:24)
+
+Bun v1.5.0 (Linux x64)

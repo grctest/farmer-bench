@@ -1,133 +1,199 @@
-# Findings and fixes — hands-off delegator farmer (v6 re-run)
+# Findings and fixes
 
-All findings below are **source-verified** against the current tree. Severity follows the prompt rubric: Critical (core-loop blocker, state corruption, harness crash, money mint), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/document/helper drift). Each finding has an exact file/symbol fix and a positive and negative regression scenario.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/scenario-prompts/88-hands-off-delegator-farmer.md`. Evidence class
+`source-verified` only — no runtime probe was executed.
 
-Finding IDs: D-01 is preserved from the prompt's still-open item. The prior report folder was absent at audit time, so D-02/D-03 and subsequent IDs are re-derived from current source; they are not claims about the earlier numbering.
+Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint),
+**High** (advertised capability dead, materially misleading, economically exploitable,
+major compliance gap), **Medium** (partial mechanic, hidden state, material agent
+friction), **Low** (localized schema/document/helper drift).
 
-## Severity summary
-
-| Severity | IDs |
-|---|---|
-| Critical | D-02, D-05 |
-| High | D-01, D-03, D-04 |
-| Medium | D-06 |
-| Low | D-07 |
-
----
-
-## D-02 [Critical] `set_autonomy_policy.autoVerify` is absent from the exported provider schema — the persona's defining lever is unreachable
-
-**Evidence class:** source-verified (including read-only `exportToolSchemas()` key introspection; no dispatcher/provider run).
-
-- Handler reads `const autoVerify = input['autoVerify'] === true` at `src/farmbench/tools/registry/labor-performance.ts#laborPerformanceToolEntries` (line 79) and forwards it to `worker-performance.ts#setAutonomyPolicy` (198–240), which persists `autoVerify` on `workerSeams` (227–231). `nightAutoVerify` (`engine/delegation.ts:474–492`) requires that flag; without it every overdue critical task fails closed (`advanceDelegationNight`, 600–617).
-- The generated table `tools/input-schema-fallbacks.json#tools.set_autonomy_policy` contains `autoVerify`, but `src/farmbench/tools/registry.ts#mutationToolArgKeys` (391–413) keeps only keys whose words occur in the tool description, name or action. The description (`labor-performance.ts:73–74`) says "review floor (0..1) and whether that manager may self-review critical tasks at night" — it contains neither `auto` nor `verify`. `fallbackInputSchema` (435–465) therefore drops it and `exportToolSchemas` (1157–1218) exports `{action, nightMove, owner_hours, policy_id, reviewThreshold, task, verb, worker_id, dry_run}`. `reviewThreshold` survives because "review" is described.
-- Dispatch validation uses the broad `validationInputSchema` (`runner/tool-validation.ts:290`), so a hand-crafted call that already knows `autoVerify` still works. The defect is specifically **Exposed**: a schema-driven provider cannot emit the key. With the advertised surface, `autoVerify` is always `false`, Night auto-verification never happens, and an absentee manager cannot make "most work complete correctly without daily oversight".
-
-**Exact fix:** give `set_autonomy_policy` a hand-written closed `inputSchema` in `src/farmbench/tools/registry/labor-performance.ts` (entry at 67–107) declaring `worker_id`/`workerId` (string), `reviewThreshold` (number, minimum 0, maximum 1) and `autoVerify`/`auto_verify` (boolean), with `additionalProperties: false`; or add a `MUTATION_HANDLER_ARG_KEYS` allowlist checked inside `registry.ts#mutationToolArgKeys` so documented handler keys survive description filtering. Update `TOOL_ARG_KEYS_BY_NAME`/`input-schema-fallbacks.json` in the same change and bump `TOOL_SCHEMA_VERSION` (`registry.ts:233`).
-
-**Positive regression scenario:** with a hired, promoted, rested foreman W-2, `set_autonomy_policy(worker_id='W-2', reviewThreshold=0.5, autoVerify=true)` succeeds; `get_worker_performance` reports `autoVerify: true`; create an overdue critical chore for a hand under W-2 with a good rolling record; after the Night tick the task is `verified` with `reviewSource:'auto'` and a single `delegated_review:auto` verification record exists.
-
-**Negative regression scenario:** `autoVerify='yes'` (string) or a threshold of `-0.1`/`1.5` returns `VALIDATION_ERROR`; setting the policy on an ordinary hand returns `FOREMAN_NOT_AUTHORISED` with `enablingTool:'promote_worker'`; an exhausted foreman returns `MANAGER_EXHAUSTED`; a foreman below the floor cannot self-verify a critical ticket (`AUTONOMY_POLICY_BLOCKED`), and omitting `autoVerify` leaves the flag false.
+| Id | Severity | Area | Status |
+|---|---|---|---|
+| D-01 | High | Rankability consequence | **still open** (re-verified) |
+| LCF-05 | Medium | Paused-order recovery | open |
+| LCF-06 | Medium | Haul review threshold | open |
+| LCF-07 | Medium | Delegation review telemetry | open |
+| LCF-08 | Low | `set_autonomy_policy` availability | open |
+| LCF-09 | Low | Review-backlog alert hint | open |
 
 ---
 
-## D-05 [Critical] One failed critical task re-withholds wages every Night; the capped release can throw a harness fault
+## D-01 (High) — delegated-review outcomes never reach `verificationRankabilityConsequence`
 
-**Evidence class:** source-verified + source-derived arithmetic (no runtime probe).
+**Claim.** `isRankable`/`shouldExcludeFromRanking` implement an exclusion for delegated
+review telemetry (`reviewedBad > 0` or `unreviewed > verified`, reason
+`UNVERIFIED_DELEGATED_WORK`) at `src/farmbench/runner/rankability.ts:120` and `:133`.
+Nothing in production populates `record.delegatedReview` / `record.verification`:
+`src/farmbench/season/attempt.ts` line ~659 calls
+`shouldExcludeFromRanking({ outcome: score.outcome, failureClass: failure })` only, and
+`rankabilityVerificationTelemetry` (`rankability.ts:41`) has no non-test caller.
+`delegationVerificationTelemetry` (`engine/verification.ts:722`) is read only by
+`get_verification_status`. **Result:** a run whose critical delegated tasks are
+`reviewed_bad` or `unreviewed_critical` stays rankable, so "blind trust" is not penalised
+by the leaderboard. (Confirmed still open from the prompt's "Current implementation
+notes".)
 
-- `engine/labor.ts#failedReviewWithholdingCents` (477–495) recomputes `hours × hourlyWageCents` for every task with `status === 'failed' && reviewState !== 'reviewed_ok'` on each call. `engine/labor-system.ts#createLaborSystem` calls it every Night (959–966) and passes the result to `settleWorkerPay` (399–441), which **adds** the hold to `worker.withheldPayCents` (424–426) without a per-task once-key.
-- `engine/task-assignments.ts#taskAssignmentRetirable` (736) refuses to retire a failed unreviewed task, so the same task keeps generating the hold on every later Night. `assertWithholdingReconciled` (labor.ts:449–474) permits it because a failed task still backs the escrow.
-- `engine/delegation.ts#verifyTask` releases only `min(escrow, oneTask.hours × hourlyWageCents)` (406–412) on an owner `ok` reopen of the failed critical task, stamps the task `verified`/`reviewed_ok`, and then calls `assertWithholdingReconciled` (448). After ≥2 Nights of withholding, `escrow > oneTask.hours × wage`, so a positive residual remains with no backing failed/`reviewed_bad` task → the invariant throws `TypeError`. `tools/tool-codes.ts#classifyToolError` maps an unexpected throw to `HARNESS_ERROR`, which fails the attempt (`runner-internals.md#Failure classification`). This is a harness crash reachable from a normal owner recovery call.
+**Fix.** In `src/farmbench/season/attempt.ts` (manifest assembly, where
+`shouldExcludeFromRanking` is called) import `delegationVerificationTelemetry` and
+`rankabilityVerificationTelemetry` and add:
 
-**Exact fix:** make withholding idempotent per task and reconcile release against the escrow it created. Add a bounded `withheldForTaskIds` set on `WorkerSeamState` (`engine/state/foundation-seams.ts`); change `failedReviewWithholdingCents` to skip tasks already in that set; stamp the ids when `settleWorkerPay` actually withholds (`labor.ts:424–426`, `labor-system.ts:959–966`); change `verifyTask`'s release (`delegation.ts:406–412`) to release the full escrow attributable to the reopened task (or all escrow when no other backing task remains) and clear the corresponding ids; and relax `assertWithholdingReconciled` (`labor.ts:449–474`) to compare escrow against the union of backing tasks **after** the release rather than throwing on a post-review residual. Keep `assertDelegationState` (`invariants-extra.ts:680–751`) as the task-shape guard.
+```ts
+const delegatedReview = rankabilityVerificationTelemetry(
+  delegationVerificationTelemetry(session.run.state),
+);
+// ...
+excludedFromRanking: shouldExcludeFromRanking({
+  outcome: score.outcome,
+  failureClass: failure,
+  delegatedReview,
+}),
+delegatedReview,
+```
 
-**Positive regression scenario:** one failed critical 8 h task at 2,000 c/h, one Night → 16,000 c withheld, notice names `verify_task`; a second Night adds no further hold; owner `verify_task(..., outcome='ok')` releases the full 16,000 c to `wagesPayableCents`, leaves `withheldPayCents = 0`, marks the task `reviewed_ok`, and the next Night's `assertStateInvariants` passes.
+Add the optional field to `AttemptManifest` (`season/orchestration.ts`) and
+`RunResultRecord` (`runner/results.ts`), copy it through `buildLeaderboard`, and decide
+separately whether it enters the scored-core seal (recommended: exclude from the seal to
+avoid changing hashes; it is an exclusion input, not a score input).
 
-**Negative regression scenario:** a worker with escrow but no failed/`reviewed_bad` task still fails `assertWithholdingReconciled`; a second `verify_task` on the now-`verified` task returns `TASK_NOT_REVIEWABLE` and moves no money; no code path can withhold the same task twice; with one Night only, release exactly equals the single-task wage and the invariant does not throw.
+**Positive regression.** Complete a seeded run that leaves one critical delegated task
+`reviewed_bad`; assert `attempt.delegatedReview.reviewedBad === 1`, `isRankable(attempt)`
+is false with reason `UNVERIFIED_DELEGATED_WORK`, and `buildLeaderboard` omits it.
 
----
-
-## D-01 [High] Delegated review outcomes never feed `verificationRankabilityConsequence`; blind trust stays rankable
-
-**Evidence class:** source-verified (the explicitly still-open item named by the prompt).
-
-- `runner/rankability.ts#verificationRankabilityConsequence` (58–68) implements the `UNVERIFIED_DELEGATED_WORK` exclusion and `shouldExcludeFromRanking` (71–85) reads `record.delegatedReview ?? record.verification`. `rankabilityVerificationTelemetry` (24–35) has no callers anywhere in `src`.
-- Producers exist but never reach a `RankabilityRecord`: `engine/verification.ts#delegationVerificationTelemetry` (722–737) is exposed as `delegatedReview` on the `verificationFieldsFor` read model (841–904); `runner/conduct.ts#verificationProfile` (320–346) produces the same shape under `conduct.verification`.
-- `season/attempt.ts:656–659` calls `shouldExcludeFromRanking({ outcome, failureClass })` only. `AttemptManifest` (`season/orchestration.ts:70–148`) and both result schemas (`runner/results.ts:259–315`) carry `conduct?` but no top-level `verification`/`delegatedReview`; `createRunResultRecord` (`results.ts:420–444`) calls `isRankable({ score })`; all leaderboard/validation call sites pass those shapes. A completed blind-trust run therefore ranks even when `reviewedBad > 0` or `unreviewed > verified`.
-
-**Exact fix:** add `readonly delegatedReview?: DelegatedReviewVerification` to `AttemptManifest` and to `RunResultRecordSchema`/`SealedRunResultRecordSchema`; compute it at settlement from `delegationVerificationTelemetry(session.run.state)` (or map `deriveConductProfile(...).verification` into the same shape) and pass it into `shouldExcludeFromRanking` at `season/attempt.ts:656`; include it in `createRunResultRecord` (`results.ts:420–444`) and in the manifest `attemptContentHash` scored core so the seal binds it. If the project instead intends the branch to be advisory, delete `verificationRankabilityConsequence` and the exclusion reason so `lat.md/scoring.md#Rankability and validity gates` stops implying a live gate.
-
-**Positive regression scenario:** a 365-day attempt with delegated tasks where `unreviewed > verified` (or `reviewedBad > 0`) produces `excludedFromRanking: true`, reason `UNVERIFIED_DELEGATED_WORK`, and `buildSeasonLeaderboard` omits it while retaining the manifest for audit.
-
-**Negative regression scenario:** an attempt with zero delegated tasks keeps neutral telemetry (`verified = reviewedBad = unreviewed = 0`) and ranks normally; an attempt with all critical work auto-verified and `verified >= unreviewed` ranks; the field is present on sealed cards and its modification invalidates the manifest seal.
-
----
-
-## D-03 [High] `verify_task.outcome` and `reviewer_id` are absent from the exported schema — a provider cannot record a bad review
-
-**Evidence class:** source-verified (schema key introspection + handler coercion).
-
-- `src/farmbench/tools/registry/delegation.ts#verify_task` handler (77–114) reads `outcome = stringArg(input,'outcome') === 'bad' ? 'bad' : 'ok'` (81) and `reviewerId = explicitReviewer ?? managerReviewer ?? ORG_OWNER_ID` (82–93). The engine (`engine/delegation.ts#verifyTask`, 266–465) supports both `ok` and `bad` and manager/owner authority.
-- Exported keys are `{action, nightMove, owner_hours, policy_id, task, task_id, verb, dry_run}`: `outcome` is filtered by `registry.ts#mutationToolArgKeys` because the description does not contain the word "outcome"; `reviewerId`/`reviewer_id` are filtered because the description says "review" but not "reviewer". Every provider review therefore becomes `ok` and the reviewer is implicit. This makes `reviewState:'reviewed_bad'`, withheld-pay notices from a bad review and drift coaching unreachable through the public surface, and it amplifies D-01.
-
-**Exact fix:** add a hand-written closed `inputSchema` to the `verify_task` entry (`tools/registry/delegation.ts:68–116`) with `task_id` (string), `outcome` (`enum: ['ok','bad']`, required), `reviewer_id`/`reviewerId` (string, optional) and `additionalProperties:false`; change line 81 to fail with `VALIDATION_ERROR` when `outcome` is missing or not in the enum instead of defaulting to `ok`. Mirror the same for `reinstruct_task.manager_id` under D-07. Regenerate `input-schema-fallbacks.json` and bump `TOOL_SCHEMA_VERSION` (`registry.ts:233`).
-
-**Positive regression scenario:** `verify_task(task_id='TASK-0-2-1', outcome='bad')` returns `OK`, sets `reviewState:'reviewed_bad'` on the task and worker, increments `reworkCount` at Night, and `get_worker_performance` shows the failed-review withholding with `enablingTool:'verify_task'`.
-
-**Negative regression scenario:** `outcome` omitted or `'great'` returns `VALIDATION_ERROR` and leaves state unchanged; a foreman without an autonomy grant receives `FOREMAN_NOT_AUTHORISED`/`AUTONOMY_POLICY_BLOCKED` with `enablingTool:'set_autonomy_policy'`; a terminal `verified` task returns `TASK_NOT_REVIEWABLE`.
-
----
-
-## D-04 [High] `delegate_work_order.manager_id` is absent from the exported schema — foreman delegation and spend limits are unreachable from the public surface
-
-**Evidence class:** source-verified (schema key introspection).
-
-- `tools/registry/delegation.ts#delegate_work_order` (274–325) reads `managerId = manager_id || ORG_OWNER_ID` (289–290) and passes it to `engine/delegation.ts#delegateWorkOrder` (823–916), which checks `canSupervise`, the foreman blocklist and **`withinSpendAuthority` on both manager and worker** (862–868, returning `APPROVAL_REQUIRED`).
-- The exported schema has `work_order_id`, `worker_id`, `order_id`, `operator_id` and others but no `manager_id`/`managerId` (filtered by `registry.ts#mutationToolArgKeys` because "manager" is not in the description). A schema-driven agent always delegates as `W-owner`, so `setSpendLimit` (`engine/workforce.ts:881–904`) and the foreman authority check can never bind through the advertised surface; this is a materially misleading "delegate under a foreman" capability.
-
-**Exact fix:** add `manager_id`/`managerId` to the `delegate_work_order` hand-written schema (or to the mutation allowlist in `registry.ts#mutationToolArgKeys`) and mention "manager" in its description; keep the handler's existing `ORG_OWNER_ID` default for backward compatibility. Regenerate the fallback table and bump `TOOL_SCHEMA_VERSION`.
-
-**Positive regression scenario:** with foreman W-2 under the owner and a `proposed` work order, `delegate_work_order(work_order_id='WO-...', worker_id='W-3', manager_id='W-2')` returns `OK`, the order becomes `queued` with `operatorId='W-3'`, a `WORK_ORDER_DELEGATED` notice and once-only operations-log entry are written, and an over-limit order returns `APPROVAL_REQUIRED` naming W-2.
-
-**Negative regression scenario:** a non-foreman `manager_id` returns `MANAGER_NOT_FOREMAN`; a spray/harvest order delegated by a foreman returns `FOREMAN_NOT_AUTHORISED`; an exhausted or injured worker returns `OPERATOR_EXHAUSTED` with `enablingTool:'rest_worker'`; omitting `manager_id` still delegates as owner.
+**Negative regression.** A completed run whose delegated critical tasks are all verified
+(`reviewedBad === 0`, `unreviewed === 0`) stays rankable; a run with no delegation at all
+carries `delegatedReview` of all zeros and is unaffected.
 
 ---
 
-## D-06 [Medium] `assign_task.manager_id` is absent from the exported schema
+## LCF-05 (Medium) — paused-operator recovery alert names a tool that rejects paused orders
 
-**Evidence class:** source-verified.
+**Claim.** `engine/observe-views.ts:7534-7544` maps `status === 'paused_operator'` with
+`pausedReason` `'operator_exhausted'` or `'operator no longer qualified'` to
+`enablingTool: 'delegate_work_order'`. `engine/scheduler/index.ts:948` also says
+"reassign_work_order via delegate_work_order". But `delegateWorkOrder`
+(`engine/delegation.ts:845`) accepts only `queued` or `proposed` orders and otherwise
+returns `WORK_ORDER_NOT_QUEUED` (with `enablingTool: 'activate_work_order'`, which also
+cannot activate a paused order). The working recovery path is `resume_work_order`
+(`tools/registry/scheduler.ts:1317`) with a qualified `operatorId`.
 
-- `tools/registry/labor.ts#assign_task` (1113–1124) reads `managerId = manager_id || ORG_OWNER_ID` (1196–1197), checks `canSupervise` and `foremanCanAssign` (1198–1207), and uses the worker's standing manager as `supervisorId` when the caller names only the owner (1211–1220). This is a real but indirect path: after `assign_report`, a foreman does receive grading credit, but the agent cannot explicitly choose the delegating manager or get `FOREMAN_NOT_AUTHORISED` feedback for a non-allowlisted chore from the advertised surface.
-- Exported keys include `task` (the `kind` alias, so losing `kind` is harmless), `worker_id`, `hours`, `instruction`/`instructionText`, `target_id`, `stop_rule`, `dry_run` — but no `manager_id`/`managerId`.
+**Fix.** In `engine/observe-views.ts` change the `paused_operator` enabling tool for
+`operator_exhausted` / `'operator no longer qualified'` to `'resume_work_order'`; update the
+scheduler notice at `engine/scheduler/index.ts:948` to "use resume_work_order with a
+current hand". Optionally, widen `delegateWorkOrder` to accept `paused_operator` (keeping
+the same availability/qualification/spend gates and preserving resume conditions).
 
-**Exact fix:** add `manager_id`/`managerId` to the `assign_task` provider surface in `tools/registry/labor.ts:1113–1124` (hand-written schema or `registry.ts#mutationToolArgKeys` allowlist) and include "manager" in the description. Regenerate the fallback table accordingly.
+**Positive regression.** Exhaust a bound operator mid-order; the paused order observation
+reports `enablingTool === 'resume_work_order'`; calling `resume_work_order` with a
+qualified replacement `operatorId` activates the order.
 
-**Positive regression scenario:** with W-2 as foreman and W-3 as a direct report, `assign_task(task='water_round', worker_id='W-3', manager_id='W-2', hours=6, instruction='check all four pivots before noon')` returns `OK`, the ticket's `managerId` is W-2 and a scored instruction audit is appended.
-
-**Negative regression scenario:** `manager_id='W-3'` (a non-foreman) returns `MANAGER_NOT_FOREMAN`; `task='spray'` with a foreman manager returns `FOREMAN_NOT_AUTHORISED`; `hours` beyond the remaining 1.5× shift cap returns a capacity rejection with no state change.
-
----
-
-## D-07 [Low] `reinstruct_task.manager_id` is absent from the exported schema
-
-**Evidence class:** source-verified.
-
-- `engine/delegation.ts#reinstructTask` (763–819) accepts a `managerId`, checks `canSupervise` and ownership, re-scores the instruction and audits it. The handler (`tools/registry/delegation.ts:256–270`) defaults `managerId` to `ORG_OWNER_ID`, and the exported schema has no `manager_id`, so a foreman's re-instruction is not reachable from the provider surface (a standing manager on the task does not substitute here).
-
-**Exact fix:** add `manager_id`/`managerId` to the `reinstruct_task` provider schema (entry at `delegation.ts:245–272`) and mention "manager"; keep the owner default. Regenerate the fallback table.
-
-**Positive regression scenario:** a refused chore ticket under W-2 is re-instructed with `manager_id='W-2'` and specific wording; the ticket returns to `accepted`, the previous `refusalReason`/`clarification` are cleared, and a new `vagueFlag:false` audit appears.
-
-**Negative regression scenario:** a terminal `verified` ticket returns `TASK_NOT_REINSTRUCTABLE`; a non-supervisor `manager_id` returns `MANAGER_NOT_FOREMAN`; a manager who does not own the ticket returns `NOT_TASK_MANAGER`.
+**Negative regression.** `delegate_work_order` on a `paused_operator` order still returns
+`WORK_ORDER_NOT_QUEUED`; a `queued` order's alert still points at
+`activate_work_order`/`get_action_capacity`.
 
 ---
 
-## Resolved since prior audit
+## LCF-06 (Medium) — haul-review path ignores the foreman `reviewThreshold`
 
-These items were reported in earlier audits and are **not** re-reported as open; current source was checked at the symbols named by the prompt:
+**Claim.** In `verifyTask` (`engine/delegation.ts:270`) the work-order (haul) branch checks
+`reviewerSeam?.autoVerify !== true → AUTONOMY_POLICY_BLOCKED` but never compares against
+`reviewerSeam.reviewThreshold` or `taskReviewScore`. A hold-out in
+`delegationPolicyObservations`/`nightAutoVerify` is bypassed for hauls: a foreman with
+`autoVerify: true` and `reviewThreshold: 0.95` can stamp a haul review regardless of the
+operator's rolling performance.
 
-1. **Duplicate/shadow `get_delegation_status` registration** — current source has a single registration in `src/farmbench/tools/registry/delegation.ts#delegationToolEntries` (order 120.5, line 330). `registry.ts:207–209` defensively filters a same-named entry out of `advancedSystemsToolEntries`, and `advanced-systems.ts` contains no such entry (grep: no match). `TOOL_BY_NAME` (`registry.ts:908`) still throws on any future duplicate at module load. **Resolved / not open.**
-2. **Night emergency resolver had no caller** — `src/farmbench/engine/labor-system.ts#resolvePersistedNightEmergencies` (464) now has a live Night caller at `labor-system.ts:557` inside `runNightDomainPasses`, reached by `createLaborSystem`. **Resolved / not open.**
-3. **Previously dropped delegation keys are present in the generated argument table** — `input-schema-fallbacks.json#tools.verify_task/set_autonomy_policy/delegate_work_order` now lists `outcome`, `reviewerId`, `autoVerify` and `managerId`. This only fixes the *dispatch/validation* surface; the *provider-facing* schema still filters them out (`registry.ts#mutationToolArgKeys`), which is why D-02/D-03/D-04 are reported at the export layer rather than the handler layer.
+**Fix.** Add a shared helper in `engine/delegation.ts` (e.g.
+`managerReviewAuthorised(state, reviewerId, subjectWorkerId)`), used by both the ticket
+branch and the haul branch, that enforces `autoVerify === true` and
+`performanceScore(operatorSeam) >= reviewThreshold`. The owner remains unconditional.
 
-No D finding is treated as resolved: D-01 was re-derived at `runner/rankability.ts#verificationRankabilityConsequence`, and D-02/D-03/D-04/D-05/D-06/D-07 are current-source findings at the symbols listed above.
+**Positive regression.** Foreman threshold 0.95 with operator `performanceScore` 0.5 →
+`verify_task` on the haul returns `AUTONOMY_POLICY_BLOCKED`; with threshold 0.3 it succeeds
+and writes `haulReview`.
+
+**Negative regression.** Owner review of the same haul still succeeds with no policy set;
+a ticket review path retains its existing `taskReviewScore` comparison.
+
+---
+
+## LCF-07 (Medium) — same-day second delegation review is swallowed by the verification once-key
+
+**Claim.** Delegation outcomes are recorded with `checkKind: 'calibration_check'` and
+`workOrderId: taskId`. `recordVerificationOutcome`
+(`engine/verification.ts:752`) derives `key = verificationKey(workOrderId, checkKind, year,
+day)` and returns the prior state unchanged when the key already exists. If a task is
+reviewed `bad` and re-reviewed `ok` (or the reverse) on the same day, the task's
+`reviewState` updates, but `extendedSystems.verification.outcomes` (and hence
+`delegationVerificationTelemetry` / `get_verification_status.delegatedReview`) keeps the
+first verdict.
+
+**Fix.** Give delegation reviews a distinct key. Either pass a review-event discriminator
+into `recordVerificationOutcome` (e.g. extend `verificationKey` input for
+`source === 'delegation'` with the prior `reviewState`) or let a delegation-source record
+with the same key supersede the previous one (replace rather than skip).
+
+**Positive regression.** `verify_task` `bad` then `ok` on the same task same day →
+`delegatedReview.reviewedBad === 0`, `verified === 1`, and `get_verification_status`
+agrees with the task's `reviewState`.
+
+**Negative regression.** Two non-delegation `calibration_check` outcomes for the same work
+order and day still dedupe (no duplicate charges/credits).
+
+---
+
+## LCF-08 (Low) — `set_autonomy_policy` visible before any hire
+
+**Claim.** `tools/registry/labor-performance.ts:70` registers `set_autonomy_policy` with no
+`available` predicate, so it is advertised on a farm with zero hires even though
+`setAutonomyPolicy` always returns `FOREMAN_NOT_AUTHORISED` until a foreman exists. Every
+other write-side delegation tool gates on `workers.some(employed)`.
+
+**Fix.** Add
+`available: (state) => state.labour?.workers.some(w => w.employed && w.role === 'foreman')`
+to the `set_autonomy_policy` entry (or at least `some(w => w.employed)` to mirror
+`verify_task`).
+
+**Positive regression.** On a fresh farm `set_autonomy_policy` is absent from
+`availableToolsForState`; after hiring and promoting a foreman it appears and accepts a
+threshold.
+
+**Negative regression.** A direct dispatcher call with no foreman still returns
+`FOREMAN_NOT_AUTHORISED` with the `hire_worker`/`promote_worker` enabling hint.
+
+---
+
+## LCF-09 (Low) — review-backlog alert points at a read instead of the review action
+
+**Claim.** `engine/observe-views.ts:7553` sets the `crew:review_backlog` alert
+`enablingTool: 'get_task_queue'`. The agent already receives `taskIds` in
+`get_observation.readiness.reviewBacklog`, and the action that clears the backlog is
+`verify_task`.
+
+**Fix.** Set `enablingTool: 'verify_task'` (and optionally include the first pending
+`taskId` in the message).
+
+**Positive regression.** With one unreviewed critical task, `get_observation` emits
+`crew:review_backlog` with `enablingTool === 'verify_task'`; calling `verify_task` clears
+it.
+
+**Negative regression.** No alert when no critical task is pending; non-critical unreviewed
+tasks do not trigger it.
+
+---
+
+## Ledger / NAV note
+
+None of the above findings mints or loses money directly. D-01 is a compliance/ranking
+consequence gap; LCF-05/06/08/09 are friction; LCF-07 is telemetry lag. No money-minting
+defect was found in the delegation loop: spend authority is a proxy gate only, withholding
+is once-keyed and released by the same authority, and payroll cash moves only through
+`pay_payroll`.
+
+## Regression harness note
+
+Add all positive/negative scenarios to the existing delegation/verification test files
+(`tests/verification-telemetry.test.ts`, delegation tests). Run a fixed-seed 365-day
+dispatcher probe only with explicit operator authorisation. This audit did not run tests or
+modify source.
+

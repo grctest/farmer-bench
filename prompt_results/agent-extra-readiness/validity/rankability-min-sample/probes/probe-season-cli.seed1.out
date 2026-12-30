@@ -1,0 +1,11 @@
+### season run
+Season run count 1 is below the official pilot N=5; pass --runs 5 for a publishable season.
+{"timestamp":"2026-12-29T22:39:26.347Z","level":"info","message":"season started","tool":"probe-cli-seed1"}
+Season validity evidence failed: ENOENT: no such file or directory, scandir '/tmp/fbprobe-cli/results'
+exit=1
+### leaderboard
+Cannot build a ranked leaderboard: every attempt was excluded
+exit=1
+### manifest attempt summary
+probe-cli-seed1:scripted-farmer:1:1 agent_failure harness_error True harnessError=Invalid run result record: /score/opening must NOT have additional properties; /score/opening must NOT have additional properties; /score/terminal must NOT have
+probe-cli-seed1:scripted-farmer:1:1:replacement agent_failure harness_error True harnessError=Invalid run result record: /score/opening must NOT have additional properties; /score/opening must NOT have additional properties; /score/terminal must NOT have

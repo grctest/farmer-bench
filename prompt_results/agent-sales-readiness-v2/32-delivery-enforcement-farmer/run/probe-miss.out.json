@@ -1,0 +1,35 @@
+{
+  "standingBefore": {},
+  "booking": {
+    "code": "OK",
+    "data": {
+      "id": "DELIVERY-1",
+      "dueDay": 200,
+      "dueYearIndex": 0,
+      "kind": "delivery",
+      "amountCents": null,
+      "productId": "elevator",
+      "quantity": 100,
+      "unit": "bu"
+    }
+  },
+  "steps": 8,
+  "clockAfter": {
+    "yearIndex": 0,
+    "day": 202,
+    "phase": "morning",
+    "ticks": 804
+  },
+  "cashDelta": -90057,
+  "standingAfter": {
+    "elevator": 64
+  },
+  "missNotices": [
+    {
+      "id": "NOTICE-DELIVERY-MISSED-0-201-DELIVERY-1",
+      "penaltyCents": 800,
+      "enablingTool": "manage_markets"
+    }
+  ],
+  "scheduledAfter": []
+}

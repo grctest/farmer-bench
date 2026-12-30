@@ -1,64 +1,79 @@
-# Verification - `npc-willow`
+# Verification
 
-## Fixed audit configuration
+Static re-verification on 2026-12-28 against the current `src/` and `lat.md/` tree. No runtime
+probe was run; `bun test` and the full check chain were not executed.
 
-| Knob | Value | Source |
-|---|---|---|
-| Seed | `1` | fixed-mode fallback, `src/farmbench/settings.ts#resolveSeed` |
-| Ruleset | `realism_v1` | sole ruleset, `src/farmbench/engine/run-config.ts#resolveRunConfig` |
-| Opening scenario | `standard` (canonical) | `src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID` |
-| Horizon | 365 days / 1,460 ticks | `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR` |
-| Difficulty / observability | `standard` / `full` (defaults) | `src/farmbench/engine/run-config.ts`, `src/farmbench/runner/difficulty.ts` |
+## Source symbol anchors
 
-No runtime probe is authorized, so no engine execution backs any claim here. Arithmetic labelled "derived" was computed from source constants (and, for opening jitter, by recomputing the documented `canonicalHash` input outside the project). That is source-derived arithmetic, not a dispatcher probe.
+Occurrence counts are `\bSYMBOL\b` matches across `src/` (declaration included).
 
-## Checked (source-first)
+| Anchor | File present | Symbol present | Exported | Occurrences | Live caller |
+|---|---|---|---|---|---|
+| `src/farmbench/engine/competitor-arena.ts#competitorOpeningEconomics` | yes | yes | yes | 7 | `competitorState`, `runner/competitors.ts` |
+| `src/farmbench/engine/competitor-arena.ts#createCompetitorSystem` | yes | yes | yes | 8 | `facade.ts`, `dispatcher.ts` |
+| `src/farmbench/engine/competitor-arena.ts#advanceCompetitorArenaState` | yes | yes | yes | 5 | tick system + validity |
+| `src/farmbench/engine/competitor-arena.ts#elevatorSlots` | yes | yes | no (module-private) | 22 | internal to `createCompetitorArenaState`/`advanceCompetitorArenaOneDay` |
+| `src/farmbench/engine/competitor-arena.ts#competitorElevatorQueueUnits` | yes | yes | yes | 3 | `competitorQueueBuForAbsoluteDay`, `elevatorSlots` |
+| `src/farmbench/engine/competitor-arena.ts#npcContractorSharePct` | yes | yes | yes | 5 | `contractorContext` (`hire-contractor.ts:179`), `foundation.ts:982` |
+| `src/farmbench/engine/competitor-arena.ts#competitorArenaSummary` | yes | yes | yes | 15 | `get_competitors`, `get_shared_market`, observation |
+| `src/farmbench/engine/competitor-arena.ts#publicCompetitorRows` | yes | yes | yes | 8 | `get_competitors`, `get_shared_market` |
+| `src/farmbench/engine/competitor-arena.ts#NPC_ANNUAL_NAV_RETURN_BAND_BPS` | yes | yes | yes | **1** | **no production caller** (F-02; test-only) |
+| `src/farmbench/engine/scoring.ts#npcCapacityNavAdjustmentCents` | yes | yes | yes | 5 | `scoreFarmRun`, `navFor` |
+| `src/farmbench/runner/competitors.ts#clearSharedMarket` | yes | yes | yes | 5 | `get_competitors` (`advanced-systems.ts:3150`) |
+| `src/farmbench/runner/competitors.ts#shareArenaCapacity` | yes | yes | yes | 4 | `get_competitors` (`advanced-systems.ts:3103`) |
+| `src/farmbench/runner/competitors.ts#relativeNavRanking` | yes | yes | yes | 8 | `get_competitors` (`advanced-systems.ts:3156`), validity |
+| `src/farmbench/validity/competitors.ts#relativeNavEvidence` | yes | yes | yes | 2 | no production caller (test-only) |
+| `src/farmbench/tools/registry/advanced-systems.ts#get_competitors` (tool name) | yes | yes | n/a (tool object) | 4 | registered in `advancedSystemsToolEntries` |
 
-Documentation read before any prior report: every non-test Markdown file directly under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Focus sections: `events-markets.md#Supply shocks and competitors`, `runner-internals.md#Scripted dispatch, competitors, play, stance`, `enterprise-economics.md#Apiary quality`, `scoring.md`.
+## Source files cited
 
-Source read along the entity loop:
+- `src/farmbench/engine/competitor-arena.ts` — present (572 lines; F-03/F-02 anchors)
+- `src/farmbench/engine/facade.ts` — present (arena at `:200–207`; tick at `:314–317`)
+- `src/farmbench/engine/observe-views.ts` — present (elevator owners `:2845+`; contractors `:8133+`)
+- `src/farmbench/engine/scoring.ts` — present (`npcCapacityNavAdjustmentCents` `:1367`; `scoreFarmRun` `:1408`)
+- `src/farmbench/engine/state/nav.ts` — present (`navFor` `:34–52`)
+- `src/farmbench/engine/systems.ts` — present (`competitors` slot `:283–285`)
+- `src/farmbench/engine/tick.ts` — present (`CANONICAL_SYSTEM_ORDER` `:26–42`)
+- `src/farmbench/runner/competitors.ts` — present (`clearSharedMarket` `:172`, `shareArenaCapacity` `:234`, `relativeNavRanking` `:284`)
+- `src/farmbench/runner/dispatcher.ts` — present (`competitors` system `:462–466`)
+- `src/farmbench/tools/registry/advanced-systems.ts` — present (`get_competitors` `:3064`)
+- `src/farmbench/tools/registry/foundation.ts` — present (`sharedMarketReport` `:965`; F-01 `:1025–1046`)
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts` — present (`contractorContext` `:170–188`)
+- `src/farmbench/validity/competitors.ts` — present (`relativeNavEvidence` `:33`)
+- `src/farmbench/season/reports.ts` — present (`BoardSource` `:121`; `tagBoardRows` `:147`)
+- `src/farmbench/catalog/data/competitors/competitors.json` — present (`npc-willow` `:44–58`)
+- `src/farmbench/catalog/data/community/neighbours.json` — present (`neighbour-apiary` `:29–37`)
 
-- Catalog: `src/farmbench/catalog/data/competitors/competitors.json`, `src/farmbench/catalog/competitors.ts`, `src/farmbench/catalog/schemas.ts` (`CompetitorDefinitionSchema`), `src/farmbench/catalog/loader.ts` (`assertCompetitorReferences`, `freezeCatalogBundle`), `src/farmbench/catalog/provisional.ts` (competitor rows), `src/farmbench/catalog/data/community/neighbours.json`.
-- Arena: `src/farmbench/engine/competitor-arena.ts` (all exports), `src/farmbench/runner/competitors.ts` (all exports), `src/farmbench/validity/competitors.ts`.
-- Wiring: `src/farmbench/engine/facade.ts` (`createRun`, `endPhase`), `src/farmbench/runner/dispatcher.ts` (`createSession`), `src/farmbench/engine/systems.ts` (`standardSystemNames`, `createStandardSystems`), `src/farmbench/engine/tick.ts` (`CANONICAL_SYSTEM_ORDER`, `runTick`).
-- Settlement/observation: `src/farmbench/engine/scoring.ts` (`npcCapacityNavAdjustmentCents`, `scoreFarmRun`, `computeNav`), `src/farmbench/tools/registry/advanced-systems.ts` (`get_competitors`), `src/farmbench/tools/registry/foundation.ts` (`get_shared_market`, `get_elevator_slots`), `src/farmbench/tools/registry/logistics.ts` (`competitorQueueBuForDay`, `withFarmSlotReservation`, `scheduleHaulBooking`, `schedule_delivery`), `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (spot sale and `scheduleHaul`), `src/farmbench/engine/contractor-capacity.ts` (`bookContractor`, `contractorPoolCrewDays`), `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/state/advanced-systems-state.ts`, `src/farmbench/engine/state/invariants-advanced-systems.ts`.
-- Reporting: `src/farmbench/season/reports.ts` (`BoardSource`, `tagBoardRows`, `joinBoardViews`), `src/_astro/src/game/competitor-plan.ts`, `src/_elysia/app/src/sessions/records.ts`.
+## lat.md references
 
-## Verified claims about the scripted actor
-
-- Opening economics read only the catalog definition and the run seed (`competitorOpeningEconomics`).
-- The tick reads only `state.competitors` and the completed clock (`advanceCompetitorArenaState` lines 271-275); it does not read farm cash, fields, herds, inventory or the market.
-- The one farm-derived value it preserves is `elevatorSlots[].farmBookedUnits`, a mirror of the farm's own delivery reservations (`withFarmSlotReservation`). It is preserved by slot id and is not used in any competitor NAV, return or supply computation.
-
-## Not checked / not run
-
-- No `bun test`, no aggregate `check` chain, no lint/type gate, no reference-year script, no dispatcher probe, no engine execution, no live model provider. The constraints explicitly forbid them.
-- No runtime replay of the arena, the elevator booking gate, the NAV adjustment or the tools. Every runtime behavior claim is marked **not re-probed**.
-- No semantic search tool was used; files were located by direct glob/grep and read directly.
-- Tests were not used as evidence. Two generic arena test files exist (`tests/unit/engine/enh-competitor-arena-authority.test.ts`, `tests/unit/runner/drivers-scenarios-competitors.test.ts`) and no test names `npc-willow`; their pass/fail status is unknown here.
-
-## Evidence classes
-
-| Class | Where it appears |
+| Reference | Resolved |
 |---|---|
-| **source-verified** | all current-code claims: catalog loading, opening, tick, slots, gates, tools, scoring, reporting |
-| **committed-artifact** | `competitors.json`, `neighbours.json`, `parcels.json`, `lat.md/` statements, the prior report's preserved IDs |
-| **runtime-probed** | **none** |
-| **historical** | the prior `npc-willow` report's NW-01..NW-06 claims; used only for ID continuity |
+| `lat.md/tool-catalog.md` | yes (`get_competitors` line 88; F-06 line 89) |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/events-markets.md#Supply shocks and competitors` | yes |
+| `lat.md/runner-internals.md#Scripted dispatch, competitors, play, stance` | yes |
+| `lat.md/enterprise-economics.md#Apiary quality` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/validity-evidence.md#Archive and drift comparison` | yes |
 
-## Prior-report crosswalk
+## Committed-artifact tests that encode this entity (not executed in this pass)
 
-| Prior ID | Current status |
-|---|---|
-| NW-01, NW-02, NW-03 | resolved by the remediation (NAV lever applied; capacity/basis/relative-NAV rows published). Not re-reported as open. |
-| NW-04 | retained, severity raised Low -> High: identity split + no apiary enterprise. |
-| NW-05 | retained, Medium: the concern is inverted - pooled occupancy is 100%, so `npc-willow` has exactly zero marginal units. |
-| NW-06 | retained as a High evidence limit: still no fixed-seed entity proof. |
-| new | NW-07, NW-08, NW-09, NW-10, NW-11, NW-12, NW-13, NW-14, NW-15, NW-16, NW-17 |
+- `tests/unit/engine/enh-competitor-arena-authority.test.ts` — determinism, idempotence, public
+  row copies, summary owner shares, preview/tick parity, relative NAV, shared-market supply,
+  symmetric market return and annual band.
+- `tests/unit/entity-readiness/competitors-elevator-queue.test.ts` — NO-07 owner-derived queue,
+  farm reservation mirror, `group` share, NP-04 calendar queue, NW-04 crop-only entity (no apiary),
+  starting parcel resolution, NO-08 one contractor capacity authority.
+- `tests/unit/runner/drivers-scenarios-competitors.test.ts` — `relativeNavRanking`/`shareArenaCapacity`
+  shape and determinism.
 
-## Residual limits
+## Summary
 
-- Exact runtime hashes and the exact seed-1 NAV path were not executed; opening values in stage 2 are derived arithmetic and bounded by source.
-- Whether a specific agent run hits `SLOT_FULL` depends on delivery enforcement being on; the source path proves it for same-day elevator sales once `state.elevator` exists, but no run was made.
-- The design intent of a 100%-booked NPC elevator pool is not documented; NW-07 states the consequence rather than asserting intent.
-- The catalog is data; a future catalog edit can change the pooled percentages. All arithmetic here is for the committed rows (35/20/55/10%, 60 acres for `npc-willow`).
+- Anchors checked: 15
+- Missing anchors: 0
+- Unexported anchors: 1 (`elevatorSlots`, module-private by design — retracted as a finding)
+- Zero-caller / disclosure gaps: `NPC_ANNUAL_NAV_RETURN_BAND_BPS` (F-02);
+  `relativeNavEvidence` (validity evidence helper, test-only); `tagBoardRows('neighbour')` (F-08)
+- `lat.md` references unresolved: 0
+- Runtime probes: 0

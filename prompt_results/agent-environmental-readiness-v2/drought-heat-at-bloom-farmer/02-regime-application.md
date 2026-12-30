@@ -1,52 +1,89 @@
-# Stage 2 - Regime application
+# 02 — Regime application
 
-Re-audit, static only: no runtime probe. **source-verified**.
+## Scope
+
+`applyClimateRegime`; does selecting a dry/hot regime actually change daily
+weather and nectar availability?
 
 ## What works
 
-- The persisted regime is applied by
-  `src/farmbench/engine/weather.ts#resolveWeatherForDay` (lines 2052-2122)
-  through `applyClimateRegimeState` (lines 1954-1994): temperature delta
-  (scaled by severity), precipitation multiplier, solar and wind companions
-  from `REGIME_SOLAR_WIND` (lines 2170-2182), plus a re-derived relative
-  humidity. A drought regime therefore warms, dries and brightens the day.
-- Wet-day frequency has its own authority:
-  `src/farmbench/engine/calibrated-weather.ts#WET_REGIME_PROBABILITY_MULTIPLIER`
-  (lines 153-159: dry 0.65 / normal 1 / wet 1.35) is consumed by
-  `wetProbability` (lines 161-176), which `dailyWeather` calls through the
-  `WeatherRegime` label (`weather.ts`, lines 328 and 440;
-  `climateToWeatherRegime`, lines 1082-1088). The dry regime really reduces wet
-  days.
-- `applyClimateRegime` (lines 1388-1455) is the pre-persisted-regime fallback
-  and applies the full shift table including ET0.
-- `variable` resolves to neutral by design (`climateToWeatherRegime` returns
-  `normal`; `REGIME_SOLAR_WIND.variable` is 1/1), matching
-  `lat.md/weather.md#Climate regimes`.
-- The agent cannot select a regime; the regime is exogenous and only readable
-  through `get_climate`. That is intended, not a missing tool.
+- **The live regime path shifts daily weather.** The persisted-regime resolver
+  `weatherForStateRead` → `resolveWeatherForDay` → `applyClimateRegimeState`
+  (`src/farmbench/engine/weather.ts:2029,2126`) applies the catalog shape
+  (drought: `precipitationMultiplier 0.7`, `temperatureDeltaC 1.5`; heat:
+  `0.9` / `2.5`) scaled by the persisted `severity`. Same-seed probe on seed 2
+  (drought vs neutral override): precipitation 1.06 → 2.04 mm/day, ≥32 °C hot
+  days 15 → 8, mean tMax 17.82 → 16.62, RH 65.2 → 67.5. Humidity is re-derived
+  through `relativeHumidityForDay`. Evidence: runtime-probed.
+- **`applyClimateRegime` is the documented pre-persisted fallback**
+  (`lat.md/weather.md#Climate regimes`). It directly mutates temperature,
+  precip, ET, solar, wind and (when a seed is passed) humidity
+  (`src/farmbench/engine/weather.ts:1463`); its drought response is stronger
+  (precip × 0.35) than the catalog shape.
+- **Regime selection is seeded and whiplash-suppressed.** `climateRegimeForYear`
+  draws catalog-backed regimes; `advanceClimateState` enforces the two-year
+  whiplash rule (`src/farmbench/engine/weather.ts:1164,1345`).
+- **Weather-driven forage does respond.** `forageIndex`
+  (`src/farmbench/engine/apiary-quality.ts:485`) prices the day's temperature,
+  rain, wind and frost; a hot regime can raise tMax above the 32 °C optimal
+  maximum and cut the temperature gate to 0.65.
 
-## Gaps
+## What is broken or missing for an AI agent
 
-- **The live persisted-regime path drops the ET0 scaling.** `applyClimateRegime`
-  multiplies ET0 by 1.25 (drought), 1.3 (heat), 0.9 (wet), 0.85 (cool), but
-  `applyClimateRegimeState` returns no `et0Mm` at all, so the regional ET0
-  survives unchanged except for its temperature-derived component.
-  `src/farmbench/engine/weather.ts`, compare lines 1400-1432 with lines
-  1966-1993. (Medium, F34-03)
-- **The regime's own `severity` does not reach drought severity reads.**
-  `droughtSeverityForState` ignores `state.climate` entirely
-  (`water-rights.ts`, lines 393-402), so a severe drought regime (catalog
-  severity is persisted) is 0 for water rights and the apiary card while the
-  apiary tick applies a flat 0.6. (Medium, N5)
-- The old report's "regime overlay not clamped against monthly-normal scaling"
-  note belongs to the multi-year regime audit; it is unchanged here and not
-  re-litigated in this lens.
+1. **There is no way for the agent to select a regime.** No tool invokes
+   `applyClimateRegime` or writes `state.climate`: `get_climate` is read-only
+   (`src/farmbench/tools/registry/advanced-systems.ts:3008`) and the only
+   scenario hook is `runConfig` at run creation. The only in-run tool that can
+   stage a dry/hot hazard is `arm_disaster_campaign` with
+   `eventId: 'drought'`/`'heat_dome'` (`src/farmbench/tools/registry/events.ts:239`),
+   which is an *event*, not a climate regime.
+2. **A dry climate regime does not desiccate nectar.** `droughtSeverityForState`
+   (`src/farmbench/engine/water-rights.ts:393`) returns `0` unless an active
+   `drought` *event* exists; `droughtActiveForState` treats a drought regime as
+   “drought active” (`src/farmbench/engine/events.ts:471`) but the magnitude is
+   still 0. The apiary tick (`bees.ts:1216`) computes `droughtSeverity = 0`
+   for a drought-regime-only year and applies
+   `droughtDesiccationFactor(0) = 1`.
+   - Same-seed 30-day apiary probe (seed 2, days 101–130): drought regime
+     produced **2.892 kg** honey vs **2.302 kg** under a neutral override — a
+     dry regime actually *raised* honey because fewer rain days grounded
+     foragers, while tMax rarely crossed the 32 °C gate. This is the opposite
+     of the intended “dry regime cuts honey to near zero” behaviour.
+   - Evidence: runtime-probed.
+3. **The shipped `drought-year` scenario seed is wet.** `SCENARIOS.drought-year`
+   uses seed `scenario-drought-year`, which resolves
+   `climateRegimeForYear → 'wet'`, no heat dome and no drought event
+   (`src/farmbench/runner/scenario-library.ts:264`). The weather-extremes
+   standard arm therefore does not exercise drought.
+4. **`applyClimateRegime` is not on any live settlement path** for persisted
+   runs (only the fallback when `state.climate` is absent). Its stronger 0.35
+   drought multiplier is dead relative to the 0.7 catalog shape used by
+   `applyClimateRegimeState`, so the documented function and the live regime
+   disagree. Evidence: source-verified.
 
-## Verdict
+## How to fix it
 
-**Functional but incomplete**: the dry/hot regime really changes rain,
-temperature, humidity and wet-day odds, but the live path loses the ET0 leg
-and the regime's severity is not the drought authority.
+- Give `droughtSeverityForState` a regime component: e.g. when
+  `state.climate?.regime?.kind === 'drought'`, return a bounded baseline
+  (such as `0.4 + 0.6 * severity`) even with no event, and let an active event
+  take the max. Then `droughtDesiccationFactor` and
+  `forageGateFactors.drought` respond to a dry year as the prompt expects.
+- Alternatively, fold regime kind into `droughtActiveForState` consumers by
+  deriving a severity from `state.climate.regime.kind` in
+  `droughtSeverityForState`.
+- Add a public `set_climate_regime` or a scenario-selection argument to the
+  run-creation surface so the behaviour is testable from the tool surface.
+- Align the `drought-year` scenario seed (or its driver) to actually draw a
+  drought regime/event, or rename it.
+- Consider reconciling the 0.35 `applyClimateRegime` drought multiplier with
+  the catalog's 0.7 so the fallback and the live path tell the same story.
 
-Prompt claim checked: "regime application ... live" - **true for
-temperature/precipitation/solar/wind/Markov**, **false for ET0**.
+## References
+
+- `lat.md/weather.md` — Climate regimes, daily weather, seed authority
+- `lat.md/events-markets.md` — events vs regimes
+- `lat.md/livestock.md` — apiary forage under weather
+- Source: `weather.ts` (`applyClimateRegime`, `applyClimateRegimeState`,
+  `climateRegimeForYear`), `calibrated-weather.ts`,
+  `water-rights.ts` (`droughtSeverityForState`), `bees.ts`,
+  `scenario-library.ts`

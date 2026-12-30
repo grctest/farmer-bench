@@ -1,68 +1,67 @@
-# Integrated two-enterprise farmer - FarmBench agentic-readiness audit
+# Prompt: The integrated two-enterprise farmer (cross-domain seams)
 
-**Audit header (applies to every document in this folder)**
+Fresh audit report for `prompts/scenario-prompts/19-integrated-two-enterprise-farmer.md`, written on **2026-12-28** from the current `src/` and `lat.md/` tree.
+
+## Audit header
 
 | Field | Value |
-| --- | --- |
-| Seed | `1` (designated; no run was executed) |
-| Ruleset | `realism_v1` - the only ruleset `resolveRunConfig` produces |
-| Opening scenario | `standard` canonical opening (`CANONICAL_OPENING_ID`, `configId: 'standard'`) |
-| Horizon | 365 days / 1,460 ticks |
-| Linked pair audited | Cattle (beef cow-calf) + crop forage (alfalfa / cover-mix hay-silage loop) |
-| Audit kind | Source-only. **No** `bun test`, no full check chain, no live model provider, no dispatcher probe. |
-| Runtime evidence | None. Every runtime-behaviour row is marked **not re-probed**. |
+|---|---|
+| Audit date | 2026-12-28 (UTC) |
+| Seed | `1` |
+| Ruleset | `realism_v1` (default standard difficulty, full observability, spatial `cellM: 1`, zones + grid enabled, chore reserve enabled; `weatherSeed: "1"`) |
+| Opening scenario | Default seed-1 standard run: field `F-001` (40 ac, bare), flock `H-001` (60 layers), cash 10,000,000 c, no apiary, delivered 10-unit fleet |
+| Primary persona loop | **Bees + crop pollination**: apiary `manage_bees` → canola pollination on `F-001` |
+| Fixed seed / horizon | `--seed 1`, 365-day crop-year attempt horizon (`yearIndex 0`) |
+| Evidence classes | `source-verified`, `committed-artifact`, `runtime-probed`, `historical` |
+| Runtime scope | Minimal fixed-seed public-dispatcher probes only; **no full 365-day play-through** was run and no live model provider was used |
 
-## Method and evidence classes
+## Verdict
 
-Work was source-first: the design docs under `lat.md/` (all non-test pages), `README.md` and
-`CHANGELOG.md` were read first, then reality was re-derived from current code starting at
-`TOOL_REGISTRY` and following `availableToolsForState` → `validateToolArgs` /
-`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation →
-ledger/scoring → invariants. Every material claim carries one of:
+**Partially functional**
 
-- **source-verified** - read directly in the current source at the named symbol.
-- **committed-artifact** - stated by a committed `lat.md`/docs artifact; dated evidence, not proof
-  that today's source behaves identically.
-- **historical** - carried from the audit prompt's implementation notes or prior reports.
-- **runtime-probed** - none in this audit (operator did not authorize a probe).
+- **Technical support (primary bees + crop loop):** partial. Orientation, apiary establishment/placement, seed ordering, and the shared-input seam are runtime-probed through the public dispatcher. The documented no-argument planting path queues incorrectly and the queued order has no working `activate_work_order` recovery (F19-03), so the end-to-end crop path is not fully functional from the advertised surface. Flowering pollination settlement, harvest, honey harvest and sales were source-verified only; a full-season runtime play-through was not completed.
+- **Economic result (primary loop):** not established. The probe observed the establishment cost (25,000 c) and canola seed cost (151,470 c) but never reached a settlement sale in the 365-day horizon; no profitability claim is made for seed 1 or for generic reference runs.
+- **Alternate cattle + crop forage loop:** source-verified open issue F19-02 (forage head-day budget alerts still do not bind to actual herd consumption/ration state) remains Medium.
 
-A helper, constant or notice with no live caller is not treated as an implemented loop. Arithmetic
-over source can prove an impossibility (for example a budget that cannot bind to real consumption),
-but it cannot prove that a dispatcher path succeeds.
+## Findings at a glance
 
-## Overall verdict
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| F19-01 | — | Resolved (re-verified) | Harvest pollination settlement now reads the shared pollination factor at the current owner. |
+| F19-02 | Medium | Open | Forage head-day budget alerts do not bind to actual herd consumption/ration state. |
+| F19-03 | High | Open | The no-argument plant path queues on `phase_capacity` without pairing the planter attachment, and `activate_work_order` reports an already-scheduled no-op for queued orders. |
+| F19-04 | Low | Open | On-farm `effectiveHives` is farm-wide even when an apiary seam names a single field. |
 
-**Partially functional.** The two-enterprise loop is exposed and reachable through one registered
-entry per tool, and the main seams (forage → hay lot → herd reserve → manure → soil; harvest guard
-against a forage cut; honey hold at every outlet) are wired in source. Two cross-domain settlement
-defects, two planning/economics defects, one NAV-valuation double count and one low-severity
-bookkeeping lag remain:
+Details, exact file/symbol fixes, and positive/negative regression scenarios are in [findings-and-fixes.md](findings-and-fixes.md).
 
-| Id | Severity | Summary |
-| --- | --- | --- |
-| F-01 | **High** | `grazeCoverCrop` mixes per-head totals with per-hectare units: herd manure and soil N are credited `areaHa` times too high (194 kg instead of 12 kg for one cow-day on 40 ac). |
-| F-02 | Medium | Cured compost applied from a windrow books the amendment slow-release N credit **and** first-year manure N for the same mass; the amendment credit is also independent of applied mass/field size. |
-| F-03 | Medium | Forage winter head-day budget (F19-02, still open): demand uses a fixed mid-winter/range/-2 C species ration and ignores the herd's persisted ration, housing, reserves, pasture intake and season; `forageCoverDays` counts non-forage species at a 0.1 kg/head fallback. |
-| F-04 | Medium | `applyForageBudgetClosure` auto-purchases emergency feed at Night at 30 c/kg with **no cash gate**: a caller-set budget can drive cash arbitrarily negative and bankrupt the run, at a price above the catalog hay quote. |
-| F-05 | Low | Selling hay leaves the `ForageLotRecord` live until the next Night pass, so bale-storage capacity, the 24-lot cap and combustion alerts lag intraday. |
-| F-06 | Medium | A mow/bale adds a valued `hay` inventory lot without reducing the still-valued perennial stand, so combined NAV counts one season's growth twice. |
+## Evidence summary
 
-**Technical support:** partially functional (source-verified wiring; F-01/F-02 are settlement
-defects, F-03/F-04 are agent-facing planning/economics defects).
-**Economic result:** not established. No fixed-seed 365-day run was executed, so neither
-profitability nor failure of the persona is claimed. The reference-year artifact is unprofitable on
-all three published seeds (committed-artifact), so no profitability may be assumed.
+| Check | Result |
+|---|---|
+| Prompt source anchors | 39/39 resolve in the current tree |
+| Current-implementation-note symbols | 3/3 resolve (`driftExposureForPlacement`, `colonyWaterHaulCostCents`, `waterStressKyDiagnostics`) |
+| Source files cited | 33/33 present |
+| `lat.md` references | 20/20 present |
+| Provider-visible tools | 533 total; primary seam tools present and available in evening |
+| Runtime probes | 3 fixed-seed public-dispatcher probes (orientation, bees+crop seam, activation diagnostic) |
+| `bun test` / full check chain / live provider | Not run (explicitly excluded by the prompt) |
 
-## Index
+## Report contents
 
-| Document | Stage |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | Orientation - both domains, prerequisites, deadlines, capacity |
-| [02-shared-input.md](02-shared-input.md) | Shared input - forage/hay into livestock feed |
-| [03-partner-enterprise-work.md](03-partner-enterprise-work.md) | Partner enterprise work - feed, water, care, plant, spray, harvest, work orders |
-| [04-return-flow.md](04-return-flow.md) | Return flow - manure haul/compost/application into soil nutrients |
-| [05-work-order-interaction.md](05-work-order-interaction.md) | Work-order interaction - contention, activation, preemption, carry-over |
-| [06-sales.md](06-sales.md) | Sales - separate settlement of both outputs |
-| [07-profit-invariants-repeatability.md](07-profit-invariants-repeatability.md) | Profit, invariants, repeatability |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fixes and regression scenarios |
-| [verification.md](verification.md) | What was verified, how, and what remains unverified |
+- [verification.md](verification.md) — anchor verification, probe registry and evidence ledger
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fix locations and regression scenarios
+- [01-orientation.md](01-orientation.md) — stage 1 orientation
+- [02-shared-input.md](02-shared-input.md) — stage 2 shared input
+- [03-partner-enterprise-work.md](03-partner-enterprise-work.md) — stage 3 partner work
+- [04-return-flow.md](04-return-flow.md) — stage 4 return flow
+- [05-work-order-interaction.md](05-work-order-interaction.md) — stage 5 work-order interaction
+- [06-sales.md](06-sales.md) — stage 6 sales and settlement gates
+- [07-profit-invariants-repeatability.md](07-profit-invariants-repeatability.md) — stage 7 profit, invariants, repeatability
+
+## Probe artifacts
+
+- [probes/probe-19-orientation.ts](probes/probe-19-orientation.ts) and `.seed1.log`
+- [probes/probe-19-beecrop-loop.ts](probes/probe-19-beecrop-loop.ts) and `.seed1.log`
+- [probes/probe-19-activation-diagnostic.ts](probes/probe-19-activation-diagnostic.ts) and `.seed1.log`
+
+Method: source-first re-derivation of the registry → dispatch → handler → engine → scheduler/Night → observation/ledger/scoring chain, plus minimal fixed-seed public-dispatcher probes. Prior reports were not used to establish current status; the prompt's post-remediation notes were re-checked against current source.

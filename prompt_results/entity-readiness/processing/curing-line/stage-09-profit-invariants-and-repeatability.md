@@ -1,55 +1,49 @@
 # Stage 9 — Profit, invariants and repeatability
 
-Evidence frame: seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed). Arithmetic below is **source-derived static arithmetic**; there is **no runtime-probed** run. **The economic verdict is not established.**
+## Verdict
+
+Source-wired and internally consistent; economics are positive by source arithmetic for the reachable inputs. No fixed-seed runtime season was executed, so the runtime and final-year result remain unverified.
+
+## Evidence scenario
+
+Seed `1`, ruleset `realism_v1`, default opening, 365-day horizon (1,460 ticks). Not runtime-executed.
 
 ## Evidence matrix
 
-| Gate | Result | Source symbol / line | Evidence class |
+| Gate | Anchor | Result | Evidence |
 |---|---|---|---|
-| Capital charge | Pass — 6,800,000¢ debited to equipment, credited from cash | `buildProcessingLine` `:759-775` | source-verified |
-| Processing cost | Pass — 22 min/kg × 25¢/min and 540¢/kg, no `/60` error | `:1019-1024`; `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE` `:398` | source-verified |
-| Yield / output | Pass — `floor(kg × 0.72 × 1000)/1000` kg | `:1011-1018` | source-verified |
-| Sale settlement | Pass — register 3,000¢/kg is engine authority, book value not a cap | `:206-214`; `market-sale-paths.ts:556-559`, `:694-698` | source-verified |
-| NAV counts once | Pass — structure in `structures`, finished lot in `inventory` | `scoring.ts#collectRawSums` `:771-775`, `:790-796` | source-verified |
-| Spoilage invariant | Pass — one haircut and balanced `losses`/`inventory` write-down | `:1225-1252` | source-verified |
-| Tick persistence | Pass (static) — immutable state, invariants after tick | `tick.ts#runTick` `:98-119`; `invariants.ts:100`, `:158` | source-verified |
-| Repeatability within a season | Pass (static) — multiple batches/day up to 90 kg and 24 active batches | `:955-974`; `activeProcessingBatches` `:721-731` | source-verified |
-| Second season / 365-day terminal | **Not verifiable** — outside one horizon, not run | — | not probed |
-| Entity profitability | **Not established** — static upper bound only | arithmetic below | source-verified arithmetic |
-| Capital exit | **Partial** — recovery tool dead (F-02) | `structures.ts:73-83` | source-verified |
+| Capital | `buildProcessingLine` debits `structures` 6,800,000¢ and credits `cash` | Build is NAV-neutral (asset vs cash) | source-verified |
+| Per-batch economics | labour `22 min/kg × 25¢/min = 550¢/kg`; energy `540¢/kg`; total `1,090¢/kg` input; output `0.72 kg/kg`; revenue `0.72 × 3,000 = 2,160¢/kg` input | Gross margin before raw input: `1,070¢/kg` input, `96,300¢/day` at full 90 kg/day | source-verified (`value-added-processing.ts:134-153, 403, 1088-1097`) |
+| Raw-cost economics | catalog `base_price` per lb converted by 2.2046: pork 75¢/lb→165.3¢/kg; meat-chicken 130→286.6; lamb 180→396.8; graded-carcass 210→463.0 | Net margin `1,070 − raw/kg`: pork ≈ 905¢/kg; chicken ≈ 783; lamb ≈ 673; carcass ≈ 607 | source-verified (`src/farmbench/catalog/data/products/livestock.json`) |
+| Payback | `6,800,000 / (90 × net margin)` | ≈ 83 days (pork), ≈ 96 (chicken), ≈ 112 (lamb), ≈ 125 (carcass) at full throughput, **before** any raw-supply constraint | source-verified arithmetic |
+| Spoilage exposure | 90-day shelf life; 60% haircut | A batch minted on day 1 expires on day 91 and books a 60% write-down if unsold; fully reachable in one 365-day season | source-verified (`value-added-processing.ts:299, 1010-1040, 1299-1345`) |
+| Invariants | `assertValueAddedState` in the tick hub | bounds lines ≤ 6, batches ≤ 24, per-line kg ≤ 90, unique line/batch ids, monotone `batchSequence`, valid dates, boolean `spoiled`, integer cents | source-verified (`invariants-extra.ts:1030-1100`; `invariants.ts:168`) |
+| NAV single count | `collectRawSums` → `structureNavBasisCents` | line structure counted once in `structures`; `valueAdded.lines` is not a second NAV bucket | source-verified (`scoring.ts:884-895`) |
+| Ledger invariants | `postLedgerEntry`/`postOnceKeyedLedgerEntry`, `accountBalanceCents` | build, process, write-down and disposal all balance; once-keys on cost (`VALUE-ADDED-COST:<batch>`) and disposal | source-verified |
+| Repeatability (second season) | no year-rollover reset of `valueAdded` | lines, batches, `batchSequence` and shelf-life ordinals persist across the year boundary; a second build still refuses `ALREADY_INSTALLED` | source-verified |
 
-**Verdict: Not verifiable (economics and second-season repetition); technical support is present with the F-02/F-03 caveats.**
+## Source-derived year reconciliation (not a runtime result)
 
-## Complete trace
-
-- **Public tool/action + schema.** `build_processing_line`, `process_value_added_batch`, `get_value_added_status`, `sell_direct`/`sell_product`, `dispose_expired_finished_good` (stages 2-5, 7). Schemas admit their handler keys via recorded fallback keys plus `COMMON_TOOL_ARG_KEYS` (`input-schema-fallbacks.ts:1199-1278`).
-- **Registration / availability predicate.** Each is a single admitted, provider-visible registry entry; `sell_product` is additionally gated on value-added inventory/lines/batches in `availableToolsForState` (`registry.ts:1054-1078`).
-- **Handler / engine mutation.** Build posts 6,800,000¢ and a NAV structure (`:759-783`); each batch consumes raw kg, posts labour+energy (`:1019-1024`, `:1086-1105`) and mints a kg finished lot valued at consumed book value + costs, **not** the register price (`:1032-1048`); sale posts cash/revenue via `sellSpotLot` (market-channels `:1258-1279`; markets `:251-274`); Night spoilage posts a cash-neutral write-down (`:1233-1252`); disposal posts remaining book value + `LOT_DISPOSAL_COST_CENTS` once-keyed (`:1326-1355`).
-- **Scheduler/Night caller.** `advanceProcessingNight` runs on every Night (`labor-system.ts:533`) inside the canonical `labor` tick slot (`tick.ts:26-43`). `runTick` advances the clock, runs all systems in canonical order, always checks summary invariants, and checks the full invariant hub by default (`:98-119`).
-- **Persisted state / invariants.** Lines/batches/capacity counters live in `extendedSystems.valueAdded`; lots and structures in `state.inventory`/`state.structures`. `assertValueAddedState` bounds lines ≤ 6, batches ≤ 24, checks unique ids, valid produced day and `batchSequence` (invariants-extra `:958-1009`); it is invoked by `assertStateInvariants` (`invariants.ts:100`, `:158`). Per-call idempotency at the transport layer is `dispatcher.ts#idempotencyKey` (`:922-940`); there is no domain batch key (F-03).
-- **Observation / alert.** `get_value_added_status` and `valueAddedObservation` expose lines, batches, age, shelf-life remaining and register price (stage 7); spoilage and cure deadline notices key persisted event ids (`:1281-1303`).
-- **Ledger / NAV settlement.** `collectRawSums` sums inventory lot `valueCents` (`:771-775`) and structures at basis (`:790-796`); `computeNav` applies haircuts (`:1032+`, `:892-951`). Cash is recomputed from the ledger after every build/batch/sale/disposal, so a double post cannot silently inflate cash.
-
-## Static economics arithmetic (source-verified, not proof of profitability)
-
-At full 90 kg/day utilisation, one curing batch per day, unpackaged:
-
-| Quantity | Derivation | Value |
+| Item | Per full day (90 kg input) | Per 365-day season |
 |---|---|---|
-| Capital | `PROCESSING_LINES.curing.capitalCents` | 6,800,000¢ |
-| Raw input consumed | capacity | 90 kg/day |
-| Finished output | `90 × 0.72` | 64.8 kg/day |
-| Labour | `90 kg × 22 min/kg × 25¢/min` | 49,500¢/day |
-| Energy | `90 kg × 540¢/kg` | 48,600¢/day |
-| Transformation cost | labour + energy | 98,100¢/day |
-| Register gross | `64.8 kg × 3,000¢/kg` | 194,400¢/day |
-| Gross minus transformation | 194,400 − 98,100 | 96,300¢/day |
-| Naïve payback ceiling | 6,800,000 / 96,300 | ≈ 71 full-capacity days |
+| Output kg (90 × 0.72) | 64.8 kg | 23,652 kg |
+| Gross revenue (3,000¢/kg) | 194,400¢ | 70,956,000¢ |
+| Labour (90 × 550¢) | 49,500¢ | 18,067,500¢ |
+| Energy (90 × 540¢) | 48,600¢ | 17,739,000¢ |
+| Transformation cost | 98,100¢ | 35,806,500¢ |
+| Net before raw input | 96,300¢ | 35,149,500¢ |
+| Capital charge | — | 6,800,000¢ |
 
-These figures are an **upper bound**, not a profitability result: the raw meat lot's book value is folded into the finished lot (`consumedValueCents`, `:1039-1048`) and must be recovered from the 194,400¢ gross; `sell_direct` further applies channel premium, standing, certification and delivery-miss terms (`market-channels.ts:1192-1278`); lots more than 90 days old lose 60% of book value (`:1225-1265`); and capacity is bounded at 90 kg/day with at most 24 active batches. The profile comment (`:48-55`) calls the price a provisional register "calibrated to recover the raw input plus labour/energy … leaving a modest margin"; that is a design intent (committed-artifact), not a measured season result. Neither generic reference profitability nor the adopted seed establishes entity profitability.
+These figures assume the 90 kg/day capacity is filled every day and ignore raw-material supply, spoilage and the 24-batch cap. Raw supply is the real constraint: 90 kg/day of meat requires a large, continuously culled/collected herd, so a realistic season is supply-limited, not capital-limited. A batch produced on day 1 and held 90 days loses 60% of its booked value, which is the main downside of the "hold for a better price" strategy.
 
-## Repeatability assessment
+## Technical support vs economics
 
-- Within one run, state updates are immutable spreads returned through the dispatcher, so lines, lots, batches and cash survive each tick; a second batch on the same day is allowed up to the 90 kg/day per-line counter and the 24-batch cap (`:955-974`). That is **source-verified technical support**, not a runtime replay.
-- A second *season* would extend beyond the 365-day horizon adopted for this audit and was not run; terminal-state reachability without harness faults is therefore **not verifiable**.
-- The capital exit needed to recover the 6,800,000¢ at end of run is blocked by F-02, so "repeat with recovered capital" is not currently supported through the public tool surface.
+- **Technical support:** all seven gates of the curing loop have live source paths: build, process/mint, Night spoilage, sale gate/price, observation, invariants/NAV and persistence. The open defects are quality/pricing and error-classification (F-01..F-10); none removes the core loop.
+- **Economic result:** positive gross margin by source arithmetic on any reachable raw meat input, with a payback of roughly 3–4 months at full capacity; this is a source-derived estimate, not a runtime-probed season result.
+
+## Findings
+
+- F-02 (High) affects the headline margin: a downgraded source lot is paid at the full 3,000¢/kg at both outlets, so the realised margin on cheap, downgraded raw material is higher than the table above (and the documented premium guarantee does not hold).
+- F-01 (Medium): the reachable raw inputs are limited to the four lb-priced meat products.
+- F-05/F-07/F-08: recovery and retry friction in the sale/process loop.
+

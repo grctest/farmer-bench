@@ -1,41 +1,43 @@
-# Stage 2 — What the hire actually does versus what it only records
+# 02 — What tile installation actually does versus what it only records
 
-**Question:** does a `tiling` hire change persisted drainage/trafficability state through a real field operation, rather than charging for a booking with a claimed benefit?
-
-**Verdict: Pass on substance (the drainage effect is real and persisted); the recorded operation and the effect mechanism diverge (Low, TDI-L8).**
+**Stage verdict: Partially functional.** The drainage effect is real and persisted (not a booked-cost stub), but it does not run through `applyFieldOperationCompletion` as the prompt models it, and two pieces of the public `install_tile` asset setup are omitted (F-04).
 
 ## Evidence matrix
 
-| Claim | Authority (exact symbol) | Evidence class | Result |
-|---|---|---|---|
-| Immediate hire installs tile | `hire-contractor.ts` `service === 'tiling'` branch calls `src/farmbench/engine/coop-system.ts#contractorTileInstallEffect` → `src/farmbench/engine/tile-drainage.ts#installTile` | source-verified | Pass |
-| Booked hire installs tile at settlement | `coop-system.ts#contractorBookingFieldEffect` (`service === 'tiling'` → `contractorTileInstallEffect(...)?.state`) called by `#settleDueContractorBookings` | source-verified | Pass |
-| The effect is persisted, not a label | `installTile` returns `{ ...field, tileInstalled: true, tile: { ...system } }` written to `state.fields`; no caller label is read | source-verified | Pass |
-| Drainage changes soil water | `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil` → `tileDrainageForSoilWater` → `src/farmbench/engine/soil.ts#updateSoilWithFlux` (tile floor at `wilting + 0.6·(FC − WP)`) | source-verified | Pass |
-| Drainage changes yield conditions | `src/farmbench/engine/agronomy.ts` line 1823 `drainedWaterloggingFactor(wfps, field.drainage, ...)` into `physicalQuality` | source-verified | Pass |
-| Drainage reopens trafficability | `agronomy.ts` line 1461 `tileReopensField(...)`; `tile-drainage.ts#drainageTrafficabilityGain` | source-verified | Pass |
-| The booked `till` operation settles through `applyFieldOperationCompletion` | `hire-contractor.ts` line 1208 calls it only in the `operation === 'till'` branch; the `service === 'tiling'` branch (line 1170) returns before it. `coop-system.ts#contractorBookingFieldEffect` tiling branch calls `contractorTileInstallEffect` only | source-verified | **Fail (mechanism drift) — TDI-L8** |
-| Booked tiling records a work order | none: `settleDueContractorBookings` removes the scheduled item and posts a notice; it does not append a `WorkOrderState` | source-verified | **Fail (record drift) — TDI-L8** |
-| Charging a tiling hire with no soil-water change is impossible | `contractorTileInstallEffect` returns `null` for an already-tiled or frozen field, and both callers fall through to the charge (`?.state ?? state`, `installed` false → `contractor_expense`) | source-verified | **Fail — TDI-H1** |
+| Gate | Result | Evidence class |
+|---|---|---|
+| Immediate tiling installs tile on the named field | `service === 'tiling'` → `contractorTileInstallEffect(next, field.id, acres)` → `installTile(...)`; returns `VALIDATION_ERROR` for already-tiled/frozen instead of charging | source-verified |
+| Booked tiling installs tile on the named field | `settleDueContractorBookings` calls `contractorTileInstallEffect` before ledger; if it returns null the booking defers (or forfeits after 3 defers) and does **not** charge | source-verified |
+| Durable drainage state persists | `installTile` writes `field.drainage.tileInstalled = true`, `tile = DEFAULT_TILE_SYSTEM`, `waterwayCondition = 1` into `FarmState.fields[]`; state is snapshotted/checked by `assertStateInvariants` | source-verified |
+| Soil-water effect is real | `settleFieldWeatherAndSoil` calls `tileDrainageForSoilWater` and `updateSoilWithFlux` every agronomy quarter-tick; the installed coefficient (12 mm/day) drains water above field capacity, emits one `DRAINAGE_NIGHT` notice | source-verified |
+| Trafficability effect is real | `drainageTrafficabilityGain` / `tileReopensField` read effective coefficient; open-field work windows consult `trafficabilityGain` | source-verified |
+| Hire really performs a `till` operation through `applyFieldOperationCompletion` | **No.** Tiling calls `installTile`, not `applyFieldOperationCompletion`; the recorded `contractorOrder` is a completed `operation: 'till'` work-order marker with `machineId: null`/`operatorId: null` and no `effectData`. `till` custom hire does call `applyFieldOperationCompletion`. | source-verified |
+| Charges only when effect applied | Immediate path returns original state on insufficient funds (effect not committed); booking settlement defers/forfeits when `contractorTileInstallEffect` returns null | source-verified |
+| Cross-field isolation | `contractorTileInstallEffect` maps only the named field id; no other field, herd or machine is touched | source-verified |
+| Drainage can be undone by storm / outlet / maintenance | Night `settleFieldWeatherAndSoil` rolls `stormTileBlowoutProbability` via `blowoutProbabilityForField`, calls `applyTileBlowout`, writes `TILE_BLOWOUT` notice and a `repair_tile` order; `manage_water_ops action:outlet block` calls `setOutletBlocked`; `repair_tile` calls `repairTileBlowout`; `waterwaySedimentLoss*` consumes waterway condition | source-verified |
 
-## Full trace
+## End-to-end trace (immediate hire)
 
-**Immediate path (`hire_contractor`, no `startDay`/`bookOnly`).**
-1. `hire-contractor.ts#invoke` resolves service/field, refuses unknown service (`UNKNOWN_SERVICE`), unknown field (`UNKNOWN_FIELD`), energy-site field, tiling already-installed (`VALIDATION_ERROR`, "field is already tiled"), frozen ground (`VALIDATION_ERROR`, "frozen ground cannot be trenched"), non-integer/oversize acres.
-2. `bookContractor(...)` checks the seeded pool with `crewDays = max(1, ceil(acres/10))`.
-3. `tilingRatePerAcre` prices the pass from `contractorWeekQuote` + `contractorAdjustedRemainingPct` + `contractorRate`.
-4. `contractorTileInstallEffect(next, field.id, acres)` writes `installTile(...)`; the returned `costCents` (catalog 95,000¢/acre) is discarded and the returned `relief` is echoed in the result.
-5. `postLedgerEntry` debits `structures` (because `tileInstalled`) and credits `cash` for `ratePerAcre × field.acres`; a completed `till` work order with `machineId: null`, `operatorId: null` is appended; `adjustReputation(+2)` is applied.
-6. No machine wear, fuel or operator hours are consumed (verified: the result reports `fuelCents: 0`, `wearHours: 0`, `machineId: null`, and the labour hour map explicitly skips `operatorId === 'CONTRACTOR'` in `src/farmbench/engine/labor-system.ts`).
+1. **Public tool/action:** `hire_contractor` `{ service: 'tiling', fieldId }` (or `field_id`). Schema `service`/`field_id` required alternatives; `acres` optional whole number; `start_day`/`book_only` absent → immediate path.
+2. **Registration/availability:** phase `M/A/E`, `available = externalLaborAllowed`; hidden when run config disables external labour.
+3. **Validation gates:** `UNKNOWN_FIELD`, `FIELD_IS_ENERGY_SITE`, already-tiled `VALIDATION_ERROR`, frozen-ground `VALIDATION_ERROR` (`field.soil.temperatureC <= 0`), integer acres, `acres ≤ field.acres` then `acres := field.acres` (whole-field pricing).
+4. **Capacity gate:** `bookContractor` current week with `crewDays = max(1, ceil(acres/10))`; failure → `CONTRACTOR_UNAVAILABLE` with `nextAvailableWeek`.
+5. **Engine mutation:** `contractorTileInstallEffect` → `installTile(field.drainage ?? empty, DEFAULT_TILE_SYSTEM)` (no geometry, no `installYearIndex`); `tileInstalled: true`, 12 mm/day coefficient.
+6. **Settlement:** `postLedgerEntry` debits `structures` (not `contractor_expense`) and credits `cash` by `Math.round(ratePerAcre × acres)`; `adjustReputation(+2)`; a completed work-order marker is appended; `programsState.funds['hire_contractor_crew:<year>:<week>:tiling'] += crewDays`.
+7. **Persistence / invariants:** `fields[].drainage`, `ledger`, `finance.cashCents`, `reputation`, `workOrders`, `workOrderIdSequence`, `programsState.funds`; `assertDrainageState` bounds fractions and validates tile design; `assertScheduledItems` validates any booking.
+8. **Observation/alert:** result data returns `effect: 'tile_installed'`, `tileInstalled`, `tileWaterloggingRelief`, `fuelCents: 0`, `wearHours: 0`, `machineId: null`; field observation carries `tileInstalled`, `tileBlowout`, `tileBlowoutDetail`, `outletBlocked`, `outletControl`; alerts expose `TILE_BLOWOUT` with `repair_tile`.
+9. **Ledger/NAV:** cash decreases by `ratePerAcre × acres`; NAV `structures` increases by `fieldTileValueCents = tile.installCostCentsPerAcre × acres × condition × effective/design` (95,000¢/acre basis) — see F-01.
+10. **Exact symbols:** `hireContractorToolEntry.invoke`, `contractorTileInstallEffect`, `installTile`, `DEFAULT_TILE_SYSTEM`, `contractorTileWaterloggingRelief`, `tileDrainageForSoilWater`, `drainageTrafficabilityGain`, `tileReopensField`, `stormTileBlowoutProbability`, `blowoutProbabilityForField`, `applyTileBlowout`, `repairTileBlowout`, `setOutletBlocked`, `fieldTileValueCents`.
 
-**Booked path (`startDay`/`bookOnly`).**
-1. The booking persists as a `contractor_booking` scheduled item with `contractorSpec {service, fieldId, weekIndex, crewDays, acres, startDay, endDay, ratePerAcreCents}`, `amountCents` = locked cost, `quantity` = crew days, `effectKind: 'field_effect'`.
-2. Scoring treats the locked cost as an obligation from booking time (`src/farmbench/engine/scoring.ts#outstandingObligationsCents`).
-3. On the due Night, `settleDueContractorBookings` (called from `src/farmbench/engine/labor-system.ts#runNightDomainPasses`) removes the item, installs tile if possible, posts the ledger entry and applies standing.
+## End-to-end trace (booked hire)
 
-**Where the recorded `till` order goes.** `applyFieldOperationCompletion` handles residue, compaction, weed seedbank, failed-stand clearing, lime incorporation and plough flags for a real tillage pass. Tiling never reaches it, so none of those tillage effects are applied by a tiling hire (arguably correct), but the order that *is* recorded carries `operation: 'till'` with no `effectData`, and the booked path records no order at all. The only downstream reader that acts on the `till` label is `src/farmbench/engine/community.ts#causalComplaintSignals` (see TDI-L7).
+1. `hire_contractor` with `start_day` (future 1..365) or `book_only: true` + `start_day`; validates window, overlap, horizon, cancellation rate, capacity in every week the window spans; `bookContractor`; persists `ContractorBooking` scheduled item with `kind: 'contractor_booking'`, `effectKind: 'field_effect'`, `amountCents` locked cost, `productId: 'tiling'`, `quantity: crewDays`, `contractorSpec {service, fieldId, weekIndex, crewDays, acres, startDay, endDay, ratePerAcreCents}`. No cash moves yet.
+2. At Night on `dueDay`, `settleDueContractorBookings` finds it, re-checks cash, calls `contractorTileInstallEffect`, installs tile, debits `structures`/credits `cash`, removes the scheduled row, `adjustReputation(+2)`, emits `CONTRACTOR_BOOKING_SETTLED`.
+3. If frozen/already tiled, the row is deferred by one day up to 3 times, then forfeited (25%, −3) without any tile effect or charge.
+4. After settlement, the nightly agronomy pass drains soil water with the new coefficient; a storm can blow out the tile and queue `repair_tile`.
 
-## Stage findings
+## Gaps in this stage
 
-- **TDI-H1** (settlement can charge with no effect) and **TDI-L8** (no `applyFieldOperationCompletion`, no booked work order) are detailed in `findings-and-fixes.md`.
-- The drainage effect itself is real: `tileDrainageForSoilWater` is the sole writer of tile drainage into soil water, and it is consumed every agronomy tick, not just displayed.
+- **F-01 (High):** the charge and the capitalised tile basis do not reconcile (12,000–30,000¢/acre paid vs 95,000¢/acre NAV asset).
+- **F-04 (Medium):** `contractorTileInstallEffect` passes no derived geometry and no `installYearIndex`; starting fields have no drainage record, so contractor tile gets `wetSpotFraction = 0`, `waterwayFraction = 0` and no age term. Public `install_tile` derives geometry from `derivedDrainageGeometry` and stamps `installYearIndex`.
+- **F-11 (Low):** the tiling path does not call `applyFieldOperationCompletion`; the synthetic `operation: 'till'` completion order is a recording device with no `effectData`/booking link. The intended `till` effect does occur for the separate `till` service, not for `tiling`.

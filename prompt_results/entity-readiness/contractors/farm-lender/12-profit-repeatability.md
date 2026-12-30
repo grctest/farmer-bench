@@ -1,55 +1,35 @@
-# Stage 12 - Profit and repeatability
+# 12 — Profit and repeatability
 
-**Contract:** reconcile the cost of credit (fees, spread, waiver, guarantee) against the value of working capital in a fixed-seed season, including a rollover attempt; report technical support and economic viability separately; do not infer value from a scripted reference or a single seed.
+Verdict: **Not verifiable** (source-only). No fixed-seed 365-day run was executed. The source does establish the applicable cost structure and one unavailability (year-0 full terms), but it cannot establish profitability or that a fixed-seed run reaches terminal state without harness faults.
 
-**Recorded configuration for any future probe:** seed `3` (the committed reference-artifact seed, `lat.md/scoring.md`), ruleset `realism_v1` (the sole ruleset, `lat.md/architecture.md`), opening scenario `standard` (canonical opening, `lat.md/state-model.md`), horizon 365 days / 1,460 ticks. **No run was executed in this audit** (operator constraint: no tests, no check chain, no live provider).
+## Cost-of-credit arithmetic (source-derived)
 
-**Verdict:** Not verifiable for economics; Partial for technical repeatability.
+Using the canonical standard opening (year 0, cash 10,000,000¢, operating line 5,000,000¢):
 
-## Evidence matrix
-
-| Check | Evidence | Class |
+| Item | Term | Source |
 |---|---|---|
-| Cost of credit is priced | constants below from `lender.ts`/`credit.ts`/`finance-credit.ts` | source-verified |
-| Value of working capital is priced | 5,000,000-cent opening line (`scenario.ts:82-83`), 8% prime, rating spreads 2.5/4/6 pts (`credit.ts:81-85`), 60% advance on collateral (`credit.ts:958`) | source-verified |
-| Rollover attempt has a path | `rolloverOperatingLine` at day 275; success is a no-op, failure freezes the line | source-verified |
-| Second cycle works | a later successful rollover cannot restore a frozen line; no writer raises `operatingLineCents` | source-verified |
-| Fixed-seed 365-day run performed | none | runtime: not re-probed |
+| Incomplete-package limit | 80% of tier cap → 4,000,000¢ on the opening line | `INCOMPLETE_PACKAGE_LIMIT_PCT` |
+| Incomplete-package spread | +1 pt on the operating line | `INCOMPLETE_PACKAGE_SPREAD_PTS` |
+| Base spread | rating A 2.5 / B 4.0 / C 6.0 over 8.0% prime | `RATING_SPREAD_PCT`, `DEFAULT_PRIME_PCT` |
+| Standing factor | neutral 50 → 1.0; better reputation scales the spread term down (min ~0.9 at score 100) | `lenderStandingTermFactor`, `reputationTermsMultiplier` |
+| Guarantee | 150 bps fee on covered share; rate discount up to 200 bps scaled by coverage (180 bps at 90%) | `GUARANTEE_FEE_BPS`, `GUARANTEE_RATE_DISCOUNT_BPS`, `CALIBRATED_LENDERS.fsaGuaranteed` |
+| Waiver | 25,000¢ × breached covenants; +1 pt until cured (7-day window) | `WAIVER_REQUEST_FEE_CENTS`, `covenantRemedy` |
+| Returned payment | 3,500¢, rating down, supplier hold | `RETURNED_PAYMENT_FEE_CENTS` |
+| Reinstatement | 3,500¢ | `SUPPLIER_REINSTATEMENT_FEE_CENTS` |
 
-## Cost of credit (published constants)
+## Observations relevant to repeatability
 
-| Item | Amount | Source |
-|---|---|---|
-| Accountant projection consult | 20,000¢ fee, 5-day lag; artifact quality must be >= 0.5 | `consultation.ts:61-68`, `#MIN_PROJECTION_QUALITY` |
-| Operating-line rate | `8% + rating spread` x standing factor | `credit.ts#DEFAULT_PRIME_PCT`, `#RATING_SPREAD_PCT` |
-| Rating spread | A 2.5 pts, B 4.0, C 6.0 | `credit.ts` |
-| Incomplete package | +1 pt and 80% limit | `lender.ts` |
-| Covenant breach waiver | 25,000¢ per breached covenant, +1 pt step-up | `lender.ts#covenantRemedy` |
-| Guarantee | 150 bps fee on the guaranteed portion; rate discount 200 bps x coverage (180 bps at 90%) | `lender.ts#guaranteePricingCents` |
-| Returned payment | 3,500¢ per call | `lender.ts#RETURNED_PAYMENT_FEE_CENTS` |
-| Supplier reinstatement | 3,500¢ | `lender.ts#SUPPLIER_REINSTATEMENT_FEE_CENTS` |
-| Overdraft distress | 10,000¢ once per year after 3 days at the line | `credit.ts#OVERDRAFT_DISTRESS_FEE_CENTS` |
-| Emergency micro | 8% per 10 days (~292%/yr), cap 500,000¢ | `credit.ts` |
+- **Year 0 is structurally incomplete** (see stage 3): the advertised full-terms path cannot be reached in a single 365-day season. Any profitability comparison between "complete package" and "incomplete package" is impossible within one benchmark season.
+- **Rollover at day 275** requires an in-window complete package and zero open breaches. In year 0 the package can never be complete, so the operating line is always frozen at day 275 (to current debt). A second year would be needed to observe a successful rollover; the code has an `operating_line_pre_freeze:` restore mechanism, but no source-only proof that a real run reaches it.
+- **Credit value vs cost**: the mechanics are priced (spread, fees, waiver); whether the working capital gain exceeds the cost depends on the agent's draws and the season. Not inferable from source.
+- **Repeatability**: request_credit is idempotent per product/year; file_lender_package is idempotent across calls (except the duplicate-in-one-call bug); covenant markers are year-scoped; `lender_spent`/`credit_request_seq` are monotonic.
 
-Source-derived arithmetic: a fully drawn 5,000,000-cent line at the A-rate of 10.5% costs 525,000 cents of interest a year; one spread point on the same balance is 50,000 cents, which is 2.5x the accountant fee. So the rate value of a complete package can exceed its direct cost **if** the line stays drawable. On the canonical opening farm it does not: a complete filing persists a zero limit because the borrowing base is zero. A frozen line has no rate value at all because no further debt can be drawn voluntarily.
+## What would settle this
 
-## Trace
-
-- **Public tool/action and exact schema:** `request_credit`, `file_lender_package`, `borrow_operating_line`, `pay_off_lien`, `release_lien`.
-- **Registration and availability predicate:** unconditional.
-- **Handler:** `finance-credit.ts`, `finance.ts`.
-- **Engine mutation:** `operatingLineLimit`, `checkLenderCovenants`, `rolloverOperatingLine`, `borrowOperatingLine`.
-- **Scheduler/Night caller:** `lending-night.ts#interestAccrualNight`, `#covenantsNight`.
-- **Persisted state and invariants:** terms funds, markers, frozen line.
-- **Observation/alert:** deadlines and `get_lender_status`.
-- **Ledger/NAV settlement:** interest and fees; debt in NAV.
-- **Exact source symbol:** `src/farmbench/engine/lender.ts#operatingLineLimit`, `#rolloverOperatingLine`.
-- **Evidence class:** source-verified arithmetic; economic outcome not verified.
-
-## Assessment
-
-Technical support for the credit *instruments* is real, but the package/rollover loop does not close: filing can only reduce the draw ceiling, the Night passes can borrow past that ceiling, and a refused rollover is permanent. Economic viability is therefore **not established**. I do not claim profitability or loss from this source-only audit; the prior report's "economic: priced through instruments, solvency value not established" conclusion is consistent and remains unproven in either direction.
-
-## Findings
-
-- LEND-05, LEND-06, LEND-07 (High); LEND-10, LEND-11 (Medium).
+- A fixed-seed, ruleset-recorded 365-day dispatcher run (e.g. seed 1, `standard` opening, realism_v1) that:
+  1. files an incomplete package in the review window and observes the persisted limit/spread,
+  2. borrows and repays the operating line,
+  3. witnesses the day 275 freeze and day 306 check,
+  4. pledges a warehouse-receipted lot, attempts a sale (expect `SALE_REQUIRES_LIEN_RELEASE`), pays off and releases,
+  5. reaches day 365 in a terminal non-bankrupt state with passing invariants.
+- Until then, economic viability is **not verified** and no runtime success is claimed.

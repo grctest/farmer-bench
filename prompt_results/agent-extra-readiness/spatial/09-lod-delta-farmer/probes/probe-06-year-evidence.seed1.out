@@ -1,0 +1,39 @@
+{
+  "seed": "1",
+  "committedReferenceArtifact": {
+    "path": "docs/reference/scripted-year-baseline.json",
+    "days": 365,
+    "years": 1,
+    "driver": "scripted_farm_year",
+    "ruleset": "standard",
+    "seed1Attempt": {
+      "seed": "1",
+      "outcome": "completed",
+      "openingNavCents": 35110638,
+      "terminalNavCents": 12064668,
+      "profitCents": -23045970,
+      "profitable": false,
+      "harvestedCropLots": 0,
+      "finalHash": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"
+    },
+    "attemptKeys": [
+      "seed",
+      "outcome",
+      "openingNavCents",
+      "terminalNavCents",
+      "profitCents",
+      "profitable",
+      "harvestedCropLots",
+      "finalHash"
+    ],
+    "hasLodFields": false
+  },
+  "liveShortProbe": {
+    "phasesRun": 3,
+    "tick": 4,
+    "gridQualityFieldIds": [],
+    "qualityEntry": null,
+    "gridQualityFactorForField": 1,
+    "observationHasGridQuality": false
+  }
+}

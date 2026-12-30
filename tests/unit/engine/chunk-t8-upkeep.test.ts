@@ -369,16 +369,16 @@ describe('T8 lay-up events: winter storage costs, Night, realism-only', () => {
     );
   });
 
-  test('standard Night never lays up (byte-identical seam absent)', () => {
+  test('warm Night never lays up a machine', () => {
     const base = buildStartingState(catalog);
-    const frozen = {
+    const warm = {
       ...base,
-      clock: clockOn(base.clock.yearIndex, 340, 'night'),
+      clock: clockOn(base.clock.yearIndex, 200, 'night'),
     };
-    const clock = { ...frozen.clock, ticks: frozen.clock.ticks };
-    const next = createMachinerySystem().run(frozen, {
+    const clock = { ...warm.clock, ticks: warm.clock.ticks };
+    const next = createMachinerySystem().run(warm, {
       completedClock: clock,
-      seed: 't8-layup',
+      seed: '1',
     }) as FarmState;
     expect(
       next.machinery.machines.some((machine) => machine.laidUp === true),
@@ -386,6 +386,34 @@ describe('T8 lay-up events: winter storage costs, Night, realism-only', () => {
     expect(
       next.notices.some((notice) => notice.code === 'MACHINE_LAID_UP'),
     ).toBe(false);
+  });
+
+  test('warm opening day stays in service while a freezing Night stores', () => {
+    const base = buildStartingState(catalog);
+    const warmOpening = {
+      ...base,
+      clock: clockOn(base.clock.yearIndex, 1, 'night'),
+    };
+    const warmClock = { ...warmOpening.clock, ticks: warmOpening.clock.ticks };
+    const warm = createMachinerySystem().run(warmOpening, {
+      completedClock: warmClock,
+      seed: '1',
+    }) as FarmState;
+    expect(
+      warm.machinery.machines.some((machine) => machine.laidUp === true),
+    ).toBe(false);
+    const freezing = {
+      ...base,
+      clock: clockOn(base.clock.yearIndex, 340, 'night'),
+    };
+    const coldClock = { ...freezing.clock, ticks: freezing.clock.ticks };
+    const cold = createMachinerySystem().run(freezing, {
+      completedClock: coldClock,
+      seed: '1',
+    }) as FarmState;
+    expect(
+      cold.machinery.machines.some((machine) => machine.laidUp === true),
+    ).toBe(true);
   });
 });
 

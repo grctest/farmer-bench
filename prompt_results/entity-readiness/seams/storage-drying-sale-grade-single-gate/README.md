@@ -1,26 +1,55 @@
-# Storage → drying → sale-grade single gate seam audit
+# Storage → drying → sale-grade single gate (FarmBench seam audit)
 
-- Prompt: `prompts/plan-prompt/seams-05-storage-drying-sale-grade-single-gate.md`
-- Re-run: source-first audit of the CURRENT codebase; any earlier report in this folder was treated as a historical lead only.
-- Evidence frame (recorded, **not executed**): fixed seed **1**, `standard` ruleset, default opening scenario, **365-day horizon** (4 phases/day, 1,460 ticks). No seed's published profitability is used to prove this seam.
-- Method: source-only static audit. **No `bun test`, no check chain, no live model provider, no fixed-seed dispatcher probe.** Runtime behavior was **not re-probed**; the optional dispatcher probe was not authorized.
-- Claim labels: **source-verified** for all current statements; **historical** only for the prior-audit caveats that were re-checked; no **runtime-probed** or **committed-artifact** claim is made.
+Audit of `prompts/plan-prompt/seams-05-storage-drying-sale-grade-single-gate.md`, re-derived from the current `src/` and `lat.md/` tree on 2026-12-29.
 
-## Overall verdict
+## Verdict
 
-**Partially functional**
+**Partially functional** — the bin-mixing, Night decay, drying, ticket and NAV chain is implemented and wired to live callers, but the seam is not fully closed: `settle_specialty_contract` bypasses the shared `effectiveGradeForLot` grade gate and the food-safety quarantine gate (F1), and the already-paid drying credit is not applied at every outlet and is not consumed once (F2).
 
-- **Technical support:** four of five seam stages hold in current source. The single-grade / hold-gate property fails at one live outlet (`settle_specialty_contract`), so a wet, chilled, heating-contagion or held lot can be relabelled there even though every other outlet reads the shared persisted gate.
-- **Economic result:** **not established** — no fixed-seed run was executed; the defect and the channel-dependent drying-fee credit are source-derived, not runtime-probed.
+- Technical support: **partially functional** — 5 of 5 stages present; stage 4 (single grade gate) fails at one outlet, and the drying-credit reconciliation fails across outlets.
+- Economic result: **not re-probed**. Source trace establishes defects and impossibilities only; no fixed-seed dispatcher probe was executed, so no runtime profitability claim is made.
 
-## Stage index
+## Audit lens
 
-| # | Stage | Verdict | Document |
+Recorded for any evidence that would later be probed (no runtime probe was run in this pass):
+
+- Seed: `seam05-audit-20261229`
+- Ruleset: `standard`
+- Opening scenario: mature corn stand harvested wet (~20% moisture, US No. 2) into an empty bushel bin; no owned dryer (provisional 500 bu/h dryer/fan); enough cash for drying fuel and fee.
+- Horizon: one 365-day year, 4 phases/day, 1,460 ticks; settled at Night boundaries and the year rollover.
+- Fixed state used for reasoning only; all claims below are `source-verified`.
+
+## Evidence summary
+
+| Stage | Exposed | Reachable | Executed | Effective | Observable | Settled/durable | Repeatable |
+|---|---|---|---|---|---|---|---|
+| 1 Bin truth | yes | yes | yes | yes | yes | yes | yes (dry→wet spread once) |
+| 2 Storage decay | yes | yes | yes | yes | yes | yes | yes (single Night writer) |
+| 3 Drying authority | yes | yes | yes | yes | yes | yes | partial (prepaid credit, F2) |
+| 4 Single grade gate | yes | yes | yes | **fails at `settle_specialty_contract` (F1)** | partial | partial | partial |
+| 5 Settlement | yes | yes | yes | yes | yes | yes | partial (F2 double-credit) |
+
+## Findings (detail in [findings-and-fixes.md](findings-and-fixes.md))
+
+| ID | Severity | Status | Summary |
 |---|---|---|---|
-| 1 | Bin truth | Fully functional | [stage-1-bin-truth.md](stage-1-bin-truth.md) |
-| 2 | Storage decay | Fully functional | [stage-2-storage-decay.md](stage-2-storage-decay.md) |
-| 3 | Drying authority | Fully functional | [stage-3-drying-authority.md](stage-3-drying-authority.md) |
-| 4 | Single grade gate | Partially functional | [stage-4-single-grade-gate.md](stage-4-single-grade-gate.md) |
-| 5 | Settlement | Partially functional | [stage-5-settlement.md](stage-5-settlement.md) |
+| F1 | High | OPEN | `settle_specialty_contract` reads persisted `lot.grade` instead of `effectiveGradeForLot` and passes `foodSafety:false`, so a heating/wet lot (and a quarantined lot) can settle at a better grade/price than spot and elevator. |
+| F2 | Medium | OPEN | Already-paid drying fee (`dryingFeePaidCents`) is credited only in `settle_elevator` and the `sell_spot` elevator path; co-op delivery re-charges it, and the credit is never consumed, so repeated partial sales can re-claim it. |
+| F3 | Low | OPEN | Stage-2 wording assumes `advanceStoredCropQuality` rewrites grain temperature; in source grain temperature is stamped at bin entry and not advanced at Night. |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) · Verification record: [verification.md](verification.md)
+## Report contents
+
+- [verification.md](verification.md) — symbol anchors, file/line evidence and method
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fix and positive/negative regressions
+- [stage-1-bin-truth.md](stage-1-bin-truth.md)
+- [stage-2-storage-decay.md](stage-2-storage-decay.md)
+- [stage-3-drying-authority.md](stage-3-drying-authority.md)
+- [stage-4-single-grade-gate.md](stage-4-single-grade-gate.md)
+- [stage-5-settlement.md](stage-5-settlement.md)
+
+## Method
+
+- Evidence classes: `source-verified` for every claim; no `runtime-probed`, `committed-artifact` or `historical` claim was relied on.
+- Trace: `TOOL_REGISTRY` entry → handler → engine mutation → Night caller → observation → ledger → NAV.
+- No `bun test`, full check chain, live provider or fixed-seed dispatcher run was executed.
+- `prior/` and `probes/` were not present in this folder and were not touched; no source, tests, catalogs, config or `lat.md/` were modified.

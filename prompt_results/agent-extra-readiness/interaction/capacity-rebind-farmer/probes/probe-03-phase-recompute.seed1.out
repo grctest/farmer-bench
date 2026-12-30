@@ -1,0 +1,85 @@
+{
+  "seed": "1",
+  "clock": {
+    "yearIndex": 0,
+    "day": 2,
+    "phase": "morning",
+    "ticks": 4
+  },
+  "readings": [
+    {
+      "step": "morning-baseline",
+      "phase": "morning",
+      "crew": 1,
+      "machines": 10,
+      "crewHours": 6,
+      "schedulableCrew": 1,
+      "schedulableMachines": 10,
+      "overheadReserveHours": 1.36
+    },
+    {
+      "step": "morning-after-hire",
+      "hireCode": "OK",
+      "phase": "morning",
+      "crew": 2,
+      "machines": 10,
+      "crewHours": 10.8,
+      "schedulableCrew": 2,
+      "schedulableMachines": 10,
+      "overheadReserveHours": 1.86
+    },
+    {
+      "step": "afternoon-after-transition",
+      "phase": "afternoon",
+      "crew": 2,
+      "machines": 10,
+      "crewHours": 9,
+      "schedulableCrew": 2,
+      "schedulableMachines": 10,
+      "overheadReserveHours": 1.86
+    },
+    {
+      "step": "afternoon-after-subsoiler-buy",
+      "buyCode": "OK",
+      "phase": "afternoon",
+      "crew": 2,
+      "machines": 11,
+      "crewHours": 9,
+      "schedulableCrew": 2,
+      "schedulableMachines": 11,
+      "overheadReserveHours": 1.91
+    },
+    {
+      "step": "evening",
+      "phase": "evening",
+      "crew": 2,
+      "machines": 11,
+      "crewHours": 7.2,
+      "schedulableCrew": 2,
+      "schedulableMachines": 11,
+      "overheadReserveHours": 1.91
+    },
+    {
+      "step": "night-layup-reflection",
+      "clockPhase": "morning",
+      "phase": "morning",
+      "crew": 2,
+      "machines": 0,
+      "crewHours": 10.8,
+      "schedulableCrew": 2,
+      "schedulableMachines": 0,
+      "overheadReserveHours": 1.907
+    },
+    {
+      "step": "day2-morning-after-reflection",
+      "clockPhase": "morning",
+      "phase": "morning",
+      "crew": 2,
+      "machines": 0,
+      "crewHours": 10.8,
+      "schedulableCrew": 2,
+      "schedulableMachines": 0,
+      "overheadReserveHours": 1.907
+    }
+  ]
+}

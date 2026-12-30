@@ -1,53 +1,60 @@
 # Stage 7 — Cancellation, penalties and failure modes
 
-Run basis: see [README.md](README.md). **Not runtime-probed.**
+## Verdict
 
-## Verdict: Partial
+**Partially functional** (source-verified). 25% forfeiture and −3 standing are
+correct and single-shot, and the failure codes are specific. A fulfilled drill
+can still be cancelled for 25% (F-02) and cancellation is external-labour
+gated (F-14).
 
-The live cancellation path charges 25% of the locked cost and moves contractor standing by −3, with
-no stand or crew-days minted. The named `cancellationPenaltyCents` helper, however, does not compute
-25% of locked cost, and nothing stops an agent from cancelling after the enabling plant has already
-completed.
+## Scope
+
+Verify `CONTRACTOR_CANCELLATION_PCT = 0.25`, `cancellationPenaltyCents`, −3
+standing, no minting, and every named failure path.
+
+## End-to-end trace
+
+| Layer | Source | Detail | Evidence |
+|---|---|---|---|
+| Term constant | `contractor-terms.ts#CONTRACTOR_CANCELLATION_PCT` (line 8) | `0.25`; re-exported by `contractor-capacity.ts` and `coop-system.ts` | source-verified |
+| Penalty helper | `contractor-capacity.ts#cancellationPenaltyCents` (line 522), `contractor-terms.ts#contractorForfeitureCents` | `round(lockedCost * 0.25)` | source-verified |
+| Cancel tool | `machinery.ts` `cancel_contractor_booking` (order 72.5, line ~2118) | `phase: 'M/A/E'`; finds a `contractor_booking` by id; calls `settleBookingForfeiture` | source-verified |
+| Forfeiture | `coop-system.ts#settleBookingForfeiture` (line 808) | Debits `contractor_expense` + credits cash when affordable, else `postUncoveredObligation`; removes booking; `adjustReputation(..., -3)`; appends `CONTRACTOR_BOOKING_FORFEITED` notice | source-verified |
+| No minting | same | No stand/seed/cash/crew-day is created; second cancel → `UNKNOWN_BOOKING` | source-verified |
+| Lapse path | `coop-system.ts#settleDueContractorBookings` (line 1208) | >7 days stale, >3 deferrals or missed `endDay` → same 25% / −3 forfeiture | source-verified |
+| Rejection notice | `hire-contractor.ts#withContractorRefusalNotice` (line 86) | `CONTRACTOR_UNAVAILABLE` refusal appends a notice naming `get_contractor_market` | source-verified |
+
+## Failure-path matrix
+
+| Path | Code | Enabling tool / follow-on | Evidence |
+|---|---|---|---|
+| Peak exhaustion | `CONTRACTOR_UNAVAILABLE` | `get_contractor_market`; `nextAvailableWeek` | source-verified |
+| Missing fieldId | `UNKNOWN_FIELD` | supply a real field | source-verified |
+| Wrong phase | `PHASE_NOT_ALLOWED` (dispatcher) | `advance_one_day` | source-verified |
+| Below-quote rate | `VALIDATION_ERROR` | read `quotedRatePerAcre` | source-verified |
+| Immediate drill use | `ENABLING_TOOL_REQUIRED` | `plant_field` | source-verified |
+| No seed | `INSUFFICIENT_INVENTORY` | `order_input` | source-verified |
+| Cold soil | warning `cold_seedbed` or `COLD_SEEDBED_ZERO_YIELD` | `plant_field` / warmer day | source-verified |
+| External labour off | `EXTERNAL_LABOR_DISABLED`; tool hidden | — | source-verified |
+| 0% remaining | typed `CONTRACTOR_UNAVAILABLE` (no thrown RangeError on public paths) | `get_contractor_market` | source-verified |
+| Cancel after enablement | currently 25% `OK` — **defect** | should refuse | F-02 |
 
 ## Evidence matrix
 
-| Check | Source evidence | Class | Result |
-| --- | --- | --- | --- |
-| `CONTRACTOR_CANCELLATION_PCT = 0.25` | `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_CANCELLATION_PCT` | source-verified | Pass |
-| `cancellationPenaltyCents` charges 25% of locked cost | `#cancellationPenaltyCents(rateCents, crewDays)` returns `round(rate × crewDays × 0.25)`; a booking's locked cost is `rate × acres`, not `rate × crewDays` | source-verified | **Fail as named** — CD-18 |
-| Live cancellation charges 25% of locked cost | `src/farmbench/tools/registry/machinery.ts#cancel_contractor_booking` → `cancellationPenaltyFromCostCents(lockedCostCents)`; `src/farmbench/engine/coop-system.ts#settleBookingForfeiture` → `contractorBookingCancellationCents(item.amountCents)` | source-verified | Pass |
-| Cancelling party standing drops by 3 | `settleBookingForfeiture` → `adjustReputation(..., COUNTERPARTY.contractor, -3, reason, clock)` | source-verified | Pass |
-| No stand or crew-days minted | forfeiture removes the scheduled item and posts cash/payable only; no field or stand write | source-verified | Pass |
-| Cash is debited, not minted | `postLedgerEntry` debit `contractor_expense` / credit `cash`, or `postUncoveredObligation` (accounts payable) | source-verified | Pass |
-| Cancellation after a completed enabling plant is prevented or fully charged | no check of `effectData.bookingId` in the cancel handler; settlement of the full cost only happens at Night if the booking still exists | source-verified | **Fail** — CD-03 |
-| Peak exhaustion | `CONTRACTOR_UNAVAILABLE` result (zero remaining or too few crew-days) | source-verified | Pass |
-| Missing field | `UNKNOWN_FIELD` | source-verified | Pass |
-| Wrong phase | `PHASE_NOT_ALLOWED` from the dispatcher | source-verified | Pass |
-| Below-quote offer | `VALIDATION_ERROR` with `quotedRatePerAcre` | source-verified | Pass |
-| Immediate use without `plant_field` | `ENABLING_TOOL_REQUIRED` with `enablingTool: 'plant_field'` | source-verified | Pass |
-| No seed | `INSUFFICIENT_INVENTORY` from `requireSeedInventoryForPlantOrder` (`enablingTool: 'order_input'`) | source-verified | Pass |
-| Cold soil | warning + lower `predictedSeedQuality`; `COLD_SEEDBED_ZERO_YIELD` only at zero predicted quality | source-verified | Pass (soft) |
-| External labour disallowed | tool hidden by `availableToolsForState`; dispatcher returns `EXTERNAL_LABOR_DISABLED` | source-verified | Pass |
-| Harness-survivable `RangeError` with a rebooking path | `contractorRate` throws `RangeError('CONTRACTOR_UNAVAILABLE')` at ≤ 0 remaining, but every live drill call site guards `> 0`; failures return the code plus `nextAvailableWeek` | source-verified | Pass (no uncaught RangeError found on live paths) |
-
-## Full trace
-
-1. **Cancel.** `cancel_contractor_booking {bookingId}` (machinery, M/A/E, external-labour gated) →
-   find the scheduled item → `lockedCost = item.amountCents` →
-   `penalty = cancellationPenaltyFromCostCents(lockedCost)` = `round(lockedCost × 0.25)`.
-2. Cash check: `penalty > cash` → `INSUFFICIENT_FUNDS` with `borrow_operating_line`; no state change.
-3. `settleBookingForfeiture`: posts the penalty (cash or accounts payable), removes the scheduled
-   item, appends `CONTRACTOR_BOOKING_FORFEITED`, and `adjustReputation(..., -3)`.
-4. **Lapse.** If the due booking is never enabled, `settleDueContractorBookings` defers up to three
-   times and then calls the same forfeiture.
-5. **Failure returns.** The hire handler returns a specific code and, for capacity failures, the
-   `nextAvailableWeek` hint. `withContractorRefusalNotice` appends an actionable notice.
-6. **Persistence.** The penalty posting and the standing change are ordinary state writes and survive
-   the next tick; the booking id is removed from `scheduled`.
+| Claim | Evidence class | Source |
+|---|---|---|
+| 25% of locked cost | source-verified | `cancellationPenaltyCents` |
+| −3 standing | source-verified | `CONTRACTOR_BOOKING_CANCEL_STANDING` |
+| No stand/cash/crew minted | source-verified | `settleBookingForfeiture` |
+| Specific failure codes | source-verified | handler + dispatcher |
+| Harness-survivable 0% path | source-verified | guarded callers of `contractorRate` |
+| Cancel after fulfilment refused | **no** | F-02 |
+| Cancel always reachable | **no** when external labour disabled | F-14 |
 
 ## Findings
 
-- CD-03 (High): completed drill can be cancelled for 25%.
-- CD-18 (Low): the exported penalty helper uses a different unit basis.
-- CD-12 (Medium): a pending/failed plant order blocks re-use before forfeiture.
-- CD-17 (Low): the 25% constant has three authorities.
+- **F-02 (High):** a booking already fulfilled by `plant_field` can still be
+  cancelled for only 25%.
+- **F-14 (Low):** `cancel_contractor_booking` is in
+  `EXTERNAL_LABOR_GATED_TOOLS`.
+

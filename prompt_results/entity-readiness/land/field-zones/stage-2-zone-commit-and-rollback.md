@@ -1,30 +1,62 @@
-# Stage 2 — Zone commit and rollback (field zones)
+# Stage 2 — Zone commit and rollback
 
-**Verdict: Fully functional** [source-verified].
+## Verdict
 
-`define_management_zones` (name constant `DEFINE_MANAGEMENT_ZONES` at `tools/registry/advanced-systems.ts:2398`, registered at `:2661`, order 115.5, domain `management_zones`, action `define_zones`, phase `*`) is the single public writer. It accepts exactly one of `plan` (maxItems 6, minItems 1, ids `^Z-[0-9]{2}$`, acres > 0, slope 0–100, drainage enum, yield 0–200) or `samples` (P/K/pH required, OM optional) plus `maxZones`. `parseZoneDefinitions` (`:2441-2647`) validates integer acre-thousandths against `field.acres + ZONE_ACRES_TOLERANCE`, deterministic ids `Z-01..Z-06`, catalog-known crop ids, and refuses with specific codes `VALIDATION_ERROR`, `INVALID_ACRES`, `UNKNOWN_CROP`. On any failure it returns `{state, code, data:{reason, enablingTool:'define_management_zones'}}` — the original, unchanged state (`:2650-2656`, `:2723-2749`). `createFieldZones` throws before building the next state; the handler catches the throw and returns the original state, so a failed commit is non-destructive.
+**Partially functional.** The writer is atomic and rejection codes are specific and non-destructive,
+but the commit discards previously persisted per-zone soil and per-zone `priorCropHistory`
+(F-01, F-03).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Live caller / gate | Evidence class |
+| Claim | Source symbol | Evidence class | Detail |
 |---|---|---|---|
-| Bounded plan/sample → zones | `field-zones.ts#buildFieldZonesFromSamples` (`:315-364`), `#buildFieldZonesFromPlan` (`:382-400`) | `createFieldZones` (`:481-491`); quantile splitter `soil-variable-rate.ts#buildManagementZones` reused | source-verified |
-| Atomic writer for all three zone fields | `field-zones.ts#createFieldZones` (`:463-525`) | `advanced-systems.ts:2743`; `facade.ts:379` (also runs `assertStateInvariants`, `assertNoCatalogReferences`, `assertDomainCapabilities`) | source-verified |
-| Reader disagreement guard | `field-zones.ts#describeFieldZones` check at `:493-501` | throws `zone commit reader disagreed` before any state is returned | source-verified |
-| Invalid count / potential / acres refused | `advanced-systems.ts#parseZoneDefinitions` (`:2441-2647`) | `zoneCount 1..6` (`:2473`), yield 0..200 (`:2543-2555`), thousandth-sum `INVALID_ACRES` (`:2569-2575`) | source-verified |
-| Non-destructive failure | `advanced-systems.ts#zoneDefinitionRefusal` (`:2650`), handler `catch` (`:2744-2749`) | returns `state` unchanged; dispatcher `invokeToolInternal` witnesses pre/post hash (`dispatcher.ts:973-994`) | source-verified |
-| Idempotency | `dispatcher.ts#invokeTool` (`:944-966`), `idempotencyKey` cache at `:1039-1043` | duplicate same-name/same-args/same-callId returns cached envelope; call-id conflict refused (`:1017-1037`) | source-verified |
+| Samples → bounded zones | `field-zones.ts#buildFieldZonesFromSamples` | source-verified | equal-acre quantile split via `buildManagementZones`; last zone absorbs the acreage remainder; yield potential clamped 0..200 |
+| Plan → validated zones | `field-zones.ts#buildFieldZonesFromPlan` | source-verified | maps plan specs, then calls `assertFieldZones('planned-field', …)` |
+| Single atomic writer | `field-zones.ts#createFieldZones` | source-verified | requires exactly one of `samples`/`plan`; throws before returning; writes `zones`, `zoneSoils`, `zoneHistories` together |
+| Commit confirmation | `field-zones.ts#describeFieldZones` | source-verified | reader disagreement throws `TypeError` |
+| Persisted per-zone soil | `field-zones.ts#createFieldZones` | source-verified | writes `zoneSoils[zone.id] = { ...field.soil }` — a copy of the field mean |
+| Persisted per-zone history | `field-history.ts#withFieldZoneHistories` | source-verified | `createFieldZones` preserves existing `zoneHistories` via `zoneHistoryContributionsFromZones(field.zones)` |
+| Rejection codes | `advanced-systems.ts#parseZoneDefinitions` | source-verified | `VALIDATION_ERROR` (count, plan id, slope, yieldPotential, maxZones), `INVALID_ACRES` (acres over field + tolerance), `UNKNOWN_CROP` |
+| Non-destructive failure | `advanced-systems.ts#defineManagementZonesTool.invoke` | source-verified | `try { createFieldZones } catch → zoneDefinitionRefusal(state, …)` returns the original `state` |
+| Field unchanged on failure | `field-zones.ts#createFieldZones` | source-verified | no mutation until the returned `FarmState` is constructed |
+| Facade boundary | `facade.ts#applyFieldZones` | source-verified | public helper (tests only); runs `assertStateInvariants`, `assertNoCatalogReferences`, `assertDomainCapabilities` |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool + schema.** `define_management_zones`: closed `inputSchema` at `advanced-systems.ts:2667-2717` with `fieldId` (minLength 1) / `field_id` alias, `plan`, `samples`, `maxZones`. `plan` and `samples` items set `additionalProperties:false`; `required:['fieldId']`. Alias expansion and `validationInputSchema` applied by `TOOL_REGISTRY` (`registry.ts:856-874`).
-- **Registration + availability.** `advancedSystemsToolEntries` (`:3092`) → `orderedTools` (`registry.ts:207`) → `TOOL_REGISTRY` (`:844`) → `providerVisibleTools` (`:968`) / `availableToolsForState` (`:1054`). Phase `*` means available in morning/afternoon/evening/interactive phases; no cash, inventory or certification gate; dispatcher night non-interactive guard (`dispatcher.ts:1242-1262`) still applies.
-- **Handler.** `defineManagementZonesTool.invoke` (`:2718-2762`): field exists → `parseZoneDefinitions` → `createFieldZones` → `describeFieldZones` → response `{fieldId, zoneCount, headlandAcres, zones}`.
-- **Engine mutation.** `createFieldZones` writes `zones`, `zoneSoils` (copies of `field.soil`), `zoneHistories` (seeded from `withFieldZoneHistories`) in one immutably returned `FarmState`. Builders clamp yield to 0–200 (`:342-356`) and correct last-zone acres so sum ≤ field (`:336-341`).
-- **Scheduler/Night caller.** None at commit time; subsequent agronomy/zone-commit passes consume the committed zones. `facade.ts:379-385` re-validates invariants on the public write.
-- **Persisted state + invariants.** `FieldState.zones/zoneSoils/zoneHistories`; `assertStateInvariants` on every state-changing tool (`dispatcher.ts:1618-1639`) → `assertRealismContracts` bounds; `assertHistoryAndGradedLots` caps each zone series at 4 (`invariants-extra.ts:2349-2375`).
-- **Observation/alert.** Response echoes zone rows; `get_field_status`/`get_management_zones` are the follow-up reads; failures name `enablingTool: define_management_zones`.
-- **Ledger/NAV.** No cash posting on commit; NAV only changes when zone stands are valued (stage 11).
-- **Exact source symbol set.** `advanced-systems.ts:2398,2441-2647,2650-2763,3092`; `field-zones.ts:315-400,463-525`; `facade.ts:367-385`; `dispatcher.ts:944-994,1039-1043,1618-1639`.
+- **Public tool / action / schema** — `define_management_zones` (action `define_zones`),
+  `inputSchema` as in stage 1 (`plan` 1..6, `samples` ≥1, `maxZones`).
+- **Registration and availability predicate** — order 115.5, `phase: '*'`, no prerequisite, admitted
+  by `availableToolsForState` in every phase and every state.
+- **Handler** — `parseZoneDefinitions` pre-validates the caller arguments before any engine write.
+  It sums plan acres in integer thousandths so float drift cannot cross `ZONE_ACRES_TOLERANCE`,
+  and requires plan ids to be ordinal `Z-01..Z-06`.
+- **Engine mutation** — `createFieldZones(state, fieldId, input)` returns a new `FarmState` only
+  after: both builders succeed; `assertFieldZones` passes; `describeFieldZones` agrees on the
+  zone count; `zoneHistories` are mirrored; `zoneSoils` are initialized.
+- **Scheduler / Night caller** — none; no nightly recompute of zone layout.
+- **Persisted state and invariants** — `field.zones`, `field.zoneSoils`, `field.zoneHistories`.
+  `assertStateInvariants` → `assertRealismContracts` and `assertHistoryAndGradedLots` re-validate
+  the committed shape on the next Night close and on snapshot reads.
+- **Observation / alert** — the tool returns `{ fieldId, zoneCount, headlandAcres, zones }`;
+  refusals are returned as a specific `code` plus `reason` and `enablingTool`.
+- **Ledger / NAV settlement** — none at commit time.
 
-**Finding relevant here:** ZONE-B (Medium) — `createFieldZones` computes `mirrored = withFieldZoneHistories(...)` but returns `{...candidate, zones, zoneHistories, zoneSoils}`, discarding `mirrored.fieldHistory`; a re-plan of an already-zoned field can leave `fieldHistory` stale relative to the rebuilt `zoneHistories`. See `findings-and-fixes.md`.
+## Gate assessment
+
+| Gate | Result |
+|---|---|
+| Exposed | pass |
+| Reachable | pass |
+| Executed | pass — validation, atomic write and rollback are all in the handler/engine path |
+| Effective | partial — the committed layout changes future zone plantings, but previous zone soils and `priorCropHistory` are discarded |
+| Observable | pass (specific refusal codes; `describeFieldZones` readback) |
+| Settled / durable | pass (`zones`/`zoneSoils`/`zoneHistories` survive ticks and invariants) |
+| Repeatable / economical | not re-probed |
+
+## Findings
+
+- **F-01** (High) — `createFieldZones` resets every `zoneSoils[zone.id]` to `{ ...field.soil }`; a
+  re-plan erases zone soil differences produced by prior zone lime/fertilizer/irrigation commits.
+- **F-03** (Medium) — `createFieldZones` preserves `zoneHistories` but rebuilds the `zones[]`
+  objects without `priorCropHistory`, which is the field `rotationPenaltyForZone` reads.
+

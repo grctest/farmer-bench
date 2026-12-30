@@ -1,49 +1,81 @@
-# Stage 2: Purchase and scale gate
+# 2. Purchase and scale gate
 
-**Stage verdict: Partially functional** - evidence class **source-verified** (no runtime probe was performed).
+## Scope
 
-Declared replay context (not executed): seed `auto-scraper-audit-01`, ruleset `realism_v1`, opening `standard`, horizon 365 days.
+`buy_automation` → `buyAutomationAsset`: confirm the 60-head scale gate,
+20-asset cap, cash gate, id allocation, single ledger posting and atomic
+failure behaviour.
+
+## Source trace
+
+- **Public tool/action:** `buy_automation` (`action: buy_automation`),
+  `operations` domain, phase `M/A/E`, order 76
+  (`src/farmbench/tools/registry/operations.ts:767`). Generated closed schema
+  admits `assetKind`, `kind`, `linkedId` and `action`
+  (`src/farmbench/tools/input-schema-fallbacks.json` → `fallbackArgKeysFor`).
+  No caller supplies a price, head count or scale value.
+- **Availability:** no `available`/`prerequisite` predicate; reachable from any
+  state in M/A/E.
+- **Handler:** reads `assetKind`/`kind` (`stringArgAny`) and optional `linkedId`;
+  rejects an unknown kind with `UNKNOWN_PRODUCT` before touching state; calls
+  `buyAutomationAsset(state, kind, linkedId, state.clock)` and echoes the
+  profile's capital, maintenance, power and residual-labour figures on both
+  success and refusal.
+- **Engine:** `buyAutomationAsset`
+  (`src/farmbench/engine/automation-assets.ts:152`). Refusal checks in order:
+  invalid `linkedId` (`UNKNOWN_ID`), same-kind / same-link duplicate
+  (`ALREADY_INSTALLED`), `scaleForAsset(state, kind, linkedId) < profile.minScale`
+  (`SCALE_NOT_MET`), `assets.length >= MAX_AUTOMATION_ASSETS`
+  (`RECORD_CAP_EXCEEDED`), `cashCents < capitalCents` (`INSUFFICIENT_FUNDS`).
+  The handler maps `ALREADY_INSTALLED` to the registered `PRECONDITION_FAILED`
+  code and exposes the original reason in `data.reason`.
+- **Success path:** allocates `AUTO-ASSET-<n>` via `nextSequenceAfter` with the
+  `automation_asset_seq` high-water stamp in `programsState.funds`, appends the
+  asset with `conditionPct: 100`, posts a balanced
+  debit `equipment` / credit `cash` entry for 4,000,000¢ once, and recomputes
+  `finance.cashCents` from `accountBalanceCents(ledger, 'cash')`. Mid-year
+  maintenance is not posted at purchase; `chargeAutomationAnnualMaintenance`
+  pro-rates the first charge at the next Night.
+- **Generator hook:** `installGenerator` is called only for
+  `generator_auto_transfer`; it is not applicable to `auto_scraper` (the
+  scraper draws 2 kW but installs no backup capacity).
+- **Invariant:** `assertLeverageState` re-checks the 20-asset cap and each
+  asset's kind, condition and install date on every tick/snapshot.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Evidence | Anchor |
 |---|---|---|
-| Exposed | PARTIAL | `buy_automation` is registered once at order 76 (`M/A/E`), but its exported schema admits `assetKind` and not `linkedId` (AS-F03). |
-| Reachable | PASS | No availability predicate or prerequisite; the opening 60-head layer herd meets the 60-head minimum and the 10,000,000c opening cash exceeds the 4,000,000c capital (`scenario.ts` 82, 223-237). |
-| Executed | PASS | Handler calls `buyAutomationAsset`; the engine validates and returns the replacement state. |
-| Effective | PASS | Duplicate, scale, record-cap and cash gates run before any posting, then one balanced equipment/cash entry is posted. |
-| Observable and recoverable | PASS | Refusals carry `reason`, `minScale`, `scaleBasis`, `currentScale`, `capitalCents`, and `enablingTool: get_automation_status` for a duplicate. |
-| Settled and durable | PASS | Asset appended to persisted state; sequence persists in `programsState.funds.automation_asset_seq`; ledger cash is re-derived from the posting. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run was executed. |
+| `buy_automation` is a single live tool, phase `M/A/E`, closed schema | source-verified | `operations.ts:767`; `input-schema-fallbacks.json` |
+| Unknown kinds refused before state change | source-verified | `buyAutomationAsset` `UNKNOWN_PRODUCT` branch |
+| Unknown `linkedId` refused | source-verified | `buyAutomationAsset` `UNKNOWN_ID` branch |
+| Duplicate purchase refused before cash moves | source-verified | `buyAutomationAsset` duplicate check; committed test `automation-fixes-rules.test.ts` F8 |
+| 60-head minimum from persisted herd head | source-verified | `scaleFor`/`scaleForAsset`; `AUTOMATION_ASSET_PROFILES.auto_scraper.minScale` |
+| 20-asset cap enforced | source-verified | `MAX_AUTOMATION_ASSETS`, `assertLeverageState` |
+| Insufficient cash refused and does not mutate cash | source-verified | `buyAutomationAsset` cash gate before `postLedgerEntry` |
+| Exactly one `equipment`/`cash` post on success | source-verified | `buyAutomationAsset` `postLedgerEntry` call |
+| Id `AUTO-ASSET-<n>` allocated from persisted high-water | source-verified | `nextSequenceAfter('AUTO-ASSET', …)`; `automation_asset_seq` |
+| Refusals are non-destructive | source-verified | every failure branch returns the original `state` |
 
-## Trace
+## Failure and recovery paths
 
-| Field | Value |
-|---|---|
-| Public tool / action | `buy_automation` (`operations.ts` lines 703-765). |
-| Exported schema | Generated from `src/farmbench/tools/input-schema-fallbacks.json` keys `action, assetKind, kind, linkedId` plus `COMMON_TOOL_ARG_KEYS`, filtered by `registry.ts#mutationToolArgKeys` against the description. Committed artifact `docs/reference/tools/operations-5.json` shows `assetKind` and `assetId` but no `linkedId` and no `kind`. |
-| Registration / availability | `operationsToolEntries` order 76; `availableToolsForState` applies no predicate; phase `M/A/E`. |
-| Handler | `buy_automation.invoke` reads `assetKind`/`kind` and `linkedId`, rejects an unknown kind with `UNKNOWN_PRODUCT`, and calls the engine. |
-| Engine mutation | `src/farmbench/engine/automation-assets.ts#buyAutomationAsset` (147-240). |
-| Gates, in order | Duplicate same kind/link -> `ALREADY_INSTALLED` (162-169); `scaleForAsset < profile.minScale` -> `SCALE_NOT_MET` (170-172); `assets.length >= MAX_AUTOMATION_ASSETS` -> `RECORD_CAP_EXCEEDED` (173-175); `cashCents < capitalCents` -> `INSUFFICIENT_FUNDS` (176-178). |
-| Id | `AUTO-ASSET-<n>` from `nextSequenceAfter('AUTO-ASSET', assets, programsState.funds['automation_asset_seq'])` (179-191); the new sequence is persisted (216-222). |
-| Posting | One `postLedgerEntry` with `equipment` debit and `cash` credit of exactly `profile.capitalCents` (192-208); `finance.cashCents = accountBalanceCents(ledger,'cash')` (212-215). |
-| Night caller | None for purchase; the annual maintenance and labour charges are separate Night passes (stages 6 and 12). |
-| Observation / NAV | Status tool (stage 1); NAV bucket `automationCapitalCents` (`scoring.ts` 349-359). |
-| Evidence class | source-verified for handler and engine; committed-artifact for the exported schema. |
+| Refusal | Code | Recovery surfaced by the handler |
+|---|---|---|
+| Herd below 60 head | `SCALE_NOT_MET` | `enablingTool: get_automation_status`; response includes `minScale`, `scaleBasis`, `currentScale` |
+| 20 assets already installed | `RECORD_CAP_EXCEEDED` | `enablingTool: sell_automation` |
+| Cash below 4,000,000¢ | `INSUFFICIENT_FUNDS` | `enablingTool: borrow_operating_line` |
+| Second scraper on the same herd/unscoped farm | `PRECONDITION_FAILED` (`reason: ALREADY_INSTALLED`) | `enablingTool: get_automation_status` |
+| Unknown `linkedId` | `UNKNOWN_ID` | generic status read |
 
-## Entity-specific checks
+## Judgement
 
-- The brief numbers are read only from the profile: the handler never reads a caller cost, and the generated provider schema drops price-like keys because the description does not name them.
-- A failed purchase returns the original `state` reference from the engine and the handler returns `state` unchanged in every refusal branch, so no failed purchase posts cash or mints an asset.
-- `SCALE_NOT_MET` is computed from persisted herds (`scaleFor`), not from a caller-supplied count. `currentScale` in the tool data is the same derived value.
-- `RECORD_CAP_EXCEEDED` is enforced both here and by the `MAX_AUTOMATION_ASSETS` invariant in `assertLeverageState`.
-- `installGenerator` is called only for `generator_auto_transfer` (232-238), so it is not applicable to `auto_scraper`.
-- Scope note: `auto_scraper` has no `targetSpeciesIds`, so 60 head of any species - including the opening layer flock - satisfies the gate. The effect in stage 5 is likewise farm-wide unless `linkedId` scopes it.
+**Pass.** The purchase gate, id minting, idempotent ledger posting and
+non-destructive refusal paths all resolve to live source, and the 60-head
+threshold is read from persisted head rather than a caller value. The refusal
+for a missing/unknown link is generic but does not create state.
 
-## Findings
+## Validation status
 
-- [AS-F03](findings-and-fixes.md#as-f03-medium-buy_automation-does-not-export-linkedid) - `buy_automation`'s exported schema omits `linkedId`, so herd-scoped purchase and scale are not expressible by a schema-conforming caller.
-- [AS-F15](findings-and-fixes.md#as-f15-low-refusals-omit-actionable-enabling-tools) - an `INSUFFICIENT_FUNDS` refusal names no borrowing path.
-
-Back to the [pack index](README.md).
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Stage verdict: functional

@@ -1,52 +1,97 @@
-# The row hoe (`row_hoe`) — entity readiness audit
+# Row hoe — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional**
+Source-first audit of the single catalog entity `row_hoe` ("Row hoe") for
+`prompts/plan-prompt/equipment-26-row-hoe.md`. Re-derived from current source
+on 2026-12-29; runtime behaviour was **not** re-probed.
 
-| Result | Conclusion |
+## Recorded probe configuration (not executed)
+
+| Field | Value |
 |---|---|
-| Technical support | **Partially functional at source level.** The one `row_hoe` catalog row, cash/lease acquisition, `weed` work orders, tractor/operator/guidance binding, field-wear/fuel math, service/breakdown, repair, lay-up/cold-start, weed reduction, resale/auction and invariants are all live, caller-proof and single-sourced. Two gates remain partial: row-spacing/canopy refusal exists only in the explicit activation tool (the scheduler/booking path still dispatches such passes and books after-the-fact injury), and a hoe pass stamps mechanical weed resistance but does not relieve persisted chemical resistance. |
-| Economic viability | **Not established.** No fixed-seed 365-day dispatcher run was executed (runtime behavior not re-probed). Source arithmetic shows a used `row_hoe` bought for 210,000¢ is minted with a 87,000¢ balance-sheet NAV (≈58.6% instantaneous NAV drop), and the published weed-pass charge and diesel/wear/service costs are live but were not reconciled against a seeded season. |
+| Fixed seed | `row-hoe-audit-1` (planned, not run) |
+| Ruleset / config | `standard` (`configId: 'standard'`) |
+| Difficulty / observability | `standard` / `full` (opening defaults) |
+| Opening scenario | `src/farmbench/engine/scenario.ts` standard opening: one 40-acre field `F-001`, opening fleet (75 hp utility tractor, no row hoe), 10,000,000¢ cash |
+| Horizon | 365 crop days (yearIndex 0, 1,460 phase ticks) |
 
-One machine entity: `row_hoe`, a T1 tractor-drawn `weeder`, single capability `weed`, 75 hp required, 6.1 m, 0-day lead, absent from the opening fleet, and a genuinely cheaper distinct sibling of `mechanical_weeder` (400,000¢ vs 900,000¢ new). No duplicate ID, no alias registration, and no fake calibration interval.
+No fixed-seed public-dispatcher probe was run (no operator authorization). Every
+claim below is `source-verified` (static code reading) unless marked
+`historical` or `committed-artifact`.
 
-**No runtime probe was performed.** This is a source-first audit and never claims that a seeded dispatcher path succeeds. All dynamic conclusions are labelled `source-verified` or `committed-artifact`; earlier report statements are `historical` leads only.
+## Overall verdict
 
-## Persona and evidence frame
+**Partially functional** — source-verified only.
 
-- **Seed:** `row-hoe-audit-seed-2026` (notional fixed seed recorded for the persona; **not** executed).
-- **Ruleset:** `realism_v1` (`src/farmbench/engine/run-config.ts#rulesetId`).
-- **Opening scenario:** standard 365-day farm, no `row_hoe` in the opening fleet; the agent buys or leases one and runs inter-row weed passes on a row crop.
-- **Horizon:** 365 days / 1,460 phase ticks / four phases per day.
-- Runtime behavior was **not re-probed** at the operator's instruction (no dispatcher probe, no `bun test`, no live model provider).
+- Technical support: the end-to-end loop exists in current source from catalog
+  entry → cash/lease acquisition → 75 hp tractor + 6.1 m hoe binding → `weed`
+  work order → weather/trafficability gates → fuel reserve → wear/service/
+  breakdown → repair → lay-up/cold exposure → seedbank/injury settlement →
+  resale/auction/NAV/invariants. Source-only defects remain (see
+  [findings-and-fixes.md](findings-and-fixes.md)): the `weed` operation is absent
+  from `SPECIALTY_FOR_OPERATION` (F-01), the 0.5 h attach switch is not charged
+  when the implement is supplied only through the work order's `tool` argument
+  (F-02), row-width/depth are not exposed as hoe settings (F-03), and the
+  advertised 4 %/yr auction age curve is a dead legacy constant whose age is
+  never derived for a row hoe (F-04).
+- Economic result: **not re-probed**. No fixed-seed 365-day run was executed, so
+  row-hoe profitability is not claimed. Generic reference profitability does not
+  establish this entity.
 
-## Findings summary
+## Evidence summary
 
-| Severity | Count | IDs |
-|---|---|---|
-| Critical | 0 | — |
-| High | 0 | — |
-| Medium | 3 | RH-USED-NAV, HOE-01, WEED-01 |
-| Low | 1 | RH-DRY-ENABLER |
+| Check | Result |
+|---|---|
+| Catalog literal inventory | `row_hoe`, `Row hoe`, kind `weeder` T1, 75 hp required, 6.1 m, `weed` only, 400000 / 210000 / 9000¢, lead 0 |
+| Duplicate ID check | `parseEquipmentCatalog` throws `Duplicate machine ID`; exactly one `row_hoe` row; distinct from `mechanical_weeder` |
+| Source symbols resolved | 42 anchors checked, 0 missing |
+| `lat.md` references | 12 referenced files present; 0 unresolved |
+| Runtime probe | not performed (no operator authorization) |
+| `bun test` / full check chain | not run (per audit instructions) |
 
-## Stage index
+## Post-remediation notes re-verified as resolved
 
-| # | Stage document | Stage verdict |
-|---|---|---|
-| 1 | [Identity, catalog and discovery](01-identity-catalog-discovery.md) | Fully functional |
-| 2 | [Acquisition: cash, lease and used condition](02-acquisition-cash-lease-used.md) | Partially functional |
-| 3 | [Work enabled and compatibility](03-work-enabled-compatibility.md) | Fully functional |
-| 4 | [Best and worst field conditions](04-field-conditions.md) | Fully functional |
-| 5 | [Settings, calibration: best and worst](05-settings-calibration.md) | Fully functional |
-| 6 | [Operation, capacity, buffers and refuel](06-operation-capacity-refuel.md) | Fully functional |
-| 7 | [Wear, service and breakdown](07-wear-service-breakdown.md) | Fully functional |
-| 8 | [Repair and parts](08-repair-parts.md) | Fully functional |
-| 9 | [Winter lay-up and cold start](09-winter-layup-cold-start.md) | Fully functional |
-| 10 | [Interaction with the crop and enterprise served](10-crop-enterprise-interaction.md) | Partially functional |
-| 11 | [Resale, auction and NAV](11-resale-auction-nav.md) | Fully functional |
-| 12 | [Failure modes and recovery](12-failure-modes-recovery.md) | Fully functional |
-| 13 | [Profit, invariants and repeatability](13-profit-invariants-repeatability.md) | Not verifiable |
+- COMMON-06: `recommendationId` is admitted by
+  `src/farmbench/tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` and the
+  snake_case alias is normalised via `TOOL_ARG_ALIASES`.
+- COMMON-08: `lay_up_machine` is provider-visible with explicit
+  `NO_COVERED_STORAGE` / `SHED_FAILED` codes and a single 8,500¢ ledger line.
+- Invariants run on post-invoke state via
+  `src/farmbench/runner/dispatcher.ts` → `assertStateInvariants`.
+- `applyMachineOdometer` runs unconditionally every phase in every ruleset.
+- Activation gates for non-row crop, clean field, large weeds, tight rows
+  (`<0.3 m`) and closed canopy exist in current source
+  (`registry-work-order-activation.ts`, lines 898-990) — the prior caveat
+  HOE-01 is source-resolved at activation time; the completion path remains
+  permissive (consequence rather than refusal), which is expected.
+- WEED-01 (no separate persisted *herbicide* resistance field) remains open but
+  is outside the row hoe's own settlement: mechanical pass resistance is
+  persisted via `weedResistance`.
 
-## Companion documents
+## Report contents
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked open findings, exact file/symbol fixes, paired regression scenarios, and the resolved-since-prior-audit ledger.
-- [verification.md](verification.md) — evidence classes, sources inspected, probes (none) and limits.
+- [README.md](README.md)
+- [01-identity-catalog-discovery.md](01-identity-catalog-discovery.md)
+- [02-acquisition-cash-lease-used.md](02-acquisition-cash-lease-used.md)
+- [03-work-enabled-compatibility.md](03-work-enabled-compatibility.md)
+- [04-field-conditions.md](04-field-conditions.md)
+- [05-settings-calibration.md](05-settings-calibration.md)
+- [06-operation-capacity-refuel.md](06-operation-capacity-refuel.md)
+- [07-wear-service-breakdown.md](07-wear-service-breakdown.md)
+- [08-repair-parts.md](08-repair-parts.md)
+- [09-winter-layup-cold-start.md](09-winter-layup-cold-start.md)
+- [10-crop-enterprise-interaction.md](10-crop-enterprise-interaction.md)
+- [11-resale-auction-nav.md](11-resale-auction-nav.md)
+- [12-failure-modes-recovery.md](12-failure-modes-recovery.md)
+- [13-profit-invariants-repeatability.md](13-profit-invariants-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Method
+
+- Evidence classes: `source-verified` for every check in this pass; no
+  `runtime-probed` claims were made.
+- Every cited `src/...ts#symbol` was checked for file presence, symbol presence
+  and export status; every `lat.md/...` reference was checked against the tree.
+- Prior reports and `agent-readiness*`, `code-quality*`, sales and environmental
+  audits were not used to establish current status.
+

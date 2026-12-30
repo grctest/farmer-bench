@@ -1,0 +1,60 @@
+{
+  "discovery": [
+    {
+      "label": "scripted-empty-list",
+      "maxChars": 12000,
+      "source": "fallback:empty-list",
+      "contextTokens": null,
+      "degraded": true,
+      "error": "model listing for scripted-model was empty"
+    },
+    {
+      "label": "scripted-context-zero",
+      "maxChars": 12000,
+      "source": "fallback:invalid-context",
+      "contextTokens": null,
+      "degraded": true,
+      "error": "model scripted-model reported no usable contextTokens"
+    },
+    {
+      "label": "scripted-context-32768",
+      "maxChars": 131072,
+      "source": "model-context:32768",
+      "contextTokens": 32768,
+      "degraded": false
+    },
+    {
+      "label": "mock-empty-list",
+      "maxChars": 12000,
+      "source": "fallback:empty-list",
+      "contextTokens": null,
+      "degraded": true,
+      "error": "model listing for mock-model was empty"
+    },
+    {
+      "label": "mock-context-8192",
+      "maxChars": 32768,
+      "source": "model-context:8192",
+      "contextTokens": 8192,
+      "degraded": false
+    },
+    {
+      "label": "explicit-20000",
+      "maxChars": 20000,
+      "source": "explicit",
+      "contextTokens": 5000,
+      "degraded": false
+    }
+  ],
+  "observedContext": {
+    "contextSource": "fallback:empty-list",
+    "contextTokens": null,
+    "contextDegraded": true,
+    "outcome": "completed",
+    "turn0": {
+      "promptChars": 11999,
+      "budgetChars": 12000,
+      "maxPromptChars": 12000
+    }
+  }
+}

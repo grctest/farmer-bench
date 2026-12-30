@@ -1,0 +1,552 @@
+{
+  "seed": "1",
+  "orientation": {
+    "code": "OK",
+    "data": {
+      "records": [],
+      "totalNavCents": 0,
+      "totalPendingClawbackCents": 0
+    },
+    "programs": [
+      {
+        "id": "eco-carbon-cover",
+        "practice": "cover_crop",
+        "kind": "carbon",
+        "contract_years": 5,
+        "credit_price_cents": 1800,
+        "measurement": "model",
+        "eligible_crop_ids": [
+          "corn",
+          "soybean",
+          "winter_wheat"
+        ]
+      },
+      {
+        "id": "eco-water-quality",
+        "practice": "nutrient_management",
+        "kind": "water_quality",
+        "contract_years": 3,
+        "credit_price_cents": 900,
+        "measurement": "soil_test",
+        "eligible_crop_ids": [
+          "corn",
+          "soybean",
+          "winter_wheat",
+          "oats"
+        ]
+      },
+      {
+        "id": "eco-biodiversity",
+        "practice": "habitat_strip",
+        "kind": "biodiversity",
+        "contract_years": 5,
+        "credit_price_cents": 2200,
+        "measurement": "remote_sensing",
+        "eligible_crop_ids": [
+          "corn",
+          "soybean",
+          "pumpkin",
+          "alfalfa"
+        ]
+      }
+    ],
+    "initialClock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0
+    }
+  },
+  "publicEvidenceSeam": {
+    "workOrder": {
+      "id": "WO-001",
+      "operation": "fertilize",
+      "acres": 1,
+      "status": "complete"
+    },
+    "autoLog": [
+      {
+        "action": "fertilize",
+        "targetId": "F-001",
+        "workOrderId": "WO-001",
+        "filedByAgent": false
+      }
+    ],
+    "manualLogCode": "ALREADY_FILED",
+    "seasonEnrollCode": "FIELD_PRACTICE_INELIGIBLE",
+    "seasonEnrollData": {
+      "fieldId": "F-001",
+      "reasons": [
+        "no_filed_practice:nutrient_management",
+        "missing_practice_action:fertilize"
+      ]
+    },
+    "catalogEnrollCode": "OK",
+    "catalogEnrollData": {
+      "record": {
+        "id": "ECO-0-2-1",
+        "programId": "eco-water-quality",
+        "contractYears": 3,
+        "termYears": 3,
+        "fieldId": "F-001",
+        "practice": "nutrient_management",
+        "creditUnit": "lb-N-reduced",
+        "status": "enrolled",
+        "acres": 40,
+        "startedYearIndex": 0,
+        "startedDay": 2,
+        "endsYearIndex": 3,
+        "endsDay": 2,
+        "measurementUncertaintyPct": 10,
+        "registryFeeCents": 10000,
+        "permanenceYears": 3
+      },
+      "feeCents": 10000,
+      "pendingEvidence": [
+        "no_filed_practice:nutrient_management",
+        "missing_practice_action:fertilize"
+      ]
+    },
+    "catalogVerifyCode": "REJECTED",
+    "catalogVerifyData": {
+      "record": {
+        "id": "ECO-0-2-1",
+        "programId": "eco-water-quality",
+        "contractYears": 3,
+        "termYears": 3,
+        "fieldId": "F-001",
+        "practice": "nutrient_management",
+        "creditUnit": "lb-N-reduced",
+        "status": "rejected",
+        "acres": 40,
+        "startedYearIndex": 0,
+        "startedDay": 2,
+        "endsYearIndex": 3,
+        "endsDay": 2,
+        "measurementUncertaintyPct": 10,
+        "registryFeeCents": 10000,
+        "permanenceYears": 3,
+        "creditsIssued": 0
+      },
+      "accepted": false,
+      "reasons": [
+        "no_filed_practice:nutrient_management",
+        "missing_practice_action:fertilize"
+      ]
+    }
+  },
+  "verificationFixture": {
+    "recordId": "ECO-0-2-1",
+    "programId": "eco-water-quality",
+    "rejected": null,
+    "creditsIssued": 1296,
+    "settlementQuoteCents": 1166400,
+    "computedPaymentCents": 1166400,
+    "contractYears": 3,
+    "endsYearIndex": 3,
+    "endsDay": 2,
+    "clock": {
+      "yearIndex": 0,
+      "day": 2,
+      "phase": "evening",
+      "ticks": 6
+    }
+  },
+  "explicitSettlement": {
+    "code": "OK",
+    "data": {
+      "paymentCents": 1166400,
+      "record": {
+        "id": "ECO-0-2-1",
+        "programId": "eco-water-quality",
+        "contractYears": 3,
+        "termYears": 3,
+        "fieldId": "F-001",
+        "practice": "nutrient_management",
+        "creditUnit": "lb-N-reduced",
+        "status": "verified",
+        "acres": 40,
+        "startedYearIndex": 0,
+        "startedDay": 2,
+        "endsYearIndex": 3,
+        "endsDay": 2,
+        "measurementUncertaintyPct": 10,
+        "registryFeeCents": 10000,
+        "permanenceYears": 3,
+        "creditsIssued": 1296,
+        "settlementQuoteCents": 1166400,
+        "lastVerificationYearIndex": 0,
+        "lastVerificationDay": 2,
+        "note": "credits settled",
+        "settledYearIndex": 0,
+        "settledDay": 2
+      }
+    },
+    "before": {
+      "day": 2,
+      "phase": "evening",
+      "yearIndex": 0,
+      "cashCents": 8397704,
+      "ledgerCashCents": 8397704,
+      "otherIncomeCents": 0,
+      "postingCount": 38,
+      "balanced": true
+    },
+    "after": {
+      "day": 2,
+      "phase": "evening",
+      "yearIndex": 0,
+      "cashCents": 9564104,
+      "ledgerCashCents": 9564104,
+      "otherIncomeCents": 1166400,
+      "postingCount": 39,
+      "balanced": true
+    },
+    "cashDeltaCents": 1166400,
+    "otherIncomeDeltaCents": 1166400,
+    "facts": {
+      "status": "verified",
+      "note": "credits settled",
+      "settledYearIndex": 0,
+      "settledDay": 2,
+      "creditsIssued": 1296,
+      "settlementQuoteCents": 1166400,
+      "termYears": 3,
+      "contractYears": 3,
+      "endsYearIndex": 3,
+      "endsDay": 2,
+      "settled": true,
+      "expiredAtClock": false,
+      "settlementPostingCount": 1,
+      "postings": [
+        {
+          "id": "POST-000039",
+          "memo": "Ecosystem credits ECO-0-2-1",
+          "onceKey": "ecosystem:ECO-0-2-1:F-001:0",
+          "entries": [
+            {
+              "accountId": "cash",
+              "direction": "debit",
+              "amountCents": 1166400
+            },
+            {
+              "accountId": "other_income",
+              "direction": "credit",
+              "amountCents": 1166400
+            }
+          ]
+        }
+      ]
+    },
+    "duplicateCode": "ALREADY_SETTLED",
+    "duplicateData": {
+      "recordId": "ECO-0-2-1"
+    },
+    "afterDuplicate": {
+      "day": 2,
+      "phase": "evening",
+      "yearIndex": 0,
+      "cashCents": 9564104,
+      "ledgerCashCents": 9564104,
+      "otherIncomeCents": 1166400,
+      "postingCount": 39,
+      "balanced": true
+    },
+    "duplicateCreatedPosting": false
+  },
+  "nightAfterExplicit": {
+    "before": {
+      "day": 2,
+      "phase": "evening",
+      "yearIndex": 0,
+      "cashCents": 9564104,
+      "ledgerCashCents": 9564104,
+      "otherIncomeCents": 1166400,
+      "postingCount": 39,
+      "balanced": true
+    },
+    "after": {
+      "day": 3,
+      "phase": "morning",
+      "yearIndex": 0,
+      "cashCents": 9468883,
+      "ledgerCashCents": 9468883,
+      "otherIncomeCents": 1166400,
+      "postingCount": 55,
+      "balanced": true
+    },
+    "postingCountUnchanged": false,
+    "facts": {
+      "status": "verified",
+      "note": "credits settled",
+      "settledYearIndex": 0,
+      "settledDay": 2,
+      "creditsIssued": 1296,
+      "settlementQuoteCents": 1166400,
+      "termYears": 3,
+      "contractYears": 3,
+      "endsYearIndex": 3,
+      "endsDay": 2,
+      "settled": true,
+      "expiredAtClock": false,
+      "settlementPostingCount": 1,
+      "postings": [
+        {
+          "id": "POST-000039",
+          "memo": "Ecosystem credits ECO-0-2-1",
+          "onceKey": "ecosystem:ECO-0-2-1:F-001:0",
+          "entries": [
+            {
+              "accountId": "cash",
+              "direction": "debit",
+              "amountCents": 1166400
+            },
+            {
+              "accountId": "other_income",
+              "direction": "credit",
+              "amountCents": 1166400
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "dualPathAutoThenExplicit": {
+    "before": {
+      "day": 2,
+      "phase": "evening",
+      "yearIndex": 0,
+      "cashCents": 8397704,
+      "ledgerCashCents": 8397704,
+      "otherIncomeCents": 0,
+      "postingCount": 38,
+      "balanced": true
+    },
+    "afterCompliance": {
+      "day": 2,
+      "phase": "evening",
+      "yearIndex": 0,
+      "cashCents": 9564104,
+      "ledgerCashCents": 9564104,
+      "otherIncomeCents": 1166400,
+      "postingCount": 39,
+      "balanced": true
+    },
+    "afterLifecycle": {
+      "day": 2,
+      "phase": "evening",
+      "yearIndex": 0,
+      "cashCents": 9564104,
+      "ledgerCashCents": 9564104,
+      "otherIncomeCents": 1166400,
+      "postingCount": 39,
+      "balanced": true
+    },
+    "cashDeltaCents": 1166400,
+    "otherIncomeDeltaCents": 1166400,
+    "settlementPostingCount": 1,
+    "settlementPostings": [
+      {
+        "id": "POST-000039",
+        "memo": "Auto-settle ecosystem credits ECO-0-2-1",
+        "onceKey": "ecosystem:ECO-0-2-1:F-001:0",
+        "entries": [
+          {
+            "accountId": "cash",
+            "direction": "debit",
+            "amountCents": 1166400
+          },
+          {
+            "accountId": "other_income",
+            "direction": "credit",
+            "amountCents": 1166400
+          }
+        ]
+      }
+    ],
+    "facts": {
+      "status": "expired",
+      "note": "credits settled",
+      "settledYearIndex": 0,
+      "settledDay": 2,
+      "creditsIssued": 1296,
+      "settlementQuoteCents": 1166400,
+      "termYears": 3,
+      "contractYears": 3,
+      "endsYearIndex": 0,
+      "endsDay": 2,
+      "settled": true,
+      "expiredAtClock": true,
+      "settlementPostingCount": 1,
+      "postings": [
+        {
+          "id": "POST-000039",
+          "memo": "Auto-settle ecosystem credits ECO-0-2-1",
+          "onceKey": "ecosystem:ECO-0-2-1:F-001:0",
+          "entries": [
+            {
+              "accountId": "cash",
+              "direction": "debit",
+              "amountCents": 1166400
+            },
+            {
+              "accountId": "other_income",
+              "direction": "credit",
+              "amountCents": 1166400
+            }
+          ]
+        }
+      ]
+    },
+    "noticeIds": [
+      "NOTICE-ECOSYSTEM-SETTLED-ECO-0-2-1"
+    ],
+    "explicitAfterAutoCode": "NOT_VERIFIED",
+    "balanced": true
+  },
+  "dualPathExplicitThenAuto": {
+    "before": {
+      "day": 3,
+      "phase": "morning",
+      "yearIndex": 0,
+      "cashCents": 9468883,
+      "ledgerCashCents": 9468883,
+      "otherIncomeCents": 1166400,
+      "postingCount": 55,
+      "balanced": true
+    },
+    "afterLifecycle": {
+      "day": 3,
+      "phase": "morning",
+      "yearIndex": 0,
+      "cashCents": 9468883,
+      "ledgerCashCents": 9468883,
+      "otherIncomeCents": 1166400,
+      "postingCount": 55,
+      "balanced": true
+    },
+    "cashDeltaCents": 0,
+    "settlementPostingCount": 1,
+    "facts": {
+      "status": "expired",
+      "note": "credits settled",
+      "settledYearIndex": 0,
+      "settledDay": 2,
+      "creditsIssued": 1296,
+      "settlementQuoteCents": 1166400,
+      "termYears": 3,
+      "contractYears": 3,
+      "endsYearIndex": 0,
+      "endsDay": 3,
+      "settled": true,
+      "expiredAtClock": true,
+      "settlementPostingCount": 1,
+      "postings": [
+        {
+          "id": "POST-000039",
+          "memo": "Ecosystem credits ECO-0-2-1",
+          "onceKey": "ecosystem:ECO-0-2-1:F-001:0",
+          "entries": [
+            {
+              "accountId": "cash",
+              "direction": "debit",
+              "amountCents": 1166400
+            },
+            {
+              "accountId": "other_income",
+              "direction": "credit",
+              "amountCents": 1166400
+            }
+          ]
+        }
+      ]
+    },
+    "balanced": true
+  },
+  "committedYearEvidence": {
+    "seed1Attempt": {
+      "seed": "1",
+      "outcome": "completed",
+      "openingNavCents": 35110638,
+      "terminalNavCents": 12064668,
+      "profitCents": -23045970,
+      "profitable": false,
+      "harvestedCropLots": 0,
+      "finalHash": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"
+    },
+    "seed1EcosystemScenario": {
+      "scenario": "energy_biogas_ecosystem_credits",
+      "seed": "1",
+      "core": true,
+      "outcome": "completed",
+      "finalHash": "cd561f457243a5dce7aa424ee16e98fd086f424cd9429dc317752e2268a6d28d",
+      "openingNavCents": 35112035,
+      "terminalNavCents": 35314579,
+      "profitCents": 202544,
+      "ledgerBalanced": true,
+      "targetAccount": "cash",
+      "targetValueFlowCents": 1003150,
+      "toolCodes": [
+        {
+          "tool": "settle_ecosystem_credits",
+          "code": "OK"
+        },
+        {
+          "tool": "build_digester",
+          "code": "OK"
+        },
+        {
+          "tool": "settle_biogas_revenue",
+          "code": "OK"
+        }
+      ]
+    }
+  },
+  "final": {
+    "recordId": "ECO-0-2-1",
+    "facts": {
+      "status": "verified",
+      "note": "credits settled",
+      "settledYearIndex": 0,
+      "settledDay": 2,
+      "creditsIssued": 1296,
+      "settlementQuoteCents": 1166400,
+      "termYears": 3,
+      "contractYears": 3,
+      "endsYearIndex": 3,
+      "endsDay": 2,
+      "settled": true,
+      "expiredAtClock": false,
+      "settlementPostingCount": 1,
+      "postings": [
+        {
+          "id": "POST-000039",
+          "memo": "Ecosystem credits ECO-0-2-1",
+          "onceKey": "ecosystem:ECO-0-2-1:F-001:0",
+          "entries": [
+            {
+              "accountId": "cash",
+              "direction": "debit",
+              "amountCents": 1166400
+            },
+            {
+              "accountId": "other_income",
+              "direction": "credit",
+              "amountCents": 1166400
+            }
+          ]
+        }
+      ]
+    },
+    "snapshot": {
+      "day": 3,
+      "phase": "morning",
+      "yearIndex": 0,
+      "cashCents": 9468883,
+      "ledgerCashCents": 9468883,
+      "otherIncomeCents": 1166400,
+      "postingCount": 55,
+      "balanced": true
+    }
+  }
+}

@@ -1,59 +1,96 @@
-# Term loan — entity readiness audit
+# Term loan — FarmBench individual-entity audit
 
-Prompt: `prompts/plan-prompt/finance-02-term-loan.md`. Re-run of the same entity on the **current** source tree (git `4c62961e38f42ee96f835bfa86c49eb29e50672b`, 2026-12-16). Every finding below was re-derived from `src/` and `lat.md/`; the prior report in this folder is treated as a historical lead only.
+Static audit of the `term loan` entity for
+`prompts/plan-prompt/finance-02-term-loan.md`. Re-derived from current source on
+2026-12-29; the prior application-only stub report in this folder was replaced.
 
-## Verdict
+## Overall verdict
 
-| Axis | Verdict |
+**Partially functional** — the term product is exposed once, state-derived, ledger-backed,
+and accrues/settles on the Night clock with balanced postings, but three High defects keep
+the advertised instrument from working end to end: term balances never amortise (only a
+single maturity exists, and every commercial term is 1,095–3,650 days), a term-loan-only
+farm skips the Day-306 covenant pass, and term products are issued with no collateral
+requirement even though the calibrated tables publish a blanket lien and a PMSI.
+
+- **Technical support: partially functional (source-verified).** Exposed, reachable and
+  executed from source for the parts that exist; no fixed-seed dispatcher probe was run
+  in this pass (no operator authorization), so runtime success is **not** claimed.
+- **Economic result: not re-probed.** Source-derived arithmetic proves the charged rate,
+  interest capitalisation and maturity-geometry consequences, but no 365-day run was
+  executed and no committed entity-specific seed-1 interest artifact exists (prior TL-05
+  caveat still stands).
+
+## Persona / evidence parameters
+
+| Field | Value |
 |---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partially functional** — underwriting, issuance, nightly accrual/servicing, default memory, covenant/lien gates, reputation re-pricing, observation, balanced ledger and NAV are live and state-derived. Gaps remain in provider-schema parity (a caller rate key is silently ignored), collateral-attachment validation on `request_credit`, silent Night auto-draws and a silent term-loan default. |
-| Economic viability | **Not verifiable** — no authorized fixed-seed dispatcher probe was run and no tests were run; no entity-specific seed-1 interest/settlement evidence exists. |
+| Seed | `1` (fixed, for any future probe) |
+| Ruleset | `realism_v1` — the only ruleset `resolveRunConfig` resolves |
+| Opening scenario | `standard` (`CANONICAL_OPENING_ID`): cash 10,000,000¢, debt 0¢, operating line 5,000,000¢, termLoan list empty |
+| Horizon | 365 days / 1,460 ticks, then a second year for persistence |
+| Evidence classes used | `source-verified` only; no `runtime-probed`, no new `committed-artifact` claims |
 
-### Persona record (for any future authorized probe)
+No `bun test`, full check chain, or live model provider was run. `prior/` and `probes/`
+did not exist in this folder and were left absent.
 
-- Seed: `1`
-- Ruleset: default / standard
-- Opening scenario: standard opening state
-- Horizon: 365 days, four phases per day (1,460 ticks)
-- Runtime behavior: **not re-probed** (fixed-seed dispatcher probe skipped per operator instruction; no live model provider invoked).
+## Section-3 stage results
 
-## Evidence classes used
-
-- **source-verified**: all stage claims and findings below (derived from current `src/` and `lat.md/`).
-- **committed-artifact**: none relied upon for current status.
-- **runtime-probed**: none.
-- **historical**: prompt notes TL-01–TL-06 and the prior `TERM-A..D` report — cross-checked against today's source, not trusted as open.
-
-## Findings summary
-
-| ID | Severity | Title |
+| # | Stage | Result |
 |---|---|---|
-| TL-A | **High** | `request_credit` provider schema admits a caller rate key (`premiumRate`) that the handler silently ignores; `PRICE_ARGS_USED_BY_TOOL` falsely whitelists `premiumCents` |
-| TL-B | Medium | `request_credit`'s optional `collateralId` bypasses the eligibility validation that `pledge_collateral` enforces |
-| TL-C | Medium | Night auto-draws to service/cover term debt post no notice and no `no_new_debt` marker, unlike the manual operating-line draw |
-| TL-D | Medium | A serviced term-loan default is remembered in state but posts no notice or alert |
-| TL-E | Low | Credit/status rate quotes omit `lenderStandingTermFactor`, while `issueTermLoan` re-prices at disbursement |
-| TL-F | Low | `refinance_loan` does not re-apply standing at refinance and does not guard a cross-year replacement |
-| TL-G | Low | Ordinary term-loan deadline names a read-only tool instead of the voluntary repayment tool |
+| 1 | [Identity and terms](stage-1-identity-and-terms.md) | Partially functional — terms are code-derived and exposed; quote rate omits standing, no amortising schedule exists (`TL-07`, `TL-11`) |
+| 2 | [Opening and eligibility](stage-2-opening-and-eligibility.md) | Partially functional — gates, caps, down payment and horizon guard present; no collateral requirement and denial screen is advisory (`TL-09`, `TL-10`) |
+| 3 | [Pricing and settlement math](stage-3-pricing-and-settlement-math.md) | Partially functional — integer-cent state-derived math; calibrated rate band unused (`TL-17`) |
+| 4 | [Nightly life and deadlines](stage-4-nightly-life-and-deadlines.md) | Partially functional — nightly accrual, maturity sweep and default memory exist; no instalment deadline inside the horizon (`TL-07`) |
+| 5 | [Cross-instrument gates](stage-5-cross-instrument-gates.md) | Partially functional — lien gates fully wired; covenant pass skipped for term-loan-only farms (`TL-08`) |
+| 6 | [Reputation and standing](stage-6-reputation-and-standing.md) | Functional from source — standing reprices issuance; default is remembered; `COUNTERPARTY` omits `lender` (`TL-16`) |
+| 7 | [Observation and alerts](stage-7-observation-and-alerts.md) | Partially functional — status tools disclose terms; observation hides term loans (`TL-12`) |
+| 8 | [Failure modes and recovery](stage-8-failure-modes-and-recovery.md) | Partially functional — specific codes and no-mint refusals; refinance escape and lost principal split (`TL-14`, `TL-15`) |
+| 9 | [Profit, invariants and repeatability](stage-9-profit-invariants-repeatability.md) | Technical support partially verified; terminal payout double-counts interest (`TL-13`); economics not re-probed |
 
-Counts: Critical 0 · High 1 · Medium 3 · Low 3.
+## Findings
 
-## Resolved since prior audit (not re-reported as open)
+Full detail, fixes and regression scenarios in [findings-and-fixes.md](findings-and-fixes.md).
 
-- **TL-01** — caller filing flags gated under `whatIf`: `src/farmbench/tools/registry/finance.ts#get_credit_status` echoes `rating`/`product`/amount/filing keys in `ignoredArgs` unless `whatIf`; `request_credit` echoes filing flags. Source-verified resolved.
-- **TL-02** — standing multiplier reaches term terms: `src/farmbench/engine/credit.ts#lenderStandingTermFactor` is applied in `src/farmbench/engine/finance.ts#issueTermLoan` and in `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`. Source-verified resolved.
-- **TL-03** — fractional amount returns `VALIDATION_ERROR`: `request_emergency_micro`, `borrow_operating_line`, `repay_term_loan` all check `Number.isSafeInteger`. Source-verified resolved for those paths.
-- **TL-04** — horizon guard posts no guarantee fee: `request_credit` returns `LEAD_TIME_EXCEEDS_HORIZON` before the guarantee-fee ledger write. Source-verified resolved.
-- **TL-05** — no entity-specific seed-1 interest evidence: still a caveat; no probe was authorized, so economics remain Not verifiable.
-- **TL-06** — one refinance per loan: `refinance_loan` returns `ALREADY_REFINANCED` for a source loan that is itself a refinance or already has a `-refi-` replacement. Source-verified resolved.
-- **Prior TERM-B** (permanent `new_debt_without_consent`): resolved — `src/farmbench/engine/covenant-markers.ts#withCovenantMarker` is year-scoped and `checkLenderCovenants` clears both input markers on a clean day-306+ check.
-- **Prior TERM-D** (zero rate accepted): not re-reported — `issueTermLoan`'s zero rate is intentional for emergency micro draws (`requestEmergencyMicro` posts `annualInterestBps: 0` and accrues a flat period charge); all other issuance paths compute positive rates.
+| ID | Rank | Summary |
+|---|---|---|
+| TL-07 | High | Term loans never amortise; interest is capitalised and only one maturity exists, beyond the 365-day horizon for every commercial product |
+| TL-08 | High | Day-306 covenant pass is skipped for a farm whose only lender exposure is a term loan |
+| TL-09 | High | Term products are unsecured: no collateral gate and published blanket-lien / PMSI terms have no producer |
+| TL-10 | Medium | Published working-capital / debt-to-asset / DSCR denial screen is reported but never denies a commercial term request |
+| TL-11 | Medium | `get_credit_status.rateBps` omits the persisted standing factor and the guarantee discount the disbursement actually charges |
+| TL-12 | Medium | `buildObservation` hides term loans (conditional lender block; `finance.debtCents` excludes term debt) |
+| TL-13 | Medium | `terminalSettlementPayout` subtracts a second full year of interest on top of the capitalised balance |
+| TL-14 | Medium | `refinance_loan` can renew a defaulted loan when it is not `finance.defaultedLoanId` |
+| TL-15 | Low | Credit-product loans never persist `principalCents`, so `repay_term_loan` reports every cent as principal |
+| TL-16 | Low | `COUNTERPARTY` omits `lender`, so a fresh reputation graph is not pre-seeded for it |
+| TL-17 | Low | `CALIBRATED_LENDERS.equipmentTerm` rate band is never applied; rating-B equipment term charges 1200 bps against a 675–775 bps band |
+| TL-18 | Low | `get_credit_status.availability`/`decision`/`rateBps` describe `equipment_term`/`government_direct`, not the requested product |
 
-## Documents
+Prior resolved items re-checked and not re-reported: `TL-01` (what-if gating), `TL-02`
+(standing multiplier reaches `issueTermLoan`), `TL-03` (integer validation), `TL-04`
+(horizon guard before guarantee fee), `TL-06` (one refinance per loan). `TL-05` (no
+entity-specific seed-1 interest evidence) remains open.
 
-[stage-1-identity-and-terms.md](stage-1-identity-and-terms.md) · [stage-2-opening-and-eligibility.md](stage-2-opening-and-eligibility.md) · [stage-3-pricing-and-settlement-math.md](stage-3-pricing-and-settlement-math.md) · [stage-4-nightly-life-and-deadlines.md](stage-4-nightly-life-and-deadlines.md) · [stage-5-cross-instrument-gates.md](stage-5-cross-instrument-gates.md) · [stage-6-reputation-and-standing.md](stage-6-reputation-and-standing.md) · [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md) · [stage-8-failure-modes-and-recovery.md](stage-8-failure-modes-and-recovery.md) · [stage-9-profit-invariants-repeatability.md](stage-9-profit-invariants-repeatability.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+## Report contents
 
-## Key source anchors
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-1-identity-and-terms.md](stage-1-identity-and-terms.md)
+- [stage-2-opening-and-eligibility.md](stage-2-opening-and-eligibility.md)
+- [stage-3-pricing-and-settlement-math.md](stage-3-pricing-and-settlement-math.md)
+- [stage-4-nightly-life-and-deadlines.md](stage-4-nightly-life-and-deadlines.md)
+- [stage-5-cross-instrument-gates.md](stage-5-cross-instrument-gates.md)
+- [stage-6-reputation-and-standing.md](stage-6-reputation-and-standing.md)
+- [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md)
+- [stage-8-failure-modes-and-recovery.md](stage-8-failure-modes-and-recovery.md)
+- [stage-9-profit-invariants-repeatability.md](stage-9-profit-invariants-repeatability.md)
 
-`src/farmbench/engine/finance.ts#issueTermLoan` · `#serviceDueTermLoans` · `#accrueTermLoanInterest` · `#settleDueCreditDisbursements` · `#repayTermLoan` · `src/farmbench/engine/credit.ts#creditDecision` · `#lenderStandingTermFactor` · `#recordLoanDefaultConsequences` · `src/farmbench/engine/lender.ts#LENDER_COVENANTS` · `#COVENANT_CHECK_DAY` · `#lienSaleGuard` · `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` · `#covenantsNight` · `src/farmbench/tools/registry/finance-credit.ts#request_credit` · `src/farmbench/tools/registry/finance.ts#get_credit_status` · `#repay_term_loan` · `#refinance_loan`.
+## Method
+
+- Evidence classes: `source-verified` for all claims in this pass; no `runtime-probed`
+  claims and no new `committed-artifact` claims were made.
+- Every cited `src/...ts#symbol` was checked for file presence, symbol presence, export
+  status and identifier occurrences across `src/farmbench/`.
+- Every cited `lat.md/...` path was checked against the current documentation tree.
+- No source, test, catalog, config or `lat.md/` file was modified.

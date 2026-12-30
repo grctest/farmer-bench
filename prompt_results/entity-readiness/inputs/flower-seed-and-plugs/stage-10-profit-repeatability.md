@@ -1,53 +1,106 @@
 # Stage 10 — Profit, invariants and repeatability
 
-**Result: Not verifiable.** Gates: **E/R/X/F/O/S pass by source inspection; P
-not verified.** No fixed-seed 365-day dispatcher run was executed (no operator
-authorization), so runtime success, terminal state and second-season replay
-are not claimed.
+## Scope
 
-## Evidence matrix
+Reconcile a fixed-seed 365-day year through SKU price, deposit, delivery, seed expense,
+planting and the resulting bunch yield; repeat a second season to prove lot identity,
+inventory and expense persistence. Report technical support and economic viability
+separately and keep the bunch basis distinct from bushels.
 
-| Claim | Exact source symbol | Class |
+## Audit context
+
+- Fixed seed proposed: `flower-plugs-audit-2026`
+- Ruleset: `standard`
+- Opening scenario: canonical opening (`createOpening`; two zones per field)
+- Horizon: 365-day crop year (two seasons)
+
+**Runtime status: not re-probed.** The prompt permits a minimal fixed-seed dispatcher probe
+only with explicit operator authorization; none was given. Everything below is
+**source-verified arithmetic** and **committed-artifact** inspection, not a claim that a
+run succeeds.
+
+## Economic reconciliation (source-derived, per acre)
+
+| Line | cut_flowers | sunflower_flowers |
 |---|---|---|
-| Order price is catalog-derived; deposit 10%; delivery mints lot; seed expense posts once; stand yield uses bunch ceiling and population factor | `input-market.ts#placeInputOrder`, `#deliverDueInputOrders`; `crop-completion.ts#applyPlantCompletion`; `economics.ts` | source-verified |
-| Bunch yield basis: `cut_flowers` 12,000 bunch/ac, `sunflower_flowers` 5,400 bunch/ac; sale channels enforce bunch units and reject bushel-only outlets | `catalog/data/crops/*_flowers.json`; `engine/flower-contract.ts#FLOWER_SALE_UNIT`, `#FLOWER_YIELD_UNIT`; `engine/market-sale-paths.ts#bushelOnlyLotBlock`; `lat.md/flowers.md#Markets and settlement` | source-verified |
-| Ledger invariants and NAV survive ticks/year boundary: `assertStateInvariants` runs each tick; `computeNav`/`scoreFarmRun` read ledger balances | `engine/state/invariants.ts#assertStateInvariants`; `engine/scoring.ts#computeNav` (1032), `#scoreFarmRun` (1305–1313); `engine/ledger.ts#assertLedgerBalanced` | source-verified |
-| Work-order ids, lot ids and consumption seam use high-water/persisted keys, so a second cycle does not reuse ids or double-consume | `scheduler/work-orders.ts#allocateWorkOrderId`; `input-market.ts#consumeSeedInventoryForPlantOrder`; `input-market.ts#mintOrderedSeedLot` (lot key from PO id) | source-verified |
-| Flower cut-cycle and harvest summaries replay across the year boundary | `engine/phenology.ts#flowerCutCycleForYear`; `engine/crop-zones.ts#assertFlowerCutRolloverReplay`; `lat.md/flowers.md#Repeat-cut lifecycle` | source-verified |
-| No fixed-seed flower-seed run in evidence; committed reference artifacts are dated and not proof of today's source | `CHANGELOG.md` (reference/regeneration notes); `lat.md/finance.md#Probe evidence stays opt-in`, `lat.md/finance.md` line 91 `assertProbeAuthorized` | committed-artifact |
-| All flower economics provenance is `estimate`/`low` | `catalog/data/crops/cut_flowers.json#provenance`, `sunflower_flowers.json`; `catalog/data/products/seed.json#provenance`; `economics.ts#provenanceGaps` | source-verified |
+| Seed rate | 45,000 seeds/ac | 18,000 seeds/ac |
+| SKU price | 8 c/seed (`seed-cut_flowers`) | 12 c/seed (`seed-sunflower_flowers`) |
+| List seed cost | 360,000 c | 216,000 c |
+| Bulk tier (≥50 units, 10%) | 324,000 c | 194,400 c |
+| Typical final stand | 0.82 → 36,900 | 0.86 → 15,480 |
+| Yield ceiling | 12,000 bunch/ac | 5,400 bunch/ac |
+| Base price | 650 c/bunch | 900 c/bunch |
+| Gross revenue | 7,800,000 c/ac | 4,860,000 c/ac |
+| Seed share | 4.6% (list) / 4.2% (bulk) | 4.4% / 4.0% |
+| Cuts per year | 4 | 3 |
+| Per-cut yield | 3,000 bunch/ac | 1,800 bunch/ac |
+| Seed cost per cut | 81,000 c (bulk) | 64,800 c (bulk) |
 
-## Reconciliation that source evidence supports (no runtime claim)
+Plug comparison (not plantable today): `plug-cut_flowers` at 45 c/cell implies 738 trays
+(36,900 cells) ≈ **1,660,500 c/ac**, i.e. ~4.6× the seed SKU; `plug-sunflower_flowers` at
+60 c/cell implies 310 trays ≈ **930,000 c/ac**. These figures are arithmetic only and are
+not an endorsement of the provisional plug price.
 
-For a hypothetical acre of each flower crop, using the catalog seed SKU:
+All flower yields are `bunch/ac`; the oilseed `sunflower` crop is percent/lb and is never
+added to the flower gross (verified `isFlowerCropId('sunflower') === false` and unit-gated
+`grossRevenueCentsPerAcre`).
 
-| Step | `cut_flowers` | `sunflower_flowers` |
+## Invariant and durability check
+
+| Invariant | Result | Evidence |
 |---|---|---|
-| Seed needed at catalog rate | 45,000 seeds | 18,000 seeds |
-| Order cash (8c / 12c per seed) | 360,000c | 216,000c |
-| Deposit reported (10%) | 36,000c | 21,600c |
-| Delivery lot value | 360,000c | 216,000c |
-| Seed expense posted once at plant | 360,000c | 216,000c |
-| Yield ceiling (bunch/ac) | 12,000 | 5,400 |
-| Gross revenue at base price | 7,800,000c | 4,860,000c |
-| Seed cost share | 4.62% | 4.44% |
+| Plant work order seed fields validated | PASS | `assertStateInvariants` (`invariants.ts` ~line 1099) requires `seedUnits > 0` and `0 < populationFactor ≤ 1` |
+| Seed consumption recorded idempotently | PASS | `extendedSystems.inputMarketSeedConsumption.workOrderIds`; `ALREADY_CONSUMED` replay |
+| Seed consumption consistent with inventory | **FAIL** | no invariant checks that a consumed `workOrderId` corresponds to a real lot/lot value, or that the outstanding seed quantity equals to ordered minus consumed |
+| Flower stand persists `targetPlantsPerAcre` | **FAIL on zoned path** | FLW-02: stand has no target in default zoned mode |
+| Seed expense posted once across tick | PASS | `seedSettled` + `ALREADY_CONSUMED`; scheduler re-checks `planting.seedSettled !== true` |
+| Seed lot identity across year boundary | PARTIAL | inventory lots are not expired by age (no stale-lot invariant); `germinationPct` and `harvestYear` persist, `germTestYearIndex/Day` are read for a 365-day warning only |
+| NAV / scoring consume ledger | PASS | ledger postings flow to cash/NAV/scoring generically (`ledger.ts`, `scoring.ts`); no flower-specific test |
 
-A plug-tray route has no valid plant step: `plug-cut_flowers` at 45c/cell ×
-50 cells/tray × 900 trays/ac = 2,025,000c/ac of cells, but the lot cannot be
-planted (FLW-01), so no stand, yield or expense follows.
+## Repeatability trace
 
-## Verdicts (reported separately)
+1. Season 1: order `seed-cut_flowers` → prepaid/cash → morning delivery → inventory lot
+   `L-PO-…` with crop identity → plant order consumes the lot and posts one seed debit →
+   stand with flowerCutting plan → 4 cuts → bunch lots → florist_direct settlement.
+2. Season boundary: `advanceFieldCrop` resets `flowerCutting` at day 365 for the next year
+   (`crop-completion.ts`/`phenology.ts`); inventory lots persist across the year boundary.
+3. Season 2: ordering again produces a new `PO`/`L-` id; existing lots remain; the
+   `inputMarketSeedConsumption` list keeps season-1 work order ids so a replay cannot
+   re-consume.
+4. Failure risk for repeatability: because the zoned default drops `targetPlantsPerAcre`,
+   the season-2 stand has the same missing population baseline; and any consumed-but-not-
+   recorded lot would not be caught by an invariant.
 
-- **Technical support:** source-live for the seed path; plug path blocked;
-  persisted population target missing for flowers.
-- **Economic viability:** **not established**. All flower prices, yields,
-  seed counts and population bands are `estimate`/`low`; no fixed-seed run was
-  executed, and neither the scripted reference nor a single seed can prove
-  this input is profitable. FLW-05 records the evidence gap.
-- **Repeatability:** source idioms (high-water ids, once keys, `seedSettled`,
-  consumption seam, flower cut-cycle normalization) support a second cycle,
-  but no replay was probed; runtime repeatability is unverified.
+## Findings
 
-## Exact source symbols
+- **FLW-02** (High) — repeatability of the flower population baseline fails on the default
+  zoned path.
+- **FLW-09** (Medium) — no state invariant reconciles seed inventory with work-order
+  consumption or asserts a flower stand population target.
+- **FLW-17** (Info) — economic viability is provisional: the flower catalog provenance is
+  `estimate`/`low` for every field and no fixed-seed run was executed, so the bunch price,
+  yield ceiling and seed price are not calibrated quotes.
 
-As in the evidence matrix; plus `verification.md` for what was and was not run.
+## Fixes
+
+- Add an invariant in `src/farmbench/engine/state/invariants.ts#assertStateInvariants`:
+  every id in `inputMarketSeedConsumption.workOrderIds` has a corresponding work order and
+  the sum of consumed seed value is not greater than the initial lot value; every flower
+  stand created on a zone carries `targetPlantsPerAcre`.
+- Add a `seedInventoryConsistency` check to `invariants-extra.ts`.
+- Regenerate/calibrate flower catalog provenance after a fixed-seed run (out of scope for
+  this audit).
+
+## Regression scenarios
+
+- Positive: a fixed-seed 365-day run (when authorized) orders, delivers, plants, harvests a
+  bunch lot and settles through `florist_direct`, with one seed debit and a positive cash
+  delta; a second season repeats without duplicating lots.
+- Negative: a corrupted state with a consumed work-order id but no matching lot must fail
+  `assertStateInvariants` rather than silently pass.
+
+## Status
+
+- Evidence class: **source-verified** (catalog arithmetic and invariants) and
+  **committed-artifact** (test presence); **runtime not probed**
+- Outcome: **Technical: partial. Economic: not validated.**

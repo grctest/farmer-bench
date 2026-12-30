@@ -1,23 +1,85 @@
-# Stage 7 — Profit
+# 07 — Profit: does a fixed-seed 365-day year reward cold readiness?
 
-Question: does a fixed-seed year reward cold readiness and punish ignored freeze risk?
+**Stage question:** does a fixed-seed 365-day year reward cold readiness and punish ignored
+freeze risk, or are failures cosmetic?
 
-## What works
+**Evidence classes:** `source-verified` (`src/farmbench/runner/lifecycle-drivers-environmental.ts`,
+`src/farmbench/runner/scenario-library.ts`, `src/farmbench/runner/lifecycle-drivers.ts`),
+`runtime-probed` (`probes/probe-cold-start.seed1.out` → `profitLens`,
+`coldExposureNight`, plus the resale-value arithmetic in `06-mitigation.md`).
 
-- **source-verified** the mechanics are priced end to end: cold risk raises the breakdown probability, a breakdown needs a paid repair and pauses work, cold wear lowers condition/resale and raises later repair quotes, and cold-soak writes condition and resale through `withRecomputedResale`. Winter over a season is a real cash and NAV drag.
-- **source-verified** a paired cold-start lens now exists: `COLD_START_DRIVER_SPEC` / `COLD_START_LENSES` (`lifecycle-drivers-environmental.ts:1943-2012`) declares `laid_up_winter` vs `exposed_summer`, metric `nav`, horizon 365, seeds 1/2/3.
-- **source-verified** `runLensCounterfactual('cold_start', seed)` (`runner/scenario-library.ts:896-936`) really runs both arms for 365 days through the dispatcher and returns NAV/cash/hashes, so a full-season comparison is technically possible.
+## There are two different "cold-start profit" paths
 
-## Gaps
+### 1. `coldStartDriverCounterfactual` / `evaluateColdStartDrivers` — a **static** projection
 
-- **source-verified** the synchronous cold-start row does not run a season. `evaluateColdStartDrivers` → `coldStartRow` reads `machineryConditionRepairProjection(state)` and `computeNav(state)` on the opening snapshot (`lifecycle-drivers-environmental.ts:2039-2086`). It nevertheless returns `horizonDays: 365` and `proxy: false`, because those fields are copied from the spec. `seed` is only echoed into the row and never keys a draw, so seeds 1, 2 and 3 return identical numbers.
-- **source-verified** the arm transform conflates four variables at once (`coldStartFleetTransform`, `:1955-1997`): condition (`max(condition,95)` vs `min(condition,35)`), `laidUp`, `outOfService` (+2-day repair), and `winterDiesel`. The NAV delta is dominated by the artificial 60-point condition swap, so it cannot attribute anything to cold readiness.
-- **source-verified** the careful arm is laid up for the whole year (`layUpThroughYearIndex: year + 1`) and the driver runs no chores or work orders, so the 365-day runner exercises only idle cold-soak and the opening repair, never a cold-start roll on worked hours.
-- **source-verified** the lens is not reachable from the bulk path or the CLI: it is deliberately absent from `COUNTERFACTUAL_LENS_IDS` (`COUNTERFACTUAL_LENSES.map`), `runAllLensCounterfactuals` iterates only that list, and `COLD_START_LENSES` / `evaluateColdStartDrivers` are not exported through the public barrel. Only tests import them.
-- **committed-artifact** the prompt's remaining caveat is therefore still fair for the synchronous row: the profit evidence is a 1-day condition proxy. The real 365-day runner exists but is test-only and not part of the published evidence set.
+`src/farmbench/runner/lifecycle-drivers-environmental.ts:2075`:
 
-## Fix
+- Calls `coldStartFleetTransform(state, 'laid_up_winter')` and `(..., 'exposed_summer')`.
+- The careful arm sets `condition = max(condition, 95)`, `laidUp: true`,
+  `winterDiesel: true`, `outOfService: false`.
+- The control arm sets `condition = min(condition, 35)`, `winterDiesel: false`,
+  `outOfService: true`, `readyTick = now + 2 days`.
+- Then it reads `machineryConditionRepairProjection(state)` and `computeNav(state)`
+  **without advancing a single tick**.
 
-- Delete `evaluateColdStartDrivers` or mark its rows `proxy: true, horizonDays: 1`; do not copy `365`/`proxy:false` from the spec.
-- Make `runLensCounterfactual('cold_start', seed)` the evidence source: add `cold_start` to the published lens ids (or a dedicated CLI subcommand), run it on seeds 1/2/3, and publish the per-seed NAV, repair cash, downtime and condition deltas.
-- Split the arm transform into single-variable arms (`winter_fuel_only`, `laid_up_only`, `low_condition_only`) and give the careful arm a spring unlay so it can actually work; otherwise the delta is a condition swap, not a cold-readiness reward.
+`runtime-probed` on the seed-1 opening state:
+
+```
+id: cold_start, horizonDays: 365
+careful.conditionPct 95, downtimeDays 0, nav 25,059,283
+control.conditionPct 35, downtimeDays 20, nav 19,974,073
+deltaNAVCents 5,085,210, deltaConditionPct 60, deltaDowntimeDays -20, pass true
+```
+
+Both rows report `proxy: false`. The numbers are exactly the transform constants
+(`95`, `35`, `10 machines × 2 days = 20`) — the projection is a restatement of the input, not a
+result. That is the "[High] 1-day condition proxy" caveat in the prompt notes, confirmed.
+
+### 2. `runLensCounterfactual('cold_start', seed, days)` — a 365-day run with **no work**
+
+`src/farmbench/runner/scenario-library.ts:896` runs two `runLifecycleDriver` arms of
+`horizonDays = 365`. In `lifecycle-drivers.ts:955-960`, for `environmental_steward` /
+`environmental_neglect` **when `options.lens !== undefined`** the driver goes to
+`runPhaseLoop(driverId, seed, days, [], options)` — `chores = []`. That is the same
+`runPhaseLoop` used for `noop_loop`: it advances 365 days and calls **no tools at all**
+(no work orders, no `refuel`, no `lay_up_machine`, no `repair_machine`, no sales).
+
+So even the "real" 365-day lens compared arms differ only in the fiat
+`coldStartFleetTransform` applied to the opening state, then 365 days of a farm doing
+nothing. It does not exercise the cold-start loop, the work loop, repairs, or revenue.
+
+`runtime-probed` cost of the loop: one 5-day `runLifecycleDriver` call took 52,459 ms
+(~10.5 s per simulated day), so 2 × 365 days is ≈ 2.1 hours. The 365-day arms were not
+executed in this pass (`not-probed`); the control flow above is source-verified.
+
+## What the real consequences are worth (bounded)
+
+| Event | Cost/benefit | Evidence |
+|---|---|---|
+| One unprotected freezing Night | 2.84 condition points on `row_crop_tractor_150` (55 → 52.16); resale loss ≈ 196,218 c for that machine, ~106,545 c across the fleet | `runtime-probed` |
+| Lay-up the whole fleet | 10 × 8,500 = 85,000 c | `runtime-probed` |
+| Unlay the whole fleet | 10 × 8,500 = 85,000 c | `source-verified` |
+| Day-1 auto lay-up misfire | 85,000 c, then another 85,000 c to undo, and every machine refused `MACHINE_LAID_UP` until unlaid | `runtime-probed` |
+| Winter diesel premium | per-litre elevator pump premium over the yard price, only on the litres you can fit | `source-verified` |
+| Cold-start refusal | order paused / activation refused, 0 c, 0 downtime | `runtime-probed` |
+
+The cold soak and the lay-up cost are real NAV items. The gate and the breakdown branch are
+not: one refuses the work for free, the other is unreachable.
+
+## Verdict for this stage
+
+**No meaningful fixed-seed 365-day reward/punish evidence exists for the cold-start edge.**
+The benchmark's own profit lens either (a) reads a fiat condition transform without running
+time, or (b) runs 365 days with no tool calls. What actually exists is a per-night
+condition-loss mechanic and a day-1 auto-lay-up misfire that costs more than a night of
+exposure.
+
+## Fixes
+
+- Mark `COLD_START_DRIVER_SPEC.proxy = true` (and let `coldStartRow` read it from the spec) or
+  replace `coldStartDriverCounterfactual` with a real simulation.
+- Give the lens a chore set: at least `plant_field`/`start_work_order`/`activate_work_order`
+  in spring and a `refuel`/`lay_up_machine` policy arm, so the 365-day comparison includes
+  work, repair and sale settle.
+- Add a dispatcher-level `cold_start` regression that runs 3 winter days with two arms
+  (lay-up vs none) and asserts the NAV delta from cold soak.

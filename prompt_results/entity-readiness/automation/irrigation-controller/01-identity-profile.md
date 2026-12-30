@@ -1,37 +1,38 @@
-# Stage 1: Identity and profile
+# Stage 1 — Identity and profile
 
-**Stage verdict: Fully functional** - evidence class **source-verified** unless a row says otherwise.
-
-Reasoning basis: fixed seed `entity-irrigation-1`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. No runtime probe; runtime behaviour is **not re-probed**.
+**Stage result: Functional (source-verified).** The `irrigation_controller` asset is a single bounded profile row with the published numbers, reachable through the operations domain, and its status read derives condition, service and load from persisted state.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `irrigation_controller` is one member of `AUTOMATION_ASSET_KINDS` (`src/farmbench/engine/automation-profiles.ts`), with exactly one profile row in `AUTOMATION_ASSET_PROFILES`. No duplicate or shadow registration exists. |
-| Reachable | PASS | `buy_automation`, `set_automation`, `get_automation_status`, `service_automation` and `sell_automation` are registered by `src/farmbench/tools/registry/operations.ts#operationsToolEntries` in the `operations` domain with no `available` predicate; `get_automation_status` is phase `'*'`. |
-| Executed | PASS | The profile's `ruleKind` is `irrigation_timer`, which is in `AUTOMATION_RULE_KINDS` (`src/farmbench/engine/state/advanced-systems-state.ts`). |
-| Effective | PASS | `powerKw` is the only source for `AUTOMATION_POWER_KW` (`automation-profiles.ts#AUTOMATION_POWER_KW`), which `installedAutomationLoadKw` and the status tool read. |
-| Observable and recoverable | PASS | `get_automation_status` returns `profiles: AUTOMATION_ASSET_PROFILES`, per-asset condition/service fields, `totalLoadKw`, `backupCapacityKw` and `loadWithinBackup` (`src/farmbench/tools/registry/operations.ts#get_automation_status`). |
-| Settled and durable | PASS | `assets` live on `extendedSystems.automationAssets`, validated by `src/farmbench/engine/state/invariants-extra.ts#assertLeverageState`. |
-| Repeatable and economical | N/A | Economic repeatability is Stage 12. |
+| Check | Evidence class | Source | Result |
+|---|---|---|---|
+| Kind is registered in `AUTOMATION_ASSET_KINDS` | source-verified | `src/farmbench/engine/automation-profiles.ts:6-18` (`irrigation_controller` row) | Pass |
+| Profile numbers: 1,200,000¢ capital, 90,000¢/yr maintenance, 2 kW, 0.5 h/day saved, 0.25 h/day still required, 40-acre min, acres, needsPivot, rule `irrigation_timer` | source-verified | `src/farmbench/engine/automation-profiles.ts:106-118` | Pass — every number matches exactly |
+| `MAX_AUTOMATION_ASSETS = 20` | source-verified | `src/farmbench/engine/automation-assets.ts:63` | Pass |
+| `AUTOMATION_POWER_KW` is derived from the profile (no second literal table) | source-verified | `src/farmbench/engine/automation-profiles.ts:175-196` | Pass |
+| `scaleFor` sums persisted head/acres (`state.livestock` / `state.fields`) | source-verified | `src/farmbench/engine/automation-assets.ts:83-119` | Pass |
+| `scaleForAsset` narrows acres to fields with a tracked pivot (`pivotUniformityPct !== undefined`) and honours `linkedId` | source-verified | `src/farmbench/engine/automation-assets.ts:121-147` | Pass mechanically; hidden-state defect IC-01 |
+| `get_automation_status` exposes asset condition, service due, enabling tool, load and backup | source-verified | `src/farmbench/tools/registry/operations.ts:940-990` | Pass; last execution missing (IC-05) |
+| Exactly one registry entry, provider-visible, phase `*` | source-verified | `src/farmbench/tools/registry/operations.ts:940-943`; `src/farmbench/tools/registry.ts:1000-1007` | Pass |
+| No caller-supplied profile numbers | source-verified | `buy_automation` handler reads only `assetKind`/`kind` and `linkedId` (`operations.ts:771-786`) | Pass |
 
 ## Trace
 
-- **Profile numbers (committed-artifact / source-verified).** `AUTOMATION_ASSET_PROFILES.irrigation_controller` = `{ label: 'Irrigation controller', capitalCents: 1_200_000, annualMaintenanceCents: 90_000, powerKw: 2, hoursSavedPerDay: 0.5, labourHoursStillRequiredPerDay: 0.25, minScale: 40, scaleBasis: 'acres', needsPivot: true, ruleKind: 'irrigation_timer' }`. Every number matches the prompt.
-- **Bounded inventory.** `MAX_AUTOMATION_ASSETS = 20` (`automation-assets.ts`), re-checked at purchase and by the invariant (`assets.length > MAX_AUTOMATION_ASSETS` throws).
-- **Scale from state.** `scaleFor(state, basis, filter)` sums `Math.max(0, field.acres)` over `state.fields` (acres basis) or `Math.max(0, herd.head)` over `state.livestock` (head basis); `scaleForAsset` adds the species and `needsPivot` filters. No caller supplies a scale value.
-- **Status surface.** `get_automation_status` publishes each asset with `wornOut`, `serviceDue`, `enablingTool`, plus `service: automationServiceObservation(state)`, `conditionAlerts: automationAssetConditionAlerts(state)`, `labour: automationLabourHoursForState(state)` and `exchange: AUTOMATION_EXCHANGE_CAPABILITIES`.
-- **Profile-derived, not caller-supplied.** `buy_automation` reads the kind and optional `linkedId` only; the cost, maintenance, kW, saved hours and min scale in its reply come from `AUTOMATION_ASSET_PROFILES[kind]`. No cost argument exists on the schema.
-
-## Entity-specific checks from the prompt
-
-- `AUTOMATION_ASSET_KINDS`/`AUTOMATION_ASSET_PROFILES` load `irrigation_controller`: yes.
-- `MAX_AUTOMATION_ASSETS = 20`: yes.
-- `scaleFor` counts head/acres from persisted state: yes (filtered by the pivot marker on the acres path - see Stage 2, IC-M3).
-- `get_automation_status` exposes condition, due service and load: yes.
-- Every number is profile-derived: yes.
+- **Tool:** `get_automation_status` (domain `operations`, phase `*`, order 78) — `src/farmbench/tools/registry/operations.ts:940-990`. Registry assembly via `operationsToolEntries` in `src/farmbench/tools/registry.ts:180`; provider admission `isAgentAdmitted` (`registry.ts:1000-1007`).
+- **Schema:** generated closed fallback with `action` only (`input-schema-fallbacks.json#tools.get_automation_status`); handler ignores args.
+- **Handler:** returns `rules`, `ruleAssets` (`automationRuleAssets()`), `assetEffects` (`AUTOMATION_ASSET_EFFECTS`), `exchange`, mapped `assets` with `conditionPct`, `wornOut`, `serviceDue`, `enablingTool: service_automation`, `totalLoadKw` (`automationLoadKw`), `backupCapacityKw`, `loadWithinBackup` (`automationLoadWithinBackup`), `backupCoversLoad`, `labour` (`automationLabourHoursForState`), `service` (`automationServiceObservation`), `conditionAlerts` (`automationAssetConditionAlerts`).
+- **Engine state:** `state.extendedSystems.automationAssets.assets` (defined in `automation-assets.ts:29-48`).
+- **Observe:** `projectAutomationView` (`src/farmbench/engine/observe-views.ts:3866-3970`) repeats the same helpers for `observation.infrastructure.automation`.
+- **NAV:** `automationCapitalCents` (`scoring.ts:376-386`) values the asset at `capitalCents * conditionPct / 100` in the `automation` bucket.
+- **Invariants:** `assertLeverageState` (`state/invariants-extra.ts:393-424`) caps the list at 20 and bounds condition/date fields.
 
 ## Findings
 
-None for this stage.
+- **IC-01 (High):** the "tracked pivot" predicate uses `pivotUniformityPct !== undefined`; the opening state never sets it, so the 40-acre minimum is computed as 0 until `inspect_pivot` (or `servicePivot`) records a reading.
+- **IC-05 (Medium):** `get_automation_status` does not publish `lastAutomationNight`; the status read cannot show last execution.
+- **IC-06 (Low):** no required-argument alternatives for the automation mutation tools.
+
+## Regression scenarios
+
+- **Positive:** a farm state with `fields: [{ id: 'F-001', acres: 40, pivotUniformityPct: 95 }]` reports `currentScale: 40` from `scaleForAsset(...,'irrigation_controller')` and can buy the asset.
+- **Negative:** a dryland state with no pivot marker and no `pivotUniformityPct` reports `currentScale: 0` and refuses with `SCALE_NOT_MET` without touching cash or the ledger.

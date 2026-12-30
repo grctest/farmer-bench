@@ -1,36 +1,50 @@
-# Stage 6 - Observation and alerts
+# Stage 6 — Observation and alerts
 
-**Verdict: Partially functional.** The grass-fed card and the certification read tool disclose status, terms, product scope, records, grazing herds, pasture and eligibility, and the sales slice derives `recordsComplete` with an enabling tool. What is missing is the enrolled acreage and fee actually paid, the next audit day, an enabling tool on the grass-fed card itself, and a correct reinstatement deadline; a suspended application is never pointed at `reinstate_certification` by `get_certifications`, and there is no alert for the annual record due at a year boundary (`GFA-04`).
+## Verdict
 
-Coordinates: seed `grass-fed-audit-2026` (declared, no draw evaluated), ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks.
+**Partially functional** (source-verified; runtime not re-probed). Status, terms, eligibility and the enabling tool are published, but the grass-fed card omits the enabling tool, the status readout self-loops for a suspended claim (CER-18), a lapsed suspension leaves a phantom reinstatement deadline (CER-19), and `lastAuditSkipped` misses sale-path skips (CER-20).
 
-## Trace
+## Scope
 
-1. **Grass-fed card.** `src/farmbench/engine/observe-views.ts#grassFedCertificationView` (lines 1167-1245) publishes `certificationId`, `name`, `status` (from `#certificationStatusFromState`), `premiumPct`, `feeCentsPerAcre`, `auditChancePct`, `annualRecordRequirement`, `transitionYears`, `premiumCarryoverOnly`, `activationNote`, `productIds`, `recordsComplete`, `recordCount`, `expectedRecords`, the last 12 dated records, grazing herds (`paddockId !== undefined || housing === 'range'`), `pasture: {pastureAcres, paddockCount}`, `eligibility` (from `#certificationPracticeReady`) and `notModelled` (farm-level diet, no grazing season log, a grazing move alone does not corroborate a record). The shape is `src/farmbench/engine/observe.ts#GrassFedCertificationObservation` (lines 2576-2617), attached by `#buildObservationTail` (`observe.ts` lines 5340, 6049).
-2. **What the card does not publish.** No `acres`, no `feeCents` paid, no `nextAuditDay`, no `enablingTool`, no `eligibleOutlets`, and no premium-proration basis. `feeCentsPerAcre` is the catalog rate, not the fee paid.
-3. **Sales slice.** `#buildSalesObservationSlices` (lines 1622-1659) lists each application with `status` from `#certificationStatusFromState`, `recordCount`, `expectedRecords` (just `annual_record_requirement`, not `#certificationExpectedRecords`), `recordsComplete` from `#certificationRecordsComplete`, `cropIds`, transition/audit chance, `feeCentsPerAcre`, `premiumPct` and `enablingTool: recordsComplete ? get_certifications : log_certification_record`.
-4. **Certification read tool.** `get_certifications` (lines 390-507) publishes program terms plus per-application `status`, `daysRemaining`, `premiumPct`, `unreachableThisRun`, `recordCount`, `expectedRecords`, `recordsComplete`, `lastAuditYearIndex`, `lastAuditPassed`, `lastAuditSkipped`, a 365-day `auditSchedule` and `enablingTool` (only `log_certification_record` or `get_certifications`).
-5. **Alerts and deadlines.** `src/farmbench/engine/observe-alerts.ts#namedDeadlines` (lines 759-782) adds a certification expiry only when `expiresAt` exists (it is never written), and a `certification_reinstatement` deadline whenever `suspendedUntilDay` exists - using the **current** `yearIndex`/`day` as the due date, so `daysUntil` is always 0. The transition-completion deadline (lines 1044-1060) is emitted only for `organic_transitional`. No deadline or alert fires for the annual record requirement of a certified application.
-6. **Compliance requirement row.** `src/farmbench/engine/compliance.ts#complianceRequirements` (lines 972-990) publishes a `certification:<id>` row on every `get_nmp_status` call, using the stored `application.status` and `dueDay = suspendedUntilDay ?? expiresAt.day ?? startedAt.day`, with `reinstate_certification`/`log_certification_record`/`apply_certification` by stored status. After a suspension lapses the stored status is still `suspended`, so the row points at reinstatement even though the derived status is already certified.
-7. **Audit schedule.** `seededAuditSchedule` (`tools/registry/certification.ts` lines 42-74) evaluates the same draw as the sale audit for all 365 days of the current year and returns the firing days with `bookable: false`, `seedBound` and `nextDay`.
+Verify `get_certifications` and `buildObservation` disclose the certification's current status, due dates, eligible acres/crops, payment day and next enabling tool.
 
 ## Evidence matrix
 
-| Claim | Authority | Evidence class | Result |
-|---|---|---|---|
-| Card discloses status, terms, products, records, grazing herds, pasture, eligibility | `#grassFedCertificationView` | source-verified | pass |
-| Card is reachable in observation | `observe.ts` lines 5340, 6049 | source-verified | pass |
-| Card states unmodelled limits instead of implying them | `notModelled` | source-verified | pass |
-| Sales slice derives `recordsComplete` and next tool | `#buildSalesObservationSlices` | source-verified | pass |
-| Enrolled acres and fee paid are disclosed | absent from card and `get_certifications` | source-verified | fail (GFA-12) |
-| Suspended application names `reinstate_certification` | `get_certifications.enablingTool` | source-verified | fail (GFA-12) |
-| Reinstatement deadline is the suspension end | `namedDeadlines` lines 772-781 | source-verified | fail (GFA-13) |
-| Annual record due is surfaced | no alert/deadline | source-verified | fail (GFA-04) |
-| Requirement row reflects derived status | `complianceRequirements` | source-verified | fail (GFA-16) |
+| Claim | Evidence (file#symbol) | Class |
+|---|---|---|
+| `get_certifications` returns `availablePrograms` (terms, `reachableThisRun`, `premiumCarryoverOnly`, `eligibleCrops`, `eligibleProducts`) and per-application status/records/audit | `certificationToolEntries` order 77 | source-verified |
+| `get_certifications` publishes `enablingTool: 'log_certification_record'` when certified-but-incomplete, else `'get_certifications'` | same handler | source-verified |
+| `get_certifications` publishes a non-bookable seeded `auditSchedule` (basis, probability, seedBound) and never the draw day | `#seededAuditSchedule` | source-verified |
+| `grassFedCertificationView` publishes status, premium, fee, audit chance, annual record requirement, transition fields, `activationNote`, `productIds`, `recordsComplete`, `recordCount`, `expectedRecords`, `records`, `grazingHerds`, `pasture`, `eligibility`, `notModelled` | `observe-views.ts#grassFedCertificationView` | source-verified |
+| `buildObservation` includes `grassFedCertification` (absent only with no grazing herd/pasture/paddock/application) | `observe.ts#buildObservation`; `#buildObservationTail` | source-verified |
+| Sales credentials slice publishes each application's `status`, `recordsComplete`, `enablingTool`, `premiumPct`, `feeCentsPerAcre`, `expectedRecords` | `#buildSalesObservationSlices` | source-verified |
+| `namedDeadlines` publishes `certification_expiry` (only when `expiresAt` is set), `certification_reinstatement` (when `suspendedUntilDay` set), and `transition_completion` (only `organic_transitional`) | `observe-alerts.ts#namedDeadlines` | source-verified |
+| A withheld premium emits `CERTIFICATION_PREMIUM_WITHHELD` | `#resolveCertificationSale` | source-verified |
+| The grass-fed card has no `enablingTool` field | `GrassFedCertificationObservation` interface | source-verified |
 
-## Findings
+## End-to-end trace
 
-- **GFA-12 (Low)** - the grass-fed card and `get_certifications` omit enrolled acres, the fee actually paid, the next audit day and an enabling tool; a suspended application is never pointed at `reinstate_certification`.
-- **GFA-13 (Low)** - the certification reinstatement deadline is emitted with the current day as its due date.
-- **GFA-16 (Low)** - the `get_nmp_status` certification row is permanent for the year and reads stored status/start day instead of derived status and record state.
-- **GFA-04 (High, stage 3)** - no alert names the new-year record requirement.
+| Link | Detail | Class |
+|---|---|---|
+| Public read | `get_certifications` (phase `'*'`), `get_observation` (phase `'*'`), `get_nav_breakdown` (NAV bucket) | source-verified |
+| Schema | read-only fallback schema; `query`/`limit` etc., no state args | source-verified |
+| Handler | `get_certifications`; `buildObservation` (→ `buildObservationTail`) | source-verified |
+| Engine read | `#certificationStatus` / `#certificationStatusFromState`, `#certificationRecordsComplete`, `#certificationExpectedRecords`, `#certificationPracticeReady`, `#certificationUnreachableThisRun` | source-verified |
+| Persisted source | `extendedSystems.certifications.applications`; `programsState.applications` markers; `state.paddocks`, `state.livestock` | source-verified |
+| Observation | `Observation.grassFedCertification`; `Observation.sales.credentials.certifications`; `deadlines[]` | source-verified |
+| Alert | `CERTIFICATION_PREMIUM_WITHHELD`; Night audit notice; `certification_reinstatement` deadline | source-verified |
+| Key symbols | `#grassFedCertificationView`, `#buildSalesObservationSlices`, `#namedDeadlines`, `#seededAuditSchedule` | source-verified |
+
+## Due dates, payment day and eligible acres/crops for `grass_fed`
+
+- **Status:** `grassFedCertification.status` uses `#certificationStatusFromState` (clock-derived; suspension lapses without a tool call).
+- **Due dates:** `grass_fed` has `transition_years: 0` and no `expiresAt`, so no transition/expiry deadline is emitted. `namedDeadlines` emits a `certification_reinstatement` row only while suspended. There is **no** deadline or alert for the annual record requirement — the agent must read `recordsComplete`/`expectedRecords` from the card or `get_certifications`.
+- **Eligible acres/crops:** the card publishes `pasture.pastureAcres`, `paddockCount`, `grazingHerds`, `eligibility` and `productIds`; `get_certifications` publishes `eligibleProducts` (four products) and `eligibleCrops: []` (filtered by `#certificationCoversCrop`). There is no explicit "eligible grazed acres" field; `pastureAcres` is descriptive and not the predicate (CER-25).
+- **Payment day:** none — the 10% premium is paid at sale (stated in `activationNote`). There is no annual certification payment.
+- **Next enabling tool:** present on `get_certifications` and on `sales.credentials` (`log_certification_record` while incomplete); **absent from the grass-fed card** (CER-18). For a suspended claim both publish `get_certifications`/`log_certification_record`, never `reinstate_certification` (CER-18).
+
+## Defects in this stage
+
+- **CER-18 (Low):** `get_certifications.enablingTool` returns `get_certifications` for a suspended application (self-loop) instead of `reinstate_certification`, and `GrassFedCertificationObservation` carries no enabling-tool field at all.
+- **CER-19 (Low):** `namedDeadlines` pushes a `certification_reinstatement` deadline whenever `suspendedUntilDay` is set, even after the suspension has lapsed; because it wraps a past day into `yearIndex + 1` it publishes a phantom future deadline for a claim that is already certified again.
+- **CER-20 (Low):** `get_certifications.lastAuditSkipped` only matches the `cert_audit_skipped:` prefix written by the Night path; the shared `certification_audited:<id>:<year>:skipped` marker written by the sale path is not reported.

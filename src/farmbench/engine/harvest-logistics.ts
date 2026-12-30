@@ -23,6 +23,8 @@ export interface CartAssignment {
   readonly cartId: string;
   readonly cartCapacityBu: number;
   readonly starvationRisk: number;
+  /** Harvested lot linked to this cart assignment when one already exists. */
+  readonly lotId?: string;
 }
 
 /** One dated custom-crew booking. */
@@ -98,19 +100,79 @@ export function assignGrainCart(
     0,
     Math.min(1, 1 - cartCapacityBu / COMBINE_THROUGHPUT_BU_H),
   );
+  const lotId = `L-${orderId}`;
+  const cartLot = state.inventory.find(
+    (lot) =>
+      lot.id === lotId &&
+      lot.storageStructureId === undefined &&
+      (lot.unit === 'bu' ||
+        lot.storageQuality?.handlingClass === 'grain' ||
+        lot.storageQuality?.handlingClass === 'oilseed'),
+  );
   const record: CartAssignment = {
     id: uniqueNoticeId(`CART-${orderId}`, current.carts),
     orderId,
     cartId,
     cartCapacityBu,
     starvationRisk: Math.round(starvationRisk * 1000) / 1000,
+    ...(cartLot === undefined ? {} : { lotId: cartLot.id }),
   };
+  const nextState =
+    cartLot === undefined
+      ? withLogistics(state, {
+          ...current,
+          carts: [...current.carts, record],
+        })
+      : {
+          ...withLogistics(state, {
+            ...current,
+            carts: [...current.carts, record],
+          }),
+          inventory: state.inventory.map((lot) =>
+            lot.id === cartLot.id
+              ? {
+                  ...lot,
+                  stagedExposure: {
+                    sinceYearIndex:
+                      lot.stagedExposure?.sinceYearIndex ??
+                      state.clock.yearIndex,
+                    sinceDay:
+                      lot.stagedExposure?.sinceDay ?? state.clock.day,
+                    nightsPriced: lot.stagedExposure?.nightsPriced ?? 0,
+                    covered: lot.stagedExposure?.covered ?? false,
+                    verminControlled:
+                      lot.stagedExposure?.verminControlled ?? false,
+                    ...(lot.stagedExposure?.coveredYearIndex === undefined
+                      ? {}
+                      : {
+                          coveredYearIndex:
+                            lot.stagedExposure.coveredYearIndex,
+                        }),
+                    ...(lot.stagedExposure?.coveredDay === undefined
+                      ? {}
+                      : { coveredDay: lot.stagedExposure.coveredDay }),
+                    ...(lot.stagedExposure?.verminControlledYearIndex ===
+                    undefined
+                      ? {}
+                      : {
+                          verminControlledYearIndex:
+                            lot.stagedExposure.verminControlledYearIndex,
+                        }),
+                    ...(lot.stagedExposure?.verminControlledDay === undefined
+                      ? {}
+                      : {
+                          verminControlledDay:
+                            lot.stagedExposure.verminControlledDay,
+                        }),
+                    inCart: true,
+                  },
+                }
+              : lot,
+          ),
+        };
   return {
     ok: true,
-    state: withLogistics(state, {
-      ...current,
-      carts: [...current.carts, record],
-    }),
+    state: nextState,
     data: { id: record.id, costCents: 0 },
   };
 }

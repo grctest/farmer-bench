@@ -1,90 +1,58 @@
-# Consequence audit - dairy cow and milk (`dairy_cow`)
+# Consequence audit — dairy cow and milk
 
-Source-first audit of the dairy consequence chain: missed milking, mastitis and high SCC,
-udder neglect, milk-cooling and cold-chain failure, milk held too long, spoiled or tainted
-milk, dirty bulk tank, dry-off/lactation neglect, herd spread, processor refusal, discarded
-milk, replacement cost and persistent records.
-
-All findings are **source-verified** against the current tree unless labelled otherwise.
-No runtime was re-probed in this audit.
-
-## Scope
-
-- Enterprise: catalog species `dairy_cow` - `6-40` head, housing `freestall/parlor + bulk tank`,
-  `22 kg` feed / `80 L` water per head-day, `25` nominal product units per head, products
-  `milk`, `beef-calf`, `cull-cow`, `manure`, purchase `200000` cents per head
-  (`src/farmbench/catalog/data/animals/animals.json`, committed-artifact).
-- Manure anchors `facility_dairy_freestall_medium` (300 head) and `facility_dairy_freestall_large`
-  (600 head) in the same catalog file; `water_system`, the milking parlor and the bulk tank are
-  coupling structures/machines.
-- Shared systems (sale gate, food safety, ledger, NAV, observation, labour) are audited only as
-  coupling paths.
+Static, source-first audit of the `dairy_cow` / `milk` enterprise for `prompts/consequences/animals/03-dairy-cow-and-milk.md`. Re-derived in this pass from the current `src/` and `lat.md/` tree. Runtime was **not** re-probed (no fixed-seed public-dispatcher probe was authorized).
 
 ## Run identity
 
 | Field | Value |
 |---|---|
-| Seed | `1`; repeats `2` and `3` are specified but **not executed** (no runtime authorization) |
-| Ruleset | `standard` per prompt default. Source note: `src/farmbench/engine/run-config.ts#resolveRunConfig` resolves `realism_v1`, and detail resolves `individual` |
-| Opening scenario | Canonical opening; `LIVESTOCK` contains only layer `H-001`, so a dairy herd has to be bought with `buy_livestock` and its generated `herd.id` read from returned state (`src/farmbench/engine/scenario.ts#LIVESTOCK`) |
-| Observability / detail | `full` / `herd`; individual detail adds per-cow rows via `dairyPerCow` / `advanceDairyCows` |
-| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365 days; 730 days for SCC/dry-off/hold carry-over; `realism_v1` only where its extra seams matter |
+| Seed | `1` (repeat seeds `2`, `3`) |
+| Ruleset | `standard` |
+| Observability | `full` |
+| Livestock detail | `herd` (individual detail adds per-cow rows through `dairyPerCow` / `advanceDairyCows`) |
+| Opening scenario | `LIVESTOCK` contains only `H-001` (layer); a dairy herd is bought via `buy_livestock` and its generated `herd.id` recorded |
+| Perturbation | `baseline` |
+| Difficulty | `standard` |
+| Stance | `pragmatist` |
+| Horizon | `365` days; `730` days for persistent SCC / dry-off / hold carry-over; `realism_v1` only where extra seams matter |
 
-No runtime probe was authorized, so no seed, hash, tank temperature, SCC value or cash figure
-below is claimed as observed.
+## Evidence classes used
 
-## Evidence classes
+- **source-verified** — read directly from the current `src/` tree and `lat.md/` docs in this pass.
+- **committed-artifact** — none used as behavioural proof in this pass (existing `prompt_results/` text is historical only).
+- **runtime-probed** — none; no fixed-seed dispatcher probe was executed or authorized.
+- **historical** — prior `prompt_results/` reports and `plans/`, `deferred/`, old audit text; used only as leads.
 
-- **source-verified** - read in the current `src/farmbench/**` tree.
-- **committed-artifact** - catalog JSON, `lat.md/` design text, root `README.md` / `CHANGELOG.md`.
-- **runtime-probed** - none in this audit.
-- **historical** - a prior `prompt_results/` report, used only as a lead.
-
-A helper, constant, notice or projection is never counted as a consequence without a live caller.
-A projected yield or advisory notice is not a milk-lot settlement.
+Every material claim below and in the gate documents is labelled with its class.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (overall), split by dimension:
 
-- **Technical support: partial.** The core dairy chain is implemented and state-derived:
-  lactation and yield (`dairy-operations.ts#dailyMilkKg`, `#lactationCurveFraction`),
-  missed-milking and mastitis pressure (`#missedMilkingFactor`, `#mastitisRiskFromMissedMilking`,
-  `#mastitisRiskFromBedding`), SCC/component pricing (`#milkSccDiscountFactor`,
-  `#deriveMilkComponents`, `#milkComponentPricing`), tank physics (`#nextTankTempC`,
-  `#dairyTankTick`, `#tankDumpShare`, `#headWeightedTankTempC`, `#bulkTankObservation`), the
-  HPAI milk hold (`livestock-reportable.ts#applyDairyHpaiMilkHold`, `#milkHoldStatus`), the
-  Night dump loss (`livestock-tick.ts#advanceHerdForTick`), and one sale/settlement path
-  (`registry-livestock-sales.ts#sellLivestockProduct`). The gaps are in the seams: gated milk
-  is retained instead of destroyed or lot-stamped, the SCC diagnostic is not state-correlated,
-  spoilage is not lot-age based, and several paid actions are not once-guarded.
-- **Economic support: partial, not runtime-verified.** Source-derived unit arithmetic shows a
-  positive milk gross margin per cow at the catalog `42` cents/lb, but the milking parlor is
-  `9000000` cents new (`4500000` used, `200000`/month lease) against a `200000`-cent cow,
-  so capital payback dominates a 365-day horizon. See `gate-10-repeatable-and-economical.md`.
+- **Technical support: Partially functional.** The public surface is complete and reachable (`buy_livestock`, `manage_livestock`, `manage_dairy`, `schedule_health_programme`, `run_herd_diagnostic`, `sell_product`, `cull_livestock`), the Night tick drives lactation, SCC/mastitis, tank physics, milk hold and settlement, and the collection → lot → outlet gate chain is real. Four source-verified defects still weaken the chain: the herd-level tank/hold/antibiotic gates disappear when the herd is culled or its head reaches zero (`H1`); the graded warm-tank dump share is charged twice, at per-tick accrual and again at sale (`H2`); collection-time SCC refusal uses an undocumented `400` limit that contradicts the published `750` ladder (`H3`); and the head-weighted commingled tank temperature dilutes a warm herd while collection reads only the collecting herd's own temperature (`H4`).
+- **Economic result: Not verifiable** (no runtime probe, so no measured NAV/cash outcome). The source-derived economics are coherent (Class III base, component/SCC multiplier, skill/calibration/incident discounts, paid cooler service / vet visit / CIP), but two source defects bias the economics in opposite directions: the 400 SCC dump destroys saleable milk at collection, and the double warm-tank discount under-pays warm loads.
 
-## Gate verdicts
+## Scope and coverage caveats
 
-| Gate | Verdict |
-|---|---|
-| 1. Triggerable and reachable | PASS (with tank-hygiene and lot-hold gaps) |
-| 2. Immediate and stateful | PASS |
-| 3. Progressive and bounded | PASS (bounded; no cross-day missed-session compounding) |
-| 4. Propagating | PARTIAL |
-| 5. Persistent | PASS |
-| 6. Observable and actionable | PARTIAL |
-| 7. Recoverable at real cost | PARTIAL |
-| 8. Valued and refused correctly | PARTIAL |
-| 9. Settled and durable | PASS |
-| 10. Repeatable and economical | NOT VERIFIED |
+- Scope is the `dairy_cow` / `milk` enterprise plus shared coupling systems only (food-safety lot gates, livestock sale gate, welfare/care, ledger, scoring, machinery spill, disease). No general crop/finance/weather audit.
+- `milkHoldUntilTick`, `antibioticScreenPositive`, `tankTempC`, cooler state and spoilage age are carried on the live herd row; milk lots persist collection-time `scc`, `grade`, `netPriceMultiplier`, `milkFatPct`/`milkProteinPct` and `origin` but **not** the hold/screen/temperature snapshot. This is the root of the cull/head-zero hole (`H1`).
+- A milkhouse/parlor fire is modelled only as a persisted herd incident (health/condition/feed debit plus a milk-grade write-down); there is no structure or head loss and no milk-lot quarantine from a fire (`M7`).
+- `milkResponseToFeedKg` has no live production caller (validity/metamorphic only); the live feed→milk path is `herdSufficiency` + `productionSufficiency` in `updateLivestock` (`M6`).
+- No per-cow parity was probed at runtime; `dairyPerCow` / `advanceDairyCows` were read as source-only.
+- `get_dairy_status` and the dairy mutation actions are phase `M/A/E`; Night tank notices are the only same-night dump record (`L2`).
 
-## Coverage caveats
+## Report contents
 
-- No runtime evidence: seeded SCC, tank temperatures, dump shares, cash and NAV are not claimed.
-- The bulk-tank capacity gate is optional: `collect` enforces it only when a delivered tank exists
-  or is bound (`registry-livestock.ts#collectLivestock`), and the Night per-head cap applies only
-  when `tankCapacityL` is supplied (`livestock-tick.ts#finalizeHerdTick`).
-- No dirty-tank, tank-wear, or milk-lot hold state exists beyond the shared `lotHoldUntilTick`
-  field that honey uses and milk never sets.
-- Prior dairy reports in this folder are historical leads only.
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)

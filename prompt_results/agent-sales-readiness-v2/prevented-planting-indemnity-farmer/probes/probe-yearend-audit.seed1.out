@@ -1,0 +1,12 @@
+{
+  "claimCode": "OK",
+  "indemnity": 1666896,
+  "cashAfterSettlement": 11666896,
+  "yearEndNotices": [
+    {
+      "code": "INSURANCE_FRAUD",
+      "message": "No acres planted on POL-1; indemnity denied"
+    }
+  ],
+  "policySettledYear": 0
+}

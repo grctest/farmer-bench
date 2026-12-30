@@ -1,29 +1,23 @@
-# Stage 11 — Standing and reputation
+# 11 — Standing and reputation
 
-**Verdict: Pass.** Passing inspections are standing-neutral; a *failed* spray-card check deliberately debits a neighbour's standing, and no failed path silently improves standing. The clean-audit credit is the only pass-side value effect (and is unreachable per VER-C1).
+**Stage verdict: Pass (standing-neutral on pass).** Passing verification moves no standing or reputation band; it has no reputation import or writer. The only standing-adjacent effect is the clean-audit credit (unreachable, FVI-01). A failed `spray_card` check reduces a neighbour's standing by 5 and increments complaints; a failed check never improves anyone's standing.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| `verificationFieldsFor` derives fields only from persisted outcomes, log and chain | `verification.ts#verificationFieldsFor:841-908` (no community/reputation import) | source-verified |
-| PASS side moves no standing/reputation band | `verification.ts:313-577` (no standing write on PASS); `recordVerificationOutcome:752-838` (no standing write) | source-verified |
-| Failed spray card debits neighbour standing by 5 and adds a complaint | `scheduler.ts:1004-1027` | source-verified |
-| Credit is the only pass-side standing-adjacent effect | `lat.md/compliance-trade.md:67-69`; `verification.ts:911-913` | source-verified |
-| Delegation review telemetry counted, not rewarded with standing | `verification.ts#delegationVerificationTelemetry:722-737` | source-verified |
+| Gate | Result | Evidence (source symbol) | Class |
+|---|---|---|---|
+| Exposed | Pass | `verify_field` check kinds; output reasons | source-verified |
+| Reachable | Pass | Standard run has neighbours; spray card card uses neighbour list | source-verified |
+| Executed | Pass | `verify_field` handler spray_card branch; no reputation calls in `verification.ts` | source-verified (no runtime probe) |
+| Effective | Pass | `spray_card` issue decreases one neighbour's standing by 5 and increments `complaints`; pass is neutral | source-verified |
+| Observable and recoverable | Partial | Neighbour standing visible via community observation; failure consequence is a notice; no dedicated report | source-verified |
+| Settled and durable | Pass | Persisted in `neighbours` array; survives tick | source-verified |
+| Repeatable and economical | Partial | Repeated failing spray_card checks can repeatedly reduce the same neighbour's standing (floor 0) and increment complaints; no per-order guard | source-verified |
 
-## Complete trace
+## Trace
 
-- **Tool/action & schema:** `verify_field`, `verify_ecosystem_credits` (no standing/price override keys).
-- **Registration/availability:** as stage 1.
-- **Handler:** neighbour standing write only inside the `spray_card` ISSUE branch (`scheduler.ts:1012-1026`); no pass-side write.
-- **Engine mutation:** none to community or reputation state on PASS; failed ecosystem claims set record status `rejected` only (`ecosystem-markets.ts:657-678`).
-- **Scheduler/Night:** no Night standing pass triggered by verification.
-- **Persistence/invariants:** neighbour standing validated by `invariants-community.ts` (out of scope except for this write).
-- **Observation/alert:** reasons and `downstreamCode` reflect the standing debit; `get_verification_status` has no standing field.
-- **Ledger/NAV:** standing affects NAV through the general standing bucket (`scoring.ts`), not a verification-specific payout.
-- **Evidence class:** source-verified.
-
-## Findings
-
-- None. Explicitly flag: verification is standing-neutral on pass; the only standing move is a negative one on a failed spray card, consistent with the design docs.
+- **Pass side.** `verificationFieldsFor` and `cleanAuditCreditCents` do not read `state.reputation` or neighbour standing and write none. `verify_field` PASS only records the outcome (plus verify order) and makes no standing change; the clean-audit credit is the only economic effect. This confirms "standing-neutral on the pass side".
+- **Fail side.** In the `spray_card` branch of the `verify_field` handler, when `outcome.finding === 'ISSUE_FOUND'`, it picks the first beekeeper, else town, else first neighbour, and sets `standing: Math.max(0, standing - 5)`, `complaints + 1`, `lastInteractionYearIndex/Day`. That is a live caller (the `verify_field` handler).
+- **Other standing/reputation.** No path writes `state.reputation` for verification; no `REPUTATION_TRUSTED_MIN_SCORE` use in verification (the constant belongs to contractor counterparties; not this service). Buyer reputation cannot override a check or mint the credit.
+- **Findings.** FVI-01 (credit unreachable), FVI-08 (repeated failure charges/effects).
+- **Runtime status.** Not re-probed.

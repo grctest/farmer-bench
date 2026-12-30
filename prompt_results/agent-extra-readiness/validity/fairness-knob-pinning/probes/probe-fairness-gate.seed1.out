@@ -1,0 +1,77 @@
+{
+  "seed": "1",
+  "baselineV1": {
+    "id": "V1",
+    "name": "Deterministic fairness",
+    "pass": true,
+    "evidence": "1 models share the committed seed set, start state, prompt, rules, tools, settings and run knobs (inspection, stance, difficulty, observability, perturbation); commitment, rules, scoring and manifest fairness independently recomputed; stanceSeparable=true"
+  },
+  "missingV1Section": {
+    "id": "V1",
+    "name": "Deterministic fairness",
+    "pass": false,
+    "evidence": "required evidence was not supplied"
+  },
+  "unsetObservabilityKnob": {
+    "id": "V1",
+    "name": "Deterministic fairness",
+    "pass": false,
+    "evidence": "commitment present=true; commitmentVerified=true (verifier present); rulesBound=true (verifier present); scoringBound=true (verifier present); fairness=match; models=1; runKnobsPinned=false; mismatches=none; stanceSeparable=true"
+  },
+  "emptyHashStrings": {
+    "id": "V1",
+    "name": "Deterministic fairness",
+    "pass": true,
+    "evidence": "1 models share the committed seed set, start state, prompt, rules, tools, settings and run knobs (inspection, stance, difficulty, observability, perturbation); commitment, rules, scoring and manifest fairness independently recomputed; stanceSeparable=true"
+  },
+  "mismatchedModel": {
+    "id": "V1",
+    "name": "Deterministic fairness",
+    "pass": false,
+    "evidence": "commitment present=true; commitmentVerified=true (verifier present); rulesBound=true (verifier present); scoringBound=true (verifier present); fairness=match; models=2; runKnobsPinned=true; mismatches=model-b; stanceSeparable=true"
+  },
+  "missingVerifier": {
+    "id": "V1",
+    "name": "Deterministic fairness",
+    "pass": false,
+    "evidence": "commitment present=true; commitmentVerified=false (verifier missing); rulesBound=false (verifier missing); scoringBound=false (verifier missing); fairness=verifier missing; models=1; runKnobsPinned=true; mismatches=none; stanceSeparable=true"
+  },
+  "fabricatedPins": {
+    "id": "V1",
+    "name": "Deterministic fairness",
+    "pass": true,
+    "evidence": "1 models share the committed seed set, start state, prompt, rules, tools, settings and run knobs (inspection, stance, difficulty, observability, perturbation); commitment, rules, scoring and manifest fairness independently recomputed; stanceSeparable=true"
+  },
+  "fairnessModelEvidenceFields": [
+    "difficulty",
+    "inspectionProbability",
+    "modelKey",
+    "observability",
+    "perturbation",
+    "promptHash",
+    "rulesHash",
+    "seedSetHash",
+    "settingsHash",
+    "stance",
+    "startStateHash",
+    "toolsHash"
+  ],
+  "assertFairnessSettings": "accepted empty pin hashes",
+  "releaseWithOnlyV1": {
+    "publishable": false,
+    "failedGates": [
+      "V2",
+      "V3",
+      "V4",
+      "V5",
+      "V6",
+      "V7",
+      "V8",
+      "V9",
+      "V13"
+    ],
+    "passedGates": [
+      "V1"
+    ]
+  }
+}

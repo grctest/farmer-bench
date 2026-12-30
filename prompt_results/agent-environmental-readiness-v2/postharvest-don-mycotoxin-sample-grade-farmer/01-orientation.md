@@ -1,64 +1,64 @@
-# Stage 1 — Orientation: can the agent see lot moisture, temperature, wet-holding hours and field DON before sale?
+# Stage 1 — Orientation
 
-**Question (prompt §3.1):** does the lot readout expose moisture, temperature, wet-holding hours
-and field DON risk before sale?
+## Scope
 
-**Verdict: WORKS, with one material defect (finding F1).**
+Does the pre-sale lot readout expose moisture, grain temperature, wet-holding hours
+and field DON risk before the agent commits a sale?
 
-## What works (source-verified)
+## What the design docs promise
 
-- `get_storage_status` (`src/farmbench/tools/registry/observability.ts:234`) is a phase-`*`,
-  read-only tool. It resolves each lot's recorded `grainTemperatureC` (or the labelled
-  `PROVISIONAL_WARM_GRAIN_TEMP_C = 25` with `grainTemperatureSource: 'provisional_assumption'`)
-  and calls `preSaleStorageRiskView` (`drying.ts:1847`). It publishes `grainTemperatureC`,
-  `grainTemperatureSource`, `grainTemperatureIsEstimate` and today's aeration
-  `equilibriumMoisturePct` (`observability.ts:283-299`). The doc contract matches
-  `lat.md/crop-operations.md#Hauling and storage`.
-- `grainStorageRiskReadout` (`src/farmbench/engine/drying.ts:1755`) returns `lotId`,
-  `moisturePct`, `wetHoldingHours`, `wetHoldingLimitHours`, `mycotoxinRiskIndex`,
-  `siloHeatingRisk`, `nextDaySpoilagePct`, `sampleGradeSuspected`, `status` and `detail` fields.
-  It builds its risk context through `mycotoxinRiskContextForLot` (`drying.ts:1786-1790`), so the
-  status readout is catalog-profile-aware and field-DON-aware.
-- Storage slice `buildStorageSlice` (`src/farmbench/engine/observe-views-slices.ts:100-166`) shows
-  per-lot moisture and temperature rows plus `riskSummary.sampleGradeSuspected` / `wetHolding` /
-  `heating`, so a text-only agent sees the index outcome in `get_observation`.
-- Raw field DON is reachable: `get_inventory` (`observe.ts:421`) returns inventory lots verbatim,
-  and `donRiskPct` is a persisted `InventoryLotState` field (`storage-state.ts:102`,
-  bounded by `invariants-foundation.ts:142`).
-- Wet-holding hours are a persisted clock advanced in the Night market pass via
-  `advanceWetHoldingClocks` (`storage-logistics.ts:796`, called at `market-system.ts:528`).
+- `lat.md/crops.md#Yield and harvest` — harvest grade/moisture come from
+  `harvestGrade` / `drydownMoisture`; lots are created by `harvestToInventory`.
+- `lat.md/crop-operations.md#Hauling and storage` — `get_storage_status` publishes
+  the grain temperature behind each heating estimate (the lot's recorded
+  `grainTemperatureC` when present, else the labelled provisional assumption) and
+  the mycotoxin/heating readout (`grainStorageRiskReadout`).
+- `lat.md/precision-agronomy.md#Pest pressure` — `donAdjustedMycotoxinRisk` composes
+  field DON into the storage index; the sale/observation readers are meant to pass
+  that state-derived floor.
+- `lat.md/crops.md#Engine-authoritative settlement` — `spotQuoteForLot` is the single
+  pre-sale quote chain used by settlement and observation.
 
-## What is broken (finding F1, High)
+## What the code does (source-verified)
 
-Two **sales-side preview** readouts do not use the same inputs as the settlement gates:
+| Surface | Exposes | Missing |
+|---|---|---|
+| `get_observation.sales.saleableLots` (`src/farmbench/engine/observe-views.ts`) | `moisturePct`, `wetHoldingHours`, `wetHoldingLimitHours`, `donRiskPct`, `fusariumRejected`, `mycotoxinRiskIndex`, `sampleGradeSuspected`, `grade`, `spotQuoteCentsPerUnit`, `dockagePct` | `grainTemperatureC` (not returned) |
+| `get_storage_status` (`grainStorageView` → `grainStorageRiskReadout`, `src/farmbench/engine/drying.ts#grainStorageRiskReadout`) | `moisturePct`, `grainTemperatureC` + `grainTemperatureSource`, `wetHoldingHours`, `mycotoxinRiskIndex`, `sampleGradeSuspected`, `status` | `donRiskPct` (used in the index, not returned) |
+| `get_inventory` | raw lot fields including `moisturePct`, `grainTemperatureC`, `wetHoldingHours`, `donRiskPct` when persisted | — |
 
-- `elevatorDockagePreview` (`src/farmbench/engine/observe-views-slices.ts:334`, risk block at
-  `:369-379`) calls
-  `mycotoxinRiskIndex(lot.moisturePct, PROVISIONAL_GRAIN_TEMPERATURE_C, lot.wetHoldingHours ?? 0,
-  { donRiskPct: lot.donRiskPct })`. It ignores the lot's persisted `grainTemperatureC` /
-  `binTemperatureC` and omits the catalog profile and aeration equilibrium.
-- `buildSalesObservationSlices` (`src/farmbench/engine/observe-views.ts:1297-1307`) repeats the
-  same pattern for the observation `mycotoxin` value.
+`src/farmbench/engine/observe-views.ts:1655` and
+`src/farmbench/engine/observe-views-slices.ts:779` build the sales-slice risk with
+`PROVISIONAL_GRAIN_TEMPERATURE_C` (25 °C) and only `{ donRiskPct }` — no catalog
+profile, no recorded bin temperature, no aeration equilibrium. The outlet gate
+(`src/farmbench/engine/drying.ts#effectiveGradeForLot` →
+`ownMycotoxinRiskIndexForCoStorage`) instead uses `lotBinTemperatureC(lot)` (fallback
+20 °C, `src/farmbench/engine/food-safety.ts:341`) and
+`mycotoxinRiskContextForLot(lot)` (catalog profile + aeration equilibrium + DON).
 
-By contrast the live gates use `lotBinTemperatureC(lot)` and `mycotoxinRiskContextForLot(lot)`:
-`markets-tool-sell-spot.ts:591-607`, `logistics.ts:1718-1725`, and
-`effectiveGradeForLot` → `ownMycotoxinRiskIndexForCoStorage` (`drying.ts:1561-1575`).
+## Runtime evidence (runtime-probed)
 
-Consequence for the persona: the pre-sale `inspectionRecommended` / `mycotoxin` number can read
-"not suspected" while the sale actually docks the lot, because (a) a warm bin is scored at a flat
-25 °C rather than its recorded temperature, and (b) the catalog mould multiplier is skipped
-(e.g. barley's coefficient is ≈0.0240 vs the flat 0.02, because its safe-moisture ceiling is 13 %
-and test weight 48 lb — `catalog/data/grain-handling.json`). This is an advisory-preview
-correctness defect, not a settlement exploit: settlement itself is correct (§4).
+`probes/probe-orientation-composition.seed1.out` (seed 1, day 300, winter wheat):
 
-## How to fix
+| Case | Lot state | Sales slice risk | Storage slice risk | Gate grade |
+|---|---|---|---|---|
+| `hotWetDon` | 22% / 30 °C / 24 h / DON 60 | 60 | 85.33 | `sample` |
+| `unrecordedTempBorderline` | 19% / no temp / 48 h | 72 (suspect) | 80 (at 25 °C assumption) | `sample` (20 °C default) |
+| `hotUnrecordedReadoutLag` | 18% / 40 °C / 24 h | **29, suspect=false** | 64, suspect=true | `sample` |
+| `coolDry` | 12% / 15 °C / 0 h | 0 | 0 | `US No. 1` |
 
-In both `elevatorDockagePreview` and `buildSalesObservationSlices`, pass
-`lotBinTemperatureC(lot)` (from `engine/food-safety.ts`) as the temperature and
-`mycotoxinRiskContextForLot(lot)` as the context, matching `sell_spot` / `settle_elevator`. The
-`PROVISIONAL_GRAIN_TEMPERATURE_C` import and the `donRiskPct`-only context object can then be
-removed from these two readouts. See F1 in `findings-and-fixes.md`.
+- **Works:** all four inputs are reachable across the two readouts; the stored
+  `grainTemperatureC` is published by `get_storage_status` with its source label;
+  `donRiskPct` is exposed by the sales slice and `get_inventory`.
+- **Broken:** the sales readout and the storage readout disagree with each other and
+  with the gate. On the 40 °C lot the sales readout says `sampleGradeSuspected: false`
+  (risk 29) while the gate grades the lot `sample` (risk 64). On the unmeasured lot
+  the storage readout assumes 25 °C while the gate assumes 20 °C.
+- **Missing:** the sales readout does not expose `grainTemperatureC`, so an agent
+  watching the sale slice cannot see the temperature driving its own index without a
+  second `get_storage_status` call.
 
-**Intent cited:** `lat.md/crops.md#Yield and harvest`, `lat.md/crop-operations.md#Hauling and
-storage`, `lat.md/tools.md#Observations`, `lat.md/weather.md#Daily weather`.
-**Evidence:** source-verified; no runtime probe.
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: **partially exposed; readout diverges from the gate** (F-04, F-08, F-09)

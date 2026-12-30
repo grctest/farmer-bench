@@ -1,76 +1,81 @@
-# Stage 2 — Pressure
+# 2. Pressure
 
-**Question.** Does `potatoBlightPressure` derive pressure from seeded mild wet days and rotation
+## Scope
+
+Does `potatoBlightPressure` derive pressure from seeded mild wet days and rotation
 memory?
 
-## What works (source-verified)
+## Design intent (source-verified)
 
-- `src/farmbench/engine/crop-quality.ts#potatoBlightPressure` is a bounded 0..1 function:
-  `meanC = (tMinC + tMaxC)/2`, a provisional 10–30 °C envelope ramping 10–15 and 25–30 and flat
-  at 15–25; `moisture = min(1, max(0, precipMm)/4)`; a stage canopy table
-  (`planted 0, emergence 0.2, vegetative 0.65, flowering 1, grain_fill 0.9, mature 0.45, failed 0`);
-  and `rotation = min(0.25, max(0, priorPotatoSeasons) * 0.08)`; result
-  `clamp((0.75 * temperature * moisture + rotation) * canopy[stage], 0, 1)` (`:65-104`).
-- The Agronomy Night pass calls it live for potato stands with **field-local seeded weather** and
-  stage: `src/farmbench/engine/agronomy.ts:1541-1553` passes `localWeather.tMinC/tMaxC/precipMm`,
-  suppresses precipitation under drought, and counts prior potato seasons from
-  `field.fieldHistory`. It persists `fieldCropQuality('potato', blightPressure)` at `:1567-1570`
-  (Night only), and the same pressure multiplies stand quality at `:1756-1758` through
-  `potatoBlightQuality`.
-- Weather is seeded and regime-aware: `lat.md/weather.md#Daily weather` documents
-  `dailyWeather`/`weatherForStateRead` as the governed generator, so the pressure's tMin/tMax and
-  precipitation are reproducible under a fixed seed. `priorPotatoSeasons` comes from the persisted
-  four-season history (`field-history.ts:45`), so rotation memory is live and bounded.
-- The general disease channel is also live for potato: `PEST_PROFILES.potato_late_blight`
-  (`pests.ts:427-441`, base 7.2 °C, upper 29 °C, 320 DD, 10 h leaf-wetness threshold, action 0.15)
-  feeds `diseaseInfectionPressure` / `pestDegreeDayPressure` (`pests.ts:970-1025`) and
-  `pestPressureComponents` in agronomy (`:1650-1678`). The two channels use the same seeded
-  weather, so pressure is not fabricated.
+- `src/farmbench/engine/crop-quality.ts#potatoBlightPressure` (line 87) takes
+  `tMinC`, `tMaxC`, `precipMm`, `stage` and optional `priorPotatoSeasons`.
+  Temperature is a 10–30 °C envelope (1.0 in 15–25 °C), moisture is
+  `min(1, precipMm / 4)`, canopy scales by stage (flowering 1.0, grain fill 0.9,
+  mature 0.45, planted 0), and rotation adds up to `0.25` (0.08 per prior season).
+- The multiplier `potatoBlightQuality(pressure) = clamp(1 - 0.6 * pressure, 0.4, 1)`
+  (line 131) is applied to the daily quality product at `agronomy.ts:1793`
+  (whole-field) and `agronomy.ts:2288-2295` (zoned).
+- `lat.md/weather.md#Daily weather` — the daily record is seeded by `dailyWeather`
+  and feeds `fieldWeather`.
+- `lat.md/precision-agronomy.md#Pest pressure` — pest/disease models combine degree
+  days and leaf wetness; `potato_late_blight` is a real `PEST_PROFILES` entry
+  (`pests.ts:427`) with `potato` as its host.
 
-## Gaps (source-verified)
+## Runtime verification (seed 1)
 
-- **Moisture ignores humidity and leaf wetness.** `moisture = min(1, precipMm/4)` uses a single
-  day's rain only. A mild, foggy, dew-soaked day with no rain reads as `moisture = 0`, so
-  `(0.75 * temperature * moisture + rotation) * canopy` collapses to the rotation sliver even
-  though `src/farmbench/engine/pests.ts#leafWetnessHours`, `#pestWeatherGrowthFactor` and the
-  catalog RH model already publish canopy wetness hours. This is the core crop-specific mismatch
-  for the "wet **canopy**" lens.
-- **Rotation memory is un-calibrated with the interval authority.** `priorPotatoSeasons` is a raw
-  count of potato entries, capped flat at 0.25 by `+0.08` each, with no decay for seasons ago and
-  no use of `ROTATION_INTERVAL_YEARS.potato = 3` or
-  `crop-quality.ts#rotationPathogenPressure`/`#diseaseIntervalInoculum`. It also adds **outside**
-  the temperature×moisture product (`0.75*t*m + rotation`), so an old potato season raises
-  pressure on a cold or dry day. A second, separate rotation bump is applied only at harvest via
-  `solanaceousSuccessorPressure(field.fieldHistory) * 0.5`
-  (`crop-completion-harvest.ts:1106-1119`), so the same history is priced twice, at two different
-  times, through two different helpers.
-- **No incubation/multi-day state.** Pressure is instantaneous per day; there is no tracked
-  infection accumulation for this dedicated blight channel (the general disease channel does
-  accumulate via `stand.infectionPressure`, but that is a separate value).
+`probes/probe-orientation-pressure.seed1.ts` / `.out`:
+
+| Check | Result |
+|---|---|
+| Mild wet days at flowering (pressure ≥ 0.5) | 40 of 365 (56 ≥ 0.2) |
+| Peak day 64 (`tMin 9.4`, `tMax 21.3`, `24.6 mm`) | 0.75 with 0 prior potato seasons |
+| Same day with 3 prior potato seasons | **0.99** (rotation term +0.25, clamped) |
+| Stage canopy (same day) | planted 0 → emergence 0.15 → vegetative 0.4875 → flowering 0.75 → grain fill 0.675 → mature 0.3375 |
+| Whole-field Night persist (2 prior potato seasons, day 64) | `field.cropQuality.blightPressure = 0.8875`, `settledPestProfileId = potato_late_blight` |
+| Zoned default `F-001` Night pass | `zoneBlight` feeds only that tick's `pestQuality`; **no persisted `cropQuality`** (null) |
+
+Note that the persisted whole-field value (0.8875) differs slightly from the pure
+daily value (0.91 with 2 prior seasons) because the Night pass uses the field-local
+weather, not the regional `dailyWeather` point.
+
+## What works
+
+- `potatoBlightPressure` is genuine weather + canopy + rotation memory, reaches
+  0.75–0.99 on seed 1, and is not a constant or a dead helper.
+- Both the whole-field and the zoned agronomy paths call it every Night, and the
+  `potatoBlightQuality` penalty is folded into the stand's daily quality (so a blight
+  year really does reduce yield and grade through `cumulativeQuality`).
+- The persisted `settledPestProfileId` on a whole-field potato stand is
+  `potato_late_blight`.
+
+## What is broken (for an AI agent)
+
+1. **Pressure is never persisted on the zoned path** (`agronomy.ts:2288-2351`):
+   `zoneBlight` is consumed only by `pestQuality` for that single tick. The agent
+   cannot observe the accumulated weather pressure, and the harvest fallback reads
+   `1 - cumulativeQuality` instead (`crop-quality.ts:1011-1013`), which conflates
+   blight with every other quality stress.
+2. **Rotation memory on the zoned path reads `zone.priorCropHistory`**, not
+   `field.fieldHistory` (`agronomy.ts:2294-2296`). Both are kept, but the field-level
+   `fieldHistory` shown by `get_field_status` and the zone history that actually
+   feeds pressure can diverge until the zone records are written.
+3. **The pressure model is purely one-day weather.** There is no multi-day
+   "wet-canopy days" accumulator: a single 24 mm day is capped at moisture 1 and
+   forgotten the next day. The prompt's `mild wet canopy days` lens is therefore a
+   per-day average, not a wet-spell build-up.
 
 ## Fix
 
-- `src/farmbench/engine/crop-quality.ts#potatoBlightPressure`: add optional
-  `leafWetnessHours` and `relativeHumidityPct` inputs and derive `moisture` from a blend of
-  precipitation and wetness hours (e.g. `max(precipMm/4, wetHours / profile.leafWetnessThresholdHours)`),
-  using `PEST_PROFILES.potato_late_blight.leafWetnessThresholdHours` as the single threshold.
-- Add optional `priorPotatoSeasonAges` (years since each potato season) and replace the flat count
-  with `diseaseIntervalInoculum({ history, cropId: 'potato', intervalYears: ROTATION_INTERVAL_YEARS.potato })`;
-  move the rotation term inside the temperature×moisture product so it cannot act on an
-  unsuitable day.
-- `src/farmbench/engine/agronomy.ts:1541-1553`: pass the wetness and humidity already computed for
-  the tick (`cropWeatherStress` returns `leafWetnessHoursValue` at `:1612-1618`) and the bounded
-  history, so the dedicated blight channel and the general disease channel read the same truth.
-- Remove or fold the harvest-time `solanaceousSuccessorPressure` bump in
-  `crop-completion-harvest.ts:1113-1117` into the single persisted pressure to avoid double
-  counting; keep one authority and cite it in lot provenance.
+- In the zoned agronomy branch, write the computed `zoneBlight` back onto the zone
+  or field (`field.cropQuality.blightPressure = max(existing, zoneBlight)`) so the
+  readout and harvest read the same pressure.
+- Prefer `field.fieldHistory` (or a merged field+zone history) for
+  `priorPotatoSeasons` so the rotation term matches the history the agent is shown.
+- If a multi-day wet-canopy build-up is intended, add a persisted rolling exposure
+  (e.g. 5-day leaf-wetness hours) into `potatoBlightPressure` rather than only the
+  current day's precipitation.
 
-## Evidence
+## Status
 
-`crop-quality.ts#potatoBlightPressure :65-104`, `#ROTATION_INTERVAL_YEARS :1680-1696`,
-`#rotationPathogenPressure :1722-1749`, `#diseaseIntervalInoculum :1779-1810` ·
-`agronomy.ts:1541-1570, 1612-1618, 1756-1758` · `pests.ts#leafWetnessHours :878-903`,
-`#pestWeatherGrowthFactor :933-964`, `#diseaseInfectionPressure :970-1003`,
-`PEST_PROFILES.potato_late_blight :427-441` ·
-`crop-completion-harvest.ts:1106-1119` · `lat.md/weather.md#Daily weather` ·
-`lat.md/crops.md#Crop quality and rotation memory`.
+- Evidence class: `source-verified` + `runtime-probed` (seed 1)
+- Outcome: **helper works; persistence broken on the default zoned field**

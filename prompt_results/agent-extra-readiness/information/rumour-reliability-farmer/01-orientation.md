@@ -1,26 +1,78 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-**Question:** do `buildObservation` and the info reads surface rumours, their reliability tags and the enabling brief/event tools?
+**Stage question:** do `buildObservation` and the info reads surface rumours,
+their reliability tags and the enabling brief/event tools?
 
-**Docs:** `lat.md/information-programs.md#Advice and rumours` (rumours are published observations with explicit reliability), `lat.md/tool-catalog.md#Observation and memory` (`get_observation` at order 0, phase `*`), `lat.md/tool-plumbing.md#Information economy`, `lat.md/state-model.md#Core and extensions`.
+## What works
 
-## What works (source-verified)
+- `get_observation` is registered in the available tool surface and its handler
+  appends `rumours: seededBriefingRumours(seed, yearIndex, observedDay, undefined, state.market)`
+  on every read (`src/farmbench/tools/registry/observe.ts:370`; caller chain:
+  `observeToolEntries` → registry → dispatcher → `get_observation`).
+- `get_info_network` is registered (`src/farmbench/tools/registry/observe.ts:1625`)
+  and returns `informationNetworkSnapshot(state)`
+  (`src/farmbench/tools/registry/info-economy.ts:144`), including
+  `catalogue.events` (5 events) and `catalogue.adviceSources` (8 sources).
+- `get_advice` and `attend_event` are registered and callable
+  (`src/farmbench/tools/registry/info-advice.ts`, `info-events.ts`).
 
-- `src/farmbench/tools/registry/observe.ts#observeToolEntries` → `get_observation.invoke` (order 0, phase `*`) spreads `buildObservation(state, …)` and appends `rumours: seededBriefingRumours(seed, yearIndex, observedDay, undefined, state.market)` (lines 338–358). The seed comes from the invoke context (fallback `'farmbench'`), and the run seed is normally `'1'` in fixed mode (`lat.md/public-api.md#Settings` → `settings.ts#resolveSeed` fallback `'1'`).
-- Each returned rumour is a `RumourItem` (`info-network.ts#RumourItem`, lines 189–214) carrying `tag`, `sourceTag`, `confidence`, `reliability`, `calibratedReliability`, `evidenceStrength`, `observedDay`, `claimDay`, `stale`, optional `claim`, and `stateChange: false`. So the reliability tag *is* readable by a tool-calling agent.
-- `src/farmbench/engine/observe.ts#buildObservation` builds an `info` slice whenever `extendedSystems.infoNetwork` exists (lines 4112–4121, 4356). That slice publishes `knowledgeFlags` via `knowledgeFlagReadouts(...)` (line 4153), `eventOffers` via `eventOfferReadouts(...)` (line 4156), the `adviceSources` table (lines 4157–4166), retained `adviceReads` and `pendingAdvice`, and `enablingTool: 'get_advice'` (line 4219). The slice is explicitly labelled `ADVISORY_PROJECTION_BASIS` with `settlementInput: false` (lines 887–892, 2881–2883).
-- The dashboard town board surfaces rumours separately: `src/_elysia/app/src/sessions/observation.ts` lines 3782–3796 call `townBoardRumours(seed, year, day, market)` and copy `knowledgeFlags`/`eventOffers`. `lat.md/web-client.md` line 924 states "Rumour reliability is a published band, never a hidden draw."
+## Runtime probe (seed 1, day 1, morning)
+
+- Available tool surface contains `get_observation`, `get_info_network`,
+  `get_advice`, `attend_event`, `get_events` (all `true`).
+- `get_observation.code = OK`; `data.rumours.length = 7`.
+- First rumour: `{ tag: "price", sourceTag: "neighbour_coffee", confidence: 0.38,
+  reliability: 0.45, calibratedReliability: 0.45, evidenceStrength: 0.8501,
+  observedDay: 1, claimDay: 0, stale: false, stateChange: false }`.
+- `get_observation.data.info` is **absent** on a fresh run.
+- `get_info_network`: `knowledgeFlags: []`, `rumours: 0`,
+  `catalogue.events.length: 5`, `catalogue.adviceSources.length: 8`.
 
 ## What is broken or missing for an AI agent
 
-- **`buildObservation` itself does not include rumours.** The `info` slice contains flags, offers and advice, but no `rumours` key. Rumours exist only in the `get_observation` tool result and the dashboard projection. The model's day prompt uses `src/farmbench/providers/prompt.ts#buildDayPrompt` → `cachedObservation(...)` (lines 523–543), which is `buildObservation`; no `rumour` symbol appears in `prompt.ts` (grep-verified). A text-only agent that never calls `get_observation` therefore never sees the briefing, and the prompt context does not match the tool view the docs describe as "every observation carries seven rumour rows" (prior report headline).
-- **No enabling brief/event tool is advertised beside the rumour rows.** `RumourItem` has no `enablingTool` field; the `info.events` slice does (`enablingTool: 'attend_event'` in `eventOfferReadouts`, `info-network.ts#EventOfferReadout`), but a rumour reader must already know to call `get_observation`/`get_advice`.
-- The `info` slice is gated on the `infoNetwork` seam existing. On a fresh run it is absent until some info tool writes the seam (`info-common.ts#withInfo`), so flags/offers are not in the *first* observation even though they are static catalog data.
+1. **`buildObservation` itself never carries rumours.** The `rumours` array is
+   appended by the `get_observation` handler after `buildObservation` returns
+   (`src/farmbench/tools/registry/observe.ts:370`). Callers of
+   `buildObservation` alone (e.g. provider prompt builders that use the raw
+   observation) see no rumour rows. Confirmed by
+   `src/farmbench/engine/observe.ts:5509` (no `rumours` field in the returned
+   object).
+2. **The `info` slice is gated on prior info-network state.** `infoView` is
+   `undefined` when `state.extendedSystems?.infoNetwork === undefined`
+   (`src/farmbench/engine/observe.ts:5632-5634`, spread at `:6017`). On a fresh
+   farm the agent cannot see `knowledgeFlags`, `eventOffers`, or `adviceSources`
+   in an observation until after it has already called an info tool.
+3. **`get_info_network` publishes a dead counter.** `informationNetworkSnapshot`
+   returns `rumours: info.rumours` (`info-economy.ts:148`), but `info.rumours`
+   is never written anywhere (always 0; declared `number` at
+   `src/farmbench/engine/state/types.ts:234`). The response shows
+   `rumours: 0` beside 7 real briefing rumours.
+4. **Tool descriptions hide the enabling surface.**
+   `get_observation` is described only as "Return the current agent-visible
+   observation" (`observe.ts:317`), `get_info_network`'s description omits
+   knowledge flags/events/rumours (`observe.ts:1633`), and fresh-state
+   `get_info_network` does not include the `flagReduction` /
+   `alreadyAttended` fields — those exist only in
+   `eventOfferReadouts` (`info-network.ts:786`) inside the gated observation
+   `info` slice.
 
-## Fix
+## Fixes
 
-1. Move the rumour array into `buildObservation` (e.g. `rumours: seededBriefingRumours(seed, year, day, undefined, state.market)` alongside the `info` slice at `observe.ts#buildObservation`), and have `get_observation` stop appending it separately. This makes the prompt and the tool view agree and removes the duplicate projection.
-2. Add `enablingTool: 'get_advice' | 'attend_event'` (as appropriate) to the rumour/claim readout so a text-only agent can discover the next action from the row itself.
-3. Seed the `infoNetwork` seam at run creation (or make `eventOfferReadouts` fall back to the published catalog when the seam is absent) so the first observation always lists event offers.
+- Add `rumours: seededBriefingRumours(...)` to `buildObservation` (or to a
+  shared projection called by both), passing `seed` and `state.market`; keep
+  the handler append for compatibility.
+- Build a minimal `eventOffers`/`knowledgeFlags` readout even when
+  `infoNetwork` is absent (`eventOfferReadouts([])`), so day-1 orientation
+  exposes the event calendar and reductions.
+- Remove `rumours` from `informationNetworkSnapshot` or repopulate it with
+  `townBoardRumours(...)` from the tool handler, where `seed`/market are
+  available; do not publish a never-written 0.
+- Extend the `get_observation` and `get_info_network` tool descriptions to name
+  rumours, reliability tags and knowledge flags.
 
-**Evidence labels:** source-verified (file/symbol cited above); the prompt-level absence of `rumour` in `prompt.ts` is grep-verified static evidence, not a runtime probe.
+## Evidence
+
+- `source-verified`: `observe.ts:5509`, `observe.ts:5632`, `observe.ts:6017`,
+  `tools/registry/observe.ts:370`, `tools/registry/observe.ts:1625`,
+  `tools/registry/info-economy.ts:144`, `engine/state/types.ts:234`.
+- `runtime-probed`: P1 in [verification.md](verification.md).

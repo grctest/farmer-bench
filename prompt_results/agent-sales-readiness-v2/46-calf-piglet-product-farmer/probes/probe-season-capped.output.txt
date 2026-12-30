@@ -1,0 +1,6 @@
+11 Night ticks took ms: 7225 clock day 13
+cash delta: -107700
+nav weanedHeadPremium: 31400 -> 26260
+nav livestock: 1248000 -> 1044800
+herds after: [{"id":"H-BEEF","head":5,"weanedHead":6,"healthPct":60.019999999999996,"disease":null},{"id":"H-SWINE","head":9,"weanedHead":10,"healthPct":95.02,"disease":null}]
+gap: full 365-day season NOT run

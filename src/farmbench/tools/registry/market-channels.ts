@@ -1,4 +1,5 @@
 /** Defines direct/CSA sale, contract-appeal and market-standing tools. */
+import { findCropDefinition } from '../../catalog/crops.ts';
 import { errorMessage } from '../../core/errors.ts';
 
 import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
@@ -63,6 +64,7 @@ import {
   bushelOnlyLotBlock,
   hasOpenBuyerContract,
   lotQualityPricingInputs,
+  settledLotPaymentCents,
   settledLotPriceCents,
   UNIT_MISMATCH_CODE,
   wetLotSettlementAdjustment,
@@ -626,8 +628,13 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           stringArgAny(input, 'lotId', 'lot_id') || undefined;
         // Capacity and settlement share the channel's declared unit. A flower
         // crop always resolves to bunches from the flower contract even if a
-        // channel forgot to declare one; legacy channels keep the bu default.
-        const saleUnit = channelSaleUnit(channel, crop);
+        // channel forgot to declare one; otherwise the crop catalog's own sale
+        // unit wins, and legacy channels keep the bu default.
+        const cropSaleUnit =
+          context?.catalog === undefined
+            ? undefined
+            : findCropDefinition(context.catalog.crops, crop)?.base_price.unit;
+        const saleUnit = channelSaleUnit(channel, crop, cropSaleUnit);
         const unitDeclared =
           channel.capacity_unit !== undefined ||
           channel.unit_by_crop?.[crop] !== undefined;
@@ -1345,6 +1352,9 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               reason: settledPricing.refusal.reason,
               payableCents: 0,
               settlementCents: 0,
+              ...(settledPricing.refusal.enablingTool === undefined
+                ? {}
+                : { enablingTool: settledPricing.refusal.enablingTool }),
               ...(settledPricing.disposal === undefined
                 ? {}
                 : { disposal: settledPricing.disposal }),
@@ -1357,7 +1367,30 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           settledPrice * (1 + certificationOutcome.premiumPct / 100),
         );
         const labourMinutes = channel.labour_minutes_per_unit ?? 0;
-        const labourCents = directLabourCostCents(labourMinutes, quantity);
+        // The published labour rate is per standard handling unit (a bushel
+        // equivalent). A pounds/cwt channel unit must be normalised or a
+        // 500 lb pumpkin sale would bill 500 units of packing effort.
+        const lbPerStandardUnit = oilseedLbPerBushel(crop) ?? 56;
+        const labourQuantity =
+          saleUnit === 'lb'
+            ? channelQuantity / lbPerStandardUnit
+            : saleUnit === 'cwt'
+              ? (channelQuantity * 100) / lbPerStandardUnit
+              : saleUnit === 'kg'
+                ? (channelQuantity * 2.2046226218487757) / lbPerStandardUnit
+                : channelQuantity;
+        const labourCents = directLabourCostCents(
+          labourMinutes,
+          labourQuantity,
+        );
+        const directPriceScale = settledPrice > 0 ? price / settledPrice : 1;
+        const totalProceedsOverrideCents = Math.max(
+          1,
+          Math.round(
+            settledLotPaymentCents(settledPricing, quantity, lot.quantity) *
+              directPriceScale,
+          ),
+        );
         if (labourCents > working.finance.cashCents) {
           return {
             state: preAuditState,
@@ -1389,6 +1422,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             // A finished good has no exchange quote; the engine-owned
             // settlement price above is its authoritative reference.
             finishedPrice === undefined ? undefined : price,
+            totalProceedsOverrideCents,
           );
           working = sale.state;
           if (labourCents > 0) {

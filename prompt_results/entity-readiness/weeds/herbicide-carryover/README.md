@@ -1,69 +1,59 @@
-# herbicide carryover — FarmBench individual-entity readiness audit
+# FarmBench entity audit — herbicide carryover
 
-Entity: **`herbicide carryover`** — a per-field soil residue (0..1) stamped by a
-completed herbicide spray, decayed daily by soil organic matter, consumed by a
-planting-time plant-back gate and by two live yield-quality factors.
-
-Prompt: `prompts/plan-prompt/weed-02-herbicide-carryover.md`.
-Report folder: `prompt_results/entity-readiness/weeds/herbicide-carryover/`.
-
-This is a **source-verified** audit of the current working tree. No tests, no
-fixed-seed dispatcher probe, no live model provider and no source/config/doc
-edits were performed. Any prior report in this folder was read only after
-current-source findings were formed and is treated as a historical lead.
-
-## Persona and run record (planned, not probed)
-
-| Knob | Recorded value | Evidence class |
-|---|---|---|
-| Seed | `1` (fixed; chosen, **not probed**) | planned-only |
-| Ruleset / difficulty | `realism_v1` resolved by `resolveRunConfig`, canonical difficulty | source-verified (`src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | Canonical `createRun`: one 40-acre leased field `F-001` with two opening zones, 10-machine starting fleet, opening cash `STARTING_CASH_CENTS`, no carryover (`DEFAULT_HERBICIDE_CARRYOVER = 0`) | source-verified (`src/farmbench/engine/scenario.ts#buildStartingState` at line 540, `#baseField.acres = 40` at line 710; `src/farmbench/engine/application-constraints.ts#DEFAULT_HERBICIDE_CARRYOVER`) |
-| Horizon | 365 days / 1,460 ticks, four phases per day; `advancePhase` rolls `yearIndex` at day 365 without resetting field state | source-verified (`src/farmbench/engine/clock.ts#advancePhase` lines 100–130; `src/farmbench/engine/agronomy.ts#AGRONOMY_TICKS_PER_DAY = 4`) |
-| Probe authorization | None. The optional fixed-seed public-dispatcher probe was skipped; **runtime behaviour was not re-probed** | operator constraint |
+Audit of the single **herbicide carryover** entity (a 0–1 soil residue that decays daily by organic matter) against the public-tool agent loop for `prompts/plan-prompt/weed-02-herbicide-carryover.md`. Re-derived from current source on 2026-12-29.
 
 ## Overall verdict
 
-**Overall: Partially functional.**
+**Partially functional** (source-verified; runtime not re-probed).
 
-| Result | Verdict | Basis |
-|---|---|---|
-| Technical support | **Partially functional** — every static gate (exposure, availability, handler, engine mutation, Night/agronomy caller, state bounds, observation, ledger posting, invariant, year persistence) is source-verified as live; the `Executed` and `Repeatable` gates cannot be closed without a dispatcher probe | `source-verified`; no `runtime-probed` claim anywhere in this report |
-| Economic viability | **Not verifiable** — carryover is a live settlement input (planting fitness and soil-memory yield factor) and weed/chemical passes post real ledger charges, but no fixed-seed 365-day persona run was executed and the declared carryover counterfactual is not in the published committed artifact | static evidence only; `committed-artifact` / `historical` where cited |
+- **Technical support — Partial.** The residue is persisted engine state (`FieldState.herbicideCarryover`, 0–1), `decayHerbicideCarryover` has a live tick caller in `agronomy.ts` that writes the decayed value every tick, the planting-time plant-back gate is live (`plant_field` → `PLANT_BACK_RESIDUE` via `carryoverPlantBackMet`), the mechanical/chemical ladder economics are live and charge the published per-acre cost through a real work order (`weedCompletionCharges` → `settleAgronomyCharges`), and `buildObservation` / `get_field_status` publish the residue, band, engine plant-back days and days-to-safe. However, the only writer runs in the whole-field completion that the zoned path skips, so the canonical two-zone opening never accumulates residue; the writer is also product-blind (insecticide/fungicide increment carryover), and the plant-back clock is derived from the latest completed spray of any product rather than the latest herbicide or the persisted plant-back stamp.
+- **Economics — source-derived only; not runtime-probed.** The residue is economically consequential at settlement: it feeds `soilMemoryYieldFactor` (up to 10 %) in the daily quality product and `plantingFitness` (up to 15 %) at planting, in addition to the hard plant-back gate. No fixed-seed 365-day dispatcher run was executed (no operator authorization for a probe), so terminal cash, yield and entity profitability are **not** established.
 
-No stage is called **Fully functional**: under the prompt's strict rule a stage
-needs the execution and repeatability gates, which a source-only audit cannot
-close. This is a deliberate correction to the prior report in this folder, which
-marked stages 1–7 "fully functional" on static evidence alone.
+## Audit configuration (fixed for every claim in this report)
 
-## Stage index (section 3)
+| Item | Value |
+| --- | --- |
+| Seed | `herbicide-carryover-audit-2026` |
+| Ruleset | `realism_v1` (the only shipped ruleset) |
+| Opening scenario | `buildStartingState(catalog)` — `F-001` (`home_place_40`, 40 ac, 2 opening strip zones, gridRef), opening cash 10,000,000 ¢, operating line 5,000,000 ¢, starting fleet with tractors but no weeder, hoe or sprayer |
+| Horizon | 365 crop days / 1,460 ticks, four phases per day (morning, afternoon, evening, night) |
+| Persona | An AI agent managing `F-001` for one full season through the public dispatcher: read state → scout → choose tool → pay → verify persistence → repeat across the year boundary |
 
-| # | Stage | Result | Document |
-|---|---|---|---|
-| 1 | Identity and state | Partially functional (static gates pass) | [stage-1-identity-and-state.md](stage-1-identity-and-state.md) |
-| 2 | Dynamics and live callers | Partially functional (static gates pass) | [stage-2-dynamics-and-live-callers.md](stage-2-dynamics-and-live-callers.md) |
-| 3 | Advisory separation | Partially functional (static gates pass; advisory gap open) | [stage-3-advisory-separation.md](stage-3-advisory-separation.md) |
-| 4 | Control decision and economics | Partially functional (static gates pass; economics mismatch open) | [stage-4-control-decision-and-economics.md](stage-4-control-decision-and-economics.md) |
-| 5 | Cross-season persistence | Partially functional (static gates pass) | [stage-5-cross-season-persistence.md](stage-5-cross-season-persistence.md) |
-| 6 | Observation and alerts | Partially functional (static gates pass; disclosure gaps open) | [stage-6-observation-and-alerts.md](stage-6-observation-and-alerts.md) |
-| 7 | Failure modes and recovery | Partially functional (static gates pass; destructive mechanical path open) | [stage-7-failure-modes-and-recovery.md](stage-7-failure-modes-and-recovery.md) |
-| 8 | Profit, invariants and repeatability | Not verifiable (economics); invariants source-verified | [stage-8-profit-invariants-and-repeatability.md](stage-8-profit-invariants-and-repeatability.md) |
+## Evidence classes used
 
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+| Class | Meaning |
+| --- | --- |
+| **source-verified** | Read directly from current `src/`/`lat.md/` in this session (file/symbol cited). |
+| **committed-artifact** | A committed test or fixture asserting the behaviour (not re-executed here). |
+| **runtime-probed** | Observed by executing a fixed-seed dispatcher run. **None** in this report. |
+| **historical** | Prior report text; used only to locate IDs/probes, never to establish current status. |
 
-## Entity anchors (source-verified)
+No `bun test`, full check chain or live model provider was run.
 
-- `src/farmbench/engine/soil.ts#decayHerbicideCarryover` (line 1338):
-  `daily = min(0.5, 0.02 + organicMatterPct × 0.006)`,
-  `current × (1 − daily)^days` — matches the prompt formula byte-for-byte.
-- `src/farmbench/engine/agronomy.ts` lines 1493–1497 (live writer, `days = 1/4`
-  per tick) and lines 1834–1843 (`#soilMemoryYieldFactor` consumer).
-- `src/farmbench/engine/application-constraints.ts#carryoverPlantBackMet` (line
-  438), `#carryoverPlantBackDays` (line 427), `#CARRYOVER_PLANT_BACK_DAYS_PER_UNIT = 30`.
-- `src/farmbench/tools/registry/field-work.ts` lines 320–360: live planning
-  gate returning `PLANT_BACK_RESIDUE` with `requiredDays`/`elapsedDays`.
-- `src/farmbench/engine/crop-completion.ts` line 856: plant-fitness penalty
-  `1 − 0.15 × carryover` at planting settlement.
-- `src/farmbench/engine/state/invariants.ts#assertFieldChemicalState` (line 701)
-  bounds carryover to finite 0..1 and is called from `#assertStateInvariants`,
-  itself called by `src/farmbench/engine/tick.ts#runTick` line 117.
+## Report map
+
+| File | Contents |
+| --- | --- |
+| [stage-1-identity-and-state.md](stage-1-identity-and-state.md) | Entity identity, engine-derived state, bounds and exposure |
+| [stage-2-dynamics-and-live-callers.md](stage-2-dynamics-and-live-callers.md) | `decayHerbicideCarryover` formula and live caller |
+| [stage-3-advisory-separation.md](stage-3-advisory-separation.md) | Plant-back gate boundary and missing advisories |
+| [stage-4-control-decision-and-economics.md](stage-4-control-decision-and-economics.md) | Ladder decision, work order and published cost |
+| [stage-5-cross-season-persistence.md](stage-5-cross-season-persistence.md) | Persistence across tick, phase and year boundary |
+| [stage-6-observation-and-alerts.md](stage-6-observation-and-alerts.md) | Observation, status, scouting and alert thresholds |
+| [stage-7-failure-modes-and-recovery.md](stage-7-failure-modes-and-recovery.md) | Rejection codes, non-destructive paths, recovery |
+| [stage-8-profit-invariants-and-repeatability.md](stage-8-profit-invariants-and-repeatability.md) | Profit reconciliation, invariants, repeatability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fix and regression scenarios |
+| [verification.md](verification.md) | Method, source anchors and explicit non-claims |
+
+## Findings at a glance
+
+| ID | Severity | Title |
+| --- | --- | --- |
+| [HC-01](findings-and-fixes.md) | High | Zoned spray completion never writes `herbicideCarryover` (entity dead on the canonical opening) |
+| [HC-02](findings-and-fixes.md) | High | Any labelled spray (insecticide/fungicide included) writes herbicide carryover |
+| [HC-03](findings-and-fixes.md) | Medium | Plant-back clock uses the latest spray of any product and ignores persisted plant-back stamps |
+| [HC-04](findings-and-fixes.md) | Medium | `scout_field` omits carryover and the carryover alert's `get_crop_guide` target does not price it |
+| [HC-05](findings-and-fixes.md) | Low | No insufficient-cash gate for weeding-pass charges (post-completion debit only) |
+| [HC-06](findings-and-fixes.md) | Low | `weedLadder` catalog override seam is unreachable (`weedLadderSource` is always `constants`) |
+| [HC-07](findings-and-fixes.md) | Low | Mechanical weed rejections omit `enablingTool` |
+

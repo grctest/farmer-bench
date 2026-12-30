@@ -1,0 +1,25 @@
+{
+  "allowed": false,
+  "reason": "gates failed: V1,V2,V3,V4,V5,V6,V8,V9,V13,V10,V11",
+  "evidenceComplete": false,
+  "publishable": false,
+  "failing": [
+    "V1",
+    "V2",
+    "V3",
+    "V4",
+    "V5",
+    "V6",
+    "V8",
+    "V9",
+    "V13",
+    "V10",
+    "V11"
+  ],
+  "v7": {
+    "id": "V7",
+    "name": "Dominance",
+    "pass": true,
+    "evidence": "strategies=23; seeds=4; obviousRiskFreeDominant=false; recomputed=match"
+  }
+}

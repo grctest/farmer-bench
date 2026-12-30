@@ -1,0 +1,14 @@
+{
+  "seed": "1",
+  "workWindowGate": {
+    "code": "SMOKE_RESTRICTED",
+    "enablingTool": "manage_work_windows",
+    "day": 2,
+    "restartDelayHours": 4
+  },
+  "orderAfterNightTick": {
+    "status": "active",
+    "operatorId": "W-owner",
+    "pausedReason": null
+  }
+}

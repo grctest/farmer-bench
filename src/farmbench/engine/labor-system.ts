@@ -216,13 +216,26 @@ export function beeChoreWorkerAvailable(
   state: FarmState,
   chore: BeeChore,
 ): boolean {
+  return availableApiaryCrew(state, chore) > 0;
+}
+
+/**
+ * Number of apiary hands available for a chore: one for an owner-only farm
+ * (when the owner is rested), otherwise the employed workers who can work the
+ * chore's hours. Purpose: apiary extraction throughput must scale with the
+ * real crew, not a fixed farm default.
+ */
+export function availableApiaryCrew(
+  state: FarmState,
+  chore: BeeChore = 'harvest',
+): number {
   const hours = BEE_CHORE_HOURS[chore];
   const workers = state.labour?.workers ?? [];
   if (workers.length === 0) {
     // Owner-only farm: mirror repair_machine and gate on persisted wellbeing.
-    return (state.extendedSystems?.wellbeing?.fatigue ?? 0) < 90;
+    return (state.extendedSystems?.wellbeing?.fatigue ?? 0) < 90 ? 1 : 0;
   }
-  return workers.some((worker) => workerAvailable(worker, hours));
+  return workers.filter((worker) => workerAvailable(worker, hours)).length;
 }
 
 /** Returns the worker's provisional stress input for job satisfaction. */
@@ -568,7 +581,7 @@ function runNightDomainPasses(
   next = advanceForageNight(next, clock, seed);
   next = advanceHatcheryNight(next, clock, seed);
   next = advanceLayerProgramNight(next, clock);
-  next = advancePredationNight(next, seed);
+  next = advancePredationNight(next, seed, clock);
   next = advanceWorkWindowNight(next, clock, seed, {
     activeEvents: next.events,
     completedTick: clock.ticks,
@@ -856,10 +869,17 @@ export function createLaborSystem(
               climate: state.climate,
               yearIndex: clock.yearIndex,
               day: clock.day,
+              events: state.events,
+              tick: clock.ticks,
             })
           : undefined;
         const heatFactor =
-          nightWeather === undefined ? 1 : heatInjuryFactor(nightWeather.tMaxC);
+          nightWeather === undefined
+            ? 1
+            : heatInjuryFactor(
+                nightWeather.tMaxC,
+                nightWeather.relativeHumidityPct,
+              );
         const rolledInjury =
           isNight && injury === undefined && illness === undefined
             ? rollInjury(

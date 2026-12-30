@@ -1,73 +1,66 @@
-# Stage 7 — No-mint invariant: cash vs receivables vs inventory vs NAV
+# 07 — No-mint invariant
 
-## Stage map
+**Stage question:** compare cash, receivables, inventory and NAV; is there any
+transition where cash appears without a matching asset leaving?
 
-The question is whether any spot-sale transition creates cash (or a receivable, or NAV) without a
-matching asset leaving the farm or an income leg being recorded. The check is per transition, not
-per tool description.
+## Evidence class
 
-Relevant `lat.md` design docs:
+- Source: `source-verified`
+- Runtime: `runtime-probed` (`run/probe-anti-mint-loop.ts`, `--seed 1`)
 
-- `lat.md/finance.md` → Ledger ("a posting that does not balance is rejected outright").
-- `lat.md/invariants.md` → Invariant hub.
-- `lat.md/provenance-integrity.md` → Canonical hashing.
-- `lat.md/design-decisions.md` → Immutable state.
-- `lat.md/scoring.md` → NAV and outcomes.
+## The invariant, as exercised
 
-## Transition table (spot and adjacent sale paths)
+Seed-1 clean sale of 2,500 bu of a 10,000 bu corn lot at a 460 c/bu engine
+quote, 15.5% moisture, booked at 460,000 c / lot value 4,600,000 c:
 
-| Transition | Ledger legs | Asset movement | NAV effect | Mint? |
-| --- | --- | --- | --- | --- |
-| `sellSpotLot` cash sale (`markets.ts`:1053–1093) | debit `cash` revenue; debit `storage` drying fee; credit `crop_sales` gross | inventory −quantity (pro-rata book value), `consumeInventoryQuantity` | cash + revenue; inventory −book; profit = revenue − book | No — income leg matches cash; inventory leaves |
-| Tool friction (`sell_spot`:799–825) | debit `marketing`; credit `cash` | none | cash −friction | No — cash decreases |
-| Queue idle (`sell_spot`:826–856) | debit `marketing`; credit `cash` | none | cash −queue | No |
-| `sellLivestockProduct` (`registry-livestock-sales.ts`:1487–1497) | debit `cash`/`receivables` proceeds; credit `inventory`/`livestock` book; debit `losses` if short; credit `livestock_sales` margin | product lot and/or live head −value | cash + proceeds; assets −book | No — `livestockSaleBookValueEntries` asserts debits = credits (`livestock-value.ts`:431–443) |
-| Deferred sale to receivables (`sellSpotLot` with `settlementAccount: 'receivables'`) | debit `receivables`; credit `crop_sales` | inventory leaves | receivables +revenue | No — claim, not cash; later collection debits cash / credits receivables |
-| Night limit fill (`market-system.ts`:1785–1811) | same as spot sale | inventory leaves | same | No |
-| Dry run (`tools/dry-run.ts#invokeDryRun`) | none (clone) | none | none | No |
-| Buyer standing (`buyer-standing.ts#recordBuyerSale` → `reputation.ts#recordSaleReputation`) | none | none | no NAV bucket for reputation directly | No cash |
+| Quantity | Before | After | Delta |
+|---|---|---|---|
+| cash (`finance.cashCents`) | 10,000,000 | 11,131,898 | **+1,131,898** |
+| corn lot quantity | 10,000 bu | 7,500 bu | **−2,500 bu** |
+| inventory book value (corn) | 4,600,000 c | 3,450,000 c | **−1,150,000 c** |
+| NAV total (`computeNav(state).total`) | 26,736,976 | 26,718,874 | **−18,102 c** |
 
-`src/farmbench/engine/scoring.ts#collectRawSums` prices inventory from the physical lots
-(`state.inventory.reduce(... lot.valueCents)`, scoring.ts:771–779), not from the ledger `inventory`
-account, so a sale cannot be double-counted as both cash and inventory. `postLedgerEntry` refuses an
-unbalanced posting (`ledger.ts`:150–190), and the invariant hub requires ledger cash to equal
-`finance.cashCents` (`lat.md/invariants.md`, `assertStateInvariants`).
+Where `cashDelta` comes from (`ENGINE_QUOTE_SALE`):
 
-## What works
+- `grossRevenueCents = round(paidQuantity × effectivePrice) = 1,142,238`
+  (`paidQuantity = 2483.125` after 0.675% scale shrink; `effectivePrice = 460`)
+- `revenueCents = gross − dryingFeeCents = 1,142,238 − 7,500 = 1,134,738`
+- `frictionCents = 2,840` (20 bps fee 2,269 + 5 bps slippage 571 + spread 0)
+- `netRevenueCents = revenue − friction = 1,131,898`
+- **`cashDelta = 1,131,898`**, exactly `netRevenueCents`
 
-- Every cash increase I traced is paired with an inventory/livestock reduction and an income or
-  receivable leg; there is no transition that only adds cash.
-- Sale quantities are capped by the lot, pro-rated by `consumeInventoryQuantity`
-  (storage-logistics.ts:873–917, whose own comment: "uncapped caller quantities mint cash from
-  nothing").
-- Settlement is idempotent at the dispatcher (content-addressed key, dispatcher.ts:921–924,
-  :1039–1069), so a replayed sale cannot post twice.
+The −18,102 c NAV delta reconciles exactly:
+`cashDelta − bookValueLeaving = 1,131,898 − 1,150,000 = −18,102`. The crop
+sale also posted a credit to `crop_sales` for the gross sale and the cash debit
+inside the same balanced ledger entry (`sellSpotLot`,
+`src/farmbench/engine/markets.ts:1080-1120`); `recordBuyerSale` moves only
+standing, not cash. There is no receivable leg on a spot sale
+(`settlementAccount: 'cash'`); the `receivables` account is only used by
+deferred-pay contracts, which are out of scope.
 
-## Residual risks (not observed mints)
+Other anti-mint guards observed on the same path:
 
-1. **F4** — `sellSpotLot` accepts `priceIsStateDerived` from its caller. Today all live callers derive
-   the price, but the invariant is enforced by discipline, not by state.
-2. **Certification and advice premiums** add cash above the raw quote with no asset leaving; they are
-   engine-bounded incentive stages (≤ published certification rate, ≤ 100 bps advice), not caller
-   assertions, so they are not a mint, but they are the only positive cash legs without a
-   corresponding asset movement.
-3. **F1** shows the opposite failure (cash destroyed by double-charged friction), which the invariant
-   does not catch because it only checks balance, not economic reasonableness.
-4. **F16** is a latent unit-mismatch hazard: the spot path never compares the lot's booked unit with the
-   quote unit, so a mismatched lot could be paid a per-ton quote as if it were per-kilogram. The
-   fail-closed helper `marketPriceForLot` exists but is only wired into the flower path.
+- Caller price aliases are rejected (`CALLER_PRICING_IGNORED`) before any
+  ledger write.
+- `sellSpotLot` clamps a non-state-derived caller price to the canonical quote
+  (`SELL_SPOT_LOT_CLAMP`: 9,999 → 460 c/bu, revenue 46,000 not 999,900).
+- `settledLotPriceCents` clamps payable to
+  `min(lot book, gradeAdjustedMarketPriceCents)` and refuses unpriced crops, so a
+  higher caller/standing assertion can never exceed the engine quote.
+- Quantity is checked against `lot.quantity − cropShareReserved −
+  haulReserved`; a sale beyond available inventory raises rather than paying.
 
-## Fixes
+## What is broken
 
-- Add a settlement witness to `sellSpotLot`: persist
-  `{ quoteCentsPerUnit, settledCentsPerUnit, stages, inventoryValueRemovedCents }` on the posting memo
-  or a once-keyed record, and assert `settled ≤ quote × (1 + publishedPremiumCap)`.
-- Add a property check (executable, not prose): for every sale, `cashDelta + inventoryValueDelta −
-  incomeLeg == 0` and `friction + queue ≤ revenue` unless the sale is explicitly loss-making.
-- Make `priceIsStateDerived` unconstructible from tool arguments (provenance enum computed inside the
-  engine).
+No mint path was found on the spot-sale lens. The only caveat is the accepted
+caller aliases (F-03): `unitPriceCents`, `priceCentsPerKg` etc. return `OK`,
+but the paid price is still the 460 c/bu engine quote and the cash delta is
+identical to the clean sale, so they are not a mint — just an incomplete
+rejection contract.
 
-## Stage verdict
+## Bottom line
 
-**Pass.** No cash-mint transition was found in the spot or livestock-product sale paths. The rule is
-sound but relies on a caller-asserted boolean.
+The no-mint invariant holds for the spot-sale path on seed 1: cash only rises
+when a matching bushel quantity leaves inventory, and the amount is exactly the
+engine quote × paid quantity minus drying and friction.
+

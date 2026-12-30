@@ -1,54 +1,37 @@
 # Stage 8 — Beneficial and wildlife interaction
 
-**Result: partially functional.** Evidence class: **source-verified**.
+## Scope
+
+Verify `beneficialSuppression` / `cropRelevantBeneficialSuppression` and `wildlifeFieldFactor` reach the same pressure, and that `beneficialFieldFactor` is advisory, not settlement.
+
+## Trace
+
+| Element | Source | Detail |
+|---|---|---|
+| Beneficial profiles | `beneficials.ts:19-45` | targets are `soybean_aphid`, `corn_rootworm`, `two_spotted_spider_mite` — **no profile targets `gray_leaf_spot`** |
+| Live settlement suppression | `beneficials.ts:464-487` `cropRelevantBeneficialSuppression`; consumed by `agronomy.ts:1755-1772, 2270-2273` via `fieldPestSuppression` with the pressured profile ids from `pestProfileIdsForPressure` | live; returns 1 when no active release targets a pressured guild |
+| Live wildlife | `wildlife.ts:595-625` `wildlifeFieldFactor` → `agronomy.ts:1777, 2275` → `fieldPestQuality` `withWildlife` | live; 1 without the opt-in seam |
+| Scouting helper | `field-work.ts:799-804` calls `beneficialFieldFactor(field, clock, profile.id)` for the advisory quality read | advisory only |
+| Tool | `release_beneficials` (field_work, M/A/E, order 24.6) → `releaseBeneficials` → `beneficialTargetsCrop` gate | reachable but cannot target gray leaf spot |
+
+## Gaps
+
+- **GLS-08 (Medium)** — Gray leaf spot has no biological-control option. `BENEFICIAL_PROFILES` contains only insect targets, so `cropRelevantBeneficialSuppression` and `beneficialSuppression` return exactly 1 for `gray_leaf_spot`. The observation/alert path can only ever name `spray_field`. That is a real coverage gap for the "beneficial release" enabling path the prompt asks about, though it does not corrupt state.
+- **GLS-08 (secondary)** — the scouting read uses `beneficialFieldFactor(field, clock, profile.id)`. When the selected profile is `gray_leaf_spot` (a disease), an active release targeting `corn_rootworm` is ignored (returns 1), while settlement's `cropRelevantBeneficialSuppression` iterates every pressured guild and would credit that release. Scouting and settlement disagree about the same beneficial factor.
+- `wildlifeFieldFactor` is neutral (exactly 1) unless the opt-in wildlife seam exists; it is a generic quality multiplier, not a gray leaf spot interaction. Correctly live but not disease-specific.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Pass |
-|---|---|---|---|
-| Exposed | `beneficials.ts#beneficialSuppression` (356-379), `#cropRelevantBeneficialSuppression` (331-353), `#beneficialFieldFactor` (279-299); `wildlife.ts#wildlifeFieldFactor` (504+); `release_beneficials` tool (`field-work.ts:1724`), `scout_wildlife`/`install_wildlife_control`/`get_wildlife_status` (`tools/registry/wildlife.ts:31,134,183`). | source-verified | yes |
-| Reachable | A paid `release_beneficials` call requires a crop with a targeted guild (`beneficialTargetsCrop`, `beneficials.ts:315-322`); for corn, only insect-targeting profiles pass. | source-verified | yes |
-| Executed | Live settlement path `agronomy.ts#fieldPestSuppression:844-859` → `cropRelevantBeneficialSuppression` with active pest ids (`:1715-1741`); `wildlifeFieldFactor` applied at `:1742`. Advisory `beneficialFieldFactor` used only by `scout_field` (`field-work.ts:790`). | source-verified | yes |
-| Effective | For GLS: `BENEFICIAL_PROFILES` targets `soybean_aphid`, `corn_rootworm`, `two_spotted_spider_mite` only (`beneficials.ts:21-54`); `beneficialSuppression(field,'gray_leaf_spot',...)` returns **1**, so no beneficial suppresses this disease. `wildlifeFieldFactor` is an independent vertebrate damage factor, not GLS pressure. | source-verified | **no (for GLS specifically)** |
-| Observable/recoverable | `activeBeneficialReleaseView` discloses id/targets/days/suppression (`beneficials.ts:246-275`); `get_wildlife_status` exposes `fieldDamageFactor` (`tools/registry/wildlife.ts:219`). | source-verified | yes |
-| Settled/durable | Active releases are capped at 6/field and winter-killed (`isActiveBeneficialRelease:75-84`), releasing a second season cleanly; `MIN_SUPPRESSION=0.4` floors suppression (`beneficials.ts:63`). | source-verified | yes |
-| Repeatable/economical | Both helpers return exactly 1 with no active seam, keeping non-release runs bit-identical. | source-verified | yes |
+| Gate | Verdict |
+|---|---|
+| `cropRelevantBeneficialSuppression` live at settlement | pass |
+| `beneficialSuppression` live at settlement | pass |
+| `wildlifeFieldFactor` live at settlement | pass (opt-in neutral) |
+| `beneficialFieldFactor` advisory in scouting | pass |
+| Beneficial can suppress gray leaf spot | **fail** — no target profile |
+| Scouting/settlement suppression agree | **fail** for a non-disease release on a disease-selected profile |
 
-## Complete trace
+## Status
 
-- **Public tool / action / schema:** `release_beneficials` (field_work) and the
-  wildlife trio; all single registrations, phase-gated, with schemas listing
-  `beneficialId`, `fieldId`, species/control ids.
-- **Registration / availability predicate:** `fieldWorkToolEntries` /
-  `wildlifeToolEntries`; `availableToolsForState` applies only phase/domain
-  gates; no hidden GLS-specific state.
-- **Handler / engine mutation:** `releaseBeneficials` charges the ledger,
-  decrements an optional input lot and stores a capped field record
-  (`beneficials.ts#releaseBeneficials`); `installWildlifeControl` charges and
-  stores a control; `beneficialTargetCrop` refuses incompatible releases before
-  any write.
-- **Scheduler / Night caller:** suppression is read on the agronomy tick, not a
-  scheduled action; `beneficialExpiryAlerts` publishes expiry
-  (`observe-views.ts:5051`).
-- **Persisted state / invariants:** `field.beneficials[]`,
-  `field.wildlife`; bounds checked under the optional seams.
-- **Observation / alert:** `get_field_status` / `get_wildlife_status` expose the
-  factors and enabling tools; the GLS threshold alert names `spray_field`, not
-  a beneficial release, which is honest given no disease-targeting agent.
-- **Ledger / NAV settlement:** beneficial purchase posts real cash; suppression
-  reduces `fieldPestQuality`'s loss only for targeted guilds — inert for GLS.
-- **Exact source symbols:** `src/farmbench/engine/beneficials.ts#cropRelevantBeneficialSuppression`,
-  `#beneficialSuppression`, `#beneficialFieldFactor`,
-  `src/farmbench/engine/wildlife.ts#wildlifeFieldFactor`,
-  `src/farmbench/engine/agronomy.ts#fieldPestSuppression`.
-- **Evidence class:** source-verified.
-
-## Findings
-
-GLS-06 (Low): the documented "release a beneficial" alternative cannot suppress
-gray leaf spot because no beneficial profile targets a disease. The live path is
-correctly wired for insects; for this entity the only effective treatment is a
-fungicide spray. Fix/scope decision in
-[findings-and-fixes.md](findings-and-fixes.md). `beneficialFieldFactor` is
-correctly advisory-only (`field-work.ts:790` scouting read), not a settlement
-authority — this matches the prompt's requirement.
+- Evidence class: `source-verified` only; runtime not probed.
+- Outcome: **Partially functional** — the two suppression paths are live but inert for this entity and the scouting read can disagree with settlement.

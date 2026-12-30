@@ -1,0 +1,32 @@
+{
+ "default": {
+  "crew": 2,
+  "machines": 1,
+  "trucks": 1
+ },
+ "derivedFromState": {
+  "crew": 1,
+  "machines": 10,
+  "trucks": 1
+ },
+ "withHugeBase": {
+  "crew": 1,
+  "machines": 10,
+  "trucks": 1
+ },
+ "emptyFleetWithBase": {
+  "crew": 1,
+  "machines": 4,
+  "trucks": 0
+ },
+ "phaseCapacityMorning": {
+  "phase": "morning",
+  "windowHours": 6,
+  "daylightHours": 10.994831302411985,
+  "fieldHours": 5.497415651205992,
+  "overtimeHours": 0,
+  "crewHours": 6,
+  "machineHours": 60,
+  "truckHours": 6
+ }
+}

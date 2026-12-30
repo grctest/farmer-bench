@@ -1,61 +1,98 @@
-# Verification — controlled drainage outlet (infrastructure asset entity)
+# Verification
 
-## What was verified
+Source-first re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No runtime probe was run; `bun test`, the full check chain and a live model provider were not invoked. Audit configuration for any future probe: seed `scenario-farm-year`, ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365 days.
 
-Every material claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/` and the prescribed docs), **committed-artifact** (a checked-in schema/constant/catalog row), **runtime-probed** (an executed run), or **historical** (an earlier audit or changelog statement). Labels appear beside each trace row in the five stage documents.
+## Evidence classes actually used
 
-This is a **source-only** audit: no `bun test`, no full check chain and no live model provider were run. The fixed-seed public-dispatcher probe was **skipped** by operator instruction, so runtime behavior was **not re-probed** and no runtime success is claimed anywhere. Source-derived arithmetic proves two defects and one divergence, but cannot prove a dispatcher path succeeds or that a controlled outlet is economically worthwhile.
-
-## Recorded persona parameters (not executed)
-
-| Parameter | Value | Notes |
+| Class | Used | Notes |
 |---|---|---|
-| Fixed seed | `cdo-audit-20261218` | Chosen for this audit; recorded only, never dispatched. |
-| Ruleset | `standard` difficulty, `SPATIAL_DEFAULTS` = 1 m cells, zones and grid enabled | `src/farmbench/engine/run-config.ts#SPATIAL_DEFAULTS:82-86`, `#difficulty` default at `:207`. |
-| Opening scenario | Tile installed via `install_tile` on a non-frozen field; managed crop stand; controlled outlet set before a wet night; free-outlet and tile-free arms as static counterfactuals | No opening state was materialized or run. |
-| Horizon | One 365-day / 1,460-tick crop year plus one year boundary | Used only for durability reasoning (`CD-YEAR-SETDAY`). |
+| `source-verified` | yes | All gates, traces and arithmetic in this report |
+| `runtime-probed` | no | No dispatcher probe authorized |
+| `committed-artifact` | yes (context only) | Prior report and `lat.md` anchors resolved, not treated as proof of today's behaviour |
+| `historical` | yes (cross-checked) | F-D1 confirmed resolved in current source; F-D2 still open |
 
-## Source and corpus inspected
+## Source symbol anchors
 
-Prescribed design corpus (non-test Markdown directly under `lat.md/`, plus root docs), read source-first before any prior report: `land-water.md` (Drainage, Water operations, Water rights, Farm utilities), `crops.md` (#Soil, #Yield and harvest), `spatial-internals.md` (cell kernels, grid IO), the implementation-map docs `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, plus `README.md` and `CHANGELOG.md`. `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` and `deferred/` were not used to establish current status.
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/` | Class |
+|---|---|---|---|---|---|
+| `src/farmbench/engine/water-operations.ts#setDrainageOutlet` | yes | yes | yes | 3 | source-verified |
+| `src/farmbench/engine/water-operations.ts#setDrainageBlocked` | yes | yes | yes | 3 | source-verified |
+| `src/farmbench/engine/water-operations.ts#controlledDrainageRetention` | yes | yes | yes | 10 | source-verified |
+| `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` | yes | yes | yes | 24 | source-verified |
+| `src/farmbench/engine/tile-drainage.ts#outletControlFactor` | yes | yes | no (module-private, one caller) | 2 | source-verified |
+| `src/farmbench/engine/tile-drainage.ts#drainageTrafficabilityGain` | yes | yes | yes | 4 | source-verified |
+| `src/farmbench/engine/tile-drainage.ts#tileReopensField` | yes | yes | yes | 3 | source-verified |
+| `src/farmbench/engine/tile-drainage.ts#drainageNightEffects` | yes | yes | yes | 4 | source-verified |
+| `src/farmbench/engine/soil.ts#updateSoilWithFlux` | yes | yes | yes | 5 | source-verified |
+| `src/farmbench/engine/soil.ts#soilTrafficabilityReason` | yes | yes | yes | 20 | source-verified |
+| `src/farmbench/engine/work-windows.ts#workWindowGate` | yes | yes | yes | 12 | source-verified |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | 45 | source-verified |
+| `src/farmbench/engine/infrastructure-service.ts#fieldInfrastructureServiceFactor` | yes | yes | yes | 2 | source-verified |
+| `src/farmbench/engine/infrastructure-service.ts#drainageAssetServiceFactor` | yes | yes | yes | 4 | source-verified |
+| `src/farmbench/engine/calibrated-weather.ts#majorFloodTrafficabilityDays` | yes | yes | yes | 2 | source-verified |
 
-Pack-specific source inspected (all **source-verified**):
+`outletControlFactor` is module-private; its one call site is `effectiveDrainageCoefficientMmPerDay` at `tile-drainage.ts:274`, which never passes a `currentDay` (F-O1). That is a live defect, not an orphan.
 
-- `src/farmbench/engine/water-operations.ts` — `setDrainageOutlet` (727-764), `setDrainageBlocked` (767-790), `controlledDrainageRetention` (794-807), `advanceWaterOpsNight`, `waterOpsAlerts`.
-- `src/farmbench/engine/tile-drainage.ts` — `outletControlFactor` (8-18), `setOutletBlocked` (171-177), `effectiveDrainageCoefficientMmPerDay` (185-203), `tileDrainageForSoilWater` (230-246), `drainedWaterloggingFactor`, `drainageTrafficabilityGain`, `tileReopensField`, `tileBlowoutProbability`, `drainageNightEffects`.
-- `src/farmbench/engine/soil.ts` — `updateSoilWithFlux` (521-599), `nitrateLeachingKgHa`, `isTrafficable`, `soilTrafficabilityReason`.
-- `src/farmbench/engine/agronomy-field-weather.ts` — `settleFieldWeatherAndSoil` (159-339) including tile blowout, retention flux and nightly drainage notice.
-- `src/farmbench/engine/agronomy.ts` — trafficability write (1458-1467), `physicalQualityRaw` (1814-1849).
-- `src/farmbench/engine/work-windows.ts` — `assessWorkWindow`, `workWindowGate`, `TRAFFICABILITY` code and `install_tile` enabling tool.
-- `src/farmbench/engine/automation.ts` — `advanceDrainageNight` (328-399), `runNightAutomations` (547-557); `src/farmbench/engine/scheduler/index.ts:2309`.
-- `src/farmbench/engine/infrastructure-service.ts` — `fieldInfrastructureServiceFactor`, `drainageAssetServiceFactor`, `applyInfrastructureServiceDerates`, `infrastructureFieldGate`.
-- `src/farmbench/engine/calibrated-weather.ts` — `majorFloodTrafficabilityDays` (477-479), `majorFloodDurationTicks`; `src/farmbench/engine/events.ts:369`.
-- `src/farmbench/engine/scoring.ts` — `computeNav` (1032-1038) and `navCore`.
-- `src/farmbench/engine/observe-views.ts` — `drainageRetentionReadout` (761-775), drainage projection (3606-3678), work-window rows; `src/farmbench/engine/state/invariants-extra.ts#assertDrainageState` (2249-2309).
-- `src/farmbench/tools/registry/water-operations.ts` — `waterOpsToolEntries`, `outlet`/`block`/`unblock`/`status` cases.
-- `src/farmbench/tools/registry/infrastructure.ts` — `get_drainage_status`, `repair_tile`; `src/farmbench/tools/registry/field-work.ts#install_tile` (1379-1470); `src/farmbench/tools/registry/observability.ts#get_drainage_risk` (2449-2517).
-- `src/farmbench/tools/registry.ts` — `TOOL_REGISTRY` (844-905), `isAgentAdmitted`, `availableToolsForState` (1053-1088), ordered tool imports; `src/farmbench/engine/active-domains.ts#hasDomain/#activeDomains`; `src/farmbench/tools/registry/schema-extras.ts#schemaWithExtraArgs`; `src/farmbench/tools/input-schema-fallbacks.json` (`manage_water_ops` keys).
+## Source files cited
 
-Committed artifacts consulted where a checked-in value was quoted: `src/farmbench/tools/input-schema-fallbacks.json` (`manage_water_ops`, `install_tile` key sets). No golden hash or reference-year artifact was regenerated or relied upon for a runtime claim.
+- `src/farmbench/engine/water-operations.ts` — present
+- `src/farmbench/engine/tile-drainage.ts` — present
+- `src/farmbench/engine/agronomy-field-weather.ts` — present
+- `src/farmbench/engine/agronomy.ts` — present
+- `src/farmbench/engine/soil.ts` — present
+- `src/farmbench/engine/work-windows.ts` — present
+- `src/farmbench/engine/scheduler/index.ts` — present
+- `src/farmbench/engine/automation.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/infrastructure-service.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/observe-views.ts` — present
+- `src/farmbench/engine/calibrated-weather.ts` — present
+- `src/farmbench/tools/registry/water-operations.ts` — present
+- `src/farmbench/tools/registry/infrastructure.ts` — present
+- `src/farmbench/tools/registry/field-work.ts` — present
+- `src/farmbench/tools/registry/observability.ts` — present
+- `src/farmbench/tools/registry/water.ts` — present
 
-## Probes
+## lat.md references
 
-None. No dispatcher probe was authorized, and the operator forbade tests, so every dynamic path is marked **not re-probed**. Source inspection proves registration, wiring and arithmetic; it does not prove that a seeded dispatcher path succeeds.
-
-## Limits
-
-- The defect `CD-ENGINE-BLOCK-NOWRITE` and the divergence `CD-RETENTION-DIVERGENCE` are proved by direct source reads; their absence from the public tool path (for the former) is also source-derived, not runtime-probed.
-- Economic conclusions are bounded: the physics channels are live, but no paired controlled-vs-free seed was run, so no yield, NAV or work-window delta is claimed. F-D2 / `CD-NO-COMPARISON` remains open.
-- `computeNav` has no dedicated outlet bucket; value reaches NAV indirectly through inventory/growing crops and soil-quality overlays. Source-verified, not measured.
-- Prior reports in this folder were treated as historical leads only; today's `src/` governs every stage verdict and finding.
-
-## Evidence classes used
-
-| Class | Used for |
+| Reference | Resolved |
 |---|---|
-| source-verified | registry entries, schemas, handlers, engine mutations, tick/Night callers, observation projections, ledger postings, invariants, arithmetic divergences |
-| committed-artifact | checked-in `input-schema-fallbacks.json` key sets for `manage_water_ops` and `install_tile` |
-| runtime-probed | nothing in this pack |
-| historical | earlier audit IDs F-D1/F-D2 and the prior stage verdicts, in *Resolved since prior audit* |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/land-water.md#Drainage` | yes (heading at line 41) |
+| `lat.md/land-water.md#Water operations` | yes (heading at line 126) |
+| `lat.md/crops.md#Soil` | yes (heading at line 11) |
+| `lat.md/spatial-internals.md` | yes |
 
-Back to the [pack index](README.md).
+## Stage gate summary
+
+| Stage | Gate | Evidence class | Result |
+|---|---|---|---|
+| 1 Identity and prerequisite | prerequisite + id validation | source-verified | Pass |
+| 2 Set outlet | one tool family, mode validation, unique binding | source-verified | Pass |
+| 3 Block | clean refusal, one persisted state | source-verified | Pass with F-O2 (Low) |
+| 4 Physics | retention + coefficient move soil water | source-verified | Partial — F-O1 (Medium) |
+| 5 Consequence | work window, yield factor, NAV | source-verified | Pass with F-O3 (Low), F-O4 (Low) |
+
+## Negative checks performed
+
+- `manage_water_ops` has no second writer of `outletControl` (`rg outletControl src/farmbench` → only `water-operations.ts:776` writes it).
+- `setOutletBlocked` has no shadow tool caller outside `manage_water_ops` and the blowout/repair seams.
+- `effectiveDrainageCoefficientMmPerDay` is called from 24 sites and none passes a current day (F-O1).
+- No fixed-seed controlled-vs-free test or artifact exists (F-O4 / F-D2).
+
+## Not verified
+
+- Runtime execution of the dispatcher for the fixed configuration.
+- The magnitude and sign of the controlled-vs-free yield, work-window and leaching deltas.
+- Behaviour of the `spatial` grid path for a controlled outlet (only the scalar path was traced; `spatial/grid-tick.ts:963` reads the same coefficient).
+
+## Reproduce
+
+```sh
+cd /workspace/farmer-bench
+rg -n "outletControl|outletBlocked|outletSetDay" src/farmbench/engine src/farmbench/tools/registry
+rg -n "controlledDrainageRetention|effectiveDrainageCoefficientMmPerDay" src/farmbench
+```

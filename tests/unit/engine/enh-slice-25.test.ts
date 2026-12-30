@@ -6,6 +6,7 @@ import {
   directSalesCounterKey,
 } from '../../../src/farmbench/engine/direct-channels.ts';
 import { estimateCalibratedHarvestMoisturePct } from '../../../src/farmbench/engine/harvest-moisture.ts';
+import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type {
   AutomationRuleState,
@@ -32,7 +33,30 @@ function requireCatalog() {
 }
 
 function baseState(): FarmState {
-  return buildStartingState(requireCatalog());
+  const state = buildStartingState(requireCatalog());
+  const field = state.fields[0];
+  if (field === undefined) return state;
+  // The outlook only publishes a moisture number for a cropped field (F-11):
+  // attach a standing corn crop so the drydown assertions exercise the path.
+  const cropStand = createCropStand({
+    cropId: 'corn',
+    baseTempC: 10,
+    gddTarget: 1_000,
+    plantingDay: 60,
+    plantingYear: 0,
+    populationFactor: 1,
+    seedQuality: 1,
+    soilClassMultiplier: 1,
+    plantingFitness: 1,
+    yieldPotentialPerAcre: 150,
+    yieldUnit: 'bu',
+  });
+  return {
+    ...state,
+    fields: state.fields.map((candidate) =>
+      candidate.id === field.id ? { ...candidate, cropStand } : candidate,
+    ),
+  };
 }
 
 function firstField(state: FarmState): FarmState['fields'][number] {
@@ -385,7 +409,7 @@ function referenceOutlookMoisture(
   });
   return estimateCalibratedHarvestMoisturePct({
     cropId: field.cropStand?.cropId ?? 'corn',
-    baseDrydownRatePctPerDay: profileRate > 0 ? profileRate : 0.6,
+    baseDrydownRatePctPerDay: profileRate > 0 ? profileRate : 0.65,
     ...(profileRate > 0 ? { drydownRateOverridePctPerDay: profileRate } : {}),
     maturityMoisturePct: 30,
     rewetPctPerMm: 0.4,
@@ -402,7 +426,7 @@ describe('harvest outlook drydown and year window', () => {
       referenceOutlookMoisture(unset, 'slice-25', true),
     );
     expect(outlookMoisture(unset, 'slice-25')).toBe(
-      outlookMoisture(withDrydownRate(baseState(), 0.6), 'slice-25'),
+      outlookMoisture(withDrydownRate(baseState(), 0.65), 'slice-25'),
     );
   });
 

@@ -1,35 +1,34 @@
-# Stage 9 - Owner duties and interactions with farm systems
+# 09 — Owner duties and interactions with farm systems
 
-Verdict: **Partial** (owner actions reach the real engines; owner time for several of those engines is not charged, and machine configuration does not consult operator qualification).
+**Stage verdict: partially functional.**
 
-Fixed context: seed `farmbench`, ruleset `standard`, opening `standard`, horizon 365 days / 1460 ticks.
+## Trace
+
+| Step | Evidence | Evidence class |
+|---|---|---|
+| Crop work orders bind through scheduler | `start_work_order` (`registry/scheduler.ts:347`) → `activate_work_order` (`:393`) → `activateOperationWorkOrder` (`registry-work-order-activation.ts:143`) → `operatorQualifiedForOperation` + `reserveWorkOrder`; scheduler dispatch (`scheduler/index.ts:1250-1400`) | source-verified |
+| Owner routes a crop work order | `operatorId: 'W-owner'` accepted; `operatorExists` true; activation checks owner wellbeing/fatigue (score<30 or fatigue>=90) and the 12 h projection (`registry-work-order-activation.ts:320-362`) | source-verified |
+| Herd chores reach livestock systems | `activateOperationWorkOrder` early-returns `herd_work` (`:185-207`) → `activateHerdWorkOrder` (`herd-work.ts:477-531`) → herd-work session (`herd-work.ts`) | source-verified |
+| Herd-work gate coverage | `activateHerdWorkOrder` checks operator existence/busy only — **no `operatorQualifiedForOperation`, no owner fatigue/hour gate** (F-06) | source-verified |
+| Machine configuration uses scheduler qualification rules | **Not met** — `configure_machine` (`registry/machinery-configure.ts:148`) never calls `operatorQualifiedForOperation`; switch time is charged only when the bound operator is in `labour.workers` (`machinery-configure.ts:795-820`), so an owner bound to the order accrues no switch hours (F-13) | source-verified |
+| Owner-hours tools reach engines | `build_structure` (`registry/structures.ts:532,690-708`), `bin_prep`/`store_root_crop` (`registry/storage.ts:523-556,934-988`), `calibrate_equipment` (`registry/machinery-logistics.ts:225-325`), `manure_storage` (`registry/manure-storage.ts:83-114`), `perennial_blocks` (`registry/perennial-blocks.ts:50-85`) write `workedHoursToday` | source-verified |
+| Observations report owner workload alongside workers | `buildObservation` `owner` block publishes fatigue, stress, sleepDebt, hours used/budget, directReports, spanUsed/spanLimit; `readiness.crew` publishes eligible worker availability | source-verified |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Result |
-|---|---|---|---|
-| Crop work orders bind through the scheduler | source-verified | `scheduler/index.ts#availableOperatorIds` offers `W-owner`; `operatorQualifiedForOperation` owner branch; `createSchedulerSystem` dispatch (1235, 1807) | Holds. |
-| Herd chores reach livestock systems | source-verified | `tools/livestock/registry-livestock.ts` milking (1357-1434: owner chosen when no ready specialist, `chosenWorkerId = readyIds[0] ?? 'W-owner'`); `animal-care.ts#bindChoreCrew` (160-197: owner fallback) | Holds mechanically. |
-| Owner milking/care hours are charged | source-verified | `registry-livestock.ts` 1808-1834 records hours only for `boundMilker`; owner leaves `boundMilker = null` (1431-1434). `animal-care.ts` 812-823 records only a non-owner worker | Does **not** hold (OWN-04). |
-| Machine configuration uses the scheduler's qualification rules | source-verified | `machinery.ts#checkMachineConfigure` (849-870) takes machine/power/attachment inputs only; `registry/machinery-configure.ts` (348) calls it; no operator id or `operatorQualifiedForOperation` call in either | Does not hold as stated: configure validates machine compatibility, not operator qualification. Operator gates live at work-order activation/dispatch. |
-| Observations report owner workload and hours | source-verified | `observe.ts` 4650-4663: owner status + hours + span; `readiness.crew` for hands | Holds. |
-| Observations report actionable reassignment paths | source-verified | `CAPACITY_SHORTFALL` names `hire_contractor` (scheduler 1393-1400); `WORK_ORDER_REASSIGNED`; `WORKER_ILLNESS` says "reassign scheduled work" without `enablingTool` (labor-system 867-875); injury notice has no enabling tool | Partial. |
+| Gate | Present? | Source |
+|---|---|---|
+| Exposed | yes — scheduler, herd-work, machine-configure, owner-hours tools | `TOOL_REGISTRY` |
+| Reachable | yes for field work; herd work reachable but ungated | `registry-work-order-activation.ts:185` |
+| Executed | yes — real engines mutate work-order/session/state | source-verified |
+| Effective | partial — herd work bypass (F-06), configure switch time (F-13) | source-verified |
+| Observable | yes — owner block + `get_work_orders` + `get_action_capacity` | `observe.ts:6520` |
+| Settled / durable | yes — persisted state and invariants | source-verified |
+| Repeatable | not re-probed | — |
 
-## Complete trace
+## Gaps
 
-| Layer | Exact symbol | Detail | Status |
-|---|---|---|---|
-| Tool/schema | field/work-order tools, `manage_livestock` collect, `manage_animal_care`, `machinery configure` | Owner admissible by default | Exposed |
-| Availability predicate | `operatorQualifiedForOperation` owner branch; activation owner cap; care/milking owner bypass | Inconsistent gates | Partial |
-| Handler | `registry-work-order-activation.ts`, `registry-livestock.ts`, `animal-care.ts`, `machinery-configure.ts` | Real mutations | Executed |
-| Engine mutation | work orders, herd milk lots, care records, machine configure stamps | Persisted | Executed |
-| Scheduler/Night caller | `runScheduler` progresses owner-bound orders; `runNightDomainPasses` advances herd/care night | Real | Executed |
-| Persisted state/invariants | work-order invariants; herd care bounds; machine configure bounds | Durable | Holds |
-| Observation | owner block + work orders + herd detail | Visible | Observable |
-| Ledger/NAV | milk collect posts inventory/livestock_sales (1792-1804); owner wage zero | Owner unpriced | Unpriced |
-| Evidence class | source-verified; runtime not re-probed | | |
-
-## Findings
-
-- OWN-04 (High): direct owner chores (milking, animal care, apiary) book no owner hours or fatigue.
-- OWN-12 (Medium): status tools do not disclose the full owner day (see Stage 11).
+- **F-06 (Medium):** `herd_work` bypasses owner qualification/fatigue/hour gates.
+- **F-13 (Low):** `configure_machine` does not use scheduler qualification rules and skips
+  owner switch hours.
+- **F-05 (Medium):** direct owner-hour tools use different caps.

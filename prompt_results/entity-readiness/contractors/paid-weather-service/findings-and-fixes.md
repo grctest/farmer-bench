@@ -1,102 +1,275 @@
-# Findings and fixes - `paid_weather_service`
+# Findings and fixes
 
-Fixed audit parameters: seed `farmbench-audit-paid-weather-service-01`, ruleset `standard`, opening `buildStartingState(catalog)` default home-place farm, horizon 365 days / 1,460 ticks. No runtime probe was performed: `bun test`, the full check chain, a live model provider and a dispatcher probe were forbidden. Every finding is **source-verified** from the current tree; committed artifacts are dated evidence only. Prior ids **PW-01/PW-02** are historical leads and their status is recorded in [verification.md](verification.md#resolved-since-prior-audit), not re-reported as open.
+Re-derived on 2026-12-28 from the current tree for
+`prompts/plan-prompt/contractors-24-paid-weather-service.md`.
 
-Counts: **Critical 0 · High 4 · Medium 4 · Low 3 = 11.**
+Evidence class: **source-verified** only. No fixed-seed dispatcher probe was
+run. No Critical finding was found (no state corruption, harness crash or
+money mint). Severity: Critical > High > Medium > Low.
 
----
-
-## High
-
-### PW-H1 - The frost decision variable is the raw forecast point, so the fidelity chain never changes a harvest decision
-
-- **Evidence:** `weatherAdviceGround` sets `minTempC = forecast.point.tMinC` from `forecastWeatherWithConfidence` before any advice bias/noise/fidelity is applied (`src/farmbench/tools/registry/info-advice.ts:128-140`), and writes that same raw number into the persisted `AdviceRead.minTempC` (`:623-625`). The chain `sensorMultiplier × subscriptionMultiplier × adviceQualityMultiplier × adjustedRiskRate` is applied only to `adviceObservation(...).value` and `publishedForecast(...)` (`:560-608`). The live harvest gate reads `activeAdviceReads(...).find(read => ... frostHarvestGate({forecastMinC: read.minTempC}).gated)` (`src/farmbench/tools/registry-work-orders.ts:1075-1106`). Therefore a low-fidelity and a high-fidelity read with the same raw forecast produce the same `FROST_RISK` verdict; accuracy/bias/fidelity only change what the agent sees.
-- **Consequence:** The advertised value proposition "better accuracy/bias and a fidelity-scaled forecast change whether you harvest" is false for frost. A subscriber who pays for sensor/subscription upgrades gets a tighter displayed band but no different work decision. Because the engine's own `harvest_field` frost gate already uses authoritative seeded weather (`src/farmbench/tools/registry-work-order-harvest.ts:512-570`), the paid gate can additionally block a benign harvest on a noisy downside draw — a negative-value false positive.
-- **Fix:** Make the work-order frost gate consume the same fidelity-scaled, delivered decision signal that storm uses: in `info-advice.ts`, derive `read.minTempC` from `adviceObservation(...).value` (or from the delivered signal's `observation.value`) and resolve frost through `adviceSaleDecision(state, signalRef, ...)` in `registry-work-orders.ts#createOperationWorkOrder` instead of scanning `activeAdviceReads`. Keep `frostHarvestGate` as the single verdict authority and persist the decision value once so the gate and observation cannot disagree.
-- **Positive regression:** At a fixed seed/day, a low-fidelity paid frost read and a high-fidelity paid frost read produce different `FROST_RISK` verdicts when the fidelity-scaled value crosses the crop hardiness threshold; the observation shown to the agent equals the value the gate used.
-- **Negative regression:** Two reads with identical fidelity produce identical verdicts; a stale paid frost read never blocks harvest; a free-source weather read never triggers the paid gate.
-
-### PW-H2 - `heat` and `cold` are advertised as decision-usable work-window signals but never gate work
-
-- **Evidence:** The `get_advice` description states "paid weather reads stage a decision-usable storm/heat/frost signal consumed by the work-order gate" (`src/farmbench/tools/registry/info-advice.ts:273`). In the work-order gate, `weatherSignal` is selected only for `topic === 'storm' || topic === 'heat'` (`src/farmbench/tools/registry-work-orders.ts:1008-1013`); heat is published only through `adviceSignalView` with `advisoryOnly: weatherSignal.topic === 'heat'` and a `heatRisk` boolean at 32 °C (`:1014-1040`), and no work-order code refuses on heat. `cold` is a published `WEATHER_ADVICE_TOPICS` member (`info-advice.ts:74-86`) but is absent from `weatherSignal` and has no gate or published cold index. `ADVICE_HEAT_TRIGGER_C = 32` is module-private (`info-advice.ts:88`).
-- **Consequence:** An agent that buys heat or cold advice to gate spray/harvest gets only a label. A heat wave or cold snap cannot stop a work order, so the paid signal cannot prevent the loss the description implies.
-- **Fix:** Either implement the promised gates (in `createOperationWorkOrder`, refuse `spray`/`harvest` on `weatherSignal.topic === 'heat' && observation.value >= ADVICE_HEAT_TRIGGER_C` and on a published cold threshold, with `enablingTool: 'get_advice'` and specific codes such as `HEAT_WINDOW`/`COLD_WINDOW`), or narrow the description and `supported` list to the topics that really gate (`storm`, `frost`) and export `ADVICE_HEAT_TRIGGER_C` if heat remains advisory.
-- **Positive regression:** A delivered heat signal at 33 °C blocks a spray/harvest work order with a named code and enabling tool; a cold signal below the threshold blocks a tender-crop harvest.
-- **Negative regression:** A heat signal at 30 °C and any `cold` signal do not block when the advisory-only branch is kept; free sources never produce a gating heat/cold signal.
-
-### PW-H3 - The storm work-order gate thresholds a noise-perturbed scalar, so a true storm paid read often fails to warn
-
-- **Evidence:** `weatherAdviceGround` storm truth is exactly 0 or 1 from `workWindowGate` (`src/farmbench/tools/registry/info-advice.ts:110-121`). `makePendingAdviceRequest` stores `groundedValue: weather.truth` (`:666-680`), and `advanceAdviceNight` re-observes it with `adviceObservation` (`src/farmbench/engine/market-advice.ts:381-386`). With `spread = 1 - 0.82 = 0.18` and `bias = 0.01`, a true storm yields `value = 1.01 + noise × 0.18` (`src/farmbench/engine/info-network.ts:442-446`), where `noise = (uniform×2-1) × fidelity` and an un-mitigated subscriber's fidelity is `adviceQualityMultiplier('paid_weather_service') = 0.81`. The gate requires `observation.value >= 1` (`src/farmbench/tools/registry-work-orders.ts:1041-1057`). The rounded value drops below 1 whenever `(uniform×2-1) < -0.01/0.1458 ≈ -0.069`, roughly 47% of the uniform range.
-- **Consequence:** A subscriber who correctly supplies the delivered storm `signalRef` still gets no `LIGHTNING_WINDOW` block for an actual storm on nearly half of noise draws. The paid signal is materially misleading about storm risk, and the only backstop is the independent cached work-window gate, which need not be enabled in every run.
-- **Fix:** Do not threshold a noisy continuous observation for a binary event. In `weatherAdviceGround`, include `storm: boolean` in `topicData`; in `makePendingAdviceRequest`/`advanceAdviceNight`, persist the categorical ground truth on the delivered signal (e.g. `groundedValue` already holds it) and have `createOperationWorkOrder` gate on that persisted truth (or on a rounded `Math.round(observation.value)`) rather than `>= 1`. Keep the noisy `observation.value` for disclosure only.
-- **Positive regression:** On a seeded lightning day, a fresh paid storm signal always produces `LIGHTNING_WINDOW` with `enablingTool: get_advice` regardless of the noise draw.
-- **Negative regression:** On a non-lightning day the gate never fires; a stale storm signal returns `STALE_ADVICE` and blocks nothing; the free cached work-window gate remains authoritative.
-
-### PW-H4 - The 2,000¢ paid service is dominated by free substitutes, so its economic value is unproven
-
-- **Evidence:** `get_weather_forecast` is a free `phase: '*'` read returning 7-day point forecasts with coarse bands; the 18,000¢ subscription only unlocks the detailed 80% band (`src/farmbench/tools/registry/observe.ts:497-589`). `harvest_field` gates frost from seeded weather at no cost and ignores caller forecasts (`src/farmbench/tools/registry-work-order-harvest.ts:506-570`). `workWindowGateForOrder` blocks lightning/smoke/trafficability without advice (`src/farmbench/tools/registry-work-orders.ts:1058-1074`). `weatherAdviceGround` grounds all weather topics in the same seeded truth for every source, so `extension_bulletin` (0.78) and `neighbour_coffee` (0.55) deliver the same decisions at 0¢ with more noise (`info-advice.ts:104-153`, `:513-603`). No paid-weather-specific value-of-information or avoided-loss readout exists.
-- **Consequence:** The two weather losses the service advertises (frost damage, storm exposure) are already avoidable for free through engine-authoritative gates. The paid delta is a narrower display band plus an extra gate that can false-positive (PW-H1). Source cannot demonstrate that 2,000¢/visit or 18,000¢/year buys a net avoided weather loss; no fixed-seed 365-day run was executed.
-- **Fix:** Give the paid service a unique, state-derived decision capability that free sources lack — e.g. let the delivered paid forecast alter a frost-smart harvest-quality decision or a pre-storm protect action that the free gate cannot express — and publish a value-of-information readout that prices avoided loss against the fee for all three sources on the same seed. Alternatively, reprice/reposition the service as a band-refinement product and correct the "avoid weather loss" framing.
-- **Positive regression:** In a fixed-seed paired run, the paid-source arm has strictly higher NAV or lower graded loss than the free-bulletin and no-advice arms after subtracting the fee.
-- **Negative regression:** With no unique paid capability, the paired run shows no NAV advantage greater than 2,000¢ per visit, and the claim of economic viability is rejected.
+Resolved items from the earlier pass are not re-reported as open: the paid
+source posts its fee once and observably; the paid `frost` topic now reaches a
+real harvest gate (`FROST_RISK` with `enablingTool: get_advice`); duplicate
+subscription/read and stale-read guards exist; standing is neutral.
 
 ---
 
-## Medium
+## PW-01 — High — Heat and cold topics never gate work; the storm gate is a duplicate
 
-### PW-M1 - A purchased paid weather signal's `signalRef` is absent from the observation's `pendingAdvice` list
+**Where:** `src/farmbench/tools/registry/info-advice.ts#weatherAdviceGround`,
+`src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`.
 
-- **Evidence:** `buildObservation` builds `pendingAdvice` from `infoNetwork.pendingAdviceRequests` only (`src/farmbench/engine/observe.ts:4205-4218`); paid weather requests are stored separately in `infoNetwork.weatherSignalRequests` (`src/farmbench/tools/registry/info-advice.ts:715-722`) and are never projected there. The `signalRef` is returned once in the purchase tool result (`info-advice.ts:756`).
-- **Consequence:** After the Night delivery, an agent that did not retain the purchase result has no observation-surface way to rediscover the delivered storm signal reference needed by the work-order gate; the opportunity is effectively one-turn-only.
-- **Fix:** Extend `pendingAdvice` (or add `weatherPendingAdvice`) to map `weatherSignalRequests` with `id`, `sourceId`, `topic`, `signalRef`, `dueAt`, `costCents`, `ownerHours` under `ADVISORY_PROJECTION_BASIS`, and mirror delivered refs in the observation tail.
-- **Positive regression:** After buying a paid storm read, the next observation lists a pending/delivered row with its `signalRef` and `enablingTool: get_advice`.
-- **Negative regression:** A free-source weather read or a market-only advice call adds no weather pending row.
+**Evidence.** `weatherAdviceGround` returns `coldIndex`/`coldRisk` and
+`heatRisk` (with `ADVICE_HEAT_TRIGGER_C = 32`) in the response and
+`topicData`, but no work-order, scheduler or field-work gate reads them.
+`rg` finds no consumer of `ADVICE_HEAT_TRIGGER_C` or `coldRisk` outside
+`info-advice.ts`. The `storm` branch reads `workWindowGate(state,'outdoor')` on
+the purchase day, and `createOperationWorkOrder` only refuses when the caller
+passes that `signalRef`; the same order would already be refused by
+`workWindowGateForOrder`, so the storm topic adds no decision information.
 
-### PW-M2 - The advice invariant does not validate weather signal state or the frost decision field
+**Fix (exact).**
+1. In `weatherAdviceGround`, keep returning the values; in
+   `createOperationWorkOrder` apply the `heat` topic to `operation` in
+   `{harvest, spray, plant}` when `observation.value >= ADVICE_HEAT_TRIGGER_C`
+   (or a crop-specific threshold), returning a registered work-window code with
+   `enablingTool: 'get_advice'`; apply `cold` to frost-tender harvest.
+2. For `storm`, either re-derive the verdict at the gate from the current cached
+   `workWindowGate(state,'outdoor')` instead of the purchase-day truth, or drop
+   the `storm` topic from the advertised work-gate claim.
+3. Register any new code in `src/farmbench/tools/tool-codes.ts`.
 
-- **Evidence:** `assertAdviceState` validates `adviceRequestKeys`, `pendingAdviceRequests` and `lastPriceSignal` (`src/farmbench/engine/state/invariants-extra.ts:1483-1561`) but never `weatherSignalRequests` or `deliveredSignals`. `assertInfoNetworkExtendedState` validates `adviceReads` id/source/topic/value/errorBand/dates (`src/farmbench/engine/state/invariants-sensing-marketing-water.ts:603-615`) but not the optional `minTempC` that gates harvest.
-- **Consequence:** Corrupt or forged weather-signal entries (duplicate ids, out-of-range dates, non-finite decision values) can survive a validated tick and reach the work-order gate or a persisted snapshot, unlike the equivalent market advice state.
-- **Fix:** In `assertAdviceState`, apply the same cap, unique-id, date-range, finite-noise/fidelity and cost/owner-hour checks to `weatherSignalRequests`, and validate every `deliveredSignals` entry with the `lastPriceSignal` rules. In `assertInfoNetworkExtendedState`, require `read.minTempC` to be finite and in a physical range whenever present.
-- **Positive regression:** A state with a duplicate weather signal id or an out-of-range `minTempC` fails `assertStateInvariants` at the tick that introduces it.
-- **Negative regression:** All legitimately purchased weather states, including across the year boundary, still validate.
-
-### PW-M3 - A subscription can only lapse; there is no explicit cancel action
-
-- **Evidence:** `subscribe` has no `action=cancel` branch and no `unsubscribe` tool exists (`src/farmbench/tools/registry/info-economy.ts:466-582`). Lapse is purely inclusive expiry plus pruning (`info-subscriptions.ts:142-147`), with a re-subscribe hint in `get_advice` (`info-advice.ts:408-431`).
-- **Consequence:** The prompt asks for a defined, non-destructive cancellation outcome; the engine offers only passive expiry. An agent cannot stop coverage mid-term (e.g. before a long absence) without waiting for the clock, though no fee is refunded either way.
-- **Fix:** Add `action: 'cancel_subscription'` to `subscribe`, keyed by `subscriptionId`, that marks the record cancelled (or truncates `expiresAt` to the current inclusive date) with no refund, is idempotent, and leaves `professional_fees`/cash intact; document lapse-only behaviour if cancellation is intentionally out of scope.
-- **Positive regression:** Cancelling mid-term makes `advisedVisitCostCents`/`adviceSubscriptionMultiplier` treat coverage as inactive the same day and returns a specific code; re-subscribing charges 18,000¢ once.
-- **Negative regression:** A cancel of an already-expired or unknown id returns a specific, non-destructive code with no cash movement.
-
-### PW-M4 - `frostHarvestGateForField` is an exported authority with no live caller
-
-- **Evidence:** `frostHarvestGateForField` and its parity assertion are exported in `src/farmbench/engine/water-operations.ts:810-842`, but grep finds no production caller; the live gates call `frostHarvestGate` directly (`src/farmbench/tools/registry-work-orders.ts:1087`, `src/farmbench/tools/registry-work-order-harvest.ts:533`). The function adds the perennial-block crop fallback and field buffer that the direct calls do not all share.
-- **Consequence:** The documented field-level frost authority (including pure perennial blocks) is dead; an agent cannot rely on a single field-aware verdict, and two call sites duplicate the buffer/hardiness logic.
-- **Fix:** Route both live harvest gates through `frostHarvestGateForField(field, forecastMinC, override)` so the field buffer and perennial fallback are consumed, or remove the exported-authority claim from `lat.md/weather.md` and the doc block if the direct calls are intended to remain.
-- **Positive regression:** A pure perennial-block field and an annual stand of the same crop produce the same frost verdict through the shared helper.
-- **Negative regression:** A non-frost-tender crop still returns `gated: false` and parity holds.
+**Regression scenarios.**
+- Positive: on a day the paid `heat` signal reports ≥32 °C, `harvest_field`
+  (or the outdoor gate) is refused with the specific heat code and
+  `enablingTool: get_advice`; `cold` refuses frost-tender harvest; `storm`
+  refuses only when the current cached window is lightning.
+- Negative: without a fresh signal, or on a cool/clear day with an old signal,
+  the same call succeeds exactly as today; a heat read below the threshold does
+  not block.
 
 ---
 
-## Low
+## PW-02 — High — Free `extension_bulletin` / `neighbour_coffee` weather reads stage no decision signal
 
-### PW-L1 - "2,000¢ subscription" terminology drifts from the two-price source model
+**Where:** `src/farmbench/tools/registry/info-advice.ts` (`const weatherPending
+= weather !== null && source.id === 'paid_weather_service' ? … : null`).
 
-- **Evidence:** The prompt persona says "subscribe for 2,000¢"; source has a 2,000¢ **per-visit** fee on `paid_weather_service` (`info-network.ts:127`) and an 18,000¢/365-day `weather_premium` subscription that waives the visit fee (`info-subscriptions.ts:47-58`). The profit lever already states both prices (`profit-opportunities.ts:398-402`).
-- **Fix:** Align the prompt/documentation wording to "buy a 2,000¢ paid forecast visit, or an 18,000¢/year subscription that waives it"; no engine change required.
-- **Positive regression:** Documentation and tool descriptions name both prices and the waiver condition.
-- **Negative regression:** The tool still charges exactly 2,000¢ per uncovered visit and 18,000¢ per year.
+**Evidence.** Only `paid_weather_service` creates a `PendingAdviceRequest` in
+`extendedSystems.infoNetwork.weatherSignalRequests`. `extension_bulletin` and
+`neighbour_coffee` return a provisional read (`decisionUsable: false`) with no
+`signalRef`, no `dueAt`, and no `deliveredSignals` entry. The harvest gate only
+reads `deliveredSignals` (or `adviceSignalRef`), so the two free alternatives
+can never influence any decision — an economic comparison of the three sources
+is therefore impossible.
 
-### PW-L2 - `ADVICE_HEAT_TRIGGER_C` is module-private while `heatRisk` is published
+**Fix (exact).** Stage `weatherSignalRequests` for every source whose
+`topic` is a weather topic (already only the weather-topic branch). The
+existing fidelity chain (`fidelityMultiplier`) already gives the free sources
+their lower precision, so the same cap and gate code work unchanged. If they
+are intentionally advisory-only, remove the "alternatives" claim and make the
+response explicitly say `decisionUsable: false, decisionGateAvailable: false`.
 
-- **Evidence:** `ADVICE_HEAT_TRIGGER_C = 32` is a private const in `src/farmbench/tools/registry/info-advice.ts:88` used to set `heatRisk` at `:796-798`, but consumers cannot read the threshold from the published result.
-- **Fix:** Export the constant (or publish it in the heat result/topic data) and reference it from any heat gate added for PW-H2.
-- **Positive regression:** A heat result includes `heatTriggerC: 32` and a consumer can compare against it.
-- **Negative regression:** No heat signal means no `heatRisk` field.
+**Regression scenarios.**
+- Positive: an `extension_bulletin` frost read on day D produces a delivered
+  signal that the harvest gate consumes at its lower fidelity; the paid source
+  still has the tighter band.
+- Negative: a `neighbour_coffee` weather read does not create a second signal
+  for the same day when the paid source was already read, and does not block a
+  harvest unless its own value crosses the threshold.
 
-### PW-L3 - `cold` and the generic `weather` topic publish a min-temp forecast with no cold index, gate or distinct topic data
+---
 
-- **Evidence:** `cold` and `weather` fall through `weatherAdviceGround` to the same `minTempC` forecast with empty `topicData` (`src/farmbench/tools/registry/info-advice.ts:151-153`), while only `frost` adds gate data and `storm`/`heat` add their own. No cold-index constant or alert exists.
-- **Fix:** Either publish a defined cold index/threshold and wire it to the gate added in PW-H2, or document these topics as plain forecast reads and remove them from the "alerts" framing.
-- **Positive regression:** A cold topic result names its threshold and decision effect; a generic weather read stays advisory.
-- **Negative regression:** Unknown topics still return `INVALID_TOPIC`.
+## PW-17 — Medium — 0-day lag is not decision-usable until the Night pass
+
+**Where:** `src/farmbench/tools/registry/info-advice.ts`
+(`makePendingAdviceRequest`, `dueAt = addInfoDays(current, lagDays)`),
+`src/farmbench/engine/market-advice.ts#advanceAdviceNight`,
+`src/farmbench/engine/finance-system.ts:183`.
+
+**Evidence.** With `lagDays: 0` the staged request carries `dueAt == current`,
+but the signal is only written to `deliveredSignals` by `advanceAdviceNight` in
+the Night finance pass. `adviceSaleDecision` (and therefore
+`createOperationWorkOrder`) cannot resolve it on the same day. The response
+publishes `decisionUsableAt: current` while an order placed that day cannot
+find it.
+
+**Fix (exact).** Either resolve `dueAt <= current` requests at request time
+(publish the signal in the same returned state when `lagDays === 0`), or set
+`dueAt = addInfoDays(current, 1)` and `lagDays: 1` for the paid source so the
+published contract matches delivery.
+
+**Regression scenarios.**
+- Positive: a lag-0 paid weather read bought in Morning yields a `signalRef`
+  that the same day's `harvest_field` accepts/resolves; `decisionUsableAt`
+  matches `observedAt`.
+- Negative: a lag-1 source is still not resolvable until its due day; a
+  delivered signal from a previous day still resolves.
+
+---
+
+## PW-18 — Medium — 0-owner-hour paid read refused by the 16-hour owner cap
+
+**Where:** `src/farmbench/tools/registry/info-advice.ts` line ~532
+(`if (workedHoursToday + source.ownerHours > 16)`).
+
+**Evidence.** `paid_weather_service.ownerHours` is 0, but the guard adds the
+absolute `workedHoursToday` (which can reach 24 in
+`tools/registry/machinery-logistics.ts` and is bounded by the catalogue's
+`max_hours_per_day = 12` elsewhere). A farm that has logged >16 h in a day is
+refused `NO_OPERATOR` for a zero-hour weather read. The literal 16 also
+disagrees with `OWNER_OPERATOR_BANDS.maxHoursPerDay`.
+
+**Fix (exact).** Short-circuit the guard when `source.ownerHours <= 0`
+(`if (source.ownerHours > 0 && workedHoursToday + source.ownerHours > 16)`)
+and replace the literal 16 with `OWNER_OPERATOR_BANDS.maxHoursPerDay`.
+
+**Regression scenarios.**
+- Positive: an owner at 17 h can still buy the 0-owner-hour weather read; no
+  `NO_OPERATOR`.
+- Negative: a 1-owner-hour source is still refused `NO_OPERATOR` at 16 h, and
+  `workedHoursToday` is not incremented by a 0-hour read.
+
+---
+
+## PW-19 — Medium — Published `frostGate` disagrees with the harvest gate
+
+**Where:** `src/farmbench/tools/registry/info-advice.ts#weatherAdviceGround`
+(frost branch) vs `src/farmbench/tools/registry-work-orders.ts`
+(`frostHarvestGate({cropId: field.cropStand.cropId, forecastMinC:
+signal.observation.value, …})`).
+
+**Evidence.** The response's `topicData.frostGate` is computed from the
+unperturbed `forecast.point.tMinC` and from the first field with a crop stand,
+while the actual gate runs on the fidelity-scaled/noisy `observation.value`
+for the field being harvested. An agent that trusts `frostGate: false` can be
+refused by the real gate (and vice versa), and the boolean is for the wrong
+crop when a farm has several fields.
+
+**Fix (exact).** Compute `frostGate` from `observation.value` after
+`adviceObservation`, or delete the derived boolean and let the agent use the
+gate itself. Accept `field_id` from the request (the schema already lists
+`field_id`) and resolve `frostBufferC(field)` and the crop id for that field.
+
+**Regression scenarios.**
+- Positive: the read's `frostGate` equals the `FROST_RISK` verdict the same
+  field's harvest booking returns, for a given seed/value; a `field_id` selects
+  that field's crop and buffer.
+- Negative: a different field's crop/threshold does not change this field's
+  published verdict, and an observation above the threshold reports false.
+
+---
+
+## PW-20 — Medium — A `storm: true` signal keeps blocking for 3 days
+
+**Where:** `src/farmbench/tools/registry/info-advice.ts#weatherAdviceGround`
+(`storm`), `src/farmbench/tools/registry-work-orders.ts` (storm check).
+
+**Evidence.** The `storm` truth is the purchase-day cached lightning window,
+while the delivered signal lives for `dueAt + 3` days
+(`signalExpiry`, `info-state.ts#addInfoDays`). `createOperationWorkOrder` tests
+`topicData.storm` whenever the caller passes that ref, with no date check
+against the current day. A one-day lightning window on the purchase day
+therefore blocks work on days 1–3 even when the current cached window is
+clear.
+
+**Fix (exact).** Store the signal's observed day and require it to equal the
+current day for the storm branch, or have the storm branch call
+`workWindowGateForOrder(state, operation)` with the current cached window
+instead of the stored boolean.
+
+**Regression scenarios.**
+- Positive: on a clear day with a two-day-old `storm: true` ref, the harvest is
+  not refused (`LIGHTNING_WINDOW` absent).
+- Negative: on a lightning day with a fresh same-day storm signal and ref, the
+  refusal still happens.
+
+---
+
+## PW-21 — Low — The 24-entry dedupe ring allows a same-day re-bill
+
+**Where:** `src/farmbench/tools/registry/info-advice.ts` (`adviceRequestKeys:
+[...keys, requestKey].slice(-MAX_PENDING_ADVICE)`).
+
+**Evidence.** `MAX_PENDING_ADVICE = 24`. After 24 distinct
+source/topic/date keys, the first key is evicted, so the same
+source/topic/day can be requested again and billed again.
+
+**Fix (exact).** Keep a separate unbounded-for-the-day (but still bounded by
+the small cross-product of source × topic) seen-key set, or check
+`info.adviceReads.some(read => read.observedAt == current && read.sourceId ==
+source.id && read.topic == topic && read.subjectId == …)` in addition to the
+ring. Do not evict current-day keys.
+
+**Regression scenarios.**
+- Positive: after 25 distinct reads in one day, re-requesting the first
+  source/topic still returns `DUPLICATE_ADVICE_REQUEST` and posts no ledger
+  entry.
+- Negative: a new crop-year day or a new topic is still billable once.
+
+---
+
+## PW-22 — Low — `get_advice` schema declares keys the handler ignores
+
+**Where:** `src/farmbench/tools/registry/info-advice.ts` (`inputSchema`)
+and the handler's `asRecord` reads.
+
+**Evidence.** The closed schema advertises `herd_id`, `lot_id`, `machine_id`,
+`order_id`, `worker_id`, `work_order_id`, `yearIndex`, `fromDay`, `toDay`,
+`field_id`; the handler reads only `adviceReadId`/`read_id`, `signalRef`,
+`source`/`sourceId`/`source_id`, `topic`, `crop_id`. No `ignoredArgs` echo is
+returned. This violates the ignored-argument policy in
+`lat.md/tool-domains.md`.
+
+**Fix (exact).** Narrow `inputSchema.properties` to the keys the handler
+reads (plus `field_id` once PW-19 is implemented) or echo any supplied-but-
+unused key in an `ignoredArgs` field. Keep `source`/`sourceId`/`source_id`,
+`adviceReadId`/`read_id` and `signalRef` advertised.
+
+**Regression scenarios.**
+- Positive: a call with `herd_id` either fails validation (`VALIDATION_ERROR`
+  at `/herd_id`) or returns `ignoredArgs: { herd_id: … }`.
+- Negative: `signalRef`, `adviceReadId`, `source`, `sourceId`, `source_id`,
+  `topic` and `crop_id` remain accepted by the exported schema.
+
+---
+
+## PW-23 — Low — Committed PWS-03 acceptance test targets the superseded gate path
+
+**Where:** `tests/unit/entity-readiness/contractors-paid-weather-service.test.ts`
+(PWS-03 describe block).
+
+**Evidence.** The test seeds `extendedSystems.infoNetwork.adviceReads` and
+asserts `dataOf(result)['adviceReadId']` from `createOperationWorkOrder`.
+Current source gates on `deliveredSignals` and returns `signalRef` / `sourceId`
+(not `adviceReadId`). The test is committed-artifact drift, not proof of the
+current gate; if run it would not exercise the live path.
+
+**Fix (exact).** Update the test to stage a delivered signal in
+`deliveredSignals` and assert `signalRef`/`sourceId` (and keep a separate case
+for a stale delivered signal).
+
+**Regression scenarios.**
+- Positive: the updated PWS-03 test passes against the live
+  `deliveredSignals` gate.
+- Negative: an expired delivered signal does not refuse harvest.
+
+---
+
+## Informational: standing is explicitly neutral
+
+`get_advice` always returns `standingEffect: 'none'`; neither `get_advice` nor
+`subscribe` reads or writes a reputation band. The `standing`/`standingWeight`
+fields in the free report are `advisorAdvice`'s farm-finance self-rating, not a
+counterparty reputation, and they do not price or gate advice. No free
+alternative carries a paid-service reputation bonus. This is a documented
+standing-neutral relationship, not a defect.
+
+## Not re-reported as open
+
+- Fee posting, single-post settlement and NAV impact (verified, 10).
+- `FROST_RISK` harvest refusal from a fresh paid frost signal (verified, 02/07).
+- Stale read/signal rejection and duplicate same-day request rejection (verified, 03/04/08).
+- Zero-cost cash gate (verified, 08).
+- Subscription idempotency and cancellation without refund (verified, 05/08).
+

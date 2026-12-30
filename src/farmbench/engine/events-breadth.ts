@@ -128,6 +128,8 @@ export function stockOutImpact(input: {
 export function eventLossCents(input: {
   readonly eventId: string;
   readonly severity: string;
+  /** Raw campaign/step severity 0..1 used for band interpolation. */
+  readonly rawSeverity?: number | undefined;
   readonly exposureCents: number;
   /** Optional compounding multiplier from overlapping active hazards. */
   readonly compoundFactor?: number | undefined;
@@ -143,7 +145,10 @@ export function eventLossCents(input: {
         : 1;
   return Math.round(
     input.exposureCents *
-      Math.min(1, eventMagnitude(input.eventId, input.severity)) *
+      Math.min(
+        1,
+        eventMagnitude(input.eventId, input.severity, input.rawSeverity),
+      ) *
       factor,
   );
 }

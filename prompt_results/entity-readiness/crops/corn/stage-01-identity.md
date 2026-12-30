@@ -1,65 +1,46 @@
-# Stage 1 - Identity, catalog and discovery (`corn` / "Corn (field)")
+# Stage 1 — Identity, catalog and discovery
 
-Scenario: seed `corn-audit-01`, ruleset `realism_v1`, standard/full, opening
-`buildStartingState`, horizon 365 days. No runtime probe was authorized: every
-runtime statement is **not re-probed**.
-
-## Verdict: Partially functional
-
-The identity itself is clean and singular: `corn` is a canonical `CROP_IDS`
-member, a catalog file `catalog/data/crops/corn.json` loads through
-`loadCropCatalog`, and `findCropDefinition` resolves it. The weak seam is
-variety identity: the engine variety table and the catalog variety table both
-declare a row named `corn_early_95rm` for different crops, so one shadows the
-other (FB-CORN-12). The prompt's `corn-95rm`/`corn-105rm`/`corn-115rm` SKUs do
-exist, but only in the engine table (`VARIETIES`), not in the catalog variety
-file.
+**Outcome:** fully functional (source-verified), with Low finding F-06 (duplicate variety authority).
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Basis |
+| Check | Evidence class | Source symbol / path | Status |
 |---|---|---|---|
-| 1 | `corn` is in `CROP_IDS` and is a valid `isCatalogCropId` | source-verified | `catalog/schemas.ts#CROP_IDS`, `#isCatalogCropId` |
-| 2 | Display name is `Corn (field)` | committed-artifact | `catalog/data/crops/corn.json` `name` |
-| 3 | `loadCropCatalog` loads one file per crop and requires filename == id | source-verified | `catalog/crops.ts#loadCropCatalog` |
-| 4 | `findCropDefinition` refuses non-catalog ids before lookup | source-verified | `catalog/crops.ts#findCropDefinition` |
-| 5 | `corn_early` is a separate catalog crop ("Corn (early hybrid)") | committed-artifact | `catalog/data/crops/corn_early.json` |
-| 6 | Engine varieties `corn-95rm`, `corn-105rm`, `corn-115rm` are distinct rows for crop `corn`; `corn_early_95rm` is a row for crop `corn_early` | source-verified | `engine/varieties.ts#VARIETIES`, `#varietiesForCrop` |
-| 7 | Catalog varieties `corn_early_95rm` (`crop_id: corn`) and `corn_full_110rm` are distinct rows | committed-artifact | `catalog/data/varieties/varieties.json` |
-| 8 | A variety id is resolved against the engine table first, then the catalog table, for the planted crop | source-verified | `tools/registry-work-order-planting.ts` (`registeredVarieties`, `catalogVariety`, `varietyEffect`) |
-| 9 | `SEED_BUSHEL_CROP.corn_early = 'corn'` | source-verified | `catalog/seed-populations.ts#SEED_BUSHEL_CROP` |
-| 10 | `waterStressCropIdFor` aliases `corn` and `corn_early` to the same `corn` Ky group | source-verified | `engine/yield.ts#waterStressCropIdFor` |
-| 11 | `ip_corn` exists with approved SKU `seed-corn`, 50c/bu premium, isolation and cleanout documents | source-verified | `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS`, `#IP_ISOLATION_REQUIRED_M`, `#OFF_TYPE_TOLERANCE_PCT` |
-| 12 | `seed-corn_early` is normalized to `seed-corn` for the programme SKU gate | source-verified | `engine/specialty-contracts.ts#isApprovedSeedSku` |
-| 13 | `get_crop_guide` publishes corn's planting/harvest windows, stage fractions and GDD target | source-verified | `tools/registry/observability.ts#getCropGuide`, `engine/crop-zones.ts#ZONE_GDD_TARGETS` |
-| 14 | `get_crop_guide` lists only engine varieties, not catalog varieties | source-verified | `tools/registry/observability.ts#getCropGuide` (`catalogDetail.varieties: varietiesForCrop(...)`) |
-| 15 | The guide's corn `gddTarget` is 1425, equal to the catalog `to_maturity_c_days` | source-verified + committed-artifact | `ZONE_GDD_TARGETS.corn`, `corn.json` |
-| 16 | Runtime identity/discovery | runtime-probed: **none** | not re-probed |
+| Catalog `corn` exists with name `Corn (field)`, GDD 10/30 °C / 1425 °C-days / no vernalization | source-verified | `src/farmbench/catalog/data/crops/corn.json`; `src/farmbench/catalog/crops.ts#loadCropCatalog`, `#findCropDefinition` | pass |
+| `CROP_IDS` includes `corn` and `corn_early` | source-verified | `src/farmbench/catalog/schemas.ts#CROP_IDS` | pass |
+| Planting window Apr 15–Jun 5, optimal Apr 25–May 20, harvest Sep 20–Nov 10, ceiling 220 bu/ac, spot 460 ¢/bu, N reference 148 | source-verified | `crops/corn.json` | pass |
+| Seed rate 33,500 seeds/ac, final-stand fraction 0.955 | source-verified | `catalog/seed-populations.ts#seedPopulationForCrop`; `crops/corn.json` | pass |
+| Engine varieties distinct: `corn-95rm`, `corn-105rm`, `corn-115rm`; `corn_early_95rm` under `corn_early` | source-verified | `engine/varieties.ts#VARIETIES`, `#varietiesForCrop` | pass (see F-06) |
+| Catalog varieties `corn_early_95rm`, `corn_full_110rm` co-existing with engine list | source-verified | `catalog/data/varieties/varieties.json`; `catalog/varieties.ts#varietiesForCropFromCatalog`; `tools/registry-work-order-planting.ts` | F-06 (Low) |
+| `SEED_BUSHEL_CROP.corn_early = 'corn'` bushel-weight alias only | source-verified | `catalog/seed-populations.ts#SEED_BUSHEL_CROP` | pass |
+| `waterStressCropIdFor('corn_early') → 'corn'` (same Ky curve) | source-verified | `engine/yield.ts#waterStressCropIdFor` | pass |
+| `ip_corn` programme: premium 50 ¢/bu, approved SKU `seed-corn`, 2% off-type tolerance, documents (approved_seed_sku, isolation_record, cleanout_log, off_type_sample), stewardship audit | source-verified | `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS`, `#identityPreservedSettlementCents`, `#specialtyIdentityGates`, `OFF_TYPE_TOLERANCE_PCT` | pass |
+| `seed-corn_early` normalises to `seed-corn` for the approved-SKU gate, but a `corn_early` variety is still blocked unless off-type tolerance is met | source-verified | `engine/specialty-contracts.ts#seedSkuGateMet` (calls `isApprovedSeedSku`), `#specialtyIdentityGates` (`cornEarlyBlocked`) | pass |
+| `get_crop_guide` publishes planting/optimal/harvest window, final planting day, GDD targets, stages, safe-storage moisture, varieties, specialty programmes | source-verified | `tools/registry/observability.ts#getCropGuide` (`observabilityToolEntries`) | pass |
+| `get_field_status` publishes stage, GDD, predicted flowering, harvest window, 7-day predicted harvest moisture | source-verified | `tools/registry/observability.ts#getFieldStatus`; `tools/registry/w3-read-tools.ts#predictedHarvestMoistureFor` | pass |
 
-## Complete trace
+## End-to-end trace
 
-| Trace element | Record |
-|---|---|
-| Public tool / action and exact schema | `get_crop_guide` (observe, order 7.5, phase `*`, read-only): args `crop`/`cropId`/`crop_id`. `get_field_status` (observe, order 1.5, phase `*`): paged `fieldIds`/`field_ids`, `include_zones`, `cursor`/`limit`. Planting: `plant_field` (field_work, order 11, phase `*`) with required alternatives `field_id|fieldId`, `crop|cropId|crop_id`, `seed_units|seedUnits` (`tools/registry.ts#REQUIRED_TOOL_ARGS`). |
-| Registration / availability predicate | All three entries are phase-`*` `observe`/`field_work` tools assembled into `TOOL_REGISTRY`; `availableToolsForState` applies no domain prerequisite to them. `get_crop_guide` and `get_field_status` are deliberately excluded from dry-run domains (`tools/registry.ts#DRY_RUN_DOMAINS`). |
-| Handler | `observability.ts#getCropGuide`; `observability.ts` `get_field_status` entry; `registry-work-order-planting.ts#createPlantingWorkOrder` (whole field) / `#createZonedPlantingWorkOrder` (zoned). |
-| Engine mutation | Reads only for the two observe tools. Planting mutates `field.cropStand` (whole field) or zone stands (zoned) and consumes seed. |
-| Scheduler / Night caller | Planting creates a work order dispatched by `scheduler/index.ts#createSchedulerSystem`. Identity has no Night pass. |
-| Persisted state / invariants | `CROP_IDS` (closed tuple), `VarietiesCatalog`, `FarmState.fields[].cropStand`, zone stands; validated by `state/invariants.ts#assertStateInvariants` (`assertCropStands`). |
-| Observation / alert | `get_crop_guide` returns `catalog`, `stages`, `window`, `windowRunDays`, `harvestHorizon`, `cropGuide`; `get_field_status` returns `crop: {id, stage, varietyId?}`, `predictedFloweringDay`, `floweringProjection`. |
-| Ledger / NAV settlement | None for discovery. Planting posts seed expense and inventory consumption; a growing corn stand enters NAV through `scoring.ts#scoreFarmRun` -> `cropAssetValues` -> `crop-valuation.ts#growingCropValueCents` (zoned via `zoneCropValues`). |
-| Exact source symbol | `catalog/crops.ts#loadCropCatalog`, `#findCropDefinition`; `catalog/schemas.ts#CROP_IDS`; `catalog/seed-populations.ts#seedPopulationForCrop`; `engine/varieties.ts#VARIETIES`, `#varietiesForCrop`; `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS`; `engine/yield.ts#waterStressCropIdFor`. |
-| Evidence class | source-verified + committed-artifact; runtime **not re-probed**. |
+- **Tool/schema**: `get_crop_guide` (order 7.5, phase `*`, domain `observe`, read-only;
+  provider schema is generated closed from `fallbackArgKeysFor`); `get_field_status`
+  (order 1.5, phase `*`).
+- **Registry/availability**: both in `observabilityToolEntries`, always available
+  (`phase: '*'`, no prerequisite).
+- **Handler**: `getCropGuide.invoke` reads `findCropDefinition(context.catalog.crops, crop)`;
+  `getFieldStatus.invoke` reads `field.cropStand` and the catalog crop.
+- **Engine reads**: `loadCropCatalog` / `findCropDefinition` (`catalog/crops.ts`),
+  `varietiesForCrop` (`engine/varieties.ts`), `SPECIALTY_PROGRAMME_TERMS`.
+- **Observation**: catalog window, GDD, stages, harvest window, yield ceiling, base
+  price, handling profile, varieties and specialty programmes are all returned.
+- **Settlement/NAV**: not applicable (read-only).
+- **Invariants**: catalog validation via `validateCatalogValue`; unused here.
 
-## Findings
+## Notes
 
-- **FB-CORN-12 (Medium)** - `corn_early_95rm` is declared twice: in
-  `engine/varieties.ts#VARIETIES` as `{cropId: 'corn_early', gddToMaturity: 1150}`
-  and in `catalog/data/varieties/varieties.json` as
-  `{crop_id: 'corn', maturity_offset_days: -8, yield_potential_pct: 96}`.
-  `createPlantingWorkOrder` resolves the engine row first for `corn_early`, so
-  the catalog SKU is shadowed there; on `corn`, the catalog row is the only
-  match and can be selected as a corn variety even though its name says
-  early. Distinct choices collapse depending on the planted crop.
-
-No registration gap, duplicate `corn` registration or placeholder entry was found.
+- `corn_early` is a distinct catalog entity with its own 1250 °C-day GDD, 1250-vs-1425
+  maturity, 195 bu/ac ceiling, earlier windows and 0.012/day late slope. Aliasing to
+  `corn` is limited to bushel weight, water-stress Ky, stress-shape and grain-handling
+  lookups, which is agronomically consistent.
+- F-06: `get_crop_guide` exposes only the engine `VARIETIES` list, while
+  `plant_field` also accepts catalog varieties (`corn_full_110rm`, `corn_early_95rm`).
+  Two authorities can drift; see [findings-and-fixes.md](findings-and-fixes.md).

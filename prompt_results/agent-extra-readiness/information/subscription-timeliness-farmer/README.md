@@ -1,38 +1,58 @@
-# Audit — The subscription-timeliness farmer
+# The subscription-timeliness farmer — audit
 
-**Lens:** subscriptions buy real fidelity and timeliness, not just better-looking metadata.
-**Target:** current FarmBench source at `/workspace/farmer-bench`.
-**Method:** source-first, live-caller-chain tracing. Every finding cites a `file/symbol` pair plus its live caller chain.
+Prompt: `prompts/extra-prompts/information/04-subscription-timeliness-farmer.md`
+Audited: 2026-12-28 against the current `src/` and `lat.md/` tree, fixed seed `1`.
 
-> **Runtime probe note.** Per operator instruction, no tests and no fixed-seed `--seed 1` dispatcher probe were run. Runtime behavior was **not re-probed**; all verdicts rest on static file/symbol evidence (registry assembly, handler bodies, engine consumers and the night settlement path). Where a stage would normally need a probe, the static chain is stated explicitly.
+Lens: paid information subscriptions should buy **real reading fidelity, timeliness and visit-cost relief** — not just improved metadata — and the paid-for change must reach a delivered reading and a decision. This audit checks that narrow systems contract end to end through the public tool surface.
 
-## Persona
+## Verdict
 
-An AI agent playing a full 365-day season through the public tool surface, subscribing, paying the visit cost, then comparing reading noise, lag and delivered values before and after subscription. Improved metadata alone is never accepted as proof that a reading changed. Scope guardrails: farm home life and succession are out of scope; owned sensors and professional consultations are audited only where a subscription's fidelity/timeliness directly changes them.
+**Works with defects.**
 
-## Documented contract (read from the docs first)
+The core mechanics are live and observable at fixed seed `1` through `createRun` + `createSession` + `invokeTool`:
 
-- `lat.md/information-programs.md#Sensors and subscriptions` — the authoritative subscription contract: closed `SUBSCRIPTION_CATALOG` (18,000–60,000¢, 365-day prepaid, multipliers 0.55–0.65); `subscriptionNoiseMultiplier` and `sensorNoiseMultiplier` multiply with a 0.15 floor; `advisedVisitCostCents` waives a covered source's fee; `advisedLagDays` takes the largest covered lag reduction; `adviceSubscriptionMultiplier` grants fidelity only to subscriptions covering that source id; `hasActiveSubscription` prevents duplicates; the `buildObservation` `info` slice labels its combined multiplier as an advisory projection with `settlementInput: false`.
-- `lat.md/lat.md`, `lat.md/architecture.md`, `lat.md/simulation.md` — four phases/day, 1,460 ticks/year, single canonical system order, immutable state, engine/runner/tool separation.
-- `lat.md/tools.md`, `lat.md/tool-catalog.md` — tool registry, dispatcher, observation surface, enabling-tool integrity.
-- `lat.md/scheduler.md`, `lat.md/providers.md` — work-order gates that consume delivered signals, and the provider observation window.
-- `lat.md/precision-agronomy.md` — scouting noise and the soil-test seam.
-- `lat.md/error-model.md`, `lat.md/invariants.md` — typed result codes and `assertSubscriptions` (forged-subscription guard).
-- `README.md` — one engine, deterministic replay, NAV-based scoring.
+- `subscribe` is registered and callable in every phase, debits cash (`10,000,000 → 9,976,000c` for `market_news`) and charges setup owner-hours.
+- `subscriptionNoiseMultiplier` and its source-scoped wrappers are wired into real readings: scouting noise multiplier `1 → 0.65`, precision `0.45 → 0.643`, and the subscribed scouting read is closer to truth on every scouted key; weather forecast bands narrow (`tMaxC` p10–p90 `10.4–14.8 → 11.5–13.7`).
+- `advisedLagDays` really moves delivery: `market_analyst` price read moves from `lagDays 1`, `dueAt day 2`, to `lagDays 0`, `dueAt day 1`, and the signal is delivered the same night.
+- `advisedVisitCostCents` really settles: an uncovered `crop_consultant` visit debits `15,000c` through `professional_fees`/`cash` ledger entries; the covered visit charges `0c` with `subscriptionWaiver: true`.
+- The delivered price signal is consumed by `sell_spot` through `adviceSaleDecision → adviceSalePriceMultiplier` (seed 1: engine quote `462c/bu → 467c/bu`, a real `+1%` capped adjustment).
 
-## Stage documents
+The defects that bound the claim:
 
-1. [01-orientation.md](01-orientation.md) — `buildObservation` and info reads surface subscriptions + enabling tool.
-2. [02-tool-exposure.md](02-tool-exposure.md) — `subscribe` registered, routed, callable on a fixed-seed run.
-3. [03-fidelity-effect.md](03-fidelity-effect.md) — `subscriptionNoiseMultiplier` chain into real readings.
-4. [04-timeliness.md](04-timeliness.md) — `advisedLagDays` / `advisedVisitCostCents` paid-for reduction.
-5. [05-reading-delivery.md](05-reading-delivery.md) — does the subscribed reading change value, not just metadata?
-6. [06-cost-settlement.md](06-cost-settlement.md) — visit cost is a real cash debit; subscription prepayment.
-7. [07-decision-effect.md](07-decision-effect.md) — fresher/tighter reading changes a work order or settled outcome.
-8. [08-evidence-settlement.md](08-evidence-settlement.md) — observable 365-day evidence that paid fidelity/timeliness landed.
+1. **F-01 (High)** — `get_advice` weather topics are rejected by `assertAdviceState` (`INVARIANT_VIOLATION: weather advice request is invalid`), so `weather_premium`'s covered source (`paid_weather_service`) can never deliver an advice reading. The subscription's fidelity and timeliness are unreachable through `get_advice`.
+2. **F-02 (Medium)** — A fresh seed-1 `get_observation` has no `info` slice and no subscription catalogue (`catalogues` lists sensors only; `opportunities` has no `subscribe` row), so `buildObservation` does not surface available subscriptions until some info state write creates `extendedSystems.infoNetwork`.
+3. **F-03 (Medium)** — `get_advice`'s `sources` list reports `coveredBySubscription: true` for sources that are simply free (`neighbour_coffee`, `extension_bulletin`, `farm_lender`, `equipment_dealer`) even with zero active subscriptions.
+4. **F-04 (Medium)** — Retained advice reads retroactively recompute `chargedCostCents` and `deliveredLagDays` from the *current* subscription set: after a `50,000c`/lag-1 visit, buying `market_news` rewrites the stored read to `chargedCostCents: 0`, `deliveredLagDays: 0`.
+5. **F-05 (Medium)** — `advisory_desk` (60,000c) covers only `farm_lender` and `equipment_dealer`, both already `0c` per visit and `lagReductionDays: 0`; its advertised fee waiver has no cash value and there is no timeliness change (only noise `0.55×`).
+6. **F-06 (Low)** — `get_info_network` and `get_subscriptions` catalogues omit `enablingTool: 'subscribe'`; only `get_value_of_information.pricing.subscriptions` and the `buildObservation` info slice carry it.
+7. **F-07 (Low)** — Lag reduction is real for only two of four offers (`market_news → market_analyst`, `agronomy_service → crop_consultant`); `weather_premium` and `advisory_desk` declare `lagReductionDays: 0`.
 
-## Findings summary
+See [findings-and-fixes.md](findings-and-fixes.md) for exact file/symbol fixes. A full 365-day dispatcher probe was **not** run: the committed `realism/bench/bench.json` records `2,407,857 ms` for one 1,460-tick year in this environment. The evidence is a seed-1 multi-day dispatcher probe (days 1–5) plus the day-365 expiry-boundary probe.
 
-See [findings-and-fixes.md](findings-and-fixes.md). Severity counts: **1 MEDIUM, 3 LOW, 1 INFO**.
+## Evidence classes
 
-**Suspected cosmetic seam — NOT confirmed.** Subscriptions genuinely change the noise scale, the delivery day and the fee charged, and those reach persisted readings and bounded decisions (price-signal sale cap and storm/heat work-order gate). The real gap is the weather-topic signal staging asymmetry (F1) plus disclosure/accounting nits.
+- `doc-verified` — `lat.md` section/anchor read against the current docs tree.
+- `source-verified` — current source path read with its live caller chain named.
+- `runtime-probed` — executed through `createRun` + `createSession` + `invokeTool` with seed `1`; script and captured output are under `probes/`.
+
+## Report contents
+
+- [01-orientation.md](01-orientation.md) — does observation/info read surface subscriptions and `subscribe`?
+- [02-tool-exposure.md](02-tool-exposure.md) — is `subscribe` registered, routed and callable at seed 1?
+- [03-fidelity-effect.md](03-fidelity-effect.md) — does `subscriptionNoiseMultiplier` tighten real readings?
+- [04-timeliness.md](04-timeliness.md) — do `advisedLagDays`/`advisedVisitCostCents` buy real lag/fee relief?
+- [05-reading-delivery.md](05-reading-delivery.md) — does the delivered reading change value?
+- [06-cost-settlement.md](06-cost-settlement.md) — is the visit cost a real cash debit?
+- [07-decision-effect.md](07-decision-effect.md) — does the fresher reading reach a work order/settlement?
+- [08-evidence-settlement.md](08-evidence-settlement.md) — multi-day and year-boundary evidence; cosmetic or real?
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact file/symbol fixes.
+- [verification.md](verification.md) — doc/source anchors and probe inventory.
+
+## Probes (seed 1, public dispatcher)
+
+- `probes/probe-subscription-loop.seed1.ts` → `.out` — orientation, `subscribe`, fidelity, lag, delivery, cost settlement and the price-signal decision multiplier.
+- `probes/probe-subscription-variants.seed1.ts` → `.out` — `weather_premium` forecast bands and weather-advice failure, `advisory_desk` coverage, 5-day persistence and the day-365 expiry boundary.
+- `probes/probe-subscription-metadata.seed1.ts` → `.out` — fresh-observation orientation gap, `coveredBySubscription` mislabel and retroactive read accounting.
+
+All probes run with `bun <file>` from the repo root and no live model provider.
+

@@ -1,43 +1,51 @@
-# Path 5 - Inventory truth
+# Inventory truth
 
-Claim under test: quantity and quality must be integer-safe and conserved after
-the loss (`lat.md/invariants.md#Invariants`).
+## Scope
 
-## Source evidence (source-verified)
+Quantity and quality must be integer-safe and conserved after the loss.
 
-- Baling mints an integer `quantityKg` (`Math.floor`, `forage.ts:1070`) plus a
-  provenance lot and one ordinary `hay`/`silage` inventory lot whose value is
-  `quantityKg * valueCentsPerKg` (1208-1237).
-- Night spoilage: `trackedKg = min(lot.quantityKg, held.quantity)`,
-  `lossKg = floor(trackedKg * dailyLossRate)`, the inventory lot is decremented
-  through `consumeInventoryQuantity` (which pro-rates book value), and the
-  provenance lot is set to `trackedKg - lossKg`.
-- Combustion burns another integer kg capped by remaining kg, held quantity and
-  `lot.quantityKg * share`, and posts the ledger loss.
-- `src/farmbench/engine/markets.ts#sellSpotLot` synchronizes remaining forage
-  quantity and storage occupancy after a sale.
-- Records are bounded by `MAX_FORAGE_LOTS`, `MAX_FORAGE_TESTS` and the 24-record
-  windrow/live-lot/test bounds, with monotonic sequence fields.
+## Sources
 
-## Observed state changes
+- `lat.md/crops.md#Forage enterprise` — the provenance lot and ordinary `hay` inventory lot are one seam; `assertForageState` validates it.
+- `src/farmbench/engine/forage.ts#advanceForageNight` — spoilage and combustion writes.
+- `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity` — prorated quantity/value removal.
+- `src/farmbench/engine/state/invariants-extra.ts#assertForageState` — lot/inventory validation.
+- `src/farmbench/engine/ledger.ts#postLedgerEntry` — balanced loss postings.
 
-Conserved integer reductions of both the provenance and inventory lot.
+## Observed (seed `1`)
 
-## Rejection codes
+Dry 16% case, after 90 nights:
 
-`RECORD_CAP_EXCEEDED`, `NO_FORAGE_STAND`.
+- provenance `quantityKg` = 18,987 → 16,882; inventory `quantity` = 16,882 (equal).
+- inventory `valueCents` shrinks with quantity via `consumeInventoryQuantity`
+  (round-reduction on the book value); the provenance `valueCentsPerKg` stays 18.
+- Every night with a loss posts one balanced ledger entry: `losses` debit /
+  `inventory` credit of `round(lossKg × valueCentsPerKg)`.
+- After 180 nights: field `quantityKg` = `invQty` = 15,010; barn = 18,447.
 
-## Findings
+Wet 20% case, after 90 nights:
 
-F2: the Night spoilage path reduces the inventory lot's book value through
-`consumeInventoryQuantity` but posts **no** ledger write-down, so the `inventory`
-account (and any lending base that reads it) stays overstated while NAV falls.
-Only the combustion path posts a loss.
+- field `quantityKg` = `invQty` = 38; barn = 40; both integers.
+- combustion `burnedKg` is floored and capped (`min(floor(remainingKg), floor(held.quantity), floor(lot.quantityKg × share))`), so a lot can never go negative or overdraw its row.
+- ledger postings: 49 field / 31 barn for spoilage before combustion; 74/52 total after 90 nights.
+- `assertStateInvariants` passed on the field and barn states at day 30 and day 90.
+- `sell_forage` on the spoiled field lot settled 38 kg for 494 c (= 38 × 13 c/kg book value),
+  leaving the provenance lot synced.
 
-## Score effect
+## Representation / conservation caveats
 
-No negative or fractional lots reach NAV; the ledger/asset divergence is a bookkeeping gap (F2).
+- `assertForageState` requires `Number.isFinite(item.quantityKg)` but does **not** assert
+  `Number.isSafeInteger` or equality with the backing inventory quantity; the latter is
+  reconciled only when `advanceForageNight` next runs.
+- `consumeStoredForage` (livestock ration) reduces a hay/silage inventory row without
+  updating the provenance lot; the next Night pass reconciles `trackedKg = min(lot, held)`.
+  No invariant failure was observed, but the seam can be temporarily stale between feeding
+  and the Night close.
 
-## Verdict
+## Status
 
-PASS for conservation; PARTIAL for ledger truth (F2).
+- Evidence class: `runtime-probed` (seed `1`) plus `source-verified`
+- Outcome: **enforced in observed runs** — quantities and cents stay integer-safe and
+  conserved, invariants pass; the invariant does not yet assert provenance↔inventory
+  equality (finding F-05).
+

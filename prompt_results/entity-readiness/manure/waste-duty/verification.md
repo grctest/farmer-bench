@@ -1,63 +1,128 @@
-# Verification record: waste duty
+# Verification
 
-## Method and constraints honored
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No runtime probe was run (no operator authorization).
 
-- Source-first static audit of the **current** `src/` tree. Prior report files in this folder were read only as historical leads; no current status was inherited from them.
-- No `bun test`, no full check chain, no CI command, no live model provider/LLM API, no fixed-seed dispatcher probe (not authorized). Runtime behavior was **not re-probed**.
-- No source, test, catalog, config or `lat.md/` file was modified. Only report markdown under `prompt_results/entity-readiness/manure/waste-duty/` was written.
-- Evidence frame recorded, not executed: seed `1`, `standard` ruleset, default opening scenario, 365-day horizon.
-- Labels used: **source-verified** for current code facts; **historical** for prior-audit claims; **committed-artifact** for the dated lens JSON; no **runtime-probed** evidence exists in this run.
+## Source symbol anchors
 
-## Design docs consulted (non-test `lat.md/*.md`, plus root README/CHANGELOG)
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/engine/manure-storage.ts#MANURE_STORAGE_KINDS` | yes | yes | yes | 9 |
+| `src/farmbench/engine/manure-storage.ts#registerManureFacility` | yes | yes | yes | 3 |
+| `src/farmbench/engine/manure-storage.ts#dailyManureKg` | yes | yes | yes | 4 |
+| `src/farmbench/engine/manure-storage.ts#advanceManureStorageNight` | yes | yes | yes | 3 |
+| `src/farmbench/engine/manure-storage.ts#haulManure` | yes | yes | yes | 4 |
+| `src/farmbench/engine/manure-storage.ts#applyFinishedCompost` | yes | yes | yes | 3 |
+| `src/farmbench/engine/manure-storage.ts#buildCompostPile` | yes | yes | yes | 3 |
+| `src/farmbench/engine/manure-storage.ts#turnCompost` | yes | yes | yes | 3 |
+| `src/farmbench/engine/manure-storage.ts#manureAlerts` | yes | yes | yes | 5 |
+| `src/farmbench/engine/manure-storage.ts#mmpCadenceView` | yes | yes | yes | 7 |
+| `src/farmbench/engine/manure-management.ts#MMP_ANIMAL_UNIT_THRESHOLD` | yes | yes | yes | 5 |
+| `src/farmbench/engine/manure-management.ts#manureManagementStatus` | yes | yes | yes | 8 |
+| `src/farmbench/engine/waste-system.ts#WASTE_DUTY_REGULATIONS` | yes | yes | yes | 2 |
+| `src/farmbench/engine/waste-system.ts#WASTE_DUTY_KINDS` | yes | yes | yes | 7 |
+| `src/farmbench/engine/waste-system.ts#WASTE_SPILL_BASE_PENALTY_CENTS` | yes | yes | yes | 2 |
+| `src/farmbench/engine/waste-system.ts#wasteCollectionDue` | yes | yes | yes | 7 |
+| `src/farmbench/engine/waste-system.ts#deadStockDeadlineHours` | yes | yes | yes | 13 |
+| `src/farmbench/engine/waste-system.ts#pollutionLiabilityCents` | yes | yes | yes | 3 |
+| `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` | yes | yes | yes | 4 |
+| `src/farmbench/engine/waste-system.ts#wasteInspectionOutcome` | yes | yes | yes | 5 |
+| `src/farmbench/engine/waste-system.ts#pollutionRiderPremiumCents` | yes | yes | yes | 5 |
+| `src/farmbench/engine/waste-system.ts#POLLUTION_RIDER_PREMIUM_RATE` | yes | yes | yes | 2 |
+| `src/farmbench/engine/waste-system.ts#activatePollutionRider` | yes | yes | yes | 3 |
+| `src/farmbench/engine/manure-application.ts#MANURE_PROFILE_BANDS` | yes | yes | yes | 2 |
+| `src/farmbench/engine/manure-application.ts#manureSetbackCheck` | yes | yes | yes | 10 |
+| `src/farmbench/engine/manure-application.ts#manureWinterSpreadAssessment` | yes | yes | yes | 6 |
+| `src/farmbench/engine/manure-application.ts#MANURE_SETBACK_FT` | yes | yes | yes | 4 |
+| `src/farmbench/engine/soil-amendments.ts#applySoilAmendment` | yes | yes | yes | 5 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 8 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 41 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 30 |
 
-`lat.md/environmental-systems.md`, `lat.md/compliance-trade.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/crops.md`, `lat.md/land-water.md`, `lat.md/nutrient-herd-detail.md`, root `README.md`, root `CHANGELOG.md`. `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` and `deferred/` were excluded from status determination, per the prompt.
+## Deadline / constant checks
 
-## Source files inspected (exact symbols)
+| Constant | File | Value | Used by a live caller? |
+|---|---|---:|---|
+| `WASTE_COLLECTION_INTERVAL_DAYS` | `engine/waste-system.ts:39` | 7 | yes (`advanceWasteNightTick`, `get_waste_status`) |
+| `WASTE_SPILL_BASE_PENALTY_CENTS` | `engine/waste-system.ts:42` | 500 | yes (`pollutionLiabilityCents`) |
+| `NOTICE_TO_COMPLY_DAYS` | `engine/waste-system.ts:45` | 14 | reader only — no `NOTICE_TO_COMPLY` producer (**WD-02**) |
+| `NOTICE_TO_COMPLY_DAILY_FINE_CENTS` | `engine/waste-system.ts:54` | 500 | reader only (same) |
+| `DEAD_STOCK_DEADLINE_MIN_HOURS` / `_MAX_HOURS` | `engine/waste-system.ts:70,72` | 24 / 72 | yes (`deadStockDeadlineHours`, `deadStockCompliance`) |
+| `COMPOST_TURNS_REQUIRED` / `_CURE_DAYS` / `_FINISHED_SHARE` | `engine/manure-storage.ts:100-102` | 3 / 60 / 0.55 | yes (`turnCompost`, `advanceManureStorageNight`, `applyFinishedCompost`) |
+| `MAX_MANURE_FACILITIES` | `engine/manure-storage.ts:109` | 12 | yes (`registerManureFacility`, invariants) |
+| `WASTE_NIGHT_LIABILITY_CAP_CENTS` | `engine/waste-system.ts:261` | 50,000 | yes (`wasteNightLiabilityAccrualCents`) |
+| `POLLUTION_RIDER_DEFAULT_CAP_CENTS` | `engine/waste-system.ts:910` | 0 | yes (`pollutionLiabilityCents`) |
+| `POLLUTION_RIDER_PREMIUM_RATE` | `engine/waste-system.ts:913` | 0.10 | yes (`pollutionRiderPremiumCents`, `activate_pollution_rider`) |
 
-- `src/farmbench/engine/waste-system.ts` — constants `:39-72`, `WASTE_DUTY_KINDS :89-101`, `wasteCollectionDue :135`, `wasteDutyCostCents :176`, `chargeWasteDuty :190`, `WASTE_NIGHT_LIABILITY_CAP_CENTS :261`, `wasteNightLiabilityAccrualCents :319`, `deadStockDeadlineHours :379`, `noticeFineCents :432`, `manureStorageSafe :450`, `advanceWasteNightTick :487-798`, `WASTE_DUTY_REGULATIONS :814-866`, rider helpers `:910-974`, `wasteInspectionOutcome :1079-1117`.
-- `src/farmbench/engine/manure-storage.ts` — `MANURE_STORAGE_KINDS :89-93`, compost constants `:102-104`, caps `:111-113`, `registerManureFacility :343`, `manureReconciliation :447`, `drawManureFromStorage :472`, `dailyManureKg :528`, `advanceManureStorageNight :559-701`, `haulManure :747`, `buildCompostPile :862`, `turnCompost :936`, `applyFinishedCompost :985-1153`, `manureAlerts :1169`, `mmpCadenceView :1290`.
-- `src/farmbench/engine/manure-application.ts` — `MANURE_PROFILE_BANDS :37-66`, `manureVarianceActive :182`, `manureWinterSpreadAssessment :204`, `calculateManureNutrients :456`, `MANURE_SETBACK_M :560`, `manureSetbackMetres :603`, `manureSetbackCheck :646`.
-- `src/farmbench/engine/manure-management.ts` — `MMP_ANIMAL_UNIT_THRESHOLD :17`, `manureStorageAnimalUnits :45`, `manureManagementStatus :204`.
-- `src/farmbench/engine/soil-amendments.ts#applySoilAmendment :222`.
-- `src/farmbench/engine/finance-system.ts#createFinanceSystem :130-194` (manure Night call `:186`, covenants `:192`).
-- `src/farmbench/engine/finance/lending-night.ts#covenantsNight :149-194` (waste Night call `:168`).
-- `src/farmbench/engine/automation.ts#advanceWasteInspectionNight :452-542`, `#runNightAutomations :547-558`; `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem :2282-2314`.
-- `src/farmbench/engine/tick.ts#runTick :83-120`; `src/farmbench/engine/ledger.ts#postLedgerEntry :150`, `#payOrAccrue :373-414`.
-- `src/farmbench/engine/observe.ts#buildObservation :4013` (`manureReadiness` `:3646-3674`, rider `:3874-3881`); `src/farmbench/engine/observe-views.ts:1590-1619,5050-5080`; `src/farmbench/engine/observe-alerts.ts:4516-4519,4624`.
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants :127`; `state/manure-invariants.ts :27-125,128-320,322-375`; `state/invariants-waste.ts#assertWasteState :7-55`; `state/invariants-extra.ts#assertManureStorageState :1376-1424`, rider check `:2767-2776`.
-- `src/farmbench/engine/scoring-nav-helpers.ts#manureFacilityNavValueCents :46`, `#complianceLiabilityNavValueCents :64`; `src/farmbench/engine/scoring.ts:789,835`.
-- Tools: `src/farmbench/tools/registry.ts#providerVisibleTools :968`, `#availableToolsForState :1054`, `#exportToolSchemas :1157`, `#fallbackInputSchema :435`, `#validationSchemaFor :260`, `#mutationToolArgKeys :392`; `tools/registry/manure.ts#applyManure :216-832`, `#manureToolEntries :837-935`; `tools/registry/manure-storage.ts#manureStorageToolEntries :120-372`; `tools/registry/operations.ts#operationsToolEntries :70-416`; `tools/registry/compliance.ts#get_mmp_status :777`; `tools/input-schema-fallbacks.ts:1168-1189` and `input-schema-fallbacks.json`; `tools/tool-codes.ts` code registry.
+## Caller checks
 
-## Caller verification (search results)
-
-| Helper | Live callers found | Verdict |
+| Symbol | Live caller(s) | Status |
 |---|---|---|
-| `advanceWasteNightTick` | `finance/lending-night.ts:168` → `finance-system.ts:192` | live |
-| `wasteInspectionOutcome` | `automation.ts:495` → `runNightAutomations:558` → `scheduler/index.ts:2309`; `waste-system.ts:710` | live (dual) |
-| `advanceManureStorageNight` | `finance-system.ts:186` | live |
-| `manureStorageSafe` | `manure-storage.ts:1200`, `tools/registry/manure.ts:619` | live |
-| `manureReconciliation` | `manure-storage.ts:568,714,1215`, `tools/registry/manure-storage.ts:221` | live |
-| `pollutionRiderPremiumCents` / `activatePollutionRider` / `pollutionRiderFor` | `tools/registry/manure.ts:871,875,878,915,919`; `observe.ts:3875-3879`; `waste-system.ts:555,709` | live |
-| `noticeToComplyDeadline` / `noticeFineCents` | `waste-system.ts:440,668` (in-message); public barrel re-exports only otherwise | live helper, limited read exposure |
-| `WASTE_DUTY_REGULATIONS` | `waste-system.ts#wasteDutyRegulation :869` and `wasteInspectionOutcome :1114` | engine-internal only |
+| `advanceWasteNightTick` | `finance/lending-night.ts:237` (`covenantsNight`) ← `finance-system.ts:190` | live |
+| `wasteInspectionOutcome` | `engine/automation.ts:513` (`advanceWasteInspectionNight`) ← `:576` `runNightAutomations` ← `scheduler/index.ts:2326` | live |
+| `advanceManureStorageNight` | `engine/finance-system.ts:184` | live |
+| `manureStorageSafe` | `manure-storage.ts:1181` (`manureAlerts`), `registry/manure.ts:597` (`apply_manure`) | live |
+| `manureReconciliation` | `advanceManureStorageNight`, `daysToFull`, `manureAlerts`, `manage_manure status` | live |
+| `nextCollectionDay` | none under `src/` (re-export only) | **WD-09** |
+| `wasteDutyTotalCents` | none under `src/` (re-export only) | **WD-09** |
+| `expiredProductApplied` | none under `src/` (re-export only) | **WD-09** |
 
-## Duplicate-registration check
+## Source files cited
 
-`name:` literals counted in `src/farmbench/tools/`: `apply_manure`, `activate_pollution_rider`, `sell_bulk_lot`, `manage_manure`, `get_mmp_status`, `get_waste_status`, `collect_waste`, `contain_spill`, `get_spill_status` — exactly **one** registration each. No placeholder or shadow registration for these names.
+- `src/farmbench/engine/waste-system.ts` — present
+- `src/farmbench/engine/manure-storage.ts` — present
+- `src/farmbench/engine/manure-management.ts` — present
+- `src/farmbench/engine/manure-application.ts` — present
+- `src/farmbench/engine/soil-amendments.ts` — present
+- `src/farmbench/engine/automation.ts` — present
+- `src/farmbench/engine/finance-system.ts` — present
+- `src/farmbench/engine/finance/lending-night.ts` — present
+- `src/farmbench/engine/scheduler/index.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/observe-alerts.ts` — present
+- `src/farmbench/engine/observe-views.ts` — present
+- `src/farmbench/engine/predation.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/ledger.ts` — present
+- `src/farmbench/engine/tick.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/state/invariants-waste.ts` — present
+- `src/farmbench/engine/state/invariants-extra.ts` — present
+- `src/farmbench/engine/state/manure-invariants.ts` — present
+- `src/farmbench/tools/registry/operations.ts` — present
+- `src/farmbench/tools/registry/manure-storage.ts` — present
+- `src/farmbench/tools/registry/manure.ts` — present
+- `src/farmbench/tools/registry/compliance.ts` — present
+- `src/farmbench/tools/registry.ts` — present
+- `src/farmbench/tools/input-schema-fallbacks.ts` — present
+- `src/farmbench/runner/dispatcher.ts` — present
+- `src/farmbench/runner/tool-validation.ts` — present
 
-## Findings roll-up
+## lat.md references
 
-- **High:** F-WD-01 (dual spill-liability settlement), F-WD-02 (rider cap not consumed).
-- **Medium:** F-WD-03 (`collect_waste` non-idempotent).
-- **Low:** F-WD-04 (stale identity/work-order premise), F-WD-05 (`contain_spill` duty-selector schema parity), F-WD-06 (unmodeled spreader-capacity guard).
-- **Critical:** none.
+| Reference | Resolved |
+|---|---|
+| `lat.md/environmental-systems.md` | yes |
+| `lat.md/crops.md` | yes |
+| `lat.md/land-water.md` | yes |
+| `lat.md/livestock-systems.md` | yes |
+| `lat.md/nutrient-herd-detail.md` | yes |
+| `lat.md/compliance-trade.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `README.md` | yes |
+| `CHANGELOG.md` | yes |
 
-## Resolved since prior audit (source-verified, not re-reported)
+## Summary
 
-Prior F-01 (unobtainable rider) — now a registered priced tool; prior F-03 / M-05 (hardcoded invariant caps) — both invariant modules now import the exported caps; Night generation/inspection callers confirmed live; guardrail helpers `manureStorageSafe`/`manureReconciliation` confirmed live; prior M-09 rider path confirmed priced. The remaining rider defect is the distinct cap-consumption issue F-WD-02.
-
-## Limits
-
-- No fixed-seed 365-day run: technical repeatability and entity economics remain **Not verifiable**/**Not established**.
-- No runtime dispatcher probe: schema admission is inferred from `exportToolSchemas`/`availableToolsForState`/`validateToolArgs` source, not observed at runtime.
-- Source arithmetic proves constant values, integer-cent postings, idempotency stamps and invariant bounds; it cannot prove that a provider-visible call sequence reaches terminal state.
+- Anchors checked: 31
+- Missing anchors: 0
+- Unexported anchors: 0
+- Zero-caller helpers: 3 (`nextCollectionDay`, `wasteDutyTotalCents`, `expiredProductApplied`)
+- `NOTICE_TO_COMPLY` producers in `src/`: 0
+- lat.md references unresolved: 0
+- Runtime probes executed: 0

@@ -1,70 +1,32 @@
 # Stage 6 — Predation and pasture
 
-## Scope
+Tools in scope: `manage_predation` `register`/`install`/`risk`/`hygiene`/`dispose`/`status`/`assign_guardian`, `manage_pasture` (field pasture), `establish_paddock`, `move_herd`, `check_rotation`, `rotate_pasture`, `graze_paddock`, `fence_check`, `heat_paddock_water`, `manage_forage` `budget`/`status`.
 
-`manage_predation` (`register`, `install`, `risk`, `hygiene`, `dispose`, `status`,
-`assign_guardian`), guardian-dog controls, `manage_pasture`, `check_rotation` /
-`graze_paddock` effects, paddock rest/residual limits, stocking density, and
-`manage_forage budget/status`. Checks control permits/decay, dead-stock duties, pasture
-recovery, and live mortality/welfare effects.
+## Evidence class
+
+`source-verified` only. No runtime probe was executed.
 
 ## Evidence matrix
 
-| Public tool / action | Registration & availability | Handler → engine mutation | Persisted state / invariant | Evidence |
-| --- | --- | --- | --- | --- |
-| `manage_predation action=register` | `predationToolEntries` order 95.4, phase `M/A/E` | `registerPredation` | `HerdPredationState` with empty events/controls, bedding 90, pest count 4 | source-verified: `src/farmbench/engine/predation.ts:236-266`; `tools/registry/predation.ts:43-49` |
-| `action=install` (`controlId`, `permit`) | conditional required `controlId|control_id` | `installPredatorControl`; `trap` needs `permit:true`; cap 8 controls; cash-gated | control records with 100 condition | source-verified: `predation.ts:95-112, 695-744`; `tools/registry.ts:622-624` |
-| `action=assign_guardian` (`guardianHerdId`) | same | `assignGuardian`: dog species, live, health ≥70, fresh walk, not assigned elsewhere, cap 4 | `predation.guardianHerdIds` | source-verified: `predation.ts:301-350` |
-| `action=risk` | same | `predationRiskView` reads `predationRisk`, `predationProtectionEffect`, `predationRecoveryPath`, `grazingReserveView` | read-only | source-verified: `predation.ts:661-693` |
-| `action=hygiene` | same | `checkBarnHygiene`: 1,200c + bedding + clean care costs; sets bedding 95, pest count = seeded draw, last hygiene day | `HerdPredationState` | source-verified: `predation.ts:782-817` |
-| `action=dispose` (`method` render/compost/bury) | same | `chooseDisposalMethod`: pays method cost, records `dispose` care, sets method | predation seam + care ledger | source-verified: `predation.ts:747-779` |
-| `action=status` | same | lists registered herds, events, controls, disposal, bedding, pests, alerts | read-only | source-verified: `tools/registry/predation.ts:140-164` |
-| Night predation | `advancePredationNight` called from `runNightDomainPasses` | Seeded kill/injury draw from `predationRisk`; kill uses `removeHeadAndValue` + death movement + write-off ledger; injury −5 health; bedding decays 1.5/night; pest drift; dead-stock overdue notices | events ≤24, movements, notices | source-verified: `predation.ts:876-1051`; `src/farmbench/engine/labor-system.ts:539` |
-| `manage_pasture` / `assign_pasture` | `fieldWorkToolEntries` order 24 / housing group | assign/status/cut | `FieldState.pastureAcres`, `forageKgHa` | source-verified: `tools/registry/field-work.ts:1505-1674`; `housing.ts:1027-1071` |
-| `rotate_pasture` | `housingToolEntries` order 81.6 | `invokeRotatePasture`: gate `checkRotation` (fence, frozen water, 21-day rest), `grazePaddock`, vacated paddock rests, herd `paddockId` | `PaddockState` rest/forage/ceiling/residual/parasite; herd location/stamps | source-verified: `tools/registry/housing.ts:618-793`; `engine/grazing.ts:256-321, 474-536` |
-| `graze_paddock` (`days` 1..7) | housing group | `invokeGrazePaddock`: herd must stand in the paddock; one bout/day; `grazePaddock` | intake credited to herd reserve, paddock debit | source-verified: `tools/registry/housing.ts:843-966`; `engine/grazing.ts:256-321` |
-| Paddock Night | `advancePaddocksNight` from the livestock tick | every paddock +1 rest day, in-season regrowth, ceiling recovery past 21 days, parasite decay 0.95/day; occupied paddocks stay at rest 0 | `PaddockState` | source-verified: `engine/grazing.ts:388-455`; `src/farmbench/engine/livestock.ts:451` |
-| Stocking density | `stockingDensityAuHa` (AU/head sheep 0.2) | Night: condition penalty and mortality uplift applied to herd state | herd condition/head | source-verified: `engine/housing-grazing.ts:38-46, 142-180`; `engine/livestock-tick.ts:1321-1340` |
-| `manage_forage` | forage tool group | budget/status reads | forage plan | source-verified: `lat.md/crops.md#Forage enterprise` |
+| Requirement | Schema | Registration & availability | Handler → engine mutation | Night caller | Persisted state / invariants | Observation / alerts | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| `manage_predation register` | generated closed schema (`action`, `herdId`, `controlId`, `guardianHerdId`, `method`, `permit`) | `predationToolEntries` order 95.4, domain `livestock`, phase `M/A/E` | `registerPredation` opts the herd in (creates bounded `predation` seam) | `advancePredationNight` iterates registered herds (`labor-system.ts:571`) | `HerdState.predation`; `assertPredationState` caps events 24, controls 8, validates ids/disposal/percentages | `manage_predation status` + `predationAlerts` in observation | none | `src/farmbench/engine/predation.ts#registerPredation` | source-verified |
+| `install` controls | handler reads `controlId`, `permit` | same | `installPredatorControl`: valid controls `electric_fence`(0.65), `night_penning`(0.45), `lighting`(0.25), `trap`(0.7); trap requires `permit: true`; rejects unknown/duplicate/over-cap → specific codes | `controlEfficacy` decays linearly to a 0.3 floor over 730 days; `predationRisk` combines control efficacy × guardian reduction | `predation.controls`; `assertPredationState` | `risk` returns band + protection effect | install cost posted | `src/farmbench/engine/predation.ts#PREDATOR_CONTROLS`; `#installPredatorControl`; `#controlEfficacy` | source-verified |
+| Guardian dog deterrence | `assign_guardian` via `manage_predation`; dog bought via `buy_livestock`; walked via `perform_species_chore` | same | `assignGuardian`: requires dog species, live head > 0, health ≥70, `guardianWalkReduction > 0`, not self, not already assigned, ≤ `MAX_GUARDIAN_HERDS` (4); combines multiplicatively; walk freshness decays over 30 days; yard siting must be secured+sheltered+water and water care fresh | `predationRisk` reads `assignedGuardianReduction` | `predation.guardianHerdIds`, `yardSiting`, `care.lastWaterCheck*`, `waterReserveL` | `yard_siting` alert; `predationRiskView` | purchase cost; walk chore 800c | `src/farmbench/engine/predation.ts#assignedGuardianReduction`; `#assignGuardian`; `src/farmbench/engine/species-husbandry.ts#guardianWalkReduction` | source-verified |
+| Night kill/injury + live mortality | — | — | `advancePredationNight`: decayed bedding −1.5/night, pest creep, seeded `predation` risk capped 0.2; kill removes 1 head via `removeHeadAndValue`, posts `livestockWriteOffEntries`, appends `death` movement; injury −5 health; clears guardian walk if dog herd empties | `labor-system.ts:571` `advancePredationNight(next, seed)` | `predation.events` (cap 24), `head`, `healthPct`, `movements` (cap 256), ledger | `PREDATION_EVENT` notice; `DEAD_STOCK_OVERDUE` notice naming `manage_predation`; `predationAlerts` feed observation | write-off ledger entry on kill | `src/farmbench/engine/predation.ts#advancePredationNight` | source-verified |
+| `dispose` + dead-stock duty | handler validates `method` ∈ render/compost/bury | same | `chooseDisposalMethod` sets method; disposal scales future predation (0.85/0.9/1) and disease (0.75/0.85/1) exposure | `deadStockDisposalGate` each Night raises overdue notice | `predation.disposalMethod`; `assertPredationState` | overdue notice with enabling tool | renders cost; method economics in result | `src/farmbench/engine/predation.ts#chooseDisposalMethod`; `#deadStockDisposalGate` | source-verified |
+| `hygiene` | handler `herdId` | same | `checkBarnHygiene`: charges 1200c, restores bedding to 95, re-rolls pests from seed | `predationIntroductionMultiplier` feeds disease hazard | `predation.beddingConditionPct`, `pestCount`, `lastHygieneDay` | mortality/disease risk lower; observation | 1200c | `src/farmbench/engine/predation.ts#checkBarnHygiene` | source-verified |
+| `manage_pasture` assign / status / cut | generated closed schema | `fieldWorkToolEntries` order 24 | see stage 2; field-level pasture feed is consumed by `pastureIntake` in the tick; `cut` mints a hay/silage lot | `advanceHerdForTick` reads `pastureIntake` and `stockingDensityAuHa` each tick | `field.pastureAcres`, `field.forageKgHa`, `lastForageCutYearIndex` | `manage_pasture status` | cut lot value; feed reserve value | `src/farmbench/tools/registry/field-work.ts#manage_pasture`; `src/farmbench/engine/livestock-tick-helpers.ts#pastureIntake` | source-verified |
+| Paddock rest / residual / rotation | hand-written `move_herd`; generated schemas for `establish_paddock`, `rotate_pasture`, `check_rotation`, `graze_paddock`, `fence_check`, `heat_paddock_water` | `housingToolEntries` | `checkRotation` gates fence, `PADDOCK_REST_DAYS_REQUIRED` (21d), water-freeze (`tMinC` state-derived, caller `tMinC` echoed ignored); `grazePaddock` draws intake, drops `residualCm` (floor 2, `RESIDUAL_MIN_CM` 8 triggers `overgrazed` and 0.9× ceiling), resets `restDays` 0, raises `parasiteLoad`; vacated paddock gets `restPaddockGrowth` (parasite decay 0.95/rest-day, ceiling recovery) | `advancePaddocksNight` increments rest days, regrows in season, recovers degraded ceiling (called from `livestock.ts:452`) | `PaddockState`; one graze bout per herd per day (`lastGrazeYearIndex`/`lastGrazeDay`); `assertHousingInvariants` checks paddock refs | `check_rotation` preview; `rotate_pasture`/`graze_paddock` report intake/overgraze; `livestock-tick` parasite alert names `manage_livestock action=drench` | forage value credited on graze (`creditGrazedIntake`) | `src/farmbench/engine/grazing.ts#checkRotation`; `#grazePaddock`; `#PADDOCK_REST_DAYS_REQUIRED`; `#RESIDUAL_MIN_CM`; `src/farmbench/engine/grazing.ts#advancePaddocksNight` | source-verified |
+| Stocking density / overstocking consequences | — | — | `stockingDensityAuHa` (AU/head by species over grazeable acres) feeds `overstockingConditionPenalty` and `overstockingMortalityUplift`; `checkHousingCapacity` caps structural occupancy (`HOUSING_FULL`); the Night tick applies the overstocking penalty | `advanceHerdForTick` (tick) | `HerdState.conditionScore`, survival; `assertLivestock` | welfare score (space component); `herdWelfare` | loss via mortality/degraded output | `src/farmbench/engine/housing-grazing.ts#stockingDensityAuHa`; `#overstockingMortalityUplift`; `#overstockingConditionPenalty`; `src/farmbench/engine/housing.ts#checkHousingCapacity` | source-verified |
+| `manage_forage` budget/status | generated closed schema | `forageToolEntries` (`registry-work-order-forage.ts`) | read-only budget/status of forage supply and test turnaround (3 days) | `advanceForageNight` resolves seeded RFV | inventory lots; `assertInventorySeams` | budget/status readouts | forage test cost 4500c | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` | source-verified |
 
-## Trace
+## Notes
 
-1. **Exposed.** `manage_predation` is one entry; `rotate_pasture`, `graze_paddock`,
-   `check_rotation`, `assign_pasture`, `establish_paddock`, `fence_check` and
-   `heat_paddock_water` are separate housing-group entries with a single registration
-   each.
-2. **Reachable.** Predation must be registered on the protected herd; guardian dogs are
-   bought, walked and assigned. Paddock rotation is reachable from a fresh opening because
-   new paddocks start rested (`establish_paddock`) and Night rest advances.
-3. **Executed.** `advancePredationNight` is a live Night caller. `grazePaddock` is called
-   by both rotation and grazing tools, and `advancePaddocksNight` by the livestock tick.
-4. **Effective.** Predation kills remove head and book value with a write-off ledger row;
-   guardian/controls reduce risk multiplicatively (bounded at 1); grazing debits paddock
-   forage, credits the herd reserve (capped at 30c/kg), and overgrazing lowers the ceiling.
-5. **Observable.** Risk view publishes band, controls, guardian efficacy, carcasses,
-   protection before/after and pasture reserve; dead-stock overdue notices name
-   `manage_predation`.
-6. **Settled.** Balanced ledger posts; paddock/forage state persists across ticks.
-7. **Repeatable.** Control decay (`max(0.3, 1 - age/730)`), rest recovery and rotation are
-   cyclic; seal-second-year invariants hold.
-
-## Gaps recorded at this stage
-
-- **Hygiene can worsen pest pressure.** `checkBarnHygiene` replaces `pestCount` with
-  `floor(seededDraw * 6)` (0..5) instead of reducing the prior count, so a paid round can
-  raise pests from 0–4 to 5. `source-verified`: `predation.ts:806-813`.
-- **Guardian readiness hides a prerequisite.** See SRL-10: the dog's own predation seam
-  must exist for the walk stamp that `assign_guardian` requires.
-- **Carcass attractant can only clear through `manage_predation dispose`**, which requires
-  the herd to be registered for predation; an unregistered herd's dead stock is handled by
-  `husbandry_task dispose` instead. Both routes are valid but the observation does not
-  state which applies. `source-verified`: `predation.ts:188-197, 747-779`;
-  `registry/animal-care.ts:677-790`.
-- **`establish_paddock`/`graze_paddock` have no direct labour cost**; grazing binds herd
-  reserve value but no crew hours. Low drift.
+- Predator controls genuinely decay and actually reduce the nightly seed draw (`controlEfficacy` → `predationRisk` → `advancePredationNight`), and guardian dogs plus walks feed the same risk calculation. Dead stock raises attractance and disease risk; `chooseDisposalMethod` changes both. Live mortality writes book value off via the shared ledger, and `assertPredationState` bounds all collections.
+- Permits: `trap` requires `permit: true`; others do not. Raptor is protected (`PREDATOR_PROFILES`); no lethal control targets it.
+- Pasture path is real: paddock rest/recovery/parasite decay and overgrazing ceiling reduction are driven by `advancePaddocksNight` and read back by the next rotation. The field-level `manage_pasture` path and the paddock path are alternative grazing authorities — the field path feeds the Night tick, the paddock path is a rotation ledger.
 
 ## Stage verdict
 
-**Functional.** Predation, guardians, paddock rest/residual, overstocking and grazing intake
-are live engine paths wired to Night and to the public tools, with bounded state and
-invariants. The hygiene pest-count ordering is a localized defect, not a loop blocker.
+**Functional in source (not runtime-probed).** Predation controls, guardian dogs, dead-stock disposal, hygiene, pasture rest/residual limits, stocking density and mortality/welfare consequences are all wired from tool → engine → Night → state → observation → ledger.

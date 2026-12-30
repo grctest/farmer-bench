@@ -1,61 +1,36 @@
 # Stage 8 — Beneficial and wildlife interaction
 
-**Verdict: Not functional (entity-specific).** The shared suppression functions
-are live, but neither biological channel can act on `potato_pvy` /
-`potato_blackleg`: no beneficial organism targets a disease, so
-`release_beneficials` is refused on potato and `beneficialSuppression` returns 1;
-wildlife species do not include potato, so `wildlifeFieldFactor` returns 1.
-(PP-04 Medium.)
+## Scope
 
-| Gate | Result | Basis (source-verified) |
-|------|--------|-------------------------|
-| E | pass | `beneficialSuppression`, `cropRelevantBeneficialSuppression`, `beneficialFieldFactor`, `wildlifeFieldFactor`, `release_beneficials` all exported/registered. |
-| R | fail (entity) | `beneficialTargetsCrop(beneficialId, 'potato')` is false for every catalogued beneficial; no wildlife species hosts potato. |
-| X | pass (generic) / fail (entity) | Release handler refuses before cash (`INCOMPATIBLE_BENEFICIAL`); live suppression caller exists but cannot fire. |
-| F | fail (entity) | Suppression multiplier is exactly 1 for both potato disease ids and for potato wildlife. |
-| O | partial | `activeBeneficialReleaseView` and `get_wildlife_status` publish state, but no release can be created for these diseases. |
-| S | pass | No cash/inventory mutation on a refused release. |
-| P | not re-probed | No fixed-seed season executed. |
+Whether `beneficialSuppression`/`cropRelevantBeneficialSuppression` (the live path) and
+`wildlifeFieldFactor` interact with the same pressure, and whether `beneficialFieldFactor` is
+treated as advisory rather than settlement.
 
 ## Evidence matrix
 
-| Layer | Exact source symbol | Evidence class | Note |
-|-------|---------------------|----------------|------|
-| Beneficial catalog | `beneficials.ts#BENEFICIAL_PROFILES` 21–54 | source-verified | Targets only `soybean_aphid`, `corn_rootworm`, `two_spotted_spider_mite`; no disease target. |
-| Crop gate | `beneficials.ts#beneficialTargetsCrop` 315–322; `#cropRelevantPestIds` 306–310 | source-verified | potato relevant ids = late_blight/PVY/blackleg; no intersection → false. |
-| Live suppression | `beneficials.ts#beneficialSuppression` 356–378; `#cropRelevantBeneficialSuppression` 331–353 | source-verified | Returns 1 when no release targets the id; `MIN_SUPPRESSION = 0.4` floor (63). |
-| Live caller | `agronomy.ts#fieldPestSuppression` 844–856, called at 1715–1741 | source-verified | Uses `pestProfileIdsForPressure` (excluding provisional unless settled), so even the id list omits PVY/blackleg by default. |
-| Advisory helper | `beneficials.ts#beneficialFieldFactor` 279–286 | source-verified | Used in `field-work.ts:790` scouting only; not a settlement driver. |
-| Wildlife | `wildlife.ts#WILDLIFE_PROFILES` 32–84; `#wildlifeFieldFactor` 504+ | source-verified | Species crops: corn/soybean/alfalfa/wheat/sunflower; no potato → factor 1. |
-| Tool refusal | `field-work.ts#release_beneficials` 1724+; handler check at `beneficials.ts:145` | source-verified | `INCOMPATIBLE_BENEFICIAL` before ledger write. |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Benficial profiles published | PASS | `BENEFICIAL_PROFILES` (`beneficials.ts:21-60`): lady_beetle, lacewing, parasitic_wasp, predatory_mite with targets, efficacy, cost, persistence | source-verified |
+| Live suppression path | PASS | `cropRelevantBeneficialSuppression` (`beneficials.ts:464`) called from `agronomy.ts#fieldPestSuppression:882`, feeding `fieldPestQuality` (`agronomy.ts:1760`); `MIN_SUPPRESSION = 0.4` at `beneficials.ts:63` | source-verified |
+| Entity interaction (targets potato_pvy/blackleg) | **FAIL** | No `BENEFICIAL_PROFILES.targetPestIds` includes `potato_pvy` or `potato_blackleg` (or `potato_late_blight`) | source-verified |
+| `cropRelevantPestIds('potato')` includes provisional ids | PASS | `beneficials.ts:439-445` returns all profiles with cropIds containing `potato`, including PVY/blackleg — this can make `beneficialTargetsCrop` think a crop has relevant guilds | source-verified |
+| Active pressure list supplied to suppression tools | **PARTIAL** | `pestProfileIdsForPressure` (`pests.ts:627-665`) filters `provisional === true` out and only keeps a persisted id if one exists; so provisional pressure never narrows a beneficial release | source-verified |
+| `beneficialFieldFactor` treated as advisory, not settlement | PASS | Used only by `scout_field` (`field-work.ts:799`) as a scouting read; settlement uses `cropRelevantBeneficialSuppression` via agronomy | source-verified |
+| Wildlife live and shared | PASS | `wildlifeFieldFactor` (`wildlife.ts:595`) called from `agronomy.ts:1777` and `agronomy.ts:2275` (plus the wildlife status read `registry/wildlife.ts:219`); `economicThresholdForSpecies` uses `economicThresholdPressure` (`wildlife.ts:419`) | source-verified |
+| Wildlife + pest interaction | PASS | `fieldPestQuality` multiplies `wildlifeFactor` into quality (`agronomy.ts:1062-1125`) | source-verified |
 
-## Complete trace
+## Trace
 
-- `release_beneficials` on a potato field calls the handler which checks
-  `beneficialTargetsCrop(beneficialId, cropId)` (`beneficials.ts:145`). For every
-  catalogued beneficial the target ids are insect pests, while
-  `cropRelevantPestIds('potato')` is the three disease ids, so the check fails
-  and the tool refuses before any cash or inventory moves.
-- Even if a release were somehow persisted, `beneficialSuppression(field,
-  'potato_pvy'|'potato_blackleg', clock)` scans active releases and matches
-  `targetPestIds.includes(pestId)` (366–373); no profile lists either id, so
-  `strongest` stays 0 and the function returns exactly 1 (376–378). The live
-  `cropRelevantBeneficialSuppression` caller in `agronomy.ts#fieldPestSuppression`
-  therefore cannot reduce the persisted loss for these diseases (same conclusion
-  as the late-blight audit's PLB-02).
-- `wildlifeFieldFactor` returns 1 for crops absent from `WILDLIFE_PROFILES`
-  (potato is absent), so the wildlife trailing factor in `fieldPestQuality`
-  (`agronomy.ts:1742`) is inert for potato.
-- `beneficialFieldFactor` is correctly treated as a scouting/advisory helper
-  (`field-work.ts:790`), not a settlement driver — this part of the prompt's
-  intent is satisfied.
-- There is no "beneficial release" recovery path for a PVY/blackleg outbreak,
-  which matters for stage 10 recovery options.
+- `release_beneficials` (`field-work.ts:1876`) → `beneficialTargetsCrop` (uses
+  `cropRelevantPestIds`) → `releaseBeneficials` (charges ledger, stores field record).
+- Tick: `fieldPestSuppression(field, cropId, clock, activePestIds)` is called by agronomy with
+  `pestProfileIdsForPressure(...)`, which excludes provisional ids → `cropRelevantBeneficialSuppression`
+  returns 1 for potato.
+- Scouting: `beneficialFieldFactor(field, clock, profile.id)` is called with the selected profile
+  (PVY at emergence) → no beneficial targets PVY → factor 1.
 
-## Findings
+## Stage verdict
 
-- PP-04 (Medium) — add a disease-targeting beneficial (and register it), or stop
-  advertising a beneficial-release enabling tool for these diseases. Exact fix
-  and regressions in [findings-and-fixes.md](findings-and-fixes.md#findings-and-fixes).
-
-Runtime behaviour was not re-probed; no dispatcher probe.
+**Partially functional** — the biological control and wildlife mechanisms are live and shared, but
+neither can interact with the provisional potato disease profiles; there is no biological path for
+this entity.

@@ -1,51 +1,63 @@
-# Stage 5 — Inventory consumption: is the downstream quantity decremented exactly once against a real balance?
+# 05 — Inventory consumption
 
-**Contract (docs).** `lat.md/crop-operations.md#Value-added processing` and
-`#Hauling and storage`: `consumeInventoryQuantity` is the single consumption
-authority; uncapped caller quantities would mint cash, so callers cap first and
-the helper rejects over-draws. `lat.md/crop-operations.md#Hauling and storage`
-also notes the received-lot id is the haul idempotency key, so a replay cannot
-double settle.
+## Question
 
-**The helper.** `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity`
-(873-917):
+Is the downstream quantity decremented exactly once against a real balance, and is
+over-consumption refused?
 
-- throws `RangeError` for an unknown lot (878-881), non-finite/non-positive
-  quantity (882-884), and over-draw `quantity - lot.quantity > 1e-9` (885-889);
-- removes the lot row entirely when `take >= lot.quantity` (890-893), so no
-  zero-quantity residue is created;
-- otherwise decrements `quantity` and pro-rates `valueCents` and
-  `weanedPremiumCents` (894-916).
+## Contract
 
-**Live callers (all pre-cap).** `value-added-processing.ts:1050`,
-`diversified-enterprises.ts:1603`, `engine/markets.ts:1053`,
-`markets-specialty.ts:1186/1552/1601`, `engine/flower-enterprise.ts:731`,
-`engine/forage.ts:821/853`, `engine/perennial-blocks.ts:1216/1300`.
-Because every live caller bounds the quantity before calling, over-consumption
-and double-decrement are prevented; the helper is invoked at most once per
-settlement path.
+`consumeInventoryQuantity` (`src/farmbench/engine/storage-logistics.ts`, line 1036)
+finds the lot, rejects missing lots, non-positive/non-finite quantities and over-draws
+(`quantity > lot.quantity + 1e-9`), pro-rates `valueCents` (and `weanedPremiumCents`) on
+a partial draw, and removes the lot entirely at full consumption.
 
-**What works (source-verified).** The decrement is against the real
-`state.inventory` array returned by the helper and committed by the dispatcher;
-value is conserved pro rata; a fully consumed lot disappears. The sale paths
-call it after all gates and liens pass, so a rejected sale does not consume
-stock.
+Live callers (all `src/farmbench`):
 
-**What is broken / missing for an agent.**
+- `src/farmbench/engine/value-added-processing.ts:1149` (`processValueAddedBatch`)
+- `src/farmbench/engine/diversified-enterprises.ts:1874` (`applyDigestate`)
+- `src/farmbench/engine/markets.ts:1074` (elevator settlement)
+- `src/farmbench/engine/flower-enterprise.ts:746`
+- `src/farmbench/engine/forage.ts:844, 898`
+- `src/farmbench/engine/perennial-blocks.ts:1215, 1299`
+- `src/farmbench/tools/registry/markets-specialty.ts:1289, 1710, 1746`
+- and all other sale paths that decrement lots.
 
-- **L3 (contract, not a mint bug).** The helper returns only the new inventory
-  array; it does not report `consumed`/`shortfall` and does not assert the lot's
-  unit. A future caller that forgets the pre-check receives a `RangeError`
-  (classified as `HARNESS_ERROR` at the dispatcher) instead of a coded
-  `INSUFFICIENT_INVENTORY` envelope the agent can act on. Current live callers all
-  pre-cap, so this is a robustness gap, not a live double-mint.
-- **L4.** No invariant requires a positive inventory quantity; the generic
-  non-negative check (`src/farmbench/engine/state/invariants.ts:1558-1566`) and
-  graded-stamp check (`invariants-extra.ts:2378-2400`) would allow a zero row if
-  some future writer left one. No current producer does.
+## Evidence (`--seed 1`)
 
-**Fix.** Return `{ inventory, consumed, shortfall }` and assert the unit, or
-keep the throw and add a thin boundary wrapper (L3); add a positive-quantity /
-`depleted` invariant (L4). Details in [findings-and-fixes.md](findings-and-fixes.md).
+Probe: `probes/probe-05-inventory-consumption.seed1.ts` →
+`probes/probe-05-inventory-consumption.seed1.json`.
 
-**Findings referenced:** L3, L4 (Low). Consumption against a real balance passes.
+1. Helper on a 100 kg / 20,000 c lot:
+   - consume 30 → quantity 70, value 14,000 c (pro-rata);
+   - consume all 70 → lot removed (0 lots remaining).
+2. Refusals:
+   - over-draw (`70.0000001` against 70) → `RangeError: settlement quantity ... exceeds
+     lot ... quantity 70`;
+   - zero and negative → `RangeError: settlement quantity must be finite and positive`;
+   - unknown lot → `RangeError: inventory lot does not exist`.
+3. Public sale path (`sell_direct`, `direct_csa`, raw corn 100 kg):
+   - sale 10 kg → `OK`, revenue 5,110 c; lot becomes exactly 90 kg / 18,000 c; cash moved
+     by 4,660 c (revenue minus labour/fees), two ledger postings; no double decrement.
+   - sale the remaining 90 kg → `OK`; lot removed; no zero-quantity lot.
+   - further sale → `NO_SUCH_LOT`.
+
+## What works
+
+- Decrement happens exactly once per call; the balance is the persisted inventory lot.
+- Full consumption removes the lot; no zero-quantity ghost remains.
+- Value (and weaned premium) pro-rates correctly on partial draws.
+- Over-consumption, zero, negative and unknown lots all fail closed.
+
+## What is broken / missing for an AI agent
+
+- **Boundary failure wrapping:** the helper throws `RangeError` on over-draw; public
+  tool callers must catch and map it to a registered code. The public paths probed here
+  do map cleanly (`INSUFFICIENT_INVENTORY`/`NO_SUCH_LOT`). Source inspection shows
+  `markets-specialty.ts` wraps the call in a try/catch; no leak was observed.
+- No defect in this stage.
+
+## Verdict
+
+**Works.**
+

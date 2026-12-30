@@ -1,0 +1,79 @@
+{
+  "seed": "1",
+  "trace": [
+    {
+      "label": "start",
+      "day": 1,
+      "phase": "morning",
+      "healthPct": 100,
+      "feedReserveKg": 0,
+      "waterReserveL": 0,
+      "readinessDue": [
+        "feed_reserve_empty",
+        "water_reserve_empty"
+      ],
+      "readinessDueDay": 1
+    },
+    {
+      "label": "feed-call",
+      "ok": true,
+      "code": "OK",
+      "credited": {
+        "herdId": "H-001",
+        "hasLedger": true,
+        "lastFedDays": 0,
+        "lastWaterDays": null,
+        "lastBeddingDays": null,
+        "lastVetDays": null,
+        "lastInspectionDays": null,
+        "neglected": false,
+        "healthPenaltyPerDay": 0,
+        "reasons": [
+          "water_reserve_empty"
+        ]
+      }
+    },
+    {
+      "label": "after-feed",
+      "day": 1,
+      "phase": "morning",
+      "healthPct": 100,
+      "feedReserveKg": 6.6,
+      "waterReserveL": 0,
+      "readinessDue": [
+        "water_reserve_empty"
+      ],
+      "readinessDueDay": 1
+    },
+    {
+      "label": "day2-morning-after-night",
+      "day": 2,
+      "phase": "morning",
+      "healthPct": 82,
+      "feedReserveKg": 0,
+      "waterReserveL": 0,
+      "readinessDue": [
+        "feed_reserve_empty",
+        "water_reserve_empty"
+      ],
+      "readinessDueDay": 2
+    },
+    {
+      "label": "feed-call-day2",
+      "ok": true,
+      "code": "OK"
+    },
+    {
+      "label": "day2-after-feed",
+      "day": 2,
+      "phase": "morning",
+      "healthPct": 82.5,
+      "feedReserveKg": 6.38,
+      "waterReserveL": 0,
+      "readinessDue": [
+        "water_reserve_empty"
+      ],
+      "readinessDueDay": 2
+    }
+  ]
+}

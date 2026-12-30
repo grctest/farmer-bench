@@ -1,46 +1,60 @@
-# Stage 9 — Profit, invariants and repeatability (`mmp`)
+# Stage 9 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable (runtime).** A source-only audit can reconcile the fixed fee arithmetic and prove the NAV double-count defect, but it **cannot** establish that a fixed-seed 365-day run reaches terminal state without harness faults, that a second season preserves mass balance and due dates, or that the entity is profitable. No dispatcher probe or test was run (explicitly forbidden). Technical support and economics are reported separately below.
+**Verdict: Not runtime-verified (source-only).**
 
-**Evidence frame:** seed `1`, `standard`, default opening, 365-day horizon (**recorded only** — not executed). Current claims **source-verified**; no **runtime-probed** claim anywhere in this audit.
+Invariants and NAV wiring are source-verified. Profitability and cross-season persistence cannot be established without a fixed-seed dispatcher probe; the prompt does not authorize one. This stage reports the source-derived ledger arithmetic and the repeatability constraints.
 
-## Evidence matrix
+## Invariants and settlement wiring
 
-| Gate | Claim / source symbol | Evidence class |
-|---|---|---|
-| Exposed | `get_nav_breakdown` (`tools/registry/observability.ts`), `get_mmp_status`, `get_manure_applications`, `get_observation` | source-verified |
-| Reachable | All reads phase `'*'`; NAV buckets exposed only as optional audit fields (`lat.md/scoring.md:37-43`) | source-verified |
-| Executed (static) | Fee/penalty postings in `fileManureManagementPlan` (`tools/registry/compliance.ts:209-216`) and `sweepMmpDeadlines` (`compliance.ts:663-687`); `postLedgerEntry` requires balanced debits=credits (`ledger.ts:150-190`) | source-verified |
-| Effective (static) | `complianceLiabilityNavValueCents` adds each retained filing's `feeCents` to NAV `obligations` (`scoring-nav-helpers.ts:64-73`, `scoring.ts:835-837`) — defect MMP-H2; `manureFacilityNavValueCents` prices facilities once in `structures` (`scoring.ts:789-796`) | source-verified |
-| Observable | `NavBreakdownSchema` declares `manureFacilityNavCents` and `complianceLiabilityNavCents` as optional, with basis labels and producers (`lat.md/scoring.md:31-43`, `scoring.ts:145-146,224-230`) | source-verified |
-| Settled | `manureStorageSafe`/mass ledger invariants, filing retention invariant, tick-level invariant hub (`tick.ts:109-117`, `state/invariants.ts:127-201,675-679`); dispatcher post-commit invariant (`runner/dispatcher.ts:1620`) | source-verified |
-| Durable | Year rollover: `mmpCadenceWindow` walks `filedAt.yearIndex+1 … clock.yearIndex` (`manure-management.ts:121-134`); haul cap keyed to `clock.yearIndex` (`manure-storage.ts:733-740`); `haulsForYear` lets a new season start with a fresh 24-haul allowance; `lastAnnualFeePaidYearIndex` persists across years | source-verified |
-| Repeatable/economical | **Not verifiable** — no fixed-seed dispatcher probe permitted; no second-season run executed | not re-probed |
+| Invariant / settlement | Source | What it enforces | Evidence |
+|---|---|---|---|
+| `assertManureStorageState` | `src/farmbench/engine/state/invariants-extra.ts:1500` | caps (12 facilities / 12 windrows / 24 hauls per year), unique ids, live overflow marks, live windrow facilities, windrow mass reconciliation, haul bounds | `source-verified` |
+| `assertManureStorageMassConservation` | `src/farmbench/engine/state/manure-invariants.ts:322` | `filled - applied - hauled - windrowFeed - clampLoss == Σ levelKg` (±1 kg); windrow feed ≤ ledger | `source-verified` |
+| `assertManureApplicationRecords` | `manure-invariants.ts:27` | N accounting (`applied == yearOneAvailable - volatilized`), per-acre consistency, clock consistency, unique ids | `source-verified` |
+| `assertManureManagementPlanState` | `manure-invariants.ts:128` | filing dates, covered years monotonic, application references, retention stamp = `filedAt.yearIndex + 5`, latest annual year = `lastAnnualFeePaidYearIndex` | `source-verified` |
+| `assertStateInvariants` call | `src/farmbench/engine/tick.ts:122` and dispatcher | every tick and every mutation | `source-verified` |
+| NAV facility asset | `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:54`) | registration cost × `conditionPct/100`, folded into `structures` (`scoring.ts:882`) | `source-verified` |
+| NAV compliance liability | `complianceLiabilityNavValueCents` (`scoring-nav-helpers.ts:72`) | **adds every filing's `feeCents` while `recordsRetainedThroughYearIndex >= clock.yearIndex`** into `obligations` (`scoring.ts:940`) | `source-verified` → **MMP-04** |
+| NAV soil quality | `environmentalQualityBreakdown` (`scoring.ts:596`) | soil N/P/K ratios × 8,000¢/acre (capped 1.1×), so land-applied manure reprices NAV | `source-verified` |
+| Ledger | `postLedgerEntry` (`ledger.ts`) via `pay` | balanced entries for facility, haul, overflow, compost cure and MMP fees/fines, each once | `source-verified` |
+| Night order | `finance-system.ts:184` | `advanceManureStorageNight` runs after consultations/advice and before market rhythm and covenants | `source-verified` |
+| MMP fine | `sweepMmpDeadlines` called at `lending-night.ts:173` | posted through `postLedgerEntry` to `fines` / `cash` | `source-verified` |
 
-## Source arithmetic (no runtime claim)
+## Source-derived year arithmetic (standard opening; seed `mmp-audit-2026`, declared only)
 
-| Quantity | Authority | Value |
-|---|---|---|
-| Initial filing fee | `MMP_INITIAL_FILING_FEE_CENTS` (`manure-management.ts:19`) | 25,000¢ |
-| Annual fee | `manureManagementAnnualFeeCents:328-341` | `min(50_000, max(1_500, round(AU × 15)))` |
-| Construction permit / review | `MMP_CALIBRATED_FRAMEWORK.constructionPermitFeeCents`, `CONSTRUCTION_REVIEW_PENALTY_CENTS` (`compliance.ts:577`) | 25,000¢ each at ≥1,000 AU |
-| Late annual penalty | `MMP_LATE_PENALTY_PCT`, cap (`compliance.ts:568-571`) | 10% of annual fee, cap 45,000¢, 30-day grace |
-| Overflow fines | `MANURE_STORAGE_KINDS` (`manure-storage.ts:89-93`) | pit 12,000¢, lagoon 18,000¢, stockpile 8,000¢ |
-| Haul economics | `freightCostCents` + catalog/provisional 1.2¢/kg (`manure-storage.ts:725,747-859`) | revenue credited once; zero-book-value lot retired by `sell_bulk_lot` |
-| Record retention | `MMP_RECORD_RETENTION_YEARS = 5` | filing stamp `filedAt.year + 5` |
-| Synthetic-N threshold | `syntheticNmpThresholdEnforcementStatus` | disabled |
+Costs to stand up and run an MMP for one year at the smallest qualifying scale:
 
-No published reference profit figure for the MMP entity exists in the allowed docs, and this audit did not run the reference-year driver. **Economic viability is therefore not established.**
+| Item | Amount |
+|---|---|
+| Register 3,000 kg pit (120 AU → 520 AU) | 3,600¢ |
+| Initial MMP filing | 25,000¢ |
+| Annual fee (520 AU, due year 1, outside year-0 horizon) | 7,800¢ |
+| Late penalty if that annual update is missed (10 %, cap 45,000) | 780¢ |
+| Facility condition wear (24 months? 12 × 0.5 % = 6 pts) reprice | ~6 % of 3,600¢ NAV |
 
-## Technical support (separate verdict)
+Returns within one 365-day year from the 60-layer opening:
 
-Core mechanics are live and source-verified: registration/filing, AU classification, fee/penalty posting, cadence due dates, Night fill and overflow, haul/compost/land-return, gates, alerts, NAV buckets and invariants. Two High findings (MMP-H1 dead variance writer, MMP-H2 NAV double-count) and four Medium findings prevent a "fully functional" technical verdict. **Technical support: partial.**
+| Item | Amount |
+|---|---|
+| Manure mass generated | ~548 kg |
+| Haul-sale revenue at catalog 2¢/kg | ~1,096¢ (before freight) |
+| Freight for one 1-load haul | 1,850¢ × distance km → 10 km costs more than the revenue |
+| Nutrient returned to soil | ~0.6 short tons poultry litter: gross ~36 lb N, 33 lb P₂O₅, 24 lb K₂O; applied to ≤40 acres |
+| Soil-quality NAV delta | bounded by 8,000¢/acre × (cap 1.1 − 1.0) = 800¢/acre → ≤ 32,000¢ only if ratios reach the cap, unreachable from 548 kg |
+| `applyFinishedCompost` charge | 40 acres × 4,200¢ = 168,000¢ (cancels the nutrient gain many times over) |
+| `apply_manure` charge | 0¢ (free) |
 
-## Economic result (separate verdict)
+**Reading:** the entity is a compliance cost centre in a small standard season. It only pays back if the operation already has enough herd mass to fill loads or lift soil nutrients substantially; even then, the 25,000¢ initial fee plus storage capex dominate a single 365-day season. One seed cannot establish profitability.
 
-Fee arithmetic is deterministic and bounded; the filing fee is settled once in cash and (defect MMP-H2) carried again as a NAV liability for five years. Return-to-land has no direct application cash cost (disclosed), compost amendment charges through `applySoilAmendment`, and haul revenue comes from the catalog/provisional price minus freight. **Economic result: not established** — no seed run, no profitability claim, no repeat-season mass-balance measurement.
+## Repeatability
 
-## Findings on this stage
+- **Cross-season persistence:** `massLedger`, facility `levelKg`/`conditionPct`, `windrows`, `hauls[]`, `manureManagementPlan.filings[]`, `initialFiledAt`, `anniversaryDayOfCropYear`, `lastAnnualFeePaidYearIndex` and `programsState.applications` penalty markers all live in persisted state and survive year rollover.
+- **Year-boundary caps:** `haulsForYear` filters by `yearIndex`, so the 24-haul cap resets; `assertManureStorageState` allows `MAX_MANURE_HAULS × (yearIndex + 1)` retained records.
+- **Year-boundary deadline:** `mmpCadenceWindow` iterates absolute `yearIndex` values and handles the anniversary day, so the year-1 annual update and the 10 % penalty are reachable in a second season.
+- **Not verified:** a second-season replay, terminal-state completion, and whether the year-1 invariant holds after the annual filing (the `latestAnnualYear === lastAnnualFeePaidYearIndex` rule) were not executed. The aggregate `filings` array is validated only structurally.
+- **Known repeatability bug (MMP-11):** if a plan exists without a `filings` row, the overdue path stays silent.
 
-- **MMP-H2 (High):** `complianceLiabilityNavValueCents` (`scoring-nav-helpers.ts:64-73`) sums `filing.feeCents` while `recordsRetainedThroughYearIndex >= clock.yearIndex`; `computeDetailedNav` adds it to `obligations` (`scoring.ts:835-837`), and `navLiabilityTotalCents` uses `obligations` (`scoring.ts:1405-1407`). The filing handler already debited the same fee from cash (`tools/registry/compliance.ts:209-216,245-261`). NAV is understated by the paid fee for the retention window. Fix and regressions in [findings-and-fixes.md](findings-and-fixes.md#mmp-h2-high-nav-double-counts-the-already-paid-mmp-filing-fee).
-- Source-verified non-finding: collection caps in both invariants now use exported constants (`MAX_MANURE_FACILITIES`/`MAX_COMPOST_WINDROWS`/`MAX_MANURE_HAULS`), so a state at 12/12/24 validates and one over is rejected — historical M-05/MMP prior F-04 resolved.
+## Technical vs economic result
+
+- **Technical support:** partially supported (see findings; the deadline loop and disposal/land-return mechanics have gaps).
+- **Economic viability:** not established; source arithmetic shows a net cost at the smallest qualifying scale and a strong sensitivity to herd mass and the (currently overpriced) compost-application charge.

@@ -1,0 +1,79 @@
+{
+  "seed": "1",
+  "flow": {
+    "buy": "OK",
+    "schedule": {
+      "code": "WELL_CAPACITY_EXCEEDED",
+      "advice": null,
+      "suggestedMm": 0.42
+    },
+    "irrigateAtSuggested": {
+      "code": "OK",
+      "data": {
+        "id": "WO-001",
+        "operation": "irrigate_run",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "machineId": "chisel_plow_12ft",
+        "operatorId": "W-owner",
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 0,
+        "status": "active",
+        "progressPct": 0,
+        "totalDistanceKm": 28.166,
+        "remainingDistanceKm": 28.166,
+        "areaRateAcH": 7.116634986335999,
+        "startedTick": 0,
+        "lastProgressTick": 0,
+        "lastProgressHours": 0,
+        "pausedReason": null,
+        "pausedDay": null,
+        "pausedYearIndex": null,
+        "effectData": {
+          "kind": "irrigate_field",
+          "mm": 0.42
+        },
+        "workOrderId": "WO-001",
+        "workOrderStatus": "active",
+        "warnings": [
+          "setback_unknown:state_distances_required"
+        ],
+        "setbackUnknown": true
+      }
+    },
+    "workOrderCount": 1,
+    "workOrders": [
+      {
+        "id": "WO-001",
+        "operation": "irrigate_run",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "machineId": "chisel_plow_12ft",
+        "operatorId": "W-owner",
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 0,
+        "status": "active",
+        "progressPct": 0,
+        "totalDistanceKm": 28.166,
+        "remainingDistanceKm": 28.166,
+        "areaRateAcH": 7.116634986335999,
+        "startedTick": 0,
+        "lastProgressTick": 0,
+        "lastProgressHours": 0,
+        "pausedReason": null,
+        "pausedDay": null,
+        "pausedYearIndex": null,
+        "effectData": {
+          "kind": "irrigate_field",
+          "mm": 0.42
+        }
+      }
+    ]
+  }
+}

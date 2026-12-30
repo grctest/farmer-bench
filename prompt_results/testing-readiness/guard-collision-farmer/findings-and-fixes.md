@@ -1,103 +1,151 @@
-# Findings and fixes - guard-collision farmer
+# Findings and fixes
 
-Severity-ranked. No guard weakened, no fixture edited. Evidence classes:
-`source-verified`, `runtime-probed`, `historical`.
+Re-derived on 2026-12-29 for `prompts/testing_prompts/47-guard-collision-farmer.md`.
+Evidence: `doc-verified`, `source-verified`, `runtime-probed` (seed 1). No source,
+test, catalog, config or `lat.md` file was changed.
 
-## F1 - MEDIUM: published guard precedence does not match `invokeToolCore`
+Ranked by severity.
 
-- **Evidence:** `source-verified` + `runtime-probed`.
-- **Where:** contract in `src/farmbench/runner/invoke-guards.ts:4-6` and
-  `lat.md/runner-internals.md:29`; implementation
-  `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`1084-1524`).
-- **Why it matters:** the documented order puts `BANKRUPT` before
-  `PHASE_NOT_ALLOWED` and `TOOL_NOT_AVAILABLE` after `UNKNOWN_TOOL`. The code
-  runs the declared-phase gate (1178), the Night non-interactive gate (1242)
-  and the prerequisite gate (1264) before `BANKRUPT` (1285), and the
-  unknown-tool strike branch (1149-1166) can return `LIMIT_REACHED` early. At
-  Night a known mutation reports `PHASE_NOT_ALLOWED`, never `BANKRUPT`.
-  Additionally `PHASE_WINDOWS.night.maxRounds` is 0 (`clock.ts:42-48`), so the
-  round-budget guard is skipped (`dispatcher.ts:1093-1095`) and the prompt's
-  "all four guards at Night" collision cannot be built with the budget guard
-  active.
-- **Fix:** either move the `BANKRUPT` check above the phase/prerequisite gates
-  and the strike lock below the unknown-tool branch, or update the
-  `invoke-guards.ts` docstring and `lat.md/runner-internals.md` to the real
-  order and state explicitly that Night has zero rounds so the budget guard is
-  inactive there.
-- **Regression scenario:** positive - the same four-way setup yields one
-  documented code on both paths; negative - `PHASE_NOT_ALLOWED` must not win
-  over `BANKRUPT` if the doc keeps its current order.
+## F1 — HIGH: Guard codes are canonicalized to generic codes before return
 
-## F2 - MEDIUM: boundary codes are canonicalised before callers see them, and one consumer still checks the legacy literal
+**Observed.** The Night collision returns `code: "NOT_FOUND"` with
+`data.rawCode: "UNKNOWN_TOOL"`. A missing prerequisite returns
+`code: "PHASE_NOT_ALLOWED"` with `data.rawCode: "TOOL_NOT_AVAILABLE"`. The guard
+name is not in the primary code field, violating prompt section 3.4 ("must name
+the guard, not a generic `NOT_FOUND`").
 
-- **Evidence:** `source-verified`.
-- **Where:** `src/farmbench/tools/tool-codes.ts#LEGACY_TOOL_CODE_ALIASES`
-  (`60-69`), `#canonicalToolCode` (`980-985`), `#BOUNDARY_RESULT_CODES`
-  (`72-88`); `src/farmbench/runner/dispatcher.ts#envelope` (`707-753`);
-  `src/farmbench/validity/exploits.ts#runExecutedExploitSuite` (`786-791`).
-- **Why it matters:** `UNKNOWN_TOOL` is published as `NOT_FOUND` and
-  `TOOL_NOT_AVAILABLE` as `PHASE_NOT_ALLOWED`; the specific guard survives only
-  as `data.rawCode`, and only for object payloads. The prompt's criterion "the
-  result must name the guard, not a generic `NOT_FOUND`" is therefore not met at
-  the top level. More concretely, the executed exploit suite's skip branch for
-  `UNKNOWN_TOOL` is dead, so an unregistered-tool step counts as resolved and
-  can inflate `executed` coverage.
-- **Fix:** emit the canonical codes at the construction sites
-  (`NOT_FOUND` for an unknown tool, `PHASE_NOT_ALLOWED` with a
-  `reason: 'PREREQUISITE_DOMAIN'` for the prerequisite gate), keep `rawCode`
-  for compatibility, and update `runExecutedExploitSuite` to skip on
-  `NOT_FOUND` (or on `data.rawCode === 'UNKNOWN_TOOL'`). Remove the legacy
-  codes from `BOUNDARY_RESULT_CODES` or mark them deprecated aliases.
-- **Regression scenario:** positive - a step naming an unregistered tool is
-  skipped and the probe is not counted as executed; negative - a real
-  domain rejection (`UNKNOWN_LOT`) must still fail the step rather than being
-  skipped as unknown.
+**Root cause.**
+- `src/farmbench/tools/tool-codes.ts:67` maps `UNKNOWN_TOOL: 'NOT_FOUND'` and
+  `src/farmbench/tools/tool-codes.ts:70` maps
+  `TOOL_NOT_AVAILABLE: 'PHASE_NOT_ALLOWED'` in `LEGACY_TOOL_CODE_ALIASES`.
+- `src/farmbench/runner/dispatcher.ts:730` (`envelope`) applies
+  `canonicalToolCode(code)` to every envelope before `requireToolResultCode`.
 
-## F3 - LOW: the single-call path caches failed envelopes, so a call id can replay a failure without strikes or round charge
+**Fix.** Remove the two dispatcher boundary codes from `LEGACY_TOOL_CODE_ALIASES`
+(they are already listed in `BOUNDARY_RESULT_CODES`, `src/farmbench/tools/tool-codes.ts:73-84`,
+which keeps them in `TOOL_RESULT_CODES`). `LEGACY_TOOL_CODE_ALIASES` should keep
+only genuine legacy aliases (`UNKNOWN_ID`, `UNKNOWN_ACTION`, `INSUFFICIENT_FUNDS`).
+`UNKNOWN_TOOL` and `TOOL_NOT_AVAILABLE` are current dispatcher guard codes, not
+aliases.
 
-- **Evidence:** `source-verified` (`dispatcher.ts:921-940`, `1069`, `1328-1344`,
-  `1699-1704`, `1855`).
-- **Where:** `src/farmbench/runner/dispatcher.ts#invokeToolDispatch` versus
-  `#invokeBatch`.
-- **Why it matters:** with a `callId`, the idempotency key excludes the round
-  (`content:<callId>:<digest>`). A repeated failing call with the same id replays
-  the cached failure: no new round is charged and `failureCounts` never reaches
-  the three-strike lock. The batch path caches only successes, so the two paths
-  disagree on whether failures are replayable.
-- **Fix:** cache only successful envelopes on the single-call path (matching
-  `invokeBatch`), or include the failure count in the key.
-- **Regression scenario:** positive - three identical failing calls with one id
-  still reach `LIMIT_REACHED`; negative - a successful call id remains
-  idempotent.
+**Regression tests currently failing because of this** (verify fixed):
+- `tests/unit/zz-todo-v3-contracts.test.ts:903-904`
+- `tests/unit/runner/dispatcher-tool-matrix.test.ts:144,147` (`UNKNOWN_TOOL`)
+- `tests/unit/runner/dispatcher-tool-matrix.test.ts:169` (`TOOL_NOT_AVAILABLE`)
 
-## F4 - LOW: the direct path has no idempotency or transcript
+**Note.** `src/farmbench/validity/exploits.ts:787` also checks
+`envelope.code === 'UNKNOWN_TOOL'`, so removing the alias restores that contract
+as well.
 
-- **Evidence:** `source-verified` (`scripted.ts:990-1005` vs
-  `dispatcher.ts:1040-1070`).
-- **Where:** `src/farmbench/runner/scripted.ts#invokeDirectTool`.
-- **Why it matters:** guard parity holds, but an identical direct call
-  re-executes and can charge another round, while the dispatcher replays the
-  cached envelope and records a transcript entry. This is stated in the direct
-  adapter's own comment, but the docs frame both paths as one contract, so
-  replay protection is dispatcher-only.
-- **Fix:** document the wrapper difference in `lat.md/runner-internals.md`, or
-  route direct calls through the idempotency check when a call id exists.
-- **Regression scenario:** positive - replaying a direct call with the same id
-  does not double-charge; negative - a fresh call still executes.
+## F2 — HIGH: Dispatcher mutates state after a rejected budget-exhausted call
 
-## Checks that held
+**Observed.** Morning, solvent, `roundsUsed = 10`, unknown tool:
+- `invokeDirectTool` → `ROUND_BUDGET_EXHAUSTED`, state unchanged, `roundsUsed` 10.
+- `invokeTool` → `ROUND_BUDGET_EXHAUSTED`, but `closePhaseAtRoundLimit` advances
+  the clock morning → afternoon (tick 0 → 1) and resets `roundsUsed` to 0.
 
-- Both paths return the same winning code in every collision probed
-  (`ROUND_BUDGET_EXHAUSTED`, `BANKRUPT`, `PHASE_NOT_ALLOWED`, `NOT_FOUND`,
-  `OK`) - `runtime-probed`.
-- A rejected call leaves `FarmState` and the ledger unchanged; only session
-  counters advance - `runtime-probed` via state hashes.
-- `end_phase`/`end_day` remain callable after the round budget is spent, but
-  still return `BANKRUPT` on a bankrupt run - `runtime-probed`.
-- Bankrupt runs still allow `reflect` and read-only tools
-  (`invoke-guards.ts:17-24`) - `runtime-probed` with `get_observation`.
-- A handler returning invariant-breaking state is rejected with
-  `VALIDATION_ERROR` / `INVARIANT_VIOLATION` before commit
-  (`dispatcher.ts:1618-1639`) - `source-verified`.
-- Failure classification precedence is canonical and provider/attempt aliases
-  share one implementation - `source-verified`.
+This breaks prompt items 3.2 (path parity) and 3.3 (no half-applied mutation). The
+Night collision hides it because bankruptcy freezes the tick.
+
+**Root cause.** `src/farmbench/runner/dispatcher.ts:961-985` (`invokeTool`) calls
+`closePhaseAtRoundLimit(session)` unconditionally after every call, including
+rejected calls. `src/farmbench/runner/dispatcher.ts:1806` (`invokeBatch`) repeats
+the same unconditional call at lines 1880-1886.
+
+**Fix.** Gate the post-call closure on the call having been accepted/charged:
+- In `invokeTool`, skip `closePhaseAtRoundLimit` when the result is a pre-handler
+  rejection that did not charge a round (e.g. `result.code === 'ROUND_BUDGET_EXHAUSTED'`
+  and `result.roundsUsed === result.roundsUsed` before the call), or
+- Have `invokeToolInternal`/`invokeToolDispatch` report a `chargedRound` boolean
+  and close only when it is true.
+Apply the same gate in `invokeBatch` (dispatcher.ts:1880).
+
+## F3 — MEDIUM: Night disables the round-budget guard, so the four-guard collision cannot contain a budget guard
+
+**Observed.** `PHASE_WINDOWS.night.maxRounds = 0`
+(`src/farmbench/engine/clock.ts:45-51`) and the guard test is
+`maxRounds > 0 && session.roundsUsed >= maxRounds`
+(`src/farmbench/runner/dispatcher.ts:1132-1135`). At Night, a state with
+`roundsUsed = 10` skips the budget branch entirely; the unknown-tool branch wins.
+
+**Fix.** Either:
+- Document in `lat.md/runner-internals.md#Guards, limits, and validation` that the
+  round-budget guard has no effect in the non-interactive Night window (the
+  phase gate blocks writes instead); or
+- If the diagnostic contract requires a Night budget rejection, change the
+  condition to `session.roundsUsed >= maxRounds` without the `maxRounds > 0`
+  guard, or emit `ROUND_BUDGET_EXHAUSTED` when `maxRounds === 0` and the clock is
+  Night. This changes the winning code for the collision, so coordinate with the
+  documented guard order.
+
+## F4 — MEDIUM: Executed guard order diverges from the documented order
+
+**Observed.** `lat.md/runner-internals.md#Guards, limits, and validation` and
+`src/farmbench/runner/invoke-guards.ts:1-7` document:
+
+```
+ROUND_BUDGET → PAYLOAD_TOO_LARGE → UNKNOWN_TOOL → TOOL_NOT_AVAILABLE
+  → BANKRUPT → PHASE_NOT_ALLOWED → LIMIT_REACHED
+```
+
+Actual evaluation order in `invokeToolCore` puts `PHASE_NOT_ALLOWED` (tool phase
+line 1221, Night gate line 1292) **before** `TOOL_NOT_AVAILABLE` (1310) and
+`BANKRUPT` (1329); `LIMIT_REACHED` (3-strike, 1373) runs before the schema
+`VALIDATION_ERROR` checks (1391+); JSON-serializability, `EXTERNAL_LABOR_DISABLED`
+and `dry_run` checks are absent from the doc.
+
+Probe D confirms the practical effect: Night + bankrupt + `plant_field` returns
+`PHASE_NOT_ALLOWED`, not `BANKRUPT`.
+
+**Fix.** Update the doc order and the `invoke-guards.ts` header comment to match
+the executed order, or reorder the branches in `invokeToolCore` to the documented
+order if `BANKRUPT` must take precedence over `PHASE_NOT_ALLOWED`. The doc block in
+`src/farmbench/runner/invoke-guards.ts:1-7` is the authoritative comment for
+callers and must match code.
+
+## F5 — MEDIUM: `endPhase` silently returns unchanged on bankruptcy
+
+**Observed.** `src/farmbench/engine/facade.ts:340`
+(`if (isBankrupt(run.state)) return run;`) makes a direct engine tick in
+bankruptcy a silent no-op: no error, no code, phase stays Night. Callers cannot
+distinguish "clock frozen by bankruptcy" from a successful tick.
+
+**Fix.** Document the no-op explicitly on `endPhase` (and in
+`lat.md/runner-internals.md#Phase advancement module`), or return a
+discriminant/flag from the facade for the frozen case. Do not change the clock
+freeze itself.
+
+## F6 — LOW: Rejected Night calls charge a phantom round
+
+**Observed.** Rejected Night calls increment `roundsUsed` (10 → 11) and
+`roundsByPhase` even though `maxRounds = 0`; `roundsLeft` clamps to 0. Caused by
+`rejectedToolEnvelope` defaulting to `chargeRound: countRound` and calling
+`chargeSessionRound` (`src/farmbench/runner/dispatcher.ts:779-786`).
+
+**Fix.** In `chargeSessionRound` (`dispatcher.ts:541-560`) no-op when the phase
+window has `maxRounds === 0`, or pass `{ chargeRound: false }` for the Night
+phase-gate rejections. Keep the current behaviour if `roundsUsed` is used as an
+audit count of attempts.
+
+## F7 — LOW: Hand-built bankruptcy fixtures can fail invariants
+
+**Observed.** Setting `finance.defaultedLoanId` to a made-up id without a matching
+`termLoans` entry passes `createSession` but throws
+`TypeError: defaulted loan must remain in finance state` from `assertStateInvariants`
+when `endPhase` validates on a Night close (`src/farmbench/engine/state/invariants.ts:1381-1386`).
+
+**Fix.** Build collision fixtures with `finance.insolventDays = 3` (or a real loan
+with the matching id). No production code change is needed; this is a test-fixture
+trap to document in `verification.md`.
+
+## F8 — DOC: "all four guards fire" is not a supported contract
+
+**Observed.** `invokeToolCore` is a first-match chain; exactly one code is
+returned. There is no multi-guard reporting field. The observed Night collision
+returns one code (`NOT_FOUND` / raw `UNKNOWN_TOOL`).
+
+**Fix.** Align the prompt/contract language with the implementation: the guard
+collision exposes precedence (first matching guard wins), not simultaneous
+reporting. If simultaneous guard visibility is genuinely required, add a
+`failedGuards` array to `ToolEnvelope` populated from each branch, which is a
+larger contract change and should be specified in `lat.md/tools.md#Dispatcher sessions`.

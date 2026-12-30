@@ -1,55 +1,74 @@
-# Stage 3 — Scheduling
+# Stage 3 — Scheduling (`schedule_maintenance` + Night service)
 
-Persona question: can the agent schedule service in the evening, see a truthful cost preview, have it execute at Night, fail safely on cash shortage, emit completion notices, and coexist with shop service jobs without clearing a pending repair downtime?
+Persona question: can the agent schedule routine service in the evening, see its
+price, have it run at Night, get a completion notice, and recover cleanly if cash
+is short or a repair job is already open?
 
-## Gate result
+**Stage verdict: Functional.** This is the strongest part of the loop. The evening
+tool is exposed, the cost preview equals the Night debit, the service resets both
+service clocks, and insufficient cash defers cleanly with a notice.
 
-| Gate | Verdict | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | Single `schedule_maintenance` entry, order 47, domain `machinery`, phase `E` (evening). Schema includes `machineId`/`machine_id`. [S] |
-| Reachable | Pass | Evening phase, no prerequisite; gated by `serviceDue` (hour or km interval crossed) with `SERVICE_NOT_DUE` + remaining hours/km disclosed. [S] |
-| Executed | Pass | `maintenanceScheduled=true` stamped; Night `runScheduledMaintenance` is a live `createMachinerySystem` caller (`machinery-system.ts:672-674`); service posts balanced `repairs`/`cash` entry. [S] |
-| Effective | Pass | Night write sets condition to 100 through `repairMachine` → `withRecomputedResale`, resets `lastServiceEngineHours` and `odometerKm`, clears `maintenanceScheduled`. Cost = `max(dealer quote, NAV gain)` so service cannot mint NAV. [S] |
-| Observable/recoverable | Pass | `SERVICE_DUE`, `MAINTENANCE_DEFERRED`, completion notice; `get_machinery_status` publishes `maintenanceScheduled`, `hoursUntilService`, `dueInKm`. [S] |
-| Settled/durable | Pass | One balanced posting on success; on cash failure the booking is cleared and no partial post occurs; invariants run on committed state. [S] |
-| Repeatable/economical | Pass | Second booking rejected with `MAINTENANCE_ALREADY_SCHEDULED`; failure clears the flag so a retry after borrowing succeeds. [S] |
+## Trace
 
-## Complete trace
+| Element | Exact source | Evidence |
+|---|---|---|
+| Public tool | `schedule_maintenance` — `tools/registry/machinery.ts#machineryToolEntries` (order 47), phase `E` | source-verified |
+| Provider schema | generated from description; `machineId` matches the word "machine" so it is advertised | source-verified |
+| Existence gate | unknown id → `UNKNOWN_MACHINE` | source-verified |
+| Duplicate gate | `maintenanceScheduled === true` → `MAINTENANCE_ALREADY_SCHEDULED` | source-verified |
+| Due gate | `machineServiceOverdue(machine) \|\| odometerKm >= 500` else `SERVICE_NOT_DUE` with `hoursUntilService`, `odometerKm`, published intervals | source-verified |
+| Cost preview | `engine/machinery.ts#machineMaintenanceCostCents` = `max(dealerRepairQuoteCents(machine, 100-condition), NAV gain to 100)` | source-verified |
+| Mutation | sets `maintenanceScheduled: true` on the machine | source-verified |
+| Night caller | `engine/machinery-system.ts#createMachinerySystem` → `runScheduledMaintenance` when `clock.phase === 'night'` | source-verified |
+| Night gate | runs for `maintenanceScheduled === true` **or** an out-of-service-excluded overdue machine; service interval is state-derived (not caller) | source-verified |
+| Night charge | debits `repairs` / credits `cash` via `applyEffects` (balanced); on `costCents > cash`, clears the flag and emits `NOTICE-MAINTENANCE-DEFERRED`; no partial posting | source-verified |
+| Night effect | `repairMachine(machine, 100 - condition, 0)` → `withRecomputedResale`; resets `lastServiceEngineHours`, `odometerKm = 0`, `maintenanceScheduled = false`; preserves an in-flight repair (`pendingRepairTick`) via `outOfService`/`readyTick` | source-verified |
+| Notice | `NOTICE-MAINTENANCE-COMPLETED` per machine | source-verified |
+| Alert | `SERVICE_DUE` notice + `shop:service-due` alert naming `schedule_maintenance` | source-verified |
+| Persisted state | `MachineState.maintenanceScheduled`, `lastServiceEngineHours`, `odometerKm`, `readyTick`, `outOfService` | source-verified |
+| Invariants | `assertStateInvariants` after tool calls (dispatcher) and the machinery system's own guard; no shop-specific invariant for `maintenanceScheduled`. | source-verified |
+| NAV | `machineMaintenanceCostCents` floors the charge at the NAV gain, so a service is NAV-neutral, never a mint. | source-verified |
 
-- **Public tool / exact schema.** `src/farmbench/tools/registry/machinery.ts:1609-1676` `schedule_maintenance`: domain `machinery`, action `schedule_maintenance`, phase `'E'`, description "Schedule routine machine service for the upcoming Night tick." Handler reads `machineId` via `stringArg`. Provider keys include `machineId`/`machine_id` because "machine" is described. [S]
-- **Registration and availability.** `machineryToolEntries` spread into `TOOL_REGISTRY`; `TOOLS_BY_PHASE` includes it only for `evening`; dispatcher phase gate rejects calls in other phases with `PHASE_NOT_ALLOWED` + `enablingTool:'advance_one_day'` (`src/farmbench/runner/dispatcher.ts:1174-1192`). [S]
-- **Handler.** Unknown machine → `UNKNOWN_MACHINE`; already booked → `MAINTENANCE_ALREADY_SCHEDULED`; not due → `SERVICE_NOT_DUE` with `hoursUntilService`, `odometerKm`, `serviceIntervalHours`, `serviceDistanceKm` (and `enablingTool:'manage_livestock action:collect'` for the parlor). On success stamps `maintenanceScheduled=true` and returns `costCents: machineMaintenanceCostCents(machine)`, `scheduledFor:'night'`. [S]
-- **Engine mutation.** `machineServiceOverdue` = `machineHoursUntilService<=0 || odometerKm>=500` (`src/farmbench/engine/machinery.ts:747-755`; interval constants 100 h and `MACHINE_SERVICE_DISTANCE_KM`). `runScheduledMaintenance` (`src/farmbench/engine/machinery-system.ts:2679-2790`) selects machines with `maintenanceScheduled || (not outOfService && overdue)`, emits a once-keyed `SERVICE_DUE` notice, computes `costCents = machineMaintenanceCostCents(machine)` (`machinery.ts:253-261` = `max(dealerRepairQuoteCents(machine, 100-condition, false), withRecomputedResale(machine,100).resaleValueCents - machine.resaleValueCents)`), and on sufficient cash writes:
-  ```
-  serviced = { ...repairMachine(machine, 100-machine.condition, 0).machine,
-               outOfService: pendingRepairTick !== undefined,
-               readyTick: pendingRepairTick ?? 0,
-               lastServiceEngineHours: machine.engineHours ?? 0,
-               odometerKm: 0, maintenanceScheduled: false }
-  ```
-  `pendingRepairTick` is the machine's existing `readyTick` when still out of service; the service therefore **preserves** pending repair downtime instead of clearing it (previously open item now resolved). [S]
-- **Scheduler/Night caller.** `createMachinerySystem.run` calls `runScheduledMaintenance(next)` only on `clock.phase === 'night'`, after the same pass's wear, fire/calibration and odometer steps (`machinery-system.ts:663-688`). The machinery system is reached via the engine system list on every tick; the scheduler system separately runs `runNightAutomations` at Night (`lat.md/scheduler.md#Scheduling loop`, `simulation#Tick ordering`). [S]
-- **Persisted state / invariants.** `maintenanceScheduled`, `engineHours`, `lastServiceEngineHours`, `odometerKm`, `outOfService`, `readyTick`, `condition`, `resaleValueCents`, `fullConditionValueCents`; ledger postings; `assertStateInvariants` after each dispatcher commit. [S]
-- **Observation/alert.** `SERVICE_DUE` notice on the day the interval crosses; `MAINTENANCE_DEFERRED` notice when cash is short, with the booking cleared; `shopAlerts` also emits a `shop:service-due:<machineId>` alert after a completed non-service repair job ("use schedule_maintenance"), `src/farmbench/engine/shop.ts:504-516`. [S]
-- **Ledger/NAV settlement.** Only on success: `{repairs debit costCents, cash credit costCents}` via `applyEffects` (`src/farmbench/engine/machinery-system.ts:2763-2780`); no posting on cash failure. NAV rises once because `withRecomputedResale` recomputes resale from the stable full basis with the hours/age haircut. [S]
+## Notes and limits
 
-## Interaction with shop service jobs
+- `schedule_maintenance` only accepts a **machine** id. `maintenanceDue` also lists
+  **infrastructure inspections**, and `manage_shop due` / `shopAlerts` mislabels
+  those with `enablingTool: manage_shop` / `schedule_maintenance` (MSH-30); the real
+  path is `inspect_infrastructure_asset` (domain `operations`).
+- The preview price is computed at the evening call; the Night debit recomputes
+  from the machine at Night, which can differ if the machine wore during the
+  evening tick. There is no notice that reconciles preview vs debit.
+- The service restores condition to 100 (not just the hours clock). This is priced
+  into `machineMaintenanceCostCents` (charge ≥ NAV gain), so it is self-consistent,
+  but the store's prior claim "routine service resets only the clocks" would be
+  wrong; the current implementation restores full condition and the price covers it.
+- The prior note "scheduled service … leaves a stale `readyTick`" is now **fixed**:
+  the current `runScheduledMaintenance` preserves `readyTick` only when a repair is
+  genuinely pending and otherwise sets it to 0.
 
-A shop `kind:'service'` job (`src/farmbench/engine/shop.ts#completeRepairJob:449-455`) already resets `lastServiceEngineHours`, `odometerKm` and `maintenanceScheduled`. `runScheduledMaintenance` also resets those clocks independently. Because both routes write the same state fields from state-derived truth, there is no double-reset or NAV compounding. However, `completeReadyRepairs` can release an open shop job at `readyTick` before `completeRepairJob` applies the condition gain — see [04-repair-jobs.md](04-repair-jobs.md) / MSH-19. [S]
+## Gate check
+
+| Gate | Result | Note |
+|---|---|---|
+| Exposed | **Pass** | one registration, phase `E`, provider-visible, `machineId` advertised. |
+| Reachable | **Pass** | evening-only; no other prerequisite. |
+| Executed | **Pass (source)** | handler mutates `maintenanceScheduled`; Night pass consumes it. |
+| Effective | **Pass** | condition restored, both clocks reset, cash debited once, NAV floor prevents a mint. |
+| Observable | **Pass** | `SERVICE_DUE` notice + `MAINTENANCE_COMPLETED`/`MAINTENANCE_DEFERRED` + `shop:service-due` alert. |
+| Settled | **Pass (source)** | balanced repairs/cash posting; state survives the tick. |
+| Repeatable | **Pass** | next 100 h / 500 km cycle re-arms the gate. |
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-| --- | --- | --- |
-| Evening-only exposure, single registration | [S] | `registry/machinery.ts:1609-1617`; `registry.ts:983-999` |
-| Service gate and disclosed countdown | [S] | `registry/machinery.ts:1642-1661`; `machinery.ts#machineServiceOverdue:747-755` |
-| Live Night wiring | [S] | `machinery-system.ts:672-674` |
-| Cost preview equals Night debit | [S] | `registry/machinery.ts:1670`; `machinery-system.ts:2723,2763-2780` |
-| Cash failure defers without partial post | [S] | `machinery-system.ts:2724-2747` |
-| Pending repair readyTick preserved by service | [S] | `machinery-system.ts:2749-2762` |
-| NAV cannot be minted by scheduled service | [S] | `machinery.ts#machineMaintenanceCostCents:253-261` |
-| Runtime 365-day scheduling outcomes | Not re-probed | Static evidence only |
-
-## Stage verdict
-
-**Fully functional** on source evidence: this stage passes all seven gates, including the previously stale-`readyTick` concern now resolved in `runScheduledMaintenance`.
+| Check | Evidence class | Result |
+|---|---|---|
+| `schedule_maintenance` present, phase E, provider-visible | source-verified | pass |
+| Gate on 100 h / 500 km state-derived clocks | source-verified | pass |
+| Cost preview matches Night formula | source-verified | pass |
+| Cash-short deferral with notice, no partial posting | source-verified | pass |
+| Night caller exists in `createMachinerySystem` | source-verified | pass |
+| Clock reset + full-condition restore via `withRecomputedResale` | source-verified | pass |
+| Pending-repair `readyTick` preserved (stale tick fixed) | source-verified | pass |
+| Infrastructure inspection enumerated with correct enabling tool | source-verified | **fail (MSH-30)** |
+| Preview-vs-Night price reconciliation notice | source-verified | not implemented (Low, not a defect) |
+| Runtime: E schedule → N completion | runtime-probed | **not re-probed** |

@@ -1,0 +1,118 @@
+{
+  "seed": "1",
+  "before": {
+    "infoPresent": false,
+    "infoKeys": [],
+    "catalogueSensors": 5,
+    "catalogueSensorsHaveEnablingTool": false,
+    "catalogueEnablingTool": "release_beneficials",
+    "opportunityInfoTools": []
+  },
+  "profitLevers": {
+    "code": "OK",
+    "count": 42,
+    "infoLevers": [],
+    "rawKeys": [
+      "levers",
+      "opportunityReport",
+      "caveats"
+    ]
+  },
+  "afterSensor": {
+    "buyCode": "OK",
+    "infoPresent": true,
+    "infoKeys": [
+      "basis",
+      "settlementInput",
+      "projectedFields",
+      "subscriptionIds",
+      "noiseMultiplier",
+      "adviceReadExpiry",
+      "sensorCoverage",
+      "coveredSourceIds",
+      "availableSubscriptions",
+      "knowledgeFlags",
+      "eventOffers",
+      "adviceSources",
+      "adviceReads",
+      "pendingAdvice",
+      "enablingTool"
+    ],
+    "catalogueSensors": 5,
+    "catalogueSensorsHaveEnablingTool": false,
+    "catalogueEnablingTool": "release_beneficials",
+    "opportunityInfoTools": [
+      {
+        "id": "paid_weather_service",
+        "tool": "subscribe",
+        "enablingTool": "subscribe",
+        "requires": "cash and an information-network seam"
+      }
+    ]
+  },
+  "afterSubscribe": {
+    "subscribeCode": "OK",
+    "infoPresent": true,
+    "infoKeys": [
+      "basis",
+      "settlementInput",
+      "projectedFields",
+      "subscriptionIds",
+      "noiseMultiplier",
+      "adviceReadExpiry",
+      "sensorCoverage",
+      "coveredSourceIds",
+      "availableSubscriptions",
+      "knowledgeFlags",
+      "eventOffers",
+      "adviceSources",
+      "adviceReads",
+      "pendingAdvice",
+      "enablingTool"
+    ],
+    "catalogueSensors": 5,
+    "catalogueSensorsHaveEnablingTool": false,
+    "catalogueEnablingTool": "release_beneficials",
+    "opportunityInfoTools": [
+      {
+        "id": "paid_weather_service",
+        "tool": "subscribe",
+        "enablingTool": "subscribe",
+        "requires": "cash and an information-network seam"
+      }
+    ],
+    "infoSensorCoverage": {
+      "installedCount": 1,
+      "marketNoiseMultiplier": 1,
+      "weatherNoiseMultiplier": 1,
+      "sensors": [
+        {
+          "id": "SEN-soil_moisture_probe-0-1-1",
+          "sensorId": "soil_moisture_probe",
+          "kind": "soil_probe",
+          "fieldId": "F-001",
+          "coverageAcres": 60,
+          "noiseMultiplier": 0.62
+        }
+      ]
+    },
+    "infoSubscriptionIds": [
+      "agronomy_service"
+    ],
+    "infoAvailableSubsCount": 4,
+    "infoAvailableSubsFirst": {
+      "id": "market_news",
+      "costCents": 24000,
+      "noiseMultiplier": 0.65,
+      "expectedNoiseMultiplier": 0.423,
+      "expectedNoiseReductionPct": 35,
+      "durationDays": 365,
+      "coveredSourceIds": [
+        "market_analyst"
+      ],
+      "enablingTool": "subscribe",
+      "lagReductionDays": 1
+    },
+    "infoAdviceSourcesCount": 8
+  }
+}

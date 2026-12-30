@@ -1,46 +1,63 @@
-# The root-cellar manager (`ROOT-STORAGE-n` / `ROOT-STORE-n`) — entity readiness audit
+# Root-cellar manager — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional**
+Static, source-first audit for `prompts/plan-prompt/equipment-34-root-storage-cellar.md`, re-derived from the current tree on 2026-12-29.
 
-| Result | Verdict |
-|---|---|
-| Technical support | **Partially functional.** Build/acquisition, cwt/t/short-ton occupancy, capacity/overflow, Night storability-and-decay, grade-at-sale, frost, storm/flood, repair, resale and recovery are wired to live callers. Three material caveats remain: caller-reported cellar climate drives Night decay; the cure band and cure/hold timers are prose/lot-day arithmetic rather than persisted climate timers; and root-cellar repair carries an undisclosed construct-work-order prerequisite. |
-| Economic viability | **Not established.** A source-only audit cannot prove a profitable fixed-seed 365-day root-storage year. Storability (0.45–0.95), 1–12 % loss per 30 days, clamp multipliers, grade haircuts and resale haircuts are source-verified arithmetic, but no dispatcher run was executed. |
+## Verdict
 
-## Persona / audit parameters (recorded, not executed)
+**Partially functional**
 
-- **Seed:** `rc-audit-2026` (declared audit seed; **no dispatcher probe was run**).
-- **Ruleset:** `standard` (`src/farmbench/engine/run-config.ts#difficulty ?? 'standard'`); `realism_v1` noted as the alternate ruleset.
-- **Opening scenario:** `standard` canonical opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`, `buildStartingState`).
-- **Horizon:** 365 days, four-phase (morning / afternoon / evening / night) clock; second storage year is the repeatability check.
-- **Runtime probe:** not re-probed (no operator authorization). All dynamic claims are **source-verified** static traces; nothing is labelled `runtime-probed`.
+- **Technical support:** Partially functional. The root store is created, priced, gated by weight-unit capacity, decayed at Night from persisted storability/cwt, regraded, sold through the shared settlement path and carried into NAV. Material gaps remain in the cure phase, caller-controlled cellar climate, failed-cellar gating/observation, the collapsed holding window, storage-entry clocking, and the repair/accounting seams.
+- **Economic result:** Not verified. No fixed-seed dispatcher probe was run in this pass. Source arithmetic only: `rootStoreBuildQuoteCents` prices a root store at `475 c/bu × 60 lb/bu equivalence` (~792 c per cwt of capacity) against a 1,200 c/cwt potato base price, which makes a single-season cellar marginal-to-negative at base quotes. This is an arithmetic observation, not a tested result.
 
-## Scope
+## Scope and method
 
-One ventilated root store built by `build_root_storage` (operations domain) or auto-created by `store_root_crop` (storage domain). Potato cure → hold → sale and sugar-beet clamp → frost protection → sale are in scope only as the store mediates them. Grain bins, dairy, greenhouse and processing are out of scope except where they gate a root lot's grade, feed diversion or sale.
+- Prompt: `equipment-34-root-storage-cellar.md` (ventilated root cellar `ROOT-STORAGE-n` / `ROOT-STORE-n`).
+- Evidence classes used: **source-verified** for every claim below; no **runtime-probed** claims; no fixed seed/ruleset/opening/horizon was executed (no dispatcher probe).
+- No source, test, catalog, config or `lat.md/` changes were made.
+- Tools re-derived from `src/farmbench/tools/registry.ts#providerVisibleTools`, `availableToolsForState`, `exportToolSchemas`, `src/farmbench/runner/dispatcher.ts#invokeTool`, then handler → engine → Night → observation → ledger/scoring → invariants.
 
-## Stage index
+## Registration snapshot (source-verified registry introspection)
 
-| # | Stage document | Stage verdict |
+| Tool | Domain | Phases (M/A/E/N) | Visible |
+|---|---|---|---|
+| `build_root_storage` | operations | yes/yes/yes/no | yes |
+| `store_root_crop` | storage | yes/yes/yes/no | yes |
+| `configure_root_store` | storage | yes/yes/yes/no | yes |
+| `manage_storage` (`protect_clamp`, `move`, …) | storage | yes/yes/yes/no | yes |
+| `get_storage_status` | observe | yes/yes/yes/yes | yes |
+| `sell_structure` | machinery | yes/yes/yes/no | yes |
+| `repair_structure` | machinery | yes/yes/yes/no | yes |
+
+## Report contents
+
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fix + positive/negative regression scenario
+- [verification.md](verification.md) — symbol/schema checks, evidence classes, what was and was not probed
+- [01-identity-catalog-acquisition.md](01-identity-catalog-acquisition.md)
+- [02-capability-compatibility.md](02-capability-compatibility.md)
+- [03-best-worst-conditions.md](03-best-worst-conditions.md)
+- [04-settings-calibration.md](04-settings-calibration.md)
+- [05-operation-capacity.md](05-operation-capacity.md)
+- [06-wear-service-breakdown.md](06-wear-service-breakdown.md)
+- [07-repair-parts.md](07-repair-parts.md)
+- [08-winter-cold-storm-exposure.md](08-winter-cold-storm-exposure.md)
+- [09-interaction-crops-livestock-storage.md](09-interaction-crops-livestock-storage.md)
+- [10-resale-auction-nav.md](10-resale-auction-nav.md)
+- [11-failure-modes-recovery.md](11-failure-modes-recovery.md)
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)
+
+## Finding summary
+
+| Id | Severity | Title |
 |---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
-| 2 | [Capability and compatibility](02-capability-compatibility.md) | Fully functional |
-| 3 | [Best and worst conditions](03-best-worst-conditions.md) | Partially functional |
-| 4 | [Settings and calibration](04-settings-calibration.md) | Partially functional |
-| 5 | [Operation and capacity](05-operation-capacity.md) | Fully functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Partially functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Partially functional |
-| 8 | [Winter, cold and storm exposure](08-winter-cold-storm-exposure.md) | Partially functional |
-| 9 | [Interaction with crops, livestock and storage](09-interaction-crops-livestock-storage.md) | Fully functional |
-| 10 | [Resale, auction and NAV](10-resale-auction-nav.md) | Partially functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
-
-## Companion documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regression scenarios, and *Resolved since prior audit*.
-- [verification.md](verification.md) — evidence classes, sources inspected, probes and limits.
-
-**Findings by severity:** High 1 · Medium 3 · Low 2.
-
-Top findings: (1) `RC-CALLER-CLIMATE` — Night root decay uses caller-reported temperature/RH; (2) `RC-CURE-TIMERS` — cure/hold timing is lot-day arithmetic, cure band not persisted; (3) `RC-REPAIR-PREREQ` — a damaged root cellar cannot reach `repair_structure` without an undisclosed construct work order.
+| RC-01 | High | Caller-reported cellar temperature/RH/ventilation drives root decay |
+| RC-02 | High | Potato cure (13–16 °C, 10–14 d) is metadata only; cure temperature is penalised as warm holding |
+| RC-03 | High | Failed/low-condition cellar accepts new roots and is reported healthy |
+| RC-04 | Medium | Catalog holding band collapsed to one midpoint day count |
+| RC-05 | Medium | Root decay/holding clock starts at harvest, not cellar entry |
+| RC-06 | Medium | Store repair only reachable through a once-per-year construct work order |
+| RC-07 | Medium | Root-store build omits `costBasisCents`; sale books all proceeds as gain |
+| RC-08 | Medium | No loading/draw work order or labour charge for root storage |
+| RC-09 | Low | `protect_clamp` does not require the lot to be in a structure |
+| RC-10 | Low | `t`→cwt conversion is fractional (not integer-safe) |
+| RC-11 | Low | Frost loss only fires on an active `frost` event, not sub-zero nights |
+| RC-12 | Low | `sell_structure` uses `structureResaleValueAtCondition`, not `auctionRealisedGrossCents` |

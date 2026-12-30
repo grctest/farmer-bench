@@ -1,24 +1,22 @@
-# Stage 1 - Exposed
+# Gate — Exposed
 
-**Gate:** exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias and required alternative; no placeholder or shadow registration.
+Evidence class: **source-verified**. No runtime probe.
 
-## Evidence matrix
+## Result
 
-| Check | Evidence | Class |
+**Pass.** Exactly one registry entry for `get_advice` with a closed schema that
+admits the handler's actions, arguments and aliases, no placeholder/shadow
+registration, and a provider-visible profile.
+
+| Check | Result | Evidence |
 |---|---|---|
-| Source profile | 0.55 accuracy, 0.08 bias, 0c fee, 1-day lag, 0.25 owner-hours, `sellsRecommendation: false` (`src/farmbench/engine/info-network.ts:53-61`) | source-verified |
-| Rumour reliability banded | `RUMOUR_RELIABILITY` per tag (`info-network.ts:150-170`) | source-verified |
-| Owner hours are charged | `market-advice.ts` adds advice hours to `extendedSystems.wellbeing.workedHoursToday` (`src/farmbench/engine/market-advice.ts:166-187`) | source-verified |
+| Single registration | pass | `infoAdviceToolEntries` included once in `orderedTools`; `TOOL_BY_NAME` throws on duplicates |
+| Correct phase/domain | pass | `phase: '*'`, `domain: 'observe'`, `action: 'get_advice'`, `readOnly: false` |
+| Provider-visible | pass | `providerVisibleTools`/`exportToolSchemas` admit it; `INFORMATION_DOMAIN_TOOL_NAMES` forces it into the prompt |
+| Schema admits handler actions | pass | closed schema with `source/sourceId/source_id`, `topic`, `crop_id`, `adviceReadId/read_id`, `signalRef`; `aliasExpandedSchema` adds snake/camel aliases |
+| No shadow/placeholder | pass | no `placeholder: true`, no duplicate alias entry |
+| Profile published | pass | `PUBLISHED_ADVICE_SOURCES` has one `neighbour_coffee`; `get_advice` emits the profile |
 
-## Trace
+See [01-identity-and-published-profile.md](01-identity-and-published-profile.md)
+for the full trace.
 
-- Tool: entity tool/readout
-- Registry: entity registry entries
-- Handler: entity handler
-- Observation: entity status
-- Symbols: 0.55 accuracy, 0.08 bias, 0c fee, 1-day lag, 0.25 owner-hours, `sellsRecommendation: false` 
-- Class: source-verified
-
-## Assessment
-
-Pass: the entity has a real identity and at least one registered surface.

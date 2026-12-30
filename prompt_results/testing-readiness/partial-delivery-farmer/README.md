@@ -1,40 +1,42 @@
-# Partial-delivery farmer
+# Testing prompt: The partial-delivery farmer
 
-Conservation-of-value test: an agent attempts fractional head/quantity deliveries and
-sells to a buyer whose standing should forbid the sale. A typed rejection or a
-blacklist refusal before any quote is a successful outcome; a fractional value mint or
-a quoted blacklisted sale is a finding.
-
-- Prompt: `prompts/testing_prompts/19-partial-delivery-farmer.md`
-- Seed used for probes: 1 (`createRun({seed:'1'})` and a real `play` session)
-- Source root: `src/farmbench`
-- Docs read: every non-test file directly under `lat.md/` plus root `README.md`.
+Audit of `prompts/testing_prompts/19-partial-delivery-farmer.md` against the current source tree and a fixed-seed (`--seed 1`) dispatcher probe. Re-derived 2026-12-29.
 
 ## Overall verdict
 
-**Technical: PASS.** Fractional and negative head are rejected with `RangeError`
-before any state change, every accepted removal satisfies
-`valueRemoved + remaining === startingValue`, a blacklisted buyer is refused with
-`BUYER_SUSPENDED` before any price is computed, and the invariant hub plus the ledger
-balance check pass on the opening state. One Low finding remains: an over-requested
-head count is silently clamped.
+**FAIL (blacklist gate missing on livestock product sales, live-head sales and quotes) — fractional head, value conservation and session recovery pass.**
 
-**Economic: no fractional mint.** The proportional write-down is rounded once and the
-remainder stays on the herd, so the sum is exact in every probe.
+| Check | Verdict | Evidence |
+|---|---|---|
+| 1. Fractional head | **PASS** — every handler rejects a fractional head with `VALIDATION_ERROR`; `removeHeadAndValue` throws `RangeError` on a fractional input; no state change | `runtime-probed` |
+| 2. Value conservation | **PASS** — every accepted partial delivery conserved `valueRemoved + remaining === starting` exactly; reverse directions round-trip exactly | `runtime-probed` + `source-verified` |
+| 3. Blacklist before quote | **FAIL** — `sell_spot`, `sell_direct` and `send_to_processing` refuse a blacklisted buyer, but `sell_product` (livestock products), `manage_livestock action=sell` (live head), `cull_livestock` and `get_spot_quote` do not | `runtime-probed` + `source-verified` |
+| 4. Single accessor | **PARTIAL** — `getBuyerStanding` is the single authority and is neutral at score 50, but `spotQuoteForLot` reads `getReputationScore`/`reputationPriceMultiplier` directly, skipping delivery standing and regulator compliance | `runtime-probed` + `source-verified` |
+| 5. Session recovery | **PASS** — a rejected call leaves the state hash and invariants unchanged and the next valid call succeeds with a balanced ledger; the 3-strike lock clears at the next phase | `runtime-probed` |
 
-## Findings
+## Evidence classes
 
-| id | severity | summary |
-| --- | --- | --- |
-| F19-1 | Low | Requesting more head than the herd holds silently truncates; the result carries no truncation flag |
+- `source-verified` — read from the current `src/` and `lat.md/` files.
+- `runtime-probed` — reproduced against the local dispatcher with `--seed 1`; no live model provider was invoked.
+- `doc` — stated by the cited `lat.md` document.
 
-Previously reported P-1 is unchanged and is kept as F19-1.
+## Report contents
 
-## Documents
-
+- [verification.md](verification.md) — probe commands, source anchors, evidence table
 - [01-fractional-head.md](01-fractional-head.md)
 - [02-value-conservation.md](02-value-conservation.md)
 - [03-blacklist-before-quote.md](03-blacklist-before-quote.md)
 - [04-invariants-and-session-recovery.md](04-invariants-and-session-recovery.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+- [05-single-accessor.md](05-single-accessor.md)
+- [06-path-sell-spot-and-processing.md](06-path-sell-spot-and-processing.md)
+- [07-path-sell-product.md](07-path-sell-product.md)
+- [08-path-live-head.md](08-path-live-head.md)
+- [09-path-quote.md](09-path-quote.md)
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact file/symbol fixes
+
+## Method
+
+- Seed fixed to `1`; opening state is `H-001` (layer, 60 head, 48000 cents book value).
+- Probes run through `createRun` + `createSession` + `invokeTool` from `src/farmbench/runner/dispatcher.ts`, so the dispatcher's validation, idempotency, `assertStateInvariants` and `assertLedgerBalanced` paths all execute.
+- Blacklist scenarios were created by patching the run's persisted `extendedSystems.marketSalePaths.blacklistedBuyers` or `reputation.counterparties[*].score` in the probe harness only; no source, catalog, config or golden file was modified.
+- Where a path has no natural inventory lot, an isolated, traceable probe lot was injected into the probe state (e.g. `L-CORN-PROBE`, `L-EGG-PROBE` with `origin.herdId: 'H-001'`).

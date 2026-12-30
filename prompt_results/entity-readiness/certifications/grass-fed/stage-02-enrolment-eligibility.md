@@ -1,45 +1,71 @@
-# Stage 2 - Enrolment and eligibility
+# Stage 2 — Enrolment and eligibility
 
-**Verdict: Partially functional.** Enrolment is a real state-gated mutation that charges the catalog fee once, records a dated status and posts nothing on rejection. It has a reachable harness-fault input (`GFA-01`), its per-acre fee is decoupled from the uncapped livestock premium (`GFA-02`), and its grazing gate ignores the pasture/paddock state that the same module's observation treats as grazing (`GFA-05`).
+## Verdict
 
-Coordinates: seed `grass-fed-audit-2026` (declared, no draw evaluated), ruleset `realism_v1`, opening `standard` (40-acre lease field `F-001`, layer herd `H-001`, 10,000,000 cents cash, year 0 day 1 morning tick 0), horizon 365 days / 1,460 ticks.
+**Partially functional** (source-verified; runtime not re-probed). Every gate is specific and non-destructive, but the eligibility predicate ignores recorded pasture assignment and paddock grazing (CER-25).
 
-## What the design intends
+## Scope
 
-`lat.md/compliance-trade.md` (Finance, certification and program authority): certification enrolment refuses a transition that cannot finish in 365 days unless the caller explicitly confirms; `certificationPracticeReady` gates welfare, grazing and habitat claims on state-derived work. The prompt adds: enrolment must be gated by state (acres, crops, history, prior enrolment), charge the published fee and record dated status once; a rejected application posts nothing.
-
-## Trace
-
-1. **Public tool and schema.** `apply_certification` (`src/farmbench/tools/registry/certification.ts` lines 83-253), order 75, domain `certification`, phase `M/A/E`. Closed schema: `certification`, `certificationId`, `certification_id`, `program`, `acres` (`number`, exclusiveMinimum 0), `confirm` (boolean), `answers` (object), `notes` (string).
-2. **Registration and availability.** Single entry in `#certificationToolEntries`; no `available(state)` predicate and no `prerequisite`, so `#availableToolsForState` admits it in M/A/E regardless of domain state. `#normalizeToolArgKeys` mirrors `certification_id` to `certificationId`; the handler reads all four id spellings through `stringArgAny`.
-3. **Handler.** `apply_certification` resolves the definition from `#definitionsFrom` (catalog plus `#certificationsWithTransitional`), returns `UNKNOWN_CERTIFICATION` if absent, returns `ALREADY_ENROLLED` when an application with the same `certificationId` has derived status other than `expired`, validates `acres` in `(0, totalFieldAcres]`, builds the application, returns `CONFIRM_REQUIRED` for an unreachable transition without `confirm: true`, returns `FIELD_PRACTICE_INELIGIBLE` from `#certificationPracticeReady`, returns `INSUFFICIENT_FUNDS` with `enablingTool: borrow_operating_line`, and only then posts the ledger entry and appends the application. Evidence: **source-verified**.
-4. **Engine mutation.** `#createCertificationApplication` (`src/farmbench/engine/certifications.ts` lines 852-888) requires finite positive acres, computes `feeCents = Math.round(fee_cents_per_acre * acres)`, rejects a non-safe or negative fee, and for `transition_years = 0` stores `status: 'certified'`, `startedAt: clock`, `certifiedAt: clock`. `#certificationStatus` derives status from the clock, so the stored label is not trusted.
-5. **Ledger and NAV.** The handler posts debit `marketing` / credit `cash` for `feeCents` and recomputes `finance.cashCents` from the ledger. `src/farmbench/engine/scoring.ts#computeDetailedNav` adds `certificationNavCents = +feeCents` for a certified application (and `-feeCents` for a suspended one), so in the holding basis the fee is cash-neutral to NAV; the forced basis applies a 0 haircut (`#FORCED_LIQUIDATION_HAIRCUTS.certification`).
-6. **Persisted state and invariants.** `extendedSystems.certifications.applications` holds `{id, certificationId, status, startedAt, certifiedAt?, expiresAt?, acres, feeCents, recordCount, records?, lastAuditYearIndex?, lastAuditPassed?, suspendedUntilDay?, suspendedUntilYearIndex?}` (`src/farmbench/engine/state/compliance-state.ts#CertificationApplicationState`). `src/farmbench/engine/state/invariants-extra.ts#assertCertifications` validates ids, status enum, positive acres, safe fee, record bounds and dates; it does not require `certifiedAt` to agree with `startedAt + transition`.
-7. **Observation.** `grassFedCertificationView` publishes the application status, `recordsComplete`, `recordCount`, `expectedRecords` and `eligibility` (computed by the same `#certificationPracticeReady`). `get_certifications` publishes per-application status and audit fields, and `complianceRequirements` (`src/farmbench/engine/compliance.ts` lines 972-990) adds a certification row to `get_nmp_status`.
-8. **Rejection rollback.** Every rejection above returns the original `state`; the ledger post is the last step before the application is appended, so a rejected application posts nothing and mutates nothing. Evidence: **source-verified**.
-
-## Eligibility gate detail (grass_fed)
-
-`#certificationPracticeReady` lines 471-489: the grass-fed branch is ready when some herd has `housing === 'range'`, or `extendedSystems.forage.fields` is non-empty, or some field's current stand is a forage crop (`isForageCropId` = `alfalfa` or `cover_mix`). It deliberately skips the generic `hasCommodity` check. It does **not** read `field.pastureAcres`, `state.paddocks` or `herd.paddockId`, although `grassFedCertificationView` counts `pastureAcres` and `paddockId` as grazing evidence and `assign_pasture` (`src/farmbench/tools/registry/housing.ts#invokeAssignPasture`) writes exactly `pastureAcres`/`forageKgHa` (`rotate_pasture` writes `paddockId`). So the natural grazing workflow does not satisfy the enrolment gate unless the herd is separately moved into `pasture`/`freerange` housing (`#moveHerd` maps those kinds to `housing: 'range'`) or a forage stand/forage harvest record exists.
+Verify `apply_certification` gates `grass_fed` on grazing/pasture state, charges the published fee once, records dated status once, and leaves state untouched on every rejection.
 
 ## Evidence matrix
 
-| Claim | Authority | Evidence class | Result |
-|---|---|---|---|
-| One registry entry, correct domain/phase, provider-visible | `tools/registry/certification.ts#certificationToolEntries`, `tools/registry.ts#availableToolsForState` | source-verified | pass |
-| Schema admits id aliases, acres and confirm | `tools/registry/certification.ts` lines 89-101 | source-verified | pass |
-| Duplicate prior enrolment blocked | handler lines 122-136 | source-verified | pass |
-| Acres bounded by farm field acres | handler lines 137-152 | source-verified | pass |
-| Published fee charged once | handler lines 188-214; `#createCertificationApplication` | source-verified | pass |
-| Dated status recorded once | `#createCertificationApplication`; `#certificationStatus` | source-verified | pass |
-| Rejected application posts nothing | all rejection returns precede the ledger post | source-verified | pass |
-| Grazing gate is state-derived | `#certificationPracticeReady` | source-verified | partial - ignores pasture/paddock (GFA-05) |
-| Fee cannot round to zero safely | `#createCertificationApplication`, `postLedgerEntry` | source-verified | fail (GFA-01) |
-| Fee and premium are economically coupled | `#certificationPremiumPct` | source-verified | fail (GFA-02) |
+| Claim | Evidence (file#symbol) | Class |
+|---|---|---|
+| `apply_certification` is exposed once, phase `M/A/E`, domain `certification` | `certificationToolEntries` order 75; `TOOL_REGISTRY`; `availableToolsForState` (no prerequisite) | source-verified |
+| Schema admits `certification`/`certificationId`/`certification_id`/`program`, `acres`, `confirm`, `answers`, `notes` (`additionalProperties: false`) | `src/farmbench/tools/registry/certification.ts` `apply_certification.inputSchema` | source-verified |
+| Unknown id rejects with `UNKNOWN_CERTIFICATION` | same handler | source-verified |
+| Duplicate enrolment rejects with `ALREADY_ENROLLED` (non-expired app for same id) | same handler | source-verified |
+| Acres are bounded by `totalAcres` and must be positive | same handler; `#createCertificationApplication` | source-verified |
+| `grass_fed` enrolment is state-gated on grazing/forage: range herd **or** `extendedSystems.forage.fields` **or** a forage `cropStand` | `#certificationPracticeReady` (`category === 'grass_fed'`) | source-verified |
+| Unreachable multi-year definitions require `confirm: true` | handler; `#certificationUnreachableThisRun` | source-verified |
+| Rejected calls return the original `state` (no ledger, no application) | all rejection branches precede `postLedgerEntry` | source-verified |
+| Successful call posts debit `marketing` / credit `cash` for `fee_cents_per_acre × acres` and appends one dated application | handler; `#postLedgerEntry`; `#createCertificationApplication` | source-verified |
+| Application is dated: `startedAt`, `certifiedAt = startedAt` (transition 0), `status = 'certified'` | `#createCertificationApplication` | source-verified |
+| Application id is `CERT-<yearIndex>-<day>-<applications.length + 1>` (unique per current state) | handler | source-verified |
+| Persisted shape validated by `#assertCertifications` | `src/farmbench/engine/state/invariants-extra.ts#assertCertifications` | source-verified |
+| Observation reflects enrolment immediately (`grassFedCertification.status`, `salesView.credentials.certifications` with `enablingTool`) | `#grassFedCertificationView`; `#buildSalesObservationSlices` | source-verified |
 
-## Findings
+## End-to-end trace
 
-- **GFA-01 (Critical)** - `apply_certification` with `acres < 0.0004167` rounds `feeCents` to 0 and `postLedgerEntry` throws `TypeError` (ledger entries must be positive), classified `HARNESS_ERROR`; the attempt becomes non-rankable. Full fix and regressions in `findings-and-fixes.md`.
-- **GFA-02 (High)** - the fee scales with caller-chosen acres but the livestock premium is never acreage-prorated, so 0.001 acre (1 cent) buys the full 10% premium.
-- **GFA-05 (Medium)** - the grazing gate ignores `pastureAcres`/`paddockId`, which the observation and grazing paths treat as grazing.
+| Link | Detail | Class |
+|---|---|---|
+| Tool/action | `apply_certification` (order 75, domain `certification`, phase `M/A/E`) | source-verified |
+| Schema | `{certification, certificationId, certification_id, program, acres, confirm, answers, notes}` closed | source-verified |
+| Registration | `certificationToolEntries[0]`; single entry; `providerVisibleTools` keeps it (not placeholder) | source-verified |
+| Availability | phase `'*'`? No — `M/A/E` via `toolsForPhase`; no state prerequisite | source-verified |
+| Handler | `apply_certification.invoke` | source-verified |
+| Engine mutation | `#certificationUnreachableThisRun`, `#certificationPracticeReady`, `#createCertificationApplication` | source-verified |
+| Night/scheduler | none for enrolment itself; post-enrolment audits run in `#auditCertificationsNight` (stage 5) | source-verified |
+| Persisted state | `extendedSystems.certifications.applications[]` (`id`, `certificationId`, `status`, `startedAt`, `certifiedAt`, `acres`, `feeCents`, `recordCount: 0`, `records: []`) | source-verified |
+| Invariants | `#assertCertifications` (id uniqueness, days 1..365, finite acres, safe-integer fee/recordCount) runs each tick via `src/farmbench/engine/tick.ts` | source-verified |
+| Observation | `grassFedCertification.status`; `salesView.credentials.certifications[].status/recordsComplete/enablingTool`; `get_certifications` | source-verified |
+| Ledger | marketing debit + cash credit for `feeCents` | source-verified |
+| NAV | `computeDetailedNav.certificationNavCents` adds `feeCents` while certified (holding), forced-liquidation haircut 0 | source-verified |
+| Key symbols | `#createCertificationApplication`, `#certificationPracticeReady`, `#apply_certification` | source-verified |
+
+## Eligibility predicate details (`#certificationPracticeReady`, category `grass_fed`)
+
+`ready` is true when any of:
+
+1. `state.livestock.some(herd => herd.housing === 'range')`;
+2. `state.extendedSystems.forage.fields.length > 0`;
+3. `state.fields.some(field => field.cropStand !== undefined && isForageCropId(marketCrop(field.cropStand.cropId)))`.
+
+Otherwise the handler returns `FIELD_PRACTICE_INELIGIBLE` with reason `grass_fed requires recorded grazing or forage acreage`.
+
+Observations:
+
+- The predicate does **not** read `field.pastureAcres` or `state.paddocks`, and does **not** read `herd.paddockId`. `manage_pasture action=assign` writes `field.pastureAcres` only, and a paddock grazing move writes `herd.paddockId` only. An agent that records pasture/grazing through those tools still gets `FIELD_PRACTICE_INELIGIBLE`, while the observation's `grazingHerds` filter *does* count `herd.paddockId` (CER-25).
+- A reachable positive path from the opening state exists: `buy_livestock` with `speciesId: 'sheep'` (or `dairy_cow`) and `housing: 'range'` sets `herd.housing = 'range'`; or plant `alfalfa`/`cover_mix` so `field.cropStand.cropId` is a forage id.
+- `apply_certification` returns `expectedRecords` from `#certificationExpectedRecords` (1 on the enrolment day). See CER-14 for the year-rollover undercount.
+
+## Fee and duplicate-enrolment behaviour
+
+- Fee = `round(1200 × acres)` cents (40 acres on the opening field → 48,000 c, i.e. $480). Cash must cover the fee; otherwise `INSUFFICIENT_FUNDS` with `enablingTool: 'borrow_operating_line'`.
+- A second `apply_certification` for `grass_fed` returns `ALREADY_ENROLLED` while any non-expired application exists, including a suspended one. Because certified applications never receive an `expiresAt` (CER-17), this is effectively a one-time enrolment for the run; there is no renewal path.
+- A rejected call (unknown id, duplicate, validation, confirm-required, practice-ineligible, insufficient funds) returns the unchanged `state`; no ledger entry or application is written.
+
+## Defects in this stage
+
+- **CER-25 (Medium):** `manage_pasture action=assign` (`field.pastureAcres`) and paddock movement (`herd.paddockId`) do not satisfy `#certificationPracticeReady`, contradicting the reason string and the observation's own `grazingHerds` filter.

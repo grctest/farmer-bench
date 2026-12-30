@@ -1,0 +1,5 @@
+$ bun src/farmbench/cli.ts season --season "probe-seed1-365" --provider mock --seed "1" --runs "1" --days "365" --data-dir "/tmp/rps-probe/data365" --committed-at "2026-12-30T00:00:00.000Z" --manifest-at "2026-12-30T00:00:00.000Z"
+Season run count 1 is below the official pilot N=5; pass --runs 5 for a publishable season.
+{"timestamp":"2026-12-30T01:25:26.747Z","level":"info","message":"season started","tool":"probe-seed1-365"}
+Season validity evidence failed: ENOENT: no such file or directory, scandir '/tmp/rps-probe/data365/results'
+error: script "farmbench" exited with code 1

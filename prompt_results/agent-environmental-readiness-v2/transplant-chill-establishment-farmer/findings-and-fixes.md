@@ -1,235 +1,89 @@
-# Findings and fixes — transplant chill establishment (re-run)
+# Findings and fixes
 
-**Verdict: READY-WITH-GAPS.** The loop is exposed, reachable and mutating, and cold reaches stand
-population → yield → NAV. The banked *establishment bonus* — the named subject of this lens — is
-under-applied 100× on the default zoned path, the exported weather authority is dead, and no paired
-cold/warm evidence exists.
+Re-derived on 2026-12-29 from the current tree for `prompts/environmental-prompts/71-transplant-chill-establishment-farmer.md`. Evidence is both `source-verified` and `runtime-probed` (fixed seed 1; outputs under `probes/`).
 
-**Evidence labels.** All findings below are **source-verified** in this checkout. **Runtime behavior
-was not re-probed**: no tests, CI checks or fixed-seed dispatcher probe were run, per operator
-constraint. Findings are derived from current `src/` and the non-test `lat.md` docs.
+## F-01 — Blocker — whole-field planting rejects the transplant population factor
 
-## Severity summary
+**Finding.** `src/farmbench/engine/crop-completion.ts` (`applyPlantCompletion`, around lines 814–823) computes:
 
-| Severity | Count | IDs |
-|---|---:|---|
-| High | 1 | F1 |
-| Medium-High | 1 | F2 |
-| Medium | 3 | F3, F4, F6 |
-| Low | 3 | F5, F7, F8 |
+```
+expectedPopulationFactor = min(1, effectData.seedUnits / (seedRate.quantity * order.acres))
+```
 
----
+For a transplant order, `createPlantingWorkOrder` sets `seedUnits = seedRate.quantity * field.acres` (full seed rate, 4,200,000 for 40 acres of dry bean), while `effectData.populationFactor` is the cell ratio `transplantCells / (targetPlantsPerAcre * acres)` (0.0047619). The comparison fails and the function throws `planting work order WO-001 has inconsistent seed data`.
 
-## F1 [High] Zoned hand-off applies the establishment bonus 100× too small
+**Evidence.** `probes/probe-settlement-blocker.seed1.out`: `standardWholeField.completionError` is that exact message; `orderSeedUnits: 4200000`, `orderPopulationFactor: 0.004761904761904762`.
 
-**Where.** `src/farmbench/tools/registry/crop-animal-expansion.ts#plant_transplants` (line 1045)
-stamps `transplantBonusPct: destinationField.transplantBonusPct ?? 0` (a *fraction*, e.g. `0.02`)
-onto `order.effectData`. `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` (lines 850–858)
-consumes it as a *percentage*: `seedQuality * (1 + transplantBonusPct / 100)` → `1.0002` instead of
-`1.02`. Whole-field settlement instead routes the same fraction through
-`src/farmbench/engine/yield.ts#establishmentBonusPct`, which adds it directly (2%).
+**Fix.** In `applyPlantCompletion`, when `effectData.transplantBatchSnapshot !== undefined`, derive the expected factor from the snapshot cells, e.g. `Math.min(1, snapshot.cells / (seedRateSeedsPerAcre(crop.id, seedRate) * order.acres))`, and skip the raw `seedUnits`/target equality (still validate `seedUnit`). Add a regression test that completes a transplant order on a standard field and asserts the resulting `CropStand.populationFactor` and `yieldPotentialPerAcre`.
 
-**Why it matters.** `src/farmbench/engine/scenario.ts#buildOpeningStripZonesForField` (lines 731–747)
-gives opening fields zones, and `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`
-(lines 826–840) routes zoned fields to `createZonedPlantingWorkOrder`. So the *default* hand-off banks
-essentially no establishment bonus; only the population leg of cold survives. This is the exact
-"weather factor computed but not applied" class of seam the prompt flags, and it makes the lens's
-headline mechanic unobservable in the main path.
+## F-02 — Blocker — zoned planting rejects the transplant population factor
 
-**Exact fix.**
-1. Pick one unit and enforce it at both ends. Preferred: keep `FieldState.transplantBonusPct` a
-   fraction (invariant range `0..0.05` in
-   `src/farmbench/engine/state/invariants-foundation.ts:93–94`), and change
-   `crop-zone-commit.ts#applyZoneDECommit` line 857 to
-   `seedQuality * (1 + transplantBonusPct)` with a 4-decimal round and a `[0, 0.05]` clamp.
-   Alternatively, stamp `transplantBonusPct: (destinationField.transplantBonusPct ?? 0) * 100` at
-   `crop-animal-expansion.ts:1045` and document `effectData.transplantBonusPct` as percent.
-2. Do not change `yield.ts#establishmentBonusPct` or the profile constants in
-   `transplants.ts#TRANSPLANT_CROPS` to compensate — they are already consistent in fractional units.
-3. Add a parity assertion that a `(health, nightMinC)` pair produces the same per-acre
-   `yieldPotentialPerAcre` through `#applyPlantCompletion` and `#applyZoneDECommit`.
+**Finding.** `src/farmbench/engine/crop-zones.ts` (`validateZonePlant`, line 421) rejects `populationFactor < 0.2`, and `src/farmbench/engine/crop-zone-commit.ts` (`applyZoneDECommit`) rethrows that validation as `zone commit failed ... populationFactor must be within 0.2..1.5`. The opening field is zoned (F-001: 2 × 20 acres) and the single-mode default enables zones. With `MAX_TRANSPLANT_CELLS = 20,000` (`src/farmbench/engine/transplants.ts`), the maximum possible factor is:
+- dry bean: 20,000 / 4,200,000 = 0.00476;
+- pumpkin (lowest seed rate, 5,250/acre): 20,000 / 210,000 = 0.0952, and even one 20-acre zone is 0.1905.
+No transplant crop can reach 0.2 on the opening field.
 
----
+**Evidence.** `probes/probe-settlement-blocker.seed1.out`: `zonedDefaultField.tickError` is `zone commit failed for order WO-001 zone Z-01 (plant): VALIDATION_ERROR: populationFactor must be within 0.2..1.5`; `probes/probe-handoff.seed1.out` also shows `zoneCommitError`.
 
-## F2 [Medium-High] `transplantWeatherFactor` is a dead export; the live helper is step-shaped and regime-blind
+**Fix.** In `validateZonePlant`, gate the `0.2..1.5` check on a non-transplant planting (pass a `transplantBatch` flag from `applyZoneDECommit`), or apply the floor to the pre-transplant population and carry the health factor separately. In parallel, either raise `MAX_TRANSPLANT_CELLS` to the destination's target or scale cell count per area in `raiseTransplants`. Add a regression test for completing a zoned transplant order.
 
-**Where.** `src/farmbench/engine/transplants.ts#transplantWeatherFactor` (lines 349–357) has no live
-caller in `src/` — only a definition and test imports (`tests/unit/v6-domain-night.test.ts:300`,
-`tests/harvest-context.test.ts:258`). The logic actually used by `#transplantEstablishmentPreview`
-(lines 368–383) and `#transplantNightForecast` (404–437) is the private `#weatherFactorForNightMin`
-(342–346): `0.9` at ≤0 °C, `0.95` at ≤5 °C, `1` otherwise, from
-`weatherForRunDay({ seed, day, yearIndex }).tMinC`.
+## F-03 — High — a queued hand-off never consumes the batch and never applies the chill factor
 
-**Why it matters.** The symbol the prompt names as the authority is not the authority. The live
-formula ignores crop hardiness (`weather.ts#FROST_CROP_HARDINESS_C`), the persisted climate/events
-(`weather.ts#weatherForStateRead`) and the destination field's frost profile, and is discontinuous.
-A hard freeze still only discounts by 10% through this path. This confirms the prompt's remaining
-"[Medium-High] regime-blind" caveat.
+**Finding.** `src/farmbench/tools/registry/crop-animal-expansion.ts` (`plant_transplants`) only calls `useTransplantBatch` when `createPlantingWorkOrder` returns an `active`/`reserved` order. On the opening fleet no planter is attached to a tractor, so `bindRunnableCropWorkOrder` queues the order and `plant_transplants` returns `PLANTING_NOT_BOUND` with `queuedReason: phase_capacity` and `enablingTool: activate_work_order`. The batch remains in `extendedSystems.transplants.batches`, field markers are not set, and no chill factor is recorded. `activate_work_order` calls `activateOperationWorkOrder`, which returns `OK` with `alreadyScheduled: true` for a `queued` order without binding it (the queued-status early return in `src/farmbench/tools/registry-work-order-activation.ts`). Re-calling `plant_transplants` returns `FIELD_CROP_WORK_PENDING`. If the scheduler later binds the queued order, the order still has no transplant markers; once the settlement blockers are fixed it would complete without the chill penalty and leave the batch stranded.
 
-**Exact fix.**
-1. In `transplants.ts`, delete the private `#weatherFactorForNightMin` and have
-   `#transplantEstablishmentPreview` call the exported `#transplantWeatherFactor(seed, day, yearIndex)`;
-   keep `#transplantNightForecast` on the same call.
-2. Extend `#transplantWeatherFactor` to accept optional `cropId`, `ClimateState`, `climateCatalog`,
-   `events`, `tick` and a field frost offset; resolve via `weatherForStateRead`; return 0 at/below
-   hardiness and ramp continuously (e.g. 0.85→1 from hardiness to ~8 °C).
-3. Reuse the same resolved night in
-   `src/farmbench/tools/registry-work-order-planting.ts#plantingFrostAssessment` (see F6).
+**Evidence.** `probes/probe-handoff.seed1.out`: `handoffWithoutConfiguredPlanter` shows `batchCountAfterPlant: 1`, empty `fieldMarkers`, both `activate_work_order` calls `OK` with `alreadyScheduled: true` while status stays `queued`, and retry `FIELD_CROP_WORK_PENDING`.
 
----
+**Fix.**
+- In `activateOperationWorkOrder`, allow explicit activation of a `queued` order instead of the early `alreadyScheduled` return; run the binding path and return the real refusal reason.
+- In `bindRunnableCropWorkOrder` (or `maybeActivateCropWorkOrder`), add a `plant` attachment selection path (find a free planter and a tractor with enough hp) and return `configure_machine` when none is available.
+- In `plant_transplants`, consume the batch at order creation or persist the snapshot and apply the chill factor during settlement if it was not stamped, so a queued order cannot complete un-chilled.
+- Add a regression test for the queued-to-active transition.
 
-## F3 [Medium] Cold barely changes the banked bonus because of 2-decimal rounding
+## F-04 — Medium-High — weather factor ignores persisted climate and field microclimate
 
-**Where.** `src/farmbench/engine/transplants.ts#useTransplantBatch` lines 487–494:
-`Math.round(profile.establishmentBonusPct * 100 * effectiveHealthFactor) / 100`.
+**Finding.** `src/farmbench/engine/transplants.ts` (`transplantWeatherFactor`, `transplantEstablishmentPreview`) call `weatherForRunDay({ seed, day, yearIndex })` without `state.climate`, `climateCatalog` or the field profile. `src/farmbench/engine/weather.ts` (`resolveWeatherForDay`) then resolves the regime from `climateRegimeForYear(seed, yearIndex, undefined)`, not the persisted `state.climate.regime`. On seed 1 year 0 the seed draw is `drought`, the persisted regime is `neutral`, and the factor disagrees with the live persisted weather on 18/365 days. Separately, using regional weather instead of `weatherForField` disagrees with the field microclimate on 19/365 days. `plantingFrostAssessment` in `src/farmbench/tools/registry-work-order-planting.ts` reads raw `dailyWeather` — a third resolver.
 
-**Why it matters.** For pumpkin (`0.02`) a cold factor of `0.9` gives `Math.round(1.8)/100 = 0.02`,
-identical to a warm night; potato `0.025 → 0.02` and dry bean `0.015 → 0.01` are coarse 0.005 steps.
-The banked bonus therefore does not continuously track the night cold the card advertises. The
-population marker (`transplantHealthPct = effectiveHealthFactor * 100`) does carry the cold, so the
-lens survives only on that leg.
+**Evidence.** `probes/probe-weather-factor.seed1.out`: `previewVsPersistedClimateDays: 18`, `previewVsFieldMicroclimateDays: 19`, `previewVsRawDailyWeatherDays: 18`; samples day 2 (`preview 0.4 → 0.95`, persisted `-0.1 → 0.9`) and day 32 (`preview 5.2 → 1`, persisted `4.7 → 0.95`); `day1Comparison` shows `preview -1.3` vs `weatherForStateRead -1.8`.
 
-**Exact fix.** Store the fraction with enough precision, e.g.
-`Math.round(profile.establishmentBonusPct * effectiveHealthFactor * 10_000) / 10_000`, and keep the
-`0..0.05` invariant. Update `tests/unit/engine/remaining-gaps.test.ts:112` and
-`tests/harvest-context.test.ts:256–260` expectations to the new precision (no constant/weather
-retuning).
+**Fix.** Thread `state.climate`, `state.climateCatalog` and the destination field profile into `transplantEstablishmentPreview`, `transplantNightForecast` and `useTransplantBatch`; resolve one `weatherForField` value using the same climate object as the agronomy tick and use it for the card, the frost gate and the hand-off. Replace the raw `dailyWeather` read in `plantingFrostAssessment` with the same resolver. Collapse `transplantWeatherFactor` into one shared authority.
 
----
+## F-05 — Medium — whole-percent rounding erases the 0.9/0.95 bonus reduction
 
-## F4 [Medium] No paired cold/warm transplant counterfactual; no runtime evidence
+**Finding.** `src/farmbench/engine/transplants.ts#useTransplantBatch` rounds `profile.establishmentBonusPct * 100 * effectiveHealthFactor` to a whole percent. Probe results (`probes/probe-profit-consequence.seed1.out`):
+- pumpkin / sugar-beet / cut flowers: 2% warm, 2% at both 0.9 and 0.95;
+- dry bean: 2% warm, 1% at 0.9/0.95;
+- potato / sunflower flowers: 3% warm, 2% at 0.9/0.95.
 
-**Where.** `src/farmbench/runner/lifecycle-drivers-environmental.ts#ENVIRONMENTAL_LENSES` (22–28),
-`#PAIRED_ENVIRONMENTAL_LENSES` (1827–1860) and `#V6_PERSONA_LENSES` (1670+) contain no transplant or
-chill lens; the paired lenses are crusting, heat, frost, hail and pest proxies. The committed
-reference artifact therefore has no cold-versus-warm transplant delta.
+**Fix.** Store basis points: `Math.round(profile.establishmentBonusPct * 10_000 * effectiveHealthFactor) / 10_000`; the shared `MAX_ESTABLISHMENT_BONUS = 0.05` cap in `src/farmbench/engine/yield.ts#establishmentBonusPct` already bounds it. Add a test that the chilled and warm bonus differ monotonically.
 
-**Why it matters.** The prompt's stage 5 asks for a fixed-seed yield and cash loss versus a warm
-counterfactual. This audit did not re-probe runtime (operator constraint), and no committed artifact
-supplies one. There is also no invariant asserting the cold factor is below the warm factor for a
-seed whose nights straddle a threshold.
+## F-06 — Medium — nursery batch size is non-viable on the opening field
 
-**Exact fix.** Add a `paired-transplant-chill-farmer` spec to `#PAIRED_ENVIRONMENTAL_LENSES` using
-`cropTransform`-style opening transforms with a nursery batch, a ≥2-week horizon and `metric: 'nav'`
-(or post-sale `cash`), requiring `careful − control > 0`; regenerate
-`docs/reference/scripted-year-baseline.json` via `scripts/check-reference-year.ts`. Add a static
-monotonicity assertion for `transplantWeatherFactor` across a cold/warm seed-day pair.
+**Finding.** `MAX_TRANSPLANT_CELLS = 20,000` is compared 1:1 against the crop's seed population. A 40-acre dry-bean field needs 4,200,000 cells; full-stand costs (cents) at `TRANSPLANT_CROPS` rates are: dry bean 33,600,000, potato 10,560,000, cut flowers 21,600,000, sugar beet 22,000,000, sunflower flowers 10,800,000, pumpkin 2,520,000. At the cap the population factor is 0.5–9.5%. The agent can raise a batch but cannot produce a meaningful stand or a profitable transplant crop.
 
----
+**Evidence.** `probes/probe-handoff.seed1.out` (`cellsNeededForFullField: 4,200,000`, `maxTransplantCells: 20,000`), `probes/probe-profit-consequence.seed1.out` (nursery cost vs potential value).
 
-## F6 [Medium] The card and the planting frost gate read different night-weather authorities
+**Fix.** Define the transplant unit explicitly (plugs per acre converted to plants/acre), let `raiseTransplants` size a batch to the destination acreage (bounded by trays/capacity), and price it accordingly. At minimum, scale `MAX_TRANSPLANT_CELLS` with the field/zone area so a normal field can reach the 0.2 settlement floor.
 
-**Where.** `src/farmbench/engine/observe-views.ts#buildObservation` (`transplantView`, lines
-5902–5951) computes frost flags from `#transplantEstablishmentPreview` → `weatherForRunDay`
-(year/regime-aware). `src/farmbench/tools/registry-work-order-planting.ts#plantingFrostAssessment`
-(lines 177–198) computes the binding gate from `dailyWeather(context.seed, state.clock.day).tMinC`
-(no yearIndex/regime), then applies `frostAdjustedForecastMinC(field, ...)`.
+## F-07 — Low — `plant_transplants` schema and replant path
 
-**Why it matters.** In a non-neutral climate year the card can advertise `frostGated`/`frostRequiresOverride`
-from one minimum while the hand-off gate uses another. An agent can be told to wait for a warm night
-that the binding gate still treats as frost, or vice versa. The card also labels its frost basis as
-"open-ground planting gate at the seeded night low", which is only true in the neutral regime.
+**Finding.** `src/farmbench/tools/registry/crop-animal-expansion.ts` `plant_transplants` schema has `required: ['batchId']` (no `fieldId`), so a missing destination fails late as `UNKNOWN_FIELD`. The tool has no zone parameter, and `useTransplantBatch` rejects `field.cropStand !== undefined` (even `failed`), so a frost-failed transplant stand cannot be replanted from a batch.
 
-**Exact fix.** Replace `dailyWeather(context.seed, state.clock.day)` in `#plantingFrostAssessment`
-with `weatherForStateRead({ seed: context.seed, climate: state.climate, yearIndex: state.clock.yearIndex,
-day: state.clock.day, climateCatalog, events, tick })` and use the same resolver in the transplant
-preview; keep `frostAdjustedForecastMinC(field, ...)` as the only field-buffer adjustment.
+**Fix.** Require `fieldId` in the schema, optionally accept a zone id/acreage, and allow the failed/replantRecommended stand path by mirroring `createPlantingWorkOrder`'s `replant` handling.
 
----
+## F-08 — Low — observation says the preview is not a settlement input
 
-## F5 [Low] Card disclosure says the preview is "never a settlement input" when it is one
+**Finding.** `src/farmbench/engine/observe-views.ts` publishes `establishmentBasis: 'seeded night minimum times batch health; an estimate, never a settlement input'`, but `useTransplantBatch` uses the same `transplantEstablishmentPreview` helper to set the banked factor (`src/farmbench/engine/transplants.ts`).
 
-**Where.** `src/farmbench/engine/observe-views.ts:5928–5929`:
-`'seeded night minimum times batch health; an estimate, never a settlement input'`.
+**Fix.** Change the basis copy to state that the same helper is banked at hand-off, or keep a clearly separate advisory preview from the settlement computation.
 
-**Why it matters.** `#useTransplantBatch` banks the same `effectiveFactor` as
-`transplantHealthPct`, which `crop-completion.ts#applyPlantCompletion` multiplies into population.
-The disclosure could lead an agent to ignore the only cold-derived number that changes yield.
+## Also noted (no direct code change taken)
 
-**Exact fix.** Reword to "settlement preview for the hand-off day: health × seeded night factor is
-banked as field population health"; keep it out of the advisory `FORECAST_BASIS` label set.
+- `lat.md/enterprise-economics.md#Ancillary income` resolves but the nursery batch economics are published in `lat.md/crops.md#Greenhouse climate and IPM` and `src/farmbench/engine/transplants.ts#TRANSPLANT_CROPS`; the prompt's "nursery batch value" pointer is loose.
+- `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` is not the planting settlement path; the live path is `crop-completion.ts#applyPlantCompletion` and `crop-zone-commit.ts#applyZoneDECommit`.
+- Tests (`tests/unit/entity-readiness/equipment-greenhouse.test.ts`, `tests/harvest-context.test.ts`) cover `useTransplantBatch` directly but never complete a transplant planting order, which is why F-01/F-02 slipped through.
 
----
+## Regression scenarios requested
 
-## F7 [Low] `Math.max` keeps a stale warm bonus across repeat hand-offs
-
-**Where.** `src/farmbench/engine/transplants.ts#useTransplantBatch` lines 487–494:
-`transplantBonusPct: Math.max(field.transplantBonusPct ?? 0, …)`.
-
-**Why it matters.** A field with no `cropStand` can accept another batch before the first planting
-settles; a second cold hand-off cannot lower an already banked higher bonus. This is an edge case
-but directly contradicts "cold cuts the banked bonus".
-
-**Exact fix.** Make the latest consumed batch authoritative: overwrite `transplantBonusPct` with the
-new value (and set/clear `transplantHealthPct` from the same factor), keyed by the consumed batch id;
-document that prior markers are superseded, not accumulated.
-
----
-
-## F8 [Low] Chill changes population and yield, not stand quality or grade; readout hides the folded credit
-
-**Where.** `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` changes
-`populationFactor`/`yieldPotentialPerAcre` but not `seedQuality` or `cumulativeQuality`;
-`src/farmbench/engine/harvest.ts#harvestGrade` and
-`src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` grade from moisture/test weight/damage.
-`src/farmbench/engine/observe-views.ts#populationBonusSplitReadout` (778–795) reads
-`field.establishmentBonusPct ?? field.transplantBonusPct` only, while zoned planting clears those
-markers at `crop-animal-expansion.ts:1048–1051`.
-
-**Why it matters.** Stage 4's question expects a chill-reduced population to change stand quality and
-eventual grade; today it does not, and the field card cannot show where the zoned bonus went.
-
-**Exact fix.** Either add a bounded thin-stand quality leg persisted on `CropStand` and read by
-`harvestQualityOverlay`, or disclose explicitly on the field card that chill is population/yield-only
-and leaves grade unchanged; extend `#populationBonusSplitReadout` to report the stand's folded
-establishment contribution when field markers are cleared.
-
----
-
-## Verified working (source-verified, no runtime probe)
-
-- **Orientation.** `transplants.ts#TRANSPLANT_CROPS`, `#TransplantBatchState`, `#raiseTransplants`;
-  `observe-views.ts#buildObservation` publishes readiness, night min, frost flags and a 7-night
-  window forecast; `greenhouse.ts:255–269` publishes batch health/alerts; both hand-off tools are
-  registered in `TOOL_REGISTRY` and listed in `providers/prompt.ts#EXPANSION_TOOL_NAMES`.
-- **Weather is seeded, not caller-minted.** `transplants.ts#transplantWeatherFactor` and
-  `#transplantEstablishmentPreview` read `weatherForRunDay(...).tMinC`; the planting frost gate
-  ignores caller-supplied forecasts (`registry-work-order-planting.ts#plantingFrostAssessment`).
-- **One-shot hand-off.** `plant_transplants` binds an active/reserved order before consuming the
-  batch; `useTransplantBatch` consumes exactly one batch, uses a monotonic id sequence, and
-  `#restoreTransplantBatchAfterAbandonedPlanting` restores it if planting is abandoned before any
-  stand exists.
-- **Settlement is real, not a notice.** Cold → `transplantHealthPct` → `populationFactor`
-  (`crop-completion.ts#applyPlantCompletion:942–954`, `crop-zone-commit.ts#applyZoneDECommit:837–849`)
-  → `yield.ts#yieldPotential` → `crop-valuation.ts#growingCropValueCents` → `scoring.ts#computeNav`
-  `growingCrops`; harvest lots are priced by `market-sale-paths.ts#settledLotPriceCents`.
-- **New/changed symbols checked.** `water-operations.ts#frostHarvestGateForField` (810–842),
-  `phenology.ts#stageForStandGdd` (650–675) and `weather.ts#cropCoefficient` (1737) are present and
-  wired (`agronomy.ts:1937` uses `cropCoefficient`); `crop-completion.ts` is the planting-completion
-  owner. These are intact and do not block this lens.
-
-## Resolved since prior audit
-
-The matching prior report in this folder is a historical lead only. Current source confirms the
-following items it (or the matching v6 audit) flagged are now resolved:
-
-- **Weather factor applied to the field stand** — `useTransplantBatch` banks
-  `transplantHealthPct`; `crop-completion.ts` and `crop-zone-commit.ts` apply it to stand population.
-- **Hand-off tools exist** — `raise_transplants` (order 153) and `plant_transplants` (order 154) are
-  registered, phase-gated `'M/A/E'`, and provider-visible.
-- **Bonus reaches yield/NAV (whole-field)** — `#establishmentBonusPct` folds the persisted fraction
-  into `yieldPotentialPerAcre`, which `growingCropValueCents` and `computeNav` price. The zoned
-  shortfall is F1 above, not a missing tool.
-- **Nursery card publishes the establishment preview and window forecast** —
-  `observe-views.ts:5902–6011` publishes `nightMinC`, `nightWeatherFactor`,
-  `expectedEstablishmentPct`, `windowForecast` and frost flags.
-- **Hand-off result reports the population effect** (prior report's "F5") — `plant_transplants`
-  data now includes `establishmentFactorPct` and `establishmentBonusPct`
-  (`crop-animal-expansion.ts:1063–1066`). This is unrelated to current F5 above.
-- **Batch carries a health field** (matching v6 audit's `F102-01`) —
-  `TransplantBatchState.healthPct` exists and `#advanceTransplantNight` updates it from greenhouse
-  disease pressure.
-
-Still open from the prior audit (current IDs in parentheses): whole-field vs zoned formula drift
-(F1), regime-blind/step-shaped factor (F2, the prompt's named high-priority caveat), coarse bonus
-rounding (F3), no paired cold/warm lens (F4), and the stale `Math.max` bonus (F7).
+1. **Positive:** fixed seed 1, configured planter, cold hand-off day 1, complete zoned and whole-field planting, assert a stand exists with `populationFactor < 1` and `yieldPotentialPerAcre` below the warm counterfactual.
+2. **Negative:** no planter attached, verify `plant_transplants` returns an actionable refusal (not an un-actionable queued state) and the batch is restored when the order is cancelled.
+3. **Negative:** verify `useTransplantBatch` remains single-use, the batch cannot be double-spent, and a cancelled bound order restores both the batch and the field markers.

@@ -1,58 +1,100 @@
-# Stage 8 — Interaction with the enterprise it serves
+# 8. Interaction with the enterprise it serves
 
-**Verdict: Partially functional.** The milker is properly scoped to dairy herds at collect and at Night, but the collect gate accepts an unpowered robot (RM-08) and a herd-scoped rule does not scope an unlinked asset's effect (RM-10).
+## Scope
 
-## Control Night
+A milker without a lactating herd, power or service cannot produce milk; a
+control Night with no asset, no power and no input must leave state unchanged;
+a named downstream read must consume the persisted delta; a failed or unpowered
+milker must not leave the enterprise silently unserved.
 
-For an isolated state with no automation rules/assets, no power, no drainage, waste or infrastructure, `runNightAutomations` returns the input object unchanged (see stage 4). With the full opening state, other Night systems mutate their own state (infrastructure upkeep, livestock day counters), so “unchanged” is asserted for the automation seam, not the whole farm.
+## Stage verdict
 
-## What the milker serves
-
-`autoMilking` only touches herds for which `milkableDairyHerd` is true: `dairy_cow`, `head > 0`, not past the 245-day dry-off. A milker with no lactating dairy herd returns the input state and no notes, so the asset does not wear and no false success notice is emitted. The `milkingsToday` overwrite (RM-05) is the remaining “enterprise looks served but is not” case.
-
-## Herd and equipment gate at collect
-
-`registry-livestock.ts` collect for `milk`:
-
-- Requires a delivered `milking_parlor` **or** `assetForRule(state, 'set_milking', herd.id)`.
-- The robot satisfies the gate even when no `set_milking` rule exists: the gate tests equipment, not the rule layer.
-- With a parlor, the handler charges milking hours and the day wage, binds a milker-specialty worker where available, enforces stalls/session capacity, parlor condition, lease expiry and calibration.
-- With a robot and no parlor, `milkingHours = 0`, `milkingWageHours = 0`, `boundMilker = null`: no worker is needed and no parlor wage is posted. The 1.5 h/day label is charged separately at Night as cash (`chargeAutomationLabourNight`).
-
-## RM-08: no power check on the collect gate
-
-`assetForRule` only filters `conditionPct > 0`; it never calls `powerAvailable`. `registry-livestock.ts` contains no `powerAvailable`/`automationLoad` reference. Therefore a milker in a grid outage with no usable generator:
-
-- is correctly refused at Night (`power_unavailable`);
-- still satisfies the collect gate and bypasses the parlor/worker/milking-hours path during the day.
-
-The audit prompt's stage 8 requires that a milker without power cannot produce milk. Current source does not enforce that at the milk authority. Manual milking by a person is conceivable, but the code grants the *robot's* labour bypass without the robot being able to run.
-
-## RM-10: rule scope versus effect scope
-
-`runNightAutomations` selects the asset with `assetForRule(next, rule.kind, rule.herdId ?? rule.fieldId, rule.assetId)`. For an **unlinked** asset, `assetForRule` matches any target herd. `executeAutomationAsset` then passes only `asset.linkedId` to `applyAutomationEffect`, and `autoMilking` scopes by that value. So a rule created with `herdId: H-001` can execute an unlinked milker whose effect stamps every dairy herd. The `set_automation` description says “Rules are scoped to one field or herd”; for milking, the rule's herd scope is selection-only. There is also no species validation of the rule target: a `set_milking` rule on a layer herd is accepted and silently no-ops (or stamps dairy herds if the asset is unlinked).
-
-## Other shared gates (not milker-specific)
-
-- Bound bulk tank: `bulkTankServiceable` else `COOLER_UNAVAILABLE`.
-- Milk hold and antibiotic screen: `MILK_HOLD`, `ANTIBIOTIC_SCREEN_POSITIVE`.
-- Withdrawal: `WITHDRAWAL_BLOCKED` and per-cow sale gate.
-- SCC/temperature: `SCC_DUMPED`, `COOLER_FAILURE`.
-- If `herd.tankMachineId` is absent, no tank is required and `tankTempC` defaults to 3 °C, so the cooler gate is lax for both parlor and robot paths. This is pre-existing shared behaviour, recorded but not attributed to the milker.
+**Partial (source-verified).** The control Night is a no-op and a dry or
+zero-head herd is skipped, but the unpowered collect gap (F-02) and the
+overwritten stamp (F-01) break the "must not leave the enterprise silently
+unserved" guarantee in two distinct ways.
 
 ## Evidence matrix
 
-| Claim | Class | Exact source |
-|---|---|---|
-| Collect requires parlor or serviced robot | source-verified | `registry-livestock.ts` dairy mechanization gate |
-| Robot path skips parlor hours/wages/workers | source-verified | `registry-livestock.ts` collect |
-| Robot gate ignores power | source-verified | `automation-assets.ts#assetForRule`; `registry-livestock.ts` (no power reference) |
-| Night path enforces power | source-verified | `automation.ts#runNightAutomations` |
-| Effect scope is `asset.linkedId`, not rule scope | source-verified | `automation-effects.ts#scopedHerds`, `#autoMilking`; `automation.ts#executeAutomationAsset` |
-| No dairy herd → no stamp, no wear | source-verified | `automation-effects.ts#autoMilking`, `#milkableDairyHerd` |
-| Control Night is unchanged for the automation seam | source-verified (source-derived) | `automation.ts#runNightAutomations` |
+| Check | Source | Evidence class | Result |
+|---|---|---|---|
+| Control Night: no asset/rule/power → unchanged | `automation.ts#runNightAutomations` + no-op guards | source-verified | Pass (static source trace) |
+| Dry-off herd skipped | `automation-effects.ts#milkableDairyHerd` | source-verified | Pass |
+| Zero-head herd skipped | same | source-verified | Pass |
+| Non-dairy herd skipped | same (`speciesId !== 'dairy_cow'`) | source-verified | Pass |
+| Downstream read consumes delta | `livestock-tick.ts#advanceHerdForTick` → `missed` | source-verified | **Partial (F-01)** |
+| Collect works without a parlor | `registry-livestock.ts#collectLivestock` `hasRobot` | source-verified | Pass |
+| Collect refuses worn-out robot | `assetForRule` condition filter | source-verified | Pass (`PREREQUISITE`) |
+| Collect refuses unpowered robot | same `hasRobot` | source-verified | **Fail (F-02)** |
+| Not silently unserved | notices + collect gate | source-verified | Partial |
+
+## Full trace
+
+- **Public tool/action**: `manage_livestock action:collect` (milk),
+  `get_herd_status`, `get_automation_status`.
+- **Exact schema**: collect takes `action`, `product`, optional `herdId`,
+  `unit`, `animalIds`; no automation fields.
+- **Registration / availability predicate**: collect is available for a dairy
+  herd; milking requires a delivered `milking_parlor` machine or
+  `assetForRule(state, 'set_milking', herd.id) !== undefined`.
+- **Control Night (static trace)**: with no automation rules, no automation
+  assets and no power seam, `runNightAutomations` returns the same state: the
+  infrastructure/drainage/waste passes have no seam to mutate, maintenance and
+  labour skip on zero assets, both loops are empty, and `advancePowerNight`
+  returns `applyPowerAvailabilityBucket(state)` which returns `state` when no
+  power seam exists. No ledger entry, notice or herd field changes.
+- **Herd eligibility**: `milkableDairyHerd` returns false for non-dairy,
+  zero/negative head, and dry-off (`lactationDay >= 245`). So a milker with no
+  lactating herd does nothing and does not wear.
+- **Downstream read**: after a successful stamp, `productUnitsPerHead` consumes
+  the `missed` value to price `missedMilkingFactor` (0.15 per missed session).
+  For a herd with `milkingsToday` defined, `advanceHerdForTick` recomputes
+  `missed` from `lastMilkingOrdinal`/`milkingsToday` after the stamp (F-01), so
+  the persisted delta is discarded and yield is penalised. For a never-collected
+  herd (`milkingsToday === undefined`), `lastMilkDay` is consumed by the
+  `todayOrd - lastMilked > 1` rule and the stamp works.
+- **Collect gate**: with no parlor, `hasRobot` is true only when
+  `assetForRule` finds a serviced (`conditionPct > 0`) `set_milking` asset. The
+  gate does not call `powerAvailable`, so an outage with no backup still
+  permits milk collection (F-02). A worn-out asset yields `PREREQUISITE` with
+  `enablingTool: 'buy_machine'`, which is a misleading enabling tool for a
+  robot-owning farm (it should name `service_automation`); record under F-02's
+  fix.
+- **Milk lot**: `collectLivestock` draws from the herd's daily product bucket
+  (`resolveProductUnitDraw`), applies hold/withdrawal/SCC/tank gates, and mints
+  the graded lot with ledger value. The robot never mints milk.
+- **Scheduler / Night caller**: stage 4; `scheduler` before `livestock` in
+  `CANONICAL_SYSTEM_ORDER` is the exact ordering that lets the livestock tick
+  overwrite the stamp.
+- **Persisted state / invariants**: herd milk fields and product buckets;
+  `invariants-livestock.ts` bounds `missedMilkings`/dates.
+- **Observation / alert**: `get_automation_status` `milkingEffect` says
+  `stamp-only: ... call collect ...`; `AUTOMATION_MILKING_DONE` and
+  `AUTOMATION_RULE_ADVISORY` are surfaced in notices; `get_herd_status` shows
+  missed milkings/last milk day.
+- **Ledger / NAV settlement**: no automation ledger entry from the stamp; milk
+  cash/inventory settles only in the collect/sale path; delivery/withdrawal/CCPC
+  gates stay authoritative.
+- **Exact source symbols**:
+  `src/farmbench/engine/automation-effects.ts#autoMilking`, `#milkableDairyHerd`,
+  `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`,
+  `src/farmbench/engine/livestock-tick-helpers.ts#productUnitsPerHead`,
+  `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock`,
+  `src/farmbench/engine/automation.ts#runNightAutomations`.
+- **Evidence class**: `source-verified`.
 
 ## Findings
 
-- **RM-08 (High)** — unpowered robot satisfies the collect gate and bypasses parlor labour.
-- **RM-10 (Medium)** — rule herd scope does not scope an unlinked asset's effect; rule target species is unvalidated.
+- **F-01 (High)** — stamp overwritten (stage 5).
+- **F-02 (Medium)** — unpowered robot still unlocks collect; worn-out refusal
+  points at `buy_machine` rather than `service_automation`.
+
+## Regression scenarios
+
+- Positive: dry cow (day 250) with a bound powered robot → Night leaves
+  `missedMilkings`/`lastMilkDay` unchanged and charges no wear; a fresh
+  lactating herd (`milkingsToday` undefined) is stamped and its yield uses
+  `missed = 0`.
+- Negative: after a collect (so `milkingsToday` is defined), a Night with the
+  robot must still produce `missed = 0`; today it produces `missed = milkings`.
+  An outage with no backup must block collect via the robot; today it does not.

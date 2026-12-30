@@ -9,15 +9,44 @@ import {
   assessSoilTestSamplingConditions,
   createSoilTestRecord,
   interpolateSoilTestIdw,
+  latestAvailableSoilTest,
   SOIL_TEST_ERROR_MODEL,
   soilTestCompositeCount,
   soilTestErrorModelForVersion,
   soilTestNitrateCredit,
   soilTestTurnaroundDays,
+  type SoilTestRecord,
 } from '../../../src/farmbench/engine/soil-test.ts';
 
 // @lat: [[unit-engine#Engine unit tests#soil-test model]]
 describe('soil-test model', () => {
+  test('latest result-available test is chosen by availability date, not array tail', () => {
+    const clock = { yearIndex: 0, day: 100, phase: 'daytime', ticks: 0 };
+    const earlier = {
+      id: 'T-EARLY',
+      sampledAt: { yearIndex: 0, day: 1 },
+      availableAt: { yearIndex: 0, day: 10 },
+    } as unknown as SoilTestRecord;
+    const later = {
+      id: 'T-LATE',
+      sampledAt: { yearIndex: 0, day: 2 },
+      availableAt: { yearIndex: 0, day: 20 },
+    } as unknown as SoilTestRecord;
+    const pending = {
+      id: 'T-PENDING',
+      sampledAt: { yearIndex: 0, day: 90 },
+      availableAt: { yearIndex: 0, day: 120 },
+    } as unknown as SoilTestRecord;
+    // Sampled later but available earlier: the result-available ordinal wins.
+    expect(latestAvailableSoilTest([earlier, later, pending], clock)?.id).toBe(
+      'T-LATE',
+    );
+    // Array order must not matter (the old `.at(-1)` tail read diverged).
+    expect(latestAvailableSoilTest([later, earlier, pending], clock)?.id).toBe(
+      'T-LATE',
+    );
+  });
+
   test('scales standard composites at the 20-acre boundary', () => {
     expect(soilTestCompositeCount(0.1)).toBe(1);
     expect(soilTestCompositeCount(20)).toBe(1);

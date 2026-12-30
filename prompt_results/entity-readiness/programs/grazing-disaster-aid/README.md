@@ -1,44 +1,78 @@
-# Grazing disaster aid (`grazing_disaster`) entity audit
+# Prompt: grazing disaster aid (`grazing_disaster` program entity audit)
 
-- Prompt: `prompts/plan-prompt/program-07-grazing-disaster-aid.md`
-- Entity under audit: the `grazing_disaster` government program and its payment path only. Narrow question: does it pay once from its own pool for a qualifying forage loss with pasture evidence, rather than being a second copy of feed aid?
-- Evidence frame (recorded, **not executed**): fixed seed **7**, `standard` ruleset, default opening scenario (no pre-existing pasture assignment, aid filing, acreage report or insurance policy), horizon **365 days / 1,460 ticks / 4 phases per day**. Seed 1 or generic reference profitability is not assumed to prove the entity.
-- Method: source-first static audit. No `bun test`, no full check chain, no live model provider and no fixed-seed dispatcher probe (not authorized). **Runtime behavior was not re-probed.** No source, test, catalog, config or `lat.md/` file was modified.
-- Labels: **source-verified** for every current claim below; **historical** only where prior-audit text is quoted. There are no **runtime-probed** or **committed-artifact** claims in this report.
+Static, source-first audit of the `grazing_disaster` government-program payment path for
+`prompts/plan-prompt/program-07-grazing-disaster-aid.md`, re-derived from the current
+tree on 2026-12-29.
 
-## Overall verdict
+## Verdict
 
-**Partially functional**
+**Partially functional** (source-verified; runtime not re-probed).
 
-- **Technical support:** grazing has its own rate (`6,000c/acre`) and pool (`1,500,000c`) that reuse one shared constant set; qualifying weather events are live in the catalog and are reachable through `get_events`; filing, claim, dedupe and a once-keyed Night receipt form one continuous path; crop-insurance indemnity is now reconciled against the shared recovery cap. A CLI/model call can in principle traverse the whole loop.
-- **Economic result:** **not established.** No runtime run was performed and the rate/pools are explicitly provisional (`disaster-aid.ts:22`, `:35` — "Provisional … awaiting source calibration"). The source proves structural defects and an unclamped caller surface; it cannot prove a successful, bounded payment.
+- **Technical support: Partially functional.** The event-linked filing → claim →
+  ledger → Night settlement path is live and reachable for an allowed event
+  (`file_disaster_aid_documents` → `claim_disaster_aid` → `receivables`/`gov_payments`
+  → `grantReceiptsNight`). Stages 1 and 4 pass with Low/Medium gaps; stage 2 is
+  partial (allowlist gap); **stage 3 (evidence) is not functional** and **stage 5
+  (payment authority) is only partial** because acreage and documents are
+  caller-declared, not state-derived.
+- **Economic result: Not runtime-probed; source arithmetic is bounded but not
+  state-bounded.** The grazing rate (6,000c/acre) and pool (1,500,000c) are distinct
+  and single-sourced, the payment is once per event/year and feed/insurance stacking
+  is bounded. But a caller can inflate the paid acres to a whole-farm ceiling that
+  double-counts pasture and self-attest the pasture evidence, so the realised payout is
+  not tied to a real forage loss. The 45-day lag is also truncated at day 365.
 
-The central defect is that the aid **kind is a caller-supplied label**: `claim_disaster_aid` takes `kind` from the request and uses it to pick the rate, pool and required documents, while the filing step records no kind and checks no pasture/grazing/loss state. Combined with caller-declared acres and all three document ids accepted from strings, grazing remains a second, caller-selectable copy of feed aid rather than a state-bound pasture-entitlement.
+No finding is rated Critical. Open findings: 2 High, 5 Medium, 4 Low (GD-01..GD-11).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Severity counts
+## Audit identity (evidence scope)
 
-| Severity | Count |
+| Field | Value |
 |---|---|
-| Critical | 0 |
-| High | 3 |
-| Medium | 3 |
-| Low | 4 |
+| Seed / ruleset | fixed reference `grazing-aid-audit-2026-12-29`, default ruleset — **no dispatcher probe executed** |
+| Opening scenario | default `buildStartingState(catalog)` (one 40-acre field `F-001`) |
+| Horizon | 365 days × 4 phases (1,460 ticks) |
+| Method | source-only; no `bun test`, full check chain, or live model provider; no probe without explicit operator authorisation |
 
-## Stage index
+Evidence classes used: **source-verified** (read from current `src/`/`lat.md/`),
+**committed-artifact** (existing tests inspected, not re-executed), **historical**
+(prompt notes / prior report naming), **runtime-probed** (none in this pass).
 
-| # | Stage | Verdict | Document |
+## Entity gate walk (section 3 summary)
+
+| Gate | Result | Primary evidence |
+|---|---|---|
+| Exposed | Pass (source-verified) | `claim_disaster_aid` + `file_disaster_aid_documents` + `get_disaster_aid_status`; grazing rate 6,000c and pool 1,500,000c single-sourced |
+| Reachable | Partial (source-verified) | active qualifying event required and enforced, **but** `severe_drought` is excluded from `FORAGE_DISASTER_EVENTS` (GD-07) and unfiled events are hidden from status (GD-06) |
+| Executed | Pass (source-verified) | filing stored in `extendedSystems.aidFilings`; claim posts ledger + `grant_payment`; `grantReceiptsNight` settles once |
+| Effective | **Fail** (source-verified) | eligibility and payment use caller-declared acreage and self-attested document strings, not state pasture/forage data (GD-01, GD-02, GD-03) |
+| Observable and recoverable | Partial (source-verified) | notice/status/`enablingTool` disclosed after filing; **but** status hides unfiled events (GD-06), filing rejects published-grazing document sets (GD-04), and claim collapses specific refusals (GD-11) |
+| Settled and durable | Partial (source-verified) | one `receivables`/`gov_payments` posting, receivable valued at par in NAV, `grantReceiptsNight` pays; **but** 45-day lag is clamped to day 365 (GD-05) |
+| Repeatable and economical | Pass with caveats (source-verified) | kind-free per-event dedupe (`ALREADY_FILED`), farm-scoped shared recovery cap, year-end insurance room clamp, per-kind pool cannot go negative; acre ceiling caveat (GD-02, GD-03) |
+
+## Prior caveat disposition (re-verified source-only)
+
+Prompt caveat → current finding ID.
+
+| Prompt caveat | Current ID | Disposition | Evidence |
 |---|---|---|---|
-| 1 | Program identity | Partial | [stage-1-program-identity.md](stage-1-program-identity.md) |
-| 2 | Event authority | Partial | [stage-2-event-authority.md](stage-2-event-authority.md) |
-| 3 | Evidence | Partial | [stage-3-evidence.md](stage-3-evidence.md) |
-| 4 | Lag and dedupe | Partial | [stage-4-lag-and-dedupe.md](stage-4-lag-and-dedupe.md) |
-| 5 | Payment and stacking | Partial | [stage-5-payment-and-stacking.md](stage-5-payment-and-stacking.md) |
+| GD-01 — re-filing launders the 30-day notice | GD-08 (partial) | **Notice laundering refuted**; re-filing still replaces acres/documents | `engine/disaster-aid.ts#recordAidFiling` 130–143 keeps earliest `filedDay` and refuses a shorter gap |
+| GD-02 — recovery cap bypassed across buckets / later insurance | — | **Resolved** | farm-scoped `disasterRecoveryKey` (203–209); `disasterRecoveryRoomCents` clamps year-end indemnity (`insurance-night.ts` 140–180, 425–435) |
+| GD-03 — lag clamped to day 365 | GD-05 | Open (Medium) | `engine/disaster-aid.ts#evaluateDisasterAid` 567 |
+| GD-04 — self-attested document ids | GD-01 | Open (High) | `tools/registry/logistics.ts` 2330–2380; `engine/disaster-aid.ts` 445–460 |
+| GD-05 — hidden active events | GD-06 | Open (Medium) | `engine/disaster-aid.ts#disasterAidStatus` 316–326 |
+| GD-06 — feed document required for grazing | GD-04 | Open (Medium) | `tools/registry/logistics.ts` 2361–2370 |
+| GD-07 — raw caller acres | GD-02, GD-03 | Open (High/Medium) | `tools/registry/logistics.ts` 2318, 2343–2349; `farmAcreageForAid` 158–166 |
+| GD-08 — aid-event allowlist gap | GD-07 | Open (Medium) | `FORAGE_DISASTER_EVENTS` 13–20 vs catalog `severe_drought` |
+| GD-09 — duplicated rate/pool | GD-09 | **Resolved for values**; metadata record + lag literal remain | `tools/registry/programs.ts#DISASTER_PROGRAMS` 108–121 |
 
-- Findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md) (includes the **Resolved since prior audit** subsection)
-- Method, symbols and limits: [verification.md](verification.md)
+## Report contents
 
-## Top findings
+- [verification.md](verification.md) — anchor/line re-verification, files, lat refs and evidence classes
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes and regression scenarios
+- [stage-1-program-identity.md](stage-1-program-identity.md)
+- [stage-2-event-authority.md](stage-2-event-authority.md)
+- [stage-3-evidence.md](stage-3-evidence.md)
+- [stage-4-lag-and-dedupe.md](stage-4-lag-and-dedupe.md)
+- [stage-5-payment-and-stacking.md](stage-5-payment-and-stacking.md)
 
-1. **GD-H1 (High)** — `kind` is a caller label selecting the grazing rate, pool and document set; no state evidence binds a claim to grazing.
-2. **GD-H2 (High)** — `file_disaster_aid_documents` self-attests `pasture_records`/`loss_evidence` as id strings and checks no pasture, grazing or loss record.
-3. **GD-H3 (High)** — claim acres originate from a caller number at filing, bounded only by total farm acreage, never by state pasture acreage.

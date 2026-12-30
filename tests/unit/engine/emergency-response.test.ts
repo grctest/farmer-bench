@@ -13,6 +13,7 @@ import {
 } from '../../../src/farmbench/engine/emergency-response.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
+import { installGenerator } from '../../../src/farmbench/engine/power-system.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -61,14 +62,26 @@ describe('emergency response playbooks', () => {
     const { state, id } = opened('power_outage');
     const refused = respondToIncident(state, id, 'not_an_action', state.clock);
     expect(refused).toEqual({ ok: false, code: 'VALIDATION_ERROR' });
-    const cashBefore = state.finance.cashCents;
-    let next = state;
+    const noGenerator = respondToIncident(
+      state,
+      id,
+      'start_generator',
+      state.clock,
+    );
+    expect(noGenerator).toEqual({
+      ok: false,
+      code: 'NO_GENERATOR_SOURCE',
+    });
+    const powered = installGenerator(state, 20, 100);
+    const cashBefore = powered.finance.cashCents;
+    let next = powered;
     for (const action of INCIDENT_PLAYBOOKS.power_outage.actions) {
       const result = respondToIncident(next, id, action.id, next.clock);
       expect(result.ok).toBe(true);
       if (!result.ok) throw new TypeError('response failed');
       next = result.state;
     }
+    expect(next.extendedSystems?.power?.autoTransfer).toBe(true);
     expect(next.finance.cashCents).toBeLessThan(cashBefore);
     expect(incidentContainmentRate(next)).toBe(100);
     expect(incidentAlerts(next)).toHaveLength(0);

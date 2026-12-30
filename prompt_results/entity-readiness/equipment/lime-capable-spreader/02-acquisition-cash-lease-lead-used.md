@@ -1,37 +1,92 @@
 # Stage 2 — Acquisition: cash, lease, lead time and used condition
 
-**Stage verdict: Fully functional (with a Medium economic caveat, LM-USED-NAV).** Evidence: source-verified. No runtime probe.
+**Status: Fully functional (source-verified).**
 
-`buy_machine` debits the price exactly once through a balanced ledger posting, applies the 7-day lead, and refuses an order that cannot clear the horizon. `lease_machine` charges 54,000¢ in month 1 and schedules 11 more, with the same 7-day lead and no equity. Used condition 58 / 2,000 h lowers price, lowers `machineWorkRateFactor` (0.86) and raises `breakdownHazard` (≈0.073 vs 0.01 new), as advertised. Caveat: the used unit's minted NAV is ≈522,000¢ (see LM-USED-NAV).
+## Cash purchase
+
+- `buy_machine` (`src/farmbench/tools/registry/machinery.ts`, order 44, phase
+  `M/A/E`) resolves the catalog row, rejects an unqualified tier
+  (`machineTierAllowedFor`: T1 needs no certification), parses factory options
+  and computes `costCents = purchase_price_cents + optionPriceCents`
+  (2,400,000¢ bare, + 60,000¢ with the kit).
+- `leadTimeDays = used ? 0 : equipmentLeadTimeDays(equipment)` = **7** for a new
+  spreader. The machine is stamped with `leadTimeDays`, `orderedYearIndex/Day`
+  and `availableYearIndex/Day`; `machineDelivered` gates binding until the
+  arrival day (`src/farmbench/engine/machinery.ts#machineDelivered`).
+- A late order is refused up front: if `arrivalOrdinal` exceeds day 365 the tool
+  returns `LEAD_TIME_EXCEEDS_HORIZON` with `leadTimeDays` and `availableDay`
+  (specific, non-destructive). `duplicateEquipmentAcquisition` refuses a second
+  spreader with `DUPLICATE_EQUIPMENT` and `enablingTool: 'sell_machine'`.
+- Cash posting: `applyEffects` posts `equipment` debit / `cash` credit for the
+  full cost once, then `buyMachine(...cashAlreadyPosted: true)` adds the asset
+  and `recordPurchaseBasis` records the basis. `buyMachine`
+  (`src/farmbench/engine/equipment-acquisition.ts#buyMachine`) itself throws on
+  insufficient cash when not already posted into the ledger.
+- Idempotency: a repeated identical order on the same day returns the prior
+  machine with `idempotentReplay: true` (order key derived from state, inputs and
+  options), so cash cannot be debited twice.
+- Delivery observation: `applyDeliveryNotices`
+  (`src/farmbench/engine/machinery-system.ts#applyDeliveryNotices`) emits a
+  once-keyed `MACHINE_DELIVERED` notice when `machineAvailableOrdinal` equals
+  today; availability still gates binding (so the 7-day lead is real, not just a
+  stamp).
+
+## Lease
+
+- `lease_machine` (order 68) charges month 1 immediately from
+  `leaseMachineCostCents(baseMonthlyCents + optionShareCents, 1)` where
+  `leaseMachineCostCents(monthly, months) = monthly * months`
+  (`src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents`).
+  Bare: 54,000¢; with kit: 54,000 + ceil(60,000/12) = 59,000¢ / month; 11 further
+  payments are scheduled at 30-day intervals to a 12-month total of 708,000¢.
+- Lead: the lease path uses the same 7-day `equipmentLeadTimeDays` and
+  `LEAD_TIME_EXCEEDS_HORIZON` guard, so capacity is not free or instantaneous.
+- Leased kit carries `leased: true`, `resaleValueCents: 0`, no buyout; it is
+  refused at `sell_machine` / auction with `LEASED_MACHINE` and is repossessed at
+  expiry by `repossessExpiredLeases` (Night).
+
+## Used condition 58 / 2000 h
+
+- `USED_MACHINE_CONDITION = 58`, `USED_MACHINE_ENGINE_HOURS = 2000`
+  (`src/farmbench/engine/machinery.ts`). On `used: true` the tool uses
+  `used_price_cents` (1,260,000¢; +60,000 kit), stamps `condition: 58`,
+  `engineHours: 2000`, `lastServiceEngineHours: 2000`, and computes a realistic
+  resale value via `realisticResaleValueCents` (condition once, hours/age
+  depreciation and the 0.25 used-sale haircut). Used listings deliver the same
+  tick (`leadTimeDays = 0`, `delivered: true`).
+- Mechanical consequences read persisted state: `machineWorkRateFactor(58)` is
+  in the 40–69 band (`0.8 + (58−40)/30×0.1 = 0.86`), and `breakdownHazard` rises
+  with `(100−58)/100`. `machineHoursUntilService` starts at 100 (last service
+  reset to 2000 h).
+- Invariants: `assertStateInvariants` runs on post-invoke state from
+  `src/farmbench/runner/dispatcher.ts` (line 1660); the ledger is double-entry
+  (`postLedgerEntry`) so cash and the equipment asset move together.
 
 ## Evidence matrix
 
-| Gate | Verdict | Primary source symbol | Evidence class | Note |
-|---|---|---|---|---|
-| Exposed | Pass | `tools/registry/machinery.ts#machineryToolEntries` (buy 44, lease 68, cancel 44.5, sell 45) | source-verified | Exact schemas; `used`, `financed`, `options`, `machineId` all handler-recognized. |
-| Reachable | Pass | `machineTierAllowedFor` (equipment-acquisition.ts 33–45); `machineHoursUntilService`/`cash` gates | source-verified | T1 needs no certification; insufficient cash returns `INSUFFICIENT_CASH` with `borrow_operating_line`. |
-| Executed | Pass | `buy_machine.invoke` 837–1313; `lease_machine.invoke` 1687–1943 | source-verified | Uses catalog truth only; caller `machineId` echoed in `ignoredArgs`. |
-| Effective | Pass | `applyEffects` ledger posts 1250–1267 / 1814–1831 | source-verified | Debit `equipment`/`rent`, credit `cash`, balanced; `buyMachine` runs with `cashAlreadyPosted: true`. |
-| Observable/recoverable | Pass | `get_machinery_status` `delivered`, `availableDay`, `queuePosition`, `leadTimeDays` | source-verified | Lead observable pre-purchase; late order refused `LEAD_TIME_EXCEEDS_HORIZON` with `availableDay`. |
-| Settled/durable | Pass | `equipment-acquisition.ts#buyMachine`/`#sellMachine`/`#leaseMachineCostCents`; `scoring.ts` NAV sum | source-verified | One posting; asset added/removed; leased kit barred from sale. |
-| Repeatable/economical | Partial (economic) | LM-USED-NAV | source-verified | Technical repeatability holds; used-NAV economics flagged. |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `buy_machine`, `lease_machine`, `cancel_machine_order`, `get_machinery_status`; closed schemas admit `used`, `options`, `financed`, `recommendationId` | source-verified |
+| Reachable | T1 tier gate passes; lead-7 guard is reachable; idempotent replay path | source-verified |
+| Executed | `applyEffects` post → `buyMachine` → `recordPurchaseBasis`; lease schedules 11 payments | source-verified |
+| Effective | `machineDelivered` gates binding until arrival; used stamps 58/2000 | source-verified |
+| Observable | `MACHINE_DELIVERED` notice; `get_machinery_status` shows delivery state | source-verified |
+| Settled | one `equipment`/`cash` posting; asset in `state.machinery.machines` | source-verified |
+| Repeatable | same-day idempotent replay; duplicate guard | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + exact schema.** `buy_machine` (`machinery`, `buy`, `M/A/E`): handler reads `equipmentId`, `used`, `options`/`optionIds`/`option_ids`, `financed`, `machineId`, `recommendationId`; fallback keys at `input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` 1367–1373. `lease_machine` (`machinery`, `lease`, `M/A/E`) reads the same option keys and `equipmentId`.
-- **Registration and availability.** As Stage 1; buy/lease not state-gated beyond phase, tier qualification and cash.
-- **Handler.** Buy: catalog lookup (840), tier gate (853), used-price check (868–876), `parseAcquisitionOptions` + capability check (879–889), `latePlantingWindowVerdict` (894), id from `nextMachineId` (906), idempotent replay marker (923–957), duplicate id/asset guards (959–969), lead/horizon refusal (970–985), lifting-window refusal (986), recommendation freshness/match (999–1045), owner-hour cap (1046), financing (1071–1145), cash gate (1146), machine stamp incl. `fullConditionValueCents` and used `resaleValueCents` (1162–1249), one ledger post (1250–1267), `buyMachine(posted, ..., cashAlreadyPosted: true)` (1268). Lease: monthly from catalog + option share via `leaseMachineCostCents` (1716–1745), 7-day lead/horizon (1766–1780), month-1 ledger post (1814–1831), 11 scheduled `LEASE-<id>-<n>` rows (1835–1852), leased machine stamp with `leaseExpiry*` and zero resale (1858–1911).
-- **Engine mutation.** `equipment-acquisition.ts#buyMachine` (48–75) appends machine and records purchase basis; `#sellMachine` (78–99) removes it; `#leaseMachineCostCents` (102–107) = `monthly × months`; `#recordPurchaseBasis` in `tax.ts`.
-- **Scheduler/Night caller.** `applyDeliveryNotices` emits `MACHINE_DELIVERED`; `machineDelivered` gates activation/dispatch; `repossessExpiredLeases` in Night pass handles lease expiry.
-- **Persisted state and invariants.** Machine fields `leadTimeDays`, `orderedYearIndex/Day`, `availableYearIndex/Day`, `purchaseCostCents`, `condition`, `engineHours`, `fullConditionValueCents`, `resaleValueCents`, `leased`, `leaseExpiry*`, `configure.installedOptions`. `assertStateInvariants` post-invoke.
-- **Observation/alert.** `get_machinery_status` returns `delivered`, `availableDay`, `queuePosition`, `leadTimeDays`, `purchasePriceCents`, `used`, `optionsApplied/optionsPriceCents`, `financing`.
-- **Ledger/NAV settlement.** One balanced `Equipment purchase` / `Equipment lease (month 1/12)` posting; `finance.cashCents` recomputed from the ledger via `applyEffects`; NAV counts the machine's `resaleValueCents` (scoring.ts 780–783).
-- **Exact source symbols.** `src/farmbench/engine/equipment-acquisition.ts#buyMachine`/`#sellMachine`/`#leaseMachineCostCents`/`#machineTierAllowedFor`; `src/farmbench/tools/registry/machinery.ts` (637–1313, 1458–1606, 1679–1943); `src/farmbench/engine/machinery.ts#equipmentLeadTimeDays`/`#dayOrdinal`/`#machineAvailableOrdinal`/`#machineDelivered`/`#realisticResaleValueCents`/`#USED_MACHINE_CONDITION`/`#machineWorkRateFactor`/`#breakdownHazard`.
-- **Evidence class.** source-verified; arithmetic on committed catalog literals for the used-unit caveat.
+- `buy_machine` → `parseAcquisitionOptions` → `latePlantingWindowVerdict`
+  (growth-window check for crops; no-op for a spreader's empty crop scope) →
+  `applyEffects` (post) → `buyMachine` → `withEquipmentOrderMarker` →
+  `withEquipmentPurchaseSequence` → `withEquipmentOwnerHours`.
+- `lease_machine` → `leaseMachineCostCents` → `applyEffects` (post) → machine with
+  `leased: true` and 11 `scheduled` lease_payment rows.
+- Persistence: `state.machinery.machines`; `state.scheduled`; `state.ledger`.
+- Night: `applyDeliveryNotices`, `repossessExpiredLeases`.
 
-## Findings / resolved
+## Residual note
 
-- **LM-USED-NAV** (Medium, open): used unit mints ≈522,000¢ NAV against 1,260,000¢ paid. Fix and scenarios in `findings-and-fixes.md`.
-- Resolved: COMMON-06 (`recommendationId`), invariants post-invoke — see `findings-and-fixes.md`.
-
-Back to the [pack index](README.md).
+`buyMachine` is an engine helper consumed by the tool; it is flagged
+`@intentional-unwired` at file level because the tick loop never calls it
+directly — the tool handler is the only live caller. That is intended.

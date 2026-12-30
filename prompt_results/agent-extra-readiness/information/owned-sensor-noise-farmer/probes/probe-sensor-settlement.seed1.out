@@ -1,0 +1,40 @@
+{
+  "seed": "1",
+  "purchase": {
+    "probe": "OK",
+    "station": "OK",
+    "costCents": 89000,
+    "cashCents": 9911000,
+    "stateSensors": 2,
+    "infoSensors": 2
+  },
+  "forced": {
+    "before": {
+      "sensors": 0,
+      "total": 17385550
+    },
+    "after": {
+      "sensors": 44500,
+      "total": 17341050
+    },
+    "sensorsDelta": 44500,
+    "totalDelta": -44500
+  },
+  "terminalSettlement": {
+    "before": {
+      "payoutCents": 17385550,
+      "liquidationTotalCents": 17385550
+    },
+    "after": {
+      "payoutCents": 17341050,
+      "liquidationTotalCents": 17341050
+    },
+    "payoutDelta": -44500
+  },
+  "navBreakdown": {
+    "holdingSensors": 89000,
+    "holdingCash": 9911000,
+    "holdingTotal": 22102280,
+    "balanced": true
+  }
+}

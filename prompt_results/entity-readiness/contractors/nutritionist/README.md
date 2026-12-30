@@ -1,103 +1,78 @@
-# Nutritionist specialist entity audit (`nutritionist`)
+# Nutritionist specialist (`nutritionist`) — FarmBench individual-entity audit
 
-Audit of the `nutritionist` paid specialist end to end: identity and discovery, the paid
-request/reply loop, the ration/mineral/copper advice path, settlement, standing and
-repeatability.
+Audit of the hireable Nutritionist specialist described by
+`prompts/plan-prompt/contractors-12-nutritionist.md`.
 
-## Fixed audit parameters
+- Re-derived from current source on **2026-12-28** (`src/`, `lat.md/`).
+- Fixed probe frame (recorded for reproducibility, **not executed**):
+  seed `contractors-nutritionist`, ruleset `realism_v1` (`resolveRunConfig`
+  fixes the single mode), opening scenario `buildStartingState(loadCatalogBundle())`
+  plus a dairy herd (`H-NA`, 20 head) and four TMR feed lots (hay, silage,
+  cattle-grain, mineral-mix), horizon 365 days / 1,460 ticks.
+- Evidence classes used: **source-verified**, **committed-artifact**,
+  **runtime-probed** (none this pass), **historical** (none used for status).
 
-| Parameter | Value |
-|---|---|
-| Seed | `farmbench-audit-nutritionist-01` |
-| Ruleset | `realism_v1` (the sole ruleset; `resolveRunConfig` forces it) |
-| Opening scenario | canonical `standard` opening (`CANONICAL_OPENING_ID`), default home-place farm |
-| Livestock detail | `individual` (default in `resolveLivestockDetail`) |
-| Horizon | 365 days / 1,460 ticks |
-| Runtime probe | none - runtime behavior was **not re-probed** (no operator authorization) |
+## Verdict
 
-Every claim below is labelled **source-verified**, **committed-artifact**, **runtime-probed**
-(none in this report) or **historical**. A source-only audit can prove a defect or an
-impossibility, but it cannot prove that a dispatcher path succeeds at runtime.
+**Partially functional** — the nutritionist identity, booking gate, fee and
+ledger posting, 2-day reply delay, conflict disclosure, reputation movement,
+observation alerts and invariants are present and wired. However, the
+conflict-of-interest rewrite makes a real dispatcher sequence unable to execute
+the ration change the consultation exists to produce: fresh confident
+`treat`/`change_plan` replies are always rewritten to `seek_second_opinion`, a
+cleared second opinion does not restore the action, and `apply_advice` remains a
+no-op. Additional partial mechanics remain in mineral supply and copper-gate
+reachability.
 
-## Overall verdict
+- **Technical support:** Partially functional. All 16 prompt anchors resolve in
+  current source; the consultation seam, tool registration, Night resolver,
+  ledger, standing, invariants and observation paths are live. Findings
+  NUTR-01..NUTR-09 remain open; NUTR-01 is the core-loop blocker.
+- **Economic result:** Not probed. The 12,000¢ fee is reconciled against the
+  ledger in `09-settlement-ledger-nav.md` and `13-profit-invariants-repeatability.md`;
+  no profitability claim is made from a source-only audit or one seed.
 
-**Partially functional.**
+## Findings summary
 
-- **Technical support: Partially functional.** The specialist profile, tool exposure,
-  booking, annual/per-specialist caps, brief gate, 2-day lag, fee posting, seeded
-  `consult.reliability` reply, `CONSULT_REPLY_READY` notice and the copper-gated ration
-  application exist and are wired into the Night tick. The apply path's two guard
-  branches return unregistered result codes that the dispatcher turns into
-  `HARNESS_ERROR` (Critical), and the reply's advertised next step is a crop tool rather
-  than the ration/feed action (High).
-- **Economic viability: not established.** No fixed-seed 365-day run was executed.
-  Source arithmetic bounds the direct feed transferred by one applied consult at
-  <= 2,760 cents at catalog base prices against a 12,000-cent fee, and the dairy ration
-  reachable through the apply path can never be complete (output multiplier <= 0.75),
-  so neither the 12,000-cent fee nor one seed establishes this specialist as profitable.
+| ID | Severity | Finding |
+|---|---|---|
+| NUTR-01 | High | Conflicted nutritionist `treat`/`change_plan` is rewritten to `seek_second_opinion`; after the second opinion clears, `apply_advice` still returns OK with no ration change and still advertises a now-failing `resolve_second_opinion` |
+| NUTR-02 | Medium | `applyNutritionistAdvice` stamps `minerals.lastSupplemented*` without adding mineral supply; the next Night tick derives a `minerals low` flag from `inventoryKg = 0` and deficiency flags never clear from the advised ration |
+| NUTR-03 | Medium | `applyNutritionistAdvice` targets `dairy_cow` or `livestock[0]` with no herd selector; a multi-herd farm applies the ration to the wrong animal group |
+| NUTR-04 | Medium | The `COPPER_RISK` branch in `applyNutritionistAdvice` is unreachable: the sheep ration card excludes `mineral-mix` before `assessCopperRisk` can run, and only sheep are copper-sensitive |
+| NUTR-05 | Medium | `advanceConsultationNight` generates the nutrition reply from brief quality and RNG only; accuracy/bias are applied to a generic suggestion, not to herd FCR/ration/mineral/copper state |
+| NUTR-06 | Low | Published 12,000¢ fee is silently standing-scaled ±5% by `reputationServiceFeeMultiplier` |
+| NUTR-07 | Low | `apply_advice` runs inventory/completeness/hazard/copper gates before checking whether the reply is actionable; non-actionable replies can return misleading rejections |
+| NUTR-08 | Low | 90-day duplicate-brief window blocks re-asking the same brief after a second opinion or expiry |
+| NUTR-09 | Low | Entity-readiness tests contain contradictory/stale assertions (`NUT-002 positive` vs `NUT-H3`, `NUT-001 negative` vs the conflict gate) and forge state to reach `apply_advice` |
 
-## Documents
+## Report contents
 
-One document per section-3 stage of the audit prompt.
+- [verification.md](verification.md) — anchor resolution, method, test drift
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regression scenarios
+- [01-identity-service-discovery.md](01-identity-service-discovery.md)
+- [02-records-vs-effects.md](02-records-vs-effects.md)
+- [03-timing-lag-windows.md](03-timing-lag-windows.md)
+- [04-booking-lead-capacity.md](04-booking-lead-capacity.md)
+- [05-pricing-rate-reputation.md](05-pricing-rate-reputation.md)
+- [06-service-quality-enabling-gates.md](06-service-quality-enabling-gates.md)
+- [07-cancellation-penalties-failure-modes.md](07-cancellation-penalties-failure-modes.md)
+- [08-interactions-herds-fields-machines-staff.md](08-interactions-herds-fields-machines-staff.md)
+- [09-settlement-ledger-nav.md](09-settlement-ledger-nav.md)
+- [10-standing-reputation.md](10-standing-reputation.md)
+- [11-observation-next-enabling-tool.md](11-observation-next-enabling-tool.md)
+- [12-ration-fcr-phase-copper-substance.md](12-ration-fcr-phase-copper-substance.md)
+- [13-profit-invariants-repeatability.md](13-profit-invariants-repeatability.md)
 
-| § | Stage | Document | Result |
-|---|---|---|---|
-| 1 | Identity, service ID and discovery | [01-identity-service-discovery.md](01-identity-service-discovery.md) | Pass (three Low) |
-| 2 | What it does vs. what it records | [02-records-vs-effects.md](02-records-vs-effects.md) | Partial |
-| 3 | Best/worst timing, lag windows | [03-timing-lag-windows.md](03-timing-lag-windows.md) | Partial |
-| 4 | Booking, lead time, capacity | [04-booking-lead-capacity.md](04-booking-lead-capacity.md) | Pass |
-| 5 | Pricing, rate curves, reputation | [05-pricing-rate-reputation.md](05-pricing-rate-reputation.md) | Partial |
-| 6 | Service quality and enabling gates | [06-service-quality-enabling-gates.md](06-service-quality-enabling-gates.md) | Partial |
-| 7 | Cancellation, penalties, failure modes | [07-cancellation-penalties-failure-modes.md](07-cancellation-penalties-failure-modes.md) | Partial |
-| 8 | Fields, herds, machines, staff | [08-interactions-herds-fields-machines-staff.md](08-interactions-herds-fields-machines-staff.md) | Partial |
-| 9 | Settlement, ledger, NAV | [09-settlement-ledger-nav.md](09-settlement-ledger-nav.md) | Pass |
-| 10 | Standing and reputation | [10-standing-reputation.md](10-standing-reputation.md) | Partial |
-| 11 | Observation and next enabling tool | [11-observation-next-enabling-tool.md](11-observation-next-enabling-tool.md) | Partial |
-| 12 | Ration/FCR/phase/copper substance | [12-ration-fcr-phase-copper-substance.md](12-ration-fcr-phase-copper-substance.md) | Partial |
-| 13 | Profit, invariants, repeatability | [13-profit-invariants-repeatability.md](13-profit-invariants-repeatability.md) | Not verifiable (economic) / Partial (technical) |
+## Method
 
-Findings register: [findings-and-fixes.md](findings-and-fixes.md). Method and evidence:
-[verification.md](verification.md).
-
-## Finding counts
-
-| Severity | Count |
-|---|---|
-| Critical | 1 |
-| High | 3 |
-| Medium | 6 |
-| Low | 8 |
-| **Total** | **18** |
-
-## Three most important findings
-
-1. **NUT-C1 (Critical)** - `applyNutritionistAdvice`'s guard branches return
-   `SECOND_OPINION_REQUIRED` and `COPPER_RISK`, neither registered in
-   `src/farmbench/tools/tool-codes.ts`, so the dispatcher classifies them as
-   `HARNESS_ERROR` and records a harness fault instead of a clean domain refusal.
-2. **NUT-H1 (High)** - `consultEnablingTool` maps a resolved nutrition reply to crop
-   tools (`spray_field`, `record_crop_plan`, `scout_field`); it never names the
-   `apply_advice` or a feed/ration action, so the observation's advertised next step
-   cannot deliver the nutritionist's advice.
-3. **NUT-H2 (High)** - the applied ration selects at most two non-mineral feed lots plus
-   one mineral lot and targets the first dairy herd, so a dairy ration can never be
-   complete (<= 0.75 output multiplier), the normal feed tool's completeness/hazard
-   gate is bypassed, and the change stamps a 7-day acidosis window.
-
-## Scope guardrails
-
-The audit stays on the `nutritionist` specialist and the systems it touches: the
-consultation engine and tool group, herd ration/mineral state, copper safety, the
-ledger/NAV treatment of the fee and feed value, and nutritionist standing. Fields,
-herds, machines and staff are examined only where the consultation or its triggered
-action depends on them. The nutritionist is kept distinct from the vet (health topic,
-vet standing) and the agronomist (crop topic, second-opinion spray hold).
-
-## Prior-report handling
-
-The older documents in this folder were replaced. Earlier finding IDs (NUT-001..NUT-008,
-NUT-A1/A2, and the prompt's S-01..S-04 note) are treated as **historical**: they can
-preserve vocabulary and suggest probes, but they do not establish current status. The
-prompt's two "resolved" notes were re-derived from current source: `cancelConsultation`
-does apply `-1` to the nutritionist (mirroring the booking `+1`), and the copper gate is
-live on the ration-application path. This report's IDs are independent.
+- Evidence classes: `source-verified` for all checks in this pass; no
+  `runtime-probed` claims were made.
+- Deterministic values that could be derived without a dispatcher (e.g. the
+  `consult.reliability` draw for the recorded seed, and `validateToolArgs`
+  schema checks) are labelled **source-derived arithmetic/schema check**, not
+  runtime probe.
+- Every cited `src/...ts#symbol` was checked for file presence, symbol presence
+  and callers. Every cited `lat.md/...` path and `#Heading` anchor was checked
+  against the current documentation tree.
+- No `bun test`, full check chain, provider call, or dispatcher probe was run.

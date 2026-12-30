@@ -1,45 +1,29 @@
-# Gate 9 — Settled and durable (pumpkin)
+# Gate 9 — Settled and durable
 
-Verdict: **Fully functional** (source-verified; not re-probed).
+Verdict: **Partially functional**.
 
-Every pumpkin money movement traced posts once through a balanced ledger entry keyed by the order/lot, inventory is consumed by the same call, and NAV reads the posted ledger plus the remaining lots. No double-post or stale-reference path was found in source; durability across snapshot/replay is asserted by the persisted ledger and idempotency keys, not executed here.
+Inventory removal and cash post once through `postLedgerEntry`; specialty replay is guarded by `settledLotIds` (`ALREADY_SETTLED`) and the dispatcher's call-id/hash idempotency. No receivables are created for pumpkin sales; `lotGradeHoldQuarantineBlock` and persisted `refusalReason` survive snapshots because they live on the lot. The strict `no_contract` refusal leaves the lot in inventory (correct), but the harvest value already carries the 0.8 fallback (F-03) and the `signedSpecialtyContracts` seam is not read by harvest.
 
 ## Trace tuple
 
-| Element | Record |
+| Element | Evidence |
 |---|---|
-| Public tool/action and schema | `harvest_field`, `sell_spot`, `sell_direct`, `settle_specialty_contract`, `donate`, `process_harvest_lot`, `sign_marketing_contract`, `manage_harvest action=crew`. |
-| Registration/availability predicate | `registry.ts#availableToolsForState`; phase-only. |
-| Handler | Harvest/sale/specialty/storage handlers listed in gates 1, 7 and 8. |
-| Engine mutation | `engine/markets.ts#sellSpotLot`; `tools/registry/markets-specialty.ts#postSpecialtySettlement`; `engine/storage-logistics.ts#consumeInventoryQuantity`; `engine/ledger.ts#postLedgerEntry`. |
-| Scheduler/Night caller | Scheduler completes the harvest once (`order.status === 'complete'` gate, `scheduler/index.ts:2674-2706`); Night market settles forward contracts and collections. |
-| Persisted state | `ledger.postings` (monotonic `POST-` sequence), `finance.cashCents`, inventory quantity/value, `market.contracts` status, `signedSpecialtyContracts.settledLotIds`, `programsState.applications` once keys. |
-| Observation/alert | Finance desk balances, NAV breakdown, contract status, notices.
-| Recovery action | Refusals name the enabling tool; the ledger is never edited in place.
-| Buyer/disposal gate | `sellSpotLot` re-derives the authoritative quote and throws on a refusal before any cash moves.
-| Ledger/NAV settlement | `sellSpotLot`: debit cash/receivables + credit `crop_sales` (plus `storage` debit for drying fees); `postSpecialtySettlement`: debit `cash`, credit `crop_sales`; `computeNav` reads `cash`, `inventory`, `receivables`, `debt`, `obligations`.
-| Exact source symbols | `engine/markets.ts#sellSpotLot` (932-1138); `tools/registry/markets-specialty.ts#postSpecialtySettlement` (1741-1904); `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#computeNav` (1032-1038), `#scoreFarmRun` (1291-1367); `engine/state/invariants.ts#assertStateInvariants`. |
-| Evidence class | source-verified |
+| Public tool/action and schema | `sell_direct`, `sell_spot`, `settle_specialty`, `process_harvest_lot`, `dispose_expired_finished_good`. |
+| Handler | `postSpecialtySettlement` posts `cash`/`crop_sales` and records `settledLotIds`; `assessCropSale` consumes the lot. |
+| Engine mutation | `consumeInventoryQuantity` removes inventory; `postLedgerEntry` writes the balanced entry; `finance.cashCents` updated from `accountBalanceCents`. |
+| Scheduler / Night caller | Night holding decay changes `lot.valueCents` (NAV) with no ledger entry; post-harvest graded lot expiry write-down is cash-neutral. |
+| Persisted state | `ledger.postings`, `inventory`, `signedSpecialtyContracts.contracts[].settledLotIds`, `finance.cashCents`, `extendedSystems.postharvest`. |
+| Observation / alert | `get_nav_breakdown`; `get_inventory`; `get_postharvest_status` (graded lot age/shelf life). |
+| Recovery action | `dispose_expired_finished_good` for expired graded lots (`EXPIRED_PRODUCT` gate); `dispose_refused_lot` for refused lots. |
+| Buyer / disposal gate | `gradedLotSaleGate`; `lotGradeHoldQuarantineBlock`; contract gate. |
+| Ledger / NAV settlement | One balanced `cash`/`crop_sales` entry; NAV via `computeNav` reads inventory + cash; `ledger` invariant checked by `assertStateInvariants`. |
+| Source symbols and evidence class | `engine/ledger.ts#postLedgerEntry`; `engine/score/scoring.ts#computeNav` (and `forcedLiquidationNav`); `engine/state/invariants.ts#assertStateInvariants`; `tools/registry/markets-specialty.ts#postSpecialtySettlement`; `engine/value-added-processing.ts#gradedLotSaleGate` (source-verified). |
 
-## Once-only and replay keys
+## Durability checks (source-derived)
 
-| Path | Key/guard | Effect |
-|---|---|---|
-| Spot/direct sale | Dispatcher idempotency key (call id + content hash) plus inventory quantity | A replayed call cannot sell the same pounds twice |
-| Specialty settlement | `contract.settledLotIds` (when a contract id is bound) plus lot quantity | A second settlement of the same lot under the same contract returns `ALREADY_SETTLED` |
-| Refused-lot disposal | `refused-lot-disposal:<lotId>` | One disposal cost per lot |
-| Dryer batch | `dryerBatchOnceKey` | Fuel/fee once |
-| Haul receipt | `L-<order.id>-ELEV` | One received lot per order |
-| Harvest | Scheduler completes only a `complete` order once; `hasCombineLossApplied` stamps the combine dockage | One lot per order |
-| Crop-share / haul reservation | Reserved quantity excluded from sale | No oversell |
-| Saved trait seed | Licence fine once | No repeat fine |
+- **Duplicate completion/replay:** dispatcher call-id + content hash (tool, args, phase, round) returns the cached result; `settledLotIds` blocks a second specialty settlement of the same lot; `processHarvestLot` refuses an already graded lot.
+- **Year rollover:** inventory lots persist; `storageQuality.storedYearIndex/storedDay` persist; `fieldHistory` bounded at four seasons; no silent reset of `refusalReason`.
+- **Receivables/liabilities:** pumpkin sale paths settle immediately; no receivable is created. Persisted `refusalReason` and unsound grades block downstream outlets.
+- **779-day check:** no `year_offset` path for pumpkin, so no extra horizon state.
 
-## Year-boundary and replay assertions
-
-- The ledger is append-only with a monotonic posting sequence; nothing at rollover truncates it (`engine/clock.ts#advancePhase` only advances the clock).
-- `market.contracts` rows carry `deliveryYearIndex`/`paymentYearIndex`, and `settleDueForwardContracts` compares year then day, so a delivery due after the boundary settles in the right year.
-- `signedSpecialtyContracts` carry `deliveryYearIndex` and `settledLotIds`, so a contract settled in year 0 cannot be settled again in year 1.
-- `computeNav` is a pure function of state, so a snapshot restored to the same state yields the same NAV; no cached NAV is persisted as authority.
-- No runtime replay or snapshot restore was executed in this audit; these are source-level guarantees.
-
-No stale-reference path was found: consumption removes or decrements the same lot the price was computed from, and the specialty posting consumes the lot in the same state transition as the cash post.
+**Verdict: Partially functional.**

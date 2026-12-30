@@ -1,102 +1,146 @@
-# Findings and fixes — cut-flower farmer
+# Findings and fixes
 
-**Audit config:** seed `1` (recorded, **not executed**), ruleset `realism_v1`, opening scenario `standard`, horizon 365 days / 1,460 ticks. Runtime behavior **not re-probed**; every finding below is `source-verified` (or `source-verified` arithmetic), never `runtime-probed`.
+Re-derived on 2026-12-29 from the current tree for `prompts/scenario-prompts/92-flower-farmer.md`.
 
-**Ranking:** Critical (core-loop blocker / state corruption / harness crash / money mint), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/doc/helper drift).
+Audit context: seed `--seed 1` (recorded, not probed), ruleset `realism_v1`, opening scenario `standard`, 40-acre `F-001` with two 20-acre zones, 365-day horizon. Evidence class `source-verified` only; runtime behaviour was not re-probed.
 
-| Id | Severity | Title |
-| --- | --- | --- |
-| FF-06 | High | Provider-facing schemas drop the crop/quantity/lot arguments of the flower sale and budget tools |
-| FF-07 | High | Advertised florist and grading premiums are not cash-realizable on bunch lots |
-| FF-05 | Medium | No separate flower NAV line (still open from prior audit) |
+Resolved items from the prompt (AUD-01 flower enterprise end-state, AUD-02's heat-rule half, FF-03 cull outlet, FF-04 cooler gate, AUD-03 `buyerStandingBlock`, HI-04 transplant crops) were re-checked at their current symbols and are not re-reported.
 
-No Critical or Low findings in this pass.
+## Summary
 
----
-
-## FF-06 — High — Provider-facing schemas drop the crop/quantity/lot arguments of the flower sale and budget tools
-
-### Evidence (source-verified)
-
-The exported provider schema is `tool.inputSchema`, built by `TOOL_REGISTRY` via `fallbackInputSchema` → `mutationToolArgKeys`/`readToolArgKeys` (`src/farmbench/tools/registry.ts:435`, `:392`, `:346`). Providers pass that object directly as function parameters (`src/farmbench/providers/ollama.ts:116`, `src/farmbench/providers/opencode.ts:253`), and `providerToolsForSession` maps `exportToolSchemas()` → `inputSchema` (`src/farmbench/providers/prompt.ts:1085`).
-
-- `sell_direct` (`src/farmbench/tools/registry/market-channels.ts:466`, no hand-written `inputSchema`) handler reads `channel`/`buyer`, `crop`/`cropId` (line 474–475), `quantity`/`qty` (580–584), `lotId`/`lot_id` (592–593). Its generated provider keys, derived from the description words, are `action, verb, channel, product, productId, product_id, certification…, deliverySlot…, priceBasis…` — **`crop`, `cropId`, `crop_id`, `quantity`, `qty`, `lotId`, `lot_id` are absent**. `productId` is *not* read by the handler, so it is not a workaround.
-- `settle_florist_demand` (`src/farmbench/tools/registry/diversification.ts:600`, no hand-written `inputSchema`) handler reads `cropId`/`crop`/`crop_id` (line 608) and `quantity`/`qty` (610–614). Its generated provider keys are `action, verb, capacity…, price…, seed_lot_id, unsoldLb…` — **no crop selector and no quantity at all**. Without `cropId`, `flowerDemandHeadroom(state, '')` returns `null` and the call fails `UNKNOWN_ID` (`engine/flower-enterprise.ts#settleFloristDemand:495`).
-- `get_flower_enterprise_budget` (`diversification.ts:563`) handler reads `cropId`/`crop_id` (line 576); its read-tool schema keeps only `READ_ARG_ALLOWLIST` keys, so **`cropId` is absent** — an agent can only fetch the aggregate two-crop view.
-
-Root cause: `fallbackArgKeysFor` includes these keys via `COMMON_TOOL_ARG_KEYS`, but `mutationToolArgKeys` drops any key whose words are not in the tool description, and `readToolArgKeys` drops non-allowlisted keys; none of the three tools is in `REQUIRED_TOOL_ARGS` (`registry.ts:491`) nor has a hand-written `inputSchema`. Dispatch validation still accepts the keys through the broad `validationInputSchema` (`tool-validation.ts:290`), so the defect is provider-surface only — but decisive for a schema-conforming agent. `CORE_TOOL_ARGUMENTS` and `EXPANSION_TOOL_NAMES` (`providers/prompt.ts:159,236`) do not compensate for these tools.
-
-### Exact fix
-
-1. In `src/farmbench/tools/registry/market-channels.ts`, give `sell_direct` a hand-written `inputSchema` (properties, `additionalProperties: false`) admitting exactly the handler-read aliases: `channel`/`buyer`/`buyerId`, `crop`/`cropId`/`crop_id`, `quantity`/`qty`, `lotId`/`lot_id`, `dry_run`; keep price keys echo-only.
-2. In `src/farmbench/tools/registry/diversification.ts`, do the same for `settle_florist_demand` (`cropId`/`crop`/`crop_id`, `quantity`/`qty`) and `get_flower_enterprise_budget` (`cropId`/`crop_id`, `yearIndex`/`year_index`).
-3. Alternatively/additionally add these tools to `REQUIRED_TOOL_ARGS` in `src/farmbench/tools/registry.ts:491` with groups `[['crop','cropId','crop_id'], ['channel','buyer']]` for `sell_direct` and `[['cropId','crop','crop_id']]` for `settle_florist_demand`, so `withRequiredArgs` (registry.ts:738) projects the keys into the provider schema; ensure `canonicalizeProviderSchema` keeps at least one alias spelling.
-4. Register `settle_florist_demand` and `sell_direct` handler-key surfaces in `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` (and `AUDITED_TOOL_ARG_KEYS` with `honoured` disposition) so the ignored-argument policy classifies them as honoured.
-
-### Regression scenarios
-
-- **Positive:** `providerToolsForSession(session)` returns an `inputSchema` for `sell_direct` containing `crop`/`crop_id`, `quantity`, `lotId` and for `settle_florist_demand` containing `cropId`/`crop_id`, `quantity`; a schema-conforming call `{channel:'florist_direct', crop:'cut_flowers', quantity:120, lotId:<bunch lot>}` settles a florist sale and mutates cash/inventory; `get_flower_enterprise_budget({cropId:'cut_flowers'})` returns a single-crop budget.
-- **Negative:** an empty `sell_direct`/`settle_florist_demand` call fails at `validateToolArgs` with named required paths (not a domain `UNKNOWN_ID`); a caller `priceCents`/`grade` key is still echoed in `ignoredArgs` and never changes payable cash; a cull lot still cannot settle through `florist_direct`.
+| Id | Severity | Finding | Fixed by |
+|---|---|---|---|
+| FF-06 | Critical | Flower cooler capacity deadlocks the whole-lot holding gate at the opening field scale | `holdFlowers` / `flowerCoolerCapacityGate` partial-lot holding + multi-cooler build |
+| FF-07 | Medium | Persisted `floweringHotDays` is never reset (cool-day zero dropped, non-final cut leaves it) | clear the telemetry key explicitly; reset on non-final flower cut |
+| FF-08 | Medium | `harvestQualityOverlay` never passes `floweringHotDays` into `evaluateFlowerQuality` | pass the persisted counter into the flower grade |
+| FF-09 | Medium | Flower alerts and `COOLER_FULL` point the agent at `sell_product`, which cannot sell raw crop lots | point at `sell_direct` / `settle_florist_demand` |
+| FF-10 | Medium | `get_crop_guide` publishes the forage `per_cut` bulletin for flowers and hides the cut plan; no flower lever in `get_profit_levers` | flower bulletin + cut windows + coolers in the crop guide |
+| FF-05 | Medium | No flower-specific NAV line; flower value rides shared inventory and growing-crop buckets (still open) | separate `flower` NAV bucket |
+| FF-11 | Low | `detailedNavSync` is an exported zero-caller helper cited as the NAV anchor | wire a caller or drop the citation |
 
 ---
 
-## FF-07 — High — Advertised florist and grading premiums are not cash-realizable on bunch lots
+## FF-06 (Critical) — Cooler capacity deadlocks the flower loop at opening scale
 
-### Evidence (source-verified arithmetic)
+**Where:** `src/farmbench/tools/registry/storage.ts#holdFlowers` (whole-lot capacity check at line ~1916), `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate` (lines 563–596, `!Number.isSafeInteger(requestedBunches) || requestedBunches > remainingBunches`), `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC` (2,400 `capacityBunches`), `src/farmbench/tools/registry/structures.ts#build_structure` (`flower_cooler` `DUPLICATE_STRUCTURE` guard on the fixed id), `src/farmbench/tools/registry-work-order-planting.ts` / `registry-work-order-harvest.ts` (zone-only fan-out), `src/farmbench/engine/scenario.ts#buildOpeningStripZonesForField` (two 20-acre zones).
 
-- Catalog advertises `florist_direct` at `price_premium_pct: 18` and the `flower_grading` line at `valuePremiumPct: 15` (`catalog/data/markets/markets.json:106`, `engine/postharvest.ts#POSTHARVEST_LINES:98`). `get_market_channels` publishes the premium to the agent.
-- `sell_direct` computes `channelPrice = directSalePriceCents(basePrice, channelPremiumPct(channel.price_premium_pct), standing)` (`market-channels.ts:1192-1196`) and passes it as `marketPriceCentsPerUnit` to `settledLotPriceCents` together with `valueCents: lot.valueCents` (`market-channels.ts:1204-1222`). `settleFloristDemand` likewise passes `valueCents` derived from `lot.valueCents` and `marketPriceCentsPerUnit = marketPriceForLot(...)` (`flower-enterprise.ts:556-569`).
-- `settledLotPriceCents` sets payable = `Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)` whenever `bookValueIsCostBasisOnly` is false (`market-sale-paths.ts:694-698`), and that flag is true only for `processed_*` crop ids or an explicit flag (`:556-559`). Flower lots have productId `cut_flowers`/`sunflower_flowers` (or a graded derivative still keyed to that crop), so the flag is false.
-- `settledValueCentsPerUnit = round(lot.valueCents/quantity)` (`:655`). `harvestToInventory` sets `valueCents = quantity × valueCentsPerUnit` (`harvest.ts:905-908`), where the flower `valueCentsPerUnit = base_price × quality.valueFactor × flowerCutHoursValueFactor` (`crop-completion.ts:1584-1590`) and `flowerCutHoursValueFactor ∈ [0.5, 1]` (`labor.ts:207-215`). Therefore booked value per bunch ≤ base price, while `channelPrice = basePrice × 1.18 × standing/100` (standing up to 100 → 1.18× base). `min(booked, gradeAdjusted channelPrice)` = booked value, so **the 18% premium never reaches cash** on raw lots (and the 15% grading stamp is likewise only a book value unless it pushes booked value above the quote, which requires the other factors to be ≥1). The cull channel's -60% discount still binds because it lowers the quote below booked value.
-- Economic consequence: `flowerEnterpriseBudget.revenueCents` is read from `crop_sales` ledger credits (`flower-enterprise.ts#salePostings` 223–251), so it reflects the capped payable, not the premium; the premium posts instead to `other_income` in `processHarvestLot` (`postharvest.ts:684-697`), inflating NAV/inventory without cash (the GHV6-06 pattern).
+**Finding (source-verified):**
+- The single buildable cooler holds `capacityBunches: 2400` and `build_structure` refuses a second cooler (`state.structures.some(item => item.id === 'flower_cooler') → DUPLICATE_STRUCTURE`). There is no cooler upgrade tool.
+- The opening field `F-001` is 40 acres split into two 20-acre realism zones; planting and harvest are zoned (`planPlantFanout` / `planHarvestFanout`) so the smallest plantable/harvestable unit is **20 acres** (whole-field `acres` is refused unless it matches the zone acreage).
+- Per-cut yield potential is `yield_ceiling (12,000 bunch/ac) / expected_cuts_per_year (4) = 3,000 bunch/ac` before soil/population/fitness multipliers (`crop-completion.ts#applyCropWorkOrderCompletion`). One 20-acre zone therefore yields on the order of **30,000–59,000 bunches per cut** at realistic cumulative quality.
+- `applyFlowerHarvestCompletion` checks only the cooler's *existence* (`flowerCoolingGate`) before minting the bunch lot; it does not check capacity. `hold_flowers` then calls `flowerCoolerCapacityGate(state, lot.quantity)` with the whole lot quantity and refuses `COOLER_FULL` when it does not fit.
+- Every flower sale outlet requires the lot to sit in a serviceable cooler: `sell_direct` (`flowerLotCoolingGate`), `settle_florist_demand` (`isHeldInCooler`), and the `flower_cull` disposition path. An unheld, uncooled lot has no sell or dispose path.
 
-### Exact fix
+**Consequence:** After any realistic cut the agent is left with a multi-tens-of-thousands-bunch lot that no public tool can hold, sell, or dispose of. The only workaround is to shave the raw lot through `process_harvest_lot` at the grading bench's 300 kg/day (≈ 826 cut_flowers bunches/day), which would take ~36–70 days with no cold chain — beyond the 20-day cut windows and vase life. The core loop therefore cannot complete at the opening scenario's scale.
 
-1. In `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, treat flower bunches like finished goods at the cap: extend `bookValueIsCostBasisOnly` (`:556`) to include `isFlowerLot`-style detection (import `isFlowerLot`/`FLOWER_SALE_UNIT` from `flower-contract.ts`) or accept a `bookValueIsCostBasisOnly: true` flag, so payable is the grade-adjusted quote rather than `min(booked, quote)`.
-2. In `src/farmbench/tools/registry/market-channels.ts#sell_direct` (`:1204`) and `src/farmbench/tools/registry/diversification.ts#settle_florist_demand` (`:560`), pass `bookValueIsCostBasisOnly: true` for lots whose `unit === FLOWER_SALE_UNIT` / `isFlowerLot(lot)`, keeping booked value as cost basis only.
-3. Remove or reconcile the `other_income` premium posting at `src/farmbench/engine/postharvest.ts:684-697` for `flower_grading` so NAV inventory does not carry a premium that no outlet can realize; price the graded flower lot from the grade-adjusted florist quote instead.
-4. Verify `settledLotPriceCents` still applies grade haircuts and cull refusal through the same choke point; caller price keys remain ignored.
+**Fix:**
+- Allow `hold_flowers` to accept a partial bunch quantity (`quantity` int ≤ lot.quantity) and split the held portion into its own lot, or
+- let `build_structure` add additional coolers (unique ids) / a cooler expansion, and/or
+- size the cooler against the zone-scale harvest (e.g. ~60,000 bunches) and enforce the capacity gate at *harvest completion* so the order stays queued with an actionable `enablingTool` rather than minting a dead lot.
 
-### Regression scenarios
-
-- **Positive:** a `florist_a` cut-flower bunch lot with booked value 500c and a `florist_direct` grade-adjusted quote of ~767c settles at the quote (≈767c), cash and `crop_sales` ledger credit increase by that amount, and `get_flower_enterprise_budget` reports the realized premium in `revenueCents`; a graded flower lot realizes the 15% grading premium only through the sale quote, not a free `other_income` stamp.
-- **Negative:** a `cull` lot still settles zero through `florist_direct` and clears only via `flower_cull`/paid disposal at 25c/bunch; a caller `priceCents`/`grade` key never raises payable; a non-flower grain lot keeps the existing `min(booked, quote)` behavior (no regression to grain settlement).
-
----
-
-## FF-05 — Medium — No separate flower NAV line (still open from prior audit)
-
-### Evidence (source-verified)
-
-`NavBreakdown` (`src/farmbench/engine/scoring.ts:63-109`) has buckets `cash, inventory, machinery, structures, livestock, apiary, growingCrops, perennialStands, land, receivables, prepaidExpenses, coopEquity` and several optional enterprise buckets, but **no flower bucket**. `NAV_BUCKET_BASES` (`:122-155`) and `NAV_BUCKET_PRODUCERS` (`:193-244`) likewise have no flower entry. `computeNav` (`:1032`) sums flower inventory lots into the shared `inventory` bucket (`:771-803`) and flower stands into `growingCrops` (via `growingCropValueCents`, which multiplies repeat-cut flowers by remaining cuts, `crop-valuation.ts#growingCropValueCents`, `lat.md/scoring.md:21`). `detailedNavSync` (`src/farmbench/engine/state/nav.ts:84`) → `computeDetailedNav` (`scoring.ts:1922-1930`) exposes `DetailedNavBreakdown` with zone/lot/head lines but no flower line. `assertHistoryAndGradedLots`/`assertStateInvariants` have no flower NAV seam. The `flowerEnterpriseBudget` margin (`flower-enterprise.ts:793`) is an observation, not a scored bucket.
-
-This is the still-open item carried from the prior audit; confirmed at its current owner in this pass. It is Medium, not High: flower value is not lost (it rides `inventory`/`growingCrops`), but the enterprise's assets, cooler capital, cut labour liability and cull loss are not separately visible in terminal NAV, which impairs observability and scoring attribution.
-
-### Exact fix
-
-1. Add `flowers?: number` to `NavBreakdown` (`src/farmbench/engine/scoring.ts:63`) with basis `'basis'` in `NAV_BUCKET_BASES` (`:122`) and a producer in `NAV_BUCKET_PRODUCERS` (`:193`) whose seam names `state.inventory` bunch lots + `field.cropStand.flowerCutting` remaining cuts + derived cooler/cut-labour lines.
-2. Populate it in `computeNav`/`assembleNav` (`:771-960`) from flower-bunch lots and remaining-cut growing value, and reconcile `total` unchanged (the new bucket is a slice of existing `inventory` + `growingCrops`, not a new asset). Keep the 0.85 growing haircut authority in scoring.
-3. Add a `flowerNavCents` line to `DetailedNavBreakdown` (`scoring.ts:1885`, `computeDetailedNav :1922`) and surface it through `detailedNavSync` (`src/farmbench/engine/state/nav.ts:84`) and `get_observation`.
-4. Add an invariant seam in `src/farmbench/engine/state/invariants-extra.ts` asserting `flowers === Σ flower lot value + Σ remaining-cut stand value` and that it is ≤ `inventory + growingCrops`.
-
-### Regression scenarios
-
-- **Positive:** on a farm with two flower bunch lots and one partially-cut stand, `detailedNavSync(state).flowerNavCents` equals the sum of the flower lot values plus remaining-cut growing value, `total` reconciles to `computeNav(state).total`, and `get_observation` publishes the flower NAV line with basis `basis`.
-- **Negative:** a no-flower farm reports `flowerNavCents = 0` (or omitted) and its terminal NAV/profit is bit-identical to today's; a forced-liquidation basis still applies the existing inventory/growing haircuts to the flower value (no double count).
+**Regression scenarios:**
+- Positive: on seed 1, `standard` opening, plant a zone to `cut_flowers`, harvest a cut, then `manage_storage action=hold_flowers` must either accept a partial quantity (leaving the rest as unheld raw stock) or refuse *before* the bunch lot is minted with an actionable enabling tool, allowing the rest of the loop to proceed.
+- Negative: a cooler-full refusal must never leave a minted florist-grade bunch lot that is reachable by no sale, cull, or disposal tool; assert every flower inventory lot has at least one reachable outlet given current cooler state.
 
 ---
 
-## Resolved since prior audit (source-verified; NOT re-reported as open)
+## FF-07 (Medium) — Persisted `floweringHotDays` never resets
 
-Each item below was checked against current `src/farmbench`; the prior audit's line numbers were leads only.
+**Where:** `src/farmbench/engine/agronomy.ts` line 2006 (`...(floweringHotDays > 0 ? { floweringHotDays } : {})`), `src/farmbench/engine/crop-zones.ts#withStandTelemetry` (lines 1949–1960, only merged keys are written), `src/farmbench/engine/crop-zones.ts` lines 887–888 (zone path, same pattern), `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` non-final cut stand reset (~lines 1626–1650, does not clear the counter).
 
-| Prior id | Resolution confirmed at current symbol | Evidence |
-| --- | --- | --- |
-| AUD-01 | Flower enterprise implemented end-to-end: `FLOWER_CROP_IDS`, `engine/flower-contract.ts`, `engine/crop-completion.ts#applyFlowerHarvestCompletion`, `florist_direct`/`flower_cull` channels. | `catalog/schemas.ts:69`; `flower-contract.ts:1-185`; `crop-completion.ts:1380`; `markets.json:101-132` |
-| AUD-02 (heat-rule half) | `floweringHeatGroup` routes both flower ids into `FLOWERING_HEAT_RULES`, which has `cut_flowers` and `sunflower_flowers` entries; `flowerHarvestGrade` applies the band. | `crop-zones.ts#floweringHeatGroup:1744,1776-1777`; `timing-curves.ts#FLOWERING_HEAT_RULES:585,657,666`; `flower-quality.ts#flowerHarvestGrade:56` |
-| FF-03 | Cull outlet live: `flower_cull` channel (cull-only, -60%) and `disposeFlowerLot` wired to value-added/community/market channels; mass paths refuse bunches via `flowerLotMassPathRefusal`. | `markets.json:118-132`; `flower-enterprise.ts#disposeFlowerLot:680`, `#flowerLotMassPathRefusal:61`; `registry/market-channels.ts:234,704-783` |
-| FF-04 | Cooler gate live: `flowerCoolingGate`/`flowerCoolerCapacityGate` gate holding, harvest completion and `sell_direct`, with `build_structure`/`repair_structure` enabling hints. | `infrastructure-assets.ts#flowerCoolingGate:435`, `#flowerCoolerCapacityGate:506`; `crop-completion.ts:1459-1492`; `registry/market-channels.ts:799-813` |
-| AUD-03 | `buyerStandingBlock` gates direct sales; standing/capacity reads share `directSalesCounterKey`. | `buyer-standing.ts#buyerStandingBlock:222`; `market-channels.ts:490`; `direct-channels.ts#directSalesCounterKey` |
-| HI-04 | Both flower ids in `TRANSPLANT_CROPS`, so `raise_transplants`/`plant_transplants` are compatible. | `transplants.ts#TRANSPLANT_CROPS:18,51,59` |
+**Finding (source-verified):**
+- `evaluateCropKillGates` explicitly implements a *consecutive* hot-day counter: `floweringHotDays = tMaxC > threshold ? floweringHotDays + 1 : 0` (`crop-kill-gates.ts` lines 158–168).
+- That zero is never persisted. The telemetry patch omits the key when the count is 0, and `withStandTelemetry` only merges defined keys, so the previous non-zero value survives. The counter is effectively monotonic once it first reaches 1, across cool days and across non-final flower cuts.
+- Because `floweringHeatYieldFactor` multiplies loss by `hotDays` and the heat-kill gate tests `floweringHotDays >= killMinimumHotDays`, a stand that once saw an isolated hot bloom day is permanently more heat-sensitive (easier kill and a larger yield/grade haircut later).
 
-These are confirmed resolved; no regression scenario is filed against them here. FF-05 remains the only historically open item and is filed above at its current owner.
+**Fix:**
+- Always write the key: `floweringHotDays: Math.max(0, floweringHotDays)` in the telemetry and let `withStandTelemetry` set it (including 0); and
+- clear `floweringHotDays` in the non-final flower-cut stand reset in `applyFlowerHarvestCompletion` (and in `crop-zone-commit.ts` for the zoned reset).
+
+**Regression scenarios:**
+- Positive: simulate a high-Tmax flowering night followed by several cool nights; assert `stand.floweringHotDays` returns to 0 and the heat factor returns to 1.
+- Negative: a stand that records one hot flowering night must not carry that streak into a later cut or a later bloom cycle.
+
+---
+
+## FF-08 (Medium) — Flower grade ignores persisted flowering hot days
+
+**Where:** `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` lines 970–981 (call to `evaluateFlowerQuality` omits `floweringHotDays`), `src/farmbench/engine/flower-quality.ts#flowerHarvestGrade` (lines 55–78 accept and price `floweringHotDays`), `lat.md/flowers.md` ("`flowerHarvestGrade` scores ... the `FLOWERING_HEAT_RULES` band for persisted flowering hot days").
+
+**Finding (source-verified):**
+- `flowerHarvestGrade` implements a scored heat term (`heatLossPct`) from `FLOWERING_HEAT_RULES`, but the sole production caller `harvestQualityOverlay` does not pass `input.stand.floweringHotDays`. The parameter is always `undefined`, so the heat grading band is dead.
+- Flowering heat still reaches `cumulativeQuality` indirectly through the daily `physicalQuality` product (`agronomy.ts`, `floweringHeatFactor`), so the documented extra grade-tier heat band (and the 88/72/50 ladder shift it promises) is the part that never fires.
+
+**Fix:** pass `floweringHotDays: input.stand.floweringHotDays ?? 0` into `evaluateFlowerQuality` in `harvestQualityOverlay`, or amend `lat.md/flowers.md` if the double-count is deliberately removed.
+
+**Regression scenarios:**
+- Positive: a `cut_flowers` stand with `floweringHotDays = 2` grades at most `florist_b` even when `cumulativeQuality` is 1 and all other penalties are zero.
+- Negative: a stand with `floweringHotDays = 0` keeps its grade for the same `cumulativeQuality`.
+
+---
+
+## FF-09 (Medium) — Flower alerts and `COOLER_FULL` name the wrong tool (`sell_product`)
+
+**Where:** `src/farmbench/engine/observe-alerts.ts#flowerCoolerAlerts` (lines 3035–3039: `enablingTool: 'sell_product'` and message "sell with sell_product"; lines 3055–3060: "sell through the flower channel with sell_product"), `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate` (`enablingTool: 'sell_product'`, line 586), `src/farmbench/tools/registry/markets.ts#sell_product` (lines 1436–1445 redirect raw crop lots with `VALIDATION_ERROR`).
+
+**Finding (source-verified):** `sell_product` identifies any crop id or harvested lot as a raw crop and returns `VALIDATION_ERROR` with a `cropSaleRedirectFor` payload; it never settles a raw `cut_flowers` bunch lot. The observation alerts and the `COOLER_FULL` refusal therefore point the agent at a tool that cannot perform the sale.
+
+**Fix:** use `sell_direct` (with `channel: florist_direct` / `flower_cull`) or `settle_florist_demand` in those `enablingTool` values and messages; for `COOLER_FULL` the actionable path is also `sell_direct` (to free capacity).
+
+**Regression scenarios:**
+- Positive: `flowerCoolerAlerts` for a full cooler returns an `enablingTool` that resolves to a registry tool which can settle a held flower lot.
+- Negative: `enablingTool` must not be a tool whose handler rejects the same lot type.
+
+---
+
+## FF-10 (Medium) — Discovery gaps for the flower crop plan
+
+**Where:** `src/farmbench/tools/registry/observability.ts#get_crop_guide` lines 2150–2151 (`catalogCrop?.gdd.basis === 'per_cut'` selects the forage ladder `planted/establishment/vegetative/bud/bloom/dormancy`), lines 1942–1945 (`harvestMonths` only, no `cutting` block), `src/farmbench/engine/profit-opportunities.ts#PROFIT_OPPORTUNITIES` (no flower/cooler lever).
+
+**Finding (source-verified):**
+- `cut_flowers` and `sunflower_flowers` have `gdd.basis: 'per_cut'`, so `get_crop_guide` advertises the perennial-forage stage names (`establishment`, `bud`, `bloom`, `dormancy`), none of which exist in the crop-stage machine. The real gate requires `stage === 'flowering'` inside a catalog window.
+- The guide emits `catalogDetail.harvestMonths` (`[6,7,8,9]`), but not `cutting.windows` (`Jun 1–20`, `Jul 1–20`, `Aug 1–20`, `Sep 1–20`) or `expected_cuts_per_year (4)`. After planting, `observe-views` exposes `flowerCutting.cutsThisYear/expectedCutsPerYear/gddToNextCut` but still not the windows. The agent cannot plan cuts before seed purchase.
+- `get_profit_levers` has no flower lever, so the discovery path (`get_profit_levers`) never surfaces the cooler build, the bunch unit, or the `florist_direct` channel.
+
+**Fix:** branch `get_crop_guide` on `isFlowerCropId` to publish the canonical `planned`-to-`flowering` ladder, `cutting.windows`, `expected_cuts_per_year`, and the bunch unit; add a flower lever entry naming `build_structure (flower_cooler)` → `harvest_field` → `manage_storage action=hold_flowers` → `sell_direct`.
+
+**Regression scenarios:**
+- Positive: `get_crop_guide crop=cut_flowers` returns the `flowering` stage, four cut windows, the bunch unit and `expected_cuts_per_year = 4`; `get_profit_levers` returns a flower lever.
+- Negative: non-flower `per_cut` crops (alfalfa) keep their existing forage bulletin.
+
+---
+
+## FF-05 (Medium, still open) — No flower-specific NAV line
+
+**Where:** `src/farmbench/engine/scoring.ts#computeNav` / `navCore` — no `flower` bucket (confirmed: zero `flower` references in `scoring.ts` or `state/nav.ts`); flower bunch lots ride the shared inventory bucket, flower stands ride `growingCropValueCents` (the shared growing-crop bucket), and cooler structures ride the shared structure bucket.
+
+**Finding (source-verified, re-audited):** The still-open item from the prompt is confirmed at its current symbol owner. There is no flower-specific NAV line, so a flower farm's NAV composition cannot be separated in the `get_nav_breakdown` output.
+
+**Fix:** add a `flower` NAV bucket in `scoring.ts#navCore` reading flower inventory lots + flower growing stands + flower cooler structures, and add the matching label in `state/nav.ts#navBasisLabels`.
+
+**Regression scenarios:**
+- Positive: after a flower cut, `get_nav_breakdown` reports a `flower` line whose value equals the flower bunch inventory plus growing flower stands plus cooler, and the total still reconciles to `computeNav`.
+- Negative: a non-flower farm reports `flower: 0` and its NAV bucket total is unchanged.
+
+---
+
+## FF-11 (Low) — `detailedNavSync` is a zero-caller export
+
+**Where:** `src/farmbench/engine/state/nav.ts#detailedNavSync` (lines 93–97; the only occurrence in `src/` is its declaration).
+
+**Finding (source-verified):** The prompt cites this helper as the NAV durability anchor, but nothing in `src/` calls it. `get_nav_breakdown` uses `computeNav`/`computeDetailedNav` directly (`tools/registry/observability.ts`).
+
+**Fix:** wire `detailedNavSync` into the NAV readout path or remove the citation/export.
+
+**Regression scenarios:**
+- Positive: the nav breakdown tool's output is produced through the one NAV helper the prompt cites (or the citation is corrected).
+- Negative: an unused export should not be relied on as live evidence of NAV durability.
+
+---
+
+## Notes
+
+- Prior report contents in this folder were replaced; every finding was re-derived from the current tree.
+- Resolved items (AUD-01, AUD-02 heat half, FF-03, FF-04, AUD-03, HI-04) were confirmed resolved and are not listed as open.
+- No runtime probe was executed, so no finding rests on runtime behaviour.
+

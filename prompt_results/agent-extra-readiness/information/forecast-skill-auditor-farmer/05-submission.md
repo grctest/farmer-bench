@@ -1,36 +1,63 @@
-# Stage 5 — Submission: can an agent submit and score a price forecast from the public tool surface (--seed 1)?
+# 05 — Submission: can an agent submit and score a price forecast from the public tool surface under `--seed 1`?
 
-## Documented contract
+Lens: `submit_forecast` must be reachable, persist state, and a price forecast must actually be
+scored once the target day closes.
 
-`lat.md/marketing-channels.md#Marketing plans`: `createForecastSubmission` rejects past target dates and out-of-range weather/price values; price needs a crop subject; verification scores only submissions whose target day has passed and whose subject has a published price profile; pending forecasts reported, never guessed. The read tool keeps the newest `FORECAST_SUBMISSION_LIMIT` submissions (doc parenthetical says **500**).
+**Result: yes. Submission is live, validated, persisted and scored. Two minor data-shape defects.**
 
-## Source-verified trace (live caller chain)
+## Live path
 
-`submit_forecast` (`tools/registry/info-economy.ts:1191-1359`):
+- Tool registration: `src/farmbench/tools/registry/info-economy.ts:1272` (`submit_forecast`,
+  order 84, phase `*`).
+- Handler reads `variable` (`parseForecastVariable`, 5 values and aliases), `subjectId`/`cropId`,
+  `targetDay`/`horizonDays`, `value`/`forecastValue`, optional `p10`/`p90`.
+- Validation: `createForecastSubmission` (`engine/marketing-plan.ts:330-410`) rejects past
+  targets, non-finite values, half intervals, unordered bounds, a value outside its interval,
+  non-positive price intervals, a missing price subject, and out-of-range temperature,
+  precipitation and rain probability.
+- Persistence: appends to `state.extendedSystems.infoNetwork.forecastSubmissions` (bounded by
+  `FORECAST_SUBMISSION_LIMIT`) and to `state.forecasts` (`toForecastRecordState`), so the
+  horizon alerts and the observation's `v6.forecast` read the same record.
+- Relief val: `submit_forecast` also triggers an immediate `forecastCalibrationReport` and
+  coverage summary in its response.
 
-1. `parseForecastVariable` (`:240`) resolves `variable` (price aliases at `:256-264`); rejects unknown with `VALIDATION_ERROR` (`:1209-1219`).
-2. `isPriceForecastSubject(priceSubject, state.market)` (`:1221-1234`) rejects a price forecast whose subject lacks a positive quote; `allowed: priceForecastSubjects(state.market)` is returned.
-3. target/horizon/value parsed (`:1235-1264`), interval bounds parsed (`:1266-1288`).
-4. `createForecastSubmission` (`engine/marketing-plan.ts:332`, called `:1291`) enforces: non-empty id, valid/future target (`:346-359`), finite value, paired/ordered/in-range p10/p90 with value inside (`:363-380`), **price subject required and positive cents** (`:381-391`), rain 0..100, temp −80..70, precip 0..500 (`:392-408`).
-5. State mutation (`:1324-1336`): `withInfo(...forecastSubmissions: submissions)` and `state.forecasts` appended via `toForecastRecordState` (`tools/registry/info-records.ts:146`, preserves `cents/${unit}` for price) — both sliced to `FORECAST_SUBMISSION_LIMIT` (`:1312,1335`).
-6. Immediate calibration returned (`:1315-1355`) using `cachedPriceResolver(state.market?.closeHistory)`.
+## Seed-1 runtime evidence
 
-`get_forecast_calibration` (`:1364-1407`) recomputes on demand from `info.forecastSubmissions` using the same resolver.
+`probes/probe-forecast-loop.seed1.out` and `probes/probe-price-scored.seed1.out`:
 
-No runtime probe was run; this is static evidence only.
+| Call | Result |
+|---|---|
+| `submit_forecast tMaxC` (day 3, 20, [10,30]) | `OK`, `FC-0-1-1` persisted |
+| `submit_forecast price corn` (day 3, 500, [450,550]) | `OK`, `FC-0-1-2` persisted |
+| `submit_forecast price not_a_crop` | `VALIDATION_ERROR` + 19-crop `allowed` list |
+| `submit_forecast price corn p10=0` | `VALIDATION_ERROR` `price forecast interval must be positive` |
+| `submit_forecast tMaxC` (target today) | `OK` (same day is not "past") |
 
-## What works
+Price scoring timing (`probe-price-scored.seed1.out`):
 
-- **A price forecast is genuinely submittable and scoreable** under a fixed seed: the tool is phase `*`, un-gated, requires a real crop subject with a positive quote, validates bounds, mutates `info.forecastSubmissions` and `state.forecasts`, and scores against recorded nightly closes. The suspected seam ("scored without a realized close") is **not confirmed** — see stage 8.
+- Day 1: 3 submissions, 0 verified, `closeHistory` empty → pending.
+- Day 2 morning: 1 verified (weather), price pending; `closeHistory` has day 1.
+- Day 3 morning: price `FC-0-1-1` (target day 2) is verified with `actual: 458`, `MAE: 42`;
+  `byVariable.price.verified: 1`; `intervalCoverage.verifiedIntervals: 2`.
 
-## What is broken / missing for an AI agent
+A price forecast for day D is therefore scored at D+1 morning, after the D evening close is
+written into `market.closeHistory` by the night market system
+(`src/farmbench/engine/market-system.ts:533`, `recordMarketClose`). That matches the documented
+"pending until the target day's market close is recorded".
 
-- **Interval submission is impossible from the public tool surface** (top finding). The handler reads `p10`/`p90` (`:1266-1288`) but the generated provider schema (`tools/input-schema-fallbacks.json` `submit_forecast`) omits them, and `tools/registry.ts#validationSchemaFor(..., true)` closes dispatch validation without them (`runner/tool-validation.ts:252,290`). An LLM sees no `p10`/`p90` property and any attempt to send them is rejected at dispatch. Only point forecasts can be submitted.
-- **Duplicate ids past the cap** (`:1292`): `id: FC-${year}-${day}-${(info.forecastSubmissions?.length ?? 0)+1}`. `FORECAST_SUBMISSION_LIMIT` is **400** (`engine/marketing-plan.ts:41`), and both arrays are sliced to 400. Once at the cap, `length` stays 400, so every further submission gets the suffix `401` — duplicate ids in `info.forecastSubmissions`, `state.forecasts` and `ForecastErrorRecord.id`, corrupting per-id attribution in the calibration report.
-- **Doc/code mismatch**: `lat.md/marketing-channels.md#Marketing plans` says the read tool keeps the newest `FORECAST_SUBMISSION_LIMIT` (**500**) submissions; the constant is now **400**.
+## Defects
 
-## Fix
+- **`pending` field in the `submit_forecast` response is wrong (Low, F-05).**
+  `info-economy.ts:1421` returns `pending: submissions.length` (total submissions) rather than
+  the pending count. The nested `calibration.pending` is correct. A caller reading the top-level
+  field is misled after any forecast has verified. Fix: omit the top-level field or set
+  `pending: verified.pending`.
+- **Monotonic id can collide after pruning (`Low`, latent, F-10).** Ids are
+  `FC-<year>-<day>-<submissions.length + 1>`. If the bounded list is pruned while continuing on
+  the same day, the length can repeat an existing suffix. Fix: use a persisted monotonic counter
+  or a timestamped/state-hash suffix.
 
-- Add `p10`/`p90` to the generated `submit_forecast` schema (see stage 1) so intervals are submittable.
-- Replace the length-derived id with `nextSequenceAfter('FC', info.forecastSubmissions ?? [], …)` (`src/farmbench/core/ids.ts#nextSequenceAfter`, used by `value-added-processing.ts:1055`, `automation-assets.ts:179`, `farm-security.ts:352`) or persist a submission high-water mark; never derive an id from an array that is capped.
-- Update the doc parenthetical from 500 to 400 (or drop the literal and keep only the symbol link).
+## Verdict for this stage
+
+Submission and price scoring work end-to-end on seed 1. The response's top-level `pending`
+number is inaccurate.

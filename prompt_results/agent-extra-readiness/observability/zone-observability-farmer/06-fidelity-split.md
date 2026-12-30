@@ -1,51 +1,74 @@
-# Stage 6 - Fidelity split
+# 06 — Fidelity split (legacy data shape)
 
-**Verdict:** WORKS-WITH-GAPS
-**Evidence:** source-verified; runtime-probed: none.
+**Stage:** confirm these slices are empty in the legacy data shape and
+observations are unchanged.
 
-## Contract
+## Source trace
 
-`lat.md/design-decisions.md#Realism behind data presence` and
-`lat.md/state-seams.md#Realism contracts` define the canonical-omission rule:
-absent realism seams are omitted from canonical JSON, so legacy hashes stay
-frozen. `src/farmbench/engine/realism/zone-observation.ts` header (1-5) claims
-"A state without zones, cohorts or a grid gets empty slices, so its
-observations are byte-identical with this module present or absent."
+- [`src/farmbench/engine/realism/zone-observation.ts#zoneBriefingAlerts`](/workspace/farmer-bench/src/farmbench/engine/realism/zone-observation.ts:53)
+  reads `buildZoneAlerts(state)`; on a state with no zones, cohorts, tracked
+  individuals or work-order zone progress it returns `[]`.
+- The module header itself warns that the legacy shapes are **not** byte
+  identical in two edge cases: “a treated herd with no tracked individuals
+  still raises WITHDRAWAL_ACTIVE, and a work order with coverage still yields a
+  doneAcres slice”.
+- [`#zoneWorkOrderSlice`](/workspace/farmer-bench/src/farmbench/engine/realism/zone-observation.ts:39)
+  spreads `doneAcres: order.coverage.doneAcres` into every work-order
+  observation at
+  [`observe-views.ts:7424`](/workspace/farmer-bench/src/farmbench/engine/observe-views.ts:7424),
+  regardless of whether the order or field has any zone detail.
+- [`zone-observability.ts#buildZoneAlerts`](/workspace/farmer-bench/src/farmbench/engine/zone-observability.ts:660)
+  emits the legacy `WITHDRAWAL_ACTIVE` branch when `herd.treatments.length > 0`
+  and `herd.individuals` is empty.
 
-## What works
+## What the probe shows
 
-- `zoneWorkOrderSlice` (31-41) spreads each of `zoneId`, `zoneProgress`,
-  `doneAcres` only when present, so a legacy order with no zone keys and no
-  coverage observation is unchanged.
-- `zoneBriefingAlerts` adds no runtime fields to `AlertObservation`; the
-  `declare module` block (14-21) is type-only.
-- `FieldObservation.zones` is emitted only when `source.zones` exists
-  (`observe.ts:4418-4438`), and `HerdDetailView` only carries the detail fields
-  its source observation has (`observe-views.ts#herdDetailView`).
-- The module reads no RNG and mutates nothing, so it cannot perturb seeded
-  draws or state hashes. Grid presence is irrelevant: `buildZoneAlerts` never
-  reads grid state.
+`probes/probe-04-fidelity-split.seed1.ts` (output in
+`probes/probe-04-fidelity-split.seed1.out`) stripped zones, grid, cohorts,
+individuals, treatments and work orders from the seed-1 state:
 
-## What is broken or missing
+**Clean legacy shape (no zone/pen detail, no treatments, no work orders):**
 
-- **ZO-M6 (Medium): a treated herd without individuals still produces an alert.**
-  `buildZoneAlerts`' legacy branch emits `WITHDRAWAL_ACTIVE` whenever
-  `(herd.treatments ?? []).length > 0` and `herd.individuals.length === 0`
-  (`zone-observability.ts:710-726`). Treatments are core herd state, not
-  zone/pen detail, so a legacy-shaped observation gains an alert that would
-  not exist with the module absent. The same is true for `doneAcres` when a
-  legacy order carries `coverage` but no zones (`zone-observation.ts:31-41`).
-- The claim is not covered by a legacy golden hash: the existing "legacy"
-  test (`tests/unit/engine/realism-legacy.test.ts`) starts from a normal
-  opening that already has zones and an untreated herd, so it only proves the
-  empty-alert case.
+```
+buildZoneAlerts: 0
+zoneBriefingAlerts: 0
+observationHasCauseChainAlerts: false
+```
 
-## Fix
+That is the additive guarantee holding on the pristine shape.
 
-- Either gate the legacy withdrawal alert behind an explicit
-  `legacyHerdFallbackEnabled` seam and correct the header claim, or amend the
-  contract to say the module may add a herd-level withdrawal alert even
-  without pen detail (and add a golden hash with and without the module for a
-  treated, individual-less herd).
-- Gate `doneAcres` on the presence of `zones` (or rename it as generic
-  coverage truth and document it).
+**Legacy work order with coverage (`{doneAcres: 20}`, no zones):**
+
+```
+zoneWorkOrderSlice: { doneAcres: 20 }
+observation.workOrders[0].doneAcres: 20
+```
+
+The work-order observation gains a realism-module slice (`doneAcres`) that
+would not exist if the module were absent, so the observation is not
+byte-identical.
+
+**Legacy treated herd with no individuals:**
+
+```
+buildZoneAlerts: [WITHDRAWAL_ACTIVE:H-001, critical]
+zoneBriefingAlerts: [WITHDRAWAL_ACTIVE:H-001, nativeSeverity: critical]
+```
+
+A zone/pen briefing alert appears on a state that has no pen detail at all.
+
+## Why this matters for an agent
+
+An agent running a legacy-shaped save (or any state where a herd has a
+group-level treatment record but no individual roster) gets a pen alert with no
+pen record to look at; `get_herd_status detail=individual` will be the only
+way to discover it. Similarly, any work order with coverage always carries
+`doneAcres`, which is fine additively but contradicts the “byte-identical
+legacy shape” claim the prompt asks to confirm.
+
+## Verdict
+
+**PARTIAL.** The clean legacy shape is additive and empty, as documented; two
+edge cases leak realism slices into observations, exactly as the module header
+predicts. Fixes in [findings-and-fixes.md](findings-and-fixes.md) (F2).
+

@@ -1,44 +1,36 @@
-# Gate 6 — Observable and actionable (corn_early)
+# Gate 6 — Observable and actionable
 
-Verdict: **Partial** (source-derived; runtime not re-probed).
+**Verdict: Partial** (source-verified; no runtime probe). The main hybrid-risk alerts exist with valid `enablingTool`s, but two observation gaps remain: the crop guide omits the inherited corn handling profile, and the thin-stand replant alert cannot fire for `corn_early`.
 
-Run identity: seed 1, ruleset standard, observability full, livestock detail herd,
-perturbation baseline, difficulty standard, stance pragmatist, 365-day horizon.
+Run identity: seed 1 (repeat seeds 2/3), ruleset `standard`, observability `full`, detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon (730 for year-boundary); `realism_v1` for frost-pocket. Evidence: source-verified (no runtime probe).
 
-## Trace tuple
+## Observation surfaces (source-verified)
 
-| Required field | Evidence |
-|---|---|
-| Public tool/action and schema | Reads: `get_observation`, `get_field_status`, `get_fields`, `get_notices`, `get_inventory`, `get_storage_status`, `get_elevator_matrix`, `get_replant_advice`, `get_spray_stop_status` (`registry/observe.ts`, `observability.ts`, `storage.ts`). |
-| Registration and availability predicate | `registry.ts#availableToolsForState`; reads are phase `*`. |
-| Handler | `observe.ts#buildObservation`; `observe-alerts.ts` alert builders; `observability.ts#get_field_status`; `observability.ts#get_replant_advice`. |
-| Engine mutation | None (read-only), except `get_replant_advice`/`get_spray_stop_status` also mutate nothing. |
-| Scheduler/Night caller | Alerts are rebuilt every observation from persisted state; Night writes the underlying state. |
-| Persisted state | Stand telemetry, lot condition, notices. |
-| Observation/alert | See the disclosure table below. |
-| Recovery action | Each actionable alert names an enabling tool. |
-| Buyer/disposal gate | n/a for observation; sale refusal detail is surfaced on the sale path. |
-| Ledger/NAV settlement | n/a (advisory rows carry `settlementInput: false` where applicable). |
-| Exact source symbol | `environmentalReadinessAlerts`, `fieldDecisionProjection`, `pestForecastAlerts`, `weedManagementAlerts`, `noticeEnablingTool`, `resolveEnablingTool`, `validateRegisteredToolReference`, `frostEscapeProjectionFor`. |
-| Evidence class | source-verified. |
+| Observation | Discloses | enablingTool | Exact symbol |
+|---|---|---|---|
+| Crusting / replant | crust loss, emergence, replant recommendation | `get_replant_advice` / `plant_field` | `observe-alerts.ts` crusting alert |
+| Population gap | emerged plants vs target | `get_replant_advice` | `observe-alerts.ts` |
+| Frost injury | frost damage pct, microclimate | `get_field_microclimate` | `observe-alerts.ts` |
+| Flowering heat | hot days | `get_field_status` | `observe-alerts.ts` |
+| Standing shatter | days past maturity, shatter pct | `harvest_field` | `observe-alerts.ts` |
+| Infection pressure | leaf-wetness hours, infection pressure | `get_spray_stop_status` | `observe-alerts.ts` |
+| Spray window | stage window / label | `spray_field` | `observe-alerts.ts#cropSprayWindowAlert` |
+| Wet bin | `WET_HOLDING_LIMIT` notice; `SILO_HEATING` notice | `manage_storage` | `market-system.ts` Night |
+| Drydown / harvest moisture | drydown forecast / standing shatter | `get_field_status` / `harvest_field` | `observe.ts`, `registry-work-order-harvest.ts` |
 
-## Disclosure table
+## Gaps
 
-| Hazard | First surface | Carries cause / severity / ids / deadline / enabling tool? |
-|---|---|---|
-| Frost injury on the stand | `observe-alerts.ts` lines 1337–1345 (`crop:frost:<fieldId>`) | Severity medium; `frostDamagePct`; enabling `get_field_microclimate`. **No deadline.** Fires only at ≥20% injury. |
-| Disease pressure | `observe-alerts.ts` lines 1398–1406 (`crop:infection:<fieldId>`) | Pressure percent; enabling `get_spray_stop_status`. Fires only at ≥0.5. |
-| Standing shatter | `observe-alerts.ts` lines 1380–1397 | Percent; medium/high at 15%; enabling `harvest_field`. |
-| Thin stand / crusting | `observe-alerts.ts` lines 1296–1327 | Only when `replantRecommended` or a target population exists. **For `corn_early` neither exists** (no `REPLANT_TRIGGERS` row), so no replant or population-gap alert; a crust alert can still fire from `crustLossPct`. Finding F6. |
-| Wet bin / wet-holding limit | `market-system.ts` `WET_HOLDING_LIMIT` notice; `storage.ts` status | Lot id, limit hours; enabling `manage_storage`. |
-| Silo heating | `market-system.ts` `SILO_HEATING` notice | Realized loss cents; enabling `manage_storage`. |
-| Lost frost-escape window | `get_field_status` publishes `predictedMaturityDay`, `frostEscapeMarginDays`, `frostRisk` via `frostEscapeProjectionFor` | Readable, **not an alert**, and not comparative against full-season corn. |
-| Drydown forecast | `get_field_status` publishes `predictedHarvestMoisture` | Readable, **no alert**. |
-| Catalog harvest window closed | `outsideCatalogWindowWarning` at `createHarvestWorkOrder` (whole-field only) | Warning string; **skipped on the zoned path** (finding F12). |
-| Hybrid replant advice | `get_replant_advice` | Returns `cropId: null`, `targetPlantsPerAcre: null`, `replantRecommended` only from the persisted stand flag, for `corn_early` (finding F6). |
+1. **F-3 (Medium) — `get_crop_guide` null handling profile.** `src/farmbench/tools/registry/observability.ts` locates the profile with `profile.crop_id === catalogCrop.id`; there is no `corn_early` row in `grain-handling.json`, so `handlingProfile` is `null`, `safeStorageMoisturePct` falls back to `ZONE_SAFE_MOISTURE_PCT = 15.5`, and `testWeight` is `null`. The storage/drying/settlement paths use the inherited corn profile (safe storage 13–15%, test weight 56 lb/bu), so the observation disagrees with the engine truth.
+2. **F-1 (High) — thin-stand replant alert cannot fire.** `crop-zones.ts#cropWeatherStress` computes `replantRecommended` only when `hasReplantTriggerForCrop(stand.cropId)`; `REPLANT_TRIGGERS` has no `corn_early`, so a crusted/thinned hybrid never gets `replantRecommended: true` and `get_replant_advice` returns `cropId: null`, `replantRecommended: false`.
+3. Minor: `get_replant_advice` reports `targetPlantsPerAcre: null` for `corn_early` when the stand did not persist a target (`persistedTarget ?? supported ? ... : null`).
 
-Every enabling-tool hint is normalized by `noticeEnablingTool` and validated by
-`enabling-tool-integrity.ts#validateRegisteredToolReference`, so no hint points at
-a phantom tool. The gate is Partial because several hazards that do move
-settlement (disease below 0.5, frost below 20%, drydown, harvest-window close,
-hybrid replant) are not disclosed in time or at all. Evidence: source-verified.
+## Compensating strengths
+
+- `get_field_status` publishes `harvestWindowRunDays`, `yearOffset`, `yieldCeiling`, `storageSensitive`, and `flags` for `corn_early`.
+- `get_crop_guide` publishes `yieldCeiling` (195), `flags`, `storageSensitive: true`, `specialtyCrop: false`, `maxDryingAirTempC`, `finalPlantingDay` (155 provisional).
+- Night notices for wet holding and silo heating use the aliased storage profile and therefore are correct.
+- `get_crop_guide` and `get_field_status` for `corn_early` quote the calibrated window through `finalPlantingDayForCrop`, never the full-season `corn` final date.
+
+## Verdict
+
+Observable and actionable: **Partial**. Alerts and tools exist for the main channels; the crop-guide profile fallback and the thin-stand replant alert are the two actionable gaps.

@@ -1,57 +1,34 @@
-# Stage 6 - Hard band
+# 06 — Hard band
 
-Question: does `negotiatedSalePriceWithinBand` reject an out-of-band or caller-supplied price?
+**Question.** Does `negotiatedSalePriceWithinBand` reject an out-of-band or caller-supplied price?
 
-## What works
+**Answer.** Yes — the band is a real pre-settlement gate, but it is anchored on a grade-blind mark.
 
-- **source-verified** `negotiatedSaleBand(mark)` (`engine/negotiation.ts:131-144`) is
-  `[max(1, floor(mark x 0.5)), ceil(mark x 2)]` from the published multiples
-  `NEGOTIATED_SALE_MIN/MAX_PRICE_MULTIPLE`; `negotiatedSalePriceWithinBand` (`:147-155`) requires a
-  positive safe-integer price inside it and returns false when the mark is non-positive.
-- **source-verified** Its only production caller is `settle_negotiated_sale`
-  (`advanced-systems.ts:740-765`), which checks the **agreed** price against the band before any
-  sale, ledger posting or standing write.
-- **source-verified** On failure it returns `VALIDATION_ERROR` with the agreed price, the market
-  mark, a reason and `enablingTool: 'reopen_negotiation'`, and rewrites the session to
-  `status: 'refused', note: 'out_of_band'` so it can be reopened (`:741-764`). The rewrite is
-  committed by the dispatcher even though the call is a rejection.
-- **probe** Mark 500: band `[250, 1000]`; `withinBand(500, 249) = false`, `250 = true`,
-  `999 = true`, `1000 = true`, `1001 = false`.
-- **probe** A 1-cent accepted session was refused at settlement with
-  `"agreed price is outside the published engine-mark band"` and the session became `refused`.
-- **source-verified** A caller-supplied price never reaches the guard: the only price it sees is
-  `negotiationAgreedPriceCents`. There is no branch that accepts a caller mark.
+## Source trace
 
-## What is broken or missing for an agent
+- `src/farmbench/engine/negotiation.ts#negotiatedSaleBand`: `minCents = floor(mark × 0.5)`, `maxCents = ceil(mark × 2)`; returns `null` for a non-positive/non-finite mark (fail-closed).
+- `src/farmbench/engine/negotiation.ts#negotiatedSalePriceWithinBand`: rejects unsafe/non-positive prices, then checks `minCents ≤ priceCents ≤ maxCents`.
+- Caller: `settle_negotiated_sale` computes `markCents = marketPrice(market, marketCrop(lot.productId)) || lot.valueCents / lot.quantity`, then gates the agreed price **before** any ledger write. On rejection:
+  - code `VALIDATION_ERROR`, data `{ agreedPriceCents, marketMarkCents, reason: 'agreed price is outside the published engine-mark band', enablingTool: 'reopen_negotiation' }`;
+  - the accepted session is rewritten to `status: 'refused', note: 'out_of_band'` so `reopen_negotiation` can recover it (accepted sessions cannot otherwise reopen).
+- Caller-supplied price is not part of the gate at all: the gate reads `negotiationAgreedPriceCents(session)`, not the argument. Even an in-band caller price cannot move payment.
 
-- **source-verified** The band is anchored to the **raw** mark:
-  `marketPrice(market, marketCrop(lot.productId))` or `lot.valueCents / lot.quantity`
-  (`advanced-systems.ts:736-739`). It is not the grade-adjusted, dock-adjusted, standing-adjusted
-  quote that every other outlet pays (`spotQuoteForLot`, `engine/markets.ts:843-928` ->
-  `settledLotPriceCents`, `engine/market-sale-paths.ts:476-718`). A low-grade lot can settle at up
-  to 2x the raw mark although its ordinary spot quote is a fraction of that.
-- **source-verified** The band the agent sees during the negotiation is computed from
-  `fairPriceCents` at session open (`advanced-systems-negotiation.ts:29-31`), while settlement
-  recomputes from the current market mark. The two can differ after any price move, so the agent
-  can negotiate into a band it was never shown.
-- **source-verified** There is no unit check between the mark and the lot: `marketPrice` is per
-  the market quote unit, while the lot may be booked in kg/lb/bunch. `marketPriceForLot`
-  (`engine/markets.ts:656-663`) exists exactly for this and is not used.
-- **source-verified** The rejection path is a rejected call that mutates state, and it counts
-  toward the dispatcher's three-strike failure lock. Repeating the same settlement after the reset
-  returns a different code (`PRECONDITION_FAILED`) but the agent has no band preview to avoid it.
-- **source-verified** The lease settlement does not use this band at all; it clamps agreed rent
-  through `clampLeaseRentPerAcreCents` (`leases.ts:600-601`). That is a different guard, outside
-  this sale lens, but it means "the hard band" is not a shared negotiation invariant.
+## Probe evidence (seed 1)
 
-## Fixes
+`probes/probe-negotiation-loop.output.txt` section 7 — a forged accepted session with a farmer offer of `mark × 10 = 4600` (mark 460):
 
-1. Compute the settlement mark from the same authority as every other outlet -
-   `spotQuoteForLot(state, lot.id)` (or `settledLotPriceCents` inputs) - and publish that band when
-   the session opens and on every status read.
-2. Use `marketPriceForLot` (unit-aware) for any lot mark, and refuse a lot whose unit does not
-   match the quote.
-3. Return the band floor/ceiling with each counteroffer (or clamp counters to it) so an accepted
-   session is always settleable.
-4. Keep the out-of-band reset (it is the recovery path) but report it as a state change in the
-   envelope (`stateChanged`) rather than a plain rejection.
+- settle → `VALIDATION_ERROR`
+- data: `agreedPriceCents: 4600`, `marketMarkCents: 460`, `reason` above, `enablingTool: 'reopen_negotiation'`
+- forced session status after rejection: `refused out_of_band`
+- cash unchanged: `true`
+- And the normal in-band settlement (300 against mark 460, band 230–920) passed and paid.
+
+## Defect
+
+**F-01 — grade-blind mark (high).** The band's mark is `marketPrice(market, marketCrop(lot.productId))` — the flat commodity mark. For a US No. 3 lot the engine's own grade-adjusted quote (`spotQuoteForLot`) was **437 c/bu**, the negotiation mark was **460**, and the agreed settlement was **515 c/bu** (`probes/probe-observation-and-grade.output.txt`) — 17.8% above the grade-adjusted spot quote and above the 2× band floor that a `437` mark would imply (437 → band max 874, so still in band, but the price is *above* the grade-adjusted mark by 18%). The negotiation path is the only sale route that ignores the lot's grade discount, so an agent holding a downgraded lot is better off negotiating than selling spot. Fix in `findings-and-fixes.md` (F-01).
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed (seed 1)`
+- Outcome: **pass for the band gate; fail for the mark basis**
+

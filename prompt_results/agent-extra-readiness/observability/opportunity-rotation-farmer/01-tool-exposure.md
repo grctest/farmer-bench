@@ -1,41 +1,45 @@
-# Stage 1 — Tool exposure
+# 01 — Tool exposure
 
-**Stage question:** is the observe tool registered, routed by the dispatcher and callable from a fixed-seed run? And is the opportunity surface it feeds actually reachable by the agent?
+**Question:** is the observe tool registered, routed by the dispatcher and callable from a fixed-seed run?
 
-## Documented contract
+**Outcome:** **Yes for the two observation tools on the registered surface; partial for the text prompt.** `get_observation` and `get_profit_levers` are both registered, provider-visible, routed through the dispatcher, and callable in the seed-1 probe. However, `get_profit_levers` is not prioritized into the 200-name text-prompt slice, and the default 12k-char prompt build trims the `opportunities` section away.
 
-`lat.md/tools.md#Observations` says a bounded `opportunities` list (up to eight) is selected from `visibleProfitOpportunities`, and that `get_profit_levers` "publishes the full validated lever list … rather than this truncated observation slice; each observation entry carries `tool`, `label` and `requires` so a text-only agent can act on it." `lat.md/tool-catalog.md#Observation and memory` places `get_observation` at order 0 in the observe group and describes `get_profit_levers` (order 151.5, finance) as a read-only lever list. `lat.md/tools.md#Tool registry` says the registry is the immutable superset, `availableToolsForState` narrows by phase/state, and `invokeTool` admits a specific call.
+## Contract (documented)
 
-## What works
+- `lat.md/tools.md#Observations` — observation is the bounded agent view; `buildObservation` projects an `opportunities` list of up to eight entries, and `get_profit_levers` publishes the full validated lever list.
+- `lat.md/tools.md#Tool registry` — tools are the sole mutation path; `TOOL_REGISTRY` is the immutable superset, `availableToolsForState` narrows by phase/state, and `invokeTool` admits a call.
+- `lat.md/state-model.md#Active domains` — domains are reported in the observation.
 
-1. **Observation tool is registered and routed.**
-   - `src/farmbench/tools/registry/observe.ts#observeToolEntries` (lines 312–362) declares `get_observation` with `domain: 'observe'`, `phase: '*'`, no `available`/`prerequisite` gate, and a handler that calls `buildObservation(state, …)`.
-   - It is spread into the single catalog at `src/farmbench/tools/registry.ts#TOOL_REGISTRY` and resolved by `#findTool` (line 1002).
-   - `src/farmbench/runner/dispatcher.ts#invokeToolCore` (line 1084) resolves the tool at line 1146, checks phase at lines 1178–1191 and prerequisite at 1264–1283, so a fixed-seed session can call it in every interactive phase.
-2. **Profit-lever discovery tool is registered.**
-   - `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries` registers `get_profit_levers` at order 151.5, `domain: 'finance'`, `phase: '*'`, `readOnly: true`; it is spread into `TOOL_REGISTRY` at `registry.ts` line 210.
-   - Its handler calls `visibleValidatedProfitOpportunities(state)` for `levers` and `fullOpportunityReport(state)` for the 63-row report.
-3. **Enabling-tool references are installed at registry construction.**
-   - `registry.ts` line 973 calls `installRegisteredToolNames(providerVisibleTools())`, so `validateRegisteredToolReference` inside `visibleProfitOpportunities` has a live name set in provider runs.
+## Source trace (with live callers)
 
-## What is broken or missing
+1. **Registration**
+   - `get_observation`: `src/farmbench/tools/registry/observe.ts:328` (`name: 'get_observation'`, `phase: '*'`), included through `observeToolEntries` in `src/farmbench/tools/registry.ts`.
+   - `get_profit_levers`: `src/farmbench/tools/registry/profit-levers.ts:21` (`phase: '*'`, `readOnly: true`), assembled at `src/farmbench/tools/registry.ts:211`.
+2. **Visibility**
+   - `src/farmbench/tools/registry.ts:1000` (`isAgentAdmitted`) and `:1006` (`providerVisibleTools`) admit both; probe reports 533 provider-visible tools.
+   - `get_observation` is in `INFORMATION_DOMAIN_TOOL_NAMES` (`src/farmbench/tools/registry.ts:222`), so it is prioritized into the text-prompt tool slice.
+   - `get_profit_levers` is **not** in `INFORMATION_DOMAIN_TOOL_NAMES`; it falls into the tail of `visibleToolNames` (`src/farmbench/providers/prompt.ts:335-384`, capped at 200 names by `:223`).
+3. **Call routing**
+   - `src/farmbench/runner/dispatcher.ts:416` (`createSession`) → `:961` (`invokeTool`) → `:1124` (`invokeToolCore`).
+4. **Observation build**
+   - `get_observation` handler calls `buildObservation(state, …)` (`src/farmbench/tools/registry/observe.ts:350`).
+   - `buildObservation` calls `buildObservationContext` (`src/farmbench/engine/observe-views.ts:6968`), which builds `visibleOpportunities = visibleValidatedProfitOpportunities(state)` (`observe-views.ts:7968`), then `selectObservedOpportunities(...)` at `src/farmbench/engine/observe.ts:5999`.
+   - `get_profit_levers` calls `visibleValidatedProfitOpportunities(state)` directly (`profit-levers.ts:42`) and `fullOpportunityReport(state)` (`profit-levers.ts:45`).
 
-### ORF-11 (Medium) — the full-list discovery tool is not protected by the text-prompt tool-name slice
+## Observed evidence (`seed 1`)
 
-The text prompt lists at most 200 tool names (`src/farmbench/providers/prompt.ts#MAX_PROMPT_TOOL_NAMES` = 200, line 217) and prioritises only: enabling tools from alerts/deadlines/notices/herd care, `EXPANSION_TOOL_NAMES`, `INFORMATION_DOMAIN_TOOL_NAMES`, and tools named by visible levers (`visibleToolNames`, lines 321–371, lever loop at 360–362).
+- `invokeTool(session, 'get_observation', {})` → `OK`, 8 opportunities.
+- `invokeTool(session, 'get_profit_levers', {})` → `OK`, `levers: 42`, `opportunityReport: 63`.
+- `providerVisibleTools()` → 533 tools; both tools present.
+- `buildDayPrompt(session, 1)` → `window.trimmedSections` includes `"opportunities"`; the prompt text does not contain `get_profit_levers`, and the opportunities section is emptied by the trim step.
 
-- `get_profit_levers` is **not** in `INFORMATION_DOMAIN_TOOL_NAMES` (`src/farmbench/tools/registry.ts` lines 221–229 lists the info-* tools, `get_info_network`, `get_observation`, `manage_consultation`, `request_consultation`).
-- It is **not** in `EXPANSION_TOOL_NAMES` (`prompt.ts` lines 236–268).
-- The registry contains 517 tools (`docs/reference/tools.json` `toolCount`), and 502 registered entries have an `order` below 151.5 (static count over `src/farmbench/tools`; `get_profit_levers` is one of the last entries). The 200-name slice is filled long before its registry position.
+## Findings
 
-Consequence for the persona: a native tool-calling agent still receives the complete schema surface, but a text-only agent (the prompt explicitly claims text-only support) sees only the eight observation levers and cannot discover the 63-row catalog or the additional available levers. This is exactly the surface the doc says replaces the truncated slice.
+- **What works:** both tools are registered, phase-unrestricted, provider-visible, dispatcher-routed, and callable on a fixed-seed run. A model with all 533 native tool schemas can call `get_profit_levers`.
+- **Missing / broken:** for a text-only provider the default prompt (12,000-char budget) elides `opportunities` and omits `get_profit_levers` from the 200-name list. The agent then has no text-visible path to the full lever list, and the observation's 8-lever slice is not shown at all.
+- **Evidence class:** `runtime-probed (seed 1)`, `source-verified`.
 
-**Fix:** add `get_profit_levers` to `INFORMATION_DOMAIN_TOOL_NAMES` (or a dedicated `LEVER_DISCOVERY_TOOL_NAMES` set consumed by `visibleToolNames`), and add a text-prompt test asserting the name survives a 200-name slice on the canonical opening. The same protection should cover `get_observation` (already present) so discovery is symmetric.
+## Fix pointers
 
-## What still works despite the defect
+- **F-02** in [findings-and-fixes.md](findings-and-fixes.md): add `get_profit_levers` to `INFORMATION_DOMAIN_TOOL_NAMES`; stop trimming `opportunities` to `[]` before the tool list, and preserve a compact opportunity digest (or a pointer to `get_profit_levers`) when the budget is tight.
 
-A native tool caller can call `get_profit_levers` in any phase; `get_observation` is always exposed. The tool-exposure stage itself passes for `get_observation`; the discovery gap is in the bounded text rendering, not in registration or dispatch.
-
-## Verdict
-
-**Pass with a discovery gap (ORF-11).** `get_observation` is genuinely exposed and reachable. `get_profit_levers` is exposed to native callers but effectively invisible to text-only callers.

@@ -1,48 +1,94 @@
-# Verification — equipment operator
+# Verification — Equipment operator
 
-## Method and scope
+Static re-verification against the current `src/` and `lat.md/` tree (commit `412ab859d`) for `prompts/plan-prompt/workers-03-equipment-operator.md`. No runtime probe was run, no live model provider was used, and `bun test` / the full check chain were not executed.
 
-- **Mode:** source-first audit. Design intent was read from `lat.md/*.md` (non-test, non-cache) plus root docs, then reality was re-derived from current TypeScript/JSON source. Prior report in the target folder was treated as historical lead only.
-- **Audit label / seed:** `farmbench-audit-operator-02` (continuity label; no runtime seed was used). Prior committed artifact used `farmbench-audit-operator-01` — historical only.
-- **Ruleset / opening / horizon:** `standard`, canonical standard opening (home place, no hands), 365 days / 1,460 ticks / four phases. Static constants are seed-independent; no run evidence was produced.
-- **Not run (explicitly forbidden):** `bun test`, the full check chain, CI, live model/provider, and the optional fixed-seed public-dispatcher probe. **Runtime behavior was not re-probed** — no claim of runtime success is made anywhere in this report.
+## Evidence-class legend
 
-## Evidence classes used
+- **source-verified** — read directly from current source during this audit.
+- **committed-artifact** — checked-in catalog/script data read directly.
+- **runtime-probed** — none in this report.
+- **historical** — carried from an earlier audit only for ID continuity; never used to assert current status.
 
-- **source-verified** — current file/symbol read (`engine/labor.ts`, `labor-system.ts`, `labour-management.ts`, `workforce.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`, `scheduler/machine-capability.ts`, `task-assignments.ts`, `crew-morale.ts`, `worker-performance.ts`, `delegation.ts`, `machinery.ts`, `ledger.ts`, `scoring.ts`, `state/invariants*.ts`, `observe*.ts`, tool registries `labor*`/`workforce`/`delegation`, `catalog/data/labour/labour.json`, `catalog/labour.ts`, `registry.ts`, `input-schema-fallbacks.json`).
-- **committed-artifact** — `lat.md` design docs and published catalog JSON; used for intent and published constants only.
-- **historical** — prior report IDs (OPE-A1..A4, OPE-01..06) used as leads, never as current-status proof.
-- **runtime-probed** — none.
+## Source symbol anchors (re-checked this pass)
 
-## What was re-verified in source
+All 45 prompt-listed source anchors resolve to an existing file and symbol (`grep`-verified). Two are intentionally module-private (`rollInjury`, `runNightDomainPasses`) and one constant was located in `task-assignments.ts` rather than `scheduler/index.ts` (`FARM_CDL_EXEMPT_MILES`), which the stage docs record correctly.
 
-1. `operator` is the default hire role; valid role set; wage band `machinery` 1800–3200¢/hr mapped via `ROLE_WAGE_BAND`; skill [0.3,2] default 1; wage safe-integer in band; shift (0,12] default 8; reliability [0.6,0.98]; no-show [0,0.4]; morale 75 / fatigue 0; certs not declarable; `WorkerState` appended via `hireWorker`; `workerAvailable` sees it immediately through `state.labour.workers`.
-2. Spray gate needs both `sprayer_applicator` + `wps_handler`; haul needs skill ≥0.5 and CDL/150-mile exemption (hire-time override ignored); `machine_operator` specialty floor 0.6 consumed by `SPECIALTY_FOR_OPERATION` and `operatorQualifiedForOperation`; `OPERATOR_EXHAUSTED` at fatigue ≥90; daily 1.5× shift cap with 1.5× overtime capped at Night.
-3. `attemptCertification` charges 6,000¢, seeded pass 0.7×skill-floor, grants real certs and raises skill, with retry cooldown; `trainWorker` raises skill only; `workerSkillFactor` prices skill/performance/fatigue.
-4. `rollInjury` / `rollWorkerIllness` remove availability; PPE hazard factor feeds injury; no-show pauses work-order dispatch with a reassignment notice; `resignationRisk = fatigue/100 + 0.25 if pay late`; `moraleBand` steps 70/45/20.
-5. `settleWorkerPay` withholds on failed critical review; `pay_payroll` debits cash once and is a no-op with no payable; `payrollPenaltyCents` compounds; `workersCompPremiumCents`/claim/deductible post through the ledger; `computeNav` includes unpaid wages; `assertStateInvariants` guards worker ids, bindings and ledger parity.
-6. Cold start (`COLD_START_UPSET_PCT=0.25`, `COLD_WEAR_MULTIPLIER=4`) and trafficability are shared pre-bind gates in `machineCapabilityVerdict`; overdue calibration affects plant stand and harvest loss.
-7. `TOOL_REGISTRY` assembles all labor groups once; `TOOL_BY_NAME` rejects duplicates; `providerVisibleTools` / `PLACEHOLDER_TOOL_NAMES` hide placeholders; observation readiness discloses role, skill, certs, specialty, fatigue, hours, wage, no-show and `qualifiedOperations`.
+```text
+OK  src/farmbench/engine/labor.ts#WorkerState
+OK  src/farmbench/engine/labor.ts#workerAvailable
+OK  src/farmbench/engine/labor.ts#updateWorkerDay
+OK  src/farmbench/engine/labor.ts#settleWorkerPay
+OK  src/farmbench/engine/labor-system.ts#createLaborSystem
+OK  src/farmbench/engine/labor-system.ts#rollInjury           (private — OPE-04)
+OK  src/farmbench/engine/labour-management.ts#hireWorker
+OK  src/farmbench/engine/labour-management.ts#hireMarketCandidate
+OK  src/farmbench/engine/labour-management.ts#trainWorker
+OK  src/farmbench/engine/labour-management.ts#payrollPenaltyCents
+OK  src/farmbench/engine/labour-management.ts#workersCompPremiumCents
+OK  src/farmbench/engine/labour-management.ts#ROLE_WAGE_BAND
+OK  src/farmbench/engine/workforce.ts#WORKER_SPECIALTIES
+OK  src/farmbench/engine/workforce.ts#CERT_EXAM_IDS
+OK  src/farmbench/engine/workforce.ts#attemptCertification
+OK  src/farmbench/engine/workforce.ts#workerSkillFactor
+OK  src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation
+OK  src/farmbench/engine/scheduler/index.ts#SPRAY_REQUIRED_CERTIFICATION
+OK  src/farmbench/engine/scheduler/index.ts#WPS_REQUIRED_CERTIFICATION
+OK  src/farmbench/engine/scheduler/index.ts#HAUL_MIN_SKILL
+OK  src/farmbench/engine/task-assignments.ts#FARM_CDL_EXEMPT_MILES
+OK  src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState
+OK  src/farmbench/engine/task-assignments.ts#TASK_KIND_SPECS
+OK  src/farmbench/engine/task-assignments.ts#noShowProbFor
+OK  src/farmbench/engine/task-assignments.ts#TASK_OVERTIME_MULTIPLIER
+OK  src/farmbench/engine/crew-morale.ts#moraleBand
+OK  src/farmbench/engine/crew-morale.ts#resignationRisk
+OK  src/farmbench/engine/worker-performance.ts#workerPerformanceTier
+OK  src/farmbench/engine/worker-performance.ts#coachWorker
+OK  src/farmbench/engine/worker-performance.ts#warnWorker
+OK  src/farmbench/engine/worker-performance.ts#setAutonomyPolicy
+OK  src/farmbench/tools/registry/labor.ts#laborToolEntries
+OK  src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries
+OK  src/farmbench/tools/registry/labor-performance.ts#laborPerformanceToolEntries
+OK  src/farmbench/tools/registry/workforce.ts#workforceToolEntries
+OK  src/farmbench/tools/registry/delegation.ts#delegationToolEntries
+OK  src/farmbench/engine/tick.ts#runTick
+OK  src/farmbench/engine/observe.ts#buildObservation
+OK  src/farmbench/engine/ledger.ts#postLedgerEntry
+OK  src/farmbench/engine/scoring.ts#scoreFarmRun
+OK  src/farmbench/engine/state/invariants.ts#assertStateInvariants
+OK  src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT
+OK  src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER
+OK  src/farmbench/engine/work-windows.ts#workWindowGateForOrder
+OK  src/farmbench/engine/work-windows.ts#workWindowOperationForOrder
+```
 
-## Prior-caveat re-check (matching audit OPE-01..OPE-06)
+## Domain evidence collected (source-verified)
 
-| Prior ID | Topic | Current status |
-|---|---|---|
-| OPE-01 | schedule patch semantics | Re-checked; no current open defect found from source (`resumeWorkOrder` rebinds + tool revalidates). Historical label retained in findings. |
-| OPE-02 | stale wage range | Resolved — prompt corrected; source band 1800–3200 read from catalog. Not re-reported. |
-| OPE-03 | surged hiring cost hidden | Still partially open — hire result discloses it, `get_hire_market` does not → OPE-F3 (Medium). |
-| OPE-04 | private `rollInjury` | Still open — no injury-risk readout → OPE-F4 (Medium). |
-| OPE-05 | citation drift | Still open — `runNightDomainPasses` cited but private → OPE-F7 (Low). |
-| OPE-06 | shift-vs-work cap | Helper drift only; all live callers pair cap checks and Night caps pay → OPE-F6 (Low). |
+| Area | Evidence |
+|---|---|
+| Default role / wage band | `tools/registry/labor.ts:363` default `operator`; `:463` `ROLE_WAGE_BAND[role]`; `:504` `WAGE_OUT_OF_BAND`; `catalog/data/labour/labour.json` machinery 1800–3200 |
+| Seed state | `tools/registry/labor.ts:572` no-show, `:632` fatigue 0, `:638` morale 75; certs rejected at hire |
+| Availability / caps | `engine/labor.ts:518` `workerAvailable`; `:526` fatigue < 90; `:527` shift×1.5; `:604` `withinOperatorDailyShiftCap` |
+| Scheduler no-show | `engine/scheduler/index.ts:921-944` roll with `taskSeq: completedClock.ticks` (OPE-07) |
+| Schedule patch | `tools/registry/labor.ts:1020-1047` `timeOffDays` default 0 overwrite (OPE-01) |
+| Exhaustion | `scheduler/index.ts` pause `operator_exhausted`; activation/resume return `OPERATOR_EXHAUSTED` |
+| Cert/skill gates | `WORKER_SPECIALTIES` / `SPECIALTY_FOR_OPERATION`; `SPRAY_REQUIRED_CERTIFICATION`; `WPS_REQUIRED_CERTIFICATION`; `HAUL_MIN_SKILL`; `FARM_CDL_EXEMPT_MILES` |
+| Review authority | `delegation.ts:700` `FOREMAN_BLOCKED_OPERATIONS`; `verifyTask` autonomy/threshold; `task.managerId` linkage |
+| Injury | `labor-system.ts:246` `rollInjury` private; `WORKER_INJURY`; availability via `workerAvailable` |
+| Observation | `observe.ts` / `observe-views.ts` worker view; `observe-alerts.ts:5680-5687` calibration enabling tool |
+| Invariant gap | `state/invariants-foundation.ts` wage is non-negative only (OPE-08) |
 
-## Defects found (summary)
+## Negative evidence / limits
 
-- High: OPE-F1 (spray cert vs explicit specialty gate inconsistency), OPE-F2 (hire+specialty rejection commits cash/worker).
-- Medium: OPE-F3 (hidden hire-cost surge), OPE-F4 (no injury-risk readout).
-- Low: OPE-F5 (`machinery`/`operator` naming drift), OPE-F6 (`workerAvailable` helper drift), OPE-F7 (citation drift).
+- **No fixed-seed 365-day public-dispatcher probe** was executed: no operator authorisation was given and the task explicitly restricts runtime probes. All "executed/settled/repeatable" results are therefore source-level only.
+- **No `bun test` and no full check chain** were run (prompt instruction).
+- **No live model provider** was used.
+- **`lat check` was not run**; OPE-05 (citation drift) is left as "not re-verified".
+- **No source, tests, catalogs, config or `lat.md/` files were modified.**
 
-## Limitations
+## Summary
 
-- Source-derived arithmetic can prove a gate or price is present/bounded, but cannot prove a dispatcher path succeeds. No committed artifact or doc statement was accepted as proof of current runtime behavior.
-- Stage 7 technical support and economics are **Not verifiable** without a fixed-seed run; none was performed.
-- No source, test, catalog, config or `lat.md` file was modified by this audit; only the ten report markdown files in this folder were written.
+- Prompt-listed source anchors checked: 45, all resolve (2 private by design; 1 constant corrected to `task-assignments.ts`).
+- Stage verdicts: 11 partially functional (source-verified), 1 fully functional (observation, source-verified), 1 not established (economics/repeatability, source-only).
+- **Overall verdict: Partially functional** — technical support present with defects; economic viability not established.
+- Open findings: OPE-07 (High), OPE-01 (Medium), OPE-04/08/09 (Low).
+

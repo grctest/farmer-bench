@@ -1,54 +1,56 @@
-# Multi-enterprise pivot farmer — agentic-readiness audit
+# The multi-enterprise pivot farmer
 
-**Lens:** a seeded mid-season pivot into livestock, bees, machinery and land grows
-active domains, leaves the tick-system set fixed, and re-baselines the whole-farm
-plan — traced end-to-end through the public tool surface.
+Agentic-readiness audit for `prompts/extra-prompts/interaction/08-multi-enterprise-pivot-farmer.md`.
+Re-derived on 2026-12-29 from the current `src/`, `lat.md/` and committed seed-1 references, with
+fresh fixed-seed dispatcher probes (`seed: "1"`).
 
-**Persona:** an AI agent on a fixed-seed (`--seed 1`) 365-day season. It files a
-whole-farm plan, then pivots through `buy_livestock`, `manage_bees` (`establish`),
-`buy_machine` and `buy_land`, re-files the plan with `amend: true`, and queries
-the result.
+## Verdict
 
-**Verdict: READY-WITH-GAPS.** All four pivot tools are registered, routed and
-state-mutating; livestock/apiary/bees/machinery domains are derived from the
-state those purchases write; the tick-system set is catalog-fixed and asserted on
-every tick; invariants run at the night close; and a second same-year plan with
-`amend: true` supersedes the first as the queryable baseline. The gaps are
-observability and discoverability: `land` has no domain/capability row, the
-agent-facing capability map omits `farm`/`bees` rows, re-baseline refusal carries
-no enabling hint, and there is no committed pivot-evidence artifact.
+**Pass with findings** — a real-tool, mid-season pivot is live, valid and correctly re-baselined.
 
-## Stage documents
+- Concrete tools (`buy_livestock`, `manage_bees` establish, `buy_machine`, `buy_land`) are exposed
+  to the agent pre-pivot, route through the dispatcher, and mutate state.
+- `activeDomains` grows after the pivot (`apiary`, `bees`), `domainCapabilityMap` marks the new
+  capability enabled/present, and the tick-system set is unchanged (13 named slots).
+- The first whole-farm plan is persisted and queryable; a second same-year plan (`amend: true`)
+  supersedes it as `FARMPLAN-0-2` (revision 1) and is what the observation returns.
+- Post-pivot state passes `assertStateInvariants` and `assertDomainCapabilities` across multi-day
+  tick advances.
+- Caveats: the agent-visible `capabilities` list has no `bees` row; `land` is not an activation
+  domain at all; `record_farm_plan` accepts a fieldless all-zero plan; `activeEnterpriseDomains`
+  has no live caller.
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Domains, capabilities, systems and plan are all fields of the agent observation; the four pivot tools are exposed pre-pivot. |
-| 2 | Plan baseline | [02-plan-baseline.md](02-plan-baseline.md) | `record_farm_plan` persists one queryable plan per year via `extendedSystems.farmPlan`. |
-| 3 | Pivot via real tools | [03-pivot-via-real-tools.md](03-pivot-via-real-tools.md) | Four registered tools, each routed by `invokeToolCore`, each mutating state and posting a ledger entry. |
-| 4 | Domain growth | [04-domain-growth.md](04-domain-growth.md) | Livestock, apiary/bees and machinery domains and capability rows grow from the written state; land does not. |
-| 5 | System-set invariance | [05-system-set-invariance.md](05-system-set-invariance.md) | `assertSameSystemSet` runs every tick against a catalog-derived expected set; a pivot cannot change it. |
-| 6 | State validity | [06-state-validity.md](06-state-validity.md) | Summary tier every tick, full invariant hub at night close; pivot state passes the capability gate. |
-| 7 | Re-baselining | [07-re-baselining.md](07-re-baselining.md) | `amend: true` produces a revisioned plan that `latestFarmPlan` resolves as the baseline; without it the call is refused with an empty payload. |
-| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Static evidence supports all three properties; no committed `--seed 1` pivot artifact exists. |
+## Evidence summary
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and
-exact file/symbol fixes.
+| Check | Result |
+|---|---|
+| Prompt source anchors | 4 checked, 0 missing, all have live callers |
+| Fixed-seed dispatcher probe (`seed: "1"`) | 3 probe scripts, all exit 0; domain growth + re-baseline observed |
+| Tick-system set across pivot | 13 names identical pre/post pivot and after 4 simulated days |
+| Invariant gate after pivot + ticks | `assertStateInvariants` PASS, `assertDomainCapabilities` PASS |
+| Determinism | Two identical probe runs → hash `d86dd27b…2a4a46` |
+| Relevant unit tests | 18 pass / 0 fail (`farm-plan`, `tick-completeness`, `tick`) |
+| Year-scale live dispatcher year | Not run (see limitation in [verification.md](verification.md)); committed seed-1 reference used |
 
-## Findings summary
+## Report contents
 
-- **High: 1** — opaque, non-automatic re-baseline refusal (F1).
-- **Medium: 2** — no `land` domain (F2); agent capability map omits `farm`/`bees` (F3).
-- **Low: 5** — non-dispatcher system-name divergence (F4), free-form acreage keys
-  (F5), global plan cap with no pruning (F6), no committed pivot-evidence artifact
-  (F7), dead `activeEnterpriseDomains` alias (F8).
+- [verification.md](verification.md)
+- [01-orientation.md](01-orientation.md)
+- [02-plan-baseline.md](02-plan-baseline.md)
+- [03-pivot-via-real-tools.md](03-pivot-via-real-tools.md)
+- [04-domain-growth.md](04-domain-growth.md)
+- [05-system-set-invariance.md](05-system-set-invariance.md)
+- [06-state-validity.md](06-state-validity.md)
+- [07-re-baselining.md](07-re-baselining.md)
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
 
-## Evidence labels
+## Method
 
-- **source-verified** — read in this checkout; every finding cites a `file#symbol`
-  pair together with its live-caller chain.
-- **committed-artifact** — a committed doc or reference file.
-- **runtime-probed: NONE** — per operator constraint, no tests, harnesses, CI
-  checks, or fixed-seed dispatcher probe were executed. Runtime behavior was **not
-  re-probed**; all conclusions rest on static file/symbol evidence.
-- **historical** — the prior report in this folder (dated 2026-12-16) was treated
-  only as a lead; see "Resolved since prior audit" in `findings-and-fixes.md`.
+- **Evidence classes**: `source-verified` (symbol + live-caller trace), `runtime-probed` (fixed-seed
+  `"1"` dispatcher probes), `reference-artifact` (committed seed-1 scripted year and tick bench).
+- **Scope**: whole-farm plan → concrete-tool pivot → active-domain growth → system-set invariance →
+  state validity → re-baseline → settlement evidence.
+- **Guardrails**: no live model provider, no hand-edited state, only public tools/engine entry
+  points; `src/`, tests, catalogs and `lat.md/` were not modified.
+

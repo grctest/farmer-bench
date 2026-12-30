@@ -1,42 +1,45 @@
 # Stage 3 — Per-zone GDD, maturity and repeat-cut parity
 
-**Verdict: Partially functional** (source-verified). Finding **FFZ-02 (High)** — flower entries missing from the zone GDD tables and from `get_crop_guide`; zone GDD also omits the solar modifier used by the whole-field path.
+**Verdict for this stage: Partially functional (source-verified).**
+Per-zone GDD and a persisted per-zone cut counter exist and increment correctly.
+The prompt's "all zones advance together, or an explicitly documented skip"
+parity rule is **not** implemented or documented (FFZ-05), and the fan-out
+mechanism relies on independent per-zone counters instead.
 
-## Gates
+## What is verified
 
-| Gate | Result |
-|---|---|
-| Exposed | Zone stand state and cut ledger exposed through `get_observation`/`get_zones`; GDD target in `get_crop_guide` is null for flowers (defect). |
-| Reachable | `advanceAllZones` called by `createAgronomySystem` for every croppable zone each tick with `gddScale: frost ? 0 : 0.25`. |
-| Executed | `advanceZoneTick` advances each zone's stand through `gddForDay` + `advanceCropStandTick`; `isZoneMature`/`isZoneHarvestReady` gate cuts. |
-| Effective | Per-zone GDD accrues, stage reaches `flowering`, cut counter increments per zone on cut and resets GDD/quality between cuts. |
-| Observable/recoverable | Per-zone stage/GDD in `get_observation`; cut counter only in raw `get_zones`/inventory (FFZ-04). |
-| Settled/durable | `flowerCutting.cutsThisYear` persisted on zone stand; day-365/730 replay pinned by `assertFlowerCutRolloverReplay`. |
-| Repeatable | Whole-field verb fans out to all zones; zone-scoped booking is an explicitly reported skip (`planHarvestFanout` outcome lines). |
+| Check | Result | Evidence |
+|---|---|---|
+| Flower GDD targets/base temperatures exist and match the catalog | pass | `src/farmbench/engine/crop-zones.ts#ZONE_GDD_TARGETS` (line 136): `cut_flowers: 650`, `sunflower_flowers: 720`; `#ZONE_GDD_BASE_C` (line 157): `5` and `6.7`; catalog `gdd.to_maturity_c_days` / `gdd.base_c` match |
+| Each zone advances its own Celsius GDD | pass | `#advanceZoneTick` (line 708) and `#advanceAllZones` (line 903), called from `src/farmbench/engine/agronomy.ts` line ~2156; flower stand stage is held at `flowering` by `src/farmbench/engine/phenology.ts#stageForStandGdd` (line 652) |
+| `isZoneMature` / harvest readiness for flowers | pass | `#isZoneHarvestReady` (line 961) delegates to `src/farmbench/engine/phenology.ts#flowerStandHarvestReady` (line 406) → `flowerHarvestReady`: stage `flowering`, `cutsThisYear < expectedCutsPerYear`, inside a catalog cut window (`flower-contract.ts#flowerHarvestReady`, line 155) |
+| Remaining-season GDD helper | pass | `crop-zones.ts#remainingSeasonGdd` (line 1010) |
+| Per-zone cut counter persists and increments | pass | `advanceCropStandTick` keeps `cropStand.flowerCutting`; `harvestZone` increments `cutsThisYear` on non-final cut and returns the zone to `fallow` on the final cut (`crop-zones.ts` lines 1560–1600); invariant bounds `cutsThisYear` 0..`expectedCutsPerYear` (`invariants-advanced-systems.ts#flowerCutLedgerError`, line 352) |
+| Replay guard for the cut-cycle year rollover | pass | `crop-zones.ts#assertFlowerCutRolloverReplay` (line 1218) |
+| Cross-zone four-cut parity | **gap** | No helper, invariant, notice or doc enforces that all zones advance together; zones are independent counters. `planHarvestFanout` skips unready zones with a per-zone `ZONE_NOT_MATURE` line, not a documented parity contract |
 
 ## Evidence matrix
 
-| Claim | Exact symbol | Class |
-|---|---|---|
-| GDD table lacks flowers; fallback 1200/10 | `crop-zones.ts#ZONE_GDD_TARGETS` (136–152), `#ZONE_GDD_BASE_C` (155–171), fallbacks at 531–532 and 1062 | source-verified |
-| Catalog truth is 650/5 and 720/6.7 | `catalog/data/crops/cut_flowers.json`, `sunflower_flowers.json` | source-verified |
-| Agent guide publishes null | `tools/registry/observability.ts#getCropGuide` line 1687 | source-verified |
-| Live D/E path passes catalog GDD | `crop-zone-commit.ts:803–813, 886–894, 938–950` | source-verified |
-| Zone advances each stand | `crop-zones.ts#advanceZoneTick` (686–843), `#advanceAllZones` (851–871) | source-verified |
-| Maturity / harvest readiness | `#isZoneMature` (880–887), `#isZoneHarvestReady` (~889–960), `#remainingSeasonGdd` (945–975) | source-verified |
-| Solar modifier used field-side only | `phenology.ts#solarGddModifier` (1186–1209), `agronomy.ts:1184–1196`; zone call `crop-zones.ts:776–792` omits `solar` | source-verified |
-| Cut counter per zone and rollover pin | `crop-zones.ts#harvestZone` (1284–1293, 1432–1479), `#assertFlowerCutRolloverReplay` (1137–1180) | source-verified |
-| Fan-out parity / explicit skip | `zone-fanout.ts#planHarvestFanout` (269–344), `headlineSkips` in `registry-work-order-harvest.ts` | source-verified |
+| Gate | Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|---|
+| Per-zone GDD | agronomy tick | yes | `advanceZoneTick` every phase | zone stage reaches `flowering` | zone stage in `get_zone_detail` | n/a | yes (resets per cut, year) |
+| Per-zone cut counter | harvest work order / alert | yes | `harvestZone` increments | next cut allowed until 4 | only `FLOWER_CUT_STATUS` alert `cutCount`; not in status tools (FFZ-04) | yes via lot + labour | yes |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + schema:** `harvest_field` with `scope:'all'`/omitted zone keys addresses all zones; `zoneId`/`zones[]` addresses a subset. `get_crop_guide(crop)` should publish GDD target.
-- **Registration/availability:** crop guide phase `'*'`; zone advance is engine-side via agronomy tick, no public per-zone GDD tool.
-- **Handler:** `createZonedHarvestWorkOrder` → `planHarvestFanout` → per-zone outcome lines; whole-field harvest books all zones.
-- **Engine mutation:** `advanceAllZones` maps every zone through `advanceZoneTick`; `harvestZone` increments `flowerCutting.cutsThisYear`, resets stage to `planted`, GDD 0, quality 1 for non-final cuts; final cut falls the zone.
-- **Scheduler/Night:** four quarter-day ticks per crop year; `advanceAllZones` uses `gddScale: 0.25` per tick (mirrors field cadence), frost sets 0.
-- **Persisted state/invariants:** `zone.cropStand.gddAccrued/stage/flowerCutting`; `createFlowerCuttingState` rejects non-positive cut count or empty windows; cut counter bounded 1..4 by `expectedCutsPerYear` (zone-ledger invariant gap FFZ-06).
-- **Observation/alert:** `get_observation` per-zone `standStage/gddAccrued/gddTarget/status`; `get_crop_guide` null flower target (defect).
-- **Ledger/NAV:** per-zone cut labour via `settleZoneFlowerCutLabour` (`crop-zone-commit.ts:698–724, 1257`).
-- **Exact source symbols:** `crop-zones.ts#ZONE_GDD_TARGETS/#ZONE_GDD_BASE_C/#advanceZoneTick/#advanceAllZones/#isZoneMature/#remainingSeasonGdd/#harvestZone/#assertFlowerCutRolloverReplay`; `phenology.ts#solarGddModifier`; `observability.ts#getCropGuide`.
-- **Evidence class:** source-verified. Runtime bloom timing not re-probed.
+- Tick: `src/farmbench/engine/agronomy.ts` ~line 2137 (`advanceAllZones`) → `advanceZoneTick` → `advanceCropStandTick` (`phenology.ts`, uses `stageForStandGdd` flower hold).
+- Harvest gate: `isZoneHarvestReady` → `flowerStandHarvestReady` → `flowerHarvestReady` (stage + counter + window).
+- Counter mutation: `harvestZone` sets `flowerCutting.cutsThisYear + 1` on non-final cut; final cut clears the stand.
+- Persisted: `field.zones[i].cropStand.flowerCutting`.
+- Invariant: `flowerCutLedgerError` for every zone stand.
+- Evidence class: source-verified.
+
+## Parity analysis (FFZ-05)
+
+The three "defining constraints" are about mechanism parity, not lock-step zones:
+each zone runs the same GDD/counter logic as any other zone and as the
+whole-field path. That parity holds (`advanceZoneTick`, `harvestZone` and
+`flowerStandHarvestReady` are the single shared authorities). What is missing is
+an **explicit** parity rule of the form "all zones advance together, or the skip
+is documented": a zone may be cut 4 times while a neighbour zone is cut 0 times,
+with no notice and no invariant. See `findings-and-fixes.md` FFZ-05.

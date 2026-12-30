@@ -1,59 +1,32 @@
-# Grain grade haircut — agent-sales-readiness-v2 audit
+# Prompt: The grain-grade-haircut farmer
 
-**Scenario:** `13-grain-grade-haircut-farmer` (re-run; this folder was overwritten by the
-current audit).
-**Lens:** grain grade drives a fixed sale discount, and two different grade helpers may
-disagree.
-**Persona:** an AI agent playing one fixed-seed 365-day season through the public tool
-surface, inspecting grade and buyer terms before committing a lot, selling through
-`sell_spot`, and trusting settled cash/receivables over a displayed grade label.
+Runtime + source audit for `prompts/sales-prompts/13-grain-grade-haircut-farmer.md`, executed on 2026-12-28 against the current tree with fixed seed `--seed 1`.
 
-## Verdict
+## Overall verdict
 
-**READY-WITH-GAPS.** The core value flow is real: a lot's grade reads the one canonical
-discount table (`engine/grade-discounts.ts#GRADE_DISCOUNTS`), the haircut is applied
-inside the per-unit price that `sell_spot`, `settle_elevator`, forward delivery and direct
-channels actually pay, caller-supplied prices are refused, and drying/post-harvest care is
-a priced grade lever. The gaps are attribution and observability, not minting:
+**Partially working — the grade haircut is live and reaches cash, but the pre-sale orientation and buyer comparison are not trustworthy.**
 
-1. the elevator's printed `grade_discount` line is a residual that also contains the
-   reputation/terms adjustment (equal to the true grade haircut only at neutral standing);
-2. `settle_elevator` applies reputation **twice** to the same price (price multiplier
-   inside `settledLotPriceCents` plus the terms multiplier afterwards), while `sell_spot`
-   applies it once;
-3. `sell_spot` reports the pre-resolution grade, which can be better than the grade that
-   actually priced the sale;
-4. the lot's book value caps the payable price, so some grade improvements change the
-   grade but not the cash.
+- **Works:** lot grade is formed, persisted and readable; `GRADE_DISCOUNTS` is one canonical table; `qualityAdjustedPriceCents` and `settledLotPriceCents` drive the real settlement price; `sell_spot` rejects caller pricing; `settle_elevator` reconciles its ticket to posted cash; drying improves grade and realized price.
+- **Broken / misleading:** the observation truncates saleable lots to the first four ids and hides harvested grain lots; `get_elevator_matrix` ignores grade and overstates the settlement by the haircut (probe: 469,000 advertised vs 460,000 settled); the settlement ticket's printed `grade_discount` is back-solved from the payable price rather than the raw quote; `gradeDiscountFromPriceCents` is presentation-only, not the payment authority that `lat.md` claims; zoned harvest uses a divergent hard-coded dock; drying a high-moisture corn lot only regrades to US No. 2.
+- **Blocker:** a full 1,460-tick dispatcher season was attempted but aborted — measured cost was ~2.75 s per engine tick (16 ticks = 44 s) and ~5 s per dispatcher phase; 1,460 ticks is ≈67 minutes even without dispatcher overhead. A fixed-seed 4-day/16-tick runtime probe plus a 60/120-day storage-aging helper probe was used instead and is disclosed in [08-settlement-and-evidence.md](08-settlement-and-evidence.md).
 
-## Stage documents
+## Report contents
 
-| # | Stage | Document | Verdict | Headline |
-|---|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Works with gaps | Grade, per-lot quote and the full discount schedule are readable pre-sale; buyer bids are not in the observation slice. |
-| 2 | Grade formation | [02-grade-formation.md](02-grade-formation.md) | Works | Harvest/drying/post-harvest write a grade on the lot and every reader reads the persisted value. |
-| 3 | Discount helpers | [03-discount-helpers.md](03-discount-helpers.md) | Works with gaps | One table, two formulas: they diverge by rounding (up to hundreds of cents at 1,000 bu). |
-| 4 | Buyer quote | [04-buyer-quote.md](04-buyer-quote.md) | Works | `sell_spot` settles the engine quote and hard-refuses caller price arguments. |
-| 5 | Settlement ticket | [05-settlement-ticket.md](05-settlement-ticket.md) | Works with gaps | The haircut lands in cash/receivables, but the ticket's grade line misattributes reputation and `sell_spot` has no ticket at all. |
-| 6 | Competing helper | [06-competing-helper.md](06-competing-helper.md) | Works with gaps | Neither helper is dead, but `gradeDiscountFromPriceCents` reaches only a display field, never payment. |
-| 7 | Regrade opportunity | [07-regrade-opportunity.md](07-regrade-opportunity.md) | Works with gaps | `dry_batch` can lift `high moisture` to `US No. 1` and the quote rises, but the book-value cap can swallow the gain. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Gaps | Committed artifacts show grade-bearing lots paying cash; no artifact isolates grade from price on one lot. |
+- [01-orientation.md](01-orientation.md)
+- [02-grade-formation.md](02-grade-formation.md)
+- [03-discount-helpers.md](03-discount-helpers.md)
+- [04-buyer-quote.md](04-buyer-quote.md)
+- [05-settlement-ticket.md](05-settlement-ticket.md)
+- [06-competing-helper.md](06-competing-helper.md)
+- [07-regrade-opportunity.md](07-regrade-opportunity.md)
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact
-file/symbol fixes.
+## Evidence classes
 
-## Method and evidence labels
+- `source-verified` — file/symbol existence and caller-chain trace.
+- `runtime-probed` — fixed-seed `--seed 1` dispatcher/engine probes recorded in [verification.md](verification.md).
 
-- **source-verified** — read in this checkout and traced through live callers.
-- **helper-probe** — `bun -e` executed against the real engine modules (pure helpers, no
-  test runner, no simulation): rounding grid, book-value cap, ticket/reputation table,
-  public-barrel name collision.
-- **committed-artifact** — numbers taken from a committed reference artifact
-  (`docs/reference/scripted-year-baseline.json`), not re-run here.
-- **runtime season probe** — **none**. The operator forbids running the test suite or a
-  full 365-day simulation for compute reasons, so this audit cites source chains,
-  committed fixed-seed artifacts and lightweight helper probes instead. No live model
-  provider was invoked.
+No tests, source files, catalogs, config or `lat.md/` documents were modified.
 
-Every finding in [findings-and-fixes.md](findings-and-fixes.md) carries one of these
-labels plus a `file#symbol` location and its caller chain.

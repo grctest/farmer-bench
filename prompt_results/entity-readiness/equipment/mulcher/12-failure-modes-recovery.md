@@ -1,46 +1,46 @@
-# Stage 12: Failure modes and recovery
+# 12 — Failure modes and recovery
 
-**Stage verdict: Fully functional.** Evidence class: **source-verified**. Persona seed `mulcher-audit-seed-1`; no dispatcher probe. Guard paths were forced by reading the guards, not by executing the dispatcher.
+## Scope
+
+Force each guard — untrafficable ground, missing tractor, unqualified operator, dry tank,
+grounded condition, overdue service, cold start in freeze, immature cover, rejected quote or
+sale — and verify the refusal is specific, non-destructive, names a next enabling tool and
+leaves `assertStateInvariants` holding.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | rejection codes registered through `TOOL_RESULT_CODES` / `isKnownToolCode` |
-| Reachable | PASS | each guard has a disclosed next enabling tool |
-| Executed | PASS | handlers return `{state, code, data}` without mutating on rejection |
-| Effective | PASS | no cash mint/duplicate/half-termination on the guarded paths |
-| Observable and recoverable | PASS | codes + enabling tools; batch rollback in dispatcher |
-| Settled and durable | PASS | `assertStateInvariants` post-invoke on every mutating call |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed retry run |
+| Guard | Code / recovery | Non-destructive | Evidence class | Source |
+|---|---|---|---|---|
+| Untrafficable ground | `TRAFFICABILITY` at order creation; `workWindowGateForOrder` names `manage_work_windows` (or `trafficOverride:true`) | yes — no order created | source-verified | `work-windows.ts:340–353`, `registry-work-orders.ts:1097` |
+| Missing tractor | `UNKNOWN_ID` for an unknown `machineId`; `VALIDATION_ERROR {field:'machineId'}` when omitted | yes | source-verified | `registry-work-order-activation.ts:217–243` |
+| Unqualified operator | `SPECIALTY_REQUIRED` / `INSUFFICIENT_SKILL` / `OPERATOR_EXHAUSTED` (mulch requires `machine_operator`) | yes | source-verified | `registry-work-order-activation.ts:536–573`; `scheduler/index.ts:327–357` |
+| Missing PPE | `PPE_REQUIRED` naming `buy_ppe` (mulch only — `machineOperation` true) | yes | source-verified | `registry-work-order-activation.ts:575–592` |
+| Dry tank | activation `FUEL_RESERVE_INSUFFICIENT` naming `refuel`; live tick pauses with `machine refuel — tank dry` | yes; no wear/hours on the dry tick (`if (fuelDraw?.dry) return machine`) | source-verified | `registry-work-order-activation.ts:1077–1115`; `machinery-system.ts:421–427, 563–571, 641–651` |
+| Grounded condition | `MACHINE_OUT_OF_SERVICE` (`grounded_until_serviced`) naming `repair_machine`; `MACHINE_GROUNDED` notice | yes | source-verified | `machine-capability.ts:209–225`; `machinery-system.ts:690–702` |
+| Grounded implement | attachment branch returns `MACHINE_OUT_OF_SERVICE` | yes | source-verified | `machine-capability.ts:653–680` |
+| Overdue service | `DUE_SERVICE` naming `schedule_maintenance` | yes | source-verified | `machine-capability.ts:258–268`, attachment branch 730–740 |
+| Cold start in freeze | `COLD_START_REFUSED` naming `refuel` (winter grade) | yes | source-verified | `machine-capability.ts:292–320` |
+| Laid-up machine | `MACHINE_LAID_UP` naming `unlay_machine` | yes | source-verified | `machine-capability.ts:199–208` |
+| Immature cover | `terminate_intercrop` refuses before 30 days (`PRECONDITION_FAILED`); `terminate_crop` refuses non-cover with `NOT_A_COVER` | yes | source-verified | `intercropping.ts:438–444`; `registry-work-orders.ts:2890–2910` |
+| Rejected repair | `MACHINE_AT_FULL_CONDITION`, `REPAIR_ALREADY_PENDING`, `PARTS_UNAVAILABLE`, `INSUFFICIENT_CASH` | yes — inventory/cash untouched | source-verified | `machinery-repair.ts:97–170, 200–350` |
+| Rejected sale/auction | `LEASED_MACHINE`, `MACHINE_IN_USE`, `SALE_REQUIRES_LIEN_RELEASE`, `AUCTION_CLOSED`, `NEEDS_RELIST`, `UNKNOWN_LISTING` | yes | source-verified | `machinery.ts:1518–1600`; `machinery-auction.ts:270–395` |
+| Invariants on failure/retry | every handler returns the original `state` on refusal; `applyEffects` and the dispatcher call `assertStateInvariants` | yes | source-verified | `effects.ts:108–119`; `runner/dispatcher.ts:1660`; `state/invariants.ts:286` (cash == ledger) |
 
-## Complete trace / forced guards
+## Failure-mode notes
 
-| Guard | Code | Enabling tool | Source symbol |
-|---|---|---|---|
-| Non-trafficable/frozen ground | `FROZEN_GROUND` | `get_field_status` / `manage_work_windows` | `machinery-system.ts` lines 295–303, 630–636 |
-| Missing/incompatible tractor | `IMPLEMENT_INCOMPATIBLE` | `configure_machine` | `machinery.ts#checkMachineConfigure` line 918; `machine-capability.ts` line 605 |
-| Unqualified operator/tier | `TIER_NOT_QUALIFIED` | `manage_workforce certify` | `buy_machine` line 853; `machineTierAllowedFor` |
-| Dry tank | `FUEL_EMPTY` / `FUEL_REQUIRED` | `refuel` | `machine-capability.ts` lines 290–320 |
-| Grounded condition | `MACHINE_GROUNDED` | `repair_machine` / `schedule_maintenance` | `machinery-system.ts` lines 638–648 |
-| Overdue service | `SERVICE_DUE` / `MAINTENANCE_DEFERRED` | `schedule_maintenance` | `runScheduledMaintenance` lines 2697–2746 |
-| Cold start in freeze | `MACHINE_COLD_EXPOSURE` / `coldStartRiskPct` | `lay_up_machine` | `coldStartFailureRisk`, `applyMachineColdExposure` |
-| Immature/wrong cover | `NOT_A_COVER` / `PRECONDITION_FAILED` | `plant_intercrop` / wait ≥30 d | `registry-work-orders.ts#coverTerminationEligible`, `terminateIntercrop` |
-| Rejected quote / no cash | `INSUFFICIENT_CASH` / `ALREADY_SETTLED` / `REPAIR_ALREADY_PENDING` | `borrow_operating_line` | `machinery-repair.ts` lines 328–351 |
-| Rejected sale / lien | lien guard | `release_lien` | lender sale gate |
+- **MULCHER-L-02 (Low):** when an agent binds the *mulcher implement itself* as the
+  `machineId` of a `mulch`/`terminate_cover` order (a plausible mistake because the
+  inventory row is the machine), `machineCapabilityVerdict` returns `FUEL_REQUIRED` with
+  `enablingTool: 'refuel'` because `machine.fuelTankL === undefined`. A mulcher has no tank,
+  so that enabling hint is a dead end. Fix: resolve the working implement's power unit first
+  or report `IMPLEMENT_REQUIRES_TRACTOR` with `enablingTool: 'configure_machine'`.
+  Regression: positive — binding the mulcher alone returns a code whose enabling tool can
+  actually clear it; negative — binding the 75 hp tractor + mulcher succeeds.
+- No path was found that mints cash, duplicates a machine, half-applies a termination, or
+  strands a queued order on a failure (all guards return the pre-call state; retries are
+  idempotent via order/once keys).
 
-- **Dispatcher:** `src/farmbench/runner/dispatcher.ts#invokeToolCore` normalizes arg keys (`normalizeToolArgKeys`), validates (`validateToolArgs`), returns `VALIDATION_ERROR` with issues/ignored/unsupported args (lines 1361–1381), and calls `assertStateInvariants` + `assertNoCatalogReferences` on post-invoke state (lines 1618–1636); handler faults classify as `HARNESS_ERROR` while agent mistakes are `VALIDATION_ERROR` (internal envelope logic).
-- **Non-destructive:** every listed guard returns the original `state` object; `buy_machine` refuses a forged `machineId` (echoed in `ignoredArgs`) and `DUPLICATE_MACHINE`/`DUPLICATE_EQUIPMENT` prevent duplicate assets; idempotency keys (`hasLedgerOnceKey`, `withFieldHistoryOncePerCropYear`, `equipmentOrderMarker`) prevent double posting/half termination.
-- **Evidence class:** source-verified.
+## Outcome
 
-## Entity-specific checks
-
-- Each rejection is specific and non-destructive with a disclosed next enabling tool.
-- No path mints cash, duplicates the mulcher, half-applies a termination or strands a queued order (zone commits are idempotent; queued orders carry activation paths).
-- `assertStateInvariants` holds through failure and retry (post-invoke hook).
-
-## Findings
-
-- No stage-specific finding.
-
-Back to the [pack index](README.md).
+All requested guards fail closed with specific codes and enabling tools except the low
+mulcher-FUEL_REQUIRED hint. **Functional.**

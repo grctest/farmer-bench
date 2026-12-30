@@ -1,45 +1,73 @@
-# Stage 2 — Watermark read
+# 02 — Watermark read
 
-Question: trace `readWatermarks`; does it return the authoritative committed cursor?
+## Stage question
 
-## The code
+Does `readWatermarks` return the authoritative committed cursor?
 
-`src/farmbench/persistence/snapshot-storage.ts#readWatermarks` is a one-statement read:
+## Source trace
 
-```sql
-SELECT posting_watermark, event_watermark FROM run_meta WHERE run_id = ?
-```
+- `readWatermarks(db, runId)` — `src/farmbench/persistence/snapshot-storage.ts:114`.
+  Delegates to `readWatermarksOrNull(db, runId) ?? { postingCount: 0, eventCount: 0 }`.
+- `readWatermarksOrNull(db, runId)` — `snapshot-storage.ts:126`. Selects
+  `posting_watermark, event_watermark FROM run_meta WHERE run_id = ?`; returns
+  `null` when there is no `run_meta` row. Its doc comment says callers that display
+  a cursor must use this form, because zero is a real watermark whereas absence
+  means the store cannot publish a cursor.
+- `writeWatermarks(db, runId, postingCount, eventCount)` — `snapshot-storage.ts:146`.
+- `RunStore.readAppendWatermarks(runId)` — `src/farmbench/persistence/run-store.ts:629`
+  (declared at line 179) wraps `readWatermarksOrNull`.
 
-It returns `{ postingCount, eventCount }`, defaulting a missing row to `0/0`. The columns were added by `persistence/migrations.ts` v5 ("per-run watermarks make phase commits append only records newer than the last commit").
+### Live-caller chain
 
-## Live callers
-
-Exactly one, in the same file:
-
-```
-readWatermarks  ← persistLedgerAndEvents (snapshot-storage.ts, line ~151)
-persistLedgerAndEvents ← writeSnapshotImpl (line 68)
-writeSnapshotImpl ← run-store.ts#createRun / #writeSnapshot / #commitPhaseImpl
-```
-
-There is no other reference in `src/`, `scripts/` or tests except tests that read the columns directly. The project's own unused-export ratchet lists both `readWatermarks` and `writeWatermarks` in `scripts/unused-exports-baseline.json` (lines 196–197), i.e. the repository itself records them as exports with no external reference.
-
-## Is it the authoritative committed cursor?
-
-**No, and the docs overstate it.** It is authoritative only for the append optimisation: a value `N` means "the transaction that last wrote this run also appended state postings `[0, N)` and events `[0, M)`". Every read path uses a different cursor authority:
-
-| Consumer | Cursor authority |
+| Symbol | Callers in `src/` (production) |
 |---|---|
-| Replay frames | `state_snapshot.id` ordered ascending (`run-store.ts#readSnapshotStates`) |
-| Timeline | `day_log.id`, `events.rowid`, `transcript_entry.id` |
-| Session commit | in-memory `RunCheckpoint` from `checkpointRun` (`MAX(id)` per table) |
-| Dashboard integrity | `checkpointRun` → `saveCursor` |
-| Archive | whole SQLite file |
+| `readWatermarks` | `persistLedgerAndEvents` (`snapshot-storage.ts:168`) only |
+| `readWatermarksOrNull` | `readWatermarks` (`snapshot-storage.ts:118`) and `RunStore.readAppendWatermarks` (`run-store.ts:630`) |
+| `RunStore.readAppendWatermarks` | **none** — `rg` across `src/` finds only the declaration and the implementation; the sole other hit in the repo is a test/probe script |
+| `writeWatermarks` | `persistLedgerAndEvents` (`snapshot-storage.ts:240`) only |
 
-Nothing validates the watermark against the row tables, so it can be wrong in both directions: too high is self-healed by the "array shorter than watermark → rescan from zero" branch; negative or non-integer values are not validated at all and a negative count makes `Array.prototype.slice` start from the end of the array (see [F-08](../findings-and-fixes.md#f-08-low)). A missing `run_meta` row silently reads as zero rather than failing.
+So the documented cursor reader is read by exactly one production consumer: the
+incremental-append loop that decides where to start scanning. There is no
+verification, replay, API, CLI or tool consumer of the cursor.
 
-## Assessment
+`lat.md/persistence-formats.md#Snapshot storage module` names
+`readWatermarks`/`writeWatermarks` as the cursor authorities and does not mention
+`readWatermarksOrNull` (the not-zero-safe variant that was added to distinguish
+a missing metadata row from a real zero).
 
-`readWatermarks` works and has a live caller, but it is an internal write-side cache, not a committed-cursor authority an agent or verifier can consult. The two watermarks are not surfaced anywhere ([F-10](../findings-and-fixes.md#f-10-low)). No stage-2 defect blocks a season; the contract gap is the unvalidated value ([F-08](../findings-and-fixes.md#f-08-low)).
+## Runtime probe (`--seed 1`)
 
-Evidence: source-verified (`persistence/snapshot-storage.ts`, `persistence/run-store.ts`, `scripts/unused-exports-baseline.json`); committed-artifact (`lat.md/persistence-formats.md#Snapshot storage module`).
+- At run creation `readWatermarksOrNull` returned `{ postingCount: 1, eventCount: 0 }`
+  — matching the opening snapshot's single posting.
+- After each of the 16 probe commits (`end_phase`/`end_day` across 4 days) the
+  watermark read from `run_meta` equaled `state.ledger.postings.length` and the
+  number of rows in `ledger` (e.g. `40 / 40 / 40` at day 4).
+- Fixing/reading it via `store.readAppendWatermarks` worked in the probe, but the
+  method has no production caller.
+
+## What works
+
+- The stored cursor is correct and matches the committed state after every
+  phase-mode commit.
+- `readWatermarksOrNull` correctly distinguishes absent metadata from a real
+  zero; the migration-v5 gate (`readSchemaVersion(db) >= 5`) ensures legacy
+  stores are never misread.
+
+## What is broken or missing for an AI agent
+
+- **F1 (High):** the cursor has no authoritative reader. A published reader
+  (`RunStore.readAppendWatermarks`) is dead in production, so the "authoritative"
+  cursor is not consumed anywhere except the writer that produces it.
+- **F5 (Low):** `readWatermarks` collapses "no `run_meta` row" to a plausible
+  zero. A future tool using the documented helper could report `{0,0}` for a run
+  that has never been created, masquerading as "nothing committed". Production
+  code should use `readWatermarksOrNull`.
+
+## Fix
+
+- Wire `readAppendWatermarks` into the read surface (see
+  [01-orientation.md](01-orientation.md)).
+- Document `readWatermarksOrNull` in `lat.md/persistence-formats.md#Snapshot
+  storage module` and deprecate/guard `readWatermarks` so callers that display a
+  cursor cannot silently get zero.
+

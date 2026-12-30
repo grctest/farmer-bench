@@ -1,2 +1,2 @@
-v6:24957d06180e7f50553ed10266e3ada41bf99544
-{"path":"src/farmbench/engine/bees-winter-storage.ts","symbols":[{"name":"settleApiaryWinterAndStorage","kind":"function","startLine":15,"endLine":150,"signature":"function settleApiaryWinterAndStorage(input: {"}],"timings":{"readMs":14.841092000016943,"hashMs":0.060920000018086284,"cacheReadMs":9.985072000010405,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.0616409999784082}}
+v6:d12f231a8984a40eecf927e45c969f741e24b5d0
+{"path":"src/farmbench/engine/bees-winter-storage.ts","symbols":[{"name":"settleApiaryWinterAndStorage","kind":"function","startLine":16,"endLine":155,"signature":"function settleApiaryWinterAndStorage(input: {"}],"timings":{"readMs":1.966565000002447,"hashMs":0.06618900000466965,"cacheReadMs":2.291839000004984,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.8385429999980261}}

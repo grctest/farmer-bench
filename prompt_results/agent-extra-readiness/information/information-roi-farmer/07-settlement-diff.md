@@ -1,26 +1,62 @@
-# Stage 7 — Settlement diff
+# 07 — Settlement diff: cash, NAV and lot outcome (seed-1 A/B)
 
-**Question:** does that changed decision land in cash, NAV or a different lot, yielding measurable ROI rather than net cost?
+**Question.** Does the changed decision land in cash, NAV or a different lot, yielding measurable ROI rather than net cost?
 
-Docs: `lat.md/finance.md#Ledger`, `lat.md/scoring.md#NAV and outcomes`, `lat.md/information-programs.md#Sensors and subscriptions`, `lat.md/finance-night.md#Night finance internals#Settlement trust boundaries`.
+**Stage verdict: the decision lands in cash and NAV as a cost; the yield benefit cannot be measured in the short window, and the year-scale committed seed-1 artifact harvests no crop lot at all.**
 
-## What works — settlement path exists
+## Short-window A/B (seed 1, day 100 → day 124)
 
-- Irrigation depth from `schedule_irrigation` becomes an `irrigate_field` work order; the scheduler applies water (`src/farmbench/engine/scheduler/index.ts#runScheduler`) and crop growth/yield/quality settle at harvest, which reaches `crop_sales` cash through the market system. The chain is mechanical from `advice.advisedMm` to a priced effect.
-- Spray admissibility changes whether a `spray_field` order is created; harvest books that profile's cost and efficacy through `src/farmbench/engine/pests.ts#pestSettlementEconomics` (cited in `lat.md/precision-agronomy.md#Pest pressure`), so the decision changes quality/cash, not just a notice.
-- An advice-led `sell_spot` uses `adviceSalePriceMultiplier` to move the quote by at most `ADVICE_SALE_PRICE_CAP_BPS = 100` (1%), and the ledger memo records `signalRef`/`topic`/`value±errorBand` (`market-advice.ts#adviceSaleMemo`), so the cash delta is attributable.
-- NAV reads the same ledger: `src/farmbench/engine/scoring.ts#computeNav` and `#scoreFarmRun`; installed sensors are priced by `sensorResidualCents` at or below cost, so `buy_sensor` is NAV-neutral at purchase rather than minting value.
+From `probes/probe-11-short-window-ab-baseline.seed1.out` and `probes/probe-11-short-window-ab-paid.seed1.out` (`result` block):
 
-## What is broken / missing for an AI agent
+| Metric | Baseline | Paid | Delta (paid − baseline) |
+|---|---|---|---|
+| opening cash | 10,000,000 | 10,000,000 | 0 |
+| cash at day 124 | 8,652,867 | 8,478,148 | **−174,719** |
+| opening NAV | 22,191,700 | 22,191,700 | 0 |
+| NAV at day 124 | 20,927,051 | 20,666,245 | **−260,806** |
+| crop stage | `vegetative` | `vegetative` | — |
+| work orders | plant complete | plant complete + **spray complete** | +1 spray |
+| sensors / subscriptions / strip trials | 0 / 0 / 0 | 1 / 1 / 1 | +1 / +1 / +1 |
+| scouting history | null | 1 weed read with `treatment.treat: true` | +1 |
 
-- **The sign and size of ROI are not measured anywhere.** Purchase prices are large and immediate: sensors 12,000–65,000¢ (`info-sensors.ts#SENSOR_CATALOG`), subscriptions 18,000–60,000¢ (`info-subscriptions.ts#SUBSCRIPTION_CATALOG`), scouting 1,500¢ + 25¢/acre (`scouting.ts#SCOUTING_BASE_FEE_CENTS`), strip trials 5,000¢ + 40¢/acre/replicate (`strip-trials.ts`). The settlement effects are bounded (irrigation advice error ≤ `BASE_MOISTURE_ERROR_MM=12mm`, advice sale ≤1%, spray is an admissibility gate). Whether the paid arm beats the unpaid arm on cash/NAV after one 365-day season is an open empirical question.
-- `subscribe`/`scout_field_visit`/`run_strip_trial` expense the full price at purchase (`info-common.ts#payCash` → `professional_fees`), while the benefit accrues over the season; `buy_sensor` capitalizes at purchase and its residual is written down at expiry. An A/B that compares only terminal NAV without amortizing prepaid subscriptions compares unlike cash flows.
-- No runtime A/B was executed here, so no observed cash/NAV/lot delta is available. This is explicitly a static-source conclusion.
+- The paid arm's extra spend is visible: sensor 24,000 + subscription 42,000
+  + strip trial 8,200 + PPE 6,500 = 80,700¢, plus the consumed herbicide
+  (48 L at 1,661¢/L = 79,728¢) and fuel/operation cost. The cash delta
+  (−174,719¢) and NAV delta (−260,806¢) are consistent with that.
+- The **decision** is real (`WO-002 spray complete`) but is priced as a cost at
+  day 124; the yield/quality benefit only settles at harvest through
+  `pestSettlementEconomics` / `scoutingEfficacyFactor`, which is months away.
+- Both arms share the same crop stage and crop lot outcome in this window
+  (planting only), so there is no lot-choice difference.
 
-## How to fix
+## Year-scale evidence (committed seed-1 reference artifact)
 
-1. Instrument the counterfactual in stage 8 with `metric: 'nav'` and `metric: 'cash'` and publish the delta; only then assert "positive ROI".
-2. In the A/B report, disclose purchase timing (`professional_fees` vs `equipment`) and, if comparing like with like, amortize prepaid subscription cost over `durationDays` in the analysis layer (do not change settlement postings).
-3. When a probe is authorized, verify the `sell_spot` ledger memo carries the `signalRef` and that terminal NAV differs from baseline by more than the sum of purchase prices before claiming ROI.
+`docs/reference/scripted-year-baseline.json` is the repository's committed
+seed-1 `scripted_farm_year` result:
 
-No runtime probe was run; this stage is source-verified only.
+```
+seed 1: outcome completed, openingNavCents 35,110,638,
+        terminalNavCents 12,064,668, profitCents -23,045,970,
+        harvestedCropLots 0
+```
+
+The year-scale seed-1 baseline harvests **zero** crop lots — the scripted
+driver's own `currentField.cropStand?.stage === 'mature'` check never sees a
+stand because the default field is zoned (finding H1). This is consistent with
+the zoned-field bypass observed in `probe-10`, and means there is no settled
+crop lot on which a paid-information ROI could be measured for seed 1 without
+first fixing the field/zone stand lookup.
+
+## ROI reading
+
+- **Paid information as a pure cost (default zoned seaon):** on the default
+  field the scouting treatment is never produced, so the paid bundle changes no
+  decision; the short-window cash/NAV delta is pure cost.
+- **Paid information as a decision input (whole-field path):** the scouting
+  read does flip the spray gate from `ENABLING_TOOL_REQUIRED` to a completed
+  spray work order. Whether the eventual yield benefit exceeds the 74,200¢
+  scouting+subscription+trial cost (plus the 79,728¢ chemical) cannot be
+  settled inside the short window or the committed seed-1 reference (0 lots).
+- The **free `scout_field` walk** would satisfy the same gate on the
+  whole-field path at zero cash (`probe-07`), so the *paid* ROI is dominated
+  even when the decision chain works.

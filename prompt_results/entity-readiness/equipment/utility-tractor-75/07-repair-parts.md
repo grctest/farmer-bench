@@ -1,48 +1,43 @@
-# Stage 7: Repair and parts
+# 7. Repair and parts
 
-**Stage verdict: Fully functional** for the published repair mechanics (quote, downtime, parts delay, express, yard labour/skill gate, once-key settlement). The documented low-condition downtime band is not implemented (tracked as UT-M7 in stage 6). Evidence classes: **source-verified**; no **runtime-probed** claim.
+## Scope
 
-## Fixed configuration reasoned about
-
-Seed `ut75-audit-2026`; ruleset `realism_v1`; canonical opening (one `spare-parts` lot exists, so dealer repairs start with parts in stock); horizon 365 days / 1,460 ticks. No runtime probe.
+`repair_machine` quote via `repairQuoteCents` and `repairNetNavCents`; downtime = 2 or 4 days + parts delay (0 in stock / 5 at peak / 2 otherwise) −1 express −1 yard floored at 1; express 1.5×; yard at half cash + stocked spare-parts lot + skill ≥0.5 for 4 crew-hours; NAV debits the true cost once.
 
 ## Evidence matrix
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | `repair_machine` (46) and `repair_structure` (46.5) registered once; `manage_shop` separately. |
-| Reachable | PASS | No availability predicate; the opening fleet can be repaired. |
-| Executed | PASS | Handler builds one `machineRepairQuote`, posts once-keyed entries and stamps downtime. |
-| Effective | PASS | Condition gain, downtime, parts consumption, resume list all persist. |
-| Observable and recoverable | PASS | Quote breakdown, `REPAIR_ALREADY_PENDING`, `PARTS_UNAVAILABLE`, `INSUFFICIENT_SKILL`, `INSUFFICIENT_CASH`; status exposes `readyTick`, `repairTimeDays`, `partsStatus`, `repairResumeWorkOrderIds`. |
-| Settled and durable | PASS | `postOnceKeyedLedgerEntry` with a job/condition key; `completeReadyRepairs` resumes persisted ids once. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run. |
+| Requirement | Exact source symbol(s) | Evidence class | Result |
+|---|---|---|---|
+| Repair quote via `repairQuoteCents` | `machinery.ts#repairQuoteCents` (1090); `#dealerRepairQuoteCents` (1110) | source-verified | Pass |
+| NAV change via `repairNetNavCents` | `machinery.ts#repairNetNavCents` (1146); `#repairValueGainCents` (1130) | source-verified | Pass (nested `repairQuote.netNavCents` uses `totalCents`) |
+| Downtime = 2 or 4 + parts 0/5/2 −1 express −1 yard, floor 1 | `machinery.ts#repairDowntimeDays` (1059), `#repairPartsDelayDays` (1045), `#isPeakRepairSeason` (1054) | source-verified | Pass |
+| Express = 1.5× | `machinery.ts#REPAIR_EXPRESS_MULTIPLIER=1.5`, `repairQuoteCents` | source-verified | Pass |
+| Yard = half cash + spare parts lot | `tools/registry/machinery-repair.ts#repair_machine` (line 57): `labourCents = Math.round(quotedCents/2)`, parts drawn from `inventory` product `spare-parts`; `PARTS_UNAVAILABLE` if absent | source-verified | Pass |
+| Yard worker skill ≥0.5 for 4 h | `machinery-repair.ts` `found.skill < 0.5` → `INSUFFICIENT_SKILL`; `REPAIR_YARD_LABOUR_HOURS=4`; **owner-only path exempts skill** | source-verified | **Partial (F-UT75-06)** |
+| NAV debits true cost once | `postOnceKeyedLedgerEntry(repairs: totalCents, cash: labourCents, inventory: partsCents)` keyed by `repairLedgerOnceKey`; re-call returns `ALREADY_SETTLED` | source-verified | Pass |
+| Repair sets outOfService/readyTick | `repair_machine` sets `outOfService: true`, `readyTick: readyTickAfterDays(ticks, quote.days)`, `repairResumeWorkOrderIds` | source-verified | Pass |
+| Completed repairs resume paused orders | `machinery-system.ts#completeReadyRepairs` (1122) resumes `repairResumeWorkOrderIds` (operator-held only) | source-verified | Pass |
+| In-progress repair cannot be re-quoted | `REPAIR_ALREADY_PENDING` when `outOfService && readyTick > ticks` | source-verified | Pass |
 
-## Complete trace
+## End-to-end trace
 
-| Field | Detail |
+| Layer | Detail |
 |---|---|
-| Tool/action and exact schema | `repair_machine` (`repairToolEntries`, order 46, action `repair`, phase `M/A/E`) with a hand-written closed `Type.Object` schema: `machineId`, optional `conditionGain` (1..100, default 20), `vendor` (`dealer`/`yard`), `workerId`, `express`. `repair_structure` (order 46.5) is a separate structure path. |
-| Registration and availability predicate | `repairToolEntries` spread into `machineryToolEntries`; one registration; no `available()` predicate; phase `M/A/E`. |
-| Handler | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` (repair entry invoke). |
-| Engine mutation | `src/farmbench/engine/machinery.ts#machineRepairQuote` (one record: partsCents, labourCents, days, vendor, resume ids, gain applied, total), `#repairDowntimeDays`, `#repairPartsDelayDays`, `#repairQuoteCents`, `#dealerRepairQuoteCents`, `#repairValueGainCents`, `#repairNetNavCents`, `#repairMachine`, `#pausedWorkOrderIdsForMachine`, `#readyTickAfterDays`. |
-| Scheduler/Night caller | `src/farmbench/engine/machinery-system.ts#completeReadyRepairs` at the start of the machinery pass; `runScheduledMaintenance` for the routine-service variant; shop completion `src/farmbench/engine/shop.ts#completeRepairJob`. |
-| Persisted state and invariants | `machine.condition` (recomputed resale), `outOfService`, `readyTick`, `repairTimeDays`, `repairVendor`, `partsStatus`, `workshopJobId`, `repairResumeWorkOrderIds`, `expressRequested`; spare-parts inventory lot; ledger once key `repairLedgerOnceKey(machineId, job:condition:gain)`. |
-| Observation | `REPAIR_COMPLETED` notice; status fields above; tool data includes `chargedQuoteBasis: 'current_resale'`, `publishedQuoteBasis: 'full_condition'`, `netNavCents`, `valueGainCents`, `downtimeDays`, `labour`. |
-| Ledger/NAV settlement | `repairs` debit of `quote.totalCents` = parts + labour; `cash` credit of labour; `inventory` credit of parts (yard). NAV condition gain through `withRecomputedResale`. |
-| Exact source symbols | `src/farmbench/engine/machinery.ts#repairDowntimeDays`, `#repairPartsDelayDays`, `#isPeakRepairSeason`, `#repairQuoteCents`, `#dealerRepairQuoteCents`, `#repairValueGainCents`, `#repairNetNavCents`, `#machineRepairQuote`, `#pausedWorkOrderIdsForMachine`, `#readyTickAfterDays`; `src/farmbench/engine/ledger.ts#repairLedgerOnceKey`, `#postOnceKeyedLedgerEntry`; `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`. |
-| Evidence class | Source-verified. |
-
-## Entity-specific checks
-
-- **Downtime.** Base 2 days for `conditionGain <= 20`, else 4; plus parts delay (0 in stock, 5 peak season, 2 otherwise); minus 1 express; minus 1 yard; floored at 1. Peak season is days 110–150 and 270–310. The quote uses the actual applied gain (`min(100, condition + gain) − condition`), so a near-full machine gets a short job.
-- **Express.** `REPAIR_EXPRESS_MULTIPLIER` 1.5 on the cash quote.
-- **Yard.** Half the dealer cash quote as labour, plus a real spare-parts lot consumed at its per-unit book value; an employed worker must exist or be resolvable, with skill ≥ 0.5 and 4 crew hours accrued through `updateWorkerDay`. On owner-only farms, owner fatigue/worked hours are charged instead.
-- **Once-only NAV.** The settlement key includes workshop job id (tick), condition and applied gain; a retry in the same tick returns `ALREADY_SETTLED`; a retry after the first returns `REPAIR_ALREADY_PENDING` while `readyTick` is in the future. A second posting cannot occur.
-- **Resume list.** Every repair rewrites `repairResumeWorkOrderIds` (including empty), so a stale list cannot resume orders the new job did not pause; `completeReadyRepairs` resumes exactly those orders when the operator is still available and the field trafficable.
-- **Parts status.** `in_stock` for yard or stocked dealer parts; `ordered` otherwise; `express` when express without stock.
-- **Invariants.** Repair tool calls `assertStateInvariants` on the resulting state before returning.
+| Public tool/action & schema | `repair_machine` (order 46, M/A/E), hand-written schema: `machineId` (required), optional `conditionGain` (1..100, default 20), `vendor` (`dealer`/`yard`), `workerId`, `express`. `repair_structure` at 46.5 (not this stage). |
+| Registration / availability | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`, spread into `machineryToolEntries`; phase-admitted M/A/E. |
+| Handler | Checks machine, validates gain, `MACHINE_AT_FULL_CONDITION`, `REPAIR_ALREADY_PENDING`, vendor, worker resolution (`NO_OPERATOR`/`OPERATOR_EXHAUSTED`/`INSUFFICIENT_SKILL`), spare-parts draw (`PARTS_UNAVAILABLE`), computes `machineRepairQuote`, checks cash (`INSUFFICIENT_CASH`), checks `repairLedgerOnceKey` (`ALREADY_SETTLED`), posts the once-keyed ledger entry, applies `repairMachine` (condition write through `withRecomputedResale`), sets outage fields and worker hours. |
+| Engine mutation | `machine.condition`/`resaleValueCents`/`fullConditionValueCents`, `outOfService`, `readyTick`, `repairTimeDays`, `repairVendor`, `partsStatus`, `workshopJobId`, `repairResumeWorkOrderIds`, `expressRequested`; `state.inventory` parts quantity/value; `state.labour` worker pay/fatigue; `state.ledger`, `finance.cashCents`. |
+| Scheduler / Night caller | `completeReadyRepairs` at the start of `createMachinerySystem` completes ready repairs (condition write, clear `outOfService`, resume `repairResumeWorkOrderIds`), plus `completeRepairJob` for shop jobs; scheduler `machineCapabilityVerdict` refuses `MACHINE_OUT_OF_SERVICE`. |
+| Persisted state & invariants | As above; `assertStateInvariants` runs post-invoke in the dispatcher; `assertMachineSeams` bounds ids, `invariants-extra#assertConditions` bounds condition and service hours; money and inventory sweeps. |
+| Observation / alert | `get_machinery_status` exposes `outOfService`, `readyTick`, `repairTimeDays`, `repairVendor`, `partsStatus`, `repairResumeWorkOrderIds`; `SERVICE_DUE`/`MACHINE_GROUNDED` map to `repair_machine`; paused orders name `repair_machine`. |
+| Ledger / NAV settlement | `repairs` debit = parts + labour; `cash` credit = labour; `inventory` credit = parts; NAV change = restored resale − total cost. One once-keyed posting per (machine, job, condition, gain). |
+| Exact source symbol(s) | `engine/machinery.ts#repairDowntimeDays`, `#repairQuoteCents`, `#dealerRepairQuoteCents`, `#repairValueGainCents`, `#repairNetNavCents`, `#machineRepairQuote`, `#repairMachine`, `#readyTickAfterDays`, `#pausedWorkOrderIdsForMachine`; `tools/registry/machinery-repair.ts#repairToolEntries`; `engine/machinery-system.ts#completeReadyRepairs`. |
 
 ## Findings
 
-- UT-M7 (breakdown recovery / low-condition downtime) is recorded under stage 6 - see [findings-and-fixes.md](findings-and-fixes.md).
+- **F-UT75-06 (Low)** — owner-only yard repair bypasses the skill ≥0.5 requirement, and the top-level `netNavCents` for a yard repair is computed from the labour-only `costCents` rather than `quote.totalCents` (see [findings-and-fixes.md](findings-and-fixes.md)).
+- **F-UT75-07 (Low)** — same reconciliation seam: top-level `netNavCents`/`costCents` naming vs the `repairQuote` single authority.
+
+## Stage status
+
+**Partially functional** (source-verified): repair-as-time, express, parts, yard cost and once-keyed NAV debit are live; the yard owner skill exemption and top-level netNav reporting are inconsistent with the stated gate.

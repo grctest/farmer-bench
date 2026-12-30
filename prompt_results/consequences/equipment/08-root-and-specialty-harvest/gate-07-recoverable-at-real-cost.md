@@ -1,49 +1,41 @@
-# Gate 7 - Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-Scope: re-cut/re-lift, cure, cool, sort/cull, repair with parts, custom hire and
-replacement must be reachable, bounded, charged once, and must not restore full
-value for free.
+Evidence class: `source-verified`.
 
-## Recovery ledger
+## Recovery options with real cost and bounds
 
-| Recovery | Reachable? | Cost / bound | Once-only guard | Source symbol |
+| Recovery | Trigger / precondition | Cost | Bound / once-only | Source symbol |
 |---|---|---|---|---|
-| Repair machine | yes | dealer/yard quote from resale basis + express 1.5x; downtime 1-4+ days | `repairCompletionKey`, `applyIdempotentRepair` | `machinery.ts:1042/2553/2588`, `machinery-repair.ts:57` |
-| Shop parts + repair job | yes | catalog parts 800-5,500c with 1-5 day lead; 4 bay hours per job; 16 bay hours/day | `completeRepairJob` -> same `repairMachine` | `shop.ts:23/179/308/426`, `manage_shop` (`registry/shop.ts:27`) |
-| Scheduled maintenance | yes | condition-gain quote floored at NAV uplift | Night service posting | `machineMaintenanceCostCents` (`machinery.ts:253`), `machinery-system.ts:2680+` |
-| Custom hire cover | tool yes; quoted replacement window **no public caller** | contractor pool crew-days; 8,500c/day quote | booking record | `hire_contractor` (`registry/machinery/hire-contractor.ts:202`); `customHireWindowQuoteView` (`shop.ts:674`) has no tool |
-| Replacement machine | yes, with gates | full purchase price, tier certification, 35/42/7-day lead, planting/lifting window guards; used = 0 lead at ~52.5% | `duplicateEquipmentAcquisition` (`machinery.ts:593`) | `buy_machine` (`machinery.ts:831`) |
-| Protect clamp | yes | 1,200c once; storability +0.1 to 0.95 cap; sets `protected` | refuses an already-protected clamp | `protectClampPaid` (`storage.ts:281-376`), `protectClampLot` (`crop-quality.ts:2557`) |
-| Hold flowers (cool) | yes | cooler build 400,000c + 24 owner hours; Night energy 900c/day + handling 200c/day | capacity gate | `storage.ts:1758`, `infrastructure-assets.ts:370-380`, `postFlowerCoolerOperatingCost` (`market-system.ts:551`) |
-| Re-cut / re-lift | **no** | Harvest clears the stand (final cut) or resets it for the next cut window; there is no re-lift of a lifted crop | stand reset at `crop-completion.ts:1614-1643` | `applyHarvestCompletion`/`applyFlowerHarvestCompletion` |
-| Cure (potato) | **no process** | `curingDays` is only a stamp used to default clamp hold days | n/a | F-08-06, `storage.ts:2943-2945` |
-| Sort / cull roots | **no dedicated tool** | Grade settles at the outlet; refused lots exit through shared disposal | `refusedLotDisposal` once key | `market-sale-paths.ts:242`, `market-channels.ts:209` |
-| Cull / dispose flowers | yes | 25c/bunch disposal; cull channel pays -60% | once-keyed disposal | `disposeFlowerLot` (`flower-enterprise.ts:680`), `FLOWER_DISPOSAL_COST_CENTS_PER_BUNCH` (`:49`) |
-| Florist demand settlement | yes | market quote x grade; annual headroom | settlement key per day/crop | `settleFloristDemand` (`flower-enterprise.ts:470`) |
+| `repair_machine` (dealer) | machine down/condition low; not already pending; `conditionGain` | `dealerRepairQuoteCents` = resale-basis × gain%; +50 % express | once-key `repairLedgerOnceKey`; `REPAIR_ALREADY_PENDING`; downtime days ≥1 | `registry/machinery-repair.ts`; `machinery.ts:1090` |
+| `repair_machine` (yard) | stocked `spare-parts` lot + employed worker skill ≥0.5 + fatigue <90 | half cash quote + parts lot consumed + 4 crew hours | parts lot one unit per repair | `registry/machinery-repair.ts` |
+| `manage_shop` open/complete | on-hand part, 4 bay hours, `MAX_REPAIR_JOBS` | repair quote + part cost | `JOB_ALREADY_OPEN`; `NOT_READY` until ready day | `shop.ts:308,434` |
+| `order_parts` | known part; cash; ≤`MAX_PARTS_LINES` | `SHOP_PARTS[part].costCents` | lead days 1–? (see `SHOP_PARTS`); no duplicate line | `shop.ts:179` |
+| `clean_implement` | tillage/planter only today (**not** specialist; F-01) | 2,500 c + 1 crew hour | stamps `lastCleanoutDay`/`foulingPct:0` | `registry/machinery-logistics.ts:437` |
+| `lay_up_machine` | covered shed with free sq ft, not busy, not already laid up | 8,500 c | once per crop year; `ALREADY_LAID_UP`, `SHED_FULL`, `NO_COVERED_STORAGE` | `registry/machinery-logistics.ts:1529` |
+| `store_root_crop` / `build_root_storage` | root lot with storability record; capacity cwt; clamp hold 10–30 d | build cost if structure auto-created/paid; `protect_clamp` paid | capacity `CAPACITY_EXCEEDED`; `INVALID_CLAMP_HOLD_DAYS` | `storage.ts:3056`; `storage-logistics.ts:380` |
+| `manage_storage action=protect_clamp` | root lot in clamp | paid clamp protection | once per call | `storage.ts:2645` |
+| `manage_storage action=hold_flowers` | flower lot + serviceable cooler + headroom | cooler operating cost (energy 900c/day×load + handling 200c/day×load, once/day) | `COOLER_FULL`, `COOLING_REQUIRED` | `storage.ts` `holdFlowers`; `infrastructure-assets.ts:796` |
+| `build_structure` (flower_cooler) | no cooler/insufficient | 400,000 c capital + 24 owner hours; 2,400 bunches | duplicate id throws; resale basis capped at cost | `infrastructure-assets.ts:727`; `structures.ts:453` |
+| `manage_storage action=protect` / `repair_structure` | failed cooler/cellar | condition-gain capped 25 % per call on structure repair | `STRUCTURE_REPAIR_MAX_CONDITION_GAIN_PCT` | `registry/machinery-repair.ts` |
+| `disposeFlowerLot` / cull sale | unaccepted/cull flower lot | 25 c/bunch disposal to `losses`; or `flower_cull` at −60 % | removes bunches via `consumeInventoryQuantity` | `flower-enterprise.ts:700` |
+| `repair_structure` / `restore` | storm-damaged/cellar | paid | bounded by condition cap | `infrastructure-assets.ts` |
+| **Custom-hire replacement** | quoted in `shopAlerts`; `quoteCustomHireReplacement` / `customHireWindowAvailable` | 8,500 c/day + 900 c/ac, cover ≤14 d | **not bookable — no caller of `bookCustomHireReplacement`; no `custom_hire` completion** (F-04) | `shop.ts:609,761`; `work-orders.ts:1938` |
 
-## Anti-mint checks
+## Bounded, once-only and non-free assertions
 
-- `repairMachine` recomputes resale from the stable full-condition basis, so a
-  repair on a low-condition machine cannot compound NAV
-  (`machinery.ts:466-475`, `withRecomputedResale`).
-- `protectClampLot` cannot lower `storageLossPct`; the paid action is a bounded
-  improvement, not a reset (`crop-quality.ts:2550-2560`).
-- `settle_florist_demand` computes revenue from the persisted grade and market
-  quote, never from a caller price; the booked lot value is only a basis
-  (`flower-enterprise.ts:546-574`).
-- Cooler capacity is capped by the built structure; holding more does not mint
-  capacity (`infrastructure-assets.ts:506-548`).
+- Every paid mutation above posts through `postLedgerEntry` or `postOnceKeyedLedgerEntry` with `cash` mirrored via `accountBalanceCents`; re-running the same repair/clean/fire/spill returns `ALREADY_SETTLED` or checks `hasLedgerOnceKey`.
+- Repairs do not mint NAV: `repairValueGainCents` and `repairNetNavCents` compute the asset uplift on the same `realisticResaleValueCents` basis as `computeNav`; a full-condition repair of a low-condition unit costs at least the NAV gain (`machineMaintenanceCostCents` floors at NAV uplift).
+- `lay_up_machine` is a paid prep that only removes the nightly cold-soak loss; it does not restore condition.
+- `hold_flowers` and cooler operation charge real energy/handling; there is no free full-value restoration.
+- Re-cutting/re-lifting is a new harvest with real input/labour/lead cost; it cannot reclaim a prior cut's grade.
 
-## Findings
+## Gaps
 
-- **F-08-09 (Low):** the standalone custom-hire window view
-  (`customHireWindowQuoteView`, `customHireWindowCostCents`) is not exposed by
-  any registered tool. The cover quote itself is still visible on `manage_shop`
-  repair-job data and machinery shop alerts.
-- **F-08-06 (Low):** no cure process exists to price or complete.
+- **F-01:** specialist implement cleanout not reachable — soil/tuber residue or cutting-bar sanitation cannot be recovered at any cost.
+- **F-04:** booked replacement cover unreachable — a broken specialist in its only window can only be repaired or bought anew (35/42 d lead), not replaced in-window.
+- **F-05:** no bunching-wagon capacity to exceed, so no paid split/recovery.
+- Note: the prompt's N5 assumes a 35/42-day *parts* lead; the implemented parts lead is `repairPartsDelayDays` 0/2/5 days; 35/42 days is the *acquisition* lead (buy). The gate should treat repair downtime (≤5 d parts + 1–4 d) as distinct from replacement lead (35/42 d).
 
-## Gate verdict
+## Verdict
 
-**Partially passes.** Repair, shop, clamp protection, cooling, cull/disposal and
-demand settlement are real, priced and once-keyed. Re-lift and a potato cure
-process do not exist, and the custom-hire replacement quote is unreachable.
+**Partially functional** — the main recoveries (repair, parts, yard, lay-up, clamp, cooler, cull disposal) are reachable and charged once; custom-hire replacement and specialist cleanout are not reachable.

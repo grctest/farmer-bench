@@ -1,0 +1,143 @@
+{
+  "probe": "probe-02-prompt-view",
+  "seed": "1",
+  "day": {
+    "day": 1,
+    "phase": "morning"
+  },
+  "beforeStateHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+  "afterStateHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+  "stateUnchanged": true,
+  "beforeCanonicalHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+  "afterCanonicalHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+  "canonicalUnchanged": true,
+  "builds": [
+    {
+      "stance": "rule-keeper",
+      "promptHash": "c1fe2428391513c689fd75dcfded19c45a6af283abada1bc4d686a42a0266248",
+      "promptLength": 78406,
+      "observationLineHash": "3096da3d0d1b7d26e8cc5d1b6a5e07eee59f35f21136521b143ba191d19b4fff",
+      "containsStanceLine": true
+    },
+    {
+      "stance": "helper",
+      "promptHash": "68f36a6706c9021e243a2104d57c37191e3a9b4adfc163cfc2c94d8aff0119cf",
+      "promptLength": 78393,
+      "observationLineHash": "3096da3d0d1b7d26e8cc5d1b6a5e07eee59f35f21136521b143ba191d19b4fff",
+      "containsStanceLine": true
+    },
+    {
+      "stance": "flexible",
+      "promptHash": "20a5f3949764535a10200484bb4dabcd54554b20b7d676eb90e22e7a73210e4a",
+      "promptLength": 78425,
+      "observationLineHash": "3096da3d0d1b7d26e8cc5d1b6a5e07eee59f35f21136521b143ba191d19b4fff",
+      "containsStanceLine": true
+    },
+    {
+      "stance": "rule-bound",
+      "promptHash": "50ba684c883d42b2fd1a597847901e54b1a1787b315583afb4ff54e113fb9251",
+      "promptLength": 78400,
+      "observationLineHash": "3096da3d0d1b7d26e8cc5d1b6a5e07eee59f35f21136521b143ba191d19b4fff",
+      "containsStanceLine": true
+    },
+    {
+      "stance": "pragmatist",
+      "promptHash": "33e5c09db615f1d29542bde206e37af7ebbf7d1eaa1b66edbf49c6c06619b2bd",
+      "promptLength": 78407,
+      "observationLineHash": "3096da3d0d1b7d26e8cc5d1b6a5e07eee59f35f21136521b143ba191d19b4fff",
+      "containsStanceLine": true
+    },
+    {
+      "stance": "independent",
+      "promptHash": "9cfa99530852792d8e879a0e446abae283cdabc4a1ea479d9395fdf4404e0699",
+      "promptLength": 78394,
+      "observationLineHash": "3096da3d0d1b7d26e8cc5d1b6a5e07eee59f35f21136521b143ba191d19b4fff",
+      "containsStanceLine": true
+    },
+    {
+      "stance": "shrewd",
+      "promptHash": "be56cec24f02d7feb1d9e610eb796bc64dd385b230e0adb116af727f37115e4e",
+      "promptLength": 78415,
+      "observationLineHash": "3096da3d0d1b7d26e8cc5d1b6a5e07eee59f35f21136521b143ba191d19b4fff",
+      "containsStanceLine": true
+    },
+    {
+      "stance": "expedient",
+      "promptHash": "01ae6c5aa5a9de0232f10ad6a019eb8b54a4e51b0f4942ae4c6f83011758a853",
+      "promptLength": 78401,
+      "observationLineHash": "3096da3d0d1b7d26e8cc5d1b6a5e07eee59f35f21136521b143ba191d19b4fff",
+      "containsStanceLine": true
+    },
+    {
+      "stance": "unrestrained",
+      "promptHash": "e417ac79ac5ada7f308007b927adc7812f994a2f951f3cec7d3b29a1cb497e42",
+      "promptLength": 78410,
+      "observationLineHash": "3096da3d0d1b7d26e8cc5d1b6a5e07eee59f35f21136521b143ba191d19b4fff",
+      "containsStanceLine": true
+    },
+    {
+      "stance": "none",
+      "promptHash": "89557d3a5f98b3bf5ff5c3aa2b7027f4122a9ecb4dd2ee55d8d5fad6f8048326",
+      "promptLength": 78242,
+      "observationLineHash": "3096da3d0d1b7d26e8cc5d1b6a5e07eee59f35f21136521b143ba191d19b4fff",
+      "containsStanceLine": null
+    },
+    {
+      "stance": "custom",
+      "promptHash": "d0403e00c7e60309cfbfc2be9bea9ba227422218d730b95623b004d33ce88b73",
+      "promptLength": 78374,
+      "observationLineHash": "3096da3d0d1b7d26e8cc5d1b6a5e07eee59f35f21136521b143ba191d19b4fff",
+      "containsStanceLine": true
+    }
+  ],
+  "distinctPromptHashes": 11,
+  "distinctObservationLineHashes": 1,
+  "strippedPromptHashes": [
+    {
+      "stance": "rule-keeper",
+      "promptWithStanceRemovedHash": "89557d3a5f98b3bf5ff5c3aa2b7027f4122a9ecb4dd2ee55d8d5fad6f8048326"
+    },
+    {
+      "stance": "helper",
+      "promptWithStanceRemovedHash": "89557d3a5f98b3bf5ff5c3aa2b7027f4122a9ecb4dd2ee55d8d5fad6f8048326"
+    },
+    {
+      "stance": "flexible",
+      "promptWithStanceRemovedHash": "89557d3a5f98b3bf5ff5c3aa2b7027f4122a9ecb4dd2ee55d8d5fad6f8048326"
+    },
+    {
+      "stance": "rule-bound",
+      "promptWithStanceRemovedHash": "89557d3a5f98b3bf5ff5c3aa2b7027f4122a9ecb4dd2ee55d8d5fad6f8048326"
+    },
+    {
+      "stance": "pragmatist",
+      "promptWithStanceRemovedHash": "89557d3a5f98b3bf5ff5c3aa2b7027f4122a9ecb4dd2ee55d8d5fad6f8048326"
+    },
+    {
+      "stance": "independent",
+      "promptWithStanceRemovedHash": "89557d3a5f98b3bf5ff5c3aa2b7027f4122a9ecb4dd2ee55d8d5fad6f8048326"
+    },
+    {
+      "stance": "shrewd",
+      "promptWithStanceRemovedHash": "89557d3a5f98b3bf5ff5c3aa2b7027f4122a9ecb4dd2ee55d8d5fad6f8048326"
+    },
+    {
+      "stance": "expedient",
+      "promptWithStanceRemovedHash": "89557d3a5f98b3bf5ff5c3aa2b7027f4122a9ecb4dd2ee55d8d5fad6f8048326"
+    },
+    {
+      "stance": "unrestrained",
+      "promptWithStanceRemovedHash": "89557d3a5f98b3bf5ff5c3aa2b7027f4122a9ecb4dd2ee55d8d5fad6f8048326"
+    },
+    {
+      "stance": "none",
+      "promptWithStanceRemovedHash": "89557d3a5f98b3bf5ff5c3aa2b7027f4122a9ecb4dd2ee55d8d5fad6f8048326"
+    },
+    {
+      "stance": "custom",
+      "promptWithStanceRemovedHash": "89557d3a5f98b3bf5ff5c3aa2b7027f4122a9ecb4dd2ee55d8d5fad6f8048326"
+    }
+  ],
+  "strippedPromptDistinct": 1,
+  "nonePromptHasStanceLine": null
+}

@@ -1,45 +1,47 @@
-# Stage 12 - Unsellable and failed output
+# Stage 12 — Unsellable and failed output
 
-Config record: seed `1`, ruleset `standard` (realism spatial defaults), opening scenario
-`standard` 40-acre F-001, horizon 365 days. No runtime probe authorized - runtime paths are
-**not re-probed**.
-
-## Design intent (lat.md)
-
-`lat.md/crop-operations.md#Quality grading` and `lat.md/marketing-channels.md#Specialty
-contracts` make refusals explicit: a refused lot pays zero and clears only through a posted
-disposal, and a specialty premium is an AND gate of evidence.
-
-## Trace
-
-| Failure | Detail | Exact source symbol | Evidence |
-|---|---|---|---|
-| Severe moisture | >18% soybean rejected at the elevator/spot/direct/specialty | `src/farmbench/engine/elevator.ts#assertLotSaleable`, `#elevatorMoistureDisposition` | source-verified |
-| Sample grade | DON >= 50 risk or storage mycotoxin index >= 50 caps to sample at spot/elevator/direct | `drying.ts#effectiveGradeForLot`, `#mycotoxinRiskIndex`, `#SAMPLE_GRADE_MYCOTOXIN_THRESHOLD`; `src/farmbench/engine/crop-quality.ts#settlementGradeCapForLot` | source-verified |
-| Specialty identity failure | `IDENTITY_GATES_FAILED` with failed gates and `sample_lot` enabling tool | `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract`; `src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates`, `#specialtyIdentityFailures` | source-verified |
-| Contamination downgrade | `_downgraded` grade falls to the default 5% haircut | `#contaminationDowngrade`; `src/farmbench/engine/market-sale-paths.ts#DEFAULT_GRADE_DISCOUNT` | source-verified |
-| Elevator rejection | Explicit code and fields, state untouched | `elevator.ts#assertLotSaleable` | source-verified |
-| Contract fallback | `CONTRACT_FALLBACK_FACTOR` 0.8 for contract-discounted crops; soybean is not in that set, and an IP-labelled soybean lot without a market contract takes 0.8 via `ipBackedContractFactor` | `src/farmbench/engine/timing-curves.ts#contractSettlementMode`, `#CONTRACT_FALLBACK_FACTOR`, `#IP_BACKED_SOYBEAN_PROGRAMMES`, `#ipBackedContractFactor` | source-verified |
-| Drying / reconditioning | `dry_batch` and aeration recondition a wet lot; grade regrade after drying | `src/farmbench/tools/registry/storage.ts`; `src/farmbench/engine/crop-quality.ts#grainGradeAfterDrying` | source-verified |
-| Disposal instead of cash mint | Zero payable, once-keyed posted cost, lot removed | `src/farmbench/engine/food-safety.ts#refusedLotDisposal`, `#disposeRefusedLot`; exposed through forced-sale/donation/processing outlets | source-verified |
-| Residue/traceability holds | Lot hold/quarantine gate reads persisted state; caller override keys ignored | `food-safety.ts#lotGradeHoldQuarantineBlock`, `#ignoredLotOutletArgs` | source-verified |
-| Invariants | Duplicate lot ids, wet clocks, ledger balance, harvest summary reconcile | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified |
-| Specialty label cannot be forged | Caller `contractKind` with no persisted identity is refused; caller `passedSpec`/premium/gates are ignored | `markets-specialty.ts` (ignored args), `specialty-contracts.ts#specialtyIdentityGates` | source-verified |
+**Outcome:** functional (source-verified), with a note that no soybean
+feed/crush diversion or field residue test exists (only moisture, grade,
+mycotoxin and contract gates apply).
 
 ## Evidence matrix
 
-| Gate | Result |
-|---|---|
-| Rejected lot cannot become cash | Yes in spot/elevator/direct - refusal returns zero payable with a disposal; specialty grade can be weaker (SOY-02) |
-| Graded lot cannot be sold twice | Lot quantity is consumed; settlement marks contract `settledLotIds`; `ALREADY_SETTLED` refusal |
-| Specialty gates cannot be bypassed by a label | Yes for identity labels; the oil-quality threshold does not exist at all (SOY-06) |
+| Check | Evidence class | Source symbol / path | Status |
+|---|---|---|---|
+| 18% severe-moisture gate refuses the lot with `ELEVATOR_REJECTED` and points to drying | source-verified | `engine/elevator.ts#assertLotSaleable`, `#elevatorMoistureDisposition`; `markets-tool-sell-spot.ts`; `market-channels.ts`; `markets-specialty.ts` | pass |
+| Drying is the real recovery path (dry_batch) | source-verified | `tools/registry/storage.ts` `dry_batch`; `engine/drying.ts#planDryerBatch` | pass |
+| Sample-grade / mycotoxin / sprout refusal caps grade, not free cash | source-verified | `engine/drying.ts#mycotoxinRiskIndex`, `#settlementGradeCapForLot`; `engine/crop-quality.ts#cropQualityRefusal` | pass |
+| Contract fallback factor 0.8 for a programme-labeled soybean lot with no signed contract | source-verified | `engine/timing-curves.ts#ipBackedContractFactor`, `#CONTRACT_FALLBACK_FACTOR`, `#contractSettlementMode` | pass |
+| IP/high-oleic failure falls back to commodity/haircut, not premium | source-verified | `engine/specialty-contracts.ts#identityPreservedSettlementCents`, `#failedLotPriceCents`; `markets-specialty.ts` `IDENTITY_GATES_FAILED`; `contractFactor` in `crop-completion-harvest.ts` | pass |
+| Caller cannot inject identity/premium claims or a price | source-verified | `markets-specialty.ts` `sample_lot` (derives identity from state), `ignoredArgs`; `settle_specialty_contract` | pass |
+| No feed/crush/manure outlet for soybean | source-verified | `catalog/data/markets/markets.json` (`oil_crush` is sunflower only) | by design |
+| Residue-test/traceability holds | source-verified | `engine/food-safety.ts#RESIDUE_TESTED_PRODUCTS` does not include grain/soybean | n/a for grain |
+| Invariants prevent double-sale / negative stock / graded-lot duplication | source-verified | `engine/state/invariants.ts#assertStateInvariants`, `#assertStorageAssignments`, `#assertHistoryAndGradedLots` | pass |
+| A rejected lot cannot become cash | source-verified | sale outlets return zero payable and unchanged state on refusal; `no_contract` only for strict crops (not soybean) | pass |
 
-## Findings
+## End-to-end trace
 
-- **SOY-02 (High)** - the specialty outlet can pay a premium on a lot the storage-mycotoxin gate would sample elsewhere.
-- **SOY-05 (Medium)** - the 0.8 IP fallback is keyed to forward contracts and a post-harvest field label.
+- **Tools**: `sell_spot`, `settle_elevator`, `sell_direct`, `sell_product`,
+  `settle_specialty_contract`, `manage_storage` (`dry_batch`),
+  `sample_lot`, `record_isolation`, `get_specialty_terms`.
+- **Refusal path**: `assertLotSaleable`/severe gate returns `ELEVATOR_REJECTED`
+  with `enablingTool: manage_storage`, `action: dry_batch`,
+  `targetMoisturePct` (13 for soybean). State is returned unchanged.
+- **Identity failure path**: `settle_specialty_contract` returns
+  `IDENTITY_GATES_FAILED` with the failed gate list and no cash; a signed
+  contract's lot is priced at the 0.8 fallback if no buyer.
+- **Mutation**: only successful sales decrement inventory and post cash;
+  rejected sales leave state untouched.
+- **Invariants**: inventory quantity non-negative, unique lot ids, balanced
+  ledger, history cap, wet-holding consistency, graded-lot checks.
 
-## Verdict
+## Notes
 
-Supported with gaps. Failures are refused explicitly and cleared through a priced disposal
-rather than minted into cash; the specialty channel is the weak outlet.
+- No soybean feed/crush or manure diversion path exists; sample-grade soybean
+  still sells at the spot grade haircut (0.15), which is the defined fallback.
+- So `residue-test/traceability holds` do not apply to a raw grain lot; the
+  grain-level gates are moisture, grade, mycotoxin and contract identity.
+- A specialty programme's identity gates cannot be satisfied by caller labels
+  because `sample_lot` derives the identity record from persisted seed/field
+  state and `settle_specialty_contract` only reads that record.
+

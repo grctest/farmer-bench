@@ -1,75 +1,39 @@
 # Stage 6 — Crop loss and quality
 
-Verdict: **partially functional** (one Medium wiring gap, DBS-03).
+**Stage verdict: Partially functional.** Pressure becomes a persisted grade/value loss that every sale outlet reads, but the loss can exceed the profile's published maximum (SCL-05) and a rained-off or cut-rate spray still earns full protectant value (SCL-02).
+Evidence: source-verified plus source-derived arithmetic.
 
-Persona: seed `1`, `realism_v1`, canonical opening, 365-day horizon. All evidence
-`source-verified`; loss arithmetic is source-derived, not runtime-probed.
+## Settlement mechanics
 
-## Gate matrix
+`sclerotiniaHarvestSettlement` (`src/farmbench/engine/crop-completion-harvest.ts:297-362`) for `dry_bean` and `sunflower`:
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | pass | `sclerotiniaHarvestSettlement`, `diseaseSeverityYieldFactor`, `sclerotiniaTimingGrade`, `harvestToInventory` exported |
-| Reachable | pass | harvest completion calls the settlement for both hosts |
-| Executed | pass | grade and `valueCentsPerUnit` are stamped on the persisted lot |
-| Effective | **partial** | severity/efficacy loss reaches value; the missed-window timing *value* factor is computed and discarded (DBS-03); grade still downgrades |
-| Observable / recoverable | pass | `diseasePressure`/`sprayedProtectant` in harvest report; grade on lot |
-| Settled / durable | pass | lot sale settles at persisted grade/value at every outlet |
-| Repeatable / economical | pass (static) | deterministic from state; economics not runtime-probed |
+1. `sprayedProtectant` is true when any completed fungicide spray falls in `[flowering - 7, flowering + 10]` (`CROP_SPRAY_WINDOWS.dry_bean`, `pests.ts:1365-1376`) — `completedHarvestSprays` (`crop-completion-harvest.ts:176-205`) restricts to completed sprays between planting and harvest and only stores `{ productId, growthStageAtApplication, completedOrdinal }`.
+2. `diseasePressure = sclerotiniaDiseasePressure({ infectionPressure, leafWetnessHours })`.
+3. `untreatedFactor = diseaseSeverityYieldFactor(diseasePressure, 0.25)` = `1 - pressure * 0.25` (`yield.ts:464-475`).
+4. `diseaseFactor = sprayed ? 1 - (1 - untreatedFactor) * 0.6 : untreatedFactor`.
+5. `diseaseGrade = 'US No. 2'` when `diseaseFactor < 0.92`; then `sclerotiniaTimingGrade` (`crop-quality.ts:2276-2294`) can raise the grade to `sample` and lower the value factor:
+   - sprayed: `valueFactor = clamp(1 - 0.1 * pressure, 0.9, 1)`, `US No. 2` only above 0.6
+   - unsprayed `pressure >= 0.55`: `valueFactor = 0.6`, grade `sample`
+   - unsprayed `pressure >= 0.3`: `valueFactor = 0.85`, grade `US No. 2`
+   - otherwise 1
+6. the returned factor is `min(diseaseFactor, timing.valueFactor)`.
+
+The factor is folded into `settledValueFactor` (`crop-completion-harvest.ts:1445-1457`) — a reduction in value per unit, not in harvested quantity — and recorded on the lot. `combinedGrade` (`crop-completion-harvest.ts:1369-1374`) folds in `diseaseGrade`. Because every sale outlet resolves the same lot (`market-sale-paths.ts:814-830` prefers the lot's explicit `valueCentsPerUnit` / `settledValueFactor`), the loss is settled at every outlet rather than only in a report.
+
+## Two inconsistencies
+
+- **SCL-05 (Medium).** The profile publishes `maxYieldLossPct = 0.25` and `economicThresholdPressure` is computed from it, but for an unsprayed stand at pressure >= 0.55 the timing grade lowers value by 40% (factor 0.6), and at pressure 0.3–0.55 by 15%. The 40% haircut exceeds the 25% cap and makes treatment look more valuable than the threshold mathematics assume.
+- **SCL-02 (High).** `HarvestSprayRecord` carries no rate, `washoffFactor`, tank-mix conflict or `sprayEfficacyMultiplier`. `sclerotiniaHarvestSettlement` therefore gives the full 0.6 protectant efficacy to any in-window fungicide even when the application was cut to a minimal rate (which `subLabelRateOutcome` flags as under-dosed for resistance only) or rained off within the label rainfast window (`crop-operations.ts` computes the washoff factor but only routes it into weed seedbank and resistance).
+
+Illustrative arithmetic (source-derived, not a probe): pressure 0.55, unsprayed -> `diseaseFactor = min(1 - 0.1375, 0.6) = 0.6`; on a 70,000¢ acre this is a 28,000¢ value loss against the 10,500¢ the profile loss cap implies.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class |
-|---|---|---|
-| Untreated loss = `1 − pressure × 0.25` | `yield.ts#diseaseSeverityYieldFactor` lines 457–468; `sclerotiniaHarvestSettlement` lines 333–336 | source-verified |
-| Fungicide inside window removes 0.6 of remaining loss | `sclerotiniaHarvestSettlement` line 337–339 (`1 − (1−untreated)×(1−efficacy)`), efficacy from profile | source-verified |
-| Severe outbreak downgrades grade | `sclerotiniaHarvestSettlement` lines 340–350 → `sclerotiniaTimingGrade` (`crop-quality.ts` lines 2092–2110): `sample` ≥0.55, `US No. 2` ≥0.30 unsprayed | source-verified |
-| Grade reaches the persisted lot | `combinedGrade` (`crop-completion-harvest.ts` lines 1302–1306) → `worstGrade([...])` (lines 1448–1464) | source-verified |
-| Value reaches the persisted lot | `settledValueFactor` includes `diseaseFactor` (lines 1367–1379); `valueCentsPerUnit = base_price × settledValueFactor − dockage` (lines 1465–1469) | source-verified |
-| Every sale outlet uses persisted grade/value | `market-sale-paths.ts#settledLotPriceCents`; `GRADE_DISCOUNTS` (`grade-discounts.ts` — `US No. 2` 0.02, `sample` 0.15) | source-verified |
-| **Timing valueFactor discarded** | `sclerotiniaHarvestSettlement` lines 341–351 calls `sclerotiniaTimingGrade`, uses only `.grade`; `timing.valueFactor` never applied. Second consumer `crop-quality.ts#harvestQualityOverlay` lines 1160–1174 reads `sclerotiniaPressure`/`sprayedProtectant`, but `applyHarvestCompletion` calls it at line 886 **without** those two inputs | source-verified |
-| Daily infection pressure compounds into yield | `agronomy.ts` lines 1743–1755 (`diseaseFactor` arg `1+0.5×infectionPressure`) and 2033 (`pestQuality: pestQ`) → `advanceFieldCrop` cumulative product | source-verified |
-
-## Source-derived loss illustration (`source-verified`, not a runtime result)
-
-For dry_bean at full untreated pressure (1.0) with no protectant:
-`diseaseFactor = 1 − 1×0.25 = 0.75`; `sclerotiniaTimingGrade` returns
-`valueFactor = 0.60`, grade `sample`. The current lot's **book** value uses only
-the 0.75 severity factor. At sale, `market-sale-paths.ts#settledLotPriceCents`
-pays the **lower** of that book value and the grade-adjusted market quote; with
-`sample` discounted 15% (≈0.85 of base), the lower is the 0.75 book value, so the
-grade discount does not even stack on top. Payable is therefore ≈0.75 of base,
-**not** the 0.60 timing value factor. With a compliant protectant inside the
-window, `diseaseFactor = 1 − 0.25×0.4 = 0.90` and grade is `null` at pressure ≤0.6,
-so the intended 0.60-vs-0.90 gap collapses to 0.75-vs-0.90. Sunflower behaves
-identically because the same branch and profile are used. This is DBS-03.
-
-## Complete trace
-
-- **Public tool / action & schema:** `harvest_field` (and zoned variants) in
-  `field-work.ts#fieldWorkToolEntries` / `registry-work-order-harvest.ts`.
-- **Registration & availability:** single harvest registration; available M/A/E.
-- **Handler:** `crop-completion-harvest.ts#applyHarvestCompletion` lines 1090–1236
-  and lot assembly lines 1407–1574.
-- **Engine mutation:** `harvestToInventory` mints the single lot with persisted
-  grade/value; `upsertHarvestSummary` writes the once-per-crop-year row.
-- **Scheduler / Night caller:** scheduler completion gate; `tick.ts` canonical order
-  puts harvest settlement before finance/scoring/observation.
-- **Persisted state / invariants:** lot `grade`, `valueCentsPerUnit`,
-  `harvestReport.diseasePressure`; `assertHarvestSummaryState` from
-  `assertStateInvariants` validates the row.
-- **Observation / alert:** harvest report block, `crop:head_rot` alert, field status.
-- **Ledger / NAV:** sale posts through `settledLotPriceCents` (lower of booked value
-  and quote), grade discount from `GRADE_DISCOUNTS`; NAV inventory/ growing-crop
-  buckets use the persisted value.
-- **Exact symbols:** `engine/crop-completion-harvest.ts#sclerotiniaHarvestSettlement`,
-  `#applyHarvestCompletion`; `engine/crop-quality.ts#sclerotiniaTimingGrade`,
-  `#harvestQualityOverlay`; `engine/yield.ts#diseaseSeverityYieldFactor`;
-  `engine/market-sale-paths.ts#settledLotPriceCents`.
-
-## Findings referenced
-
-- **DBS-03 (Medium)** — exact fix and regression scenarios in `findings-and-fixes.md`.
-- **Resolved since prior audit:** `pestSettledValueFactor` applies the host loss
-  factor for non-disease guilds; for this disease the loss is carried by
-  `diseaseFactor` instead, so the lot is not loss-free.
+| Gate | Claim | Source symbol | Class | Result |
+|---|---|---|---|---|
+| Effective | infection pressure lowers harvest value | `crop-completion-harvest.ts:1283-1294`, `1445-1457` | source-verified | pass |
+| Effective | grade drops to US No. 2 / sample | `crop-completion-harvest.ts:347-355`, `crop-quality.ts:2276` | source-verified | pass |
+| Effective | loss reaches the sale price | `market-sale-paths.ts:814-830` | source-verified | pass |
+| Bounded | loss <= 25% published maximum | `crop-quality.ts:2287-2289` | source-verified | **fail (SCL-05)** |
+| Effective | protectant efficacy reflects application quality | `completedHarvestSprays` fields | source-verified | **fail (SCL-02)** |
+| Observable | loss explained at harvest | `observe-views.ts:4528-4562` | source-verified | **fail (SCL-07)** |

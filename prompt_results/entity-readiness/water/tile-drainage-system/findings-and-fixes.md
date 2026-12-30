@@ -1,63 +1,208 @@
 # Findings and fixes — tile drainage system
 
-Re-derived from current source on 2026-12-18; prior finding IDs retained as historical leads only. All findings below are **source-verified**; no runtime probe was performed. Severity counts: **High 1, Medium 3, Low 2**.
+Re-derived from current source on 2026-12-29 for
+`prompts/plan-prompt/water-06-tile-drainage-system.md`. Evidence class:
+`source-verified` for every finding below. No runtime probe was performed.
 
-## TD-01 — High (core economic state missing) — installed tile capital absent from NAV
+Prior-audit IDs are cited only for traceability. See the end of this file for
+which previously open items are resolved in current source.
 
-- **Where:** `src/farmbench/tools/registry/field-work.ts#install_tile:1461-1473` posts a `structures` debit / `cash` credit for `tileInstallationCostCents` (95,000¢/acre); `src/farmbench/engine/scoring.ts#computeDetailedNav:790-796` builds `structures` only from `state.structures[]`, `infrastructureAssetNavValueCents` and `manureFacilityNavValueCents`. `grep` for `drainage|tile|waterway` in `scoring.ts` returns no matches.
-- **Why:** a durable, condition-bearing improvement is expensed to a ledger account that NAV never reads, so buying tile permanently lowers measured net worth and a blowout cannot write it down; materially misleading economic state.
-- **Exact fix:** add a tile bucket to `NavBreakdown`/`NAV_BUCKET_PRODUCERS` and a producer in `src/farmbench/engine/scoring-nav-helpers.ts` (or `scoring.ts`) that values each installed `field.drainage` from `tileInstallCostCentsPerAcre × field.acres × tileCondition` (with the condition floor and a single forced-liquidation haircut), include it in `computeDetailedNav`'s asset sums and `reconcileNavBreakdown`, and mirror the same value in `NAV_BUCKET_BASES`/`navBasisLabels`; alternatively create a `state.structures` record at install so the existing structures bucket prices it. Do **not** double count (keep it out of the audit-only fields).
-- **Positive regression (source + seeded run):** install tile — cash falls by exactly 95,000¢/acre and NAV stays flat (cash −X, tile asset +X); `get_nav_breakdown` publishes a nonzero tile bucket whose value tracks `tileCondition`.
-- **Negative regression:** a seeded blowout reduces the tile bucket (not cash a second time), and `repair_tile` restores it while posting only the 8% bill; a second `install_tile` cannot add a second bucket.
+## F-01 — Caller-selectable tile design at a fixed price (High)
 
-## TD-02 — Medium (materially misleading alert) — winterisation alert on dryland fields
+- **Where**: `src/farmbench/tools/registry/field-work.ts:1503-1589`
+  (`install_tile`), `src/farmbench/engine/tile-drainage.ts:210-222`
+  (`tileInstallationCostCents`).
+- **What**: the handler accepts and validates `spacingM` (5..60), `depthM`
+  (0.3..3) and `drainageCoefficientMmPerDay` (1..50) and passes the resulting
+  `TileSystem` to `installTile` and `tileInstallationCostCents`. The cost is
+  always `round(acres × system.installCostCentsPerAcre)` with
+  `installCostCentsPerAcre` fixed at 95,000; no other term (blowout probability,
+  maintenance, repair) reads the design. A rational agent therefore picks
+  `drainageCoefficientMmPerDay: 50` at the same price as the published 12,
+  obtaining up to 4.17× the effective drainage (and the yield/trafficability
+  relief that depends on it) for identical money.
+- **Fix**: price the design — e.g. scale `tileInstallationCostCents` with
+  `drainageCoefficientMmPerDay` (and spacing/depth) from published rate
+  coefficients, and include the resulting cost in `get_field_status` preview —
+  or restrict the public override to `DEFAULT_TILE_SYSTEM` and reject other
+  values. Add the chosen design to the install ledger memo.
+- **Positive regression**: installing with `drainageCoefficientMmPerDay: 50`
+  costs strictly more than installing the 12 mm/day default; installing the
+  default still costs exactly `acres × 95,000`.
+- **Negative regression**: passing `spacingM: 4` (below band) returns
+  `VALIDATION_ERROR` and posts nothing; passing a board price argument cannot
+  change `installCostCentsPerAcre`.
 
-- **Where:** `src/farmbench/engine/observe-alerts.ts:1275-1293` — inside the per-field alert loop, `winterisationStatus(...)` is computed for every field and `if (winter.overdue)` pushes a `high` `winterisation:${field.id}` alert with `enablingTool: 'winterise_irrigation'`, with no `hasIrrigationSystem(...)` guard.
-- **Why:** after day 280 every dryland field is flagged as having un-winterised irrigation and pointed at an action that returns `NO_IRRIGATION_SYSTEM` (`water-operations.ts:261-269`); persistent false high-severity friction.
-- **Exact fix:** wrap the `winterisationStatus` block in `hasIrrigationSystem({ fieldId: field.id, ...(state.water === undefined ? {} : { water: state.water }), ...(field.pivotUniformityPct === undefined ? {} : { pivotUniformityPct: field.pivotUniformityPct }) })`, reusing the same predicate already imported at `observe-alerts.ts:268` and used at `:1361`.
-- **Positive regression:** an irrigated field past day 280 with no current-year winterisation stamp still produces the alert naming `winterise_irrigation`.
-- **Negative regression:** a dryland (no pivot, no farmstead well) field past day 280 produces no `winterisation:<id>` alert; a field winterised this year produces none.
+## F-02 — Annual tile condition decay is cancelled by the day-1 upkeep credit (Medium)
 
-## TD-03 — Low (hidden/lifecycle state) — inspection stamps have no reader or inspection action
+- **Where**: `src/farmbench/engine/automation.ts:357-398`
+  (`advanceDrainageNight`), `src/farmbench/engine/tile-drainage.ts:752-771`
+  (`decayTileCondition`), `tile-drainage.ts:941-943`.
+- **What**: on day 1 `drainageNightEffects` is called with `years: 1`, so
+  `decayed.tileCondition = max(0.35, condition − 0.015)`. The same function then
+  computes `upkeep(condition) = min(1, condition + TILE_CONDITION_DECAY_PER_YEAR)`
+  and writes that back. The net change is exactly zero (or a 0.015 rise if the
+  floor clamped), so `tileCondition` never falls below its install value; the
+  documented 0.35 floor is unreachable and an aged grid drains exactly as well
+  as a new one. Only `applyTileBlowout` (×0.6, repaired to ≥0.9) changes
+  condition.
+- **Fix**: keep the annual maintenance charge but do not credit the same decay
+  back (or make the upkeep conditional on an explicit paid inspection / chosen
+  maintenance action). If maintenance is meant to fully offset wear, remove the
+  decay call and the floor claim rather than keeping a no-op.
+- **Positive regression**: after three crop years of Night passes a tiled,
+  unblown field's `tileCondition` is strictly below its install-year value and
+  `effectiveDrainageCoefficientMmPerDay` falls with it.
+- **Negative regression**: condition never exceeds 1 and never falls below 0.35;
+  an uninstalled field's condition is untouched.
 
-- **Where:** `src/farmbench/engine/tile-drainage.ts#FieldDrainage:64-66` declares `lastTileInspectionDay`/`lastTileInspectionYear`; the only writer found is `src/farmbench/engine/crop-interventions.ts#applyTileRepairCompletion:215-216` (on a completed `repair_tile` work order). No observation, status tool, alert, or standalone `inspect_tile` action reads them (grep over `src/farmbench` finds no other uses).
-- **Why:** an inspection/repair date is persisted but never surfaces, so a player cannot see when the grid was last checked except by remembering a blowout; repair via the direct `repair_tile` handler (`infrastructure.ts:1050-1138`) does not stamp it at all.
-- **Exact fix:** add `lastTileInspectionDay`/`lastTileInspectionYear` to the `get_drainage_status` row in `infrastructure.ts#get_drainage_status:992-1034`, and have the direct `repair_tile` handler stamp them from `state.clock` alongside `repairTileBlowout`; optionally expose a lightweight `inspect_tile` action that stamps the date without clearing a blowout (guarded by a once-per-day marker).
-- **Positive regression:** after a repair the status row shows the inspection year/day and a near-1 condition.
-- **Negative regression:** a grid never repaired shows no stamp and no crash; a second same-day inspection cannot advance the stamp twice.
+## F-03 — Controlled-outlet retention is sign-inverted in tile drainage (Medium)
 
-## TD-04 — Medium (silent negative cash / no recovery path) — annual maintenance posts with no cash guard
+- **Where**: `src/farmbench/engine/tile-drainage.ts:302-330`
+  (`tileDrainageForSoilWater`), `src/farmbench/engine/soil.ts:540-550`
+  (`updateSoilWithFlux`), `src/farmbench/engine/water-operations.ts:825-855`
+  (`controlledDrainageRetention`).
+- **What**: `excessMm = max(0, waterMm − fieldCapacityMm × (1 − retention))`.
+  With retention 0.35..0.6 this lowers the threshold, so a controlled outlet
+  requests tile drainage even when the soil is below field capacity, draining
+  the profile in dry periods. This contradicts "controlled drainage holds water
+  in dry periods" (`lat.md/land-water.md#Drainage`) and the
+  `(1 − retention)` factor used to reduce gravity drainage in
+  `updateSoilWithFlux`. Meanwhile `effectiveDrainageCoefficientMmPerDay` applies
+  `(1 − retention)` to the coefficient, so the same factor is used in opposite
+  directions in two places.
+- **Fix**: compute `excessMm = max(0, waterMm − fieldCapacityMm) × (1 − retention)`
+  (or raise the threshold by retention) so retention reduces, never increases,
+  drainage.
+- **Positive regression**: at the same soil water below field capacity, a
+  controlled-outlet field drains no more than the same field with a free outlet.
+- **Negative regression**: at water above field capacity the controlled outlet
+  still drains no more than the free outlet; with retention 0 the two are equal.
 
-- **Where:** `src/farmbench/engine/automation.ts#advanceDrainageNight:384-423` posts `annualMaintenanceCents` (`tileAnnualMaintenanceCents` + `waterwayAnnualMaintenanceCents`, 250¢/acre + 1,200¢/acre × waterway fraction) on day 1 as a `utilities` debit / `cash` credit and recomputes `cashCents = accountBalanceCents(ledger,'cash')`. There is no `finance.cashCents >= annualMaintenanceCents` check and the `DRAINAGE_MAINTENANCE` notice carries no `enablingTool`.
-- **Why:** a cash-poor farm can go negative and is swept into the operating line by the finance night without an explicit payable or notice; the player never learns a borrow action is needed.
-- **Exact fix:** in `advanceDrainageNight`, if `annualMaintenanceCents > next.finance.cashCents`, route the uncovered amount through the obligation path used elsewhere (`finance/obligations-night.ts#postUncoveredObligation`) and add `enablingTool: 'borrow_operating_line'` (or `pay_obligation`) plus the amount to the `DRAINAGE_MAINTENANCE` notice; keep the existing single posting for cash-sufficient farms and preserve `assertSummaryInvariants` cash/ledger agreement.
-- **Positive regression:** a cash-sufficient farm posts exactly once on day 1 with a balanced ledger and a notice stating the charge.
-- **Negative regression:** a cash-short farm posts no negative cash, carries a payable once, and sees a notice naming the borrow/pay tool; a second Night pass cannot re-post.
+## F-04 — Tile inspection stamps are write-only dead state (Medium)
 
-## TD-05 — Low (argument/visibility drift) — `install_tile` ignores design args and status hides the grid
+- **Where**: `src/farmbench/engine/tile-drainage.ts:75-76`
+  (`lastTileInspectionDay`/`lastTileInspectionYear`),
+  `src/farmbench/engine/crop-interventions.ts:195-218`
+  (`applyTileRepairCompletion`), `src/farmbench/tools/registry/infrastructure.ts:1154-1246`
+  (`repair_tile`).
+- **What**: the fields can only be written by `applyTileRepairCompletion`, which
+  is reachable only from a `repair_tile` work order. No code creates such a
+  work order (only type/read sites exist), and the live `repair_tile` tool does
+  not stamp them. No reader exists anywhere under `src/`. So the inspection
+  record advertised by the interface is never written or shown.
+- **Fix**: have `repair_tile` stamp `lastTileInspectionDay`/`lastTileInspectionYear`
+  from `state.clock`; expose them on `get_drainage_status`; add an affordable
+  `inspect_tile` path (or `manage_water_ops` action) that also refreshes the
+  stamps and can gate a future condition restoration.
+- **Positive regression**: after `repair_tile`, `get_drainage_status` shows the
+  current day/year as the last inspection and the state invariant accepts it.
+- **Negative regression**: an unrelated ownership action leaves the stamps
+  unchanged; a second `repair_tile` on a healthy run returns `NO_BLOWOUT` and
+  posts nothing.
 
-- **Where:** `src/farmbench/tools/registry/field-work.ts#install_tile:1422-1431` sets `system = DEFAULT_TILE_SYSTEM` unconditionally and has a dead `ignoredArgs` branch for `spacingM`, `depthM`, `drainageCoefficientMmPerDay`, etc.; `tile-drainage.ts#validateTileSystem` is called only on that fixed default. Those keys are absent from `input-schema-fallbacks.ts#ALL_TOOL_ARG_KEYS`/`#TOOL_ARG_KEYS_BY_NAME`, so `registry.ts#validationSchemaFor('field_work', true)` rejects them at dispatch (`additionalProperties: false`) before the handler runs. `infrastructure.ts#get_drainage_status:992-1034` publishes condition and effective coefficient but not `tile.spacingM`, `tile.depthM` or `tile.drainageCoefficientMmPerDay`.
-- **Why:** an agent cannot express a tile design at all (boundary `VALIDATION_ERROR`), the handler's echo branch is unreachable on the public path, `validateTileSystem` never sees a non-default design, and the installed design cannot be read back from status.
-- **Exact fix:** either (a) register the design keys in `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME['install_tile']` (so both provider and dispatch schemas admit them), build `system` from those keys and call `validateTileSystem` before charging (rejecting out-of-range values with a `VALIDATION_ERROR` naming `TILE_DESIGN_BOUNDS`), or (b) keep the fixed default and delete the dead `ignoredArgs` branch; in both cases add `tileDesign: { spacingM, depthM, drainageCoefficientMmPerDay, installCostCentsPerAcre }` to the `get_drainage_status` row from `drainage.tile`. Use the registered `ALREADY_INSTALLED` code for the second-install rejection instead of a generic `VALIDATION_ERROR`.
-- **Positive regression:** a valid caller design installs as requested and status reports the same numbers; status reports 15/1.1/12 for the default grid.
-- **Negative regression:** an out-of-range spacing/depth/coefficient is refused with no cash post and no field mutation; a second install returns `ALREADY_INSTALLED`.
+## F-05 — Annual drainage maintenance posts with no cash guard (Medium)
 
-## TD-06 — Medium (materially misleading enabling tool) — `get_drainage_status` points at the livestock water tool
+- **Where**: `src/farmbench/engine/automation.ts:402-438`
+  (`advanceDrainageNight`).
+- **What**: on day 1 the handler posts debit `utilities` / credit `cash` for the
+  full `annualMaintenanceCents` regardless of `state.finance.cashCents`. A
+  low-cash farm is pushed negative with no `uncovered` record and no enabling
+  tool. Other Night obligations route through the uncovered-obligation path
+  (`finance/obligations-night.ts#postUncoveredObligation`). `install_tile` and
+  `repair_tile` both check cash first, so this is the one tile charge without a
+  guard.
+- **Fix**: cap the debit at available cash and record the shortfall as an
+  uncovered obligation (or post the maintenance as an obligation that can be
+  paid by `pay_obligation`), mirroring `postUncoveredObligation`.
+- **Positive regression**: with `cashCents` below the maintenance amount, the
+  Night pass posts a positive covered amount and a shortfall record instead of
+  silently driving cash arbitrarily negative.
+- **Negative regression**: with sufficient cash the full amount posts exactly
+  once on day 1 and the ledger nets to `cashCents = accountBalanceCents(ledger,'cash')`.
 
-- **Where:** `src/farmbench/tools/registry/infrastructure.ts#get_drainage_status:1029-1034` sets `enablingTool: 'manage_water'` for a tiled, non-blown field. `manage_water` is registered in `src/farmbench/tools/livestock/livestock.ts:181-197` with `domain: 'livestock'`, `prerequisite: 'livestock'`, `available: state.livestock.length > 0`; the correct tile tool is `manage_water_ops` (`water-operations.ts#waterOpsToolEntries`, actions `outlet`/`block`/`unblock`).
-- **Why:** the hint resolves to a real but unrelated tool and is hidden entirely on a herd-free farm, so an agent following it either manages livestock water or sees an unavailable tool, never controlling the drainage outlet.
-- **Exact fix:** change the fallback branch to `enablingTool: 'manage_water_ops action:outlet'` (and point at `manage_water_ops action:block` when the next lever is a blocked outlet); add the hint to `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference` coverage so an action-qualified hint cannot drift to a wrong domain again.
-- **Positive regression:** a tiled, non-blown field's status row names `manage_water_ops action:outlet`, and a blocked field names `manage_water_ops action:unblock`; both resolve via `resolveToolName`/`parseToolReference`.
-- **Negative regression:** an un-tiled field still names `install_tile`, a blown field still names `repair_tile`, and no drainage hint points to a `livestock` domain tool.
+## F-06 — Blowout readout omits tile age (Low)
 
-## Resolved since prior audit (do not re-report as open)
+- **Where**: `src/farmbench/tools/registry/infrastructure.ts:1114-1131`
+  (`get_drainage_status`), `src/farmbench/engine/agronomy-field-weather.ts:69-96`
+  (`blowoutProbabilityForField`), `src/farmbench/engine/tile-drainage.ts:559-610`.
+- **What**: the nightly roll passes `yearIndex` through
+  `blowoutProbabilityForField`, so `yearsSinceInstall` (up to a 0.35 penalty)
+  is priced. `get_drainage_status` calls `stormTileBlowoutProbability` directly
+  without `yearsSinceInstall`, and `get_drainage_risk` uses the non-storm
+  `tileBlowoutProbability` — so the read-outs and the actual roll disagree on
+  both age and storm basis.
+- **Fix**: in `get_drainage_status` compute
+  `yearsSinceInstall = clock.yearIndex − (drainage.installYearIndex ?? clock.yearIndex)`
+  and pass it; use one shared `blowoutProbabilityForField({storm: ...})` helper
+  for every read so the basis is annotated.
+- **Positive regression**: two otherwise identical fields with different
+  `installYearIndex` report different probabilities, the older higher.
+- **Negative regression**: an uninstalled field reports 0.
 
-- **Blowout risk field-derived:** `agronomy-field-weather.ts#blowoutProbabilityForField` uses `soil.ts#slopePctForField` and cover via the managed-field settlement, passing them into `tileBlowoutProbability`/`stormTileBlowoutProbability`; `infrastructure.ts#get_drainage_status` does likewise. Source-verified.
-- **Setbacks feature-derived:** `water-rights.ts#fieldSetbackDistancesFromFeatures` / `#withFieldSetbacks` supply `fieldWaterSetbackCheck` at settlement and `field-work-irrigation-gates.ts#assertIrrigationOrderGates` at order time. Source-verified.
-- **Night drainage effects live:** `automation.ts#advanceDrainageNight` calls `drainageNightEffects` and is reached from `runNightAutomations` ← `scheduler/index.ts#runScheduler` ← tick `scheduler`; flood trafficability uses `calibrated-weather.ts#majorFloodTrafficabilityDays` via `#majorFloodDurationTicks` ← `events.ts#armCatalogEvent`. Source-verified.
-- **`applyWinteriseCompletion` has live callers** (`tools/registry-work-orders.ts:2583`, `crop-completion.ts:1773`), refuting the doc drift note. Source-verified.
+## F-07 — Winterisation dueCount includes dryland fields (Low)
 
-## Shared notes
+- **Where**: `src/farmbench/engine/observe-views.ts:4230-4244`
+  (`fieldDecisionProjection`), compare `src/farmbench/engine/observe-alerts.ts:1512-1524`.
+- **What**: `dueCount` is computed by filtering `state.fields` for
+  `winterisationStatus(...).overdue`, without the `hasIrrigationSystem` predicate
+  used by the alert. Every dryland field therefore counts as due after day 280.
+- **Fix**: wrap the filter in `hasIrrigationSystem({...})`, the same predicate
+  used by the alert and by the water tools.
+- **Positive regression**: a farm with no irrigation systems reports
+  `winterisation.dueCount === 0` after day 280.
+- **Negative regression**: a farm with one overdue irrigated field reports 1.
 
-- The advisory/live split was checked from source: `yield.ts#waterStressFactor` has no production caller; `soil.ts#waterStress` reaches `agronomy.ts#etWaterQualityFactor` and the ET-deficit path; `timing-curves.ts#lodgingLossFactor` is advisory. `fieldWaterBudgetView` is a genuine read-only advisory reader on `get_field_status`, not a mislabelled gate.
-- No fixed-seed economics evidence exists; no runtime dispatcher path was re-probed.
+## F-08 — Generic rejection codes for second install and unknown field (Low)
+
+- **Where**: `src/farmbench/tools/registry/field-work.ts:1436-1460`
+  (`install_tile`), `src/farmbench/tools/tool-codes.ts:590` (`ALREADY_INSTALLED`).
+- **What**: a second `install_tile` returns `VALIDATION_ERROR` with a reason
+  string rather than the registered `ALREADY_INSTALLED`; an unknown fieldId
+  returns `VALIDATION_ERROR` rather than `UNKNOWN_FIELD`. The state is safe
+  (no mutation, no double grid) but the code is not machine-distinguishable and
+  lacks an `enablingTool` hint pointing at `get_drainage_status`.
+- **Fix**: return `ALREADY_INSTALLED` with `enablingTool: 'get_drainage_status'`
+  and `UNKNOWN_FIELD` for an unknown field, matching the rest of the registry.
+- **Positive regression**: second install returns `ALREADY_INSTALLED`; unknown
+  id returns `UNKNOWN_FIELD`.
+- **Negative regression**: first install still returns `OK` and posts once.
+
+## F-09 — Unreachable `UNKNOWN_ID` branch in `get_drainage_status` (Low)
+
+- **Where**: `src/farmbench/tools/registry/infrastructure.ts:1064-1082`.
+- **What**: the handler first returns `NOT_FOUND` for an unknown `fieldId`, then
+  checks `drainageFields.length === 0` and returns `UNKNOWN_ID`; the second
+  branch is unreachable. Two codes for the same condition across one handler.
+- **Fix**: keep one branch (`UNKNOWN_ID` with `enablingTool: 'get_fields'`,
+  matching `readField` in `observability.ts`) and delete the duplicate.
+- **Positive regression**: unknown `fieldId` returns `UNKNOWN_ID` with enabling
+  tool.
+- **Negative regression**: a valid `fieldId` returns `OK` with one row.
+
+## Prior-audit status in current source
+
+- **TD-01 (tile capital absent from NAV)** — resolved.
+  `fieldTileValueCents` (`scoring.ts:823-845`) is summed into `structures`
+  (`scoring.ts:883-895`) and applied through the structures haircut.
+- **TD-02 (winterisation alert on dryland fields)** — alert resolved
+  (`observe-alerts.ts:1512`); the `dueCount` part remains open as F-07.
+- **TD-03 (`lastTileInspectionDay`/`Year` have no reader/inspection)** — open as
+  F-04.
+- **TD-04 (annual maintenance posts with no cash guard)** — open as F-05.
+- **TD-05 (`install_tile` ignores its design arguments)** — resolved in current
+  source. `install_tile` reads `spacingM`, `depthM`,
+  `drainageCoefficientMmPerDay` (`field-work.ts:1503-1565`), the schema exposes
+  them (`input-schema-fallbacks.json → tools.install_tile`), and
+  `validateTileSystem` rejects out-of-band values. The real defect is the
+  opposite: design is over-configurable at a fixed price (F-01).
+- **Blowout risk from slope/cover** — resolved:
+  `blowoutProbabilityForField` (`agronomy-field-weather.ts:69-96`) uses
+  `slopePctForField` and `tileCondition`; cover is not used in the blowout
+  probability itself but the named helpers exist.
+- **Setback distances from features** — resolved:
+  `fieldSetbackDistancesFromFeatures` / `withFieldSetbacks`.
+- **Drainage decay, maintenance, ponding, trafficability written at Night** —
+  present, with F-02's net-zero caveat.
+- **Flood trafficability** — `majorFloodTrafficabilityDays` exists
+  (`calibrated-weather.ts:484`).

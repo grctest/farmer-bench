@@ -3,6 +3,7 @@ import { uniqueNoticeId } from '../core/ids.ts';
 
 import { milkSccDiscountFactor } from './dairy-operations.ts';
 import { WOOL_LB_PER_SHEEP_SHEARING } from './livestock-husbandry.ts';
+import { HEAT_BANDS } from './livestock-ration.ts';
 import { HEAT_STRESS_TEMP_C } from './safety-system.ts';
 import type { NoticeState } from './state/types.ts';
 
@@ -252,7 +253,7 @@ export function feedHazard(
 }
 
 /** Danger threshold for the temperature-humidity index (≈32 C at 50% RH). */
-export const HEAT_DANGER_THI = 80;
+export const HEAT_DANGER_THI = HEAT_BANDS.heatDangerThi;
 /** Danger threshold for wind chill in C (NWS hypothermia onset band). */
 export const COLD_DANGER_WINDCHILL_C = -12;
 /** Wind speed (m/s) below which wind chill equals the air temperature. */

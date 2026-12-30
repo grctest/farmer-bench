@@ -12,7 +12,9 @@ Observation, observability, and memory tools ground the agent before acting.
 
 [[src/farmbench/tools/registry/observe.ts#observeToolEntries]] exposes farm and document reads, including live insurance-policy, owner-wellbeing, co-op-equity and safety status, [[src/farmbench/tools/registry/observability.ts#observabilityToolEntries]] exposes telemetry views, and [[src/farmbench/tools/registry/memory.ts#memoryToolEntries]] manages long-term notes.
 
-`[[src/farmbench/tools/registry/observe.ts#observeToolEntries]]` starts with `get_observation` at order 0 and `get_validity_status` at order 0.5 (read-only orientation over the V1-V13 gate ids and strict profile, schema-rollout counts, authority liveness and catalog-provenance counts), and adds paged, read-only `get_fields`, `get_inventory`, `get_work_orders` and `get_notices` (cursor/limit capped at 200), plus `get_soil_report` (20), `get_insurance_status` (29, decoded non-crop policies and the seven-day claim hold), `get_programs` (30) and `get_safety_status` (56). `[[src/farmbench/tools/registry/observability.ts#observabilityToolEntries]]` adds `get_field_status` (1.5), `get_nav_breakdown` (6.6) and `get_crop_guide` (7.5). All are phase `'*'`, so an agent can ground itself in any window. `[[src/farmbench/tools/registry/memory.ts#memoryToolEntries]]` exposes `get_memory` (7) and `update_memory` (77), bounded by `[[src/farmbench/engine/memory.ts#MEMORY_SECTION_ENTRY_LIMIT]]` (50 entries per section), 2,000 characters per entry, 4,000 per section and scratchpad, and a 1,000-entry overwrite archive; an update deleting more than three entries or any entry referenced by an open id requires `confirmDelete`.
+`[[src/farmbench/tools/registry/observe.ts#observeToolEntries]]` starts with `get_observation` at order 0 and `get_validity_status` at order 0.5 (read-only orientation over the V1-V13 gate ids and strict profile, schema-rollout counts, authority liveness and catalog-provenance counts), and adds paged, read-only `get_fields`, `get_inventory`, `get_work_orders` and `get_notices` (cursor/limit capped at 200), plus `get_soil_report` (20), `get_insurance_status` (29, decoded non-crop policies and the seven-day claim hold), `get_programs` (30) and `get_safety_status` (56). `[[src/farmbench/tools/registry/observability.ts#observabilityToolEntries]]` adds `get_field_status` (1.5), `get_nav_breakdown` (6.6), `get_crop_guide` (7.5), `get_drainage_risk` (1.91) and `get_erosion_status` (1.92). `respond_to_complaint` lives in the community domain and answers the water-quality complaint chain surfaced by `get_observation`. All are phase `'*'`, so an agent can ground itself in any window. `[[src/farmbench/tools/registry/memory.ts#memoryToolEntries]]` exposes `get_memory` (7) and `update_memory` (77), bounded by `[[src/farmbench/engine/memory.ts#MEMORY_SECTION_ENTRY_LIMIT]]` (50 entries per section), 2,000 characters per entry, 4,000 per section and scratchpad, and a 1,000-entry overwrite archive; an update deleting more than three entries or any entry referenced by an open id requires `confirmDelete`.
+
+`[[src/farmbench/tools/registry/quotes.ts#quotesToolEntries]]` registers the read-only `get_disease_risk` (order 75.4, phase `*`): per field it publishes the persisted `infectionPressure` and `leafWetnessHours`, the crop disease profile's `actionThreshold`, the catalog-priced `economicThreshold` and payback from [[src/farmbench/engine/pests.ts#pestTreatmentDecision]], the greenhouse `diseaseFactor`, and a `treatmentBand` (`clear`/`watch`/`treat`) derived from those economics rather than fixed pressure bands.
 
 ## Field and animals
 
@@ -34,6 +36,7 @@ Field-work and scheduling tools cover planting through harvest and the work-orde
 Housing and animal-care tools publish facility capacity guides and cover husbandry duties, health decisions and life-and-death outcomes.
 
 - [[src/farmbench/tools/registry/housing.ts#housingToolEntries]] manages herd housing, pasture moves and fence checks.
+- [[src/farmbench/tools/registry/manure-storage.ts#manureStorageToolEntries]] exposes `manage_manure` (order 19.1): register, status, haul/sell, pile, turn, apply, repair and dispose for physical manure storage, export and compost windrows.
 - [[src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries]] covers husbandry duties, product lots, wool grading and cull decisions.
 
 ### Herds and apiary
@@ -42,6 +45,13 @@ Livestock and apiary tools inspect and manage herds, colonies and their products
 
 - [[src/farmbench/tools/livestock/livestock.ts#livestockToolEntries]] inspects and manages livestock herds.
 - [[src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries]] covers apiary inspection, colony management and bee contracts.
+- [[src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries]] exposes the read-only `get_winter_ration` (order 24.9): per-head hay, silage, bedding, cold uplift and frozen-water readout at the current day and weather, with the enabling tools for each lever (`manage_livestock`, `manage_water_ops`, `move_herd`).
+
+## Power and automation
+
+Power status, outage reporting, generator fuel and standing Night automation share one operations group.
+
+`[[src/farmbench/tools/registry/operations.ts#operationsToolEntries]]` exposes `get_automation_status` (order 78, phase `*`), `report_grid_outage` (order 79, phase `*`), `get_power_status` (order 80, phase `*`) and the automation purchase/service lifecycle (`buy_automation`, `sell_automation`, `service_automation`, orders 76–77, phase `M/A/E`). `[[src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries]]` exposes `refuel_generator` (order 59.99, phase `M/A/E`). `report_grid_outage` is capped per crop year by `[[src/farmbench/engine/power-system.ts#MAX_OUTAGE_DAYS_PER_YEAR]]` and requires `[[src/farmbench/engine/power-system.ts#outageExtendBacked]]` for `extend: true`; `get_power_status` publishes `[[src/farmbench/engine/power-system.ts#powerContinuitySummary]]` and the generator burn policy. The enabling-tool chain is `report_grid_outage` → `get_power_status` → `buy_automation` (`generator_auto_transfer`) → `refuel_generator`, with `get_automation_status` explaining why a standing rule was skipped. `[[src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries]]` adds `open_incident`/`respond_to_incident` for the `power_outage` playbook (`start_generator`, `check_cold_chain`).
 
 ## Money and risk
 
@@ -158,6 +168,7 @@ Social, event and enterprise-diversification tools cover neighbours, active even
 Water and advanced-system tools cover water rights and wells alongside negotiation, options, ecosystem markets and supply shocks.
 
 - [[src/farmbench/tools/registry/water.ts#waterToolEntries]] handles water-right acquisition, well testing and status.
+- [[src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries]] registers `winterise_irrigation` (order 15.15) for the priced 6,000 c close-out ahead of the day-280 hard-freeze deadline, and [[src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries]] registers `get_winterisation_status` and `repair_burst_pipe` for per-field winterised/overdue and burst-repair state.
 - [[src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries]] adds negotiation, options, ecosystem markets and supply shocks.
 
 ## Crop and animal expansion

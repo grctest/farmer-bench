@@ -1,26 +1,38 @@
 # Stage 7 — Nightly decay and shelf life
 
-**Verdict: Pass (two parallel decay authorities, both live).** Evidence: **source-verified**.
+## Question
 
-## Complete trace
-
-| Gate | Evidence | Exact symbol / location | Class |
-|---|---|---|---|
-| Flower-quality night caller | `advanceStoredCropQuality` (called from `agronomy.ts:2196`) decays ornamental lots once per day from persisted `storedYearIndex`/`storedDay`, `lastFlowerDecayOrdinal`, and cooler/lot holding setpoints. | `crop-quality.ts#advanceStoredCropQuality` (`:1264-1363`) | source-verified |
-| Decay model | `advanceFlowerQuality` applies temperature/humidity penalties, downgrades at 35%/65% of initial vase life or 45%/25% damage, forces cull at zero vase life or 75% damage; no-cooler fallback 24 C / 55% RH. | `flower-quality.ts#advanceFlowerQuality` (`:153-209`) | source-verified |
-| Dated graded-lot shelf life | `POSTHARVEST_GRADED_SHELF_LIFE_DAYS = 7`; `advancePostharvestNight` writes down expired graded lots once and stamps `gradedSpoiled`. | `postharvest.ts:199, #advancePostharvestNight` (`:739-794`) | source-verified |
-| Value-added batch shelf life | `advanceProcessingNight` haircuts expired batches once by `SHELF_LIFE_SPOILAGE_SHARE = 0.6` and posts a cash-neutral `losses`/`inventory` write-down; deadline/expiry notices keyed by batch id. | `value-added-processing.ts:1196-1305`, `#recordNightNotice` (`:348`) | source-verified |
-| Night wiring | `labor-system.ts#runNightDomainPasses` calls `advanceProcessingNight` (`:533`), `advanceFlowerEnterpriseNight` (`:534`), `advancePostharvestNight` (`:535`). | `labor-system.ts:519-549` | source-verified |
-| Decay → price | Nightly decay rewrites `lot.grade`; sale grade read via `persistedFlowerSaleGrade`; `settledLotPriceCents` applies the haircut; expired lots blocked by `gradedLotSaleGate` / `finishedGoodSaleGate`. | `crop-quality.ts:1352`; `flower-quality.ts:235-250`; `market-channels.ts:1204` | source-verified |
-| Recoverable | Expired lots disposed at posted cost via `dispose_expired_finished_good` (`disposeExpiredGradedLot` / `disposeExpiredFinishedGood`). | `tools/registry/value-added-processing.ts:306-325`; `postharvest.ts:798-869` | source-verified |
+Do `advanceProcessingNight` and `advanceStoredCropQuality` advance shelf life and decay
+from persisted holding conditions, store the result on the batch/lot, hold grade in a cool
+packed lot, slide a warm lot to cull, and flow decay into `settledLotPriceCents`?
 
 ## Evidence matrix
 
-| Required property | Present? | Source |
-|---|---|---|
-| `advanceProcessingNight` / `advanceStoredCropQuality` advance shelf life from persisted holding conditions | Yes | both night helpers |
-| Cool packed lot holds grade; warm lot slides to cull | Yes (model) | `advanceFlowerQuality` |
-| Decay flows into sale price | Yes (grade rewrite) | `crop-quality.ts:1352` + sale paths |
-| Single-writer / no double write-down | Yes (`spoiled` / `gradedSpoiled` stamps) | both night helpers |
+| Gate | Tool / source symbol | Evidence class | Result |
+|---|---|---|---|
+| Vase-life decay | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (`:1319`) | source-verified | for ornamental lots, reads persisted `flowerQuality`, cooler temp/RH or no-cooler defaults; writes `grade`, `quantity`, `valueCents`, `lastFlowerDecayOrdinal` |
+| Decay curve | `flower-quality.ts#advanceFlowerQuality` (`:276`) | source-verified | monotonic; steps at 65 %/35 % initial vase life or 25 %/45 % damage; cull at 0 vase life or 75 % damage |
+| Night caller (lots) | `agronomy.ts:2401` when `phase === 'night'` | source-verified | live caller on every Night |
+| Graded flower shelf life | `postharvest.ts#advancePostharvestNight` (`:759`) | source-verified | ages lots stamped by `processHarvestLot`; after `gradedShelfLifeDays = 7` (flat) writes down 60 % and sets `gradedSpoiled` |
+| Night caller (graded) | `labor-system.ts:567` | source-verified | called every Night |
+| Finished-good decay | `value-added-processing.ts#advanceProcessingNight` (`:1299`) | source-verified | ages batches using `effectiveShelfLifeDays` (temperature-scaled by holding structure 1.5/1.2/1/0.75); write-down 60 %; `spoiled` latch; expiry notices |
+| Night caller (batches) | `labor-system.ts:565` | source-verified | called every Night |
+| Double clock on graded flowers | `advanceStoredCropQuality` + `advancePostharvestNight` | source-verified | a `-GRADED` ornamental lot has `handlingClass 'ornamental'` and is **not** `processed_*`, so it runs the vase-life decay **and** the 7-day graded expiry (FG-04) |
+| Price consumption | `market-sale-paths.ts#settledLotPriceCents` | source-verified | `qualityAdjustedPriceCents` uses the decayed `grade`, so grade slide lowers sale price; graded expiry blocks sale via `gradedLotSaleGate` |
+| Spoilage sale gate | `value-added-processing.ts#gradedLotSaleGate` (`:486`) / `#finishedGoodSaleGate` (`:667`) | source-verified | `EXPIRED_PRODUCT`/`WITHDRAWAL_ACTIVE` block at every outlet |
 
-**Caveat:** the decay authorities are the bench/value-added seams, not a stage-owned `flower_grading_line` stage (FG-01). Runtime not re-probed.
+## Trace
+
+- A cool-held flower lot has a long vase life; a warm lot decays faster and steps down the
+  `FLOWER_GRADES` ladder to `cull`, and its `settledLotPriceCents` falls with the grade.
+- The same graded flower lot also hits the flat 7-day graded expiry, whose clock ignores the
+  cooler temperature — so the cooler gives no shelf-life extension to the graded lot and both
+  write-down paths can fire (FG-04).
+
+## Status
+
+- **Outcome: partially functional** — nightly decay is live and state-derived, but the
+  graded flower lot carries two independent clocks and the graded shelf life is
+  temperature-blind (FG-04).
+- Evidence class: `source-verified` only; runtime unprobed.
+

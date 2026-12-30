@@ -1,73 +1,79 @@
-# Consequence audit 09 - maintenance debt and capacity cascade
+# Consequence audit — maintenance debt and capacity cascade
+
+Source-first audit for `prompts/consequences/cross-system/09-maintenance-debt-and-capacity-cascade.md`. Re-derived from the current tree at commit `412ab859d65ce51726a7d079937577f6f7ede4d6` on 2026-12-28. No runtime probe was run (not authorized by the prompt); every behavioural claim below is `source-verified` or `committed-artifact` and is labelled with its evidence class.
 
 ## Scope
 
-How deferred upkeep becomes breakdown, missed windows, lost enterprise capacity and revenue loss: overdue service or skipped repair -> degraded machine -> queue stall -> shared crew/machine capacity loss -> replacement decision -> debt carried into the next season.
+Deferred upkeep and maintenance debt → failed/degraded machine → paused work order → lost shared crew/machine/truck capacity → replacement decision → debt carried into the next crop year. Crop, finance and weather systems are traced only as coupling paths. Not subject to audit: profitability of the farm, market pricing, crop agronomy beyond the missed-window link.
 
-This is a static, source-first audit of `src/farmbench/**` in `/workspace/farmer-bench`, read against `lat.md/` (all non-test top-level docs, with `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `machinery-labor.md`, `finance.md`, `finance-night.md`, `scheduler.md`, `scoring.md` and `invariants.md` used as the implementation map), root `README.md` and `CHANGELOG.md`. `plans/`, `deferred/`, old prompt text and prior `prompt_results/` reports were not used as current truth.
+## Run identity
 
-## Run identity (declared, not executed)
+| Setting | Value |
+|---|---|
+| Seed | `1` default; repeat plan seeds `2` and `3` |
+| Ruleset | `standard` |
+| Opening scenario | canonical `standard` (`buildStartingState`) |
+| Observability / detail | `full`; livestock detail `herd` |
+| Perturbation | `baseline` |
+| Difficulty / stance | `standard` / `pragmatist` |
+| Horizon | 365 days; 730 days for deferred-upkeep debt, replacement lead time and year-boundary claims |
+| Upkeep-accrual Night observer | would use `realism_v1` per prompt; current source does **not** ruleset-gate the accrual (see F6) |
+| Runtime probe | not performed; no fixed-seed dispatcher probe was authorized |
 
-No run was executed in this audit; the identity below is the declared scenario a runtime probe would use, recorded so any later probe is reproducible.
+Opening fleet baseline (catalog `src/farmbench/catalog/data/equipment.json#starting_fleet`, machine ids equal catalog `equipmentId`): `utility_tractor_75` (condition 65, 3,200 h), `row_crop_tractor_150` (55, 5,800 h), `planter_8row` (65, no engine clock), `combine_class7` (60, 4,100 h), `grain_header_20ft` (60), `corn_header_8row` (60), `grain_truck_25t` (60, 6,500 h), `sprayer_pull_60ft` (60), `chisel_plow_12ft` (60), `field_cultivator_15ft` (60). All open with `lastServiceEngineHours = engine_hours`, `winterExposureEligible: true`, and a full fuel tank where the catalog publishes capacity.
 
-| Knob | Declared value | Note |
-|---|---|---|
-| Seed | `1` (repeat `2`, `3`) | declared |
-| Ruleset | `realism_v1` | The prompt's `standard` label is historical: current source declares `RulesetId = 'realism_v1'` as the single selector (`src/farmbench/engine/state/advanced-systems-state.ts:18`) and `resolveRunConfig` always returns `rulesetId: 'realism_v1'` (`src/farmbench/engine/run-config.ts:233`). `realism_v1` is also the required observer for the upkeep-accrual Night pass. |
-| Opening scenario | `buildStartingState` canonical opening (`src/farmbench/engine/scenario.ts:540`) | source-verified |
-| Observability / detail | `full` / `herd` | The prompt default is `herd`; `resolveRunConfig` currently defaults livestock detail to `individual` (`src/farmbench/engine/run-config.ts:235`). No runtime difference matters for this static audit. |
-| Perturbation | `baseline` | declared |
-| Difficulty / stance | `standard` / `pragmatist` | declared |
-| Horizon | 365 days; 730 days for deferred-upkeep debt, replacement lead time and year-boundary claims | declared |
+Instance ids: machine ids above; work-order ids are `WO-0001` onward (`allocateWorkOrderId`); dealer/breakdown repair job ids are `WS-<machineId>-<tick>`; tool repair jobs `WS-R-<machineId>-<tick>` (`repair_machine`); shop repair jobs `JOB-<year>-<day>-<seq>` (`manage_shop action=open`); part ids from `SHOP_PARTS` (`oil_filter`, `drive_belt`, `hydraulic_hose`, `bearing`, `shear_pin`). Catalog `equipmentId` and instance `machineId` coincide for opening units; purchased units get `M-<seq>` instance ids distinct from `equipmentId`.
 
 ## Evidence classes
 
-- **source-verified** - read directly from `src/farmbench/**` in this session; symbol and line cited per claim.
-- **committed-artifact** - `lat.md/`, `README.md`, `CHANGELOG.md`, catalog JSON in the repository.
-- **runtime-probed** - none. Runtime was NOT re-probed: no probe was authorized, and no tests, lint, typecheck, `lat check`, full checks or live model providers were run.
-- **historical** - prior `prompt_results/` reports only; used as leads for the "Resolved since prior audit" section, never as current truth.
+- **source-verified** — read from the current `src/` tree; symbol and caller chain confirmed by code inspection.
+- **committed-artifact** — a checked-in test/fixture/base­line you can inspect without running it; not re-executed in this pass.
+- **runtime-probed** — would require an authorized fixed-seed dispatcher probe; none was authorized, so no claim carries this class.
+- **historical** — a prior `prompt_results/` audit; used only as a lead, never as current proof.
 
-## Overall verdict: Partially functional
+This report and its findings use `source-verified` and `committed-artifact` only. No tests, lint, typecheck, `lat check`, full checks or live providers were run.
 
-The maintenance chain is real end to end. Wear is bounded and rewrites resale from a stable full-condition basis (`src/farmbench/engine/machinery.ts#applyMachineWear`, `#withRecomputedResale`); service clocks are persisted 100-hour/500-km intervals (`#MACHINE_SERVICE_INTERVAL_HOURS`, `#MACHINE_SERVICE_DISTANCE_KM`, `#machineServiceOverdue`) and an overdue machine is refused by the one capability gate (`src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`); breakdown rolls are bounded (`#breakdownHazard` cap 0.25, `#machineBreakdownProbability` cap 0.6) and pause the order through `src/farmbench/engine/machinery-system.ts#createMachinerySystem`; repair is priced once through `#machineRepairQuote` + `src/farmbench/engine/ledger.ts#repairLedgerOnceKey`; the shop consumes parts, bay hours and calendar downtime (`src/farmbench/engine/shop.ts#openRepairJob`, `#completeRepairJob`); capacity drops out-of-service, grounded and laid-up machines (`src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`); paused orders cancel on one parity path (`src/farmbench/engine/scheduler/carry-over.ts#cancelParityKindForOrder`); and the deferred-upkeep flat accrual is capped (`src/farmbench/engine/finance-upkeep.ts#applyUpkeepDeferredAccrual`).
+## Overall verdict
 
-It is **not** fully functional. The deferred-upkeep **time-weighted** top-up (`src/farmbench/engine/upkeep.ts#postUpkeepTimeWeightedAccrual`) has no once-key, no tick marker and no annual cap, grows quadratically with days deferred, and is ~25x the published yearly cap per debt point per year at a constant load. Its deferral age is a day-of-year subtraction, so it silently resets at the year boundary (`#upkeepTimeWeightedDebtPoints`). Deferred debt never haircuts asset, NAV or collateral value - `#assetDebtHaircutPct` has no production caller - so the only live debt consequence is breakdown odds. `src/farmbench/engine/shop.ts#completeRepairJob` clears `outOfService`/`readyTick` unconditionally, so completing an old shop job erases a newer breakdown or fire downtime. The always-on observation upkeep summary reads fields that do not exist on `UpkeepItem`, so it always reports zero deferred items and zero debt. Replacement cover is quoted in shop alerts but cannot be booked: `#bookCustomHireReplacement` has no caller.
+**Partially functional.**
 
-## Surface verdicts (scope matrix)
+- **Technical support: Partially functional.** Every maintenance/capacity surface is reachable through a public tool or Night pass and the core chain (wear → hazard → breakdown → order pause → capacity loss → paid repair → valuation → ledger) is wired. Six source-verified defects weaken or bypass published bounds and observability: F1 (time-weighted upkeep accrual re-posts nightly and bypasses the annual cap), F2 (caller-supplied upkeep debt/cost authority), F3 (deferredFromDay has no year stamp so the time-weighted accrual resets at rollover), F4 (`v6.upkeep` misreads `UpkeepItem`), F5 (`UPKEEP_DEBT_ACCRUAL`/`MAINTENANCE_DEFERRED` notices drop their enabling tool), F6 (`completeReadyRepairs` clears shop-job downtime before `completeRepairJob` heals).
+- **Economic result: not re-probed.** Source shows the repair/sale/auction/NAV seam consumes state-derived condition, hours and age and posts integer-cent double-entry ledger entries exactly once for repair; but the deferred-upkeep accrual can overcharge by up to 7× within a week (F1) and falls outside the 53-week annual cap, so the published debt bound is not what a run actually experiences.
 
-Each row carries the five required verdicts before it can be called complete: breakdown, capacity loss, paid recovery, replacement decision and debt persistence.
+## Maintenance-surface coverage matrix
 
-| Surface | Breakdown | Capacity loss | Paid recovery | Replacement decision | Debt persistence | Verdict |
-|---|---|---|---|---|---|---|
-| Wear and service (`machinery.ts#applyMachineWear`) | Condition/wear bounded | Via `DUE_SERVICE` at bind | `schedule_maintenance` / shop service | Readout only (`machineSaleQuoteCents`) | Hours/odometer/service clocks persist | PASS with F-09-08 |
-| Breakdown and gating (`#breakdownHazard`) | Seeded, capped 0.6 | Order pauses, unit leaves slots | `repair_machine` | n/a | Condition/readyTick persist | PASS |
-| Repair / parts (`#repairMachine`, `shop.ts`) | Parts delay on dealer path | Machine out until `readyTick` | Paid, once-keyed | n/a | Jobs/parts/downtime persist | PASS with F-09-05 |
-| Tool reachability (`repairToolEntries`) | n/a | n/a | All registered and visible | Replacement cover **not bookable** | n/a | PARTIAL (F-09-15) |
-| Deferred-upkeep accrual (`finance-upkeep.ts`) | Lifts breakdown odds | n/a | `complete_upkeep` | n/a | Rows persist; time-weighted clock resets | **FAIL on bound** (F-09-04, F-09-09) |
-| Scheduler and capacity (`capacity.ts`) | n/a | Real slot loss for broken/grounded/laid-up | Repair restores | Buy/lease | n/a | PASS with phantom count (F-09-08) |
-| Resume and carryover (`carry-over.ts`) | n/a | Held crew slot | Resume/cancel | n/a | Pause ages persist | PASS with F-09-16 |
-| Replacement / value (`#machineSaleQuoteCents`) | n/a | n/a | Sale/auction/collateral | State-derived, no caller price | Debt never valued (F-09-06) | PARTIAL |
-| Settlement (`scoring.ts#computeNav`) | n/a | NAV reflects condition | Repair cash once | Sale gain/loss | Upkeep time-weighted leg not durable | PARTIAL (F-09-04) |
-
-## Technical-support result: Partially supported
-
-The machinery/shop/scheduler/repair chain is complete, registered and gated: `repair_machine`, `schedule_maintenance`, `manage_shop`, `lay_up_machine`/`unlay_machine`/`draw_machine_from_layup`, `calibrate_equipment`, `refuel`, `sell_machine` and the auction trio are all in `TOOL_REGISTRY` and provider-visible, with no configuration-only helpers counted as recovery. Defects that keep this from "supported": `completeRepairJob` can clear a newer downtime owner (High), the observation upkeep block is miswired (Medium), capacity counts service-overdue machines as slots (Medium), and the resume-on-repair path skips `autoResumeDecision` gates (Low).
-
-## Economic result: Partially supported
-
-Wear, repair, service, sale, auction and collateral all price from persisted condition/history, and caller price/condition labels are discarded (`src/farmbench/runner/tool-validation.ts#CALLER_ATTESTATION_ARG_KEYS`). But the debt leg is unsound: the uncapped/unguarded time-weighted upkeep accrual (High) can dwarf the published cap and drive cash arbitrarily negative, the deferral clock resets across the year boundary (Medium), deferred debt is invisible to NAV and collateral (`#assetDebtHaircutPct` unused, Medium), the automatic Night lay-up posts storage cost without a cash check (Medium), `defer_upkeep` accepts caller-supplied debt points/hours/materials (Medium), tank-machine fuel is expensed twice (Medium), and the advertised replacement-cover recovery cannot be purchased (Medium).
-
-## Highest-severity findings
-
-1. **High** - uncapped, unguarded time-weighted upkeep accrual (`src/farmbench/engine/upkeep.ts#postUpkeepTimeWeightedAccrual`, called from `src/farmbench/engine/finance/obligations-night.ts#upkeepReserveNight`).
-2. **High** - `src/farmbench/engine/shop.ts#completeRepairJob` clears a newer `outOfService`/`readyTick` owner.
-3. **Medium** - deferred debt never haircuts NAV/collateral (`#assetDebtHaircutPct` has no caller).
-4. **Medium** - observation upkeep summary always reports zero deferred/debt (`src/farmbench/engine/observe.ts`, `V6UpkeepRow` cast).
-5. **Medium** - capacity counts service-overdue (and lease-expired) machines as dispatchable slots.
+| Surface / authority | Required coverage | Debt or failure signal | Capacity and settlement focus | Verdict |
+|---|---|---|---|---|
+| Wear and service `src/farmbench/engine/machinery.ts#applyMachineWear`, `#machineHoursUntilService`, `#machineServiceOverdue`, `#MACHINE_SERVICE_INTERVAL_HOURS` (100), `#MACHINE_SERVICE_DISTANCE_KM` (500) | engine hours, odometer, service interval, fuel reserve | `machineHoursUntilService`, `machineServiceOverdue`, `SERVICE_DUE` notice | wear persists through rollover and lowers resale/collateral value via `withRecomputedResale` | **Complete** — source-verified; overdue is auto-serviced at Night when cash allows (`runScheduledMaintenance`) |
+| Breakdown and gating `machinery.ts#breakdownHazard`, `#rollBreakdown`, `#machineGrounded` (<40), `#machineWorkRateFactor`, `#coldStartFailureRisk`, `#FUEL_TANK_RESERVE_L` (5), `#fuelBurnAgainstReserve` | condition, neglect, cold start, out-of-service | `machineBreakdownProbability` (cap 0.6), `paused_operator` machine breakdown / grounded / dry tank | broken unit or any half of a tractor/implement pair pauses the order and removes a serviceable slot | **Complete** — hazard caps verified; one pause kind (`paused_operator`) cannot auto-resume |
+| Repair / parts `machinery.ts#repairMachine`, `#repairQuoteCents`, `#dealerRepairQuoteCents`, `#repairPartsDelayDays`, `#repairDowntimeDays`; `shop.ts#orderParts`, `#openRepairJob`, `#completeRepairJob`, `#maintenanceDue` | dealer vs shop quote, parts, bay, downtime | `WS-…` / `JOB-…`, `partsStatus`, `readyTick`, `repairTimeDays` | bounded condition gain, once-only charge, residual damage and history | **Partially functional** — shop `open` refuses missing parts rather than queuing a parts delay; `completeReadyRepairs` clears shop downtime before the job completes (F6) |
+| Tool reachability `tools/registry/machinery-repair.ts#repairToolEntries`; `registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#availableToolsForState` | public repair, shop and maintenance actions | `repair_machine`, `manage_shop`, `schedule_maintenance`, `get_machinery_status`, `lay_up_machine`, `sell_machine` | no configuration-only helper counts as implemented recovery | **Complete** — all are non-placeholder `machinery` entries, phase-filtered only |
+| Deferred-upkeep accrual `finance-upkeep.ts#applyUpkeepDeferredAccrual`, `UPKEEP_DEFERRED_ACCRUAL_WEEKS_PER_YEAR_CAP` (53), `ledger.ts#postLedgerEntry`; `upkeep.ts#postUpkeepTimeWeightedAccrual` | realism_v1 Night accrual, debt points, marker | `UPKEEP_DEBT_ACCRUAL` notice, `programsState.funds` tick/total/cap keys | once-per-tick debit to `repairs` capped at 53 weeks/year, no unbounded debt, survives rollover | **Not functional** — flat accrual is capped and tick-keyed; the time-weighted accrual is uncapped, not tick-keyed and re-posts nightly (F1), and `deferredFromDay` loses its year at rollover (F3) |
+| Scheduler and capacity `scheduler/capacity.ts#capacityResourcesForState`, `DEFAULT_CAPACITY_RESOURCES`; `scheduler/index.ts#createSchedulerSystem`; `scheduler/work-orders.ts#advanceWorkOrder`, `#completeWorkOrder` | crew, machine slots, serviceable delivered fleet, trucks | `MACHINE_OUT_OF_SERVICE` / grounded verdict; `CAPACITY_SHORTFALL` notice | `DEFAULT_CAPACITY_RESOURCES` is a floor only when state has no fleet; a downed unit drops a real slot | **Complete** — `capacityResourcesForState` derives from state; dispatch uses `availableSlotsFor` |
+| Resume and carryover `scheduler/carry-over.ts#autoResumeDecision`, `#cancelParityKindForOrder`; `observe.ts#buildObservation` | paused orders, resume conditions, night automation | `paused_operator`, 21-day auto-cancel, stale release | a repair that does not bind capacity leaves the order paused; cancel parity yields one terminal kind | **Partially functional** — repair auto-resumes operator-paused orders via `repairResumeWorkOrderIds`, but the repair must be paid/completed; no config bypass found |
+| Replacement / value `machinery.ts#machineSaleQuoteCents`, `#auctionSettlement`, `#repairValueGainCents`, `#repairNetNavCents`; `lender.ts#lienSaleGuard` | resale, auction, collateral, replacement lead time | `saleQuoteCents`, auction listing, lien guard | repair vs replace decided on state-derived value, not caller label | **Complete (except caller upkeep debt authority F2)** — valuation consumes condition/hours/age; `sell_machine` ignores caller price |
+| Settlement `scoring.ts#computeNav`, `#forcedLiquidationNav`; `ledger.ts#assertLedgerBalanced`; `facade.ts#stateHash` | cash, repair expense, debt, NAV | `repairs` account balance, ledger once-keys, state hash | debt and lost capacity post once and survive replay | **Partially functional** — repair cash once-keyed; upkeep time-weighted accrual can post repeatedly (F1) |
 
 ## Coverage caveats
 
-- No runtime was probed, so dynamic claims (actual breakdown draws, actual cash trajectories, actual second-season outcomes) are source-derived projections, not observed results.
-- `standard` is not a supported ruleset in current source; all claims are for `realism_v1`.
-- The `lat.md` corpus still contains stale `standard`-ruleset prose (for example `lat.md/invariants.md` "forbid the standard ruleset from enabling zones or the grid" and `lat.md/machinery-labor.md` "`get_upkeep` returns only the reserve proxy in `standard`"), which was treated as committed-artifact drift, not current truth.
-- Prior reports in this folder are historical leads only; their status is handled in `findings-and-fixes.md`.
+- No runtime probe was authorized or executed. Exit-by-exit behaviour (exact hashes, closure timing, 365/730-day runs) is derived from code, not observed.
+- `runScheduledMaintenance` auto-executes an overdue (100 h / 500 km) service at Night when cash covers it, so "skip service" only persists when cash is short or the machine is already `outOfService`. The prompt's "deferred service" chain is therefore cash-constrained rather than purely discretionary.
+- `manage_shop action=open` requires the part to be on hand; a missing-parts shop job cannot be opened at all (parts delay lives in the dealer `repair_machine` path and in `manage_shop action=order` lead time). The prompt's mandatory parts-delay case is reprised through those two paths.
+- The upkeep accrual is not gated by a `realism_v1` ruleset check in current source; it runs whenever `state.upkeep.items` is non-empty, whichever ruleset produced it.
+- `assetDebtHaircutPct` is advisory-only in `v6ObservationViews` and is not posted to NAV or resale (see findings).
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)

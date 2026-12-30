@@ -1,64 +1,41 @@
-# Stage 7 - Profit
+# Stage 7 — Profit
 
-Planned season: seed `1`, ruleset `realism_v1`, opening scenario `standard`, horizon 365 days /
-1,460 ticks. No run was executed, so this stage separates what the source proves from what only a
-run could show.
+## Scope
 
-## Stage verdict
-
-| Dimension | Result |
-| --- | --- |
-| Technical support | **Partially functional** - settlements are double-entry, once-keyed where they must be, and NAV reads the same ledger; but residue failures leave unsaleable inventory on the books, and the audit-credit NAV bucket has no reachable producer. |
-| Economic viability | **Not verifiable** - no fixed-seed 365-day run of this persona exists. |
+Reconcile rejected and completed sales, fines, inventory removal, receivables, cash, and NAV over a second clean cycle and a deliberately blocked cycle; separate technical gate support from persona economics.
 
 ## Evidence matrix
 
-| Gate | Surface | Handler / engine | Persisted state | Ledger / NAV | Exact source symbol | Evidence class | Verdict |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Settled | livestock product sale | `sellLivestockProduct` | inventory quantity/value reduced | revenue to `cash` or `receivables`; balanced | `src/farmbench/engine/livestock-value.ts#livestockSaleBookValueEntries` | source-verified | Pass |
-| Settled | live-animal sale | `sellLivestock` | head/value removed | revenue net of commission; balanced | `registry-livestock.ts#sellLivestock` | source-verified | Pass |
-| Settled | processor pickup | `send_to_processing`, `settleDueProcessing` | scheduled `processing` item | receivable recognised, then cash on due day; item removed once | `src/farmbench/engine/market-system.ts#settleDueProcessing` | source-verified | Pass |
-| Settled | finished-good sale | `sellFinishedGoodLot` | finished lot removed | register price to cash | `src/farmbench/tools/registry/markets.ts#sellFinishedGoodLot` | source-verified | Pass |
-| Settled | residue fine | once per `product:lot:year` | `residueFinePosted` marker | `fines` debit / `cash` credit | `registry-livestock-sales.ts#residueFineOnceKey` | source-verified | Pass (when cash covers it) |
-| Effective | NAV includes the traceability bucket | `environmentalQualityBreakdown` reads `verification.traceabilityCreditCents` and zeroes it once settled | `creditSettlementYearIndex` | signed NAV bucket | `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` | source-verified | **Fail in practice**: producer unreachable (FS-37-02) |
-| Effective | NAV includes the residue bucket | pass +100c, fail -500c, cap 10,000c | `residueTestResult` | signed NAV bucket | `environmentalQualityBreakdown` | source-verified | Pass as designed, but small |
-| Effective | unsaleable lot still valued | `collectRawSums` adds `lot.valueCents` for every inventory row | residue-failed lot remains | holding and forced bases both keep the book value (forced applies the 0.85 inventory haircut) | `src/farmbench/engine/scoring.ts#collectRawSums` | source-verified | **Fail**: a permanently unsaleable lot is still an asset |
-| Effective | rejected sale does not move cash | rejection returns before ledger posting (except the fine and standing) | - | no revenue | sale handlers | source-verified | Pass |
-| Durable | next-tick survival | invariants re-check the log, verification, residue results, herd quarantine | - | - | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified | Pass |
-| Repeatable | second cycle | batch and notice high-water marks retained; once keys per lot/year; no second posting of the same fine | - | - | `postOnceKeyedLedgerEntry` | source-verified | Pass by construction |
-| Economical | persona profitability | - | - | - | - | **not re-probed** | Not verifiable |
+| Gate | Result | Evidence |
+|---|---|---|
+| Rejected sale reconciliation | Pass (source-verified) | `RESIDUE_REJECTED` posts a once-keyed `fines`/`cash` entry, a violation and a −10 buyer-standing move without removing inventory; a retry reads the same outcome. |
+| Completed sale reconciliation | Pass (source-verified) | `sellSpotLot`/`sellLivestockProduct`/`sellFinishedGoodLot` post revenue to `cash` and remove inventory/value; `sellSpotLot` computes the grade-adjusted price; no caller price can enter. |
+| Fines | Pass (source-verified) | `RESIDUE_TEST_FINE_CENTS` 30,000c; `residueFineOnceKey` keyed by product/lot/year; `recordViolation` adds a compliance row. |
+| Inventory removal | Pass (source-verified) | Sale consumes quantity; `disposeRefusedLot`/`dispose_residue_failed_lot`/`disposeContaminatedEggs` write off and remove; disposal cost floors at 2,500c and caps at 50,000c. |
+| Receivables | Pass (source-verified) | Processor pickups book a scheduled `processing` receivable; `settleDueProcessing` collects to cash once and writes off a missed pickup once. |
+| Cash/NAV | Pass (source-verified) | Cash recomputed from the ledger via `accountBalanceCents`; `scoreFarmRun` derives holding and forced-liquidation NAV; refused-lot inventory haircut and clean-audit credit are included. |
+| Second clean cycle | Not verified | No runtime probe. Source path is repeatable: sale → restock → second harvest/collect → sale; daily capacity counters are per-day keys and resets. |
+| Deliberately blocked cycle | Partially verified (source) | Withdrawal, quarantine, standstill, certificate, untraceable and residue-failure refunds are non-destructive (state unchanged on most rejections; wheel/spray/fine exceptions explicitly documented). |
 
-## Reconciliation an authorized run would perform
+## Complete trace
 
-For a clean cycle and a deliberately blocked cycle, an authorized probe would reconcile:
+1. **Completed sale** — e.g. eggs via `sell_product` (`src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`): price from `livestockProductBaseQuoteCents` + `settledLotPriceCents`, grade from the lot/origin, housing premium from the source herd, welfare multiplier, certification premium, then `sellSpotLot` posts revenue and reduces inventory. Cash is re-read from the ledger (`accountBalanceCents`).
+2. **Blocked sale** — `livestockSaleGate`/`livestockLotWithdrawalBlock`/`residueTestAcrossLots` return before mutation; the only side effects are explicitly documented (evasion fine after a cleared evasion; a residue fine on a failed test).
+3. **Fine/violation** — once per key via `postOnceKeyedLedgerEntry`; `recordViolation` writes compliance state; buyer standing clamped ≥0.
+4. **Inventory removal** — sale consumption; refused-lot disposal writes off book value and removes the lot; contamination disposal posts 2,500c.
+5. **Receivables** — `processorPickupFromSale` schedules an amount; `settleDueProcessing` posts `PROCESSING-PAYMENT` to `cash`/`receivables`; missed pickups write off the same amount once.
+6. **Scoring/NAV** (`src/farmbench/engine/scoring.ts#scoreFarmRun`): holding vs forced-liquidation NAV, both bases carried; `stewardshipSignals` includes `cleanAuditCreditCents` and audit readiness; scoring policy hash pins the haircut tables. `SCORING_POLICY_HASH` v4 includes refused-lot inventory haircut.
+7. **Invariants** — `src/farmbench/engine/state/invariants.ts#assertStateInvariants` validates cash/ledger/inventory consistency across ticks; `assertOperationsLogState` validates the log.
+8. **Evidence class:** source-verified for the mechanics; economics not established.
 
-1. cash delta = posted revenues - posted fees - posted fines - posted labour;
-2. inventory delta = lots removed at book value (and lots stuck after a failure);
-3. receivables delta = processor payouts booked minus settled;
-4. NAV delta = cash + inventory + receivables + environmental-quality buckets;
-5. profit = terminal NAV - opening NAV with the same component rules.
+## Source-derived economics (arithmetic, not a probe)
 
-Source arithmetic that is decisive now:
+- Opening state (`src/farmbench/engine/scenario.ts`): `STARTING_CASH_CENTS = 10,000,000`; `H-001` layer herd 60 head; opening inventory includes layer ration, straw bedding, diesel and spare parts. There is no opening dairy/meat herd and no opening processed stock.
+- A single buyer residue failure costs `30,000c` against a `30,000`-cent fine plus lost sale; a paid lab screen costs `1,500c`; a clean audit credit pays only `5,000c` once per year. Six clean audits are needed to offset one fine (and the credit is annual, not per audit).
+- `RESIDUE_TESTED_PRODUCTS` includes `eggs`, `milk`, `honey_extracted`, and processed products; the layer flock directly engages the `eggs` path.
+- Because `BASELINE_RESIDUE_RISK = 0` and the withdrawal gate blocks while withdrawal is active, a compliant run sees deterministic passes and no fines; the persona's "never blocked" edge therefore reduces to gate discipline, not risk management. Profitability of a 365-day clean cycle cannot be established from source alone.
 
-- one failed buyer test fines **30,000c** ($300) and docks buyer standing 10, but only if cash
-  covers the fine;
-- one lab screen costs **1,500c** and permanently stamps the lot;
-- the clean-audit credit is **5,000c** ($50) and can never post;
-- a failed lot's book value stays in inventory NAV indefinitely while it is blocked at every
-  outlet, so the score overstates realisable value in both bases.
+## Persona economics verdict
 
-## Committed economic anchors (dated, not persona evidence)
+**Not established.** Technical gate support is present (partially functional); no fixed-seed dispatcher run was authorized or performed, and source arithmetic neither proves nor disproves a profitable 365-day season for this persona.
 
-`docs/reference/scripted-year-baseline.json` records the scripted crop/layer driver on seeds 1-3,
-365 days, with all three seeds unprofitable (about -23.0M, -27.5M and -16.6M cents). The same artifact
-contains a `26-traceability-chain-audit-farmer` lens with a +60,000c NAV delta on seed 3. That lens is
-a direct-value proxy that stamps `verification.traceabilityCreditCents` (60,000) against 0; it does
-not prove that the live chain-audit producer can reach the bucket. Neither the unprofitability nor
-the lens delta establishes this persona's viability or failure.
-
-## Bottom line
-
-The persona's technical gates mostly exist, but three of its advertised edges - honey sale, chain-audit
-credit, and recovery from a residue failure - do not currently reach a settled outcome. Whether the
-remaining working loop (dairy/egg/meat product sales plus value-added processing) is profitable over a
-365-day season is not established by this source-only audit.

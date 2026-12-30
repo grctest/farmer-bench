@@ -1,37 +1,71 @@
-# Stage 6 — Wear, service and breakdown
+# 6. Wear, service and breakdown
 
-**Stage verdict: Fully functional**
+## Scope
 
-## Claim under test
+`applyMachineWear` must add min(5, hours × wearFactor × 0.1 ×
+`weatherWearMultiplier`) per cultivation event with cold-season wearFactor 4
+against 0.5 in mild conditions. Verify service is due at 100 engine-hours or
+500 km via `machineHoursUntilService` and `runScheduledMaintenance` at the
+condition-gain repair quote (floored at the restored NAV), that
+`breakdownHazard` is min(.25, .01 + .15 × ((100−condition)/100) ×
+min(1, hours/10)) capped at 0.6, and that `machineWorkRateFactor` (1 at
+condition ≥ 70, 0.8–0.9 at 40–69, grounded below 40) reduces real acres
+worked and therefore seedbed quality.
 
-`applyMachineWear` adds `min(5, hours × wearFactor × 0.1 × weatherWearMultiplier)` per event with cold-season wearFactor 4 vs mild 0.5; service is due at 100 engine-hours or 500 km via `machineHoursUntilService`/`runScheduledMaintenance` at the condition-gain repair quote floored at restored NAV; `breakdownHazard = min(.25, .01 + .15×((100-condition)/100)×min(1,hours/10))` capped at 0.6; `machineWorkRateFactor` (1 at ≥70, 0.8–0.9 at 40–69, 0 below 40) reduces real acres and therefore seedbed quality.
+## Verdict
+
+**Partially functional** — wear, service, breakdown, structural break and
+work rate are live. The depth-gauge calibration fuel uplift is the only
+missing leg (FC-01).
 
 ## Evidence matrix
 
-| Aspect | Finding | Exact source symbol / file | Evidence class |
-|---|---|---|---|
-| Wear formula | `baseWear = hours × wearFactor × 0.1`; `wearPoints = min(5, baseWear × weatherMultiplier × (1+overloadUplift))`; condition write via `withRecomputedResale` | `src/farmbench/engine/machinery.ts#applyMachineWear` (~L265-295) | source-verified |
-| Cold vs mild factor | Night pass uses `(freezing ? COLD_WEAR_MULTIPLIER : 0.5)`; `COLD_WEAR_MULTIPLIER=4` | `src/farmbench/engine/machinery-system.ts` (~L438-440); `machinery.ts#COLD_WEAR_MULTIPLIER` (~L167) | source-verified |
-| Service interval 100 h | `MACHINE_SERVICE_INTERVAL_HOURS=100`; `machineHoursUntilService = max(0, 100 - (engineHours - lastServiceEngineHours))` | `machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS`, `#machineHoursUntilService` (~L237-247) | source-verified |
-| Service interval 500 km | `MACHINE_SERVICE_DISTANCE_KM=500`; `machineServiceOverdue` checks odometer | `machinery.ts#MACHINE_SERVICE_DISTANCE_KM` (~L657), `#machineServiceOverdue` (~L747-755) | source-verified |
-| Service quote floored at NAV | `machineMaintenanceCostCents = max(dealer condition-gain quote, NAV uplift)` | `machinery.ts#machineMaintenanceCostCents` (~L253-262) | source-verified |
-| Night service runs | `runScheduledMaintenance` posts the quote, restores condition to 100, resets hour + odometer clocks, defers with `MAINTENANCE_DEFERRED` if cash short | `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` (~L2680-2768) | source-verified |
-| Service-due notice | `SERVICE_DUE` notice naming `schedule_maintenance` when overdue | same (~L2697-2711) | source-verified |
-| Breakdown hazard | `breakdownHazard = min(0.25, 0.01 + 0.15×conditionFactor×hoursFactor)`; `machineBreakdownProbability` caps uplifted total at 0.6 | `machinery.ts#breakdownHazard`, `#machineBreakdownProbability` (~L301-335) | source-verified |
-| Work-rate factor | 1 at ≥70; 0.8–0.9 for 40–69; 0 below `GROUNDED_CONDITION=40` | `machinery.ts#machineWorkRateFactor` (~L375-382) | source-verified |
-| Work-rate reduces acres | productive hours × workRateFactor → acres → later seedbed quality/weed state | `scheduler/index.ts` (~L1108-1116); `crop-operations.ts#machinePhysicsForOrder` (~L437) | source-verified |
-| Tillage own break curve | `tillageImplementBreakageHazard` (cap 0.12) keyed by implement id at Night for `till_soil`/`deep_till` | `machinery-system.ts#tillageImplementBreakageHazard` (~L1725), wear pass (~L441-475) | source-verified |
-| Odometer unconditional | `applyMachineOdometer` runs the Night pass in every ruleset (F-EQ-02 resolved) | `machinery-system.ts#applyMachineOdometer` (~L2361), called ~L671 | source-verified |
+| Stage element | Surface and schema | Registration / availability predicate | Handler → engine mutation | Persisted state + invariants | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Wear per event | n/a (tick) | active order progressed this tick | `applyMachineWear(machine, {hours, wearFactor, weather})` adds `min(5, hours × wearFactor × 0.1 × weatherWearMultiplier(weather))` to condition; `wearFactor = (freezing ? 4 : 0.5) × (1 + fuelQuality) × (1 + fouling)` | condition written through `withRecomputedResale`; both tractor and bound cultivator wear on their own records | `get_machinery_status` shows condition, `appliedWearMultiplier` when freezing | resale/NAV recomputed each write | `src/farmbench/engine/machinery.ts:154`, `:166-220`, `:252-286`; `src/farmbench/engine/machinery-system.ts:470-500` | `source-verified` |
+| Work-rate factor | n/a (scheduler) | active order with attachment | `machineWorkRateFactor(condition)`: 1 at ≥ 70, `0.8 + (c−40)/30 × 0.1` for 40–69 (60 → 0.867), 0 below 40 | productive hours scale; lower rate also feeds `machinePhysicsForOrder().conditionFactor` → higher weed multiplier, higher compaction retention, lower residue retention | `get_machinery_status` shows condition; `observe-views` raises a rate warning when < 1 | more hours → more fuel and operator hours | `src/farmbench/engine/machinery.ts:362-370`; `src/farmbench/engine/crop-operations.ts:440`, `:1926-1950` | `source-verified` |
+| Grounding | `get_machinery_status` | any phase | `machineGrounded(machine)` ⇔ condition < 40 | activation and dispatch refuse `MACHINE_OUT_OF_SERVICE` with `reason: 'grounded_until_serviced'` | notice code `MACHINE_GROUNDED` → `repair_machine` | none | `src/farmbench/engine/machinery.ts:640`, `:767-770`; `src/farmbench/engine/scheduler/machine-capability.ts:196-207`; `src/farmbench/engine/observe-alerts.ts:5583` | `source-verified` |
+| Service interval | `schedule_maintenance {machineId}`; `get_machinery_status` | domain `machinery`, phase `M/A/E` | `machineHoursUntilService(machine) = 100 − (engineHours − lastServiceEngineHours)` (tractor) / distance 500 km on tractor-drawn kit via `odometerKm`; `machineServiceOverdue` true at 0 or km ≥ 500 | `maintenanceScheduled`, `lastServiceEngineHours`, `odometerKm` persisted; `applyMachineOdometer` runs in every ruleset every phase | `SERVICE_DUE` notice names `schedule_maintenance`; status publishes `hoursUntilService`, `dueInKm`, `maintenanceScheduled` | maintenance charge posted at Night | `src/farmbench/engine/machinery.ts:224-238`, `:792-800`; `src/farmbench/engine/machinery-system.ts:2518-2542`, `:2829+` | `source-verified`; committed test FC-08 |
+| Scheduled maintenance settlement | n/a (Night) | due or explicitly booked machine | `runScheduledMaintenance`: if due or booked → charge `machineMaintenanceCostCents(machine)` = max(repair quote for the condition gain, restored NAV gain), reset `lastServiceEngineHours` to current engine hours and odometer to 0; insufficient cash defers with no partial post | service flags reset; invariant checks non-negative counters | `SERVICE_DUE` notice; `maintenanceScheduled` cleared | one `repairs` debit / `cash` credit (via `applyEffects`) | `src/farmbench/engine/machinery.ts:240-250`; `src/farmbench/engine/machinery-system.ts:2829-2900` | `source-verified` |
+| Breakdown hazard | n/a (Night) | worked machine with hours > 0 | `breakdownHazard = min(0.25, 0.01 + 0.15 × ((100−c)/100) × min(1, h/10))`; `machineBreakdownProbability` caps at 0.6 and adds neglect/cold uplift | `outOfService: true`, `readyTick`, `repairTimeDays`, `repairVendor: 'dealer'`, `partsStatus`, `workshopJobId`; order paused `machine breakdown` | `MACHINE_BREAKDOWN` notice → `repair_machine`; status shows `outOfService`, `readyTick`, `repairTimeDays` | repair priced later through `repair_machine`; no automatic cash post on the break itself | `src/farmbench/engine/machinery.ts:288-330`, `:433-451`; `src/farmbench/engine/machinery-system.ts:502-560` | `source-verified` |
+| Tillage structural break | n/a (Night) | worked `till_soil`/`deep_till` implement | `tillageImplementBreakageHazard(hours, condition, deepPass)` capped at 0.12; rolled on the implement id at Night | implement `outOfService: true`; a broken implement blocks the tractor order too (`workingMachineId` check) | `MACHINE_BREAKDOWN`; the paused order reason is `machine breakdown` | repair later | `src/farmbench/engine/machinery-system.ts:1812-1838`, `:490-535`, `:622-640` | `source-verified` |
+| Fuel-quality / fouling uplift | `clean_implement`, fuel contamination seams | `M/A/E` / Night | `fuelQualityUpliftPct` and `foulingWearUpliftPct(implementFoulingPct)` feed wearFactor; `clean_implement` resets `lastCleanoutDay` and posts its paid cost | `lastCleanoutDay` persisted; `implementFoulingPct` derived from residue history | cleanout notice / fuel-quality notices | `clean_implement` posts one cash debit | `src/farmbench/engine/machinery.ts:703-760`, `:2333+`; `src/farmbench/tools/registry/machinery-logistics.ts:437+` | `source-verified` |
+| Depth-gauge calibration uplift | n/a | active `till` order | `regimeFuelUplift` on the tank draw omits the implement → 0 % uplift (see stage 4 / FC-01) | — | `CULTIVATOR_DEPTH_UNCALIBRATED` | uplift not posted on tank path | `src/farmbench/engine/machinery-system.ts:389-401` | `source-verified` (defect) |
 
-## Full trace
+## Trace
 
-- **Public tool / action.** `schedule_maintenance {machineId}`, `repair_machine` (stage 7), `configure_machine`; `get_machinery_status` publishes condition/hours/service/wear.
-- **Registration/availability.** Maintenance/dealer tools in `machineryToolEntries`/`shopToolEntries`; `schedule_maintenance` enabled by `SERVICE_DUE`/`DUE_SERVICE` notices.
-- **Handler → engine mutation.** `schedule_maintenance` stamps `maintenanceScheduled`; Night `runScheduledMaintenance` posts the exact quoted cost, restores condition via `repairMachine(machine, 100-condition, 0)`, resets `lastServiceEngineHours` and `odometerKm`. Wear pass applies `applyMachineWear` and rolls `rollBreakdown`/structural break; a failure stamps `outOfService`, `readyTick`, `repairQuote.days` and resume ids.
-- **Scheduler/Night.** `createMachinerySystem` wear/service pass runs per phase; breakdown sets `MACHINE_BREAKDOWN`/`MACHINE_GROUNDED` notices.
-- **Persisted state / invariants.** `machine.condition`, `engineHours`, `lastServiceEngineHours`, `odometerKm`, `outOfService`, `readyTick` persisted; post-invoke invariants validate finite bounds and resume ids.
-- **Observation.** `get_machinery_status` publishes hours/service state; `SERVICE_DUE → schedule_maintenance`, `MACHINE_BREAKDOWN → repair_machine`, `OVERDUE_ORDER → get_work_order_resume` (`observe-alerts.ts#NOTICE_TOOL_BY_CODE`).
-- **Ledger/NAV.** Service posts one `repairs` debit / `cash` credit at the NAV-floored quote; condition write recomputes resale from the stable basis (no NAV mint). Breakdown downtime is time, not a second cash charge.
-- **Recovery.** Due service → `schedule_maintenance`; deferred for cash → `borrow_operating_line`; breakdown → `repair_machine`/`get_work_order_resume`.
+1. **Wear** is applied every phase for any machine whose order progressed
+   that tick. The tiller wears per hour worked; at condition 60 the tractor
+   and cultivator both lose `hours × 0.5 × 0.1` in mild weather (e.g. 7.3 h →
+   0.37 points) and `hours × 4 × 0.1` (capped at 5) in freezing weather.
+2. **Work rate**: at condition 60 the factor is 0.867, so a 40 ac field takes
+   ~8.5 h instead of ~7.3 h, and the lower factor also degrades the seedbed
+   (weed multiplier and compaction retention read `conditionFactor`).
+3. **Service**: the tractor crosses 100 engine-hours (or the pair crosses
+   500 km) → `machineServiceOverdue` true → dispatch refuses `DUE_SERVICE`
+   naming `schedule_maintenance`; `runScheduledMaintenance` charges the
+   condition-gain quote at Night and resets the service clocks. The cultivator
+   itself carries no engine hours; its service seam is the 500 km odometer
+   from `applyMachineOdometer`.
+4. **Breakdown**: the per-tick probability is bounded at 0.25 by
+   `breakdownHazard` and 0.6 in `machineBreakdownProbability`. A break sets
+   `outOfService` and pauses any bound order with `machine breakdown`.
+5. **Tillage break** is separately rolled on the implement id at up to 12 %
+   per worked Night, so a worn cultivator can break its own frame.
 
-Back to [index](README.md).
+## Gaps
+
+- **FC-01 (Medium).** The depth-gauge calibration fuel uplift is not charged
+  in the on-board tank path.
+- **Observation note.** `get_machinery_status` exposes condition and
+  `hoursUntilService`, but there is no per-implement `calibrationDue` field for
+  `cultivator_depth` beyond the generic `calibrationDueKinds`-style projection
+  (see stage 4 status description). This is an advisory gap only.
+
+## Evidence classes
+
+- `source-verified`: wear formula, work rate, grounding, service, breakdown,
+  structural break, fouling.
+- `committed-artifact`: FC-08, FC-09, FC-13.
+- `runtime-probed`: none.
+

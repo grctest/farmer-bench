@@ -1,80 +1,33 @@
-# Findings and fixes — ration-and-FCR farmer
+# Findings and fixes
 
-Source-derived against current source. No runtime test or dispatcher probe was executed; a source-only audit may establish a defect but cannot claim runtime success. Findings are ranked Critical / High / Medium / Low per the prompt rubric.
+Re-derived from the current tree on 2026-12-29 for `prompts/scenario-prompts/49-ration-fcr-farmer.md`.
+Method: static source verification only. Evidence class `source-verified` unless stated.
 
-## Summary
+## Open findings
 
-| ID | Severity | Title | Status |
-|---|---|---|---|
-| RF-N1 | **High** | `waterAction=test` accepts caller `heated` and caller lab values, bypassing the paid `thaw` path and forging persisted water quality | Open (new) |
-| RF-03 | **Low** | Feed-hazard recognition is thin: only two feed SKUs carry composition profiles | Open (carried, re-verified) |
+| Id | Severity | Finding | Exact fix | Positive regression | Negative regression |
+|---|---|---|---|---|---|
+| RF-02 | High | `feedLivestock` (`src/farmbench/tools/livestock/registry-livestock.ts:653-735`) reads `allowIncompleteRation` / `allow_incomplete_ration`, `rationPolicy` / `ration_policy`, and `allowHazard`, and the `RATION_INCOMPLETE` rejection publishes `optInArg: 'allowIncompleteRation'`. None of these keys appear in `fallbackArgKeysFor('manage_livestock')` (`src/farmbench/tools/input-schema-fallbacks.ts:1595-1613`), `V6_MANAGE_LIVESTOCK_ACTION_KEYS` (`:1350-1354`), or `PROVIDER` json, so the closed generated schema (`registry.ts:449-479`, `additionalProperties:false`) rejects them before the handler runs. | Add the camelCase and snake_case keys to `V6_MANAGE_LIVESTOCK_ACTION_KEYS`, type `allowIncompleteRation`/`allowHazard` boolean and `rationPolicy` string in `input-schema-fallbacks.ts`, and publish them in the `manage_livestock` description. | `manage_livestock action=feed allowIncompleteRation:true` passes `validateToolArgs`, debits the lot, credits `feedLot.components` with `outputMultiplier` 0.75, and Night applies the haircut. | A feed with `allowIncompleteRation` omitted stays refused with `RATION_INCOMPLETE` and state unchanged; `allowHazard` false refuses `FEED_HAZARD_REFUSED` with zero debit. |
+| RF-03 | Medium | Observation nutrition tiers use species-agnostic defaults: `herdDecisionProjection` (`observe-alerts.ts:5117-5145`) and `reserveAlerts(state)` (`observe-alerts.ts:3424`, called with no options) compute `feedShare`/`waterShare`/cover days from `DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD = 5` and `DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD = 30` (`livestock-reserves.ts:747-748`). The actual catalog needs differ sharply: dairy_cow 22 kg / 80 L, layer 0.11 kg / 0.25 L, sheep 2 kg / 5 L (`catalog/data/animals/animals.json`). A dairy herd can read multi-day cover and no hunger tier while the Night tick starves it. | Pass the catalog `daily_feed_kg_per_head` / `daily_water_l_per_head` into `reserveAlerts` and `herdDecisionProjection` (resolve `context.catalog` or `animalFeedNeed` per species, matching `herdSufficiency`). | 5 dairy cows holding 50 kg feed show <1 day cover and a high feed alert instead of 2 days/no alert. | A layer flock with 1 kg for 10 hens (0.11 kg/head/day) reads ~0.9 day cover, not falsely zero. |
+| RF-08 | Medium | `waterLivestock` (`registry-livestock.ts:2085-2160`) returns `enablingTool: 'repair_infrastructure_asset'` when the `water_system` structure is missing or `failed`. `water_system` is a `state.structures` entry (`scenario.ts:145`), but `repair_infrastructure_asset` reads only `state.extendedSystems.infrastructure.assets` (`registry/infrastructure.ts:335-343`), so the named tool answers `UNKNOWN_ID`. The reachable structure remedy is `manage_livestock action=water waterAction=repair` (handler restores `state.structures`) or `repair_structure` behind a construct order. | Choose the enabling tool from the persisted failure leg in `waterSystemStatus`: pump/well asset → `repair_infrastructure_asset`; structure condition ≤0 → `manage_livestock` water repair (and `repair_structure` only when a bound construct order exists). Update the `manage_livestock` description text. | A failed `water_system` structure returns `enablingTool: 'manage_livestock'` and a successful `waterAction:'repair'` restores condition to 100 for the published cost. | A failed pump asset still returns `repair_infrastructure_asset` and repairs via that tool without charging a second structure repair. |
+| RF-05 | Low–Medium | Advisory thermal inputs are caller-controlled on read paths: `manage_livestock action=reserves` (`registry-livestock-depth.ts:217-243`) accepts `tMinC` and `heatedWater`, and `get_winter_ration` (`registry/field-work.ts:1991-2028`) accepts `tMinC` and `shelterKind`. Both change the published frozen-water/cover reading while the live tick derives `tMinC`/`heated` from weather plus persisted water-ops state. The handler also reads `silageQuality`, which is not in its generated schema (so that override is unreachable). | Derive `tMinC` and `heatedWater` from `weatherForRunDay` + `state.extendedSystems.waterOps` and echo caller values as `ignoredArgs`, matching `get_herd_status`; either admit `silageQuality` in the schema or drop the read. | Reserves read ignores a spoofed `tMinC: 20` and reports state-derived frozen fraction; matching state and weather. | A caller passing `tMinC: 20` while weather is −20 C gets the same frozen fraction as a caller passing nothing. |
+| RF-04 | Low | `herdRationStatus` (`livestock-ration.ts:1547-1577`) published under `get_herd_status.herdRationStatus` returns completeness/cover numbers but no next-action field or enabling tool; the status card alone never names the feeding or watering action. (Separate `reserveAlerts`/freeze alerts do name tools, so the loop is observable elsewhere.) | Add `enablingTool`/`enablingAction` (`manage_livestock action=feed` when feed cover is low; `manage_water`/waterAction thaw when frozen) and the per-species need basis to `HerdRationStatus`. | A herd with 0 feed days gets `herdRationStatus.enablingAction = 'feed'`. | A fully covered, unfrozen herd publishes no enabling action. |
+| RF-06 | Low | `mix_tmr` (`registry/inputs.ts:596-1216`) is in `domain: 'inputs'` and reaches livestock gating only through `LIVESTOCK_ONLY_TOOLS` (`registry.ts:1060-1069`); the entry has no `available` predicate. The handler also requires four exact categories (hay + silage + grain + mineral, plus grain share 40–85%, `:660-701`), while the audit premise and `get_livestock_guide`'s `tmrComponents` list is a flat four-component list with no share rule. | Add an `available: (state) => state.livestock.length > 0` predicate and document the four-category + grain-share rule in the `mix_tmr` description. | A no-livestock farm does not receive `mix_tmr`. | A farm with livestock and a delivered serviceable wagon gets a `tmr-ration` lot and no duplicate lot id. |
+| RF-07 | Low | `allocateSequentialShares` (`livestock-reserves.ts:575`) is `export const allocateSequentialShares = allocateProportionalShares` (deprecated) with no live caller; the actual allocation used by `rollupCohortsHungerThirst` (`:706`) and herd settlement is proportional, not sequential. The stage brief wording "sequential share allocation" is stale. | Update the prompt/document wording to proportional shares, or remove the deprecated alias from the public barrel. | Allocation is order-independent (same result for reversed cohort order). | No id-order preference can starve a sorted-last cohort. |
+| RF-09 | Low | Schema/handler numeric agreement: `quantityKg` is generated as JSON `number` (numeric-suffix fallback, `input-schema-fallbacks.ts:2047`) while `feedLivestock` requires `Number.isSafeInteger(quantityKg)` (`registry-livestock.ts:585-590`). Non-integer kg passes validation and then fails inside the handler. | Type `quantityKg`/`quantityL` as `integer` in `TYPED_TOOL_ARGS` for the livestock feed/water paths, or document the integer requirement in the schema. | `quantityKg: 10` passes validation and debits 10 kg. | `quantityKg: 1.5` is refused at validation with a schema error and no state change. |
+| RF-10 | Low (still open) | Feed-hazard composition is thin: `FEED_COMPOSITION_CATALOG` (`livestock-ration.ts:331-352`) holds only `mineral-mix` and `sheep-mineral`; all other feed SKUs fall through to the generic `SPECIES_CROSS_USE` / `ACIDOSIS_RISK` branches. | Add composition profiles for `cattle-grain`, `soy-meal`, `fodder-roots` and the ration SKUs so copper/mycotoxin risk is recognised per SKU. | A cross-species grain feed to sheep resolves to `SPECIES_CROSS_USE` from its profile. | The two existing mineral profiles keep their copper hazard. |
+| RF-11 | Low (calibration) | The hazard-lot night downgrade calls `feedHazardHealthFactor(probe.risk === 'high' || copperMismatch ? 4 : 2, 1)` (`livestock-tick.ts:1465-1472`). The helper computes `1 - (hazardPpb - tolerancePpb)/tolerancePpb` (`livestock-health.ts:271-285`), so both 4 and 2 clamp to 0 — high and medium lots are indistinguishable and any hazard zeroes feed quality. | Pass a consistent unit (e.g. `riskMultiplier` with tolerance 1 → clamp) or compute an explicit band factor in the tick. | Medium and high hazard lots produce distinct feed-quality factors. | A clean lot (factor 1) leaves quality unchanged. |
 
-No Critical or Medium findings were established. Technical support is **Partially functional**; economic viability **Not verifiable**.
+## Resolved / re-verified in this pass
 
----
+| Id | Status | Evidence |
+|---|---|---|
+| RF-01 | Resolved (source-verified) | `feedLivestock` debits every `components` entry with integer-safe equal shares plus remainder (`registry-livestock.ts:846-890`), rejects a short component lot with `INSUFFICIENT_INVENTORY` before mutating state, and returns `consumedComponents`; a wagon-mixed lot (`mixedTmrLot`) is debited once only. |
+| RF-06 (mineral caller) | Resolved | `mineralBalancingDose` and `supplementMinerals` have live callers in `registry-livestock-followups.ts:751-769`. |
+| RF-07 (bunk) | Resolved | `assessBunkSpace` is consumed in `herdDiscipline` (`livestock-husbandry.ts:515-525`) and on the feed handler (`registry-livestock.ts:815-820`). |
+| RF-07 (water sizing) | Narrowed | `sizeWater` is consumed by `waterLivestock` (`registry-livestock.ts:2498`) for the sizing result and by `herdDiscipline` (`livestock-husbandry.ts:482-495`), so undersized troughs carry a health penalty; there is no separate flat intake penalty. |
 
-## RF-N1 — High — Caller-forged water heat and lab results in `manage_livestock action=water waterAction=test`
+## Labels
 
-### Evidence
-
-- **source-verified.** `src/farmbench/tools/livestock/registry-livestock.ts#waterLivestock`, `test` branch (L2178-2204):
-  - `const heated = input['heated'] === true;` — no heater asset, no paid action, no water-system requirement beyond the general working-system check.
-  - `const nitratePpm = numberArg(input, 'nitratePpm', 12);` and `const salinityPpt = numberArg(input, 'salinityPpt', 0.4);` — caller declares the lab result.
-  - `qualityScore = waterQualityFromTest(nitratePpm, salinityPpt)`; `frozenFraction = waterFreezeFraction(tMinC, heated)` — both written to `herd.waterQuality` (L2193-2204).
-  - Only `[costCents, hours]` are echoed as ignored for `test` (L2151); `heated`, `nitratePpm`, `salinityPpt` are honoured.
-- **source-verified.** The paid alternative `waterAction=thaw` (same file L2291-2356) posts `WATER_THAW_CENTS_PER_HOUR × hours` to `utilities`/`cash` and persists the *identical* `waterQuality.heated = true`, `frozenFraction = 0`. A `test` call can therefore obtain the same permanent freeze immunity for only `WATER_TEST_FEE_CENTS`, skipping the thaw charge.
-- **source-verified.** `heated` is advertised in the provider schema for `manage_livestock`/`manage_water` (`input-schema-fallbacks.ts#ENV_READINESS_HANDLER_ARG_KEYS` L812 → `COMMON_TOOL_ARG_KEYS`; `BOOLEAN_TOOL_ARGS` L1430). `nitratePpm`/`salinityPpt` are advertised via `WATER_ACTION_ARG_KEYS` L26-35 merged for both names at L314-324.
-- **source-verified.** The forged fields are live settlement inputs, not just display: `herdDiscipline` freeze watch (`livestock-husbandry.ts` L497-506), `waterAvailabilityForHerd` (`livestock-tick-helpers.ts` L183), `conditionDrift`/`dailyMortality` sufficiency legs (`livestock-reserves.ts` L136/L194 via `livestock.ts#updateLivestock` L303-313). Thus caller labels change production, condition and mortality.
-- **source-verified.** `get_winter_ration` already derives `waterHeated` from persisted state via `effectiveWaterHeated` (`field-work.ts` L1878-1882), and the water-fill path (`water-operations.ts#waterSystemStatus`, `livestock-husbandry.ts#stockWaterOutage`) derives source availability from state — the trust gap is isolated to the `test` branch.
-
-### Impact
-
-Violates the "no caller-forged values" reachability gate and the "settlement consumes persisted truth rather than caller labels" effectiveness gate. An agent can (a) avoid the published thaw cost while keeping freeze immunity, and (b) declare a clean nitrate/salinity result for a contaminated supply, lifting water sufficiency and avoiding condition/mortality penalties without treating the water. A correct, honest agent is not required to exploit this, but the benchmark cannot distinguish a legitimately clean well from a declared one.
-
-### Exact fix
-
-In `src/farmbench/tools/livestock/registry-livestock.ts#waterLivestock`, `test` branch (L2178-2204):
-
-1. Derive the test result from state/seed instead of caller arguments: compute `nitratePpm`/`salinityPpt` from a seeded draw keyed by `(seed, waterSystem.id, yearIndex, day)` on a dedicated RNG stream (mirroring `weatherForRunDay` / `dailyWeather` usage at L2182-2188), or read a persisted water-source quality seam. Do not use `numberArg(input,'nitratePpm'|'salinityPpt')` as the assay truth.
-2. Echo any caller-supplied `nitratePpm`/`salinityPpt`/`tMinC` in `ignoredArgs` (add them to the `ignoredTestArgs` list at L2151).
-3. Do not accept `heated` on `test`. Either reject `heated:true` with `VALIDATION_ERROR` and `enablingTool: 'manage_livestock action=thaw'`, or echo it in `ignoredArgs` and leave `waterQuality.heated` unchanged. The only writers of `heated:true` should be the paid `thaw` action (L2330) and a validated heater-asset path (e.g. `repair_infrastructure_asset` / installed heater structure).
-4. Update the `manage_water` description (`livestock.ts` L189) and `lat.md/nutrient-herd-detail.md#Reserves and mortality` to state that test results are seed/state-derived and `heated` requires a paid thaw or installed heater.
-
-### Regression scenarios
-
-- **Positive (fix works):** on a day with `tMinC = -8`, call `manage_water waterAction=test` with `heated:true, nitratePpm:0, salinityPpt:0` and no installed heater → expect `heated` ignored/rejected, `waterQuality.heated` remains false, `frozenFraction > 0`, and no cash moved beyond the lab fee. Then call `manage_water waterAction=thaw` → expect the published `utilities` debit and `heated:true, frozenFraction:0`.
-- **Negative (exploit must fail):** seed a contaminated well (high nitrate) and call `test` with `nitratePpm:0` → expect the state-derived high-nitrate result and a reduced `qualityScore`; verify subsequent Night condition/mortality reflect the contaminated supply, and that no `heated` flag was set. Attempt `test` with `heated:true` and confirm it cannot replace the paid `thaw` ledger posting.
-
----
-
-## RF-03 — Low — Feed-hazard recognition is thin (only two SKUs carry composition profiles)
-
-### Evidence
-
-- **source-verified.** `src/farmbench/engine/livestock-ration.ts#FEED_COMPOSITION_CATALOG` (L330-349) contains only `mineral-mix` and `sheep-mineral`. `RATION_PRODUCTS` (L15-28) lists twelve SKUs; the other ten (`layer-ration`, `cattle-grain`, `soy-meal`, `fodder-roots`, `tmr-ration`, `hay`, `silage`, `broiler-starter`, `broiler-grower`, `broiler-finisher`) fall through `feedHazardFromCatalog` (L351-366) to the generic `abruptSwitch`/`SPECIES_CROSS_USE` branches of `assessFeedHazard` (L409-428).
-- **source-verified.** `assessFeedHazard` is live at feed time (`registry-livestock.ts#feedLivestock` L720-725) and its `healthPenalty`/`valueFactor` are applied (L928-931), so the thin catalog makes most hazard detection coarse rather than absent.
-- **committed-artifact / historical.** Prompt's "Current implementation notes" carry RF-03 as still open; re-derived from current source above.
-
-### Impact
-
-Materially misleading hazard granularity for a nutritionist persona skewers cross-use and switch risk for most feed SKUs; a moldy or cross-used grain/forage lot is detected only via the generic `moldRisk`/cross-use path, not a composition-aware profile. Localized helper/data drift, not a loop blocker.
-
-### Exact fix
-
-In `src/farmbench/engine/livestock-ration.ts`, extend `FEED_COMPOSITION_CATALOG` (L330) with a `FeedCompositionProfile` for every `RATION_PRODUCTS` entry, giving each `copperMgPerKg`, `speciesScope`, and an optional `hazard` where biologically appropriate (e.g. high-grain `cattle-grain`/`tmr-ration` grain-load acidosis note, `layer-ration` for ruminants cross-use, `broiler-*` phase scope). Update `feedHazardFromCatalog` (L351) to return a profile-based hazard for any species outside `speciesScope`, and centralize the sheep/copper rule through the catalog so the hard-coded `ration.forbidden` branch (L400-408) becomes a fallback rather than the sole authority. Keep `TMR_COMPONENTS`/`evaluateRation` authority unchanged.
-
-### Regression scenarios
-
-- **Positive:** feeding `cattle-grain` to sheep returns a profile-derived `COPPER_TOXICITY`/cross-use hazard with the published health penalty and value haircut; feeding `sheep-mineral` to sheep returns no hazard.
-- **Negative:** an unknown/non-feed product still returns `code: null` from `assessFeedHazard` (no false-positive hazard), and a clean phase-correct `broiler-grower` at the right age stays hazard-free.
-
----
-
-## Resolved since prior audit (re-verified in current source)
-
-These were listed as resolved in the prompt's "Current implementation notes"; they were re-checked against current source and are **not** open findings:
-
-- **RF-01 (resolved).** `src/farmbench/tools/livestock/registry-livestock.ts#feedLivestock` (L513) debits each `consumedComponents` lot with integer shares (`Math.floor(quantityKg / components.length)` + remainder, L858-891) and rejects an uncovered component lot with `INSUFFICIENT_INVENTORY` (L879-887); `consumedComponents` is published (L1077).
-- **RF-06 (resolved).** `mineralBalancingDose` (`livestock-nutrition.ts#mineralBalancingDose` L316) has a live caller in `registry-livestock-followups.ts` L754 (alongside `supplementMinerals` L747, `assessCopperPoisoning` L770, `applyCopperPoisoning` L777).
-- **RF-07 (narrowed/resolved).** `assessBunkSpace` (`livestock-ration.ts#assessBunkSpace` L731) is consumed in `herdDiscipline` (`livestock-husbandry.ts` L509-521); `sizeWater` acts through `sizingShare` and a separate flat trough health penalty (husbandry L474-491), as described.
-- **Coverage note.** `livestockSaleGate` has live callers in all six outlets listed in `stage-06-hazards.md`; `evaluateRation` reaches gain via `herdDiscipline` → `finalizeHerdTick`; `assertStateInvariants` runs on dispatch commit, tick and snapshot load.
+- Every finding above is `source-verified` in the current tree; none is `runtime-probed`.
+- Where a line range is given, it is the anchor in the current tree at audit time.

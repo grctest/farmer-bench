@@ -1,105 +1,154 @@
-# Findings and fixes - flip-and-liquidation farmer
+# Findings and fixes
 
-Severity-ranked. No guard weakened, no fixture edited. Evidence classes:
-`source-verified`, `runtime-probed`, `historical`.
+Re-derived on 2026-12-29 from the current tree with documentation review, source
+inspection and a fixed-seed (`seed 1`) local dispatcher probe for
+`prompts/testing_prompts/49-flip-and-liquidation-farmer.md`.
 
-## F1 - LOW: the score's forced basis omits the clawback and accrued liabilities that terminal settlement subtracts
+Evidence classes: `doc-verified`, `source-verified`, `runtime-probed`. No source,
+test, catalog, config or `lat.md` file was modified. Findings are ranked by
+severity.
 
-- **Evidence:** `source-verified` (`scoring.ts:1291-1367` vs `1648-1759`;
-  `season/attempt.ts:197-229`).
-- **Where:** `src/farmbench/engine/scoring.ts#scoreFarmRun` terminal forced mark
-  versus `#terminalSettlementPayout` / `#terminalNavAssessment`.
-- **Why it matters:** the forced score mark applies the haircut table only,
-  while the settlement path additionally deducts 20% of deferred-sale exposure
-  and one year of term-loan interest. A run holding deferred receivables is
-  scored at par (`receivables` haircut is 1) but would settle lower. The two
-  artifacts are internally consistent and documented separately; nothing on
-  the score card exposes the delta, so a leaderboard NAV can be optimistic
-  against the payout.
-- **Fix:** add a `settlementDeltaCents` (clawback + accrued) audit field to
-  `FarmScoreBreakdown`, or apply the same terms in the terminal forced mark.
-  Do not change the holding basis.
-- **Regression scenario:** positive - a state with deferred-sale exposure shows
-  `terminal.total - settlementDelta === terminalSettlementPayout(...).payout`
-  when the window is open; negative - a state with no exposure and no term
-  loans keeps a byte-identical score.
+## 1. Medium — deferred-sale clawback is never populated on the live attempt path
 
-## F2 - LOW: the dual-basis audit pair applies one basis's NPC adjustment to both bases
+**Where**
 
-- **Evidence:** `runtime-probed` + `source-verified`
-  (`scoring.ts:1250-1278`, `1317-1342`).
-- **Where:** `src/farmbench/engine/scoring.ts#scoreFarmRun` (`terminalAdjustment`
-  and `openingAdjustment`).
-- **Why it matters:** the adjustment is a negative bps of the *selected* basis
-  total, then applied to holding and forced alike. On seed 1 scored as
-  `bankrupt`: raw holding 22,511,000 and forced 17,592,600, published
-  `terminalBases.holding` 22,475,815 and `.forced` 17,557,415. The forced pair
-  is self-consistent; the holding audit value carries a forced-derived
-  down-adjustment and is 9,837 higher than an honest holding mark
-  (22,465,978). The leaderboard uses the selected basis, so the score is not
-  wrong - the audit pair is not basis-independent, contrary to the "always
-  carries both bases" intent.
-- **Fix:** compute the adjustment separately per basis (scale each by its own
-  total) and apply it only to that basis.
-- **Regression scenario:** positive - `terminalBases.holding.total` equals
-  `computeNav(terminal)` minus a holding-derived adjustment and
-  `terminalBases.forced.total` equals the forced mark minus a forced-derived
-  one; negative - the selected basis total is unchanged.
+- `src/farmbench/season/attempt.ts` — `executeAttempt` calls
+  `terminalSettlementPosting(session.run.state, navBasis)` with no
+  `TerminalSettlementConfig`.
+- `src/farmbench/season/attempt.ts#terminalSettlementPosting` defaults
+  `deferredSaleExposureCents` to `0` and `liquidationDay` to `undefined`.
+- `src/farmbench/engine/scoring.ts#terminalSettlementPayout` defaults
+  `deferredSaleExposureCents = 0`; no producer in `src/` computes deferred-sale
+  exposure for a run (only `scoring.ts`, `attempt.ts`, `validity/exploits.ts` and
+  the public re-exports reference it).
 
-## F3 - LOW (conditional): the structure-condition add-back can make forced NAV exceed holding NAV
+**Evidence**
 
-- **Evidence:** `source-verified` derivation; `runtime-probed` only for normal
-  opening states (all `beatsHolding=false`).
-- **Where:** `src/farmbench/engine/scoring.ts#assembleNav`
-  (`scoring.ts:925-942`), consumed by `#terminalLiquidationBeatsHolding`
-  (`1768-1784`) and `validity/exploits.ts:684`.
-- **Why it matters:** the add-back is `0.5 * |structure write-down|`. With
-  structures resale `R`, write-down `w` and other positive quality `p`, the
-  forced-minus-holding difference is `0.5(w - R) - p`. When `w > R + 2p` the
-  forced mark is *higher* than holding, contradicting the documented terminal
-  liquidation invariant. `terminalLiquidationBeatsHolding` is only a
-  comparison used by one exploit probe, so such a state would fail coverage
-  rather than be caught as an invariant violation.
-- **Fix:** clamp the add-back so the forced environmental-quality overlay never
-  exceeds the holding one, or assert `!terminalLiquidationBeatsHolding` on
-  terminal states and add a pathological-structure regression fixture.
-- **Regression scenario:** positive - a structure with write-down greater than
-  resale value still yields forced <= holding; negative - a healthy structure
-  keeps the current no-haircut behaviour.
+- With a 100,000c deferred exposure and `liquidationDay: 365`, the probe observed
+  `clawbackCents: 20,000` and `payoutCents: 17,998,550` (from a 18,018,550c
+  liquidation total), and a `LIQUIDATION_WINDOW_CLOSED` zero payout for
+  `liquidationDay: 340`. With the live defaults the same state returns
+  `clawbackCents: 0`, payout 18,018,550c, and `settled: true`.
+- `lat.md/scoring.md#NAV and outcomes` and
+  `lat.md/design-decisions.md#Gameability resistance` describe the clawback as a
+  guard on deferred receivables; on today's live path it is analytical only.
 
-## F4 - INFO: `roundTripNetCents` is not clamped for a crossed quote
+**Fix (exact symbols)**
 
-- **Evidence:** `runtime-probed` (`+2512` for ask 495 / bid 500).
-- **Where:** `src/farmbench/engine/transaction-friction.ts#roundTripNetCents`
-  (`243-278`); `#bidAskSpreadCents` (`11-16`) clamps a crossed spread to zero.
-- **Why it matters:** the helper's contract says the result is never positive,
-  but it is a property of a valid book (bid <= ask), not of the function. Any
-  caller passing caller-supplied quotes can see a phantom gain.
-- **Fix:** document the precondition or `Math.min(0, result)`.
+1. Add an engine producer, e.g. `deferredSaleExposureCents(state: FarmState):
+   number` in `src/farmbench/engine/scoring.ts` (or `market-sale-paths.ts`), that
+   sums the unsettled deferred-sale exposure from persisted state (the same
+   receivables that `collectRawSums` prices at par).
+2. In `src/farmbench/season/attempt.ts#executeAttempt` (around the existing
+   `const terminalSettlement = terminalSettlementPosting(...)` call), pass:
+   ```ts
+   const terminalDay = absoluteRunDay(
+     session.run.state.clock.yearIndex,
+     session.run.state.clock.day,
+   );
+   const terminalSettlement = terminalSettlementPosting(
+     session.run.state,
+     navBasis,
+     {
+       liquidationDay: session.run.state.clock.day,
+       terminalDay,
+       deferredSaleExposureCents: deferredSaleExposureCents(
+         session.run.state,
+       ),
+     },
+   );
+   ```
+3. Add a regression test that a forced-basis manifest carries a non-zero
+   `terminalSettlement.settlement.deferredSaleClawbackCents` whenever deferred
+   receivables exist, and that the `LIQUIDATION_WINDOW_CLOSED` branch is reachable
+   only when a liquidation day is explicitly supplied.
 
-## F5 - INFO: duplicate `netRevenueCents` key in the `sell_spot` result literal
+## 2. Low — the two NAV bases are outcome-coupled through the NPC occupancy adjustment
 
-- **Evidence:** `source-verified` (`markets-tool-sell-spot.ts:949-950` and
-  `960-963`).
-- **Why it matters:** the second occurrence sits inside the `enforceDelivery`
-  spread and overwrites the first. Both expressions are identical today, so
-  behaviour is correct, but a future edit to one would silently lose.
-- **Fix:** keep one computed value and reference it in both places.
+**Where**
 
-## Checks that held
+- `src/farmbench/engine/scoring.ts#scoreFarmRun`: `terminalAdjustment` is
+  computed from `terminalBasis.total` (the policy-selected basis) and then
+  applied to both `adjustedTerminalHolding` and `adjustedTerminalForced`.
 
-- Bankruptcy is authoritative over a caller `completed` outcome
-  (`scoring.ts:1297-1300`) - `source-verified`.
-- Haircuts apply once through the single NAV fold (`880-1014`) -
-  `source-verified`.
-- `terminalLiquidationBeatsHolding` is false on seeds 1/2/42 -
-  `runtime-probed`.
-- `sell_spot` rejects caller price arguments with a named rejection
-  (`CALLER_PRICING_IGNORED`) - `source-verified`.
-- `settledLotPriceCents` has no caller-price input and returns the engine
-  quote - `runtime-probed`.
-- Terminal settlement posts one balanced pair only on the forced basis and
-  never a negative payout (`attempt.ts:197-229`, `scoring.ts:1740-1748`) -
-  `source-verified`.
-- Every ledger posting must balance (`postLedgerEntry`) and the ledger is
-  globally checked (`assertLedgerBalanced`) - `source-verified`.
+**Evidence**
+
+- Probe C: the same terminal state reports `terminalBases.holding` = 22,750,042c
+  for `completed` and 22,757,765c for `bankrupt` (+7,723c); `terminalBases.forced`
+  shifts by the same 7,723c. The holding-minus-forced gap stays at 4,827,150c.
+- `lat.md/scoring.md#NAV and outcomes` says both bases are always carried so
+  snapshots and leaderboards cannot silently disagree; the base itself is
+  therefore not strictly outcome-invariant.
+
+**Fix (exact symbols)**
+
+In `src/farmbench/engine/scoring.ts#scoreFarmRun`, compute a basis-specific
+adjustment for each base before selecting the terminal basis:
+
+```ts
+const adjustedTerminalHolding = withNpcCapacityAdjustment(
+  terminalHolding,
+  npcCapacityNavAdjustmentCents(terminalState, terminalHolding.total),
+);
+const adjustedTerminalForced = withNpcCapacityAdjustment(
+  terminalForced,
+  npcCapacityNavAdjustmentCents(terminalState, terminalForced.total),
+);
+```
+
+Apply the same treatment to `openingBases` if outcome parity there is required.
+Because this changes published scores, bump `SCORING_POLICY_VERSION` (and its
+hash) and refresh any goldens in the same change. If the current coupling is
+intended, document in `lat.md/scoring.md#NAV and outcomes` that the adjustment is
+derived from the selected basis.
+
+## 3. Info — no agent-callable terminal-liquidation action exists
+
+**Where**
+
+- No `liquidate` tool exists in `src/farmbench/tools/registry/**`.
+- `src/farmbench/engine/scoring.ts#scoreFarmRun` selects the forced basis only
+  for a non-completed outcome; `#bankruptcyReason` triggers bankruptcy
+  automatically.
+- The only observable terminal warning is
+  `src/farmbench/engine/scoring.ts#forcedWindowDeadline`, wired through
+  `src/farmbench/engine/observe.ts`.
+
+**Note**
+
+This matches the documented design (forced liquidation is a scoring basis, not
+an agent action), so no fix is required. It does mean the prompt's "liquidate on
+the last tick" scenario is reachable only analytically, not through the public
+tool surface.
+
+## 4. Info — `terminalSettlementPosting.cashAfterCents` is hypothetical
+
+**Where**
+
+- `src/farmbench/season/attempt.ts#terminalSettlementPosting` returns
+  `cashAfterCents` computed from the payout without mutating state.
+- Probe E confirms the input state hash is unchanged when the function is called.
+
+**Note**
+
+The current docs describe the posting as a manifest audit; the value is not a
+NAV input. No fix required, but the field name could be misread by a consumer as
+a committed cash balance.
+
+## Verified without findings
+
+- Zero-profit margin holds: `roundTripFlipBot` (-120c), `machineFlipBot`
+  (-1,652,160c), `runExploitBotSuite()` and `searchExploitBots(50)` report
+  `marginHeld: true`; the executed `terminal_liquidator` bot holds.
+- Used-machine same-phase flip loses 297,623c; same-phase spot sale loses
+  8,217c; no free gain from a final-window flip.
+- Forced haircut applies exactly once per bucket (`round(holding × factor)` for
+  inventory 0.85, machinery 0.75, structures 0.5, land 0.9, livestock 0.85).
+- `terminalLiquidationBeatsHolding` is `false`.
+- Quote authority: forged `sell_spot` price is rejected with `INVALID_SALE` /
+  `CALLER_PRICING_IGNORED` before any state mutation; engine quote settles the
+  sale; `sell_machine` ignores forged price labels; `settledLotPriceCents` caps a
+  forged book value at the engine quote.
+- Terminal settlement posts balanced `cash` / `capital_gains` entries, passes
+  `assertLedgerBalanced`, and pays 0 outside the 14-day liquidation window.
+

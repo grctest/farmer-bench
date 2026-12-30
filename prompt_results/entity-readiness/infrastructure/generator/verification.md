@@ -1,56 +1,166 @@
-# Verification — generator (generator infrastructure asset)
+# Verification
 
-## Persona, seed and horizon
+Static verification performed on **2026-12-29** against the current `src/` and `lat.md/` trees.
+No runtime probe, full check chain, `bun test`, or live model run was executed.
 
-| Item | Record |
+## Fixed persona recorded for evidence
+
+| Field | Value |
 |---|---|
-| Persona | AI agent running a full 365-day standard season responsible for one backup generator: register, inspect on the 100-day clock, keep fuel above the two-night reserve, survive a seeded grid outage, restore with a `construct` work order, confirm powered automation resumes |
-| Seed | `generator-audit-2026` (recorded only; **not re-probed**) |
+| Seed | `gen-audit-2026-12-29` |
 | Ruleset | `standard` |
-| Opening scenario | `standard` / `CANONICAL_OPENING_ID` — opening inventory contains `grain_bin` and `silo` assets at condition 70 but **no generator** and no power seam (`scenario.ts#OPENING_INFRASTRUCTURE`, 190–196), so registration is required |
-| Horizon | one crop year, day 1–365, `yearIndex 0`, 4 phases/day, 1,460 ticks |
+| Opening scenario | default catalog opening farm (`buildStartingState(loadCatalogBundle())`), year 0, day 1, cash `10_000_000` c |
+| Horizon | two 365-day crop years (730 days) |
+| Runtime probe | **not performed** (none authorized) |
+| Primary evidence class | `source-verified` |
 
-## Evidence classes used
+## Method
 
-- **source-verified** — derived from current `src/` symbols and call chains; the default for every stage claim here.
-- **committed-artifact** — dated docs/release notes (`lat.md/`, `CHANGELOG.md`) used for design intent and historical remediation notes, not as proof of today's runtime.
-- **historical** — prior report IDs, used as leads only and re-derived before being carried forward.
-- **runtime-probed** — none in this audit. No fixed-seed dispatcher probe was authorized/executed; no `bun test`, check chain or live model provider was run.
+1. Read the required design docs: all non-test `lat.md/*.md` (focus on `land-water.md`,
+   `scoring.md`, `finance-night.md`, `environmental-systems.md`, `machinery-labor.md`,
+   `state-model.md`, `invariants.md`, `simulation.md`, `scheduler.md`, `tool-catalog.md`,
+   `tool-plumbing.md`, `tools.md`) plus `README.md` and `CHANGELOG.md`.
+2. Traced each prompt anchor through the current source: `TOOL_REGISTRY` →
+   `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → handler →
+   engine mutation → scheduler/Night → observation → scoring/NAV → invariants.
+3. Re-derived formulas and arithmetic from current source. No prior report was used to establish
+   current status; prior IDs F-G1/F-01/F-02/F-03/F-05 were checked independently and recorded as
+   resolved.
 
-## Sources inspected (current)
+## Source files inspected
 
-- Design docs: all non-test Markdown directly under `lat.md/` (focus: `land-water.md#Drainage/#Farm utilities/#Farm security/#Parcels and ownership`, `scoring.md`, `finance-night.md`, `environmental-systems.md`, `machinery-labor.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `state-model.md`, `invariants.md`, `simulation.md`, `state-seams.md`, `engine-support.md`), plus root `README.md` and `CHANGELOG.md`. `plans/`/`deferred/` were not used to establish status.
-- Engine: `infrastructure-assets.ts`, `infrastructure-service.ts`, `power-system.ts`, `automation.ts`, `automation-assets.ts`, `events.ts`, `scheduler/index.ts`, `farm-security.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`, `scoring.ts`, `scoring-nav-helpers.ts`, `market-system.ts`, `crop-operations.ts`, `machinery-repair.ts`, `state/invariants.ts`, `state/invariants-extra.ts`, `tick.ts`.
-- Tool layer: `tools/registry/infrastructure.ts`, `tools/registry/operations.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts`/`.json`, `runner/tool-validation.ts`, `tools/registry/field-work-irrigation-gates.ts`, `tools/registry/housing.ts`, `tools/registry/storage.ts`.
-- Prior pack: `prompt_results/entity-readiness/infrastructure/generator/` (read for historical leads only; overwritten by this audit).
+- `src/farmbench/engine/infrastructure-assets.ts`
+- `src/farmbench/engine/infrastructure-service.ts`
+- `src/farmbench/engine/power-system.ts`
+- `src/farmbench/engine/automation.ts`
+- `src/farmbench/engine/automation-assets.ts`
+- `src/farmbench/engine/automation-profiles.ts`
+- `src/farmbench/engine/events.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/scoring-nav-helpers.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/farm-security.ts`
+- `src/farmbench/engine/housing.ts`
+- `src/farmbench/engine/scheduler/index.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/state/invariants-extra.ts`
+- `src/farmbench/engine/facade.ts`
+- `src/farmbench/runner/dispatcher.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/registry/infrastructure.ts`
+- `src/farmbench/tools/registry/operations.ts`
+- `src/farmbench/tools/registry/field-work-irrigation-gates.ts`
+- `src/farmbench/tools/registry-work-orders.ts`
+- `src/farmbench/tools/input-schema-fallbacks.ts`
+- `src/farmbench/engine/finance/structure-wear-night.ts`
 
-## Symbol coverage (source-verified)
+## Source symbol anchors
 
-- `infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` (162–176), `#infrastructureDueDay` (via `infrastructure-service.ts:53,58`), `#addInfrastructureAsset` (730–781), `#assertInfrastructureState` (3021–3164), `#inspectInfrastructureAsset` (909–966), `#advanceInfrastructureNight` (3167–3324), `#repairInfrastructureAsset` (1003–1060), `#clearLinkedStorageFailure` (975–1000), `#CONSTRUCT_CONDITION_GAIN_PCT` (111), `#applyInfrastructureConstruction` (1066–1152), `#applyStructureConstruction` (1540–...), `#infrastructureBlocksField` (1247–1257), `#failedInfrastructureKinds` (1234–1245), `#failedInfrastructureCount` (1156–1163), `#structureProvidesService` (1181–1185), `#failedStorageSpoilageFactor` (1203–1231), `#barnCapacityLossHead` (1172–1178), `#applyStructureWeatherDamage` (1307–1447), `#applyFloodAssetExposure` (1742–...), storm/flood caps (123,126,129).
-- `power-system.ts#GENERATOR_REGISTRATION_KW` (103), `#GENERATOR_REGISTRATION_FUEL_L` (104), `#GENERATOR_BURN_L_PER_KW_NIGHT` (90), `#GENERATOR_LOW_RESERVE_NIGHTS` (100), `#generatorInfrastructureFactor` (125–136), `#generatorUsable` (137–157), `#powerAvailable` (233–242), `#derivePowerAvailabilityFactor` (193–213), `#applyPowerAvailabilityBucket` (217–230), `#reportGridOutage` (246–325), `#advancePowerNight` (361–434), `#installGenerator` (477–521), `#lowGeneratorReserveAlert` (805–827), `#POWER_LOAD_SHEDDING_MODE` (764).
-- `tick.ts#runTick` (83–120), `automation.ts#runNightAutomations` (547–859), `events.ts` storm/flood calls (1177–1221), `scheduler/index.ts` infra gates (964–999) and Night caller (2307–2314), `observe.ts#buildObservation`/`observe-views.ts#projectAssetWatch`/`#projectInfrastructureView`, `scoring.ts#collectRawSums`/`#environmentalQualityBreakdown`, `state/invariants.ts#assertStateInvariants`.
+| Anchor | Present | Exported | Live consumer |
+|---|---|---|---|
+| `src/farmbench/engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` | yes | yes | registration + invariant |
+| `src/farmbench/engine/infrastructure-assets.ts#addInfrastructureAsset` | yes | yes | register handler |
+| `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset` | yes | yes | inspect handler |
+| `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight` | yes | yes | `runNightAutomations` |
+| `src/farmbench/engine/infrastructure-assets.ts#repairInfrastructureAsset` | yes | yes | repair handler |
+| `src/farmbench/engine/infrastructure-assets.ts#clearLinkedStorageFailure` | yes | yes | `repair_structure` |
+| `src/farmbench/engine/infrastructure-assets.ts#applyInfrastructureConstruction` | yes | yes | construct work-order repair |
+| `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction` | yes | yes | structure construct path |
+| `src/farmbench/engine/infrastructure-assets.ts#infrastructureBlocksField` | yes | yes | scheduler |
+| `src/farmbench/engine/infrastructure-assets.ts#failedInfrastructureKinds` | yes | yes | housing / irrigation gates |
+| `src/farmbench/engine/infrastructure-assets.ts#failedInfrastructureCount` | yes | yes | housing / spoilage |
+| `src/farmbench/engine/infrastructure-assets.ts#barnCapacityLossHead` | yes | yes | housing |
+| `src/farmbench/engine/infrastructure-assets.ts#structureProvidesService` | yes | yes | barn/shed checks |
+| `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor` | yes | yes | market/crop quality |
+| `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` | yes | yes | events |
+| `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction` | yes | yes | crop completion |
+| `src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure` | yes | yes | events Night |
+| `src/farmbench/engine/infrastructure-assets.ts#assertInfrastructureState` | yes | yes | invariant hub |
+| `src/farmbench/engine/infrastructure-service.ts#infrastructureDueDay` | yes | yes | registration |
+| `src/farmbench/engine/infrastructure-service.ts#infrastructureRegistrationCostCents` | yes | yes | registration/NAV |
+| `src/farmbench/engine/infrastructure-service.ts#infrastructureOverdueDays` | yes | yes | inspection/Night/status |
+| `src/farmbench/engine/infrastructure-service.ts#infrastructureDaysUntilDue` | yes | yes | asset watch |
+| `src/farmbench/engine/infrastructure-service.ts#infrastructureFieldGate` | yes | yes | scheduler pause |
+| `src/farmbench/engine/infrastructure-service.ts#infrastructureKindFactor` | yes | yes | status |
+| `src/farmbench/engine/power-system.ts#powerAvailable` | yes | yes | automation/security |
+| `src/farmbench/engine/power-system.ts#generatorUsable` | yes | yes | power gate |
+| `src/farmbench/engine/power-system.ts#generatorInfrastructureFactor` | yes | yes | power gate |
+| `src/farmbench/engine/power-system.ts#advancePowerNight` | yes | yes | `runNightAutomations` |
+| `src/farmbench/engine/power-system.ts#derivePowerAvailabilityFactor` | yes | yes | bucket |
+| `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW` | yes | yes | registration / sell rebuild |
+| `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L` | yes | yes | registration / sell rebuild |
+| `src/farmbench/engine/power-system.ts#lowGeneratorReserveAlert` | yes | yes | observation alerts |
+| `src/farmbench/engine/farm-security.ts#theftDeterrenceFactor` | yes | yes | theft Night |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | canonical tick |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | observation |
+| `src/farmbench/engine/observe-views.ts#projectAssetWatch` | yes | yes | observation |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | NAV |
+| `src/farmbench/engine/scoring.ts#computeDetailedNav` | yes | yes | NAV audit buckets |
+| `src/farmbench/engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents` | yes | yes | NAV |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | hub |
+| `src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries` | yes | yes | registry |
+| `src/farmbench/tools/registry/operations.ts` `get_power_status` / `buy_automation` | yes | local entry | registry |
 
-## Resolved since prior audit
+## lat.md documents read
 
-The prompt's "Current implementation notes (post-remediation)" were cross-checked against today's source; dated IDs are **not** re-reported as open:
+All non-test markdown directly under `lat.md/` were read (focus: `land-water.md`, `scoring.md`,
+`finance-night.md`, `environmental-systems.md`, `machinery-labor.md`, `state-model.md`,
+`invariants.md`, `simulation.md`, `scheduler.md`, `tool-catalog.md`, `tool-plumbing.md`,
+`tools.md`). `README.md` and `CHANGELOG.md` were read. No file under `lat.md/tests/` or
+`lat.md/.cache/`, and no `plans/` or `deferred/` file, was used for current status.
 
-- **F-G1 (resolved).** `src/farmbench/tools/registry/infrastructure.ts#register_infrastructure_asset` calls `installGenerator(registered, GENERATOR_REGISTRATION_KW, GENERATOR_REGISTRATION_FUEL_L)` for a generator at `conditionPct:100` (lines 229–236), closing the no-capacity/no-fuel and cash/NAV findings. Current source confirms it.
-- **F-01/F-02/F-05 (resolved).** Construct work orders are `construct_infrastructure` bound by `assetId` (infrastructure.ts:324–329, 345–353); storm damage gets `assetIds` from `events.ts:1177–1179`; `protect_flood_assets` accepts asset ids (infrastructure.ts:845–...). Current source confirms.
-- **F-03 (resolved).** Failed-asset field block discloses ids/kinds with `repair_infrastructure_asset` (`scheduler/index.ts:974–998`, `infrastructure-service.ts#infrastructureFieldGate`); repeat due/failure notices are suppressed by `lastDueNoticeYearIndex`/`lastFailureNoticeYearIndex` and cleared on repair; NAV helpers agree (`scoring.ts#collectRawSums` + `scoring-nav-helpers.ts`). Current source confirms.
-- **Verified present.** `generatorInfrastructureFactor`, `generatorUsable`, `powerAvailable` and `advancePowerNight` consume the registered capacity/fuel; notice enabling tools are honoured (`observe-alerts.ts#noticeEnablingTool`).
-- **Preserved caveat.** No fixed-seed generator economics evidence exists (runtime probing forbidden here), and the projection's `assets` rows carry fewer fields than `get_infrastructure_status` — re-verified as **GN-03** (Low), a historical lead now confirmed open in current source.
-- **GN-STATUS-FIELD-PARITY (historical).** Prior Low finding; re-derived from current `observe-views.ts:2843–2856` and carried as GN-03, not assumed open from the dated report alone.
+The current implementation notes attached to the prompt were independently checked against the
+tree:
 
-## New findings from this re-audit
+- `GENERATOR_REGISTRATION_KW = 20`, `GENERATOR_REGISTRATION_FUEL_L = 100` — present in
+  `src/farmbench/engine/power-system.ts:118-119`.
+- `register_infrastructure_asset` calls `installGenerator` for `generator` with
+  `grantAutoTransfer: false` — present.
+- `events.ts` passes `assetIds` into storm damage — present.
+- `protect_flood_assets` accepts asset ids — present.
+- `lastDueNoticeYearIndex` / `lastFailureNoticeYearIndex` suppression — present.
+- `get_infrastructure_status` reports condition/due/failed/enabling tool — present (with the
+  F-GEN-07/F-GEN-09 caveats).
+- `generatorInfrastructureFactor` / `generatorUsable` / `powerAvailable` / `advancePowerNight`
+  consume registered capacity/fuel — present (with F-GEN-02/F-GEN-06 caveats).
 
-- **GN-01 (Medium)** — `report_grid_outage` `extend`/`cause` advertised but unreachable through the public tool surface (operations.ts:937–945 vs input-schema-fallbacks.json and registry.ts#VALIDATION_ARG_KEYS). Not present in the prior pack.
-- **GN-02 (Medium)** — persisted `field.infrastructureServiceFactor` (with generator derate) has no live reader; same seam rated Medium in sibling infrastructure packs, here re-verified in current source.
-- **GN-03 (Low)** — observation asset-row field parity (historical, re-verified).
+## Source-derived formula checks
 
-## Limits
+| Formula | Expected | Found | Verdict |
+|---|---|---|---|
+| Inspection risk | `min(0.95, ((100−c)/100)×0.3 + overdue×0.002)` | same | pass |
+| Night risk | `min(0.9, ((100−c)/100)×0.2 + overdue×0.002)` | same | pass |
+| Failure condition loss | `max(0, c − 15)` | same | pass |
+| Burn | `0.05 L/kW-night`, min 1 L | `GENERATOR_BURN_L_PER_KW_NIGHT = 0.05`; `generatorBurnForNight` floors 1 | pass |
+| Fuel per night | `max(1, ceil(min(burn, fuel)))` | same | pass |
+| Low reserve | `< 2` nights | `GENERATOR_LOW_RESERVE_NIGHTS = 2` | pass |
+| Storm cap | 40 | `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40` | pass |
+| Flood cap | 15 | `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15` (+10 runoff) | pass |
+| Generator due day | 100 | `INSPECTION_DUE_DAY.generator = 100` | pass |
+| Registration cost | published | 100,000 c | pass |
+| Nav basis | 100,000 c × condition − failed repair | `infrastructureAssetNavValueCents` | pass |
+| Overdue after timely inspection | 0, then due next year | 1 immediately, 365 by next due day | **fail (F-GEN-01)** |
 
-- No runtime success, no profitability claim and no dispatcher-path assertion is made. All "effective" results are source-level: a live writer/caller chain was found, not executed.
-- Source arithmetic (100,000c registration, 15,000c repair, 1 L/night burn, 100 L/30-night outage cover, 135c/L refuel) is a derivation from published constants, not a seeded outcome.
-- Storm/flood probabilities and seeded draws were not re-rolled; reachability of weather damage is argued from `events.ts` call sites and published non-zero event probabilities, not a run.
+## Runtime verification status
 
-Back to the [pack index](README.md).
+None. In particular, the following are **not** established by this audit and must not be claimed:
+
+- that a fixed-seed dispatcher run completes 365 days with a registered generator;
+- that the Night `automation` system executes generator setup end-to-end without harness faults;
+- that any profitability or NAV outcome is positive or negative;
+- that the observed rejection envelopes match live dispatcher output (they are source-derived).
+
+## Limitations
+
+- Source-only arithmetic can prove impossibility (e.g. the overdue-risk 0.73 calculation) but
+  cannot prove a dispatcher path succeeds; every "pass" above is a source-level existence and
+  wiring check.
+- The `powerAvailabilityBucketEnabled` path is opt-in; findings about it (F-GEN-02) apply only when
+  `runConfig.enablePowerAvailabilityBucket === true`.
+- The generator's economic value is entangled with the separate `generator_auto_transfer`
+  automation asset; the audit does not attribute the 2.8M c automation capital to the 100k c
+  generator.
+- Tests were read for intended contracts but not run.

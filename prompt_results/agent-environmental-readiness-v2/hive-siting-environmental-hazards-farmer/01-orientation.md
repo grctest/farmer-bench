@@ -1,59 +1,40 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-Question: can the agent see candidate site scores, nearby hazards and sensitive neighbours
-before committing hives?
+## Scope
 
-## What is exposed
+Can an agent, before and after placing hives, see candidate site scores, nearby hazards and sensitive neighbours using `get_apiary_quality`, `get_field_status`, observation and alerts?
 
-- **source-verified** `get_apiary_quality` (`src/farmbench/tools/registry/foundation.ts:189-194`,
-  handler `:1144-1156`, projection `apiaryQuality` `:778-899`) returns per colony:
-  `sitingHazardFactor` (the persisted factor from the last tick, `:887`), `driftExposureFactor`
-  (recomputed preview, `:888-891`), `placement`, `geographyBasis`, `waterL`/`waterStressed`,
-  `forageIndex`, `miteLevel`, `splitReady`/`splitBlockers`, `winterRisk`, grade, buyer standing,
-  extraction and chain audit.
-- **source-verified** `assess_hive_siting` (`src/farmbench/tools/registry/quotes.ts:1164-1196`)
-  is a read-only quote: it calls `assessHiveSiting(siteKind, { neighbourDistanceKm })` and
-  returns the full `HiveSitingAssessment` (`code`, health costs, `hazardFactor`,
-  `driftExposureFactor`, `note`) plus `nearestSensitiveNeighbour` and
-  `enablingTool: 'manage_bees'`. It is the only pre-placement view.
-- **source-verified** the observation apiary block (`src/farmbench/engine/observe-views.ts:4323-4400`,
-  type `src/farmbench/engine/observe.ts:1661-1728`) publishes `driftGeometry` with
-  `exposureFactor`, a human `basis` string and `enablingTool: 'manage_bees'`, plus the persisted
-  `sitingHazardFactor`/`driftExposureFactor`.
-- **source-verified** `apiaryAlerts` (`src/farmbench/engine/bees.ts:842-...`) raises a siting
-  alert when the persisted hazard is positive (`:905-913`) and cites
-  `manage_bees action:reposition to yard or near_bloom` in `requires`.
-- **source-verified** `nearestSensitiveNeighbour` (`src/farmbench/engine/community.ts:1148-1166`)
-  picks the closest beekeeper/water body/sensitive crop/town inside the per-kind drift radius,
-  and both the quote and the settlement use it.
+## Design intent
 
-## What is weak for an agent
+- `lat.md/community-welfare.md` — standing, sensitive neighbours and drift complaints; `nearestSensitiveNeighbour` targets the affected neighbour.
+- `lat.md/weather.md` — `driftSetbackDistanceM`, `driftDepositionFactor` and field-level drift exposure feed the field view.
+- `lat.md/livestock.md` — `apiaryObservationProjection` derives siting, forage, bloom, mite and winter-risk evidence for observation and `get_apiary_quality`.
+- Tool schemas are closed (`lat.md/tools.md`); a tool without an explicit `inputSchema` is generated from the fallback argument table.
 
-- **source-verified** the quality readout never publishes `siteKind`, the assessment `code`
-  or the `note`; it publishes only scalars. The observation publishes `driftGeometry` but no
-  siting equivalent. An agent cannot tell a stock-route hazard from a water-point or sprayer
-  hazard, and after the notice mislabel in [stage 2](02-siting-score.md) the notice does not
-  distinguish them either.
-- **source-verified** the siting alert has `requires` but no `enablingTool`, unlike the water
-  and mite alerts (`bees.ts:863-872`, `:883-894` vs `:905-913`).
-- **source-verified** the `get_apiary_quality` description ("honey grade, extraction quality,
-  buyer standing and chain-of-custody audit state", `foundation.ts:192-194`) never mentions
-  siting or drift, so the readout is undiscoverable from the tool list.
-- **source-verified** on a fresh farm both readouts are empty: the opening apiary is `[]`
-  (`src/farmbench/engine/scenario.ts:790`), and `assess_hive_siting` is the only way to see a
-  candidate score before `establish` + `place`.
-- **source-verified** the only shipped apiary scenario inspects an empty apiary:
-  `apiary-fortnight` runs `apiary_season_loop`, whose entire daily chore is
-  `manage_bees inspect` (`src/farmbench/runner/scenario-library.ts:119-125`,
-  `src/farmbench/runner/lifecycle-drivers.ts:919-927`), and nothing seeds colonies.
+## Source map
+
+- `src/farmbench/tools/registry/quotes.ts#assessHiveSitingTool` — the only pre-placement siting scorer.
+- `src/farmbench/tools/registry/foundation.ts#apiaryQuality` — `get_apiary_quality` payload.
+- `src/farmbench/engine/observe.ts#buildObservation` and `src/farmbench/engine/observe-views.ts#projectApiaryBlocks` — observation rows and `driftGeometry`.
+- `src/farmbench/engine/observe-views.ts#driftGeometryReadout` — field-level drift geometry.
+- `src/farmbench/engine/community.ts#nearestSensitiveNeighbour` — sensitive neighbour selection.
+
+## What works (runtime-probed, seed 1)
+
+- `get_apiary_quality` returns `colonies: []` on a fresh farm, and a full colony row once established (placement, `sitingHazardFactor`, `driftExposureFactor`, `forageIndex`, `winterRisk`, `splitReady`, …).
+- `get_field_status` publishes `driftGeometry` (`windMs`, `bufferM`, `setbackM`, `nearestTargetDistanceM`, `depositionFactor`, `windTowardSensitive`) and `nectarWindow`; `get_observation` adds field-level `driftGeometry` and, after a hazard tick, an apiary row with `sitingHazardFactor` plus a `siting` alert naming the remedy (`manage_bees action:reposition to yard or near_bloom`).
+- `assess_hive_siting {}` returns the `yard` baseline and the nearest sensitive neighbour (`neighbour-creek`, `water_body`, 0.4 km).
+- `nearestSensitiveNeighbour` returns the closest exposed neighbour of kind `beekeeper`, `water_body`, `town` or `sensitiveCrop`.
+
+## What is broken or missing for an AI agent
+
+1. **[High] `assess_hive_siting` rejects every site argument.** The handler reads `siteKind`/`site_kind` and `neighbourDistanceKm`/`distanceKm`, but the tool has no explicit `inputSchema` and `assess_hive_siting` has no entry in `src/farmbench/tools/input-schema-fallbacks.json`. The generated schema advertises only unrelated fallback keys, so `{siteKind: 'spray_adjacent'}` and `{siteKind, neighbourDistanceKm}` both return `VALIDATION_ERROR: must NOT have additional properties`. The only pre-placement siting tool can therefore only ever answer for `yard`.
+2. **[Medium] No candidate-site scores in observation before placement.** On a fresh farm there is no apiary section and no `siting` opportunity; the agent cannot compare `yard` / `near_bloom` / `spray_adjacent` / `stock_route` / `water_point` without the blocked tool.
+3. **[Medium] `get_field_status` has no hive-siting readout.** It has drift geometry and `nectarWindow`, but no stock-route/water-point hazard, no nearest-neighbour distance, and no candidate siting score.
+4. **[Low] Post-placement readout omits the site kind and the `SITING_*` code.** Observation publishes only the numeric `sitingHazardFactor`; the agent must infer the cause from an alert string. `get_apiary_quality` likewise exposes `placement` but not `siteKind`. There is also no pre-tick readout: hazard is visible only after the next tick settles it.
 
 ## Fix
 
-- `src/farmbench/tools/registry/foundation.ts#apiaryQuality`: publish `siteKind`, `sitingCode`,
-  `sitingNote` and `neighbourDistanceKm` beside the scalars (and the settled
-  `entry.driftExposureFactor` instead of only the preview).
-- `src/farmbench/engine/bees.ts#apiaryAlerts`: add
-  `enablingTool: 'manage_bees action=reposition'` to the siting alert and name the hazard.
-- `foundation.ts` tool description: mention siting and drift exposure.
-- `src/farmbench/runner/scenario-library.ts` / `lifecycle-drivers.ts`: seed 1-2 colonies in the
-  apiary scenario prelude so the orientation loop has something to orient on.
+- Add an explicit `inputSchema` to `assessHiveSitingTool` in `src/farmbench/tools/registry/quotes.ts` (enum `HIVE_SITE_KINDS` for `siteKind`/`site_kind`, number `neighbourDistanceKm`/`distanceKm`) — or add `assess_hive_siting` to `TOOL_ARG_KEYS_BY_NAME` in `src/farmbench/tools/input-schema-fallbacks.json` and regenerate the fallbacks. Pin with a dispatcher test.
+- Surface the per-candidate `HiveSitingAssessment` (code, hazard factor, health/day, note) in `get_apiary_quality` or a dedicated read, and include a `siting` section for candidates in `buildObservation`.
+- Add `siteKind` and `sitingCode` to the `ApiaryObservation` row (`src/farmbench/engine/observe.ts`), and publish the hazard before the tick in `get_apiary_quality` by calling `assessHiveSiting` against the seam rather than waiting for `entry.sitingHazardFactor`.

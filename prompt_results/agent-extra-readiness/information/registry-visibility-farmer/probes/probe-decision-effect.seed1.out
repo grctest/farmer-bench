@@ -1,0 +1,63 @@
+{
+  "seed": "1",
+  "observation": {
+    "ok": true,
+    "code": "OK",
+    "availableToolsIncludesBoth": true,
+    "availableToolCount": 520
+  },
+  "scoutingGateBefore": {
+    "code": "ENABLING_TOOL_REQUIRED",
+    "data": {
+      "fieldId": "F-001",
+      "code": "SCOUT_REQUIRED",
+      "enablingTool": "scout_field",
+      "enablingTools": [
+        "scout_field",
+        "scout_field_visit"
+      ],
+      "freshnessDays": 45,
+      "reason": "no scouting record exists for an economic spray decision"
+    }
+  },
+  "sprayBeforeScouting": {
+    "ok": false,
+    "code": "PRECONDITION_FAILED",
+    "dataCode": "DRIFT_RISK_EXCEEDED",
+    "enablingTool": "get_drift_risk",
+    "enablingTools": null,
+    "reason": null
+  },
+  "scout": {
+    "ok": true,
+    "code": "OK",
+    "focus": "weed",
+    "treatment": null,
+    "observationValues": {
+      "weedPressure": 0.208,
+      "weedSeedbank": 0
+    },
+    "fieldScoutingHistory": 1,
+    "recordId": "SCOUT-F-001-0-1-1"
+  },
+  "scoutingGateAfter": null,
+  "sprayAfterScouting": {
+    "ok": false,
+    "code": "PRECONDITION_FAILED",
+    "dataCode": "DRIFT_RISK_EXCEEDED",
+    "enablingTool": "get_drift_risk",
+    "reason": null
+  },
+  "reflection": {
+    "listedNetwork": true,
+    "listedScout": false,
+    "networkCall": {
+      "ok": true,
+      "code": "OK"
+    },
+    "scoutCall": {
+      "ok": false,
+      "code": "PHASE_NOT_ALLOWED"
+    }
+  }
+}

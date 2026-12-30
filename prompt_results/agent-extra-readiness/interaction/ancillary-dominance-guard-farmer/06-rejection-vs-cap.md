@@ -1,51 +1,30 @@
-# Stage 6 — Rejection vs cap
+# 06 — Rejection vs cap
 
-**Question.** Is a genuine rejection distinguishable from a cap? Is a cap ever
-misclassified as a rejection that increments a strike?
+Stage: distinguish a genuine rejection from a cap; confirm a cap is not misclassified as a rejection that increments a strike counter.
 
-## Source evidence (source-verified)
+## Contract
 
-`record_ancillary_income` (`src/farmbench/tools/registry/finance.ts`):
-
-- Domain rejections are explicit codes: `LICENCE_REQUIRED` (2842–2853),
-  `NO_OFFER` (2859–2879), `NO_WORK_EVIDENCE` (2887–2896), `CAPACITY_EXCEEDED`
-  (2902–2910), `UNKNOWN_NEIGHBOUR` (2922–2938), `ALREADY_SETTLED`
-  (2968–2986).
-- Cap branches return `OK`: zero-headroom branch 3056–3077; normal ledger
-  branch 3213–3233. Both carry `dominanceTripped`, `dominanceBlocked`,
-  `cappedCents`, `phaseCapCents`, `remainingPhaseCapCents`,
-  `remainingSeasonCapCents`.
-
-`acceptCustomJob` (`src/farmbench/engine/custom-job-market.ts`): refusals are
-`NO_OFFER`, `LICENCE_REQUIRED`, `UNKNOWN_NEIGHBOUR`, `CAPACITY_EXCEEDED`
-(~350–387, confirmed via `quoteCustomJob`/`publishedCustomJobOffer`); capped
-settlements return `OK` (458–543).
-
-Classification: `src/farmbench/tools/registry-types.ts#toolStatusForCode` maps
-a code to `ok`/`queued`/`partial`/`rejected`/`error`; canonical codes are in
-`src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES`. `OK` is an accepted
-status.
+`lat.md/error-model.md#Tool result codes` maps handler codes onto agent-visible `ok`/`queued`/`partial`/`rejected`/`error` via `src/farmbench/tools/registry-types.ts#toolStatusForCode`. `lat.md/enterprise-economics.md#Ancillary income` promises the capped call returns `OK` and reports the capped amount in `data`. `lat.md/tools.md` documents the three-strike lock on identical failing calls.
 
 ## What works
 
-- A cap is **never** a rejection code on either live path. Rejections and caps
-  are cleanly separated by code, and the cap result data explicitly reports the
-  clipping (`cappedCents`, `dominanceTripped`, `dominanceBlocked`).
-- The suspected seam in the prompt ("a call clipped by the ancillary cap may be
-  classified as rejected") is **not present** in this checkout.
+- Capped `record_ancillary_income` returned `code: 'OK'` on call 1 (partial record) and on calls 2–4 (zero record), with `cappedCents`, `dominanceTripped`, `dominanceBlocked`, `phaseCapCents` in `data` (`runtime-probed`).
+- Dispatcher accounting treats `OK` as success: `failureCounts` stayed empty and `lockedCalls` stayed empty across four identical capped calls (`runtime-probed`; counter update at `src/farmbench/runner/dispatcher.ts:1740-1746`, `toolStatusForCode` in `src/farmbench/tools/registry-types.ts`).
+- Genuine rejections stay rejections: `NO_OFFER` (unknown offer id), `CAPACITY_EXCEEDED` (owner hours), `NO_WORK_EVIDENCE` (no completed harvest order), `UNKNOWN_NEIGHBOUR`, `LICENCE_REQUIRED`, `ALREADY_SETTLED` and `ALREADY_ACCEPTED` are all non-OK statuses and do increment the failure count (`source-verified` + `runtime-probed` for `NO_OFFER` and `CAPACITY_EXCEEDED`).
+- `accept_custom_job` slotted the capped job into the same seam and returned `OK`; a repeated accept returned `ALREADY_ACCEPTED` (a genuine rejection), not a cap (`runtime-probed`).
 
-## What is broken / missing for an AI agent
+## What is broken or missing
 
-- `NO_OFFER` (the most likely first rejection when the agent has not posted an
-  offer) lacks an `enablingTool`, so the agent must infer `post_custom_offer`
-  from observation (`customHire.enablingTool`) or from the tool description.
-- `CAP_REACHED` as a named success code does not exist; the agent must parse
-  `data.cappedCents` / `dominanceBlocked` to tell a clipped call from a full one.
+1. **`dominanceTripped` is easy to mistake for a rejection.** On the first capped call `dominanceTripped: true` while `dominanceBlocked: false` and the status is `ok`; on subsequent calls `dominanceTripped: true, dominanceBlocked: true` and the status is still `ok`. The names do not say "capped", and a model could treat `dominanceTripped` as an error flag. There is no explicit `outcome: 'capped' | 'blocked' | 'settled'` field.
+2. **A `CAPACITY_EXCEEDED` refusal from owner hours is a rejection and can lock out; it is adjacent to the cap in the same tool.** Repeating a 13-hour wage request three times triggers `LIMIT_REACHED`, which is correct for a real refusal but easy to conflate with the cap path. Providing an explicit `reason: 'cap' | 'owner_hours' | 'offer'` on the envelope would keep them distinguishable.
 
-## How to fix
+## Fix
 
-Add `enablingTool: 'post_custom_offer'` to `NO_OFFER`; add a success-classified
-`CAP_REACHED` code so cap state is available at the status seam, not only in
-unstructured `data`.
+- Rename / supplement the response fields in `record_ancillary_income` with an explicit `settlement: 'settled' | 'capped' | 'blocked_by_cap'`, keeping `cappedCents` as the authoritative signal.
+- Keep `CAPACITY_EXCEEDED` for owner-hour refusals and publish `reason: 'owner_hours'` in its `data` (it already carries `ownerHours`, `ownerHoursAvailable`; add the label).
 
-**Runtime note.** Not re-probed; static symbol/caller chain only.
+## Evidence
+
+- `runtime-probed`: capped calls 1–4 → `code: 'OK'`, `failureCounts` size 0, `lockedCalls` size 0, `cashCents` 10,000,000 → 10,006,000.
+- `runtime-probed`: repeated unknown offer → `NO_OFFER` (failures 1), `NO_OFFER` (2), then `LIMIT_REACHED` with `lockedUntilPhase: 'next phase'`.
+- `runtime-probed`: 20-hour wage → `CAPACITY_EXCEEDED` `{ownerHours: 20, ownerHoursAvailable: 12}`, no cash change.

@@ -1,41 +1,47 @@
-# Advisor-standing farmer — agent-readiness audit
+# Advisor-standing farmer — audit report
 
-**Lens:** published advisor standing bands are a live trust signal that changes advice weighting without leaking hidden truth.
+Audit of `prompts/extra-prompts/information/14-advisor-standing-farmer.md` against the current tree.
 
-**Persona:** an AI agent running one fixed-seed (illustratively `--seed 1`) 365-day season through the public tool surface only, with no live model provider.
+**Lens:** published advisor standing bands as a live trust signal that changes advice weighting without leaking hidden truth.
 
-## Verdict: NOT READY
+## Verdict
 
-Current source shows a standing band is computed and published, but the weight it produces (`STANDING_WEIGHT`: good 1 / watch 1.25 / poor 1.5) is used **only** to build a qualifier sentence and to echo a numeric `appliedWeighting`. No advice line, paid-advice fidelity, price, work order, `get_field_status` outcome or cash settlement reads it. The band is also **not advisor-specific**: `standingRating` grades the farm's own cash/debt posture, while advisor trust in the docs comes from static source accuracy/bias/conflict. The engine's hidden `truth` field is not leaked by any advice or standing payload (this stage passes). Counterparty `reputationPriceMultiplier` is a genuinely live settlement signal, but it is a separate system with no link to the standing band.
+**Partial / not a live trust signal.** The standing band is published, the weighting number is published, and the truth guard holds. But the weighting is display-only (`STANDING_WEIGHT` only scales a prose precision note); it changes no advice value, no recommendation, no work order, and no settlement. It is also not an *advisor* standing at all — it is the farm's own instantaneous credit band derived from cash/debt, not counterparty reputation earned through behaviour.
 
-## Method and evidence discipline
+## Stage summary
 
-- **Source-first:** every claim below is derived from the current checkout's `lat.md` design docs (non-test only) and `src/` files. Prior report files in this folder were treated as historical leads only and re-verified line by line.
-- **Design docs read:** all non-test `lat.md/*.md` files plus root `README.md`; emphasis on `lat.md/information-programs.md#Advice and rumours`, `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/engine-support.md#Advisories and evidence`, `lat.md/tool-catalog.md`, `lat.md/simulation.md`. Excluded `lat.md/tests/**`, `lat.md/.cache/**`, `plans/`, `deferred/` (the latter two do not exist here).
-- **No tests were run** (operator prohibition) and **no live model/LLM API was invoked**.
-- **Fixed-seed dispatcher probe skipped** per operator instruction: runtime behavior was not re-probed. Findings rest on static file/symbol evidence and explicit live-caller chains, not on executed tool calls.
-- Evidence labels: **source-verified** = read in this checkout; **doc** = cited `lat.md` guarantee; **historical** = prior report lead; **runtime-probed** = executed here (none).
+| Stage | Verdict | Evidence |
+|---|---|---|
+| [01 Standing contract](01-standing-contract.md) | Works as built, but band is farm credit posture, not advisor behaviour | `source-verified`, `runtime-probed` |
+| [02 Advice shaping](02-advice-shaping.md) | Weight only formats a prose note; no advice field consumes it | `source-verified`, `runtime-probed` |
+| [03 Tool surface](03-tool-surface.md) | `get_advice`/`get_standing` surface band; `get_info_network` does not | `runtime-probed` |
+| [04 Weighting change](04-weighting-change.md) | Band changes only `appliedWeighting` and one sentence | `runtime-probed` |
+| [05 Truth guard](05-truth-guard.md) | PASS — no `truth` key in any published payload | `source-verified`, `runtime-probed` |
+| [06 Reputation link](06-reputation-link.md) | Counterparty reputation is a live price signal; advisor standing has no link | `source-verified`, `runtime-probed` |
+| [07 Decision](07-decision.md) | Band change does not alter a `get_field_status`-visible or `plant_field` decision | `runtime-probed` |
+| [08 Evidence and settlement](08-evidence-settlement.md) | Display-only; no cash/state effect from the band | `source-verified`, `runtime-probed` |
 
-## Stage documents
+## Evidence classes
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Standing contract | [01-standing-contract.md](01-standing-contract.md) | `standingRating` derives good/watch/poor from the farm's cash/debt/line, not from an advisor's behavior. |
-| 2 | Advice shaping | [02-advice-shaping.md](02-advice-shaping.md) | `advisorAdvice` computes a weight but uses it only in qualifier prose. |
-| 3 | Tool surface | [03-tool-surface.md](03-tool-surface.md) | `get_advice` publishes band + `appliedWeighting`; `get_standing` publishes band only; `get_info_network` publishes neither. |
-| 4 | Weighting change | [04-weighting-change.md](04-weighting-change.md) | Changing the band changes only a string and an echoed number, not a line or decision. |
-| 5 | Truth guard | [05-truth-guard.md](05-truth-guard.md) | No published advice/standing payload contains the hidden `truth` field — PASS. |
-| 6 | Reputation link | [06-reputation-link.md](06-reputation-link.md) | `reputationPriceMultiplier` is live at sale; the standing band is not connected to it. |
-| 7 | Decision | [07-decision.md](07-decision.md) | `plant_field`/`spray_field` and `get_field_status` never read advice weight. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Standing changes no cash or state through advice; display-only. |
+- `source-verified` — read from the current `src/` and `lat.md/` tree; caller chains cited.
+- `runtime-probed` — fixed-seed `--seed 1` dispatcher probe under `probes/`.
+- `artifact` — committed seed-1 reference artifact (`docs/reference/scripted-year-baseline.json`).
 
-## Findings summary
+## Probes
 
-| Severity | Count | IDs |
-|----------|-------|-----|
-| HIGH | 1 | F1 |
-| MEDIUM | 2 | F2, F3 |
-| LOW | 1 | F4 |
-| Passing checks | 2 | truth guard, counterparty reputation settlement |
+- `probes/probe-standing-advice.seed1.ts` → `probes/probe-standing-advice.seed1.out`
+- `probes/probe-weighting-effect.seed1.ts` → `probes/probe-weighting-effect.seed1.out`
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings with exact file/symbol-level fixes and the "Resolved since prior audit" subsection.
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-standing-contract.md](01-standing-contract.md)
+- [02-advice-shaping.md](02-advice-shaping.md)
+- [03-tool-surface.md](03-tool-surface.md)
+- [04-weighting-change.md](04-weighting-change.md)
+- [05-truth-guard.md](05-truth-guard.md)
+- [06-reputation-link.md](06-reputation-link.md)
+- [07-decision.md](07-decision.md)
+- [08-evidence-settlement.md](08-evidence-settlement.md)
+

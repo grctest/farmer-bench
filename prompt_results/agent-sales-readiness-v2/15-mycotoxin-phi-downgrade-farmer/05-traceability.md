@@ -1,74 +1,48 @@
-# Stage 5 — Traceability
+# Traceability
 
-**Question:** check `traceabilityComplete`; does an incomplete chain change
-acceptance, or only emit a notice?
+## Scope
 
-## What the docs say
+Check `traceabilityComplete`; does an incomplete chain change acceptance, or only emit a notice?
 
-- `lat.md/compliance-trade.md` (Food safety): `traceabilityComplete` checks lot
-  lineage; `traceabilityLotId` builds lot identity; the shared
-  `lotConsumptionBlock` gate is reused by donation and neighbour sales.
-- `lat.md/scoring.md` (Settlement trust boundaries): identity resolves before any
-  read; `traceabilityCreditCents` is an optional NAV bucket produced by the
-  verification/chain-audit authority.
+## Source chain (`source-verified`)
 
-## Live-caller chains (verified)
+`src/farmbench/engine/food-safety.ts#traceabilityComplete` (line 463) returns true when a lot has:
 
-`src/farmbench/engine/food-safety.ts#traceabilityComplete`:
+- a stable `id` and `productId`, **and**
+- one of: `seedLotId`, `processedFromLotId`, `seedLot`, `harvestReport`, or a typed/string `origin` (including `origin.herdId`).
 
-- `#lotConsumptionBlock` (option `requireTraceability`, default true) →
-  - `markets-tool-sell-spot.ts` (`sell_spot`, passes
-    `requireTraceability: residueTestRequired(lot.productId)`, ~line 431),
-  - `tools/registry/community.ts` (donation, ~1468),
-  - `tools/registry/market-channels.ts` (neighbour/direct, ~896),
-  - `tools/registry/markets.ts` (`sell_forage`, ~749).
-- `tools/livestock/registry-livestock-sales.ts` rejects untraceable product lots
-  before residue testing (~757-762).
-- `engine/value-added-processing.ts#finishedGoodSaleBlock` refuses finished goods
-  with incomplete lineage (called from the processing/sale path, ~641).
-- `residueTestAcrossLots` uses it to raise the foreign-matter risk from 0 to 0.2
-  (`food-safety.ts` ~382).
-- Readouts: `get_food_safety_status` (`saleBlock`), `get_lot_provenance`
-  (`traceable`, `provenanceLotId`), `SaleableLotObservation.traceable`.
+Live callers:
 
-## Verdict
+| Caller | Enforcement |
+|---|---|
+| `lotConsumptionBlock` (`food-safety.ts:928-951`) | Returns `TRACEABILITY_INCOMPLETE` **only when** `options.requireTraceability !== false`. |
+| `sell_spot` (`markets-tool-sell-spot.ts:430`) | Passes `requireTraceability: residueTestRequired(lot.productId)` — false for corn/wheat/soybean/etc. |
+| `sell_product` (`markets.ts:1195`) | Same: `requireTraceability: residueTestRequired(lot.productId)` — true for milk/eggs/meat/honey. |
+| `sellLivestockProduct` (`registry-livestock-sales.ts:848-858`) | Explicit `TRACEABILITY_INCOMPLETE` refusal for `residueTestRequired` products. |
+| `value-added-processing.ts:685` | Requires `traceabilityComplete` to process a lot into a finished good. |
+| `observe-views.ts:1818` | Publishes `traceable` / `provenanceLotId` (`'UNTRACEABLE'`) in the sales readout. |
+| `finishedGoodSaleBlock` (`food-safety.ts:495`) | Block for `processed_*` lots with incomplete lineage. |
 
-**Works as a hard gate on the shared consumption outlets, with two scope limits.**
+Important: `residueTestRequired` (`food-safety.ts:47`) is true only for `RESIDUE_TESTED_PRODUCTS` (eggs, milk, pork, piglet, graded-carcass, meat-chicken, lamb, cull-cow, beef-calf, spent-hens, honey_extracted) plus `processed_*`. It is false for every grain crop.
 
-- It is a refusal, not a notice: `TRACEABILITY_INCOMPLETE` is returned with
-  `enablingTool: 'record_chain_audit'` before any cash moves.
-- M-11 (Low): `settle_elevator`
-  (`src/farmbench/tools/registry/logistics.ts`) never calls
-  `lotConsumptionBlock`; it checks only graded-lot shelf life/withdrawal, liens,
-  elevator location and buyer standing. Grain traceability is therefore only
-  enforced on the spot/direct/donation/livestock-product outlets.
-- In practice the predicate is almost always true for harvested grain:
-  `traceabilityComplete` accepts `harvestReport !== undefined`, and the harvest
-  completion path always passes one. The gate binds on lots without a
-  harvest report/seed lot/origin (e.g. some bought or processed lots), so its
-  365-day bite in this lens is narrow.
-- The NAV side is separate and is not a sale gate: the traceability credit
-  bucket reads `extendedSystems.verification.traceabilityCreditCents` and stays
-  neutral until a chain audit writes it (`engine/scoring.ts`,
-  `environmentalQualityBreakdown`).
+## Runtime probe (seed 1) — `runtime-probed`
 
-## Fix
+```text
+bare corn lot (no origin/harvestReport):   traceabilityComplete=false -> sell_spot OK, revenue 46,000
+harvested corn (harvestReport present):    traceabilityComplete=true  -> sell_spot OK, revenue 46,000
+bare milk lot:                             traceabilityComplete=false -> sell_product TRACEABILITY_INCOMPLETE
+                                           (lotIds ["A-BARE-MILK"], enablingTool "manage_livestock action:inspect")
+```
 
-- Decide the elevator policy explicitly. If bushel grain may bypass lineage,
-  say so in `lat.md/compliance-trade.md`; otherwise call
-  `lotConsumptionBlock(lot, clock, {requireTraceability: true})` in
-  `settle_elevator` and name the enabling tool in the refusal.
-- Surface `traceabilityLotId` and the persisted residue result together in
-  `get_food_safety_status` so an agent sees the same gate the sale will apply.
+## Verdict for this stage
 
-## Evidence
+**Advisory for grain; enforced for residue-tested animal products.**
 
-Source-verified: `engine/food-safety.ts#traceabilityComplete`,
-`#traceabilityLotId`, `#lotConsumptionBlock`, `#residueTestAcrossLots`;
-`tools/registry/markets-tool-sell-spot.ts`; `tools/registry/markets.ts`;
-`tools/registry/community.ts`; `tools/registry/market-channels.ts`;
-`tools/livestock/registry-livestock-sales.ts`;
-`engine/value-added-processing.ts#finishedGoodSaleBlock`;
-`tools/registry/w3-read-tools.ts#get_food_safety_status`;
-`tools/registry/quotes.ts#get_lot_provenance`;
-`tools/registry/logistics.ts` (`settle_elevator`).
+- An incomplete chain changes acceptance for animal products (hard `TRACEABILITY_INCOMPLETE`) and for `value-added-processing`, so it is not notice-only there.
+- For crop sales it is only a readout: a bare corn lot with no chain still sold at full price. This contradicts `lat.md/compliance-trade.md` ("Food safety": "Residue tests, withdrawal periods, and lot traceability gate animal and crop sales").
+
+## Suggested fix
+
+- In `sell_spot` (and the other grain outlets that call `lotConsumptionBlock`), enforce `requireTraceability` for grain lots (at least `true` unless the lot is a knowingly exempt spot sale). `traceabilityComplete` is cheap and already computed.
+- Alternatively, if grain traceability is intentionally advisory, correct `lat.md/compliance-trade.md#Food safety` to say traceability gates animal and processed sales only.
+- Add a test that a grain lot lacking `harvestReport`/`seedLotId` is refused `TRACEABILITY_INCOMPLETE` at `sell_spot`.

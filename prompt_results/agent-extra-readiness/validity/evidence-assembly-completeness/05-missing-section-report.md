@@ -1,17 +1,10 @@
-# Stage 5 - Missing-section report
+# 05 — Missing-section report
 
-**Question:** does `missingEvidenceSections` return the specific gate ids that failed?
+Does `missingEvidenceSections` return the specific gate ids that failed?
 
-## What the docs promise
+## Implementation (`source-verified`)
 
-`lat.md/validity-evidence.md` § *Automated evidence assembly*: "missingEvidenceSections
-names every failing gate id." `lat.md/validity.md` § *Publication gates*: each
-`ValidityGateResult` carries its own `evidence` string so a no-publish decision names the
-failing gate and the observed numbers.
-
-## What the code actually does
-
-`src/farmbench/validity/evidence.ts#missingEvidenceSections` (evidence.ts:429-436):
+`src/farmbench/validity/evidence.ts#missingEvidenceSections` (line 442):
 
 ```ts
 return validityReleaseReport(evidence, verifiers)
@@ -19,47 +12,41 @@ return validityReleaseReport(evidence, verifiers)
   .map((result) => result.id);
 ```
 
-It maps over the *evaluated results only*. `evaluateValidityGates` always evaluates
-V1-V9 and V13, and appends V10/V11/V12 only when their sections are present
-(gates.ts:508-602).
+It reports only *evaluated* gates that failed. Because `evaluateValidityGates` omits V10–V12 entirely when their sections are absent (`gates.ts:676-690`), an absent conditional gate never appears in `results` and can never appear in this report.
 
-## Live-caller chain
+## Consumed by (`source-verified`)
 
-`scripts/validity-gates.ts#runCollection` (validity-gates.ts:699) →
-`missing: missingEvidenceSections(evidence, production.verifiers)` → `output.missing`
-serialized at validity-gates.ts:688-706. Nothing else in `src/` or `scripts/` calls it
-(the public facet re-exports it via `public/ops-validity.ts:48-55`).
+- The only production caller is `scripts/validity-gates.ts:726`: `missing: missingEvidenceSections(evidence, production.verifiers)`.
+- That value is written into the collection artifact and printed to stdout. It is **not** consulted by the exit-code decision (`return publishable ? 0 : 1`, line 735) or by any other branch. By itself it is advisory.
+- The publication gate does not use it; it uses `validityEvidenceComplete` and `report.result`.
 
-## What works
+## Probes (`runtime-probed`)
 
-- For the mandatory set it does exactly what it says: with a base omitting V1-V5/V8 the list
-  contains V1, V2, V3, V4, V5, V8 and V13 (V6 also appears today because of C1; V7 and V9
-  pass on a clean tree).
-- The result objects also carry human-readable evidence strings naming the observed
-  numbers, so a nonzero `--collect` run is diagnosable.
+1. Empty base collection:
+   ```
+   missing = ["V1","V2","V3","V4","V5","V8","V13"]
+   ```
+   V12 is absent but not listed; V10 is absent but not listed (V10 is added later by `evaluatePublicationGate`).
+2. Near-complete bundle: every evaluated gate passes, but V12 is absent.
+   ```
+   PASSING V1,V2,V3,V4,V5,V6,V7,V8,V9,V13,V10,V11
+   publishable = false
+   MISSING_SECTIONS = []
+   validityEvidenceComplete = false
+   ```
+   This is the exact failure mode: the bundle is incomplete, yet the gap report is empty.
 
-## What is broken or missing for an AI agent
+## Consequence in the publication reason
 
-- **M1 (Medium):** the list is artifact-only. It is written to the JSON output but never
-  drives `publishable` or the exit code (validity-gates.ts:686-708). The block happens
-  through `publishable`, not through this report.
-- **M1 (Medium):** absent conditional gates are invisible. With no nightly or disclosure
-  evidence, V11 and V12 are not evaluated at all and never appear in `missing` - even
-  though strict publication (the CLI default) requires them. An agent reading `missing`
-  would conclude the bundle is nearly complete when strict would refuse it.
-- `missing` also cannot distinguish "absent" from "present but failing"; both are just an
-  id. The `report.results` array does carry the distinction in its evidence text, but
-  `missing` throws that away.
+`src/farmbench/validity/publish-gate.ts:198-217` builds `reason` as `!report.publishable ? "gates failed: " + failing ids.join(',')`. If the only gap is an absent V12, the failing list is empty and the operator gets `"gates failed: "` without naming the missing section. `missingEvidenceSections` has the same blind spot.
 
-## Fixes
+## Fix direction
 
-- Compute the report as `failing results ∪ missingMandatoryGateIds(presentGateIds)` and,
-  when the strict profile applies, `∪ (STRICT_RELEASE_GATE_IDS - passing ids)`.
-- Make `publishable` require an empty report (single source of truth with the publication
-  gate).
-- Optionally return `{id, pass, present, evidence}` rows instead of bare ids.
+- Include absent gate ids in the gap report by comparing `presentGateIds(evidence)` (or `missingMandatoryGateIds`) against the strict set, not by filtering evaluated results.
+- Make the publication `reason` name absent strict-profile ids explicitly.
+- Decide whether `missing` is a decision input or a report; today it is only a report.
 
-## Verdict
+## Status
 
-Partially works: it names failing evaluated gates correctly, but it is advisory-only and
-blind to the conditional gates that strict publication requires.
+- Evidence class: `runtime-probed` + `source-verified`
+- Outcome: incomplete — it names failing gates but not missing conditional sections, and it does not drive any decision.

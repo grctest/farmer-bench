@@ -1,33 +1,98 @@
-# Verification — apple orchard block
+# Verification
 
-## What was read (source-first)
+Re-derived 2026-12-29 from the current `src/` and non-test `lat.md/` tree.
+Evidence classes used: `source-verified` for every check below. No
+`runtime-probed` claim is made. No `bun test`, full check chain or live model
+provider was run.
 
-- Prompt read in full: `prompts/plan-prompt/perennial-01-apple-orchard.md`.
-- Design docs: all non-test Markdown directly under `lat.md/` (exclude `lat.md/tests/**`, `lat.md/.cache/**`), with focused reading of `crops.md`, `land-water.md`, `crop-operations.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `finance-night.md`, `scoring.md`, `invariants.md`, `error-model.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `scheduler.md`, `state-model.md`, plus root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not used to establish status.
-- Engine source: `engine/perennial-blocks.ts` (full), `engine/agronomy.ts` (call sites), `engine/scoring.ts` (`structureNavBasisCents`, `structureWriteDownCents`, `navCore`, `assembleNav`, `computeNav`, `FORCED_LIQUIDATION_HAIRCUTS`), `engine/lender.ts#lienSaleGuard`, `engine/machinery.ts#applyStructureConditionWrite`, `engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `engine/finance/structure-wear-night.ts`, `engine/observe-views.ts`, `engine/observe-alerts.ts`, `engine/state/invariants-extra.ts`, `catalog/schemas.ts#CROP_IDS/isCatalogCropId`, `catalog/provisional.ts`, `catalog/source-register.ts`.
-- Tool source: `tools/registry.ts` (`TOOL_REGISTRY`, `TOOL_BY_NAME`, `providerVisibleTools`, `availableToolsForState`, `exportToolSchemas`), `tools/registry/perennial-blocks.ts` (all 9 entries), `tools/registry-types.ts#TOOL_ARG_ALIASES/normalizeToolArgKeys`, `tools/input-schema-fallbacks.ts`, `runner/dispatcher.ts#invokeTool/#invokeToolCore`, `runner/tool-validation.ts`, `engine/run-config.ts`, `tools/registry-work-order-planting.ts`.
-- Prior report in the target folder was read as a **historical lead only** and not used to establish current status.
+## Evidence classes
 
-## Symbol / caller checks performed
+| Class | Use in this report |
+|---|---|
+| `source-verified` | Read directly from current source at the cited path/symbol/line |
+| `committed-artifact` | Not used: no committed run artifact was relied on |
+| `runtime-probed` | Not used: no fixed-seed dispatcher probe was executed |
+| `historical` | Not used: no prior audit conclusion was reused as current truth |
 
-- `perennialBlockToolEntries` is spread exactly once into `TOOL_REGISTRY` (`tools/registry.ts:89,159`); duplicate names throw at construction (`:908-917`); all 9 entries are admitted (no `placeholder`/`agentSafe:false`), 6 mutations phase `M/A/E`, 3 reads phase `*`.
-- `perennialBlockAlerts` has live callers in `observe-views.ts:5049` (observation alert fan-in) and `tools/registry/perennial-blocks.ts:698` (`get_perennial_status`); `perennialBlockView` has live callers in `observe-alerts.ts:3904` (field observation) and `observability.ts:581` (`get_field_status`).
-- `perennialBlockFactor` has live callers in `perennial-blocks.ts#harvestBlock:1004` (settlement) and `agronomy.ts:1845` (stand-bearing fields, unreachable for a pure block); `perennialQualityFactorForField` exposes it to `get_field_status`.
-- `lienSaleGuard` is called by both `sellPerennialFruitLot` and `removeBlock`; refused-fruit outlets (`community.ts#disposeRefusedLotForDonation`, `value-added-processing.ts`, `market-channels.ts#disposeRefusedLotForForcedSale`) route through `disposePerennialFruitLot` and apply the same lien check (`:715`).
-- `CROP_IDS` (17 ids) excludes `apple`; `isCatalogCropId` is the closed annual-path guard. Provisional strawberry tag is registered in `catalog/provisional.ts:893` and `catalog/source-register.ts:1425,1608`.
-- Dispatcher order verified: shape → `normalizeToolArgKeys` → `validateToolArgs` → handler → idempotency/round budget; `lot_id→lotId`, `crop_id→cropId`, `field_id→fieldId` aliases admitted.
+## Probe configuration recorded (not executed)
 
-## Configuration declared for any evidence used
+- seed: `scenario-farm-year`
+- ruleset: `realism_v1`
+- opening scenario: `farm-year-1y`
+- horizon: 365 crop-year days (one crop year)
 
-Seed `1` (declared, not executed); ruleset `realism_v1`; opening `standard`; horizon 365 days / 1 crop year. No committed artifact was treated as proof of current behavior.
+A minimal fixed-seed public-dispatcher probe needs explicit operator
+authorization; none was requested, so runtime behaviour is reported as
+not re-probed.
 
-## Not done (operator constraints)
+## Source anchor checks
 
-- No `bun test`, `npm test`, check chain, CI check or test harness.
-- No live model provider / LLM API call.
-- No fixed-seed dispatcher probe (no explicit authorization); **runtime behavior was not re-probed**. All findings come from static file/symbol evidence and source-derived arithmetic.
-- No source, test, catalog, config or `lat.md/` file was modified.
+| Anchor | File present | Symbol present | Exported | Evidence |
+|---|---|---|---|---|
+| `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES` | yes | yes | yes | `source-verified` (L112) |
+| `src/farmbench/engine/perennial-blocks.ts#PerennialCropId` | yes | yes | yes | `source-verified` (L255) |
+| `src/farmbench/engine/perennial-blocks.ts#isPerennialCropId` | yes | yes | yes | `source-verified` (L263) |
+| `src/farmbench/engine/perennial-blocks.ts#isTrainingSystem` | yes | yes | yes | `source-verified` (L268) |
+| `src/farmbench/engine/perennial-blocks.ts#TRAINING_SYSTEMS` | yes | yes | yes | `source-verified` (L233) |
+| `src/farmbench/engine/perennial-blocks.ts#TRAINING_SYSTEM_FACTORS` | yes | yes | yes | `source-verified` (L241) |
+| `src/farmbench/engine/perennial-blocks.ts#establishBlock` | yes | yes | yes | `source-verified` (L397) |
+| `src/farmbench/engine/perennial-blocks.ts#pruneBlock` | yes | yes | yes | `source-verified` (L511) |
+| `src/farmbench/engine/perennial-blocks.ts#thinFruit` | yes | yes | yes | `source-verified` (L565) |
+| `src/farmbench/engine/perennial-blocks.ts#applyBlockWork` | yes | yes | no (module-private) | `source-verified` (L611) |
+| `src/farmbench/engine/perennial-blocks.ts#harvestBlock` | yes | yes | yes | `source-verified` (L961) |
+| `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` | yes | yes | yes | `source-verified` (L1465) |
+| `src/farmbench/engine/perennial-blocks.ts#recordBlockYield` | yes | yes | yes | `source-verified` (L647) |
+| `src/farmbench/engine/perennial-blocks.ts#MAX_BLOCK_YIELD_HISTORY` | yes | yes | yes | `source-verified` (L260) |
+| `src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot` | yes | yes | yes | `source-verified` (L1124) |
+| `src/farmbench/engine/perennial-blocks.ts#perennialBlockValueCents` | yes | yes | yes | `source-verified` (L278) |
+| `src/farmbench/engine/perennial-blocks.ts#removeBlock` | yes | yes | yes | `source-verified` (L1324) |
+| `src/farmbench/engine/perennial-blocks.ts#blockStructureId` | yes | yes | yes | `source-verified` (L273) |
+| `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts` | yes | yes | yes | `source-verified` (L1872) |
+| `src/farmbench/engine/perennial-blocks.ts#perennialBlockView` | yes | yes | yes | `source-verified` (L1523) |
+| `src/farmbench/engine/lender.ts#lienSaleGuard` | yes | yes | yes | `source-verified` (L912) |
+| `src/farmbench/engine/agronomy.ts` | yes | n/a | n/a | `source-verified` (L1880 call) |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | `source-verified` (L5848 highlights, L6270 payback) |
+| `src/farmbench/engine/observe-alerts.ts` | yes | n/a | n/a | `source-verified` (L4372 block view) |
+| `src/farmbench/engine/observe-views.ts` | yes | n/a | n/a | `source-verified` (L7612 alerts) |
+| `src/farmbench/engine/state/invariants-extra.ts` | yes | n/a | n/a | `source-verified` (L582 block validation) |
+| `src/farmbench/catalog/schemas.ts#CROP_IDS` | yes | yes | yes | `source-verified` (L44; no `apple`) |
+| `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries` | yes | yes | yes | `source-verified` (L144–734) |
+| `src/farmbench/tools/registry.ts` | yes | n/a | n/a | `source-verified` (L90 import, L160 spread) |
 
-## Result
+## Design-doc references
 
-Overall **Partially functional**. Technical support is fully functional for the reachable 365-day portion; `harvestBlock`/`sellPerennialFruitLot` are implemented but unreachable for `apple` in one run (PA-01, High). Economic viability is **not verifiable** from source alone (PA-04, Low). PA-02 and PA-03 from the prior audit are resolved in current source; P-01–P-04 and frost/chilling authority items are verified resolved.
+| Reference | Resolved | Evidence |
+|---|---|---|
+| `lat.md/crops.md` § "Orchard and perennial husbandry" | yes (L142–164) | `source-verified` |
+| `lat.md/tool-catalog.md` | yes | `source-verified` |
+| `lat.md/tool-domains.md` | yes | `source-verified` |
+| `lat.md/tool-plumbing.md` | yes | `source-verified` |
+| `lat.md/land-water.md` | yes | `source-verified` |
+| `lat.md/crop-operations.md` | yes | `source-verified` |
+| `lat.md/marketing-channels.md` | yes | `source-verified` |
+| `lat.md/events-markets.md` | yes | `source-verified` |
+| `lat.md/finance.md` | yes | `source-verified` |
+| `lat.md/scoring.md` | yes | `source-verified` |
+| `lat.md/invariants.md` | yes | `source-verified` |
+| `README.md`, `CHANGELOG.md` | yes | `source-verified` |
+
+## Method checks performed
+
+| Check | Result | Evidence |
+|---|---|---|
+| Registry name uniqueness | `TOOL_BY_NAME` construction throws on duplicate `tool.name`; all nine apple-block tools appear once | `source-verified` (registry.ts L946–955) |
+| Provider visibility | No `placeholder: true` / `agentSafe: false` on any perennial tool; all pass `isAgentAdmitted` | `source-verified` |
+| Phase gating | Care/harvest/sell/record/remove are `M/A/E`; profiles/status are `*` | `source-verified` |
+| Catalogue exclusion | `CROP_IDS` has 17 annual ids (no `apple`); `isCatalogCropId('apple')` is false; `plant_field` refuses a field with a block (`BLOCK_FIELD_OCCUPIED`) | `source-verified` |
+| Dispatcher validation | `validateToolArgs` runs before handler; required alternatives exist for establish/prune/thin/harvest/remove/record | `source-verified` |
+| Ledger single posting | Establish posts `equipment`/`cash` once; prune/thin post `labor`/`cash` once; sale posts `cash`/`crop_sales` once; removal posts `cash`/`equipment` once | `source-verified` |
+| NAV inclusion | `computeNav` sums `structures` and `environmentalQuality` (`structureConditionCents`); see FY-APP-01 for the resulting effective basis | `source-verified` |
+| Invariant containment | `assertCropAnimalCareState` bounds crop id, training system, establishment day, crop load, yield-history length and score range | `source-verified` |
+| Runtime path | Not executed | `runtime-probed` none |
+
+## Findings triggered by verification
+
+- FY-APP-01: block structure NAV is condition-worn, not undepreciated.
+- FY-APP-02: `establishBlock` / `plantIntercrop` co-occupancy gap.
+- FY-APP-03: schema parity gaps for `sell_perennial_fruit` and `record_block_yield`.
+

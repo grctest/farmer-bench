@@ -1,48 +1,48 @@
-# Stage 10 — Interaction with the crop and enterprise served
+# 10. Interaction with the crop and enterprise served
 
-**Stage verdict: Partially functional.** Evidence classes: `source-verified` (weed completion math, activation gates, observation), `historical` (prompt caveat IDs HOE-01/WEED-01 re-verified here). No runtime probe was performed.
+## Scope anchor
+
+Inter-row hoeing trades weed reduction against timing and skill-sensitive crop
+injury. `applyFieldOperationCompletion` / `applyCropWorkOrderCompletion` must
+reduce persisted weed pressure and book a crop-injury/stand penalty when skill or
+timing is wrong; the crop stage gates the work; `buildObservation` reports weed
+status, injury risk and the next enabling tool; a closed canopy, solid-seeded crop
+or non-row field is consequential or refused; the outcome survives `runTick`.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `start_work_order`/`activate_operation_work_order` admit operation `weed` and tool `row_hoe`/`hoe`. |
-| Reachable | PARTIAL | Explicit activation refuses tight rows and closed canopy; booking (`createOperationWorkOrder`) and scheduler auto-dispatch (`activateWorkOrder`) do not. |
-| Executed | PASS | `applyFieldOperationCompletion` and `applyCropWorkOrderCompletion` run at completion. |
-| Effective | PASS | Persisted `weedSeedbank` falls, `sprayDamage` (stand injury) rises on late/unskilled/tight-row passes, and a `weedResistance` stamp is written. |
-| Observable and recoverable | PASS | `weedStage`, `weedPressure`, `rowCrop`, `rowSpacingM`, `hoeInjuryRisk`, `weedControl.nextEnablingTool`. |
-| Settled and durable | PASS | Weed-pass charge and fuel/wear post once; invariants after tick. |
-| Repeatable and economical | NOT RE-PROBED | Static only. |
+| Gate | Source symbol / file | Current source behavior | Class |
+|---|---|---|---|
+| Weed completion path | `engine/crop-operations.ts#applyFieldOperationCompletion` (`~1721-1870`) | For `operation === 'weed'`: resolves `tool` via `weedToolForOrder` (`hoe`/`weeder`), stage via `weedStageFromSeedbank`, decision via `weedToolDecision`, timing via `weedPassTimingOutcome` (crop stage, row spacing, operator skill), resistance stamp via `weedResistanceForOrder`. | source-verified |
+| Weed reduction | `application-constraints.ts#mechanicalSeedbankAfter` (1091) | Success: `seedbank × (1 − 0.5 × efficacy)` clamped 0..1. Failure (too large/non-row): `seedbank × 1.05 + 0.02` (seed spread) and `sprayDamage + 0.15` (hoe non-row) / `+ 0.08`. | source-verified |
+| Crop injury | `application-constraints.ts#weedPassTimingOutcome` (1065) | `lateCanopy` (flowering/grain_fill/mature) → efficacy ×0.75 and +0.06 injury; `lowSkill` (<0.5) → ×0.85 and +0.05; `tightRows` (<0.3 m) → +0.04; injury capped at 0.15 and accumulated into `field.sprayDamage` (cap 0.5). Notice `WEED_PASS_INJURY` names `train_worker` / `manage_work_windows`. | source-verified |
+| Refusal codes | `application-constraints.ts#weedToolDecision` (931) | `HOE_NON_ROW_CROP` when hoe is used on a non-row crop; `WEED_TOO_LARGE_FOR_MECHANICAL` for large-stage weeds; a failed decision books seed spread + stand damage and a `WEED_TOOL_REJECTED` notice with `enablingTool: spray_field`. | source-verified |
+| Crop stage gates | `registry-work-order-activation.ts` (lines 898-990) | Activation refuses closed canopy (`CANOPY_CLOSED`), tight row spacing (`ROW_SPACING_MISMATCH`), clean field (`WEED_PRESSURE_BELOW_THRESHOLD`), large weeds, and non-row crops; stage therefore gates entry as well as settlement. | source-verified |
+| Row-crop gate | `application-constraints.ts#isRowCrop` (913), `ROW_CROP_IDS` | Corn/soybean/etc. are row crops; a hoe on a solid-seeded/non-row crop returns `HOE_NON_ROW_CROP` (a refusal with consequence). | source-verified |
+| Observation | `observe-views.ts` lines 5564-5595 | `weedStage`, bounded `weedPressure`, `rowCrop`, `rowSpacingM`, `hoeInjuryRisk`, `weedControl.nextEnablingTool`/`activationTool`; `buildObservation` carries these into the field view before commit. | source-verified |
+| Yield/stand coupling | `crop-completion.ts#applyCropWorkOrderCompletion`; agronomy `sprayDamage` → yield penalty | The accumulated `sprayDamage` is consumed at harvest/yield settlement; the pass outcome is persisted before `runTick` scoring. | source-verified |
+| Resistance memory | `crop-operations.ts#weedResistanceForOrder` (`~184-245`) | Stamps a per-field `weedResistance { mode, factor, sameModeStreak, machineId }`, carried by an uncleaned machine; notice `WEED_RESISTANCE_STAMPED` with `manage_sprayer clean` enabling tool. | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-| Element | Value / source |
-|---|---|
-| Public tool / action | `start_work_order` with `operation: 'weed'`, `tool: 'row_hoe'`, then `activate_operation_work_order`. |
-| Schema / registration | `resolveOperationSeams` (registry-work-orders.ts:736–789) maps `row_hoe`/`hoe` → `hoe` and `mechanical_weeder`/`weeder` → `weeder`; work order binds field, crop, operator, machine. |
-| Handler | `applyFieldOperationCompletion` (crop-operations.ts:1596) weed block at 1667–1832; `applyCropWorkOrderCompletion` (crop-completion.ts:1738) dispatches completion. |
-| Engine mutation | `mechanicalSeedbankAfter(seedbank, efficacy, failed)`; `sprayDamage += timing.injuryPct`; `weedResistance` stamp via `weedResistanceForOrder`. |
-| Scheduler / Night caller | Completion on scheduler pass; `agronomy.ts:810–840` prices the weed pass via `weedPassChargeCents`/`pestTreatmentChargeCents`; `agronomy-charges.ts` posts `crop_protection`/`cash` once. |
-| Persisted state / invariants | `field.weedSeedbank`, `field.sprayDamage`, `field.weedResistance`, work-order effects; `assertStateInvariants`. |
-| Observation / alert | `observe-views.ts:3538–3563` publishes stage/spacing/injury/next tool; `WEED_PASS_INJURY`, `WEED_RESISTANCE_STAMPED`, `NOTICE-WEED-REJECTED`. |
-| Ledger / NAV settlement | `weedPassChargeCents('hoe', acres)` from `WEED_TOOL_ECONOMICS`; growth value via `growingCropValueCents` (unhaircut in NAV). |
+`applyFieldOperationCompletion` (weed) → `weedToolForOrder` → `weedToolDecision`
+→ `weedPassTimingOutcome` → `weedResistanceForOrder` → write
+`field.weedSeedbank`, `field.sprayDamage`, `field.weedResistance` +
+`WEED_PASS_INJURY`/`WEED_TOOL_REJECTED` notice → agronomy tick → harvest yield
+settlement. `applyCropWorkOrderCompletion` folds an overdue planter's population
+error into the persisted stand for comparison.
 
-## Entity-specific checks
+## Verdict
 
-- **Weed reduction is persisted:** `weedToolDecision` (application-constraints.ts:912) allows `hoe` on medium row-crop weeds at efficacy 1; `mechanicalSeedbankAfter` multiplies seedbank by `1 − 0.5 × efficacy`, with resistance `efficacyShare` and `timing.efficacyFactor` applied. A failed/oversized pass multiplies seedbank by 1.05 + 0.02 and adds stand damage.
-- **Timing/skill injury is persisted:** `weedPassTimingOutcome` (application-constraints.ts:1040) returns `injuryPct = min(0.15, lateCanopy 0.06 + lowSkill 0.05 + tightRows 0.04)` and efficacy 0.6/0.75/0.85/1; `applyFieldOperationCompletion` adds `injuryPct` to `field.sprayDamage` and emits `WEED_PASS_INJURY` with `train_worker`/`manage_work_windows`.
-- **Stage gates the work:** non-row crop → `HOE_NON_ROW_CROP`, large weeds → `WEED_TOO_LARGE_FOR_MECHANICAL`, clean field → `WEED_PRESSURE_BELOW_THRESHOLD`, tight rows → `ROW_SPACING_MISMATCH`, closed canopy → `CANOPY_CLOSED` — all in `activateOperationWorkOrder` (registry-work-order-activation.ts:832–919).
-- **Observation before commit:** `weedStage`, `weedPressure`, `rowCrop`, `rowSpacingM`, `hoeInjuryRisk` and `weedControl.nextEnablingTool` are published by `observe-views.ts` before the agent commits.
-- **Consequential closed canopy / non-row:** completion books stand injury and seed spread (`NOTICE-WEED-REJECTED`), or the explicit activation gate refuses with a specific code.
+**Fully functional (source-verified)** for weed reduction, injury booking and
+observation. Note: the completion path does not re-refuse a closed canopy,
+non-row or large stage (it books consequence instead); the activation gate does
+refuse those, so the combined loop is consequential.
 
-## Open findings (prompt caveats re-verified)
+## Related findings
 
-- **HOE-01 (Medium, open)** — the row-spacing/canopy refusal is implemented only in the explicit `activate_operation_work_order` tool. `createOperationWorkOrder` (booking) has no spacing/canopy gate, and scheduler auto-dispatch calls engine `activateWorkOrder` (work-orders.ts:748), which only checks the machine/operator capability verdict — not `ROW_SPACING_MISMATCH`/`CANOPY_CLOSED`. A queued hoe order can therefore be auto-dispatched through tight rows or a closed canopy and only suffer after-the-fact injury. See `findings-and-fixes.md#HOE-01`.
-- **WEED-01 (Medium, open)** — `weedResistanceForOrder` (crop-operations.ts:181) now stamps mechanical `weedResistance` with `mode: 'hoe'`/`'weeder'` and cross-field carry, so the prior "resistance never moves on a hoe pass" statement is **partially resolved**. However, no path reduces persisted *chemical/herbicide* resistance memory (`sprayApplications` / agronomy resistance) when a hoe pass succeeds, so "hoeing relieves same-mode herbicide resistance" remains unimplemented. See `findings-and-fixes.md#WEED-01`.
+- F-03: the hoe has no working-depth control, so "too deep" cannot be set or
+  disclosed; only stage/canopy/skill/tight-row timing is modelled.
+- WEED-01 (out of scope): `spray_field` tracks resistance only through the
+  `sprayApplications` counter, not a persisted herbicide-resistance field.
 
-## Findings
-
-- **HOE-01 (Medium, open)** — partial row-spacing/canopy refusal hook.
-- **WEED-01 (Medium, open)** — no persisted herbicide-resistance relief from hoeing.
-
-Back to the [pack index](README.md).

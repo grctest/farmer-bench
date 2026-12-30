@@ -1,39 +1,41 @@
-# Neighbour orchard entity audit — `neighbour-orchard` (Orchard Ridge)
+# neighbour orchard (Orchard Ridge) — FarmBench individual-entity audit
 
-Persona: an AI agent playing a full 365-day `standard` season on the default home-place opening, interacting with the single stakeholder `neighbour-orchard` (farm, 45 acres of pumpkin, 1.2 km east, `sensitive_crop: true`).
+Static audit for `prompts/plan-prompt/workers-16-neighbour-orchard.md`, re-derived from current source on 2026-12-30. The workspace was being edited concurrently during this pass (`src/farmbench/tools/work-order-label-checks.ts` and `src/farmbench/engine/crop-interventions.ts` changed at 01:36 UTC); findings below reflect the source snapshot whose hashes are recorded in [verification.md](verification.md).
 
-- **Seed:** `farmbench-audit-neighbour-orchard-2026-12-18` (fixed, recorded for evidence discipline).
-- **Ruleset:** `standard` (`src/farmbench/engine/scenario.ts#buildStartingState` sets `configId: 'standard'`).
-- **Opening scenario:** default home-place farm (catalog-seeded neighbours and reputation graph).
-- **Horizon:** 365 crop-year days / 1,460 ticks.
-- **Method:** source-only audit of the current tree. No fixed-seed dispatcher probe was authorized; **runtime behavior was not re-probed**. No `bun test`, no full check chain, no live model provider was invoked.
+## Verdict
 
-## Overall verdict
+**Partially functional** (source-verified).
 
-- **Technical support: Partially functional.** Identity, discovery, trade/complaint standing effects, observation, ledger/NAV settlement and Night persistence are live and source-verified. The shared-equipment loop is not: it can be cycled to mint cash and standing, and borrowing charges cash without delivering a machine. The pre-spray drift gate is field-blind even though the real complaint settlement is field-aware.
-- **Economics: Not established from one seed (and not re-probed).** Neighbour standing moves price/terms only within the published 0.95–1.05 band and NAV by ±400 cents per standing point; generic reference profitability does not establish this entity's profitability. The equipment loop is economically degenerate (money mint), not a viable lever.
+- **Technical support: Partially functional.** The `neighbour-orchard` catalog entity, its persisted state, discovery, trade pricing, complaint chain, observation and NAV settlement all exist and trace end to end. However, three source-proven defects in the same community tool group break the claimed loop: an unbounded equipment lend/return money-and-standing mint, a "borrow" action that charges cash and delivers no machine, and drift-risk/label geometry that ignores the sprayed field or reads wind 180° backwards. A bare-id `get_reputation` also returns a fabricated neutral score.
+- **Economic result: Not verifiable.** No fixed-seed 365-day public-dispatcher probe was run (no operator authorization), so no runtime profitability, cash/NAV reconciliation or terminal-state claim is made. Source-derived arithmetic is stated where it proves an impossibility or an exploit; it is not a runtime result.
 
-## Gate documents
+## Run parameters for any evidence used
 
-| Gate / stage | Document | Result |
-|---|---|---|
-| 1 Exposed (identity & catalog) | [01-exposed.md](01-exposed.md) | Pass (with observation caveat NO-M3) |
-| 2 Reachable (discovery & interaction) | [02-reachable.md](02-reachable.md) | Pass |
-| 3 Executed (standing & effect) | [03-executed.md](03-executed.md) | Partial — `NO-M1` (Critical), `NO-M2` (High) |
-| 4 Effective (spatial & setback) | [04-effective.md](04-effective.md) | Partial — `NO-M2`, `NO-M4` |
-| 5 Observable & recoverable (reputation consequences) | [05-observable-recoverable.md](05-observable-recoverable.md) | Partial — `NO-M3`, `NO-L1`, `NO-L2` |
-| 6 Settled & durable (failure modes & invariants) | [06-settled-durable.md](06-settled-durable.md) | Pass |
-| 7 Repeatable & economical (profit & 2nd season) | [07-repeatable-economical.md](07-repeatable-economical.md) | Partial / economics not verifiable |
+- Seed: `neighbour-orchard-audit-20261230` (fixed for source arithmetic; no dispatcher call).
+- Ruleset: `standard` (`configId: 'standard'`).
+- Opening scenario: `src/farmbench/engine/scenario.ts#buildStartingState` standard opening, which seeds the catalog neighbours and the mirrored reputation keys.
+- Horizon: 365 days / 4 phases per day / 1,460 ticks.
+- Runtime probes: **none** (dispatcher not invoked; no `bun test` run).
 
-The eight stakeholder-specific stages from section 3 of the prompt are mapped onto these seven gate documents in [verification.md](verification.md#stakeholder-specific-stage-map).
+## Evidence classes used
 
-Findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md). Method and evidence ledger: [verification.md](verification.md).
+- **source-verified** — read directly from the current tree snapshot (line/symbol cited).
+- **committed-artifact** — checked-in test or report content used only as intent/context, not as proof of current runtime behaviour.
+- **historical** — the 2026-12-28 report.
+- **runtime-probed** — never used in this pass.
 
-## Severity summary
+## Report contents
 
-| Severity | Count | IDs |
-|---|---|---|
-| Critical | 1 | `NO-M1` |
-| High | 1 | `NO-M2` |
-| Medium | 2 | `NO-M3`, `NO-M4` |
-| Low | 3 | `NO-L1`, `NO-L2`, `NOR-A1` |
+- [verification.md](verification.md) — anchors, file hashes, static registry introspection and what was not verified.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and positive/negative regression scenarios.
+- [01-exposed.md](01-exposed.md) — identity, catalog and registration/schema exposure.
+- [02-reachable.md](02-reachable.md) — discovery and reachable interaction paths.
+- [03-executed.md](03-executed.md) — standing, pricing, spatial, complaint and Night execution.
+- [04-effective.md](04-effective.md) — evidenced effects on price, terms, safety gates and economics.
+- [05-observable-recoverable.md](05-observable-recoverable.md) — observation, alerts, rejection codes and recovery.
+- [06-settled-durable.md](06-settled-durable.md) — ledger, NAV, invariants, persistence and reload.
+- [07-repeatable-economical.md](07-repeatable-economical.md) — second-season persistence, guard paths and economics.
+
+## Scope
+
+Single stakeholder: `neighbour-orchard` (`neighbour-orchard`, "Orchard Ridge", `kind: farm`, 45 acres pumpkin, 1.2 km east, `sensitive_crop: true`, `water_body: false`, opening standing 50). Crops, fields, sprayers and leases appear only where an orchard interaction depends on them. Worker home life is out of scope; workers are working capacity only.

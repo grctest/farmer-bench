@@ -373,7 +373,7 @@ describe('BDL-007 root-lot quality is observable after clamping', () => {
     expect(row?.grade).toBe('US No. 1');
     expect(row?.clampDays).toBe(19);
     expect(row?.frostProtected).toBe(true);
-    expect(row?.enablingTool).toBe('deliver_to_coop');
+    expect(row?.enablingTool).toBe('manage_storage');
   });
 
   test('negative: grain and quality-less lots add no root-lot view', () => {
@@ -416,7 +416,7 @@ describe('BDL-007 root-lot quality is observable after clamping', () => {
       (entry) => entry.id === 'clamp-overrun:L-OLD',
     );
     expect(alert?.code).toBe('CLAMP_HOLD_EXCEEDED');
-    expect(alert?.enablingTool).toBe('deliver_to_coop');
+    expect(alert?.enablingTool).toBe('manage_storage');
   });
 
   test('the planned clamp hold is the alert threshold', () => {

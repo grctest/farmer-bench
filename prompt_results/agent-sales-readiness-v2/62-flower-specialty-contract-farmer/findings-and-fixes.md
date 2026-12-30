@@ -1,243 +1,36 @@
-# Findings and fixes - flower specialty contract
-
-Severity is about the sales-readiness lens: can an AI agent run a recurring florist contract honestly, and can it mint value by not doing so?
-
-- **High** - mints cash, erases a required gate, or makes contract terms unfalsifiable.
-- **Medium** - the mechanic is reachable but mispriced, misreported or unobservable; a real fix is needed before the lens is trustworthy.
-- **Low** - dead code, naming/unit drift, or an unreachable trap that does not move cash today.
-
-Every finding cites either a file/symbol pair with its live-caller chain or a fixed-seed dispatcher result. Probe cases are in `probes/flower-specialty-probe.ts`; run one with:
-
-```
-bun prompt_results/agent-sales-readiness-v2/62-flower-specialty-contract-farmer/probes/flower-specialty-probe.ts <CASE>
-```
-
-## The four defect classes, ranked
-
-The prompt asks for four classes to be ranked separately, not folded together.
-
-| Rank | Class | Worst instance | Why it ranks here |
-|---|---|---|---|
-| 1 | **Silent default** | FB-01 (High) | With no `contractId`, the settlement silently defaults the contract/document check to "skip" and pays the full programme premium. Also FB-05, FB-11, FB-18, FB-19, FB-22. |
-| 2 | **Caller-supplied mark** | FB-04 (High) | Documents are caller strings; `contaminated` is a caller boolean; the per-bunch premium travels in per-bushel fields. Also FB-12, FB-14. |
-| 3 | **Advisory-only helper** | FB-02 (High) | The booked slot/day is a display-only deadline; the shortfall helper only runs inside a settlement that a miss never triggers. Also FB-03, FB-06, FB-09, FB-16. |
-| 4 | **Notice-only tool** | FB-13 (Medium) | The contract can only be noticed (deadline) - never listed, renewed or cancelled; standing is never recorded. Also FB-17. |
-
-Two findings are mint defects that cut across the classes: **FB-01** (premium without contract) and **FB-03** (shortfall over-charged after fulfilment while never charged on non-delivery).
-
-## Severity-ranked summary
-
-| ID | Sev | Class | One-line finding |
-|---|---|---|---|
-| FB-01 | High | silent default -> mint | 18c/bunch programme premium settles with no signed contract, no documents, no slot and no cooler evidence. |
-| FB-02 | High | advisory-only | Booked delivery slot and day bind nothing; a missed slot charges nothing and a late delivery keeps the full premium. |
-| FB-03 | High | advisory-only -> mint/overcharge | Shortfall is recomputed per call from `committedQuantity`, so it is charged again after full delivery and never charged on non-delivery. |
-| FB-04 | High | caller-supplied mark | Programme documents are arbitrary caller strings; variety is existence-only (`NOT_A_FLORIST_VARIETY` passes); `varietyApproved` can only be true. |
-| FB-05 | High | silent default | `cool_holding_log` is not checked against `flowerCoolingGate`/`flowerLotHoldingFailed`, unlike `sell_direct`. |
-| FB-06 | Medium | advisory-only | `recurring` is a label: no renewal, no cadence, no expiry/cancel; re-sign drops a requested slot silently. |
-| FB-07 | Medium | duplicate authority | A dead `extendedSystems.specialtyContracts` seam gates the `sell_specialty_ip` opportunity while the live state is `signedSpecialtyContracts`. |
-| FB-08 | Medium | duplicate authority | `SPECIALTY_CONTRACT_DOC_ROWS` duplicates 3 of 14 programme document lists and omits the florist row (probe: 0 florist rows). |
-| FB-09 | Medium | advisory-only helper | `specialtyContractDeadlines` has no production caller; `namedDeadlines` reimplements it. |
-| FB-10 | Medium | duplicate authority | Three florist revenue paths with three different prices (direct 18%, demand cap, programme 18c/bunch). |
-| FB-11 | Medium | silent default | `cleanoutEvidence` is a string inside a boolean gate record; `allMet` treats `no_evidence` as passing and failures never lists it. |
-| FB-12 | Medium | caller-supplied mark | The caller `contaminated` flag is the only contamination input at settlement; persisted `pestContaminated` is gated only on the haul path. |
-| FB-13 | Medium | notice-only tool | No tool lists or cancels a specialty contract; the `cancelled` status and its trap text are unreachable. |
-| FB-14 | Medium | silent default (unit) | A per-bunch premium flows through `premiumCentsPerBu`/`ipPremiumCentsPerBu` and a per-bushel cap; the observation labels it per bushel. |
-| FB-15 | Medium | wrong enabling tool | `UNACCEPTED_GRADE` names `sample_lot` (which cannot regrade); `UNIT_MISMATCH` names no tool. |
-| FB-16 | Medium | advisory-only evidence | The committed counterfactual for this prompt is a corn market-price proxy (`proxy: true`, +11,948c), not the florist programme. |
-| FB-17 | Low | notice-only | Buyer standing never moves on a specialty delivery or a missed florist slot. |
-| FB-18 | Low | silent default | Fractional bunch quantities are accepted by the specialty settlement (no integrality check for discrete units). |
-| FB-19 | Low | silent default | The observation's `identityPreserved` slice reads top-level `lot.programmeId`, not `lot.specialtyIdentity.programmeId`. |
-| FB-20 | Low | wrong enabling tool | The `hold_flowers` hint resolves to `hold_produce`, which refuses ornamental lots; the real action is `manage_storage action=hold_flowers`. |
-| FB-21 | Low | dead code | `isFlowerProgramme` and `isFlowerProgrammeCrop` have zero callers. |
-| FB-22 | Low | silent default | The malting and canola-diversion settlement branches skip the shortfall and oversupply deductions. |
-
----
-
-## FB-01 - High - silent default -> mint
-
-**Observation.** `settle_specialty_contract` pays the florist programme premium (18c/bunch) when the lot carries a persisted programme identity, even with no signed contract, no filed documents, no delivery slot and no cooler holding.
-
-**Evidence (probed).** `B_no_contract` (seed 1): `payableCents: 66800`, `contractsSigned: 0`, `documentsFiled: 0`, `cashDeltaCents: 66800`; seed 2 repeats `66800`. The identity was written by `sample_lot` from state. Source: `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract` sets `usesPersistedGates = (contract !== undefined || lot.specialtyIdentity !== undefined || fieldIdentity !== undefined) && gates !== undefined` (`:1150-1154`) and then `ipBaseCents = usesPersistedGates ? ipSettlementCents : amount` (`:1402`). The contract/document check at `:1004-1039` is inside `if (contractId.length > 0)`. `identityPreservedSettlementCents` (`specialty-contracts.ts:356`) adds `ipPremiumCents` for any `passedSpec`.
-
-**Fix.** In `markets-specialty.ts#settle_specialty_contract`, require a signed contract (or, at minimum, the programme's filed documents plus a booked slot) before `passedSpec` can be true. Split the commodity amount from the programme premium: pay the premium only when `contract !== undefined && contract.status === 'signed' && documents complete && within slot`. Persist the contract id on the lot so the gate has a state reference.
-
-## FB-02 - High - advisory-only
-
-**Observation.** The delivery slot and delivery day are validated at signing and then never enforced. A contract can settle on any day, in any slot; a missed slot charges nothing; a late delivery keeps the full premium.
-
-**Evidence (probed).** `E_slot_and_day_unbound`: booked `morning`/day 200, settled day 1 in `afternoon`, `slotWalkIn: true`, +6,680c. `K_late_settle`: booked day 5, settled day 50, +66,800c, `shortfallPenaltyCents: 0`. `F_missed_slot` vs `F_control`: both -86,593c, standing `{}`, contract still `signed`, scheduled item still present, 0 delivery notices. Source: `markets-specialty.ts:514-532` writes the scheduled item without `quantity`; `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses` (`:1023`, called at `:552`) requires `(item.quantity ?? 0) > 1e-9`; no settlement code reads `contract.deliveryDay`/`deliverySlot`. `ContractDeliverySlot`/`contractPricingType` belong to `ForwardMarketingContract` (`markets.ts:239-278`), a different rail.
-
-**Fix.** Add a window check to the settlement (`OUTSIDE_DELIVERY_WINDOW`, `WRONG_SLOT`) and a Night expiry that books the shortfall. Give the scheduled item a quantity and a programme-specific penalty, or add a dedicated specialty Night pass in `market-system.ts` / `finance-system.ts` that reads `signedSpecialtyContracts`.
-
-## FB-03 - High - advisory-only -> mint/overcharge
-
-**Observation.** Shortfall is computed as `max(0, committedQuantity - quantityThisCall)`, so it is not tracked against the contract: it is charged again after the contract is fulfilled and never charged when the delivery does not happen. The excess is also forgiven rather than accrued.
-
-**Evidence (probed).** `G_shortfall_overcharge`: after a full 100-bunch delivery, a second 10-bunch delivery is docked 1,350c (`shortfallQuantity: 90`). `F_missed_slot`: a day-5 contract for 100 bunches books 0c at Night. `K_late_settle`: 0c shortfall after a 45-day delay. Source: `markets-specialty.ts:1390-1406`; `specialtyShortfallCents` (`specialty-contracts.ts:1096`) has this one caller; the deduction is `max(0, ...)` so no payable is accrued; the malting (`:1410-1583`) and diversion (`:1163-1212`) branches do not apply it (FB-22).
-
-**Fix.** Persist `deliveredQuantity` and `shortfallChargedCents` on `SignedSpecialtyContract`; compute the remainder from them; charge once at contract close/expiry; post through `payOrAccrue` (cash then `accounts_payable`); apply in `postSpecialtySettlement` so all branches share it.
-
-## FB-04 - High - caller-supplied mark
-
-**Observation.** All four florist documents are arbitrary strings filed by the caller. The variety gate only checks that a non-empty variety exists - any string passes - and `varietyApproved` can never be false.
-
-**Evidence (probed).** `C_missing_document` shows the document check working, but `file_specialty_document` (`markets-specialty.ts:553-617`) accepts `grade_certificate`, `variety_record`, `delivery_slot`, `cool_holding_log` with no state evidence. `Q_wrong_variety`: a lot with persisted variety `NOT_A_FLORIST_VARIETY` settles +6,680c. `B_no_contract` gates: `approvedSku: true` with a seed-derived variety. Source: `specialty-contracts.ts#floristVarietyRecordMet` (`:1121-1129`) has no approved list; `markets-specialty.ts:323` defaults `varietyApproved` to true and writes it back; `:306-308` falls back to the seed product id. `sample_lot` cannot regrade, yet it is the named enabling tool for grade refusals (FB-15).
-
-**Fix.** Give `SpecialtyProgrammeTerms` an `approvedVarietyIds` list sourced from `catalog/data/varieties/varieties.json`; derive variety from the planting record; reject unknown varieties with a named code and the planting/variety tool. Require state evidence for each document (grade record, persisted variety, booked slot, cooler setpoints) before `file_specialty_document` accepts it.
-
-## FB-05 - High - silent default
-
-**Observation.** The specialty outlet never checks flower cooler holding. `cool_holding_log` is a string; `flowerCoolingGate` and `flowerLotHoldingFailed` are enforced on the other flower outlets but not here.
-
-**Evidence (source).** `markets-specialty.ts` contains no reference to `flowerCoolingGate`, `flowerCoolerCapacityGate` or `flowerLotHoldingFailed` (grep over the file and `specialty-contracts.ts` returns nothing). Live callers today: `src/farmbench/tools/registry/market-channels.ts:800` (`sell_direct`), `src/farmbench/tools/registry/storage.ts:1792` (`hold_flowers`), `src/farmbench/engine/crop-completion.ts:1459`, `src/farmbench/engine/observe-alerts.ts:2669`. `infrastructure-assets.ts:435,506,554` define the gates.
-
-**Fix.** In `settle_specialty_contract`, for `isFlowerLot(lot)` call `flowerCoolingGate(state)` and `flowerLotHoldingFailed(state, lot)` and refuse with their code plus `enablingTool: 'manage_storage action=hold_flowers'`. Make the `cool_holding_log` document depend on a persisted hold record.
-
-## FB-06 - Medium - advisory-only
-
-**Observation.** `recurring: true` is metadata only. There is no cadence, no renewal, no expiry and no cancellation, and after settlement the same contract is returned forever, silently ignoring a newly requested slot.
-
-**Evidence (probed).** `H_renew_blocked`: `alreadySigned: true`, same contract id, `slotAfterRequest: morning` after requesting `afternoon`, no `ignoredArgs`, 0c. Source: `markets-specialty.ts:464-480`; no tool writes `status: 'cancelled'`; `specialtyProgrammeRecurring` (`specialty-contracts.ts:1080`) is read only at signing (`:512`) and in the settlement echo (`:1626`).
-
-**Fix.** Treat a settled/expired contract as closed so a new one can be signed each cadence; add `cancel_specialty_contract`; echo a rejected slot.
-
-## FB-07 - Medium - duplicate authority
-
-**Observation.** Two specialty contract seams exist. `extendedSystems.specialtyContracts` (`{contracts: number}`) is never written, yet it gates the `sell_specialty_ip` profit opportunity; the real state is `extendedSystems.signedSpecialtyContracts`.
-
-**Evidence (source).** `src/farmbench/engine/state/types.ts:256` declares it; readers are `profit-opportunities.ts:667`, `finance/compliance-night.ts:287` (notice), `state/invariants-extra.ts:2717`. No writer in `src/` (grep). The live writer is `markets-specialty.ts:132-143` (`withSignedContracts`).
-
-**Fix.** Delete the legacy seam, or point `profit-opportunities.ts#enabledFor` at `signedSpecialtyContracts.contracts.length > 0` and drop the compliance-night notice.
-
-## FB-08 - Medium - duplicate authority
-
-**Observation.** `SPECIALTY_CONTRACT_DOC_ROWS` is a hand-copied document table covering 3 of the 12 programmes; it already disagrees with the term rows and has no florist entry.
-
-**Evidence (probed).** `N_orientation`: `floristDocRowsPublished: 0`, `programmesWithDocRows: ["ip_corn","ip_soybean","malting_barley"]`. Source: `src/farmbench/tools/registry/observe.ts:173-191`, published at `:1762` by `get_market_offers`; authority is `specialty-contracts.ts:667-1029`.
-
-**Fix.** Derive the rows from `SPECIALTY_PROGRAMME_TERMS` (`programmeId` + `documents`) and delete the literal.
-
-## FB-09 - Medium - advisory-only helper
-
-**Observation.** `specialtyContractDeadlines` is exported but has no production caller; `namedDeadlines` reimplements the same loop.
-
-**Evidence (source).** `markets-specialty.ts:98-122`; the only reference outside its definition is a test (`tests/unit/w3-apiary.test.ts:335`). The live projection is `observe-alerts.ts:655-671`.
-
-**Fix.** Delete it, or have `namedDeadlines` call it so one implementation owns the deadline id/kind.
-
-## FB-10 - Medium - duplicate authority
-
-**Observation.** A florist bunch can be sold through three different engines with three different prices: the `florist_direct` catalog channel (`sell_direct`, 18% premium, labour, standing, cooler gate, 2,400 bunches/day), the annual florist demand cap (`settle_florist_demand`, 120-480 bunches/year), and the specialty programme (18c/bunch, no labour, no standing, no cooler).
-
-**Evidence (source).** `markets.json:100-116`; `direct-channels.ts`; `market-channels.ts:466+`; `flower-enterprise.ts:430-680`; `diversification.ts:626`; `specialty-contracts.ts:996-1028`. At 650c/bunch the direct channel pays ~767c before its 60c/bunch labour, more than the programme's 668c.
-
-**Fix.** Pick one florist price authority. Either make `florist_recurring` a contract wrapper over the `florist_direct` channel (same price, slot and standing, plus contract obligations), or document why the programme is a separate outlet and align the three prices.
-
-## FB-11 - Medium - silent default
-
-**Observation.** `cleanoutEvidence` (`'met' | 'short' | 'no_evidence'`) is a string inside the boolean gate record. `allMet` uses `Object.values(gates).every(Boolean)`, where any non-empty string is true, and `specialtyIdentityFailures` can never report it.
-
-**Evidence (probed).** `B_no_contract` gates: `"cleanoutEvidence":"no_evidence"` with `"allMet":true`. Source: `specialty-contracts.ts:1152-1183` (type) and `:1228-1271`.
-
-**Fix.** Split the evidence state out of the boolean record (or make it `cleanoutMet: boolean`) and include it in the failures projection.
-
-## FB-12 - Medium - caller-supplied mark
-
-**Observation.** The only contamination input at specialty settlement is the caller's `contaminated` boolean; the persisted `pestContaminated` lot flag is not read there (only on the haul path).
-
-**Evidence (source).** `markets-specialty.ts:1259-1262`; `storage-logistics.ts:615` (`storagePestBuyerGate`) is called from `crop-haul.ts:538` only. A caller can only downgrade, never upgrade, but omitting the flag leaves a contaminated lot at full grade.
-
-**Fix.** Call `storagePestBuyerGate(state, lot.id)` in the settlement and treat the caller flag as an optional strict downgrade echoed in `ignoredArgs`.
-
-## FB-13 - Medium - notice-only tool
-
-**Observation.** A signed contract can be noticed (deadline) but never listed or cancelled. `status: 'cancelled'` and the "cancelled contract never pays" trap are unreachable.
-
-**Evidence (source).** `SignedSpecialtyContract.status` at `specialty-contracts.ts:20`; no writer of `'cancelled'` in `src/`; the only contract readers are the deadline loop (`observe-alerts.ts:655`) and the sign/settle tools. Repeat document filings on a fully settled contract are still accepted (`file_specialty_document` checks neither `status` nor `settledLotIds`).
-
-**Fix.** Add `get_specialty_contracts` and `cancel_specialty_contract`; block document filing on a settled/cancelled contract.
-
-## FB-14 - Medium - silent default (unit)
-
-**Observation.** The programme's per-bunch premium is carried in per-bushel names and capped by a per-bushel ceiling, and the observation reports it as `premiumCentsPerBu`.
-
-**Evidence (probed/source).** `A_honest`: `ipPremiumCentsPerBu: 18` on a bunch lot. `specialty-contracts.ts:534,1045`; `market-sale-paths.ts:723` (`MAX_IP_PREMIUM_CENTS_PER_BU = 500`); `observe-views.ts:1672`. The oilseed branch divides by pounds per bushel (`markets-specialty.ts:1348-1359`), so the same field means three units.
-
-**Fix.** Rename to `premiumCentsPerUnit`/`ipPremiumCentsPerUnit`, resolve the cap per programme unit, and make the observation unit-aware.
-
-## FB-15 - Medium - wrong enabling tool
-
-**Observation.** `UNACCEPTED_GRADE` names `sample_lot`, which samples identity and cannot change a grade; `UNIT_MISMATCH` names no enabling tool.
-
-**Evidence (probed).** `I_grade_and_unit`: `cullEnablingTool: sample_lot`, `unitEnablingTool: null`. Source: `markets-specialty.ts:1137`, `:1105-1116`.
-
-**Fix.** Point grade refusal at the grading/harvest path (or `hold_flowers` when the grade is stale) and unit mismatch at `sell_direct`/`manage_storage` with the florist channel.
-
-## FB-16 - Medium - advisory-only evidence
-
-**Observation.** The committed counterfactual for this prompt is a proxy: a corn lot priced at 580 vs 300c/bu. It does not exercise the florist programme, identity, slot or shortfall.
-
-**Evidence (committed).** `src/farmbench/runner/lifecycle-drivers-environmental.ts:1547-1610` (`FLOWER_SALES_LENSES`, `proxyLens(marketLens('62-flower-specialty-contract-farmer', 'florist contract quote (priced proxy)', 580, 300))`), `marketLens` at `:718-744` stages `CF-LOT` as `corn`/`bu`. `docs/reference/scripted-year-baseline.json` entry: `seed 3`, `metric cash`, `deltaCents 11948`, `proxy true`.
-
-**Fix.** Add a real florist-programme lens (sign, sample, file, hold, deliver in slot) and report it instead of the corn proxy.
-
-## FB-17 - Low - notice-only
-
-**Observation.** Buyer standing is never moved by a specialty delivery or a missed florist slot.
-
-**Evidence (probed/source).** `F_missed_slot`: `counterpartyStanding: {}`. `markets-specialty.ts` imports no buyer-standing module. The forward rail moves standing in `market-system.ts:1055`; the direct channel does it in `direct-channels.ts`.
-
-**Fix.** Call `recordBuyerSale`/the standing delta on delivery and a negative delta on a missed slot, through the shared `buyer-standing.ts` authority.
-
-## FB-18 - Low - silent default
-
-**Observation.** The specialty settlement accepts fractional quantities for a bunch lot; other outlets keep discrete units whole.
-
-**Evidence (source).** `markets-specialty.ts:989` (`quantity = min(requested, lot.quantity)`) has no integrality check; contrast `markets.ts#sellSpotLot`, documented in `lat.md/marketing-channels.md` as keeping bunches whole.
-
-**Fix.** For discrete units (`bunch`, `bu`, `head`), require a positive integer quantity and return `VALIDATION_ERROR` otherwise.
-
-## FB-19 - Low - silent default
-
-**Observation.** The observation's `identityPreserved` slice reads `(lot as {programmeId}).programmeId`, not `lot.specialtyIdentity.programmeId`, so a lot whose programme is persisted in identity is absent.
-
-**Evidence (source).** `observe-views.ts:1666-1676`; the identity field is declared at `specialty-contracts.ts:54-64`.
-
-**Fix.** Read `lot.specialtyIdentity?.programmeId ?? lot.programmeId`.
-
-## FB-20 - Low - wrong enabling tool
-
-**Observation.** Notices say `hold_flowers`, which the alias map resolves to `hold_produce` - a tool that refuses ornamental lots. The real action is `manage_storage action=hold_flowers`, which the tool description does not advertise.
-
-**Evidence (source).** `enabling-tool-aliases.ts:5`; `storage.ts:3126` (`hold_produce`) with `produceHoldingProfileForCrop` (`crop-quality.ts:717`) requiring a `produce` handling profile (flowers are `ornamental`); `storage.ts:2391` dispatches `hold_flowers` inside `manage_storage` (`:2348`).
-
-**Fix.** Map the hint to `manage_storage`, document the action in its description, and keep `hold_produce` for produce.
-
-## FB-21 - Low - dead code
-
-**Observation.** `isFlowerProgramme` and `isFlowerProgrammeCrop` have zero callers.
-
-**Evidence (source).** `specialty-contracts.ts:567` and `:1144`; grep over `src/` and `tests/` finds only the definitions.
-
-**Fix.** Delete them or use `isFlowerProgramme` where `programmeId === FLORIST_PROGRAMME_ID` is written inline (`markets-specialty.ts:1079`).
-
-## FB-22 - Low - silent default
-
-**Observation.** The malting and canola-diversion settlement branches post their own amounts without the shortfall or oversupply deductions applied in the main branch.
-
-**Evidence (source).** `markets-specialty.ts:1410-1583` and `:1163-1212`; the deductions live at `:1398-1406`.
-
-**Fix.** Move the deductions into `postSpecialtySettlement` so every branch shares them.
-
----
-
-## What already works (kept so the record is balanced)
-
-- Real cash and a matching inventory debit on settlement: `A_honest` +40,080c, 100 -> 40 bunches, identical on seed 2.
-- Engine price authority: caller `priceCentsPerUnit` is echoed and the catalog quote (650c) is used (`P_caller_marks`).
-- Caller grade/spec/premium marks echoed as `ignoredArgs`; caller `variety` rejected by the schema.
-- Missing documents block with `MISSING_DOCUMENT` and name `file_specialty_document`; identity failure blocks with `IDENTITY_GATES_FAILED` and names `sample_lot`; both leave cash and inventory unchanged (`C`, `D`).
-- Cull bunches are refused at the programme outlet (`UNACCEPTED_GRADE`), and a bushel-unit flower lot is refused (`UNIT_MISMATCH`).
-- The florist programme is present in `SPECIALTY_PROGRAMME_TERMS` as a per-bunch programme with published slots and a shortfall rate, and every specialty tool reads it through `specialtyProgrammeTerms` and friends.
-- `sell_direct` on the florist channel is a working florist outlet with capacity, labour, accepted grades, buyer standing and a cooler gate - the benchmark for what the programme path should enforce.
+# Findings and fixes
+
+Audit of `prompts/sales-prompts/62-flower-specialty-contract-farmer.md` on 2026-12-30. Evidence classes: `source-verified` plus `runtime-probed` via `PROBE_SEED=1` and `PROBE_SEED=2` on the report-root probe.
+
+## Ranked findings
+
+| Id | Severity | Defect class | Finding | Evidence | Fix |
+|---|---|---|---|---|---|
+| F-01 | High | mint defect | **Full florist premium paid with no signed contract and no filed documents.** `sample_lot` persists `specialtyIdentity.programmeId`; `settle_specialty_contract` then derives the programme from that lot field, skips the contract/document/delivery checks (they sit inside `if (contractId.length > 0)`), and pays `identityPreservedSettlementCents` with `passedSpec = gates.allMet`. | Probe `B_no_contract_no_docs` (seed 1 & 2): `sample_lot` OK; settle without `contractId` -> `OK`, payable 66,800c, premium 18c/bunch, signed contracts 0, cash +66,800c. Live chain: `sample_lot` -> `withLotIdentity` -> `settle_specialty_contract` -> `deriveIdentityRecord` -> `specialtyIdentityGates` -> `identityPreservedSettlementCents`. | In `markets-specialty.ts#settle_specialty_contract`, require a signed contract for any programme whose terms have `recurring: true` (or for flower lots), look the programme up from the contract only, and refuse when `contractId` is absent/cancelled. Do not allow `sample_lot` to write a `programmeId` unless a signed contract supplies it. |
+| F-02 | High | mint defect | **Wrong variety identity passes the florist gate.** `floristVarietyRecordMet` accepts any non-empty string with `varietyApproved !== false`; there is no allowed-variety check against the crop catalog or programme terms. | Probe `E_wrong_variety`: lot `variety: 'NOT_A_FLORIST_VARIETY'` -> `OK`, payable 6,680c, premium 18c/bunch, `identityRecord.variety` echoed as wrong value. Probe `D_missing_variety` only blocks absence (`IDENTITY_GATES_FAILED`). Live chain: `settle_specialty_contract` -> `deriveIdentityRecord` -> `specialtyIdentityGates` -> `floristVarietyRecordMet`. | Add `approvedVarietyIds` to the florist programme terms (or resolve `varietiesForCrop(lot.productId)` from the catalog) and reject in `floristVarietyRecordMet` when the recorded variety is not on the list. Keep `varietyApproved === false` as a hard failure. |
+| F-03 | High | advisory-only | **Delivery slots are optional and unbound; due year ignored; late delivery accepted.** A contract can be signed with no slot, the caller's settlement slot overrides the booked slot for counters, and settlement only checks `clock.day < deliveryDay`, not `deliveryYearIndex` or `deliverySlot`. | Probes `G_no_slot_booked` (slot null, settles OK, +6,680c), `F_slot_and_day_unbound` (due day 200/morning, settles day 250 with caller `afternoon`, +6,680c, `slotWalkIn: true`), `P_year_index_ignored` (due `deliveryYearIndex: 1`, settles year 0 day 250, +6,680c). Source: `ContractDeliverySlot`/`contractPricingType` have no calls in `markets-specialty.ts`; live owners are `marketing-contracts.ts#signForwardContract` / `advanced-systems.ts`. | Require a published slot for recurring florist contracts at signing; store `deliveryYearIndex` and `deliverySlot`; at settlement require `(clock.yearIndex, clock.day)` equal to the booked slot and reject off-slot/late deliveries or apply the published haircut. Reuse the shared due-date/slot authority in `marketing-contracts.ts` rather than a second date check. |
+| F-04 | High | mint defect | **Shortfall is computed per call rather than cumulatively, and missed slots are never charged.** A fully delivered commitment can be overcharged, while a missed due day leaves cash and contract untouched. | Probe `H_shortfall_overcharge`: commitment 100, calls deliver 40 then 60 -> shortfall 60 (900c) + shortfall 40 (600c) = 1,500c despite 100 total delivered. Probe `J_missed_slot_night`: due day 5, night day 10 -> contract still `signed`, scheduled item 1, cash delta -88,418c identical to no-contract cooler control. Source: `markets-specialty.ts#settle_specialty_contract` line ~1548; `specialtyShortfallCents` has only this caller; no specialty branch in `market-system.ts`. | Persist `deliveredQuantity` on `SignedSpecialtyContract` and compute `shortfall = max(0, committedQuantity - deliveredQuantity - quantity)`. Add a Night settlement for past-due signed specialty contracts that charges `specialtyShortfallCents(programmeId, remaining)` and closes/decrements the contract (with a stable once-key), or refuse late settlement and apply the haircut there. |
+| F-05 | Medium | advisory-only | **Document and cleanout gates are paperwork-only.** `file_specialty_document` just appends a string; `specialtyIdentityGates` only consumes `variety_record`; `grade_certificate`, `delivery_slot` and `cool_holding_log` do not affect eligibility; the florist document list omits `cleanout_log`, so `cleanoutComplete` is always true and the computed `cleanoutEvidence` is display-only. | Probe `L_no_docs_self_certify`: all four documents filed without sampling/grading/holding -> settle OK 66,800c, `allMet: true`, `cleanoutEvidence: 'no_evidence'`. Probe `C_missing_document` blocks only a missing string. Source: `specialty-contracts.ts#specialtyIdentityGates`, `#cleanoutComplete`, `#cleanoutEvidenceStatus`; `markets-specialty.ts#file_specialty_document`. | Bind each required document to a persisted producer: grade certificate to a graded flower lot/sample, delivery slot to the signed contract slot, cool holding log to `manage_storage action=hold_flowers`; make `cleanoutEvidence` a gate when the programme requires cleanout. Remove self-certifying `file_specialty_document` or make it validate the producer record. |
+| F-06 | Medium | advisory-only | **No signed-specialty-contract read; offer doc table is stale and forked.** `get_market_offers` publishes only a hand-written `SPECIALTY_CONTRACT_DOC_ROWS` for three legacy programmes; observation exposes only a due-day deadline. `get_contract_terms`/`get_contract_settlement` read forward contracts only. The identity-preserved observation slice reads top-level `lot.programmeId` rather than `lot.specialtyIdentity.programmeId`. | Probe `N_orientation`: offers doc rows have 0 florist rows; doc crops are `malting_barley`, `ip_corn`, `ip_soybean`. Probe `Q_observation_signed`: only `specialty:delivery:<id>` deadline, no documents/status/settled lots. Source: `observe.ts#SPECIALTY_CONTRACT_DOC_ROWS`, `observe-alerts.ts#namedDeadlines`, `observe-views.ts` identityPreserved filter. | Project `SPECIALTY_PROGRAMME_TERMS` for `specialtyContractDocs` instead of the hand-written table. Add a read tool (or extend contract reads) returning signed specialty contracts, documents filed, slot/due day, settled lots and settlement totals. Read `lot.specialtyIdentity.programmeId` in the observation slice. |
+| F-07 | Medium | advisory-only | **Settlement checks any cooler, not the lot's cooling state.** `settle_specialty_contract` calls `flowerCoolingGate(state)`; `flowerLotCoolingGate(state, lot)` exists but is not used at settlement, so an unheld lot settles. | Probe `K_lot_not_in_cooler`: lot without `storageStructureId` settles OK 6,680c; `coolerSetpoints` are echoed from `storageQuality`. Source: `markets-specialty.ts` line ~1026, `infrastructure-assets.ts#flowerCoolingGate` / `#flowerLotCoolingGate`, `saleConditionProvenance`. | Replace the state-level check with `flowerLotCoolingGate(state, lot)` in `settle_specialty_contract`, and require a persisted `cool_holding_log` produced by the hold action. |
+| F-08 | Medium | advisory-only | **Programme terms are a source constant, not catalog data; a duplicate doc table has drifted.** `SPECIALTY_PROGRAMME_TERMS` is a TypeScript literal; `rg 'florist_recurring' src/farmbench/catalog/data` finds nothing. `SPECIALTY_CONTRACT_DOC_ROWS` duplicates its document data and is missing the florist row. | Source: `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS`; live callers in `markets-specialty.ts`, `observe-views.ts`, `observability.ts`, `input-market.ts`, `market-system.ts`; `observe.ts#SPECIALTY_CONTRACT_DOC_ROWS`. | Move programme terms (documents, unit, slots, recurring, allowedCropIds, shortfall, premium) to catalog JSON under a validated schema; make `specialtyProgrammeTerms` read the catalog; delete `SPECIALTY_CONTRACT_DOC_ROWS`. |
+| F-09 | Medium | advisory-only | **Recurring contract cannot renew.** After settlement, `sign_specialty_contract` finds the existing signed contract and returns `alreadySigned: true` with the same id and no new due day; there is no cadence pointer. | Probe `M_renew_after_settle`: settle 100 bunches, then sign again on day 30 -> `OK`, `alreadySigned: true`, `sameId: true`, `contracts: 1`, cash delta 0. Source: `markets-specialty.ts#sign_specialty_contract` existing-contract branch. | Model a recurring cadence: after a settlement (or shortfall), roll the same contract to the next due day/slot or create a successor contract for the next cadence; expose next-due state in observation. |
+| F-10 | Low | dead helper | **Published settlement helpers do not all drive the florist path.** `contractFallbackPriceCents` has only a readout caller (`quotes.ts`); `contractSettlementCents` is computed at `markets-specialty.ts:1501` as `amount`, but for florist `ipBaseCents` chooses `ipSettlementCents`, so `amount` is not the payable. | `rg` over `src/farmbench`: `contractFallbackPriceCents` appears only in `tools/registry/quotes.ts` (readout); `contractSettlementCents` call is at `markets-specialty.ts:1501`, with `ipBaseCents = usesPersistedGates ? ipSettlementCents : amount` at 1560. | Delete the unused `amount` path or make one settlement helper own commodity price, premium and shortfall. Remove `contractFallbackPriceCents` from sale documentation or wire it to the fallback/no-contract outlet. |
+| F-11 | Low | silent default | **`varietyApproved` silently defaults to true.** `deriveIdentityRecord` sets `varietyApproved: lot.specialtyIdentity?.varietyApproved ?? true`, so absent approval evidence passes the gate. | Source: `markets-specialty.ts#deriveIdentityRecord`; live callers `sample_lot` and `settle_specialty_contract`. Probe `E_wrong_variety` shows `varietyApproved: true` on an unapproved variety string. | Treat missing approval as unapproved (default `false`) and require a state writer to stamp it after validation. |
+
+## Cross-cutting checks
+
+- **Zero-caller cited symbols:** none for the core florist helpers. `contractFallbackPriceCents` is readout-only (F-10); `deriveIdentityRecord` is intentionally internal and has two live callers.
+- **Duplicate math/tables:** `SPECIALTY_CONTRACT_DOC_ROWS` is a duplicate of `SPECIALTY_PROGRAMME_TERMS` (F-06/F-08). `identityPreservedSettlementCents` and `contractSettlementCents` both exist on the same settlement site; the florist payable uses the former (F-10).
+- **Caller marks:** price, grade, offType, cleanout hours and premium marks are echoed in `ignoredArgs`; an undeclared `variety` arg is rejected by the schema. No caller-price defect was observed.
+- **Clock alignment:** settlement reads `state.clock`; the due-day check ignores `deliveryYearIndex`, and no Night driver settles specialty shortfall, so a dated contract can settle against a stale/incomplete cadence (F-03/F-04).
+- **Silent fallback:** `varietyApproved ?? true` is the main silent default (F-11); a missing grade for a flower lot is correctly refused with `UNACCEPTED_GRADE`, not defaulted.
+
+## Regression tests needed
+
+1. A florist settlement with no signed contract must return `SPECIALTY_PROGRAMME_REQUIRED` and leave cash/inventory unchanged (F-01).
+2. A lot with a non-catalog or wrong-crop variety must fail `IDENTITY_GATES_FAILED` (F-02).
+3. A split delivery summing to the commitment must never charge shortfall (F-04), and a missed due day must post exactly one shortfall charge (F-04).
+4. A missing slot, wrong slot, late day and wrong year must each be rejected or charged (F-03).
+5. All four documents must require their persisted producer; an unevidenced `cleanout` must fail where the programme requires it (F-05).
+6. Signed-specialty contract read/observation must expose documents and settlement status (F-06).

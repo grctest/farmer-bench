@@ -1,32 +1,27 @@
-# Stage 6 - Lifecycle and seasonal timing: right, too early, too late
+# Stage 6 — Lifecycle and seasonal timing
 
-**Verdict: partial.** The calendar is real (nectar 60-240, winter ration and assessments, queen checkpoints, split season cutoff, 45-day regrowth blackout that crosses the year boundary), and a 365-day horizon contains establish → treat → harvest → winter. But the split-recovery clock is unreachable (HB-02) and the prompt's "treatment due at day 42" is the treatment *duration*, not a calendar due date.
+**Verdict: Partially functional.**
+
+Evidence class: `source-verified` only.
 
 ## Evidence matrix
 
-| Seam | Exact source symbol | Evidence class | Result |
+| Gate | Evidence | Source symbol | Class |
 |---|---|---|---|
-| Nectar season | `apiary.json` `nectar_season_start_day:60`, `end_day:240`; `bees.ts:1079-1081` | committed-artifact | season gate for nectar, winter ration and starvation
-| Winter phase count | `bees.ts:1056-1060` - `(365-181)*4 = 736` ticks | source-verified | daily ration = rationKg·4/736·184 = full ration per winter
-| Treatment clock | `mite_treatment_days:42` + `mite_post_treatment_withdrawal_days:14` (`registry-livestock-bees-actions.ts:678-681`) | source-verified | 42-day efficacy window, 56-day sale withdrawal - not a day-of-year due date (prompt wording)
-| Queen checkpoints | `bees.ts:1154-1176` - days 30/120/240, morning only | source-verified | 3 annual draws
-| Split season gate | `apiary-gates.ts#splitGate` - refuses after day `365 - recoveryDays` (`SPLIT_RECOVERY_DAYS:25`) | source-verified | too-late splits blocked
-| Split recovery | `apiary-gates.ts:119-121` reads `entry.lastSplitTick`; `splitRecoveryUntilTick` (`:132-137`) has no caller | source-verified | blocker can never fire (HB-02)
-| Regrowth window across years | `bloomBonusForField` / `apiaryObservationProjection` compare `year*365+day` ordinals | source-verified | a day-360 cut still blackouts day 20 next year
-| Winter loss | `bees.ts:1584-1655` at day 365 Night | source-verified | one roll per colony, once per colony-year
-| Horizon containment | 365-day run: establish day 1, treat any day, harvest evenings 60-240, winter loss day 365 Night, split before day 340 | source-verified | full cycle fits; a settlement signed for endDay 365 settles on the last Night
+| Exposed | `splitGate` result published through `ApiaryObservation.splitReady/splitBlockers` and `get_apiary_quality`; `deriveWinterRisk` published in observation and quality | `engine/apiary-gates.ts#splitGate`, `engine/bees.ts#deriveWinterRisk` | source-verified |
+| Reachable | `manage_bees action=split` requires a live queenright colony, an unreserved colony, a `colony-split` lot and full `splitGate` readiness | `manageBeesSplit` | source-verified |
+| Executed | `splitGate` blockers: not queenright; population < 10,000; health < 50; inside treatment withdrawal; syrup < 5 kg; inside prior split recovery; day > 365 − 25 (late-season) | `apiary-gates.ts#splitGate` | source-verified |
+| Executed | Split halves population, honey, syrup, deficit and value; daughter is created `queenless` with its own record and id from the monotonic high-water; both share `lastSplitTick = tick + 25*4` recovery | `manageBeesSplit` | source-verified |
+| Executed | Seasonal clock: nectar days 60–240 (`nectar_season_start_day`/`end_day`); treatment window 42 days; withdrawal 14 days (total 56); requeen recovery 25 days | `catalog/data/apiary/apiary.json` | source-verified |
+| Executed | Winter loss: at day 365 night, per-colony `winterLossFraction` (30% base + feed/mite/queenless penalties) rolled with the seeded `apiary` stream; survivors keep `winterLossAppliedYearIndex = yearIndex`, losers removed and written off | `calibrated-livestock.ts#winterLossFraction`, `engine/bees.ts#createApiarySystem` | source-verified |
+| Effective | `deriveWinterRisk` reacts to persisted feed/deficit/mite/survivor state, so the agent can pre-feed before winter; `splitGate` is shared by guidance and handler | `engine/bees.ts#deriveWinterRisk` | source-verified |
+| Observable | `apiaryAlerts` raises split-ready, feed-ETA, withdrawal, queenless and dearth alerts; `apiaryBloomActive` is exposed as `inBloom` | `engine/bees.ts#apiaryAlerts` | source-verified |
+| Settled | Winter loss posts a losses/apiary write-off (sum of `valueCents`); split posts veterinary/inventory; winter feed expenses post once | `createApiarySystem`, `manageBeesSplit` | source-verified |
+| Horizon | A 365-day year can hold establish (any day) → treat (42d + 14d withdrawal) → harvest (evening) → winter loss (day 365 night) → split (needs 25 days before day 340). All windows fit inside 365 days | source-derived | source-verified |
+| Repeatable | `winterLossAppliedYearIndex` is compared against the new `yearIndex`, so a second season re-arms the winter draw; high-water keeps ids monotonic across the boundary | `engine/bees.ts#createApiarySystem` | source-verified |
 
-## Complete trace
+## Findings
 
-- **Tool/schema.** No dedicated timing tool; `manage_bees` actions and `get_apiary_quality` readouts carry the clocks (`splitBlockers`, `winterRisk`, `beeFeedTicksRemaining`, `bloomCalendar`, `miteDynamics.treatmentWindowOpen`).
-- **Handler/engine.** `splitGate` (shared by alert at `bees.ts:954`, observation `observe-views.ts:4426`, tool at `registry-livestock-bees-actions.ts:1033`), the apiary Night tick, and `winterLossFraction` (`calibrated-livestock.ts:584-601`: base 30% ±, +0.2·feed share, +0.25·mite share, +0.15 queenless, capped 0.9).
-- **Scheduler/Night caller.** Apiary system every tick; winter loss only day 365 Night.
-- **Persisted state/invariants.** `winterLossAppliedYearIndex`, `springSurvivors`, `lastSplitTick` (declared, never written), `requeenUntilTick`.
-- **Observation.** `splitReady`/`splitBlockers`, `winterRisk`, `bloomCalendar`, `miteDynamics`.
-- **Ledger/NAV.** Winter loss posts `losses`/`apiary` write-off and removes colonies from NAV.
-
-## Stage findings
-
-- **HB-02 (High):** split recovery never engages, so the published recovery blocker is dead and a colony can split again as soon as population allows.
-- **HB-11 (Low):** the prompt's `deriveSplitReady` does not exist; `splitGate` is the current owner.
-- Note: "treatment due at day 42" in the prompt is inaccurate - day 42 is the treatment window length. No alert forces treatment on a calendar day; the mite-threshold alert is the trigger.
+- **F-07 (Low):** `splitGate` has no early-season lower bound — only the late-season (`day > 340`) side is gated. "Too early" is enforced only indirectly (no bloom/feed/syrup). This matches the prompt's "too early leaves colonies without bloom and feed" scenario rather than being a defect, but an explicit earliest day would make the gate symmetrical.
+- **F-06 (Low):** partner doc anchor lives in `invariants-livestock.ts` not `invariants.ts`.
+- Winter loss, split recovery and requeen recovery are 25–35% / 25 days / 25 days as advertised; the 365-day horizon can complete a full cycle.

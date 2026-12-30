@@ -1,49 +1,89 @@
-# Stage 2 — Freezing detection
+# 02 — Freezing detection: is the cold season detected in time?
 
-Question: is the cold season actually detected and signalled in time?
+**Stage question:** is the freezing season actually detected and signalled in time?
 
-## What works
+**Evidence classes:** `source-verified` (`src/farmbench/engine/machinery.ts`,
+`src/farmbench/engine/machinery-system.ts`, `src/farmbench/engine/scheduler/machine-capability.ts`,
+`src/farmbench/core/calendar.ts`), `runtime-probed` (`probes/probe-cold-start.seed1.out` →
+`pure.isFreezingSeason`, `calendar`).
 
-- **source-verified** `isFreezingSeason(day, temperatureC?)` (`machinery.ts:1520-1525`) is the
-  shared predicate: with a finite temperature it returns `temperatureC < FROZEN_WORK_TEMPERATURE_C`
-  (2 °C); without one it falls back to the calendar band `day <= 45 || day >= 330`.
-- **source-verified** the machinery Night pass resolves the working field's soil temperature (or
-  the seeded air average) and passes it in (`machinery-system.ts:360-367`), as do
-  `get_machinery_status` (`registry/machinery.ts:646-658`), the cold-exposure Night pass
-  (`machinery-system.ts:2578-2590`) and the binding gate (`machine-capability.ts:261-276`).
-- **source-verified** `get_machinery_status` publishes today's `freezing` flag and its
-  `freezingBasis`, and `weatherOutlook` carries a bounded forecast, so the agent can plan ahead
-  from the same seeded weather the settlement uses.
+## The authority
 
-## Gaps
+`isFreezingSeason(day, temperatureC)` (`src/farmbench/engine/machinery.ts:1595`):
 
-- **source-verified** there is no single freeze authority. The thresholds in the tree include:
-  2 °C (soil/air mean) in `isFreezingSeason`; a second hardcoded `< 2` in `inputs.ts:993-997` and in
-  `weatherWearMultiplier` (`machinery.ts:179-202`); `tMinC < 0` in the infrastructure observation
-  (`observe-views.ts:2806-2808`); the 330/45 calendar band in `isFreezingSeason`, `daysUntilFreezingSeason`
-  and `calibration.ts#WINTERISATION_COLD_SNAP_*`; and `day >= 320 || day <= 45` for phenology winter
-  dormancy (`phenology.ts:618-619`).
-- **source-verified** the crop year runs March 1 → February 28 (`core/calendar.ts:15-18`), so the
-  calendar band `day >= 330 || day <= 45` is **Jan 24 – Apr 14**. November and December (roughly days
-  245–306) are *outside* the calendar freeze window even though they are cold months. Consequence:
-  `applyMachineLayUp` (calendar-only at `machinery-system.ts:2445,2449`) does not lay machines up in
-  Nov/Dec, `lay_up_machine`'s `daysUntilFreeze` preview misreports the wait, and the winterisation
-  advisory is cold-snap-blind there. The temperature-driven cold-soak pass does charge damage in
-  those months, so the farm can be damaged in December while the auto lay-up that would prevent it
-  is switched off.
-- **source-verified** `applyMachineLayUp` uses `isFreezingSeason(clock.day)` with no temperature,
-  while wear, cold soak and status use the temperature-aware form. On the same day one path can
-  say "winter" and another "not winter".
-- **source-verified** the freeze window is not published anywhere as start/end day. The only
-  agent-facing value is `daysUntilFreeze` in a `lay_up_machine` result
-  (`machinery-logistics.ts:1637,1740`), and that value is derived from the 330/45 band.
+```ts
+if (typeof temperatureC === 'number' && Number.isFinite(temperatureC)) {
+  return temperatureC < FROZEN_WORK_TEMPERATURE_C; // 2
+}
+return day <= 45 || day >= 330;
+```
+
+`Runtime-probed` values:
+
+| Call | Result |
+|---|---|
+| `isFreezingSeason(300, 0)` | `true` |
+| `isFreezingSeason(300, 5)` | `false` |
+| `isFreezingSeason(200, -1)` | `true` (temperature overrides the calendar outside the band) |
+| `isFreezingSeason(1)` (no reading) | `true` |
+| `isFreezingSeason(300)` (no reading) | `false` |
+
+## The seed-1 freeze calendar (runtime)
+
+`weatherForRunDay` for seed 1, 365 days, mean = `(tMinC + tMaxC) / 2`:
+
+- **89** days satisfy `isFreezingSeason(day, mean)` — the **first is day 276**, running to 365.
+- The **calendar prior** (`day <= 45 || day >= 330`) covers **81** days: 1–45 and 330–365.
+- Day 276 is exactly **December 1**: `CROP_YEAR_MONTHS` in `src/farmbench/core/calendar.ts:15`
+  is `[3,4,…,12,1,2]`, so the crop year starts 1 March and `seasonForRunDay` returns
+  `'winter'` from day 276 to 365. The temperature model and `seasonForRunDay` agree.
+
+So the **calendar branch is wrong** for two reasons:
+
+1. `day <= 45` is **1 March – 14 April (spring)**, not winter. In seed 1 those days average
+   5 °C and `isFreezingSeason(day, temp)` says "not freezing".
+2. `day >= 330` is **24 January**, missing 54 winter days (276–329) where the weather is
+   genuinely sub-2 °C.
+
+`daysUntilFreezingSeason(day)` (`src/farmbench/engine/machinery.ts:1603`) hard-codes the same
+`330 - day`: on day 200 it reports 130 days when the actual first freeze is 76 days away.
+
+## Who passes a temperature, and who does not
+
+| Caller | Uses temperature? | Effect |
+|---|---|---|
+| `machinery-system.ts:375` (per-tick wear + `coldRisk`) | yes (`weather.temperatureC`, soil first) | correct |
+| `machinery-system.ts:2721` `applyMachineColdExposure` | yes (weather mean) | correct |
+| `machinery-system.ts:2412` `applyFuelColdNotice` | yes | correct |
+| `machine-capability.ts:295` `COLD_START_REFUSED` | yes (field soil temp) | correct |
+| `registry/machinery.ts:665` `get_machinery_status` | yes | correct |
+| **`machinery-system.ts:2603` `applyMachineLayUp`** | **no — calendar only** | **bug** |
+
+## Observed consequence (runtime)
+
+`applyMachineLayUp` runs on the first Night tick when `isFreezingSeason(clock.day)` is true
+without a reading. Seed 1 starts on **1 March**, so `day <= 45` makes it true:
+
+- After three `end_phase` calls from a fresh `createRun({seed:'1'})`, the clock was day 2 and
+  **10/10 machines were `laidUp: true`**, each with a `MACHINE_LAID_UP` notice and an
+  8,500 c debit (`MACHINE_LAY_UP_COST_CENTS`, `src/farmbench/engine/machinery-system.ts:2513`)
+  — **85,000 c** charged on day 1, in 5 °C weather.
+- A laid-up machine is refused by `machineCapabilityVerdict`
+  (`src/farmbench/engine/scheduler/machine-capability.ts:195`, `MACHINE_LAID_UP`,
+  `enablingTool: 'unlay_machine'`), so the agent must pay **another 8,500 c per machine**
+  (`unlay_machine`, `src/farmbench/tools/registry/machinery-logistics.ts:1763`) to work at all.
+- Conversely, in the actual cold window (276–329) `applyMachineLayUp` does **not** fire, so
+  unstored machines take cold-soak damage while the calendar-based "winter" work has not begun.
 
 ## Fix
 
-- `src/farmbench/engine/machinery.ts`: export `FROZEN_WORK_TEMPERATURE_C` and replace every
-  literal 2 / 0 with it (or with `isFreezingSeason`), including `inputs.ts:996`,
-  `observe-views.ts:2808` and `weatherWearMultiplier`.
-- Align the calendar band to the real cold season (for example `day >= 245 || day <= 45`, i.e.
-  Nov 1 – Apr 14) and derive lay-up, winterisation and phenology windows from the same constants.
-- Publish the window (`freezingSeasonStartDay`, `freezingSeasonEndDay`, `daysUntilFreeze`) on the
-  observation and in `get_machinery_status`.
+1. Replace the calendar branch with the crop-year winter, e.g.
+   `seasonForRunDay(day) === 'winter'` (or `day >= 276`), and drop the `day <= 45` clause; or
+   better, make `isFreezingSeason` take the state weather everywhere, and keep the calendar
+   only as an explicit `seasonForRunDay(day) === 'winter'` prior.
+2. Fix `daysUntilFreezingSeason(day)` to match the same band.
+3. Make `applyMachineLayUp` call the temperature-aware `isFreezingSeason(clock.day, temperature)`
+   (it already has the weather seam available via `createMachinerySystem`), and gate automatic
+   lay-up on at least one day of freezing temperature rather than a date.
+4. Regression test: a fresh seed-1 run must not lay up any machine before the first
+   temperature-freezing day, and must lay up by day 330.

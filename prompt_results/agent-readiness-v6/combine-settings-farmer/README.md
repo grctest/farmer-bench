@@ -1,39 +1,58 @@
-# Combine-settings farmer — agent-readiness audit (v6)
+# Prompt: The combine-settings farmer
 
-**Persona.** A harvest-loss minimalist whose entire edge is machine tuning: concave, fan, ground speed, rotor, sieve, header choice, rock avoidance and inside-window timing, to put every possible bushel in the tank. It does not market grain, dry beyond field timing, hire custom crews, or buy machines. The lens is whether the narrower harvest-execution tech tree works end-to-end through the public tool surface over a full season, and whether tuning is live and profitable.
+Audit report for `prompts/scenario-prompts/32-combine-settings-farmer.md`, re-derived from current source on 2026-12-29 by Particle 1 (free) via Agentastic.
 
-**Run record (every artifact).** seed = **not run** (source-only audit; no fixed-seed dispatcher probe authorized) · rulesetId = `realism_v1` (current engine default: `src/farmbench/engine/run-config.ts#233`, `facade.ts#305`; the older committed reference artifact records ruleset `standard`) · opening scenario = `standard` · horizon = **365 days / 1,460 ticks / 4 phases per day**. The only seed-bearing evidence consulted is the committed reference year `docs/reference/scripted-year-baseline.json` (seeds `1`, `2`, `3`, 365 days, driver `scripted_farm_year`), which is **not** a persona run and does not establish persona profitability.
+## Verdict
 
-**Scope.** Source-first audit of the current public tool surface in `/workspace/farmer-bench`. Design intent was read from the permitted `lat.md/*.md` docs, `README.md` and `CHANGELOG.md`; `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were not used. No file under `src/`, `tests/`, catalogs, config or `lat.md/` was modified. No test, check chain, or live model provider was run. **Runtime behavior is not re-probed** anywhere in this folder; every claim is labelled source-verified, committed-artifact, runtime-probed (none) or historical.
+**Partially functional**
 
-## Overall verdict
+- **Technical support: Partially functional** — the combine-settings transport loop is live end-to-end (exported schema → effect data → completion settlement → lot value → sale), and the Night double count is blocked by a persisted stamp. Three loop-closing mechanics are broken or missing: the rock-trap capability has no writer or tool, queued orders do not re-validate the smoke/lightning work window, and `configure_machine`'s exported schema omits the combine settings its handler accepts.
+- **Economic result: Not verifiable (source-only)** — no fixed-seed 365-day dispatcher probe was executed. Source arithmetic shows the persona's edge is avoidance-only: no in-bounds setting beats the unconfigured default, and `groundSpeedKph` has no work-rate cost.
 
-**Partially functional.**
+## Evidence discipline
 
-- **Technical support: partial, strong.** The whole tuning loop is live and source-verified: the exported `harvest_field` schema admits every setting and alias, settings are validated and persisted, the live completion consumes them to settle quantity/dockage, headers are refused by default and priced with an explicit override, work-window/frost/trafficability revalidate at dispatch, and rock damage posts cash + downtime through real engine paths. **One advertised lever is dead:** the rock trap the engine reads cannot be engaged by any tool, argument, catalog row or opening state (`CSF-01`). A second limitation is economic, not mechanical: settings are penalty-only (`CSF-02`).
-- **Economic result: not verifiable source-only.** No fixed-seed persona run was authorized, and generic reference profitability is not persona profitability (the committed reference year is unprofitable on all three seeds). Source arithmetic further shows tuning cannot raise saleable bushels above the no-settings default (`CSF-02`), so the persona's margin is one-sided loss avoidance, not a positive tuning edge. Profitability is not assumed from any reference farm.
+- Evidence class used throughout: **source-verified**. No `runtime-probed`, `committed-artifact` or `historical` claim is used as current proof.
+- Probe parameters a future run must record (none executed here): `seed` = run seed (engine fallback `'farmbench'`), `rulesetId` = `realism_v1`, opening scenario = default starting farm, horizon = **365 days / 1,460 ticks** at 4 phases per day.
+- No live model provider was invoked. No `bun test` or full check chain was run. No source, tests, catalog, config or `lat.md/` file was modified.
 
-## Stage documents
+## Evidence summary
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 — Orientation | [01-orientation.md](01-orientation.md) | Fully functional |
-| 2 — Machine readiness | [02-machine-readiness.md](02-machine-readiness.md) | Fully functional |
-| 3 — Settings | [03-settings.md](03-settings.md) | Partially functional (penalty-only tuning) |
-| 4 — Header and rocks | [04-header-and-rocks.md](04-header-and-rocks.md) | Partially functional (rock trap dead) |
-| 5 — Timing | [05-timing.md](05-timing.md) | Fully functional |
-| 6 — Settlement | [06-settlement.md](06-settlement.md) | Fully functional |
-| 7 — Profit | [07-profit.md](07-profit.md) | Technical partial; economic Not verifiable |
+| Check | Result |
+|---|---|
+| Prompt-cited symbol anchors | 50 checked, 0 missing |
+| Source files cited | all present |
+| lat.md references | resolved |
+| Runtime probe | not executed |
+| Findings | 1 High, 2 Medium, 4 Low |
 
-## Cross-cutting documents
+## Report contents
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact file/symbol fixes and positive/negative regression scenarios, plus the "Resolved since prior audit" subsection.
-- [verification.md](verification.md) — gates checked, evidence classes, and what could not be verified without a runtime probe.
+- [01-orientation.md](01-orientation.md)
+- [02-machine-readiness.md](02-machine-readiness.md)
+- [03-settings.md](03-settings.md)
+- [04-header-and-rocks.md](04-header-and-rocks.md)
+- [05-timing.md](05-timing.md)
+- [06-settlement.md](06-settlement.md)
+- [07-profit.md](07-profit.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-## Headline findings
+## Findings at a glance
 
-| Id | Severity | One line |
-| --- | --- | --- |
-| CSF-01 | High | Rock-trap engagement is read by harvest settlement but no tool, argument, catalog row or opening state can set it, so rock damage/downtime is unavoidable on stony fields. |
-| CSF-02 | Medium | Combine settings are penalty-only: no setting beats the no-settings default, loss has no crop/condition differential, and `groundSpeedKph` has no work-rate cost. |
-| CSF-03 | Low | A shadowed Night combine-loss copy uses fraction units and a different loss model from the live percent/cents authority, and is dead behind the single-writer stamp. |
+| ID | Severity | Finding | Class |
+|---|---|---|---|
+| C32-F1 | High | Rock-trap state is read at harvest but no public tool or engine writer can engage it; every `stoneLoad > 0` harvest pays the 25,000¢ repair and 2-day downtime unless stones were picked first. | source-verified |
+| C32-R2 | Medium | Combine settings are penalty-only: no in-bounds setting beats the no-settings default, and `groundSpeedKph` has no work-rate cost. | source-verified |
+| C32-F2 | Medium | Queued/activated work orders do not re-validate the smoke/lightning work window; only booking and resume call the gate. | source-verified |
+| C32-F3 | Low | `configure_machine` handler reads and persists the five combine settings but its generated exported schema does not declare them. | source-verified |
+| C32-R1 | Low (reframed) | The shadowed Night combine-loss copy is a divergent second model; unreachable only because every harvest lot is stamped. | source-verified |
+| C32-F4 | Low | `headerMismatchAtOrder` is called with every catalog machine id as `compatibleHeaderIds`, making the check a tautology. | source-verified |
+| C32-F5 | Low | `get_machinery_status` does not publish `rockTrap`; `get_field_status` does not publish the harvest work-window verdict. | source-verified |
+
+## Method
+
+1. Read every non-test Markdown file directly under `lat.md/`, plus root `README.md` and `CHANGELOG.md`.
+2. Walked the flow from `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas`/`availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants.
+3. Searched every named helper for callers (including the Night aggregate copy) and recorded whether it is live, dead or divergent.
+4. Checked success and rejection/rollback paths, schema parity, units, integer quantities, ID uniqueness, phase/horizon boundaries and persistence.
+5. Did not execute a fixed-seed dispatcher probe (no operator authorization); runtime behaviour is recorded as not re-probed.

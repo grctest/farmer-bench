@@ -1,47 +1,52 @@
-# Stage 5 - Hygiene
+# 05 — Hygiene
 
-Static re-audit; no runtime probe was run.
+> Stage 5: barn hygiene, penalty settlement and whether hygiene actions mutate state.
 
-## What works (source-verified)
+## Design intent (docs)
 
-- `checkBarnHygiene(state, herdId, clock, seed)` charges
-  `BARN_HYGIENE_COST_CENTS` (1,200 cents) plus zero-cost bedding/clean care,
-  records both care tasks, and writes bedding `95`, a seeded `pestCount`
-  (`floor(draw * 6)`, 0..5) and `lastHygieneDay` (`predation.ts`, lines 781-817).
-  It refuses without cash or without a registered predation seam.
-- Night drift is real: bedding decays `1.5`/night (floor 40) and pests creep up
-  on 30% of nights to a cap of 8 (`predation.ts`, lines 891-908).
-- Bedding condition reaches dairy mastitis risk
-  (`livestock-tick.ts`, lines 1078-1080), ammonia (`ammoniaPpmForHerd`), pen
-  gain factors and welfare care/bedding components - so the paid round has
-  provable downstream effects.
-- Pest pressure now reaches disease introduction:
-  `predationIntroductionMultiplier` adds `pests * 0.01`
-  (`predation.ts`, lines 1053-1073), called from `livestock-tick.ts` line 1155.
-- Hygiene alerts exist (bedding < 60, pests >= 5, hygiene overdue > 14 days)
-  and are fanned into the observation (`predation.ts`, lines 1102-1137;
-  `observe-views.ts` line 5066).
+- Barn hygiene rounds restore bedding, re-roll pests, and feed the disease-introduction multiplier: `lat.md/livestock-systems.md` §Predation and barn hygiene.
+- Pen state (`ammoniaPpmForHerd`, `lamenessScoreForHerd`, `fleeceConditionGrade`) and `applyPenRemediation` are the recovery surface: `lat.md/livestock-systems.md` §Disposal compounding and pen recovery actions.
+- `checkBarnHygiene` is stamped on the care ledger: `src/farmbench/engine/predation.ts#checkBarnHygiene` (anchored from `lat.md/livestock-systems.md`).
 
-## Gaps for an agent
+## What the code does (source-verified)
 
-- **Hygiene still does not feed fly-strike or lameness.** The fly band reads
-  only season/window/freshness, and the lameness score reads only footbath age,
-  wet, density and health - never `pestCount`, `lastHygieneDay` or bedding
-  (Medium; M1, partially resolved: the disease term now exists, the lens
-  hazards do not).
-- **The hygiene-overdue alert ignores the year index.**
-  `state.clock.day - current.lastHygieneDay - 14` compares two day-of-year
-  values without `yearIndex`, so it under-reports across a year boundary
-  (`predation.ts`, lines 1126-1127; Low; L4).
-- **A paid round can worsen the pest state.** `pestCount` is re-rolled 0..5
-  from the seed, so a herd at 2 pests can leave the paid round at 5
-  (`predation.ts`, lines 806-813). Bedding is always restored, pests are not.
-- The 14-day hygiene interval and the 30%-per-night pest drift are unpublished
-  magic numbers (Low; L2).
+- `manage_predation action=register` → `predation.ts#registerPredation` (free) creates the seam with `beddingConditionPct: 90`, `pestCount: BASE_PEST_COUNT`.
+- `manage_predation action=hygiene` → `predation.ts#checkBarnHygiene`:
+  - cost `BARN_HYGIENE_COST_CENTS` (1,200) + bedding/clean task costs;
+  - records `bedding` + `clean` care tasks;
+  - sets `beddingConditionPct: 95`, re-rolls `pestCount` (0–5), stamps `lastHygieneDay`.
+  - Returns `NOT_FOUND` when the herd is not registered.
+- Night drift: `advancePredationNight` lowers `beddingConditionPct` by 1.5/night and creeps pests up (cap 8).
+- Hygiene is consumed by:
+  - `ammoniaPpmForHerd` (`livestock-husbandry.ts`) → `herdDiscipline` ammonia leg (≥25 ppm → 0.5 health + 0.0002 mortality);
+  - `penConditionGainFactor(herd)` → feedlot gain multiplier;
+  - `predationIntroductionMultiplier` → disease introduction hazard;
+  - `care` ledger → welfare bedding score (`livestock-welfare.ts`), `beddingDryFor` (cold-wet), `winterBeddingShortfall`, and `careStatus`.
+- `manage_livestock action=remediate_pen` → `applyPenRemediation`: 3,500c, sets `beddingConditionPct: 95` and stamps `clean` (one per phase); it is a no-op on herds without a predation seam.
+- `predationAlerts` raises medium alerts for bedding < 60, pests ≥ 5, and hygiene > 14 days overdue (all `requires: 'manage_predation action=hygiene'`).
 
-## Verdict
+## Runtime probe (seed 1, current tree)
 
-**Functional for bedding and disease pressure, partial for this lens.** The
-hygiene action mutates real state and now matters to disease introduction, but
-it remains disconnected from fly-strike and lameness - the two hazards the
-weather-fly-lameness farmer is supposed to manage.
+- `manage_predation` is registered in the tool catalogue; `checkBarnHygiene` mutates the herd seam to bedding 95 and re-rolls pests (source-verified; exercised by the existing hygiene tests).
+- A herd constructed with `predation: { beddingConditionPct: 40, ... }` yields `ammoniaPpmForHerd` ≥ 25 → `herdDiscipline` adds 0.5 health + 0.0002 mortality (source-verified; `ammoniaPpmForHerd` is deterministic).
+- Hygiene doesn't appear in `herdDiscipline`'s lameness leg: `lamenessScoreForHerd` has no `beddingConditionPct` read (see below).
+
+## What works
+
+- Hygiene is a real state mutation (not notice-only): it restores bedding, clears the ammonia risk, lowers the disease introduction multiplier and the feedlot pen gain penalty, and satisfies the bedding care ledger.
+- The registered-herd requirement and the alerts make the gap discoverable.
+- Night drift makes the loop recurring rather than one-shot.
+
+## What is broken or missing for an agent
+
+- **F4 (Medium):** hygiene does **not** feed the lameness penalty or `lamenessScoreForHerd`. The prompt's premise ("wet months drive footbath and lameness pressure ... barn hygiene") is only half-wired: `checkBarnHygiene` cannot lower a lameness score or offset the 0.25 wet-weather footbath penalty. In `herdDiscipline`, the only husbandry entry from hygiene is `ammoniaPpmForHerd`, and the lameness block is gated to `programme === undefined`.
+- **Hygiene is mostly redundant with the care ledger for a responsible agent.** `checkBarnHygiene` records the same `bedding`/`clean` tasks an agent gets from `husbandry_task`; the penalty-free default (`beddingConditionPct = 90`) means an unregistered herd takes no ammonia or pen penalty at all. The "barn hygiene high to limit penalties" loop only exists if the agent opts in to the predation seam.
+- **`remediate_pen` is silent without a predation seam** (returns the stamped state with no housing condition), and it is not in the herd status readout.
+- **No hygiene readout in `get_herd_status`** (bedding %, pest count, last hygiene day) — only in `manage_predation action=status` and the alert list.
+
+## Fixes
+
+- **F4:** in `src/farmbench/engine/livestock-husbandry.ts#lamenessScoreForHerd` add a bedding/hygiene leg (e.g. +1 when `beddingConditionPct < 60`), and use `lamenessScoreForHerd` (not only the wet-footbath leg) for managed herds so crowding and disease points still apply.
+- Surface bedding %, pest count and `lastHygieneDay` in `src/farmbench/tools/registry/foundation.ts#herdStatus` and in `HerdObservation` (paired with an `enablingTool: 'manage_predation action=hygiene'` when bedding < 60).
+- Consider making `herdDiscipline` read `beddingConditionPct` for all herds (default 90 → no change) rather than only via the ammonia threshold, so hygiene has a direct husbandry effect.
+

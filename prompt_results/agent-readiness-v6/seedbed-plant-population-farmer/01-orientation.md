@@ -1,29 +1,55 @@
-# Stage 1 — Orientation (source-verified)
+# 01 — Orientation
 
-**Verdict: Partial.** The soil/trafficability reads are live and well-instrumented; the stand-level half of orientation is blind on the shipped opening because zoned stands live in `field.zones[].cropStand` while the reads inspect `field.cropStand`.
+Stage goal: read texture, water-filled pore space, trafficability, prior stand,
+seed/lime/compaction state, emerged population and replant feasibility; confirm a blocked
+field names its enabling operation.
 
-## Complete trace
+## Stage verdict
 
-| Gate | Current source | Evidence class |
-|---|---|---|
-| Public tool / action / schema | `get_field_status` (`tools/registry/observability.ts#getFieldStatus`, order 1.5, domain `observe`, action `get_field_status`, phase `'*'`, `field_ids[]`/`cursor`/`limit`/`include_zones`); `get_soil_status` (order 1.8, phase `'*'`, alias action `get_soil_report`); `get_soil_report` (`registry/observe.ts`, order 20, phase `'*'`, `fieldId`/`field_id`); `get_replant_advice` (order 1.95, phase `'*'`, read-only, `fieldId`/`field_id`, optional `crop`, caller `plantingDay`/`rainMmLast48h` echoed as ignored) | source-verified |
-| Registration / availability | all four registered once; `observe` domain has no livestock prerequisite and no dry-run (`lat.md/tool-domains.md#Dry run`); `providerVisibleTools` admits them; `availableToolsForState` applies phase `'*'` in all five windows | source-verified |
-| Handler | `getFieldStatus.invoke` pages fields (25 max) and builds per-zone rows; `soilReportTool.invoke` returns texture prior/soil-test history; `getReplantAdvice.invoke` computes `replantTriggered`, `crustingEmergenceLossFraction` and `replantFeasibleForDay` | source-verified |
-| Engine mutation | none — all four are read-only; `get_replant_advice` returns the original state | source-verified |
-| Scheduler / Night caller | none; `buildObservation` rebuilds the field/alert slices each round | source-verified |
-| Persisted state / invariants | reads `field.soil`, `field.trafficable`, `field.zones`, `field.cropStand`; zoned stands are written by `crop-zone-commit.ts#writeZones` (211–234) and validated by `state/invariants.ts#assertCropStands` (1066) | source-verified |
-| Observation / alert | `get_field_status` publishes `texture`, `waterFilledPoreSpace`, `trafficable`, `trafficabilityReason`, `seedbedPrepared`, `seedbedCurrentYear`, `crustLossPct`, `emergedPlantsPerAcre`, `targetPlantsPerAcre`, `replantRecommended`, `establishment` block; `get_replant_advice` publishes `targetSource` and `enablingTool: 'plant_field'`; `fieldDecisionProjection` emits `get_replant_advice` hints | source-verified |
-| Ledger / NAV | none in these reads | source-verified |
+**Partially functional** (source-verified). Soil, texture, WFPS, trafficability, compaction,
+lime and seedbed state are all published. Emerged population, target population, crust and
+replant advice are published **only from `field.cropStand`**, which is never written on the
+default zoned field, so the stage's stand reads are blank on the live path. A trafficability
+block is reported but names no enabling operation.
 
 ## Evidence matrix
 
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Texture / WFPS / trafficability / seedbed state are published | `observability.ts#getFieldStatus` 588–599, 637–653 | source-verified | Pass |
-| Blocked fields name the enabling operation | `soilTrafficabilityReason`, `PLOW_REQUIRED` → `start_work_order`, `FROST_RISK`, `noticeEnablingTool` normalization | source-verified | Pass |
-| Target/emerged population is published | `observability.ts` 678–684; `w3-read-tools.ts#establishmentBlockFor` 85–105 | source-verified | Partial — only `field.cropStand` |
-| Replant advice uses actual soil texture and persisted stand data | `observability.ts` 2747–2772 (`field.soil.texture`, `stand.crustRain48hMm`) | source-verified | Pass for whole-field |
-| Zoned stands are visible to orientation | `crop-zone-commit.ts#writeZones` writes zones only; `getFieldStatus` reads `field.cropStand`; `getReplantAdvice` reads `readField(...).cropStand` | source-verified | **Fail — F-SP-05** |
-| Thin-stand alert fires from a default target | `observe-alerts.ts#1314-1326` requires `stand.targetPlantsPerAcre !== undefined`; fallback exists only in the read tools | source-verified | **Fail — F-SP-02** |
+| Gate | Public surface (schema) | Registration / availability | Handler | Engine read / mutation | Scheduler/Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Texture / WFPS / trafficability | `get_field_status` (`fieldId`/`field_id`, `include_zones`) | `observability.ts` order 6.6, phase `*`, domain `observe`, read-only | `get_field_status` invoke | reads `field.soil`, `waterFilledPoreSpace`, `soilTrafficabilityReason` | none | none (read) | publishes `soil.texture`, `waterFilledPoreSpace`, `trafficable`, `trafficabilityReason` | none | `src/farmbench/tools/registry/observability.ts:504`; `src/farmbench/engine/soil.ts:466` | source-verified |
+| Soil report / texture prior | `get_soil_report` + `get_soil_status` alias | `observe.ts:976` / `observability.ts:2448`, phase `*`, read-only; alias shares action `get_soil_report` | `soilReportTool` invoke | reads `soilTests`, texture prior | none | none | publishes history + `soil_texture` prior | none | `src/farmbench/tools/registry/observe.ts:976` | source-verified |
+| Prior stand, seed/lime/compaction, seedbed | `get_field_status` | same | same | reads `cropStand`, `lime`, `compaction`, `seedbedPrepared/Quality/Year`, `seedbedCurrentYear` | none | none | publishes each field | none | `observability.ts:504`, `:640-710` | source-verified |
+| Emerged / target / crust / replant | `get_field_status`, `get_replant_advice` | `observability.ts:504`; `get_replant_advice` order 1.95, phase `*`, read-only | respective invokes | reads **`field.cropStand` only** | none | `field.cropStand` (zoned field never has one) | `emergedPlantsPerAcre: null`, `targetPlantsPerAcre: null`, `crustLossPct: null`, `replantRecommended: null` on a zoned field | none | `observability.ts:715-730`; `observability.ts:2892` | source-verified |
+| Replant feasibility / crust advice | `get_replant_advice` | same | `get_replant_advice` invoke | `replantTriggered`, `crustingEmergenceLossFraction`, `replantFeasibleForDay` on `stand` | none | none | returns nulls when `field.cropStand` undefined | none | `observability.ts:2892`; `timing-curves.ts:450,559` | source-verified |
+| Zone rows | `get_field_status` (`include_zones`) | same | `detail.zones.map` | reads `zone.cropStand?.stage`, `yieldPotentialPct` | none | none | zone rows expose only `zoneId, acres, cropId, stage, yieldPotentialPct` — no population / emerged / replant | none | `observability.ts:562-575` | source-verified |
+| Blocked field names enabling operation | `plant_field` rejection `FIELD_NOT_TRAFFICABLE` | withdrawn at ticket time | `createPlantingWorkOrder` | `isTrafficable` false | none | no state mutation | `data: { fieldId, soilTrafficBlock }` — **no `enablingTool`**, no pointer to `trafficOverride`; no traffic decision card in `fieldDecisionProjection` | none | `registry-work-order-planting.ts` whole-field `FIELD_NOT_TRAFFICABLE`; `observe-alerts.ts:3856` | source-verified |
 
-**Findings:** F-SP-05 (High), F-SP-02 (Medium). Fixes and regression scenarios in [findings-and-fixes.md](findings-and-fixes.md). Runtime was not re-probed.
+## Operational narrative (source-verified)
+
+- `get_field_status` returns `trafficabilityReason` derived from `soilTrafficabilityReason`
+  (`frozen` / `saturated` / `trafficable`), WFPS and compaction — the agent can read whether
+  the field is open.
+- `fieldDecisionProjection` (`observe-alerts.ts:3856`) covers lime, nutrients, water, bloom,
+  but has **no trafficability or planting-window decision block**; the agent's only
+  trafficability read is the raw field status and the ticket refusal.
+- Because `attachRealismZonesToField` and `buildOpeningStripZonesForField` run for every
+  opening field (`scenario.ts:725-744`), `field.cropStand` is never set on the opened field.
+  All emergence/replant reads are therefore `null`/`false` in the default run.
+
+## Gate summary
+
+| Gate | Result |
+|---|---|
+| Exposed | yes for all four read tools; `get_soil_status` alias registered |
+| Reachable | yes (phase `*`, observe read-only) |
+| Executed | yes (reads only) |
+| Effective | partial — stand-population reads are inert on zoned fields |
+| Observable & recoverable | partial — trafficability block names no enabling operation |
+| Settled & durable | n/a (read-only stage) |
+| Repeatable & economical | n/a |
+
+## Findings touched
+
+- F-SP-05 (zoned stand not projected into field status / zone rows)
+- F-SP-11 (trafficability block names no enabling operation / no decision card)
+- F-SP-02 (no catalog-default target population → thin-stand/replant advice dead)

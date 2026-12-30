@@ -1,76 +1,63 @@
-# Stage 7 - Feedback
+# 07 — Feedback
 
-**Verdict:** BROKEN
+## Scope
 
-**Question:** once an obligation is discharged, does the deadline slice update?
+Once an obligation is discharged, does the deadline slice update?
 
-## What works
+## What the docs promise
 
-The observation itself is rebuilt from the new state after a mutation:
-`cachedObservation` is keyed by state identity plus `observationCacheKey`
-(`src/farmbench/engine/observe.ts:4719`, cache key at 597-613 in
-`src/farmbench/providers/prompt.ts`), and the dispatcher commits the replacement
-state before the next round (`lat.md/tools.md:7`, 21). Deadlines that are
-projected from a collection disappear when the underlying record disappears:
+- `lat.md/tools.md#Observations` — the observation is rebuilt per round; `notices`
+  and `deadlines` are computed from the same state.
+- `lat.md/finance.md#Obligations, tax, and bankruptcy` — "Obligations settle once
+  through persisted completion keys"; a settled obligation should no longer be a
+  payable.
 
-- scheduled items settle and are removed from `state.scheduled` (e.g.
-  `machineryLeaseNight`, `obligations-night.ts:548-553`; co-op
-  `coop-system.ts:218`, 275; crop share `lease-engine.ts:1136`), so
-  `scheduledDeadline` stops emitting them;
-- option/futures rows stop when the position closes (only `status === 'open'` /
-  existing positions are pushed, `observe-alerts.ts:673-693`);
-- term-loan rows stop when the loan is repaid (694-704);
-- generator refuel and power outage rows clear when fuel is restored or
-  `power.gridUp` returns (939-965);
-- non-crop renewal rows clear through `policyActive` (831-856);
-- compliance filing rows clear through `complianceFiledDay` (857-876).
+## What the code does (source-verified)
 
-Paid lease rent also clears from the wall: a past installment is dropped when
-its ledger once key (or uncovered key) exists (`obligations-night.ts:86-88`,
-228-241; `postOnceKeyedLedgerEntry` at `ledger.ts:283-297`). This was verified
-statically; it is not the source of a defect.
+- Lease rent: `leaseRentNight` (`obligations-night.ts`) posts
+  `settlement:lease-rent:<id>:<year>:<day>` (once-key) on days 1 and 215;
+  `upcomingObligationItems` checks that once-key for past installments, so the
+  row drops out the next morning. Same-day rows are still shown until the Night
+  pass (expected).
+- Lease notice: `namedDeadlines` never consults the `lease_notice:<id>:...`
+  application marker or `noticeYearIndex`/`renewalYearIndex`, so the row persists
+  forever (and goes overdue after day 185).
+- Generic RMA deadlines: `namedDeadlines` pushes
+  `insurance:rma:sales_closing`/`acreage_report`/`premium_due`/`dec10_cutoff`
+  unconditionally, so enrollment does not clear the generic row.
+- Compliance filings: `namedDeadlines` checks `complianceFiledDay(...)` for
+  `filing:*` rows, so those do clear when filed (but `file_report` does not
+  perform the underlying lease notice; see 06/F6).
+- `state.obligations` is never cleared because it is never written (F10).
 
-## What is broken or missing
+## Probe evidence (`--seed 1`)
 
-- **Lease notice and renewal rows never reflect `give_lease_notice`.** The
-  marker is written (`registry/leases.ts:1979-1990`) and read by the renewal
-  engine (`lease-engine.ts:1598-1648`) and by `get_lease_status`
-  (`leases.ts:1912-1949`), but `namedDeadlines` only checks `terminated`
-  (`observe-alerts.ts:783-801`). The agent keeps seeing the date it already acted
-  on until day 185.
-- **The compliance lease-notice row clears while the real renewal deadline does
-  not change.** `file_report` writes `filed:lease_notice:<day>`
-  (`compliance.ts:551-628`); the renewal engine never reads it. Acting on the
-  visible row gives no feedback in the lease state, and the lease still renews.
-- **Certification expiry rows never clear.** The guard reads
-  `application.status === 'expired'` (`observe-alerts.ts:761`), a stored label no
-  writer sets; the derived status is ignored (`certifications.ts:79-140`). After
-  expiry the row persists as `-7`.
-- **Global RMA rows never clear.** They are re-emitted every round from the
-  catalog calendar regardless of whether the policy exists, was renewed, or was
-  paid (`observe-alerts.ts:705-735`). Their only state change is from a positive
-  countdown to the pinned `-7`.
-- **Tax and lender rows never clear.** `tax:estimated:*` and `tax:annual`, plus
-  `lender:review/line/covenant`, are pushed unconditionally
-  (`observe-alerts.ts:966-984`, 1061-1084) and survive payment/filing as `-7`.
-- **A lease-rent shortfall disappears from the wall after the due day** because
-  the uncovered marker counts as settled for `pastUnpaid`
-  (`obligations-night.ts:228-241`), even though the liability remains in
-  `accounts_payable` (`postUncoveredObligation`, 342-389) with no clearing tool.
+`probes/probe-07-feedback.seed1.ts` (output `probe-07-feedback.seed1.out`) —
+one **live** simulated day (dispatcher `end_phase` × 3 from day 1 morning to day
+2 morning, including the Night pass):
 
-## Fix
+- Day 1 morning: `lease_rent:lease-rent-home_place_40-0-1`, `daysUntil: 0`,
+  54,000 c; cash 10,000,000 c.
+- Day 1 afternoon/evening: row still present (not yet settled).
+- Day 2 morning: lease-rent row is **gone**; ledger contains once-key
+  `settlement:lease-rent:home_place_40:0:1`; cash is 9,859,347 c.
+- **The suspected "lease-rent deadlines persist after the installment is paid"
+  does not reproduce in the live loop; the row clears the morning after the
+  Night settlement.**
 
-- Feed the filed-notice marker into the lease deadline producer (same term-scoped
-  lookup as `renewLeasesOnNoticeDay`), and drop the renewal row once a timely
-  notice exists.
-- Use the derived certification status, and roll or expire RMA/tax/lender rows
-  with the overdue policy from stage 4.
-- Keep an uncovered lease-rent remainder on the wall until its `accounts_payable`
-  balance is discharged, or provide a payment tool and a completion key.
+`probes/probe-06-action.seed1.ts` and `probe-09-...`: the lease notice deadline
+does **not** clear after `give_lease_notice`, and the generic RMA sales-closing
+row does **not** clear after `enroll_insurance`.
 
-## Evidence chain
+`probes/probe-04-named-deadlines.seed1.out`: after day 185 the lease notice and
+renewal rows remain and are flagged `overdue: true` for days 190 and 200
+(`daysUntil` clamped to −5 / −7) with no way to clear them.
 
-Action -> dispatcher commit (`dispatcher.ts:944`) -> new `FarmState` ->
-`cachedObservation` (`observe.ts:4719`) -> `buildObservationTail`
-(`observe-views.ts:5109-5150`) -> next prompt (`providers/prompt.ts:523-539`).
-The broken rows are those whose producer ignores the persisted marker.
+## Verdict
+
+**Mixed.** Payable feedback works for auto-settled lease rent (probe-07). Named
+deadline feedback is broken for lease notice/renewal (persists after notice and
+after renewal) and for the generic RMA rows (persist after enrollment).
+
+Findings: **F1**, **F3**, **F6**.
+

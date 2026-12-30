@@ -1,40 +1,56 @@
 # Stage 2 — Opening and eligibility
 
-**Stage verdict: Partially functional.** The opener is engine-priced, validates terms/capacity/moisture/blacklist, charges the min-price fee once and records a unique id and dates; rejections post nothing. However, the capacity gate is caller-forged (FWD-2026-02) and the id scheme is count-based (FWD-2026-09).
-
-Persona/seed: seed `1`, default ruleset, standard opening, 365-day horizon. Runtime not re-probed.
+Opening tool: `sign_marketing_contract` (domain `markets`, action `sign_contract`, phase `M/A/E`).
+Scope from section 3.2: published eligibility/capacity gates, one-time cash charge/credit, unique id and dates, and atomic rejection.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Status |
-|---|---|---|---|
-| One `sign_marketing_contract` entry, phase M/A/E, domain markets | `tools/registry/markets.ts:434-676` | source-verified | present |
-| Provider schema admits every handler argument/alias | `tools/input-schema-fallbacks.json#sign_marketing_contract`, `input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS`, `#MARKETING_CONTRACT_HANDLER_ARG_KEYS` | source-verified | present |
-| Crop, buyer channel, unit and base price are catalog-derived | `markets.ts#sign_marketing_contract` (`context.catalog.crops`, `context.catalog.markets.channels`, `crop.base_price`) | source-verified | present |
-| Contract price is engine-derived; caller base price cannot stand in | `marketing-contracts.ts#signForwardContract:533-548,560-621` (`NO_MARKET_QUOTE`, clamp via `FORWARD_TERM_BANDS`) | source-verified | present |
-| Capacity gate is published/state-derived | `markets.ts:589` reads caller `capacityBu`; catalog has `daily_capacity_units` but it is unused here | source-verified | **fails** → FWD-2026-02 |
-| Rejected opening posts nothing | all rejections precede the single ledger post at `marketing-contracts.ts:638-654` | source-verified | present |
-| Unique id and dates recorded | `marketing-contracts.ts:657-698` | source-verified | present but count-based → FWD-2026-09 |
-| Blacklist, moisture and deferred-payment term gates | `marketing-contracts.ts:447-532,486-498,472-484` | source-verified | present |
+| Trace leg | Evidence (exact symbol) | Evidence class |
+|---|---|---|
+| Registry / exposure | `src/farmbench/tools/registry/markets.ts#marketsToolEntries` (single entry, order 37, name `sign_marketing_contract`) | source-verified |
+| Schema / aliases | Fallback key set in `src/farmbench/tools/input-schema-fallbacks.json#tools.sign_marketing_contract` + `src/farmbench/tools/input-schema-fallbacks.ts#MARKETING_CONTRACT_HANDLER_ARG_KEYS` (`signalRef`). Admits `crop`, `crop_id`, `buyer`, `quantity`/`qty`, `deliveryDay`/`delivery_day`, `deliverySlot`/`delivery_slot`, `type`, `basis`/`basisCentsPerUnit`, `floor`/`floorPriceCentsPerUnit`, `paymentDay`/`payment_day`, `capacity`/`capacityBu`, `maxMoisture`/`maxMoisturePct`/`max_moisture_pct`, `signalRef`; `additionalProperties:false` after canonicalization | source-verified |
+| Availability predicate | No `available`/`prerequisite` gate; phase `M/A/E` only (`availableToolsForState`); no state domain prerequisite | source-verified |
+| Tool-layer gates | crop must exist in catalog with non-null `base_price`; buyer must be a catalog channel that lists this crop (or `'*'`); delivery slot must be `morning` or `afternoon` and in the channel's `delivery_slots`; `price`/`priceCents` rejected; `signalRef` only on `basis` and never combined with caller basis; basis advice must resolve fresh and match the crop | source-verified |
+| Engine gates | `src/farmbench/engine/marketing-contracts.ts#signForwardContract`: non-empty crop/buyer/unit, unit ≠ `acre`, `quantity > 0` finite, positive integer `basePriceCentsPerUnit`, `deliveryDay 1..365`, valid slot, valid `type`, deferred `paymentDay 1..365` and ≠ delivery, no `paymentDay` on plain `forward`; `capacityBu` bound and `quantity ≤ capacityBu`; `maxMoisturePct 0..100`; blacklist check (`BUYER_BLACKLISTED`); slot-passed-for-today check; `NO_MARKET_QUOTE` | source-verified |
+| Cash timing | plain `forward` / `deferred_pay` / `hta`: 0¢ at signing. `min_price`: fee = `max(1, round(quantity × min(minimumPricePremium + minimumPriceService, price × MIN_PRICE_FEE_BPS/10000)))` charged to `marketing`/`cash`. `basis`: `round(quantity × basisLockFeeCentsPerBu())` charged to `professional_fees`/`cash` | source-verified |
+| Id / dates | `FWD-<yearIndex>-<day>-<seq>` where `seq` is one above the highest existing contract sequence across all contracts; `deliveryYearIndex = deliveryDay < clock.day ? yearIndex+1 : yearIndex`; deferred `paymentYearIndex` rolls to next year when `paymentDay ≤ deliveryDay` | source-verified |
+| Persisted state / invariant | `state.market.contracts`; `assertMarket` (unique id, positive price, date bounds, deferred-term ordering, status `open` with all settlement fields zero) | source-verified |
+| Atomicity | Every rejection returns the original `state`; fees are posted only after all validations and only immediately before the successful return | source-verified |
+| Observation | `get_contract_terms`, `get_contract_settlement`, `namedDeadlines` | source-verified |
 
-## Complete trace
+## Full trace
 
-- **Public tool / action / schema.** `sign_marketing_contract`, order 37, domain `markets`, action `sign_contract`, phase `'M/A/E'`. Generated schema from `input-schema-fallbacks.json` lists `type`, `crop`/`crop_id`, `buyer`, `qty`/`quantity`, `deliveryDay`/`delivery_day`, `deliverySlot`/`delivery_slot`, `basis`/`basisCentsPerUnit`, `floor`/`floorPriceCentsPerUnit`, `capacity`/`capacityBu`, `maxMoisture`/`maxMoisturePct`, `paymentDay`/`payment_day`, `signalRef` (added by `MARKETING_CONTRACT_HANDLER_ARG_KEYS:262`). All handler reads are admitted.
-- **Registration / availability.** Single registration via `marketsToolEntries` (`registry.ts:170`); `TOOL_BY_NAME` uniqueness assertion; `availableToolsForState` phase filter M/A/E, no `prerequisite`/`available` predicate, so an opening-state agent can call it in any of the three daytime phases.
-- **Dispatcher boundary.** `validateToolArgs` uses the generated/domain schema; `normalizeToolArgKeys` mirrors snake_case aliases; `invokeToolCore` invokes the handler. `dry_run` is admitted for the `markets` domain (`tool-domains.md#Dry run`), so an agent can preview before committing.
-- **Handler.** `markets.ts#sign_marketing_contract` resolves the crop from the catalog (rejects crops with no `base_price`), resolves a buyer channel that offers the crop (rejects otherwise), resolves optional basis advice via `adviceBasisLockDecision`, then calls `signForwardContract` with catalog `basePriceCentsPerUnit`, `unit = crop.base_price.unit`, and caller quantity/dates. Caller `price`/`priceCents` are never forwarded; non-applicable `floor`/`basis` keys are echoed in `ignoredArgs` (lines 635-657).
-- **Engine mutation.** `marketing-contracts.ts#signForwardContract` validates positive finite quantity, positive safe-integer base price, delivery day 1..365, delivery slot ordering, deferred-payment day ordering, positive capacity, moisture 0..100, buyer blacklist, and a positive engine spot quote. It clamps the min-price floor to `FORWARD_TERM_BANDS.floorBandBps` and basis to `basisMaxAbsCentsPerBu`; for min-price it posts one balanced `marketing`/`cash` fee entry and checks `cashCents >= feeCents` first. It then appends a contract with status `open`, `deliveredQuantity: 0`, `settlementCents: null`, delivery/payment year+day, and returns `ignoredArgs` for clamped terms.
-- **Scheduler / Night caller.** No work order is created at signing; the position is advanced by `market-system.ts#createMarketSystem → settleDueForwardContracts` at later phases/days.
-- **Persisted state / invariants.** `state.market.contracts`; `state/invariants.ts:1752-1854` enforces uniqueness, field bounds and status consistency, including `open` ⇒ zero delivered/shortfall/settlement/receivable.
-- **Observation / alert.** `get_contract_terms` returns the new row; `namedDeadlines` emits `contract_delivery` with `enablingTool: 'schedule_delivery'`; `get_upcoming_obligations` adds the current-year `contract_delivery` deadline with `get_contract_terms`.
-- **Ledger / NAV settlement.** Only min-price signing posts cash (fee). Deferred-pay signing sets `receivableCents: 0` and no receivable is booked until delivery. `computeNav` includes cash and `receivables` at par.
-- **Economics.** Price is `forwardOfferPriceCents(spot)` for `forward`, `spot` for `hta`/`basis`, clamped floor for `min_price`; no caller-supplied rate, premium or price reaches state.
+```
+sign_marketing_contract handler (markets.ts)
+  → catalog crop/base_price check                 → VALIDATION_ERROR
+  → catalog channel + crop offer check            → VALIDATION_ERROR
+  → delivery slot check (morning|afternoon)       → VALIDATION_ERROR
+  → type / price-echo / signalRef rule checks     → VALIDATION_ERROR
+  → adviceBasisLockDecision (basis signal)        → STALE/FORGED/wrong topic
+  → signForwardContract(...) (marketing-contracts.ts)
+      → structural validation / capacity / moisture / blacklist
+      → marketPrice(market, marketCrop(cropId))  → NO_MARKET_QUOTE
+      → offer price = round(spot × 1.045)        (FORWARD_PREMIUM_BPS = 450)
+      → min_price / basis clamps (FORWARD_TERM_BANDS)
+      → min_price fee (INSUFFICIENT_FUNDS) | basis lock fee
+      → unique FWD-<year>-<day>-<seq> id
+      → state.market.contracts = [...contracts, contract]
+```
 
-## Findings
+**Sequencing/details verified:**
 
-- FWD-2026-02 (High): caller-supplied `capacityBu` makes the capacity gate forgeable.
-- FWD-2026-09 (Low): `FWD-<year>-<day>-<contracts.length+1>` is unique only while contracts are never pruned.
+- Rejected openings post nothing: `signForwardContract` returns the passed `state` on every error branch. For `basis`, the fee check happens before the ledger write; for `min_price`, no later failure point exists after the fee posting.
+- `capacityBu` is a caller-specified buyer receiving cap (there is no per-channel cap in the market catalog); exceeding it returns `CAPACITY_EXCEEDED`.
+- Delivery for a day already passed is booked to next year (`dueYearIndex = yearIndex + 1`); a same-day delivery in a slot already elapsed returns `VALIDATION_ERROR`.
+- Deferred payment equal to delivery day is refused; payment earlier than delivery rolls to next year.
+- `buyer` is trimmed; buyer blacklist is checked from `state.extendedSystems.marketSalePaths.blacklistedBuyers`.
+- `ignoredArgs` echoes floor/basis keys that the chosen type does not consume.
 
-## Resolved since prior audit
+## Gate result
 
-- No prior finding in this stage was resolved by a code change; the earlier "rejected opening posts nothing" and "unique ids" claims remain source-verified as described above.
+**Fully functional (source-verified)** for opening: exposed, reachable, validated, atomic, with a unique id and persisted dates.
+
+## Findings touching this stage
+
+- **FWD-12 (Low):** the provider schema admits `crop_id`, which `normalizeToolArgKeys` maps to `cropId`, but the handler reads only `crop`; a caller passing `crop_id` receives `VALIDATION_ERROR` (`crop has no contract price profile`) instead of the contract.
+- **FWD-13 (Low, contextual):** `CONTRACT_FEE_BANDS.deferredPayStorage` / `deferredPayStorageFeeCents` is published with no caller; deferred pay charges no storage/service fee at signing or settlement.

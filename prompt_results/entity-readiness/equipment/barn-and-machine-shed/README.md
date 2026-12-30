@@ -1,46 +1,50 @@
-# The barn-and-machine-shed manager (barn / machine_shed) — entity readiness audit
+# Prompt: The barn-and-machine-shed manager (FarmBench individual-entity audit)
 
-**Overall verdict: Partially functional**
+Static, source-first audit of `prompts/plan-prompt/equipment-36-barn-and-machine-shed.md` for the `barn` and `machine_shed` fixed structures. Re-derived from the current tree on 2026-12-29.
 
-| Result | Summary |
+## Verdict
+
+**Partially functional** — the barn/shed pair is simulated end to end at source (identity, sq_ft, condition, storm and flood exposure, the 40%/event and 15%/event caps, the 20-head failed-barn capacity loss, shed lay-up cover, wear, repair, condition-priced sale, NAV and observation all have live callers), but several gates are materially degraded: the barn can be sold while a herd is housed in the housing entry its floor area created, restoration is throttled to +35 condition per crop year and needs a purchased skid loader, and a stale `laidUp` stamp permanently occupies shed floor area across a year boundary.
+
+- Technical support: implemented and wired, with the gaps above. Evidence is **source-verified** only; no fixed-seed dispatcher probe was executed.
+- Economic result: **not re-probed**. No 365-day fixed-seed run was simulated. Source-derived arithmetic only (see [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)).
+
+## Evidence classes used
+
+| Class | Meaning here |
 |---|---|
-| Technical support | The two structures resolve as distinct persisted assets with live catalog/build/sale/repair/lay-up tools; the 40% storm cap, 15% flood base exposure, 20-head failed-barn capacity gate, condition-driven resale and single-posting ledger paths are source-wired. Storm damage is over-broad (every triggered storm writes down every structure, with no structure-level dedup), failed-barn capacity is a move-time gate only, and shelter credit / flood-protection horizon are only partially rechecked. |
-| Economic viability | Not established. No fixed-seed 365-day housing-and-lay-up run was executed (runtime not re-probed), and a source-verified opening-basis divergence exists between the opening structure resale basis and the published build basis. Neither generic reference profitability nor one seed is claimed as structure profitability. |
+| `source-verified` | Read from the current `src/` tree and traced through callers. |
+| `committed-artifact` | The checked-in test `tests/unit/entity-readiness/equipment-barn-and-machine-shed.test.ts` (BMS-01..13). |
+| `runtime-probed` | Not used. No dispatcher probe was authorized. |
+| `in-process source evaluation` | A deterministic in-process call of the registered tool handler / engine function against `buildStartingState(catalog)`, used only to confirm arithmetic and control flow. Not a dispatcher probe. |
 
-## Persona, seed, ruleset, opening scenario and horizon (recorded for all evidence here)
+## Fixed scenario
 
-- **Fixed seed (nominal, recorded not executed):** `barn-shed-audit-2026`. No dispatcher path was run under it; it is recorded so any future runtime probe is reproducible.
-- **Ruleset:** `realism_v1` (the single shipped ruleset per `lat.md/livestock.md` and `lat.md/README` split; `resolveRunConfig` fails closed on unknown labels).
-- **Opening scenario:** one `barn` (2,000 sq_ft, condition 70, 2,500,000¢ resale) and one `machine_shed` (3,000 sq_ft, condition 70, 2,000,000¢ resale), opening fleet without a construct-capable machine; barn used for animal housing, shed for equipment lay-up.
-- **Horizon:** 365 crop-year days / 1,460 ticks / four phases per day.
-- **Evidence mode:** source-first. **Runtime was not re-probed** (no fixed-seed dispatcher probe was authorized or run). All claims are labelled **source-verified**, **committed-artifact**, or **historical**; none is **runtime-probed**.
+- Seed: `farmbench-barn-audit` (any seed-invariant claim below was checked without a weather draw).
+- Ruleset: `standard` (`state.runConfig` default).
+- Opening scenario: `buildStartingState(catalog)` — `barn` 2 000 sq_ft / condition 70 / 2 500 000c resale; `machine_shed` 3 000 sq_ft / condition 70 / 2 000 000c resale.
+- Horizon: 365 days, 4 phases per day (M/A/E/N).
+- Probes: in-process handler calls only; **no live dispatcher run**.
 
-Every stage document carries a claim → symbol → evidence-class matrix and the full trace (public tool/schema, registration and availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and invariants, observation/alert, ledger/NAV settlement, exact source symbol).
+## Report contents
 
-## Stage index
+- [verification.md](verification.md) — anchor, schema and caller table.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios.
+- [01-identity-catalog-acquisition.md](01-identity-catalog-acquisition.md)
+- [02-capability-compatibility.md](02-capability-compatibility.md)
+- [03-best-and-worst-conditions.md](03-best-and-worst-conditions.md)
+- [04-settings-calibration.md](04-settings-calibration.md)
+- [05-operation-capacity.md](05-operation-capacity.md)
+- [06-wear-service-breakdown.md](06-wear-service-breakdown.md)
+- [07-repair-parts.md](07-repair-parts.md)
+- [08-winter-cold-storm.md](08-winter-cold-storm.md)
+- [09-interaction.md](09-interaction.md)
+- [10-resale-auction-nav.md](10-resale-auction-nav.md)
+- [11-failure-modes-recovery.md](11-failure-modes-recovery.md)
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)
 
-| # | Stage document | Stage verdict |
-|---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
-| 2 | [Capability and compatibility](02-capability-compatibility.md) | Partially functional |
-| 3 | [Best and worst conditions](03-best-and-worst-conditions.md) | Partially functional |
-| 4 | [Settings and calibration](04-settings-calibration.md) | Partially functional |
-| 5 | [Operation and capacity](05-operation-capacity.md) | Fully functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Partially functional |
-| 8 | [Winter, cold and storm exposure](08-winter-cold-storm.md) | Partially functional |
-| 9 | [Interaction with crops, livestock and storage](09-interaction.md) | Partially functional |
-| 10 | [Resale, auction and NAV](10-resale-auction-nav.md) | Partially functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Partially functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
+## Method
 
-## Companion documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings (High 1, Medium 5, Low 1, Critical 0), exact file/symbol fixes, paired positive/negative regression scenarios, and "Resolved since prior audit".
-- [verification.md](verification.md) — evidence classes, inspected sources, probes and limits.
-
-## Top findings
-
-1. **BS-STRUCTURE-STORM-SCOPE (High)** — every triggered storm/hail/derecho/blizzard event writes down *all* structures, with no per-structure dedup.
-2. **BS-SHELTER-CREDIT (Medium)** — a bare `laidUp` stamp with no shed id still earns cold/storm shelter (BS-01 remains open at source).
-3. **BS-BARN-CAPACITY-MOVE-ONLY (Medium)** — the 20-head loss gates new moves but neither evicts housed head nor derates production, and no invariant rechecks it.
+- Reality re-derived from `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
+- Every material claim is labelled with its evidence class. No claim of runtime success is made.
+- No source, test, catalog, config or `lat.md/` file was modified. `prior/` and `probes/` do not exist in this folder; nothing outside the 15 report files was touched.

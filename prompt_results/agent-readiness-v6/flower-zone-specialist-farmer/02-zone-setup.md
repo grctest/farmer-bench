@@ -1,24 +1,34 @@
-# Stage 2 — Zone setup: bounds, unique ids and field-level acreage
+# 2 — Zone setup
 
-**Header (all matrices):** seed `1`; ruleset `realism_v1`; opening `standard` (two opening zones per field); active domain `management_zones`; horizon 365 days / 1,460 ticks. Runtime **not re-probed**.
+## Scope
 
-**Question:** can the agent build or inherit management zones and verify `FIELD_ZONES_MIN/MAX`, `ZONE_ACRES_TOLERANCE`, unique ids and `zoneAcresTotal` against the parent field?
+`createFieldZones` or `buildFieldZonesFromPlan`/`buildFieldZonesFromSamples`; verify `FIELD_ZONES_MIN`/`FIELD_ZONES_MAX`, `ZONE_ACRES_TOLERANCE`, unique ids, and `zoneAcresTotal` against the parent field.
+
+## Audit header
+
+| Field | Value |
+|---|---|
+| Seed | `--seed 1` (recorded, not re-probed) |
+| Ruleset | `realism_v1` |
+| Opening scenario | canonical 365-day opening; `F-001` starts with two zones from `buildOpeningStripZonesForField` |
+| Active domains | `farm`, `livestock`, `machinery`, `storage` |
+| Horizon | 365 days / 1,460 ticks |
+| Evidence | `source-verified` only |
 
 ## Evidence matrix
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Exposed | `define_management_zones` (`fieldId`; `plan[]` 1–6 entries with `id` `^Z-[0-9]{2}$`, `acres>0`, optional soil/slope/drainage/yield/crop; or `samples[]`), `additionalProperties:false`. | `tools/registry/advanced-systems.ts#defineManagementZonesTool:2658`, order 115.5, domain `management_zones`, phase `*`, single registration. `DEFINE_MANAGEMENT_ZONES = 'define_management_zones'` at `:2398`. | `parseZoneDefinitions` → `createFieldZones` (`:2743`); returns zoneCount/headland/zones. | n/a | `engine/field-zones.ts#createFieldZones:463` is the single atomic writer for `zones`, `zoneSoils`, `zoneHistories`. | `get_management_zones`, `get_zone_detail`. | no direct cash posting | `advanced-systems.ts:2658-2763`; `field-zones.ts#createFieldZones:463` | **source-verified** |
-| Reachable | No cash/domain prereq; phase `*`. Rejected calls return `FIELD_REQUIRED`/`UNKNOWN_FIELD`/`VALIDATION_ERROR` with `enablingTool: define_management_zones`. Available on the opening state. | `availableToolsForState():1054`. | `zoneDefinitionRefusal:2650`. | n/a | n/a | n/a | n/a | `advanced-systems.ts:2650` | **source-verified** |
-| Executed | Dispatcher boundary validation then handler; `createFieldZones` changes state synchronously; errors mapped to `VALIDATION_ERROR` by the handler's try/catch (`:2741-2750`). | `invokeToolCore:1084`. | atomic writer, so a rejected builder leaves no half-updated field. | n/a | n/a | n/a | n/a | `field-zones.ts#createFieldZones:463` | **source-verified** |
-| Effective | Bounds: `FIELD_ZONES_MIN = 1`, `MAX = 6` (`:31,34`); `ZONE_ACRES_TOLERANCE = 0.01` (`:41`) and `assertFieldZones:167` rejects acres > field + tolerance; unique ids checked by the `Set` at `:91-164`; `zoneAcresTotal:46` and `headlandAcres:58` reconcile against parent acres. Yield potential clamped 0..200. | — | — | — | `assertFieldZones` shared by loader and per-tick invariants (`lat.md/spatial-realism.md:9-13`). | — | — | `field-zones.ts#assertFieldZones:73`, `#zoneAcresTotal:46` | **source-verified** |
-| Observable/recoverable | Result reports `zoneCount`, `headlandAcres`, `zones`; refusals name the failing field and enabling tool. | — | — | — | — | `get_management_zones` pages 25/field via cursor/limit. | — | `advanced-systems.ts:2751-2761` | **source-verified** |
-| Settled/durable | No ledger line; zones are persisted in the field seam and re-validated on load/tick (`assertRealismContracts` / `assertFieldZones`). | — | — | — | Per-field 1..6 zones; `yieldPotentialPct` 0..200; `populationFactor` 0.2..1.5; `rowSpacingM` 0.15..1.0 in advanced-systems invariants. | — | — | `invariants-advanced-systems.ts` zone checks (per `lat.md/invariants.md:47`) | **source-verified** |
-| Repeatable/economical | Re-defining a field's zones overwrites the atomic seam; no guard path is charged. Repeating an identical plan is deterministic. | — | — | — | — | — | — | `field-zones.ts#createFieldZones:463` | **source-verified** |
+| Gate | Public tool / action (schema) | Registration & availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Define zones | `define_management_zones` (`fieldId`, `plan[]` or `samples[]`, `maxZones`; plan items `{id, acres, soilClass, slopePct, drainageClass, yieldPotentialPct, cropId}`) | order 115.5, domain `management_zones`, phase `*`; no prerequisite | `defineManagementZonesTool` → `parseZoneDefinitions` → `createFieldZones` | atomically writes `zones`, `zoneSoils`, `zoneHistories`; zone soils start as field-mean copies | none (synchronous tool mutation) | `assertFieldZones` + per-tick `assertRealismContracts`; `describeFieldZones` reader agreement | result returns zoneCount/headlandAcres/zones | zone setup has no cash post | `src/farmbench/tools/registry/advanced-systems.ts` (entry ~2767), `src/farmbench/engine/field-zones.ts#createFieldZones` (463) | source-verified |
+| Zone count bounds | schema `minItems: 1`, `maxItems: 6`; handler checks `FIELD_ZONES_MIN..FIELD_ZONES_MAX` | as above | `parseZoneDefinitions`, `createFieldZones` | rejects before mutation | — | `assertFieldZones` throws TypeError | `VALIDATION_ERROR` | — | `field-zones.ts#FIELD_ZONES_MIN` (27), `#FIELD_ZONES_MAX` (30), `#assertFieldZones` (73) | source-verified |
+| Acre sum / tolerance | `zoneAcresTotal`; plan acres summed to integer thousandths against `field.acres + 0.01` | — | `parseZoneDefinitions` (`INVALID_ACRES`), then `assertFieldZones` | rejects over-tolerance zone plans | — | invariants repeat the `field.acres + 0.01` check | `zoneAcresTotal` published in `describeFieldZones` | — | `field-zones.ts#zoneAcresTotal` (47), `#ZONE_ACRES_TOLERANCE` (36) | source-verified |
+| Unique ids | plan ids must equal `Z-01..Z-06` in order; `assertFieldZones` rejects duplicate ids | — | `parseZoneDefinitions`, `assertFieldZones` | rejects duplicates | — | `assertRealismContracts` duplicates check | `VALIDATION_ERROR` | — | `advanced-systems.ts#parseZoneDefinitions`; `field-zones.ts#assertFieldZones` | source-verified |
+| Samples → zones | `samples[]` `{phosphorusKgHa, potassiumKgHa, ph, organicMatterPct?, id?, xM?, yM?}` | as above | `buildFieldZonesFromSamples` | equal-acre quantile split; last zone takes remainder so total == field acres | — | `assertFieldZones`; yield potential clamped 0..200 | — | — | `field-zones.ts#buildFieldZonesFromSamples`, `#buildFieldZonesFromPlan` | source-verified |
+| Yield factor | — | — | `fieldZonesYieldFactor` | acres-weighted yieldPotentialPct/100, 1-zone at 100 == 1 | — | read-only | — | used only by whole-field/field-level readers, not per-zone planting (zone plant applies its own `zoneFactor`) | `field-zones.ts#fieldZonesYieldFactor` (157) | source-verified |
+| Re-definition guard | `define_management_zones` may be called on any field at any phase | — | `createFieldZones` | **no active-stand / existing-lot guard**: replaces `zones`, `zoneSoils`, `zoneHistories` | — | no invariant validates `inventory.zoneId` against current zone ids | prior stands/cut counters vanish; prior lot zone ids orphaned | — | `field-zones.ts#createFieldZones` (463–519) | source-verified |
 
-## Trace notes
+## Result
 
-- The engine builders named in the prompt are `buildFieldZonesFromSamples:315` and `buildFieldZonesFromPlan:382`; they are reached through `parseZoneDefinitions` → `createFieldZones`, not exposed as separate tools. The public surface is `define_management_zones`.
-- `fieldZonesYieldFactor:175` is consumed at `field-zones.ts:554` (zone description rollup), giving the agent an acres-weighted yield factor; a one-zone 100 % layout is exactly legacy 1.
-- No finding is raised for this stage: bounds, tolerance, uniqueness and atomicity are all live and source-verified. The missing flower-zone *invariant* on zone stands is reported at stage 8 / FZ-03, since it concerns cut-ledger durability rather than zone geometry.
-- Not runtime-probed.
+**Partially functional.** The primary constraints (`FIELD_ZONES_MIN`/`MAX`, `ZONE_ACRES_TOLERANCE`, unique `Z-0N` ids, `zoneAcresTotal` against parent acres, atomic writer, per-tick validation) are enforced in the exact symbols named by the prompt. `define_management_zones` is provider-visible with a closed schema and reaches the atomic writer.
+
+Defects: (1) a second `define_management_zones` call can overwrite an occupied field (FZ-09); (2) the schema advertises `cropId` on plan items but `parseZoneDefinitions` drops it and `ZonePlanSpec`/`buildFieldZonesFromPlan` do not carry it (FZ-11); (3) `zoneAcresTotal` is not published by the `define_management_zones` response (only count, headland and zones) — minor observation friction. No runtime probe was performed.

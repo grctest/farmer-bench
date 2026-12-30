@@ -1,31 +1,82 @@
-# Stage 5 — Export
+# 05 Export
 
-Question: does `haulManure` mint an already-settled lot that bulk sale retires without a second credit?
+## Scope
 
-Re-audit after remediation. Static audit only: no test or season was run.
+Does `haulManure` mint an already-settled lot that bulk sale retires without a second
+credit?
 
-## What works
+Docs: `lat.md/environmental-systems.md#Manure storage and valorization`,
+`lat.md/tool-plumbing.md#Land and manure`.
 
-- **source-verified** `haulManure` validates whole kilograms against the facility level (`INSUFFICIENT_INVENTORY`), caps hauls per crop year at `MAX_MANURE_HAULS` (24), prices freight by load count and distance, requires affordable cost, records a `ManureHaulRecord`, and draws the herd pool and the facility together (`src/farmbench/engine/manure-storage.ts:747-859`).
-- **source-verified** the **facility** level is the stored-mass authority: a haul is allowed after the producing herd is sold, as long as the facility holds the kilograms (`:767-771`).
-- **source-verified** a sold haul credits revenue through the ledger and mints a lot with `saleSettled: true` and `valueCents: 0` (`:812-848`); `sell_bulk_lot` zeroes that lot and returns `revenueCents: 0`, and a repeat returns `ALREADY_SETTLED` (`src/farmbench/tools/registry/manure.ts:47-89`). No second cash credit exists.
-- **source-verified** the tool resolves the sale price from the catalog `manure` product (2 cents/kg, unit `kg`) and labels `priceSource: catalog|provisional` (`src/farmbench/tools/registry/manure-storage.ts:266-273, 290`); no caller price argument exists in the schema (`:36-48`). This addresses the old "provisional price" finding at the tool layer.
-- **source-verified** haul quantities are whole kilograms, so recorded mass, the lot and settlement agree.
+Source: `src/farmbench/engine/manure-storage.ts#haulManure`,
+`src/farmbench/engine/manure-storage.ts#haulsForYear`,
+`src/farmbench/tools/registry/manure-storage.ts` (`haul` / `sell` actions),
+`src/farmbench/tools/registry/manure.ts` (`sellBulkLot` / `sell_bulk_lot`),
+`src/farmbench/engine/freight.ts#freightCostCents`.
 
-## Gaps
+## What works (runtime-probed)
 
-- **source-verified** the engine default is still `MANURE_PROVISIONAL_CENTS_PER_KG = 1.2` (`src/farmbench/engine/manure-storage.ts:725, 754`), and the haul is still instantaneous: there is no delivery lag or destination, unlike `schedule_delivery` for grain.
-- **source-verified** freight is computed from a caller-chosen `distanceKm` with a schema minimum of 0 (`src/farmbench/tools/registry/manure-storage.ts:43`; engine check `:772-774`), and `freightCostCents(0, loads)` is 0 (`src/farmbench/engine/elevator.ts:102-115`). An agent can therefore sell at full price with zero freight by passing 0 km.
-- **source-verified** a haul with `sell: false` mints no lot at all (`src/farmbench/engine/manure-storage.ts:820-825`): the manure and the freight are simply spent. That disposal semantics is not stated in the tool description (`src/farmbench/tools/registry/manure-storage.ts:129`).
-- **source-verified** `ManureHaulRecord.saleSettled` is written (`src/farmbench/engine/manure-storage.ts:798`) but never read; the lot's own flag is the authority.
+On seed 1 with a 10,000 kg stockpile holding 5,000 kg, `manage_manure action=sell`
+for 1,000 kg at 5 km returned:
 
-## Fix
+```json
+{
+  "id": "HAUL-0-1-0",
+  "priceCentsPerKg": 2,
+  "priceSource": "catalog",
+  "freightCents": 925,
+  "revenueCents": 2000,
+  "netProceedsCents": 1075
+}
+```
 
-- Resolve the sale price only through the catalog row and remove the engine default (make `priceCentsPerKg` required or derive it inside the engine from a catalog accessor), so the provisional constant cannot leak into a call.
-- Derive haul distance from a registered destination (or charge a published minimum) instead of trusting a caller number; add a one-day delivery lag to match the grain haul path.
-- Document non-sale hauling as paid disposal, or mint a zero-value lot so the mass stays traceable.
-- Remove the unused `saleSettled` field from `ManureHaulRecord` or read it in the bulk-sale handler.
+- Cash moved +1,075 c (2,000 c revenue credited at export, 925 c freight debited on
+  one truckload), the facility level fell 5,000 → 4,000, and a lot was minted as
+  `{ id: "L-MANURE-0-1-0", productId: "manure", quantity: 1000, unit: "kg",
+  valueCents: 0, saleSettled: true }`.
+- `sell_bulk_lot` on that lot returned `OK` with `revenueCents: 0`, `saleSettled: true`
+  and zero cash delta; the lot was set to `quantity: 0, valueCents: 0`. A repeat call
+  returned `ALREADY_SETTLED` (`reason: "haul sale already settled"`). No second credit
+  is possible.
+- `manage_manure action=haul` (no sale) on 500 kg returned `revenueCents: 0`,
+  `netProceedsCents: -925`, charged 925 c freight and minted no lot.
+- The annual haul cap is live: after 24 `haulManure` records in the same crop year the
+  next call returns `RECORD_CAP_EXCEEDED`; `haulsThisYear` in status read 24 and the
+  per-year filter (`haulsForYear`) is keyed by `yearIndex`.
+- The received price comes from the catalog `manure` product (2 c/kg) when present and
+  the provisional 1.2 c/kg otherwise; caller price arguments are not accepted.
+
+## What is broken or missing for an AI agent
+
+**F-11 — the export economics are near-breakeven at the opening scale.** The opening
+layer flock produces ~550 kg/year. One 500 kg sale at 5 km nets 75 c against a 2,400 c
+pit registration, and the facility's condition wears 0.6% per 30 days. Registering a
+storage facility purely to sell the opening flock's manure cannot pay back in the first
+year; the agent needs a larger herd or a shorter haul distance. This is a calibration
+fact to report, not a wiring bug.
+
+**F-04 (shared) — the sold-lot cash is invisible to the bulk-sale step.** This is
+correct (the sale was already settled at export), but an agent that only reads the
+`sell_bulk_lot` result sees `revenueCents: 0` and may conclude the manure was worth
+nothing. The existing `saleSettled: true` flag and the export's `netProceedsCents`
+carry the truth; a status read of the lot or the `manage_manure` result is required.
+
+**No freight-distance guidance in status.** The agent cannot see the freight rate
+(185 c/km/load) or the truck payload (22,680 kg) from `manage_manure status`; the
+`haul` result does report `freightCents` and `netProceedsCents` after the fact.
+
+## How to fix
+
+- Expose `freightCentsPerKm` and `kgPerLoad` in the `manage_manure status` payload so
+  an agent can plan haul batch size before committing.
+- Include the settled-lot id and `saleSettled` in the `sell` action's result data
+  (currently only `id: HAUL-...`; the lot id is not returned to the agent).
+- Optionally add a `haulQuote` dry-run that returns the projected freight and net
+  proceeds before debiting.
 
 ## Evidence
 
-**source-verified** = read in this checkout. No runtime probe was run.
+- `runtime-probed`: `probes/probe-export.seed1.ts` →
+  `probes/probe-export.seed1.out`.
+- `source-verified`: `haulManure`, `haulsForYear`, `MAX_MANURE_HAULS`, `sellBulkLot`,
+  `SettledManureLotState`, `freightCostCents`.

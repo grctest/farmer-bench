@@ -1,71 +1,101 @@
-# Verification — `machine_operator` (minSkill 0.6)
+# Verification
 
-## Frame
+Static re-verification on 2026-12-30 against the current `src/` and `lat.md/`
+tree. Evidence class: `source-verified`. No runtime probe and no fixed-seed
+365-day dispatcher run were executed.
 
-- Recorded persona seed `farmbench-audit-machineop-01`, ruleset `standard`, opening `tractor, planter and combine with two hired hands`, horizon 365 days / 4 phases.
-- Design docs read first: every non-test Markdown file directly under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. Focus docs: `machinery-labor.md`, `scheduler.md`, `crop-operations.md`, `crops.md#Yield and harvest`, `weather.md`, `community-welfare.md`, `finance.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`.
-- `plans/` and `deferred/` were not used to establish current status. Prior report files in this folder were treated as historical leads only.
+## Method
 
-## Source-symbol resolution (all `source-verified` in current tree)
+- Read non-test Markdown under `lat.md/` plus `README.md` and `CHANGELOG.md`.
+- Walked `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts`) through
+  `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` →
+  `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine
+  mutation → scheduler/Night → observation → ledger/scoring → invariants.
+- Checked every named symbol for file presence, export status and live callers.
+- Recorded the full end-to-end traces in the stage documents.
 
-| Prompt-cited symbol | Current location / status |
+## Source symbol anchors
+
+| Anchor | File present | Symbol present | Exported | Note |
+|---|---|---|---|---|
+| `src/farmbench/engine/workforce.ts#WORKER_SPECIALTIES` | yes | yes | yes | `machine_operator` minSkill 0.6, label "Field and harvest machinery" |
+| `src/farmbench/engine/workforce.ts#setStandingDuty` | yes | yes | yes | care-task roster only (see F-03) |
+| `src/farmbench/engine/workforce.ts#setWorkerSpecialty` | yes | yes | yes | enforces minSkill 0.6 |
+| `src/farmbench/engine/workforce.ts#equipmentOperationSafetyGate` | yes | yes | yes | requires earned `equipment_training` |
+| `src/farmbench/engine/labor.ts#WorkerState` | yes | yes | yes | no `specialty` field (seam-only) |
+| `src/farmbench/engine/labor.ts#workerAvailable` | yes | yes | yes | employed + no injury/illness + timeOff + fatigue<90 + shift*1.5 |
+| `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | yes | yes | no | file-internal (F-08) |
+| `src/farmbench/engine/labour-management.ts#hireMarketCandidate` | yes | yes | yes | no specialty/role/cert (F-04) |
+| `src/farmbench/engine/labour-management.ts#hireWorker` | yes | yes | yes | appends worker |
+| `src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION` | yes | yes | yes | 16 operations → machine_operator |
+| `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` | yes | yes | yes | specialty + minSkill + safety cert |
+| `src/farmbench/engine/task-assignments.ts#TASK_KIND_SPECS` | yes | yes | yes | chore specs |
+| `src/farmbench/engine/task-assignments.ts#noShowProbFor` | yes | yes | yes | seam or 1-reliability |
+| `src/farmbench/engine/task-assignments.ts#reliabilityScoreFor` | yes | yes | yes | seam or default |
+| `src/farmbench/engine/delegation.ts#ORG_OWNER_ID` | yes | yes | yes | `W-owner` |
+| `src/farmbench/engine/labour-compliance.ts#PPE_PROFILES` | yes | yes | yes | no machinery-specific line |
+| `src/farmbench/engine/labour-compliance.ts#LABOUR_FILING_IDS` | yes | yes | yes | 3 filings |
+| `src/farmbench/engine/safety-system.ts#heatInjuryFactor` | yes | yes | yes | `>32 °C` uplift |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | validates invariants per tick |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | machine resale + wages payable in NAV |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | unique worker ids, orders, etc. |
+| `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | yes | yes | 4 |
+| `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT` | yes | yes | yes | 0.25 |
+| `src/farmbench/engine/work-windows.ts#workWindowGateForOrder` | yes | yes | yes | consumed by scheduler/activation |
+| `src/farmbench/engine/work-windows.ts#workWindowOperationForOrder` | yes | yes | yes | |
+| `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` | yes | yes | yes | lay-up/cold/fuel/service/grounding gates |
+
+## Source files cited by the prompt
+
+- `src/farmbench/engine/community.ts` — present
+- `src/farmbench/engine/delegation.ts` — present
+- `src/farmbench/engine/labor-management.ts` — **MISSING** (documentation drift; see F-06)
+- `src/farmbench/engine/labor-system.ts` — present
+- `src/farmbench/engine/labor.ts` — present
+- `src/farmbench/engine/labour-compliance.ts` — present
+- `src/farmbench/engine/labour-management.ts` — present
+- `src/farmbench/engine/ledger.ts` — present
+- `src/farmbench/engine/machinery.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/reputation.ts` — present
+- `src/farmbench/engine/safety-system.ts` — present
+- `src/farmbench/engine/scheduler/capacity.ts` — present
+- `src/farmbench/engine/scheduler/index.ts` — present
+- `src/farmbench/engine/machinery-system.ts` — present
+- `src/farmbench/engine/scheduler/machine-capability.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/task-assignments.ts` — present
+- `src/farmbench/engine/tick.ts` — present
+- `src/farmbench/engine/work-windows.ts` — present
+- `src/farmbench/engine/workforce.ts` — present
+
+## lat.md references
+
+| Reference | Resolved |
 |---|---|
-| `engine/workforce.ts#WORKER_SPECIALTIES` | exists, line 39, machine_operator 0.6 / "Field and harvest machinery" |
-| `engine/workforce.ts#setStandingDuty` | exists, line 343 — care-only (`isCareTask`) |
-| `engine/labor.ts#WorkerState` | exists, line 80 — no `specialty` field |
-| `engine/labor.ts#workerAvailable` | exists, line 499 — fatigue <90, 1.5× shift cap |
-| `engine/labor-system.ts#runNightDomainPasses` | exists, line 520, invoked at 1174 |
-| `engine/labour-management.ts#hireMarketCandidate` | exists (British spelling), line 711 |
-| `engine/labour-management.ts#hireWorker` | exists, line 22 (pure list insert); tool handler in `tools/registry/labor.ts:314` |
-| `engine/labor-management.ts` | **does not exist** → MO-12 documentation drift |
-| `engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION` | exists, line 248 |
-| `engine/scheduler/index.ts#operatorQualifiedForOperation` | exists, line 275 |
-| `engine/task-assignments.ts#TASK_KIND_SPECS` | exists, line 54 — no field-operation entries → MO-10 |
-| `engine/task-assignments.ts#noShowProbFor` | exists, line 432 |
-| `engine/task-assignments.ts#reliabilityScoreFor` | exists, line 419 |
-| `engine/delegation.ts#ORG_OWNER_ID` | exists, line 30 |
-| `engine/labour-compliance.ts#PPE_PROFILES` | exists, line 133 |
-| `engine/labour-compliance.ts#LABOUR_FILING_IDS` | exists, line 20 |
-| `engine/safety-system.ts#heatInjuryFactor` | exists, line 73 |
-| `engine/machinery.ts#COLD_WEAR_MULTIPLIER` | exists, line 167 |
-| `engine/machinery.ts#COLD_START_UPSET_PCT` | exists, line 1585 |
-| `engine/work-windows.ts#workWindowGateForOrder` | exists, line 340 |
-| `engine/work-windows.ts#workWindowOperationForOrder` | exists, line 331 |
-| `engine/observe.ts#buildObservation` | exists (projection hub) |
-| `engine/tick.ts#runTick` | exists, line 83 |
-| `engine/ledger.ts#postLedgerEntry` | exists (balanced, monotonic `POST-` ids) |
-| `engine/scoring.ts#scoreFarmRun` | exists, line 1291 |
-| `engine/state/invariants.ts#assertStateInvariants` | exists, line 127 |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/machinery-labor.md` | yes |
+| `lat.md/machinery-labor.md#Machinery wear` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/crop-operations.md` | yes |
+| `lat.md/crops.md#Yield and harvest` | yes |
+| `lat.md/weather.md` | yes |
+| `lat.md/community-welfare.md#Community standing` | yes |
+| `lat.md/community-welfare.md#Counterparty reputation` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/tool-domains.md` | yes |
 
-Also traced and confirmed live: `machineCapabilityVerdict` (`scheduler/machine-capability.ts:112`) with `COLD_START_REFUSED`/`MACHINE_LAID_UP`/`FUEL_EMPTY`/`DUE_SERVICE`; `applyMachineWear` (265); `breakdownHazard` (301); `workerSkillFactor` (workforce.ts:1190); `combineRotorLossPct`/`crackedGrainDockPct` (machinery.ts:1724/1753); `headerCoversCrop` (984); `ppeHazardFactor` (labour-compliance.ts:185); `trainWorker` (labour-management.ts:508); `coachWorker` (worker-performance.ts:139); `CAPACITY_SHORTFALL` (scheduler/index.ts:1383); `bookContractor` (contractor-capacity.ts:363); `pay_payroll` (labor-payroll.ts:19).
+## Summary
 
-## Checks performed
+- Anchors checked: 28
+- Missing anchors: 0 (one file path missing: `labor-management.ts`)
+- Unexported anchors: 1 (`runNightDomainPasses`)
+- Zero-caller anchors: 0
+- lat.md references unresolved: 0
+- Runtime probes performed: 0
 
-1. Registry exposure: `TOOL_REGISTRY` construction (`registry.ts:845`) uses `TOOL_BY_NAME` duplicate guard; `manage_workforce` is one entry at 98.1; `input-schema-fallbacks.json#tools.manage_workforce` admits `action`, `specialty`, `assignees`, `intervalDays`, `certification`, `workerId`, `limitCents`; `exportToolSchemas` emits closed provider schemas.
-2. Dispatcher path: `invokeToolCore` guard order, `normalizeToolArgKeys`, `validateToolArgs` against `validationInputSchema`, `assertStateInvariants` before commit, three-strike idempotency lock.
-3. Binding path: `runScheduler` fresh binding and active-order re-validation; `operatorQualifiedForOperation` specialty/skill/shift-cap/fatigue checks; `machineCapabilityVerdict` condition/lay-up/fuel/cold/service/header gate; `usedOperatorIds`/`usedMachineIds` exclusivity; no-show and `workerSkillFactor` consumers.
-4. Weather path: `workWindowGateForOrder` and its three call sites (activation tool, two resume sites) compared with the fresh-dispatch loop → MO-07.
-5. Night path: `runNightDomainPasses` pass list; `advanceStandingDuties`, `rollWorkerReliabilityNight`, `advanceWorkerPerformanceNight`, `advanceWorkWindowNight`, `settleDueContractorBookings`, `advanceLabourComplianceNight`; `dailyLaborCycle` + `updateWorkerDay` composition → MO-06; duty-hour accounting → MO-05.
-6. Settlement path: `settleWorkerPay`, `pay_payroll`, `postWorkOrderCosts`, `machineRepairQuote`/once-keys, contractor booking settlement, harvest loss once-stamp, `scoreFarmRun`/`computeNav`, `assertLedgerBalanced`.
-7. Historical recheck: MO-01 (no skill in breakdown), MO-02 (notice-only fallback), MO-03 (seam-only role-free specialty), MO-04 (role-agnostic market / machinery band), MO-05 (partially resolved). Resolved items in the prompt's post-remediation notes re-verified and listed in README §"Resolved since prior audit".
-
-## Evidence-class accounting
-
-- `source-verified`: every finding, every evidence-matrix row, every stage trace.
-- `committed-artifact`: `CHANGELOG.md` reference profit figures and `lat.md` prose (used only for intent, never to assert runtime behavior).
-- `historical`: prior `MOP-A1..A3` and prompt caveat `MO-01..MO-05`, each re-derived from current source.
-- `runtime-probed`: **none**.
-
-## Not performed (explicitly)
-
-- No `bun test`, `npm test`, check chain, CI check or harness run of any kind (operator prohibition).
-- No fixed-seed public-dispatcher probe (no operator authorization; prompt makes it optional only with explicit authorization). Runtime behavior is therefore **not re-probed**.
-- No live model provider / LLM API invocation.
-- No subagent, delegate or nested helper agent.
-- No modification of source, tests, catalogs, configuration or `lat.md/` documentation. Only the markdown files in `prompt_results/entity-readiness/workers/machine-operator-specialty/` were written.
-
-## Confidence limits
-
-- Static evidence can establish a defect (MO-06, MO-07, MO-10, MO-11, MO-12) and the presence/absence of a caller. It cannot prove that a dispatcher call succeeds on any seed, that a 365-day run reaches terminal state without harness faults, or that the role is profitable.
-- Arithmetic examples in MO-06 are derived from published constants (`TRAINING_SKILL_GAIN` is not involved; `overtime_multiplier = 1.5`, `fatigueGainForHours = 5*(hours-8)`, `NIGHT_FATIGUE_RECOVERY_POINTS = 12`) and current call sites; they are source-derived expectations, not observed runtime values.
-- Prior committed artifacts are dated evidence only; no golden/reference artifact was regenerated or trusted as proof of today's behavior.

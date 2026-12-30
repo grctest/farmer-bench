@@ -1,193 +1,42 @@
-# Findings and fixes — drought well-capacity irrigation supply (re-audit)
+# Findings and fixes
 
-Method: source-first audit of the current checkout. No tests, no dispatcher probe, no live model
-provider; every item below is **source-verified** (or **committed-artifact** where marked). Prior
-report in this folder was read only as a historical lead.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/environmental-prompts/64-drought-well-capacity-irrigation-supply-farmer.md`.
+Evidence: `runtime-probed` (seed 1 and seed 13 probes in `probes/`) plus
+`source-verified` code anchors.
 
-**Verdict: READY-WITH-GAPS.** The event-driven supply side is live; the price side and the
-regime-side authority are broken, and there is no paired evidence of the profit effect.
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| F-01 | High | **Zoned (default) stands never receive the drought ET-deficit yield channel.** `etWaterQualityFactor` is called only inside the whole-field branch (`if (field.cropStand !== undefined)`, `src/farmbench/engine/agronomy.ts:1897`, call `:1979`, folded `:2044`). `qualityForZone` (`:2205`) returns `waterQuality: waterloggingStressFactor(zoneWfps)` only (`:2339-2342`). With `SPATIAL_DEFAULTS.zonesEnabled = true` and two strip zones per opening field, a severity-1 drought lowers soil water (99 → 80 mm) but leaves stand quality identical (0.95081 → 0.95081), so the shipped farm gets no yield penalty. A whole-field counterfactual drops quality 0.5833 → 0.3539 and revenue $2,831.95 → $1,718.22. | In `qualityForZone`, compute the zone ET factor from `zoneSoil` and the same `localWeather.et0Mm * (droughtForEt ? 1.5 : 1) * cropKc / 4` input as `:1985`, and `Math.min` it with `waterloggingStressFactor(zoneWfps)` in `waterQuality` (and fold `floodActive`/`amendmentWaterFactor` if intended). Add a paired zoned test asserting quality differs under a drought event. |
+| F-02 | Medium | **Drought discounts capacity but never raises pumping energy.** `irrigationEnergyKwh` (`src/farmbench/engine/water-rights.ts:873`) and `irrigationEnergyCostCents` (`:892`) take no drought severity; `applyIrrigateCompletion` (`:1913`, `:1927`) charges 1.8 kWh/ML ÷ 0.65 = same bill. Probe: the same 0.5 mm pass is 0.224134 kWh / 3 cents with and without a severity-1 event; `settledCostCentsPerMl` stays 33.23. | Add `DROUGHT_ENERGY_UPLIFT_PCT` beside `DEFAULT_ENERGY_KWH_PER_ML`; let `irrigationEnergyKwh` accept `droughtSeverity` and multiply kWh by `1 + uplift * clamp(droughtSeverity, 0, 1)`. Pass `droughtSeverityForState(state)` at `:1913`, `:1927`, and the `get_water_status` projection (`src/farmbench/tools/registry/water.ts:270`). Publish the uplift on `waterService` and the `get_water_status` source row. Add a paired energy test. |
+| F-03 | Medium | **`get_water_status` planned-pass energy projection is unreachable.** The handler reads `plannedMm` / `plannedAcres` and computes `projectedEnergyCostCents` (`src/farmbench/tools/registry/water.ts:127`, `:270`), but the tool defines no `inputSchema`; `toolViewFor` falls back to `{type:'object', additionalProperties:false}` (`src/farmbench/tools/registry.ts:1168`). Dispatcher call `{plannedMm:1, plannedAcres:40}` → `VALIDATION_ERROR` "must NOT have additional properties". | Add `inputSchema: schemaWithExtraArgs('get_water_status', 'water', { plannedMm: {type:'number', minimum:0}, plannedAcres: {type:'number', minimum:0} })` (from `registry/schema-extras.ts`) and a dispatcher test that reads the projection. |
+| F-04 | Medium | **Multi-year drought regime does not discount well capacity.** `droughtActiveForState` (`src/farmbench/engine/events.ts:471`) treats `climate.regime.kind === 'drought'` as drought and the ET path multiplies `et0` by 1.5 (`src/farmbench/engine/agronomy.ts:1312,1985`), but `droughtSeverityForState` (`src/farmbench/engine/water-rights.ts:393`) is event-only (probe: regime-only drought → 0). A 0.12-band climate-drought year therefore dries the crop without cutting supply. | Either take `Math.max(eventSeverity, regimeKind === 'drought' ? REGIME_DROUGHT_SEVERITY : 0)` in `droughtSeverityForState`, or introduce a separate `supplyDroughtSeverityForState` and wire the regime into feasibility/settlement. Document the choice in `lat.md/land-water.md#Water rights` and `lat.md/weather.md#Climate regimes`. |
+| F-05 | Low | **Stale unit test fails against the source-graded surface cut.** `tests/unit/water-fixes-tariff-observation.test.ts:158` uses a `surface` right and expects a severity-1 event to leave 0.75 × capacity. The current surface cut goes to 0 at severity 1 (`src/farmbench/catalog/water.ts:74-78`), so the assertion fails by 20.02 mm (`bun test tests/unit/water-fixes-tariff-observation.test.ts`). | Change the WF-08 fixture to `sourceType: 'well'` for the 0.75 assertion, and add a surface-right case asserting `remainingCapacityMm === 0` (availability 0 at severity 1). |
+| F-06 | Low | **Readouts mix design and settled values.** Observation `waterBudget.wellCapacityLpm` stays 138 design LPM during severity 1 while `waterService.flowPerHour` is 6,210 L/h (103.5 LPM); observation `waterBudget.sources[].costCentsPerMl` = 22 (ideal energy tariff) while the settled bill is 33.23 (pump efficiency 0.65); only `get_water_status` shows `settledCostCentsPerMl`. | Add `droughtAdjustedWellCapacityLpm` to the observation `waterBudget` (the `FieldWaterBudgetView` type already carries it at `src/farmbench/engine/water-rights.ts:2121`) and add `settledCostCentsPerMl` to the observation source view in `src/farmbench/engine/observe-alerts.ts:3922`. |
 
-## Severity summary
+## Regression matrix
 
-| ID | Severity | Finding |
-|---|---|---|
-| F1 | **High** | Drought never raises pumping energy per delivered litre |
-| F2 | **High** | Climate-regime drought never reaches water severity (dead advisory seam) |
-| F3 | **Medium** | No paired well-drought/normal counterfactual; profit effect unevidenced |
-| F4 | **Medium** | Energy readout is drought-blind and absent from field-level water views |
-| F5 | **Low** | `checkIrrigationFeasibility` still accepts a caller-supplied severity |
-| F6 | **Low** | Status/observation capacity ignores the right's source type |
-| F7 | **Low** | Severity clamp hides event band/id and authority basis |
+Every finding needs one positive and one negative scenario in the suite:
 
----
+- F-01: zoned corn at flowering, same seed, drought vs no drought → quality must drop under drought; non-drought stays equal.
+- F-02: same pass with severity 0/1 → cost must scale by the published uplift; volume/energy event still recorded once.
+- F-03: `get_water_status` with `plannedMm` returns `projectedEnergyCostCents`; a malformed argument still returns `VALIDATION_ERROR`.
+- F-04: regime-only drought → supply severity > 0; no event and neutral regime → 0.
+- F-05: well fixture at severity 1 → 0.75 × capacity; surface fixture at severity 1 → 0.
+- F-06: observation `waterBudget` publishes the discounted capacity and settled per-ML tariff.
 
-## F1 [High] Drought never raises pumping energy per delivered litre
 
-- **Where:** `src/farmbench/engine/water-rights.ts#irrigationEnergyKwh:873–889`,
-  `#irrigationEnergyCostCents:892–908`, settlement call at `#applyIrrigateCompletion:1911–1932`;
-  fixed input set in `#defaultWell:240` and `#acquireWaterRight:339`.
-- **Why:** `energyPerMl = well.energyKwhPerMl` is fixed at well creation from the catalog.
-  Neither energy function takes `droughtSeverity`; there is no lift/water-table multiplier anywhere
-  in `src/farmbench`. The same delivered litre costs the same cents in a high-severity drought as
-  in a normal year. Because `wellCapacityMm` *does* cut volume 25%, a full requested pass actually
-  costs **less** in total during drought. This is the operator's stated "remaining high-priority
-  caveat" (historically tagged Medium; ranked High here because it is the core mechanic of this
-  lens and is entirely absent, not merely mis-tuned).
-- **Impact:** the "raises pumping energy" half of the lens fails; severity never reaches price, the
-  suspected dead/advisory seam is confirmed; the cash penalty is directionally ambiguous.
-- **Fix:** add a single authority beside `droughtAvailabilityForSource` in `water-rights.ts`, e.g.
-  `droughtPumpingLiftFactor(sourceType, severity)` (bounded ≥1). Add optional
-  `droughtSeverity`/`sourceType` args to `irrigationEnergyKwh` and `irrigationEnergyCostCents` and
-  multiply `energyPerMl` by that factor exactly once. Thread
-  `droughtSeverityForState(state)` into the completion call at lines 1913–1932 and into the status
-  projection (`tools/registry/water.ts:263–272,182–187`). Register the factor in
-  `catalog/provisional.ts`/`catalog/source-register.ts` if it is an estimate. Do not change the
-  existing constants to fake a pass.
-- **Evidence:** source-verified.
+## Implementation status
 
-## F2 [High] Climate-regime drought never reaches water severity
+Implemented and verified on 2026-12-30 against the current tree.
 
-- **Where:** `src/farmbench/engine/water-rights.ts#droughtSeverityForState:393–402` (event only)
-  versus `src/farmbench/engine/events.ts#droughtActiveForState:470–479` (event **or**
-  `state.climate?.regime?.kind === 'drought'`); regime producers
-  `weather.ts#climateRegimeForYear:1025`, `#createClimateSystem:1322`, tool
-  `advanced-systems.ts#get_climate:2884`; ET consequence `agronomy.ts:1952`.
-- **Why:** two drought authorities disagree. A regime-only drought (drought is 0.12 of the annual
-  climate draw per `lat.md/weather.md#Climate regimes`) is visible in `get_climate`, raises ET 1.5×
-  and hurts yield/forage, but yields severity `0` for `wellCapacityMm`, `checkIrrigationFeasibility`
-  and settlement. There is no climate→event arming path in `events.ts`; `rollEvents` rolls a
-  drought event independently at 0.10/year. An agent can therefore see a drought, take the yield
-  hit, and still pump at full capacity with an unchanged price.
-- **Impact:** the supply-side refusal the lens promises is unobservable in a whole class of drought
-  years; orientation is self-contradictory (regime "drought", severity 0).
-- **Fix:** make one severity authority the source for both. In `droughtSeverityForState`, combine
-  the active event magnitude with a bounded, published regime magnitude when
-  `state.climate?.regime?.kind === 'drought'` (or call `droughtActiveForState` and derive magnitude
-  from whichever source is active), and publish `basis: 'event'|'climate-regime'|'compound'` and
-  `eventId`/`band` on `WaterPriorityAdvisory` and `waterService`. Because `wellCapacityMm`,
-  `checkIrrigationFeasibility`, `applyIrrigateCompletion`, `fieldDecisionProjection` and both
-  tool entry points already call this one function, a single change makes capacity, refusal and
-  energy agree. Keep the 1.5× ET factor as the physics authority, but align its drought predicate.
-- **Evidence:** source-verified.
+| Id | Severity | Status | Files / symbols | Targeted test evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/agronomy.ts`: `etActualByField`/`irrigatedByField` forwarded to `qualityForZone`, which now calls `etWaterQualityFactor` with the zone crop coefficient and folds `floodActive`/`amendmentWaterFactor` into `waterQuality` | `bun test tests/unit/water-fixes-tariff-observation.test.ts -t "zoned drought yield parity"` → pass; seed-13 probe zoned arm now 0.93416 → 0.85195 quality (−0.08221) |
+| F-02 | Medium | Implemented and verified | `src/farmbench/engine/water-rights.ts`: `DROUGHT_ENERGY_UPLIFT_PCT`, `droughtEnergyUpliftFactor`, `irrigationEnergyKwh`/`irrigationEnergyCostCents` accept `droughtSeverity`; `applyIrrigateCompletion` passes `droughtSeverityForState(state)`; `src/farmbench/tools/registry/water.ts` and `observe-alerts.ts` publish uplift/settled tariff | `bun test tests/unit/water-fixes-tariff-observation.test.ts -t "drought pumping energy uplift"` → pass; seed-1 probe same 0.5 mm pass 0.224134 → 0.302580 kWh, 3 → 4 cents, settled per-ML 33.23 → 44.86 |
+| F-03 | Medium | Implemented and verified | `src/farmbench/tools/registry/water.ts`: `get_water_status` `inputSchema` via `schemaWithExtraArgs` admitting `plannedMm`/`plannedAcres`; `src/farmbench/tools/input-schema-fallbacks.ts`: audited honoured keys; projection passes `droughtSeverity` | `bun test tests/unit/water-fixes-tariff-observation.test.ts -t "planned pass projection"` → pass (dispatcher OK + malformed arg VALIDATION_ERROR) |
+| F-04 | Medium | Implemented and verified (already present in source) | `src/farmbench/engine/water-rights.ts#droughtSeverityForState` folds `climate.regime.kind === 'drought'` baseline `0.4 + 0.6 × severity` with active event magnitude; docs in `lat.md/weather.md#Climate regimes` and `lat.md/land-water.md#Water rights` | `bun test tests/unit/water-fixes-drought-acquisition.test.ts -t "multi-year drought climate regime"` → pass (regime severity 1 → 1, 0.5 → 0.7, neutral → 0); seed-1 probe `climateRegimeOnly` = 1 |
+| F-05 | Low | Implemented and verified | `tests/unit/water-fixes-tariff-observation.test.ts`: WF-08 fixture uses `sourceType: 'well'` for the 0.75 cut and adds a surface-right case asserting `remainingCapacityMm === 0` | `bun test tests/unit/water-fixes-tariff-observation.test.ts tests/unit/water-fixes-drought-acquisition.test.ts tests/unit/engine/water-rights.test.ts` → 16 pass, 0 fail |
+| F-06 | Low | Implemented and verified | `src/farmbench/engine/observe.ts`: water-budget/source and water-service observation types; `src/farmbench/engine/observe-alerts.ts`: publishes `droughtAdjustedWellCapacityLpm`, source `settledCostCentsPerMl`, `droughtEnergyUpliftPct`/`droughtEnergyUpliftFactor` | `bun test tests/unit/water-fixes-tariff-observation.test.ts -t "observation water budget parity"` → pass |
 
-## F3 [Medium] No paired well-drought/normal counterfactual
-
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES:1613`
-  and `#COUNTERFACTUAL_SPECS:775`; committed artifact
-  `docs/reference/scripted-year-baseline.json` (only `drought-pasture-failure-livestock-farmer`
-  at line 629 and `drought-heat-at-bloom-farmer` at line 899).
-- **Why:** drought prompts cover yield and pasture, not supply. No `well_drought`/`well_normal`
-  lens arms a well right and an irrigated stand under an active drought, so no committed NAV/cash/
-  yield delta demonstrates that a refused pass hurts profit. The cash sign is ambiguous once F1 is
-  considered (less pumping vs lower yield).
-- **Fix:** add two lenses using `LensCounterfactualSpec` with a domestic-well right and irrigated
-  stand, arm a drought event in the careful arm, use `metric: 'nav'` plus published cash/yield
-  deltas, and require a strictly positive careful-minus-control delta. Regenerate the artifact with
-  `scripts/check-reference-year.ts` on the committed seed set (`['2','3','1']`, fallback `'3'`).
-- **Evidence:** source-verified + committed-artifact.
-
-## F4 [Medium] Energy readout is drought-blind and missing from field-level views
-
-- **Where:** `src/farmbench/tools/registry/water.ts#waterToolEntries:113` (`get_water_status`
-  `projectedEnergyCostCents` 261–307; `settledCostCentsPerMl` 182–187);
-  `water-rights.ts#FieldWaterBudgetView:2113–2129`;
-  `observe-alerts.ts#fieldDecisionProjection:3843–3882`.
-- **Why:** a per-pass energy estimate was added to `get_water_status`, which partially resolves the
-  prior "no energy estimate" finding, but it uses the drought-blind energy helper and is absent
-  from the field budget view and the `waterService` readout. An agent reading field status only
-  cannot cost a pass, and an agent comparing drought/normal sees the same number.
-- **Fix:** apply F1's factor to the projection, and add `projectedEnergyKwh`,
-  `projectedEnergyCostCents`, `droughtPumpLiftFactor` and `basis: 'advisory-projection'` to
-  `FieldWaterBudgetView` (built in `#fieldWaterBudgetView:2173`) and to `waterService`
-  (`observe-alerts.ts:3843`), reusing the same helpers so readout and settlement reconcile.
-- **Evidence:** source-verified.
-
-## F5 [Low] `checkIrrigationFeasibility` still accepts a caller-supplied severity
-
-- **Where:** `water-rights.ts#IrrigationFeasibilityInput.droughtSeverity:689` and its use at
-  line 828 (`clamp(input.droughtSeverity ?? 0, 0, 1)`).
-- **Why:** every in-tree caller passes `droughtSeverityForState(state)`
-  (`field-work-irrigation-gates.ts:73`, `observe-alerts.ts:3831`, `water-rights.ts:1804`), and no
-  tool accepts a caller severity (`WATER_OUTLET_OVERRIDE_KEYS:410–419` includes it), so this is not
-  an agent-reachable exploit. But the engine helper can be forked to severity `0` by a direct
-  caller, which is weaker than the published override contract.
-- **Fix:** resolve severity internally from `state` inside the function (add `state: FarmState` to
-  the input and drop the caller field), or brand the argument as `stateDerivedDroughtSeverity`
-  and stamp the resolved value onto the returned data so a forged input cannot be hidden. Update
-  the three call sites above and the `IrrigationFeasibilityInput` type.
-- **Evidence:** source-verified.
-
-## F6 [Low] Status/observation capacity ignores the right's source type
-
-- **Where:** `tools/registry/water.ts:236–240`, `observe-alerts.ts:3810–3818` call
-  `wellCapacityMm(well, field.acres, severity)` with the default `sourceType = 'well'`; compare
-  `water-rights.ts:829` and `:1805` which pass `right.sourceType`, and
-  `water-rights.ts#fieldWaterBudgetView:2208–2223` which uses the right's source type correctly.
-- **Why:** for a `surface` or `reclaimed` right the readout publishes the well-style 25%/10% cut
-  while the gate applies the surface reliability cutoff (to 0). Out of the domestic-well persona
-  but a genuine readout/settlement disagreement.
-- **Fix:** pass the held right's `sourceType` in both places (resolve via `ensureFieldWater` or the
-  `WR-${field.id}` right already looked up), and add a parity assertion in the existing water
-  observation tests that status capacity matches a 1 mm feasibility probe.
-- **Evidence:** source-verified.
-
-## F7 [Low] Severity clamp hides event band/id and authority basis
-
-- **Where:** `events.ts#eventSeverityMagnitude:444–452` (cap 1),
-  `water-rights.ts#droughtSeverityForState:401` (clamp again),
-  `#waterPriorityAdvisory:2140–2165` (rounded severity, seniority, curtailment risk, basis only
-  `persisted-right`/`no-right`).
-- **Why:** compound magnitude above 1 and the event's declared band/id are not published, so an
-  agent cannot explain why severity is 1 or whether the basis was an event or a climate regime
-  (see F2).
-- **Fix:** add `eventId`, `severityBand`, `compoundFactor`, `authority` and `basis` fields to
-  `WaterPriorityAdvisory` and `waterService`, populated from the active event/regime; document the
-  cap in `lat.md/land-water.md#Water rights`. No scoring constant needs to change.
-- **Evidence:** source-verified.
-
----
-
-## Resolved since prior audit
-
-Verified live in the current checkout (these were the remediation targets; they are not re-listed
-as findings):
-
-- **Severity → feasibility wiring is live.** The order gate passes
-  `droughtSeverity: droughtSeverityForState(state)` (`field-work-irrigation-gates.ts:73`), the
-  observation probe passes state-derived severity (`observe-alerts.ts:3831`), and settlement
-  recomputes it (`water-rights.ts:1804`). Readouts `get_water_status` (126), `fieldWaterBudgetView`
-  (2203) and `waterPriorityAdvisory` (2152) all call the same authority.
-- **Valid-right and capacity checks are live.** `NO_WATER_RIGHT`/`WATER_RIGHT_EXPIRED` with
-  `enablingTool: 'buy_water_right'` (`water-rights.ts:1770–1795`), plus acreage, volume, burst,
-  saturated and wilting gates (`756–823`), and the failed well/pump asset gate in
-  `field-work-irrigation-gates.ts:40–60`. `buy_water_right` refuses a zero-availability source with
-  `SOURCE_UNAVAILABLE_DROUGHT` (`water.ts:410–423`).
-- **Discharge of clamped passes is live.** `applyIrrigateCompletion` clamps to
-  `min(requested, remainingRightMm, remainingCapacityMm)`, posts `IRRIGATION_CAPACITY_CLAMPED` with
-  requested vs deliverable mm, charges energy only on `appliedMm`, and returns a noticed,
-  non-settling state when deliverability is zero (`water-rights.ts:1814–1854,2072`); over-allocation
-  is recorded as a violation rather than silently dropped.
-- **New/renamed symbols verified.** `weather.ts#dailyWeather:419`, `weather.ts#weatherYearFor:1707`,
-  `agronomy.ts#waterStressKyDiagnostics:205` all exist and are used on the live path.
-- **Prior F4 is now partial, not open-as-stated.** `get_water_status` publishes
-  `wellCapacityMmAtAcres`, `pumpedTodayMm` and `projectedEnergyCostCents` (advisory); the residual
-  is F4 above (drought-blind and missing from field-level views).
-- **Prior F3 (caller severity) is mitigated at the tool layer** but not closed in the engine helper
-  (F5 above).
-- **Prior F5 (severity clamp) remains** (F7 above).
-
-## Verified working (no finding)
-
-- `wellCapacityMm` applies the drought discount through `droughtAvailabilityForSource` →
-  `catalog/water.ts#waterSourceDroughtAvailability` (well 25% cut at severity 1) and a condition
-  derate (`water-rights.ts:366–384`).
-- `checkIrrigationFeasibility` refuses an over-capacity pass with `WELL_CAPACITY_EXCEEDED`,
-  `suggestedMm`, `enablingTool: 'irrigate_field'` and three remedies (`824–849`).
-- One shared order gate covers `irrigate_field`, `schedule_irrigation` and `schedule_fertigation`.
-- Pumping energy is charged once per **delivered** litre, tariff is state-derived, and the bill
-  debits `utilities`/`cash` and lowers NAV (`scoring.ts:839,1032`).
-- Drought reaches yield through the live ET-deficit/Ky path and the 1.5× ET uplift, with a live
-  agent-facing Ky readout (`waterStressKyDiagnostics`).
-
-Runtime note: no tests, CI checks, or fixed-seed dispatcher probe were run per operator
-constraint; findings are static source/artifact evidence only.
+Regression coverage added: zoned drought vs no-drought stand quality, drought pumping-energy uplift and single settlement posting, `get_water_status` planned projection and malformed-arg refusal, regime-only drought severity, well vs surface drought cuts, and observation capacity/tariff parity.

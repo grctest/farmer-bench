@@ -1,96 +1,67 @@
-# Three-enterprise shared-capacity farmer - FarmBench agentic-readiness audit
+# Prompt: The three-enterprise shared-capacity farmer
 
-**Audit header (applies to every document in this folder)**
+Fresh source-first audit report for `prompts/scenario-prompts/105-three-enterprise-shared-capacity-farmer.md`, written on **2026-12-28** from the current `src/` and `lat.md/` tree.
+
+## Audit header
 
 | Field | Value |
-| --- | --- |
-| Seed | `1` (designated; no run executed) |
-| Ruleset | `realism_v1` - the only ruleset `src/farmbench/engine/run-config.ts#resolveRunConfig` produces |
-| Opening scenario | `standard` canonical opening (`src/farmbench/engine/scenario.ts#buildStartingState`) |
-| Horizon | 365 days / 1,460 ticks (4 phases/day) |
-| Persona | Dairy (beef/dairy herd) + greenhouse (protected cultivation on a field) + apiary, all in one season |
-| Contended resource | One farm-wide crew/fleet capacity pool (`capacityResourcesForState`), one generator power/fuel budget (`power-system.ts`), one shared cooler cost pool (`postFlowerCoolerOperatingCost` / dairy bulk-tank cooler) |
-| Audit kind | Source-only. **No** `bun test`, no full check chain, no live model provider, **no fixed-seed dispatcher probe** (operator did not authorize one). |
-| Runtime evidence | None. Every runtime-behaviour row is marked **not re-probed**. |
+|---|---|
+| Audit date | 2026-12-28 (UTC) |
+| Fixed seed | `1` (documented persona seed; no runtime run executed) |
+| Ruleset | `realism_v1` |
+| Opening scenario | Canonical `standard` opening (`CANONICAL_OPENING_ID = 'standard'`, `src/farmbench/engine/state/opening-scenarios.ts`) |
+| Horizon | 365 crop-year days (`clock.yearIndex 0`, 1,460 ticks, 4 phases/day) |
+| Persona enterprises | **Dairy** (`dairy_cow` herd), **Greenhouse** (protected structure on `F-001`), **Apiary** (bee colonies) |
+| Contended resources | **Crew hours** (`capacityResourcesForState.crew` → `phaseCapacity.crewHours`), **generator/power** (`installedAutomationLoadKw` vs `generatorKw`/`generatorFuelL`), and farm-level **cooler/energy billing** |
+| Evidence classes | `source-verified`, `committed-artifact`, `runtime-probed`, `historical` |
+| Runtime scope | **No runtime-probed claims.** No fixed-seed dispatcher probe was authorized for this pass; no `bun test`, full check chain, or live model provider was run |
 
-## Method and evidence classes
+## Verdict
 
-Work was source-first. All non-test Markdown directly under `lat.md/` plus root `README.md` and
-`CHANGELOG.md` were read first, with emphasis on `lat.md/scheduler.md`,
-`lat.md/machinery-labor.md`, `lat.md/enterprise-economics.md#Ancillary income`,
-`lat.md/state-seams.md` and `lat.md/scoring.md`. `lat.md/tool-catalog.md`,
-`lat.md/tool-plumbing.md` and `lat.md/tools.md` were treated as the implementation map;
-`plans/` and `deferred/` were not used to establish current status. Reality was then re-derived
-from current code starting at `TOOL_REGISTRY` and following
-`providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` →
-`validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation →
-scheduler/Night → observation → ledger/scoring → invariants. `lat.md/tests/**` and
-`lat.md/.cache/**` were excluded. Every material claim carries one of:
+**Partially functional**
 
-- **source-verified** - read directly in current source at the named symbol.
-- **committed-artifact** - stated by a committed `lat.md`/docs artifact; dated evidence, not
-  proof that today's source behaves identically.
-- **historical** - carried from the audit prompt's implementation notes (prior audit IDs/leads).
-- **runtime-probed** - none in this audit.
+- **Technical support:** partial. The scheduler arbitration, state-derived capacity, shared ancillary caps and the land-enterprise NAV double-count fix all resolve in current source. However the shared-capacity model is not a single ledger: herd-muster hours are budgeted separately from scheduler work-order hours (TESC-03), routine dairy/apiary chores bypass the crew pool (TESC-04), the enterprise fairness key is not publicly drivable for enterprises that share a field (TESC-05), and the greenhouse/cooler energy bill is not coupled to the shared power budget (TESC-06). TESC-01 and TESC-02 remain open at their current symbol owners.
+- **Economic result:** not established. No fixed-seed 365-day play-through was run. Static cost arithmetic also shows the three-enterprise setup is not free from opening cash: one greenhouse (6,000,000 c) plus a 6-head dairy herd (1,200,000 c) plus a new milking parlor (9,000,000 c) exceeds the 10,000,000 c opening cash unless the agent leases or borrows.
 
-A helper, constant or notice with no live caller is not treated as an implemented loop. Source
-arithmetic can prove an impossibility (e.g. a bearing period exceeding the horizon) but cannot
-prove that a dispatcher path succeeds; no dispatcher path was re-probed. Prior reports in the
-target folder are absent (the folder did not exist before this run), so historical leads come
-only from the prompt's "Current implementation notes (post-remediation)" section.
+## Findings at a glance
 
-## Overall verdict
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| TESC-01 | Medium | Open (confirmed) | Shared-asset costs post once at farm level with no `enterpriseId` allocation across the three contending enterprises |
+| TESC-02 | Low | Open (confirmed) | `DEFAULT_CAPACITY_RESOURCES.crew = 2` is overwritten unconditionally by `capacityResourcesForState` |
+| TESC-03 | High | Open (new) | Herd-muster crew hours (`herdWorkPhaseHours`) and scheduler crew hours (`runScheduler`) are budgeted independently; neither subtracts the other's phase consumption |
+| TESC-04 | Medium | Open (new) | Routine dairy and apiary chores use per-enterprise phase caps (`HERD_CHORE_PHASE_CAP`, `APIARY_CHORE_PHASE_CAP`) and cash overtime instead of the shared crew pool |
+| TESC-05 | Medium | Open (new) | Enterprise arbitration key `enterpriseId ?? fieldId` cannot be set by any public work-order tool, so same-field enterprises collapse into one bucket |
+| TESC-06 | Medium | Open (new) | Greenhouse climate energy and cooler operating costs are cash-only and ignore the shared generator/power budget |
 
-**Partially functional.** One finite, state-derived capacity pool is genuinely shared by all
-work orders, deterministic arbitration with queue/resume is wired end to end, and settlement is
-guarded by per-transaction once-keys with no NAV double count. The gap is that the strategy's
-"three activated enterprises" are not first-class modelled entities: there is no
-`dairy`/`greenhouse` domain, no per-enterprise tick set, no per-enterprise NAV bucket, and - the
-central still-open defect - shared-asset costs (generator fuel, cooler operating cost, digestate
-handling) are posted once at farm level with **no `enterpriseId` dimension**, so the agent cannot
-attribute fuel/wear/power to any of the three contenders.
+Details, exact file/symbol fixes, and positive/negative regression scenarios are in [findings-and-fixes.md](findings-and-fixes.md).
 
-| Id | Severity | Summary |
-| --- | --- | --- |
-| F105-01 / TESC-01 | **Medium** | Shared-asset costs (generator fuel, cooler energy/handling, digestate handling) are posted once to farm-level accounts; `LedgerEntry` has no enterprise dimension, so no fuel/wear/power is split across the three contending enterprises. |
-| TESC-03 | **Medium** | No first-class `dairy`/`greenhouse`/`flowers` domain, no per-enterprise tick set or NAV bucket, and apiary/bees tools are advertised from opening before colonies exist - "three activated enterprises" is a field/herd/bees-seam composition, not a modelled three-way partition. |
-| TESC-02 | **Low** | `DEFAULT_CAPACITY_RESOURCES.crew = 2` never becomes effective crew: `capacityResourcesForState` always overrides it with `1 + employed hands` for any real `FarmState`; the constant value is dead while the docs call it a floor/fallback. |
+## Evidence summary
 
-**Technical support:** partially functional. The operational loop (capacity → arbitration →
-execution → observation → settlement → NAV) is source-wired for a single farm; three-way
-contention is real at the work-order level, but per-enterprise cost attribution and
-per-enterprise activation/NAV are not modelled (F105-01/TESC-01, TESC-03).
-**Economic result:** not established. No fixed-seed 365-day run was executed, so neither
-profitability nor failure of the persona is claimed. The committed reference-year artifact is
-unprofitable on all three published seeds (**committed-artifact** via `lat.md/scoring.md#NAV and counterfactual evidence`), so profitability may not be assumed.
+| Check | Result |
+|---|---|
+| Prompt source anchors | 5/5 resolve (`capacityResourcesForState`, `dailyLaborCycle`, `computeNav`, `GENERATOR_REGISTRATION_KW`, `DIGESTATE_HANDLING_COST_CENTS_PER_KG`) |
+| Current-implementation-notes symbols | 5/5 resolve and are exported |
+| Cited source files | all present (see [verification.md](verification.md)) |
+| `lat.md` references | 8/8 present |
+| Resolved guard checks | 5/5 confirmed at current symbols (arbitration/pause/resume, state-derived capacity, shared ancillary caps, land-enterprise NAV double-count removal, sole cooling gate) |
+| Runtime probes | 0 (not authorized / not performed) |
+| `bun test` / full check chain / live provider | Not run (excluded by the prompt) |
 
-## Resolved since prior audit (do not re-report as open)
+## Report contents
 
-These four items were listed as resolved in the prompt's implementation notes; each was
-re-checked against current source and is treated as **closed**, not an open finding:
+- [verification.md](verification.md) — anchor verification, span check and evidence ledger
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes and regression scenarios
+- [01-activation.md](01-activation.md) — stage 1: three-domain activation
+- [02-shared-capacity.md](02-shared-capacity.md) — stage 2: one shared capacity pool
+- [03-arbitration.md](03-arbitration.md) — stage 3: cross-enterprise arbitration and queue recovery
+- [04-shared-asset.md](04-shared-asset.md) — stage 4: shared cooler/generator accounting
+- [05-settlement.md](05-settlement.md) — stage 5: once-only settlement and NAV
 
-- **Scheduler arbitration/pause/resume wired** - `work-orders.ts#sortWorkOrders` /
-  `#compareWorkOrderUrgency`, `queueWorkOrder`, `selectNextQueuedOrder`,
-  `resumeWorkOrder`, `carry-over.ts#autoResumeDecision`, `scheduler/index.ts#createSchedulerSystem`
-  Night block and `applyResumeDecisionPlan` all have live callers.
-- **Capacity derivation is state-derived** - `capacity.ts#capacityResourcesForState` derives
-  crew/machines/trucks from payroll and the serviceable fleet; it is the single source consumed
-  by dispatch, Night, public tools and the dispatcher context.
-- **Shared ancillary caps live** - `ancillary-income.ts#phaseAncillaryCapCents`,
-  `#cappedAncillaryIncomeCents`, `#seasonAncillaryRemainingCents`, `#ancillaryDominanceGuard`.
-- **Land-enterprise NAV double count removed** - `scoring.ts#assembleNav` computes
-  `landEnterpriseReceivable` (947) and `leaseRentLiability` (948) as memo fields but excludes
-  both from `total` (949-971) and from `navAssetTotalCents`/`navLiabilityTotalCents`; NAV
-  breakdown fields at 100-103 and the comment at 1004-1007 document the exclusion.
+## Method
 
-## Index
+- Evidence classes: every claim in this pass is `source-verified` unless marked otherwise. No `runtime-probed` claims are made because no dispatcher probe was authorized.
+- Source-first: current source was read before any prior report; prior reports were not used to establish status.
+- Scope: agentic farming operations only. Home life, succession, unrelated tech trees, and hired-labour management simulations were excluded. Hired labour and contractors were treated only as capacity inputs.
+- Every claim that reaches a code path names the public tool, dispatcher gate, handler, engine mutation, scheduler/Night caller, persisted state, observation, ledger/NAV settlement and exact source symbol.
 
-| Document | Stage |
-| --- | --- |
-| [01-activation.md](01-activation.md) | Activation - three domains from opening state, tick sets, domain gates |
-| [02-shared-capacity.md](02-shared-capacity.md) | Shared capacity - one finite pool of hands, fleet hours and power |
-| [03-arbitration.md](03-arbitration.md) | Arbitration - deterministic ranking, queueing losers, actionable resume |
-| [04-shared-asset.md](04-shared-asset.md) | Shared asset - cooler/generator debit once, wear/fuel/power state |
-| [05-settlement.md](05-settlement.md) | Settlement - per-output mint, shared cost allocation, NAV/no double count |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fixes and positive/negative regressions |
-| [verification.md](verification.md) | What was verified, how, and what remains unverified |

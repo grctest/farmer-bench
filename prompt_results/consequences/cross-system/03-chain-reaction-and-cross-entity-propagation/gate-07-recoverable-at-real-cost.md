@@ -1,20 +1,78 @@
-# Gate 7 - Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-**Verdict: PASS**
+Each break in the chain must be reachable, priced once and bounded; residual damage
+remains.
 
-**Evidence class:** source-verified (engine entry points and once-key guards); committed-artifact (published pricing detail in `lat.md/`).
+## Evidence class
 
-Every break in the traced chains is reachable, priced from engine state, charged once, and leaves residual damage. No action clears a persisted failure for free.
+`source-verified`. No dispatcher probe was run.
 
-| Path | Paid break | Cost authority | Once-only guard | Residual damage |
+## Trace tuple
+
+| Component | Source |
+|---|---|
+| Public tools | `manage_livestock` (`treat`, `call_vet`, `report_disease`, `depopulate`), `manage_storage` (`dry_batch`, aeration), `repair_machine`, `schedule_maintenance`, `buy_water_right`, `repair_burst_pipe`, `winterise_irrigation`, `repair_infrastructure_asset`, `respond_to_complaint`, `rest_worker`, `clear_supplier_hold`, `pay_off_lien` |
+| Registration/availability | `TOOL_REGISTRY` + `availableToolsForState` |
+| Handler | `tools/livestock/registry-livestock.ts` treat; `engine/livestock/call-vet.ts#callVetLivestock`; `tools/registry/storage.ts` dry_batch; `tools/registry/machinery-repair.ts`; `tools/registry/infrastructure.ts#repair_burst_pipe`; `tools/registry/community.ts#respond_to_complaint` |
+| Engine mutation | `clearHerdDisease`, `recordTreatment`, `dryGrainLot`, `repairMachine`, `clearBurstFromField`, `adjustNeighbourStanding`, `rest` reset of `WorkerState` |
+| Scheduler/Night caller | `scheduler/index.ts#runScheduler`; `finance-system.ts#createFinanceSystem`; `market-system.ts` (night shrink) |
+| Persisted state | `treatments`, `disease`, `storageLossPct`, `wetHoldingHours`, `condition`, `outOfService`, `burstUntilDay`, `NeighbourState.standing`, `worker.injury`/`illness`, `ledger` once-keys |
+| Observation/alert | `herdDecisionProjection`, `fieldDecisionProjection`, `environmentalReadinessAlerts`, `noticeEnablingTool` |
+| Recovery action | the tools above; each names its own cost |
+| Buyer/disposal gate | after recovery the same `livestockSaleGate`/`lotConsumptionBlock`/`effectiveGradeForLot` read the new state |
+| Ledger/NAV settlement | `postLedgerEntry`, `postOnceKeyedLedgerEntry`, `dryerBatchFeeOnceKey`, `dryerBatchOnceKey`, `repairLedgerOnceKey`, `burstIrrigationRepairOnceKey` |
+| Exact symbols / evidence | per-chain table below — `source-verified` |
+
+## Paid-break reconciliation
+
+| Chain | Recovery action | Price / cost source | Idempotency key | Residual damage |
 |---|---|---|---|---|
-| Animal -> herd/cohort | `manage_livestock action:treat` -> `livestock-health.ts#recordTreatment`; `livestock/call-vet.ts#callVetLivestock` | Catalog treatment cost + vet fee; withdrawal ticks | Treatment records are bounded and withdrawn by the sale gate | Withdrawal keeps sale blocked after treatment; disease can recur; `clinicalSick` clears only after recovery rules |
-| Herd -> buyer/processor | `pay_off_lien` then `release_lien`; processor rebooking | Lien payoff and processor fees | `lienSaleGuard` requires the release marker | Missed delivery windows still post penalties and dock standing |
-| Wet grain -> bin/dryer/buyer | `manage_storage action:dry_batch` -> `drying.ts#dryGrainLot`; aeration; isolation move; bait | Drying fee + fuel; `CO_STORAGE_ISOLATION_COST_CENTS` 500; `STORAGE_PEST_BAIT_COST_CENTS` 4,000 | `drying.ts#dryerBatchOnceKey`; `coStorageIsolationOnceKey`; pest bait stamps | Heat damage, grade haircut and cumulative `storageLossPct` remain |
-| Broken machine -> missed window | `repair_machine` -> `machinery.ts#repairMachine`; `manage_shop` repair job; `activate_work_order` | `machineRepairQuote` parts + labour; downtime days; shop bay hours | `ledger.ts#repairLedgerOnceKey` binds repair to machine and job | Lower condition and accrued engine hours remain; the missed agronomic window cannot be recovered |
-| Water -> soil -> crop | `repair_burst_pipe`; `winterise_irrigation` order; `buy_water_right` | 65,000c burst repair; 6,000c winterisation; right purchase | `clearBurstFromField` drops the cost marker so a second repair cannot charge twice; agronomy burst once key | Used megalitres, taken yield loss and lower soil water remain |
-| Air/drift -> neighbour | `respond_to_complaint` (priced mitigation restores bounded standing) | Complaint magnitude-derived mitigation debit | Complaint record id is consumed once; `recordKey` dedupes | Complaint history and the reputation record remain |
-| Shared people -> capacity | `rest_worker`; hire replacement; workers-comp claim | Wage accrual continues; comp premium/claim schedule | Comp claims are posted once per injury | Pay stays payable while injured; fatigue and lost hours remain |
-| Storage/finance -> NAV | Pay payable, borrow, renegotiate lease, cure covenant | Interest, spread, penalties | `postUncoveredObligation` once per source and crop year; `postOnceKeyedLedgerEntry` | Liability remains until paid; bankruptcy gate remains authoritative |
+| Herd disease | `manage_livestock action:treat` (withdrawal) or `call_vet` (8,000c base, reputation-scaled) | `call-vet.ts` `FEE_CENTS`; treatment cost in `recordTreatment` | `hasLedgerOnceKey` for the fee; withdrawal is per treatment record | Withdrawal clock; disease/health loss; `clearHerdDisease` only clears non-reportable disease; reportable HPAI/ASF/PRRS is refused with `REPORTABLE_DISEASE_HOLD` and must go through `report_disease`/depopulation/standstill |
+| Reportable disease | `manage_livestock action:report_disease` (free), `depopulate` (indemnity) | `depopulationPlan` / `DEPOPULATION_INDEMNITY_RATE`; standstill length from calibrated response | control-zone/standstill stamped; depopulate uses `removeHeadAndValue` | Standstill and control zone remain for `REPORTABLE_STANDSTILL_DAYS`; zone outlives the herd (farm-level `diseaseControlZones`) |
+| Wet grain | `manage_storage action=dry_batch` | `dryGrainLot` (`dryingCostCents`, fuel) | `dryerBatchFeeOnceKey`, `dryerBatchOnceKey` | Dry-matter shrink is permanent (`estimateDrying` shrink); a wet overflow keeps its clock; `storageLossPct` only resets on moisture-removing dry |
+| Machine breakdown | `repair_machine` | `machineRepairQuote`; `repairLedgerOnceKey(machineId, jobId)` | `repairLedgerOnceKey` | Time/downtime, lost window; condition remains below 100 unless serviced; `outOfService`/`readyTick` holds |
+| Burst pipe | `repair_burst_pipe` | `BURST_PIPE_REPAIR_COST_CENTS`; `burstIrrigationRepairOnceKey` | `burstCostPosted` marker + once-key | Repair window; missed irrigations; `burstSpillContainmentView` remains |
+| Water right | `buy_water_right` | catalog source price posted by handler | ledger once key (purchase) | Purchase cost; usedMl remains; expires |
+| Drift | `respond_to_complaint` | `max(100, |complaintStandingDelta| × 100)` | complaint record consumed; `COMPLAINT-RESPONDED-*` notice | Only up to 12 standing restored; notice chain remains; `respond_to_complaint` can fail without cash |
+| Worker injury/illness | `rest_worker` / time | wages continue (no owner pay modelling); no injury-pay posting found | none needed (state decrement) | `daysRemaining` ticks down; `workerAvailable` still false while injured |
+| Uncovered obligation | `postUncoveredObligation` | expense + `accounts_payable` | `uncoveredObligationOnceKey(source, yearIndex)` | liability remains until paid |
 
-Free-recovery attempts fail closed or no-op: a second `repair_burst_pipe` finds no stamp, a repeated dryer batch hits its once key, a repeated evasion fine is healed from the journal rather than re-posted (`livestock-sale-gate.ts#postEvasionFine`), and a repeated uncovered obligation returns the original state.
+## Free-recovery / duplicate-posting checks
+
+- `dryGrainLot` cannot be replayed for a free heal: the tool posts `dryerBatchFeeOnceKey`
+  and `dryerBatchOnceKey`, and the fee resets only via real moisture removal.
+- `repair_burst_pipe` consults the `burstCostPosted` marker and
+  `burstIrrigationRepairOnceKey` before posting; `clearBurstFromField` removes both.
+- `repair_machine` uses `repairLedgerOnceKey(machineId, jobId)`; a second settlement for the
+  same job returns `posted: false`.
+- `respond_to_complaint` consumes the complaint record; a replay with the same complaint id
+  finds no record and returns `UNKNOWN_NOTICE`.
+- `postUncoveredObligation` checks both the `programsState.applications` marker and
+  `hasLedgerOnceKey` before posting.
+
+## Gaps
+
+- **F-06 (Medium)**: a material-vector `HealthEpisodeState` has no paid or free clearing
+  path (`endedYearIndex`/`endedDay` are never written). Once
+  `transferMaterialVectorExposure` writes an episode, `livestockSaleGate` returns
+  `QUARANTINE_BLOCK` indefinitely; the only exit is to sell/depopulate the herd, which is
+  itself blocked. This is a real recovery dead end.
+- **Reportable disease**: `callVetLivestock` explicitly refuses reportable pathogens
+  (`REPORTABLE_DISEASE_HOLD`) and directs to `report_disease`; there is no paid cure — the
+  residual loss is intentional.
+- **Owner injury** is not recoverable because it is not modelled; `rest_worker` covers
+  hired hands only (`wellbeing` models fatigue/sleep debt, not injury).
+- A plain drift complaint has no direct monetary fine; the priced fine is only posted via
+  `priceSprayStopBreach` (`spray_drift` violation) and the inspection lottery.
+
+## Tool schema notes
+
+- Recovery tools are closed schemas: `manage_livestock` (`treat`, `call_vet`,
+  `report_disease`), `manage_storage` (`dry_batch`), `repair_machine`,
+  `buy_water_right`, `repair_burst_pipe`, `winterise_irrigation`, `respond_to_complaint`,
+  `rest_worker`. Each handler prices from catalog/engine constants, not caller economics.
+
+## Verdict
+
+**Partially functional** — every intended break is reachable and priced once with a
+residual loss, but the material-vector health episode is not recoverable at all.

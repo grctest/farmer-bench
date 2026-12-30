@@ -1,40 +1,46 @@
-# Stage 12 — Profit, invariants and repeatability
+# Profit, invariants and repeatability.
 
-**Verdict: Not verifiable**
-Seed `barn-shed-audit-2026` (recorded, not executed) · ruleset `realism_v1` · horizon 365 days (year 1 → year 2) · evidence class: **source-verified** for static structure; **runtime-probed: none**.
+## Scope
 
-## Claim → symbol → evidence matrix
+Reconcile a fixed-seed 365-day year through construction, stocking and lay-up labour, storm and flood damage, repair and protection, capacity loss, condition-driven resale and any insurance settlement. Repeat a second year to prove condition, storm memory and capacity failure are durable, and prove guard paths fail safely (overstock, storm, flood, broken structure).
 
-| Claim | Exact source symbol | Evidence class | Result |
+## Evidence matrix
+
+| Claim | Source | Evidence class | Result |
 |---|---|---|---|
-| `runTick` runs all systems and invariant hub each tick | `src/farmbench/engine/tick.ts#runTick` (83–120) | source-verified | pass |
-| `assertStateInvariants` runs on post-invoke dispatcher state | `src/farmbench/runner/dispatcher.ts` 1618–1625 | source-verified | pass |
-| `postLedgerEntry` posts balanced once-keyed entries | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#postOnceKeyedLedgerEntry` | source-verified | pass |
-| `scoreFarmRun` counts structures and their clearances | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `structureNavBasisCents`, `structureWriteDownCents` | source-verified | pass |
-| Condition, storm memory and lay-up survive a tick/year boundary | persisted in `state.structures`, `machine.layUpThroughYearIndex = year+1`; `applyMachineOdometer`/lay-up passes run every phase/year | source-verified | pass (static) |
-| Guard paths fail safely (overstock, storm, flood, broken structure) | codes from stages 3/5/7/11 | source-verified | pass (static) |
-| Second year is repeatable and economical | would require a fixed-seed 365-day × 2 run | not probed | not verifiable |
-| Structure profitability (not generic reference profitability) | no runtime evidence produced | not probed | not verifiable |
+| Tick boundary | `src/farmbench/engine/tick.ts#runTick` runs the 16 canonical systems per phase and validates invariants | source-verified | Passes |
+| Structures survive the tick | `structures` is a top-level `FarmState` array; no system rebuilds it (only targeted writes) | source-verified | Passes |
+| Persisted memory | `condition`, `stormDamagePct`, `lastStormDamageDay`, `cause`, `floodProtected*`, construct stamps are persisted on the structure record | source-verified | Passes |
+| Capacity failure durable | `barnCapacityLossHead` recomputes from `structure.condition` every call | source-verified | Passes |
+| Layout occupancy durable | `laidUp`, `layUpStructureId`, `layUpYearIndex`, `layUpThroughYearIndex` persisted | source-verified | **Year-boundary defect (F-BMS-03)**: `laidUp` is never cleared and occupancy ignores the year |
+| Receivables | structures carry no receivables; the only related charges (`SANDBAGGING_COST_CENTS`, `MACHINE_LAY_UP_COST_CENTS`) are cash-settled immediately | source-verified | Passes |
+| Insurance settlement | `src/farmbench/engine/non-crop-insurance.ts` supports `assetClass === 'structure'`, prices from `structure.resaleValueCents`, and requires a recorded loss | source-verified | Passes at source level; not probed |
+| Year boundary | No reset of structure records; wear continues (0.5 / 30 days) | source-verified | Passes |
+| Second-year repeatability of lay-up | `layUpProtectionActive` expires correctly but the occupancy counter does not, so the Night pass cannot re-cover an expired machine | source-verified | **Fails** |
+| Guard paths fail safely | overstock → `HOUSING_FULL`; storm/flood → notices only; broken structure → `SHED_FAILED` / `HOUSING_FULL`; double sale → `UNKNOWN_STRUCTURE` | source-verified + committed-artifact | Passes except the sale-with-herd path (F-BMS-01) |
 
-## Complete end-to-end trace
+## Source-derived economics (no simulation)
 
-- **Public tool / action and schema.** The season loop is driven by `end_phase`/`end_day`/`reflect` (`clockToolEntries`) plus all structure tools; schemas are the generated provider schemas described in prior stages.
-- **Registration and availability predicate.** `runTick` uses `CANONICAL_SYSTEM_ORDER` (`tick.ts` 26–43) and requires an exact system set when `expected` is supplied; `availableToolsForState` drives the public surface per phase.
-- **Handler.** The dispatcher validates/normalizes arguments (`runner/tool-validation.ts#validateToolArgs`, `#normalizeToolArgKeys`), invokes the tool, then checks invariants and catalog detachment before committing (`dispatcher.ts` 1361–1362, 1618–1625).
-- **Engine mutation.** Phase ticks advance the clock then run climate, events, scheduler, livestock, machinery, finance, scoring and observation; storm/flood damage and lay-up/cold passes are inside these systems.
-- **Scheduler / Night caller.** `events` and `machinery` systems own damage and lay-up; `scheduler` binds work orders; `finance` and `scoring` settle and value.
-- **Persisted state and invariants.** `assertSummaryInvariants` runs every tick; the full `assertStateInvariants` hub runs by default and post-invoke; snapshots/persistence are outside this audit's runtime scope.
-- **Observation / alert.** `buildObservation` publishes the state through `applyObservability`; structure status, notices and deadlines are surfaced each round.
-- **Ledger / NAV settlement.** All cash moves post through the single journal; NAV reads balances and asset bases from state, not caller labels.
-- **Evidence class.** All static claims are **source-verified**. **No runtime-probed evidence exists** for a full season, so neither technical repeatability nor economic viability is established.
+| Item | Value | Basis |
+|---|---|---|
+| Opening full-condition basis | barn 3 571 429c / shed 2 857 143c | `resaleValueCents * 100 / condition` stamped by `applyStructureConditionWrite` at seed |
+| Opening sale (condition 70) | barn net 2 410 000c / shed net 1 925 000c | gross × (1 − 3%) − 15 000 |
+| Rebuild cost | barn 2 000 000c + 40 owner-hours / shed 1 600 000c + 32 h | `STRUCTURE_BUILD_SPECS` |
+| Repair per 25 points | barn 892 857c / shed 714 286c | `basis * gain / 100` |
+| Full restore 0 → 100 | ≥ 3 crop years (max +35/yr: +10 construct, +25 repair) | `applyStructureConstruction` year guard + `STRUCTURE_REPAIR_MAX_CONDITION_GAIN_PCT` |
+| Lay-up | 8 500c per machine per year, 15 slots | `MACHINE_LAY_UP_COST_CENTS`, `SHED_SQ_FT_PER_IMPLEMENT = 200` |
+| Flood protection | 0c inside a flood window, 25 000c outside, consumed by one exposure night | `SANDBAGGING_COST_CENTS`, `floodProtectionActive` |
+| Structure wear | 6 points/year (0.5 × 12 monthly ticks) | `structuresWearNight` |
+| One severity-1 storm | −40 condition on both structures | `MAX_STORM_STRUCTURE_DAMAGE_PCT` |
+| One severity-1 flood | −15 condition on both structures | `MAX_FLOOD_EXPOSURE_DAMAGE_PCT` |
 
-## Reconciliation (source arithmetic only, not a run)
+## Technical support vs economic viability
 
-- Opening barn resale 2,500,000¢ at condition 70 implies a full-condition basis ≈3,571,428¢; the shed's 2,000,000¢ at 70 implies ≈2,857,143¢. A condition-scaled sale returns the opening resale gross, net of 3% commission and 15,000c transport.
-- One storm event can remove up to 40 condition points; two can take a 70-condition structure to ≤20 (failure threshold), at which point shed cover and barn capacity gates change. Flood adds up to 15 base points on a flood night with an open incident.
-- Repair cost is `round(basis * gainApplied / 100)` from the stable basis; lay-up is 8,500c per machine per year; sandbagging is 25,000c when no flood is active.
-- These are arithmetic facts about published constants. They do **not** prove that a particular seed yields a profitable housing/lay-up year, that the events fire within the horizon, or that a second year is viable.
+- **Technical support**: mostly present and wired, with the defects catalogued in `findings-and-fixes.md`. No harness-fault path was found from reading the four named entry points (`runTick`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun`) — but this is source-only.
+- **Economic viability**: **not established**. Generic reference profitability does not prove these two structures are profitable, and no fixed-seed 365-day run was executed. Source arithmetic shows the storm catalogue (`storm` annual probability 0.35 at severity `high`, plus derecho/blizzard/winter_storm/wind) can strip 40 points from both structures at once, a repair first needs a 3 000 000c / 1 575 000c loader, and a full 0→100 restore takes three crop years. That is a hypothesis, not a measured result.
 
-## What would be required to upgrade this verdict
+## Status
 
-An explicitly authorized fixed-seed dispatcher probe: run seed `barn-shed-audit-2026` under `realism_v1` for two 365-day years, exercise `build_structure`/`lay_up_machine`/`protect_flood_assets`/`repair_structure`/`sell_structure`, and record `runTick`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun` and `assertStateInvariants` outcomes at both year boundaries. This audit did not perform it.
+- Evidence class: `source-verified` + committed-artifact
+- Runtime probe: not performed
+- Outcome: **partially functional**; economic viability **not verifiable**

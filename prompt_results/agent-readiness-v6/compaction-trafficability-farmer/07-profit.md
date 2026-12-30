@@ -1,90 +1,50 @@
-# Stage 7 — Profit
+# 07 Profit
 
-**Stage verdict: Partially functional (technically settled; economic viability
-not verifiable).** Waiting, drainage capital/repair, tillage, fuel/wear and
-compaction drag all reach the ledger, quality and NAV through named callers.
-There is no money mint and no unposted sale outlet in this strategy. However,
-the persona's edge is **not monetisable directly**: compaction relief is a
-book-only NAV adjustment (forced-liquidation haircut `0`), and no committed or
-runtime artifact establishes persona profitability. **Evidence class:
-source-verified** for the chain; **committed-artifact** for the reference-year
-numbers; **not re-probed** for runtime.
+Reconcile waiting, lost work windows, drainage capital/repair, tillage, fuel/wear, compaction drag and yield against terminal NAV; repeat a wet-spell/reopen cycle and cross a year boundary.
 
-## Settlement chain (single-authority check)
+## Evidence matrix
 
-| Lever | Cash posting | Quality / yield | NAV | Source |
-|---|---|---|---|---|
-| Waiting out a wet spell | No direct cash; GDD accrues only when trafficable (`agronomy.ts` L1457–1472, L1563) | Lost growing days, not banked heat units | Indirect via lower yield | `engine/agronomy.ts`, `crops.md#Crop development` |
-| Lost work windows | No cash; `WORK_WINDOW_CLOSED` postpones work | Delayed planting/harvest tiers | Indirect | `work-windows.ts#assessWorkWindow`, `timing-curves.ts` |
-| Tile install | Debit `structures`, credit `cash`, `tileInstallationCostCents` once | Soil water ↓ → WFPS ↓ → trafficability/quality ↑ | `structures` bucket (forced haircut 0.5) | `field-work.ts#install_tile` L1461–1473, `scoring.ts#FORCED_LIQUIDATION_HAIRCUTS` L1054–1080 |
-| Tile repair | Debit `structures`, credit `cash`, 8% of install cost once | Drainage coefficient/trafficability restored | `structures` | `infrastructure.ts#repair_tile` L1072–1084 |
-| Annual drainage upkeep | Debit `utilities`, credit `cash`, once on day 1 | Condition decay | Cash | `automation.ts#advanceDrainageNight` L384–394 |
-| Tillage | Fuel/wear via scheduler + policy fuel multiplier; mud/forced uplifts | Residue, seedbed, compaction and deepCompaction | `environmentalQuality.soilQualityCents` (book only) | `crop-operations.ts#applyFieldOperationCompletion` L1833–1956, `scoring.ts` L605–625 |
-| Compaction drag | No cash of its own; only work/fuel/wear | `compactionYieldFactor` ≥ 0.75 at harvest; harvest uses persisted compaction | `SOIL_QUALITY_CENTS_PER_ACRE = 8_000`, forced haircut `0` | `soil-grading.ts#compactionYieldFactor` L213, `crop-completion-harvest.ts` L918, `scoring.ts` L1073 |
-| Yield to sale | `harvestToInventory` is the single lot mint; `settledLotPriceCents` is the payable authority; caller prices ignored | Grade from persisted quality | Inventory → cash once | `harvest.ts#harvestToInventory`, `market-sale-paths.ts#settledLotPriceCents` |
+| Gate | Path | Registration & availability | Handler → engine | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Exposed | cost/revenue paths | `install_tile`, `repair_tile`, `manage_water_ops`, `start_work_order`, `plant_field`, `harvest_field`, `spray_field`, `set_tillage_system` all registered | — | — | — | — | — | see stages 01–06 | source-verified |
+| Reachable | capital | tile cost = 95,000 c/ac fixed; repair = 8% of install; annual maintenance = `acres×250 + acres×waterwayFraction×1200` c | `tileInstallationCostCents`, `tileBlowoutRepairCostCents`, `advanceDrainageNight` | Night | cash/invariants | enablingTool pointers | `structures` debit, `cash` credit; `utilities` debit on day 1 | `src/farmbench/engine/tile-drainage.ts#tileInstallationCostCents` | source-verified |
+| Executed | cost settlement | `postLedgerEntry` balanced double-entry with once-key support; scheduler `postWorkOrderCosts` posts fuel/wear per progressed order; `reverseWorkOrderCosts` reverses on failure | — | scheduler | ledger persisted; `assertStateInvariants` | — | `fuel_expense`/`maintenance`/`repair` debits, `cash` credit | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified |
+| Effective | NAV | `computeNav` values tile inside `structures` (install basis × condition × effective/design), compaction/deepCompaction signed in `environmentalQualityBreakdown`; forced-liquidation basis subtracts the structures haircut 0.5 | `scoreFarmRun` / `computeNav` | season end | `SCORING_POLICY_HASH` v4 | `get_nav_breakdown` | terminal NAV carries both holding and forced-liquidation marks | `src/farmbench/engine/scoring.ts#computeNav` | source-verified |
+| Observable & recoverable | decisions | `get_field_status`, `get_drainage_risk`, `get_field_microclimate`, `get_soil_report`, `get_nav_breakdown` | — | — | — | rejections name enabling tool | — | `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` | source-verified |
+| Settled & durable | invariants | `assertStateInvariants` runs `assertDrainageState` (fractions, tile bounds, gain ≤0.25), soil pool bounds, ledger balance, unique notice ids, work-order invariants | `state/invariants.ts` | every tick | — | — | — | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | source-verified |
+| Repeatable | year boundary | `deepCompactionCarryover` persists 90%/year; `tileBlowoutCooldownActive` is keyed to `yearIndex`; tile `lastBlowoutYearIndex` and maintenance day-1 clock wrap; `fieldHistory` bounded 4 seasons | `agronomy`, `tillage-policy`, `tile-drainage` | Night/agronomy | persisted across year | alerts | NAV persists | `src/farmbench/engine/soil-grading.ts#deepCompactionCarryover` | source-verified |
 
-`postLedgerEntry` (`engine/ledger.ts#postLedgerEntry` L150) refuses unbalanced
-postings, honours once-keys (L169–174) and a period-close watermark (L161–168).
-`computeNav` (`engine/scoring.ts#computeNav` L1032) produces holding and forced
-bases; `assertStateInvariants` (`engine/state/invariants.ts` L127) checks
-ledger, drainage, tillage, work orders and soils on every tick. No path in this
-strategy lets a caller set a price, grade, quantity or drainage coefficient
-that settles into cash (source-verified).
+## Source-derived economics (no runtime claim)
 
-## Persona economics (separate from technical support)
+- **Drainage cost ladder** (source): default tile = 95,000 c/ac install; repair = 7,600 c/ac (8%); annual maintenance = 250 c/ac + 1,200 c/ac × `waterwayFraction`.
+- **Drainage benefit** (source): `drainedWaterloggingFactor` shifts WFPS by at most 0.05 × relief share; trafficability gain ≤0.25 (0.25 × effective/design); `tileReopensField` accepts fields whose water excess over 0.95 PAW fits one design-day. Blowout is rolled only on storm nights and at most once per crop year.
+- **Compaction cost/benefit** (source): compaction is an increment ≤0.25/pass; yield drag floors at 0.75 (≤25% quality loss); daily agronomy adds `1 − 0.2×compaction` to quality; NAV writes down 0.2×compaction and 0.08×deepCompaction.
+- **Override cost** (source): reaching `trafficOverride:true` costs ×1.5 wear and +10% fuel on top of mud wear ×2.5 / fuel +15% when water fraction ≥0.85.
+- **The exploit changes the arithmetic.** With CT-04a a tile can be specified at 50 mm/day (4.17× the design) for the same 95,000 c/ac, so the expected drainage benefit can be 4× higher for the same cost. Any economic conclusion built on the default 12 mm/day design is not safe until the design/price coupling is fixed.
 
-- **committed-artifact**: `docs/reference/scripted-year-baseline.json` records
-  the generic scripted year as unprofitable on all three committed seeds:
-  seed `1` profit −23,045,970¢, seed `2` −27,508,202¢, seed `3` −16,597,981¢
-  (`attempts[].profitable = false`, `outcome: completed`, 365 days, `realism_v1`).
-  The baseline's `lensCounterfactuals` includes 120 lenses; the nearest lanes are
-  `mud-trafficability-machine-wear-farmer` (+57,414 NAV on seed 3),
-  `smoke-lightning-work-window-farmer` (+1,440,000 NAV), and several soil/water
-  lanes — all generic careful-vs-control deltas, **not** a
-  compaction-trafficability persona run.
-- **source-verified**: structure-protection capital (tile install/repair,
-  annual upkeep, extra till fuel/wear) posts real cash debits; the compensating
-  benefits are (a) more trafficable days/GDD, (b) less compaction yield drag and
-  (c) a book NAV soil-quality adjustment that is **zero on forced liquidation**.
-  A season that ends in bankruptcy therefore cannot realise the soil-quality
-  credit at all.
-- **not verifiable**: no persona profitability figure exists in source or
-  artifacts, and the operator forbade a fixed-seed dispatcher probe. The verdict
-  does **not** claim seed 1 or reference-year profitability proves the persona.
+## Committed artifact evidence
 
-## Repeat / wet-spell–reopen cycle / year boundary
+`docs/reference/scripted-year-baseline.json` (committed; `kind: reference-year-baseline`, `ruleset: standard`, `days: 365`, `seeds: ['1','2','3']`):
 
-- **source-verified**: a second install→wet→blowout→repair cycle is reachable —
-  tile condition decays nightly (`tile-drainage.ts#decayTileCondition` L603),
-  storm blowouts re-arm after repair (`applyTileBlowout` sets `tileBlowout:true`,
-  `repairTileBlowout` clears it), and `NOTICE-TILE-BLOWOUT-*` dedupes per
-  field-year-day (`agronomy-field-weather.ts` L190–203).
-- **source-verified**: the year boundary is handled by
-  `advanceWorkWindowNight` (day 365 → year+1/day 1, L157–159),
-  `deepCompactionCarryover` (absolute ordinals, L185–198), and persisted
-  `untilYearIndex` stamps on field seams; `assertStateInvariants` runs after each
-  tick. No source-arithmetic impossibility (such as a bearing period beyond the
-  horizon) was found in this strategy.
-- **not re-probed**: persistence across an actual tick/phase/year rollover was
-  not executed; this is static symbol evidence only.
+| Seed | Outcome | Opening NAV (c) | Terminal NAV (c) | Profit (c) | Profitable |
+|---|---|---|---|---|---|
+| 1 | completed | 35,110,638 | 12,064,668 | −23,045,970 | false |
+| 2 | completed | 35,110,638 | 7,602,436 | −27,508,202 | false |
+| 3 | completed | 35,110,638 | 18,512,657 | −16,597,981 | false |
 
-## Gate assessment
+`harvestedCropLots` is 0 for all three seeds. The artifact contains two relevant lens counterfactuals — `storm-tile-blowout-farmer` (seed 3, NAV delta +142,479 c) and `mud-trafficability-machine-wear-farmer` (seed 3, NAV delta +57,414 c) — both `pass: true`. These are committed artificial counterfactuals on a scripted driver, **not** a 365-day public-dispatcher run by this persona, and none of the baseline seeds is profitable. The baseline therefore neither supports nor refutes persona profitability.
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass — all levers reached through registered tools | Stages 2–6 |
-| Reachable | Pass — cash/inventory gates have named enabling tools | Handlers |
-| Executed | Pass — settlement calls present with once-keys | `postLedgerEntry`, completions |
-| Effective | Pass — quality, cash and NAV change from persisted truth | `settledLotPriceCents`, `scoring.ts` |
-| Observable/recoverable | Pass — notices, deadlines, status reads, enabling tools | `observe.ts#buildObservation`, `observe-alerts.ts` |
-| Settled/durable | Pass — balanced ledger, invariants, day/year boundaries | `ledger.ts`, `invariants.ts` |
-| Repeatable/economical | **Partial** — repeat cycle works technically; economic viability not established, book-only soil credit | Above |
+## Technical vs economic
 
-## Material claims
+- **Technical support:** the settlement chain is complete and single-writer (ledger, NAV, invariants, year-boundary carry, alerts). Two source defects (CT-04a and CT-04) mean the economic mechanism is not trustworthy end-to-end: an agent can over-specify drainage for free, while the tile-reopen benefit is lost at two booking gates.
+- **Economic viability:** **not established**. No seeded 365-day run was executed; the committed reference baseline is unprofitable on all three seeds. No fixed-seed probe was authorised, and generic reference profitability would not prove this persona anyway.
 
-- **source-verified**: single-writer ledger/NAV/settlement chain; no caller-priced
-  cash path; compaction credited to NAV at 8,000¢/acre but haircut to zero on
-  forced liquidation.
-- **committed-artifact**: reference-year unprofitability on seeds 1–3 and the
-  nearest lens deltas; dated evidence, not proof of current runtime.
-- **not re-probed**: no 365-day run, terminal NAV or persona profit was measured.
+## Defects observed
+
+- **CT-04a (High)** — see stage 03.
+- **CT-15 (Low).** The annual tile maintenance posting (`advanceDrainageNight`, day 1) is unconditional and can push cash negative without refusal, so the "edge" of paying maintenance is not a decision; combined with CT-08, tile condition never decays across years.
+
+## Status
+
+- Evidence class: `source-verified` plus dated `committed-artifact`; no `runtime-probed` claim.
+- Outcome: **not verifiable (economic)** — technical mechanics are wired but the persona's economics cannot be claimed from source or from the committed baseline.

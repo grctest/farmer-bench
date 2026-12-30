@@ -1,0 +1,81 @@
+{
+  "seed": "1",
+  "PARASITE_GAIN_PER_GRAZE_DAY": 0.05,
+  "beforeGraze": [
+    {
+      "id": "P-1",
+      "parasiteLoad": 0,
+      "forageKgHa": 1200,
+      "restDays": 21
+    },
+    {
+      "id": "P-2",
+      "parasiteLoad": 0,
+      "forageKgHa": 600,
+      "restDays": 21
+    },
+    {
+      "id": "P-SM",
+      "parasiteLoad": 0,
+      "forageKgHa": 300,
+      "restDays": 21
+    }
+  ],
+  "graze": {
+    "code": "OK",
+    "data": {
+      "paddockId": "P-SM",
+      "herdId": "H-002",
+      "intakeKg": 48.56232,
+      "demandKg": 1238.0928,
+      "overgrazed": true,
+      "requestedDays": 7,
+      "days": 7,
+      "tMinC": -1.3
+    }
+  },
+  "afterGraze": {
+    "parasiteLoad": 0.35,
+    "restDays": 0,
+    "forageKgHa": 0
+  },
+  "expectedGain": 0.35000000000000003,
+  "intakeShortfall": true,
+  "gainTiedToPlannedDays": true,
+  "rotate": {
+    "code": "OK",
+    "data": {
+      "herdId": "H-002",
+      "toPaddockId": "P-1",
+      "restDays": 0,
+      "parasiteLoad": 0.05,
+      "forageKgHa": 1194.537,
+      "intakeKg": 44.2176,
+      "overgrazed": false,
+      "drinkableWaterShare": 0.6579999999999999
+    }
+  },
+  "nextDay": {
+    "code": "OK",
+    "data": {
+      "phase": "morning",
+      "day": 2,
+      "skippedDay": {
+        "cause": "advance_one_day advances a full day",
+        "phase": "morning",
+        "day": 2,
+        "enablingTool": "end_phase"
+      }
+    }
+  },
+  "grazeAfterRotate": {
+    "code": "HARNESS_ERROR",
+    "data": {
+      "tool": "graze_paddock",
+      "message": "tool graze_paddock returned unregistered result code PASTURE_REST_REQUIRED",
+      "harness": true
+    },
+    "paddockRestDays": 0,
+    "paddockLoad": 0.05
+  }
+}

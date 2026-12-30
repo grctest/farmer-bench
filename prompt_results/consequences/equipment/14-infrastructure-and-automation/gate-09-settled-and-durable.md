@@ -1,30 +1,56 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | Mutations that settle: repair tools, `service_automation`, `settle_energy_contracts`, `settle_biogas_revenue`, `settle_power_export`, `retire_enterprise`, `refuel_generator`, `recalibrate_sensor`; reads: `get_nav_breakdown`, `get_balance_sheet`, `get_cash_flow_statement`. |
-| Registration/availability predicate | Phase-gated mutations; every posting goes through `ledger.ts#postLedgerEntry` (balanced, monotonic `POST-` id) or a once-keyed wrapper. |
-| Handler | `structures.ts`, `operations.ts`, `diversification.ts`, `infrastructure.ts`, `machinery-repair.ts`. |
-| Engine mutation | Repair posts `repairs`/`cash`; automation maintenance `utilities`/`cash`; energy settlement `cash`/`other_income`; decommission booking `losses`/`accounts_payable`; discharge `accounts_payable`/`cash`; power export `cash`/`other_income`. |
-| Scheduler/Night caller | `runNightAutomations` (annual maintenance, labour upkeep, power burn); finance Night (`structuresWearNight`, obligations); energy settlement is agent-invoked at day 365. |
-| Persisted state | Ledger journal, `finance.cashCents` (read back from the ledger), year stamps (`lastMaintenanceYearIndex`, `lastSettledYearIndex`, `lastExportSequence`), once keys in the journal. |
-| Observation/alert | `get_nav_breakdown` reconciles buckets; `get_balance_sheet`/`get_cash_flow_statement` derive from the same postings. |
-| Recovery action | `retire_energy`/`retire_enterprise` discharges the payable; repair is once per episode. |
-| Buyer/disposal gate | Lien guard on pledged assets; forced-liquidation basis applies to structures (0.5) and automation (0.6). |
-| Ledger/NAV settlement | Exactly-once by once key for energy (`energy-settlement:`), biogas (`biogas-settlement:`), decommission booking/discharge, dryer batches, burst repairs, power export. NAV re-reads the journal-backed balances. |
-| Exact source symbol | `diversified-enterprises.ts#energySettlementOnceKey`, `#decommissionBookingOnceKey`/`#decommissionDischargeOnceKey` (via retirement); `automation-assets.ts#chargeAutomationAnnualMaintenance`; `power-system.ts#powerExportSettlementOnceKey`; `water-rights.ts#clearBurstFromField`; `automation.ts#chargeAutomationLabourNight`. |
-| Evidence class | source-verified |
+**Required proof**: repairs, maintenance, energy/liability entries, receivables and NAV post once and survive replay/year rollover.
 
-## Durable once-only behaviour
+**Verdict**: Functional (source-verified).
 
-- **Energy:** one ledger once key per site-year; a replay returns `ALREADY_SETTLED`. Export kWh is credited to a separate meter and cashed once by sequence, so the same kWh cannot be paid twice.
-- **Decommission:** booked once at conversion/build, read once by NAV as the pooled payable, discharged once per asset at retirement with `INSUFFICIENT_FUNDS` when cash plus proceeds cannot cover it.
-- **Digester:** one digester allowed, capital once-keyed, biogas once per year.
-- **Automation annual maintenance:** per-asset `lastMaintenanceYearIndex` stamp on day 1.
-- **Dryer batches / burst repairs:** batch-derived and repair-marker once keys.
-- **NAV:** `computeDetailedNav` and `reconcileNavBreakdown` keep parts summing to the whole; audit buckets (`infrastructureAssetNavCents`) are already inside `structures`.
-- **Residual hazard (Low, F-14-14):** `chargeAutomationLabourNight` posts a daily `custom_work`/`cash` entry with no once key or day stamp. The engine ticks each Night once and phases are committed, so this is not double-posted in normal runs, but a re-executed Night from a restored snapshot would post it again.
+## Ledger settlement paths
 
-## Verdict
+| Event | Posting | Debit / credit | Once / idempotency | Evidence |
+|---|---|---|---|---|
+| Register infrastructure | `register_infrastructure_asset` → `postLedgerEntry` | `structures` / `cash` (registration quote) | duplicate asset id refused; tool re-entry creates new id unless caller repeats | source-verified |
+| Repair infrastructure | `repairInfrastructureAsset` | `repairs` / `cash` (`repairCostCents`) | refused when not failed and 100; no work-order marker needed | source-verified |
+| Build grain bin | `buildGrainBinStructure` | `structures` / `cash` (once) | duplicate structure id refused | source-verified |
+| Automation purchase | `buyAutomationAsset` | `equipment` / `cash` (capital) | duplicate kind/link + `ALREADY_INSTALLED` | source-verified |
+| Automation annual maintenance | `chargeAutomationAnnualMaintenance` | `utilities` / `cash` | per-asset `lastMaintenanceYearIndex` | source-verified |
+| Automation service | `serviceAutomationAsset` | `equipment` / `cash` (pro-rated) | refused at 100 condition | source-verified |
+| Automation sale | `sellAutomationAsset` | `cash` / `equipment` (condition-scaled) | removes asset; rebuilds power | source-verified |
+| Sensor purchase | `buy_sensor` (tool) | `equipment` / `cash` (catalog `costCents`) | duplicate active sensor refused | source-verified |
+| Sensor recalibration | `recalibrateSensor` | `repairs` / `cash` 3,500 | residual drift; expired refused | source-verified |
+| Generator refuel | `refuel_generator` | `fuel_expense` / `inventory` and `fuel_expense` / `cash` | tank cap; yard stock first | source-verified |
+| Outage night fuel | `advancePowerNight` | `utilities` / `cash` (litres cost) | decrements `outageDaysRemaining`, once per night | source-verified |
+| Energy conversion | `convertFieldToEnergy` | `equipment`/`cash` and `losses`/`accounts_payable` | `energy-capital:<key>` and `decommissionBookingOnceKey` ledger keys | source-verified |
+| Energy settlement | `settleEnergyContracts` | `cash` / `other_income` per site | `energySettlementOnceKey(site, yearIndex)` + `lastSettledYearIndex` | source-verified |
+| Energy export | `settlePowerExport` | `cash` / `other_income` | `powerExportSettlementOnceKey(year, creditSequence)` | source-verified |
+| Digester build / revenue | `buildDigester` / `settleBiogasRevenue` | `equipment`/`cash`, `losses`/`AP`; `cash`/`other_income`; inventory entries | `digester-capital:`, `decommissionBookingOnceKey`, `biogasSettlementOnceKey` | source-verified |
+| Flood protection | `protect_flood_assets` | debit `repairs` / credit `cash` 25,000 | per call; `floodProtected` consumed once | source-verified |
+| Tile repair | `repair_tile` | `repairs` / `cash` (8% install) | requires `tileBlowout===true` | source-verified |
 
-**PASS.** Repairs, maintenance, energy/liability entries and NAV reconcile once and survive replay/year rollover (source-verified), with the Low replay hazard recorded as F-14-14 and no 730-day run executed.
+## NAV
+
+`computeNav` (`scoring.ts`) includes:
+- `infrastructureAssetNavCents` inside `structures` (linked assets excluded to avoid double count);
+- `automationAssets` residual;
+- `sensors` residual (`sensorCapitalCents`);
+- `power` export receivable via `powerExportQuoteCents().creditCents`;
+- `structured` energy/digester structures and `accounts_payable` decommission liabilities.
+
+`forcedLiquidationNav` includes the same buckets (see `scoring.ts` liquidation breakdown) so holding and liquidation bases agree.
+
+## Replay / retry
+
+- The dispatcher computes an idempotency key from tool name, arguments, phase and round; a repeated call with the same `callId` returns the cached result (`runner/dispatcher.ts#invokeTool`).
+- Ledger once keys protect maintenance, energy, export, decommission and digester postings against re-entry.
+- `applyInfrastructureConstruction` is bound to `lastConstructWorkOrderId` and `constructYearIndex`.
+- Year rollover: year-indexed stamps re-arm; annual maintenance re-charges; energy settlement re-opens.
+- No repair double-charge found: after a repair the asset is at 100 and not failed, so the tool returns `PRECONDITION_FAILED` / `NO_REPAIR_NEEDED`.
+
+## Gaps
+
+- F7: digester settlement is tool-only and not auto-settled at year-end (no durable auto path).
+- F3: runoff stamps are not cleared, so "durable" history has no disposal cost.
+- F4: disposal leaves field derate stale, so a disposal + recompute path is not exact until another asset mutation.
+
+## Evidence
+
+Source-verified. No runtime probe; no replay/730-day run executed.

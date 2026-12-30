@@ -1,0 +1,548 @@
+{
+  "seed": "1",
+  "orientation": {
+    "getObservationCode": "OK",
+    "topLevelObservationKeys": [
+      "activity",
+      "advisoryProjection",
+      "alerts",
+      "allowExternalLabor",
+      "capabilities",
+      "capacity",
+      "cashCents",
+      "cashFlow",
+      "catalogues",
+      "climate",
+      "contractor",
+      "crewHint",
+      "crewHired",
+      "date",
+      "day",
+      "deadlines",
+      "diversified",
+      "domains",
+      "evidenceStatusSummary",
+      "externalities",
+      "fieldCount",
+      "fields",
+      "finance",
+      "foremanAllowlist",
+      "foremanBlockedOperations",
+      "herds",
+      "infrastructure",
+      "labourComplianceView",
+      "labourReserveView",
+      "marketReport",
+      "navBasis",
+      "noticeCount",
+      "notices",
+      "opportunities",
+      "owner",
+      "pendingInputs",
+      "perennialPayback",
+      "phase",
+      "phaseLocks",
+      "poultryNextActions",
+      "readiness",
+      "regulatorStanding",
+      "reputation",
+      "rounds",
+      "rumours",
+      "sales",
+      "settlementBasis",
+      "speciesChoreView",
+      "stateHash",
+      "storage",
+      "systems",
+      "taskKindMinSkill",
+      "tax",
+      "tick",
+      "v6",
+      "weather",
+      "welfareCertification",
+      "wildlife",
+      "workOrderCount",
+      "workOrderIds",
+      "workOrders",
+      "yearIndex"
+    ],
+    "toolNamesMatchingCursorSurface": [],
+    "watermarksAtCreate": {
+      "postingCount": 1,
+      "eventCount": 0
+    },
+    "watermarkFieldsInObservation": false
+  },
+  "commitSeries": [
+    {
+      "step": 0,
+      "tool": "end_phase",
+      "code": "OK",
+      "clock": {
+        "day": 1,
+        "phase": "afternoon",
+        "ticks": 1
+      },
+      "statePostings": 2,
+      "stateEvents": 0,
+      "watermark": {
+        "postingCount": 2,
+        "eventCount": 0
+      },
+      "snapshotRows": 2,
+      "dayLogRows": 1,
+      "ledgerRows": 2,
+      "eventRows": 0
+    },
+    {
+      "step": 1,
+      "tool": "end_phase",
+      "code": "OK",
+      "clock": {
+        "day": 1,
+        "phase": "evening",
+        "ticks": 2
+      },
+      "statePostings": 3,
+      "stateEvents": 0,
+      "watermark": {
+        "postingCount": 3,
+        "eventCount": 0
+      },
+      "snapshotRows": 3,
+      "dayLogRows": 2,
+      "ledgerRows": 3,
+      "eventRows": 0
+    },
+    {
+      "step": 2,
+      "tool": "end_phase",
+      "code": "OK",
+      "clock": {
+        "day": 2,
+        "phase": "morning",
+        "ticks": 4
+      },
+      "statePostings": 19,
+      "stateEvents": 0,
+      "watermark": {
+        "postingCount": 19,
+        "eventCount": 0
+      },
+      "snapshotRows": 5,
+      "dayLogRows": 4,
+      "ledgerRows": 19,
+      "eventRows": 0
+    },
+    {
+      "step": 3,
+      "tool": "end_day",
+      "code": "OK",
+      "clock": {
+        "day": 2,
+        "phase": "morning",
+        "ticks": 4
+      },
+      "statePostings": 19,
+      "stateEvents": 0,
+      "watermark": {
+        "postingCount": 19,
+        "eventCount": 0
+      },
+      "snapshotRows": 5,
+      "dayLogRows": 5,
+      "ledgerRows": 19,
+      "eventRows": 0
+    },
+    {
+      "step": 4,
+      "tool": "end_phase",
+      "code": "OK",
+      "clock": {
+        "day": 2,
+        "phase": "afternoon",
+        "ticks": 5
+      },
+      "statePostings": 20,
+      "stateEvents": 0,
+      "watermark": {
+        "postingCount": 20,
+        "eventCount": 0
+      },
+      "snapshotRows": 6,
+      "dayLogRows": 6,
+      "ledgerRows": 20,
+      "eventRows": 0
+    },
+    {
+      "step": 5,
+      "tool": "end_phase",
+      "code": "OK",
+      "clock": {
+        "day": 2,
+        "phase": "evening",
+        "ticks": 6
+      },
+      "statePostings": 21,
+      "stateEvents": 0,
+      "watermark": {
+        "postingCount": 21,
+        "eventCount": 0
+      },
+      "snapshotRows": 7,
+      "dayLogRows": 7,
+      "ledgerRows": 21,
+      "eventRows": 0
+    },
+    {
+      "step": 6,
+      "tool": "end_phase",
+      "code": "OK",
+      "clock": {
+        "day": 3,
+        "phase": "morning",
+        "ticks": 8
+      },
+      "statePostings": 26,
+      "stateEvents": 0,
+      "watermark": {
+        "postingCount": 26,
+        "eventCount": 0
+      },
+      "snapshotRows": 9,
+      "dayLogRows": 9,
+      "ledgerRows": 26,
+      "eventRows": 0
+    },
+    {
+      "step": 7,
+      "tool": "end_day",
+      "code": "OK",
+      "clock": {
+        "day": 3,
+        "phase": "morning",
+        "ticks": 8
+      },
+      "statePostings": 26,
+      "stateEvents": 0,
+      "watermark": {
+        "postingCount": 26,
+        "eventCount": 0
+      },
+      "snapshotRows": 9,
+      "dayLogRows": 10,
+      "ledgerRows": 26,
+      "eventRows": 0
+    },
+    {
+      "step": 8,
+      "tool": "end_phase",
+      "code": "OK",
+      "clock": {
+        "day": 3,
+        "phase": "afternoon",
+        "ticks": 9
+      },
+      "statePostings": 27,
+      "stateEvents": 0,
+      "watermark": {
+        "postingCount": 27,
+        "eventCount": 0
+      },
+      "snapshotRows": 10,
+      "dayLogRows": 11,
+      "ledgerRows": 27,
+      "eventRows": 0
+    },
+    {
+      "step": 9,
+      "tool": "end_phase",
+      "code": "OK",
+      "clock": {
+        "day": 3,
+        "phase": "evening",
+        "ticks": 10
+      },
+      "statePostings": 28,
+      "stateEvents": 0,
+      "watermark": {
+        "postingCount": 28,
+        "eventCount": 0
+      },
+      "snapshotRows": 11,
+      "dayLogRows": 12,
+      "ledgerRows": 28,
+      "eventRows": 0
+    },
+    {
+      "step": 10,
+      "tool": "end_phase",
+      "code": "OK",
+      "clock": {
+        "day": 4,
+        "phase": "morning",
+        "ticks": 12
+      },
+      "statePostings": 33,
+      "stateEvents": 0,
+      "watermark": {
+        "postingCount": 33,
+        "eventCount": 0
+      },
+      "snapshotRows": 13,
+      "dayLogRows": 14,
+      "ledgerRows": 33,
+      "eventRows": 0
+    },
+    {
+      "step": 11,
+      "tool": "end_day",
+      "code": "OK",
+      "clock": {
+        "day": 4,
+        "phase": "morning",
+        "ticks": 12
+      },
+      "statePostings": 33,
+      "stateEvents": 0,
+      "watermark": {
+        "postingCount": 33,
+        "eventCount": 0
+      },
+      "snapshotRows": 13,
+      "dayLogRows": 15,
+      "ledgerRows": 33,
+      "eventRows": 0
+    },
+    {
+      "step": 12,
+      "tool": "end_phase",
+      "code": "OK",
+      "clock": {
+        "day": 4,
+        "phase": "afternoon",
+        "ticks": 13
+      },
+      "statePostings": 34,
+      "stateEvents": 0,
+      "watermark": {
+        "postingCount": 34,
+        "eventCount": 0
+      },
+      "snapshotRows": 14,
+      "dayLogRows": 16,
+      "ledgerRows": 34,
+      "eventRows": 0
+    },
+    {
+      "step": 13,
+      "tool": "end_phase",
+      "code": "OK",
+      "clock": {
+        "day": 4,
+        "phase": "evening",
+        "ticks": 14
+      },
+      "statePostings": 35,
+      "stateEvents": 0,
+      "watermark": {
+        "postingCount": 35,
+        "eventCount": 0
+      },
+      "snapshotRows": 15,
+      "dayLogRows": 17,
+      "ledgerRows": 35,
+      "eventRows": 0
+    },
+    {
+      "step": 14,
+      "tool": "end_phase",
+      "code": "OK",
+      "clock": {
+        "day": 5,
+        "phase": "morning",
+        "ticks": 16
+      },
+      "statePostings": 40,
+      "stateEvents": 0,
+      "watermark": {
+        "postingCount": 40,
+        "eventCount": 0
+      },
+      "snapshotRows": 17,
+      "dayLogRows": 19,
+      "ledgerRows": 40,
+      "eventRows": 0
+    },
+    {
+      "step": 15,
+      "tool": "end_day",
+      "code": "OK",
+      "clock": {
+        "day": 5,
+        "phase": "morning",
+        "ticks": 16
+      },
+      "statePostings": 40,
+      "stateEvents": 0,
+      "watermark": {
+        "postingCount": 40,
+        "eventCount": 0
+      },
+      "snapshotRows": 17,
+      "dayLogRows": 20,
+      "ledgerRows": 40,
+      "eventRows": 0
+    }
+  ],
+  "watermarkMatchesState": {
+    "postingWatermark": 40,
+    "statePostingCount": 40,
+    "eventWatermark": 0,
+    "stateEventCount": 0,
+    "ledgerRows": 40,
+    "eventRows": 0
+  },
+  "replayProbe": {
+    "snapshotCount": 17,
+    "duplicateTicks": 0,
+    "cumulativePostingIds": 380,
+    "uniquePostingIds": 40,
+    "duplicatePostingIdsAcrossFrames": 340,
+    "diffAddedPostingIds": 39,
+    "diffRepeatedAddedIds": 0,
+    "page1Indices": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "page2Indices": [
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "seekTickAfterStep": 1
+  },
+  "commitRetryProbe": {
+    "snapshotBefore": 17,
+    "snapshotAfter": 17,
+    "dayLogBefore": 20,
+    "dayLogAfter": 21,
+    "watermarkBefore": {
+      "postingCount": 40,
+      "eventCount": 0
+    },
+    "watermarkAfter": {
+      "postingCount": 40,
+      "eventCount": 0
+    }
+  },
+  "rollbackProbe": {
+    "checkpoint": {
+      "dayLogId": 21,
+      "snapshotId": 17,
+      "transcriptId": 16,
+      "dayLogAvailable": true,
+      "snapshotAvailable": true,
+      "transcriptAvailable": true
+    },
+    "snapshotAtCheckpoint": 17,
+    "snapshotAfterTruncate": 17,
+    "watermarkAfterAdvance": {
+      "postingCount": 47,
+      "eventCount": 0
+    },
+    "watermarkAfterTruncate": {
+      "postingCount": 0,
+      "eventCount": 0
+    },
+    "ledgerRowsAtCheckpoint": 40,
+    "ledgerRowsAfterAdvance": 47,
+    "ledgerRowsAfterTruncate": 47,
+    "ledgerRowsAfterRescan": 47,
+    "ledgerRowsInStateAfterRescan": 40,
+    "eventRowsAtCheckpoint": 0,
+    "eventRowsAfterAdvance": 0,
+    "eventRowsAfterTruncate": 0,
+    "eventRowsAfterRescan": 0,
+    "eventRowsInStateAfterRescan": 0,
+    "watermarkAfterRescan": {
+      "postingCount": 40,
+      "eventCount": 0
+    },
+    "orphanLedgerRowCount": 7,
+    "orphanLedgerIds": [
+      "POST-000041",
+      "POST-000042",
+      "POST-000043",
+      "POST-000044",
+      "POST-000045"
+    ]
+  },
+  "nightlySnapshotProbe": [
+    {
+      "tool": "end_phase",
+      "clock": {
+        "day": 1,
+        "phase": "afternoon",
+        "ticks": 1
+      },
+      "statePostings": 2,
+      "watermark": {
+        "postingCount": 2,
+        "eventCount": 0
+      },
+      "snapshotRows": 2,
+      "ledgerRows": 2
+    },
+    {
+      "tool": "end_phase",
+      "clock": {
+        "day": 1,
+        "phase": "evening",
+        "ticks": 2
+      },
+      "statePostings": 3,
+      "watermark": {
+        "postingCount": 2,
+        "eventCount": 0
+      },
+      "snapshotRows": 2,
+      "ledgerRows": 2
+    },
+    {
+      "tool": "end_phase",
+      "clock": {
+        "day": 2,
+        "phase": "morning",
+        "ticks": 4
+      },
+      "statePostings": 19,
+      "watermark": {
+        "postingCount": 19,
+        "eventCount": 0
+      },
+      "snapshotRows": 3,
+      "ledgerRows": 19
+    },
+    {
+      "tool": "end_day",
+      "clock": {
+        "day": 2,
+        "phase": "morning",
+        "ticks": 4
+      },
+      "statePostings": 19,
+      "watermark": {
+        "postingCount": 19,
+        "eventCount": 0
+      },
+      "snapshotRows": 3,
+      "ledgerRows": 19
+    }
+  ]
+}

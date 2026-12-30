@@ -10,8 +10,9 @@ import {
   armedEventIds,
   armSeededEvent,
   createEventSystem,
-  HEAT_DOME_TRIGGER_TEMP_C,
+  HEAT_DOME_REQUIRED_HOT_DAYS,
   heatDomeArmedForYear,
+  hotDayStreak,
   rollEvents,
   seededEventStartDay,
 } from '../../../src/farmbench/engine/events.ts';
@@ -31,7 +32,6 @@ import {
   walkChain,
 } from '../../../src/farmbench/engine/lifecycle-chains.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import { weatherForRunDay } from '../../../src/farmbench/engine/weather.ts';
 import {
   createSession,
   invokeTool,
@@ -402,8 +402,7 @@ describe('reachable dome and public event arming', () => {
     const system = createEventSystem(domeOnly);
     let hotDay = 0;
     for (let day = 1; day <= 365; day += 1) {
-      const tMaxC = weatherForRunDay({ seed: '3', yearIndex: 0, day }).tMaxC;
-      if (tMaxC >= HEAT_DOME_TRIGGER_TEMP_C) {
+      if (hotDayStreak('3', undefined, 0, day) >= HEAT_DOME_REQUIRED_HOT_DAYS) {
         hotDay = day;
         break;
       }

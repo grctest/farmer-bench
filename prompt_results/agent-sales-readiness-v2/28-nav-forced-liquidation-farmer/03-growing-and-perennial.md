@@ -1,76 +1,48 @@
-# Stage 3 — Growing and perennial value
+# 03 — Growing and perennial value: do the marks become sale value?
 
-**Question:** do `growingCropValueCents` and `perennialStandValueCents` enter a sale?
+## Contract (lat.md)
 
-**Status: PARTIAL.** Both marks are real, state-derived and enter NAV. Neither has a sale outlet:
-no tool sells a standing annual crop or a perennial stand, so their forced-liquidation haircut is a
-policy mark, not a realized value. Harvest proceeds can also be below the growing mark.
-
-## What the design says
-
-- `lat.md/crop-operations.md` (Valuation and moisture): `growingCropValueCents` values growing crops
-  and `perennialStandValueCents` values stands; the reported mark is unhaircut because the 0.85
-  growing haircut belongs to scoring.
-- `lat.md/scoring.md` (Single-authority valuation adjustments): `FORCED_LIQUIDATION_HAIRCUTS` is the
-  sole growing-crop haircut authority.
-- `lat.md/enterprise-economics.md` (Chains and sale paths): settlement prices a lot from engine
-  state; book value is a cost basis, never a price claim above the quote.
+`lat.md/scoring.md` says `growingCropValueCents` reports the unhaircut mark and
+`FORCED_LIQUIDATION_HAIRCUTS` is the sole growing-crop haircut authority.
+`lat.md/enterprise-economics.md` describes perennial blocks as structures.
 
 ## What the code does
 
-- `src/farmbench/engine/crop-valuation.ts#growingCropValueCents`: zero for failed or non-annual
-  stands; prices `biologicalYieldPerAcre × acres × max(0, referencePrice − harvestCost)` where
-  progress is `min(1, gdd/gddTarget)`; repeat-cut flower stands are scaled by remaining cuts.
-- `src/farmbench/engine/crop-valuation.ts#perennialStandValueCents`: `min(establishmentCost,
-  annualNetReturn × remainingLife × 0.5) × acres`.
-- Both are consumed by `src/farmbench/engine/scoring.ts#cropAssetValues` (via
-  `realism/zone-nav.ts#zoneCropValues` when zone stands exist, else the field stand) and by
-  `zone-observability.ts#zoneGrowingLines`. The values land in `RawNavSums.growing/perennial` and
-  then in the `growingCrops`/`perennialStands` NAV buckets.
-- The only harvest/sale paths are `crop-completion-harvest.ts#applyHarvestCompletion`,
-  `crop-zones.ts#harvestZone`, `markets.ts#sellSpotLot` and `market-sale-paths.ts#settledLotPriceCents`.
-  There is no “sell standing crop” or “sell stand” tool in the registry (I searched the tool
-  registry for standing-crop/stand sale verbs; `terminate` only clears a stand and banks cover-crop
-  residue credits).
+- `growingCropValueCents` (`src/farmbench/engine/crop-valuation.ts:47`) prices
+  `yieldPotentialPerAcre × cumulativeQuality × progress × (referencePrice −
+  harvestCost)` for annual stands, returns 0 for failed or non-annual stands,
+  and multiplies repeat-cut flowers by remaining cuts.
+- `perennialStandValueCents` (`src/farmbench/engine/crop-valuation.ts:76`)
+  prices `min(establishmentCost, annualNetReturn × remainingLife × 0.5)`.
+- Both are called only from `src/farmbench/engine/realism/zone-nav.ts:56,63`
+  via `cropAssetValues` and from `src/farmbench/engine/zone-observability.ts`.
+  `collectRawSums` feeds them into the `growing` and `perennial` buckets of
+  `computeNav`/`forcedLiquidationBreakdown` (`src/farmbench/engine/scoring.ts`
+  line 1606–1607 and 917).
+- Neither function is called by any sale path: `sell_spot`, `sell_direct`,
+  `sell_product`, `settle_elevator` etc. price inventory lots through
+  `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:645`),
+  which uses the engine market quote.
 
-## What works
+## Evidence class
 
-- The marks are deterministic, zone-aware and quality-scaled; a zone stand is valued on its own
-  acres and quality factor, and the zone path never double-counts the field stand
-  (`realism/zone-nav.ts#zoneCropValues` returns null when no zone stands exist).
-- The growing mark is conservative at maturity (it subtracts a 20% harvest cost), and the haircut is
-  owned by one table.
-- Harvest does convert a stand into a real inventory lot, and flower/perennial fruit lots have real
-  sale paths (`perennial-blocks.ts#harvestBlock`, `#sellPerennialFruitLot`).
+`runtime-probed` (seed 1, patched 40 ac field stand):
+- `growingCropValueCents(stand, 10 ac)` = 450,000c; NAV `growingCrops` =
+  1,800,000c holding and 1,530,000c forced (= 0.85 × 1,800,000).
+- `perennialStandValueCents(stand, 10 ac, year 0)` = 2,000,000c; NAV
+  `perennialStands` = 8,000,000c holding and 6,800,000c forced (= 0.85 ×
+  8,000,000).
+- A 100 bu corn inventory lot booked at 50,000c sold through `sell_spot` for
+  45,885c cash (quote 458.85c/bu), neither the book nor the 42,500c forced
+  mark.
 
-## What is broken or missing for an AI agent
+## Status
 
-1. **No realization path for the stand itself** (`F4`). At terminal, holding counts the full mark and
-   forced counts 85%. There is no buyer for either a growing crop or a perennial stand, so the 0.85
-   is an assumption. `removeBlock` is the only perennial capital exit, and it salvages the block's
-   *structure*, not the stand's NAV.
-2. **Harvest proceeds can be below the growing mark.** The growing mark uses catalog reference price
-   minus 20% harvest cost; the eventual sale uses the market grade quote after seasonal discount,
-   buyer terms, moisture/drying and dockage (`settledLotPriceCents`). The forced 0.85 is not tied to
-   either.
-3. **The flower/perennial fruit path is the exception that proves the rule.** `harvestBlock` mints a
-   fruit lot at book value and `sellPerennialFruitLot` settles it 1:1 at book, which is a real
-   realization path — but it applies only to bearing blocks, not to `perennialStandValueCents`.
-4. **Zone quality factor is applied to marks but not to the forced table.** `zoneCropValues`
-   multiplies by `gridQuality.qDayByZone`; the forced haircut is a flat 0.85 on the result, so a
-   poor-quality zone gets the same liquidation discount as a sound one.
-
-## How to fix
-
-- Either add a liquidation outlet (a neighbour/landlord transfer, or a salvage sale that pays a
-  published fraction) or mark these buckets `no_outlet` and set their forced factor to 0 with an
-  explicit policy note.
-- Align the growing mark with the expected harvest-and-sale net (same grade, moisture and standing
-  stages the sale path uses), or label it a production estimate rather than a liquidation value.
-- If zone quality already prices the mark, do not re-apply a flat liquidation factor without
-  evidence.
-
-## Evidence
-
-- source-verified: `crop-valuation.ts#growingCropValueCents`, `#perennialStandValueCents`, `realism/zone-nav.ts#zoneCropValues`, `scoring.ts#cropAssetValues`, `#FORCED_LIQUIDATION_HAIRCUTS`, `perennial-blocks.ts#harvestBlock`, `#sellPerennialFruitLot`, `#removeBlock`, `market-sale-paths.ts#settledLotPriceCents`.
-- runtime-probed (seed 1): growingCrops and perennialStands are 0 in the canonical opening (no stands), so the probe cannot price them; the finding rests on the source chain.
+- Evidence class: `source-verified` + `runtime-probed`
+- Growing/perennial marks really enter NAV, and the forced basis really applies
+  the 0.85 haircut to them. They do **not** become the sale price: the sale
+  price is the engine market quote, independent of the stand mark.
+- **Finding (HIGH, see F1/F2):** a standing-crop or perennial mark is a
+  theoretical liquidation basis, not a realizable sale value; the only way to
+  turn it into cash is to harvest it into an inventory lot and sell at the
+  market quote, which can be above or below the mark.

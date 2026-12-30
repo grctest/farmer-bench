@@ -1,60 +1,56 @@
-# Stage 3 — Identity gates
+# Identity gates — do `specialtyIdentityGates` and `cleanoutComplete` block a non-conforming lot?
 
-Question: do `specialtyIdentityGates` and `cleanoutComplete` block a non-conforming lot?
+## Answer
 
-## What works
+**Yes — the gates are live on the settlement path and reject non-conforming lots with `IDENTITY_GATES_FAILED` and zero settlement.**
 
-- **source-verified** The gate is a pure AND over persisted evidence:
-  `specialty-contracts.ts#specialtyIdentityGates` (`:1190-1263`) checks approved seed SKU
-  (via `seedSkuGateMet`), isolation distance, cleanout hours, off-type sample, refuge and
-  stewardship audit. `specialtyIdentityFailures` (`:1265-1271`) names the failed gates.
-- **source-verified** Cleanout is fail-closed: `cleanoutEvidenceStatus` returns
-  `no_evidence` for `hoursLogged <= 0` even when the required hours are zero
-  (`specialty-contracts.ts:265-277`), and `cleanoutComplete` is `met` only
-  (`:280-285`). An unevidenced 0/0 log cannot pass.
-- **source-verified** The settle handler recomputes identity from state and refuses with
-  `IDENTITY_GATES_FAILED` before any cash moves when a persisted programme identity exists and
-  a gate fails: `markets-specialty.ts#settle_specialty_contract` (`:1142-1227`), with
-  `enablingTool: 'sample_lot'` and `settlementCents: 0`.
-- **source-verified** The Night limit-order path applies the same gate to persisted lot
-  identity, refusing unknown programmes and non-conforming lots:
-  `engine/market-system.ts#limitOrderFillHandling` (`:1583-1610`).
-- **source-verified** A corn_early hybrid cannot pass `ip_corn` on the seed-SKU alias alone;
-  it needs an in-tolerance off-type sample (`specialty-contracts.ts:1206-1217`).
-- **runtime-probed** `--seed 1`: after `sample_lot {lotId:"L-002", programmeId:"ip_corn"}` the
-  gate returned
-  `{"approvedSku":false,"isolation":false,"cleanout":false,"cleanoutEvidence":"no_evidence","offType":false,"refuge":true,"audit":true,"allMet":false}`
-  with `failed: ["approvedSku","isolation","cleanout","offType"]`; a following
-  `settle_specialty_contract {lotId:"L-002", quantity:100}` returned `IDENTITY_GATES_FAILED`
-  with `settlementCents: 0`.
+- `specialtyIdentityGates` (`src/farmbench/engine/specialty-contracts.ts:1208`) is called by `sample_lot` (`markets-specialty.ts:682`) and by `settle_specialty_contract` (`markets-specialty.ts:1252`).
+- `cleanoutComplete` (`specialty-contracts.ts`) is called inside `specialtyIdentityGates` through `cleanoutComplete(record.cleanoutHoursLogged, record.cleanoutHoursRequired)`; its evidence is derived by `deriveIdentityRecord` from actually-cleaned hygiene machines and bin-prep records, not from caller text.
 
-## What is broken or missing for an agent
+## How each gate is derived (state-based)
 
-- **source-verified (High)** The gates read the *live seed lot*, but planting consumes it.
-  `markets-specialty.ts#deriveIdentityRecord` (`:254-360`) resolves `approvedSkuId`,
-  `offTypePct`, refuge and the audit flag only from `chain.seedLot`, and
-  `seedChainForLot` (`:212-252`) searches `state.inventory` for the seed lot. When a plant
-  order consumes the whole seed lot, `engine/input-market.ts#consumeSeedInventoryForPlantOrder`
-  drops it (`.filter((lot) => lot.quantity > 1e-9)`, `:1527`). After that, a conforming lot
-  has no approved SKU, no purity-derived off-type, no refuge and a passing audit by default,
-  so `IDENTITY_GATES_FAILED` is unavoidable even when `sample_lot` persisted those fields.
-  The persisted `lot.specialtyIdentity` values are not read back (only `variety` and
-  `isolationDistanceM` are, `:295-308`).
-- **source-verified** `cornEarlyBlocked` is only enforced when the off-type sample is absent
-  or out of tolerance (`:1206-1211`), so a `corn_early` lot with 0.99 purity passes `ip_corn`.
-  `lat.md/marketing-channels.md` states early-corn varieties fail the corn identity gate.
-- **source-verified** The audit gate passes by default when the seed lot is absent
-  (`stewardshipAuditPassed: !audit.blocked`, `:298-301`, `:355`), so the saved-trait check is
-  defensive only while the seed lot is in inventory.
+| Gate | Derived from | Live source |
+|---|---|---|
+| `approvedSku` | seed chain's seed lot product/approved SKU (and `seedSkuGateMet`) | `deriveIdentityRecord` → `seedChainForLot` |
+| `isolation` | field/lot `specialtyIdentity.isolationDistanceM` vs `IP_ISOLATION_REQUIRED_M` (50 m) — **but see F-03, this value comes from `record_isolation` caller input** | `deriveIdentityRecord` |
+| `cleanout` | `hygiene.machines` last cleanout in the current year + `structures.lastBinPrepYearIndex` | `deriveIdentityRecord` → `cleanoutHoursRequired` / `cleanoutHoursLoggedFromRecords` → `cleanoutComplete` |
+| `offType` | `offTypePctFromSeedPurity(seedLot.purity)` ≤ `OFF_TYPE_TOLERANCE_PCT` (0.02) | `deriveIdentityRecord` |
+| `refuge` | programme requires `refuge_record` or refuge acres present → `refugeComplianceMet` | `specialtyIdentityGates` |
+| `audit` | `stewardshipAuditPassed` (saved trait seed blocks) | `deriveIdentityRecord` → `stewardshipAudit` |
 
-## Fix
+## Probe (seed 1)
 
-1. Make `deriveIdentityRecord` fall back to persisted `lot.specialtyIdentity` /
-   `field.specialtyIdentity` for `approvedSkuId`, `offTypePct`, `refugeAcres/Total`,
-   `stewardshipAuditPassed` and the sample id, and persist an immutable seed-identity snapshot
-   on the plant order (`WorkOrderEffectData`) so consumption cannot erase it.
-2. Decide the corn_early rule: if it is ineligible for `ip_corn`, drop the off-type escape
-   (`specialty-contracts.ts:1206-1211`); otherwise correct `lat.md/marketing-channels.md`.
-3. Keep the audit gate fail-closed when there is no seed-chain evidence (`:1250-1252`).
+- Bad lot: seed `seed-soybean`, no machine cleanout.
+  - `sample_lot` → `approvedSku: false`, `cleanout: false` (`cleanoutEvidence: "no_evidence"`), `allMet: false`, `failed: ["approvedSku","cleanout"]`.
+  - `settle_specialty_contract` → `IDENTITY_GATES_FAILED`, `failed: ["approvedSku","cleanout"]`, `settlementCents: 0`, `enablingTool: "sample_lot"`.
+- Good lot: seed `seed-corn`, machine cleaned this year, 50 m isolation, purity 0.99 → all gates true; settlement OK.
+- 100 bu at 460c + 50c premium × 100 = 51,000c cash.
 
-Evidence: **source-verified** + **runtime-probed** (stage 7).
+## Findings
+
+### G-1 (High) — Gate failure names the wrong enabling tool
+
+`IDENTITY_GATES_FAILED` returns `enablingTool: "sample_lot"` unconditionally (`markets-specialty.ts:1318-1327`). `sample_lot` only re-derives and persists the same state-derived gates; it cannot repair an approved-SKU, cleanout, isolation or audit failure. An agent that follows the hint loops.
+
+- Real remediation: `order_input` (approved seed), `manage_sprayer clean` / `manage_storage prep_bin` (cleanout), `record_isolation` (isolation), or re-plant (off-type/audit).
+- Fix: return a per-gate `enablingTool` map (e.g. `{ approvedSku: 'order_input', cleanout: 'manage_sprayer clean', isolation: 'record_isolation' }`) or at minimum omit the false hint.
+
+### G-2 (High) — `cleanoutComplete` is live, but only if a machine is actually registered/cleaned and a bin is prepped
+
+The gate is genuine but silent about how to satisfy it when no hygiene seam or machine record exists: `hygieneFor` returns `undefined`, `cleanedEquipmentCount = 0`, and the gate reports `cleanoutEvidence: "no_evidence"` with no enabling tool. This matches "fail closed" but makes the loop hard to discover.
+
+- Fix: when `cleanout` fails and `hygiene` has no matching machines or the structure has no prep stamp, name `manage_sprayer register` / `manage_sprayer clean` / `manage_storage prep_bin` in the failure payload.
+
+### G-3 (Medium) — Isolation gate is caller-assertable via `record_isolation`
+
+`record_isolation` (`markets-specialty.ts:737`) writes the caller's `distanceM` straight into `field.specialtyIdentity.isolationDistanceM` / `lot.specialtyIdentity.isolationDistanceM` with no check that the field exists, that the neighbour is real, or that any measurement occurred. A caller can submit `distanceM: 999` and satisfy a 50 m gate.
+
+- Probe: `record_isolation { fieldId: 'F-001', distanceM: 999 }` → `OK`, persists `isolationDistanceM: 999`, `isolationMet: true`.
+- Probe: `record_isolation { fieldId: 'F-NOPE', distanceM: 999 }` → still `OK`, `isolationMet: true` (state unchanged).
+- Fix: derive isolation from field geometry/neighbour state (or a measured survey record) and reject unknown field/lot ids; at minimum echo that the value is an operator attestation and not evidence.
+
+### G-4 (Medium) — `allowedCropIds` is only checked on the flower branch
+
+`settle_specialty_contract` calls `specialtyProgrammeAcceptsCrop` only inside `if (isFloristProgramme(programmeId) || isFlowerLot(lot))` (`markets-specialty.ts:1188-1215`). Programmes with non-flower `allowedCropIds` (e.g. `food_grade_dry_bean: ['dry_bean']`, `fresh_pumpkin: ['pumpkin']`) never enforce their crop scope.
+
+- Fix: hoist the crop-scope check out of the flower condition and run it for every programmeId.

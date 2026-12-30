@@ -1,35 +1,100 @@
-# Verification - worker illness and reassignment
+# Verification
 
-## What was verified
+Re-verified on 2026-12-28 against the current `src/` and `lat.md/` tree. Fixed-seed probes were run; no live model provider and no full season.
 
-| Claim | Evidence class | How |
-| --- | --- | --- |
-| Seed-1 onset is deterministic (`W-B` day 169, duration 2) | runtime-probed | recomputed the `labor` stream draw with `uniform(seed,'labor',day,rngPhaseCoordinate(0,'night','worker-illness','W-B'),0)` and ran the real Night labor pass at day 169 |
-| Ill hand excluded from assignment | runtime-probed | `assign_task` -> `OPERATOR_EXHAUSTED`, `reason: 'worker is ill'`; `workerAvailable` source |
-| Readiness observation publishes illness | runtime-probed | `get_observation().readiness.crew` row contained `illness: {daysRemaining: 2}` |
-| Recovery clears after `daysRemaining` nights | runtime-probed | two Night passes -> record gone |
-| Unemployed ill hand never recovers | runtime-probed | four Night passes left `daysRemaining: 2` |
-| Already-bound ill hand gets `OK` from delegate | runtime-probed | dispatcher call on a bound order |
-| Paused order cannot be delegated | runtime-probed | `WORK_ORDER_NOT_QUEUED` |
-| Notice / alert / type / invariant gaps | source-verified | symbols cited in findings-and-fixes.md |
+## Inputs read
 
-## What was not verified
+- `lat.md/community-welfare.md`
+- `lat.md/scheduler.md`
+- `lat.md/machinery-labor.md`
+- `lat.md/invariants.md`
+- `lat.md/tool-plumbing.md`
+- `prompts/testing_prompts/04-worker-illness-reassignment-farmer.md`
+- `lat.md/tests/unit-engine.md#worker illness and reassignment`
 
-- A full end-to-end successful reassignment of a **queued** order from an ill hand to a
-  healthy qualified hand. The probe hands lacked the `machine_operator` specialty, so
-  the rebind is source-verified (`delegateWorkOrder` writes `operatorId` on the same
-  order) rather than runtime-probed.
-- A complete 365-day provider loop. The seeded onset night was reached by running the
-  labor subsystem directly; the environment was shared and heavily loaded, and the brief
-  prefers targeted probes.
-- The invariant hub across illness and recovery ticks (read, not executed).
-- `bun test` for the stale-import finding (forbidden).
+## Source symbol anchors
 
-## Probe commands (in-process, no test runner, no provider)
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/engine/labor.ts#workerAvailable` | yes | yes (line 518) | yes | 40 |
+| `src/farmbench/engine/labor-system.ts#rollWorkerIllness` | yes | yes (line 345) | no (private) | 2 |
+| `src/farmbench/engine/labor-system.ts#dailyLaborCycle` | yes | yes (line 165) | yes | 2 |
+| `src/farmbench/engine/delegation.ts#delegateWorkOrder` | yes | yes (line 845) | yes | 3 |
+| `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` | yes | yes (line 275) | yes | 28 |
+| `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` | yes | yes (line 350) | yes | 25 |
+| `src/farmbench/engine/scheduler/work-orders.ts#resumeWorkOrder` | yes | yes (line 873) | yes | 14 |
+| `src/farmbench/engine/state/invariants-foundation.ts#assertLabourWorkers` | yes | yes (line 406) | yes | 2 |
+| `src/farmbench/engine/labor.ts#settleWorkerPay` | yes | yes (line 402) | yes | 5 |
+| `src/farmbench/engine/labor.ts#updateWorkerDay` | yes | yes (line 178) | yes | 18 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes (line 5509) | yes | 16 |
+| `src/farmbench/engine/clock.ts#clockAtTick` | yes | yes (line 86) | yes | 68 |
 
-```sh
-bun /tmp/opencode/rerun/p04-illness-subsystem.ts   # onset + recovery + unemployed persistence
-bun /tmp/opencode/rerun/p04-min.ts                  # dispatcher reassignment gates
+`rollWorkerIllness` is a module-private function; `lat.md/community-welfare.md` names it as a symbol link even though it is not exported. The behavior is reachable through `createLaborSystem`.
+
+## lat.md references
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/community-welfare.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/machinery-labor.md` | yes |
+| `lat.md/invariants.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+
+## Fixed-seed probe results
+
+Command: `bun /tmp/probe_final.ts` (seed `271`, `standard` config, catalog loaded, no provider).
+
+```text
+--- onset ---
+illness {"daysRemaining":2} deterministic true
+notice [ "NOTICE-ILLNESS-W-F1-0-1" ]
+available false qualified false
+payAccrued 0 wagesPayable 0 lastSettled 0
+observation illness {"daysRemaining":2}
+invariants onset OK
+--- reassignment ---
+ill delegate OPERATOR_EXHAUSTED order {"id":"WO-ILL","op":null,"status":"queued"} unchanged true
+healthy delegate OK order {"id":"WO-ILL","op":"W-H","status":"queued"}
+delegated notice NOTICE-DELEGATED-WO-WO-ILL
+invariants reassignment OK
+resume ill OPERATOR_EXHAUSTED order operator null
+--- recovery ---
+daysSeen [ 2, 1 ] illness after null available true qualified true
+invariants recovery OK
 ```
 
-Scratch files live under `/tmp/opencode/rerun/` and are not part of the deliverable.
+Negative/scope controls:
+
+```text
+seed 271                   illness {"daysRemaining":2} notices 1
+seed 1                     illness null notices 0
+seed 2                     illness null notices 0
+seed 42                    illness null notices 0
+seed worker-illness        illness null notices 0
+morning seed 271           illness null
+illness daysRemaining=5    throws "labour worker W-F1 is invalid"
+```
+
+Scheduler reassignment probe (`bun /tmp/probe_sched.ts`):
+
+```text
+illness {"daysRemaining":2}
+after scheduler operator W-owner status active
+reassigned notices [ "WO-ILL: delegated operator W-F1 unavailable, assigned W-owner" ]
+orders count 1
+```
+
+## Existing test runs
+
+- `bun test tests/unit/entity-readiness/workers-field-worker.test.ts` — 22 pass, 0 fail (includes the three illness tests from `lat.md/tests/unit-engine.md#worker illness and reassignment`).
+- `bun test tests/unit/entity-readiness/workers-foreman.test.ts -t "ill workers can be replaced on queued work"` — 1 fail at setup (`CATALOG_REQUIRED` from `hire_worker` because the test helper omits `catalog`); see F3 in [findings-and-fixes.md](findings-and-fixes.md).
+
+## Summary
+
+- Anchors checked: 12
+- Missing anchors: 0
+- Unexported anchors: 1 (`rollWorkerIllness`, expected/private)
+- lat.md references unresolved: 0
+- Runtime probes documented: 4 (`probe_final`, `probe2`, `probe_sched`, `probe4`); no provider/season run
+

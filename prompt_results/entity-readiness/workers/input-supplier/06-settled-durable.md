@@ -1,39 +1,36 @@
-# Stage 6 — Settled and durable
+# Stage 6 — Observation and alerts
 
-**Gate.** Cash, receivables, inventory and NAV post once; invariants and snapshots survive the next tick, phase and year boundary; scoring includes the relevant assets and liabilities.
+## Scope
 
-**Stage result: Pass** for cash/inventory/NAV and persistence. Standing state is durable and bounds-checked; NEW-01 corrupts its *meaning* over repeated cycles but does not unbalance the ledger.
+Verify the relevant status tool and `buildObservation` disclose `input_supplier`'s
+standing band, distance/bearing where relevant and the next enabling tool; a hidden
+standing change is agent friction.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Balanced placement posting | `input-market.ts:921-933`: debit `prepaid_expenses`, credit `cash`, both `costCents` | source-verified |
-| Balanced delivery posting | `input-market.ts:1078-1094`: debit `inventory`, credit `prepaid_expenses`, both `amountCents` | source-verified |
-| Balanced cancel posting | `input-market.ts:424-453`: debit `cash` (refund) and optionally `marketing` (fee), credit `prepaid_expenses` total amount | source-verified |
-| Standing persisted in state | `reputation.ts#adjustReputation:240-248` returns new state with `counterparties[key]` | source-verified |
-| Bounds invariant | `state/invariants-community.ts#assertReputation:200-232` (integer 0..100, non-negative counters, valid stamps) | source-verified |
-| Snapshot/reload round-trip | `state/invariants-standing-reload.ts#assertStandingReloadRoundTrip:22-97`, called `invariants.ts:195` | source-verified |
-| Per-tick invariant gate | `tick.ts#runTick:105-118` asserts summary invariants and `assertStateInvariants` every tick | source-verified |
-| Once-key persistence | `inputSupplierSettlementKey` / cancel marker stored in `programsState.applications`; uniqueness checked by `invariants-extra.ts#assertProgramsState:1969-1988` | source-verified |
-| NAV includes cash/inventory, not supplier score | `scoring.ts#computeNav:1032`, `#scoreFarmRun:1291`; landlord standing bucket at `scoring.ts:655-660`; no input-supplier bucket | source-verified |
-| Year boundary | No year reset of `state.reputation` found; opening seed only at `scenario.ts:811-815`; per-day `lastUpdate*` stamps bounded | source-verified |
-| Standing corruption risk | NEW-01 (`placeInputOrder:977-986` vs `cancelInputOrder:454-475`) | source-verified → High finding |
+| Disclosure | Location | Contents | Evidence |
+|---|---|---|---|
+| Generic reputation slice | `src/farmbench/engine/observe.ts:5582` `buildObservation` → `observe-views.ts:8099` | every counterparty: `counterpartyId`, `score`, `band`, defaults, violations, lastReason, lastUpdate day/year | `source-verified` |
+| Supplier standing query | `get_reputation` (`community.ts:428`) with `counterpartyId: 'input_supplier'` (seeded) or `'input_supplier:<id>'` | stored record + `band` | `source-verified` |
+| Quote standing | `get_input_market` quote (`market-input-quote.ts:192`) | `supplierStandingPriceMultiplier` only — **no score, no band, no next enabling tool** | `source-verified` |
+| Order receipt | `order_input` data (`input-market.ts:991-994`) | `supplierStandingKey`, `supplierStandingScore`, `supplierStandingPriceMultiplier`, `supplierStandingDelta` | `source-verified` |
+| Cancel receipt | `cancel_input_order` data (`input-market.ts:507`) | `supplierStandingDelta` | `source-verified` |
+| Alerts | `buildObservation` alerts/notices | none for supplier-standing change or low standing | `source-verified` |
+| `get_community` | `community.ts:497` | neighbours only, no supplier | `source-verified` |
+| Spatial disclosure | — | N/A (supplier not a neighbour) | `source-verified` |
 
-## Complete trace
+## Finding
 
-- **Public tool/action + exact schema.** `order_input`, `cancel_input_order` (M/A/E); `get_observation`, `get_reputation`, `get_nav_breakdown` (`*`) for reads. No action posts directly to NAV.
-- **Registration and availability predicate.** As prior stages; `TOOL_REGISTRY:844`, `providerVisibleTools:968`, `availableToolsForState:1054`.
-- **Handler.** `inputs.ts:165-486` / `:499-510` return the mutated state from `placeInputOrder` / `cancelInputOrder`.
-- **Engine mutation.** Ledger via `postLedgerEntry`, `finance.cashCents = accountBalanceCents(ledger,'cash')`, `state.scheduled`, `state.inventory`, `state.reputation`, `programsState.applications`.
-- **Scheduler/Night caller.** `deliverDueInputOrders` at `market-system.ts:987` converts prepaid to inventory at the morning tick; `runTick:102-104` then runs invariants.
-- **Persisted state and invariants.** `state/types.ts` fields; `assertReputation`, `assertProgramsState`, `assertStandingReloadRoundTrip`, `assertStateInvariants`; canonical hashing/persistence per `lat.md/persistence-formats.md`.
-- **Observation/alert.** `get_observation().reputation` and `get_input_market` read the persisted truth; notices as stage 5.
-- **Ledger/NAV settlement.** Double-entry postings are balanced; NAV's cash/ledger buckets and inventory value reflect the standing-adjusted price. The supplier score is a non-NAV relationship state, consistent with the reputation module header (`reputation.ts:1-5`) and `lat.md/community-welfare.md:41-43`.
-- **Exact source symbols.** `engine/input-market.ts#placeInputOrder`, `#cancelInputOrder`, `#deliverDueInputOrders`, `#inputSupplierSettlementKey`; `engine/reputation.ts#adjustReputation`; `engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`; `engine/state/invariants-community.ts#assertReputation`, `#assertProgramsState`, `#assertStandingReloadRoundTrip`, `engine/tick.ts#runTick`, `engine/scoring.ts#computeNav`, `#scoreFarmRun`.
-- **Evidence class.** source-verified; runtime not re-probed.
+- **INS-01 (Medium)** — there is no supplier-specific standing view. The quote that
+  prices the order publishes only the multiplier; the agent must make a second call to
+  `get_reputation` to learn the score or band, and no surfaced field names a next
+  enabling tool (e.g. how to raise standing or which supplier is scarce). The
+  `buildObservation.reputation` slice does carry score and band for the seeded global
+  key, but per-supplier keys only appear there *after* they are written.
+  `source-verified`.
 
-## Assessment
+## Verdict
 
-- Settled and durable: **Pass** — each money movement posts once with a balanced ledger; standing survives tick, phase and year boundary and is bounded/reload-checked.
-- Caveat: NEW-01 allows a durable but undeserved score increase (flat −1 dock vs +2 credit); this is a semantic corruption of standing, not a posting or NAV imbalance, and is tracked as High in findings-and-fixes.md.
+**Partially functional.** Standing is observable after the fact (observation slice,
+`get_reputation`, order receipt) but not disclosed on the pricing surface and carries
+no next-enabling-tool guidance.

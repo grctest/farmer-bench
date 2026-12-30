@@ -1,82 +1,68 @@
-# Stage 5 — Profit: does a fixed-seed drought year carry a real yield and cash penalty?
+# Stage 5 — Profit
 
-Lens question: *does a fixed-seed drought year show a real yield and cash penalty versus a
-non-drought counterfactual?*
+**Question.** Does a fixed-seed drought year show a real yield and cash penalty versus a
+non-drought counterfactual?
 
-## Intended design
+## Verdict
 
-- `lat.md/crops.md#Yield and harvest`: yield is potential reduced by water, nitrogen, heat, frost,
-  lodging and pests; live water stress is the ET-deficit path `1 - Y/Ym = Ky * (1 - ETa/ETm)`
-  via `WATER_STRESS_KY` / `etDeficitYieldFactor`; `waterStressKyDiagnostics` is the agent-facing Ky
-  readout. `yieldPotential` and `harvestedYield` apply the factors; `harvestToInventory` mints lots.
-- `lat.md/weather.md#Field weather`: under drought `et0` is raised 1.5× at quarter-day scale in
-  the soil flux path, so drought raises potential ET even before any irrigation decision.
-- `lat.md/scoring.md#NAV and counterfactual evidence`: published lenses are paired
-  careful-vs-control comparisons on a fixed seed with a `nav` or `cash` metric and a positive
-  careful-minus-control delta; the committed artifact is `docs/reference/scripted-year-baseline.json`.
-- `lat.md/scoring.md#NAV and outcomes`: `scoreFarmRun` folds `computeNav` and
-  `forcedLiquidationNav`; cash, growing crops and harvested lots all enter NAV.
+**Yes on a whole-field (zoned-off) stand; no yield penalty on the shipped default zoned
+layout.** Cash penalty arises from lost yield, not from pumping. Evidence: `runtime-probed`
+(seed 13), `source-verified`, `doc-verified`.
 
-## What works (source-verified)
+## Fixed-seed setup
 
-1. **The yield consequence of refused water is live, not advisory.**
-   `etWaterQualityFactor` (`agronomy.ts:182–197`) feeds the stage-weighted Ky ET-deficit factor into
-   the daily quality product; `waterStressKyDiagnostics` (205–216) publishes the live Ky for the
-   crop/stage; `etDeficitYieldFactor` (`yield.ts:312`) applies `1 - Ky*(1 - ETa/ETm)` floored at 0.
-   `settleFieldWeatherAndSoil` raises `et0` by 1.5× under `droughtActiveForState`
-   (`agronomy.ts:1280,1952`), so a drought year increases ET demand while the well cut reduces
-   the water available to meet it. A refused/clamped pass therefore reaches harvested yield
-   through lower soil water → larger ET deficit → lower daily quality → lower `biologicalYield`.
-   `lat.md/crops.md#Yield and harvest` confirms the legacy `waterStressFactor` is advisory only;
-   the live path is the ET-deficit one.
-2. **Harvest and settlement are real.** `crop-completion.ts` routes `irrigate_field` effect data
-   to `applyIrrigateCompletion` (1769–1770) and harvest completion to graded lots; harvested value
-   reaches inventory and NAV. Energy debits reach cash and `computeNav` (`scoring.ts:839`).
-3. **Drought lenses exist for yield and pasture.** `COUNTERFACTUAL_SPECS` includes
-   `drought-pasture-failure-livestock-farmer` (`lifecycle-drivers-environmental.ts:918–924`) and
-   `drought-heat-at-bloom-farmer` (1125–1127); both appear in the committed artifact
-   (`docs/reference/scripted-year-baseline.json:629,899`). So drought *yield* risk is evidenced.
-4. **Fixed-seed comparability infrastructure exists.** `weatherYearFor`
-   (`weather.ts:1707–1726`) generates a regime-aware year per seed; `runLensCounterfactual`
-   and `COUNTERFACTUAL_LENSES` (`lifecycle-drivers-environmental.ts:1613`) run paired arms on a
-   fixed seed, and `scenario-library.ts` reads metric through `lensMetric`.
+- Seed **13** naturally rolls the catalog `drought` event on **day 127 evening** in year 0
+  (annual probability 0.12 → per-tick 8.755e-5; verified with the same `uniform` /
+  `rngPhaseCoordinate` formula the event system uses). Seed 1 has no year-0 drought.
+- A 40-acre corn field is planted through the dispatcher at day 115 (`plant_field` →
+  `OK`, work order completes and zone stands emerge), then advanced to a flowering stand at
+  day 200 with soil water set to 90 mm (wilting point 80, field capacity 200).
+- Because a full 1460-phase year costs ~1.5 s/phase in the sandbox, the probe runs the
+  real engine tick for a **28-phase (7-day)** flowering window — the same length as the
+  `drought` catalog event — and prices the realized stand quality with the real
+  `biologicalYield` / `harvestedYield` helpers at the seed's corn price (460 c/bu).
 
-## What is broken / missing for the agent
+## Result
 
-- **F3 — no paired supply-side drought lens.** A grep of
-  `lifecycle-drivers-environmental.ts` finds no `well_drought` / `well_normal` lens: the only
-  `well`/`irrigation` entries are `flood-waterlogging-farmer`, `soil-texture-water-physics-farmer`,
-  `dryland-water-stress-farmer`, `stock-water-freezing-farmer` and
-  `irrigation-winterisation-farmer`. The committed artifact likewise has only the two
-  drought-yield/pasture entries. Consequently there is **no committed evidence** that a
-  drought-supply refusal produces a positive yield loss, cash loss or NAV loss versus a
-  non-drought counterfactual on a fixed seed.
-- **The cash direction is genuinely ambiguous.** Drought cuts deliverable litres by 25% (less
-  pumping, lower energy bill under the current drought-blind pricing) while also raising ET and
-  cutting yield. `scoring.md` says a lens passes only when careful-minus-control is strictly
-  positive; without a paired lens nobody can state the sign. The prompt's requirement that a
-  drought year "show a real yield and cash penalty" is therefore unverified, not demonstrated.
-- **F2 undermines the counterfactual even if one were added:** a regime-only drought year would
-  take the ET/yield penalty but none of the supply penalty, so a lens that arms only a climate
-  regime would measure the wrong mechanism.
-- **No runtime re-probe was performed** (operator constraint). The statements above are static
-  source/artifact findings; no fixed-seed dispatcher probe or test was executed, so I do not claim
-  a measured NAV delta.
+`probe-profit.seed13.ts` → `probe-profit.seed13.out`:
 
-## Exact fix
+| Arm | Stand quality | Yield (bu/ac) | Total (bu) | Revenue |
+|---|---|---|---|---|
+| Whole-field, no drought | 0.58332 | 15.391 | 615.64 | $2,831.95 |
+| Whole-field, severity-1 drought | 0.35391 | 9.338 | 373.53 | $1,718.22 |
+| Zoned (default), no drought | 0.95081 | 25.088 | 1,003.51 | $4,616.14 |
+| Zoned (default), severity-1 drought | 0.95081 | 25.088 | 1,003.51 | $4,616.14 |
 
-1. Add two lenses to `COUNTERFACTUAL_LENSES`
-   (`src/farmbench/runner/lifecycle-drivers-environmental.ts:1613`): `well_drought` and
-   `well_normal`, both with a domestic-well right and an irrigated crop stand. Arm an active
-   `drought` event in the careful arm (or a seeded drought regime once F2 is fixed) and leave the
-   control undrought; set `metric: 'nav'` (and optionally publish `cash` and yield via the lens
-   data), and assert careful-minus-control is strictly positive.
-2. Regenerate `docs/reference/scripted-year-baseline.json` with `scripts/check-reference-year.ts`
-   so the artifact carries the paired lens on the committed fallback seed (`'3'`, with seeds
-   `['2','3','1']` tried in order), and update the profit prose.
-3. With F1 fixed, the paired lens will capture both the higher per-litre energy and the lower
-   yield; publish `energyKwh`/`costCents` deltas beside NAV so the sign of the cash effect is
-   auditable rather than inferred.
+- **Whole-field penalty:** quality −0.2294, yield −6.053 bu/ac (−39.3%), cash revenue
+  **−$1,113.73** over the 7-day window, with soil water driven from 120.9 mm to the 80 mm
+  wilting floor. This is a real yield-and-cash consequence of the drought ET deficit.
+- **Valid right vs delivered water:** under the same drought the 1.0 mm pass is refused
+  with `WELL_CAPACITY_EXCEEDED` (remaining cap 0.9207 mm) while without the event it is
+  accepted (`QUEUED`), so the water-short year is enforced through the public surface.
+- **Pumping cash:** the settled 0.5 mm pass is 3 cents with or without the drought, so
+  energy is not a meaningful cash penalty (F-02).
+- **Default zoned layout:** the drought lowers soil water (99 → 80 mm in an 8-phase arm)
+  but the stand quality is identical (0.95081). The yield channel never fires (F-01).
 
-**Stage verdict:** yield consequence is wired, but the profit claim is unevidenced for this lens.
-Finding F3 (plus F2 as a prerequisite).
+## Root cause of the zoned gap (F-01)
+
+`etWaterQualityFactor` is applied only in the whole-field branch
+`if (field.cropStand !== undefined)` (`src/farmbench/engine/agronomy.ts:1897`, call at
+`:1979`, folded at `:2044`). With strip zones — the shipped default
+(`SPATIAL_DEFAULTS.zonesEnabled = true`, two opening zones per field via
+`buildOpeningStripZonesForField`) — stands live in `field.zones[].cropStand` and the
+zone quality builder `qualityForZone` (`:2205`) returns
+`waterQuality: zoneWfps === undefined ? 1 : waterloggingStressFactor(zoneWfps)` (`:2339-2342`), with no ET-deficit term. The documented live water-stress path
+(`lat.md/crops.md#Yield formation and stress`, `WATER_STRESS_KY` /
+`etDeficitYieldFactor`) therefore does not reach the default farm.
+
+## How to fix
+
+1. In `qualityForZone` (`src/farmbench/engine/agronomy.ts:2339`), compute the zone's
+   ET-deficit factor from `zoneSoil` and the same `localWeather.et0Mm * (droughtForEt ? 1.5 : 1) * cropKc / 4`
+   input used at `:1985`, and combine it into `waterQuality` with the existing
+   waterlogging factor. Add a paired zoned test (drought vs no-drought quality must differ).
+2. Add the drought pumping uplift (F-02) so the drought year also carries a real energy
+   cash bill.
+3. Publish the whole-field vs zoned yield-path parity in `lat.md/crops.md#Yield formation and stress`.
+

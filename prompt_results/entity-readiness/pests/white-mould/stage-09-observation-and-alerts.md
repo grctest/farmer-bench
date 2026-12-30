@@ -1,72 +1,57 @@
 # Stage 9 — Observation and alerts
 
-**Verdict: Partially functional.** Scouting, `get_field_status` and the observation
-tail disclose pressure, threshold, stage window and enabling tools. Two gaps remain:
-the live threshold alert uses the flat 100,000¢/acre crop-value fallback because its
-only production caller passes no catalog (WM-02), and soybean has no crop-bound
-fungicide-window deadline alert (WM-03).
+## Scope
 
-| Gate | Result | Basis (source-verified) |
-|------|--------|-------------------------|
-| E | pass | `scout_field`, `get_field_status`, `get_observation`, `get_crop_guide` all provider-visible. |
-| R | pass | Read tools available in all phases; alerts name registered enabling tools. |
-| X | pass | `buildObservationTail` fans in pest alerts; scouting records persist. |
-| F | partial | Disclosure is rich, but the alert's threshold can disagree with settlement (WM-02). |
-| O | partial | Stage-window deadline missing for soybean (WM-03); other alerts recoverable. |
-| S | pass | Alerts are derived views; no state/ledger writes. |
-| P | not re-probed | No fixed-seed probe. |
+Verify scouting observations, `scout_field`, `buildObservation` and any threshold alert disclose the current pressure, the economic threshold, the stage window and the next enabling tool (a spray work order or a beneficial release); a hidden outbreak is agent friction.
 
 ## Evidence matrix
 
-| Layer | Exact source symbol | Evidence class | Note |
-|-------|---------------------|----------------|------|
-| Threshold alert | `pests.ts#pestObservationAlerts` 735–800 | source-verified | Accepts `catalog?`; uses `pestCropValueCentsPerAcre(crop) ?? 100000`; emits `spray_field` alert. |
-| Live call site | `observe-views.ts#buildObservationTail` 4896, 5077 | source-verified | Calls `pestObservationAlerts(state)` — **no catalog argument**. |
-| Observation options | `observe.ts#ObservationOptions` 3449–3465 | source-verified | No catalog field; `seed` present but not crop value. |
-| Advisory card | `field-work-advisory.ts#pestEpidemiologyAdvice` 116–288; caller `field-work.ts:824–840` | source-verified | Publishes profile/DD/wetness/threshold/stage/forecast with catalog value. |
-| Forecast alert | `observe-alerts.ts#pestForecastAlerts` 2134–2218 | source-verified | Uses `pestDegreeDayPressure` + `actionThreshold`; names `scout_field`. |
-| Provisional label | `observe-alerts.ts#pestProfileDisclosure` 2040–2049, `PROVISIONAL_PEST_LABEL` 2034 | source-verified | `white_mould` is non-provisional ⇒ no label. |
-| Stage window | `pests.ts#CROP_SPRAY_WINDOWS` 1351–1383, `#cropSprayWindowAlert` 1395–1457 | source-verified | Only `dry_bean`, `barley`, `potato`; returns `null` for soybean. |
-| Scouting | `field-work.ts#scout_field` 699+; `info-economy.ts#scout_field_visit` 628 | source-verified | Publishes `profileId`, `economicThreshold`, `currentPressure`. |
+| Gate | Detail | Source | Evidence |
+|---|---|---|---|
+| `scout_field` payload | returns observed `weeds`/`insects`/`disease`, `epidemiology` (profileId, accumulatedDegreeDays, degreeDayThreshold, degreeDayShare, leafWetnessHours, actionThreshold, economicThreshold, treatment), `advice`, active `beneficialReleases`, resistance | `field-work.ts:708-1060`; `field-work-advisory.ts:116-296` | source-verified |
+| `buildObservation` | includes `pestIncidentAdvisory` (from scouting history) and `fieldDecisionProjection` (`pestPressure`, `protectantWindow`, resistance) | `observe.ts:1371-1390`, `6152` | source-verified |
+| Alert fan-in | `buildObservation` merges `pestObservationAlerts(state, catalog)` and `pestForecastAlerts(state, seed)` | `observe-views.ts:7636-7642` | source-verified |
+| Threshold alert | `pestObservationAlerts`: requires latest scouting entry and pressure > 0; selects profile from `{weeds: pressure, insects: pressure, disease: pressure}`; calls `pestTreatmentDecision`; emits `pest:threshold:<field>:<profile>` with `enablingTool: 'spray_field'` | `pests.ts:749-828` | source-verified (F-02) |
+| Persisted-pressure alert | `crop:infection:<field>` fires when `stand.infectionPressure >= 0.5`, message names leaf-wetness disease pressure and `enablingTool: 'get_spray_stop_status'` | `observe-alerts.ts:1659-1667` | source-verified |
+| Forecast alert | `pestForecastAlerts` computes a one-day forecast degree-day pressure for the crop's rule-allowed profiles; white_mould is eligible on soybean at flowering/grain_fill | `observe-alerts.ts:2445-2525` | source-verified (dead at current scale — see F-12) |
+| Window alert | `cropSprayWindowAlert` returns null for soybean because `CROP_SPRAY_WINDOWS` has no soybean row; `protectantWindow` is likewise absent | `pests.ts:1365-1410`; `observe-alerts.ts:4730-4770` | source-verified (F-03) |
+| Disease read | `get_disease_risk` returns `infectionPressure`, `leafWetnessHours`, and a coarse `treatmentBand` (`treat` ≥0.5, `watch` ≥0.25, else clear); `enablingTool: 'scout_field'` | `quotes.ts:911-946` | source-verified (F-07) |
+| Stage window exposure | `pestEpidemiologyAdvice` does not echo `susceptibleStages` or `stageSusceptible`; `pestPressure` does not either | `field-work-advisory.ts:275-296`; `observe-views.ts:4640-4665` | source-verified (F-07) |
+| Advisory yield limiter | `fieldYieldLimiters` iterates only `corn_rootworm` and `fusarium_head_blight`; white_mould's degree-day band is never published | `observe-views.ts:4605-4628` | source-verified (F-12) |
+| Enabling-tool integrity | alert `enablingTool` references are validated against the provider-visible registry | `enabling-tool-integrity.ts#validateRegisteredToolReference`; `lat.md/enterprise-economics.md#Schema, observation and NAV` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Disclosed:** for a soybean field in `flowering`/`grain_fill`, `get_field_status`
-  calls `pestEpidemiologyAdvice` (824–840) which publishes the white_mould profile,
-  accumulated GDD, `degreeDayShare`, `leafWetnessHours`, `actionThreshold`,
-  `economicThreshold`, `stageSusceptible`, `advisoryOnly:true`, `pressureSource`, and
-  a next-day forecast (or `forecastUnavailableReason`). `pestForecastAlerts` raises a
-  `pest:forecast:<field>:white_mould` alert naming `scout_field` when advisory pressure
-  exceeds `actionThreshold=0.2`.
-- **Threshold alert:** `pests.ts#pestObservationAlerts` (735–800) reuses
-  `profileForCropState`, `pestCropValueCentsPerAcre` and `pestTreatmentDecision` and
-  emits `pest:threshold:<field>:white_mould` with `enablingTool:'spray_field'` when the
-  decision says treat. Its **only** production caller is `observe-views.ts:5077` with
-  no catalog, so `cropValueCentsPerAcre` is always the flat
-  `PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE = 100_000` (693) instead of the catalog-derived
-  value that settlement uses at `crop-completion-harvest.ts:1396`. With soybean value
-  ~58,500¢/acre, the published threshold ≈0.231 vs settlement-consistent ≈0.396 —
-  the alert can fire when treatment does not pay at the real crop value. **WM-02.**
-- **Stage deadline:** `cropSprayWindowAlert` is fanned into `observe-alerts.ts:1444`,
-  but `cropSprayWindowFor('soybean')` is `undefined` (the rule table has only
-  dry_bean/barley/potato), so no `spray_field` deadline alert exists for white mould.
-  The flowering/grain_fill window is still discoverable via `get_crop_guide`/field
-  status. **WM-03.**
-- **Recovery:** enabling-tool hints are normalized by `noticeEnablingTool` /
-  `enabling-tool-aliases.ts`; `scout_field`, `spray_field`, `activate_work_order` are
-  registered. Provisional disclosure applies only to provisional profiles.
+1. `buildObservation(state, ...)` (`observe.ts:5509`) builds per-field payloads, adding `pestIncidentAdvisory` and `fieldDecisionProjection`.
+2. The alert list merges `pestObservationAlerts` and `pestForecastAlerts` (`observe-views.ts:7636-7642`), then maps each alert's `enablingTool`.
+3. `pestObservationAlerts` reads the latest scouting entry, assigns the scalar pressure to all three guilds, runs `profileForCropState` (tie-break gives `soybean_aphid`), and emits the alert.
+4. Separately the `crop:infection` alert fires from persisted `stand.infectionPressure` and points the agent at `get_spray_stop_status`.
+5. `scout_field` returns the observed per-guild numbers and the `epidemiology` block for the *selected* (weed) profile.
+
+## Verdict
+
+**Partially functional (source-verified).** Pressure and thresholds are observable, but two defects make the white_mould warning path misleading: the threshold alert and `pestPressure` projection name `soybean_aphid` (F-02), and the white-mould spray window is never published (F-03). Additional gaps: no persisted-pressure economic-threshold alert (F-06), `get_disease_risk` lacks threshold/window/spray tool (F-07), no stage-window exposure (F-07), and the advisory degree-day band is missing for white_mould (F-12).
 
 ## Findings
 
-- **WM-02 (High):** live alert threshold uses flat fallback crop value (call-site gap).
-- **WM-03 (Medium):** no crop-bound white-mould fungicide-window deadline alert.
-- **WM-04 (Low):** advisory forecast/degree-day numbers must stay labelled advisory.
+- F-02 (High): threshold alert and `pestPressure` projection misname the pest as `soybean_aphid`.
+- F-03 (Medium): no soybean spray window / `protectantWindow`.
+- F-06 (Medium): no economic-threshold alert driven from persisted `infectionPressure`.
+- F-07 (Low): `get_disease_risk` / epidemiology omit threshold, stage window, and direct spray tool.
+- F-12 (Low): white_mould advisory degree-day band never published in `fieldYieldLimiters`.
 
-All fixes and regressions in [findings-and-fixes.md](findings-and-fixes.md).
+## Loop trace (required fields)
 
-## Resolved since prior audit
-
-V-04 helper resolution is acknowledged (README), but the live fan-in still omits the
-catalog; WM-02 is reported strictly as that residual call-site gap.
-
-**Evidence class:** **source-verified**; threshold arithmetic source-derived, not runtime-probed.
+| Element | Value | Source | Evidence |
+|---|---|---|---|
+| Public tool/action | `get_observation` (`observe`, `*`), `get_disease_risk`, `get_spray_stop_status`, `get_field_status`, `scout_field` | `observe.ts#observeToolEntries`; `quotes.ts:914`; `observability.ts:2976` | source-verified |
+| Exact schema | fallback schemas for reads; read-only (`isReadTool`); `scout_field` accepts `fieldId`/`zoneId` | `input-schema-fallbacks.json`; `registry.ts:882-930` | source-verified |
+| Registration / availability predicate | phase `*`; `availableToolsForState` admits all in any phase | `registry.ts:1092` | source-verified |
+| Handler | `buildObservation` → `fieldDecisionProjection` → `pestObservationAlerts`, `pestForecastAlerts`; `getDiseaseRisk`; `sprayThresholdBlock`/epidemiology | `observe.ts:5509`, `6152`; `observe-views.ts:7636-7642`; `pests.ts:749` | source-verified |
+| Engine mutation | none (read-only). Alerts/observations derive from persisted state | — | source-verified |
+| Scheduler / Night caller | observation is built by the runner/observation path; alerts include night-updated state | `observe.ts:5509` | source-verified |
+| Persisted state & invariants | `field.scoutingHistory`; `cropStand.infectionPressure`; `enablingTool` references validated against the registry | `field-state.ts`; `enabling-tool-integrity.ts` | source-verified |
+| Observation / alert | `pest:threshold` (F-02 misnames), `crop:infection` (≥0.5), `pest:forecast`, `crop:spray_window` (absent for soybean, F-03) | `pests.ts:815`; `observe-alerts.ts:1659`, `2516` | source-verified |
+| Ledger / NAV settlement | none (observation only) | — | source-verified |
+| Exact source symbol | `pestObservationAlerts`, `pestIncidentAdvisory`, `cropSprayWindowAlert`, `pestForecastAlerts`, `buildObservation` | `pests.ts:749`, `217`, `1421`; `observe-alerts.ts:2445`; `observe.ts:5509` | source-verified |
+| Evidence class | source-verified | — | — |

@@ -1,116 +1,99 @@
 # Verification
 
-## Scope and constraints
+Re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. Source-only: no `bun test`, no full check chain, no live model provider, and no fixed-seed dispatcher probe (runtime behavior is **not** re-probed).
 
-This audit was performed source-first on `/workspace/farmer-bench` on 2026-12-18. Per operator
-constraints:
+## Method
 
-- no `bun test`, no full check chain;
-- no live model provider;
-- no dispatcher probe (a fixed-seed public-dispatcher probe is optional only with explicit
-  authorization, which was not given);
-- no modification of source, tests, catalogs, configuration or `lat.md/`;
-- `plans/` and `deferred/` were not read.
+1. Read the non-test `lat.md/` docs directly under `lat.md/` plus `README.md` and `CHANGELOG.md`, using `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` as the implementation map.
+2. For each anchor, confirmed file, exported symbol, and at least one live caller (or explicitly noted absence).
+3. Traced the tool path: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas`/`availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
+4. Did not consult prior `agent-readiness*`/`code-quality*`/sales/environmental audits to establish current status. Prior report anchors were replaced.
 
-Every runtime gate in this folder is therefore marked **not re-probed**. The audit establishes only
-what current source and committed artifacts prove.
+## Evidence classes
 
-## Recorded season parameters
+- `source-verified` — everything marked in the stage documents.
+- `committed-artifact` — not used as proof.
+- `runtime-probed` — none.
+- `historical` — not used as proof.
 
-| Parameter | Value |
-| --- | --- |
-| Seed | `1` (fixed-mode fallback; planned, not run) |
-| Ruleset | `realism_v1` |
-| Opening scenario | `standard` (canonical opening id, empty seed) |
-| Horizon | 365 days / 1,460 ticks / `yearIndex` 0 |
-| Difficulty / observability / perturbation / stance | `standard` / `full` / `baseline` / `pragmatist` |
-| Livestock detail / spatial | `individual` / 1 m cells, zones and grid |
+## Source symbol anchors
 
-These are the same parameters repeated at the top of every stage document. No evidence in this
-audit was produced by a run, so no seed-dependent result is claimed.
+| Anchor | File | Symbol | Live caller | Evidence |
+|---|---|---|---|---|
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes | registry construction + `findTool` | source-verified |
+| `src/farmbench/tools/registry.ts#providerVisibleTools` | yes | yes | schema export, dispatcher, prompt | source-verified |
+| `src/farmbench/tools/registry.ts#availableToolsForState` | yes | yes | runner session | source-verified |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | provider schema | source-verified |
+| `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | yes | yes | `fallbackArgKeysFor` | source-verified |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | registry schema build | source-verified |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes | dispatcher `invokeToolCore` | source-verified |
+| `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | validation/dispatch | source-verified |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | runner | source-verified |
+| `src/farmbench/tools/registry/w3-read-tools.ts#foodSafetyStatusTool` | yes | yes (module-local) | `w3ReadToolEntries` | source-verified |
+| `src/farmbench/tools/registry/foundation.ts#herdStatus` | yes | yes (module-local) | `get_herd_status` handler | source-verified |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | runner provider loop | source-verified |
+| `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#treatLivestock` | yes | yes (module-local) | `HUSBANDRY_ACTION_HANDLERS.treat` | source-verified |
+| `src/farmbench/engine/livestock-health.ts#recordTreatment` | yes | yes | `treatLivestock`, herd-work, parasites, mastitis | source-verified |
+| `src/farmbench/engine/livestock-health.ts#checkLivestockSaleAllowed` | yes | yes | status reads, gates | source-verified |
+| `src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining` | yes | yes | sale gates/status | source-verified |
+| `src/farmbench/engine/food-safety.ts#residueTestOutcome` | yes | yes | `residueTestAcrossLots`, lab | source-verified |
+| `src/farmbench/engine/food-safety.ts#matchingWithdrawalActive` | yes | yes | sale gates, value-added, reads | source-verified |
+| `src/farmbench/engine/food-safety.ts#traceabilityComplete` | yes | yes | sale gates, residue | source-verified |
+| `src/farmbench/engine/food-safety.ts#finishedGoodSaleBlock` | yes | yes | status read | source-verified |
+| `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` | yes | yes | `sell_product`, `sell_direct` | source-verified |
+| `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock` | yes | yes (module-local) | `manage_livestock action=sell` | source-verified |
+| `src/farmbench/tools/registry/markets.ts#marketsToolEntries` | yes | yes | registry assembly | source-verified |
+| `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | yes | yes | live sale, cull, processing | source-verified |
+| `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` | yes | yes | `process_value_added_batch` | source-verified |
+| `src/farmbench/engine/value-added-processing.ts#finishedGoodSaleGate` | yes | yes | finished-good outlets | source-verified |
+| `src/farmbench/tools/registry/markets.ts#sellFinishedGoodLot` | yes | yes (module-local) | `sell_product` | source-verified |
+| `src/farmbench/engine/postharvest.ts#processHarvestLot` | yes | yes | `process_harvest_lot` | source-verified |
+| `src/farmbench/engine/elevator.ts#inspectionDefectReveal` | yes | yes | elevator settlement + quote | source-verified |
+| `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` | yes | yes | registry assembly | source-verified |
+| `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses` | yes | yes | Night pipeline | source-verified |
+| `src/farmbench/engine/market-system.ts#settleDueProcessing` | yes | yes (module-local) | Night pipeline | source-verified |
+| `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` | yes | yes | registry assembly | source-verified |
+| `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` | yes | yes | registry assembly | source-verified |
+| `src/farmbench/engine/verification.ts#evaluateVerificationCheck` | yes | yes | `verify_field` | source-verified |
+| `src/farmbench/engine/chain-audit.ts#recordChainAudit` | yes | yes | `record_chain_audit` + value-added | source-verified |
+| `src/farmbench/engine/operations-log.ts#recordCompletedWorkOrder` | yes | yes | scheduler completion seam | source-verified |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | every cash path | source-verified |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | scoring | source-verified |
+| `src/farmbench/engine/verification.ts#cleanAuditCreditCents` | yes | yes | verification/scoring/records | source-verified |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | tick/snapshots | source-verified |
+| `src/farmbench/engine/state/invariants-extra.ts#assertOperationsLogState` | yes | yes | invariant hub | source-verified |
+| `src/farmbench/engine/value-added-processing.ts#FinishedGoodSaleBlockWithSpoilage` | yes | yes | finished-good gate | source-verified |
+| `src/farmbench/engine/postharvest.ts#postharvestProduceGrade` | yes | yes | post-harvest grading | source-verified |
+| `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents` | yes | yes | sale pricing | source-verified |
 
-## Evidence classes and how they were assigned
+## Additional source files checked
 
-| Class | Method in this audit |
-| --- | --- |
-| source-verified | Read the current file and traced the symbol and its callers with `read`/`grep`. Examples: `food-safety.ts`, `livestock-sale-gate.ts`, `chain-audit.ts`, `verification.ts`, `operations-log.ts`, `registry-livestock-sales.ts`, `value-added-processing.ts`, `postharvest.ts`, `w3-read-tools.ts`, `markets.ts`, `scheduler.ts`. |
-| committed-artifact | Read committed documents/tests/reference JSON: `lat.md/`, `CHANGELOG.md`, `docs/reference/scripted-year-baseline.json`, and specific unit tests. Used only as dated corroboration. |
-| historical | Prior-audit claims, used only to preserve ids (H-37-1) or to note an independent earlier conclusion (chain completeness). Never used to establish current status. |
-| runtime-probed | Not used. |
+`food-safety-residue-lab.ts`, `quotes.ts` (`get_residue_status`), `records.ts`, `animal-care.ts` (`cull_livestock`), `market-channels.ts`, `markets-specialty.ts`, `community.ts`, `lifecycle-chains.ts`, `livestock-husbandry.ts`, `scenario.ts`, `opening-scenarios.ts`, `registry-livestock-parasites.ts`, `herd-work.ts`, `operations-log.ts`.
 
-## Cross-checks performed
+## lat.md references checked
 
-1. **Registry uniqueness.** Every `name: '...'` literal under `src/farmbench/tools` was collected and
-   deduplicated; no duplicate tool name exists. `get_food_safety_status` is registered once, in
-   `w3ReadToolEntries`.
-2. **Visibility.** No food-safety tool carries `placeholder: true` or `agentSafe: false`; all are
-   provider-visible. `sell_product` is state-gated by `LIVESTOCK_ONLY_TOOLS`.
-3. **Schema parity.** Compared provider fallback keys (`input-schema-fallbacks.json`,
-   `COMMON_TOOL_ARG_KEYS`, `V3/V6_HANDLER_ARG_KEYS`) against the arguments each handler reads.
-   `manage_livestock` lacks `doseMgPerKg` and `weightKg`.
-4. **Gate order.** Read `livestockSaleGate` end to end and compared its callers (`sellLivestock`,
-   `liveHeadSaleGateBlock`, `sellLivestockProduct`, `send_to_processing`, `processor_delivery`,
-   `markets` finished-good, `sell_direct`).
-5. **Lineage.** Compared every `matchingWithdrawalActive` caller against
-   `lotSourceHerdIds`/`lotWithdrawalProbe`.
-6. **Chain arithmetic.** Counted 32 duties and matched each against `WORK_ORDER_OPERATIONS`; at
-   most 5 can be evidenced.
-7. **Settlement.** Read `postLedgerEntry`/`postOnceKeyedLedgerEntry` and the sale handlers for
-   balanced postings, once keys and inventory removal.
+`lat.md/compliance-trade.md`, `lat.md/livestock-systems.md`, `lat.md/livestock.md`, `lat.md/marketing-channels.md`, `lat.md/crop-operations.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/lat.md`, `lat.md/provenance-integrity.md` — all present and resolved.
 
-## Planned fixed-seed 365-day verification script
+## Defect re-check against current source
 
-This script was **not executed**. It is the reproducible plan an authorized probe or test would run
-(seed `1`, `standard` opening, `realism_v1`, 365 days):
+| Id | Re-check result |
+|---|---|
+| H-37-1 | Still open — `processValueAddedBatch`/`finishedGoodSaleGate` use `sourceHerdId` only; collected lots stamp only `origin.herdId`; `matchingResidueHerds` returns `[]` for `processed_*` with empty ids. |
+| M-37-3 | Resolved — finished-good gate consumed by all outlets. |
+| L-37-4 | Resolved — `get_food_safety_status` does not preview the seeded outcome. |
+| F-02 | Confirmed in `w3-read-tools.ts#foodSafetyStatusTool`. |
+| F-03 | Confirmed in `chain-audit.ts#dutyEvidenceFor` and `foundation.ts#invokeE2`. |
+| F-04 | Confirmed in `livestock-husbandry.ts#assessTreatmentPrecision` + `treatLivestock`. |
+| F-05 | Confirmed in `livestock-health.ts#recordTreatment`. |
+| F-06 | Confirmed in `quotes.ts#getResidueStatus`. |
+| F-07 | Confirmed in `sellLivestockProduct` milk block. |
+| F-08 | Confirmed — no `enablingTool` on status blocks. |
 
-1. Read `get_observation`, `get_herd_status`, `get_food_safety_status`, `get_chain_audit` on day 1.
-2. Buy the minimum dairy herd (6 cows) and/or a small layer flock; install/repair the parlor, bulk
-   tank and housing as the tools demand.
-3. Collect milk/eggs; record the lot ids and their `origin`.
-4. Treat one animal with a listed antibiotic at a label dose; assert the sale and status blocks,
-   the countdown, and that the untreated subset stays saleable.
-5. Treat again with an unlisted product and `withdrawalTicks: 0`; assert the recorded withdrawal
-   (this audit predicts 0 today - FS-37-05).
-6. Wait out the withdrawal by advancing phases; sell milk and eggs; reconcile cash and inventory.
-7. Build a cheese line; process a milk lot; sell the finished good through `sell_direct` and
-   `sell_product`; check the withdrawal gate with a second cow treated after processing.
-8. Establish a colony; treat mites; wait 56 days; harvest honey in the evening; attempt every honey
-   outlet (this audit predicts `TRACEABILITY_INCOMPLETE` today - FS-37-01).
-9. Plant, spray and harvest a corn field; `verify_field` each operation; `file_log_entry` each
-   completed order; `record_chain_audit` every duty; read `get_verification_status` (this audit
-   predicts `chain_duties` unmet and 0 credit - FS-37-02).
-10. Haul and settle grain through the elevator; reconcile the settlement ticket to cash.
-11. Force a residue failure on a lot (or use the lab) and attempt recovery (this audit predicts no
-    recovery path - FS-37-03).
-12. Repeat the clean cycle and score the run; report technical outcome and economics separately.
+## Summary
 
-### Reproduction commands
+- Anchors checked: 45; missing: 0; zero-caller: 0.
+- Source files checked: 28+; missing: 0.
+- lat.md references unresolved: 0.
+- Runtime probes: 0 (not authorized/performed).
+- Overall verdict: **Partially functional** (source-verified technical support); economic result **not established**.
 
-Authorized now: none beyond reading files.
-Not authorized: `bun test`, `bun run check`, `bun run reference:year`, any provider run, any
-dispatcher probe (`assertProbeAuthorized` would refuse recording without explicit authorization -
-`src/farmbench/engine/authorized-probe.ts`).
-
-## Per-finding verification status
-
-| Finding | Established by | Runtime status | Needs an authorized run? |
-| --- | --- | --- | --- |
-| H-37-1 | source trace of every caller | not re-probed | yes, to confirm dispatcher envelopes |
-| FS-37-01 | source trace + committed test patch | not re-probed | yes, one honey sale attempt |
-| FS-37-02 | source arithmetic (32 duties, <=5 evidenceable) | not re-probed | yes, one duty-completion cycle |
-| FS-37-03 | source trace of writers/readers | not re-probed | yes, failure then recovery attempts |
-| FS-37-04 | source comparison of two outlets | not re-probed | yes, both processor paths |
-| FS-37-05 | source trace of treat handler | not re-probed | yes, one treat with an unlisted product |
-| FS-37-06 | source trace | not re-probed | yes |
-| FS-37-07 | source trace | not re-probed | yes, restricted-product treat |
-| FS-37-08..25 | source trace | not re-probed | mostly no - the defect is in the code shape; a run would confirm user-visible behavior |
-
-## Limitations
-
-- A source-only audit can prove an impossibility (for example, `traceable` requiring 32 duties while
-  at most 5 are evidenceable) but cannot prove that an allowed path succeeds in practice.
-- No economic conclusion is drawn. The committed reference artifact is for a different scripted
-  driver and records all three published seeds as unprofitable; it is dated evidence, not a verdict
-  on this persona.
-- Counts and line references were read from the current tree and may drift after any edit; the
-  named symbols are the stable references.

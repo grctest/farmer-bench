@@ -1,73 +1,54 @@
 # Stage 2 — Pressure and infection model
 
-Verdict: **fully functional** (source-derived; no runtime probe).
+**Stage verdict: Fully functional** (seeded and bounded). One numeric mismatch between the seasonal threshold and the daily forecast is recorded in stage 9 / SCL-06.
+Evidence: source-verified plus source-derived arithmetic.
 
-Persona: seed `1`, `realism_v1`, canonical opening, 365-day horizon.
+## Formulas in current source
 
-## Gate matrix
+- `pestDegreeDaysForDay(baseTempC, upperTempC, tMinC, tMaxC)` — `src/farmbench/engine/pests.ts:882-904`. Clamps both temperatures into `[base, upper]` and returns `max(0, (low + high) / 2 - base)`; throws on non-finite or `upper <= base`. For `dry_bean_sclerotinia`: base 10, upper 28.
+- `leafWetnessHours({ precipMm, tMinC, tMaxC, humidityPct? })` — `pests.ts:910-935`.
+  - `rainHours = min(24, precipMm * 2.5)`
+  - `dewHours = min(10, max(0, 12 - tMinC) * (humidityPct ?? neutral)/100 * 1.5)`
+  - returns `max(rainHours, dewHours)` clamped to `[0, 24]`.
+  The prompt's wording matches the source; note the source takes the **max** of rain and dew, not their sum.
+- `pestDegreeDayShare(profile, degreeDays)` — `pests.ts:938-949`: `clamp(degreeDays / max(1, degreeDayThreshold))`, so for this profile it saturates at 380 accumulated GDD.
+- `diseaseInfectionPressure({ profile, degreeDays, leafWetnessHours, canopySusceptibility?, inoculum? })` — `pests.ts:1002-1035`.
+  - `thermal = pestDegreeDayShare(profile, degreeDays)`
+  - `wetness = clamp((leafWetnessHours - 0.5 * leafWetnessThresholdHours) / leafWetnessThresholdHours)` (threshold 12 -> starts at 6 h, saturated at 18 h)
+  - `canopy = clamp(canopySusceptibility ?? 1)`
+  - `inoculum = clamp(inoculum ?? 0)`
+  - result `clamp(thermal * wetness * canopy * (0.6 + 0.4 * inoculum), 0, 1)`.
+- `sclerotiniaDiseasePressure` — `pests.ts:683-705`: clamps the persisted infection pressure to `[0, 1]` and multiplies by `clamp(leafWetnessHours / 12)` (or 1 when wetness is absent), clamped again. This is the value settlement and observation publish.
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | pass | named helpers exported from `pests.ts`: `pestDegreeDaysForDay`, `leafWetnessHours`, `diseaseInfectionPressure`, `advancePestPressure` |
-| Reachable | pass | `agronomy.ts#createAgronomySystem` and `crop-zones.ts#cropWeatherStress` call them on every tick for a planted field |
-| Executed | pass | pressure is computed from seed/field/day/weather and written to stand telemetry |
-| Effective | pass | pressure changes `fieldPestQuality` → `cumulativeQuality` → yield/grade, and seeds `settledProfile` |
-| Observable / recoverable | pass | `stand.infectionPressure` and `leafWetnessHours` are published in `get_field_status`, `get_spray_stop_status`, `scout_field` and observation reports |
-| Settled / durable | pass | persisted on `field.cropStand` via `withStandTelemetry` (`crop-zones.ts` lines 1802–1814) |
-| Repeatable / economical | pass (static) | all draws are seed/day/field addressed; bounds are explicit |
+## Live call graph
+
+1. `agronomy.ts#pestPressureComponents` (`agronomy.ts:928+`) runs per field per tick: base `{ weeds: 0.1, insects: 0.08, disease: 0.05 }` through `advancePestPressure` (`pests.ts:87`) with seeded growth (`seed + fieldId + cropId` hash plus `pestWeatherGrowthFactor`). Result is clamped basis points.
+2. `crop-zones.ts#cropWeatherStress` (`crop-zones.ts:2000`, body `2065-2100`) computes `leafWetnessHours` from the day's weather and calls `diseaseInfectionPressure` with:
+   - `degreeDays = stand.gddAccrued` (season-accumulated, not daily)
+   - `canopySusceptibility = CANOPY_SUSCEPTIBILITY_BY_STAGE[stand.stage] ?? 0.65`
+   - `inoculum = min(1, count(fieldHistory records with same cropId) / 3)`
+   - a `0.3` multiplier when a recent fungicide is active (`sprayControlRecently(..., 'disease')`).
+   The candidate profile is selected with `{ stage: stand.stage }`, so an out-of-stage stand yields `infectionPressure = 0`.
+3. `agronomy.ts:1694-1790` folds `infectionPressure` into `profileForCropState`'s disease component and into `fieldPestQuality`, `fieldPestSuppression` and `pestProfileIdsForPressure`. It then writes `{ infectionPressure, leafWetnessHours }` into `CropStandTelemetry` only when `infectionPressure > 0` (`agronomy.ts:2013-2015`) through `withStandTelemetry` (`crop-zones.ts:1949-1960`).
+
+## Seeded and bounded check (source-derived arithmetic)
+
+Using the exported pure functions with the fixed experiment record (`dailyWeather('1', day)` over days 135-365, `gddForDay(10, tMin, tMax, 30)`):
+
+- total thermal GDD available from May 15 to Oct 20 (days 135-293) is **1,060** for seed 1, **1,038** for seed 2, **1,063** for seed 3.
+- `leafWetnessHours` is always in `[0, 24]`; `diseaseInfectionPressure` is always in `[0, 1]` by construction.
+- `advancePestPressure` clamps to `PEST_PRESSURE_BASIS_POINTS` / `PEST_PRESSURE_CAP_BASIS_POINTS` and is deterministic for the same seed/day/field (hash of `seed:fieldId:cropId` plus `pestWeatherGrowthFactor`).
+
+These calculations are source-derived arithmetic, not a dispatcher run. The phenology consequence is recorded as SCL-01 in stage 11.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class |
-|---|---|---|
-| Degree-days use daily mean clamped to base/upper | `pests.ts#pestDegreeDaysForDay` lines 850–872 (`max(0,(low+high)/2 - base)`) | source-verified |
-| Rain wetness `min(24, precip×2.5)` | `pests.ts#leafWetnessHours` line 898 | source-verified |
-| Dew wetness `min(10, max(0,12−tMin)/100×humidity×1.5)` | `pests.ts#leafWetnessHours` lines 899–902 (humidity = `humidityPct/100`) | source-verified |
-| `diseaseInfectionPressure = thermal × wetness × canopy × (0.6+0.4×inoculum)`, default threshold 12 | `pests.ts#diseaseInfectionPressure` lines 970–1003; wetness term `(wetHours − threshold*0.5)/threshold` clamped 0..1 (line 995) | source-verified |
-| Sclerotinia wetness threshold read from profile | `pests.ts#diseaseInfectionPressure` line 992 (`profile.leafWetnessThresholdHours ?? 12`) — profile supplies 12 | source-verified |
-| Seeded daily pressure advance, bounded per day and capped | `pests.ts#advancePestPressure` lines 87–116 with `PEST_PRESSURE_BASIS_POINTS=10_000`, `PEST_PRESSURE_CAP_BASIS_POINTS=10_000`, `PEST_MAX_DAILY_ACCRUAL_BASIS_POINTS=2_500` (lines 21–23) | source-verified |
-| Canopy susceptibility is stage-derived | `crop-zones.ts#CANOPY_SUSCEPTIBILITY_BY_STAGE` lines 1836–1844; `flowering:1`, `grain_fill:0.9` for the susceptible stages | source-verified |
-| Inoculum from rotation host history | `crop-zones.ts#cropWeatherStress` lines 1940–1945 (same-crop records /3, clamped); shared host via `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` lines 1664–1666 | source-verified |
-| Live caller of infection pressure | `agronomy.ts` lines 1612–1618 (`cropWeatherStress`) and 1650–1678 (`pestPressureComponents` + `profileForCropState` with `Math.max(disease, infectionPressure)`) | source-verified |
-| `sclerotiniaDiseasePressure` wetness-shaped value | `pests.ts#sclerotiniaDiseasePressure` lines 669–690 — clamp 0..1 of `pressure × (leafWetness/threshold)` | source-verified |
-
-## Complete trace
-
-- **Public tool / action & schema:** pressure is reached indirectly through
-  `scout_field` (see Stage 1) and the read tools `get_field_status`,
-  `get_spray_stop_status` (see Stage 9). No dedicated pressure-mutation tool is
-  advertised — pressure is weather/state derived, which is the intended design.
-- **Registration & availability:** `pests.ts` exports are engine symbols; no
-  registry entry required. Read tools are registered in
-  `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`.
-- **Handler:** agronomy tick calls `cropWeatherStress`, which calls
-  `leafWetnessHours` and `diseaseInfectionPressure`; the resulting
-  `infectionPressure` is used in `fieldPestQuality` through the `diseaseFactor`
-  argument `(greenhouseFactor × (1 + 0.5 × infectionPressure))` at
-  `agronomy.ts` lines 1743–1755 — so a wet, susceptible stand lowers daily quality.
-- **Engine mutation:** `advanceFieldCrop` folds `pestQuality: pestQ` into the stand's
-  cumulative quality (`agronomy.ts` lines 1996–2056); `withStandTelemetry` persists
-  `infectionPressure` and `leafWetnessHours` (lines 1980–1982, 2081).
-- **Scheduler / Night caller:** `createAgronomySystem` runs in the canonical tick
-  order `scheduler → agronomy → … → observation` (`tick.ts#CANONICAL_SYSTEM_ORDER`).
-- **Persisted state / invariants:** `field.cropStand.infectionPressure`,
-  `leafWetnessHours`, `cumulativeQuality`; `assertStateInvariants` accepts them as
-  bounded numbers (no dedicated sclerotinia invariant exists — not required).
-- **Observation / alert:** `crop:infection` and `crop:head_rot` alerts in
-  `observe-alerts.ts` lines 1398–1428.
-- **Ledger / NAV:** no direct posting; pressure feeds harvest value (Stage 6) and
-  growing-crop NAV through `cumulativeQuality` (Stage 11).
-
-## Source-derived arithmetic (not a runtime result)
-
-For the entity's 10/28 °C band, a day with `tMin=18`, `tMax=30` yields
-`pestDegreeDaysForDay = ((18+28)/2) − 10 = 13` DD. Reaching the 380-DD threshold
-needs ≈30 such days — reachable inside a 365-day season, so the degree-day band
-does **not** create an impossibility. A 10 mm rain day gives `leafWetnessHours =
-min(24,25)=24`, clearing the 12 h threshold; a humid dew-only day at `tMin=8`,
-`humidity=80%` gives `4×0.8×1.5 = 4.8 h`, below threshold — i.e. the model
-requires rain for a high Sclerotinia infection day. All figures `source-verified`.
-
-## Findings referenced
-
-- None unique to this stage. The advisory-only degree-day band is Stage 3/DBS-05.
+| Gate | Claim | Source symbol | Class | Result |
+|---|---|---|---|---|
+| Seeded | Same seed/day/field gives the same pressure | `pestPressureComponents` (`agronomy.ts:928`) | source-verified | pass |
+| Bounded | infection and disease pressure stay in `[0,1]` | `pests.ts:1031-1034`, `pests.ts:700-705` | source-verified | pass |
+| Weather (rain) | `min(24, precip*2.5)` | `pests.ts:930` | source-verified | pass |
+| Weather (dew) | `min(10, max(0,12-tMin)*humidity*1.5)` | `pests.ts:932-934` | source-verified | pass |
+| Stage gate | only `flowering`/`grain_fill` accrue | `crop-zones.ts:2065-2078` | source-verified | pass |
+| Inoculum | same-crop field history bounded to 1 | `crop-zones.ts:2088-2093` | source-verified | pass |
+| Persistence | infection + wetness reached the stand | `agronomy.ts:2013-2015`, `crop-zones.ts:1949` | source-verified | pass |

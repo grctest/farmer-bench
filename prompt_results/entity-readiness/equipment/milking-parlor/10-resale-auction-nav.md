@@ -1,27 +1,48 @@
-# Stage 10 — Resale, auction and NAV
+# Resale, auction and NAV
 
-**Stage verdict: Fully functional** (disposal truth is live; MP-USED-NAV is an acquisition-pricing defect carried here).
+## Scope
+
+Verify `resaleValueAtCondition` prices the parlor from real condition and
+hours; `auctionRealisedGrossCents` applies 3% commission plus 15,000¢ transport,
+4%/yr depreciation with a 0.4 floor, ±10% noise and a 7,500¢ relist on a failed
+sale; `scoreFarmRun` counts the asset and receivable in NAV; a lease return
+removes the asset and liability; and no sale posts twice across a tick or year
+boundary.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| `resaleValueAtCondition` prices from `fullConditionValueCents` × condition | `engine/machinery.ts#resaleValueAtCondition`, `#assetFullConditionValueCents` | source-verified | Pass |
-| Auction applies 3% commission + 15,000¢ transport, 4%/yr depreciation with 0.4 floor, ±10% noise | `machinery.ts#AUCTION_COMMISSION_RATE`, `#AUCTION_TRANSPORT_CENTS`, `#AUCTION_AGE_DEPRECIATION_PER_YEAR`, `#AUCTION_MIN_AGE_FACTOR`, `#AUCTION_MARKET_NOISE_PCT`, `#auctionRealisedGrossCents`, `#auctionSettlement` | source-verified | Pass |
-| 7,500¢ failed-sale fee posted once; relist free | `machinery.ts#AUCTION_RELIST_COST_CENTS`; `machinery-auction.ts#auctionToolEntries` (settle/relist) | source-verified | Pass |
-| `scoreFarmRun` counts the asset and receivable in NAV; lease return removes the asset | `engine/scoring.ts:780` (sum of `resaleValueCents`), `:102`, `:240` (lease rent excluded from liabilities); Night lease-return removes leased machines | source-verified | Pass |
-| No sale posts twice across a tick or year boundary | `machinery-auction.ts` `AUCTION_CLOSED`/`NEEDS_RELIST`/`ALREADY_LISTED`/`closeMachineAuctionListings`; `machinery.ts#sellMachine` | source-verified | Pass |
-| Used acquisition NAV below price (carried from stage 1) | `buy_machine` handler + `realisticResaleValueCents` + `scoring.ts:780` | source-verified arithmetic | **MP-USED-NAV (Medium)** |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | `sell_machine`, `list_machine_auction`, `settle_machine_auction`/`relist_machine_auction` (auction tools) and `terminate_lease` are provider-visible. Evidence: source-verified. |
+| Reachable | Pass | Parlors can be sold when no work order or herd binding holds them; leased machines refuse with `LEASED_MACHINE` and are repossessed by `repossessExpiredLeases`. Evidence: source-verified. |
+| Executed | Pass | `auctionRealisedGrossCents` derives value from `appraisalResaleCents(appraisalCents = book × condition, engineHours, ageYears, haircutPct = USED_MACHINE_SALE_HAIRCUT_PCT)` plus a seeded ±10% `AUCTION_MARKET_NOISE_PCT`; `auctionSettlement` applies `AUCTION_COMMISSION_RATE = 0.03` and `AUCTION_TRANSPORT_CENTS = 15_000`; `AUCTION_RELIST_COST_CENTS = 7_500` is posted on a reserve failure. Legacy age constants (`AUCTION_AGE_DEPRECIATION_PER_YEAR = 0.04`, `AUCTION_MIN_AGE_FACTOR = 0.4`) remain published for compatibility but are no longer a second curve. Evidence: source-verified. |
+| Effective | Pass | `resaleValueAtCondition` uses the stable `fullConditionValueCents` basis × condition/100; `withRecomputedResale` keeps it in step with condition; a sale pays net of commission/transport, and a reserve failure returns `NEEDS_RELIST`. Evidence: source-verified. |
+| Observable & recoverable | Pass | Settlement returns `grossCents`, `commissionCents`, `transportCents`, `netCents`; failed sale exposes `NEEDS_RELIST` + `relistCostCents`. Evidence: source-verified. |
+| Settled & durable | Pass | `scoreFarmRun` sums `machine.resaleValueCents` into NAV (line ~862); a leased machine is stored with `resaleValueCents: 0`, so the NAV and lease liability are not double counted; expiry removal deletes the machine from `state.machinery.machines`. Evidence: source-verified. |
+| Repeatable | Pass (source) | Auction settlement uses one `machinery.auction` seeded stream coordinate; relist fee is once per failed sale. Evidence: source-verified. |
 
-## Complete trace
+## Trace
 
-- **Tool/action/schema.** `sell_machine`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction` (`machinery` domain, `M/A/E`); `configureToolEntries` alias resolves `configure_machine` (no duplicate). Reserve key `reservePriceCents`/`reserve_price_cents`.
-- **Registration/availability.** `auctionToolEntries` are spread into `machineryToolEntries` (line 1607); TOOL_REGISTRY uniqueness; leased kit refused with `LEASED_MACHINE`; kit bound to a live work order refused with `MACHINE_IN_USE`; lien gate `lienSaleGuard`.
-- **Handler/mutation.** `list_machine_auction` stamps an `open` listing with a gross-basis reserve. `settle_machine_auction` computes `bookCents = fullConditionValueCents(machine)`, draws `auctionRealisedGrossCents` on the `machinery.auction` stream (condition × hours × age × ±10% noise), checks `auctionMeetsReserve`; on failure posts one 7,500¢ `contractor_expense`/`cash` line, stamps `not_sold` + `relistCostCents`; on success `auctionSettlement` nets 3% commission + 15,000¢ transport, settles cash/equipment/gain/loss once, removes the machine and marks the listing `sold`. `relist_machine_auction` never recharges the fee.
-- **Scheduler/Night.** `closeMachineAuctionListings` is shared by `sell_machine` and unknown-machine settlement paths so a ghost listing cannot occupy a bounded auction slot; Night lease-return removes expired leased machines.
-- **Persisted state/invariants.** `state.machineAuctions[]` with `status`, `realisedPriceCents`, `relistCostCents`; `state.machinery.machines[]` membership; `state.ledger`; scoring NAV/machinery and `leaseRentLiability` memo.
-- **Observation/alert.** `get_machinery_status` publishes `saleQuoteCents`, `bookValueCents`, `resaleValueCents`, `fullConditionValueCents`, `conditionAtResaleCents`, `estimatedAgeYears`, `catalogResaleAnchorCents`; auction responses disclose `grossCents`, `noisePct`, `commissionCents`, `transportCents`, `proceedsCents`, `gainCents`, `lossCents`.
-- **Ledger/NAV.** One posting per terminal auction/sale; `auctionSettlement` uses a stable full-condition basis so hammer and NAV agree; failed-sale fee once per listing.
-- **Repeat/economical.** A second settle of a `sold`/`withdrawn` listing returns `AUCTION_CLOSED`; `not_sold` requires relist; a relist keeps the paid fee. No runtime probe.
+`sell_machine` / auction tool → `machineSaleQuoteCents` / `auctionRealisedGrossCents`
+→ `auctionSettlement` → `postLedgerEntry` (cash net, plus commission/transport
+expense) → `sellMachine` removes the machine and clears attachment/header
+references → `scoreFarmRun` recomputes NAV from the surviving fleet.
 
-Back to [pack index](README.md).
+Lease: `lease_machine` (month 1) + scheduled months 2–12 → `machineryLeaseNight`
+→ `repossessExpiredLeases` removes the parlor at expiry; `collect` refuses the
+expired lease with `PREREQUISITE` + `enablingTool: 'lease_machine'`.
+
+## Verdict
+
+**Fully functional** (source-verified). No finding specific to this stage.
+
+## Notes
+
+- The prompt's "4%/yr depreciation with a 0.4 floor" is now carried by the
+  shared `appraisalResaleCents` (acquisition-date age where stamped, hours proxy
+  otherwise); the named legacy constants are retained but are not applied as a
+  second curve, so the realised hammer cannot outpace NAV.
+- `sell_machine` refuses a machine still referenced by a herd
+  (`MACHINE_IN_USE`, `enablingTool: 'manage_dairy'`) or a work order, which is
+  the correct recovery path for a bound parlor.
+

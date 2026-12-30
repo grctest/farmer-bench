@@ -1,44 +1,67 @@
-# Stage 3 - Grade after days: `grainGradeAfterStorageDays`
+# 03 — Grade after days: is the regrade written onto the sellable lot?
 
-**Question:** is the regrade written onto the sellable lot?
+## Function and live callers
 
-## What works
+`src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays` is a pure
+grade ladder:
 
-- The helper is live, not dead code. It is called from two Night writers:
-  1. `advanceStoredCropQuality` ([src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality](../../../src/farmbench/engine/crop-quality.ts), calls at ~1526 for malting/feed and ~1552 for other grades), itself called by the agronomy Night pass ([src/farmbench/engine/agronomy.ts#createAgronomySystem](../../../src/farmbench/engine/agronomy.ts)).
-  2. `ageStoredGrainGradesNight` ([src/farmbench/engine/market-system.ts#ageStoredGrainGradesNight](../../../src/farmbench/engine/market-system.ts), call at ~248), itself called from the market Night pass at ~750.
-- Both writers spread the result onto the lot itself (`{ ...lot, grade: regraded }` / `grade: aged`), so the mutation is persisted on the sellable lot, not a local copy.
-- The ladder is monotone and crop-aware ([src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays](../../../src/farmbench/engine/crop-quality.ts)):
+- `US No. 1`: `US No. 2` at 60 effective days, `US No. 3` at 120, `sample` at 240
+- `US No. 2`: `US No. 3` at 120, `sample` at 240
+- `US No. 3`: `sample` at 180
+- `malting`: `feed` at 180, `sample` at 365
+- `feed`: `sample` at 365
+- `storage_sensitive` crops multiply days by 1.5 (corn, barley, soybean,
+  `corn_early`, oats, winter wheat — `catalog/crops.ts#isStorageSensitiveCrop`)
 
-  | days (non-sensitive / sensitive) | US No. 1 | US No. 2 | malting |
-  | --- | --- | --- | --- |
-  | 60 / 40 | US No. 2 | US No. 2 | malting |
-  | 120 / 80 | US No. 3 | US No. 3 | malting |
-  | 180 / 120 | sample at 240 | sample at 240 | feed |
-  | 240 / 160 | sample | sample | feed (sample at 365) |
+It is **not** a dead helper. Live callers:
 
-  Fixed-input probe: sensitive corn at 45 d -> `US No. 2`, 90 d -> `US No. 3`, 181 d -> `sample`; malting at 121 d -> `feed`.
-- Storage sensitivity is a real catalog identity, not a guessed set: `STORAGE_SENSITIVE_CROP_IDS` and `isStorageSensitiveCrop` ([src/farmbench/catalog/crops.ts#STORAGE_SENSITIVE_CROP_IDS](../../../src/farmbench/catalog/crops.ts)).
-- The regraded grade reaches the sale: `effectiveGradeForLot` reads `lot.grade` ([src/farmbench/engine/drying.ts#effectiveGradeForLot](../../../src/farmbench/engine/drying.ts)), and both `spotQuoteForLot` ([src/farmbench/engine/markets.ts#spotQuoteForLot](../../../src/farmbench/engine/markets.ts)) and `settle_elevator` ([src/farmbench/tools/registry/logistics.ts#settle_elevator](../../../src/farmbench/tools/registry/logistics.ts), ~1741) consume it. See [06-settlement-coupling.md](./06-settlement-coupling.md).
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` — grain
+  malting/feed branch (line ~1595) and generic grain branch (line ~1643).
+- `src/farmbench/engine/market-system.ts#ageStoredGrainGradesNight` (line 268)
+  — the nightly pass for ordinary bushel grain.
+- `src/farmbench/engine/market-system.ts` also uses
+  `grainGradeAfterAging` (line 726) for the storage-loss-derived fallback,
+  but it early-returns when the lot carries a `storageLossPct` record.
 
-## What is broken
+The returned grade is written directly to the lot (`grade: nextGrade`) and
+that lot object is what the sale tools read. Confirmed by the arithmetic
+probe:
 
-### F10 (Low-Medium) - two independent aging implementations, no shared authority
+```json
+"corn_day_0": "US No. 1", "corn_day_40": "US No. 2",
+"corn_day_80": "US No. 3", "corn_day_160": "sample"
+```
 
-`advanceStoredCropQuality` and `ageStoredGrainGradesNight` implement the same ladder with different idempotency models (`storageLossPct` vs `lastMarketGradeAgeOrdinal`) and different eligibility (storability record vs no storability record). They happen not to double-age today only because each skips the other's lots (`ageStoredGrainGradesNight` returns early when `quality.storability !== undefined`, [src/farmbench/engine/market-system.ts#ageStoredGrainGradesNight](../../../src/farmbench/engine/market-system.ts), ~222-239). Any future lot that carries both fields would be aged twice, and the two ladders can drift independently.
+## Reaches the sellable lot
 
-### The ladder is one-way; there is no recovery entry
+- `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` reads the
+  persisted `lot.grade` into `saleableLots[].grade` and prices through
+  `spotQuoteForLot` → `effectiveGradeForLot` → `settledLotPriceCents`.
+- Nothing in the sale path re-reads the original harvest grade; the persisted
+  lot grade is authoritative (see [06-settlement-coupling.md](06-settlement-coupling.md)).
 
-`grainGradeAfterStorageDays` only ever returns the same grade or a worse one, and both writers feed it the *current* grade, so a lot that has reached US No. 3 can never return to US No. 2 even after drying (see [04-drying-recovery.md](./04-drying-recovery.md)). The docs describe aging but never state the one-way property for the agent.
+## Gaps
 
-### No projection is published
+- The ladder is computed inside the engine and is not exposed by any read
+  tool. There is no `daysToNextGrade`/`projectedGrade` field in
+  `sales.saleableLots`, `storage.lots`, `get_storage_status` or
+  `get_quality_schedule`; an agent must discover the thresholds by watching
+  the grade change (see [01-orientation.md](01-orientation.md)).
+- The `high moisture` grade is deliberately not part of the ladder
+  (`grainGradeAfterStorageDays('high moisture', n)` returns `'high moisture'`
+  unchanged), so a wet lot that is never dried does not age into a
+  `sample` label even after months in storage. This is a coverage gap if the
+  mechanic is meant to punish wet holding.
+- The regrade runs in two places (`advanceStoredCropQuality` and
+  `ageStoredGrainGradesNight`) selected by whether a `storability` record
+  exists. If a future writer stamps `storability` on ordinary grain, the two
+  sweeps could diverge; today the guard prevents double-aging.
 
-The ladder is not exposed as a readout anywhere (see [01-orientation.md](./01-orientation.md), F5). The agent cannot ask "what will this lot grade in 10 days?" even though the pure function is available.
+## Fix
 
-## How to fix
+Expose the ladder as a read-only table (`grainGradeAfterStorageDays` evaluated
+for 0/60/120/180/240/365 days) from
+`src/farmbench/tools/registry/quotes.ts#get_quality_schedule`, and add a
+`daysStored` / `projectedGrade` field to the saleable lot row built in
+`src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`.
 
-1. Extract one authority, e.g. `storedGrainGradeOutcome(lot, clock): { grade, lossPct, days, regraded }` in `crop-quality.ts`, and make both Night writers delegate to it (the market writer keeps its own idempotency stamp but not its own thresholds).
-2. Publish the projection: `projectedGradeInDays(lot, days, isStorageSensitiveCrop(lot.productId))` used by storage observation and `get_storage_status`.
-3. Document the one-way ladder in `lat.md/crops.md#Crop quality and rotation memory`, or add a recovery rule (e.g. re-grade from days-since-last-drying rather than absolute days).
-
-**Evidence:** [src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays](../../../src/farmbench/engine/crop-quality.ts), [src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality](../../../src/farmbench/engine/crop-quality.ts), [src/farmbench/engine/market-system.ts#ageStoredGrainGradesNight](../../../src/farmbench/engine/market-system.ts), [src/farmbench/catalog/crops.ts#isStorageSensitiveCrop](../../../src/farmbench/catalog/crops.ts).

@@ -1,65 +1,91 @@
-# Stage 1 — Orientation
+# 1. Orientation
 
-**Question.** Does the field readout expose wet-canopy days, prior-potato history and blight
-pressure *before* treatment decisions?
+## Scope
 
-## What works (source-verified)
+Does the field readout expose wet-canopy days, prior-potato history and blight
+pressure before treatment decisions?
 
-- `get_field_status` publishes a `blightPressure` numeric and a copy of `cropQuality` on the
-  field row — `src/farmbench/tools/registry/observability.ts:1112-1114`
-  (`blightPressure: field.cropQuality?.blightPressure ?? null`).
-- The same readout publishes the four-season `fieldHistory` with `cropId`, `yearIndex` and
-  optional `yieldPerAcre` — `observability.ts:1115-1121`. History is bounded to four entries in
-  `src/farmbench/engine/field-history.ts:45`, so a prior-potato-season count is reconstructible
-  by the agent.
-- Wet-canopy truth is readable: `leafWetnessHours` and `infectionPressure` are on the stand row
-  (`observability.ts:685-686`), and `rotationPathogenPressure` is published explicitly
-  (`observability.ts:689-695`) using `src/farmbench/engine/crop-quality.ts#rotationPathogenPressure`.
-- An actionable card is published when pressure is high: `blightProtectantWindow` gives
-  `startDay`, `endDay`, `blightPressure` and `enablingTool: 'spray_field'`
-  (`observability.ts:868-888`, gated on pressure ≥ 0.3 and a published flowering day).
-- The alert layer adds a crop-bound spray-window alert that reads the *same persisted blight
-  pressure* and offers `spray_field` — `src/farmbench/engine/observe-alerts.ts:1433-1451`
-  (`sprayWindowPressure = field.cropQuality?.blightPressure ?? stand.infectionPressure ?? 0`
-  for potato), via `src/farmbench/engine/pests.ts#cropSprayWindowAlert`.
-- Observation-level forecast and scouting alerts are wired: `pestForecastAlerts`
-  (`observe-alerts.ts:2134`, wired at `observe-views.ts:5078`) and `pestObservationAlerts`
-  (`pests.ts:735`, wired at `observe-views.ts:5077`) both expose treatment thresholds with an
-  enabling `spray_field` / `scout_field` tool.
-- A forward grade forecast is readable before lifting: `potatoFieldCureForecast` is called with
-  persisted blight pressure in `src/farmbench/engine/observe-views.ts:3480-3521` and exposed as
-  `cureForecast` with `enablingTools: ['harvest_field', 'store_root_crop']` on grade risk.
-- **design-intent:** `lat.md/precision-agronomy.md#Pest pressure` and `lat.md/weather.md#Forecasts`
-  describe exactly this observability contract (pest alerts in the observation tail, p10/p50/p90
-  forecast bands, enabling tools).
+## Design intent (source-verified)
 
-## Gaps for the agent (source-verified)
+- `lat.md/crops.md#Crop quality and rotation memory` — potato outcomes run through
+  `potatoBlightQuality` / `potatoCureOutcome`; rotation memory is the last four
+  seasons of field history.
+- `lat.md/precision-agronomy.md#Pest pressure` — disease pressure combines degree
+  days and leaf wetness; alerts are published in the observation tail.
+- `lat.md/weather.md#Daily weather` — `dailyWeather` generates temperature,
+  precipitation and humidity per seed/day, which feed leaf wetness.
+- `lat.md/crops.md#Yield and harvest` — the field record carries observation and
+  advisory views beside the stand.
 
-- `blightPressure` is published as an opaque 0..1 number. Its components — the 10–30 °C
-  temperature envelope, `min(1, precip/4)` moisture, stage canopy weight and the
-  `priorPotatoSeasons × 0.08` rotation term from
-  `src/farmbench/engine/crop-quality.ts#potatoBlightPressure` — are not broken out on the field
-  row. The separately published `rotationPathogenPressure` is a *different* helper and is not the
-  rotation input actually used by `potatoBlightPressure`, so a careful agent can be misled about
-  why pressure is high.
-- No **rolling wet-canopy-day count** exists anywhere in `src/` (searched `wetCanopyDays`,
-  `blightPressure`, `leafWetnessHours`, `priorPotatoSeasons`). `leafWetnessHours` is a per-stand
-  snapshot, not a count of mild wet days; the agent cannot directly observe the "mild wet canopy
-  days" accumulation the persona is asked to reason about.
-- Pressure is only persisted on the Night phase (`agronomy.ts:1564-1570`), so intra-day reads show
-  the last Night's value; this is consistent with the phase clock but should be disclosed.
+The public readouts expected by the lens are:
+
+| Readout | Where in source | Whole-field | Default zoned `F-001` |
+|---|---|---|---|
+| `blightPressure` / `cropQuality` | `get_field_status` → `observability.ts:1159`; `fieldCropQuality` written at `agronomy.ts:1605` | populated | **null** |
+| `leafWetnessHours`, `infectionPressure` | `get_field_status` → `observability.ts:724-725`; `get_observation` → `observe-views.ts:5968-5974` | 24 h / 0.867 | **null** |
+| `rotationPathogenPressure` | `observability.ts` derives from `field.fieldHistory` | 0.74 | 0 (field history still exposed) |
+| `fieldHistory` (last 4 seasons) | `observability.ts:1159-1166` | 2 potato rows | 2 potato rows |
+| `cureForecast` (grade/storability risk) | `observe-views.ts:5351-5405` via `potatoFieldCureForecast` | predicted `sample`, `gradeRisk: true` | **null** |
+| `zones[].cropId / stage` | `observability.ts` zone rows | n/a | populated |
+
+## Runtime verification (seed 1)
+
+`probes/probe-orientation-pressure.seed1.ts` / `.out`:
+
+- Seed 1 has **40 days at flowering with `potatoBlightPressure >= 0.5`** (56 days
+  at `>= 0.2`); peak day 64 (`tMin 9.4 °C`, `tMax 21.3 °C`, `24.6 mm`) prices 0.75
+  with no rotation memory.
+- On the **whole-field arm** the Night agronomy pass persisted
+  `cropQuality.blightPressure = 0.8875` at day 64, and `get_field_status` returned
+  `leafWetnessHours: 24`, `infectionPressure: 0.8667`,
+  `rotationPathogenPressure: 0.74`, `blightPressure: 0.8875`, and
+  `get_observation` returned a `cureForecast` with `predictedGrade: "sample"`.
+- On the **zoned arm** (the real default `F-001`, 2 zones, planted through
+  `plant_field`) the same day produced `persistedCropQuality: null` and every
+  field-level wetness/blight read was `null`; only the zone stage rows were visible.
+
+## What works
+
+- The field-history rows and the `get_field_status` contract for a whole-field stand
+  are correct and expose prior potato seasons before a treatment decision.
+- The field-weather forecast tool and `get_observation`'s `cureForecast` give the
+  agent an advisory forward grade signal on unzoned fields.
+
+## What is broken (for an AI agent)
+
+1. **Zoned fields are the default, and the whole lens disappears there.**
+   `createRun` produces `F-001` with `zones: 2`; `plant_field` writes the stand to
+   zones only (`field.cropStand === undefined`). The Night pass computes `zoneBlight`
+   at `agronomy.ts:2288` but only feeds it into that tick's `pestQuality`; it never
+   writes `field.cropQuality` (`agronomy.ts:1605` is gated on `field.cropStand`).
+   Consequently `get_field_status.blightPressure`, `leafWetnessHours`,
+   `infectionPressure`, `cropQuality` and the observation `cureForecast` are all
+   `null` on the default farm. The agent literally cannot orient on wet-canopy days
+   or blight pressure.
+2. **Zone-level telemetry is not published either.** `get_zone_detail`
+   (`observability.ts:1268-1530`) returns `stage` and static `pestLevel /
+   diseaseLevel`, but no `leafWetnessHours`, `infectionPressure` or `blightPressure`.
+   `withStandTelemetry` (`agronomy.ts:2114`) only stamps the whole-field stand.
+3. **Alerts skip zoned fields.** `pestForecastAlerts` (`observe-alerts.ts:2445`) and
+   `pestObservationAlerts` (`pests.ts:749`) iterate `field.cropStand` only, so the
+   default farm gets no pest forecast / threshold alerts for potato.
+4. `cropSprayWindowAlert` for potato (`observe-alerts.ts:1695-1715`) falls back to
+   `stand.infectionPressure ?? 0` when `field.cropQuality.blightPressure` is absent;
+   on a zoned field that read is also null, so the spray-window alert is silent.
 
 ## Fix
 
-- `src/farmbench/tools/registry/observability.ts` field row: alongside `blightPressure`, publish a
-  `blightPressureBasis` block (`temperatureFactor`, `moistureFactor`, `canopyWeight`,
-  `rotationTerm`, `sourceDay`) derived from the same helper inputs, and a rolling
-  `mildWetCanopyDays` counter persisted on the field by `createAgronomySystem`. Mark the block
-  `settlementInput: false` if it is advisory, and keep the existing `blightProtectantWindow` card
-  as the actionable surface.
+- Persist the zone blight pressure back to the field/zone state in the Night pass
+  (e.g. write `max(zoneBlight)` onto `field.cropQuality.blightPressure`, or add a
+  per-zone `blightPressure` record) so `get_field_status`, harvest and the cure
+  forecast share one authored truth.
+- Publish `leafWetnessHours`, `infectionPressure` and `blightPressure` on each zone
+  row in `get_field_status` and `get_zone_detail` (`observability.ts`).
+- Make `pestForecastAlerts`, `pestObservationAlerts` and the spray-window pressure
+  read the owning zone stand when `field.cropStand` is undefined.
+- Derive `cureForecast` from zone stands (weighted by acreage) in `observe-views.ts:5351`.
 
-## Evidence
+## Status
 
-`observability.ts:685-695, 868-888, 1112-1121` · `observe-alerts.ts:1433-1451, 2134-2223` ·
-`observe-views.ts:3480-3521, 5077-5078` · `crop-quality.ts#potatoBlightPressure` ·
-`field-history.ts:45` · `lat.md/precision-agronomy.md#Pest pressure` · `lat.md/weather.md#Forecasts`.
+- Evidence class: `source-verified` + `runtime-probed` (seed 1)
+- Outcome: **works for whole-field; broken on the default zoned field**

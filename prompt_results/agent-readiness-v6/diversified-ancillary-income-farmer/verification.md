@@ -1,117 +1,127 @@
-# Verification record
+# Verification
 
-**Audit header:** seed `1` (designated) - ruleset `realism_v1` - opening `standard` -
-horizon 365 days / 1,460 ticks - persona: diversified / ancillary-income farmer - source-only,
-runtime **not re-probed** (no dispatcher probe authorized).
+Static re-verification on 2026-12-28 against the current `src/` and `lat.md/` tree, plus fixed-seed public-dispatcher probes on seed `1`.
 
-## What was read
+## Fixed-seed dispatcher probes (seed `1`)
 
-- **Design docs:** every non-test Markdown page directly under `lat.md/` (including
-  `web-client.md`, `operator-dashboard.md` and all domain pages), plus root `README.md` and
-  `CHANGELOG.md`. `lat.md/tests/**` and `lat.md/.cache/**` were excluded. `plans/` and
-  `deferred/` were **not** read.
-- **Source:** the seam files named by the prompt and their call sites, including
-  `engine/diversified-enterprises.ts` (full 1,660 lines), `engine/power-system.ts` (full 828),
-  `engine/ancillary-income.ts` (full 200), `engine/custom-job-market.ts` (full 543),
-  `tools/registry/diversification.ts` (full 727), `engine/non-crop-insurance.ts` (relevant
-  halves), `engine/programs.ts#nonCropCoverageForAgritourism`,
-  `engine/land-enterprises.ts` (enrollment/NAV), `engine/scoring.ts` (NAV collection,
-  assembly, environmental-quality, obligations), `engine/state/invariants-extra.ts`
-  (`assertDiversifiedState`, `assertLeverageState`), `engine/state/invariants.ts` (hub call
-  sites), `tools/registry.ts` (assembly and schema narrowing), `runner/tool-validation.ts`,
-  `runner/dispatcher.ts` (invoke/commit paths), `engine/finance-system.ts`,
-  `engine/finance/obligations-night.ts`, `engine/finance/lending-night.ts`,
-  `engine/finance/compliance-night.ts`, `engine/finance/structure-wear-night.ts`,
-  `engine/automation.ts` (power night), `engine/agronomy.ts` (energy exclusions),
-  `engine/observe.ts`/`observe-views.ts` (diversified/energy slices),
-  `engine/market-system.ts` (byproduct gate), `engine/markets-specialty.ts` and
-  `engine/market-channels.ts` (byproduct gate), `tools/registry/structures.ts`
-  (`structureInUse`), `tools/registry/insurance.ts` (non-crop tools),
-  `tools/registry/operations.ts` (`get_power_status`), `tools/registry/market-channels.ts`
-  (custom job tools), `tools/registry/finance.ts` (`post_custom_offer`,
-  `record_ancillary_income`), `engine/machinery.ts` (structure condition write),
-  `engine/community.ts#adjustNeighbourStanding`, `engine/soil.ts#applyNutrients`,
-  `engine/ledger.ts#CHART_OF_ACCOUNTS`, and `tools/input-schema-fallbacks.ts` plus its JSON.
-- **Committed artifacts read as dated evidence (not run):** `docs/reference/tools.json` and
-  `docs/reference/tools/markets-17.json`; engine tests
-  `tests/unit/engine/diversified-enterprises.test.ts`, `tests/energy-settlement.test.ts`,
-  `tests/unit/energy-fixes-export.test.ts`, `tests/unit/engine/p1-ancillary-income.test.ts`
-  and the custom-work sections of `tests/unit/w4-inputs.test.ts`.
-- **Commands:** read-only inspection only - `ls`, `wc -l`, `grep`, `sed`, `awk`, a `python3`
-  JSON reader over the committed tool shards, and the `read` tool. No `bun`, no build, no
-  test, no provider, no dispatcher probe, no model call.
+All probes are in-memory via `createRun({seed:'1'})` → `createSession` → `invokeTool` (public dispatcher), no live model provider, no `bun test`. Run commands:
 
-## Prompt section-4 symbol checklist
+```
+bun prompt_results/agent-readiness-v6/diversified-ancillary-income-farmer/probes/probe-18-orientation.ts
+bun prompt_results/agent-readiness-v6/diversified-ancillary-income-farmer/probes/probe-18-agritourism.ts
+bun prompt_results/agent-readiness-v6/diversified-ancillary-income-farmer/probes/probe-18-field-to-energy.ts
+bun prompt_results/agent-readiness-v6/diversified-ancillary-income-farmer/probes/probe-18-biogas.ts
+bun prompt_results/agent-readiness-v6/diversified-ancillary-income-farmer/probes/probe-18-ancillary.ts
+bun prompt_results/agent-readiness-v6/diversified-ancillary-income-farmer/probes/probe-18-nav-repeatability.ts
+```
 
-`V` = source-verified in current code. `D` = verified against committed docs/artifacts only.
-`P` = part of this persona's loop.
+Result summary:
 
-| # | Symbol | Status | Note |
-| --- | --- | --- | --- |
-| 1 | `tools/registry/diversification.ts#diversificationToolEntries` | V P | 12 entries, orders 130-137 |
-| 2 | `tools/registry.ts#TOOL_REGISTRY` | V P | one sorted catalog; duplicate names throw at load |
-| 3 | `tools/registry.ts#exportToolSchemas` | V P | exports `providerVisibleTools()`; used for F18-02/03/04 |
-| 4 | `tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | V P | read via the TS module and the JSON table |
-| 5 | `engine/diversified-enterprises.ts#hostAgritourism` | V P | season/head/owner-hour/insurance/cap gates |
-| 6 | `engine/diversified-enterprises.ts#AGRITOURISM_OFFERINGS` | V P | four offerings |
-| 7 | `engine/non-crop-insurance.ts#policyActive` | V P | day + optional year context |
-| 8 | `engine/diversified-enterprises.ts#convertFieldToEnergy` | V P | F18-12, F18-16 |
-| 9 | `engine/diversified-enterprises.ts#settleEnergyContracts` | V P | F18-13 |
-| 10 | `engine/power-system.ts#settlePowerExport` | V P | once-key and grid gate |
-| 11 | `engine/power-system.ts#powerExportQuoteCents` | V P | meter-derived quote |
-| 12 | `engine/diversified-enterprises.ts#buildDigester` | V P | herd/structure/liability |
-| 13 | `engine/diversified-enterprises.ts#settleBiogasRevenue` | V P | F18-14, F18-23 |
-| 14 | `engine/diversified-enterprises.ts#applyDigestate` | V P | F18-15 |
-| 15 | `engine/soil.ts#applyNutrients` | V P | delegates to `applyNutrientFlux` |
-| 16 | `engine/ancillary-income.ts#ancillaryIncomeCents` | V P | one gross helper |
-| 17 | `engine/ancillary-income.ts#phaseAncillaryCapCents` | V P | 6,000/9,000/4,500/3,000 |
-| 18 | `engine/ancillary-income.ts#ancillaryDominanceGuard` | V P | annotation; caps do the blocking |
-| 19 | `engine/ancillary-income.ts#customWorkMarginCents` | V P | used only for the result field |
-| 20 | `engine/ancillary-income.ts#customWorkLateLiabilityCents` | V P | F18-08 |
-| 21 | `tools/registry/finance.ts#financeToolEntries` | V P | `post_custom_offer`, `record_ancillary_income` |
-| 22 | `engine/diversified-enterprises.ts#diversifiedDisposalProceedsCents` | V P | condition-scaled resale |
-| 23 | `engine/diversified-enterprises.ts#diversifiedDecommissionLiabilityCents` | V P | record sum |
-| 24 | `engine/state/invariants-extra.ts#assertDiversifiedState` | V P | F18-22 |
-| 25 | `engine/agronomy.ts#createAgronomySystem` | V P | energy exclusions on both paths |
-| 26 | `engine/scoring.ts#scoreFarmRun` | V P | dual-basis NAV |
-| 27 | `engine/scoring.ts#environmentalQualityBreakdown` | V P | structure condition, standing |
-| 28 | `engine/land-enterprises.ts#landEnterpriseNavBucket` | V P | memo bucket excluded from total |
-| 29 | `engine/finance-system.ts#createFinanceSystem` | V P | Night composer; non-crop premium sweep |
-| 30 | `engine/observe.ts#buildObservation` | V P | relevant slices only; the 4,826-line owner was not read end to end |
-| 31 | `engine/state/invariants.ts#assertStateInvariants` | V P | hub call sites for diversified/leverage/sub-seams |
-| 32 | `runner/dispatcher.ts#invokeTool` | V P | guard order, code registration, commit; the 1,858-line file was read at the relevant symbols |
+| Probe | Key observed results |
+|---|---|
+| orientation | Opening state confirmed (cash 10,000,000 c, line 5,000,000 c, F-001 40 ac, 60 head); all 17 diversification/power/ancillary/exit tools available; `get_enterprise_status` economy/digester gate; `get_profit_levers` names the tools |
+| agritourism | day 1 `OUT_OF_SEASON`; split 15 + 10 heads both `OK` with no policy (F18-02); same-phase cap exhaustion `HARNESS_ERROR` (F18-09); 25 heads without policy `INSURANCE_REQUIRED`; 24-head `harvest_dinner` `CAPACITY_EXCEEDED` (F18-07); afternoon cap 7,200 + 1,800 then `HARNESS_ERROR` |
+| field-to-energy | 10-acre solar `OK` (9,000,000 c, 900,000 c payable, `navDelta -3,300,000`); `FIELD_IS_ENERGY_SITE`; day 95 `NOT_DUE`; day 365 `OK` (519,648 c, 64,956 kWh); export success then alias `NOTHING_TO_SETTLE`; repeat `ALREADY_SETTLED`; staged wind 5 ac then planting still `FIELD_IS_ENERGY_SITE` (F18-03); retire `OK` then `NOT_FOUND`; lien `SALE_REQUIRES_LIEN_RELEASE` |
+| biogas | 60-head `SCALE_NOT_MET`; 100-head build `OK` (2,000,000 c, 200,000 c decommission, NAV delta 0); same-day settlement `OK` (1,000,000 c flat, 1,000 kg digestate) (F18-04); repeat `ALREADY_SETTLED`; digestate apply 40 kg / 3 kg-N/ha; same-day `ALREADY_APPLIED`; retire leaves digestate (`PRECONDITION_FAILED` apply; `VALIDATION_ERROR` sell) (F18-06) |
+| ancillary | offer `OK`; custom work without harvest WO → `NO_WORK_EVIDENCE`; wage path 6,000 c then safe `recordedCents 0`; after 7.92 h agritourism an afternoon 4 h call paid 4,000 c while `workedHoursToday` stayed 7.92 (F18-05); 12 h `OK`, 13 h `CAPACITY_EXCEEDED` |
+| nav/repeatability | holding/forced NAV before/after conversion; obligations +900,000; second-year energy settlement `OK` (591,848 c); `end_phase` day 365 → year 1 day 1 with energy site intact |
 
-## What was not verified
+## Source symbol anchors
 
-- **No runtime behaviour.** Nothing was dispatched, ticked or scored. Claims that an order
-  activates, that a 365-day run reaches terminal state, or that a persona profits remain open.
-- **No tests.** The prompt and the operator both forbid `bun test` and the full check chain.
-- **No live provider or dispatcher probe** (not authorized).
-- The full `observe.ts` (4,826 lines), `scoring.ts` (1,937), `invariants-extra.ts` (3,459),
-  `dispatcher.ts` (1,858) and `finance.ts` (3,200+) were inspected at the relevant symbols only,
-  not line by line.
-- No web-client or dashboard flow was executed; those docs were read for context only.
-- Prior `agent-readiness*` / `code-quality*` reports were not consulted before findings were
-  formed (the prompt allows them only as leads); the prompt's implementation notes were treated
-  as historical.
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes | yes | 12 |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | 13 |
+| `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | yes | yes | yes | 5 |
+| `src/farmbench/engine/diversified-enterprises.ts#hostAgritourism` | yes | yes | yes | 4 |
+| `src/farmbench/engine/diversified-enterprises.ts#AGRITOURISM_OFFERINGS` | yes | yes | yes | 11 |
+| `src/farmbench/engine/non-crop-insurance.ts#policyActive` | yes | yes | yes | 23 |
+| `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` | yes | yes | yes | 3 |
+| `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` | yes | yes | yes | 7 |
+| `src/farmbench/engine/power-system.ts#settlePowerExport` | yes | yes | yes | 6 |
+| `src/farmbench/engine/power-system.ts#powerExportQuoteCents` | yes | yes | yes | 13 |
+| `src/farmbench/engine/diversified-enterprises.ts#buildDigester` | yes | yes | yes | 4 |
+| `src/farmbench/engine/diversified-enterprises.ts#settleBiogasRevenue` | yes | yes | yes | 3 |
+| `src/farmbench/engine/diversified-enterprises.ts#applyDigestate` | yes | yes | yes | 3 |
+| `src/farmbench/engine/soil.ts#applyNutrients` | yes | yes | yes | 19 |
+| `src/farmbench/engine/ancillary-income.ts#ancillaryIncomeCents` | yes | yes | yes | 7 |
+| `src/farmbench/engine/ancillary-income.ts#phaseAncillaryCapCents` | yes | yes | yes | 13 |
+| `src/farmbench/engine/ancillary-income.ts#ancillaryDominanceGuard` | yes | yes | yes | 7 |
+| `src/farmbench/engine/ancillary-income.ts#customWorkMarginCents` | yes | yes | yes | 3 |
+| `src/farmbench/engine/ancillary-income.ts#customWorkLateLiabilityCents` | yes | yes | yes | 7 |
+| `src/farmbench/tools/registry/finance.ts#financeToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/engine/diversified-enterprises.ts#diversifiedDisposalProceedsCents` | yes | yes | yes | 2 |
+| `src/farmbench/engine/diversified-enterprises.ts#diversifiedDecommissionLiabilityCents` | yes | yes | yes | 3 |
+| `src/farmbench/engine/state/invariants-extra.ts#assertDiversifiedState` | yes | yes | yes | 3 |
+| `src/farmbench/engine/agronomy.ts#createAgronomySystem` | yes | yes | yes | 5 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 26 |
+| `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` | yes | yes | yes | 10 |
+| `src/farmbench/engine/land-enterprises.ts#landEnterpriseNavBucket` | yes | yes | yes | 3 |
+| `src/farmbench/engine/finance-system.ts#createFinanceSystem` | yes | yes | yes | 7 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 34 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 30 |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | yes | 41 |
+| `src/farmbench/engine/diversified-enterprises.ts#DIGESTATE_HANDLING_COST_CENTS_PER_KG` | yes | yes | yes | 2 |
+| `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_KW` | yes | yes | yes | 5 |
+| `src/farmbench/engine/power-system.ts#GENERATOR_REGISTRATION_FUEL_L` | yes | yes | yes | 6 |
+| `src/farmbench/engine/ledger.ts#postOnceKeyedLedgerEntry` | yes | yes | yes | 55 |
+| `src/farmbench/engine/power-system.ts#creditPowerExportMeter` | yes | yes | yes | 4 |
+| `src/farmbench/engine/scheduler/capacity.ts#ownerHoursForState` | yes | yes | yes | 14 |
+| `src/farmbench/engine/programs.ts#nonCropCoverageForAgritourism` | yes | yes | yes | 3 |
 
-## How the findings would be confirmed at runtime (if authorized later)
+## Source files cited
 
-1. F18-02/F18-03/F18-04: read `exportToolSchemas()` and assert the required keys; then dispatch
-   the native-shaped calls on seed 1.
-2. F18-05: accept a late custom job and compare `cashCents` delta with the returned
-   `netCents`; assert the ledger entry balances.
-3. F18-06: accept the same offer twice through the dispatcher and assert
-   `harnessErrors` stays empty and the second code is a rejection.
-4. F18-07/F18-09: post two offers and accept both in one phase; assert the second records 0
-   once the phase cap is consumed, and that the combined season total never exceeds
-   4,000,000c.
-5. F18-10/F18-11: two same-day record calls on one completed harvest order; a 40-unit offer
-   with no `ownerHours`.
-6. F18-12: convert a field carrying a perennial block and assert refusal.
-7. F18-13: convert on day 300 and settle on day 365 with a fixed weather source; compare with
-   a day-1 site.
-8. F18-14: settle biogas on day 1 and compare with `settlementDueDay`.
-9. F18-15: retire the digester with digestate on hand and try to apply it.
-10. F18-16: compare the `structures`/`equipment` account balances before build and after
-    retirement.
+- `src/farmbench/engine/agronomy.ts` — present
+- `src/farmbench/engine/ancillary-income.ts` — present
+- `src/farmbench/engine/diversified-enterprises.ts` — present
+- `src/farmbench/engine/finance-system.ts` — present
+- `src/farmbench/engine/land-enterprises.ts` — present
+- `src/farmbench/engine/non-crop-insurance.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/power-system.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/soil.ts` — present
+- `src/farmbench/engine/state/invariants-extra.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/runner/dispatcher.ts` — present
+- `src/farmbench/tools/input-schema-fallbacks.ts` — present
+- `src/farmbench/tools/registry.ts` — present
+- `src/farmbench/tools/registry/diversification.ts` — present
+- `src/farmbench/tools/registry/finance.ts` — present
+
+## lat.md references
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/enterprise-economics.md` | yes |
+| `lat.md/land-water.md` | yes |
+| `lat.md/environmental-systems.md` | yes |
+| `lat.md/compliance-trade.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/marketing-channels.md` | yes |
+| `lat.md/events-markets.md` | yes |
+| `lat.md/crops.md` | yes |
+| `lat.md/livestock-systems.md` | yes |
+| `lat.md/state-model.md` | yes |
+| `lat.md/state-seams.md` | yes |
+| `lat.md/invariants.md` | yes |
+| `lat.md/lat.md` | yes |
+| `lat.md/provenance-integrity.md` | yes |
+
+## Summary
+
+- Anchors checked: 39
+- Missing anchors: 0
+- Zero-caller anchors: 0
+- Unexported anchors: 0
+- lat.md references unresolved: 0
+- Fixed-seed dispatcher probes executed: 6 (seed `1`, in-memory, no live model provider)
+- New finding from probes: F18-09 (Critical, agritourism cap-exhaustion `HARNESS_ERROR`)
+- Source, test, catalog, configuration and `lat.md/` files modified: none
+

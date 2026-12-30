@@ -1,28 +1,91 @@
-# Stage 6 — Missed windows
+# 06 — Missed windows
 
-**Question:** does `applyDeliveryWindowMisses` fire on an expired booking and change standing?
+**Stage question:** does `applyDeliveryWindowMisses` fire on an expired booking
+and change standing?
 
-**Docs:** `lat.md/events-markets.md#Contracts and futures`, `lat.md/marketing-channels.md#Direct channels`, `lat.md/scoring.md#Settlement trust boundaries`.
+## Evidence class
+
+- Source: `source-verified`
+- Runtime: `runtime-probed`, seed `1` (`run/probe-miss.ts`,
+  `run/probe-year.ts`)
+
+## What the design intends
+
+`lat.md/events-markets.md#Contracts and futures` says a missed physical
+delivery window costs `DELIVERY_MISS_PENALTY_CENTS_PER_BU` (8 c/bu) and docks
+buyer standing once; `lat.md/marketing-channels.md#Direct channels` says an
+elevator window miss lowers standing by `min(15, 5 + ceil(daysLate))`.
+
+## What the code does
+
+- `applyDeliveryWindowMisses` (`src/farmbench/engine/market-system.ts:1049`) is
+  called on the **night** path of `createMarketSystem`
+  (`market-system.ts:573`).
+- It selects `scheduled` `delivery` rows whose due day has passed
+  (`deliveryWindowMissed`, `elevator.ts:105`), computes `daysLate`
+  (`deliveryDaysLate`, `elevator.ts:118`), applies
+  `deliveryWindowStandingDelta(daysLate)`
+  (`src/farmbench/engine/direct-channels.ts:205`) to
+  `extendedSystems.marketSalePaths.counterpartyStanding[buyer]`, removes the
+  booking, posts `bushels × 8` cents to cash as a realized loss, and appends a
+  `DELIVERY_WINDOW_MISSED` notice with `penaltyCents` and `enablingTool:
+  'manage_markets'`.
+- The buyer key is `item.rankedBuyerId ?? item.productId ?? 'elevator'`.
+  `schedule_delivery` rows have no `rankedBuyerId`, so the key is the canonical
+  `productId` (`elevator` for the shared elevator, `coop_contract` for coop).
+
+## Runtime probe (seed 1)
+
+`run/probe-miss.ts` scheduled 500 bu to `elevator` and 500 bu to
+`coop_contract` for day 200, then ticked 8 phases to day 202 morning:
+
+```json
+{
+  "remainingScheduled": [],
+  "missNotices": [
+    { "id": "NOTICE-DELIVERY-MISSED-0-201-DELIVERY-1",
+      "message": "Delivery booking DELIVERY-1 to elevator missed its window by 1 day(s); 4000c posted to cash; 4000c realized loss",
+      "penaltyCents": 4000, "enablingTool": "manage_markets" },
+    { "id": "NOTICE-DELIVERY-MISSED-0-201-DELIVERY-2",
+      "message": "Delivery booking DELIVERY-2 to coop_contract missed its window by 1 day(s); 4000c posted to cash; 4000c realized loss",
+      "penaltyCents": 4000, "enablingTool": "manage_markets" }
+  ],
+  "counterpartyStanding": { "elevator": 64, "coop_contract": 64 }
+}
+```
+
+`4000 c = 500 bu × 8 c/bu`; `70 → 64 = −min(15, 5 + 1)` for one day late.
+
+`run/probe-year.ts` also expires a day-364 booking across the year boundary and
+finds it removed with `coop_contract` standing 64 on year 1 day 1.
 
 ## What works
 
-- **source-verified** `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses` is called from `createMarketSystem` inside the `clock.phase === 'night'` branch (line 552), so it runs on the real Night path every day. It selects `kind: 'delivery'` items with `deliveryWindowMissed(...)`, removes them, posts one `losses`/`cash` entry per miss via `postMarketRealizedLoss` at `DELIVERY_MISS_PENALTY_CENTS_PER_BU` (8c/bu), lowers `counterpartyStanding[buyer]` by `deliveryWindowStandingDelta(daysLate)` (clamped 0..100), and emits one stable `DELIVERY_WINDOW_MISSED` notice with the bushels, posted cents and enabling tool.
-- **source-verified** `src/farmbench/engine/direct-channels.ts#deliveryWindowStandingDelta` is shared: `0` days late → `+2`; otherwise `-min(15, 5 + ceil(daysLate))`. It is also used by `src/farmbench/tools/registry/community.ts` for co-op deliveries and (in a dead branch, see below) by `sell_spot`.
-- **probe-verified (P3)** Seed 1: after booking 2,400 bu to the processor and hauling 800, the leftover 1,600-bu booking expired. At the next day the notice read `Delivery booking DELIVERY-1 to processor missed its window by 1 day(s); 12800c posted to cash; 12800c realized loss`, cash fell, and `counterpartyStanding.processor` became 64 (70 − 6). The booking was gone from `scheduled`.
+- Misses fire exactly once on the night pass, remove the booking, post a
+  visible cash penalty and change the buyer's standing.
+- The notice names the penalty and the enabling tool, and the standing write
+  survives the year rollover.
+- A booking consumed by `haul_load` is not double-counted as a miss.
 
-## What is broken or missing
+## What is broken for an agent
 
-- **source-verified** The two booking paths disagree. `haul_load` consumes the booking in the same call that creates the work order, so a haul that arrives days late is never a miss; `sell_spot scheduleHaul` leaves the booking until `applyHaulWorkOrder` completes, so a slow haul can be charged a miss (and the booking removed) while the grain is still en route. The completion hook then finds no booking to remove because the Night pass already did.
-- **source-verified** There is no pre-deadline alert for the farm's own delivery bookings. `src/farmbench/engine/observe-alerts.ts#namedDeadlines` covers contract and specialty deliveries, and `scheduledDeadline` is used by other notice families; a `kind: 'delivery'` item only appears in `dueYesterday` after the day has passed. An agent cannot see "your booking is due today" on the deadline wall.
-- **probe-verified (P6) / source-verified** A first miss *improves* the blended buyer score. `applyDeliveryWindowMisses` starts standing at `standing[buyer] ?? 70` (market-system.ts line 1053), but `getBuyerStanding` with no delivery record returns the reputation score alone (default 50). After one miss at 64 the blend is `round((50 + 64)/2) = 57`: price multiplier 1.007 and terms 1.014, both better than the pre-miss 1.0. It takes four misses (70 → 46) to go below neutral 50.
-- **source-verified** On-time delivery never earns the `+2`: a successful elevator haul removes the booking and no path calls `deliveryWindowStandingDelta(0)`. The `+2` branch is only reachable from the co-op delivery tool.
-- **source-verified** `sell_spot`'s missed-window standing block is unreachable: it computes `deliveryWindowMissed(dueDay = clock.day, ..., clock.day, ...)` (always false) and then adjusts standing. Only the Night pass and the co-op tool actually move standing.
-- **source-verified** A miss is charged on the unhauled remainder even when part of the booking was hauled (P3: 800 of 2,400 arrived; the remaining 1,600 was penalized at 8c/bu), and the agent gets no same-day chance to rebook or reduce the booking.
+1. **A partially hauled booking leaves the remainder to miss.** Because the
+   truck carries 892 bu and a 5,000 bu booking can only be partially hauled in
+   a day (`05-booking.md`), the unhauled remainder is penalised at 8 c/bu and
+   docks standing — the agent is punished for booking the published 5,000 bu
+   band.
+2. **The penalty notice points at `manage_markets`.** `penaltyCents`/realized
+   loss uses `MARKET_REALIZED_LOSS_ENABLING_TOOL`; for a haul booking the
+   actionable tool is `schedule_delivery` or `haul_load`, not `manage_markets`.
+3. **Elevator misses land on a standing key that buyer terms never read** (see
+   `07-standing.md`), so the standing change is observable via
+   `get_market_standing` but does not price the next haul.
 
-## Fix
+## Fixes
 
-1. Give a delivery booking one lifecycle shared by both paths: stamp `dueDay` on the haul order, consume the booking on verified arrival for both, and exempt a haul that is in progress from the miss sweep.
-2. Publish a `delivery_due` deadline/alert (with `schedule_delivery`/`haul_load` as enabling tools) for every live booking before the Night sweep.
-3. Seed miss standing at the same neutral baseline the standing read uses (50), or make the read treat a missing delivery record as the same 70; then one miss cannot raise the score.
-4. Award the on-time `+2` at verified arrival, or delete the claim from the docs.
-5. Remove or fix the dead `sell_spot` miss branch.
+- Emit the miss notice with `enablingTool: 'schedule_delivery'` (or the booking
+  owner) for `delivery` rows rather than the market realized-loss tool.
+- Make the shared-elevator capacity/queue realistic or let the truck fleet haul
+  the booked quantity so a booking can be fulfilled before the night pass.
+- Resolve the standing key through `standingKeyForBuyer` before write so
+  elevator misses land on the key ranked terms read.

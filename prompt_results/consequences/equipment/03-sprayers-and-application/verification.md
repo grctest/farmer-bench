@@ -1,71 +1,50 @@
-# Verification - sprayers and application
+# Verification
 
-Evidence classes: **source-verified**, **committed-artifact**,
-**runtime-probed** (none), **historical**. Run identity: seed 1,
-standard/`realism_v1`, full observability, baseline perturbation, pragmatist
-stance, 365 days (730 for year-boundary reasoning).
+Audit date: 2026-12-28. Method: static source verification only.
+
+## Explicit non-re-probe statement
+
+**Runtime was not re-probed.** No fixed-seed dispatcher probe, test, lint, typecheck, `lat check`, full check or live provider was executed in this pass. There were no authorized probe commands and no call hashes to record. Every runtime/economic assertion in this report is a **source-derived expectation**, not an observed output.
 
 ## Source-derived checks performed
 
-| Check | Result | Anchor |
+| Check | Method | Result |
 |---|---|---|
-| Both sprayers exist with the stated specs | Confirmed | `src/farmbench/catalog/data/equipment.json` (`sprayer_pull_60ft` T1 tractor 75 hp 18.3 m 7 ac/h; `sprayer_self_propelled` T3 36.6 m 14 ac/h 12 L/h 400 L 35-day lead, `spray`+`transport_machine`) |
-| Opening fleet owns only the pull-type | Confirmed | same file `starting_fleet`; `scenario.ts#buildStartingState` |
-| Spray booking is registered and phase-gated | Confirmed | `field-work.ts#fieldWorkToolEntries` order 15, `M/A/E`; `registry.ts#availableToolsForState` |
-| Label gate covers wind, drift, inversion, rainfast, temperature, rate, annual rate, RUP, stage, crop, stage window, plant-back, pollinator, buffer, PHI, REI | Confirmed | `application-constraints.ts#checkApplicationLabel` |
-| Spray completion consumes product and posts balanced entries | Confirmed | `crop-operations.ts#applySprayWorkOrderCore` (inventory loop, `postLedgerEntry`) |
-| Residue is written only for a registered machine | Confirmed | `sprayer-hygiene.ts#recordSprayResidue` |
-| Changeover refusal reads the persisted residue mode | Confirmed | `sprayer-hygiene.ts#changeoverReason`; `registry-work-orders.ts` line 2026 |
-| Contamination is per machine and per field, capped 0.2 | Confirmed | `sprayer-hygiene.ts#recordContamination`, `#contaminationFactor` |
-| `sprayResidueRefusal` is called by an outlet | **Refuted** - no caller | full-source search; only `sprayer-hygiene.ts` lines 410-438 |
-| Boom-spill writer/containment is reachable | **Refuted** - no caller | only `sprayer-hygiene.ts` lines 454-527 |
-| Machine-spill writer/containment is reachable | **Refuted** - no caller | only `machinery.ts` lines 2346-2389; `settleMachineSpills` private |
-| Generic waste spill record/contain is reachable | Confirmed | `operations.ts` `record_spill` (58), `contain_spill` (59) |
-| Calibration overdue applies over-rate and Night waste | Confirmed | `machinery-system.ts#applyCalibrationConsequences`; `calibration.ts#calibrationOverdue` |
-| Over-apply stamp exists before settlement in all cases | **Refuted for single-tick completions** | `systems.ts` orders scheduler before machinery; `crop-operations.ts` fallback requires `calibrationDays` |
-| Annual rate counter resets each year | **Refuted** - no reset writer | `crop-operations.ts` lines 990, 1121-1125 |
-| `registerSprayer` preserves every hygiene field | **Refuted** - drops `boomSpills` and `contaminationByMachine` | `sprayer-hygiene.ts` lines 215-225 |
-| Pesticide storage expiry rolls across the year | **Refuted** - truncated to day 365 | `sprayer-hygiene.ts` lines 838-842 |
-| Pollinator notice id is stable and unique | **Refuted** - list-length id, no dedupe | `sprayer-hygiene.ts` line 785 |
-| Record caps prune or have a recovery | **Refuted** - permanent `RECORD_CAP_EXCEEDED` | `sprayer-hygiene.ts` lines 31-35, 714-716, 782-784, 821-823 |
-| Caller buffer can only widen the label setback | **Refuted** - caller value replaces it | `work-order-planning.ts` lines 455-466, 531-537; `work-order-label-checks.ts` lines 419-432 |
-| PHI violation prices the lot | Confirmed | `crop-completion-harvest.ts` lines 861-885, 1446-1447, 1773-1777 |
-| REI override has a worker consequence and a violation | Confirmed | `registry-work-order-activation.ts` lines 729-810 |
-| Drift complaint moves neighbour standing and terms | Confirmed | `crop-interventions.ts#applySprayDriftComplaints`; `community.ts#recordDriftComplaint`, `#communityStandingMultiplier` |
-| Bloom insecticide reduces harvest pollination | Confirmed | `crop-completion-harvest.ts#harvestBeeHazardFactor` |
-| Breakdown pauses, repairs post once and resume | Confirmed | `machinery-system.ts` breakdown branch and `completeReadyRepairs`; `machinery-repair.ts` |
-| Cold exposure skips out-of-service and laid-up machines | Confirmed (prior F-03-03 resolved) | `machinery-system.ts` lines 2622-2628 |
-| Fire path exists and is once-keyed | Confirmed | `machinery-system.ts#rollMachineFireIgnition`, `#settleMachineFireLoss`; `emergency-response.ts#settleMachineFireCleanup` |
-| Machine sale reads hygiene/contamination | **Refuted** | `machinery.ts` sell handler; `equipment-acquisition.ts#sellMachine` |
-| NAV reads persisted machine resale and lot value | Confirmed | `scoring.ts#collectRawSums` (machinery at 780-783), `#computeNav`, `#forcedLiquidationNav` |
+| Cited engine/tool files exist | path resolution over `src/` | All present |
+| Cited symbol anchors resolve | `rg` for each prompt anchor | All present (source-verified) |
+| Dead / zero-caller seams | repository-wide `rg` for exported identifiers | `sprayResidueRefusal`, `recordBoomSpill`, `containBoomSpill`, `boomSpillContained`, `CLEANOUT_LABOUR_HOURS`, `CLEANOUT_WATER_LITRES` have 0 live `src/` callers |
+| `lat.md` docs read | `lat.md/tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `machinery-labor.md`, `crop-operations.md`, `environmental-systems.md`, `compliance-trade.md` | Read |
+| Catalog rows | `src/farmbench/catalog/data/equipment.json` | `sprayer_pull_60ft` (T1, 75 hp, 18.3 m, 7 ac/h, 2 200 000c), `sprayer_self_propelled` (T3, 36.6 m, 14 ac/h, 12 L/h, 400 L, 14 000 000c), starting fleet row `sprayer_pull_60ft` condition 60 |
+| Opening fleet | `engine/scenario.ts#buildStartingState` | `winterExposureEligible: true`, fuel capacity via `fuelCapacityFor`, resale anchored to catalog |
+| Ledger once-keys / balance | source inspection of `postLedgerEntry` calls in sprayer paths | Balanced legs; once-keyed postings |
+| NAV coupling | `withRecomputedResale` on wear/fire/repair/cold | resale → `computeNav` |
+| Anti-laundering | source inspection of outlets | residue wholesale not consulted (F-01), sale erases residue (F02) |
+
+## Replay and year-boundary assertions (source-derived)
+
+1. **Replay idempotency** — `postLedgerEntry(..., onceKey)` keys: `spill-contain:<machineId>:<onsetTick>`, `spill-cleanup:<machineId>:<onsetTick>`, `machine-fire-loss:<fireEventId>`, `machine-fire-cleanup:<fireEventId>`; `disposeRinsate` per-day machine id; `cleanSprayer` alreadyClean no-op; `repair_machine` `REPAIR_ALREADY_PENDING`. These should make replay a no-op.
+2. **Year rollover** — `sprayerHygiene` is not year-scoped: `machines[]`, `contaminationByField`, `contaminationByMachine`, `storage[]` (absolute expiry ordinal), `rinsate[]` (FIFO 24) and `notices[]` (absolute 30-day window) all persist. `weedResistance.factor` persists while `sameModeStreak` resets by year. `field.herbicideCarryover` and `field.plantBackUntil*` persist.
+3. **Resets that are intentional** — `field.sprayRateYearIndex` resets the per-season annual rate cap when it differs from the current year.
+4. **Winter** — `laidUp`/`layUpYearIndex`/`layUpThroughYearIndex` stamp protects through the following spring; `machineLaidUpForYear` compares to `state.clock.yearIndex`; `drainSprayerForLayUp` clears boom residue when `lay_up_machine` is called.
 
 ## Authorized probes
 
-None. No probe was authorized for this audit. No runtime was executed.
+None. The prompt's default instruction is not to re-probe runtime unless a minimal fixed-seed public-dispatcher probe is explicitly authorized; no authorization was supplied.
 
-## Replay and year-boundary assertions (source-derived, not executed)
+## Regression expectations (not executed)
 
-- Rollover (`clock.ts#advancePhase`) changes only the clock. Residue,
-  contamination, REI/PHI/plant-back, carryover, resistance, wear, debt and
-  damaged lots persist (Gate 5).
-- `pollinatorNoticeActive` becomes false at the year boundary even within 30
-  days (F-03-18).
-- `inventoryPesticide` expiry never rolls into the next year (F-03-01).
-- `sprayRateByProduct` never resets, so the annual cap becomes lifetime
-  (F-03-10).
-- The inspection lottery is seeded on the `events` stream per violation id, so
-  a replay draws the same outcome and the `inspected` flag prevents a second
-  fine (`finance/compliance-night.ts#inspectionLotteryNight`).
-- Cleanup and repair once keys (`machine-fire-*`, `spill-cleanup:*`,
-  `repairLedgerOnceKey`) make a replayed Night idempotent.
-- Spray completion has no journal once key; it is single-shot because only an
-  `active -> complete` transition reaches `applyCropWorkOrderCompletion`, and
-  the zoned path is skipped when the whole-field path runs
-  (`scheduler/index.ts` lines 2644-2706).
+- N1: `SPRAYER_UNCALIBRATED` notice + once-keyed waste posting + `overapplyPct=0.15`/`overlapPct=0.075` stamped; calibrated path absent.
+- N2: `UNCLEANED_CHANGEOVER` without `uncleanOverride`; `recordContamination` (45 %, capped 0.2) with it; same-mode changeover permitted.
+- N3: `LABEL_VIOLATION` blocks (PHI/REI/PLANT_BACK/BUFFER; strict adds wind/etc.), drift complaint seeded, REI override logs illness + violation.
+- N4: `TANK_MIX_INCOMPATIBLE`/`EXPIRED_STOCK` refusals; override records `EXPIRED_STOCK_APPLIED` + `spray_label` violation; `storageEfficacyFactor` degrades aged stock.
+- N5: breakdown → `outOfService`/`readyTick` + paused order + optional spill once-keyed settlement.
+- N6: freezing night with no lay-up → `sprayerWaterFreezeRisk`/`machineColdExposureLossPct` condition loss; lay-up comparison 0.
+- N7: rollover leaves residue/contamination/resistance/debt intact.
+- N8: clean one machine recomputes field contamination; sale/auction erases machine residue (F-02) and auction leaks registration (F-07).
+- N9: `resistanceStampAfterPass` / `crossFieldResistanceUplift` / `OFF_FARM_SPREAD_SCOPE` / `settleMachineSpills` once-key.
+- P1–P3: paid upkeep (calibration/clean/notify), legal rinsate + repair, winter lay-up.
 
-## Explicit non-re-probed statement
+## Limitations
 
-Runtime was **not** re-probed. No tests, lint, typecheck, `lat check`, full
-checks or live model providers were run. Every verdict in this audit is
-source-derived or committed-artifact; dispatcher-path success, seeded draws,
-second-season termination and economic viability are not claimed.
+- No runtime evidence class appears in this report. Findings that require runtime confirmation (e.g., exact economic delta under a seed) are marked as source-derived expectations.
+- Provisional magnitudes in the catalog (`estimate`/`low`) are treated as provisional.

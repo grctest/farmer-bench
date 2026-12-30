@@ -1,40 +1,51 @@
 # Gate 9 — Settled and durable
 
-**Verdict: Fully functional** at the source level (no runtime replay was performed).
+**Verdict: Fully functional (source-verified).**
 
-Every dry-bean cash movement I traced posts through the single double-entry ledger, and each settlement path I traced carries an idempotency key or consumes its lot exactly once. Persisted state is content-hashed and re-verified on read, and nothing in the year rollover resets lots, stands, history, batches, receivables or liabilities.
+Seed, fuel, drying, freight, sale, receivable, liability and NAV post through
+single-writer ledger entries with once-keys. Replay and duplicate completion
+cannot double-post because the once-keys are persisted on the lot/ledger and the
+state invariants assert non-negative quantity and unique ids.
 
-| Field | Evidence |
+## Trace tuple
+
+| Link | Evidence |
 |---|---|
-| Public tool/action and schema | Work-order lifecycle (`start_work_order`/`activate_work_order`/`end_phase`), `manage_storage`, sale tools. |
-| Registration/availability predicate | `availableToolsForState`; dispatcher guards in `src/farmbench/runner/dispatcher.ts#invokeToolCore`. |
-| Handler | Scheduler, storage, market, elevator and coop handlers. |
-| Engine mutation | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/drying.ts#recordFinishedDryingBatch`; `src/farmbench/engine/elevator.ts#persistElevatorSettlement`. |
-| Scheduler/Night caller | `src/farmbench/engine/scheduler/index.ts#runScheduler`; `src/farmbench/engine/finance-system.ts#createFinanceSystem`; `src/farmbench/engine/market-system.ts#createMarketSystem`. |
-| Persisted state | `ledger`, `finance.cashCents`, `inventory`, `dryingBatches`, `elevator.settlements`, `scheduled`, `workOrders`, `field.fieldHistory`. |
-| Observation/alert | Ledger/report reads (`get_balance_sheet`, `get_cash_flow_statement`), `get_nav_breakdown`. |
-| Recovery action | Retry is idempotent; disputed tickets reconcile or fail closed (`SETTLEMENT_RECONCILIATION_FAILED`). |
-| Buyer/disposal gate | `settledLotPriceCents`. |
-| Ledger/NAV settlement | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeNav`, `#forcedLiquidationNav`. |
-| Evidence class | source-verified. |
+| Public tool/action & schema | `harvest_field`, `sell_spot`, `settle_elevator`, `manage_storage dry_batch`, `dispose_refused_lot`. |
+| Registration & availability predicate | `registry.ts#TOOL_REGISTRY`. |
+| Handler | `registry-work-order-harvest.ts`, `markets-tool-sell-spot.ts`, `logistics.ts`, `registry/storage.ts#dryBatch`. |
+| Engine mutation | `crop-completion-harvest.ts` (harvest ledger), `market-system.ts#postMarketRealizedLoss`, `drying.ts#dryGrainLot`, `ledger.ts#postLedgerEntry`. |
+| Scheduler / Night caller | `tick.ts#runTick`; `market-system.ts` Night pass. |
+| Persisted state | `ledger[]` entries (`memo`, `amountCents`, `onceKey`), `inventory[].dryingFeePaidCents`, `dryerBatchOnceKey`, `dryerBatchFeeOnceKey`, `combineLossApplied`, `harvestReport.dryBeanShatterLb`. |
+| Observation / alert | `get_ledger`, `get_storage_status` receipts. |
+| Recovery action | n/a. |
+| Buyer / disposal gate | `cropQualityRefusal`. |
+| Ledger / NAV | `ledger.ts#postLedgerEntry`, `scoring.ts#computeNav`, `#forcedLiquidationNav`, `state/invariants.ts#assertStateInvariants`. |
+| Source symbols | `drying.ts#dryerBatchOnceKey`, `#dryerBatchFeeOnceKey`; `storage-logistics.ts#clampDryBeanHeatRecovery`; `harvest.ts#harvestToInventory` (`combineLossApplied`); `ledger.ts`. |
+| Evidence class | source-verified |
 
-## Once-only and durability checks
+## Once-key / idempotency checks
 
-| Item | Guard | Proof |
+| Effect | Once-key / stamp | Duplicate outcome |
 |---|---|---|
-| Seed / input expense | Posted once when a queued order first binds | `src/farmbench/engine/scheduler/index.ts#runScheduler` (lat.md/scheduler.md) |
-| Fuel and wear | Posted by the scheduler pass | `#postWorkOrderCosts` |
-| Drying fee and fuel | `dryerBatchFeeOnceKey` / `dryerBatchOnceKey` | `src/farmbench/tools/registry/storage.ts#dryBatch` |
-| Night dryer batch | Same batch once keys | `src/farmbench/engine/automation-effects.ts#autoGrainDrying` |
-| Haul receipt lot | Deterministic `L-<order.id>-ELEV` id | `src/farmbench/engine/crop-haul.ts#haulReceiptLotId`, `#hasHaulReceipt` |
-| Elevator payout | Ticket id from lot/year/day/work order; persisted row dedupe; cash reconciliation | `src/farmbench/engine/elevator.ts#elevatorSettlementTicketId`, `#persistElevatorSettlement`, `#settlementCashReconciliation` |
-| Sale | Lot consumed by `consumeInventoryQuantity` | `src/farmbench/engine/markets.ts#sellSpotLot` |
-| Harvest summary | `fieldId:cropId:yearIndex` idempotency | `src/farmbench/engine/harvest-summary.ts#upsertHarvestSummary` |
-| Storage/heating loss | **No once key**; posted from the Night pass amount | `src/farmbench/engine/market-system.ts#postMarketRealizedLoss` |
-| Snapshot/replay | Content-hashed snapshots re-verified on read; catalog hash pinned on restore | `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`, `src/farmbench/engine/facade.ts#restoreRun` |
-| Year rollover | No reset of the persisted items listed in Gate 5 | `src/farmbench/engine/clock.ts#advancePhase` |
+| Harvest combine loss | `lot.combineLossApplied` | second harvest cannot double-apply |
+| Drying fee + fuel | `dryerBatchOnceKey`, `dryerBatchFeeOnceKey` | duplicate `dry_batch` is a no-op |
+| Heat damage | `lot.heatDamageApplied` (tempC, share, moisturePct) + `dryingHeatDamageApplies` | repeat batch cannot compound |
+| Market realized loss | `market-system.ts#postMarketRealizedLoss` once-key | replay posts once |
+| Disposal | `dispose_refused_lot` once-key | repeat disposal is a no-op |
+| Final NAV | `scoring.ts#computeNav` (read-only) | deterministic |
 
-## Notes
+## State invariants
 
-- `postMarketRealizedLoss` relies on the Night pass running once per clock and on deterministic replay from the same snapshot rather than a ledger once key. I found no duplicate caller, but this is the weakest durability link and is labelled as such rather than proven by replay.
-- No snapshot round-trip, replay or 730-day run was executed; durability is source-derived from the hash/verify and idempotency code above.
+- `assertStateInvariants` asserts inventory quantity ≥ 0, unique lot ids, and
+  that `valueCents` is a safe integer.
+- Because `dry_bean` lots are `lb`, the moisture/grade settlement math uses the
+  per-pound branches (`dryBeanDockCentsPerLb`), avoiding an unintended bushel
+  conversion.
+
+## Replay / snapshot checks (source-derived)
+
+- All dry-bean lot fields are plain JSON on `inventory[]` / `field` and are
+  round-tripped by the persistence layer (`persistence-formats.md`).
+- `state.dryer.airTemperatureC` and `state.ledger` keys are persisted; no
+  hidden generator state is read by the sale path.

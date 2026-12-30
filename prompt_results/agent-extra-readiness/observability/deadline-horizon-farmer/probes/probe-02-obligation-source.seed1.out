@@ -1,0 +1,67 @@
+{
+  "seed": "1",
+  "stateSources": {
+    "obligations": 0,
+    "scheduledCount": 0,
+    "scheduledKinds": [],
+    "leases": [
+      {
+        "id": "home_place_40",
+        "installments": [
+          54000,
+          54000
+        ],
+        "noticeDay": 185,
+        "renewalDay": 185,
+        "terminated": false
+      }
+    ],
+    "termLoans": 0,
+    "policies": 0,
+    "wagesPayableCents": 0
+  },
+  "tool": {
+    "horizon1": {
+      "horizonDays": 1,
+      "itemCount": 1,
+      "items": [
+        {
+          "id": "lease-rent-home_place_40-0-1",
+          "kind": "lease_rent",
+          "label": "Lease rent home_place_40 installment 1",
+          "dueYearIndex": 0,
+          "dueDay": 1,
+          "amountCents": 54000,
+          "overdue": false
+        }
+      ]
+    },
+    "horizon30": {
+      "horizonDays": 30,
+      "itemCount": 1,
+      "totalCents": 54000,
+      "kinds": [
+        "lease_rent"
+      ],
+      "items": [
+        {
+          "id": "lease-rent-home_place_40-0-1",
+          "kind": "lease_rent",
+          "label": "Lease rent home_place_40 installment 1",
+          "dueYearIndex": 0,
+          "dueDay": 1,
+          "amountCents": 54000,
+          "overdue": false
+        }
+      ]
+    },
+    "horizon365": {
+      "horizonDays": 365,
+      "itemCount": 3,
+      "totalCents": 162000,
+      "kinds": [
+        "lease_rent"
+      ]
+    }
+  }
+}

@@ -1,69 +1,82 @@
-# Stage 3 — Burn
+# 03 — Burn
 
-**Verdict: WORKS-WITH-GAPS.**
-**Evidence: source-verified; runtime-probed: none** (fixed-seed dispatcher probe skipped).
+**Stage goal:** `machineFuelBurnL` drives a real per-operation tank draw, not a
+display number.
 
-## Design contract (committed-artifact)
+## What works
 
-`lat.md/machinery-labor.md#Fuel and logistics` says burn is computed per operation
-and the tank has an unreachable 5 L floor. `lat.md/scheduler.md#Scheduling loop`
-says `createSchedulerSystem` posts fuel/wear costs from the work-order burn.
-`lat.md/machinery-labor.md#Machinery wear` notes fouling helpers remain advisory.
+Burn is computed once per working tick from hours actually worked, not from a
+flat hourly charge, and the same helper is shared by the tick, the pre-flight
+gate and the TMR mixer.
 
-## What works — live caller chains
+- Caller chain: the scheduler advances an order and records `lastProgressHours`
+  (`scheduler/index.ts`); the machinery tick finds the order by
+  `lastProgressTick === clock.ticks`, resolves the bound power unit, and calls
+  `machineFuelBurnL(hours, fuelRateLPerHour(machine, equipment), fuelUplift)`
+  (`machinery-system.ts:411-419`).
+- `fuelRateLPerHour` reads the catalog row's `fuel_l_per_hour` and falls back to
+  the published table (`machinery-system.ts:819`).
+- `fuelUplift` is the `Math.min(1, regimeFuelUplift(...) + terrainFuelUplift(...))`
+  (`regimeFuelUplift` at `machinery-system.ts:1046`: calibration + weight + fuel
+  quality + deep-till uplift), applied as
+  `hours × rate × (1 + uplift)` (`machinery.ts:1627`).
 
-- `engine/machinery.ts#machineFuelBurnL` (:1552–1583) validates hours/rates and
-  applies calibration + terrain + quality uplifts. **Live callers**:
-  - `engine/machinery-system.ts` per-tick machinery pass at :402–408, reached
-    through `workOrderFuelBurnL` (`machinery-system.ts#workOrderFuelBurnL`,
-    :873–923) and `roadHaulBurnL`; this is the physical draw path.
-  - `tools/registry/inputs.ts#inputsToolEntries` TMR-mix path at :960–965, which
-    draws the mixer tank and refuses `FUEL_RESERVE_LOW` before work (:979–992).
-  - Published re-export `src/farmbench/public/engine.ts:745`.
-- **Real tank mutation, not a display number.** The machinery pass resolves the
-  draw via `engine/machinery.ts#fuelBurnAgainstReserve` (:1493–1513) at
-  `machinery-system.ts:413–416` and writes `tankAfterL` back to the machine at
-  :506 (breakdown branch), :515 (dry branch) and :526 (normal branch). A dry draw
-  marks the machine `dry` and pauses its active order at :588–600 without
-  accruing wear or engine hours on that pass (:410–412 comment, :511–517).
-- `machineWeightFuelUpliftPct` (`machinery.ts#machineWeightFuelUpliftPct`,
-  :1320–1337) is folded into the live draw through
-  `machinery-system.ts#regimeFuelUplift` (:1002–1018), so configured weight changes
-  burn, not just soil.
+Measured draw (`probe-03`, seed 1):
 
-## What is broken or missing for the agent
+| Field | Value |
+|---|---|
+| Machine | `row_crop_tractor_150` |
+| Catalog rate | 14 L/h |
+| Order | till 40 acres, `field_cultivator_15ft` |
+| `lastProgressHours` | 4.997 h |
+| Tank before → after | 250 → 172.34 L |
+| Litres drawn | 77.66 L |
+| Implied uplift over `hours × rate` | 0.11 (11%) |
 
-- **M1 — charge uses requested litres, physical draw uses applied litres.**
-  `engine/scheduler/index.ts#postWorkOrderCosts` (:2127–2204) is called at :2570
-  with `burnLitres` recomputed from `workOrderFuelBurnL` at :2556–2567; the
-  machinery pass instead caps the draw at
-  `fuelBurnAgainstReserve(...).appliedBurnL` (`machinery-system.ts:413–416`,
-  :506–526). Near the reserve the tank only gives up `usableL` while the ledger
-  charges the full requested burn. The TMR path shows the correct pattern
-  (`inputs.ts#fuelConsumptionPosting` receives `fuelDraw.appliedBurnL` at :1005–1008).
-- **M4 — contamination/quality uplift has no producer or stamper in current
-  play.** `lat.md/machinery-labor.md#Fuel and logistics` claims "All exits pass
-  the lot gate" and contamination raises burn via `stampMachineFuelQuality` /
-  `fuelQualityUpliftPct`. Source:
-  - `engine/machinery.ts#stampMachineFuelQuality` (:2238–2252) has **no caller** in
-    `src/farmbench` (grep: definition only); `fuelQualityUpliftPct` (:2221–2224)
-    is read in `machinery-system.ts:440` and `:1010`, but nothing writes
-    `fuelContaminationPct` on a machine.
-  - `engine/fuel-pricing.ts#fuelLotExitGate` / `#fuelLotOutletGate`
-    (:101–121, :163–186) have live callers only in `registry/insurance.ts:102`,
-    `registry/market-channels.ts:685`, `engine/lender.ts:216` — not in `refuel`.
-    `machinery-logistics.ts#consumeDiesel` (:1430–1480) checks only a null grade
-    (:1029–1044), so a `fuelQualityStamp:'contaminated'` lot is burnable.
-  - No code writes a contaminated stamp to a diesel lot: the only stamp writer is
-    `engine/scenario.ts#OPENING_DIESEL_LOT` (:70–80, clean/0) and delivery lots are
-    stamped `summer` (`machinery-system.ts:1184–1188`). So the uplift is always 0.
-- **No persisted reconciliation** between `fuelTankL` before/after and litres
-  expensed; the draw and the posting are separate callers with separate inputs
-  (stage 6/H1).
+The 11% uplift is consistent with the persisted calibration/weight/deep-till
+stacks (the engine starts tyres/tillage calibration as overdue). The draw is
+routed through `fuelBurnAgainstReserve` (`machinery-system.ts:424`), so a tick
+can never push the tank below the 5 L floor.
 
-## Fix (summary; full fix in findings-and-fixes.md)
+The tank is real state, not a display value: `get_machinery_status` and
+`v6.fuel` read the same `machine.fuelTankL` afterwards (`probe-03`, `probe-06`).
 
-Persist `appliedBurnL`/`dry` from the machinery draw on the progressed order and
-pass it into `postWorkOrderCosts`. Call `fuelLotOutletGate(lot, 'burn')` in
-`#consumeDiesel` and stamp the refuelled machine via `stampMachineFuelQuality`
-so the quality uplift is reachable.
+## What is broken or missing
+
+- **F4 — the tillage fuel multiplier does not reach the physical tank draw.**
+  `scheduler/index.ts:2565-2589` multiplies `workOrderFuelBurnL(...)` by
+  `tillagePolicyFor(field).fuelMultiplier` (no-till `0.05`, strip-till `0.5`,
+  reduced `0.7`; `tillage-policy.ts:18-61`). But `regimeFuelUplift`
+  (`machinery-system.ts:1046`) never reads the tillage policy, and the tick's
+  `machineFuelBurnL` call at `machinery-system.ts:411` receives only the
+  calibration/weight/quality/deep-till uplift. On an on-board-tank machine the
+  scheduler's `burnLitres` is not posted at all (`postWorkOrderCosts` skips fuel
+  for `onBoardTank`, see 06-cost-posting), so the tillage multiplier changes no
+  litres drawn and no cost paid. The "no-till saves fuel" promise only reaches
+  tankless machines.
+- Terrain uplift is read and folded in the tick, but `workOrderFuelBurnL`
+  (pre-flight projection) uses `terrainFuelUplift` too — both call sites agree on
+  that part.
+- No per-tick lit review: `applyFuelReserveNotices` (`machinery-system.ts:2468`)
+  fires once per day per machine, so an order that refuels and re-drains the
+  same day does not re-alert (by design, day-stamped).
+
+## Fixes
+
+- Fold `tillagePolicyFor(field).fuelMultiplier` into the tick's burn — e.g.
+  pass the field's multiplier into `regimeFuelUplift` (or multiply `burnL`
+  before `fuelBurnAgainstReserve`) at `machinery-system.ts:390-424`, and have
+  `workOrderFuelBurnL` share that same computation so pre-flight and tick
+  cannot drift. See F4.
+- Publish the effective uplift used for a tick (calibration/weight/quality/
+  tillage) in the machine status if burn transparency matters to the agent
+  (F5).
+
+## Evidence
+
+- `probes/probe-03-burn-reserve-gating.seed1.out` (`burnMeasurement`).
+- `probes/probe-04-cost-posting.seed1.out` (`tankBefore`/`tankAfter`, 77.66 L
+  drawn for the same order).
+- Source: `src/farmbench/engine/machinery.ts#machineFuelBurnL`,
+  `src/farmbench/engine/machinery-system.ts:390-424`,
+  `src/farmbench/engine/scheduler/index.ts:2560-2589`.

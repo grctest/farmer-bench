@@ -1,0 +1,84 @@
+{
+  "seed": "1",
+  "observationAtTick0": {
+    "tick": 0,
+    "phase": "morning",
+    "trafficable": true,
+    "trafficabilityReason": "trafficable",
+    "trafficableSourceTick": 0,
+    "trafficableAsOf": "0:1:morning",
+    "waterFilledPoreSpace": 0.35
+  },
+  "getFieldsAtTick0": {
+    "rowKeysSample": [
+      "id",
+      "parcelId",
+      "acres",
+      "widthM",
+      "lengthM",
+      "soilClass",
+      "parcelFeatures",
+      "trafficable",
+      "gddAccrued",
+      "stoneLoad",
+      "microclimate",
+      "zones"
+    ],
+    "fieldId": "F-001",
+    "trafficable": true
+  },
+  "canonicalOrder": {
+    "order": [
+      "clock",
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "supplyShocks",
+      "competitors",
+      "finance",
+      "scoring",
+      "observation"
+    ],
+    "schedulerIndex": 3,
+    "agronomyIndex": 4,
+    "producerBeforeConsumer": false,
+    "assembledOrder": [
+      "climate",
+      "events",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "supplyShocks",
+      "finance"
+    ],
+    "matchesCanonicalSubsequence": true
+  },
+  "producerFirstReorderAttempt": {
+    "attemptedOrder": [
+      "agronomy",
+      "scheduler"
+    ],
+    "runTickError": "tick systems must follow canonical order; scheduler is out of order"
+  },
+  "afterOneDispatchedEndPhase": {
+    "code": "OK",
+    "tick": 1,
+    "phase": "afternoon",
+    "trafficable": true,
+    "trafficabilityReason": "trafficable",
+    "trafficableSourceTick": 1,
+    "trafficableAsOf": "0:1:afternoon"
+  }
+}

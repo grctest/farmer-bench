@@ -1,106 +1,102 @@
-# Verification - recovery, remediation and residual damage
+# Verification — recovery, remediation and residual damage
 
-## Run identity
+Static, source-derived verification on 2026-12-28 against the current `src/`, `lat.md/`, `README.md` and `CHANGELOG.md` tree.
 
-Seed `1`, `realism_v1`, canonical `standard` opening, observability `full`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days (730 for year-boundary and residual claims). Livestock detail: the audit prompt default is `herd`; current source forces `individual` (`src/farmbench/engine/run-config.ts#resolveLivestockDetail`), recorded rather than changed.
+## Explicit non-re-probed statement
 
-## Evidence contract read
+- **No runtime probe was executed.** No fixed-seed public-dispatcher probe was authorized for this pass, and no test, lint, typecheck, `lat check`, full check, live provider or run was started.
+- Every claim classified `runtime-probed` in this report would come from such a probe; there are none. All quantitative statements are catalog constants or deterministic formulas read from source.
+- Seeds 2 and 3, the 730-day horizon and `realism_v1` were not executed; the same deterministic paths were audited by source reading.
 
-- All non-test Markdown directly under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`.
-- Prior reports in this folder were read **after** the source work and are used only as historical leads.
+## Source anchor verification
 
-## Source-derived checks performed
+| Symbol | File | Present | Live consumer / caller | Evidence |
+|---|---|---|---|---|
+| `recordTreatment` | `engine/livestock-health.ts` | yes | `registry-livestock-husbandry.ts#treatLivestock`, `registry-livestock-parasites.ts` drench | source-verified |
+| `drenchEfficacy` | `engine/livestock-husbandry.ts` | yes | `registry-livestock-parasites.ts`, `engine/herd-work.ts#runDrenchDecision` | source-verified |
+| `checkLivestockSaleAllowed` | `engine/livestock-health.ts` | yes | `registry-livestock.ts`, `registry-livestock-sales.ts`, `registry-livestock-followups.ts`, `animal-care.ts`, `foundation.ts`, `w3-read-tools.ts` | source-verified |
+| `herdWithdrawalActive` | `engine/food-safety.ts` | yes | `w3-read-tools.ts#get_food_safety_status`, `observability.ts` | source-verified |
+| `cleanSprayer` | `engine/sprayer-hygiene.ts` | yes | `registry/sprayer-hygiene.ts` `manage_sprayer` action `clean` | source-verified |
+| `disposeRinsate` | `engine/sprayer-hygiene.ts` | yes | `registry/sprayer-hygiene.ts` action `rinsate` | source-verified |
+| `recordContamination` | `engine/sprayer-hygiene.ts` | yes | `engine/crop-operations.ts#applySprayWorkOrder` via `uncleanOverride` | source-verified |
+| `contaminationFactor` | `engine/sprayer-hygiene.ts` | yes | `registry/sprayer-hygiene.ts` status, `sprayEfficacyMultiplier`, `sprayResidueRefusal` (no outlet caller) | source-verified |
+| `clearApiaryResidueViolation` | `engine/food-safety.ts` | yes | `registry/food-safety-residue-lab.ts` `clear_honey_residue` | source-verified |
+| `repairMachine` | `engine/machinery.ts` | yes | `registry/machinery-repair.ts`, `engine/shop.ts#completeRepairJob` | source-verified |
+| `repairQuoteCents` | `engine/machinery.ts` | yes | `dealerRepairQuoteCents`, `machineRepairQuote`, `shop.ts#openRepairJob` | source-verified |
+| `repairPartsDelayDays` | `engine/machinery.ts` | yes | `repairDowntimeDays` | source-verified |
+| `repairDowntimeDays` | `engine/machinery.ts` | yes | `machineRepairQuote`, `shop.ts#openRepairJob` | source-verified |
+| `repairValueGainCents` | `engine/machinery.ts` | yes | `repairNetNavCents`, `machineRepairQuote` | source-verified |
+| `repairNetNavCents` | `engine/machinery.ts` | yes | `machineRepairQuote` (repair_machine data) | source-verified |
+| `machineSaleQuoteCents` | `engine/machinery.ts` | yes | `registry/machinery.ts#sell_machine`, `machinery-auction.ts`, `get_machinery_status` | source-verified |
+| `openRepairJob` / `completeRepairJob` | `engine/shop.ts` | yes | `registry/shop.ts#manage_shop` actions `open` / `complete` | source-verified |
+| `estimateDrying` | `engine/drying.ts` | yes | `engine/drying.ts#dryGrainLot`, `registry/storage.ts#estimateStorage` | source-verified |
+| `effectiveGradeForLot` | `engine/drying.ts` | yes | `registry/markets.ts`, `registry/logistics.ts`, `registry/market-channels.ts`, `engine/markets.ts` | source-verified |
+| `estimateFieldHarvestMoisturePct` | `engine/harvest-moisture.ts` | yes | internal `estimateCalibratedHarvestMoisturePct`, then `crop-completion.ts`, `quotes.ts`, `w3-read-tools.ts` | source-verified |
+| `gradeDiscountFromPriceCents` | `engine/market-sale-paths.ts` | yes | `registry/logistics.ts` elevator ticket (line 2027) | source-verified |
+| `settledLotPriceCents` | `engine/market-sale-paths.ts` | yes | `sell_spot`, `sell_direct`, `settle_elevator`, `sell_product`, `sell_bulk_lot`, `markets.ts` | source-verified |
+| `applyFieldOperationCompletion` | `engine/crop-operations.ts` | yes | `engine/scheduler/index.ts`, `custom-job-market.ts`, `coop-system.ts`, `hire-contractor.ts` | source-verified |
+| `autoResumeDecision` | `engine/scheduler/carry-over.ts` | yes | `registry/scheduler.ts` (`activate_work_order`, `resume_work_order`, night resume plan) | source-verified |
+| `cancelParityKindForOrder` | `engine/scheduler/carry-over.ts` | yes | `autoResumeDecision` | source-verified |
+| `advanceWorkOrder` / `completeWorkOrder` | `engine/scheduler/work-orders.ts` | yes | `registry/scheduler.ts`, `engine/herd-work.ts`, `scheduler/index.ts` | source-verified |
+| `removeHeadAndValue` | `engine/livestock-value.ts` | yes | live sale, cull, processing, depopulate, mortality, auction paths | source-verified |
+| `removeBlock` | `engine/perennial-blocks.ts` | yes | `registry/perennial-blocks.ts#remove_perennial_block` | source-verified |
+| `perennialBlockFactor` | `engine/perennial-blocks.ts` | yes | `perennial-blocks.ts`, `engine/agronomy.ts` | source-verified |
+| `chooseDisposalMethod` | `engine/predation.ts` | yes | `registry/predation.ts#manage_predation` action `dispose` | source-verified |
+| `DISPOSAL_METHODS` | `engine/predation.ts` | yes | `chooseDisposalMethod`, `registry/predation.ts` | source-verified |
+| `deadStockCompliance` | `engine/waste-system.ts` | yes | `engine/livestock-husbandry.ts` disposal/dead-stock gates | source-verified |
+| `wasteDutyCostCents` | `engine/waste-system.ts` | yes | `chargeWasteDuty`, `registry/operations.ts`, waste Night | source-verified |
+| `chargeWasteDuty` | `engine/waste-system.ts` | yes | `registry/operations.ts`, waste Night inspection | source-verified |
+| `environmentalQualityBreakdown` | `engine/scoring.ts` | yes | `scoring.ts` (`computeNav` path), `observe-views.ts`, `registry/observe.ts` | source-verified |
+| `RESIDUE_NAV_PASS_CREDIT_CENTS` / `FAIL_WRITE_DOWN` / `BUCKET_CAP` | `engine/scoring.ts` | yes | `environmentalQualityBreakdown`, `observe-views.ts` | source-verified |
+| `applyReputationTermsToSettlement` | `engine/elevator.ts` | yes | advisory `elevatorSettlementWithReputation` only; live path uses `reputationPriceMultiplier` | source-verified |
+| `postLedgerEntry` / `assertLedgerBalanced` | `engine/ledger.ts` | yes | every mutating handler path | source-verified |
+| `customWorkCompletionKey` / `isCustomWorkSettled` | `engine/finance.ts` | yes | `recordCustomWorkSale`, `registry/finance.ts` | source-verified |
+| `preventedPlantingPaidKey` | `engine/insurance-engine.ts` | yes | `settleDuePreventedPlanting` | source-verified |
+| `stateHash` | `engine/facade.ts` | yes | snapshots, dispatcher, runner | source-verified |
+| `buildObservation` | `engine/observe.ts` | yes | provider loop, observation tools | source-verified |
+| `noticeEnablingTool` / `namedDeadlines` | `engine/observe-alerts.ts` | yes | observation assembly | source-verified |
+| `validateToolArgs` / `callerAttestationIgnoredArgs` | `runner/tool-validation.ts` | yes | `invokeToolDispatch` | source-verified |
+| `assertStateInvariants` | `engine/state/invariants.ts` | yes | `dispatcher.ts`, `run-store.ts`, `snapshot-storage.ts`, `tick.ts` | source-verified |
+| `writeSnapshotImpl` | `persistence/snapshot-storage.ts` | yes | `run-store.ts` (3 call sites) | source-verified |
+| `sprayResidueRefusal` | `engine/sprayer-hygiene.ts` | yes | **no production caller** (only declaration) | source-verified |
 
-These are the files and symbols actually read in `src/farmbench/**` this session. No check was executed.
+## Public-tool reachability checks
 
-### Treatment, health, sale gate
+| Recovery | Public tool (phase) | Availability predicate | Handler -> engine |
+|---|---|---|---|
+| Treatment | `manage_livestock` `treat` (M/A/E), `manage_livestock` `drench` (M/A/E), `husbandry_task` (M/A/E) | `state.livestock.length > 0`, prerequisite `livestock` | `manageLivestock` -> `treatLivestock` -> `recordTreatment`; drench -> `drenchEfficacy` |
+| Cleanup | `manage_sprayer` (M/A/E), `spray_field` work order, `contain_spill` (operations) | always for manage_sprayer; work order via scheduler | `cleanSprayer`, `disposeRinsate`, `recordContamination` |
+| Repair | `repair_machine` (M/A/E), `manage_shop` (M/A/E), `sell_machine` (M/A/E) | machine must exist; shop needs bay capacity/parts | `repairMachine` / `openRepairJob` / `completeRepairJob` / `machineSaleQuoteCents` |
+| Drying | `manage_storage` `dry`/`dry_batch` (M/A/E), `store_grain` (M/A/E), `settle_elevator` (M/A/E), `sell_spot` (E) | lot exists, bushel unit, dryer serviced, fuel/cash | `estimateDrying`, `dryGrainLot`, `effectiveGradeForLot`, `settledLotPriceCents` |
+| Replant/resume | `plant_field` (`*`), `terminate_crop` (M/A/E), `activate_work_order` (M/A/E), `resume_work_order` (M/A/E) | field exists, crop window, seed; order paused | `createPlantingWorkOrder`, `applyPlantCompletion`, `autoResumeDecision`, `advanceWorkOrder`/`completeWorkOrder` |
+| Cull/replace | `cull_livestock` (M/A/E), `manage_livestock` `sell`/`depopulate`, `remove_perennial_block` (M/A/E) | herd/block exists | `removeHeadAndValue`, `removeBlock`, `perennialBlockFactor` |
+| Disposal | `manage_predation` `dispose` (M/A/E), `euthanize_livestock` (M/A/E), `collect_waste` | predation seam / herd / waste state | `chooseDisposalMethod`, `chargeWasteDuty`, `deadStockCompliance` |
+| Residual NAV | `get_nav_breakdown` (`*`), `run_residue_test` (M/A/E), `cancel_residue_test` (M/A/E), `dispose_residue_failed_lot` (M/A/E) | lot residue-tested product | `environmentalQualityBreakdown`, `withResidueRetestResult`, `refusedLotDisposal` |
+| Settlement | `sell_spot` (E), `settle_elevator` (M/A/E), `close_period` (M/A/E), `advance_one_day` | tool availability per registry | `postLedgerEntry`, `postOnceKeyedLedgerEntry`, `buildSettlementTicket` |
 
-- `src/farmbench/engine/livestock-health.ts` - `recordTreatment`, `withdrawalTicksRemaining`, `checkLivestockSaleAllowed`, `deriveClinicalSick`, `clinicalRecoveryComplete`, `isClinicallySick`, `CLINICAL_SICK_CODE`.
-- `src/farmbench/engine/livestock-sale-gate.ts` - `livestockSaleGate` order (clinical, standstill, quarantine, material vector, control zone, withdrawal, deadstock, certificate, maturity), `postEvasionFine`, `livestockResidueTest`, `livestockLotWithdrawalBlock`, `procedureAdjustedSaleCents`.
-- `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd`.
-- `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` (14-day course, natural clear).
-- `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` clinical-sick patch.
-- `src/farmbench/engine/livestock-husbandry.ts` - `TREATMENT_PRODUCT_RULES`, `RESTRICTED_PRODUCTS`, `assessTreatmentPrecision`, `drenchEfficacy`, `vetScriptFor`, `arrivalStandstill`.
-- `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#treatLivestock`.
-- `src/farmbench/tools/livestock/registry-livestock-parasites.ts` drench action.
+## Documentation-to-source discrepancy checks
 
-### Cleanup and residue
+| Doc claim | Source truth | Verdict |
+|---|---|---|
+| `lat.md/compliance-trade.md`: severe spray residue refuses every outlet with `RESIDUE_REFUSAL` via `sprayResidueRefusal` | `sprayResidueRefusal` exported but no production caller; no outlet reads `contaminationFactor` | **Gap (F1)** |
+| `lat.md/finance.md`: `applyReputationTermsToSettlement` applies reputation once per ticket guarded by `reputationAlreadyApplied` | Guard lives in `applyReputationTermsToSettlement`/`elevatorSettlementWithReputation`, but the live settlement path uses `reputationPriceMultiplier` in `settledLotPriceCents`. No double application; the named symbol is advisory | **Advisory only (F5)** |
+| `lat.md/scoring.md`: residue NAV +100 / −500 capped 10,000 | Matches `environmentalQualityBreakdown` exactly | matched |
+| `lat.md/crop-operations.md`: `effectiveGradeForLot` and `settledLotPriceCents` price persisted state; drying conserves dry matter | Matches `dryGrainLot`/`effectiveGradeForLot`/`settledLotPriceCents` | matched |
+| `lat.md/livestock.md`: `checkLivestockSaleAllowed` blocks on longest outstanding course; per-animal scope supported | Matches `checkLivestockSaleAllowed` and `saleGateForHerd` | matched |
 
-- `src/farmbench/engine/sprayer-hygiene.ts` - `recordSprayResidue`, `changeoverReason`, `recordContamination`, `contaminationFactor`, `sprayResidueRefusal`, `cleanSprayer`, `drainSprayerForLayUp`, `disposeRinsate`, `storageEfficacyFactor`, `sprayEfficacyMultiplier`.
-- `src/farmbench/tools/registry/sprayer-hygiene.ts` - `manage_sprayer` entry.
-- `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder` contamination/residue write.
+## Replay and year-boundary assertions (source-derived)
 
-### Repair and shop
+1. **Ledger once-only:** `postLedgerEntry` checks `postings.some(onceKey)` before validating/posting; `postOnceKeyedLedgerEntry` returns `{posted:false}` when the key exists. Duplicate repair, drying, rinsate, cleanup, fine, custom-work and prevented-planting claims are idempotent.
+2. **State invariants:** `assertStateInvariants` runs after every dispatcher mutation (dispatcher line ~1660) and on snapshot restore/write; `assertLedgerBalanced` runs inside `postLedgerEntry`.
+3. **Custom work / prevented planting:** `isCustomWorkSettled` reads persisted `programsState.funds[customWorkCompletionKey]`; `settleDuePreventedPlanting` skips a paid claim and drops it with a `PREVENTED_PLANTING_DUPLICATE` notice; no second indemnity posts.
+4. **Year boundary:** `advancePhase` only increments `yearIndex`/resets `day`; it performs no clearing of `treatments`, `residueTestResult`, `grade`, `fieldHistory`, machine condition/engine hours or perennial `yieldHistory`. Cross-year countdowns use absolute ticks/ordinals in `herdWithdrawalActive`, `pausedDays`, `isPeakRepairSeason` and deadline helpers.
+5. **Canonical identity:** `facade.ts#stateHash` is canonical hashing of state; `snapshot-storage.ts#writeSnapshotImpl` reuses the existing snapshot for same `(tick, state_hash)`; a refused call leaves the hash unchanged.
+6. **Observation parity:** `buildObservation` and `environmentalQualityBreakdown` read the same persisted seams (`state.inventory[].residueTestResult`, `state.extendedSystems.sprayerHygiene`, `state.machinery.machines[].condition`).
 
-- `src/farmbench/engine/machinery.ts` - `repairMachine`, `fullConditionValueCents`, `resaleValueAtCondition`, `withRecomputedResale`, `realisticResaleValueCents`, `repairPartsDelayDays`, `repairDowntimeDays`, `repairQuoteCents`, `dealerRepairQuoteCents`, `repairValueGainCents`, `repairNetNavCents`, `machineRepairQuote`, `pausedWorkOrderIdsForMachine`, `machineSaleQuoteCents`.
-- `src/farmbench/tools/registry/machinery-repair.ts` - `repair_machine`, `repair_structure`.
-- `src/farmbench/engine/shop.ts` - `openRepairJob`, `completeRepairJob`, `maintenanceDue`.
-- `src/farmbench/engine/machinery-system.ts` - repair completion/resume pass.
+## Summary
 
-### Drying and grading
-
-- `src/farmbench/engine/drying.ts` - `safeStorageMoisture`, `clearWetClockIfDry`, `estimateDrying`, `dryGrainLot`, `mycotoxinRiskIndex`, `effectiveGradeForLot`, `recordFinishedDryingBatch`, `assertDryingBatchState`.
-- `src/farmbench/tools/registry/storage.ts#dryBatch` (once keys for fee and fuel, partial pass, destination gate).
-- `src/farmbench/engine/market-sale-paths.ts` - `GRADE_DISCOUNTS`, `gradeDiscountFromPriceCents`, `qualityAdjustedPriceCents`, `settledLotPriceCents`.
-- `src/farmbench/engine/grade-discounts.ts` (via table identity).
-
-### Replant, carry-over, blocks, head removal
-
-- `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` (planting fitness at completion day).
-- `src/farmbench/engine/scheduler/carry-over.ts` - `autoResumeDecision`, `cancelParityKindForOrder`, `AUTO_CANCEL_PAUSED_DAYS`, `OVERDUE_AUTO_CANCEL_DAYS`.
-- `src/farmbench/engine/perennial-blocks.ts` - `establishBlock` (same-year guard), `removeBlock`, `perennialBlockFactor` (0.6..1.2 clamp), `perennialQualityFactorForField`.
-- `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`.
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#migrateRetiredHerdStamps`.
-
-### Disposal and waste
-
-- `src/farmbench/engine/predation.ts` - `DISPOSAL_METHODS`, `chooseDisposalMethod`, `uncollectedCarcassCount`.
-- `src/farmbench/engine/care.ts#pairedDisposalClear` (one disposal per later death).
-- `src/farmbench/engine/waste-system.ts` - `wasteDutyCostCents`, `chargeWasteDuty`, `deadStockDeadlineHours`, `deadStockCompliance`, Night inspection once keys.
-- `src/farmbench/tools/registry/operations.ts` - `collect_waste`, `record_spill`, `contain_spill`.
-
-### Residual NAV and settlement core
-
-- `src/farmbench/engine/scoring.ts` - `RESIDUE_NAV_PASS_CREDIT_CENTS` 100, `RESIDUE_NAV_FAIL_WRITE_DOWN_CENTS` 500, `RESIDUE_NAV_BUCKET_CAP_CENTS` 10,000, `environmentalQualityBreakdown`, `computeNav`, `FORCED_LIQUIDATION_HAIRCUTS` (`environmentalQuality: 0`), `assembleNav`.
-- `src/farmbench/engine/ledger.ts` - `postLedgerEntry`, `hasLedgerOnceKey`, `postOnceKeyedLedgerEntry`, `repairLedgerOnceKey`, `isRepairSettled`, `postCappedLiabilityOnce`, `assertLedgerBalanced`, `accountBalanceCents`.
-- `src/farmbench/engine/facade.ts` - `stateHash`, `snapshot`, `navSnapshot`.
-- `src/farmbench/persistence/snapshot-storage.ts` - `writeSnapshotImpl` (dedupe on run/tick/hash), `parseSnapshotRow` (recompute + invariants).
-- `src/farmbench/engine/finance.ts` - `customWorkCompletionKey`, `isCustomWorkSettled`, `recordCustomWorkSale`.
-- `src/farmbench/engine/insurance-engine.ts` - `preventedPlantingPaidKey`, `#preventedPlantingClaimKey`, `#preventedPlantingAcresKey`, `#preventedPlantingCumulativeKey`, `#preventedPlantingPolicyAcresKey`, `#preventedPlantingAcresBlock`, `settleDuePreventedPlanting`.
-- `src/farmbench/engine/elevator.ts` - `applyReputationTermsToSettlement`, `elevatorSettlementWithReputation` (refuses double application).
-- `src/farmbench/tools/registry/logistics.ts` `settle_elevator` (ticket vs posted cash reconciliation, `SETTLEMENT_RECONCILIATION_FAILED`).
-
-### Registry, validation, persistence
-
-- `src/farmbench/tools/registry.ts` - `TOOL_REGISTRY`, `providerVisibleTools`, `availableToolsForState`, `LIVESTOCK_ONLY_TOOLS`, `exportToolSchemas`/`toolsForPhase`.
-- `src/farmbench/runner/tool-validation.ts` - `validateToolArgs`, `unsupportedToolArgs`, `CALLER_ATTESTATION_ARG_KEYS`, `callerAttestationIgnoredArgs`, `ECHOED_SOURCE_ARG_KEYS`, `ignoredArgPolicyReport`.
-- `src/farmbench/runner/dispatcher.ts` - `invokeTool`, `invokeToolCore`, `idempotencyKey`.
-- `src/farmbench/tools/input-schema-fallbacks.ts` - `AUDITED_TOOL_ARG_KEYS` entries for `clear_honey_residue`.
-- `src/farmbench/tools/registry/food-safety-residue-lab.ts` - `runResidueTest`, `cancelResidueTest`, `clearHoneyResidue`.
-- `src/farmbench/engine/food-safety.ts` - `RESIDUE_TESTED_PRODUCTS`, `herdWithdrawalActive`, `matchingWithdrawalActive`, `lotWithdrawalClock`, `residueTestOutcome`, `residueTestAcrossLots`, `withPersistedResidueResults`, `lotHoldActive`, `honeyLotHoldUntilTick`, `apiarySaleBlocked`, `honeyResidueViolationActive`, `clearApiaryResidueViolation`, `lotGradeHoldQuarantineBlock`, `disposeRefusedLot`, `refusedLotDisposal`, `lotDisposalCostCents`, `lotConsumptionBlock`, `sharedOutletLotBlock`, `disposeContaminatedEggs`.
-- `src/farmbench/engine/value-added-processing.ts` - `processValueAddedBatch`, `finishedGoodSaleGate`.
-- `src/farmbench/tools/registry/market-channels.ts#disposeRefusedLotForForcedSale` (`sell_direct` fallback).
-
-## Authorized probe evidence
-
-None. No probe was authorized for this audit, so no dispatcher call, state hash or probe digest is recorded. There are no `runtime-probed` claims in any deliverable.
-
-## Replay and year-boundary assertions
-
-Derived from source, not executed:
-
-1. `advancePhase` (`src/farmbench/engine/clock.ts#advancePhase`) rolls day 365 into `yearIndex + 1, day 1` and returns only a clock; no residual state is cleared at rollover.
-2. Withdrawal, lot holds and treatment clocks are absolute ticks (`withdrawalTicksRemaining`, `lotHoldActive`), so they read the same before and after rollover.
-3. Grade, `residueTestResult`, heat-damage stamps, machine hours/condition, perennial yield history and funds markers are persisted fields read by the same functions in the new year (`effectiveGradeForLot`, `lotConsumptionBlock`, `environmentalQualityBreakdown`, `realisticResaleValueCents`, `perennialBlockFactor`, `hasLedgerOnceKey`).
-4. Replay identity: `stateHash = canonicalHash(state)` (uncached) and `writeSnapshotImpl` dedupes on `(run_id, tick, state_hash)`; `parseSnapshotRow` recomputes the digest and runs `assertStateInvariants` on read. A replayed recovery cannot post a second ledger row where a once key exists (`assertLedgerBalanced` also rejects duplicate once keys).
-5. Recovery once keys checked: repair (`repairLedgerOnceKey`), drying fee and fuel (`dryerBatchFeeOnceKey`, `dryerBatchOnceKey`), custom work (`customWorkCompletionKey`), prevented planting (`preventedPlantingPaidKey`), refused-lot disposal (`refused-lot-disposal:<lot>`), waste night duties (`wasteChargeOnceKey`).
-6. Repeated-call sinks without a once key: `collect_waste` (L-04) and `cleanSprayer` (L-05). These are not replay double-posts (the dispatcher idempotency map covers identical calls in a session) but repeated invocations that charge again.
-
-## Explicit non-re-probed statements
-
-- No tests were run (`bun test` included).
-- No lint, typecheck, `lat check`, full check, golden/reference regeneration or benchmark script was run.
-- No live model provider was called.
-- No dispatcher probe was recorded; runtime was not re-probed.
-- Every verdict is source-verified or committed-artifact/historical; seeded draw values, exact hashes and exact cent totals are not claimed from execution.
-- The `web-client.md` and `operator-dashboard.md` pages were read; they hold no engine settlement authority and no finding is based on them.
+- Anchors checked: 49 (all present).
+- Anchors with zero production callers: 1 — `sprayResidueRefusal` (F1).
+- Advisory-only anchors named by the prompt: 2 — `sprayResidueRefusal`, `applyReputationTermsToSettlement` (F1, F5).
+- Runtime probes: 0.
+- Tests, lint, typecheck, `lat check`: not run.

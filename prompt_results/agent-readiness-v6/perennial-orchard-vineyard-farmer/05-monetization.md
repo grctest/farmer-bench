@@ -1,82 +1,40 @@
-# Stage 5 — Monetization
+# 05 — Monetization
 
-> Seed `1` (declared, not executed) · Ruleset `realism_v1` · Opening `standard` · Horizon 365 days / 1,460 ticks
-> Evidence: source-verified only; no fixed-seed dispatcher probe was authorized.
+**Audit context:** seed 1 (declared), standard ruleset, standard opening (field `F-001`, 40 ac, cash 10,000,000c, line 5,000,000c), 365-day horizon. Runtime not re-probed.
 
-## Stage verdict
+## Scope
 
-**Partially functional.** `sell_perennial_fruit` settles a harvested fruit lot at its engine-recorded book value, consumes the lot once, posts a balanced cash/crop-sales entry and enforces the lien gate. Rejection before bearing and after the annual harvest is handled upstream. However, three refusal codes the handler can emit are not registered in the tool result-code union, so the dispatcher reclassifies them as `HARNESS_ERROR` and records a harness fault that makes the attempt non-rankable. For the four named crops the stage is unreachable (no lot exists), so this verdict rests on the strawberry boundary path.
-
-## Evidence matrix
-
-| Gate | Authority (exact symbol) | What current source shows | Evidence class |
-| --- | --- | --- | --- |
-| Exposed | `registry/perennial-blocks.ts` lines 422-440 | One `sell_perennial_fruit` entry, order 150.55, domain `field_work`, phase `M/A/E`, no hand-written schema | source-verified |
-| Reachable | `sellPerennialFruitLot` lines 1125-1248 | Needs an existing lot whose `productId` is a published perennial crop, positive quantity, instant-sale basis, non-refused grade, lien release | source-verified |
-| Executed | tool invoke → `sellPerennialFruitLot` | One ledger entry and one inventory consumption per successful call | source-verified |
-| Effective | `lot.valueCents` is the payable price | Caller price is never read; grade/value come from the harvest lot | source-verified |
-| Observable / recoverable | tool `data` and refusal codes | Success discloses basis, provisional fields; refusals are terse (no enabling tool) | source-verified |
-| Settled / durable | `postLedgerEntry`; `consumeInventoryQuantity`; dispatcher idempotency | Cash and `crop_sales` post once; replay with the same args is cached in-phase and `NO_SUCH_LOT` after | source-verified |
-| Repeatable | per-lot sale | A second sale of the same lot fails cleanly | source-verified |
+`harvest_perennial_block` → `sell_perennial_fruit`: fruit lot grade/value, caller-price rejection, lien gate, inventory consumption, cash posting, rejection before bearing or after the annual harvest.
 
 ## Trace
 
-1. **Public tool and schema.** `sell_perennial_fruit` (registry lines 422-440): no
-   `inputSchema`; generated provider schema from
-   `input-schema-fallbacks.ts#fallbackArgKeysFor` merges `COMMON_TOOL_ARG_KEYS`
-   (`lotId`, `lot_id`, `inventoryLotId`, …) with the default `action`. There is **no**
-   `REQUIRED_TOOL_ARGS` entry for it, so `lotId` is not declared required
-   (contrast lines 588-597 for the other block tools).
-2. **Registration / availability.** Unique entry; no `available` predicate; phase
-   `M/A/E`; `field_work` is a dry-run domain, so `dry_run` is injected.
-3. **Handler.** Reads `lotId`/`lot_id` with `stringArgAny`, calls the engine, and returns
-   `{ state, code, data: { lotId } }` on failure.
-4. **Engine mutation (`sellPerennialFruitLot`).**
-   - `bushelOnlyLotBlock(lot)` → `FLOWER_BUNCH_ONLY` for a flower/ornamental lot (the
-     canonical bushel-only gate; oilseed-style non-flower lots pass).
-   - Missing/unknown/non-positive lot → `NO_SUCH_LOT`.
-   - Relabelled instant-sale basis → `INSTANT_SALE_ONLY`.
-   - `FRUIT_REFUSED_GRADES` (`sample`) → `QUALITY_REFUSED`.
-   - `lienSaleGuard(programsState.applications, lot.id)` → `SALE_REQUIRES_LIEN_RELEASE`.
-   - Price per unit is `round(value / quantity)` and revenue is exactly `lot.valueCents`;
-     it posts `cash` debit / `crop_sales` credit and consumes the full lot through
-     `storage-logistics.ts#consumeInventoryQuantity` (throws on unknown lot or over-draw),
-     then rewrites `finance.cashCents` from the ledger balance.
-5. **Scheduler / Night.** No work order. The lot sits in inventory until sold; no Night
-   degradation path targets fruit ids.
-6. **Persisted state and invariants.** Inventory lot removal and ledger posting; the
-   `fruitSaleBasis` disclosure is an optional lot field
-   (`state/storage-state.ts` line ~85). No new state.
-7. **Observation / alert.** Success data carries `saleBasis`, `holdingWindow`,
-   `holdingTimeDiscountCents`, grade and (for strawberry) provisional provenance. No alert
-   points at the sale tool after harvest (`perennialBlockView.nextTool` becomes `end_day`).
-8. **Ledger / NAV settlement.** Inventory decreases by `valueCents`, cash increases by the
-   same, so NAV is unchanged at sale; revenue is realized as cash. Forced basis prices
-   unsold fruit inventory at 0.85, so selling before terminal raises the forced mark.
+| Gate | Evidence (symbol) | Class |
+|---|---|---|
+| Exposed | `sell_perennial_fruit` order 150.55, domain `field_work`, phase `M/A/E`; one registration (`tools/registry/perennial-blocks.ts:452`) | source-verified |
+| Exposed (schema) | No hand schema and no `REQUIRED_TOOL_ARGS` entry → `fallbackInputSchema` generated; `fallbackArgKeysFor` includes `COMMON_TOOL_ARG_KEYS` (`lotId`, `lot_id`), and `mutationToolArgKeys` keeps them because the handler reads them; price-like keys are in `REJECTED_PRICE_ARG_KEYS` and therefore excluded | source-verified |
+| Reachable | No state predicate; handler rejects `NO_SUCH_LOT` (missing/unknown crop/zero qty), `FLOWER_BUNCH_ONLY` (bunched ornamental lot), `INSTANT_SALE_ONLY` (relabelled `fruitSaleBasis`), `QUALITY_REFUSED` (`sample` grade), `SALE_REQUIRES_LIEN_RELEASE`, `INVALID_SALE` | source-verified |
+| Executed | `sellPerennialFruitLot` (`engine/perennial-blocks.ts:1124`) | source-verified |
+| Effective | Settles at the lot's recorded `valueCents` (no market lookup, no caller price); debits `cash`, credits `crop_sales`; consumes the lot via `consumeInventoryQuantity`; recomputes `finance.cashCents` | source-verified |
+| Caller-price rejection | Handler reads only `lotId|lot_id`; `priceCents`/`price`/`priceCentsPerUnit`/`valueCents` are in `IGNORED_SALE_PRICE_ARGS` → `REJECTED_PRICE_ARG_KEYS` → not in the generated schema (`additionalProperties:false`) → `VALIDATION_ERROR`; never read by the handler | source-verified |
+| Lien gate | `lienSaleGuard(state.programsState?.applications, lot.id)` → `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool` on the shared `lienSaleDecision` | source-verified |
+| Inventory consumption | `consumeInventoryQuantity(state.inventory, lot.id, lot.quantity)` removes the lot (full quantity); refuses to oversell | source-verified |
+| Refused-grade handling | `sample` grade refused here; donation, marketing and processing paths route the same lot to `disposePerennialFruitLot` (paid 2,500c to `losses`) instead of paying (`tools/registry/community.ts:245`, `market-channels.ts:246`, `value-added-processing.ts:58`) | source-verified |
+| Other outlets | Fruit ids are not in the annual crop catalog and have no spot quote, so `sell_spot` cannot settle them (`UNSELLABLE_CROP`); the dedicated tool is the only paying outlet | source-verified |
+| Scheduler/Night | None — instant settlement. Fruit lots are declared `instant-sale` (`FRUIT_INSTANT_SALE_BASIS`), so no cooler/holding window applies | source-verified |
+| Persisted state / invariants | Lot `fruitSaleBasis`, optional `provisional*` fields; inventory lot removed; no new invariants beyond lot shape | source-verified |
+| Observation | `saleRedirect: ['sell_perennial_fruit']` on harvest; `perennial:harvest` alert; lot valuation in observation/inventory reads | source-verified |
+| Ledger / NAV | Cash debit / `crop_sales` credit; NAV moves from the inventory bucket to cash at the same book value (no mint) | source-verified |
 
-## Monetization findings
+## Detail
 
-- **PO-01 (High, harness fault from a normal refusal).** `sell_perennial_fruit` can return
-  `QUALITY_REFUSED` (`FRUIT_QUALITY_REFUSAL_CODE`, engine line 298),
-  `INSTANT_SALE_ONLY` (`FRUIT_INSTANT_SALE_ONLY_CODE`, line 315) and
-  `FLOWER_BUNCH_ONLY` (`FRUIT_FLOWER_LOT_CODE`, line 301), but none of the three appears in
-  `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODE_LITERALS` (line 135+) or
-  `#DOMAIN_REJECTION_CODES` (line 718+). `src/farmbench/runner/dispatcher.ts#invokeToolCore`
-  checks `isKnownToolCode(result.code)` (lines 1575-1588); an unknown code becomes a
-  `HARNESS_ERROR` envelope and `pushHarnessError` records a `HarnessFault`.
-  `src/farmbench/providers/session.ts#runProviderDay` then returns
-  `agent_failure / harness_error` when `session.harnessErrors.length > 0` (lines
-  1358-1360), so the attempt fails and needs a same-seed replacement.
-  Reachability: a `sample`-grade fruit lot is reachable (harvest grade is `sample` when
-  `perennialBlockFactor < 0.7`, e.g. an unpruned block after a frost-injury stamp, an
-  over-target crop load, or high disease); a flower bunch lot handed to the fruit outlet
-  reaches `FLOWER_BUNCH_ONLY`. The engine's own docs describe these as ordinary outlet
-  refusals, not faults.
-- **PO-12 (Low).** The lien refusal here carries no `enablingTool` or reason, while
-  `removeBlock` returns `enablingTool: 'pay_off_lien'` for the same class of refusal.
-- **Recovery path for refused lots.** Paid disposal is reachable through
-  `process_value_added_batch` (whose handler disposes a refused perennial fruit lot first:
-  `tools/registry/value-added-processing.ts#disposeRefusedLotForProcessing`, lines 39-63),
-  and through donation/forced-sale disposal (`community.ts` lines 226-250,
-  `market-channels.ts` lines 209-233). None of those paths is named by the
-  `QUALITY_REFUSED` refusal, so an agent gets no hint.
+- **No double settlement**: a second `sell_perennial_fruit` call finds no lot (`NO_SUCH_LOT`); the same-year harvest guard also blocks a second harvest.
+- **Rejection before bearing**: `harvest_perennial_block` returns `NOT_BEARING` for a juvenile block and before the establishment day, so no fruit lot exists to sell.
+- **Rejection after the annual harvest**: `ALREADY_HARVESTED`; the lot id is `FRUIT-<field>-<year>` and a duplicate id returns `DUPLICATE_LOT` (mapped to `PRECONDITION_FAILED` by the tool).
+- **Provisional economics**: strawberry revenue is the recorded book value after the 50% provisional haircut; a 40-acre open_center block with a prune yields ~27.4–28.2M c.
+- **Quality gate**: a harvest quality factor below 0.7 yields `sample` and refuses sale; the agent can still dispose at 2,500c or (in year 0) remove the block.
+
+## Status
+
+- Exposed: pass · Reachable: pass (given a fruit lot) · Executed: pass · Effective: pass · Observable: pass · Settled: pass · Repeatable: pass
+- **Verdict: functional (source-verified; runtime not re-probed)**
+- Open issues: none specific to this stage; F-02 (funding) and F-01 (bearing horizon) gate reaching this stage.

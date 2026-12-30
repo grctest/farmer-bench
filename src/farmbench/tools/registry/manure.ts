@@ -17,6 +17,7 @@ import {
   manureIncorporationTiming,
   manureSetbackCheck,
   manureSetbackMetres,
+  manureSnowCoverCm,
   manureVarianceActive,
   manureWinterSpreadAssessment,
   validateManureApplicationRecordUnits,
@@ -37,7 +38,10 @@ import {
   pollutionRiderFor,
   pollutionRiderPremiumCents,
 } from '../../engine/waste-system.ts';
-import { dailyWeather } from '../../engine/weather.ts';
+import {
+  fieldWeatherProfileForField,
+  weatherForField,
+} from '../../engine/weather.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
@@ -460,18 +464,25 @@ function applyManure(
   if (hasArg('snowCoverCm', 'snow_cover_cm')) ignoredArgs.push('snowCoverCm');
   if (hasArg('groundFrozen', 'ground_frozen')) ignoredArgs.push('groundFrozen');
   let efficacyFactor = 1;
-  const winterWeather = dailyWeather(
-    context?.seed ?? 'farmbench',
-    state.clock.day,
-  );
+  // Field-local, climate- and year-aware weather is the one authority here, so
+  // the winter and heavy-rain gates match `applyFinishedCompost`.
+  const weatherSeed =
+    context?.seed ?? state.runConfig?.weatherSeed ?? 'farmbench';
+  const winterWeather = weatherForField({
+    seed: weatherSeed,
+    ...(state.climate === undefined ? {} : { climate: state.climate }),
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+    fieldId: field.id,
+    profile: fieldWeatherProfileForField(field),
+  });
   const useCalibratedWinter =
     MANURE_PROFILES[calculation.profileId]?.nutrientBasis ===
       'thousand_gallons' && animalUnitCapacity >= 500;
   let winterAssessment: ReturnType<typeof manureWinterSpreadAssessment> | null =
     null;
   if (useCalibratedWinter) {
-    const snowCoverCm =
-      winterWeather.precipMm > 0 && winterWeather.tMinC <= 0 ? 5 : 0;
+    const weatherSnowCoverCm = manureSnowCoverCm(winterWeather);
     const groundFrozen =
       winterWeather.tMinC <= 0 || field.soil.temperatureC <= 0;
     // The exemption is issued by the regulator into state; a caller boolean
@@ -489,7 +500,9 @@ function applyManure(
       cropYearDay: state.clock.day,
       nutrientBasis: MANURE_PROFILES[calculation.profileId].nutrientBasis,
       animalUnitCapacity,
-      ...(snowCoverCm === undefined ? {} : { snowCoverCm }),
+      ...(weatherSnowCoverCm === undefined
+        ? {}
+        : { snowCoverCm: weatherSnowCoverCm }),
       ...(groundFrozen === undefined ? {} : { groundFrozen }),
       ...(emergencyDnrVariance ? { emergencyDnrVariance: true } : {}),
     });
@@ -524,7 +537,7 @@ function applyManure(
     });
   }
   if (typeof context?.seed === 'string') {
-    const todayRainMm = dailyWeather(context.seed, state.clock.day).precipMm;
+    const todayRainMm = winterWeather.precipMm;
     if (todayRainMm > 25) {
       manureWarnings.push(`heavy_rain:${todayRainMm}mm_runoff`);
       efficacyFactor *= 0.5;

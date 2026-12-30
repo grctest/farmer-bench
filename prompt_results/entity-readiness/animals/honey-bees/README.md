@@ -1,43 +1,55 @@
-# Honey bees (`bees`) - entity readiness audit
+# Honey-bee colony (`bees`) — FarmBench individual-entity audit
 
-- Prompt: `prompts/plan-prompt/animals-09-honey-bees.md`
-- Evidence basis: source-first. No runtime probe, test or live model provider was run. Nothing here is **runtime-probed**; every behavioural claim is **source-verified** (current code) or **committed-artifact** (catalog JSON, docs) or **historical** (prior reports, CHANGELOG).
-- Persona/horizon recorded for arithmetic only: seed `bees-audit-1`, ruleset `realism_v1`, opening scenario = canonical standard farm with no apiary, horizon = 365 days / 1,460 ticks, difficulty `standard`, observability `full`, livestock detail `individual`.
-- No `bun test`, check chain or provider was invoked (operator constraint).
+Source re-derivation for `prompts/plan-prompt/animals-09-honey-bees.md` on 2026-12-28.
+Scope: the honey-bee colony and the apiary that holds it; pollinated crops are audited only as the measurable downstream effect of colony health and `pollinationFactor`.
 
-## Verdict
+## Overall verdict
 
-- **Overall: Partially functional.**
-- **Technical support:** partially functional. The core colony loop is live at source - `manage_bees establish` is the real acquisition path, the daily apiary system advances population/health/mites/queen/feed/winter, honey is graded from persisted state, pollination reaches crop value, pollination contracts settle and reconcile on colony loss, and apiary state/value is observed and scored. But the split-recovery gate is unreachable (HB-02), bee chores bind no worker (HB-01), queen recovery never ends (HB-04), smoke mitigation is double-applied (HB-07), and there is no pre-establishment siting preview (HB-14).
-- **Economic viability:** **not established**. No runtime probe is authorized. Source-derived arithmetic (stage 13) shows 30-colony establishment alone costs 750,000¢ against a calibrated honey/pollination upside of roughly the same order, with ~30% winter loss and a 200 kg default extraction line; neither generic reference profitability nor one seed can establish this entity's profitability.
+**Partially functional.**
 
-## Finding counts
+- **Technical support:** the end-to-end loop is present and consequential — catalog + apiary acquisition, siting/water/drift, ration and starvation, weather/bloom foraging, varroa/queen lifecycle, seasonal split/winter-loss clock, graded honey, pollination contracts reaching crop yield, death/disposal and NAV/invariants. The blocking gap is **F-01**: bee chores are direct-charge and never bind a qualified worker/reserve capacity (HB-01 still open). Secondary gaps: **F-02** (`buy_livestock` schema hides the `bees` redirect), **F-03/F-04** (published catalog numbers understate the effective winter ration and mite growth), **F-05** (generic `VALIDATION_ERROR` codes, HB-03 still open).
+- **Economic result:** **not re-probed.** Source-derived per-colony arithmetic suggests operating cost is coverable by honey alone and strongly positive with pollination fees, but a 25,000¢ hive capital needs ~1.5–2 seasons to repay. No fixed-seed 365-day run was executed, so profitability is not established.
 
-- Critical: 0
-- High: 1 (HB-02)
-- Medium: 8 (HB-01, HB-04, HB-06, HB-07, HB-08, HB-09, HB-14, HB-15)
-- Low: 8 (HB-03, HB-05, HB-10, HB-11, HB-12, HB-13, HB-16, HB-17)
+## Evidence classes
 
-The full list with fixes and regression scenarios is in `findings-and-fixes.md`; the evidence matrix for the prompt's named symbols is in `verification.md`.
+- `source-verified` for every claim in this report.
+- No `runtime-probed` claims; no operator authorisation for a fixed-seed dispatcher probe was recorded.
+- `committed-artifact` / `historical` were not used as proof of current status.
 
-## Stage index
+Method: source-first (current `src/` and `lat.md/`), no `agent-readiness*`/`code-quality*`/sales/environmental prior reports used to establish status; semantic search was not required (`rg` + direct read). Ruleset/horizon recorded for any potential evidence: `realism_v1`, `individual` detail, standard opening farm, 365-day year. No runtime probe was run.
 
-| # | Document | Verdict |
-|---|---|---|
-| 1 | `stage-01-identity-acquisition.md` | pass |
-| 2 | `stage-02-siting-housing.md` | partial |
-| 3 | `stage-03-ration-nutrition.md` | partial |
-| 4 | `stage-04-weather-foraging.md` | pass (settlement) / partial (readout) |
-| 5 | `stage-05-health-biosecurity.md` | partial |
-| 6 | `stage-06-lifecycle-timing.md` | partial |
-| 7 | `stage-07-daily-chores.md` | partial |
-| 8 | `stage-08-products-grading.md` | partial |
-| 9 | `stage-09-pollination-contracts.md` | partial |
-| 10 | `stage-10-harvest-sell-cull.md` | partial |
-| 11 | `stage-11-byproducts-hive-value.md` | partial |
-| 12 | `stage-12-death-failure.md` | partial |
-| 13 | `stage-13-profit-invariants.md` | not verifiable (economic) / partial (technical) |
+## Report contents
 
-## What a benchmark farmer can actually do today
+- [verification.md](verification.md) — anchor and reference checks
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios
+- [stage-01-identity-acquisition.md](stage-01-identity-acquisition.md)
+- [stage-02-siting-housing.md](stage-02-siting-housing.md)
+- [stage-03-ration-nutrition.md](stage-03-ration-nutrition.md)
+- [stage-04-weather-foraging.md](stage-04-weather-foraging.md)
+- [stage-05-health-biosecurity.md](stage-05-health-biosecurity.md)
+- [stage-06-lifecycle-timing.md](stage-06-lifecycle-timing.md)
+- [stage-07-daily-chores.md](stage-07-daily-chores.md)
+- [stage-08-products-grading.md](stage-08-products-grading.md)
+- [stage-09-pollination-contracts.md](stage-09-pollination-contracts.md)
+- [stage-10-harvest-sell-cull.md](stage-10-harvest-sell-cull.md)
+- [stage-11-byproducts-hive-value.md](stage-11-byproducts-hive-value.md)
+- [stage-12-death-failure.md](stage-12-death-failure.md)
+- [stage-13-profit-invariants.md](stage-13-profit-invariants.md)
 
-Establish colonies (25000¢ each, 30 max), place/reposition them (near bloom 1.15x, move stress -3/-1), water/feed/treat/requeen/split, harvest graded honey in the evening, sell honey and hive products, and sign/settle pollination contracts on own fields. Winter loss, queen failure, Varroa, smoke taint, mowing blackout and spray drift all move persisted state. The gaps are the ones listed above - most importantly that a colony can be split repeatedly with no recovery cooldown and that no worker is ever bound to a bee chore.
+## Stage verdicts at a glance
+
+| Stage | Verdict |
+|---|---|
+| 1 Identity, catalog, acquisition | Partially functional (F-02) |
+| 2 Siting and housing | Partially functional (F-01) |
+| 3 Ration and nutrition | Partially functional (F-03, F-01) |
+| 4 Weather and foraging | Fully functional |
+| 5 Health and biosecurity | Partially functional (F-04, F-05) |
+| 6 Lifecycle and timing | Partially functional (F-07, F-06) |
+| 7 Daily chores | Partially functional (F-01 High, F-05) |
+| 8 Products and grading | Fully functional |
+| 9 Pollination contracts | Fully functional |
+| 10 Harvest, sell, cull | Fully functional |
+| 11 Byproducts and hive value | Fully functional (F-08) |
+| 12 Death and failure | Partially functional |
+| 13 Profit, invariants | Partially functional; economics not re-probed |

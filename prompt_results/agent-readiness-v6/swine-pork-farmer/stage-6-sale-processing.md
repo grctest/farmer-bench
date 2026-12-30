@@ -1,69 +1,76 @@
-# Stage 6 - Sale and processing: live, auction, carcass, pork lot and curing
+# Stage 6 — Sale and processing
 
-**Persona:** swine / pork farmer
-**Fixed evidence setup:** seed `42` · ruleset `realism_v1` · opening `standard` · horizon `365` days
-**Runtime:** not re-probed. Evidence classes below.
+Audit date 2026-12-28. Evidence classes: `source-verified` (no `runtime-probed`).
+
+## Scope
+
+`manage_livestock action=sell`, `manage_livestock action=auction`, `send_to_processing`,
+`manage_livestock action=collect product=pork unit=kg`, `sell_product product=pork`; sale gate,
+movement certificates, standstill/quarantine/withdrawal parity, integer head/lot quantities,
+processor capacity, receivable collection; curing through `process_livestock` → `build_processing_line`
+→ `process_value_added_batch` → `sell_product`.
+
+## Classification
+
+**Partially functional** (source-verified). Every live-animal, carcass and finished-good outlet
+converges on `livestockSaleGate`; processor delivery enforces slots, welfare and weight acceptance;
+curing exists as a `PROCESSING_LINES.curing` line that accepts `pork`. Three defects affect this
+stage: the `sell`/`headCount` alias gap (F-05), the weight-authority split (F-04), and the
+`collect product=pork unit=kg` raw-meat path having no producer (F-10).
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Source |
-| --- | --- | --- | --- |
-| 6.1 | `manage_livestock action=sell` settles live head at the engine cull quote; caller price marks (`priceCentsPerHead`, `priceCentsPerKg`) are echoed as ignored. | source-verified | `src/farmbench/tools/livestock/registry-livestock.ts:2720-2801, 2999-3010` |
-| 6.2 | Live sale routes through the authoritative `livestockSaleGate` (standstill, quarantine, control zone, withdrawal, deadstock, certificate) before any cash or head moves; transport welfare prices a multiplier and may post a violation. | source-verified | `src/farmbench/tools/livestock/registry-livestock.ts:2833-2835, 2904-2972`; `src/farmbench/engine/livestock-sale-gate.ts:471-755` |
-| 6.3 | `manage_livestock action=auction` is handled in the depth layer with the same sale gate, engine-owned reserve/shrink/commission, and a seeded bid ladder; caller bid/reserve/commission/shrink values are ignored. | source-verified | `src/farmbench/tools/livestock/registry-livestock-depth.ts:269-510` |
-| 6.4 | `send_to_processing` (markets order 66, `M/A/E`) is the carcass outlet: it gates through the sale gate, books a per-day processor slot ledger, derives grade from herd state, and prices swine at `live lb × 0.74 × pork price × grade multiplier`. | source-verified | `src/farmbench/tools/registry/markets.ts:1415-1424, 1533-1565, 1584-1615, 1650-1700` |
-| 6.5 | Swine carcass grade is derived from persisted weight/condition/health/quarantine; `processing` for a quarantined herd, else A/B/C demerits. | source-verified | `src/farmbench/engine/livestock-processing.ts:347-390` |
-| 6.6 | Processor capacity is `max(largest herd, min(500, ceil(0.6 × total head)))` per day, persisted usage per year-day, and a slot ledger keyed by processor/year/day; an over-capacity load is refused before head or value removal. | source-verified | `src/farmbench/engine/livestock-processing.ts:51-160, 220-246`; `src/farmbench/tools/registry/markets.ts:1743-1777` |
-| 6.7 | The carcass payout is booked as a receivable and collected in cash on the pickup day by the Night `settleDueProcessing`; the pickup scheduled item carries the head already removed. | source-verified | `src/farmbench/engine/market-system.ts:550, 1124-1173`; `src/farmbench/engine/livestock-processing.ts#processorPickupFromSale`; `src/farmbench/tools/registry/markets.ts:1871-1930` |
-| 6.8 | `process_livestock` (animal-care order 92.5) consumes live head and mints a catalog-priced inventory lot (`pork` for swine) with grade, processing-quality snapshot and provenance; cash is booked at sale, not at processing. | source-verified | `src/farmbench/tools/registry/animal-care.ts:1153-1525`; `src/farmbench/engine/animal-enterprises.ts:148-195` |
-| 6.9 | `process_livestock` prices every processed head at the herd `avgWeightKg` (or the species cull default), not at per-head weights, unless animal ids are scoped. | source-verified | `src/farmbench/tools/registry/animal-care.ts:1358-1359, 1332-1340` |
-| 6.10 | `manage_livestock action=collect product=pork unit=kg` is admitted by the product check (pork is the swine raw-meat product) but then requires a persisted `productUnitsByProductId.pork` bucket. No writer anywhere in `src/` ever creates a pork (or any meat) per-product bucket; only `eggs` and `wool` buckets are written. The call therefore always returns `INSUFFICIENT_INVENTORY` without an enabling tool. | source-verified | `src/farmbench/tools/livestock/registry-livestock.ts:439-447, 1234-1251, 455-482, 1532-1543`; writers `src/farmbench/engine/species-husbandry.ts:411-414` (eggs) and `src/farmbench/engine/livestock-husbandry.ts:2041-2061` (wool) |
-| 6.11 | The `process_value_added_batch` description explicitly tells the agent to "Produce an accepted raw lot with manage_livestock collect (action=collect, product=milk or a lb-meat product, unit=kg)". | source-verified | `src/farmbench/tools/registry/value-added-processing.ts:108-117` |
-| 6.12 | `sell_product product=pork` prices the lot from the catalog quote through `settledLotPriceCents`; a processed lot's provenance prevents a second head removal, and a residue test plus withdrawal gate applies. | source-verified | `src/farmbench/tools/livestock/registry-livestock-sales.ts:476-720, 798-911, 1338-1497`; `src/farmbench/tools/registry/markets.ts:909-960` |
-| 6.13 | `sell_product` is visible without livestock only when processed inventory, a value-added line or a batch exists; otherwise it is livestock-gated. | source-verified | `src/farmbench/tools/registry.ts:1041-1078` |
-| 6.14 | The `curing` value-added line accepts `pork` (input alias set), consumes a lb/kg pork lot through `consumeInventoryQuantity`, yields 0.72, sells as `processed_curing` at 3,000 c/kg, and is gated on spoilage/withdrawal/traceability. | source-verified | `src/farmbench/engine/value-added-processing.ts:129-152, 233-285, 887-1039, 625-666` |
-| 6.15 | Curing line capital is `6,800,000` cents; labour is 25 c/min × 22 min/kg plus 540 c/kg energy. | source-verified | `src/farmbench/engine/value-added-processing.ts:129-152, 398` |
-| 6.16 | Finished-good sale of `processed_curing` settles at the register price with spoilage and source-lineage gates; a processed lot without an origin batch is refused `UNKNOWN_LOT`. | source-verified | `src/farmbench/tools/registry/markets.ts:154-288`; `src/farmbench/engine/value-added-processing.ts:625-666` |
+Evidence-matrix context — seed: none (static; proposed `--seed 1`), ruleset `realism_v1`,
+livestock detail `individual`, opening `standard`, horizon 365 days.
+Evidence class for every row: `source-verified`.
 
-## Per-stage trace
+| Gate | Public surface + exact schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbols |
+|---|---|---|---|---|---|---|---|---|---|
+| Live sale | `manage_livestock action=sell`; provider schema 178 keys; handler reads `head`, `animalIds`, `transport`, `transportCondition`, `hours`, `cullClass`, `monthsLate` | `manage_livestock` order 81; phase `M/A/E`; `available: state.livestock.length > 0` | `manageLivestock` → `sellLivestock` | `liveHeadSaleGateBlock` = `livestockSaleGate` + `lotFoodSafetyBlock` + `honeyTradeBlocked`; `cullQuoteForHerd` (state-derived price, caller price ignored); `transportWelfare`; `removeHeadAndValue`; ledger via `livestockSaleBookValueEntries` | no Night step | `herd.head`, `herd.valueCents`, `movements` (`sale`), `welfareViolations`; `assertLivestock` | `get_herd_status` `saleEligibility`; refusal codes with `enablingTool` | debit `cash`/credit `livestock` + `sales` via `livestockSaleBookValueEntries`; NAV herd bucket via `livestockNavValueCents` | `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock`, `#liveHeadSaleGateBlock`; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` |
+| Auction | `manage_livestock action=auction` (provider schema 178 keys incl. `head`/`head_count`, `transport`, `premiumChannel`) | as above | `manageLivestockDepth` (`auction` branch) | `livestockSaleGate` + `lotFoodSafetyBlock`; `auctionBookValueCentsPerHead`; `auctionFeeSchedule` (commission/yardage); `transportWelfare`; caller bid/reserve/commission ignored | seed draws on `'livestock'` stream `'auction'` | `movements` (`sale`), head/value removal | refusal codes + eligible gate | `livestockSaleBookValueEntries` + auction fees | `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth`; `src/farmbench/engine/livestock-processing.ts#auctionFeeSchedule` |
+| Carcass delivery | `send_to_processing`; provider schema 96 keys incl. `head`/`head_count`, `herd_id`, `species`, `pickup_day`, `pickupYearIndex` | `marketsToolEntries` order 66; domain markets; phase `M/A/E` | inline handler → `livestockSaleGate`, `processorDeliverySlots`, `processorDeliveryAcceptance`, `processorTransportSettlement`, `livestockProductLotAmounts`, `processorPickupFromSale` | accepts head within slot capacity; weight gate for swine if `avgWeightKg` missing (VALIDATION_ERROR); welfare floor; `swineCarcassGradeForHerd`; receivable + scheduled pickup; transport mortality shortfall | Night `settleDueProcessing` (market-system) collects at pickup day; `processorSlotLedgerKey` | `state.scheduled` pickup row, receivable; `processorQueue` | queue, slot headroom, `DELIVERY_REJECTED` reasons | receivable (`accounts_receivable`) until pickup; then cash; `PROCESSING-MISSED-PICKUP` key writes losses once | `src/farmbench/tools/registry/markets.ts#marketsToolEntries`; `src/farmbench/engine/livestock-processing.ts#processorDeliverySlots`, `#processorDeliveryAcceptance`; `src/farmbench/engine/market-system.ts#settleDueProcessing` |
+| Collect raw meat | `manage_livestock action=collect product=pork unit=kg` (provider schema has `product`, `unit`, `inventoryLotId`) | as above | `manageLivestock` → `collectLivestock` | `isRawMeatCollect` true for `RAW_MEAT_COLLECT_PRODUCTS.swine='pork'`; but `resolveProductUnitDraw(herd, 'pork', true)` returns `stockUnits=0` because no code ever writes `productUnitsByProductId['pork']` (only `eggs` is seeded; catalog `daily_product_units_per_head=0` for swine) → `INSUFFICIENT_INVENTORY` | tick sets `productUnitsPerHead` from `daily_product_units_per_head` (0 for swine) | `herd.productUnitsByProductId` — never populated for pork | `INSUFFICIENT_INVENTORY` | none | `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock`, `#resolveProductUnitDraw`; `src/farmbench/engine/livestock-tick-helpers.ts#productUnitsPerHead` |
+| Process livestock (carcass lot) | `process_livestock` (34-key provider schema: `herd_id`, `head`/`head_count`, `product`, `animalIds`, ...) | `animalCareToolEntries`; `available: state.livestock.length > 0`, prerequisite `livestock` | `process_livestock` handler | `livestockSaleGate`; `weanEligibility` for weaned product; `swineCarcassGradeForHerd`; `livestockProductLotAmounts` (weight default 100 if unweighed); clears head/value; mints `pork` lb lot (with `weanedPremiumCents` if relevant) | none | `inventory` lot (`pork`, `lb`, `valueCents`); head removal | `pork` lot visible via `get_inventory`; grade carried on lot | debit `livestock` / credit `livestock_sales` (book value transfer); no cash until sale | `src/farmbench/tools/registry/animal-care.ts#process_livestock`; `src/farmbench/engine/animal-enterprises.ts#livestockProductLotAmounts` |
+| Sell product | `sell_product product=pork` (88-key provider schema; `product`, `productId`, `qty`, `quantity`, `unit`, `lot_id`, `schedulePickup`, `price*` ignored) | `livestockToolEntries`; `available` gate permits when `hasValueAddedInventory` or apiary or livestock-product lot exists | `sellLivestockProduct` | catalog-derived price via `settledLotPriceCents`; `livestockSaleGate` only when `schedulePickup && headRemoved>0`; caller grade/price ignored; `procurement` via `lotFoodSafetyBlock` | `settleDueProcessing` on scheduled pickups | inventory lot decreases; `movements`; `weanedPremiumCents` consumed with units | sale refusal codes with enabling tool | debit `cash` / credit inventory + sales margin | `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`, `#speciesForLivestockProduct`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
+| Value-added curing | `build_processing_line kind=curing`, `process_value_added_batch line_id=... lot_id=...`, `get_value_added_status`, `dispose_expired_finished_good` | `valueAddedToolEntries` order 145.1/145.2; domain field_work; phase `M/A/E` (status `*`) | build → `buildProcessingLine`; process → `processValueAddedBatch`; status read; dispose → `disposeExpiredFinishedGood` | `PROCESSING_LINES.curing` capital 6,800,000c, capacity 90 kg/day, yield 0.72, shelf life 90 days, `inputProductId 'meat'`, `inputAliases` includes `pork`; consumes raw kg-equivalent via `consumeInventoryQuantity`; charges labour + energy; `advanceProcessingNight` ages shelf life and notices | Night `advanceProcessingNight` via `labor-system` | `extendedSystems.valueAdded.lines`/`batches`, `inventory` finished lot | `get_value_added_status` batch/shelf life/revenue; expiry and cure-deadline notices | capital structure NAV (`infrastructureAssetNavValueCents`/structures); labour/energy debits; finished lot sale via `sell_product` | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES`, `#processValueAddedBatch`, `#advanceProcessingNight`; `src/farmbench/tools/registry/value-added-processing.ts` |
+| Sale gate parity | every outlet above | shared | `livestockSaleGate` | checks clinical sick first, working-animal, arrival standstill, herd quarantine, material-vector episode, standstill/control-zone, withdrawal via `saleGateForHerd`, deadstock, `certificateForHerd` | night derives clinical-sick and disease | gate result not persisted except fine; `certificateId` | refusal `code` + `enablingTool` + `daysRemaining` | evasion fine once per movement keyed | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`; `src/farmbench/engine/livestock-movements.ts#certificateForHerd` |
+| Movement certificate | `manage_livestock action=movement` (alias `movement_permit`) | as above | `manageLivestockFollowups` → `movementFollowup` | `issueMovementCertificate` gates on `arrivalStandstill` + withdrawal; appends a `transfer` movement with `certificateId` | none | `movements` with certificate; `movementCertificates` | `get_livestock_movements`; `CERTIFICATE_REQUIRED` enables this tool | evasion fine only | `src/farmbench/tools/livestock/registry-livestock-followups.ts#movementFollowup`; `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate` |
 
-- **Tool / schema:** `manage_livestock` (`sell`, `auction`, `collect`), `send_to_processing`,
-  `process_livestock`, `sell_product`, `build_processing_line`,
-  `process_value_added_batch`, `get_processor_queue`.
-- **Registration / availability:** one `manage_livestock` entry; `send_to_processing` and
-  `sell_product` are livestock-gated (sell_product also with value-added inventory);
-  `process_livestock` available with any herd; value-added tools in the field_work group.
-- **Handler:** `sellLivestock`, `manageLivestockDepth` (auction), `collectLivestock`,
-  `send_to_processing` inline invoke, `process_livestock` inline invoke, `sellLivestockProduct`,
-  `buildProcessingLine`, `processValueAddedBatch`.
-- **Engine mutation:** head/value removal (`removeHeadAndValue` / `removeHead`); herd movement
-  rows; processor usage/slot ledgers; inventory lot mint and consumption; value-added batch
-  records; ledger postings.
-- **Scheduler / Night caller:** `settleDueProcessing` (Night), `advanceProcessingNight`
-  (shelf-life haircut), market closes.
-- **Persisted state / invariants:** `processorDeliveryUsage`, `processorSlotLedger`,
-  `scheduled` processing items, inventory lots with provenance, `valueAdded.lines/batches`,
-  `livestock` head/value; invariants check non-negative head/value and unique ids.
-- **Observation / alert:** `get_processor_queue`, sale envelopes with grade/weight/ignored args,
-  `get_value_added_status` with shelf-life remaining and spoilage share.
-- **Ledger / NAV:** live sale posts cash + book-value write-off; carcass delivery posts a
-  receivable then cash; processing posts inventory/livestock/livestock_sales; finished-good sale
-  posts cash against inventory. Each once.
-- **Source symbols:** `sellLivestock` (`src/farmbench/tools/livestock/registry-livestock.ts:2720`),
-  `process_livestock` (`src/farmbench/tools/registry/animal-care.ts:1156`),
-  `sellLivestockProduct` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:476`),
-  `processValueAddedBatch` (`src/farmbench/engine/value-added-processing.ts:887`).
-- **Evidence class:** source-verified.
+## Trace detail
 
-## Stage result
+- **One sale gate.** `livestockSaleGate` is invoked by live `sell` (`liveHeadSaleGateBlock`),
+  `auction`, `send_to_processing`, `process_livestock`, `cull_livestock`, and `sell_product` when
+  `schedulePickup` removes live head. The gate checks clinical sickness, working-animal status,
+  arrival standstill, herd quarantine, material-vector episodes, HPAI standstill/control zones,
+  withdrawal (`saleGateForHerd`), deadstock, and a movement certificate. Rejections name the
+  enabling tool (`standstill_status`, `treat`, `movement`, `husbandry_task action:dispose`, ...).
+- **Movement certificate is required after a purchase.** `buy_livestock` appends a `purchase`
+  movement without a certificate; `certificateForHerd` then returns `null` (the native shortcut
+  only applies when there is no purchase row), so `livestockSaleGate` returns
+  `CERTIFICATE_REQUIRED` until the agent issues `manage_livestock action=movement`.
+- **Integer head/lot quantity.** `sell` validates `Number.isSafeInteger(head)` and `head <=
+  herd.head`; `send_to_processing` validates `headCount` similarly; `process_livestock` validates
+  positive integer `headCount`. `sell_product` validates quantity against lot quantities.
+- **Weight-authority split.** `send_to_processing` requires `avgWeightKg > 0` for swine (and
+  refuses otherwise), `process_livestock` falls back to `DEFAULT_CULL_WEIGHT_KG['swine']=100`, and
+  `swineCarcassGradeForHerd` reads `herd.avgWeightKg ?? 0` (grade `C` at 0). See F-04.
+- **`collect product=pork unit=kg` is unreachable.** `collectLivestock` allows `isRawMeatCollect`
+  for swine, but `resolveProductUnitDraw(..., explicitOnly=true)` needs a
+  `productUnitsByProductId['pork']` bucket; `productUnitsPerHead` for swine is
+  `daily_product_units_per_head=0`, and nothing else writes that bucket, so `stockUnits` is always
+  0 and the tool returns `INSUFFICIENT_INVENTORY`. This makes the "collect" branch of the raw-lot
+  path a dead end; the live raw-lot source for curing is `process_livestock` (which mints a `pork`
+  lb lot that `processValueAddedBatch` accepts and converts to kg via `rawLotQuantityKg`). See F-10.
+- **Curing.** `PROCESSING_LINES.curing` accepts `pork` (alias of `meat`). `build_processing_line
+  kind=curing` posts 6,800,000c capital as a NAV-bearing structure; `process_value_added_batch`
+  consumes the raw lot via `consumeInventoryQuantity`, charges labour/energy, applies the 0.72
+  yield and creates a `processed_curing` finished lot; `sell_product` prices the finished lot from
+  the engine register (caller prices ignored); `advanceProcessingNight` applies shelf-life and
+  cure-deadline notices.
 
-**Partially functional.** The sale side is broad and well-gated: every live/carcass outlet
-shares the sale gate, movement-certificate requirement, withdrawal and welfare checks, and
-processor slots are persisted. Curing is a complete path from a pork lot to a finished good.
+## Not verified
 
-The raw-meat collect route is dead (SW-03): `collect product=pork unit=kg` is documented and
-admitted by the product check but can never find inventory because nothing writes the pork
-bucket. The pork lot must instead come from `process_livestock` (or `send_to_processing` for
-carcass cash), which is not what the value-added tool description tells the agent. The
-processing and live-sale valuations also depend on the herd average weight, which the Stage 4
-defect corrupts right after farrowing (SW-02).
+No fixed-seed dispatcher run was executed for any outlet, so settlement parity is source-traced
+only. Source scan confirms that the `pork` product exists and `speciesForLivestockProduct('pork')`
+returns `swine`.
+

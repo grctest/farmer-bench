@@ -1,136 +1,50 @@
-# Stage 1 - Ruleset parity
+# 01 — Ruleset parity
 
-**Question:** does enabling zones and grid leave the canonical hash and opening/final NAV
-unchanged for `standard`?
+## Contract
 
-**Short answer:** there is no `standard` ruleset to compare against. The engine runs one
-pinned realism mode, and the only parity check builds a synthetic "standard" control by
-deleting a subset of realism-owned keys from a realism state while keeping the realism run
-config. The check is also confined to an optional self-check command, not the release path.
+- `lat.md/validity.md#Performance profile evidence` says the parity verdict is a release-gate input and that `comparePerformanceProfile` fails on any shard-count mismatch.
+- `lat.md/engine-support.md#Zones and spatial readers` says `zoneCropValues` returns null for a field with no live zone stands so standard NAV is identical with or without realism code.
+- `lat.md/state-model.md#Core and extensions` says realism keys are optional extensions and absent keys are canonically omitted, which is why a standard hash stays stable.
+- `lat.md/architecture.md#Rulesets and comparability` says the current run config always resolves to `realism_v1`; `standard` is therefore a projection/fidelity comparison rather than a selectable ruleset.
 
-Probe substitute (operator constraint: no tests/benchmarks): the live-caller chain below is
-the evidence instead of a `--seed 1` dispatcher probe.
+## Code path and live callers
 
-## Contract read from the docs
+- `src/farmbench/validity/performance.ts#standardParityProjection` removes only `zones`, `zoneSoils`, `zoneHistories` and `gridRef` from each field, plus `gridQuality` from the state (`REALISM_OWNED_FIELD_KEYS`, `performance.ts:351-379`).
+- `src/farmbench/validity/performance.ts#checkRulesetParity` creates one realism run, projects a second run from it, advances both by `ticks` (default `RULESET_PARITY_DEFAULT_TICKS = 4`, `performance.ts:395`), and compares recorded `realismFinalNavCents` vs `standardFinalNavCents` plus the projected canonical hash vs the control hash (`performance.ts:404-452`).
+- `gridTickEnabled` (`src/farmbench/engine/spatial/grid-tick.ts:612`) is the realism-active predicate; if it is false the check fails closed instead of passing vacuously.
+- Live caller chain: `scripts/validity-gates.ts#runSelfCheck` (`scripts/validity-gates.ts:341`, call at `389`) and `tests/unit/validity/ruleset-parity.test.ts`. `runCollection` (`scripts/validity-gates.ts:604`) does **not** call `checkRulesetParity`, and `scripts/release.ts#RELEASE_COMMANDS` runs `validity:gates --collect` (`release.ts:116-196`), not `--self-check`.
 
-- `lat.md/architecture.md:43-51` - one pinned realism system set, one seed-addressed RNG,
-  one leaderboard; `RunConfigSelection` has no ruleset switch and `resolveRunConfig` always
-  resolves `rulesetId: 'realism_v1'`.
-- `lat.md/design-decisions.md:47-55` - the engine runs one realism mode (1 m zones and grid,
-  individual livestock); every run carries the same config stamp; absent extended keys are
-  omitted canonically, so an unallocated realism field is indistinguishable in the hash from
-  the legacy shape.
-- `lat.md/spatial-realism.md:5` - "There is no standard/realism toggle"; `gridTickEnabled`
-  returns false for `standard` and otherwise requires a field carrying both a grid ref and
-  zones.
-- `lat.md/engine-support.md:69-75` - zone readers exist so a partial pass is never silent,
-  and `zoneCropValues` returns null when there are no live zone stands so scoring falls back
-  to the field stand with no double count, "which is what keeps standard NAV identical with
-  or without realism code".
-- `lat.md/validity.md:19-25` - performance and calibration are budgeted separately from the
-  publication gates; `lat.md/validity.md:57-63` describes the profile evidence.
+## Seed-1 runtime probe
 
-So the intended contract is: realism data may be present, but it must not change the farm
-truth a legacy/standard reader sees, and it must not change NAV. The repository no longer has
-a `standard` code path that could produce the reference side of that comparison.
+Command: `bun /tmp/probe-rppg.ts` (fixture: `createRun({seed:'1'})`, bounded 1-day window).
+
+- `gridTickEnabled`: `true`; field 0 has 2 zones and a 200 x 809 1 m `gridRef`; opening NAV `22,137,700`.
+- One tick: `hashIdentical: true`, `navIdentical: true`, `realismFinalNavCents = standardFinalNavCents = 22,139,504`.
+- Four ticks (one full day): `hashIdentical: true`, `navIdentical: true`, `realismFinalNavCents = standardFinalNavCents = 22,138,234`.
+- Projected vs control hash at 4 ticks: `f196c482...` for both; the unprojected realism hash is `6380c6e9...`, proving the control run really did differ in realism-owned state.
+- A seed-1 dispatcher probe (`createRun({seed:'1'})` then `get_observation` / `get_validity_status`) returned `OK` and `get_validity_status` exposes no performance or parity fields (`mentionsPerformance: false`, `mentionsParity: false`).
 
 ## What works
 
-- `src/farmbench/engine/spatial/grid-tick.ts#gridTickEnabled` (`:606-610`) is data-presence
-  based: no field with both `gridRef` and `zones` means no grid work.
-- `#applyGridTickToState` (`:1570-1581`) returns the input state **by reference** when
-  `gridTickEnabled` is false, so a state with no realism data is untouched.
-- `src/farmbench/validity/performance.ts#standardParityProjection` (`:395-405`) copies fields
-  and deletes realism-owned keys instead of mutating the opening state.
-- `#checkRulesetParity` (`:434-486`) reports every input and output (hashes, both NAV pairs,
-  domain flag) rather than a bare boolean, and `pass` requires `realismDomainsActive`, hash
-  equality and NAV equality, so it cannot pass vacuously when no realism domain is present.
-- `#RULESET_PARITY_DEFAULT_TICKS` is 4, exactly one day (morning/afternoon/evening/night), so
-  the Night close is included once.
+- The parity check is fail-closed, requires realism domains to be active, and genuinely exercises two states over deterministic ticks.
+- The projection preserves non-realism state such as `runConfig` labels and only removes realism-owned truth, so a hash match is meaningful for those seams.
+- The seed-1 hash/NAV identity holds over the tested 1-tick and 4-tick windows.
 
 ## What is broken or missing
 
-| Id | Finding | Severity |
-|---|---|---|
-| H-5 | No genuine standard control; check is not a release gate; only one day | High |
-| H-6 | The only committed full-year realism hash is never compared | High |
-| M-8 | An inert realism implementation would pass the parity check | Medium |
-| M-11 | The projection leaves realism-owned state behind | Medium |
+1. **Enforcement gap (High).** `checkRulesetParity` is not part of the release/publish path. `scripts/validity-gates.ts#runCollection` computes `publishable` from `report.publishable`, `verifiersSatisfied`, `performanceParity.pass` and `performance.pass` only (`validity-gates.ts:708-713`); `scripts/release.ts#RELEASE_COMMANDS` uses `--collect`, so a release can publish with failing ruleset parity. `--profile` likewise emits no ruleset-parity field.
+2. **Bounded proof (Medium).** The default window is one day (4 ticks). A realism leak that only appears later in the year cannot be caught by the default call; the only committed seed-1 proof in this pass is 1 and 4 ticks.
+3. **Projection incompleteness risk (Medium).** `REALISM_OWNED_FIELD_KEYS` is a hand-maintained four-key list plus `gridQuality`. Any new realism-owned state seam added to `FarmState` without updating that list would be carried into the control run and produce a false pass (or a false failure if the run config is later folded into hashing).
+4. **Opening state hash not compared (Low).** `checkRulesetParity` compares opening NAV via `snapshot`, not the opening canonical `stateHash`.
 
-### H-5 - no standard control, no release gate
+## Fixes
 
-`#checkRulesetParity` creates one realism run and derives the control from it:
+- In `scripts/validity-gates.ts#runCollection`, call `checkRulesetParity({seed: '1'})` and include `rulesetParity.pass` in `publishable`; surface the result in the collection artifact and the `--profile` payload.
+- Add an explicit test that projects every realism-owned key in `FarmState` (and fails if a new field appears that is not classified) rather than relying on a static delete list.
+- Compare opening `stateHash(realismOpening.state)` with `stateHash(standardRun.state)` and add a bounded multi-day parity probe (for example, one seed at 8 or 16 ticks) to the harness.
+- Expose a read-only `performance` / `parity` summary on `get_validity_status` or a dedicated read tool so an agent can see the gate surface (see finding F-09).
 
-```ts
-const realismOpening = await createRun({ seed, ... });
-let standardRun = {
-  ...realismOpening,
-  state: standardParityProjection(realismOpening.state),
-};
-```
+## Status
 
-`standardParityProjection` deliberately preserves `runConfig` (its doc at `:388-394` says so),
-so the control still declares `rulesetId: 'realism_v1'`, `spatial.zonesEnabled: true`,
-`gridEnabled: true` and `cellM: 1`. `src/farmbench/engine/facade.ts#endPhase` (`:297-347`)
-assembles the standard system set with the literal `'realism_v1'` (`:305`), so both arms run
-the same realism systems; the only difference is the deleted data. The control is therefore
-"realism run with realism data projected out", not a standard run.
-
-`RulesetId` is declared as `'realism_v1'` only
-(`src/farmbench/engine/state/advanced-systems-state.ts:18`), while the public result schema
-still accepts `'standard'` (`src/farmbench/runner/results.ts:238-240`) and
-`src/farmbench/engine/authorized-probe.ts#mixedRulesetRejection` is documented as a no-op
-defensive guard (`:136-141`). A leaderboard row can be labelled `standard` even though the
-engine cannot produce one.
-
-Finally, the caller chain ends at an optional command:
-
-```
-bun run validity:gates -- --self-check        (scripts/validity-gates.ts:109-116)
-  -> runSelfCheck                             (:335-431)
-    -> checkRulesetParity                     (:374)
-```
-
-`scripts/release.ts#RELEASE_COMMANDS` (`:118-191`) runs `validity:gates --collect`, which never
-calls `checkRulesetParity`. A parity failure cannot block a release.
-
-### H-6 - no committed reference hash
-
-`realism/bench/bench.json` stores `fullYear.finalStateHash`
-(`a8713b8e...c1e54c8`) and `realism/baseline/2026-12-01/baseline.perf.json` stores the same
-value, but `scripts/bench/check-budgets.ts` reads only `tick.p95` and `gridNightClose.p95`
-(`:101-139`). Nothing compares the hash, and the opening hash is not recorded at all. The
-"canonical hash unchanged" half of the contract has no executable reference.
-
-### M-8 - inert realism passes
-
-`pass: realismDomainsActive && hashIdentical && navIdentical` does not require
-`realismHash !== standardHash`. If zones and grid refs are present but do nothing, the
-projection is a no-op and the check reports a pass. It also compares only the final hash, not
-a per-tick chain, and never compares opening hashes (only opening NAV).
-
-### M-11 - projection is incomplete
-
-`REALISM_OWNED_FIELD_KEYS` (`:381-386`) removes `zones`, `zoneSoils`, `zoneHistories` and
-`gridRef`. `src/farmbench/engine/state/field-state.ts` declares `zoneSpray` (`:169`) and
-`zoneApplicationLogs` (`:175`) as REALISM-owned and always materialized, and work orders can
-carry `zoneId`/`zones` (`src/farmbench/engine/scheduler/work-orders.ts:447,553`). Those survive
-the projection, so the "standard farm truth" still contains realism-only state (and could
-contain zone-scoped work orders whose zones were deleted).
-
-## How to fix
-
-1. Decide whether `standard` is still a supported comparability claim.
-   - If yes: add a real standard run-config fixture (ruleset plus spatial off), pin the
-     opening and final hashes, and make `checkRulesetParity` run in `RELEASE_COMMANDS` or
-     `runCollection` so it participates in `publishable`.
-   - If no: delete the `standard` literal from result provenance, rename the function to
-     `realismOverlayParity`, and remove the standard-hash wording from the validity docs.
-2. Extend the window past a zoned plant/zone-commit/harvest cycle, not one day, and compare a
-   per-tick hash chain including the opening hash.
-3. Require `realismHash !== controlHash` when domains are active, plus a positive control
-   where a known realism mutation must change the projected hash.
-4. Define one exported realism-owned state-key contract next to `FieldState` and project all
-   of it (including zone-scoped work orders/notices); assert that no `zone*`/`grid*` key
-   survives.
-5. Pin the full-year opening/final hash in the committed baseline and fail on drift (H-6).
+- Evidence: `docs-verified`, `source-verified`, `runtime-probed` (seed 1, 1 and 4 ticks).
+- Outcome: **partial pass** — parity logic passes on seed 1, but the gate is not enforced on the release/publication path.

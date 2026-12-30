@@ -1,37 +1,46 @@
-# Stage 8 — Winter lay-up and cold start
+# 08 — Winter lay-up and cold start
 
-**Stage verdict: Fully functional**
+## Scope
 
-Lay-up is a provider-visible tool with explicit non-destructive codes and one annual 8,500¢ charge; cold exposure is bounded at 8% per night and 6 nights per year; frozen feed is refused in `mix_tmr`. The prior "silent Night lay-up no-op" and "no annual cold cap" gaps are resolved in current source.
-
-## Complete trace
-
-| Element | Current reality | Evidence class / source symbol |
-|---|---|---|
-| Lay-up tool | `lay_up_machine` (domain `machinery`, phase M/A/E) returns `UNKNOWN_MACHINE`, `ALREADY_LAID_UP`, `NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL`, `INSUFFICIENT_FUNDS`, `MACHINE_BUSY`, `PREVIEW_ONLY`; posts one 8,500¢ repairs/cash line and stamps `laidUp`, `layUpStructureId`, `layUpYearIndex`, `layUpThroughYearIndex = year+1`. | source-verified — `tools/registry/machinery-logistics.ts#layUpToolEntry` lines 1517–1679; `engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS = 8_500`. |
-| Persist across year | `layUpProtectionActive` uses `layUpYearIndex` or `layUpThroughYearIndex`, so cover survives the year rollover; Night auto-lay-up requires an intact shed (`coveredShedForNightLayUp`). | source-verified — `machinery-system.ts` lines 2388–2440. |
-| Cold exposure | `machineColdExposureLossPct = min(8, severity × (4 + coldStartRisk×16))`; `applyMachineColdExposure` decays by `1/(1+0.25n)`, skips an exposed night once `coldExposureCount >= MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP (6)`, posts `MACHINE_COLD_EXPOSURE` notice naming lay-up, and writes condition via `withRecomputedResale`. | source-verified — `engine/machinery.ts#machineColdExposureLossPct`, `#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`; `machinery-system.ts#applyMachineColdExposure` lines 2572–2677. |
-| Cold-start risk | `coldStartFailureRisk(winterDiesel, freezing)` = 0 when not freezing, 0 with winter diesel, `COLD_START_UPSET_PCT = 0.25` with summer diesel in a freeze. `coldStartRiskPct` exposed and cleared when the freeze ends. | source-verified — `machinery.ts#coldStartFailureRisk`, `#COLD_START_UPSET_PCT`; `machinery-system.ts#applyMachineColdExposure`. |
-| Recovery path | The exposure notice says "lay up before the freeze"; `lay_up_machine` is the enabling action. A cold-start refusal on work orders names `refuel` (`machine-capability.ts#COLD_START_REFUSED`). For the tankless wagon, the cold-start risk is applied through the winter-exposure/condition-loss path rather than a mix-time start failure. | source-verified — `machinery-system.ts` notice line 2673; `machine-capability.ts` lines 270–289. |
-| Frozen feed | `mix_tmr` refuses `FEED_FROZEN` (and `FEED_SOAKED`) when declared without `trafficOverride`; forced mixing records the flag on the ration lot. | source-verified — `tools/registry/inputs.ts` lines 913–938, 1110–1111. |
+Verify `lay_up_machine` (8,500 c), persisted off-season state across the year boundary, the Night auto lay-up, cold-exposure loss (max 8% per night, 6 nights/year), cold-start risk (0.25 on summer diesel in a freeze), recovery from a failed cold start, and frozen feed.
 
 ## Evidence matrix
 
-| Claim | Class | Result |
-|---|---|---|
-| Lay-up charges 8,500¢ and persists off-season across year boundary | source-verified | Pass |
-| Cold-start failure 0.25 with summer diesel in freeze | source-verified | Pass |
-| Exposure loss capped at 8%/night and 6 nights/year | source-verified | Pass |
-| Failed cold start has an actionable recovery | source-verified | Pass (lay-up / refuel; not a mix-time gate for the tankless wagon) |
-| Frozen feed cannot be silently mixed | source-verified | Pass |
+| Gate | Public surface / symbol | Handler / engine | Persisted | Evidence |
+|---|---|---|---|---|
+| Lay-up tool | `lay_up_machine` (`layUpToolEntry`, `machinery-logistics.ts:1527`, order 72.8) | Requires a `machine_shed` with free capacity and service; rejects `NO_COVERED_STORAGE` / `SHED_FAILED` / `SHED_FULL` / `MACHINE_BUSY` / `INSUFFICIENT_FUNDS`; dry-run preview | `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex`, `layUpStructureId`, `layUpDay` | source-verified |
+| Lay-up charge | handler | Exactly one `repairs` debit / `cash` credit of `MACHINE_LAY_UP_COST_CENTS` 8,500 | ledger | source-verified |
+| Night auto lay-up | `applyMachineLayUp` (`machinery-system.ts:2599`) | In freezing season, idle machines get the same stamp for 8,500 c when a shed has room; no shed → `NO_COVERED_SHED` notice | same fields | source-verified |
+| Cold exposure | `applyMachineColdExposure`, `machineColdExposureLossPct` (`machinery.ts:1690`) | Max 8% per night; annual night cap 6; skipped when laid up under an intact shed | `coldExposureCount`, `lastColdExposure*`, condition | source-verified |
+| Lay-up blocks mixing | `machineLaidUpForYear` (`machinery.ts:778`) | `mix_tmr` refuses a laid-up wagon in the same year (`NO_CAPABLE_EQUIPMENT`) | — | source-verified |
+| Unlay / draw | `unlay_machine` (72.85), `draw_machine_from_layup` (72.86) | Unlay charges 8,500 c and clears stamps; draw is free and clears stamps | — | source-verified |
+| Cold-start risk value | `coldStartFailureRisk` 0.25 (`machinery.ts:1664`), `COLD_START_UPSET_PCT` 0.25 | Publishes a % in `get_machinery_status.coldStartRiskPct` and alerts at ≥25%; also scales cold-exposure loss | `coldStartRiskPct` | source-verified |
+| Cold-start **failure event** | none | No roll consumes the 0.25 chance; no failure state, no recovery action | — | source-verified |
+| Frozen feed | `mix_tmr` `silageFrozen`/`haySoaked` | Caller-declared only; omit → gate skipped (TMR-F02) | `tmrMix.frozenSilage` / `soakedHay` | source-verified |
+| Year boundary | `layUpThroughYearIndex = year + 1` vs `machineLaidUpForYear` (same year only) | `layUpProtectionActive` still protects against cold exposure in year+1, but `mix_tmr` is admitted again on day 1 | — | source-verified |
 
-## Stage findings
+## Trace
 
-- None. (The 6-night annual cap is now applied; the prior finding is resolved below.)
+`lay_up_machine` → ledger 8,500 c → stamps → Night `applyMachineLayUp` for remaining freezing-season idle units → `applyMachineColdExposure` skips covered machines; an uncovered, in-regime wagon loses up to 8% condition on a freezing night (capped at 6 nights/year) and `coldStartRiskPct` is stamped.
 
-## Resolved since prior audit
+The cold-start risk is **advisory**: `coldStartRiskPct` feeds status and the ≥25% alert, and it raises cold-exposure severity, but no engine path rolls the 25% failure. There is therefore no failed-start state to recover from.
 
-- **TMR-COLD-CAP** — resolved: `applyMachineColdExposure` checks `exposureCount >= MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP` (6) before charging, in addition to the 8% per-night `min`. Not re-reported as open.
-- **COMMON-08** — resolved: `lay_up_machine` is provider-visible with explicit `NO_COVERED_STORAGE`/`SHED_FAILED` codes and one 8,500¢ ledger line. Verified; not re-reported.
+## Gate verdicts
 
-Back to [README index](README.md).
+- **Exposed:** pass — lay-up/unlay/draw are provider-visible tools.
+- **Reachable:** pass — needs a serviceable `machine_shed`; owner can build one.
+- **Executed:** pass — ledger and stamps are real.
+- **Effective:** pass for lay-up/cold exposure; **fail** for cold-start failure (no event).
+- **Observable:** pass — `get_machinery_status` exposes laid-up year, temperature basis, coldStartRiskPct, cold exposure counts; alerts name `lay_up_machine` / `unlay_machine`.
+- **Settled:** pass — single 8,500 c post once per year.
+- **Repeatable:** pass — year roll clears lay-up and cold exposure window.
+
+## Findings
+
+- TMR-F04 (Medium): cold-start failure is advisory-only; no 0.25 failure roll and no recovery action.
+- TMR-F02 (High): frozen feed is only rejected when the caller declares it.
+- TMR-F16 (Low): year-boundary inconsistency between `layUpThroughYearIndex` protection and the same-year-only `mix_tmr` gate.
+
+## Status
+
+Evidence class: `source-verified`. Runtime probe: not performed. Outcome: **partially functional**.

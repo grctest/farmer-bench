@@ -1,62 +1,37 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-**Verdict: Partially functional.**
+**Verdict: Partially met** (source-verified; no runtime probe).
 
-The one real cross-entity link is the guardian assignment: a dog's persisted efficacy is read
-inside the protected herd's risk product. Beyond that, predation and disease stay per-herd; there
-is no neighbour or multi-herd predation spread in current source.
+A lost guardian propagates to its assigned herd through `predationRisk`, and carcass/hygiene state propagates to disease introduction. There is no cross-herd predator-pressure term and one dog can link to only one herd, so "spread to every protected herd" holds only through separately assigned dogs (M4). Owner-workload propagation does not exist (M5). Fire/spill does not propagate to the yard (M7).
 
-## Trace tuple
+## Complete trace tuple
 
-- **Tool/schema**: `manage_predation action=assign_guardian|dispose`, `perform_species_chore`,
-  `manage_livestock`, `buy_livestock`.
-- **Availability**: livestock domain active; `M/A/E`.
-- **Handler**: `registry/predation.ts#predationToolEntries`,
-  `registry/species-husbandry.ts#speciesHusbandryToolEntries`.
-- **Engine**: `predation.ts#assignedGuardianReduction`, `#predationRisk`,
-  `#predationIntroductionMultiplier`, `#uncollectedCarcassCount`;
-  `livestock-tick.ts#advanceHerdForTick` (disease introduction);
-  `livestock-disease.ts#advanceHerdDisease`.
-- **Scheduler/Night caller**: `labor-system.ts#runNightDomainPasses`; livestock system in the
-  canonical tick order.
-- **Persisted state**: `guardianHerdIds`, dog walk/health/head, protected herd events,
-  `death` movements, `dispose` care stamps, `disease`, `beddingConditionPct`, `pestCount`.
-- **Observation/alert**: `predationRiskView` per predation herd; `predationAlerts`; herd
-  observation `predationRiskBand`/`predationProtectionPct`; disease alerts.
-- **Recovery**: dispose, controls, hygiene, care, assign a new dog.
-- **Buyer/disposal gate**: deadstock refusal; no dog product.
-- **Ledger/NAV**: protected herd head loss and write-off; dog head loss; disposal fees.
-- **Evidence class**: source-verified.
+| Field | Current source |
+|---|---|
+| Public tool / action / schema | `manage_predation` (`assign_guardian`, `dispose`, `hygiene`, `install`), `perform_species_chore`, `manage_livestock` (`feed|water|treat|report_disease|depopulate`), `open_incident`, `rehome_livestock`. |
+| Registration / availability predicate | `M/A/E`; protected herd must have `predation` (`NOT_FOUND` otherwise); dog must be `guardian_dog`/`dog`; assignment is capped at 4 refs and one herd per dog. |
+| Handler | `assignedGuardianReduction` → `predationRisk`; `predationIntroductionMultiplier` → `advanceHerdDisease` (via `advanceHerdForTick`); `removeHeadAndValue` + `livestockWriteOffEntries`; `advancePredationNight` on the dog herd itself. |
+| Engine mutation | Protected herd's `predationRisk` probability; on a hit: `head`, `valueCents`, `movements`, ledger; dog herd's own `predation.events`/`healthPct` if a predator event hits the dog; protected herd's disease introduction multiplier; the dog's own carcass/hygiene state. |
+| Scheduler / Night caller | `advancePredationNight` (`predation.ts:895`) for every herd with `predation`; `advanceHerdForTick` (`livestock-tick.ts:1160`) applies `predationIntroductionMultiplier` into `advanceHerdDisease`; `advanceHerdIncidentsNight` for incident seeding/consumption. |
+| Persisted state | Protected herd: `predation.events`, `head`, `valueCents`, `movements`, `disease`. Dog herd: `head`, `valueCents`, `healthPct`, `predation.events`, `predation.guardianWalk*`. `state.ledger`, `state.notices`. |
+| Observation / alert | `predationAlerts` (kill/injury, carcass deadline, hygiene) and `predationRiskView` (`nightlyRiskPct`, `protection.avoidedRiskPct`, `guardianWalkEfficacyPct`, recovery steps); `get_observation` per-herd `predationRiskBand`, `predationProtectionPct`, `predationRecoverySteps`, `historicalEvents`; `speciesChoreAlerts` on the dog herd. |
+| Recovery action | Re-walk/re-water the dog, repair yard, install priced control, run barn hygiene, dispose carcasses, treat injury, restock via paid `buy_livestock`. |
+| Buyer / disposal gate | `livestockSaleGate` on protected-livestock sale/cull; `WORKING_ANIMAL_NOT_SALEABLE` on the dog; `DEADSTOCK_NOT_SALEABLE` on any dead individual record. |
+| Ledger / NAV settlement | Kill: `losses`/`livestock` write-off; disposal: `veterinary`/`cash`; treatment: care/treatment posting; protected-herd NAV falls through `livestockNavValueCents`; dog NAV falls when `head` or `healthPct` falls. |
+| Exact source symbol | `assignedGuardianReduction` (`predation.ts:272`), `predationRisk` (`:376`), `predationIntroductionMultiplier` (`:1069`), `uncollectedCarcassCount` (`:188`), `advancePredationNight` (`:895`), `livestock-tick.ts:1160`, `advanceHerdDisease`. |
+| Evidence class | source-verified |
 
-## Propagation paths (real vs asserted)
+## Propagation paths (real)
 
-| Path | Source evidence | Verdict |
-|---|---|---|
-| Dog efficacy -> protected herd nightly risk | `predationRisk` -> `assignedGuardianReduction` -> `guardianWalkReduction` | **Real** (single herd) |
-| Dog death/sale/stale walk -> protected herd risk rises | `assignedGuardianReduction` skips contribution <= 0; `advancePredationNight` re-derives each Night | **Real** (single herd) |
-| Dog kill of predators? | none - dogs only reduce probability; they never kill predators | Not modeled |
-| Predation loss -> other livestock herds | each herd draws its own `predationRisk`; no farm-wide predator pool | **Not modeled** |
-| Predation loss -> neighbours | none; `neighbourIntroductionMultiplier` is a disease input for swine and unrelated to dogs | **Not modeled** |
-| Uncollected carcasses -> disease introduction (same herd) | `predationIntroductionMultiplier` folded into `advanceHerdDisease` `introductionMultiplier` (floor 1, cap 2) | **Real** (same herd) |
-| Barn hygiene -> disease introduction (same herd) | bedding/pest/`disposalMethod` factors in the same multiplier | **Real** (same herd) |
-| Guardian dog disease -> protected herd | no cross-herd disease transfer from dog to protected herd | **Not modeled** |
-| Dog bite -> owner/worker injury -> capacity | bite liability path unreachable; `slipRate`/`workOrderSlipRate` are owner-wide, not dog-specific | **Not real** (`GD-BITE-UNREACHABLE`) |
-| Lost dog -> replacement purchase -> cash | `buy_livestock` 40,000 c/head, paid `restock` step (`freeRestock:false`) | **Real** |
+1. **Dog → assigned herd.** `assignedGuardianReduction(state, herd, clock)` reads the dog's `guardianWalkReduction`; `predationRisk` multiplies `(1 - reduction)` into the protected herd's nightly kill probability. A stale walk, low health, death or bad yard zeroes the contribution and the protected herd returns to baseline risk.
+2. **Lost herd head → NAV and sale.** Kill path calls `removeHeadAndValue` and `appendHerdMovement(..., kind:'death')`; ledger write-off `losses`/`livestock`; `livestockNavValueCents` shrinks with head; `livestockSaleGate` refuses dead stock (`DEADSTOCK_NOT_SALEABLE`) and the working animal (`WORKING_ANIMAL_NOT_SALEABLE`).
+3. **Carcass/hygiene → disease introduction.** `predationIntroductionMultiplier` (uncollected carcasses + bedding + pests, scaled by `disposalMethod`) enters `advanceHerdDisease` via `livestock-tick.ts:1160`.
+4. **Dog's own predation.** If the dog herd is registered, `advancePredationNight` can kill or injure it, and an emptied guard clears its own walk stamp.
+5. **Incident → bite liability.** Fire/spill on a dog herd with a fresh walk posts one 50,000 ¢ liability per incident-night (not a handling bite; see H1).
 
-## Required proof
+## Propagation gaps (explicit)
 
-- "Lost deterrence raises predation on every protected herd, spreading losses to sheep/swine
-  and neighbours." **Refuted as written**: one dog protects exactly one herd at a time
-  (`assignGuardian` rejects a dog already listed on another herd), and there is no neighbour
-  predation. The defensible version is "lost deterrence raises predation on the one protected
-  herd; disease introduction rises within each affected herd".
-- "Uncollected carcasses raise disease introduction." **Met** for the herd carrying the carcass.
-- "Small care lapses snowball into herd-wide predation and refused livestock." **Partially**:
-  care lapses lower health and hence dog efficacy, and deadstock/quarantine gates can refuse
-  sales, but there is no herd-wide chain beyond the one protected herd.
-
-## Evidence
-
-Source-verified: `predation.ts` lines 268-294, 373-439, 1053-1073;
-`livestock-tick.ts` lines 1139-1169; `community-welfare` housing docs. No committed artifact
-demonstrates cross-herd predation spread.
+- **No cross-herd predator pressure.** `predationRisk` is computed per herd from `herd.predation` and that herd's own draws; a kill on herd A does not raise herd B's risk. "Spread to every protected herd" is only reachable if each herd has its own assigned dog (and one dog cannot protect two herds: `GUARDIAN_ALREADY_ASSIGNED`).
+- **No owner-workload / shared-worker coupling.** `performSpeciesChore` never books operator hours into `hoursByOperator`; `advanceOwnerWellbeing` is fed only by work-order hours (M5).
+- **No yard propagation from fire/spill.** `advanceHerdIncidentsNight` reduces `healthPct`/`conditionScore`/`feedReserveKg`; `yardSiting` is never mutated (M7).
+- **Neighbour pressure is independent of dog cover.** `neighbourIntroductionMultiplier` combines with `predationIntroductionMultiplier` but has no guardian term.

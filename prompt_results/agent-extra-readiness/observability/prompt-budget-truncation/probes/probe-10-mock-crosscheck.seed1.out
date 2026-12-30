@@ -1,0 +1,25 @@
+{
+  "seed": "1",
+  "outcome": "agent_failure",
+  "contextSource": "fallback:empty-list",
+  "contextDegraded": true,
+  "turns": 1,
+  "firstTurn": {
+    "phase": "morning",
+    "promptChars": 11999,
+    "maxPromptChars": 12000,
+    "truncated": true,
+    "trimmedSections": [
+      "infrastructure",
+      "externalities",
+      "tool-transcript",
+      "opportunities",
+      "weather",
+      "reputation"
+    ],
+    "toolCalls": [],
+    "errorCode": "response is not valid JSON",
+    "responsePreview": "mock response to: FarmBench agent protocol farmbench-agent"
+  },
+  "failureClass": "no_action_response"
+}

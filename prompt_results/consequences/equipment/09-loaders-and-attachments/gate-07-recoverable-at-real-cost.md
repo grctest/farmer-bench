@@ -1,42 +1,51 @@
-# Gate 7 - Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-**Verdict: PARTIAL.** Refuel, service, repair, parts/shop, structure repair, infrastructure inspect/repair, tile repair and construct rework are reachable, bounded and charged once. Spill cleanup, loader-incident recovery and misuse rework are not reachable, and a construct "defect" has no state to rework.
+## Outcome
 
-## Gate record
+**Functional (source-verified) for the implemented seams.**
 
-| Record | Value |
-|---|---|
-| Public tool/action and schema | `refuel` (73), `schedule_maintenance` (47, E), `repair_machine` (46), `manage_shop` (parts/repair jobs), `repair_structure` (46.5), `repair_infrastructure_asset` (59.93), `inspect_infrastructure_asset` (59.92), `repair_tile` (60.02), `unlay_machine` (72.85), `draw_machine_from_layup`, `respond_to_incident`, `configure_machine` |
-| Registration/availability predicate | Phase gates; repair requires a damaged machine; structure repair requires `constructReady === true` and the matching completed construct order; infrastructure construct restore requires a completed construct order bound to the asset |
-| Handler | `refuelToolEntry`; `machineryToolEntries`; `repairToolEntries`; `infrastructureToolEntries` |
-| Engine mutation | Fuel tank/lot draw; `repairMachine` condition + resale; `applyIdempotentRepair`/`lastRepairKey`; structure condition/resale/`constructReady: false`; asset conditionPct/failed/construct stamps; tile blowout cleared |
-| Scheduler/Night caller | `completeReadyRepairs`; `runScheduledMaintenance`; `settleMachineFireCleanupsAtNight` |
-| Persisted state | fuelTankL, condition, resale, lastServiceEngineHours, odometerKm, lastRepairKey, structure condition/constructReady, asset conditionPct/failed/lastConstruct*, drainage blowout |
-| Observation/alert | Notices name the recovery tool; status tools expose condition, quote and enabling tool |
-| Recovery action | Listed above |
-| Buyer/disposal gate | Repaired value feeds the same sale/NAV basis; no caller price can raise it |
-| Ledger/NAV settlement | Repairs debit + cash credit (parts inventory credit where applicable); service quote floored at the NAV uplift; fire cleanup once-keyed; construct restore posts no second cash charge |
-| Exact source symbol(s) | `src/farmbench/engine/machinery.ts#repairMachine`, `#machineRepairQuote`, `#applyIdempotentRepair`, `#repairCompletionKey`; `src/farmbench/engine/shop.ts#orderParts`, `#openRepairJob`, `#completeRepairJob`; `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`; `src/farmbench/engine/infrastructure-assets.ts#repairInfrastructureAsset`, `#applyInfrastructureConstruction` |
-| Evidence class | source-verified |
+Loader recovery has real, bounded, paid paths: reconfigure, refuel, routine service,
+repair, lay-up/unlay, parts/shop, fire cleanup, spill cleanup and construct rework. The
+one broken recovery path is infrastructure construct rework: a completed
+`construct_infrastructure` order does not settle at completion; the caller must also
+invoke `repair_infrastructure_asset(assetId, work_order_id)`.
 
-## Cost/boundedness evidence
+## Recovery paths and prices (source-verified)
 
-- `repair_machine` computes one `machineRepairQuote` (`partsCents + labourCents` = repairs debit), checks a ledger once key (`hasLedgerOnceKey`), and applies the condition gain only if not already settled; a retry returns `ALREADY_SETTLED`. source-verified.
-- `repair_structure` prices `assetFullConditionValueCents(structure) x gainApplied / 100` (default gain 20, cap 25), refuses at full condition, and flips `constructReady: false` so the free construct leg cannot be reused by the same order. A *new* construct order can still re-arm it (F-09-A04).
-- `repair_infrastructure_asset` without a work order charges the asset's persisted `repairCostCents` and restores 100; with a completed construct order it applies +10 at no second cash charge and stamps `lastConstructWorkOrderId` so the same order cannot pay twice.
-- Fire cleanup is once-keyed per fire event (`machine-fire-cleanup:<eventId>`), and the condition repair is a separate `repair_machine` charge; a second `respond_to_incident` cannot double-post.
-- `repair_tile` clears the blowout; a second call is `NO_BLOWOUT`, so the charge is once per blowout by state.
-- `unlay_machine` charges the published 8,500c and clears every lay-up stamp; `draw_machine_from_layup` is the free availability draw-out path.
+| Fault | Recovery tool | Engine write | Cost | Once-only / bound |
+|---|---|---|---|---|
+| Wrong attachment (configure only) | `configure_machine` | Refusal, no state change | free refusal | pre-flight |
+| Overload (configure only) | `configure_machine` (unless `misuseOverride`) | Refusal; `+25%` hours uplift if overridden | priced via hours | pre-flight |
+| Empty tank / dry | `refuel` (yard or elevator pump) | Tank filled; `winterDiesel` set; pump premium 20c/L | diesel quote + premium; ledger fuel_expense/cash | capacity-bounded; `TANK_FULL` refused |
+| Tank below reserve | `refuel` | same | same | same |
+| Routine service | `schedule_maintenance` then Night `runScheduledMaintenance` (also auto-runs when overdue) | `repairMachine` to 100, resets `lastServiceEngineHours`, `odometerKm` | `machineMaintenanceCostCents` = max(repair quote, NAV uplift) posted `repairs`/`cash`; insufficient cash → `MAINTENANCE_DEFERRED` | once per service; `MAINTENANCE_ALREADY_SCHEDULED` refused |
+| Breakdown | `repair_machine` / `manage_shop` | `applyIdempotentRepair` uses `repairCompletionKey(machineId, tick, gain)` | `repairQuoteCents` / dealer quote + parts lead/downtime | duplicate key returns machine unchanged |
+| Fire | `repair_machine` + `settleMachineFireCleanup` (auto via `advanceIncidentsNight`) | condition repair + `MACHINE_FIRE_CLEANUP_COST_CENTS = 4500` | repair quote + 4500c cleanup | once-key `machine-fire-cleanup:${fireEventId}`; `INSUFFICIENT_FUNDS` deferred |
+| Spill | `settleMachineSpills` (Night, automatic) | contain 2800c then clean `3600 + 15c/L`; `cleanMachineSpill` | losses/cash | once-keys `spill-contain:*`, `spill-cleanup:*`; deferrals noticed |
+| Cold exposure | `lay_up_machine` / `unlay_machine` | `applyMachineLayUp`; `MACHINE_LAY_UP_COST_CENTS`; protects next Night | lay-up cost + annual cap 6 nights | `MACHINE_LAID_UP` notice |
+| Structure construct defect | `repair_structure` (requires completed construct + loader) | `applyStructureConstruction` restores up to +10 | repair quote; `repair_structure` uses same model | `lastConstructWorkOrderId` + `constructYearIndex` cap; `constructReady` flag |
+| Infrastructure construct defect | `repair_infrastructure_asset(assetId, work_order_id)` → `applyInfrastructureConstruction` | +10 condition, `INFRASTRUCTURE_CONSTRUCTED`, clears `failed` when condition > 40 | `costCents: 0` (construct path); or `repairCostCents` direct repair | `lastConstructWorkOrderId` + year cap |
+| Tile blowout | `repair_tile` | restores drainage capacity, posts `tileBlowoutRepairCostCents` | cash/repairs | `NO_BLOWOUT` refused |
+| Infrastructure direct repair | `repair_infrastructure_asset` (no order) | restores condition 100, clears `failed` | `asset.repairCostCents` | `NO_REPAIR_NEEDED` refused |
+| Inspection | `inspect_infrastructure_asset` | may fail asset (−15) | free (run seed required) | `INSPECTION_DEFECT` |
+| Reconfigure | `configure_machine` | stamps attachment; switch hours charged to active order | `ATTACH_SWITCH_HOURS` / `HEADER_SWITCH_HOURS`, travel time | cannot self-attach |
 
-## Recovery that is not reachable
+## Recovery gap
 
-- Machine spill: `settleMachineSpills` can only price a spill that exists; `recordMachineSpill` has no caller, so contain/clean is dead and `SPILL_CLEANUP_DEFERRED` can never appear for a loader.
-- Loader tip/rollover: `LOADER_INCIDENT_INJURY_DAYS`, `LOADER_INCIDENT_FATIGUE_GAIN` and `loaderReturnToService` are never consumed, so there is no incident to recover from.
-- Misuse: `CONSTRUCT_MISUSE_HOURS_UPLIFT_PCT` is returned in the configure response but never charged, so there is nothing to repair.
-- Construct defect: no defect field exists on structures or infrastructure assets, so rework is the ordinary +10 construct gain.
+- **`construct_infrastructure` does not auto-settle at completion.** `applyFieldOperationCompletion`
+  returns `state` unchanged for `construct_infrastructure`; only the optional
+  `repair_infrastructure_asset` call applies the +10 gain. So the "rework construct"
+  recovery for ditches/culverts/lanes/entrances/fences depends on a second tool call the
+  player must know about; the notice `INFRASTRUCTURE_CONSTRUCTED` is only emitted from
+  that second call. (F-05)
+- Re-running construct on the same asset in the same crop year silently applies no gain
+  (`constructYearIndex` cap) while still consuming loader fuel/wear/labor. (F-12)
 
-## Positive/negative scenarios
+## Gate verdict
 
-- Positive: a broken loader (`outOfService`) is repaired once; the second identical call returns `ALREADY_SETTLED` and cash does not move again.
-- Negative: `repair_structure` without a completed construct order on that structure returns `PRECONDITION_FAILED` naming `start_work_order`/`activate_work_order`.
-- Negative (gap): no tool can clear a spill or a loader injury because neither can be created.
+- Recovery reachable, bounded and charged once for fuel/service/repair/fire/spill/
+  lay-up/infra repair: **yes** (source-verified).
+- Construct rework for non-structure infrastructure is **conditional** on an extra
+  `repair_infrastructure_asset` call (F-05).
+- Evidence class: **source-verified**; runtime not re-probed.
+

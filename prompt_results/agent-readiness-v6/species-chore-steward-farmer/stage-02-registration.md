@@ -1,34 +1,29 @@
 # Stage 2 — Registration
 
-**Stage verdict: fully functional, source-verified.** Free enrollment, species gating, repeat refusal, and implicit enablement all hold in current source.
+**Verdict: Functional (source-verified; not runtime-probed).**
 
-## Complete trace
+## Gate-by-gate trace
 
-| Gate | Current truth | Evidence class | Exact symbol |
-|---|---|---|---|
-| Public tool / exact schema | `register_species_detail`, domain `livestock`, phase `M/A/E`, order 94.6. Handler reads `herdId` with alias `herd_id` (`stringArgAny`). Provider schema is generated from the fallback table and includes `herdId`/`herd_id`. | source-verified | `tools/registry/species-husbandry.ts:21-39`; `tools/input-schema-fallbacks.json#register_species_detail` |
-| Registration/availability predicate | No `prerequisite` domain and not in `LIVESTOCK_ONLY_TOOLS`; phase `M/A/E` only. Unknown herd returns `UNKNOWN_HERD`, incompatible species `WRONG_SPECIES`, existing seam `PRECONDITION_FAILED`. | source-verified | `tools/registry.ts#availableToolsForState:1054-1088`; `engine/species-husbandry.ts#registerSpeciesDetail:804-823` |
-| Handler | Resolves herd by id, checks `detailKindFor(speciesId)`, refuses a second registration, and writes `speciesDetail: { kind }` with zero cash/ledger effect. | source-verified | `engine/species-husbandry.ts:810-822` |
-| Engine mutation | Pure state patch on `state.livestock[index].speciesDetail`; no ledger, inventory, labor or clock mutation. | source-verified | `engine/species-husbandry.ts:820-822` |
-| Scheduler/Night caller | None. `advanceSpeciesChoresNight` only reads `speciesDetail` when present (stage 5). | source-verified | `engine/species-husbandry.ts#advanceSpeciesChoresNight:945-1026` |
-| Persisted state / invariants | `SpeciesDetailState` optional seam; no additional invariant is added at registration. Invariants that later read it: guardian-walk-on-empty-herd check (`invariants-livestock.ts:441-453`) and product-bucket bounds (`181-199`). | source-verified | `engine/state/invariants-livestock.ts` |
-| Observation / alert | Before registration, `get_species_status` omits the herd; `speciesChoreAlerts` still emits due rows with `unregistered` message suffix and `enablingTool: 'register_species_detail'` (`species-husbandry.ts:700,752-757`). | source-verified | `engine/species-husbandry.ts:697-758` |
-| Ledger / NAV settlement | Free; no posting. NAV touch is indirect via later health/egg effects. | source-verified | `engine/species-husbandry.ts:804-823` |
+| Gate | Public tool / action | Schema & registration | Handler | Mutation | Observation / rejection | Evidence |
+|---|---|---|---|---|---|---|
+| Exposed | `register_species_detail` (`M/A/E`) | `registry/species-husbandry.ts:24-41`; args `herdId`/`herd_id` (common keys) and `action`; provider surface via `fallbackArgKeysFor` + `handlerArgSurfaceFor(..., strict)` (`registry.ts:393-421`); single registry entry, no alias/placeholder | inline handler | `registerSpeciesDetail` (`species-husbandry.ts:813-838`) | `OK { herdId }` | source-verified |
+| Reachable | any herd already in `state.livestock` | no prerequisite/domain gate; `state.clock.phase` gated by dispatcher `isToolAvailableInPhase` (`runner/dispatcher.ts:1218-1232`) | n/a | n/a | phase error is `PHASE_NOT_ALLOWED` | source-verified |
+| Species gate | poultry / small_ruminant / working_dog | `detailKindFor` (`species-husbandry.ts:270-278`) | `registerSpeciesDetail` | `{ kind }` only | `WRONG_SPECIES` | source-verified |
+| Free | no ledger, no cash check | `registerSpeciesDetail` never posts | `registerSpeciesDetail` | no cash movement | returns `OK { herdId }` | source-verified |
+| Duplicate | second call | `speciesDetail !== undefined` guard (`species-husbandry.ts:826-828`) | `registerSpeciesDetail` | no change | `PRECONDITION_FAILED` | source-verified |
+| Implicit seam | `perform_species_chore` on an unregistered herd | `const detail = herd.speciesDetail ?? { kind }` (`species-husbandry.ts:299`) | `performSpeciesChore` | writes a full `speciesDetail` with `kind` plus the chore stamp (`:552-566`) | `OK`; alert text already names `register_species_detail` while unregistered (`:763`) | source-verified |
+| Idempotence | repeat registration | guard above | n/a | no state change on the failure branch | `{ state, code: 'PRECONDITION_FAILED' }` returned with the original state | source-verified |
 
-## Species gate — source-verified
+## Checks
 
-`detailKindFor`: `layer`/`broiler` → `poultry`; `sheep`/`doe`/`goat` → `small_ruminant`; `guardian_dog`/`dog` → `working_dog`; otherwise `null` → `WRONG_SPECIES`. This matches `lat.md/livestock-systems.md#Species-specific husbandry` and `lat.md/livestock.md#Detail levels`.
+- **Exactly one registry entry and no shadow registration.** `speciesHusbandryToolEntries` is spread once into `TOOL_REGISTRY` (`tools/registry.ts:186`); there is no entry in `ALIAS_TOOL_BY_NAME` (`registry.ts:986-993`) and no second `register_species_detail` definition anywhere in `src/farmbench/tools` (grep). **Source-verified.**
+- **Schema admits the handler's arguments and aliases.** `stringArgAny(asRecord(args), 'herdId', 'herd_id')` (`registry/species-husbandry.ts:31`). `input-schema-fallbacks.json` publishes both spellings for `register_species_detail`, and `mutationToolArgKeys` keeps handler-recorded keys (`registry.ts:393-421`), so the closed schema admits both. **Source-verified.**
+- **Free enrollment.** `registerSpeciesDetail` returns `{ ...state, livestock }` with no ledger entry and no cash check. **Source-verified.**
+- **`PRECONDITION_FAILED` on repeat.** Guard at `species-husbandry.ts:826-828`. **Source-verified.**
+- **Chore implies registration.** `performSpeciesChore` builds `detail = herd.speciesDetail ?? { kind }` and persists the merged detail block on success (`species-husbandry.ts:299`, `:552-566`). **Source-verified.**
+- **Registration does not create the poultry batch.** `registerSpeciesDetail` only writes `{ kind }`; it does not call `registerPoultryCycle`. This is the second half of SC-09: the agent gets a species-detail seam but `collect_eggs` still refuses with `no active laying batch`.
+- **No invariant or duplicate-id risk.** `assertCropAnimalCareState` (`state/invariants-extra.ts:684-702`) validates `detail.kind`, `litterConditionPct` 0..100, integer `eggsCollectedDozens`, `brooderTempC` 0..50, `lastChoreId` membership and `lastEggCollectDay` 1..365; it is registered as the `'crop animal care'` invariant domain (`state/invariants.ts:151`). **Source-verified.**
 
-## Repeated registration and implicit enablement
+## Stage verdict
 
-- **Repeat:** `herd.speciesDetail !== undefined` → `PRECONDITION_FAILED` (`species-husbandry.ts:817-818`); tool forwards the code unchanged (`tools/registry/species-husbandry.ts:33-37`). Non-destructive.
-- **Implicit enablement:** `performSpeciesChore` uses `const detail = herd.speciesDetail ?? { kind }` and writes a full `speciesDetail` patch on success (`species-husbandry.ts:293,539-546`), so a chore is claimable without a prior `register_species_detail` call. The tool description advertises this (`tools/registry/species-husbandry.ts:30`). Note the two routes are not both idempotent-safe against each other: after a chore implicitly creates the seam, a subsequent explicit registration returns `PRECONDITION_FAILED` — expected, but an agent must not assume registration is still available.
-
-## Evidence matrix
-
-| Claim | Class | Basis |
-|---|---|---|
-| Free, species-gated enrollment | source-verified | `registerSpeciesDetail:814-819` |
-| `PRECONDITION_FAILED` on repeat | source-verified | `registerSpeciesDetail:817-818` |
-| Chore implicitly enables seam | source-verified | `performSpeciesChore:293,539-546` |
-| Guardian dog acquired then registered | source-verified (static) + not probed | stage 1 buy path + this handler; no runtime run |
+Registration is the cleanest stage of the loop: one exposed, free, species-gated, repeat-refusing tool that persists an optional seam and implicitly enables it on the first chore. It is not blocked by any defect. Its only gap is not seeding the poultry batch that the egg chore requires (SC-09).

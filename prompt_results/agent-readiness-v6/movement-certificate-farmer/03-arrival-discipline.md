@@ -1,50 +1,74 @@
 # Stage 3 — Arrival discipline
 
-**Stage verdict: Fully functional.** Buying stock creates a persisted purchase row, an early sale is refused with a specific non-destructive `STANDSTILL_BLOCK` carrying `daysRemaining`, and release is clock-derived and identical at every sale outlet. After the 6-day arrival standstill, certification is the remaining prerequisite and is issued by the movement action.
+Question: after buying or introducing stock, does an early sale hit a
+state-derived arrival standstill and a purchase-record/certificate requirement,
+and is the same release path enforced by every sale outlet?
 
-## Public tools / actions
+## Stage verdict
 
-- `buy_livestock` — `livestock.ts#livestockToolEntries` order 81.1, domain `livestock`, phase `M/A/E`, `available: state.livestock.length > 0`, `prerequisite:'livestock'`. Schema: `species` (union over `ANIMAL_IDS` minus bees), `head` integer ≥1, optional `housing`, `housingId`, `lactating`, `lactationDay`, `daysBred`. Handler: `registry-livestock.ts#buyLivestock`; purchase movement row appended at `registry-livestock-sales.ts:2253` (`kind:'purchase'`).
-- `cull_livestock` — `registry/animal-care.ts#animalCareEntries` order 980; `process_livestock` order 1156; both call `livestockSaleGate` (animal-care.ts:1283).
-- `manage_livestock action=sell|auction|processor_delivery` — gate via `liveHeadSaleGateBlock` / depth handlers (`registry-livestock.ts:2640`, `registry-livestock-depth.ts:285,528`).
-- `sell_product` — `registry-livestock-sales.ts#sellLivestockProduct`, gated at :419 and, for scheduled head-removing pickups, at :1392.
-- `send_to_processing` — `registry/markets.ts:1418`, in `LIVESTOCK_ONLY_TOOLS`; gate reached through the depth/processor path.
+**Partially functional (source-verified)** — the purchase → 6-day standstill →
+certificate requirement loop is real, state-derived and shared by every outlet
+(deterministic check confirmed on `H-001`); the only drift is observational: the
+arrival clock is missing from `standstill_status`, `get_herd_status.standstill`
+and `get_livestock_movements.standstill` (MC-4). No runtime probe was run.
 
-## Gate trace (source-verified)
+## Gate matrix
 
-- `arrivalStandstill(movements, clockOrdinal, purchaseOnFile)` (`livestock-husbandry.ts#arrivalStandstill`, :1378-1427): picks the latest purchase row (or `purchaseOnFile` when no purchase rows exist), `elapsed = clockOrdinal - purchaseOrdinal`, blocks while `elapsed < ARRIVAL_STANDSTILL_DAYS = 6` (:1363), returns `daysRemaining = 6 - max(0, elapsed)`. Starter herds with no purchase record are exempt.
-- `livestockSaleGate` calls it first among structural gates (`livestock-sale-gate.ts:516-530`) and returns `STANDSTILL_BLOCK` with `daysRemaining`, `enablingTool: 'manage_livestock action:standstill_status'`. `enablingToolCoverageReport` resolves that hint against the installed provider-visible tool set (`registry.ts#enablingToolCoverageReport`, :1010-1016), so the hint names a registered tool — but the tool reports only disease status (MV-F4).
-- **Outlet parity:** every gate call forwards `gate.code` and `gate.daysRemaining`:
-  - `animal-care.ts:1291-1313` (cull),
-  - `registry-livestock.ts:2655-2692` (`liveHeadSaleGateBlock` → `sell`, with `DEADSTOCK_REJECTION_CODE` remap),
-  - `registry-livestock-depth.ts:291-319` (auction) and `:533-560` (processor delivery),
-  - `registry-livestock-sales.ts:424-445` (product sale loop) and `:1398-1424` (scheduled pickup head removal),
-  - `registry/markets.ts:1533` (market path).
-- Purchase proof survives rollover: `appendHerdMovement` re-pins the earliest purchase row even when the 256-row window rolls (`:165-182`), so `arrivalStandstill` can still see the original purchase ordinal at sale time. Current source uses `slice(-(HERD_MOVEMENT_CAP - 1))`, which yields at most 256 rows (resolved-critical item — see findings-and-fixes.md).
-
-## Ledger / NAV / settlement
-
-- `buyLivestock` charges catalog price and books a 3-day feed/water reserve at nominal value (`lat.md/tool-plumbing.md#Livestock sales and processing` and `registry-livestock-sales.ts:2253+`). A refused early sale posts nothing: every caller returns `state: gate.state` (which equals the pre-call state on a structural refusal) before any removal or cash posting.
-- `livestockSaleBookValueEntries` / `removeHeadAndValue` only run after `gate.allowed` (source-verified across the callers above).
-
-## Observation / alerts
-
-- `get_observation` publishes arrival `daysRemaining` in each herd's `standstill` and a `biosecurity:standstill:<herdId>` alert (`observe-alerts.ts:3226,4314-4317`).
-- `get_livestock_movements` exposes the purchase row and premises; `get_herd_status` exposes `movements` count and `certifications` list but not the arrival clock.
-- Sale refusals name `enablingTool` (except cull — MV-F6) and include `reason: 'arrival N days ago: standstill blocks the quick sale'`.
-
-## Evidence matrix
-
-| Gate | Status | Evidence |
+| Gate | Result | Evidence |
 |---|---|---|
-| Exposed | Pass | All buy/sale tools registered once with correct phase/domain |
-| Reachable | Pass | Buy requires cash/capacity; early-sale attempt needs no hidden state |
-| Executed | Pass | `arrivalStandstill` runs inside the authoritative gate on every outlet |
-| Effective | Pass | Early sale blocked; after 6 days gate proceeds to certificate check |
-| Observable & recoverable | Pass (hint quality issue MV-F4) | `daysRemaining` in observation and rejection; recovery is waiting out the clock |
-| Settled & durable | Pass | Purchase row pinned across cap rollover and year boundary by `rowOrdinal` |
-| Repeatable & economical | Pass | Re-buy after sale restarts the same standstill; refusal posts no cash |
+| Exposed | yes — `buy_livestock` (`M/A/E`), `manage_livestock` (`M/A/E`), `cull_livestock`, `process_livestock`, `send_to_processing`, `sell_product` | `livestock.ts:143-190`; `animal-care.ts:997,1173`; `markets.ts:1880` |
+| Reachable | yes — `buy_livestock` has no herd predicate; the sale outlets require an existing herd | `livestock.ts:143` |
+| Executed | yes — `buyLivestock` appends a `purchase` movement (`appendHerdMovement`), which also fills `purchaseOnFile` | `registry-livestock-sales.ts:2293,2384`; `livestock-movements.ts:166-199` |
+| Effective | yes — deterministic check: purchase-only herd at day 1 → `STANDSTILL_BLOCK` (`daysRemaining: 6`); day 8 without a certificate → `CERTIFICATE_REQUIRED`; after `movement` at day 8 → gate `OK` with `MOV-0-8-H-001-2` | `livestock-husbandry.ts:1420`; `livestock-sale-gate.ts:553,758` |
+| Observable & recoverable | partial — observation `herds[].standstill.daysRemaining` reports the 6 days and raises a `high` alert naming `get_livestock_movements`; the dedicated reads say inactive (MC-4) | `observe-alerts.ts:3646,5376`; `livestock-reportable.ts:359` |
+| Settled & durable | yes — the earliest purchase row is pinned through `HERD_MOVEMENT_CAP` rollover, so arrival proof never disappears; movement ids/certs are high-water derived | `livestock-movements.ts:166-199`; deterministic check |
+| Repeatable | yes — a later purchase re-arms the standstill from the latest purchase ordinal; a movement does not reset it | `livestock-husbandry.ts:1449-1454` |
 
-## Prior-audit cross-check (historical)
+## Traces
 
-The prior `unreported-movement-farmer` audit focused on HPAI evasion (UM-1..UM-4), not on ordinary arrival discipline. No open item from that audit changes this stage's verdict; its UM-4 concern (permits ignoring bought-in quarantine) is re-derived from current source as MV-F1 in stage 4.
+### `buy_livestock` (`M/A/E`, domain `livestock`)
+
+| Field | Value |
+|---|---|
+| Handler | `buyLivestock` (`registry-livestock-sales.ts:1943`) |
+| Engine mutation | `appendHerdMovement(kind:'purchase', …)` at `:2293` (restock) and `:2384` (new herd); no `certificateId` on the purchase row |
+| Purchase proof | `purchaseOnFile = {yearIndex, day}` taken from the earliest purchase row |
+| Arrival block | `arrivalStandstill(herd.movements, ordinal, herd.purchaseOnFile)` blocks while `ordinal - latestPurchase < ARRIVAL_STANDSTILL_DAYS (6)` |
+| Evidence class | source-verified |
+
+### Where the arrival gate is enforced
+
+| Outlet | Gate call | Result |
+|---|---|---|
+| `manage_livestock action=sell` (`sellLivestock`) | `liveHeadSaleGateBlock` → `livestockSaleGate` | `STANDSTILL_BLOCK` |
+| `cull_livestock` | `liveHeadSaleGateBlock` (animal scope) | `STANDSTILL_BLOCK` |
+| `process_livestock` | `livestockSaleGate` | `STANDSTILL_BLOCK` |
+| `send_to_processing` | `livestockSaleGate` | `STANDSTILL_BLOCK` |
+| `manage_livestock action=auction` | `livestockSaleGate` (immaturity waived) | `STANDSTILL_BLOCK` |
+| `manage_livestock action=processor_delivery` | `livestockSaleGate` | `STANDSTILL_BLOCK` |
+| `sell_product` (livestock product) | `livestockProductGateBlock` → `livestockSaleGate` per lineage herd | `STANDSTILL_BLOCK` |
+
+All names and codes come from `livestockSaleEnablingTool`
+(`livestock-sale-gate.ts:127`) and are the same on every outlet.
+
+### Release path
+
+1. Wait until 6 days have elapsed since the latest purchase movement
+   (`ARRIVAL_STANDSTILL_DAYS = 6`).
+2. Call `manage_livestock action=movement` to mint the first certificate (the
+   arrival standstill also blocks this call until it lapses).
+3. Sell: `certificateForHerd` now resolves the movement certificate.
+
+## Notes
+
+- `buy_livestock` itself does not issue a movement certificate, so a purchased
+  herd that has never moved must call `movement` before any sale. This is the
+  documented workflow (`lat.md/livestock-systems.md` §Movement, processing, and
+  reportables).
+- The arrival standstill is state-derived from the movement history (not a
+  stored flag), so a caller cannot clear it; `IGNORED_MOVEMENT_CLEAR_FLAGS` are
+  echoed and never honoured.
+- `arrivalStandstill` is called **without** `purchaseOnFile` in the two
+  observation projections (`observe-alerts.ts:3646,4999`), which only matters
+  for a legacy herd that has `purchaseOnFile` and no purchase row (MC-8).
+

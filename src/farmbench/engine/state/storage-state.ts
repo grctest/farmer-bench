@@ -36,6 +36,20 @@ export interface StructureState {
   readonly holdingRhPct?: number;
 }
 
+/** Persisted open-air staging record for an unstored grain/oilseed lot. */
+export interface StagedExposureState {
+  readonly sinceYearIndex: number;
+  readonly sinceDay: number;
+  readonly nightsPriced: number;
+  readonly covered: boolean;
+  readonly verminControlled: boolean;
+  readonly coveredYearIndex?: number;
+  readonly coveredDay?: number;
+  readonly verminControlledYearIndex?: number;
+  readonly verminControlledDay?: number;
+  readonly inCart?: boolean;
+}
+
 /** Structured inventory lot state exchanged between storage state callers. */
 export interface InventoryLotState {
   id: string;
@@ -73,6 +87,14 @@ export interface InventoryLotState {
   /** Foundation seam (02): named lot id minted at order time. */
   readonly seedLotId?: string;
   storageStructureId?: string;
+  /** Persisted staging state: present only while a grain lot sits outdoors. */
+  stagedExposure?: StagedExposureState;
+  /** Fractional bushels carried between Night storage settlements. */
+  storageLossRemainderBu?: number;
+  /** Ordinal of the last completed Night storage settlement for this lot. */
+  lastNightStorageOrdinal?: number;
+  /** Wet-holding hours actually priced by the most recent Night settlement. */
+  lastWetHoursPriced?: number;
   wetHoldingHours?: number;
   wetHoldingLimitHours?: number;
   moisturePct?: number | null;
@@ -244,6 +266,12 @@ export interface InventoryStorageQualityState {
   readonly storability?: number;
   /** Cumulative storage loss share 0..1. */
   readonly storageLossPct?: number;
+  /**
+   * Share of `storageLossPct` already applied to the lot's quantity/value by a
+   * physical shrink pass. Owner: crop quality; Sync: the settlement dock
+   * subtracts this share so an already value-reduced lot is not docked twice.
+   */
+  readonly settledLossPct?: number;
   /** Sugar content share 0..1 (sugar beet). */
   readonly sugarContentPct?: number;
   /** Tare/soil share 0..1 (sugar beet). */

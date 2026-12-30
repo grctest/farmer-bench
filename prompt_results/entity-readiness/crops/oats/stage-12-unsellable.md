@@ -1,35 +1,46 @@
-# Stage 12 — Unsellable and failed output (oats)
+# Stage 12 — Unsellable and failed output
 
-**Stage result: fully functional.**
-Persona: seed `1`, `realism_v1`, `standard`, 365 d. Source-verified; runtime not re-probed.
+## Scope checked
 
-## Complete trace
-
-| Gate | Current reality | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | All outlets emit specific rejection codes with enabling tools: `ELEVATOR_REJECTED`, `CROP_QUALITY_REFUSED`, `NO_SUCH_LOT`, `NON_BUSHEL_LOT`, `SALE_REQUIRES_LIEN_RELEASE`, `MISSING_DOCUMENT`. | `tool-codes.ts#CANONICAL_TOOL_ERROR_CODES`, `#DOMAIN_REJECTION_CODES`; `market-sale-paths.ts#saleRefusalFor`; `markets-tool-sell-spot.ts` 516–529 | source-verified |
-| Reachable | A failed 16% severe-moisture gate returns `ELEVATOR_REJECTED` with `dry_batch` as enabling tool; a sample/mould lot returns `CROP_QUALITY_REFUSED` with a zero-value disposal. | `markets-tool-sell-spot.ts` 505–529; `settledLotPriceCents` 576–604; `refusedSaleDisposal` | source-verified |
-| Executed | `contractSettlementMode` chooses contract vs spot fallback; `CONTRACT_FALLBACK_FACTOR = 0.8` applies when no signed buyer; `mycotoxinRiskIndex`/`grainGradeAfterStorageDays` regrade damp lots at Night; residue-test and traceability holds block contaminated lots. | `timing-curves.ts#contractSettlementMode` (1105), `#CONTRACT_FALLBACK_FACTOR` (1111); `drying.ts#mycotoxinRiskIndex`; `crop-quality.ts#grainGradeAfterStorageDays`; `food-safety.ts#residueTestAcrossLots`, `#LOT_DISPOSAL_COST_CENTS` | source-verified |
-| Effective | A refused lot pays **zero**, not minted cash: refusal branch returns `priceCentsPerUnit: 0` and a disposal fallback; every outlet (spot, elevator, direct, specialty, insurance, collateral, donation) calls the shared gate. | `market-sale-paths.ts#settledLotPriceCents` 593–604; `refusedSaleDisposal`; `food-safety.ts#refusedLotDisposal`; `lender.ts#lienSaleGuard` | source-verified |
-| Effective | Feed-grade fallback: lower grade / wet lot earns less through `GRADE_DISCOUNTS` (feed 0.12, sample 0.15, sprout 0.25) and 0.8 contract factor; drying/reconditioning has a priced path. | `grade-discounts.ts#GRADE_DISCOUNTS`; `timing-curves.ts#CONTRACT_FALLBACK_FACTOR`; `drying.ts#planDryerBatch` | source-verified |
-| Effective | Nurse crop that never yields a harvestable grain lot: `plant_intercrop` creates standing forage (grazed/terminated for N), not a phantom inventory lot; grain lot is minted only at grain harvest. | `intercropping.ts#plantIntercrop/#terminateIntercrop/#grazeCoverCrop`; `crop-completion-harvest.ts#harvestToInventory` | source-verified |
-| Effective | `assertStateInvariants` rejects unsafe quantities and duplicate ledger ids; a graded lot cannot be sold twice (inventory consumption) and a refused lot cannot become cash. | `state/invariants.ts#assertStateInvariants`; `ledger.ts#postLedgerEntry`; `markets.ts#sell_product` consumeInventoryQuantity | source-verified |
-| Observable / recoverable | Refusals disclose the reason, grade and `enablingTool`; retry after drying or disposal is possible; no destructive mutation on rejection. | `settledLotPriceCents` refusal payload; `observe-alerts.ts#noticeEnablingTool` | source-verified |
-| Settled / durable | Disposal posts a balanced write-down once per lot; NAV excludes consumed/refused value; state survives next tick. | `food-safety.ts#lotDisposalCostCents`; `ledger.ts#postLedgerEntry`; `state/nav.ts#navFor` | source-verified |
+16% severe moisture gate; sample grade on mould/mycotoxin or sprout; food-grade contract
+quality failure; elevator rejection; spot feed-grade haircut; contract fallback factor
+0.8; drying/reconditioning; diversion/feed; hard stop with no cash mint;
+`contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR`, `mycotoxinRiskIndex`,
+`grainGradeAfterStorageDays`, residue/traceability holds; `assertStateInvariants`;
+nurse-crop no phantom inventory.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| 16% gate → ELEVATOR_REJECTED, not cash | source-verified | `markets-tool-sell-spot.ts` 505 |
-| sample/mould refusal pays zero + disposal | source-verified | `settledLotPriceCents`, `refusedSaleDisposal` |
-| 0.8 contract fallback live | source-verified | `timing-curves.ts#CONTRACT_FALLBACK_FACTOR` |
-| residue/traceability holds | source-verified | `food-safety.ts#residueTestAcrossLots` |
-| invariant guard against double sale / mint | source-verified | `assertStateInvariants`, `sell_product`, `ledger.ts` |
-| nurse crop no phantom inventory | source-verified | `intercropping.ts#plantIntercrop` |
+| Gate | Surface | Registration / availability | Handler / mutation | Persisted state | Observation / ledger | Source symbol | Class | Result |
+|---|---|---|---|---|---|---|---|---|
+| Severe moisture rejection | every sale outlet | markets / storage | `assertLotSaleable` returns `ELEVATOR_REJECTED` with `manage_storage dry_batch` | — | refusal + enabling tool | `engine/elevator.ts#assertLotSaleable` | source-verified | Pass |
+| Quality refusal (zero pay) | settlement | — | `cropQualityRefusal` (dry_bean/barley special; sample cap for others) + `refusedSaleDisposal` | lot `refusalReason` | zero-value disposal | `crop-quality.ts#cropQualityRefusal`, `market-sale-paths.ts#refusedSaleDisposal` | source-verified | Pass |
+| Sample grade on mould | settlement | — | `effectiveGradeForLot`, `settlementGradeCapForLot` with `mycotoxinRiskIndex` | lot grade | quote | `drying.ts#effectiveGradeForLot`, `crop-quality.ts#settlementGradeCapForLot` | source-verified | Pass |
+| Feed-grade haircut | settlement | — | `GRADE_DISCOUNTS feed: 0.12`; lower grade earns less | lot grade | settlement | `engine/grade-discounts.ts` | source-verified | Pass |
+| Contract fallback | harvest/settlement | — | `contractSettlementMode` → 0.8× when unsigned; oats in `CONTRACT_DISCOUNTED_CROPS` | lot settlement mode | notice | `timing-curves.ts#contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR` | source-verified | Pass |
+| Residue/traceability hold | sale | — | label/REI/PHI checks; `lienSaleGuard`; `gradedLotSaleGate` | lot state | refusal | `application-constraints.ts`, `lender.ts#lienSaleGuard` | source-verified | Pass |
+| Invariants | dispatcher / tick / persistence | — | `assertStateInvariants` rejects non-reconciling lot/ledger state | — | throws | `engine/state/invariants.ts#assertStateInvariants` | source-verified | Pass |
+| Nurse crop phantom guard | intercropping | `plant_intercrop` | a companion creates `field.intercrop`/forage, never a grain lot | `field.intercrop` | inventory (no grain) | `engine/intercropping.ts#plantIntercrop` | source-verified | Pass |
+| Rejected lot can't become cash | all outlets | — | `settledLotPriceCents` returns zero-payable refusal + disposal; caller price ignored | — | ledger | `market-sale-paths.ts#settledLotPriceCents` | source-verified | Pass |
 
-## Notes
+## End-to-end trace
 
-OA-01 notes that the food-grade programme's declared moisture/test-weight documents are
-not gated; that weakens the *contract compliance* story but does not turn a refused lot
-into cash — the shared zero-payable refusal path remains live.
+1. **Exposed** — every sale outlet shares `assertLotSaleable` and `settledLotPriceCents`.
+2. **Reachable** — a wet (>16%) oats lot is refused at spot/direct/food hub with a
+   drying enabling tool; a mouldy lot grades `sample`.
+3. **Executed** — a refused lot leaves state untouched (rejection is non-destructive) and
+   can be dried or disposed; a failed contract falls back to the 0.8× spot factor, not
+   a cash mint.
+4. **Effective** — grade/quality truth comes from persisted lot state; no rejected lot
+   becomes cash; no graded lot can be sold twice (lot consumption + `incomePostedStamp`).
+5. **Observable** — refusal codes, `enablingTool`, `disposal` and `assertStateInvariants`
+   errors are specific.
+6. **Settled/durable** — zero-pay disposal posts the documented disposal cost only.
+7. **Repeatable** — a second season's bad lot hits the same guards.
+
+## Assessment
+
+Source-verified pass; the fallback chain (dry → feed haircut → 0.8× → sample → disposal)
+is present. **Open defect from stage 10 remains:** the food-grade contract does not
+quality-gate moisture/test weight (F-02), so a "failed spec" lot can still earn the
+premium. No phantom inventory from the nurse crop.

@@ -581,10 +581,12 @@ describe('F-04-12 zoned rock and stone consequences', () => {
     const expectedDockage =
       stoneBruiseDockagePct(2) * stoneDockageSensitivityForCrop('dry_bean');
     expect(expectedDockage).toBeGreaterThan(0);
-    expect(stonyLot.quantity / cleanLot.quantity).toBeCloseTo(
-      1 - expectedDockage,
-      3,
-    );
+    // One settlement channel: quantity is unchanged and the stone dockage is
+    // applied once through the value factor, matching the whole-field path.
+    expect(stonyLot.quantity / cleanLot.quantity).toBeCloseTo(1, 3);
+    const cleanValue = cleanLot.valueCents / cleanLot.quantity;
+    const stonyValue = stonyLot.valueCents / stonyLot.quantity;
+    expect(stonyValue / cleanValue).toBeCloseTo(1 - expectedDockage, 1);
     expect(
       stonyHarvested.ledger.postings.filter((posting) =>
         posting.memo.includes('Rock ingestion repair'),

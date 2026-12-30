@@ -1,37 +1,48 @@
-# Stage 7 – Cancellation, penalties and failure modes
+# Stage 7 — Cancellation, penalties and failure modes
 
-Audit parameters: seed `farmbench-audit-vet-01` · ruleset `realism_v1` · opening scenario `default home-place farm` · horizon 365 days. Source-only: no runtime probe was run; runtime behaviour is **not re-probed**.
+**Stage verdict:** Partially functional (source-verified; not runtime-probed).
 
-## What the stage requires
-
-An out-of-scope topic returns `VALIDATION_ERROR` without a charge; budget exhaustion and a too-short brief reject without a charge; no vet path mints cash or crashes the harness. The vet has no conflict of interest, so low confidence should produce `seek_second_opinion` rather than a conflict-driven redirect. A failed or cancelled consult is recoverable, and no reply is delivered early.
+Cancellation is a working recovery path with a refund before arrival and a
+documented forfeiture after arrival; all of the request-side failures reject
+without charging. Two guard paths still fault at the dispatcher (`VETR-01`,
+`VETR-02`).
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Exact source | Result |
-|---|---|---|---|---|
-| 7.1 | Out-of-scope topic: `VALIDATION_ERROR`, no charge | source-verified | `consultation.ts` l.383-398 (before ledger l.523) | Pass |
-| 7.2 | Budget exhaustion: reject, no charge | source-verified | `consultation.ts` l.454-462 | Pass |
-| 7.3 | Too-short brief: reject, no charge | source-verified | `consultation.ts` l.412-415 | Pass |
-| 7.4 | Cancel before the arrival *day* refunds the fee exactly | source-verified | `consultation.ts#cancelConsultation` l.1541-1544 (`refundable = !arrived && cost > 0`), refund posting l.1552-1564 | Pass |
-| 7.5 | Cancel on/after the arrival day but before the Night reply forfeits the fee | source-verified | l.1541-1544 (`arrived` compares day ordinals) + forfeiture posting l.1565-1576 | **Fail as recovery** – silent forfeiture (VET-108) |
-| 7.6 | Cancel of a resolved consult is refused without state change | source-verified | l.1538-1540 (`PRECONDITION_FAILED`); committed test `contractors-veterinarian.test.ts` l.378-397 | Pass |
-| 7.7 | Cancel is observable | source-verified | `CONSULTATION_CANCELLED` notice l.1593-1603; enabling-tool map has no code entry (`observe-alerts.ts` l.4501 only for `CONSULT_REPLY_READY`) | Partial – notice yes, next step no |
-| 7.8 | Cancel has an undisclosed standing penalty | source-verified | l.1606-1614 (−1 vet standing); the tool description (registry l.164-165) mentions only the refund/forfeiture rule | Gap (recorded in VET-108) |
-| 7.9 | No vet path mints cash | source-verified | refund reverses the exact fee (l.1552-1564); forfeiture reclassifies `professional_fees` to `losses` (l.1565-1576); the reply posts nothing | Pass |
-| 7.10 | No vet path crashes the harness in the reviewed surface | source-verified | all returned codes from `requestConsultation`/`cancelConsultation`/`callVetLivestock` are registered (`tool-codes.ts`: `VALIDATION_ERROR`, `RECORD_CAP_EXCEEDED`, `DUPLICATE_CONSULT`, `INSUFFICIENT_FUNDS`, `NOT_FOUND`, `PRECONDITION_FAILED`, `VET_SCRIPT_REQUIRED`, `OK`) | Pass in the reviewed vet paths (no runtime probe) |
-| 7.11 | No reply is delivered early | source-verified | l.605-611 | Pass |
-| 7.12 | Low confidence produces `seek_second_opinion` for the vet | source-verified | l.638-641 (`confidence < 0.6`), no conflict redirect for vet (`biasShift = 0`, l.635-637) | Pass |
-| 7.13 | A verification-advising vet reply is recoverable | source-verified | `resolveSecondOpinion` l.1084-1177; `cleared` requires `actionable(target) \|\| conflictHeld` (l.1119-1136) – a low-confidence vet reply is neither | **Fail** – second opinion can never clear it, and no vet gate consumes it anyway (VET-105) |
-| 7.14 | No "failed" consult state exists | source-verified | `ConsultationRecord` has no failure field; lifecycle is pending → resolved → (cancelled) | Observation – failures are only fee forfeiture or no-op |
-| 7.15 | Pending consults at the season end | source-verified | arrival is horizon-checked at booking (l.482-494), so every pending reply resolves by Night 365 | Pass |
+| Gate | Public tool/action and schema | Registration and availability | Handler and engine mutation | Persisted state and invariants | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Pre-arrival cancel | `manage_consultation action=cancel` (`id`/`requestId`/`consultationId`) | Same tool entry; alias `request_consultation` cannot cancel | `cancelConsultation` finds an unreplied record; `refundable = !arrived && costCents > 0`; deletes the record | Record removed; `vet` standing reverted by −1 | `CONSULTATION_CANCELLED` notice, message includes `refund Xc` | `postLedgerEntry` credit `professional_fees`, debit `cash` for the full recorded fee | `consultation.ts#cancelConsultation` | source-verified |
+| Post-arrival cancel | same | same | `arrived = now >= arrival`; record is unreplied but past arrival → forfeiture | Record removed; `vet` standing reverted by −1 | `CONSULTATION_CANCELLED` notice, message includes `fee Xc forfeited` | `losses` debit, `professional_fees` credit (cash stays net of original charge) | `consultation.ts#cancelConsultation` | source-verified |
+| Resolved/unknown cancel | same | same | `suggestion !== undefined` → `PRECONDITION_FAILED`; unknown id → `NOT_FOUND` | State unchanged | n/a | none | `consultation.ts#cancelConsultation` | source-verified |
+| Out-of-scope topic | `manage_consultation action=request` | phase `M/A/E` | `topic` outside `SPECIALIST_TOPICS.vet` → `VALIDATION_ERROR` | No record | n/a | none | `consultation.ts#requestConsultation` | source-verified |
+| Too-short brief | same | same | trim length < 12 → `VALIDATION_ERROR` | No record | n/a | none | `consultation.ts#MIN_BRIEF_CHARS`, `#requestConsultation` | source-verified |
+| Budget exhaustion | same | same | annual 24 / per-specialist 6 guard → `RECORD_CAP_EXCEEDED` | No record | status shows counters | none | `consultation.ts#MAX_CONSULTATIONS`, `#MAX_CONSULTS_PER_SPECIALIST`, `#requestConsultation` | source-verified |
+| Insufficient cash | same | same | `cashCents < feeCents` → `INSUFFICIENT_FUNDS` | No record | n/a | none | `consultation.ts#requestConsultation` | source-verified |
+| No conflict of interest | `SPECIALISTS.vet.conflict === false` | n/a | Low confidence (`< 0.6`) produces `seek_second_opinion`; no conflict-driven redirect; `conflictOfInterest` is always false | Record stores `conflictOfInterest: false`; no `conflictNoted` | n/a | n/a | `consultation.ts#SPECIALISTS`, `#advanceConsultationNight` | source-verified |
+| Second-opinion recovery | `manage_consultation action=resolve_second_opinion` (`id`, optional `secondId`) | Same tool entry | `SECOND_OPINION_TOPICS.vet = 'health'`; resolves a free `extension_bulletin` view or a paid second reply; writes `secondOpinion` | `ConsultationRecord.secondOpinion`; invariant validates it | Result includes `cleared`, `confidence`, `sourceIds` | No extra charge | `consultation.ts#SECOND_OPINION_TOPICS`, `#resolveSecondOpinion` | source-verified |
+| No early reply | Night only | `advanceConsultationNight` in finance system | `now < arrival` → returns record unchanged | Suggestion absent until arrival | `replyState: 'pending'` | none | `consultation.ts#advanceConsultationNight` | source-verified |
+| Guard faults | `manage_livestock action=call_vet`; `run_herd_diagnostic` | phase `M/A/E` | Reportable-disease guard returns unregistered `REPORTABLE_DISEASE_HOLD`; diagnostic guards return unregistered `CERT_REQUIRED` / `TASK_NOT_DUE` | State unchanged, but dispatcher emits `HARNESS_ERROR` | Enabling tool/next-due data lost in the harness envelope | none | `engine/livestock/call-vet.ts#callVetLivestock`; `engine/herd-health-programme.ts#runHealthDiagnostic`; `runner/dispatcher.ts#invokeToolCore` | source-verified; **VETR-01**, **VETR-02** |
 
-**Loop dimensions** – Tool/schema: `manage_consultation action=cancel` (`id|requestId`), `action=resolve_second_opinion` (`id`, `secondId`). Registration/availability: `registry.ts` l.149; `M/A/E`. Handler: `cancelConsultation` (`consultation.ts` l.1529), `resolveSecondOpinion` (l.1084). Engine mutation: record removal, refund/forfeiture ledger, standing. Scheduler/Night: the Night resolver can deliver the reply after a cancel attempt (`advanceConsultationNight` l.605-611). Persisted state/invariants: removed record, balanced ledger (`assertLedgerBalanced`), standing clamp. Observation/alert: `CONSULTATION_CANCELLED` notice (l.1593-1603); no enabling-tool map entry. Ledger/NAV: refund (l.1552-1564) or `losses`/`professional_fees` reclass (l.1565-1576). Source symbol: `cancelConsultation`. Evidence class: source-verified; committed test artifacts for the resolved-cancel refusal (`contractors-veterinarian.test.ts` l.378-397); no runtime probe.
+## Trace
 
-## Full trace
+1. **Cancel path.** `manage_consultation action=cancel` → `cancelConsultation`.
+   The ledger is posted only if the recorded fee > 0. Pre-arrival refunds
+   exactly the recorded `costCents` (which may include the standing multiplier).
+   Post-arrival moves the already-expensed professional fee to `losses` — no
+   new cash movement, but a visible forfeiture.
+2. **Standing reversal.** Both cancel branches call `adjustReputation(...,
+   COUNTERPARTY.vet, -1, 'consultation cancelled', state.clock)`, mirroring the
+   `+1` applied when booking (`S-02` resolved).
+3. **No early reply.** The only writer of a reply is the Night function, and
+   it checks the absolute arrival day first.
+4. **Failure safety.** Request-side failures return the original `state`
+   reference unchanged (no ledger, no record). Cancel of unknown/resolved
+   records returns without mutation.
+5. **Remaining defects.** `call_vet` and `run_herd_diagnostic` return strings
+   the dispatcher does not know. The engine itself stays clean, but a
+   provider-visible call will report a harness error and mark the attempt.
 
-Cancel: `manage_consultation action=cancel` (`registry/consultation.ts` l.295-315) → `cancelConsultation` (`consultation.ts` l.1529): find record (l.1534-1537) → refuse resolved (l.1538-1540) → compute `arrived` (l.1541-1542) → refund or forfeiture ledger (l.1546-1578) → remove record and re-derive cash (l.1579-1592) → notice (l.1593-1603) → vet standing −1 (l.1606-1614). Reply: Night guard (l.605-611) → draw and suggestion (l.613-641) → notice (l.749-759) → standing delta (l.761-786). Second opinion: `resolveSecondOpinion` (l.1084) sets `secondOpinion` only; no vet consumer.
+## Findings touching this stage
 
-## Verdict
-
-**Partial.** Rejections are clean and non-destructive, no reply arrives early, and cancellation before the arrival day is a true refund. The recoverability hole is after the arrival day: the fee is forfeited with a notice and a standing hit, and the advertised second-opinion recovery cannot clear a low-confidence vet reply.
+- **VETR-01 (High)** — unregistered `REPORTABLE_DISEASE_HOLD`.
+- **VETR-02 (High)** — unregistered `CERT_REQUIRED` and `TASK_NOT_DUE`.

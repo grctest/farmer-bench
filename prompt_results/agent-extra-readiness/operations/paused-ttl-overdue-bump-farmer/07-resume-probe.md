@@ -1,58 +1,94 @@
-# Stage 7 — Resume probe
+# 7. Resume probe — repair the machine and reactivate; does a still-in-TTL order resume?
 
-Question: repair the machine and reactivate; does a still-in-TTL order resume as documented?
+**Verdict: the manual path works; the automatic repair path is a live bypass.**
+Calling `resume_work_order` / `activate_work_order` on a still-in-TTL order
+after its machine is repaired re-validates through `autoResumeDecision` and
+resumes correctly. But a committed repair job persists the bound operator-held
+order ids and `completeReadyRepairs` resumes them directly with no re-validation,
+so an order past the 21-day TTL or with an unmet gate becomes `active` anyway.
 
-## What works (source-verified)
+## What the design says
 
-- `src/farmbench/tools/registry/machinery-repair.ts` (`:300-386`) captures the paused
-  operator-held order ids via `engine/machinery.ts#pausedWorkOrderIdsForMachine` and stores them
-  as `repairResumeWorkOrderIds` on the machine; each repair rewrites the list (`:384-386`).
-- `src/farmbench/engine/machinery-system.ts#completeReadyRepairs` (`:1049-1114`, called from
-  `createMachinerySystem` at `:269`) clears `outOfService` when `readyTick` elapses and resumes
-  only those recorded ids, only while `paused_operator`, with both bindings present, an
-  available operator (`operatorCanResumeRepair`, `:1030-1043`) and a trafficable field.
-- `src/farmbench/tools/registry/scheduler.ts#resume_work_order` (`:1312-1475`) is the agent's
-  explicit resume: it refuses a non-paused order (`:1338`), refuses caller-supplied observed
-  conditions (`:1345`), re-checks operator qualification (`:1368-1387`), runs
-  `autoResumeDecision` (`:1388`), requires a serviceable capable machine (`:1430-1451`), then
-  calls `resumeWorkOrder` and records telemetry (`:1452-1473`).
-- `activate_work_order` (`:388-450`) wraps `activateOperationWorkOrder` with the same
-  `autoResumeDecision` for paused orders (`:403-441`), so the documented "repair then
-  activate" path is bounded at the tool boundary.
-- Stale machine handling is live: `releaseStaleMachine` (`carry-over.ts#405-417`) and
-  `reassignStaleMachine` (`:423-442`) are called by `resumeWeatherPausedOrders`
-  (`scheduler/index.ts#1731-1764`), so a 5-day-stale pause can be rebound before resuming.
+`lat.md/scheduler.md#Carry-over and resume`: a manual `resume_work_order`
+rebinds the operator and clears the same availability/qualification gate as a
+fresh activation; the re-validation rules apply on every path.
+`lat.md/machinery-labor.md` lines 15: the paused operator-held order ids are
+persisted with the repair job as `repairResumeWorkOrderIds` and the machinery
+system's completion pass resumes exactly that record via
+`pausedWorkOrderIdsForMachine`; "an order that cannot resume falls back to the
+scheduler's machine-breakdown recovery".
 
-## What is broken (F2 in `findings-and-fixes.md`)
+## What the code does
 
-Two *non-tool* resume paths call `resumeWorkOrder` directly and never run
-`autoResumeDecision`:
+- `src/farmbench/tools/registry/machinery-repair.ts` (`repair_machine` handler,
+  ~303 and ~386) captures `resumeWorkOrderIds =
+  pausedWorkOrderIdsForMachine(state.workOrders, machineId)` and stores them on
+  the machine as `repairResumeWorkOrderIds`.
+- `src/farmbench/engine/machinery.ts#pausedWorkOrderIdsForMachine` (lines
+  1253–1265) selects **every** `paused_operator` order bound to the machine —
+  it does not require `pausedReason === 'machine breakdown'`, and it does not
+  filter by TTL or resume gates.
+- `src/farmbench/engine/machinery-system.ts#createMachinerySystem` calls
+  `completeReadyRepairs(next, clock)` at line 277. `#completeReadyRepairs`
+  (lines 1122–1180) resumes each matching `paused_operator` order with
+  `resumeWorkOrder(order, order.operatorId, clock.ticks)` after checking only
+  operator availability and field trafficability. There is **no**
+  `autoResumeDecision` call, no TTL check, no resume-gate check and no window
+  check.
+- The scheduler's own "machine breakdown recovery" loop
+  (`scheduler/index.ts` ~1888–1975) does call `autoResumeDecision` — and is
+  therefore correct — but `completeReadyRepairs` runs on the machinery tick
+  (after scheduler, per `systems.ts#standardSystemNames`) and has already
+  flipped the order to `active` before that loop sees it.
 
-- `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`
-  (`:1064-1067`) resumes `paused_weather`/`paused_operator` orders straight to `active`.
-  Live callers include `registry-work-orders.ts#maybeActivateCropWorkOrder` (`:2718`),
-  `registry-work-order-zones.ts` (`:390`, `:457`, `:479`), `registry/scheduler.ts` (`:877`),
-  `registry/logistics.ts` (`:743`, `:1186`). The agent-facing `activate_work_order` tool wraps
-  it with the decision, but any other caller that reaches the helper with a paused order
-  bypasses TTL, window, gate and operator re-validation. Note it also omits
-  `paused_zone_blocked` from the resume branch.
-- `src/farmbench/engine/machinery-system.ts#completeReadyRepairs` (`:1097`) resumes via
-  `resumeWorkOrder` with only operator/trafficability checks — no `resumeWindowOpen`,
-  `resumeConditionsMet`, work-window gate, or `operatorQualifiedForOperation`. Because
-  `nightlyOperatorRelease` (`carry-over.ts#473-479`) clears operators on every Night before
-  `machinery` runs (tick order: scheduler slot 3, machinery slot 8 in
-  `engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `:26-43`), this path mainly fires for a repair that
-  becomes ready before the first Night of the pause; it is still a real generic bypass.
+## Probe evidence — `runtime-probed (seeded tick)`
 
-## Fix
+`probes/probe-repair-resume-and-settlement.seed1.out`:
 
-- In `activateOperationWorkOrder`, call `autoResumeDecision` for any paused status (including
-  `paused_zone_blocked`) before `resumeWorkOrder`, or make the helper refuse paused orders and
-  leave resume solely to the guarded tools.
-- In `completeReadyRepairs`, either call `autoResumeDecision` with engine-derived context or
-  delegate to `scheduler/index.ts#applyResumeDecisionPlan`.
+```json
+"pastTtl": {
+  "decision": {
+    "action": "cancel", "code": "WEATHER_WINDOW_CLOSED",
+    "reason": "paused 29 days, past the 21-day cap", "sunkCostCents": 0
+  },
+  "statusAfterRepairTick": "active",
+  "pausedDayAfter": null, "pausedReasonAfter": null,
+  "operatorIdAfter": "W-owner"
+},
+"inTtlUnmetGate": {
+  "decision": {
+    "action": "hold", "code": "FIELD_NOT_TRAFFICABLE",
+    "reason": "resume conditions are not met"
+  },
+  "statusAfterRepairTick": "active",
+  "pausedReasonAfter": null
+}
+```
 
-## Evidence
+The shared decision says `cancel` (TTL) and `hold` (gate), yet the machinery
+tick resumes both. This is the exact suspected seam the prompt asked to verify:
+a generic resume path bypasses the bounded rules.
 
-Static file/symbol with live-caller chains above. No fixed-seed dispatcher probe was run
-(operator constraint); runtime behavior was not re-probed.
+## What works
+
+- `resume_work_order` (dispatcher) on a gate-unmet order returns the gate hold;
+  after clearing, it resumes (`probes/probe-dispatcher-resume-loop.seed1.out`).
+- `activate_work_order` on a paused order calls `autoResumeDecision` before
+  `activateOperationWorkOrder` (`registry/scheduler.ts` ~412–450), so the
+  manual activation path is bounded.
+- The scheduler's repair-recovery loop and Night plan call `autoResumeDecision`.
+
+## Gaps found here
+
+1. **Repair-completion resume bypasses the bounded decision** (F1, High). Fix in
+   `completeReadyRepairs`: compute an `autoResumeDecision` per order with the
+   same context used by the scheduler repair loop; resume only on `resume`,
+   route `cancel` through `applyResumeCancel`, leave `hold` paused.
+2. **Repair captures non-breakdown operator pauses** (`pausedWorkOrderIdsForMachine`
+   includes any `paused_operator` status). Narrow the capture to
+   `pausedReason === 'machine breakdown'` (or a machine-pause flag) so a
+   deliberate operator pause is not reactivated by an unrelated repair.
+3. **No settlement on bypassed cancels**: if the decision were routed through
+   `applyResumeCancel`, the `sunkCostCents: 0` limitation in F7 would still
+   apply.
+

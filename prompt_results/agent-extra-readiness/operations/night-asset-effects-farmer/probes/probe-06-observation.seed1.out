@@ -1,0 +1,7 @@
+command: bun probes/probe-06-observation.seed1.ts   (seed 1, 2026-12-29)
+
+infra.power.pausedAutomation [{"assetId":"AUTO-ASSET-1","kind":"auto_feeder","loadKw":3,"reason":"power_unavailable"}]
+infra.power.pausedAutomationAssetIds ["AUTO-ASSET-1"]
+infra.power.installedAutomationLoadKw 3 generatorReserveHours 0
+infra.automation.assets[0].powered false ruleBound true
+infra.automation.loadWithinBackup false

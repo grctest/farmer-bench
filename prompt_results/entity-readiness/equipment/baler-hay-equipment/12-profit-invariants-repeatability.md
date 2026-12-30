@@ -1,41 +1,41 @@
-# Stage 12 — Profit, invariants and repeatability
+# 12. Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable** (source-only; no fixed-seed 365-day run was executed, so economic viability and repeatable terminal-state success cannot be claimed).
+## Scope
 
-## Trace
-
-| Aspect | Current source | Evidence class |
-|---|---|---|
-| Public tool / action | `end_phase`, `end_day`, `reflect`, `advance_one_day` (dispatcher-owned clock); `get_nav_breakdown`, `get_observation`, `get_cash_flow_statement`, `get_balance_sheet`. | source-verified |
-| Registration / availability | Clock tools preview only; dispatcher owns the transition (`registry/clock.ts`, `runner/dispatcher.ts#invokeToolCore` clamps sleeps to horizon). | source-verified |
-| Handler / engine mutation | `engine/tick.ts#runTick` advances the phase and runs the canonical 16-system order; `finance-system.ts#createFinanceSystem` settles Night money; `scoring.ts#scoreFarmRun`, `state/nav.ts#navFor` mark NAV. | source-verified |
-| Scheduler / Night caller | `machinery-system.ts#createMachinerySystem` wear/breakdown/lay-up/cold/maintenance/delivery passes; `scheduler/index.ts#createSchedulerSystem` runs work; `forage.ts#advanceForageNight` runs combustion/spoilage. | source-verified |
-| Persisted state / invariants | `assertSummaryInvariants` every tick; `assertStateInvariants` on every validated tick and on post-invoke state from `dispatcher.ts` (line ~1620); `assertLedgerBalanced` on every state check. | source-verified |
-| Ledger / NAV settlement | `postLedgerEntry` rejects unbalanced postings, appends monotonic `POST-` ids, supports once-keys; `scoreFarmRun` counts machinery (`Σ resaleValueCents`), inventory (hay/silage lots), receivables and liabilities. | source-verified |
-| Observation / alert | `buildObservation` publishes cash runway, NAV, notices, deadlines and opportunities; terminal basis marks reported. | source-verified |
-
-## Fix-seed persona (record, not run)
-
-- **Seed:** none — source-only. **Ruleset:** standard. **Opening:** canonical `standard` (empty seed; no baler in the opening fleet). **Horizon:** 365 days / 1,460 ticks / 4 phases per day. **Persona:** own one baler, buy/lease with 7-day lead, pair a 75 hp tractor, wait for 20–30% alfalfa to cure to 15–18%, avoid/price wet baling, service/repair, lay up, sell/auction, recover blocks.
-- No dispatcher probe, no `bun test`, no live model. Runtime success is **not re-probed**.
-
-## Gate assessment
-
-- **Exposed / reachable / executed / effective** ✅ (static) — all tools and systems needed to drive the persona are registered and source-wired; a fixed seed could be chosen.
-- **Observable / settled / durable** ✅ (static) — observations, invariants, ledger once-keys and year-boundary stamps are present across tick/phase/year; `layUpThroughYearIndex = year+1`, lease expiry, auction terminal statuses persist across rollover.
-- **Repeatable / economical** ⚠️ — a second-year repeat, a full 365-day terminal state, and profitability are **not verified**: no run was performed. Source arithmetic shows acquisition destroys NAV (BH-USED-NAV / BH-NEW-NAV-JUMP), which would drag any hay margin, but no reference or seed establishes baler profitability. Technical support and economic viability are reported separately: **technically supported, economically unproven**.
+Reconcile a fixed-seed 365-day year through purchase/lease, diesel, maintenance, repairs and lay-up against bale quality, spoilage/combustion, contractor fees and ending NAV; repeat a second year; drive the guard paths; confirm `assertStateInvariants`, `postLedgerEntry` and `runTick` hold. Report technical support and economic viability separately.
 
 ## Evidence matrix
 
-| Claim | Source / class |
+| Requirement | Exact source symbol(s) | Evidence class | Result |
+|---|---|---|---|
+| Invariants run on every post-invoke state | `src/farmbench/runner/dispatcher.ts` `assertStateInvariants(nextState)` (~1660); `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (256) | source-verified | Pass |
+| Invariants cover machines and work-order bindings | `invariants.ts` machine seams (`machinery.machines`, condition 0..100, unique ids), work order ↔ machine reference, lay-up shed reference | source-verified | Pass |
+| Ledger posts balanced once | `src/farmbench/engine/ledger.ts#postLedgerEntry` (150); once-keys reused by repair/lease/auction | source-verified | Pass |
+| Tick loop runs scheduler + machinery + labor/forage | `src/farmbench/engine/systems.ts#createStandardSystems`; `tick.ts#runTick` (83) | source-verified | Pass |
+| NAV includes baler + bale inventory | `scoring.ts#scoreFarmRun` (1408): `machinery` sums `resaleValueCents`, `inventory` values hay lots | source-verified | Pass |
+| Condition/quality/storage persist across year | state fields (`machine.condition`, `extendedSystems.forage.lots` with `harvestedYearIndex`, `storageId`) — no reset at the year boundary | source-verified | Pass |
+| Second-year repeatability | same code paths; `advanceForageNight` year-agnostic; `machineLaidUpForYear` uses `clock.yearIndex` so a prior-year lay-up frees the unit | source-verified | Pass (source) |
+| Fixed-seed 365-day end-to-end run | — | runtime | **Not verifiable** (no probe executed) |
+
+## End-to-end trace
+
+| Layer | Detail |
 |---|---|
-| Canonical tick order + invariants | `tick.ts#CANONICAL_SYSTEM_ORDER`, `#runTick` (source-verified) |
-| Post-invoke invariants | `dispatcher.ts:1618–1625` (source-verified; prompt-resolved item) |
-| Balanced ledger + once keys | `ledger.ts#postLedgerEntry`, `#postOnceKeyedLedgerEntry` (source-verified) |
-| NAV inputs | `scoring.ts#collectRawSums`, `#FORCED_LIQUIDATION_HAIRCUTS` (source-verified) |
-| Year-boundary persistence | `machinery-system.ts#applyMachineLayUp` (`layUpThroughYearIndex`), lease expiry, auction statuses (source-verified) |
-| 365-day horizon | `lat.md/season-workflows.md#SEASON_HORIZON_DAYS = 365`; `season/manager.ts` (committed design / source) |
+| Public tool/action & schema | full season via `buy_machine`/`lease_machine`, `manage_forage`, `start_work_order`, `activate_work_order`, `refuel`, `repair_machine`, `schedule_maintenance`, `lay_up_machine`, `sell_machine`/auction. |
+| Registration / availability | all registered (see stages 1–11). |
+| Handler | handlers mutate state and post via `applyEffects`. |
+| Engine mutation | `runTick` runs the standard systems each tick; `advanceForageNight` settles spoilage/combustion; `createMachinerySystem` settles wear/service/lay-up/cold. |
+| Scheduler / Night caller | `createStandardSystems` order: scheduler → agronomy → … → machinery → labor → markets → finance. |
+| Persisted state & invariants | invariants after every tool call and at tick boundaries. |
+| Observation / alert | `buildObservation` and `manage_forage status` expose the full loan/forage/machinery state. |
+| Ledger / NAV settlement | `scoreFarmRun` recomputes NAV from state; `forcedLiquidation` applies haircuts (inventory 0.85, machinery 0.75). |
+| Exact source symbol(s) | `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/runner/dispatcher.ts`. |
 
-**Not claimed:** no seed profitability, no harness-clean 365-day dispatch, no replayed double-post proof. Those require a runtime probe, which was skipped per operator instruction.
+## Detail
 
-Back to the [pack index](README.md).
+- **Technical support** — source shows a durable, invariant-checked, once-keyed accounting loop for the baler: acquisition, fuel, wear, service, repair, lay-up, baling, storage, combustion, sale/auction all post to the ledger and are counted in NAV.
+- **Economic viability** — not established. Source-derived arithmetic shows the used-baler NAV cliff (F-BAL-02) and the dead contractor path (F-BAL-01), but no fixed-seed 365-day run was executed, so no entity profitability claim is made.
+
+## Stage status
+
+**Not verifiable** (runtime). Source-verified invariants/settlement live. No runtime probe.

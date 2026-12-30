@@ -1,217 +1,102 @@
-# Findings and fixes — elevator-matrix farmer (v6)
+# Findings and fixes — elevator-matrix farmer
 
-Source-verified audit of the current tree. **No tests, no fixed-seed dispatcher probe, no model provider.** Primary evidence is source; `docs/reference/tools/*.json` shards are dated, working-tree-regenerated artifacts used only as corroboration. Evidence context for every row: seed `1` (not re-probed) · rulesetId `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks.
+> **Run context:** seed not run; `rulesetId realism_v1`; opening scenario `farm-year-1y` (`configId: standard`); horizon 365 days. Evidence class: `source-verified` (no runtime probe).
 
-## Severity table
+Severity: **Critical** (core-loop blocker, state corruption, harness crash, money mint) · **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap) · **Medium** (partial mechanic, hidden state, material agent friction) · **Low** (localised schema/document/helper drift).
 
-| ID | Sev | Finding | Primary symbol |
+| Id | Severity | Finding | Exact fix |
 |---|---|---|---|
-| C1 | Critical | `schedule_delivery` and `haul_load` exported schemas omit the args their handlers require (`bushels`/`dest`, `fieldId`/`field_id`, `dest`) | `registry.ts#mutationToolArgKeys`, `logistics.ts#schedule_delivery`/`haul_load` |
-| C2 | Critical | `sell_spot` exported schema omits `lot_id`, `quantity` and `scheduleHaul`, so neither named-lot spot settlement nor the documented helper-booking path is expressible | `registry.ts#mutationToolArgKeys`, `markets-tool-sell-spot.ts#sellSpotToolEntries` |
-| C3 | Critical | NPC arena books all 5,000 bu of every receiving day; named elevator destinations are permanently `SLOT_FULL` and `nextAvailableDay` is a mirage | `competitor-arena.ts#elevatorSlots`, `logistics.ts#schedule_delivery` |
-| H1 | High | Buyer reputation is applied twice at elevator settlement (price × terms multipliers) and the regulator-compliance factor is dropped | `logistics.ts:1788, 1811-1814`, `market-sale-paths.ts:631`, `buyer-standing.ts:202-207` |
-| H2 | High | At the default `standard` opening `sell_spot` bypasses delivery enforcement; `scheduleHaul`/`truckId` are silent no-ops and no freight/queue is charged | `markets-tool-sell-spot.ts#hasDeliveryInfrastructure:86-100`, `market-system.ts#deliveryEnforcementEnabled:269-294` |
-| H3 | High | `get_elevator_matrix` crop/quantity and `dest` modes are stripped from the exported schema; only the lot form is callable | `registry.ts#readToolArgKeys`, `logistics.ts#getElevatorMatrix:809-821, 840` |
-| H5 | High | Receiving-capacity truth split: matrix/rank eligibility use farm-only capacity, booking gate adds NPC bookings, so the matrix ranks unbookable buyers | `logistics.ts#remainingReceivingBu:151-166` vs `1346-1349` |
-| M1 | Medium | A later haul completion overwrites `state.elevator`, dropping previously persisted settlement receipts | `crop-haul.ts:684-686`, `elevator.ts#persistElevatorSettlement` |
-| M2 | Medium | Drying rate mismatch: ranking/`sell_spot` use catalog midpoint, `settle_elevator` hardcodes 8 c/bu/pt | `logistics.ts:463-467, 1658`, `markets-tool-sell-spot.ts:548-555` |
-| M3 | Medium | Ticket `grade_discount` is a residual plug, not `gradeDiscountFromPriceCents`; can absorb reputation/book-value effects | `logistics.ts:1895-1913`, `elevator.ts#gradeDiscountFromPriceCents` |
-| M4 | Medium | Two standing authorities: ranking reads raw `counterpartyStanding` at neutral 70, settlement reads `getBuyerStanding` | `logistics.ts#deriveBuyerTerms:355-384`, `buyer-standing.ts#getBuyerStanding` |
-| M5 | Medium | `delivery_miss:<buyer>` funds marker has no writer; the advertised settlement-time per-unit miss penalty is always 0 | `buyer-standing.ts:179-186`, `market-system.ts#applyDeliveryWindowMisses:1023-1117` |
-| M6 | Medium | Sales observation can be pruned to `undefined`; no assertion protects `saleableLots`/`elevator` | `observe-views-slices.ts#boundSalesSlices:81-92` |
-| M7 | Medium | No 365-day scenario exercises this persona's haul→settle loop; economics are not verifiable | `runner/scripted.ts` (no elevator leg for this persona) |
-| M8 | Medium | A default `sell_spot` sale never calls `recordBuyerSale`, so repeated spot sales build no buyer reputation | `markets-tool-sell-spot.ts:909-977`, `buyer-standing.ts#recordBuyerSale` |
-| M10 | Medium | `nextAvailableDay` in `SLOT_FULL` names days the rolling arena refills to 5,000 booked | `logistics.ts:1350-1364`, `competitor-arena.ts:125-149` |
-| L1 | Low | `inspect` is echoed in `ignoredArgs` although it is honoured as a disclosure switch | `logistics.ts:2112, 2143` |
-| L2 | Low | `IGNORED_SALE_PRICE_ARGS` omits `priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu`; `sell_spot` silently drops them | `markets.ts#IGNORED_SALE_PRICE_ARGS:221-236` |
-| L3 | Low | `selectElevatorBuyer`, `binMixingDockageCents`, `elevatorSettlementCents`, `engineBuyerTermsOverrides` are published/dead with no live writer or caller | `elevator.ts:364, 696, 296`; `logistics.ts:324-345` |
-| L4 | Low | `settle_elevator` accepts an unknown `dest`, prices at the raw quote and moves standing on a non-existent key | `logistics.ts:1551-1599`, `elevator.ts#destinationRealizedPriceCents` |
-| L5 | Low | Partial settlement is one-shot per lot/day; ticket id has no quantity | `elevator.ts#elevatorSettlementTicketId:1215-1235` |
-| L6 | Low | `bushelOnlyLotBlock` refuses only flower lots; `assertLotSaleable` does not assert `unit === 'bu'` for other non-bushel lots | `market-sale-paths.ts#bushelOnlyLotBlock:287-308`, `elevator.ts:480-486` |
-| L7 | Low | Ranking gross/net cents are not rounded or safe-integer asserted | `elevator.ts:649-650` |
-| L8 | Low | `ELEVATOR_QUEUE` notice repeats every Night after the first haul | `market-system.ts:776-791` |
-| L9 | Low | `DELIVERY_DEFERRED` returns no `enablingTool` or alternative action | `logistics.ts:1621-1635` |
-| L10 | Low | `get_market_standing` publishes only the raw `counterpartyStanding` seam, not the blended score/multipliers settlement uses | `market-channels.ts:448-460`, `buyer-standing.ts#getBuyerStanding` |
+| EM-01 | High | `sell_spot` skips the delivery gate in the canonical `standard` run and writes buyer reputation to a storage-structure id | `src/farmbench/tools/registry/markets-tool-sell-spot.ts` — delete the private `hasDeliveryInfrastructure` override in the `enforceDelivery` computation and use `effectiveDeliveryEnforcement(state, input['enforceDelivery'])` directly (the same accessor `haul_load`/`settle_elevator` use), or add `state.configId === 'standard'` to `hasDeliveryInfrastructure` so it matches `deliveryEnforcementEnabled` |
+| EM-02 | High | `sell_spot(scheduleHaul:true)` returns `DELIVERY_SCHEDULED`, a committed booking the shared classifier reports as `rejected` | `src/farmbench/tools/registry-types.ts` — add `'DELIVERY_SCHEDULED'` to `ACCEPTED_TOOL_RESULT_CODES` (or `INFORMATIONAL_TOOL_RESULT_CODES`); then `toolStatusForCode('DELIVERY_SCHEDULED') === 'ok'` |
+| EM-03 | Medium | Shared NPC elevator queue leaks into non-elevator destinations in ranking, haul and settlement | `src/farmbench/tools/registry/logistics.ts` — pass `dest` into `competitorQueueBuForDay(state, state.clock.day, dest)` inside `unifiedReceivingQueue` and use `competitorQueueBuForDay(state, state.clock.day, channel.id)` (or a per-destination map) for `occupancyShare` in `rankHaulDestinations` |
+| EM-04 | Medium | Booking capacity exceeds the single-day 5,000-bu unloading throughput for coop/processor; `settle_elevator` then refuses `DELIVERY_DEFERRED` after freight is posted | `src/farmbench/tools/registry/logistics.ts` — cap `schedule_delivery` and `scheduleHaulBooking` at `min(receivingCapacityBu, ELEVATOR_UNLOADING_RATE_BU_PER_HOUR × ELEVATOR_OPERATING_HOURS_PER_DAY)` or make the throughput rate/daily capacity per receiving key and use the same value in both gates; surface the split-booking requirement in the rejection data |
+| EM-05 | Medium | `settle_elevator` drops buyer premium/basis when the destination is no longer in the freshly filtered ranking | `src/farmbench/tools/registry/logistics.ts` — resolve the realized terms for the named destination from `deriveBuyerTerms`/`engineBuyerTermsOverrides` directly (or pass the destination through `destinationRealizedPriceCents` without the capacity re-filter) so booked destination terms survive settlement |
+| EM-06 | Medium | `sell_spot(scheduleHaul:true)` creates a `proposed` haul work order without the activation hint; the evening booking is due today and cannot be activated until the next day | `src/farmbench/tools/registry/logistics.ts#scheduleHaulBooking` — when no truck is bound, include `workOrderStatus: 'proposed'`, `enablingTool: 'activate_work_order'` and `activationArgs` in the result; in `markets-tool-sell-spot.ts` book the delivery for the next receiving slot when the phase cannot complete a haul |
+| EM-07 | Medium | Effective buyer standing is split across `get_market_standing` and `get_reputation`; neither returns the score that will price the next settlement | `src/farmbench/tools/registry/market-channels.ts#get_market_standing` (or `community.ts#get_reputation`) — include a per-buyer row from `getBuyerStanding(state, buyerId)`: `{buyerId, score, band, priceMultiplier, termsMultiplier, blacklisted}` |
+| EM-08 | Low | `get_elevator_matrix` hand-written schema omits `crop_id` (handler accepts it) and declares no `moisturePct`, so its echo branch is unreachable through the closed schema | `src/farmbench/tools/registry/logistics.ts#getElevatorMatrix.inputSchema` — add `crop_id` (or rely on alias expansion from a declared `crop_id`) and drop the unreachable `input['moisturePct']` read |
+| EM-09 | Low | `sell_spot`'s missed-window branch compares the current day to itself and is dead | `src/farmbench/tools/registry/markets-tool-sell-spot.ts` — remove the unreachable branch or derive lateness from the consumed booking's due day before settlement |
+| EM-10 | Low | A scheduled delivery deadline carries no enabling tool | `src/farmbench/engine/observe-alerts.ts#scheduledDeadline` — for `item.kind === 'delivery'` add `enablingTool: 'haul_load'` (or `settle_elevator` when `storageStructureId === 'elevator'`) |
+| EM-11 | Low | `getBuyerStanding.deliveryMissPenaltyCents` is hard-coded to 0 and the legacy `deliveryMissPenaltyCents(funds)` has no live caller | `src/farmbench/engine/buyer-standing.ts` — remove the always-zero field or compute it from a live authority; `src/farmbench/engine/market-system.ts` — mark the legacy helper deprecated-only or delete it and its exports |
+| EM-12 | Low | `ScaleTicket` has no live reference; `elevatorSettlementCents` and `elevatorSettlementWithReputation` are advisory-only | `src/farmbench/engine/elevator.ts` — annotate them as published advisories, and either wire `ScaleTicket` into the settlement ticket or drop it; keep the docs pointing to `buildSettlementTicket` |
 
-Counts: Critical 3 · High 4 · Medium 9 · Low 10 · **Total 26**. (IDs follow the stage documents; H4 and M9 are intentionally unused.)
+## Detail and regression scenarios
 
----
+### EM-01 — `sell_spot` bypasses delivery in the standard ruleset
 
-## Critical
+- **Evidence:** `markets-tool-sell-spot.ts` `hasDeliveryInfrastructure` returns `false` when `state.elevator === undefined` and `configId` is `standard`; `deliveryEnforcementEnabled(state)` (`market-system.ts`) returns `true` for `standard`. The `enforceDelivery` expression therefore resolves `false`, and `deliveryDest` falls back to `preflightLot.storageStructureId` (a bin id) or `elevator`, which `recordBuyerSale` writes into `state.reputation.counterparties`.
+- **Fix:** use `effectiveDeliveryEnforcement`, mirroring `haul_load`/`settle_elevator`.
+- **Positive regression:** fixed-seed standard opening, stock a corn lot in a bin, call `sell_spot` in evening with no booking → expect `DELIVERY_REQUIRED` (`enablingTool: haul_load`), no cash, no reputation change.
+- **Negative regression:** after `schedule_delivery` + `haul_load` completes (lot at `elevator`), `sell_spot` settles and `recordBuyerSale` lands on the `elevator` standing key, not a bin id.
 
-### C1 — Booking and haul tools are not callable from the exported schema
+### EM-02 — `DELIVERY_SCHEDULED` status
 
-- **Evidence class:** source-verified + committed-artifact (dated `docs/reference/tools/logistics.json`).
-- **Symptom:** `schedule_delivery` defaults `bushels` to 0 and returns `VALIDATION_ERROR`; `haul_load` defaults `fieldId` to `''` and returns `UNKNOWN_FIELD`. Neither tool can be driven by a schema-conforming provider call, so the booked-haul path is dead.
-- **Cause:** `registry.ts#fallbackInputSchema` → `mutationToolArgKeys` (392-413) keeps only keys whose words appear in the tool description. `schedule_delivery`'s description never says "bushel" or "destination"; `haul_load`'s description never says "field" or "destination". The dated shard shows `schedule_delivery.properties` has `deliveryDay`/`slot` but no `bushels`/`dest`, and `haul_load.properties` has `bushels`/`lot_id` but no `fieldId`/`field_id`/`dest`.
-- **Exact fix:** give both tools hand-written `inputSchema` objects (or add per-tool entries to `TOOL_ARG_KEYS_BY_NAME` and a `describeArgs` phrase the narrowing recognises) that declare `bushels` (number, >0), `dest`/`destination`, `deliveryDay`, and for `haul_load` `fieldId`/`field_id`, `lotId`/`lot_id`, and optional `machineId`/`operatorId`; keep `additionalProperties: false`.
-- **Regression — positive:** a native `schedule_delivery {dest:'coop_contract', bushels:500, deliveryDay:<today>}` returns `OK` with a delivery id; `haul_load {fieldId:'F-001', lotId:<bu lot>, bushels:500, dest:'coop_contract'}` after a covering booking returns `DELIVERY_SCHEDULED`/work-order activation and posts freight once.
-- **Regression — negative:** omitting `bushels` or `fieldId` fails at `validateToolArgs` with a named path, not in the handler; an unknown `dest` returns `VALIDATION_ERROR` before state change.
+- **Evidence:** `sellSpotToolEntries` returns `{...result}` with `code: 'DELIVERY_SCHEDULED'`; `toolStatusForCode` is not aware of that code in either success set, so it returns `'rejected'`; `invokeToolCore` then increments `session.failureCounts`.
+- **Fix:** add the code to `ACCEPTED_TOOL_RESULT_CODES`.
+- **Positive regression:** call `sell_spot` in the standard ruleset with `scheduleHaul: true` on an undelivered bushel lot → envelope `status: 'ok'`, `code: 'DELIVERY_SCHEDULED'`, a `DELIVERY-*` row in `state.scheduled`.
+- **Negative regression:** fill the receiving day to capacity, call the same path → `SLOT_FULL` with `status: 'rejected'` and no booking row.
 
-### C2 — `sell_spot` cannot name a lot or request a booked haul
+### EM-03 — shared NPC queue leak
 
-- **Evidence class:** source-verified + committed-artifact (dated `docs/reference/tools/markets.json`).
-- **Symptom:** the dated shard's `sell_spot.properties` is `{action, crop, crop_id, dry_run, verb, …crop/moisture-adjacent keys}` — no `lotId`/`lot_id`, `quantity`, `scheduleHaul`/`schedule_haul`, `dest`, or `enforceDelivery`. The handler reads all of those (`markets-tool-sell-spot.ts:144-153, 287-370`).
-- **Cause:** same `mutationToolArgKeys` narrowing; the description mentions "crop", "drying", "moisture", "shrink", "spot" but not "lot", "haul", "quantity", "delivery".
-- **Exact fix:** hand-write `sellSpotToolEntries`' provider schema (or declare a `sell_spot` entry with those keys and add them to the description) so it admits `lotId`/`lot_id`, `quantity`, `crop`, `scheduleHaul`/`schedule_haul`, `dest`/`destination`, `enforceDelivery`, and `signalRef`; keep price keys in the echoed set.
-- **Regression — positive:** `sell_spot {lotId:<bu lot>, quantity:500, scheduleHaul:true, enforceDelivery:true}` with delivery enforcement on returns `DELIVERY_SCHEDULED` and a booking id; without `scheduleHaul` it returns `DELIVERY_REQUIRED` naming `haul_load`.
-- **Regression — negative:** an unknown lot id returns `UNKNOWN_LOT` with no cash movement; a caller price key appears in `ignoredArgs`.
+- **Evidence:** `unifiedReceivingQueue` calls `competitorQueueBuForDay(state, state.clock.day)` with no `dest`; `rankHaulDestinations` builds `occupancyShare` from the same unscoped call. The helper's own filter returns 0 for non-shared dest only when `dest` is supplied.
+- **Fix:** pass `dest`/`channel.id` at both call sites.
+- **Positive regression:** seed NPC arena with 4,800 bu on the day; call `get_elevator_matrix` for a `coop_contract` offer → the co-op queue is not inflated by that 4,800 bu, and `settle_elevator`/`haul_load` to `coop_contract` does not return `DELIVERY_DEFERRED` because of it.
+- **Negative regression:** the same 4,800 bu still suppresses inflates `spot_elevator`'s queue (shared elevator keeps the filter).
 
-### C3 — NPC arena permanently fills the receiving day
+### EM-04 — capacity vs throughput mismatch
 
-- **Evidence class:** source-verified.
-- **Symptom:** every day in the rolling 7-day window has `bookedUnits = min(5,000, 1,750+1,000+2,750+500) = 5,000` (`competitor-arena.ts#elevatorSlots:117-124`; catalog shares 35/20/55/10). `schedule_delivery` adds that 5,000 to each destination's own capacity (`logistics.ts:1346-1349`), so `elevator`/`spot_elevator` (5,000), `food_hub` (4,000), `direct_csa` (2,000) are always `SLOT_FULL`. The agent can only book `coop_contract` (≤1,000 bu), `feed_mill` (≤1,000) or `processor` (≤3,000).
-- **Exact fix:** model NPC bookings in one receiving authority with a published farm reserve (e.g. `npcBooked = min(capacity − FARM_RECEIVING_RESERVE_BU, seededNpcShare)`), derive per-day occupancy from the seeded arena instead of a constant, and have `competitorQueueBuForDay`, `remainingReceivingBu`, the rank filter and the booking gate all read that one authority.
-- **Regression — positive:** on at least one day of a fixed-seed season, `schedule_delivery` to `elevator` and `spot_elevator` succeeds for a modest load and `get_elevator_slots` agrees with the booking gate.
-- **Regression — negative:** NPC booked units never exceed `capacity − published farm reserve` on any day; determinism per seed is unchanged; a second truck can route to a receiver with free capacity.
+- **Evidence:** `receiving.json` gives `coop_contract` 6,000 and `processor` 8,000 bu/day; `elevatorQueueThroughput` defaults to 500 bu/h × 10 h = 5,000; `haul_load` reports `deferredBu` but does not refuse, and `settle_elevator` refuses `DELIVERY_DEFERRED` after freight + handling posted.
+- **Fix:** align the booking gate to the throughput that settlement enforces (or make throughput per receiver).
+- **Positive regression:** `schedule_delivery` for 6,000 bu to `coop_contract` is refused or the matrix only ranks a bookable 5,000-bu load; settlement of a 5,000-bu load succeeds.
+- **Negative regression:** a 5,000-bu load to the shared elevator still books and settles; `DELIVERY_DEFERRED` still fires when the queue has no free daily throughput.
 
----
+### EM-05 — settlement premium drop
 
-## High
+- **Evidence:** `settle_elevator` recomputes `rankHaulDestinations` and only passes offers when `ranked.some(o => o.buyerId === dest)`; `rankHaulDestinations` excludes any channel whose current `remainingReceivingBu < lot.quantity`.
+- **Fix:** resolve terms by destination without the capacity re-filter.
+- **Positive regression:** haul a lot booked to `coop_contract` (2% catalog premium); before settlement let another booking consume the day's remaining capacity, then settle → the seller still receives the coop premium/basis for the booked destination.
+- **Negative regression:** an unbooked/unknown destination still gets no premium.
 
-### H1 — Reputation applied twice; compliance dropped
+### EM-06 — hidden activation on the helper path
 
-- **Symptom:** at score 70 the settlement price multiplier is `1.02` and the terms multiplier `1.04`; the settle path applies both (`1.0608`), while `sell_spot` applies one. `standing.priceMultiplier`/`termsMultiplier` (which include `regulatorComplianceFactor`) are reported in data but never used for cash.
-- **Exact fix:** choose one authority — either pass `standing.priceMultiplier` into `settledLotPriceCents` instead of `counterpartyScore` and drop `applyReputationTermsToSettlement`, or keep the score and remove the `reputationPriceMultiplier` call in `market-sale-paths.ts:624-637`. In both cases route the compliance factor into the applied multiplier and make the matrix use the same accessor.
-- **Regression — positive:** score 50 → neutral price exactly; score 70 → `round(neutral × singleMultiplier)`; sample-grade and non-sample lots agree; a regulator violation lowers cash once.
-- **Regression — negative:** a second settlement multiplier anywhere fails the probe; the reported `reputationTermsMultiplier` equals the applied ratio.
+- **Evidence:** `scheduleHaulBooking` returns `createOperationWorkOrder`'s result (status `proposed`, no enabling hint) unless a truck was bound; `sell_spot` is `E`-only while `activate_work_order` is `M/A/E`-only and the booking is for `state.clock.day`.
+- **Fix:** add `enablingTool: 'activate_work_order'` + `activationArgs` and book for the next receiving slot.
+- **Positive regression:** `sell_spot(scheduleHaul:true)` without `truckId` returns the activation args; the next morning `activate_work_order` completes the haul and no `DELIVERY_WINDOW_MISSED` notice is emitted for the booking.
+- **Negative regression:** a booking left unactivated through the next night is still charged 8 c/bu and `DELIVERY_WINDOW_MISSED` with standing delta.
 
-### H2 — Default spot sales bypass delivery enforcement
+### EM-07 — split standing read
 
-- **Symptom:** `hasDeliveryInfrastructure` returns false at the `standard` opening (no `state.elevator`, config id lacks "delivery"), so `enforceDelivery = false`, `scheduleHaul` is ignored, and the sale settles from farm storage with no freight, queue, or booking. `market-system.ts#deliveryEnforcementEnabled` returns true for the same config.
-- **Exact fix:** delete `hasDeliveryInfrastructure` and delegate to `deliveryEnforcementEnabled(state, input['enforceDelivery'])`; add `scheduleHaul`/`schedule_haul`/`truckId` to the echoed-ignored set when enforcement is off so a suppressed flag is disclosed.
-- **Regression — positive:** with enforcement on, `sell_spot` of an undelivered lot returns `DELIVERY_REQUIRED`; `scheduleHaul:true` books via `scheduleHaulBooking` and the cash result includes freight/queue.
-- **Regression — negative:** `enforceDelivery:false` cannot opt out of a run-level mandate; a suppressed `scheduleHaul` appears in `ignoredArgs`.
+- **Evidence:** `get_market_standing` returns only `counterpartyStanding` (delivery map); `get_reputation` returns the score graph; `getBuyerStanding` (the blend) has no public read.
+- **Fix:** surface `getBuyerStanding` rows on one of the read tools.
+- **Positive regression:** after a sale and a miss, one tool call shows the pre-computed `score`, `band` and `priceMultiplier` that the next `settle_elevator` would use.
+- **Negative regression:** an untouched buyer reads neutral 50 and multiplier 1.0.
 
-### H3 — Matrix crop/quantity and `dest` modes uncallable
+### EM-08 — matrix schema drift
 
-- **Symptom:** `getElevatorMatrix` reads `cropId`/`crop`, `bushels`/`quantityBu` and `dest`/`destination`, but `readToolArgKeys` keeps only `*Id` keys whose base word appears in the description. The dated shard shows only `crop_id`/`lot_id` family keys survive.
-- **Exact fix:** hand-write the matrix schema with `lot_id`/`crop_id`/`product_id`, `quantityBu`/`quantity_bu`/`bushels`, `dest`/`destination`, `moisturePct`, and paging/id keys; expand dispatch validation with the same aliases.
-- **Regression — positive:** `get_elevator_matrix {crop_id:'corn', quantity_bu:1000, dest:'coop_contract'}` returns a ranked matrix with that destination's capacity and ticket lines.
-- **Regression — negative:** an unknown `dest` returns `VALIDATION_ERROR` with the available buyer list; a non-positive quantity returns a named path.
+- **Positive regression:** `exportToolSchemas()` for `get_elevator_matrix` declares `crop_id` and dispatch accepts both `crop`/`crop_id`.
+- **Negative regression:** an unknown key is still rejected by the closed schema.
 
-### H5 — Capacity truth split between matrix and booking gate
+### EM-09 — dead `sell_spot` miss branch
 
-- **Symptom:** `remainingReceivingBu` and `rankHaulDestinations`' eligibility filter subtract only farm bookings; `schedule_delivery` and `scheduleHaulBooking` also subtract `competitorQueueBuForDay`. The matrix can rank a buyer that is full at booking.
-- **Exact fix:** one receiving authority (see C3) used by `remainingReceivingBu`, `receivingDestinationCapacities`, `rankHaulDestinations` and both booking gates; publish the NPC component in the matrix payload.
-- **Regression — positive:** for a fixed day/lot, every destination listed with `remainingCapacityBu >= quantity` books successfully.
-- **Regression — negative:** a full destination is absent from the ranked list (or flagged `unbookable`) and the matrix's remaining capacity matches the gate exactly.
+- **Positive regression:** a `sell_spot` settle after hauling a lot whose booking was for a previous day is charged/standing-adjusted once (or the branch is gone and `applyDeliveryWindowMisses` is the only authority).
+- **Negative regression:** the same-day `sell_spot` in evening still settles normally with no false miss.
 
----
+### EM-10 — delivery deadline enabling tool
 
-## Medium
+- **Positive regression:** the deadlines wall row for a pending `delivery` scheduled item carries `enablingTool: haul_load` (or `settle_elevator`).
+- **Negative regression:** non-delivery deadline kinds keep their existing enabling tools.
 
-### M1 — Settlement receipts lost on the next haul
-- **Fix:** in `crop-haul.ts#applyHaulWorkOrder`, spread the prior seam: `elevator: { ...(state.elevator ?? {}), tickets: (state.elevator?.tickets ?? 0) + 1 }`.
-- **Positive regression:** haul → settle → haul → echo the first receipt id still returns `ALREADY_SETTLED` with no cash change.
-- **Negative regression:** the elevator invariant accepts a bounded, duplicate-free settlement history across two hauls.
+### EM-11 — stale zero penalty field
 
-### M2 — Drying rate mismatch
-- **Fix:** at `logistics.ts:1658`, pass the catalog midpoint (as `rankHaulDestinations` at 463-467 and `sell_spot` at 548-555 do) instead of literal `8`; delete the hardcode.
-- **Positive regression:** settle drying equals `elevatorDryingFeeCents(qty, moisture, gate, (min+max)/2)` and matches `sell_spot` for the same lot.
-- **Negative regression:** changing the catalog drying band moves both tickets identically.
+- **Positive regression:** `getBuyerStanding` / `settle_elevator` no longer publish a money-shaped `deliveryMissPenaltyCents` that is always 0 (or publish the real amount).
+- **Negative regression:** a delivered sale still prices with no miss deduction and the position clears the field.
 
-### M3 — Grade line is a residual plug
-- **Fix:** set `gradeHaircutCents = canonicalGradeHaircutCents` from `gradeDiscountFromPriceCents` and add an explicit `reputation/book-value bridge` line for the remaining difference so the sum still reconciles.
-- **Positive regression:** the printed grade line equals the published helper whenever a grade is shown.
-- **Negative regression:** when book value binds, a separate named line carries the difference and net still equals posted cash.
+### EM-12 — advisory helpers
 
-### M4 — Two standing authorities
-- **Fix:** have `deriveBuyerTerms` and `rankHaulDestinations` call `getBuyerStanding` and use its blended score/multipliers; delete `engineBuyerTermsOverrides` (no writer) or give it a real writer.
-- **Positive regression:** matrix basis/premium and realized price move exactly with a reputation or delivery-miss change that settlement also applies.
-- **Negative regression:** no module reads `marketSalePaths.counterpartyStanding` directly for pricing.
+- **Positive regression:** docs and schema reference `buildSettlementTicket` as the settlement authority; advisory helpers are clearly marked and no code path expects them to post cash.
+- **Negative regression:** attempting to call the no-lot calculator `settle_elevator` still returns `PREVIEW_ONLY` with no state change.
 
-### M5 — Delivery-miss funds marker has no writer
-- **Fix:** either write `delivery_miss:<buyer> = missed bushels` in `applyDeliveryWindowMisses` and charge it once at settlement, or delete the read in `getBuyerStanding`, the `settledLotPriceCents` penalty argument, and the clears in `logistics.ts:2043-2045`/`community.ts:664`.
-- **Positive regression:** a missed window produces exactly one 8c/bu hit (Night or settlement, documented which).
-- **Negative regression:** a clean delivery never produces a miss penalty line.
+## Notes on what is NOT a finding
 
-### M6 — Sales observation can be pruned away
-- **Fix:** in `boundSalesSlices`, never delete `saleableLots`/`elevator`; shrink row payloads instead, and assert the result is defined whenever the opening inventory has a saleable lot.
-- **Positive regression:** a default run's `observation.sales.saleableLots` exists with moisture/dockage/standing flags.
-- **Negative regression:** with a large inventory only low-priority slices drop; the observation still validates.
-
-### M7 — No persona-specific 365-day evidence
-- **Fix:** add a scripted season leg that books, hauls and settles at least two lots through the public tools and records cash, inventory, reputation and NAV in `ScriptedRunResult`.
-- **Positive regression:** a fixed-seed season reaches terminal state with ≥2 haul→settle cycles and reconciled cash.
-- **Negative regression:** a rejected booking or missed window leaves cash and inventory unchanged and emits an actionable code.
-
-### M8 — Spot sales build no reputation
-- **Fix:** call `recordBuyerSale` on the resolved buyer in `sell_spot`'s success path (same key as `getBuyerStanding`), gated to avoid double-writing with `settle_elevator`.
-- **Positive regression:** repeated `sell_spot` sales raise the buyer score and lower/raise the next quote once.
-- **Negative regression:** an ungranted or rejected sale does not change reputation.
-
-### M10 — Mirage `nextAvailableDay`
-- **Fix:** project the rolling arena forward in `schedule_delivery`'s search using the same deterministic refresh as `advanceCompetitorArenaState`, and reserve a farm share (C3).
-- **Positive regression:** the reported `nextAvailableDay` books successfully.
-- **Negative regression:** no slot record implies no availability claim.
-
----
-
-## Low
-
-### L1 — `inspect` echoed although honoured
-- **Fix:** remove `inspect` from `ignoredArgs` at `logistics.ts:2112`; keep it as the disclosure switch at 2143.
-- **Positive regression:** `inspect:true` returns defect detail and an empty `ignoredArgs`.
-- **Negative regression:** `inspect:false` hides detail but still runs incoming inspection.
-
-### L2 — Silent caller-price drop
-- **Fix:** add `priceCentsPerBu`, `basisCentsPerBu`, `premiumCentsPerBu` to `IGNORED_SALE_PRICE_ARGS` (`markets.ts:221-236`).
-- **Positive regression:** passing each key to `sell_spot` echoes it in `ignoredArgs` with unchanged cash.
-- **Negative regression:** no caller price key is silently accepted.
-
-### L3 — Dead published helpers
-- **Fix:** wire `selectElevatorBuyer` into `rankHaulDestinations`' return path, wire `binMixingDockageCents` into `buildSettlementTicket` as a reconciled line, remove the numeric `elevatorSettlementCents` overload from the public barrel or make it delegate to the ticket, and delete `engineBuyerTermsOverrides` or give it a writer.
-- **Positive regression:** every export of the engine-markets facet has either a live caller or an `advisory-no-caller` authority-map entry.
-- **Negative regression:** no published settlement helper has zero callers without an advisory label.
-
-### L4 — Unknown `dest` accepted at settlement
-- **Fix:** resolve `dest` against `ranked` (or `ranked[0]`) as `get_elevator_matrix` does; return `VALIDATION_ERROR` with the available list otherwise.
-- **Positive regression:** a valid buyer id settles at its ranked realized price.
-- **Negative regression:** an unknown id moves no cash and records no standing.
-
-### L5 — Partial settlement one-shot per day
-- **Fix:** include the settled quantity or a persisted per-lot settlement sequence in `elevatorSettlementTicketId` while keeping an exact retry idempotent.
-- **Positive regression:** two 400 bu settlements of a 1,000 bu lot both post with two receipts.
-- **Negative regression:** an exact retry of the first call returns `ALREADY_SETTLED`.
-
-### L6 — Non-bushel lots not uniformly gated
-- **Fix:** make `bushelOnlyLotBlock` (or a shared `unitSaleBlock`) refuse any lot whose `unit !== 'bu'` except the published oilseed lb→bu conversion, and have `assertLotSaleable` return that block.
-- **Positive regression:** a kg hay lot returns `NON_BUSHEL_LOT` with zero cash at every grain outlet.
-- **Negative regression:** a genuine bu grain lot and a pound-quoted oilseed lot settle unchanged.
-
-### L7 — Fractional cents in ranking
-- **Fix:** round `grossRevenueCents`, `basisCents`, `premiumCents` and `netRevenueCents` in `elevatorBuyerAlternatives` and assert safe integers.
-- **Positive regression:** all offer money fields are integers for a fractional quantity.
-- **Negative regression:** an unsafe/negative line throws before sorting.
-
-### L8 — Stale `ELEVATOR_QUEUE` notice
-- **Fix:** gate the notice on live scheduled deliveries or a positive NPC backlog, not lifetime `elevator.tickets`; key one notice per queue episode.
-- **Positive regression:** a live queue produces one notice.
-- **Negative regression:** a quiet night after a past haul emits no `ELEVATOR_QUEUE`.
-
-### L9 — `DELIVERY_DEFERRED` has no recovery hint
-- **Fix:** add `enablingTool` (`schedule_delivery` for a later day or `manage_storage` to hold the lot) and the deferred bushels to the refusal payload.
-- **Positive regression:** the agent can book the deferred quantity on the next available day.
-- **Negative regression:** an empty queue never returns `DELIVERY_DEFERRED`.
-
-### L10 — Standing readout omits the applied multipliers
-- **Fix:** have `get_market_standing` spread `getBuyerStanding(state, id)` per buyer (score, band, priceMultiplier, termsMultiplier, deliveryMissPenaltyCents) beside the raw seam, using the same authority as settlement.
-- **Positive regression:** the price/terms multiplier shown in the read equals the ratio applied to the next settlement for that buyer.
-- **Negative regression:** a blacklisted buyer is flagged with the same cause in both the read and the sale gate.
-
----
-
-## Resolved since prior audit
-
-Derived from the prompt's post-remediation notes and prior `agent-sales-readiness-v2` elevator reports, then re-checked against current source:
-
-- **V30-01 — reputation-priced settlement live:** market outlets now settle through the state-derived `getBuyerStanding`/`settledLotPriceCents` accessor rather than a caller score. **Implemented**, but H1 (double application, compliance dropped) and M4 (ranking seam) remain.
-- **V30-02 — ranked destination matrix exposed:** `getElevatorMatrix` now returns `destinations[]` with per-buyer net revenue, dockage, drying, freight, queue and capacity. **Implemented**; the input form of the tool is still narrowed (H3).
-- **Prior F2 (one-cent ticket reconciliation mismatch):** current `settle_elevator` computes the grade line as a bridge from the same rounded gross/shrink values cash uses (`logistics.ts:1904-1913`), and `settlementCashReconciliation` fails closed on variance. **Resolved** (but see M3 for the line's meaning).
-- **Prior F7 (`sell_spot` silently drops caller prices):** caller price/basis/premium are still not authoritative; `settle_elevator` echoes them (`logistics.ts:2108-2112`). The `sell_spot` echo gap remains (L2).
-- **Prior F10/F11 (non-bushel lots at the elevator):** `haul_load` refuses non-`bu` lots (`logistics.ts:970-980`) and `store_grain` refuses them (`storage.ts:1180`); a flower lot is refused by `bushelOnlyLotBlock`. Public reachability of a kg lot at the elevator is no longer demonstrated; the shared gate's flower-only scope remains (L6).
-- **Prior F13 (two buyer-standing formulas):** settlement now uses `getBuyerStanding`; ranking still uses the raw seam (M4). **Partially resolved**.
-- **Prior F14 (dead `buyerTermsOverrides`):** still a single reader with no writer (L3). **Not resolved**.
-- **Prior F15 (`selectElevatorBuyer` no caller):** still exported with no caller (L3). **Not resolved**.
-- **Prior F16/F17 (queue idle notice-only / two queue models):** `settle_elevator` now posts queue idle (`logistics.ts:1966-1985`) and `unifiedQueueIdleCostCents` is shared, but `occupancyShare` in ranking and `competitorQueueBuForDay` in booking remain distinct models (H5). **Partially resolved**.
+- `settle_elevator` ignoring caller `priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu` is intended and explicitly echoed; `settle_elevator` without a lot is `PREVIEW_ONLY` and posts nothing.
+- `get_elevator_matrix` being advisory (no `rank_haul_destinations` tool) is intended; the live booking tools are `schedule_delivery`, `haul_load`, `sell_spot(scheduleHaul)`.
+- Reputation-priced settlement (V30-01) and the ranked matrix (V30-02) are live in source.

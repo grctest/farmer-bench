@@ -1,50 +1,36 @@
-# Stage 11 - Death, disposal and disease failure
+# Stage 11 — Death, disposal and disease failure
 
-**Verdict: partial.** A dead dog stops protecting on the next read and disposal is a real paid path, but the death/removal edges are rough: assigning a dead dog returns an unregistered code (**GD-11**), and the plain `sell` outlet can leave an empty dog herd carrying a walk stamp that the invariant rejects (**GD-16**).
-
-## What the brief expects
-
-- A dead, injured or chronically ill dog stops protecting and never becomes cash.
-- Mortality removes it from the working count, disposal carries a real cost, and the predation effect is recomputed on the next tick.
-- Rollback for a chore/control registration attempted with a dead dog; `assertStateInvariants` and the ledger reject any receivable for it.
-
-## What the source does
-
-- **Stops protecting:** `species-husbandry.ts#guardianWalkReduction` has `headFactor = max(0, min(1, head))`; head 0 gives 0. `predationRisk` is recomputed every Night from current dog state, so the protected herd's risk rises the next Night.
-- **Stamp clearing:** the predation kill path (`predation.ts#advancePredationNight`) and the daily tick (`livestock-tick.ts:1818-1826`) strip `guardianWalk*` from an empty herd. `invariants-livestock.ts#assertPredationState` rejects a walk stamp on an empty herd, which is the trap for the plain `sell` path.
-- **Mortality:** `livestock-tick-helpers.ts#settleMortality` removes integer head and posts the proportional write-off; the dog has a 0.0002/day base rate (calibrated baseline) plus health/feed/water terms, so neglect (not a healthy dog) is what kills it.
-- **Disposal:** `manage_predation action=dispose` -> `predation.ts#chooseDisposalMethod` charges 1,800c render / 400c compost / 600c bury and records a `dispose` care task. `husbandry_task task=dispose` is the generic path, with renderer/compost rules and overdue fines (`care.ts#disposalClock`). Undisposed dead stock adds carcass attractance and disease multiplier.
-- **No cash for a corpse:** `send_to_processing`/`auction`/`sell` require live head; `livestockSaleGate` returns `DEADSTOCK_NOT_SALEABLE` for dead individual rows. With head 0 the sale paths fail their head validation.
-- **Dead-dog assignment:** `assignGuardian` checks `head <= 0` -> `GUARDIAN_NOT_LIVE`, an unregistered code -> `HARNESS_ERROR` (GD-11). `walk_guardian_dogs` checks `head <= 0` -> `PRECONDITION_FAILED` (registered) - the better behaviour.
-- **Register on a dead dog:** `registerPredation` does not check head; it only refuses an already-registered herd. This is harmless (no cash) but has no live-animal gate.
-
-## Trace
-
-| Step | Public surface | Registration / availability | Handler | Engine mutation | Night/tick caller | Persisted state | Observation | Ledger / NAV | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| Daily death | - | every tick | `settleMortality` | head down, debt | `advanceHerdForTick` | `head`, `tickMortalityDebt` | mortality notices | write-off | source-verified |
-| Predation death | - | Night | `advancePredationNight` | head down, movement, stamp cleared | labor Night pass | `head`, `predation` | `PREDATION_EVENT` | write-off | source-verified |
-| Dispose (predation) | `manage_predation action=dispose` | order 95.4 | `#chooseDisposalMethod` | disposal method, care task | - | `predation.disposalMethod` | predation status | 400-1,800c debit | source-verified |
-| Dispose (care) | `husbandry_task task=dispose` | order 90 | animal-care handler | care task, fine/method cost | - | care ledger | disposal data | cost/fine | source-verified |
-| Assign dead dog | `manage_predation action=assign_guardian` | order 95.4 | `#assignGuardian` | none | - | none | `GUARDIAN_NOT_LIVE` -> HARNESS_ERROR | none | source-verified |
-| Sell last dog | `manage_livestock action=sell` | order 81 | `#sellLivestock` | head 0 left in place | - | empty herd with walk stamp | invariant rejection | write-off rolled back | source-verified |
+**Verdict:** Fully functional (source-verified; no runtime probe).
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| Dead dog contributes zero | source-verified | `guardianWalkReduction` head factor |
-| Walk stamp cleared on empty herd | source-verified | `predation.ts`, `livestock-tick.ts:1818` |
-| Empty herd with stamp is invalid | source-verified | `invariants-livestock.ts#assertPredationState` |
-| Disposal has real cost | source-verified | `predation.ts#DISPOSAL_METHODS`, `care.ts#CARE_TASK_SPECS.dispose` |
-| `GUARDIAN_NOT_LIVE` is unregistered | source-verified | `predation.ts:319`, `tool-codes.ts` |
+| Gate | Detail | Source symbol | Evidence |
+|---|---|---|---|
+| Mortality | Night tick + predation kills reduce `herd.head`; `removeHeadAndValue` writes down `valueCents` and posts a `livestock` loss ledger entry | `engine/livestock-tick.ts`; `engine/livestock-value.ts#removeHeadAndValue`; `engine/predation.ts#advancePredationNight` | source-verified |
+| Working count | `guardianWalkReduction` `headFactor = min(1, head)`; `head: 0` → 0; `assignGuardian` rejects `GUARDIAN_NOT_LIVE` | `species-husbandry.ts#guardianWalkReduction`; `predation.ts#assignGuardian` | source-verified |
+| Walk stamp cleared | On `head === 0` the predation kill path and the daily-mortality path call `withoutGuardianWalkStamp`; invariant rejects a walk stamp on an empty herd | `predation.ts` (~996); `livestock-tick.ts` (~1838); `invariants-livestock.ts#assertPredationState` | source-verified, committed-artifact |
+| Predation re-computed next tick | `predationRisk` recomputes `assignedGuardianReduction` from persisted `head`/`healthPct`/walk stamp every call; `advancePredationNight` reads it each Night | `predation.ts#predationRisk`, `#advancePredationNight` | source-verified |
+| Disposal cost | `manage_predation action=dispose` (render 1,800¢ / compost 400¢ / bury 600¢) or `husbandry_task action=dispose`; disposal records the care task and clears the carcass count | `predation.ts#chooseDisposalMethod`, `#DISPOSAL_METHODS`; `care.ts#recordDisposalCareTask` | source-verified |
+| Dead-stock deadline | `deadStockDisposalGate` + `DEAD_STOCK_OVERDUE` idempotent notice naming `manage_predation action=dispose` | `predation.ts#deadStockDisposalGate` | source-verified |
+| Rollback | Chore with dead dog → `PRECONDITION_FAILED`; assignment of dead dog → `GUARDIAN_NOT_LIVE`; disposal with insufficient cash → `INSUFFICIENT_FUNDS`; all before mutation | `species-husbandry.ts#performSpeciesChore`; `predation.ts#assignGuardian`, `#chooseDisposalMethod` | source-verified |
+| No receivable | No dog receivable path exists; sale gate blocks (`WORKING_ANIMAL_NOT_SALEABLE`); ledger only writes losses/disposal fees | `livestock-sale-gate.ts`; `predation.ts` | source-verified |
+| Invariants | `assertStateInvariants` runs after each tick (summary) and at Night close/validate; predation + livestock invariants cover bounded events, empty-herd walk stamp, negative reserves | `state/invariants.ts#assertStateInvariants`; `tick.ts#runTick` | source-verified |
 
-## Findings
+## Trace
 
-- **GD-11 (Critical):** dead-dog assignment becomes a harness error.
-- **GD-16 (Medium):** the zero-price sell path can collide with the walk-stamp invariant.
-- **Low:** `registerPredation` accepts a dead herd.
+A kill or mortality sets `head` to 0 (and writes a `death` movement for
+predation); `withoutGuardianWalkStamp` clears the dog's walk stamp; the next
+`predationRisk` call computes `assignedGuardianReduction → 0`, so the protected
+enterprise immediately faces the higher baseline risk. Disposal is a paid
+`chooseDisposalMethod` that posts to `veterinary`/`cash` and records a disposal
+care task so the dead-stock clock stops. No tool can register a dead dog or pay
+cash for it; `assertStateInvariants` rejects an empty-herd walk stamp.
 
-## Fixed-seed probe (not run)
+## Gaps
 
-Design: buy 1 dog, register it for predation, walk it, kill it (or set `head: 0`), then read `predationRisk` on a protected sheep herd before/after and attempt `assign_guardian`. Expected from source: risk returns to baseline and the assign is refused (as a harness error today). Not executed.
+- Disposal via `manage_predation action=dispose` requires the herd to have a
+  predation seam; a dog herd without one has only the generic `husbandry_task
+  action=dispose` path. Not a blocker.
+- No runtime probe exercised the kill → next-tick risk reconciliation; the path is
+  source-verified and covered by `tests/unit/entity-readiness/animals-guardian-dog.test.ts`
+  (committed artifact, not executed).

@@ -1,54 +1,53 @@
 # Gate 9 — Settled and durable
 
-**Verdict: Partially functional.** Hive, seed, labour, cooler energy, lot removal, cash,
-receivables and NAV post once and survive snapshots/replay/year rollover through once-keys and
-stable ids. The durability of the *assertion* is weak (F13: rollover snapshot has no caller), and
-the NAV basis is wrong for the culled remainder (F7) and the cooler (F8).
+Gate question: do hive, seed, labour, cooler energy, lot removal, cash, receivables and NAV post
+once and survive snapshots, replay and year rollover?
 
-## Settlement inventory
+Run identity: seed `1` (repeats `2`, `3`), `standard`, `full`/`herd`, `baseline`, `pragmatist`,
+365 days. Evidence: `source-verified` unless marked. No runtime probe.
 
-| Flow | Posting / once key | NAV effect | Replay / rollover guard | Exact symbol | Evidence |
-|---|---|---|---|---|---|
-| Hive acquisition | debit `apiary` / credit `cash`, 25,000¢; deterministic colony id high-water mark | apiary NAV bucket | id allocation deterministic | `tool-plumbing.md#Bees and apiary`, `registry-livestockbees-actions.ts#manageBeesPlace` | committed-artifact + source-verified |
-| Pollination contract | deposit at acceptance, settlement at Night via `pollinationSettlementOnceKey`; 6,500–9,000¢/hive | cash/expense | once key prevents double pay | `bees.ts:1695-1921` | source-verified |
-| Seed / inputs | `order_input` debit on delivery, `NEEDS_INPUT_DELIVERY` until then | none until delivered | input order id | `inputs.ts#inputsToolEntries` | source-verified |
-| Cut labour | `postFlowerCutLabour` once per `(cropId, yearIndex, cut, scope)` posting key; ledger `labor` debit/`cash` credit; owner-crew fallback cash line | cash −, wage liability | posting key field/zone-scoped, so two zones cannot dedupe | `crop-completion.ts:1497-1541,1684-1734`, `labor.ts#postFlowerCutLabour` | source-verified |
-| Cooler build | `Build flower cooler <id>` debit structures/credit cash 400,000¢ | structures + basis (double count F8) | duplicate structure/asset id refused | `infrastructure-assets.ts#buildFlowerCoolerStructure:584-608` | source-verified |
-| Cooler energy/handling | `postFlowerCoolerOperatingCost` once per `(structureId, year, day)`, 1,710¢/day | cash −, cost recorded in budget via memo prefix | once key `flower-cooler-operating:<id>:<y>:<d>` | `infrastructure-assets.ts#postFlowerCoolerOperatingCost:676-693` | source-verified |
-| Florist sale | `Florist sale <year>/<day>: <cropId>` debit cash / credit crop_sales | cash +, crop_sales revenue | once-key `${year}:${cropId}:${day}` in `flowerDemand.settlements` | `flower-enterprise.ts:614-658` | source-verified |
-| Culled remainder | no posting; `grade:'cull'` with unchanged `valueCents` | **F7** NAV stale until disposal | leftover remains in inventory | `flower-enterprise.ts:583-613`, `scoring.ts:771-779` | source-verified |
-| Cull disposal | `Flower disposal: <cropId> (<lotId>)` debit losses/credit cash 25¢/bunch | cash −, losses +, lot removed | missing lot → `NO_SUCH_LOT`, no second charge | `flower-enterprise.ts#disposeFlowerLot:717-744`, `consumeInventoryQuantity` | source-verified |
-| Field history | `upsertHarvestSummary` / `withFieldHistoryOncePerCropYear` at final cut | none | one row per field/crop/year | `crop-completion.ts:1616-1625,1662-1683` | source-verified |
-| Notices | `NOTICE-FLOWER-EXPIRY-<lotId>`, `NOTICE-FLOWER-SETTLEMENT-<key>` stable ids | none | `recordNightNotice` upserts by id | `flower-enterprise.ts:1007-1033`, `value-added-processing.ts#recordNightNotice` | source-verified |
-| Receivables | `settleFloristDemand` posts immediate cash; no receivable path for flower lots | none | single cash posting | `flower-enterprise.ts:614-641` | source-verified |
-| Year rollover | `flowerCutCycleForYear` resets cut counter; settlements keyed by year | no reset of settlements | snapshot helper exists but unused (F13) | `phenology.ts#flowerCutCycleForYear`, `flower-enterprise.ts#flowerDemandRolloverSnapshot` | source-verified |
+## Trace tuple
 
-## Duplicate / replay invariants
+| Element | Evidence |
+|---|---|
+| Public tool / action and schema | `sell_direct`; `settle_florist_demand`; `harvest_field`; `build_structure`; `manage_storage action=hold_flowers`; `sell_product` |
+| Registration / availability predicate | per-tool phase gates; `settle_florist_demand` once key; `flowerCutPostingKey` per field/cut; cooler operating once key |
+| Handler | `settleFloristDemand`, `applyFlowerHarvestCompletion`, `postFlowerCutLabour`, `postFlowerCoolerOperatingCost`, `disposeFlowerLot`, `postLedgerEntry` (`ledger.ts`) |
+| Engine mutation | `ledger.postings`, `finance.cashCents`, `inventory` quantity removal, `extendedSystems.flowerDemand.settlements`, `extendedSystems.flowerCutLabour.postings`, `harvestSummaries` |
+| Scheduler / Night caller | `market-system.ts:572` cooler cost nightly; `labor-system.ts:566` flower notices; replay-safe `recordNightNotice` |
+| Persisted state | postings with `onceKey`; settlement row `key`; cut labour `key`; lot removal; `flowerDemandRolloverSnapshot` |
+| Observation / alert | `FLOWER_SETTLEMENT`; budget `revenuePostingIds` link to ledger; refusal codes |
+| Recovery action | retries are refused on same key; `disposeFlowerLot` for cull |
+| Buyer / disposal gate | settlement and direct channel both check cooling + persisted grade; no double-sale |
+| Ledger / NAV settlement | `postLedgerEntry`; cash debit / `crop_sales` credit (sale); `labor`/`cash` (cut labour); `utilities`/`storage`/`cash` (cooler); `losses`/`cash` (disposal); `finance.cashCents = accountBalanceCents(ledger,'cash')`; NAV recomputed from ledger/inventory |
+| Exact source symbols | `settleFloristDemand` (`flower-enterprise.ts:478`), `postLedgerEntry` (`ledger.ts`), `postFlowerCutLabour` (`labor.ts:249`), `flowerCutPostingKey` (`labor.ts:220`), `postFlowerCoolerOperatingCost` (`infrastructure-assets.ts:835`), `flowerCoolerOperatingOnceKey` (`:828`), `flowerDemandRolloverSnapshot` (`flower-enterprise.ts:780`), `disposeFlowerLot` (`:695`), `scoreFarmRun` (`scoring.ts`) |
+| Evidence class | `source-verified`; catalog facts `committed-artifact` |
 
-- A duplicate `settle_florist_demand` on the same crop/year/day returns `ALREADY_SETTLED`
-  (`flower-enterprise.ts:496-500`) — no second cash posting, no second settlement row.
-- A duplicate whole-field cut completion fails the readiness/counter re-check
-  (`crop-completion.ts:1402-1412`); a fourth cut is refused at booking (`registry-work-order-harvest.ts:283-297`).
-- Re-entering a held lot via `holdFlowers` when `storageStructureId === cooling.structureId`
-  skips capacity but re-stamps the same setpoints — no double charge; cooler operating cost is
-  once/day.
-- Night decay replay on the same ordinal returns the lot unchanged (`lastFlowerDecayOrdinal` guard).
-- Reflection replay (`reflect`, phase R) is read-only in the dispatcher (`tools.md#Dispatcher sessions`).
+## Once-only / durability proof
 
-## Gate tuple
+| Posting | Guard | Replay/duplicate result |
+|---|---|---|
+| Florist sale | `settleFloristDemand` onceKey `${yearIndex}:${cropId}:${day}` | repeat call → `ALREADY_SETTLED`, no second posting |
+| Direct channel sale | `directSales` day-scoped counter; lot quantity consumed; channel daily cap | repeat request cannot exceed cap; sold quantity no longer in inventory |
+| Cut labour | `flowerCutPostingKey(crop, year, cut, field[:zone])`; `flowerCutLabourPosting` lookup | duplicate cut completion sees existing posting; counter/readiness blocks a second settlement |
+| Cooler energy/handling | `flowerCoolerOperatingOnceKey(structure, clock)`; ledger checks `posting.onceKey` | one posting per structure per day; nightly replay no-op |
+| Cooler build | duplicate-kind refusal; one construction posting | build→sale cannot mint (recorded sale basis capped at cost) |
+| Cull disposal | quantity removed from lot via `consumeInventoryQuantity`; missing lot → `NO_SUCH_LOT` | no second charge |
+| Harvest summary | `upsertHarvestSummary` per field/crop/year | repeat cut aggregates rather than appending a second row |
+| Year rollover | `flowerDemand.settlements` keyed by `yearIndex`; `flowerCutCycleForYear` normalises by persisted `cycleStartYearIndex`; `flowerDemandRolloverSnapshot` pins counters | old-year settlement not reused; new-year headroom seeded independently |
 
-- **Public tool/action + schema:** `settle_florist_demand`, `sell_direct`, `manage_storage action=hold_flowers`, `build_structure`, `repair_structure`, `end_day`/`reflect`.
-- **Registration/availability:** M/A/E mutation tools; read-only in R.
-- **Handler:** engine settlement helpers; handlers return replacement state.
-- **Engine mutation:** ledger, inventory, settlement records.
-- **Scheduler/Night caller:** `postFlowerCoolerOperatingCost`, `advanceFlowerEnterpriseNight`.
-- **Persisted state:** as tabulated.
-- **Observation/alert:** `FLOWER_SETTLEMENT`, `get_nav_breakdown`, trial balance via `close_period`.
-- **Recovery action:** disposal for refused lots; repair for failed cooler.
-- **Buyer/disposal gate:** cull-only/disposal; once-per-day cap.
-- **Ledger/NAV settlement:** one posting per flow; NAV bucket exceptions F7/F8.
-- **Exact symbol:** `flower-enterprise.ts#settleFloristDemand`/`#disposeFlowerLot`, `ledger.ts#postLedgerEntry`, `scoring.ts#collectRawSums`.
-- **Evidence:** source-verified.
+## Gaps / caveats
 
-**Conclusion:** Durable once-only settlement holds; F7/F8 distort NAV and F13 leaves the
-year-boundary assertion helper without a caller.
+- **F-07**: an annual flower stand can be kept and re-cut in year 2, so the "once" cut accounting over
+  730 days is per crop-year, not per planting/stand life.
+- **F-08**: a `florist_direct` sale does not create a `flowerDemand.settlements` row, so the seeded
+  demand ledger never reconciles with channel cash.
+- **F-09**: partial settlement rewrites leftover grade to cull (still one posting, but inventory
+  value loses grade).
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: **Partially functional** — ledger once-only guards and replay are sound, but F-07 carries
+  cut counting across stand life and F-08 keeps the direct channel outside the demand ledger.

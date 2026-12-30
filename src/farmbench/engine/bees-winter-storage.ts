@@ -4,6 +4,7 @@ import {
   advanceHoneyStorage,
   apiaryStorageQuality,
   HONEY_STORAGE_DEFAULTS,
+  type HoneyStorageClimateMode,
   smokeHoneyTaintRisk,
 } from './apiary-quality.ts';
 import type { ApiaryState, ColonyState } from './bees.ts';
@@ -28,6 +29,7 @@ export function settleApiaryWinterAndStorage(input: {
   readonly blooming: boolean;
   readonly nectarSeasonStartDay: number;
   readonly bloomActive: boolean;
+  readonly storageClimateMode?: HoneyStorageClimateMode;
   readonly starvationGraceTicks: number;
   readonly starvationHealthPerTick: number;
   readonly smokeTaintOnsetIndex: number;
@@ -43,9 +45,7 @@ export function settleApiaryWinterAndStorage(input: {
     inNectarSeason,
     smokeIndex,
     wx,
-    blooming,
     nectarSeasonStartDay,
-    bloomActive,
     starvationGraceTicks,
     starvationHealthPerTick,
     smokeTaintOnsetIndex,
@@ -92,23 +92,29 @@ export function settleApiaryWinterAndStorage(input: {
     0,
     (entry.smokeTaintPct ?? 0) - Math.max(0, smokeTaintMitigationPct ?? 0),
   );
-  if (smokeIndex >= smokeTaintOnsetIndex) {
-    smokeTaintPct = Math.min(
-      100,
-      smokeTaintPct + smokeHoneyTaintRisk(smokeIndex, 1 / 4),
-    );
+  const honeyPresent = colony.honeyKg > 0;
+  // Smoke taint is a property of the honey stock, not a permanent colony
+  // attribute: it only accrues on the Night pass while honey is present and
+  // harvest scales it down with the extracted share. Smoke still debits
+  // colony health nightly whether or not honey is held.
+  if (night && smokeIndex >= smokeTaintOnsetIndex) {
+    if (honeyPresent) {
+      smokeTaintPct = Math.min(
+        100,
+        smokeTaintPct + smokeHoneyTaintRisk(smokeIndex, 1),
+      );
+    }
     colony = {
       ...colony,
       healthPct: Math.max(
         0,
-        colony.healthPct - ((smokeIndex - smokeTaintOnsetIndex) * 0.01) / 4,
+        colony.healthPct - (smokeIndex - smokeTaintOnsetIndex) * 0.01,
       ),
     };
   }
   const ambientHumidity = wx.relativeHumidityPct ?? 55;
   // The storage clock only runs while a colony holds honey: empty months must
   // not age the honey harvested later, so zero honey resets the counter.
-  const honeyPresent = colony.honeyKg > 0;
   const storage = advanceHoneyStorage({
     storageTempC: entry.storageTempC ?? HONEY_STORAGE_DEFAULTS.tempC,
     storageHumidityPct:
@@ -118,14 +124,19 @@ export function settleApiaryWinterAndStorage(input: {
     ambientTempC: wx.tMaxC,
     day,
     advanceDay: night && honeyPresent,
+    ...(input.storageClimateMode === undefined
+      ? {}
+      : { climateMode: input.storageClimateMode }),
   });
   const { tempC: storageTempC, humidityPct: storageHumidityPct } = storage;
   const storageDays = storage.days;
   const honeyMoisturePct =
     entry.honeyMoisturePct ??
     Math.max(14, Math.min(24, 15 + (ambientHumidity - 50) * 0.08));
+  // One default purity across the night settlement, harvest and the grade
+  // readouts so the same unmeasured honey cannot grade differently per surface.
   const honeyFloralPurityPct =
-    entry.honeyFloralPurityPct ?? (blooming ? 92 : bloomActive ? 88 : 80);
+    entry.honeyFloralPurityPct ?? HONEY_STORAGE_DEFAULTS.floralPurityPct;
   const stored = apiaryStorageQuality({
     moisturePct: honeyMoisturePct,
     floralPurityPct: honeyFloralPurityPct,

@@ -1,54 +1,64 @@
-# Stage 6 — Missing fidelity
+# 06 — Missing fidelity
 
-**Verdict: FAIL.** Missing is the least coherent level: the hidden set is re-drawn every phase, it is bypassed entirely by root-array reads, and the views it does rewrite keep totals and derived fields from the unfiltered world.
+## Question
 
-## What the docs promise
+Confirm removed records do not desync totals, counts or derived fields.
 
-`lat.md/providers.md#Fidelity and perturbation`: `missing` "drops whole records — a 20% chance per id — from fields, herds, work orders and notices, then republishes corrected counts." The phrase *per id* implies a stable per-entity draw; *corrected counts* implies every dependent count is reconciled.
+## Verdict
 
-## What the code does
+**Partial / broken on dependent slices.** Record omission itself works and the primary list counts (`fieldCount`, `workOrderCount`, `noticesShown`) reconcile, but derived slices keep ids of omitted records, the omission note under-reports, and static catalogues are thinned (F-02, F-04, F-05).
 
-### Canonical observation (`applyObservability`, `observability.ts` lines 242–275)
+## Source check (`source-verified`)
 
-- `fields`, `herds`, `workOrders`, `notices` are each filtered by `#withoutRecord` at a 20% rate.
-- The omission key is `${observationKey(observation, level)}:${seed}:missing:${level}:${record.id}`, and `#observationKey` includes `observation.tick` (year, run day, phase, tick). The hidden set therefore changes on every phase tick.
-- Rewritten after filtering: `fieldCount`, `workOrderIds`, `workOrderCount`, `noticeCount: notices.length`.
-- Not rewritten: `noticesDropped`, `actionableNotices`, `capacity.active/queued/paused`, `readiness.herdCare`, `speciesChoreView.due`, `parlourCrew`, `poultryNextActions`, `advisoryProjection.fieldIds/herdIds`, `alerts`, `deadlines`, `settlementBasis.persistedIds`, and every enterprise slice derived from state rather than from the filtered arrays.
+`src/farmbench/runner/observability.ts#applyObservability` missing branch:
 
-`noticeCount` is a particularly visible desync: `buildObservationTail` sets it to the full merged notice count (`observe-views.ts`, line 6036), with `noticesDropped` as the difference to the capped slice (line 5234). Missing replaces it with the length of the *capped and filtered* slice, so `noticeCount + noticesDropped` no longer equals the original total even before any record is omitted.
+- `withoutRecord` removes 20 % of ids independently for `fields`, `herds`, `workOrders`, `notices`, `alerts` and `deadlines` (key `seed:level:missing:id`, stable across phases).
+- Recomputes `fieldCount`, `workOrderCount`, `workOrderIds`, adds `noticesShown`.
+- Filters `advisoryProjection.fieldIds/herdIds/forecastFieldIds`, `parlourCrew` and `readiness.herdCare` by the kept ids.
+- **Does not** filter other dependent slices: `welfareCertification`, `speciesChoreView`, `v6`, `diversified.energyQuotes`, `weather.trafficabilityByFieldId`, alert `herdId` fields, etc.
+- `omitted` is computed only from `fields`, `herds`, `workOrders` and `notices` — not `alerts` or `deadlines`.
+- `noticeCount` remains the pre-omission count (the note explains this); `actionableNotices` and `noticesDropped` also remain unfiltered.
 
-### Arbitrary read payloads (`applyAgentObservability`, missing branch)
+`lat.md/providers.md#Fidelity and perturbation` says `missing` drops records "from fields, herds, work orders and notices, then republishes corrected counts"; the code also drops `alerts` and `deadlines` and has a much wider `MISSING_RECORD_KEYS` set for read tools (including `inventory`, `lots`, `sensors`, `machines`, `contracts`, `loans`, `policies`, `listings`, `offers`, `tasks`, `events`).
 
-Arrays whose containing key is in `MISSING_RECORD_KEYS` are filtered at 20%. At the root of a payload the key is `'root'`, so root arrays (`get_fields`, `get_notices`, `get_work_orders`, `get_inventory` without paging) are never filtered. For paged payloads (`{items, total, nextCursor, limit}` from `#optionalPage`) `items` is filtered but `total` and `nextCursor` stay as originally reported; the added root note says so explicitly: "Omitted records are excluded from this view; sibling totals remain as originally reported."
+## Runtime probes (`runtime-probed`, seed 1)
 
-**Live-caller chain:** `invokeTool` → `invokeToolDispatch` → `invokeToolCore` → `tool.invoke` (`observeToolEntries`/`optionalPage`) → `observationWithSessionContext` → `applyAgentObservability` → `projectValue`; and `runProviderDay` → `buildDayPrompt` → `applyObservability` → `observationKey`/`withoutRecord`.
-
-## Defects
-
-### FB-02 (High) — missing is bypassed by root-array reads and desyncs totals on paged reads
-The dedicated reads expose every record under `missing` (unpaged), and paged reads return a filtered list with an unfiltered `total`/`nextCursor`. An agent can see a field in `get_fields` that `get_observation` claims is missing, and a paged list can claim more rows than it returns. The note's suggestion to "use history tools to recover retained records" is only accidentally true because of the bypass, and the recovery set differs from the omitted set (see FB-03).
-
-### FB-03 (High) — the hidden set is keyed by tick, so records flicker every phase
-Because `observationKey` includes `tick`, each record's 20% draw is independent at morning, afternoon, evening and night. Over 365 days a record survives all 1,460 draws with probability `0.8^1460 ≈ 0`, and at any moment the view is a fresh random subset. An agent that saw and acted on field `F-001` in the morning may find it missing in the afternoon and back tomorrow. A stable per-id draw (seed + level + id, optionally day) is what the docs describe.
-
-### FB-08 (Medium) — dependent counts and derived fields stay stale in the canonical view
-Concrete examples in one `get_observation` payload after `missing`:
-
-- `capacity.active/queued/paused` still count the unfiltered work orders (`observe-views.ts`, lines 5323–5336).
-- `actionableNotices` and `noticesDropped` still describe the unfiltered notice list.
-- `advisoryProjection.fieldIds`/`herdIds` list every id, including dropped ones, so the omission is not hiding existence.
-- `readiness.herdCare`, `speciesChoreView.due/chores`, `parlourCrew` and `poultryNextActions` may name dropped herds.
-- `alerts` and `deadlines` may reference dropped fields, herds or orders, and `settlementBasis.persistedIds` keeps their ids.
-- Independent per-record draws break referential integrity: a surviving work order can point at a dropped field, and a surviving field can lose all its orders.
-- Because `providers/prompt.ts#visibleToolNames` ranks enabling tools from the *projected* observation, dropping an actionable notice can push its enabling tool out of the 200-name text slice. Native tool schemas still carry it, but a text-only caller may lose the remedy the notice would have named.
-
-### FB-17 (Low) — root-array read results carry no observability metadata at all
-`projectValue` returns from the array branch before the root `observability` note is attached (`observability.ts` lines 397–419 vs 461–476), so even when a projection is in force an agent cannot tell from the payload. This is cosmetic beside FB-02 but removes any self-description of the fidelity.
-
-**Fix:** key omission by `seed + level + record.id` (no tick), reconcile container metadata after filtering (`total`, `nextCursor`, or add `omittedIds`/`totalBefore`), recompute or relabel every dependent count, and either apply one omission policy to all read surfaces or scope `missing` to the canonical observation and say so.
+- **Count reconciliation (seed 1, day 2):** `fields` 1→1, `alerts` 18→12, `deadlines` 7→6; note text: `"0 record(s) are missing from this report at the 'missing' level."` — false (6 alerts + 1 deadline were omitted) → **F-04**.
+- **Missing notice counts (seed 1, day 5):** `noticeCount = 29`, `notices.length = 23`, `noticesShown = 23`. The agent can see `noticeCount` 29 and only 23 records; this is disclosed in a note, but contradicts the docs' "republishes corrected counts" → **F-08**.
+- **Dangling refs, field drop (seed 3, day 1):** `fields` drops `F-001` (`fieldCount: 0`), yet:
+  - `diversified.energyQuotes[0].fieldId = "F-001"`
+  - `diversified.energyQuotes[1].fieldId = "F-001"`
+  - `weather.trafficabilityByFieldId["F-001"].fieldId = "F-001"`
+  → **F-02**.
+- **Dangling refs, herd drop (seed 9, day 1):** `herds` drops `H-001`, yet:
+  - `welfareCertification.herds[0].herdId = "H-001"`
+  - `speciesChoreView.chores[0..3].herdId = "H-001"`
+  - `v6.procedure[0].herdId = "H-001"`
+  - `alerts[12..14].herdId = "H-001"`
+  → **F-02**.
+- **Static catalogue thinning (seed 1, day 1):** `get_info_network`:
+  - `catalogue.sensors` 5 → 4
+  - `catalogue.events` 5 → 2
+  → **F-05**.
+- `get_observation` at missing is stable across phases for the same session (the omission key excludes clock/tick).
 
 ## What works
 
-- `fieldCount`, `workOrderCount` and `workOrderIds` are correctly recomputed from the filtered view.
-- Omission is deterministic per key and never mutates state.
-- Dropping `fields`, `herds`, `workOrders` and `notices` at least exercises the intended record kinds on the canonical surface.
+- `fields`, `herds`, `workOrders` and `notices` are omitted deterministically by per-id draw.
+- `fieldCount`, `workOrderCount` and `workOrderIds` match the shown lists; `noticesShown` is published.
+- `advisoryProjection`, `parlourCrew` and `readiness.herdCare` are pruned to kept ids.
+- Missing-level `get_observation` is view-only and does not alter state.
+
+## What is broken or missing
+
+- **F-02 (High):** dependent slices and keyed maps retain references to omitted fields/herds; the agent is shown a contradiction (for example, a herd alert for a herd absent from `herds`).
+- **F-04 (Medium):** the omission note says `0 record(s)` even when alerts/deadlines were dropped; `omitted` ignores those arrays.
+- **F-05 (Medium):** static reference catalogues are thinned by the same 20 % draw as farm state; the agent can be told some sensor/event types do not exist.
+- **F-08 (Low):** docs promise corrected counts; `noticeCount` remains pre-omission, while `noticesShown` is separate.
+
+## Fixes
+
+1. Build `keptFieldIds` / `keptHerdIds` as today and filter every dependent slice and keyed map: `welfareCertification.herds`, `speciesChoreView.chores`, `v6` rows, `diversified.energyQuotes`, `weather.trafficabilityByFieldId`, alert `herdId`/`data`, and any `affectedIds`.
+2. Include `alerts` and `deadlines` (and any other omitted arrays) in `omitted`, or report separate counts (`alertsOmitted`, `deadlinesOmitted`).
+3. Remove static catalogue containers (`catalogue`, `reference`, `guides`, `definitions`) from `MISSING_RECORD_KEYS`, or add them to `protectedKeys` in `applyAgentObservability`.
+4. Either update `lat.md/providers.md` to describe `noticeCount` vs `noticesShown`, or recompute `noticeCount` and keep the pre-omission value under a different key.

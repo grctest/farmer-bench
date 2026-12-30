@@ -8,6 +8,7 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
+- `lat.md/flowers.md` — ornamental flower enterprise: catalog identity and bunch units, repeat-cut lifecycle, quality/storage/postharvest, cooler capacity and enterprise budget, markets and settlement.
 - `lat.md/machinery-labor.md` — machinery classes, operations, crop scope, work-order binding, operator skill, crew hours and the per-cut labour bill.
 - `lat.md/scheduler.md` — lead times, work orders, queues, activation paths and the Night tick that executes queued work, including specialty-for-operation qualification.
 - `lat.md/crops.md`, `lat.md/crop-operations.md` — flower bloom/cutting windows, stem/bunch grade, cold-chain entry and field history.

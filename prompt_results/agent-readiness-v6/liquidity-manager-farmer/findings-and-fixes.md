@@ -1,283 +1,121 @@
 # Findings and fixes
 
-All findings were re-derived from current source in this audit. Prior-audit leads (V34-*) are historical only;
-where one matches, the current finding restates it with new evidence. No finding here is claimed as
-runtime-probed.
+Re-derived from the current tree on 2026-12-29 for `prompts/scenario-prompts/34-liquidity-manager-farmer.md`.
 
-| ID | Severity | Stage | One-line summary |
-| --- | --- | --- | --- |
-| LM-01 | Critical | Servicing | `repay_operating_line`'s exported schema omits `amountCents` |
-| LM-02 | High | Covenants | Lender package persists a zero line limit in the review window |
-| LM-03 | High | Covenants | Five of six lender-package documents are caller labels |
-| LM-04 | High | Borrowing | Advertised down payments are never collected or checked |
-| LM-05 | High | Covenants | `get_lender_status` what-if unreachable from the schema; mixed-basis readout |
-| LM-06 | Medium | Projection | Wall/projection omit Night recurring cash charges and accounts payable |
-| LM-07 | Medium | Projection | `get_financial_report` schema omits `days`, `category`, `monthly` |
-| LM-08 | Medium | Borrowing | `get_credit_status` prerequisites diverge from `request_credit` |
-| LM-09 | Medium | Covenants | Several lot outlets skip the lien sale guard |
-| LM-10 | Medium | Solvency | Bankruptcy classified as `round_budget` and excluded from ranking |
-| LM-11 | Medium | Servicing | Term-loan default is terminal, unnotified and unrecoverable |
-| LM-12 | Medium | Alerts | Maintenance/upkeep notices carry no enabling tool |
-| LM-13 | Medium | Borrowing | Pledged grain counted in both borrowing base and draw headroom |
-| LM-06b | Low | Projection | Unpaid premium rows vanish from the wall after the due day |
-| LM-11b | Low | Servicing | Emergency-micro response reports a crop day for an absolute-day charge |
-| LM-14 | Low | Borrowing | `borrow_operating_line` advertises `amount` but reads only `amountCents` |
-| LM-15 | Low | Orientation | Read tools drop handler args (`focus`, `section`) |
-| LM-16 | Low | Borrowing | `get_credit_status` lag quote can differ from the scheduled lag |
-| LM-17 | Low | Alerts | Deadline surface gaps and two wrong hints |
-| LM-18 | Low | Alerts | Property-tax installment posts in full despite a shortfall |
-| LM-19 | Low | Covenants | Collateral-sale covenant marker has no writer |
-| LM-20 | Low | Solvency | `get_insolvency_status` publishes a payout while solvent |
-| LM-21 | Low | Servicing | Operating-line repayment silently clamps and returns `OK` |
-| LM-22 | Low | Covenants | `pledge_collateral` advertises livestock but rejects it |
-| LM-23 | Low | Borrowing | Unconsented draw records a covenant marker without saying so |
-| LM-24 | Low | Alerts | Payable-wall alert is not severity-protected from prompt trimming |
+> Evidence provenance — audit date 2026-12-29; runtime **not re-probed**. Committed artifact: seed `1`/`2`/`3`, rulesetId `realism_v1`, opening scenario `farm-year-1y`, horizon 365 days. All findings below are `source-verified`; continuously carried items are marked `historical` where relevant.
+
+No `src/`, `tests/`, catalogs, config or `lat.md/` files were modified.
+
+## Carry-over status
+
+- **V34-01 — closed (re-verified).** `get_credit_status` now applies `rating` / `product` / `amountCents` / file flags only when `whatIf === true`; otherwise it echoes them in `ignoredArgs` and reports state-derived values (`finance.ts` `get_credit_status`).
+- **V34-02 — open** → LM-04.
+- **V34-03 — open** → LM-05.
 
 ---
 
-## Critical
+## LM-01 — Medium — `project_cash_flow` ignores the persisted lender ceiling and pledged-collateral headroom
 
-### LM-01 - `repay_operating_line` cannot be expressed through its exported schema
+- **Evidence:** source-verified. `src/farmbench/tools/registry/finance.ts#` `project_cash_flow` handler computes `availableCreditCents = max(0, operatingLineCents − debtCents)` and `projectedBalanceWithCreditCents = projectedBalanceCents + availableCreditCents`; `critical = projectedBalanceCents < 0`; `shortfallCents = max(0, −projectedBalanceCents)`.
+- **Conflict:** the observation (`src/farmbench/engine/observe-views.ts#buildObservation`, `lineHeadroomCents`) uses `min(nominalHeadroom, persistedLineLimit + pledgedCollateralHeadroom − debt)`, and `borrow_operating_line` enforces the persisted `lenderLineLimitCents` plus `pledgedCollateralHeadroomCents`.
+- **Impact:** a plan that `project_cash_flow` says is covered by line credit can be refused at draw time (or vice versa); the agent's primary "am I okay?" projection disagrees with its primary "can I borrow?" gate. `critical` can disagree with the `cashFlow:payable_wall` alert.
+- **Fix:** in `src/farmbench/tools/registry/finance.ts` (`project_cash_flow` `invoke`), compute the same headroom as `observe-views.ts`: `persisted = lenderLineLimitCents(funds, year)`, `headroom = pledgedCollateralHeadroomCents(deriveCollateralFunds(state), applications)`, `availableCreditCents = min(nominal, persisted === null ? nominal : max(0, persisted + headroom − debtCents))`; derive `critical` from `projectedBalanceCents − availableCreditCents < 0` so `critical` and `coveredByLineCredit` cannot disagree. (Consider extracting a single `operatingLineCoverCents(state)` helper shared by `observe-views.ts`, `borrow_operating_line`, `project_cash_flow` and `serviceDueTermLoans`.)
+- **Positive regression:** state with a persisted line limit below the nominal operating line, cash < payables, and payables covered by persisted headroom → `projectedBalanceWithCreditCents >= 0`, `critical === false`, matching `Observation.cashFlow.critical === false`.
+- **Negative regression:** payables exceeding cash + persisted headroom → `critical === true`, `coveredByLineCredit === false`; no persisted limit → nominal behavior unchanged.
 
-- **Stage:** 4 (Servicing). **Evidence class:** source-verified (committed schema artifact corroborates).
-- **Evidence:** `src/farmbench/tools/registry/finance.ts` 486-526 registers the tool with no `inputSchema`;
-  `src/farmbench/tools/registry.ts` 434-465 generates the schema through `fallbackInputSchema` and filters
-  keys with `mutationToolArgKeys` (391-413). The description "Repay operating line principal." contains no
-  "amount"/"cents", so `amountCents` is dropped. `docs/reference/tools/finance-2.json` shows only `action`,
-  `lineId`, `verb`, `dry_run`. The handler reads `amountCents` (496) and never reads `lineId`. A conforming
-  call yields `INVALID_AMOUNT`; `amountCents` is only accepted by the broader dispatch schema, which the
-  provider never sees.
-- **Fix:** add `repay_operating_line: [['amountCents', 'amount']]` to `REQUIRED_TOOL_ARGS` in
-  `src/farmbench/tools/registry.ts` (and read/echo `amount`), or give the entry a dedicated `inputSchema`;
-  remove the unread `lineId`. Pin it in `tests/unit/tool-schema-parity.test.ts`.
-- **Regression (positive):** dispatcher call `repay_operating_line {amountCents: 100000}` lowers cash and
-  `finance.debtCents` by 100,000c and the ledger reconciles.
-- **Regression (negative):** `{amountCents: 0}` returns `INVALID_AMOUNT` with unchanged state.
+## LM-02 — Medium — Night term-loan auto-draw bypasses the persisted lender ceiling and collateral headroom
 
-## High
+- **Evidence:** source-verified. `src/farmbench/engine/finance.ts#serviceDueTermLoans` computes `availableCreditCents = max(0, operatingLineCents − debtCents)` and calls `borrowOperatingLine(next, min(requiredDrawCents, availableCreditCents), postingClock)`. `borrowOperatingLine` checks only the nominal line + headroom. `interestAccrualNight` (`src/farmbench/engine/finance/lending-night.ts`) does honour `lenderLineLimitCents` + `pledgedCollateralHeadroomCents`.
+- **Impact:** an incomplete lender package (0.8 limit haircut) or a smaller borrowing base can still be auto-drawn to the full nominal tier cap on a term-loan maturity, quietly exceeding the lender-approved ceiling and creating debt the package never authorised.
+- **Fix:** in `src/farmbench/engine/finance.ts#serviceDueTermLoans`, compute the draw ceiling with `lenderLineLimitCents(next.programsState?.funds ?? {}, postingClock.yearIndex)` and `pledgedCollateralHeadroomCents(deriveCollateralFunds(next), next.programsState?.applications ?? [])`, mirroring `interestAccrualNight`, and clamp the draw with `min(requiredDrawCents, nominalAvailable, persistedHeadroom)`. (Imports: `lenderLineLimitCents`, `deriveCollateralFunds` from `../engine/lender.ts`; `pledgedCollateralHeadroomCents` from `../engine/credit.ts`.)
+- **Positive regression:** persisted limit 0.8 × nominal, due loan short by full nominal headroom → after Night servicing, `finance.debtCents` ≤ persisted ceiling + collateral headroom; the remaining shortfall goes to default handling rather than unauthorised debt.
+- **Negative regression:** no persisted limit → `debtCents` after servicing equals the current nominal-limit behavior.
 
-### LM-02 - Filing the lender package in the review window persists a zero operating-line limit
+## LM-03 — Medium — `get_credit_status` downgrades a recorded `D` rating to `C` in the underwriting readout
 
-- **Stage:** 5 (Covenants). **Evidence class:** source-verified.
-- **Evidence:** `src/farmbench/tools/registry/finance-credit.ts` 687-715 persists
-  `operatingLineLimit(...).limitCents`; `src/farmbench/engine/lender.ts` 384-409 returns
-  `round(min(tierCap, borrowingBase) * pct)`. The canonical opening borrowing base is 0
-  (`eligibleCollateralFromState`, lender.ts 237-311: no receipts, no tagged livestock, no prepaid, no owned
-  land, no insured crop). The review window is days 1-30 (`lenderReviewWindowOpen`, 128-136). Afterwards
-  `borrow_operating_line` (`finance.ts` 388-415) refuses every draw beyond pledged headroom.
-- **Fix:** floor the persisted limit at the current tier when the base is zero (or recompute on collateral
-  change), and do not let a day 1-30 filing reduce the current ceiling.
-- **Regression (positive):** file a complete package on day 10, then draw 100,000c successfully.
-- **Regression (negative):** an incomplete package still records the 0.8 haircut rather than zero.
+- **Evidence:** source-verified. In `src/farmbench/tools/registry/finance.ts` (`get_credit_status` `invoke`), `authoritativeRating` and `rating` are both set to `'C'` when `recordedRating === 'D'`; `creditProductAvailable` and `creditDecision` are then called with `'C'`, so `approved` can be `true` and `availabilityReason` `null`. `request_credit` (`src/farmbench/tools/registry/finance-credit.ts`) refuses any `D` rating with `CREDIT_DENIED`/`NO_NEW_CREDIT` via `deniedForRating`.
+- **Impact:** a D-rated farm's orientation readout says a product is approvable while applying is guaranteed to fail — materially misleading in exactly the distress state the persona is trying to escape.
+- **Fix:** in `get_credit_status`'s `invoke`, when there is no `whatIf` override and `recordedRating === 'D'`, set the decision to `{ approved:false, product, amountCents, lagDays: creditProcessingLagDays(product,'C'), reason:'NO_NEW_CREDIT' }` and `availability.reason = 'NO_NEW_CREDIT'` (mirror `deniedForRating` / `creditProductAvailable('D')`), keeping `authoritativeRating:'D'`; preserve the existing `whatIf` path.
+- **Positive regression:** state with `credit_rating:D` → `approved:false`, `availabilityReason:'NO_NEW_CREDIT'`, `recordedRating:'D'`.
+- **Negative regression:** B-rated state and `whatIf:true, rating:'A'` hypothetical readout remain unchanged.
 
-### LM-03 - Five of six lender-package documents are caller labels
+## LM-04 — Medium (carried V34-02) — `get_lender_status` what-if shape differs from `get_credit_status`
 
-- **Stage:** 5 (Covenants). **Evidence class:** source-verified.
-- **Evidence:** `finance-credit.ts` 614-686 accepts `balance_sheet`, `prior_year_tax_return`,
-  `insurance_proof`, `lease_copies`, `crop_plan` as strings and records year-stamped markers. Only
-  `cash_flow_projection` is resolved through `resolveProjectionArtifact`
-  (`src/farmbench/engine/consultation.ts` 1710-1732).
-- **Fix:** derive each document from persisted state or require an evidence id, as the projection already
-  does; `prior_year_tax_return` should be impossible in year 0.
-- **Regression (positive):** a package containing only the projection artifact reports incomplete.
-- **Regression (negative):** a fully evidence-backed package reports complete.
+- **Evidence:** source-verified. `get_lender_status` returns top-level hypothetical fields plus a nested `recorded:{...}` and `hypothetical:{...}`, while `get_credit_status` returns flat authoritative fields plus `recordedRating` and a single `hypothetical` block. Both are `whatIf:true` gated.
+- **Impact:** an agent writing one response parser for both orientation reads gets different key paths; what-if reads are easy to misread as live values.
+- **Fix:** pick one shape and apply it to both handlers. Recommended: make `get_lender_status` carry the flat `recorded*` keys that `get_credit_status` uses (or make both return `{recorded:{...}, hypothetical:{...}}`), and document the chosen shape in both tool descriptions. Add an assertion test that the set of `recorded`/`hypothetical` keys is identical between the two tools.
+- **Positive regression:** calling both with `whatIf:true` yields matching top-level key paths; `recorded` values equal the non-whatIf call.
+- **Negative regression:** non-whatIf responses preserve all current top-level keys (existing golden/behavior tests stay green).
 
-### LM-04 - Advertised down payments are never collected or checked
+## LM-05 — Medium (carried V34-03) — `project_cash_flow` is payables-only; incompleteness is disclosed but real
 
-- **Stage:** 3 (Borrowing). **Evidence class:** source-verified.
-- **Evidence:** `finance-credit.ts` 306 passes `downPaymentPct` unconditionally and 587-593 reports
-  `requiredDownPaymentCents` for storage; `src/farmbench/engine/credit.ts` 385-484 and 779-810 never read it;
-  no posting collects it. Same for the equipment-term 20% in `calibrated-finance.ts` 517-524 and
-  `buy_machine financed` (`machinery.ts` 1071-1145).
-- **Fix:** post the down payment at request or disbursement and gate `creditDecision` on the state-derived
-  paid share.
-- **Regression (positive):** a storage request without 15% cash is refused `INSUFFICIENT_FUNDS`.
-- **Regression (negative):** a fully funded request issues a loan for amount minus down payment.
+- **Evidence:** source-verified. `project_cash_flow` returns `basis:'payables_only'`, `receivablesModeled:false`, and `obligations` from `upcomingObligationItems`. It never models future income (e.g. scheduled receivable settlements, FSA/insurance indemnities, crop-share receipts, expected harvest sales).
+- **Impact:** a disciplined agent may over-react (sell assets, skip a profitable input) in a tight window that a scheduled receivable would cover, or under-plan when income is genuinely absent.
+- **Fix:** extend the projection with an optional, clearly labelled scheduled-income leg built from persisted state only (e.g. `state.scheduled` items whose kind is an inflow, and persisted receivables from `ledger.receivables`), or, if out of scope, add a `coverage` disclaimer that names the excluded sources and the tool that shows them (`get_upcoming_obligations` / `get_financial_report`). Keep `receivablesModeled` truthful.
+- **Positive regression:** a state with a scheduled inflow due before a payable reports `projectedBalanceCents` including the inflow and `receivablesModeled:true` (only if implemented); with no inflows, output unchanged.
+- **Negative regression:** the `basis` field never claims a full forecast when only payables are modeled.
 
-### LM-05 - `get_lender_status` what-if is unreachable and mixes bases
+## LM-06 — Low — `COVENANT_COLLATERAL_SALE_MARKER` has no production writer
 
-- **Stage:** 5 (Covenants). **Evidence class:** source-verified (committed schema corroborates); historical
-  V34-02 lead re-derived.
-- **Evidence:** handler what-if at `finance.ts` 1505-1612; generated read schema filtered by
-  `readToolArgKeys` (`tools/registry.ts` 345-389); `docs/reference/tools/finance-12.json` has no `whatIf`.
-  The unit test (`tests/unit/engine/enh-slice-03.test.ts` 136-181) invokes the handler directly. When invoked
-  directly, `covenants`/`covenantInputs` remain recorded while `covenantBreached`/`borrowingBaseCents`/
-  `lineLimit`/`rollover` are hypothetical; ignored keys are not echoed in what-if mode.
-- **Fix:** export `whatIf` and the override vocabulary (or a dedicated schema), return hypothetical rows in a
-  `hypothetical` section, and echo ignored keys in what-if mode.
-- **Regression (positive):** a dispatcher call with `whatIf: true` returns a self-consistent hypothetical
-  section.
-- **Regression (negative):** a non-what-if call with `debtCents` echoes it in `ignoredArgs` and does not
-  change recorded values.
+- **Evidence:** source-verified. `rg withCovenantMarker src/farmbench` shows only `COVENANT_NEW_DEBT_MARKER` being written (`finance.ts` line 484). `COVENANT_COLLATERAL_SALE_MARKER` is read by `covenantInputsFromState` (`lender.ts`), `borrow_operating_line`'s consent conditions, and `invariants-extra.ts`, but nothing writes it. `structures.ts` refuses a pledged sale without writing it; `lat.md/tool-plumbing.md` (structure sale path) states the refusal writes it.
+- **Impact:** the `no_collateral_sale_without_consent` covenant is always false — dead in `get_lender_status.covenants` and in the day-306 check.
+- **Fix:** either write the marker on refusal in the shared `lotSettlementGuard`/`lienSaleGuard` caller path (using `withCovenantMarker` with `state.clock.yearIndex`), or delete the covenant and the doc claim. If writable, ensure it is cleared by `recordLienRelease` (already does) and by the day-1 reset (`covenantsNight`).
+- **Positive regression:** attempting to sell a pledged structure without release records `no_collateral_sale_without_consent:<year>` and `get_lender_status.covenants` shows that breach; `release_lien` clears it.
+- **Negative regression:** selling an unpledged asset leaves the marker absent and the covenant false.
 
-## Medium
+## LM-07 — Low — overdraft-distress day counter only increments below −200,000¢ while the gate tests `< 0`
 
-### LM-06 - The wall and projection omit recurring Night cash charges and accounts payable
+- **Evidence:** source-verified. `covenantsNight` (`src/farmbench/engine/finance/lending-night.ts`) increments `negativeCashDays` only when `cashCents < -200_000` and does so after calling `applyOverdraftDistress`; the gate (`src/farmbench/engine/credit.ts#applyOverdraftDistress`) requires `cashCents < 0 && debtCents >= operatingLineCents && negativeCashDays >= 3`.
+- **Impact:** a persistent small overdraft (e.g. −50,000¢ at the line) never accrues `negativeCashDays` and never triggers the distress fee/rating downgrade; when it does trigger (below −200,000¢) the fee lands one Night later than the named 3-day threshold.
+- **Fix:** separate the two counters. Add `overdraftNegativeDays` (incremented when `cashCents < 0`) and evaluate `applyOverdraftDistress` against it, keeping `negativeCashDays` for the `< −200,000¢` bankruptcy gate. Increment before the distress check so the 3rd consecutive negative night fires the fee.
+- **Positive regression:** cash −50,000¢ at the line for three consecutive Nights → `OVERDRAFT_DISTRESS` notice, 10,000¢ fee in the ledger, and a rating `overdraft` event.
+- **Negative regression:** cash returns ≥ 0 → counter resets; `bankruptcyReason`'s `persistent_negative_cash` timing is unchanged.
 
-- **Stage:** 2 (Projection). **Evidence class:** source-verified.
-- **Evidence:** `obligations-night.ts#upcomingObligationItems` 66-315 has no upkeep-reserve, carry, or
-  `accounts_payable`/`taxes_payable` rows; `finance-system.ts` 180 charges the upkeep reserve every Night
-  (`upkeepReserve`, `upkeep.ts` 12-31), about 3,466c/night on the opening fleet; `postUncoveredObligation`
-  (342-389) books unpaid rent to payables while the wall drops that installment (229-241).
-- **Fix:** add prorated upkeep/carry rows derived from the same helpers, add AP/tax-payable rows, and keep an
-  uncovered installment listed until its payable clears.
-- **Regression (positive):** a 30-day projection at opening includes at least 3,466 x 30 of upkeep.
-- **Regression (negative):** a paid lease installment does not reappear.
+## LM-08 — Low — per-round observation exposes only one NAV basis
 
-### LM-07 - `get_financial_report`'s exported schema omits implemented modes
+- **Evidence:** source-verified. `buildObservation` sets `finance.navCents = terminalNavCents(state, isBankrupt(state) ? 'bankrupt' : 'completed')`; no `forced` mark is published. Both bases are available from `get_nav_breakdown` (phase `*`).
+- **Impact:** an agent that reads only the observation cannot see the forced-liquidation mark it will be scored on if it goes bankrupt; it must remember to call `get_nav_breakdown`.
+- **Fix:** add `holdingNavCents` and `forcedNavCents` (or a `{holding, forced}` pair) to `Observation.finance` beside `navCents` in `observe.ts`/`observe-views.ts`, computed from `computeNav`/`forcedLiquidationBreakdown` (already used by `get_nav_breakdown`).
+- **Positive regression:** observation carries both marks and the forced mark equals `get_nav_breakdown.forced.totalCents`.
+- **Negative regression:** `navCents` terminal-basis rule unchanged; if prompt budget pressure matters, the additive fields are optional/bounded.
 
-- **Stage:** 2 (Projection). **Evidence class:** source-verified.
-- **Evidence:** handler modes at `tools/registry/observe.ts` 194-306 (`days`, `category`, `monthly`); absent
-  from the generated fallback key set, so the closed schema rejects them (`docs/reference/tools/observe-2.json`).
-- **Fix:** add the three keys to the tool's recorded argument surface and a schema-parity test.
-- **Regression (positive):** `{monthly: true}` returns monthly rows.
-- **Regression (negative):** an unknown category is a structured `VALIDATION_ERROR`.
+## LM-09 — Low — prior-year `lender_consent:new_debt` survives into day-1 interactive phases
 
-### LM-08 - `get_credit_status` prerequisites diverge from `request_credit`
+- **Evidence:** source-verified. `covenantsNight` clears applications starting with `lender_consent:new_debt` only when `clock.day === 1`. That Night runs at the end of day 1 of the new crop year; morning/afternoon/evening of day 1 still read the previous year's consent. `borrow_operating_line` reads `applications.includes('lender_consent:new_debt')` without a year stamp.
+- **Impact:** a consent granted in year N can suppress the new-debt consent requirement (or the consent-confirmed branch) during day 1 of year N+1 before the Night clear.
+- **Fix:** stamp consent with the year (`lender_consent:new_debt:<year>`) and read/compare it against `state.clock.yearIndex`, or clear it in `rolloverOperatingLine`/year-boundary (`advanceFinancialLifecycles`) rather than only on day-1 Night.
+- **Positive regression:** consent granted in year 0 is not honoured on day 1 of year 1.
+- **Negative regression:** same-year consent behaves as before.
 
-- **Stage:** 3 (Borrowing). **Evidence class:** source-verified.
-- **Evidence:** status derives `newStorage`/`promotionalRateOffered`/`downPaymentPct` only under what-if
-  (false unless the caller passes them) and never a supplier hold (`finance.ts` 1312-1358); request derives
-  them from state (`finance-credit.ts` 267-283). A storage what-if says unavailable while request approves on
-  the opening farm (has `grain_bin_hopper`); a supplier what-if can say available while request refuses
-  `SUPPLIER_HOLD`.
-- **Fix:** one shared state-derived prerequisite builder; map availability reasons to the true enabling tool.
-- **Regression (positive):** status availability equals request refusal for every product on the same state.
-- **Regression (negative):** what-if overrides never change recorded fields.
+## LM-10 — Low — `loan_due` deadline points at an inspection tool
 
-### LM-09 - Several lot outlets skip the lien sale guard
+- **Evidence:** source-verified. `upcomingNamedDeadlines` (`src/farmbench/tools/registry/finance.ts`) maps both `line_due` and `loan_due:<id>` to `enablingTool:'get_lender_status'`.
+- **Impact:** following the hint leads to a readout instead of the repayment/refinance action the deadline demands (agent friction, not a correctness break).
+- **Fix:** set `loan_due:<id>` to `repay_term_loan` (or include an `enablingTools` array with `repay_term_loan`, `refinance_loan`, `get_credit_status`).
+- **Positive regression:** a term loan due within the horizon is emitted with `enablingTool:'repay_term_loan'`.
+- **Negative regression:** other deadline hints and the existing `line_due`/`covenant_check` hints are unchanged.
 
-- **Stage:** 5 (Covenants). **Evidence class:** source-verified.
-- **Evidence:** no `lienSaleGuard` in `sell_product` (`tools/livestock/registry-livestock-sales.ts` 476+),
-  `donate` (`tools/registry/community.ts`), or finished-good/graded-lot disposal
-  (`value-added-processing.ts#disposeExpiredFinishedGood`, `postharvest.ts#disposeExpiredGradedLot`).
-  `record_warehouse_receipt` accepts any lot (`lender.ts` 178-198) and `pledge_collateral` resolves any lot
-  (706-741). `lat.md` finance.md claims livestock-product and donation parity.
-- **Fix:** route every lot-consuming outlet through `lienSaleStatusForLot`; restrict warehouse receipts to
-  stored grain.
-- **Regression (positive):** selling a pledged lot without release returns `SALE_REQUIRES_LIEN_RELEASE`.
-- **Regression (negative):** an unpledged lot sells normally.
+## LM-11 — Low — `repay_operating_line` description says principal but pays accrued interest first
 
-### LM-10 - Bankruptcy is classified as `round_budget` and excluded from ranking
+- **Evidence:** source-verified. The tool description reads "Repay operating line principal"; `repayOperatingLine` clears `accrued_interest` before `operating_loan`. The success payload reports `paidCents` only.
+- **Impact:** an agent budgeting debt reduction may over-estimate principal reduction.
+- **Fix:** update the description to "Repay operating-line principal and accrued interest (interest first)", and add `interestPortionCents` / `principalPortionCents` to the handler's `data` (mirroring `repay_term_loan`).
+- **Positive regression:** a repayment against debt with accrued interest reports the split and reduces `accrued_interest` first.
+- **Negative regression:** repayment against principal-only debt reports the same totals as today.
 
-- **Stage:** 7 (Solvency). **Evidence class:** source-verified path analysis (not probed).
-- **Evidence:** see Stage 7. `providers/session.ts` 1331-1372 returns `round_budget`; `attempt.ts` 620-660
-  sets failureClass from the raw day outcome; `rankability.ts` 71-75 excludes any failure class although
-  `RANKABLE_OUTCOMES` includes `bankrupt`.
-- **Fix:** detect a bankrupt terminal state in the attempt loop and record `bankrupt` with a null failure
-  class.
-- **Regression (positive):** a forced `loan_default` run manifests as `bankrupt`, rankable.
-- **Regression (negative):** a non-bankrupt round-budget stop stays `round_budget`.
+## LM-12 — Low — `request_credit` accepts an unresolved `collateralId`
 
-### LM-11 - Term-loan default is terminal, unnotified and unrecoverable
-
-- **Stage:** 4 (Servicing). **Evidence class:** source-verified.
-- **Evidence:** `serviceDueTermLoans` (finance.ts 641-732) sets `defaultedLoanId` with no notice;
-  `bankruptcyReason` (scoring.ts 1788-1791) returns `loan_default`; `invoke-guards.ts` 17-23 blocks
-  `repay_term_loan` afterwards, making the `clearedDefault` branch (finance.ts 886-916) unreachable.
-- **Fix:** emit a high-severity notice with the insolvency tool at default time, and either permit a funded
-  cure or document the terminal rule in the tool description.
-- **Regression (positive):** an uncoverable balloon emits one notice and `reason: loan_default`.
-- **Regression (negative):** a coverable balloon emits none.
-
-### LM-12 - Maintenance/upkeep notices carry no enabling tool
-
-- **Stage:** 6 (Alerts). **Evidence class:** source-verified.
-- **Evidence:** `MAINTENANCE_DEFERRED` (`machinery-system.ts` 2734-2745) and `UPKEEP_DEBT_ACCRUAL`
-  (`upkeep.ts` 418-431) are absent from `NOTICE_TOOL_BY_CODE` (`observe-alerts.ts` 4406-4532) and carry no
-  field of their own.
-- **Fix:** map them to `repair_machine`/`get_upkeep` and `complete_upkeep`.
-- **Regression (positive):** each notice carries a resolving enabling tool.
-- **Regression (negative):** unmappable notices stay unmapped rather than pointing at a phantom.
-
-### LM-13 - Pledged grain is counted in both the borrowing base and the draw headroom
-
-- **Stage:** 3 (Borrowing). **Evidence class:** source-verified arithmetic.
-- **Evidence:** `eligibleCollateralFromState` counts receipted lots (lender.ts 237-311); headroom adds 60%
-  of the same pledged value (credit.ts 962-1011; finance.ts 388-432). A 1,000,000c pledged lot inside a
-  2,000,000c base yields a 2,600,000c ceiling - a 120% advance on that lot.
-- **Fix:** exclude pledged collateral from the base before adding headroom, or add headroom only beyond the
-  tier cap.
-- **Regression (positive):** base-derived limit plus headroom never exceeds 60% of eligible collateral.
-- **Regression (negative):** unpledged grain still raises the base.
-
-## Low
-
-### LM-06b - Unpaid premium rows vanish from the wall after the due day
-`obligations-night.ts` 183-218 skips premiums once past their due/renewal day even if unpaid. Fix: keep the row
-while unbilled/unpaid and flag overdue. Positive: an unpaid premium remains on the wall. Negative: a paid
-premium is removed once.
-
-### LM-11b - Emergency-micro response reports a crop day for an absolute-day charge
-`finance.ts` 611 returns `chargedThroughDay: state.clock.day` while 799 stores an absolute day and
-`credit.ts` 157-170 reads it absolutely. Fix: publish year and day from one coordinate. Positive: a day-360 draw
-reports the next charge consistently. Negative: a same-period retry is not charged twice.
-
-### LM-14 - `borrow_operating_line` advertises `amount` but reads only `amountCents`
-`finance.ts` 378 reads only `amountCents`, while `REQUIRED_TOOL_ARGS` (registry.ts 578) and the exported schema
-admit `amount`. Fix: read both or alias them. Positive: `{amount: 100000}` draws. Negative: a negative amount is
-refused.
-
-### LM-15 - Read tools drop handler arguments
-`get_profit_levers` loses `focus`; `get_nav_breakdown` loses `section` (`READ_ARG_ALLOWLIST`, registry.ts
-304-328, 345-389). Fix: extend the allowlist/recorded surface. Positive: `focus` filters. Negative: an unknown
-section does not throw.
-
-### LM-16 - `get_credit_status` lag quote can differ from the scheduled lag
-`finance.ts` 1399-1409/1477-1489 use `creditProcessingLagDays`, while an A-rated request uses a 3-day lag
-(`credit.ts` 475-483). Fix: derive the quote from `creditDecision`. Positive: quote equals the scheduled
-disbursement for every pair. Negative: a C rating keeps the base lag.
-
-### LM-17 - Deadline surface gaps and two wrong hints
-Line/covenant deadlines gated on term loans (`finance.ts` 273-280); insurance deadlines missing from the
-obligation tool; `lender:review` names `file_report` (`observe-alerts.ts` 1066-1071); `SALE_REQUIRES_LIEN_RELEASE`
-maps to `release_lien` before payoff. Fix: gate on operating-line debt, add insurance deadlines, correct the
-hints. Positive: an operating-line-only farm sees the day-275 deadline. Negative: a paid line does not.
-
-### LM-18 - Property-tax installment posts in full despite a shortfall
-`property-tax.ts` 119-155 computes the shortfall yet credits cash for the full installment, unlike
-`leaseRentNight` (obligations-night.ts 458-497). Fix: pay covered cents and book the remainder as a payable.
-Positive: a partial payment books the liability and stays on the wall. Negative: a funded installment posts
-once.
-
-### LM-19 - Collateral-sale covenant marker has no writer
-Only readers exist (`lender.ts` 1062-1065, 807-815; `finance.ts` 444-448); `sell_structure` and the machinery
-auction refuse pledged sales without stamping it (`structures.ts` 230-244, `machinery-auction.ts` 192-207),
-contrary to `lat.md` tool-plumbing.md. Fix: stamp on refusal or remove the dead covenant input. Positive: a
-refused pledged sale appears as a breach. Negative: an unpledged sale stamps nothing.
-
-### LM-20 - `get_insolvency_status` publishes a payout while solvent
-`finance.ts` 1785-1819 always returns `payoutCents`; the description promises neutrality while solvent. Fix:
-zero it or nest it under `hypothetical` while `reason === null`. Positive: a solvent farm reports no payout.
-Negative: a bankrupt farm still reports the forced payout.
-
-### LM-21 - Operating-line repayment silently clamps and returns `OK`
-`finance.ts` 320-334 caps at cash, and the tool 494-523 returns `OK`. Fix: return `PARTIAL_FILL` or
-`INSUFFICIENT_FUNDS` with the shortfall when underpaid. Positive: a short repayment reports the shortfall.
-Negative: a funded repayment stays `OK`.
-
-### LM-22 - `pledge_collateral` advertises livestock but rejects it
-Description at `finance-credit.ts` 785-786 says grain/equipment/livestock; `resolveCollateralValueCents`
-(lender.ts 706-741) has no livestock branch. Fix: resolve herd value or narrow the description. Positive: a
-herd id either pledges or is no longer advertised. Negative: an unknown id still returns `UNKNOWN_COLLATERAL`.
-
-### LM-23 - Unconsented draw records a covenant marker without saying so
-`finance.ts` 435-468 returns `OK` with `consentGranted: false` but no marker field; the marker surfaces only
-through `get_lender_status`. Fix: add `covenantMarkerRecorded` and its enabling tool to the payload. Positive: a
-draw without consent reports the marker. Negative: a consented draw reports none.
-
-### LM-24 - Payable-wall alert is not severity-protected
-It is `high` (`observe-views.ts` 5313-5319), ranked behind every critical alert; the 25-alert trim
-(`providers/prompt.ts` 701-746) can drop it silently when no floor truncation follows. Fix: reserve a slot or
-promote it to critical when the shortfall is large. Positive: 30 critical alerts still carry the cash warning or
-an explicit dropped marker. Negative: a solvent day adds nothing.
+- **Evidence:** source-verified. `request_credit` calls `recordPendingPledge` whenever `collateralId` is non-empty; it never resolves the id via `resolveCollateralValueCents` or requires a warehouse receipt the way `pledge_collateral` does.
+- **Impact:** a typo'd id later becomes a persisted `collateral_pledge:<unknown>` that can never contribute collateral value and appears as a `pledgedCollateral` entry of 0; no headroom is minted, but it is hidden state/agent friction.
+- **Fix:** before `recordPendingPledge`, resolve the id (`resolveCollateralValueCents(state, collateralId) !== null`), else return `UNKNOWN_COLLATERAL` naming `pledge_collateral`/`record_warehouse_receipt`.
+- **Positive regression:** unknown `collateralId` is rejected with `UNKNOWN_COLLATERAL` and no scheduled row is created.
+- **Negative regression:** a real machine/lot with receipt still schedules the pending pledge.
 
 ---
 
-## Reconciliation with prior leads
+## Notes
 
-| Prior lead | Current status | Current finding |
-| --- | --- | --- |
-| V34-01 `get_credit_status` caller overrides gated | Substantially fixed in source (`finance.ts` 1342-1375) | LM-08 (different prerequisite divergence remains) |
-| V34-02 `get_lender_status` what-if shape differs | Still open, and worse: unreachable through the exported schema | LM-05 |
-| V34-03 payables-only projection disclosed but incomplete | Still open as disclosed incompleteness | LM-06, LM-06b |
+- No `Critical` finding: the core treasury loop is wired and the ledger invariants close every money seam inspected.
+- The finance provider schemas are broad (hundreds of keys via `COMMON_TOOL_ARG_KEYS`), so a caller may pass a declared but unhonoured key and receive `unsupportedArgs`; this is the documented ignored-argument policy, not a defect.
+- Runtime behaviour (fixed-seed 365-day run) remains **unverified**; no `bun test`, full check chain, or live model provider was run.
+

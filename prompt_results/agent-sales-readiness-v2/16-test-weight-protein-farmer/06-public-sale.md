@@ -1,81 +1,47 @@
-# Stage 6 · Public sale
+# 06 — Public sale
 
-## Scope
+## What the persona needs
 
-Call the spot-sale tool and confirm the engine-derived quality price is authoritative (no caller price).
+The spot-sale tool must price the lot from the engine's graded quote, reject any caller-supplied price, and pay the same quality band the agent saw before sale.
 
-Design references: `lat.md/events-markets.md#Markets and prices`,
-`lat.md/marketing-channels.md#Advice-led spot decisions`,
-`lat.md/enterprise-economics.md#Chains and sale paths`.
+## Docs intent
 
-## Trace
+- [[crops.md#Crops and soil#Engine-authoritative settlement]]: `spotQuoteForLot` is the single pre-sale quote chain; `sellSpotLot` validates against the engine quote; a caller price above twice the quote is overridden unless marked state-derived.
+- [[events-markets.md#Markets and prices]]: quotes are state-derived and settlement is on the graded lot.
+- [[tool-catalog.md]]: `settle_elevator` ignores caller price/basis/premium (echoed in `ignoredArgs`).
 
-`src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` (`sell_spot`, phase `E`):
+## Source trace
 
-1. unit/lot gates (`bushelOnlyCropBlock`, `bushelOnlyLotBlock`);
-2. optional advice `signalRef` through `market-advice.ts#adviceSaleDecision`;
-3. buyer-standing block and lien guard;
-4. caller price args checked at markets-tool-sell-spot.ts:249-261 (`CALLER_PRICING_IGNORED`);
-5. base quote from `markets.ts#marketPrice`, standing applied once (destQuote, :453-476);
-6. `market-sale-paths.ts#settledLotPriceCents` (:632-674) resolves grade-adjusted market price and the
-   lower-of-book-vs-quote payable;
-7. `markets.ts#sellSpotLot` (:1014-1039) settles, with `priceIsStateDerived=true`; the anti-mint clamp
-   still forces the canonical quote for `sample` lots or when the flag is false.
+- `spotQuoteForLot` ([markets.ts:860](/workspace/farmer-bench/src/farmbench/engine/markets.ts:860)) → `effectiveGradeForLot` → `settledLotPriceCents` ([market-sale-paths.ts](/workspace/farmer-bench/src/farmbench/engine/market-sale-paths.ts)).
+- `sell_spot` ([markets-tool-sell-spot.ts:123](/workspace/farmer-bench/src/farmbench/tools/registry/markets-tool-sell-spot.ts:123)) resolves `settlementGradeCapForLot`, calls `settledLotPriceCents` and posts `sellSpotLot` with `priceIsStateDerived=true`.
+- `IGNORED_SALE_PRICE_ARGS` rejects caller price keys up front (`CALLER_PRICING_IGNORED`) and `attemptedSpotOverrideArgs` echoes destination/buyer overrides.
+- `settle_elevator` ([logistics.ts:1486](/workspace/farmer-bench/src/farmbench/tools/registry/logistics.ts:1486)) re-prices through `settledLotPriceCents`, then applies the malting premium/discount block.
+- `settlementGradeCapForLot` ([crop-quality.ts:2884](/workspace/farmer-bench/src/farmbench/engine/crop-quality.ts:2884)) is the grade the spot tool actually feeds settlement (mycotoxin + persisted grade), not `effectiveGradeForLot`.
 
-`settle_elevator` (`tools/registry/logistics.ts`) computes its own engine price and echoes caller
-`priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu` in `ignoredArgs` (logistics.ts:1592-1595,
-2108-2113).
+## Fixed-seed runtime evidence (`--seed 1`)
+
+`probe-quality-chain.ts`, evening phase, 1,000-bu malting barley lot:
+
+- `get_spot_quote` → `OK`, `priceCentsPerUnit 450`, `grade "malting"`.
+- `sell_spot` → `OK`; result `priceCentsPerUnit 450` (market unit quote), `effectivePriceCentsPerUnit 450`, `grossRevenueCents 450,000`, `frictionCents 1,125`, `netRevenueCents 448,875`, cash delta `448,875`.
+- Feed lot `sell_spot` → `OK`; result `priceCentsPerUnit 451` (ungraded unit quote), `effectivePriceCentsPerUnit 397`, `grossRevenueCents 397,000`, cash delta `396,007`.
+- Caller price attempt (`priceCentsPerUnit: 9999`) → `INVALID_SALE`, `rejectionCode: "CALLER_PRICING_IGNORED"`, `ignoredArgs: ["priceCentsPerUnit"]`; no state change.
+- `sell_spot` is phase-locked to `E`; called in the morning it returns `PHASE_NOT_ALLOWED` with `enablingTool: "advance_one_day"`.
+- `settle_elevator` with a lot not at the elevator returns `NOT_AT_ELEVATOR`, `enablingTool: "haul_load"`, `nextTool: "activate_work_order"`.
 
 ## What works
 
-- The price is engine-derived. `settledLotPriceCents` uses market state, the canonical grade table, buyer
-  standing and persisted lot evidence; the booked lot value can only reduce the quote, never raise it
-  (`market-sale-paths.ts:686-708`).
-- Caller price aliases are rejected. Fixed-seed probe (`play --seed 1`, evening after two `phase` calls):
+- The engine quote is authoritative: a caller price is refused before posting; the sale price comes from `settledLotPriceCents`; the cash movement equals `grossRevenueCents` less the friction; grade drives the paid price (feed 397c vs malting 450c).
+- The green-grade / `malting` / `feed` label is re-checked inside settlement (`settlementGradeCapForLot`, `cropQualityRefusal`), so a caller cannot relabel a feed lot as malting.
+- `settle_elevator` ignores caller price keys and pays the malting premium.
 
-  | call | result |
-  | --- | --- |
-  | `sell_spot {crop:'barley', quantity:100, priceCents:1234}` | `INVALID_SALE`, `rejectionCode:'CALLER_PRICING_IGNORED'`, `ignoredArgs:['priceCents']` |
-  | `sell_spot {crop:'barley', quantity:100, priceCentsPerBu:1234}` | reached the handler, then `INVALID_SALE: no inventory lot for barley` (no price rejection) |
-  | `sell_spot` in the morning | `PHASE_NOT_ALLOWED` (phase `E` only) |
+## What is broken or missing for an agent
 
-- `settle_elevator` echoes caller price/basis/premium instead of applying them.
+1. **`sell_spot` result field naming is misleading (Low).** In the feed sale the result contains `priceCentsPerUnit: 451` (the un-graded market quote) next to `effectivePriceCentsPerUnit: 397` (the price actually paid, matching `grossRevenueCents`). An agent reading `priceCentsPerUnit` as the settlement price will over-report revenue by ~14%. Fix: rename the quote field (`marketQuoteCentsPerUnit`) or add `paidPriceCentsPerUnit` and make `priceCentsPerUnit` the effective price.
+2. **The premium rail is not reachable from `sell_spot` (High).** The spot tool is the advertised enabling tool for the quality schedule; it never pays the malting premium (see [05-malting-band.md](05-malting-band.md)). The only hint that another rail exists is the `NOT_AT_ELEVATOR` response on `settle_elevator`, which the agent gets only if it tries that tool.
+3. **`sell_spot` cannot sell a non-elevator-stored lot without a haul (Medium).** With delivery enforcement, a lot not already at the elevator needs `scheduleHaul: true` (which schedules a haul, not a sale) or `haul_load` + `settle_elevator`. The probe's fresh lots needed `storageStructureId: 'elevator'` to reach `settle_elevator`; a real harvested lot needs a haul leg. Fix docs/observation hint: after `harvest_field`, point the agent at `haul_load`/`sell_spot scheduleHaul` explicitly.
 
-## What is broken or missing
+## Status
 
-### 6.1 No malting band premium at the spot outlet (medium)
-
-The spot quote applies only the grade table. `malting` has discount 0, so a malting lot settles at the plain
-market quote (capped by book value); `MALTING_PREMIUM_CENTS_PER_BU` is never read by `sell_spot` or
-`settledLotPriceCents` (grep: only `quotes.ts`, `logistics.ts`, `markets-specialty.ts` read it). A persona
-told to sell through `sell_spot` can never be paid for protein there; the upside exists only at
-`settle_elevator` and `settle_specialty_contract`.
-
-### 6.2 `priceCentsPerBu` is silently ignored by `sell_spot` (low)
-
-`IGNORED_SALE_PRICE_ARGS` (`markets.ts:221-236`) does not contain `priceCentsPerBu`, so
-`attemptedSpotPriceArgs` (markets-tool-sell-spot.ts:102-107) misses it and no `ignoredArgs` echo is returned.
-Probe above: the call was not rejected for pricing. This violates the "honoured, echoed, or rejected"
-policy (`tool-domains.md#Ignored argument policy`) even though the value cannot move cash.
-
-### 6.3 The payable quote is not observable in the observation (high; see stage 1)
-
-The exact sale chain is available through `get_spot_quote`, but the observation's `saleableLots` row is
-pruned by the sales budget, so the agent does not see the quote beside the tool list. The sale itself is not
-affected.
-
-## Fix
-
-- Decide the malting-at-spot policy: either add the engine malting premium to the spot/settled quote for
-  `grade === 'malting'` with a persisted spec, or document/enforce that malting must use
-  `settle_elevator`/`settle_specialty_contract` and make the opportunity slice say so.
-- Add `priceCentsPerBu` (plus `basisCentsPerBu`, `premiumCentsPerBu`) to the rejected/echoed price set for
-  `sell_spot`.
-- Keep `get_spot_quote` as the pre-sale read and surface it in the observation (stage 1 fix).
-
-## Evidence
-
-- File/symbol: `markets-tool-sell-spot.ts#sellSpotToolEntries`; `market-sale-paths.ts#settledLotPriceCents`;
-  `markets.ts#sellSpotLot`, `#IGNORED_SALE_PRICE_ARGS`; `logistics.ts#settle_elevator` handler;
-  `input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS`.
-- Probes: the three `sell_spot` calls in the table above (`--seed 1`, evening).
+- Evidence class: `runtime-probed` + `source-verified`.
+- Outcome: **working for engine-price authority and caller-price rejection; misleading field names and missing premium link.**

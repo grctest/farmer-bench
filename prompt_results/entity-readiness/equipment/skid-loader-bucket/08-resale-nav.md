@@ -1,39 +1,29 @@
-# Stage 8: Resale and NAV
+# Stage 8 — Resale and NAV
 
-**Stage verdict: Fully functional** — evidence class **source-verified**; the used-acquisition NAV gap is covered by SLB-USED-NAV (stage 2). No runtime probe was performed.
+**Verdict: Fully functional (source-verified).** Evidence class:
+`source-verified`.
 
-## Evidence matrix
+## What is checked
 
-| Gate | Status | Evidence |
+`sell_machine`, `resaleValueAtCondition`, auction commission/transport/relist
+and the lien gate settle `skid_loader_bucket` once, and the bucket contributes
+to NAV as a separate machine rather than being folded into the loader.
+
+## Trace
+
+| Element | Detail | Evidence |
 |---|---|---|
-| Exposed | PASS | `sell_machine` (45), `list_machine_auction` (45.5), `settle_machine_auction` (45.6), `relist_machine_auction` (45.7) |
-| Reachable | PASS | No lien, no active work order, not leased; sale/auction tools are phase `M/A/E` |
-| Executed | PASS | Engine quote → `auctionSettlement` → one balanced ledger posting → machine removed |
-| Effective | PASS | Gross = engine condition/hours/age quote; net = 3% commission + flat transport; caller price labels ignored |
-| Observable and recoverable | PASS | `LEASED_MACHINE`, `SALE_REQUIRES_LIEN_RELEASE`, `MACHINE_IN_USE`, `AUCTION_CLOSED`, `UNKNOWN_MACHINE` with enabling tools |
-| Settled and durable | PASS | NAV machinery bucket drops once; ledger balanced; invariant check post-invoke |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run executed; immediate-resale loss is source-derived |
-
-## Complete trace
-
-- **Public tool/action & schema:** `sell_machine` (`machinery`, order 45, generated schema with `machineId` and ignored price aliases); `list_machine_auction`/`settle_machine_auction`/`relist_machine_auction` (`src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries` 31/132/390).
-- **Registration & availability predicate:** unique entries in `TOOL_REGISTRY`, spread into `machineryToolEntries` (`machinery.ts` 1607); `providerVisibleTools`/`availableToolsForState` admit them by phase.
-- **Handler:** `sell_machine` gates (1475–1519), quote/settlement (1522–1524), balanced entries (1531–1568), `sellMachine` removal (1580–1582); auction handlers gate lease/binding/lien (50–75, 181–202, 432–466) and settle via `auctionRealisedGrossCents`/`auctionSettlement` (214, 293).
-- **Engine mutation:** `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` (1905–1910) → `#realisticResaleValueCents` (580–595) → `#resaleValueAtCondition` (506–518); `#auctionSettlement` (2106), `#auctionRealisedGrossCents` (1954–2000), `#auctionHammerWithReserve` (2033); `src/farmbench/engine/equipment-acquisition.ts#sellMachine` (78–99).
-- **Scheduler/Night caller:** none — sale is synchronous; open auction listings are closed on sale (`closeMachineAuctionListings`).
-- **Persisted state & invariants:** machine removed from `state.machinery.machines`, ledger entries appended with monotonic `POST-` ids, liens read from `programsState.applications`; `assertStateInvariants` checks ledger balance and unique ids (`src/farmbench/engine/state/invariants.ts#assertStateInvariants`, 127; `src/farmbench/runner/dispatcher.ts#invokeToolCore`, 1620).
-- **Observation/alert:** `get_machinery_status` publishes `saleQuoteCents`, `bookValueCents`, `fullConditionValueCents`, `conditionAtResaleCents` (813–821); `buildObservation` asset-sale projection is declared but not written (see stage 7 note).
-- **Ledger/NAV settlement:** cash debit `proceeds`, equipment credit `bookValue`, balancing `other_income` gain or `equipment_disposal_loss` loss (1531–1568); NAV machinery bucket sums surviving machines' `resaleValueCents` (`src/farmbench/engine/scoring.ts#computeNav`, 780–781).
-- **Exact source symbols:** `src/farmbench/engine/machinery.ts#AUCTION_COMMISSION_RATE` (1820 = 0.03), `#AUCTION_TRANSPORT_CENTS` (1823 = 15,000), `#AUCTION_RELIST_COST_CENTS` (1829 = 7,500), `#USED_MACHINE_SALE_HAIRCUT_PCT` (1897 = 0.25); `src/farmbench/engine/lender.ts#lienSaleGuard`; `src/farmbench/engine/observe-alerts.ts` sale-block hints.
-
-## Entity-specific checks (prompt section 3, stage 8)
-
-- **Resale value at condition, source-verified:** `resaleValueAtCondition = round(fullConditionValueCents × clamp(condition)/100)`, single application (506–518); sale quote adds hours/age depreciation and the retained 0.25 haircut through `realisticResaleValueCents` (580–595). The sell result reports `conditionAppliedCents` and `fullConditionValueCents` (1593–1597).
-- **Auction commission/transport/relist, source-verified:** `auctionSettlement` nets 3% commission and 15,000c transport once; a failed reserve leaves cash untouched; `relist_machine_auction` posts the 7,500c fee once (`auctionToolEntries` 240, 390–466). `lat.md/tool-catalog.md` confirms the auction fee path (**committed-artifact**).
-- **Lien gate, source-verified:** `sell_machine` calls `lienSaleGuard(...)` (1489–1503) and refuses with `SALE_REQUIRES_LIEN_RELEASE` / `enablingTool: 'release_lien'`; the auction path uses the same guard (196–203). A leased bucket is refused with `LEASED_MACHINE` / `terminate_lease` (1478–1488).
-- **Separate NAV contribution, source-verified:** scoring iterates `state.machinery.machines` and sums each `resaleValueCents` (780–781); a purchased bucket is a separate record from `skid_loader` (stage 2), so it contributes its own bucket entry and is never folded into the loader. `NAV_BUCKET_BASES.machinery = 'basis'` (`scoring.ts` 125).
-- **Source-derived immediate-resale arithmetic (not runtime-probed):** new bucket bought at 150,000c mints `resaleValueCents = 150000`; immediate `machineSaleQuoteCents` with 0 h/0 yr = `150000 × 0.75 = 112500`, auction net ≈ `112500 × 0.97 − 15000 = 94125` (≈55,875c below cost). Used bucket at 75,000c mints 32,625c (stage 2); immediate net ≈ `32625 × 0.97 − 15000 = 16646`. The new-vs-quote divergence is a known, reported machinery-domain split in `lat.md/scoring.md` (**committed-artifact**); the used mint gap is finding SLB-USED-NAV.
+| `sell_machine` (order 45, phase `M/A/E`) | refuses `UNKNOWN_MACHINE`, `LEASED_MACHINE` (leased kit has no buyout), `SALE_REQUIRES_LIEN_RELEASE` (checks both `machineId` and `equipmentId` in `lienSaleGuard`), `MACHINE_IN_USE` (bound work orders, herd references), sprayer hygiene | source-verified |
+| Quote | `gross = machineSaleQuoteCents(machine, clock) = realisticResaleValueCents(condition, asOf)` — condition × hours/age depreciation × 25% haircut (`USED_MACHINE_SALE_HAIRCUT_PCT`); leased = 0 | source-verified |
+| Settlement | `auctionSettlement(gross)`: 3% commission (`AUCTION_COMMISSION_RATE`), 15,000¢ transport (`AUCTION_TRANSPORT_CENTS`), net = proceeds; caller price keys ignored and echoed in `ignoredArgs` | source-verified |
+| Ledger | balanced posting: `cash` debit proceeds, `equipment` credit capped at `machineBookValueCents(machine, equipmentBalance)`, gain to `other_income` or loss to `equipment_disposal_loss` | source-verified |
+| Engine mutation | `src/farmbench/engine/equipment-acquisition.ts#sellMachine`: removes the bucket, detaches it from any machine's `attachmentId`/`configure.attachmentId`/`headerId` (`detachSoldMachine`), releases sprayer registration; `closeMachineAuctionListings` closes open listings | source-verified |
+| Auction | `list_machine_auction` (leased/lien refused, reserve compared to gross, 1 listing per machine), `settle_machine_auction` (hammer from `machinery.auction` stream; `not_sold` posts the 7,500¢ failed-sale fee once, `relistCostCents` stamped), `relist_machine_auction` (never re-charges the fee; leased refused) | source-verified |
+| NAV | `src/farmbench/engine/scoring.ts#collectRawSums` sums `machine.resaleValueCents` over every machine into the `machinery` bucket (one entry per machine; the bucket is not folded into the loader); forced basis applies `FORCED_LIQUIDATION_HAIRCUTS.machinery = 0.75`; bucket basis label `'basis'` | source-verified |
+| Structure NAV | `applyStructureConstruction` updates `structure.resaleValueCents`/`fullResaleValueCents`; `structureNavBasisCents` + `structureWriteDownCents` price the structures bucket | source-verified |
+| Invariants | `assertStateInvariants` runs post-invoke (`dispatcher.ts:1660`) with money bounds and reference checks; a sold machine leaves no dangling `attachmentId` in `boundAttachmentIds` | source-verified |
 
 ## Findings
 
-No stage-specific open finding beyond SLB-USED-NAV (stage 2). Back to the [pack index](README.md).
+None at this stage. (The bucket's sale proceeds are small relative to the
+construct NAV uplift; see Stage 4 / 10.)

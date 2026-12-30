@@ -1,39 +1,35 @@
-# Stage 5 — Enabling tools and phase gates
+# 05 — Enabling tools and phase gates
 
-**Verdict: Fully functional.**
+**Stage verdict: partially functional** — the enabling tools and phase gates are exposed exactly once and the rejection names the next tool, but exposure is not conditioned on a metered balance.
 
-Both export sale tools are registered once, in the correct `markets` domain and `M/A/E` phase, and are admitted by `availableToolsForState` in those phases. When no metered balance exists the correct next tool (`settle_energy_contracts`) is named in the refusal and in the opportunity/status surfaces; the decision is phase-based, with a specific, non-destructive handler-level balance check.
+## Evidence matrix — exposure and gating
 
-## Evidence matrix
-
-| Claim | Exact source symbol | Evidence class | Status |
+| Gate | Symbol / file | Evidence | Class |
 |---|---|---|---|
-| Correct domain/phase | `diversificationToolEntries`: `sell_power_export` order 132.4, `settle_power_export` order 132.5, both `domain:'markets'`, `phase:'M/A/E'` | source-verified | Confirmed |
-| Exactly one entry per name | `TOOL_REGISTRY` name uniqueness assertion (`registry.ts#TOOL_BY_NAME` L907–917); no `TOOL_NAME_ALIASES` entry for either name | source-verified | Confirmed |
-| Provider visibility | `providerVisibleTools()` = admitted registry + aliases (`registry.ts` L968–970); `exportToolSchemas()` maps the same set (L1157+) | source-verified | Confirmed |
-| Phase/state availability | `availableToolsForState(state, phase)` → `toolsForPhase` filtered by admission, `available`, `prerequisite` (`registry.ts` L1037–1088) | source-verified | Confirmed |
-| Dispatcher phase gate | `invokeToolCore` refuses tools not in `availableToolsForSession` with `PHASE_NOT_ALLOWED` (`dispatcher.ts` L1297–1325) | source-verified | Confirmed |
-| No-balance next tool | `settlePowerExport` `NO_POWER_EXPORT` data `enablingTool:'settle_energy_contracts'` (power-system.ts L693–702); alias remaps to `NOTHING_TO_SETTLE` | source-verified | Confirmed |
-| Opportunity advertises next tool correctly | `visibleProfitOpportunities` switches `advertisedTool` to `settle_energy_contracts`' tool when no meter (`profit-opportunities.ts` L1050–1057) | source-verified | Confirmed |
-| Day-365 settlement reachable | `ENERGY_SETTLEMENT_DAYS = 365`; day 365 has M/A/E phases before rollover (`clock.ts#advancePhase` L122–124) | source-verified (arithmetic) | Confirmed |
+| `settle_energy_contracts` exposed once | `diversification.ts:289-330` | Registry entry `name: 'settle_energy_contracts'`, `domain: 'markets'`, `phase: 'M/A/E'` | source-verified |
+| `sell_power_export` exposed once | `diversification.ts:337-348` | Canonical entry, `phase: 'M/A/E'`; `TOOL_BY_NAME` throws on duplicates (`registry.ts:946-956`) | source-verified |
+| `settle_power_export` exposed once | `diversification.ts:349-360` | Registered alias, `phase: 'M/A/E'`, same handler with `aliasOf` marker | source-verified |
+| No placeholder/shadow registration | `registry.ts:878-956` | `TOOL_REGISTRY` dedupes by name; no `placeholder: true` on these entries; not in `ALIAS_TOOL_ENTRIES` | source-verified |
+| Phase window | `availableToolsForState`, `registry.ts:1092-1139`; `toolsForPhase`; `PHASES` | All three are `M/A/E`, so exposed morning/afternoon/evening and not at night/reflection | source-verified |
+| Availability predicate | none on these three entries (`available` undefined; `prerequisite` undefined) | Tool remains visible with no meter and no energy site — the gate is in the handler | source-verified — **F-PE-10** |
+| Enabling sequence | `NO_POWER_EXPORT` data `enablingTool: 'settle_energy_contracts'` (`power-system.ts:803-812`); `NO_ENERGY_SITES` data `enablingTool: 'convert_field_to_energy'` (`diversified-enterprises.ts:1076-1083`) | Agent is told the next tool at each step | source-verified |
+| Observation-side enabling tool | `get_power_status.enablingTool: 'settle_power_export'` (`operations.ts:1099`); `buildObservation` sales slice `enablingTool` (`observe-views.ts:2664-2669`) | `settle_power_export` when balance > 0, `get_power_status` when the grid is down, `settle_biogas_revenue` otherwise | source-verified |
+| Profit-opportunity advertisement | `profit-opportunities.ts:355-359, 641-646, 1063-1066` | Advertises `sell_power_export` when `exportMeterKwh > 0`, otherwise `settle_energy_contracts` | source-verified |
+| Recovery after an empty meter | `settle_energy_contracts` → `NO_ENERGY_SITES` → `convert_field_to_energy`; `convert_field_to_energy` → settle at day 365 | Actionable chain | source-verified |
+| Not due gate | `settleEnergyContracts:1085-1097` | `NOT_DUE` with `settlementDueDay: 365`, `currentDay` and `enablingTool: 'settle_energy_contracts'` (self-referential hint; minor) | source-verified |
 
-## End-to-end trace
+## Complete trace
 
-- **Public tool / action / schema.** See stage 4. Neither export tool declares a hand-written schema; the generated closed schema is finalized in `TOOL_REGISTRY` (`registry.ts` L844–905) and validated by `validateToolArgs` (`runner/tool-validation.ts` L252–327).
-- **Registration / availability predicate.** `availableToolsForState` has no `available`/`prerequisite` predicate on these tools, so they are present in every M/A/E phase. The dispatcher additionally checks the session's phase-admitted set before validation (`dispatcher.ts` L1297–1301). During night/reflection they are unavailable and a call is refused `PHASE_NOT_ALLOWED`.
-- **Handler.** `settlePowerExportTool` applies the lien gate first, then `settlePowerExport`, which checks grid → duplicate → positive quote in that order (power-system.ts L654–702). The balance check is therefore consequential: no meter means no cash and an explicit next tool.
-- **Engine mutation.** Only on success (stage 4). The enabling-tool checks are pure.
-- **Scheduler / Night caller.** None — the enabling tools are manual actions; the day-365 gate is enforced in `settleEnergyContracts` (stage 2).
-- **Persisted state / invariants.** `exportMeterKwh` must be non-negative finite; a missing/zero meter is a valid state, not corruption.
-- **Observation / alert.** `get_power_status.enablingTool = 'settle_power_export'` (static) and `slices.energyExport.enablingTool` (static); the **state-dependent** next tool is published by `visibleProfitOpportunities` (stage 7 nuance) and the handler refusals.
-- **Ledger / NAV settlement.** No posting at the gate itself; refusal returns the unchanged state.
-- **Evidence class:** source-verified.
+- **Exposed**: three registry entries, `domain: 'markets'`, no duplicates; schemas are generated closed schemas (`additionalProperties: false`) with `action` plus the relevant extra args.
+- **Reachable**: `availableToolsForState` filters by `isAgentAdmitted` (no `agentSafe: false` here), by phase (`M/A/E`) and by `available`/`prerequisite` (both absent), so the tools are always available in the open phases.
+- **Executed**: `invokeTool` → `validateToolArgs` → handler; rejection codes are registered in `tool-codes.ts` (`NO_POWER_EXPORT`, `ALREADY_SETTLED`, `GRID_DOWN`, `SALE_REQUIRES_LIEN_RELEASE`, `NOTHING_TO_SETTLE`, `PRECONDITION_FAILED`) so the dispatcher does not classify them as harness faults.
+- **Effective**: reachability doesn't confer authority — the handler always reads state.
+- **Observable**: rejection data carries `enablingTool` and the current quote; success data carries the settled quantities.
+- **Settled/durable**: no state is changed on rejection.
+- **Repeatable**: the sequence can be repeated once a new meter credit exists.
 
-## Reality walk
+## Findings
 
-- **Reachable with a meter:** agent settles `settle_energy_contracts` at day 365 M/A/E, observes the balance via `get_power_status`/observation, calls `sell_power_export` (or `settle_power_export`) in M/A/E, and cash posts.
-- **Without a meter:** sale tools are still callable but return `NO_POWER_EXPORT` / `NOTHING_TO_SETTLE` naming `settle_energy_contracts`; no hidden prerequisite stops the agent.
-- **Wrong phase (night/reflection):** `PHASE_NOT_ALLOWED`, specific and non-destructive; the agent retries in the next interactive phase.
-- **Note (non-finding):** `get_power_status` and `slices.energyExport` always advertise `settle_power_export` even when no meter exists; the context-correct next tool is supplied by the refusal data and the profit-opportunity surface. Recorded in `verification.md` as an accepted nuance consistent with the prompt's F-PE-02 resolution, not re-reported as an open defect.
+- **F-PE-10 (Low)**: `sell_power_export`/`settle_power_export` are always listed in `M/A/E` even on a farm with no energy site or no meter; a balance-gated `available` predicate would reduce dead-end calls (the handler already gives a specific code).
+- **F-PE-11 (Low)**: `settle_energy_contracts` `NOT_DUE` names itself as the enabling tool instead of the action that becomes possible on day 365 (or `end_phase`/`advance_one_day`).
 
-Back to the [pack index](README.md).

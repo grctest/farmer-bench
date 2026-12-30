@@ -1,75 +1,100 @@
-# Stage 5 - Market wiring: does `createMarketSystem` carry the event-adjusted close onto the live sale path?
+# 05 — Market wiring
 
-Design references: `lat.md/events-markets.md#Markets and prices`, `#Events`
-and `lat.md/marketing-channels.md#Markets and settlement` (via
-`lat.md/flowers.md`).
+**Question:** does `createMarketSystem` carry the event-adjusted close onto the
+live sale path?
 
-## The live chain
-
-1. `src/farmbench/engine/systems.ts#createStandardSystems` pushes
-   `createMarketSystem(options.grainHandling)` (line 196) into every standard
-   run; `src/farmbench/engine/facade.ts#endPhase` and
-   `src/farmbench/runner/dispatcher.ts#createSession` both assemble through it.
-2. `src/farmbench/engine/market-system.ts#createMarketSystem` writes
-   `state.market.pricesCents` (spiked) and `spikeMultiplier`.
-3. `src/farmbench/engine/markets.ts#marketPrice` reads
-   `state.pricesCents[marketCrop(crop)]`.
-4. Sale handlers read that quote:
-   - `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`
-     (`rawQuote = marketPrice(...)`, line 453),
-   - `src/farmbench/tools/registry/market-channels.ts` (`sell_direct`, line 1153),
-   - `src/farmbench/tools/registry/logistics.ts` (`settle_elevator`, base price
-     at settlement),
-   - `src/farmbench/engine/markets.ts#spotQuoteForLot` (line 864) for the
-     observation and quote tools.
-5. `src/farmbench/engine/markets.ts#sellSpotLot` posts cash through
-   `postLedgerEntry`.
-
-Dispatcher probe on seed 1, evening of day 2, spike armed over the close:
-`get_market_prices` read `corn 610` and `sell_spot` for 100 bu settled at
-`revenueCents 61000`; the same call on an unarmed run settled at `46200`.
-The wiring is real, not notice-only.
+**Result:** yes — the quote wiring is complete and observable — but the
+realized payable is capped by the lot's booked value, so the spike's economic
+edge is largely suppressed for ordinary harvested lots.
 
 ## What works
 
-- One price authority: the same `state.market.pricesCents` feeds observation,
-  spot, direct, elevator and futures marks. There is no second sale quote.
-- The overlay is applied on every phase from the persisted base price, so a
-  sale in the morning/afternoon/evening after a spiked close reads it.
-- `get_market_offers` and `get_market_prices` show the bumped spot to the agent
-  before the sale.
+- **Event → market state.** `createMarketSystem`
+  (`src/farmbench/engine/market-system.ts:453`) filters active `price_spike`
+  events and writes `pricesCents`, `basePricesCents`, `spikeMultiplier`,
+  `lastClose` and `closeHistory` into `state.market`.
+- **Market state → quote.** `spotQuoteForLot`
+  (`src/farmbench/engine/markets.ts:860`) calls `marketPrice(market, crop)`
+  (`markets.ts:659`) which reads `state.market.pricesCents`. The quote also
+  carries `marketPriceCentsPerUnit`, `gradeAdjustedMarketPriceCents` and
+  `enablingTool: "sell_spot"`.
+- **Quote → sale.** `sell_spot` (`markets-tool-sell-spot.ts:123`) reads
+  `marketPrice(state.market, marketCropId)` for the sale price and calls
+  `sellSpotLot` (`markets.ts:951`), which re-derives the authoritative quote
+  through `spotQuoteForLot`. `runtime-probed`: during the spike,
+  `get_spot_quote` returned `marketPriceCentsPerUnit: 605`, and the
+  book-1000 lot's `sell_spot` receipt shows
+  `priceCentsPerUnit: 605`, `effectivePriceCentsPerUnit: 605`,
+  `grossRevenueCents: 60500` for 100 bu
+  (`probes/probe-price-spike-loop.seed1.out`).
+- **The elevator outlet is not book-capped.** `settle_elevator`
+  (`src/farmbench/tools/registry/logistics.ts:1486`) computes
+  `rawMarketQuoteCents = marketPrice(market, marketCrop)` and
+  `destinationRealizedPriceCents(rawMarketQuoteCents, ...)` (logistics.ts:1673-1684),
+  so an elevator ticket prices off the bumped close plus buyer basis/premium
+  without the lot-book cap. That path requires a scheduled haul/delivery and
+  grade/moisture gates, but it is the outlet that can realize the full spike.
+- **Lifecycle notices.** `priceSpikeLifecycleNotices`
+  (`market-system.ts:408`) publishes a stable `PRICE_SPIKE_START` and
+  `PRICE_SPIKE_END` keyed by the event id; `runtime-probed` shows
+  `PRICE_SPIKE_START` in the observation notices.
+- **Readout.** `marketEventReadout` (`market-system.ts:361`) is wired into
+  `get_input_market` and reported `active: true` with start/end day.
 
 ## What is broken or missing for an AI agent
 
-1. **`createMarketSystem` drops its options on the live path.**
-   `src/farmbench/engine/systems.ts#createStandardSystems` calls
-   `createMarketSystem(options.grainHandling)` with no
-   `MarketSystemOptions`, so `supplyShocks`, `products` and
-   `supplyShockFrequencyMultiplier` are undefined inside the tick. Supply
-   shocks are advanced by a separate system when configured, but the in-market
-   advance branch (`advanceSupplyShocks`) is dead in the standard assembly.
-   This is adjacent to the spike lens but shows the same wiring pattern: an
-   option-bearing constructor called without its options.
-2. **Only `price_spike` is wired; the opposite event is cosmetic.**
-   `market_crash` is rolled by `createEventSystem` from
-   `src/farmbench/catalog/data/events/events.json` and has a magnitude band in
-   `events-breadth.ts#EVENT_MAGNITUDES`, but no module applies a negative
-   market effect - `createMarketSystem` filters `eventId === 'price_spike'`
-   only. An agent cannot tell from the tools that a crash did nothing.
-3. **The spike applies to every crop at once.** `createMarketSystem` maps the
-   single multiplier over all `basePrices` entries. There is no crop scoping
-   in the event, so a "price spike" is a uniform market-wide lift; the event's
-   `affectedSystems: ['markets']` carries no product list. That is defensible
-   but means the agent cannot reason about which of its lots is favoured.
+1. **Book-value cap suppresses the price spike on the `sell_spot` path.**
+   `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:645`)
+   computes, for a normal lot with a stored value:
+   `payable = Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)`
+   (`market-sale-paths.ts:878-883`).
+   Harvested lots are booked at
+   `crop.base_price.amount_cents * settledValueFactor - dockage`
+   (`src/farmbench/engine/crop-completion-harvest.ts:1550-1554`; corn catalog
+   `base_price.amount_cents = 460`). With the spike, the market quote is 605,
+   but a real corn lot booked at 460 settles at **460**:
+   `probes/probe-book-cap.out` returns
+   `priceCentsPerUnit: 460, gradeAdjustedMarketPriceCents: 605, source: "lot-value"`.
+   The same cap appears in the dispatcher probe for a book-500 lot:
+   `get_spot_quote` returns `priceCentsPerUnit: 500` against a market price of
+   605, and the receipt shows `effectivePriceCentsPerUnit: 500` with
+   `grossRevenueCents: 50000` for 100 bu
+   (`probes/probe-price-spike-loop.seed1.out`).
+   In practice the pre-spike market close was 458 and the book was ~460, so the
+   bump moves the payable from 458 to 460 (+2c/bu, +0.4%) instead of 605
+   (+32%). The market signal is real; the settlement edge is mostly capped away.
+2. **The multiplier is all-market.** Every `basePrices` entry is multiplied
+   (`market-system.ts:519-530`), not just the grain the doc's example implies.
+3. **No explicit "event-adjusted" flag on the quote.** `get_spot_quote` reports
+   `marketPriceCentsPerUnit` and `priceCentsPerUnit` but no `bookCapped` or
+   `eventAdjusted` flag, so the agent cannot see that the engine quote was
+   capped below the market without comparing fields.
+4. **Observation does not surface the market event.** The market block in
+   `buildObservation` has `spikeMultiplier` but no active-event record or
+   enabling tool (see [01-orientation.md](01-orientation.md)).
 
-## How to fix
+## Fix
 
-- Pass the market options through: `createMarketSystem(options.grainHandling,
-  {supplyShocks: options.supplyShocks, products: options.products,
-  supplyShockFrequencyMultiplier: ...})` from
-  `createStandardSystems` (or delete the unused branch and rely on the separate
-  system, documenting that).
-- Wire `market_crash` (and any other market-affecting event) through the same
-  overlay, or stop rolling it as a market event.
-- If uniform is intended, say so in `marketEventReadout` (e.g.
-  `scope: 'all-crops'`); otherwise add a crop/product list to the event.
+- If the price spike is meant to lift realized proceeds, let the active market
+  event raise the booked-value cap for commodity lots: pass the event
+  multiplier into `settledLotPriceCents` (e.g. `eventPriceMultiplier`) and use
+  `min(book × eventMultiplier, gradeAdjustedMarketPriceCents)` or, for grain
+  lots, use `gradeAdjustedMarketPriceCents` directly as the settlement
+  authority while keeping the book only as cost basis.
+- Stem the multiplier to the affected crop classes (e.g. grain/commodity) if
+  the intent is a grain price spike.
+- Add `bookCapped` and `eventAdjusted` fields to `SpotLotQuote`
+  (`markets.ts#spotQuoteForLot`) and the `sell_spot` receipt.
+- Add the active market-event readout to the observation market block.
+
+## Evidence
+
+- `doc-verified`: `lat.md/events-markets.md#Markets and prices`,
+  `lat.md/marketing-channels.md`.
+- `source-verified`: `market-system.ts#createMarketSystem`,
+  `markets.ts#spotQuoteForLot`, `markets.ts#marketPrice`,
+  `markets.ts#sellSpotLot`, `market-sale-paths.ts#settledLotPriceCents`,
+  `crop-completion-harvest.ts` (lot booking),
+  `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`.
+- `runtime-probed`: `probes/probe-price-spike-loop.seed1.out`,
+  `probes/probe-book-cap.out`.

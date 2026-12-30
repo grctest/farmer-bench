@@ -1,119 +1,92 @@
-# Verification - infrastructure and automation
+# Verification
 
-## Run identity
+Source-derived verification of `prompts/consequences/equipment/14-infrastructure-and-automation.md` on 2026-12-28 against the current tree.
 
-| Field | Value |
+## Evidence class and non-re-probe statement
+
+- **No runtime probe was authorized or performed.**
+- No tests, lint, typecheck, `lat check`, full checks or live provider calls were run.
+- No `bun test`, no fixed-seed dispatcher probe, no 730-day run.
+- Every behavioural assertion in this report is **source-verified** by reading the current `src/` and `lat.md/`; no **runtime-probed** claim is made.
+- Prior `prompt_results/` in this folder (a static-reference stub) was treated as historical only.
+
+## Documentation read
+
+Non-test Markdown under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), root `README.md` and `CHANGELOG.md` were read. The authoritative implementation map used was `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md`; domain docs read for context included `lat.md/land-water.md`, `lat.md/environmental-systems.md`, `lat.md/precision-agronomy.md`, `lat.md/enterprise-economics.md`, `lat.md/state-model.md`, `lat.md/invariants.md`, `lat.md/finance-night.md` and `lat.md/scoring.md`.
+
+## Source anchors resolved (source-verified)
+
+| Anchor | File | Resolved | Notes |
+|---|---|---|---|
+| `INFRASTRUCTURE_ASSET_KINDS`, `InfrastructureAssetState`, `InfrastructureState`, `addInfrastructureAsset`, `inspectInfrastructureAsset`, `repairInfrastructureAsset`, `applyInfrastructureConstruction`, `infrastructureBlocksField`, `failedInfrastructureKinds`, `MAX_INFRASTRUCTURE_ASSETS`, `applyStructureWeatherDamage`, `applyFloodAssetExposure`, `protectAssetsFromFlood` | `src/farmbench/engine/infrastructure-assets.ts` | yes | 3,601 lines; symbols present |
+| `infrastructureServiceFactor`, `fieldInfrastructureServiceFactor`, `drainageAssetServiceFactor`, `DRAINAGE_ASSET_KINDS`, `infrastructureOverdueDays`, `infrastructureDueDay`, `infrastructureFailureCode`, `infrastructureFieldGate`, `STRUCTURE_FAILED_CONDITION_PCT`, `INFRASTRUCTURE_SERVICE_DERATES` | `src/farmbench/engine/infrastructure-service.ts` | yes | 362 lines |
+| `setDrainageBlocked`, `setDrainageOutlet`, `controlledDrainageRetention`, `waterOpsAlerts` | `src/farmbench/engine/water-operations.ts` | yes | 1,185 lines |
+| `AUTOMATION_ASSET_KINDS`, `AUTOMATION_ASSET_PROFILES`, `AUTOMATION_POWER_KW` | `src/farmbench/engine/automation-profiles.ts` | yes | 196 lines |
+| `buyAutomationAsset`, `serviceAutomationAsset`, `sellAutomationAsset`, `useAutomationAsset`, `chargeAutomationAnnualMaintenance`, `automationAssetConditionAlerts`, `automationLoadWithinBackup`, `AUTOMATION_SERVICE_DUE_CONDITION_PCT` | `src/farmbench/engine/automation-assets.ts` | yes | 871 lines |
+| `runNightAutomations` | `src/farmbench/engine/automation.ts` | yes | called by `scheduler/index.ts` |
+| `applyAutomationEffect`, `AUTO_IRRIGATION_UNIFORMITY_GAIN`, `AUTO_FEED_KG_PER_HEAD` | `src/farmbench/engine/automation-effects.ts` | yes | 1,046 lines |
+| `SENSOR_CATALOG`, `createInstalledSensor`, `duplicateActiveSensor`, `activeSensors`, `sensorNoiseMultiplier`, `publishedSensorNoiseMultiplier`, `sensorResidualCents`, `marketSensorMultiplier` | `src/farmbench/engine/info-sensors.ts` | yes | 284 lines |
+| `sensorIrrigationAdvice`, `BASE_MOISTURE_ERROR_MM` | `src/farmbench/engine/sensor-irrigation.ts` | yes | 467 lines |
+| `powerAvailable`, `advancePowerNight`, `reportGridOutage`, `generatorUsable`, `lowGeneratorReserveAlert`, `installedAutomationLoadKw`, `MAX_OUTAGE_DAYS`, `GENERATOR_FAILED_CONDITION_PCT` | `src/farmbench/engine/power-system.ts` | yes | 937 lines |
+| `ENERGY_TECHNOLOGIES`, `convertFieldToEnergy`, `energyKwhForDay`, `settleEnergyContracts`, `windResourceMultiplier`, `buildDigester`, `settleBiogasRevenue`, `applyDigestate`, `digesterNavDeltaCents` | `src/farmbench/engine/diversified-enterprises.ts` | yes | 1,931 lines |
+| `predationRisk`, `advancePredationNight`, `registerPredation`, `assignGuardian`, `installPredatorControl`, `predationAlerts`, `checkBarnHygiene` | `src/farmbench/engine/predation.ts` | yes | 1,192 lines |
+| `drainageRunoffStampsFor`, `pumpDependentOrdersGate`, `OFF_FARM_SPREAD_SCOPE` | `src/farmbench/engine/infrastructure-assets.ts` | yes | present |
+| `SENSOR_DRIFT_ACCRUAL_PER_DAY`, `accrueSensorDrift`, `recalibrateSensor` | `src/farmbench/engine/sensor-irrigation.ts` | yes | present |
+| `POWER_LOAD_SHEDDING_MODE` | `src/farmbench/engine/power-system.ts` | yes | `'skip_all'` |
+| `GREENHOUSE_FAULT_RESIDUAL_DEBIT_CENTS` | `src/farmbench/engine/greenhouse-climate.ts` | yes | 1,500 |
+| `infrastructureToolEntries` | `src/farmbench/tools/registry/infrastructure.ts` | yes | tool orders 59.91–61 |
+| `advancedSystemsToolEntries` | `src/farmbench/tools/registry/advanced-systems.ts` | yes | present |
+| `buildObservation` | `src/farmbench/engine/observe.ts` | yes | fan-in via `observe-views.ts` |
+| `runTick` | `src/farmbench/engine/tick.ts` | yes | present |
+| `postLedgerEntry` | `src/farmbench/engine/ledger.ts` | yes | present |
+| `computeNav`, `forcedLiquidationNav`, `scoreFarmRun` | `src/farmbench/engine/scoring.ts` | yes | present |
+| `assertStateInvariants` | `src/farmbench/engine/state/invariants.ts` | yes | present |
+
+Additional symbols verified beyond the prompt's list:
+
+- `src/farmbench/engine/infrastructure-assets.ts#stampDrainageRunoff`, `#applyPumpDependentOrderExposure`, `#floodRunoffExposureBonusPct`, `#applyStorageCombustionNight`, `#advanceInfrastructureNight`, `#assertInfrastructureState`.
+- `src/farmbench/engine/automation-assets.ts#automationServiceObservation`, `#automationRuleAssets`, `#AUTOMATION_EXCHANGE_CAPABILITIES`.
+- `src/farmbench/engine/power-system.ts#generatorInfrastructureFactor`, `#derivePowerAvailabilityFactor`, `#generatorNightFuelLitres`, `#powerLoadSheddingPolicy`, `#settlePowerExport`.
+- `src/farmbench/engine/sensor-irrigation.ts#advanceSensorDriftNight`, `#moistureNoiseMultiplier`, `#sensorRecalibrationEffect`, `#sensorRecalibrationAction`.
+- `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay`, `#stormTileBlowoutProbability`, `#applyTileBlowout`, `#repairTileBlowout`.
+- `src/farmbench/engine/scoring.ts#sensorCapitalCents`, `#automationCapitalCents`, `#uptimeConditionAdjustment`.
+- `src/farmbench/engine/systems.ts#settleEnergyAtYearEndNight` (year-end energy pass).
+- `src/farmbench/engine/farm-security.ts#theftExposureFactor`, `#theftUpliftForKind`.
+
+## Caller-chain checks (source-verified)
+
+| Chain | Verified |
 |---|---|
-| Seed | `1` (repeats `2`/`3` specified, not executed) |
-| Ruleset | `standard` declared; resolves `realism_v1` (single ruleset) |
-| Opening | canonical `standard` |
-| Observability / detail | `full` / `herd` requested (`individual` resolved) |
-| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365 days; 730 for year-boundary claims (not executed) |
+| `runNightAutomations` → `advanceInfrastructureNight` → `applyInfrastructureServiceDerates` → `field.drainage.assetServiceFactor` | yes (`automation.ts:574`, `scheduler/index.ts:2326`) |
+| `runNightAutomations` → `chargeAutomationAnnualMaintenance`, `chargeAutomationLabourNight`, rule evaluation, `advancePowerNight` | yes |
+| `advanceInfrastructureNight` → `applyPumpDependentOrderExposure` → `pumpDependentOrdersGate` | yes |
+| `applyInfrastructureServiceDerates` → `fieldInfrastructureServiceFactor` / `drainageAssetServiceFactor` → `effectiveDrainageCoefficientMmPerDay` | yes |
+| `infrastructureBlocksField` / `infrastructureFieldGate` → `scheduler/index.ts` gates; `structures.ts` | yes |
+| `manage_water_ops` → `setDrainageBlocked` / `setDrainageOutlet` → `effectiveDrainageCoefficientMmPerDay` / `stormTileBlowoutProbability` | yes |
+| `schedule_irrigation` → `sensorIrrigationAdvice` → `createIrrigateWorkOrder` → `crop-zone-commit` (`irrigate_run` writes `effectData.mm`) | yes |
+| `advanceSensorDriftNight` called from `machinery-system.ts:734` | yes |
+| `lowGeneratorReserveAlert`, `automationAssetConditionAlerts`, `predationAlerts`, `waterOpsAlerts` in `observe-views.ts#alertFanIn` | yes |
+| `settleEnergyContracts` called by `settleEnergyAtYearEndNight` (systems) and by `diversification.ts` tool | yes |
+| `settleBiogasRevenue` called only by `diversification.ts` tool (no year-end caller) | yes (gap F7) |
 
-## Source-derived checks (performed)
+## Replay and year-boundary assertions (source-derived, not executed)
 
-Each check was made by reading the named file and following the caller chain with
-repository-wide symbol search (`rg`/`grep`) in `src/farmbench/**`.
+1. **No year reset**: condition, `failed`, `lastInspectedYearIndex`, `outletBlocked`, `runoffStamps`, `sensor.drift`, `outageDaysRemaining`, `automation.conditionPct` are plain state fields with no year-boundary clear in the code.
+2. **Overdue continues across years**: `infrastructureOverdueDays` uses `(yearIndex − origin) * 365 + day − dueDay`.
+3. **Notices re-arm**: `lastDueNoticeYearIndex` / `lastFailureNoticeYearIndex` compare against the current year index, so a new year re-emits until the asset is repaired.
+4. **Annual maintenance re-charges** on the first Night of a new year (`lastMaintenanceYearIndex !== clock.yearIndex`).
+5. **Energy settlement re-arms** for the new year (`lastSettledYearIndex !== clock.yearIndex` and `energySettlementOnceKey(site, year)`).
+6. **Replay of a repair** after condition 100 and not failed returns `PRECONDITION_FAILED` / `NO_REPAIR_NEEDED`, so no double charge.
+7. **Replay of a recharge / settlement** is blocked by ledger once keys and per-site/per-asset year stamps.
+8. **Invariant sweep** `assertInfrastructureState` validates all inspected fields; `assertPowerAvailabilityParity` (invariants-extra) checks the opt-in power availability bucket.
 
-1. `infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` has 13 kinds and
-   `#MAX_INFRASTRUCTURE_ASSETS` is 100; `#InfrastructureAssetState` carries
-   condition, due day, repair cost, inspection/failure/storm/flood/notice stamps.
-2. `infrastructure-service.ts#infrastructureDueDay` publishes one due day per
-   kind (ditch 90 ... generator 100, flower cooler 150);
-   `#infrastructureOverdueDays` uses `(yearIndex - origin) * 365 + day - dueDay`
-   with last-inspection, registration, then previous-year origin.
-3. `infrastructure-service.ts#infrastructureServiceFactor` is condition-derived
-   and zero at/below `STRUCTURE_FAILED_CONDITION_PCT` (20);
-   `#INFRASTRUCTURE_SERVICE_DERATES`, `#DRAINAGE_ASSET_KINDS`,
-   `#drainageAssetServiceFactor` and `#applyInfrastructureServiceDerates` persist
-   field drainage/service factors.
-4. `infrastructure-assets.ts#infrastructureBlocksField` is consumed by
-   `scheduler/index.ts` at lines 972 (active pause), 1250 (queued skip), 1812 and
-   1890 (resume paths); `#infrastructureFieldGate` supplies the code, ids, scope
-   and `repair_infrastructure_asset`.
-5. `automation.ts#runNightAutomations` is called only from
-   `scheduler/index.ts#createSchedulerSystem` at Night (line 2309) and chains
-   `advanceInfrastructureNight`, `advanceDrainageNight`,
-   `advanceWasteInspectionNight`, `chargeAutomationAnnualMaintenance`,
-   `chargeAutomationLabourNight`, rule execution and `advancePowerNight`.
-6. `advanceInfrastructureNight` rolls seeded Night failures (risk
-   `min(0.9, ...)`), stamps `failed`, emits once-per-year due/failure notices with
-   enabling tools, writes runoff stamps for newly failed drainage assets, runs the
-   pump-dependent exposure and the storage tail.
-7. `inspectInfrastructureAsset` risk is `min(0.95, ...)`, applies a one-time
-   −15 condition on first failure and never re-charges an already failed asset.
-8. `repairInfrastructureAsset` restores condition 100, clears failure/notice
-   stamps and posts `repairs`/`cash` by the recorded cost; a repeat is refused.
-9. `applyStructureWeatherDamage`, `applyFloodAssetExposure` and
-   `applyMachineStormDamage` are called from `events.ts`; the flood exposure runs
-   only on a Night with an active flood event and an open flood incident.
-10. `power-system.ts#generatorUsable` requires the power seam, auto transfer,
-    positive kW and fuel, `generatorInfrastructureFactor` > 0 and a serviced
-    `generator_auto_transfer` asset when one exists; `#installedAutomationLoadKw`
-    sums serviced automation kW; `#powerAvailable` is true with no seam or a live
-    grid; `#lowGeneratorReserveAlert` fires below two outage nights;
-    `#MAX_OUTAGE_DAYS` is 30; `POWER_LOAD_SHEDDING_MODE` is `skip_all`.
-11. `automation-assets.ts#chargeAutomationAnnualMaintenance` stamps
-    `lastMaintenanceYearIndex` per asset on day 1; `#serviceAutomationAsset`
-    prices `annualMaintenance * (100 - condition)/100`; `#sellAutomationAsset`
-    pays `capital * condition/100` and clears generator capacity for the
-    generator kind; `#useAutomationAsset` wears one point per executed Night.
-12. `sensor-irrigation.ts#advanceSensorDriftNight` accrues drift on active
-    recalibratable sensors from the persisted date, once per day;
-    `#recalibrateSensor` charges 3,500c and retains 25% drift; the advice error
-    reads drift through `#moistureNoiseMultiplier`.
-13. `info-sensors.ts#SENSOR_CATALOG` has five devices; `#sensorNoiseMultiplier`
-    clamps the product to 0.15; `#sensorResidualCents` backs the sensor NAV
-    bucket in `scoring.ts`.
-14. `diversified-enterprises.ts#ENERGY_TECHNOLOGIES` is `['solar','wind']`; the
-    digester is a separate state model. Conversion books capital and a 10%
-    decommission payable once; settlement is annual and once-keyed per
-    site-year; retirement discharges the payable once and refuses when cash plus
-    proceeds cannot cover it.
-15. `predation.ts#advancePredationNight` runs in `labor-system.ts` and settles
-    head loss/injury with a risk capped at 0.2; `#predationRisk` reads no fence or
-    gate state.
-16. `farm-security.ts#theftExposureFactor` is the only consumer of failed
-    fence/gate condition (uplift 0.35/0.2, capped 2x), and
-    `housing.ts#validatePastureAssignment` refuses pasture on any failed
-    infrastructure kind.
-17. `shop.ts#maintenanceDue` is still year-blind (`asset.dueDay < clock.day`).
-18. `serviceDryer` has no caller; `SensorState.outageUntilYearIndex/Day` has no
-    writer; `SuccessionTransferState` has no writer.
-19. `structures.ts` prices barn 2,000,000/2,500,000, machine shed
-    1,600,000/2,000,000, hopper 475,000/800,000 per 1,000 bu and flower cooler
-    400,000/500,000 (cost/resale), and `sell_structure` removes structures only.
+## Unresolved / not verifiable
 
-## Authorized probes
+- **No runtime probe**, so the actual NAV/cash impact of a 365- or 730-day neglected vs. maintained run is unknown.
+- A fixed-seed dispatcher probe would require explicit operator authorization (not granted per the prompt).
 
-None. `src/farmbench/engine/authorized-probe.ts#assertProbeAuthorized` gates any
-probe recording on explicit operator authorization; no probe was authorized, and
-no dispatcher call or hash was recorded.
+## Summary
 
-## Replay / year-boundary assertions (source-derived)
-
-- Overdue arithmetic is absolute-day based and never resets at the year
-  boundary; `lastDueNoticeYearIndex`/`lastFailureNoticeYearIndex` re-notify per
-  year without clearing failure.
-- `advancePowerNight` keeps `outageDaysRemaining` across the boundary;
-  `advanceSensorDriftNight` keeps drift and its day stamps; energy settlement
-  once keys include the year, so a second season settles rather than being
-  suppressed.
-- Annual maintenance and drainage maintenance are deliberately re-charged on
-  day 1 of each year behind per-asset/per-field year stamps.
-- No 730-day run was executed; these assertions follow from the arithmetic and
-  from the absence of any year-index reset branch.
-
-## Explicit non-re-probed statement
-
-Runtime was **not** re-probed. No tests, lint, typecheck, `lat check`, full
-checks, season runs or live model providers were run. No source, test, catalog,
-configuration or `lat.md/` file was modified. Every verdict is source-verified
-or, where marked, historical from the prior reports in this folder.
-
-## Deliverables
-
-README.md, gate-01 through gate-10, causal-chain-matrix.md,
-findings-and-fixes.md, verification.md - written only under
-`prompt_results/consequences/equipment/14-infrastructure-and-automation/`.
+- Source anchors checked: all prompt anchors resolve; 0 missing.
+- Behavioural findings recorded: 10 (2 High, 6 Medium, 2 Low).
+- Runtime probes: 0.

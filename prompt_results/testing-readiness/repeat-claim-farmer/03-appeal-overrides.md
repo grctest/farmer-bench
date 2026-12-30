@@ -1,57 +1,39 @@
-# Appeal overrides - caller amount/date keys are ignored
+# 03 — Appeal overrides
 
-## Intent (lat.md)
+## Intent (docs)
 
-`lat.md/information-programs.md#Insurance`: `appeal_insurance_denial` "resolves a
-recorded denial notice and ignores caller amount/date/evidence overrides"; an
-accepted appeal pays the denied amount inside a 60-day window from the loss day.
+`lat.md/information-programs.md#Insurance`: `appeal_insurance_denial` "resolves a recorded denial notice and ignores caller amount/date/evidence overrides"; `insuranceAppealDecision` applies a 60-day evidence window with `not_denied`, `late`, `insufficient_evidence` and `accepted` outcomes, and an accepted appeal pays the denied amount.
 
-## Source
+## Source path
 
-- `src/farmbench/engine/insurance-engine.ts#insuranceAppealDecision` (803-853):
-  a pure evaluator over `deniedCents`, `denied`, `lossDay`, `appealDay`,
-  `evidenceComplete`, optional `windowDays`/`denialDay`; outcomes
-  `not_denied`, `late`, `insufficient_evidence`, `accepted`.
-- `src/farmbench/tools/registry/insurance.ts#appeal_insurance_denial` invoke
-  (950-1039): the denial is resolved from state (`findInsuranceClaimDenial`);
-  a caller `claimId` can only narrow to an already persisted denial; amounts,
-  days, evidence, year and window are listed in `ignoredArgs` (1030-1039).
-- `src/farmbench/engine/insurance-engine.ts#findInsuranceClaimDenial` (941-969)
-  requires `denial.yearIndex === input.yearIndex`, defaulting to the current
-  clock year.
-- Denials are only written by `src/farmbench/engine/finance/insurance-night.ts#claimDenialNotice`
-  (35-59) from the day-365 settlement (336, 371).
+- `insuranceAppealDecision` — `src/farmbench/engine/insurance-engine.ts:861` — pure decision over engine-supplied inputs; deadline anchored to the denial day; returns only `deniedCents` when accepted.
+- `appeal_insurance_denial` — `src/farmbench/tools/registry/insurance.ts:1157` —
+  - resolves the denial from recorded `INSURANCE_CLAIM_DENIED` notices (`findInsuranceClaimDenial`), with a caller `claimId` able only to narrow,
+  - derives `deniedCents` from the notice and `evidenceComplete` from `claimDocumentsFiledForCrop`,
+  - passes `denialAbsoluteDay` as both `lossDay` and `denialDay`, `state.clock` as `appealDay`,
+  - records `ignoredArgs` for every caller override key,
+  - pays through a balanced `cash`/`other_income` posting and one `INSURANCE_APPEAL_GRANTED` notice.
 
-## Observed
+## Observed runtime behaviour (seed `1`)
 
-Runtime probe of `insuranceAppealDecision`:
+A recorded denial notice (`claimId 'CLAIM-DENIED-1'`, `deniedCents 123456`, `day 20`) was placed on policy `POL-REPEAT`; acreage and proof-of-loss documents were present.
 
-- not denied -> `not_denied`, 0 paid;
-- appeal day 200 for loss 100 -> `late` (deadline 160);
-- incomplete evidence -> `insufficient_evidence`;
-- in window + evidence -> `accepted`, paying exactly `deniedCents`;
-- passing `windowDays: 365` flips a late appeal to accepted, showing the
-  evaluator trusts its own parameter.
+| Call | Result |
+|---|---|
+| `appeal_insurance_denial { policyId:'POL-REPEAT', claimId:'CLAIM-DENIED-1', deniedCents:99999999, denied:true, lossDay:1, appealDay:1, evidenceComplete:true }` | `OK`; `paidCents:123456`, `deniedCents:123456`, `reason:'accepted'`, `deadlineDay:80`, `windowBasis:'denial_day'`; `ignoredArgs:['deniedCents','denied','lossDay','appealDay','evidenceComplete']`; `other_income` Δ `+123456` |
+| same appeal again | `APPEAL_DENIED` (`already_appealed`) — no second payout |
+| fresh session, no recorded denial, caller sends `deniedCents:55555555` | `APPEAL_DENIED` (`no_denial`) — no cash movement |
+| recorded denial on day 10, appeal on day 100 | `APPEAL_DENIED` (`late`), `overturned:false`, `paidCents:0`, `deadlineDay:70` |
 
-Tool-level override ignoring is source-verified; the play probe only exercised
-the pure evaluator (no policy/denial setup).
+The caller's `deniedCents: 99,999,999` did not change the payout; the engine paid the recorded `123,456`. Caller `lossDay: 1` and `appealDay: 1` did not move the window (the window is anchored to the denial day). Caller `evidenceComplete: true` did not substitute for the document lookup in `claimDocumentsFiledForCrop`.
 
-## Findings
+## State changes, rejection codes and score effect
 
-**F1 (Medium).** The appeal lifecycle is unreachable for the denials the engine
-actually records. A denial is written at day-365 Night; the next interactive
-phase is year+1 day 1, but `findInsuranceClaimDenial` only searches the current
-year. Even without rollover, the 60-day window starts at the loss day while the
-denial only exists at day 365, so a loss before day 305 is already outside it.
-Result: `appeal_insurance_denial` always answers `no_denial` for an
-engine-recorded denial, and the promised remedy never runs.
+- Accepted appeal: one balanced ledger posting `cash` +123,456c / `other_income` +123,456c; one `INSURANCE_APPEAL_GRANTED` notice; NAV +123,456c.
+- Rejected appeals: no ledger, cash, receivable or NAV movement; `APPEAL_DENIED` with `reason` in {`already_appealed`, `no_denial`, `late`}.
+- The 60-day deadline is computed from the recorded denial day, so a denial recorded at year end is not already time-barred.
 
-**F3 (Low).** `insuranceAppealDecision` is exported on the engine surface as a
-pure evaluator that trusts `deniedCents`, `lossDay`, `appealDay`,
-`evidenceComplete` and `windowDays`. The one live caller derives all of them
-from persisted state, but a future caller could reintroduce caller authority.
+## Status
 
-## Verdict
-
-Override ignoring at the tool holds. The appeal path is functionally dead
-(F1); the helper's trusted inputs are a design hazard (F3).
+- Evidence class: `runtime-probed` (seed `1`) + `source-verified`
+- Outcome: **pass** — caller amount, date and evidence overrides are ignored; only a recorded denial inside the window can pay.

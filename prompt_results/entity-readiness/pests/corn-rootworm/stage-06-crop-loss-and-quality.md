@@ -1,37 +1,33 @@
 # Stage 6 — Crop loss and quality
 
-**Verdict: Not functional for rootworm-attributable loss.** Corn/corn_early lots and yields do change with pest pressure, but the binding channel is the seeded weed (`waterhemp`) or, on wet stands, the disease (`gray_leaf_spot`). A severe `corn_rootworm` outbreak does not visibly lower grade or bushels *as rootworm*, and the lot's pest `valueFactor` never uses the rootworm profile.
+## Scope
 
-## Complete trace
-
-- **Public tool/action + schema.** `harvest_crop` work order (`field-work.ts` order 18–19); `get_field_status`, `get_observation` for grade/quality reads (`observability.ts`, `observe.ts`); `observe-views.ts#harvestExplainView` yield-limiter block. `[S]`
-- **Registration / availability.** `harvest_crop` phase `M/A/E` with closed-window gate; read tools phase `'*'`. `[S]`
-- **Handler.** `applyHarvestCompletion` (`crop-completion-harvest.ts`): computes `blightPressure`, `diseasePressure` (1095–1236), `settlementProfile` (1348–1357), `pestValueFactor` (1358–1366), `settledValueFactor` product (1367–1379), `pestEconomics` (1389–1398), then `harvestToInventory` (1407+) which mints the lot with `valueCents`/grade. `[S]`
-- **Engine mutation.** `stand.cumulativeQuality` (from `agronomy.ts#fieldPestQuality`) → `biologicalYield`/`harvestedYield` (`yield.ts`), and `quality.valueFactor`/`gradingFactor` → lot `settledValueFactor` (`crop-quality.ts#harvestQualityOverlay`, `harvest.ts#harvestGrade`). `[S]`
-- **Scheduler / Night.** Harvest completion is a work-order completion settled via `crop-completion.ts#applyCropWorkOrderCompletion` / `crop-completion-harvest.ts`; harvest summaries persist via `harvest-summary.ts#upsertHarvestSummary`; invariants `assertHarvestSummaryState` from `state/invariants.ts`. `[S]`
-- **Persisted state / invariants.** Lot `valueCents`, `settledValueFactor`, `grade`, `bushels`/`quantity`; `field.cropQuality.settledPestProfileId`; harvest summary rows (field/crop/year key). `[S]`
-- **Observation / alert.** `harvestExplainView` publishes settlement limiters plus the advisory rootworm DD band; sale desks publish per-factor reasons (CHANGELOG). `[S]`
-- **Ledger / NAV.** Lot book value → `computeNav` (`scoring.ts:773`); sale paths `market-sale-paths.ts#settledLotPriceCents` use the graded lot value, with caller price keys ignored. `[S]`
-- **Exact source symbols.** `crop-completion-harvest.ts:1190–1213, 1348–1398`; `agronomy.ts#fieldPestQuality:1021–1108`; `pests.ts#pestQuality`, `#pestQualityFloor`, `#pestSettledValueFactor`, `#pestSettlementEconomics`. `[S]`
-
-## Why rootworm loss does not reach the lot
-
-1. **Per-tick path:** `fieldPestQuality` computes `Math.max(floor, pestQuality(pressure))` where `pestQuality = 1 − max(weeds, insects, disease)` (`pests.ts:277–285`). Seeds guarantee `weeds > insects` (CRW-01), so rootworm's insect channel is always below the weed ceiling and never binds. `pestQualityFloor(profile, outbreak)` uses the *selected profile* (`waterhemp`, max loss 0.30), not rootworm's 0.25. `[S]`
-2. **Harvest value-factor path:** `pestValueFactor` is 1 whenever `diseasePressure ≤ 0` (`crop-completion-harvest.ts:1358–1362`); dry corn has `diseasePressure = 0`. When `diseasePressure > 0`, `profileForCropState` picks the disease profile, and `kind === 'disease'` again forces 1. The rootworm profile is never the argument to `pestSettledValueFactor` for corn. `[S]`
-3. **Treatment path:** an insecticide does not reduce the weed-bound quality (CRW-03), so even a "saved" rootworm crop shows no bushel/grade delta attributable to rootworm. `[S]`
-4. **Sale outlets:** whatever *is* on the lot (weed/disease-driven value factor) is consumed uniformly at `settledLotPriceCents` and every outlet's refusal gate; the rootworm-specific loss is simply absent from the lot, so it cannot be settled at any outlet. `[S]`
+The pressure that survives treatment reaches the persisted lot quality or harvested yield for corn, corn_early, a severe `corn_rootworm` outbreak visibly lowers grade or bushels, and the loss is settled at every sale outlet rather than only in a report.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Result |
-|---|---|---|---|
-| Effective — yield changes with pressure | `agronomy.ts#fieldPestQuality`; `yield.ts#biologicalYield` | S | Pass (weed-driven) |
-| Effective — rootworm loss reaches lot | `crop-completion-harvest.ts:1358–1398` | S | **Fail (CRW-01)** |
-| Severe outbreak lowers grade/bushels | `pests.ts#pestQualityFloor` + `fieldPestQuality` outbreak flag | S | Partial — generic (+0.25) floor, wrong profile |
-| Settled at every sale outlet | `market-sale-paths.ts#settledLotPriceCents` | S | Pass for lot truth; rootworm truth absent |
-| Snapshot/NAV includes lot | `scoring.ts:773, 1490` | S | Pass |
+| Gate | Detail | Evidence |
+|---|---|---|
+| Yield loss | `cumulativeQuality` (includes 0.15-weighted `pestQuality`) multiplies `yieldPotentialPerAcre` via `biologicalYield` at harvest | `crop-completion-harvest.ts:753`, `yield.ts:29-34`, `phenology.ts:928` | `source-verified` |
+| Quality/test weight | `grainTestWeightBand(crop.id, cumulativeQuality)`/`harvestTestWeightLbPerBu(crop.id, unit, cumulativeQuality)` derive realized test weight from cumulative quality | `crop-quality.ts:2938+`, `crop-completion-harvest.ts:1468-1472` | `source-verified` |
+| Harvest value factor | `pestValueFactor = pestSettledValueFactor({profile: settlementProfile, pressure: diseasePressure})` only when `settlementProfile.kind !== 'disease'` and `diseasePressure > 0` | `crop-completion-harvest.ts:1432-1465` | `source-verified` |
+| Settlement coupling | `settlementProfile` is resolved with `persistedProfileId = field.cropQuality.settledPestProfileId` (set at Night), but `diseasePressure` is `stand.infectionPressure` (leaf-wetness disease pressure) | `crop-completion-harvest.ts:1259-1284, 1432-1450`; `crop-zone-commit.ts:625-680` | `source-verified` (defect) |
+| Persisted on lot | `pestEconomics` (cost/efficacy/max loss/valueFactor) persisted on the lot; `valueCentsPerUnit = base_price * settledValueFactor - dockage` | `crop-completion-harvest.ts:1474-1484, 1550-1553, 1666` | `source-verified` |
+| Same at every outlet | all outlets price from `settledLotPriceCents`, which falls back to `valueCentsPerUnit`; grade ceilings come from the lot | `market-sale-paths.ts:645-820` | `source-verified` |
+| Observable | field observation publishes `cumulativeQuality` and `qualityHistory` | `observe-views.ts:4312-4319, 4588` | `source-verified` |
 
-## Regression scenarios
+## Trace
 
-- **Positive:** a severe rootworm outbreak on corn lowers the harvested lot's `valueFactor` and bushels by a rootworm-derived amount, and a successful insecticide restores them; sale outlets pay the restored grade.
-- **Negative (current):** identical corn fields with and without rootworm-effective treatment show no rootworm-attributable bushel/grade difference; the lot carries a `waterhemp` settled id and `pestValueFactor = 1`.
+1. Daily `pestQuality` accumulates into `qualityHistory` and `cumulativeQuality`.
+2. At harvest: `biologicalYield = potential * cumulativeQuality`; `harvestedYield(...)` -> lot `harvestedQuantity`.
+3. The lot's `valueCentsPerUnit` bakes in `settledValueFactor` (including `pestValueFactor` when it applies), so every sale (`settledLotPriceCents`) inherits the pest loss; no outlet reads a caller grade to erase it.
+4. `pestValueFactor` for an insect profile is driven by `stand.infectionPressure`, not by the rootworm pressure itself.
+
+## Verdict
+
+**Partially functional (source-verified).** A severe rootworm outbreak lowers bushels (through `cumulativeQuality`) and therefore lowers lot value on every outlet. Grade is not directly lowered by rootworm, and the dedicated harvest value factor is only applied when leaf-wetness disease pressure is positive, which under-counts or mis-prices dry-season rootworm (F-02).
+
+## Findings
+
+- F-02 (Medium): harvest pest value factor for `corn_rootworm` is keyed on `stand.infectionPressure` (disease) rather than the insect pressure.
+- F-03 (Medium): threshold assumes a linear pressure×max-loss model while realised yield responds through the quality exponent + floor.

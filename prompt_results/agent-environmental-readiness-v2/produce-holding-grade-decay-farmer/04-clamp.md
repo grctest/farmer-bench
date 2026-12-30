@@ -1,69 +1,51 @@
-# Stage 4 — Clamp
+# 4 — Clamp
 
-**Question:** does a cool, humid clamp reduce the multiplier enough to preserve a premium grade?
+## Question
 
-**Answer:** for a recorded cool/humid hold, yes — the temperature/RH penalty channels go to zero and
-only the bounded time term remains. For a *structure* clamp, no: the produce path ignores
-`clampCondition` and structures, and live weather never updates the lot. This is the "cool-clamp
-effect resolved" seam from the prompt note, with a physical-coupling caveat.
+**Does a cool, humid clamp reduce the multiplier enough to preserve a premium grade?**
 
-## What works (source-verified)
+## Sources
 
-- Root path: `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER`
-  (`src/farmbench/engine/crop-quality.ts:269-276`) maps `protected/warm/wet/frozen` to
-  `1 / 1.8 / 2.4 / 3` and is applied to root-lot monthly rot in `advanceStoredCropQuality`
-  (`crop-quality.ts:1482-1485`). `protect_clamp` and `store_root_crop` set that paid, validated
-  state (`src/farmbench/tools/registry/storage.ts:2802-3121`); `rootCellarConditionMultiplier`
-  (`crop-quality.ts:1190-1229`) prices warm/cold/dry cellar readings.
-- Produce path: `produceHoldingLoss` (`crop-quality.ts:798-847`) charges `tempC < band.min` as
-  chill (bounded 0.30), `> band.max` as heat (0.35), RH below/above the band as dry (0.15) / wet
-  (0.25), each scaled by `timeFactor = min(1, hours/48)`. A recorded 10–13 °C / 70–75 % RH hold
-  (the catalog pumpkin band at `grain-handling.json:263-264`) therefore produces only
-  `base = min(1, hours/336) × 0.22` — meaningfully lower than a warm or wet hold. `hold_produce`
-  validates and writes those readings (`storage.ts:3151-3197`).
-- `harvestQualityOverlay` seeds the lot at the safe-band midpoint (`crop-quality.ts:1152-1156`), so
-  an untouched lot starts with neutral cool conditions rather than an arbitrary hot default.
-- Chilling is deliberately non-monotone for pumpkin: below 10 °C a named `chillingPct` share and
-  `chilled` grade are stamped (`crop-quality.ts:813-845`), so "cooler is always better" is false —
-  the optimum is the published band.
+- `src/farmbench/engine/crop-quality.ts#ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` (line 291)
+- `src/farmbench/engine/crop-quality.ts#produceHoldingLoss` (temperature / RH channels, lines 842–880)
+- `src/farmbench/catalog/data/grain-handling.json` (`pumpkin` produce profile)
+- `lat.md/crops.md#Crop quality and rotation memory`, `lat.md/weather.md#Daily weather`
 
-## Gaps
+## What works
 
-- **No weather coupling (prior F2, still open):** `holdingTempC`/`holdingRhPct` are stamped at
-  harvest from the catalog midpoint (`crop-quality.ts:1152-1156`) or written by `hold_produce`
-  (`storage.ts:3194-3195`). The Night caller passes `state.structures` into
-  `advanceStoredCropQuality` (`agronomy.ts:2196-2200`), but the produce branch never reads them and
-  never calls the daily weather resolver (`lat.md/weather.md#Daily weather`: `dailyWeather` /
-  `weatherForState` in `weather.ts`). A warm spell while holding changes nothing unless the agent
-  calls `hold_produce` again; an unstored lot outside is treated as if it stayed at the recorded
-  band.
-- **Two authorities for one idea:** produce uses temperature/RH bands and ignores
-  `clampCondition`; roots use `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER`. A produce lot with
-  `clampCondition: 'protected'` receives no protection unless cool readings were also stamped.
-- **Agent-reported readings are unverified:** `hold_produce` checks only physical ranges
-  (`-30..50 °C`, `0..100 %`) at `storage.ts:3157-3173`, not a structure setpoint or the day's
-  weather, so an ideal band can be claimed with no cooler and no cost. Compare the root store,
-  whose description states readings are validated against the catalog band (`storage.ts:3233`).
+- For produce, the "clamp" is the recorded holding temperature/RH against the catalog band. `produceHoldingLoss` adds bounded channels on top of the window base:
+  - sub-band cold → `chilled` + pumpkin `chillingPct`;
+  - above-band heat → up to 0.35 × time factor;
+  - below-band dry → up to 0.15 × time factor;
+  - above-band wet → up to 0.25 × time factor;
+  - total clamped at 0.85.
+- `probes/probe-clamp.seed1.out` (same lot, same nights, only condition changed; 7-day loss and effective multiplier vs in-band):
 
-## Fix
+  | condition | day-7 loss | grade | multiplier vs in-band |
+  |---|---|---|---|
+  | in-band 11.5 C / 72.5 % | 0.110 | null (sound) | 1.000 |
+  | warm 20 C / 80 % | 0.370 | rotted | 3.364 |
+  | chilled 4 C / 72.5 % | 0.350 | chilled | 3.182 |
+  | dry 11.5 C / 55 % | 0.185 | null | 1.682 |
 
-- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (produce branch): each Night,
-  derive holding conditions from `lot.storageStructureId`'s serviceable setpoint when present, else
-  from `weatherForState`/`dailyWeather` mean temperature and RH for an unstored lot, and persist the
-  basis (`structure_setpoint` / `outdoor_weather` / `agent_reading`) alongside the readings.
-- `src/farmbench/tools/registry/storage.ts#hold_produce`: treat caller readings as an explicit,
-  disclosed override (return `temperatureSource`/`humiditySource`) and cross-check against the
-  linked structure band where one exists.
-- Publish the safe band and the clamp multiplier/basis in the storage readout (Stage 1 fix).
+  In-band preserves the sound grade through the 14-day window (it only flips to `rotted` when the window fraction reaches 0.2, night 13). Warm loses the grade by night 2 (`probes/probe-decay.seed1.out`).
 
-## Intent cited
+- The published root clamp multiplier (`protected 1, warm 1.8, wet 2.4, frozen 3`) is **not** applied to produce: the probe deliberately stamped `clampCondition: protected` on a warm produce lot and `clampCondition: frozen` on an in-band lot and the loss was unchanged (`multiplierVsInBand` 3.364 and 1.000). That is correct ownership — the multiplier is documented as a root-store concept — but it means a produce lot cannot be "protected" through the root clamp API.
 
-`lat.md/weather.md#Daily weather` (seeded daily temperature/humidity,
-`weatherForState` single resolver), `lat.md/crops.md#Crop quality and rotation memory` (clamp and
-nightly storage writer), `lat.md/crop-operations.md#Quality grading` (root clamp multiplier
-1/1.8/2.4/3, produce holding bands), `lat.md/enterprise-economics.md#Chains and sale paths`
-(grade-adjusted pricing).
+## What is broken or missing for an AI agent
 
-## Evidence
+1. **The cool condition is caller-declared and free.** `hold_produce` validates only that the readings are finite and physical (`[-30, 50] °C`, `[0, 100] %`). There is no cooler asset, no energy cost, and no weather coupling. An agent can declare 11.5 C / 72.5 % on every lot and keep the optimum decay curve for free (matches the published `docs/issue-registry.json` PK-02 heading: "`hold_produce` accepts caller-declared cool conditions with no cooler prerequisite"). This is the single biggest environmental-readiness gap in the lens.
+2. **The default is already the optimum.** `harvestQualityOverlay` stamps `holdingTempC = rangeMidpoint(produce.safe_storage_temperature_c, 12)` = 11.5 and `holdingRhPct = rangeMidpoint(…, 72)` = 72.5 (`crop-quality.ts:1201`). A farmer who never mentions holding still holds at the catalog optimum, regardless of the day's weather.
+3. **`hold_produce` returns a `chilled` grade at zero holding hours.** `produceHoldingLoss` sets `chilled = tempC < temperature.min` and `grade = 'chilled'` even when `holdingHours = 0` and `timeFactor = 0` (`lossPct = 0`, `chillingPct = 0`). A same-day `hold_produce` with a 4 C reading projects a chilled grade for a lot that has lost nothing (`probes/probe-profile.seed1.out`, curve at `hours: 0`).
+4. **No weather path.** `lat.md/weather.md#Daily weather` supplies daily temperature/RH, but no produce holding read or Night writer consumes `weatherForRunDay`. Ambient heat/cold never reaches a stored pumpkin lot.
 
-**source-verified**; no runtime probe.
+## Exact fixes
+
+- `src/farmbench/tools/registry/storage.ts` `hold_produce` (order 26.6, ~line 3385): derive the permitted band from owned cooling (e.g. an installed `POSTHARVEST_LINES.hydro_cooler` / `forced_air_cooler` line, or a `cold_storage` structure) and refuse or charge for an in-band reading without it; fall back to the ambient temperature from `weatherForRunDay` when no cooler exists.
+- `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` produce branch (lines 1201–1205): do not stamp the catalog midpoint as the default; stamp `undefined` (unrecorded) or the ambient weather value derived from `weatherForForStateRead`/`weatherForRunDay`, so the default is not the optimum.
+- `src/farmbench/engine/crop-quality.ts#produceHoldingLoss` (line 856): gate `chilled`/`grade: 'chilled'` on `timeFactor > 0` (or `chillingPct > 0`), so a zero-hour reading does not project a chilled grade.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1)
+- Outcome: **PARTIAL** — the in-band condition does preserve a premium grade and the loss multipliers are large and monotone, but the condition is free/optimum by default and has no weather or cooling-asset coupling.

@@ -1,44 +1,49 @@
-# Stage 6 — Cell fingerprint
+# 06 — Cell fingerprint (`hashF32` digests across the two paths)
 
-## What works (source-verified)
+## Contract from the docs
 
-- `src/farmbench/engine/spatial/parallel/kernels.ts#hashF32` (lines 84–95) is the single fingerprint
-  authority named by `lat.md/spatial-internals#Shards and reference close`. It is FNV-1a over the
-  **exact float64 bytes** of each value (line 88 `F64_VIEW.setFloat64(0, cellValue, true)`, then
-  8 bytes folded at `:89-92`), returned as an 8-hex-digit digest (`:94`). Despite the name it hashes
-  float64 bytes, so it distinguishes any two non-`Object.is` numbers — a strict bit-exact digest.
-- The harness uses it on the scalar close value, not on a raster: `performance.ts:549`
-  `syncDigest = hashF32([syncClose.value])` and `:563`
-  `shardedDigest = hashF32([shardedClose.value])`. Both digests are published in every
-  `NightCloseParity` entry (`performance.ts#NightCloseParity:206-207`) and surfaced in
-  `comparePerformanceProfile` failure text (`performance.ts:771,799`).
-- The actual **verdict** is stronger than the digest: `performance.ts:556` uses
-  `Object.is(syncClose.value, shardedClose.value)` for `bitIdentical` and sets `pass: bitIdentical`
-  (`:568`, `:574-580`). So the harness is bit-identity, not merely within tolerance.
-- Grid-level hashing elsewhere (`src/farmbench/engine/spatial/grid.ts#hashCells`, documented in
-  `lat.md/spatial-internals#Cell addressing and hashing`) is a separate FNV-1a over Float32 bits
-  and is unrelated to this scalar parity digest; do not conflate them.
+- `lat.md/spatial-internals.md#Shards and reference close`: "`hashF32` hashing results for parity checks".
+- `lat.md/validity.md#Performance profile evidence`: "publishing one float64-byte digest per count via `hashF32` and requiring `Object.is` identity at every count".
 
-## What is broken or missing for an agent
+## Source
 
-- The runner notice uses a **different** fingerprint criterion.
-  `grid-tick.ts#shardParityNoticeForEntry:1538-1540` computes both `bitIdentical` and
-  `checksumIdentical` (via `kernels.ts#checksumScalar`, which is `Number(value.toFixed(6))`), but
-  the message at `:1547` and the effective verdict use `checksumIdentical`. The comment at
-  `:1535-1537` states explicitly that the 6 dp checksum "is the comparison that decides parity".
-  So an agent-facing notice can read "parity holds" while `bitIdentical` is false. Finding M2.
-- `pool.ts#verifyNightCloseParity:167-168` likewise uses `checksumScalar` (6 dp) and `===`, so its
-  `identical` field would tolerate sub-1e-6 divergence — and it has no caller (M1).
+`src/farmbench/engine/spatial/parallel/kernels.ts:84`:
 
-## How to fix
+```ts
+export function hashF32(values: Float32Array | readonly number[]): string {
+  ...
+  F64_VIEW.setFloat64(0, cellValue, true);
+  ...
+}
+```
 
-- Make all three surfaces use one criterion: `Object.is` for bit identity (or `hashF32` digests
-  compared for equality). In `shardParityNoticeForEntry`, set the message from `bitIdentical` and
-  keep `checksumIdentical` only as a secondary, explicitly-labelled tolerance row.
-- In `verifyNightCloseParity`, replace `checksumScalar(...)` comparisons with `hashF32`/`Object.is`
-  and wire it to the harness (M1).
+- It is FNV-1a over **8 float64 bytes per value**. The doc's "float64-byte digest" is accurate; the symbol name `hashF32` is not (it does not hash float32 bits). Probe 01 prints `hashF32([1.5]) = 0c564740`.
+- The digest is **not** what the live notice compares: `shardParityNoticeForEntry` compares `sync.value === sharded.value` and `checksumScalar` (6 dp), and never computes a digest.
+- The digest is what `runPerformanceProfile` publishes per shard count (`syncDigest`, `shardedDigest`) and what `parityFailuresForSample` recomputes (`performance.ts:735`): `digestsMatch = syncDigest === shardedDigest`, `derivedPass = bitIdentical && digestsMatch`.
 
-## Evidence
+## Runtime evidence (`--seed 1`)
 
-source-verified (`kernels.ts#hashF32:84-95`, `#checksumScalar:98-100`;
-`performance.ts:549,556,563,568,574-580,771,799`; `grid-tick.ts:1535-1547`). Runtime not re-probed.
+`probes/probe-01-parity-identity.seed1.ts`:
+
+| Input | sync digest | shards 1 | 2 | 4 | 8 |
+|---|---|---|---|---|---|
+| synthetic (1024×1 layer, 128 herd) | `1c06dbaa` | `1c06dbaa` | `1c06dbaa` | `1c06dbaa` | `1c06dbaa` |
+| grid-tick-shaped (4000 cells ×18 layers) | `00f6a662` | `00f6a662` | `58f56738` | `8cb67489` | `58f56738` |
+| wide dynamic range | `6b7bd13d` | `6b7bd13d` | `8482d7c4` | `b62ff57b` | `188e1512` |
+
+The digest is an exact-bit fingerprint: it differs the moment any last-bit float association difference appears, even when the 6 dp canonical checksum agrees. That makes it a good fingerprint and a bad parity *gate* given the implementation is not bit-identical (03).
+
+`probes/probe-03-performance-profile.seed1.ts` publishes per-count digests: all four counts show `syncDigest = shardedDigest = 1c06dbaa` for the synthetic input, so `derivedPass` is true.
+
+## What works / what is broken
+
+- **Works:** the digest is deterministic, byte-stable, and actually computed from the values (not asserted). It is derived and recomputed by the gate rather than trusted (`comparePerformanceProfile` recomputes `bitIdentical` and `digestsMatch` from the published numbers).
+- **Broken:** the digest requirement is stricter than the implementation can satisfy on realistic inputs. On the exact 18-layer shape the live notice uses, the two paths produce *different* digests, so if the profile ever used that shape `comparePerformanceProfile` would fail the release gate while the notice would still print "parity holds".
+- **Misnamed:** `hashF32` hashes float64 bytes; a reader could take it for a float32-bit digest.
+- **Missing for an agent:** no tool returns the digest; `get_grid_status` has no digest field (probe 05).
+
+## Fix
+
+- Rename to `hashFloat64Bytes` (or change the implementation to hash actual float32 bits and re-pin the digest tests), and update the doc reference in the same change.
+- Align the two comparisons: either both compare `checksumScalar` (6 dp) or both compare digests; use the same `compare` helper in `performance.ts` and `shardParityNoticeForEntry`.
+- Surface the digest in the agent-facing parity read tool (see 01) so the fingerprint is observable, not just asserted.

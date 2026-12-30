@@ -1,24 +1,18 @@
-# Gate roll-up — Reachable
+# Gate 2 — Reachable
 
-Persona/seed: food-bank donor, `farmbench-audit-foodbank-01`, `standard`, 365-day/4-phase horizon. Source-only; not re-probed. This is a roll-up of the 13 stage documents, not an additional stage.
+**Verdict: Pass with caveats** (source-verified).
 
-## Result: Pass
+- `availableToolsForState` exposes `donate` in every `M/A/E` phase: no
+  `available` predicate, no `prerequisite`, no hidden state. `get_community` is
+  always available (`*`).
+- Opening state seeds `neighbour-foodbank` from the catalog and pre-seeds
+  `reputation['neighbour:neighbour-foodbank']`, so a correct agent can reach the
+  outlet with no forged values.
+- Authority is explicit: `actingAs` must be `W-owner` or a supervising foreman.
+- Prerequisite state for a valid donation (a sound, traceable, unreserved lot)
+  must come from real farming; the outlet does not mint lots. Reservation state
+  is not surfaced as a donation precondition until FB-M2 is fixed.
 
-| Check | Result | Evidence |
-|---|---|---|
-| `availableToolsForState` admits `donate` | Pass | no `available`/`prerequisite` on the order-87 community entry; phase `M/A/E` |
-| Active-domain/opening prerequisites | Pass | community domain always present; `neighbour-foodbank` seeded from `neighbours.json`; intake seam opens on first gift |
-| Phase locks / capacity / cash / inventory | Pass | `FOOD_BANK_INTAKE_PHASES` M/A/E, 1,000-unit cap, safe-integer quantity, cash check only in cash branch |
-| Enabling tools reachable | Pass | `record_chain_audit`, `sample_lot`, `end_day`, `delegate_work_order` all registered |
-| No caller-forged values | Pass | standing delta fixed, transfer id engine-derived, lot resolved from state |
-
-## Trace summary
-
-- Dispatcher: `runner/dispatcher.ts#invokeToolCore` applies phase/availability/domain/bankruptcy/schema/idempotency guards before `donate.invoke` (`tools.md#Dispatcher sessions`).
-- Handler preconditions: `tools/registry/community.ts#donationPreconditions` (274–338) gates kind, town distance, `actingAs`/`ORG_OWNER_ID`, phase, replay.
-- Neighbour: `engine/community.ts#findNeighbour`; 3.1 km south, standing 50 from `catalog/data/community/neighbours.json:62-71`.
-- Evidence matrix: see [01-identity-and-reachability.md](01-identity-and-reachability.md) and [04-scheduling-and-capacity.md](04-scheduling-and-capacity.md).
-
-## Findings
-
-None in this gate. FB-M1 affects execution, not availability; FB-M4 affects authority on the adjacent trade path. Exact fixes in [findings-and-fixes.md](findings-and-fixes.md).
+See [01-identity-and-reachability.md](01-identity-and-reachability.md),
+[02-conditions-and-assignment.md](02-conditions-and-assignment.md),
+[05-assignment-and-delegation.md](05-assignment-and-delegation.md).

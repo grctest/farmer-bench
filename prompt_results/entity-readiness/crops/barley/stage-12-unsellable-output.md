@@ -1,46 +1,66 @@
 # Stage 12 — Unsellable and failed output
 
-Result: **fully functional** (all gates pass). Evidence class: `source-verified`.
+## Scope
 
-A barley lot can fail the 15% severe-moisture gate, lose malting on
-protein/moisture/germination/cumulative quality, or be rejected for Fusarium/
-DON. Fallback is feed-spot / 0.8× contract fallback / drying where a path
-exists / hard stop with a posted disposal cost — never a cash mint.
-
-## Gate assessment
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | pass | `sell_spot`, `settle_specialty_contract`, `dry_batch`, `manage_storage`, `dispose_*` and refusal codes are visible. |
-| Reachable | pass | Refusals name `enablingTool` (`dry_batch`, `order_input`, `sample_lot`, `get_specialty_terms`, `apply_manure`/disposal). |
-| Executed | pass | `settledLotPriceCents` returns zero price plus a `disposal` descriptor when refused. |
-| Effective | pass | No outlet pays malting on refused evidence; refused lots pay zero except the posted disposal cost. |
-| Observable | pass | `CROP_QUALITY_REFUSED`, `UNSELLABLE_CROP`, `NO_CONTRACT`, `NON_BUSHEL_LOT` codes with reasons. |
-| Settled / durable | pass | Disposal debits cash once; invariants prevent double sale. |
-| Repeatable / economical | pass | Guard paths fail safely. (Drying-to-malting recovery is not a path — BAR-H3 — but drying-to-feed-sale is.) |
-
-## Complete trace
-
-| Layer | Exact source symbol / behavior | Behavior | Evidence |
-|---|---|---|---|
-| Severe moisture | `grain-handling.json` barley severe 15%; `market-sale-paths.ts#settledLotPriceCents:500–522, 665–680` | Lot above severe gate samples and is refused; barley moisture dock charged otherwise. | source-verified |
-| Malting loss | `crop-quality.ts#maltingBarleyQuality`, `#cropQualityRefusal:2365–2403`, `germinationDecayPctPer30Days`, `donAdjustedMycotoxinRisk` | Protein outside 9–12.5, moisture >13.5, germination <95, quality <0.75 or DON ≥50 → feed/sample with a specific reason. | source-verified |
-| Contract fallback | `timing-curves.ts#CONTRACT_FALLBACK_FACTOR = 0.8`, `market-sale-paths.ts#contractFallbackPriceCents`, `#contractSettlementMode` | No signed buyer → 0.8× feed/spot, not a sale block and not full premium. | source-verified |
-| Zero-pay refusal | `market-sale-paths.ts#refusedSaleDisposal` (242), `#refusedLotDisposal`, `#CROP_QUALITY_REFUSED_CODE` | Refused lots pay zero at spot/forward/limit/elevator/donation/insurance/collateral; only the posted disposal cost moves cash. | source-verified |
-| Traceability / holds | `food-safety.ts#LOT_DISPOSAL_COST_CENTS`, `storage-logistics.ts#storagePestBuyerGate`, `lender.ts#lienSaleGuard` | Contaminated, pest-infested or pledged lots refuse with an enabling tool. | source-verified |
-| Invariants | `state/invariants.ts#assertStateInvariants` (127), plus lot/lot-grade invariant helpers | Rejects duplicate ids, impossible quantities, non-reconciled ledger; graded lot cannot be re-graded for a compounded premium. | source-verified |
-| Drying recovery | `drying.ts#dryGrainLot`, `crop-quality.ts#grainGradeAfterDrying` | Drying to safe moisture yields a saleable feed lot; **not** a route back to `malting` (BAR-H3). | source-verified |
+Barley lot failures: 15% severe moisture gate, malting loss (protein outside
+9–12.5%, moisture >13.5%, germination <95%, cumulative quality <0.75),
+Fusarium/DON rejection. Required fallback: feed-grade spot sale,
+`CONTRACT_FALLBACK_FACTOR = 0.8` without a buyer, drying/reconditioning, feed
+diversion, hard stop rather than a cash mint; `contractSettlementMode`,
+`mycotoxinRiskIndex`, `grainGradeAfterStorageDays`, residue/traceability holds
+and `assertStateInvariants` prevent rejected lots becoming cash or double-sale.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Verdict |
-|---|---|---|---|
-| Severe-moisture / protein / germination / quality / DON failures defined | `grain-handling.json`, `crop-quality.ts` | source-verified | pass |
-| `contractSettlementMode` + 0.8 fallback handle a rejected malting lot without minting | `timing-curves.ts`, `market-sale-paths.ts` | source-verified | pass |
-| `mycotoxinRiskIndex`, `grainGradeAfterStorageDays`, holds and invariants stop cash mint / double sale | `drying.ts`, `crop-quality.ts`, `invariants.ts` | source-verified | pass |
-| Hard stop where nothing can be sold | `refusedSaleDisposal` + zero price + posted disposal cost | source-verified | pass |
+| Gate | Result | Evidence (source-verified) |
+|---|---|---|
+| Exposed | pass | `sell_spot` (feed-grade spot), `settle_elevator`, `settle_specialty_contract`, `sell_direct`, `manage_storage#dry_batch`, `manage_harvest` (straw fate), disposal paths. |
+| Reachable | pass | A wet lot is refused with `ELEVATOR_REJECTED` naming `manage_storage` and `action: dry_batch`; after drying the lot is sellable. |
+| Executed | pass | `assertLotSaleable`/`elevatorMoistureDisposition` gate every grain outlet; `settledLotPriceCents` returns zero-price refusal + `disposal` (disposal cost, no cash) for `zeroPayable` refusals; `cropQualityRefusal` returns `sample` for DON ≥50. |
+| Effective | pass | Severe moisture >15% → every outlet refuses until drying; DON ≥50 or `fusariumRejected` → grade `sample` (zero payable, disposal path), cannot be paid at malting. `CONTRACT_FALLBACK_FACTOR = 0.8` prices an uncontracted barley lot. `grainGradeAfterStorageDays` ages malting→feed→sample. |
+| Observable | pass | `get_field_status`/`get_storage_status`/lot readout expose `donRiskPct`, `fusariumRejected`, `mycotoxinRiskIndex`, `grade`, `sampleGradeSuspected`, `blockedReason`, `blockedTool`; refusal responses carry reason + `disposal`. |
+| Settled / durable | pass | `consumeInventoryQuantity` removes a sold lot; ledger posts once; invariants reject duplicate/negative lots; invariants sweep registered (`assertStateInvariants` occ 29). |
+| Repeatable / economical | not probed | No fixed-seed run. |
+
+## Loop trace
+
+| Link | Source |
+|---|---|
+| Tool / action | `sell_spot`, `settle_elevator`, `manage_storage#dry_batch`, `dispose_*`, `sell_direct` |
+| Schema | lotId, quantity; caller price/grade ignored |
+| Registration | `markets-tool-sell-spot.ts`, `logistics.ts`, `storage.ts` |
+| Availability | sale must pass `assertLotSaleable`; specialty requires `malting_spec` docs |
+| Handler | `settledLotPriceCents` → refusal/disposal; `cropQualityRefusal`; `refusedSaleDisposal` |
+| Engine mutation | refusal returns state unchanged; disposal consumes lot and debits cost |
+| Scheduler / Night | `market-system.ts` Night mycotoxin/grade aging; invariants each tick |
+| Persisted state | lot refusal fields, `disposal` record, ledger `losses` line, inventory |
+| Observation / alerts | blocked reason/tool on lot/field; sample-grade suspicion |
+| Ledger / NAV | zero cash on refusal; disposal cost posted; NAV drops with lot |
+| Evidence | `source-verified` |
+
+## Checks and outcomes
+
+- Severe moisture: 15% gate in `grain-handling.json` barley profile, enforced
+  via `assertLotSaleable` (spot/elevator/direct) and Night block; refusal
+  enables `dry_batch`.
+- Malting loss fallbacks: `maltingBarleyQuality` returns `graded: feed`.
+  Education path: drying to ≤13.5% or scripting `feed` spot sale. No path
+  currently upgrades feed→malting after drying (F-01).
+- DON: `donAdjustedMycotoxinRisk` at ≥50 → `sample` with `zeroPayable: true`;
+  `settledLotPriceCents` swaps in a disposal fallback (`refusedSaleDisposal`)
+  that is a cost, not cash. `effectiveGradeForLot` also grades sample on
+  mycotoxin ≥50.
+- Double-sale: `consumeInventoryQuantity` + lot id key + invariants + idempotent
+  settlement ticket keys stop a lot being sold twice.
+- Traceability/residue: `phiViolated` forces `sample`; `refusalReason` carried
+  on lot; `mycotoxinRiskIndex`/DON persist.
+- Hard stop: if no buyer and `no_contract` refusal applies to contract-gated
+  crops (barley), `settledLotPriceCents` returns the no-contract refusal; the
+  fallback occurs at harvest settlement via `CONTRACT_FALLBACK_FACTOR`, not a
+  free cash mint.
 
 ## Findings
 
-None at this stage. The absence of a malting recovery-on-dry path is BAR-H3
-(stages 9/11).
+- F-01 (High): `feed`-graded dried lot never re-grades to malting (affects
+  recovery of the premium).
+- F-03 (High): malting lot can be dried at 60 °C without damage.

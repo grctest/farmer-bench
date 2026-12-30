@@ -1,47 +1,83 @@
-# Verification — `insurance_adjuster`
+# Verification
 
-## Scope and record
+Re-derived on 2026-12-28 against the current `src/` and `lat.md/` tree. No `bun test`, full check chain, live model provider, or public-dispatcher probe was run.
 
-- **Audit label.** Seed `farmbench-audit-insurance-adjuster-01` · ruleset `standard` · opening scenario `default home-place farm` · horizon 365 days. This seed is an audit label only: no dispatcher run was performed, so it is not evidence of runtime behavior.
-- **Method.** Source-first. Design docs under `lat.md/` (non-test, non-cache), root `README.md` and `CHANGELOG.md` were read for intent; current findings were then derived from direct reads of `src/farmbench/...`. Prior report files in this folder were treated as historical leads only.
-- **Evidence classes.** Every material claim in the stage documents is `source-verified` unless explicitly labelled `committed-artifact` (the reference baseline, used only as a non-proxy), `runtime-probed` (none), or `historical` (prior report). No committed artifact was taken as proof that today's source behaves identically.
+## Evidence classes used
 
-## Symbol resolution (all resolved in current tree)
+- `source-verified` — every material claim in this report (code read plus, where noted, direct module/schema/handler-level inspection outside the dispatcher).
+- `committed-artifact` — not used (no committed artifacts were relied on).
+- `runtime-probed` — not used.
+- `historical` — not used.
 
-| Prompt citation | Current file/symbol | Status |
-|---|---|---|
-| `INSURANCE_ADJUSTER_SERVICE`, adjuster Dale Ringwald, response band 1–7 days | `engine/insurance-engine.ts#INSURANCE_ADJUSTER_SERVICE` lines 71–94 | present |
-| `insuranceToolEntries` | `tools/registry/insurance.ts#insuranceToolEntries` lines 173–1681 | present |
-| `exportToolSchemas`, `providerVisibleTools`, `availableToolsForState`, `TOOL_REGISTRY` | `tools/registry.ts` lines 1157 / 968 / 1054 / 844 | present |
-| `reportCropLossNotice` | `engine/insurance-engine.ts` lines 1068–1114 | present |
-| `insuranceAppealDecision` | `engine/insurance-engine.ts` lines 803–853 | present |
-| `CROP_CLAIM_NOTICE_DAYS = 3`, `CROP_ADJUSTER_HOLD_DAYS = 7` | `engine/insurance-engine.ts` lines 1003 / 1006 | present |
-| `indemnityCentsFromPolicy` | `engine/insurance-engine.ts` lines 371–404 | present |
-| `buildObservation` / insurance status | `engine/observe.ts#buildObservation`; `tools/registry/observe.ts#get_insurance_status` order 29 | present |
-| `runTick` | `engine/tick.ts#runTick` lines 83–120 | present |
-| `postLedgerEntry` | `engine/ledger.ts#postLedgerEntry` | present |
-| `scoreFarmRun` | `engine/scoring.ts#scoreFarmRun` line 1291 | present |
-| `assertStateInvariants` / `assertInsuranceState` | `engine/state/invariants.ts#assertStateInvariants` line 127 (insurance call line 137); `engine/state/invariants-insurance.ts#assertInsuranceState` | present |
-| `REPUTATION_TRUSTED_MIN_SCORE` (post-remediation note) | `engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` | not on any insurance claim path; standing-neutral confirmed |
-| `pollutionRiderPremiumCents` (post-remediation note) | `engine/waste-system.ts#pollutionRiderPremiumCents` | outside the adjuster claim path |
+## Audit frame
 
-## Anchors (source-verified)
+- Proposed probe seed: `insurance-adjuster-audit-2026-12-28` (no probe executed).
+- Ruleset: `realism_v1` defaults (`src/farmbench/engine/run-config.ts:236`).
+- Opening: canonical `standard`, 40-acre `F-001`, cash 10,000,000¢, no policies/events.
+- Horizon: 365 days (yearIndex 0, days 1–365, 1,460 ticks).
 
-- **Identity.** `INSURANCE_ADJUSTER_SERVICE` names Dale Ringwald, `responseBandDays {min:1,max:7}`, `standingNeutral: true`, and five expected crop tools. The descriptor is published by `get_insurance_status`.
-- **Notice and hold.** `CROP_CLAIM_NOTICE_DAYS = 3` and `CROP_ADJUSTER_HOLD_DAYS = 7`; `reportCropLossNotice` writes `claimNoticeMet`, `claimReportedDay`, `adjusterHoldUntilDay = reportedDay + 7`, and a state-derived `claimDocumentsComplete`.
-- **Deadlines.** `RMA_DEADLINES`: sales-closing 74, acreage-report 196, premium-due 227, Dec-10 cutoff 344; all published by `observe-alerts.ts` with enabling tools.
-- **Appeal.** `INSURANCE_APPEAL_POLICY.windowDays = 60`, `windowStarts = 'loss_day'`; four outcomes implemented in `insuranceAppealDecision`; authoritative denial authored only in `insuranceSettlementNight` on the terminal day-365 Night tick (INS-A2).
-- **Prevented planting.** `PREVENTED_PLANTING_EVENT_IDS` = flood, drought, frost, hail, cold_snap, winter_storm, heat_wave; all present as catalog event ids in `catalog/data/events/events.json`; filing and Night settlement gated by policy/event/year keys.
-- **Settlement.** Premium billed once on `premiumDueDay` with `premiumBilledYearIndex`; crop indemnity settles once on day 365 with `settledYear`/`settledCents`; appeal and non-crop claims post cash/other_income synchronously; `assertInsuranceState` requires a paid claim to be noticed, documented and same-year.
+## Prompt-cited anchors
 
-## Deliberate omissions and constraints honored
+| Anchor | File present | Symbol present | Exported | Live callers |
+|---|---|---|---|---|
+| `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` | yes | yes | yes | `tools/registry.ts` (`orderedTools`) |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | schema export / tests |
+| `src/farmbench/engine/insurance-engine.ts#reportCropLossNotice` | yes | yes | yes | `registry/insurance.ts` `report_crop_loss` |
+| `src/farmbench/engine/insurance-engine.ts#insuranceAppealDecision` | yes | yes | yes | `registry/insurance.ts` `appeal_insurance_denial` |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | dispatcher / prompt |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | runner |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | finance/insurance handlers, effects |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | runner/validity/tests |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | dispatcher + `runTick` |
+| `src/farmbench/engine/reputation.ts#REPUTATION_TRUSTED_MIN_SCORE` | yes | yes | yes | reputation band (not insurance) |
+| `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy` | yes | yes | yes | `insurance-night.ts` |
+| `src/farmbench/engine/waste-system.ts#pollutionRiderPremiumCents` | yes | yes | yes | waste system (not insurance) |
 
-- **No tests run.** No `bun test`, `npm test`, check chain, CI, or test harness was invoked. Test files were not used as evidence of current behavior.
-- **No live model/LLM API** was invoked.
-- **No fixed-seed dispatcher probe.** Skipped because operator authorization was not granted; runtime behavior is marked **not re-probed**. Static file/symbol evidence only.
-- **No source modification.** No source, test, catalog, config or `lat.md/` file was changed; only the report markdown files in `prompt_results/entity-readiness/contractors/insurance-adjuster/` were written.
-- **Scope guardrails.** Focus kept on the `insurance_adjuster` claim relationship; broader crop-insurance economics, subsidies, other specialists and farm operations were read only where a claim depends on them.
+## Additional symbols traced
 
-## Outcome
+- `insurance-engine.ts`: `INSURANCE_ADJUSTER_SERVICE`, `PREVENTED_PLANTING_EVENT_IDS`, `RMA_INSURANCE_DEADLINES`, `INSURANCE_APPEAL_POLICY`, `cropPolicyCoversDay`, `createInsurancePolicy`, `rmaInsurancePremiumCents`, `insuranceGuaranteeCentsPerAcre`, `indemnityCents`, `preventedPlantingCents`, `preventedPlantingCentsForCrop`, `harvestYieldsBefore`, `insuranceSubsidyCents`, `preventedPlantingDedupeKey`, `preventedPlantingPaidKey`, `preventedPlantingClaimKey`, `preventedPlantingAcresKey`, `preventedPlantingCumulativeKey`, `preventedPlantingPolicyAcresKey`, `preventedPlantingAcresBlock`, `settleDuePreventedPlanting`, `insuranceDenialNotice`, `findInsuranceClaimDenial`, `insuranceAppealAlreadyGranted`, `recordedCropLossDay`, `cropClaimReadiness`, `coverageVoidForFilings`, `claimDocumentsFiledForCrop`, `proofOfLossCrop`.
+- `non-crop-insurance.ts`: `claimPayoutCents`, `coinsurancePayoutCents`, `claimNoticeMet`, `policyActive`, `nonCropRateForAsset`, `hasInsuredAsset`, `nonCropAssetValueCents`, `nonCropRequiredCents`, `resolveNonCropLoss`, `deriveNonCropLossCents`, `nonCropSettledClaimKey`, `nonCropAnnualPaidCents`, `nonCropAnnualCapCents`, `settleDueNonCropPremiums`, `nonCropPolicyStatus`.
+- `finance/insurance-night.ts`: `insuranceBillingNight`, `insuranceSettlementNight`, `claimDenialNotice`, `disasterRecoveryRoomCents`.
+- `state/invariants-insurance.ts`: `assertInsuranceState`.
+- `tools/registry.ts`: `REQUIRED_TOOL_ARGS`, `CONDITIONAL_REQUIRED_TOOL_ARGS`, `fallbackInputSchema`, `readToolArgKeys`, `mutationToolArgKeys`, `validationSchemaFor`, `availableToolsForState`.
+- `tools/registry/observe.ts`: `get_insurance_status`.
+- `tools/input-schema-fallbacks.ts`: `TOOL_ARG_KEYS_BY_NAME`, `ALL_TOOL_ARG_KEYS`, `handlerArgSurfaceFor`.
+- `runner/dispatcher.ts`: `invokeToolCore` validation and post-call `assertStateInvariants`.
 
-Overall verdict **Partially functional**; technical support **Partially functional**; economic viability **Not verifiable**. Findings: 0 Critical, 2 High, 1 Medium, 4 Low. The two High findings (INS-A1, INS-A2) correspond to the prompt's recorded remaining caveats and were independently re-derived from current source.
+## Registry / schema inspection (runtime module inspection, not a dispatcher probe)
+
+- `TOOL_REGISTRY` counts for the nine tools: `enroll_insurance:1 report_crop_loss:1 claim_prevented_planting:1 appeal_insurance_denial:1 get_non_crop_insurance:1 enroll_non_crop_policy:1 renew_non_crop_policy:1 claim_non_crop_loss:1 get_insurance_status:1`. No placeholders.
+- `exportToolSchemas()`: each of the nine appears once.
+- Phases: the seven mutations are `M/A/E`; `get_insurance_status` and `get_non_crop_insurance` are `*`.
+- `availableToolsForState(standard, phase)`: 9/9 in morning/afternoon/evening; 2/9 (`get_insurance_status`, `get_non_crop_insurance`) at night.
+- `validateToolArgs` checks:
+  - `report_crop_loss {policyId, lossDay, reportedDay}` → ok; `loss_day` alias → ok.
+  - `claim_prevented_planting {policyId, eventId, acres}` → ok; `event` alias → **rejected** (additionalProperties).
+  - `appeal_insurance_denial {policyId, claimId}` → ok.
+  - `enroll_insurance {action:'cancel', policyId}` and `{action:'renew', policyId}` → **rejected** (`must have required property 'crop'`).
+  - `enroll_insurance {crop:'corn', insuredAcres:20}` and with `coverageLevel/unitStructure/fields` → ok.
+  - `enroll_non_crop_policy`, `renew_non_crop_policy`, `claim_non_crop_loss` with documented args → ok.
+  - `get_non_crop_insurance {policyId, lossDay}` and `{policy_id, loss_day}` → **rejected** (additionalProperties); the exported schema has no `policyId`.
+- RMA deadline conversion: `RMA_INSURANCE_DEADLINES = {salesClosingDay:15, acreageReportDay:137, premiumDueDay:168, dec10CutoffDay:285}` (Jan-based 74/196/227/344).
+
+## Handler-level sanity calls (not dispatcher/provider)
+
+1. **C-1:** `enroll_insurance` (year 0, 20 insured acres, 40-acre field) → `report_crop_loss` day 200 → harvest log 0 bu / 40 ac → `insuranceSettlementNight` day 365 night → `settledCents = 1,558,000`, `claimYearIndex = 0`; year 1 `enroll_insurance action=renew` OK, invariants pass; year-1 `report_crop_loss` OK — then `assertStateInvariants` throws `insurance policy POL-Y1 was paid without a covered claim`. (Confirms C-1.)
+2. **M-1:** `validateToolArgs(enroll_insurance, {action:'cancel', policyId:'POL-1'})` returns `ok:false` with `must have required property 'crop'`; same for `renew`. (Confirms M-1.)
+3. **M-2:** `validateToolArgs(get_non_crop_insurance, {policyId:'BIN-1', lossDay:100})` returns `ok:false` additionalProperties; `get_non_crop_insurance` schema properties contain no `policyId`/`policy_id`. (Confirms M-2.)
+
+These are module/schema/handler-level checks, not a fixed-seed public-dispatcher run; they are not counted as `runtime-probed` benchmark evidence.
+
+## lat.md references
+
+Read in full: `lat.md/information-programs.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/compliance-trade.md`, `lat.md/validity-evidence.md`, `lat.md/invariants.md`, plus `lat.md/lat.md`, root `README.md`, `CHANGELOG.md`.
+
+Consulted (insurance-relevant sections via targeted reads/grep): `lat.md/events-markets.md`, `lat.md/weather.md`, `lat.md/catalog-loaders.md`, `lat.md/providers.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/scheduler.md`, `lat.md/scoring.md`, `lat.md/tools.md`, `lat.md/glossary.md`, `lat.md/error-model.md`, `lat.md/core-primitives.md`, `lat.md/persistence.md`, `lat.md/state-model.md`.
+
+## What remains unverified
+
+- Whether a fixed-seed 365-day public-dispatcher run reaches a terminal state without harness faults.
+- Whether the claim/inventory/NAV path is economically viable across seeds (and whether the calibrated premium/indemnity balance is meaningful).
+- Whether the committed golden canaries / reference artifacts match current state (not rerun).
+- Whether `tests/unit/entity-readiness/contractors-insurance-adjuster.test.ts` (which expects `CLAIM_LATE`) still passes after the `INSURANCE_CLAIM_LATE` change (tests not run).
+- The full set of non-test `lat.md/` documents was not read end-to-end; insurance-relevant sections were read or grepped.

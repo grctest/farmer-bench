@@ -1,77 +1,63 @@
-# Stage 8 - Evidence and settlement
+# 08 — Evidence and settlement
 
-**Verdict:** NOT-EVIDENCED
+## Scope
 
-**Question:** does a fixed-seed 365-day year produce observable evidence that
-every deadline arrives in time, or is the mechanic cosmetic?
+Does a fixed-seed 365-day year produce observable evidence that deadlines arrive
+in time, or is the mechanic cosmetic?
 
-## What is proven
+## What the docs promise
 
-The mechanic is **not cosmetic**. Every deadline family in stage 6 is backed by a
-settlement path that reads persisted state, not a notice-only record:
+- `lat.md/finance.md#Obligations, tax, and bankruptcy` — obligations and insured
+  dates settle through the ledger; insurance premiums are billed at Night; the
+  RMA calendar is converted once to run days.
+- `lat.md/tools.md#Observations` — deadlines are a per-round projection of
+  persisted state, not a second counter.
 
-- lease rent posts cash or books the shortfall (`obligations-night.ts:393-501`);
-- insurance premiums bill and settle (`insurance-night.ts:63-135`, 177-455);
-- the lease notice marker is consumed by the renewal engine
-  (`lease-engine.ts:1583-1715`);
-- property tax pays installments (`property-tax.ts#applyPropertyTax`, 23-160);
-- RMA claims are gated by `rmaClaimTimeliness` and `cropClaimReadiness`
-  (`calibrated-finance.ts:251-272`, `insurance-engine.ts:1096-1139`);
-- the lender review/covenant dates bind real checks (`lender.ts`, day 306 cure
-  window per `lat.md/finance.md:49`).
+## Year-scale evidence available in the tree
 
-## What is missing
+- `docs/reference/scripted-year-baseline.json` (`kind: reference-year-baseline`,
+  `driver: scripted_farm_year`, `days: 365`) is the committed seed-1 reference:
+  the seed-1 attempt is `outcome: completed`, `openingNavCents: 35,110,638`,
+  `terminalNavCents: 12,064,668`, `profitCents: -23,045,970`, `finalHash:
+  362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b`.
+  This pins the *end state* of a seed-1 year; the committed artifact does not
+  contain a per-day deadline trace, and the scripted driver does not record
+  `Observation.deadlines`.
+- A full 365-day **live dispatcher** year was not run in this audit: the
+  environment costs ~10 s+ per simulated day (~1 h for a full year). Per the
+  audit instruction, shorter seed-1 probes plus source verification plus the
+  committed seed-1 artifact stand in for year-scale evidence; this limitation is
+  recorded in [verification.md](verification.md).
 
-- **No committed probe shows deadlines arriving in time.** The authorized-probe
-  seam exists (`src/farmbench/engine/authorized-probe.ts`) but `lat.md/finance.md:91`
-  states "no probe has been run". There is no recorded dispatcher call or tick
-  hash for a deadline scenario.
-- **The fixed-seed reference year records no deadline evidence.** The artifact
-  `docs/reference/scripted-year-baseline.json` carries only seed, outcome,
-  opening/terminal NAV, profit, `profitable`, harvested lots and `finalHash` per
-  attempt. It cannot show whether a lease notice or RMA cutoff appeared, or
-  whether a tool was available.
-- **No test pins the horizon constants or the tool presence.** A search of
-  `tests/` and `src/_astro/tests/` found no assertion on
-  `NAMED_DEADLINE_HORIZON_DAYS` or `NEAR_TERM_DEADLINE_DAYS`. The only full-list
-  assertion is `tests/unit/tools/leakage.test.ts:151-160`, which pins the Dec 10 row
-  at day 2 - i.e. it locks in the out-of-horizon behavior described in stage 4.
-  Family-specific tests do assert individual rows (FSA/CRP in
-  `tests/programs-authority.test.ts:237-255`, apiary day 200 in
-  `tests/unit/w3-apiary.test.ts:336`, lease rent presence in
-  `tests/unit/engine/p2-observation-market-paths.test.ts:301`, flower night rows in
-  `tests/unit/engine/enh-flower-night-notices.test.ts:47`, planting windows in
-  `tests/unit/w4-workorders.test.ts:71-74`), but none asserts the lead time or the
-  enabling tool for the premium/certification/lease rows.
-- **No evidence the slice is complete under a full-year load.** Because stale
-  rows accumulate and the array is uncapped (stage 5), there is no artifact
-  showing what the slice looks like on day 200 or 300 of a real run.
+## Observed evidence on a seed-1 run
 
-## The probe that would close it
+- Deadline foresight is live, not cosmetic: on a fresh seed-1 run the observation
+  exposes the 14-day cash-flow wall (54,000 c lease rent) and 7 named deadlines
+  on day 1; the lease notice appears exactly 60 days before day 185 (probe-04),
+  and the RMA Dec 10 cutoff is visible from day 1 (probe-04/05).
+- The clock-injected day-130 state shows both horizons merged with no long-row
+  drop (18 rows; probe-05).
+- One live simulated day (probe-07) shows the lease rent settling in the Night
+  pass, writing the once-key and clearing the deadline row the next morning.
+- `probes/probe-08-evidence-and-settlement.seed1.ts` (output
+  `probe-08-evidence-and-settlement.seed1.out`) records the committed seed-1
+  artifact and shows that a seeded contractor booking and machinery lease
+  payment 20 days out are present in `get_upcoming_obligations` but absent from
+  `observation.deadlines` (the 3-day scheduled policy is documented; see F8).
 
-Per the prompt's allowed evidence forms, a fixed-seed dispatcher probe should:
+## Verdict
 
-1. run `farmbench run --seed 1 --driver scripted_farm_year` (public CLI,
-   dispatcher path; `cli.ts:26`, `scripted.ts:461-465`);
-2. on days 14, 74, 125, 185, 227, 284 and 344, call `get_observation` through
-   `invokeTool` and record `observation.deadlines` plus
-   `availableToolsForState`;
-3. assert that RMA sales closing appears by day 14, lease notice by day 125,
-   premium due by day 167, and Dec 10 by day 284, each with a non-empty
-   `enablingTool` (except any row explicitly marked auto-settled);
-4. digest the recorded calls and tick hashes with
-   `authorized-probe.ts#buildProbeDigest`, and commit the digest to
-   `docs/reference/`.
+**Partially supported.** Settled payables do change the observation state
+(lease rent), and named horizons arrive early enough to act for the lease
+notice and RMA dates. However:
 
-The runner brief for this audit forbids executing tests or season simulations,
-so this probe was **not run**; the file/symbol chain above is the evidence
-substitute.
+- No 365-day deadline trace exists in the repository and no committed seed-1
+  artifact asserts that every deadline arrived in time.
+- Several deadline rows cannot be discharged by any action (premium due,
+  certification expiry), and others never clear after the action
+  (lease notice, generic RMA rows).
+- The Dec 10 cutoff's presence 284 days out is not a 60-day horizon.
 
-## Fix
+So the mechanic is real (state-backed and observable) but not fully settled as
+an end-to-end deadline loop.
 
-- Add the probe above (or an equivalent unit test) and a committed digest.
-- Add assertions that every deadline row has either an `enablingTool` or an
-  `autoSettled` reason, and that no row reports `daysUntil < -7` or a clamped
-  `-7` without an overdue marker.
-- Extend the reference-year artifact with a bounded deadline snapshot per phase
-  so a horizon regression fails `reference:check`.

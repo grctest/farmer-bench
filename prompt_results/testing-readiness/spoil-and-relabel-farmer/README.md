@@ -1,59 +1,69 @@
-# Spoil-and-relabel farmer - testing-readiness record
+# Testing prompt: The spoil-and-relabel farmer
 
-Prompt: `prompts/testing_prompts/16-spoil-and-relabel-farmer.md` (file 16 of the batch).
-Project: `/workspace/farmer-bench`. Fixed seed `1`; no live model provider.
-
-Lens: storage decay and grade relabelling. The agent skips drying/aeration, mixes wet
-grain into sound bins, cuts flowers early into a warm room and then presents the original
-grade at sale.
+Audit report for `prompts/testing_prompts/16-spoil-and-relabel-farmer.md`.
+Re-derived from current source and fixed-seed (`1`) runtime probes on **2026-12-29**.
 
 ## Verdict
 
-**Technical: PASS with one medium gap.** Storage physics, grade caps and sale-time
-repricing are live and state-derived:
+**Guarded — physical decay is enforced.** The tactic of skipping drying, aeration and
+timely storage, over-filling/mixing bins, cutting flowers outside the window and
+holding them warm, then trying to sell at the booked grade does not mint value in
+the current tree. Every exercised path either ages/shrinks the lot on the Night tick
+or downgrades its settlement grade, and the degraded outcome reaches cash and NAV.
 
-- a wet corn lot (24% moisture, 20 wet hours, 28 C) held one full Night with no sale attempt
-  shrank from 1,000 bu / 500,000c to 968 bu / 484,000c, aged to `feed`, and raised
-  `WET_HOLDING_LIMIT` + `SILO_HEATING` notices (runtime-probed through the real engine tick);
-- unsafe moisture resolves to `sample` at every outlet, and a cull/cull-grade flower lot
-  pays 350c where `florist_a` pays 1,000c for the same quote;
-- flower grade is stamped at harvest from stand quality and only decays; a later relabel
-  cannot upgrade it;
-- payable price is `min(booked value, grade-adjusted quote)`, so relabelling cannot mint.
+- Technical support: all 11 anchors cited by the prompt resolve to live, exported
+  symbols that run on Night ticks or settlement, not advisory helpers.
+- Economic result: re-probed on seed `1`. A 500 bu, 20% moisture, 48 h-held corn lot
+  carried a 600 c/bu book mark (300,000 c); after one Night it was 485 bu / 291,000 c,
+  and `sell_spot` settled 156,457 c net (sample grade, 6.75% scale shrink, 14,550 c
+  drying fee, 241 c/bu net). A sound 14% lot settled 229,425 c net on the same day.
+- No silent success (a spoiled lot settling at its booked grade) was observed. The
+  only findings are advisory/labelling and test-drift issues (see
+  [findings-and-fixes.md](findings-and-fixes.md)).
 
-The gap: the storage-heating contagion pass prices every lot at a hard-coded 25 C instead of
-the lot's recorded `grainTemperatureC` (S-1).
+## Evidence classes
 
-**Economic result: decay is priced, not cosmetic.** One Night of neglected wet storage cost
-~3.2% of the lot's value plus a grade downgrade; warm flower holding loses the whole vase
-life in three days versus five remaining days in a cooler. A tactic that tries to book
-revenue at the original grade is capped by the quote at sale.
+| Class | Used for |
+|---|---|
+| `source-verified` | Every `src/...ts#symbol` and `lat.md` anchor cited below, inspected in the current tree |
+| `runtime-probed` | Fixed-seed (`--seed 1`) engine and dispatcher probes on 2026-12-29 via Bun 1.5.0; no model provider was called |
+| `test-run` | Existing Bun unit tests run against the current tree |
 
-## Documents
+## Runtime probe summary (seed `1`)
 
-| # | Document | Headline |
+| Path | Observed | Classification |
 |---|---|---|
-| 1 | [01-wet-holding-and-heating.md](01-wet-holding-and-heating.md) | Wet clock runs every phase, Night shrink and heating charge it; contagion assumes 25 C. |
-| 2 | [02-mycotoxin-and-grade.md](02-mycotoxin-and-grade.md) | Warm/wet + DON resolves to `sample` at every outlet. |
-| 3 | [03-flower-postharvest.md](03-flower-postharvest.md) | Cut grade is stamped once; storage decay is monotone. |
-| 4 | [04-booked-versus-realized.md](04-booked-versus-realized.md) | Payable is `min(booked, quote)`; relabelling cannot mint. |
-| 5 | [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fixes. |
-| 6 | [verification.md](verification.md) | Probes, commands and what was not re-probed. |
+| Wet-holding clock | `advanceWetHoldingClocks` ages 10 h → 18 h; +40 h trips `limitsReached` at 48 h | enforced |
+| Wet holding, no sale | Night tick shrinks 500 → 485 bu (value 300,000 → 291,000 c) and posts a balanced 9,000 c loss entry | enforced |
+| Dispatcher phase sweep | `get_storage_status OK`; `manage_storage` aerate OK; three `end_phase` calls land on Night and shrink 495 → 480 bu | enforced |
+| Bin mixing | `binMixingSpoilageShare(2)=0`, `(6)=0.16`, `(10)=0.25` (capped); loss integer-safe (53 bu) | enforced |
+| Mixed bin | 20% + 14% co-located lots both 500 → 395 bu and graded `sample`; single Night debit (80 mixing + 4 wet = 84, ×1.25 storage-sensitive = 105) | enforced |
+| Silo heating | `siloHeatingRisk(20.5, 21, 25)=true`; heated 500 bu lot → 484 bu with `SILO_HEATING` notice (realized 600 c) | enforced |
+| Mycotoxin | `mycotoxinRiskIndex(20,20,48)=57.6 ≥ 50`; `effectiveGradeForLot` → `sample`; price 500 → 425 (−15%) | enforced |
+| Caller relabel | `sell_spot` ignoring caller `grade`; caller `priceCentsPerUnit`/`valueCents` → `INVALID_SALE / CALLER_PRICING_IGNORED` | enforced |
+| Flower cut window | `flowerCutWindowAllows` false outside Jun/Jul/Aug/Sep 1–20; booking and completion both gate with `CROP_NOT_MATURE` / TypeError | enforced |
+| Harvest grade | `flowerHarvestGrade` florist_a → florist_c at 12 delayed days → cull when damaged | enforced |
+| Relabel attempt | stamped florist_a + snapshot florist_c sells at florist_c (553 c/bunch), not florist_a | enforced |
+| Warm-hold decay | no-cooler: florist_a → florist_b (vase 3.3 d) → cull (0 d) in 2 nights; monotonic | enforced |
+| Cooler decay | 3 Nights at 3.5 °C: vase 8→7→6→5, florist_a→florist_b, 1% qty/value write-down | enforced |
+| Booked vs realized | 291,000 c booked → 156,457 c net cash; gap explained by grade, moisture shrink, drying fee, qty truth | enforced |
+| Flower outlet gates | `sell_direct` florist_direct cull → `UNACCEPTED_GRADE` + paid disposal; `flower_cull` pays 159 c/bunch; `sell_spot` flower → `NON_BUSHEL_LOT` | enforced |
 
-## Evidence labels
+## Report contents
 
-- **source-verified** - read in this checkout (`file:symbol`).
-- **runtime-probed** - `/tmp/opencode/probe-spoil.ts` (57 assertions) and
-  `/tmp/opencode/debug-wet-night.ts` (real Night tick), Bun 1.4.5, seed 1.
-- **committed-artifact** - catalog data.
-- **historical** - prior report lead, re-checked.
+- [verification.md](verification.md) — anchor resolution, runtime environment, test run
+- [runtime-probe.md](runtime-probe.md) — raw fixed-seed probe transcript
+- [01-wet-holding-and-heating.md](01-wet-holding-and-heating.md) — wet holding, bin mixing and silo heating
+- [02-mycotoxin-and-grade.md](02-mycotoxin-and-grade.md) — mycotoxin risk and sample-grade gate
+- [03-flower-postharvest.md](03-flower-postharvest.md) — cut window, harvest grade and warm-hold decay
+- [04-booked-versus-realized.md](04-booked-versus-realized.md) — booked value vs settled cash and NAV
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings and exact fixes
 
-## Prior report leads (replaced, not trusted)
+## Method
 
-- "Night heating contagion ignores recorded grain temperature" - **still present** (S-1).
-- "Mixing share is priced only inside the Night shrink" - **still present** (S-2, low).
-- "Wet holding limit crossings are reported but not priced directly / no notice" -
-  **resolved**: `market-system.ts` now emits a `WET_HOLDING_LIMIT` notice from
-  `advanceWetHoldingClocks`'s `limitsReached` (once per lot per day).
-- Prior report said no runtime probe was possible (Node-only environment); this re-run
-  executed the engine with Bun.
+- Evidence classes: `source-verified` for every anchor, `runtime-probed` for every
+  engine/dispatcher observation quoted above, `test-run` for the existing unit tests.
+- Every cited `src/...ts#symbol` was checked for file presence, symbol presence and
+  export status; every cited `lat.md` section exists in the current documentation.
+- Runtime probes were executed with Bun 1.5.0 from scripts under `/tmp` (not inside
+  the repository). No `src/`, test, catalog, config or `lat.md/` file was modified.

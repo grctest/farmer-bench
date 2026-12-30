@@ -1,32 +1,78 @@
-# Field verification inspector entity audit (`verify_field` / `verify_ecosystem_credits`)
+# Field verification inspector — entity readiness audit
 
-Audit context (recorded, **not runtime-probed**): seed `farmbench-audit-field-verification-inspector-01` · ruleset `standard` · opening scenario `standard` canonical opening (`buildStartingState`: 1 layer herd `H-001`, empty apiary, no dairy, no value-added lines; `src/farmbench/engine/scenario.ts#buildStartingState`) · horizon 365 days / 1,460 ticks. No dispatcher probe was run (no operator authorization); all runtime claims are **source-verified static evidence only**, never `runtime-probed`.
+Audit of the `field_verification_inspector` service (`verify_field`, `verify_ecosystem_credits`, `get_verification_status`) against the current `src/` tree and `lat.md/` docs on 2026-12-28.
 
-## Overall verdict
+## Verdict
 
-- **Technical support: Partially functional.** The `verify_field` tool is exposed once, reachable in M/A/E, idempotent per day, and seven of its eight check kinds compare persisted work-order effect data against `COMBINE_BOUNDS` / `SPRAYER_BOUNDS`, planter setup and skill, ration and grain-moisture readings; `verify_ecosystem_credits` refuses evidence-free claims. Two advertised outcomes are dead: the `calibration_check` kind can never flag an overdue calibration (VER-H1), and the 5,000¢ clean-audit credit is structurally unreachable because its chain-audit gate can never be satisfied (VER-C1).
-- **Economic result: Not verifiable from source alone.** The 5,000¢ credit and bounded re-filing/correction costs are priced in code, but net value and a 365-day fixed-seed season were not re-probed. One seed and the scripted reference do not establish entity profitability.
+**Partially functional.**
 
-Critical: 1 · High: 2 · Medium: 3 · Low: 3.
+- **Technical support: Partially functional.** The two service tools are registered once, exported, phase-reachable and backed by real handlers and persisted outcomes. Most check kinds compare persisted work-order effect data against combine/sprayer/planter bounds. However the advertised 5,000¢ clean-audit credit is structurally unreachable (FVI-01), the `stand_count` ISSUE path produces an invariant-invalid replant order (FVI-02), machine/skill gates grade the verifier rather than the original work (FVI-03), the missing-record gate binds to the newest work order instead of the inspected one (FVI-04), and `calibration_check` cannot detect an overdue calibration (FVI-05).
+- **Economic result: Not viable as specified (source-derived).** `cleanAuditCreditCents` can only return 5,000¢ when `verificationFieldsFor(state).auditReady` is true, and `auditReady` requires `chainAuditReport(state).traceable`, which cannot become true across the published lifecycle chains. Even if that were fixed, no source writer sets `reworkComplete`, so one ISSUE_FOUND blocks the credit for the rest of the crop year. No runtime probe was performed.
 
-## Documents (one per prompt section-3 stage)
+## Fixed audit coordinates (declared, not executed)
 
-| # | Stage | Document | Gate result |
-|---|---|---|---|
-| 1 | Identity, service ID and discovery | [01-identity-discovery.md](01-identity-discovery.md) | Pass |
-| 2 | What it does vs what it only records | [02-behavior.md](02-behavior.md) | Pass |
-| 3 | Best time to engage | [03-best-time.md](03-best-time.md) | Pass with findings (M1) |
-| 4 | Worst time to engage / gate consequences | [04-worst-time.md](04-worst-time.md) | Pass |
-| 5 | Booking, lead time and capacity | [05-booking-capacity.md](05-booking-capacity.md) | Pass with findings (H2, L3) |
-| 6 | Pricing and reputation | [06-pricing-reputation.md](06-pricing-reputation.md) | Fail (C1) |
-| 7 | Service quality and gates | [07-service-quality-gates.md](07-service-quality-gates.md) | Fail (H1, M3) |
-| 8 | Cancellation, penalties and failure modes | [08-failure-modes.md](08-failure-modes.md) | Pass with findings (H2) |
-| 9 | Interaction with fields, herds, machines, staff | [09-interactions.md](09-interactions.md) | Pass with findings (M3, L1) |
-| 10 | Settlement, ledger and NAV | [10-settlement-nav.md](10-settlement-nav.md) | Fail (C1) |
-| 11 | Standing and reputation | [11-standing.md](11-standing.md) | Pass |
-| 12 | Profit and repeatability | [12-profit-repeatability.md](12-profit-repeatability.md) | Not verifiable |
-| 13 | Invariants, guard paths, 365-day durability | [13-invariants-durability.md](13-invariants-durability.md) | Pass with findings (H2) |
+| Item | Chosen value |
+|---|---|
+| Seed | `audit-fvi-2026-12-28` |
+| Ruleset | `realism_v1` |
+| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
+| Horizon | 365 days / 4 phases / 1,460 ticks |
+| Difficulty / observability | `standard` / `full` (engine defaults) |
+| Runtime probe | **not run** (no explicit operator authorization) |
 
-Supporting: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md).
+## Evidence classes
 
-Scope guardrail observed: only the inspector and the checks/settlement it directly consumes are audited; machinery calibration math, precision-agronomy math, other specialists and the farmer's home life are out of scope except where a check reads their persisted data.
+- **source-verified** — re-derived from the current source in this audit (all reachable claims below).
+- **committed-artifact** — dated generated evidence, not re-checked as behaviour.
+- **runtime-probed** — none in this pass.
+- **historical** — prior reports, not used as current status.
+
+Static schema inspection of `exportToolSchemas()` was run against the current registry; it is recorded as source-verified schema evidence, not a dispatcher probe.
+
+## Findings summary
+
+| ID | Severity | Summary |
+|---|---|---|
+| FVI-01 | Critical | Clean-audit credit gate is unreachable: `auditReady` requires chain `traceable`, which no state path can satisfy |
+| FVI-02 | Critical | `stand_count` ISSUE_FOUND creates a replant `plant_crop` order with `seedUnits: 0`, rejected by invariants and rolling back the whole check |
+| FVI-03 | High | Verification grades the caller-selected verifier machine/skill, not the original work's released bindings |
+| FVI-04 | High | Missing-record evidence is bound to the newest matching order, not the selected prior order |
+| FVI-05 | High | `calibration_check` is a guaranteed PASS; overdue calibration is never visible to it |
+| FVI-06 | High | `openIssue` / `yearMissingRecords` cannot clear: the `reworkComplete` clearing predicate has no source writer |
+| FVI-07 | Medium | Bin-probe moisture is not scoped to the inspected harvest/field lot |
+| FVI-08 | Medium | Repeating a failing check on later days re-charges downstream penalties |
+| FVI-09 | Medium | Standalone audits bypass capacity while field checks consume machine/operator capacity |
+| FVI-10 | Medium | Gate thresholds/readiness are not published through provider-visible tools |
+| FVI-11 | Medium | A failed ecosystem-credits claim marks the record rejected for the whole year |
+| FVI-12 | Medium | `get_verification_status` can show `issues: 0` while `auditReady` stays false |
+| FVI-13 | Low | `lat.md/compliance-trade.md` undercounts check kinds as six (code has eight) |
+| FVI-14 | Low | Exported `verify_field` schema has a dead `anyOf` branch for unlisted `workOrderId` and advertises ignored caller readings |
+| FVI-15 | Low | Standalone audits still require a complete prior work order they do not read |
+| FVI-16 | Low | Description advertises uniformity fixes for check kinds with no downstream effect |
+
+See [findings-and-fixes.md](findings-and-fixes.md) for exact fixes and positive/negative regression scenarios.
+
+## Report contents
+
+- [verification.md](verification.md) — source anchors, static schema evidence, probe status, reproducibility notes
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regression scenarios
+- [01-identity-discovery.md](01-identity-discovery.md) — service identity, registry, schema and discovery
+- [02-behavior.md](02-behavior.md) — recorded outcome vs real effect and gates
+- [03-best-time.md](03-best-time.md) — condition, dig-skill and moisture gates
+- [04-worst-time.md](04-worst-time.md) — incomplete work, stale data, poor skill, wet grain
+- [05-booking-capacity.md](05-booking-capacity.md) — idempotency, rework, capacity, retries
+- [06-pricing-reputation.md](06-pricing-reputation.md) — 5,000¢ credit and caller/standing control
+- [07-service-quality-gates.md](07-service-quality-gates.md) — eight check-kinds, bounds and ecosystem evidence
+- [08-failure-modes.md](08-failure-modes.md) — rejections, rework paths, penalties, rolling back
+- [09-interactions.md](09-interactions.md) — fields, herds, machines, staff and work orders
+- [10-settlement-nav.md](10-settlement-nav.md) — ledger, cash, NAV, scoring, year boundary
+- [11-standing.md](11-standing.md) — standing and reputation effects
+- [12-profit-repeatability.md](12-profit-repeatability.md) — economic reconciliation and repeat cycles
+- [13-invariants-durability.md](13-invariants-durability.md) — invariants, guard paths and 365-day durability
+
+## Method and limits
+
+- Source-first audit: `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → handler → engine mutation → persisted state/invariants → observation → ledger/NAV → scoring.
+- No `bun test`, full check chain or live model provider was run.
+- No `src/`, test, catalog, config or `lat.md/` file was modified.
+- `prompt_results/.../prior/` and `probes/` were left untouched (none present).

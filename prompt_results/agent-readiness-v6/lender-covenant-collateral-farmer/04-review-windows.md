@@ -1,37 +1,66 @@
-# Stage 4 — Review windows (`file_lender_package`, `get_lender_status`, rollover)
+# Stage 4 — Lender review windows and package rollover
 
-**Gate result:** Fully functional. No runtime probe; all claims **source-verified**.
+**Stage verdict:** Partially functional. The filing tool, evidence checks, review-window boundaries, line-limit haircut, day-275 freeze, day-306 covenant check, and cure deadline are source-present. The complete first-year package is unreachable because `prior_year_tax_return` cannot exist in year zero, so the promised day-275 rollover cannot occur in the canonical 365-day season. A later re-filing outside the window can also degrade an already timely package.
 
-## Evidence matrix
+## Review-window matrix
 
-| Gate | Status | Evidence (exact symbol) | Class |
-|---|---|---|---|
-| Exposed | ✔ | `file_lender_package` (`finance-credit.ts:602`) with `inputSchema: schemaWithExtraArgs('file_lender_package','finance',{projectionArtifactId})`; `get_lender_status` (`finance.ts:1500`) both provider-visible | source-verified |
-| Reachable | ✔ | Phase `M/A/E`; no domain prereq; the projection artifact gate has a named enabling tool `manage_consultation` (`finance-credit.ts:664`) | source-verified |
-| Executed | ✔ | `lenderFiledDocuments` (`lender.ts:592`) year-stamps docs; `lenderPackageStatus` (`:117`) checks the six required documents; `operatingLineLimit` (`:384`) recomputes limit/spread | source-verified |
-| Effective | ✔ | Persists `lender_line_limit:<year>:cents`, `lender_line_spread:<year>:pts`, `lender_filed_day:<year>` (`finance-credit.ts:708-713`); `lenderLineLimitCents` is enforced by `borrow_operating_line` (`finance.ts:388-400`); `lenderLineSpreadPts` feeds Night rate (`lending-night.ts:73-76`) | source-verified |
-| Observable | ✔ | Result reports `filedDay`, `inReviewWindow`, `packageComplete`, `standingBand`, `lineLimit`; `get_lender_status` publishes package gaps and persisted limit/spread; `OPERATING_LINE_FROZEN` notice | source-verified |
-| Settled | ✔ | No direct money posting in filing; effects are limit/spread state consumed at draw and Night. Rollover freeze writes `line_frozen:<year>` + `operatingLineCents` (`lender.ts:1281-1298`) | source-verified |
-| Repeatable | ✔ | Year-stamped keys dedupe (`keys.filter(key => !applications.includes(key))`, `finance-credit.ts:683-686`); re-filing is a no-op on markers but recomputes terms; day-275 rollover guarded by `clock.day !== OPERATING_LINE_DUE_DAY` (`lender.ts:1268`) | source-verified |
+| Element | Source | Window / threshold | Effect | Evidence |
+| --- | --- | --- | --- | --- |
+| Review window predicate | `src/farmbench/engine/lender.ts#lenderReviewWindowOpen` | days 1–30 inclusive, or any day `>= 275` | Governs whether an incomplete package receives the 0.8 limit haircut and one-point spread; also controls whether a filed package is eligible for rollover | source-verified |
+| Package completeness | `src/farmbench/engine/lender.ts#lenderPackageStatus` | six documents: balance sheet, cash-flow projection, prior-year tax return, insurance proof, lease copies, crop plan | `complete` is true only when all six are present | source-verified |
+| Package filing | `src/farmbench/tools/registry/finance-credit.ts#file_lender_package` | | M/A/E; records state-backed evidence and year-stamped markers; returns `packageComplete`, `missingEvidence`, `inReviewWindow`, `lineLimit`, `standingBand` | source-verified |
+| Evidence integration | `src/farmbench/tools/registry/finance-credit.ts#lenderDocumentEvidence` | | Resolves ledger balance sheet, prior-year tax return, policies, lease agreements, and current-year crop plans; cash-flow projection must be a verified accountant artifact | source-verified |
+| Line-limit pricing | `src/farmbench/engine/lender.ts#operatingLineLimit`; `src/farmbench/engine/lender.ts#LENDER_BAND_TERMS` | `min(tier cap, borrowing base)`; incomplete package ×0.8 and +1 spread; RESTRICTED ×0.8 and +1 spread | Persists `lender_line_limit:<year>` and `lender_line_spread:<year>` funds | source-verified |
+| Day-275 rollover | `src/farmbench/engine/lender.ts#rolloverOperatingLine`; `operatingLineRollover` | due day 275; requires a package filed in an open review window and no open breaches | If it rolls, restores a previously frozen line; otherwise freezes `finance.operatingLineCents` at current debt and records `line_frozen:<year>` | source-verified |
+| Day-306 covenant check | `src/farmbench/engine/lender.ts#checkLenderCovenants` | day 306; cure deadline 313 | Waiver fee, spread step-up, cure marker, and default after the cure day | source-verified |
 
-## Recognized documents and the honest artifact gate
+## LCF-01 — Complete year-zero package and rollover are structurally unreachable
 
-- `LENDER_PACKAGE_DOCUMENTS` (`lender.ts:70-77`): `balance_sheet`, `cash_flow_projection`, `prior_year_tax_return`, `insurance_proof`, `lease_copies`, `crop_plan`.
-- A bare `cash_flow_projection` name is refused (`MISSING_DOCUMENT`, `finance-credit.ts:628-667`); the agent must supply a verified accountant artifact id `lender_doc:cash_flow_projection:<consultId>`, resolved by `resolveProjectionArtifact` (`src/farmbench/engine/consultation.ts:1711`) against a persisted accountant/finance consult with `quality ≥ MIN_PROJECTION_QUALITY (0.5)` (`consultation.ts:141`, `:644-661`, `:1720-1731`). This is a real, reachable chain, not a dead prerequisite — `manage_consultation` is the disclosed enabling tool.
-- Caller-supplied day/filedDocuments are not trusted on the mutation path: the handler stamps `state.clock.yearIndex`/`state.clock.day` itself (`finance-credit.ts:668-682`).
+`src/farmbench/tools/registry/finance-credit.ts#lenderDocumentEvidence` returns no evidence for `prior_year_tax_return` whenever `yearIndex < 1`:
 
-## Incomplete package effects
+```text
+case 'prior_year_tax_return':
+  if (yearIndex < 1) return { enablingTool: 'advance_one_day' };
+```
 
-`operatingLineLimit` applies `INCOMPLETE_PACKAGE_LIMIT_PCT = 0.8` and `INCOMPLETE_PACKAGE_SPREAD_PTS = 1` (`lender.ts:58-61`, `:398-407`), compounded by `LENDER_BAND_TERMS` for RESTRICTED standing (`:366-376`). `lenderStandingBand` downgrades an incomplete package to WATCH and any open breach to RESTRICTED (`:1305-1317`). When the filing is outside the review window, the handler passes `{complete:false,...}` to `operatingLineLimit` (`finance-credit.ts:698-701`), so an off-window filing cannot buy full terms.
+A canonical run starts at `initialClock()` with `{ yearIndex: 0, day: 1, ... }` and a 365-day benchmark has only one crop year (`DAYS_PER_CROP_YEAR = 365`, `TICKS_PER_CROP_YEAR = 1460`). No `tax_filed:0` or prior-year marker exists in the opening state, and `file_tax_return` can only produce a marker for the current year (and only after day 300). Therefore:
 
-## Day boundaries
+1. `file_lender_package` can never record a complete six-document package in year zero. `packageStatus.complete` is always false, so the 0.8 limit haircut and +1 spread apply whenever a package is filed.
+2. `rolloverOperatingLine` requires `packageStatus.complete` and an in-window filing. Because that is impossible in the whole 365-day season, the day-275 operating line always freezes at current debt rather than rolling forward.
+3. `get_lender_status` does surface the missing evidence and the `advance_one_day` hint, but advancing one day never creates a prior-year return; it only reaches year 1 after the benchmark horizon.
 
-- Review window opens day 1 and closes day 30, and reopens from day 275 (`lenderReviewWindowOpen`, `lender.ts:128-136`: `1..30 || day ≥ 275`).
-- Operating line due day 275 (`OPERATING_LINE_DUE_DAY`, `lender.ts:51`); covenant check day 306 (`lender.ts:105`); cure-by day 313; horizon 365. All boundaries are inside the 365-day horizon (no beyond-horizon impossibility).
-- At day 275 `checkLenderCovenants` records breach markers (`lender.ts:1084-1098`) and `rolloverOperatingLine` (`lender.ts:1264-1299`) freezes the line when the package is incomplete or a breach is open (`operatingLineRollover`, `:971-1001`). A frozen line is recovered by repaying from sales (`repay_operating_line`, `finance.ts:489`), re-filing, or curing the breach; there is no silent auto-unfreeze.
+This is **source-derived arithmetic**, not a runtime observation. It is a **High** obstruction to the persona's lender-relationship edge in the specified 365-day horizon. The fix is to give year-zero runs a state-backed substitute (for example an opening-year financial statement or a lender-accepted `no_prior_return` evidence rule) and make `lenderPackageStatus` aware of it; a future-year run may keep the existing marker rule. Positive regression: a year-zero farm with the other five documents and a verified projection reaches `packageComplete: true` and rolls at day 275. Negative regression: a year-zero farm missing the projection remains incomplete.
 
-## Rating / band isolation
+## LCF-06 — Re-filing outside the window can destroy timely package terms
 
-Source-verified: `get_lender_status` uses `creditRatingFromApplications(applications)` for the recorded rating and only accepts a caller `rating` under `whatIf === true` (`finance.ts:1601-1612`); `lenderReadoutExtras` falls back to B for unknown ratings (`lender.ts:1426-1432`). `request_credit` explicitly echoes a caller `rating` as ignored (`finance-credit.ts:232`).
+`file_lender_package` always computes `inReviewWindow` from the *current* `state.clock.day` and always writes `lender_filed_day:<year>` to that same day (`src/farmbench/tools/registry/finance-credit.ts#file_lender_package`). It also recomputes the persisted line limit with `inReviewWindow ? packageStatus : { complete: false, ... }`.
 
-Fixes & regressions: none originating in this stage; [OBS-01](findings-and-fixes.md) affects deadline visibility here.
+Consequently, if an agent files a complete package during days 1–30 and later calls `file_lender_package` again on day 31–274 (even to re-submit the same documents or to add a cursor/dry administrative check), the day is now outside the window, so:
+
+- `lender_filed_day` is overwritten with the later day;
+- the persisted line limit is recomputed with an incomplete-package haircut (0.8) and +1 spread;
+- the day-275 rollover check sees `filedInWindow === false` and refuses to roll forward.
+
+This is a **Medium** source-verified regression risk because the tool has no idempotent "keep first timely filing" rule. The fix is to preserve the earliest in-window filed day, and to avoid re-pricing an existing timely package when a later call adds no new evidence.
+
+## Window boundary behavior
+
+- `lenderReviewWindowOpen(1)` and `lenderReviewWindowOpen(30)` are true; `lenderReviewWindowOpen(31)`–`274` are false; `275` and later are true. This matches the documented first and second window boundaries.
+- `file_lender_package` can be called at any time in M/A/E; filing outside the window is accepted as a record of the evidence but is priced at incomplete terms. That is a deliberate "window matters" behavior, but it conflicts with the re-file rule above.
+- `get_lender_status` reports `reviewWindowOpen`, `package.missing`, `lineLimit`, `persistedLineLimitCents`, `persistedSpreadPts`, and `rollover` so the agent can reason about the boundary.
+
+## Gate assessment
+
+| Gate | Result | Reason |
+| --- | --- | --- |
+| Exposed | Pass | `file_lender_package` and `get_lender_status` are registered, phase-open, and schema-exposed. |
+| Reachable | Partial | Evidence paths are real, but the year-zero `prior_year_tax_return` is unreachable, so complete-package status is unreachable. |
+| Executed | Pass | Filing resolves evidence, writes markers, and returns the package state. |
+| Effective | Partial | Line limit/spread and rollover use state-derived package status; the rollover cannot fire in the whole first-year horizon. |
+| Observable and recoverable | Pass with caveat | Missing evidence and enabling tools are returned; re-filing outside the window can silently worsen terms. |
+| Settled and durable | Pass | Markers are year-stamped in `programsState`; line-limit/spread are in `funds`; no tree mutation. |
+| Repeatable and economical | Partial | Repeat filing does not add duplicate documents; it can still overwrite filing-day metadata and degrade terms. No runtime probe. |
+
+## Evidence class
+
+All claims in this file are **source-verified** current-source findings plus **source-derived arithmetic** for year-zero impossibility. No runtime probe was performed.

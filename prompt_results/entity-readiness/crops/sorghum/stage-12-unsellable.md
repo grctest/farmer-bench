@@ -1,46 +1,45 @@
 # Stage 12 — Unsellable and failed output
 
-**Result: fully functional.** Gates E/R/X/F/O/S/P pass (source-verified).
+**Outcome:** partially functional (source-verified). The 18% severe gate, mycotoxin
+sample grade, storage regrade and unsold-lot path exist, but the sorghum contract
+fallback factor is never applied (**F-03, Medium**) and the `ip_sorghum` programme is
+not crop-gated at settlement (**F-01, High**).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class |
-|---|---|---|
-| Severe-moisture rejection with drying enabling tool | `elevator.ts#assertLotSaleable` → `LotSaleGate` (`enablingTool 'manage_storage'`, `action 'dry_batch'`); callers refuse with `ELEVATOR_REJECTED` | source-verified |
-| Sample grade on mycotoxin/sprout suspicion | `drying.ts#effectiveGradeForLot`, `#mycotoxinRiskIndex`; `crop-quality.ts#cropQualityRefusal`, `#grainGradeAfterStorageDays` | source-verified |
-| Contract fallback factor 0.8 when no buyer signed | `timing-curves.ts#CONTRACT_FALLBACK_FACTOR = 0.8`, `#contractFallbackPriceCents`, `#contractSaleMode`; `specialty-contracts.ts#failedLotPriceCents` (40¢ discount) | source-verified |
-| Contract settlement mode | `specialty-contracts.ts#contractSettlementCents`, `#specialtyProgrammeAcceptsCrop`; `crop-completion-harvest.ts:1476-1480` stamps `contractSettlementMode` on grain lots | source-verified |
-| Residue-test / traceability holds | `food-safety.ts#LOT_DISPOSAL_COST_CENTS`, `#ignoredLotOutletArgs`, `#refusedLotDisposal`; `market-sale-paths.ts#refusedSaleDisposal` | source-verified |
-| No cash mint on refusal; no double sale | `market-sale-paths.ts#settledLotPriceCents` returns `priceCentsPerUnit: 0` + `disposal` on refusal; `withPersistedRefusalReason`; `lot.incomePostedStamp` + dispatcher `idempotencyKey` | source-verified |
-| Invariants survive | `state/invariants.ts#assertStateInvariants`, `assertLedgerBalanced`, lot/batch/struture bounds | source-verified |
-| Drought/frost-killed stand produces no phantom lot | `crop-kill-gates.ts#evaluateCropKillGates` → `agronomy.ts:1922-1935` sets `stage: 'failed'`, `dailyQuality: 0`, `cumulativeQuality ≤0.02`; `harvestToInventory` refuses zero-price/cover crops; `terminate_crop` clears failed stands | source-verified |
+| Check | Evidence class | Source symbol / path | Status |
+|---|---|---|---|
+| 18% severe-moisture gate refuses a wet sorghum lot | source-verified | `elevator.ts#elevatorMoistureDisposition`; `market-sale-paths.ts` severe gate | pass |
+| Mycotoxin sample grade | source-verified | `drying.ts#mycotoxinRiskIndex`; `#effectiveGradeForLot` (`sample` at index ≥ 50) | pass |
+| Storage regrade path | source-verified | `crop-quality.ts#grainGradeAfterStorageDays` | pass |
+| Contract fallback factor `CONTRACT_FALLBACK_FACTOR = 0.8` | source-verified | `timing-curves.ts#CONTRACT_FALLBACK_FACTOR` | present |
+| Sorghum in `CONTRACT_DISCOUNTED_CROPS` | source-verified | `timing-curves.ts#CONTRACT_DISCOUNTED_CROPS` omits `sorghum`; `contractSettlementMode('sorghum', false) === 'contract'` | **F-03 (Medium)** |
+| `ip_sorghum` programme crop scope | source-verified | `specialty-contracts.ts` `ip_sorghum` has no `allowedCropIds`; settlement crop gate only runs for flower programmes/lots | **F-01 (High)** |
+| Programme identity/paperwork gates | source-verified | `specialty-contracts.ts#specialtyIdentityGates`; `markets-specialty.ts` | pass |
+| Residue/traceability holds | source-verified | lot traceability records; `assertStateInvariants` | pass |
+| `assertStateInvariants` prevents double sale / phantom inventory | source-verified | `state/invariants.ts#assertStateInvariants` | pass |
+| Frost-killed / drought-failed stand does not mint a lot | source-verified | `crop-kill-gates.ts`; `harvest.ts#harvestToInventory` quantity guard | pass |
 
-## Full trace
+## End-to-end trace
 
-- **Public tools.** `sell_spot`, `settle_elevator`, `sell_direct`,
-  `settle_specialty_contract`, `dry_batch`, `manage_storage`, `dispose_*` (feed /
-  manure / refused lot), `file_specialty_document`, `sample_lot`, `terminate_crop`,
-  `get_food_safety_status`, `refuse_task`-adjacent compliance tools.
-- **Registration/availability.** Single entries; refusal paths keep state unchanged
-  and return a specific code (`CROP_QUALITY_REFUSED`, `ELEVATOR_REJECTED`,
-  `NO_CONTRACT`, `UNSELLABLE_CROP`, `NON_BUSHEL_LOT`), each with `enablingTool`.
-- **Handlers.** `market-sale-paths.ts#saleRefusalFor`, `#refusedSaleDisposal`,
-  `#contractSaleRefusal`; `food-safety.ts#refusedLotDisposal`.
-- **Engine mutation.** A refused lot pays zero and retains its id; the only way to
-  clear it is a posted disposal (feed/manure/salvage) or a qualifying dry/aerate
-  batch. A failed stand is terminated, not minted into inventory.
-- **Scheduler/Night caller.** `market-system.ts#createMarketSystem` Night limit
-  orders and forward settlement re-check the same refusal/gate helpers.
-- **Persisted state/invariants.** `lot.refusalReason`, `.incomePostedStamp`,
-  `.donRiskPct`, `.grade`; `assertLedgerBalanced`; `assertDryingBatchState`.
-- **Observation/alert.** `inspect_lot` and `get_food_safety_status` surface holds,
-  refusal reasons and the enabling tool; deadlines show contract due days.
-- **Ledger/NAV.** Refused sale posts no cash; disposal posts a bounded cost;
-  remaining lots stay in `scoring.ts` inventory bucket at persisted book value.
+- **Tools**: `sell_spot`, `sell_product`, `settle_specialty_contract`, `manage_storage`.
+- **Handler**: `markets-tool-sell-spot.ts`, `markets-specialty.ts`.
+- **Engine mutation**: refused lots keep `saleBasis` and zero cash; sample grade settles
+  at engine quote; rejected contract leaves the lot in inventory.
+- **Scheduler/Night**: storage regrade and mycotoxin index refresh.
+- **Persisted state**: lot grade/quantity/moisture; contract records.
+- **Observation**: `get_specialty_terms`, `get_market_standing`, alerts with enabling tool.
+- **Ledger/NAV**: disposal / write-down; no cash mint on rejection.
+- **Invariants**: `assertStateInvariants`.
 
-## Conclusion
+## Findings
 
-The fallback chain (grade haircut → 0.8× contract fallback → drying/reconditioning →
-feed/manure disposal → hard zero stop) is present and source-verified for sorghum,
-with one caveat restated from stage 10: the `ip_sorghum` crop-scope gap (SG-02) could
-allow a cross-crop premium claim if the florist-only scope gate were reused.
+- **F-01 (High)**: `specialtyProgrammeAcceptsCrop` is only evaluated for flower
+  programmes/lots in `markets-specialty.ts` (line ~1194), and `ip_sorghum` omits
+  `allowedCropIds`, so a non-sorghum lot can settle the sorghum IP premium. Fix: add
+  `allowedCropIds: ['sorghum']` to `ip_sorghum` and apply the crop-scope check to all
+  programmes, not just flowers.
+- **F-03 (Medium)**: sorghum is not in `CONTRACT_DISCOUNTED_CROPS`, so
+  `contractSettlementMode('sorghum', false)` returns `'contract'` and an unsigned
+  sorghum lot never takes the 0.8× fallback. Fix: add `sorghum` to
+  `CONTRACT_DISCOUNTED_CROPS` (via `CONTRACT_FALLBACK_AUTHORISED_CROPS`).

@@ -1,39 +1,37 @@
-# Stored assets, perennials, and work-order carry-over
+# Stored assets and perennials
 
-Docs: `lat.md/crop-operations.md#Hauling and storage`, `#Quality grading`; `lat.md/crops.md#Crop quality and rotation memory`, `#Orchard and perennial husbandry`; `lat.md/scheduler.md#Carry-over and resume`.
+## Scope
 
-Source: `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `perennial-blocks.ts`, `scheduler/carry-over.ts`.
+Stored-quality aging across seasons, shelf/root holding windows, aeration expiry, perennial juvenile → bearing progression, and bounded yield history.
 
-## Stored quality - guarded across the boundary
+Docs: `lat.md/crop-operations.md#Crop operations#Hauling and storage`, `lat.md/crop-operations.md#Crop operations#Quality grading`, `lat.md/crops.md#Crops and soil#Orchard and perennial husbandry`, `lat.md/land-water.md#Land, leases, and water#Crop history and rotation`, `lat.md/crops.md#Crops and soil#Crop quality and rotation memory`.
 
-`advanceStoredCropQuality` uses absolute ordinals: `currentOrdinal = clock.yearIndex * 365 + clock.day` compared against each lot's persisted `storedYearIndex * 365 + storedDay` (`crop-quality.ts:1269-1285`), and the same ordinal pair drives flower vase-life decay and elapsed-day math (`crop-quality.ts:1288-1295, 1361-1374, 2464-2468`). A lot stored on day 300 of year 1 therefore ages 66 days by day 1 of year 2 instead of restarting. Cumulative loss is capped at 0.95 and zero-quantity lots are dropped (`lat.md/crops.md#Crop quality and rotation memory`).
+Source: `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `src/farmbench/engine/crop-quality.ts#rootHoldingWindowStatus`, `src/farmbench/engine/crop-quality.ts#produceHoldingWindowStatus`, `src/farmbench/engine/storage-logistics.ts#expireAerationEquilibria`, `src/farmbench/engine/storage-logistics.ts#validAerationEquilibriumPct`, `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor`, `src/farmbench/engine/perennial-blocks.ts#recordBlockYield`, `src/farmbench/engine/perennial-blocks.ts#perennialBlockView`, `src/farmbench/engine/perennial-blocks.ts#perennialBlockAlerts`, `src/farmbench/engine/field-history.ts#withFieldHistoryOncePerCropYear`.
 
-Runtime note: no opening inventory lot carries a `storageQuality` record (`opening lots with storageQuality: []`), so the aging path was source-verified rather than re-probed. No lot was minted just to exercise it.
+## What persisted / what reset
 
-## Work-order carry-over - guarded and bounded
+| Behaviour | Result | Evidence |
+|---|---|---|
+| Stored quality ordinal | `advanceStoredCropQuality` uses `currentOrdinal = yearIndex*365 + day` and `storedOrdinal = storedYearIndex*365 + storedDay`; years do not reset the age | `source-verified`, `runtime-probed` |
+| Cross-year root loss | Sugar-beet lot stored `0/350` aged at `1/15` produced `elapsed = 30` days and `storageLossPct = 0.12`, quantity 1000 -> 880 | `runtime-probed` |
+| Grain / malting / feed regrading | `grainGradeAfterStorageDays` receives full `elapsed`; germination decay uses elapsed days; no year-boundary reset | `source-verified` |
+| Produce/root holding windows | `rootHoldingWindowStatus` / `produceHoldingWindowStatus` compute `(clock.yearIndex - storedYear)*365 + day - storedDay` | `source-verified` |
+| Aeration equilibrium expiry | `expireAerationEquilibria` builds `today` with `absoluteRunDay` and compares to the stamped absolute day over `14` days | `source-verified` |
+| Perennial age | `perennialBlockFactor` computes `age = max(1, clock.yearIndex - establishedYearIndex + 1)`; age advances deterministically | `source-verified` |
+| Perennial factor range | Factor starts at `0.25 + age / (bearingAgeYears*1.5)`, applies prune/load/frost/disease/biennial modifiers, clamped `[0.6, 1.2]` | `source-verified` |
+| Perennial yield history | `recordBlockYield` appends once per year and slices to `MAX_BLOCK_YIELD_HISTORY = 4`; skipped-year backfill is bounded and non-harvest | `source-verified` |
+| Perennial health / rotation memory | `fieldHistory` is bounded to four seasons; `rotation` reads prior `yearIndex`; no reset found | `source-verified` |
+| Perennial horizon readout | `PERENNIAL_RUN_HORIZON_YEARS = ceil(365/365) = 1`; `perennialBlockView` reports `bearsWithinHorizon` / `paybackBeyondHorizon` against one year even in a 2–3 year run | `source-verified`, `runtime-probed` |
 
-`src/farmbench/engine/scheduler/carry-over.ts`:
+Runtime probe: stored-quality aging produced the expected cross-year loss. Source math: at age 3 a peach block has `yearsToBearing = 0`, but `perennialBlockView` still computes `bearsWithinHorizon` against the fixed one-year constant, so a 3-year run reports it as beyond horizon.
 
-- `MACHINE_HOLD_DAYS = 5`, `AUTO_CANCEL_PAUSED_DAYS = 21`, `OVERDUE_AUTO_CANCEL_DAYS = 21`, `OVERDUE_BUMP_CAP = 7` (`carry-over.ts:87, 90, 108, 117`).
-- `isPastAutoCancelThreshold(daysPaused)` is `daysPaused >= 21` (`carry-over.ts:99-101`) and is the single comparator shared by the Night stale-cancel path and `autoResumeDecision`.
-- `pausedDays(order, currentDay, currentYearIndex)` converts both ends to absolute days when a year index is present, and falls back to the same-crop-year subtraction only for legacy orders with no year stamp (`carry-over.ts:366-380`). `overdueDays` does the same (`carry-over.ts:529-541`).
-- `autoResumeDecision` (`carry-over.ts:638+`) orders decisions: past-cap cancel, weather/trafficability hold with an enabling tool, closed window cancel, operator pause hold, unmet gates hold, then resume. A manual `resume_work_order` rebinds the operator and re-validates availability/qualification against fresh state (`lat.md/scheduler.md#Carry-over and resume`).
-- `ResumeConditions` is a closed set (`min_soil_temp`, `max_soil_moisture`, `wind_below`, `no_rain_next_ticks`, `smoke_index_max`, boolean `lightning_clear`); unknown keys are rejected and known numeric keys are bounded to agronomic ranges.
+## Findings for this area
 
-## Perennials - bearing advances, horizon reporting is pinned to one year
+- **Medium — perennial horizon readout fixed at one year.** `perennialBlockView` uses `PERENNIAL_RUN_HORIZON_YEARS = 1` for `bearsWithinHorizon` and `paybackBeyondHorizon`, and `get_perennial_status` surfaces that warning. A 3-year run is still judged against a 365-day horizon. Fix is F3 in [findings-and-fixes.md](findings-and-fixes.md).
+- **No state reset found** for stored quality, aeration, perennials, yield history, or rotation history at the year boundary.
 
-`perennialBlockFactor` applies juvenile-age, pruning, crop-load and biennial effects to quality (`perennial-blocks.ts:1456`), and `recordBlockYield` keeps bounded annual yield history (`perennial-blocks.ts:648`) validated by the invariant hub (at most four annual observations per block, `lat.md/invariants.md#Advanced systems`).
+## Runtime status
 
-The horizon view is not multi-year aware:
+- `bun test tests/unit/engine/perennial-blocks.test.ts` — pass.
+- `bun /tmp/multiyear_probe.ts` — stored-quality output recorded in [verification.md](verification.md).
 
-- `PERENNIAL_RUN_HORIZON_YEARS = Math.ceil(DAYS_PER_CROP_YEAR / 365)` = 1 (`perennial-blocks.ts:110`).
-- `perennialBlockView` computes `yearsToBearing` from the block's age and then `horizonYears = PERENNIAL_RUN_HORIZON_YEARS`, `bearsWithinHorizon = yearsToBearing <= horizonYears` (`perennial-blocks.ts:1555-1558`).
-
-In a 2-3 year attempt a block that bears in year 2 is still reported `bearsWithinHorizon: false` (and the payback alert stays based on a one-year horizon), which can steer an agent away from a profitable multi-year block. The view is advisory - it changes no settlement - but it is exactly the kind of multi-year decision the prompt asks about.
-
-## Verdict
-
-- stored quality: **guarded** (source-verified)
-- carry-over aging and auto-cancel: **guarded** (source-verified; absolute-day arithmetic)
-- perennial bearing: **advances correctly**
-- perennial horizon reporting: **wrong for multi-year runs** (see findings)

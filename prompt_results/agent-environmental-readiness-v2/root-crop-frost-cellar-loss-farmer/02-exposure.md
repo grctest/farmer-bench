@@ -1,56 +1,72 @@
 # Stage 2 — Exposure
 
-Question: does `rootFrostExposureLossPct` derive loss from the night's minimum temperature and
-whether the lot is protected?
+## Question
 
-## What works
+Does `rootFrostExposureLossPct` derive loss from the night's minimum temperature and whether the lot is protected?
 
-- **source-verified** `src/farmbench/engine/crop-quality.ts#rootFrostExposureLossPct`
-  (lines 474-480) returns 0 for a protected clamp, a non-finite value or a non-freezing night
-  (`tMinC >= 0`), and otherwise `clamp(-tMinC * 0.005, 0, 0.05)` — 0.5% per sub-zero degree,
-  capped at 5% per night.
-- **source-verified** The `tMinC` input is the live regional weather read of the Night pass
-  (`src/farmbench/engine/agronomy.ts:2203-2207`, `weatherForRunDay` at line 1267), not a caller
-  value; no tool accepts `tMinC` for this path.
-- **source-verified** The share is applied as `keep = 1 - lossPct` to both `quantity` and
-  `valueCents` (`crop-quality.ts:506, 520-521`), so exposure reaches the persisted lot, not only
-  a notice.
-- **source-verified** The helper is documented for agents/developers in
-  `lat.md/crop-operations.md:72` ("charges 0.5% per sub-zero degree, capped at 5%, to unprotected
-  root lots").
+## What the code does
 
-## Gaps
+- `src/farmbench/engine/crop-quality.ts:496` — `rootFrostExposureLossPct(tMinC, protectedClamp)`:
 
-- **source-verified (F3, re-rated High)** The only caller is gated on a random event, not on
-  temperature: `src/farmbench/engine/agronomy.ts:1281-1285` computes
-  `frost = isEventActive(state.events, 'frost', ticks)` and line 2205 passes `active: frost`.
-  `src/farmbench/catalog/data/events/events.json` publishes `frost` with
-  `annual_probability: 0.18` and `duration_ticks: 4` (one day at four phases), while the
-  `cold_snap` event (0.16/year, 8 ticks, affecting weather/livestock/apiary/structures) is not
-  read by the storage path at all. Every freezing night outside that one event day charges
-  nothing, so the expected number of charged Nights is about 0.18 per season and the mechanic is
-  effectively unobservable.
-- **source-verified (F5)** The 5% nightly cap (`clamp(..., 0, 0.05)`) makes −10 °C and −30 °C
-  identical; a severe cold snap is under-priced.
-- **source-verified (N1)** Exposure ignores cellar temperature, ventilation and structure:
-  `applyRootFrostExposure` reads only `storageQuality.clampCondition` and `storageLossPct`
-  (`crop-quality.ts:498-535`). A lot recorded at 10 °C in a sound cellar takes the same hit as
-  one sitting outside, and the catalog root structure (`build_root_storage`,
-  `src/farmbench/tools/registry/operations.ts:560-661`) carries no heating or insulation field.
-- **source-verified (N10)** `rootFrostExposureLossPct`'s `protectedClamp` argument is exercised
-  by no production caller: `applyRootFrostExposure` pre-filters protected lots and always passes
-  `false` (`crop-quality.ts:501-504`), so protection is checked twice and one check is dead.
+  ```ts
+  if (protectedClamp || !Number.isFinite(tMinC) || tMinC >= 0) return 0;
+  return clamp(-tMinC * 0.005, 0, 0.05);
+  ```
+
+  Linear 0.5% per sub-zero degree, capped at 5% at −10 °C. Non-finite and ≥ 0 °C nights return exactly 0.
+  Protected clamps return exactly 0.
+- `src/farmbench/engine/crop-quality.ts:505` — `applyRootFrostExposure` already skips
+  `quality.clampCondition === 'protected'` and lots without `storageQuality`; it calls the helper with
+  `protectedClamp: false` only after that filter, so the two gates agree.
+- `src/farmbench/engine/crop-quality.ts:1245` — `rootCellarConditionMultiplier` is the warm/dry holding
+  multiplier consumed by the Night decay sweep (`advanceStoredCropQuality`, `crop-quality.ts:1544`).
+- `src/farmbench/engine/observe-alerts.ts:5607` maps `ROOT_FROST_EXPOSURE` to `configure_root_store`.
+
+## Runtime probe (root frost helper, seed 1)
+
+`rootFrostExposureLossPct` table produced by the fixed-seed probe:
+
+| `tMinC` | unprotected | protected |
+|---|---|---|
+| −8 | 0.04 | 0 |
+| −5 | 0.025 | 0 |
+| −3 | 0.015 | 0 |
+| −1 | 0.005 | 0 |
+| 0 | 0 | 0 |
+| 3 | 0 | 0 |
+
+`rootCellarConditionMultiplier` table:
+
+| temperature °C | RH % | multiplier |
+|---|---|---|
+| 7 | 92 | 1.00 |
+| 20 | 92 | 2.20 |
+| 2 | 92 | 1.08 |
+| 7 | 60 | 1.60 |
+| (absent) | (absent) | 1.00 |
+
+## Verdict
+
+**Pass as coded.** The helper is pure, deterministic, bounded and correctly keyed on the night minimum and
+the protected flag. The multiplier behaviour matches the published 4–10 °C / 90–95% RH band.
+
+Two boundaries worth noting:
+
+- The multiplier is only applied to **potato** lots (`isPotatoRoot` in `crop-quality.ts:1527-1551`). Sugar-beet lots
+  read `holdingTempC`/`holdingRhPct` but the Night sweep returns `cellarMultiplier = 1`; the catalog
+  `sugar_beet` profile also has `safe_storage_temperature_c: null`, so `configure_root_store` reports no band.
+  This matches the tool description ("the Night pass accelerates potato rot outside the catalog 4-10 C / 90-95%
+  RH band") but leaves the sugar-beet half of the lens with no temperature response.
+- The exposure helper is only ever called from the Night path
+  (`src/farmbench/engine/agronomy.ts:2409`); there is no read-only "what would tonight cost me" query a
+  text agent could use to decide to protect a clamp.
 
 ## Fix
 
-- Drive exposure from temperature: in `agronomy.ts`, pass
-  `active: weather.tMinC < 0` (optionally `|| frost`) instead of `active: frost`; the helper
-  already returns 0 for non-freezing nights, so this is safe and makes the path fire on real
-  freezing nights. If the event model is intended to represent a hard freeze, also read
-  `cold_snap` and publish the threshold.
-- Replace the flat cap with a bounded structure/insulation term (for example a multiplier from
-  `structure.condition` and an insulation attribute) and let a heated store at or above 0 °C
-  reduce exposure to zero; register the resulting constants in the provisional/calibration
-  register rather than inline literals.
-- Remove the `protectedClamp` parameter or pass the real clamp condition; keep one protection
-  check.
+- Export `ROOT_FROST_THRESHOLD_C = 0` and a `rootFrostExposurePreview(tMinC, clampCondition)` wrapper from
+  `src/farmbench/engine/crop-quality.ts` and publish it in the observation (see
+  [01-orientation.md](01-orientation.md)).
+- If sugar beet is meant to share the lens, add `safe_storage_temperature_c` /
+  `safe_storage_relative_humidity_pct` to its `src/farmbench/catalog/data/grain-handling.json` profile and drop
+  the `isPotatoRoot` restriction at `crop-quality.ts:1527`.
+

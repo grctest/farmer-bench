@@ -1,95 +1,85 @@
-# Stage 5 — Coverage protection
+# 5. Coverage protection
 
-**Stage verdict: Fully functional.** Insurance enrollment, acreage filing,
-prevented-planting claims, coverage-void penalties, Night settlement and status
-reads are all wired with state-derived amounts, one-shot markers and enabling
-codes. **Evidence class: source-verified**; no runtime probe. No finding is
-raised in this stage.
+**Scope:** `enroll_insurance` (`M/A/E`) before the sales-closing deadline, `file_acreage_report`
+(`M/A/E`) for planted acres, `claim_prevented_planting` (`M/A/E`) only with a real policy, active
+event and filed acreage, plus `get_insurance_status` (`*`). Trace final-planting coverage voids,
+prevented-planting scheduling/Night settlement, indemnity ledger/NAV, and rejection codes with
+enabling tools.
 
-## Public surface and schema
+**Evidence baseline:** `source-verified`; seed none; ruleset `realism_v1`; opening canonical
+`createOpeningState`; horizon 365 days. No dispatcher probe.
 
-| Tool / action | Symbol | Entry | Phase/domain |
+## Evidence matrix
+
+| Check | Exact symbol / tool | Evidence class | Result |
 |---|---|---|---|
-| `enroll_insurance` (`enroll` / `cancel` / `renew`) | `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries`, order 23 | single entry | `M/A/E` / `insurance` |
-| `file_acreage_report` (`file_acreage_report`) | `src/farmbench/tools/registry/finance.ts#financeToolEntries`, order 36.11 | single entry | `M/A/E` / `finance` |
-| `claim_prevented_planting` (`claim_prevented_planting`) | `insurance.ts:686-...`, order 23.5 | single entry | `M/A/E` / `insurance` |
-| `get_insurance_status` (`get_insurance`) | `src/farmbench/tools/registry/observe.ts#observeToolEntries`, order 29 | single entry | `*` / `observe` |
+| Enroll before sales closing | `enroll_insurance` checks `currentDay > RMA_INSURANCE_DEADLINES.salesClosingDay` → `DEADLINE_PASSED` | source-verified | Pass (run day 15) |
+| Insured acres state-derived | `insuredAcresAuthority` + `farmAcreageForAid`; over-limit → `INVALID_ACRES` | source-verified | Pass |
+| One active crop policy per year | `cropYearPolicies` → `ALREADY_FILED` | source-verified | Pass |
+| APH / price / premium derived | `aphYieldFromHistory` (≥4 yr) else profile; `rmaInsurancePremiumCents`; subsidies from `INSURANCE_RATES` | source-verified | Pass |
+| Sales-closing marker auto-filed | `enroll_insurance` writes `filed:insurance_sales_closing:<day>` | source-verified | Pass |
+| `file_acreage_report` deadline | `FSA_ACREAGE_REPORT_DEADLINE_DAY = 137` → `DEADLINE_PASSED` (`ACREAGE_REPORT_LATE`) | source-verified | Pass |
+| Acreage bounded by fields | `farmAcreageForAid` → `INVALID_ACRES` | source-verified | Pass |
+| Acreage report writes compliance marker | `complianceFiledKey('acreage_report', yearIndex, complianceDay)` + `acreageReportKey` + `fsa_acreage_day:` marker | source-verified | Pass |
+| Prevented-planting requires real policy | `claim_prevented_planting` → `UNKNOWN_POLICY`, `UNSUPPORTED_CROP` | source-verified | Pass |
+| Requires active event | matches `state.events` active, same year, `PREVENTED_PLANTING_EVENT_IDS` → `UNLINKED_EVENT` | source-verified | Pass |
+| Requires filed acreage | `filedAcreageFor(...)` null → `ACREAGE_REPORT_MISSING` | source-verified | Pass |
+| Event timing vs final planting | event start after final planting run day → `DEADLINE_PASSED`; Dec 10 cutoff → `DEADLINE_PASSED` | source-verified | Pass |
+| Policy active at event start | `cropPolicyCoversDay(policy, year, eventStart.day)` → `PRECONDITION_FAILED` | source-verified | Pass |
+| Indemnity state-derived, acres capped | `preventedPlantingCentsForCrop` with `min(filed, insured, farm, field)`; cumulative/policy caps → `INVALID_ACRES` | source-verified | Pass |
+| Anti-double-claim | `claimKey`/`acresKey`/`cumulativeKey`/`policyAcresKey`; duplicate → `ALREADY_FILED` | source-verified | Pass |
+| Settlement deferred past final planting day | `settlementDay = min(365, max(day+1, finalPlantingRunDay+1))`; may roll to `yearIndex+1` | source-verified | Pass |
+| Night settlement | `settlementSweepsNight` → `settleDuePreventedPlanting` (dedupe, re-check farm acres, re-prices from policy guarantee) | source-verified | Pass |
+| Coverage void for missed filings | `coverageVoidForFilings` (acreage_report + insurance_sales_closing) → `INSURANCE_COVERAGE_VOID` in `insuranceSettlementNight` | source-verified | Pass |
+| Final-planting void | `finalPlantingCoverage` `void_uninsured` at planting (0.7 fitness) AND yield settled at 0.7 | source-verified | Pass |
+| Year-end indemnity posted once | `insuranceSettlementNight`: one in-year policy per crop-year, `cash`/`other_income`; `settledYear` | source-verified | Pass |
+| Status read | `get_insurance_status` returns policies, `rmaDeadlines`, `coverageBasis`, hold flags | source-verified | Pass |
+| Rejection codes | `VALIDATION_ERROR`, `UNKNOWN_POLICY`, `UNLINKED_EVENT`, `ACREAGE_REPORT_MISSING`, `INVALID_ACRES`, `DEADLINE_PASSED`, `PRECONDITION_FAILED`, `ALREADY_FILED`, `UNSUPPORTED_CROP` | source-verified | Pass |
 
-`enroll_insurance` generation derives crop, coverage level, subsidy, APH, price
-and premium from `RMA_CROP_PROFILES`/`INSURANCE_RATES`/history and echoes caller
-`aph`, `projectedPriceCents`, `premiumRate`, `subsidyPct` in `ignoredArgs`
-(`insurance.ts:294-407`). It enforces the sales-closing deadline (`:328-339`),
-rejects duplicate policy ids, and `renew` stamps `coverageStartDay = currentDay`
-so later coverage cannot attach to an earlier loss (`:239-293`); `cancel` refuses
-once any current-year claim (including prevented planting) is filed and is
-non-refundable (`:185-237`).
+## Complete trace
 
-`file_acreage_report` requires the current crop year, a positive safe-integer
-`filedAcres`, and day ≤ `FSA_ACREAGE_REPORT_DEADLINE_DAY`; re-filing the same
-year/acres is `ALREADY_FILED` and preserves the earliest filing day
-(`finance.ts:1931-2050`).
+### Public tools
 
-## claim_prevented_planting gates (source-verified)
-
-| Gate | Code | Source lines |
+| Tool | Order / domain / phase | Handler |
 |---|---|---|
-| Real policy | `UNKNOWN_POLICY` | `insurance.ts:697-703` |
-| Supported RMA crop | `UNSUPPORTED_CROP` | `:704-708` |
-| Active eligible event this year | `UNLINKED_EVENT` (allowed list + force-majeure policy) | `:709-729` |
-| Event began by final planting day | `DEADLINE_PASSED` | `:730-746` |
-| Before Dec 10 cutoff | `DEADLINE_PASSED` | `:747-760` |
-| Policy in force when event began | `PRECONDITION_FAILED` | `:761-777` |
-| Positive whole acres | `VALIDATION_ERROR` | `:778-781` |
-| Filed acreage for crop/year | `ACREAGE_REPORT_MISSING` | `:782-793` (`programs.ts#filedAcreageFor`) |
-| No planted/harvested acres | `INVALID_ACRES` (`CROP_PLANTED`/`CROP_HARVESTED`) | `:794-823` |
-| One-time claim + cumulative/policy acre caps | `ALREADY_FILED` / `INVALID_ACRES` | `:838-888` (`preventedPlantingClaimKey`) |
-| Amount | Derived by `preventedPlantingCentsForCrop(acres, guarantee, crop)`; caller amount not honoured | `:824-830` |
+| `enroll_insurance` | 23 / insurance / `M/A/E` | `registry/insurance.ts` (`enroll` / `cancel` / `renew`) |
+| `claim_prevented_planting` | 23.5 / insurance / `M/A/E` | `registry/insurance.ts` |
+| `file_acreage_report` | 36.11 / finance / `M/A/E` | `registry/finance.ts` |
+| `get_insurance_status` | 29 / observe / `*` | `registry/observe.ts` |
 
-`filedAcreageFor` (`programs.ts:1101`) parses the same key written by
-`finance.ts#acreageReportKey` (`:2028,2049`), so filing and claim share one
-authority (source-verified).
+### Engine mutation → Night → ledger
 
-## Coverage void and final-planting fitness
+1. `enroll_insurance` → `createInsurancePolicy` (policy persisted on `state.insurance.policies`),
+   writes sales-closing compliance marker; premium billed by `insuranceBillingNight` on
+   `premiumDueDay` (`premiumBilledYearIndex` guard; centre share not charged to cash).
+2. `file_acreage_report` → persists `state.programsState.applications` keys; compliance sweep reads
+   them through `complianceFiledDay`.
+3. `claim_prevented_planting` → persists a `scheduled` item (`kind: 'prevented_planting'`) and
+   `programsState.funds` markers (`claimKey`, `acresKey`, `cumulativeKey`, `policyAcresKey`,
+   `recoveryKey`).
+4. **Night:** `settlementSweepsNight` (`lending-night.ts:160`) runs `settleDuePreventedPlanting`:
+   due-day match, `preventedPlantingDedupeKey` / `preventedPlantingPaidKey` one-time guard,
+   `preventedPlantingAcresBlock` re-check (crop planted/harvested), `farmAcreageForAid` cap,
+   re-priced from policy guarantee, `postLedgerEntry` `cash` debit / `other_income` credit once,
+   `PREVENTED_PLANTING_PAID` notice + `paidKey`.
+5. **Year-end:** `insuranceSettlementNight` (day 365 only): planted acres from `harvestLog` + live
+   stands, `insuredAcres > plantedAcres × 1.05` → fraud fine + denial; `settledCropYears` one
+   crop-year payout; `coverageVoidForFilings` → `INSURANCE_COVERAGE_VOID`; `cropClaimReadiness`
+   (72 h notice, docs, adjuster hold); `indemnityCentsFromPolicy`; `cash`/`other_income` post with
+   `settledYear` stamp.
+6. **Final-planting coverage:** `finalPlantingCoverage` → `void_uninsured` applies
+   `FINAL_PLANTING_VOID_FACTOR = 0.7` in `applyPlantCompletion`; the planting `Warnings` and
+   `get_insurance_status` expose the result.
 
-- `finalPlantingCoverage(crop.id, plantingJanDay, effectData.finalPlantingOverride)`
-  returns `void_uninsured` for post-deadline planting; `FINAL_PLANTING_VOID_FACTOR`
-  (0.7) multiplies yield fitness in `crop-completion.ts:860-868`.
-- The public planting tool derives coverage from published state and rejects
-  caller `finalPlantingOverride` (`registry-work-order-planting.ts:1334-1345`);
-  the residual settlement read is F28-05 (defense-in-depth only, no public route).
+### Invariants / observation
 
-## Night settlement and ledger/NAV
+- `assertInsuranceState` validates policy/shape; `get_insurance_status` exposes policy status,
+  deadlines, claim hold and coverage basis; `settleDuePreventedPlanting` re-reads persisted acres so
+  a crafted scheduled item cannot mint an indemnity.
+- Date basis: `RMA_DEADLINES` are Jan-based and converted once by `rmaDeadlineRunDay`
+  (`RMA_INSURANCE_DEADLINES`); compliance due day 137 coincides with the converted acreage day 196.
 
-| Symbol | Role | Evidence |
-|---|---|---|
-| `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight:113` | Chains `settleDuePreventedPlanting(state, clock)` among its 14 sweeps | source-verified |
-| `src/farmbench/engine/insurance-engine.ts#settleDuePreventedPlanting` | Pays due items on exact due day/year; skips duplicate `preventedPlantingPaidKey` with `PREVENTED_PLANTING_DUPLICATE`; re-reads persisted acres and drops planted/harvested acres with `PREVENTED_PLANTING_ACRES_PLANTED`/`CLAIM_MISSING`; posts balanced `cash` debit / `other_income` credit and recomputes `finance.cashCents` | source-verified |
-| `src/farmbench/engine/finance/insurance-night.ts#insuranceBillingNight` | Bills only on `premiumDueDay` for the current coverage year, stamps `premiumBilledYearIndex`; ledger carries only farmer-paid share (`1 - subsidyPct`) | lat.md source map + code lines 43-50 |
-| `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` | Day-365 only (`:187`); denies indemnity when `plantedAcres <= 0` (`:218-235`) or `insuredAcres > plantedAcres * 1.05` (fraud, `:241-300`); enforces `cropClaimReadiness` (`:359`) | source-verified |
-| `src/farmbench/engine/scoring.ts#computeNav`, `#scoreFarmRun` | Ledger-derived cash/receivables feed NAV; `parsePersistedScore` reconciles profit | source-verified |
+## Stage verdict
 
-## Observation and recovery
-
-`get_insurance_status` publishes crop policies with `holdActive`/`holdCleared`
-(7-day adjuster hold), premium totals, decoded non-crop policies, active status
-and recorded claim counts (`observe.ts:1192-1247`). Rejection codes above are
-specific and non-destructive; enabling tools include `order_input`,
-`advance_one_day`, `enroll_insurance`, and `file_acreage_report` surfaces.
-
-## Gate assessment
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass — four single registrations, correct phases/domains | Registry symbols |
-| Reachable | Pass — no hidden prerequisites beyond real policy/event/filing, all agent-creatable | Handler gates |
-| Executed | Pass — Night sweeps and settlement actually run (`CANONICAL_SYSTEM_ORDER`, finance composer) | `lending-night.ts`, `insurance-night.ts` |
-| Effective | Pass — state-derived indemnity, coverage void 0.7 fitness, fraud/acre guards | Symbols above |
-| Observable/recoverable | Pass — `get_insurance_status`, specific codes, enabling tools | `observe.ts:1192` |
-| Settled/durable | Pass — balanced ledger once, one-shot markers survive replay/next year | `settleDuePreventedPlanting`, invariants-insurance |
-| Repeatable/economical | Pass — claim/acre markers block a second indemnity | `preventedPlantingClaimKey`, paid key |
-
-## Material claims
-
-- **source-verified**: all gates, amounts, Night callers and ledger postings above.
-- **committed-artifact**: none specific to coverage profitability; reference-year seeds are unprofitable and are not persona evidence.
-- **not re-probed**: no dispatcher call executed.
+**Functional in source.** Coverage exit gates, deadline conversions, void-on-filing and one-time
+Night settlement are present and state-derived.

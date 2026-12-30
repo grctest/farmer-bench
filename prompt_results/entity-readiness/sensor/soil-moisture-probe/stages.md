@@ -1,18 +1,29 @@
-# Stage index: soil-moisture probe (historical compact view)
+# Stages — gate summary
 
-This compact file is retained from the prior audit and is now an index. The authoritative, source-verified per-stage traces live in the five documents below (one per section-3 stage). All statements there are **source-verified**; no runtime probe was performed.
+Scope: `prompts/plan-prompt/sensor-01-soil-moisture-probe.md`. All rows are `source-verified` on 2026-12-29; no fixed-seed dispatcher probe was executed.
 
-- [Stage 1 — Catalog identity and acquisition](stage-1-catalog-identity-acquisition.md) — **Pass**
-- [Stage 2 — Install and binding](stage-2-install-binding.md) — **Pass with Low note (F-04)**
-- [Stage 3 — Honest error band](stage-3-honest-error-band.md) — **Partial (F-01 High, F-02 Medium)**
-- [Stage 4 — Decision reach](stage-4-decision-reach.md) — **Pass**
-- [Stage 5 — Settlement and recurrence](stage-5-settlement-recurrence.md) — **Pass with Low note (F-05)**
+## Gate matrix
 
-Overall verdict: **Partially functional** — see [README.md](README.md).
+| Stage | Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|---|
+| 1. Catalog identity and acquisition | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
+| 2. Install and binding | PASS | PASS | PASS | PARTIAL (coverage acres unenforced) | PARTIAL (no drift/accuracy in `get_sensors`) | PASS | PASS |
+| 3. Honest error band | PASS | PASS | PASS | FAIL (exact truth public in default observability) | PARTIAL (drift only via `irrigationAdvice` + notice) | PASS | PASS |
+| 4. Decision reach | PASS | PASS | PASS | PARTIAL (advice not consequential) | PASS (rejection sentences + enabling tool) | PASS | PASS |
+| 5. Settlement and recurrence | PASS | PASS | PASS | FAIL (economic value ≈ 0) | PASS | PASS | PASS |
 
-## Prior-claim disposition (source-verified)
+## Public surface exercised by this entity
 
-- Prior `F-01` (drift affects only the moisture-advice path) remains **open** — re-reported as F-02.
-- Prior `F-02` (residual kind→catalog mapping not one-to-one) remains **open but Low and conservative** — re-reported as F-05; `soil_probe` maps correctly.
-- Prior claims that SMP-01/SMP-02/SMP-03 were resolved are confirmed against current source (see findings-and-fixes.md, "Resolved since prior audit").
-- New High finding F-01 (free exact moisture) was not in the prior report.
+| Tool | Domains / phase | Registry | Handler | Status |
+|---|---|---|---|---|
+| `buy_sensor` | observe / `*` | `infoEconomyToolEntries` order 79 | `info-economy.ts` buy_sensor invoke | provider-visible |
+| `get_sensors` | observe / `*` | `infoEconomyToolEntries` order 79.5 | `info-economy.ts` get_sensors invoke | provider-visible |
+| `schedule_irrigation` | field_work / `M/A/E` | `crop-animal-expansion.ts` order 146.5 | `createIrrigateWorkOrder` + `assertIrrigationOrderGates` | provider-visible |
+| `irrigate_field` | field_work / `M/A/E` | `registry-work-orders.ts` order ~146 | `createIrrigateWorkOrder` | provider-visible |
+| `recalibrate_sensor` | observe / `M/A/E` | `machinery-repair.ts` order 46.75 | `sensorRecalibrationAction` → `recalibrateSensor` | provider-visible |
+| `get_observation` | observe / `*` | `observe.ts` observeToolEntries | `buildObservation` → `projectFieldBlocks` | provider-visible |
+| `get_field_status` | observe / `*` | `observability.ts` | field block projection | provider-visible |
+
+## Traced loop (single line)
+
+`buy_sensor` (catalog row, 24,000¢, 1.5 h) → `createInstalledSensor` → `info.sensors` + `state.sensors` → `sensorIrrigationAdvice` (`moistureNoiseMultiplier` ← `publishedSensorNoiseMultiplier` + drift/accuracy/expiry) → `schedule_irrigation` → `createIrrigateWorkOrder` → `assertIrrigationOrderGates` → scheduler completion → `applyCropWorkOrderCompletion` → `applyIrrigateCompletion` → `settleVariableIrrigation` + `postLedgerEntry` (utilities/cash) → `field.soil.waterMm`, `field.vriSettlement`, `water.rights[].usedMl`, `water.irrigationEvents` → NAV via `sensorCapitalCents` (once).

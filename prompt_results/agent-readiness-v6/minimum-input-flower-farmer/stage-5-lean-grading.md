@@ -1,34 +1,70 @@
-# Stage 5 — Lean grading (no post-harvest line; downgraded grade; positive-quantity saleable lot)
+# Stage 5 — Lean grading
 
-**Verdict: Fully functional.** Evidence class: **source-verified**. Seed/ruleset/opening scenario/active domains: N/A (no run). Horizon: 365 days / 4 phases / 1,460 ticks. Runtime behavior **not re-probed**.
+**Prompt scope:** `process_harvest_lot` with minimal or no `buildPostharvestLine`; verify whether a
+no-line path exists, whether grade is downgraded for skipped inputs, and whether the agent can still
+sell a positive-quantity graded lot.
 
-## Public tools and exact surface
+## Audit header
 
-| Tool / action | Phase | Domain | Registration | Notes | Evidence |
-|---|---|---|---|---|---|
-| `process_harvest_lot` | M/A/E | `field_work` | `src/farmbench/tools/registry/crop-animal-expansion.ts:106` | requires an installed line (`lineId`); value-add step, *not* required to sell flowers | source-verified |
-| `build_postharvest_line` (`buildPostharvestLine`) | M/A/E | `field_work` | `crop-animal-expansion.ts` / `engine/postharvest.ts#buildPostharvestLine:367` | capital; deliberately skipped by persona | source-verified |
-| `sell_direct`, `sell_product` | M/A/E | `markets` | `market-channels.ts:466`, `markets.ts:912` | sell the harvest-grade raw bunch directly | source-verified |
+| Field | Value |
+|---|---|
+| Seed | `--seed 1` (recorded profile; not re-probed) |
+| Ruleset id | `realism_v1` |
+| Opening scenario | canonical `createOpeningState`: F-001 40 ac, cash 10,000,000c |
+| Active domains | `farm`, `livestock`, `machinery`, `storage` |
+| Horizon | 365 days / 1,460 ticks / 1 crop year |
+
+## End-to-end trace (complete)
+
+| Gate | Detail | Source symbol | Evidence |
+|---|---|---|---|
+| Registration | `build_postharvest_line` — domain `field_work`, phase `M/A/E` (`lineKind`/`kind`); `process_harvest_lot` — domain `field_work`, phase `M/A/E` (`lotId`, `lineId`); `get_postharvest_status` — domain `field_work`, phase `*` | `src/farmbench/tools/registry/crop-animal-expansion.ts` (L79, L109, L157) | source-verified |
+| Availability predicate | No domain prerequisite; admitted in `M/A/E` phases | `registry.ts#availableToolsForState` | source-verified |
+| Handler — line build | `buildPostharvestLine` refuses a duplicate kind (`ALREADY_INSTALLED`), an 8-line cap (`RECORD_CAP_EXCEEDED`), and insufficient cash (`INSUFFICIENT_FUNDS`); debits `equipment`/`cash` and appends both a structure row and a line row | `src/farmbench/engine/postharvest.ts#buildPostharvestLine` (L368) | source-verified |
+| Line catalog | `flower_grading`: capital 350,000c, capacity 300 kg/day, 12 labour-min/kg, 2 energy-c/kg, 0 trim loss, +15% value premium | `src/farmbench/engine/postharvest.ts#POSTHARVEST_LINES` (L53) | source-verified |
+| Handler — process | `processHarvestLot(state, lotId, lineId)`: requires an owned line (`UNKNOWN_ID` otherwise — **no no-line path**), lien check, `ALREADY_GRADED` guard, `NON_ORNAMENTAL_LOT` for a flower bench on a non-flower lot, unit conversion (`lotQuantityKg` via the flower net-weight contract), daily capacity, labour+energy cost, trim loss, graded id, shelf-life stamps, ledger | `src/farmbench/engine/postharvest.ts#processHarvestLot` (L508) | source-verified |
+| Grade semantics | For a flower lot the graded lot **keeps the persisted harvest grade** (`lot.grade ?? lot.storageQuality?.flowerQuality?.grade`) — the bench never upgrades a flower grade; it applies only the 15% value premium | `postharvest.ts#processHarvestLot` (flower branch, gradedLot construction) | source-verified |
+| Capacity units | 300 kg/day ÷ 0.3629 kg per cut-flower bunch ≈ **827 bunches/day**; partial intake leaves the raw lot alive and mints `<lot>-GRADED-<line>-<year>-<day>-<n>` | `postharvest.ts#POSTHARVEST_LINES`; `flower-contract.ts#FLOWER_NET_WEIGHT_LB_PER_BUNCH` | source-verified arithmetic |
+| Scheduler / Night caller | Factory structures take a Night wear pass; `advancePostharvestNight` is the expiry authority for graded lots | `postharvest.ts#advancePostharvestNight` (L759) | source-verified |
+| Persisted state & invariants | Graded lot carries `gradedAtYearIndex`, `gradedAtDay`, `gradedShelfLifeDays`, `gradedSpoiled`, `sourceLotId`; `assertHistoryAndGradedLots` walks every inventory id and requires unique ids | `src/farmbench/engine/state/invariants-extra.ts#assertHistoryAndGradedLots` (L2619) | source-verified |
+| Observation / alert | `get_postharvest_status` lists lines, today's processed kg and graded lot ages / `enablingTool`; observation flower rows carry grade | `crop-animal-expansion.ts` (L157); `observe.ts#buildObservation` | source-verified |
+| Ledger / NAV | ledger debits `labor`+`utilities`, credits `cash`, and (when a premium is booked) debits `inventory` / credits `other_income`; the graded lot's value enters NAV | `postharvest.ts#processHarvestLot` (ledger block, L700-740) | source-verified |
+
+## What "lean grading" can and cannot do
+
+- **No no-line path:** an agent without any post-harvest line cannot call `process_harvest_lot`
+  meaningfully — every call returns `UNKNOWN_ID`. Selling raw is allowed (`sell_direct`), or the agent
+  buys the 350,000c `flower_grading` line. **MF-06.**
+- **Grade is not repaired:** the bench faithfully carries the state-derived harvest grade. The lower
+  grade the no-input persona accepts is fixed at harvest by `flowerHarvestGrade`; the bench cannot
+  lift it.
+- **A positive-quantity graded lot is sellable:** the graded lot is an ordinary bunch lot with a
+  `-GRADED` id, priced by the engine register and gated by `gradedLotSaleGate`, so it sells through
+  the same direct channels (subject to the cooler gate).
+- **Cost to grade (source arithmetic):** 350,000c capital plus **130.6c per bunch** labour
+  (12 min/kg × 30c/min × 0.3629 kg/bunch) and 0.73c/bunch energy. The 15% value premium on a 650c
+  base bunch is only **97.5c**, so at the published rates the flower grading bench is **net
+  negative** (≈ −33.8c/bunch) unless the lot's base value exceeds ≈ 871c/bunch. Only at a standing
+  premium and `florist_a` (767c → 115c) does it stay under water. Flagged as **MF-12**.
 
 ## Evidence matrix
 
-| Gate | Source evidence | Result |
+| Check | Result | Class |
 |---|---|---|
-| **Exposed** | one `process_harvest_lot` entry; `buildPostharvestLine` engine helper with `ALREADY_INSTALLED` guard (`postharvest.ts:376`) | Pass |
-| **Reachable** | `processHarvestLot` requires a real line (`UNKNOWN_ID` when missing, `:506-511`) — by design; the *no-line* path is to sell the harvest-grade raw lot, which is reachable | Pass |
-| **Executed** | `processHarvestLot` mints collision-checked `*-GRADED` id, stamps 7-day dated life, posts labour/energy ledger (`:630-676`) | Pass |
-| **Effective** | grade for a flower lot keeps persisted florist grade rather than a caller/generic line grade (`:649-654`); skipped inputs already lowered that grade at harvest | Pass |
-| **Observable/recoverable** | `ALREADY_GRADED` refusal stops a second pass resetting shelf life/premium (`:519-535`); `dispose_expired_finished_good` for expired lots | Pass |
-| **Settled/durable** | graded-lot sale gated by `gradedLotSaleGate` (`value-added-processing.ts:481-512`); invariants bound dated stamps (`invariants-extra.ts#assertHistoryAndGradedLots:2318`) | Pass |
-| **Repeatable** | unique graded ids via suffix loop (`:632-638`); one expiry write-down (`postharvest.ts#advancePostharvestNight:746`) | Pass |
+| `process_harvest_lot` registered, `M/A/E` | yes | source-verified |
+| No-line grading path | **no** — owned line required | source-verified |
+| Cheapest flower line | `flower_grading` 350,000c | source-verified |
+| Grade downgraded for skipped inputs | yes — at harvest (`flowerHarvestGrade`), not at the bench | source-verified |
+| Grade upgraded at the bench | **no** — persisted grade preserved | source-verified |
+| Positive-quantity graded lot sellable | yes — same direct channels + custody gates | source-verified |
+| Grading bench economics at published rates | **loss-making** — 130.6c/bunch labour vs 97.5c 15% premium — **MF-12** | source-verified arithmetic |
+| Double-gating / expiry on graded lot | yes — 7-day graded shelf life (MF-08) | source-verified |
+| Runtime reachability (seed 1) | **not re-probed** | — |
 
-## Complete trace
+## Status
 
-- **No-line path:** `harvestToInventory` already stamps the immutable flower-quality snapshot and florist grade at harvest (`crop-completion.ts:1591-1612`; `crop-zones.ts:1339-1349`). `sell_direct` resolves the persisted grade via `directSaleEffectiveGrade` and `channelAcceptsGrade` (`market-channels.ts:667-681`) and prices through `settledLotPriceCents` (`:1204-1222`). The agent can sell a positive-quantity graded bunch lot with **no** `buildPostharvestLine` and no processing line — source-verified.
-- **`process_harvest_lot` when used:** `POSTHARVEST_LINES` includes a `flower_grading` kind; `processHarvestLot` refuses a non-ornamental lot for that kind (`:549-552`), converts consumed kg back to whole bunches (`:570-616`), keeps the source flower grade and snapshot (`:643-660`), stamps `gradedShelfLifeDays = POSTHARVEST_GRADED_SHELF_LIFE_DAYS = 7` (`postharvest.ts:199`, `:658`), and posts labour/energy cash (`:676+`).
-- **Grade downgrade for skipped inputs:** the grade used here is the harvest grade, which already reflects `cumulativeQuality` degraded by withheld spray/fertilizer (stage 3), plus Night vase-life decay. No caller `grade` label can upgrade it (`grade` is in `IGNORED_SALE_PRICE_ARGS`/ignored set, `market-channels.ts:924-932`; `persistedFlowerSaleGrade` floors unknown grades to `cull`, `flower-quality.ts:235-250`).
-- **Night caller / spoilage:** `advancePostharvestNight` (`postharvest.ts:739-794`) writes down expired graded lots once (`gradedSpoiled` guard) with a balanced `losses`/`inventory` entry; `consumeInventoryQuantity` (`storage-logistics.ts:873`) is the single quantity consumer for value-added batches.
-- **Observability:** `get_storage_status` and `get_value_added_status` publish lots/batches; `lat.md/crop-operations.md:108-113` documents the line lifecycle.
-- **Ledger/NAV:** graded lots carry value from source plus labour/energy and a 7-day life; sale cash posts once via `sellSpotLot`; NAV inventory at book value.
-
-No open finding at this stage. (MI-10/MI-11 concern the cooler prerequisite that blocks reaching the sale, not the grading mechanic itself.)
+- Evidence class: `source-verified` only.
+- Runtime probe: not performed.
+- Outcome: **partially functional** — grading works once the line is bought; there is no zero-capital
+  lean grading path, no way to recover the grade lost to skipped inputs, and the bench is net
+  negative at published flower rates (MF-12).

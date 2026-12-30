@@ -1,32 +1,71 @@
 # Stage 7 — Spatial zones and per-zone truth
 
-**Verdict: Partially functional** [source-verified].
+## Verdict
 
-`assertFieldZones` (`field-zones.ts:73`), bounds (`:31-41`), `buildFieldZonesFromSamples`/`FromPlan` (`:315`, `:382`), `rollupZoneScalars` (`:254`), `fieldZonesYieldFactor` (`:175`), `zoneHistories` and `realism/zone-nav.ts#zoneCropValues` (`:17`) are all committed to/persisted from state and observed under `realism_v1`. `zoneBriefingAlerts` (`realism/zone-observation.ts:45`) flattens zone alerts into briefing lines. Absent zone keys remain bit-neutral (`zoneCropValues` returns null, `describeFieldZones` returns empty zones, `gridTickEnabled` false, invariants skip). Remaining gaps are the unwired parity helper and the read-only nature of the advertised rollup helpers.
+**Partially functional.** The zone contract, builders, roll-ups, per-zone stands and zone NAV
+reader are committed and observable. `zoneSoils` is not advanced daily, `zoneSpray` is never
+written, and `rollupSoilWeighted` is unwired, so zone truth does not fully reach field-level
+consumers.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Live caller / gate | Evidence class |
+| Claim | Source symbol | Evidence class | Detail |
 |---|---|---|---|
-| Zone validation + commit | `field-zones.ts#assertFieldZones:73`, `#createFieldZones:463` | `advanced-systems.ts:2743`, `facade.ts:379`, `scenario.ts:420` | source-verified |
-| Builders from samples/plan | `#buildFieldZonesFromSamples:315`, `#buildFieldZonesFromPlan:382` | `createFieldZones:481-491` | source-verified |
-| Rollover/rollup readers | `#rollupZoneScalars:254`, `#fieldZonesYieldFactor:175`, `#describeFieldZones:528` | only `describeFieldZones:554-555` (reader); no settlement caller | source-verified |
-| Per-zone yield truth | `crop-zones.ts#plantZone:485-575` (zone `yieldPotentialPct` → `yieldPotentialPerAcre`), `#harvestZone:1229-1486` (lot id `L-{field}-{zone}-{crop}-Y{year}`) | `crop-zone-commit.ts:1081-1124` | source-verified |
-| Zone NAV | `realism/zone-nav.ts#zoneCropValues:17-69` | `scoring.ts#cropAssetValues:1469` (zone first, field stand fallback) | source-verified |
-| Zone alerts | `realism/zone-observation.ts#zoneBriefingAlerts:45-69` → `buildZoneAlerts` (`zone-observability.ts:559`) | `observe-views.ts:5034` | source-verified |
-| `standard` neutrality | `field-zones.ts:49,547`; `zone-nav.ts:23-33`; `grid-tick.ts:606-610`; `invariants-advanced-systems.ts:335` | absent keys → empty/null/false/skip | source-verified |
-| **Parity helper unwired** | `crop-zones.ts#zoneStandPlanterParity:603-625` | no caller outside definition (grep over `src/**/*.ts`) | source-verified |
+| Zone shape validation | `field-zones.ts#assertFieldZones` | source-verified | re-validates id, acres, slope, drainage, yield potential, weeds, pest/disease, progress |
+| Zone constants | `FIELD_ZONES_MIN`/`MAX`, `ZONE_YIELD_POTENTIAL_MIN`/`MAX`, `ZONE_ACRES_TOLERANCE` | source-verified | `1`/`6`, `0`/`200`, `0.01` |
+| Zone construction | `field-zones.ts#buildFieldZonesFromSamples`/`#buildFieldZonesFromPlan`, `#createFieldZones` | source-verified | single atomic writer; see stage 2 |
+| Scalar roll-up | `field-zones.ts#rollupZoneScalars`, `#fieldZonesYieldFactor` | source-verified | called by `describeFieldZones` (get_management_zones) |
+| Per-zone stands | `crop-zones.ts#plantZone`, `#advanceAllZones`, `#harvestZone` | source-verified | live: agronomy advances; harvest settles |
+| Zone histories | `field-history.ts#withFieldZoneHistories` | source-verified | mirrored from zone harvest contributions |
+| Zone NAV | `realism/zone-nav.ts#zoneCropValues` | source-verified | called by `scoring.ts#cropAssetValues` (`:1586`), returns null when no zone stands |
+| Zone alerts | `realism/zone-observation.ts#zoneBriefingAlerts` | source-verified | called by `observe-views.ts:7597`; builds from `zone-observability.ts#buildZoneAlerts` |
+| Per-zone spray truth | `field-state.ts#zoneSpray` | source-verified | declared, read in `work-order-label-checks.ts:436`, **never written** |
+| Per-zone soil roll-up | `field-zones.ts#rollupSoilWeighted` | source-verified | **0 production callers** |
+| Zone observation soil water | `observe.ts:6179` (`zone.soilWaterMm`) | source-verified | property is not declared on `ZoneState` |
+| Zone grid truth | `spatial/grid-tick.ts#gridTickEnabled`, `zoneSoilRowsForField` | source-verified | grid mirrors `zoneSoils` pH/OM per strip row |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool + schema.** `get_management_zones` (`advanced-systems.ts:2766`, action `get_zones`, readOnly, paging), `get_field_status#include_zones`, `define_management_zones` (stage 2). Zone-aware plant/harvest work-order tools accept `zoneId`/`zones`/`zone_ids` via `parseZoneScope` (`zone-fanout.ts:82`).
-- **Registration + availability.** `advancedSystemsToolEntries:3091-3092` → `TOOL_REGISTRY:207,844`; phase `*`, no prerequisite, admitted via `isAgentAdmitted:962`; `exportToolSchemas:1157`.
-- **Handler.** `managementZonesTool.invoke` calls `describeFieldZones`; the commit handler calls `createFieldZones` then `describeFieldZones` (`:2743-2759`); dispatch validation/normalization in `dispatcher.ts#invokeToolCore:1361-1381`.
-- **Engine mutation.** `createFieldZones` writes zones/zoneSoils/zoneHistories; `crop-zone-commit.ts` applies per-zone plant/fertilize/spray/harvest/irrigate effects and writes `zones`, `zoneSoils`, lot inventory; `harvestZone` appends `priorCropHistory` and mirrors to `zoneHistories`.
-- **Scheduler/Night caller.** `agronomy.ts#createAgronomySystem` calls `advanceAllZones` (`crop-zones.ts:851`) on zoned fields; D/E zone completion via `crop-zone-commit.ts#applyZoneDECommit`; Night grid close (`spatial/parallel/pool.ts`) closes quality.
-- **Persisted state + invariants.** `FieldState.zones` (1–6, yield 0–200), `zoneSoils`, `zoneHistories`; `assertRealismContracts:332-413` and `assertHistoryAndGradedLots:2318-2376`; `TOOL_BY_NAME` uniqueness (`registry.ts:908`).
-- **Observation/alert.** `describeFieldZones` yields `zoneCount`, `headlandAcres`, `yieldFactor`, `scalars`, per-zone `sharePct`; `zoneBriefingAlerts`/`buildZoneAlerts` provide alerts; `get_field_status` publishes zone rows.
-- **Ledger/NAV.** `zoneCropValues` values live zone stands into growing/perennial crop buckets; each harvested zone mints one lot at state-derived price; `standard` absent zone keys leave scoring untouched.
-- **Exact source symbol set.** `field-zones.ts:31-41,73-172,175-190,254-296,315-400,463-566`; `crop-zones.ts:485-625,851,1229-1506`; `crop-zone-commit.ts:1055-1139`; `zone-nav.ts:17-69`; `zone-observation.ts:23-69`; `zone-fanout.ts:82-320`; `scoring.ts:1462-1494`; `observe-views.ts:4861,5034`.
+- **Public tools / actions / schemas** — `define_management_zones`, `get_management_zones`,
+  `get_zone_detail`, `get_field_status` (`include_zones`), `plant_field`/`spray_field`/`harvest_field`
+  with `zoneId`/`zones[]`.
+- **Registration and availability predicate** — all phase `*` or interactive, no domain
+  prerequisite; alias keys (`zone_id`, `zoneIds`) come from `TOOL_ARG_ALIASES`.
+- **Handler** — `plantZone` validates the stand (`validateZonePlant`), sets zone stand and
+  yield-potential-scaled population; `advanceAllZones` advances each zone from its own stand and
+  `zoneSoils`; `harvestZone` mints one lot per zone.
+- **Engine mutation** — `crop-zone-commit.ts#writeZonePlots` writes `zoneSoils` and
+  `zoneApplicationLogs`; `zoneSpray` is not written; `createFieldZones` derives new `zoneSoils`
+  from `field.soil`.
+- **Scheduler / Night caller** — agronomy's `createAgronomySystem` runs `advanceAllZones`
+  (`agronomy.ts:2156`); `harvestZone` runs from the harvest work-order completion
+  (`crop-zone-commit.ts` / `scheduler/index.ts`).
+- **Persisted state and invariants** — `field.zones`, `zoneSoils`, `zoneHistories`,
+  `zoneApplicationLogs`; re-checked by `assertRealismContracts` and `assertHistoryAndGradedLots`.
+- **Observation / alert** — `buildObservation` prepends `zones[]` per field with
+  `weightSharePct`, `standStage`, `gddAccrued`/`gddTarget`, `status`, `history`;
+  `zoneBriefingAlerts` flattens critical `ZONE_STRESS_ALERT` cause chains into briefing lines.
+- **Ledger / NAV settlement** — `zoneCropValues` returns `{ growing, perennial }` summed per zone
+  stand with `gridQuality.qDayByZone` scaling; `computeDetailedNav` attaches `zoneGrowingLines`.
 
-**Findings:** ZONE-A (Medium) parity helper unwired; ZONE-E (Low) `rollupZoneScalars`/`fieldZonesYieldFactor` are read-only, not settlement authorities as the prompt wording implies; ZONE-C (Low) missing mirror invariant. See `findings-and-fixes.md`.
+## Gate assessment
+
+| Gate | Result |
+|---|---|
+| Exposed | pass |
+| Reachable | pass |
+| Executed | pass for stands and harvest; partial for soil/spray state |
+| Effective | partial — `zoneSpray` absent, `zoneSoils` not rolled to field, water not advanced |
+| Observable | pass for stands, histories, alerts; partial for per-zone water/soil |
+| Settled / durable | pass for zone object and histories; water state is stale between commits |
+| Repeatable / economical | not re-probed |
+
+## Findings
+
+- **F-02** (High) — `zoneSpray` is never written, so per-zone annual rate tracking and per-zone
+  PHI/REI state are not persisted for label checks.
+- **F-01** (High) — `rollupSoilWeighted` unwired; zone soil never reaches field soil/NAV.
+- **F-04** (Medium) — zone water is not advanced daily; `zone.soilWaterMm` is undeclared.
+- **F-09** (Low) — `zoneBriefingAlerts` only fires on `ZONE_STRESS_ALERT`/`PEN_HEALTH_ALERT`/
+  `WITHDRAWAL_ACTIVE` sources; zone soil-spray/rate advisories are not represented there.
+

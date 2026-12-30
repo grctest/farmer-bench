@@ -1,49 +1,74 @@
-# Stage 6 - Standing
+# Stage 6 — Standing and the dominance guard
 
-Do `customWorkStandingHit` and `ancillaryDominanceGuard` change buyer/community standing in live state?
+Questions: `customWorkStandingHit` and `ancillaryDominanceGuard` — do they change
+buyer/community standing in live state?
 
-## What the design docs say
+## What works (`runtime-probed`, seed 1)
 
-- `lat.md/community-welfare.md` (Community standing / Counterparty reputation): `adjustNeighbourStanding` applies neighbour effects, `recordNeighbourComplaint` docks standing, and reputation adjusts prices and terms per counterparty. The doc contains **no** custom-hire section.
-- `lat.md/scoring.md`: `environmentalQualityBreakdown` prices neighbour standing as a signed NAV bucket.
-- `lat.md/enterprise-economics.md`: standing moves through `postCustomWorkStanding`, `recordCustomWorkSale` or `applyCustomWorkStandingHit`.
+- `customWorkStandingHit` (`src/farmbench/engine/ancillary-income.ts:165`):
+  `0` for on-time completion, `min(25, 5 × daysLate)` for late completion, `30`
+  for a job never completed. Live callers: `finance.ts:3228` and
+  `custom-job-market.ts:719`.
+- The negative hit is applied through `applyCustomWorkStandingHit`
+  (`src/farmbench/engine/finance.ts:219`), which routes both legs: contractor
+  counterparty reputation (`COUNTERPARTY.contractor`) and the named neighbour's
+  community standing via `adjustNeighbourStanding`.
+- Probe `RECORD_LATE_JOB` (`daysLate: 3` → hit 15): contractor reputation
+  50 → 35 and `neighbour-hansen` standing 50 → 35. This is a real state mutation
+  that persists into `state.reputation` / `state.neighbours`.
+- Positive standing is live on the `accept_custom_job` path:
+  `customJobStanding` (`custom-job-market.ts:174-204`) calls
+  `postCustomWorkStanding(..., +1, ...)` for the neighbour and
+  `recordCustomWorkSale(credited, 0, workOrderId)` for the contractor
+  (`customWorkCompletionKey` idempotency). Probe: after accepting the tillage
+  offer, contractor reputation 35 → 36 and `neighbour-orchard` standing
+  50 → 51.
+- `ancillaryDominanceGuard` (`ancillary-income.ts:183`) is live in
+  `record_ancillary_income` (`finance.ts:3171`) and in
+  `diversified-enterprises.ts:705` (agritourism). When the guard trips,
+  `record_ancillary_income` emits an `ANCILLARY_DOMINANCE` notice once per
+  phase/day; the probe shows three such notices
+  (`NOTICE-ANCILLARY-DOMINANCE-0-1`, `-0-2`, etc.) with the published
+  "high-severity" message.
 
-## What the code does
+## What is broken or missing for an agent
 
-Two stores define "standing": `neighbours[].standing` (community, priced into NAV at `src/farmbench/engine/scoring.ts:629-655`) and `reputation.counterparties[key].score` (prices and terms, read for custom hire through `src/farmbench/engine/buyer-standing.ts#getBuyerStanding` at `:153-214`).
+1. **No positive standing on the ancillary path.** On an on-time custom job
+   settled through `record_ancillary_income` (`standingHit === 0`), `withStanding`
+   returns the state unchanged (`finance.ts:3230-3240`). Neither contractor
+   reputation nor neighbour standing moves. An agent that books all its jobs
+   through `record_ancillary_income` never earns the `+1` neighbour / contractor
+   credit that `accept_custom_job` grants. F57-06.
+2. **The dominance guard is reporting-only.** `dominanceBlocked` is computed at
+   `finance.ts:3184-3188` but the handler has no branch on it; the actual block is
+   just the `Math.min(...remainingCap, remainingSeasonCap)` clamp, which already
+   returns `0` when the cap is exhausted. The guard adds a notice but no new
+   gate, and `accept_custom_job` never calls it at all. F57-08.
+3. **`applyCustomWorkStandingHit` double-charges a client mismatch.** It always
+   docks `COUNTERPARTY.contractor` even when the late job is a privately posted
+   offer with a neighbour client, and it docks the neighbour by the full hit
+   (not a share). The `clientId` is trusted only in that it must exist; the
+   neighbour standing and contractor reputation move together by the same
+   number.
+4. **Standing never reaches a price on the ancillary path.** The contractor
+   reputation that moves is read by `getBuyerStanding` / `contractorWeekQuote`
+   on the `accept_custom_job` path (`custom-job-market.ts:242, 480`) and by the
+   observation's `buyerStanding`; a positive credit is therefore only valuable
+   if the agent uses the `accept_custom_job` or contractor-hire path. No
+   documented custom-work price multiplier is applied to a `record_ancillary_income`
+   settlement.
 
-Record path (`record_ancillary_income`):
+## How to fix
 
-- On late/failed work it calls `adjustReputation(working, clientId, -standingHit, ...)` (`finance.ts:3203-3212`).
-- `clientId` is the raw caller string (default `'custom_work_client'` at `finance.ts:2921` is unreachable on this branch, because late/failed work must name a known neighbour at `:2922-2939`). The hit therefore lands on whatever spelling the caller used: `neighbour:neighbour-hansen` matches the key `recordCommunityReputation` writes (`reputation.ts:443-458`), while a bare `neighbour-hansen` creates a different row. `adjustReputation` accepts any non-empty id and creates a record (`reputation.ts:196-249`).
-- `neighbours[].standing` is never adjusted on this path, and the contractor key that `quote_custom_job` shows (`custom-job-market.ts:303`) and the observation's `buyerStanding` (`observe-views.ts:1845` via `customWorkBuyerStanding`) reads is never moved.
-- The canonical helpers exist but are not called: `src/farmbench/engine/finance.ts#applyCustomWorkStandingHit` (202-220) and `src/farmbench/engine/community.ts#postCustomWorkStanding` (749-765).
-
-Market path (`accept_custom_job`):
-
-- `customJobStanding` first calls `postCustomWorkStanding`, which applies `delta` to reputation *and* to `neighbours[].standing` (`custom-job-market.ts:114-121`; `community.ts:749-765`).
-- For a late/failed job it then calls `applyCustomWorkStandingHit`, which applies `-hit` to contractor reputation and `-hit` to the **same neighbour standing again** (`finance.ts:202-220`). One failure therefore docks neighbour standing twice (hit 30 -> -60) and contractor once.
-- The hit is computed inline as `max(1, round(daysLate + (completed ? 0 : 2)))` (`custom-job-market.ts:422`) instead of `customWorkStandingHit` (`ancillary-income.ts:165-175`), which returns 30 for an uncompleted job. The two live paths disagree: a failed job docks 2 on the market path and 30 on the record path.
-- `adjustNeighbourStanding` is a no-op for an unknown neighbour id (`community.ts:550-573`), but `adjustReputation` still creates a record for it.
-
-`ancillaryDominanceGuard`:
-
-- It returns a boolean only (`ancillary-income.ts:183-193`); `record_ancillary_income` uses it to set `dominanceTripped`/`dominanceBlocked` and to post a notice (`finance.ts:3001-3018`, `:3165-3182`). It changes no standing and blocks nothing. `tests/unit/engine/waste-rumour-ancillary.test.ts:197-232` pins that behaviour.
-
-## Verdict
-
-Broken. The record path's standing hit reaches no priced authority; the market path double-docks neighbour standing. The dominance guard is a notice, not a standing or settlement authority.
-
-## Findings
-
-- F57-05 (high): record-path standing bypasses canonical authorities.
-- F57-06 (high): neighbour standing double-docked on the accept path.
-- F57-16 (medium): standing-hit formulas diverge.
-- F57-18 (low): dominance guard is notice-only.
-
-## Fixes
-
-1. Route every custom-work outcome through one function that (a) validates the client against `neighbours`, (b) adjusts `neighbours[].standing` once through `adjustNeighbourStanding`, and (c) adjusts `COUNTERPARTY.contractor` reputation once through `adjustReputation`.
-2. Remove the duplicate `adjustNeighbourStanding` leg from `applyCustomWorkStandingHit` or from `postCustomWorkStanding` - only one may own the neighbour store.
-3. Use `customWorkStandingHit` on both paths.
-4. Reject late/failed settlement that names no real neighbour (the record path already does this at `finance.ts:2922-2939`).
+- In `record_ancillary_income`, when `completed && daysLate === 0` and the
+  work evidence is present, call `recordCustomWorkSale(state, recordedCents,
+  workEvidenceId)` and (when a real neighbour is named) `postCustomWorkStanding`
+  with `+1`, keyed on the completion id so it is once-only.
+- Turn the dominance guard into a real branch: return
+  `code: 'ANCILLARY_DOMINANCE'` (or `OK` with a `blocked: true` and zero
+  settlement) when `dominanceBlocked` is true, and call the guard from
+  `accept_custom_job` too so both paths report the same ceiling.
+- Document the exact standing delta (negative path applies to both contractor
+  and neighbour; positive path only on accept) in
+  `lat.md/community-welfare.md` — that doc currently has no custom-work
+  standing section at all.

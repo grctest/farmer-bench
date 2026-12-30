@@ -1,157 +1,221 @@
-# Findings and fixes — graze-rest parasite load (re-run)
+# Findings and fixes
 
-Verdict **READY-WITH-GAPS**: the central dead-seam suspicion is resolved (the Night herd tick
-reads the load and debits health/intake/loss/mortality, and health reaches NAV). The remaining
-gaps are one observability dead seam, three calibration/loop closures, and missing paired
-evidence. All findings below are **source-verified** in this checkout; no tests or runtime probe
-were executed.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/environmental-prompts/76-graze-rest-parasite-load-farmer.md`.
+Evidence classes: `source-verified` and `runtime-probed` (fixed seed 1; outputs
+in `probes/`). Findings are ranked by severity.
 
-## Severity summary
+## Positive baseline (no longer findings)
 
-| Severity | Count | IDs |
-|---|---|---|
-| High | 1 | F1 |
-| Medium | 4 | F2–F5 |
-| Low | 3 | F6–F8 |
+The previously-flagged dead seam is **fixed**: `parasiteLoadForHerd` turns the
+persisted paddock load into `intakeFactor` / `healthPenaltyPerDay` /
+`fecTargetEpg`, and `livestock-tick.ts` consumes all of them into health,
+realized loss, mortality and NAV. Nightly rest decay and the clean floor are
+also live (`probe-health-reach.seed1.out`, `probe-decay.seed1.out`).
 
----
+## Finding 1 — High: rotation/grazing refusals surface as `HARNESS_ERROR`
 
-## F1 [High] Paddock parasite readout is built but never exposed to the agent
+- **Where:** `src/farmbench/engine/grazing.ts#GRAZING_ERRORS`
+  (`PASTURE_REST_REQUIRED`, `WATER_FROZEN`), returned by
+  `#checkRotation`/`#rotationGate`; consumed by
+  `src/farmbench/tools/registry/housing.ts` (`invokeGrazePaddock`,
+  `invokeCheckRotation`, `invokeRotatePasture`) and the allowlist in
+  `src/farmbench/tools/tool-codes.ts`.
+- **What:** the two grazing codes are not in the registered result-code list
+  (only `FENCE_DOWN` is). The dispatcher turns an unknown code into a
+  `HARNESS_ERROR` with `harness: true`, which is a harness/benchmark fault, not
+  a normal refusal.
+- **Evidence:** `probe-accumulation.seed1.out#grazeAfterRotate` and
+  `probe-orientation.seed1.out` show
+  `{"code":"HARNESS_ERROR","message":"tool graze_paddock returned unregistered result code PASTURE_REST_REQUIRED","harness":true}`;
+  a clean `check_rotation` call on a fresh paddock returns `OK` with
+  `canRotate: true`.
+- **Fix:** add `'PASTURE_REST_REQUIRED'` and `'WATER_FROZEN'` (plus the other
+  `GRAZING_ERRORS` keys) to the engine-helper block of
+  `src/farmbench/tools/tool-codes.ts` (e.g. next to `'FENCE_DOWN'`, ~line 515).
+  Add a unit test asserting `canonicalToolCode` keeps them unchanged.
 
-- **Where:** `src/farmbench/engine/observe-views.ts#paddockCleanReadout` (866-943),
-  `#projectEnvironmentalDerived` (1011, `graze` at 1060-1065), `#buildObservationTail` (2799);
-  `src/farmbench/engine/observe.ts#buildObservation` (4013; `tail` destructure 4054-4106;
-  `Observation` interface 2674; return 4331).
-- **Why:** `PaddockCleanReadout` carries `parasiteLoad`, `daysToClean`, `restDays`,
-  `parasiteBand` and the rotation gate, but `buildObservationTail`'s `derived` is never
-  destructured into `Observation` and no read tool returns it (`get_field_status`'s
-  `derivedForField` at `tools/registry/observability.ts#2341-2362` omits `graze`;
-  `manage_pasture action=status` at `tools/registry/field-work.ts#1525-1537` returns only
-  forage). `buildObservationTail` has one caller. So before allocation an agent cannot read the
-  load/rest state of a paddock; it sees load only post-action (`graze_paddock`/`rotate_pasture`
-  result data) or via the Night `PADDOCK_PARASITE_LOAD` notice (only at load ≥ 0.3).
-  This is the same "built-but-dead" failure mode as the originally suspected seam, now on the
-  observation side, and it blocks the Orientation stage of the lens.
-- **Fix:**
-  1. `observe.ts#Observation` — add `derived?: EnvironmentalDerivedReadout` and include
-     `derived` from `buildObservationTail` in the `buildObservation` return.
-  2. `tools/registry/observability.ts#derivedForField` — append `graze`/`stocking` rows, or add a
-     `get_paddock_status` read to `tools/registry/housing.ts#housingToolEntries`.
-  3. `observe-views.ts#paddockCleanReadout` — add `grazeDays`/`lastGrazeDay` and per-herd
-     `intakeFactor`/`healthPenaltyPerDay`/`fecTargetEpg`; persist the graze stamps on
-     `grazing.ts#PaddockState` and the graze tool state writes.
+## Finding 2 — High: `graze_paddock` is unusable on the paddock the herd stands in after a rotation
 
-## F2 [Medium] Load gain uses planned days and ignores head / actual intake
+- **Where:** `src/farmbench/tools/registry/housing.ts#invokeGrazePaddock`
+  (its `checkRotation(grazingPaddockFor(paddock), { tMinC })` call,
+  ~line 880) plus `grazing.ts#rotationGate`.
+- **What:** `rotationGate` is the gate for recalling a herd *onto a waiting
+  paddock* (it requires `restDays >= 21`). `graze_paddock` reuses it on the
+  **occupied** paddock, whose `restDays` is 0 by construction (every grazing
+  bout and every occupied night resets it). So after `rotate_pasture` lands a
+  herd, the only legal grazing call — `graze_paddock` for 1–7 days — is always
+  refused for 21 days. The whole 7-day bout lever is unreachable via the
+  documented rotation.
+- **Evidence:** `probe-accumulation.seed1.out#grazeAfterRotate` (after
+  `rotate_pasture` + `advance_one_day`, `graze_paddock` is refused). The only
+  reachable 7-day bout in the probe is `move_herd` → `graze_paddock`
+  (`probe-accumulation.seed1.out#afterGraze` → `0.35`).
+- **Fix:** in `invokeGrazePaddock` use `rotationGate` ONLY for the fence and
+  water legs (a herd already in the paddock is not re-entering it), e.g. build
+  a gate with `restDays: PADDOCK_REST_DAYS_REQUIRED` or split
+  `rotationGate` into `restGate` (entry) and `paddockWaterFenceGate` (stay).
+  Alternatively, keep the rest check only in `rotate_pasture`/`check_rotation`.
+  Add a regression test for the rotate → next-day graze flow.
 
-- **Where:** `src/farmbench/engine/grazing.ts#grazePaddock` (256-321, increment 312-315),
-  `#PARASITE_GAIN_PER_GRAZE_DAY` (99).
-- **Why:** increment is `0.05 × demand.days`; `head`, `auPerHead`, `dailyForageKgPerAu` and
-  `waterShare` affect `intakeKg` but not the load. One head and 500 head grazing the same days
-  add the same load; residual-limited intake still adds the planned amount. A 7-day
-  `graze_paddock` call adds 0.35 without advancing the day clock, while `rotate_pasture` adds
-  0.05 per move — two different prices for one mechanism.
-- **Fix:** `grazePaddock` accrue from consumed animal-days/forage (bounded by `PaddockState`
-  cap 1) and publish the gain basis in `GrazeResult`; reconcile the `days` lever with the phase
-  clock in `tools/registry/housing.ts#invokeGrazePaddock` (904-920).
+## Finding 3 — Medium: `rotate_pasture` gifts 7 rest days and 7 decay days on vacate
 
-## F3 [Medium] FEC draw ignores the paddock load
+- **Where:** `src/farmbench/tools/registry/housing.ts#restHousingPaddock`
+  (`days: 7` passed to `grazing.ts#restPaddockGrowth`), called from
+  `#invokeRotatePasture`.
+- **What:** leaving a paddock immediately adds 7 to `restDays` and multiplies
+  the load by `0.95^7` in the same call, while `advancePaddocksNight` then adds
+  one more rest day each night. One real day of rest books 8 days of rest and
+  decay; three daily rotations can clear the 21-day gate in 3 days.
+- **Evidence:** `probe-decay.seed1.out#vacatedInstantly` → `P1Load: 0.244`,
+  `P1Rest: 7` (expected 7-day decay `0.244418`); then day-2 night gives
+  `restDays: 8`, `load: 0.2318`.
+- **Fix:** call `restHousingPaddock(paddock, clockDay, 1)` with `days: 1`
+  (or drop the call and let `advancePaddocksNight` own the rest). If the
+  intended rest is "days since the herd left", store a vacated-day stamp and
+  let the nightly clock advance it, rather than mutating `restDays` by 7.
 
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-parasites.ts#handleParasiteActions`
-  (`fec_test`, 35-104; draw 50-66) vs `src/farmbench/engine/livestock-husbandry.ts#parasiteLoadForHerd`
-  (`fecTargetEpg`, 1020) and the `PADDOCK_PARASITE_LOAD` notice (`livestock-tick.ts#975`).
-- **Why:** the 2,500-cent FEC test draws `uniform(...) × 1500 × (1 − healthPct/200)`, independent
-  of the paddock load and of the derived `fecTargetEpg` quoted in the notice. The agent cannot
-  use the paid diagnostic to confirm which paddock is hot.
-- **Fix:** key the draw on `parasiteLoadForHerd(state, herd).fecTargetEpg` with bounded noise
-  (health as a secondary modifier) and publish the target beside the measured EPG.
+## Finding 4 — Medium: load gain uses planned animal-days, not actual intake
 
-## F4 [Medium] Drench never lowers the pasture load
+- **Where:** `src/farmbench/engine/grazing.ts#grazePaddock` line 312
+  (`PARASITE_GAIN_PER_GRAZE_DAY * demand.days`).
+- **What:** the parasite gain is independent of how much grass was actually
+  eaten. A near-bare paddock (or an oversized herd) still adds the full
+  `0.05 × days`, so the lens can be gamed by requesting `days: 7` on an empty
+  paddock; conversely, a small take on a lush paddock adds the same load as a
+  full one.
+- **Evidence:** `probe-accumulation.seed1.out` — `intakeKg 48.56` vs
+  `demandKg 1238.09` (`overgrazed: true`, `forageKgHa: 0`) still yields
+  `parasiteLoad: 0.35` (`gainTiedToPlannedDays: true`).
+- **Fix:** scale the gain by the realised take, e.g.
+  `gain = PARASITE_GAIN_PER_GRAZE_DAY * days * (intakeKg / max(1, demandKg))`
+  (or by `eatenKgHa` / a published intake fraction), and add a test where a
+  bare paddock adds ~0 and a full take adds the full band.
 
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-parasites.ts#drench`
-  (106-180, state write 156-168) and `src/farmbench/engine/herd-work.ts#runDrenchDecision`
-  (476-590, state write 564-573); authority `livestock-husbandry.ts#drenchEfficacy` (938-979).
-- **Why:** both handlers write animal-side state only (health, treatments, withdrawal,
-  resistance, programme product). No `PaddockState.parasiteLoad` write exists in either path, so
-  the pasture stays contaminated and the drenched herd re-ingests the burden on return; the
-  "rest + drench" strategy under-delivers.
-- **Fix:** after a successful drench, reduce the occupied paddock's load by
-  `efficacy × (1 − refugiaShare)` with a `PARASITE_LOAD_FLOOR` floor, in both handlers' returned
-  state.
+## Finding 5 — Medium: FEC ignores the paddock and drench cannot clear the pasture
 
-## F5 [Medium] No paired grazing counterfactual
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-parasites.ts`
+  `action === 'fec_test'` (burden from
+  `draw * 1500 * (1 - healthPct/200)`), `action === 'drench'`
+  (`drenchEfficacy` only changes the herd), and `parasiteLoadForHerd`'s
+  `fecTargetEpg` in `livestock-husbandry.ts:993`.
+- **What:** the tick notice advertises `FEC target ~525 epg, then
+  manage_livestock action=drench`, but (a) the `fec_test` draw never reads the
+  paddock `parasiteLoad`, and (b) `drench` never writes the paddock load, so a
+  correct FEC-targeted drench cannot lower the pasture burden or the readout's
+  `daysToClean`. An agent following the advice sees no change in the readout.
+- **Evidence:** `probe-profit.seed1.out` — day-30 drench leaves
+  `paddockLoadBefore/After` identical (`P-1:0.232…`); day-1 FEC returned `75`
+  while the paddock load was `0.35`; `probe-health-reach.seed1.out` shows the
+  notice's `fecTargetEpg 525` at load 0.35.
+- **Fix:** derive the FEC draw from the herd's paddock load
+  (`state.paddocks` lookup via `parasiteLoadForHerd`, e.g.
+  `burden = round(load * 1500 * jitter)`) so FEC tracks the pasture; and on a
+  successful drench, reduce the paddock load by `efficacy` (or a published
+  drench pasture-clear fraction) through a writer owned by `grazing.ts`.
+
+## Finding 6 — Medium: days-grazed is not exposed
+
+- **Where:** `src/farmbench/engine/observe-views.ts#PaddockCleanReadout` /
+  `#paddockCleanReadout`; `src/farmbench/engine/state/herd-state.ts#lastGrazeDay`
+  (never serialized to any readout).
+- **What:** the stage-1 prompt asks specifically for days grazed, and the
+  persisted `lastGrazeDay` / `lastGrazeYearIndex` are never published by
+  `get_observation`, `get_herd_status`, `get_field_status` or `check_rotation`.
+- **Evidence:** `probe-orientation.seed1.out` — `hasDaysGrazedField: false`,
+  `herdView.lastGrazeDay: null`, `get_herd_status` has no parasite read.
+- **Fix:** add `lastGrazeDay`/`lastGrazeYearIndex` (or a computed
+  `daysSinceGraze`) to the `graze` row and to `herdView`/`get_herd_status`.
+  Add these fields to the readout `keys` and pin them in the
+  `p2-environmental-observability` test.
+
+## Finding 7 — Low: readout only via `get_observation`; enablingTool mis-targeted
+
+- **Where:** `src/farmbench/tools/registry/observability.ts#derivedForField`
+  (returns only the five field-scoped readouts, not `graze`);
+  `paddockCleanReadout`'s `enablingTool: 'manage_livestock action=drench'`.
+- **What:** `get_field_status` (the documented readout entry) does not publish
+  the graze slice; the agent must call `get_observation` and reach into
+  `infrastructure.derived.graze`. The `enablingTool` on the graze row points at
+  `drench`, which cannot clear the paddock (Finding 5), instead of the rest
+  action or `get_observation`.
+- **Evidence:** `probe-orientation.seed1.out` — `fieldStatusPublishesGraze: false`;
+  `herdStatusPublishesParasite: false`.
+- **Fix:** include `graze` in `derivedForField` (or add a paddock-scoped
+  readout to `get_field_status`), and set `enablingTool` on the graze row to
+  the rest tool (`rotate_pasture`/`check_rotation`) for non-clean paddocks.
+
+## Finding 8 — Low: the smart-pasture alert threshold is high for a rotation
+
+- **Where:** `src/farmbench/engine/livestock-tick.ts` line 967
+  (`night && parasite.load >= 0.3`) and `observe-alerts.ts`
+  (`PADDOCK_PARASITE_LOAD` mapping at ~line 5701).
+- **What:** with the 7-day bout adding `0.35`, a well-managed paddock that then
+  rests 21 days returns at `0.35 * 0.95^21 ≈ 0.12`; alert only fires while the
+  load is ≥0.3. A rotationally grazed farm can therefore never see a parasite
+  alert, so the only cue is the explicit `get_observation` read.
+- **Fix:** alert on a load threshold coupled to the readout band (e.g.
+  `parasiteBand === 'high'` or `load >= 0.2`), or publish a rotation advisory
+  from `check_rotation` when a paddock is re-entered with load > floor.
+
+## Finding 9 — Low: no paired grazing lens in the environmental counterfactuals
 
 - **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#ENVIRONMENTAL_LENSES`
-  (22-28), `#COUNTERFACTUAL_LENSES` (1613), V6 persona lens ids; committed artifact
-  `docs/reference/scripted-year-baseline.json`.
-- **Why:** no grazing/graze/parasite/drench lane compares continuous vs rotational grazing; the
-  only rotation lane is the crop `v6-rotation-diversity-farmer` (1739). Profitability of rotation
-  is therefore argued from the mechanic, not committed paired NAV evidence.
-- **Fix:** add `graze_continuous`/`graze_rotational` paired specs (`metric: 'nav'`) and regenerate
-  the reference artifact with the committed seed/checker.
+  (only `structure_condition`, `soil_fertility`, `compaction_stone`,
+  `standing`, `honey_grade`).
+- **What:** the commentary in the prompt notes there is no paired grazing lens;
+  the environmental counterfactual set has no paddock-rest/parasite arm, so the
+  care-vs-control NAV evidence for this lens is not generated by the standard
+  evaluator.
+- **Fix:** add a `paddock_parasite` lens with careful arm = rest/decay (load →
+  floor) and control arm = occupied load, priced through `computeNav`'s
+  `environmentalQuality`/`livestock` buckets.
 
-## F6 [Low] Rest decay is weather-blind
+## Finding 10 — Low: condition score is not touched by one parasite night
 
-- **Where:** `src/farmbench/engine/grazing.ts#decayParasiteLoad` (115-127),
-  `#advancePaddocksNight` (388-455); call site `src/farmbench/engine/livestock.ts#450-460`.
-- **Why:** fixed 0.95 per rest day regardless of temperature/moisture; the nightly call already
-  has weather context but does not pass it. Winter and warm-wet rests decay identically.
-- **Fix:** add an optional larval-mortality factor to `decayParasiteLoad`, threaded from the night
-  weather, defaulting to the current byte-identical behaviour.
+- **Where:** `src/farmbench/engine/livestock-tick.ts#adjustedHealthPct`
+  (health) vs `#herdSufficiency` condition path.
+- **What:** a single 0.8-load night changed health (`100 → 99.76`) and realized
+  loss (`2000c`) but left `conditionScore: 5`; the cost has to accrue over many
+  nights to reach condition. That is not a bug, but the "condition" leg of the
+  prompt's health-reach test is only visible over a season (Stage 5 shows
+  condition `2.74` vs `1`).
+- **Fix:** no code change needed; document the timescale on the readout
+  (`healthPenaltyPerDay` is nightly now; condition is a multi-week accrual).
 
-## F7 [Low] Per-paddock "days grazed" is not persisted
+## Scope notes
 
-- **Where:** `src/farmbench/engine/grazing.ts#PaddockState` (26-46); graze stamps are written to
-  the herd only (`tools/registry/housing.ts#763-766, 930-935`).
-- **Why:** only `restDays` is on the paddock, so the agent cannot see how a load accumulated.
-- **Fix:** add `grazeDays`/`lastGrazeDay`/`lastGrazeYearIndex` to `PaddockState`, write them in
-  `grazePaddock`, and expose them in `paddockCleanReadout`.
+- No source, catalog, configuration, test or `lat.md` file was modified by this
+  audit.
+- The `src/` remediation symbols named in the prompt
+  (`HERD_MOVEMENT_CAP`, `DISPOSAL_COMPOUND_DEADLINE_DAYS`,
+  `WELFARE_MINIMUM_STANDARD`) all resolve; they are not on this lens's hot path.
+- Farmer home life and succession planning were not audited (out of scope).
 
-## F8 [Low] `PADDOCK_PARASITE_LOAD` notice has no enabling tool
+## Implementation status
 
-- **Where:** `src/farmbench/engine/livestock-tick.ts` notice at 965-977 (contrast `HERD_ATTRITION`
-  at 950-963, which sets `enablingTool`).
-- **Why:** a text-only agent is told to drench in prose but gets no structured next step to
-  follow, weakening `lat.md/tools.md`'s "no phantom tool" contract.
-- **Fix:** set `enablingTool: 'manage_livestock action=drench'` on that notice.
+Implemented on 2026-12-30. Targeted regression suite:
+`tests/unit/environmental-graze-rest-regressions.test.ts` (8 tests, 33
+assertions, all pass), plus updated expectations in
+`tests/unit/engine/housing.test.ts` and
+`tests/unit/p2-environmental-observability.test.ts`.
 
----
+| # | Severity | Status | Files / symbols | Targeted test evidence |
+|---|---|---|---|---|
+| 1 | High | Implemented and verified | `src/farmbench/tools/tool-codes.ts` (`PASTURE_REST_REQUIRED`, `WATER_FROZEN` in handler allowlist); `src/farmbench/engine/grazing.ts#GRAZING_ERRORS` | `isKnownToolCode`/`canonicalToolCode` keep both codes — `environmental-graze-rest-regressions.test.ts` |
+| 2 | High | Implemented and verified | `src/farmbench/engine/grazing.ts#paddockAccessGate`, `#checkPaddockAccess`; `src/farmbench/tools/registry/housing.ts#invokeGrazePaddock` uses the fence/water access gate instead of the entry rest gate | stay-graze (`restDays: 0`) OK and `rotate_pasture` → next-day `graze_paddock` OK — regression test |
+| 3 | Medium | Implemented and verified | `src/farmbench/tools/registry/housing.ts#invokeRotatePasture` no longer calls the 7-day rest helper; `advancePaddocksNight` owns vacated rest/decay | vacated paddock stays `restDays: 0`, load `0.4` — regression test + `housing.test.ts` |
+| 4 | Medium | Implemented and verified | `src/farmbench/engine/grazing.ts#grazePaddock` scales gain by `intakeKg / demandKg` (`takeShare`) | full take adds `0.35`; bare paddock adds `0` — regression test |
+| 5 | Medium | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-parasites.ts` (`fec_test` reads `parasiteLoadForHerd`; `drench` writes pasture load); `src/farmbench/engine/grazing.ts#clearParasiteLoad` | FEC tracks load near 525 epg; rotated 0.95 drench lowers paddock load `0.35 → 0.018` — regression test |
+| 6 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts#PaddockCleanReadout` / `#projectHerdBlocks` (`lastGrazeDay`, `lastGrazeYearIndex`, `daysSinceGraze`, parasite band); `src/farmbench/engine/observe.ts#HerdObservation`; `src/farmbench/tools/registry/foundation.ts#herdStatus` (`paddockId`, graze stamps, `parasite` block) | graze row exposes `lastGrazeDay`; `get_herd_status` and herd view expose `parasiteLoad` — regression test |
+| 7 | Low | Implemented and verified | `src/farmbench/tools/registry/observability.ts#derivedForField` publishes `graze`; `src/farmbench/engine/observe-views.ts#paddockCleanReadout` sets `enablingTool` to `rotate_pasture` (loaded) / `check_rotation` (clean) | `get_field_status` payload contains `parasiteLoad` — regression test; `p2-environmental-observability.test.ts` updated |
+| 8 | Low | Implemented and verified | `src/farmbench/engine/livestock-tick.ts` alert gate uses `parasiteDaysToClean(load) > PADDOCK_REST_DAYS_REQUIRED` (readout `high` band); `src/farmbench/engine/grazing.ts#parasiteDaysToClean` shared with `observe-views.ts` | night tick raises `PADDOCK_PARASITE_LOAD` at load `0.12`, not at `0` — regression test |
+| 9 | Low | Implemented and verified | `src/farmbench/runner/lifecycle-drivers-environmental.ts#ENVIRONMENTAL_LENSES` (`paddock_parasite` careful = floor load + full health/condition, control = load 1 + degraded herd) | `environmentalLensCounterfactual` pass with positive delta — regression test |
+| 10 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts` graze `basis` documents nightly health vs multi-week condition; `lat.md/livestock-systems.md#Housing and grazing` updated for the new gates, rest ownership, gain scaling and drench/FEC pasture writes | basis string asserted — regression test |
 
-## Resolved since prior audit
+### Validation commands
 
-Re-verified against the current source (the prior report in this folder was treated as a
-historical lead only):
-
-- **Nightly rest decay is live.** `src/farmbench/engine/livestock.ts#450-460` calls
-  `advancePaddocksNight`; `grazing.ts#advancePaddocksNight` decays one rest day of load per night
-  and preserves byte-identity when the paddock field is absent. (Prior lead: nightly decay dead.)
-- **Herd-tick consequence is live.** `livestock-tick.ts#874-984` consumes
-  `parasiteLoadForHerd` for intake (yield/gain), `healthPenaltyPerDay` in `dHealth`, a booked
-  `parasiteLossCents` realized loss with `HERD_ATTRITION` notice, and a mortality share. This
-  resolves prior **F5 "health penalty derived but not debited"**.
-- **Health reaches value.** `scoring.ts#environmentalQualityBreakdown` (670-678) and
-  `zone-observability.ts#livestockNavValueCents` (321-360) price the health/head delta into NAV.
-- **Gain/decay constants and floor present.** `grazing.ts#99,101,107` (0.05, 0.95, 0.01) with
-  bounded `decayParasiteLoad` and `Math.min(1, …)` cap.
-- **Paddock validation and allocation live.** `rotationGate`/`checkRotation`, one-graze-per-day
-  gate, mismatched-location refusal, and `establish_paddock` starting paddocks fully rested
-  (`tools/registry/housing.ts#1252`). *(Caveat: the readout itself is still not exposed — F1.)*
-- **FEC → drench → withdrawal programme live.** 2,500-cent FEC test, 1,500-cent drench with the
-  three `drenchEfficacy` bands, 48/56-tick withdrawals via `recordTreatment`, and the
-  `withdrawalTicksRemaining`/`checkLivestockSaleAllowed` sale gate. *(Caveat: the FEC draw and the
-  drench's pasture effect are still disconnected — F3/F4.)*
-- **Renamed/changed symbols confirmed present:** `livestock-cohorts.ts#MOVEMENT_RECORD_CAP` (71,
-  legacy/no live callers — the live cap is `livestock-movements.ts#HERD_MOVEMENT_CAP`),
-  `livestock-husbandry.ts#DISPOSAL_COMPOUND_DEADLINE_DAYS` (1528),
-  `livestock-constants.ts#WELFARE_MINIMUM_STANDARD` (8).
-
-## Verified working (summary)
-
-- **source-verified** graze days raise the bounded load; rest days decay it geometrically toward a
-  visible floor; the nightly rest clock runs.
-- **source-verified** the load reaches intake factor, health, realized loss and mortality on Night,
-  and health reaches NAV.
-- **source-verified** paddock allocation is validated and the rotation rest gate is enforced;
-  drench is paid and withdrawal is respected at sale.
-
-**Not re-probed:** no fixed-seed dispatcher run and no test command were executed for this audit;
-runtime behaviour was not re-probed. All findings rest on current source/docs.
+- `bun test tests/unit/environmental-graze-rest-regressions.test.ts` — 8 pass / 0 fail.
+- `bun test tests/unit/engine/housing.test.ts` — 9 pass / 0 fail.
+- `bun test tests/unit/p2-environmental-observability.test.ts` — 9 pass / 1 pre-existing unrelated failure (`publishes vernalization hours and shortfall from stand state`, `field.cropStand.qualityHistory` undefined in the synthetic stand; outside this lens and untouched).
+- `bunx biome check --diagnostic-level=error` on all 13 touched files — 0 errors.

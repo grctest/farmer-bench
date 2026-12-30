@@ -1,42 +1,108 @@
-# Verification record: compost windrow
+# Verification — compost windrow
 
-## Method
+Re-verification on **2026-12-29** against the current `src/` and `lat.md/` tree. No runtime probe was run.
 
-- Source-first static audit of the current codebase. No `bun test`, no full check chain, no live model provider/LLM API and no fixed-seed dispatcher probe (not authorized). **Runtime behavior was not re-probed.**
-- Evidence frame (recorded, not executed): seed 1, `standard` ruleset, default opening scenario, 365-day horizon (4 phases/day, 1,460 ticks).
-- Labels used throughout: **source-verified** for statements derived from current `src/` and `lat.md/`; **historical** for prior-audit caveats. No `runtime-probed` or `committed-artifact` claim is made. Source arithmetic can prove a gap or an impossibility; it cannot prove that a dispatcher path succeeds.
+## Source symbol anchors
 
-## Design documents read (non-test)
+| Anchor | File | Symbol | Exported | Occurrences in `src/` |
+|---|---|---|---|---|
+| `engine/manure-storage.ts#MANURE_STORAGE_KINDS` | present | yes (`:87`) | yes | 9 |
+| `engine/manure-storage.ts#registerManureFacility` | present | yes (`:341`) | yes | 3 |
+| `engine/manure-storage.ts#dailyManureKg` | present | yes (`:525`) | yes | 4 |
+| `engine/manure-storage.ts#advanceManureStorageNight` | present | yes (`:556`) | yes | 3 |
+| `engine/manure-storage.ts#haulManure` | present | yes (`:741`) | yes | 4 |
+| `engine/manure-storage.ts#applyFinishedCompost` | present | yes (`:979`) | yes | 3 |
+| `engine/manure-storage.ts#buildCompostPile` | present | yes (`:856`) | yes | 6 |
+| `engine/manure-storage.ts#turnCompost` | present | yes (`:930`) | yes | 5 |
+| `engine/manure-storage.ts#COMPOST_TURNS_REQUIRED` | present | yes (`:100`) | yes | 13 |
+| `engine/manure-storage.ts#COMPOST_CURE_DAYS` | present | yes (`:101`) | yes | 9 |
+| `engine/manure-storage.ts#COMPOST_FINISHED_SHARE` | present | yes (`:102`) | yes | 4 |
+| `engine/manure-storage.ts#MAX_COMPOST_WINDROWS` | present | yes (`:110`) | yes | 6 |
+| `engine/manure-storage.ts#MAX_MANURE_FACILITIES` | present | yes (`:109`) | yes | 8 |
+| `engine/manure-storage.ts#manureAlerts` | present | yes (`:1162`) | yes | 5 |
+| `engine/manure-storage.ts#mmpCadenceView` | present | yes (`:1283`) | yes | 7 |
+| `engine/manure-management.ts#MMP_ANIMAL_UNIT_THRESHOLD` | present | yes (`:17`) | yes | 5 |
+| `engine/manure-management.ts#manureManagementStatus` | present | yes (`:204`) | yes | 8 |
+| `engine/manure-management.ts#mmpCadenceStatus` | present | yes (`:152`) | yes | 2 |
+| `engine/waste-system.ts#WASTE_DUTY_REGULATIONS` | present | yes (`:814`) | yes | 2 |
+| `engine/waste-system.ts#wasteCollectionDue` | present | yes (`:135`) | yes | 8 |
+| `engine/waste-system.ts#deadStockDeadlineHours` | present | yes (`:379`) | yes | 14 |
+| `engine/waste-system.ts#pollutionLiabilityCents` | present | yes (`:929`) | yes | 3 |
+| `engine/waste-system.ts#manureStorageSafe` | present | yes (`:450`) | yes | 8 |
+| `engine/manure-application.ts#MANURE_PROFILE_BANDS` | present | yes (`:38`) | yes | 2 |
+| `engine/manure-application.ts#manureSetbackCheck` | present | yes (`:722`) | yes | 10 |
+| `engine/manure-application.ts#manureWinterSpreadAssessment` | present | yes (`:281`) | yes | 6 |
+| `engine/manure-application.ts#MANURE_SETBACK_M` | present | yes (`:636`) | yes | 6 |
+| `engine/manure-application.ts#MANURE_SETBACK_FT` | present | yes (`:649`) | yes | 5 |
+| `engine/soil-amendments.ts#applySoilAmendment` | present | yes (`:222`) | yes | 5 |
+| `engine/tick.ts#runTick` | present | yes | yes | 9 |
+| `engine/observe.ts#buildObservation` | present | yes | yes | 43 |
+| `engine/ledger.ts#postLedgerEntry` | present | yes | yes | 517 |
+| `engine/state/invariants.ts#assertStateInvariants` | present | yes | yes | 32 |
+| `engine/state/invariants-extra.ts#assertManureStorageState` | present | yes (`:1500`) | yes | 2 |
+| `engine/state/manure-invariants.ts#assertManureStorageMassConservation` | present | yes (`:322`) | yes | 2 |
 
-`lat.md/environmental-systems.md`, `lat.md/crops.md`, `lat.md/land-water.md`, `lat.md/tool-catalog.md`, root `README.md`; targeted reads of `lat.md/compliance-trade.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`. The `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` map was used as the implementation map; `plans/` and `deferred/` were not used to establish status. `lat.md/tests/**` and `lat.md/.cache/**` were excluded.
+## Live-caller verification
 
-## Source files inspected (current)
+| Helper | Caller(s) confirmed | Evidence class |
+|---|---|---|
+| `advanceManureStorageNight` | `engine/finance-system.ts:184` (the Night composer; also imported at `:46`) | source-verified |
+| `manureAlerts` | `engine/observe-views.ts:7625` (`buildObservationTail`); `tools/registry/manure-storage.ts:236` (`status`) | source-verified |
+| `manureStorageSafe` | `engine/manure-storage.ts:1199` (freeboard alert); `tools/registry/manure.ts:620` (`apply_manure`) | source-verified |
+| `manureReconciliation` | `engine/manure-storage.ts:560`/`:1209`; `tools/registry/manure-storage.ts:246` | source-verified |
+| `mmpCadenceView` | `engine/manure-storage.ts:1215`; `engine/observe.ts:5347`; `tools/registry/manure-storage.ts:245` | source-verified |
+| `mmpCadenceStatus` | `engine/manure-management.ts:269` (via `manureManagementStatus`) | source-verified |
+| `applySoilAmendment` | `engine/manure-storage.ts:1000` (`applyFinishedCompost`) | source-verified |
+| `manureStorageAnimalUnits` | `engine/manure-management.ts:240`; `engine/manure-storage.ts:1080` | source-verified |
+| `structuresWearNight` | `engine/finance-system.ts:163`; decrements `manureStorage.facilities[].conditionPct` (`structure-wear-night.ts:33-45`) | source-verified |
+| `assertManureStorageState` / `assertManureStorageMassConservation` | `engine/state/invariants.ts:205-209`; `runner/dispatcher.ts:1660` | source-verified |
 
-- `src/farmbench/engine/manure-storage.ts` — constants `:88-115`; `CompostWindrowRecord` `:126-148`; `MANURE_STORAGE_KINDS` `:89-93`; `registerManureFacility` `:343-391`; `manureReconciliation` `:447-466`; `dailyManureKg` `:528-536`; `advanceManureStorageNight` `:559-701` (fill/cure/overflow); `haulManure` `:747-859`; `buildCompostPile` `:862-933`; `turnCompost` `:936-982`; `applyFinishedCompost` `:985-1153`; `manureAlerts` `:1169-1269`; `mmpCadenceView` `:1290-1360`.
-- `src/farmbench/engine/finance-system.ts` — Night call site `:186`; `src/farmbench/engine/finance/structure-wear-night.ts` — facility condition decay `:12`, `:33-52`.
-- `src/farmbench/engine/manure-management.ts` — `MMP_ANIMAL_UNIT_THRESHOLD` `:17`; `mmpCadenceWindow` `:98-142`; `mmpCadenceStatus` `:152-180`; `manureManagementStatus` `:204-325`.
-- `src/farmbench/engine/waste-system.ts` — duties `:74-119`; `wasteCollectionDue` `:135-145`; `chargeWasteDuty` `:190-215`; `deadStockDeadlineHours` `:379-389`; `noticeFineCents` `:432-442`; `manureStorageSafe` `:450-466`; `advanceWasteNightTick` `:487+`; `WASTE_DUTY_REGULATIONS` `:814-866`; `pollutionLiabilityCents` `:929-943`.
-- `src/farmbench/engine/manure-application.ts` — `MANURE_PROFILE_BANDS`/`MANURE_PROFILES` `:37-97`; species map `:99-108`; winter rules `:117-280`; `manureProfileIdForSpecies` `:448-452`; `MANURE_SETBACK_M` `:560-564`; feet table `:573-579`; `manureSetbackCheck` `:646-703`.
-- `src/farmbench/engine/soil-amendments.ts` — `AMENDMENT_PROFILES` `:28-65`; `applySoilAmendment` `:222-376`.
-- `src/farmbench/tools/registry/manure-storage.ts` — `manage_manure` schema and handlers `:36-372`; `src/farmbench/tools/registry/manure.ts` — `apply_manure`/`sell_bulk_lot` `:837-936`; `src/farmbench/tools/registry/operations.ts` — `get_waste_status` `:70-159`; `src/farmbench/tools/registry/compliance.ts` — `get_mmp_status` `:777-795`; `src/farmbench/tools/registry/field-work.ts` — `scout_field` `:697-737`.
-- `src/farmbench/tools/registry.ts` — `TOOL_REGISTRY` `:844-905`, name-uniqueness `:907-917`, `providerVisibleTools` `:968-970`, `availableToolsForState` `:1054-1088`, `exportToolSchemas` `:1157+`.
-- `src/farmbench/runner/dispatcher.ts` — `invokeTool` `:944-966`, validation/normalization `:1346-1381`, `assertSourceDerivedArgs` `:158-184`.
-- `src/farmbench/engine/observe.ts` — `manureReadinessObservation` `:3847-3952`, `buildObservation` `:4013+`; `src/farmbench/engine/observe-views.ts` — manure alerts joined at `:5062`; `src/farmbench/engine/observe-alerts.ts` — `NOTICE_TOOL_BY_CODE` `:4512-4519`.
-- `src/farmbench/engine/compliance.ts` — `sweepMmpDeadlines` `:628-709`.
-- `src/farmbench/engine/state/manure-invariants.ts` — filing invariant `:128-320`, mass/cap invariant `:322-375`; `src/farmbench/engine/state/invariants.ts` — hub calls `:200-201`; `src/farmbench/engine/state/invariants-extra.ts` — caps `:1398-1401`; `src/farmbench/engine/tick.ts` — `runTick` `:83-120`.
-- `src/farmbench/engine/scoring.ts` `:789`, `:995` and `src/farmbench/engine/scoring-nav-helpers.ts#manureFacilityNavValueCents` `:46-58`.
+## Zero-caller check
 
-## Cross-checks performed
+- Prompt-named helpers with **no** live caller found in the compost seam: none. Every prompt-named helper resolves to at least the tool, Night, observation or invariant path above.
+- `manureOverflowMarks`, `manureStorageLastHerdKg` are written/read by `advanceManureStorageNight` and `removeManureFromPool`; both invariants check them.
 
-- `MANURE_STORAGE_KINDS` vs windrow `windrows` collection vs tool `kind` enum — all source-verified (pit/lagoon/stockpile only).
-- `COMPOST_TURNS_REQUIRED = 3`, `COMPOST_CURE_DAYS = 60`, `COMPOST_FINISHED_SHARE = 0.55`, `MAX_COMPOST_WINDROWS = 12`, `MAX_MANURE_FACILITIES = 12`, `MAX_MANURE_HAULS = 24` — all source-verified at `manure-storage.ts:102-113`.
-- Search for any caller of `turnCompost` penalty / `COMPOST_TURN_OVERDUE` / cure deadline — none found (CW-03).
-- Search for `sheep`/`guardian_dog` in `MANURE_PROFILE_BY_SPECIES` — absent; `UNSUPPORTED` path confirmed (CW-02).
-- Search for windrow term in NAV helper — absent (CW-05); in scouting/MMP reads — absent (CW-04).
-- Duplicate tool-name check: `TOOL_REGISTRY` construction throws on duplicates (`registry.ts:907-917`); `manage_manure` appears once.
+## Committed artifacts (not executed here)
 
-## Limits
+- `tests/unit/engine/manure-storage.test.ts` — cover/registers/overflows/hauls/composts/cures/applies/alerts/invariant/registries; includes a full build → 3 turns → cure → apply sequence and a dispatcher reachability test for `manage_manure`.
+- `tests/unit/final-pest-manure-waste.test.ts` — "a windrow carries feedstock identity and books turn then cure hours".
+- `tests/unit/manure-fixes-gates.test.ts` — "finished compost uses its feedstock species and honours a setback breach".
+- `tests/manure-compliance.test.ts` — "pile and turn charge owner hours and refuse to exceed the daily band", "cure posts recorded labour hours once at the published wage", "named caps and feedstock reconciliation reject corrupt state", and the MMP cadence-threshold suite.
+- `tests/unit/agent-readiness-v2-p2-crossfile.test.ts` — cross-file readiness checks touching the manure storage seam.
 
-- No 365-day run proves mass balance across the year boundary, second-season repeatability, or entity economics.
-- No dispatcher probe: availability predicates, schema admission, idempotency and rejection envelopes were read from source but not executed.
-- Dated prior reports and committed artifacts remain `historical`; they were cross-checked against today's `src/` and only used as leads.
+All of the above are dated artifacts, not proof that today's source behaves identically; they were not run (`bun test` was excluded by the prompt).
+
+## `lat.md` references resolved
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/environmental-systems.md` | yes |
+| `lat.md/crops.md` | yes |
+| `lat.md/land-water.md` | yes |
+| `lat.md/livestock-systems.md` | yes |
+| `lat.md/nutrient-herd-detail.md` | yes |
+| `lat.md/compliance-trade.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| root `README.md` | yes |
+| `CHANGELOG.md` | yes |
+
+## Summary
+
+- Anchors checked: 36
+- Missing anchors: 0
+- Zero-caller prompt-named anchors: 0
+- Unexported anchors: 0
+- `lat.md` references unresolved: 0
+- Runtime probes: 0 (not authorised)
+
+## What was not verified
+
+- Fixed-seed 365-day dispatcher run and terminal state.
+- Second-season mass/date persistence under a real rollout.
+- Whether `get_observation` and the UI chairs render `manureReadiness.windrows` identically to the engine.
+- Whether an unregistered species (`sheep`, `guardian_dog`) windrow trap is reached by the default provider prompt in practice.

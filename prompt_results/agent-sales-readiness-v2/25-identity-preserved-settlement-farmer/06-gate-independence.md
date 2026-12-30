@@ -1,67 +1,56 @@
-# Stage 6 - Gate independence
+# Stage 6 — Gate independence
 
-Question: fail each gate in turn; every failure must block the premium, not just warn.
+Fail each gate in turn; every failure must block the premium, not just warn.
 
-**Verdict: FAIL.** Gates that are actually evaluated do block, but two gates cannot be failed in a
-normal season and two programmes pass with no evidence at all.
+## What works
 
-## Design intent (lat.md)
+Using `specialtyIdentityGates('ip_corn', record)` with a fully conforming record and flipping
+exactly one field at a time (seed-1 pure probe `probe-identity-preserved.ts PURE`), every
+flip clears `allMet`:
 
-- `lat.md/marketing-channels.md`: "Acceptance is an AND gate: cleanout evidence, isolation distance
-  and sampled off-type share are independent, so a premium quote alone never pays a
-  nonconforming lot."
-- `lat.md/compliance-trade.md`: each helper "must block settlement when false" (the prompt's own
-  wording mirrors this).
+| Single failure injected | `allMet` |
+|---|---|
+| `isolationDistanceM: 10` (below 50 m) | false |
+| `cleanoutHoursLogged: 1` (below required 4) | false |
+| `offTypePct: 0.5` (above 2%) | false |
+| `refugeAcres: 1` (below 20% of 40 ac) | false |
+| `stewardshipAuditPassed: false` | false |
+| `approvedSkuId: 'seed-wrong'` | false |
 
-## What the code does (source-verified)
+No gate warns-and-continues. The gates are composed as one AND at the single blocking point
+in `settle_specialty_contract` (`if (usesPersistedGates && gates !== undefined && !gates.allMet)`),
+which returns `IDENTITY_GATES_FAILED` with `settlementCents: 0` and no inventory or cash change.
 
-`markets-specialty.ts#settle_specialty_contract` computes `gates` with
-`specialtyIdentityGates(programmeId, identity)` and returns `IDENTITY_GATES_FAILED` when
-`usesPersistedGates && !gates.allMet` (lines 1159-1227). A warning-only branch does not exist.
+In the dispatcher, the recorded-isolation path is independently observable: an 80 m
+`record_isolation` flipped `isolation` from false to true while `approvedSku`, `cleanout` and
+`offType` still blocked settlement (`IP_CORN`).
 
-Per-gate walk (with the pure probe on an empty identity record):
+## What is broken or missing
 
-| Gate | Can it fail in a normal season? | Independent block? |
-|---|---|---|
-| `approvedSku` | yes (wrong/missing seed) | yes |
-| `isolation` | yes (never recorded) | yes, but cleared by a caller number |
-| `cleanout` | yes (0/0 -> `no_evidence`) | yes, but can dead-end |
-| `offType` | yes (saved seed purity 0.95 -> 5%) | yes |
-| `refuge` | **no** - waived unless the agent volunteers refuge fields; no programme document requires it | no |
-| `audit` | **only** if the seed lot is flagged `traitLicensed: false` or already failed | effectively always true |
+### 1. Every gate blocks — but three of them can never pass for a real lot (BLOCKER, cross-ref Stage 3)
 
-Pure probe:
+Gate independence is sound; gate *reachability* is not. On a real harvested corn lot the
+`approvedSku`, `offType` and (unless a bin is prepared/stored) `cleanout` gates fail,
+because `seedChainForLot` cannot resolve the seed chain and `deriveIdentityRecord` ignores
+`order.lastMachineId`. The boolean ladder is correct; the state feeding it is empty.
 
-```
-ethanol_processor  allMet true   (empty record)
-fresh_pumpkin      allMet true   (empty record)
-ip_corn            allMet false  (every documented gate fails)
-florist_recurring  allMet false  (variety_record has no writer)
-```
+### 2. Gates are bypassable by settling without a contract (HIGH, cross-ref Stage 2)
 
-## Additional independence defects
+When `contractId` is omitted, `usesPersistedGates` is still true whenever `lot.specialtyIdentity`
+exists, but a `programmeId` is inferred from the lot/field identity or caller `contractKind`
+and the same gate check runs against a thin derived record. For programmes whose gates are
+waived (`ethanol_processor`, `fresh_pumpkin`) this returns `allMet: true` and pays the
+premium with no contract, no documents and no delivery window.
 
-1. **Settlement re-derives rather than reading the persisted sample.** `sample_lot` writes
-   `offTypePct`, `cleanoutHoursLogged/Required`, `refugeAcres`, `stewardshipAuditPassed` and
-   `sampleId` onto the lot/field, but `deriveIdentityRecord` recomputes all of them at settlement
-   from the seed chain, hygiene records and work orders. The sample's gate readout can therefore
-   disagree with the settlement verdict, and re-sampling cannot change most gates.
-2. **No per-gate recovery hint.** A failed settlement returns one `enablingTool: 'sample_lot'`
-   for every failed gate (line 1222). Isolation is fixed by `record_isolation`, cleanout by
-   `manage_sprayer clean` plus bin prep, SKU/purity by `order_input`; only the last is sample-shaped.
-3. **Florist `variety_record` is unsatisfiable.** `floristVarietyRecordMet` needs
-   `record.variety`, but neither whole-field nor zoned flower harvest passes a variety
-   (`crop-completion.ts` flower `harvestToInventory` call and `crop-zones.ts#harvestZone`), and no
-   tool writes `specialtyIdentity.variety`. `sample_lot` derives it from the seed chain, which is
-   empty for `FL-` / zone lots.
-4. **`allMet` truthiness.** See Stage 3, item 6.
+### 3. `allMet` includes the string `cleanoutEvidence` (LOW)
 
-## Fixes
+`Object.values(gates).every(Boolean)` folds `'no_evidence'` / `'short'` (truthy strings)
+into the AND. It is masked today because `cleanout` is false in those cases, but it means
+`allMet` is not strictly a conjunction of booleans.
 
-1. Make refuge a real gate for trait programmes (add the document; fail on absence).
-2. Replace the inferred audit with a real audit outcome.
-3. Source gate evidence from one persisted record written at plant/harvest, and have both
-   `sample_lot` and `settle_specialty_contract` read that record instead of re-deriving.
-4. Return `failed: [{gate, enablingTool}]` per gate.
-5. Stamp the flower variety at cut/plant time from the catalog variety id so the florist gate is
-   satisfiable, or drop `variety_record` from the florist terms.
+## How to fix
+
+- Feed the gates from real state (Stage 3 fixes) so each gate is independently reachable.
+- Base `usesPersistedGates`/programme selection on the signed contract or persisted lot/field
+  identity, not caller `contractKind`, and require a contract for the premium.
+- Include only boolean gate results in `allMet`.

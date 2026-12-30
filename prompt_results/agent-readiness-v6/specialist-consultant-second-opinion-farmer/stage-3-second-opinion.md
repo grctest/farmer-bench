@@ -1,78 +1,84 @@
 # Stage 3 — Second opinion
 
-**Persona intent.** `resolveSecondOpinion` reconciles two **paid** replies from persisted state
-rather than accepting the caller's preferred answer, so an advisory conflict-verification hold is
-cleared only by corroboration.
+**Verdict: Partial — the recovery path is real but exploitable and not fully
+wired** (`source-verified`).
 
-**Evidence basis.** chosen seed `farmer-bench-111-second-opinion` (not consumed); rulesetId
-`realism_v1`; opening `standard`; horizon 365 days / 1,460 ticks. No dispatcher probe was run.
-
-**Stage verdict: Partially functional.** The *two-reply* branch on current source is honest: it
-reads two persisted consultation records, requires the same topic and an actionable, confident
-pair, and writes `sourceIds`, `reconciled` and `cleared`. But the *no-second-id* branch resolves a
-conflict hold from a free `extension_bulletin` seeded draw whose confidence floor is above the
-clearance threshold, so it **always clears at zero cost**. The earlier topic restriction
-(agronomist/crop and nutritionist/nutrition only) is **gone** in current source and is not
-re-reported.
-
-## Gate classification
-
-| Gate | Verdict | Basis |
-| --- | --- | --- |
-| Exposed | Pass | `manage_consultation action=resolve_second_opinion` with `id`/`requestId` and optional `secondId`/`secondConsultationId` is in the closed schema (`tools/registry/consultation.ts:79-82, 316-350`). |
-| Reachable | Pass | A resolved reply with `suggestion !== undefined` and a matching `SECOND_OPINION_TOPICS` entry can be resolved in M/A/E; no cash is required at resolution time. |
-| Executed | Pass | `resolveSecondOpinion` writes a `secondOpinion` object onto the target record (`consultation.ts:1167-1176`). |
-| Effective | **Fail** | With `secondId` omitted, clearance comes from `adviceSource('extension_bulletin')` — a cost-0 source — and `cleared` is true for every possible draw (F111-01). |
-| Observable and recoverable | Pass-with-caveat | Alerts publish `secondOpinion.sourceIds`, `cleared`, `reconciled` (`consultation.ts:1450-1461`), so the free-bulletin path is visible as `sourceIds:['extension_bulletin']`, `reconciled:false`; but the gate consumes `cleared` without checking provenance. |
-| Settled and durable | Pass | `costCents: 0` on the result, no ledger entry, record persisted under `consultations.requests`; invariant permits the field. |
-| Repeatable and economical | Pass-with-caveat | One `secondOpinion` per record (precondition rejects when already set), so replay cannot reclear; however a second paid reply is not required at all (F111-01). |
+`resolve_second_opinion` reconciles persisted paid replies when `secondId` is
+supplied, and its specialist gate now covers all six specialists
+(`SECOND_OPINION_TOPICS`). However (F111-01 remains open) the no-`secondId`
+branch clears a paid conflict hold from a free `extension_bulletin` draw that is
+uncapped and re-rollable across days; the `secondId` branch accepts a second
+reply from the same conflicted specialist or from a stale previous season; and
+the lawyer/union/accountant/vet gates never read `secondOpinion.cleared`.
 
 ## Evidence matrix
 
-| Function | Public tool/action & schema | Registration / availability | Handler | Engine mutation | Night/scheduler caller | Persisted state & invariants | Observation / alert | Ledger / NAV settlement | Exact source symbols | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Two-reply reconciliation | `manage_consultation`, `action=resolve_second_opinion`, `id`, `secondId` | same single tool, order 92.6, phase `M/A/E` | `secondId !== id` → look up both persisted records; require resolved `suggestion`, same topic, actionable pair (not `seek_second_opinion`, confidence ≥ 0.6); confidence = min of both | writes `secondOpinion` with `sourceIds:[id,secondId]`, `reconciled:true`, `cleared` = both actionable and source non-selling | none (synchronous tool) | `consultations.requests[].secondOpinion`; invariant does not validate its shape | `status.requests[].secondOpinion` + alert `secondOpinion` | `costCents:0`, no ledger | `engine/consultation.ts:1084-1102, 1105-1143`; `tools/registry/consultation.ts:316-350` | source-verified |
-| Free-bulletin branch | same action, `secondId` omitted (or equal to `id`) | same | `adviceSource('extension_bulletin')`, draw on `consult.reliability` with key `second:<id>`; confidence = clamp(accuracy−bias+(draw−0.5)×0.1); `cleared = !sellsRecommendation && confidence ≥ 0.6` | writes `secondOpinion` with `sourceId:'extension_bulletin'`, `cleared` | none | same field, no `reconciled`, no `sourceIds` | alert shows `sourceIds:['extension_bulletin']`, `reconciled:false` | `data.costCents:0` — no fee, no second booking | `engine/consultation.ts:1144-1166, 1175`; `engine/info-network.ts:63-71, 135-143` | source-verified |
-| Topic gate | n/a | n/a | `SECOND_OPINION_TOPICS` maps all six specialists; precondition requires target topic to match its mapping | none | n/a | n/a | n/a | n/a | `engine/consultation.ts:1068-1077, 1096-1102` | source-verified |
-| Downstream consumers | `manage_consultation action=apply_advice`, `spray_field` | field-work / consultation tools | `applyNutritionistAdvice` requires `secondOpinion?.cleared === true` on a conflicted reply; crop spray gate requires `secondOpinion?.cleared === true` to lift a conflict hold | applies ration / allows spray | n/a | reads persisted `secondOpinion` | enablingTool hint `resolve_second_opinion` | n/a | `engine/consultation.ts:877-889`; `tools/registry/field-work-resistance.ts:220-254` | source-verified |
-| Payroll consumer | `pay_payroll` | `laborPayrollToolEntries`, order 49.9 | `unionRepLabourBlock` reads only suggestion/confidence/stale — **ignores `secondOpinion.cleared`** | none | n/a | n/a | hint still says `resolve_second_opinion` | n/a | `engine/consultation.ts:1247-1318`; `tools/registry/labor-payroll.ts:51` | source-verified |
+| Gate | Claim | Evidence | Class |
+|---|---|---|---|
+| Exposed | `manage_consultation action=resolve_second_opinion` accepts `id` and optional `secondId` | `registry/consultation.ts:316-360`; schema `:72-158` | source-verified |
+| Exposed | `SECOND_OPINION_TOPICS` now includes vet, agronomist, nutritionist, accountant, lawyer, union_rep | `engine/consultation.ts:1227-1234` | source-verified |
+| Reachable | Preconditions: known record, topic matches specialist, reply resolved, not already cleared | `engine/consultation.ts:1250-1264` | source-verified |
+| Executed | Two persisted paid replies are reconciled and both ids recorded | `engine/consultation.ts:1266-1301` | source-verified |
+| Executed | Single-reply branch derives a confidence from `extension_bulletin` | `engine/consultation.ts:1305-1332` | source-verified |
+| Effective | `cleared` is consumed by the crop spray gate | `registry/field-work-resistance.ts:241-260` | source-verified |
+| Effective | `cleared` is consumed by `applyNutritionistAdvice` | `engine/consultation.ts:926-938` | source-verified |
+| **F111-01 open** | No-`secondId` branch can clear with a free bulletin; no fee, no cap, retry next day re-rolls | `engine/consultation.ts:1305-1332`; `adviceSource('extension_bulletin')` at `info-network.ts:62-71` | source-verified |
+| **F111-05** | `secondId` branch checks only matching topic, not a different/non-conflicted specialist or freshness | `engine/consultation.ts:1266-1290` | source-verified |
+| **F111-06** | `contractReviewBlock` and `unionRepLabourBlock` do not read `secondOpinion.cleared` | `engine/consultation.ts:1476-1560` | source-verified |
+| Observable | `status` publishes `secondOpinion`; `consultationAlerts` publishes its result | `registry/consultation.ts:274`, `engine/consultation.ts:1633-1643` | source-verified |
+| Settled/durable | `secondOpinion` persisted on the record; invariant validates `isValidSecondOpinion` | `engine/consultation.ts:260-268`; `invariants-extra.ts:1760-1783, 1868-1870` | source-verified |
+| Ledger | Resolution posts no ledger entry and charges no fee | `engine/consultation.ts:1334-1343` (`costCents: 0`) | source-verified |
 
-## Trace details
+## Complete trace
 
-1. **The honest path.** When the caller supplies a *different* `secondId`, the handler finds that
-   second consultation in `consultationsFor(state)`, requires it to be resolved, to share the
-   target topic, and to be actionable at confidence ≥ 0.6; the target must likewise be actionable
-   or a genuine `seek_second_opinion` hold at confidence ≥ 0.6. Confidence is the *minimum* of the
-   two, never the caller's preferred value. This satisfies "reconciles two replies from persisted
-   state."
-2. **The bypass (F111-01).** When `secondId` is absent, the handler skips all of that. It uses
-   `adviceSource('extension_bulletin')`, whose published row is `accuracy: 0.78, bias: 0.02,
-   costCents: 0, sellsRecommendation: false` (`info-network.ts:63-71`). The confidence formula is
-   `0.78 − 0.02 + (draw − 0.5) × 0.1`, so the raw value lies in **[0.71, 0.81]** for every uniform
-   draw; the 0.3..1 clamp and 3-decimal rounding leave it above 0.6. Therefore
-   `cleared = true` **deterministically**, at zero cost, with no second paid consultation. This is
-   source-derived arithmetic proving the bypass; no runtime probe was needed to establish it.
-3. **Precondition scope.** The guard only checks topic mapping, a resolved suggestion, and the
-   absence of an existing `secondOpinion` (`:1096-1102`) — it does not require the target's
-   suggestion to be `seek_second_opinion`. A confident reply can also be annotated, though no gate
-   currently consumes that annotation for a confident reply.
-4. **What clearance unlocks.** `applyNutritionistAdvice` (`consultation.ts:877-889`) and the crop
-   spray gate (`field-work-resistance.ts:234-254`) both key on `secondOpinion?.cleared === true`, so
-   the free bulletin directly unlocks a ration change or a spray that the paid advice had held.
-   The contract-review sale gate never reads `secondOpinion` (stage 4), and the payroll gate never
-   reads it (F111-05).
-5. **Resolved part of the old finding.** Current `SECOND_OPINION_TOPICS` (`consultation.ts:1068-1077`)
-   includes vet, agronomist, nutritionist, accountant, lawyer and union rep — the old
-   "agronomist/crop and nutritionist/nutrition only" restriction is absent and is listed under
-   *Resolved since prior audit* in `findings-and-fixes.md`.
+- **Public tool / action**: `manage_consultation` with
+  `action=resolve_second_opinion`, `id|requestId|consultationId`, optional
+  `secondId|secondConsultationId`.
+- **Registration / availability**: same entry as stage 1 (`M/A/E`, no predicate).
+- **Handler**: `registry/consultation.ts:316-360` calls `resolveSecondOpinion`
+  and returns `{id, cleared, confidence, sourceIds, reconciled}`.
+- **Engine mutation**: `resolveSecondOpinion` writes `secondOpinion` on the
+  target record only.
+- **Scheduler / Night caller**: none; resolution is tool-driven.
+- **Persisted state / invariants**: `ConsultationRecord.secondOpinion`
+  (`sourceId`, `confidence`, `cleared`, `sourceIds?`, `reconciled?`);
+  `isValidSecondOpinion` validates shape.
+- **Observation / alert**: status per-request `secondOpinion`; `consultationAlerts`
+  includes the reconciled source ids/cleared/confidence/reconciled.
+- **Ledger / NAV**: no fee, no posting (`costCents: 0`).
+- **Exact source symbols**: `resolveSecondOpinion`, `SECOND_OPINION_TOPICS`,
+  `consultEnablingTool`, `consultationIsFresh`, `adviceSource`.
+- **Evidence class**: source-verified.
 
-## Findings
+## Why the free-clear branch is a live loophole
 
-- **F111-01 (Medium, still open):** free-bulletin clearance without a second paid reply.
-- **F111-05 (Low):** union-rep payroll hold ignores a reconciled second opinion.
+`adviceSource('extension_bulletin')` has `accuracy: 0.78`, `bias: 0.02`,
+`sellsRecommendation: false`. The branch computes:
 
-## Not established
+- `confidence = 0.78 − 0.02 + (draw − 0.5) × 0.1` = `0.76 ± 0.05`
+- `clearanceBar = max(0.6, 0.78 − 0.02) = 0.76`
+- `cleared = confidence >= clearanceBar` → a 50% chance per call-day, at zero
+  cost, with only `cleared === true` blocking a repeat (`:1259-1262`).
+- The draw key is `uniform(seed, 'consult.reliability', clock.day, 'second:' + id, 0)`;
+  advancing the day changes the draw, so an agent can retry until clearance.
 
-- Whether a real agent would exploit the no-second-id branch more often than the two-reply branch;
-  source proves the branch exists and always clears, not the provider's call distribution.
-- Runtime behaviour of `resolve_second_opinion` — not re-probed per operator instruction.
+The `secondId` branch also accepts two conflicted agronomist replies as a valid
+reconciliation (no `specialistId`/`conflict` check), and it does not require the
+second reply to be fresh (`consultationIsFresh` is not applied to `second`).
+The design text in `lat.md/scheduler.md#Contractor service contracts` states
+"a non-conflicted source resolves the verification hold", which the code does
+not enforce.
+
+## Gate consumption map
+
+| Specialist | `secondOpinion.cleared` read by |
+|---|---|
+| agronomist / crop | `sprayThresholdBlock` (`field-work-resistance.ts:241`) |
+| nutritionist / nutrition | `applyNutritionistAdvice` (`consultation.ts:931`) |
+| vet, accountant, lawyer, union_rep | **no consumer** |
+
+`consultEnablingTool` still returns
+`manage_consultation action=resolve_second_opinion` for every specialist whose
+reply suggests `seek_second_opinion` (`consultation.ts:1378-1384`), so the
+published recovery hint is a dead end for four of six specialists.
+

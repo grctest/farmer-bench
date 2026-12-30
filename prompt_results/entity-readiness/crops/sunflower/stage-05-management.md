@@ -1,57 +1,70 @@
-# Stage 5 — Management practices: best and worst (`sunflower`)
+# Stage 5 — Management practices: best and worst
 
-Verdict: **fully functional** (static evidence). Persona seed 42 / realism_v1 / standard
-opening / 365-day horizon. All claims source-verified.
+## Verdict: Partially functional (source-verified)
+
+The planting, calibration, seedbed, down-force, spray compliance, no-till
+refusal, residue and header/combine interventions all mutate persisted state
+or refuse safely. The single material gap is the hired-hive leg (F-03/F-07):
+the guide invites a hive placement that a pure sunflower operation cannot buy.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Warm prepared seedbed, downforce, 22,000 seeds/ac population factor | `crop-interventions.ts#plantingSeedbedFactor`, `#downForceEstablishmentFactor`; `crop-completion.ts:1027-1058`; `seed-populations.ts` | source-verified |
-| 143 L/ha FS25 planting rate | `sunflower.json#fs25_reference_seed_rate:40-43`; `observability.ts:1789-1790` labels it "provenance-only FS25 rate; not used for planted population" | source-verified |
-| Scouting-before-spray, label/PHI/REI, resistance gates | `crop-operations.ts#applySprayWorkOrder`; `application-constraints.ts`; `crop-interventions.ts#reiEntryOutcome:17` | source-verified |
-| No-till field refuses a `till` order | `crop-operations.ts#applyFieldOperationCompletion`; `tillage-policy.ts#TILLAGE_FORBIDDEN_OPERATIONS`, `#tillageConflictReason` (`lat.md/crops.md#Tillage strategy`) | source-verified |
-| Mulch/no-till residue credit reaches state | `timing-curves.ts#MULCH_BONUS_CROPS:1146`; `crop-completion.ts#establishmentBonusPct` | source-verified |
-| Hive is a real capacity input that boosts yield | `apiary-contracts.ts` (contracted colonies); `agronomy.ts:1393-1412` effective hive count; `bees.ts#pollinationFactor:688` | source-verified |
-| Header scope covers sunflower; unmatched header prices loss, not silent acceptance | `equipment.json:828`; `machinery.ts#headerCoversCrop:984`; `harvest.ts#headerMismatchOutcome:453` | source-verified |
-| Combine settings inside `COMBINE_SETTING_WINDOWS` | `machinery.ts#COMBINE_SETTING_WINDOWS:1703`; `harvest.ts#combineLossFromSettings:354` | source-verified |
-| Bee-hazard at flowering with hives priced | `crop-quality.ts#beeHazardYieldFactor:2078`; `crop-completion-harvest.ts:1235` | source-verified |
-| Blocked work stays recoverable (bind or queue with actionable activation path) | `scheduler/work-orders.ts`, `scheduler/capacity.ts`, `registry-work-order-activation.ts#checkMachineConfigure:1462` | source-verified |
+| Gate | Public surface | Handler / engine mutation | Night/tick caller | Persisted truth | Observation / alert | Settlement / scoring | Source symbol | Class |
+|---|---|---|---|---|---|---|---|---|
+| Seedbed preparation | `plant_field` | `plantingSeedbedFactor` (+8% same-year prepared) | completion | `field.seedbedPrepared`, `seedbedQuality` | status `seedbedPrepared` | `seedbedFactor` | `engine/crop-interventions.ts#plantingSeedbedFactor` | source-verified |
+| Depth / down-force | `plant_field` | `planterDepthFactor`, `downForceEstablishmentFactor` | completion | `stand.planterDepthIn`, `downForcePsi` | — | yield factor | `engine/timing-curves.ts#planterDepthFactor`, `engine/crop-interventions.ts#downForceEstablishmentFactor` | source-verified |
+| Population / 22,000 | `plant_field` | `seedPopulationForCrop` validation; `populationFactor` | completion | `stand.populationFactor` | `emergedPlantsPerAcre` | yield ceiling | `catalog/seed-populations.ts#seedPopulationForCrop` | source-verified |
+| Planter calibration | `configure_machine` | `plateMeterEstablishmentFactor`; precision meter factor | completion | machine `configure` | `plate_mismatch` warnings | `setupFactor` | `engine/crop-interventions.ts#plateMeterEstablishmentFactor` | source-verified |
+| 143 L/ha planting rate | catalog / guide | `fs25_reference_seed_rate` published provenance-only | — | — | guide note | not used as planted population | `catalog/data/crops/sunflower.json` | source-verified |
+| Spray compliance | `spray_field` | scouting gate (`SCOUT_REQUIRED`), PHI/REI gates, `sprayCoverageEfficacy`, `sprayEfficacyForField` | completion | spray records, REI window | `SCOUT_REQUIRED`, `PHI` alerts | wind/drift/illness | `engine/crop-interventions.ts#sprayCoverageEfficacy`, `tools/registry/field-work-resistance.ts#sprayThresholdBlock` | source-verified |
+| Bloom spray with hives | `spray_field`/`get_field_status` | `bloomSprayHiveRisk` + `beeHazardYieldFactor` | harvest completion | `harvestReport.beeHazardLoss` | `bloomSprayHiveRisk` | value factor | `engine/crop-completion-harvest.ts#harvestBeeHazardFactor` | source-verified |
+| No-till refusal | `till` order | `tillageSystemForbids(field,'till')` | order creation | field tillage policy | refusal payload | refuses before cash | `engine/tillage-policy.ts#tillageSystemForbids`, `tools/registry-work-orders.ts` | source-verified |
+| Mulch residue credit | `plant_field` | `MULCH_BONUS_CROPS` has `sunflower`; +2.5% leg | completion | `lastMulchDay`/`lastTillageDay` | `mulchCarry` advisory | `establishmentBonusPct` | `engine/timing-curves.ts#MULCH_BONUS_CROPS` | source-verified |
+| Untrafficable force | `plant_field` | `FIELD_NOT_TRAFFICABLE` | order creation | — | enables `get_field_status` | refuses before cash | `engine/soil.ts#soilTrafficabilityReason` | source-verified |
+| Combine setting | `configure_machine`/`harvest_field` | `checkMachineConfigure`, `combineLossFromSettings` | harvest completion | `combineSettings` | `COMBINE` warnings | rotor/cracked dockage | `engine/machinery.ts#checkMachineConfigure`, `engine/harvest.ts#combineLossFromSettings` | source-verified |
+| Hive placement | `manage_bees` | can only assign own colonies to fields | `createAgronomySystem` | `apiarySeams` | `pollination` block | pollination factor | `engine/bees.ts#rentedHivesForField` | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / action + schema:** `plant_field`, `spray_field`, `fertilise_field`,
-  `harvest_field`, `manage_bees` / apiary contracts, `scout_field`, `set_tillage_system`,
-  `start_work_order` (activation). Schemas admit `machine_id`, `operator_id`, `headerId`,
-  combine settings, `zoneId`/`zones[]`, `replant`, and caller flags with aliases normalized
-  (`normalizeToolArgKeys`).
-- **Registration / availability:** field-work verbs in `tools/registry/field-work.ts#fieldWorkToolEntries`;
-  require qualified machine/operator/capacity, inventory/cash, certifications (e.g. pesticide
-  applicator) and phase window; `availableToolsForState` hides inapplicable verbs.
-- **Handler / engine mutation:** `applyPlantCompletion` applies seedbed/setup/downforce,
-  population and final stand; `applySprayWorkOrder` validates product ids against the label
-  register, checks PHI/REI and stamps resistance; `applyFieldOperationCompletion` refuses a till
-  order on no-till and applies residue retention; hive contracts add effective colonies used by
-  the flowering and harvest pollination gates.
-- **Scheduler / Night caller:** work orders bind or queue (`readyTick`), `start_work_order`
-  activates; the agronomy tick and harvest completion settle the effects; Night enforces
-  deferred upkeep and pest/pressure accrual.
-- **Persisted state / invariants:** orders with effect union/once-keys, seed/labour/machine
-  consumption, crop stand quality history, field seedbed/tillage policy; `assertStateInvariants`
-  checks order/resource holding status and non-destructive retries.
-- **Observation / alert:** `get_field_status` publishes seedbed/pollination status and enabling
-  tools; spray-resistance alerts; bee-hazard risk; header mismatch is disclosed before booking.
-- **Ledger / NAV:** each intervention posts once per order id (seed, fertilizer, spray, custom
-  hire, hive), so a failed/queued order is not paid-and-forgotten; rejected work rolls back.
-- **Exact source symbols:** as in matrix.
+- **Planting.** `plant_field` builds a `plant_crop` work order; the order
+  validates population against `seedPopulationForCrop` (22,000 seeds/ac
+  planted, 19,800 target final stand), density band, seedbed and trafficability.
+  On completion `applyPlantCompletion` settles seedbed, depth/down-force,
+  planter calibration, final-stand haircut, mulch and tillage factors, and
+  writes a new `CropStand` with valuation terms.
+- **Spray.** `spray_field` enforces the label/PHI/REI gates and the
+  scout-before-spray gate (crops with a published pest profile). It records the
+  spray; efficacy is graded by `sprayEfficacyForField` from over-application
+  and overlap, and drift complaints are priced. A completed insecticide while
+  sunflower is flowering and hives are present feeds
+  `bloomSprayHiveRisk` and `harvestBeeHazardFactor`.
+- **Calibration.** `configure_machine` writes the machine's calibration and
+  `checkMachineConfigure` validates it; a mismatched plate or combine setting
+  is priced at harvest through `plateMeterEstablishmentFactor` /
+  `combineLossFromSettings` (rotor loss, cracked-grain dockage, header
+  mismatch 18% + 5% dockage, rock ingestion 25,000c + 2 days downtime).
+- **No-till.** `tillageSystemForbids` refuses a `till` order on a no-till
+  field; `mulchBeforeTill` requires mulch to precede the last tillage. The
+  `sunflower` row is in `MULCH_BONUS_CROPS`, so the +2.5% residue credit
+  reaches `establishmentBonusPct`.
+- **Blocked work recoverability.** Order creation returns a reason and an
+  enabling tool before any cash posting; `FIELD_NOT_TRAFFICABLE`,
+  `PLANT_BACK_BLOCKED`, `SCOUT_REQUIRED`, `IMPLEMENT_INCOMPATIBLE` and
+  `FIELD_CROP_WORK_PENDING` do not debit cash.
+- **Hive leg.** `get_crop_guide` says "place hives at bloom with manage_bees
+  or book a pollination contract", but `manage_bees` only places the farm's own
+  colonies (see F-03/F-07). A crop-only operation has no "hired hive"
+  capacity input to pay for.
 
-## Notes
+## Findings (this stage)
 
-- Worst practice is modelled: cold/wet seedbed lowers `plantingSeedbedFactor`; untrafficable
-  field blocked by `soil.ts#isTrafficable` with `soilTrafficabilityReason`; out-of-calibration
-  planter/sprayer and off-window combine settings price yield/grade loss; spraying insecticide at
-  flowering with hives triggers `beeHazardYieldFactor`; a mismatched header triggers
-  `headerMismatchOutcome` (18% field loss + 5% dockage) unless explicitly acknowledged.
-- The 143 L/ha figure is provenance-only by design (not silently applied as a planted
-  population); this is disclosed rather than a dead advertised capability.
-- Runtime not probed.
+- F-03 (High): hired-hive / rent-in capacity input missing.
+- F-07 (Medium): hive requirement published only at flowering.
+
+## Stage conclusion
+
+Every management intervention that changes the seedbed, stand, residue or
+harvest quality does reach persisted crop/soil state and fails safely. The
+paid hive intervention is the one advertised action without a working
+acquisition path.
+

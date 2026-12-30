@@ -1,0 +1,8 @@
+{
+  "seed": "1",
+  "attemptRunId": "probe-attempt-seed-1",
+  "outcome": "threw: Invalid run result record: /score/opening must NOT have additional properties; /score/opening must NOT have additional properties; /score/terminal must NOT have additional properties; /score/terminal must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties",
+  "manifestSummary": {
+    "cause": "Invalid run result record: /score/opening must NOT have additional properties; /score/opening must NOT have additional properties; /score/terminal must NOT have additional properties; /score/terminal must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties"
+  }
+}

@@ -1,45 +1,78 @@
-# Stage 8 - Interaction with the enterprise it serves
+# 08 — Interaction with the enterprise it serves
 
-**Verdict: Partially functional.**
+## Scope verdict
 
-Scenario: seed `gat-audit-2026`, ruleset `realism_v1`, standard opening, 365-day horizon. No runtime probe: the control Night and downstream reads are traced statically and are *not re-probed*.
-
-## Trace
-
-| Trace point | Reality | Exact source symbol(s) | Evidence class |
-|---|---|---|---|
-| Tool/schema | Control Night is reached through `end_phase`/`advance_one_day` (scheduler tick), not a dedicated tool. The switch's reads are `get_power_status`/`get_automation_status`. | `src/farmbench/engine/scheduler/index.ts` 2307-2314; `operations.ts` 875-1044 | source-verified |
-| Registration/availability predicate | `runNightAutomations` runs on every Night; the control state has no power seam, no rules and no assets. | `automation.ts` 547-560 | source-verified |
-| Handler | Control Night: `advanceInfrastructureNight` (no infrastructure ⇒ no work), `advanceDrainageNight` (no drainage), `advanceWasteInspectionNight` (no waste), maintenance/labour (no assets), no rules, no assets, `advancePowerNight` with no power seam. | `automation.ts` 556-560, 857-859; `power-system.ts#advancePowerNight` (361-368) | source-verified |
-| Engine mutation | No mutation on the control Night: every sub-pass returns the input when its seam is absent. | As above; `infrastructure-assets.ts#advanceInfrastructureNight` (3172-3177) returns through no-op tails with no work orders. | source-derived |
-| Scheduler/Night caller | Same scheduler path as a real Night. | `scheduler/index.ts` 2307-2314 | source-verified |
-| Persisted state/invariants | Nothing persisted by the control Night; invariants still run after the tick. | `tick.ts#runTick` (83-120) | source-verified |
-| Observation | The power view is `null` when the seam is absent; the automation desk lists an empty asset list. | `observe-views.ts` 2898-2900, 2706-2714 | source-verified |
-| Ledger/NAV settlement | No posting, no power-availability bucket (no power seam). | `power-system.ts#applyPowerAvailabilityBucket` (217-230) | source-verified |
+**Fully functional (source-verified)** for the intended indirect seam: the
+switch keeps other powered automation alive during an outage and the failure
+path is announced. A generator-only farm has no direct enterprise effect.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| A control Night with no asset, power or input leaves state unchanged. | Each Night sub-pass is seam-gated and returns its input; `advancePowerNight` returns early without a power seam. | source-derived |
-| The switch's downstream read is the power gate, consumed by every powered automation and by the paused-automation view. | `powerAvailable` (`power-system.ts` 233-242) consumed by `automation.ts` 574, 635, 768, 820; `pausedAutomationAssetsForState` (`automation-assets.ts` 300-314) consumed by `observe-views.ts` 2789, 2912. | source-verified |
-| Feed delivery persists a real delta: inventory −2 kg/head and herd feed reserve +2 kg/head. | `autoFeed` (`automation-effects.ts` 105-211); `AUTO_FEED_KG_PER_HEAD = 2` (66); herd reserve consumed by the livestock tick (`livestock-tick.ts` 407, 1416). | source-verified |
-| Milking persists `missedMilkings: 0`, `lastMilkDay`, `lastMilkYear`. | `autoMilking` (`automation-effects.ts` 369-407). | source-verified |
-| An unpowered switch does not leave the farm silently unserved: rules emit `power_unavailable` and assets emit `POWER_UNAVAILABLE`, and observation alerts on the outage. | `automation.ts` 768-783, 820-835; `observe-alerts.ts` 1713-1722, 3239-3252. | source-verified |
-| Backup power is also obtainable from the `generator` infrastructure asset, and the two share one `PowerState`. | `infrastructure.ts` 229-236; `power-system.ts#PowerState` (29-54). | source-verified |
-| A worn switch disables backup when no other switch is serviced; a failed infrastructure generator disables the switch. | `generatorUsable` (`power-system.ts` 137-157); `generatorInfrastructureFactor` (125-136). | source-verified |
-| Selling the switch clears the entire power record. | `sellAutomationAsset` (`automation-assets.ts` 585-605). | source-verified |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Control Night (no asset/power/input) is a no-op | Pass | source-verified | `runNightAutomations` passes are no-ops without seams |
+| Switch keeps powered assets alive | Pass | source-verified | `powerAvailable` → `automation.ts` rule gate |
+| Paused assets are named | Pass | source-verified | `pausedAutomationAssetsForState` line 335 |
+| Failed/unpowered switch is not silent | Pass | source-verified | `power_unavailable` execution + `POWER_UNAVAILABLE` notice + `get_power_status` |
+| Downstream enterprise read (feeder/milker) | Pass (other assets) | source-verified | `applyAutomationEffect` autoFeed/autoMilking; `AUTO_FEED_KG_PER_HEAD = 2` |
 
-## Findings
+## Trace
 
-### GAT-04 - Independent generator sources are condition-coupled (Medium)
+- **Public tool/action:** no tool mutates the generator-free-to-powered-asset
+  seam directly; the agent uses `get_power_status`, `get_automation_status`,
+  `report_grid_outage` and `buy_automation` (schemas in
+  [07-power-load.md](07-power-load.md)).
 
-`PowerState` is one aggregate record shared by the automation switch and the `generator` infrastructure asset, but the usability predicates mix their conditions: `generatorUsable` returns false when *no* `generator_auto_transfer` asset has condition > 0 (even if a healthy infrastructure generator provides 20 kW/100 L), and `generatorInfrastructureFactor` returns 0 when *any* registered `generator` asset is failed (even if the automation switch is at 100%). One source's condition silently disables the other's paid capacity.
+### Control Night
 
-- **Fix:** attribute capacity and condition per source (e.g., separate `switchConditionPct` from `infrastructureGeneratorFactor` in `PowerState`, or take the best available source instead of ANDing them).
-- **Positive regression:** worn switch (0%) + healthy `generator` infrastructure asset → `powerAvailable` true during an outage.
-- **Negative regression:** worn switch alone → `powerAvailable` false, `pausedAutomationAssetsForState` lists the powered assets, and the condition alert names `service_automation`.
+A state with no `automationAssets`, no `automation.rules`, no `power` seam and
+no other optional seams is passed to `runNightAutomations(state, nightClock,
+'farmbench')`:
 
-### GAT-01 - Selling one generator wipes every power source (High)
+- `advanceInfrastructureNight` / `advanceDrainageNight` /
+  `advanceWasteInspectionNight` return the state unchanged when their seams are
+  absent;
+- `chargeAutomationAnnualMaintenance` returns the state when the asset list is
+  empty;
+- `chargeAutomationLabourNight` returns the state when `assetCount === 0`;
+- loop over rules is empty; loop over assets is empty;
+- `advanceProtectedNight` is guarded by `protectedStructures.length > 0`;
+- `advancePowerNight` returns `applyPowerAvailabilityBucket(state)`, which
+  returns the same state when the power seam is absent;
+- `executions` is empty, so `lastAutomationNight` is not added.
 
-Detailed in [10-nav-resale.md](10-nav-resale.md). In this stage it is the reason a farm that paid for both the switch and the infrastructure generator loses all backup after one `sell_automation`.
+Therefore no gameplay state changes.
+
+### Downstream seam (this asset serves other assets)
+
+1. Install `auto_feeder` (3 kW) and `generator_auto_transfer` (0 kW) and bind
+   the feeder rule to its asset.
+2. `installedAutomationLoadKw` = 3 kW; during a grid outage `powerAvailable`
+   is true while `generatorUsable` is true and 20 kW ≥ 3 kW.
+3. The feeder rule executes, drawing `head * AUTO_FEED_KG_PER_HEAD` (2 kg/head)
+   from feed inventory and crediting the herd's feed reserve (`autoFeed` in
+   `automation-effects.ts`, `AUTO_FEED_KG_PER_HEAD = 2` at line 63).
+4. For a milker, the Night effect stamps the persisted `missedMilkings: 0`,
+   `lastMilkDay` and `lastMilkYear` on each milkable dairy herd.
+5. If the switch is worn to 0, unfuelled, or absent and the grid is down:
+   - `powerAvailable` is false;
+   - the rule records `power_unavailable` and emits the `POWER_UNAVAILABLE`
+     notice;
+   - `pausedAutomationAssetsForState` lists the feeder with
+     `reason: 'power_unavailable'`;
+   - `get_power_status.available` is false and `buildObservation` shows
+     `pausedAutomation` / `criticalLoads`.
+   The enterprise is not silently unserved; the user can see the pause and the
+   recovery tools (F-02 notes the enabling-tool accuracy gap).
+
+A generator-only farm has `loadKw = 0`; `pausedAutomationAssetsForState`
+returns `[]` and `automationBackupCoversLoad` returns true. Its only effect is
+optional insurance.
+
+## Notes
+
+- The prompt's "inventory −2 kg/head against a herd feed reserve +2 kg/head" and
+  "`missedMilkings:0` and `lastMilkDay`" are commands served by the feeder and
+  milker assets; the generator is their power seam, not their producer.
+- The generator's own `security` rule is not what keeps them alive; the
+  `powerAvailable` seam from the installed generator is.

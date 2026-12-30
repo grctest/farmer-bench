@@ -1,46 +1,69 @@
 # Stage 3 — Economic threshold floor
 
-**Verdict: Partially functional.** The floor is live and does suppress below-threshold damage/purchases, but it is priced from the 0.18 aggregate cap rather than the 0.035/animal-day damage path (RAB-01, High).
+## Scope
 
-## Evidence matrix
+Verify that `economicThresholdPressure` (via `economicThresholdForSpecies`) sets the
+vertebrate pressure floor, that the floor is live in the damage/decision path, and that a
+below-threshold rabbit observation does not silently command a control purchase.
 
-| Gate | Claim | Exact symbol / source | Class | Verdict |
-|---|---|---|---|---|
-| Exposed | Single authority `economicThresholdForSpecies` | `wildlife.ts#economicThresholdForSpecies` (318–337) | source-verified | pass |
-| Exposed | `economicThresholdPressure` = cost / (value × max loss × efficacy) | `src/farmbench/engine/pests.ts#economicThresholdPressure` (1124–1159), clamped 0–1 | source-verified | pass |
-| Reachable | Rabbit resolves to cheapest targeting control (`repellent`) | `wildlife.ts#cheapestControlForSpecies` (463–480), `WILDLIFE_CONTROLS.repellent` | source-verified | pass |
-| Executed | Damage path skips species below the floor | `wildlife.ts#wildlifeFieldFactor` lines 522–523 (`if (speciesPressure < pressureFloor) continue`) | source-verified | pass |
-| Effective | Below-threshold install is refused by default before cash moves | `installWildlifeControl` (703–705) via `wildlifeTreatmentDecision.treat` (389) | source-verified | pass |
-| Observable | Threshold published in observation and status | `observe.ts:650` (`economicThresholdForSpecies(profile.id)`); tool lines 231–249, 257–278 | source-verified | pass |
-| Settled | Acre-scaled totals reported | `wildlifeTreatmentDecision` lines 387–400 (`preventableLossCents`, `netBenefitCents`) | source-verified | pass |
-| Effective | **Floor mispriced** vs live per-day damage | `economicThresholdForSpecies` uses `maxLossPct = min(0.18, 0.035×90)=0.18` (330–333) vs `wildlifeFieldFactor` per-day `0.035×pressure×remaining` (526) | source-verified (arithmetic) | **fail — RAB-01** |
+## Evidence
 
-## Source-derived arithmetic (not runtime-probed)
+| Claim | Source symbol | Evidence class |
+|---|---|---|
+| Generic threshold = cost / (value × maxLoss × efficacy) | `src/farmbench/engine/pests.ts#economicThresholdPressure` (line 1146) | source-verified |
+| Single wildlife threshold authority | `src/farmbench/engine/wildlife.ts#economicThresholdForSpecies` (line 411) | source-verified |
+| Cheapest targeting control chosen by default | `src/farmbench/engine/wildlife.ts#cheapestControlForSpecies` (line 556) | source-verified |
+| Exposure days for rabbit | `src/farmbench/engine/wildlife.ts#wildlifeExposureDaysForSpecies` (line 400): `min(120, 90-0) = 90` | source-verified |
+| Threshold is a live damage floor | `src/farmbench/engine/wildlife.ts#wildlifeFieldFactor` lines 612–614 (`if (speciesPressure < pressureFloor) continue`) | source-verified |
+| Threshold drives the purchase decision | `src/farmbench/engine/wildlife.ts#wildlifeTreatmentDecision` line 468 (`treat: effectivePressure >= economicThreshold && netBenefitCentsPerAcre > 0`) | source-verified |
+| Default install enforces the decision | `src/farmbench/tools/registry/wildlife.ts` line 160 (`requireEconomicPayback: input['advisoryOnly'] !== true`), guard in `installWildlifeControl` lines 819–821 | source-verified |
+| Observation publishes the threshold | `src/farmbench/engine/observe.ts` line 891 and `observe-alerts.ts` line 4653 | source-verified |
 
-- `wildlifeExposureDaysForSpecies('rabbit') = min(120, 90−0) = 90` (`wildlife.ts#wildlifeExposureDaysForSpecies`, 309–316).
-- `maxLossPct = min(0.18, 0.035 × 90 = 3.15) = 0.18` — the cap binds.
-- Published rabbit threshold with `repellent` (900¢/ac, efficacy 0.38): `900 / (100,000 × 0.18 × 0.38) = 900 / 6,840 ≈ 0.132` (rounded 3 dp by line 390).
-- Live damage path for one day at pressure `p`: `p × 0.035 × remaining`; at install efficacy 0.38 the remaining factor is 0.62, so avoided loss per acre ≈ `100,000 × p × 0.035 × 0.38 = 1,330p` cents. A **single-day** break-even is `900 / 1,330 ≈ 0.677`, roughly 5× the published floor. A full-season install avoids more than one day's loss, but the published `netBenefitCentsPerAcre` (6,840¢ at p=1) is not the damage the engine actually prevents on any single day, and the floor therefore over-recommends treatment at the margin.
-- `treat = effectivePressure ≥ economicThreshold && netBenefitCentsPerAcre > 0` (`wildlifeTreatmentDecision`, 389): a below-threshold rabbit reading cannot silently command a purchase; with `advisoryOnly !== true` the install handler enforces it (`tool` line 160, `installWildlifeControl` 703–705).
+## Trace
 
-## Complete trace
+- **Public surface**: `install_wildlife_control` → `installWildlifeControl(...,
+  { requireEconomicPayback: advisoryOnly !== true })` → `wildlifeTreatmentDecision`.
+  `get_wildlife_status` reports per-control threshold/net benefit from the same helper;
+  `get_observation` publishes `wildlife.species[].economicThreshold` and
+  `wildlifeObservation.species[].threshold`.
+- **Engine mutation**: install refusal returns `BELOW_ECONOMIC_THRESHOLD` before any
+  ledger posting; no state change.
+- **Persisted state**: none for the threshold itself; derived from the catalog tables
+  and field crop/stand/clock.
+- **Scheduler/Night caller**: not required (synchronous decision).
+- **Ledger/NAV**: none on refusal; a successful install debits `crop_protection` and
+  credits `cash`.
+- **Invariants**: install guard runs before `postLedgerEntry`; failure returns the
+  unchanged state.
 
-- **Public tool/action + schema:** `install_wildlife_control` hand-written schema `schemaWithExtraArgs('install_wildlife_control','field_work',{advisoryOnly:{type:'boolean'}})` (tool 140–146) — generated keys + `advisoryOnly` + `dry_run`, `additionalProperties:false`; `get_wildlife_status` advertises `economicThreshold` and `netBenefitCents*` in `data`.
-- **Registration/availability:** single entry (order 91.2), M/A/E, no state prerequisite; `advisoryOnly` defaults to payback-enforced because the handler tests `input['advisoryOnly'] !== true`.
-- **Handler:** `install_wildlife_control` → `wildlifeTreatmentDecision` (tool 154–176); status → same helper (tool 231–278).
-- **Engine mutation:** none until install commits the control and ledger; the threshold itself is a pure read.
-- **Scheduler/Night caller:** none for the threshold; `wildlifeFieldFactor` applies the floor on every agronomy tick, and Night settlement persists the resulting quality.
-- **Persisted state + invariants:** threshold is derived, never persisted; controls verified by `invariants-extra.ts:575–583`.
-- **Observation/alert:** `observe.ts:629–656` publishes species `economicThreshold` and the 100,000¢/ac basis; alerts label pressure advisory (`observe-views.ts:5041–5045`).
-- **Ledger/NAV settlement:** refusal (`BELOW_ECONOMIC_THRESHOLD`) happens before `postLedgerEntry`, so cash is untouched on a rejected below-threshold call.
-- **Exact source symbols:** `economicThresholdPressure`, `economicThresholdForSpecies`, `wildlifeTreatmentDecision`, `targetObservedPressure`, `wildlifeExposureDaysForSpecies`, `wildlifeFieldFactor`, `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE`.
+## Source arithmetic (rabbit @ steady-state 100,000¢/ac)
+
+```
+cheapest rabbit-targeting control = repellent (900¢/ac, efficacy 0.38)
+maxLossPct = min(0.18, 0.035 * 90) = 0.18
+preventable = 100000 * 0.18 * 0.38 = 6,840¢/ac
+threshold   = 900 / 6840 = 0.13158 -> published 0.132
+```
+
+So a rabbit observation below ~0.132 yields `treat: false`: on an unseamed field
+`targetObservedPressure` is 0 and the default install is refused; with a fresh
+below-threshold sighting, `effectivePressure >= economicThreshold` is false and the
+install is refused before cash moves. This is the correct direction for the floor.
+
+## Gate result
+
+- **Exposed / Reachable** — Pass.
+- **Executed** — Pass (source): the guard fires before `postLedgerEntry`.
+- **Effective** — Partial: the threshold is live both as a floor on damage and as the
+  purchase gate, but the arithmetic does not match the settlement path (RAB-03).
+- **Observable** — Pass: every readout uses the same helper and names the control it
+  priced (`threshold.controlId`, `controlName`, `controlCostCentsPerAcre`,
+  `controlEfficacyPct`, `controlTargetsOnlySpecies`).
 
 ## Findings
 
-- **RAB-01 (High)** — 0.18 cap used as the season-loss proxy; published floor/net-benefit do not reconcile with the per-day damage path.
-
-## Resolved since prior audit
-
-- **Resolved (WLD-*-03/04, do not re-report):** `economicThresholdForSpecies` is now the single authority and `wildlifeTreatmentDecision` reports acre-scaled `preventableLossCents`/`netBenefitCents` (`wildlife.ts:318–400`). Verified in current source.
-- **Resolved (WLD-*-09/05, do not re-report):** `install_wildlife_control` declares `advisoryOnly` and passes `requireEconomicPayback: input['advisoryOnly'] !== true` by default (`tools/registry/wildlife.ts:140–163`). Verified.
-- The earlier "WLD-R2 payback guard prices the cap (Low)" is re-derived here and escalated to **RAB-01 (High)** because the guard drives a default-on cash decision and materially misstates payback.
+- RAB-03 (Medium): the `0.18 × 90-day` assumption is not the live per-day compounding
+  damage path; the reported `preventableLossCentsPerAcre` / `netBenefitCentsPerAcre` and
+  the break-even do not correspond to the realised settlement loss.
+- RAB-02 (High): the default guard can read hidden pressure on a stale sighting rather
+  than the observed floor (see stage 5).

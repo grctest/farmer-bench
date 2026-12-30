@@ -1,31 +1,53 @@
-# Stage 6 - Animal mutation
+# 06 — Animal mutation
 
-**Question:** does the sale remove the correct animals from the correct species cohort?
+## Scope
 
-## What the docs say
+Does the sale remove the correct animals from the correct species cohort?
 
-- [[livestock-systems#Weaning and young-stock sale]]: weaning tags a bounded set of age- and weight-eligible live head; processing transfers that premium into a sale lot; `removeHead` transfers processed head value into an inventory lot as `weanedPremiumCents`.
-- [[livestock-systems#Movement, processing, and reportables]]: partial exits retire tracked animals and record their ids on the movement.
-- [[livestock#Detail levels]]: per-head truth is authoritative where a detail table exists.
+## Source trace
 
-## What the code does
+Young stock is removed in **two steps**, and both are real mutations:
 
-The product sale itself (`sellLivestockProduct`) removes **no** live head for `piglet` or `beef-calf`: `isMatchingCullProduct` is false because `CULL_PRODUCT_BY_SPECIES` maps swine -> `pork` and beef -> `cull-cow` (`src/farmbench/engine/animal-enterprises.ts:149-158`; check at `registry-livestock-sales.ts:1349-1388`). Head leaves only at `process_livestock` (`src/farmbench/tools/registry/animal-care.ts:1163`, order 92.5) via the private `removeHead` (`:222-261`) and `removeHeadAndValue` (`src/farmbench/engine/livestock-value.ts:160-268`):
+1. `manage_livestock action=wean` → `weanFollowup` (`src/farmbench/tools/livestock/registry-livestock-followups.ts:1498`) does **not** remove head; it only raises `herd.weanedHead` (capped at `herd.head - previouslyWeanedHead`) and reports the premium. No cash moves.
+2. `process_livestock` (`src/farmbench/tools/registry/animal-care.ts:1188`) calls `removeHead` (line ~1465), which:
+   - decrements `herd.head` and writes the herd's carrying value out of `livestock`,
+   - retires individual animals via `status: 'sold'` / `status: 'processed'`,
+   - transfers the value into a new `InventoryLotState` at `lotId = PROC-<herdId>-<year>-<day>-<seq>`,
+   - carries `weanedPremiumCents` on the lot for the weaned head only,
+   - stamps a herd movement record.
+   The herd record disappears when remaining head reaches 0 (`herd.head <= 0` filter in `removeHead`).
+3. `sell_product` consumes the lot, not the herd: `sellLivestockProduct` has an explicit guard at line 1479 that rejects caller-supplied `head` / `headCount` for any non-cull product (`live head can only be removed when selling the matching cull product`) and reports them as `ignoredArgs`.
 
-- `weanedHeadProcessed = min(headCount, liveWeanedHead)` (`animal-care.ts:1218-1231`);
-- wean eligibility is checked against `herd.daysSinceBirth` (or a weight-derived age fallback) and `herd.avgWeightKg` (`:1237-1257`);
-- `removeHead(..., weanedHeadProcessed)` retires head and reduces `weanedHead` (`livestock-value.ts:225-260`);
-- a sale movement is appended for the removed head (`animal-care.ts:1458-1485`).
+`speciesForLivestockProduct` and `speciesIdsForLivestockProduct` ensure the welfare/herd gates read the same species that was removed.
 
-The weaned tag is written by `weanFollowup` (`src/farmbench/tools/livestock/registry-livestock-followups.ts:1494-1595`) as `herd.weanedHead += weanedHead`. It reads `daysSinceBirth ?? 0` at `:1532` and `avgWeightKg ?? weightAtAgeKg(...)` at `:1533-1535`.
+## Runtime evidence (`fixture-probed`, seed 1)
 
-## Assessment
+`probes/probe-loop.ts` (herds injected at `daysSinceBirth 200` / `30`, then public tools):
 
-**Works:** processing removes head from the herd id the caller names, keeps book value and tracked individuals aligned (`removeHeadAndValue` throws on a broken balance), and records a movement. The sale gate runs before head or cash moves.
+- `manage_livestock { action: 'wean', herdId: 'H-BEEF', headCount: 6 }` → `OK`, `weanedHead: 6`, `premiumCents: 30000`.
+- `manage_livestock { action: 'wean', herdId: 'H-SWINE', headCount: 10 }` → `OK`, `weanedHead: 10`, `premiumCents: 1400`.
+- `process_livestock { herdId: 'H-BEEF', headCount: 6 }` → `OK`, `remainingHead: 0`; lot `PROC-H-BEEF-0-1-2` carries `quantity: 6, unit: 'head', grade: 'A', weanedPremiumCents: 30000`.
+- `process_livestock { herdId: 'H-SWINE', headCount: 10 }` → `OK`, `remainingHead: 0`; lot `PROC-H-SWINE-0-1-3` carries `quantity: 10, unit: 'head', grade: 'A', weanedPremiumCents: 1400`.
+- After both calls, `state.livestock` contains only the original layer herd `H-001`; the beef and swine cohorts are gone.
+- `sell_product` then reports `ignoredArgs: ['head','headCount']` and leaves the herd list unchanged.
 
-**Broken or missing for an AI agent:**
-- **Age authority split (High, F1).** `weanFollowup` uses `daysSinceBirth ?? 0`; `process_livestock` uses a weight-derived age fallback. A cattle herd bought through `buy_livestock` has no `daysSinceBirth` (the purchase sets it only for species with a catalog `purchase_age_days`, swine at 180, or feedlot weight, or layer/broiler curve maturity; `registry-livestock-sales.ts:1949-1983`, `:2236`), and the Night tick only increments an existing value (`src/farmbench/engine/livestock-tick.ts:1035-1039`, `:1787-1789`). So `manage_livestock action:wean` on cattle fails on the normal purchase + automatic-calving path (only a manual assist-birth reset plus 180 more days can open it), while `process_livestock` can succeed once weight maps to age >= 180 (about 387 kg on the beef curve). The unit tests that cover the beef wean path inject `daysSinceBirth: 200` directly (`tests/unit/entity-readiness/animals-beef-cow-calf.test.ts:106-119`), so they do not exercise the live purchase path.
-- **Herd-level wean gate (Medium, F2).** The gate ages/weighs the herd, not the newborn. A purchased swine herd (age 180) can wean on day 1, including head just born; a sow's litter is measured by the sow's age. Automatic Night calving does not reset `daysSinceBirth` (parturition rows are forecast-only, `src/farmbench/engine/livestock.ts:744-756`), while the manual `assist_birth`/`parturition` tools set `daysSinceBirth: 0` (`registry-livestock-husbandry.ts:877-883`, `:1538-1544`). The same herd therefore has different wean eligibility depending on how it calved.
-- For cull-product sales, `herdIndex` is the first herd of the species with enough head, not the lot's source herd (`registry-livestock-sales.ts:1381-1388`); a positive requested head that cannot be matched silently becomes a product-only sale (`headRemoved = 0`, no ignored-args echo).
+## What works
 
-**Fix:** one shared age helper (`ageDaysForHerd` = `daysSinceBirth ?? ageFromWeightDays(avgWeightKg)`) used by both wean and process; reset/age newborn cohorts on every calving path; derive weaned head from individual/cohort records rather than the herd aggregate; and refuse (not silently drop) a requested head that cannot be removed.
+- The right species cohort is consumed; no other herd is touched.
+- Head counts, lot quantities and weaned premiums agree across herd → lot → sale.
+- The `head` guard on `sellLivestockProduct` prevents double-removal at the sale step.
+
+## What is broken or missing for an AI agent
+
+- **F-03 (Medium): after processing, the herd record is gone and the only remaining trace is an inventory lot.** Without `weanedHead` / `saleProductId` in `get_herd_status`, an agent that processes before checking the lot can lose track of which lot corresponds to which species. The sale result does return `lotLineage` with `sourceHerdIds`, which mitigates this after the fact.
+- **No partial-read road map:** if an agent weans 6 and then processes 6, `weanedHead` is left on the herd only if head remains; if `head` reaches 0 the field disappears with the herd. That is correct but not surfaced.
+
+## Fix
+
+- When `removeHead` removes the last head, retain the retirement record in the herd movement history (`get_livestock_movements` already exposes it) and reference the new lot id in the movement note so the herd→lot link survives the herd deletion.
+- Surface `weanedHead` and `weanedSaleProductId` per herd before processing (F-03).
+
+## Status
+
+- Evidence class: `source-verified` + `fixture-probed`
+- Outcome: **pass** — correct animals removed from the correct species cohort.

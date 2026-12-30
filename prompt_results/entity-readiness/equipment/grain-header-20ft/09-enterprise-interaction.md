@@ -1,29 +1,46 @@
-# Stage 9 — Interaction with crops, livestock and storage
+# 9. Interaction with crops, livestock and storage
 
-**Verdict: Fully functional.** The header's output is a persisted graded grain lot with crop identity, moisture, loss and wet-holding; bin capacity and moisture safety gate intake; mismatch loss is real. The loss driver is same-day weather rather than a persisted stand condition (GH-LOSS-INPUT, Medium).
+## Scope
+
+Harvested grain carries crop identity, moisture, grade and header loss; bin
+capacity and wet holding gate it; mismatch is a real 18% loss; no duplication
+between bin and ration.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Exact source symbol | Result |
+| Claim | Evidence | Class | Result |
 |---|---|---|---|
-| `applyCombineLoss` debits correct integer bushels | source-verified | `machinery-system.ts#applyCombineLoss` 1571–1582; `harvest.ts#hasCombineLossApplied` once stamp | pass |
-| `combineLossFromSettings` debits loss + dockage | source-verified | `harvest.ts#combineLossFromSettings` 354–412; `crop-completion-harvest.ts#1047–1071` | pass |
-| `storageCapacityAvailable` gates a lot (BIN_FULL / UNSAFE_STORAGE) | source-verified | `storage-logistics.ts#storageCapacityAvailable` (762); `crop-completion-harvest.ts#695` → `BIN_FULL`; `tools/registry/storage.ts` → `UNSAFE_STORAGE` (780) | pass |
-| `binEntryAllowed` is a human-entry procedure, not lot intake | source-verified | `drying.ts#binEntryAllowed` (1863), live in `bin-entry.ts#210`; docs clarify separation | pass |
-| `advanceWetHoldingClocks` starts for above-safe-moisture grain | source-verified | `storage-logistics.ts#advanceWetHoldingClocks` (796); `market-system.ts#528` live caller | pass |
-| Header mismatch (corn header on small grain) = real 18% loss | source-verified | `harvest.ts#HEADER_MISMATCH_LOSS_PCT=18`, `#headerMismatchOutcome`, `harvestToInventory` 839–847 | pass |
-| Grade from persisted lot, not caller label | source-verified | `crop-quality.ts#harvestGradeForCrop` (2738) wired `crop-completion-harvest.ts#1456`; `market-sale-paths.ts#settledLotPriceCents` | pass |
-| Grain cannot be duplicated between bin and ration | source-verified | `consumeInventoryQuantity`, `market-sale-paths.ts#haulReservedQuantity`, lot-id idempotency | pass |
-| Stand lodging/wetness persisted on field drives loss | source-verified | no persisted stand `lodgingPct` field; both alert and settlement call `lodgingPercentFromWeather` | **FAIL — GH-LOSS-INPUT** |
+| Combine loss debits integer bushels | `combineLossFromSettings` (`harvest.ts:361`) → `harvestToInventory` (`harvest.ts:828`) `Math.round(harvestedQuantity * (1 - loss/100))`; `applyCombineLoss` (`machinery-system.ts:1571`) floors quantity and skips if `combineLossApplied` | source-verified | pass |
+| Lot carries crop identity/moisture/grade | `harvestToInventory` sets `productId`, `moisturePct`, `testWeight`, grade via `harvestGradeForCrop`; `effectiveGradeForLot` prices all outlets | source-verified | pass |
+| Full bin gates harvest with a real code | `crop-completion-harvest.ts:772-815`: `BIN_FULL`, order requeued, stand intact; storage tools use `UNSAFE_STORAGE` | source-verified | pass |
+| Unsafe storage is gated | `storageCapacityAvailable` gates grain bins and root storage with `UNSAFE_STORAGE` in `registry/storage.ts` | source-verified | pass |
+| Wet holding clock starts | `withWetHoldingClockAtHarvest` (`drying.ts:1795`) called at `crop-completion-harvest.ts:1689`; `advanceWetHoldingClocks` runs in `market-system.ts:548` | source-verified | pass |
+| `binEntryAllowed` does not gate produce intake | `binEntryAllowed` is confined-space human safety; intake is `storageCapacityAvailable` | source-verified | pass |
+| Header mismatch is 18% real loss | `headerMismatchOutcome` (`harvest.ts:460`) `HEADER_MISMATCH_LOSS_PCT = 18`, `HEADER_MISMATCH_DOCKAGE_RATE = 0.05`; `harvestToInventory` reduces quantity and applies dockage via `harvestMismatch` | source-verified | pass |
+| Mismatch is refused unless acknowledged | `headerCompatibilityForCrop` / `headerMismatchAtOrder` refuse; `mismatchOverride: true` stamps `headerMismatch` | source-verified | pass |
+| No grain duplication between bin and ration | Inventory lots are debited when fed or sold; `sell_spot`/`settle_elevator` consume the lot; livestock feed uses the same inventory mutation | source-verified | pass |
 
-## Complete trace
+## Full trace
 
-- **Exposed:** `harvest_field`, `sell_grain`/`sell_spot`/`settle_elevator`, `store_*`, `dry_batch`, `get_storage_status`, `get_inventory`.
-- **Reachable:** intake rules readout `storage.ts#storageIntakeRuleReadout`; `UNSAFE_STORAGE`/`STORAGE_FULL` with enabling tools `sell_spot`/`sell_direct`/`build_structure`; `CROP_QUALITY_REFUSED`, `NON_BUSHEL_LOT`.
-- **Executed:** completion mints `L-<order.id>` with crop, moisture, grade, loss stamp; bin-full requeues; wet-holding clocks advance nightly; haul/drying consume the same persisted lot.
-- **Effective:** dockage and loss reduce quantity/value once; grade discounts apply uniformly at every outlet; contaminated/wet lots refused at sale.
-- **Observable:** storage status publishes grain temperature and heating estimates; intake rules projected; alerts carry lot ids and enabling tools.
-- **Settled / durable:** inventory quantities safe integers; lot stamps persist across transfer/drying; invariants post-invoke.
-- **Economical:** no runtime probe.
+- **Exposed tools:** `harvest_crop`, `store_grain`, `sell_spot`,
+  `settle_elevator`, `get_storage_status`, `manage_storage`.
+- **Handler:** `registry-work-order-harvest.ts` records settings/header;
+  `crop-completion-harvest.ts` settles the lot; `registry/storage.ts` transfers.
+- **Engine mutation:** `harvestToInventory` mints the lot; `applyCombineLoss`
+  haircuts an un-stamped lot; `applyHaulWorkOrder`/`transferGrainLot` preserve
+  the quality record; `advanceWetHoldingClocks` increments the clock.
+- **Scheduler/Night:** harvest completion runs on the work-order completion
+  hook; `createMarketSystem` runs wet-holding and risk indexes each Night.
+- **Persisted state:** lot `productId`, `quantity`, `unit`, `valueCents`,
+  `moisturePct`, `qualityGrade`/`storageQuality`, `wetHoldingHours`,
+  `wetHoldingLimitHours`, `combineLossApplied`.
+- **Observation/alert:** `get_storage_status`; `storage:aeration:<lot>` alert;
+  `BIN_FULL` and `COMBINE_SETTINGS_LOSS` notices.
+- **Ledger/NAV:** harvest increases inventory/NAV; sales credit cash and debit
+  inventory; fed grain is debited from inventory.
+- **Evidence class:** source-verified.
 
-Findings touching this stage: GH-LOSS-INPUT (Medium).
+## Stage verdict
+
+**Fully functional (source-verified).** Loss accounting, grading, capacity
+gating, wet holding and mismatch pricing are live and idempotent.

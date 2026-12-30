@@ -3,66 +3,79 @@
 **Question:** do `SUPPLIER_PRICE_SHOCK_PROBABILITY` and
 `SUPPLIER_PRICE_SHOCK_PCT` actually fire on the supplier quote path?
 
-**Verdict: YES, BUT ONLY FOR THE FUEL SUPPLIER.** The seeded supplier shock is
-live and stacks with the supply-shock multiplier. It can only fire on
-`fuel_terminal`, the sole supplier policy with `price_shock_events: true`;
-fertilizer's `coop_standard` supplier never shocks.
+## Source trace
 
-## Expected from the docs
+`src/farmbench/engine/input-market.ts#SUPPLIER_PRICE_SHOCK_PROBABILITY` (0.2)
+and `src/farmbench/engine/input-market.ts#SUPPLIER_PRICE_SHOCK_PCT` (25) are
+used in both live paths:
 
-- `lat.md/machinery-labor.md` (Inputs and upkeep): `SUPPLIER_PRICE_SHOCK_PROBABILITY`
-  is 0.2 and inputs are exposed to it; the same numbers feed the quote and the
-  order.
-- `lat.md/marketing-channels.md`: the quote and the order use the same seeded
-  supplier outcomes, so the read can anticipate the order.
+- **Order path:** `src/farmbench/engine/input-market.ts#placeInputOrder`
+  applies the seeded draw when the supplier policy has
+  `price_shock_events === true` and a seed is present. The draw uses
+  `uniform(seed, 'markets', state.clock.day, supplier_price_shock:<year>:<supplierId>, 0)`.
+  It calls `supplierQuotedUnitPriceCents(macroQuotedCents, 100, true, 25)` and
+  reports `priceShockApplied: true`.
+- **Read path:** `src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote`
+  computes the same draw with the same seed stream and coordinate, and reports
+  `priceShockApplied`, `unitPriceCents`, and the supplier's
+  `priceShockEvents` flag. The dispatcher passes `session.run.seed` as
+  `context.seed` (`src/farmbench/runner/dispatcher.ts#invokeToolCore`), so the
+  read and order paths agree.
 
-## What works (source-verified)
+Catalog supplier policy facts (`src/farmbench/catalog/data/products/manifest.json`):
 
-- `src/farmbench/engine/input-market.ts#SUPPLIER_PRICE_SHOCK_PROBABILITY` = 0.2
-  and `#SUPPLIER_PRICE_SHOCK_PCT` = 25 (lines 85/88).
-- The order path (`placeInputOrder`, lines ~780–797) draws
-  `uniform(seed,'markets',day,\`supplier_price_shock:${yearIndex}:${supplier.id}\`,0)`
-  when `supplier.price_shock_events === true` and a seed is supplied, then
-  re-quotes through `supplierQuotedUnitPriceCents`.
-- The read path (`src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote`,
-  lines ~108–129) repeats the identical draw and the identical
-  `supplierQuotedUnitPriceCents` composition, so the quote and the order agree.
-- `context.seed` is `session.run.seed` (`src/farmbench/runner/dispatcher.ts`
-  line ~1543), and `order_input` passes it to `placeInputOrder`.
-- The supplier shock stacks on top of the supply-shock multiplier and the
-  supplier-standing multiplier in the same order in both paths.
+- `fuel_terminal` is the only supplier with `price_shock_events: true`.
+- `feed_mill` has `strike_exposure: true` (the separate strike gate at 15%),
+  and the remaining suppliers have neither flag.
+- So in the shipped catalog, the supplier price shock is reachable only for
+  diesel.
 
-## Fixed-seed probes (runtime-probed)
+`lat.md/marketing-channels.md#Product quote` says the quote reports
+`priceShockApplied`/`strikeExpected` so the agent can anticipate the same
+seeded supplier adjustment as an order.
 
-- The diesel supplier's shock draw at seed 1 fires on 73 of 365 days (first on
-  day 5), so the 20% band is genuinely reachable in a season.
-- Day 5, morning, with a fuel shock record: diesel quote
-  `{unitPriceCents: 225, priceMultiplier: 1.5, priceShockApplied: true,
-  supplierStandingPriceMultiplier: 1}`. 225 = 120 × 1.5 × 1.25.
-- Day 1, seed 1, no shock: `priceShockApplied: false`, unit 120.
-- Fertilizer (`fertilizer-n`, supplier `coop_standard`) reports
-  `priceShockEvents: null`; `priceShockApplied` is always false whatever the
-  seed or day.
+## Runtime evidence
+
+`probes/probe-supply-shock-fertilizer.seed13.ts` (seed 13, day 2 morning,
+before any order):
+
+- `get_input_market` diesel quote:
+  - `basePriceCents: 120`
+  - `unitPriceCents: 150`
+  - `priceMultiplier: 1` (no fuel supply shock)
+  - `priceShockApplied: true`
+  - `priceShockEvents: true`
+  - `supplierId: "fuel_terminal"`
+- The subsequent `order_input` for 100 L diesel returned
+  `unitPriceCents: 150`, `priceShockApplied: true`, `costCents: 13,500`
+  (`120 × 1.25 = 150`), and cash fell by 13,500 cents.
+
+The companion `probes/probe-supply-shock-orientation.seed10.ts` day 2 quote
+showed `priceShockApplied: false` when the seeded draw did not fire, proving
+the outcome is a state-derived draw rather than always-on.
 
 ## Gaps
 
-- **S5/S6 (Medium):** the "input price shock" mechanism covers exactly one SKU
-  (diesel). No fertilizer, seed, chemical, feed or amendment supplier has
-  `price_shock_events: true`, so the fertilizer leg of the persona depends
-  entirely on the low-probability supply-shock lottery of stage 2.
-- **S10 (Medium):** the supplier shock's 25% is a bare literal with no
-  provenance row or calibration band, unlike the catalog shock rows (which at
-  least carry `estimate`/`low`). The prior audit flagged this as Low; it stays
-  a provenance gap, not a settlement bug.
-- **S2 (High):** the `refuel` path uses the same shocked diesel quote but not
-  the rationing cut. See [05-rationing.md](05-rationing.md).
+- The supplier price shock is a daily supplier-level draw, not a per-order
+  draw: every order from `fuel_terminal` on the same day sees the same result.
+  That matches the read quote and is deterministic; it also means the agent
+  cannot wait for a different price later in the same day. This is a
+  reasonable design, but should be documented in the persona prompt.
+- The order path checks `options?.seed !== undefined`, so a raw engine call
+  that forgets the seed silently skips the supplier shock while the read path
+  (`inputMarketQuote(..., seed)`) also requires the seed. The dispatcher passes
+  the run seed on both paths (`src/farmbench/runner/dispatcher.ts`, tool
+  context `seed: session.run.seed`), so the public surface is consistent; any
+  direct caller of `placeInputOrder` must pass `seed` explicitly.
+- No non-fuel supplier has `price_shock_events` in the shipped catalog. If the
+  lens expects fertilizer supplier shocks as well, the catalog currently
+  cannot fire one (the fertilizer only gets the catalog shock multiplier).
+  Adding `price_shock_events: true` to `coop_standard` (or the relevant
+  fertilizer supplier) would make the supplier-price-shock technology available
+  on fertilizer inputs too.
 
-## Fixes
+## Verdict
 
-1. Set `price_shock_events` on the fertilizer/chemical suppliers (or add a
-   dedicated supplier policy) so the fertilizer leg has an independent shock
-   channel, and keep the same draw key in quote and order.
-2. Register the 0.2/25%/0.15 supplier constants with provenance and a
-   calibration band in `src/farmbench/validity/calibration.ts`.
-3. Apply the supply-shock rationing cut to every diesel purchase outlet
-   (S2).
+**Pass (for the wired fuel supplier).** Both probability and magnitude are
+live on the read and order quote paths and settle at the same price. Coverage
+is limited to `fuel_terminal` by catalog policy.

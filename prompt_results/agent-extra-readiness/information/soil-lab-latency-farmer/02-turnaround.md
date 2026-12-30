@@ -1,30 +1,61 @@
 # Stage 2 — Turnaround
 
-Question: do `soilTestTurnaroundDays` and `addSoilTestBusinessDays` set a delayed availability day?
+## Contract from the docs
 
-## Documented contract
+- `soilTestTurnaroundDays` maps a uniform draw to 1/2/3 business days on a
+  25/60/15 split.
+- `addSoilTestBusinessDays` skips weekends on the benchmark no-leap calendar so a
+  result never appears on a Saturday.
+- `createSoilTestRecord` stores `availableAt`; `assertSoilTestRecord` re-derives
+  it and rejects an inconsistent record.
 
-`lat.md/precision-agronomy.md#Soil testing`: turnaround is seeded and discrete — a uniform draw mapped to 1/2/3 business days on a 25/60/15 split — and `addSoilTestBusinessDays` skips weekends on the no-leap calendar so a result never appears on a Saturday. `lat.md/core-primitives.md#Calendar` supplies the fixed Monday-first weekday arithmetic.
+## Code path verified (live-caller chain)
 
-## Live caller chain
+- `createSoilTestRecord` (`src/farmbench/engine/soil-test.ts:355`) draws
+  `uniform(seed, 'agronomy.soil_test', absoluteDay, phase, 0)` where
+  `phase = soil-test:<fieldId>:<id>`, then calls `soilTestTurnaroundDays`
+  (`:320`) and `addSoilTestBusinessDays` (`:328`).
+- `soilTestTurnaroundDays` is bounded to `1 | 2 | 3` and throws outside `[0, 1)`.
+- `addSoilTestBusinessDays` loops one calendar day at a time and decrements
+  `remaining` only on weekdays, rolling over year 365 → (year + 1, day 1).
+- `soil_test` (`src/farmbench/tools/registry/field-work.ts:1072`) exposes both
+  `turnaroundBusinessDays` and `availableAt` in the response and persists the
+  same record.
 
-- `src/farmbench/engine/soil-test.ts#soilTestTurnaroundDays` (lines 318–323) maps a finite draw in `[0,1)`: `< 0.25 → 1`, `< 0.85 → 2`, else `3`, and rejects out-of-range draws.
-- Its **only** live caller is `createSoilTestRecord` (line 398). The draw is produced at lines 391–397:
-  `uniform(seed, 'agronomy.soil_test', absoluteDay, 'soil-test:<fieldId>:<id>', 0)`.
-  It is bounded (uniform returns `[0,1)` by contract), seed-addressed, day-addressed and phase-addressed on the registered `agronomy.soil_test` stream; the test id encodes field, year/day and sequence, so repeated tests get distinct draws.
-- `src/farmbench/engine/soil-test.ts#addSoilTestBusinessDays` (lines 326–350) walks forward from `sampledAt`, increments the no-leap day/year, and decrements `remaining` only when `weekdayForRunDay(day, yearIndex)` (`src/farmbench/core/calendar.ts` lines 152–162) is neither Saturday nor Sunday.
-- Live callers: `createSoilTestRecord` (line 399, persisting `availableAt` at line 420) and `assertSoilTestRecord` (line 736), which recomputes the expected availability and rejects any record whose persisted `availableAt` differs (lines 740–747).
-- Upstream entry: `src/farmbench/tools/registry/field-work.ts#soil_test` calls `createSoilTestRecord` at line 1155 and publishes `turnaroundBusinessDays` / `availableAt` / `resultAvailable` in its result data (lines 1350–1354).
+## What works (seed 1 runtime evidence)
 
-## What works (source-verified)
+`probes/probe-01-sampling-turnaround.seed1.out`:
 
-- The draw is genuinely delayed: `addSoilTestBusinessDays` always advances at least one calendar day for a 1–3 business-day turnaround, so `availableAt > sampledAt` for every submitted test.
-- Weekend skipping is implemented on the benchmark's own calendar, not host `Date`; year rollover is handled inside the loop (lines 340–343).
-- The availability date is persisted and invariant-checked, so it cannot be silently rewritten without failing state validation.
+- Boundary mapping: draw `0` → 1, `0.2499` → 1, `0.25` → 2, `0.8499` → 2,
+  `0.85` → 3, `0.999` → 3. Draws `-0.1` and `1` throw
+  `soil-test turnaround draw must be in [0, 1)`.
+- Business-day calendar on the seed-1 run:
+  - day 3 (Wed) + 1 → day 4 (Thu)
+  - day 3 (Wed) + 2 → day 5 (Fri)
+  - day 3 (Wed) + 3 → day 8 (Mon) — weekend skipped
+  - day 5 (Fri) + 1 → day 8 (Mon)
+- Seed-1 day-1 `soil_test` produced `turnaroundBusinessDays: 2` and
+  `availableAt: { yearIndex: 0, day: 3 }` (Wednesday), which is a business day.
+- The draw is seed-addressed and deterministic for a given
+  `(seed, day, fieldId, testId)`; different ids/seeds change the draw (e.g.
+  seeds 1–10 on day 1 with a fixed id give 1/2-day splits), so the turnaround
+  is genuinely seeded rather than fixed.
 
 ## What is broken or missing
 
-- None found on the live turnaround chain. The turnaround distribution, stream address and business-day gate all match the documented contract.
-- Note (not a defect): shipping, receipt cutoffs, lab holidays and seasonal closures are explicitly not modeled and are disclosed in `get_soil_report` via `turnaroundLimitations` (`observe.ts` line 1072–1073).
+No defect found in the turnaround calculation, the weekend skip, or the
+persistence of `availableAt`. Two limitations worth noting:
 
-No runtime probe was run; conclusions are source-verified.
+- Turnaround is keyed by the generated `testId` (which includes the count of
+  prior tests), so re-submitting a test on the same day yields a fresh draw.
+  That is reasonable, but means an agent cannot request or predict a fast
+  turnaround.
+- Shipping, lab holidays, and receipt cutoffs are explicitly unmodeled
+  (`turnaroundLimitations` in `get_soil_report`), so the only delay is the
+  seeded 1–3 business-day window.
+
+## Fixes
+
+None required for the core contract. If agents need deterministic planning,
+export a `get_soil_turnaround_quote` read that reports the seeded draw for the
+next submission without charging, or document that the draw is id-derived.

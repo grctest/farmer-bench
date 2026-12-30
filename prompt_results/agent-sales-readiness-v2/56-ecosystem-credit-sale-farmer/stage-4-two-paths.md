@@ -1,31 +1,72 @@
-# Stage 4 - Two paths (manual sale vs automatic settlement)
+# Stage 4 — Two settlement paths
 
-- Status: **broken in a 365-day attempt**. The two paths share a once key so they cannot double-pay, but the automatic path cannot fire at all in-season.
-- Evidence: source-verified; pure-function probe of the calendar.
+## Scope
+
+Compare the manual sale tool (`settle_ecosystem_credits`) with the Night
+auto-settlement in `src/farmbench/engine/financial-lifecycle.ts`: is a credit
+paid twice or not at all?
 
 ## What works
 
-- Both paths use the same settlement once key and marker, so a credit cannot be paid twice:
-  - `ecosystemSettlementOnceKey` (`src/farmbench/engine/ecosystem-markets.ts`, lines 457-472) keys `ecosystem:<fieldId>:<yearIndex>` (or the record id when no field).
-  - `ecosystemSettlementMarker` writes `note: 'credits settled'` plus typed `settledYearIndex`/`settledDay` (lines 434-444).
-  - `ecosystemCreditsSettled` reads the same marker (lines 400-408) and both Night paths plus the manual tool check it.
-  - `postLedgerEntry` refuses to post a second entry with an existing once key (`ledger.ts`, lines 169-174).
-- Manual path live caller: `settle_ecosystem_credits` (`advanced-systems.ts`, lines 2294-2396).
-- Automatic path live callers: `expireEcosystemRecordsForState` <- `sweepComplianceFilings` <- `settlementSweepsNight` (`src/farmbench/engine/compliance.ts`, line 321; `src/farmbench/engine/finance/lending-night.ts`, lines 106-124) and `advanceFinancialLifecycles` <- `financialLifecyclesNight` <- `createFinanceSystem` (`src/farmbench/engine/financial-lifecycle.ts`, lines 63 and 246-326; `src/farmbench/engine/finance/lifecycle-night.ts`, lines 30-39; `src/farmbench/engine/finance-system.ts`, lines 160 and 183). Both run every Night.
+Two automatic sweep implementations exist and both are wired to the standard
+night tick:
 
-## What is broken
+- `expireEcosystemRecordsForState` (`ecosystem-markets.ts:973`), called from
+  `sweepComplianceFilings` (`compliance.ts:346`) inside
+  `settlementSweepsNight` (`finance/lending-night.ts:167`).
+- `advanceFinancialLifecycles` (`financial-lifecycle.ts:246-326`), called from
+  `financialLifecyclesNight` (`finance/lifecycle-night.ts:35`).
 
-1. **The automatic path is unreachable in a 365-day attempt.** A record ends at `addYears(startedYearIndex, startedDay, contractYears)` = `{yearIndex: startedYearIndex + years, day: startedDay}` (`ecosystem-markets.ts#addYears`, lines 1022-1028). A one-season contract enrolled on year 0 day 1 ends year 1 day 1. `ecosystemRecordExpired` (lines 791-803) is false at year 0 day 365 and true only at year 1 day 1. Pure-function probe (`bun -e`, no simulation): `ends 1 1 expired@day365y0 false expired@day1y1 true`. The attempt clock never runs a Night in year 1: `advancePhase` rolls the year only after day 365 (`src/farmbench/engine/clock.ts`, lines 100-131) and the attempt loop runs while absolute day < 365 (`src/farmbench/season/attempt.ts`, lines 566-570, target at line 491). So `ECOSYSTEM_CREDITS_SETTLED` and `ECOSYSTEM_RECORD_EXPIRED` can never be emitted in a standard season, and the doc claim that the one-year option makes settlement reachable (`lat.md/marketing-channels.md`, line 69; `expireEcosystemRecordsForState` doc comment lines 828-833) is false for auto-settlement.
-2. **The two automatic implementations diverge.**
-   - `advanceFinancialLifecycles` (financial-lifecycle.ts lines 246-326) settles with the *current program price* (`ecosystemSettlementCents(record, program)`), does **not** check the CRP conflict, does **not** check `hasLedgerOnceKey` before posting, and still pushes a settlement notice and writes the marker even when `postLedgerEntry` silently no-ops on an existing once key (lines 263-294).
-   - `expireEcosystemRecordsForState` (ecosystem-markets.ts lines 834-928) settles from the *verification quote* (`ecosystemSettlementCents(record)`), checks the once key first, and skips payment on a CRP conflict (lines 860-869).
-   - Because `financialLifecyclesNight` runs before `settlementSweepsNight` in the Night composer (`finance-system.ts`, lines 160 and 183), the financial-lifecycle copy wins whenever both could act.
-3. **Expiry pays in full without the permanence clawback** that the cancel path would charge (financial-lifecycle lines 252-296; contrast `cancel_ecosystem_enrollment`, `programs.ts` lines 1715-1836). In a multi-year attempt an early-expired record is paid, while cancelling the same record is fined twice the payment.
-4. **Duplicate expiry logic.** `expireEcosystemRecords` (lines 806-826) and `expireEcosystemRecordsForState` (834-928) are re-implemented inline in `advanceFinancialLifecycles`; the two differ as above.
+Both paths:
 
-## Fix
+- settle only records that were `verified` and have reached their contract end;
+- use the same `ecosystemSettlementOnceKey(record)` once-key on the ledger;
+- check `ecosystemCreditsSettled(record)` (typed `settledYearIndex`/`settledDay`
+  plus note marker) before posting;
+- post the same `cash` debit / `other_income` credit and stamp the same
+  settlement marker and `ECOSYSTEM_CREDITS_SETTLED` notice.
 
-- Make the one-season term actually end inside the season: either set the end to `startedDay - 1` of the following year (or day 365 of the enrollment year when the term is one year), or run one final settlement pass at the attempt horizon that advances a synthetic clock to the record end. Then both Night paths become live.
-- Collapse both Night paths into one settlement helper (the `expireEcosystemRecordsForState` semantics with the once-key and CRP guards), and delete the inline copy in `financial-lifecycle.ts`.
-- Choose one price authority for settlement (`ecosystemSettlementCents`) and use it everywhere.
-- Apply `ecosystemPermanenceClawback` at expiry, or refuse auto-payment for records that have not met permanence and leave them to the cancel path.
+## Double-payment analysis
+
+- Manual-then-auto: the manual tool writes the marker and the once-key. An
+  auto sweep sees `ecosystemCreditsSettled(record) === true` and only expires
+  the record. Probe: after manual settle, the ecosystem ledger postings contain
+  exactly one settlement row (`onceKey ecosystem:ECO-0-1-2:F-001:0`), and a
+  repeat manual settle returns `ALREADY_SETTLED`.
+- Auto-then-retry: the auto settlement writes the same once-key, so a second
+  night tick or the other sweep cannot post again. Probe: after the auto
+  settlement, an extra night tick kept `ecosystemPostingsBefore = 6` and
+  `ecosystemPostingsAfter = 6`.
+- No-payment case: because both paths are gated on expiry, a record that never
+  reaches its contract end is **never auto-paid** — see
+  [stage-6-expiry.md](stage-6-expiry.md). In the probe, a verified season
+  record was still unsettled at the last tick of the 365-day season and its
+  value was carried only in NAV.
+
+## Duplication risk
+
+The two implementations duplicate the settle/expire logic and price it
+differently if the catalog changes: `expireEcosystemRecordsForState` uses the
+verification-time `settlementQuoteCents`, while `advanceFinancialLifecycles`
+recomputes from `options.ecosystemPrograms` (and, if `ecosystemPrograms` is
+not passed, expires the record without paying anything because `program` is
+`undefined`). The standard catalog path does pass `ecosystemPrograms`
+(`systems.ts#catalogSystemOptions`), so the probe settles once.
+
+## Evidence
+
+- `lat.md/marketing-channels.md#Ecosystem markets`
+- `src/farmbench/engine/financial-lifecycle.ts:246-326`
+- `src/farmbench/engine/ecosystem-markets.ts:945-1070`
+- `src/farmbench/engine/compliance.ts:341-346`
+- `src/farmbench/engine/finance/lending-night.ts:167`
+- `src/farmbench/engine/systems.ts:121` (catalog passes `ecosystemPrograms`)
+- `runtime-probed`: `SETTLE_AGAIN`, `ECOSYSTEM_LEDGER_POSTINGS_BEFORE_AUTO`, `AFTER_EXTRA_NIGHT`
+
+## How to fix
+
+- Keep one settlement authority (e.g. `expireEcosystemRecordsForState`) and
+  have `advanceFinancialLifecycles` delegate to it, or at minimum make both
+  read the persisted `settlementQuoteCents` so the paid amount cannot diverge.
+- Make the expiry date reachable within a season (see stage 6) so the auto path
+  actually fires.

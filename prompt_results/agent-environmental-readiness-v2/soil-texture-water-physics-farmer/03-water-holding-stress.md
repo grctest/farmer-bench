@@ -1,63 +1,31 @@
-# Stage 3 - Water holding and stress onset
+# Water holding and stress onset
 
-## What works (source-verified)
+## Scope
 
-- Available water is `fieldCapacityMm - wiltingPointMm`. `#updateSoilWithFlux`
-  clamps soil water to `[wiltingPointMm, fieldCapacityMm]` and bounds ET by
-  `waterAfterDrain - wiltingPointMm`, so a dry field cannot evapotranspire
-  below the wilting point (`src/farmbench/engine/soil.ts` lines 563-569).
-- `src/farmbench/engine/soil.ts#waterStress` returns a 0..1 available-water
-  depletion index. It has real consumers:
-  `src/farmbench/engine/agronomy.ts` line 1949 (as `legacyWaterQuality`),
-  `src/farmbench/engine/automation.ts` line 599 (irrigation timer),
-  `src/farmbench/tools/registry/observability.ts` lines 910-913 (sorghum
-  block) and `src/farmbench/engine/spatial-nutrients-spray-health.ts`
-  `#waterStressForCell`.
-- The Ky path is real settlement input: `#etDeficitYieldFactor` over
-  `WATER_STRESS_KY` (`src/farmbench/engine/yield.ts` lines 199-221,
-  312-328) is applied inside `#etWaterQualityFactor`
-  (`src/farmbench/engine/agronomy.ts` lines 181-197), and the result becomes
-  the stand's `etDeficitFactor` and the daily `waterQuality`
-  (lines 1983-2016). `#waterStressKyDiagnostics` (lines 199-216) is published
-  in the turn observation (`observe-views.ts` lines 3859-3871),
-  `get_field_status` (`observability.ts` lines 940-952) and the water-stress
-  alert (`observe-alerts.ts` lines 1611-1634).
+Available water between field capacity and wilting point drives real stress.
 
-## Gaps for an agent
+## What works
 
-- **`etDeficitFactor` is not the ET-deficit factor.** `#etWaterQualityFactor`
-  returns `min(1 - waterStress(soil), Ky ET factor)` and then the caller
-  multiplies by flood and amendment factors into the same field
-  (`agronomy.ts` lines 191-196, 2011-2016). The legacy available-fraction
-  floor usually dominates (the opening loam is at 70% of field capacity, i.e.
-  (140-80)/(200-80) = 50% available, so the channel starts at 0.50 with no ET
-  deficit at all), yet the observation and alert
-  call it "ET deficit factor" and the alert marks it `advisoryOnly: true`
-  while it is live growth and quality input (old M3, still present; new M4).
-- **`waterStressKy` is a coefficient, not a stress.** It returns
-  `kyForCropStage` (0.4-1.5) and returns `ky: 0` with `kyStageFallback: true`
-  when the crop has no Ky entry (`agronomy.ts` lines 205-216), so an
-  unsupported crop reads as zero water-stress sensitivity rather than
-  "no data".
-- **ET actual and potential are on different bases.** Actual is the soil
-  water loss capped at reference `et0` (`soil.ts` line 564), while potential
-  is `et0 x drought x cropKc / 4` (`agronomy.ts` lines 1950-1953). At
-  flowering `CROP_COEFFICIENT_STAGE_BANDS` is 1.15 (`weather.ts` line 1731),
-  so even a fully watered corn crop scores ETa/ETm = 0.87 and pays Ky 1.5 x
-  13% = ~19.5% daily growth-sufficiency loss (new M5).
-- **`irrigated` is a whole-season flag.** `agronomy.ts` lines 1941-1945 set it
-  true if the field has *any* irrigation event this year; the counterfactual
-  then uses `etPotentialMm * 0.85` for the rest of the year (lines 252-257),
-  so one May pass cuts potential ET by 15% through the flowering window even
-  with no water applied that day (new M6).
-- No readout publishes the plant-available water fraction or mm directly
-  (`#plantAvailableWaterFraction` has no publication), and no tool reports
-  days-to-stress for a given crop ET (old stage-3 Low).
+- Available water is `fieldCapacityMm - wiltingPointMm` per texture. `plantAvailableWaterFraction` and `waterStress` read that span and return a 0..1 deficit (`src/farmbench/engine/soil.ts#plantAvailableWaterFraction`, `#waterStress`).
+- Transpiration is capped by available water: `updateSoilWithFlux` computes `et = min(waterAfterDrain - wiltingPointMm, et0Mm)` and clamps water between wilting point and field capacity, so depletion to the wilting point reduces actual ET to zero.
+- The live crop-quality channel combines both paths: `legacyWaterQuality = 1 - waterStress(cropNutrients.soil)` and the calibrated `etDeficitYieldFactor` via `etWaterQualityFactor` (`src/farmbench/engine/agronomy.ts`, around `waterChannel`). In `etWaterQualityFactor` the result is `min(legacy, ET-deficit factor)`.
+- `waterStress` is also consumed by the Night irrigation timer (`src/farmbench/engine/automation.ts`) and by `get_soil_status`/`get_observation` (via the field projection).
+- Runtime: the 13-day live trace on seed `1` shows the loam field drawing down from 140 mm to 119.7 mm and `waterStress` rising 0.51 → 0.67 before a 15.4 mm rain event recharges it. The 365-day engine projection shows all six textures reaching the wilting point in seed `1`'s drought regime, with no irrigation.
 
-## Verdict
+## What is broken or missing for an agent
 
-**Functional but the authority is misdescribed.** Stress does bite when water
-is exhausted, through both the available-fraction floor and the Ky ET path,
-but the published "ET deficit factor" is a composite, the published
-"waterStressKy" is a Ky coefficient, and the ET ratio carries a Kc-shaped
-artifact at flowering.
+1. **Three textures only, in pairs.** `CAPACITY` and `WILTING` are identical for sand/sandy_loam, loam/silt_loam and clay_loam/clay (`src/farmbench/engine/soil.ts`). The six-texture matrix collapses to three water profiles, so half the labels make no water-physics difference.
+2. **The legacy linear deficit still dominates the calibrated Ky response.** `legacyWaterQuality = 1 - waterStress` is an aggressive linear term: at 50% available water it already halves quality, while the calibrated Ky curve would allow more. `etWaterQualityFactor` takes the minimum, so the calibrated `WATER_STRESS_KY` path only matters where it is more restrictive. This makes moderate depletion look harsher than the published Ky table implies.
+3. **Organic-matter water retention is dead.** `organicMatterWaterRetentionBonusMm` has no production caller; organic matter only slightly raises hydraulic conductivity (`1 + om/100`) and mineralization. The field capacity does not move with organic matter.
+4. **Texture does not change recession time.** Gravity drainage above field capacity is texture-independent, so after the same storm a sand and a clay field return to trafficability at the same rate even though their hydraulic conductivities differ by ~40×. Texture's water-holding edge is therefore mostly a capacity/threshold effect, not a drain-down effect.
+
+## Evidence
+
+- Evidence class: `source-verified` + `runtime-probed`.
+- Runtime: 13-day live soil trace; 365-day engine water-balance projection; `waterStress` / trafficability values by texture and water level.
+- Source: `src/farmbench/engine/soil.ts#waterStress`, `#plantAvailableWaterFraction`, `#updateSoilWithFlux`, `src/farmbench/engine/agronomy.ts` (`etWaterQualityFactor` call site), `src/farmbench/engine/automation.ts`.
+
+## Status
+
+- Outcome: **works** — available water genuinely drives stress and yield quality; calibration and texture-table fidelity are the gaps.
+

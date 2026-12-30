@@ -1,54 +1,105 @@
-# Stage 3 — Cold-start risk
+# 03 — Cold-start risk: does summer diesel in freezing weather cost anything?
 
-Question: does summer diesel in freezing weather create real failure risk?
+**Stage question:** does summer diesel in freezing weather create real failure risk?
 
-## What works
+**Evidence classes:** `source-verified` (`src/farmbench/engine/machinery.ts`,
+`src/farmbench/engine/scheduler/machine-capability.ts`, `src/farmbench/engine/scheduler/index.ts`,
+`src/farmbench/tools/registry/machinery-logistics.ts`), `runtime-probed`
+(`probes/probe-cold-start.seed1.out` → `pure.coldStartFailureRisk`, `mitigation`, `coldWear`).
 
-- **source-verified** `coldStartFailureRisk(winterDiesel, freezing)` (`machinery.ts:1589-1595`)
-  returns 0 when not freezing, 0 with winter diesel, and `COLD_START_UPSET_PCT` (0.25) otherwise.
-- **source-verified** the risk is consumed by the real Night breakdown roll
-  (`machinery-system.ts:367-373,423-437`), by the cold-soak loss
-  (`machinery.ts:1615-1632` via `machinery-system.ts:2635-2659`) and by the binding gate: a machine
-  with a tank, no winter diesel and a freezing field is refused with `COLD_START_REFUSED`
-  (`machine-capability.ts:270-289`), shared by `activate_work_order` and scheduler dispatch
-  (`scheduler/index.ts:1044,1221,1749`).
-- **source-verified** tankless implements are covered by `sprayerWaterFreezeRisk(freezing)`
-  (`machinery.ts:1604-1606`) when `winterExposureEligible` is set, and the opening fleet,
-  `buy_machine` and `lease_machine` all stamp that flag (`scenario.ts:606`,
-  `registry/machinery.ts:1173,1867`). So the old "cold risk excludes every tankless machine" claim
-  is narrower in practice than it was.
-- **source-verified** winter diesel zeros the risk and clears the persisted stamp
-  (`machinery-logistics.ts:951-958`).
+## What the docs promise
 
-## Gaps
+`lat.md/machinery-labor.md` (Machinery wear) says
+`coldStartFailureRisk` gates availability and that "opening diesel is summer"; the fuel section
+says a fuel lot "grade" is stamped and `refuel` settles winter protection from the grade on the
+lot (yard path). The natural reading is: summer diesel in a freezing month is risky.
 
-- **source-verified** the risk is flat: `coldStartFailureRisk` takes no temperature, so −1 °C and
-  −25 °C are identical 0.25. (Previous finding F4 still present.)
-- **source-verified** the risk is a tank-wide boolean. `refuel` with `source: 'pump'` and 1 valid
-  litre sets `winterDiesel: true` for the whole tank (`machinery-logistics.ts:808-958`); the flag
-  then zeroes start risk, halves cold-soak loss, and lifts the binding refusal until any yard fuel
-  is drawn (yard draws set `winterDiesel` from the drawn lot's grade,
-  `machinery-logistics.ts:1047-1073`). A ~140-cent top-up buys full winter protection.
-- **source-verified** the uplift is rolled on every worked phase, not once per start: the roll is
-  inside the per-tick machinery system and keyed by `(year, phase, 'machine', machineId)`
-  (`machinery-system.ts:423-437`, `machinery.ts:446-463`). A machine working M/A/E rolls three
-  independent 0.25-uplifted breakdowns per day (≈58% daily chance from cold alone), modelling a
-  per-ignition event as continuous risk.
-- **source-verified** `COLD_START_UPSET_PCT` is an uncalibrated literal with no entry in
-  `calibration-registry.ts` and no rationale in its doc comment beyond "may wax".
-- **source-verified** the binding refusal is tank-only (`machine-capability.ts:270-277`): a
-  tankless implement or a machine with neither tank nor eligibility is never refused, and a machine
-  with an empty tank is refused as `COLD_START_REFUSED` (before `FUEL_EMPTY`) even though its risk
-  is really water freeze / no fuel. `COLD_START_REFUSED` also quotes a temperature for a non-field
-  order from the calendar fallback, which is false for December (see stage 2).
+## What works (runtime)
 
-## Fix
+- `coldStartFailureRisk(false, true) === 0.25`
+  (`COLD_START_UPSET_PCT`, `src/farmbench/engine/machinery.ts:1660`), `(true, true) === 0`,
+  `(false, false) === 0`. The 0.25 constant is exported and shared with
+  `sprayerWaterFreezeRisk` and `machineColdExposureComparator`.
+- The gate is real: at day 300 with soil temp −1 °C, `activate_work_order` on a 150 hp tractor
+  with `winterDiesel: false` returned
 
-- `src/farmbench/engine/machinery.ts#coldStartFailureRisk`: add an optional `temperatureC` and scale
-  from 0 at 2 °C to `COLD_START_UPSET_PCT` at −20 °C; pass the resolved temperature at every call.
-- Gate the Night cold uplift on a once-per-machine-day stamp so one ignition event gets one roll;
-  stamp and expose `lastColdStartRollDay`.
-- Model the winter blend as a share (`winterDieselShare` 0..1) derived from litres drawn, not a
-  boolean, and price a winter blend premium.
-- Register calibration claims for `COLD_START_UPSET_PCT` and the temperature band in
-  `calibration-registry.ts`.
+  ```json
+  { "code": "COLD_START_REFUSED",
+    "data": { "operation": "till", "machineId": "row_crop_tractor_150",
+              "temperatureC": -1, "reason": "summer diesel cannot start a cold machine",
+              "enablingTool": "refuel" } }
+  ```
+
+  (`src/farmbench/engine/scheduler/machine-capability.ts:285-307`). `enablingTool: 'refuel'`
+  is a registered tool, so the refusal is actionable.
+- The scheduler re-runs the same verdict every tick (`src/farmbench/engine/scheduler/index.ts:1055`),
+  so an already-active order whose field freezes is paused with reason
+  `COLD_START_REFUSED:summer diesel cannot start a cold machine`
+  (`runtime-probed`: an order activated on a warm day, then frozen mid-order, paused on the
+  first tick — condition unchanged, order status `paused_operator`).
+- `get_machinery_status` reports the risk live (25% at day 300) and the observation alert
+  fires once the stamp is persisted (see `01-orientation.md`).
+
+## What is broken or missing for an agent
+
+1. **The gate is not a risk; it is a Boolean.** The 0.25 is never rolled on the start path. A
+   machine with summer diesel at −1 °C simply refuses to start; nothing is damaged, no
+   stochastic failure occurs. The only probabilistic consumer of the same number is the
+   breakdown uplift inside the wear pass, and that is unreachable (see
+   `04-breakdown-hazard.md`). So the "cold-start failure risk" is in practice deterministic
+   and cautionary only.
+
+2. **A full tank blocks the fix, and there is no drain.** All power units open with a full
+   tank of summer diesel (`utility_tractor_75` 70/70, `row_crop_tractor_150` 250/250,
+   `combine_class7` 500/500, `grain_truck_25t` 300/300; seed 1). `refuel` at the pump returned
+
+   ```json
+   { "code": "TANK_FULL", "data": { "fuelTankL": 250, "capacity": 250,
+     "reason": "a full tank cannot take a fuel load; burn fuel before switching grade" } }
+   ```
+
+   Nothing in the public surface drains or discards fuel. The agent must have deliberately
+   burned the tank down in warm weather, yet the tank is refilled to full by every yard
+   refuel and by the opening scenario. This makes the documented winter-diesel mitigation
+   unreachable at freeze onset for a normally-run farm.
+
+3. **Pump top-up loophole (`runtime-probed`).** With a 200 L summer-diesel tank (50 L
+   headroom) a 20 L `refuel {source:'pump', grade:'winter'}` returned
+   `{ code: 'OK', winterDiesel: true, grade: 'winter', fuelTankL: 220 }`. The pump path sets
+   `winterDiesel: pumpGrade === 'winter'` unconditionally
+   (`src/farmbench/tools/registry/machinery-logistics.ts:930-935`), while the yard path
+   requires every drawn lot to be winter (`drawnLots.every(...)`, lines 1055-1060). One litre
+   of winter at the pump re-stamps a 250 L summer tank as winter-grade, clearing the 0.25
+   risk and the gate.
+
+4. **Yard deliveries are always summer-grade.** `orderYardFuel` and the scheduled delivery
+   both stamp `fuelGrade: 'summer'` (`machinery-system.ts:1260`, `scenario.ts:599`). The only
+   source of winter grade is the elevator pump at
+   `ELEVATOR_PUMP_PREMIUM_CENTS_PER_L`. That is a legitimate operator choice, but it is not
+   signposted anywhere in `get_machinery_status` or the notices.
+
+5. **`trafficOverride` does not bypass the cold gate.** My probe created the order with
+   `trafficOverride: true`; activation still returned `COLD_START_REFUSED`.
+   `machineCapabilityVerdict` never consults `order.trafficOverride`. That is defensible, but
+   it means the documented "force the work" override cannot force cold work.
+
+6. **Tankless machines are excluded from the start risk.** The gate is guarded by
+   `machine.fuelTankL !== undefined`. A tractor-drawn implement or sprayer with no tank is not
+   refused; it falls to the cold-soak (water-freeze) path only. That matches the doc comment,
+   but the status still reports `coldExposureApplicable: true` and
+   `coldStartRiskPct: 0` for those machines, which reads as "safe" rather than "different risk".
+
+## Fixes
+
+- Decide whether cold-start is a gate or a roll and make the code match. If it stays a gate,
+  rename the exposed number to `coldStartRefusal`/`coldStartRisk` and remove the dead
+  breakdown uplift; if it is a roll, let a machine that starts in freezing weather incur the
+  0.25 failure (`breakdownHazard` uplift) instead of a clean pause.
+- Give the agent a way to switch grade: accept `refuel` with an explicit
+  `drainFirst`/`replaceTank` flag priced as fuel disposal, or let the pump/yard sell
+  `winter` grade into a full tank by displacing the summer lot with a documented surcharge.
+- Remove the pump top-up loophole: only stamp `winterDiesel: true` when the winter share of the
+  resulting tank is at least the same threshold the yard path uses (all drawn lots winter), or
+  record a `fuelGradeMix` and compute risk from the minimum grade in the tank.
+- Surface the choice: add an `operationalHint` on the `COLD_START_REFUSED` payload saying where
+  winter grade is sold and that a full tank must be burned down or replaced first.

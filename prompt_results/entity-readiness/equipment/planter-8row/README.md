@@ -1,47 +1,71 @@
-# The 8-row planter (`planter_8row`) — entity readiness audit
+# The 8-row planter — FarmBench entity readiness audit
 
-**Overall verdict: Partially functional**
+Audit of `planter_8row` ("Planter (8-row)") against
+`prompts/plan-prompt/equipment-14-planter-8row.md`.
 
-| Result | Summary |
-|---|---|
-| Technical support | Catalog identity, zero-day acquisition, 75 hp/power gating, 6.1 m / 5 ac/h capacity, seed/trafficability gates, whole-field plant-to-stand, calibration, wear, service, repair, lay-up, cold-exposure cap, auction and recovery are source-wired and consistent. One High core-loop defect: the default opening fields are zoned, and the zoned plant completion path skips the whole-field completion that applies planter calibration, precision-meter and implement-weight consequences to stands/soil. |
-| Economic viability | Not established. No fixed-seed 365-day run was executed. Source arithmetic shows a used unit bought at 945,000¢ is minted at about 391,500¢ NAV (USED-BASIS); profitability of this entity is unproven. |
+- Date: 2026-12-29 (UTC)
+- Source revision audited: working tree as read on 2026-12-29
+- Persona / run reference: real `realism_v1` default ruleset, default opening
+  scenario (`src/farmbench/engine/scenario.ts`), 365-day horizon. No fixed-seed
+  dispatcher probe was run (runtime behaviour is **not re-probed**; see
+  [verification.md](verification.md)).
 
-## Scope and evidence basis
+## Overall verdict
 
-One machine entity only: `planter_8row`, display name `Planter (8-row)`, T1 tractor-drawn planter, operation `plant`, 75 hp required, 6.1 m working width, 5 ac/h, 0-day lead, full price 1,800,000¢ / used 945,000¢ / lease 40,500¢ per month. The opening-fleet unit is condition 65 with a 1,000,000¢ resale anchor. Tractor, seed, field, operator and crop stand are in scope only where planting depends on them.
+**Partially functional** (source-verified).
 
-- **Ruleset / opening / horizon inspected (static only):** canonical `standard` opening (`buildStartingState`, condition-65 starting fleet), `SPATIAL_DEFAULTS` with zones and grid enabled and two opening strip zones per field, 365-day / 1,460-tick horizon. No seed was executed.
-- **Fixed seed:** none executed. Runtime behavior was **not re-probed** (no dispatcher probe was authorized and the operator forbids tests). All conclusions are source-verified static wiring or source arithmetic; nothing claims a seeded dispatcher path succeeded.
-- **Evidence classes:** source-verified, committed-artifact, runtime-probed (none), historical (prior report and prompt notes).
+- **Technical support: Partially functional.** The planter's catalog identity,
+  prices, 0-day lead, 75 hp floor, 6.1 m / 5 ac/h capacity, wear, service,
+  breakdown, repair, lay-up, cold exposure, resale/auction and NAV seams all
+  exist and are live from current source. The planter's *calibration and factory
+  option consequences*, however, are consumed only on the whole-field planting
+  path; the default opening scenario gives every field explicit zones, and the
+  zoned commit path (`crop-zone-commit.ts#applyZoneDECommit` → `crop-zones.ts#plantZone`)
+  never reads planter calibration, `precision_seed_meter` or implement-weight
+  compaction. That is a core-loop gap for this entity.
+- **Economic result: Not verifiable.** No fixed-seed 365-day run was executed;
+  source arithmetic cannot establish profitability for this plant.
 
-## Stage index
+## Findings (summary)
 
-| # | Stage document | Stage verdict |
+| Id | Severity | Short |
 |---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
-| 2 | [Work enabled and compatibility](02-work-enabled-compatibility.md) | Fully functional |
-| 3 | [Best and worst field conditions](03-field-conditions.md) | Fully functional |
-| 4 | [Settings and calibration](04-settings-calibration.md) | Partially functional |
-| 5 | [Operation, capacity, buffers and refuel](05-operation-capacity-refuel.md) | Fully functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Partially functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
-| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Fully functional |
-| 9 | [Interaction with the crop enterprise it serves](09-enterprise-interaction.md) | Partially functional |
-| 10 | [Resale, auction and NAV](10-resale-auction-nav.md) | Partially functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
+| [F-01](findings-and-fixes.md#f-01) | Critical | Zoned plant commit bypasses calibration seed error, uneven emergence, precision meter and compaction |
+| [F-02](findings-and-fixes.md#f-02) | Medium | Uncalibrated-planter fuel uplift is missing from the live Night tank draw |
+| [F-03](findings-and-fixes.md#f-03) | Medium | `lease_machine` never stamps calibration (even with `calibration_kit`) |
+| [F-04](findings-and-fixes.md#f-04) | Medium | Opening fleet planter is calibration-overdue on day 0 (NEW-CAL-DEBT) |
+| [F-05](findings-and-fixes.md#f-05) | Medium | `DUPLICATE_EQUIPMENT` blocks acquiring a second 8-row planter until the fleet unit is sold |
+| [F-06](findings-and-fixes.md#f-06) | Low | Planter condition (40–69) does not scale planting rate; only the tractor does |
+| [F-07](findings-and-fixes.md#f-07) | Low | `no_till_coulter` is weight/price only; no residue/no-till or fuel consumer |
+| [F-08](findings-and-fixes.md#f-08) | Low | `zoneStandPlanterParity` is exported but has zero callers |
+| [F-09](findings-and-fixes.md#f-09) | Low | `calibrate_equipment` has no interval debounce; repeat calls re-charge 1 h |
+| [F-10](findings-and-fixes.md#f-10) | Low | Some planting rejection payloads omit `enablingTool` |
 
-## Findings by severity
+## Report contents
 
-| Severity | Count | IDs |
-|---|---|---|
-| Critical | 0 | — |
-| High | 1 | PL8-ZONE-CAL |
-| Medium | 3 | PL8-USED-NAV, PL8-NEW-CAL-DEBT, PL8-IMPL-WEIGHT-RATE |
-| Low | 1 | PL8-CAL-REPEAT |
+- [verification.md](verification.md) — evidence classes, anchors, commands, what was and was not verified.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity, exact symbol fix, positive and negative regression scenarios.
+- [01-identity-catalog-acquisition.md](01-identity-catalog-acquisition.md)
+- [02-work-enabled-compatibility.md](02-work-enabled-compatibility.md)
+- [03-field-conditions.md](03-field-conditions.md)
+- [04-settings-calibration.md](04-settings-calibration.md)
+- [05-operation-capacity-refuel.md](05-operation-capacity-refuel.md)
+- [06-wear-service-breakdown.md](06-wear-service-breakdown.md)
+- [07-repair-parts.md](07-repair-parts.md)
+- [08-winter-layup-cold-start.md](08-winter-layup-cold-start.md)
+- [09-enterprise-interaction.md](09-enterprise-interaction.md)
+- [10-resale-auction-nav.md](10-resale-auction-nav.md)
+- [11-failure-modes-recovery.md](11-failure-modes-recovery.md)
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)
 
-## Companion documents
+## Method
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes and paired regression scenarios, including *Resolved since prior audit*.
-- [verification.md](verification.md) — evidence classes, inspected sources, probes and limits.
+- Source-first: every claim below was re-derived from current `src/` and `lat.md/`
+  in this pass. Prior reports and the previous stub files were not used to
+  establish current status.
+- Evidence classes used: **source-verified** (only). No claim is labelled
+  `runtime-probed`. `committed-artifact` and `historical` labels appear only
+  where prior evidence is referenced for context.
+- No source, test, catalog, configuration or `lat.md/` file was modified; no
+  `bun test`, full check chain, or live model provider was run.
+- `priors/`, `probes/` were absent; nothing was written there.

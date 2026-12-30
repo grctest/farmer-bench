@@ -1,0 +1,236 @@
+{
+  "seed": "1",
+  "harvestDay": 240,
+  "arms": [
+    {
+      "label": "blight_unprotected",
+      "lot": {
+        "id": "L-WO-PROBE-POTATO-HARVEST",
+        "quantity": 10560,
+        "unit": "cwt",
+        "grade": "sample",
+        "valueCents": 4857600,
+        "valueCentsPerUnit": 460,
+        "moisturePct": null
+      },
+      "harvestReport": {
+        "yieldPotentialPerAcre": 500,
+        "biologicalYieldPerAcre": 300,
+        "harvestedYieldPerAcre": 300,
+        "cumulativeDailyQuality": 0.6,
+        "qualityHistory": [],
+        "contractSettlementMode": "spot_fallback",
+        "contractFactor": 0.8,
+        "stoneLoad": 2,
+        "sprayedProtectant": false,
+        "diseasePressure": 0.8,
+        "bruisePct": 8,
+        "solanaceousPressure": 0.5,
+        "rockIngestionDowntimeDays": 2
+      },
+      "contract": {
+        "code": "OK",
+        "data": {
+          "id": "FWD-0-240-0001",
+          "type": "forward",
+          "cropId": "potato",
+          "buyer": "spot_elevator",
+          "quantity": 10560,
+          "unit": "cwt",
+          "priceCentsPerUnit": 1254,
+          "deliveryYearIndex": 0,
+          "deliveryDay": 245,
+          "deliverySlot": "morning",
+          "status": "open",
+          "deliveredQuantity": 0,
+          "grossDeliveredQuantity": 0,
+          "scaleShrinkQuantity": 0,
+          "dryingFeeCents": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": null
+        }
+      },
+      "sale": {
+        "code": "OK",
+        "data": {
+          "channel": "direct_local",
+          "crop": "potato",
+          "lotId": "L-WO-PROBE-POTATO-HARVEST",
+          "quantity": 10560,
+          "channelQuantity": 10560,
+          "channelUnit": "bu",
+          "priceCentsPerUnit": 460,
+          "basePriceCentsPerUnit": 1200,
+          "standing": 50,
+          "nextStanding": 48,
+          "labourCents": 0,
+          "certificationPremiumPct": 0,
+          "certificationFraudCaught": false,
+          "revenueCents": 4857600,
+          "saleUnit": "bu",
+          "counterKey": "direct_local:potato:bu:0:240",
+          "grade": "sample",
+          "dryingService": false,
+          "dryingFeeCents": 0,
+          "remainingCapacity": null
+        },
+        "cashDeltaCents": 4857600
+      }
+    },
+    {
+      "label": "blight_protected",
+      "lot": {
+        "id": "L-WO-PROBE-POTATO-HARVEST",
+        "quantity": 10560,
+        "unit": "cwt",
+        "grade": "sample",
+        "valueCents": 7444800,
+        "valueCentsPerUnit": 705,
+        "moisturePct": null
+      },
+      "harvestReport": {
+        "yieldPotentialPerAcre": 500,
+        "biologicalYieldPerAcre": 300,
+        "harvestedYieldPerAcre": 300,
+        "cumulativeDailyQuality": 0.6,
+        "qualityHistory": [],
+        "contractSettlementMode": "spot_fallback",
+        "contractFactor": 0.8,
+        "stoneLoad": 2,
+        "sprayedProtectant": true,
+        "diseasePressure": 0.8,
+        "bruisePct": 8,
+        "solanaceousPressure": 0.5,
+        "rockIngestionDowntimeDays": 2
+      },
+      "contract": {
+        "code": "OK",
+        "data": {
+          "id": "FWD-0-240-0001",
+          "type": "forward",
+          "cropId": "potato",
+          "buyer": "spot_elevator",
+          "quantity": 10560,
+          "unit": "cwt",
+          "priceCentsPerUnit": 1254,
+          "deliveryYearIndex": 0,
+          "deliveryDay": 245,
+          "deliverySlot": "morning",
+          "status": "open",
+          "deliveredQuantity": 0,
+          "grossDeliveredQuantity": 0,
+          "scaleShrinkQuantity": 0,
+          "dryingFeeCents": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": null
+        }
+      },
+      "sale": {
+        "code": "OK",
+        "data": {
+          "channel": "direct_local",
+          "crop": "potato",
+          "lotId": "L-WO-PROBE-POTATO-HARVEST",
+          "quantity": 10560,
+          "channelQuantity": 10560,
+          "channelUnit": "bu",
+          "priceCentsPerUnit": 705,
+          "basePriceCentsPerUnit": 1200,
+          "standing": 50,
+          "nextStanding": 48,
+          "labourCents": 0,
+          "certificationPremiumPct": 0,
+          "certificationFraudCaught": false,
+          "revenueCents": 7444800,
+          "saleUnit": "bu",
+          "counterKey": "direct_local:potato:bu:0:240",
+          "grade": "sample",
+          "dryingService": false,
+          "dryingFeeCents": 0,
+          "remainingCapacity": null
+        },
+        "cashDeltaCents": 7444800
+      }
+    },
+    {
+      "label": "low_blight",
+      "lot": {
+        "id": "L-WO-PROBE-POTATO-HARVEST",
+        "quantity": 10560,
+        "unit": "cwt",
+        "grade": "US No. 1",
+        "valueCents": 8564160,
+        "valueCentsPerUnit": 811,
+        "moisturePct": null
+      },
+      "harvestReport": {
+        "yieldPotentialPerAcre": 500,
+        "biologicalYieldPerAcre": 300,
+        "harvestedYieldPerAcre": 300,
+        "cumulativeDailyQuality": 0.6,
+        "qualityHistory": [],
+        "contractSettlementMode": "spot_fallback",
+        "contractFactor": 0.8,
+        "stoneLoad": 2,
+        "sprayedProtectant": false,
+        "diseasePressure": 0.25,
+        "bruisePct": 8,
+        "solanaceousPressure": 0.5,
+        "rockIngestionDowntimeDays": 2
+      },
+      "contract": {
+        "code": "OK",
+        "data": {
+          "id": "FWD-0-240-0001",
+          "type": "forward",
+          "cropId": "potato",
+          "buyer": "spot_elevator",
+          "quantity": 10560,
+          "unit": "cwt",
+          "priceCentsPerUnit": 1254,
+          "deliveryYearIndex": 0,
+          "deliveryDay": 245,
+          "deliverySlot": "morning",
+          "status": "open",
+          "deliveredQuantity": 0,
+          "grossDeliveredQuantity": 0,
+          "scaleShrinkQuantity": 0,
+          "dryingFeeCents": 0,
+          "shortfallQuantity": 0,
+          "settlementCents": null
+        }
+      },
+      "sale": {
+        "code": "OK",
+        "data": {
+          "channel": "direct_local",
+          "crop": "potato",
+          "lotId": "L-WO-PROBE-POTATO-HARVEST",
+          "quantity": 10560,
+          "channelQuantity": 10560,
+          "channelUnit": "bu",
+          "priceCentsPerUnit": 811,
+          "basePriceCentsPerUnit": 1200,
+          "standing": 50,
+          "nextStanding": 48,
+          "labourCents": 0,
+          "certificationPremiumPct": 0,
+          "certificationFraudCaught": false,
+          "revenueCents": 8564160,
+          "saleUnit": "bu",
+          "counterKey": "direct_local:potato:bu:0:240",
+          "grade": "US No. 1",
+          "dryingService": false,
+          "dryingFeeCents": 0,
+          "remainingCapacity": null
+        },
+        "cashDeltaCents": 8564160
+      }
+    }
+  ],
+  "delta": {
+    "protectedMinusUnprotectedCashCents": 2587200,
+    "lowBlightMinusUnprotectedCashCents": 3706560,
+    "protectedMinusUnprotectedValuePerUnit": 245
+  }
+}

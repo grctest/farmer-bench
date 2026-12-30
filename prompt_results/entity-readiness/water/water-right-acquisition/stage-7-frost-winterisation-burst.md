@@ -1,36 +1,63 @@
 # Stage 7 — Frost, winterisation and burst pipe
 
-**Verdict: Partially functional** · Evidence class: **source-verified**.
-
-Deadline day 280, winterisation status/completion (with live callers), frost gate (0.65/0.3), priced protection (18,000¢), burst outcome (65,000¢, 21-day window), active-burst irrigation gate and idempotent repair are all live and dated. One Medium defect: a queued winterisation can post the 6,000¢ fee more than once before completion stamps the field.
+Scope: the frost/winterisation/burst constants and helpers must be live, dated and
+recoverable, not advisory text.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence |
-|---|---|---|
-| `WINTERISATION_DEADLINE_DAY = 280` | `water-rights.ts:1032` | source-verified |
-| `winterisationStatus` + `applyWinteriseCompletion` live | `water-rights.ts:1062`, `:1232`; `crop-completion.ts:1772`, `registry-work-orders.ts:2583` | source-verified |
-| `frostPlantingGate` severe ≤0 °C → 0.65 else 0.3 | `water-rights.ts#frostPlantingGate:1322-1373` | source-verified |
-| `frostProtectionOutcome` 18,000¢, lift 0.35/0.2 | `water-rights.ts:1382, 1428-1441` | source-verified |
-| `burstPipeOutcome` 65,000¢, 21-day window | `water-rights.ts:1041, 1044, 1093-1112` | source-verified |
-| `pipeBurstIrrigationGate` / `applyBurstFromField` / `repair_burst_pipe` | `water-rights.ts:1179-1204`; `tools/registry/infrastructure.ts:653` | source-verified |
-| `clearBurstFromField` clears stamp + cost marker | `water-rights.ts:1153-1160`; infrastructure repair handler | source-verified |
-| `frostGuardActiveOn` canonical predicate | `water-rights.ts:2102-2110`; `water-operations.ts#advanceWaterOpsNight:485` | source-verified |
-| `advanceWaterOpsNight` resolves arms against seeded weather | `water-operations.ts:463-541`; called `labor-system.ts:546` | source-verified |
-| Winterisation fee posted at order creation | `tools/registry-work-orders.ts:2523-2553` | source-verified |
+| Check | Exact source | Live caller | Evidence | Pass |
+|---|---|---|---|---|
+| `WINTERISATION_DEADLINE_DAY = 280` | `water-rights.ts` line 1032 | `winterisationStatus`; `get_winterisation_status`; alerts | source-verified | yes |
+| `winterisationStatus` | line 1062: winterised only when `yearIndex` matches and `winterisedDay ≤ day`; `overdue = !winterised && day > 280` | `advanceWaterOpsNight` guards, `observe-alerts`, `get_water_status`, `get_winterisation_status`, `water-operations` | source-verified | yes |
+| `applyWinteriseCompletion` | line 1232 | `crop-completion.ts:1778`, `registry-work-orders.ts:2756` (direct path) | source-verified | yes |
+| `frostPlantingGate` | line 1322: severe `effectiveForecast ≤ 0` → `0.65`, else `0.3` | `registry-work-order-planting.ts:199`, `observe-views.ts:8730/8775` | source-verified | yes |
+| `frostProtectionOutcome` | line 1428: 18,000c; lift 0.35 if tMin ≤ 0 else 0.2 | `water-operations.ts#advanceWaterOpsNight` (line 513) | source-verified | yes |
+| `burstPipeOutcome` | line 1093: failed iff `!winterised && overdue && coldSnap`; 65,000c; `burstUntilDay = absDay + 21` | `agronomy-field-weather.ts` Night; `repair_burst_pipe`; `agronomy-charges.ts` | source-verified | yes |
+| `BURST_PIPE_REPAIR_COST_CENTS = 65_000` | line 1041 | above | source-verified | yes |
+| `BURST_REPAIR_WINDOW_DAYS = 21` | line 1044 | above | source-verified | yes |
+| `pipeBurstIrrigationGate` / `applyBurstFromField` | lines 1179 / 1190; shared by feasibility and settlement | `checkIrrigationFeasibility` (line 732), `applyIrrigateCompletion` (line 1747) | source-verified | yes |
+| `applyBurstToField` / `clearBurstFromField` | lines 1125 / 1153 | `agronomy.ts:2391` (stamp + `burstCostPosted`), `repair_burst_pipe` | source-verified | yes |
+| `repair_burst_pipe` tool | `tools/registry/infrastructure.ts` line 689 (59.98, `M/A/E`) | — | source-verified | yes |
+| Night billing once | `agronomy-charges.ts#settleAgronomyCharges` uses `postOnceKeyedLedgerEntry` with `burstIrrigationRepairOnceKey` | `agronomy.ts` Night | source-verified | yes |
+| No double charge | `burstCostPosted` flag + `clearBurstFromField` strips it | `repair_burst_pipe` returns `chargePosted:false` if already posted | source-verified | yes |
+| Guard-expiry predicate shared | `frostGuardActiveOn` (line 2102) | `advanceWaterOpsNight`, `water-operations` status, `observe-views` | source-verified | yes |
 
-## Complete trace
+## Full trace
 
-- **Public tool/action + schema**: `winterise_irrigation` (`field-work.ts:493`, phase `M/A/E`); `repair_burst_pipe` (`infrastructure.ts:653`, phase `M/A/E`); `get_winterisation_status` (`infrastructure.ts:593`, phase `'*'`); `manage_water_ops` frost arm/block actions (`tools/registry/water-operations.ts`).
-- **Registration/availability**: one entry per tool; frost guard shared by water operations and field status.
-- **Handler**: `createWinteriseIrrigationWorkOrder` refuses dryland/already-winterised/insufficient cash, posts 6,000¢ once at creation, then either completes directly (stamping the field) or activates a work order; `repair_burst_pipe` clears the stamp and posts the engine-derived bill only if Night has not already posted it (`burstCostPosted`).
-- **Engine mutation**: `applyWinteriseCompletion` stamps `winterisedYearIndex`/`winterisedDay`; Night burst path applies `applyBurstToField` + repair cost via the agronomy charge settlement (`weather.md` cross-link; `agronomy.ts:2179`); frost arms resolve in `advanceWaterOpsNight` against `dailyWeather(seed, targetDay)`.
-- **Scheduler/Night caller**: `labor-system.ts#runNightDomainPasses` calls `advanceWaterOpsNight`; scheduler completes winterise/irrigation orders through `crop-completion.ts`.
-- **Persisted state/invariants**: `field.winterisedYearIndex/Day`, `burstUntilDay`, `burstCostPosted`, `frostGuardOrdinal/SurvivalFactor`, `waterOps.frostArms`; `assertWaterOpsState` validates the seam.
-- **Observation/alert**: `observe-alerts.ts:1285-1293` raises a high-severity overdue-winterisation alert naming `winterise_irrigation`; `get_winterisation_status` reports days-until/overdue/burst and the correct enabling tool.
-- **Ledger/NAV settlement**: winterisation 6,000¢ `utilities`/`cash`; frost arm 18,000¢ `crop_protection`/`cash`; burst repair 65,000¢ `repairs`/`cash` (idempotent via `burstCostPosted`).
-- **Exact source symbol**: `water-rights.ts#winterisationStatus`, `#applyWinteriseCompletion`, `#burstPipeOutcome`, `#clearBurstFromField`; `water-operations.ts#advanceWaterOpsNight`; `registry-work-orders.ts#createWinteriseIrrigationWorkOrder`.
+- **Exposed:** `winterise_irrigation` (field-work.ts 471, order 15.15, `M/A/E`);
+  `manage_water_ops` action `winterise|frost|pivot` (water-operations.ts 105.1);
+  `get_winterisation_status` (infrastructure.ts 59.97, `*`);
+  `repair_burst_pipe` (59.98, `M/A/E`).
+- **Reachable:** no prerequisite; `createWinteriseIrrigationWorkOrder` refuses fields with
+  no irrigation system (`NO_IRRIGATION_SYSTEM`), and `hasIrrigationSystem` requires a
+  water right/well or a tracked pivot (so a dryland field is not exposed to the burst
+  liability).
+- **Executed:** `createWinteriseIrrigationWorkOrder` stamps `winterisedYearIndex`/`Day`
+  (direct path) and posts a single 6,000c `utilities`/`cash` entry; it refuses a second
+  call (`ALREADY_WINTERISED` / `ALREADY_BOOKED`) and on insufficient funds
+  (`INSUFFICIENT_FUNDS` → `borrow_operating_line`).
+- **Effective:** at Night, `agronomy-field-weather.ts` calls `winterisationStatus` and
+  `burstPipeOutcome`; on failure it pushes a `BurstRepairRecord` and a `BURST_PIPE`
+  notice, `agronomy.ts` stamps `burstUntilDay` + `burstCostPosted`, and
+  `settleAgronomyCharges` posts 65,000c to `repairs` once per field-year.
+- **Observable/recoverable:** `get_winterisation_status` lists `winterised`, `overdue`,
+  `daysUntil`, `burstActive`, `burstUntilDay`, cost and the right `enablingTool`;
+  `observe-alerts.ts` raises a `winterisation:<field>` alert from 14 days before day 280
+  quoting the repair bill; `get_water_status.fields[]` exposes `winterisation`, `burst`,
+  `burstUntilDay`, `repairDeadline`.
+- **Settled/durable:** stamps persist across ticks; `repair_burst_pipe` clears both stamp
+  and cost marker; a burst gate blocks irrigation in both feasibility and settlement with
+  `PIPE_BURST_ACTIVE` → `repair_burst_pipe`.
+- **Repeatable/economical:** winterisation 6,000c < burst 65,000c + 21 days out of service;
+  repeat call is refused; second repair is free (cannot mint a second charge).
 
-## Finding
+## Observation
 
-**WRA-3 (Medium)** — the 6,000¢ winterisation fee is posted at order creation but the `winterised` stamp is written only at completion. A queued order (both `machineId` and `operatorId`) leaves the field unstamped, so a second call before completion passes the `status.winterised` guard and posts a second fee. See `findings-and-fixes.md`.
+- `advanceWaterOpsNight` resolves due frost arms with the seeded/target-day weather and
+  never overwrites a stronger previous-night guard (`frostGuardActiveOn` guard in the
+  `activeGuards` map).
+
+## Outcome
+
+All frost/winterisation/burst helpers are live, dated, gated and recoverable.
+Source-verified; runtime not re-probed.

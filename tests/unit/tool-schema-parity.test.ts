@@ -182,7 +182,11 @@ describe('tool schema parity', () => {
       manage_greenhouse: ['targetHumidityPct'],
       sign_specialty_contract: ['quantity'],
       price_hta: ['signalRef'],
-      configure_root_store: ['holdingTempC', 'temperatureC', 'relativeHumidityPct'],
+      configure_root_store: [
+        'holdingTempC',
+        'temperatureC',
+        'relativeHumidityPct',
+      ],
       hire_worker: [
         'seasonPhase',
         'shiftHours',
@@ -199,7 +203,7 @@ describe('tool schema parity', () => {
       ],
       roll_forward_contract: ['deliveryDay'],
       arm_disaster_campaign: ['eventId'],
-      set_field_microclimate: ['locationM', 'latitudeDeg'],
+      set_field_microclimate: ['locationM'],
       pause_work_order: ['work_order_id', 'reason'],
     };
     for (const [name, keys] of Object.entries(named)) {

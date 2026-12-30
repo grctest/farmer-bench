@@ -1,51 +1,49 @@
-# Stage 12: Profit, invariants and repeatability
+# Stage 12 — Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable** - no fixed-seed 365-day run was executed (the operator forbids tests and probes). The source-derived economic arithmetic is **negative** within the horizon.
-
-Reasoning basis: fixed seed `entity-irrigation-1`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. No runtime probe; runtime behaviour is **not re-probed**.
+**Stage result: Economic viability not established; technical persistence source-verified.** No fixed-seed 365/730-day dispatcher run was executed, so this document contains source arithmetic, not a runtime profitability result. The source arithmetic shows the controller is dominated by the existing `servicePivot` repair for its only direct production effect, and its dominant rule path works without it.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | All tools in the loop are registered (`buy_automation`, `set_automation`, `service_automation`, `sell_automation`, `get_automation_status`, `get_power_status`, `manage_water_ops`, `inspect_pivot`, `activate_work_order`, `buy_water_right`, `buy_machine`, `configure_machine`). |
-| Reachable | PARTIAL | The pivot marker and exact asset binding have provider-schema friction (IC-M1, IC-M2, IC-M3, IC-M4). |
-| Executed | PARTIAL | Tuning and the work-order proposal run at Night; the order needs activation and a pivot machine to deliver water. |
-| Effective | PARTIAL | Water reaches soil, but permit/energy settlement is skipped on zoned fields (IC-H1). |
-| Observable and recoverable | PASS | Status, observation, alerts and power readouts (Stage 9). |
-| Settled and durable | PASS | NAV bucket, maintenance, labour upkeep and resale post once per event; state persists across the year boundary. |
-| Repeatable and economical | FAIL (arithmetic) | Payback exceeds the horizon; see below. |
+| Check | Evidence class | Source | Result |
+|---|---|---|---|
+| Capital 1,200,000¢ posted once on purchase | source-verified | `automation-assets.ts:219-239` | Pass |
+| Annual maintenance 90,000¢ posted once per year stamp | source-verified | `automation-assets.ts:471-547` | Pass |
+| Residual labour upkeep 0.25 h/day × 1,800¢/h = 450¢/day = 164,250¢/yr | source-verified | `automation.ts:269-322`; `direct-channels.ts:7`; profile `automation-profiles.ts:106-118` | Pass |
+| Total direct cash upkeep = 254,250¢/yr (plus 1,200,000¢ capital) | source-verified arithmetic | 90,000 + 164,250 | — |
+| 0.5 h/day saved is a capacity effect only (not a cash credit) | source-verified | `scheduler/capacity.ts:551` uses `netHoursSavedPerDay`; no ledger credit caller | Pass |
+| Tuning benefit: +2 uniformity/night, capped 100 | source-verified | `automation-effects.ts:603,606-654` | Pass |
+| Tuning's only production consumption: `pivotUniformityFactor` = 1 at ≥85, floor 0.5 | source-verified | `water-rights.ts:987-1005,1866-1885` | Pass |
+| `servicePivot` sets an unmetered pivot to 95% for 6,000¢ and adds +8 per 6,000¢ service | source-verified | `water-operations.ts:675-745` | **It matches the controller's tuning benefit one-for-one — IC-14** |
+| Rule scheduling works without the controller | source-verified | `automation.ts:565-759` | Pass — controller not required for water order |
+| Water order needs a separately owned 12,000,000¢ pivot machine | source-verified | `automation.ts:127-151`; `catalog/data/equipment.json:528-540` | **Reachability — IC-10** |
+| 2 kW grid draw has no recurring energy cost | source-verified | no ledger caller in `power-system.ts` | **IC-11** |
+| Rule binding, condition and maintenance state survive a year boundary | source-verified | fields persist; no reset; `lastMaintenanceYearIndex` stamps the new year | Pass (source-verified; unprobed) |
+| `assertStateInvariants` validates assets and rules | source-verified | `invariants.ts:256`; `invariants-extra.ts:393-424,3212-3255`; `invariants-advanced-systems.ts:161-196` | Pass |
+| A second season repeats the loop | source-verified | same `automation.rules` and `automationAssets.assets` persist; no clear path | Pass (source-verified; unprobed) |
 
-## Reconciliation (source-derived arithmetic)
+## Source arithmetic (fixed seed `farmbench`, `realism_v1`, `home_place_40`, 730-day horizon)
 
-Assumes the controller is bought on day 1, kept all year, and one tracked pivot:
+| Line | Cents (year 1) | Cents (year 2) |
+|---|---:|---:|
+| Capital (`buy_automation` day 1) | 1,200,000 | 0 |
+| Annual maintenance (`chargeAutomationAnnualMaintenance`) | 90,000 | 90,000 |
+| Residual human hours (`0.25 h/d × 1,800¢/h × 365`) | 164,250 | 164,250 |
+| Grid electricity for 2 kW | 0 (not modelled) | 0 |
+| Generator fuel (only on carried outage nights) | not fixed by seed | not fixed by seed |
+| **Total direct cash out** | **1,454,250** | **254,250** |
 
-| Line | Cents | Basis |
-|---|---|---|
-| Capital (one-time) | -1,200,000 | `AUTOMATION_ASSET_PROFILES.irrigation_controller.capitalCents` |
-| Annual maintenance | -90,000 | `chargeAutomationAnnualMaintenance`, day 1 |
-| Residual labour charge | -164,250 | 0.25 h/night x 1,800 c/h x 365 (`DIRECT_LABOUR_CENTS_PER_HOUR`) |
-| **Year-1 cash cost** | **-1,454,250** | |
-
-| Offset | Cents | Basis |
-|---|---|---|
-| Schedulable capacity credit | +164,250 at most | `netHoursSavedPerDay` 0.25 -> `overheadReserveHoursForState`; 0.25 x 365 x 1,800, only if the freed hours are used |
-| Pivot uniformity repair | bounded | `pivotUniformityFactor` is 1 at >= 85, so the +2/night tuning has zero water value once the pivot reaches 85 |
-
-Uniformity is bounded, not perpetual: at 60% uniformity the factor is `0.55 + 60/200 = 0.85`; 13 nights of +2 reaches 85 and factor 1. The whole gain (0.15 factor) is worth about 0.9 mm extra effective water per 6 mm pass on 40 acres (145,687 L). Even generously pricing corn at 0.4 bu/ac per mm and 500 c/bu, ten passes are worth about 72,000c - less than one year's maintenance.
-
-Best-case annual net with both offsets fully realized: `164,250 + 72,000 - 164,250 - 90,000 = -18,000c` (and `-90,000c` once the pivot is at 85). Payback on 1,200,000c is therefore longer than 16 years in the most generous case, and never in the ordinary case - far beyond the 365-day scored horizon.
-
-The direct alternatives are far cheaper: `manage_water_ops` pivot service costs 6,000c for +8 uniformity (or fills an unmetered pivot to 95), and `inspect_pivot` service clears clogs to 95. The controller's marginal uniformity value over those paths is small.
-
-Dependent capital not included above: an `irrigation_pivot` machine is 12,000,000c (lead time 28 days) and a water right is separately priced. The controller cannot deliver field water without them (`irrigationPivotFor` requires `equipmentId === 'irrigation_pivot'`).
-
-## Invariants and repeatability
-
-- `assertStateInvariants` validates the asset list (cap, known kind, condition 0..100) through `assertLeverageState`, and the optional power-availability parity when `powerAvailabilityBucketEnabled` is set.
-- A second season keeps `conditionPct`, the rule list and `installedYearIndex`; `lastMaintenanceYearIndex` makes the annual charge bill once per year.
-- No golden or reference artifact was regenerated or run.
+- The `0.5 h/day` saved (182.5 h/yr) is not posted as cash. At the same 1,800¢/h rate it would be worth 328,500¢/yr, but the code only removes the *net* 0.25 h/day from scheduler overhead reserve; the cash side still charges the 0.25 h/day residual (IC-09).
+- The controller’s production effect is `+2` uniformity per Night. `pivotUniformityFactor` is 1 above 85 and scales linearly below (`0.55 + pct/200`). A maintained pivot (`servicePivot` sets it to 95 for 6,000¢) already has factor 1, so the controller adds no delivered water. From a clogged pivot (say 60%), four 6,000¢ services (24,000¢ total) reach 92 and factor 1; the controller would take ~13 Nights and 1.2M + upkeep to reach 85. The controller is economically dominated (IC-14).
+- Even the water-scheduling rule does not require the controller (IC-04), so the $12,000 asset is not the thing that delivers field water.
+- **Conclusion:** the technical plant is wired, but no source-derived economic case makes the 1.2M controller rational in the modelled farm; a fixed-seed full-season probe is still required before any economic verdict.
 
 ## Findings
 
-No new code finding. Economic result: **not viable within the horizon** on source arithmetic; no seed establishes entity profitability. Technical support remains **partially functional** (IC-H1, IC-H2 and the schema gaps).
+- **IC-14 (High, economic):** the controller’s only direct production effect (pivot-uniformity tuning) is dominated by `servicePivot` (6,000¢, +8 points or 95% baseline), while the water-scheduling rule runs without the controller. The 1.2M capital + 254,250¢/yr upkeep does not buy a capability the farm cannot get for ≤24,000¢ or already has.
+- **IC-09 (Medium):** 0.5 h/day saved is not cash-credited; only 0.25 h/day capacity; residual labour and maintenance are charged.
+- **IC-10 / IC-11 (Medium/Low):** the separate 12M pivot and unbilled 2 kW grid draw further weaken the business case.
+
+## Regression scenarios
+
+- **Positive:** a source-arithmetic unit test asserts `annualMaintenanceCents + labourHoursStillRequiredPerDay * 1800 * 365 === 254250` for the irrigation profile and asserts that no ledger entry for `hoursSavedPerDay` exists.
+- **Negative:** a counterfactual test starts a 60% pivot with (a) the controller and (b) a 6,000¢ `servicePivot`; the service path reaches factor 1 for less cash and fewer days, documenting the dominance.

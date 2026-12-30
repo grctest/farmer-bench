@@ -1,107 +1,107 @@
-# Stage 4 — Pending inputs and cash flow
-
-**Question:** are pending inputs and cash-flow facts surfaced where the agent
-can react to them?
-
-**Verdict:** both are surfaced, but neither names a tool, and pending inputs
-carry no id an agent could act on (OBS-03, OBS-04).
+# 04 — Pending inputs and cash flow
 
 ## Contract
 
-- `lat.md/tools.md#Observations`: the observation includes "a 14-day
-  payable/cash-runway view" and "`pendingInputs` lists paid-but-undelivered
-  input orders with their due day so agents do not plant before seed arrives".
-- `lat.md/finance.md#Obligations, tax, and bankruptcy`: `get_upcoming_obligations`
-  aggregates payables and "the same items feed `Observation.cashFlow` every
-  round so the payable wall is visible without an explicit tool call".
+`lat.md/tools.md#Observations` promises `pendingInputs` lists
+paid-but-undelivered input orders with their due day so agents do not plant
+before seed arrives, and a 14-day payable/cash-runway view. `lat.md/finance.md`
+notes `Observation.cashFlow` is visible without an explicit tool call and is
+computed from the same `upcomingObligationItems` as `get_upcoming_obligations`.
 
-## Pending inputs
+## What works
 
-### Live chain
+- `order_input` on seed 1 returns a real scheduled delivery and the next
+  observation publishes it:
+  `probes/probe-02-inputs-readiness-cash.seed1.out` shows
+  `pendingInputs: [{ productId: 'layer-ration', quantity: 9, dueDay: 2,
+  dueYearIndex: 0 }]` after a partial fill (requested 10, fulfilled 9), matching
+  `state.scheduled` (`kind: 'input_delivery'`, `amountCents: 342`).
+- The delivery clears at the morning tick of the due day:
+  `probes/probe-05-phase-loop.seed1.out` shows `pendingInputs: 1` through day 1
+  morning/afternoon/evening, then `0` at day 2 morning (tick 4), cash decreases
+  and the ledger posts.
+- The cash-flow slice exists and matches the obligations model:
+  `{ horizonDays: 14, payableCents: 54000, overdueCents: 0,
+  lineHeadroomCents: 5000000, runwayDays: null, critical: false }`
+  (`probes/probe-01-start-surface.seed1.out`, `probe-02`).
+  The `cash_flow:payable_wall` alert is emitted only when `critical` is true
+  and names `project_cash_flow` (`src/farmbench/engine/observe-views.ts:7904`).
 
-`src/farmbench/engine/input-market.ts` (`placeInputOrder`) writes a
-`ScheduledItemState` with `kind: 'input_delivery'`, `id`, `productId`,
-`quantity`, `dueDay`, `dueYearIndex`, `inventoryLotId`, supplier and seed-lot
-fields → `src/farmbench/engine/observe-views.ts` `pendingInputs` filters
-`kind === 'input_delivery'` with a product and positive quantity and maps
-**only** `productId`, `quantity`, `dueDay`, `dueYearIndex` → `Observation.pendingInputs`
-→ `get_observation`/`cachedObservation`.
+## What is broken or missing for an AI agent
 
-### What works
+### F-03 (High) — `v6.logistics.pendingInputs` is always 0 for input orders
 
-- The slice is live and correctly filtered; it appears as soon as an order is
-  placed and is sorted by due year/day/product.
-- The delivery itself settles in `src/farmbench/engine/input-market.ts`
-  (`advanceInputDeliveries` path), so the row disappears when stock arrives.
+`src/farmbench/engine/observe.ts:460-470` builds:
 
-### OBS-03 (High) — no id, no enabling tool
+```ts
+const logistics = {
+  ...
+  pendingInputs: state.scheduled.filter(
+    (item) => item.kind === 'input_order' || item.kind === 'fuel_delivery',
+  ).length,
+  enablingTool: 'schedule_delivery',
+};
+```
 
-`Observation.pendingInputs` has no `id`. The only tool that acts on a pending
-input order is `src/farmbench/tools/registry/inputs.ts#cancel_input_order`,
-which requires `orderId` and calls
-`src/farmbench/engine/input-market.ts#cancelInputOrder` (returns
-`UNKNOWN_ORDER` without a matching `input_delivery`).
+The engine never writes `kind: 'input_order'` — `placeInputOrder`
+(`src/farmbench/engine/input-market.ts:910`) writes `kind: 'input_delivery'`.
+Probe 02 confirms the contradiction: top-level `pendingInputs` has one row and
+`state.scheduled` has one `input_delivery`, while
+`v6.logistics.pendingInputs === 0`.
 
-No live read path publishes those ids:
+The same object's `enablingTool: 'schedule_delivery'` is the elevator grain
+haulage booking tool (`src/farmbench/tools/registry/logistics.ts:1371`), not an
+input-order tool. An agent following it for a pending input would call the
+wrong tool.
 
-- `src/farmbench/engine/input-market.ts#inputMarketObservation` publishes only
-  `inputOrdersInTransitCents`, `scheduledInputOrders` (a count) and seed
-  shortage alerts.
-- `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`
-  skips `input_delivery`: `PAYABLE_SCHEDULED_KINDS` is
-  `contractor_booking`, `lease_payment`, `coop_capital_call`, crop share.
-- Order ids are ``PO-${postings.length + 1}`` — an internal counter, not a
-  stable public address.
+### F-04 (Medium) — pending-input and cash-flow rows name no enabling tool
 
-**Agent impact:** the agent can see that seed is coming but cannot cancel,
-expedite or query the order; it must wait or guess an id.
+- `Observation.pendingInputs` (`src/farmbench/engine/observe.ts:4036`) has only
+  `productId`, `quantity`, `dueDay`, `dueYearIndex`. There is no
+  `enablingTool` or `action`; the appropriate reads/actions are
+  `get_input_market` (status), `order_input`, `cancel_input_order`
+  (`src/farmbench/tools/registry/inputs.ts`).
+- `Observation.cashFlow` (`src/farmbench/engine/observe.ts:4026`) has no
+  enabling tool; the agent must know `project_cash_flow` and
+  `get_upcoming_obligations` from the docs. Only the critical alert names
+  `project_cash_flow`.
+- Probe 06's `sliceToolHint` reports `pendingInputs: false`, `cashFlow: false`.
 
-**Fix:** add `id`, `status`, `inventoryLotId` and
-`enablingTool: 'cancel_input_order'` to the row (or add a paged
-`get_pending_inputs` read and name it). If cancellation is intentionally not
-agent-facing, state that in the slice instead of implying control.
+## How to fix
 
-## Cash flow
+- Fix the filter in `src/farmbench/engine/observe.ts#buildObservation` (the
+  `logistics` block near line 460):
+  ```ts
+  pendingInputs: state.scheduled.filter(
+    (item) => item.kind === 'input_delivery' || item.kind === 'fuel_delivery',
+  ).length,
+  enabledInputOrders: state.scheduled
+    .filter((item) => item.kind === 'input_delivery')
+    .map(...),
+  enablingTool: 'get_input_market',
+  ```
+  and prefer `order_input`/`cancel_input_order` for input rows while keeping
+  `schedule_delivery` only for grain haulage.
+- Add `enablingTool: string` (and, where useful, `cancelTool`/`orderTool`) to
+  each `pendingInputs` row (`Observation.pendingInputs`), populated with
+  `'cancel_input_order'` or `'get_input_market'`.
+- Add `enablingTool: 'project_cash_flow'` and
+  `obligationsTool: 'get_upcoming_obligations'` to `Observation.cashFlow` in
+  `src/farmbench/engine/observe-views.ts#buildObservationTail` (cashFlow
+  literal at line 7895).
+- Add a regression assertion in the existing observation tests that
+  `v6.logistics.pendingInputs` equals `pendingInputs.length` for an
+  `input_delivery`.
 
-### Live chain
+## Evidence
 
-`src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems(state, 14)`
-→ `src/farmbench/engine/observe-views.ts` computes cumulative payables and
-the first day cash is exceeded → `cashFlow = { horizonDays: 14, payableCents,
-overdueCents, runwayDays, critical }` plus a `cash_flow:payable_wall` alert
-when `critical` → `Observation.cashFlow` and `Observation.alerts` →
-`get_observation`/`cachedObservation`.
+| Claim | Evidence |
+|---|---|
+| `order_input` creates a pending delivery visible to the agent | `probes/probe-02-inputs-readiness-cash.seed1.out` (`pendingInputs`, `stateScheduled`) |
+| Delivery clears on the morning tick | `probes/probe-05-phase-loop.seed1.out` |
+| `v6.logistics.pendingInputs` is 0 while top-level has 1 | `probes/probe-02-inputs-readiness-cash.seed1.out` |
+| Phantom `input_order` kind | `src/farmbench/engine/observe.ts:467` vs `src/farmbench/engine/input-market.ts:910` |
+| Cash-flow slice lacks enabling tool | `src/farmbench/engine/observe.ts:4026-4034`; `probes/probe-06-enabling-tool-resolve.seed1.out` |
 
-### What works
+Evidence classes: `source-verified` + `runtime-probed`.
 
-- The totals come from the same item list as `get_upcoming_obligations`, so
-  the number reconciles with the tool.
-- `critical = totalCents > cashCents` and the alert fires exactly then,
-  naming `project_cash_flow`.
-- `runwayDays` is clamped at 0 when cash is already negative.
-
-### OBS-04 (Medium) — no enabling tool, no item identity
-
-The slice itself carries no `enablingTool` and no item rows. The remedy hint
-exists only on the critical alert, so below the threshold the agent has a
-number it cannot attribute (lease? premium? payroll? loan?) and no named next
-tool. The tool that would answer it (`get_upcoming_obligations`) is never
-named in the slice.
-
-### OBS-18 (Low) — `runwayDays: null` is overloaded
-
-The loop leaves `runwayDays` null when cash covers every item in the horizon;
-it also leaves it null if there are no items. An agent cannot tell "covered for
-14 days" from "nothing computed".
-
-**Fix (OBS-04 + OBS-18):** publish
-`enablingTool: 'get_upcoming_obligations'` and a bounded `topItems` list
-(id, kind, due day, amount, overdue), and add
-`runwayStatus: 'covered' | 'shortfall' | 'unknown'`.
-
-## Seeded-run note
-
-At the opening `state.scheduled` is empty (`src/farmbench/engine/scenario.ts`),
-so `pendingInputs` is `[]` on day 1; it fills after `order_input`. `cashFlow` is
-always present, with zero payables at the opening. No probe was run; the
-reachability argument is the tool → scheduled-item → observation chain above.

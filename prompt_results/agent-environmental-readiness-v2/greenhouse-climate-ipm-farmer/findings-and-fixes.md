@@ -1,281 +1,126 @@
-# Findings and fixes — greenhouse climate IPM
+# Findings and fixes
 
-Verdict **READY-WITH-GAPS**: the protected-cultivation seam is created, advanced and settled
-from state on every Night tick (including owner-only farms), but the tool surface cannot
-address a field or tune the climate, a climate-managed house pays two energy charges, and the
-degree-hour reset left its pressure scale uncalibrated.
+Re-derived on 2026-12-28 from the current tree for `prompts/environmental-prompts/57-greenhouse-climate-ipm-farmer.md`.
 
-This is a static audit of this checkout. **No runtime probe was run** in this re-audit (no
-tests, check chain or season simulation), per the operator constraints. Evidence labels:
-**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
-**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.
+Method: `source-verified` reads of `src/` and `lat.md/`, plus fixed-seed (1) dispatcher/engine probes stored under `probes/`. Findings are ordered by severity.
 
-## Remediation notes check
+## F1 — HIGH (blocker): Night tick rewinds the clock with a protected structure
 
-The prompt's post-remediation notes were verified against current `src/`:
+**Location:** `src/farmbench/engine/automation.ts:884-894` (`runNightAutomations`), calling `src/farmbench/engine/protected-cultivation.ts:400` (`advanceProtectedNight`).
 
-- **source-verified** the named symbols exist and are consumed: `MIN_SUPPRESSION`
-  (`src/farmbench/engine/beneficials.ts:63`, used at `:298` and `:378`),
-  `pestAdvisoryPressure` (`src/farmbench/engine/pests.ts:1027`, called from
-  `src/farmbench/tools/registry/field-work-advisory.ts:165`) and `solarGddModifier`
-  (`src/farmbench/engine/phenology.ts:1186`, used by `effectiveGddForDay` at `:1178`).
-- **source-verified** the shared Night caller is real: `advanceGreenhouseNight` runs from
-  `runNightDomainPasses` (`src/farmbench/engine/labor-system.ts:544`) for both labour and
-  owner-only farms (`:623-644`, `:1173-1181`).
-- **source-verified** weather-blended humidity and the settlement factor exist
-  (`src/farmbench/engine/greenhouse-climate.ts:228-248`, `:255-279`) and the factor reaches
-  crop quality (`src/farmbench/engine/agronomy.ts:1743-1750`).
-- **The note "none of the five findings was resolved" is stale.** F3 is resolved in the
-  working tree (`greenhouse-climate.ts:507-510`) and F1 has a partial remediation (unpaid
-  notice, no heat accrual) that still leaves humidity advancing for free. The note's
-  "energy fails open" caveat is therefore still correct for humidity, and the "no paired
-  lens" caveat is still correct.
+**Observed:** On a tick where `context.completedClock.phase === 'night'`, `runTick` advances the clock to the next morning, then `runNightAutomations` calls
+`next = advanceProtectedNight({ ...next, clock });`
+`advanceProtectedNight` builds its returned state from that input, so the state clock is overwritten with the completed (Night) clock. The branch only skips when an exact `Protected-structure energy` posting exists for that day/phase. A climate-enabled greenhouse posts `Greenhouse energy: <fieldId>` instead (`greenhouse-climate.ts:546`), so the guard never matches and the clock revert happens on every Night.
 
-## Disposition of the previous findings
+**Evidence:** `probes/probe-night-clock-stall.seed1.out`:
+- climate disabled: `day1 afternoon → evening → night → day2 morning`;
+- climate enabled: `day1 afternoon → evening → night → night → night → night`, with repeated 4,800¢ `Greenhouse energy: F-001` postings.
 
-| Id | Severity | Title | Disposition |
-|---|---|---|---|
-| F1 | Medium | Night climate energy fails open when cash is short | **Partially resolved** |
-| F2 | Medium | No paired climate/IPM lens | **Still present** |
-| F3 | Medium | Degree-hours never reset | **Resolved** |
-| F4 | Low | Sticky count is capped and untyped | **Still present** |
-| F5 | Low | Heat carry is heat-mode only | **Still present** |
+**Impact:** A farm with a climate-enabled greenhouse cannot leave the first Night. Every `end_phase` re-runs the Night pass, re-charges energy and drifts humidity again. A 365-day season is impossible; this blocks the entire lens. The same bug also forces an extra `end_phase` for non-climate protected structures.
 
-## Resolved since the previous audit
+**Fix (minimal):** Preserve the ticked clock across the call in `automation.ts`:
+```ts
+const tickedClock = next.clock;
+next = { ...advanceProtectedNight({ ...next, clock }), clock: tickedClock };
+```
+Or change `advanceProtectedNight(state, clock = state.clock)` to take a separate billing clock and never write it back. Also add a regression test that builds and enables a greenhouse, runs `endPhase` from evening, and asserts the clock reaches the next morning with exactly one `Greenhouse energy:` posting for the Night.
 
-- **F3 [Medium] Degree-hours never reset** — resolved. `advanceGreenhouseNight` now writes
-  `degreeHours: energy.paid ? Math.max(0, inside - 10) : climate.degreeHours`
-  (`src/farmbench/engine/greenhouse-climate.ts:507-510`), so the value is a per-night heat
-  integral instead of a season accumulator. **committed-artifact** the unit test
-  `degree-hour pressure tracks the latest night, not the season`
-  (`tests/unit/engine/greenhouse-climate.test.ts:106-131`) pins the intent. Caveat: the
-  pressure scale was not recalibrated for the new magnitude (M3 below).
+## F2 — HIGH: Unpaid Night climate energy fails open
 
-## Open findings (severity-ranked)
+**Location:** `src/farmbench/engine/greenhouse-climate.ts#chargeGreenhouseEnergyOrNotice` (`:346`) and `#advanceGreenhouseNight` (`:470-555`).
 
-Critical: none. 14 open findings below (2 High, 7 Medium, 5 Low).
+**Observed:** When cash is below the mode bill, the Night emits `GREENHOUSE_ENERGY_UNPAID` and returns `paid:false`; `chargeGreenhouseEnergy` skips the ledger. `advanceGreenhouseNight` still computes inside temperature/humidity with the requested mode, persists the mode, and only preserves the previous `degreeHours` (`energy.paid ? Math.max(0, inside - 10) : climate.degreeHours`). There is no forced fallback to `closed` or an unpaid balance.
 
-## High
+**Evidence:** `probes/probe-short-cash.seed1.out` — cash drained to 0 (consistent ledger), night emits `GREENHOUSE_ENERGY_UNPAID` ("4800 cents due, cash -85000"), posts 0 greenhouse energy, leaves `mode: heat`, `humidityPct: 71.524`.
 
-### H1 [High] `manage_greenhouse` provider schema drops the field id and climate knobs (new)
+**Impact:** An agent with temporary cash pressure gets free heat-mode operation and humidity drift with no forced cheaper mode, so the economic pressure the mode-scaled bill is meant to create can be evaded.
 
-- **Where:** `src/farmbench/tools/registry/greenhouse.ts:40-285` (no `inputSchema`),
-  `src/farmbench/tools/registry.ts:281-287`, `:392-413`, `:435-465`,
-  `src/farmbench/tools/input-schema-fallbacks.ts:1401-1420`,
-  `src/farmbench/providers/prompt.ts:185`.
-- **Why:** for a schema-less mutation, the provider properties are `COMMON_TOOL_ARG_KEYS`
-  filtered by `mutationToolArgKeys` against words in the tool description. The description
-  (`greenhouse.ts:48-49`) never says "field", "setpoint" or "humidity", so `field_id`,
-  `setpointC` and `targetHumidityPct` are absent from the provider schema even though the
-  handler reads all three (`greenhouse.ts:90-96`) and dispatch validation accepts them
-  (`setpointC`/`targetHumidityPct` are in the generated `all` key set behind
-  `VALIDATION_ARG_KEYS`, `registry.ts:638-653`). The text cheat-sheet lists only
-  `beneficialId` (`prompt.ts:185`). Every mutating action needs `fieldId`, and
-  `action=climate` always resets setpoint to 18 °C and target humidity to 70%
-  (`greenhouse.ts:95-96`).
-- **Fix:** give `manage_greenhouse` an explicit `inputSchema` with `fieldId`, `action`
-  (enum of enable/disable/climate/scout/beneficials/service/status), `mode` (enum),
-  optional `setpointC`, optional `targetHumidityPct`, `beneficialId` and `lotId`; or at
-  minimum add those words to the description. Make setpoint/target optional in the handler
-  so omission preserves the current values instead of resetting them.
-- **Evidence:** source-verified.
+**Fix:** In `advanceGreenhouseNight`, when `energy.paid === false`, downgrade the persisted mode to a safe fallback (e.g. `closed`) and compute the next night from that fallback; or record an unpaid balance that is deducted before further heating. Add a test that asserts the fallback mode and that the next bill cannot accrue while unpaid.
 
-### H2 [High] Protected-structure energy is charged on top of climate-mode energy (new)
+## F3 — MEDIUM: Night drift and disease/energy helpers use different weather sources
 
-- **Where:** `src/farmbench/engine/automation.ts:846-856` (calls
-  `advanceProtectedNight`), `src/farmbench/engine/protected-cultivation.ts:293-319` (sums
-  every structure's `energyCentsPerNight`), `src/farmbench/engine/greenhouse-climate.ts:490-499`
-  (mode energy) and `:517-534` (per-structure loop skipped when the aggregate memo exists).
-- **Why:** the scheduler runs before labor (`src/farmbench/engine/systems.ts:131-149`), and
-  on Night `runNightAutomations` (`src/farmbench/engine/scheduler/index.ts:2307-2314`) posts
-  one aggregate `Protected-structure energy` charge for *all* structures before
-  `advanceGreenhouseNight` runs. The greenhouse pass then charges
-  `CLIMATE_ENERGY_CENTS[mode] × greenhouseEnergyFactorForDay(...)` for the same field and
-  skips its own per-structure loop because the aggregate memo exists. A one-acre greenhouse
-  on vent pays 900 + 400×factor; on heat 900 + 2,400×factor. When cash cannot cover the
-  aggregate, the base charge is skipped and the climate charge runs on its own (with an
-  unpaid notice only if cash is also below the mode bill), so the same house can pay less
-  when cash-poor. `lat.md/crops.md#Greenhouse climate and IPM` and
-  `lat.md/crop-operations.md#Specialty post-harvest and protected cultivation` describe the
-  two charges separately and never say they stack.
-- **Fix:** one energy authority. Either move protected energy entirely into
-  `advanceGreenhouseNight`, or make `advanceProtectedNight` skip structures whose field has
-  `greenhouseClimate` (pass the `FarmState` through and filter at
-  `protected-cultivation.ts:296-300`). Publish the combined nightly cost. Replace the
-  cross-module memo check (`automation.ts` uses `includes`, `greenhouse-climate.ts` uses
-  `===`) with an explicit state flag or a per-structure once-key.
-- **Evidence:** source-verified.
+**Location:** `greenhouse-climate.ts:256` (`greenhouseDiseaseFactorForDay`), `:286` (`greenhouseSettlementDiseaseFactor`), `:309` (`greenhouseEnergyFactorForDay`) all call `dailyWeather(seed, day)`, while `advanceGreenhouseNight` (`:519-524`) uses `weatherForStateRead` (regime + event aware).
 
-## Medium
+**Observed:** On seed 1 year 0 (drought regime) the two differ on **365/365 days**; e.g. day 1 raw RH 82.7 vs live 80.9, raw tMax 9.6 vs live 11.6.
 
-### M1 [Medium] Night climate energy still fails open on humidity when cash is short (F1, partially resolved)
+**Impact:** The humidity drift uses drought weather while the disease factor and energy bill use neutral weather; the same field shows inconsistent humidity, disease and cost on the same Night.
 
-- **Where:** `src/farmbench/engine/greenhouse-climate.ts:327-366`
-  (`chargeGreenhouseEnergyOrNotice`), `:300-320` (`chargeGreenhouseEnergy`), `:503-512`
-  (humidity applied regardless of `energy.paid`), `:568-609` (`scoutGreenhouse` uses the
-  silent charge).
-- **Why:** the remediation adds a priced `GREENHOUSE_ENERGY_UNPAID` notice and suppresses the
-  degree-hour integral when the bill cannot be paid, but the target-humidity pull, the vent
-  exchange and the fault bump are still written, so a cashless farm keeps free humidity
-  control. The unpaid amount is not accrued to `accounts_payable`, and scouting still charges
-  through `chargeGreenhouseEnergy`, which silently returns the state unchanged when cash is
-  short (tool reports `costCents: 0`).
-- **Fix:** accrue the unpaid bill through `payOrAccrue`
-  (`src/farmbench/engine/ledger.ts:373`) instead of skipping it, or skip the whole climate
-  advance when it cannot be paid; route scouting through the same notice path.
-- **Evidence:** source-verified.
+**Fix:** Thread a resolved `DailyWeather` through the helpers, e.g. `greenhouseDiseaseFactorForDay(seed, day, climate, weather = dailyWeather(seed, day))`, and pass `weatherForStateRead({ seed, climate: state.climate, yearIndex, day })` from `advanceGreenhouseNight`, the `manage_greenhouse` status handler (`tools/registry/greenhouse.ts:239`), and `agronomy.ts:1780`. Add a test pinning regime-aware parity.
 
-### M2 [Medium] No paired climate/IPM counterfactual lens (F2, still present)
+## F4 — MEDIUM: Orientation does not expose the mode-scaled energy rate
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts:1613-1624`
-  (`COUNTERFACTUAL_LENSES`); no greenhouse entry exists (the only protected-related id is
-  `protected-bloom` at `:844`).
-- **Why:** the value of venting vs. heating and of a beneficial release is not measured by the
-  harness, so the lens's central trade-off has no counterfactual evidence.
-- **Fix:** add `greenhouse_vent`/`greenhouse_closed` and `greenhouse_release`/`no_release`
-  pairs with a NAV metric and regenerate the reference artifact.
-- **Evidence:** source-verified (registry); committed-artifact (reference artifact).
+**Location:** `src/farmbench/tools/registry/greenhouse.ts#manage_greenhouse status` payload; `src/farmbench/engine/observe-views.ts:5762`; `src/farmbench/tools/registry/crop-animal-expansion.ts#get_protected_structure_status` (`:240`).
 
-### M3 [Medium] Degree-hour pressure scale is stale after the per-night reset (new)
+**Observed:** `manage_greenhouse action=status` returns mode/humidity/fault/disease but no `CLIMATE_ENERGY_CENTS` or weather-scaled bill. `get_protected_structure_status` returns `profiles.greenhouse.energyCentsPerNight = 900`, which no longer applies once the climate seam is enabled (probe: heat bill was 4,800¢; probes/probe-orientation.seed1.out).
 
-- **Where:** `src/farmbench/engine/greenhouse-climate.ts:31`
-  (`DEGREE_HOUR_PRESSURE_SCALE = 600`), `:271-274` (settlement pressure), `:584-587`
-  (sticky-card pressure), `:507-510` (per-night integral).
-- **Why:** a per-night integral is at most about 30 degree-hours, so pressure is at most
-  0.05. Heat carry contributes at most 0.0125 (1.25% of the 0.25 cap) and sticky-card pressure
-  adds at most 0.05 over its 0.5 base. `lat.md/crops.md#Greenhouse climate and IPM` still
-  says "accumulated warm degree-hours", so the doc and code now disagree. This is collateral
-  from the F3 fix, not a reversal of it.
-- **Fix:** recalibrate the scale to the per-night maximum (about 30) or keep a bounded
-  multi-night accumulator with a documented decay; update the lat.md sentence.
-- **Evidence:** source-verified; committed-artifact (lat.md).
+**Impact:** The agent cannot forecast the nightly cost, so it cannot make the vent/heat/closed choice economically.
 
-### M4 [Medium] Greenhouse weather is regime-blind and ignores field weather (new)
+**Fix:** Export a `greenhouseEnergyRateForDay(seed, day, climate, weather)` helper and include `energyRateCentsPerNight` / `expectedNightEnergyCents` in the status and observation payloads. Annotate the structure profile as the flat rate that is bypassed when a climate seam is active.
 
-- **Where:** `src/farmbench/engine/greenhouse-climate.ts:468`, `:477` (raw
-  `dailyWeather(seed, clock.day)`), `src/farmbench/engine/weather.ts:419-508` (regime is an
-  optional argument), `:895-951` (`fieldWeather`), `:991-1017` (`weatherForField`), `:2125-2163`
-  (`weatherForStateRead`).
-- **Why:** the persisted climate regime and event uplift are not applied, and field
-  microclimate is never consumed. The same Night labor pass resolves injury weather through
-  `weatherForStateRead` with `state.climate` (`labor-system.ts:816-823`), so the greenhouse is
-  the odd path out. A wet/drought/heat year or a heat dome leaves the house integrating the
-  neutral baseline.
-- **Fix:** resolve the day through `weatherForStateRead` (`seed`, `state.climate`,
-  `yearIndex`, `day`, events/tick) and optionally `fieldWeather` for the field profile; pass
-  the resolved weather into `greenhouseDiseaseFactorForDay`,
-  `greenhouseSettlementDiseaseFactor` and `greenhouseEnergyFactorForDay` instead of each
-  calling `dailyWeather`.
-- **Evidence:** source-verified.
+## F5 — MEDIUM: Sticky-card alert threshold is at the extreme tail of the count distribution
 
-### M5 [Medium] Sticky-card scouting is a heat proxy and releases are identity-free (new)
+**Location:** `greenhouse-climate.ts#scoutGreenhouse` (`:641-665`), `STICKY_PEST_ALERT_THRESHOLD` (`:39`), `DEGREE_HOUR_PRESSURE_SCALE` (`:37`).
 
-- **Where:** `src/farmbench/engine/greenhouse-climate.ts:568-609` (scout),
-  `:612-642` (release), `:214` (generic 0.15 per release),
-  `src/farmbench/engine/state/field-state.ts:65-68` (records carry only ordinals),
-  `src/farmbench/engine/beneficials.ts:73-84` (field records winter-kill).
-- **Why:** `count = floor(noise × 40 × (0.5 + min(1, degreeHours/600)))` has no pest state
-  input; a cold night collapses the count into its noise band even in an infestation, and a
-  release never lowers it. The
-  under-cover record cannot be attributed to an organism or guild, so the IPM release only
-  generically damps humidity disease. The same purchase also keeps two clocks: the field
-  record dies at the year boundary while the under-cover record persists across it. After
-  the per-night reset (F3) the 20-count alert needs noise ≥ 0.91 and is impossible below
-  about 10 °C inside.
-- **Fix:** persist `beneficialId`/target guild on the under-cover record and scope
-  suppression to it; drive the count from real pest pressure (the field
-  `pestPressureComponents` path exists) or label it a heat proxy; align the two persistence
-  clocks; publish count/threshold rather than the raw count.
-- **Evidence:** source-verified.
+**Observed:** `count = floor(noise · 40 · (0.5 + min(1, degreeHours/600)))`. Since `degreeHours ≤ 30` (setpoint ≤ 40 → `inside − 10 ≤ 30`), pressure ≤ 0.05, so the max count is 21 and the mean is ~10. Count ≥ 20 occurs 0% at 0 dh, 3.29% at 10 dh, 7.95% at 30 dh (`probes/probe-sticky-distribution.seed1.out`).
 
-### M6 [Medium] Three disease-factor authorities; the settlement value is unpublished (new)
+**Impact:** The high-count alert rarely fires, and the advertised `MAX_STICKY_COUNT` 40 is unreachable. Scouting decisions are rarely driven by the alert.
 
-- **Where:** `src/farmbench/engine/observe-views.ts:3708-3711` (bare stored humidity),
-  `src/farmbench/tools/registry/greenhouse.ts:238-242` (weather-blended),
-  `src/farmbench/engine/greenhouse-climate.ts:255-279` (weather-blended + heat carry, used by
-  settlement at `src/farmbench/engine/agronomy.ts:1743-1750`).
-- **Why:** the agent sees one value in the field observation, another in the status tool, and
-  settlement prices a third. The stored humidity already integrates outside RH every Night
-  (`greenhouse-climate.ts:484-487`), and the read paths blend outside RH in again
-  (`:228-248`), so the exchange is applied twice in the status/settlement reads. The humidity
-  alert (`:723`) reads stored humidity only.
-- **Fix:** one published authority: expose `greenhouseSettlementDiseaseFactor` (or a clearly
-  labelled decomposition) everywhere, and let either the Night integration or the read-time
-  blend own the outside exchange, not both. Base the alert on the same effective humidity.
-- **Evidence:** source-verified.
+**Fix:** Normalize the pressure term to the achievable degree-hour range (`pressure01 = min(1, degreeHours / 30)`) and widen the noise span (e.g. `noise · MAX_STICKY_COUNT · (0.25 + 0.75·pressure01)`), or lower `STICKY_PEST_ALERT_THRESHOLD` to ~16 so the alert is a meaningful top-decile signal. Rework the `probe-sticky-distribution` expectations in a unit test.
 
-### M7 [Medium] No climate energy readout or fault-consequence disclosure (new)
+## F6 — LOW: Short-cash scouting still succeeds with a mislabelled notice
 
-- **Where:** `src/farmbench/tools/registry/greenhouse.ts:215-278` (status),
-  `src/farmbench/engine/observe-views.ts:3696-3718` (field block),
-  `src/farmbench/engine/greenhouse-climate.ts:21-25` (cost table), `:369-424` (residual).
-- **Why:** neither read publishes the per-mode cost, the weather factor, the effective cost
-  for tonight, or the consequence of letting a fault expire (a 1,500¢ residual debit, posted
-  only when cash covers it). The unpaid-energy notice points at `action=status`, which cannot
-  change the mode or show the cost. `get_protected_structure_status` publishes the structure
-  profile energy but not the climate-mode table
-  (`src/farmbench/tools/registry/crop-animal-expansion.ts:234-249`).
-- **Fix:** project `effectiveEnergyCents`, the mode cost table and the fault expiry
-  consequence into both status and the field block; point the unpaid notice at
-  `manage_greenhouse action=climate`.
-- **Evidence:** source-verified.
+**Location:** `greenhouse-climate.ts#scoutGreenhouse` (`:666-684`) calling `chargeGreenhouseEnergyOrNotice` (`:346`).
 
-## Low
+**Observed:** With insufficient cash, `chargeGreenhouseEnergyOrNotice` emits a `GREENHOUSE_ENERGY_UNPAID` notice that says "Greenhouse energy ... skipped" and returns `paid:false`; `scoutGreenhouse` still updates `stickyCount` and returns `ok:true` with `costCents:0`.
 
-### L1 [Low] Sticky count is capped and untyped (F4, still present)
+**Impact:** The notice is wrong for scouting and scouting becomes free under cash pressure.
 
-- **Where:** `src/farmbench/engine/greenhouse-climate.ts:29` (`MAX_STICKY_COUNT = 40`),
-  `:33` (`STICKY_PEST_ALERT_THRESHOLD = 20`), `:588-591`.
-- **Why:** the count is a scalar with no pest guild and the 40 cap means a severe infestation
-  reads the same as a moderate one. The new pest profile
-  (`two_spotted_spider_mite`, `src/farmbench/engine/pests.ts:368-381`) does not type the
-  sticky reading.
-- **Fix:** store the guild on the reading and publish pressure as count/threshold (see M5).
-- **Evidence:** source-verified.
+**Fix:** Either return `{ ok: false, code: 'INSUFFICIENT_FUNDS' }` without updating the count, or add a scouting-specific charge helper/notice code (`GREENHOUSE_SCOUT_UNPAID`) and make the free outcome explicit.
 
-### L2 [Low] Heat carry is heat-mode only (F5, still present)
+## F7 — LOW: One greenhouse release writes two records with different windows
 
-- **Where:** `src/farmbench/engine/greenhouse-climate.ts:269-270` (`heatingLoad` only when
-  `mode === 'heat'`), `:476` (closed mode is `outside + 3`).
-- **Why:** a hot closed or vented house accumulates degree-hours but adds no settlement
-  pressure, and closed mode has no solar gain.
-- **Fix:** include solar gain in the closed-mode inside temperature and apply the degree-hour
-  term whenever inside exceeds the crop base, independent of mode.
-- **Evidence:** source-verified.
+**Location:** `tools/registry/greenhouse.ts#manage_greenhouse beneficials` (`:176-203`); `greenhouse-climate.ts#releaseGreenhouseBeneficials` (`:687`); `protected-cultivation` unrelated; `beneficials.ts#releaseBeneficials`.
 
-### L3 [Low] Fault lifecycle reads are inconsistent (new)
+**Observed:** A successful `action=beneficials` calls both `releaseBeneficials` (field-level record with profile persistence 25–35 days) and `releaseGreenhouseBeneficials` (28-day climate record). Settlement reads `field.beneficials`; the greenhouse disease factor reads `beneficialReleaseRecords`.
 
-- **Where:** `src/farmbench/engine/greenhouse-climate.ts:446-465` (fault roll keyed by
-  `clock.day`, not absolute day), `src/farmbench/tools/registry/greenhouse.ts:234` (raw
-  `climate.fault` in status), `greenhouse-climate.ts:369-398` (residual notice claims wear
-  was booked even when cash is short), `:750-761` (scout-due and humidity alerts carry no
-  enabling tool).
-- **Why:** the same RNG coordinate repeats every year on the same day; status can show an
-  expired fault that `activeFault` no longer honours; the residual message overclaims when the
-  debit is skipped; the two alerts are non-actionable.
-- **Fix:** key the roll by the absolute ordinal, project `activeFault` in status, word the
-  residual notice conditionally, and attach enabling tools to the alerts.
-- **Evidence:** source-verified.
+**Impact:** After day 28 the field record may still suppress pests while the greenhouse record has expired (or vice versa for a 25-day profile). Duplicate/cap checks are split across the two stores.
 
-### L4 [Low] `disableGreenhouseClimate` can report OK without clearing the seam (new)
+**Fix:** Keep one store: extend `releaseBeneficials` with the greenhouse persistence (or record the release in `field.beneficials` only) and derive `activeGreenhouseBeneficialReleases` from it. At minimum, align `GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS` with the profile persistence and document the dual record.
 
-- **Where:** `src/farmbench/engine/greenhouse-climate.ts:141-158`,
-  `src/farmbench/engine/protected-cultivation.ts:173-202`.
-- **Why:** when the field carries `greenhouseClimate` but no matching record in
-  `extendedSystems.protectedStructures` (legacy or migrated state), the function passes an
-  empty structure id to `clearProtectedStructureSeams`, which returns the state unchanged,
-  yet the tool reports OK. The climate seam keeps drawing energy.
-- **Fix:** clear the field's `protectedStructure`/`greenhouseClimate` directly when no
-  structure record matches, or return `NOT_FOUND` instead of OK.
-- **Evidence:** source-verified.
+## F8 — LOW: Whole-field climate disease penalty ignores covered acreage
 
-### L5 [Low] Energy-factor calibration is coarse (new)
+**Location:** `src/farmbench/engine/agronomy.ts:1778-1786`; `greenhouse-climate.ts#greenhouseSettlementDiseaseFactor`.
 
-- **Where:** `src/farmbench/engine/greenhouse-climate.ts:282-297` (energy factor), `:268`,
-  `:291` (daily mean temperature), `:509` (fixed 10 °C degree-hour base).
-- **Why:** closed mode always costs 800¢ regardless of weather; heating demand uses
-  `(tMin + tMax)/2` rather than the night minimum, understating cold-night heating; and
-  degree-hours use a fixed 10 °C base instead of the stand's base temperature.
-- **Fix:** price closed mode from outside temperature (or a solar/heat term), use `tMinC`
-  for heating demand, and pass the crop base temperature into the degree-hour integral.
-- **Evidence:** source-verified.
+**Observed:** `protectedCoverShare` scales frost buffer and yield multiplier (`protected-cultivation.ts`), but the greenhouse disease multiplier is applied to `fieldPestQuality` for the entire field. On a 40-acre field with a 1-acre greenhouse, 40 acres receive the humidity/disease penalty.
+
+**Impact:** Inconsistent with the documented cover-share invariant and can punish the whole field for a small structure.
+
+**Fix:** Scale the greenhouse factor in `agronomy.ts` by `protectedCoverShare(field)`, e.g. `1 + (factor - 1) * protectedCoverShare(field)`. Do the same in the observation read if it publishes a factor.
+
+## Carry-over note
+
+The prompt’s “remaining high-priority caveat” (night climate energy fails open when cash is short) is still present and is recorded as F2 above. The previous baseline report in this folder found no source-reference issues and did not run a runtime probe; the fixes and findings above supersede it. No source, test, catalog, config or `lat.md` file was modified.
+
+
+## Implementation status (2026-12-30)
+
+Every finding above was fixed at its root cause and verified with the targeted tests below. No finding remains blocked or partially implemented.
+
+| Finding | Severity | Status | Files / symbols | Targeted test evidence |
+|---|---|---|---|---|
+| F1 — Night tick rewinds the clock | High (blocker) | Implemented and verified | `src/farmbench/engine/automation.ts#runNightAutomations` now restores `tickedClock` after `advanceProtectedNight` | `tests/unit/engine/greenhouse-climate.test.ts` → `F1 night pass keeps the advanced clock and bills once` (evening → day 2 morning, exactly one `Greenhouse energy: F-001` posting) |
+| F2 — Unpaid Night energy fails open | High | Implemented and verified | `src/farmbench/engine/greenhouse-climate.ts#advanceGreenhouseNight` falls back to `closed` and recomputes inside temperature/humidity/degree-hours from the fallback; `chargeGreenhouseEnergyOrNotice` note names the fallback | `greenhouse-climate.test.ts` → `F2 unpaid heat night falls back to closed mode`; existing `a short-cash night emits a priced notice and posts nothing` |
+| F3 — Weather-source mismatch | Medium | Implemented and verified | `greenhouseDiseaseFactorForDay`, `greenhouseSettlementDiseaseFactor`, `greenhouseEnergyFactorForDay`, `greenhouseEnergyRateForDay` accept a resolved `DailyWeather`; threaded from `advanceGreenhouseNight`, `manage_greenhouse status`, `agronomy.ts`, `transplants.ts`, `observe.ts`, `observe-views.ts` | `greenhouse-climate.test.ts` → `F3 weather override drives disease and energy helpers` |
+| F4 — No mode-scaled energy rate in orientation | Medium | Implemented and verified | `greenhouseEnergyRateForDay` exported; `manage_greenhouse status` + observation publish `energyRateCentsPerNight`; observation publishes `fault`; `get_protected_structure_status` publishes `climateSeamEnabled`, `energyRateSource`, `nightlyEnergyCents`, `energyRateNote` | `greenhouse-climate.test.ts` → `F4 status and observation publish the mode-scaled energy rate` |
+| F5 — Sticky-card threshold at distribution tail | Medium | Implemented and verified | `greenhouse-climate.ts#STICKY_DEGREE_HOUR_SCALE` (30) and `scoutGreenhouse` pressure term `0.25 + 0.75 * pressure` | `greenhouse-climate.test.ts` → `F5 sticky-card pressure spans the achievable degree-hour range` (0 dh ≤ 10, 30 dh ≥ 20) |
+| F6 — Short-cash scout succeeds mislabelled | Low | Implemented and verified | `greenhouse-climate.ts#GREENHOUSE_SCOUT_UNPAID_CODE`; `scoutGreenhouse` returns `INSUFFICIENT_FUNDS` with a scouting notice and leaves `stickyCount` unchanged | `greenhouse-climate.test.ts` → `F6 short-cash scouting fails closed with a scout notice` |
+| F7 — Two release records with different windows | Low | Implemented and verified | `releaseGreenhouseBeneficials` accepts `expiresOrdinal`; `manage_greenhouse action=beneficials` mirrors the field record's expiry; the climate cap pre-check was removed so `releaseBeneficials` is the single cap/duplicate authority | `greenhouse-climate.test.ts` → `F7 greenhouse release mirrors the field record expiry` |
+| F8 — Whole-field disease penalty ignores cover | Low | Implemented and verified | `agronomy.ts` settlement scales the greenhouse factor by `protectedCoverShare(field)`; observation/status disease factor scaled the same way | `greenhouse-climate.test.ts` → `F8 observation disease factor scales by protected cover share` |
+
+### Intentional behavior change
+
+- F1 also removes the extra `end_phase` previously needed to leave Night on a protected structure without a climate seam (the same clock rewind affected them). Golden reference hashes were not regenerated; any golden comparison will show this clock-step difference by design.
+
+### Docs updated
+
+- `lat.md/crops.md#Greenhouse climate and IPM` — unpaid fallback, weather parity, energy-rate readout, sticky degree-hour scale, scouting refusal, release expiry, cover-share disease scaling.

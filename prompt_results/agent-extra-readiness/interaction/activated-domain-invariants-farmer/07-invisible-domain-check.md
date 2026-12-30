@@ -1,58 +1,63 @@
-# Stage 7 — Invisible-domain check
+# 07 — Invisible-domain check
 
-**Question (prompt §3.7):** flag any active domain that is stored in state but
-has no validator, no opportunity or no Night effect.
+_Stage 7: flag any active domain that is stored in state but has no validator, no opportunity
+or no night effect._
 
-**Verdict:** WORKS-WITH-GAPS
-**Evidence:** source-verified; runtime-probed: none.
+## Method
 
-## What works
+For each domain that `activeDomains` can return (`farm`, `livestock`, `apiary`, `bees`,
+`machinery`, `storage`, `manure`, `aquaculture`) check three seams:
 
-- No real domain is *fully* invisible. Each appears in `Observation.domains`
-  (`observe.ts:4367` via `activeDomains`), each is validated by a hub delegate
-  (stage 3), and each has some Night mutation path (stage 5/6).
-- `src/farmbench/engine/active-domains.ts#enterpriseCapabilityReport`
-  (:123–152) unions active domains with known capability rows, so inactive rows
-  are representable; its live caller is the dashboard readiness view
-  (`src/_elysia/app/src/sessions/observation.ts:3216`).
+1. **validator** — a fail-fast check in `assertStateInvariants` (probe 02 corruption test);
+2. **opportunity** — an entry in `PROFIT_OPPORTUNITIES` that becomes visible in
+   `visibleProfitOpportunities` (probe 01);
+3. **night effect** — a Night-tick mutation source (probe 03 deltas + source).
 
-## What is broken or missing
+## Result
 
-Partial invisibility, by domain:
+| Domain | Validator | Opportunity | Night effect | Invisible? |
+|---|---|---|---|---|
+| farm | yes | yes (`crop`) | yes | no |
+| livestock | yes | yes | yes | no |
+| apiary | yes | yes (`bees`) | yes | no |
+| bees | yes | yes (`bees`) | yes | no |
+| machinery | yes | **not surfaced** (`bootstrap_machine` at 8) | yes | **partially** |
+| storage | yes | yes (`storage`, `sell_structure`) | yes | no |
+| **manure** | yes | **none** | yes | **yes — opportunity-invisible** |
+| aquaculture | yes | `pond` exists but does not surface post-activation | yes | **partially** |
 
-- **manure** — active on a filed MMP (active-domains.ts:25–30), validated and
-  Night-ticked, but **no profit opportunity**; a `get_profit_levers` call
-  (`tools/registry/profit-levers.ts#get_profit_levers` :28–78) returns nothing
-  that acts on the filed MMP or stored manure. Finding **F1**.
-- **apiary / bees** — active and validated, with `bees`/`pollination_contract`
-  levers, but **no standing automation rule or asset** inside
-  `runNightAutomations` (`AUTOMATION_RULE_KINDS` and `AUTOMATION_ASSET_PROFILES`
-  have no hive entry). Finding **F2**. `bees` additionally has no capability row
-  in `domainCapabilityMap` (active-domains.ts:49–107).
-- **aquaculture** — active and validated, `pond` lever exists but only gains
-  relevance once ponds exist (`profit-opportunities.ts:875–876`), and there is
-  no automation rule/asset. Findings **F2**, **F6**.
-- **machinery** — active and validated, but the only lever is `bootstrap_machine`
-  (buy another machine), not an operation on the existing fleet
-  (`profit-opportunities.ts:244–249, 868–870`). Finding **F6**.
-- **farm / bees capability rows** — `domainCapabilityMap` has no row for them,
-  and `enterpriseCapabilityReport` fills the gap with
-  `present: capability === undefined ? isActive : ...` (active-domains.ts:139–142),
-  i.e. reports "present" from activation alone, the opposite of the module's
-  stated purpose of distinguishing absent from misconfigured state. Finding
-  **F5**. Note: the prior report claimed aquaculture also lacked a row; the
-  current source *does* have one (active-domains.ts:87–96) — see **Resolved
-  since prior audit** in `findings-and-fixes.md`.
-- **Night-effect status** — the agent cannot see whether a Night effect ran:
-  `lastAutomationNight` is written (`automation.ts:862–874`) but absent from
-  `get_automation_status` and from `Observation`; only the dashboard helper
-  `observe-views.ts#projectAutomationView` (:2711–2767) exposes it. Finding
-  **F3**.
+## Concrete flags
 
-## Fix pointers
+- **`manure` is stored, validated and Night-active but has no opportunity lever.** No
+  `PROFIT_OPPORTUNITIES` row, no `case 'manure'` in `opportunityAvailable` or
+  `opportunityRelevance`. An agent that files an MMP and registers a facility gets no lever
+  pointing at `manage_manure`. This is the clearest "stored but invisible" seam on the live
+  path. (Finding F1.)
+- **`aquaculture`'s lever exists but is hidden by the observation slice.** `pond` is present in
+  `visibleProfitOpportunities` (relevance 25) yet cut from the 8-slot observation slice; it is
+  reachable only via `get_profit_levers`. (Finding F2.)
+- **`machinery`'s lever never surfaces.** Only `bootstrap_machine` at relevance 8, always
+  outside the top-8 slice. The agent still sees machinery in the fleet views and tools, but
+  no opportunity entry ever advertises "buy a machine". (Finding F4.)
+- **No domain is validator-invisible** (all 8 fail fast in probe 02).
+- **No domain is night-invisible** (all 8 have a live Night pass; probe 03 observed state
+  deltas for livestock, apiary and manure on one Night tick, while farm's `irrigation_timer`
+  rule executed; machinery, storage and aquaculture need an input — used machine, stored lot,
+  stocked pond — before their Night pass mutates anything).
 
-- Populate every active domain's three cells (validator / opportunity / Night
-  effect) or publish an explicit, machine-readable exemption per empty cell.
-- Add `farm` and `bees` capability rows with concrete evidence and stop
-  reporting "present" from activation alone (F5).
-- Surface per-domain Night status on the agent surface (F3).
+## Detecting this from the live status view
+
+- `get_observation.domains` tells the agent which domains are active, but nothing in
+  `get_observation` or `get_automation_status` reports which of the three seams (validator,
+  opportunity, night) exist per domain. `domainCoverageView`
+  (`src/_elysia/app/src/sessions/observation.ts:5152`) computes exactly this join but is
+  dashboard-only. So the invisible-domain condition cannot be detected by the agent at all.
+  (Finding F3.)
+
+## Recommended fixes
+
+1. Add the missing manure lever (F1) — see
+   [04-opportunity-coverage.md](04-opportunity-coverage.md#how-to-fix).
+2. Raise aquaculture and machinery lever relevance or reserve a per-active-domain observation
+   slot (F2, F4).
+3. Publish a compact per-domain coverage block on the observation (F3).

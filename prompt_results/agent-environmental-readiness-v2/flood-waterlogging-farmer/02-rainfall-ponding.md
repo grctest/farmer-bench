@@ -1,54 +1,44 @@
-# Stage 2 - Rainfall ponding
+# 2. Rainfall ponding
 
-Does prolonged rain actually pond fields and block work orders? **Ponding is
-computed and can block, but the rain path is weaker than the flood-event path,
-and ponding is not carried forward.**
+**Question:** does prolonged rain actually pond fields and block work orders?
 
-## What works (source-verified)
+## Design intent
 
-- `src/farmbench/engine/soil.ts#updateSoilWithFlux` caps infiltration at
-  `infiltrationCapacityMm(texture, organic matter) * hours`, derives runoff from
-  the excess, computes `pondedMm` through `pondingMmFromRunoff` net of drainage,
-  and folds ponded water into `preDrainWaterFilledPoreSpace`. Prolonged rain
-  really raises soil water and, in heavy events, ponds.
-- Agronomy blocks work while a flood event is active: `floodActive` from
-  `isEventActive(state.events, 'flood', ticks)` gates `trafficable`
-  (`src/farmbench/engine/agronomy.ts` lines ~1447-1472), and the scheduler
-  pauses or refuses orders on non-trafficable fields
-  (`src/farmbench/engine/scheduler/index.ts` lines ~964-1001, ~1249, ~1811,
-  ~1889). `trafficOverride` is a deliberate, priced bypass of the wetness
-  block (mud wear/fuel, `machinery.ts` lines ~155-222), not a free pass.
-- Waterlogging stress is priced in yield through
-  `drainedWaterloggingFactor` / `WATERLOGGING_ONSET_WFPS` /
-  `WATERLOGGING_FULL_WFPS` (`agronomy.ts` lines ~1814-1828).
+`lat.md/weather.md` (`#Work windows`) says field trafficability combines frozen ground and a ~95% field-capacity wet threshold, and `lat.md/environmental-systems.md` says a flood incident is an optional farm-level record that blocks field work. `lat.md/land-water.md` (`#Drainage`) describes ponding depth feeding trafficability and the pond observation. Work orders are supposed to pause or refuse when a field is not trafficable.
 
-## Gaps for an agent
+## What the code does
 
-- **The flood that blocks everything is not caused by rain.** Floods roll from
-  the seeded event draw with no precipitation or ponding condition
-  (`events.ts` lines ~790-814), can fire on dry ground, and their magnitude
-  band is display-only (finding N2). Conversely, heavy rain alone does not
-  trigger a flood.
-- **Wet-driven blocking is documented as rare.** `lat.md/weather.md` line 80
-  states that in the shipped seed profiles non-trafficable days are
-  freeze-driven because the wet threshold is rarely reached. If true, rain
-  ponding mostly affects yield/denitrification rather than blocking work;
-  the flood event flag is the dominant block.
-- **Ponded water does not carry over.** No production caller passes
-  `pondedWaterMm` back into `updateSoilWithFlux`, so each tick starts from a
-  dry surface even though the previous tick left ponding (finding N7).
-- **Trafficability ignores pond depth.** A field with standing water can stay
-  workable while the kill gate counts the same water as a drowning risk
-  (finding L1).
-- **Instant drown kill.** `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates`
-  kills a young stand on the first tick with WFPS >= 0.75, pond depth >= 10 mm,
-  or any active flood (`DROWN_WFPS`/`DROWN_POND_MM`, lines ~208-219). There is
-  no exposure duration or graded loss, and `DROWN_WFPS` equals the
-  trafficability ceiling (finding M3).
+- `settleFieldWeatherAndSoil` (`src/farmbench/engine/agronomy-field-weather.ts`) derives local weather, updates soil water with `updateSoilWithFlux`, computes `pondDepthMm` and, when a drainage record exists, persists `drainage.pondDepthMm`.
+- `agronomy.ts:1479-1505` sets the field-level `trafficable = !floodActive && (isTrafficable(soil) || tileReopensField(...))`, with an optional `trafficOverride`.
+- `soilTrafficabilityReason` (`src/farmbench/engine/soil.ts:466`) returns `frozen`, `saturated` or `trafficable` from soil temperature, plant-available-water fraction (`TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85`) and WFPS (`TRAFFICABILITY_MAX_WFPS = 0.75`).
+- The scheduler pauses work orders on `!field.trafficable` (`src/farmbench/engine/scheduler/index.ts:986,1264,1834,1912`) and `machinery-system.ts:1166` refuses to resume repairs on an untrafficable field.
+- `workWindowBlock` (`src/farmbench/tools/work-window-gates.ts`) and `assessWorkWindow` (`src/farmbench/engine/work-windows.ts`) report `TRAFFICABILITY` for closed spray/harvest/outdoor windows.
 
-## Verdict
+## Runtime probe (seed 1)
 
-**Exposed, reachable and functional**, with calibration gaps: ponding reaches
-WFPS and the kill gate in the same tick, but it is not a persisted hydrograph,
-the wet block is documented as rare, and the flood event that dominates
-blocking is weather-independent.
+- Setting soil water to 0.95 of the available range produced `soilTrafficabilityReason = "saturated"`; at 0.80 it was still `"trafficable"`. So the wet gate is reachable from rain-driven water accumulation.
+- After saturating an installed-tile field and ticking one phase, the persisted `drainage.pondDepthMm` was `0.00047` mm (WFPS 1.0); the field remained trafficable.
+- Arming a flood event on day 2 made `field.trafficable` false; `manage_work_windows` returned harvest and outdoor `status: "closed"`, `reason: "trafficability"`, `enablingTool: "install_tile"`.
+- Under an active flood, a young corn stand (`stage: emergence`) was driven to `stage: failed, deathCause: drown` on the first tick with the event active (`evaluateCropKillGates`, `src/farmbench/engine/crop-kill-gates.ts:219-225`).
+- `get_field_status` reported `trafficable: false` while `trafficabilityReason: "trafficable"` during the flood (see stage 1).
+
+## What works
+
+- Prolonged rainfall raises soil water and crosses the available-water threshold, returning `saturated` and pausing work orders.
+- An active flood event blocks all field work at the field level and closes the work-window read.
+- Young stands drown while a flood event is active, and the death cause is recorded.
+
+## What is broken or missing
+
+- **Persisted pond depth does not gate trafficability.** `isTrafficable(soil)` and `soilTrafficabilityReason(soil)` take only the soil and never read `drainage.pondDepthMm`. A field with computed ponding (1.2 mm in the pure-function probe) can still be `trafficable` if soil moisture is below the 0.85 threshold.
+- **The pond-depth drown gate is effectively unreachable.** `DROWN_POND_MM` is 10 mm (`src/farmbench/engine/crop-kill-gates.ts:25`), but `pondDepthMmForField` (`src/farmbench/engine/tile-drainage.ts:357`) scales runoff by `wetSpotPondingDays` (which itself contains `wetSpotFraction`) and a `0.5` factor. With the shipped `wetSpotFraction` of 0.12 (derived at `install_tile`) and the `MAX_DAILY_PRECIP_MM = 150` cap, the peak quarter-day pond depth is only ~2 mm. Drowning therefore happens through WFPS or `floodActive`, never through the pond-depth channel. The `pondDepthMm` calculation is effectively an observation-only number.
+- **`trafficabilityReason` misreports flood blocks** (same root as stage 1: `soilTrafficabilityReason(field.soil)` is used even when the block is the active flood event).
+- **No ponding-specific alert.** `workWindowAlerts` and the field alerts surface the trafficability code but do not name the pond depth or the flood event; the agent must read `get_drainage_risk` / observation to understand why.
+
+## Fixes
+
+1. Thread persisted pond depth into the trafficability gate: add an optional `pondDepthMm` to a field-level gate (or `trafficabilityReason(soil, { pondDepthMm })`) and block when ponding exceeds a published threshold (e.g. reuse a scaled `DROWN_POND_MM` or a new trafficability pond threshold).
+2. Either rescale `pondDepthMmForField` (remove the double `wetSpotFraction`/`0.5` reduction, or compare against a realistic mm band) or lower `DROWN_POND_MM` to the pond depths the formula can actually produce, and pin the range with a unit test.
+3. Add a `flood` branch to the field trafficability reason so the observation read does not contradict itself.
+4. Add a ponding/flood alert naming `get_drainage_risk` and the active event when `pondDepthMm > 0` or a flood is active.
+

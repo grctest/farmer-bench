@@ -1,58 +1,104 @@
-# Verification - `corn_early`
+# Verification — `corn_early`
 
-## Assignment
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. **No runtime probe was executed**; no test, lint, typecheck, full check chain, or live model provider was run.
 
-- Prompt: `prompts/plan-prompt/crops-02-corn-early.md`
-- Instructions: `/tmp/opencode/plan-prompt-instructions.md`
-- Working tree: `/workspace/farmer-bench` (TypeScript/Bun), read-only audit
-- Output directory: `prompt_results/entity-readiness/crops/corn-early/` (prior report overwritten; stale `stages.md` removed)
+## Run identity
 
-## Fixed scenario record
+Seed `1`; ruleset `standard`; opening scenario default; observability `full`; detail `herd`; perturbation `baseline`; difficulty `standard`; stance `pragmatist`; horizon 365 days (730 for year-boundary claims).
 
-| Knob | Value | Basis |
+## Source symbol anchors (49 checked, 0 missing, all exported)
+
+| Anchor | File | Symbol | Exported |
+|---|---|---|---|
+| `loadCropCatalog` | `src/farmbench/catalog/crops.ts` | yes | yes |
+| `CROP_IDS` | `src/farmbench/catalog/schemas.ts` | yes | yes |
+| `seedPopulationForCrop` | `src/farmbench/catalog/seed-populations.ts` | yes | yes |
+| `VARIETIES` | `src/farmbench/engine/varieties.ts` | yes | yes |
+| `SPECIALTY_PROGRAMME_TERMS` | `src/farmbench/engine/specialty-contracts.ts` | yes | yes |
+| `createCropStand` | `src/farmbench/engine/phenology.ts` | yes | yes |
+| `stageForGdd` | `src/farmbench/engine/phenology.ts` | yes | yes |
+| `stageForStandGdd` | `src/farmbench/engine/phenology.ts` | yes | yes |
+| `solarGddModifier` | `src/farmbench/engine/phenology.ts` | yes | yes |
+| `VERNALIZATION_REQUIRED_CHILLING_HOURS` | `src/farmbench/engine/phenology.ts` | yes | yes |
+| `PLANTING_SLOPES` | `src/farmbench/engine/timing-curves.ts` | yes | yes |
+| `plantingDateYieldFactor` | `src/farmbench/engine/timing-curves.ts` | yes | yes |
+| `soilTemperatureGate` | `src/farmbench/engine/timing-curves.ts` | yes | yes |
+| `FINAL_PLANTING_DAYS` | `src/farmbench/engine/timing-curves.ts` | yes | yes |
+| `FINAL_PLANTING_VOID_FACTOR` | `src/farmbench/engine/timing-curves.ts` | yes | yes |
+| `crustingEmergenceLossFraction` | `src/farmbench/engine/timing-curves.ts` | yes | yes |
+| `replantTriggered` | `src/farmbench/engine/timing-curves.ts` | yes | yes |
+| `floweringHeatYieldFactor` | `src/farmbench/engine/timing-curves.ts` | yes | yes |
+| `WATER_STRESS_KY` | `src/farmbench/engine/yield.ts` | yes | yes |
+| `waterStressFactor` | `src/farmbench/engine/yield.ts` | yes | yes |
+| `nitrogenStressFactor` | `src/farmbench/engine/yield.ts` | yes | yes |
+| `applyCropNutrientUptake` | `src/farmbench/engine/crop-nutrients.ts` | yes | yes |
+| `cumulativeBetaUptake` | `src/farmbench/engine/nutrient-demand.ts` | yes | yes |
+| `harvestToInventory` | `src/farmbench/engine/harvest.ts` | yes | yes |
+| `combineLossFromSettings` | `src/farmbench/engine/harvest.ts` | yes | yes |
+| `estimateFieldHarvestMoisturePct` | `src/farmbench/engine/harvest-moisture.ts` | yes | yes |
+| `estimateDrying` | `src/farmbench/engine/drying.ts` | yes | yes |
+| `safeStorageMoisture` | `src/farmbench/engine/drying.ts` | yes | yes |
+| `mycotoxinRiskIndex` | `src/farmbench/engine/drying.ts` | yes | yes |
+| `grainGradeAfterDrying` | `src/farmbench/engine/crop-quality.ts` | yes | yes |
+| `grainGradeAfterStorageDays` | `src/farmbench/engine/crop-quality.ts` | yes | yes |
+| `binMixingSpoilageShare` | `src/farmbench/engine/storage-logistics.ts` | yes | yes |
+| `siloHeatingRisk` | `src/farmbench/engine/storage-logistics.ts` | yes | yes |
+| `advanceWetHoldingClocks` | `src/farmbench/engine/storage-logistics.ts` | yes | yes |
+| `specialtyCropEconomicsBand` | `src/farmbench/engine/crop-quality.ts` | yes | yes |
+| `settledLotPriceCents` | `src/farmbench/engine/market-sale-paths.ts` | yes | yes |
+| `buildSettlementTicket` | `src/farmbench/engine/elevator.ts` | yes | yes |
+| `exportToolSchemas` | `src/farmbench/tools/registry.ts` | yes | yes |
+| `buildObservation` | `src/farmbench/engine/observe.ts` | yes | yes |
+| `runTick` | `src/farmbench/engine/tick.ts` | yes | yes |
+| `postLedgerEntry` | `src/farmbench/engine/ledger.ts` | yes | yes |
+| `scoreFarmRun` | `src/farmbench/engine/scoring.ts` | yes | yes |
+| `assertStateInvariants` | `src/farmbench/engine/state/invariants.ts` | yes | yes |
+| `waterStressKyDiagnostics` | `src/farmbench/engine/agronomy.ts` | yes | yes |
+| `etWaterQualityCounterfactual` | `src/farmbench/engine/agronomy.ts` | yes | yes |
+| `cropCoefficient` | `src/farmbench/engine/weather.ts` | yes | yes |
+| `CROP_COEFFICIENT_STAGE_BANDS` | `src/farmbench/engine/weather.ts` | yes | yes |
+| `dailyWeather` | `src/farmbench/engine/weather.ts` | yes | yes |
+| `weatherYearFor` | `src/farmbench/engine/weather.ts` | yes | yes (no caller — F-09) |
+
+## `corn_early` catalog and alias checks
+
+| Check | Result | Evidence |
 |---|---|---|
-| Seed | `1` | declared (matching the prior entity record); **not executed** |
-| Ruleset | `realism_v1` | the only ruleset (`resolveRunConfig` forces it) |
-| Opening scenario | canonical `standard` | `opening-scenarios.ts#CANONICAL_OPENING_ID` |
-| Horizon | 365 days / 1,460 ticks / 4 phases per day | `core/calendar.ts#DAYS_PER_CROP_YEAR`, `TICKS_PER_CROP_YEAR` |
-| Weather/climate | seeded daily weather, regime-neutral opening | not sampled |
+| Catalog id `corn_early`, name `Corn (early hybrid)` | confirmed in `catalog/data/crops/corn_early.json`, loaded via `loadCropCatalog` / `findCropDefinition` | committed-artifact + source-verified |
+| `CROP_IDS` includes `corn_early` | confirmed (`catalog/schemas.ts:46`) | source-verified |
+| GDD 10/30 °C, 1,250 °C-days, no vernalization | confirmed (`corn_early.json`); distinct from `corn` 1,425 | committed-artifact |
+| Planting Apr 10–May 25, optimal Apr 15–May 5 | confirmed (`corn_early.json`); `CALIBRATED_PLANTING_WINDOWS.corn_early` 105–125 | committed-artifact + source-verified |
+| Harvest Sep 5–Oct 15 | confirmed (`corn_early.json`); distinct from `corn` Sep 20–Nov 10 | committed-artifact |
+| Yield ceiling 195 bu/ac, base price 460¢/bu, nitrogen reference 150 lb/ac | confirmed (`corn_early.json`); `corn` is 220 bu/ac / 148 lb/ac | committed-artifact |
+| Seed rate 33,500 seeds/ac, final stand 0.955 | confirmed; `seedPopulationForCrop` returns planted 33,500 / final 31,992.5 | committed-artifact + source-verified |
+| `varietiesForCrop('corn_early')` exposes `corn_early_95rm` | confirmed (`engine/varieties.ts`, `catalog/varieties.ts` filter); engine GDD 1,150, yield 0.96, disease 0.55, cost 9,408¢/ac | source-verified |
+| `SEED_BUSHEL_CROP.corn_early = 'corn'` | confirmed (`seed-populations.ts:93`) | source-verified |
+| `waterStressCropIdFor('corn_early') = 'corn'` | confirmed (`yield.ts:233`) | source-verified |
+| `grainHandlingCropIdFor('corn_early') = 'corn'` | confirmed (`drying.ts:429`); harvested/dried/stored lots use the 56 lb/bu corn profile | source-verified |
+| Identity not collapsed for GDD/ceiling | confirmed: catalog GDD 1,250, ceiling 195, harvest window and base price read from the `corn_early` row | source-verified |
+| `ip_corn` approved SKU | `SPECIALTY_PROGRAMME_TERMS.ip_corn.approvedSkuIds = ['seed-corn']`; `isApprovedSeedSku` maps `seed-corn_early → seed-corn`; `specialtyIdentityGates` blocks a `corn_early` variety unless off-type ≤ tolerance | source-verified |
+| Specialty spread | `SPECIALTY_BAND_SPREAD.corn_early = {yieldSpread: 0.12, costSpread: 0.08}` | source-verified |
+| `get_crop_guide` handling profile | **null for `corn_early`** (exact `crop_id` match) — F-03 | source-verified |
+| `get_crop_guide` / `get_field_status` exposure | window, stages, GDD target, varieties, finalPlantingDay, predictedFloweringDay and frostEscape are published | source-verified |
+| `MULCH_BONUS_CROPS` includes `corn_early` | confirmed (`timing-curves.ts:1141`) | source-verified |
+| Rotation interval 1 | confirmed (`ROTATION_INTERVAL_YEARS.corn_early = 1`) | source-verified |
+| Continuous-corn penalty | `consecutiveCornSeasons` counts both `corn` and `corn_early`; `continuousCornFactorForHistory` applies 5–15% | source-verified |
+| RMA profile | provisional `corn_early` profile exists, day 155, APH 187.2 — contradicts "non-RMA" — F-05 | source-verified |
+| `REPLANT_TRIGGERS` includes `corn_early` | **no** — F-01 | source-verified |
+| `UNHARVESTED_HISTORY_MARKERS` includes `corn_early` | **no** — F-02 | source-verified |
+| `weatherYearFor` caller | **none** — F-09 | source-verified |
 
-No `bun test`, no full check chain, no live model provider, and no dispatcher probe was run. Where a runtime outcome would be needed I wrote **not re-probed** instead of asserting it.
+## `lat.md` references (16 named docs, all resolved)
 
-## Evidence classes used
+`crops.md`, `crop-operations.md`, `catalog.md`, `catalog-domains.md`, `land-water.md`, `weather.md`, `nutrient-herd-detail.md`, `scheduler.md`, `machinery-labor.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md` all present; root `README.md` and `CHANGELOG.md` read.
 
-| Class | Count of material claims | Meaning here |
-|---|---|---|
-| source-verified | all numbered findings and every matrix row except as noted | read directly in current `src/` and catalog JSON |
-| committed-artifact | 0 new | no reference artifact was used to establish current status |
-| runtime-probed | 0 | no probe authorized |
-| historical | prior report IDs CE-01..CE-05 only | preserved, not trusted for status |
+## Source files searched
 
-## Documents read
+`src/farmbench/catalog/*`, `src/farmbench/engine/*`, `src/farmbench/tools/registry/*`, `src/farmbench/tools/registry.ts`, `src/farmbench/runner/*` (for `corn_early` occurrences and alias call sites). All prompt-cited files exist.
 
-Root: `README.md`, `CHANGELOG.md`.
+## Summary
 
-`lat.md/` (non-test): `architecture`, `catalog`, `catalog-domains`, `compliance-trade`, `core-primitives`, `crop-operations`, `crops`, `design-decisions`, `enterprise-economics`, `environmental-systems`, `events-markets`, `finance`, `flowers`, `information-programs`, `invariants`, `land-water`, `machinery-labor`, `marketing-channels`, `nutrient-herd-detail`, `precision-agronomy`, `scheduler`, `scoring`, `season-workflows`, `simulation`, `state-model`, `tool-catalog`, `tool-domains`, `tool-plumbing`, `tools`, `weather`.
-
-The remaining non-test documents (livestock, community, persistence, providers, runner, spatial, validity, web-client, operator-dashboard, glossary and similar) were outside the entity's dependency surface and were not read in full; where a cross-cutting fact mattered it was checked in source directly (for example `core/units.ts`, `core/calendar.ts`, `state/invariants.ts`).
-
-## Source anchors read directly
-
-- Catalog: `data/crops/corn_early.json`, `data/crops/corn.json`, `data/varieties/varieties.json`, `data/products/seed.json`, `data/grain-handling.json`, `data/grain-handling/receiving.json`, `data/realism/grading.json`, `data/equipment.json` (corn header row).
-- Catalog code: `catalog/crops.ts`, `catalog/schemas.ts`, `catalog/seed-populations.ts`, `catalog/varieties.ts`, `catalog/grain-handling.ts`.
-- Engine: `phenology.ts`, `agronomy.ts`, `agronomy-field-weather.ts`, `yield.ts`, `timing-curves.ts`, `varieties.ts`, `crop-zones.ts`, `crop-zone-commit.ts`, `crop-completion.ts`, `crop-completion-harvest.ts`, `crop-nutrients.ts`, `nutrient-demand.ts`, `nutrient-timing.ts`, `pests.ts`, `harvest.ts`, `harvest-moisture.ts`, `drying.ts`, `crop-quality.ts`, `storage-logistics.ts`, `market-sale-paths.ts`, `elevator.ts`, `markets.ts`, `market-system.ts`, `specialty-contracts.ts`, `calibrated-finance.ts`, `weather.ts`, `water-rights.ts`, `soil-grading.ts`, `soil.ts`, `scoring.ts`, `state/invariants.ts`.
-- Tools: `registry.ts` (by reference through registry groups), `registry/field-work.ts`, `registry-work-order-planting.ts`, `registry-work-order-harvest.ts`, `registry-work-orders.ts`, `registry/observability.ts`, `registry/markets*.ts`, `registry/logistics.ts`, `registry/storage.ts`, `registry/inputs.ts`, `work-order-planning.ts`, `registry/field-work-resistance.ts`, `registry/w3-read-tools.ts`, `registry/market-sale-redirect.ts`.
-
-## Method
-
-1. Read the assigned prompt and the shared instructions in full.
-2. Read the design docs first, then formed findings from current source before opening any prior report.
-3. Traced each section-3 stage from tool entry -> registration/availability -> handler -> engine mutation -> scheduler/Night caller -> persisted state/invariant -> observation -> ledger/NAV -> repeat path.
-4. Checked every symbol the prompt names; recorded absence rather than correcting it (`applyCombineLoss`, CE-19).
-5. Only after the source pass, read the prior report in the target folder and preserved its CE-01..CE-05 numbering where the finding still applies (re-opening CE-02 with new evidence).
-
-## Result
-
-- Overall verdict: **Partially functional**
-- Technical support: **Partially functional** - the plant/grow/harvest/store/sell loop exists on the shared corn path with correct aliasing at the main settlement points; the early hybrid's advertised trade-off is only partly simulated (replant trigger missing, frost hardiness inverted, disease trait weak, seed premium not visible at purchase).
-- Economic result: **not established** - no fixed-seed run was executed and one seed or the scripted reference would not prove entity profitability.
+- Prompt source anchors checked: **49**, missing **0**, unexported **0**.
+- Zero-caller anchor: **1** (`weatherYearFor`, F-09).
+- Open findings: F-01 (High), F-02/F-03 (Medium), F-04–F-09 (Low).
+- Runtime behaviour: **not re-probed**; no claim of runtime success is made.

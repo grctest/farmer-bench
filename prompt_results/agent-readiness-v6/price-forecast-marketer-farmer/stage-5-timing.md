@@ -1,44 +1,70 @@
 # Stage 5 — Timing
 
-**Stage verdict: Partially functional.** Opt-in, Night application, once-per-year markers, report notices and alert windows are live and correctly wired. However, the report repricing decays under the engine's 12%/day mean reversion, so the "persistent repricing" intent is not what the code delivers; the usable timing window is short but still positive. [source-verified]
+Goal: verify the opt-in report-day rhythm, once-per-year report application, report/crop mapping, shocks, competitor effects, and pre-sale alerts.
 
-## Evidence matrix
+## Gate summary
 
-| Gate | Evidence | Source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `manage_markets action=enable` — one registry entry, phase `'M/A/E'`, domain `markets`. | `registry/market-rhythm.ts#44–69` | source-verified |
-| Schema | Generated closed keys include `action`, `crop`, `cropId`, `weightKg`, `species` + common aliases. | `input-schema-fallbacks.json#manage_markets` | source-verified |
-| Reachable | No prerequisite. `createSession` stamps the seam on every provider session, recording `marketRhythmEnabledBy='createSession'`; a raw run can also opt in with the tool. | `runner/dispatcher.ts#418–424`; `market-rhythm.ts#183–192` | source-verified |
-| Executed | Night composer calls `advanceMarketRhythmNight(next, ctx.clock, ctx.seed)` when `completedClock.phase === 'night'`; `completedClock` is the phase/day just completed, so a report's day-X step is applied on the night of day X. | `engine/finance-system.ts#138–142,187`; `engine/tick.ts#94–104` | source-verified |
-| Effective | `reportStepBps` draws a symmetric bounded step on `markets.report`; `advanceMarketRhythmNight` applies it to both `pricesCents` and `basePricesCents`, records a close, and stamps `appliedReports` `id@yearIndex` and `appliedReportBps`. | `engine/market-rhythm.ts#71–86,195–265` | source-verified |
-| Observable | Alerts up to 7 days ahead only when opted in (`marketRhythmAlerts`); one stable `NOTICE-MARKET-REPORT-<id>-<year>` per report, capped at 24 market notices/day; `get_input_market` exposes `marketStatus.rhythm` via `marketRhythmStatus`. | `market-rhythm.ts#108–133,152–180,312–334`; `registry/markets.ts#2073` | source-verified |
-| Settled/durable | Once-per-year marker prevents duplicate application; `appendBoundedMarketNotices` dedupes by id; replay of the same Night cannot mint a second step. | `market-rhythm.ts#200–206,238–264` | source-verified |
-| Repeatable | Four reports: planting intentions day 90 (90 bps), crop progress 190 (120 bps), supply/demand 250 (180 bps), livestock-on-feed 210 (140 bps). Re-derives `nextReport` from persisted seam. | `market-rhythm.ts#21–36,152–180` | source-verified |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | pass | `manage_markets action=enable|calendar` (order 114.0) is the public entry; there is no separate "enable" tool. Night machinery is internal (`advanceMarketRhythmNight`). `source-verified`. |
+| Reachable | pass | `manage_markets` is available anytime in M/A/E; the rhythm seam is written to `extendedSystems.marketRhythm`. `source-verified`. Also note: **`createSession` stamps the seam automatically** unless `options.disableMarketRhythm === true`, so a normal provider session always has report days on. |
+| Executed | pass (source path) | `createFinanceSystem` calls `advanceMarketRhythmNight(next, ctx.clock, ctx.seed)` in the night phase, after `advanceAdviceNight`; it mutates prices/base prices once per due report. `source-verified`. |
+| Effective | pass | each due report applies a bounded seeded step (`reportStepBps` within its published band) once per `id@yearIndex`, to the specifically mapped crops, moving both `pricesCents` and `basePricesCents` so the next evening `stepMarketPrices` does not discard it. `source-verified`. |
+| Observable / recoverable | pass | `marketRhythmStatus` reports `enabled` (persisted seam, never a default), `appliedReports`, `nextReport`; `marketRhythmAlerts` emits a ≤7-day warning when opted in and is merged into `buildObservation`; each due report appends one stable `NOTICE-MARKET-REPORT-<report>-<year>` notice; per-day market notices are capped at 24. `source-verified`. |
+| Settled / durable | pass | `appliedReports` and `appliedReportBps` are persisted on `extendedSystems.marketRhythm`; a replay of the same night cannot re-apply a report; the report repricing persists across the next close because `basePricesCents` moves with it. `source-verified`. |
+| Repeatable / economical | partial | free to enable. Because `createSession` enables it by default, the "opt-in" decision is effectively not taken by the agent in a session run. `source-verified`. |
 
-## Complete trace
+## Trace
 
-| Public tool / action | `manage_markets action=enable`; Night `advanceMarketRhythmNight`; `stepMarketPrices`; `seasonalMarketFactor`. |
+### `manage_markets action=enable` and `advanceMarketRhythmNight`
+
+| Field | Detail |
 |---|---|
-| Exact schema | `manage_markets` generated keys as above. |
-| Registration & availability | Phase `'M/A/E'`; auto-stamped in `createSession`; no capacity/cash gate. |
-| Handler | `market-rhythm.ts#64–69` (enable). |
-| Engine mutation | `extendedSystems.marketRhythm = {appliedReports: []}`; Night mutates `market.pricesCents`, `market.basePricesCents`, `market.closeHistory`, notices, `appliedReports`, `appliedReportBps`. |
-| Scheduler/Night caller | `engine/finance-system.ts#187` (live); `engine/tick.ts#94–104` supplies `completedClock`. |
-| Persisted state & invariants | `MarketRhythmState` seam; market state invariants; notice id stability. |
-| Observation/alert | `marketRhythmAlerts`, `NOTICE-MARKET-REPORT-*`, `marketRhythmStatus` in `get_input_market`. |
-| Ledger/NAV settlement | No direct posting; changed market price feeds `sell_spot`/`settle_elevator` quotes and therefore cash/NAV at sale. |
-| Evidence class | source-verified (static). Runtime not re-probed. |
+| Handler (`enable`) | `market-rhythm.ts#marketRhythmToolEntries` → `enableMarketRhythm(state)`: no-op if `extendedSystems.marketRhythm` exists; otherwise stamps `{ appliedReports: [] }`. Returns `{enabled:true}`. No cost, no validation beyond an action string. |
+| Session stamp | `src/farmbench/runner/dispatcher.ts#createSession` calls `enableMarketRhythm` when `options.disableMarketRhythm !== true`, recording `marketRhythmEnabledBy: 'preexisting'|'createSession'`. |
+| Night caller | `src/farmbench/engine/finance-system.ts#createFinanceSystem` → `advanceMarketRhythmNight(next, ctx.clock, ctx.seed)` (line ~185). The market system runs *before* finance in `systems.ts`, so the day's evening close is already in `closeHistory` when the report runs. |
+| `advanceMarketRhythmNight` | No-op when seam absent or no report's `day === clock.day`; for each due report: `reportStepBps(seed, id, day, bandBps)`; `bpsByCrop` sums steps per mapped crop; `pricesCents` and `basePricesCents` are each scaled by `(1 + bps/10000)` rounded ≥1; a close row is written only if the day has none (so the day's recorded close remains the **pre-report** close that forecast calibration scores); `appliedReports` appends `id@yearIndex`; `appliedReportBps` records the step; one `NOTICE-MARKET-REPORT-...` per report via `appendBoundedMarketNotices`. |
+| Report catalogue | `MARKET_REPORTS`: planting_intentions (day 90, 90 bps, corn/soybean); crop_progress (day 190, 120 bps, corn/soybean); supply_demand (day 250, 180 bps, corn/soybean/wheat); livestock_on_feed (day 210, 140 bps, cattle/hog). |
+| `reportStepBps` | Symmetric draw in the report band: `round((uniform(seed,'markets.report',day,'report:<id>',0) - 0.5) * 2 * band)`. Never caller-supplied; unknown report with no band throws `RangeError`. |
+| `marketRhythmAlerts` | Only when seam is enabled; for unapplied reports within 7 calendar days (`due - now <= 7 && >= 0`), yields `marketrhythm:<id>` low-severity alerts. Merged into observation via `observe-views.ts`. |
+| Persisted state | `extendedSystems.marketRhythm.{appliedReports, appliedReportBps}`; `market.pricesCents`, `market.basePricesCents`, `market.closeHistory`; `notices`. |
+| Invariants | report ids are bounded by `MARKET_NOTICE_DAILY_LIMIT`; `appliedReports` grows by ≤4 per year; `assertMarketState` bounds `closeHistory` at `MARKET_CLOSE_HISTORY_LIMIT` (3650). |
+| Evidence | `source-verified`. |
 
-## Arithmetic note (source-verified)
+### `stepMarketPrices` and `seasonalMarketFactor`
 
-`stepMarketPrices` computes `priorDeviation = log(price / (profile.basePriceCents × seasonal(lastClose.day)))` and then `deviation = (1 − 0.12) × priorDeviation + shocks` (`engine/markets.ts#604–634`; `DAILY_MEAN_REVERSION = 0.12` at line 478). Because the report step moves `basePricesCents` but **not** `profile.basePriceCents`, the step enters the deviation term and decays ~12% per evening close (half-life ≈ 5.4 days). A 180 bps report step is therefore a decaying shock, not a permanent base shift. `events-markets.md#Market report rhythm` describes it as a "persistent repricing, not a one-day overlay"; the code delivers a multi-day but decaying step. The timing window remains actionable for roughly a week after the report. [source-verified (arithmetic)]
+| Field | Detail |
+|---|---|
+| `stepMarketPrices` | `src/farmbench/engine/markets.ts`: returns state unchanged unless `phase === 'evening'`; idempotent within a day via `lastClose`; seeds `commonShock` on the `markets` stream and `cropShock` per crop; mean-reverts (0.12/day) the log deviation from `basePriceCents × seasonalMarketFactor(crop, day)`; `next = round(target * exp(deviation - σ²/2))` ≥1; sets `basePricesCents = next` and `lastClose`. |
+| `seasonalMarketFactor` | 365-day circular Gaussian pulses: +4% pre-harvest premium (σ=45 days around `preHarvestPeakDay`) and −10% harvest discount (σ=36 days around `harvestPeakDay`) from `DEFAULT_PRICE_PROFILES`; unknown crop throws; day must be 1..365. |
+| Event spikes | `createMarketSystem` applies an event `spikeMultiplier` to the **unshocked** `basePricesCents` close only, so spikes do not compound into the mean-reverting deviation. |
+| Live caller | `src/farmbench/engine/market-system.ts` evening step (`createMarketSystem` run) → `stepMarketPrices`, then `recordMarketClose`. |
+| Evidence | `source-verified`. |
 
-## Findings in this stage
+### Shocks and competitors
 
-- **PFM-13 (Medium)** — report step decays rather than persisting; document/code mismatch with an observable timing consequence. See `findings-and-fixes.md`.
+| Item | Detail |
+|---|---|
+| Supply shocks | `supplyShockPriceMultiplier` multiplies active shock multipliers (clamped ≥1) for the affected input category/SKU; `supplyShockRationingPct` takes the tightest cap; `rationedSupplyQuantity` recovers 50% when substitutes exist. `supplyShockReadContext` explicitly reports `salePriceEffect: 'none'` — shocks price/ration **inputs**, not crop sale quotes. `source-verified`. |
+| Competitors | `createCompetitorSystem` advances deterministic NPC rows (`competitorJitter` from a canonical hash); `competitorQueueBuForDay` feeds `schedule_delivery`'s capacity check (shared elevator), so NPC occupancy can produce `SLOT_FULL`; `publicCompetitorRows` is a copied read. Competitors do not directly move the farm's spot quote. `source-verified`. |
+| Evidence | `source-verified`. |
 
-## Explicitly verified non-findings
+## Gaps / notes
 
-- Opt-in is real for raw runs and automatic for sessions; both entry paths share `enableMarketRhythm`. [source-verified]
-- `appliedReports id@yearIndex` provides once-per-year application, and `cashBidCents`/`supplyShockReadContext` are explicitly advisory, not settlement authorities. [source-verified]
-- Report-day closes are the authoritative close recorded by `recordMarketClose`, so a forecast targeting a report day is scored against the post-step price. [source-verified]
+- **Opt-in semantics:** in a normal provider session the rhythm is always enabled by `createSession`; the agent's `manage_markets enable` call is only meaningful for raw runs. This is documented in `lat.md/events-markets.md` but means the persona does not actually make an opt-in decision.
+- Report steps apply at Night of the report day (after that day's evening close), so their price effect is first visible on the **next** day; "selling into strength on a report day" is therefore a next-day effect, not same-day.
+- No fixed-seed lane exercises report-day timing (PFM-08).
+
+## Evidence matrix summary
+
+| Sub-check | Result | Class |
+|---|---|---|
+| Opt-in (`enable`) and persisted seam read | yes | source-verified |
+| Once-per-year report application | yes (`id@yearIndex`) | source-verified |
+| Report/crop mapping | yes (`MARKET_REPORTS`) | source-verified |
+| Report step bounded and seeded | yes (`reportStepBps`) | source-verified |
+| Shocks affect sale price | no — input cost only | source-verified |
+| Competitor effect on sale path | queue/slot occupancy only | source-verified |
+| Alerts before sale | yes (≤7 days, observation) | source-verified |
+| Runtime behaviour | not re-probed | — |
+

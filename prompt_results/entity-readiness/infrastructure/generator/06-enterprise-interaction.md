@@ -1,37 +1,80 @@
-# Stage 6: Interaction with the enterprise it serves
+# 6. Interaction with the enterprise it serves
 
-**Stage verdict: Partially functional** — evidence class **source-verified** (no runtime probe).
+## Scope
+
+Determine whether a live read consumes the generator asset's condition and changes persisted
+service state (not just a notice). In particular check that `structureProvidesService` (barn/shed)
+and `failedStorageSpoilageFactor` (bin/silo/flower cooler) do not silently stand in for a generator
+service.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | power/status tools and notices expose the seam |
-| Reachable | PASS | `powerAvailable` called by automation, security, herd work, diversified enterprises, scoring |
-| Executed | PASS | `generatorInfrastructureFactor` is a live read of the generator asset |
-| Effective | PARTIAL | primary power consequence is live; the general `field.infrastructureServiceFactor` persisted for the generator has **no live reader** (GN-02) |
-| Observable and recoverable | PASS | `POWER_UNAVAILABLE` notice and paused-asset publication name enabling tools |
-| Settled and durable | PASS | power state persisted; automation outputs/theft loss settle from persisted truth |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+| Consumer | Source symbol | Result | Evidence |
+|---|---|---|---|
+| Power seam reads generator condition + failed | `src/farmbench/engine/power-system.ts#generatorInfrastructureFactor` filters `kind === 'generator'`, returns 1 only if one is `failed !== true && conditionPct > 20` | pass | source-verified |
+| Backup usability | `src/farmbench/engine/power-system.ts#generatorUsable` requires `autoTransfer`, `generatorKw > 0`, `generatorFuelL > 0`, and `generatorInfrastructureFactor > 0` | pass | source-verified |
+| Power gate | `src/farmbench/engine/power-system.ts#powerAvailable` requires `generatorKw * factor >= installedAutomationLoadKw` | pass | source-verified |
+| Automation Night gate | `src/farmbench/engine/automation.ts#runNightAutomations` checks `powerAvailable(next)` and `automationLoadWithinBackup(next)` for every rule/asset | pass | source-verified |
+| Security cameras / theft | `src/farmbench/engine/automation-assets.ts#installedSecurityCameras` requires `powerAvailable`; `src/farmbench/engine/farm-security.ts#theftDeterrenceBreakdown` uses it | pass | source-verified |
+| Power continuity NAV | `src/farmbench/engine/power-system.ts#derivePowerAvailabilityFactor` feeds `applyPowerAvailabilityBucket`; `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` prices `powerContinuityCents` when opt-in | pass | source-verified |
+| `structureProvidesService` | `src/farmbench/engine/infrastructure-assets.ts#structureProvidesService` is called only for `state.structures` barn/shed (`registry/housing.ts`, `registry/machinery-logistics.ts`) | not applicable to generator | source-verified |
+| `failedStorageSpoilageFactor` | `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor` checks linked `grain_bin`/`silo`/`flower_cooler` only | not applicable to generator | source-verified |
+| Condition-proportional capacity | `generatorInfrastructureFactor` returns 0 or 1, not a linear factor | **partial / gap** | source-verified |
+| Persisted field derate | `infrastructure-service.ts#applyInfrastructureServiceDerates` writes `field.infrastructureServiceFactor` for the generator but no engine consumer reads it | dead persisted state | source-verified |
 
-## Complete trace (source-verified)
+## End-to-end trace
 
-- **Public tool / action + schema.** `get_power_status` (operations.ts:976–1043, order 80, `phase: '*'`) exposes `available`, `generatorKw`, `generatorFuelL`, `autoTransfer`, `lowReserveAlert`; `get_infrastructure_status` (infrastructure.ts:418–470) exposes `serviceFactor: infrastructureKindFactor(state, 'generator', fieldId)` and `serviceAvailable`.
-- **Registration / availability predicate.** Power seam installed by `installGenerator` on registration (stage 1); no separate automation asset is required: `generatorUsable` returns true when `automationAssets.assets` is absent or has no `generator_auto_transfer` asset, and requires such an asset to be conditioned > 0 when one exists (`power-system.ts:148–156`).
-- **Handler / engine mutation.** `src/farmbench/engine/power-system.ts#generatorInfrastructureFactor` (125–136) is the **live consumer of the generator condition**: 0 when any `generator` is failed or `conditionPct <= GENERATOR_FAILED_CONDITION_PCT` (20), else 1. `#generatorUsable` (137–157), `#powerAvailable` (233–242) and `#derivePowerAvailabilityFactor` (193–213) all call it.
-- **Scheduler/Night caller.** `automation.ts:574/635/768/820` skips powered automation rules and assets; `advancePowerNight` (859) burns fuel for carried nights. `farm-security.ts:218/467/502` drops powered security controls and `automation-assets.ts#installedSecurityCameras` (318–325) drops camera deterrence when `powerAvailable` is false; `theftDeterrenceFactor` (481–...) then raises realized theft loss through `finance/transfers-night.ts#theftNight`. `herd-work.ts:599/625` and `diversified-enterprises.ts:1140` also gate on it.
-- **Persisted state and invariants.** `extendedSystems.power.{generatorKw,generatorFuelL,autoTransfer,outageDaysRemaining,availabilityFactor}` and `extendedSystems.infrastructure.assets[]`; `assertPowerAvailabilityParity` (invariants-extra.ts:446–463) validates the opt-in bucket.
-- **Observation/alert.** `observation.infrastructure.power` (`observe.ts:3173–3178`, `observe-views.ts:2898–2916`) publishes fuel, kW, reserve hours and paused automation; `POWER_UNAVAILABLE` notice with `get_power_status` enabling tool.
-- **Ledger/NAV settlement.** Powered automation produces no output when shed; `advancePowerNight` posts `utilities` debit / `cash` credit for fuel; theft loss is debited through `theftNight`; NAV power-continuity bucket is opt-in (`powerAvailabilityBucketEnabled`, see stage 9).
+- **Public tools/actions:** `get_power_status`, `report_grid_outage`, `refuel_generator`,
+  `buy_automation` (the companion `generator_auto_transfer`), `get_infrastructure_status`,
+  `repair_infrastructure_asset`.
+- **Availability predicate:** always registered; automation rules execute only when
+  `powerAvailable` and `automationLoadWithinBackup` are true.
+- **Handler / engine mutation:** no generator-specific handler. The mutation that changes service
+  outcome is the Night automation pass (`runNightAutomations`), which evaluates rules and, for an
+  unpowered rule/asset, logs `reason:'power_unavailable'` and emits a `POWER_UNAVAILABLE` notice.
+- **Scheduler/Night caller:** `createSchedulerSystem` → `runNightAutomations` at Night;
+  `advancePowerNight` burns fuel and advances the outage after rules evaluate.
+- **Persisted state and invariants:** `extendedSystems.power` (`gridUp`, `generatorKw`,
+  `generatorFuelL`, `autoTransfer`, `outageDaysRemaining`), automation assets and
+  `lastAutomationNight.executions`. `assertInfrastructureState` validates the generator asset.
+- **Observation / alert:** `get_power_status` publishes `available`, `generatorKw`,
+  `generatorFuelL`, `installedAutomationLoadKw`-driven automation view, and
+  `lowGeneratorReserveAlert`; `projectAssetWatch` exposes the generator row under kind `power`.
+- **Ledger / NAV settlement:** a carried outage night posts one `utilities`/`cash` fuel entry
+  (`fuelDeliveryCostCents(litres)`). The opt-in `powerContinuityCents` bucket prices
+  `automationCapitalCents × (1 − availabilityFactor)`.
+- **Actual conclusion:** a live consumer exists. The generator condition changes persisted power
+  availability and blocks automated Night effects; it is not notice-only. However the condition is
+  consumed only as a binary >20% gate (F-GEN-06), and the coupling is a "lockout" — one failed
+  infrastructure generator zeros `generatorInfrastructureFactor` even if a healthy
+  `generator_auto_transfer` automation asset is installed.
 
-## Entity-specific checks
+## Service-state evidence
 
-- `structureProvidesService` is called only for barn/shed (`housing.ts:319`, `machinery-logistics.ts:1512`) and `failedStorageSpoilageFactor` only for a linked bin/silo/flower cooler (`storage.ts:2435`, `market-system.ts:631`). The generator's service is **not** delivered through those helpers; it is delivered through `generatorInfrastructureFactor` → `powerAvailable`. Therefore the prompt's "no live read consumes the generator condition" scenario does **not** apply — a live read exists and changes persisted service state (power gate), not merely a notice.
-- The service gate is binary: condition 21–99 does not derate power; only `failed` or `<= 20` disables it. This matches the published `GENERATOR_FAILED_CONDITION_PCT = 20` / `STRUCTURE_FAILED_CONDITION_PCT = 20` threshold, so it is not treated as a defect.
-- **GN-02 (Medium):** `src/farmbench/engine/infrastructure-service.ts#applyInfrastructureServiceDerates` (242–271) writes `field.infrastructureServiceFactor` from `fieldInfrastructureServiceFactor`, which multiplies `infrastructureKindFactor('generator')` (derate floor 0) into a persisted per-field derate. A whole-source search finds no reader of that field seam: only the declaration (16), writer (262), its helper (210–233) and tool-level reads of the *function* `infrastructureServiceFactor(...)` (`infrastructure.ts:445`) — none read `field.infrastructureServiceFactor`. The generator's field-scoped persisted derate is therefore a dead write. Sibling audits rate the same cross-asset seam Medium (e.g. `prompt_results/entity-readiness/infrastructure/pump/findings-and-fixes.md#PU-GENERAL-DERATE-DEAD`).
+- A failed generator with `autoTransfer:true` and 50 L returns `powerAvailable === false` and
+  `generatorUsable === false` (source chain above; mirrored by the unit test
+  `tests/unit/final-assets-infrastructure.test.ts` "a failed generator disables backup power").
+- During an outage, `runNightAutomations` skips rules with `reason:'power_unavailable'`; security
+  camera deterrence via `installedSecurityCameras` also goes to zero.
+- There is no separate "generator service" structure; `structureProvidesService` and
+  `failedStorageSpoilageFactor` are correctly irrelevant.
 
-## Findings
+## Gate assessment
 
-- GN-02 (Medium) — see [findings-and-fixes.md](findings-and-fixes.md).
+| Gate | Result |
+|---|---|
+| Exposed | pass (power and infrastructure tools) |
+| Reachable | pass (register + buy_automation; outage/storm rolls) |
+| Executed | pass |
+| Effective | **partial** — binary threshold only; condition 21–100 does not change capacity |
+| Observable/recoverable | **partial** — F-GEN-05 names `refuel_generator` on a failed generator |
+| Settled/durable | pass (`power` state persists across ticks) |
+| Repeatable/economical | not runtime-verified |
 
-Back to the [pack index](README.md).
+## Status
+
+**Partially functional.** The generator condition genuinely reaches persisted service state via
+`generatorInfrastructureFactor → generatorUsable → powerAvailable → automation/security`. Its
+deadband (F-GEN-06) reduces the "decaying state" effect to a threshold.
+
+**Evidence class:** `source-verified`. **Runtime probe:** none.

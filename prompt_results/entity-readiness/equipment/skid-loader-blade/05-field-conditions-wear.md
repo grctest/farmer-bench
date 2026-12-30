@@ -1,23 +1,64 @@
 # Stage 5 — Field conditions and wear
 
-**Verdict: Fully functional** (with one Low observation/consistency finding, BLF-FUEL-CATALOG). Mud/frost/forced-site wear factors, grounding and fuel burn are live for the blade; 5 L/h is charged to the power unit's 70 L tank.
+**Stage verdict: Fully functional (source-verified).** Mud/frozen/forced-site
+multipliers, grounding, and the 5 L/h draw against a 70 L loader-family tank
+all reach the blade. No runtime probe was performed.
 
-**Persona:** seed `3`, `standard`, 365 days. **Runtime:** not re-probed; source-verified.
+Seed `1`, ruleset `realism_v1`, opening scenario `buildStartingState`, horizon
+365 days.
+
+## Requirement
+
+`applyMachineWear`, `weatherWearMultiplier`, `machineGrounded` and
+`GROUNDED_CONDITION` apply the published mud/frost/forced-site factors to
+`skid_loader_blade`, and 5 L/h fuel from the loader's 70 L tank is debited
+against the correct machine.
 
 ## Evidence matrix
 
-| Gate | Public tool / action & schema | Registration & availability | Handler / engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Class | Verdict |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Wear factors | read via `get_machinery_status` (`mudWorkHours`, `weatherWearDeltaPct`, `grounded`) | status order 43, phase `*` | `applyMachineWear` = hours × wearFactor × 0.1 × weatherMultiplier × (1 + overloadUplift), capped 5 h | Night machine pass applies wear to power unit **and** attachment via `workingMachineId` | `condition`, `engineHours`, `mudWorkHours`, resale recompute | `get_machinery_status` + mud alert (`enablingTool: get_field_status`) | wear debited to `repairs` via `postWorkOrderCosts` | `machinery.ts#applyMachineWear` (265), `#weatherWearMultiplier` (179), `machinery-system.ts` (318–408) | source-verified | Pass |
-| Mud/frost/forced | `trafficOverride` on work order | `start_work_order` / construct effect | mud 2.5×, frozen 1.6×, forced 1.5×; cold 4× | terrain context from `workWeatherContext` | `weatherWearDeltaPct`, `mudWorkHours` | `machine:mud` alert | fuel uplift + wear | `machinery.ts` (160–175), `#terrainFuelUplift` (205) | source-verified | Pass |
-| Grounded | `machineGrounded` | n/a | condition < `GROUNDED_CONDITION = 40` → machine returns no work, order paused | Night pass adds `grounded` set, `pauseWorkOrder('machine grounded — service required')` | `condition`, `pausedReason` | `MACHINE_GROUNDED` notice + condition-service alert (`repair_machine`) | n/a | `machinery.ts#machineGrounded` (722), `#GROUNDED_CONDITION` (651), `machinery-system.ts` (335–344, 541–551, 638–648) | source-verified | Pass |
-| Fuel 5 L/h / 70 L | `refuel`, `get_machinery_status` (tank, usable, reserve) | `refuelToolEntry` registered once | blade stamps 70 L via `loaderFuelStamp`; rate from `FALLBACK_BURN_L_PER_H.loader = 5` | power unit only burns (`isPowerUnit`), debited against its tank | `fuelTankL`, `fuelCapacityL` | reserve alerts (`refuel`), status `usableFuelL` | fuel debit via `fuelConsumptionPosting` | `registry/machinery.ts#loaderFuelStamp` (136), `machinery.ts#defaultFuelCapacityL` (1534), `machinery-system.ts` (146, 382–416) | source-verified | Pass (Low finding) |
+| Gate | Status | Class | Exact source |
+|---|---|---|---|
+| Wear helper exists | pass | source-verified | `src/farmbench/engine/machinery.ts#applyMachineWear` |
+| Wear formula | pass | source-verified | base `hours × wearFactor × 0.1`, capped at 5 points, condition floored at 0, `engineHours` incremented, `withRecomputedResale` applied |
+| Weather multipliers | pass | source-verified | `weatherWearMultiplier`: mud (water fraction ≥ 0.85) ×2.5; frozen (temp < 2 °C or `freezing`) ×1.6; `trafficOverride` ×1.5 |
+| Fuel terrain uplift | pass | source-verified | `terrainFuelUplift`: mud +0.15, frozen +0.05, forced site +0.10 |
+| Context from the worked field | pass | source-verified | `workWeatherContext` reads the order's field soil `waterMm/fieldCapacityMm` and temperature (falling back to seeded weather) |
+| Every bound/working machine wears | pass | source-verified | `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts`) matches an order via `machineId`, `workingMachineId` or `workingHeaderMachineId`; the blade as implement and the loader as power unit both wear |
+| Forced-site override | pass | source-verified | `trafficOverride` on the order flows to `workWeatherContext` and is priced as forced work |
+| Grounding threshold | pass | source-verified | `GROUNDED_CONDITION = 40`; `machineGrounded(machine)` is `condition < 40`; `machineCapabilityVerdict` refuses `MACHINE_OUT_OF_SERVICE` with `enablingTool: 'repair_machine'`; the Night pass pauses an order that crossed the threshold |
+| Fuel rate for loader family | pass | source-verified | `fuelRateLPerHour`: catalog `fuel_l_per_hour` is null for the blade → `FALLBACK_BURN_L_PER_H.loader = 5` |
+| Fuel tank for the blade | pass | source-verified | `loaderFuelStamp` (`src/farmbench/tools/registry/machinery.ts`) stamps `fuelTankL: 70` / `fuelCapacityL: 70` (catalog `fuel_capacity_l` is null → `defaultFuelCapacityL('loader') = 70`) |
+| Fuel debited to the bound power unit | pass | source-verified | `createMachinerySystem` draws `fuelBurnAgainstReserve` only when `isPowerUnit`; an attached blade wears but does not double-draw fuel. When the blade itself is the bound machine it draws from its own 70 L tank |
+| Reserve floor | pass | source-verified | `FUEL_TANK_RESERVE_L = 5`; a dry tank pauses the order (`machine refuel — tank dry`) and activation returns `FUEL_EMPTY` (`refuel`) |
+| Cold wear | pass | source-verified | `COLD_WEAR_MULTIPLIER = 4` folds into `wearFactor` when `isFreezingSeason` |
+| Loader overload wear uplift | reachable only via direct engine calls | source-verified | `applyMachineWear` reads `loadT`/`ratedLoadT`; the public work-order path never supplies them (BLF-H1) |
 
-## Complete trace
+## End-to-end trace
 
-- **Weather wear.** `weatherWearMultiplier` returns mud 2.5× when water fraction is high, frozen 1.6× below 2 °C, 1× otherwise, ×1.5 when `trafficOverride` is true; `COLD_WEAR_MULTIPLIER = 4` applies on freezing nights. `applyMachineWear` multiplies by these and adds `loaderOverloadWearUpliftPct` for overloaded lifts, caps wear at 5 points, lowers condition, increments engine hours and recomputes resale via `withRecomputedResale`. The Night machine pass applies this to both the bound power unit and the working attachment resolved by `workingMachineId` — so the blade's own condition/hours change with the work it performs.
-- **Grounding.** `machineGrounded(machine)` is condition < 40. A machine crossing that threshold stops work and pauses its order; a separate condition-service alert names `repair_machine`.
-- **Fuel.** The blade's catalog `fuel_capacity_l`/`fuel_l_per_hour` are null, but `buy_machine` calls `loaderFuelStamp`, which stamps a 70 L tank (`defaultFuelCapacityL('loader') = 70`). `fuelRateLPerHour` falls back to `FALLBACK_BURN_L_PER_H.loader = 5` L/h. The Night pass burns fuel only for `isPowerUnit` (the machine whose id equals `order.machineId`), drawing from that tank via `fuelBurnAgainstReserve` with a 5 L reserve floor; the dry case pauses the order. So fuel is debited against the machine actually powering the work — the base loader if the blade is configured as an attachment, or the blade itself if bound as the self-propelled power unit. This satisfies "against the correct machine."
-- **Low finding BLF-FUEL-CATALOG.** `get_machinery_status` reports `pumpRateLPerHour` from the catalog's null `fuel_l_per_hour`, so the published rate is `null` while the engine burns 5 L/h — a Low observation/consistency drift; fix in findings doc.
+- **Exposed** — wear/fuel are engine state; the agent sees them through
+  `get_machinery_status` (`mudWorkHours`, `weatherWearDeltaPct`, `fuelTankL`,
+  `lowFuelReserve`) and the observation `infrastructure.machines` view.
+- **Reachable** — every active order that includes the blade as the bound
+  machine or the working implement produces a `lastProgressTick`/`lastProgressHours`
+  pairing that the machinery tick reads.
+- **Executed** — `createMachinerySystem` computes `weather`, `burnL`,
+  `fuelDraw` and `wearFactor`, then calls `applyMachineWear` and persists the
+  new condition/engine hours/tank level.
+- **Effective** — the raised wear rate moves the blade's condition and therefore
+  its resale and NAV; fuel burn debits the bound tank and the ledger-backed fuel
+  purchase; grounding blocks work and binding.
+- **Observable** — `machine:mud:*` alert (`get_field_status`), condition
+  alert (`repair_machine`), `FUEL_EMPTY` / `machine refuel` gate.
+- **Settled and durable** — condition, engine hours, `mudWorkHours`,
+  `weatherWearDeltaPct` and `fuelTankL` are part of the persisted machine record
+  and survive ticks/phases.
+- **Repeatable** — the multipliers are pure functions of persisted field soil
+  state and the order; replay is deterministic.
 
-**Finding(s):** BLF-FUEL-CATALOG (Low, open). Back to the [pack index](README.md).
+## Notes
+
+- For a `construct` order on a self-propelled blade, the blade is the bound
+  machine (not an implement), so it is the `isPowerUnit` and burns from its own
+  70 L tank at 5 L/h. If a loader is bound with the blade attached, the loader
+  burns and the blade only wears.
+- No runtime probe was performed.

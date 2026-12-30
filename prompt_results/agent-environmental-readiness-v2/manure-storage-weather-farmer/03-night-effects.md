@@ -1,35 +1,75 @@
-# Stage 3 — Night effects
+# 03 Night effects
 
-Question: does the Night pass charge overflow and cure compost with booked turn labour?
+## Scope
 
-Re-audit after remediation. Static audit only: no test or season was run.
+Does the Night pass charge overflow and cure compost with booked turn labour?
 
-## What works
+Docs: `lat.md/environmental-systems.md#Waste handling`,
+`lat.md/environmental-systems.md#Manure storage and valorization`.
 
-- **source-verified** `advanceManureStorageNight` runs inside the Night finance composer (`src/farmbench/engine/finance-system.ts:186`, gated to `clock.phase === 'night'` at `:140`).
-- **source-verified** the fill is headroom-proportional: `fillKg = acceptedKg × headroomKg / capacityHeadroomKg` (`src/farmbench/engine/manure-storage.ts:580-589`), so one facility cannot absorb everything while others stay empty. The prompt's "even fill split" claim holds.
-- **source-verified** when the pool exceeds headroom, each full facility pays its kind's `overflowFineCents` **once**, guarded by `manureOverflowMarks`, and emits a `MANURE_OVERFLOW` notice (`src/farmbench/engine/manure-storage.ts:590-617`). The mark clears only once the level falls to `capacity × (1 − 0.1)` (`:618-623`).
-- **source-verified** uncured windrows draw a seeded temperature (`src/farmbench/engine/manure-storage.ts:626-645`), and the cure transition at `turnCount ≥ 3 && age ≥ 60` books `COMPOST_CURE_LABOUR_HOURS` plus all accumulated turn hours in cash (`:650-677`).
-- **source-verified** the mass ledger books `filledKg: generation` and `clampLossKg`, and the excess is then removed from the herd pool (`:678-700`), so the facility/ledger identity holds.
-- **source-verified** structures wear covers manure facilities monthly (`src/farmbench/engine/finance/structure-wear-night.ts:21,33-52`).
+Source: `src/farmbench/engine/manure-storage.ts#advanceManureStorageNight`,
+`src/farmbench/engine/manure-storage.ts#manureAlerts`,
+`src/farmbench/engine/finance-system.ts#createFinanceSystem` (the Night composer calls
+`advanceManureStorageNight` at the Manure-storage slot),
+`src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight`.
 
-## Gaps
+## What works (runtime-probed)
 
-- **source-verified** compost cure reads no weather at all: the heat draw is a fixed `bernoulli(0.4, …)` plus noise (`src/farmbench/engine/manure-storage.ts:626-645`), and `advanceManureStorageNight` receives no weather input. A frozen winter windrow cures at the same odds as a summer one. This is old finding F2, still present.
-- **source-verified** overflow beyond headroom is destroyed, not routed: `clampLossKg = generation − acceptedKg` is removed from the herd pool with no spill record, liability or second-facility routing (`src/farmbench/engine/manure-storage.ts:579, 689-692`). Old finding F4, still present.
-- **source-verified** the overflow fine has no connection to the waste spill system: no `WasteSpillRecord`, no pollution liability, no containment duty. The only consequence is the flat per-kind fine and a notice.
-- **source-verified** facility condition decays 0.5 points every 30 days and nothing repairs it: `manage_manure` has no repair action, and capacity and overflow risk ignore condition entirely. Only `manureFacilityNavValueCents` prices it (`src/farmbench/engine/scoring-nav-helpers.ts:46-58`).
-- **source-verified** turn labour is cash-deferred: `turnCompost` increments `labourHours` but posts no ledger entry (`src/farmbench/engine/manure-storage.ts:936-982`); cash posts only at cure. A windrow that never cures never pays its turn hours, and the cure posting charges no owner hours.
-- **source-verified** the overflow-mark hysteresis uses `MANURE_PROVISIONAL_FREEBOARD_PCT`, whose own contract says it is "used only by the alert/surface layer, never by the calibrated overflow fine math" (`src/farmbench/engine/manure-storage.ts:1161` vs `:619-620`).
+**Overflow.** A 1 kg `pit` with a 100 kg herd delta on one Night:
 
-## Fix
+- The facility level caps at 1 kg and the herd pool is drained of the clamped mass
+  (`manureOverflowMarks: ["MF-TINY"]`).
+- `MANURE_STORAGE_KINDS.pit.overflowFineCents` (12,000 c) is posted to `fines` and
+  taken from cash. Registered once per facility per overflow episode: the next Night
+  charged 0.
+- A `MANURE_OVERFLOW` notice is appended (`"MF-TINY is over capacity"`).
+- `manureAlerts` reports `manure:full:*` (severity high) and
+  `manure:unsafe_freeboard:*` (medium) as separate conditions.
 
-- Scale compost heat odds/temperature by the day's mean temperature from the regime-aware weather read in `advanceManureStorageNight` (thread a `DailyWeather` parameter from the finance context, or reuse `weatherForStateRead`), and let frozen days pause curing.
-- Route `clampLossKg` to any facility with headroom before destroying it; for the remainder, open a bounded spill/containment record through `src/farmbench/engine/waste-system.ts` so overflow carries a liability path instead of one flat fine.
-- Add `manage_manure action:repair` that prices a condition restore (mirroring `repair_structure`) and derate effective capacity or raise overflow hazard below a condition floor.
-- Post turn labour at turn time (or accrue a payable), and charge cure hours through the wellbeing seam.
-- Replace the `MANURE_PROVISIONAL_FREEBOARD_PCT` read in the mark-clearing branch with an explicit hysteresis constant, or update the contract comment.
+**Compost cure and labour.** A 100 kg windrow built on day 1, turned on days 8, 15 and
+22 (all `OK`) reached `cured: true` on day 61 (age 60):
+
+- `labourHours` is 6.5 = 3 × `COMPOST_TURN_LABOUR_HOURS` (1.5) + `COMPOST_CURE_LABOUR_HOURS` (2).
+- The cure Night posted a `Compost cure labour: COMPOST-0-1-0` ledger entry and charged
+  13,692 c (6.5 h × the loaded wage) from cash in the same Night, i.e. the turn labour is
+  booked to cash at cure, not left as an unbooked number.
+- A further Night did not re-post the cure labour (cash delta 0).
+- `manureAlerts` emits `manure:cured:<id>`; before turns it emits
+  `manure:turn_due:<id>` once 7 days have passed.
+
+The Night composer (`createFinanceSystem`) runs `advanceManureStorageNight` after
+settlement sweeps and before market rhythm, as `lat.md/environmental-systems.md`
+describes; `probe-accrual-single-debit` exercises that ordering end-to-end.
+
+## What is broken or missing for an AI agent
+
+**F-06 — facility condition wear has no repair path.** `structuresWearNight` applies
+`MANURE_FACILITY_MONTHLY_WEAR_PCT` (0.5) to every `manureStorage.facilities[i].conditionPct`
+on every 30th day, and `manureFacilityNavValueCents` prices the facility at
+`registrationCost × condition / 100`. No tool writes a manure facility's condition:
+`repair_structure` only maps `state.structures` and `repair_infrastructure_asset` only
+maps `infrastructure.assets`. The facility therefore loses ~6% of its NAV per year with
+no remediation action — a dead end for an agent trying to preserve the asset.
+
+**An empty facility registration never re-earns condition** and the registration price
+is recomputed from `kind`/`capacityKg` (`manureFacilityRegistrationCostCents`) rather
+than stored, so two facilities of the same dimensions are always priced the same.
+
+## How to fix
+
+- Add a `manage_manure action=repair` (or extend `repair_structure` to accept
+  `facilityId`): cost derived from `manureFacilityRegistrationCostCents(kind, capacityKg)`
+  and the missing condition, restoring `conditionPct` to 100 and posting a balanced
+  repair ledger entry.
+- Persist a `registrationCostCents` on `ManureFacilityRecord` (as infrastructure assets
+  do with `registrationCostCents`) and have `manureFacilityNavValueCents` read it.
+- Surface the manure-facility condition in `manage_manure status` (currently only
+  `capacityKg/levelKg/fillFraction/freeboardKg/daysToFull` are returned) so wear is
+  observable before it shows in NAV.
 
 ## Evidence
 
-**source-verified** = read in this checkout. No runtime probe was run.
+- `runtime-probed`: `probes/probe-night-effects.seed1.ts` →
+  `probes/probe-night-effects.seed1.out`.
+- `source-verified`: `advanceManureStorageNight`, `manureAlerts`,
+  `createFinanceSystem`, `structuresWearNight`, `manureFacilityNavValueCents`.

@@ -1,86 +1,72 @@
-# Stage 5 — Cold chain
+# 05 — Cold chain
 
-**Verdict: Partially functional.**
+## Scope
 
-Tank physics is live on every Night tick: passive ambient gain, failure rise,
-serviced-cooler removal, graded dump share, warm/cooler notices, paid `cool_tank` and
-`service_cooler`, and a posted full-dump loss. Two structural gaps remain: the sale
-path hard-blocks any tank above 4 °C before its graded dump/spoilage haircuts can run,
-and bulk-tank capacity is a soft gate with an off-by-one and no invariant bounding
-occupancy. The collect/sale temperature authorities also disagree with multiple herds.
+Trace `manage_dairy action=cool_tank|service_cooler|bind_tank`, per-tick
+warming/cooling, dump shares, notices, recovery, and Night emergency effects.
+
+## Stage verdict
+
+**Partially functional (source-verified).** The per-tick tank model, paid cool-down
+and cooler service, graded dump share, notices and Night full-dump loss are live
+and share one temperature authority. Remaining defects: a capacity gate that is off
+by one and ignores the incoming lot (MC-04), and an alert that misses power-outage
+cooler failure (MC-09).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence | Class |
-| --- | --- | --- | --- |
-| Exposed | Pass | `manage_dairy action=bind_tank|cool_tank|service_cooler|get_dairy_status|clean_spill|repair_fire` (`animal-care.ts:1922-1927`); phase `M/A/E`, domain livestock. Generated schema admits `action`, `herdId`/`herd_id`, `machineId`/`machine_id`, `tankTempC` | source-verified |
-| Reachable | Pass | `bind_tank` requires a delivered, serviceable `bulk_tank` (`bulkTankServiceable`); paid actions check cash and post enabling tools (`animal-care.ts:1965-2008,2010-2088`); collect requires a bound serviceable tank (`registry-livestock.ts:1480-1494`) | source-verified |
-| Executed | Pass | `nextTankTempC` (`dairy-operations.ts:207-248`) → `dairyTankTick` (`661-679`) on Night `advanceHerdForTick` (`livestock-tick.ts:1544-1553`); `tankDumpNotice` (`693-712`) and full-dump loss (`livestock-tick.ts:627-650`); `productUnitsPerHead` applies `(1 − dumpShare)` (`livestock-tick-helpers.ts:534-563`) | source-verified |
-| Effective | Partial | Safe ≤4 °C, full dump ≥9 °C, graded share in between; cooler failure +3 °C/tick toward 20 °C ambient, default removal 1.5 °C/tick, serviced cap 5 °C/tick, thermostat lapse ×0.6. `cool_tank` 900c moves the named herd to 3 °C; `service_cooler` 4,500c sizes capacity. But the sale's `tankDumpShare`/`milkSpoilageShare` haircuts only run after `milkAndBlock` has already refused >4 °C | source-verified |
-| Observable / recoverable | Partial | `get_dairy_status` publishes tank temp, ambient, required capacity, `holdsTarget`, graded dump share, hold/screen/withdrawal; notices `WARM_TANK`/`COOLER_FAILURE`; enabling tools on refusals. Readouts label all herds with the head-weighted mean | source-verified |
-| Settled / durable | Partial | Night full dump posts a balanced `losses`/`livestock_sales` entry from `dumpedMilkLossCents` (`calibrated` base) when `dumpShare >= 1` (`livestock-tick.ts:627-650`); partial-dump/sale spoilage never posts a haircut (gate returns before it) | source-verified |
-| Repeatable / economical | Not re-probed | no cooler failure/recovery cycle executed; capacity gate reads current source only | not re-probed |
+| Gate | Public surface | Registration → availability | Handler / engine | Persisted state | Evidence |
+|---|---|---|---|---|---|
+| Exposed | `manage_dairy action=bind_tank` | `animalCareToolEntries`, order 94.5, phase `M/A/E` | `bulkTankServiceable` guard; writes `herd.tankMachineId` | `tankMachineId` | source-verified |
+| Exposed | `manage_dairy action=cool_tank` | same | `COOL_TANK_COST_CENTS = 900`; sets `tankTempC = TANK_TEMP_TARGET_C` (3) | `herd.tankTempC` | source-verified |
+| Exposed | `manage_dairy action=service_cooler` | same | `COOLER_SERVICE_COST_CENTS = 4500`; writes `cooler.capacityCPerTick = servicedCoolerCapacityCPerTick(ambientC)` | `herd.cooler` | source-verified |
+| Reachable | cooler failure source | `advanceHerdForTick` sets `coolerFailure = event('cooler_failure') || !powerAvailable(state)` | `isEventActive`, `powerAvailable` | event state | source-verified |
+| Executed | per-tick model | `dairyTankTick` → `nextTankTempC` in `advanceHerdForTick` | ambient conduction (`0.12`, cap `4`), failure rise `3`, recovery `1.5`, capacity removal, clamp to `[3, ambient]` | `herd.tankTempC` | source-verified |
+| Effective | dump share | `tankDumpShare`: 0 at `<=4C`, 1 at `>=9C`, linear between | factored into `productUnitsPerHead` (milk scaled by `1 - share`; `>=1` → 0) and `tankDumpNotice` | `herd.productUnits`, `WARM_TANK`/`COOLER_FAILURE` notices | source-verified |
+| Effective | Night full dump | `finalizeHerdTick` posts `dumpedMilkLossCents` and zeroes `productUnits` | `losses` debit / `livestock_sales` credit | ledger | source-verified |
+| Effective | sale-side graded dump | `sellLivestockProduct` applies `tankDumpShare` and `milkSpoilageShare` to revenue; `tankTempC > 9` refuses `COOLER_FAILURE` | `milkOutletBlock`, `milkSpoilageShare` | cash | source-verified |
+| Observable | recovery actions | `get_dairy_status` publishes `tankTempC`, `cooler`, `requiredCapacityCPerTick`, `holdsTarget`, `dumpShare`; `enterpriseAlerts` publishes `dairy:<id>WARM/COOLER` | — | derived | source-verified |
 
-## Full trace
+## Trace detail
 
-1. **Physics**: `nextTankTempC(current, {coolerFailure, ambientC,
-   coolerCapacityCPerTick})` = clamp(target 3, ambient) of
-   `current + passive + failure − removal`; passive =
-   `min(4, (ambient − current)×0.12)`; failure = 3 when active; removal = configured
-   capacity or 1.5.
-2. **Cooler seam**: `coolerForHerdWithTank` applies bound-tank condition and thermostat
-   calibration lapse (`dairy-operations.ts:584-632`).
-3. **Night caller**: `advanceHerdForTick` builds `dairyTankTick` with weather tMax and
-   `cooler.working ? capacity : 0`, writes `herd.tankTempC`, and reduces accrual by
-   `(1 − dumpShare)` (`livestock-tick.ts:1544-1553,1589-1612`).
-4. **Notice/loss**: `tankDumpNotice` raises `WARM_TANK` (no failure) or
-   `COOLER_FAILURE`; at `dumpShare >= 1` Night posts `dumpedMilkLossCents` and zeroes
-   `productUnits` (`livestock-tick.ts:608-650,1811`).
-5. **Recovery**: `manage_dairy cool_tank` pays 900c and sets the named herd to 3 °C;
-   `service_cooler` pays 4,500c and installs `servicedCoolerCapacityCPerTick(ambient)`
-   capped at 5 °C/tick (`animal-care.ts:2010-2088`).
-6. **Capacity gate**: collect computes `usedL = bulkTankOccupancyLitres({lots:
-   state.inventory, herds: state.livestock})` and refuses only when
-   `usedL > tank.milkCapacityL`, with `enablingTool: sell_product`
-   (`registry-livestock.ts:1559-1583`).
-7. **Sale gate**: `milkTank = bulkTankObservation(welfareHerds)` head-weighted;
-   `milkOutletBlock` computes `dumpShare` but hard refusal comes from
-   `milkAndBlock` at >4 °C (`registry-livestock-sales.ts:938-1044`). The post-gate
-   `tankDumpShare`/`milkSpoilageShare` lines (`1257-1288`) therefore only execute at
-   ≤4 °C where both shares are 0.
-8. **Ledger/NAV/Invariants**: Night dump balances; `herd.tankTempC` is finite in
-   [-50,100], `herd.bulkTankUsedL` finite non-negative; no invariant bounds occupancy
-   to capacity (`invariants-livestock.ts:103-108`).
+- **Temperature authority:** `headWeightedTankTempC` (in `dairy-operations.ts`)
+  powers `bulkTankObservation`, used by `get_dairy_status` (single herd) and the
+  sale gate (all dairy herds). `nextTankTempC` is unclamped upward so a warm herd
+  cannot hide behind an average.
+- **Cooler capacity:** `coolerForHerdWithTank` uses `herd.cooler` (default
+  `COOLER_DEFAULT_CAPACITY_C_PER_TICK = 1.5`) multiplied by the bound tank's
+  condition and thermostat lapse factor (`THERMOSTAT_LAPSE_CAPACITY_FACTOR = 0.6`),
+  returning 0 when the tank is not serviceable. `service_cooler` installs
+  `min(5, max(1.5, requiredCoolerCapacityCPerTick(ambient)))`.
+- **Per-tick math:** `nextTankTempC = clamp(current + passive + failure - removal,
+  target=3, ambient)`; `passive = min(4, max(0, (ambient - current)*0.12))` when
+  ambient is supplied and the cooler is not failed; a failure adds `3 C` and zeroes
+  removal. Recovery at the default 1.5 C/tick brings a 9 C tank to 4 C in ~4 ticks.
+- **Dump share:** `tankDumpShare(4)=0`, `tankDumpShare(9)=1`; at 6.5 → 0.5.
+  `productUnitsPerHead` scales the accrued milk by `(1 - dumpShare)` (returns 0 at
+  full dump); `tankDumpNotice` emits `WARM_TANK` (no failure event) or
+  `COOLER_FAILURE`.
+- **Night emergency:** a full dump at Night posts `dumpedMilkLossCents` once (the
+  herd's `productUnits` is then zeroed in the tick) — a real loss, not a silent
+  delete. The event-driven `coolerFailure` also drives the `tankDumpNotice` code.
+- **Sale-side recovery:** a warm (4–9 C) tank is settled with a graded reduction
+  `(1 - dumpShare)` plus `milkSpoilageShare(tankTempC, uncollectedHours)`; at ≥ 9 C
+  the sale is refused `COOLER_FAILURE`.
+- **Paid actions vs persisted truth:** `cool_tank` and `service_cooler` write the
+  same `herd.tankTempC` / `herd.cooler` the tick reads; both are phase-gated to
+  `M/A/E` so a Night emergency cannot be manually mitigated in the same tick.
 
-## Findings and leads
+## Gaps
 
-- **High (MF-02)**: the graded cold-chain haircuts are dead on the sale path.
-  `milkAndBlock` (`dairy-operations.ts:808-816`) refuses `TEMPERATURE` at any tank
-  >4 °C, and the sale returns on that block (`registry-livestock-sales.ts:1022-1043`)
-  before `tankDumpShare`/`milkSpoilageShare` are applied (`1257-1288`).
-  `milkSpoilageShare` is positive only above 4 °C (`dairy-operations.ts:722`), so it
-  can never reduce a sale the handler admits. Fix: for 4–9 °C settle a partial dump
-  (replace the hard refusal with `(1 − dumpShare)`) and compute spoilage from the
-  sold lots' collection stamps; keep ≥9 °C and withdrawal as hard refusals.
-- **Medium (MF-06)**: collect gates the named herd's own `tankTempC`
-  (`registry-livestock.ts:1671,1686`), while sale gates the head-weighted average of
-  all dairy herds (`registry-livestock-sales.ts:938`). With two herds, cooling one
-  can leave the average >4 °C so `cool_tank` cannot unblock the sale. Fix: gate sale
-  per source herd or make `cool_tank`/`service_cooler` accept a herd list; publish
-  each herd's own temperature (also fixes stage-1 labels).
-- **Medium (MF-07)**: bulk-tank capacity is soft and off-by-one. The refusal is
-  `usedL > tank.milkCapacityL` (`registry-livestock.ts:1567`) checked *before* adding
-  the new `requiredL`, so equality passes and an overfill is accepted; `milkUsedL`
-  (`machinery.ts:94`) and `bulkTankUsedL` (`herd-state.ts:286`) have no upper-bound
-  invariant (`invariants-livestock.ts:103-104` checks only non-negative). Fix: refuse
-  `usedL + requiredL > capacity`, write `milkUsedL`, and add an invariant
-  `milkUsedL <= milkCapacityL` (and `bulkTankUsedL <= BULK_TANK_CAPACITY_L`).
-- **Low (MF-13)**: `holdsTarget` compares cooler capacity to
-  `requiredCoolerCapacityCPerTick(ambientC, tankTempC)` evaluated at the *current*
-  warm temperature, so a warm serviced tank reports `holdsTarget: true`
-  (`animal-care.ts:1961-1964,2312`).
-
-## Not verified
-
-No Night cooling failure, dump or recovery cycle was executed (`not re-probed`). The
-dead-haircut and off-by-one conclusions are source-derived.
+- **MC-04 (Medium):** see [06-sale.md](06-sale.md) — the bulk-tank capacity gate in
+  `collectLivestock` compares `usedL > tank.milkCapacityL` (off by one) and does
+  not add the incoming lot's litres; no invariant bounds occupancy.
+- **MC-15 (Medium):** the graded dump share is applied twice — once in
+  `productUnitsPerHead` when the tick accrues milk (`× (1 - dumpShare)`) and again
+  in `sellLivestockProduct` at settlement plus `milkSpoilageShare`. A sustained
+  6 C tank loses `0.64` of a load, not the documented `0.4`.
+- **MC-09 (Low):** `enterpriseAlerts` recomputes `coolerFailure` from only the
+  event (`isEventActive('cooler_failure')`) and omits `!powerAvailable(state)`, so
+  a power-outage warm tank raises no `WARM_TANK`/`COOLER_FAILURE` alert until the
+  next tick's notice.
+- No runtime probe of a failure→warm→dump→recover cycle was run.

@@ -79,6 +79,12 @@ export interface PollinatorNoticeRecord {
   readonly apiaryId: string;
   readonly yearIndex: number;
   readonly day: number;
+  /**
+   * Spray order this notice authorises, once one is booked on the field.
+   * A bound notice covers only that order; an unbound legacy notice keeps the
+   * field/date window as its fallback.
+   */
+  readonly sprayOrderId?: string;
 }
 
 /** One bounded boom-spill release with per machine/field containment state. */
@@ -283,9 +289,8 @@ export function recordSprayResidue(
 ): FarmState {
   const current = hygieneFor(state);
   const index =
-    current?.machines.findIndex(
-      (machine) => machine.machineId === machineId,
-    ) ?? -1;
+    current?.machines.findIndex((machine) => machine.machineId === machineId) ??
+    -1;
   if (current === undefined || index < 0) {
     const registered = registerSprayer(state, machineId, clock);
     return registered.ok
@@ -845,11 +850,19 @@ export function notifyPollinators(
   fieldId: string,
   apiaryId: string,
   clock: SimClock,
+  sprayOrderId?: string,
 ): HygieneResult {
-  const current = hygieneFor(state);
-  if (current === undefined) return { ok: false, code: 'NOT_FOUND' };
+  // A pure beekeeper notice needs no registered machine: create the hygiene
+  // seam on demand instead of refusing until an unrelated sprayer exists.
+  const current = hygieneFor(state) ?? emptyHygieneState();
   if (state.fields.every((field) => field.id !== fieldId)) {
     return { ok: false, code: 'UNKNOWN_FIELD' };
+  }
+  if (
+    apiaryId.length > 0 &&
+    state.apiary.every((entry) => entry.colony.id !== apiaryId)
+  ) {
+    return { ok: false, code: 'UNKNOWN_ID' };
   }
   // FIFO with expiry: a notice past its published validity is useless, and the
   // oldest live notice is dropped so a new bloom spray stays coordinable.
@@ -872,6 +885,9 @@ export function notifyPollinators(
     apiaryId,
     yearIndex: clock.yearIndex,
     day: clock.day,
+    ...(sprayOrderId === undefined || sprayOrderId.length === 0
+      ? {}
+      : { sprayOrderId }),
   };
   return {
     ok: true,
@@ -881,6 +897,51 @@ export function notifyPollinators(
     }),
     data: { id, costCents: 0 },
   };
+}
+
+/** Empty hygiene seam used when a notice precedes any machine registration. */
+function emptyHygieneState(): SprayerHygieneState {
+  return {
+    machines: [],
+    rinsate: [],
+    notices: [],
+    storage: [],
+    contaminationByField: {},
+  };
+}
+
+/**
+ * Binds the oldest live unbound notice for a field to the spray order it
+ * authorises. Returns the state unchanged when no such notice exists, so the
+ * absence of coordination never creates a seam.
+ */
+export function bindPollinatorNoticeToOrder(
+  state: FarmState,
+  fieldId: string,
+  sprayOrderId: string,
+  clock: SimClock,
+): FarmState {
+  const current = hygieneFor(state);
+  if (current === undefined) return state;
+  const nowOrdinal = clock.yearIndex * 365 + clock.day;
+  let boundId: string | undefined;
+  const notices = current.notices.map((notice) => {
+    if (boundId !== undefined) return notice;
+    if (notice.fieldId !== fieldId || notice.sprayOrderId !== undefined) {
+      return notice;
+    }
+    const noticeOrdinal = notice.yearIndex * 365 + notice.day;
+    if (
+      nowOrdinal < noticeOrdinal ||
+      nowOrdinal - noticeOrdinal > POLLINATOR_NOTICE_VALID_DAYS
+    ) {
+      return notice;
+    }
+    boundId = notice.id;
+    return { ...notice, sprayOrderId };
+  });
+  if (boundId === undefined) return state;
+  return withHygiene(state, { ...current, notices });
 }
 
 /** Records a stored pesticide lot with a priced shelf life. */
@@ -942,11 +1003,51 @@ export function inventoryPesticide(
   };
 }
 
+/** Days of validity left on the newest live notice for a field, else null. */
+export function pollinatorNoticeDaysRemaining(
+  state: FarmState,
+  fieldId: string,
+  clock: SimClock,
+): number | null {
+  const now = clock.yearIndex * 365 + clock.day;
+  let remaining: number | null = null;
+  for (const notice of hygieneFor(state)?.notices ?? []) {
+    if (notice.fieldId !== fieldId) continue;
+    const age = now - (notice.yearIndex * 365 + notice.day);
+    if (age < 0 || age > POLLINATOR_NOTICE_VALID_DAYS) continue;
+    const days = POLLINATOR_NOTICE_VALID_DAYS - age;
+    remaining = remaining === null ? days : Math.max(remaining, days);
+  }
+  return remaining;
+}
+
+/** True when a field notice was live on every listed application ordinal. */
+export function pollinatorNoticeCoveredOrdinals(
+  state: FarmState,
+  fieldId: string,
+  ordinals: readonly number[],
+): boolean {
+  if (ordinals.length === 0) return false;
+  const notices = (hygieneFor(state)?.notices ?? []).filter(
+    (notice) => notice.fieldId === fieldId,
+  );
+  return ordinals.every((ordinal) =>
+    notices.some((notice) => {
+      const noticeOrdinal = notice.yearIndex * 365 + notice.day;
+      return (
+        ordinal >= noticeOrdinal &&
+        ordinal - noticeOrdinal <= POLLINATOR_NOTICE_VALID_DAYS
+      );
+    }),
+  );
+}
+
 /** True when an in-date beekeeper notice covers this field. */
 export function pollinatorNoticeActive(
   state: FarmState,
   fieldId: string,
   clock: SimClock,
+  sprayOrderId?: string,
 ): boolean {
   const now = clock.yearIndex * 365 + clock.day;
   return (
@@ -957,7 +1058,12 @@ export function pollinatorNoticeActive(
         // into the next one until its published validity expires.
         now >= notice.yearIndex * 365 + notice.day &&
         now - (notice.yearIndex * 365 + notice.day) <=
-          POLLINATOR_NOTICE_VALID_DAYS,
+          POLLINATOR_NOTICE_VALID_DAYS &&
+        // A bound notice authorises only its own order; an unbound legacy
+        // notice keeps the field/date window as its fallback.
+        (sprayOrderId === undefined ||
+          notice.sprayOrderId === undefined ||
+          notice.sprayOrderId === sprayOrderId),
     ) ?? false
   );
 }

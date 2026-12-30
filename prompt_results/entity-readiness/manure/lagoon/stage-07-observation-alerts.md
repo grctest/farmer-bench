@@ -1,31 +1,48 @@
-# Stage 7 — Observation and alerts (`lagoon`)
+# Stage 7 — Observation and alerts
 
-**Verdict: Pass.** **Evidence class: source-verified** (no runtime probe).
+**Outcome: Partially functional (source-only).** The lagoon is observable through `get_observation.manureReadiness`, `manage_manure action=status`, `scout_field`, and alerts with enabling tools. Gaps: `get_mmp_status.facilities` omits the lagoon (LAG-04); `manage_manure action=status` omits the overflow fine and condition; the pre-registration observation has no `storageKinds` readout; and no explicit "next enabling tool" exists inside `manureAlerts` for the freeboard/fill alerts beyond `manage_manure`.
 
-The lagoon is disclosed through four live surfaces: `manage_manure status`, `buildObservation` (`manureReadinessObservation`), `scout_field`, and the MMP/waste status tools. All prior "no field-scout facility read" caveats are resolved.
+## Trace
 
-## Evidence matrix
+| Observation surface | Exact fields | Source | Evidence |
+|---|---|---|---|
+| `get_observation.manureReadiness` (`buildObservation`) | Present when a plan, storage seam or application records exist. `mmp.{planFiled, annualUpdateDue, annualUpdateOverdue, overduePenaltyCents, recordCount, thresholdAu, enablingTool}`, `pollutionRider.{active, capCents, premiumCents}`, `storageKinds[].{kind,label,overflowFineCents}`, `storage[].{id,kind,label,capacityKg,levelKg,fillPct,freeboardKg,daysToFull,overflowFineCents,conditionPct,enablingTool}`, `windrows[].{id,facilityId,feedstockKg,finishedKg,turnCount,temperatureC,cured,stage,ageDays,cureTargetDays,lastTurnDay,lastTurnYearIndex}`, `massLedger`, `applications[]` | `manureReadinessObservation` (`src/farmbench/engine/observe.ts:5337`), added at `:6033` | `source-verified` |
+| `manage_manure action=status` | `dailyGenerationKg`, `generationEstimator`, `nightFillKg`, `nightFillEstimator`, `facilities[].{id,kind,capacityKg,levelKg,fillFraction,freeboardKg,daysToFull}`, `windrows[].{id,feedstockKg,turnCount,temperatureC,cured}`, `hauls`, `haulsThisYear`, `haulLimitPerYear`, `mmpCadence`, `turnDue[]`, `alerts[]` (ids only) | `manureStorageToolEntries` (`src/farmbench/tools/registry/manure-storage.ts:211`) | `source-verified` |
+| `scout_field` | `manureStorage[].{facilityId,fillFraction,daysToFull}`, `manureStorageEnablingTool: 'manage_manure'` | `src/farmbench/tools/registry/field-work.ts` | `source-verified` |
+| `get_mmp_status` | `animalUnitCapacity`, `herdAnimalUnits`, `effectiveAnimalUnits`, `thresholdAu`, `mmpRequired`, `classification`, `facilities` (catalog only), `initialFilingStatus`, per-fee quotes, `annualFeeDueYearIndices`, `annualUpdateStatus`, `annualUpdateCadence`, `constructionPermitReviewRequired`, `constructionPermitFeeQuoteCents`, `facilityWarnings` | `manureManagementStatus` (`src/farmbench/engine/manure-management.ts:204`) | `source-verified` |
+| `get_waste_status` | `due`, `day`, `collectionDay`, `collectionDaySource`, `lastCollectionDay`, `lastCollectionYearIndex`, `nightSweep.{dueDay, dueYearIndex, due, scheduleAuthority, enablingTool: 'collect_waste'}` | `src/farmbench/tools/registry/operations.ts:79` | `source-verified` |
+| `get_manure_applications` | retained `ManureApplicationRecord[]`, optional `year_index` filter | `src/farmbench/tools/registry/observe.ts:1217` | `source-verified` |
 
-| Gate | Status | Exact evidence |
-|---|---|---|
-| `manureAlerts` live | Pass | Called by `observe-views.ts:5062` (observation alert array) and by `manage_manure status` (`tools/registry/manure-storage.ts:211,254-257`). |
-| `mmpCadenceView` live | Pass | `manure-storage.ts:1363-1368`, `observe.ts:3857`, `tools/registry/manure-storage.ts:253`. |
-| `wasteCollectionDue` live | Pass | `tools/registry/operations.ts:144,152` inside `get_waste_status`. |
-| `buildObservation` discloses lagoon fill/fines | Pass | `manureReadinessObservation` (`observe.ts:3847-3934`): `storageKinds` with `overflowFineCents` (lagoon 18,000), `storage` rows with `capacityKg`, `levelKg`, `fillPct`, `freeboardKg`, `daysToFull`, `overflowFineCents`, `conditionPct`, `enablingTool`. |
-| Scouting discloses lagoon | Pass | `scout_field` publishes `manureStorage: [{facilityId, fillFraction, daysToFull}]` and `manureStorageEnablingTool: 'manage_manure'` (`tools/registry/field-work.ts:973-985`). |
-| Next enabling tool disclosed | Pass | `validateRegisteredToolReference('get_mmp_status')`, `('manage_manure')`, `('get_manure_applications')` at `observe.ts:3858-3862`; `noticeEnablingTool` maps manure/MMP/waste codes to registered tools (`observe-alerts.ts:4513-4519`); `manureAlerts` supply `enablingTool` fields (`manure-storage.ts:1169-1175`). |
+## Alerts (§ `manureAlerts`, `src/farmbench/engine/manure-storage.ts:1162`)
 
-## Complete trace
+| Alert id | Trigger | Severity | Enabling tool | Notes |
+|---|---|---|---|---|
+| `manure:full:<facilityId>` | `fill ≥ 0.8` or `daysToFull ≤ 7` | high if `fill ≥ 0.95` else medium | `manage_manure` | states near capacity |
+| `manure:unsafe_freeboard:<facilityId>` | `!manureStorageSafe(capacity, level, capacity × 0.1)` | medium | `manage_manure` | independent of the full alert |
+| `manure:reconciliation` | `fillKg > 0 && storageKg > 0` | low | `manage_manure` | prints herd/storage/fill kg |
+| `manure:mmp_overdue` | `overduePenaltyCents > 0` or `penalizedUnpaidYears` non-empty | high | `file_report` | prints outstanding years and unpaid penalty |
+| `manure:cured:<windrowId>` | `windrow.cured` | low | `manage_manure` | ready to apply |
+| `manure:turn_due:<windrowId>` | not cured, `turnCount < 3`, ≥ 7 days since last turn | low | `manage_manure` | names `action:turn` |
 
-- **Public tool/action and schema.** `manage_manure action:status` (closed schema, M/A/E); `get_mmp_status` (compliance, `'*'`); `get_waste_status` (operations, `'*'`); `scout_field` (field_work); `get_observation`/`buildObservation` (observe, `'*'`).
-- **Registration/availability.** All single registrations and provider-visible; status/scouting tools are ungated and available from any phase.
-- **Handler → engine mutation.** Read-only — no state change. `manage_manure status` calls the same engine views used by settlement (`manureAlerts`, `manureReconciliation`, `mmpCadenceView`, `daysToFull`).
-- **Scheduler/Night caller.** None for reads; alerts are derived from persisted state and re-evaluated each observation.
-- **Persisted state & invariants.** Reads from `extendedSystems.manureStorage`, `extendedSystems.compliance.manureManagementPlan`, `programsState.applications`, `extendedSystems.waste`, and field state. No writes.
-- **Observation/alert.** `manure:full`, `manure:unsafe_freeboard`, `manure:reconciliation`, `manure:mmp_overdue`, `manure:cured`, `manure:turn_due` (`manure-storage.ts:1185-1268`); waste collection missed / spill / notice-fine / inspection alerts carry enabling tools through `noticeEnablingTool` (`observe-alerts.ts:4513-4519`). `buildObservation` also publishes the pollution rider and MMP cadence (`observe.ts:3874-3881`).
-- **Ledger/NAV settlement.** None (read-only). Enabling-tool references are validated against provider-visible registry names at construction (`tools/registry.ts:973-975`), so an advertised next tool is registered.
-- **Exact source symbols.** `manureAlerts`, `mmpCadenceView`, `wasteCollectionDue`, `buildObservation`, `manureReadinessObservation`, `noticeEnablingTool`, `validateRegisteredToolReference`, `scout_field`, `get_mmp_status`, `get_waste_status`.
+Night notices also map through `noticeEnablingTool` (`src/farmbench/engine/observe-alerts.ts`):
 
-## Resolved since prior audit
+| Notice code | Enabling tool |
+|---|---|
+| `MANURE_OVERFLOW` | `manage_manure` |
+| `AUTOMATION_NO_MANURE_STORAGE` | `manage_manure` |
+| `MMP_ANNUAL_UPDATE_LATE` | `file_report` |
+| `CONSTRUCTION_REVIEW_REQUIRED` / `CONSTRUCTION_REVIEW_OVERDUE` | `file_report` |
+| `COLLECTION_MISSED` | `collect_waste` |
+| `SPILL_PENALTY` | `contain_spill` |
+| `NOTICE_FINE` / `WASTE_INSPECTION` | `get_waste_status` |
+| `DEAD_STOCK_OVERDUE` | `manage_predation` |
 
-The prior caveat "no field-scout facility read of fill or days-to-full" is resolved: `scout_field` now emits `manureStorage` rows with `daysToFull` (`field-work.ts:973-985`) and `buildObservation` emits the full facility view (`observe.ts:3847-3901`). See `findings-and-fixes.md`.
+The alert fan-in in `observe-views.ts:7625` merges `manureAlerts(state)` into `allAlerts` used by `buildObservationTail`, and `MANURE_OVERFLOW` is in `HIGH_SEVERITY_NOTICE_CODES` (`observe-alerts.ts:5776`) so it sorts as high severity.
+
+## Gaps
+
+1. **LAG-04** — `get_mmp_status.facilities` never lists the lagoon; the only place its AU contribution is visible is the aggregate `animalUnitCapacity`.
+2. `manage_manure action=status` returns `alerts[]` as bare ids rather than messages/enabling tools; the rich alert objects are only in `get_observation.alerts`.
+3. The observation only exposes `storageKinds` (including the 18,000¢ lagoon fine) once a seam/plan/record exists; before registration the agent cannot discover the fine from an observation read.
+4. The fill/freeboard alerts name `manage_manure` but not the specific action/args (`haul`/`pile`); the detail must be inferred from the message and status.
+5. No alert fires for a **required initial MMP filing** (LAG-02) or for a construction review when no plan is filed, so the observation under-reports the compliance state of a >500 AU lagoon in that case.

@@ -36,7 +36,7 @@ describe('apiary pollination contracts', () => {
       established.state,
       {
         action: 'accept_contract',
-        offerId: 'POLL-0-60-240',
+        offerId: 'POLL-0',
         hiveCount: 1,
         fieldId: established.state.fields[0]?.id,
       },
@@ -77,7 +77,7 @@ describe('apiary pollination contracts', () => {
     expect(listed.data).toMatchObject({
       offers: [
         {
-          offerId: 'POLL-0-60-240',
+          offerId: 'POLL-0',
           yearIndex: 0,
           startDay: 60,
           endDay: 240,
@@ -90,7 +90,7 @@ describe('apiary pollination contracts', () => {
 
     const tooMany = manageApiaryContracts(
       established.state,
-      { action: 'accept_contract', offerId: 'POLL-0-60-240', hiveCount: 2 },
+      { action: 'accept_contract', offerId: 'POLL-0', hiveCount: 2 },
       context,
     );
     expect(tooMany.code).toBe('OVER_CAPACITY');
@@ -99,15 +99,21 @@ describe('apiary pollination contracts', () => {
     const targetFieldId = established.state.fields[0]?.id ?? 'F-001';
     const unbound = manageApiaryContracts(
       established.state,
-      { action: 'accept_contract', offerId: 'POLL-0-60-240', hiveCount: 1 },
+      { action: 'accept_contract', offerId: 'POLL-0', hiveCount: 1 },
       context,
     );
-    expect(unbound.code).toBe('VALIDATION_ERROR');
+    expect(unbound.code).toBe('OK');
+    expect(unbound.state.apiaryContracts?.[0]).toMatchObject({
+      id: 'POLL-0',
+      direction: 'rent-out',
+      feePosted: true,
+    });
+    assertStateInvariants(unbound.state);
     const accepted = manageApiaryContracts(
       established.state,
       {
         action: 'accept_contract',
-        offerId: 'POLL-0-60-240',
+        offerId: 'POLL-0',
         hiveCount: 1,
         fieldId: targetFieldId,
       },
@@ -115,7 +121,7 @@ describe('apiary pollination contracts', () => {
     );
     expect(accepted.code).toBe('OK');
     expect(accepted.state.apiaryContracts?.[0]).toMatchObject({
-      id: 'POLL-0-60-240',
+      id: 'POLL-0',
       feeCentsPerHive: 7_750,
       colonyIds: ['B-001'],
       status: 'accepted',
@@ -155,7 +161,7 @@ describe('apiary pollination contracts', () => {
     expect(nextSeason.data).toMatchObject({
       offers: [
         {
-          offerId: 'POLL-1-60-240',
+          offerId: 'POLL-1',
           yearIndex: 1,
           startDay: 60,
           endDay: 240,
@@ -186,7 +192,7 @@ describe('apiary pollination contracts', () => {
     expect(listed.data).toMatchObject({
       offers: [
         {
-          offerId: 'POLL-0-60-240',
+          offerId: 'POLL-0',
           yearIndex: 0,
           startDay: 60,
           endDay: 240,
@@ -218,7 +224,7 @@ describe('apiary pollination contracts', () => {
       })),
       apiaryContracts: [
         {
-          id: 'POLL-0-60-240',
+          id: 'POLL-0',
           yearIndex: 0,
           startDay: 60,
           endDay: 240,

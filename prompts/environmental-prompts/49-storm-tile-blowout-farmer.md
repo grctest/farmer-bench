@@ -54,5 +54,6 @@ Symbols below were verified in current `src/`; changed files follow the remediat
 - New or renamed symbols: `src/farmbench/engine/agronomy-field-weather.ts#blowoutProbabilityForField`, `src/farmbench/engine/soil.ts#runoffForField`.
 - Relevant changed files: `src/farmbench/engine/agronomy-field-weather.ts`, `src/farmbench/engine/tile-drainage.ts`, `src/farmbench/engine/agronomy.ts`, `src/farmbench/tools/registry/infrastructure.ts`.
 - Resolved since the matching audit: the sediment-loss finding is resolved: settlement now consumes conveyance-aware loss and debits soil for real yield drag.
+- Storm path calibration (remediation): the storm gate (`STORM_RAIN_MM` = 25, `STORM_WIND_MS` = 12) is reachable across the documented seeds; e.g. seed 1 fires a blowout on day 64 and seed 5 on day 211. A blowout queues a `repair_tile` work order (via `planOperation` + `createWorkOrder`) and `repair_tile` restores 90% of design condition.
 - Remaining high-priority caveat: [High] the profit lens prices soil fertility, direct repair can charge twice and repair never restores the waterway.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/storm-tile-blowout-farmer/findings-and-fixes.md`.

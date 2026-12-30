@@ -1,0 +1,192 @@
+{
+  "queueBefore": {
+    "accepted": [
+      {
+        "id": "H-001",
+        "speciesId": "layer",
+        "head": 60,
+        "slotDay": 1,
+        "queuePosition": 0
+      }
+    ],
+    "queued": [],
+    "capacityUsed": 60,
+    "dailyCapacity": 60,
+    "deferredHead": 0,
+    "overflow": false,
+    "overflowCode": null,
+    "dailyCapacityHead": 60,
+    "usedToday": 0,
+    "remainingToday": 60,
+    "capacityBasis": "herd-scale"
+  },
+  "send40": {
+    "code": "OK",
+    "keys": [
+      "species",
+      "headCount",
+      "scheduledId",
+      "pickupDay",
+      "dueDay",
+      "dueYearIndex",
+      "usedToday",
+      "capacityBasis",
+      "totalHerdHead",
+      "removedValueCents",
+      "remainingToday",
+      "payoutCents",
+      "basePayoutCents",
+      "lateSaleFeedWaste",
+      "lateSaleDiscountCents",
+      "processorStandingScore",
+      "processorStandingScoreBefore",
+      "processorStandingScoreAfter",
+      "processorStandingDelta",
+      "processorStandingPriceMultiplier",
+      "processorStandingKey",
+      "processorStandingTermsMultiplier",
+      "processorSettlementLagDays",
+      "welfareBasePayoutCents",
+      "payoutBasis",
+      "carcassGrade",
+      "gradeMultiplier",
+      "welfareScore",
+      "welfareMultiplier",
+      "publishedWelfareMultiplier",
+      "deliveryAcceptance",
+      "transportCondition",
+      "transportScore",
+      "effectiveHead",
+      "transportPayoutMultiplier"
+    ],
+    "data": {
+      "species": "layer",
+      "headCount": 40,
+      "pickupDay": 15,
+      "dueDay": 15,
+      "usedToday": 0,
+      "remainingToday": 20,
+      "payoutCents": 6018,
+      "basePayoutCents": 6000,
+      "payoutBasis": "spent hens per head",
+      "processorStandingScore": 50,
+      "processorStandingScoreAfter": 52,
+      "processorStandingDelta": 2,
+      "welfareScore": 80,
+      "welfareMultiplier": 1.034,
+      "deliveryAcceptance": {
+        "accepted": true,
+        "priceMultiplier": 1.034,
+        "reasons": [],
+        "nextSlotDay": 15
+      }
+    }
+  },
+  "queueAfter40": {
+    "accepted": [],
+    "queued": [
+      {
+        "id": "H-001",
+        "speciesId": "layer",
+        "head": 20,
+        "slotDay": 8,
+        "queuePosition": 0
+      }
+    ],
+    "capacityUsed": 0,
+    "dailyCapacity": 0,
+    "deferredHead": 20,
+    "overflow": true,
+    "overflowCode": "PROCESSOR_CAPACITY_OVERFLOW",
+    "dailyCapacityHead": 20,
+    "usedToday": 40,
+    "remainingToday": 0,
+    "capacityBasis": "herd-scale"
+  },
+  "send20Overflow": {
+    "code": "NO_DELIVERY_SLOT",
+    "keys": [
+      "species",
+      "herdId",
+      "headCount",
+      "pickupDay",
+      "dailyCapacityHead",
+      "usedToday",
+      "accepted",
+      "queued",
+      "capacityUsed",
+      "dailyCapacity",
+      "deferredHead",
+      "overflow",
+      "overflowCode"
+    ],
+    "data": {
+      "species": "layer",
+      "herdId": "H-001",
+      "headCount": 20,
+      "pickupDay": 15,
+      "usedToday": 40,
+      "dailyCapacityHead": 20,
+      "overflow": true,
+      "overflowCode": "PROCESSOR_CAPACITY_OVERFLOW",
+      "queued": [
+        {
+          "id": "H-001",
+          "speciesId": "layer",
+          "head": 20,
+          "slotDay": 22,
+          "queuePosition": 0
+        }
+      ],
+      "deferredHead": 20
+    }
+  },
+  "queueAfter20": {
+    "accepted": [],
+    "queued": [
+      {
+        "id": "H-001",
+        "speciesId": "layer",
+        "head": 20,
+        "slotDay": 8,
+        "queuePosition": 0
+      }
+    ],
+    "capacityUsed": 0,
+    "dailyCapacity": 0,
+    "deferredHead": 20,
+    "overflow": true,
+    "overflowCode": "PROCESSOR_CAPACITY_OVERFLOW",
+    "dailyCapacityHead": 20,
+    "usedToday": 40,
+    "remainingToday": 0,
+    "capacityBasis": "herd-scale"
+  },
+  "callerPriceRejected": {
+    "code": "VALIDATION_ERROR",
+    "keys": [
+      "tool",
+      "issues",
+      "ignoredArgs"
+    ],
+    "data": {
+      "ignoredArgs": [
+        "grade",
+        "priceCents"
+      ]
+    }
+  },
+  "gateRefusal": {
+    "code": "STANDSTILL_BLOCK",
+    "keys": [
+      "species",
+      "herdId",
+      "reason",
+      "daysRemaining"
+    ],
+    "data": {
+      "species": "layer",
+      "herdId": "H-001"
+    }
+  }
+}

@@ -1,30 +1,48 @@
-# Stage 2 — Raw stem supply (`cut_flowers`, `sunflower_flowers`)
+# Stage 2 — Raw stem supply
 
-**Header:** seed `--seed 1` (no dispatcher probe); ruleset `realism_v1`; opening `scenario.ts#buildStartingState` (10,000,000c, 40-acre base field, two zones, fleet/structures/herds); active domains `farm, livestock, machinery, storage`; horizon 365 days / 4 phases / 1,460 ticks. Claims are `[source-verified]` unless otherwise tagged.
+## Scope
 
-**Stage verdict: Fully functional (source-verified; runtime not re-probed).** A flower bunch raw lot is minted by `applyFlowerHarvestCompletion` through the single `harvestToInventory` choke point, with catalog identity `cut_flowers`/`sunflower_flowers`, unit `bunch`, engine-derived florist grade and a persisted flower-quality snapshot. The `flower` raw-input group is accepted by both post-harvest and value-added processing; one-time consumption is enforced by `consumeInventoryQuantity` and by the `ALREADY_GRADED` guard.
+`harvest_field` and `process_harvest_lot`; verify the actual public supply path for a stem raw
+lot, its grade, units, provenance and one-time consumption; confirm the `flower` raw-input group
+(`cut_flowers`, `sunflower_flowers`) is accepted.
+
+## Audit record
+
+- Seed: `1` (not executed) · Ruleset: `realism_v1` · Opening: `standard` ·
+  Active domains: `farm`, `livestock`, `machinery`, `storage` · Horizon: 365 d × 4 phases
+- Evidence class: `source-verified` only · runtime: not re-probed
 
 ## Evidence matrix
 
-| Gate | Public tool / exact schema | Registration & availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger/NAV settlement | Exact source symbol | Evidence class | Status |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `harvest_field` (order 18/19 in `fieldWorkToolEntries`, `zoneId`/`zones[]` accepted); `plant_field` (order 11); `process_harvest_lot` (`lotId`, `lineId`/`line_id`); `build_postharvest_line` (`lineKind`/`kind`) | One entry each; phase `M/A/E`; no `available`/`prerequisite`; provider-visible | Work-order creation → completion; `processHarvestLot` tool handler at `crop-animal-expansion.ts:112–131` | `applyFlowerHarvestCompletion` mints `FL-<order.id>` bunch lot; `processHarvestLot` consumes raw qty and mints `-GRADED` | Flower harvest completes through `crop-completion.ts`; repeat-cut counters reset/advance at completion; no Night caller for the harvest itself | `FlowerCuttingState` on stand/zone; `InventoryLotState{productId,unit:'bunch',grade,storageQuality.flowerQuality}`; `assertHistoryAndGradedLots` bounds dated graded lots | `get_postharvest_status` lists graded lots and remaining capacity; field status exposes flowering forecast/cut counter; `flowerCoolingGate` refusal names `build_structure`/`repair_structure` | Harvest posts cut labour (`postFlowerCutLabour`) and lot book value; NAV inventory bucket includes bunch lots | `crop-completion.ts#applyFlowerHarvestCompletion` (1380–); `harvestToInventory` (1591–1612); `flower-contract.ts#flowerHarvestReady` (130), `#isFlowerLot` (74), `#flowerBunchesToPounds` (87); `postharvest.ts#lotQuantityKg` (229), `#processHarvestLot` (500) | source-verified | Pass |
-| Reachable | Plant window Apr 1–May 20; cut windows Jun/Jul/Aug/Sep 1–20; `FLOWER_CROP_IDS = ['cut_flowers','sunflower_flowers']`; seed products `seed-cut_flowers`, `seed-sunflower_flowers` exist | `harvest_field`/`plant_field` are in phase `M/A/E`; `flowerHarvestReady` requires stage `flowering`, `cutsThisYear < expectedCutsPerYear`, and a catalog window; `flowerCoolingGate` requires a serviceable cooler before settlement | n/a | n/a | n/a | n/a | Cooling refusal sets the work order `queued` with `COOLING_REQUIRED_CODE` and an enabling tool — an actionable activation path, not a hidden state | n/a | `flower-contract.ts#flowerHarvestReady`; `catalog/data/crops/cut_flowers.json`, `sunflower_flowers.json`; `catalog/data/products/seed.json:246,262`; `infrastructure-assets.ts#flowerCoolingGate` | source-verified | Pass |
-| Executed | `flowerHarvestReady` is re-checked at completion; zoned harvest mirrors counters via `crop-zones.ts#harvestZone` | n/a | n/a | `applyFlowerHarvestCompletion` refuses a lot with no compatible bunch reference price (`crop.base_price.unit !== FLOWER_SALE_UNIT` throws, lines 1415–1419) | n/a | n/a | n/a | n/a | `crop-completion.ts#applyFlowerHarvestCompletion` (1415–1419) | source-verified | Pass |
-| Effective | Raw-input group `flower` accepts both ids: `rawInputProductId` maps `cut_flowers`/`sunflower_flowers` → `'flower'`; `FLOWER_INPUT_IDS` is exactly those two; post-harvest `lotQuantityKg` converts bunches via `flowerBunchesToPounds / LB_PER_KG` | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `value-added-processing.ts#rawInputProductId` (247–255), `#FLOWER_INPUT_IDS` (228–231), `#rawLotQuantityKg` (263–285); `postharvest.ts#lotQuantityKg` (229–262) | source-verified | Pass — no gap |
-| One-time consumption | `processHarvestLot` refuses any lot already carrying `gradedAtYearIndex`, `gradedShelfLifeDays`, `sourceLotId` or `processedFromLotId` with `ALREADY_GRADED` (lines 522–534); `consumeInventoryQuantity` removes a fully consumed lot and reduces value proportionally on partial intake | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `postharvest.ts#processHarvestLot` (500–731); `storage-logistics.ts#consumeInventoryQuantity` (873–917) | source-verified | Pass |
-| Observable / recoverable | `flowerCutWindowAllows`, `createFlowerCuttingState`, `flowerHarvestReady` are pure reads; exploration tools disclose cut windows | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `flower-contract.ts#flowerCutWindowAllows` (113), `#createFlowerCuttingState` (162) | source-verified | Pass |
-| Settled / durable | Harvest lot value is `base_price × quality.valueFactor × flowerCutHoursValueFactor`; NAV sums lot `valueCents` | n/a | n/a | n/a | n/a | n/a | n/a | `engine/ledger.ts#postLedgerEntry`; `engine/labor.ts#postFlowerCutLabour`; `scoring.ts` inventory bucket (771–773) | `crop-completion.ts#applyFlowerHarvestCompletion` (1585–1591); `labor.ts#flowerCutHoursValueFactor` (207–215) | source-verified | Pass |
-| Repeatable / economical | Repeat cuts reset stand to `planted` with GDD 0 and increment `cutsThisYear`; the persisted counter survives the year boundary | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `flower-contract.ts#FlowerCuttingState`; `crop-completion.ts#applyFlowerHarvestCompletion` (1427, 1614+) | source-verified | Pass |
+| Step | Public tool / action | Schema / registration | Availability | Handler → engine | Persisted state + invariant | Observation | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Cut flowers | `harvest_field` (order 18/19, phase `M/A/E`) | closed schema by crop/field/zone; flower cut windows re-checked at completion | field with a flowering stand + catalog cut window + cut counter below plan + serviceable flower cooler | work order → `applyFlowerHarvestCompletion` | `harvestToInventory`: id `FL-<order>`, `productId` = crop id, `unit: 'bunch'`, integer bunches, `grade`, `valueCentsPerUnit`, `storageQuality.handlingClass='ornamental'` + `flowerQuality`, `harvestReport`; stand resets or clears on final cut | crop guide/stage + `get_observation` field/stand read | cut labour posts (wage or acreage fallback) `labor`/`cash` | `src/farmbench/engine/crop-completion.ts:1385`, `src/farmbench/engine/flower-contract.ts:155` `flowerHarvestReady` | `source-verified` |
+| Cooler gate | `build_structure` (`flower_cooler`) → `flowerCoolingGate` | structure kind + cost in `FLOWER_COOLER_BUILD_SPEC` | requires a built, serviceable cooler | `buildFlowerCoolerStructure`; harvest refuses/queues order with `COOLING_REQUIRED` when no serviceable cooler | structure row `capacityUnit: 'bunch'`, `holdingTempC`/`holdingRhPct`; order queued with `pausedReason: COOLING_REQUIRED` | `get_storage_status` / harvest-notice | construction capital | `src/farmbench/engine/infrastructure-assets.ts:464` `flowerCoolingGate`, `:727` `buildFlowerCoolerStructure` | `source-verified` |
+| Post-harvest grading | `process_harvest_lot` (order 142, `M/A/E`) | `lotId`, `lineId` | owned `flower_grading` line (or other line); lot must be a flower bunch lot for `flower_grading`; not already graded/processed; not pledged | `processHarvestLot` → consumes raw (whole/partial) and mints `<lot>-GRADED` | graded emits `gradedAtYearIndex/Day`, `gradedShelfLifeDays=7`, `gradedSpoiled:false`, `sourceLotId`; `lotQuantityKg` converts bunches via `flowerBunchesToPounds`; `advancePostharvestNight` later writes down once | `get_postharvest_status` graded-lot age/shelf/spoiled + `postharvestAlerts` | labour + utilities + inventory premium posting; dated life 7 days | `src/farmbench/engine/postharvest.ts:230` `lotQuantityKg`, `:508` `processHarvestLot`, `:200` `POSTHARVEST_GRADED_SHELF_LIFE_DAYS` | `source-verified` |
+| Flower raw-input group | `process_value_added_batch` accepts `cut_flowers` / `sunflower_flowers` | handler accepts `lineId`/`lotId` (+ `packaged`) | raw lot `productId` in `FLOWER_INPUT_IDS` | `rawInputProductId` maps both ids → `'flower'`; `bouquet`/`wreath`/`dried_flowers` declare `inputProductId: 'flower'`, `inputAliases: ['cut_flowers','sunflower_flowers']` | `rawLotQuantityKg` converts bunches through `flowerBunchesToPounds`/`LB_PER_KG` (only for known flower ids and `unit === 'bunch'`) | status readout `inputAliases` per line | n/a | `src/farmbench/engine/value-added-processing.ts:252` `rawInputProductId`, `:268` `rawLotQuantityKg`, `:61-200` `PROCESSING_LINES` | `source-verified` |
+| One-time consumption | `process_value_added_batch` | n/a | same as above | `consumeInventoryQuantity(inventory, lotId, consumedUnits)` removes a fully consumed lot and pro-rates value otherwise | lot row deleted at zero; `processedFromLotId` recorded on output; second pass on same lot impossible once gone | `get_inventory` / status | raw value moves into output book value; transformation cost capitalised | `src/farmbench/engine/storage-logistics.ts:1036` `consumeInventoryQuantity` | `source-verified` |
 
-## Complete trace (symbol level)
+## Notes and gaps
 
-The only settlement site for a cut flower is `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`. It re-derives quality through `harvestQualityOverlay` (lines 1447–1457), gates on `flowerCoolingGate` (1459–1492), and mints the raw lot through `harvestToInventory` with `id: 'FL-<order.id>'`, `cropId` equal to a catalog flower id, `handlingClass: FLOWER_HANDLING_CLASS`, `unit: FLOWER_SALE_UNIT` (`'bunch'`), `grade: quality.grade` and `storageQuality` carrying the flower-quality snapshot (lines 1591–1612) `[source-verified]`. `isFlowerLot` (`flower-contract.ts:74–82`) recognises the lot by product id and/or handling class, so `processValueAddedBatch` classifies it as a flower source (`value-added-processing.ts:910`) and `rawLotQuantityKg` converts bunches to kg through `flowerBunchesToPounds(cropId, qty) / LB_PER_KG` (272–282) `[source-verified]`.
+- A flower cut requires a serviceable **flower cooler** (`flowerCoolingGate`); without it the
+  harvest order is queued (`COOLING_REQUIRED`), not silently minted. This is an explicit enabling
+  step the agent sees on the notice.
+- Flower raw lots are bunch-denominated (`FLOWER_SALE_UNIT = 'bunch'`); every mass-based consumer
+  converts through `flowerBunchesToPounds` (`cut_flowers` 0.8 lb/bunch, `sunflower_flowers`
+  1.2 lb/bunch), so a bunch is never priced as a bushel.
+- `processHarvestLot`'s `flower_grading` line keeps the persisted flower grade rather than forcing
+  `florist_a`; the graded lot takes a fixed 7-day dated life.
+- Grain-specific outlet gates reject flower bunches (`bushelOnlyLotBlock` in `market-sale-paths.ts`),
+  so raw stems cannot leak into the elevator.
 
-`flowerHarvestReady` (130–142) is the shared whole-field/zoned gate: stage must be `flowering`, `cutsThisYear < expectedCutsPerYear`, and the run day must fall inside a catalog cut window. `createFlowerCuttingState` rejects a non-positive cut count or an empty window list (162–185), so a stand cannot exist without a valid plan `[source-verified]`.
+## Gate assessment
 
-One-time consumption has two owners: `processHarvestLot` refuses rework of a graded/processed lot with `ALREADY_GRADED` (522–534), and `consumeInventoryQuantity` deletes a fully consumed lot or reduces its quantity and value proportionally (891–916). A graded flower lot keeps `productId = cut_flowers`, `unit = bunch`, the persisted flower grade and `sourceLotId`, and receives a 7-day dated shelf life from `POSTHARVEST_GRADED_SHELF_LIFE_DAYS` (`postharvest.ts:643–661`) `[source-verified]`.
-
-**Gap check required by the prompt:** the `flower` raw-input group is `['cut_flowers','sunflower_flowers']` in both `rawInputProductId` and `FLOWER_INPUT_IDS`; no raw-input gap was found `[source-verified]`.
-
-**Not re-probed:** whether a seed-1 opening actually reaches a flowering stand inside the four cut windows is a runtime question; no dispatcher or season run was executed.
+| Gate | Outcome |
+|---|---|
+| Exposed | Pass — `harvest_field`, `process_harvest_lot`, `build_structure` are single registry entries |
+| Reachable | Pass — coolers can be built from opening cash (`FLOWER_COOLER_BUILD_SPEC`), cut gate is state-derived |
+| Executed | Not runtime-probed (source shows the handler/settlement wiring) |
+| Effective | Pass — grade, units, provenance and one-time consumption are persisted and re-read at sale |
+| Observable & recoverable | Pass — `COOLING_REQUIRED` notice names its enabling tool; `get_postharvest_status` reports aged/spoiled graded lots |
+| Settled & durable | Pass — cut labour, post-harvest cost and shelf-life write-down post to the ledger |
+| Repeatable & economical | Not assessed — no run |

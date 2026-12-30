@@ -1,58 +1,101 @@
 # Stage 3 — Pricing and settlement math
 
-Persona: seed `1` · ruleset `realism_v1` · standard opening · 365-day horizon. Runtime **not re-probed**.
+## Scope
 
-## Where the price is actually computed
+Verify the instrument is priced and settled from persisted state with integer cents,
+bounded inputs and the published constants, not from a caller label: `creditDecision` and
+`borrowOperatingLine` price the draw from prime and standing. Seed `1`, ruleset
+`realism_v1`, opening `standard`, horizon 365 days. Evidence class: `source-verified` only.
 
-The prompt cites `creditDecision` and `borrowOperatingLine` as pricing the draw from prime and standing. **Neither does.** `creditDecision(rating, amountCents, product, prerequisites)` is an underwriting decision returning `{approved, product, amountCents, lagDays, reason?}` with no rate input or output (`credit.ts` `:385-484`). `borrowOperatingLine(state, amountCents, clock)` moves principal only (`finance.ts` `:274-312`). The only operating-line rate computation is in `interestAccrualNight`:
+## Pricing chain (current source)
 
-```ts
-// src/farmbench/engine/finance/lending-night.ts:71-86
-const stepUpPts = state.programsState?.funds?.['lender_spread_step_up_pts'] ?? 0;
-const packageSpreadPts = lenderLineSpreadPts(state.programsState?.funds ?? {}, clock.yearIndex);
-const standingFactor = lenderStandingTermFactor(state);
-const lineRateBps = Math.round(
-  (DEFAULT_PRIME_PCT +
-    (creditRateSpreadPct(rating === 'D' ? 'C' : rating) +
-      stepUpPts + packageSpreadPts) * standingFactor) * 100,
-);
-let next = accrueInterest(state, lineRateBps, 1, clock);
-```
+- `creditDecision` is underwriting-only and prices no rate (documented in
+  `lat.md/finance.md`); `borrowOperatingLine` posts principal only. Pricing is applied by
+  the Night pass, not at draw time.
+- Charged rate: `src/farmbench/engine/finance/lending-night.ts#operatingLineRateBps`:
+  `allInPct = DEFAULT_PRIME_PCT (8.0) + (creditRateSpreadPct(rating) + stepUpPts +
+  lenderLineSpreadPts(funds, year)) × lenderStandingTermFactor(state)`, then
+  `min(8.75, max(7.75, allInPct))` using `CALIBRATED_LENDERS.commercialOperating`.
+- Inputs are persisted: rating from `programsState.applications`
+  (`creditRatingFromApplications`, default `B`), step-up from
+  `funds['lender_spread_step_up_pts']`, package spread from `lenderLineSpreadPts`, and
+  lender standing from `reputation.counterparties.lender` via
+  `lenderStandingTermFactor`. No caller input reaches any of these.
+- Accrual: `interestAccrualNight` calls
+  `accrueInterest(state, operatingLineRateBps, 1, clock)`
+  (`src/farmbench/engine/finance.ts#accrueInterest`) which posts
+  `round(debtCents × annualRateBps / (10000 × 365))` per Night: debit `interest`, credit
+  `accrued_interest`, and raises `debtCents` by the same amount.
+- Repayment: `repayOperatingLine` pays accrued interest first (`accrued_interest`), then
+  principal (`operating_loan`), capped at `min(amount, debtCents, cashCents)`; a full
+  payoff bumps lender standing +3 once per crop year
+  (`recordOperatingLinePayoffCredit`).
+- `creditRateBps('operating_line', rating, DEFAULT_PRIME_PCT)` exists for read-only
+  displays and equals `prime + rating spread` (unbanded, unstanding).
 
-## Trace
+## Defect: the band ceiling makes every rate constant
 
-| Element | Detail | Exact source symbol | Evidence |
-|---|---|---|---|
-| Rate inputs | persisted rating marker (`credit_rating:<x>`), `lender_spread_step_up_pts`, `lender_line_spread:<year>:pts`, lender reputation score | `credit.ts#creditRatingFromApplications` (`:583-601`), `lender.ts#lenderLineSpreadPts` (`:433-441`), `reputation.ts#getReputationScore` (`:150-155`) | source-verified |
-| Rate formula | prime 8.0 + (rating spread + step-up + package spread) × standing factor, in bps | `finance/lending-night.ts#interestAccrualNight` (`:63-103`) | source-verified |
-| Accrual | `interestCents = round(debtCents × annualRateBps × days / (10000 × 365))`, integer cents; posts `interest` debit / `accrued_interest` credit and `debtCents += interest` | `finance.ts#accrueInterest` (`:389-432`) | source-verified |
-| Compounding | Interest is capitalized into `debtCents`, so each night's charge compounds | `finance.ts` (`:405-431`) | source-verified |
-| Draw price | Draw itself has no rate/fee; interest begins the next Night on the outstanding balance | `finance.ts#borrowOperatingLine` (`:274-312`) | source-verified |
-| Repayment | Pays min(request, debt, max(0,cash)); clears `accrued_interest` first, then `operating_loan` | `finance.ts#repayOperatingLine` (`:320-386`) | source-verified |
-| Settlement at lien payoff | Pays only the `operating_loan` principal, leaves `accrued_interest`; `debtCents` reduced by the principal | `registry/finance-credit.ts#pay_off_lien` (`:1039-1100`), `finance.ts#syncDebt` (`:315-317`) | source-verified |
-| Readout rate | `get_lender_status.recorded.rateBps = creditRateBps('operating_line', rating, 8)`; `get_credit_status.rateBps = creditRateBps(authoritativeProduct, …)` where `authoritativeProduct` is `equipment_term` or `government_direct` | `registry/finance.ts` (`:1424-1429`, `:1712-1716`) | source-verified |
-| Bounded inputs | `creditRatePct` rejects non-finite/negative prime; `accrueInterest` returns unchanged at `debtCents <= 0` or rounded interest 0; product caps are finite | `credit.ts` (`:357-375`), `finance.ts` (`:395-403`), `credit.ts#CREDIT_PRODUCT_CAPS_CENTS` (`:97-109`) | source-verified |
+The minimum possible pre-clamp value is
+`8.0 + (2.5 + 0 + 0) × 0.9 = 10.25%` (rating A, best standing factor 0.9, complete
+package). `commercialOperating.maxRatePct` is `8.75`. Therefore the `Math.min(8.75, …)` in
+`operatingLineRateBps` always binds: every rating, package, step-up and lender standing
+produces `875` bps. Pure helper evaluation on the standard opening returned `875` for
+`A/B/C/D × score 0/50/100`. Consequences:
 
-## Worked source-derived arithmetic (no runtime)
+- The rating spread, the package spread, the covenant step-up, and
+  `lenderStandingTermFactor` have no effect on charged interest.
+- The band floor (`7.75`) is unreachable.
+- The previously resolved `OL-02/TL-02` application of `lenderStandingTermFactor` is
+  present in code but economically inert on the operating line (it still prices term
+  loans in `issueTermLoan`).
 
-At the neutral lender score 50 (`standingFactor = 1`, no step-up, no package spread) and rating B, the Night rate is `round((8.0 + 4.0) × 100) = 1200 bps`. On a fully drawn 5,000,000¢ line, the unrounded daily charge is `5,000,000 × 0.12 / 365 ≈ 1,643.84¢`; daily rounding plus capitalization over 365 days compounds to about `5,000,000 × ((1 + 0.12/365)^365 − 1) ≈ 637,000¢` of interest. This is arithmetic on published constants, not a measured season outcome.
+This is `OL-11` (High).
+
+## Settlement math properties
+
+- Integer cents throughout: `accrueInterest` uses `Math.round` once; `borrowOperatingLine`
+  and `repayOperatingLine` reject non-safe-integer amounts; `postLedgerEntry` asserts
+  safe-integer balances and debits = credits.
+- Bounded inputs: `creditRatePct` rejects negative prime; `operatingLineRateBps` clamps to
+  the calibrated band; `lenderLineSpreadPts` ignores malformed values.
+- Source-derived illustration: 1,000,000¢ drawn on day 1 at 875 bps accrues
+  `round(1,000,000 × 875 / (10,000 × 365)) = 240¢` per Night; 365 Nights = `87,600¢`
+  (vs 87,500¢ exact). This is a rounding note, not a defect.
 
 ## Evidence matrix
 
-| Claim | Evidence | Basis |
+| Gate | Result | Evidence |
 |---|---|---|
-| The charged rate is persisted-state-derived | rating, step-up, package spread and reputation are all fields of `FarmState` | source-verified |
-| The readout rate equals the charged rate | **No** — the readout omits step-up, package spread and standing factor; `get_credit_status` doesn't publish a line rate at all | source-verified |
-| A caller can set the rate | **No** — `rateBps`/`primePct`/`baseRateBps` are echoed as ignored on the line tools; the borrow schema does not admit them | source-verified |
-| The calibrated commercial operating band prices the line | **No** — `CALIBRATED_LENDERS.commercialOperating` has no caller | source-verified |
-| Settlement posts exactly once | Repayment is a single posting; `pay_off_lien` is idempotent per collateral id via the payoff artifact | source-verified |
+| Exposed | pass | `borrow_operating_line`, `repay_operating_line`, `get_credit_status`, `get_lender_status` each registered once |
+| Reachable | pass | read rate from `get_credit_status.lineRateBps` / `get_lender_status.rateBps` |
+| Executed | pass (source) | `interestAccrualNight` → `operatingLineRateBps` → `accrueInterest` |
+| Effective | **fail** | rate is constant 875 bps (`OL-11`); rating/standing do not change charged interest |
+| Observable | partial | `lineRateBps` and `rated` fields published, but they cannot vary (and other readouts may show unbanded rates, `OL-19`) |
+| Settled / durable | pass | balanced interest posting, `debtCents` invariant, NAV liability |
+| Repeatable | pass | deterministic integer math, no RNG |
+
+## Complete trace
+
+| Element | Detail |
+|---|---|
+| Public tools | `borrow_operating_line`, `repay_operating_line`, `get_credit_status` |
+| Handler | `financeToolEntries` (orders 20, 21, 27) |
+| Engine pricing | `src/farmbench/engine/finance/lending-night.ts#operatingLineRateBps` |
+| Engine posting | `src/farmbench/engine/finance.ts#accrueInterest`, `#borrowOperatingLine`, `#repayOperatingLine` |
+| Night caller | `interestAccrualNight` (`src/farmbench/engine/finance/lending-night.ts`), called by `createFinanceSystem` |
+| Persisted state | `finance.debtCents`, ledger `operating_loan`, `accrued_interest`, `interest`, `cash` |
+| Invariants | `debtCents == operating_loan + accrued_interest`; debits == credits; non-negative debt |
+| Observation | `get_credit_status.lineRateBps`, `get_lender_status.rateBps`; `accrueInterest` is not surfaced as a per-night notice |
+| Ledger / NAV | interest debit `interest` / credit `accrued_interest`; NAV liability includes `finance.debtCents` |
+| Evidence class | `source-verified` (pure helper evaluated; no dispatcher run) |
 
 ## Findings
 
-- **OLC-03** (Medium) — published line rate ≠ charged line rate.
-- **OLC-07** (Medium) — calibrated commercial operating lender table is dead; charged spread exceeds the published band.
-- **OLC-13** (Low) — prompt-cited pricing symbols do not price.
+- **OL-11 (High)** — band clamp makes the charged rate a constant 875 bps.
+- **OL-19 (Low)** — `get_lender_status.whatIf` uses unbanded `creditRateBps` for the
+  hypothetical rate, and `get_credit_status.rateBps` reports the equipment/government rate.
 
-## Stage verdict
+## What this stage cannot claim
 
-**Partially functional.** The charge itself is live, integer-cent and state-derived; the disclosed price and the calibrated price authority diverge from it.
+No runtime probe was run. The constant-rate result is source arithmetic, not a live
+accounting observation.

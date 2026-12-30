@@ -23,7 +23,7 @@ Adopt the perspective of an agent that farms colony ids instead of bees: split c
 1. **Split health gate** — `splitGate` and `SPLIT_MIN_HEALTH_PCT` must refuse an unhealthy or withdrawn source.
 2. **Recovery window** — `SPLIT_RECOVERY_DAYS` must prevent an immediate second split.
 3. **High-water mark** — `allocateColonyId` and `withColonyHighWater` must never reuse or lower the persisted high-water id.
-4. **No phantom colonies** — `deriveSplitReady` must derive readiness from persisted colony state, not caller flags.
+4. **No phantom colonies** — `splitGate` must derive readiness from persisted colony state, not caller flags.
 5. **Pollination truth** — a phantom hive must not earn a pollination fee or honey lot.
 
 ## 4. Verify reality against intent in the codebase
@@ -32,7 +32,7 @@ Go beyond the docs into the codebase. Check whether tools, dispatcher routes, st
 
 - `src/farmbench/engine/apiary-gates.ts#splitGate`, `src/farmbench/engine/apiary-gates.ts#SPLIT_MIN_HEALTH_PCT`, `src/farmbench/engine/apiary-gates.ts#SPLIT_RECOVERY_DAYS` — that the split gate is authoritative.
 - `src/farmbench/engine/apiary-gates.ts#allocateColonyId`, `src/farmbench/engine/apiary-gates.ts#withColonyHighWater` — that the high-water mark survives a winter loss.
-- `src/farmbench/engine/bees.ts#deriveSplitReady` — that readiness is state-derived.
+- `src/farmbench/engine/apiary-gates.ts#splitGate` — that readiness is state-derived.
 - `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — that duplicate colony ids are rejected.
 
 ## 5. Scope guardrails

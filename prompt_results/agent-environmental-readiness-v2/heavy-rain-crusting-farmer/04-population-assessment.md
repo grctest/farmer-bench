@@ -1,73 +1,37 @@
-# Stage 4 - Population assessment
+# Population assessment
 
-Design basis: `lat.md/crops.md#Planting timing and weather losses`,
-`lat.md/tool-domains.md#Result codes`.
+## Scope
 
-## What works (source-verified)
+Emerged plants versus target population and the replant trigger; is the trigger surfaced and reachable through tools?
 
-- `src/farmbench/engine/timing-curves.ts#REPLANT_TRIGGERS` (lines 484-542)
-  publishes a threshold, target and deadline for corn, soybean, oats, barley,
-  pumpkin, canola, potato and sugar beet, with derivation comments.
-- `#replantTriggered(cropId, plantsPerAcre, plantingDay)` (lines 559-576)
-  validates inputs, requires `plantingDay <= deadlineDay` and
-  `plants < threshold`.
-- `src/farmbench/tools/registry/observability.ts#getReplantAdvice` (lines
-  2731-2813) reports `emergedPlantsPerAcre`, `targetPlantsPerAcre` with
-  `targetSource` (`planted` or `trigger_table`), `crustLossPct`,
-  `replantRecommended`, `hailReplantRecommended` and `replantFeasible` (season
-  GDD remaining). It converts the stand's run day to Jan day-of-year before the
-  trigger, which is the correct coordinate conversion.
-- `src/farmbench/engine/varieties.ts#remainingSeasonGddForDay` is the shared
-  feasibility basis for advice and rescue economics.
+## What works
 
-## Gaps for an agent
+- **The trigger is population-based and calibrated.** [`REPLANT_TRIGGERS`](../../../src/farmbench/engine/timing-curves.ts#L484) sets corn 18,000 / 32,000 plants/ac by day 145 (Jan-based), soybean, oats, barley, pumpkin, canola, potato and sugar beet. [`replantTriggered`](../../../src/farmbench/engine/timing-curves.ts#L559) returns true only before the deadline and below the floor. *source-verified, unit-tested.*
+- **The trigger is computed from emerged population, not planted seed.** `cropWeatherStress` derives `emergedPlants = priorEmerged × (1 − crustLossFraction)` and calls `replantTriggered(crop, emerged, janDayOfYearFromRunDay(stand.plantingDay))`. The planting/advice day is correctly converted to Jan-based DOY. *source-verified.*
+- **`get_replant_advice` is registered and returns the trigger.** On the legacy whole-field probe it returned `cropId: corn`, `plantingDay: 54`, `emergedPlantsPerAcre: 17665.91`, `targetPlantsPerAcre: 32000`, `targetSource: "planted"`, `crustLossPct: 20.96`, `replantRecommended: true`, `replantFeasible: true`, `enablingTool: plant_field`. *runtime-probed.*
+- **Alerts are generated.** `crop:replant:F-001` (high) and `crop:crust:F-001` (medium) were emitted in `get_observation`; a `crop:population_gap:F-001` alert also exists for stands below 90% of target but not yet below the replant floor. All name `get_replant_advice`. *runtime-probed, source-verified.*
+- **Feasibility is a real read**: `replantFeasibleForDay(state.clock.day, stand.gddTarget)` uses the canonical remaining-season GDD (`varieties.ts#remainingSeasonGddForDay`). *source-verified.*
 
-- Zone blind spot (H1): `getReplantAdvice` reads only `field.cropStand`
-  (line 2747). Its provider schema still advertises `zone_id` in the committed
-  tool reference `docs/reference/tools/observe.json`, but the handler never
-  reads it and does not echo it as ignored, so a zone-scoped request silently
-  returns whole-field data. `get_zone_detail`'s `stage` also comes from
-  `field.cropStand` (observability.ts line 1344), so it is `null` for every
-  zone on a zoned field, and `get_zone_alerts` only reports pest/disease/spray
-  stress (`src/farmbench/engine/zone-observability.ts`, lines 559-622). No tool
-  exposes zone emerged population, target, crust state or replant verdict.
-  Re-audit correction: zone stand stage and quality do leak through
-  `get_crop_guide` strips (observability.ts lines 1902-1920) and NAV zone lines
-  (zone-observability.ts lines 190, 231), so the blind spot is the decision
-  readout, not literally every field.
-- Fresh rain (M1): the advice computes crust loss from
-  `stand?.crustRain48hMm ?? 0` (line 2769-2772) and lists caller
-  `rainMmLast48h` in `ignoredCallerFields` (2753-2756). It also prefers the
-  persisted `stand.crustLossPct` over a fresh recomputation (2799-2800), so an
-  older smaller event masks a larger fresh storm. `rainMmLast48h` now exists on
-  the field (`weather.ts` lines 151-169, published by `get_field_status` lines
-  655-658), so the fix is a state read, not a new accumulator.
-- Sticky verdict (M4): `replantRecommended` is only ever written when true
-  (`agronomy.ts` line 1972, applied by `crop-zones.ts#withStandTelemetry` lines
-  1802-1814). Nothing clears it when population recovers, when the deadline
-  passes, or when a roll breaks the crust; the harvest or a new stand is the only
-  reset. The advice prefers the persisted value over `trigger && feasible`
-  (line 2801-2802), and `plant_field` treats it as a failed stand
-  (`registry-work-order-planting.ts` lines 845-847).
-- Deadline semantics (M3): the trigger's `deadlineDay` is compared with the
-  stand's **planting day** (`crop-zones.ts` line 1896, observability line 2766),
-  not the day the decision is made. The table comments (potato "leaving a replant
-  work window", sugar beet "so a crust-killed stand can still be rebound and
-  replanted") describe a replant-window deadline. A stand planted before the
-  deadline keeps triggering all season; a stand planted after it never triggers.
-- The advice publishes neither the threshold nor the deadline it evaluated, and
-  `replantRecommended` can be true while `replantFeasible` is false (the
-  persisted flag wins). The generic `crop:crust` alert carries no deadline,
-  unlike the canola alert (L8).
-- Canola alert deadline (L7): `canolaCrustAlertDeadlineRunDay`
-  (`observe-alerts.ts` lines 306-310) uses the final planting day (Jan 140,
-  `timing-curves.ts` lines 960-991), while the trigger deadline is Jan 115
-  (`REPLANT_TRIGGERS.canola.deadlineDay`). The alert publishes both
-  (`replantDeadlineDay`, lines 1538-1545) and can tell an agent to replant after
-  the trigger no longer recommends it.
+## What is broken or missing for an AI agent
 
-## Verdict
+1. **CRITICAL — on default zoned fields no population baseline is ever published, so the trigger can never fire.** Zone planting does not set `emergedPlantsPerAcre`/`targetPlantsPerAcre`; `cropWeatherStress` reads `field.cropStand` (undefined); `get_replant_advice` reads `field.cropStand` (returns `cropId: null`, `emergedPlantsPerAcre: null`, `replantRecommended: false`). Runtime probe seed 1 confirmed this at days 55–60 despite 27.1 mm rain. *runtime-probed.*
+2. **`get_replant_advice` ignores caller `rainMmLast48h` and `plantingDay`.** It returns `ignoredArgs: ['plantingDay']` and computes `crustLoss` only from `stand.crustRain48hMm`. If the stand has no persisted crust accumulator (e.g. the read happens before the next agronomy tick), a known heavy-rain morning is invisible. *runtime-probed, source-verified.*
+3. **The description promises `crop` but the schema rejects it.** `get_replant_advice({fieldId, crop: "corn"})` returns `VALIDATION_ERROR`. The `crop` fallback is only reachable via handler args that the provider schema does not allow. *runtime-probed.*
+4. **The tool claims to read persisted stand data only**, so on a zoned field it cannot aggregate two zone populations; even if zones carried populations, the advice would need a zone-level or aggregated view. *source-verified.*
+5. **`targetSource` is `trigger_table` when no stand exists**, which can read as if a target population is known when the field actually has no crop stand. *source-verified.*
 
-**Exposed but not reliable.** On a whole-field stand the numbers are correct on
-persisted state; the trigger coordinate, stickiness, deadline basis and
-zone-blindness mean an agent cannot trust the verdict as a decision input.
+## Fixes
+
+- Extend `get_replant_advice` to resolve either the whole-field stand or the relevant zone stands (accept `zoneId`; aggregate `emerged`/`target` across zones or return a `zones[]` array).
+- Compute `crustLossPct` on read from the live `field.rainMmLast24h`/`rainMmLast48h` and current weather when `stand.crustRain48hMm` is absent or stale, instead of ignoring the inputs; alternatively invoke a pure `cropWeatherStress` on read-only state.
+- Add `crop`, `zoneId` and `rainMmLast48h` to the generated provider schema for `get_replant_advice` (or remove the misleading description and echo contract).
+- When a field has no stand, return `cropId: null`, `targetSource: null` and a clear `reason: 'no-stand'` instead of a trigger-table target.
+- Surface zone `emergedPlantsPerAcre`/`targetPlantsPerAcre` in `get_field_status`.
+
+## Evidence
+
+- Evidence classes: `runtime-probed`, `source-verified`, `unit-tested`.
+- Probe: seed 1 legacy whole-field day 58 `get_replant_advice` and `get_observation` alerts; seed 1 zoned days 55–60 null advice; arg-validation probes.
+- Existing tests: `tests/unit/observation-completeness.test.ts` crust/replant tests currently fail on a fixture `cropStand` missing `qualityHistory` (pre-existing); the `w5` population/replant test passes.
+- Related docs: [`lat.md/crops.md`](../../../lat.md/crops.md), [`lat.md/tool-catalog.md`](../../../lat.md/tool-catalog.md).
+

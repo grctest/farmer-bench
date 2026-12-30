@@ -1,39 +1,51 @@
-# Stage 12 — Failure modes and recovery
+# 12. Failure modes and recovery
 
-**Stage verdict: Fully functional.** Evidence: source-verified (no runtime probe).
+## Scope
 
-## Guard matrix (each forced path)
+Force each guard: 42-day lead not cleared, wrong crop scope, no co-op contract, full clamp, clamp beyond 30 days or without frost protection, mud, frost, unqualified operator, dry tank, grounded machine, overdue service, cold start, rejected quote or sale. Verify each rejection is specific and non-destructive with a disclosed next enabling tool; no path mints cash, duplicates the asset, half-applies a lift or strands a queued order. `assertStateInvariants` must hold across every failure and retry.
 
-| Guard | Rejection code / behavior | Enabling tool | Non-destructive? | Source |
-|---|---|---|---|---|
-| 42-day lead not cleared (arrival after year) | `LEAD_TIME_EXCEEDS_HORIZON` (buy & lease) | `buy_machine`/`lease_machine` | yes, before cash | `machinery.ts:970–985,1766–1780` |
-| Arrival past lifting window | `OUTSIDE_LIFTING_WINDOW` + `availableDay`/`window` | `end_day` | yes, before cash | `machinery.ts#liftingWindowRefusal` |
-| Wrong crop scope at activation | `IMPLEMENT_INCOMPATIBLE` + reason | `configure_machine` | yes, before work | `registry-work-order-activation.ts:1355–1460` |
-| No co-op contract | ⚠ 0.8 fallback, no refusal | `sign_marketing_contract` (alert) | yes | `timing-curves.ts#contractSettlementMode` → BEET-AUD-01 |
-| Full clamp | ⚠ bushel-only `BIN_FULL`; weight clamp not gated at lift | `sell_grain`/`build_structure` | yes for bushel lots | `crop-completion-harvest.ts:680–737` → BEET-AUD-02 |
-| Clamp beyond 30 days / no frost protection | `CLAMP_HOLD_EXCEEDED` / `ROOT_FROST_EXPOSURE` + quality decay | `deliver_to_coop` | non-destructive notice; decay is intended | `observe.ts:503–515`, `crop-quality.ts#applyRootFrostExposure` |
-| Mud / frost / untrafficable | wear multipliers; `FROZEN_GROUND` pause | `get_field_status` | yes, order requeued | `machinery-system.ts:626–637` |
-| Unqualified operator | `TIER_NOT_QUALIFIED` / scheduler capacity queue | `manage_workforce action:certify` | yes | `equipment-acquisition.ts#machineTierAllowedFor` |
-| Dry tank | `pauseWorkOrder('machine refuel — tank dry')` | `refuel_machine` | yes, tank at reserve floor | `machinery-system.ts:588–600` |
-| Grounded machine | `MACHINE_GROUNDED` pause + code | `repair_machine`/`schedule_maintenance` | yes | `machinery-system.ts:638–649` |
-| Overdue service | `SERVICE_DUE` → Night `MAINTENANCE_DEFERRED` if cash short | `schedule_maintenance` | yes, no partial posting | `machinery-system.ts#runScheduledMaintenance` |
-| Cold start / laid-up | `coldStartRiskPct`, `MACHINE_LAID_UP` on work | `unlay_machine`/winter diesel | yes | `machinery.ts#coldStartFailureRisk`, activation 1331–1341 |
-| Rejected quote (repair/sale) | specific codes, no ledger/asset change | as named in code | yes | `machinery-repair.ts`, `machinery.ts#sell_machine` |
+## Failure matrix
 
-**Invariants.** `assertStateInvariants` (`engine/state/invariants.ts`) runs on post-invoke state from `runner/dispatcher.ts:1620` after every call, covering unique IDs, finance/ledger, store/graded lots, work orders, machine install seam, calibration and extended seams (resolved since prior audit). Every guard above returns the original `state` (or a state with only a notice/requeue), so no path mints cash, duplicates the asset, half-applies a lift or strands a queued order according to the source-level trace.
+| Guard | Trigger | Code / location | Non-destructive? | Next tool disclosed | Result |
+|---|---|---|---|---|---|
+| 42-day lead not cleared | Apply harvest order before `availableDay` | `MACHINE_NOT_DELIVERED` (`machineCapabilityVerdict`) | yes | `end_day` | Pass |
+| 42-day lead misses the harvest window (year 0) | Buy on day ≥ 219 | `OUTSIDE_LIFTING_WINDOW` (`liftingWindowRefusal`) | yes | `end_day` | Pass (year 0) |
+| 42-day lead misses the window at year ≥ 1 | Any acquisition in season 2 | `OUTSIDE_LIFTING_WINDOW` regardless of date | yes | `end_day` | **Fail (BEET-03)** — guard is over-eager, never lets a season-2 purchase through |
+| Wrong crop scope | Harvest potato/corn with the beet lifter | `CROP_SCOPE_MISMATCH` (`machineCapabilityVerdict`) | yes | `configure_machine` | Pass |
+| Bare tractor on root crop | Harvest order with no scoped attachment | `IMPLEMENT_INCOMPATIBLE` | yes | `buy_machine` / `configure_machine` | Pass |
+| No co-op contract | Sell/deliver an unsigned sugar-beet lot | no code — settles at 0.8× spot | n/a (succeeds at a discount) | none | **Fail (BEET-01)** — the intended hard gate is absent |
+| Full clamp | Lift into a full clamp | `BIN_FULL` — only for bu lots; sugar beet (t) bypasses | n/a for beet | `build_root_storage` (only on `store_root_crop`) | **Fail (BEET-02)** |
+| Store a lot without clamp capacity | `store_root_crop` on a full structure | `CAPACITY_EXCEEDED` | yes | `build_root_storage` | Pass |
+| Clamp hold beyond 30 d / below 10 d | `store_root_crop` with `clampHoldDays` 9 or 31 | `INVALID_CLAMP_HOLD_DAYS` | yes | valid band in refusal | Pass |
+| Clamp beyond the holding window | Night/observation after `windowDays` | `CLAMP_HOLD_EXCEEDED`, `rootHoldingAlerts` | yes (alert) | names `deliver_to_coop` — dead end for a `t` lot (BEET-07) | **Fail for sugar beet** |
+| Clamp without frost protection in a freeze | Freezing Night on an unprotected clamp | `ROOT_FROST_EXPOSURE` notice + bounded shrink | yes (bounded loss) | `configure_root_store` | Pass |
+| Mud / trafficability gate | Wet field pass | trafficability block + slip; forced pass `trafficOverride` | yes | `advance_one_day` / `trafficOverride` | Pass |
+| Frost at lifting | Frost forecast ≤ 0 °C | `FROST_RISK` refusal unless `frostOverride` | yes | `end_day` / override | Pass |
+| Unqualified operator (T3) | Bind an uncertified operator | `TIER_NOT_QUALIFIED` | yes | `manage_workforce` certify `equipment_training` | Pass |
+| Dry tank | `fuelTankL <= 5` | `FUEL_EMPTY` | yes | `refuel` | Pass |
+| Grounded machine | condition < 40 | `MACHINE_OUT_OF_SERVICE` (`grounded_until_serviced`) | yes | `repair_machine` | Pass |
+| Overdue service | 100 h or 500 km | `DUE_SERVICE` | yes | `schedule_maintenance` | Pass |
+| Cold start (summer diesel in freeze) | Winter Night with summer diesel | `COLD_START_REFUSED` | yes | `refuel` (winter diesel) | Pass |
+| Rejected repair quote | `conditionGain` on a 100-condition machine, bad vendor/worker | `VALIDATION_ERROR` / `IMPLEMENT_INCOMPATIBLE` | yes | no cash posted | Pass |
+| Rejected sale (leased / bound / lien) | `sell_machine` on a leased or bound machine | specific codes, no ledger write | yes | enabling tool in data | Pass |
+| Duplicate asset | Buy the same equipment twice | `DUPLICATE_EQUIPMENT` | yes | `sell_machine` | Pass |
+| Cash mint / double post | Replay of a `buy_machine` / `repair_machine` call | once-keys (`equipment_order:*`, `repairLedgerOnceKey`) | yes | — | Pass |
+| Half-applied lift | `BIN_FULL` / `FROST_RISK` refusal | state unchanged, order requeued with `pausedReason` | yes | as above | Pass |
+| Stranded queued order | Order paused with no path | every pause carries an `enablingTool`; scheduler auto-resume | yes | yes | Pass |
+| Invariants hold across failures | `assertStateInvariants` on post-invoke state | `engine/state/invariants.ts` 256 via dispatcher 1660 | — | — | Pass |
 
-**Caveat.** No fixed-seed dispatcher probe was run; these are source-verified guard paths, not runtime-probed outcomes. The two soft gates (contract fallback, full clamp) are the only places where the prompt's "explicitly refused" expectation is not met — both are carried as findings, not hidden failures.
+## End-to-end trace
 
-## Evidence matrix
+- **Public tool/action**: the refusal is returned from the same tool that was called; every refusal is a normal `StepResult` with `code` + `data.enablingTool`.
+- **Schema**: validation happens before any mutation; `validateToolArgs` (`runner/tool-validation.ts` 252) rejects unknown/mistyped arguments.
+- **Handler**: handlers return the incoming `state` unchanged on refusal.
+- **Engine mutation**: none on refusal; `assertStateInvariants` still runs on the post-invoke state.
+- **Scheduler/Night**: `machineCapabilityVerdict` on each tick re-checks and pauses; the scheduler resumes when the enabling condition changes.
+- **Persisted state**: `state.workOrders[].status/pausedReason`, notices, once-keys.
+- **Observation/alert**: refusal `data.enablingTool`; the enabled-tool whitelist is validated against the provider-visible name set (`tools/registry.ts`).
+- **Ledger/NAV**: no posting on a refused path; accepted paths post once.
+- **Exact source symbols**: `machineCapabilityVerdict`, `liftingWindowRefusal`, `latePlantingWindowVerdict`, `contractSaleRefusal`, `assertStateInvariants`, `invokeTool`.
 
-| Symbol | What it proves | Class |
-|---|---|---|
-| `runner/dispatcher.ts:1620` + `state/invariants.ts#assertStateInvariants` | invariants after every invoke | source-verified |
-| `machinery.ts#buy_machine/#lease_machine/#sell_machine` guard blocks | pre-cash refusals | source-verified |
-| `registry-work-order-activation.ts:1320–1501` | activation guards + enabling tools | source-verified |
-| `machinery-system.ts#createMachinerySystem` | pause/wear/fuel/ground notices | source-verified |
-| `crop-completion-harvest.ts#applyHarvestCompletion` | BIN_FULL requeue | source-verified |
+## Verdict
 
-## Findings
-
-None new; cross-references BEET-AUD-01/02 for the two soft gates. All other guards fail safely with disclosed next tools.
+**Partially functional.** Most guard paths are specific, non-destructive and disclose the next enabling tool, and the invariants hold across refusals and replays. Four guards are unsound: the co-op contract gate does not exist for sugar beet (BEET-01), a full clamp does not block lifting (BEET-02), the clamp-hold recovery alert names a tool that refuses sugar-beet lots (BEET-07), and the year ≥ 1 lifting window mis-fires (BEET-03). The planting-window guard also blocks valid acquisition dates (BEET-04).

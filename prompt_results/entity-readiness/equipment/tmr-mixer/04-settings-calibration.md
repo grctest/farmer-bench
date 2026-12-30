@@ -1,35 +1,50 @@
-# Stage 4 — Settings, ration formulation and calibration
+# 04 — Settings, ration formulation and calibration
 
-**Stage verdict: Fully functional**
+## Scope
 
-A real mixer-calibration seam exists and a complete-ration composition check is validated and persisted. The prior "no calibration seam" gap is resolved in current source.
-
-## Complete trace
-
-| Element | Current reality | Evidence class / source symbol |
-|---|---|---|
-| Calibration kind & interval | `CALIBRATION_KINDS` includes `tmr_mixer` (180-day `CALIBRATION_INTERVAL_DAYS`, 1 worker-hour); the published planter/sprayer/combine/tyre intervals remain. | source-verified — `engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#CALIBRATION_WORKER_HOURS`. |
-| Calibration action | `calibrate_equipment` accepts `kind: 'tmr_mixer'` via `calibrationKindsForMachine` mapping, gates laid-up/frozen ground, accrues worker hours, stamps `calibrationDays`. | source-verified — `tools/registry/machinery-logistics.ts#calibrateToolEntry` lines 109–248, line 86 mapping. |
-| Debit authority | `tmrCalibrationDebitPct(overdue)` = 0.1 when overdue (`TMR_CALIBRATION_OUTPUT_DEBIT_PCT`). | source-verified — `engine/calibration.ts#tmrCalibrationDebitPct`. |
-| Persist / consume | `mix_tmr` computes `calibrationOverdue('tmr_mixer', ...)`, stores `tmrMix.calibrationDebitPct` on the ration lot and in result data; feeding the lot stamps `feedLot.rationOutputDebitPct` (`registry-livestock.ts` line 976), which `livestock-husbandry.ts` consumes to cut yield and health and emit a notice. | source-verified — `tools/registry/inputs.ts` lines 951–957, 1102–1106; `tools/livestock/registry-livestock.ts` line 976; `engine/livestock-husbandry.ts` lines 286–297. |
-| Composition validation | Four components required (`hay`, `silage`, `cattle-grain`/protein alias, `mineral-mix`); grain must be 40–85% of mix, per-component shares bounded (hay 5–40%, silage 5–45%, grain 40–85%, mineral 1–10%). Missing/short/out-of-bound components are refused non-destructively. | source-verified — `tools/registry/inputs.ts#TMR_*_SPEC`, `TMR_MIX_KG_PER_HOUR`, handler lines 666–760. |
-| Persisted composition | `components`, `grainSharePct`, `componentKg`, `tmrMix` stored on the `tmr-ration` lot; observed via `buildObservation.tmrMixing`. | source-verified — `inputs.ts` lines 1093–1122; `engine/observe.ts#buildObservation`. |
-| Ration completeness authority | `evaluateRation` cuts yield and health for a missing line; the calibration debit compounds, never replaces, the completeness cut. | source-verified — `engine/livestock-husbandry.ts#evaluateRation` path lines 278–309. |
+Check the complete four-component dairy TMR (hay, silage, cattle-grain, mineral-mix), share limits, the activity-checked ration seam, and whether the mixer has a live calibration seam (`CALIBRATION_KINDS`, `CALIBRATION_INTERVAL_DAYS`, `tmrCalibrationDebitPct`, `applyCalibrationConsequences`).
 
 ## Evidence matrix
 
-| Claim | Class | Result |
-|---|---|---|
-| `tmr_mixer` is a live calibration kind with a published interval | source-verified | Pass |
-| Ration-setting error is validated, persisted and consumed (not a caller label) | source-verified | Pass |
-| Missing component is refused and persisted composition drives milk/health | source-verified | Pass |
+| Gate | Public surface / symbol | Handler / engine | Persisted | Evidence |
+|---|---|---|---|---|
+| Four-component composition | `mix_tmr` (`inputs.ts:86-125`) | Requires hay, silage, grain/protein, mineral; share bands hay 5–40%, silage 5–45%, grain 40–85%, mineral 1–10% | Source lots debited; `tmr-ration` lot `components` list + `tmrMix.componentKg` | source-verified |
+| Ration completeness | `evaluateRation` (`livestock-ration.ts:199`) | Dairy complete with `tmr-ration` plus persisted components; incomplete gives `outputMultiplier` 0.75/0.5 | `herd.feedLot.components` set by `manage_livestock action=feed` | source-verified |
+| Missing line cuts yield + health | `herdDiscipline` (`livestock-husbandry.ts:280-312`) | `yieldMultiplier *= outputMultiplier`; `healthPenalty += (1 - outputMultiplier) × DAIRY_TMR_HEALTH_PENALTY_MAX (3)` | `healthPct` reduced; notice with missing list | source-verified |
+| Calibration kinds | `CALIBRATION_KINDS` (`calibration.ts:39`) includes `tmr_mixer` | — | — | source-verified |
+| Calibration interval | `CALIBRATION_INTERVAL_DAYS` (`calibration.ts:76`) `tmr_mixer: 180` | `calibrationOverdue` in `mix_tmr` | — | source-verified |
+| Calibration tool | `calibrate_equipment` (`machinery-logistics.ts`, order 69) | `calibrationKindsForMachine` maps `tmr_mixer: ['tmr_mixer']`; accepts only if kind applicable; rejects laid-up / frozen day; consumes 1 worker-hour | `machine.calibrationDays.tmr_mixer` | source-verified |
+| Debit | `TMR_CALIBRATION_OUTPUT_DEBIT_PCT` 0.1, `tmrCalibrationDebitPct` (`calibration.ts:340-345`) | `mix_tmr` computes overdue + persists `calibrationDebitPct` on `tmrMix` | `tmrMix.calibrationDebitPct`; `Observation.tmrMixing` row | source-verified |
+| Debit consumption | `manage_livestock action=feed` (`registry-livestock.ts:981`) → `feedLot.rationOutputDebitPct` → `herdDiscipline` | Yield & gain multiplied by `(1 - debit)`; notice "mixer calibration overdue" | `herd.feedLot.rationOutputDebitPct` | source-verified |
+| `applyCalibrationConsequences` | `machinery-system.ts:1288` | Work-order-only pass (sprayer/planter/combine/etc.); not a TMR path | n/a | source-verified |
 
-## Stage findings
+## Trace
 
-- None. Note: the published default intervals in the prompt (planter 365 d, sprayer 180 d, combine 365 d, tyres 365 d) remain; the mixer's own 180-day interval and 0.1 debit are additional and live.
+`mix_tmr` → `calibrationOverdue('tmr_mixer', machine.calibrationDays?.['tmr_mixer'], ordinal)` → `tmrCalibrationDebitPct` → stored on the lot. When the lot is fed, the debit is copied onto the herd's `feedLot`, and the Night `herdDiscipline` applies it to milk and gain. `calibrate_equipment {kind: 'tmr_mixer'}` resets the stamp and the debit for later mixes.
 
-## Resolved since prior audit
+### A real calibration seam now exists
 
-- **No-calibration-seam** — resolved. `CALIBRATION_KINDS` includes `tmr_mixer`; `tmrCalibrationDebitPct` is priced, persisted on the ration lot and consumed by the ration evaluator. Verified resolved; not re-reported.
+The prompt's "no calibration seam" concern is resolved in current source: `tmr_mixer` appears in `CALIBRATION_KINDS`, has a 180-day interval and 1 worker-hour cost, is mapped by `calibrationKindsForMachine`, and the debit is persisted on the lot and consumed at Night.
 
-Back to [README index](README.md).
+### Composition edge
+
+`TMR_GRAIN_SPEC.productIds` is `['cattle-grain', 'layer-ration']`, but `TMR_COMPONENTS` (`livestock-ration.ts:92`) requires `cattle-grain`. A mix built from a `layer-ration` lot is accepted by `mix_tmr` yet later evaluates as incomplete (missing `cattle-grain`), a quarter output cut. See TMR-F08.
+
+## Gate verdicts
+
+- **Exposed:** pass — `calibrate_equipment` with `tmr_mixer` kind.
+- **Reachable:** pass — requires a `tmr_mixer` machine, thawed day, worker headroom.
+- **Executed:** pass — stamp persisted; debit persisted on mix.
+- **Effective:** pass — overdue mixer debits 10% of later ration yield.
+- **Observable:** pass — `get_machinery_status.calibration` and `Observation.tmrMixing.calibrationDebitPct`.
+- **Settled:** pass — calibration worker hours accrue through the labour path / owner-hour seam.
+- **Repeatable:** pass — recalibration resets the window; each new mix recomputes.
+
+## Findings
+
+- TMR-F08 (Medium): `layer-ration` accepted as the grain component but not part of `TMR_COMPONENTS`.
+- No unenforced "ration-setting label" exists beyond the calibration debit; composition is validated by the handler.
+
+## Status
+
+Evidence class: `source-verified`. Runtime probe: not performed. Outcome: **functional** (with TMR-F08).

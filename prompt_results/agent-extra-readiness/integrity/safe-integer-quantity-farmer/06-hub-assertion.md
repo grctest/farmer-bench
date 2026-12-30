@@ -1,49 +1,61 @@
-# Stage 6 — Hub assertion: does `assertStateInvariants` check every quantity and money field on each commit?
+# Hub assertion
 
-**Question.** Confirm that the invariant hub scans every inventory quantity and money field on every commit.
+**Scope:** confirm `assertStateInvariants` checks every quantity and money field on each commit.
 
-## Where the hub runs (source-verified)
+## Source trace
 
-- **Every tool commit that changes state:** `src/farmbench/runner/dispatcher.ts#invokeToolCore` (1618-1639) calls `assertStateInvariants(nextState)` before committing, and a failure becomes a `VALIDATION_ERROR` envelope with `reason: 'INVARIANT_VIOLATION'` (no harness fault). This is the strongest live gate for agent actions.
-- **Engine ticks:** `src/farmbench/engine/tick.ts#runTick` always runs `assertSummaryInvariants` (109) and runs the full hub only when `options.validate` is true (116-118). `src/farmbench/engine/facade.ts#endPhase` sets `validate` true only on a Night-close tick or when `validateAlways` is set (329-346; `lat.md/simulation.md` line 23).
-- **Persisted reads:** `src/farmbench/persistence/snapshot-storage.ts` (354), `run-store.ts` (1054) and `run-manifest.ts` (114) re-run the hub on read.
-- `applyEffects` also asserts the hub after applying an ordered effect list (`src/farmbench/engine/effects.ts` 105-117).
+- `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts:256`) is the single composition root (`lat.md/invariants.md#Invariant hub`) and runs on every validated tick and persisted read.
+- It calls `assertNonNegative` (`invariants.ts:1702`), which builds a `values` list covering:
+  - `finance.debtCents`, term-loan balances, tax accruals, `operatingLineCents`, negative/insolvent day counters;
+  - every `inventory.<id>.quantity` and `inventory.<id>.valueCents`;
+  - land parcel values/mortgages, machinery and structure resale values, livestock head/value/feed reserve, apiary value/population, obligations, ledger account debit/credit totals, scheduled amounts, work-order `acres`, field `acres`.
+- The check at `invariants.ts:1819` is:
+  - `fractionalLabels.has(label)` → only `Number.isFinite(value) && value >= 0`;
+  - otherwise → `Number.isSafeInteger(value) && value >= 0`.
+- `fractionalLabels` is populated by `isFractionalInventoryUnit(unit)` (`invariants.ts:1693`), which returns true for `CANONICAL_UNITS.mass` (`g, kg, lb, cwt, short_ton, tonne`), `CANONICAL_UNITS.volume` (`mL, L, US_gal`), and `'t'`; plus `workOrders.acres` and `fields.acres`.
+- `finance.cashCents` is checked separately for `Number.isSafeInteger` only (`invariants.ts:1824`) — negative cash is allowed by design (signed money).
+- Other money rules live in delegated validators (e.g. `assertInsuranceState` for policy cents, `assertLedgerBalanced` for double-entry), all reached from the hub.
+
+## Runtime evidence (seed 1)
+
+**P6 (runtime-probed)** — mutate the seed-1 state and call `assertStateInvariants`:
+
+| Mutation | Result |
+|---|---|
+| `inventory.L-PROBE.quantity = 0.5` `kg` | **PASS** (exempt) |
+| `0.5` `cwt` | **PASS** (exempt) |
+| `0.5` `short_ton` | **PASS** (exempt) |
+| `0.5` `tonne` | **PASS** (exempt) |
+| `0.5` `L` | **PASS** (exempt) |
+| `0.5` `bu` | REJECT `state contains a negative or unsafe quantity: inventory.L-PROBE.quantity=0.5` |
+| `0.5` `lot` | REJECT |
+| `-1` `kg` | REJECT |
+| `2^53` `kg` | REJECT (canonical JSON safe-integer guard) |
+| `finance.cashCents + 0.5` | REJECT `finance.cashCents must be a safe integer` |
+| `finance.cashCents = 2^53` | REJECT |
+| `finance.debtCents = -1` | REJECT |
 
 ## What works
 
-`src/farmbench/engine/state/invariants.ts#assertStateInvariants` (127-240) is a real composition root, and its sweep covers a lot:
-
-- `assertLedger` (1232-1271) re-validates every posting, the journal/account reconciliation and cash equality.
-- `assertNonNegative` (1524-1657) checks, as non-negative safe integers: land market/mortgage values, finance debt/term loans/property tax/operating line/negative-cash and insolvency counters, inventory `valueCents`, machinery resale/purchase, structure resale, livestock head/value/feed reserve, apiary value/population, obligation amounts, ledger account totals, scheduled due days and amounts, work-order `createdTick`, and field acres (fractional by design).
-- `assertFinance` (1274-1329), `assertMarket` (1696-1857), `assertWorkOrders` (904-1063), `assertStorageAssignments` (810-901), `assertCropStands` (1066-1230) and the per-domain validators add bounds.
-- The hub is fail-fast and never repairs: a bad value rejects the whole tool result rather than partially committing.
+- The hub does visit **every** inventory quantity and all money fields; no field is skipped.
+- Non-integer count units (`bu`, `lot`, `bunch`, `stem`) and negative values are rejected.
+- Fractional/unsafe money is rejected everywhere the hub sees it; the ledger and insurance validators add domain money rules.
 
 ## What is broken or missing
 
-### M1 (Medium) — the integer sweep exempts every mass/volume inventory quantity
-
-`src/farmbench/engine/state/invariants.ts#isFractionalInventoryUnit` (1514-1521) returns true for every `CANONICAL_UNITS.mass` unit, every volume unit and `t`. `assertNonNegative` collects those labels (1558-1567) and applies the weaker predicate `!Number.isFinite(value) || value < 0` instead of `!Number.isSafeInteger(value) || value < 0` (1641-1645).
-
-Consequences:
-- `97.97 kg`, `9.7 cwt`, `0.045 t` and `0.0001 L` lots pass the hub.
-- The docs disagree about the contract: `lat.md/invariants.md` line 15 advertises "non-negative safe-integer sweeps", while `lat.md/crop-operations.md` lines 108 and 119 say continuous mass may be fractional. Both cannot be the guarantee.
-- The same exemption makes the fractional sale dead end (H2 in [04-money-postings.md](04-money-postings.md)) invisible to the hub: the lot is valid state but cannot be sold.
-
-### M5 (Medium) — the per-tick summary tier checks almost nothing
-
-`assertSummaryInvariants` (`invariants.ts` 243-273) checks `schemaVersion`, ledger cash equals `finance.cashCents`, `cashCents` is a safe integer, and that `clock.yearIndex`, `clock.ticks`, `finance.debtCents` and `finance.operatingLineCents` are non-negative safe integers. It does not inspect inventory, lot values, obligations, term loans or any other money field. A day-phase engine mutation (not a tool call) to one of those fields is not caught until the Night close. Tool-driven mutations are still fully checked by the dispatcher, so this is a gap for engine/tick writers, not for the agent's own calls.
-
-### L5 (Low) — forward-contract quantities are finite, not safe integers
-
-`assertMarket` requires `priceCentsPerUnit` and `settlementCents` to be safe integers, but `quantity`, `deliveredQuantity` and `shortfallQuantity` only finite/non-negative (`invariants.ts` 1787-1851). A fractional contract quantity can therefore enter settlement math while its money fields are integer-constrained.
-
-### M6 (Medium, cross-ref) — `programsState.funds` values are finite non-negative numbers, not safe integers
-
-`src/farmbench/engine/state/invariants-extra.ts#assertProgramsState` 2009-2022; details in [04-money-postings.md](04-money-postings.md).
+1. **Mass and volume quantities are exempt by construction**, so fractional `kg`/`lb`/`cwt`/`short_ton`/`tonne`/`L` values are legal state. This is a deliberate code decision (comment: "Units whose inventory quantities are legally fractional") that contradicts the prompt's lens and `lat.md/core-primitives.md#Money and rounding` ("physical quantities must instead pass `assertNonNegativeInteger`").
+2. **`assertSafeInteger` is not used by the hub at all** (0 occurrences in `invariants.ts`); the hub re-implements the integer test inline at line 1819, so the published guard and the actual invariant can drift.
+3. **`'t'` is in the exemption but is not in `CANONICAL_UNITS.mass`** (which uses `tonne`); it is a stray allowance that accepts non-finite-protected but fractional `t` if any lot uses it.
 
 ## Fix
 
-1. Settle the continuous-mass contract and encode it once: either add every continuous unit to a documented `fractionalLabels` exemption with a bounded decimal grid (for example at most 3 decimals for kg and exact scaled integers internally), or require integers and round at the writers. Update `lat.md/invariants.md` to state exactly which units are exempt.
-2. Add inventory `quantity` (unit-aware) and `valueCents`, plus `finance.debtCents`/obligations, to `assertSummaryInvariants` so a day-phase tick cannot hold an unsafe value for three phases.
-3. Require contract `quantity`/`deliveredQuantity`/`shortfallQuantity` to be safe integers (or unit-aware continuous like inventory).
-4. Validate `programsState.funds` by typed key.
+- If the safe-integer quantity contract must hold, remove mass/volume from `isFractionalInventoryUnit` and round quantities at every writer (see [02-unit-conversion.md](02-unit-conversion.md), [03-rate-application.md](03-rate-application.md)). Add a `kind` field to distinguish fractional mass flows (nutrient/water balances) if those genuinely need floats.
+- Replace the inline `Number.isSafeInteger` test at `invariants.ts:1819` with `assertSafeInteger` so there is one guard.
+- Remove the stray `'t'` exemption or add `'t'` to `CANONICAL_UNITS.mass` with a converter.
+- Alternatively, if fractional mass is the intended design, correct the docs and this prompt's guarantee explicitly (finding F1).
+
+## Status
+
+- Evidence class: `lat.md` + `source-verified` + `runtime-probed` (P6)
+- Outcome: **partial** — money fully checked; amounts/`bu`/`lot`/negatives/unsafe rejected; mass/volume fractional values accepted by design.
+

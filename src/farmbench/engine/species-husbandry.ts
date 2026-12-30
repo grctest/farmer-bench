@@ -55,6 +55,24 @@ const BROODER_TEMP_MIN_C = 24;
 const BROODER_TEMP_MAX_C = 35;
 /** Health penalty applied when the brooder is out of band. */
 const BROODER_HEALTH_PENALTY = 1;
+/** Days since the youngest placed poultry batch, or the herd age fallback. */
+function youngestBatchAgeDays(herd: HerdState, clockOrdinal: number): number {
+  const stamps: number[] = [];
+  for (const batch of herd.poultryCycle?.batches ?? []) {
+    if (
+      batch.placementYearIndex !== undefined &&
+      batch.placementDay !== undefined &&
+      batch.birdCount > 0
+    ) {
+      stamps.push(batch.placementYearIndex * 365 + batch.placementDay);
+    }
+  }
+  if (stamps.length > 0) {
+    return Math.max(0, clockOrdinal - Math.max(...stamps));
+  }
+  return herd.daysSinceBirth ?? 0;
+}
+
 /** Brooder setpoint curve. Kept in lockstep with `livestock-ration.ts#assessBrooder`,
  * which calls anything below `target - 3` cold; a chore that stamps a lower
  * temperature converts a healthy flock into a nightly cold-brooder loss. */
@@ -336,7 +354,13 @@ export function performSpeciesChore(
     choreId,
   )
     .with('check_brooder', () => {
-      const brooderTempC = brooderTargetTempC(herd.daysSinceBirth ?? 0);
+      // Charging the brooder target from the youngest placed batch keeps a
+      // mature flock from stamping a 24 C target for day-old chicks.
+      const brooderAgeDays = youngestBatchAgeDays(
+        herd,
+        choreOrdinal(clock.yearIndex, clock.day),
+      );
+      const brooderTempC = brooderTargetTempC(brooderAgeDays);
       patch.brooderTempC = brooderTempC;
       tickPatch = { brooderTempC };
       patch.lastBrooderCheckYearIndex = clock.yearIndex;
@@ -966,6 +990,7 @@ export function advanceSpeciesChoresNight(
     }
     let next: SpeciesDetailState = detail;
     let healthDelta = 0;
+    let clearTopBrooder = false;
     if (detail.kind === 'poultry') {
       const litter = detail.litterConditionPct ?? 60;
       const decayed = Math.max(0, litter - LITTER_DECAY_PER_NIGHT);
@@ -985,6 +1010,7 @@ export function advanceSpeciesChoresNight(
         const { brooderTempC: _expired, ...rest } = next;
         void _expired;
         next = rest;
+        clearTopBrooder = true;
         changed = true;
       } else if (
         detail.brooderTempC !== undefined &&
@@ -1026,12 +1052,19 @@ export function advanceSpeciesChoresNight(
     if (
       next === detail &&
       healthPct === herd.healthPct &&
-      floorPatch === undefined
+      floorPatch === undefined &&
+      !(clearTopBrooder && herd.brooderTempC !== undefined)
     ) {
       return herd;
     }
     changed = true;
-    return { ...herd, ...floorPatch, speciesDetail: next, healthPct };
+    const { brooderTempC: _herdBrooder, ...herdWithoutBrooder } = herd;
+    return {
+      ...(clearTopBrooder ? herdWithoutBrooder : herd),
+      ...floorPatch,
+      speciesDetail: next,
+      healthPct,
+    };
   });
   // Egg cold chain: warm- or long-stored lots step the settled grade down
   // (never up), with a failed-cold-chain notice naming the lot and the sale

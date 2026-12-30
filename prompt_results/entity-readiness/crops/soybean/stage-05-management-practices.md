@@ -1,50 +1,46 @@
-# Stage 5 - Management practices: best and worst
+# Stage 5 — Management practices: best and worst
 
-Config record: seed `1`, ruleset `standard` (realism spatial defaults), opening scenario
-`standard` 40-acre F-001, horizon 365 days. No runtime probe authorized - runtime paths are
-**not re-probed**.
-
-## Design intent (lat.md)
-
-`lat.md/crop-operations.md#Interventions` and `lat.md/crops.md#Tillage strategy and field plans`
-price seedbed, spray, re-entry and tillage discipline; `lat.md/tool-domains.md#Work-order tools`
-pins label blocking.
-
-## Trace
-
-| Practice | Detail | Exact source symbol | Evidence |
-|---|---|---|---|
-| Seedbed | Same-year prepared seedbed earns up to +8%; stale label earns nothing | `src/farmbench/engine/crop-interventions.ts#plantingSeedbedFactor`, `#SEEDEBED_ESTABLISHMENT_BONUS_PCT` |
-| Seeding rate | 140,000 seeds/ac, band-checked, population factor capped at 1 | `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop`; `src/farmbench/tools/registry-work-order-planting.ts#seedPopulationOutcome` |
-| Final stand | 0.875 folded into yield potential | `src/farmbench/engine/crop-completion.ts#applyPlantCompletion`; `src/farmbench/engine/crop-zones.ts#plantZone` |
-| Depth / downforce | Soybean optimum 1.5 in (0.22/in); downforce band 40-150 psi | `src/farmbench/engine/timing-curves.ts#planterDepthFactor`; `#downForceEstablishmentFactor` |
-| FS25 rate | 214 L/ha is published metadata only ("provenance-only; not used for planted population") | `soybean.json` `fs25_reference_seed_rate`; `src/farmbench/tools/registry/observability.ts#getCropGuide` |
-| Wet/frozen seedbed | Trafficability refusal with reason | `src/farmbench/engine/soil.ts#isTrafficable`, `#soilTrafficabilityReason` |
-| Forced work | `trafficOverride` allowed but prices mud wear/fuel | `src/farmbench/engine/scheduler/work-orders.ts#WorkOrderState` |
-| Cold soil | Warns, lowers predicted germination; refuses only at zero seed quality | `src/farmbench/tools/registry-work-order-planting.ts#plantingSeedbedAssessment`; `src/farmbench/engine/varieties.ts#germinationFactor` |
-| Planter calibration | Overdue calibration -> seed error -> population thinned + uneven-emergence penalty | `src/farmbench/engine/machinery.ts#planterSeedErrorPct`, `#unevenEmergencePenaltyPct`; `src/farmbench/engine/calibration.ts#calibrationOverdue` |
-| Scouting before spray | No scouting read on a crop with a pest profile is refused with `SCOUT_REQUIRED` | `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock`; `src/farmbench/engine/application-constraints.ts#weedLadderCostOrdering` |
-| PHI/REI | Blocking label reasons at booking; PHI at harvest downgrades to sample and records a violation | `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`, `#BLOCKING_LABEL_REASONS`; `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` |
-| Flowering spray near hives | Advisory `bloomSprayHiveRisk`; harvest bee hazard prices an insecticide at bloom | `src/farmbench/engine/bees.ts#bloomSprayHiveRisk`; `#beeHazardYieldFactor` |
-| No-till till refusal | `till` on a no-till field refused | `src/farmbench/engine/tillage-policy.ts#tillageConflictReason`, `#TILLAGE_FORBIDDEN_OPERATIONS`; `src/farmbench/tools/registry-work-orders.ts` |
-| Mulch bonus | Soybean **is** in the set; only mulch before till pays | `src/farmbench/engine/timing-curves.ts#MULCH_BONUS_CROPS`; `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` |
-| Wrong combine settings | Concave/fan/ground-speed penalties, rotor cap 25%, cracked cap 0.5 | `src/farmbench/engine/harvest.ts#combineLossFromSettings`; `src/farmbench/engine/machinery.ts#COMBINE_SETTING_WINDOWS` | source-verified |
-| Header mismatch | 18% field loss + 5% dockage unless acknowledged | `src/farmbench/engine/harvest.ts#headerMismatchOutcome`, `#HEADER_MISMATCH_LOSS_PCT` | source-verified |
+**Outcome:** functional (source-verified), with Low finding SB-08 (cold-seedbed
+gate is advisory) and a note that the `fs25` 214 L/ha rate is provenance-only.
 
 ## Evidence matrix
 
-| Gate | Result |
-|---|---|
-| Each intervention changes persisted crop/soil state | Yes for seedbed, depth, downforce, calibration, spray, tillage, header and settings |
-| Blocked work recoverable | Refusals leave state untouched and name an enabling tool; paused orders resume/cancel by published rules |
-| Mulch credit handled by flags | Verified: soybean is included (the prompt's "do not assume" is answered yes) |
-| No-till refuses till | Yes |
-| 214 L/ha priced | No - metadata only. Machine fuel/hours come from `machinePhysicsForOrder`, not this rate |
+| Check | Evidence class | Source symbol / path | Status |
+|---|---|---|---|
+| Catalog seed rate 140,000 seeds/ac, final stand 0.875; 214 L/ha is provenance-only | source-verified | `crops/soybean.json`; `get_crop_guide` `fs25ReferenceNote` | pass |
+| No-till / strip-till field refuses `till`/`plow` | source-verified | `engine/tillage-policy.ts#TILLAGE_FORBIDDEN_OPERATIONS`, `#tillageSystemForbids`; `tools/registry-work-orders.ts` `TILLAGE_SYSTEM_CONFLICT` | pass |
+| `MULCH_BONUS_CROPS` includes `soybean` and is consumed | source-verified | `engine/timing-curves.ts#MULCH_BONUS_CROPS`; harvest residue path | pass |
+| Scouting required before a spray on a crop with a pest profile | source-verified | `tools/registry/field-work-resistance.ts#SCOUT_REQUIRED`; `crop-operations`/`agronomy` | pass |
+| Label/PHI/REI and pollinator/hive gates; `strict` label blocks | source-verified | `tools/registry/field-work.ts` (spray); `engine/crop-completion-harvest.ts` PHI -> sample grade; `engine/bees.ts#bloomSprayHiveRisk` | pass |
+| Planter population error and calibration change stand/yield | source-verified | `tools/registry-work-order-planting.ts#seedPopulationOutcome`; `engine/crop-completion.ts` `populationFactor` | pass |
+| Planter depth/downforce persisted; combine settings windows | source-verified | `tools/registry-work-order-planting.ts`; `engine/machinery.ts#COMBINE_SETTING_WINDOWS`; `registry-work-order-harvest.ts` | pass |
+| Header crop-scope and mismatch outcome | source-verified | `engine/machinery.ts#headerCoversCrop`; `engine/harvest.ts#headerMismatchOutcome` | pass |
+| Combine too fast / aggressive cracks/shatters and docks | source-verified | `engine/harvest.ts#combineLossFromSettings`, `#crackedGrainDockPct` (machinery); `applyCombineLoss` in `machinery-system.ts` | pass |
+| Blocked work is recoverable, not paid-and-forgotten | source-verified | work-order refusal returns unchanged state + `enablingTool`; `activate_work_order`; `cancel_work_order` | pass |
+| Wet/frozen seedbed trafficability block | source-verified | `tools/registry-work-order-planting.ts` `FIELD_NOT_TRAFFICABLE`; `engine/soil.ts#soilTrafficabilityReason` | pass |
+| Cold seedbed gate | source-verified | `tools/registry-work-order-planting.ts#plantingSeedbedAssessment`; `crop-zones.ts#validateZonePlant` (warn-only) | SB-08 |
 
-## Findings
+## End-to-end trace
 
-No new defect in this stage beyond SOY-13 (the prompt names `applyCombineLoss`, which does not exist; the live path is `combineLossFromSettings` inside `applyHarvestCompletion`).
+- **Tools**: `plant_field`, `spray_field`, `fertilise_field`, `apply_lime`,
+  `harvest_field`, `set_tillage_system`, `configure_machine`,
+  `start_work_order`, `activate_work_order`, `scout_field`, `manage_workforce`.
+- **Reachability**: work-order tools are phase-gated; machine/operator
+  certification and capacity are checked by `createWorkOrder` /
+  `activateWorkOrder`.
+- **Engine mutation**: accepted orders build effect data; completion handlers
+  apply soil/crop state (population, spray label/REI/PHI, untiled conflicts,
+  harvest losses).
+- **Recovery**: refusals return the prior state and an enabling tool; order
+  cancellations and re-activation are available (`cancel_work_order`,
+  `activate_work_order`).
 
-## Verdict
+## Notes
 
-Supported. Best and worst practices are priced; the FS25 214 L/ha figure is a guide value, not a settlement input.
+- The prompt's "214 L/ha of planting operations" is a catalog provenance field
+  (`fs25_reference_seed_rate`); the live planted population is 140,000 seeds/ac.
+- No-till refusal is enforced by the tillage policy rather than silently
+  accepted.
+- Cold seedbed is warn-and-book in both planting shapes (SB-08); the hard
+  freeze block comes from trafficability below 2 °C.
+

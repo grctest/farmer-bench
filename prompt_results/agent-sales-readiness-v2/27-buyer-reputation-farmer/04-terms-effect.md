@@ -1,52 +1,58 @@
-# Stage 4 - Terms effect: do better scores buy better contract terms?
+# Stage 4 — Terms effect
 
-**Intent (docs).** `lat.md/community-welfare.md#Counterparty reputation` and
-`lat.md/finance.md#Final finance parity pass` describe `reputationTermsMultiplier` as a real factor on
-credit, contract and settlement terms, and `lat.md/marketing-channels.md#Forward contracts and
-collections` describes the shortfall-penalty and fee-band terms.
+## Scope
 
-## The multiplier
+Trace `reputationTermsMultiplier`; do better scores buy better contract terms?
 
-`reputationTermsMultiplier(score)` (`src/farmbench/engine/reputation.ts`, lines 109-111) is
-`round((0.9 + clamp(score)/500) * 1000) / 1000`: 0.9 at 0, exactly 1.0 at 50 and 1.1 at 100.
+## The helper
 
-## Live consumers (source-verified)
+`src/farmbench/engine/reputation.ts#reputationTermsMultiplier` (line 109)
+returns `0.9 + score/500` — 0.90 at score 0, 1.00 at 50, 1.10 at 100.
+`getBuyerStanding` folds it with the regulator compliance factor into
+`termsMultiplier` (`buyer-standing.ts:191`), the value every readout echoes.
 
-| Consumer | File / symbol | What it changes |
+## Live readers
+
+| Reader | Site | Effect |
 |---|---|---|
-| Buyer standing readout | `src/farmbench/engine/buyer-standing.ts#getBuyerStanding` (line 206) | `termsMultiplier` published in observation/logistics readouts |
-| Forward shortfall penalty | `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` (lines 1335-1341) | `15 c/bu * (2 - terms)`: 13.5 at score 100 vs 16.5 at 0 on the buyback the farm pays |
-| Elevator settlement price | `src/farmbench/tools/registry/logistics.ts` (lines 1811-1814) -> `src/farmbench/engine/elevator.ts#applyReputationTermsToSettlement` (1307-1318) | multiplies the settled unit price by 0.9..1.1 |
-| Processor pickup lag | `src/farmbench/tools/registry/markets.ts` (`send_to_processing`, lines 1437-1440) | settlement lag `round(14 / terms)` days: ~15.6 days at 0 vs ~12.7 at 100 |
-| Vet advice confidence | `src/farmbench/engine/consultation.ts#advanceConsultationNight` (lines 601-603, 622-631) | scales the confidence of the vet's paid reply |
-| Loan pricing | `src/farmbench/engine/credit.ts#lenderStandingTermFactor` (902-905) consumed by `src/farmbench/engine/finance/lending-night.ts` (77-85) and `src/farmbench/engine/finance.ts#issueTermLoan` (458-467) | spread factor `2 - terms`: 1.1 at score 0 vs 0.9 at 100 |
+| Forward shortfall buyback | `marketing-contracts.ts:1474-1478` (`FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT * (2 - terms)`) | **Cash**: a better buyer pays a smaller shortfall adder |
+| Processor pickup lag | `markets.ts:1901` (`Math.round(14 / terms)`) | 14 days at 50, 13 at 100 (`send_to_processing` default pickup) |
+| Lender rate factor | `credit.ts:919`, used at `finance.ts:506` and `lending-night.ts:85` | Scales loan pricing on the `lender` key |
+| Vet terms | `consultation.ts:637` | Consultation fee/follow-up terms |
+| Co-op hint | `community.ts:1866` (`communityStandingNavHint`) | Observation hint only — no live caller besides the readout |
+| Elevator settlement helper | `elevator.ts:1284, 1298` | Explicitly **advisory** in its doc comment; no live cash caller |
 
-The forward-contract terms effect is the cleanest one: the penalty is posted to `marketing` via
-`payOrAccrue` and can land in `accounts_payable`, so a better score changes actual cash/liability,
-not a label.
+It does **not** touch:
 
-## Gaps
+- `sign_marketing_contract` pricing — `signForwardContract` uses
+  `forwardOfferPriceCents(spot)` / spot and never reads `getBuyerStanding`
+  (`marketing-contracts.ts:451-700`).
+- `sell_spot` or `sell_direct` prices (those use `priceMultiplier`).
+- Payment timing, deposits or contract quantity on signing.
 
-- **Signing terms are not reputation-scaled.** `signForwardContract`
-  (`src/farmbench/engine/marketing-contracts.ts`, lines 411-699) never reads standing: the forward
-  offer is `spot * 1.045` for every buyer, basis and floor are clamped to published bands, and the
-  min-price fee is fixed. Reputation only prices the *delivery* settlement.
-- **The "locked" forward price is not locked.** At delivery `settleDueForwardContracts` multiplies
-  `contract.priceCentsPerUnit` by `standing.priceMultiplier` (lines 1153-1160). A signed price
-  moves +/-5% with standing at delivery - an intentional comment, but it makes a forward a
-  standing float rather than a price lock (finding F11).
-- **Elevator settlement applies both multipliers.** `settledLotPriceCents` already applies
-  `priceMultiplier` (logistics line 1788), and lines 1811-1814 then apply `termsMultiplier` to the
-  same price: +15.5% at score 100 (1.05 x 1.1) versus +5% on `sell_spot`. The once-per-ticket guard
-  in `buildSettlementTicket` (`src/farmbench/engine/elevator.ts`, lines 966-976) only stops a
-  multiplier and a pre-adjusted price being passed *together*; it cannot see the earlier
-  application. Finding F10.
-- **Doc overstatement.** `lat.md/community-welfare.md` line 45 says processor standing "prices
-  `send_to_processing` payouts with the same resolver used by other buyers". The resolver is used
-  for the pickup lag above, not for the payout price (finding F12).
+## Fixed-seed evidence (`--seed 1`)
+
+`run/probe-contracts-default.ts`, identical 1,000 bu corn forward with
+`spot_elevator`, no lot delivered so the contract defaults as a seller shortfall:
+
+| Buyer score | Status | Buyback / `settlementCents` | Cash delta |
+|---|---|---|---|
+| 50 | defaulted | −473,000 | −615,303 |
+| 100 | defaulted | −471,000 | −613,303 |
+
+The terms multiplier moved the penalty by 2,000c on 1,000 bu (the adder went
+from 15c/bu to 13c/bu on a ~458c spot). That is the entire live "better terms"
+signal on a contract.
+
+At signing the two arms produced the same `priceCentsPerUnit` (481c), confirming
+signing is reputation-blind.
 
 ## Verdict
 
-**Works with caveats.** Better scores measurably improve several real terms (penalty, lag,
-interest, settlement price), but not contract-signing terms, and the elevator applies reputation
-with twice the intensity of the spot outlet.
+**Mostly advisory.** `reputationTermsMultiplier` has two live effects (forward
+shortfall penalty and processor pickup lag) and a lender factor that only moves
+down after a default. Better reputation does not buy better contract terms in
+any meaningful sense: the price, quantity, deposit and payment timing are
+unchanged.
+
+See F9 in [findings-and-fixes.md](findings-and-fixes.md).

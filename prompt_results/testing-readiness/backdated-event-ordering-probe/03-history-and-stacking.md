@@ -1,55 +1,41 @@
-# History and stacking
+# History identity and insurance stacking
 
-## What the design promises
+## Scope
 
-- `lat.md/provenance-integrity.md#Canonical hashing`: canonical history is
-  deterministic and byte-stable; earlier rows are not reordered or rewritten.
-- `lat.md/finance-night.md#Insurance and payroll`: indemnities settle at year end from
-  persisted policy and measured shortfall.
-- The prompt (§3.4-3.5): earlier snapshots, notices and ledger lines stay
-  byte-identical after a late filing, and the same loss cannot collect both full
-  insurance and full disaster aid.
+A late filing must not rewrite earlier snapshots, notices or ledger lines, and the same loss must not also collect a full insurance indemnity through the event seam.
 
-## What the code does (source-verified)
+## Design intent
 
-- **No snapshot/ledger rewrite.** `recordAidFiling` returns a new state object and
-  never mutates the input (`src/farmbench/engine/disaster-aid.ts`, 91-130). The claim
-  appends one balanced `receivables`/`gov_payments` posting through `postLedgerEntry`
-  (`src/farmbench/tools/registry/disaster-aid.ts`, 257-273), one scheduled
-  `grant_payment`, and writes `programsState.applications`/`funds`
-  (281-307). `postLedgerEntry` allocates a monotonic `POST-` sequence, so earlier
-  postings are not renumbered. Persisted snapshots are immutable rows
-  (`lat.md/persistence.md#Run store`).
-- **One authority for the current filing.** `assertAidFilings`
-  (`src/farmbench/engine/state/invariants-extra.ts`, 828-871, called from
-  `src/farmbench/engine/state/invariants.ts`, 176) bounds the array at 24, rejects a
-  duplicate `event:year`, an unknown document, a future `yearIndex` and malformed
-  days/acres. It does not compare `filedDay` with `lossDay`; a row with `filedDay <
-  lossDay` would make `claimNoticeMet` throw at claim time (caught as
-  `VALIDATION_ERROR`).
-- **Stacking, both directions.** `disasterRecoveryPaidCents` (222-234) adds posted aid
-  (`programsState.funds[disaster_recovery:...]`) and settled insurance whose
-  `claimLossDay` falls in the same event window (186-212). The aid claim consults it
-  (491-504), and `insuranceSettlementNight` now computes the same remaining room and
-  pays `min(indemnity, room)` (`src/farmbench/engine/finance/insurance-night.ts`,
-  141-181 and 389-395). If aid settles after insurance, the aid claim is reduced; if
-  insurance settles after aid, the indemnity is reduced. The prior one-directional gap
-  is resolved.
-- **Payment lag.** `evaluateDisasterAid` returns
-  `dueDay: Math.min(365, input.reportedDay + DISASTER_AID_LAG_DAYS)` (542). The claim
-  tool turns that into `dueYearIndex`/`dueDay` (274-276), but because the value is
-  already capped the scheduled payment cannot roll into the next year (F4).
+- `lat.md/provenance-integrity.md#Canonical hashing` — `canonicalHash` hashes canonical bytes with a domain version; state updates never mutate a cached object in place, so an earlier state digest stays stable.
+- `lat.md/finance-night.md#Insurance and payroll` — `insuranceSettlementNight` runs only on day 365 and "audits insured versus actually planted acres".
+- `lat.md/information-programs.md#Programs` — a shared per-event recovery ceiling across aid and indemnity.
 
-## Runtime probe
+## Source path
 
-- `canonicalHash(priorState)` is unchanged after `recordAidFiling`; the new state has
-  a different hash.
-- `disasterRecoveryPaidCents` with 50,000 cents of posted aid and one 100,000-cent
-  settled policy for the same event returns 150,000; a policy settled in another year
-  is ignored. The 60-acre cap is 720,000 cents.
-- A day-350 claim (loss 340, filed 345) returns `dueDay` 365 instead of 395.
+- `src/farmbench/core/canonical.ts#canonicalHash` (line 68) and `src/farmbench/engine/facade.ts#stateHash`.
+- `src/farmbench/engine/finance/insurance-night.ts#disasterRecoveryRoomCents` (line 140) computes `remaining = cap(acres) - disasterRecoveryPaidCents(...)` and the settlement clamps `payableIndemnity = min(indemnity, room)`; a zero room posts `INSURANCE_CLAIM_BLOCKED`.
+- `src/farmbench/engine/disaster-aid.ts#disasterRecoveryPaidCents` (line 247) aggregates the aid bucket and settled indemnities; `disasterRecoveryCapCents` (line 261) is `acres × 12000c`.
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (line 256) validated the post-claim state.
 
-## Verdict
+## Observed (seed 1)
 
-PASS for history integrity and for both stacking directions. The lag truncation is
-F4.
+| Check | Before | After | Verdict |
+|---|---|---|---|
+| Pre-filing state hash | `6e929c3d…d60c2` | `stateHash(preFilingState)` re-read unchanged after filing and claim | byte-identical |
+| Ledger postings prefix | 1 posting | 2 postings (the new aid accrual); prefix hash identical | not rewritten |
+| Notices | hash N | identical after filing | not rewritten |
+| Event record | `startTick 396 / expiresAtTick 424` | unchanged | not rewritten |
+| State invariants | — | `assertStateInvariants(state)` → OK | valid |
+
+Stacking probe (year-end `insuranceSettlementNight`, same 10-ac drought-derived loss, `claimLossDay 103`, zero harvest):
+
+| Scenario | `settledCents` | Tail notice |
+|---|---|---|
+| Aid paid 120000c (cap 120000c) | 0 | `INSURANCE_CLAIM_BLOCKED` (shared recovery cap exhausted) |
+| No aid filing | 684000 | none (normal indemnity) |
+
+Recovery bucket after the claim: `disaster_recovery:drought:farm:0 = 120000`, equal to `disasterRecoveryCapCents(10) = 120000`; remaining room 0.
+
+## Outcome
+
+**Pass.** No earlier canonical row was rewritten, and the shared per-event recovery ceiling prevented the same loss from also collecting an insurance indemnity.

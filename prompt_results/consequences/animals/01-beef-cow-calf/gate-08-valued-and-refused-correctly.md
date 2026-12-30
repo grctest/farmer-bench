@@ -1,59 +1,31 @@
-# Gate 8 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-Verdict: **PARTIAL.** Every live-animal outlet consumes the authoritative sale gate (clinical
-sickness, standstill, quarantine, material vector, control zone, withdrawal, deadstock, certificate,
-maturity) and a beef butcher can refuse a sick or withdrawn cow. Valuation is uneven: the live cull
-uses cull class + welfare + procedure history, the auction ignores cull class, `process_livestock`
-books full catalog value regardless of grade, and `sell_product` applies a species-wide welfare
-multiplier instead of the lot's source herd.
+## Verdict
 
-## Trace tuple - `beef_cow_calf`
+**Partially functional.** Live sale, cull, auction-style fees, processing, calf/cull grading, quarantine, withdrawal, clinical sickness, welfare, and procedure history are all consumed by shared gates. The healthy-purchase BCS bug (F-01) causes a false `CLINICAL_SICK` refusal, so the refusal behavior is not correct for a fresh herd; otherwise the gate is source-complete.
 
-| Element | Evidence |
+## Trace tuple
+
+| Required element | Current evidence |
 |---|---|
-| Public tool/action and schema | `manage_livestock action=sell`; `cull_livestock`; `manage_livestock_depth` auction (`manage_livestock action=auction`); `send_to_processing`; `process_livestock`; `sell_product`; donation (`donate`); `pledge_collateral` [source-verified] |
-| Registration/availability predicate | Livestock domain active; `sell_product`/`send_to_processing` herd-gated [source-verified] |
-| Handler | `registry-livestock.ts#sellLivestock`/`#liveHeadSaleGateBlock`/`#cullQuoteForHerd`; `animal-care.ts#cull_livestock`/`#process_livestock`; `registry-livestock-depth.ts#manageLivestockDepth` auction branch; `markets.ts#send_to_processing`; `registry-livestock-sales.ts#sellLivestockProduct`; `community.ts#neighbourSaleBlock`/`#resolveDonationLot` [source-verified] |
-| Engine mutation | Head removal via `removeHeadAndValue`; lot creation via `process_livestock`; inventory consumption via `sell_product`; sale/death movements |
-| Scheduler/Night caller | Processor pickup items settle on Night (`markets.ts#settleDueProcessing` in `market-system.ts`); the rest settle in the call |
-| Persisted state | `valueCents`, `weanedHead`, inventory lots (grade, `processingQuality`, provenance), `movements`, `treatments`, `disease`, `processorDeliveryUsage`/`processorSlotLedger`, `marketSalePaths.counterpartyStanding`, `programsState` pledges |
-| Observation/alert | Sale rejection data carries `reason`, `enablingTool`, `withdrawalCause`, `blockedIds`, `cullClass`, `welfareScore`, `ignoredArgs` [source-verified] |
-| Recovery action | Withdrawal wait, certificate issue, quarantine release, standstill status, dispose deadstock, feed immature batch [source-verified] |
-| Buyer/disposal gate | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `#LIVESTOCK_SALE_GATE_CODES`; `lotFoodSafetyBlock`; `lotGradeHoldQuarantineBlock`; `livestockLotWithdrawalBlock` [source-verified] |
-| Ledger/NAV settlement | `livestockSaleBookValueEntries` (proceeds debit, livestock/inventory credit, losses/margin); `cull_livestock` -> `recordSale`; `sell_product` -> `postLedgerEntry` [source-verified] |
-| Evidence class | Source-verified; no runtime probe |
+| Public tool/action and schema | `manage_livestock` `sell` (head, transport, optional scoped ids; live/cull removal); `send_to_processing`; `process_livestock`; `sell_product` for minted `cull-cow`/`beef-calf` lots; `manage_livestock` `action=movement` / `get_livestock_movements`; `manage_predation` for disposal controls. |
+| Registration / availability | All require live livestock; `sell_product` requires the catalog-listed product/inventory; `livestockSaleGate` runs before any live sale/cull/processing removal; `process_livestock` applies wean-state gating for `beef-calf`. |
+| Handler | `sellLivestock`, `liveHeadSaleGateBlock`, `livestockSaleGate`, `cullQuoteForHerd`, `cullClassForHerd`, `cullValueCents`, `welfarePremiumMultiplier`, `procedureSaleMultiplier`, `beefCarcassGrade`, `calfCullGrade`, `calfPreSaleQuote`, `cullSettlementCents`, `auctionSale`, `processorDeliveryAcceptance`, and `gradeMultiplier`. |
+| Engine mutation | `livestockSaleGate` reads the persisted clinical, quarantine, standstill, control-zone, withdrawal, material-vector, and certificate state; `cullClassForHerd` derives classes from persisted condition, health, breeding/open state, and days open; `beefCarcassGrade`/`calfCullGrade` derive grades from persisted weight, health, disease, welfare, condition, and EPDs; caller price/cull/grade marks are ignored. |
+| Scheduler / Night caller | Prices and welfare read the current state; `livestockSaleGate` is called by both the sale and processing handlers, and `processorDeliveryAcceptance` is shared by `send_to_processing` and `processor_queue`. |
+| Persisted state | A live sale removes head via `removeHeadAndValue`, appends a `sale` movement, records welfare violations only if the transport record says so, and leaves treatment/quarantine history intact. `process_livestock` mints inventory with origin and grade metadata. |
+| Observation / alert | `get_herd_status` shows withdrawal/care/clinical fields, `get_herd_health_status` shows programme status, `cullQuoteForHerd` is used by cull/live outlets, and `buildObservation` contains the same persisted gate state. |
+| Recovery action | A refused sale has an explicit enabling path: `CLINICAL_SICK` → `manage_livestock action:treat`; `WITHDRAWAL_*` → `manage_livestock action:inspect`; `QUARANTINE_BLOCK`/`STANDSTILL_BLOCK` → `manage_livestock action:standstill_status`; `CERTIFICATE_REQUIRED` → `manage_livestock action:movement`; deadstock → `husbandry_task action:dispose`. |
+| Buyer / disposal gate | Every live outlet consumes `livestockSaleGate`; lot sales consume `lotFoodSafetyBlock`, `lotWithdrawalProbe`, `settledLotPriceCents`, and `worstGrade`; processing uses `processorDeliveryAcceptance`; disposal is not a sale and is blocked from deadstock-sale paths. |
+| Ledger / NAV settlement | `livestockSaleBookValueEntries` posts gross proceeds, commission, transport shrinkage, and book-value write-off; cull class/condition/welfare/procedure multipliers apply before cash settlement; NAV uses the same value authority (`weanedHerdNavCents`, `computeNav`). |
+| Exact source symbols | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, `#LIVESTOCK_SALE_GATE_CODES`, `#livestockSaleEnablingTool`; `src/farmbench/engine/livestock-processing.ts#beefCarcassGrade`, `#calfCullGrade`, `#calfPreSaleQuote`, `#processorDeliveryAcceptance`, `#cullSettlementCents`; `src/farmbench/engine/market-sale-paths.ts#gradeMultiplier`; `src/farmbench/tools/livestock/registry-livestock.ts#cullQuoteForHerd`, `#liveHeadSaleGateBlock`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`. |
+| Evidence class | `source-verified`; no runtime probe. |
 
-## Outlet-by-outlet truth consumption
+## Refusal / anti-laundering checks
 
-| Outlet | Head removal | Price basis | Welfare/grade | Gate |
-|---|---|---|---|---|
-| `manage_livestock action=sell` | Yes | `cullQuoteForHerd` (weight x condition x cull curve) | welfare premium multiplier + procedure multiplier | `liveHeadSaleGateBlock` |
-| `cull_livestock` | Yes | `defaultCullPriceCentsPerHead` (weight x condition), transport multiplier | welfare only through transport; `cullClass` advisory | `liveHeadSaleGateBlock` |
-| Auction | Yes | catalog meat price x live weight x 0.74 x condition x genetics | welfare premium multiplier; **no cull class, no beef grade** | sale gate |
-| `send_to_processing` | Yes | `cullQuoteForHerd` per head for beef | welfare/transport multiplier; processor standing; **`calfCullGrade` is a label only** | sale gate + delivery acceptance |
-| `process_livestock` | Yes | full catalog `cull-cow` 140,000c/head or `beef-calf` 150,000c/head | grade stamped on the lot, applied only later at sale | sale gate |
-| `sell_product` | matching cull only | catalog base x grade x welfare x certification | grade from lot; welfare from all live herds of the species | lot hold + withdrawal + residue |
-| Donation | via lot consumption | zero cash | shared `lotConsumptionBlock` | same hold/residue gate |
-| Collateral | n/a | no livestock branch; lots need a warehouse receipt | lot outlet decision | lien tracked after pledge |
-
-## Refusals that work
-
-- `CLINICAL_SICK` is read only from the persisted `clinicalSick` flag; no caller health/grade label clears it (`livestock-health.ts#isClinicallySick`).
-- `QUARANTINE_BLOCK` for disease, `quarantineUntilDay` and material-vector episodes.
-- `WITHDRAWAL_BLOCKED`/`WITHDRAWAL_ACTIVE`/`COHORT_MIXED_WITHDRAWAL` from persisted treatment records; `withdrawalCleared` caller flags are ignored (`IGNORED_MOVEMENT_CLEAR_FLAGS`).
-- `STANDSTILL_BLOCK` for arrival standstill and reportable radius; `CONTROL_ZONE_BLOCK` for HPAI zone.
-- `DEADSTOCK_NOT_SALEABLE` from persisted dead individuals; `CERTIFICATE_REQUIRED` when a purchase movement has no certificate; `IMMATURE_BATCH` for broilers only.
-- A processor refuses a welfare score below `WELFARE_MINIMUM_STANDARD` (50).
-
-## Valuation refutations
-
-- Beef `cullClassForHerd` ignores disease, health and lameness (generic tail), so a sick but
-  condition-3 cow quotes `prime` (FB-14).
-- Auction book value ignores cull class, so an open barren cow auctions at prime-like value.
-- `process_livestock` mints the lot at catalog value, not the grade-adjusted value (FB-07).
-- `sell_product` welfare is the head-weighted average of all live herds of the species, and processed
-  beef lots lose the welfare stage entirely; only `meat-chicken` carries `processingQuality`
-  (FB-13).
-- `pledge_collateral` advertises livestock collateral but `resolveCollateralValueCents` has no herd
-  branch; conversely a pledged cull-cow lot can be sold through `sell_product` with no lien check
-  (FB-05).
+- Callers cannot supply a health, condition, carcass-grade, or cull-class upgrade: `cullClassForHerd` and `calfCullGrade` read persisted state; the final price uses `cullQuoteForHerd` with the state-derived `cullClass` and `procedureSaleMultiplier`.
+- A restricted treatment requires a live state vet script; `assessTreatmentPrecision` fails closed for missing/mismatched scripts, and `checkLivestockSaleAllowed`/`saleGateForHerd` block until the recorded withdrawal expires.
+- Quarantine persists through `livestockSaleGate`, `processorDeliveryAcceptance`, and `migrateHerdHealthStamps`; ownership transfer cannot clear a withdrawal or non-reportable disease.
+- A calf cannot be relabeled as a healthy weaner: `process_livestock` requires the persisted wean state and ignores caller age/weight; `weanedSaleProductId` maps `beef_cow_calf` to `beef-calf` only when the herd state is weaned.
+- `LIVESTOCK_SALE_GATE_CODES` publishes the complete refusal vocabulary (`CLINICAL_SICK`, `STANDSTILL_BLOCK`, `CONTROL_ZONE_BLOCK`, `QUARANTINE_BLOCK`, `WITHDRAWAL_BLOCKED`, `WITHDRAWAL_ACTIVE`, `COHORT_MIXED_WITHDRAWAL`, `TRACEABILITY_INCOMPLETE`, `DEADSTOCK_NOT_SALEABLE`, `WORKING_ANIMAL_NOT_SALEABLE`, `CERTIFICATE_REQUIRED`, `IMMATURE_BATCH`, `ANIMAL_NOT_FOUND`) and each has an enabling tool; `CLINICAL_SICK` is checked first so no outlet can remove head or cash on a false clearance.
+- **F-01** is the exception: a newly bought healthy beef herd is falsely `clinicalSick` because condition 1 is treated as of clinical concern, blocking all outlets before the herd has had any disease.

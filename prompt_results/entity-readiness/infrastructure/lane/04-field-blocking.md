@@ -1,49 +1,37 @@
-# Stage 4: Field blocking and work gating
+# 04 — Field blocking and work gating
 
-**Stage verdict: Fully functional (source-verified).** A failed lane with a matching field id or no field scope blocks field work through the scheduler's specific, named gate, and the block clears on repair. No runtime probe was performed.
+## Scope
 
-## Persona / frame
-
-Seed `lane-audit-1`, ruleset `standard`, opening `standard`, horizon 365 days. A failed lane must stop an existing field operation and tell the agent exactly which asset to repair.
+Verify `infrastructureBlocksField`, `failedInfrastructureKinds`/`failedInfrastructureCount` and their live consumers block work when a failed lane is field-scoped or unscoped, and that the rejection is specific, non-destructive, and clears on repair.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (source-verified) |
-|---|---|---|
-| Exposed | PASS | `infrastructureBlocksField` (`infrastructure-assets.ts:1247`), `infrastructureFieldGate` (`infrastructure-service.ts:302`), `failedInfrastructureKinds` (1234), `failedInfrastructureCount` (1156) all exported. |
-| Reachable | PASS | Reached by the scheduler at dispatch (`scheduler/index.ts:964–995`, 1250, 1812, 1890) and by the irrigation-order gate (`field-work-irrigation-gates.ts:40`). |
-| Executed | PASS | Failed access asset with matching/unscoped field pauses the work order and emits the specific gate code. |
-| Effective | PASS | Work cannot proceed; the rejection names failed asset ids, kinds, scope and `repair_infrastructure_asset`. |
-| Observable and recoverable | PASS | Code `FIELD_BLOCKED_BY_LANE` with `enablingTool`; asset watch maps the pause reason to `repair_infrastructure_asset` (`observe-views.ts:2489`). |
-| Settled and durable | PASS | Paused order persists as resource-holding with `pausedReason`; repair clears `failed`, so subsequent passes run. |
-| Repeatable and economical | Not re-probed | No fixed-seed dispatcher run executed. |
+| Gate | Consumer | Predicate | Persisted state | Rejection | Clears on repair | Status | Evidence |
+|---|---|---|---|---|---|---|---|
+| Scheduler dispatch | `src/farmbench/engine/scheduler/index.ts` lines 987, 1265, 1835, 1913 | `infrastructureBlocksField(state, order.fieldId)` | reads `failed` assets of `DRAINAGE_ASSET_KINDS` (ditch/culvert/lane/field_entrance) scoped to field or unscoped | pauses order with `pausedReason: 'field blocked by lane asset(s) <id> (field\|unscoped)'`, emits `FIELD_BLOCKED_BY_LANE`, `enablingTool: repair_infrastructure_asset` | yes — repair clears `failed`, gate reopens | **pass** | source-verified |
+| Status | `get_infrastructure_status` | `infrastructureFieldGate(state, asset.fieldId)` | — | `blockingCode: FIELD_BLOCKED_BY_LANE`, `failedAssetIds`, `failedKinds`, `scope`, `enablingTool` | yes | **pass** | source-verified |
+| Irrigation order gate | `field-work-irrigation-gates.ts#assertIrrigationOrderGates` | `failedInfrastructureKinds(state, field.id)` | — | `IRRIGATION_ASSET_FAILED` (only well/pump) | yes | **pass** (lane does not block irrigation order-time — it blocks dispatch) | source-verified |
+| Pasture/housing | `src/farmbench/engine/housing.ts` line 589 | `failedInfrastructureKinds(state, fieldId).length > 0` | — | `PASTURE_ASSET_FAILED` + `enablingTool` | yes | **pass** (but blocks on any kind, including lane; no ao ids named) | source-verified |
+| Order-time gate | registry-work-orders / plant etc. | not gated at creation; gate is at dispatch | — | dispatch pause | yes | **pass** | source-verified |
+| Asset watch | `observe-views.ts#projectAssetWatch` | reads paused order reason containing the asset id | — | maps `field blocked by ` → `repair_infrastructure_asset` | yes | **pass** | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool / action + schema.** No dedicated "block" tool; blocking is a dispatch-time gate. `activate_work_order` / scheduler verbs are the affected public tools; `get_infrastructure_status` supplies `blockingCode`/`failedAssetIds` details for a field-scoped asset (registry 453–466).
-- **Registration / availability predicate.** Gate evaluation is unconditional inside the scheduler pass for every active field-bound order (`scheduler/index.ts:969–973`).
-- **Handler / engine mutation.** `infrastructureBlocksField(state, fieldId)` (1247–1257) returns true when an asset is `failed === true`, its kind is in `DRAINAGE_ASSET_KINDS` (which includes `lane`, `infrastructure-service.ts:164–169`), and its `fieldId === fieldId || fieldId === undefined`. `failedInfrastructureKinds` (1234–1245) returns all failed kinds matching/unscoped to a field; `field-work-irrigation-gates.ts#assertIrrigationOrderGates` uses it for well/pump only (40–49). `infrastructureFieldGate` (302–327) returns `{blocked:true, code:'FIELD_BLOCKED_BY_LANE', data:{fieldId, failedAssetIds, failedKinds, scope, enablingTool:'repair_infrastructure_asset'}}`.
-- **Scheduler / Night caller.** `scheduler/index.ts:964–995` computes the gate and pauses the order with `pauseWorkOrder(order,'weather',reason,...)`, where `reason` is `field blocked by lane asset(s) <id> (field|unscoped)` when the gate is blocked; the emitted code is `infraGate.code` and `enablingTool` is `repair_infrastructure_asset` (990–995). Additional checks at 1250, 1812, 1890 apply the same predicate.
-- **Persisted state and invariants.** Paused work-order record with `pausedReason`; `isResourceHoldingStatus` / `isPaused` select it for the asset watch (`scheduler/work-orders.ts`); invariants validate work-order status transitions.
-- **Observation / alert.** `observe-views.ts#projectAssetWatch` maps pause prefix `field blocked by ` to `affects:['field_access']` (2474) and recovery tool `repair_infrastructure_asset` (2489) and attaches the paused order ids to the lane row (2652–2657).
-- **Ledger / NAV settlement.** A paused order consumes no further field hours/fuel; no cash post at block time. Repair posts the recorded repair cost (stage 5).
-- **Exact source symbols.** `infrastructureBlocksField` (1247), `infrastructureFieldGate` (`infrastructure-service.ts:302`), `DRAINAGE_ASSET_KINDS` (`infrastructure-service.ts:164`), scheduler gate (964–995), `assertIrrigationOrderGates` (`field-work-irrigation-gates.ts:30`).
-- **Evidence class.** source-verified.
-
-## Entity-specific checks
-
-- Failed lane with matching `fieldId` OR no `fieldId` blocks field work — PASS (1251–1256).
-- The rejection is specific: `FIELD_BLOCKED_BY_LANE`, failed ids/kinds and `repair_infrastructure_asset` — PASS (`infrastructure-service.ts:313–326`, scheduler 977–995).
-- Clears on repair: `repairInfrastructureAsset` sets `failed:false` (1018), so `infrastructureBlocksField` returns false on the next pass — PASS.
-- Scope note: `failedInfrastructureKinds` is consumed for well/pump in the irrigation-order gate; a failed lane is blocked by the scheduler's `infrastructureBlocksField`, which is the authoritative field-work gate. This is sufficient for the loop; the irrigation gate's narrower scope is not a lane defect.
-- Housing (`housing.ts`) gates barn service via `structureProvidesService`/`barnCapacityLossHead`, not lane blocking — correctly out of lane scope.
-
-## Resolved since prior audit
-
-- Confirmed current: the failed-asset field block names ids/kinds with `repair_infrastructure_asset` in `scheduler/index.ts:977–995`.
+1. `infrastructureBlocksField(state, fieldId)` (line 1438) returns `some(asset => asset.failed === true && DRAINAGE_ASSET_KINDS.includes(asset.kind) && (asset.fieldId === fieldId || asset.fieldId === undefined))`. `lane` is in `DRAINAGE_ASSET_KINDS`, so a failed field-scoped or unscoped lane blocks.
+2. `infrastructureFieldGate` (infrastructure-service.ts line 322) builds the structured form: `code: FIELD_BLOCKED_BY_<KIND>`, `failedAssetIds`, `failedKinds`, `scope: 'field' | 'unscoped'`, `enablingTool: 'repair_infrastructure_asset'`.
+3. Scheduler gates: while dispatching running orders and while promoting queued orders and resuming paused ones, it pauses/skips with `pausedReason = field blocked by lane asset(s) lane-1 (field)` and emits the code; the `enablingTool` is carried on the emitted effect.
+4. `housing.ts` uses `failedInfrastructureKinds(state, fieldId)` (any failed kind, field-scoped or unscoped) to refuse pasture assignment with `PASTURE_ASSET_FAILED`.
+5. `field-work-irrigation-gates.ts` uses `failedInfrastructureKinds` for well/pump only; a failed lane blocks those orders at dispatch, not at order creation.
+6. Recovery: `repairInfrastructureAsset` clears `failed` and conditions 100 → `infrastructureBlocksField` returns false and `applyInfrastructureServiceDerates` restores the field factors. Nothing is refunded or double-charged; a `dispose_infrastructure_asset` also clears the block (since it reads the asset list) but leaves stale field factors (LANE-10).
 
 ## Findings
 
-- No stage-specific finding; see the pack-wide findings in `findings-and-fixes.md`.
+- No direct field-blocking defect.
+- **LANE-10 (Low):** disposal does not rerun `applyInfrastructureServiceDerates`, so stale `field.drainage.assetServiceFactor` survives after a failed lane is removed.
+- **LANE-15 (Low):** asset watch marks lane affects as `field_access` only; a failed lane also feeds the drainage derate.
+- **LANE-05 (Medium):** the general `field.infrastructureServiceFactor` the block-free path writes has no reader.
 
-Back to the [pack index](README.md).
+## Verdict
+
+- **Fully functional** for the block itself (specific, state-backed, non-destructive, clears on repair), with the Low/Medium caveats above.
+- Evidence class: `source-verified`; `runtime-probed`: none.

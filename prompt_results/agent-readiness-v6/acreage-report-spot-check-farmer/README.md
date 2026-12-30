@@ -1,55 +1,63 @@
-# Acreage-report and spot-check farmer — agent-readiness audit (v6 re-run)
+# Acreage-report and spot-check farmer — agentic readiness audit
 
-**Prompt:** `prompts/scenario-prompts/91-acreage-report-spot-check-farmer.md`
-**Strategy under test:** a program-paperwork filer whose edge is clean FSA ground — file acreage reports keyed to planted history, survive the day-215 tolerance spot check, close program documents, respect stacking, and hold eligibility to payment day.
-**Audit mode:** source-first, current `src/farmbench` and the required `lat.md/` docs. No `bun test`, no check chain, no live model provider, no fixed-seed dispatcher probe (operator authorization not given). **Runtime behavior was not re-probed.**
+Audit of `prompts/scenario-prompts/91-acreage-report-spot-check-farmer.md`, re-derived from current source on 2026-12-29.
 
-## Evidence conventions
-
-- **source-verified** — derived by reading current source/docs. Static schema surfaces were inspected with `exportToolSchemas()`/`providerVisibleTools()` (module import only; no state mutation, no dispatch, no provider call) and cross-checked line-by-line against `registry.ts`; this is still source-verification, not a runtime probe.
-- **committed-artifact** — none used as evidence.
-- **runtime-probed** — none in this audit.
-- **historical** — prior reports/prompt notes consulted only as leads; they establish no current status.
-
-**Recorded reference parameters for all source evidence:** seed `1` (illustrative fixed seed), ruleset `standard`, opening scenario `buildStartingState({}, …)` canonical opening (`scenario.ts:540`), horizon `365` days (`core/calendar.ts:6`, `season/manager.ts:9`). No profitability is claimed for this persona or seed.
-
-## Overall verdict
+## Verdict
 
 **Partially functional.**
 
-- **Technical support: Partially functional.** The engine loop is live end-to-end (`file_acreage_report` → `acreage_report:` markers → `fsaEligibilityForState`/`acreageSpotCheck`/`fsaDocumentClosureReady` → `postFsaArcPlc` in Night → balanced cash posting → notices/NAV), but the public surface has one critical schema gap (ACR-01), one High deadline-authority contradiction (ACR-02), one High no-recovery gap (ACR-03), plus two Medium and two Low findings.
-- **Economic viability: Not verifiable.** Source-only; no fixed-seed 365-day dispatcher run. Neither generic reference profitability nor seed 1 establishes this persona's profitability. The day-215 cash posting, sequestration and receivable quote are source-verified mechanics, not realized economics.
+- **Technical support:** the acreage-report, spot-check, stacking, document-closure and FSA payment loop is wired end to end (one registry entry per tool, closed provider schemas, Night settlement, ledger postings, read-only preview), but the ARC election path cannot complete in the opening crop year, the document-closure gate has a cross-program / cross-year bypass, and `record_arc_benchmark` lets the caller set an arbitrary ARC price (a payout exploit).
+- **Economic result:** not proven and, under the calibrated reference prices and the opening scenario, structurally weak. At the opening market prices ARC/PLC pays ~0 for corn and soybean and a few tens of dollars for wheat; the only large payment path is the caller-priced ARC benchmark defect below. No fixed-seed 365-day dispatcher run was executed.
+- **Runtime behaviour:** not re-probed. Evidence class is `source-verified` only.
 
-## Stage verdicts and documents
+## Environment recorded for all evidence
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Orientation | Partially functional (ACR-02) | [01-orientation.md](01-orientation.md) |
-| 2 | Acreage reports | Not functional at public schema; engine functional (ACR-01) | [02-acreage-reports.md](02-acreage-reports.md) |
-| 3 | Spot checks | Partially functional (ACR-03, ACR-07) | [03-spot-checks.md](03-spot-checks.md) |
-| 4 | Document closure | Partially functional (ACR-04) | [04-document-closure.md](04-document-closure.md) |
-| 5 | Stacking | Fully functional | [05-stacking.md](05-stacking.md) |
-| 6 | Receivables | Partially functional (ACR-05) | [06-receivables.md](06-receivables.md) |
-| 7 | Profit / repeatability | Partially functional / economic result not verifiable (ACR-06) | [07-profit.md](07-profit.md) |
+| Field | Value |
+|---|---|
+| Seed | `--seed 1` (fixed example; no run executed) |
+| Ruleset | standard (single realism mode; 1 m grid + zones) |
+| Opening scenario | `src/farmbench/engine/scenario.ts#buildOpeningScenario` — 40 leased acres, base acres corn 20 / soybean 16 / winter_wheat 4, APH 180 / 55 / 65, opening cash 10,000,000c |
+| Horizon | 365 days (1,460 ticks, 4 phases/day). A second payment cycle requires a 730-day horizon and is therefore unreachable in the standard run. |
+| Probe | none; no public-dispatcher probe was authorised or executed |
 
-## Findings summary
+## Findings at a glance
 
-| ID | Severity | One-line finding | Stages |
-|---|---|---|---|
-| ACR-01 | **Critical** | `file_acreage_report`'s exported provider schema drops `filedAcres`, `acres` and `filed_acres`, so the only pre-deadline direct filing path cannot be expressed through the public tool surface | 2, 7 |
-| ACR-02 | **High** | Two FSA election-deadline authorities are published (day-30 basis and day-345 signup end); a signup-window election targets the next crop year and cannot pay inside the 365-day horizon | 1, 2, 7 |
-| ACR-03 | **High** | A failed day-215 spot check has no corrective path: re-filing is deadline-closed after day 137 and the failure notice names the read-only `get_fsa_payment` | 3, 7 |
-| ACR-04 | **Medium** | `close_program_documents` accepts `references` in the handler but the exported schema omits it, so advertised transitive closure is unreachable | 4 |
-| ACR-05 | **Medium** | The published 10% FSA receivable haircut is quote-only; no pending FSA receivable is posted and NAV reads receivables at par | 6, 7 |
-| ACR-06 | **Low** | Program-state invariants check only string uniqueness; no program-specific validation of acreage-report, `fsa_paid:` or closure markers | 7 |
-| ACR-07 | **Low** | The 5% spot tolerance is compared after rounding variance to two decimals, admitting slightly over-5% filings | 3 |
+| ID | Severity | Finding |
+|---|---|---|
+| F-01 | Critical | `record_arc_benchmark` trusts a caller-supplied ARC price; no bracket against the calibrated reference price, so an agent can mint the capped FSA payout |
+| F-02 | High | A-01 still open: two published FSA election deadline authorities (day 30 and day 345) contradict each other in reads and the `apply_grant` OR |
+| F-03 | High | ARC election cannot produce a payment in the opening crop year (3-year Olympic history cannot fit before year 0) |
+| F-04 | High | `fsaDocumentClosureReady` accepts any `program_docs_closed:<anything>:<crop>` marker and the closure is not year-scoped, so FSA's document gate can be bypassed |
+| F-05 | Medium | `close_program_documents` persists caller-supplied `documents` strings as filed evidence with no state backing |
+| F-06 | Medium | `close_program_documents` is not idempotent: a retry appends duplicate `program_doc:` keys and trips `assertProgramsState` |
+| F-07 | Medium | `apply_grant` fall-window `answers.filedAcres` writes the *current* year's report, not the elected programme year |
+| F-08 | Medium | Base-acre list and APH are not discoverable before an election from `get_observation` or `get_programs` |
+| F-09 | Medium | FSA withholding notices lack `noticeEnablingTool` mappings |
+| F-10 | Low | `fsaPaymentReadout` hard-codes the 5% tolerance instead of `FSA_ACREAGE_SPOT_TOLERANCE_PCT` |
+| F-11 | Low | `get_fsa_payment` ARC/PLC branch ignores the caller's `yearIndex` |
+| F-12 | Low | No program-domain invariant covers base acres, APH, or `fsa_paid` ↔ ledger agreement |
+| F-13 | Low | `apply_grant` accepts an arbitrary unknown program id; a repeat call trips the duplicate-key invariant |
+| F-14 | Low | `record_arc_benchmark` does not normalise the `wheat` alias |
+| F-15 | Low | The 10% FSA "receivable haircut" is quoted only; there is no FSA receivable balance and it never reaches settlement or NAV |
+| F-16 | Low | Spot-check alert maps its enabling tool to `get_fsa_payment`, not the corrective `file_acreage_report` |
+| F-17 | Low | `close_program_documents` accepts an unbounded caller reference graph |
 
-Full evidence, exact fixes and positive/negative regression scenarios: [findings-and-fixes.md](findings-and-fixes.md). Method, limits and symbol-level claims: [verification.md](verification.md).
+## Report contents
 
-## Resolved since prior audit
+- [01-orientation.md](01-orientation.md)
+- [02-acreage-reports.md](02-acreage-reports.md)
+- [03-spot-checks.md](03-spot-checks.md)
+- [04-document-closure.md](04-document-closure.md)
+- [05-stacking.md](05-stacking.md)
+- [06-receivables.md](06-receivables.md)
+- [07-profit.md](07-profit.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-The target folder did not exist before this run; no prior report was present in the workspace. The prompt's post-remediation notes were treated as historical leads and re-derived from current source:
+## Method
 
-- **A-03 (partial mitigation confirmed, still open as a limited capability):** `get_fsa_payment` now returns `acreageSpotCheck` from `fsaPaymentReadout` (`finance.ts:1898`; `fsa.ts:113-120, 144, 147-149`), and `fsaElectionDayFor` exists (`programs.ts:146-185`). Not re-reported as open.
-- **A-01 (confirmed still open):** re-derived at its current owners as ACR-02.
-- No dated audit line numbers were trusted; the current `src/farmbench` symbol owners were used throughout.
+- Read `lat.md/*.md` (excluding tests/cache), `README.md`, `CHANGELOG.md`; then read current source first and used prior reports only as leads.
+- Did not run `bun test`, the check chain, or a model provider.
+- Evidence classes used: `source-verified` for all material claims in this pass; `committed-artifact`, `runtime-probed` and `historical` are not claimed anywhere.
+- Arithmetic impossibilities (F-02, F-03) are proved from source constants and call paths, not from a dispatcher run.
+

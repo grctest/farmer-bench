@@ -1,0 +1,565 @@
+{
+  "pure": {
+    "WINTERISATION_DEADLINE_DAY": 280,
+    "WINTERISATION_COST_CENTS": 6000,
+    "BURST_PIPE_REPAIR_COST_CENTS": 65000,
+    "BURST_REPAIR_WINDOW_DAYS": 21,
+    "winterisationStatus": {
+      "unmarked day 280 (deadline day, not overdue)": {
+        "winterised": false,
+        "overdue": false,
+        "dueDay": 280
+      },
+      "unmarked day 281 (overdue)": {
+        "winterised": false,
+        "overdue": true,
+        "dueDay": 280
+      },
+      "stamped day 275, checked day 280": {
+        "winterised": true,
+        "overdue": false,
+        "dueDay": 280
+      },
+      "stamped day 275, checked year 1": {
+        "winterised": false,
+        "overdue": true,
+        "dueDay": 280
+      },
+      "stamped later than checked day": {
+        "winterised": false,
+        "overdue": true,
+        "dueDay": 280
+      }
+    },
+    "burstPipeOutcome": {
+      "winterised + overdue + cold": {
+        "failed": false,
+        "repairCostCents": 0
+      },
+      "unwinterised + not overdue + cold": {
+        "failed": false,
+        "repairCostCents": 0
+      },
+      "unwinterised + overdue + warm": {
+        "failed": false,
+        "repairCostCents": 0
+      },
+      "unwinterised + overdue + cold": {
+        "failed": true,
+        "repairCostCents": 65000,
+        "burstUntilDay": 306
+      }
+    },
+    "hasIrrigationSystem": {
+      "dryland (no right, no pivot)": false,
+      "pivot uniformity only": true,
+      "right on field": true,
+      "right on other field": false,
+      "well on field": true
+    },
+    "burstStampLifecycle": {
+      "stampedUntil": 306,
+      "activeAt290": true,
+      "clearedUntil": null,
+      "activeAfterClear": false
+    }
+  },
+  "seedOneFreeze": {
+    "firstColdNightFrom275": 275,
+    "coldNightCount275to310": 36,
+    "night285MinC": -3.6
+  },
+  "orientationDay1": {
+    "winterisationStatus": {
+      "deadlineDay": 280,
+      "burstRepairCostCents": 65000,
+      "enablingTool": "winterise_irrigation",
+      "fields": [
+        {
+          "fieldId": "F-001",
+          "winterised": false,
+          "overdue": false,
+          "dueDay": 280,
+          "daysUntil": 279,
+          "winterisedDay": null,
+          "burstActive": false,
+          "burstUntilDay": null,
+          "enablingTool": "winterise_irrigation"
+        }
+      ]
+    },
+    "waterStatusField": [
+      {
+        "fieldId": "F-001",
+        "winterisation": {
+          "winterised": false,
+          "overdue": false,
+          "dueDay": 280
+        },
+        "burst": false
+      }
+    ],
+    "observationInfrastructureWinterisation": {
+      "basis": "advisory-forecast",
+      "settlementInput": false,
+      "projectedFields": [
+        "forecastMinC",
+        "freezeRiskTonight"
+      ],
+      "deadlineDay": 280,
+      "dueCount": 0,
+      "burstCostEstimateCents": 65000,
+      "forecastMinC": -0.7,
+      "freezeRiskTonight": true,
+      "exposureBand": "high"
+    }
+  },
+  "deadline": {
+    "alertDay266": [
+      {
+        "id": "winterisation:F-001",
+        "severity": "medium",
+        "enablingTool": "winterise_irrigation",
+        "message": "F-001 irrigation is not winterised by day 280 (14 day(s) left): a burst pipe costs 65000c and 21 days out of service; winterise the system before the first freeze"
+      }
+    ],
+    "day280": [
+      {
+        "fieldId": "F-001",
+        "winterised": false,
+        "overdue": false,
+        "dueDay": 280,
+        "daysUntil": 0,
+        "winterisedDay": null,
+        "burstActive": false,
+        "burstUntilDay": null,
+        "enablingTool": "winterise_irrigation"
+      }
+    ],
+    "day281": [
+      {
+        "fieldId": "F-001",
+        "winterised": false,
+        "overdue": true,
+        "dueDay": 280,
+        "daysUntil": 0,
+        "winterisedDay": null,
+        "burstActive": false,
+        "burstUntilDay": null,
+        "enablingTool": "winterise_irrigation"
+      }
+    ],
+    "observationDueCountDay281": 1,
+    "drylandDay281": {
+      "observationDueCount": 1,
+      "winterisationStatusFields": []
+    }
+  },
+  "closeOut": {
+    "code": "OK",
+    "data": {
+      "id": "WO-001",
+      "operation": "winterise_irrigation",
+      "fieldId": "F-001",
+      "acres": 40,
+      "enterpriseId": "F-001",
+      "domain": "crop",
+      "machineId": null,
+      "operatorId": null,
+      "priority": 0,
+      "dueDay": 280,
+      "createdTick": 1096,
+      "status": "proposed",
+      "progressPct": 0,
+      "totalDistanceKm": 28.166,
+      "remainingDistanceKm": 28.166,
+      "areaRateAcH": 7.116634986335999,
+      "startedTick": null,
+      "lastProgressTick": null,
+      "lastProgressHours": 0,
+      "pausedReason": null,
+      "pausedDay": null,
+      "pausedYearIndex": null,
+      "effectData": {
+        "kind": "winterise_irrigation"
+      },
+      "winterised": true,
+      "completed": true,
+      "winterisationCostCents": 6000
+    },
+    "cashDelta": 6000,
+    "newPostings": 1,
+    "lastPosting": {
+      "id": "POST-000003",
+      "day": 275,
+      "phase": "morning",
+      "tick": 1096,
+      "memo": "Winterise irrigation: F-001",
+      "entries": [
+        {
+          "accountId": "utilities",
+          "direction": "debit",
+          "amountCents": 6000
+        },
+        {
+          "accountId": "cash",
+          "direction": "credit",
+          "amountCents": 6000
+        }
+      ]
+    },
+    "fieldStamp": {
+      "winterisedYearIndex": 0,
+      "winterisedDay": 275
+    },
+    "secondCall": {
+      "code": "ALREADY_CONTAINED",
+      "data": {
+        "dueDay": 280,
+        "fieldId": "F-001",
+        "rejectionCode": "ALREADY_WINTERISED",
+        "alreadyWinterised": true
+      }
+    },
+    "statusAfter": {
+      "deadlineDay": 280,
+      "burstRepairCostCents": 65000,
+      "enablingTool": "winterise_irrigation",
+      "fields": [
+        {
+          "fieldId": "F-001",
+          "winterised": true,
+          "overdue": false,
+          "dueDay": 280,
+          "daysUntil": 5,
+          "winterisedDay": 275,
+          "burstActive": false,
+          "burstUntilDay": null,
+          "enablingTool": null
+        }
+      ]
+    },
+    "manageWaterOpsWinterise": {
+      "code": "OK",
+      "data": {
+        "fieldId": "F-001",
+        "id": "WO-001",
+        "operation": "winterise_irrigation",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "machineId": null,
+        "operatorId": null,
+        "priority": 0,
+        "dueDay": 280,
+        "createdTick": 1096,
+        "status": "proposed",
+        "progressPct": 0,
+        "totalDistanceKm": 28.166,
+        "remainingDistanceKm": 28.166,
+        "areaRateAcH": 7.116634986335999,
+        "startedTick": null,
+        "lastProgressTick": null,
+        "lastProgressHours": 0,
+        "pausedReason": null,
+        "pausedDay": null,
+        "pausedYearIndex": null,
+        "effectData": {
+          "kind": "winterise_irrigation"
+        },
+        "winterised": true,
+        "completed": true,
+        "winterisationCostCents": 6000
+      },
+      "stamp": 275
+    }
+  },
+  "pivotService": {
+    "code": "OK",
+    "data": {
+      "id": "F-001",
+      "winterisation": {
+        "winterised": false,
+        "overdue": true,
+        "dueDay": 280
+      },
+      "warnings": [
+        "winterisation_overdue:pivot_service_does_not_winterise; hard-freeze deadline day 280"
+      ],
+      "enablingTool": "winterise_irrigation"
+    },
+    "cashDelta": 6000,
+    "uniformityPct": 95,
+    "winterisedDay": null,
+    "statusAfter": {
+      "deadlineDay": 280,
+      "burstRepairCostCents": 65000,
+      "enablingTool": "winterise_irrigation",
+      "fields": [
+        {
+          "fieldId": "F-001",
+          "winterised": false,
+          "overdue": true,
+          "dueDay": 280,
+          "daysUntil": 0,
+          "winterisedDay": null,
+          "burstActive": false,
+          "burstUntilDay": null,
+          "enablingTool": "winterise_irrigation"
+        }
+      ]
+    }
+  },
+  "lateWinterise": {
+    "code": "OK",
+    "data": {
+      "id": "WO-001",
+      "operation": "winterise_irrigation",
+      "fieldId": "F-001",
+      "acres": 40,
+      "enterpriseId": "F-001",
+      "domain": "crop",
+      "machineId": null,
+      "operatorId": null,
+      "priority": 0,
+      "dueDay": 280,
+      "createdTick": 1136,
+      "status": "proposed",
+      "progressPct": 0,
+      "totalDistanceKm": 28.166,
+      "remainingDistanceKm": 28.166,
+      "areaRateAcH": 7.116634986335999,
+      "startedTick": null,
+      "lastProgressTick": null,
+      "lastProgressHours": 0,
+      "pausedReason": null,
+      "pausedDay": null,
+      "pausedYearIndex": null,
+      "effectData": {
+        "kind": "winterise_irrigation"
+      },
+      "warnings": [
+        "winterisation_overdue:complete_before_the_next_freeze"
+      ],
+      "winterised": true,
+      "completed": true,
+      "winterisationCostCents": 6000
+    },
+    "noticesAfterNight": 0,
+    "burstUntilDay": null
+  },
+  "coldSnap": {
+    "endClock": {
+      "yearIndex": 0,
+      "day": 286,
+      "phase": "morning",
+      "ticks": 1140
+    },
+    "burstNotices": [
+      {
+        "id": "NOTICE-BURST-PIPE-F-001-0",
+        "day": 285,
+        "yearIndex": 0,
+        "phase": "night",
+        "code": "BURST_PIPE",
+        "message": "Unwinterised irrigation on F-001 burst in the freeze; emergency repair posted",
+        "enablingTool": "repair_burst_pipe"
+      }
+    ],
+    "field": {
+      "burstUntilDay": 306,
+      "burstCostPosted": true
+    },
+    "burstPostings": [
+      {
+        "id": "POST-000006",
+        "day": 285,
+        "phase": "night",
+        "tick": 1139,
+        "memo": "Burst irrigation pipe repair (F-001)",
+        "entries": [
+          {
+            "accountId": "repairs",
+            "direction": "debit",
+            "amountCents": 65000
+          },
+          {
+            "accountId": "cash",
+            "direction": "credit",
+            "amountCents": 65000
+          }
+        ],
+        "onceKey": "settlement:burst-irrigation-repair:F-001:0"
+      }
+    ],
+    "postingsDelta": 12,
+    "statusAfter": {
+      "deadlineDay": 280,
+      "burstRepairCostCents": 65000,
+      "enablingTool": "winterise_irrigation",
+      "fields": [
+        {
+          "fieldId": "F-001",
+          "winterised": false,
+          "overdue": true,
+          "dueDay": 280,
+          "daysUntil": 0,
+          "winterisedDay": null,
+          "burstActive": true,
+          "burstUntilDay": 306,
+          "enablingTool": "repair_burst_pipe"
+        }
+      ]
+    }
+  },
+  "repairRecovery": {
+    "irrigateBeforeRepair": {
+      "code": "PIPE_BURST_ACTIVE",
+      "data": {
+        "fieldId": "F-001",
+        "burstUntilDay": 306,
+        "enablingTool": "repair_burst_pipe",
+        "reason": "irrigation system is out of service after a winter burst"
+      }
+    },
+    "repair": {
+      "code": "OK",
+      "data": {
+        "fieldId": "F-001",
+        "repairCostCents": 65000,
+        "settledFrom": "night:burstRepairs",
+        "chargePosted": false,
+        "enablingTool": "winterise_irrigation"
+      }
+    },
+    "cashDeltaOnRepair": 0,
+    "postingsDeltaOnRepair": 0,
+    "fieldAfterRepair": {
+      "burstUntilDay": null,
+      "burstCostPosted": null
+    },
+    "irrigateAfterRepair": {
+      "code": "OK",
+      "data": {
+        "id": "WO-001",
+        "operation": "irrigate_run",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "machineId": "chisel_plow_12ft",
+        "operatorId": "W-owner",
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 1140,
+        "status": "active",
+        "progressPct": 0,
+        "totalDistanceKm": 28.166,
+        "remainingDistanceKm": 28.166,
+        "areaRateAcH": 7.116634986335999,
+        "startedTick": 1140,
+        "lastProgressTick": 1140,
+        "lastProgressHours": 0,
+        "pausedReason": null,
+        "pausedDay": null,
+        "pausedYearIndex": null,
+        "effectData": {
+          "kind": "irrigate_field",
+          "mm": 1
+        },
+        "workOrderId": "WO-001",
+        "workOrderStatus": "active",
+        "warnings": [
+          "setback_unknown:state_distances_required"
+        ],
+        "setbackUnknown": true
+      }
+    },
+    "repairAgain": {
+      "code": "NO_IRRIGATION_NEEDED",
+      "data": {
+        "fieldId": "F-001"
+      }
+    },
+    "statusAfter": {
+      "deadlineDay": 280,
+      "burstRepairCostCents": 65000,
+      "enablingTool": "winterise_irrigation",
+      "fields": [
+        {
+          "fieldId": "F-001",
+          "winterised": false,
+          "overdue": true,
+          "dueDay": 280,
+          "daysUntil": 0,
+          "winterisedDay": null,
+          "burstActive": false,
+          "burstUntilDay": null,
+          "enablingTool": "winterise_irrigation"
+        }
+      ]
+    }
+  },
+  "repeatFreeze": {
+    "repairCode": "OK",
+    "noticesAfterNextColdNight": 1,
+    "fieldBurstUntilDay": null,
+    "burstPostings": 1,
+    "clock": {
+      "yearIndex": 0,
+      "day": 287,
+      "phase": "morning",
+      "ticks": 1144
+    }
+  },
+  "profitLensSpec": {
+    "id": "irrigation-winterisation-farmer",
+    "seam": "soil.waterMm + N",
+    "arms": [
+      "winterised",
+      "burst"
+    ],
+    "metric": "nav",
+    "proxy": false,
+    "horizonDays": null,
+    "carefulFieldSoil": {
+      "waterMm": 140,
+      "nitrogenKgHa": 95,
+      "phosphorusKgHa": 38,
+      "potassiumKgHa": 200
+    },
+    "controlFieldSoil": {
+      "waterMm": 140,
+      "nitrogenKgHa": 20,
+      "phosphorusKgHa": 8,
+      "potassiumKgHa": 70
+    },
+    "carefulTouchesWinterisation": false,
+    "controlTouchesWinterisation": false,
+    "carefulNavCents": 22137700,
+    "controlNavCents": 22009700
+  },
+  "profitLensRun": {
+    "lens": "irrigation-winterisation-farmer",
+    "seed": "1",
+    "arms": [
+      "winterised",
+      "burst"
+    ],
+    "metric": "nav",
+    "carefulNavCents": 22053421,
+    "controlNavCents": 21921633,
+    "navDeltaCents": 131788,
+    "deltaCents": 131788,
+    "carefulHash": "bd75615a840d9829d21da46a04b5d1008ec8c1e7da5c8f4ed0298dfb557f9dd0",
+    "controlHash": "cdf475c28922c5fd6bfef212e9e955b2c710dd1198b11fc7598f9a8851ca4d6d",
+    "pass": true,
+    "proxy": false
+  },
+  "profitLedger": {
+    "winteriseCostCents": 6000,
+    "burstRepairCostCents": 65000,
+    "closeOutSavingCents": 59000,
+    "repairWindowDays": 21
+  }
+}

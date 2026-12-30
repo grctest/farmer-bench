@@ -1,34 +1,54 @@
-# Stage 13 — Failure modes and recovery
+# 13 — Failure modes and recovery
 
-**Stage verdict: Fully functional** (every exercised guard is specific and non-destructive; no cash mint, duplicate asset, half-applied cut or stranded order was found in source).
+## Verdict for this stage
+
+**Partially functional.** Most guards are specific, non-destructive and name a next
+enabling tool. The crew path can strand a genuine cut (FC-F1, FC-F2, FC-F7).
 
 ## Evidence matrix
 
-| Guard | Specific code / behavior | Source |
-|---|---|---|
-| Seven-day lead not cleared | `LEAD_TIME_EXCEEDS_HORIZON`; order stays `queued`, `MACHINE_NOT_DELIVERED` until `machineDelivered` | `machinery.ts#buy_machine` (974), `machine-capability.ts#machineCapabilityVerdict` (234) |
-| Out-of-scope crop on a real harvest | `CROP_SCOPE_MISMATCH` with crop + scope and `enablingTool: configure_machine` | `machine-capability.ts:520–560` |
-| Combine / generic mower substitute | `IMPLEMENT_INCOMPATIBLE` "grain combine header cannot harvest ornamental flowers" / "flower harvest requires a bound flower-scoped cutter" | `machine-capability.ts:863–899`; `application-constraints.ts#flowerHarvestHeaderAllowed` |
-| Mud / frost / rain on bloom | wear ×2.5 / ×1.6, `trafficOverride` pause or priced forced work, grade damage persisted rather than silent success | `machinery.ts#weatherWearMultiplier`, `#terrainFuelUplift`; `flower-quality.ts#flowerHarvestGrade` |
-| Cooler unavailable / full | cut queues with `COOLING_REQUIRED` + enabling tool; `hold_flowers` returns `COOLER_FULL` with remaining count | `crop-completion.ts:1459–1492`; `infrastructure-assets.ts#flowerCoolerCapacityGate`; `storage.ts#holdFlowers` |
-| Missing or unqualified crew | `WORKER_NOT_EMPLOYED`, `OPERATOR_EXHAUSTED`, `PPE_REQUIRED` with `hire_worker`/`buy_ppe`; `operatorQualifiedForOperation` refuses unqualified hand | `labor.ts#postFlowerCutLabour`; `scheduler/index.ts#operatorQualifiedForOperation` |
-| Dry tank / grounded / overdue service / cold start | `FUEL_EMPTY`, `MACHINE_OUT_OF_SERVICE` (grounded), `DUE_SERVICE`, `COLD_START_REFUSED`, each with enabling tool | `machine-capability.ts:185–305` |
-| Rejected repair quote / sale | repair refuses vendor/skill/parts/cash before posting; auction failed reserve leaves cash untouched and stamps `not_sold` | `machinery-repair.ts#repair_machine`; `machinery-auction.ts#auctionToolEntries` |
-| Invariants across failure and retry | `assertStateInvariants` on post-invoke state; once-key ledger guards; idempotent buy/hold/repair markers | `dispatcher.ts:1620`; `ledger.ts#hasLedgerOnceKey`; `crop-completion.ts` posting keys |
+| Guard | Source | Code / remedy | Evidence |
+|---|---|---|---|
+| Seven-day lead not cleared | `buy_machine` / `lease_machine` | `LEAD_TIME_EXCEEDS_HORIZON`; `enablingTool` set | source-verified |
+| Lead still in flight | `machineDelivered` / `machineCapabilityVerdict` | order stays queued; `availableDay` | source-verified |
+| Out-of-scope crop | `machineCapabilityVerdict` | `CROP_SCOPE_MISMATCH` | source-verified |
+| Combine / header on flower | `flowerHarvestHeaderAllowed` + flower branch | `IMPLEMENT_INCOMPATIBLE` with `configure_machine` | source-verified |
+| Mud / untrafficable | `harvestGateOutcome` | `FIELD_NOT_TRAFFICABLE`; trafficOverride priced | source-verified |
+| Frost | `harvestFrostOutcome` | refusal unless override; override quality risk | source-verified |
+| Rain on bloom | `flower-quality` / rain damage | grade effect or refusal | source-verified |
+| Full cooler | `flowerCoolerCapacityGate` | `COOLER_FULL` at `hold_flowers` (not at cut; FC-F4) | source-verified |
+| Missing / unqualified crew | `handHarvestCrewCovers` + `operatorQualifiedForOperation` | queued `HAND_HARVEST_CREW_REQUIRED`; specialty gate | source-verified |
+| Dry tank | scheduler fuel gate | refuel path | source-verified |
+| Grounded machine | `machineGrounded` | dispatch refused; `repair_machine` | source-verified |
+| Overdue service | `machineServiceOverdue` | Night maintenance debit | source-verified |
+| Cold start | `coldStartFailureRisk` | breakdown probability uplift capped 0.6 | source-verified |
+| Rejected repair quote | `repair_machine` | `VALIDATION_ERROR`, no ledger write | source-verified |
+| Rejected sale | `sell_machine` / auction | leased barred, reserve failed, no cash mint | source-verified |
+| No cooling | `flowerCoolingGate` | `COOLING_REQUIRED`, queued, stand intact | source-verified |
+| Missing PPE | `postFlowerCutLabour` | `PPE_REQUIRED`, `buy_ppe` | source-verified |
+| Exhausted operator | `postFlowerCutLabour` | `OPERATOR_EXHAUSTED`, `hire_worker` | source-verified |
+| Invariants | `assertStateInvariants` | post-invoke in dispatcher | source-verified |
 
-## Complete trace
+## Trace of the crew failure (the direct guard gap)
 
-- **Public tool/action and exact schema.** The refusal codes above are emitted from `buy_machine`, `lease_machine`, `activate_work_order`, `resume_work_order`, `harvest_field`, `hold_flowers`, `refuel`, `repair_machine`, `lay_up_machine`, `sell_machine` and auction tools.
-- **Registration and availability predicate.** All guards live in the shared handler/engine authorities (`machineCapabilityVerdict`, `checkMachineConfigure`, `postFlowerCutLabour`, `flowerCoolingGate`, `flowerCoolerCapacityGate`, `assertStateInvariants`), so a direct dispatcher call and a scheduler dispatch enforce the same gate.
-- **Handler → engine mutation on refusal.** `applyFlowerHarvestCompletion` returns state with only a notice for a cooling or labour refusal — no lot, no cut-counter advance, no cash line; `activate_work_order` returns the unchanged order on a failed verdict; buy/lease return unchanged state on late/duplicate/cash failures; `holdFlowers` returns unchanged state on `COOLER_FULL`.
-- **Scheduler/Night caller.** `failCropSettlement` converts a thrown completion into a specific failure notice without partially applying the cut; night recovery notices name enabling tools for breakdown/weather pauses; `assertStateInvariants` runs at effect/tick boundaries and post-invoke (resolved).
-- **Persisted state and invariants.** Unchanged on refusal; `assertStateInvariants` holds; once-key ledger guards prevent a retry from double-posting.
-- **Observation/alert.** Each refusal names a registered enabling tool; `enablingToolCoverageReport` validates those names against `providerVisibleTools()`.
-- **Ledger/NAV settlement.** No posting on refusal; no minted cash, duplicated asset or stranded order found in source.
-- **Exact source symbols.** `scheduler/machine-capability.ts#machineCapabilityVerdict`; `machinery.ts#checkMachineConfigure`, `#machineDelivered`, `#machineGrounded`; `labor.ts#postFlowerCutLabour`; `crop-completion.ts#applyFlowerHarvestCompletion`; `infrastructure-assets.ts#flowerCoolingGate`, `#flowerCoolerCapacityGate`; `storage.ts#holdFlowers`; `dispatcher.ts:1620`; `ledger.ts#postOnceKeyedLedgerEntry`.
+A booked flower cut that passes trafficability, window, frost and cooler checks can
+still fail at settlement because the per-cut worker lookup is empty (FC-F1) and
+there is no `flower_cutter` operator gate (FC-F2). In that case the harvest either
+refuses with `WORKER_NOT_EMPLOYED` (when no employed crew exists) or posts a cash
+labour fallback. The order is non-destructive (stand/snapshot untouched), but the
+worker-hour path can be stranded for a legitimate player.
 
-## Caveat
+## Recovery analysis
 
-The `cut_flowers` operation (FC-H1) also fails safely — `applyCropWorkOrderCompletion` would throw "no harvest effect" and `failCropSettlement` would mark it failed — so it does not corrupt state, but the advertised capability is still dead. No runtime retry path was probed.
+- Each rejection leaves the field stand, cash and cut counter intact.
+- `activate_work_order` re-attempts a queued order; `resume_work_order` rebinds the
+  operator and re-checks qualifications.
+- `lay_up_machine` rejects a second lay-up without a debit (`ALREADY_LAID_UP`);
+  repair re-queues paused orders.
 
-Back to the [pack index](README.md).
+## Proposed regression scenarios
+
+- **Forced failure:** cut with no cooler → `COOLING_REQUIRED`, stand intact, order
+  queued, `build_structure` remedy.
+- **Forced failure:** cut with a combine → `IMPLEMENT_INCOMPATIBLE`.
+- **Retry:** a refused cut retried after buying PPE succeeds once; no double posting.

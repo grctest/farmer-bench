@@ -1,0 +1,51 @@
+{
+  "seed": "1",
+  "plantCode": "OK",
+  "afterPlant": {
+    "fieldCropStandStage": null,
+    "zoneStages": [
+      "emergence",
+      "emergence"
+    ]
+  },
+  "scoutFieldVisit": {
+    "code": "OK",
+    "values": {
+      "weedPressure": 0.167,
+      "weedSeedbank": 0.247
+    },
+    "fieldScoutingHistory": [
+      {
+        "id": "SCOUT-F-001-0-103-1",
+        "yearIndex": 0,
+        "day": 103,
+        "focus": "weed",
+        "pressure": 0.167,
+        "uncertainty": 0.55,
+        "source": "walk"
+      }
+    ]
+  },
+  "freeScoutField": {
+    "code": "NO_CROP",
+    "data": {
+      "fieldId": "F-001",
+      "reason": "nothing to scout on bare ground"
+    }
+  },
+  "sprayWithoutScouting": {
+    "code": "PRECONDITION_FAILED",
+    "data": {
+      "fieldId": "F-001",
+      "operation": "spray",
+      "code": "WORK_WINDOW_CLOSED",
+      "reason": "SMOKE_RESTRICTED",
+      "reasons": [
+        "smoke:94"
+      ],
+      "enablingTool": "manage_work_windows",
+      "day": 103,
+      "restartDelayHours": 0
+    }
+  }
+}

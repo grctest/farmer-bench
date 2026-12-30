@@ -1,0 +1,262 @@
+{
+  "run": {
+    "seed": "1",
+    "configId": "standard",
+    "clock": {
+      "yearIndex": 0,
+      "day": 200,
+      "phase": "evening",
+      "ticks": 798
+    },
+    "competitorCount": 4,
+    "competitorShares": [
+      {
+        "id": "npc-hansen",
+        "contractorCapacityPct": 35
+      },
+      {
+        "id": "npc-orchard",
+        "contractorCapacityPct": 20
+      },
+      {
+        "id": "npc-prairie",
+        "contractorCapacityPct": 55
+      },
+      {
+        "id": "npc-willow",
+        "contractorCapacityPct": 10
+      }
+    ]
+  },
+  "matrix": {
+    "code": "OK",
+    "data": {
+      "cropId": "corn",
+      "quantityBu": 1000,
+      "moisturePct": 14,
+      "dest": "coop_contract",
+      "rankingBypassed": false,
+      "rankedBuyerId": "coop_contract",
+      "marketQuoteCentsPerBu": 460,
+      "buyerId": "coop_contract",
+      "premiumCentsPerBu": 9,
+      "basisCentsPerBu": 0,
+      "realizedPriceCentsPerBu": 469,
+      "queueWaitHours": 0,
+      "queueIdleCostCents": 0,
+      "farmBookedBu": 0,
+      "npcBookedBu": 4000,
+      "queuedBu": 3000,
+      "remainingCapacityBu": 6000,
+      "receivingDestinations": [
+        {
+          "dest": "elevator",
+          "capacityBu": 5000,
+          "remainingBu": 1000
+        },
+        {
+          "dest": "spot_elevator",
+          "capacityBu": 5000,
+          "remainingBu": 1000
+        },
+        {
+          "dest": "coop_contract",
+          "capacityBu": 6000,
+          "remainingBu": 6000
+        },
+        {
+          "dest": "processor",
+          "capacityBu": 8000,
+          "remainingBu": 8000
+        },
+        {
+          "dest": "feed_mill",
+          "capacityBu": 6000,
+          "remainingBu": 6000
+        },
+        {
+          "dest": "food_hub",
+          "capacityBu": 4000,
+          "remainingBu": 4000
+        },
+        {
+          "dest": "direct_csa",
+          "capacityBu": 2000,
+          "remainingBu": 2000
+        }
+      ],
+      "ticketLines": [
+        {
+          "label": "gross",
+          "amountCents": 469000
+        }
+      ],
+      "settlementCents": 469000,
+      "destinations": [
+        {
+          "buyerId": "coop_contract",
+          "disposition": "accept",
+          "netRevenueCents": 467446,
+          "premiumCentsPerBu": 9,
+          "basisCentsPerBu": 0,
+          "discountCents": 0,
+          "dryingCents": 0,
+          "transportCostCents": 1554,
+          "queueWaitHours": 0,
+          "queueIdleCostCents": 0,
+          "acceptedTodayBu": 1000,
+          "deferredBu": 0,
+          "remainingCapacityBu": 6000
+        },
+        {
+          "buyerId": "spot_elevator",
+          "disposition": "accept",
+          "netRevenueCents": 453340,
+          "premiumCentsPerBu": 0,
+          "basisCentsPerBu": 0,
+          "discountCents": 0,
+          "dryingCents": 0,
+          "transportCostCents": 6660,
+          "queueWaitHours": 0,
+          "queueIdleCostCents": 0,
+          "acceptedTodayBu": 1000,
+          "deferredBu": 0,
+          "remainingCapacityBu": 1000
+        }
+      ]
+    }
+  },
+  "ordering": {
+    "rankedBuyerId": "coop_contract",
+    "dest": "coop_contract",
+    "marketQuoteCentsPerBu": 460,
+    "destinations": [
+      {
+        "buyerId": "coop_contract",
+        "netRevenueCents": 467446,
+        "premiumCentsPerBu": 9,
+        "basisCentsPerBu": 0,
+        "transportCostCents": 1554,
+        "queueWaitHours": 0,
+        "queueIdleCostCents": 0,
+        "acceptedTodayBu": 1000,
+        "deferredBu": 0,
+        "remainingCapacityBu": 6000
+      },
+      {
+        "buyerId": "spot_elevator",
+        "netRevenueCents": 453340,
+        "premiumCentsPerBu": 0,
+        "basisCentsPerBu": 0,
+        "transportCostCents": 6660,
+        "queueWaitHours": 0,
+        "queueIdleCostCents": 0,
+        "acceptedTodayBu": 1000,
+        "deferredBu": 0,
+        "remainingCapacityBu": 1000
+      }
+    ],
+    "sortedByNet": true,
+    "sameHeadlinePrice": 2
+  },
+  "forcedDest": {
+    "code": "OK",
+    "dest": "spot_elevator",
+    "rankedBuyerId": "coop_contract",
+    "rankingBypassed": true,
+    "settlementCents": 460000,
+    "realizedPriceCentsPerBu": 460,
+    "basisCentsPerBu": 0,
+    "premiumCentsPerBu": 0
+  },
+  "observation": {
+    "keys": [
+      "yearIndex",
+      "day",
+      "phase",
+      "tick",
+      "date",
+      "cashCents",
+      "opportunities",
+      "sales",
+      "welfareCertification",
+      "domains",
+      "capabilities",
+      "systems",
+      "capacity",
+      "allowExternalLabor",
+      "crewHired",
+      "crewHint",
+      "fieldCount",
+      "workOrderCount",
+      "noticeCount",
+      "notices",
+      "storage",
+      "workOrderIds",
+      "cashFlow",
+      "pendingInputs",
+      "finance",
+      "fields",
+      "herds",
+      "poultryNextActions",
+      "speciesChoreView",
+      "perennialPayback",
+      "reputation",
+      "regulatorStanding",
+      "marketReport",
+      "diversified",
+      "v6",
+      "catalogues",
+      "wildlife",
+      "weather",
+      "climate",
+      "infrastructure",
+      "externalities",
+      "contractor",
+      "readiness",
+      "foremanAllowlist",
+      "foremanBlockedOperations",
+      "taskKindMinSkill",
+      "owner",
+      "tax",
+      "labourComplianceView",
+      "labourReserveView",
+      "workOrders",
+      "alerts",
+      "deadlines",
+      "settlementBasis",
+      "advisoryProjection",
+      "activity",
+      "stateHash",
+      "navBasis",
+      "evidenceStatusSummary",
+      "rumours",
+      "rounds",
+      "phaseLocks"
+    ],
+    "salesKeys": [
+      "saleableLots",
+      "gradeDiscountLadder",
+      "assetSales",
+      "elevator"
+    ],
+    "hasBuyerTerms": false,
+    "hasFreight": true,
+    "hasOccupancy": true,
+    "buyerMatches": [
+      "\":1000,\"unit\":\"L\",\"grade\":null,\"basePriceCentsPerUnit\":0,\"gradeDiscountRate\":0,\"buyerStandingMultiplier\":1,\"netQuoteCentsPerUnit\":1,\"sellable\":true,\"proteinPct\":null",
+      "15ft\",\"quoteCents\":450000,\"bookCents\":1000000,\"enablingTool\":\"sell_machine\"}]},\"elevator\":{\"slots\":[{\"slotId\":\"SLOT-0-001\",\"elevatorId\":\"central-iowa-shared-arena\",\"day",
+      ":\"npc-prairie\",\"bookedUnits\":2750},{\"ownerId\":\"npc-willow\",\"bookedUnits\":500}],\"queueWaitDays\":0,\"queueWaitHours\":0},{\"slotId\":\"SLOT-0-002\",\"elevatorId\":\"central-iowa-sh",
+      ":\"npc-prairie\",\"bookedUnits\":2750},{\"ownerId\":\"npc-willow\",\"bookedUnits\":500}],\"queueWaitDays\":0,\"queueWaitHours\":0},{\"slotId\":\"SLOT-0-003\",\"elevatorId\":\"central-iowa-sh",
+      ":\"npc-prairie\",\"bookedUnits\":2750},{\"ownerId\":\"npc-willow\",\"bookedUnits\":500}],\"queueWaitDays\":0,\"queueWaitHours\":0},{\"slotId\":\"SLOT-0-004\",\"elevatorId\":\"central-iowa-sh",
+      ":\"npc-prairie\",\"bookedUnits\":2750},{\"ownerId\":\"npc-willow\",\"bookedUnits\":500}],\"queueWaitDays\":0,\"queueWaitHours\":0}],\"capacityUnits\":35000,\"bookedUnits\":28000,\"bookedUn",
+      ".83},{\"ownerId\":\"npc-willow\",\"bookedUnits\":500,\"sharePct\":8.33}],\"queueDays\":0,\"queueWaitDays\":null,\"queueWaitHours\":null,\"operatingHoursPerDay\":10,\"deliverySlots\":[\"mor",
+      "ning\",\"afternoon\"],\"handlingCentsPerBu\":3,\"freightCentsPerKm\":185,\"queueCostCentsPerHour\":4500,\"enablingTool\":\"get_elevator_slots\"",
+      "astBand\":{\"targetDay\":201,\"horizonDays\":1,\"uncertaintyLabel\":\"central-80-band\",\"basis\":\"advisory-forecast\",\"settlementInput\":false,\"tMinC\":{\"p10\":8,\"p50\":9.1,\"p90\":1",
+      ":{\"tMinC\":13,\"tMaxC\":26.4,\"precipMm\":0,\"relativeHumidityPct\":56.6},\"forecast\":{\"basis\":\"advisory-forecast\",\"settlementInput\":false,\"tMinC\":12.8,\"tMaxC\":26.2,\"precipM",
+      "7,\"band\":{\"targetDay\":200,\"horizonDays\":0,\"uncertaintyLabel\":\"central-80-band\",\"basis\":\"advisory-forecast\",\"settlementInput\":false,\"tMinC\":{\"p10\":12.5,\"p50\":12.8,\"p9",
+      "ther_forecast\"},\"nectarWindow\":{\"bloomActive\":false,\"cutBlackoutUntilDay\":null,\"basis\":\"no active nectar bloom on this field\",\"enablingTool\":\"manage_bees\"},\"drainage"
+    ]
+  },
+  "navBefore": 22655393
+}

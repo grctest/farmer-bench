@@ -1,44 +1,62 @@
-# Stage 12 — Profit and repeatability
+# 12 — Profit and repeatability
 
-**Entity:** `accountant` · **Evidence:** source-verified arithmetic only; no seed was run.
-**Fixed context:** seed `contractors-accountant`, ruleset `realism_v1`, canonical opening (cash 10,000,000¢, operating line 5,000,000¢), horizon 365 days.
+## Scope
+
+Reconcile the 20,000¢ cost against the economic value of a correctly filed
+projection in a fixed-seed season, and verify a second-year engagement works
+with updated basis and a fresh 5-day lag. Report technical support and economic
+viability separately.
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Source |
-|---|---|---|---|
-| 12.1 | The accountant costs exactly 20,000¢ (0.2% of opening cash); the projection itself adds no NAV | source-verified | `SPECIALISTS.accountant` (61–68); `requestConsultation` (523–547); `advanceConsultationNight` (644–693) |
-| 12.2 | An in-window complete package prices the line at 100% of `min(operatingLine, borrowingBase)` with 0 extra spread; an incomplete package at 80% with +1 pt | source-verified | `lender.ts#operatingLineLimit` (384–409); `INCOMPLETE_PACKAGE_LIMIT_PCT` (58); `INCOMPLETE_PACKAGE_SPREAD_PTS` (61) |
-| 12.3 | Marginal value of the projection as the last document: `0.2 × min(5,000,000, borrowingBase)` cents of capacity plus 1 pt on the drawn balance | source-verified | 12.2; `OPERATING_LINE_CENTS = 5_000_000` (`scenario.ts` line 83) |
-| 12.4 | At the opening state the borrowing base is 0, so the marginal line value of the projection is 0 and the fee is a pure loss | source-verified | `scenario.ts` opening (198–237, 576–581, 767–816); `lender.ts#eligibleCollateralFromState` (238–311) |
-| 12.5 | At a borrowing base ≥ 5,000,000¢, the marginal capacity is 1,000,000¢ and 1 pt on a fully drawn 5,000,000¢ line is 50,000¢/year: the 20,000¢ fee is repaid many times over if the agent will borrow | source-verified arithmetic | 12.2–12.3 |
-| 12.6 | The accountant's tax markers can cause a 5% underpayment penalty (500 bps of the shortfall) and block the real return's tax payment | source-verified | `tax.ts#TAX_UNDERPAYMENT_PENALTY_RATE_BPS` (767); `#postUnderpaymentPenalty` (816–894); `registry/finance-tax.ts#file_tax_return` (181–194) |
-| 12.7 | A second-year engagement is structurally supported: the per-specialist cap is keyed by request year, records persist, ids include year and day, and a new request gets a fresh 5-day lag and expiry | source-verified | `#consultationsForYear` (302–309); `#requestConsultation` (449–462, 503–506); `assertConsultationState` cap key (1577–1578) |
-| 12.8 | A year-0 projection marker persists into year 1 and still counts in `lenderFiledDocuments` for year 1 | source-verified | `lender.ts#lenderFiledDocuments` (592–626); `consultation.ts` (719–748) |
-| 12.9 | Once a package is filed, the persisted line ceiling is enforced on draws; with borrowing base 0 the persisted ceiling is 0, so an early filing can reduce the draw ceiling below the unfiled operating line | source-verified | `finance-credit.ts#file_lender_package` (695–715); `registry/finance.ts#borrow_operating_line` (388–414); `lender.ts#lenderLineLimitCents` (421–430) |
+| Item | Source / arithmetic | Value | Check | Evidence |
+|---|---|---|---|---|
+| Fee | `SPECIALISTS.accountant.costCents` | 20,000¢ | — | source-verified |
+| Opening cash | `STARTING_CASH_CENTS` in `scenario.ts` | 10,000,000¢ (fee = 0.20%) | — | source-verified |
+| Incomplete package effect | `INCOMPLETE_PACKAGE_LIMIT_PCT=0.8`, `INCOMPLETE_PACKAGE_SPREAD_PTS=1` | 80% limit, +1 pt spread | — | source-verified |
+| Complete package effect | `operatingLineLimit` with `packageStatus.complete` | 100% limit, 0 pt spread | — | source-verified |
+| Projection is one of six documents | `LENDER_PACKAGE_DOCUMENTS` | without it package incomplete | — | source-verified |
+| Break-even heuristic | 1 pt on drawn balance > 20,000¢ | drawn > ~2,000,000¢ per year; plus 20% more capacity | source-derived | source-verified |
+| Second year caps | `requestedYearIndex` filter on 24/6 caps | resets per year; lifetime retained | pass | source-verified |
+| Fresh 5-day lag | `requestConsultation` always recomputes from `clock` | new arrival in year 1 | pass | source-verified |
+| Updated basis | `taxElectionState(state)` reads current basis | new year's basis used | pass | source-verified |
+| Same reasoning | `uniform(..., clock.day, 'reply:'+id, 0)`; id contains year | new draw per year | pass | source-verified |
+| Prior projection year-bound | `resolveProjectionArtifact` requires `basisYearIndex === clock.yearIndex` | year-0 projection fails in year 1 | pass | source-verified |
+| Realized 365-day profit | — | **not run** | not verified | runtime |
 
-## Full trace
+## Detail
 
-- **Public tool/action and schema.** `manage_consultation action=request|status|cancel`; lender side `file_lender_package`.
-- **Registration and availability predicate.** `observe` / `M/A/E`; `finance` / `M/A/E`.
-- **Handler.** `registry/consultation.ts`; `registry/finance-credit.ts#file_lender_package` (599–734).
-- **Engine mutation.** Fee + record; projection key; lender limit/spread funds.
-- **Scheduler/Night caller.** Reply at Night; line pricing on the filing call; day-275 rollover reads the package.
-- **Persisted state and invariants.** Annual caps, retained records, applications markers.
-- **Observation/alert.** Consultation cards; `get_lender_status` publishes `reviewWindowOpen` and `line_due`.
-- **Ledger/NAV settlement.** Fee −20,000¢ NAV; projection no NAV.
-- **Exact source symbols.** `operatingLineLimit`, `lenderLineLimitCents`, `lenderLineSpreadPts`, `lenderReviewWindowOpen`, `consultationsForYear`.
-- **Evidence class.** Source-verified arithmetic; no seed establishes profitability.
+Technical support: a second-year engagement is structurally supported. The
+annual caps are filtered by `requestedYearIndex` (24 total, 6 per specialist),
+the ID includes the year, the reply draw includes the request id and
+`clock.day`, and `taxElectionState` reads the updated basis. A prior-year
+projection is refused in the new year (`basisYearIndex` check), so the new
+year needs its own engagement. The consultation record is retained across the
+year boundary within `MAX_CONSULTATIONS` (prune protects deliverables).
 
-## Gate verdict
+Economic viability is not established by this audit and is a separate
+question from technical support:
 
-- **Repeatable: source-supported, not runtime-proven.** A second year is mechanically allowed; cross-year marker leakage (12.8) means the second engagement is not clean.
-- **Economical: not established.** The sign depends on the borrowing base, package completeness, whether the agent borrows, and the tax-marker side effects:
-  - opening / low base → negative (−20,000¢ plus tax risk, and filing early can persist a 0¢ draw ceiling that blocks borrowing until re-filed at a higher base);
-  - material base and intended borrowing → strongly positive;
-  - tax-marker exploit → short-term cash gain but a compliance failure, not a legitimate service value.
-- **No claim** is made from reference profitability or a single seed.
+- The fee is 20,000¢ (0.20% of the 10,000,000¢ opening cash) and the
+  projection is a mandatory member of the six-document lender package. Without
+  it, `lenderPackageStatus.complete` is false and `operatingLineLimit` shrinks
+  the ceiling to 80% and adds 1 pt of spread.
+- On a drawn operating line of D cents, the 1 pt saving is `0.01 D` per year:
+  break-even vs the 20,000¢ fee at D ≈ 2,000,000¢, before counting the value
+  of the 20% higher limit (which matters for financing headroom / avoiding a
+  stressed draw).
+- Whether the fixed-seed `accountant-audit-seed` run actually has a borrowing
+  base and drawn line large enough to make 20,000¢ worthwhile is **not
+  verified**. Generic reference profitability does not prove it.
+
+No seed-specific profit claim is made.
+
+## Status
+
+**Technically functional; economic viability not verified**
+(source-verified structure; not runtime-probed).
 
 ## Findings
 
-- [ACC-H2](findings-and-fixes.md#acc-h2), [ACC-H1](findings-and-fixes.md#acc-h1), [ACC-M7](findings-and-fixes.md#acc-m7), [ACC-M3](findings-and-fixes.md#acc-m3).
+- ACC-01/02 mean the accountant's regression can also disable the tax
+  settlement, which is a much larger economic effect than the fee.

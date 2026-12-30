@@ -1,27 +1,64 @@
-# Verification — dry_bean
+# Verification method and anchor resolution
 
-## What was read
-- `prompts/plan-prompt/crops-10-dry-bean.md` in full.
-- Non-test Markdown directly under `lat.md/` (emphasis on `crops.md`, `crop-operations.md`, `land-water.md`, `weather.md`, `nutrient-herd-detail.md`, `scheduler.md`, `machinery-labor.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`), plus root `README.md` and `CHANGELOG.md`. Design-intent statements were cross-checked against current source; `plans/` and `deferred/` were not used to establish status.
-- Source traced from `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas`/`availableToolsForState` → `normalizeToolArgKeys`/`validateToolArgs`/`invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → `assertStateInvariants`.
-- Prior report in the target folder (`README.md`, `stages.md`, `findings-and-fixes.md`, `verification.md`) read as historical leads only; its claims were re-derived, not carried forward.
-
-Key source files read: `catalog/data/crops/dry_bean.json`, `catalog/data/grain-handling.json`, `catalog/schemas.ts`, `catalog/seed-populations.ts`, `catalog/crops.ts`, `catalog/data/equipment.json`, `core/units.ts` (indirect), `engine/timing-curves.ts`, `engine/crop-completion.ts` (+`-harvest.ts`), `engine/phenology.ts`, `engine/yield.ts`, `engine/crop-nutrients.ts`, `engine/nutrient-demand.ts`, `engine/crop-quality.ts`, `engine/soil.ts`, `engine/agronomy.ts`, `engine/pests.ts`, `engine/harvest.ts`, `engine/harvest-moisture.ts`, `engine/drying.ts`, `engine/storage-logistics.ts`, `engine/market-sale-paths.ts`, `engine/elevator.ts`, `engine/market-system.ts`, `engine/tick.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/machinery.ts`, `engine/machinery-system.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/registry/observability.ts`, `tools/registry/markets-tool-sell-spot.ts`, `tools/registry/w3-read-tools.ts`.
-
-## Configuration
-seed `1` (declared), ruleset `realism_v1`, canonical `standard` opening, 365-day horizon. No seed-1 profitability assumed.
-
-## Explicitly not done
-- No `bun test`, `npm test`, check chain, CI or any test harness.
-- No live model provider / LLM API call.
-- No fixed-seed public-dispatcher probe (no explicit operator authorization) — **runtime behaviour was not re-probed**. Every claim is labelled source-verified (static) or committed-artifact/historical where appropriate; no claim of runtime success is made.
-- No source, test, catalog, config or `lat.md/` file was modified. Only report markdown in `prompt_results/entity-readiness/crops/dry-bean/` was written.
+Audit run: 2026-12-29. Scope: `prompts/plan-prompt/crops-10-dry-bean.md`.
+Method: source-first read of current `src/` and `lat.md/`; no test runner, no live model
+provider and no fixed-seed dispatcher probe were executed.
 
 ## Evidence classes used
-- **source-verified** — current file/symbol evidence read in this session.
-- **historical** — prior report content, used only as a lead (and marked resolved or superseded).
-- **committed-artifact** — catalog JSON / generated manifest values (dated evidence, not proof of today's runtime behaviour).
-- **runtime-probed** — none; no probe was authorized.
 
-## Result
-Overall **Partially functional**. Technical support: source-live end-to-end dry-bean loop with one High observation defect (DB-05, 60 °C guide vs 35 °C enforced ceiling). Economic viability: **not established** — no fixed-seed run, and the 2,000 lb × 35¢ figure is an advisory catalog band.
+| Class | Use in this report |
+|---|---|
+| `source-verified` | Every claim in every stage doc and finding |
+| `committed-artifact` | Test files cited only as supporting references (e.g. `tests/unit/engine/phenology.test.ts`) |
+| `runtime-probed` | **none** |
+| `historical` | Prior report items superseded or confirmed |
+
+## Prompt-named anchors — resolution
+
+Each prompt-named `file#symbol` was resolved in the current tree.
+
+| Anchor | Result |
+|---|---|
+| `catalog/crops.ts#loadCropCatalog`, `#findCropDefinition` | resolved |
+| `catalog/schemas.ts#CROP_IDS` | resolved (contains `dry_bean`) |
+| `catalog/seed-populations.ts#seedPopulationForCrop` | resolved (3,500 seeds/lb; band 60k–180k) |
+| `timing-curves.ts#PLANTING_SLOPES`, `#soilTemperatureGate`, `#FINAL_PLANTING_DAYS` | resolved |
+| `phenology.ts#createCropStand`, `#gddForDay`, `#stageForGdd`, `#effectiveGddForDay`, `#photoperiodFactor`, `#predictedFloweringDayFor` | resolved; `advanceStandDayWithClimate` is test-only, live path `#advanceCropStandTick` |
+| `yield.ts#WATER_STRESS_KY`, `#waterStressFactor`, `#nitrogenStressFactor` | resolved (`waterStressFactor` advisory only) |
+| `crop-nutrients.ts#applyCropNutrientUptake`, `#settleCropNutrientsAtHarvest` | resolved |
+| `nutrient-demand.ts#cumulativeBetaUptake`, `#betaUptakePeak` | resolved |
+| `crop-quality.ts#rotationPathogenPressure` | resolved (live in `refinedRotationQualityFactor` + observability) |
+| `harvest.ts#harvestToInventory`, `#moistureDiscountCents`, `#drydownMoisture` | resolved (`moistureDiscountCents` preview-only) |
+| `harvest-moisture.ts#estimateFieldHarvestMoisturePct`, `#moistureCoupledHarvestLossPct` | resolved |
+| `drying.ts#estimateDrying`, `#safeStorageMoisture`, `#mycotoxinRiskIndex`, `#planDryerBatch`, `#aerationEquilibriumMoisturePct`, `#DRY_BEAN_MAX_DRYING_AIR_TEMP_C` | resolved |
+| `crop-quality.ts#advanceStoredCropQuality`, `#grainGradeAfterStorageDays` | resolved (but gated on `storability`/`bu`) |
+| `storage-logistics.ts#binMixingSpoilageShare`, `#siloHeatingRisk`, `#advanceWetHoldingClocks`, `#storageCapacityAvailable` | resolved |
+| `market-sale-paths.ts#settledLotPriceCents`, `#GRADE_DISCOUNTS` | resolved |
+| `elevator.ts#buildSettlementTicket` | resolved |
+| `registry.ts#exportToolSchemas`, `#availableToolsForState`, `#TOOL_REGISTRY` | resolved |
+| `tick.ts#runTick`, `observe.ts#buildObservation`, `ledger.ts#postLedgerEntry`, `scoring.ts#scoreFarmRun`, `state/invariants.ts#assertStateInvariants` | resolved |
+| `weather.ts#cropCoefficient`, `#CROP_COEFFICIENT_STAGE_BANDS`, `#dailyWeather`, `#weatherYearFor` | resolved (`weatherYearFor` zero-caller, F-05) |
+| `agronomy.ts#waterStressKyDiagnostics`, `#etWaterQualityCounterfactual` | resolved (live) |
+
+## `lat.md` references read
+
+- `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/land-water.md`,
+  `lat.md/weather.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/scheduler.md`,
+  `lat.md/machinery-labor.md`, `lat.md/marketing-channels.md`, `lat.md/events-markets.md`,
+  `lat.md/finance.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`,
+  `lat.md/tool-plumbing.md`, `lat.md/tools.md`, plus root `README.md` and `CHANGELOG.md`.
+- No `plans/` or `deferred/` material was consulted for current status.
+
+## Commands used (read-only)
+
+`rg` searches over `src/` and `lat.md/`; `python3` inspection of the JSON catalog
+(`markets.json`) and `sed` reads of source slices. No files under `src/`, `tests/`,
+`catalogs`, `config` or `lat.md/` were modified.
+
+## Limits
+
+- This is a source-derived audit. It can establish defects and impossibilities but must
+  not claim runtime success.
+- No fixed seed, ruleset, opening scenario or horizon was executed; economic viability is
+  reported only as "not verifiable".
+- The catalog 2,000 lb/ac × 35 ¢/lb figure is a stale illustration, not realised revenue.

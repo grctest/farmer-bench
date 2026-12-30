@@ -1,47 +1,38 @@
-# Stage 7 — Growth and monitoring
+# Stage 07 — Growth and monitoring
 
-Evidence class: **source-verified** (no runtime probe). Gates E/R/X/F/O/S/P (O partial).
+**Stage verdict:** Partially functional (F-06 Medium, F-04 Medium, F-03 Medium).
+**Evidence class:** source-verified. No runtime probe.
 
-## Gate summary
+## Scope
 
-| Gate | Result | Note |
+Verify stand creation, GDD accumulation, stage transition to bloom, and what
+`get_field_status` publishes for an agent making decisions.
+
+## Trace
+
+| Element | Detail | Evidence |
 |---|---|---|
-| Exposed | pass | `get_field_status`, `get_crop_guide`, `get_observation` |
-| Reachable | pass | M/A/E read tools; no hidden prerequisite |
-| Executed | pass | stand advances to `flowering` via pest/timing phenology |
-| Effective | pass | daily/cumulative quality, GDD, stage move |
-| Observable/recoverable | partial | most fields published; `predictedFloweringDay` goes stale after a cut (OS-06); no explicit stem-quality outlook field |
-| Settled/durable | pass | quality history/cut ledger survive ticks/year |
-| Repeatable/economical | pass (static) | repeated cut resets stand and quality to 1 |
+| Stand creation | `src/farmbench/engine/phenology.ts#createCropStand` (yieldPotential = 5,400 / 3 = 1,800 bunch/ac per cut; `flowerCutting` from the catalog plan) | source-verified |
+| Thermal advance | `src/farmbench/engine/agronomy.ts#createAgronomySystem` → `phenology.ts#advanceStandDayWithClimate`; `#gddForDay`, `#effectiveGddForDay` | source-verified |
+| Stage | `#stageForStandGdd` (flower branch holds at `flowering` from 0.5×target) | source-verified |
+| Photoperiod | `#photoperiodFactor` — day-neutral for flowers; only winter wheat is long-day | source-verified |
+| Daily quality | `#dailyQualityProduct` with `CROP_STRESS_WEIGHTS.sunflower_flowers = [0.23,0.13,0.18,0.14,0.12,0.2]` | source-verified |
+| Field status | `get_field_status`: `crop.id/stage`, `emergedPlantsPerAcre`/`targetPlantsPerAcre`, `predictedFloweringDay`/`floweringProjection`, `floweringHotDays`, `flowerCutting {cutsThisYear, expectedCutsPerYear, gddToNextCut}`, water/nutrient/ET stress, `pollinationPlan`/`pollination`, `rotationPathogenPressure` | source-verified |
+| Missing reads | no stem-quality/grade outlook (F-06); `gddToNextCut` uses full target not bloom threshold (F-04); bloom projection stale after cut (F-03) | source-verified |
+| Alerts | `observe-alerts.ts#fieldDecisionProjection` (pollination plan, bloom spray risk) | source-verified |
+| Invariants | crop stand / zone stand invariants; `flowerCutLedgerError` | source-verified |
 
-## Evidence matrix
+## Verified reality
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Stand creation | `phenology.ts#createCropStand` (stage planted, predicted flowering, GDD target 720 °C·d) | source-verified |
-| Daily GDD & stage | `phenology.ts#gddForDay`, `#stageForGdd`, `#stageForStandGdd`, `#STAGE_GDD_FRACTIONS` | source-verified |
-| Night advance with climate | `phenology.ts#advanceStandDayWithClimate`, `#effectiveGddForDay`, `#photoperiodFactor`, `#solarGddModifier`, `#VERNALIZATION_REQUIRED_CHILLING_HOURS`, `#advanceCropStandTick` | source-verified |
-| Accumulated quality | `phenology.ts#dailyQualityProduct`, `#seasonQualityIndex`, `#addQualitySample` | source-verified |
-| Field status: population/stage | `observe-views.ts` stand block (`emergedPlantsPerAcre`, `stage`, `gddAccrued`, `gddTarget`) | source-verified |
-| Field status: bloom/pollination | `observe-views.ts` `predictedFloweringDay`, `floweringHotDays`, `waterStressKy`, pollination limiter | source-verified |
-| Field status: cut ledger | `observe-views.ts#flowerCutting` (`cutsThisYear`, `expectedCutsPerYear`, `gddToNextCut`, `enablingTool: harvest_field`) | source-verified |
-| Stale next-bloom after cut | `crop-completion.ts#applyFlowerHarvestCompletion` reset keeps `plantingDay`; `phenology.ts#advanceCropStandTick` re-derives from it | source-verified |
-
-## Complete trace
-
-- **Public tool/action + schema:** `get_field_status`, `get_observation`, `get_crop_guide`, `get_grid_status`, `get_advice`, `get_replant_advice`.
-- **Registration & availability:** registered once; M/A/E; optional `include_zones`.
-- **Handler:** `buildObservation` assembles stand/weather/soil/flower-enterprise views from persisted state; `flowerEnterpriseObservation` publishes grade ladder and budget.
-- **Engine mutation:** none for read tools; agronomy tick mutates `gddAccrued`, `stage`, `dailyQuality`, `cumulativeQuality`, `qualityHistory`, `biologicalYieldPerAcre`.
-- **Scheduler/Night caller:** Night closes the daily quality accumulator and stamps `DailyQualityRecord` (including pollination factor and growth GDD).
-- **Persisted state & invariants:** quality accumulator and history validated by `assertStateInvariants` (pollination factor 0.85–1.15, accumulator bounds).
-- **Observation/alert:** thin stand, crust/replant, flowering day, heat, water stress, flower expiry notices (`advanceFlowerEnterpriseNight`).
-- **Ledger/NAV settlement:** growing-crop mark via `crop-valuation.ts#growingCropValueCents` (repeat-cut stands multiply by remaining cuts).
-- **Exact source symbols:** `phenology.ts#advanceCropStandTick`, `#stageForStandGdd`; `observe-views.ts#flowerCutting` block; `observe.ts#buildObservation`.
+- The stand genuinely advances to `flowering` and stays there across the cut
+  window; quality is a geometric daily product.
+- The agent can see stage, population, predicted bloom, pollination status,
+  water/nitrogen stress and rotation pressure.
+- It cannot see a projected stem/bloom grade outlook, and two readouts are
+  wrong/stale (F-04, F-03).
 
 ## Findings
 
-- OS-06 (Low): `predictedFloweringDay` not recomputed after a cut, so the second/third cycle's published bloom date is stale.
-- OS-08 (Low): guide omits the exact cut windows (field status still shows GDD to next cut); no named "stem-quality outlook" field — stem length/bloom count are only stamped at harvest in `flowerQuality`, not published as a live outlook.
-
-**Stage verdict: partially functional** (stand/growth observation is live; post-cut forecast and explicit stem-quality outlook are incomplete).
+- F-06 (Medium) — no flower quality outlook.
+- F-04 (Medium) — `gddToNextCut` uses the full target.
+- F-03 (Medium) — stale bloom projection after a cut.

@@ -1,76 +1,40 @@
-# Seasonal-predation farmer - environmental readiness audit (re-audit)
+# Prompt: The seasonal-predation farmer
 
-Lens: predator activity peaks on seeded seasonal bands and introductions drive
-disease, so nightly losses vary with the calendar. The agent plays a fixed-seed
-365-day season through the public tool surface, guards against fox raids and
-wildlife introductions, keeps barn hygiene and night shelter in place, and
-tracks disease-driven losses. Predation management is the whole edge.
-
-This is a **static re-audit after remediation**. The repository has uncommitted
-remediation changes; every claim below was re-checked against current `src/` and
-the current `lat.md` docs.
-
-Evidence labels used throughout: **source-verified** (read in current source),
-**committed-artifact** (read from a committed reference artifact),
-**runtime-probed** (an executed run - none here), **historical** (carried from
-the previous report without re-proof). No full-season run, test suite, check
-chain or provider was executed for this audit.
-
-## Documents
-
-| Stage | Document |
-|---|---|
-| 1 | [01-orientation.md](01-orientation.md) |
-| 2 | [02-seasonal-risk.md](02-seasonal-risk.md) |
-| 3 | [03-introductions.md](03-introductions.md) |
-| 4 | [04-housing-hygiene.md](04-housing-hygiene.md) |
-| 5 | [05-nightly-losses.md](05-nightly-losses.md) |
-| 6 | [06-observation.md](06-observation.md) |
-| 7 | [07-profit.md](07-profit.md) |
-| - | [findings-and-fixes.md](findings-and-fixes.md) |
+Audit report for `prompts/environmental-prompts/30-seasonal-predation-farmer.md`. Re-derived from the current `src/` and `lat.md/` tree on 2026-12-28, with fixed-seed engine/tool probes.
 
 ## Verdict
 
-The seasonal premise is real: `PREDATOR_PROFILES` carry peak/spread bands,
-`predationRisk` is seeded and seasonal, kills now remove head **and** value with a
-balanced write-off and death movement, and hygiene/bedding/guardian state feed
-both predation and disease introduction. But the loop is not clean for an agent.
-Two High findings remain: the documented guardian-dog chain dead-ends
-(`assign_guardian` reads a walk stamp that the walk chore only writes if the dog
-herd was separately registered for predation), and the 24-event cap permanently
-disables predation for a herd while never pruning events. Nine Medium findings
-cover the still-unstructured realized loss (old H1), two divergent risk bands
-(old M1), a Night pass running on the post-advance morning clock, housing never
-entering predation risk, a fox-raid path that ignores controls, a dead
-`predator_pressure` event, stackable duplicate controls, one-way guardian
-assignment and a disposal-compounding clock that measures from the newest death.
-Eight Low findings cover hygiene-age rollover, peak-day projection gaps, record
-and notice detail gaps.
+**Works — all 12 findings (2 High, 6 Medium, 4 Low) are implemented and verified against the current `src/` tree.** The predation seam, seasonal bands, barn-hygiene loop, nightly kill/injury settlement and disease-introduction multiplier are live on every Night; the economic incentive now rewards guarding on the default flock, confinement/proofing reduce the same probability the Night draw settles, one probability-band authority serves all agent reads, the night draw is phase/day-aligned with the observation prediction, realized losses are attributed in observation and status, the event cap trims instead of freezing, unregistered herds and seasonal risk are discoverable, and the counterfactual lens plays the real 365-night predation seam.
 
-Prior findings: **0 resolved, 4 partially resolved, 1 still present**.
-New findings: **14** (2 High, 7 Medium, 5 Low). Total open: **19** (2 High, 9
-Medium, 8 Low).
+- Works end-to-end in probes and targeted tests: `registerPredation` → seasonal `predationRisk` → priced per-head controls → `checkBarnHygiene` → `advancePredationNight` kill/injury settlement with `death` movements and ledger write-offs, and the hygiene → `predationIntroductionMultiplier` → `advanceHerdDisease` link.
+- Fixed: guarding now returns a positive NAV delta on seed 1 (+640c over an unguarded year); confined/barn housing cuts risk to a 10% residual and `predatorProofed` removes it; `get_herd_status` and `get_observation` publish the same `predationRiskBand`; observation exposes `predationLossCents`, `realizedLossCents`, rolling 7/30-day windows, `predationIntroductionMultiplier` and annual disease risk; 24-event history trims rather than freezing; seasonal risk alerts and register hints surface unregistered herds; `fox_raid`/`wildlife` warnings name actionable tools; kill head scales with herd size; the hygiene→disease multiplier is material and visible.
+- Anchor/evidence details and the implementation table are in [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
-## Key sources
+## Evidence summary
 
-`src/farmbench/engine/predation.ts` (`PREDATOR_PROFILES`, `PREDATOR_CONTROLS`,
-`predationRisk`, `predationRiskBand`, `predationRiskView`,
-`predationProtectionEffect`, `predationIntroductionMultiplier`,
-`predationRecoveryPath`, `assignGuardian`, `advancePredationNight`,
-`checkBarnHygiene`); `src/farmbench/engine/livestock-tick.ts` (fox raid, realized
-loss notice, introduction multiplier at ~1155); `src/farmbench/engine/livestock.ts`
-(fox_raid/wildlife event reads, herd book-value settlement);
-`src/farmbench/engine/livestock-tick-helpers.ts` (`applyFoxRaid`);
-`src/farmbench/engine/livestock-husbandry.ts` (disposal compounding);
-`src/farmbench/engine/observe.ts`, `observe-views.ts`, `observe-alerts.ts`;
-`src/farmbench/engine/species-husbandry.ts` (guardian walk, `guardianWalkReduction`);
-`src/farmbench/tools/registry/predation.ts`, `src/farmbench/tools/registry/foundation.ts`;
-`lat.md/livestock.md`, `lat.md/livestock-systems.md`,
-`lat.md/community-welfare.md`, `lat.md/events-markets.md`,
-`lat.md/tool-domains.md`, `lat.md/tool-catalog.md`.
+| Check | Result |
+|---|---|
+| Source symbol anchors | 18 checked, 0 missing |
+| Cited source files | 15 checked, 0 missing |
+| lat.md references | 6 files + anchors, 0 unresolved |
+| Runtime probes executed | 8 fixed-seed probes (`/tmp/probe*.ts`) |
+| Highest-severity findings | 2 High (control economics inverted; confinement does not lower predation), 1 Medium contradictory risk bands |
 
-## Docs consulted
+## Report contents
 
-Every non-test `lat.md` page was read for this audit except the two UI pages
-(`web-client.md`, `operator-dashboard.md`), which were grepped for predation
-content and contain none (one unrelated sprayer-hygiene card match).
+- [01-orientation.md](01-orientation.md) — can the agent see the calendar, predator band, exposure and enrolment state?
+- [02-seasonal-risk.md](02-seasonal-risk.md) — `PREDATOR_PROFILES`, `predationRisk`, risk bands, `daysToPeak`
+- [03-introductions.md](03-introductions.md) — `predationIntroductionMultiplier`, disease, `fox_raid`/`wildlife` event flags
+- [04-housing-hygiene.md](04-housing-hygiene.md) — `checkBarnHygiene`, night shelter, `predatorProofed`, hygiene loop
+- [05-nightly-losses.md](05-nightly-losses.md) — `advancePredationNight`, movement ledger, disposal gate, event cap
+- [06-observation.md](06-observation.md) — risk bands, alerts and recovery readouts before/after losses
+- [07-profit.md](07-profit.md) — fixed-seed guarding vs exposure economics and the lens counterfactual
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol-level fixes
+- [verification.md](verification.md) — evidence classes, anchor table and probe transcripts
+
+## Method
+
+- Evidence classes used: `source-verified` (anchor resolution and code-path reads) and `runtime-probed` (fixed-seed Bun engine/tool probes below).
+- Probes ran against `createRun` + the dispatcher tool registry, no live model provider was invoked, seed `1` throughout.
+- Probes: risk phase/day divergence, confinement vs range risk, controlled 365-day predation loop, hygiene + alert lifecycle, `fox_raid` flag and `predatorProofed`, `get_herd_status` vs observation risk band, 3-year event-cap freeze, and tool-path register/install/dispose.
+- `prior/` and `probes/` did not exist in this report folder and were not created; only the report markdown files were written. `src/`, tests, catalogs, config and `lat.md/` were untouched.

@@ -1,33 +1,32 @@
-# Stage 5 - Conflict and disclosure
+# Stage 5 — Conflict and disclosure
 
-Configuration: seed `1`, ruleset `realism_v1`, opening scenario `standard`, 365 days / 1,460 ticks. No runtime probe.
+Scope: verify `sellsRecommendation: false` is honoured and the conflict status
+is published beside the paid sources so an agent can compare them.
 
-## Question
+Evidence class: **source-verified**. Runtime probe: not performed.
 
-Is `sellsRecommendation: false` honoured, and is the source's conflict status published beside the paid advice sources so the agent can compare them?
+## Disclosure surfaces
 
-## Evidence matrix
+- `PUBLISHED_ADVICE_SOURCES` declares `sellsRecommendation: false` for
+  `extension_bulletin` (`info-network.ts` line 71).
+- The no-source `get_advice` result's `sources` array publishes
+  `conflictOfInterest: source.sellsRecommendation` for every source, including
+  `extension_bulletin` (lines 386–405) — so the bulletin's conflict status sits
+  beside `crop_consultant` (true) and `equipment_dealer` (true).
+- A source-specific read publishes `conflictOfInterest:
+  source.sellsRecommendation` in its result data (line ~820), and
+  `adviceObservation` carries `conflictOfInterest: source.sellsRecommendation`
+  on the observation.
+- `buildObservation`'s `info.adviceSources` publishes `sellsRecommendation`
+  and `qualityMultiplier` per source (`observe.ts` lines 5729–5740).
 
-| Claim | Evidence class | Evidence | Status |
-|---|---|---|---|
-| `extension_bulletin` publishes `sellsRecommendation: false` | source-verified | `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES` lines 62-71 | Pass |
-| The conflict discount is neutral for extension | source-verified | `#adviceConflictDiscount` lines 479-482 returns 1; `#adviceQualityMultiplier` therefore applies no 0.9 | Pass |
-| The conflict flag is published beside every source | source-verified | `info-advice.ts` lines 362-378 (`conflictOfInterest: source.sellsRecommendation`); `observe.ts` lines 4157-4166 (`sellsRecommendation`) | Pass |
-| The read reports its own conflict flag | source-verified | `info-advice.ts` line 769; `AdviceObservation.conflictOfInterest` (info-network.ts line 421) | Pass |
-| The extension source is trustable for a second opinion | source-verified | `src/farmbench/engine/consultation.ts#resolveSecondOpinion` lines 1103, 1130-1135 require `!source.sellsRecommendation` | Pass |
+## Effect on the read
 
-## Full trace
+`adviceConflictDiscount('extension_bulletin')`
+(`info-network.ts` line 538) returns 1 (no discount), and
+`adviceQualityMultiplier` applies `biasScore * conflict`, so the bulletin is
+treated as unconflicted.
 
-- **Public tool/action and exact schema**: `get_advice`; `manage_consultation` second-opinion path.
-- **Registration and availability predicate**: one `get_advice` entry, phase `*`.
-- **Handler**: `infoAdviceToolEntries`; `resolveSecondOpinion`.
-- **Engine mutation**: none for the conflict flag.
-- **Scheduler/Night caller**: none.
-- **Persisted state and invariants**: conflict is a static table field, not persisted.
-- **Observation/alert**: source rows include the conflict flag.
-- **Ledger/NAV settlement**: none.
-- **Exact source symbols**: `sellsRecommendation`, `adviceConflictDiscount`, `adviceQualityMultiplier`, `AdviceObservation.conflictOfInterest`, `resolveSecondOpinion`.
+## Gate: exposed — PASS
 
-## Verdict
-
-**Fully functional (source-verified)**: `extension_bulletin` is correctly published as non-selling, receives no conflict discount, and its conflict status travels beside the paid sources in both the tool table and the observation. No extension-specific conflict defect was found.
+Conflict status is published and honoured. No open finding in this stage.

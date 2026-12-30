@@ -1,24 +1,84 @@
-# Gate 4 - Propagating
+# Gate 4 — Propagating
 
-**Verdict: PARTIAL**
+Every hop must have a persisted carrier and a live reader at the target entity.
 
-**Evidence class:** source-verified.
+## Evidence class
 
-Each hop below is checked the only way a hop counts: a persisted field at the source is read by a live consumer at the target. Seven paths complete; the herd -> replacement -> buyer hop stops at the replacement for confirmed material-vector episodes.
+`source-verified`. No dispatcher probe was run.
 
-| Path | Source field (persisted) | Live reader at target | Verdict |
-|---|---|---|---|
-| Animal -> herd/cohort | `HerdState.disease`, `quarantineUntilDay`, `withinHerdPrevalencePct`, `clinicalSick`; `HealthEpisodeState[]` | `livestock-tick.ts#advanceHerdForTick` (SEIR prevalence, mortality), `livestock-sale-gate.ts#livestockSaleGate` (clinical, quarantine, material episode), `livestock-health.ts#isClinicallySick` | Complete on the same herd id |
-| Herd -> buyer/processor | herd `head`/`valueCents`, `treatments`, `disease`, `evasionMarker`, movement certificate | `livestockSaleGate` from `markets.ts` (`send_to_processing`), `registry-livestock-sales.ts`, `registry-livestock-depth.ts`, `animal-care.ts`; `livestock-processing.ts#processorDeliveryAcceptance`; `lotConsumptionBlock` for lots | Complete |
-| Wet grain -> bin/dryer/buyer | `InventoryLotState.wetHoldingHours`, `moisturePct`, `grade`, `storageQuality`, `coStoredMateRiskIndexes` | `drying.ts#effectiveGradeForLot` -> `market-sale-paths.ts#settledLotPriceCents`; elevator ticket; `lotConsumptionBlock`; `bushelOnlyLotBlock` | Complete |
-| Broken machine -> missed window | machine `condition`, `engineHours`, `outOfService`, `readyTick`; order `status`, `pausedReason`, `priority` | `scheduler/capacity.ts#capacityResourcesForState` (serviceable fleet) -> `scheduler/index.ts#runScheduler` dispatch/resume -> `scheduler/carry-over.ts#autoResumeDecision` | Complete |
-| Water -> soil -> crop | `FieldState.burstUntilDay`, `winterisedYearIndex/Day`; `WaterState.usedMl`; soil `waterMm` | `water-rights.ts#checkIrrigationFeasibility` (calls `applyBurstFromField`); `soil.ts#isTrafficable`; agronomy ET-deficit yield path | Complete |
-| Air/drift -> neighbour | `NeighbourState.standing`, `complaintRecords`; `reputation.counterparties['neighbour:<id>']` | `community.ts#communityTermsMultiplier` (observation/readout); `buyer-standing.ts#getBuyerStanding` for named counterparties; `community.ts#neighbourSaleBlock`; `observe.ts#communityStandingNavHint` | Complete for standing/reputation; buyer-price hop is readout-only (see F-03-03) |
-| Shared people -> capacity | `WorkerState.injury`, `illness`, `fatigue`, `payAccruedCents` | `labor.ts#workerAvailable` -> `scheduler/index.ts#createSchedulerSystem` (assignment, pause of bound operator, `OPERATOR_EXHAUSTED`) | Complete; advertised crew count does not exclude unavailable hands (F-03-05) |
-| Storage/finance -> NAV | ledger postings; `finance.cashCents`, `debtCents`, `defaultedLoanId`, `mandatoryPaymentFailure`, `insolventDays`, `negativeCashDays` | `scoring.ts#computeNav` -> `#forcedLiquidationNav` -> `#bankruptcyReason`; `finance-system.ts#createFinanceSystem` covenant tail | Complete |
+## Trace tuple
 
-## Gap F-03-01 - the herd hop stops at a replacement
+| Component | Source |
+|---|---|
+| Public tools | `spray_field`, `manage_livestock`, `quarantine_herd`, `harvest_field`, `store_grain`, `manage_storage`, `start_work_order`, `irrigate_field`, `trade_with_neighbour`, `donate_product`, `sell_product`, `cull_livestock`, `process_livestock`, `send_to_processing`, `sell_spot`, `sell_direct`, `haul_load`, `settle_elevator`, `report_crop_loss`, `pledge_collateral` |
+| Registration/availability | `TOOL_REGISTRY` + `availableToolsForState`; sale tools phase-gated by dispatcher; `sell_product` also exposed for processed/value-added |
+| Handler | `registry/field-work.ts#fieldWorkToolEntries`; `tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`; `tools/registry/animal-care.ts` (`cull_livestock`, `process_livestock`); `tools/registry/markets.ts#send_to_processing`; `tools/registry/markets-tool-sell-spot.ts`; `tools/registry/logistics.ts`; `tools/registry/market-channels.ts`; `tools/registry/community.ts#trade_with_neighbour`/`donate_product` |
+| Engine mutation | `livestock-sale-gate.ts#livestockSaleGate`; `food-safety.ts#lotConsumptionBlock`/`#sharedOutletLotBlock`; `drying.ts#effectiveGradeForLot`/`#wetBinSpoilageBu`/`#grainNightShrinkLoss`; `machinery-system.ts`; `water-rights.ts#checkIrrigationFeasibility`/`#applyBurstFromField`; `community.ts#recordDriftComplaintAtMagnitude` |
+| Scheduler/Night caller | `scheduler/index.ts#runScheduler`; `machinery-system.ts#createMachinerySystem`; `market-system.ts`; `livestock-tick.ts#advanceHerdForTick` |
+| Persisted state | `HerdState.disease`, `quarantineUntilDay`, `milkHoldUntilTick`, `treatments`, `worker.injury`/`illness`, `InventoryLotState.wetHoldingHours`, `moisturePct`, `grade`, `storageQuality`, `MachineState.condition`/`outOfService`, `FieldState.soil`, `burstUntilDay`, `NeighbourState.standing`, `workOrders[].status`, `ledger` |
+| Observation/alert | `buildObservation` (herd `standstill`/`outbreak`, `saleGate` projection, `grainStorageRiskReadout`, `fieldDecisionProjection`, `environmentalReadinessAlerts`) |
+| Recovery action | `treat`, `call_vet`, `dry_batch`, `repair_machine`, `buy_water_right`, `repair_burst_pipe`, `respond_to_complaint`, `rest_worker` |
+| Buyer/disposal gate | `livestockSaleGate`, `sharedOutletLotBlock`, `lotGradeHoldQuarantineBlock`, `effectiveGradeForLot`, `insuranceOutletLotDecision`, `collateralOutletLotDecision`, `neighbourSaleBlock`, `donationOutletDecision` (`community.ts`), `bushelOnlyLotBlock` |
+| Ledger/NAV settlement | `postLedgerEntry`, `postOnceKeyedLedgerEntry`, `postUncoveredObligation`, `computeNav`, `forcedLiquidationNav` |
+| Exact symbols / evidence | per-hop table below — `source-verified` |
 
-`livestock-sale-gate.ts#livestockSaleGate` reads `livestock-movements.ts#activeMaterialVectorEpisode(state, herd.id, ordinal)` at line 557. That reader skips every row where `episode.herdId !== herdId` (line 710). The replacement path in `registry-livestock-sales.ts#migrateRetiredHerdStamps` (line 1736, called at 1803) copies `disease`, `quarantineUntilDay`, treatments, `evasionMarker` and `materialVectorEpisodeIds` through `migrateHerdHealthStamps` (lines 740-785), but it never re-keys `state.healthEpisodes`. No writer anywhere in `src/farmbench` re-keys or updates `healthEpisodes[*].herdId` (only `livestock-movements.ts` writes them; `state/invariants-foundation.ts#assertHealthEpisodeSeams` validates shape). After the 14-day `MATERIAL_VECTOR_MARKER_FRESH_DAYS` window the pending-marker block at sale-gate line 572 stops, while the open episode still points at the retired herd. The confirmed-episode block is therefore lost exactly when the replacement is most likely to be sold.
+## Hop-by-hop carrier → reader
 
-The episode row itself persists (absolute `startedYearIndex/Day`, optional `endedYearIndex/Day`), so this is not a persistence failure (gate 5) but a broken reader-to-carrier binding between entities.
+| Carrier (persisted) | Live reader at the target | Propagated effect |
+|---|---|---|
+| `HerdState.disease.quarantined` | `livestockSaleGate` → `herdQuarantined`; `milkHoldStatus`; `advanceHerdDisease` | Blocks live sale/cull/process/product/direct processor; `produce`/`butcher` refuse/quarantine; milk hold |
+| `HerdState.disease.pathogen` + `daysRemaining` | `standstillStatus`, `depopulatePlan`, `livestockSaleGate`, `herdDecisionProjection.outbreak` | Reportable standstill, control zone, depopulation, buyer refusal |
+| `HerdState.quarantineUntilDay` | `livestockSaleGate` (`QUARANTINE_BLOCK`) | Bought-in sale block |
+| `HealthEpisodeState` | `activeMaterialVectorEpisode` → `livestockSaleGate` (`QUARANTINE_BLOCK`) | Sale block on a contaminated-feed exposure |
+| `HerdState.milkHoldUntilTick` | `milkHoldStatus` → `livestockProductGateBlock` → `sell_product`; `milkHold` in observation | Milk sale refusal |
+| `InventoryLotState.wetHoldingHours`/`wetHoldingLimitHours` | `wetBinSpoilageBu`, `grainNightShrinkLoss`, `mycotoxinRiskIndex`, `grainStorageRiskReadout` | Night shrink, heating loss, mycotoxin risk |
+| `InventoryLotState.moisturePct`/`grade`/`storageQuality` | `effectiveGradeForLot` → `sell_spot`, `sell_direct`, `settle_elevator`, `trade_with_neighbour`; `lotConsumptionBlock` | Grade downgrade/refusal and price dock |
+| `MachineState.condition` | `capacityResourcesForState` (`serviceable` filter), `breakdownHazard`, `machineBreakdownProbability` | Crew/machine slots fall; breakdown → `pauseWorkOrder`; paused orders carry across days |
+| `MachineState.outOfService`/`readyTick` | `createMachinerySystem` return-to-service pass; `capacityResourcesForState` | Availability restored after repair/downtime |
+| `FieldState.burstUntilDay` | `applyBurstFromField` → `checkIrrigationFeasibility`, `applyIrrigateCompletion`; `burstSpillContainmentView` | Irrigation blocked; soil water stops filling; `waterStress` rises; `etWaterQualityFactor` cuts yield |
+| `WaterState.rights[].expiresYearIndex` | `ensureFieldWater` → `checkIrrigationFeasibility` | `NO_WATER_RIGHT` / `WATER_RIGHT_EXPIRED` |
+| `FieldState.soil.waterMm` | `waterStress` → `etWaterQualityFactor`; `isTrafficable` → `assessWorkWindow`, work-order gate | Yield factor and trafficability |
+| `NeighbourState.standing` | `communityStandingMultiplier` (live share in `trade_with_neighbour`), `communityTermsMultiplier` (buy), `standingCents` in `environmentalQualityBreakdown` | Neighbour trade price, complaint/NAV, reputation readout |
+| `WorkerState.injury`/`illness`/`fatigue` | `workerAvailable` → `capacityResourcesForState.bindableCrew`, dispatch filters, `delegateWorkOrder` | Unavailable crew / reassignment |
+| `wellbeing.fatigue`/`sleepDebt` | `fatigueCapacityMultiplier` → `phaseCapacity.crewHours` | Reduced owner capacity |
+| `ledger` entries | `accountBalanceCents`, `computeNav`, `forcedLiquidationNav`, `bankruptcyReason` | Cash/AP/NAV |
+
+## Where the chain stops (verified)
+
+- **Gap A (High)** — `trade_with_neighbour` sell does not read the herd gate. The handler
+  resolves only an inventory lot and calls `neighbourSaleBlock` (`community.ts`), which
+  runs `sharedOutletLotBlock` on the lot. Neither `livestockSaleGate` nor `milkHoldStatus`
+  is consulted (`livestockProductGateBlock` is private to
+  `registry-livestock-sales.ts`). A held/quarantined herd's raw livestock-product lot can
+  therefore settle to a neighbour for cash. See [findings-and-fixes.md](findings-and-fixes.md) F-04.
+- **Gap B (Medium)** — `donate_product` uses the same lot-only `donationOutletDecision`
+  and can retire a held herd's product into the food bank.
+- **Gap C (Medium)** — `HealthEpisodeState` is read only for material-vector episodes, and
+  no writer ends it; a normal `HerdState.disease` infection is not reflected in
+  `healthEpisodes`.
+- **Gap D** — `herdDecisionProjection.saleGate` is built from `saleGateForHerd(...)`,
+  which lacks `quarantineUntilDay`, arrival standstill, clinical-sick, certificate and
+  control-zone checks, so the projected `allowed` flag can be `true` while
+  `livestockSaleGate` would refuse.
+- **Gap E** — neighbour standing does not reach the spot/elevator/direct buyer price;
+  those use buyer standing (`getBuyerStanding`) only. Only neighbour trades, wholesale
+  terms and the NAV standing bucket consume `NeighbourState.standing`.
+- **Gap F** — `advanceWeedSeedbank` is used by agronomy (`agronomy.ts:1513`) to carry a
+  weed seedbank across the crop year, not by the drift complaint path; drift is a
+  community/standing chain, not a seedbank chain.
+
+## Tool schema notes
+
+- Sale tools use per-outlet closed schemas (`sell_spot`, `sell_direct`, `sell_product`,
+  `cull_livestock`, `process_livestock`, `send_to_processing`, `trade_with_neighbour`,
+  `donate_product`, `report_crop_loss`, `pledge_collateral`); the dispatcher's
+  `validateToolArgs` rejects unknown keys and the handlers echo/discard caller price,
+  grade and attestation args via `ignoredArgs`/`callerAttestationIgnoredArgs`.
+- `manage_livestock` action verbs are part of the same closed schema.
+
+## Verdict
+
+**Partially functional** — every hop in the seven rows has a persisted carrier and live
+reader, but the neighbour trade and donation outlets fail to consume the same herd truth
+(Gap A/B), the observation `saleGate` differs from the authoritative gate (Gap D), and the
+health episode has an incomplete propagation read (Gap C).

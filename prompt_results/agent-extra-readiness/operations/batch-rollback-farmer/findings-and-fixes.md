@@ -1,159 +1,221 @@
-# Findings and fixes — batch rollback
+# Findings and fixes
 
-Verdict **NOT-READY for the lens**: `invokeBatch` takes a `SessionMutableSnapshot` but never calls
-`restoreSessionMutable`, so a failed step does not abort, later calls run, and no seam is rolled back.
-The snapshot/restore pair is otherwise complete for the seams it captures, but it has no production
-caller and omits several mutable session seams.
+Audit lens: "a failed batch restores every mutable seam that the snapshot
+actually captures". Severity-ranked, re-derived from the current tree on
+2026-12-29.
 
-**Counts:** High 2 · Medium 3 · Low 2 (7 total).
+---
 
-All findings cite a file/symbol pair with its live-caller chain. No fixed-seed probe was run per the
-operator constraint; runtime behavior was not re-probed.
+## F1 — Critical — `invokeBatch` snapshots but never restores (transactional batch rollback is absent)
 
-## F1 [High] `invokeBatch` never restores on failure — no batch rollback in the live path
+**Evidence (source).** `src/farmbench/runner/dispatcher.ts#invokeBatch` builds
+`const snapshot = snapshotSessionMutable(session)` at line 1849, then loops over
+every call and returns the per-call envelopes. There is no call to
+`restoreSessionMutable` anywhere in the function or elsewhere in `src/`.
 
-- **Where:** `src/farmbench/runner/dispatcher.ts#invokeBatch` (:1766). It snapshots at :1799 but the
-  loop at :1812-1822 pushes every `invokeToolInternal` result without checking `result.ok`, without
-  `break`, and without calling restore. `restoreSessionMutable` is only **re-exported** at
-  `dispatcher.ts:104-110` (the prior report's "imported at :107" was a re-export, not a call site).
-- **Live caller chain:** `src/farmbench/providers/session.ts#runProviderDay:1191` →
-  `dispatcher.ts#invokeBatch:1812` → `invokeToolInternal:1814` (failing call returns `{ok:false}`) →
-  next iteration still runs → mutations committed. Also `runner/play.ts:227`,
-  `season/human-baseline.ts:225`, and public re-export `public/ops-runner.ts:62`.
-- **Why:** the failing step's envelope never reaches a restore; early grid/work-order/ledger/transcript
-  mutations survive. This is the exact guarantee the lens asks about, and it fails.
-- **Fix:** on the first `!result.ok`, call `restoreSessionMutable(session, snapshot)` (after F2),
-  stop dispatching later calls, and return the envelopes up to and including the failure with
-  `rolledBack: true` and `failedIndex` set (see F3). Keep the monotonic failure-count/locked-call
-  merge already implemented at `session-snapshot.ts:122-134`. If independent application is the
-  chosen contract instead, remove the transactional claims (F2) and the dead witness fields (F3).
-- **Evidence:** source-verified (`dispatcher.ts:1766-1858`, `session-snapshot.ts:102-160`) + grep (no
-  `restoreSessionMutable` call in `src/`).
+**Live-caller chain.**
+`src/farmbench/providers/session.ts:1208` → `invokeBatch`
+(`src/farmbench/runner/dispatcher.ts:1806`) → `snapshotSessionMutable` (line
+1849) → loop → return. `restoreSessionMutable`
+(`src/farmbench/runner/session-snapshot.ts:102`) is imported/re-exported by the
+dispatcher barrel (lines 106–111) but never invoked in production.
 
-## F2 [High] Design docs give contradictory batch contracts
+**Evidence (probe).** `probes/probe-intra-batch-rollback.seed1.out`:
+`start_work_order(till)` succeeds, `plant_field` fails with
+`VALIDATION_ERROR`, and the work order (`WO-001`) remains. Post-batch state is
+not the pre-batch snapshot.
 
-- **Where:** `lat.md/tools.md:21,23` (working-tree edit) say `invokeBatch` runs calls "independently
-  in order" with "no batch-level rollback path" and that `restoreSessionMutable` is "unused by the
-  dispatcher". But unchanged `lat.md/tools.md:3` still says tools run "through transactional
-  dispatcher sessions", and unchanged `lat.md/runner-internals.md:41-45` still says the pair
-  "implement transactional batches", "Batch rollback snapshots every mutable seam", and "a failed
-  batch must not erase the strikes". `lat.md/machinery-labor.md:99` cites rollback as the reason exam
-  isolation exists, though no rollback exists.
-- **Live caller chain:** none — documentation is advisory-only, which the prompt explicitly counts as
-  a finding, not a pass.
-- **Why:** an agent reading the design docs sees two incompatible contracts and cannot know whether a
-  rejected batch is atomic. `git diff -- lat.md/tools.md` confirms the tools.md correction is an
-  uncommitted working-tree change; `runner-internals.md:41-45` was not changed.
-- **Fix:** align all four docs to one chosen contract. If atomic semantics are intended, restore the
-  promised behavior (F1) and keep the transactional wording; if independent semantics are intended,
-  delete the transactional wording at `tools.md:3`, `runner-internals.md:41-45` and the exam-rationale
-  at `machinery-labor.md:99`, and commit the `tools.md:21,23` edit.
-- **Evidence:** source-verified + working-tree (`git diff`) + committed-artifact.
+**Impact.** An agent's failed batch is not atomic: partial reservations, money
+movements, work orders, field changes and grid mutations persist. This breaks
+the guarantee the audit lens and `lat.md/runner-internals.md#Session snapshots
+and perturbation` describe.
 
-## F3 [Medium] Snapshot omits mutable session seams, including a retry-breaking fingerprint
+**Fix.** In `src/farmbench/runner/dispatcher.ts#invokeBatch`, after the loop
+detects the first failed envelope, call
+`restoreSessionMutable(session, snapshot)` and emit rejection envelopes for the
+remaining calls. Concretely, record `let failedIndex: number | undefined` in
+the loop; when `result.ok === false && failedIndex === undefined`, set
+`failedIndex = index`; after the loop, if `failedIndex !== undefined`, call
+restore and replace the results at indexes `>= failedIndex + 1` with a
+`SKIPPED_AFTER_FAILURE` envelope (keeping N-in/N-out). Update
+`lat.md/runner-internals.md` and `lat.md/tools.md` to agree on the chosen
+contract. Add a dispatcher regression test (seed `1`) asserting pre-batch work
+orders are restored and the later call did not run.
 
-- **Where:** `src/farmbench/runner/session-snapshot.ts#SessionMutableSnapshot` (:11-35) omits
-  `ToolSession.callIdFingerprints` (`dispatcher.ts:294`, written at :1036 before the guard chain),
-  `harnessErrors` (:298, appended at `dispatcher.ts:1079` and `providers/session.ts:1210-1213`),
-  `lastCommitted` (:302, written at `session-commit.ts:97`), `gridWorld.lastStats`
-  (`engine/spatial/grid-tick.ts:1860`) and `snapshotCache` (only nulled at restore :150).
-- **Live caller chain:** `providers/session.ts:1191` → `invokeBatch:1799` → `snapshotSessionMutable:67`
-  (captures the 20 listed fields, not the above) → a failing call at `:1036` records a fingerprint →
-  no restore / partial restore leaves it behind → a retry with the same `callId` and different args
-  hits `CALL_ID_CONFLICT` (`dispatcher.ts:1017-1034`).
-- **Why:** even a wired restore would be partial; `callIdFingerprints` residue actively blocks retry.
-- **Fix:** add `callIdFingerprints: new Map(session.callIdFingerprints)`, `harnessErrors:
-  [...session.harnessErrors]`, `lastCommitted: session.lastCommitted` and `gridLastStats` to the
-  snapshot interface and restore them, or explicitly declare `harnessErrors` append-only attempt
-  evidence and drop the "every mutable seam" claim at `runner-internals.md:45`.
-- **Evidence:** source-verified with live-caller chain; no runtime probe.
+---
 
-## F4 [Medium] Rollback witness fields are dead — always `undefined`
+## F2 — High — a mid-batch failing step does not abort or skip later calls
 
-- **Where:** `ToolFailureData.rolledBack` and `.failedIndex` at
-  `src/farmbench/runner/dispatcher.ts:369-370`. Grep for `rolledBack` in `src/farmbench` finds only this
-  declaration; `invokeBatch` never sets them.
-- **Live caller chain:** the fields are consumed by the dashboard/protocol —
-  `src/_elysia/app/src/sessions/manager.ts:1029-1055` (pass-through),
-  `src/_elysia/app/src/protocol.ts:4809`, `src/_astro/src/game/integrity-plan.ts:416` — but the
-  producing chain `providers/session.ts:1191` → `invokeBatch:1839-1857` never populates them. A
-  gameplay e2e spec (`ux_playwright/specs/testing_prompts/07-dispatcher-phase-stress-farmer.e2e.ts:199`)
-  even `test.fail`s expecting them, a stale historical lead.
-- **Why:** the agent/operator cannot observe whether a batch rolled back; a metric that cannot change
-  a decision is a finding under the prompt's rule.
-- **Fix:** set `rolledBack: true` / `failedIndex: i` on the returned envelopes when F1 restores, or
-  remove the fields from `ToolFailureData`, `protocol.ts` and `integrity-plan.ts` if rollback is not
-  implemented.
-- **Evidence:** source-verified (grep only hits the declaration and consumers).
+**Evidence (source).** `src/farmbench/runner/dispatcher.ts#invokeBatch` runs
+`for (const call of calls) { results.push(await invokeToolInternal(...)); }`
+with no branching on `result.ok`. The only early exits are the structural
+pre-checks (misplaced `end_phase`/`end_day` → `PHASE_ADVANCEMENT_NOT_FINAL`;
+batched certification exam → `VALIDATION_ERROR`), which happen before any call
+runs.
 
-## F5 [Medium] No public read supports a before/after intra-batch comparison
+**Evidence (probe).** `probes/probe-intra-batch-rollback.seed1.out`:
+`batchResults = [OK, VALIDATION_ERROR, OK]`; the call after the failure
+(`start_work_order` mulch) executed and created `WO-002`.
+`observations.failedStepSkippedLaterCall = false`.
 
-- **Where:** observation/tool surface — no `get_session_state`; `get_grid_status`
-  (`tools/registry/grid.ts:138`) exposes `dirtyChunkIds`/`deltaChecksum`/`snapshotId` (:231-251) from
-  the **persisted** store, not the in-memory grid a batch mutates; `get_action_capacity`
-  (`tools/registry/scheduler.ts:194`, `pausedOrders` :250-264) and `get_work_order_resume` (:1176)
-  expose only partial carry-over (`pausedDay`, verdict), not `pausedReason`/`pausedYearIndex`/
-  `overdueBumps`/`resumeConditions`/`committedZones`/`zoneProgress`.
-- **Live caller chain:** `providers/session.ts#runProviderDay:1191` → `invokeBatch` → results only;
-  no session-state read is reachable, so the agent cannot capture the pre/post seam pair the prompt
-  requires.
-- **Fix:** add a bounded read-only `get_session_state` returning tick, phase, roundsUsed, transcript
-  length, persisted watermark, idempotency/lock counts, grid checksum and dirty-chunk count; extend
-  `get_work_order_resume` with the full carry-over record.
-- **Evidence:** source-verified; no runtime probe.
+**Impact.** A model that emits a batch with a bad middle call still commits the
+later calls; the failed step is feedback, not a transaction boundary.
 
-## F6 [Low] No dispatcher call-count cap; one stale comment claims otherwise
+**Fix.** In `invokeBatch` (same edit as F1), `break` on the first failed
+envelope and fill the remaining result slots with rejection envelopes. If
+independent-call semantics is intentional, then the audit contract must be
+changed instead, but the current code cannot satisfy "abort deterministically
+and skip later calls".
 
-- **Where:** `dispatcher.ts#invokeBatch:1766-1769` has no length check. The 12-call cap lives in
-  `src/_elysia/app/src/sessions/manager.ts:418` (and preview :797) plus the protocol turn schema,
-  which the corrected `lat.md/tools.md:23` and `lat.md/runner-internals.md:29` now state. Stale
-  comment `src/_elysia/app/src/protocol.ts:1017` says the dispatcher matches a `MAX_TOOL_CALLS_PER_ROUND`
-  (12) constant that exists nowhere in `src/`.
-- **Live caller chain:** the provider path `providers/session.ts:1191` passes the model's emitted calls
-  straight to `invokeBatch`, bypassing the session-layer cap.
-- **Fix:** correct the `protocol.ts:1017` comment, or add the constant to `runner/limits.ts` and
-  enforce it at the top of `invokeBatch` while updating `lat.md/tools.md:23`.
-- **Evidence:** source-verified (grep for the constant is empty outside the stale comment).
+---
 
-## F7 [Low] `run` reference has no in-batch mutation guard (partially mitigated since prior audit)
+## F3 — High — `restoreSessionMutable` is a published helper with no live caller
 
-- **Where:** `snapshotSessionMutable` stores `run: session.run` (`session-snapshot.ts:71`) while
-  `cloneGridStore` deep-clones the mutable grid (:90). `facade.ts#finalizeRun:88-92` deep-freezes only
-  at `createRun`/`restoreRun`, not at batch snapshot; `dispatcher.ts#verifySnapshotCache:571-579` and
-  `rawCallIdKey:909` guard derived caches, not `run.state` during a batch.
-- **Live caller chain:** `providers/session.ts:1191` → `invokeBatch:1799` → held `run` reference; any
-  handler that mutates `run.state` in place would survive a reference restore undetected.
-- **Fix:** under `FARMBENCH_VERIFY_CACHE=1`, hash `session.run.state` at snapshot and re-verify at
-  restore (throw `CanonicalCacheMutationError` on drift), or deep-freeze the held run for the batch.
-- **Evidence:** source-verified + committed-artifact (`lat.md/design-decisions.md#Immutable state:35,37`).
+**Evidence (source).** `src/farmbench/runner/session-snapshot.ts:102` is
+exported from `session-snapshot.ts` and re-exported by the dispatcher barrel
+(`src/farmbench/runner/dispatcher.ts` lines 106–111). The only non-export
+references are in `tests/unit/zz-todo-v3-contracts.test.ts` (lines 44–45,
+230–255, 1162–1167).
 
-## Resolved since prior audit
+**Evidence (probe).** Directly calling it in
+`probes/probe-snapshot-restore.seed1.ts` works (grid and work orders restore),
+confirming the helper is functional and simply unused.
 
-Re-ran against current source/docs; prior findings are historical leads only.
+**Impact.** Dead rollback surface: a reader of the exported API reasonably
+assumes batches are transactional, while the dispatcher never calls it.
 
-- **Prior F1 (docs promised transactional rollback, code did not):** **partially resolved.** Working-tree
-  `lat.md/tools.md:21,23` now honestly documents independent application, "no batch-level rollback
-  path", and that `restoreSessionMutable` is unused. The underlying behavior did **not** change and the
-  docs are now internally inconsistent (F2), so the lens verdict is unchanged.
-- **Prior F2 (snapshot omits mutable seams):** **not resolved**; confirmed still omitted, plus
-  `gridWorld.lastStats` identified (now F3).
-- **Prior F3 (no batch cap although doc claimed a 12-call dispatcher cap):** **resolved.**
-  `tools.md:23` now places the cap at the session layer and `runner-internals.md:29` says a round's call
-  count is not capped. Residual stale comment becomes F6 (Low).
-- **Prior F4 (no mutation guard on held `run`):** **partially resolved.** `FARMBENCH_VERIFY_CACHE=1`
-  deep-freeze in `finalizeRun`, `verifySnapshotCache`, tool-name hash verification and `rawCallIdKey`
-  are present; residual in-batch risk becomes F7 (Low).
-- **Prior F5 (no rollback observability):** **not resolved**; no session-state read, and the
-  `rolledBack`/`failedIndex` fields are dead (F4 + F5).
-- **Prior claim "restoreSessionMutable imported at dispatcher.ts:107":** **corrected** — it is a barrel
-  re-export at :104-110, not an import for local use; still no production call site.
+**Fix.** Either (a) wire it into `invokeBatch` as described in F1, or (b) remove
+it from the dispatcher barrel export and mark it internal if independent-call
+semantics is the intended contract. Do not leave a published, documented
+transaction helper without a caller.
 
-## Verified working (not findings)
+---
 
-- **source-verified** `cloneGridStore` deep-clones rasters, dirty bits, thermal arrays and zone caches
-  (`session-snapshot.ts:38-63`); `restoreSessionMutable` restores all captured seams, keeps strikes
-  monotonic, truncates the store to the checkpoint and clears the rollup cache (:102-160).
-- **source-verified** `invokeBatch` ordering, misplaced-clock rejection and certification-exam
-  isolation (`dispatcher.ts:1770-1798`); per-call envelopes and single round charge (:1808-1857).
-- **committed-artifact** a direct snapshot → mutate → restore unit test exists
-  (`tests/unit/zz-todo-v3-contracts.test.ts:230-255`); not run here.
+## F4 — Medium — `SessionMutableSnapshot` misses mutable seams that a restore would leak
+
+**Evidence (source).** `SessionMutableSnapshot`
+(`src/farmbench/runner/session-snapshot.ts:11`) and `restoreSessionMutable`
+(line 102) do not capture or reset:
+
+- `callIdFingerprints` (`ToolSession`, `dispatcher.ts` line 297);
+- `harnessErrors` (`dispatcher.ts` line 301);
+- `gridWorld.lastStats` (`grid-tick.ts` line 353);
+- the module-level pending zone-commit deltas
+  (`pendingZoneCommitDeltasByWorld`, `grid-tick.ts` lines 421–423), drained by
+  the next grid tick via `drainZoneCommitDeltas` (line 476).
+
+**Evidence (probe).** `probes/probe-snapshot-restore.seed1.out`:
+`fingerprintsBeforeRestore = ['cid-1']`, `fingerprintsAfterRestore = ['cid-1']`,
+and a later `get_fields` with the same id returns
+`VALIDATION_ERROR / CALL_ID_CONFLICT`.
+
+**Impact.** Even after F1 is wired, a rolled-back batch would still reject a
+retried `callId` and could still apply a queued zone-commit raster delta on the
+next night tick.
+
+**Fix.** Extend `SessionMutableSnapshot`/`snapshotSessionMutable` with
+`callIdFingerprints: new Map(session.callIdFingerprints)`,
+`harnessErrors: session.harnessErrors.length` (or a bounded copy), and
+`gridWorldLastStats`; in `restoreSessionMutable` assign the map, truncate
+`harnessErrors`, restore `lastStats` and clear the world-scoped pending deltas
+(add a `clearPendingZoneCommitDeltas(world)` in `grid-tick.ts`).
+
+---
+
+## F5 — Medium — no public observability of rollback or restored seams
+
+**Evidence (source).**
+
+- `ToolFailureData` declares `rolledBack?: boolean` and `failedIndex?: number`
+  (`src/farmbench/runner/dispatcher.ts` lines 372–373), but neither is ever
+  set anywhere in `src/`.
+- `get_grid_status` (`src/farmbench/tools/registry/grid.ts` order 1.7) exposes
+  a live checksum and persisted `GridTickSnapshot` rows
+  (`readLatestGridSnapshots`, `src/farmbench/persistence/grid-snapshots.ts:86`)
+  only when a `db`/`runId` is attached; a default `createSession(run)` has no
+  persistence, so `snapshotId`/`snapshotLayers` are empty.
+- `get_work_orders` exposes the full work-order records (including
+  `resumeConditions`), and `get_observation` exposes `pausedReason`,
+  `pausedDay`, `pausedDays` and `overdueDays` (`src/farmbench/engine/observe.ts`
+  lines 5227–5237), so carry-over fields are visible — but nothing reports that a
+  batch rolled back, which call failed, or what grid checksum was restored.
+
+**Impact.** Even if rollback were wired, an agent could not confirm it from any
+read or failure receipt; the audit cannot be settled from the public surface.
+
+**Fix.** Populate `rolledBack`/`failedIndex` on the failed receipt in
+`invokeBatch` (e.g. `data: { ...result.data, rolledBack: true, failedIndex }`),
+and attach a `lastBatchRollback` block to `sessionOperatorTelemetry`
+(restored `stateHash`, grid `liveChecksum`, `failedIndex`) so
+`get_observation` exposes it. When a run store exists, include the pre-batch
+`GridTickSnapshot` id in that block.
+
+---
+
+## F6 — Low — `snapshotSessionMutable` deep-clones the whole grid store on every batch and never uses the clone
+
+**Evidence (source).** `invokeBatch` calls `snapshotSessionMutable` at line
+1849 for every batch, including successful ones, and `cloneGridStore` deep-copies
+every live `GridFieldEntry`. The only snapshot fields `invokeBatch` reads are
+`idempotency`, `roundsUsed`, `run` and `phase` (`snapshotPhaseFor`).
+
+**Impact.** Unnecessary per-round allocation proportional to the grid raster;
+the clone only matters if a rollback actually runs.
+
+**Fix.** If rollback is wired, keep the clone only for batches containing
+mutating calls (or lazily clone on the first state change). If independent-call
+semantics is kept, replace the snapshot with a lightweight pre-batch metadata
+capture and drop the grid clone.
+
+---
+
+## F7 — Low — documentation contradicts itself on the batch contract
+
+**Evidence (source).**
+
+- `lat.md/tools.md#Dispatcher sessions`: "There is no batch-level rollback path:
+  `restoreSessionMutable` exists but is unused by the dispatcher."
+- `lat.md/runner-internals.md#Session snapshots and perturbation`: "Batch
+  rollback snapshots every mutable seam" and "`snapshotSessionMutable` and
+  `restoreSessionMutable` implement transactional batches."
+
+**Impact.** An agent/operator reading `runner-internals.md` would assume failed
+batches are atomic; the prompt's own premise also assumes it.
+
+**Fix.** After deciding the contract (F1), make both documents describe the
+implementation, including the monotonic failure-count/locked-call caveat and
+the uncaptured seams from F4.
+
+---
+
+## F8 — Low — by-reference `run` capture is unguarded (currently safe)
+
+**Evidence (source + probe).** `snapshot.run === session.run`
+(`probe-intra-batch-rollback.seed1.out`); the dispatcher commits replacement run
+objects (`dispatcher.ts` lines 1663–1737), so
+`probes/probe-snapshot-restore.seed1.out` shows work-order state restoring to
+`0` (`workOrderStateRestored: true`). No in-place state write was found on the
+dispatcher path, matching `lat.md/design-decisions.md#Immutable state`.
+
+**Impact.** Low today, but a single future in-place mutation would corrupt the
+snapshot silently and break both grid and state rollback.
+
+**Fix.** When wiring restore, add a canonical state digest check at
+`restoreSessionMutable` (debug or `FARMBENCH_VERIFY_CACHE=1`) and/or deep-freeze
+the pre-batch state; add a regression test.
+
+---
+
+## Severity summary
+
+| ID | Severity | Finding |
+|---|---|---|
+| F1 | Critical | `invokeBatch` never restores the snapshot; transactional batch rollback absent |
+| F2 | High | Mid-batch failure does not abort or skip later calls |
+| F3 | High | `restoreSessionMutable` has no live caller |
+| F4 | Medium | Snapshot/restore misses `callIdFingerprints`, `harnessErrors`, pending zone deltas, `lastStats` |
+| F5 | Medium | No public observability of rollback; `rolledBack`/`failedIndex` unused |
+| F6 | Low | Grid clone paid every batch, never consumed |
+| F7 | Low | `tools.md` and `runner-internals.md` contradict on batch rollback |
+| F8 | Low | By-reference `run` snapshot is an unguarded immutability assumption |
+

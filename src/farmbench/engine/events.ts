@@ -10,6 +10,7 @@ import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { MPH_PER_MS, windMphFromMs } from './application-constraints.ts';
 import {
+  CALIBRATED_EXTREMES,
   DEFAULT_ENABLED_EXTREME_PACK,
   extremeAnnualProbability,
   extremeEnabled,
@@ -17,8 +18,12 @@ import {
   majorFloodDurationTicks,
 } from './calibrated-weather.ts';
 import { PHASES, type SimClock } from './clock.ts';
-import { openIncident } from './emergency-response.ts';
-import { eventLossCents } from './events-breadth.ts';
+import {
+  type IncidentKind,
+  MAX_INCIDENTS,
+  openIncident,
+} from './emergency-response.ts';
+import { eventLossCents, eventMagnitude } from './events-breadth.ts';
 import {
   applyFloodAssetExposure,
   applyMachineStormDamage,
@@ -44,9 +49,13 @@ import {
   liveHazardTriggersEnabledFor,
   shockFrequencyMultiplierFor,
 } from './run-config.ts';
+import { infiltrationCapacityMm, waterFilledPoreSpace } from './soil.ts';
 import type { ClimateState, EventState, FarmState } from './state/types.ts';
+import { siloHeatingRiskLots } from './storage-logistics.ts';
 import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
+import { pondDepthMmForField } from './tile-drainage.ts';
+import { WILDFIRE_SMOKE_WORK_INDEX } from './work-windows.ts';
 import {
   activeCompoundDisasters,
   COMPOUND_DISASTER_CAMPAIGNS,
@@ -112,8 +121,23 @@ const EVENT_SYSTEM_TOOL_BY_AFFECTED_SYSTEM: Readonly<Record<string, string>> = {
   weather: 'get_weather_forecast',
 };
 
+/** Actionable tools for livestock hazard events that need more than a status read. */
+const EVENT_TOOL_BY_EVENT_ID: Readonly<Record<string, string>> = {
+  fox_raid: 'manage_predation action=install',
+  wildlife: 'manage_predation action=install',
+  predator_pressure: 'manage_predation action=install',
+  livestock_disease: 'manage_livestock',
+};
+
 /** Resolves an affected system to a registered tool an agent can call. */
-function eventEnablingTool(affectedSystems: readonly string[]): string {
+function eventEnablingTool(
+  affectedSystems: readonly string[],
+  eventId?: string,
+): string {
+  if (eventId !== undefined) {
+    const explicit = EVENT_TOOL_BY_EVENT_ID[eventId];
+    if (explicit !== undefined) return explicit;
+  }
   return (
     affectedSystems
       .map((system) => EVENT_SYSTEM_TOOL_BY_AFFECTED_SYSTEM[system])
@@ -336,22 +360,53 @@ function stagedEventNotices(
     if (state.notices.some((notice) => notice.id === id)) continue;
     const eventId = `EV-${scheduled.yearIndex}-${scheduled.day}-${scheduled.phase}-${definition.id}`;
     if (state.events.some((event) => event.id === eventId)) continue;
-    const enablingTool = eventEnablingTool(definition.affected_systems);
+    const enablingTool = eventEnablingTool(
+      definition.affected_systems,
+      definition.id,
+    );
     const daysUntilOnset = Math.ceil(
       (scheduled.onsetTick - clock.ticks) / PHASES_PER_DAY,
     );
+    const aidHint = droughtAidPrerequisiteHint(definition.id);
     notices.push({
       id,
       day: clock.day,
       yearIndex: clock.yearIndex,
       phase: clock.phase,
       code,
-      message: `${definition.name} ${stage}: onset in ${daysUntilOnset} day(s); use ${enablingTool}`,
+      message: `${definition.name} ${stage}: onset in ${daysUntilOnset} day(s); use ${enablingTool}${aidHint}`,
       enablingTool,
       daysUntilOnset,
     });
   }
   return notices;
+}
+
+/**
+ * Dome pollination-loss band midpoint scaled by the event's magnitude band.
+ * `EVENT_MAGNITUDES.heat_dome` (0.7-1.3) multiplies the calibrated midpoint
+ * (0.075) and is clamped to the published `cornPollinationLossPerDay` band so a
+ * "low" and a "high" dome no longer do the same per-day damage.
+ */
+export function heatDomeImpactBandMidpoint(
+  severity: GameEvent['severity'],
+  rawSeverity?: number,
+): number {
+  const midpoint = extremeSeverityMidpoint(
+    'heat_dome',
+    'cornPollinationLossPerDay',
+  );
+  const band = CALIBRATED_EXTREMES.find((extreme) => extreme.id === 'heat_dome')
+    ?.severityBands.cornPollinationLossPerDay;
+  const magnitude = eventMagnitude(
+    'heat_dome',
+    severity,
+    rawSeverity ?? EVENT_SEVERITY_MAGNITUDE[severity],
+  );
+  const scaled = midpoint * magnitude;
+  const clamped =
+    band === undefined ? scaled : Math.max(band[0], Math.min(band[1], scaled));
+  return Math.round(clamped * 100000) / 100000;
 }
 
 /** Arms one catalog event on a future day so zero-rate hazards are reachable. */
@@ -381,10 +436,7 @@ export function armCatalogEvent(
     affectedSystems: [...definition.affected_systems],
     ...(definition.id === 'heat_dome'
       ? {
-          impactBandMidpoint: extremeSeverityMidpoint(
-            'heat_dome',
-            'cornPollinationLossPerDay',
-          ),
+          impactBandMidpoint: heatDomeImpactBandMidpoint(definition.severity),
           tMaxUpliftC:
             Math.round(
               (5 + 4 * EVENT_SEVERITY_MAGNITUDE[definition.severity]) * 10,
@@ -440,13 +492,13 @@ const EVENT_SEVERITY_MAGNITUDE: Readonly<
   high: 1,
 };
 
-/** Bounded 0..1 hazard magnitude including any compound amplification. */
+/** Bounded 0..2 hazard magnitude including any compound amplification. */
 export function eventSeverityMagnitude(event: {
   readonly severity: GameEvent['severity'];
   readonly compoundFactor?: number;
 }): number {
   return Math.min(
-    1,
+    2,
     EVENT_SEVERITY_MAGNITUDE[event.severity] *
       Math.max(1, event.compoundFactor ?? 1),
   );
@@ -467,13 +519,41 @@ export function isEventActive(
   );
 }
 
+/** Catalog event ids that declare a drought. */
+export const DROUGHT_EVENT_IDS = ['drought', 'severe_drought'] as const;
+
+/** True when a catalog event id declares a drought (normal or severe). */
+export function isDroughtEventId(eventId: string): boolean {
+  return (DROUGHT_EVENT_IDS as readonly string[]).includes(eventId);
+}
+
+/** True when an active event declares a drought under its schedule. */
+export function isDroughtEventActive(
+  events: readonly EventState[],
+  tick: number,
+): boolean {
+  return events.some(
+    (event) =>
+      isDroughtEventId(event.eventId) &&
+      event.startTick <= tick &&
+      tick < event.expiresAtTick,
+  );
+}
+
+/** Forage-aid prerequisite hint appended to a drought watch/warning notice. */
+export function droughtAidPrerequisiteHint(eventId: string): string {
+  return isDroughtEventId(eventId)
+    ? '; forage disaster aid needs file_acreage_report + enroll_insurance before the day-15 sales closing'
+    : '';
+}
+
 /** True when a declared drought event or the current climate regime makes drought active. */
 export function droughtActiveForState(
   state: FarmState,
   clock: SimClock,
 ): boolean {
   return (
-    isEventActive(state.events, 'drought', clock.ticks) ||
+    isDroughtEventActive(state.events, clock.ticks) ||
     state.climate?.regime?.kind === 'drought'
   );
 }
@@ -482,7 +562,7 @@ const EVENT_CATALOG: readonly Omit<GameEvent, 'day'>[] = [
   {
     id: 'drought',
     severity: 'high',
-    affectedSystems: ['agronomy', 'livestock'],
+    affectedSystems: ['agronomy', 'livestock', 'apiary'],
   },
   { id: 'frost', severity: 'medium', affectedSystems: ['agronomy'] },
   {
@@ -570,6 +650,85 @@ export function liveWindBandMphForDay(
   return windMphFromMs(
     weatherForRunDay({ seed, climate, yearIndex: 0, day }).windMs,
   );
+}
+
+/** Rain in the trailing 48 hours required for a live flood trigger. */
+export const FLOOD_LIVE_RAIN_48H_MM = 30;
+/** Rain in the trailing 7 days required for a live flood trigger. */
+export const FLOOD_LIVE_RAIN_7D_MM = 55;
+/** Soil water-filled pore space at or above which the ground is saturated. */
+export const FLOOD_LIVE_WFPS = 0.8;
+/** Surface ponding depth in mm that counts as inundation without full WFPS. */
+export const FLOOD_LIVE_POND_MM = 5;
+
+export interface FloodLiveBand {
+  readonly rain48hMm: number;
+  readonly rain7dMm: number;
+  readonly wfps: number;
+  readonly pondMm: number;
+  readonly exceed: boolean;
+}
+
+/** Live 48-hour and 7-day rain plus soil saturation band for `major_flood`. */
+export function floodLiveBandForState(input: {
+  readonly state?: FarmState | undefined;
+  readonly seed: string;
+  readonly climate?: ClimateState | undefined;
+  readonly yearIndex: number;
+  readonly day: number;
+}): FloodLiveBand {
+  const dayRain = (day: number): number =>
+    weatherForRunDay({
+      seed: input.seed,
+      climate: input.climate,
+      yearIndex: input.yearIndex,
+      day,
+    }).precipMm;
+  let rain48hMm = 0;
+  for (let day = Math.max(1, input.day - 1); day <= input.day; day += 1) {
+    rain48hMm += dayRain(day);
+  }
+  let rain7dMm = 0;
+  for (let day = Math.max(1, input.day - 6); day <= input.day; day += 1) {
+    rain7dMm += dayRain(day);
+  }
+  let wfps = 0;
+  let pondMm = 0;
+  const fields = input.state?.fields ?? [];
+  if (fields.length > 0) {
+    let wfpsTotal = 0;
+    for (const field of fields) {
+      wfpsTotal += waterFilledPoreSpace(field.soil);
+      const infiltration = infiltrationCapacityMm(
+        field.soil.texture,
+        field.soil.organicMatterPct,
+      );
+      const runoff = field.rainMmLast48h ?? rain48hMm;
+      const pond =
+        field.drainage === undefined
+          ? Math.max(0, runoff - infiltration * 2)
+          : pondDepthMmForField(
+              field.drainage,
+              runoff,
+              infiltration,
+              input.day,
+            );
+      pondMm = Math.max(pondMm, pond);
+    }
+    wfps = wfpsTotal / fields.length;
+  } else if (rain48hMm >= FLOOD_LIVE_RAIN_48H_MM) {
+    wfps = FLOOD_LIVE_WFPS;
+  }
+  return {
+    rain48hMm: Math.round(rain48hMm * 10) / 10,
+    rain7dMm: Math.round(rain7dMm * 10) / 10,
+    wfps: Math.round(wfps * 100) / 100,
+    pondMm: Math.round(pondMm * 10) / 10,
+    exceed:
+      rain48hMm >= FLOOD_LIVE_RAIN_48H_MM &&
+      rain7dMm >= FLOOD_LIVE_RAIN_7D_MM &&
+      (wfps >= FLOOD_LIVE_WFPS || pondMm >= FLOOD_LIVE_POND_MM),
+  };
 }
 
 export const HEAT_DOME_LIVE_MONTHS: readonly number[] = [7];
@@ -695,6 +854,9 @@ export function armDisasterCampaign(
   if (!Number.isSafeInteger(startDay) || startDay < 1 || startDay > 365) {
     return { ok: false, code: 'INVALID_CAMPAIGN_START_DAY' };
   }
+  if (startDay < state.clock.day) {
+    return { ok: false, code: 'CAMPAIGN_START_IN_PAST' };
+  }
   const existing = state.runConfig?.activeDisasterCampaign;
   if (existing?.campaignId === campaignId && existing.startDay === startDay) {
     return { ok: false, code: 'CAMPAIGN_ALREADY_ARMED' };
@@ -735,7 +897,7 @@ export function armDisasterCampaign(
 }
 
 // @lat: [[weather#Weather and climate#Seed and rate authority]]
-export const WILDFIRE_SMOKE_INDEX = 80;
+export const WILDFIRE_SMOKE_INDEX = WILDFIRE_SMOKE_WORK_INDEX;
 
 /** Maps a campaign shock kind to the catalog event id that realises it. */
 const CAMPAIGN_STEP_EVENT_IDS: Readonly<Record<string, string>> = {
@@ -752,12 +914,76 @@ const CAMPAIGN_STEP_EVENT_IDS: Readonly<Record<string, string>> = {
 };
 
 /** Resolves catalogued event hazards at each completed phase tick. */
+/** Maps a catalog event id to the playbook incident kind it opens. */
+function incidentKindForEventId(eventId: string): IncidentKind | null {
+  if (eventId === 'flood') return 'flood';
+  if (eventId === 'fire') return 'barn_fire';
+  if (eventId === 'hail') return 'hail';
+  if (eventId === 'wind' || eventId === 'derecho') return 'wind';
+  if (eventId === 'replant_squeeze') return 'replant_squeeze';
+  if (eventId === 'power_outage' || STORM_OUTAGE_EVENT_IDS.has(eventId)) {
+    return 'power_outage';
+  }
+  return null;
+}
+
+/**
+ * Opens the playbook incident for any active hazard event that has no linked
+ * incident yet. Purpose: armed and campaign events enter the state directly on
+ * `startTick`, bypassing the trigger roll, so without this reconciliation the
+ * calibrated 70-tick flood never surfaces `INCIDENT_FLOOD_OPENED`.
+ */
+function reconcileActiveEventIncidents(
+  state: FarmState,
+  clock: SimClock,
+  seed: string,
+): FarmState {
+  const active = state.events.filter(
+    (event) =>
+      event.startTick <= clock.ticks && clock.ticks < event.expiresAtTick,
+  );
+  if (active.length === 0) return state;
+  let next = state;
+  for (const event of active) {
+    const incidentKind = incidentKindForEventId(event.eventId);
+    if (incidentKind === null) continue;
+    const alreadyLinked = (next.extendedSystems?.incidents ?? []).some(
+      (incident) => incident.eventId === event.id,
+    );
+    if (alreadyLinked) continue;
+    const handoffNoticeId = `NOTICE-INCIDENT-${incidentKind.toUpperCase()}-${event.id}`;
+    if (next.notices.some((notice) => notice.id === handoffNoticeId)) continue;
+    const opened = openIncident(next, incidentKind, clock, seed, {
+      eventId: event.id,
+      severity: event.severity,
+      deadlineTick: event.expiresAtTick,
+    });
+    if (!opened.ok) continue;
+    next = {
+      ...opened.state,
+      notices: [
+        ...opened.state.notices,
+        {
+          id: handoffNoticeId,
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: `INCIDENT_${incidentKind.toUpperCase()}_OPENED`,
+          message: `${event.name} auto-opened an ${incidentKind} incident; use respond_to_incident to mitigate`,
+        },
+      ],
+    };
+  }
+  return next;
+}
+
 export function createEventSystem(catalog: EventsCatalog): TickSystem {
   const system: TickSystem = {
     name: 'events',
-    run: (state, context) => {
+    run: (inputState, context) => {
       const seed = systemSeed(context);
       const clock = context.completedClock;
+      const state = reconcileActiveEventIncidents(inputState, clock, seed);
       const triggered: EventState[] = [];
       const targetMachineId = state.machinery.machines[0]?.machineId;
       const fireTargetMachineIdValue = fireTargetMachineId(state);
@@ -787,13 +1013,46 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           Math.floor(
             uniform(seed, 'events', clock.yearIndex, 'theft-day', 0) * 365,
           );
+        // Hail is a single storm day per season rather than an independent
+        // per-tick lottery: one annual draw decides whether the year sees hail
+        // and, when it does, which calendar day the swath sweeps the farm.
+        const isHail = definition.id === 'hail';
+        const hailSeasonDraw = uniform(
+          seed,
+          'events',
+          clock.yearIndex,
+          'hail-season',
+          5,
+        );
+        const hailStormDay =
+          annualProbability > 0 && hailSeasonDraw < annualProbability
+            ? 1 + Math.floor((hailSeasonDraw / annualProbability) * 365)
+            : 0;
+        // One physical dome produces one event record: the trigger streak can
+        // stay above the threshold for several nights, and each night must not
+        // mint a new hazard that self-compounds. A campaign-armed placeholder
+        // (`-armed-`) does not count as the fired dome.
+        const domeFiredThisYear = isHeatDome
+          ? state.events.some(
+              (event) =>
+                event.eventId === 'heat_dome' &&
+                event.yearIndex === clock.yearIndex &&
+                !event.id.includes('-armed-'),
+            )
+          : false;
         let triggeredNow: boolean;
         if (isHeatDome) {
           triggeredNow =
+            !domeFiredThisYear &&
             clock.phase === 'night' &&
             heatDomeArmedForYear(seed, clock.yearIndex, enabledExtremePack) &&
             hotDayStreak(seed, state.climate, clock.yearIndex, clock.day) >=
               HEAT_DOME_REQUIRED_HOT_DAYS;
+        } else if (isHail) {
+          triggeredNow =
+            hailStormDay > 0 &&
+            clock.phase === 'night' &&
+            clock.day === hailStormDay;
         } else {
           triggeredNow = isTheft
             ? annualProbability > 0 &&
@@ -816,7 +1075,6 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           continue;
         }
         if (
-          liveHazardTriggersEnabled &&
           isHeatDome &&
           !HEAT_DOME_LIVE_MONTHS.includes(weatherMonthForRunDay(clock.day))
         ) {
@@ -830,6 +1088,25 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
         ) {
           continue;
         }
+        if (
+          definition.id === 'flood' &&
+          !floodLiveBandForState({
+            state,
+            seed,
+            climate: state.climate,
+            yearIndex: clock.yearIndex,
+            day: clock.day,
+          }).exceed
+        ) {
+          continue;
+        }
+        const hailRawSeverity =
+          definition.id === 'hail'
+            ? Math.round(
+                uniform(seed, 'events', clock.yearIndex, 'hail-severity', 0) *
+                  1000,
+              ) / 1000
+            : undefined;
         const event: EventState = {
           id: `EV-${clock.yearIndex}-${clock.day}-${clock.phase}-${definition.id}`,
           eventId: definition.id,
@@ -840,19 +1117,37 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           startTick: clock.ticks,
           expiresAtTick:
             clock.ticks +
-            (isHeatDome
-              ? Math.max(
-                  HEAT_DOME_MIN_DURATION_TICKS,
-                  definition.duration_ticks,
-                )
-              : definition.duration_ticks),
-          severity: definition.severity,
+            (definition.id === 'flood'
+              ? majorFloodDurationTicks(PHASES_PER_DAY)
+              : isHeatDome
+                ? Math.max(
+                    HEAT_DOME_MIN_DURATION_TICKS,
+                    definition.duration_ticks,
+                  )
+                : definition.duration_ticks),
+          severity:
+            hailRawSeverity === undefined
+              ? definition.severity
+              : hailRawSeverity >= 0.75
+                ? 'high'
+                : hailRawSeverity <= 0.25
+                  ? 'low'
+                  : 'medium',
+          ...(hailRawSeverity === undefined
+            ? {}
+            : { rawSeverity: hailRawSeverity }),
           affectedSystems: [...definition.affected_systems],
           ...(isHeatDome
             ? {
-                impactBandMidpoint: extremeSeverityMidpoint(
-                  'heat_dome',
-                  'cornPollinationLossPerDay',
+                impactBandMidpoint: heatDomeImpactBandMidpoint(
+                  definition.severity,
+                  uniform(
+                    seed,
+                    'events',
+                    clock.yearIndex,
+                    'heat-dome-magnitude',
+                    0,
+                  ),
                 ),
                 tMaxUpliftC:
                   Math.round(
@@ -869,6 +1164,37 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
             : {}),
         };
         triggered.push(event);
+      }
+
+      // Deterministic storage hazard: one `silo_heating` event per at-risk
+      // lot per year, gated by the same predicate as the Night loss/notice.
+      if (clock.phase === 'night') {
+        const siloHeatingDefinition = catalog.events.find(
+          (definition) => definition.id === 'silo_heating',
+        );
+        if (siloHeatingDefinition !== undefined) {
+          const atRisk = siloHeatingRiskLots(
+            state.inventory.filter(
+              (lot) => lot.wetHoldingLimitHours !== undefined,
+            ),
+          );
+          for (const lotId of atRisk) {
+            const id = `EV-${clock.yearIndex}-silo_heating-${lotId}`;
+            if (state.events.some((event) => event.id === id)) continue;
+            triggered.push({
+              id,
+              eventId: 'silo_heating',
+              name: `${siloHeatingDefinition.name}: ${lotId}`,
+              yearIndex: clock.yearIndex,
+              day: clock.day,
+              phase: clock.phase,
+              startTick: clock.ticks,
+              expiresAtTick: clock.ticks + siloHeatingDefinition.duration_ticks,
+              severity: siloHeatingDefinition.severity,
+              affectedSystems: [...siloHeatingDefinition.affected_systems],
+            });
+          }
+        }
       }
 
       const campaign = state.runConfig?.activeDisasterCampaign;
@@ -904,9 +1230,13 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
             ...(eventId === 'heat_dome'
               ? {
                   tMaxUpliftC: Math.round((5 + 4 * step.severity) * 10) / 10,
-                  impactBandMidpoint: extremeSeverityMidpoint(
-                    'heat_dome',
-                    'cornPollinationLossPerDay',
+                  impactBandMidpoint: heatDomeImpactBandMidpoint(
+                    step.severity >= 0.75
+                      ? 'high'
+                      : step.severity >= 0.4
+                        ? 'medium'
+                        : 'low',
+                    step.severity,
                   ),
                 }
               : {}),
@@ -914,7 +1244,17 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
         }
       }
 
-      const alreadyActive = activeHazardCount(state);
+      const alreadyActive = activeHazardCount(
+        state,
+        campaign === undefined
+          ? []
+          : activeCompoundDisasters(
+              campaign.campaignId,
+              campaign.startDay,
+              clock.day,
+            ).filter((step) => step.startDay < clock.day),
+        campaign?.campaignId,
+      );
       const compoundFactor = compoundEventFactor(
         alreadyActive + triggered.length,
       );
@@ -937,6 +1277,7 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           const cost = eventLossCents({
             eventId: event.eventId,
             severity: event.severity,
+            rawSeverity: event.rawSeverity,
             exposureCents: 120_000,
             compoundFactor: event.compoundFactor,
           });
@@ -1001,8 +1342,11 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
         );
       }
       const smokeWindow =
-        triggered.some((event) => event.eventId === 'wildfire_smoke') &&
-        state.extendedSystems?.workWindow !== undefined
+        isEventActive(
+          [...state.events, ...triggered],
+          'wildfire_smoke',
+          clock.ticks,
+        ) && state.extendedSystems?.workWindow !== undefined
           ? {
               ...state.extendedSystems,
               workWindow: {
@@ -1100,21 +1444,7 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
       // exposure fatigue (availability follows the fatigue gate), and the machine write-down surfaces one observation pointing at paid `repair_machine` recovery.
       base = applyFireFieldAndCrewLoss(base, fireDamaged, clock);
       for (const event of triggered) {
-        const incidentKind =
-          event.eventId === 'flood'
-            ? 'flood'
-            : event.eventId === 'fire'
-              ? 'barn_fire'
-              : event.eventId === 'hail'
-                ? 'hail'
-                : event.eventId === 'wind' || event.eventId === 'derecho'
-                  ? 'wind'
-                  : event.eventId === 'replant_squeeze'
-                    ? 'replant_squeeze'
-                    : event.eventId === 'power_outage' ||
-                        STORM_OUTAGE_EVENT_IDS.has(event.eventId)
-                      ? 'power_outage'
-                      : null;
+        const incidentKind = incidentKindForEventId(event.eventId);
         if (incidentKind === null) continue;
         const handoffNoticeId = `NOTICE-INCIDENT-${incidentKind.toUpperCase()}-${clock.yearIndex}-${clock.day}`;
         if (base.notices.some((notice) => notice.id === handoffNoticeId)) {
@@ -1125,7 +1455,29 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           severity: event.severity,
           deadlineTick: event.expiresAtTick,
         });
-        if (!opened.ok) continue;
+        if (!opened.ok) {
+          if (opened.code === 'RECORD_CAP_EXCEEDED') {
+            const capNoticeId = `NOTICE-INCIDENT-CAP-EXCEEDED-${clock.yearIndex}-${clock.day}-${incidentKind}`;
+            if (!base.notices.some((notice) => notice.id === capNoticeId)) {
+              base = {
+                ...base,
+                notices: [
+                  ...base.notices,
+                  {
+                    id: capNoticeId,
+                    day: clock.day,
+                    yearIndex: clock.yearIndex,
+                    phase: clock.phase,
+                    code: 'INCIDENT_CAP_EXCEEDED',
+                    enablingTool: 'get_incident_status',
+                    message: `Incident cap (${MAX_INCIDENTS}) reached; ${event.name} could not open an ${incidentKind} incident`,
+                  },
+                ],
+              };
+            }
+          }
+          continue;
+        }
         base = {
           ...opened.state,
           notices: [
@@ -1151,7 +1503,30 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
               stormOutageDays('storm', severity) ?? GRID_OUTAGE_DAYS,
               event.eventId,
             );
-        if (!reported.ok) continue;
+        if (!reported.ok) {
+          // A storm or campaign power_outage step landing on an already-down
+          // grid joins the running outage instead of silently shortening the
+          // declared duration.
+          if (
+            reported.code === 'ALREADY_OUT' &&
+            event.eventId === 'power_outage'
+          ) {
+            const plannedDays = Math.max(
+              1,
+              Math.round((event.expiresAtTick - event.startTick) / 4),
+            );
+            const extended = reportGridOutage(
+              base,
+              plannedDays,
+              event.eventId,
+              true,
+            );
+            if (extended.ok) {
+              base = extended.state;
+            }
+          }
+          continue;
+        }
         const outageNoticeId = `NOTICE-STORM-OUTAGE-${event.id}`;
         if (
           reported.state.notices.some((notice) => notice.id === outageNoticeId)
@@ -1213,11 +1588,23 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
             (incident) =>
               incident.kind === 'flood' && incident.status === 'open',
           );
-        if (overdueFlood && activeFlood !== undefined) {
+        // A flood that first triggered on this Night tick opens the incident
+        // and alert, but assets are not charged until a later Night so the
+        // agent gets a response window first.
+        if (
+          overdueFlood &&
+          activeFlood !== undefined &&
+          activeFlood.startTick < clock.ticks
+        ) {
+          const magnitude = eventMagnitude(
+            activeFlood.eventId,
+            activeFlood.severity,
+            activeFlood.rawSeverity,
+          );
           base = applyFloodAssetExposure(
             base,
             clock,
-            eventSeverityMagnitude(activeFlood),
+            magnitude,
             activeFlood.id,
           ).state;
         }
@@ -1426,18 +1813,18 @@ export function activeHazardCount(
 }
 
 export function compoundLossFactor(state: FarmState): number {
-  return Math.min(
-    2,
-    Math.max(
-      1,
-      state.events.find(
-        (event) =>
-          event.compoundFactor !== undefined &&
-          event.startTick <= state.clock.ticks &&
-          state.clock.ticks < event.expiresAtTick,
-      )?.compoundFactor ?? 1,
-    ),
-  );
+  let factor = 1;
+  for (const event of state.events) {
+    if (
+      event.compoundFactor === undefined ||
+      event.startTick > state.clock.ticks ||
+      state.clock.ticks >= event.expiresAtTick
+    ) {
+      continue;
+    }
+    factor = Math.max(factor, event.compoundFactor);
+  }
+  return Math.min(2, factor);
 }
 
 /** Compound-event co-occurrence factor for overlapping active hazards. */

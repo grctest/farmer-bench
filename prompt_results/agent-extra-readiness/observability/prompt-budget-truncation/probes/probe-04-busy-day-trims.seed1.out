@@ -1,0 +1,72 @@
+{
+  "seed": "1",
+  "day": 260,
+  "startWorkOrder": {
+    "ok": true,
+    "code": "OK"
+  },
+  "observation": {
+    "alerts": 60,
+    "deadlines": 23,
+    "notices": 100,
+    "noticeActionableKeptByEngine": 50,
+    "noticePassiveKeptByEngine": 50
+  },
+  "noticesStep": {
+    "keepsLast25Ids": [
+      "P-025",
+      "P-026",
+      "P-027",
+      "P-028",
+      "P-029",
+      "P-030",
+      "P-031",
+      "P-032",
+      "P-033",
+      "P-034",
+      "P-035",
+      "P-036",
+      "P-037",
+      "P-038",
+      "P-039",
+      "P-040",
+      "P-041",
+      "P-042",
+      "P-043",
+      "P-044",
+      "P-045",
+      "P-046",
+      "P-047",
+      "P-048",
+      "P-049"
+    ],
+    "actionableInLast25": 0,
+    "passiveInLast25": 25
+  },
+  "window": {
+    "promptChars": 11999,
+    "maxPromptChars": 12000,
+    "estimatedChars": 11999,
+    "overflow": false,
+    "truncated": true,
+    "trimmedSections": [
+      "notices",
+      "alerts",
+      "infrastructure",
+      "externalities",
+      "tool-transcript",
+      "opportunities",
+      "weather",
+      "reputation",
+      "yesterday"
+    ],
+    "alertsDropped": 35,
+    "criticalAlertsDropped": 0
+  },
+  "promptSurvival": {
+    "actionableNoticeInPrompt": false,
+    "passiveNoticeInPrompt": false,
+    "anyNoticeIdInPrompt": false,
+    "markerPresent": true
+  }
+}

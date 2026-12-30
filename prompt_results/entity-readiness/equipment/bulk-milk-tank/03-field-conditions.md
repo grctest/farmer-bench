@@ -1,32 +1,68 @@
-# Stage 3 — Best and worst conditions
+# Stage 3 — Best and worst operating conditions
 
-**Stage verdict: Fully functional**
+**Status: partial (cooling physics live; weather-wear multipliers do not touch the tank).**
+Evidence class: `source-verified`.
 
-Seed/ruleset/opening/horizon: `audit-bulk-tank-2026` / `realism_v1` / `standard` / day 1–365. Runtime not re-probed.
+## Cooling physics
 
-## End-to-end trace
+`dairyTankTick` (`src/farmbench/engine/dairy-operations.ts:594`) is called on
+every phase tick from `advanceHerdForTick`
+(`src/farmbench/engine/livestock-tick.ts:1544-1559`) with:
 
-| Gate | Evidence class | Exact source / reality |
-|---|---|---|
-| Exposed — temperature/conditions inputs | source-verified | `engine/dairy-operations.ts#dairyTankTick` (661) is the single tick authority, called from `engine/livestock-tick.ts#advanceHerdForTick` (1544) with `priorTankTempC = herd.tankTempC`, `coolerFailure` from `engine/livestock.ts#updateLivestock` (419), `ambientC = runWx.tMaxC` and `coolerCapacityCPerTick` from the bound tank. `get_dairy_status` publishes `ambientC`, `requiredCapacityCPerTick`, `holdsTarget`. |
-| Reachable — real tick and ambient state | source-verified | `weatherForRunDay({seed, climate, yearIndex, day})` supplies `tMaxC` (`livestock.ts:426–431`, `animal-care.ts:1955–1960`); `TANK_TEMP_AMBIENT_C = 20` is the neutral fallback when no weather signal is provided (`dairy-operations.ts:194, 218–222`). A hot ambient above 20 °C is therefore a real state-derived input, not a caller label. |
-| Executed — warming toward thresholds | source-verified | `engine/dairy-operations.ts#nextTankTempC` (207): passive heat leak `min(TANK_MAX_PASSIVE_RISE_C=4, (ambient − current) × TANK_PASSIVE_CONDUCTIVITY=0.12)`, failure rise `TANK_TEMP_RISE_PER_TICK_C=3` when `coolerFailure`, removal `coolerCapacityCPerTick` otherwise; result clamped to `[TANK_TEMP_TARGET_C=3, ambient]` and rounded to 0.1 °C. Target 3 (184), safe max 4 (186), full dump 9 (188). The persisted `herd.tankTempC` is written at `livestock-tick.ts:1808`. |
-| Executed — weather wear multipliers on forced work | source-verified | `engine/machinery.ts#weatherWearMultiplier` (179): mud ×2.5 (`MUD_WEAR_WATER_FRACTION 0.85`), frozen ×1.6 (`FROZEN_WORK_TEMPERATURE_C 2`), forced/traffic-override ×1.5 (`FORCED_WORK_WEAR_MULTIPLIER` 173), applied in `#applyMachineWear` (265–279) as `min(5, hours × wearFactor × 0.1 × weatherMultiplier × (1+overload))`. Cold-season `COLD_WEAR_MULTIPLIER = 4` (167) vs 0.5 mild wearFactor is the operating-history input. These are live for field/parlor work orders; the tank's own condition moves via cold exposure and repair (stage 6/8). |
-| Effective — buildObservation before pickup | source-verified | `engine/observe.ts#buildObservation` publishes `tankTempC` and `coolingOk`/`dumpShare` through `bulkTankObservation`; `manage_dairy get_dairy_status` adds `holdsTarget`. See BT-HEADROOM-OBS for the missing volume half of the pickup decision. |
-| Settled / durable | source-verified | Temperature is persisted on the herd and consumed by both the collect gate (`milkAndBlock` TEMPERATURE at ≤4) and the sale gate (`milkOutletBlock` graded `dumpShare`); invariants on every tick (tick.ts:117). |
+- `ambientC: runWx.tMaxC` from the live weather system
+  (`weatherForRunDay`, `src/farmbench/engine/livestock.ts:427`);
+- `coolerFailure = isEventActive(events,'cooler_failure',ticks) || !powerAvailable(state)`
+  (`src/farmbench/engine/livestock.ts:422`);
+- `coolerCapacityCPerTick: cooler.working ? cooler.capacityCPerTick : 0`
+  (herd cooler × tank condition × thermostat calibration).
+
+`nextTankTempC` (`dairy-operations.ts:134`):
+
+- passive gain = `min(4, (ambient - current) * 0.12)` when a live weather
+  signal is supplied and the cooler is not failed;
+- failure adds `+3 °C/tick` and disables removal;
+- removal = `coolerCapacityCPerTick` (default 1.5);
+- result clamped to the ambient ceiling (so a hot day can push toward 20 °C).
+
+So the "best" case (20 °C ambient, shaded air) still leaks 2.04 °C/tick; a
+1.5 °C/tick default cooler cannot hold 3 °C and the agent must pay
+`service_cooler` (capacity sized to ambient) and keep the thermostat calibrated.
+The "worst" cases (ambient > 20 °C, cooler failure, power outage) all raise the
+tank toward 9 °C and a full dump through the live tick. The tank has no lid or
+sun-exposure inputs; those prompt details are not modeled.
+
+`weatherWearMultiplier` (`src/farmbench/engine/machinery.ts:166`) implements
+mud 2.5, frozen 1.6 and forced-traffic 1.5, and `COLD_WEAR_MULTIPLIER` (4) is
+used by the Night wear pass for cold-season field work. **These apply to field
+work orders, not to the bulk tank:** the tank is never a work-order machine,
+has no installation/service weather path, and its ambient effect comes solely
+from `nextTankTempC`. There is no forced-install service path for a specialist
+asset. This is a documented non-application, not a wiring bug.
+
+## Observation
+
+`buildObservation` (`src/farmbench/engine/observe.ts:475-483`, `840-846`)
+publishes `dairyTanks[].tankTempC` and per-herd `dumpShare`,
+`coolerWorking`, `coolerCapacityCPerTick`, `tankTargetC`, `tankSafeMaxC`,
+`tankFullDumpC` (`src/farmbench/engine/observe-views.ts:6460-6476`). The agent
+can see temperature and headroom-to-thresholds before choosing a pickup interval.
+Tank fill/headroom (litres used vs 2,000) is not published (F-TANK-06).
 
 ## Evidence matrix
 
-| Claim | Class | Source |
+| Gate | Result | Evidence |
 |---|---|---|
-| +3 °C/tick warming is real tick/ambient driven | source-verified | `dairy-operations.ts#nextTankTempC`, `#TANK_TEMP_RISE_PER_TICK_C`; `events.json#cooler_failure` (p 0.25, 2 ticks); `livestock.ts:419` |
-| 3 / 4 / 9 °C thresholds are live | source-verified | `dairy-operations.ts:184–198`; `#tankDumpShare` (635); `livestock-tick.ts:608–654` |
-| Mud ×2.5 / frozen ×1.6 / forced ×1.5 apply to wear | source-verified | `machinery.ts#weatherWearMultiplier`, `#applyMachineWear` |
-| Observation exposes temperature and headroom-before-pickup | partial | Temperature yes; fill/headroom no — **BT-HEADROOM-OBS** |
+| Exposed | Pass | `dairyTankTick`, `nextTankTempC`, observation fields. |
+| Reachable | Pass | Runs every tick for any dairy herd. |
+| Executed | Pass | Called from live livestock system on all 4 phases. |
+| Effective | Pass | Ambient and failure change persisted `herd.tankTempC`. |
+| Observable | Partial | Temperature/thresholds yes; fill no. |
+| Recoverable | Pass | `cool_tank` and `service_cooler` lower temperature and capacity; face the same thermostat multiplier. |
+| Settled | Pass | Temperature is part of persisted herd state and invariant-checked (`invariants-livestock.ts:107-109`). |
 
-## Notes
+## Findings
 
-- The design prose "shaded, ventilated, lid sealed, clean tank, power" is abstracted in code into ambient temperature + cooler capacity + thermostat calibration + tank condition; there are no explicit lid/sun/ventilation booleans. The two worst-case drivers the prompt asks to verify — hot ambient above 20 °C and a failing compressor — are both live (`tMaxC` conduction and the `cooler_failure` event). This abstraction is recorded, not treated as a defect.
-- "Power for the compressor" is implicit in `HerdCoolerState.working` / capacity and the priced `service_cooler`/`cool_tank` actions; no separate power-meter seam gates a bulk-tank cooler.
-
-Back to [pack index](README.md).
+- **F-TANK-08 (Low):** `nextTankTempC` uses `Math.min(ambient, Math.max(3, ...))`
+  with no lower bound, so a sub-zero winter ambient can store a negative
+  `tankTempC`; `tankDumpShare` treats it as safe and there is no freeze
+  consequence or notice.

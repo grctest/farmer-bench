@@ -1,48 +1,71 @@
 # Stage 4 — Settlement
 
-**Verdict: Partially functional.** Given a lot already at the elevator, `settle_elevator` is engine-authoritative, single-shot, and reconciles its ticket to posted cash. The helper path cannot be reached through the exported schemas (Stage 3), and reputation is applied twice while the regulator-compliance factor is dropped.
+> **Run context:** seed not run; `rulesetId realism_v1`; opening scenario `farm-year-1y` (`configId: standard`); horizon 365 days. Evidence class: `source-verified`; no runtime probe.
 
-## Evidence context
+**Stage verdict: Partially functional.** `settle_elevator` is a well-built, reconciled, replay-safe settlement path; the settlement-outlet parity check fails on the `sell_spot` delivery gate (EM-01) and the settlement-side premium lookup can silently drop basis/premium (EM-05). Everything else in the ticket chain checks out in source.
 
-seed `1` (not re-probed) · rulesetId `realism_v1` · opening scenario `standard` · horizon 365 days / 1,460 ticks.
+## Complete trace: `settle_elevator`
 
-## Gate matrix
-
-| Gate | Result | Evidence / symbol |
+| Link | Symbol | Evidence class |
 |---|---|---|
-| Exposed | Partial — `settle_elevator` exported schema has `lot_id`, `inspect`, `quantity` aliases, `ticketId`, price keys, but no `dest`/`enforceDelivery`; `sell_spot` has no lot id | dated `docs/reference/tools/logistics.json`, `docs/reference/tools/markets.json` |
-| Reachable | Partial — requires `storageStructureId === 'elevator'`; `NOT_AT_ELEVATOR` with `enablingTool: haul_load`; lien and graded-lot gates run first | `logistics.ts:1473-1547` |
-| Executed | Yes — `sellSpotLot` posts one `crop_sales`/`cash` entry; dockage and queue post additional balanced entries | `logistics.ts:1923-1985`, `markets.ts#sellSpotLot` |
-| Effective | Yes — grade/shrink/drying/dockage move cash; caller price/basis/premium ignored | `logistics.ts:2108-2112`, `markets.ts#sellSpotLot:1032-1040` |
-| Observable | Yes — full `settlementTicket` with itemized lines, `canonicalGradeHaircutCents`, `mycotoxinRisk`, `inspectionDefect`, `reconciliation` | `logistics.ts:2066-2162` |
-| Settled/durable | **Fail** — `applyHaulWorkOrder` overwrites the `elevator` seam and drops prior `settlements` | `crop-haul.ts:684-686` |
-| Economical | Not verifiable | no 365-day probe |
+| Availability | `logistics.ts#logisticsToolEntries` (`settle_elevator`, order 54, domain `logistics`, phase `M/A/E`); generated schema admits `lot_id`, `quantity`, `quantity_bu`, `ticketId`, `inspect`, `priceCentsPerBu`, `basisCentsPerBu`, `premiumCentsPerBu`, `dest`, `enforceDelivery` and domain aliases | source-verified |
+| No-lot calculator | If no `lotId`/`ticketId`, returns `PREVIEW_ONLY` with `calculator: true`, `previewOnly: true`, no cash/ledger/inventory mutation | source-verified |
+| Replay guard | `workOrderId` derived from `L-<order>-ELEV`; `elevatorSettlementTicketId({lotId, yearIndex, day, workOrderId})`; replay matches a persisted `state.elevator.settlements[].ticketId` by derived id **or** echoed `ticketId` → `ALREADY_SETTLED` before any lookup or ledger write | source-verified |
+| Lot / gate | `UNKNOWN_LOT`; `assertLotSaleable` (severe moisture → `ELEVATOR_REJECTED` with `enablingTool: manage_storage`, `action: dry_batch`, `targetMoisturePct`; ornamental → bushel-only block); `lienSaleStatusForLot` (pledged lot → `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool: pay_off_lien`/`release_lien`); `lot.storageStructureId !== 'elevator'` → `NOT_AT_ELEVATOR` (with pending haul order / queue position); `gradedLotSettlementBlock` (shelf life / withdrawal); `lotSettlementGuard` (food-safety hold/quarantine/byproduct) | source-verified |
+| Buyer / standing | `dest` = explicit `dest` → lot `buyerId` (set at haul) → `storageStructureId`; `getBuyerStanding(state, dest)`; `buyerStandingBlock` → `BUYER_SUSPENDED` with `enablingTool` | source-verified |
+| Price authority | `marketPrice` (state quote) → `rankHaulDestinations` → `destinationRealizedPriceCents` (adds buyer premium + basis) → `settledLotPriceCents({basePriceCentsPerUnit: marketPriceCents, marketPriceCentsPerUnit: marketPriceCents, grade: effectiveGrade, counterpartyScore: buyerScore, deliveryMissPenaltyCents, ...lotQualityPricingInputs})`. Applies grade haircut (`GRADE_DISCOUNTS` / `gradeDiscountFromPriceCents`), crop refusal matrix, barley/dry-bean moisture dock, reputation price multiplier once, storage cap. Caller `priceCentsPerBu`, `basisCentsPerBu`, `premiumCentsPerBu` are never used and are echoed in `ignoredArgs`. | source-verified |
+| Grade & defects | `effectiveGradeForLot` → `binGradeAfterMixing(moistureSpreadPts)` → `inspectionDefectReveal` (seeded, runs on every settlement; a revealed defect steps one rung down `BIN_GRADE_LADDER`; `inspect` only surfaces detail and is echoed as ignored); `crackedGrainDockageCents`; `mycotoxinRiskIndex` / `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD`; `maltingContractClaimStatus` + `maltingBarleySettlementCents` for malting/feed barley; `resolveCertificationSale` premium/fraud gate | source-verified |
+| Wet grain | `wetLotSettlementAdjustment` uses catalog `elevator_drying_gate_pct`, drying fee midpoint and `elevator_shrink_pct_per_moisture_point` midpoint; credits `lot.dryingFeePaidCents` once; an outlet without a drying service posts 0 (no invented 8c). Shrink reduces paid bushels. | source-verified |
+| Cash posting | `sellSpotLot(state, lot.id, crop, quantity, price, clock, dryingFeeCents, paidQuantity, memo, 'cash', false, priceIsStateDerived=true)` → debit `cash` / credit `crop_sales`, consume lot quantity, then `adjustment = min(extraDockageCents, sale.revenueCents)` (cracked + inspection) posted debit `marketing` / credit `cash`; `recordBuyerSale(state, dest, finalRevenue)`; queue idle cost posted debit `marketing` / credit `cash` | source-verified |
+| Ticket reconciliation | `buildSettlementTicket({quantityBu: paidQty, priceCentsPerBu: ticketPrice, certificationPremiumCents, dryingFeeCents, gradeDiscountCents, crackedDockageCents, inspectionDockageCents, queueCostCents})`; `settlementCashReconciliation(ticket, cashPosted)`; any variance returns `SETTLEMENT_RECONCILIATION_FAILED` with **unchanged state** | source-verified |
+| Persistence / invariant | `persistElevatorSettlement` writes `state.elevator.settlements[]` (one row per ticket); `state/invariants.ts#assertElevatorSettlements` rejects duplicate ticket ids and invalid dates/amounts; `ticketId` printed to the agent so an echo is an `ALREADY_SETTLED` rejection | source-verified |
+| Observation | Notice `INSPECTION_DEFECT` on reveal; `marketRealizedLossObservation` excludes settlement; `settle_elevator` returns full ticket lines and `settlementCents`; settlement receipts appear in `buildSalesObservationSlices` (`settlementReceiptsCents`) | source-verified |
+| NAV | `cash` changes via ledger; inventory lot value removed via `consumeInventoryQuantity`; `computeNav` values remaining inventory at `lot.valueCents` (book). No NAV-specific settlement branch. | source-verified |
 
-## Complete trace
+## Complete trace: `sell_spot` (the spot path)
 
-1. **Replay / gate order** — `settle_elevator` (`logistics.ts:1412-2164`) derives `ticketId = elevatorSettlementTicketId({lotId, year, day, workOrderId})` (`elevator.ts:1215-1235`) and rejects an echoed receipt id or derived id at 1449-1465 (`ALREADY_SETTLED`) before any ledger write. Then `assertLotSaleable` (`elevator.ts:446-504`), `lienSaleStatusForLot` (`lender.ts`), `storageStructureId === 'elevator'` (`NOT_AT_ELEVATOR`), `gradedLotSettlementBlock`, `getBuyerStanding`/`buyerStandingBlock`, and ranked price resolution.
-2. **Drying / shrink / moisture** — `elevatorDryingFeeCents(quantity, moisturePct, gate, 8)` with a credit for any previously paid `dryingFeePaidCents` (1643-1663); `elevatorScaleShrink` with catalog midpoint shrink rate (1664-1681); `moistureSettlementPreview` disclosed (1915-1922).
-3. **Bin mixing / inspection / mycotoxin** — `originStructureId`/`storageStructureId` mate moisture spread → `binGradeAfterMixing` and `BIN_GRADE_LADDER` (1682-1753); `inspectionDefectReveal` (seed-derived, can only downgrade, 1731-1740); `mycotoxinRiskIndex` from lot bin temperature/DON/aeration (1718-1726). `crackedGrainDockageCents` uses `harvestReport.crackedGrainPct` (1714-1717).
-4. **Grade and reputation pricing** — `settledLotPriceCents` (`market-sale-paths.ts:476-718`) resolves persisted DON/germination/bruise/moisture truth and computes a state-derived payable price, applying `reputationPriceMultiplier(counterpartyScore)` at line 631 and subtracting `deliveryMissPenaltyCents`. At `logistics.ts:1811-1814` the result passes through `applyReputationTermsToSettlement`, which applies `reputationTermsMultiplier(score)` again — **two reputation multipliers** (High H1). `getBuyerStanding`'s `priceMultiplier`/`termsMultiplier` include `regulatorComplianceFactor` (`buyer-standing.ts:178-207`), but the settle path uses the raw `score`, so compliance is dropped.
-5. **Malting / IP / certification** — in-spec barley earns `MALTING_PREMIUM_CENTS_PER_BU`, failed spec falls back to feed (`logistics.ts:1826-1864`); `resolveCertificationSale` adds a bounded premium and fraud withholding (1866-1889). Both ride the paid price into cash.
-6. **Ticket and posting** — `buildSettlementTicket` (`elevator.ts:922-1036`) lists gross, certification premium, reputation adjustment, shrink, drying, grade, cracked, bin-mixing, mycotoxin, inspection, queue, handling, freight and checks safe integers and double reputation application. `settlementCashReconciliation` (`elevator.ts:1197-1205`) requires `cashPosted === ticket.netCents` or returns `SETTLEMENT_RECONCILIATION_FAILED` with `varianceCents` (no state change). `recordBuyerSale` persists reputation; `persistElevatorSettlement` stores one receipt per ticket.
-7. **No-lot calculator** — `quantityBu`/`priceCentsPerBu` with no lot returns `PREVIEW_ONLY`, posts nothing (`logistics.ts:1416-1432`).
-8. **Outlet parity** — `sell_spot` applies the same severe-moisture gate, catalog-midpoint drying, scale shrink, grade cap, mycotoxin, and one `buyerStanding.priceMultiplier` (`markets-tool-sell-spot.ts:477-556, 609-718`). `bushelOnlyLotBlock` (flower-only) is called by both spot and elevator; `settle_specialty_contract` and `sell_product` have their own price/gate authorities. The drying rate differs between `sell_spot` (catalog midpoint) and `settle_elevator` (hardcoded 8), so the two outlets do **not** have gate/price parity for a wet grain lot.
+`sell_spot` (phase `E`) shares `settledLotPriceCents`, wet-lot adjustment, `sellSpotLot`, certification and `recordBuyerSale`. It also applies:
+- `bushelOnlyCropBlock` / `bushelOnlyLotBlock`, buyer standing block, lien guard, `lotConsumptionBlock`, `lotSettlementGuard`;
+- `spotSaleFrictionCents` (debit `marketing` / credit `cash`) and queue idle cost;
+- advice price multiplier inside the published cap (`adviceSalePriceMultiplier`, `ADVICE_SALE_PRICE_CAP_BPS`), with `signalRef` validated and crop-matched before settlement;
+- `attemptedSpotPriceArgs`/`attemptedSpotOverrideArgs` — a caller price returns `INVALID_SALE` with `rejectionCode: CALLER_PRICING_IGNORED` and `ignoredArgs`.
 
-## Source-derived defects
+### Gate parity findings
 
-- **H1** — double reputation at `logistics.ts:1788 + 1811-1814`; compliance factor never reaches cash. Fix: pass `standing.priceMultiplier` (already blended once) into one authority, drop one of the two applications.
-- **M1** — `crop-haul.ts:684-686` overwrites `state.elevator`, discarding `settlements`; the invariant (`invariants.ts#assertElevatorSettlements`) only validates records that remain, so the loss is silent.
-- **M2** — `logistics.ts:1658` hardcodes `8` instead of the catalog midpoint used by ranking and `sell_spot`.
-- **M3** — `gradeHaircutCents` is a residual plug (`logistics.ts:1908-1913`); `canonicalGradeHaircutCents` is printed separately and can differ. At low standing the plug absorbs the reputation haircut, so the printed grade line can show a large, non-grade discount.
-- **L2** — `IGNORED_SALE_PRICE_ARGS` (`markets.ts:221-236`) omits `priceCentsPerBu`, `basisCentsPerBu`, `premiumCentsPerBu`; `sell_spot` silently drops them without echo.
-- **L4** — `settle_elevator` accepts any `dest` string and prices through `destinationRealizedPriceCents` with no matching offer, then calls `recordBuyerSale` on that key; `get_elevator_matrix` rejects the same unknown destination.
-- **L5** — `elevatorSettlementTicketId` contains no settled quantity, so a second partial settlement of the same lot on the same day is refused as `ALREADY_SETTLED`.
-- **L6** — `bushelOnlyLotBlock` refuses only flower lots; `assertLotSaleable` returns `null` for other non-`bu` units. Public reachability of a non-bushel lot at the elevator is not established (`haul_load` and `store_grain` both refuse non-`bu`), so this is a latent parity gap rather than a demonstrated mint.
+- **EM-01 (High).** `sell_spot` computes `enforceDelivery` with its own `hasDeliveryInfrastructure(state)` helper, which does **not** include the `state.configId === 'standard'` arm that `deliveryEnforcementEnabled` (`market-system.ts`) has. At opening `state.elevator` is `undefined` and nothing sets a delivery-enforcement flag, so in the canonical `standard` run `sell_spot` sets `enforceDelivery = false` unless the caller passes `enforceDelivery: true`. A farm-stored lot can then settle with no booking and no haul, and `recordBuyerSale(state, deliveryDest, ...)` writes reputation against `deliveryDest = preflightLot.storageStructureId` (a bin id) or `elevator`. `haul_load`/`settle_elevator` in the same run report `deliveryEnforcementEnabled: true`, so the two crop outlets disagree on the delivery gate.
+- **EM-05 (Medium).** settlement recomputes the ranked offer list and drops the destination's premium/basis if the destination is no longer in the filtered list.
+- **EM-09 (Low).** the `sell_spot` missed-window branch is dead: `dueDay = state.clock.day`, then `deliveryWindowMissed(dueDay, yearIndex, state.clock.day, yearIndex)` compares a day with itself and is always `false`. Nothing can set `deliveryWindowMissed` to true in `sell_spot`.
+- **EM-11 (Low).** `deliveryMissPenaltyCents` returned by `getBuyerStanding` is hard-coded to 0 (`buyer-standing.ts`), so the `settle_elevator` data field `deliveryMissPenaltyCents` is always 0 (the real penalty is a separate Night cash loss plus a standing move).
 
-## Resolved since prior audit
+## Outlet parity matrix (all crop-sale outlets call the shared guards)
 
-- V30-01: reputation-priced settlement now reaches cash through `getBuyerStanding`/`settledLotPriceCents` (the state-derived accessor, not a caller score). **Partially resolved** — the accessor is live, but the multiplier is applied twice and the compliance factor is dropped (H1).
-- `sellSpotLot` anti-mint clamp and state-derived price flag (`markets.ts:944-951, 1032-1039`) prevent caller prices from moving cash.
-- The no-lot `settle_elevator` calculator is explicitly `PREVIEW_ONLY` with no mutation.
-- The seeded inspection reveal can only downgrade (`elevator.ts#inspectionDefectReveal`).
+| Outlet | `bushelOnly*` | lien (`lienSaleStatusForLot`/`lienSaleGuard`) | graded shelf-life | `lotSettlementGuard` | `settledLotPriceCents` (engine price) | caller price ignored |
+|---|---|---|---|---|---|---|
+| `settle_elevator` | Yes (`assertLotSaleable`) | Yes | Yes | Yes | Yes | Yes (`ignoredArgs`) |
+| `sell_spot` | Yes | Yes (`lienSaleGuard`) | Yes (`lotSettlementGuard`) | Yes | Yes | Yes (`INVALID_SALE`) |
+| `settle_specialty_contract` | via specialty gates | Yes | Yes | Yes | Yes | Yes (`ignoredArgs`) |
+| `sell_direct` | by channel unit rules | Yes (`lienSaleStatusForLot`) | Yes | Yes | Yes | Yes (price args ignored) |
+| `sell_product` (crop redirect) | redirect only | n/a (redirect) | n/a | n/a | n/a | n/a — returns `VALIDATION_ERROR` + `redirect` (`sell_spot`/`settle_elevator` for bushel lots) |
+| `deliver_to_coop` | via out gate | Yes | Yes | Yes | Yes | yes |
+| `sell_direct` processed finished goods | `finishedGoodSaleGate` | Yes | Yes | Yes | register price | Yes |
+
+Crop redirection is advisory and executes no sale (`market-sale-redirect.ts#cropSaleRedirectFor`): it returns `['sell_spot','settle_elevator']` for bushel sets, `['sell_spot','sell_direct']` otherwise, `NO_SUCH_LOT` for a named missing lot, and `OK` with a redirect even when no lots exist.
+
+## Evidence matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | One `settle_elevator` entry, one `sell_spot` entry; schemas admit the handler keys (`quantity_bu`→`quantityBu` via `normalizeToolArgKeys`). |
+| Reachable | Pass | `M/A/E`; `settle_elevator` refuses `NOT_AT_ELEVATOR` until a haul completes and names `haul_load`/`activate_work_order`. |
+| Executed | Pass | Handler → engine → `sellSpotLot` → ledger; one inventory decrement; idempotent replay detection and settlement invariant. |
+| Effective | Pass | Engine price, grade, moisture, shrink, drying, cracked, inspection, mycotoxin/sample, malting and certification all move cash and are reportable. |
+| Observable/recoverable | Pass | Full ticket lines reconcile to cash; specific non-destructive rejection codes; `SETTLEMENT_RECONCILIATION_FAILED` rolls back the whole call. |
+| Settled & durable | Pass | One ledger posting per settlement, persisted settlement record, duplicate-ticket invariant; survives tick/phase via `state.elevator` and ledger. |
+| Repeatable | Pass | Second load / partial settlement produces a new ticket id (partial key includes bushels + per-day index). |
+
+## Source-derived arithmetic check
+
+For a whole-lot elevator settlement with paid bushels `B`, per-bushel check price `p` (after grade/reputation/malting/certification), such that:
+`ticketPrice = p + gradeHaircut/B`, `gross = B × ticketPrice = B × p + gradeHaircut`,
+`ticket.net = gross + certification − gradeHaircut − drying − cracked − inspection − queue = B × p + certification − drying − cracked − inspection − queue`.
+`cashPosted = (B × p − drying) − (cracked + inspection) − queue = B × p − drying − cracked − inspection − queue`. If `certification > 0`, `p` already includes the certification premium (`price` was multiplied by `1 + premiumPct/100` and `certificationPremiumCents` is the delta), so the two agree. This is the reconciliation the handler enforces; a non-zero variance fails closed.

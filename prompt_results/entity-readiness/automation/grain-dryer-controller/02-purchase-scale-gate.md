@@ -1,43 +1,63 @@
-# Stage 2: Purchase and scale gate
+# Stage 02 — Purchase and scale gate
 
-**Stage verdict: Fully functional** - evidence class **source-verified** (no runtime probe was performed in this audit).
+**Verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Source symbol | Evidence class |
 |---|---|---|
-| Exposed | PASS | One `buy_automation` registration; schema admits `assetKind`/`kind` and `linkedId`. |
-| Reachable | PASS | Phase `M/A/E`, no domain prerequisite. Opening farm has 40 field acres, so the 60-acre gate requires additional land - an intended late-stage gate, not hidden state. Cash 10,000,000c covers 900,000c. |
-| Executed | PASS | Handler validates the kind then calls `buyAutomationAsset`, which mints `AUTO-ASSET-<n>` and posts exactly one balanced entry. |
-| Effective | PASS | Installed asset appears on `extendedSystems.automationAssets.assets` and in the `automationAssets` NAV bucket. |
-| Observable and recoverable | PASS | Success echoes cost and profile values; refusals echo `minScale`, `scaleBasis`, `currentScale`; duplicate names `get_automation_status`. |
-| Settled and durable | PASS | `nextSequenceAfter('AUTO-ASSET', assets, funds['automation_asset_seq'])` prevents id reuse after a sale; ledger `cash` is re-derived with `accountBalanceCents`. |
-| Repeatable and economical | PASS | One controller per farm (duplicate refused); the seller path exists via `sell_automation`. Economics assessed in stage 12. |
+| Tool `buy_automation` (order 76, domain `operations`, phase M/A/E) routes to engine purchase | `src/farmbench/tools/registry/operations.ts` (name `buy_automation`) | source-verified |
+| Engine rejects `SCALE_NOT_MET`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, duplicate `ALREADY_INSTALLED`, unknown kind | `src/farmbench/engine/automation-assets.ts#buyAutomationAsset` | source-verified |
+| Scale is computed from real persisted field acres | `automation-assets.ts#scaleForAsset` → `#scaleFor` | source-verified |
+| 60-acre gate is the profile `minScale` (not a caller value) | `automation-profiles.ts#AUTOMATION_ASSET_PROFILES` | source-verified |
+| ID minted as `AUTO-ASSET-<n>` from persisted high-water sequence | `automation-assets.ts#buyAutomationAsset` (`nextSequenceAfter('AUTO-ASSET', assets, state.programsState.funds['automation_asset_seq'])`) | source-verified |
+| Ledger posts `equipment` debit / `cash` credit once; cash recomputed from ledger | `automation-assets.ts#buyAutomationAsset` → `postLedgerEntry` / `accountBalanceCents` | source-verified |
+| Failed purchase returns original state (posts nothing) | `automation-assets.ts#buyAutomationAsset` early returns before ledger | source-verified |
+| Generator install seam only runs for `generator_auto_transfer` | `automation-assets.ts#buyAutomationAsset` terminal branch → `power-system.ts#installGenerator` | source-verified |
+| Cap = 20 installed assets | `automation-assets.ts#MAX_AUTOMATION_ASSETS` | source-verified |
 
-## Trace
+## Complete trace
 
-| Element | Value | Evidence class |
-|---|---|---|
-| Public tool/action and schema | `buy_automation` with `kind: "grain_dryer_controller"`; `assetKind`/`kind` alias family. | source-verified |
-| Registration/availability predicate | `operationsToolEntries` order 76; no state predicate; phase `M/A/E`. | source-verified |
-| Handler | `src/farmbench/tools/registry/operations.ts#operationsToolEntries` → `buyAutomationAsset(state, kind, linkedId, state.clock)`. | source-verified |
-| Engine mutation | `src/farmbench/engine/automation-assets.ts#buyAutomationAsset`: duplicate → scale → cap → cash → id → ledger → append asset → `installGenerator` only for `generator_auto_transfer`. | source-verified |
-| Scheduler/Night caller | None at purchase; the installed asset is later read by `runNightAutomations`. | source-verified |
-| Persisted state/invariants | `AutomationAssetState {id, kind, linkedId?, installedYearIndex, installedDay, conditionPct, lastMaintenanceYearIndex?}`; `assertLeverageState` caps the list at 20 and bounds condition 0..100. | source-verified |
-| Observation | `buy_automation` result data (cost, capital, maintenance, kW, saved/required hours); `get_automation_status`. | source-verified |
-| Ledger/NAV settlement | Debit `equipment` 900,000 / credit `cash` 900,000; `finance.cashCents` re-derived; NAV adds `automationCapitalCents` 900,000 at condition 100. | source-verified |
-| Exact source symbol | `src/farmbench/engine/automation-assets.ts#buyAutomationAsset`, `src/farmbench/tools/registry/operations.ts#operationsToolEntries`. | source-verified |
+1. `availableToolsForState` admits `buy_automation` in Morning/Afternoon/Evening
+   (no domain prerequisite, no state predicate).
+2. `validateToolArgs` closes the schema to `{action, kind, assetKind, linkedId,
+   dry_run}` (`input-schema-fallbacks.json#tools.buy_automation`). Handler
+   `invoke` reads `assetKind|kind` and `linkedId`, then calls
+   `buyAutomationAsset(state, kind, linkedId, state.clock)`.
+3. `buyAutomationAsset` gate order: unknown kind → `UNKNOWN_PRODUCT`;
+   `auto_feeder` missing herd → `VALIDATION_ERROR`; linked id existence
+   (skipped for farm-wide kinds `grain_dryer_controller`, `security_camera`,
+   `generator_auto_transfer` via `linkedIdIgnored`); duplicate kind/link →
+   `ALREADY_INSTALLED`; `scaleForAsset(state, kind, linkedId) < minScale` →
+   `SCALE_NOT_MET`; `assets.length >= 20` → `RECORD_CAP_EXCEEDED`; cash <
+   capital → `INSUFFICIENT_FUNDS`.
+4. Pass path constructs `AUTO-ASSET-<n>`, stamps `installedYearIndex` /
+   `installedDay` from `state.clock`, `conditionPct: 100`, posts
+   `Automation purchase: Grain dryer controller` to the ledger, rebuilds
+   `finance.cashCents` from the ledger, persists the sequence under
+   `programsState.funds['automation_asset_seq']`, appends the asset to
+   `extendedSystems.automationAssets.assets`, returns `{ok, costCents, state}`.
+5. `buy_automation` handler returns `OK` with profile-derived `costCents`,
+   `capitalCents`, `annualMaintenanceCents`, `powerKw`, `hoursSavedPerDay`,
+   `hoursStillRequiredPerDay`.
+6. Refusal path maps `ALREADY_INSTALLED` → `PRECONDITION_FAILED` and returns
+   `reason`, `capitalCents`, `annualMaintenanceCents`, `powerKw`, `minScale`,
+   `scaleBasis`, `currentScale`, `enablingTool`.
 
-## Entity-specific checks
+## Reachability of the 60-acre gate (fixed profile)
 
-- **Rejection set.** `UNKNOWN_PRODUCT` (unknown kind), `VALIDATION_ERROR` (auto_feeder without a linked herd), `ALREADY_INSTALLED` (same kind/link), `SCALE_NOT_MET` (enterprise scale below the profile minimum), `RECORD_CAP_EXCEEDED` and `INSUFFICIENT_FUNDS` are all returned before any ledger posting or asset append (`src/farmbench/engine/automation-assets.ts#buyAutomationAsset`). The tool boundary maps `ALREADY_INSTALLED` to the registered `PRECONDITION_FAILED` code and keeps the engine reason in `data.reason`.
-- **Scale is real state.** For the canonical opening, `scaleForAsset(state, 'grain_dryer_controller')` is 40 acres (F-001 is `acres: 40` in `src/farmbench/engine/scenario.ts#buildStartingState`) and 40 < 60, so a first-day purchase is refused `SCALE_NOT_MET`. Leasing or buying another parcel creates a field and raises the sum (`src/farmbench/tools/registry/leases.ts#leasesToolEntries` appends `fields`).
-- **One posting.** The single `postLedgerEntry` carries one `equipment` debit and one `cash` credit; a refusal returns the original `state` reference, so nothing posts.
-- **Id minting.** `nextSequenceAfter` respects both the live asset list and the persisted `automation_asset_seq` high-water, so selling `AUTO-ASSET-3` cannot make a later purchase reuse `3`.
-- **Optional `linkedId`.** For the dryer the value is persisted but unused by the effect. When supplied, `scaleForAsset` narrows the acreage to that field id; a typo or a small named field therefore presents as `SCALE_NOT_MET` rather than `UNKNOWN_ID` (see GDC-12).
+- Opening field `F-001` is 40 acres. `create_lease` on a catalog parcel
+  (e.g. `river_bottom_80`, 80 acres) materialises a new field (and `buy_land`
+  does too for an unheld parcel); `scaleForAsset` then reaches ≥60 acres
+  (40 + 80 = 120). The gate is reachable without hidden state. Note: buying
+  `river_bottom_80` at its catalog 520,000¢/ac = 41,600,000¢ is beyond the
+  10,000,000¢ opening cash even with the 60 % LTV floor, so `create_lease` is
+  the practical opening path.
+- `linkedId` on a `grain_dryer_controller` purchase is accepted but ignored by
+  the effect (`linkedIdIgnored`); it is not required.
 
-## Findings
+## Finding
 
-- `GDC-12` **Medium** - the 60-acre gate sums raw field acres and the optional `linkedId` can hide the farm-wide scale (details in findings-and-fixes.md).
-
-Back to the [pack index](README.md).
+- `GDC-F2` (Low): on `SCALE_NOT_MET` the refusal names `get_automation_status`
+  as `enablingTool`; that read-only tool cannot add acres. The actionable path
+  (`create_lease` / `buy_land`) is not named. See `findings-and-fixes.md`.

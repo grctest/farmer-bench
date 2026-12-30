@@ -1,55 +1,43 @@
-# Gate 2 - Immediate and stateful
+# Gate 2 — Immediate and stateful
 
-**Verdict: PASS.**
-
-Evidence class: **source-verified**.
-
-The first effect of every hazard is a persisted state mutation, never a
-forecast text or a notice alone.
+- **Verdict: Functional (source-verified).**
+- **Evidence class:** source-verified.
+- **Question:** does the first effect of each weather exposure change persisted crop, soil, water, herd, structure, work-order or event state rather than a transient notice?
 
 ## Trace tuple
 
-| Tuple field | Value | Evidence |
+| Element | Detail |
+|---|---|
+| Public tool/action and schema | Night/phase advance via `end_phase`, `advance_one_day`, `end_day`; field and herd reads via `get_field_status`, `get_herd_status`, `get_drainage_status`, `get_soil_report`, `get_events`. |
+| Registration / availability predicate | Interactive clock tools gated per `PHASE_WINDOWS`; Night systems run after evening close. |
+| Handler | `runner/phase-advance.ts` → `facade.ts#endPhase` → `tick.ts#runTick`; `agronomy.ts#createAgronomySystem`; `events.ts#createEventSystem`; `livestock-tick.ts`; `power-system.ts`; `infrastructure-assets.ts`. |
+| Engine mutation | Listed per exposure below; every mutation returns a replacement `FarmState` committed by the dispatcher. |
+| Scheduler / Night caller | `tick.ts#runTick` canonical order; agronomy runs on every completed phase; event/storm/inventory/livestock pass on their own phase gates. |
+| Persisted state | `state.events[]`, `state.fields[].cropStand` (`dailyQuality`, `cumulativeQuality`, `stage`), `fields[].soil`, `fields[].drainage`, `fields[].winterisedYearIndex`, `fields[].burstUntilDay`, `fields[].weedSeedbank`, `fields[].deepCompaction`, `state.herds[].health/heat/cold`, `state.inventory[].storageQuality`, `state.structures[].condition`, `state.workOrders[]`, `state.notices[]`, `state.ledger`. |
+| Observation / alert | `observe.ts#buildObservation`, `observe-alerts.ts#environmentalReadinessAlerts`, `#workWindowAlerts`; per-code notices. |
+| Recovery action | See gate 7. |
+| Buyer / disposal gate | First-effect side is state only; sale gate reads the resulting grade/health (gate 8). |
+| Ledger / NAV settlement | Emergency burst/waste/fire postings via `postLedgerEntry`; NAV recomputed from persisted state in `scoring.ts#computeNav`. |
+| Exact source symbols | `agronomy.ts` field loop (fields array map; `hailDamageFactor`, `lodgingStressFactor`, `evaluateCropKillGates`, `advanceFieldCrop`); `agronomy-field-weather.ts#settleFieldWeatherAndSoil`; `soil.ts#updateSoilWithFlux`; `tile-drainage.ts#applyTileBlowout`; `water-rights.ts#applyBurstToField`; `events.ts#createEventSystem`; `livestock-tick.ts` heat/cold branch; `crop-quality.ts#applyRootFrostExposure`. |
+| Evidence class | **source-verified**. |
+
+## First persisted mutation per exposure
+
+| Exposure | First persisted state change | Exact source |
 |---|---|---|
-| Public tool/action and schema | `arm_disaster_campaign`, `respond_to_incident`, `repair_tile`, `repair_burst_pipe`, `winterise_irrigation`, `manage_water_ops`, `harvest_field` | registry entries as in Gate 1 |
-| Registration/availability predicate | phase + state predicate (`availableToolsForState`) | `src/farmbench/tools/registry.ts#availableToolsForState` |
-| Handler | registry handlers call engine functions; no handler owns settlement arithmetic | `src/farmbench/tools/registry/*` |
-| Engine mutation | see the mutation ledger below | **source-verified** |
-| Scheduler/Night caller | agronomy tick runs `settleFieldWeatherAndSoil` per field per tick; Night-only branches for blowout and burst | `src/farmbench/engine/agronomy.ts#createAgronomySystem` (1256), settlement call at 1354 |
-| Persisted state | `FarmState.fields[]` (soil, drainage, cropStand, perennialBlock, weedSeedbank, deepCompaction), `state.events[]`, `extendedSystems.incidents`, `state.ledger` | `src/farmbench/engine/state/types.ts`, `state/field-state.ts` |
-| Observation/alert | notices `TILE_BLOWOUT`, `BURST_PIPE`, `DRAINAGE_NIGHT`, `ROOT_FROST_EXPOSURE`, `HERD_ATTRITION`, incident handoff notices; observation alerts | `src/farmbench/engine/agronomy-field-weather.ts`; `src/farmbench/engine/crop-quality.ts#applyRootFrostExposure` |
-| Recovery action | `repair_tile`, `repair_burst_pipe`, `respond_to_incident`, frost protection, replant | see Gate 7 |
-| Buyer/disposal gate | damaged lots priced/refused through `market-sale-paths.ts#saleRefusalFor` | `src/farmbench/engine/market-sale-paths.ts` |
-| Ledger/NAV settlement | burst repair once-key, tile repair, incident losses; NAV reads persisted fields | `src/farmbench/engine/agronomy-charges.ts#settleAgronomyCharges` (26) |
-| Exact source symbol and evidence class | `agronomy-field-weather.ts#settleFieldWeatherAndSoil` (107) - **source-verified** | this session |
+| Heat wave / heat dome | Stand `dailyQuality` and `cumulativeQuality` thermal term falls; `floweringHotDays` increments; `cropStand.gddAccrued` pauses when `gddScale=0` (frost) or accumulates under heat; if the dome band is exceeded the stand can fail. | `agronomy.ts` `thermalQuality` fold (~2050), `evaluateCropKillGates` |
+| Flood / waterlogging | `field.soil.waterMm` rises via `updateSoilWithFlux`; `pondDepthMm` set; `physicalQuality` ×0.7 (`floodActive ? 0.7 : 1`); `waterQuality` ×0.5; kill gate for drown-out sets `stage:'failed'`, `dailyQuality:0`. | `agronomy-field-weather.ts`, `agronomy.ts` (2060, 1880), `crop-kill-gates.ts` |
+| Hail swath | `hailIntensityByField` persisted on telemetry (`hailDamagePct`) and stand quality falls by `hailDamageFactor`; above `HAIL_KILL_THRESHOLD=0.6` the stand fails. | `agronomy.ts:1803-1845`, `yield.ts#hailDamageFactor`, `crop-kill-gates.ts:230` |
+| Wind | `lodgingPct` from `lodgingPercentFromWeather` reduces `lodgingStressFactor` in `physicalQualityRaw`; structures/machines take storm damage; incidents open. | `agronomy.ts:1790`, `events.ts` storm damage loop |
+| Frost | `frostKillMinC` uses `frostPocketOffsetForProfile` floor and `evaluateCropKillGates` yields `frostSurvivalFactor`/`gradedFrostFactor`; `perennialBlock.frostInjuryPct` stamped on Night; stored root lots lose quantity/value. | `agronomy.ts:1402`, `perennial-blocks.ts`; `crop-quality.ts#applyRootFrostExposure` |
+| Tile blowout | `drainage.tileBlowout=true`, `lastBlowoutYearIndex`, `tileBlowoutDetail` (before/after coefficient), plus `TILE_BLOWOUT` notice and repair work order. | `agronomy-field-weather.ts` night branch, `tile-drainage.ts#applyTileBlowout` |
+| Pipe burst | `field.burstUntilDay` stamped, `burstCostPosted`, `BURST_PIPE` notice, `65,000c` repair posted once. | `agronomy.ts:2358-2400`, `water-rights.ts#burstPipeOutcome`, `agronomy-charges.ts#settleAgronomyCharges` |
+| Livestock heat/cold | Herd `heat`/`cold` danger state, intake factor and water-freeze fraction change health/water reserves and the persisted observation view; health drop persists. | `livestock-tick.ts` 242–320, `livestock-ration.ts#heatIntakeFactor`, `livestock-reserves.ts#waterFreezeFraction` |
+| Pests | `weedSeedbank`, `cropStand.qualityHistory`/`settledPestProfileId`, `pestQuality` fold; `field.fieldHistory` record at harvest. | `agronomy.ts:1513`, `pests.ts#advancePestPressure`, `crop-quality.ts` |
+| Perennials | `perennialBlock.frostInjuryPct`, disease pressure, `yieldHistory` entry, `field.lastPerennialHarvestYearIndex`. | `perennial-blocks.ts#recordBlockYield`, `#perennialBlockFactor` |
+| Structures / power | `structure.condition` reduced; `power.outageUntilDay`, generator fuel burn; `incidents[]` opened. | `events.ts` structure/machine loop, `power-system.ts#reportStormGridOutage` |
 
-## Mutation ledger (first persisted effect)
+## Statefulness verdict
 
-| Trigger | First persisted mutation | Source |
-|---|---|---|
-| Rain / ET / regime | `field.soil.waterMm`, nutrient pools through `updateSoilWithFlux` | `src/farmbench/engine/soil.ts#updateSoilWithFlux` (521) called at `agronomy-field-weather.ts` 319-326 |
-| Heat dome | `tMaxC` uplift in the resolved day (read), then `cropStand.qualityHistory`/`cumulativeQuality` and `floweringHotDays` | `src/farmbench/engine/weather.ts#activeHeatDomeUpliftC` (2014); `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates` (140) |
-| Hail | `cropStand.qualityHistory` (physical quality), `cropStand.hailDamagePct` telemetry, possible `stage: 'failed'` | `src/farmbench/engine/agronomy.ts` 1769-1849; `src/farmbench/engine/yield.ts#hailDamageFactor` (435) |
-| Flood | `cropStand.qualityHistory` (physical x0.7, water x0.5 per tick), possible drown-out | `src/farmbench/engine/agronomy.ts` 1849, 1893-1900 |
-| Frost | GDD set to 0 for the tick; `gradedFrostFactor`, possible `stage: 'failed'` + `deathCause` | `src/farmbench/engine/agronomy.ts` 1376-1392, 1915-1936 |
-| Tile storm | `field.drainage.tileBlowout`, tile/waterway condition, queued `repair_tile` work order | `src/farmbench/engine/tile-drainage.ts#applyTileBlowout` (573); `agronomy-field-weather.ts` 187-247 |
-| Winter burst | `field.burstUntilDay`, `burstCostPosted`, ledger repair posting | `src/farmbench/engine/water-rights.ts#applyBurstToField` (1125); `src/farmbench/engine/agronomy.ts` 2177-2221 |
-| Root frost (stored) | lot `quantity`, `valueCents`, `grade`, `storageQuality.storageLossPct` | `src/farmbench/engine/crop-quality.ts#applyRootFrostExposure` (483) |
-| Perennial cold | `perennialBlock.frostInjuryPct`, `lastFrostInjuryYearIndex` | `src/farmbench/engine/perennial-blocks.ts#recordBlockWinterInjury` (696) |
-| Livestock heat/cold | herd health/value/mortality and realized-loss ledger at Night | `src/farmbench/engine/livestock-tick.ts` 893-984 |
-| Event landing | `state.events[]` record with window, severity, `rawSeverity`, `compoundFactor` | `src/farmbench/engine/events.ts` 833-923 |
+Every exposure's first effect lands in persisted `FarmState` (not a notice-only projection). The only advisory-only paths are the forecast interval, the compaction projection and `deepCompactionCarryover`'s disclosure; those are explicitly labelled non-settlement in source. **Passes** except for the F-03 disclosure/settlement divergence (which is a persistence bug, not an immediate-effect gap).
 
-## Persistence of the first effect
-
-Field state is canonical `FarmState`, so it survives snapshots. The invariant hub
-requires standing keys to survive a snapshot write/parse round-trip
-(`src/farmbench/engine/state/invariants-standing-reload.ts#assertStandingReloadRoundTrip`)
-and validates field chemical state bounds
-(`src/farmbench/engine/state/invariants.ts#assertFieldChemicalState`)
-**[source-verified]**. There is no per-event "fire and forget" mutation: the
-event record, the field stamp and the ledger posting are all state.
-
-Not counted as implemented consequences: `standardCellWeatherFor` (advisory, no
-production caller) and `pestPressureIncidentView` (observation-only, never a
-canonical `FarmState` member) **[source-verified; committed-artifact
-`lat.md/weather.md`, `lat.md/precision-agronomy.md`]**.

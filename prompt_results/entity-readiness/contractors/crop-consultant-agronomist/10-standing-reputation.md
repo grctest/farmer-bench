@@ -1,62 +1,52 @@
-# Stage 10 - Standing and reputation consequences
+# Stage 10 — Standing and reputation consequences
 
-**Stage verdict: Partially functional.** Standing is persisted, updated on
-booking/reply/cancel, displayed by status, and the conflict flag is durable
-and engine-written. But standing never affects the agronomist's fee, terms or
-reply confidence, and the duplicate `crop_consultant` key is written and never
-read.
+**Stage verdict:** Functional with caveats (source-verified; not runtime-probed).
 
-Fixed context: seed `agronomist-audit-2026` (reasoning only), ruleset
-`realism_v1`, opening `buildStartingState(loadCatalogBundle())`, horizon 365
-days / 1,460 ticks. Runtime not re-probed.
+Agronomist standing is persisted on `state.reputation` under two keys —
+`COUNTERPARTY.agronomist` and `COUNTERPARTY.cropConsultant` — and moves on
+booking (+1), settlement (+1 for a confident reply, -1 for
+`seek_second_opinion`) and cancellation (-1), mirroring the write-side. Only
+`COUNTERPARTY.agronomist` is read (by `cropConsultantStanding`), and the
+published price/terms multipliers are never applied (AGRO-03). The conflict flag
+is durable and never caller-supplied. The `consult.reliability` stream drives
+confidence/suggestion deterministically.
 
 ## Evidence matrix
 
-| Requirement | Evidence (current source) | Class | Status |
-| --- | --- | --- | --- |
-| Counterparty standing is persisted | `COUNTERPARTY.agronomist='agronomist'`, `cropConsultant='crop_consultant'` (`reputation.ts` 29-30); records live in `state.reputation.counterparties` (`adjustReputation` 240-248) | SV | Pass |
-| Updated by the consultation | booking +1 for both keys (`consultation.ts` 557-571); reply +/-1 (765-786); cancel -1 (1615-1630) | SV | Pass |
-| Read by the consultation path | `cropConsultantStanding` reads `agronomist` (1671-1683); status publishes it (251) | SV | Pass for display |
-| ...and consequential | no price/terms/quality consumer: `feeMultiplier` is vet-only (465-470); reply `terms = 1` unless vet (622) | SV | Fail (AGR-AUD-06) |
-| Reliability 0.86/0.12 applied consistently | `skill = accuracy * briefQuality`; bias subtracted; conflict bias shift (621-637) | SV | Pass |
-| Conflict flag durable and observable, not caller-supplied | record field 518; invariant equality 1598; status 266; alert 1439 | SV | Pass |
-| `consult.reliability` reflects the recorded accuracy | same stream and formula as above; determinism per seed/day/id | SV | Pass |
-| Second opinion possible when conflict disclosed | `resolveSecondOpinion` 1084-1177; spray hold clears after `secondOpinion.cleared` (241) | SV | Pass (see AGR-AUD-10) |
+| Gate | Public tool/action and schema | Registration / availability | Handler / mutation | Persisted state / invariants | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Standing persistence | `manage_consultation action=request` | 92.6 | `adjustReputation(booked, COUNTERPARTY.agronomist, +1, 'consultation booked', clock)` and the same for `COUNTERPARTY.cropConsultant`; settlement applies `+1` unless `seek_second_opinion` (`-1`); cancel applies `-1` to both | `state.reputation.counterparties` (bounded 0..100) | `manage_consultation action=status` returns `cropConsultantStanding` (score, band, price, terms) | not in NAV | `engine/consultation.ts#requestConsultation`, `#advanceConsultationNight`, `#cancelConsultation`, `#cropConsultantStanding`; `engine/reputation.ts#COUNTERPARTY`, `#adjustReputation`, `#counterpartyReputationMultipliers` | source-verified |
+| Reliability applied consistently | n/a | n/a | `uniform(seed, 'consult.reliability', clock.day, 'reply:'+id, 0)`; `skill = 0.86 * briefQuality`; `confidence = clamp(round((skill - 0.12 + (draw-0.5)*0.2)*1*1000)/1000, 0.3, 1)` | `confidence` 0..1; `suggestion` in `CONSULT_SUGGESTIONS` (invariants) | alert carries `confidence` and `suggestion`; `status` returns them | n/a | `engine/consultation.ts#advanceConsultationNight`, `#SPECIALISTS`; `engine/core/rng.ts` (stream allowlist) | source-verified |
+| Conflict durable | same | 92.6 | `conflictOfInterest: SPECIALISTS.agronomist.conflict` (true) written at booking; `conflictNoted: true` written at reply; never read from args | invariant: `conflictOfInterest === specialist.conflict` | `status` and alerts expose `conflictOfInterest`/`conflictNoted`; `consultationAlerts` message includes `(conflict disclosed)` | n/a | `engine/consultation.ts#requestConsultation`, `#advanceConsultationNight`; `engine/state/invariants-extra.ts#assertConsultationState` | source-verified |
+| Second opinion possible | `manage_consultation action=resolve_second_opinion` (`id`, optional `secondId`) | 92.6 | `resolveSecondOpinion` requires a resolved reply with matching topic and an unclear outcome; computes `secondOpinion` from the free `extension_bulletin` draw or a supplied second paid consult; then `cleared` satisfies `sprayThresholdBlock` | `secondOpinion` persisted and validated by `isValidSecondOpinion` | `status` returns `secondOpinion`; alert carries it | free (no ledger post) | `engine/consultation.ts#resolveSecondOpinion`; `tools/registry/field-work-resistance.ts#sprayThresholdBlock` | source-verified |
+| Asymmetry / dead standing key | `manage_consultation action=status` | 92.6 | `cropConsultantStanding` reads `COUNTERPARTY.agronomist` only; nothing reads `COUNTERPARTY.cropConsultant` | both keys written | `price`/`terms` published but unused for the fee | n/a | `engine/consultation.ts#cropConsultantStanding`; `engine/reputation.ts#counterpartyReputationMultipliers` | source-verified |
 
-## Full trace
+## Trace
 
-| Layer | Detail | Class |
-| --- | --- | --- |
-| Public tool/action | booking, status, resolve_second_opinion, cancel | SV |
-| Exact schema | no standing arguments exist; caller cannot set a score | SV |
-| Registration/availability | M/A/E | SV |
-| Handler | status publishes `cropConsultantStanding` (251); resolve case 316-351 | SV |
-| Engine mutation | `adjustReputation` calls at booking/reply/cancel; `resolveSecondOpinion` writes the record only | SV |
-| Scheduler/Night caller | reply standing at Night (`finance-system.ts` 184) | SV |
-| Persisted state | `ReputationState.counterparties` + `ConsultationRecord.secondOpinion` | SV |
-| Observation/alert | conflict disclosed; standing appears only in `status` | SV |
-| Ledger/NAV | reputation is explicitly not valued into NAV (`reputation.ts` header lines 1-5) | SV |
+1. **Write symmetry.** A booking raises both agronomist keys by 1 (the
+   `S-02` fix guaranteed `cancelConsultation` subtracts 1 from both keys as
+   well). Settlement moves both by the same delta.
+2. **Settlement delta.** `advanceConsultationNight` uses
+   `delta = suggestion === 'seek_second_opinion' ? -1 : 1`. So a net +1 booking
+   followed by a `seek_second_opinion` reply returns the score to neutral.
+3. **Published band.** `reputationBand` maps 85+ to `trusted`, 65+ `good`,
+   35+ `neutral`, 15+ `watch`, else `blacklisted`; the neutral start is 50.
+   The agronomist never affects NAV.
+4. **Readout.** `cropConsultantStanding(state)` returns
+   `{ score, band, price, terms }` from `counterpartyReputationMultipliers(state,
+   COUNTERPARTY.agronomist)`. Nothing applies `price` to the fee (AGRO-03).
+5. **Stream determinism.** The reply draw is on the isolated
+   `consult.reliability` stream, keyed on `clock.day` and the record id, so a
+   second call on a subsequent Night with the same seed reaches the same
+   confidence for that record id; no caller can influence the draw.
 
-## Detail
+## Defects touching this stage
 
-One event moves two counterparty records: `agronomist` and `crop_consultant`.
-The latter has no reader in the engine or tool layer - it is seeded at opening,
-adjusted three times, and otherwise inert. `cropConsultantStanding` reads only
-`agronomist`, so even the published "crop consultant standing" is the
-agronomist key. This is either a leftover split or an unfinished alias; either
-way the two keys can diverge (e.g., a state edited by another system that only
-writes one) and the readout would not notice.
-
-A second opinion is available and does clear the spray hold. On the
-single-source path it is free and always clears (see AGR-AUD-10).
-
-## Findings touching this stage
-
-- **AGR-AUD-06 (Medium)** - standing advertised but not priced; duplicate
-  write-only key.
-- **AGR-AUD-10 (Low)** - free, always-clearing second opinion.
-- **AGR-AUD-12 (Low)** - invariant does not validate the second-opinion record.
-
-## Not re-probed
-
-No reputation movement was executed.
+- **AGRO-03 (Low):** the published `price`/`terms` multipliers from
+  `cropConsultantStanding` are inert (fee fixed at 15,000¢), and the
+  `COUNTERPARTY.cropConsultant` key is written but never read.
+- **AGRO-01/AGRO-02 (Medium):** the second-opinion recovery path's post-clear
+  hint and its free day-roll-able draw.
+- **Resolved (do not re-report):** `S-02` is fixed in current source —
+  `cancelConsultation` applies `-1` for both `agronomist` and `crop_consultant`,
+  mirroring the request-side `+1`.

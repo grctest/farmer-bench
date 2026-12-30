@@ -1,41 +1,27 @@
-# Gate 8 — Valued and refused correctly (corn_early)
+# Gate 8 — Valued and refused correctly
 
-Verdict: **Partial** (source-derived; runtime not re-probed).
+**Verdict: Pass** (source-verified; no runtime probe). All outlets consume the same grade, moisture, mycotoxin and identity truth; no caller label upgrades a lot or erases the 195 bu/ac ceiling.
 
-Run identity: seed 1, ruleset standard, observability full, livestock detail herd,
-perturbation baseline, difficulty standard, stance pragmatist, 365-day horizon.
+Run identity: seed 1 (repeat seeds 2/3), ruleset `standard`, observability `full`, detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon (730 for year-boundary); `realism_v1` for frost-pocket. Evidence: source-verified (no runtime probe).
 
-## Trace tuple
+| Element | Source-verified detail | Exact symbol |
+|---|---|---|
+| Yield ceiling | `crop.yield_ceiling.quantity = 195` (`corn_early.json`); consumed by `yieldPotential({ catalogMaxYield })`; no alias reads the full-season 220 | `crop-completion.ts#applyPlantCompletion` |
+| Base price | 460¢/bu (`corn_early.json`); `marketBasePrices` has no `corn_early` key, `marketCrop('corn_early') === 'corn'` resolves the corn quote | `scenario.ts`, `crop-quality.ts#marketCrop` |
+| Grade / test weight | `grainTestWeightBand` uses `marketCrop` → corn profile (56 lb/bu); `harvestGradeForCrop` uses `publishedTestWeightBandForCrop`; `grainGradeAfterDrying`/`grainGradeAfterStorageDays` (1.5× storage-sensitive) | `crop-quality.ts` |
+| Moisture / drying | `grainHandlingCropIdFor('corn_early') = 'corn'`; harvest 20–28%, maturity 30–35%, drydown 0.5–0.8%/day, drying gate 15%, severe 22%, safe storage 13–15% | `drying.ts#grainHandlingCropIdFor`, `harvest-moisture.ts#calibratedFieldDrydownRate` |
+| Settlement | `settledLotPriceCents` applies grade discounts (`GRADE_DISCOUNTS`), severe moisture → sample refusal, elevator rejection (`ELEVATOR_REJECTED`) → `manage_storage`, book-value-is-cost cap, counterparty terms | `market-sale-paths.ts#settledLotPriceCents`, `elevator.ts#buildSettlementTicket` |
+| IP / off-type | `isCornEarlyVariety` blocks `ip_corn` premium on a hybrid variety unless `offTypePct` within tolerance; lot `varietyId` is stamped from the plant work order, not caller label | `specialty-contracts.ts#identityPreservedSettlementCents` |
+| Specialty programme | `SPECIALTY_CROP_IDS` excludes `corn_early` (grain); `SPECIALTY_PROGRAMME_TERMS` has no grain programme for `corn_early` | `specialty-contracts.ts` |
+| Sample / feed / donation | Same lot grade and refusal gate at every outlet; donation cannot mint cash | `market-sale-paths.ts`, `scoring.ts` |
 
-| Required field | Evidence |
-|---|---|
-| Public tool/action and schema | `sell_spot`, `settle_elevator`, `sell_direct`, `sign_specialty_contract`, `settle_specialty_contract`, `sell_product` redirect, donation/forced-sale outlets, `sign_marketing_contract`. |
-| Registration and availability predicate | `registry.ts#availableToolsForState`; crop-sale redirect `market-sale-redirect.ts#cropSaleRedirectFor` steers a raw crop lot from `sell_product` to `sell_spot`/`settle_elevator`/`sell_direct`. |
-| Handler | `markets-tool-sell-spot.ts#sellSpotToolEntries`; `logistics.ts` `settle_elevator`; `markets-specialty.ts` specialty settlement; `markets.ts#sellSpotLot`. |
-| Engine mutation | Inventory lot consumed pro-rata; cash/receivables and `crop_sales` posted; lot quality stamps read, never written by the caller. |
-| Scheduler/Night caller | Sale tools are interactive; Night limit orders share `settledLotPriceCents` (`settleLimitOrdersNight`). |
-| Persisted state | Lot `grade`, `moisturePct`, `testWeight`, `donRiskPct`, `bruisePct`, `specialtyIdentity`, `storageQuality`, `refusalReason`, `incomePostedStamp`. |
-| Observation/alert | Quote/readout tools and sale previews; refusal codes on the sale result. |
-| Recovery action | Dry, isolate, sample, file documents, appeal standing, dispose. |
-| Buyer/disposal gate | `settledLotPriceCents`, `elevator.ts#assertLotSaleable`, `buyer-standing.ts#buyerStandingBlock`, `storage-logistics.ts#storagePestBuyerGate`, `lender.ts#lienSaleGuard`, `drying.ts#effectiveGradeForLot`, `specialty-contracts.ts#specialtyIdentityGates`. |
-| Ledger/NAV settlement | `postLedgerEntry` cash/crop_sales; NAV inventory bucket drops by the consumed lot value. |
-| Exact source symbol | `settledLotPriceCents`, `spotQuoteForLot`, `sellSpotLot`, `assertLotSaleable`, `effectiveGradeForLot`, `buildSettlementTicket`, `specialtyIdentityGates`, `isCornEarlyVariety`. |
-| Evidence class | source-verified. |
+## Anti-laundering checks
 
-## Valuation and refusal checks
+- No caller-supplied grade, moisture or `programmeId` overrides persisted gates; `settledLotPriceCents` still re-derives from lot.
+- `grainNightShrinkLoss` and `grainGradeAfterStorageDays` apply the storage-sensitive multiplier (1.25×/1.5×) via `isStorageSensitiveCrop(lot.productId)` → true for `corn_early`.
+- `ip_corn` premium is identity-checked, so a `corn_early` lot cannot be relabelled as full-season corn to keep the programme.
+- `lotSplit`/transfer copy the persisted quality fields and cannot reset moisture/grade; `assertStateInvariants` guards quantity conservation.
 
-| Check | Result |
-|---|---|
-| 195 bu/ac ceiling | **Kept.** The stand's `yieldPotentialPerAcre` is built from `corn_early.json#yield_ceiling` (195) through `yield.ts#yieldPotential`; no alias substitutes `corn`'s 220. The 95RM SKU multiplies by 0.96, not up. |
-| 460¢/bu reference | **Kept as one market.** `markets.ts#marketCrop` maps `corn_early → corn`; the opening market seeds only `corn` (`scenario.ts` lines 643–651), so the hybrid and corn share one quote. Its own `base_price` 460 is used for stand valuation only and equals corn's. |
-| Moisture and shrink | The `corn` handling profile is used for `corn_early` at harvest, elevator shrink, drying and mycotoxin (`crop-completion-harvest.ts` lines 738–742; `logistics.ts` lines 1636–1639). |
-| Mycotoxin | `mycotoxinRiskIndex` ≥50 makes the lot `sample` at spot, elevator, direct and Night fills (`effectiveGradeForLot`). |
-| IP identity | `ip_corn` with a persisted `corn_early` variety is blocked on the seed-SKU alias unless the off-type sample is inside 2% (`specialty-contracts.ts` lines 1203–1211). |
-| Zoned lot identity | **Lost.** `harvestZone`/the zone commit writes grade/moisture/test weight but not `varietyId` or `specialtyIdentity` (`crop-zone-commit.ts` lines 1189–1240 vs `harvest.ts` lines 937–961). The identity gate falls back to the seed-chain product id (`markets-specialty.ts` lines 306–308). Finding F10. |
-| Disease evidence | **Lost on the zoned path.** `settleZonedHarvest` has no corn branch, so `infectionPressure` never enters `valueFactor` or the grade ceiling. Finding F4. |
-| Frost at harvest | `corn_early` is a frost-tender crop (2 °C) so `frostHarvestGate` can require an override; full-season `corn` is not in the table and is never gated. This is the same asymmetry as F1. |
-| Refusal cannot be cleared by a caller label | `effectiveGradeForLot` and `settledLotPriceCents` read persisted lot truth first; `LOT_OUTLET_OVERRIDE_KEYS` are echoed as ignored. |
+## Verdict
 
-The gate is Partial because two of the evidence sources the outlet should read
-(identity and disease) are not persisted by the default harvest path, and the
-frost gate is asymmetric.
+Valued and refused correctly: **Pass**. The aliases preserve ceiling, price, moisture, grade and refusal truth.

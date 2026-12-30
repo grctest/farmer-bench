@@ -1,49 +1,42 @@
-# Stage 7 - Failure modes and recovery
+# Stage 07 — Failure modes and recovery
 
-- Persona: seed `1`, ruleset `realism_v1`, `standard` canonical opening, horizon 365 days / 1,460 ticks.
-- Runtime: **not re-probed**. Verdict: **Partial**.
+**Verdict: Partially functional (source-verified).** The main rejections are specific, non-destructive and mostly recoverable without minting cash. Reinstatement loses persisted records (**LC-01**), the suspended-claim next tool is misleading (**LC-02**), and the engine still admits a bare boolean outlet flag (**CER-12**).
 
-## Question
+## Failure-mode matrix
 
-For ineligibility, a missed deadline, a lapsed record, an ineligible crop/outlet, a caller-forged premium and duplicate enrolment/payment: is each rejection specific, non-destructive and recoverable without minting cash?
+| Scenario | Trigger | Code / response | State / ledger effect | Recovery / next tool | Symbol — evidence |
+|---|---|---|---|---|---|
+| Unknown program | `apply_certification` with an unknown id | `UNKNOWN_CERTIFICATION {certificationId}` | none | choose an id from `get_certifications` | `tools/registry/certification.ts` lines 103–116 — source-verified |
+| No eligible crop | no `local_csa` crop in `baseAcres`/`cropStand`/`fieldHistory` | `FIELD_PRACTICE_INELIGIBLE {certificationId, reason}` | none | plant/hold eligible crop acreage, then re-apply | `certifications.ts#certificationPracticeReady` — source-verified |
+| Acres invalid | acres ≤ 0 or > total field acres | `VALIDATION_ERROR {acres, totalAcres}` | none | resupply `acres` within the farm | `tools/registry/certification.ts` lines 143–156 — source-verified |
+| Insufficient fee cash | cash < 800 × acres | `INSUFFICIENT_FUNDS {enablingTool: borrow_operating_line, requiredCents}` | none | `borrow_operating_line` / `sell_*` / retry | same, lines 198–203 — source-verified |
+| Duplicate enrolment | any non-expired `local_csa` application | `ALREADY_ENROLLED {certificationId, applicationId}` | none | use the existing application; if suspended use `reinstate_certification` | same, lines 117–141 — source-verified |
+| Unreachable transition | only multi-year programs (not `local_csa`) | `CONFIRM_REQUIRED` unless `confirm:true` | none when unconfirmed | pass `confirm:true` (explicit) | same, lines 164–178 — source-verified |
+| Ineligible crop sale | `winter_wheat` (not in `local_csa.crop_ids`) at `food_hub` | sale succeeds at the 8% channel premium; 12% not applied | normal sale ledger; no premium | add a covered crop to the claim | `certifications.ts#certificationCoversCrop` — source-verified |
+| Ineligible outlet | selling outside `food_hub` | sale proceeds; `local_csa` filtered (0% premium) | normal sale ledger | sell to a declaring outlet | `certifications.ts#resolveCertificationSale` outlet filter — source-verified |
+| Outlet requires cert, not certified | `sell_direct` on `food_hub` without an active `local_csa` | `CERTIFICATION_REQUIRED {channel, required}` | none | `apply_certification` then record | `tools/registry/market-channels.ts` lines 591–612 — source-verified |
+| Missing annual record | sale with `certificationRecordsComplete` false | sale succeeds at 0% premium; `premiumWithheldReason`, `recordsIncompleteApplicationIds`, `enablingTool: log_certification_record`; `CERTIFICATION_PREMIUM_WITHHELD` notice | normal sale ledger; audit may suspend + fine | `log_certification_record` with corroborated evidence; re-sell | `certifications.ts#resolveCertificationSale` lines 1245–1310 — source-verified |
+| Evidence-free record | `log_certification_record` without field/herd/kind/day/year | `VALIDATION_ERROR` with the needed evidence | none | resupply field/herd + kind + date matching a completed work order | `tools/registry/certification.ts` lines 281–325 — source-verified |
+| Uncorroborated / future record | no completed work order / procedure on that date, or a future date | `VALIDATION_ERROR` ("completed work on or before the declared day") | none | perform/complete the field or herd work at the stated date first | `certifications.ts#certificationEvidenceCorroborated` — source-verified |
+| Caller-forged premium | caller sends price/premium keys | sale ignores/echoes them in `ignoredArgs`; premium comes from `resolveCertificationSale` | normal ledger | none possible | `market-channels.ts` lines 1335–1355; `IGNORED_SALE_PRICE_ARGS` — source-verified |
+| Audit caught fraud | seeded draw on incomplete records | `suspendCertification` (365 d) + `certification_fraud` violation + 50,000c fine; `suspendedApplicationIds` | application suspended; violation; ledger `fines`/`cash`/`accounts_payable` | `reinstate_certification` (fee 800 × acres), then file records | `certifications.ts#auditCertificationsNight`; `#settleCertificationFraudFines` — source-verified |
+| Suspension expiry | 365 days pass | derived status returns to `certified` | application status label remains `suspended` but status derives from clock | none required | `certifications.ts#certificationStatus` — source-verified |
+| Reinstatement | `reinstate_certification` on a suspended app | `OK` with `status`, `feeCents`; fee = 800 × acres | suspension cleared, status restored; **`records` dropped** | refile evidence; **LC-01** | `certifications.ts#reinstateCertification`; `tools/registry/compliance.ts:1157` — source-verified |
+| Duplicate audit | same application-year | persisted `fired|skipped` marker; no re-roll | — | — | `certifications.ts#certificationAuditDecision` — source-verified |
+| Duplicate payment | repeat sale chunks | cumulative `cert_premium_units` ledger caps the annual premium; inventory depletes | funds ledger | — | `certifications.ts#CERTIFICATION_PREMIUM_ELIGIBLE_UNITS_PER_ACRE` — source-verified |
+| Rollback on failed sale | settlement refusal / labour shortfall / thrown sale | returns `preAuditState`; no cap consumed, no audit persisted | none | fix the cause and retry | `market-channels.ts` lines 1346, 1372, 1500 — source-verified |
 
-## Evidence matrix
+## Recovery without minting cash
 
-| # | Failure | Specific? | Non-destructive? | Recoverable in-run? | Exact symbol | Verdict |
-|---|---|---|---|---|---|---|
-| 7.1 | Ineligibility (no covered crop acreage) | yes - `FIELD_PRACTICE_INELIGIBLE` + reason | yes - original state | yes - plant a covered crop or hold base acres | `certificationPracticeReady`; `apply_certification` handler | pass (no `enablingTool` field) |
-| 7.2 | Missed deadline | no annual-record deadline exists; the audit is the consequence | yes | paid reinstatement or next year | `namedDeadlines`; `auditCertificationsNight` | partial |
-| 7.3 | Lapsed record caught by audit | yes - suspension, 50,000c fine, violation, `CERTIFICATION_PREMIUM_WITHHELD` on the sale | status change, not corruption | yes - `reinstate_certification` (another full fee) | `auditCertificationsNight`, `settleCertificationFraudFines`, `resolveCertificationSale` | partial (LCSA-01) |
-| 7.4 | Ineligible crop at `food_hub` | yes - `VALIDATION_ERROR` "channel does not accept this crop" | yes | pick a compatible crop | `market-channels.ts` crop gate | pass |
-| 7.5 | Eligible crop at a non-requiring outlet | **no** - premium silently 0, no withheld reason (the outlet filter runs before `eligiblePremiumPct`) | yes | use `food_hub` | `certificationPremiumPct` outlet branch | partial |
-| 7.6 | Caller-forged premium | no caller premium key is read; price/grade keys echoed | yes | n/a | `IGNORED_SALE_PRICE_ARGS`; `certificationOutletMatches` boolean branch | latent (CER-12) |
-| 7.7 | Duplicate enrolment | yes - `ALREADY_ENROLLED` with application id | yes | use the existing application | `apply_certification` handler | pass |
-| 7.8 | Duplicate premium payment | no - the per-call proration resets the acreage cap | n/a | n/a | `certificationPremiumPct` | **fail** (CER-02) |
-| 7.9 | A cashless farm caught by the audit | yes - fine posts to `accounts_payable` | yes | pay the payable | `settleCertificationFraudFines` | pass |
-| 7.10 | Records filed while suspended | accepted but cannot restore completeness (`status !== certified`) | yes | `reinstate_certification` | `certificationRecordsComplete` | partial (LCSA-02) |
-| 7.11 | Paid reinstatement | yes - `OK` with status/fee | **no** - drops records | next audit is re-armed | `reinstateCertification` | **fail** (LCSA-01) |
-| 7.12 | Seeded audit miss | yes - `lastAuditPassed: false`, skip marker | yes | file records; next year draws again | `auditCertificationsNight` | pass |
-| 7.13 | Unreachable program enrolled with `confirm` | yes - disclosed "no premium will be paid" | fee charged intentionally | no (carryover only) | `certificationUnreachableThisRun`; `CONFIRM_REQUIRED` | pass by design |
+- Every rejection returns the input state unchanged; no premium or fee is posted on failure.
+- The only money the engine posts against a fraud finding is a debit (`fines`), never a credit to the farmer.
+- Recovery costs are explicit: `reinstate_certification` charges 800 × acres (the same as the initial fee), and the agent can instead wait 365 days for the suspension to lapse.
+- The `certificationAuditDecision` marker makes the audit outcome idempotent; a sale cannot re-roll a missed draw.
 
-## Full trace
+## Issues
 
-- **Public tool/action.** `apply_certification`, `log_certification_record`, `get_certifications`, `reinstate_certification`, `sell_direct`, `compile_audit_packet`.
-- **Schema and availability.** As in stages 2-5; no certification-domain state gate.
-- **Handler/engine mutation.**
-  - Enrolment refusals return `state` untouched before `postLedgerEntry`.
-  - Audit catch: `suspendCertification` + `recordViolation` + `settleCertificationFraudFines`.
-  - Reinstatement: `postLedgerEntry(marketing/cash)` + `reinstateCertification`.
-  - Sale: `resolveCertificationSale` then `sellSpotLot`; a later refusal returns `preAuditState`.
-- **Scheduler/Night caller.** `settlementSweepsNight` → `auditCertificationsNight`; the inspection lottery can price uninspected violations.
-- **Persisted state and invariants.** Suspension stamps, violations, `programsState` markers; checked by `assertCertifications` and `assertProgramsState`.
-- **Observation/alert.** `get_nmp_status` certification row, `get_certifications`, deadlines, `regulatorStanding` (`openViolations`).
-- **Ledger/NAV settlement.** Fine (`fines`/`cash`/`accounts_payable`), reinstatement fee (`marketing`/`cash`), suspension NAV mark (LCSA-04).
-
-## Findings
-
-- **CER-02 (High).** Duplicate premium across split sales.
-- **LCSA-01 (High).** Reinstatement destroys records.
-- **LCSA-02 (Medium).** Suspension not announced; wrong enabling tool.
-- **LCSA-03 (Medium).** The labour audit reports a missed draw as passed and suspends without the fraud record/fine.
-- **CER-12 (Low).** Boolean outlet contract.
-- **LCSA-10 (Low).** Deadline drift.
+- **LC-01 (High)** reinstatement drops persisted records.
+- **LC-02 (Medium)** suspended-claim next tool is wrong.
+- **LC-03 (Medium)** audit can fire before the annual record is due.
+- **CER-12 (Low)** bare boolean outlet flag accepts `local_csa` on any outlet.
+- **LC-04 (Low)** withheld-premium notice enabling tool is `apply_certification`.

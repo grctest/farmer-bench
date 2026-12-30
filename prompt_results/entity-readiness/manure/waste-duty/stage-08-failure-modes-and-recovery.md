@@ -1,41 +1,48 @@
 # Stage 8 — Failure modes and recovery
 
-**Verdict: Mostly functional** — every rejection is specific and state-preserving; two settlement paths fail the "post once / no forged economics" expectation (F-WD-01, F-WD-03), and one requested guard is unmodeled (F-WD-06).
+_Evidence as of 2026-12-29. Seed `waste-duty-audit-2026`, ruleset `standard`, standard opening, horizon 365 days. Source-only; no runtime probe._
 
-Evidence frame: seed `1`, `standard`, default opening scenario, 365-day horizon (recorded, not executed). All rows **source-verified**.
+## Verdict
+
+**Partially functional.** Overflow, missed collection, expired dead-stock deadline, setback breach, winter ban and a caller-forged nutrient value all have specific, non-destructive responses with a recovery path. Two gaps remain: an "insufficient spreader capacity" rejection does not exist because spreading capacity is unmodelled (WD-06), and the spill-liability path keeps charging an uncontained spill repeatedly (WD-01), so an agent that cannot pay has no bounded exposure. Dead-stock overdue notice is additionally gated on predation state (WD-07).
 
 ## Failure-mode matrix
 
-| Failure mode | Rejection / consequence | Source symbol / line | Non-destructive? | Recoverable? |
-|---|---|---|---|---|
-| Storage overflow | `MANURE_OVERFLOW` fine per mark, no full-block; mark clears when freeboard restored | `manure-storage.ts:590-623` | yes | yes |
-| Missed collection | `COLLECTION_MISSED` notice, `enablingTool: 'collect_waste'`, once per due ordinal | `waste-system.ts:504-540` | yes | yes (`collect_waste`) |
-| Expired dead-stock deadline | `dead_stock` duty charged if deaths exceed `dispose` tasks past 24–72 h | `waste-system.ts:688-707`; `livestock-husbandry.ts:1488-1492,1568-1573` | yes | yes (`manage_livestock` dispose) |
-| Setback breach | efficacy 0.5 + `manure_runoff` violation, application still allowed | `manure.ts:577-598`, `manure-storage.ts:1054-1071` | yes | yes (future care) |
-| Winter ban | efficacy 0.5 + `manure_window` violation; caller variance ignored | `manure.ts:466-515`, `manure-storage.ts:1072-1097` | yes | yes (state-issued variance) |
-| Insufficient spreader capacity | **not modeled** | `manure.ts:819` (`not_modeled`) | n/a | **F-WD-06** |
-| Caller-forged nutrient value | ignored/echoed; nutrients from engine profile + state | `manure.ts:325-338,459-483,557-576`; `manure-application.ts#calculateManureNutrients :456` | yes | yes |
-| Insufficient inventory / acres / funds | `INSUFFICIENT_INVENTORY`, `CAPACITY_EXCEEDED`, `INSUFFICIENT_FUNDS` | `manure.ts:255-277,711-718`; `manure-storage.ts:764-786,368-370` | yes | yes |
-| Rider over-purchase | `ALREADY_ACTIVE` with no second premium | `tools/registry/manure.ts:871-877` | yes | yes |
-| Duplicate collection | re-charges 4,000c | `operations.ts:258-263` | **no (F-WD-03)** | partially |
-| Duplicate spill liability | two full posts on the same night | `automation.ts:503-521` + `waste-system.ts:547-617` | **no (F-WD-01)** | partially |
+| Failure mode | Rejection / consequence | Specific? | Non-destructive? | Recovery path | Evidence (class) |
+|---|---|---|---|---|---|
+| Overflow | `MANURE_OVERFLOW` notice + `fines` debit per kind (12,000/18,000/8,000 c) once per facility mark | yes | yes (only cash moves) | `manage_manure action=haul` or `apply`; mark clears at ≤90% fill | `manure-storage.ts:585-613` — source-verified |
+| Missed collection | `COLLECTION_MISSED` notice with `enablingTool: collect_waste`, dated; sampled `container_return` duty (4,000 c) if inspection picks it | yes | yes | `collect_waste {collected:true}` resets `lastCollectionDay`; same-day repeat is a no-op | `waste-system.ts:515-545`; `operations.ts:231-305` — source-verified |
+| Expired dead-stock deadline | `DEAD_STOCK_OVERDUE` notice (predation herds only); `dead_stock` duty 22,000 c when sampled | partial (WD-07) | yes | `manage_predation action=dispose` / `husbandry_task dispose`; `deadStockCompliance` drives the deadline | `predation.ts:1030-1064`; `waste-system.ts:688-708`; `livestock-husbandry.ts:1534` — source-verified |
+| Setback breach | `setback_breach:*` warning, `efficacyFactor ×0.5`, `manure_runoff` violation; not blocked | yes | yes (applies at reduced efficacy) | next application on a compliant field; no undo of past record | `manure-application.ts:722-780`; `registry/manure.ts:568-590` — source-verified |
+| Winter ban | `winter_rule:*`/`winter_ban_window`, ×0.5 efficacy, `manure_window` violation | yes | yes | wait out window or `issue_dnr_variance` (once per crop year, state-backed) | `manure-application.ts:281-370,183`; `registry/manure.ts:842-960` — source-verified |
+| Unknown-distance field | `setback_unknown:state_distances_required`, ×0.5 efficacy, runoff violation | yes | yes | populate field distances (state), reapply | `registry/manure.ts:568-587` — source-verified |
+| Insufficient spreader capacity | **Not modelled** — no gate | n/a | n/a | n/a | **WD-06** — source-verified |
+| Caller-forged nutrient / mass value | `manure_kg` > herd pool → `INSUFFICIENT_INVENTORY` before write; `animalUnitCapacity`, `snowCoverCm`, `groundFrozen`, `emergencyDnrVariance` echoed in `ignoredArgs`; compost uses persisted `finishedKg` | yes | yes | supply real state/value; `apply_manure` never trusts a caller nutrient | `registry/manure.ts:245-260,432-500`; `manure-storage.ts:1052-1068` — source-verified |
+| Uncontained reportable spill | `SPILL_PENALTY` + `COMMUNITY_COMPLAINT` notices and capped accrual | yes | yes | `contain_spill {spillId}` (charges `spill_cleanup` 45,000 c default) | `waste-system.ts:536-600`; `operations.ts:402-458` — source-verified |
+| Unknown duty kind on `collect_waste` | `VALIDATION_ERROR` with `allowed: [...WASTE_DUTY_KINDS]` | yes | yes | pick a valid duty | `operations.ts:249-266` — source-verified |
+| Unknown / contained spill on `contain_spill` | `UNKNOWN_ID` / `ALREADY_CONTAINED` | yes | yes | correct id | `operations.ts:413-430` — source-verified |
+
+## Recovery and money-mint check
+
+- **No cash mint found**: `chargeWasteDuty` always debits `utilities`/`fines` and credits `cash` from the fixed duty table; the `haulManure` sale lot has `valueCents: 0` and `saleSettled: true`, and `sellBulkLot` refuses a second payout (`tools/registry/manure.ts:62-90`).
+- **No nutrient mint**: `apply_manure` replays the efficacy-scaled engine calculation, refuses `manure_kg` over the herd pool, and never accepts a caller nutrient/profile value; `applyFinishedCompost` only uses the persisted `finishedKg`.
+- **Unbounded exposure**: WD-01 means an uncontained spill's liability does not stop at the published `spillSize × 500` — `advanceWasteInspectionNight` re-posts the full liability each Night. This is a recoverable-state drain rather than a mint, but it is still an unmodelled repeated cost.
 
 ## Complete trace
 
-- **Public tool / schema:** `manage_manure` closed schema (action alternatives), `apply_manure` generated schema with typed optional booleans, `collect_waste`/`contain_spill`/`record_spill` generated schemas, `activate_pollution_rider` schema with `capCents`/`riderCapCents`.
-- **Registration / availability:** all registered once in `TOOL_REGISTRY` (`tools/registry.ts:74-166`); no placeholder/shadow entries for these names.
-- **Handler → engine mutation:** rejected calls return the original `state` object; successful calls mutate through `chargeWasteDuty`, `pay`, `postLedgerEntry`, `applyNutrients`, `activatePollutionRider` and `withStorage`.
-- **Scheduler / Night caller:** recovery notices and fines are posted only at Night via `advanceWasteNightTick` / `advanceWasteInspectionNight`; the duplicated post is F-WD-01.
-- **Persisted state / invariants:** `assertWasteState` (`invariants-waste.ts:7-55`), `assertManureApplicationRecords`/`assertManureStorageMassConservation` (`manure-invariants.ts:27-125,322-375`), `assertManureStorageState` (`invariants-extra.ts:1376-1424`), `pollutionRider` check (`:2767-2776`).
-- **Observation / alert:** each rejection code is registered in `tools/tool-codes.ts#TOOL_RESULT_CODES` / `DOMAIN_REJECTION_CODES`; notices name the enabling tool (`noticeEnablingTool`, `observe-alerts.ts:4516-4519`).
-- **Ledger / NAV settlement:** no cash is minted by a rejected or forged call; the only penny leaks are the two documented double-charge defects.
+- **Public tool / action and exact schema:** as stage 1 (waste reads + `collect_waste`/`record_spill`/`contain_spill`) and stage 5 (`apply_manure`, `manage_manure`, `issue_dnr_variance`).
+- **Registration and availability predicate:** `operationsToolEntries` (orders 40/41/57/58/59), `manureToolEntries` (order 19), `manureStorageToolEntries` (order 19.1); no availability gates.
+- **Handler:** inline operations handlers; `applyManure`; `manureStorageToolEntries`; predicate handlers.
+- **Engine mutation:** ledger charges, notices, violations, `programsState.applications` stamps, field soil only on the applied path.
+- **Scheduler / Night caller:** `advanceWasteNightTick` (`lending-night.ts:237`), `advanceWasteInspectionNight` (`automation.ts:576`).
+- **Persisted state and invariants:** `extendedSystems.waste`, `programsState.applications/funds`, `notices`, `extendedSystems.compliance.violations`, `field.soil`; `assertWasteState`, `assertManureStorageMassConservation`, `assertManureApplicationRecords`.
+- **Observation / alert:** notices with `enablingTool`; `manureAlerts`; `get_waste_status`/`get_spill_status`; `apply_manure` returns `warnings`, `efficacyFactor`, `ignoredArgs`.
+- **Ledger / NAV settlement:** `chargeWasteDuty` (`utilities`/`cash`); `advanceWasteNightTick` + `payOrAccrue` (`fines`/`cash` or `accounts_payable`); `applySoilAmendment` per-acre cost.
+- **Exact source symbols:** `chargeWasteDuty`, `wasteDutyCostCents`, `manureStorageSafe`, `advanceWasteNightTick`, `contain_spill`, `collect_waste`, `record_spill`, `applyManure`, `deadStockDeadlineHours`.
+- **Evidence class:** source-verified.
 
-## Notes
+## Status
 
-- Only `dry_run` domains are machinery/labor/markets/finance/leases/field_work/livestock/apiary/storage/operations/scheduler (`tool-domains.md`), and `operations` is among them — so `collect_waste` can be previewed, but the preview uses the same non-idempotent handler and will show a charge that a commit would repeat.
-- Caller-supplied `animalUnitCapacity`, `snowCoverCm`, `groundFrozen`, `emergencyDnrVariance`, `waterClass`, `incorporatedWithin24hSameDate` and `permanentVegetatedBufferFt` are validated for type but ignored for settlement and echoed in `ignoredArgs` where not state-stamped (`manure.ts:325-338,453-460,478-482,540-555`).
-
-## Regression scenarios
-
-- Positive: after an overflow fine, emptying a facility below `capacity × 0.9` clears `manureOverflowMarks` and no further fine posts; after a missed collection, `collect_waste` clears the due flag and no new `COLLECTION_MISSED` notice appears for the same due ordinal.
-- Negative: a caller passing forged `nutrients: { nitrogenKgHa: 9999 }` or `animalUnitCapacity: 0` to `apply_manure` changes no soil value and no winter branch, with the key echoed in `ignoredArgs`; two `collect_waste` calls in one day must post only one charge after the F-WD-03 fix.
+- Evidence class: `source-verified` only
+- Runtime probe: not performed
+- Outcome: partially verified

@@ -1,43 +1,50 @@
-# Gate 3 — Progressive and bounded (potato)
+# Gate 3 — Progressive and bounded
 
-Verdict: **Partial** [source-verified; no runtime probe].
+**Verdict: Partially functional (source-verified).** Blight, frost, storage and
+cellar decay are progressive and clamped with integer hundredweight ceilings.
+Unharvested carry-over and shared-cellar mixing do not progress (F1, F6).
 
 ## Trace tuple
 
-| Field | Record |
+| Element | Value |
 |---|---|
-| Public tool/action and schema | `store_root_crop`, `configure_root_store`, `manage_storage action=protect_clamp`, `harvest_field`, `spray_field` |
-| Registration / availability predicate | phase-gated; storage actions M/A/E |
-| Handler | `storageToolEntries`, `fieldWorkToolEntries` |
-| Engine mutation | nightly root decay, cellar rot accrual, frost exposure, cure/storability stamp, blight quality |
-| Scheduler/Night caller | agronomy Night (storage sweep + frost); market-system Night (skips root lots) |
-| Persisted state | `storageQuality.storageLossPct`, `cellarRotPct`, `clampCondition`, lot `grade`, lot quantity/value; `field.cropQuality.blightPressure`; stand `cumulativeQuality` |
-| Observation/alert | `rootHoldingAlerts`, `cropQualityOutlook`, `potatoFieldCureForecast`, `ROOT_FROST_EXPOSURE` notice |
-| Recovery action | `configure_root_store`, `protect_clamp`, sell, sort |
-| Buyer/disposal gate | grade discount and bruise cap at every outlet |
-| Ledger/NAV settlement | inventory quantity/value shrink; NAV reads lot value and stand value |
-| Exact source symbol | `crop-quality.ts#advanceStoredCropQuality` (1264), `#potatoCellarRotSharePct` (1237), `#rootCellarConditionMultiplier` (1190), `#rootFrostExposureLossPct` (474), `#potatoBlightPressure` (65); `storage-logistics.ts#rootStructureConditionFactor` (215) |
-| Evidence class | source-verified |
+| Public tool/action + schema | `store_root_crop` · `configure_root_store` · `manage_storage(protect_clamp)` · `harvest_field` · `plant_field` · `spray_field` |
+| Registration/availability predicate | `TOOL_REGISTRY`; `manage_storage` actions gated by `MANAGE_STORAGE_ACTIONS`; `store_root_crop` requires root `storageQuality` and cwt/t unit |
+| Handler | `storeRootCrop`, `configureRootStore`, `protectClampPaid`, `applyHarvestCompletion`, `createPlantingWorkOrder`, `applySprayWorkOrder` |
+| Engine mutation | `potatoBlightPressure` (clamped 0..1), `harvestQualityOverlay` (grade caps), `advanceStoredCropQuality`, `potatoCellarRotSharePct`, `applyRootFrostExposure`, `potatoBlightQuality` |
+| Scheduler/Night caller | `agronomy.ts` Night loop for stands and stored lots; `tick.ts#runTick` |
+| Persisted state | `field.cropQuality.blightPressure`, `stand.cumulativeQuality`, `lot.storageQuality.storageLossPct`, `lot.storageQuality.cellarRotPct`, `lot.bruisePct` |
+| Observation/alert | `cropSprayWindowAlert` (pressure-scaled), `clamp-overrun`, `rootHoldingAlerts`, `get_field_status.cureForecast` |
+| Recovery action | `spray_field`, `protect_clamp`, `configure_root_store`, `stone_pick`, `plant_field(replant)` |
+| Buyer/disposal gate | `settledLotPriceCents` (`rootStorageSettlementDock`, `GRADE_DISCOUNTS`), `potatoOutletGradeDecision` |
+| Ledger/NAV settlement | `postLedgerEntry` (storage, sale, disposal), `computeNav` |
+| Exact source symbol + evidence class | `engine/crop-quality.ts#potatoBlightPressure`, `#potatoCureOutcome`, `#advanceStoredCropQuality`, `#potatoCellarRotSharePct`, `#applyRootFrostExposure`, `engine/timing-curves.ts#CRUSTING_EMERGENCE` — **source-verified** |
 
-## Bounded curves
+## Evidence
 
-| Channel | Bound | Source |
-|---|---|---|
-| Storability | 0.45–0.95 | `potatoCureOutcome` |
-| Ideal 30-day loss | 1%–12% = `clamp((1 − storability) × 30, 0.01, 0.12)` | `advanceStoredCropQuality` |
-| Cellar multiplier | 1–3 from warm/cold/dry + bruise/rot shares | `rootCellarConditionMultiplier`, `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` |
-| Clamp-condition multiplier | protected 1, warm 1.8, wet 2.4, frozen 3 | `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` |
-| Cellar rot share | 0–60% | `potatoCellarRotSharePct` |
-| Applied monthly loss | clamped 0.01–0.60 (i.e. up to 60%/30 days, not the 12% ideal band) | `advanceStoredCropQuality` |
-| Structure condition | up to ×2 at condition 0 | `rootStructureConditionFactor` |
-| Ventilation off | ×1.5 | `advanceStoredCropQuality` |
-| Frost exposure | 0.5% per sub-zero degree, max 5%/night, regrades | `rootFrostExposureLossPct` |
-| Blight quality | `clamp(1 − 0.6 × pressure, 0.4, 1)` | `potatoBlightQuality` |
-| Cumulative loss | ≤ 0.95 | `advanceStoredCropQuality` |
+- **Blight** pressure is bounded 0..1; `potatoBlightQuality = clamp(1 - 0.6p,
+  0.4, 1)` and `potatoBlightTimingAdjustment` step grades at p ≥ 0.3 / ≥ 0.55 /
+  > 0.6. **source-verified.**
+- **Frost** — `applyRootFrostExposure` charges 0.5 %/°C below 0, cap 5 %, and
+  is skipped when `clampCondition === 'protected'`. Stand frost uses
+  `FROST_CROP_HARDINESS_C` (potato = 2) via `frostKillFraction`. **source-verified.**
+- **Storage decay** — `idealMonthlyLoss = clamp((1 - storability) * 30, 0.01,
+  0.12)`, then `monthlyLoss = clamp(idealMonthlyLoss * cellarMultiplier, 0.01,
+  0.6)`; `cellarMultiplier` multiplies `rootCellarConditionMultiplier`,
+  `potatoCellarRotSharePct` (3 + 6/warm °C + 1/% above 95 % RH, × time factor,
+  cap 60), clamp condition (1 / 1.8 / 2.4 / 3) and structure condition; overall
+  `storageLossPct` clamped to 0.95. **source-verified.**
+- `storageLossPctPer30Days = clamp((1 - storability) * 30, 1, 12)` matches the
+  prompt's "1–12 % per 30 days" band. Per-day increments are applied over the
+  elapsed days since `storedYearIndex/storedDay`, so decay compounds.
+  **source-verified.**
+- Harvest quantities are integer hundredweight via `harvestToInventory`
+  rounding. **source-verified.**
 
 ## Gaps
 
-- **Blight is a snapshot, not a progression.** `potatoBlightPressure` is recomputed from that night's weather and overwrites the prior value; a wet week followed by a dry night resets pressure toward 0 and no lesion/epidemic state accumulates. The only slow term is prior-season count (max +0.25). [source-verified `agronomy.ts`, `crop-quality.ts#potatoBlightPressure`]
-- **No in-ground frost or rot** on a mature stand: kill gates are skipped at `mature` and growth stops at the GDD target, so a stand left past Oct 15 never accrues a frost-damage stamp or tuber rot; late blight can still lower `cumulativeQuality` because the season index is a mean over all daily records. [source-verified `crop-kill-gates.ts#evaluateCropKillGates`, `phenology.ts#advanceCropStandTick`, `#seasonQualityIndex`]
-- **No shared-cellar progression**: root lots are skipped by the market-system mixing pass, so rot does not spread between co-stored lots (F11).
-- Cellar decay is bounded and regrades monotonically; no arbitrary reset was found (year rollover keeps the lot's stored day/year). [source-verified]
+- **F6:** `binMixingSpoilageShare` is a grain-only path (`drying.ts`); potato
+  root lots in a shared cellar do not spread rot between lots.
+- **F1:** an unharvested potato stand does not accumulate a next-year
+  history/plow consequence, so "field memory" progress is absent.
+- **F5:** no cure step to fail, so cure failure cannot worsen progressively.

@@ -1,0 +1,37 @@
+{
+  "seed": "1",
+  "baseNitrogenKgHa": 95,
+  "doubleRateWholeHalf": {
+    "before": {
+      "Z-01": 95,
+      "Z-02": 95
+    },
+    "after": {
+      "Z-01": 319.17,
+      "Z-02": 95
+    },
+    "log": [
+      {
+        "zoneId": "Z-01",
+        "fieldId": "F-001",
+        "workOrderId": "WO-PROBE-A",
+        "productId": "fertilizer-n",
+        "kind": "fertilizer",
+        "ratePerAcre": 200,
+        "rateUnit": "lb/ac",
+        "workedFraction": 1,
+        "yearIndex": 0,
+        "day": 120
+      }
+    ]
+  },
+  "doubleRateHalfZone": {
+    "effectiveCappedRate": 100,
+    "after": {
+      "Z-01": 207.09,
+      "Z-02": 95
+    },
+    "logRate": 100,
+    "logWorkedFraction": 0.5
+  }
+}

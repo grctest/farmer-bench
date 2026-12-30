@@ -1,32 +1,59 @@
-# Stage 4 — Planting settlement (source-verified)
+# 04 — Planting settlement
 
-**Verdict: Partial.** Work-order creation, binding/queueing, once-only seed charge, stand creation and work-order completion are implemented on both paths; the zoned path carries none of the establishment terms, and the signed-programme seed SKU gate trusts a caller string on that path.
+Stage goal: activate with `machine_id`/`machineId` and `operator`/`operatorId`/`operator_id`
+(or verify auto-bind/queue), charge seed only on a bound order, and trace settlement into
+the stand, inventory and work-order status.
 
-## Complete trace
+## Stage verdict
 
-| Gate | Current source | Evidence class |
-|---|---|---|
-| Public tool / action / schema | `plant_field` (`field-work.ts#287-366`, order 11, phase `'*'`, action `plant`) description: pass `machine_id` and `operator` to bind exactly those resources, omit both to auto-bind or queue, supplying only one is refused; `activate_work_order`, `pause_work_order`, `resume_work_order`, `cancel_work_order` (`scheduler.ts#schedulerToolEntries`) | source-verified |
-| Registration / availability | `plant_field` no prereq/dry-run gate; scheduler lifecycle verbs in field_work/scheduler domains; `TOOL_BY_NAME` uniqueness; `providerVisibleTools` admission | source-verified |
-| Handler | `createPlantingWorkOrder` → `createOperationWorkOrder` proposal → `maybeActivateCropWorkOrder(..., {requireRunnable:true})` (1661–1663); alias handlers `machineId`/`machine_id`, `operator`/`operatorId`/`operator_id` (`registry-work-orders.ts#activateCropWorkOrderCore` 2669–2728) | source-verified |
-| Engine mutation | `activateOperationWorkOrder` re-derives `capacityResources`, checks machine/implement capability and certification; `bindRunnableCropWorkOrder` auto-binds free capable machine + operator or queues; `queueWorkOrder(order,'phase_capacity')` on pure capacity failure (2771–2783) | source-verified |
-| Scheduler / Night caller | `runScheduler`: seed settlement at first bind (1440–1499), zone completion (1138–1177), whole-field `applyCropWorkOrderCompletion` (2689–2696) when not `deGated && deZoned`; `postWorkOrderCosts` charges fuel/wear | source-verified |
-| Persisted state / invariants | `effectData.seedSettled` once-key (`markPlantingSeedSettled` 226–241); `extendedSystems.inputMarketSeedConsumption.workOrderIds` once-key (`input-market.ts#1489-1535`); work-order status `queued`/`active`/`reserved`/`complete`; `assertStateInvariants#assertWorkOrders` | source-verified |
-| Observation / alert | result data carries `workOrderId`, `workOrderStatus`, optional `enablingTool: activate_work_order` (`withActivationView`); `buildObservation` surfaces proposed orders as `work_order` alerts naming `activate_work_order`, paused-operator alerts name `repair_machine` + `activate_work_order` | source-verified |
-| Ledger / NAV | seed debit + cash/inventory credit posted once at booking for a bound order (`postPlantingSeedExpense` 587–625) or at first scheduler bind (1479–1495); `applyPlantCompletion` creates stand and valuation terms; `computeNav` values persisted stands | source-verified |
+**Functional on the live zoned path, with defects** (source-verified). Ticket → binding →
+seed consumption → per-zone commit → zone stand is a real, idempotent loop with ledger
+posts. Defects: the documented `operator` alias is rejected by the closed schema; a zoned
+ticket over an all-occupied field charges seed and commits nothing; the zoned signed-programme
+gate trusts a caller `seedSkuId`; and a late replant can throw out of the scheduler.
 
 ## Evidence matrix
 
-| Claim | Source | Class | Result |
-|---|---|---|---|
-| Supplying both machine and operator binds exactly those resources | `registry-work-orders.ts#activateCropWorkOrderCore` 2670–2728 | source-verified | Pass |
-| Omitting both auto-binds or queues; only one is refused with state rollback | `activateCropWorkOrderCore` 2677–2717 (`bindRunnableCropWorkOrder`; `VALIDATION_ERROR` removes the proposal) | source-verified | Pass |
-| Seed charged only for a bound order | `isBoundWorkOrder` 107–111; `createPlantingWorkOrder` 1668–1682; `runScheduler` 1442–1445 (`seedSettled !== true`) | source-verified | Pass |
-| No double charge across hooks | `seedSettled` + `inputMarketSeedConsumption.workOrderIds` + `hasLedgerOnceKey` | source-verified | Pass |
-| `applyCropWorkOrderCompletion` → `createCropStand`, inventory debit, factors, status | `crop-completion.ts#1738-1827`, `#applyPlantCompletion` 950–1234 | source-verified | Pass (whole-field) |
-| Zoned completion uses `applyZoneDECommit` → `plantZone` | `scheduler/index.ts#1167-1173, 2651-2686`; `crop-zone-commit.ts#922-973` | source-verified | Pass mechanically; **F-SP-04** on terms |
-| Signed-programme seed SKU is engine-derived | whole-field 1312–1333; zoned 2088–2108 trusts `input['seedSkuId']`; activation re-check only with `seedLotId` (650–689) | source-verified | **Fail — F-SP-01** |
-| Activation failure rolls back safely | capability refusals keep/remove proposal correctly (2732–2767); capacity failure queues rather than charges (2769–2783) | source-verified | Pass |
-| Rejection codes specific and non-destructive | `INSUFFICIENT_FUNDS`, `INSUFFICIENT_INVENTORY` (enabling `order_input`), `FIELD_NOT_TRAFFICABLE`, `NO_CAPABLE_EQUIPMENT` (enabling `configure_machine`) | source-verified | Pass |
+| Gate | Public surface (schema) | Registration / availability | Handler | Engine mutation | Scheduler/Night | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Ticket creation | `plant_field` (required `field_id|fieldId`, `crop|cropId|crop_id`, `seed_units|seedUnits`) | `field-work.ts:255`, phase `*` | `createPlantingWorkOrder` → `createZonedPlantingWorkOrder` | `createOperationWorkOrder` appends order | — | order `status: proposed` | `workOrderId` | — | `registry-work-order-planting.ts:668`, `:1861`; `registry-work-orders.ts:833` | source-verified |
+| Activation / binding | `plant_field`, `activate_work_order` (`machine_id`/`machineId`, `operatorId`/`operator_id`) | `maybeActivateCropWorkOrder` | `activateCropWorkOrderCore` → `activateOperationWorkOrder` | binds machine+operator; `reserved`/`active` or queued | scheduler picks active orders | `workOrder.machineId/operatorId/status` | `workOrderStatus`, `queuedReason`, `enablingTool` | — | `registry-work-orders.ts:2987`, `:2829`; `registry-work-order-activation.ts:143` | source-verified |
+| Auto-bind | `plant_field` (omit both ids) | `requireRunnable: true` | `bindRunnableCropWorkOrder` | selects free serviceable machine + operator | — | `workOrderStatus` on response | — | — | `registry-work-order-zones.ts:274` | source-verified |
+| Banded resource refusals | — | same | `activateOperationWorkOrder` | `IMPLEMENT_INCOMPATIBLE`/`NO_CAPABLE_EQUIPMENT`/`CROP_SCOPE_MISMATCH` refuse; capacity queues | — | refused order kept (except CROP_SCOPE removed) | `enablingTool: configure_machine` | none (no seed charged) | `registry-work-orders.ts:2918-2955` | source-verified |
+| Seed charge once | internal | bound orders only (`isBoundWorkOrder`) | `consumeSeedInventoryForPlantOrder`, `applyEffects` | inventory debit; `seed` debit / `inventory` credit | before binding check | `inputMarketSeedConsumption.workOrderIds` | — | one post per workOrderId | `input-market.ts:1490`; `registry-work-order-planting.ts:2255` | source-verified |
+| Settlement into stand | scheduler | `ZONE_COMPLETE` per zone | `applyZoneDECommit` `case 'plant'` → `plantZone` / `replantZone` | writes zone `cropStand`; `applySpilloverProducer` | `scheduler/index.ts:1182` (advance loop), `:2678` (fan-out) | `zone.cropStand`, `zone.standStatus` | `ZONE_COMPLETE` event | stand valued by `zoneCropValues` | `crop-zone-commit.ts:1089`, `:1115`; `crop-zones.ts:503` | source-verified |
+| Whole-field settlement | — | whole-field tickets only | `applyCropWorkOrderCompletion` → `applyPlantCompletion` | whole-field `cropStand` + establishment | `scheduler/index.ts:2706` for non-zoned D/E | `field.cropStand` | — | valued by `growingCropValueCents` | `crop-completion.ts:785`, `:1743` | source-verified |
+| Settlement failure handling | — | — | `failCropSettlement` (try/catch) for whole-field and fan-out paths; **advance-loop zone commit is not wrapped** | — | — | — | — | — | `scheduler/index.ts:1182` vs `:2690-2705` | source-verified |
+| Status lifecycle | `get_work_orders`/reads | scheduler | `maybeActivateCropWorkOrder`, scheduler progress | proposed → active/reserved → complete | `runScheduler` (order progress/commit) | `workOrder.status/progressPct` | `get_scheduler_status` | — | `scheduler/index.ts:662` | source-verified |
+| Signed-programme seed identity | `plant_field` `seedSkuId` | — | zoned gate reads caller `input.seedSkuId`; whole-field derives from lot/product | persisted into `effectData.seedSkuId` | — | caller string trusted | — | — | `registry-work-order-planting.ts:2151-2160`, `:2207`; `specialty-contracts.ts:630` | source-verified |
+| Occupied-field guard | `plant_field` | — | whole-field `FIELD_OCCUPIED`; zoned path has **no** occupancy gate and falls back `bookedIds = scope.zoneIds` when no zone is plantable | ticket still created | commit idempotently no-ops on active zones | seed charged, nothing planted | `zoneResults` shows skips | seed debit only | `registry-work-order-planting.ts:886`, `:2032-2036` | source-verified |
 
-**Findings:** F-SP-04 (Critical), F-SP-01 (High). Fixes and regression scenarios in [findings-and-fixes.md](findings-and-fixes.md). Runtime was not re-probed.
+## Alias / schema parity (source-verified)
+
+- `maybeActivateCropWorkOrder` reads `machineId`/`machine_id` and `operatorId`/`operator`/
+  `operator_id` (`registry-work-orders.ts:2844-2849`).
+- The provider-visible closed schema for `plant_field` (`schemaWithExtraArgs`, `additionalProperties: false`)
+  declares `machineId`, `machine_id`, `operatorId`, `operator_id` but **not** bare `operator`
+  (`src/farmbench/tools/input-schema-fallbacks.json`). `normalizeToolArgKeys` has no
+  `operator → operatorId` alias. The `plant_field` description nevertheless says "Pass
+  `machine_id` and `operator`". A model following the description hits an Ajv
+  additional-properties rejection. (F-SP-10)
+
+## Gate summary
+
+| Gate | Result |
+|---|---|
+| Exposed | mostly — `operator` alias missing from schema |
+| Reachable | yes — auto-bind works; explicit ids work (with `operatorId`) |
+| Executed | yes — binding, idempotent seed charge, per-zone commit |
+| Effective | partial — zoned stand receives no establishment terms (F-SP-04); caller `seedSkuId` trusted (F-SP-01) |
+| Observable & recoverable | partial — `zoneResults`/notice publish skips, but all-occupied fallback burns seed (F-SP-08); late replant crash (F-SP-07) |
+| Settled & durable | yes for inventory/cash/idempotency; stand persists on the zone |
+| Repeatable & economical | partial — seed can be charged for a no-op booking |
+
+## Findings touched
+
+- F-SP-01 (High: caller `seedSkuId` trusted at programme gate)
+- F-SP-07 (Critical: unguarded replant throw → tick crash)
+- F-SP-08 (High: all-occupied zoned field charges seed, commits nothing)
+- F-SP-10 (Low: `operator` alias absent from closed schema)

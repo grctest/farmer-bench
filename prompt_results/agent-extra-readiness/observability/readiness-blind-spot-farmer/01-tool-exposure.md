@@ -1,68 +1,33 @@
-# Stage 1 - Tool exposure
+# 01 — Tool exposure
 
-**Question:** is the observe tool registered, routed by the dispatcher and
-callable from a fixed-seed run, and is the readiness-named care tool on the
-same surface?
+**Verdict: works.** The observe tool and the readiness-named chore tool are registered, provider-visible, schema-exported, phase-admitted and callable from a fixed-seed run.
 
-**Verdict: WORKS for registration and routing; the care tool's visibility to
-text-only agents is broken (H4).**
+## Contract
 
-## Design-doc expectations
+- `lat.md/tools.md#Tool registry` — `TOOL_REGISTRY` is the immutable superset, `availableToolsForState` narrows by phase/state, `providerVisibleTools` hides placeholder tools.
+- `lat.md/tools.md#Observations` — the agent's farm truth arrives through `get_observation` as an `Observation`.
+- `lat.md/community-welfare.md#Animal care` — care is recorded through `CARE_TASKS` / `husbandry_task`.
 
-- `lat.md/tools.md` (Agent tools): "Agents act only through a phase-gated tool
-  registry executed by transactional dispatcher sessions." `TOOL_REGISTRY` is
-  the immutable superset, `availableToolsForState` narrows by phase and farm
-  state, and `invokeTool` decides admission.
-- `lat.md/tools.md` (Observations): the `readiness` view is part of the compact
-  observation, alongside `pendingInputs`.
-- `lat.md/tool-catalog.md` (Observation and memory): `observeToolEntries` starts
-  with `get_observation` at order 0, phase `'*'`.
+## Source trace
 
-## Evidence
+| Stage | Symbol | File |
+|---|---|---|
+| Observation tool | `get_observation` | `src/farmbench/tools/registry/observe.ts:328` (`phase: '*'`) |
+| Chore tool | `husbandry_task` | `src/farmbench/tools/registry/animal-care.ts:370` (`phase: 'M/A/E'`, `available: state.livestock.length > 0`) |
+| Dispatcher route | `invokeTool` → registry lookup → handler → invariant + idempotency commit | `src/farmbench/runner/dispatcher.ts` |
+| Admission filter | `availableToolsForState` | `src/farmbench/tools/registry.ts:1092` |
+| Provider visibility | `providerVisibleTools` | `src/farmbench/tools/registry.ts:1006` |
+| Schema export | `exportToolSchemas` | `src/farmbench/tools/registry.ts:1208` |
 
-| Link | Location |
-|---|---|
-| `get_observation` entry (order 0, phase `*`, no prerequisite) | `src/farmbench/tools/registry/observe.ts#observeToolEntries`, observe.ts:313-380 |
-| Registry assembly | `src/farmbench/tools/registry.ts` `orderedTools` spread at registry.ts:134; `TOOL_REGISTRY` at 844-906; duplicate-name guard at 909-917 |
-| Phase/state admission | `registry.ts#availableToolsForState`, registry.ts:1054-1088 |
-| Name lookup | `registry.ts#findTool`, registry.ts:1002 |
-| Dispatcher boundary | `src/farmbench/runner/dispatcher.ts#invokeTool`, dispatcher.ts:944; `invokeToolCore`, dispatcher.ts:1084 |
-| Care tool entry | `src/farmbench/tools/registry/animal-care.ts#husbandry_task`, animal-care.ts:360-381 (phase `M/A/E`, `available` when livestock exists, prerequisite `livestock`) |
-| Care tool spread | registry.ts:200 (`...animalCareToolEntries`) |
-| Herd status read | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`, foundation.ts:134-169 and 1316-1340 |
-| Committed order artifact | `docs/reference/tools.json`: `toolCount: 517`; `get_observation` index 0, `husbandry_task` index 351, `manage_livestock` index 317, `get_herd_status` index 452 |
+## Runtime probe (`probes/probe-01-tool-exposure.seed1.out`)
 
-**Live-caller chain (static, fixed-seed run):** CLI `run --seed` ->
-`createRun` -> `createSession` -> `invokeTool('get_observation')` ->
-`availableToolsForState` admits it (phase `*`, no prerequisite) ->
-handler returns `buildObservation(state, ...)` (`observe.ts#buildObservation`)
--> result data bounded by `dispatcher-transcript.ts#boundToolResultData`.
-The same chain admits `husbandry_task` once `state.livestock.length > 0`
-(the opening farm ships herd `H-001`, `src/farmbench/engine/scenario.ts:223-237`).
+`seed = "1"`, `createRun` → `createSession` → `invokeTool`:
 
-## What works
+- `get_observation`: `registered: true`, `phase: "*"`, `providerVisible: true`, `admittedMorning: true`, `schemaExported: true`, call returns `ok: true, code: "OK"`.
+- `husbandry_task`: `registered: true`, `phase: "M/A/E"`, `providerVisible: true`, `admittedMorning: true`, `schemaExported: true`, and a `task: "inspect"` call on `H-001` returns `ok: true, code: "OK"`.
+- The observation payload contains `readiness` with keys `["crew", "herdCare"]` and one herd row (`H-001`) on day 1.
 
-- `get_observation` is registered exactly once, available in every phase, and
-  routed by the dispatcher. It is rank 0 in the committed tool order.
-- `husbandry_task` is registered in the livestock domain and admitted on any
-  run with livestock; the opening farm has one.
-- `get_herd_status` is a provider-visible foundation read in every phase.
+## Findings
 
-## What is broken or missing
-
-- `docs/reference/tools.json` orders 517 tools. The text prompt emits at most
-  `MAX_PROMPT_TOOL_NAMES` = 200 (`src/farmbench/providers/prompt.ts:217`), and
-  `husbandry_task` sits at index 351. `manage_livestock` (317) is promoted by
-  the due-herd branch (`prompt.ts:350-352`) but `husbandry_task` is not, and it
-  is absent from `EXPANSION_TOOL_NAMES` (`prompt.ts:236-268`) and from the
-  argument cheat-sheet (`CORE_TOOL_ARGUMENTS`, `prompt.ts:161-204`).
-- `lat.md/providers.md` line 81 claims due herd care front-loads its enabling
-  tools; the code front-loads a different tool.
-
-## Fix
-
-In `src/farmbench/providers/prompt.ts#visibleToolNames`, push
-`herd.enablingTool` (and, after H1/H2, each per-reason enabling tool) instead
-of the literal `manage_livestock`; add `husbandry_task` to
-`EXPANSION_TOOL_NAMES` and `CORE_TOOL_ARGUMENTS`. See
-[findings-and-fixes.md](findings-and-fixes.md) H4.
+- None blocking for this stage. The exposure path is intact end-to-end.
+- Supporting weakness (see `06-action.md`): `husbandry_task`'s `task` property is exported as a bare `{"type":"string"}` with no enum, and its `description` omits `pen_cleaning`, `milking`, `tank_check`, `breeding` and `pond`, so the accepted vocabulary is not discoverable from the tool surface.

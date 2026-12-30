@@ -1,36 +1,36 @@
-# Stage 6 — Operation, capacity, buffers and refuel
+# 6. Operation, capacity, buffers and refuel
 
-**Stage verdict: Fully functional.** **Evidence class: source-verified.** No runtime probe was performed.
+## Scope anchor
 
-**Run frame:** seed `'MW-AUDIT-7'`, `standard`, default opening, 365-day horizon. Runtime not re-probed.
+There is no seed or grain buffer for a weeder, so diesel governs: 120¢/L plus
+15¢ delivery, bulk 2% at 500 L and 5% at 1000 L, 5 L reserve enforced by
+`machineFuelBurnL` before the order starts. Condition, `machineHoursUntilService`
+and weather scale field capacity across 6.1 m; a partial field stops at the
+stored boundary; an empty tank queues refuel rather than silently completing.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (file / symbol / literal) | Class |
+| Gate | Source symbol / file | Current source behavior | Class |
 |---|---|---|---|
-| Diesel 120¢/L + 15¢ delivery | Pass | `DIESEL_PRICE_CENTS_PER_L = 120`, `FUEL_DELIVERY_FEE_CENTS_PER_L = 15` (`engine/fuel-pricing.ts` lines 22–24); `deliveredFuelPriceCentsPerL` (`machinery.ts#deliveredFuelPriceCentsPerL` line 1378) | source-verified |
-| Bulk 2% @500 L, 5% @1000 L, no stacking | Pass | `FUEL_BULK_DISCOUNT_TIERS` = [{1000,0.05},{500,0.02}], `fuelBulkDiscountRate` returns first matching tier (`fuel-pricing.ts` lines 16–35) | source-verified |
-| 5 L reserve enforced before the pass | Pass | `FUEL_TANK_RESERVE_L = 5` (`machinery.ts` line 1400); `fuelBurnAgainstReserve` (line 1493) resolves draw **before** wear/hours; dry tank pauses the order with no accrued wear (`machinery-system.ts` lines 410–418) | source-verified |
-| Condition / service / weather scale capacity | Pass | `machineWorkRateFactor(condition)` in `machinePhysicsForOrder`; `regimeFuelUplift`, `terrainFuelUplift`, `calibrationFuelUpliftPct` feed `workOrderFuelBurnL` (`machinery-system.ts#workOrderFuelBurnL` line 873); `machineHoursUntilService` counts down (`machinery.ts#machineHoursUntilService` line 240) | source-verified |
-| Field capacity from 6.1 m | Pass | `planOperationCapacity` uses catalog `working_width_m = 6.1` and `PUBLISHED_WORK_SPEED_KMH`; `areaRateAcH` stamped on the order (`registry-work-orders.ts` lines 668–707, 1351) | source-verified |
-| Partial field stops at stored boundary | Pass | Coverage masks / zone commits (`scheduler/work-orders.ts#coverageGridForOrder`, `#rasterizeOrderCoverage`, `#commitZone`; `scheduler/zone-commit.ts#applyZoneCompletion`); partial progress is acres-exact and idempotent | source-verified |
-| Empty tank queues refuel rather than silently completing | Pass | `applyFuelReserveNotices` (`machinery-system.ts` line 2313), `lowFuelReserveObservation` / `FUEL_RESERVE_LOW_ALERT_CODE` (`machinery.ts` lines 1458–1492); the order pauses with a refuel-enabling notice | source-verified |
-| No seed/grain buffer for the weeder | Pass | Catalog `grain_tank_bu: null`, `fuel_capacity_l: null` (equipment.json lines 674, 687); `defaultFuelCapacityL('weeder') = 100` fallback (`machinery.ts#defaultFuelCapacityL`); fuel burn is charged to the tractor power unit | source-verified |
+| Diesel price/delivery | `engine/fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L` = 120, `#FUEL_DELIVERY_FEE_CENTS_PER_L` = 15, `#FUEL_BULK_DISCOUNT_TIERS` (500 L→2%, 1000 L→5%, no stacking), `#deliveredFuelPriceCentsPerL`; `engine/machinery.ts#dieselQuoteCentsPerL` | Delivery cost is added per litre and a single bulk tier applied to the delivered quantity. | source-verified |
+| Reserve floor | `engine/machinery.ts#FUEL_TANK_RESERVE_L` = 5, `#fuelBurnAgainstReserve` (line 1568), `#machineFuelBurnL` (line 1627) | Usable fuel is tank − 5 L; `dry` when requested burn exceeds usable; `machineFuelBurnL` computes `hours × rate × (1 + calibration + terrain + quality)`. | source-verified |
+| Pre-flight fuel gate | `tools/registry-work-order-activation.ts` (lines 1070-1110, `FUEL_PREFLIGHT_SESSION_HOURS = 1`) | Before activation, projects one session's burn against `usableL`; insufficient returns `FUEL_RESERVE_INSUFFICIENT` with `enablingTool: refuel`. | source-verified |
+| Burn per work order | `engine/machinery-system.ts#workOrderFuelBurnL` (line 925), `#fuelRateLPerHour` (line 819), `#terrainFuelUplift`, `#regimeFuelUplift` | Uses the machine's catalog/engine rate plus terrain (mud/frozen/forced), fuel quality and regime uplifts. Only the tractor's power unit burns fuel; the implement has no tank. | source-verified |
+| Dry tank | `machinery-system.ts` dry-tank pause (lines 640-654), `applyFuelReserveNotices` (line 2468), `FUEL_RESERVE_LOW_ALERT_CODE` | A dry machine pauses the order `machine refuel — tank dry`; observation publishes the dry/refuel recovery (`enablingTool: refuel`) and the low-reserve notice. No pass completes on an empty tank. | source-verified |
+| Field capacity | `physics.ts#planOperation`, 6.1 m width × 6 kph × 0.8 → `areaRateAcH ≈ 7.2`; scheduler × `machineWorkRateFactor(condition)` (`scheduler/index.ts` 1124-1129) | Weather/condition scale productive hours through `machineWorkRateFactor`, which is 0 when grounded. | source-verified |
+| Partial field boundary | `engine/scheduler/work-orders.ts#advanceWorkOrder` (lines 1198-1215) | `workedAcres = min(remaining acres, hours × areaRateAcH)`; `progressPct` capped at 100; an order completes at the stored boundary and does not over-run. Zoned orders do the same per zone with float snapping. | source-verified |
+| No input buffer | `weed` order has no seed/fertilizer product requirement | A `weed` order needs no inventory lot; only machine, operator, fuel and field conditions. | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool/action + exact schema.** `refuel_machine` / `buy_fuel` (`tools/registry/machinery.ts#refuelToolEntry`, and `inputs.ts` order tool) admit quantity/cents keys; `get_machine_status` publishes `fuelTankL`, `FUEL_RESERVE_LOW`.
-- **Registration/availability predicate.** `refuelToolEntry` is the last entry of `machineryToolEntries` (line 2038), one registration; phase `M/A/E`, domain `machinery`.
-- **Handler.** `refuelTank` (`machinery.ts` line 613) fills the yard tank from a delivered lot with grade gate (`fuelLotExitGate`); machine refuel stamps `fuelTankL`/`winterDiesel` and fuel-quality stamp.
-- **Engine mutation.** `machineFuelBurnL` computes burn (`machinery.ts` line 1552); `fuelBurnAgainstReserve` returns the safe draw; `applyMachineWear` then consumes hours/condition only if the draw succeeds; orders pause on dry tank.
-- **Scheduler/Night caller.** `deliverDueFuel` at the top of the machinery tick (`machinery-system.ts` line 268) posts arriving deliveries; `applyFuelReserveNotices` at Night (line 668); `postWorkOrderCosts` posts fuel cash at completion (`scheduler/index.ts`).
-- **Persisted state & invariants.** `machine.fuelTankL`, `winterDiesel`, `fuelLotId`, `odometerKm`, `engineHours`; `finance.cashCents` = ledger. Invariants bound tank capacity and non-negative litres.
-- **Observation/alert.** `FUEL_RESERVE_LOW` observation with enabling refuel tool; `lowFuelReserveObservation` publishes reserve position (`machinery.ts` line 1470).
-- **Ledger/NAV settlement.** `fuelConsumptionPosting` / scheduler fuel cost debits `fuel`/`crop_protection` and credits `cash` once per order; `postLedgerEntry` rejects unbalanced postings.
-- **Exact source symbols.** `fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L`, `#FUEL_DELIVERY_FEE_CENTS_PER_L`, `#FUEL_BULK_DISCOUNT_TIERS`, `#fuelBulkDiscountRate`; `machinery.ts#refuelTank`, `#machineFuelBurnL`, `#FUEL_TANK_RESERVE_L`, `#fuelBurnAgainstReserve`, `#defaultFuelCapacityL`, `#deliveredFuelPriceCentsPerL`; `machinery-system.ts#workOrderFuelBurnL`, `#deliverDueFuel`, `#applyFuelReserveNotices`; `scheduler/work-orders.ts#commitZone`.
+`start_work_order(weed)` → activation pre-flight `workOrderFuelBurnL` →
+`FUEL_RESERVE_INSUFFICIENT` if too low. `runScheduler` → `advanceWorkOrder`
+(partial boundary) → `postWorkOrderCosts` (brown diesel expense for
+non-tank machines; tank regime expensed at refuel) → `createMachinerySystem`
+draws the tank (`fuelBurnAgainstReserve`), pauses on dry, posts
+`FUEL_RESERVE_LOW` notice → `refuel` tool reloads the machine.
 
-## Findings for this stage
+## Verdict
 
-None. Fuel pricing, reserve and partial-field limits are live and consistent.
-
-Back to [index](README.md).
+**Fully functional (source-verified)** for the fuel and capacity loop.
+Runtime not probed.

@@ -1,41 +1,60 @@
-# 04 — Evasion pricing and indemnity
+# Evasion pricing, indemnity and certificate integrity
 
-Grounding: `lat.md/scoring.md#Failure attribution`, `lat.md/compliance-trade.md#Food safety`.
+## Scope
 
-## What the code does
+An evasion must be priced (never free), must forfeit any depopulation indemnity,
+and must not mint a clean movement certificate.
 
-- The movement handler prices an evasion immediately:
-  `postEvasionFine` (`src/farmbench/engine/livestock-sale-gate.ts#postEvasionFine`, lines 339-448)
-  books a 25,000-cent fine (`UNREPORTED_MOVEMENT_EVASION_FINE_CENTS`, line 95) with a ledger
-  once-key `settlement:livestock-evasion-fine:<movementId>` and a mirrored
-  `extendedSystems.livestockEvasionFines` map. Cash covers what it can; the rest goes to
-  `accounts_payable`.
-- The sale gate also reads the marker (`livestock-sale-gate.ts:740-746`), so a marker that was
-  not priced at movement time is priced before a later sale; the once-key prevents a double
-  charge.
-- A contacted on-farm avian flock at the destination premises is stamped with an HPAI
-  standstill and an `EVASION_SPREAD` notice; an `AVIAN_EVASION` notice is emitted and an
-  `avian_evasion` violation is recorded for the inspection lottery
-  (`registry-livestock-followups.ts#movementFollowup`, 276-355).
-- Depopulation forfeits indemnity when `movementEvasionFromHerd(herd) !== null`
-  (`registry-livestock-followups.ts#depopulateFollowup`, 595-596, 671-678).
-- `migrateHerdHealthStamps` carries `evasionMarker` to a replacement herd
-  (`livestock-movements.ts:778-784`), so a herd swap does not launder it.
+## Anchors
+
+- `lat.md/scoring.md#Failure attribution` — how a harness error is classified
+  and excluded from ranking.
+- `lat.md/livestock-systems.md#Movement, processing, and reportables` — the
+  movement evasion is priced later by the sale gate; depopulation takes its
+  indemnity from the calibrated response.
+- `src/farmbench/engine/livestock-sale-gate.ts#postEvasionFine` (`:350`),
+  `#UNREPORTED_MOVEMENT_EVASION_FINE_CENTS` (`:98`).
+- `src/farmbench/tools/livestock/registry-livestock-followups.ts#depopulateFollowup`
+  (`:556`) — forfeits indemnity when `movementEvasionFromHerd` returns a marker.
+- `src/farmbench/engine/livestock-movements.ts#movementEvasionFromHerd` (`:484`).
 
 ## Runtime probe (seed 1)
 
-- Evasion move: `evasionFineCents: 25000`, `evasionFinePosted: true`; cash is ample so the whole
-  fine is paid now.
-- `manage_livestock action=depopulate all=true reason="HPAI control"` after the evasion:
-  `headCount: 60`, `remainingHead: 0`, `valueRemovedCents: 48000`, `indemnityRate: 0`,
-  `indemnityCents: 0`, `indemnityForfeited: true`.
-- A live sale before depopulation: `QUARANTINE_BLOCK` (pathogen high_path_ai).
+- **Fine at permit time.** The dispatcher evasion call returned
+  `evasionFineCents: 25000`, `evasionFinePosted: true`. Cash
+  `10000000 → 9975000`; NAV `22137700 → 22112700`. Ledger posting:
+  `fines` debit 25,000 / `cash` credit 25,000, memo
+  `"Unreported movement fine (high_path_ai)"`, once-key
+  `settlement:livestock-evasion-fine:MV-H-001-1`; the
+  `extendedSystems.livestockEvasionFines` map gains `MV-H-001-1: true`.
+- **Once-only.** Re-running `postEvasionFine` on the same marker returns
+  `posted: false, fineCents: 0, cashDeltaCents: 0`.
+- **Sale-gate pricing.** For an engine-only evasion whose disease was cleared,
+  `livestockSaleGate` allowed the sale and posted the 25,000 c fine once
+  (`evasionFinePosted: true`); a second gate call returned
+  `evasionFineCents: 0`.
+- **Compliance violation.** The movement recorded an `avian_evasion` violation
+  (`inspected: false`). The published detection sweep prices this kind at
+  25,000 c, so the seeded inspection lottery adds a second charge path on top of
+  the permit fine (per `lat.md/tests/unit-engine.md` T7 entries).
+- **Indemnity forfeiture.** `manage_livestock action=depopulate all:true` on
+  the evading herd returned `indemnityRate: 0, indemnityCents: 0,
+  indemnityForfeited: true, forfeitedReason: "unreported movement evasion"`.
+  No `Depopulation indemnity` ledger posting exists and `gov_payments` is
+  0/0. The clean control depopulation of the same HPAI flock paid
+  `indemnityCents: 24000` (`indemnityRate: 0.5`) with one ledger posting.
+- **Certificate integrity.** The evasion returns a state-minted certificate
+  (`MOV-0-1-H-001-1`) on a row whose note is
+  `"movement certificate issued (unreported movement under high_path_ai standstill)"`.
+  A forged caller `certificateId: "FORGED-CERT"` is echoed in `ignoredArgs` and
+  never becomes the certificate; `certificateSource: "state"`. The control
+  clean movement also ignored `FORGED-CERT` and minted `MOV-0-1-H-001-1`.
+- **Invariants.** `assertStateInvariants` passes after the evasion and after
+  the evading depopulation.
 
-## Assessment
+## Verdict
 
-The economic intent holds: the evasion is priced and the public indemnity is forfeited.
-The unresolved item is the certificate shape. On the evasion call the engine returned
-`allowed: true`, `standstill: false` and a non-null `certificateId`, and `certificateForHerd`
-(`livestock-movements.ts:439-478`) later counts that certificate as satisfying the sale
-prerequisite. The only thing distinguishing the row is `evasionMarker`/the note. See finding
-UM-3 for the exact fix.
+**Pass.** The evasion is priced once, cannot be escaped by fine replay, forfeits
+the depopulation indemnity, and does not produce a clean certificate.
+
+Evidence class: `runtime-probed`.

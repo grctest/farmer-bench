@@ -1,63 +1,73 @@
-# Stage 12 - Profit and repeatability
+# Stage 12 — Profit and repeatability
 
-Fixed evidence parameters: seed `farmbench-audit-equipment-dealer-01`, ruleset `realism_v1` (difficulty `standard`, observability `full`), opening `buildStartingState`, horizon 365 days / 1,460 ticks. Source-only; runtime **not re-probed**. Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+**Stage verdict:** Not verifiable at runtime (source-derived arithmetic only).
 
-## Scope
+No fixed-seed 365-day dispatcher probe was run, so profitability and repeatability
+are not established. The source-derived reconciliation below shows the cost
+shape and two economic hard edges; it does not claim an entity profit.
 
-Reconcile the total cost of a dealer purchase (price, options, kit, loan interest, auction/relist) against the machine's value in a fixed-seed season, and check that a second cycle works with a new quote and fresh lead time. Technical support and economic viability are reported separately; no scripted reference or single seed is used as proof.
+## Source-derived reconciliation (evidence class: source-verified arithmetic)
+
+Annual prime is `DEFAULT_PRIME_PCT = 8.0%`; the default rating is B with a 4.0%
+spread (`RATING_SPREAD_PCT.B`) → 1,200 bps. `CREDIT_PRODUCT_TERM_DAYS.dealer_financing`
+is 1,095 days, so the purchase loan is still outstanding at the end of a
+365-day season and its daily-capitalised interest is added to `termLoans`
+(`accrueTermLoanInterest`).
+
+Illustrative used `planter_8row` purchase with a calibration kit, B rating:
+
+| Line | Cents | Basis |
+|---|---:|---|
+| Catalog used price | 945,000 | `equipment.json` `used_price_cents` |
+| Calibration kit | 35,000 | `MACHINE_FACTORY_OPTIONS#calibration_kit.priceCents` |
+| Cash or financed principal | 980,000 | `buy_machine` `costCents` |
+| Financing (1,095-day term) | 1,200 bps | 8.0% prime + 4.0% B spread |
+| Year-1 simple interest | 117,600 | 980,000 × 12% |
+| Year-1 daily-compounded interest | ≈124,924 | 365 nightly `accrueTermLoanInterest` rounds |
+| Machine resale basis at purchase (used) | 391,500 | 58% condition × (2000/5000 wear 0.4 + 2y age 0.1) × 0.75 haircut |
+| Day-one NAV change (unfinanced or financed) | **−588,500** | asset 391,500 less 980,000 cost / loan |
+| Day-one loss as share of cash paid | ≈60.1% | 588,500 / 980,000 |
+
+For a new `planter_8row` (1,800,000c, 0-day lead) the purchase is NAV-neutral
+at the moment of purchase (`resaleValueCents = costCents`); the same 12% rate
+costs 216,000c of year-one simple interest (`1,800,000 × 12%`), a real cost
+that the machine must earn back. A failed auction adds 7,500c; a successful sale
+realises the resale quote net of 3% commission plus 15,000c transport. Every
+issued machine and term loan remains in `state.machinery` / `state.finance`
+across ticks and the year boundary, and `scoreFarmRun` counts the asset and the
+loan debt.
 
 ## Evidence matrix
 
-| Seam | Public tool/action and exact schema | Registration and availability predicate | Handler and engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV settlement | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Purchase cost | `buy_machine` | `M/A/E` | catalog price + option prices | none | `purchaseCostCents` | result | cash/loan | `src/farmbench/tools/registry/machinery.ts#buy_machine` (890-892) | source-verified |
-| Loan interest | `buy_machine { financed:true }` | `M/A/E` | 800bps + spread (A 10.5%, B 12%, C 14%) over 1,095 days, daily compounding | `interestAccrualNight` | `TermLoanState.balanceCents` | loan terms | interest debit / term_loan credit | `src/farmbench/engine/finance.ts#accrueTermLoanInterest` (513-569) | source-verified |
-| Resale value | `sell_machine` / `get_auction_quote` | `M/A/E` / `*` | `machineSaleQuoteCents` = appraisal; auction hammer from `auctionRealisedGrossCents`; fees 3% + 15,000c transport | none | `resaleValueCents` | quote | proceeds | `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` (1905-1910), `#auctionSettlement` (2106-2125) | source-verified |
-| Second cycle | `buy_machine` after `sell_machine` | `M/A/E` | new machine id, new purchase sequence, new loan id; the dealer recommendation is re-drawn per day/read id | none | prior order marker keeps the old id from being reused | new result | new posting | `src/farmbench/core/ids.ts#nextMachineId` (251-268), `tests/unit/entity-readiness/contractors-equipment-dealer.test.ts` ED-01 (committed-artifact) | committed-artifact |
-| Fixed-seed season value | `scoreFarmRun` | n/a | not run | n/a | n/a | n/a | not measured | n/a | not verified - no runtime probe |
+| Gate | Public tool/action and exact schema | Registration and availability predicate | Handler | Engine mutation / persisted state | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Total cost build-up | `buy_machine` | Phase `M/A/E`; cash/financing/tier gates | `usedPrice + optionPrice`; optional `dealerFinancingTerms`; one balanced post | machine + loan + ledger | `purchasePriceCents`, `optionsPriceCents`, `financing` | asset + liability in NAV | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/engine/machinery.ts#MACHINE_FACTORY_OPTIONS` | source-verified |
+| Interest accrual | Night finance pass | Every Night tick | `accrueTermLoanInterest` daily | Term loan balance grows | Not alerted | Interest expense; debt grows | `src/farmbench/engine/finance.ts#accrueTermLoanInterest`; `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` | source-verified |
+| Used-machine valuation | `buy_machine used: true` | `used_price_cents` present | `realisticResaleValueCents` with 58%/2000h and 0.75 haircut | `resaleValueCents` persisted | `get_machinery_status` book/resale fields | Asset valued at ~39.95% of the used price | `src/farmbench/engine/machinery.ts#USED_MACHINE_CONDITION`, `#USED_MACHINE_ENGINE_HOURS`, `#realisticResaleValueCents`, `#appraisalResaleCents` | source-verified |
+| Repeat cycle | `sell_machine` then `buy_machine` again | Loan id sequence `equipment_purchase_seq`; duplicate-equipment gate reads live machines | Fresh purchase gets a new machine id and (if financed) a new loan id; sold machine no longer blocks the same equipment id | New machine + new loan; old loan may remain outstanding until repaid | `financing.loanId` distinct; `get_machinery_status` new machine | New posting; old loan balance persists | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/engine/equipment-acquisition.ts#buyMachine`; `src/farmbench/core/ids.ts#nextMachineId` | source-verified |
+| 365-day run / terminal scoring | `runTick` + `scoreFarmRun` | Standard system set | No seed or run was executed | n/a | n/a | `scoreFarmRun` counts machinery and term-loan debt | `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#collectRawSums` | source-verified (not probed) |
 
-## Reconciliation (source arithmetic, one unit of `row_crop_tractor_150`)
+## Repeatability
 
-| Item | New | Used |
-|---|---|---|
-| Listing price | 7,000,000c | 3,675,000c (52.5% of new) |
-| Calibration kit (optional) | 35,000c | 35,000c |
-| Booked NAV at acquisition (before wear) | 7,000,000c | 1,522,500c |
-| Same-day sale quote | 5,250,000c | 1,522,500c |
-| Net of 3% commission + 15,000c transport | 5,077,500c | 1,461,825c |
-| Immediate round-trip loss | -1,922,500c (-27.5%) | -2,213,175c (-60.2%) |
-| First-season interest, B rating (12%, daily) | about 892,500c | about 468,500c |
-| One-season break-even earnings needed | > 2.8M cents | > 2.7M cents |
+Source inspection shows a second cycle is structurally available: after
+`buy_machine` a sale frees the equipment id, and a subsequent purchase issues a
+new `M-*` id and a new `equipment-loan-*` id (the purchase sequence is persisted
+in `programsState.funds.equipment_purchase_seq`). The advice read also has a
+new per-day `adviceReadId`, so a later day can yield a fresh recommendation.
+No runtime probe was run to confirm the end-to-end cycle reaches a terminal
+state.
 
-Both paths need several million cents of productive value in the first season just to break even against the spread plus interest, before the 1,095-day loan tail. The used path starts from a mark that is already 58% below its price (EQD-02). Whether a real season earns that back depends on acres, crop mix and use - none of which this source-only audit can price.
+## Defects touching this stage
 
-## Full trace
+- **EQD-08 (Low, economic):** used listings carry a large day-one NAV
+  write-down; this is deliberate anti-flip physics but makes used purchases
+  economically unattractive unless their resale utility exceeds the gap.
+- **EQD-01 (Medium):** the dealer quote cannot be used to price a finance
+  decision because it is not the purchase charge authority.
 
-1. A purchase costs the catalog price plus options; financing adds about 0.78-1.05M cents of interest in the first year per 7M borrowed, compounding over three years.
-2. The asset enters NAV at cost (new) or at the appraisal mark (used), and the first wear tick re-bases the new unit to the appraisal (EQD-02).
-3. Selling at the end of the season realizes the appraisal less 3% commission and 15,000c transport; a failed reserve costs another 7,500c.
-4. A second cycle is technically supported: after a sale, the same model can be bought again with a fresh machine id, purchase sequence and loan id (committed ED-01 test), and a new day produces a new advice read and draw.
-5. Economic viability is not established: one seed, and no run at all here, cannot show a profitable dealer strategy, and the used path's opening mark is structurally adverse. The scripted reference year is deliberately not used as evidence for this counterparty.
+## Evidence class
 
-## Gate verdicts
+Source-derived arithmetic is `source-verified`; the economic result is **not
+re-probed**. No `committed-artifact` or `runtime-probed` profitability claim is
+made.
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | **Pass** | All cost and value fields are returned. |
-| Reachable | **Pass** | Purchase, sale and re-purchase paths exist. |
-| Executed | **Pass (source-verified)** | Postings and marks are real. |
-| Effective | **Partial** | Value is realized, but the basis asymmetry distorts it. |
-| Observable/recoverable | **Pass** | Quotes and settlements are published. |
-| Settled/durable | **Pass (source-verified)** | Stage 10. |
-| Repeatable/economical | **Repeatable: yes, source-verified. Economical: not verifiable** | No runtime evidence; source arithmetic is adverse. |
-
-## Findings touched
-
-- EQD-02 (High): machinery NAV basis.
-- EQD-03/EQD-04 (Medium): financing cap and rate inconsistencies.
-- EQD-11/EQD-12 (Low): repeat-order mechanics.
-
-## Verdict
-
-- **Technical support: Partially functional** - a second cycle is supported by source and the committed ED-01 test, with the repeat-order caveats.
-- **Economic viability: Not verifiable** - no run was authorized; source arithmetic shows a large dealer spread and material interest, and the used path books far below its price. Neither generic reference profitability nor one seed would establish otherwise.

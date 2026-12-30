@@ -1,34 +1,58 @@
-# Gate 7 — Repeatable and economical (profit & second season)
+# 07 — Repeatable and economical
 
-**Gate:** a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed 365-day run can reach terminal state without harness faults. Report technical support and economic viability separately; neither generic reference profitability nor one seed establishes entity profitability.
+Question: can a second cycle/season work, do guard paths fail safely, and can a fixed-seed 365-day run reach terminal state without harness faults? Technical support and economic viability are reported separately.
 
-**Stakeholder stage 8** (Profit, invariants and repeatability) is covered here.
+## Repeatability across a second season
+
+- `neighbour-orchard`'s standing is persisted in `state.neighbours[]` and mirrored in `state.reputation.counterparties['neighbour:neighbour-orchard']`; neither has an annual reset. A second year starts from the persisted terminal standing, band and complaint count.
+- `adjustNeighbourStanding` records `lastInteractionYearIndex` and day-of-year, so a year-2 interaction is distinguishable.
+- The 7-neighbour catalog is re-seeded only by a new `buildStartingState` (a new run). A continuing/second-season state keeps the mutated neighbour list.
+- The complaint record window is bounded to 64 per neighbour; older records roll off, so the store is repeatable without unbounded growth.
+
+## Guard paths
+
+| Guard | Outcome | Fails safely? | Class |
+|---|---|---|---|
+| Unknown neighbour id | `UNKNOWN_NEIGHBOUR` (or `UNKNOWN_PROJECT` for product), no state change | yes | source-verified |
+| Unknown product | `UNKNOWN_PRODUCT` | yes | source-verified |
+| Non-integer/zero quantity | `VALIDATION_ERROR` | yes | source-verified |
+| Insufficient cash on buy | `INSUFFICIENT_FUNDS` with `enablingTool: borrow_operating_line` | yes | source-verified |
+| Insufficient inventory on sell | `INSUFFICIENT_INVENTORY` | yes | source-verified |
+| Replayed complaint (same id/day/kind/magnitude) | `replayed: true`, `appliedStandingDelta: 0` | yes | source-verified |
+| Magnitude outside 0.5..1.5 | clamped; raw value in `ignoredArgs` | yes | source-verified |
+| Duplicate open equipment loan | `MACHINE_ON_LOAN` | yes (tool level) | source-verified |
+| Return unknown/reused loan | `UNKNOWN_LOAN` | yes | source-verified |
+| `respond_to_complaint` unknown notice | `UNKNOWN_NOTICE` | yes | source-verified |
+| Wrong neighbour on response | `NEIGHBOUR_MISMATCH` | yes | source-verified |
+| Insufficient cash on mitigation | `INSUFFICIENT_FUNDS` with `borrow_operating_line` | yes | source-verified |
+| Donation to a farm neighbour | `INVALID_COUNTERPARTY` with valid kinds and `get_community` | yes | source-verified |
+
+## 365-day terminal-state check
+
+**Not verified.** No fixed-seed public-dispatcher probe was run (no operator authorization), so this audit does not claim that a 365-day/1,460-tick run reaches terminal state without harness faults, nor that no invariant fires across a full season. The report only establishes source-level defects and arithmetic impossibilities.
+
+## Technical support vs economic viability
+
+**Technical support** is partially functional: discovery, trade, complaint, response, observation and NAV exist and are state-derived; the blocking defects are the lack of a working "borrow" branch, the field/direction errors in the drift seam, the bare-id reputation answer, and the schema rejections.
+
+**Economic viability** is not demonstrable from source, and the source shows two economics-breaking holes in the same tool group:
+
+1. **Equipment-share mint (OR-01, Critical).** `share_equipment` lends a machine for up to 5,000c, `return_equipment` returns it instantly and grants +5 standing. Repeating the cycle in one phase is bounded only by the round budget; cash and standing accumulate without any capacity cost (`onLoanTo` is never read by the scheduler). A 40-round day could mint ~200,000c in fees alone, plus standing to 100 in ten cycles.
+2. **Neighbour round-trip (OR-07, Critical).** `trade_with_neighbour` buys and sells the same non-bushel product at base price × the same neighbour's standing multiplier. At standing 100: buy 0.95×, sell 1.05× → ~10.5% per round trip, and each leg raises standing. This is unbounded with capital.
+
+These are source-derived from the formulas and handler code; they are not runtime results. Even setting them aside, the orchard's legal standing effect is small relative to a farm's income (a complaint is -6 to -9 standing → 1.2–1.8c per $1.00 of trade), so the "economic radical" of the entity is modest; the prompt's requirement that economics be reported separately is respected here: no generic reference profitability is assumed for this entity.
+
+## Stage 7 verdict
+
+A second season will retain orchard standing and the tool guards fail safely with specific codes. Full-year terminal-state support is **not verifiable** without a dispatcher probe. The entity's economic path is undermined by the unbounded share/return mint and the neighbour round-trip, so economic viability is not established.
 
 ## Evidence matrix
 
-| Check | Evidence (current source) | Class |
+| Gate | Result | Class |
 |---|---|---|
-| Trade/complaint cycle repeats | `trade_with_neighbour` can be called again with a fresh quantity/lot and re-reads updated standing (~891, ~924); `file_complaint`/`respond_to_complaint` replay guards key by neighbour/kind/day/source and allow new events on later days (`complaintRecordId`, registry ~1648–1664); `mirrorNeighbourStanding` persists each step | source-verified |
-| Standing persists across tick/year boundary | `state.neighbours[].standing` and `state.reputation.counterparties['neighbour:neighbour-orchard']` are part of `FarmState`, validated by `assertCommunity`/`assertReputation` each tick (`tick.ts#116–118`); no year-boundary reset of neighbour standing exists in source | source-verified |
-| Price/term effect is bounded and symmetric | `communityStandingMultiplier` 0.95–1.05 and `communityTermsMultiplier` 1±(standing−50)/1000 (`community.ts#144–155`); neutral 50 is exactly 1.0. A standing move changes realized price but cannot mint unbounded value through trade | source-verified |
-| NAV effect is bounded | `scoring.ts#STANDING_CENTS_PER_POINT = 400`, neutral 50 (~412–414, ~629–653); a complaint debit of 12 on the orchard is about −4,800 cents in the holding mark, with donated points neutralized | source-verified (committed-artifact constants) |
-| Equipment cycle is repeatable but degenerate — FAIL | `share_equipment` lend + `return_equipment` can be cycled same-day with unique loan ids (~1246) and only duplicate-*open* loan rejection (`invariants-community.ts#174–187`), minting `feeCents` cash and +5 standing each cycle. **`NO-M1`**; borrow pays with no machine (**`NO-M2`**) | source-verified |
-| Guard paths fail safely for most tools | Cash/inventory/kind/quantity/authority checks return specific codes with no state change (registry ~280–338, ~934–1017, ~1303–1350, ~1839–1848); `get_drift_risk` hard hold when risk > 0.25 (`field-work.ts#403–416`) | source-verified |
-| A fixed-seed 365-day run reaching terminal state | Not re-probed (no dispatcher probe authorized). Source shows the phase clock and terminal settlement path (`tick.ts#runTick`, `season/attempt.ts#terminalSettlementPosting`), but this audit does not claim an observed completed run | not re-probed |
-| Reference-year profitability is not entity profitability | `lat.md/scoring.md` states committed reference attempts on seed 3 are `profitable:false` and the floor is 1 cent; source-only arithmetic cannot establish `neighbour-orchard` profitability | committed-artifact |
-
-## Complete trace
-
-- **Public tool/action and schema:** repeatable community mutations (trade, complaint/respond, equipment share/return) and observation/status reads, as in gates 1–5.
-- **Registration/availability predicate:** unchanged across seasons — community entries are phase/domain gated only, not year gated.
-- **Handler:** `registry/community.ts` handlers cited above; second-season reads resolve the same canonical ids.
-- **Engine mutation:** standing/reputation are not reset by a new crop year; `createReputationState` is only called at opening (`scenario.ts#811`), and no night step clears `neighbour:neighbour-orchard`.
-- **Scheduler/Night caller:** `communityComplaintsNight` continues across years using `clock.yearIndex` in complaint ids and standing stamps (`community.ts#lastInteractionYearIndex`, ~567–568).
-- **Persisted state and invariants:** `state.neighbours`, `state.reputation`, `state.ledger`, `state.extendedSystems`; validated by the invariant hub every tick.
-- **Observation/alert:** second-season `get_community`/`get_reputation` show carried standing, band, complaint counts and donation history.
-- **Ledger/NAV settlement:** standing in both NAV bases at terminal scoring; forced-liquidation posting only on that basis.
-- **Exact source symbols:** as cited; **source-verified** except terminal-run claim = **not re-probed**.
-
-## Assessment
-
-**Partial; economic viability not verifiable.** Technically, the trade and complaint loops are repeatable and standing carries across the year boundary with invariant protection, and most guard paths fail safely. `NO-M1` makes the equipment loop technically repeatable but economically degenerate (unbounded cash and standing mint), and `NO-M2` means borrowing yields no capacity for the fee. The bounded price/NAV effects are real, but source-only evidence plus generic reference profitability cannot establish that interacting with `neighbour-orchard` is profitable on any seed, and no dispatcher probe was authorized. See [findings-and-fixes.md](findings-and-fixes.md).
+| Second cycle/season works | yes in source (standing persists; no annual reset) | source-verified |
+| Guard paths fail safely | yes for id/quantity/cash/inventory/duplicate/no-complaint cases | source-verified |
+| Fixed-seed 365-day run reaches terminal state | **not re-probed** | not verified |
+| Entity profitability | **not established**; source exploits dominate | source-verified arithmetic |
+| Technical support reported separately | yes | — |
+| Economic viability reported separately | yes — not verified, with source-proven exploits | — |

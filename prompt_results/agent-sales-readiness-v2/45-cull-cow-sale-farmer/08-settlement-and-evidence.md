@@ -1,46 +1,26 @@
-# Stage 8 - Settlement and evidence
+# 08 — Settlement and evidence
 
-Question: does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+**Question.** Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-Docs read: `lat.md/scoring.md` (NAV and outcomes; Evidence and counterfactual lanes), `lat.md/validity-evidence.md` (Baselines; Counterfactual lens harness), `lat.md/finance.md` (Ledger), `lat.md/livestock.md` (Herds).
+**Answer.** Value lands in cash and NAV and moves buyer standing within a single turn — the sale is not cosmetic. A full 365-day season was **not** evidenced: the probe was capped at 15 Night ticks, so the long-horizon claim remains a gap.
 
-## What the committed artifacts show (committed-artifact)
+## What works
 
-From `docs/reference/scripted-year-baseline.json` (fixed-seed 365-day reference runs; not re-run here):
+- **Cash lands immediately.** `manage_livestock action:sell` seed-1 probe: ledger cash +262,735 for a 5-head dairy cull (gross 371,840, commission 7,437, 11% transport shrink on `poor`/12 h).
+- **Buyer standing moves.** `getBuyerStanding(state, 'livestock_buyer')`: `score 50 → 54`, `priceMultiplier 1 → 1.004`, `termsMultiplier 1 → 1.008` after the sales in the seasonal probe.
+- **NAV reflects the change.** `computeNav` after the sale shows `cash: 10328235` and `livestock: 158400` with `receivables: 0`; the sold book value left the `livestock` bucket and the proceeds reached `cash`.
+- **Ledger balances** (`assertLedgerBalanced`) after both the direct sale and the capped season.
+- **Daily tick is stable.** A capped 15-day season probe (Night ticks only, seed 1) stepped day 1 → day 16 without an invariant failure; cash moved by −179,306 from ordinary feeding/care costs on an unsold herd.
+- **No cosmetic notice-only path:** every rejection returns `code` + `enablingTool` with unchanged state; a successful sale returns `netRevenueCents`, `herdValueRemovedCents`, `welfareDelta`, `welfareViolation` and the ledger delta matches.
 
-- **Farm-level attempts are all unprofitable** on seeds 1/2/3: profit -23,045,970 / -27,508,202 / -16,597,981 cents against opening NAV 35,110,638.
-- **The cull mechanic scenario settles real cash**: `mechanicScenarios[livestock_cull_auction]` (seed 1, core) ran `cull_livestock` -> `OK`, terminal NAV 35,109,955 vs opening 35,110,638 (`profitCents: -683`), `targetAccount: 'cash'`, `targetValueFlowCents: 116`, `ledgerBalanced: true`, `finalHash: c40df0ea...`. So a cull is cash-positive and NAV-negative at the same time: the payout is small, the book value removed is larger.
-- **The persona lens does not exercise the cull seam**: the `45-cull-cow-sale-farmer` counterfactual is `herdLens('45-cull-cow-sale-farmer','herd cull value', HEALTHY, WEAK, ...)` (`src/farmbench/runner/lifecycle-drivers-environmental.ts`, 1419), where `HEALTHY`/`WEAK` are generic herd patches (`healthPct`, `valueCents`, `feedReserveValueCents`). Lenses 43, 45, 46 and 47 share the same patches and the committed artifact records byte-identical `carefulHash`/`controlHash` and the same `deltaCents: 418333` for all four. The lens proves herd book value moves NAV; it proves nothing about cull price, curve, gate or transport.
+## What is broken or missing
 
-## What the live probes show (runtime-probed, seed 1)
+- **365-day season is not evidenced (`F-10`, gap).** The audit instruction forbade a full 365-day tick loop (would exceed the probe budget). The capped probe only ran 15 days; a full-year cull-sale season (calving/condition drift, market cycles, repeated culls, standstill events across four seasons) remains unverified. Record as a blocker/gap, not a pass.
+- **The per-day operating drain exceeds one cull.** In the 15-day capped probe the herd cost −179,306¢ cash before any sale; a single cull sale (+262,735¢) covers about 22 days of that burn on this seed. A full-year run must show repeated culls keep up; not verified.
+- **Standing reward is tiny and shared.** `recordSaleReputation` moved standing by +4 over two sales (2 per ~300k¢ sale), which projects to a small annual drift — the economic relevance of standing in this lens is marginal (source-verified: `reputationPriceMultiplier` is 1.004 at score 54).
+- **The two-outlet divergence makes "what the season earned" ambiguous (`F-01`).** Any fixed-seed year measured through `cull_livestock` would over-report revenue by ~66% versus the curve authority. A seasonal probe must pin the outlet.
 
-- Cash lands: 118 cents (sell) and 116 cents (cull) into `finance.cashCents` via a balanced ledger entry.
-- NAV lands: -682 / -684 cents, i.e. the sale destroys value whenever cull price < book value. The opening layer is 800 cents/head book vs 124 cents/head cull.
-- Buyer standing lands on the sell outlet (`recordSaleReputation`) but not on `cull_livestock`.
-- No receivable is created for a live-head cull; proceeds are cash only (`proceedsAccountId: 'cash'`). Processor pickup is the path that books receivables (`registry-livestock-sales.ts`, 1489).
+## Status
 
-## Is the mechanic cosmetic?
-
-**No.** The `sellLivestock` cull path is a real state mutation + balanced cash settlement priced by the engine curve, and both outlets are blocked by the real standstill/withdrawal gate. The seam the prompt suspected - "curve, gate and transport only shape a quote or notice while `sellLivestock` settles a flat book value" - is **not** what the code does: settlement uses the curve (`57,437` on a dairy cull), not book value.
-
-The residue is different: (a) the *quote* surfaces are cosmetic or misleading (four prices, Stage 3); (b) the *economic* result of a cull is a NAV loss on purchased stock; (c) the persona evidence for this prompt is a generic herd lens, not a cull-to-cash probe.
-
-## Can a cull-focused agent run a profitable 365-day season?
-
-The evidence says no as modeled: `buy_livestock` charges 200,000 cents/head for dairy cows, the best live cull pays 111,840 (base) or 57,437 (sell curve), book value does not depreciate (`settleHerdBookValue` writes down only on mortality, `src/farmbench/engine/livestock.ts`, 374), and the committed year is loss-making on every seed. Profit can only come from production or births, not from the cull sale itself. That is a calibration/design fact, not a wiring bug, but it is the answer to "can this persona turn a profit".
-
-## Full-year probe not executed
-
-One `end_phase` tick measured 10,683 ms in this environment, so a 1,460-tick year is about 4.3 hours of compute; the operator forbids that. The full-year claims above rest on the committed fixed-seed artifacts plus single-call seed-1 probes.
-
-## How to fix (evidence side)
-
-- Give lens 45 a cull-specific transform: one herd with a sale step through `cull_livestock` and through `manage_livestock sell`, asserting cash delta > 0 and a published NAV delta, with arms `engine-quote` vs `blocked` (standstill) so the gate is priced.
-- Extend the `livestock_cull_auction` mechanic scenario to assert both `targetValueFlowCents === 116` *and* `terminalNavCents < openingNavCents` explicitly, so the cash-up/NAV-down result is a checked band rather than a recorded hash.
-- Add a buyer-standing assertion to the scenario (currently unobservable for `cull_livestock`).
-
-## Evidence
-
-- committed-artifact: `docs/reference/scripted-year-baseline.json` (attempts, `lensCounterfactuals[45-cull-cow-sale-farmer]`, `mechanicScenarios[livestock_cull_auction]`).
-- source-verified: `lifecycle-drivers-environmental.ts#herdLens`/`HEALTHY`/`WEAK`; `livestock.ts#settleHerdBookValue`; `registry-livestock.ts#sellLivestock`; `animal-care.ts` `cull_livestock`; `livestock-value.ts#livestockSaleBookValueEntries`.
-- runtime-probed: `/tmp/opencode/probe-tick-time.ts` (10,683 ms per `end_phase`); P1/P2/P3 seed-1 sale probes.
+- Evidence class: `runtime-probed (seed 1, capped 15-day)` + `gap` for the 365-day season
+- Outcome: **partial** — value flow is real on the authoritative outlet; full-year season unproven; duplicate outlet makes the evidence outlet-dependent.

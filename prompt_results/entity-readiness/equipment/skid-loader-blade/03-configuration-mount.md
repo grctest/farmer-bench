@@ -1,24 +1,68 @@
 # Stage 3 — Configuration and mount
 
-**Verdict: Fully functional.** `configure_machine`/`checkMachineConfigure` bind the blade with a 0.5 h switch and 8 kph switch travel, require no separate power (self-propelled, `required_power_hp: null`), and refuse a mismatched/overloaded attachment with an actionable path. Configure-before-bind is allowed (BLF-02 resolved).
+**Stage verdict: Partially functional (source-verified).** Binding, switch time
+and the attachment-mismatch gate work; the provider-facing configure schema
+misses the two load/suitability keys the handler reads, and `start_work_order`
+ignores `attachmentId`. No runtime probe was performed.
 
-**Persona:** seed `3`, `standard`, 365 days. **Runtime:** not re-probed; source-verified.
+Seed `1`, ruleset `realism_v1`, opening scenario `buildStartingState`, horizon
+365 days.
+
+## Requirement
+
+`configure_machine` / `checkMachineConfigure` binds `skid_loader_blade` with a
+0.5 h switch and 8 kph switch travel, treats it as `self_propelled` with no
+separate power requirement, and refuses a job needing a different attachment
+with an actionable path.
 
 ## Evidence matrix
 
-| Gate | Public tool / action & schema | Registration & availability | Handler / engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Class | Verdict |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `configure_machine` order ~44.x, `machinery`, `M/A/E`; fallback args include `machineId`, `attachmentId`/`attachment_id`, `headerId`, `operation`, `subTask`, `actualLoadT`, `misuseOverride`, options | single registration; `configureMachineToolEntry` | resolves owned attachment via `resolveFleetBinding`, runs `checkMachineConfigure`, stamps `machine.attachmentId`/`configure`, charges switch time to a bound order | work-order activation reads `configure`/`attachmentId` | `machine.configure`, `machine.attachmentId`; installed-field seam validated | `get_machinery_status` reports `attachmentId`, `configure`, `installedOptions`, `switchHours` | factory-option price ledger post (if any) | `registry/machinery-configure.ts#configureMachineToolEntry` (145), `#resolveFleetBinding` (46) | source-verified | Pass |
-| Switch cost | `configure_machine` | n/a | `ATTACH_SWITCH_HOURS = 0.5`, `SWITCH_TRAVEL_KMH = 8` → `switchKm = 4` | bound active order gets `switchHoursPending` + 4 km; else `plannedOnly` | `switchHoursPending` on order, worker hours if operator bound | `switchHours`/`switchKm`/`plannedOnly` in result | worker pay accrual | `machinery.ts#checkMachineConfigure` (849), `#ATTACH_SWITCH_HOURS` (778), `#SWITCH_TRAVEL_KMH` (783); configure handler (726–781) | source-verified | Pass |
-| Self-propelled | `required_power_hp` null for blade | `validateMachine` only requires power for `mount: tractor` | power check skipped when `requiredPowerHp` null | `machineCapabilityVerdict` accepts loader as power unit | n/a | status shows `powerRequirementHp: null` | n/a | `equipment.json#skid_loader_blade` (474), `machinery.ts#checkMachineConfigure` (913) | source-verified | Pass |
-| Mismatch refused | `subTask`/`actualLoadT`/`misuseOverride` | `start_work_order` admits `requiredAttachmentId`/`attachmentKind` | `constructAttachmentGate` → `WRONG_ATTACHMENT` (no override) or `LOADER_OVERLOAD`; `misuseOverride` allows +25% hours | activation re-checks gate with `IMPLEMENT_INCOMPATIBLE` + `enablingTool: configure_machine` | order effect `requiredAttachmentId` | rejection carries `detail` + enabling tool | n/a | `application-constraints.ts#constructAttachmentGate` (2001), `ATTACHMENT_CONSTRUCT_SUITABILITY` (1972), `scheduler/machine-capability.ts` (382–479) | source-verified | Pass |
+| Gate | Status | Class | Exact source |
+|---|---|---|---|
+| Configure tool exposed | pass | source-verified | `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry` (order 47.5, phase `M/A/E`, domain `machinery`) |
+| Binding requires an owned fleet record | pass | source-verified | local `resolveFleetBinding` in the same file: absent id → `UNKNOWN_MACHINE` with `enablingTool: 'buy_machine'` |
+| Attachment health / status gates | pass | source-verified | `resolveFleetBinding`: out-of-service → `MACHINE_OUT_OF_SERVICE`; lease expired → `MACHINE_NOT_DELIVERED`; laid up → `MACHINE_LAID_UP` (`unlay_machine`); grounded → `MACHINE_OUT_OF_SERVICE`; undelivered; overdue service → `DUE_SERVICE` (`schedule_maintenance`) |
+| Self-propelled mount accepted | pass | source-verified | `configure_machine` mount check only fires when `mount !== 'self_propelled'` and `boundEquip.kind !== mount`; the blade is `self_propelled` |
+| No power requirement | pass | source-verified | `required_power_hp: null` in the catalog row; `checkMachineConfigure` skips the hp comparison for null/undefined |
+| Capability check | pass (when operation named) | source-verified | `checkMachineConfigure` refuses an attachment whose `capabilities` lack the supplied `operation` (`IMPLEMENT_INCOMPATIBLE`, "implement cannot perform …") |
+| Loader suitability gate | partially reachable | source-verified | `checkMachineConfigure` runs `constructAttachmentGate` only when `subTask` is given **or** `operation` is one of `grade/dig/lift/carry`; the blade is suitable for `grade` only |
+| Switch hours 0.5 | pass | source-verified | `ATTACH_SWITCH_HOURS = 0.5` in `src/farmbench/engine/machinery.ts#checkMachineConfigure` |
+| Switch travel 8 kph → 4 km | pass | source-verified | `SWITCH_TRAVEL_KMH = 8`; `travelSpeedKphFor('skid_loader', catalog)` returns the fallback 8 (loader `working_speed_kph` null); `switchKm = 0.5 × 8 = 4` |
+| Switch time charged to a live order | pass | source-verified | handler adds `switchKm` to `totalDistanceKm`/`remainingDistanceKm` and `switchHours` to `switchHoursPending` (capped at `MAX_SWITCH_HOURS_PENDING`), and charges the operator via `updateWorkerDay`; otherwise returns `plannedOnly: true` |
+| Provider schema admits the bind args | pass | source-verified | `exportToolSchemas()` for `configure_machine` includes `machine_id`/`machineId`, `attachmentId`, `operation`, `headerId`, `options`/`option_ids`, `seedPlateId`, `implement_weight_kg`, `tyre_pressure_kpa`, `ballast_kg` |
+| Provider schema admits `subTask` / `actualLoadT` | **fail** | source-verified | neither key is in `src/farmbench/tools/input-schema-fallbacks.ts#ALL_TOOL_ARG_KEYS` nor in the generated `configure_machine` schema, so a provider cannot send them (BLF-06) |
+| Mismatch refusal is actionable | pass | source-verified | `machineCapabilityVerdict` (`src/farmbench/engine/scheduler/machine-capability.ts`) returns `IMPLEMENT_INCOMPATIBLE` with `requiredAttachmentId` and `enablingTool: 'configure_machine'` (or `buy_machine` for `attachmentKind`) |
+| Job remembers its attachment | **fail** | source-verified | `createOperationWorkOrder` (`src/farmbench/tools/registry-work-orders.ts`) reads `requiredAttachmentId`/`attachmentKind` but never records a caller `attachmentId` on a `construct_structure` effect (BLF-H1) |
 
-## Complete trace
+## End-to-end trace
 
-- **Binding.** `configure_machine` looks up the power unit by `machineId`, resolves the attachment by `machineId`/`equipmentId` through `#resolveFleetBinding`, which requires an owned, delivered, serviceable, non-grounded, non-laid-up, non-expired machine. A missing blade returns `UNKNOWN_MACHINE` with `enablingTool: buy_machine`.
-- **checkMachineConfigure.** For a construct `subTask`, `constructAttachmentGate` reads `ATTACHMENT_CONSTRUCT_SUITABILITY` — `skid_loader_blade: ['grade']` — so a blade on a `dig`/`lift`/`carry` job is refused with `WRONG_ATTACHMENT` and the detail "suitable: grade". `actualLoadT > ratedLoadT` (blade rating 1.2 t) returns `LOADER_OVERLOAD` with `overloadRatio`. An explicit `misuseOverride: true` accepts a wrong attachment at `CONSTRUCT_MISUSE_HOURS_UPLIFT_PCT = 0.25` (+25% hours) — a priced, disclosed exception, not a silent substitution. `required_power_hp: null` means the power/hp gate is skipped; the blade needs no separate power.
-- **Switch time.** A changed attachment yields `switchHours = 0.5` and `switchKm = round(0.5 × 8 × 100)/100 = 4`. If a live order is bound to the power unit, the handler adds 4 km and up to `MAX_SWITCH_HOURS_PENDING` switch hours to that order and charges the bound operator's pay; otherwise it returns `plannedOnly: true` with no state charge (yard preview). Configure-before-bind is therefore supported.
-- **Activation.** `start_work_order` declares `requiredAttachmentId`/`attachmentKind` and snake aliases; `activate_work_order` accepts an `attachmentId` binding and `machineCapabilityVerdict` enforces the construct gate, returning `IMPLEMENT_INCOMPATIBLE` with `enablingTool: configure_machine` on mismatch.
-- **Observation.** `get_machinery_status` publishes `attachmentId`, `headerId`, `configure`, `installedOptions`, `workingWidthM`, `powerRequirementHp`, `mudWorkHours`, `weatherWearDeltaPct`, `grounded`, `hoursUntilService`.
+- **Exposed** — one `configure_machine` entry; the blade is verified to be a
+  provider-visible name via `exportToolSchemas`.
+- **Reachable** — the blade must already be owned (buy/lease); the loader must
+  be delivered and serviceable; no tier gate on configure.
+- **Executed** — `checkMachineConfigure` normalizes `operation` into
+  `effectiveSubTask` when it is `grade|dig|lift|carry`; on success the handler
+  stamps `attachmentId` on the machine and `machine.configure.attachmentId`.
+  `preWorkQuote` reports burn/repair at the new configuration.
+- **Effective** — subsequent activation sees the stamped attachment
+  (`machineCapabilityVerdict` uses `binding.attachmentId ?? order.configuredAttachmentId ?? machine.attachmentId ?? machine.configure.attachmentId`).
+- **Observable** — the `configure_machine` result returns `attachmentId`, `switchHours`,
+  `switchKm`, `attachChanged`, `plannedOnly`/`affectedOrderId`, `preWorkQuote`;
+  `get_machinery_status` exposes `attachmentId` and `configure`.
+- **Settled and durable** — no cash posts for a plain bind; the switch trip
+  adds paid operator hours (through `updateWorkerDay`) and order distance, both
+  persisted. `configure` survives ticks.
+- **Repeatable** — a second bind with the same attachment yields
+  `attachChanged: false`, `switchHours: 0`, `switchKm: 0`.
 
-**Finding(s):** none (BLF-01 and BLF-02 resolved). Back to the [pack index](README.md).
+## Notes
+
+- BLF-02 history: the prior report said "configure-before-bind refused". Current
+  source now deliberately allows a single-capability attachment to be
+  configured before a work order (see the tool description), but two committed
+  tests still assert the old refusal
+  (`tests/unit/asset-fixes-machinery.test.ts` SLB-004 and
+  `tests/unit/final-equip-skidloader.test.ts` "configure_machine requires an
+  operation"). That contradiction is recorded as BLF-06 and is a
+  `committed-artifact` conflict, not verified by running tests.
+- No runtime probe was performed.

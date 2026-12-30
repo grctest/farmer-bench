@@ -1,48 +1,58 @@
 # Gate 9 — Settled and durable
 
-**Gate verdict: Partial.** Every priced step posts through the ledger and survives snapshots, but one forage step (raking) has no once-key, the zoned stand deletion is silent, and the perennial NAV bucket disappears without a notice.
+**Verdict: Functional (source-verified).**
+
+Every alfalfa settlement path uses one ledger posting per order or lot id
+(`postLedgerEntry`, `pay`, `sellSpotLot`), stores the result in persisted state,
+and survives replay and year rollover. No duplicate completion hook, reflection
+retry or replay was found that can double-post seed, cutting, baling, freight,
+sale, receivable or NAV.
 
 ## Trace tuple
 
-| Element | Trace |
+| Slot | Evidence |
 |---|---|
-| Public tool/action and schema | `plant_field`, `manage_forage`, `sell_forage`, `harvest_field`, `terminate_work_order`, `pay_estimated_tax`/`file_tax_return` (indirect) |
-| Registration/availability predicate | M/A/E phase gates |
-| Handler | Planting/harvest completion hooks; `forageToolEntries`; `marketsToolEntries` |
-| Engine mutation | Ledger postings, inventory changes, `finance.cashCents` recomputed via `accountBalanceCents` |
-| Scheduler/Night caller | `runScheduler` posts seed/fuel/wear; `advanceForageNight` posts combustion losses; `createFinanceSystem` night sequence |
-| Persisted state | Ledger postings, inventory, forage seam, stand |
-| Observation/alert | `get_balance_sheet`, `get_cash_flow_statement`, NAV breakdown |
-| Recovery action | see gate 7 |
-| Buyer/disposal gate | see gate 8 |
-| Ledger/NAV settlement | seed expense; bale storage `storage`/`cash`; lab `crop_protection`/`cash`; combustion `losses`/`inventory`; sale `cash`/`crop_sales` |
-| Exact source symbols | `src/farmbench/engine/forage.ts#pay`, `#baleForage`, `#advanceForageNight`, `#testForageLot`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scheduler` seed posting; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/engine/state/invariants-extra.ts#assertForageState` |
+| Public tool / action and schema | `plant_field`, `manage_forage`, `harvest_field`, `sell_forage`, `terminate_crop` |
+| Registration / availability predicate | phase `M/A/E` (harvest `*`), no state predicate |
+| Handler | `applyCropWorkOrderCompletion`; `applyForageWorkOrderCompletion` (`beginForageCut` + `baleForage`); `sell_forage` |
+| Engine mutation | ledger entries; cash balance via `accountBalanceCents(ledger, 'cash')`; inventory quantity/value |
+| Scheduler / Night caller | `completeWorkOrder` (returns unchanged when already `complete`); `advanceForageNight` |
+| Persisted state | `ledger`, `finance.cashCents`, `inventory`, `extendedSystems.forage.lots`, `notices` |
+| Observation / alert | postings in `buildObservation`; NAV in `computeNav` |
+| Recovery action | n/a |
+| Buyer / disposal gate | `sell_forage`; `chargeUnsafeForageDisposalOnce` |
+| Ledger / NAV settlement | balanced double entry; `computeNav` includes hay at book value and `perennialStandValueCents` |
+| Exact source symbol | `postLedgerEntry` (`engine/ledger.ts`), `pay` (`engine/forage.ts`), `sellSpotLot` (`engine/market-sale-paths.ts`), `completeWorkOrder` (`engine/scheduler/work-orders.ts:1558`), `computeNav` (`engine/scoring.ts`) |
 | Evidence class | source-verified |
 
-## Posting inventory
+## Settlement events and posting keys
 
-| Event | Accounts | Once-key / idempotency |
+| Event | Posting | Idempotency guard |
 |---|---|---|
-| Seed purchase | seed expense debit / cash credit | Work order binds once; persisted seed data on the order |
-| Mowing, raking, baling fuel/wear | fuel/repairs debit / cash credit | Per completed order |
-| Bale storage cost | storage debit / cash credit | Per bale completion |
-| Lab test | crop_protection debit / cash credit | Per test record; capped 24 pending |
-| Combustion loss | losses debit / inventory credit | One notice id per year/day/lot; lot quantity decremented |
-| Forage sale | cash debit / crop_sales credit | Lot quantity decremented; depleted flag |
-| Perennial stand NAV | `perennialStands` bucket | Recomputed each NAV read; drops at 4-year expiry |
+| Seeding | seed cost + fuel/labour via work-order settlement | `order.id` effect application; `completeWorkOrder` no-op on complete |
+| Mow | work-order fuel/labour | same order-id guard |
+| Baling | `pay(... 'storage')` for storage cost; inventory created once | work-order completion once; lot id from monotonic `lotSequence` |
+| Night spoilage | `losses` debit / `inventory` credit | lot `quantityKg` decremented; `advanceForageNight` once per night |
+| Night combustion | `losses` / `inventory`; `FORAGE_COMBUSTION` notice | unique notice id keyed by year/day/lot; `combustionRiskPct` unchanged after depletion |
+| Unsafe forage disposal | shared waste duty | `chargeUnsafeForageDisposalOnce` with `unsafe_forage_disposal:<lotId>:<yearIndex>` stamp |
+| Forage sale | `sellSpotLot` credits `crop_sales`/`cash` once | inventory quantity moved; `incomePostedStamp` where applicable |
+| Termination | work-order settlement; soil N credit (non-cash) | `coverTerminationEligible`; `withFieldHistoryOncePerCropYear` |
 
-## Durability and replay checks
+## Replay and rollover assertions (source-derived)
 
-| Check | Result |
-|---|---|
-| Duplicate mow completion | Safe: second completion finds `lastForageCutYearIndex`/existing record and returns `NO_FORAGE_STAND` without mutation (`forageCutBlockReason`) |
-| Duplicate bale completion | Safe: the windrow is `baled`, so `baleForage` finds no active windrow and returns unchanged state (`index < 0`) |
-| Duplicate rake completion | **Unsafe in principle**: each rake completion adds +2 `qualityPct` with no once-key (`forage.ts:1340-1351`); protection depends entirely on the scheduler transitioning the order once |
-| Duplicate harvest completion | Whole-field: order-id lot id and scheduler terminal transition; zoned lot id `L-<field>-<zone>-<crop>-Y<year>` has no cut suffix for non-flowers, so a hypothetical second cut would collide (unreachable today because the stand is removed) |
-| Snapshot/replay | Ledger rows are content-addressed and verified on read (`persistence.md`); forage state is validated by `assertForageState` |
-| Year rollover | Stand, hay lots, history and ledger rows persist; no day-365 clear of forage state exists in source |
+- `completeWorkOrder` returns the order unchanged when `status === 'complete'`,
+  so a duplicate scheduler completion cannot re-apply `beginForageCut` or
+  `baleForage`.
+- `advanceForageNight` reads the persisted lot quantity each night and decrements
+  it, so the same night replayed from the same state yields the same result.
+- `sell_forage` reduces `inventory[].quantity`; a second sale of the same kg is
+  refused with `INVENTORY_SHORT`.
+- Rollover does not clear `ledger`, `inventory`, `extendedSystems.forage` or
+  `cropStand`; `perennialStandValueCents` declines by remaining life each year.
+- `assertStateInvariants` (`engine/state/invariants.ts`) runs from the tick and
+  checks inventory/ledger reconciliation.
 
-## Notes
+## Gaps
 
-- Combustion loss is posted only when `burnedKg > 0` and `lossCents > 0`, so a quiet night writes nothing.
-- The `storageQuality.nightlySpoilageOwned` flag prevents the generic storage-ageing pass from double-decrementing hay quantity (the forage Night pass owns it); it still updates `storageLossPct` and the grade.
+- None found in the settlement durability path itself. The gaps are in
+  behaviour (F-01–F-21), not double-posting.

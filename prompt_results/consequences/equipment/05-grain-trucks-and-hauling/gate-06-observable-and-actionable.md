@@ -1,49 +1,47 @@
-# Gate 6 - Observable and actionable
+# Gate 6 — Observable and actionable
 
-Run identity: seed 1, standard (`realism_v1`), full observability, baseline,
-standard difficulty, pragmatist, 365 days. Opening scenario `standard`. No runtime probe.
+**Status: Partially met (source-verified).** Load-gate, queue, fuel, service, calibration, breakdown, fire and
+delivery-miss observations all name a registered enabling tool. The machine-spill state and the trailer-carryover
+refusal are not observable/actionable in the public surface.
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `get_elevator_matrix`, `get_machinery_status`, `get_inventory`, `get_work_orders`, `get_observation`, `get_market_standing`, `get_action_capacity`, `get_spill_status` |
-| Registration/availability predicate | read-only `*` tools |
-| Handler | `.../logistics.ts#getElevatorMatrix`; `.../machinery.ts` machinery status; `.../observe.ts#observeToolEntries`; `.../operations.ts#get_spill_status` |
-| Engine mutation | none (read-only) |
-| Scheduler/Night caller | notices written by machinery/market/scheduler Night passes |
-| Persisted state | notices, blocked-haul rows, queue/capacity readouts |
-| Observation/alert | payload/GVW/axle refusals returned inline with measured limits; `DUE_SERVICE` names `schedule_maintenance`; `FUEL_RESERVE_LOW` names `refuel`; `WET_HOLDING_LIMIT`; `SILO_HEATING` names `manage_storage`; `DELIVERY_WINDOW_MISSED` with days late and posted penalty; `CAPACITY_SHORTFALL` names `hire_contractor`; `WORK_ORDER_PAUSED` reasons; worker `activeLoad` (bushels, lb, dest, usable fuel) and `blockedHauls` (`AXLE_FROST_LIMIT`/`GVW_BREACH`/`PAYLOAD_EXCEEDED`/`REGULATORY_BLOCK` mapped from the paused reason, enabling `activate_work_order`) |
-| Recovery action | every refusal names an enabling tool; `activate_work_order`, `repair_machine`, `refuel`, `schedule_maintenance`, `manage_storage`, `hire_contractor`, `buy_machine` |
-| Buyer/disposal gate | standing and blacklist shown by `get_market_standing` before a sale |
-| Ledger/NAV settlement | read-only |
-| Exact source symbol | `src/farmbench/tools/registry/logistics.ts#rankHaulDestinations`; `src/farmbench/engine/observe-views.ts` (activeLoad/blockedHauls); `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
-| Evidence class | source-verified |
+## Observations and alerts
 
-## Disclosures that work
+| Condition | Surface | Code | Enabling tool | Notes |
+|---|---|---|---|---|
+| Payload / axle / capability refusal | tool result | `PAYLOAD_EXCEEDED`, `SPRING_FROST_AXLE_LIMIT`, `NO_CAPABLE_EQUIPMENT` | `haul_load` caller fixes bushels/destination | `HaulLoadGateVerdict.data` carries measured limits |
+| No delivery booking | tool result | `SLOT_REQUIRED` | `schedule_delivery` | `booked` and `bushels` reported |
+| Booking full / out of hours | tool result | `SLOT_FULL`, `OUT_OF_HOURS` | `schedule_delivery` | `nextAvailableDay` |
+| Gate activation refusal | tool result | `REGULATORY_BLOCK` etc. | `manage_workforce` / `train_worker` / `activate_work_order` | `activationArgs` echoed |
+| Double-booked truck | tool result | `TRUCK_ALREADY_BOUND` | `get_action_capacity` | `boundOrderId` reported |
+| Fuel low / dry | notice + observation `fuelReserveLOW`, `usableFuelL`, `lowReserve` | `FUEL_RESERVE_LOW` | `refuel` | `lowFuelReserveObservation` is live in `observe.ts` and `get_machinery_status` |
+| Fuel empty refusal | `machineCapabilityVerdict` | `FUEL_EMPTY` | `refuel` | |
+| Cold start | `machineCapabilityVerdict` | `COLD_START_REFUSED` | `refuel` (winter diesel) | |
+| Service due / overdue | `SERVICE_DUE` notice, `DUE_SERVICE` refusal, `get_machinery_status.calibration` | `DUE_SERVICE` | `schedule_maintenance` | |
+| Calibration overdue | `get_machinery_status` (`calibration` rows + due day) | — | `calibrate_equipment` | `calibrationKindsForMachine` |
+| Breakdown | `paused_operator` alert + `MACHINE_GROUNDED` notice | | `repair_machine`, `activate_work_order` | `observe-alerts.ts` names both |
+| Fire | notice `MACHINE_FIRE` | `MACHINE_FIRE` | `repair_machine` | cleanup deferred → `borrow_operating_line` |
+| Machine spill | Night notice `MACHINE_SPILL` + `MACHINE_SPILL_UNREPORTED` | | `get_machinery_status` | **not** visible in `get_machinery_status` or `get_observation` (F-06) |
+| Trailer carryover | notice `TRAILER_CARRYOVER_BLOCKED` | | `clean_trailer_bed` | **unregistered tool** (F-02) |
+| Wet holding limit | Night notice + `storage:...` alerts | | `manage_storage` | |
+| Delivery window missed | notice `DELIVERY_WINDOW_MISSED` | | `MARKET_REALIZED_LOSS_ENABLING_TOOL` | includes penalty amount |
+| Elevator refusal | tool result `ELEVATOR_REJECTED` / `NOT_AT_ELEVATOR` / `DELIVERY_DEFERRED` | | `manage_storage` / `haul_load` | |
+| Mycotoxin sample grade | settlement result `sample` grade + dockage | | `manage_storage` (`dry_batch`) | |
 
-- Refusals carry cause, ids and limits: `PAYLOAD_EXCEEDED` includes `bushels`,
-  `capacityBu`, `payloadTons`; `SPRING_FROST_AXLE_LIMIT` includes month,
-  `axleLimitLb`, `perAxleLb`; `SLOT_REQUIRED` includes `dest`, `booked`, requested
-  bushels and the `schedule_delivery` reason.
-- `blockedHauls` maps pause reasons to the four load/regulatory codes and points at
-  `activate_work_order`.
-- Delivery misses are itemized with the booking id, days late and cash penalty.
+## Earliest observation
 
-## Disclosure defects
+- Before booking: `get_action_capacity` (truck slots), `get_machinery_status` (condition, fuel, calibration, service
+  clocks), `get_elevator_matrix` (daily receiving capacity, ranked buyers).
+- At booking: the `haul_load` result (freight, queue, ranked destinations, truck loads, distance).
+- At dispatch/activation: the `activate_work_order` / scheduler refusal code with `enablingTool`.
+- At delivery: the `settle_elevator` ticket lines (shrink, drying, grade, dockage) and the notice list.
 
-- `TRAILER_CARRYOVER_BLOCKED` names `enablingTool: clean_trailer_bed`, which is not
-  registered in any tool group - a text-only agent following it gets
-  `UNKNOWN_TOOL` (F-05-04).
-- `MACHINE_SPILL`/`MACHINE_SPILL_UNREPORTED` notices and `machineSpillObservation`
-  can never be produced because no path records a machine spill (F-05-05).
-- `get_elevator_matrix` reports remaining capacity without the NPC bookings that
-  `schedule_delivery` counts, so the matrix can show room the booking then refuses
-  (F-05-09).
-- The active-load weight shown to the worker is `bushels * 56`, the same unit
-  basis as the gate, so a wheat load's displayed weight is wrong in the same
-  direction as the gate (F-05-01).
+## Gaps
 
-## Verdict
+- Machine `spill` is written at Night and settled at Night, but `machineSpillObservation`
+  (`src/farmbench/engine/machinery.ts`) has no live caller and `get_machinery_status` /
+  `src/farmbench/engine/observe-views.ts` publish no spill field. The agent can learn of a spill only from the
+  Night notice, and cannot read its state afterwards.
+- The trailer-carryover notice names `clean_trailer_bed`, which is not a registered tool, so the action is a
+  phantom for a text-only agent (violates the enabling-tool contract in `lat.md/tools.md`).
 
-**Partially functional.** Observations are timely and actionable for haul,
-service, fuel, wet holding, delivery misses and capacity, but one enabling tool is
-phantom and two advertised alert families are unreachable.
+Evidence class: **source-verified**.

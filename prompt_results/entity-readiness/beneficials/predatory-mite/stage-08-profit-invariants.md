@@ -1,82 +1,108 @@
 # Stage 8 — Profit, invariants and repeatability
 
-**Verdict: not verifiable as a run; invariants source-verified; economics not established and
-bounded negative.** No fixed-seed 365-day run was executed (no runtime probe authorized), so the
-profit reconciliation is source-derived only. `assertStateInvariants` does hold for every release
-shape the tool can write.
+**Stage verdict: Partially functional (source-verified; runtime not re-probed).**
+The release loop is repeatable and invariants validate the release records, but
+a consumed input lot keeps its full inventory value (P-01), so the economic
+picture is not reliable. No fixed-seed dispatcher run was executed.
 
-Context (reasoning only; **no run**): seed `'1'`, ruleset `realism_v1`, opening `standard`,
-difficulty `standard`, observability `full`, horizon `365` days / `1,460` ticks. The seed is
-recorded for comparability only; nothing was executed.
+## Audited entity and scenario
 
-## Trace
+- Entity: `predatory_mite`, 2,000¢/ac, 0.25 efficacy, 28-day window.
+- Probe coordinates (recorded, not executed): seed
+  `predatory-mite-audit-2026`, ruleset `realism_v1`, opening `standard`,
+  horizon 365 days / 1,460 ticks.
 
-| Trace element | Detail | Evidence class |
-|---|---|---|
-| Tool/schema | `release_beneficials`, `scout_field`, `harvest_field`, `sell_spot` | source-verified |
-| Registration/availability | as stages 1–2 | source-verified |
-| Handler | release (stage 2); harvest completion; sale paths | source-verified |
-| Engine mutation | release record + `crop_protection`/`cash` posting; harvest lot mint | source-verified |
-| Scheduler/Night caller | agronomy pass; Night finance composes the rest | source-verified |
-| Persisted state | releases, quality history, lots, ledger | source-verified |
-| Invariants | `assertStateInvariants` at Night close and on snapshot reads (`facade.ts#endPhase`, `tick.ts:116–118`); beneficial rules at `invariants-extra.ts:485–513` | source-verified |
-| Observation | release view, expiry alert, harvest summary | source-derived |
-| Ledger/NAV | expense at release; inventory value drops when a lot is consumed without a posting; harvest revenue/grade on the sale side; NAV sums `lot.valueCents` (`scoring.ts:771–773`) | source-verified |
-| Scoring | terminal `computeNav` / `forcedLiquidationNav`; profit = terminal − opening | source-verified |
+## Technical support result
 
-## Invariant reconciliation (source-verified)
+**Supported by source, with gaps.** The whole operational loop resolves:
 
-For every state the release tool can produce:
+- identity/profile (stage 1) → exposed and discoverable;
+- release action and cost (stage 2) → charged, dated, capped, refused safely;
+- live suppression seam (stage 3) → reaches harvest quality;
+- pest interaction (stage 4) → works for the real target on soybean;
+- expiry/repeatability (stage 5) → deterministic, active-only cap;
+- observation/alerts (stage 6) → active releases disclosed;
+- failure modes (stage 7) → specific, non-destructive codes.
 
-- `activeReleases.length ≤ 6` because the engine checks before appending
-  (`beneficials.ts:148–154`).
-- Release ids are globally unique: `uniqueBeneficialReleaseId` scans all fields
-  (`beneficials.ts:175–184`, `core/ids.ts:396–400`).
-- `releasedDay ≤ untilDay ≤ 365`: `untilDay = min(365, day + 27)` with `1 ≤ day ≤ 365`.
-- `beneficialId` is a published profile id.
-- Beneficial lots have non-negative quantities (`invariants-extra.ts:2318–2326`).
-- The release ledger entry balances (`postLedgerEntry` rejects unbalanced entries) and
-  `finance.cashCents` is re-derived from the ledger (`beneficials.ts:211–214`).
+Gaps: P-01 (NAV), P-07 (alert steers to chemistry), P-02/P-03 documentation
+drift, and no runtime proof.
 
-What the invariants do **not** check: that a zero-quantity lot shadows the product, that the ledger
-`inventory` balance agrees with the lot list after consumption, or that a same-day duplicate is
-absent from the engine path. Those are the gaps behind BEN-02 and BEN-03.
+## Economic result (source arithmetic only — not verified)
 
-## Profit reconciliation (source-derived, not a run)
+- **Cost.** `costCents = round(field.acres * 2000)`; the opening `F-001` is 40
+  acres → **80,000¢ ($800) per release**, i.e. **2,000¢ per acre**.
+- **Benefit ceiling.** `BENEFICIAL_PROFILES.predatory_mite.efficacy = 0.25`.
+  The target profile `two_spotted_spider_mite.maxYieldLossPct = 0.30`
+  (`pests.ts:379`); the settlement floor is taken from the settled profile
+  (`profileForCropState` typically picks `soybean_aphid`, `maxYieldLossPct =
+  0.20` → floor 0.80). At the soybean ceiling of 70 bu/ac × $11.50/bu = $805/ac
+  gross (`catalog/data/crops/soybean.json`):
+  - max recovery at the 30% spider-mite ceiling ≈ `0.25 × 0.30 × 805 = $60.4/ac`;
+  - max recovery at the 20% aphid floor ≈ `0.25 × 0.20 × 805 = $40.25/ac`;
+  - break-even untreated loss avoidance = `$20 / (0.25 × $805) ≈ 10%` of gross
+    crop value over the active window.
+- **Caveats.** The effect lands through `cumulativeQuality` (test weight, grade,
+  `valueFactor`) and only reaches yield when `pestQuality` is the binding
+  minimum in `dailyGrowthSufficiency`. The 28-day window is clipped at the year
+  boundary (P-05), and the per-`each` lot path asks the agent to pay twice
+  (P-04). The inventory-valuation defect (P-01) inflates the scored NAV.
+- **Conclusion.** Source arithmetic shows a plausible economic band but no
+  evidence of profitability for this seed; do not treat this as a measured
+  result.
 
-For one release on an A-acre soybean field:
+## Invariants
 
-- Cost: `A × 2,000¢` cash + (if a lot exists) one lot worth 2,000¢ of inventory, with no expense
-  posting for the latter.
-- Revenue gain: bounded by the pest-quality recovery in stage 4, `≤ 0.075` quality per active day
-  (0.1375 with an outbreak), integrated over ≤ 28 days and weighted 0.22 into the season quality
-  index; the harvest price is the market quote for the produced bushels.
-- Break-even would require the release to lift harvested revenue by 2,000¢/acre. On the soybean
-  catalog ceiling (70 bu/ac × 1,150¢/bu = 80,500¢/acre) a 2.5% lift is needed. The bounded maximum
-  for one release is roughly 0.4–0.5% of the ceiling (≈350–400¢) outside an outbreak and up to
-  ~1.25% (≈1,000¢) in an all-outbreak season. Six releases still cost 12,000¢/acre and bound out at
-  ~2.4% (≈1,900¢) normally, ~6.7% (≈5,400¢) in the best outbreak case.
+`assertStateInvariants` includes `assertCropAnimalCareState`
+(`invariants-extra.ts:518-565`), which:
 
-Conclusion: **economic viability is not established and the published bands appear to make the
-release a net loss on soybean** unless a run shows a larger grade/dockage effect than the quality
-index bound suggests. This is exactly the kind of claim that requires a paired fixed-seed run.
+- bounds active releases per field (`activeReleases.length >
+  MAX_BENEFICIAL_RELEASES_PER_FIELD` throws);
+- requires globally unique release ids across fields;
+- requires `isBeneficialId(release.beneficialId)`;
+- requires `untilDay >= releasedDay` and `untilDay <= 365`.
+
+`assertHistoryAndGradedLots` (`invariants-extra.ts:2620-2626`) requires
+`beneficial:*` lot `quantity >= 0`. There is no invariant tying a beneficial
+lot's `valueCents` to its remaining `quantity`, which is why P-01 survives the
+tick, and there is no bound on `releasedDay` or `releasedYearIndex` (P-10).
 
 ## Repeatability
 
-- Second season: the cap counts active releases only and the active predicate requires the current
-  `yearIndex`, so a new season starts with zero counted releases (source-verified). Records are
-  pruned on the next release.
-- Second cycle within a season: allowed after the same-day guard and while active count < 6
-  (source-verified).
-- Terminal state: not verifiable without a run.
+- `isActiveBeneficialRelease` filters by `releasedYearIndex ===
+  clock.yearIndex`, so a second season starts with zero active releases and the
+  cap is free.
+- `field.beneficials` persists across ticks (no tick writer); adding a new
+  release compacts inactive history (P-09).
+- `assertStateInvariants` is called on every tick by `runTick`
+  (`src/farmbench/engine/tick.ts:121-123`), so any malformed release state is
+  rejected at tick time.
 
-## Technical support vs economics
+## Evidence matrix
 
-- **Technical support: partially functional.** The mechanism is present, single-sourced and
-  settled; the repeatability blocker (BEN-02), the double charge (BEN-03) and the silent spray kill
-  (BEN-04) remain.
-- **Economic result: not established; bounded negative at current published bands.**
+| Claim | Class | File / symbol |
+|---|---|---|
+| Cost = `round(acres * 2000)`; 40 ac → 80,000¢ | `source-verified` | `beneficials.ts:168-171`; `scenario.ts:702-704` (F-001 = 40 ac) |
+| Soybean ceiling / price | `source-verified` | `src/farmbench/catalog/data/crops/soybean.json` (70 bu/ac, 1150¢/bu) |
+| Max yield-loss bands | `source-verified` | `pests.ts:368-399` (`two_spotted_spider_mite` 0.3, `soybean_aphid` 0.2) |
+| Quality → cumulative quality → harvest value | `source-verified` | `agronomy.ts:2066`; `phenology.ts:847-867`; `crop-completion-harvest.ts:1381, 1468-1552` |
+| Invariant validates release cap/ids/window | `source-verified` | `invariants-extra.ts:537-565` |
+| Invariant validates beneficial lot quantity only | `source-verified` | `invariants-extra.ts:2620-2626` |
+| Invariants run every tick | `source-verified` | `tick.ts:121-123` |
+| Year-boundary winter-kill / active-only cap | `source-verified` | `beneficials.ts:75-84`, `148-154` |
+| NAV sums lot `valueCents` | `source-verified` | `scoring.ts#collectRawSums` (851-855) |
+| Committed test pins 28-day window | `committed-artifact` | `tests/unit/engine/beneficial-window.test.ts` |
 
-## Findings
+## Required trace summary
 
-- **BEN-02, BEN-03, BEN-04, BEN-10** as ranked in `findings-and-fixes.md`.
+| Trace item | Value |
+|---|---|
+| Public tool / action | `release_beneficials`; reads via `scout_field`, `get_observation`, `get_nav_breakdown` |
+| Exact schema | stage 2 |
+| Registration / availability | stage 2 |
+| Handler | `field-work.ts#release_beneficials` |
+| Engine mutation | `beneficials.ts#releaseBeneficials`; harvest settlement through `agronomy.ts` |
+| Scheduler / Night caller | agronomy night settlement; `runTick` invariant gate |
+| Persisted state / invariants | `field.beneficials`, `field.cropQuality`, `cropStand.cumulativeQuality`, inventory lot, ledger |
+| Observation / alert | `scout_field`, `get_observation`, `beneficialExpiryAlerts` |
+| Ledger / NAV settlement | ledger debit `crop_protection`/credit `cash`; NAV via cash + inventory (defective, P-01) + harvested lot value |
+| Evidence class | `source-verified` (no runtime result) |

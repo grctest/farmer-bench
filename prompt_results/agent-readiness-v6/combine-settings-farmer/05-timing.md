@@ -1,31 +1,42 @@
-# Stage 5 — Timing
+# 05. Timing
 
-**Run record.** seed = not run (source-only; no dispatcher probe authorized) · rulesetId = `realism_v1` · opening scenario = `standard` · horizon = 365 days (1,460 ticks). All claims below are **source-verified** unless labelled otherwise.
+**Evidence class:** source-verified (no runtime probe).
+**Probe parameters (not executed):** seed = run seed, `rulesetId` = `realism_v1`, opening scenario = default starting farm, horizon = 365 days / 1,460 ticks.
 
-**Stage verdict: Fully functional.** Work-window suitability, trafficability, forecast frost, calibrated dry-down/shatter, moisture-coupled loss and operator skill at completion are all live. Overrides are explicit and priced, and queued orders revalidate conditions at dispatch rather than completing on stale timing truth.
+## Stage verdict
+
+**Partially functional.** Booking-time gates (work window, trafficability, frost, harvest window, hand-labour crew) and completion-time physics (calibrated dry-down, shatter, moisture/delay loss, operator skill, frost risk) are all live. The gap is that a queued or proposal-activated order does not re-validate the smoke/lightning work window on the day it actually dispatches.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (exact symbol) | Evidence class |
-| --- | --- | --- | --- |
-| Exposed | Pass | `harvest_field` admits `trafficOverride`, `frostOverride`/`frost_override`, `forecastMinC`/`forecast_min_c` (`registry/field-work.ts#661-664`); work-window read tool at `registry/work-windows.ts#48`; `get_crop_guide`/`get_field_status` expose maturity (`lat.md/tool-catalog.md`). | source-verified |
-| Reachable | Pass | `closedWindowBlock` (`registry/field-work.ts#187-205`) refuses a closed window unless overridden; frost gate requires an explicit override and seeded forecast (`registry-work-order-harvest.ts#506-535`); caller `forecastMinC` cannot clear seeded frost risk. | source-verified |
-| Executed | Pass | `workWindowGateForOrder` (`engine/work-windows.ts#340`) is re-applied at dispatch via `workWindowGateForDispatch` (`engine/scheduler/index.ts#598-609`, called #1821/#1923) with current `activeEvents` and `completedTick`; completion-time frost/moisture/skill effects run in `crop-completion-harvest.ts`. | source-verified |
-| Effective | Pass | `moistureCoupledHarvestLossPct` (`harvest-moisture.ts#373-402`, live at `crop-completion-harvest.ts#807`): 0.4 pt/point wet, 0.5 pt/point dry-shatter, 0.3 pt/delay. `workerSkillFactor` (`workforce.ts#1190-1209`, live at `crop-completion-harvest.ts#1379`) reduces realized quality with skill/fatigue. Seeded dry-down via `estimateFieldHarvestMoisturePct` and calibrated `CALIBRATED_DRYDOWN` (`lat.md/crop-operations.md` §Valuation and moisture). | source-verified |
-| Observable/recoverable | Pass | `workWindowAlerts` (`work-windows.ts#374`) emits smoke/lightning notices with `enablingTool`; `get_work_order_resume` / `get_action_capacity` show restart delays; frost gate returns `FROST_RISK` with `enablingTool: get_advice`. | source-verified |
-| Settled/durable | Pass | Settled moisture, test weight, grade and delay/rain are written on the lot and in the harvest report (`crop-completion-harvest.ts#1441-1464,1470-1504`); NAV reads the persisted lot value. | source-verified |
-| Repeatable/economical | Pass | Overrides are boolean and bounded; queued orders recheck current state; no caller-controlled weather/price can relax a gate. | source-verified |
+| Gate | Evidence | Source | Class |
+|---|---|---|---|
+| Booking work-window gate | `fieldWorkToolEntries` `harvest_field` invokes `workWindowBlock(state, fieldId, 'harvest', trafficOverride)` before `createHarvestWorkOrder`; returns `PRECONDITION_FAILED` with `WORK_WINDOW_CLOSED`, reasons and `enablingTool` when closed | `src/farmbench/tools/registry/field-work.ts:695-705`; `src/farmbench/tools/work-window-gates.ts:19` | source-verified |
+| Work-window verdict | `assessWorkWindow` combines smoke index (≥55 restrict, ≥35 marginal), lightning (base 0.06, summer 2×) and trafficability into `spray`/`harvest`/`outdoor` statuses with enabling tool; `workWindowGate` adds cached day and restart delay | `src/farmbench/engine/work-windows.ts:189`, `:304`, `:340` | source-verified |
+| Alerts | `workWindowAlerts` raises smoke/lightning alerts and feeds `buildObservation` | `src/farmbench/engine/work-windows.ts:374`; `src/farmbench/engine/observe.ts:5509` | source-verified |
+| Trafficability | `isTrafficable(soil)` (frozen ground < 2 °C or ~95% field capacity) gates booking (`FIELD_NOT_TRAFFICABLE`) and every scheduler tick (pauses with `WORK_ORDER_PAUSED`) | `src/farmbench/engine/soil.ts:684`; `src/farmbench/tools/registry-work-order-harvest.ts:255`; `src/farmbench/engine/scheduler/index.ts:986`, `:1264` | source-verified |
+| Traffic override priced | `trafficOverride` disables only the trafficability leg and flows into the machinery work-weather context for mud wear/fuel uplift; it is explicit on the order/effect | `src/farmbench/engine/scheduler/index.ts:595`; `src/farmbench/engine/machinery-system.ts:284-300`, `:361-373` | source-verified |
+| Harvest calendar window | `harvestWindowBlock` refuses dry bean/sugar beet dates outside their catalog window and any year-offset window beyond a 365-day horizon (`OUTSIDE_HARVEST_WINDOW`, with `requiredHorizonDays`) | `src/farmbench/tools/harvest-gates.ts:68`; `src/farmbench/tools/registry-work-order-harvest.ts:268` | source-verified |
+| Frost gate | `harvestFrostOutcome` reads seeded forecast; `harvestFrostRefusal` refuses unless `frostOverride`; flagged orders persist `frostQualityRisk`, and completion multiplies value by `1 - frostQualityRisk` | `src/farmbench/tools/harvest-gates.ts` (`harvestFrostOutcome`, `harvestFrostRefusal`); `src/farmbench/tools/registry-work-order-harvest.ts:380-420`; `src/farmbench/engine/crop-completion-harvest.ts:1382` | source-verified |
+| Dry-down / moisture | `estimateHarvestMoisture` → `estimateFieldHarvestMoisturePct` (temperature factor, rain pause/rewet, 35% ceiling, optional humidity/VPD and calibrated soybean EMC) | `src/farmbench/engine/harvest-moisture.ts:30`; `src/farmbench/engine/crop-completion-harvest.ts:832` | source-verified |
+| Moisture/delay loss | `moistureCoupledHarvestLossPct` (0.4/pt above safe moisture, 0.5/pt below shatter threshold, 0.3/day delay) is the live loss in completion; dry-shatter is disabled in that call and priced instead through the calibrated `harvestShatterFactor` to avoid double count | `src/farmbench/engine/harvest-moisture.ts:378`; `src/farmbench/engine/crop-completion-harvest.ts:880-900` | source-verified |
+| Operator skill | `workerSkillFactor(state, order.operatorId)` multiplies the settled value factor at completion | `src/farmbench/engine/workforce.ts:1342`; `src/farmbench/engine/crop-completion-harvest.ts:1464` | source-verified |
+| Queued revalidation gap (C32-F2) | `activateOperationWorkOrder` does not call the work-window gate; the scheduler re-checks trafficability, operator qualification, machine state and capacity for queued/active orders, but not smoke/lightning; `workWindowGateForOrder` is only called from the resume paths (`resumeWeatherPausedOrders`) | `src/farmbench/tools/registry-work-order-activation.ts:143`; `src/farmbench/engine/scheduler/index.ts:1264`, `:1844`, `:1946` | source-verified |
+| Overrides summary | `mismatchOverride`, `frostOverride`, `trafficOverride` are explicit booleans; mismatch and frost persist priced effects on `effectData`, traffic flows to wear/fuel; none is accepted as a weather-window override | `src/farmbench/tools/registry-work-order-harvest.ts:274-420` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool / action + schema.** `harvest_field` timing args (`field-work.ts#661-664`); `get_crop_guide`, `get_field_status`, `get_action_capacity`, `get_work_orders`, `get_work_order_resume`.
-- **Registration / availability predicate.** `fieldWorkToolEntries#17` phase `'*'`; frost/window gates run both at creation (`closedWindowBlock`, `createHarvestWorkOrder` frost branch `registry-work-order-harvest.ts#506-535`) and at activation (`registry-work-orders.ts#1058-1106`).
-- **Handler.** `createHarvestWorkOrder` derives `frostForecastMinC` from `forwardHarvestForecastMinC(seed, …)` (`registry-work-order-harvest.ts#208-228,519-527`) and persists accepted quality risk on `effectData`; `workWindowGateForDispatch` re-derives the gate at dispatch.
-- **Engine mutation.** `assessWorkWindow`/`workWindowGateForOrder` (`work-windows.ts#189,340`), `isTrafficable` (`engine/soil.ts#684`), `frostHarvestGate` (`engine/weather.ts#1471`), `estimateFieldHarvestMoisturePct`/`moistureCoupledHarvestLossPct` (`harvest-moisture.ts#30,373`), `workerSkillFactor` (`workforce.ts#1190`), `calibratedDrydownRatePctPerDay`/`soybeanShatterBushelsPerAcre` (`calibrated-weather.ts`, per `lat.md/crop-operations.md`).
-- **Scheduler / Night caller.** `engine/scheduler/index.ts#598-609` rechecks the window for every dispatch (#1821, #1923); stalled orders get `resumeAfterTick`/`autoResumeDecision` (`carry-over.ts#638`).
-- **Persisted state / invariants.** `effectData.frostOverride`/accepted quality risk, `lot.moisturePct`/`testWeight`/`grade`/`harvestReport`, `extendedSystems.workWindow.today` (smoke/lightning/restart), worker fatigue/skill; combine/effect bound invariants in `invariants-foundation.ts#873-880`.
-- **Observation / alert.** `workWindowAlerts`, `FROST_RISK`/`LIGHTNING_WINDOW`/`TRAFFICABILITY` codes with enabling tools, forecast read via `get_advice`/`get_advice` paid weather service.
-- **Ledger / NAV settlement.** Moisture/grade change the lot's per-unit value and NAV; delay/rain drive forage factor (`foragePriceFactor`, `harvest.ts#565+`); no separate cash posting for timing itself.
-- **Exact source symbols.** `assessWorkWindow`, `workWindowGate`, `workWindowGateForOrder`, `workWindowAlerts`, `workWindowGateForDispatch`, `isTrafficable`, `frostHarvestGate`, `estimateFieldHarvestMoisturePct`, `moistureCoupledHarvestLossPct`, `workerSkillFactor`, `forwardHarvestForecastMinC`.
+- **Booking:** `harvest_field` → `workWindowBlock` (smoke/lightning/trafficability) → `createHarvestWorkOrder` → maturity/trafficability → `harvestWindowBlock` → header/settings → frost verdict → `createOperationWorkOrder` (physics plan) → `maybeActivateCropWorkOrder` (activate immediately or leave queued).
+- **Each tick:** `runScheduler` re-checks field trafficability, operator qualification/fatigue, machine capability and capacity; pauses with `paused_weather` where applicable; `resumeWeatherPausedOrders` re-runs the full `assessWorkWindow` + `autoResumeDecision` on resume.
+- **Completion:** `applyHarvestCompletion` (or zoned equivalent) re-derives moisture from persisted stand/weather, applies moisture/delay/shatter/bird/exposure/frost and `workerSkillFactor` at the completion tick — not from a booking-time snapshot.
+- **Durability:** timing effects persist on `effectData` and the lot (`harvestReport`, moisture, grade, `valueCentsPerUnit`); the harvest summary row records revenue/cost/net.
 
-**Not re-probed.** No timed harvest was dispatched; revalidation at dispatch is derived from the two live call sites in the scheduler loop, not from an observed queued-order run.
+## Status
+
+- Exposed: yes
+- Reachable: yes
+- Executed: yes (completion-time physics, not stale booking truth)
+- Effective: yes for trafficability/frost/moisture/skill; **no** for re-checking smoke/lightning on queued dispatch
+- Observable / recoverable: yes (alerts + enabling tools; `get_field_microclimate`/`manage_work_windows`)
+- Settled / durable: yes
+- **Outcome:** partially functional (C32-F2).

@@ -1,64 +1,43 @@
-# Stage 2 - Class yield ceiling on the crop plan
+# Stage 2 — Class yield ceiling on the crop plan
 
-## What works (source-verified)
+> Does the class cap apply to real settled yields rather than documentation only?
 
-- The class multiplier is applied when a stand is created, on both paths:
-  - whole field: `src/farmbench/engine/crop-completion.ts#applyPlantCompletion`,
-    `soilClassMultiplier = soilClassYieldMultiplier(field.soilClass)` at line
-    834, folded into `yieldPotential(...)` at 1051-1059 and persisted on the
-    stand at 1146;
-  - zones: `src/farmbench/engine/crop-zones.ts#plantZone`, lines 518-528,
-    `soilClassYieldMultiplier(validated.zone.soilClass ?? input.soilClass)`
-    folded into `yieldPotential(...)` and persisted at line 568.
-- The cap is on realised yield, not documentation: a stand's
-  `biologicalYieldPerAcre` can never exceed `yieldPotentialPerAcre`
-  (`src/farmbench/engine/phenology.ts#advanceCropStand`, lines 818-824), and
-  both harvest paths mint from the stand's potential
-  (`src/farmbench/engine/crop-zones.ts#zoneHarvestYieldPerAcre`, 1189-1220;
-  whole-field in `crop-completion-harvest.ts`, around 671-760).
-- `lat.md/enterprise-economics.md#Varieties and soil grading` documents the
-  class table as a fixed per-class ceiling separate from pH sufficiency, so
-  liming cannot lift it.
+## What works
 
-## Previous finding H1 - resolved
+- **Single class authority.** `src/farmbench/engine/soil-grading.ts#soilClassYieldMultiplier` is the only class lookup. The values come from `catalog/data/realism/grading.json` via `SOIL_CLASS_YIELD_MULT` (with the published fallback).
+- **Whole-field planting.** `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` computes `soilClassMultiplier = soilClassYieldMultiplier(field.soilClass)` (around line 835) and feeds it to `yieldPotential` (line ~1054), storing `yieldPotentialPerAcre` on the stand. `src/farmbench/engine/yield.ts#yieldPotential` multiplies `catalogMaxYield × soilClassMultiplier × plantingFitness × seedQuality × populationFactor`.
+- **Zoned planting.** `src/farmbench/engine/crop-zones.ts#plantZone` computes `soilClassMultiplier = soilClassYieldMultiplier(validated.zone.soilClass ?? input.soilClass)` (lines 536–542) and stores `yieldPotentialPerAcre` on the zone stand. Opening zones inherit the parent field's class: `src/farmbench/engine/scenario.ts#buildOpeningStripZonesForField` passes `soilClass` into every zone (lines 304–347), and `crop-zone-commit.ts#plant` commits through `zonesOf(field)` (`field.zones`), which contain that class.
+- **Flows to settlement.** `src/farmbench/engine/crop-completion-harvest.ts` builds biological yield from `stand.yieldPotentialPerAcre` (line ~754). The zoned harvest path uses `src/farmbench/engine/crop-zones.ts#zoneHarvestYieldPerAcre` and `crop-zone-commit.ts` (line ~840), which also start from the zone stand's `yieldPotentialPerAcre`.
+- **Deliberate no-double-count.** Whole-field harvest passes `soilClass: undefined` into `soilGradingQualityFactor` (`crop-completion-harvest.ts`, ~line 1001) so the class ceiling is applied once, at planting, not again in the value factor.
+- **Docs.** `lat.md/enterprise-economics.md` states the class ceiling is a fixed per-class ceiling separate from `phQualityFactor`; `lat.md/crops.md#Yield and harvest` describes `yieldPotential` and `biologicalYield`.
 
-The previous H1 ("zoned harvest bypasses the class yield ceiling",
-`harvestZone` passing `soilClassMultiplier: 1`) is resolved. `harvestZone`
-(`src/farmbench/engine/crop-zones.ts`, line 1229) no longer takes a class
-multiplier at all; the ceiling is applied once at zone planting and carried on
-the stand. No literal `soilClassMultiplier: 1` remains in `crop-zones.ts`. This
-is a different mechanism than the previous fix suggested, but it closes the
-bypass on the default opening zones.
+## Runtime probe (`seed=1`)
 
-## Gaps for an agent
+- Direct `plantZone` on the opening zones (corn, day 121): class `B` → `yieldPotentialPerAcre = 90.095`, `soilClassMultiplier = 0.85`; class `A+` → `yieldPotentialPerAcre = 105.994`, `soilClassMultiplier = 1`. This is the same function the tool's zoned commit path calls.
+- Direct `yieldPotential({catalogMaxYield:200, soilClassMultiplier:soilClassYieldMultiplier('B'), ...}) = 170`; `A+ = 200` — the 15% class-B ceiling is on the realised yield ceiling, not a display label.
+- A `plant_field` invocation with a pre-stocked seed lot (`seed-corn`, 1,360,000 seeds for 40 acres) after `configure_machine {machineId:'row_crop_tractor_150', attachmentId:'planter_8row', operation:'plant'}` returned `OK` and activated a planting order (public surface accepts the class-bearing field). A full completion/harvest cycle was not driven in this pass.
 
-- **Classless zones still bypass the ceiling (Medium; M1).** The fallback in
-  `plantZone` is `input.soilClass`, and both call sites leave it undefined
-  (`src/farmbench/engine/crop-zone-commit.ts`, 868-921 / 922-973). Opening
-  zones carry the class, but a `define_management_zones` plan without explicit
-  per-zone `soilClass` (`src/farmbench/tools/registry/advanced-systems.ts`,
-  2673-2694) replaces them with classless zones; `buildFieldZonesFromPlan`
-  (`src/farmbench/engine/field-zones.ts`, 382-391) does not default the class.
-  A well-meant zone redefinition silently removes the ceiling.
-- **No attribution of the class loss (Medium; M2).** `harvestExplainView`
-  (`src/farmbench/engine/observe-views.ts`, 2970-2976) returns `undefined`
-  whenever `field.cropStand` is absent - which is every zoned field - and even
-  when it runs, the class is not part of its grading entry
-  (`soilGradingQualityFactor({ soilClass: undefined, ... })`, line 3176).
-  The agent sees `soilClassMultiplier` on the field block but no settled loss
-  share, and no per-zone explain at all.
-- **The persisted `soilCeiling` is dead state (Low; L3).** It is written only
-  on the whole-field plant path (`crop-completion.ts`, 1241-1244) and read only
-  by invariants (`state/invariants-foundation.ts`, 95-98); no tool, observation
-  or settlement reads it, and the zoned path never writes it.
-- No test pinning zoned and whole-field settlement equal for one zone was
-  added (the previous H1 fix suggestion); the remediation instead added
-  `finalStandFraction` parity.
+## What is broken or missing for an AI agent
 
-## Fix
+- **The prompt's "zoned planting bypasses the class ceiling" caveat is resolved in current source.** `plantZone` now reads `validated.zone.soilClass`, opening zones are seeded with the field class, and `crop-zone-commit` commits the field's realism zones. The caveat should be re-tested by an automated unit test rather than carried forward as an open defect.
+- **Finding F-05 — the counterfactual lens never varies the class ceiling.** `src/farmbench/runner/lifecycle-drivers-environmental.ts` defines `soil-class-ceiling-stones-farmer` with `seam: 'field.stoneLoad + soil N'`, careful `{stoneLoad:0, ...FERTILE}` and control `{stoneLoad:3, ...DEPLETED}`. Neither arm changes `field.soilClass` or `field.lime`, so the published validity evidence cannot prove the class ceiling or stale lime are economically live.
+- **Class ceiling is not exposed as an explicit factor in the harvest response.** The agent sees `yieldPotentialPerAcre` on the stand and `soilClassMultiplier` in observation; there is no separate `classCeiling` line in the harvest report, so a settlement audit has to infer the ceiling from the planted stand.
 
-1. Pass `soilClass: field.soilClass` in both `plantZone`/`replantZone` call
-   sites, and default `soilClass` to the field class in `createFieldZones`.
-2. Publish a per-zone `soilGradingSplit` and a per-zone stand/potential read
-   (see M2/M4).
-3. Either write and publish `soilCeiling` from the zone path or delete it.
+## Fixes
+
+- Keep the class multiplier at planting only (as now) and add a class arm to the fixed-seed counterfactual: e.g. a `soil-class-ceiling-stones-farmer` variant with `{soilClass:'A+'}` vs `{soilClass:'C'}` (and a `lime`: stale vs fresh arm), so the lens actually exercises the prompt's seams.
+- Add a regression test asserting `plantZone` and whole-field planting both propagate `SOIL_CLASS_YIELD_MULT[field.soilClass]`, including a zoned case on `field.zones`.
+- Optionally add a `classCeiling` field to harvest settlement so reported yield decomposition matches the persisted `stand.soilClassMultiplier`.
+
+## Cited files
+
+- `lat.md/enterprise-economics.md` (Varieties and soil grading)
+- `lat.md/crops.md` (Yield and harvest)
+- `src/farmbench/engine/soil-grading.ts#SOIL_CLASS_YIELD_MULT`, `#soilClassYieldMultiplier`
+- `src/farmbench/engine/yield.ts#yieldPotential`, `#biologicalYield`
+- `src/farmbench/engine/crop-completion.ts#applyPlantCompletion`
+- `src/farmbench/engine/crop-zones.ts#plantZone`, `#zoneHarvestYieldPerAcre`
+- `src/farmbench/engine/crop-zone-commit.ts`
+- `src/farmbench/engine/scenario.ts#buildOpeningStripZonesForField`
+- `src/farmbench/engine/crop-completion-harvest.ts`
+- `src/farmbench/runner/lifecycle-drivers-environmental.ts`

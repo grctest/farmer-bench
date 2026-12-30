@@ -1,56 +1,42 @@
-# Stage 3 — Fees
+# Fees
 
-Question: are `FORWARD_PREMIUM_BPS` and `MIN_PRICE_FEE_BPS` actually charged rather than
-displayed, and do the published fee bands reach cash?
+## Scope
 
-## What the docs promise
+Are `FORWARD_PREMIUM_BPS` and `MIN_PRICE_FEE_BPS` actually charged rather than displayed?
 
-- `lat.md/marketing-channels.md`: `FORWARD_PREMIUM_BPS` sets the premium and
-  `forwardOfferPriceCents` quotes offers; `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT` and
-  `MIN_PRICE_FEE_BPS` price shortfall and cap minimum-price signing fees; calibrated fee bands for
-  HTA locks/rolls/shortfalls, basis, minimum-price and deferred-pay storage live in
-  `CONTRACT_FEE_BANDS`.
+## Live caller chain
 
-## What is real (runtime-probed, seed 1)
+| Constant | Source | Live use | Probe result |
+|---|---|---|---|
+| `FORWARD_PREMIUM_BPS = 450` | `marketing-contracts.ts:134` | `forwardOfferPriceCents` (line 425) → `signForwardContract` line 604 → stored `priceCentsPerUnit`, paid at settlement | day-120 spot 495 → signed 517; spot at delivery 455 |
+| `MIN_PRICE_FEE_BPS = 150` | `marketing-contracts.ts:139` | `signForwardContract` line 668 (`Math.min(premium+service, price × 150/10000)`) → `postLedgerEntry` "Min-price floor fee" | 400 bu @ 467 → fee 2,802c |
+| basis lock fee (`CONTRACT_FEE_BANDS.basisLock`, 0–2c, midpoint 1c) | `calibrated-finance.ts:45` | `signForwardContract` line 760-775 | 400 bu → 400c |
+| HTA lock fee (`CONTRACT_FEE_BANDS.htaLock`, 2–4c, midpoint 3c) | `calibrated-finance.ts:42` | `priceHtaContract` line 909-940 | 400 bu → 1,200c |
+| `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT = 15` | `marketing-contracts.ts:136` | `settleDueForwardContracts` line 1472-1480 | see [07-shortfall.md](07-shortfall.md) |
 
-Cash before the four signings was `10,000,000c`; after forward + HTA + basis + min_price it was
-`9,999,250c` — a delta of exactly **750c**. That is the min-price fee only:
-`min(minimumPricePremium(22.5) + minimumPriceService(4), floor 500 × MIN_PRICE_FEE_BPS 150/10,000) ×
-100 bu = 7.5 × 100 = 750c`, posted as "Min-price floor fee" (`marketing-contracts.ts` lines 623–655).
-So `MIN_PRICE_FEE_BPS` is a real charge and `FORWARD_PREMIUM_BPS` is real as a *price term*: the
-forward offer was `481 = round(460 × 1.045)` and the settlement paid 481.
+Both fees are real ledger postings, not display-only:
 
-## What is display-only or inconsistent (source-verified + runtime-probed)
+- Min-price signing (`FWD-0-120-0004`): `marketing` debit 2,802 / `cash` credit 2,802; cash delta −2,802.
+- Basis lock (`FWD-0-120-0003`): `professional_fees` debit 400 / `cash` credit 400; cash delta −400.
+- HTA lock (`FWD-0-120-0002`, day 130): `professional_fees` debit 1,200 / `cash` credit 1,200; cash delta −1,200. A second `price_hta` is rejected ("HTA contract is already priced").
 
-1. **HTA lock fee is never charged.** `htaLockFeeCentsPerBu()` (2–4c band, midpoint 3c) appears only
-   in `contractFeeBandMenu` (marketing-contracts.ts lines 57–90), in observation
-   (`observe-views.ts` lines 1770–1786, 1922–1938) and as an *addend to the HTA advice truth*
-   (`src/farmbench/engine/market-advice.ts` lines 265–269: `truth = price + htaLockFee`). It has no
-   ledger posting in `priceHtaContract` or `signForwardContract`. The probe's 750c delta contains
-   no HTA fee (100 bu × 3c would have added 300c).
-2. **Basis lock fee is never charged.** `basisLockFeeCentsPerBu()` (0–2c, midpoint 1c) appears only
-   in the same menu/observation and the basis advice truth (`market-advice.ts` lines 253–263). The
-   probe signed a basis contract with no basis fee.
-3. **Deferred-pay storage fee has no caller.** `src/farmbench/engine/calibrated-finance.ts#deferredPayStorageFeeCents`
-   (lines 109–122) is exported and never invoked anywhere in `src/`.
-4. **The menu is not settlement authority.** `get_contract_terms` publishes a 22.5c/bu min-price
-   premium + 4c/bu service fee, but the actual charge is capped at 150 bps of the floor (7.5c/bu on
-   the probe). An agent reading the menu would over-estimate the cost by ~3.5×.
-5. **The HTA "fee" acts as a price premium, not a cost.** When an HTA signal is used,
-   `adviceHtaDecision` bounds the lock to ±1% of the engine price around a truth that already
-   includes `+htaLockFee`; the fee biases the locked price upward instead of being charged.
+The forward premium is not a separate cash fee: it is baked into the contract price at signing (`round(spot × 1.045)`) and realized as `crop_sales` cash at delivery (400 × 517 = 206,800c). That is consistent with the design ("forward offers lock price with premiums").
 
-## How to fix
+## Findings
 
-- Decide one authority per band: either post `htaLockFeeCentsPerBu()` at `price_hta` (and
-  `basisLockFeeCentsPerBu()` at basis signing, deferred storage at deferred payment), or remove
-  those bands from `contractFeeBandMenu`, the observation fee bands and the advice truth.
-- Publish `appliedFeeCents` next to each band (min-price should show the 150 bps cap actually
-  charged) so the menu and the ledger cannot disagree.
-- If the HTA lock fee stays a cost, stop adding it to `adviceTopicTruth`'s price.
+### F-04 (Medium) — the published minimum-price fee band is always capped away
 
-## Evidence
+`contractFeeBandMenu()` (`marketing-contracts.ts:56`) publishes `minimum_price_premium = 22.5c/bu` and `minimum_price_service = 4c/bu` (sum 26.5c/bu). The actual charge is `min(26.5, price × MIN_PRICE_FEE_BPS / 10_000)` (line 668). For a 467c/bu floor that cap is 7.005c/bu, so the agent is charged 2,802c (400 × 7.005) rather than the 10,600c implied by the menu. The menu is therefore misleading for every grain quote below ~1,767c/bu.
 
-- `runtime-probed`: play probe above (cash delta 750c; ledger memo "Min-price floor fee").
-- `source-verified`: `CONTRACT_FEE_BANDS` and fee helpers in `calibrated-finance.ts`; call sites
-  listed above; `grep deferredPayStorageFeeCents` returns only its definition.
+**Fix:** publish the effective capped cents-per-bu in `contractFeeBandMenu` (or add a `capBps`/`effectiveFees` field to `sign_marketing_contract` and `get_contract_terms`) so the number the agent plans with is the number it pays.
+
+### F-08 (Low) — `forwardSettlementReceipt` omits signing-time fees
+
+`forwardSettlementReceipt` (`marketing-contracts.ts:118`) reports `grossCents`, `dryingFeeCents`, `penaltyCents`, `netCents` and the *menu* as `feeBands`, but never includes the basis/HTA/min-price fee actually charged at signing. A reader computing contract P&L from `receipt.netCents` overstates it by those fees.
+
+**Fix:** add charged `feeCents` (and per-band charged amounts) to `ForwardSettlementReceipt` and populate it from the persisted contract/ledger.
+
+## Status
+
+- Evidence class: `runtime-probed` + `source-verified`.
+- Outcome: **pass on charging**; the published fee band overstates the actual minimum-price fee (F-04), and receipts omit it (F-08).

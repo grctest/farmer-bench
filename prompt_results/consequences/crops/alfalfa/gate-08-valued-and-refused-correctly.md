@@ -1,42 +1,81 @@
 # Gate 8 — Valued and refused correctly
 
-**Gate verdict: Partial.** Every outlet shares `effectiveGradeForLot` and `settledLotPriceCents`, so a sample lot earns less everywhere; but no alfalfa-specific hard refusal exists, and the wet-bale refusal is enforced only on `sell_forage`, not on the `sell_spot` path that can also move a hay lot.
+**Verdict: Partially functional.**
+
+Every forage sale consumes the persisted lot grade and moisture through the one
+grade table (`GRADE_DISCOUNTS`), and a ≥22% bale refuses at bale time and at
+sale. A sample lot earns 15% less everywhere it can be sold. But the named
+forage buyers (`processor`, `feed_mill`, `coop_contract`) do not exist for hay,
+the contract fallback does not apply to hay (`cropId` is `'hay'`), and one
+secondary outlet (donation) is missing the unsafe-forage gate.
 
 ## Trace tuple
 
-| Element | Trace |
+| Slot | Evidence |
 |---|---|
-| Public tool/action and schema | `sell_forage` (markets, order 51.9); `sell_spot`; `settle_specialty_contract`; direct channels (`marketChannelsToolEntries`) |
-| Registration/availability predicate | M/A/E; no prerequisite domain |
-| Handler | `marketsToolEntries` `sell_forage` invoke (`markets.ts:700-...`); `markets-tool-sell-spot.ts`; `markets-specialty.ts:807` |
-| Engine mutation | Inventory decrement, lot depletion, contract settlement, specialty contract status |
-| Scheduler/Night caller | Sale is tool-side; Night handles storage/co-storage risk and contract settlement |
-| Persisted state | Inventory lot quantity/value, `forage.lots[].depleted`, `scheduled`/contract rows, ledger |
-| Observation/alert | Saleable-lot slices; `namedDeadlines` for specialty delivery dates |
-| Recovery action | Drying (grain only), feed diversion, disposal |
-| Buyer/disposal gate | `forageLotSaleBlockReason` (wet bale); `settledLotPriceCents` (`saleRefusal`, `cropQualityRefusal`, `contractSaleMode`); `specialtyIdentityGates`; `contaminationDowngrade` |
-| Ledger/NAV settlement | `cash` / `crop_sales` posting; inventory debit |
-| Exact source symbols | `src/farmbench/engine/forage.ts#forageLotSaleBlockReason`, `#haySiloHeatingRisk`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/crop-quality.ts#cropQualityRefusal`; `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS`; `src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade` |
+| Public tool / action and schema | `sell_forage` (`registry/markets.ts`; args `product`, `quantityKg`, `lotId`) |
+| Registration / availability predicate | order 51.9, phase `M/A/E`, no state predicate |
+| Handler | `sell_forage` invoke → `forageLotSaleBlockReason` → `lotSettlementGuard` → `effectiveGradeForLot` → `settledLotPriceCents` → `sellSpotLot` |
+| Engine mutation | `sellSpotLot` reduces inventory, credits `crop_sales`/`cash` |
+| Scheduler / Night caller | n/a (direct sale); Night storage pass can downgrade the lot via `advanceStoredCropQuality` |
+| Persisted state | `inventory[].grade`, `storageQuality.moisturePct`, `extendedSystems.forage.lots[].unsaleable` |
+| Observation / alert | `forageLots` moisture/quality; `forage:combustion`, `UNSAFE_FORAGE_REFUSED` |
+| Recovery action | `sell_forage`, `manage_forage`, disposal duty |
+| Buyer / disposal gate | `forageLotSaleBlockReason` → `WET_BALING_COMBUSTION_RISK`; `lotSettlementGuard`; `chargeUnsafeForageDisposalOnce` |
+| Ledger / NAV settlement | `sellSpotLot` posts `crop_sales`/`cash`; refused lot pays zero and posts a disposal cost |
+| Exact source symbol | `GRADE_DISCOUNTS` (`engine/grade-discounts.ts:15`), `settledLotPriceCents` (`engine/market-sale-paths.ts:645`), `buildSettlementTicket` (`engine/elevator.ts:884`), `forageLotSaleBlockReason` (`engine/forage.ts:320`), `effectiveGradeForLot` (`engine/drying.ts:1474`) |
 | Evidence class | source-verified |
 
-## Outlet consistency
+## Grade and price truth (source-verified)
 
-| Outlet | Grade truth | Wet/moisture refusal | Notes |
-|---|---|---|---|
-| `sell_forage` (hay/silage) | `effectiveGradeForLot(lot)` → `GRADE_DISCOUNTS` | `WET_BALING_COMBUSTION_RISK` when `haySiloHeatingRisk` (>20% moisture and >24 h holding at 25 °C) | The `>=22%` and `unsaleable` branches are unreachable (baling refuses ≥22 first) |
-| `sell_spot` (elevator) | Same `settledLotPriceCents`; severe-moisture sampling only when `elevatorLot` (unit `bu` or oilseed lb) | **No wet-bale gate**; a `kg` hay lot is not an `elevatorLot`, so no moisture rejection | This is a gate inconsistency for hay lots |
-| Direct channels (`direct_csa`, `food_hub`) | Same settlement helper downstream | Unit gate only when the channel declares a unit; alfalfa has none, so `expectedUnit` is `undefined` and any lot unit passes (`market-channels.ts:594-607`) | A `t`-unit lot can be booked where the channel implies bushels |
-| Specialty `premium_alfalfa` | `specialtyIdentityGates` + `contractSettlementCents` | Programme documents (moisture certificate 14–16%, grade certificate US No. 1) | US No. 2/sample forfeits the premium; `contaminationDowngrade` appends `_downgraded`, which prices at the 5% default haircut |
+- `GRADE_DISCOUNTS`: `US No. 1` 0%, `US No. 2` 2%, `sample` 15%; unknown grade
+  falls back to `DEFAULT_GRADE_DISCOUNT = 0.05`.
+- `alfalfaForageQuality` emits only `US No. 1`, `US No. 2` or `sample`.
+- `sell_forage` computes `marketPriceCentsPerUnit` from the catalog `hay` price
+  × RFV factor (clamped 0.6–1.2) × (1 − spoilage share) and passes
+  `effectiveGradeForLot(lot)` into `settledLotPriceCents`. Caller `grade`/price
+  keys are echoed in `ignoredArgs`.
+- `settledLotPriceCents` returns `min(lot settled value, grade-adjusted market
+  quote)` for ordinary lots (a state-derived factor above 1 is the only
+  exception); a caller cannot raise either side.
+- `buildSettlementTicket` is the elevator settlement helper; the hay sale does
+  not use it (the hay sale posts directly through `sellSpotLot`), which is the
+  main reason the alfalfa contract gate does not apply.
 
-## Price ladder (committed-artifact)
+## Refusal paths
 
-`GRADE_DISCOUNTS`: `US No. 1` 0, `US No. 2` 0.02, `sample` 0.15, default unknown 0.05.
+| Condition | Where refused | Code |
+|---|---|---|
+| moisture ≥ 22 at baling | `baleForage` | `WET_BALING_COMBUSTION_RISK` |
+| moisture ≥ 22 at sale | `forageLotSaleBlockReason` | `WET_BALING_COMBUSTION_RISK` |
+| `unsaleable` (heating & quality < 60) | `forageLotSaleBlockReason` | `WET_BALING_COMBUSTION_RISK` |
+| lien / graded hold / quarantine | `lotSettlementGuard` | shared codes |
+| contract review outstanding | `contractReviewBlock` | `CONTRACT_REVIEW_REQUIRED` |
 
-- A sample bale: 15% haircut at every outlet that reads the grade.
-- A US No. 2 bale: 2%.
-- `contaminationDowngrade` grade (`US No. 1_downgraded`) is not in the table → 5% default, which is *worse* than US No. 2 but *better* than sample. The programme's stated "forfeits the premium" is honoured, but the downgraded label prices between No. 2 and sample, not at the commodity floor described in the programme text.
+## Anti-laundering assessment
 
-## Notes
+- **Relabelling**: the lot's persisted `grade` is read by `effectiveGradeForLot`;
+  a caller `grade` on `sell_forage` is echoed as ignored. No upgrade.
+- **Lot split**: quantity is bounded by the lot's inventory quantity; splitting
+  does not reset grade/moisture.
+- **Another buyer**: `sell_spot`/`settle_elevator` are bushel-only (hay is `kg`,
+  rejected as `UNIT_MISMATCH`/`NON_BUSHEL_LOT`), and the direct channels do not
+  list `hay`. The only hay outlet is `sell_forage`.
+- **Donation / feed diversion**: `donate` checks `lotConsumptionBlock` and
+  `lotSettlementGuard` but **not** `isUnsafeForageLot`/`forageLotSaleBlockReason`.
+  A wet/unsaleable hay lot is therefore not refused by the donation path, so a
+  damaged bale can be given away instead of paying the disposal duty. No value
+  is minted, so this is a Medium gap (F-21).
+- **Insurance / forced sale**: `sell_forage` is the only outlet and applies the
+  same refusal; forced-liquidation NAV marks the hay at its book value.
+- **Year rollover**: no reset of `grade`, `moisturePct`, `unsaleable` or
+  `depleted`.
 
-- No caller label can upgrade a grade: the bale grade is capped by `applyBaleGradeCap`/`baleMustinessGradeCap` at mint, and `effectiveGradeForLot` only caps further.
-- `premium_alfalfa` is registered in `SPECIALTY_PROGRAMME_TERMS` with `approvedSkuIds: []` and no `allowedCropIds`, so `specialtyProgrammeAcceptsCrop` returns true for alfalfa (`specialty-contracts.ts:1132-1140`).
+## Gaps
+
+- No hay buyer channels (`processor`, `feed_mill`, `coop_contract`); only the
+  spot `sell_forage` exists (F-10).
+- `sell_forage` passes `cropId: lot.productId` (`'hay'`), so the alfalfa contract
+  fallback (`CONTRACT_FALLBACK_FACTOR = 0.8`) and `premium_alfalfa` never apply
+  to hay (F-10).
+- The donation outlet does not consume the unsafe-forage refusal (F-21).

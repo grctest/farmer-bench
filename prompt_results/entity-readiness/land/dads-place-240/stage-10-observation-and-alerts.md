@@ -1,31 +1,39 @@
-# Stage 10 — Observation and alerts (`dads_place_240`)
+# Stage 10 — Observation and alerts
 
-**Claim audited**: `get_field_status`, `get_land_auctions`, `buildObservation`, `MAX_OBSERVED_NOTICES`, `NEAR_TERM_DEADLINE_DAYS`, lease-notice alerts and `zoneBriefingAlerts` disclose high price, B+ soil and expansion value plus the next enabling tool and deadline; hidden notices/deadlines are findings.
-
-**Stage verdict**: **Fully functional**.
+**Verdict: Partially functional (source-derived; runtime not re-probed).**
+`buildObservation` publishes alerts (priority-capped at 100), deadlines within 3 days, notices, asset-sale quotes and zone alerts. The lease notice/renewal deadlines are on the named-deadline wall with `give_lease_notice` / `get_lease_status` enabling tools. `get_field_status` and `get_land_auctions` disclose B+ soil, tile drainage and the 790,000¢/ac sale reserve. The gaps: no field-level parcel price readout (DP-11), a post-185 lease shows an already-overdue deadline (DP-03), and the sale-lot engine reserve is mislabelled (DP-09).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| Observation builder | `observe.ts#buildObservation`, `observe.ts#v6ObservationViews` | source-verified | Pass |
-| Notice / deadline caps | `observe-views.ts#MAX_OBSERVED_NOTICES = 100`, `#NEAR_TERM_DEADLINE_DAYS = 3`; prompt floor selects 8 alerts / 8 deadlines / 25 notices (`providers/prompt.ts#selectPromptAlerts`, `#truncatePromptToFloor`) | source-verified | Pass |
-| Lease deadlines | `observe-alerts.ts#namedDeadlines` publishes `lease:{id}:notice` (enabling `give_lease_notice`) and `lease:{id}:renewal` (enabling `get_lease_status`) | source-verified | Pass |
-| Zone alerts | `realism/zone-observation.ts#zoneBriefingAlerts` called in `observe-views.ts#...` (line 5034) | source-verified | Pass |
-| Price / soil / expansion disclosure | `get_land_auctions` (reserve, engine reserve, soil class), `get_field_status` (soil class/chemistry), `get_nav_breakdown` (land bucket) | source-verified | Pass |
-| Enabling-tool integrity | `enabling-tool-integrity.ts#validateRegisteredToolReference`, `observe-alerts.ts#noticeEnablingTool` normalize hints against provider-visible names | source-verified | Pass |
+| Gate | Evidence | Class |
+|---|---|---|
+| `buildObservation` / `buildObservationTail` | `engine/observe.ts:5509`; `observe-views.ts:7459` | source-verified |
+| `MAX_OBSERVED_NOTICES = 100`, priority for pond notices, passive tail | `observe-views.ts:138,7760-7795` | source-verified |
+| `NEAR_TERM_DEADLINE_DAYS = 3` filter for obligations/scheduled; named deadlines horizon | `observe-views.ts:141,7672` | source-verified |
+| Lease notice and renewal named deadlines with `give_lease_notice`/`get_lease_status` | `observe-alerts.ts:780,984-1000` | source-verified |
+| `zoneBriefingAlerts` folded into the alert fan-in | `observe-views.ts:7597` | source-verified |
+| `assetSales.parcels` publishes owned quote/basis/netCash with `sell_land` | `observe-views.ts:2760-2795` | source-verified |
+| `get_field_status` publishes `soilClass`, trafficability, drainage, weedRisk, water budget, microclimate-derived reads | `tools/registry/observability.ts:504-720` | source-verified |
+| `get_land_auctions` publishes `soilClass`, reserve, neighbour preview, window code, `daysUntilClose` | `land-auctions.ts:148-320` | source-verified |
+| `get_field_status` omits parcel quote/market value | `observability.ts:600-720` | source-verified (DP-11) |
+| Lease created after day 185 publishes an overdue notice deadline in the current year | `observe-alerts.ts:984` | source-verified (DP-03) |
 
-## Full trace
+## Trace
 
-- **Public tools / actions**: `get_observation`, `get_field_status`, `get_land_auctions`, `get_notices`, `get_work_orders`, `get_lease_status`, `get_nav_breakdown`.
-- **Registration / availability**: all registered once, non-placeholder, phase `*` (grounding in any window).
-- **Handler → observation**: `buildObservation` aggregates fields, work orders, alerts, deadlines, notices, opportunities and NAV; notice volume capped by a single actionable-first slice from `MAX_OBSERVED_NOTICES`; published ids fully sorted and `noticeCount`/`noticesDropped` consistent.
-- **Scheduler / Night**: Night notices with deadlines are mirrored into scheduled rows (`value-added-processing.ts#recordNightNotice`) and projected by `observe-alerts.ts#scheduledDeadline`.
-- **Persisted state / invariants**: observations are read-only; `assertRegisteredToolsInstalled` fails closed on bad tool references after registry install.
-- **Ledger / NAV**: no posting; advisory slices labelled `advisory-projection`/`advisory-forecast` with `settlementInput: false` and ids disjoint from `settlementBasis.persistedIds`.
-- **Evidence class**: source-verified.
+| Element | Evidence |
+|---|---|
+| Public tools | `get_observation` (observe), `get_field_status`, `get_land_auctions`, `get_lease_status`, `get_drainage_risk`, `get_field_microclimate` |
+| Handler | `observe.ts#buildObservation`, `observe-views.ts#buildObservationTail`, registry readers |
+| Engine mutation | read-only projection of persisted state; no writes |
+| Night/scheduler caller | observation built each round/phase from post-tick state |
+| Persisted state | projections over `land.parcels`, `leases.agreements`, `landAuctions.lots`, `fields`, `scheduled`, `notices` |
+| Observation | alerts (incl. zone briefing), deadlines, notices, `cashFlow`, `assetSales`, `infrastructure` watch |
+| Ledger/NAV | read-only; `observation` reconciles to `computeNav` |
+| Invariants | observation reads state validated by `assertStateInvariants` on tick |
 
-## Notes
+## Findings
 
-- No hidden notice or unreachable deadline was found for dads-specific state: auction window (`daysUntilClose`, `windowCode`), lease notice (day 185), renewal and renegotiation expiry (14 days) all surface with enabling tools.
-- `get_field_status` alone does not print the parcel purchase price; the price/expansion signal is in `get_land_auctions` and, post-purchase, `get_nav_breakdown`. This is adequate disclosure across the read surface, not a hidden-state defect.
+- **DP-11 (Low)** — the parcel acquisition quote/market value is not on `get_field_status`.
+- **DP-03 (Medium)** — a post-185 lease publishes an already-overdue day-185 notice deadline.
+- **DP-09 (Low)** — sale-lot `engineReserveCentsPerAcre` is a rent figure the sale gate ignores.
+

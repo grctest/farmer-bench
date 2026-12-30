@@ -1,19 +1,31 @@
-# Spray-hand stage 1 — Identity, role and reachability
+# Stage 1 — Identity, role and reachability
 
-**Result: Pass.** Evidence: source-verified.
+## Scope
+
+`WORKER_SPECIALTIES.spray_hand` exists as a distinct production specialty (`minSkill = 0.6`, label "Crop-protection application"), can be assigned through `manage_workforce`, exposes a `WorkerState` gate and is reachable in the opening state without forged credentials.
+
+## Stage verdict
+
+**Partially functional** — the specialty is distinct, published and reachable; the standing-duty reservation effect is broken (SPRAY-04).
 
 ## Evidence matrix
 
-| Claim | Source | Class |
-|---|---|---|
-| `WORKER_SPECIALTIES.spray_hand` distinct, minSkill 0.6, label "Crop-protection application" | `engine/workforce.ts#WORKER_SPECIALTIES` :39–45 | source-verified |
-| Unique worker `id`, WorkerState with skill/certs/fatigue | `engine/labor.ts#WorkerState` :80–131 | source-verified |
-| Specialty on `WorkerSeamState`, not WorkerState (documented design) | `engine/workforce.ts#setWorkerSpecialty` :991–1010; prompt stage 1 explicitly expects the seam | source-verified |
-| `workerAvailable` gates hired hands | `engine/labor.ts#workerAvailable` :499–509; `scheduler/index.ts#operatorQualifiedForOperation` :309 | source-verified |
-| No alias collapses spray_hand into field worker / equipment operator | `scheduler/index.ts#SPECIALTY_FOR_OPERATION` :248–269 (`spray:'spray_hand'`, `till/plant/harvest:'machine_operator'`) | source-verified |
-| `manage_workforce` can hire and assign it | `tools/registry/workforce.ts` `case 'hire'` :53–90 (reuses priced `hire_worker`), `case 'specialty'` :213–233 | source-verified |
-| Opening state reachability | `manage_workforce` has no `available` gate; `tools/registry.ts#availableToolsForState` :1054–1088 | source-verified |
+| Layer | Detail | Source symbol | Evidence class |
+|---|---|---|---|
+| Public tool / schema | `manage_workforce` (`domain: labor`, `phase: M/A/E`, `action: manage_workforce`) actions `hire` (optional `specialty`), `specialty`, `status`, `certify`, `spray_duty`, `gaps`. `hire_worker` is also exposed. Schema from `input-schema-fallbacks` with `additionalProperties:false`. | `tools/registry/workforce.ts#workforceToolEntries`; `tools/registry/labor.ts#laborToolEntries` | source-verified |
+| Registration / availability | Registered once in `TOOL_REGISTRY`; no prerequisite domain on `labor` tools. `hire_worker` has `available: externalLaborAllowed`. | `tools/registry.ts#availableToolsForState`; `tools/registry/workforce.ts` | source-verified |
+| Identity | `WORKER_SPECIALTIES.spray_hand = { label: 'Crop-protection application', minSkill: 0.6 }`; `isWorkerSpecialtyId` guard; `setWorkerSpecialty` checks `worker.skill >= minSkill` then writes `WorkerSeamState.specialty`. | `engine/workforce.ts#WORKER_SPECIALTIES`, `setWorkerSpecialty` | source-verified |
+| Worker seam | `WorkerState` (id, skill, hourlyWageCents, shiftHours, fatigue, payAccruedCents, employed, certifications); `WorkerSeamState.specialty`. | `engine/labor.ts#WorkerState`; `engine/state/foundation-seams.ts#WorkerSeamState` | source-verified |
+| Reachability | Opening fleet contains `sprayer_pull_60ft`; hire market via `get_hire_market` gives candidate skill; `manage_workforce action=hire` calls `hire_worker` then `setWorkerSpecialty`, returning the pre-hire state if the skill floor fails. No alias collapses `spray_hand` into another specialty. | `tools/registry/workforce.ts` lines 58–104; `tools/registry/labor.ts` `hire_worker` | source-verified |
+| Availability / fatigue gate | `workerAvailable` requires employed, no injury/illness, no time off, fatigue < 90 and hours <= 1.5× shift. | `engine/labor.ts#workerAvailable` | source-verified |
+| Persisted state / invariant | `assertStandingDutiesState` validates specialty ids, duty shapes and non-negative counters. | `engine/state/invariants-extra.ts#assertStandingDutiesState` | source-verified |
+| Observation | `manage_workforce action=status` returns `specialty`, `minSkill`, `skill`, `certAttempts`; `get_worker_performance` returns the rolling score. | `tools/registry/workforce.ts` `status`; `tools/registry/labor-performance.ts#get_worker_performance` | source-verified |
+| Ledger / NAV | `hire_worker` posts the hiring cost; no per-specialty premium. | `engine/labour-management.ts#hiringCostCents`; `engine/ledger.ts#postLedgerEntry` | source-verified |
 
-## Trace
+## Trace summary
 
-Tool `manage_workforce` (`labor`, `M/A/E`, order 98.1) → handler `workforce.ts` registry → `hireWorker`/`hireMarketCandidate` (`engine/labour-management.ts:22,711`) + `setWorkerSpecialty` → `state.workerSeams`; observed via `observe.ts#CrewReadinessObservation.specialty`. Invariants: `state/invariants.ts#assertStandingDutiesState`. No cash/quality settlement needed for identity itself. Documentation drift: American-spelling `engine/labor-management.ts` is absent; British `labour-management.ts` is the single live hiring authority (SPRAY-08).
+An agent reads `get_hire_market` → hires with `manage_workforce action=hire specialty=spray_hand` (or hires then `action=specialty`). `setWorkerSpecialty` enforces the 0.6 skill floor against the persisted `WorkerState`. The alias-free closed specialty table keeps `spray_hand` distinguishable from `machine_operator` in `SPECIALTY_FOR_OPERATION`. The only reachability defect is that a spray duty booked against the hand (`action=spray_duty`) then blocks that hand from spray work orders (SPRAY-04).
+
+## Findings referenced
+
+- SPRAY-04 (spray standing duty blocks its own hand), SPRAY-11 (American-spelling citation drift).

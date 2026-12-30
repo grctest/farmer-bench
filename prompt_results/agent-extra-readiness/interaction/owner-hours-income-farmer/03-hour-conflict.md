@@ -1,80 +1,35 @@
-# Stage 3 - Hour conflict
+# Hour conflict
 
-**Verdict:** WORKS-WITH-GAPS
-**Evidence:** source-verified; runtime-probed: none (dispatcher probe skipped).
-**Intent (committed-artifact):** `lat.md/enterprise-economics.md#Ancillary income`
-("off-farm work and ancillary enterprises add capped income with owner-hour
-conflicts").
+## Scope
 
-## Claim
+Trace `ownerHourConflict`; a request beyond the published owner-hour allowance must be rejected without posting income.
 
-A request beyond the published owner-hour allowance must be rejected without
-posting income.
+## Source trace
 
-## Source trace (exact fields)
+- `src/farmbench/engine/ancillary-income.ts#ownerHourConflict(offFarmHours, ownerHoursAvailable)` returns `offFarmHours > ownerHoursAvailable`; both arguments validated by `requireNonNegative` (finite, ≥ 0).
+- Handler (`src/farmbench/tools/registry/finance.ts#record_ancillary_income`):
+  - `const OWNER_ANCILLARY_HOURS_AVAILABLE = 12` (module constant, matches `OWNER_OPERATOR_BANDS.maxHoursPerDay` from `catalog/data/labour/labour.json`).
+  - `const ownerHours = numberArg(input, 'ownerHours', units + offFarmHours)`.
+  - Guard: `(input['ownerHours'] !== undefined || offFarmHours > 0) && ownerHourConflict(ownerHours, ownerHoursAvailable)` → returns `{ code: 'CAPACITY_EXCEEDED', data: { ownerHours, ownerHoursAvailable: 12 } }` before any ledger entry, settlement marker, standing hit, or state mutation.
+- Ordering: the conflict check runs after work-evidence validation and before `daysLate`/`completed`/settlement-marker handling, so a rejected call posts nothing.
+- Other owner-hour consumers share the same conflict helper: `accept_custom_job`/`acceptCustomJob` (`src/farmbench/engine/custom-job-market.ts`) and `hostAgritourism` (`src/farmbench/engine/diversified-enterprises.ts`), the latter against `ownerHoursForState`'s shared day budget.
 
-| Field | Current source |
+## Runtime probe (seed 1, day 1 morning)
+
+| Call | Result |
 |---|---|
-| Schema | `ownerHours` (alias `owner_hours` mirrored by `normalizeToolArgKeys`, `registry-types.ts:354-399`), `offFarmHours`. |
-| Registry / availability predicate | The conflict guard itself is conditional: `(input['ownerHours'] !== undefined \|\| offFarmHours > 0)` (`finance.ts:2902-2905`). |
-| Handler | `src/farmbench/engine/ancillary-income.ts#ownerHourConflict` (`:83-90`) = `offFarmHours > ownerHoursAvailable` (strict `>`; exactly 12 is allowed, >12 rejected). Called from `finance.ts:2900-2911`; `ownerHoursAvailable = OWNER_ANCILLARY_HOURS_AVAILABLE = 12` (`finance.ts:176`); `ownerHours = numberArg(input, 'ownerHours', units + offFarmHours)` (`:2901`). |
-| State mutation | None on rejection: the guard returns the original `state` (`:2906-2910`). |
-| Ledger posting | None on `CAPACITY_EXCEEDED`. |
-| Observation | `data: { ownerHours, ownerHoursAvailable }` (`:2909`). |
-| Invariant | Strict over-allowance check; rejection is side-effect free and happens before any settlement/once-key/posting logic. |
-| Evidence class | source-verified. |
+| `ownerHourConflict(12, 12)` | `false` (12 is allowed) |
+| `ownerHourConflict(13, 12)` | `true` |
+| `record_ancillary_income { offFarmHours: 13, wageCentsPerHour: 2000 }` | `CAPACITY_EXCEEDED`, `{ ownerHours: 13, ownerHoursAvailable: 12 }`, cash delta 0 |
 
-## What works
+## Invariants and gaps
 
-- `ownerHourConflict` is a clean strict comparison with non-negative validation
-  (`:87-89`), so a request of exactly the 12-hour allowance is accepted and a
-  request above it is rejected.
-- For wage-only work (`offFarmHours > 0`) the check always runs, returns
-  `CAPACITY_EXCEEDED`, and leaves state untouched.
-- For an explicit `ownerHours` argument the check also runs, including when the
-  snake_case alias `owner_hours` is supplied (the dispatcher mirrors it to
-  `ownerHours` before the handler reads it).
+- Per-call invariant holds: an explicitly oversized `offFarmHours` (or `ownerHours`) request is rejected with zero cash movement.
+- **Gap (F1):** the guard is conditional on `input.ownerHours !== undefined || offFarmHours > 0`. On the custom-work path with `offFarmHours = 0` and no `ownerHours`, the check is skipped, and the default `ownerHours` is `units` (job count) rather than derived hours. See [04-custom-work-parity.md](04-custom-work-parity.md) and [findings-and-fixes.md](findings-and-fixes.md).
+- **Gap (F2):** the handler checks only the request against a private 12-hour constant and never consults `ownerHoursForState` or charges `wellbeing.workedHoursToday`, so it does not enforce the shared owner-day budget that `accept_custom_job` and `hostAgritourism` enforce.
 
-## What is broken or missing
+## Evidence class
 
-- **F1 (high):** the guard condition is `(input['ownerHours'] !== undefined ||
-  offFarmHours > 0)`. A custom-work call that omits `ownerHours` **and** has
-  `offFarmHours === 0` skips the check entirely, even though `ownerHours`
-  defaults to `units + offFarmHours`. `post_custom_offer` accepts any positive
-  safe-integer `units` (`finance.ts:2715-2722`), so a multi-unit job can settle
-  beyond the 12-hour allowance with no conflict check and no rejection.
-- **F2 (medium):** when `ownerHours` *is* supplied, its value is caller-owned;
-  the handler never derives custom-work hours from the published offer. The
-  sibling path `src/farmbench/engine/custom-job-market.ts#customJobOwnerHours`
-  (`:205-211`) *does* derive `round(units * hoursPerUnit + offFarmHours)`
-  unconditionally, so the two entry points disagree. The 12-hour allowance is
-  also a local literal (`finance.ts:176`) duplicating the published constants
-  `CUSTOM_JOB_OWNER_HOURS_AVAILABLE` (`custom-job-market.ts:31`) and
-  `OWNER_OPERATOR_BANDS.maxHoursPerDay` (`labor.ts:522-525`, catalog value 12 in
-  `catalog/data/labour/labour.json:25`), creating single-source drift risk.
+- `source-verified`: `ownerHourConflict`, handler guard and ordering, constant and catalog alignment.
+- `runtime-probed`: boundary calls 12/13 and rejection envelope.
 
-## Scope note
-
-Per the prompt, wage eligibility is governed **only** by owner hours and the
-12-hour conflict check. Worker injury/illness are hired-labour staffing
-constraints and are not evaluated here. Already-worked farm hours are not
-subtracted by this handler; that is folded into F3 as a workload-signal /
-repeat-allowance concern rather than a separate "injury gate" claim.
-
-## Fix
-
-- Remove the conditional and call `ownerHourConflict` unconditionally on the
-  resolved `ownerHours` (F1). Derive custom-work hours from published units and
-  `CUSTOM_JOB_HOURS_PER_UNIT` instead of trusting the caller, and consolidate
-  the allowance behind one published authority (F2). See
-  `findings-and-fixes.md` for exact symbols.
-
-## Regression scenarios
-
-- Positive: `post_custom_offer` with `units: 20`, then `record_ancillary_income`
-  for that offer with completed harvest evidence and **no** `ownerHours`/
-  `offFarmHours` -> must return `CAPACITY_EXCEEDED`, post nothing, and report
-  `ownerHours`/`ownerHoursAvailable`.
-- Negative: the same offer with `units: 3` and no `ownerHours` -> `OK`, posting
-  the capped amount; a wage-only call with `offFarmHours: 13` ->
-  `CAPACITY_EXCEEDED`; a call at exactly `ownerHours: 12` -> accepted.

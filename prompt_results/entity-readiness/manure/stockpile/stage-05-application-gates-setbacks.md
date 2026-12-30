@@ -1,45 +1,43 @@
 # Stage 5 — Application gates and setbacks
 
-**Evidence frame:** seed `1`, `standard` ruleset, default opening, 365-day horizon (recorded, not executed). All rows **source-verified**.
+## Scope
 
-**Verdict:** **Pass** (the gates are live in both spread handlers and mutate field soil; direct-spread mass source caveat M-01 is tracked in stage 3).
+Verify `manureSetbackCheck` (`MANURE_SETBACK_M` water 30 m, well 30 m, house 90 m; the feet table 200/50/800 ft), `manureWinterSpreadAssessment` and the prohibition rules gate a real spread work order and change the field's nutrient state, not just a report.
 
-## Public tool / action and exact schema
+## Trace
 
-- `apply_manure` — `src/farmbench/tools/registry/manure.ts#manureToolEntries` order 19, domain `field_work`, phase `*`, generated schema. Handler reads `herdId|herd_id`, `fieldId|field_id`, `manureKg|manure_kg`, `acres`, `applicationMethod|application_method`, `hoursToIncorporation|hours_to_incorporation`, `waterClass|water_class`, `incorporatedWithin24hSameDate|...`, `permanentVegetatedBufferFt|...`, `snowCoverCm|...`, `groundFrozen|...`, `emergencyDnrVariance|...`, `animalUnitCapacity|...` (last five echoed as ignored where appropriate).
-- `manage_manure action=apply` — `src/farmbench/tools/registry/manure-storage.ts#manureStorageToolEntries` `:344-365`, closed schema (`windrowId`, `fieldId`), `M/A/E`.
-
-## Registration and availability predicate
-
-`apply_manure` is phase `*` and provider-visible (registry.ts:968, :1054); dispatcher reflection window still limits it to memory/clock/read tools, so night spreads are possible but reflection spreads are not. `manage_manure` is `M/A/E`. No `available` predicate gates either.
-
-## Handler → engine mutation → persisted state
-
-| Gate | Source symbol (exact) | Evidence |
+| Item | Evidence (current source) | Class |
 |---|---|---|
-| Setback constants | `src/farmbench/engine/manure-application.ts#MANURE_SETBACK_M` `:560-564` — water 30 m, well 30 m, house 90 m; `#MANURE_SETBACK_FT` `:573-579` — high-quality water 200 ft, mitigated 50 ft, Outstanding Iowa Water 800 ft, `feetToMetres 0.3048`. | source-verified |
-| Calibrated metre resolution | `#manureSetbackMetres` `:603-629` — outstanding 800 ft; high-quality 200 ft or 50 ft when incorporated within 24 h same date or with ≥50 ft buffer; otherwise 30 m. | source-verified |
-| Setback check | `#manureSetbackCheck` `:646-703` — `waterOk/wellOk/houseOk/breach`, `efficacyFactor: breach ? 0.5 : 1`, warnings. Unknown distances are treated as compliant by the pure helper; **both callers add an explicit unknown-distance penalty** (`manure.ts:577-589`, `manure-storage.ts:1052-1064`). | source-verified |
-| Winter rule | `#MANURE_WINTER_RULES` `:140-158` (snow-covered days 296–32 with ≥10 cm, frozen days 338–32; liquid CFO >500 AU); `#manureWinterSpreadAssessment` `:204-280`; `#manureVarianceActive` `:182-192` requires persisted `emergency_dnr_variance` stamped to `issuedYearIndex` — caller boolean ignored and echoed (`manure.ts:478-483, :829`). | source-verified |
-| Calendar fallback | `#isWithinProvisionalWinterManureBan` `:118-132` (days 296–365, 1–32) used when calibrated assessment is not applicable (`manure.ts:499-502`, `manure-storage.ts:1091-1093`), so solid stockpile compost is still gated in winter. | source-verified |
-| Free-will enforcement | `manure.ts#applyManure` `:499-644` — winter/frozen/rain/setback/late-incorporation/unsafe-freeboard breaches each cut efficacy and `recordViolation(...)`; repeat runoff breaches add `community_complaint` (`:634-644`). `manure-storage.ts#applyFinishedCompost` `:1058-1097` mirrors setback/winter with `recordViolation`. | source-verified |
-| Nutrient conversion | `#calculateManureNutrients` `:456-547` from `MANURE_PROFILE_BANDS`/`MANURE_PROFILES` `:37-97` (swine 50/35/30, beef 15/10/12, dairy 24/12/22, poultry 60/55/40) with volatility bands `:282-345`; `#validateManureProfile` `:348-384`, `#validateManureApplicationRecordUnits` `:387-430`. | source-verified |
-| Field mutation | `manure.ts:702-710` `applyNutrients(field.soil, scaled.soilApplication)` + `withOrganicMatter`; `manure-storage.ts:1120-1130` the same for compost, using `fieldWeatherProfileForField` for local snow/frozen truth (`:1075-1082`). | source-verified |
-| Persistence | `ManureApplicationRecord` (`state/manure-state.ts:59+`) appended in `compliance.manureApplicationRecords` with `efficacyFactor`, `setbackBreach` and `storageDrawn: true` (`manure.ts:653-680`); compost removes the windrow (`manure-storage.ts:1133-1142`). | source-verified |
-| Caller-forged values | `manure.ts:325-338` ignores `animalUnitCapacity`; `:459-460` echoes `snowCoverCm`/`groundFrozen`; `:540-556` echoes caller setback fields when not stamped on the field; profile values are engine tables, not caller inputs. | source-verified |
-| Invariants | `validateManureApplicationRecordUnits` throws on mass-balance/per-acre/efficacy failures (`manure.ts:681-701`); `assertStateInvariants` runs after the tick (`tick.ts:117`). | source-verified |
+| Metric table | `MANURE_SETBACK_M = { waterM: 30, wellM: 30, houseM: 90 }` (`src/farmbench/engine/manure-application.ts:636-640`) | source-verified |
+| Calibrated feet | `MANURE_SETBACK_FT = { highQualityWaterFt: 200, outstandingIowaWaterFt: 800, mitigatedFt: 50, feetToMetres: 0.3048, minimumVegetatedBufferFt: 50 }` (`:649-656`); `manureSetbackMetres` (`:679-720`) applies 200 ft for high-quality water (50 ft when incorporated within 24 h on the same date or with a ≥ 50 ft buffer) and 800 ft for Outstanding Iowa Waters | source-verified |
+| Check | `manureSetbackCheck` (`:722-788`) returns `breach`, `efficacyFactor: 0.5` on breach/1 otherwise, and warnings; it never throws on breach and never blocks | source-verified |
+| Winter rule | `manureWinterSpreadAssessment` (`:281-347`) applies only when nutrient basis is `thousand_gallons` and `animalUnitCapacity > 500`; snow-covered (day ≥ 296 or ≤ 32, ≥ 10 cm) and frozen-ground (day ≥ 338 or ≤ 32) prohibitions; a state-issued `emergency_dnr_variance` is the only exemption (`manureVarianceActive`, `:183-190`) | source-verified |
+| Legacy ban | `isWithinProvisionalWinterManureBan` (`:119-138`) Dec 21–Apr 1; used when the calibrated rule is not applicable | source-verified |
+| Caller trust | `apply_manure` reads `field.waterClass`, `field.incorporatedWithin24hSameDate`, `field.permanentVegetatedBufferFt`; caller-supplied copies are pushed to `ignoredArgs`; caller `emergencyDnrVariance`, `snowCoverCm`, `groundFrozen`, `animalUnitCapacity` are ignored and echoed (`registry/manure.ts:286-380, 402-430, 540-580`) | source-verified |
+| Soil mutation | `apply_manure` applies scaled N/P/K through `applyNutrients` and builds organic matter via `withOrganicMatter`; writes a `ManureApplicationRecord` with gross nutrient fields and the efficacy factor; `applyFinishedCompost` applies scaled N/P/K and removes the windrow | source-verified |
+| Compost path | `applyFinishedCompost` repeats the same setback + winter gates and records violations on breach (`manure-storage.ts:1010-1090`) | source-verified |
+| Violation recording | breach paths call `recordViolation` with `kind: 'manure_runoff' | 'manure_window' | 'manure_frozen'`; three prior runoff breaches escalate to `community_complaint` (`registry/manure.ts:625-644`) | source-verified |
+| Enabling prerequisite | `set_field_setbacks` (`src/farmbench/tools/registry/water.ts:603-700`) stamps catalog-derived distances and optional `waterClass`/`permanentVegetatedBufferFt` on a field | source-verified |
+| Work order | **none** — application is a synchronous tool mutation, not a scheduler work order | source-verified |
 
-## Observation / alert
+## Gaps found in this stage
 
-- `apply_manure` returns display-only `applicationRules` (`manure.ts:759-796`) projecting required setbacks, winter windows, `planRequired` from `manureManagementStatus`, gross/applied nutrient effects and `basis` labels; the tool never computes its own gate.
-- `manureAlerts` and `observe.ts#manureReadinessObservation` expose MMP cadence, storage freeboard and windrow readiness with enabling tools (stages 1, 7).
-- Violations persist in `extendedSystems.compliance.violations` and feed the Night inspection lottery (`finance/compliance-night.ts#inspectionLotteryNight`).
+- **STK-06 (Medium):** there is no spread work order and no spreader-capacity gate; the result states `laborMachineryAndSpreadingCost: 'not_modeled'`, so the "insufficient spreader capacity" failure mode has no code path.
+- **STK-09 (Medium):** opening fields do not carry `distanceToWaterM`/`distanceToWellM`/`distanceToHouseM`; `manureSetbackCheck` treats undefined as OK but the tool separately marks `setbackDistancesUnknown`, halves efficacy and records a `manure_runoff` violation, returning no `set_field_setbacks` enabling tool. The first spread of the season is therefore penalised until the agent discovers `set_field_setbacks`.
+- **STK-14 (Low):** `apply_manure` has no `REQUIRED_TOOL_ARGS` groups; an empty call returns `UNKNOWN_FIELD`/`UNKNOWN_ID` rather than a boundary `VALIDATION_ERROR`.
 
-## Ledger / NAV settlement
+## Evidence matrix
 
-- `apply_manure` posts no cash (description: "application labor, machinery, and cost are not modeled", `:846`); nutrient value changes soil state, which `scoring.ts#environmentalQualityBreakdown` prices via soil N/P/K buckets (`lat.md/scoring.md:29`).
-- `applyFinishedCompost` charges the catalog soil-amendment cost through `applySoilAmendment` (4,200¢/acre) — posted once, idempotent per clock stamp (`soil-amendments.ts:251-263, :319-354`).
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | Pass | `apply_manure` (order 19, phase `*`), `manage_manure` (19.1), `set_field_setbacks` (105.2), `issue_dnr_variance` (19.05) |
+| Reachable | Partial | state distances must be seeded through `set_field_setbacks`; window/arrival gates |
+| Executed | Pass | handlers call the shared setback/winter functions and mutate soil |
+| Effective | Pass | N/P/K change on the field; violations recorded; efficacy applied once |
+| Observable / recoverable | Partial | warnings returned; no enabling tool for missing setbacks; no work-order capacity |
+| Settled / durable | Pass | record + violation persisted; no cash change on the gate itself |
+| Repeatable | Pass | pure helpers; repeat breaches escalate |
 
-## "Resolved since prior audit" (historical)
+## Verdict
 
-- Prompt note "setbacks/winter gates live" confirmed at `manure.ts:499-611` and `manure-storage.ts:1052-1097`, including state-issued variance-only exemption. Prior audit stage 5 (historical `stages.md:11`) was Pass; current trace adds the explicit unknown-distance penalty in both callers.
+**Partially functional** (source-only) — the setback/winter gates and soil effects are live and caller-forgery is blocked; the missing spreader work order and the unstamped default field setbacks are open.

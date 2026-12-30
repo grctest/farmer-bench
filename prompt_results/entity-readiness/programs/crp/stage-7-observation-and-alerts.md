@@ -1,39 +1,36 @@
-# Stage 7 — Observation and alerts (`crp`)
+# Stage 7 — Observation and alerts
 
-**Verdict: Partial.** After enrollment, `get_programs` and `buildObservation` publish the CRP term, payment month/day, cap and a rental deadline. Before enrollment they disclose nothing about CRP eligibility or timing, and the enrolled-state readout omits the once-guard, the paid/remaining-cap amount and a correct next enabling tool.
-
-Evidence frame: seed `1`, `standard`, default opening, 365-day horizon (recorded, not executed). All current claims are **source-verified**; no runtime probe.
+Verify `get_programs` and `buildObservation` disclose eligibility, enrolled acres, report and payment deadlines and the next enabling tool.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class | Result |
+| Surface | Source | What it discloses | Evidence class |
 |---|---|---|---|
-| `get_programs` registered once, phase `*`, read-only | `tools/registry/observe.ts#get_programs:1301-1413` | source-verified | Pass |
-| Enrolled-state CRP terms published | `observe.ts:1385-1406` (`parcels`, `contractLengthYears`, `paymentMonth`, `paymentDay`, `annualCapCents`) | source-verified | Pass |
-| `buildObservation` publishes CRP rental deadline when enrolled | `engine/observe-alerts.ts:1014-1016` (`crp:rental`, `crpPaymentDay()`, `enroll_crp`) | source-verified | Pass |
-| Eligibility disclosed pre-enrollment | `observe.ts#get_programs:1310-1378` (CRP row gated on `crpParcels.length>0`); only `apply_grant` lists `eligibleParcels` on a CRP attempt (`programs.ts:521-542`) | source-verified | **Fail (CRP-05)** |
-| Once-guard / payment amount / remaining cap disclosed | `observe.ts:1382` spreads raw `funds`; no typed `crpPaidForYear`/`annualPaymentCents`/`remainingCapCents` field | source-verified | **Fail (CRP-06)** |
-| CRP rental deadline enabling tool is actionable | `observe.ts:1397-1402` `enablingTool: 'get_programs'` (read tool); `observe-alerts.ts:1015` names `enroll_crp` | source-verified | **Fail (CRP-06)** |
-| Enrolled parcel hint names correct next tool | `engine/observe-views.ts:1695-1705` maps `crp:` → `enroll_crp` even when already enrolled | source-verified | **Low drift (CRP-09)** |
-| Breach notice observable | `transfers-night.ts:409-415`; `observe-alerts.ts:4480` `CRP_BREACH → enroll_crp`; `CRP_COVER` tool code at `tools/tool-codes.ts:586` (`CRP_BREACH` is a notice code, not a tool result code) | source-verified | Pass |
+| `get_programs` — already-enrolled CRP | `src/farmbench/tools/registry/observe.ts` (CRP block, `crpParcels.length > 0`) | `programId: 'crp'`, `parcels: string[]`, `contractLengthYears {min,max}`, `paymentMonth`, `paymentDay`, `annualCapCents`, a `crp_rental` deadline, `enablingTool: 'enroll_crp'` | source-verified |
+| `get_programs` — **not yet enrolled** | same | **no CRP entry at all** — no eligibility, no eligible-parcel list, no signup window, no enrolment/report deadline, no rate | source-verified |
+| `get_programs` — enrolled acres | same | absent: returns parcel ids only, no acres and no total | source-verified |
+| `get_programs` — enrolment/report deadlines | same | absent: only the rental payment deadline is published for CRP (the FSA deadlines are published only for ARC/PLC crops) | source-verified |
+| `get_programs` — next enabling tool | same | CRP block `enablingTool: 'enroll_crp'`, but the parcel is already enrolled; the CRP deadline's `enablingTool` is `get_programs` (self) | source-verified |
+| `apply_grant` redirect | `src/farmbench/tools/registry/programs.ts` `programId === 'crp'` | `UNSUPPORTED`, `enrollingTool: 'enroll_crp'`, `eligibleParcels: string[]`, `eligible: boolean` | source-verified |
+| `get_land_auctions` | `src/farmbench/tools/registry/land-auctions.ts` | `programEligible: true` on `auction_crp_ready_sale` | source-verified |
+| `get_fields` | `src/farmbench/tools/registry/observability.ts` | `programEligible: true` on eligible parcels' fields, `parcelFeatures` | source-verified |
+| `buildObservation` — deadlines | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` (line 1245) | `crp:rental` due `crpPaymentDay()` with `enablingTool: 'enroll_crp'` — only once enrolled | source-verified |
+| `buildObservation` — program hints | `src/farmbench/engine/observe-views.ts:2500` (`slices.programHints`) | `{ id: 'crp:<parcel>', enablingTool: 'enroll_crp' }` | source-verified |
+| `buildObservation` — pending-review notice | `src/farmbench/engine/finance/compliance-night.ts:142` | every Night emits `PROGRAM_APPLICATION_PENDING: "Program applications are pending review: crp:<parcel>"` while any `crp:` key persists | source-verified |
+| `buildObservation` — CRP eligibility | `src/farmbench/engine/observe.ts` | no CRP mention (no "eligible programmes" slice) | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Exposed** — `get_programs` (order 30, `*`) and the `get_observation` surface carry the CRP views; both are provider-visible and phase-agnostic. `source-verified`.
-- **Reachable** — any phase; a pre-enrollment agent can call `get_programs` but receives no CRP row, so it cannot learn the payment day or eligible parcels there. `source-verified`.
-- **Executed** — `get_programs` builds an FSA section for each `arc_plc:` election crop, then a single CRP section only when at least one `crp:` application exists (`observe.ts:1375-1407`). `buildObservation` adds the `crp:rental` deadline only when a `crp:` application exists (`observe-alerts.ts:1014-1016`). `source-verified`.
-- **Effective** — published terms derive from `CALIBRATED_PROGRAMS.crp`, `crpPaymentDay()` and the persisted applications; no caller label is trusted. `source-verified`.
-- **Observable and recoverable** — missed enrollment, conflict, missing report and breach all have specific codes/notices; recovery via `enroll_crp`/`file_acreage_report`/`unenroll_crp`. The typed once-guard readout and correct next-tool hints are missing (CRP-06). `source-verified`.
-- **Settled and durable** — observations are projections; the underlying `funds.crp_paid:<year>` marker is spread untyped at `observe.ts:1382`. `source-verified`.
-- **Repeatable and economical** — year-scoped markers could be projected per year but are not; economics open. `source-verified` / `not verifiable`.
+- **Public tool / action**: `get_programs` (observe, `*`), `get_notices`, the observation envelope from `buildObservation`.
+- **Registration / availability**: `get_programs` always available (`phase: '*'`).
+- **Handler**: `get_programs` in `observe.ts`; `namedDeadlines` in `observe-alerts.ts`; `buildObservation` in `observe.ts` assembling `observe-views.ts` and `observe-alerts.ts`.
+- **Engine mutation**: read-only.
+- **Scheduler / Night caller**: `compliance-night.ts` writes `PROGRAM_APPLICATION_PENDING` nightly while enrolled.
+- **Persisted state / invariants**: reads `programsState.applications` / `funds`.
+- **Observation / alert**: as the matrix.
+- **Ledger / NAV settlement**: none (read-only).
+- **Exact source symbols**: `get_programs`, `buildObservation`, `namedDeadlines`, `programHints`, `PROGRAM_APPLICATION_PENDING`.
 
-## Findings at this stage
+## Stage verdict
 
-- **CRP-05 (Medium)** — pre-enrollment CRP eligibility/timing is undisclosed (only discoverable by an attempted `apply_grant`), and late enrollment after the sweep silently forfeits the year.
-- **CRP-06 (Low)** — once-guard/payment readout gaps and a read-tool `enablingTool` on the rental deadline.
-- **CRP-09 (Low)** — stale enrolled-parcel hint pointing back to `enroll_crp`.
-
-## Resolved since prior audit
-
-- Prompt note "get_programs publishes the CRP payment day for enrolled state" — **confirmed current** at `observe.ts:1395-1400`, plus `observe-alerts.ts:1015` — do not re-report the enrolled-state disclosure as open. The findings above are the remaining pre-enrollment and typed-readout gaps.
-- Prior F-04's "deadline/readout gaps" is re-verified and narrowed to CRP-05/CRP-06 rather than restated wholesale (`historical` lead, current source re-derived).
+**Partially functional.** Observation of the *enrolled* state is real (parcels, contract length, payment month/day, cap, rental deadline, a program hint and a pending notice). Observation of the *decision* state is effectively absent: before enrolment nothing in `get_programs` or `buildObservation` advertises that CRP exists, which parcels are eligible, the signup/enrolment/report deadlines, the annual rate, or the next enabling tool; and after enrolment the published "next enabling tool" and the nightly pending-review notice are misleading (CR-07, CR-10).

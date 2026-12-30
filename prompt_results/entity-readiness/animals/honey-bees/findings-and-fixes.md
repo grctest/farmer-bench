@@ -1,23 +1,37 @@
-# Findings and fixes - honey bees
+# Findings and fixes — honey-bee colony
 
-## HB-01 - Bee chores charge labour without binding a qualified worker (Medium, open)
+Re-derived from current source on 2026-12-28. Evidence class: `source-verified` only. No runtime probe; no `bun test`, check chain, or live model provider was run.
 
-- Evidence: `src/farmbench/tools/livestock/registry-livestock-bees.ts#withApiaryChoreCount` records chore count against the 8/phase cap and `labor-system.ts#beeChoreWorkerAvailable` checks availability, but the direct-charge path does not reserve a scheduler slot (source-verified at the tool layer).
-- Impact: labour is paid without capacity accounting; an exhausted crew can be bypassed.
-- Fix: `src/farmbench/tools/livestock/registry-livestock-bees.ts#DIRECT_CHARGE_CHORE_ACTIONS` - reserve chore hours via `src/farmbench/engine/task-assignments.ts#planChore` before charging, and refuse when no qualified worker or owner hours remain.
-- Regression: positive - an exhausted crew blocks a bee chore with an actionable code; negative - a fit crew performs it once.
+| Id | Severity | Finding | Exact fix |
+|---|---|---|---|
+| **F-01** | **High** | **Bee chores do not bind a qualified worker (HB-01, still open).** `manage_bees` direct-charge actions (`place`, `feed`, `water`, `treat`, `requeen`, `split`, `reposition`, `harvest`, `clean_storage`) only call `beeChoreBlocked(state, chore, colonyId)` → `beeChoreWorkerAvailable`, which checks that *some* worker could take `BEE_CHORE_HOURS[chore]`. No work order is created, no worker hours are reserved/decremented, and the same available worker supports unlimited same-phase chores (per-colony cap 8, then a once-keyed overtime fee). The advertised "bound chore" capacity is therefore not enforced. | In `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts`, route direct-charge chores through a shared `bindBeeChore(state, chore, colonyId, workerId)` that (a) creates a minimal `manage_bees` work order with `requiredHours: BEE_CHORE_HOURS[chore]` via the scheduler, or (b) deducts `BEE_CHORE_HOURS[chore]` from the selected worker's shift and stamps the assignment. Reference the chosen worker/allocation in the tool result. Keep the per-colony phase cap as a guard, not as the capacity authority. |
+| **F-02** | **Medium** | **`buy_livestock` hides the `bees` redirect.** The `buy_livestock` input schema builds `species` from `ANIMAL_IDS.filter(id => id !== 'bees')`, so the dispatcher's Ajv validation rejects `species: 'bees'` with a generic `VALIDATION_ERROR` (long enum list, no hint) before `buyLivestock`'s dedicated `USE_APIARY_TOOL` branch (with `enablingTool: 'manage_bees action=establish'`) is reached. Safe (cannot buy bees) but not the advertised specific redirect. | In `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`, keep `bees` in the `species` union (use `ANIMAL_IDS`) and let `buyLivestock` return `USE_APIARY_TOOL` with the `manage_bees action=establish` enabling tool. Optionally add a description note that bees are acquired via the apiary. |
+| **F-03** | **Medium** | **Catalog `winter_feed_target_kg` (15 kg) is ignored.** `winterFeedRationKg` ignores its argument and returns `calibratedWinterRationKg()` = 60 lb ≈ 27.22 kg. An agent feeding to the advertised 15 kg target still carries ~12.2 kg deficit, which `settleApiaryWinterAndStorage` converts into a health/population shortfall at the year-end/spring assessment. The readout (`beeFeedTicksRemaining`) uses the 27.22 kg basis, so the published entry point and the guide number disagree. | Either set `catalog/data/apiary/apiary.json` `winter_feed_target_kg` to 27.22 (or 60 lb expressed in kg) and drop the ignore in `src/farmbench/engine/bees.ts#winterFeedRationKg`, or publish `winterRationKg` in `get_apiary_quality`/`ApiaryObservation` and state the catalog value is advisory. Prefer making the catalog authoritative (single source of truth). |
+| **F-04** | **Medium** | **Effective Varroa growth is ~26× the catalog rate.** `createApiarySystem` computes `daily_mite_growth (0.001) × varroaGrowthFactor(day, tMaxC) × MITE_SEASONAL_GAIN (26) / 4` per tick, so the realized rate is up to ≈0.026/day at the day-190 peak; the published catalog/guide number (0.001/day) understates the clock and causes late treatment. | In `src/farmbench/engine/apiary-quality.ts`/`bees.ts`, publish the effective daily growth (`daily_mite_growth * MITE_SEASONAL_GAIN * varroaSeasonFactor`) in `get_apiary_quality.miteDynamics` (and rename/document the multiplier), or fold `MITE_SEASONAL_GAIN` into the catalog and drop the constant. |
+| **F-05** | **Medium** | **Generic `VALIDATION_ERROR` for apiary capability failures (HB-03, still open).** Split blockers, requeening a non-queenless colony, treating inside an active withdrawal, and inactive-colony guards return code `VALIDATION_ERROR` with detail only under `data.reason`. Agents cannot branch on a stable apiary code. | Add dedicated codes in `src/farmbench/tools/tool-codes.ts` (`SPLIT_NOT_READY`, `TREATMENT_ACTIVE`, `COLONY_NOT_QUEENLESS`, `COLONY_INACTIVE`) and return them from the corresponding handlers in `registry-livestock-bees-actions.ts` / `registry-livestock-bees.ts`; keep `enablingTool` and the blocker list in `data`. |
+| **F-06** | **Low** | **Doc-pointer drift.** The prompt/lat pointers name `src/farmbench/engine/state/invariants.ts#assertApiaryContracts`; the implementation is in `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` and is wired into the hub at `invariants.ts:175`. | Update the citing docs/prompt to the `invariants-livestock.ts` path (or re-export from `invariants.ts`). No behaviour change. |
+| **F-07** | **Low** | **`splitGate` has no early-season bound.** Blockers cover queenright, population, health, withdrawal, syrup, prior-split recovery and `day > 365 - 25`, but nothing blocks an early-season split (e.g. before nectar day 60); early failure relies on absent bloom/feed instead of a gate. | In `src/farmbench/engine/apiary-gates.ts#splitGate`, add an optional earliest-day/window check (e.g. `day < nectar_season_start_day - buffer`) driven by `ApiaryCatalog.colony.nectar_season_start_day`, with the rule mocked in tests. |
+| **F-08** | **Low** | **Hive acquisition NAV mismatch.** Establish charges 25,000¢ cash but books `valueCents = 25000 × starting_health_pct/100 = 20000`, so opening a hive immediately drops NAV by ~5,000¢. The same health-weighted formula runs each tick, so this is consistent internal accounting but not obvious from "hive value 25000". | In `registry-livestock-bees.ts#manageBeesCore` and `engine/bees.ts#createApiarySystem`, document/return the health-weighted valuation basis explicitly (or seed valueCents at `hive_value_cents` and let the next tick reprice). |
 
-## HB-02 - Generic validation code for apiary errors (Low, open)
+## Regression scenarios
 
-- Evidence: several apiary refusals return `VALIDATION_ERROR` rather than a dedicated apiary code (source-verified on the handler read; prompt note HB-03).
-- Fix: register dedicated codes in `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES` and emit them from `registry-livestock-bees-actions.ts`.
+Every finding needs a positive and a negative regression test in `tests/`:
 
-## HB-03 - Treatment efficacy and queen-failure values are calibrated bands, not re-probed (Medium)
+- **F-01** — *negative:* with one available worker and 9 same-phase feed actions on one colony, the 9th must not silently succeed on the same free capacity (should queue/refuse and consume worker hours once) — catches the unbound-capacity bug. *positive:* `rest_worker`/another qualified worker clears the block and the chore charges the wage exactly once.
+- **F-02** — *negative:* `invokeTool('buy_livestock', { species: 'bees', head: 1 })` must return `USE_APIARY_TOOL` and `enablingTool: 'manage_bees action=establish'`, with no herd/state change. *positive:* a non-bee species still buys normally.
+- **F-03** — *negative:* feed to 15 kg on day 200 and advance to day 365; the colony must show a nonzero deficit and a year-end health/population hit (proves the catalog target is not enough). *positive:* feed to the effective 27.2 kg basis and the year-end shortfall must be zero and `deriveWinterRisk` must be `low`.
+- **F-04** — *negative:* an untreated colony's persisted `miteLevel` must match the published effective daily growth; reading `0.001/day` from the readout must not predict a real growth below the gate. *positive:* a treatment started inside 42 days must hold growth at 0 and complete the cumulative knockdown.
+- **F-05** — *negative:* each apiary rejection returns its dedicated code, not `VALIDATION_ERROR`. *positive:* the recovery hint/enabling tool still succeeds.
+- **F-06** — doc check: the `assertApiaryContracts` anchor resolves in the named file.
+- **F-07** — *negative:* a split before the nectar window is blocked with the new seasonal blocker; *positive:* the same colony after the window still splits when ready.
+- **F-08** — *negative:* establishing a hive leaves NAV at the documented health-weighted basis (or full 25,000 if changed); *positive:* NAV does not double-count the hive across ticks.
 
-- Evidence: `apiaryWinterSurvivors` and `varroaSeasonFactor` come from calibrated tables (source-verified symbols).
-- Fix: add an apiary integration test that treats a high-mite colony and asserts health recovery, then lets it run untreated and asserts decline.
+## Resolved / not-open (verified in current source)
 
-## HB-04 - Pollination-to-yield sensitivity not re-probed (High for evidence)
-
-- Evidence: `canonicalPollinationFactor` is shared by both gates (source-verified), but no paired run proves pumpkin 1.0 vs soybean 0.25 sensitivity.
-- Fix: unit test with a fixed hive count across two crops, asserting the published sensitivity ordering.
+- `apiary-gates.ts#splitGate` exists, is shared by guidance and handler, and enforces harvest/withdrawal/syrup/population/health/recovery/season.
+- Monotonic colony ids (`allocateColonyId` + `apiaryColonyHighWater`) and `contractBloomSpray` are live.
+- Spray-adjacency drift exposure is reachable through `driftExposureForPlacement` (observation + `assess_hive_siting`).
+- `certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M` is exported and used by certification validation.
+- Water/drought authorities (`colonyWaterHaulCostCents`, `WATER_HAUL_CENTS_PER_L`, `DROUGHT_DEARTH_SEVERITY`) are exported and called.
+- No `apiary-processing.ts`: honey grading lives in `apiary-quality.ts` (`honeyGrade`, `honeyGradeFromHiveState`), as expected.
+- `bees.ts` posts rent-out pollination income and reconciles contracts after colony loss.

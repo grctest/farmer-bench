@@ -1,83 +1,46 @@
-# Notice cap and character floor
+# 03 — Notice cap and character floor
 
-## Intent
+## Scope
 
-- `lat.md/providers.md#Agent observability`: two notice caps are distinct -
-  the engine-side observation slice is actionable-first at
-  `MAX_OBSERVED_NOTICES = 100`, while the prompt-side cap "keeps the newest
-  25".
-- The same section: `buildDayPrompt` defaults to a 12,000-character
-  observation budget, and the usable window is floored at
-  `MIN_USABLE_PROMPT_CHARS = 4,000`.
-- Prompt criterion 3: the 25-notice cap must prioritise severity, not
-  insertion order. Criterion 4: truncation must respect the 12,000-character
-  budget and the 4,000-character floor.
+The 25-notice cap must prioritise severity, not insertion order. Truncation must respect the 12,000-character budget and the 4,000-character floor.
 
-Notices carry no `severity` field at all (`src/farmbench/engine/observe.ts:2044-2056`
-- `id`, `code`, `message`, `day`, `yearIndex`, `phase`, `date`,
-  `enablingTool`). Actionability (`enablingTool`) is the only priority signal
-  available.
+## Design intent
 
-## Current implementation
+- `lat.md/providers.md#Agent observability` — the engine-side observation slice is actionable-first with `MAX_OBSERVED_NOTICES = 100`, pond notices ahead of generic actionable ones, passive notices only filling the remainder; "the prompt-side cap keeps the newest 25". `buildDayPrompt` defaults to 12,000 characters and `runProviderDay` floors the usable window at `MIN_USABLE_PROMPT_CHARS = 4000`.
+- `lat.md/tools.md#Observations` — notice volume is capped by one bounded, actionable-first slice; `noticeCount` and `noticesDropped` come from the same merged list.
+- Code: `src/farmbench/engine/observe-views.ts` (`MAX_OBSERVED_NOTICES`, notice slice), `src/farmbench/providers/prompt.ts` (`notices` trim step, `truncatePromptToFloor`), `src/farmbench/providers/session.ts` (`MIN_USABLE_PROMPT_CHARS`, `runProviderDay`).
 
-- Engine slice: actionable notices first (pond notices ahead of generic
-  actionable), passive notices fill the remainder, then the published array is
-  **sorted by id** (`src/farmbench/engine/observe-views.ts:5200-5234`). The
-  final `sort(byId)` discards the actionable-first ordering as far as any
-  downstream consumer is concerned.
-- Prompt slice: the `notices` trim step keeps `value.notices.slice(-25)`
-  (`src/farmbench/providers/prompt.ts:702-708`). Because the array is id-sorted,
-  this is the 25 highest ids - neither the newest by day nor severity/actionable
-  ordered. It also feeds `visibleToolNames` only in the un-trimmed form (see
-  `02-tool-name-budget.md`), so the notice text is dropped while its enabling
-  tool may stay listed.
+## 3.1 Notice cap — `runtime-probed` (fail)
 
-## Runtime probe (seed 1)
+The observation notice list is sorted by `byId` (`src/farmbench/engine/observe-views.ts`), not by severity or recency. `NoticeObservation` has no `severity` field (`noticeHasSeverityField: false`), even though `noticeSeverity(code)` exists.
 
-130 synthetic notices were appended to a real state (65 actionable with
-distinct enabling tools, 65 passive), producing ids that alternate
-actionable/passive.
+In the flooded state (150 notices, with a high-severity `MACHINE_BREAKDOWN` notice inserted at index 3):
 
-- Engine published 100 notices (`noticesDropped=30`), 65 of them actionable.
-- The prompt-side slice kept the 25 highest ids, of which only 12 were
-  actionable: 53 actionable notices were removed from the prompt body.
-- This is `runtime-probed`.
+- Observation keeps 100 notices (`noticeCount: 150`, `noticesDropped: 50`) — the early high-severity notice is dropped by the engine slice.
+- The prompt-side trim step `value.notices.slice(-25)` keeps `NOT-125`..`NOT-149` (25 entries) and drops `MACHINE_BREAKDOWN` (`highSeverityNoticeKept: false`).
+- When the same high-severity notice is inserted last (index 149), it survives (`noticeCapHighLast.keptHighSeverity: true`), proving survivors are chosen by id/insertion order, not severity.
 
-## Character budget and floor
+The 25-notice cap therefore does **not** prioritise severity. This is a requirement gap: the implementation matches the docs ("newest 25") rather than the perception test's severity expectation.
 
-- `buildDayPrompt` computes `maxPromptChars = max(0, maxObservationChars -
-  toolSchemaChars - outputReserveChars)` (`prompt.ts:681-689`); the session
-  floors the discovered window at 4,000 (`src/farmbench/providers/session.ts:608-612`,
-  `MIN_USABLE_PROMPT_CHARS` at `319`).
-- Trim steps run in a fixed order - notices, alerts, transcript, postings,
-  events, infrastructure, externalities, activity, tool-transcript,
-  opportunities, weather, reputation, yesterday - until the prompt fits
-  (`prompt.ts:697-881`).
-- Only if the prompt is still too large and `minPromptChars` is set does
-  `truncatePromptToFloor` cut it (`prompt.ts:882-905`), at
-  `Math.max(maxPromptChars, floor)` (`prompt.ts:889-892`).
+## 3.2 Character budget and floor — `runtime-probed` (partial / fail under flood)
 
-Probe at `maxObservationChars` 4,000 / 6,000 / 8,000 / 12,000 with
-`minPromptChars: 4000`:
+- **12,000 budget**: respected in the default-window flood run (`promptChars: 11999 <= 12000`, `truncated: true`).
+- **4,000 floor when the payload fits**: a light world truncated at `maxObservationChars: 10` produces `promptChars: 3999`, `truncated: true`, marker present.
+- **4,000 floor under flood — fail**: the errored-floor payload for the flooded state is 5,709 characters (8 critical alerts + 8 dropped critical + 8 dropped warnings + 7 deadlines + 8 nearest deadlines). `truncatePromptToFloor` computes `needed` and returns `null` when `budget <= needed`, so `buildDayPrompt` does not truncate: `promptChars: 95034`, `overflow: true`, no truncation marker. Through `runProviderDay` this becomes `outcome: "context_overflow"` (no provider call is made).
 
-| budget | prompt chars | truncated | overflow | names listed |
-| --- | --- | --- | --- | --- |
-| 4,000 | 3,999 | true | false | line cut mid-way |
-| 6,000 | 5,999 | true | false | 200 |
-| 8,000 | 7,999 | true | false | 200 |
-| 12,000 | 11,999 | true | false | 200 |
+## 3.3 Schema-character accounting — `runtime-probed` (root cause in provider runs)
 
-At the 4,000-char floor the head ends with `..., verify_field, f` - a tool name
-cut in half (`runtime-probed`). The `Available tools:` line has no closing
-period and its tail is lost; the truncation marker and the critical payload
-follow. Critical enabling tools are repeated inside the payload, so a critical
-alert's remedy survives, but ordinary tool discovery does not.
+`runProviderDay` counts the full native tool-schema JSON against the window:
 
-## Assessment
+- `providerToolsForSession` = 520 tools, `JSON.stringify(tools).length` = **1,816,083 chars**.
+- With a listed model (`contextTokens: 4000` → `budgetChars: 16000`), `toolSchemaChars = 1816083`, so `maxPromptChars = 0`. Every prompt falls back to the 4,000 floor; the flooded state then hits the `null` floor path and returns `context_overflow`.
+- A normal (non-flooded) world with the same discovered window still completes, but truncated to the 4,000 floor (`promptChars: 3999`).
 
-- 12,000-char budget respected: **holds** unless the floor is larger than the
-  budget, in which case the floor wins by design.
-- 4,000-char floor respected: **holds** (prompt is 3,999 chars, marker
-  included).
-- Notice cap prioritises severity/actionability: **does not hold** - see F1.
-- Truncation is section/token aware: **does not hold** - see F2.
+## State changes, rejection codes, score effects
+
+None. No state was mutated. The `context_overflow` outcome is a harness-side failure class, not a tool rejection code; no `tool-codes.ts` rejection code is produced by this path.
+
+## Verdict
+
+**Fail** on notice severity priority and on the 4,000-floor guarantee under flood; the 12,000 budget works when the default window is used.
+

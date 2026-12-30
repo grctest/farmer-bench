@@ -1,39 +1,41 @@
-# Stage 2 - Pause an order
+# 02 — Pause an order
 
-## What this stage is for
+Stage goal: start a paused-order TTL before day 365 and confirm where the pause stamp lives.
 
-Pause a work order before day 365 so its TTL starts accumulating, then verify that the TTL is measured on continuous run days rather than on a crop-year day that resets.
+## Public path (runtime-probed, seed 1)
 
-## Traced path
+`probe-year-boundary.seed1.ts` (clock fixture at year 0, day 360, morning):
 
-1. Agent calls the `pause_work_order` tool (`src/farmbench/tools/registry/scheduler.ts`, tool entry at line 457).
-2. Handler calls `src/farmbench/engine/scheduler/work-orders.ts#pauseWorkOrder` with `state.clock.day` and `state.clock.yearIndex` (tool lines 487-493).
-3. `pauseWorkOrder` writes `status: paused_operator`, `pausedReason`, `pausedDay: day`, `pausedYearIndex: yearIndex` (`work-orders.ts` lines 811-834).
-4. At Night, `createSchedulerSystem` calls `pausedDays(order, completedClock.day, completedClock.yearIndex)` (`src/farmbench/engine/scheduler/index.ts` lines 2354-2359).
-5. `pausedDays` converts both stamps with `absoluteRunDay` when both year indexes exist (`carry-over.ts` lines 377-384), so a pause on year 0 day 350 is 16 days old at year 1 day 1, not 0.
-6. The agent-visible observation repeats the same computation (`src/farmbench/engine/observe.ts#carryoverObservation` lines 3749-3784).
+1. `configure_machine { machineId: 'row_crop_tractor_150', attachmentId: 'chisel_plow_12ft' }` → `OK`.
+2. `start_work_order { field_id: 'F-001', operation: 'till', acres: 1 }` → `OK`, `WO-001`.
+3. `activate_work_order { work_order_id: 'WO-001', machine_id: 'row_crop_tractor_150', operator_id: 'W-owner' }` → `OK` (`active`).
+4. `pause_work_order { work_order_id: 'WO-001', reason: 'weather' }` → `OK`.
 
-Every production pause writer was checked: `pauseWorkOrder` callers in `scheduler/index.ts` (lines 644, 870, 921, 948, 980, 1029, 1056), `machinery-system.ts` (lines 533, 545, 563, 580, 593) and the tool path all pass a real `clock.yearIndex`. `crop-completion.ts` line 1472 and `crop-completion-harvest.ts` line 731 also stamp both fields when they queue a cooling-blocked order.
+Resulting order:
+
+| Field | Observed value |
+|---|---|
+| `status` | `paused_operator` |
+| `pausedDay` | `360` |
+| `pausedYearIndex` | `0` |
+| `machineId` | `row_crop_tractor_150` (retained) |
+| `operatorId` | `W-owner` (retained) |
+| `pausedReason` | `weather` |
+
+## Source chain
+
+- `src/farmbench/tools/registry/scheduler.ts:462` (`pause_work_order`) calls `pauseWorkOrder(order, 'operator', reason, state.clock.day, state.clock.yearIndex)`.
+- `src/farmbench/engine/scheduler/work-orders.ts:847` stamps `pausedDay: day` and `pausedYearIndex: yearIndex` together.
+- `src/farmbench/engine/scheduler/carry-over.ts:386` (`pausedDays`) subtracts `absoluteRunDay(pausedYearIndex, pausedDay)` from `absoluteRunDay(currentYearIndex, currentDay)`, so the TTL is continuous across day 365 when both year indices are present.
 
 ## What works
 
-- A pause created by the current tool surface carries both fields, so TTL and machine hold cross the boundary continuously.
-- The Night path, the resume decision and the observation all share `pausedDays`, so they agree for stamped orders.
-- `carryOverOwnerPause` deliberately keeps the original pause stamp while the owner is unavailable (`carry-over.ts` lines 451-465), so an owner pause cannot be refreshed to dodge the TTL.
+- The public pause path records both `pausedDay` and `pausedYearIndex`, so the TTL is keyed to absolute run days and does not reset at the crop-year rollover (see `05` and `06`).
+- The machine binding is retained on pause (the agent loses the operator at day close only; Night calls `nightlyOperatorRelease`).
 
-## What is broken or missing for an agent
+## What is broken for an agent
 
-- **F-02 (Medium)**: `pausedDays` treats an order with a set `pausedDay` but no `pausedYearIndex` as same-crop-year: `Math.max(0, currentDay - order.pausedDay)` (`carry-over.ts` lines 374-379). Across the boundary that difference goes negative and clamps to 0, so a restored/legacy order restarts its 21-day TTL and its 5-day machine hold. The comment itself acknowledges "Legacy/restored orders may carry an absent year index with a set day". Because no restore or invariant path backfills the field (`src/farmbench/persistence/persisted-json.ts` lines 100-188 validates only collection shape; `src/farmbench/engine/state/invariants.ts#assertWorkOrders` lines 904-1063 never checks the pair), such an order can survive indefinitely: with `pausedDay` 360 it resets at every year boundary before reaching the cap.
-- **F-13 (Low)**: `pausedKindForReason` and `isPausedKind` (`carry-over.ts` lines 295-315) have no production caller; the pause tool always passes the literal `'operator'`. A reason containing "weather" therefore never becomes a weather pause, despite the helper comment saying "Pause tools use this, never a literal".
+- `pause_work_order` passes the literal `'operator'` pause kind to `pauseWorkOrder` regardless of `reason`. The `pausedKindForReason` helper (`carry-over.ts:326`) that maps weather/zone terms to `weather`/`zone_blocked` has no caller, so the row above is `paused_operator` even though the reason says `weather`.
+  - An operator pause is **never** auto-resumed (`autoResumeDecision` returns `hold` `WORK_ORDER_PAUSED`), so an agent cannot ask for an auto-resumable weather pause through the public tool surface. Weather/zone-blocked pauses only arise from the engine's weather/trafficability systems.
+  - Fix in `findings-and-fixes.md#F3`.
 
-## Fixes
-
-- In `pausedDays`, do not fall back silently when `pausedDay` is set but `pausedYearIndex` is missing. Either accept a required `currentYearIndex` and treat the missing field as year 0 with an explicit clamp, or (preferred) backfill `pausedYearIndex` during restore and reject unpaired stamps in `assertWorkOrders`.
-- Add an invariant: `pausedDay === null` iff `pausedYearIndex === null`, and `pausedYearIndex` is a non-negative safe integer.
-- Either wire `pausedKindForReason` into `pause_work_order` or delete the two orphan helpers.
-
-## Cross-references
-
-- `lat.md/scheduler.md#Carry-over and resume`
-- `lat.md/persistence.md`
-- Findings: F-02, F-13

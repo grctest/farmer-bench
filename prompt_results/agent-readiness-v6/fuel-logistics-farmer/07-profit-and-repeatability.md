@@ -1,42 +1,55 @@
 # Stage 7 — Profit and repeatability
 
-**Stage verdict: Not verifiable (source-only audit).** The refill → delivery → burn → refill cycle is mechanically wired for repeated cycles, and a dry-tank recovery path exists (`FUEL_EMPTY` → `refuel` → morning delivery). Technical repeatability is supported by static evidence. Economic viability and persona profitability are **not** established: no fixed-seed 365-day run was performed, and the standing ledger/posting defects would corrupt fuel-expense and inventory reporting if a run were performed.
-
-## Trace
-
-| Gate | Current implementation | Exact symbol | Class |
-|---|---|---|---|
-| Cycle 1 — buy | `refuel` (no machine) orders 500/1,000 L at tier price, prepaid | `src/farmbench/tools/registry/machinery-logistics.ts#orderYardFuel`, `#scheduleFuelDelivery` | source-verified |
-| Cycle 2 — receive | Morning `deliverDueFuel` creates a summer diesel lot, converts prepaid to inventory | `src/farmbench/engine/machinery-system.ts#deliverDueFuel` | source-verified |
-| Cycle 3 — fill | `refuel` (machine, yard) draws FIFO lots by book value, stamps grade from consumed lots | `machinery-logistics.ts#refuelToolEntry`, `#consumeDiesel` | source-verified |
-| Cycle 4 — burn | Work orders progress; `workOrderFuelBurnL` + `postWorkOrderCosts` post burn; machinery tick draws the tank | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem`, `src/farmbench/engine/machinery-system.ts#createMachinerySystem` | source-verified |
-| Cycle 5 — dry recovery | `FUEL_EMPTY` verdict names `refuel`; `pauseWorkOrder('machine refuel — tank dry')`; after morning delivery a new `refuel` refills | `src/farmbench/engine/scheduler/machine-capability.ts` (~290–305); `machinery-system.ts` (~588–600) | source-verified |
-| Year boundary | `deliveryOutsideHorizon` refuses day-365 next-morning orders; lot ids and notice ids unique; `assertStateInvariants` checks ids and non-negative values | `machinery-logistics.ts#deliveryOutsideHorizon`; `src/farmbench/engine/state/invariants.ts#assertUnique`, `#assertNonNegative` | source-verified |
-| Fuel expense / inventory ledger | `fuel_expense` at refuel, `fuel` at burn, `inventory` credited twice; both postings balanced so harness balance checks pass | `machinery-logistics.ts` (~932–948, ~1080–1098); `machinery.ts#fuelConsumptionPosting` | source-verified |
-| Prepaid / machinery value in NAV | `prepaidExpenses` reads `prepaid_expenses`; machinery value reads `machine.resaleValueCents` sum; fuel burn does not change machine value | `src/farmbench/engine/scoring.ts#collectRawSums` (~780–783, ~812–814) | source-verified |
-| Stalled-work cost | A dry order stalls via pause; no explicit stalled-work cost beyond the full requested burn already posted | `machinery-system.ts` (~588–600); `scheduler/index.ts` (~2556–2577) | source-verified |
-| Scoring | `scoreFarmRun` uses dual basis; `computeNav` inventory uses lot values; cash uses `finance.cashCents` mirror | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeNav`, `#collectRawSums` | source-verified |
+Verify multiple refill/delivery/burn cycles, dry-tank recovery within 365 days,
+fuel expense/inventory/prepaid/machinery accounting, and separate technical
+support from economic viability.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
-|---|---|---|
-| Repeated refill/delivery/burn cycles are wired with unique ids | source-verified (static) | locations above |
-| A dry tank has an actionable recovery path | source-verified (static) | `FUEL_EMPTY` + `enablingTool:'refuel'`, morning delivery |
-| Fuel expense is double-booked across the two legs; inventory ledger drifts from lots | source-verified | FL-01 |
-| Persona profitability for any seed is unknown | not re-probed | no dispatcher probe, no test, no live model |
-| Generic/reference profitability does not establish this persona | not re-probed | prompt constraint; no persona-specific runtime artifact in this folder |
-| Bulk tiers are thin (5% on 1,000 L = 6,750 c saved vs undiscounted 135 c/L) | source-verified (arithmetic) | `fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS` |
-| `get_supply_shocks`/`get_input_market` and the v6 bulk-timing lane are committed artifacts, not runtime proof for this persona | committed-artifact | `lat.md/validity-evidence.md` (~23), `src/farmbench/validity/persona-lanes.ts#personaLotLane` |
+| Gate | Finding | Source symbol | Evidence class |
+|---|---|---|---|
+| Exposed | All loop tools are single registry entries: `refuel`, `refuel`-driven `fuel_delivery`, work-order fuel draw, `postWorkOrderCosts`, `get_observation`, `get_machinery_status`, `get_action_capacity`. | Registry and tool entries cited in Stages 1–5 | source-verified |
+| Reachable | Multiple cycles are possible within one year: the opening yard holds 1,000 L at 120c/L (`OPENING_DIESEL_LOT`), `refuel` yard can add up to 2,000 L per order, `deliverDueFuel` arrives next Morning, and the 5 L per-machine reserve never blocks refuel (refuel does not check at-reserve). | `src/farmbench/engine/scenario.ts#OPENING_DIESEL_LOT`; `orderYardFuel`; `deliverDueFuel` | source-verified |
+| Executed | Dry-tank recovery: `fuelBurnAgainstReserve` sets `dry`, `applyFuelReserveNotices` publishes `FUEL_RESERVE_LOW`; the machinery system pauses the order; the alert names `refuel` then `activate_work_order`; `activateOperationWorkOrder` re-checks `FUEL_EMPTY` in `machineCapabilityVerdict`. | `machinery-system.ts`; `observe-views.ts` (~7488); `machine-capability.ts#machineCapabilityVerdict` | source-verified |
+| Effective | Fuel expense is recognised once: at `refuel` (on-board tank) or at `postWorkOrderCosts` (tankless). Inventory value moves with yard draws (FIFO `consumeDiesel`). Prepaid expenses move to inventory on delivery. | `refuelToolEntry`; `#consumeDiesel`; `deliverDueFuel`; `postWorkOrderCosts` | source-verified |
+| Observable | `get_observation.fuel` and `get_financial_report`/ledger expose fuel expense and inventory; `observation.finance` carries cash. | `observe.ts#buildObservation`; `src/farmbench/engine/financial-report.ts` | source-verified |
+| Settled / durable | NAV includes: `inventory` (sum of lot `valueCents`), `machinery` (sum of `resaleValueCents`), and `prepaidExpenses` (`accountBalance('prepaid_expenses') + 'prepaid_taxes'`); `cash` from `finance.cashCents`; debts/obligations subtracted. `assertSummaryInvariants` enforces `ledger cash === finance.cashCents`. | `src/farmbench/engine/scoring.ts#collectRawSums` (~846–960); `src/farmbench/engine/state/invariants.ts#assertSummaryInvariants` (~282) | source-verified |
+| Repeatable | `scheduleFuelDelivery` ids are per-tick unique; `deliverDueFuel` is idempotent by `inventoryLotId`; a second year can repeat the same cycle (scheduled items are removed on delivery; no per-year lock). | `#scheduleFuelDelivery`; `deliverDueFuel` | source-verified |
 
-## Economic result
+## Technical support vs economic viability
 
-**Not verifiable.** The persona's claimed edge (buy 5%-discounted bulk, avoid pump premium, bridge shocks with inventory, account for weight uplift) has live mechanics, but the source-only method cannot demonstrate that the resulting NAV beats a reference, and FL-01/FL-02/FL-03/FL-04 would make any measured fuel P&L unreliable until fixed.
+- **Technical support (source-verified):** the `refuel` → next-morning delivery
+  → Morning lot → work-order burn → dry-tank pause → refuel/resume loop has live
+  callers at every hop, and its costs land in `fuel_expense`, `prepaid_expenses`,
+  `inventory`, `cash` and `NAV`. It is structurally repeatable.
+- **Economic viability:** **not established.** No fixed-seed dispatcher run was
+  executed, and source arithmetic cannot prove seasonal profitability (fuel price
+  shocks, work-window weather and crop income change the outcome). Seed 1
+  reference profitability is not this persona.
 
-## Technical result
+## Source-verified economic/accounting risks
 
-**Partially functional / repeatable.** All five loop stages have a live caller and persisted state; the defects are accounting, rationing and observability gaps rather than a missing loop. No harness crash or unreachable terminal state was found by static inspection.
+1. **F3:** yard-delivery scheduling and pump refuel set
+   `finance.cashCents = state.finance.cashCents - costCents` directly rather
+   than `accountBalanceCents(ledger, 'cash')`. With invariant-clean state the
+   numbers agree, but this is a second cash authority; any prior drift or a
+   ledger posting mismatch would surface as an invariant throw rather than a
+   corrected balance. (`refuelToolEntry` pump branch;
+   `scheduleFuelDelivery`.)
+2. **`fuelDeliveryCostCents` floors the base at 120 c/L**
+   (`Math.max(DIESEL_PRICE_CENTS_PER_L, dieselCentsPerL)`) while
+   `deliveredFuelPriceCentsPerL` (used by `postWorkOrderCosts`) does not. Under
+   a negative macro move the delivered purchase and the burn quote can diverge
+   slightly.
+3. **F-02 (`order_input` diesel ungraded)** means the cheaper, rationed route is
+   stranded, so an economic plan built on it will never reach burn.
+4. **`observation.logistics.pendingInputs` kind literal** (`'input_order'`) means
+   that summary count is always 0 for input/prepaid deliveries (the top-level
+   `pendingInputs` list is correct).
 
-## Verdict
+## Verdict for this stage
 
-Technical support: **Partially functional**. Economic viability: **Not verifiable**. Overall stage: **Not verifiable** under the prompt's rule that a source-only audit must not claim runtime success.
+**Partially functional** (source-verified). The technical cycle is repeatable
+and NAV accounts for fuel inventory, prepaid expenses and machinery value;
+economic viability is unproven (no runtime probe) and the accounting risks above
+remain.

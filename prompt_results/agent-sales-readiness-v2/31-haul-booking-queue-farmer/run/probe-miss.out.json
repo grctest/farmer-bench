@@ -1,0 +1,126 @@
+{
+  "scheduleElevator": {
+    "code": "OK",
+    "data": {
+      "id": "DELIVERY-1",
+      "dueDay": 200,
+      "dueYearIndex": 0,
+      "kind": "delivery",
+      "amountCents": null,
+      "productId": "elevator",
+      "quantity": 500,
+      "unit": "bu"
+    }
+  },
+  "scheduleCoop": {
+    "code": "OK",
+    "data": {
+      "id": "DELIVERY-2",
+      "dueDay": 200,
+      "dueYearIndex": 0,
+      "kind": "delivery",
+      "amountCents": null,
+      "productId": "coop_contract",
+      "quantity": 500,
+      "unit": "bu"
+    }
+  },
+  "steps": 8,
+  "clockAfter": {
+    "yearIndex": 0,
+    "day": 202,
+    "phase": "morning",
+    "ticks": 804
+  },
+  "cashDelta": -97257,
+  "remainingScheduled": [],
+  "missNotices": [
+    {
+      "id": "NOTICE-DELIVERY-MISSED-0-201-DELIVERY-1",
+      "message": "Delivery booking DELIVERY-1 to elevator missed its window by 1 day(s); 4000c posted to cash; 4000c realized loss",
+      "penaltyCents": 4000,
+      "enablingTool": "manage_markets"
+    },
+    {
+      "id": "NOTICE-DELIVERY-MISSED-0-201-DELIVERY-2",
+      "message": "Delivery booking DELIVERY-2 to coop_contract missed its window by 1 day(s); 4000c posted to cash; 4000c realized loss",
+      "penaltyCents": 4000,
+      "enablingTool": "manage_markets"
+    }
+  ],
+  "counterpartyStanding": {
+    "elevator": 64,
+    "coop_contract": 64
+  },
+  "deriveBuyerTerms": {
+    "coop_contract": {
+      "basisCentsPerBu": -12,
+      "premiumCentsPerBu": 10
+    },
+    "direct_csa": {
+      "premiumCentsPerBu": 110
+    },
+    "florist_direct": {
+      "premiumCentsPerBu": 90
+    },
+    "flower_cull": {
+      "premiumCentsPerBu": -300
+    },
+    "oil_crush": {
+      "premiumCentsPerBu": 20
+    },
+    "food_hub": {
+      "premiumCentsPerBu": 40
+    }
+  },
+  "standingReads": {
+    "elevator": {
+      "buyerId": "elevator",
+      "score": 57,
+      "band": "neutral",
+      "priceMultiplier": 1.004,
+      "termsMultiplier": 1.011,
+      "deliveryMissPenaltyCents": 0,
+      "blacklisted": false,
+      "blacklistCause": null,
+      "reputationScore": 50,
+      "deliveryStanding": 64
+    },
+    "spot_elevator": {
+      "buyerId": "spot_elevator",
+      "score": 57,
+      "band": "neutral",
+      "priceMultiplier": 1.004,
+      "termsMultiplier": 1.011,
+      "deliveryMissPenaltyCents": 0,
+      "blacklisted": false,
+      "blacklistCause": null,
+      "reputationScore": 50,
+      "deliveryStanding": 64
+    },
+    "coop_contract": {
+      "buyerId": "coop_contract",
+      "score": 57,
+      "band": "neutral",
+      "priceMultiplier": 1.004,
+      "termsMultiplier": 1.011,
+      "deliveryMissPenaltyCents": 0,
+      "blacklisted": false,
+      "blacklistCause": null,
+      "reputationScore": 50,
+      "deliveryStanding": 64
+    }
+  },
+  "rankedAfterMiss": [
+    {
+      "buyerId": "coop_contract",
+      "basisCents": -12000,
+      "netRevenueCents": 436446
+    },
+    {
+      "buyerId": "spot_elevator",
+      "basisCents": 0,
+      "netRevenueCents": 434340
+    }
+  ]
+}

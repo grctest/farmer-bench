@@ -1,68 +1,79 @@
-# The grain-dryer operator (`grain_dryer`) — entity readiness audit
+# The grain-dryer operator (FarmBench individual-entity audit)
 
-**Overall verdict: Partially functional**
+Static audit report for `prompts/plan-prompt/equipment-35-grain-dryer.md`.
+Re-derived from current source on 2026-12-29. Source-only: no fixed-seed dispatcher
+probe was run (runtime probe optional, not authorized).
 
-| Result | Summary |
-|---|---|
-| Technical support | The *manual drying loop* is source-wired end to end: `manage_storage`/`dry_batch` gates a wet bushel lot, plans against the provisional 500 bu/h ceiling and a calibrated 0.02 gal/bu/point fuel rate, conserves dry matter, enforces safe moisture/aeration equilibrium, applies >60 °C heat damage on the public path, grades sample at mycotoxin ≥50, burns a metered tank, posts once-keyed fuel/fee ledger lines, and exposes commercial drying at the elevator. The *fixed asset* itself is not supported: it has no catalog row, no acquisition, no owner, no weather exposure, no repair/service caller and no NAV bucket. |
-| Economic viability | **Not verifiable.** No fixed-seed dispatcher run was executed (operator forbade tests and the optional probe). Source arithmetic alone cannot establish a profitable drying season; and the dryer capital cost/resale is invisible to `scoreFarmRun`. |
+## Verdict
 
-## Persona and scope (recorded before evidence)
+**Partially functional** — the synchronous `manage_storage action=dry_batch` loop,
+the calibrated 0.02 gal/bu/point fuel meter, the 500 bu/h capacity ceiling, the
+destination gate, the wet-holding clock, the aeration equilibrium and the Night
+`grain_dryer_controller` effect are live and wired. The dryer fixed asset itself
+has no acquisition, disposal/NAV, wear, service or repair caller, heat damage
+above 60 °C is unreachable through any public tool because the setpoint writer
+clamps at the ceiling, and the 0.018–0.022 calibration band is not disclosed.
 
-- **Fixed seed:** `farmbench-audit-grain-dryer-2026` (chosen for this source audit; *not* executed — no runtime re-probe).
-- **Ruleset:** `standard`.
-- **Opening scenario:** default `buildStartingState` — one 40-acre field `F-001`, no persisted `state.dryer`, no automation assets, no installed `grain_dryer_controller`.
-- **Horizon:** 365 days / 4 phases (1,460 ticks).
-- **Persona goal:** receive a wet bushel lot, run `manage_storage`/`dry_batch`, hit safe/aeration moisture, keep air ≤60 °C, post fuel, compare with the elevator commercial fee, and sell at the earned grade. Dairy, greenhouse and processing lines are out of scope except where a wet lot, bin or buyer touches drying.
+- **Technical support:** partial — core dry-batch loop, storage handoff, wet
+  holding, aeration and automation are source-verified; acquisition, disposal,
+  NAV, wear/breakdown/service/repair and the overheat path are not wired.
+- **Economic result:** not re-probed. The source arithmetic is reconcilable but
+  no fixed-seed 365-day run (or second season) was executed.
 
-No seed-1 or reference-year profitability is assumed to prove this entity works. All dynamic-path claims are labelled **not re-probed**.
+Evidence config used for all source-derived arithmetic (not executed):
+seed `equipment-grain-dryer`, ruleset `standard` (default catalog options),
+opening scenario `buildStartingState(catalog)` (one 40 ac field `F-001`, no
+`state.dryer`, no `state.dryingBatches`), horizon 365 days (year 0, days 1–365).
 
 ## Evidence classes
 
-Every material claim below is tagged **source-verified** (read from current `src/`), **committed-artifact** (catalog/checked-in artifact), **runtime-probed** (none in this pack), or **historical** (prior report / changelog). Source-derived arithmetic can prove a defect or an impossibility; it cannot prove a dispatcher path succeeds.
+- `source-verified` — read and traced in the current tree.
+- `committed-artifact` — none relied on for current status.
+- `runtime-probed` — none; a dispatcher probe was not executed.
+- `historical` — prior report findings only cited when they still reproduce in
+  current source.
 
-## Findings summary
+## Report contents
 
-| Severity | Count | IDs |
-|---|---|---|
-| Critical | 0 | — |
-| High | 3 | GD-06 / GD-ASSET-DEAD, GD-CTRL, GD-RECOVERY |
-| Medium | 4 | GD-WEATHER, GD-REFUEL-SCHEMA, GD-HEAT-CROP, GD-OBSERVE |
-| Low | 2 | GD-FUEL-UNIT, GD-CALIBRATION |
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-identity-catalog-acquisition.md](01-identity-catalog-acquisition.md)
+- [02-work-enabled-compatibility.md](02-work-enabled-compatibility.md)
+- [03-field-conditions.md](03-field-conditions.md)
+- [04-settings-calibration.md](04-settings-calibration.md)
+- [05-operation-capacity-refuel.md](05-operation-capacity-refuel.md)
+- [06-wear-service-breakdown.md](06-wear-service-breakdown.md)
+- [07-repair-parts.md](07-repair-parts.md)
+- [08-winter-layup-cold-start.md](08-winter-layup-cold-start.md)
+- [09-enterprise-interaction.md](09-enterprise-interaction.md)
+- [10-resale-auction-nav.md](10-resale-auction-nav.md)
+- [11-failure-modes-recovery.md](11-failure-modes-recovery.md)
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)
 
-See [findings-and-fixes.md](findings-and-fixes.md) for exact file/symbol fixes and paired regression scenarios.
+## Stage outcomes
 
-## Stage index
+| Stage | Outcome |
+|---|---|
+| 01 identity / catalog / acquisition | Partially functional |
+| 02 capability / compatibility | Functional (core gates) |
+| 03 best and worst conditions | Partially functional |
+| 04 settings and calibration | Partially functional |
+| 05 operation and capacity | Partially functional |
+| 06 wear / service / breakdown | Not functional |
+| 07 repair and parts | Not functional |
+| 08 winter / cold / storm | Partially functional |
+| 09 crop / livestock / storage interaction | Mostly functional (mycotoxin erasure) |
+| 10 resale / auction / NAV | Not functional |
+| 11 failure modes and recovery | Partially functional |
+| 12 profit / invariants / repeatability | Partially functional (unprobed) |
 
-| # | Stage document | Stage verdict |
-|---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Partially functional |
-| 2 | [Capability and compatibility](02-work-enabled-compatibility.md) | Partially functional |
-| 3 | [Best and worst conditions](03-field-conditions.md) | Partially functional |
-| 4 | [Settings and calibration](04-settings-calibration.md) | Partially functional |
-| 5 | [Operation and capacity](05-operation-capacity-refuel.md) | Fully functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Not functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Not functional |
-| 8 | [Winter, cold and storm exposure](08-winter-layup-cold-start.md) | Not functional |
-| 9 | [Interaction with crops, livestock and storage](09-enterprise-interaction.md) | Fully functional |
-| 10 | [Resale, auction and NAV](10-resale-auction-nav.md) | Not functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Partially functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
+## Method
 
-## Companion documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and paired regression scenarios.
-- [verification.md](verification.md) — evidence classes, sources inspected, probes and limits.
-
-## Resolved since prior audit (verified in current source; not re-reported as open)
-
-The prompt's current-implementation notes are confirmed against current source on **2026-12-18**:
-
-- **COMMON-06** — `src/farmbench/tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` (lines 1365–1375) admits `recommendationId` for `buy_machine` and normalizes the snake_case alias. Resolved.
-- **COMMON-08** — `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` is a provider-visible tool returning explicit `NO_COVERED_STORAGE` (line 1571) / `SHED_FAILED` (line 1578) / `SHED_FULL` codes with a priced posting. Resolved.
-- **Invariants at post-invoke** — `src/farmbench/runner/dispatcher.ts` line 1620 calls `assertStateInvariants(nextState)` on the post-invoke state; `runTick` (tick.ts line 117) also runs the hub. Resolved.
-- **F-EQ-02 odometer** — `src/farmbench/engine/machinery-system.ts` line 671 calls `applyMachineOdometer` unconditionally in the night pass (definition line 2361). Resolved.
-- **Absent drying helpers** — `estimateDrying` and `dryerBatchFuelGallons` are live at `src/farmbench/engine/drying.ts` with a `manage_storage` caller (`storage.ts#dryBatch`). Resolved.
-- **Prior-report correction** — the earlier pack claimed `grain_dryer` "appears once in `equipment.json`". Current source has **no** `grain_dryer` entry anywhere under `src/farmbench/catalog/` (source-verified grep). That claim is not carried forward; it is superseded by finding GD-06.
-
-Back to top.
+- Read all non-test `lat.md/*.md` (excluding `lat.md/tests/**` and
+  `lat.md/.cache/**`), `README.md` and `CHANGELOG.md` first; treated
+  `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`,
+  `lat.md/tool-domains.md` as the implementation map.
+- Traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
+  `availableToolsForState` → `invokeTool` → handler → engine mutation →
+  scheduler/Night → observation → ledger/scoring → invariants, for the dryer.
+- Every symbol is cited as `src/...ts#symbol` and re-read in this pass.

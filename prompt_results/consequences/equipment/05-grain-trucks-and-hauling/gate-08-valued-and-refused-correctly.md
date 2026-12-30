@@ -1,50 +1,46 @@
-# Gate 8 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-Run identity: seed 1, standard (`realism_v1`), full observability, baseline,
-standard difficulty, pragmatist, 365 days. Opening scenario `standard`. No runtime probe.
+**Status: Met for grain outlets and truck sale; one collateral gap.** Every grain outlet prices the same persisted
+lot quality and the truck sale/collateral paths read the same condition basis, with an exception for an open machine
+spill on sale (F-05) and a mild buyer-key fallback (F-08).
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `settle_elevator`, `sell_spot`, `sell_direct`, `donate`, `pledge_collateral`, `sell_machine`, `settle_machine_auction` |
-| Registration/availability predicate | phases `M/A/E`; collateral pledge needs a real machine/structure/lot (grain needs a warehouse receipt) |
-| Handler | `.../logistics.ts#settleElevator`; `.../markets-tool-sell-spot.ts`; `.../market-channels.ts`; `.../community.ts#donate`; `.../finance-credit.ts#pledge_collateral`; `.../machinery.ts#sell_machine` |
-| Engine mutation | `src/farmbench/engine/markets.ts#sellSpotLot` consumes the lot and posts cash; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` prices; `src/farmbench/engine/lender.ts#lienSaleStatusForLot`/`#resolveCollateralValueCents` |
-| Scheduler/Night caller | n/a (interactive), Night limit-order settlement uses the same grade gate |
-| Persisted state | lot consumed, settlement record, standing, cash, collateral pledge markers |
-| Observation/alert | `ignoredArgs` echoes caller price/basis/premium/inspect; `BUYER_SUSPENDED` names appeal or standing readout; `SALE_REQUIRES_LIEN_RELEASE` names `pay_off_lien`/`release_lien` |
-| Recovery action | dry to the moisture gate, appeal a listed blacklist, release a lien, sell through another buyer |
-| Buyer/disposal gate | `assertLotSaleable`; `effectiveGradeForLot`; `settledLotPriceCents`; `buyerStandingBlock`; `storagePestBuyerGate` |
-| Ledger/NAV settlement | `crop_sales` credit, `cash`/`receivables` debit, drying fee `storage` debit; machine sale nets 3% commission + 15,000c transport; NAV machinery uses `resaleValueCents`, collateral uses the same `resaleValueCents` |
-| Exact source symbol | `src/farmbench/engine/elevator.ts#assertLotSaleable`, `#buildSettlementTicket`, `#elevatorSettlementTicketId`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`; `src/farmbench/engine/machinery.ts#machineSaleQuoteCents`, `#auctionSettlement` |
-| Evidence class | source-verified |
+## One quality truth per lot
 
-## One-truth checks that pass
+- `effectiveGradeForLot` (`src/farmbench/engine/drying.ts`) is the single grade authority, reading persisted
+  moisture, `storageQuality`, DON, bin temperature and wet holding. `mycotoxinRiskIndex` ≥ 50 forces `sample`.
+- `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts`) resolves persisted `donRiskPct` (≥ malting
+  reject → `sample`), `germinationPct` (< 95 → `feed`), `bruisePct` (caps sound grades), severe moisture → `sample`,
+  then `cropQualityRefusal`, then `GRADE_DISCOUNTS` via the canonical table (`grade-discounts.ts`).
+  Caller grade is a label only; the lot fields override it.
+- `settle_elevator` ignores caller `priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu` (echoed in `ignoredArgs`)
+  and re-derives the venue from the lot's `buyerId`/ranked offers.
+- `storagePestBuyerGate` (`storage-logistics.ts`) refuses a pest-contaminated lot at haul and at sale with an
+  enabling tool (`manage_storage` bait).
+- `assertLotSaleable` (`elevator.ts`) refuses severe-moisture grain at the elevator gate (enabling
+  `manage_storage` `dry_batch`); the shared `lotSettlementGuard` covers byproduct and lien parity.
 
-- Caller `priceCentsPerBu`, `basisCentsPerBu`, `premiumCentsPerBu` and `inspect`
-  are ignored and echoed; the elevator price is `destinationRealizedPriceCents`
-  over the engine's ranked offers plus the canonical lot settlement.
-- The received lot carries DON, germination, bruise, heat damage, storage quality,
-  wet holding, drying fee and origin structure; `settledLotPriceCents` re-caps
-  grade from those fields, so a clean relabel cannot upgrade a suspect lot.
-- A `sample`-grade lot settles at the engine quote even when the caller price is
-  state-derived (`sellSpotLot` forces `authoritativePriceCents`).
-- Truck sale ignores caller price, refuses leased/in-use/liened units, and prices
-  from the same condition basis as NAV; auction settles through the same
-  `auctionSettlement`.
-- Pledged grain requires a warehouse receipt and a lien release before sale.
+## Truck valuation and collateral
 
-## One-truth checks that fail
+- `machineSaleQuoteCents` = `realisticResaleValueCents(machine, condition, asOf)` — condition applied exactly once;
+  `auctionSettlement` nets the 3% commission and transport.
+- `fullConditionValueCents` is a stable basis, so `repairMachine`/`withRecomputedResale` cannot compound NAV.
+- `eligibleCollateralCents` (`lender.ts`) resolves a machine by `machineId` or `equipmentId` to
+  `resaleValueCents`, so a damaged or fire-worn truck pledges at its real value.
+- `sell_machine` refuses leased, pledged (lien not released), in-use (order bound), herd-referenced and
+  sprayer-contaminated machines.
+- **Gap (F-05):** `sell_machine` does not check `machine.spill` — a truck with an open machine spill can be sold, so
+  the sale/collateral path can skip the spill cleanup truth.
+- **Gap (F-04):** CDL refusal never fires, so the "driver qualification" half of the safety truth cannot reject a
+  haul.
+- **Gap (F-08):** an unlisted `dest` string prices off the best ranked offer while `getBuyerStanding` resolves a
+  neutral counterparty key (default reputation), so a caller can dodge an elevator's lowered standing by naming an
+  unknown destination.
 
-- Payload/GVW/axle use 56 lb/bu for every crop (`crop-haul.ts#haulLoadGate`,
-  `scheduler/index.ts#haulComplianceVerdict`, activation axle gate). A wheat lot
-  with persisted `testWeight` 60 is valued as if 56 lb/bu, so the "refused by
-  weight" decision does not consume the same quality truth as grade/moisture.
-- `donate` product path never asks `lienSaleStatusForLot`/`lienSaleGuard`, so a
-  pledged lot can leave the farm without lender release even though spot,
-  elevator and direct refuse it.
+## Outlet parity
 
-## Verdict
+- Spot, elevator, direct, forward/HTA, specialty and donation all read `settledLotPriceCents` or the shared
+  `lienSaleStatusForLot`, so a refused or discounted lot cannot be laundered through a weaker channel.
+- `donationOutletDecision` and `lender.collateralOutletLotDecision` refuse a lot refused at the elevator.
+- Certification premium is resolved once at `settle_elevator` (`resolveCertificationSale`), not re-derived per outlet.
 
-**Partially functional.** Sale and machine-disposal prices are single-authority
-and caller marks are ignored, but one physical limit ignores the lot's test
-weight and one disposal outlet skips the lien gate.
+Evidence class: **source-verified**.

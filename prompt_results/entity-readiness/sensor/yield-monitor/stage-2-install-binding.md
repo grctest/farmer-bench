@@ -1,36 +1,52 @@
 # Stage 2 — Install and binding
 
-**Verdict: Fully functional.** One monitor binds to one real field with a unique id; unbound field devices and duplicates/refused multi-unit orders fail non-destructively.
+## Scope
 
-## Complete trace
+`createInstalledSensor` binds one monitor to one real field with a unique id; duplicate or unbound installs fail non-destructively.
 
-| Aspect | Current reality (source-verified) |
-|---|---|
-| Public tool / action / schema | Same `buy_sensor` entry (`info-economy.ts:275-425`); field aliases `fieldId \| field \| field_id`, `quantity` 1–10. |
-| Registration / availability predicate | Identical to Stage 1 (single registry entry, `observe`/`*`, admitted, no preview shadow). |
-| Handler | Field presence required when `sensor.coverageAcres !== null` (`:306-315` → `VALIDATION_ERROR`), and the field id must exist in `state.fields` (`:316-327` → `UNKNOWN_FIELD`). `fieldScope` is null for farm-wide devices or an explicit field id (`:332-335`). |
-| Engine mutation | `createInstalledSensor` (`info-sensors.ts#createInstalledSensor` :147-171) resolves the catalog definition, calls `sensorAppliesToField` (:135-144), computes expiry via `addInfoDays(installedAt, lifetimeDays)`, and copies `sensorId`, `kind`, `fieldId`, `noiseMultiplier`, `coverageAcres`, `costCents` from the catalog. Array built :385-392; appended :399-402 and mirrored :404-410. |
-| Scheduler / Night caller | None; binding is synchronous. No work order is created for a sensor install. |
-| Persisted state / invariants | `InstalledSensor` record (`info-state.ts:24-39`) with a unique id (`SEN-...-<n>` :387, `n` derived from existing sensor count so concurrent purchases same day do not collide). Expiry is absolute-day via `info-state.ts#addInfoDays`. |
-| Observation / alert | `get_sensors` :443-460 publishes active vs expired and per-sensor residual; duplicate refusal returns `DUPLICATE_SENSOR` with `sensorId`, `fieldId`, `quantity`, reason. |
-| Ledger / NAV settlement | No settlement at bind time beyond the single purchase debit (Stage 1/5). |
-| Exact source symbols | `info-sensors.ts#sensorAppliesToField` :135-144, `#createInstalledSensor` :147-171, `#activeSensors` :174-187, `#duplicateActiveSensor` :189-200; `info-economy.ts#buy_sensor` :305-402; `info-records.ts#toSensorState` :28-39. |
-| Evidence class | source-verified. |
+## Gate result
+
+| Gate | Result | Basis (evidence class) |
+|---|---|---|
+| Exposed | **PASS** | `buy_sensor` phase `*`, field-scoped catalog row (`coverageAcres: 120 ≠ null`), schema admits `field_id`; `get_sensors` lists active vs expired (`info-economy.ts:442-461`) (`source-verified`). |
+| Reachable | **PASS** | A field id must name an existing field (`info-economy.ts:316-327`); `fieldScope` is the supplied field for field devices (`:332-335`); install requires 2 owner-hours (`:379-383`) (`source-verified`). |
+| Executed | **PASS** | `createInstalledSensor` validates the field scope, computes expiry (`install + 3,650 days`) and returns an `InstalledSensor`; unique id `SEN-yield_monitor-<year>-<day>-<n>` derived from persisted length (`info-economy.ts:385-392`) (`source-verified`). |
+| Effective | **PARTIAL** | The binding is real and `sensorAppliesToField` rejects an unbound field device (`info-sensors.ts:135-145`); `sensorNoiseMultiplier` matches the field (`:211-213`). But `coverageAcres: 120` is never used to bound which fields or acres receive the 0.6 multiplier (YM-07) (`source-verified`). |
+| Observable / recoverable | **PASS** | Missing field → `VALIDATION_ERROR` naming `field_id`; unknown field → `UNKNOWN_FIELD`; duplicate same sensor+field → `DUPLICATE_SENSOR`; a duplicate on a different field is allowed; all return `state` unchanged (`source-verified`). |
+| Settled / durable | **PASS** | Both `infoNetwork.sensors` and `state.sensors` keep the record; expiry fields are persisted (`expiresYearIndex`, `expiresDay`), and `activeSensors`/`sensorExpired` judge lifetime from them (`info-sensors.ts:174-187`; `sensor-irrigation.ts:175-190`) (`source-verified`). |
+| Repeatable / economical | **PASS** | One active unit per (sensor, field); a second field accepts its own monitor; an expired unit may be replaced because expiry is checked before the duplicate guard. No sale path exists for sensors (not required by the prompt) (`source-verified`). |
+
+## End-to-end trace
+
+| Step | Detail | Symbol / location | Evidence |
+|---|---|---|---|
+| Public tool + schema | `buy_sensor({ sensorId: 'yield_monitor', field_id })` | `info-economy.ts:273-426` | source-verified |
+| Availability | Always offered; field-existence check in handler | `registry.ts:1092-1150`; `info-economy.ts:316-327` | source-verified |
+| Validation / normalization | `field_id` mirrored to `fieldId`; closed per-domain schema accepts both; handler reads `fieldId`/`field`/`field_id` | `registry-types.ts:276,354-400`; `info-economy.ts:305` | source-verified |
+| Handler | `fieldScope`, `duplicateActiveSensor`, `createInstalledSensor` | `info-economy.ts:305-392` | source-verified |
+| Engine mutation | `createInstalledSensor` checks `sensorAppliesToField`; expiry via `addInfoDays(installedAt, 3650)`; record `{id, sensorId, kind:'field_sensor', fieldId, installedAt, expires..., noiseMultiplier:0.6, coverageAcres:120, costCents:42000}` | `info-sensors.ts:147-171` | source-verified |
+| Scheduler / Night | None (synchronous binding) | — | source-verified |
+| Persisted state | `InstalledSensor` list plus `SensorState` mirror; `assertSensors` validates kinds/ids/dates (`invariants-sensing-marketing-water.ts:86-116`) | `info-economy.ts:399-410`; `info-records.ts:28-56` | source-verified |
+| Observation / alert | `get_sensors` active/expired split; `get_info_network`; observation `sensorCoverage.sensors` includes `fieldId`, `coverageAcres`, `noiseMultiplier` | `info-economy.ts:442-447`; `observe.ts:5690-5699` | source-verified |
+| Ledger / NAV | No separate ledger entry; NAV residual via `sensorCapitalCents` (see Stage 5) | `scoring.ts:389-406` | source-verified |
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Class | Source |
 |---|---|---|
-| Exposed | Pass | Binding args admitted by the single `buy_sensor` schema. |
-| Reachable | Pass | Agent can supply a real field id from `state.fields`; no hidden field state is required. |
-| Executed | Pass | `sensorAppliesToField` + explicit field lookup + `duplicateActiveSensor` guard route before mutation. |
-| Effective | Pass | One field-scoped `InstalledSensor` persisted in both state mirrors. |
-| Observable/recoverable | Pass | `VALIDATION_ERROR`, `UNKNOWN_FIELD`, `DUPLICATE_SENSOR` codes are specific and non-destructive; refusal returns unchanged state. |
-| Settled/durable | Pass | Expiry stamped from catalogue lifetime; record persists past rollover with no field-state coupling. |
-| Repeatable/economical | Pass (static) | Replacement is possible once the old unit expires (expired units excluded from the duplicate/cap checks via `activeSensors`). Runtime not re-probed. |
+| Field device with no field id fails non-destructively | source-verified | `info-economy.ts:306-315`; `info-sensors.ts:135-145` |
+| Unknown field fails with `UNKNOWN_FIELD` | source-verified | `info-economy.ts:316-327` |
+| Duplicate same sensor+field rejected; different field allowed | source-verified | `info-sensors.ts:189-200`; `info-economy.ts:339-358` |
+| Unique install id derived from year/day/index | source-verified | `info-economy.ts:385-392` |
+| Expiry persisted as install + 3,650 days | source-verified | `info-sensors.ts:157-168`; `addInfoDays` `info-state.ts:325-334` |
+| `coverageAcres` is never consulted for gating | source-verified | all `coverageAcres` consumers at `info-sensors.ts:140,168,198` and display sites |
+| Two monitors on different fields both apply | source-verified | `sensorNoiseMultiplier` per-field filter `info-sensors.ts:211-213` |
 
-## Duplicate / cap detail (source-verified)
+## Findings in this stage
 
-- `duplicateActiveSensor(sensors, sensorId, fieldScope, current)` (`info-sensors.ts:189-200`) matches active units with the same `sensorId` and either farm-wide (`coverageAcres === null`) or the same field.
-- The explicit `quantity > 1` clause (`info-economy.ts:339-358`) refuses multi-unit orders with `DUPLICATE_SENSOR` rather than installing a second unit — this closes the prior YM-03 bypass.
-- `MAX_SENSORS = 40` (`info-economy.ts:110`); the cap counts only `activeInstalled.length + quantity` (`:359-366`), so expired records do not consume lifetime capacity — this closes the prior YM-04 cap concern.
+- **YM-07 (Medium):** `coverageAcres: 120` is dead metadata; scope is by field id only.
+- **YM-06 (Low):** records are never pruned; invariant ceiling is 400.
+
+## Stage verdict
+
+**Fully functional (source-verified)** for binding and duplicate safety; **Partially functional** for advertised acres scope.

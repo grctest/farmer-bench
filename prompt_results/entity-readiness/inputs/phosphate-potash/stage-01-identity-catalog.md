@@ -1,50 +1,33 @@
-# Stage 1 — Identity and catalog (`fertilizer-p2o5` / `fertilizer-k2o`)
+# Stage 1 — Identity and catalog
 
-Persona: seed `1`, `realism_v1`, canonical `standard` opening, 365-day horizon.
-**Verdict: fully functional.** All claims below are **source-verified**; no
-dispatcher probe was run.
+## Scope
+
+Confirm `fertilizer-p2o5` and `fertilizer-k2o` are validated catalog products with state-derived price, units and provenance, and that no caller-supplied price is used as the economic authority.
+
+## Fixed context
+
+Seed `p2o5-k2o-audit-20261229`, `standard` ruleset, default `createRun` opening, 365-day horizon. No dispatcher probe was run.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (current symbol) | Class |
-|---|---|---|---|
-| Exposed (E) | pass | Two catalog rows `fertilizer-p2o5` (60¢/lb P₂O₅) and `fertilizer-k2o` (55¢/lb K₂O), both `category: fertilizer`, `price_index: fertilizer`, `supplier_id: coop_standard`, provenance `low` — `src/farmbench/catalog/data/products/fertilizer.json:17-40`. | source-verified |
-| Reachable (R) | pass | `src/farmbench/catalog/products.ts#loadProductCatalog` (211) enumerates `data/products/*.json`, enforces manifest/file parity, then `#parseProductCatalog` (288); `src/farmbench/catalog/loader.ts#buildCatalogBundle` assembles once and calls `#assertProductReferences` (543) for dangling index/supplier ids. | source-verified |
-| Executed (X) | pass | `src/farmbench/catalog/products.ts#ProductCatalogSchema` (177) validates `base_price.amount_cents` as positive integer and `unit`/`price_index`/`supplier_id`/`provenance` shapes; `#InputProductSchema` (73) uses `additionalProperties: false`. | source-verified |
-| Effective (F) | pass | Catalog price is the authority: `order_input` finds the product by id in `context.catalog.products.products` (`tools/registry/inputs.ts:173-175`) and `placeInputOrder` derives `unitPriceCents` from `product.base_price.amount_cents` plus state-derived shock/standing/macro terms (`engine/input-market.ts:662-813`). Caller-supplied price keys are never read here and are echoed as `ignoredArgs` on the fertilize path (`registry-work-orders.ts:1364-1382, 1909-1912`). | source-verified |
-| Observable (O) | pass | `tools/registry/markets.ts#get_input_market` (2023) maps every catalog product through `inputMarketQuote` (2048-2057), publishing stock, ETA, standing and price terms. | source-verified |
-| Settled/durable (S) | pass | Ordered lot stores `productId`, integer `quantity`, `unit: 'lb'`, `valueCents` (`engine/input-market.ts:1101-1115`); NAV counts inventory value (`engine/scoring.ts#computeNav` 771-772, `NAV_BUCKET_BASES.inventory = 'basis'` 124). | source-verified |
-| Repeatable (P) | pass | Product identity is static catalog data; a second order resolves the same row and price formula. | source-verified |
+| Gate | Public surface / schema | Registration & predicate | Handler | Engine mutation / state | Scheduler / Night | Observation / alert | Ledger / NAV | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Exposed | `order_input` (`inputs` domain, `M/A/E`, closed schema from `inputActionSchema`); `get_input_market` (`markets`, phase `*`); `fertilise_field` (`field_work`, `M/A/E`) | `inputsToolEntries` (order 51) + `fieldWorkToolEntries` (order 16) + `marketsToolEntries` (order 74) merged in `TOOL_REGISTRY`; no prerequisite; admitted by `providerVisibleTools` | `order_input` reads only `product`/`quantity` etc.; `get_input_market` maps catalog `products` to quotes | No state mutation for reads; `placeInputOrder` receives the catalog product object, not caller price | `get_input_market` is phase `*`; `order_input` and `fertilise_field` are interactive phases only | Quote includes `productId`, `unit`, `basePriceCents`, `basePriceProvenance`, `unitPriceCents`, `priceIndexId`, `onHand`, `inTransit`, `etaDay`/`etaTick` | None (read) | `source-verified` |
+| Reachable | Closed schemas admit `product`/`product_id`, `quantity`/`qty`; `fertilise_field` admits `product_id`/`productId` and `rate_lb_ac`/`rateLbPerAcre` | `availableToolsForState` admits `order_input` and `fertilise_field` in `M/A/E`; no domain prerequisite | `context?.catalog?.products.products.find` resolves the SKU; missing SKU → `UNKNOWN_ID` | — | Phase lock only | `get_input_market` publishes stock/quote before purchase | — | `source-verified` |
+| Effective identity | `fertilizer.json` entries carry `category: fertilizer`, `base_price.unit: lb`, `price_index: fertilizer`, `supplier_id: coop_standard`, `provenance` | `ProductCatalogSchema` requires `id`, `name`, `category`, integer `base_price.amount_cents`, `unit`, `price_index`, `supplier_id`, `provenance` (`catalog/products.ts#ProductCatalogSchema`) | `loadProductCatalog` validates every product file against the schema (`catalog/products.ts#loadProductCatalog`) | `isFertilizerProductId` recognizes only `fertilizer-n`, `fertilizer-p2o5`, `fertilizer-k2o` (`engine/fertilizer.ts`) | Catalog loaded per run | `get_input_market` flags `priceIndexId: fertilizer` and exposes provenance | Price is derived from base price × supply-shock multiplier × macro index × supplier standing, minus bulk discount; no caller price | `source-verified` |
+| No caller price | `order_input` schema includes read-only price keys (`priceCents`, `price_cents`, `pricePerLb`) via `READ_ONLY_IGNORED_ARG_KEYS`; handler never reads them | N/A | `placeInputOrder` uses only `product.base_price.amount_cents` | `unitPriceCents` is computed in `placeInputOrder` | — | `get_input_market` independent quote | Caller price cannot change cash or ledger | `source-verified` |
 
-## Complete trace
+## Source trace
 
-| Link | Current reality |
-|---|---|
-| Public tool/action + exact schema | No catalog "get product" tool; identity is exposed through the `order_input` schema (`tools/registry/inputs.ts#inputActionSchema('order_input')` = `schemaWithExtraArgs(name,'inputs', read-only ignored keys)`, 65 keys in `tools/input-schema-fallbacks.json`) and `get_input_market` (36 declared keys). `product` / `item` / `product_id` are accepted aliases. |
-| Registration / availability predicate | `tools/registry/inputs.ts#inputsToolEntries` registers `order_input` at order 51, domain `inputs`, phase `M/A/E`; `tools/registry/markets.ts#marketsToolEntries` registers `get_input_market` at 74, phase `'*'`. Both are spread exactly once into `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (imports at 61, 83; spreads at 197, 169). No placeholder/shadow entry for these names. |
-| Handler | `order_input` handler at `tools/registry/inputs.ts:165-486`: catalog lookup (173-175), supplier lookup (179-186), then `placeInputOrder` (395-418). |
-| Engine mutation | None for identity itself; catalog load is a pure validated read (`catalog/loader.ts#buildCatalogBundle`). |
-| Scheduler/Night caller | Not applicable; catalog assembled at run creation (`catalog/loader.ts#buildCatalogBundle` 476). |
-| Persisted state and invariants | Product rows enter `LoadedCatalogBundle.products`; `parseProductCatalog` rejects duplicate ids and dangling links; `assertProductReferences` re-checks them at bundle assembly. |
-| Observation / alert | `get_input_market` quote rows include `productId`, `basePriceCents`-derived `unitPriceCents`, `available`, `etaTick`, supplier standing/shock fields. |
-| Ledger/NAV settlement | Identity carries no posting; the priced order posts once (stage 2). |
-| Exact source symbols | `catalog/products.ts#ProductCatalogSchema`, `#loadProductCatalog`, `#parseProductCatalog`; `catalog/loader.ts#assertProductReferences`; `catalog/schemas.ts#CROP_IDS` (closed crop union used downstream, not the product set); `engine/fertilizer.ts#isFertilizerProductId`. |
-| Evidence class | source-verified |
+1. `src/farmbench/catalog/data/products/fertilizer.json`: three products, including `fertilizer-p2o5` (`Phosphate fertilizer (P₂O₅)`, 60 cents/lb) and `fertilizer-k2o` (`Potash fertilizer (K₂O)`, 55 cents/lb), both `fertilizer`, `price_index: fertilizer`, `supplier_id: coop_standard`, provenance `estimate/low`.
+2. `src/farmbench/catalog/products.ts#ProductCatalogSchema` validates `price_indices`, `supplier_policies`, `products`, `unpriced_requirements`, with `additionalProperties: false`; `loadProductCatalog` discovers product category files from the manifest, compares expected category files, and validates the assembled catalog.
+3. `src/farmbench/catalog/data/products/manifest.json` includes `fertilizer` in `product_categories`, declares the `fertilizer` price index (commodity beta 0.35, energy beta 0.25), and `coop_standard` offers the `fertilizer` category with `delivery: next_morning`, bulk tiers at 10/25/50 units and no COD or strike flag.
+4. `src/farmbench/engine/fertilizer.ts#isFertilizerProductId` is the engine allowlist; `FERTILIZER_PRODUCTS` maps P₂O₅ → phosphorus, K₂O → potassium, and N → nitrogen.
+5. `src/farmbench/engine/input-market.ts#macroAdjustedUnitPriceCents` and `placeInputOrder` apply supply-shock, macro-index, supplier-standing and bulk-discount terms to the catalog base. A caller price key is never consulted.
 
-## Entity-specific checks
+## Status
 
-- `isFertilizerProductId` (`engine/fertilizer.ts:17-21`) narrows exactly
-  `fertilizer-n | fertilizer-p2o5 | fertilizer-k2o`; `createFertilizerWorkOrder`
-  additionally requires `product.category === 'fertilizer'` and
-  `base_price.unit === 'lb'` (`registry-work-orders.ts:1400-1414`), so a caller
-  cannot present a look-alike SKU with an invented nutrient analysis.
-- P₂O₅ and K₂O are converted to elemental P/K only at application
-  (`soil.ts#p2o5KgHaToElementalPKgHa` 0.4364; `#k2oKgHaToElementalKKgHa` 0.8302),
-  not at catalog load — the catalog price basis stays P₂O₅/K₂O lb.
-- `lat.md/catalog-domains.md` describes the same two-gate contract (shape
-  validation + bundle cross-reference); current source matches it.
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: **Functional** for identity, price authority, units and provenance. Minor feedback gap recorded as PK-12 (price-like args accepted silently).
 
-## Findings
-
-None in this stage. (PK-9 concerns the application tool's schema, not catalog
-identity.)

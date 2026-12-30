@@ -1,0 +1,84 @@
+{
+  "seed": "1",
+  "baseN": 95,
+  "zoneKernel": {
+    "after": {
+      "Z-01": {
+        "n": 98,
+        "om": 4.22
+      },
+      "Z-02": {
+        "n": 95,
+        "om": 4.2
+      }
+    },
+    "setbackBreach": false,
+    "winterBan": false,
+    "efficacyFactor": 0.7,
+    "log": [
+      {
+        "zoneId": "Z-01",
+        "fieldId": "F-001",
+        "workOrderId": "WO-M1",
+        "productId": "manure:swine",
+        "kind": "manure",
+        "ratePerAcre": 1000,
+        "rateUnit": "kg/ac",
+        "workedFraction": 1,
+        "yearIndex": 0,
+        "day": 150
+      }
+    ]
+  },
+  "halfWorkedFraction": {
+    "after": {
+      "Z-01": {
+        "n": 96.5,
+        "om": 4.22
+      },
+      "Z-02": {
+        "n": 95,
+        "om": 4.2
+      }
+    },
+    "logRatePerAcre": 500,
+    "logWorkedFraction": 0.5
+  },
+  "setbackBreachInput": {
+    "after": {
+      "Z-01": {
+        "n": 96.5,
+        "om": 4.22
+      },
+      "Z-02": {
+        "n": 95,
+        "om": 4.2
+      }
+    },
+    "setbackBreach": true,
+    "efficacyFactor": 0.35
+  },
+  "bufferMaskBlocked": {
+    "insideSetback": true,
+    "outsideSetback": false,
+    "unknownDistance": false
+  },
+  "liveApplyManure": {
+    "code": "OK",
+    "soilBefore": {
+      "fieldN": 95,
+      "z1N": 95,
+      "z2N": 95
+    },
+    "soilAfter": {
+      "fieldN": 95.74,
+      "z1N": 95,
+      "z2N": 95
+    },
+    "fieldDeltaN": 0.74,
+    "z1DeltaN": 0,
+    "z2DeltaN": 0,
+    "zoomedAccepted": "OK",
+    "zoneApplicationLogsPresent": false
+  }
+}

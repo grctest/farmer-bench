@@ -1,21 +1,101 @@
-# Stage 5 - Rotation
+# Rotation
 
-Design basis: `lat.md/livestock-systems.md` (rotation/grazing water-freeze gates), `lat.md/land-water.md#Water operations`.
+## Scope
 
-## What works (source-verified)
+`checkRotation`, `paddockWaterShare`, and whether frozen paddocks actually
+get rested.
 
-- `src/farmbench/engine/grazing.ts#rotationGate` (lines 474-509) is the shared verdict for the tool and the observation: fence down refuses (`FENCE_DOWN`), frozen unheated water refuses (`WATER_FROZEN`) at freeze >= 0.5, then rest days refuse (`PASTURE_REST_REQUIRED` with `restDaysShort`).
-- `checkRotation` (lines 512-537) delegates to the gate with the paddock's own `waterHeated`, and `grazePaddock` (lines 256-321) scales forage demand by `paddockWaterShare` (1 - freeze*0.9), so a partly frozen paddock really feeds less.
-- `rotate_pasture` and `graze_paddock` (`tools/registry/housing.ts`) derive `tMinC` from state via `paddockTMinC` (lines 71-85) and echo a caller-supplied `tMinC` as `ignoredArgs`; the caller cannot lie about temperature in the normal tool path.
-- The nightly rest clock (`advancePaddocksNight`, `grazing.ts` lines 388-455) increments rest and regrows pasture, so a frozen paddock can be rested and recovered.
+## Relevant design and code
 
-## Gaps for an agent
+- `lat.md/livestock-systems.md` — "the rotation and grazing water-freeze gates
+  read the seeded day's minimum through `weatherForStateRead`; a
+  caller-supplied `tMinC` is echoed as ignored".
+- `src/farmbench/engine/grazing.ts#rotationGate` (line 474),
+  `checkRotation` (line 512), `paddockWaterShare` (line 539).
+- `src/farmbench/tools/registry/housing.ts#paddockTMinC` (line 72),
+  `invokeCheckRotation` (line 796), `invokeRotatePasture` (line 619),
+  `invokeHeatPaddockWater` (line 966).
+- `src/farmbench/engine/observe-views.ts#paddockCleanReadout`.
+- `src/farmbench/tools/tool-codes.ts` — the accepted result-code vocabulary.
 
-- `paddockTMinC` still ends in `?? 10` (`housing.ts` line ~83). With no invocation context the seed is `state.configId` (`'standard'` in the shipped scenario), i.e. weather for a *different* seed, not the run seed; if weather resolution fails the gate silently sees 10 C and never detects a freeze. `buildObservation(state)` without a seed (`runner/play.ts` line ~176, `validity/performance.ts` line ~176) still renders `tMinC` 10 in the paddock rotation readout (`observe-views.ts` line ~2281 -> line ~1062). In AI-mode tool calls the dispatcher supplies the run seed (`runner/dispatcher.ts` line ~1543), so the exact "always 10 C" claim is no longer accurate, but the silent fallback remains (finding SW-9).
-- The gate is binary at a 0.5 freeze threshold: a paddock at 45% frozen (share 0.6) passes exactly like one at 0%. `PaddockState` has no water share field and the gate never sees `paddockWaterShare` (prior L1, finding SW-11).
-- Paddock heating only affects the rotation gate and grazing demand; it does not count as trough heating for the herd intake path (finding SW-3).
-- The observation readout does not publish `drinkableWaterShare`, only the binary rotation code (`paddockCleanReadout`), so an agent must call `check_rotation` to see the share.
+## Runtime evidence (`runtime-probed`, seed `1`)
 
-## Verdict
+| Probe | Result |
+|---|---|
+| warm day (day 100), `establish_paddock` + `rotate_pasture` | `OK`; herd moves to `P-1`, `restDays` resets 0, `forageKgHa` drops |
+| day 279 (−6.8 °C), `check_rotation` on a rested paddock (`waterHeated: false`) | **`HARNESS_ERROR`** — "tool check_rotation returned unregistered result code WATER_FROZEN" (`harness: true`) |
+| day 279, `rotate_pasture` onto the frozen paddock | **`HARNESS_ERROR`** — same unregistered code |
+| day 279, `check_rotation` on a heated paddock (`waterHeated: true`) | `OK` — `canRotate: true`, `drinkableWaterShare: 1`, `tMinC: −6.8` |
+| warm day, `check_rotation` on a paddock with `restDays: 2` | **`HARNESS_ERROR`** — "unregistered result code PASTURE_REST_REQUIRED" |
+| day 279, `heat_paddock_water paddock_id=P-COLD` | `OK`, 2,500 c, then `check_rotation` returns `OK` and `drinkableWaterShare: 1` |
+| `stockWaterHeated` with a *different* paddock heated | `true` for the whole farm (see F-04) |
 
-**Functional in normal AI calls**: the gate reads state-derived weather and frozen water really blocks rotation, with a residual silent-fallback seam.
+## What works
+
+- `rotationGate` correctly refuses fence-down, frozen water
+  (`waterFreezeFraction >= 0.5`) and insufficient rest (`PADDOCK_REST_DAYS_REQUIRED = 21`);
+  `grazePaddock` scales intake by `paddockWaterShare`.
+- The gate reads real weather via `weatherForStateRead` (fallback 10 °C only
+  when the seed is missing); the caller `tMinC` is echoed as `ignoredArgs`.
+  The previous "defaults to 10" caveat is therefore not a live bug in
+  `paddockTMinC`.
+- `heat_paddock_water` is a real priced escape (2,500 c) and opens the gate.
+- `paddockCleanReadout` publishes `rotation.code` (`WATER_FROZEN`) and
+  `waterHeated` in the observation.
+- The vacated paddock is rested through `restHousingPaddock` when a rotation
+  succeeds; a frozen destination cannot be entered.
+
+## What is broken or missing for an AI agent
+
+1. **`WATER_FROZEN` and `PASTURE_REST_REQUIRED` are not registered tool result
+   codes** (F-01, highest severity). They are declared in
+   `src/farmbench/engine/grazing.ts#GRAZING_ERRORS` and consumed by
+   `check_rotation` / `rotate_pasture`, but neither appears in
+   `TOOL_RESULT_CODES` / `DOMAIN_REJECTION_CODES` in
+   `src/farmbench/tools/tool-codes.ts`. The dispatcher runs
+   `requireToolResultCode(canonical)` (`runner/dispatcher.ts:741`) and turns
+   any refused rotation into `HARNESS_ERROR` with `harness: true`. Every
+   legitimate "water is frozen" or "paddock still resting" refusal is scored
+   as a harness fault — this is the core rotation loop and it cannot be used
+   safely by an agent.
+2. **The rotation gate ignores the herd's installed trough heater** (F-09).
+   `rotationGate` sees only `paddock.waterHeated`. A `manage_water_ops
+   action=heater` (3,500 c) protects the herd's trough for the tick but does
+   not open the paddock gate; the agent must also buy `heat_paddock_water`
+   (2,500 c) for each paddock. Conversely, `heat_paddock_water` does not
+   protect the tick's water sufficiency (F-04).
+3. **No paddock water share in the observation** (F-09). Only the rotation
+   code is published; `paddockWaterShare` (e.g. 0.325 at −7.3 °C) is only
+   returned by the two rotation tools.
+4. **`check_rotation`'s provider schema advertises `tMinC`, which the handler
+   ignores.** The value comes back in `ignoredArgs`, but an LLM can believe it
+   set the temperature.
+5. **Rotation refusals carry no `enablingTool`.** A `WATER_FROZEN` refusal
+   should name `heat_paddock_water`; a `PASTURE_REST_REQUIRED` refusal should
+   name `manage_livestock`/the rest days remaining (the message does include
+   that today) and the rest action.
+
+## Fixes
+
+- Add `WATER_FROZEN` and `PASTURE_REST_REQUIRED` to `TOOL_RESULT_CODES` and
+  `DOMAIN_REJECTION_CODES` in `src/farmbench/tools/tool-codes.ts` (or map them
+  to `PRECONDITION_FAILED` via `LEGACY_TOOL_CODE_ALIASES`), and add a unit
+  test that invokes the dispatcher on a frozen/resting paddock and asserts the
+  result is not a harness fault.
+- Include `enablingTool: 'heat_paddock_water'` on `WATER_FROZEN` and the
+  remaining rest days + `enablingTool` on `PASTURE_REST_REQUIRED` in both
+  `invokeCheckRotation` and `invokeRotatePasture`.
+- Feed `effectiveWaterHeated` into `rotationGate` (or document paddock
+  heaters as the only rotation currency and mirror it into the tick).
+- Publish `drinkableWaterShare: paddockWaterShare(...)` in
+  `paddockCleanReadout`.
+- Remove `tMinC` from the `check_rotation` provider schema.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Runtime probe: seed `1` warm-day establish/rotate and day-279 frozen
+  rotation; rest-day refusal
+- Outcome: **blocked** — the gate works internally but every refusal is
+  returned as a harness error
+

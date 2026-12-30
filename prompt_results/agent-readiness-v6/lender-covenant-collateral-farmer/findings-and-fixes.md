@@ -1,133 +1,111 @@
-# Findings and fixes — lender-covenant and collateral farmer
+# Findings and fixes
 
-Ranking: **Critical** (core-loop blocker / state corruption / harness crash / money mint), **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low** (localized schema/document/helper drift).
+All findings below are **source-verified** against the current source. No finding is based on a prior report or a committed artifact for current status. Proposed fixes are implementation guidance only; no source files were modified during the audit.
 
-All findings are **source-verified** from current source. No test or dispatcher probe was run; "runtime behavior not re-probed" applies throughout.
+## Critical / High
 
----
+### LCF-01 — High — Complete year-zero lender package and day-275 rollover are unreachable
 
-## LEND-01 — High — Global, unscoped `lender_consent:new_debt` permanently bypasses the no-new-debt covenant
+- **Where:** `src/farmbench/tools/registry/finance-credit.ts#lenderDocumentEvidence` (lines 193–199) returns no evidence for `prior_year_tax_return` when `yearIndex < 1`; `src/farmbench/engine/lender.ts#lenderPackageStatus` requires all six documents; `src/farmbench/engine/lender.ts#rolloverOperatingLine` requires `packageStatus.complete`; `src/farmbench/engine/clock.ts#initialClock` starts at `yearIndex: 0`.
+- **Why it matters:** The canonical 365-day season has no year-1. A year-zero farm can never obtain a prior-year tax return, so the package is always incomplete, the 80% limit/+1 spread is always applied, and the day-275 line can never roll.
+- **Exact fix:** Add a year-zero substitute recognized by `lenderDocumentEvidence` / `lenderPackageStatus` (for example, a state-derived opening financial history document or an explicit `prior_year_return_not_applicable` lender rule). Keep the prior-year marker requirement for year index ≥ 1. Alternatively, allow a year-zero package to be complete with the other five documents and a verified projection, documenting the exception in the profile.
+- **Positive regression:** Year-zero state with balance sheet, verified accountant projection, insurance, lease copies, crop plan, and the new year-zero substitute reports `packageComplete: true`; the day-275 rollover can roll.
+- **Negative regression:** The same state without the projection remains incomplete (`missingEvidence` names `cash_flow_projection`), and a year-one package missing `tax_filed:0` remains incomplete.
 
-**Location:** `src/farmbench/tools/registry/finance.ts:435` (`borrow_operating_line` handler), with the write/consent decision at `:449-467`; authority consumed by `src/farmbench/engine/lender.ts:1054-1058` and `:1145-1156`.
+### LCF-02 — High — Covenant Night skips term-loan-only borrowers
 
-**Evidence:** `const consentKey = 'lender_consent:new_debt';` is a bare, unscoped key in `programsState.applications`. `consentGranted = consentRequested && publishedConditionsMet` checks *this year's* package completeness, open breaches, rating ≠ D and no collateral-sale marker. Once granted in any year, `consented = nextApplications.includes(consentKey)` is true for **every later draw**, including draws with `consent` omitted/false and with none of those conditions met. A consented draw returns `borrowed` without `withCovenantMarker(borrowed, COVENANT_NEW_DEBT_MARKER)`; an unconsented draw writes the marker and pays the waiver fee at day 306. The economic effect is a permanent, one-time-purchased exemption from a 25,000c-per-breach waiver fee and the 1-point rate step-up — materially misleading (the tool describes per-year conditions) and economically exploitable.
+- **Where:** `src/farmbench/engine/finance/lending-night.ts#covenantsNight` (`hasLenderExposure` uses only `finance.debtCents` or `lender_doc:` markers); `src/farmbench/engine/finance.ts#issueTermLoan` stores term debt in `finance.termLoans`, not `finance.debtCents`.
+- **Why it matters:** A farm financed only through an equipment, storage, dealer, or government term loan can pass day 306 without any lender covenant evaluation, including the insurance, debt-to-NAV, capex, and new-debt tests.
+- **Exact fix:** Change `hasLenderExposure` to include the sum of non-zero `finance.termLoans` balances (and, if intended, an outstanding `credit_disbursement`). Reuse the same total-debt authority as `covenantInputsFromState`.
+- **Positive regression:** A term-loan-only farm with a missing active insurance policy at day 306 records a covenant breach/waiver and fee.
+- **Negative regression:** A truly debt-free farm with no lender filings at day 306 still records no covenant fee.
 
-**Scope note:** the prior-audit wording ("permanent `new_debt_without_consent` marker that keeps breaching later years") is **not reproduced**: the marker itself is year-scoped (`covenant-markers.ts:35-46,68-81`), read year-scoped (`lender.ts:1054`), and cleared on cure or charge (`lender.ts:1110-1114`, `:1149-1156`). The durable defect is the **consent** marker, not the breach marker.
+### LCF-03 — High — Term-loan servicing can draw beyond the persisted package limit
 
-**Exact fix:** in `src/farmbench/tools/registry/finance.ts#borrow_operating_line`, replace the bare key with a crop-year-scoped one and re-evaluate conditions on every draw:
-```ts
-import { covenantMarkerKey } from '../../engine/covenant-markers.ts';
-const consentMarker = 'lender_consent:new_debt';
-const consentKey = covenantMarkerKey(consentMarker, state.clock.yearIndex);
-const consented = consentRequested && publishedConditionsMet; // re-evaluate; never trust a prior marker
-const nextApplications = consented
-  ? [...applications, consentKey] // dedupe before pushing
-  : applications;
-return {
-  state: consented
-    ? { ...borrowed, programsState: { applications: nextApplications, funds: borrowed.programsState?.funds ?? {} } }
-    : withCovenantMarker(borrowed, COVENANT_NEW_DEBT_MARKER),
-  ...
-};
-```
-Optionally expose `consentGranted`/`consentYear` in `data` so the agent can see that consent is per-year. `assertProgramsState` (`invariants-extra.ts:1960-2007`) already validates `new_debt_without_consent:<year>`; add `lender_consent:new_debt:` to `COVENANT_MARKER_PREFIXES` so the new scoped key is validated too.
+- **Where:** `src/farmbench/engine/finance.ts#serviceDueTermLoans` uses `availableCreditCents = finance.operatingLineCents - finance.debtCents` and calls `src/farmbench/engine/finance.ts#borrowOperatingLine` without consulting `src/farmbench/engine/lender.ts#lenderLineLimitCents`.
+- **Why it matters:** The persisted package limit can be lower than the tier cap (especially after an incomplete-package filing). An automatic term-loan payment can silently exceed the lender-approved ceiling.
+- **Exact fix:** Extract the operating-line capacity calculation already used by `borrow_operating_line` and `interestAccrualNight` into one helper that combines the persisted package limit and pledged headroom; use it in `serviceDueTermLoans` and record/refuse any excess.
+- **Positive regression:** Approved package limit is 100,000c and current debt is 90,000c; a due term loan requiring 50,000c can draw at most 10,000c and then defaults only the remainder.
+- **Negative regression:** A due term loan fully covered by cash makes no operating-line draw.
 
-**Positive regression:** in year 0, file a complete package, call `borrow_operating_line` with `consent:true` → `consentGranted:true`, no `new_debt_without_consent:0`; in year 1, clear the package/covenant conditions and draw with `consent:false` (or `consent:true` but conditions unmet) → `new_debt_without_consent:1` is written and day 306 charges the waiver fee.
+### LCF-04 — High — `get_credit_status` rewrites a D rating as C
 
-**Negative regression:** a year-0 consented draw must not suppress a year-1 breach; `get_lender_status` in year 1 must show `no_new_debt` breached at day 306 and a `lender_spread_step_up_pts` of 1; a bare `lender_consent:new_debt` key left in legacy state must fail `assertProgramsState` or be ignored by the draw handler.
+- **Where:** `src/farmbench/tools/registry/finance.ts#get_credit_status` sets `authoritativeRating = recordedRating === 'D' ? 'C' : recordedRating` and initializes `let rating` to C when recorded is D.
+- **Why it matters:** `request_credit` refuses every D-rated application up front (`src/farmbench/tools/registry/finance-credit.ts#request_credit`, `deniedForRating`). The status read can show an approval or rate computed from C while the mutation path is guaranteed to deny. That is materially misleading for an agent choosing a product.
+- **Exact fix:** Preserve `recordedRating` for the recorded decision path; for D, return the same `NO_NEW_CREDIT` refusal as `request_credit` (and a zero discounted rate or unavailable status), with a separate hypothetical branch only when `whatIf` is explicitly requested.
+- **Positive regression:** A D-rated farm's non-what-if `get_credit_status` reports `rating: 'D'`, `approved: false`, reason `NO_NEW_CREDIT`.
+- **Negative regression:** An A/B/C farm remains eligible for the same products it was eligible for before.
 
----
+### LCF-05 — High — Self-triggered returned payment can manufacture an authoritative commercial denial
 
-## SCHEMA-01 — High — `get_lender_status` generated schema drops every what-if/guarantee argument, so the stage-5 quote is unreachable
+- **Where:** `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries` (`record_returned_payment`) has no payment-event prerequisite and unconditionally calls `applyReturnedPaymentEvent`; `src/farmbench/tools/registry/finance-credit.ts#request_credit` writes `commercial_denial:<product>` on a commercial denial, and `src/farmbench/engine/credit.ts#creditDecision` refuses equipment-term at rating C, thereby creating the denial that `government_direct` requires.
+- **Why it matters:** An A/B farm can self-downgrade to C, obtain a denial from `equipment_term`, and then apply for cheaper `government_direct` once the projection and farm plan are filed. The denial is not independent evidence of a genuine commercial rejection.
+- **Exact fix:** Require `record_returned_payment` to be backed by a due payment or scheduled obligation whose cash settlement actually failed in state; or keep its rating consequence but do not let a rating-downgrade-only commercial refusal satisfy `commercialDenialOnRecord` for government direct. Add a provenance marker distinguishing verified returned payments from advisory claims.
+- **Positive regression:** A genuine missed payment at a scheduled due day records the fee/hold/rating event and can contribute to the denial unlock as designed.
+- **Negative regression:** A voluntary `record_returned_payment` with no due payment does not allow `government_direct` to unlock after a manufactured `equipment_term` refusal.
 
-**Location:** `src/farmbench/tools/registry/finance.ts:1500-1512` (no `inputSchema` declared) → `src/farmbench/tools/registry.ts:346 readToolArgKeys`, `:435 fallbackInputSchema`, `:882` (`validationInputSchema: aliasExpandedSchema(inputSchema)`).
+## Medium
 
-**Evidence:** `get_lender_status` is a read tool (`isReadTool`, `registry.ts:330` matches `get_`). Its generated schema is narrowed to `READ_ARG_ALLOWLIST` (`registry.ts:304-328`) plus keys whose words appear in the description "Return borrowing base and covenant status." (`finance.ts:1504`). The handler reads `whatIf`, `guaranteePct`, `guaranteedAmountCents`, `baseRateBps`, `debtCents`, `ebitdaCents`, `maxRatio`, `filedDocuments`, `day`, `openBreaches`, `tierCapCents`, `rating`, `receivablesCents`, `inventoryCents`, `haircutPct` (`finance.ts:1508-1612`) — none are in the allowlist or described, so they are absent from both the provider schema and the read tool's closed `validationInputSchema`. `validateToolArgs` (`tool-validation.ts:290-316`) therefore rejects `whatIf=true, guaranteePct=0.9` with `VALIDATION_ERROR` before the handler runs. By contrast `get_credit_status` declares a hand-written schema via `schemaWithExtraArgs` (`finance.ts:1268`) and can express its what-if keys. This is an advertised-capability/dead-path defect: the prompt's required `get_lender_status whatIf=true guaranteePct=...` comparison cannot be issued.
+### LCF-06 — Medium — Re-filing outside the review window overwrites timely filing day and degrades terms
 
-**Exact fix:** give `get_lender_status` a hand-written schema in `src/farmbench/tools/registry/finance.ts` mirroring `get_credit_status`:
-```ts
-inputSchema: schemaWithExtraArgs('get_lender_status', 'finance', {}),
-```
-`schemaWithExtraArgs` (`registry/schema-extras.ts:17`) already includes all fallback keys (which contain `whatIf`, `guaranteePct`, `guaranteedAmountCents`, `baseRateBps`, `filedDocuments`, etc. via `input-schema-fallbacks.ts:1076-1084`). Add a short description naming `whatIf`/`guaranteePct` so a text-only agent knows they exist, and keep dispatch validation on the declared schema (hand-written entries set `validationInputSchema` to `inputSchema`, `registry.ts:868-874`).
+- **Where:** `src/farmbench/tools/registry/finance-credit.ts#file_lender_package` sets `lender_filed_day:<year>` to the current day on every call and computes `operatingLineLimit` with `inReviewWindow ? packageStatus : { complete: false }`.
+- **Why it matters:** A complete package filed in days 1–30 can be weakened to 80% limit/+1 spread and lose its rollover eligibility if the agent later re-files on day 31–274.
+- **Exact fix:** Preserve the earliest in-window filing day; if the package is already complete, do not apply an incomplete-package haircut merely because the latest call occurred outside the window. Only a new/changed evidence set should alter terms, and only positively within the current window.
+- **Positive regression:** Timely complete package followed by a day-100 idempotent re-file retains line limit, spread, and rollover eligibility.
+- **Negative regression:** A package first filed outside the window still receives the incomplete-package haircut.
 
-**Positive regression:** provider schema for `get_lender_status` includes `whatIf`, `guaranteePct`, `guaranteedAmountCents`, `baseRateBps`; `validateToolArgs` accepts `{whatIf:true, guaranteePct:0.9, guaranteedAmountCents:10000000, baseRateBps:1200}` and the result carries `basis:'hypothetical'` plus a `guarantee` object with `feeCents > 0` and reduced `effectiveRateBps`, while `stateHash` is unchanged.
+### LCF-07 — Medium — Pending credit disbursements and pledge view are incomplete
 
-**Negative regression:** a non-what-if call carrying `guaranteePct` returns `basis:'recorded'`, no `guarantee` object, and lists the key in `ignoredArgs`; `pledgedCollateral`/`covenantInputs` still come from state, not caller.
+- **Where:** `src/farmbench/tools/registry/finance.ts#get_credit_status` collapses pending items into `pendingCents`; `src/farmbench/engine/credit.ts#creditPledgeView` reads `credit_<scheduledId>_pledge` funds keys that have no writer; `src/farmbench/tools/registry/finance-tax.ts` is the only visible caller of `creditPledgeView`.
+- **Why it matters:** The persona cannot verify a pending disbursement's product, due date, amount, or pending collateral from the status surface. A pledge attached to `request_credit` is stored in `applications` (`collateral_pledge_pending:`), not in the funds key the view reads.
+- **Exact fix:** Publish a `pendingDisbursements` array from `scheduled` in `get_credit_status` or `get_lender_status`; derive `creditPledgeView.pledgedIds` from `COLLATERAL_PLEDGE_PENDING_PREFIX` (or add the missing funds writer consistently); move the view from `file_tax_return` to the credit/lender readout.
+- **Positive regression:** After an approved request, `get_credit_status` lists the pending scheduled id, product, due day, amount, and collateral id; after Night settlement the list is empty and the term loan appears.
+- **Negative regression:** A user with no pending credit returns an empty list.
 
----
+### LCF-08 — Medium — Commercial underwriting screen uses inaccurate financial ratios
 
-## PLEDGE-01 — Medium — `request_credit collateralId=...` records a pending pledge for an unvalidated id
+- **Where:** `src/farmbench/tools/registry/finance-credit.ts#request_credit` and `src/farmbench/tools/registry/finance.ts#get_credit_status` pass `workingCapitalRatio = cash / max(1, operatingDebt)` and `dscr = cash / NAV` to `src/farmbench/engine/calibrated-finance.ts#commercialDenialReason`.
+- **Why it matters:** The screen ignores term loans, accounts/taxes payable, lease obligations, and actual debt service. It can label a leveraged farm as acceptable or use the DSCR threshold as a near-constant cash/NAV proxy, which is not the documented underwriting test.
+- **Exact fix:** Build a shared state-derived underwriting input using the ledger, term-loan balances, current liabilities, and income from `buildFinancialReport`; call `commercialDenialReason` with current assets/current liabilities, total debt/NAV, and actual debt-service coverage.
+- **Positive regression:** A farm with term debt and operating debt is classified by total debt/NAV, not operating debt alone.
+- **Negative regression:** A low-debt, high-cash farm is not falsely denied by a cash/NAV DSCR substitute.
 
-**Location:** `src/farmbench/tools/registry/finance-credit.ts:492-514` (`request_credit` records `recordPendingPledge`) and `src/farmbench/engine/finance.ts:998-1015` (`settleDueCreditDisbursements` converts it to a real pledge).
+### LCF-09 — Medium — Overdraft distress is one night late and misses smaller overdrafts
 
-**Evidence:** `collateralId` is taken from `stringArg(input,'collateralId') || stringArg(input,'collateral_id')` and passed to `recordPendingPledge` (`lender.ts:651-663`), which only rejects blank strings. Unlike `pledge_collateral` (`finance-credit.ts:808-845`), there is no `resolveCollateralValueCents` check, no warehouse-receipt check and no `INELIGIBLE_COLLATERAL`/`UNKNOWN_COLLATERAL` rejection. At settlement, `recordCollateralPledge` writes `collateral_pledge:<id>` for the phantom id. No `collateral_value:` funds key is created by this path, so headroom is not minted (money-safety gate holds), but a permanent, unresolvable pledge marker is persisted: `get_lender_status` shows it with `valueCents:null`, the lot badge/guard cannot act on it, and clearing it requires `pay_off_lien`/`release_lien` on a non-existent asset. Hidden state and material agent friction.
+- **Where:** `src/farmbench/engine/finance/lending-night.ts#covenantsNight` calls `applyOverdraftDistress` before computing `negativeCashDays`; the counter increments only when `cashCents < -200_000`, while `src/farmbench/engine/credit.ts#applyOverdraftDistress` requires `cashCents < 0`.
+- **Why it matters:** The documented "three consecutive negative days" sequence charges on the fourth night for a large negative balance and never charges for a continuous smaller negative balance.
+- **Exact fix:** Update/read a single negative-cash-day counter before the distress gate and align the threshold with `applyOverdraftDistress`; keep the once-per-year fee marker.
+- **Positive regression:** After exactly three consecutive eligible nights, one 10,000c fee and one rating event post.
+- **Negative regression:** A farm that returns to non-negative cash before three nights, or already has the fee marker, receives no new fee.
 
-**Exact fix:** in `src/farmbench/tools/registry/finance-credit.ts#request_credit`, before `recordPendingPledge`, validate:
-```ts
-const value = resolveCollateralValueCents(state, collateralId);
-if (value === null) {
-  return { state, code: 'UNKNOWN_COLLATERAL', data: { collateralId,
-    reason: 'collateral must resolve to a real machine, structure or receipted lot',
-    enablingTool: 'record_warehouse_receipt' } };
-}
-```
-and guard `settleDueCreditDisbursements` (`finance.ts:1000`) with the same `resolveCollateralValueCents(next, pledgeId) !== null` test before recording the pledge, so a stale marker from an older state cannot become a live pledge.
+## Low
 
-**Positive regression:** `request_credit product=government_direct amountCents=... collateralId=<real receipted lot>` → pending pledge recorded; at due day the lot carries `collateral_pledge:<lotId>` and `lienSaleStatusForLot` reports `pledged:true, saleBlocked:true`.
+### LCF-10 — Low — `pledge_collateral` advertises livestock but cannot resolve a herd
 
-**Negative regression:** a made-up `collateralId` returns `UNKNOWN_COLLATERAL` with no scheduled row and no application marker; a lot without a warehouse receipt returns an ineligible-collateral code; no `collateral_pledge:FAKE` appears in `get_lender_status`.
+- **Where:** `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries` description vs `src/farmbench/engine/lender.ts#resolveCollateralValueCents`, which searches only machines, structures, and inventory lots.
+- **Why it matters:** An agent following the advertised collateral family gets `UNKNOWN_COLLATERAL` for a herd. The base already includes tagged livestock, so this is a surface mismatch rather than a base undercount.
+- **Exact fix:** Add a livestock resolution branch (herd id → state-derived `valueCents` and identification check) or remove livestock from the pledge description and explain that it is automatic base collateral.
+- **Positive regression:** A herd id with an identification tag resolves by state value.
+- **Negative regression:** An untagged or unknown herd remains refused.
 
----
+### LCF-11 — Low — `no_collateral_sale_without_consent` marker has no writer
 
-## OBS-01 — Medium — `get_upcoming_obligations` hides lender deadlines when there is no term loan
+- **Where:** `src/farmbench/engine/state/invariants-extra.ts` and `covenantInputsFromState` reference `COVENANT_COLLATERAL_SALE_MARKER`; `src/farmbench/tools/registry/structures.ts#sell_structure` refuses a pledged structure without writing it; no production writer exists.
+- **Why it matters:** The published covenant is inert, and its documentation describes an enforcement path that is not wired.
+- **Exact fix:** Either write the marker on an actual pledged-sale refusal in the shared sale guard (if refusal should be recorded) or remove the covenant input/marker and update the design docs. Do not leave a published covenant with no producer.
+- **Positive regression:** A direct sale attempt on pledged collateral either records the intended marker or is documented as hard-blocked without a covenant event.
+- **Negative regression:** An unpledged asset sale does not record the marker.
 
-**Location:** `src/farmbench/tools/registry/finance.ts:273-280` (`upcomingNamedDeadlines`).
+### LCF-12 — Low — `get_lender_status` omits effective pledged headroom from the draw-capacity readout
 
-**Evidence:** the `line_due` (day 275) and `covenant_check` (day 306) deadlines are added inside `if ((state.finance.termLoans ?? []).length > 0)`. A covenant keeper running on the operating line alone has no term loan, so `get_upcoming_obligations` — the tool the prompt names for orientation — omits the two most important lender dates. Observation alerts do publish them (`src/farmbench/engine/observe-alerts.ts:1061-1084`), so this is a partial mechanic / material agent friction, not a total blackout.
+- **Where:** `src/farmbench/tools/registry/finance.ts#get_lender_status` returns `borrowingBaseCents` from `borrowingBaseFromState`, while `src/farmbench/tools/registry/finance.ts#borrow_operating_line` adds `pledgedCollateralHeadroomCents`.
+- **Why it matters:** The agent sees a smaller base/line limit after pledging, even though the draw path adds the headroom back. The response does list individual pledges but not the combined effective capacity.
+- **Exact fix:** Publish `pledgedCollateralHeadroomCents`, `effectiveBorrowingBaseCents`, and `effectiveDrawCeilingCents` from the same helper used by `borrow_operating_line`.
+- **Positive regression:** After a machine pledge, `effectiveDrawCeilingCents` increases by 60% of the state-derived machine value and matches the borrow gate.
+- **Negative regression:** A released pledge removes both the base/headroom and the effective ceiling.
 
-**Exact fix:** in `src/farmbench/tools/registry/finance.ts#upcomingNamedDeadlines`, move the two `add('line_due', ...)` and `add('covenant_check', ...)` calls outside the `termLoans` guard and gate them instead on `state.finance.operatingLineCents > 0 || state.finance.debtCents > 0 || termLoans.length > 0`. Keep per-loan `loan_due:` entries inside the guard.
+## Prior-finding status
 
-**Positive regression:** on day 270 with an operating-line balance and no term loan, `get_upcoming_obligations(horizonDays:45)` returns deadlines containing `line_due` (275) and `covenant_check` (306), each with `enablingTool:'get_lender_status'`.
-
-**Negative regression:** with no debt and no line, the two lender deadlines are absent (no phantom deadline); with a term loan, `loan_due:<id>` rows still appear in addition to the two shared deadlines.
-
----
-
-## RATING-01 — Medium — `record_returned_payment` lets the agent self-inflict a rating downgrade, fee and supplier hold without corroboration
-
-**Location:** `src/farmbench/tools/registry/finance-credit.ts:1128-1205` (`record_returned_payment`).
-
-**Evidence:** any provider call posts a 3,500c `fines`/`cash` fee, applies `applyReturnedPaymentEvent` (one rating step down) and writes a supplier-hold marker. No payment record, event id or evidence is required. By contrast `record_credit_denial` (`:738-776`) is explicitly `ADVISORY_ONLY` and cannot unlock government credit. The asymmetry means a mis-called or strategically-called provenance tool creates genuine adverse credit state that later underwriting consumes. Material agent friction / caller-created denial risk.
-
-**Exact fix:** in `src/farmbench/tools/registry/finance-credit.ts#record_returned_payment`, require corroboration before the authoritative effects — accept an `eventId` and resolve it through a persisted payment-failure event (the same seam `applyOverdraftDistress`/`mandatoryPaymentFailure` uses); otherwise return `ADVISORY_ONLY` with `authoritative:false`, no fee, no rating marker and no hold, mirroring `record_credit_denial`. If a fully advisory mode is undesirable, at minimum echo the caller's claim as `unverified_returned_payment:<supplier>` and require a second explicit `authoritative:true` flag that is disclosed as self-declared.
-
-**Positive regression:** a returned payment backed by a persisted event id posts the fee, downgrades the rating once and places the hold; `creditProductAvailable('supplier_credit')` then reports `SUPPLIER_HOLD`, and `clear_supplier_hold reinstate:true` removes it.
-
-**Negative regression:** a bare `record_returned_payment` call with no event returns `ADVISORY_ONLY`, leaves `cashCents`, rating markers and hold markers unchanged, and does not change a later `request_credit` decision.
-
----
-
-## IDEM-01 — Low — Repeated pledge/release calls re-emit duplicate notices
-
-**Location:** `src/farmbench/tools/registry/finance-credit.ts:858-878` (`pledge_collateral` notice) and `:974-987` (`release_lien` notice).
-
-**Evidence:** `isCollateralPledged`/`recordCollateralPledge` and `recordLienRelease` are idempotent on markers (`lender.ts:637-648`, `:794-816`), but the handlers always append a `COLLATERAL_PLEDGED`/`LIEN_RELEASED` notice with a fresh `uniqueNoticeId`. A repeated call therefore grows `state.notices` with identical semantic events while the marker list is unchanged — harmless to money, but it pollutes observation and can crowd the bounded notice slice (`providers/prompt.ts#selectPromptAlerts`).
-
-**Exact fix:** gate notice emission on the change: in `pledge_collateral`, only append the notice when `alreadyPledged === false`; in `release_lien`, only append when `!hasLienRelease(applications, collateralId)` before the call. Return the existing state unchanged when no marker changed (or return `OK` with `alreadyPledged`/`released:false` and no notice).
-
-**Positive regression:** first `pledge_collateral(collateralId:<lot>)` appends one `COLLATERAL_PLEDGED` notice; second identical call returns `alreadyPledged:true` and notice count is unchanged.
-
-**Negative regression:** a genuinely new pledge or a first release still emits exactly one notice with a stable, replay-safe id.
-
----
-
-## Resolved since prior audit (re-verified against current source)
-
-| Prior ID | Status now | Source evidence |
-|---|---|---|
-| **M-43-3** (guarantee fee preview only) | **Fixed / re-verified** — the guarantee fee is posted at request time, not merely quoted. | `finance-credit.ts:449-489` posts `professional_fees`/`cash` behind `guarantee_fee_paid:<scheduledId>`; `:471-488` re-derives `cashCents` from the ledger; `:553-561` reports `guaranteeFeePostedCents`. [source-verified] |
-| **L-43-4** (duplicate package-status path) | **Fixed / re-verified** — one owner for package status. | `lender.ts:117 lenderPackageStatus` is the single implementation; both mutation (`finance-credit.ts:688`) and status read (`finance.ts:1667`, `:1704`) call it; no second status helper found. [source-verified] |
-| **M-43-1** (collateral from state) | **Does not reproduce** — livestock and insured-crop collateral are computed from state. | `lender.ts:238-311 eligibleCollateralFromState` derives livestock-with-id from herds with `animalTag` (`:260-265`) and insured growing crops from stands + policies (`:266-303`); `borrowingBaseFromState` uses it (`:314`). [source-verified] |
-| **LEND-01** (prior wording) | **Re-characterized** — the breach marker is year-scoped and cleared; the real defect is the global, sticky consent key. See LEND-01 above. | `covenant-markers.ts:35-46,68-81`; `lender.ts:1054,1110-1114,1149-1156`; `finance.ts:435,449-467`. [source-verified] |
-
-No runtime behavior was re-probed for any of the above; these are static source conclusions.
+- **LEND-01:** Not reproduced; see [README.md](README.md) and [verification.md](verification.md).
+- **M-43-1:** Not reproduced; livestock and insured-crop collateral are computed in `eligibleCollateralFromState`.
+- **M-43-3 / L-43-4:** The guarantee quote and single package-status path are present in current source; no duplicate package-status branch was found.

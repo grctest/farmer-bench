@@ -1,50 +1,65 @@
-# Stage 6 — Overdue cancel: is `OVERDUE_AUTO_CANCEL_DAYS` honored before cancellation?
+# 6. Overdue cancel — is `OVERDUE_AUTO_CANCEL_DAYS` honoured?
 
-**Verdict: live on every Night tick, with a one-day boundary difference from the pause cap.**
+**Verdict: works, with an off-by-one against the published wording.** The Night
+pass raises an overdue order's priority by one per night up to
+`OVERDUE_BUMP_CAP = 7`, then auto-cancels it once it is *more than* 21 days past
+its due day (the 22nd day past due).
 
-## Design intent
+## What the design says
 
-`lat.md/scheduler.md#Carry-over and resume` line 69: overdue orders gain a nightly priority bump
-up to `OVERDUE_BUMP_CAP` and cancel at `OVERDUE_AUTO_CANCEL_DAYS` days; line 74 says cancelled
-order kind/threshold is shared with the resume check. Line 105 of the source comment says the
-overdue constant "mirrors `AUTO_CANCEL_PAUSED_DAYS`".
+`lat.md/scheduler.md#Carry-over and resume`: "Overdue orders gain a nightly
+priority bump up to `OVERDUE_BUMP_CAP` and cancel at `OVERDUE_AUTO_CANCEL_DAYS`
+days." `src/farmbench/engine/scheduler/carry-over.ts#OVERDUE_AUTO_CANCEL_DAYS`
+documents 21 days; `#OVERDUE_BUMP_CAP` documents 7 one-per-night boosts.
 
-## What works (source-verified)
+## What the code does
 
-- `carry-over.ts#OVERDUE_AUTO_CANCEL_DAYS = 21` (108), `#OVERDUE_BUMP_CAP = 7` (117).
-- `#overdueDays` (529–544) counts whole days past the due date on absolute run days; if no
-  `dueYearIndex` is stamped it uses the legacy same-year subtraction. The Night pass anchors
-  `dueYearIndex` the first time a dated order is observed overdue (scheduler/index.ts:2382–2390),
-  so cross-year arithmetic stays correct.
-- `#overdueCancelDue` (550–559) requires `isOverdue` (work-orders.ts:1624–1639, which excludes
-  terminal statuses) and the day horizon.
-- Live caller chain: `createSchedulerSystem#run` (scheduler/index.ts:2398–2437) →
-  `overdueCancelDue` → `cancelWorkOrder(carried, 'overdue_window_closed')` + `OVERDUE_ORDER`
-  notice; else `priority += 1` / `overdueBumps += 1` while `bumps < OVERDUE_BUMP_CAP`, with a
-  distinct "bump budget spent" notice. `carryoverObservation` publishes `overdueDays`,
-  `overdueBumps`, `bumpCap` and `autoCancelDays` to the agent (observe.ts:3770–3773).
-- `tests/unit/engine/queue-discipline.test.ts:330–346,349–381,384–...` pins the horizon, the
-  bump cap and cancellation (read only, not run).
+- `src/farmbench/engine/scheduler/carry-over.ts#overdueDays` computes whole days
+  past `dueDay` on absolute run days, so it crosses the year boundary.
+- `#overdueCancelDue` returns `isOverdue(...) && overdueDays(...) > OVERDUE_AUTO_CANCEL_DAYS`
+  — a strict inequality, so the order cancels on day 22 past due, not day 21.
+- `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (Night pass,
+  ~line 2413) handles it: if `overdueCancelDue`, call
+  `cancelWorkOrder(carried, 'overdue_window_closed')` and push an
+  `OVERDUE_ORDER` notice; otherwise bump `priority` and `overdueBumps` up to
+  `OVERDUE_BUMP_CAP`, emitting an `OVERDUE_ORDER` notice either way.
+- `src/farmbench/engine/scheduler/work-orders.ts#isOverdue` excludes terminal
+  statuses and compares on absolute due day.
+- `src/farmbench/engine/observe.ts#carryoverObservation` publishes `overdueDays`,
+  `overdueBumps` and `bumpCap`.
 
-## What is broken or missing
+## Probe evidence — `runtime-probed (seeded tick)`
 
-- **F6 (medium):** `overdueCancelDue` uses `overdueDays(...) > 21` (carry-over.ts:557), so an
-  overdue order cancels at day 22, while a paused order cancels at `pausedDays >= 21`
-  (`isPastAutoCancelThreshold`, 99–101). Both constants equal 21 and the docs call them
-  mirrored; the boundaries are not the same.
-- **F5 (medium):** the Night cancellation calls `cancelWorkOrder` directly rather than
-  `applyResumeCancel`, so the "single cancel path" and the documented shared comparator are not
-  used by this path.
-- The two Night notice kinds (`STALE_PAUSED_ORDER`, `OVERDUE_ORDER`) do not carry the
-  `cancelParityKindForOrder` kind claimed by `lat.md/scheduler.md` line 74 (F7).
+`probes/probe-night-bounds.seed1.out` (queued order, `dueDay = 1`, one
+seed-1 scheduler Night tick per day from day 3 to day 23):
 
-## How to fix
+| day | overdueDays | status | priority | overdueBumps |
+|---|---|---|---|---|
+| 3 | 2 | queued | 1 | 1 |
+| 9 | 8 | queued | 7 | 7 |
+| 10–22 | 9–21 | queued | 7 | 7 |
+| 23 | 22 | cancelled | 7 | 7 |
 
-- Choose one boundary convention (`>=` recommended) for both caps, keep the tests in lockstep,
-  and document the chosen day explicitly in `lat.md/scheduler.md#Carry-over and resume`.
-- Route the overdue cancel through the shared cancel helper and stamp the parity kind in the
-  notice data.
+So the bump stops exactly at 7 and the cancel fires on day 23 (22 days overdue),
+matching `overdueDays > 21`. The probe also confirms the paused-TTL branch
+separately cancels a paused order at exactly `>= 21` days
+(`age21 → cancelled`, reason `stale_paused_order`).
 
-## Evidence labels
+## Gaps found here
 
-source-verified + committed-artifact (tests read, not run); no runtime probe.
+1. **Threshold wording mismatch.** The doc says orders "cancel at
+   `OVERDUE_AUTO_CANCEL_DAYS` days" (21) while
+   `#overdueCancelDue` uses `>` and cancels at 22. Either change the comparator
+   to `>=` (to align with `isPastAutoCancelThreshold`) or document "after 21
+   overdue days". Because `isPastAutoCancelThreshold` uses `>=` for paused
+   orders, the two published caps currently disagree by one day.
+2. **Overdue cancel scores no sunk cost and carries no enabling tool.** The
+   notice has code `OVERDUE_ORDER`, no `enablingTool`, and calls
+   `cancelWorkOrder` directly (not `applyResumeCancel`), so no ledger entry is
+   posted (see findings F2/F6). A text-only agent gets a notice that says
+   "auto-cancelled" without a next step.
+3. Overdue cancel is evaluated for every non-terminal dated order, including one
+   already past its paused TTL in the same pass; the paused TTL branch runs
+   first, so a paused overdue order is labelled `stale_paused_order` rather than
+   `overdue_window_closed`. Not a correctness defect, but the two labels can
+   mask each other in evidence.

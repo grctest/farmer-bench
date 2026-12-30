@@ -1,78 +1,43 @@
-# Stage 5 — SQLite commit
+# SQLite commit
 
-**Question:** find the live caller of `persistGridSnapshots`; does a real `endPhase` commit write
-grid rows, not just a unit test?
+## Question
 
-**Contract from docs.** `lat.md/persistence-formats.md#Snapshot storage module` (`:69-75`):
-`writeSnapshotImpl` canonicalizes once for JSON and SHA-256, dedups `(run_id, tick, state_hash)`,
-and `pruneSnapshots` deletes dependent grid rows. `lat.md/persistence-formats.md#Grid snapshots`
-(`:49-57`): records use `grid-chunk-delta-v1`, canonical JSON with SHA-256 `record_hash`, keyed to
-the newest `state_snapshot` id. `lat.md/architecture.md#Run lifecycle` (`:17-23`): `endPhase`
-runs `runTick` and persistence commits phases. `lat.md/persistence.md#Run store` (`:11-17`):
-`commitPhase` writes day-log, snapshot, transcript and grid rows in one transaction.
+Find the live caller of `persistGridSnapshots`; does a real `endPhase` commit write grid rows, not just a unit test?
 
-## What works (source-verified)
+## Contracts (docs)
 
-**Live caller chain (the answer is yes):**
+- [lat.md/persistence-formats.md#Snapshot storage module](../../../../lat.md/persistence-formats.md) — `writeSnapshotImpl` writes a snapshot with ledger/events and task/memory rows; retention deletes dependent grid rows.
+- [lat.md/persistence-formats.md#Grid snapshots](../../../../lat.md/persistence-formats.md) — `persistGridSnapshots` writes records bound to a snapshot; rows are bound to the newest state snapshot id.
+- [lat.md/persistence.md#Run store](../../../../lat.md/persistence.md) — every phase commit binds state, transcript and grid truth to one snapshot id.
+- [lat.md/architecture.md#Run lifecycle](../../../../lat.md/architecture.md) — `endPhase` runs the tick; `openRunStore` commits phases.
 
-1. `src/farmbench/runner/dispatcher.ts#invokeToolCore` routes `end_phase` / `end_day` through
-   `src/farmbench/runner/phase-advance.ts#advanceSessionPhase` (`:109-175`), which calls
-   `src/farmbench/runner/session-commit.ts#commitSessionPhase` (`:162-174`).
-2. `session-commit.ts#commitSessionPhase` (`:77-110`) calls
-   `session.persistence.store.commitPhase(runId, day, phase, tick, payload, state, slice,
-   () => snapshotSessionGrid(session))` (`:87-96`). The grid snapshots are a lazy callback, not a
-   unit-test fixture.
-3. `src/farmbench/persistence/run-store.ts#commitPhaseImpl` (`:1275-1307`) opens
-   `db.transaction(...)` and, when `takeSnapshot` is true, calls
-   `writeSnapshotImpl(db, runId, state, gridSnapshots?.())` (`:1292-1299`). With default
-   `snapshotMode = 'phase'` (`run-store.ts:308`) every phase takes a snapshot; `nightly` mode still
-   takes tick 0, night and the year boundary.
-4. `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` (`:62-107`) inserts the
-   `state_snapshot` row and then calls `persistGridSnapshots(db, runId, snapshotId, gridSnapshots)`
-   at `:103-105` when records exist.
-5. `src/farmbench/persistence/grid-snapshots.ts#persistGridSnapshots` (`:40-69`) prepares
-   `INSERT INTO grid_snapshot (snapshot_id, run_id, field_id, seed, record_json, record_hash) ...`
-   (`:46-48`) and writes `canonicalStringify(persisted)` plus `sha256HexUtf8(json)` per field
-   (`:56-64`). The `grid_snapshot` table is migration v9
-   (`lat.md/persistence-formats.md#Migrations module :65`).
-6. The AI-mode settlement path also commits grid rows explicitly:
-   `src/farmbench/season/attempt.ts:739-743,799-803` passes `snapshotSessionGrid(session)` to
-   `writeSnapshot` on both success and failure stop points.
+## Live caller chain (verified)
 
-So a real 365-day `end_phase` commit writes hashed grid rows; this is not a test-only path. The
-commit is atomic with the state snapshot/transcript/day log in one transaction
-(`run-store.ts:1288-1306`).
+1. `src/farmbench/runner/phase-advance.ts#commitSessionPhase` (L162, L204)
+2. `src/farmbench/runner/session-commit.ts#commitSessionPhase` (L77) calls
+   `session.persistence.store.commitPhase(..., () => snapshotSessionGrid(session))` at L95.
+3. `src/farmbench/persistence/run-store.ts#commitPhaseImpl` (~L1412) runs one `db.transaction`: day log → `writeSnapshotImpl` (with the grid thunk) → transcript → prune. `snapshotMode === 'phase'` (default) takes a snapshot per phase.
+4. `src/farmbench/persistence/snapshot-storage.ts` L106-107 calls `persistGridSnapshots(db, runId, snapshotId, gridSnapshots)`.
+5. `src/farmbench/persistence/grid-snapshots.ts#persistGridSnapshots` (L40) inserts one `grid_snapshot` row per field (`PRIMARY KEY (snapshot_id, field_id)`).
 
-## What is broken or missing for the agent
+## Fixed-seed probe
 
-1. **Grid rows are conditional on a callback that some writers omit.**
-   - `src/_elysia/app/src/sessions/manager.ts#finalize` (`:1144-1162`) calls
-     `opened.store.writeSnapshot(runId, toolSession.run.state)` with **no** grid callback. Any
-     game-mode session whose final state hash differs from its last committed phase snapshot
-     creates a newest snapshot with zero grid rows.
-   - `src/farmbench/cli/commands/run.ts#persistScoredRun` (`:138-151`) writes the opening snapshot
-     and a final `commitPhase` with no grid callback; the newest snapshot has no grid rows.
-   - `src/farmbench/validity/performance.ts:628` similarly commits without a grid callback.
-   Combined with stage 6's newest-snapshot binding, replay from those stores restores nothing.
-2. **Dedup suppresses grid writes on identical state hash.**
-   `snapshot-storage.ts#writeSnapshotImpl :77-82` returns the prior snapshot id before the grid
-   insert at `:103-105`. Because raster bytes live in `GridWorld` (outside `FarmState`), a raster
-   change need not change `state_hash`; see stage 2.
-3. **No "commit snapshot" agent tool.** The agent cannot ask the runner to commit a grid snapshot
-   at a chosen tick; it only gets the implicit per-phase commit. This limits the persona's
-   mid-season snapshot control.
-4. Runtime under `--seed 1` was **not re-probed** (operator constraint); the chain is static
-   source evidence.
+`probes/probe-04-sqlite.seed1.ts` (output `probe-04-sqlite.seed1.out`) with a real `createManagedRun` store at `seed = "1"`:
 
-## Fix
+| Moment | `grid_snapshot` rows |
+|---|---|
+| run open / opening snapshot (tick 0) | **0** |
+| after 3 `end_phase` (tick 4) | **4** (snapshot ids 2..5, one row per snapshot for `F-001`) |
+| after `advance_one_day` | 4 |
 
-- Make grid persistence unconditional for runs that carry a grid world: have `writeSnapshotImpl`
-  accept a `GridWorld` (or always require the callback) and persist before dedup, so no snapshot
-  row can be gridless while a live world exists.
-- Update `manager.ts#finalize`, `persistScoredRun` and the performance harness call sites to pass
-  `snapshotSessionGrid(session)` (or an equivalent) where a grid world is present.
-- Expose a commit control tool if mid-season snapshot timing is part of the intended agent loop.
+Each row's `record_json` decodes to `kind: 'grid-chunk-delta-v1'` with 18 `deltas` and the full base rasters; `persistGridSnapshots` is therefore reached from a real `end_phase`, not only unit tests.
 
-## Evidence
+## What works
 
-source-verified (full caller chain); runtime-probed: none.
+- A real `end_phase` commit writes grid rows in the same SQLite transaction as state, day log and transcript.
+- The row is content-hashed (`record_hash = sha256(canonicalStringify(persisted))`) and includes the base rasters plus per-layer deltas.
+
+## What is broken or missing
+
+- **Opening snapshot has no grid row.** `writeSnapshotImpl(db, meta.runId, state)` is called without `gridSnapshots` when the run is created (`src/farmbench/persistence/run-store.ts` L403 via `store.createRun`), so tick 0 has no persisted grid truth (probe 4: `rowsAtOpen = 0`). A replay from the opening frame therefore has to re-derive the grid; there is no persisted tick-0 raster to compare against.
+- No grid-specific assertion at commit: the commit is correct but the day-1 rows only exist after the first tick has allocated the grid (expected).

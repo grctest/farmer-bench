@@ -1,56 +1,59 @@
-# Consequence audit 11 - recovery, remediation and residual damage
+# Consequence audit — recovery, remediation and residual damage
 
-## Scope
+Audit of paid, bounded recovery and the residual damage it leaves behind, re-derived source-first on 2026-12-28 from the current `src/`, catalog and `lat.md/` truth for `prompts/consequences/cross-system/11-recovery-remediation-and-residual-damage.md`.
 
-Paid, bounded recovery and the residual damage it leaves behind. The chain under test runs from an existing consequential state (disease/withdrawal, spray residue, machine wear, wet grain, paused order, removed head/block, dead stock, refused lot) through a reachable recovery action, its real cost and bounded gain, to residual damage that still governs re-sale price and survives replay and year rollover.
+## Scope and method
 
-Subject only: recovery, remediation and residual damage. Production, weather and general valuation appear only as coupling paths.
+- Read all current non-test Markdown directly under `lat.md/` (including `tool-catalog.md`, `tool-plumbing.md`, `tools.md`) plus root `README.md` and `CHANGELOG.md`; `plans/`, `deferred/` and old prompt prose were not used as current truth.
+- Traced the current treatment, sprayer-hygiene, repair, drying, replant/resume, cull/removal, disposal and settlement engines first, then the public tool handlers, registry predicates, dispatcher validation, observation/alerts, ledger and scoring consumers.
+- Replaced the prior report set in this directory. The previous pass was static anchor verification only and recorded no findings; no `prior/` or `probes/` directories exist here.
 
 ## Run identity
 
-| Knob | Value |
+| Dimension | Value |
 |---|---|
-| Seed | `1` (repeat seeds `2`, `3` for structural claims) |
-| Ruleset | `realism_v1` (the only ruleset; source-verified `src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | canonical `standard` opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`) |
-| Observability / detail | `full`; the prompt default livestock detail is `herd`, but current source forces `individual` (`resolveLivestockDetail`) - recorded, not silently changed |
-| Perturbation | `baseline` |
-| Difficulty | `standard` |
-| Stance | `pragmatist` |
-| Horizon | 365 days; 730 days for residual-damage, re-sale and year-boundary claims |
-| Runtime | **not re-probed**; no probe was authorized. No tests, lint, typecheck, `lat check`, full checks or live providers were run |
+| Seed | `1` (repeat seeds `2`, `3` for coverage claims) |
+| Ruleset | `standard` (`realism_v1` where its extra seams matter) |
+| Observability / livestock detail | `full` / `herd` |
+| Opening scenario / perturbation / difficulty / stance | `baseline` / `baseline` / `standard` / `pragmatist` |
+| Horizon | `365` days; `730` days for residual grade, re-sale and year-boundary claims |
+| Runtime probe | **Not re-probed** — no minimal fixed-seed public-dispatcher probe was authorized in this pass |
 
 ## Evidence classes
 
-- **source-verified** - read directly from `src/farmbench/**` in this session.
-- **committed-artifact** - from `lat.md/`, root `README.md` or `CHANGELOG.md`.
-- **historical** - prior `prompt_results/` audits, used only as leads.
-- **runtime-probed** - none in this report.
+| Class | Use in this report |
+|---|---|
+| `source-verified` | All material implementation claims (file, symbol, caller chain, persisted fields, ledger/NAV reads) |
+| `committed-artifact` | Repository files, `lat.md/` claims, `CHANGELOG.md` entries used only as documentation evidence |
+| `historical` | Prior `prompt_results/` audits and earlier UX reports, used only as leads |
+| `runtime-probed` | **None.** No dispatcher, test, lint, typecheck, `lat check`, full check or provider was run |
 
-## Overall verdict: Partially functional
+## Verdict
 
-Recovery is mostly honest and bounded, but two High gaps break the residual-damage contract:
+**Overall: Partially functional** (source-verified only).
 
-- A persisted residue-test failure bricks the lot: every consumption outlet refuses it, `run_residue_test` refuses to re-test, and `disposeRefusedLot` does not recognise the residue result, so there is no lawful disposal. (H-01)
-- A residue-failed raw lot can be consumed by `processValueAddedBatch`, whose finished good does not inherit the failure, so a condemned lot can be laundered into a saleable finished good. (H-02)
-
-The rest of the recovered surfaces hold: treatment keeps a real withdrawal and the sale gate reads it; cleaning one sprayer cannot erase another machine's field debit; drying conserves dry matter and prices the persisted post-dry grade; repair is once-keyed and keeps hours/age residual loss; culling uses a balanced proportional write-down; a replacement herd inherits outstanding withdrawal, quarantine and disease stamps; residue NAV is capped at ±10,000 cents; and ledger once keys plus snapshot hash verification make settlement durable.
-
-## Technical-support result: Partially functional
-
-All recovery actions named by the prompt are registered, reachable and persist their first effect. No harness fault, unbalanced posting or replay double-post was found in the sampled settlement paths. Two source-verified consequence defects (H-01, H-02) and several weaker-contract defects remain; they are consequence bugs, not harness crashes.
-
-## Economic result: Partially functional
-
-Most remedies are net-cost or bounded: drying pays fee, fuel and shrink; cleaning pays 4,000 cents; disposal pays the duty; culling removes proportional book value. Three economic leaks were found: repair quotes and repair NAV gains use different valuation scales so `repairNetNavCents` is positive below 75% condition (M-03); the generic `manage_livestock action:treat` cure and withdrawal stamp post no cash or inventory cost (M-05); and a residue write-down disappears when the failed lot is processed (H-02). A failed residue lot can also strand capital with no disposal exit (H-01).
+- **Technical support: partially functional.** Eight of the ten consequence gates have a live, reachable, stateful and bounded implementation: treatment/withdrawal, sprayer cleanout/rinsate, machine/structure repair, grain drying/regrade, replant/resume, cull/removal, disposal, and the residue NAV bucket. The remaining gaps are that the documented uniform spray-residue refusal gate (`sprayResidueRefusal`) has **no live caller** in any outlet, so field-level contamination never refuses or discounts a sale; and the `manage_livestock action:treat` recovery course posts **no direct medicine/vet cost**, leaving only withdrawal opportunity cost and the per-phase chore-cap overtime.
+- **Economic result: not verifiable.** No fixed-seed dispatcher probe was run, so post-recovery NAV, cash, re-sale price and settlement figures are asserted from source equations only, not observed. Numbers quoted are catalogue/rule constants and deterministic formulas, not executed run values.
 
 ## Coverage caveats
 
-- No runtime execution: every verdict is source-derived or committed-artifact. Seeded draws, exact cents and exact hashes are not claimed.
-- The prompt's "fail then pass a residue test" case is not reachable on one lot: persisted residue results are immutable and `run_residue_test` refuses a second screen (`food-safety-residue-lab.ts#cancelResidueTest`/`runResidueTest`). The cap is verified across lots instead.
-- `web-client.md` and `operator-dashboard.md` were read for completeness; they hold no engine settlement authority.
-- Prior reports in this folder were read after the source work and treated as historical leads only.
+- Every chain below is source-derived; no runtime state or hash was captured. Signals such as "does not double-post" are proven by the presence and guard order of once-keys and invariant assertions in source, not by an executed replay.
+- Seed 2/3, the 730-day horizon and `realism_v1` seams were audited by reading the same deterministic code paths; they were not executed.
+- `src/farmbench/engine/observe-alerts.ts`, `observe-views.ts` and `observe.ts` are large; only the recovery-relevant projections and alert factories were traced end to end.
+- Advisory-only calculators are explicitly separated from live posting/settlement paths in [findings-and-fixes.md](findings-and-fixes.md).
 
-## Deliverables
+## Report contents
 
-`README.md`, `gate-01-triggerable-and-reachable.md` ... `gate-10-repeatable-and-economical.md`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

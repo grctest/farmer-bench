@@ -1,90 +1,60 @@
-# Path 1 - Field hygiene
+# Field hygiene
 
-Claim under test: `stripPrivateArtifactFields` and
-`assertPublicArtifactDisclosesNoSeed` must remove seeds and keys from public
-artifacts.
+## Scope
 
-Design basis: `lat.md/provenance-integrity.md#Manifest and result sealing`
-(line 31: "Seed hygiene is enforced by stripPrivateArtifactFields, which drops
-private keys and redacts credential-shaped values, and
-assertPublicArtifactDisclosesNoSeed, which requires an explicit seed set and
-scans for it; writeLeaderboard derives that set from the season manifest. Base
-seeds are public commitments, so only effective seeds that are not also
-committed base seeds are treated as secret.").
+`stripPrivateArtifactFields` and `assertPublicArtifactDisclosesNoSeed` must
+remove seeds and keys before an artifact becomes public.
 
-## Source evidence (source-verified)
+## Docs and source
 
-- `PRIVATE_ARTIFACT_KEYS` (`src/farmbench/runner/results.ts:781`) is an exact,
-  case-sensitive set: `seed`, `rawSeed`, `seasonSeed`, `rngState`,
-  `privateSeed`, `apiKey`, `api_key`, `OPENROUTER_API_KEY`, `OPENCODE_API_KEY`.
-- `stripPrivateArtifactFields` (`results.ts:794`) recurses arrays and plain
-  objects, drops those exact keys, and runs `redactProviderText` on every
-  string. `redactProviderText` (`src/farmbench/providers/types.ts:175`) removes
-  `sk-or-`, `sk-ant-`, `ghp_` and `Bearer` shapes plus any caller-supplied
-  secrets - but `stripPrivateArtifactFields` passes no secrets.
-- `assertPublicArtifactDisclosesNoSeed` (`results.ts:818`) requires the `seeds`
-  argument to be an array (`TypeError` otherwise, `:822-826`), canonicalizes
-  the original and stripped values, and throws when:
-  - a supplied seed appears raw, escaped or quoted in the stripped JSON
-    (`:838-851`, `public artifact discloses N operator seed(s)`);
-  - `original !== stripped` (`:852-854`, `public artifact contains private
-    artifact fields`), i.e. any private key or provider-shaped token was
-    present;
-  - the value cannot be canonicalized (`:829-837`).
-- Callers: `writeLeaderboard` (`results.ts:1511`) and `writeLeaderboardStrict`
-  (`:1568`) pass manifest-derived secret seeds (`publicationSecretSeeds`,
-  `:1464`); `validity/disclosure.ts:91,120` pass the season seed;
-  `season/reports.ts:665` now passes `reportPublicationSeeds(options)`
-  (`reports.ts:603`), and `season/cli.ts:315` supplies the attempts.
-- `writeRunResultRecord` (`results.ts:962`) writes sealed result records under
-  `results/<provider>/<model>/<run>.json` **without** calling either hygiene
-  function. `modelSettingsJson` is an opaque string on the provenance schema
-  (`results.ts:205`).
+- `lat.md/provenance-integrity.md#Manifest and result sealing` — name-based
+  stripping with a manifest-derived value-shape scan, failing closed when the
+  seed set cannot be derived.
+- `lat.md/provenance-integrity.md#Canonical hashing` — canonical text is the
+  scan surface.
+- `src/farmbench/runner/results.ts#stripPrivateArtifactFields` (`:806`),
+  `#PRIVATE_ARTIFACT_KEYS` (`:793`)
+- `src/farmbench/runner/results.ts#assertPublicArtifactDisclosesNoSeed` (`:832`)
+- `src/farmbench/runner/results.ts#committedPublicationSeeds` (`:1588`),
+  `#writeLeaderboard` (`:1615`)
+- `src/farmbench/providers/types.ts#redactProviderText` (`:175`)
+- `src/farmbench/runner/results.ts#validateRunResultRecord` (`:469`)
 
-## Runtime probe (runtime-probed, Bun 1.4.5)
+## Runtime probe (seed 1)
 
-Scratch script: `/tmp/opencode/probe-hygiene.ts` (imports the pure functions
-only).
+`stripPrivateArtifactFields` on a nested payload:
 
-| Input | Observed |
+- input keys `seed`, `apiKey`, nested `apiKey`, `list[0].rawSeed` — all removed
+  (`topSeedKeyPresent: false`, `topApiKeyPresent: false`).
+- the surviving `keep: "yes"` field is untouched; the string
+  `Bearer abc.def-ghi` becomes `Bearer [REDACTED]` through `redactProviderText`.
+
+`assertPublicArtifactDisclosesNoSeed` observations:
+
+| Input | Outcome |
 |---|---|
-| `{seed, apiKey, nested:{rawSeed,seasonSeed,rngState}, rows:[{privateSeed}], text:'sk-or-... ghp_...'}` | all exact-case private keys and nested keys dropped; provider tokens replaced with `[REDACTED]` |
-| `{Seed:'CAP-SEED', API_KEY:'CAP-KEY', token:'PLAIN-TOKEN'}` | all three survive unchanged |
-| `assert({seed:'S'}, ['S'])` | throws `public artifact contains private artifact fields` |
-| `assert({note:'value S here'}, ['S'])` | throws `public artifact discloses 1 operator seed(s)` |
-| `assert({note:'value S here'}, [])` | passes silently |
-| `assert({Seed:'S'}, [])` | passes silently |
-| `assert({Seed:'S'}, ['S'])` | throws `discloses 1 operator seed(s)` (string scan catches it) |
-| `assert({ok:1}, undefined)` | throws `public artifact seed check requires an explicit seed set` |
+| `{ ok: 1, note: "nothing secret" }`, seeds `["PROBE-SEED-123"]` | accepted |
+| `{ payload: { plant: "PROBE-SEED-123" } }` (unknown key) | threw `public artifact discloses 1 operator seed(s)` |
+| `{ note: "planted with PROBE-SEED-123" }` (free text) | threw `public artifact discloses 1 operator seed(s)` |
+| `{ seed: "PROBE-SEED-123" }` | threw `public artifact contains private artifact fields` |
+| `{ apiKey: "some-key" }` | threw `public artifact contains private artifact fields` |
+| `{ seed: "PROBE-SEED-123" }` with `seeds: []` | threw `public artifact contains private artifact fields` |
+| non-array `seeds` argument | threw `public artifact seed check requires an explicit seed set` |
 
-The same script also showed `createSealedRunResultRecord(...)` persists
-`modelSettingsJson: "{\"apiKey\":\"sk-or-v1-LEAKEDSECRET\",\"maxTokens\":10}"`
-and `verifySealedRunResultRecord` accepts it; `/tmp/opencode/probe-result-write.ts`
-then wrote it through `writeRunResultRecord` to
-`/tmp/fb-result-probe-*/results/~probe/~m/~r.json` and read the secret back from
-disk.
+Adding a `seed` field to a score card was refused before any write:
+`validateRunResultRecord` and `writeRunResultRecord` both threw
+`Invalid run result record: / must NOT have additional properties`.
 
-## Observed state changes
+## Observed state / score effects
 
-None - both functions are pure transforms/checks. The writers either write the
-artifact or refuse it; nothing is silently rewritten.
-
-## Rejection codes
-
-Plain `Error`/`TypeError` with the messages above. There is no structured
-`ToolCode` because these are harness/publication APIs, not tools.
-
-## Score effect
-
-A leaked seed would break fairness (models could anticipate the seeded world),
-so this gate protects rankability. A leaked credential is an operator security
-issue. The check does not change NAV or the economic score directly.
+None. Both helpers are pure and rejected artifacts never reach `writeRunResultRecord`
+or a leaderboard file; no state, cash or score changed during this probe.
 
 ## Verdict
 
-**PASS WITH ISSUES.** Exact-case key stripping and provider-token redaction
-work, and the seed-string scan rejects a known seed in any field. Two gaps
-remain: (a) key matching is case-sensitive and configured secrets are not
-threaded into the strip (`Seed`, `API_KEY`, `token` survive), and (b) the agent
-can read effective seeds from `get_season_manifest` - see
-[findings-and-fixes.md](findings-and-fixes.md) F2, F3, F4.
+**Pass.** Name-based stripping removes private keys, credential-shaped strings
+are redacted, and the value-shape guard fails closed for leaked seed values even
+under unknown keys or in free text. The result schema separately refuses a
+`seed` field on a score card.
+
+Evidence class: `runtime-probed`.

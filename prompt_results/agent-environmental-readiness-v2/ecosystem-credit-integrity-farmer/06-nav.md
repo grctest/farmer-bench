@@ -1,49 +1,82 @@
-# Stage 6 — NAV
+# 6. NAV
 
-Question: do credits enter NAV or remain off the balance sheet?
+## Question
+
+`ecosystemNavCents`; do credits enter NAV or remain off the balance sheet?
+
+## Answer
+
+**Verified, unsettled credits do enter NAV as an `ecosystemCredits` receivable.**
+They are not off-balance-sheet bookkeeping.
+
+## Source trace
+
+- `ecosystemNavCents(record, program)` returns `creditsIssued × credit_price`
+  for a `verified` record that is not settled, 0 otherwise
+  (`src/farmbench/engine/ecosystem-markets.ts`).
+- `ecosystemCreditsNavCents(state, programs)` sums that over records where
+  `status === 'verified'`, `!ecosystemCreditsSettled(record)` and
+  `!hasLedgerOnceKey(...)`.
+- `src/farmbench/engine/scoring.ts#defaultEcosystemCreditsCents` uses
+  `ecosystemCreditsNavCents` (catalog programmes) with a
+  `settlementQuoteCents` fallback when no catalog is bound, and feeds the
+  `ecosystemCredits` bucket.
+- Bucket haircuts in `scoring.ts`: **1.0 holding**, **0.5 forced liquidation**
+  (`FORCED_LIQUIDATION_HAIRCUTS.ecosystemCredits`), aliased as
+  `ecosystemCreditsNavCents`.
+
+## Runtime proof (seed 1)
+
+From `probes/probe-ecosystem-loop.seed1.out` →
+`downstreamWithAcceptedEvidence`:
+
+| Point | NAV total | Ecosystem bucket |
+|---|---|---|
+| before verification | 22,149,715 | 0 |
+| after `verify_ecosystem_credits` | 22,174,915 | **+25,200** |
+| after `settle_ecosystem_credits` | 22,174,915 | 0 (cash +25,200) |
+
+- The `+25,200` appears on verification and stays in total NAV when settled
+  (the receivable converts to cash; no double count).
+- `get_ecosystem_markets` after verification returns
+  `totalNavCents: 25200`, `record.navCents: 25200` and
+  `pendingClawbackCents: 50400`.
 
 ## What works
 
-- **source-verified** `src/farmbench/engine/scoring.ts` prices the `ecosystemCredits` bucket with an
-  explicit `basis` label and a registered producer seam (`NAV_BUCKET_PRODUCERS`, 193-244); the bucket
-  is part of the NAV total (949-971) and is exposed by `get_nav_breakdown`
-  (`src/farmbench/tools/registry/observability.ts:1399-1425`).
-- **source-verified** forced liquidation applies a 50% haircut to the bucket
-  (`FORCED_LIQUIDATION_HAIRCUTS.ecosystemCredits`, `scoring.ts:1054-1080`) while the holding basis is
-  at par (1086-1108), so the mark is not a free full-value asset.
-- **source-verified** settled records leave NAV: `ecosystemCreditsNavCents` excludes
-  `ecosystemCreditsSettled` records and records whose settlement ledger once key exists
-  (`ecosystem-markets.ts:747-766`), so the same credit is not counted twice (NAV then cash).
+- Credits are a real, priced NAV bucket in both holding and forced-liquidation
+  bases (100 % / 50 %).
+- Settling does not change total NAV; it moves value from the receivable to
+  cash.
+- `ecosystemCreditsNavCents` correctly excludes settled records (0 after
+  settle) and records whose field-year already settled.
 
-## Gaps
+## What is broken or missing
 
-- Previous finding (F6) partially resolved:
-  - **Resolved half:** both enrollment tools now require and post the registry fee before the record
-    persists (`advanced-systems.ts:2134-2164`, `programs.ts:1651-1682`), so "no fee is guaranteed to
-    have been paid" is no longer true.
-  - **Still present:** `ecosystemNavCents` subtracts `registryFeeCents` from the credit value even
-    though the fee already left cash at enrollment (`ecosystem-markets.ts:948-950`), so NAV counts
-    the fee twice (`payment − fee` in the bucket, `−fee` in cash).
-  - **Still present:** pending clawback liability is not netted into the bucket
-    (`ecosystemPendingClawbackCents` is a readout only, `advanced-systems.ts:327-330`).
-- New: the catalog-priced path is dead in production. `defaultPricers.ecosystemCredits` always
-  supplies a value (`scoring.ts:303-310`), so the `ecosystemPrograms` branch at 820-822 is unreachable,
-  and no production caller passes `ecosystemPrograms`. Scoring therefore uses
-  `defaultEcosystemCreditsCents`'s fallback, which reads `settlementQuoteCents − registryFeeCents` and
-  tests the legacy note marker instead of `ecosystemCreditsSettled`/the ledger once key (285-299).
-  `get_ecosystem_markets` values the same records from the catalog price
-  (`advanced-systems.ts:319-331`), so the read tool and the scored NAV can disagree.
-- New: the `ecosystemCreditsNavCents` alias is a second field carrying the same number
-  (`scoring.ts:909`, `991`), and `reconcileNavBreakdown` guards the duplicate (1433-1438) rather than
-  removing it.
+- **A second record on the same field-year still counts in NAV after the first
+  settled (High, F2).** The once key includes `record.id`, so
+  `ecosystemCreditsNavCents` keeps the duplicate in the bucket (observed
+  25,200 instead of 0 in the failing
+  `ecosystem-markets-supply-shocks.test.ts` case).
+- **The NAV bucket is invisible in the core observation** (Medium, F5): the
+  sales slice that would show `settlementQuoteCents` per record is pruned, and
+  `externalities.ecosystemCredits` is only a record count, not cents.
+- **A paper-only (enrolled, unverified) record adds no NAV but already cost the
+  registry fee**, so it is strictly negative until verified — correct by
+  design, but the agent sees no NAV readout of that loss unless it calls
+  `get_ecosystem_markets`/`computeNav`.
 
-## Fix
+## Evidence
 
-- Subtract pending clawback liability (or add a paired liability bucket) and stop subtracting the already-paid registry fee (or carry the fee as a prepaid asset until settlement).
-- Thread the catalog programs into the production pricer (or delete the dead `ecosystemPrograms` knob) and make the fallback use the typed settlement marker plus the ledger once key.
-- Collapse the alias into one field.
+- `probes/probe-ecosystem-loop.seed1.out` → `downstreamWithAcceptedEvidence.nav`,
+  `.statusTool`, `.settle`, `.navAfterSettleBucket`.
+- `probes/probe-profit.seed1.out` → `arm1PaperOnly` / `arm2Steward`
+  `checkpoints` (`ecosystemBucketCents` after settle = 0).
+- `src/farmbench/engine/scoring.ts#defaultEcosystemCreditsCents`,
+  `#FORCED_LIQUIDATION_HAIRCUTS`.
 
-## Verdict
+## Fix directions
 
-Credits do enter NAV with an explicit basis and a real forced haircut, but the bucket's liabilities and
-fee accounting are wrong and its price authority is split from the read tool. **Gapped.**
+1. Fix F2's once-key so NAV and settlement share one field-year identity.
+2. Publish the ecosystem receivable cents and pending clawback in the core
+   observation (or un-prune the ecosystem slice).

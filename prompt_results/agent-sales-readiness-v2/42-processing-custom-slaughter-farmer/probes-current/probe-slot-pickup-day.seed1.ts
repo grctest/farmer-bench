@@ -1,0 +1,14 @@
+import { createRun } from '/workspace/farmer-bench/src/farmbench/engine/facade.ts';
+import { createSession, invokeTool } from '/workspace/farmer-bench/src/farmbench/runner/dispatcher.ts';
+const run = await createRun({ seed: '1' });
+const session = createSession(run);
+const call = async (n: string, a: any = {}) => invokeTool(session, n, a);
+const s = () => session.run.state as any;
+const send40 = await call('send_to_processing', { herdId: 'H-001', species: 'layer', headCount: 40, pickupDay: 15 });
+console.log('d1 send40', send40.code, 'slotLedger', JSON.stringify(s().extendedSystems?.processorSlotLedger));
+for (let i=0;i<1;i++) await call('advance_one_day', {});
+const q = await call('get_processor_queue', {});
+const send20 = await call('send_to_processing', { herdId: 'H-001', species: 'layer', headCount: 19, pickupDay: 15 });
+console.log('d2 send20', send20.code, JSON.stringify((send20.data as any)?.pickupDay), 'slotLedger', JSON.stringify(s().extendedSystems?.processorSlotLedger), 'usage', JSON.stringify(s().extendedSystems?.processorDeliveryUsage));
+console.log('q', JSON.stringify(q.data));
+console.log('scheduled', JSON.stringify(s().scheduled.map((i:any)=>({id:i.id,due:i.dueDay,amt:i.amountCents}))));

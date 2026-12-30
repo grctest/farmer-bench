@@ -1,58 +1,36 @@
 # Stage 6 — Planting calendar: right, too early, too late
 
-**Result: partially functional** (window, slopes, final-planting void and replant
-work order are live; calibrated curves exclude cover_mix, the soil gate is 4 °C
-rather than 0 °C, and replant economics are inert for a null-price crop).
+**Verdict: Partially functional** (source-verified). No runtime probe.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / file | Class |
-|---|---|---|
-| Sep 1 – Oct 5 window, `optimal_window: null` | `cover_mix.json#planting.window`, `#planting.optimal_window` | source-verified |
-| Legacy slopes with 4 °C soil gate, optimum day 258 | `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES.cover_mix` (lines 143–150), `#plantingDateYieldFactor`, `#soilTemperatureGate` | source-verified |
-| Calibrated curves exclude cover_mix | `src/farmbench/engine/timing-curves.ts#CalibratedPlantingCropId`, `#CALIBRATED_PLANTING_WINDOWS`, `#calibratedPlantingYieldFactor`, `#calibratedPlantingSoilTempGate` | source-verified |
-| Final planting day 278; 0.7 void factor | `src/farmbench/engine/timing-curves.ts#NON_RMA_FINAL_PLANTING_DAYS.cover_mix`, `#FINAL_PLANTING_DAYS`, `#finalPlantingCoverage`, `#FINAL_PLANTING_VOID_FACTOR` | source-verified |
-| Planting fitness folds date + carryover + final-planting void | `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` (lines 835–868, 1056) | source-verified |
-| Replant trigger/economics/soil-temp/crusting curve helpers | `src/farmbench/engine/timing-curves.ts#replantTriggered`, `#replantEconomics`, `#CRUSTING_EMERGENCE`, `#crustingEmergenceLossFraction`, `#crustingStandFactor` | source-verified |
-| Replant binds seed + machine, new stand | `src/farmbench/tools/registry-work-order-planting.ts` (`replantRequested`/`REPLANT_REQUIRED`, lines 841–884); `src/farmbench/engine/timing-curves.ts#replantEconomics` | source-verified |
-| Public tool rejects caller final-planting override; insurance uses same calendar | `src/farmbench/engine/crop-completion.ts` (`effectData.finalPlantingOverride` comes from the booked order, not caller); `src/farmbench/engine/insurance.ts` uses `FINAL_PLANTING_DAYS` (via timing-curves) | source-verified |
-| No prevented-planting coverage for a null-price ecological crop | `timing-curves.ts` comment at line 972–973 | source-verified |
+| Claim | Source symbol | Evidence class |
+| --- | --- | --- |
+| Window Sep 1 – Oct 5, no published optimum | `cover_mix.json#planting.window`, `optimal_window: null` | source-verified |
+| Window is advisory / non-blocking warning | `src/farmbench/tools/work-order-planning.ts#outsideCatalogWindowWarning` called from planting/observing; no hard refusal | source-verified |
+| `PLANTING_SLOPES.cover_mix` optimum day 258, early 0.001, late 0.003, min soil 4 °C | `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES.cover_mix` | source-verified |
+| `plantingDateYieldFactor` applies | `crop-completion.ts#applyPlantCompletion` uses `timingSlopeForCrop('cover_mix')` when no calibrated window | source-verified |
+| `calibratedPlantingYieldFactor` not applicable | `CALIBRATED_PLANTING_CROP_IDS` excludes cover_mix | source-verified |
+| `soilTemperatureGate('cover_mix')` min 4 °C | `timing-curves.ts#soilTemperatureGate`, `PLANTING_SLOPES.cover_mix.minSoilTempC` | source-verified |
+| `calibratedPlantingSoilTempGate` not applicable | same calibrated set excludes cover_mix | source-verified |
+| Final planting date day-of-year 278 (Oct 5) | `timing-curves.ts#NON_RMA_FINAL_PLANTING_DAYS.cover_mix = 278` → `FINAL_PLANTING_DAYS` | source-verified |
+| Post-deadline void-insurance factor 0.7 | `timing-curves.ts#FINAL_PLANTING_VOID_FACTOR = 0.7`; applied to planting fitness in `applyPlantCompletion` (`lateInsuranceFactor`) | source-verified |
+| Null-yield semantics: cover_mix is `isCoverCrop` so `yieldPotentialPerAcre = 0`; planting fitness feeds `coverMixBiomassKgHa` via `stand.plantingFitness` | `crop-completion.ts#applyPlantCompletion` (`isCoverCrop` branch), `phenology.ts#coverMixBiomassKgHa` | source-verified |
+| Replant work order rebinds seed/machine | `registry-work-order-planting.ts` replant path; `crop-zones.ts#replantZone`; `remainingSeasonGdd`/`canReplantZone` | source-verified |
+| Prevented-planting insurance uses same calendar | `preventedPlantingEncumbranceAcresForCrop` in planting; `FINAL_PLANTING_DAYS` shared with insurance engine | source-verified |
 
-## Complete trace
+## Trace
 
-- **Exposed/Reachable:** `plant_field` is a registered `field_work` tool; cover_mix
-  passes the null-yield/soil-service branch of the crop-support guard. `interseed:
-  true` is accepted only for `interseed_allowed` crops, and cover_mix is the sole
-  such crop.
-- **Executed:** `applyPlantCompletion` derives `plantingFitness` from
-  `plantingDateYieldFactor(cover_mix, day)` × carryover × `FINAL_PLANTING_VOID_FACTOR`
-  when planted after day 278; the date window is validated at catalog load
-  (`src/farmbench/catalog/crops.ts#validateDateWindow`). A failed stand requires a
-  `replant: true` booking that rebinds seed/machine and produces a new stand;
-  a wrong booking returns `REPLANT_REQUIRED` with `replantEconomics`.
-- **Effective:** for a null-yield crop the yield factor itself is moot (no yield
-  ceiling), but the same date/void factors propagate through `plantingFitness`,
-  which gates emergence/biomass via `coverMixBiomassKgHa`; so timing still changes
-  the grown biomass and therefore the N credit.
-- **Observable:** `get_crop_guide` publishes the Sep 1 – Oct 5 window;
-  `get_field_status` publishes the cover-mix termination window for a whole-field
-  stand (stage 8).
-- **Settled/durable:** planting fitness is persisted on the stand; replant stamps
-  persist.
+- **Tools:** `plant_field` (window warning, `plantingWindow` in response), `terminate_crop` (failed stand), `get_replant_advice` (late tiers), `get_field_status`.
+- **Handler:** `createPlantingWorkOrder` → `createZonedPlantingWorkOrder` (when zones exist) or legacy whole-field; `applyPlantCompletion` on completion.
+- **Gates:** `soilTemperatureGate` (4 °C) via `germinationFactor` / zoned `plantingSeedbedAssessment`; `COLD_SEEDBED_ZERO_YIELD` for zoned; `FINAL_PLANTING_VOID_FACTOR` applies to fitness.
+- **Observation:** `get_field_status` `plantingWindow`, `get_replant_advice` late tiers; `plantingWindowDeadlines` (uses `finalPlantingRunDay`, excludes cover_mix? it includes final date day 278).
+- **Persisted state:** `stand.plantingDay`, `plantingFitness`, `plantingYear`, `seedQuality`, `populationFactor`.
 
-## Findings
+## Gaps
 
-- **CM-06 (Low):** `PLANTING_SLOPES.cover_mix.minSoilTempC = 4` and
-  `calibratedPlantingSoilTempGate` does not accept cover_mix, while the prompt and
-  the catalog GDD basis describe a 0 °C establishment gate. Align the parameter or
-  label the 4 °C soil gate as authoritative and the 0 °C as GDD-only.
-- **CM-10 (Low):** `replantEconomics` uses
-  `expectedYieldPerAcre: crop.yield_ceiling?.quantity ?? 0` and
-  `priceCentsPerUnit: crop.base_price?.amount_cents ?? 0`, so a cover-mix replant
-  quote is always zero — the work order can be booked and a new stand grown, but
-  the rescue economics disclosed to the agent are inert. Disclose as N/A for a
-  null-price crop.
-- `finalPlantingCoverage` retains an internal `override?: boolean` (`= true`
-  returns `'covered'`), but the public planting tool passes only the booked
-  `finalPlantingOverride` effect, so no caller-forged coverage is admitted. No
-  finding.
+- The Sep 1–Oct 5 window is not a hard gate; an agent can plant in July or November with only a warning plus the numeric fitness slope.
+- `finalPlantingOverride` is refused on zoned planting (`VALIDATION_ERROR: coverage is derived from published state`); whole-field path allows it — inconsistent semantics.
+- Coast/early-warning: no published optimum for cover_mix (by design, but the slope `optimalDay: 258` is a hidden implicit optimum).
+
+**Verdict: Partially functional.** Calendar data and gates are live for the crop, with the window advisory rather than enforced.

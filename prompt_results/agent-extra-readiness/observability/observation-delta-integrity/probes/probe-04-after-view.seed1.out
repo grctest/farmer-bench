@@ -1,0 +1,66 @@
+{
+  "seed": "1",
+  "clock": {
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning"
+  },
+  "deltaRead": {
+    "ok": true,
+    "code": "OK",
+    "isDeltaPayload": true,
+    "topLevelKeys": [
+      "yearIndex",
+      "day",
+      "phase",
+      "date",
+      "fromTick",
+      "toTick",
+      "workOrderCountDelta",
+      "noticeCountDelta",
+      "noticesDroppedDelta",
+      "financeDelta",
+      "changes"
+    ],
+    "fromTick": 0,
+    "toTick": 0,
+    "noticeCountDelta": 1,
+    "workOrderCountDelta": 1,
+    "noticesDropped": null,
+    "noticesDroppedDelta": 0,
+    "financeDelta": {
+      "cashCents": -324
+    },
+    "changesKeys": [
+      "workOrders",
+      "alerts",
+      "notices",
+      "deadlines",
+      "postings"
+    ],
+    "addedNotices": [
+      "NOTICE-INPUT-ETA-0-1"
+    ],
+    "changedNotices": [],
+    "removedNoticeIds": [],
+    "addedWorkOrders": [
+      "WO-001"
+    ],
+    "changedWorkOrders": [],
+    "removedWorkOrderIds": []
+  },
+  "fullAfter": {
+    "noticeCount": 1,
+    "workOrderCount": 1,
+    "cashCents": 9999676,
+    "navCents": 22143014
+  },
+  "offlineDelta": {
+    "noticeCountDelta": 1,
+    "workOrderCountDelta": 1,
+    "financeDelta": {
+      "cashCents": -324
+    },
+    "matchesDispatcher": true
+  }
+}

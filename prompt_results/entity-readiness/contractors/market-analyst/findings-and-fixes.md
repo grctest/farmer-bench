@@ -1,569 +1,271 @@
-# Findings and fixes
+# Findings and fixes — market analyst
 
-Fresh-campaign finding ids (`MA-1xx`) are independent of the `MA-01..MA-09`
-labels used by the earlier acceptance test `tests/unit/entity-readiness/contractors-market-analyst.test.ts`;
-those labels name earlier fixes and are not reused here.
+Re-derived from current source on 2026-12-28. Evidence class `source-verified`
+only; no runtime probe was executed. IDs `MA-01` → `F5`, `F4` etc. below; the
+prompt's "Remaining caveat MA-01" is now narrowed because basis and HTA advice
+**do** reach settlement in current source (see 02-what-it-does.md).
 
-**Counts: 17 findings - 0 Critical, 4 High, 5 Medium, 8 Low.**
+## Summary
 
-| Id | Severity | Title | Stage |
+| ID | Severity | Finding | Primary owner |
 |---|---|---|---|
-| [MA-101](#ma-101) | High | Subject-blind advice request identity | 5, 13 |
-| [MA-102](#ma-102) | High | Owner-hours seam never resets | 5, 12, 13 |
-| [MA-103](#ma-103) | High | Bounded queues/keys evict paid requests and can desync | 5, 8, 10 |
-| [MA-104](#ma-104) | High | Four advertised topics have no consumer | 2, 4, 7 |
-| [MA-105](#ma-105) | Medium | Price signal anchored to request-day snapshot | 2, 4, 12 |
-| [MA-106](#ma-106) | Medium | Accuracy label is not a directional hit rate | 2, 6, 7 |
-| [MA-107](#ma-107) | Medium | Subscription dominates the per-read fee | 6, 12 |
-| [MA-108](#ma-108) | Medium | Source-blind sale cap; free source reaches it | 6, 7, 12 |
-| [MA-109](#ma-109) | Medium | Full-price reads for unusable source/topic pairs | 7 |
-| [MA-110](#ma-110) | Low | `cropId` accepted at the boundary but ignored | 1 |
-| [MA-111](#ma-111) | Low | No info observation slice at opening | 1 |
-| [MA-112](#ma-112) | Low | Night delivery gives an effective two-day lag; backdated label | 3, 4 |
-| [MA-113](#ma-113) | Low | Retained-read staleness path has holes | 13 |
-| [MA-114](#ma-114) | Low | `sell_spot` accepts non-price signals with no effect | 2 |
-| [MA-115](#ma-115) | Low | Advice multiplier reference differs from the price it scales | 2 |
-| [MA-116](#ma-116) | Low | Incomplete invariant coverage of advice sub-state | 13 |
-| [MA-117](#ma-117) | Low | Advice owner-hours gate hard-codes 16 instead of the published band (12) | 5 |
+| F5 | High | `options` advice is a synthetic spot+fee number, mislabelled as cents/bu, with no consumer | `engine/market-advice.ts#adviceTopicTruth` |
+| F4 | Medium | `supply_shock`, `buyer_reputation`, `yield` are advisory-only (no settlement consumer) | `engine/market-advice.ts` |
+| F2 | Medium | Basis signal settlement applies `value * accuracy`, shrinking a positive basis by 40 % | `engine/market-advice.ts#adviceContractDecision` |
+| F3 | Medium | A paid pending request and its dedupe key can be silently evicted at the 24-entry cap | `tools/registry/info-advice.ts`, `engine/market-advice.ts` |
+| F1 | Medium | Published `decisionUsableAt` day is not usable until the following morning | `engine/finance-system.ts`, `engine/market-advice.ts#advanceAdviceNight` |
+| F6 | Medium | Per-read fee (50,000 ¢) is strictly dominated by the 24,000 ¢ `market_news` subscription | `engine/info-subscriptions.ts#SUBSCRIPTION_CATALOG`, `engine/info-network.ts#PUBLISHED_ADVICE_SOURCES` |
+| F7 | Low | `adviceReadId` with a fresh read is silently ignored; unknown id is not rejected | `tools/registry/info-advice.ts` (`staleRead`) |
+| F8 | Low | `get_advice` input schema declares every property as `{}` (no types) | `tools/registry/info-advice.ts` inputSchema |
 
 ---
 
-## MA-101
+## F5 (High) — Options advice is not an option valuation and has no consumer
 
-**Severity: High. Evidence class: source-verified.**
+**Evidence.** `src/farmbench/engine/market-advice.ts#adviceTopicTruth` returns
+`round((price + minimumPricePremiumCentsPerBu() + minimumPriceServiceFeeCentsPerBu()) * 100) / 100`
+for `topic === 'options'`. This is spot plus the *minimum-price contract* fee
+band, not an option premium (`src/farmbench/engine/options.ts#quoteOptionPremiumCents`
+is the real authority and is never called). No tool consumes a delivered
+`options` signal; `get_advice` marks it `advisoryOnly: true`.
 
-**Where.** `src/farmbench/engine/market-advice.ts#adviceRequestId` (lines
-144-150) and `#makePendingAdviceRequest` (lines 330-343);
-`src/farmbench/engine/info-state.ts#adviceReadId` (lines 228-235);
-`src/farmbench/tools/registry/info-advice.ts` (lines 711-714);
-`src/farmbench/engine/state/invariants-extra.ts#assertAdviceState` (lines
-1486-1495).
+**Impact.** Advertised guidance ("options") is materially misleading: an agent
+reads a number labelled `cents/bu` that cannot be used, and that is not a real
+option quote.
 
-**What is wrong.** The dedupe key includes the crop subject
-(`adviceRequestKey(sourceId, topic, current, subjectId)`), so the engine
-advertises same-day reads for the same source/topic on different crops
-(`lat.md/marketing-channels.md`: "same-day deduplication distinguishes crops, and
-delivery retains the requested subject"). But the pending request id, the
-`signalRef` and the retained read id are all
-`advice:<source>:<topic>:<year>:<day>` with no subject. Buying `price` for corn
-and then for soybeans on the same day creates two pending entries with the same
-id, which `assertAdviceState` rejects
-(`new Set(pending.map(r => r.id)).size !== pending.length`). Through the
-dispatcher the second call returns `VALIDATION_ERROR`/`INVARIANT_VIOLATION`;
-through a direct `runTick` caller the hub throws. Even without the invariant,
-`deliveredSignals[signalRef]` would keep only the second signal and
-`recordAdviceRead` would replace the first retained read.
-
-**Why it matters.** A documented multi-crop workflow is impossible, and the
-failure is reported as a generic invariant violation rather than a domain code.
-The agent loses a round and cannot tell what it did wrong.
-
-**Fix.** Make the identity subject-aware:
-`adviceRequestId(sourceId, topic, current, subjectId?)` returning
-`advice:${sourceId}:${topic}:${subjectId ?? '-'}:${current.yearIndex}:${current.day}`,
-use it for `PendingAdviceRequest.id` and `signalRef` in
-`makePendingAdviceRequest`, and pass the subject into `adviceReadId` in
-`src/farmbench/engine/info-state.ts`. Keep `adviceRequestKey` as the dedupe
-authority.
+**Fix.** Either (a) compute a real quote from `quoteOptionPremiumCents` with a
+defined strike/expiry, and add an `adviceOptionsDecision` consumer to the
+option tools, or (b) drop `options` from `ADVICE_TOPICS`, from
+`ADVICE_TOPIC_CLASS`, from the tool description's supported topic list, and
+return `INVALID_TOPIC` with the supported list. In both cases, update
+`lat.md/information-programs.md`.
 
 **Regression scenarios.**
-- Positive: same day, `get_advice price corn_id=corn` then `crop_id=soybean` ->
-  two pending requests with distinct ids; both delivered; both `signalRef`s
-  resolve; `assertStateInvariants` passes.
-- Negative: repeating the same source/topic/crop the same day still returns
-  `DUPLICATE_ADVICE_REQUEST` and posts no second fee.
+- Positive: `get_advice({source:'market_analyst', topic:'options'})` either
+  returns a value equal to a published option quote for the same strike/expiry
+  or returns `INVALID_TOPIC`; a subsequent option tool accepts the returned
+  `signalRef` only if the consumer is implemented.
+- Negative: no path settles an option using a `cents/bu` value composed of
+  `minimumPricePremium + minimumPriceServiceFee`; the previous synthetic sum
+  cannot be observed in options settlement.
 
 ---
 
-## MA-102
+## F4 (Medium) — Supply-shock, buyer-reputation and yield advice are advisory-only
 
-**Severity: High. Evidence class: source-verified.**
+**Evidence.** `adviceTopicTruth` derives a value for `supply_shock`
+(`price * shock.priceMultiplier`), `buyer_reputation` (`reputationReport`
+score) and `yield` (Σ `cumulativeQuality × acres`), but no file in `src/`
+consumes those signal topics. `supplyShop`/`supplyShocks` settlement uses
+`state.supplyShocks`, not the signal. `buyer_reputation` is read-only by
+design and `yield` is informational.
 
-**Where.** `src/farmbench/engine/market-advice.ts#adviceOwnerHoursToday` (lines
-165-169) and `#chargeAdviceHours` (lines 172-196);
-`src/farmbench/tools/registry/info-advice.ts` (lines 499-510, 705-706);
-`src/farmbench/engine/labor-system.ts#advanceOwnerWellbeingTick` (lines 381-425).
+**Impact.** An agent can pay 50,000 ¢ for a topic that cannot change any
+decision. The read is disclosed `advisoryOnly: true`, which mitigates but does
+not remove the "advertised capability dead" problem.
 
-**What is wrong.** Night resets `wellbeing.workedHoursToday` to 0, but
-`infoNetwork.adviceOwnerHoursToday` is never reset. `adviceOwnerHoursToday`
-returns `max(wellbeing.workedHoursToday, seam)`, so from the second day on it
-returns yesterday's accumulated total. The 16-hour check is therefore a
-season-long cap, not a daily one: after 64 analyst reads (16 / 0.25) every further
-read returns `NO_OPERATOR` with `limitHours: 16`.
-
-**Why it matters.** The provider becomes unusable partway through a 365-day
-season, and the error message claims a daily limit that is not being enforced.
-
-**Fix.** Reset the seam with the day: in the Night wellbeing advance set
-`adviceOwnerHoursToday: 0` beside `workedHoursToday: 0` (or remove the seam and
-derive the budget from `wellbeing.workedHoursToday` alone). Keep the
-legacy-state fallback, and read the cap from
-`OWNER_OPERATOR_BANDS.maxHoursPerDay` (see MA-117).
+**Fix.** For `supply_shock`: return the shock-adjusted `marketPrice` as a
+`price` read (or add a supply-shock consumer to `sell_spot`). For
+`buyer_reputation`: either document it in the tool description as "informational
+only; use `get_market_standing` to act" or add a `standingBand`-based
+`recommendedChannel` consumer. For `yield`: remove from the paid topic list or
+gate the price on an actionable topic.
 
 **Regression scenarios.**
-- Positive: one read on day 1 and one on day 2 -> both succeed; `adviceOwnerHoursToday`
-  is 0.25 at the start of day 2 before the second read.
-- Negative: 64 reads within one day still hit `NO_OPERATOR` at 16 hours.
+- Positive: `get_advice({source:'market_analyst', topic:'supply_shock'})`
+  either changes a marketing decision through a named consumer or is rejected
+  as not supported.
+- Negative: buying a topic with no consumer cannot silently charge 50,000 ¢ and
+  return `decisionUsable: false` without a `supported`/`advisoryOnly` flag.
 
 ---
 
-## MA-103
+## F2 (Medium) — Basis advice is multiplied by accuracy before settlement
 
-**Severity: High. Evidence class: source-verified.**
+**Evidence.** `src/farmbench/engine/market-advice.ts#adviceContractDecision`
+computes
 
-**Where.** `src/farmbench/tools/registry/info-advice.ts` (lines 707-722);
-`src/farmbench/engine/market-advice.ts#MAX_PENDING_ADVICE` (line 53) and
-`#advanceAdviceNight` (lines 433-458).
+```
+appliedValue = round(max(-FORWARD_TERM_BANDS.basisMaxAbsCentsPerBu,
+                         min(FORWARD_TERM_BANDS.basisMaxAbsCentsPerBu,
+                             value)) * accuracy)
+```
 
-**What is wrong.** `adviceRequestKeys`, `pendingAdviceRequests` and
-`weatherSignalRequests` are each sliced to the last 24, and `deliveredSignals`
-is also sliced to 24. A 25th paid request appends its key and then drops the
-oldest pending request, which has already been paid for and can never be
-delivered; the oldest delivered signal is likewise dropped before it can be used.
-The key list is shared across all sources and topics while the market pending
-list is not: 24 later weather reads can evict a still-pending market key, after
-which re-buying that topic either double-charges the same information or creates
-a duplicate pending id (with the MA-101 invariant consequence).
+For `market_analyst`, `accuracy = 0.6`. `adviceTopicTruth('basis')` is always
+positive (`price * 0.02 + basisLockFeeCentsPerBu`), so a signal-derived basis
+contract settles at 60 % of the analyst's reported basis — 40 % lower than the
+published observation, and lower than the engine truth. The shrink is not
+disclosed in the contract response (`basisSignalAppliedValue` is echoed but
+not the reason).
 
-**Why it matters.** A path exists that charges 50,000c and drops the report,
-and another that can charge twice for one report - both directly contrary to the
-prompt's "no path charges the fee while dropping the report".
+**Impact.** A real settlement term is silently distorted; an agent comparing
+"advice basis" to engine truth is misled, and the `sell_spot` path has no such
+accuracy shrink (only `capBps`), so the two consumers are inconsistent.
 
-**Fix.** Treat the queue as capacity: when the market pending list is full,
-reject the request with a specific `ADVICE_QUEUE_FULL` code before posting the
-fee instead of slicing. Retain dedupe keys as long as their pending request or
-read is retained (one record per request), and prune them on delivery/expiry.
-Keep delivered signals until their decision expiry rather than slicing blindly
-(or surface an explicit eviction notice). Add `ADVICE_QUEUE_FULL` to
-`src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES`.
+**Fix.** Apply accuracy only to the observation's noise (already done in
+`adviceObservation`); in `adviceContractDecision` clamp the value to the
+published band and do not multiply by `accuracy`. Remove the `* accuracy`
+term (and the same in the HTA branch if an accuracy scale is intended to be a
+confidence discount, publish it explicitly and document it).
 
 **Regression scenarios.**
-- Positive: with 24 pending, a 25th request is rejected with `ADVICE_QUEUE_FULL`,
-  posts no fee, and all 24 original requests still deliver.
-- Negative: after one request is delivered, a new request is accepted and a
-  same-day duplicate is still refused.
+- Positive: for a basis signal with `observation.value = V` inside the band,
+  `basisSignalAppliedValue === round(V)` (within integer rounding), independent
+  of `accuracy`.
+- Negative: an accuracy of 0.6 does not reduce a positive engine basis below
+  the engine truth; the settlement `deliverySpot + basisCentsPerUnit` uses the
+  clamped reported value.
 
 ---
 
-## MA-104
+## F3 (Medium) — Paid request and dedupe key can be evicted at the 24-entry cap
 
-**Severity: High. Evidence class: source-verified.**
+**Evidence.** `src/farmbench/tools/registry/info-advice.ts` writes:
 
-**Where.** `src/farmbench/engine/market-advice.ts#ADVICE_TOPICS` (lines 33-41)
-and `#adviceTopicTruth` (lines 232-311); `src/farmbench/tools/registry/info-advice.ts`;
-options rails in `src/farmbench/tools/registry/advanced-systems.ts`.
+```
+adviceRequestKeys: [...(info.adviceRequestKeys ?? []), requestKey].slice(-MAX_PENDING_ADVICE),
+pendingAdviceRequests: [...(info.pendingAdviceRequests ?? []), ...].slice(-MAX_PENDING_ADVICE),
+```
 
-**What is wrong.** Delivered signals for `options`, `supply_shock`, `yield` and
-`buyer_reputation` are read by no settlement or ordering path.
-`adviceSalePriceMultiplier` returns 1 for every non-price topic, no options tool
-accepts `signalRef`, and the supply-shock context is advisory. (`basis` and
-`hta` are now wired - see the resolved list - so the earlier blanket caveat is
-superseded for those two.)
+with `MAX_PENDING_ADVICE = 24`. If 24 requests are already pending (or 24
+keys already recorded in the same day), the oldest is dropped.
 
-**Why it matters.** Four advertised paid capabilities are record-only. The
-topic truth exists and the fee is charged, but the signal changes nothing the
-agent can act on.
+**Impact.**
+1. The fee for the evicted pending request was already posted (50,000 ¢) and
+   the report is never delivered — a charge-then-drop path.
+2. A same-day duplicate for an evicted key no longer matches
+   `adviceRequestKeys` and can be charged again.
 
-**Fix.** Either wire them or stop selling them as decision-usable:
-- `options`: add `signalRef` to `open_option`/`settle_option` and an
-  `adviceOptionDecision` mirroring `adviceHtaDecision`.
-- `supply_shock`: let input-market ordering consume a fresh shock signal as a
-  bounded price-adjustment input (`src/farmbench/tools/registry/inputs.ts`).
-- `yield`: remove it from `ADVICE_TOPICS` or expose it through a harvest-plan
-  read that changes a decision.
-- `buyer_reputation`: if advisory-only is intended, mark it explicitly in
-  `ADVICE_TOPICS` metadata and stop staging a decision-usable signal.
-Alternatively split `ADVICE_TOPICS` into `SETTLEMENT_ADVICE_TOPICS` and
-`ADVISORY_ADVICE_TOPICS`, publish the classification in every `get_advice`
-result, and never label advisory topics `decisionUsable`.
+**Fix.** Gate new requests on capacity instead of evicting paid work:
+
+- In `info-advice.ts`, before the ledger posting, if
+  `(info.pendingAdviceRequests ?? []).length >= MAX_PENDING_ADVICE` or
+  `(info.adviceRequestKeys ?? []).length >= MAX_PENDING_ADVICE`, return
+  `CAPACITY_EXCEEDED` with the pending count and the next due date.
+- Alternatively, resolve/settle the oldest pending request before eviction so
+  a paid read is never lost, and keep same-day keys in a separate
+  day-scoped set that is cleared at midnight rather than sliced.
 
 **Regression scenarios.**
-- Positive: each topic either changes a settlement input (option premium/floor,
-  input order price, harvest plan, buyer selection) or is returned as
-  advisory-only with `decisionUsable: false` and no delivered decision signal.
-- Negative: `price`, `basis` and `hta` rails keep their existing behavior and
-  cap.
+- Positive: after 24 pending requests, the 25th returns `CAPACITY_EXCEEDED`
+  with no ledger posting and no eviction of an earlier pending request.
+- Negative: a paid request is never absent from `pendingAdviceRequests` until
+  it has been delivered or expired; a repeat of a same-day key always returns
+  `DUPLICATE_ADVICE_REQUEST` until the day rolls over.
 
 ---
 
-## MA-105
+## F1 (Medium) — `decisionUsableAt` is one day earlier than actual availability
 
-**Severity: Medium. Evidence class: source-verified.**
+**Evidence.** `get_advice` publishes `decisionUsableAt: staged.dueAt` where
+`dueAt = addInfoDays(current, lagDays)`. `advanceAdviceNight` is called from
+the `finance` Night tick in `src/farmbench/engine/finance-system.ts`, and
+`runTick` passes the *completed* clock (`state.clock` before
+`advancePhase`). When the clock is night on day `d` and the tick advances to
+morning `d+1`, the Night system runs with `completedClock.day = d`. A request
+made on day 1 with `dueAt = day 2` is therefore resolved at the end of day 2
+and only appears in `deliveredSignals` at the start of **day 3**.
 
-**Where.** `src/farmbench/engine/market-advice.ts#adviceSalePriceMultiplier`
-(lines 521-555); `src/farmbench/tools/registry/info-advice.ts` (lines 524-538,
-659-664); `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (lines 701-719).
+**Impact.** An agent that follows the published `decisionUsableAt` (day 2)
+calling `get_advice({signalRef})` or `sell_spot({signalRef})` gets
+`UNKNOWN_ID`; the effective lag is 2 days, not the published 1.
 
-**What is wrong.** The signal value is a request-day snapshot
-(`groundedValue`), but the multiplier compares it with the *sale-day* engine
-price: `drift = (value - current) / current`. After a favorable rally the same
-"decision-usable" advice yields a negative adjustment (about 70% of draws at the
--1% floor after a +20% move); after a fall it yields a bonus.
-
-**Why it matters.** The advice can reduce proceeds exactly when the market moved
-in the seller's favor, which is the opposite of a timing recommendation. The
-agent pays 50,000c for it.
-
-**Fix.** Persist the anchor and apply the analyst's *estimated change*, not its
-level: add `anchorValue` (request-day truth) to `PriceSignal` in
-`makePendingAdviceRequest`, and compute
-`drift = clamp((value - anchorValue) / anchorValue, +/- cap)` in
-`adviceSalePriceMultiplier`. Publish the anchor beside `truthObservedAt`.
+**Fix.** Either (a) publish `decisionUsableAt = addInfoDays(dueAt, 1)` and
+document the night-boundary semantics, or (b) resolve pending requests earlier
+(e.g. move `advanceAdviceNight` into a Morning tick or call it at the
+`evening` → `night` transition using the new clock) so a `dueAt` of day `d+1`
+is present at the start of day `d+1`.
 
 **Regression scenarios.**
-- Positive: after a +20% market move a price signal no longer turns into a -1%
-  penalty (multiplier stays in [1, 1 + cap]); after a -20% move it does not pay a
-  windfall.
-- Negative: the cap remains `ADVICE_SALE_PRICE_CAP_BPS`, forged `capBps` is still
-  ignored, and stale/unknown references still fail before settlement.
+- Positive: a request made on day 1 returns `decisionUsableAt.day`, and a
+  `get_advice({signalRef})` call on the morning of that day returns `OK` with a
+  fresh observation.
+- Negative: before the published `decisionUsableAt`, the same call returns
+  `UNKNOWN_ID` (not `STALE_ADVICE`), and the signal does not appear in
+  `get_observation` early.
 
 ---
 
-## MA-106
+## F6 (Medium) — The 50,000 ¢ per-read fee is dominated by the 24,000 ¢ subscription
 
-**Severity: Medium. Evidence class: source-verified.**
+**Evidence.** `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES`
+sets `market_analyst.costCents = 50_000`.
+`src/farmbench/engine/info-subscriptions.ts#SUBSCRIPTION_CATALOG`'s
+`market_news` offer costs `24_000` ¢ for 365 days, has
+`coveredSourceIds: ['market_analyst']`, `lagReductionDays: 1` and
+`noiseMultiplier: 0.65`. `advisedVisitCostCents` waives the full fee for the
+term and `advisedLagDays` removes the lag.
 
-**Where.** `src/farmbench/engine/info-network.ts#AdviceSource.accuracy`
-(lines 25-29) and `#adviceObservation` (lines 429-468).
+**Impact.** A rational agent never buys a single 50,000 ¢ read: the 24,000 ¢
+subscription costs less than half, waives every read for a year, removes the
+lag and improves the error band. The advertised per-read price is economically
+meaningless, and the analyst's fee is never actually paid in an optimal
+policy.
 
-**What is wrong.** `accuracy` is documented as the "probability that the
-source's read is directionally right", but the implementation only uses it as a
-noise scale (`spread = 1 - accuracy`). No direction is drawn and no hit/miss is
-recorded. Combined with bias, the +/-1% clamp saturates: the analyst hits the
-+1% cap ~69.6% of the time and the vet ~65.2%, despite a 0.30 accuracy gap.
-
-**Why it matters.** The published label and the calibration band
-(`src/farmbench/validity/calibration.ts` lines 1024-1048) describe a hit rate the
-engine does not implement, so an agent reasoning about "60% right" is misled.
-
-**Fix.** Either implement the documented draw (decide direction with
-`uniform(seed, 'advice', ...) < accuracy`, record outcomes, and expose a hit
-rate) or reword the field and calibration basis to "noise-scale parameter
-(1 - spread)" in `info-network.ts`, `source-register.ts` and `calibration.ts`.
-Keep bias as the explicit directional pull.
+**Fix.** Rebalance the catalog: either raise the subscription cost above the
+per-read fee, or make the subscription waive only a fraction
+(`advisedVisitCostCents` could return `costCents - coveredDiscount`) and keep
+the per-read price below the subscription cost. Reflect the chosen model in
+`lat.md/information-programs.md` and the `Lat` calibration bands.
 
 **Regression scenarios.**
-- Positive (if implemented): over many seeded reads the realized directional hit
-  rate is within tolerance of 0.60 for the analyst.
-- Negative: bias still shifts the value, the error band is unchanged, and no
-  hidden truth is exposed.
+- Positive: for every active subscription, `advisedVisitCostCents` with the
+  waiver is not strictly cheaper than the same number of single reads the
+  agent is expected to make without the subscription (economic dominance
+  check).
+- Negative: `get_advice` reports `publishedCostCents: 50_000` for the analyst
+  and the `market_news` offer is visibly cheaper only when the description
+  says the fee is an annual-bundle price.
 
 ---
 
-## MA-107
+## F7 (Low) — `adviceReadId` on a fresh/unknown read is silently ignored
 
-**Severity: Medium. Evidence class: source-verified.**
+**Evidence.** `src/farmbench/tools/registry/info-advice.ts` calls
+`staleRead(info, readRef, current)` which returns the read only when it is
+**expired**; a fresh known read returns `undefined`, and an unknown id also
+returns `undefined`. The handler then continues to the purchase branch (with
+`sourceId === ''` returning the free guidance). So
+`get_advice({adviceReadId: <fresh id>})` is not a read of that record and
+`get_advice({adviceReadId: 'nope'})` is not an `UNKNOWN_ID`.
 
-**Where.** `src/farmbench/engine/info-subscriptions.ts#SUBSCRIPTION_CATALOG`
-(lines 32-45); `src/farmbench/engine/info-network.ts` (analyst row, line 117);
-`src/farmbench/tools/registry/info-economy.ts` (`subscribe`).
+**Impact.** The tool description ("Pass ... adviceReadId to check a retained
+read for staleness") is misleading; an agent asking for a fresh read gets the
+free guidance report instead.
 
-**What is wrong.** `market_news` costs 24,000c/year, waives the 50,000c analyst visit fee, removes the 1-day lag and multiplies advice noise by 0.65. One subscription is cheaper than a single read and strictly better on lag and fidelity.
-
-**Why it matters.** The per-read price is dominated by its own subscription, so
-the 50,000c fee is never a rational choice once the subscription exists; the
-published fee misstates the real cost of using the analyst.
-
-**Fix.** Rebalance the price ladder in `SUBSCRIPTION_CATALOG` and/or the analyst
-`costCents`: e.g. raise `market_news` to a multiple of a read, or limit the
-subscription to the fee waiver while keeping the lag/fidelity benefits as
-separate products. Publish the resulting crossover in the source row.
+**Fix.** In `staleRead`, distinguish lookup miss from freshness: return
+`{kind: 'missing'}` → `UNKNOWN_ID`, `{kind: 'expired'}` → `STALE_ADVICE`, and
+`{kind: 'fresh'}` → return the retained read without mutating state. Add the
+`adviceReadStatus` field to the response.
 
 **Regression scenarios.**
-- Positive: for one read the read is cheaper than the subscription; for many
-  reads the subscription is cheaper - a rational crossover exists.
-- Negative: the waiver remains state-derived and a caller cannot set
-  `costCents` (verified today by the committed MA-08 test).
+- Positive: `get_advice({adviceReadId: freshId})` returns `OK` with the
+  retained `id/value/errorBand/expiresAt` and does not charge or record a new
+  read.
+- Negative: `get_advice({adviceReadId: expiredId})` returns `STALE_ADVICE`;
+  `get_advice({adviceReadId: 'missing'})` returns `UNKNOWN_ID`.
 
 ---
 
-## MA-108
+## F8 (Low) — `get_advice` schema has no property types
 
-**Severity: Medium. Evidence class: source-verified.**
+**Evidence.** The hand-written `inputSchema` in
+`src/farmbench/tools/registry/info-advice.ts` declares every property as
+`{}`. A non-string `source` (e.g. `123`) passes schema validation and is
+coerced to `''` by `stringArgAny`, which silently takes the free-guidance
+branch rather than returning a validation error or `UNKNOWN_ID`.
 
-**Where.** `src/farmbench/engine/market-advice.ts#ADVICE_SALE_PRICE_CAP_BPS`
-(line 65) and `#adviceBoundedMultiplier` (lines 533-555);
-`src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES` (neighbour row
-lines 51-61).
+**Impact.** Minor agent friction; malformed calls return the wrong branch
+instead of a clear validation error.
 
-**What is wrong.** Every source reaches the same global +/-1% clamp. The free
-`neighbour_coffee` read (0c, 0.25h, 0.55/0.08) delivers the same signal shape with
-expected +0.329%, versus the analyst's +0.435%. The analyst's incremental
-+0.106% needs ~47,200,000c of advised sale to repay 50,000c.
-
-**Why it matters.** The paid analyst is barely differentiated from a free source,
-so the fee is not supported by the decision-quality difference.
-
-**Fix.** Make the cap source-aware, e.g.
-`cap = ADVICE_SALE_PRICE_CAP_BPS * adviceQualityMultiplier(sourceId) / maxQuality`,
-or publish the expected-value comparison in the `get_advice` source list so the
-choice is visible. Keep the global constant as the hard ceiling.
+**Fix.** Type the properties (`source`, `sourceId`, `source_id`, `topic`,
+`signalRef`, `adviceReadId`, `read_id`, `crop_id`: `{ type: 'string' }`;
+`yearIndex`, `fromDay`, `toDay`: `{ type: 'number' }`) and add `required`
+alternatives through `withRequiredArgs` only if a topic must be named.
 
 **Regression scenarios.**
-- Positive: the analyst's expected multiplier is strictly and materially above
-  the free neighbour's, and the cap never exceeds `ADVICE_SALE_PRICE_CAP_BPS`.
-- Negative: a forged `capBps` is still clamped by the server constant.
+- Positive: `get_advice({source: 123})` returns `VALIDATION_ERROR` listing the
+  offending path.
+- Negative: a valid string call is unaffected and returns the same
+  `adviceSources`/`costCents` payload as today.
 
----
-
-## MA-109
-
-**Severity: Medium. Evidence class: source-verified.**
-
-**Where.** `src/farmbench/tools/registry/info-advice.ts` (lines 345-361,
-513-538, 666-680); `src/farmbench/engine/equipment-advice.ts` (lines 34-41).
-
-**What is wrong.** Topic is not gated by source kind. A `market_analyst` weather
-read costs 50,000c and stages no decision-usable signal (weather staging is
-limited to `paid_weather_service`), an analyst `equipment` read returns no
-recommendation (the dealer gate returns null) and a unit-odd number, and the
-`yield`/`options`/`supply_shock`/`buyer_reputation` reads cannot be consumed by
-anything.
-
-**Why it matters.** The tool will happily sell a full-price read whose output is
-useless from that source.
-
-**Fix.** Gate topics per source kind and reject before charging with a specific
-`TOPIC_NOT_OFFERED` code plus the source's supported list and the correct
-enabling source (e.g. `paid_weather_service` / `equipment_dealer`).
-
-**Regression scenarios.**
-- Positive: `market_analyst` + `weather` -> `TOPIC_NOT_OFFERED` with
-  `enablingSourceId: paid_weather_service`, no fee, no posting.
-- Negative: `market_analyst` + `price`/`basis`/`hta` still succeeds.
-
----
-
-## MA-110
-
-**Severity: Low. Evidence class: source-verified.**
-
-**Where.** `src/farmbench/tools/registry/info-advice.ts` (line 278);
-`src/farmbench/tools/registry.ts#aliasExpandedSchema` (lines 416-432);
-`src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` (lines 360+).
-
-**What is wrong.** The dispatch schema accepts `cropId` (the camelCase alias of
-`crop_id`), but the handler reads only `crop_id`, and normalization mirrors
-snake->camel, not camel->snake. A caller that sends only `cropId` silently gets
-corn advice.
-
-**Why it matters.** Silent subject substitution can make an agent believe it
-priced soybeans when it priced corn.
-
-**Fix.** Read `stringArgAny(input, 'crop_id', 'cropId', 'crop')` in
-`infoAdviceToolEntries`.
-
-**Regression scenarios.**
-- Positive: `get_advice {source:'market_analyst', topic:'price', cropId:'soybean'}`
-  grounds on soybean (`subjectId` soybean).
-- Negative: omitting the crop still defaults to corn exactly as before.
-
----
-
-## MA-111
-
-**Severity: Low. Evidence class: source-verified.**
-
-**Where.** `src/farmbench/engine/scenario.ts` (lines 801-809);
-`src/farmbench/engine/observe.ts#buildObservation` (lines 4112-4119).
-
-**What is wrong.** Opening state has no `extendedSystems.infoNetwork`, so the
-compact info slice (advice sources with fee/lag/accuracy/bias) is absent from the
-default observation until the first information purchase. `get_advice` still
-lists the sources, so discovery is possible, but the observation does not
-advertise it.
-
-**Why it matters.** The prompt's observability gate asks that the agent can see
-the lag, fee and freshness; today that requires knowing to call `get_advice` first.
-
-**Fix.** Emit the advice-source slice unconditionally in `buildObservation`
-(from `PUBLISHED_ADVICE_SOURCES` with empty reads) rather than only when the
-`infoNetwork` seam exists. This keeps opening-state hashes unchanged.
-
-**Regression scenarios.**
-- Positive: `buildObservation(buildStartingState(catalog))` contains
-  `market_analyst` with `costCents: 50000`, `lagDays: 1`, `accuracy: 0.6`,
-  `bias: 0.1`, `sellsRecommendation: false`.
-- Negative: default state hash is unchanged (no state write).
-
----
-
-## MA-112
-
-**Severity: Low. Evidence class: source-verified.**
-
-**Where.** `src/farmbench/tools/registry/info-advice.ts` (lines 609-614,
-748-761); `src/farmbench/engine/market-advice.ts` (lines 326-344);
-`src/farmbench/tools/registry/markets-tool-sell-spot.ts` (line 131).
-
-**What is wrong.** `decisionUsableAt` is the `dueAt` Night instant, but
-`sell_spot` is evening-only: a signal delivered at Night D+1 is first usable at
-the evening of D+2, so a 1-day source is effectively two days ahead of an
-evening sale. Also `provisionalLabelDay = current - lagDays` is returned even
-though the code comment says the lag is never carried by a backdated label.
-
-**Why it matters.** An agent planning by `decisionUsableAt` will arrive one
-phase too late, and the backdated label can be misread as an observation date.
-
-**Fix.** Derive `decisionUsableAt` as the first phase in which a consumer can
-run (next evening for `sell_spot`) and rename/remove `provisionalLabelDay` (or
-label it explicitly as a lag-back label, not a truth date).
-
-**Regression scenarios.**
-- Positive: `decisionUsableAt` is an evening clock at or after `dueAt` for a
-  sale-topic signal.
-- Negative: no field is ever earlier than the request day, and `observedAt`
-  stays the request day.
-
----
-
-## MA-113
-
-**Severity: Low. Evidence class: source-verified.**
-
-**Where.** `src/farmbench/tools/registry/info-advice.ts#staleRead` (lines
-213-231) and the `adviceReadId` path (lines 291-302, 389-435);
-`src/farmbench/engine/info-state.ts#MAX_ADVICE_READS` (line 206).
-
-**What is wrong.** If `adviceReadId` names a fresh read, the handler falls
-through to the generic free report instead of returning that read. If the read
-was evicted from the 16-entry store, it is treated as absent and the generic
-report is returned rather than `UNKNOWN_ID`.
-
-**Why it matters.** The agent cannot confirm a retained read or tell "expired"
-from "never existed", which is exactly the recovery information the gate asks
-for.
-
-**Fix.** Return a typed outcome from `staleRead`: `{kind:'current', read}`,
-`{kind:'stale', read}` or `{kind:'unknown'}`; map `unknown` to `UNKNOWN_ID` and
-`current` to a read detail with `expiresAt`.
-
-**Regression scenarios.**
-- Positive: a fresh `adviceReadId` returns the read's topic/value/expiry; an
-  unknown id returns `UNKNOWN_ID`.
-- Negative: a genuinely stale read still returns `STALE_ADVICE`.
-
----
-
-## MA-114
-
-**Severity: Low. Evidence class: source-verified.**
-
-**Where.** `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (lines
-154-193, 701-704).
-
-**What is wrong.** `sell_spot` resolves any fresh signal. Only price signals
-are subject-checked and given a multiplier; a basis/HTA signal is accepted, stamped
-in the sale memo, and has no effect.
-
-**Why it matters.** The memo can imply the sale was advice-led when the advice
-did nothing.
-
-**Fix.** After resolution, if `signal.topic !== 'price'`, return `WRONG_TOPIC`
-with the price-topic requirement (or omit it from the memo and say so).
-
-**Regression scenarios.**
-- Positive: a basis signal at `sell_spot` -> `WRONG_TOPIC`, no cash moved.
-- Negative: a fresh price signal still applies its bounded multiplier.
-
----
-
-## MA-115
-
-**Severity: Low. Evidence class: source-verified.**
-
-**Where.** `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (lines
-278-279, 691-719).
-
-**What is wrong.** The advice multiplier's drift is computed against the raw
-market quote `price`, but the multiplier is applied to `baseEffectivePrice`
-(the settled quote after grade, standing and certification premium). The +/-1%
-cap is therefore not exactly +/-1% of the price it scales.
-
-**Why it matters.** With large grade/standing discounts the realized adjustment
-can exceed the nominal 1% relative to the settled basis, weakening the published
-bound.
-
-**Fix.** Compute the multiplier against the same `baseEffectivePrice` it
-multiplies (pass it into `adviceSalePriceMultiplier`), or persist the quote basis
-on the signal and publish it.
-
-**Regression scenarios.**
-- Positive: `abs(effectivePrice / baseEffectivePrice - 1) <= capBps/10000` for
-  every lot, including discounted grades.
-- Negative: no-advice sales are byte-identical, and the server cap still
-  overrides a forged signal cap.
-
----
-
-## MA-116
-
-**Severity: Low. Evidence class: source-verified.**
-
-**Where.** `src/farmbench/engine/state/invariants-extra.ts#assertAdviceState`
-(lines 1520-1548).
-
-**What is wrong.** The hub validates `lastPriceSignal` but not each entry of
-`deliveredSignals`, does not validate `weatherSignalRequests` at all (ids, caps,
-dates), and does not validate `readExpiresAt` on pending requests. A corrupted
-persisted entry can pass the hub.
-
-**Why it matters.** Consumers happen to clamp non-finite values, so it is not
-exploitable today, but the invariant is incomplete and a future consumer may
-trust it.
-
-**Fix.** Iterate `Object.values(info.deliveredSignals ?? {})` through the same
-predicate used for `lastPriceSignal`, validate `weatherSignalRequests` with the
-pending-request predicate and its 24 cap, and validate `readExpiresAt` when
-present.
-
-**Regression scenarios.**
-- Positive: a delivered signal with a NaN value or an out-of-range expiry is
-  rejected on the next validated tick/load.
-- Negative: all signals produced by `advanceAdviceNight` still pass.
-
----
-
-## MA-117
-
-**Severity: Low. Evidence class: source-verified.**
-
-**Where.** `src/farmbench/tools/registry/info-advice.ts` (lines 499-510);
-`src/farmbench/engine/labor.ts#OWNER_OPERATOR_BANDS` (lines 522-525);
-`src/farmbench/catalog/data/labour/labour.json` (`owner_operator.max_hours_per_day: 12`).
-
-**What is wrong.** The advice gate hard-codes `16` hours, while the published
-owner-operator band (used by other owner-hour tools such as manure application
-and perennial work) is `OWNER_OPERATOR_BANDS.maxHoursPerDay`, which the catalog
-sets to 12. An agent can buy advice after already working 12-16 owner hours.
-
-**Why it matters.** The tool's capacity rule disagrees with the one catalog
-authority, so the "daily" owner limit is neither the published band nor the
-seam's actual reset behavior (MA-102).
-
-**Fix.** Import `OWNER_OPERATOR_BANDS` from `src/farmbench/engine/labor.ts` and
-use `maxHoursPerDay` in the check and in `limitHours`; keep one published
-constant.
-
-**Regression scenarios.**
-- Positive: with 12 worked owner hours, the paid read returns `NO_OPERATOR`
-  with `limitHours: 12`.
-- Negative: with 11.75 hours and a 0.25h read, it succeeds.
-
----
-
-## Verified resolved since the earlier pass (not re-reported as open)
-
-| Item | Current evidence |
-|---|---|
-| `sourceId`/`source_id` aliases reach the handler | `src/farmbench/tools/registry/info-advice.ts` lines 247-276; committed test MA-07 lines 341-360 |
-| Rejection codes registered (`INVALID_TOPIC`, `UNKNOWN_CROP`, `DUPLICATE_ADVICE_REQUEST`, `STALE_ADVICE`) | `src/farmbench/tools/tool-codes.ts` lines 396, 427, 588, 605 |
-| Zero-cost read is not blocked by negative cash | `src/farmbench/tools/registry/info-advice.ts` lines 488-498; `tests/midfixes-contract-advice.test.ts` lines 69-86 |
-| Same-day idempotency (subject-scoped key) | `src/farmbench/engine/market-advice.ts` lines 153-162; committed test MA-03 |
-| Night delivery and the persisted delivered signal | `src/farmbench/engine/finance-system.ts` line 185; `src/farmbench/engine/market-advice.ts` lines 355-482; committed test MA-02 |
-| Basis and HTA signals now reach their contract rails | `src/farmbench/tools/registry/markets.ts` lines 523-586; `src/farmbench/engine/marketing-contracts.ts` lines 726-829; `tests/market-advice-settlement.test.ts` lines 228-276 |
-
-The earlier blanket caveat "basis/HTA/options/supply-shock/buyer-reputation advice
-cannot change any settlement" is therefore **partly superseded**: basis and HTA
-are wired in current source; options, supply shock, yield and buyer reputation
-remain record-only (MA-104).

@@ -1,29 +1,47 @@
-# Stage 11 — Failure modes and recovery
+# 11. Failure modes and recovery
 
-**Verdict: Fully functional** for the modelled failure modes. One guard gap (GH-03, High) lets an unowned header be bound on activation; the wrong-crop configure path is guarded.
+## Scope
+
+Specific, non-destructive rejection codes and recovery for wrong header,
+non-combine mount, missed switch, rock/breakdown, storm lay-up and double sale;
+invariants and rollback.
 
 ## Evidence matrix
 
-| Failure | Rejection code / guard | Recovery | Evidence class | Source |
-|---|---|---|---|---|
-| Wrong header on small grain | `IMPLEMENT_INCOMPATIBLE` at order creation; acknowledged mismatch → 18% loss | remount correct header / `configure_machine` | source-verified | `registry-work-order-harvest.ts#419/#481`; `harvest.ts#headerMismatchOutcome` |
-| Header on non-combine | `IMPLEMENT_INCOMPATIBLE` ('header requires combine mount') | configure on a combine | source-verified | `machinery.ts#checkMachineConfigure` 943–954 |
-| Missed switch window | project order + `activate_work_order` with enabling tool; overdue cancel 21 d | re-schedule / activate | source-verified | `registry-work-orders.ts#withActivationView`; `carry-over.ts` |
-| Rock ingestion / breakdown | `outOfService` + `readyTick`, notice names `repair_machine` | `repair_machine` | source-verified | `harvest.ts#rockIngestionOutcome`/`applyHarvestDowntime`; `machinery-system.ts#476–509` |
-| Storm-damaged lay-up | `MACHINE_STORM_DAMAGE` notice; condition/NAV write-down | `lay_up_machine` / `repair_machine` | source-verified | `infrastructure-assets.ts#applyMachineStormDamage` |
-| Sale of already-sold header | `UNKNOWN_MACHINE` (removed from fleet) | re-list owned header | source-verified | `sell_machine` 1475; `sellMachine` 1580 |
-| Grounded header bound to work | `MACHINE_OUT_OF_SERVICE` (grounded_until_serviced), work rate 0 | `repair_machine` | source-verified | `resolveFleetBinding` 103–115; `machineWorkRateFactor` |
-| Lost lot credited twice | `hasCombineLossApplied` / lot-id idempotency | n/a (prevented) | source-verified | `harvest.ts#hasCombineLossApplied`, `machinery-system.ts#1570` |
-| **Unowned/undelivered header bound on activation** | no ownership check in activation headerArg block | `buy_machine` | source-verified — **GH-03** | `registry-work-order-activation.ts#1288–1418`, stamp 1141–1151 |
+| Failure | Rejection / outcome | Recovery path | Class |
+|---|---|---|---|
+| Wrong header on wheat/soybean | `headerCompatibilityForCrop` refusal / `IMPLEMENT_INCOMPATIBLE`; explicit `mismatchOverride` prices 18% loss | bind correct header (`configure_machine`) | source-verified |
+| Header on non-combine | `checkMachineConfigure` `IMPLEMENT_INCOMPATIBLE` "header requires combine mount" | use combine | source-verified |
+| Missed switch window | switch hours added to `switchHoursPending` / operator hours; no silent free swap | schedule / pay hours | source-verified |
+| Rock ingestion | `rockIngestionOutcome` unless trap engaged; `applyHarvestDowntime` sets `outOfService`+`readyTick`; `ROCK_INGESTION_DAMAGE_CENTS` | trap, repair, wait | source-verified |
+| Breakdown | `breakdownHazard`/`headerBreakageHazard`; out-of-service; repair | `repair_machine` | source-verified |
+| Storm-damaged lay-up | `applyMachineStormDamage` loses condition, notice names `repair_machine` | repair or lay up / flood-protect | source-verified |
+| Sale of already-sold header | `sell_machine` `UNKNOWN_MACHINE`; auction `UNKNOWN_MACHINE` and closes listing | no-op; listing closed | source-verified |
+| Double repair claim | `REPAIR_ALREADY_PENDING` | wait for `readyTick` / next repair | source-verified |
+| Grounded header used | `machine-capability.ts` `MACHINE_OUT_OF_SERVICE` when owned fleet record found | `repair_machine` | source-verified (**but skipped when header not owned — GH-03**) |
+| Duplicate credit of lost lot | `combineLossApplied` stamp; deterministic `L-<order.id>`; `hasCombineLossApplied` | none needed | source-verified |
+| Sold header in NAV | Removed from `machinery.machines`; `scoreFarmRun` sums remaining | none needed | source-verified |
+| Rejected work order rollback | Handlers return original `state`; dispatcher commits only the returned state; `assertStateInvariants` after invoke | retry with corrected args | source-verified |
 
-## Complete trace
+## Full trace
 
-- **Exposed:** `configure_machine`, `activate_work_order`, `repair_machine`, `lay_up_machine`, `sell_machine`, `get_notices`/`get_work_orders`.
-- **Reachable:** all refusals return specific codes with `enablingTool`; dispatcher `assertStateInvariants` runs post-invoke (`dispatcher.ts#1620`), so a rejected call's rollback is validated.
-- **Executed:** guards are in handlers and `machineCapabilityVerdict`/`resolveFleetBinding`, not notices alone; `REPAIR_ALREADY_PENDING` and once-keys prevent duplicate money/condition writes.
-- **Effective:** rejected work order leaves cash/inventory unchanged (atomic invoke, `BIN_FULL` requeue leaves stand intact); grounded units have zero work rate.
-- **Observable:** alerts/notices name specific enabling tools; `crewHint`/`pendingInputs` disclose prerequisites.
-- **Settled / durable:** invariants at effect/tick boundaries and post-invoke (Resolved since prior audit).
-- **Economical:** guard paths fail safely by source; no runtime probe.
+- **Exposed tools:** all mutation tools return `{ state, code, data }`; refusal
+  data names the enabling tool (`configure_machine`, `repair_machine`,
+  `activate_work_order`, `buy_machine`).
+- **Dispatcher:** `invokeTool` → `invokeToolCore` → `validateToolArgs` →
+  `handler` → `assertStateInvariants(nextState)` (`dispatcher.ts:1660`).
+  No batch transaction across calls, but each call is atomic.
+- **Invariants:** `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
+  (and `assertSummaryInvariants` in `tick.ts`) check ledger balance, unique
+  machine ids, bound machine existence, work-order binding, non-negative
+  resale, etc.
+- **Observation:** rejection codes/`enablingTool` appear in the next
+  observation and previous-batch summary.
+- **Evidence class:** source-verified.
 
-Findings: GH-03 (High).
+## Stage verdict
+
+**Partially functional.** All listed failure modes have explicit codes and
+recovery paths, and invariants guard state, but the ownership hole (GH-03)
+lets a header be used without an owned record, including the grounded check
+being skipped when no fleet record exists.

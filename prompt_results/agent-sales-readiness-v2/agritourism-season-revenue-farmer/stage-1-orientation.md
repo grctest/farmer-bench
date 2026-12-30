@@ -1,75 +1,73 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-- Status: **works, with partial disclosure**.
-- Evidence: **source-verified** + **runtime-probed** (seed 1, day-150 clock, `bun /tmp/opencode/agri-probe.ts`).
-- Symbols inspected: `src/farmbench/engine/diversified-enterprises.ts#AGRITOURISM_OFFERINGS`
-  (32-73), `#hostAgritourism` (545-679), `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries`
-  (148-186, 421-559), `src/farmbench/engine/programs.ts#nonCropCoverageForAgritourism` (1129-1153),
-  `src/farmbench/tools/registry/observe.ts#observeToolEntries` (order 29 `get_insurance_status`),
-  `src/farmbench/engine/profit-opportunities.ts` (196-201, 584-586, 871-874).
-- Docs: `lat.md/enterprise-economics.md#Diversified enterprises`,
-  `lat.md/tool-catalog.md#Community, events, and diversification`,
-  `lat.md/information-programs.md#Insurance`.
+**Question.** Do the status and offer surfaces disclose the offerings, the
+season window, the headcount gate and the non-crop policy requirement?
 
-## The loop as designed
+**Status: works with disclosed gaps** (`source-verified`, `runtime-probed`).
 
-1. `get_enterprise_status` (order 136, phase `*`) reports the diversified enterprise state and the
-   published offering catalogue.
-2. `enroll_non_crop_policy` (order 32.1) registers a policy on a real machine, equipment item or
-   structure; `get_insurance_status` (order 29) decodes it.
-3. `offer_agritourism` (order 130, phase `M/A/E`) hosts one event inside the offering season. It
-   checks heads, season, non-crop cover, the daily 80-head / 8-owner-hour caps and the 40-event
-   record cap, then posts revenue and labour and adjusts neighbour standing.
-4. `get_enterprise_status` shows the resulting event rows; the observation carries only counts.
+## What the agent can see
+
+- `lat.md/enterprise-economics.md#Diversified enterprises` states that
+  `AGRITOURISM_OFFERINGS` publishes seasonal offerings and that
+  `hostAgritourism` gates on season and daily headcount and requires an active
+  non-crop policy above 20 heads.
+- The observation carries `catalogues.agritourismOfferings` built from the same
+  catalogue (`src/farmbench/engine/observe.ts`): `id`, `label`,
+  `pricePerHeadCents`, `labourMinutesPerHead`, `maxHeadsPerDay`,
+  `seasonStartDay`, `seasonEndDay`, `standingDelta`.
+- `get_enterprise_status` republishes the identical map as `offerings`
+  (`src/farmbench/tools/registry/diversification.ts#diversificationToolEntries`),
+  together with the stored `diversified.events`, so the agent can read back what
+  it hosted.
+
+Probe (`SEED=1`, clock day 200 morning):
+
+```
+STATUS_OFFERING_U_PICK {"id":"u_pick","label":"U-pick day","pricePerHeadCents":1800,
+ "labourMinutesPerHead":6,"maxHeadsPerDay":60,"seasonStartDay":150,
+ "seasonEndDay":280,"standingDelta":1}
+```
+
+## What is missing from the status surface
+
+1. **The 20-head non-crop policy gate is not disclosed** by
+   `get_enterprise_status`, the observation catalogue or the tool description.
+   It is only published indirectly: `get_profit_levers` with
+   `{ focus: "agritourism" }` returns
+   `{"tool":"offer_agritourism","requires":"non-crop cover above 20 heads"}`,
+   sourced from `src/farmbench/engine/profit-opportunities.ts` (`PROFIT_OPPORTUNITIES`).
+2. **The per-head liability exposure is not published anywhere.** The gate
+   compares `sumInsuredCents` to `heads × AGRITOURISM_LIABILITY_CENTS_PER_HEAD`
+   (25,000 cents, `src/farmbench/engine/programs.ts`), but an agent that hits
+   `INSURANCE_REQUIRED` receives only `{"enablingTool":"enroll_non_crop_policy"}`
+   — it has to guess the sum insured and can fail the gate repeatedly.
+3. **The economic cap is invisible before the call.** `hostAgritourism` pays
+   `min(cappedAncillaryIncomeCents(gross, phase), remainingPhaseCap, seasonRemaining)`
+   where `cappedAncillaryIncomeCents` uses
+   `src/farmbench/engine/ancillary-income.ts#phaseAncillaryCapCents`
+   (morning 6,000 / afternoon 9,000 / evening 4,500 cents) and a 4,000,000-cent
+   season ceiling. No status field, observation field or tool description
+   mentions either cap.
+4. **The daily caps are unpublished.** `MAX_AGRITOURISM_HEADS_PER_DAY` (80),
+   `MAX_AGRITOURISM_OWNER_HOURS_PER_DAY` (8) and the shared
+   `SUSTAINABLE_DAILY_HOURS` (10) budget only surface in refusal payloads.
+5. **No in-season indicator.** `get_enterprise_status` returns the raw season
+   bounds but does not say `inSeason: true/false` for the current clock day, and
+   there is no seasonal-open notice. The agent must compare `clock.day` itself.
 
 ## What works
 
-- The offering catalogue is a closed, published table of four offerings (`u_pick`,
-  `farm_tours`, `school_visits`, `harvest_dinner`) with price per head, labour minutes per head,
-  per-offering head cap, season window and standing delta. It is returned verbatim by
-  `get_enterprise_status` (probe: `status.offerings ["u_pick","farm_tours","school_visits","harvest_dinner"]`).
-- The offer tool is genuinely registered and reachable: the probe dispatched
-  `offer_agritourism` and got real settlements (`host60.code "OK"`).
-- `get_enterprise_status` also publishes energy economics, digester status and the
-  decommission-liability total beside the offerings, so the agent has one diversified readout.
-- The refusal path names the enabling tool where one exists: `INSURANCE_REQUIRED` carries
-  `enablingTool: "enroll_non_crop_policy"` (probe), `NO_ENERGY_SITES` names
-  `convert_field_to_energy`, and digester preconditions name `build_digester`.
-
-## What is broken or missing for an AI agent
-
-1. **No season-open readout.** `get_enterprise_status` returns the static windows but never says
-   which offerings are open today (probe: `status.hasSeasonToday false`). The agent must compare
-   the offering window with the clock itself, and there is no notice or opportunity entry when a
-   season opens.
-2. **No liability requirement or coverage verdict.** Nothing in the status payload states the
-   per-head exposure (`AGRITOURISM_LIABILITY_CENTS_PER_HEAD` = 25,000c) or whether current cover
-   is sufficient (probe: `status.hasPolicyGate false`; the string `liability` does not appear in
-   the status data). The agent only learns the requirement from the `INSURANCE_REQUIRED`
-   refusal, and `get_insurance_status` does not publish the agritourism requirement either.
-3. **No remaining-capacity readout.** The daily 80-head and 8-owner-hour caps
-   (`MAX_AGRITOURISM_HEADS_PER_DAY`, `MAX_AGRITOURISM_OWNER_HOURS_PER_DAY`) and today's booked
-   values appear only inside a `CAPACITY_EXCEEDED` refusal (probe:
-   `{"bookedHeads":80,"maxHeadsPerDay":80,"ownerHours":0.1,"maxOwnerHoursPerDay":8}`).
-4. **Discovery deadlock on the observation.** `opportunityRelevance` returns 0 for agritourism
-   until `extendedSystems.diversified` already exists
-   (`profit-opportunities.ts:759`, `:871-874`), so the observation never surfaces the lever
-   before the first diversified action. The read-only `get_profit_levers` tool is the only
-   discovery path, and its `available` flag ignores season and policy (`:584-586`).
-5. **Success is under-reported.** `offer_agritourism` returns only `revenueCents`
-   (`diversification.ts:170-178`; `hostAgritourism` has no success `data`), so the labour cost
-   actually paid and the standing delta are invisible in the result. The observation publishes
-   counts only (`observe.ts:3034-3035`, `:4590-4596`), not the event rows.
+- The offering catalogue, season bounds and per-event head caps are published
+  on both the observation and the status tool.
+- The clock is a four-phase, 365-day clock; `offer_agritourism` is registered
+  with `phase: 'M/A/E'` and the dispatcher refuses a night call with
+  `PHASE_NOT_ALLOWED` (`enablingTool: "advance_one_day"`), so the phase window
+  is enforced before the engine runs.
 
 ## Fix
 
-- In `get_enterprise_status` (`diversification.ts:421-559`) add per offering `openToday`,
-  `daysRemaining`, `remainingHeadsToday`, `remainingOwnerHoursToday`, `requiredLiabilityCents`
-  for a requested or maximum headcount, `policyCoverageOk` and `enablingTool`
-  (`enroll_non_crop_policy` when cover is short).
-- Return `labourCostCents`, `standingDelta`, `standingFactor` and the policy id used from
-  `hostAgritourism` (or the tool wrapper) on success.
-- Give `agritourism` a non-zero `opportunityRelevance` when the season is open or the farm has
-  fields/livestock, and make `opportunityAvailable` consult season and cover (or label it
-  `available: 'conditional'`).
-- Publish the event rows (bounded) in the `diversified` observation slice instead of only counts.
+Add a small `agritourism` block to `get_enterprise_status` (and the
+observation catalogue) that publishes, per offering: `inSeasonToday`,
+`headsRequiringPolicy` (20), `liabilityCentsPerHead` (25,000), the current
+phase/season remaining ancillary room, and the shared daily head/hour caps. This
+is one read-only projection over existing constants; no new authority is needed.

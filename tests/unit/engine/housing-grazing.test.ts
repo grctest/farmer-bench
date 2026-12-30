@@ -191,17 +191,27 @@ describe('winter switchover per housing', () => {
     expect(summer.iceBreakingHoursPerDay).toBe(0);
   });
 
-  test('confined barns stay heated: no freeze, no ice labor; range freezes', () => {
-    const confined = winterRationForHousing({
+  test('heated troughs stay unfrozen; confinement alone never implies heat', () => {
+    const heated = winterRationForHousing({
+      speciesId: 'dairy_cow',
+      housing: 'confined',
+      cropYearDay: 300,
+      tMinC: -10,
+      waterHeated: true,
+    });
+    expect(heated.frozenWaterFraction).toBe(0);
+    expect(heated.iceBreakingHoursPerDay).toBe(0);
+    // Cold still lifts the ration below 0 C.
+    expect(heated.hayKgPerHeadDay).toBeGreaterThan(8);
+    // A confined barn without a trough heater freezes exactly like open ground.
+    const confinedUnheated = winterRationForHousing({
       speciesId: 'dairy_cow',
       housing: 'confined',
       cropYearDay: 300,
       tMinC: -10,
     });
-    expect(confined.frozenWaterFraction).toBe(0);
-    expect(confined.iceBreakingHoursPerDay).toBe(0);
-    // Cold still lifts the ration below 0 C.
-    expect(confined.hayKgPerHeadDay).toBeGreaterThan(8);
+    expect(confinedUnheated.frozenWaterFraction).toBeGreaterThan(0.5);
+    expect(confinedUnheated.iceBreakingHoursPerDay).toBe(1);
     const range = winterRationForHousing({
       speciesId: 'dairy_cow',
       housing: 'range',
@@ -209,6 +219,7 @@ describe('winter switchover per housing', () => {
       tMinC: -10,
     });
     expect(range.frozenWaterFraction).toBeGreaterThan(0.5);
+    expect(range.coldUpliftPct).toBe(12);
   });
 });
 

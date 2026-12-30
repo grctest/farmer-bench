@@ -1,47 +1,67 @@
-# Stage 3 — Executed
+# Executed — dispatch, handler mutation and Night settlement
 
-**Gate:** dispatcher validation, normalization and idempotency route to the real handler; synchronous actions mutate state; work orders bind qualified resources or queue with an actionable activation path; scheduler/Night systems actually run.
+Covers the **Executed** gate and the execution half of section-3 **stage 2** / **stage 3**.
+Evidence class: `source-verified`; no runtime probe was performed.
 
-**Verdict:** Pass. Evidence class: source-verified (no runtime re-probe).
+## End-to-end call chain (`send_to_processing`)
 
-## Reputation-consequence writers (section-3 stage 5, write side)
+1. `invokeTool` -> `invokeToolCore` in `src/farmbench/runner/dispatcher.ts` normalizes the name and
+   arguments (`normalizeToolArgKeys`), checks phase/round budget, and calls
+   `validateToolArgs` (`src/farmbench/runner/tool-validation.ts#validateToolArgs`): Ajv validates
+   the closed schema, then the ignored-argument policy rejects unsupported keys.
+2. `tool.invoke(state, args, context)` runs the handler in
+   `src/farmbench/tools/registry/markets.ts` (`send_to_processing`). It resolves
+   `processorId = catalog.markets.processors[0]?.id`, builds
+   `processorStandingKey = processorReputationKey(processorId)` and reads
+   `getBuyerStanding(state, processorStandingKey)`; `buyerStandingBlock` returns
+   `BUYER_SUSPENDED` before any mutation when blacklisted.
+3. The handler validates `headCount`, herd/species, optional `pickupDay`/`pickupYearIndex`, runs
+   `livestockSaleGate`, `processorDeliveryAcceptance`, capacity (`processorCapacityForState`,
+   `processorDeliverySlots`), transport (`processorTransportSettlement`), and pricing
+   (`herdWelfare`, welfare premium, `processorStanding.priceMultiplier`,
+   `applyLateSaleDiscountCents`, certification premium).
+4. Mutations: `removeHeadAndValue` removes live head/value; `livestockSaleBookValueEntries` +
+   `postLedgerEntry` books `receivables`; a `kind:'processing'` item is appended to
+   `state.scheduled`; `extendedSystems.processorDeliveryUsage` and `processorSlotLedger` are
+   updated (`withProcessorSlotBooking`); `recordWelfareReputation` adjusts `processor` standing.
+5. Night: `src/farmbench/engine/market-system.ts` calls `settleDueProcessing(next, clock)` only
+   when `clock.phase === 'night'`; `settleProcessingItems` collects `amountCents` from
+   `receivables` into `cash` under key `PROCESSING-PAYMENT:<itemId>`, writes off any
+   `missedPickupCents` under key `PROCESSING-MISSED-PICKUP:<itemId>:<missCount>`, removes the
+   scheduled row, and updates the source herd's pickup history.
+6. Pickup miss: `src/farmbench/engine/livestock.ts` (livestock Night advance) reschedules a due
+   processing item by 3 days, reduces the receivable, emits `PROCESSOR_PICKUP_MISSED`, and applies
+   `adjustReputation(next, COUNTERPARTY.processor, -Math.min(6, misses * 3), 'processor pickup missed')`.
 
-| Writer | Key written | Live caller | Evidence class |
-|---|---|---|---|
-| `reputation.ts#recordWelfareReputation` (423–441) → `#recordProcessorStanding` (307–337) | base `processor` | `markets.ts:1915–1919` after a processor delivery | source-verified |
-| `reputation.ts#recordProcessorStanding` | base `processor` | `programs.ts:1812–1816` ecosystem permanence clawback (negative hit) | source-verified |
-| `reputation.ts#recordCommunityReputation` (444–458) | `neighbour:<id>` | `community.ts:779` (`recordNeighbourComplaint` path) | source-verified |
-| `reputation.ts#recordViolationReputation` (277–300) | `regulator` | `compliance.ts:440`, `compliance.ts:560`, `finance/compliance-night.ts:107` | source-verified |
-| `reputation.ts#landlordReputationKey` (161–177) → `adjustReputation` | lease's `landlordId` | `lease-engine.ts:1626,1945`, `land-auctions.ts:723`, `community.ts:1724`, `finance/obligations-night.ts:442`, `scoring.ts:657` | source-verified |
+## Evidence matrix
 
-`animal-care.ts#rehome_livestock` also credits `COUNTERPARTY.processor` by +2 (`animal-care.ts:1841–1847`), a second positive writer. All writes go through `reputation.ts#adjustReputation` (196–249), which is bounded and deterministic; regulator negatives are once-per-day deduped via `violationMarks` (209–224).
+| Step | Public surface | Predicate / schema | Handler | Engine mutation | Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV | Anchor | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Dispatch | `send_to_processing` | `M/A/E`; `markets`; `LIVESTOCK_ONLY_TOOLS` | `marketsToolEntries` entry | none | — | — | schema exported | — | `tools/registry/markets.ts`; `tools/registry.ts#availableToolsForState` | source-verified |
+| Validate args | same | closed fallback schema; `head`→`headCount`, `herd_id`→`herdId`, `pickup_day`→`pickupDay`, `pickup_year_index`→`pickupYearIndex` | — | none | — | — | rejection issues | — | `runner/tool-validation.ts#validateToolArgs`; `tools/registry-types.ts#TOOL_ARG_ALIASES` | source-verified |
+| Standing gate | same | reads persisted `getBuyerStanding` / `buyerStandingBlock` | `send_to_processing` | none before block | — | `reputation` unchanged | `BUYER_SUSPENDED` + `enablingTool` | none | `engine/buyer-standing.ts#buyerStandingBlock`; `engine/reputation.ts#processorReputationKey` | source-verified |
+| Sale gates | same | `livestockSaleGate`, welfare floor, weight bounds, residue | `send_to_processing` | none on reject | — | herd unchanged | specific code + reason | none | `engine/livestock-sale-gate.ts#livestockSaleGate`; `engine/livestock-processing.ts#processorDeliveryAcceptance` | source-verified |
+| Capacity | `get_processor_queue` / same | persisted slot ledger + state-derived capacity | `manageProcessorQueue`; `send_to_processing` | slot ledger increment only on accepted delivery | — | `extendedSystems.processorSlotLedger` validated by `assertNutrientAndProcessorSeams` | `NO_DELIVERY_SLOT`; `remainingToday` | none | `engine/livestock-processing.ts#processorCapacityForState`, `#withProcessorSlotBooking`, `#processorSlotLedgerKey` | source-verified |
+| Delivery + pricing | same | positive integer head; farmer owns herd; welfare + standing multipliers | `send_to_processing` | `removeHeadAndValue`, `recordWelfareReputation` | Night settlement | `livestock`, `scheduled`, `reputation` | result includes `processorStanding*`, `payoutCents`, `pickupDay` | `receivables` debit vs `livestock` credit + margin/loss | `tools/registry/markets.ts`; `engine/livestock-value.ts#removeHeadAndValue` | source-verified |
+| Night collection | — | due ordinal <= now | `settleProcessingItems` | cash + receivable; removes scheduled | `market-system.ts` night branch | scheduled row gone; memo dedupe key | `PROCESSOR_PICKUP_MISSED` on miss; notice otherwise | `cash` debit / `receivables` credit | `engine/market-system.ts#settleDueProcessing` | source-verified |
+| Pickup miss | — | seeded weather/outage miss | livestock Night | adjusts `scheduled`, `notices`, `reputation` | `engine/livestock.ts` Night | bounded miss count; reschedule | notice | write-off | `engine/livestock.ts` (processing-miss block) | source-verified |
+| Alternative outlet | `sell_product` (`channel: processor`) | `schedulePickup`; no `buyerStandingBlock`, no standing multipliers | `sellLivestockProduct` | `processorPickupFromSale` appends `kind:'processing'` | same `settleDueProcessing` | `scheduled`; reputation via unconditional `recordSaleReputation(..., 'processor')` | result data | `receivables` if pickup else cash | `tools/livestock/registry-livestock-sales.ts` | source-verified |
+| Alternative branch | `manage_livestock action: processor_delivery` | branch exists; action **not** advertised in `MANAGE_LIVESTOCK_ACTIONS` | `manageLivestockDepth` | removes head, books receivable, slot ledger | same Night | no `recordWelfareReputation`; no standing price/terms | `amountCents` | `receivables` | `tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` | source-verified |
 
-## Dispatch / execution evidence matrix
+## Trace findings
 
-| Check | Evidence | Class |
-|---|---|---|
-| Validation before handler | `runner/dispatcher.ts#invokeToolCore` applies JSON/serializability, argument size, canonical-failure 3-strike lock, phase/clock, external-labor, dry-run, undefined, prerequisite, bankruptcy, then `runner/tool-validation.ts#validateToolArgs` closed schema | source-verified |
-| Alias normalization | `tools/registry-types.ts#normalizeToolArgKeys` mirrors snake→camel (including `herd_id→herdId`, `head→headCount`); applied just before `tool.invoke` in `invokeToolCore` | source-verified |
-| Idempotency | `invokeTool` failure-key hashes tool name + args + phase + round; `callId` reused with different arguments cannot replay a stale result (`tools.md#Dispatcher sessions`, `dispatcher.ts#invokeTool`) | source-verified |
-| Real handler reached | `markets.ts:1424` `invoke(state,args,context)`; the entry is not a placeholder (`01-exposed.md`) | source-verified |
-| Synchronous mutation | Handler returns a replacement `FarmState` with head removal (`livestock-value.ts#removeHeadAndValue`), scheduled receivable item (`markets.ts:1891–1901`), ledger post (1902–1913) and persisted reputation from `standingState` (1926–1937) | source-verified |
-| Work-order/resource binding | No work order is created for a processor delivery; capacity is bound synchronously through `withProcessorSlotBooking` (`markets.ts:1944–1949`, `livestock-processing.ts#withProcessorSlotBooking` 227–243) and `processorDeliveryAcceptance` checks booked head before removal (`markets.ts:1750–1760`) | source-verified |
-| Scheduler/Night actually runs | `runTick` (`engine/tick.ts#runTick` 83–120) runs the canonical 16-system order including `markets`; `market-system.ts:549–550` calls `settleDueProcessing` on `phase==='night'`; executor path `market-system.ts#settleProcessingItems` (1136–1169) posts cash and removes the due item | source-verified |
-| Failure codes are specific | `UNKNOWN_HERD`, `VALIDATION_ERROR` (`markets.ts:1444–1478`), `BUYER_SUSPENDED` (`buyer-standing.ts#buyerStandingBlock`), processor capacity/welfare refusals (`livestock-processing.ts#processorDeliveryAcceptance` 966–1019) | source-verified |
-| State survives the tick | `assertSummaryInvariants` always and `assertStateInvariants` under `options.validate` (`tick.ts:105–118`); `assertReputation` is part of the hub (`state/invariants.ts:60,194`) | source-verified |
+- `send_to_processing` is a real synchronous mutation with a non-destructive rejection path and a
+  Night settlement caller; the **Executed** gate passes for that path.
+- The **same physical processor delivery** is reachable through two additional doors that do not
+  enforce the standing gates: `sell_product` (`channel: processor` / `schedulePickup: true`) and the
+  undocumented `manage_livestock action: processor_delivery`. PR-H1.
+- `sell_product` calls `recordSaleReputation(state, 'processor', revenueCents)` for every
+  livestock-product sale, including non-processor channels (spot honey/auction, etc.), so the
+  processor key is credited by transactions that are not processor sales. PR-H1.
 
-## Complete trace
+## Status
 
-- **Public tool/action:** `send_to_processing(process)`.
-- **Exact schema / registration / availability:** as in `01-exposed.md`.
-- **Handler:** `markets.ts#marketsToolEntries` order 66 invoke.
-- **Engine mutation:** `livestock-value.ts#removeHeadAndValue` → `market-system.ts#livestockSaleBookValueEntries` → `postLedgerEntry` → `scheduled` receivable → `reputation.ts#recordWelfareReputation`.
-- **Scheduler/Night caller:** `market-system.ts#settleDueProcessing` at night.
-- **Persisted state / invariants:** `reputation`, `scheduled`, `extendedSystems.processorSlotLedger`, `ledger`, `finance.cashCents`; hub asserts each tick.
-- **Observation / alert:** `get_processor_queue`, `buyerTerms`; Night notices from `market-system.ts`.
-- **Ledger/NAV:** receivable posted once at send, cash collected at due day.
-- **Evidence class:** source-verified; runtime not re-probed.
+- **Executed: pass on `send_to_processing`; partial for the entity as a whole** because the two
+  other processor outlets bypass the standing engine (PR-H1). No Critical issue was found in this
+  gate.
 
-## Assessment
-
-Pass. The dispatcher chain, handler, synchronous mutations, slot binding and Night settlement are all live in current source. No execution finding is open for this stage.

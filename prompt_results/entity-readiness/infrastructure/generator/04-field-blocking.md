@@ -1,38 +1,79 @@
-# Stage 4: Field blocking and work gating
+# 4. Field blocking and work gating
 
-**Stage verdict: Fully functional (with a documented scope boundary)** — evidence class **source-verified** (no runtime probe).
+## Scope
+
+Verify `infrastructureBlocksField`, `failedInfrastructureKinds` / `failedInfrastructureCount`, and
+their live consumers (`housing.ts`, `field-work-irrigation-gates.ts`, `scheduler/index.ts`) block
+work for a failed generator scoped to a field or farm-wide, with a specific, repairable rejection.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `infrastructureBlocksField`, `failedInfrastructureKinds`, `infrastructureFieldGate` are exported engine helpers |
-| Reachable | PASS | called by `scheduler/index.ts`, `housing.ts`, `field-work-irrigation-gates.ts` |
-| Executed | PASS | drainage failure pauses work orders with a specific code; generator failure is consumed by the power gate |
-| Effective | PASS (service scope) | failed generator drives `generatorInfrastructureFactor → 0`, disabling `powerAvailable` for powered automation/security |
-| Observable and recoverable | PASS | `FIELD_BLOCKED_BY_<kind>` / `POWER_UNAVAILABLE` codes name ids/kinds and enabling tools; repair clears them |
-| Settled and durable | PASS | pause reason persisted on the work order; power state persisted in `extendedSystems.power` |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+| Check | Source symbol | Result | Evidence |
+|---|---|---|---|
+| `infrastructureBlocksField` gates generator | `src/farmbench/engine/infrastructure-assets.ts#infrastructureBlocksField` filters `DRAINAGE_ASSET_KINDS` only (`ditch`, `culvert`, `lane`, `field_entrance`) | **not implemented (by design)** | source-verified |
+| `infrastructureFieldGate` names failed access assets | `src/farmbench/engine/infrastructure-service.ts#infrastructureFieldGate` same drainage-kind filter | by design | source-verified |
+| Scheduler pauses/resumes work on a failed generator | `src/farmbench/engine/scheduler/index.ts` calls `infrastructureBlocksField` only | **does not block** | source-verified |
+| `failedInfrastructureKinds` includes generator | `src/farmbench/engine/infrastructure-assets.ts#failedInfrastructureKinds`: all failed assets where `fieldId === fieldId` or `fieldId === undefined` | pass | source-verified |
+| Pasture assignment rejects a failed generator | `src/farmbench/engine/housing.ts#validatePastureAssignment` uses unfiltered `failedInfrastructureKinds` → `PASTURE_ASSET_FAILED` + `repair_infrastructure_asset` | pass (over-broad) | source-verified |
+| Irrigation order gate rejects a failed generator | `src/farmbench/tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates` filters `well`/`pump` only | by design | source-verified |
+| Generator failure gates its own service | `powerAvailable` / `generatorUsable` / `derivePowerAvailabilityFactor` return false/0 when `generatorInfrastructureFactor <= 0` | pass | source-verified |
+| Rejection clears on repair | `repairInfrastructureAsset` sets `failed:false, conditionPct:100`; `failedInfrastructureKinds` then excludes the asset | pass | source-verified |
 
-## Complete trace (source-verified)
+## End-to-end trace
 
-- **Public tool / action.** `get_infrastructure_status` (order 59.94, `phase: '*'`) returns `blockingCode`/`failedAssetIds`/`failedKinds`/`scope`/`enablingTool` when a field gate is blocked (infrastructure.ts:453–466); `get_power_status` (order 80, `phase: '*'`) returns `available: powerAvailable(state)`.
-- **Registration / availability predicate.** Engine helpers have no tool registration; they are reached from the scheduler's night/phase pass and from tool handlers.
-- **Handler / engine mutation.** `src/farmbench/engine/infrastructure-assets.ts#infrastructureBlocksField` (1247–1257) blocks only `DRAINAGE_ASSET_KINDS = ['ditch','culvert','lane','field_entrance']` (`infrastructure-service.ts:164–169`) with matching/unscoped `fieldId`. `#failedInfrastructureKinds` (1234–1245) returns failed kinds scoped to a field. `src/farmbench/engine/infrastructure-service.ts#infrastructureFieldGate` (302–327) builds the specific `FIELD_BLOCKED_BY_<kind>` code, ids, scope and `repair_infrastructure_asset` hint.
-- **Scheduler/Night caller.** `src/farmbench/engine/scheduler/index.ts:964–999` pauses a work order when `infrastructureBlocksField` is true, with reason listing failed kinds/ids and `enablingTool: repair_infrastructure_asset` plus `resume_work_order`; other call sites at 1250, 1812, 1890. `src/farmbench/tools/registry/field-work-irrigation-gates.ts:40–59` checks `failedInfrastructureKinds` for `well`/`pump` only and returns `IRRIGATION_ASSET_FAILED`. `src/farmbench/tools/registry/housing.ts:589` checks failed fence/gate kinds for pasture.
-- **Generator-specific gate (the operative one).** `src/farmbench/engine/power-system.ts#generatorInfrastructureFactor` (125–136) returns 0 when any `generator` asset is failed or `conditionPct <= 20`; `#generatorUsable` (137–157) and `#powerAvailable` (233–242) consume it. `automation.ts:574/635/768/820` and `farm-security.ts:218/467/502` consume `powerAvailable`, so a failed generator stops powered automation and disables powered security controls. `automation-assets.ts#pausedAutomationAssetsForState` (300–314) publishes exactly which assets are paused.
-- **Persisted state and invariants.** Work-order pause reason/status persisted; `field.infrastructureServiceFactor` is rewritten by `applyInfrastructureServiceDerates` (GN-02: no live reader); power state persisted and parity-checked by `assertPowerAvailabilityParity` (invariants-extra.ts:446–463) on opt-in runs.
-- **Observation/alert.** `INFRASTRUCTURE_FAILED_GENERATOR` notice with ids/repair tool; `POWER_UNAVAILABLE` notice at automation.ts:775–782; asset-watch row `blocked` with `repair_infrastructure_asset` (`observe-views.ts:2598–2610`).
-- **Ledger/NAV settlement.** Repair posts the recorded cash cost; blocked work simply does not accrue production. Power-unavailable automation emits no output.
+- **Public tool/action:** there is no generator-specific field-block tool. The generator's exposed
+  path is `repair_infrastructure_asset`, `get_infrastructure_status`, `get_power_status`,
+  `report_grid_outage`, `refuel_generator`.
+- **Availability predicate:** the affected field gate runs through
+  `scheduler` order pause/resume (`infrastructureBlocksField`) and through the public pasture
+  assignment path (`create_housing` / pasture move / lease pasture → `validatePastureAssignment`).
+- **Handler / engine mutation:** `failedInfrastructureKinds(state, fieldId)` returns all failed
+  kinds matching the field or unscoped. `validatePastureAssignment` rejects with
+  `PASTURE_ASSET_FAILED` and `enablingTool:'repair_infrastructure_asset'`.
+- **Scheduler/Night caller:** `createSchedulerSystem` uses `infrastructureBlocksField` in
+  `runScheduler` (paused order gate, dispatch loop, auto-resume paths). Since generator is not in
+  `DRAINAGE_ASSET_KINDS`, a failed generator leaves field work dispatchable.
+- **Persisted state and invariants:** `failed` on the asset remains the only input; no separate
+  field-block flag. `assertInfrastructureState` validates the asset inventory.
+- **Observation / alert:** `get_infrastructure_status` returns `blockingCode`,
+  `failedAssetIds`, `failedKinds`, `scope`, `enablingTool` only when the field is blocked by a
+  drainage asset. `projectAssetWatch` marks generator `serviceState:'blocked'` with
+  `enablingTool:'repair_infrastructure_asset'` but no field id.
+- **Ledger / NAV settlement:** blocking posts no cash and no NAV change; the failed generator's
+  own NAV write-down is priced in `infrastructureAssetNavValueCents`.
+- **Repeatability:** after `repair_infrastructure_asset` (or a construct work order that lifts
+  condition above 20 and clears `failed`) the pasture gate returns `OK`.
 
-## Entity-specific checks / scope boundary
+## Assessment against the prompt expectation
 
-- The prompt's stage-4 phrasing ("block work when a failed generator has a matching `fieldId` or no field scope") does **not** match the documented design. `lat.md/land-water.md#Drainage` states "barns, storage, pumps and generators gate their own services", and `infrastructure-service.ts#infrastructureFieldGate` explicitly documents that "unrelated failures such as a barn, pump or **generator** cannot block field work". A failed generator therefore does not pause field work; it disables powered services via `powerAvailable`. This is recorded as a **design-scope clarification, not a defect**.
-- Rejection is specific (named ids/kinds/tool) and clears on repair: `repairInfrastructureAsset` sets `failed:false`; `applyInfrastructureServiceDerates` restores the factor; `powerAvailable` returns true again.
-- The persisted `field.infrastructureServiceFactor` that includes the generator derate has no live settlement reader — recorded as **GN-02** (stage 6 / findings-and-fixes).
+The prompt asked whether a failed generator blocks field work via `infrastructureBlocksField`.
+Current source deliberately does **not** do that: `lat.md/land-water.md` states that
+`infrastructureBlocksField` blocks field work only for failed access/drainage assets, while
+"barns, storage, pumps and generators gate their own services." The actual generator service gate
+is the power seam, and it is live.
 
-## Findings
+The only field-level rejection that does fire for a failed generator is
+`validatePastureAssignment`, which is **over-broad**: its comment says "failed infrastructure ...
+blocks assignment", and `failedInfrastructureKinds` is not filtered to fences/gates. A farm-wide
+(fieldId undefined) failed generator blocks pasture assignment on every field with
+`PASTURE_ASSET_FAILED`, even though pasture access has no relation to backup power. This is
+specific and clears on repair, but it is a category error. Recorded as F-GEN-12.
 
-- GN-02 (Medium) — cross-cutting dead derate write; see [findings-and-fixes.md](findings-and-fixes.md).
+## Gate assessment
 
-Back to the [pack index](README.md).
+| Gate | Result |
+|---|---|
+| Exposed | pass for the power gate; no generator field-block tool |
+| Reachable | pass — power gate is reached through the standard outage/automation path |
+| Executed | pass for the power gate; pasture gate over-fires |
+| Effective | pass for power; **partial** for field blocking (prompt expectation not implemented) |
+| Observable/recoverable | pass — `repair_infrastructure_asset` named by both status and watch |
+| Settled/durable | pass |
+| Repeatable/economical | pass (no generator-specific cash settlement here) |
+
+## Status
+
+**Partially functional.** The generator correctly gates its own service (power), not field work;
+the prompt's field-block expectation is not met by design, and the unfiltered pasture gate over-blocks.
+
+**Evidence class:** `source-verified`. **Runtime probe:** none.

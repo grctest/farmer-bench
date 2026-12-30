@@ -1,0 +1,7 @@
+sync.value=0.5635697212524245 sharded.value=0.5635697212524247
+stateHash before=779448e90f04d10decbd77c376e4690f19b99fd2740c07cf261ab5923f7b1517
+stateHash after =779448e90f04d10decbd77c376e4690f19b99fd2740c07cf261ab5923f7b1517
+stateHash unchanged=true
+observation unchanged=false
+input raster unchanged=true
+input herd unchanged=true

@@ -1,48 +1,59 @@
-# Stage 5 - Booking, lead time and capacity
+# 05 — Booking, lead time and capacity
 
-**Stage question (section 3.5):** verify `requestConsultation` creates one trackable consultation, `advanceConsultationNight` counts down to ready on the next night, and duplicate requests or idempotency keys cannot double-book or double-bill. Check integer day arithmetic and unique IDs.
+## Scope
 
-**Fixed context:** seed `contractors-union-representative`; ruleset `realism_v1`; opening `buildStartingState(loadCatalogBundle())`; horizon 365 days. Source-only; runtime **not re-probed**.
+Verify `requestConsultation` creates one trackable consultation,
+`advanceConsultationNight` counts down to ready, duplicate requests or
+idempotency keys cannot double-book or double-bill, and the day arithmetic is
+integer and IDs are unique.
 
 ## Evidence matrix
 
-| Gate | Check | Evidence | Class |
+| Check | Result | Evidence class | Source |
 |---|---|---|---|
-| Executed | One record per request | `requestConsultation` builds exactly one `ConsultationRecord` and returns `[...retained, record]` (`consultation.ts` :507-547) | source-verified |
-| Executed | Trackable id | `id = CONSULT-<year>-<day>-<suffix>`, returned as `data.id` and echoed by both tools (`consultation.ts` :503-508, :581-585; `registry/consultation.ts` :195-203, :393-403) | source-verified |
-| Executed | Countdown to ready | `advanceConsultationNight` skips records with a suggestion or `now < arrival`; otherwise resolves them in the same Night (`consultation.ts` :605-712) | source-verified |
-| Reachable | Duplicate request key | `requestKey` is checked against retained records first and returns `DUPLICATE_CONSULT` with `{requestKey, specialistId}` (`consultation.ts` :417-427) | source-verified |
-| Reachable | Duplicate identical brief | Same specialist+topic+brief within `DUPLICATE_BRIEF_WINDOW_DAYS` (90) returns `DUPLICATE_CONSULT` with the existing `{id}` (:429-448) | source-verified |
-| Reachable | Caps | Shared 24/year and 6/specialist/year return `RECORD_CAP_EXCEEDED` before any posting (:451-462) | source-verified |
-| Reachable | Retention cap | `pruneResolvedForRetention` makes room by retiring resolved records; if all retained are unresolved the call is rejected before posting (:327-364, :499-502) | source-verified |
-| Settled | No double bill | The dedupe checks run before `postLedgerEntry`; the ledger post happens once in the accepted branch (:523-539). The dispatcher also caches by call id + content hash within a phase (`dispatcher.ts` per `lat.md/tools.md#Dispatcher sessions`) | source-verified |
-| Settled | Integer arithmetic | `addInfoDays` works on integer `yearIndex*365 + day - 1 + days` and rejects non-integers/negatives (`info-state.ts` :320-329); `feeCents` is `Math.round` of an integer fee (:471-474) | source-verified |
-| Exposed | Unique IDs | Suffix starts at `retained.length` and skips used ids (:503-506); `assertConsultationState` asserts unique ids (`invariants-extra.ts` :1571-1574) | source-verified; the suffix is not a persisted monotonic sequence (UR-11) |
+| One record per accepted request | yes; `withConsultations(state, [...retained, record])` | source-verified | `src/farmbench/engine/consultation.ts:541-556` |
+| Trackable ID | `CONSULT-${yearIndex}-${day}-${suffix}`, collision loop over retained ids | source-verified | `src/farmbench/engine/consultation.ts:522-533` |
+| Unique IDs invariant | `assertConsultationState` checks `new Set(ids).size === requests.length` | source-verified | `src/farmbench/engine/state/invariants-extra.ts:1792-1796` |
+| Countdown to ready | `advanceConsultationNight` resolves only when `now >= arrival`; once resolved, later calls skip (`request.suggestion !== undefined`) | source-verified | `src/farmbench/engine/consultation.ts:639-648` |
+| Idempotency key dedupe | any retained record with the same `requestKey` → `DUPLICATE_CONSULT` before debit | source-verified | `src/farmbench/engine/consultation.ts:443-454` |
+| Same-brief dedupe | same specialist+topic+brief requested within 90 days → `DUPLICATE_CONSULT` | source-verified | `src/farmbench/engine/consultation.ts:455-475` |
+| Annual per-specialist cap | 6 requests per `requestedYearIndex` per specialist; the 7th → `RECORD_CAP_EXCEEDED` | source-verified | `src/farmbench/engine/consultation.ts:476-491`, `:109` |
+| Global annual cap | 24 requests per crop year → `RECORD_CAP_EXCEEDED` | source-verified | `src/farmbench/engine/consultation.ts:476-480`, `:103` |
+| Lifetime retention | total retained ≤ 24; `pruneResolvedForRetention` retires only resolved, low-priority records | source-verified | `src/farmbench/engine/consultation.ts:329-373`, `:541-547` |
+| Integer arithmetic | `addInfoDays` rejects non-integers and negatives and uses `yearIndex*365 + day - 1 + days` | source-verified | `src/farmbench/engine/info-state.ts:325-334` |
+| Reply not re-resolved | `request.suggestion !== undefined` short-circuits | source-verified | `src/farmbench/engine/consultation.ts:640-643` |
+| No double-bill on retry with key | second call returns before `postLedgerEntry`; state reference is the input state | source-verified | `src/farmbench/engine/consultation.ts:443-454` |
+| Duplicate different brief allowed | a *different* brief is a distinct job and may be booked (charges again) | source-verified | `src/farmbench/engine/consultation.ts:455-475` |
 
 ## Complete trace
 
-- **Public tool:** `consult_union_rep` (`registry/consultation.ts` :358-412), `manage_consultation action=request` (:59-209), `request_consultation` alias (:427-444).
-- **Registration/availability:** `TOOL_REGISTRY` (`registry.ts` :844), phase `M/A/E`, no state predicate.
-- **Dispatcher:** `invokeToolCore` (`dispatcher.ts` :1084), validation (:1361-1381), idempotency in `invokeToolInternal` (:973-1047).
-- **Handler:** `requestConsultation` (`consultation.ts` :367-586).
-- **Engine mutation:** append record + fee posting (:507-547).
-- **Night caller:** `advanceConsultationNight` (`finance-system.ts` :184).
-- **Persisted state/invariants:** `extendedSystems.consultations.requests`; caps and unique ids checked by `assertConsultationState` (`invariants-extra.ts` :1565-1648).
-- **Observation/alert:** caps `used/max`, `perSpecialist/maxPerSpecialist`, `lifetimeUsed` (`consultation.ts` :1432-1462).
-- **Ledger/NAV:** fee posting; cash from the ledger.
-- **Symbols:** `requestConsultation`, `advanceConsultationNight`, `pruneResolvedForRetention`, `MAX_CONSULTATIONS`, `MAX_CONSULTS_PER_SPECIALIST`, `DUPLICATE_BRIEF_WINDOW_DAYS`, `addInfoDays`.
+- **Exposed:** `consult_union_rep` schema admits `brief` or `question`, plus
+  optional `requestKey`/`key`/`letterId`. `manage_consultation request` admits
+  `specialistId`, `topic`, `brief`, `requestKey`.
+- **Reachable:** M/A/E; cash ≥ 5,000; < 6 union requests this year; < 24 total
+  this year.
+- **Executed:** validation order: specialist → topic → topic scope → brief
+  length → requestKey duplicate → 90-day duplicate → annual caps → fee →
+  cash → horizon → retention → record → ledger.
+- **Effective:** record persisted with `arrivalYearIndex/Day`, expiry and
+  `briefQuality`; the Night pass resolves it once.
+- **Observable:** pending alert shows `used/max`, `perSpecialist/maxPerSpecialist`,
+  `lifetimeUsed`, `arrivalDay`.
+- **Settled:** a single balanced posting of 5,000c per accepted request.
 
-## Reality vs intent
+## Residual risks (all low)
 
-Booking is single-record, trackable and idempotent within its retention window: the same `requestKey` or the same brief cannot charge twice, and the annual/specialist caps reject before posting. Day arithmetic is integer and wraps correctly. Two limits are worth recording:
+- `requestKey` dedupe is global (not year-scoped) but correct while the record
+  is retained.
+- `pruneResolvedForRetention` can evict a stale union record under 24-record
+  pressure, silently clearing the payroll block (see 13).
+- A re-worded brief can re-roll the draw within the same day; this is an
+  intended distinct-request path but means the agent can re-roll by rewording.
 
-- `requestKey` dedupe is state-based, not a durable ledger marker. Once the record is cancelled or pruned, the same key can book and charge again. A cancel refunds first, so that is not a mint; a prune after 90+ days is a genuinely new request.
-- The id suffix is derived from the retained array length, not a persisted monotonic sequence, so ids are unique among *retained* records but not globally monotonic (UR-11). No current invariant is violated by that, as argued in UR-11.
+## Verdict
+
+**Fully functional** (source-verified; not runtime-probed).
 
 ## Findings
 
-- **UR-11 (Low)** - id generation is not globally monotonic; retention can retire records that still gate a decision.
-
-## Stage verdict
-
-**Pass.** One trackable record, one charge, correct integer day arithmetic and enforceable caps; id/retention edges are Low.
+- None new at this stage. (URN-09 relates to discovery only.)

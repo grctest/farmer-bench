@@ -1,32 +1,43 @@
-# Stage 11 — Combine setup, header scope and harvest losses
+# Combine setup, header scope and harvest losses.
 
-**Question:** Does a harvest order require a header whose crop scope covers the standing crop and a combine configured within concave/fan/ground-speed windows, are `headerCoversCrop` and the setting windows consumed at execution, does a mismatch/out-of-window setting create real loss persisted on the lot, and does operator skill or fatigue modulate the loss rather than the settings being cosmetic?
+## Scope
+
+Verify a harvest order requires a header whose crop scope covers the standing crop and a combine configured within concave, fan and ground-speed windows. Check that `headerCoversCrop` and the combine setting windows are consumed at execution, that a mismatched header or out-of-window setting raises real harvest loss persisted on the lot, and that the operator's skill or fatigue modulates those losses rather than the settings being cosmetic.
 
 ## Evidence matrix
 
-| Check | Evidence (file / symbol) | Class |
-|---|---|---|
-| Header crop scope required | `machinery.ts#headerCoversCrop` (984); consumed by `machine-capability.ts:95/545/946`, `registry/machinery-configure.ts:330`, `registry-work-order-activation.ts:1422`, `hire-contractor.ts:894/909` | source-verified |
-| Mismatch is a real loss + refusal | `harvest.ts#headerMismatchOutcome` (453) 18% field loss + 5% dockage, `HEADER_MISMATCH_LOSS_PCT`; `crop-operations.md` notes booking-time refusal | source-verified |
-| Combine setting windows | `machinery.ts#COMBINE_SETTING_WINDOWS` (1703): concave 4–20 mm, fan 600–1200 rpm, ground speed ≤8 kph; `#combineRotorLossPct` (1724), `#crackedGrainDockPct` (1753) | source-verified |
-| Settings consumed at execution | `crop-completion-harvest.ts:1047–1071` calls `combineLossFromSettings` and folds `rotorLossPct`/`dockageCentsPerBu` into the lot; `machinery-system.ts#applyCombineLoss` (1498, 1559) Night pass | source-verified |
-| Once-only loss stamp | `harvest.ts#hasCombineLossApplied` (42) used at `machinery-system.ts:1570` | source-verified |
-| Setting bounds at binding | `registry-work-order-activation.ts:944–960` `COMBINE_SETTINGS_OUT_OF_BOUNDS`; `registry-work-order-harvest.ts#parseHarvestSettingFields` | source-verified |
-| Operator skill/fatigue modulation | `workforce.ts#workerSkillFactor` (1190) folded into `settledValueFactor` at `crop-completion-harvest.ts:1379` — modulates value, not loss percentage | source-verified |
-| Contractor header gate | `hire-contractor.ts:885–922` refuses explicit non-scoped header; falls back to a scoped header | source-verified |
+| Gate | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Exposed | `harvest.ts#combineLossFromSettings`, `headerMismatchOutcome`, `HEADER_MISMATCH_LOSS_PCT` (18), `machinery.ts#headerCoversCrop` | source-verified | Pass |
+| Reachable | `registry-work-order-activation.ts` checks `headerCoversCrop` before binding; `parseHarvestSettingFields` accepts validated settings | source-verified | Pass |
+| Executed | `machinery-system.ts` Night pass calls `combineRotorLossPct` / `crackedGrainDockPct`; `crop-completion-harvest.ts` calls `combineLossFromSettings` | source-verified | Pass |
+| Effective | out-of-window settings reduce lot quantity/value and set `combineLossApplied`; mismatched header adds loss/dockage | source-verified | Pass |
+| Observable | `COMBINE_SETTINGS_LOSS` / `COMBINE_UNCALIBRATED` notices, `COMBINE_ROTOR_LOSS_BASE_PCT` | source-verified | Pass |
+| Settled | loss persists on the lot once (`hasCombineLossApplied` single-writer) | source-verified | Pass |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + schema:** `harvest_field` / `create_harvest_work_order` with `headerId`, `cylinderConcaveMm`, `fanRpm`, `groundSpeedKph`, `rotorSpeedRpm`, `sieveOpeningMm`; `configure_machine`, `hire_contractor`.
-- **Registration / availability:** harvest tools in `field-work` group orders 18–19; work-order variants in `registry-work-order-harvest.ts`.
-- **Handler:** `createHarvestWorkOrder`, `activateOperationWorkOrder`, `applyCropWorkOrderCompletion`.
-- **Engine mutation:** crop lot quantity/grade/value with rotor loss, cracked-grain dockage, header-mismatch loss, `hasCombineLossApplied` stamp.
-- **Scheduler/Night caller:** `createSchedulerSystem` completion; `createMachinerySystem#applyCombineLoss`.
-- **Persisted state/invariants:** lot fields carry loss/dockage; `assertStateInvariants` validates lots; harvest summaries keyed `fieldId:cropId:yearIndex`.
-- **Observation/alert:** `harvestExplainView` field `explain.qualitySplit` reports field-side harvest loss; machine planner cards; `get_crop_guide`.
-- **Ledger/NAV:** lot book value reduced by loss; sale outlets price the persisted lot via `settledLotPriceCents`.
-- **Exact source symbols:** `headerCoversCrop`, `headerMismatchOutcome`, `COMBINE_SETTING_WINDOWS`, `combineLossFromSettings`, `crackedGrainDockPct`, `hasCombineLossApplied`, `workerSkillFactor`, `parseHarvestSettingFields`.
+- Header crop scope: a harvest order requires a header whose `crop_scope` covers
+  the standing crop; mismatch is refused at activation unless explicitly
+  acknowledged (then `headerMismatchOutcome` charges 18% field loss + 5%
+  dockage).
+- Combine settings: `combineRotorLossPct` penalises concave outside 3–20 mm,
+  fan outside window, ground speed / rotor loss; `crackedGrainDockPct` charges
+  dockage for tight concave or fast rotor.
+- Settings are consumed twice: the Night `machinery-system.ts` pass applies loss
+  to the harvested lot, and `crop-completion-harvest.ts` prices `combineLossFromSettings`
+  into yield; `hasCombineLossApplied` guarantees single application.
+- **Gap (F-01):** operator skill/fatigue do not modulate combine loss; only
+  `workerSkillFactor` at harvest settlement and combine settings/calibration do.
 
-## Assessment
+## Outcome
 
-**Pass.** Header scope and combine windows are enforced at booking/activation and consumed at settlement with a once-only persisted loss; operator skill/fatigue adjust settled value. This is one of the resolved post-remediation items and remains live in current source. Not runtime-probed.
+**Functional (source-verified).** Header scope, setting windows and persisted
+harvest loss are live and consequential; skill modulation of loss is absent
+(F-01).
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: functional

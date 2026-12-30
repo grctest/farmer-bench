@@ -1,56 +1,41 @@
-# Stage 6 - Resume decision
+# 06 — Resume decision
 
-## What this stage is for
+Stage goal: confirm a scheduler tool calls `autoResumeDecision` and passes a monotonic day (not a bare crop-year day), and that the decision honours the cross-year TTL.
 
-Confirm that a scheduler tool really calls `autoResumeDecision` and that it passes a monotonic run-day coordinate (day plus year index), not a bare crop-year day, so the pause cap, window check and gates agree on both sides of day 365.
+## Live-caller chain (source-verified)
 
-## Traced path
+`src/farmbench/engine/scheduler/carry-over.ts:658` (`autoResumeDecision`) is called from:
 
-Tool callers (all through `resumeContextFor`):
-- `activate_work_order` -> `autoResumeDecision` at `src/farmbench/tools/registry/scheduler.ts` line 407
-- `get_work_order_resume` -> line 1225
-- `resume_work_order` -> line 1388
-- `get_night_resume_plan` -> `autoResumePlan` at line 1490
+| Caller | File / line | Day passed |
+|---|---|---|
+| Night carry-over re-validation | `src/farmbench/engine/scheduler/index.ts:1854`, `:1956` | `currentDay: completedClock.day`, `currentYearIndex: completedClock.yearIndex` |
+| `get_night_resume_plan` via `autoResumePlan` | `src/farmbench/tools/registry/scheduler.ts:1486` → `1495` | `resumeContextFor` (`:1550`) |
+| `activate_work_order` (resume branch) | `registry/scheduler.ts:393` → `:412` | `resumeContextFor` |
+| `get_work_order_resume` | `registry/scheduler.ts:1181` → `:1230` | `resumeContextFor` |
+| `resume_work_order` | `registry/scheduler.ts:1317` → `:1393` | `resumeContextFor` |
 
-`resumeContextFor` (`scheduler.ts` lines 1545-1568) passes:
-- `currentDay: state.clock.day`
-- `currentYearIndex: state.clock.yearIndex`
-- `windowOpen: resumeWindowOpen(order, state.clock.day, state.clock.yearIndex)`
-- engine-derived `observed` conditions and the real `workWindowGate`
+`resumeContextFor` (`registry/scheduler.ts:1550`) supplies `currentDay: state.clock.day` **and** `currentYearIndex: state.clock.yearIndex`, and `windowOpen: resumeWindowOpen(order, day, yearIndex)`. `autoResumeDecision` then calls `pausedDays(order, currentDay, currentYearIndex)`, which converts both coordinates through `absoluteRunDay` (`carry-over.ts:403`). **The suspected crop-year-only bug is not present in any live caller.**
 
-Night callers:
-- weather/zone resume -> `autoResumeDecision` at `src/farmbench/engine/scheduler/index.ts` lines 1831-1844 (passes `currentDay`, `currentTick`, `currentYearIndex`)
-- repaired-machine resume -> lines 1933-1947
-- `autoResumePlan` -> lines 2466-2489 (passes `currentDay` and `currentYearIndex`)
+The Night path (`scheduler/index.ts:1854`, `:1956`) likewise passes `completedClock.yearIndex` and `overdueCancelDue`/`resumeWindowOpen` with `completedClock.yearIndex` (`:2419`, `:2491`).
 
-`autoResumeDecision` (`src/farmbench/engine/scheduler/carry-over.ts` lines 638-743) computes `daysPaused = pausedDays(order, context.currentDay, context.currentYearIndex)`, then applies the cancel cap, the work-window hold, the window-closed cancel, the plow-obligation hold, the operator-pause hold, resume gates and operator availability, in that order.
+`isPastAutoCancelThreshold` (`carry-over.ts:119`) is the single threshold comparator; it is used by the Night stale-cancel path (`scheduler/index.ts:2374`) and by `autoResumeDecision` (`carry-over.ts:675`), so the read and mutate paths cannot disagree.
+
+## Read/write probe (seed 1, `probe-resume-read.seed1.ts`)
+
+A paused order created at year 0 day 360, then the clock placed at year 1 day 16 (21 absolute paused days):
+
+- `get_work_order_resume { work_order_id: 'WO-001' }` → `action: 'cancel'`, `decisionCode: 'WEATHER_WINDOW_CLOSED'`, `reason: 'paused 21 days, past the 21-day cap'`, `autoCancelPausedDays: 21`.
+- `resume_work_order { work_order_id: 'WO-001', ... }` → `WEATHER_WINDOW_CLOSED` with `action: 'cancel'`; order transitions to `cancelled` and `machineId` is released.
+- `get_night_resume_plan` outside the Night phase → `PHASE_NOT_ALLOWED` (expected; `declaredPhase: 'N'`, `enablingTool: 'advance_one_day'`).
+
+In `probe-year-boundary.seed1.ts`, at year 1 day 2 `get_work_order_resume` returned a `hold` `SMOKE_RESTRICTED` (a smoke work-window closure took precedence over the resume), confirming the Night/hold ordering documented in `lat.md/scheduler.md#Carry-over and resume`. The TTL cancel check sits above the work-window check, so an expired pause cancels even while smoke holds are active.
 
 ## What works
 
-- Every live caller found passes both a crop-year day and its year index; none passes an absolute day into `currentDay`. The doc's claim that `autoResumeDecision` is not orphaned holds.
-- With a stamped pause, `daysPaused` is absolute-day based, so the 21-day cap is honoured across the boundary rather than restarting.
-- `resumeWindowOpen` and `overdueDays` use the same coordinate when `dueYearIndex` is present.
-- The decision order matches the documented one: past-cap or closed window cancels, operator pause holds, smoke/lightning/trafficability hold with an enabling tool, unmet gates or missing operator hold, otherwise resume.
+- The monotonic-day contract holds in every live caller; a paused order resumes/cancels based on absolute days across the crop-year boundary.
+- Read and mutate paths use the same comparator and produce the same `paused 21 days` cancel.
 
-## What is broken or missing for an agent
+## What is broken or missing
 
-- **F-02 (Medium)**: a restored order without `pausedYearIndex` gets `daysPaused = max(0, currentDay - pausedDay)`, so the cap check passes at the boundary and the order can resume or linger well past 21 days. The resume tools inherit this because they share `pausedDays`.
-- **F-05 (Medium)**: `windowOpen` is computed from `absoluteDueDay(order)`, which assumes year 0 when `dueYearIndex` is absent. A restored dated order can be cancelled as "window closed" during the day even though the Night pass would re-anchor it to the current year and keep it open.
-- **F-12 (Low)**: every cancel decision returns `sunkCostCents: 0` (`carry-over.ts` lines 662 and 697), so the ledger branch in `applyResumeCancel` (lines 762-774) never posts and the tool's advertised `sunkCostCents` is always zero.
-- **F-14 (Low)**: `predictedClearTick` (`carry-over.ts` lines 506-521) returns the forecast entry's `tick`, but `resumeForecastForOrder` builds those entries with `tick` equal to the 0-6 day offset (`scheduler.ts` lines 164-184). `get_action_capacity` surfaces it as `predictedClearTick` (line 256), which an agent will read as a simulation tick.
-- `ResumeDecisionContext.cancelKind` (line 625) is never supplied by any caller; it always falls back to `cancelParityKindForOrder`.
-- `canResumePausedOrder` (`src/farmbench/engine/commercial-helpers.ts` lines 84-116) is published through `src/farmbench/public/engine.ts` line 350 but has no production caller (tests only); **F-16 (Low)**.
+- None in the `autoResumeDecision` seam. See `02` for the separate pause-kind issue (an operator pause can never be auto-resumed, by design).
 
-## Fixes
-
-- Reject or backfill unpaired pause stamps before the decision runs (F-02).
-- Require `dueYearIndex` when `dueDay` is set, or compute it from the creation clock (F-05).
-- Compute a real sunk cost (seed, fuel, wear already posted) or remove the field from the decision and tool output (F-12).
-- Label the forecast value as a day offset, or return `currentTick + offset * PHASES_PER_DAY` (F-14).
-- Wire `cancelKind` from the tool path or delete the option; give `canResumePausedOrder` a caller or stop publishing it.
-
-## Cross-references
-
-- `lat.md/scheduler.md#Carry-over and resume`
-- `lat.md/tool-domains.md#Work-order tools`
-- Findings: F-02, F-05, F-12, F-14, F-16

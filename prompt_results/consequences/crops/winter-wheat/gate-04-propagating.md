@@ -1,32 +1,70 @@
 # Gate 4 — Propagating
 
-**Verdict: Partial.** Failure reaches the field itself, the next rotation row and shared bins through real callers; it does not reach the next crop's pathogen pressure for an unharvested winter wheat stand, and there is no unharvested carry-over marker.
+**Verdict: Partially functional** (source-verified).
 
-## Trace tuple
+Winter-wheat outcomes propagate through the real shared callers — rotation
+successor, shared combine/crew, bins, straw buyer and neighbour drift — but the
+carry-over marker that should propagate an *unharvested* wheat stand into the
+next crop is missing (F6), and the DON signal that should propagate to storage
+and outlets is lost on the whole-field path (F3).
 
-| Item | Evidence |
+## Required trace tuple
+
+| Element | Source-verified trace |
 |---|---|
-| Public tool/action and schema | `plant_field`, `harvest_field`, `store_grain`/`manage_storage`, `sell_spot`/`sell_direct`, `scout_field`. |
-| Registration and availability predicate | All phase-legal per gate 1; `scout_field` is `*`. |
-| Handler | Planting/harvest/storage/sale handlers; `refinedRotationQualityFactor` reads history at planting and at each agronomy tick. |
-| Engine mutation | Harvest appends `fieldHistory`/`zoneHistories` rows with yield (`crop-completion-harvest.ts:430-470`; `crop-zones.ts:1435-1485`); unharvested stands append nothing; storage writes lot condition; co-storage stamps mate indexes (`drying.ts:1607-1640`). |
-| Scheduler/Night caller | `advanceStoredCropQuality` in the agronomy Night pass (`agronomy.ts:2196`); `applyCoStoredRiskIndexesNight` in the market Night pass (`market-system.ts:755`). |
-| Persisted state | `fieldHistory` (4 seasons), `zoneHistories` (4 per zone), field `weedSeedbank`, `herbicideCarryover`, `compaction`, lot `coStoredMateRiskIndexes`, `storageQuality`. |
-| Observation/alert | Rotation/weed/carryover alerts via `weedManagementAlerts`; `fieldDecisionProjection`; unharvested alert only for pumpkin/dry bean markers (`observe-alerts.ts:1176-1191`). |
-| Recovery action | Crop rotation, tillage/cover termination, bin prep/bait, drying. |
-| Buyer/disposal gate | Grade/moisture gates carry the lot truth to the next sale. |
-| Ledger/NAV settlement | Rotation penalty prices the next crop's quality; storage loss prices the lot; no separate ledger posting for the carry. |
-| Exact source symbols | `withFieldHistory`, `withFieldAndZoneHistory`, `mergeFieldZoneHistoriesToField`, `refinedRotationQualityFactor`, `rotationPathogenPressure`, `ROTATION_PATHOGEN_HOST_GROUPS`, `unharvestedCarryoverFitnessFactor`, `applyCoStoredRiskIndexesNight`. |
+| Public tool/action and schema | `harvest_field`, `plant_field` (successor), `manage_storage`, `sell_spot`/`sell_direct`, `spray_field`; read side `get_field_status`, `get_inventory`. |
+| Registration / availability predicate | Standard registry phase predicates; planting successor is field-stage gated (stand must clear/fail), shared machines must be free. |
+| Handler | `createHarvestWorkOrder`, `createPlantingWorkOrder`, `createSprayWorkOrder`, `storageToolEntries`, market sale handlers. |
+| Engine mutation | `applyHarvestCompletion` appends a `fieldHistory` row and field residue (`residueKgHa` / `recoveredStrawKg`); `rotationPathogenPressure` reads the history; `withFieldHistory` / `mergeFieldZoneHistoriesToField` fold the row. |
+| Scheduler / Night caller | `createSchedulerSystem` (work orders), `createMarketSystem` (stored-lot ageing), agronomy Night pass. |
+| Persisted state | `field.fieldHistory`, `field.residueKgHa`, `state.inventory` (shared bin occupancy), `state.structures` condition, `state.machinery.machines` condition/engine hours, `state.ledger.postings`. |
+| Observation / alert | `get_field_status` rotation/field history; `get_storage_status` bin heating alert; no unharvested wheat carry-over alert (F6). |
+| Recovery action | `terminate_crop` / replant; `manage_storage` aeration; `repair_machine`; successor rotation choice. |
+| Buyer / disposal gate | Shared elevator (`ELEVATOR_DAILY_BU_CAP` 5,000 bu/day), common buyer standing, shared `settledLotPriceCents`; straw is a separate `straw-bedding` inventory product consumed by bedding/feed paths. |
+| Ledger / NAV settlement | Harvest ledger posts machine wear/repair and crop revenue; storage occupancy is shared; `computeNav` carries residue/soil quality buckets (environmental quality). |
+| Exact source symbols | `engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS`, `#ROTATION_INTERVAL_YEARS`, `#rotationPathogenPressure`; `engine/field-history.ts#withFieldHistory`, `#rotationAcceptance`, `#UNHARVESTED_HISTORY_MARKERS`; `engine/crop-completion-harvest.ts#applyHarvestCompletion`, `#postHarvestLedger`; `engine/harvest.ts#combineLossFromSettings`, `#rockIngestionOutcome`; `engine/storage-logistics.ts#binMixingSpoilageShare`, `#siloHeatingRisk`; `engine/crop-interventions.ts#applySprayDriftComplaints` (neighbour drift); `engine/market-sale-paths.ts#settledLotPriceCents`. |
 | Evidence class | source-verified. |
 
-## Paths checked
+## Propagation channels (source-verified)
 
-1. **Same field / next crop.** A harvested winter wheat season writes a history row at year 1 with its yield. `refinedRotationQualityFactor` reads the last four seasons, so a tight wheat-followed-by-wheat sequence is penalized. `rotationPathogenPressure` groups winter wheat with barley/oats/sorghum/rye/spring wheat (`crop-quality.ts:1652-1677`), so a small-grain successor inherits sorghum/small-grain pressure. **Works.**
-2. **Unharvested stand.** No yield row is written, so there is nothing for the rotation memory to read. `unharvestedCarryoverFitnessFactor` only considers crops in `UNHARVESTED_HISTORY_MARKERS` (pumpkin, dry bean) and winter wheat is not in it (`field-history.ts:689-693, 745-777`). Moreover, the live engine writes no planting rows at all: `withPlantingHistoryQuality` (the only writer of a no-yield row) is exported with **no caller** (`field-history.ts:663-679`). The prior-season marker alert is therefore dead for every crop in a fresh run. **Does not propagate.**
-3. **Corn successor.** `ROTATION_PATHOGEN_HOST_GROUPS` has no `corn` entry, so `rotationPathogenPressure(history, 'corn')` treats only corn rows as hosts; a preceding wheat raises no corn pathogen pressure through this helper. The harvested wheat's residue remains in `field.residueKgHa` and is read by the soil/tillage processes, and the mulch-before-cultivate bonus reads `lastMulchYearIndex`/`lastTillageYearIndex` at the next planting (`crop-completion.ts:985-1014`); `mulchCarryStateForField` is observation-only (`observe-alerts.ts:1210`). The prompt's expected wheat→corn pathogen coupling is **not implemented** beyond generic rotation interval/consecutive rules. **Partial / gap.**
-4. **Shared bins and machines.** Co-stored lots inherit a capped contagion uplift (`0.25 × peak`, cap `25` points, `drying.ts:1481-1532`); a wet wheat lot heats its bin mates and moving it out for `500 ¢` removes the uplift. Combine/truck capacity is shared through the scheduler, and a `BIN_FULL` harvest queues with the stand intact (`crop-completion-harvest.ts:701-737`). **Works.**
-5. **Straw buyer.** The straw lot enters the same inventory as grain; livestock bedding consumes it and `sell_bulk_lot` can sell it (see gate 8). **Works, with a two-authority caveat.**
+1. **Rotation successor** — on harvest, `applyHarvestCompletion` writes a
+   yielded `fieldHistory` row for `winter_wheat`. `ROTATION_PATHOGEN_HOST_GROUPS`
+   places `winter_wheat` in `sorghum_small_grain` together with `barley`,
+   `oats`, `rye` and `sorghum`. A following small grain (or sorghum) therefore
+   inherits `rotationPathogenPressure`; a following `corn` does not (corn is
+   `corn_row_crop`). `ROTATION_INTERVAL_YEARS.winter_wheat = 1`.
+2. **Stubble / residue** — `applyHarvestFieldChanges` writes `residueKgHa` and
+   removes `recoveredStrawKg` from the residue pool, so a later `bale_straw`
+   work order only recovers what remains on the field.
+3. **Straw buyer channel** — `postHarvestLedger` mints a separate
+   `straw-bedding` lot with `valueCents = recoveredStrawKg * 12` and no grain
+   value; the lot is independent of the grain lot (no double count).
+4. **Shared machinery / crew** — harvest books machine wear and downtime
+   (`applyHarvestDowntime`, `rockIngestionOutcome`, `combineLossFromSettings`),
+   which persists on `state.machinery.machines` and feeds `readyTick` /
+   `outOfService` for later field work.
+5. **Shared bin** — `store_grain` writes `storageStructureId`; `binMixingSpoilageShare`,
+   `siloHeatingRisk` and `advanceStoragePestsNight` propagate wet-lot risk to
+   co-stored mates (`CO_STORAGE_CONTAGION_SHARE`).
+6. **Neighbour drift** — a spray missed drift guard charges downwind exposed
+   neighbours via `applySprayDriftComplaints` using `driftSetbackDistanceM` /
+   `driftDepositionFactor`.
+7. **Shared buyer** — `settledLotPriceCents` reads `getBuyerStanding`; a
+   missed delivery window charges `DELIVERY_MISS_PENALTY_CENTS_PER_BU` (8 c/bu)
+   and can suspend a buyer.
 
-## Verdict
+## Gaps
 
-The propagation that exists is real state-to-state propagation through the rotation, bin and market helpers. The unharvested-stand path does not propagate at all, and winter wheat is outside the only carry-over marker table even if a planting row were written.
+- **F6 — no unharvested carry-over**: a winter wheat stand abandoned without
+  harvest does not enter `UNHARVESTED_HISTORY_MARKERS` (`pumpkin` and `dry_bean`
+  only), so `withUnharvestedCarryoverMarker` is a no-op and a following crop
+  sees no carry-over fitness penalty. The normal year-0 stand is in the ground at
+  Day 365, so the marker needs a harvest-window-close writer rather than a
+  Day-365 write.
+- **F3 — DON propagation incomplete on the whole-field path**: the lot lacks
+  `donRiskPct`, so the mycotoxin/refusal limb does not reach storage or the
+  outlets for a whole-field harvest.
+
+_Evidence identity: seed 1 (seeds 2/3 repeats), standard ruleset, full
+observability, herd detail, baseline perturbation, standard difficulty,
+pragmatist stance, 365/730-day horizon; evidence class source-verified._

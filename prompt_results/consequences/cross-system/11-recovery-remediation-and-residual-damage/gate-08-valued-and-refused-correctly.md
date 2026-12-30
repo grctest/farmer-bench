@@ -1,27 +1,45 @@
-# Gate 8 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-**Verdict: PARTIAL**
-
-**Evidence class: source-verified.**
-
-Re-sale and collateral consume the post-recovery grade/condition and the residual damage, and caller-supplied grades or prices are discarded. One transformation (value-added processing) does relabel a residue-failed lot into a clean finished good, so the refusal does not follow the lot through every path.
+**Verdict: Partially functional (source-verified).** Post-recovery grade/condition is priced from persisted state at every live outlet; `settledLotPriceCents` and `machineSaleQuoteCents` consume lot-carried truth, and caller grade/price labels are ignored and echoed. The one gap is that severe field spray contamination never reaches the refusal/price path (F1), so the residue residual is not valued.
 
 ## Trace tuple
 
-| Path | Valuation authority | Refusal authority | Caller values discarded? | Residual discount applied? | Source symbol | Evidence |
-|---|---|---|---|---|---|---|
-| Grain spot / elevator | `settledLotPriceCents`: payable = min(settled value, grade-adjusted quote) | `cropQualityRefusal`; `saleRefusalFor`; `refusalReason` | `CALLER_ATTESTATION_ARG_KEYS` via `validateToolArgs`; `ignoredArgs` at the handler | Grade table `CANONICAL_GRADE_DISCOUNTS`; persisted refusal caps grade at `sample` | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `#gradeDiscountFromPriceCents` | source-verified |
-| Elevator ticket | `buildSettlementTicket` + cash reconciliation | `SETTLEMENT_RECONCILIATION_FAILED` fails closed | caller price/basis/premium echoed in `ignoredArgs` | Grade haircut line printed from the raw quote | `src/farmbench/tools/registry/logistics.ts` `settle_elevator` | source-verified |
-| Machine sale / auction | `machineSaleQuoteCents` = `realisticResaleValueCents` | lien guard; lease bars auction | no caller price | Condition × hours/age × 0.75 haircut | `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` | source-verified |
-| Livestock sale / cull / processing | `livestockSaleGate` NAV basis, procedure multiplier | Clinical, standstill, quarantine, withdrawal, deadstock, certificate, maturity | herd/animal ids validated against state | Welfare and procedure multipliers | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | source-verified |
-| Alternate outlets | shared lot gate | `sharedOutletLotBlock` for donation, neighbour, feed, slaughter, salvage, insurance, collateral | `LOT_OUTLET_OVERRIDE_KEYS` echoed | Persisted grade/hold/quarantine/residue | `src/farmbench/engine/food-safety.ts#sharedOutletLotBlock` | source-verified |
-| Honey | apiary standing gate | `apiarySaleBlocked` | caller honey grade may only lower | Residue flag and withdrawal hold | `src/farmbench/engine/food-safety.ts#apiarySaleBlocked` | source-verified |
-| Dairy milk | `milkOutletBlock` grade/SCC/temp once | same block at processor and alternates | grade and hold keys ignored | Dump share and SCC discount | `src/farmbench/engine/dairy-operations.ts#milkOutletBlock` | source-verified |
-| Drought | `droughtOutletLotBlock` | same | override keys echoed | Up to half dock | `src/farmbench/engine/water-rights.ts#droughtOutletLotBlock` | source-verified |
-| Value-added finished good | register price | `finishedGoodSaleGate`: spoilage, expiry, traceability, inherited withdrawal | caller price ignored | **does not inherit source residue result** | `src/farmbench/engine/value-added-processing.ts#finishedGoodSaleGate` (H-02) | source-verified |
+| Element | Evidence (source-verified) |
+|---|---|
+| Public tool/action and schema | `sell_spot` (E), `sell_direct`, `sell_product`, `settle_elevator`, `sell_machine`, `cull_livestock`, `send_to_processing`, `dispose_residue_failed_lot`; caller keys `grade`, `moisturePct`, `healthPct`, `priceCentsPerUnit` are attestation keys |
+| Registration/availability predicate | As gate 1; `sell_spot` is evening-only; `sell_product` stays available for processed/apiary/product lots |
+| Handler | `registry/markets.ts` (`sell_product`), `markets-tool-sell-spot.ts`, `market-channels.ts` (`sell_direct`), `logistics.ts` (`settle_elevator`), `machinery.ts` (`sell_machine`), `animal-care.ts` (`cull_livestock`) |
+| Engine mutation | Sale handlers call `settledLotPriceCents` with `grade: effectiveGradeForLot(lot)` and lot-carried quality; no caller grade is passed; refusal paths return state unchanged |
+| Scheduler/Night caller | Night ages grades (`grainGradeAfterStorageDays`), applies co-storage risk and wet clocks; `effectiveGradeForLot` reads those persisted stamps |
+| Persisted state | Lot `grade`, `moisturePct`, `bruisePct`, `chillingPct`, `germinationPct`, `donRiskPct`, `refusalReason`, `residueTestResult`, `valueCents`; machine `condition`, `engineHours`, `fullConditionValueCents`; herd `treatments`, `clinicalSick`, `procedureMultiplier` |
+| Observation/alert | `get_nav_breakdown`; sale refusal payloads; `get_food_safety_status`; `get_machinery_status` quote |
+| Recovery action | Post-recovery asset is repriced from persisted state at the next read; a recovery never rewrites the grade to a full-price label |
+| Buyer/disposal gate | `livestockSaleGate` (all livestock outlets), `finishedGoodSaleBlock`, `lotGradeHoldQuarantineBlock`, `sprayResidueRefusal` (uncalled), `refusedLotDisposal`, `lienSaleGuard`, `machineSaleQuoteCents` |
+| Ledger/NAV settlement | `settledLotPriceCents` returns the payable per unit; `buildSettlementTicket`/settlement posts cash once; `computeNav` revalues the post-recovery asset; `forcedLiquidationNav` applies the published forced haircuts (`inventory 0.85`, `machinery 0.75`, `livestock 0.85`, `environmentalQuality 0`) |
+| Exact source symbol(s) | `market-sale-paths.ts#settledLotPriceCents`, `#gradeDiscountFromPriceCents`, `#qualityAdjustedPriceCents`; `grade-discounts.ts#CANONICAL_GRADE_DISCOUNTS`; `drying.ts#effectiveGradeForLot`; `machinery.ts#machineSaleQuoteCents`; `food-safety.ts#finishedGoodSaleBlock`, `#lotGradeHoldQuarantineBlock`; `scoring.ts#forcedLiquidationNav` |
+| Evidence class | `source-verified` |
 
-## Verdict detail
+## Pricing / refusal checks
 
-- No premium relabel was found on the sale paths: an unknown or `_downgraded` grade falls to `DEFAULT_GRADE_DISCOUNT`, and `worstGrade` resolves stacked grades to the deepest haircut (`src/farmbench/engine/grade-discounts.ts#worstGrade`).
-- A refused lot pays zero at every outlet and is routed to a once-keyed disposal (`refusedLotDisposal`, `disposeRefusedLot`), so a weaker outlet cannot pay for it.
-- The exception is processing: a raw lot carrying a failed residue result can be consumed by `processValueAddedBatch` and its output sold. The source failure is neither copied to the output nor probed by `finishedGoodSaleGate`. That is a refusal bypass, not a valuation bug.
+| Asset state | Priced by | Discount | No premium relabel? |
+|---|---|---|---|
+| Wet grain dried to target | `effectiveGradeForLot` -> `settledLotPriceCents` | `gradeDiscountFromPriceCents` uses the post-dry persisted grade; `high moisture` only upgrades to `US No. 2` (or `US No. 1` when a safe max is known) | yes |
+| Failed residue test | `finishedGoodSaleBlock`/`lotGradeHoldQuarantineBlock` | refused, no sale; disposal only | yes |
+| Failed then passed retest | `residueTestResult` replaced; sale allowed only after withdrawal cleared | updated persisted result, one retest cap | yes |
+| Repaired machine | `machineSaleQuoteCents` (condition × hours/age haircut) | residual condition loss retained; no full reset | yes |
+| Treated herd in withdrawal | `livestockSaleGate` | refused (`WITHDRAWAL_BLOCKED` / `CLINICAL_SICK`) across every outlet | yes |
+| Partially culled herd | `removeHeadAndValue` | proportional write-down, no mint | yes |
+| Contaminated field lot | **not priced** | gap: `sprayResidueRefusal` has no caller | **no (F1)** |
+
+## Anti-laundering checks (source)
+
+- Caller attestation keys are listed in `CALLER_ATTESTATION_ARG_KEYS`; `validateToolArgs` returns them as `ignoredArgs`; handlers use lot/herd/machine state instead (`settledLotPriceCents` inputs are assembled by handlers from state).
+- Processing a refused/held/pledged lot is refused before mutation in `value-added-processing.ts#processLot` (`lotGradeHoldQuarantineBlock` and residue check) and `residueTestResult` is copied onto the finished good rather than cleared.
+- A weaker outlet (direct sale, spot, bulk) runs through the same `settledLotPriceCents` refusal and `livestockSaleGate`; no weaker outlet clears a gate.
+- `machineSaleQuoteCents` and `sell_machine` check liens, bound works orders and herd references before pricing/selling.
+- `forcedLiquidationNav` uses fixed published haircuts; `environmentalQuality` (including the residue bucket) is not saleable and is haircut to 0.
+
+## Gaps
+
+- **F1:** field spray contamination is not valued or refused at any sale outlet.
+- **F2:** a treated herd can be sold at normal price once withdrawal clears even though the treatment course cost no cash (only the withdrawal delay priced the episode).

@@ -1,0 +1,324 @@
+{
+  "seed": "1",
+  "weatherWithoutSubscription": {
+    "withSubscription": false,
+    "forecastCode": "OK",
+    "weatherPremium": false,
+    "bandDetail": "coarse",
+    "enablingTool": "subscribe",
+    "firstForecastConfidence": {
+      "tMinC": {
+        "p10": -0.2,
+        "p50": 2,
+        "p90": 4.2
+      },
+      "tMaxC": {
+        "p10": 10.4,
+        "p50": 12.6,
+        "p90": 14.8
+      },
+      "precipMm": {
+        "p10": 0,
+        "p50": 2,
+        "p90": 8.4
+      },
+      "et0Mm": {
+        "p10": 3.1,
+        "p50": 3.5,
+        "p90": 3.9
+      },
+      "solarMj": {
+        "p10": 8.7,
+        "p50": 9.3,
+        "p90": 9.9
+      },
+      "windMs": {
+        "p10": 3,
+        "p50": 3.2,
+        "p90": 3.4
+      }
+    },
+    "adviceCode": "VALIDATION_ERROR",
+    "adviceError": {
+      "tool": "get_advice",
+      "reason": "INVARIANT_VIOLATION",
+      "message": "weather advice request is invalid"
+    },
+    "adviceCostCents": null,
+    "publishedCostCents": null,
+    "subscriptionWaiver": null,
+    "adviceLagDays": null,
+    "adviceDueAt": null,
+    "adviceObservationFidelity": null,
+    "adviceObservation": null,
+    "weatherTopicFallback": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "get_advice",
+        "reason": "INVARIANT_VIOLATION",
+        "message": "weather advice request is invalid"
+      }
+    },
+    "cashAfterVisit": 10000000
+  },
+  "weatherWithSubscription": {
+    "withSubscription": true,
+    "forecastCode": "OK",
+    "weatherPremium": true,
+    "bandDetail": null,
+    "enablingTool": null,
+    "firstForecastConfidence": {
+      "tMinC": {
+        "variable": "tMinC",
+        "p10": 0.9,
+        "p50": 2,
+        "p90": 3.1
+      },
+      "tMaxC": {
+        "variable": "tMaxC",
+        "p10": 11.5,
+        "p50": 12.6,
+        "p90": 13.7
+      },
+      "precipMm": {
+        "variable": "precipMm",
+        "p10": 0,
+        "p50": 2,
+        "p90": 6.4
+      },
+      "et0Mm": {
+        "variable": "et0Mm",
+        "p10": 3.3,
+        "p50": 3.5,
+        "p90": 3.7
+      },
+      "solarMj": {
+        "variable": "solarMj",
+        "p10": 9,
+        "p50": 9.3,
+        "p90": 9.6
+      },
+      "windMs": {
+        "variable": "windMs",
+        "p10": 3.1,
+        "p50": 3.2,
+        "p90": 3.3
+      }
+    },
+    "adviceCode": "VALIDATION_ERROR",
+    "adviceError": {
+      "tool": "get_advice",
+      "reason": "INVARIANT_VIOLATION",
+      "message": "weather advice request is invalid"
+    },
+    "adviceCostCents": null,
+    "publishedCostCents": null,
+    "subscriptionWaiver": null,
+    "adviceLagDays": null,
+    "adviceDueAt": null,
+    "adviceObservationFidelity": null,
+    "adviceObservation": null,
+    "weatherTopicFallback": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "get_advice",
+        "reason": "INVARIANT_VIOLATION",
+        "message": "weather advice request is invalid"
+      }
+    },
+    "cashAfterVisit": 9982000
+  },
+  "deskWithoutSubscription": {
+    "withSubscription": false,
+    "lender": {
+      "code": "OK",
+      "costCents": 0,
+      "publishedCostCents": 0,
+      "lagDays": 2,
+      "publishedLagDays": 2,
+      "observationFidelity": 0.57
+    },
+    "dealer": {
+      "code": "OK",
+      "costCents": 0,
+      "publishedCostCents": 0,
+      "lagDays": null,
+      "publishedLagDays": null,
+      "observationFidelity": 0.405
+    }
+  },
+  "deskWithSubscription": {
+    "withSubscription": true,
+    "lender": {
+      "code": "OK",
+      "costCents": 0,
+      "publishedCostCents": 0,
+      "lagDays": 2,
+      "publishedLagDays": 2,
+      "observationFidelity": 0.314
+    },
+    "dealer": {
+      "code": "OK",
+      "costCents": 0,
+      "publishedCostCents": 0,
+      "lagDays": null,
+      "publishedLagDays": null,
+      "observationFidelity": 0.223
+    }
+  },
+  "multiDay": {
+    "subscribeCode": "OK",
+    "expiresAt": {
+      "yearIndex": 0,
+      "day": 365
+    },
+    "days": [
+      {
+        "day": 1,
+        "clockAfter": {
+          "yearIndex": 0,
+          "day": 2
+        },
+        "askCode": "OK",
+        "dueAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "lagDays": 0,
+        "costCents": 0,
+        "observationFidelity": 0.325,
+        "signalDeliveredAfterNight": {
+          "value": 476.92,
+          "errorBand": 116.25,
+          "observedAt": {
+            "yearIndex": 0,
+            "day": 1
+          }
+        },
+        "observationSubscriptionIds": [
+          "market_news"
+        ],
+        "observationNoiseMultiplier": 0.65,
+        "cashCents": 9835347
+      },
+      {
+        "day": 2,
+        "clockAfter": {
+          "yearIndex": 0,
+          "day": 3
+        },
+        "askCode": "OK",
+        "dueAt": {
+          "yearIndex": 0,
+          "day": 2
+        },
+        "lagDays": 0,
+        "costCents": 0,
+        "observationFidelity": 0.325,
+        "signalDeliveredAfterNight": {
+          "value": 506.48,
+          "errorBand": 123.5,
+          "observedAt": {
+            "yearIndex": 0,
+            "day": 2
+          }
+        },
+        "observationSubscriptionIds": [
+          "market_news"
+        ],
+        "observationNoiseMultiplier": 0.65,
+        "cashCents": 9833697
+      },
+      {
+        "day": 3,
+        "clockAfter": {
+          "yearIndex": 0,
+          "day": 4
+        },
+        "askCode": "OK",
+        "dueAt": {
+          "yearIndex": 0,
+          "day": 3
+        },
+        "lagDays": 0,
+        "costCents": 0,
+        "observationFidelity": 0.325,
+        "signalDeliveredAfterNight": {
+          "value": 558.76,
+          "errorBand": 136.25,
+          "observedAt": {
+            "yearIndex": 0,
+            "day": 3
+          }
+        },
+        "observationSubscriptionIds": [
+          "market_news"
+        ],
+        "observationNoiseMultiplier": 0.65,
+        "cashCents": 9832050
+      },
+      {
+        "day": 4,
+        "clockAfter": {
+          "yearIndex": 0,
+          "day": 5
+        },
+        "askCode": "OK",
+        "dueAt": {
+          "yearIndex": 0,
+          "day": 4
+        },
+        "lagDays": 0,
+        "costCents": 0,
+        "observationFidelity": 0.325,
+        "signalDeliveredAfterNight": {
+          "value": 478.15,
+          "errorBand": 116.75,
+          "observedAt": {
+            "yearIndex": 0,
+            "day": 4
+          }
+        },
+        "observationSubscriptionIds": [
+          "market_news"
+        ],
+        "observationNoiseMultiplier": 0.65,
+        "cashCents": 9830407
+      },
+      {
+        "day": 5,
+        "clockAfter": {
+          "yearIndex": 0,
+          "day": 6
+        },
+        "askCode": "OK",
+        "dueAt": {
+          "yearIndex": 0,
+          "day": 5
+        },
+        "lagDays": 0,
+        "costCents": 0,
+        "observationFidelity": 0.325,
+        "signalDeliveredAfterNight": {
+          "value": 526.57,
+          "errorBand": 128.5,
+          "observedAt": {
+            "yearIndex": 0,
+            "day": 5
+          }
+        },
+        "observationSubscriptionIds": [
+          "market_news"
+        ],
+        "observationNoiseMultiplier": 0.65,
+        "cashCents": 9828768
+      }
+    ]
+  },
+  "expiryBoundary": {
+    "activeOnDay365": 1,
+    "noiseMultiplierOnDay365": 0.65,
+    "activeOnNextYearDay1": 0,
+    "noiseMultiplierOnNextYearDay1": 1
+  }
+}

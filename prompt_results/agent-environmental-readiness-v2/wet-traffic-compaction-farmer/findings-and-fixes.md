@@ -1,179 +1,134 @@
-# Findings and fixes — wet-traffic compaction (re-run)
+# Findings and fixes
 
-**Verdict: READY-WITH-GAPS.** The two suspected dead/advisory seams from the matching
-audit are **resolved in current source**: `compactionUplift` is a live settlement helper and
-harvest/infiltration both read the persisted `field.compaction` written by traffic. The
-remaining findings are calibration, granularity, reachability and evidence gaps, not a
-broken core loop.
+Re-derived on 2026-12-29 from the current tree for `prompts/environmental-prompts/61-wet-traffic-compaction-farmer.md`.
 
-Severity counts: **High 0 · Medium 5 · Low 2**. All findings are **source-verified** in this
-checkout unless labelled doc-stated; no runtime/provider probe was re-executed.
+Method: fixed-seed runtime probes (`probes/probe-wet-traffic-compaction.seed1.ts`, seed `1`) through the public dispatcher + static source verification. Severity is from the audit's perspective: how much the finding blocks an AI agent from exercising or observing the wet-traffic compaction lens.
 
----
+## High
 
-## Resolved since prior audit
+### F1 — Till compaction debit is zero in the live scheduler path
 
-The prompt's post-remediation note says "the suspected dead compaction helper and divergent
-yield-factor reader are resolved; persisted compaction is live." This re-run confirms it
-against current source:
+**Finding.** `completeWorkOrder` releases the machine binding (`machineId: null`, records `lastMachineId`) before the scheduler calls `applyFieldOperationCompletion`. The till branch calls `machinePhysicsForOrder`, which resolves the machine from `order.machineId` only; it never falls back to `lastMachineId` or to a catalog implement weight. On a real till pass `machinePhysicsForOrder` returns `{}` → `compactionUplift({})` = 0 → the pass writes `deepCompaction: 0` and `rootingDepthCm: 60` but omits `compaction`.
 
-- **Dead helper resolved.** `compactionUplift`
-  (`src/farmbench/engine/soil-grading.ts:97-123`) has live callers: `compactionAfterPass`
-  (`crop-operations.ts:460`) and `soilGradingQualityFactor` (`soil-grading.ts:526-533`).
-  Both the till writer (`crop-operations.ts:1837-1956`) and the plant writer
-  (`crop-completion.ts:1202-1253`) call it, honour the stamped implement weight via
-  `machinePhysicsForOrder` (`crop-operations.ts:384-440`), and persist the result to
-  `field.compaction`. This closes prior F6's call-graph half.
-- **Divergent reader resolved.** Harvest settlement (`crop-completion-harvest.ts:918-952`),
-  the NAV bucket (`scoring.ts:609-620`), the observation explain (`observe-views.ts:3175-3213`)
-  and the grid infiltration kernel (`grid-tick.ts:1023-1026` → `kernels.ts:54-62`) all read
-  the same persisted `field.compaction`. There is no parallel compaction model.
-- **Not resolved / still open from the prior audit:** prior F1 (no paired counterfactual),
-  F2 (0.85 cliff), F3 (whole-field/at completion), F4 (no real freeze-thaw relief), F5
-  (yield floor vs infiltration), and the *documentation* half of prior F6 (stale comment).
-  These are restated below with current line numbers.
+**Evidence.** `runtime-probed`: seed-1 wet till (8,000 kg / 180 kPa, `trafficOverride`) completed with `compactionAfter: null`, while `applyFieldOperationCompletion` on the same still-bound order produced `0.0491`. `source-verified`: `src/farmbench/engine/scheduler/work-orders.ts#completeWorkOrder` → `withReleasedBindings`; `src/farmbench/engine/crop-operations.ts#machinePhysicsForOrder`; `src/farmbench/engine/scheduler/index.ts` (till completion around line 2635).
 
----
+**Fix.**
+- `src/farmbench/engine/crop-operations.ts#machinePhysicsForOrder`: resolve the machine via `order.lastMachineId ?? order.machineId`, and when no `configure` stamp exists fall back to `catalogImplementWeightKg(attachmentEquipmentId)` (as `applyPlantCompletion` already does).
+- Add a dispatcher-level regression test that creates, activates and completes a till order through `invokeTool` and asserts `field.compaction > 0`.
 
-## Medium findings
+### F2 — Zoned planting never writes compaction (all default fields are zoned)
 
-### F2 [Medium] Wet response is a cliff, and it sits above the trafficability gate
+**Finding.** `plant` is a zone D/E op (`ZONE_DE_OPS`). On a zoned field the scheduler skips the whole-field `applyCropWorkOrderCompletion`/`applyPlantCompletion` path and settles per zone through `applyZoneDECommit` → `plantZone`, which has no compaction write. Every opening field ships with two zones (`SPATIAL_DEFAULTS`), so a planting pass never persists compaction on the shipped surface. The only planting compaction code is `applyPlantCompletion` in `crop-completion.ts`, which requires `order.acres === field.acres` (whole-field).
 
-- **Where:** `src/farmbench/engine/crop-operations.ts:448-466`
-  (`compactionAfterPass`: `wfps > 0.85 ? compaction + 0.15 : compaction`) and
-  `src/farmbench/engine/soil-grading.ts:108-117` (`wetness > 0.85`). Contrast
-  `src/farmbench/engine/soil.ts:404-412,466-476` (trafficability closes at WFPS ≥ 0.75 or
-  available-water ≥ 0.85).
-- **Why:** identical soils just below/above 0.85 get very different compaction, and the
-  band 0.75–0.85 is declared *untrafficable* yet priced as *dry* if forced. A marginal
-  wet-window decision flips abruptly instead of scaling with how wet the soil is.
-- **Fix:** replace both binary gates with one continuous wetness ramp (e.g. smoothstep
-  0.70–0.90) feeding the flat wet base and the weight/pressure uplift; align the onset with
-  `TRAFFICABILITY_MAX_WFPS` so a forced pass in the 0.75–0.85 band already accrues wet
-  compaction. Reuse a single exported helper so the gate and the charge cannot drift.
-- **Evidence:** source-verified.
+**Evidence.** `runtime-probed`: zoned default planting → `compactionAfter: null`; unzoned control → `0.0187`. `source-verified`: `src/farmbench/engine/scheduler/index.ts` (`deGated && deZoned` branch), `src/farmbench/engine/crop-zone-commit.ts`, `src/farmbench/engine/crop-completion.ts#applyPlantCompletion`.
 
-### F3 [Medium] Compaction charged at completion, whole-field, ignoring zone scope
+**Fix.** Apply the pass compaction once at field level for zoned plant completion: in `applyZoneDECommit` (final zone / all zones covered) or in the scheduler's `deGated && deZoned` branch, call `compactionAfterPass` with the resolved machine physics (`configure_machine` stamped weight / catalog fallback) and write `field.compaction` (and `deepCompaction`/`rootingDepthCm` if the zone path is to match the legacy path).
 
-- **Where:** `src/farmbench/engine/crop-operations.ts:1833-1956` (till,
-  `field.compaction ?? 0`, completion-day `field.soil`) and
-  `src/farmbench/engine/crop-completion.ts:1184-1253` (plant). `zone-fanout.ts` has no
-  compaction path.
-- **Why:** a zone-scoped wet pass charges the whole field; a field that drains between
-  booking and completion is priced on completion-day soil rather than the soil at the
-  pass's own progress time. The charge is not proportional to acres actually worked wet,
-  which undercuts the "traffic on wet soil" causality.
-- **Fix:** accumulate compaction per zone/acres worked and price each pass using its
-  progress-time WFPS; persist both field-mean and per-zone values and have the grid kernel
-  mirror the per-cell value rather than one field scalar.
-- **Evidence:** source-verified.
+### F3 — Refusing a wet till returns an unregistered result code (`HARNESS_ERROR`)
 
-### F4 [Medium] Annual freeze-thaw relief is advisory-only, not a state mutation
+**Finding.** `start_work_order` returns `workWindowGateForOrder(...).code` directly. When the field is not trafficable the code is `TRAFFICABILITY`, which is not in `CANONICAL_TOOL_ERROR_CODES`. The dispatcher classifies it as `HARNESS_ERROR` and records it in `session.harnessErrors` — a programmer-fault class that feeds attempt-level scoring. An agent that obeys the trafficability gate (the correct behaviour) gets a harness fault instead of a clean refusal.
 
-- **Where:** `src/farmbench/engine/soil-grading.ts:143`
-  (`DEEP_COMPACTION_ANNUAL_PERSISTENCE = 0.9`) and `:150-207` (`deepCompactionCarryover`);
-  its only caller `src/farmbench/engine/observe-alerts.ts:2790-2819`
-  (`deepCompactionCarryoverAlerts`, including `settlementInput: true` at `:2818`).
-- **Why:** the 0.9/year carry is computed and disclosed but never written to
-  `field.deepCompaction` at the 365-day boundary — a repo-wide search shows the only writer
-  of `deepCompaction` is the till completion handler. No winter soil temperature drives the
-  relief. The "until relief is earned" leg is therefore a notice for the multi-year case,
-  and the `settlementInput: true` label is misleading.
-- **Fix:** apply `deepCompactionCarryover(...).carried` to `field.deepCompaction` in the
-  year-rollover/clock-advance path; derive the persistence fraction from observed winter
-  minimum soil temperature rather than a flat constant; set the alert's `settlementInput`
-  flag only when a settlement reader consumes the carried value.
-- **Evidence:** source-verified (call graph + absence of a rollover writer).
+**Evidence.** `runtime-probed`: `start_work_order {operation:'till'}` on a saturated field → `HARNESS_ERROR`, message "tool start_work_order returned unregistered result code TRAFFICABILITY". `source-verified`: `src/farmbench/tools/registry-work-orders.ts` (raw `windowGate.code`), `src/farmbench/runner/dispatcher.ts` (`isKnownToolCode` → `pushHarnessError`), `src/farmbench/tools/work-window-gates.ts#workWindowBlock` (the correct `PRECONDITION_FAILED` / `WORK_WINDOW_CLOSED` wrapper used by harvest/spray).
 
-### F7 [Medium] Wet-window decision is likely unreachable under shipped seeds
+**Fix.** In `src/farmbench/tools/registry-work-orders.ts`, return `{ code: 'PRECONDITION_FAILED', data: { fieldId, operation, code: WORK_WINDOW_CLOSED, reason: windowGate.code, enablingTool, day, restartDelayHours } }` (mirror `workWindowBlock`), or register `TRAFFICABILITY` in `src/farmbench/tools/tool-codes.ts`.
 
-- **Where:** `lat.md/weather.md:80` (doc-stated: "in the shipped seed profiles
-  non-trafficable days are freeze-driven because the wet threshold is rarely reached") and
-  the higher compaction onset in `crop-operations.ts:459` / `soil-grading.ts:108`.
-- **Why:** the trafficability wet gate (WFPS ≥ 0.75) is rarely hit on shipped seeds; the
-  compaction wet branch (WFPS > 0.85) is strictly higher still. A fixed-seed agent (e.g.
-  `--seed 1`) may never face a wet-vs-dry pass decision, so the lens cannot be exercised or
-  learned in a normal season. This pass did **not** re-probe runtime (per operator
-  constraint), so reachability is inferred from docs and constants, not measured.
-- **Fix:** publish/select a wet-regime or saturated-opening scenario (or a seed known to
-  flood in-crop-season) so WFPS > 0.85 is reachable, and surface a wet-window reachability
-  readout on field status; alternatively lower the compaction onset into the attainable
-  0.75–0.85 band as part of F2.
-- **Evidence:** doc-stated + source-verified constants; not-runtime-probed.
+### F4 — The wet-uplift branch is unreachable on any valid persisted soil state
 
-### F1 [Medium] No paired wet-vs-dry traffic counterfactual lens
+**Finding.** `compactionUplift` and `compactionAfterPass` switch to the wet branch only at `WFPS > 0.85`. `assertSoilState` bounds `waterMm <= fieldCapacityMm`, and `dynamicWaterFilledPoreSpace` divides by `saturation × 1000`; the maximum reachable WFPS is 0.462–0.578 across the six textures (field-capacity ratios from `soil.ts`). So the `+0.15` wet base, the wet `0.12` weight term and the wet `0.08` pressure term are all unreachable. `soilGradingQualityFactor`'s `wetUplift` (which feeds the same function) is likewise always 0. Trafficability also refuses the field at 85% plant-available water (loam WFPS 0.455), far below 0.85.
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts:22-28`
-  (`ENVIRONMENTAL_LENSES`), `:80-87` (`compaction_stone`), `:775-782`
-  (heavy-rain crusting uses "field.compaction + soil N"), `:1053-1059`
-  (mud-trafficability-machine-wear pairs compaction + machine wear), `:1612-1624`
-  (`COUNTERFACTUAL_LENSES`). No lens id keys on `wet-traffic-compaction-farmer` and there is
-  no `traffic_dry_window`/`traffic_wet_window` pair.
-- **Why:** existing lenses compare low vs high *static* compaction; none prices the
-  incremental yield/cash cost of choosing a wet pass over a dry window. The benchmark has
-  no committed evidence that this narrow decision has a measurable NAV consequence.
-- **Fix:** add a declarative fixed-seed lens with `traffic_dry_window`/`traffic_wet_window`
-  arms, a saturated opening transform, a multi-week horizon and a NAV metric; register it
-  in `COUNTERFACTUAL_SPECS` and regenerate the reference artifact.
-- **Evidence:** source-verified (registry) + prompt note.
+**Evidence.** `runtime-probed`: `purePhysics.maxWfpsByTexture` and `trafficabilityLoam`; `source-verified`: `src/farmbench/engine/soil.ts#assertSoilState`, `#fieldWaterFilledPoreSpace`, `src/farmbench/engine/crop-zones.ts#dynamicWaterFilledPoreSpace`, `src/farmbench/engine/soil-grading.ts#compactionUplift`, `#soilGradingQualityFactor`, `src/farmbench/engine/crop-operations.ts#compactionAfterPass`.
 
----
+**Fix.** Re-base the wetness input on field-capacity-relative water (e.g. `plantAvailableWaterFraction(soil)` where 1.0 = field capacity, or `waterMm / fieldCapacityMm`), or lower the wet threshold to the real wet range (e.g. WFPS ≥ 0.45 = field capacity, with a continuous ramp). Update both `compactionUplift` and the `soilGradingQualityFactor` `wetUplift` caller together; calibrate against `TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION` so the wet penalty begins before the gate refuses the pass (or in the forced-override band).
 
-## Low findings
+### F5 — Deep-rip work order cannot be created through the public tool schema
 
-### F5 [Low] Yield floor saturates before the infiltration modifier
+**Finding.** `planDeepTillEffect` reads `deepDepthCm/deep_depth_cm`, `deepDepthMm/deep_depth_mm`, `deepDepthIn/deep_depth_in`, `shankSpacingCm/shank_spacing_cm`, `spacingCm/spacing_cm`. Those keys are absent from `start_work_order`'s closed `inputSchema` (`schemaWithExtraArgs('start_work_order', 'scheduler', {...})` in `registry/scheduler.ts` adds only `requiredAttachmentId`, `attachmentKind`, `depthCm`, `passes`). Every dispatcher call containing them is rejected with `VALIDATION_ERROR` ("must NOT have additional properties"). The deep-rip relief of `deepCompaction` and the `rootingDepthCm` extension are therefore unreachable for an agent.
 
-- **Where:** `src/farmbench/engine/soil-grading.ts:213-218` (`compactionYieldFactor` floor
-  0.75 at compaction ≥ 0.417) vs `src/farmbench/engine/spatial/kernels.ts:54-62`
-  (`infiltration *= 1 - 0.5 * compaction01`, reaches 0.5 only at compaction = 1).
-- **Why:** one persisted value drives two different curves; the yield penalty stops
-  growing well before the infiltration penalty, so the "degrades infiltration and yield"
-  claim is only qualitative past ~0.42.
-- **Fix:** align the curves (same slope/range) or publish both factors side by side in the
-  field observation so the agent can see the split and plan relief accordingly.
-- **Evidence:** source-verified.
+**Evidence.** `runtime-probed`: public create → `VALIDATION_ERROR` (two additional properties); handler control → `OK`, `effectKind: 'deep_till'`, completion changes `deepCompaction` 0.6 → 0.27 and `rootingDepthCm` 60 → 120. `source-verified`: `src/farmbench/tools/registry-work-orders.ts#planDeepTillEffect`, `src/farmbench/tools/registry/scheduler.ts:353`.
 
-### F6 [Low] Stale "advisory" comment and an enabling tool that does not disclose the value
+**Fix.** Add the deep-rip keys (with bounds from `MACHINE_PHYSICS_BOUNDS`) to the `start_work_order` `inputSchema` in `src/farmbench/tools/registry/scheduler.ts`; or add them to `TOOL_ARG_KEYS_BY_NAME` / the fallback table so the provider schema accepts them.
 
-- **Where:** `src/farmbench/engine/soil-grading.ts:127-129` still says "`compactionUplift`
-  is advisory and not read by settlement," contradicted by the live call at `:528`; and
-  `DEEP_COMPACTION_ENABLING_TOOL = 'get_soil_report'` (`:134`) / the carryover alert message
-  (`observe-alerts.ts:2809`) point to `get_soil_report` (`observe.ts:905-1142`), which
-  returns soil tests, class and texture prior but **not** `deepCompaction`/`rootingDepthCm`
-  (those appear only in the field observation, `observe-views.ts:3417-3425`).
-- **Why:** an agent following the enabling-tool hint cannot see the value it was told to
-  review, and the commentundermines trust in which helper is live. `lat.md/environmental-systems.md:39`
-  repeats the stale "projections advisory" framing without naming the live settlement caller.
-- **Fix:** rewrite the comment and the doc line to name `soilGradingQualityFactor` as the
-  live caller; either add `deepCompaction`/`rootingDepthCm` to `get_soil_report` output or
-  change the alert's enabling tool to `get_field_status`/`get_observation`.
-- **Evidence:** source-verified.
+## Medium
 
----
+### F6 — `get_soil_report` is the compaction enabling tool but rejects `fieldId` and returns no compaction
 
-## Verified working (no finding)
+**Finding.** `compactionProjection.enablingTool` and `DEEP_COMPACTION_ENABLING_TOOL` are both `get_soil_report`; the alerts say "review with get_soil_report". But:
+- `get_soil_report({fieldId})` → `VALIDATION_ERROR` ("additional properties") because the read-tool schema narrows arguments from the description, which does not name a field id;
+- `get_soil_report({})` → `OK` with soil-test/lime fields only — no `compaction`, `deepCompaction`, `rootingDepthCm` or `compactionProjection`;
+- `get_soil_status` (alias) accepts `fieldId` but returns the same soil-test-only payload.
 
-- source-verified `compactionAfterPass` derives wet compaction from live dynamic WFPS,
-  implement weight, tyre pressure and lane confinement, clamped to 0.25
-  (`crop-operations.ts:448-466`, `soil-grading.ts:97-123`).
-- source-verified the stamped implement weight wins at both writers
-  (`machinePhysicsForOrder`, `crop-operations.ts:384-440`; `crop-completion.ts:1189-1201`).
-- source-verified the value persists on `field.compaction` and reaches
-  `compactionYieldFactor` through `soilGradingQualityFactor` at harvest and in observation
-  (`crop-completion-harvest.ts:918-952`, `observe-views.ts:3175-3213`).
-- source-verified the grid infiltration kernel reads the same persisted value
-  (`grid-tick.ts:1023-1026`, `kernels.ts:54-62`).
-- source-verified tillage retention, cover rooting and a bound `deep_till` order relieve
-  compaction (`crop-operations.ts:1901-1956`, `1914-1950`; `registry-work-orders.ts:480-546`;
-  `soil-grading.ts:538-546`).
-- source-verified trafficability and work-window gates refuse/pause heavy work, and
-  `trafficOverride` prices extra mud fuel/wear (`work-windows.ts:189-329`;
-  `registry-work-order-planting.ts:886-896`; `scheduler/index.ts:1809-1845,2553-2569`).
-- doc-stated / source-verified orientation: `get_field_status` publishes compaction, WFPS,
-  soil water, trafficability and reason (`observability.ts:498,588-648`).
+**Evidence.** `runtime-probed`: `orientation.soilReportCode = VALIDATION_ERROR`, `soilReportHasCompaction = false`, `soilStatusHasCompaction = false`. `source-verified`: `src/farmbench/tools/registry/observe.ts#get_soil_report`, `src/farmbench/engine/soil-grading.ts#COMPACTION_PROJECTION_ID`, `#DEEP_COMPACTION_ENABLING_TOOL`.
 
-## Method notes
+**Fix.** Add the field id to the `get_soil_report` description (so the read schema admits `fieldId`), and include `compaction`, `compactionProjection`, `deepCompaction` and `rootingDepthCm` in its per-field payload; or change the enabling tool to `get_field_status` / `get_observation`.
 
-No tests, dispatcher probe, or live model/provider call were run; all conclusions are from
-reading current `src/` and non-test `lat.md` docs. Constants were not changed. The target
-folder's prior report was treated only as a historical lead and re-verified line by line.
+### F7 — `manage_work_windows` read ignores trafficability for the spray window
+
+**Finding.** `manage_work_windows action=read` calls `assessWorkWindow(state, field?.trafficable ?? true)` with no options. `assessWorkWindow` reads the positional `trafficable` only for `harvest` and `outdoor`, while the `spray` verdict reads `options.sprayTrafficable` (default `true`). The read therefore reports `spray: open` on a saturated field while `spray_field` (via `workWindowBlock`, which passes `sprayTrafficable: trafficable`) blocks the action.
+
+**Evidence.** `runtime-probed`: saturated-field read `spray` = `{status: 'marginal', reasons: ['smoke:42'], code: 'OK'}` while `harvest`/`outdoor` are `closed`/`TRAFFICABILITY`. `source-verified`: `src/farmbench/engine/work-windows.ts#assessWorkWindow`, `src/farmbench/tools/registry/work-windows.ts`, `src/farmbench/tools/work-window-gates.ts#workWindowBlock`.
+
+**Fix.** In `src/farmbench/tools/registry/work-windows.ts`, call `assessWorkWindow(state, field?.trafficable ?? true, { sprayTrafficable: field?.trafficable ?? true })`.
+
+### F8 — Per-tick tillage-policy relief is inverted and over-scaled
+
+**Finding.** `tillagePolicySettlement` multiplies `field.compaction` by `1 - 0.02 × (1 - policy.compactionFactor)` every tick (4 ticks/day), only when `field.tillageSystem` is defined. `no_till` has `compactionFactor = 0.7` → 0.994 per tick → `0.994^1460 ≈ 0.00015` per year (erases compaction in months). `conventional` (1.0) gets no per-tick relief, and the default `undefined` (legacy conventional) gets none. `compactionFactor` is the per-pass survivor multiplier, not a relief rate, so using it as a relief rate inverts the intent (no-till heals fastest).
+
+**Evidence.** `runtime-probed`: `relief.tillagePolicy` → `0.5` (undefined), `0.5` (conventional), `0.497` (no_till after one tick). `source-verified`: `src/farmbench/engine/tillage-policy.ts#tillagePolicySettlement`, `#TILLAGE_COMPACTION_RELIEF_PER_TICK`, `src/farmbench/engine/agronomy-field-weather.ts:162`.
+
+**Fix.** Decouple relief from `compactionFactor`: introduce a documented `COMPACTION_RELIEF_PER_DAY` (applied once per Night, not per quarter-day), or drive relief from cover fraction/earthworm/OM rather than the tillage multiplier.
+
+### F9 — `deepCompactionCarryover` has no writer (disclosure only)
+
+**Finding.** The 0.9/year carry is only computed by `deepCompactionCarryoverAlerts`. No year-rollover or settlement path writes the carried value back to `field.deepCompaction`, so the persisted subsoil value never decays across seasons. Within the 365-day audit horizon this is not observable, but in multi-year seasons the alert would over-report.
+
+**Evidence.** `source-verified`: grep shows only `observe-alerts.ts` and `soil-grading.ts` reference `deepCompactionCarryover`; no state writer. `runtime-probed`: pure `deepCarry` gives 0.6 → 0.54 over one boundary.
+
+**Fix.** Apply the carry at the crop-year transition (the same place field history rolls over) or mark the alert `advisoryOnly: true` with an explicit disclosure.
+
+### F10 — Cell infiltration modifier never reaches the scalar water/trafficability truth
+
+**Finding.** `waterCellTick` applies `infiltration *= 1 - 0.5 * compaction01` to the grid raster, but `applyGridTickToState` never writes the raster water back into `field.soil.waterMm`. Trafficability, scalar water stress, irrigation advice and the scalar grading factor all read the scalar field soil, so the infiltration penalty's only route to yield is the grid quality channel (`waterQuality` → `qDay` → `gridQualityFactorFor`), which is typically neutral on a normal-rain year.
+
+**Evidence.** `runtime-probed`: `consequence.infiltration`: 20 mm → 11 mm infiltration at `compaction01 = 0.9`; `source-verified`: `src/farmbench/engine/spatial/kernels.ts#waterCellTick`, `src/farmbench/engine/spatial/grid-tick.ts` (no `fields:` write, `#gridQualityFactorFor`), `src/farmbench/engine/crop-completion-harvest.ts` (`gridFactor` multiplies stand quality/yield).
+
+**Fix.** Either feed the grid-mean moisture back into `field.soil.waterMm` at Night (single moisture authority), or mirror the compaction infiltration penalty into the scalar `updateSoilWithFlux` path so trafficability and water stress respond to compaction.
+
+### F11 — No paired compaction counterfactual lens
+
+**Finding.** The prompt's own current-implementation note records this caveat and it is still true. `ENVIRONMENTAL_LENSES` (`lifecycle-drivers-environmental.ts`) has `compaction_stone` (a static careful/control state swap) and `COUNTERFACTUAL_SPECS` has `mud-trafficability-machine-wear-farmer` (compaction + machine wear) and `heavy-rain-crusting-farmer` (compaction + soil N), but no `wet-traffic-compaction-farmer` spec. There is no paired careful-vs-neglect evidence for this lens.
+
+**Evidence.** `source-verified`: `src/farmbench/runner/lifecycle-drivers-environmental.ts` (`ENVIRONMENTAL_LENSES`, `COUNTERFACTUAL_SPECS`).
+
+**Fix.** Add a `fieldLens('wet-traffic-compaction-farmer', 'field.compaction', { compaction: 0, ...FERTILE }, { compaction: 0.9, ...DEPLETED }, ['firm', 'smeared'])` (or a dedicated entry with the wet/forced pass inputs) to `COUNTERFACTUAL_SPECS`, matching the existing lens naming scheme.
+
+## Low
+
+### F12 — A shallow till seeds `deepCompaction` from surface compaction
+
+**Finding.** `deepCompaction = clamp((field.deepCompaction ?? field.compaction ?? 0) * (1 - 0.55 * deepRelief) + uplift * 0.15)`. On a field with surface compaction and no subsoil record (the normal default), any shallow till copies the surface value into `deepCompaction`, which then applies the `1 - 0.08 × deepCompaction` rooting penalty.
+
+**Fix.** Only read from the previous `field.deepCompaction` (default 0) and only change it on a validated `deep_till`; keep the shallow pass from writing the subsoil layer.
+
+### F13 — Freeze-thaw/biology relief is skipped at field capacity
+
+**Finding.** The agronomy Night pass applies `× 0.999` only when `liveWfps < 0.5` (`DENITRIFICATION_ONSET_WFPS`). A loam at field capacity is exactly WFPS 0.5 and anything wetter (e.g. clay_loam at field capacity 0.578) gets no relief; only drier fields self-heal by 0.1%/night.
+
+**Fix.** Gate the relief on a moisture band expressed relative to field capacity (e.g. below 0.85 PAW) or on a freeze/thaw event rather than `WFPS < 0.5`.
+
+### F14 — `get_field_status` omits the compaction projection/deep state
+
+**Finding.** `get_field_status` exposes `compaction` (number), `waterFilledPoreSpace`, `soilWaterMm`, `soilTempC`, `trafficable`, `trafficabilityReason`, but not `compactionProjection`, `deepCompaction` or `rootingDepthCm` (those appear only in `get_observation` once a compaction record exists). An agent orienting on the narrower status read cannot see its yield drag or subsoil state.
+
+**Fix.** Project `compactionProjection`, `deepCompaction` and `rootingDepthCm` in the `get_field_status` row (same helper as `projectFieldBlocks`).
+
+### F15 — Work-window seam is absent before the first tick
+
+**Finding.** `createRun` leaves `extendedSystems.workWindow` undefined; `createClimateSystem` enables it on the first tick. Before that, `assessWorkWindow` treats smoke/lightning as neutral (all open) rather than computing from `workWindowForDay`.
+
+**Fix.** Seed the seam in `buildStartingState`/`createRun` (as the climate system does) so a day-1 read is accurate.
+
+### F16 — `no_till` forbids deep ripping
+
+**Finding.** `TILLAGE_FORBIDDEN_OPERATIONS.no_till` contains `till`; deep ripping is built as a `till` work order, so a no-till field cannot be deep-ripped (`TILLAGE_SYSTEM_CONFLICT`, `NO_TILL_FORBIDS_TILL`).
+
+**Fix.** Treat a `deep_till` effect as a distinct operation for the tillage-conflict check (`tillageConflictReason` / `start_work_order` call) so no-till forbids surface tillage but allows a subsoiler pass.

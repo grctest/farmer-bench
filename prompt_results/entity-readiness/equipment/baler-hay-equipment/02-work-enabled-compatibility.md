@@ -1,39 +1,45 @@
-# Stage 2 — Work enabled and compatibility (power, mount, operator, crop scope)
+# 2. Work enabled and compatibility
 
-**Stage verdict: Fully functional**
+## Scope
 
-## Trace
-
-| Aspect | Current source | Evidence class |
-|---|---|---|
-| Public tool / action | `manage_forage {action:'schedule', operation:'bale_forage'|'mow_forage'|'rake_forage'}` (field_work, order 24.85, M/A/E) and `createOperationWorkOrder` / `activate_work_order`. `configure_machine` (machinery-configure.ts, order 47.5, M/A/E) binds attachment/header. | source-verified |
-| Registration / availability | `FORAGE_OPERATIONS = ['mow_forage','rake_forage','bale_forage']` distinct; `bale_straw` is a separate work-order operation in `WORK_ORDER_OPERATIONS`; no alias collapses straw and forage. `bale_forage` requires `effectData.kind === 'forage_field'` (ENABLING_TOOL_REQUIRED → `manage_forage`); `bale_straw` requires surface residue (`NO_RESIDUE`). | source-verified |
-| Handler | `registry-work-order-forage.ts#forageToolEntries` (`manage_forage schedule`); `registry-work-orders.ts#createOperationWorkOrder` (operation gates at ~1137–1182); `registry-work-order-activation.ts#activateOperationWorkOrder`. | source-verified |
-| Engine mutation | `scheduler/work-orders.ts#createWorkOrder`, `#activateWorkOrder` (optional `ActivationCapabilityVerdict`); `scheduler/machine-capability.ts#machineCapabilityVerdict`. | source-verified |
-| Scheduler / Night caller | `scheduler/index.ts#runScheduler` / `createSchedulerSystem` dispatch only capability-verified orders; `machineCapabilityVerdict` is shared by activation and dispatch. | source-verified |
-| Persisted state / invariants | `state.workOrders[]` with `machineId`, `operatorId`, `attachmentId`, `effectData`, `trafficOverride`; `assertStateInvariants` checks bound machine/operator and operation/`effectData.kind` coupling. | source-verified |
-| Observation / alert | `buildObservation` publishes proposed orders naming `activate_work_order` with machine/operator; `capacity.ts#capacityTruthView` publishes governing constraint (`tractor`, `implement`, `crop-scope`, `fuel-buffer`, `crew`). | source-verified |
-| Ledger / NAV | Binding charges 0.5 h attach/switch time via `machinery-configure.ts` (`updateWorkerDay` + `switchHoursPending`/distance) and posts fuel/wear at completion via `postWorkOrderCosts`. | source-verified |
-
-## Gate assessment
-
-- **Exposed** ✅ — distinct registry entries; catalog carries both capabilities; one canonical tool per operation, no shadow registration (`TOOL_BY_NAME` throws on duplicates).
-- **Reachable** ✅ — a 75 hp tractor exists at opening; `PREREQUISITE` for mow on a cutable stand; `ENABLING_TOOL_REQUIRED` for a generic bale_forage order; `NO_RESIDUE` for bale_straw without residue; operator gate via `workerAvailable`/qualification.
-- **Executed** ✅ — `checkMachineConfigure` refuses a tractor below `required_power_hp = 75` with reason "implement needs 75 hp but the power unit offers X hp" (`IMPLEMENT_INCOMPATIBLE`, data.reason specific); `machineCapabilityVerdict` enforces the same for attachment and bare-implement binding; a bare baler cannot self-power an order.
-- **Effective** ✅ — attach/switch `ATTACH_SWITCH_HOURS = 0.5` and `SWITCH_TRAVEL_KMH = 8` charged; 1.5 m catalog width drives `planOperationCapacity` (caller width echoed ignored when changed).
-- **Observable/recoverable** ✅ — rejection codes + enabling tools (`configure_machine`, `manage_forage`, `activate_work_order`) surfaced.
-- **Settled/durable** ✅ — work order persists binding; invariants check coupling.
-- **Repeatable** ✅ — rebind after repair/resume re-runs the same capability verdict.
+Binding a bale work order to the baler, a ≥75 hp tractor, an operator and eligible cut forage/straw; `checkMachineConfigure` horsepower floor; both `bale_straw` and `bale_forage` attachments; the 0.5 h attach/switch charge; no shadow registration; no work unattached or without a windrow/residue.
 
 ## Evidence matrix
 
-| Check | Result | Source |
-|---|---|---|
-| Power floor | required 75 hp, reason string specific | `machinery.ts#checkMachineConfigure:918–926`; `machine-capability.ts:781–797` |
-| Capability per operation | `implementCapabilities.includes(operation)` | `machinery.ts#checkMachineConfigure:928–938`; `machine-capability.ts:769–779` |
-| Attach/switch cost | 0.5 h + 8 kph switch trip | `machinery.ts#ATTACH_SWITCH_HOURS`, `#SWITCH_TRAVEL_KMH`; `machinery-configure.ts:743–768` |
-| Capacity from catalog | width 1.5 m when implement row resolved | `registry-work-orders.ts#planOperationCapacity:625–707` |
-| Bale_forage plan gate | `ENABLING_TOOL_REQUIRED` → manage_forage | `registry-work-orders.ts:1137–1150` |
-| Bale_straw residue gate | `MIN_BALE_RESIDUE_KG_HA`, `NO_RESIDUE` | `registry-work-orders.ts:1167–1182` |
+| Requirement | Exact source symbol(s) | Evidence class | Result |
+|---|---|---|---|
+| 75 hp floor enforced on bind | `src/farmbench/engine/machinery.ts#checkMachineConfigure` (894, power block ~960); callers: `src/farmbench/tools/registry-work-order-activation.ts` (1577), `src/farmbench/tools/registry/machinery-configure.ts` (390) | source-verified | Pass — refuses when `powerHp < requiredPowerHp` with a reason naming both values; code is generic `IMPLEMENT_INCOMPATIBLE` (F-BAL-10) |
+| Implement must carry the operation | `checkMachineConfigure` (`implementCapabilities.includes(operation)`) | source-verified | Pass — baler carries `bale_straw` and `bale_forage`; a tractor alone cannot claim either |
+| Tractor-mounted implement cannot power itself | `src/farmbench/engine/scheduler/machine-capability.ts` (~645): mount `tractor` + `required_power_hp` without an attachment → `IMPLEMENT_INCOMPATIBLE` | source-verified | Pass |
+| 0.5 h attach/switch charged | `checkMachineConfigure` → `switchHours` (`ATTACH_SWITCH_HOURS = 0.5`), `switchKm` via `travelSpeedKphFor` + `SWITCH_TRAVEL_KMH`; persisted on activation (`switchHoursPending`, `MAX_SWITCH_HOURS_PENDING = 8`) and consumed in the scheduler | source-verified | Pass |
+| `machineryToolEntries` exposes both bale attachments | `get_machinery_status` catalog projection (`capabilities: [...item.capabilities]`, `powerRequirementHp`, `workingWidthM`) | source-verified | Pass |
+| No shadow registration for either op | `TOOL_REGISTRY` duplicate-name assertion (`src/farmbench/tools/registry.ts` ~948); single bale path is `manage_forage` (`registry-work-order-forage.ts#forageToolEntries`) for `bale_forage` and `start_work_order` for `bale_straw` | source-verified | Pass |
+| `bale_forage` requires a `forage_field` plan | `src/farmbench/tools/registry-work-orders.ts` (1189): `ENABLING_TOOL_REQUIRED` → `manage_forage` | source-verified | Pass |
+| `bale_straw` requires surface residue | `registry-work-orders.ts` (1216) `NO_RESIDUE` below `MIN_BALE_RESIDUE_KG_HA` | source-verified | Pass |
+| No work without a windrow | `manage_forage schedule` for rake/bale requires an active (non-baled) windrow (`PREREQUISITE`) | source-verified | Pass |
+| Operator qualified | `src/farmbench/engine/scheduler/index.ts` (262/265: `bale_straw`/`bale_forage` → `machine_operator`) | source-verified | Pass |
+| Attachment must be owned/delivered/grounded-checked | `registry-work-order-activation.ts` `resolveFleetBinding`; `machineGrounded`/`machineDelivered` | source-verified | Pass (`UNKNOWN_MACHINE`, `MACHINE_OUT_OF_SERVICE`, `MACHINE_LAID_UP`, `MACHINE_NOT_DELIVERED`) |
 
-Back to the [pack index](README.md).
+## End-to-end trace
+
+| Layer | Detail |
+|---|---|
+| Public tool/action & schema | `manage_forage` (field_work, order 24.85; `action: schedule`, `operation: bale_forage`, `fieldId`, `storageId`, `acres`); `start_work_order` (scheduler, order 10; `operation: bale_straw`, `machineId`, `attachmentId`, `operatorId`); `activate_work_order` (order 12); `configure_machine` (machinery, order 47.5). |
+| Registration / availability | `forageToolEntries` registers `manage_forage`; `schedulerToolEntries` registers `start_work_order`/`activate_work_order`; `configureMachineToolEntry` registers `configure_machine`. All M/A/E. |
+| Handler | `manage_forage schedule` validates the operation, resolves the windrow (must exist and not be baled), locks `acres` to `windrow.cutAcres`, rejects `zoneId`, and calls `createOperationWorkOrder` with `effectData.kind = 'forage_field'`. Activation binds tractor (`machineId`) + baler (`attachmentId`/configured) + operator. |
+| Engine mutation | `createOperationWorkOrder` derives capacity from the baler row (1.5 m × 6 kph fallback → `areaRateAcH`), sets `configuredAttachmentId`, `switchHoursPending`, `totalDistanceKm`. Activation stamps order state and the machine's `attachmentId`. |
+| Scheduler / Night caller | `createSchedulerSystem` calls `runScheduler`; `machineCapabilityVerdict` re-checks the bound machine's capability and horsepower at dispatch; `switchHoursPending` is debited from progress each tick. |
+| Persisted state & invariants | Order: `operation`, `acres`, `effectData` (`forage_field` with `cropId`/`storageId`), `machineId`, `operatorId`, `configuredAttachmentId`, `switchHoursPending`. Machine: `attachmentId`, `configure`. `assertStateInvariants` rejects a work order referencing an unknown machine. |
+| Observation / alert | `get_action_capacity`; `get_machinery_status` publishes `attachmentId`/`configure`; rejection `data.enablingTool` names `manage_forage`/`configure_machine`. |
+| Ledger / NAV settlement | No cash at bind; switch hours become fuel/wear during progress via `postWorkOrderCosts`. |
+| Exact source symbol(s) | `src/farmbench/engine/machinery.ts#checkMachineConfigure`, `#ATTACH_SWITCH_HOURS`; `src/farmbench/tools/registry-work-order-activation.ts`; `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`; `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`; `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries`. |
+
+## Detail
+
+- **Horsepower** — a 75 hp `utility_tractor_75` clears the floor; any lower-power tractor is refused with a reason stating "implement needs 75 hp but the power unit offers N hp". The refusal code is shared (`IMPLEMENT_INCOMPATIBLE`), not dedicated (F-BAL-10).
+- **Switch** — attaching a baler to a tractor charges 0.5 h and `0.5 × travelSpeed` km, consumed from the order's progress.
+- **Unattached** — a bare tractor cannot claim `bale_*` (capability check) and the baler cannot self-power (mount/required-power check); this is a genuine two-machine chain.
+
+## Stage status
+
+**Fully functional (source-verified)** except the generic underpowered-tractor code (F-BAL-10, Low). No runtime probe.

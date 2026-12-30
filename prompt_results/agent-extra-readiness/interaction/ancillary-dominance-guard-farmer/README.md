@@ -1,62 +1,43 @@
-# Ancillary dominance guard — agent-readiness audit (re-run)
+# Prompt: The ancillary-dominance guard farmer
 
-**Lens.** Ancillary income cannot dominate a season, yet capped calls still post
-real cash.
+Audit of `prompts/extra-prompts/interaction/05-ancillary-dominance-guard-farmer.md` against current source plus fixed-seed `--seed 1` dispatcher probes, 2026-12-29.
 
-**Persona.** An AI agent on a 365-day season repeatedly invokes posted ancillary
-offers to farm the cap, checks that a dominance guard stops income from
-overwhelming the season, checks that each capped-but-accepted call still settles
-real cash, and watches for a cap being misclassified as a rejection that would
-accrue a three-strike lockout.
+## Verdict
 
-**Verdict: READY-WITH-MATERIAL-GAPS.** The core cap-and-settle loop is live and
-correct on a single path: `record_ancillary_income` calls
-`ancillaryDominanceGuard`, `phaseAncillaryCapCents`,
-`cappedAncillaryIncomeCents` and `seasonAncillaryRemainingCents`, clips gross,
-posts a balanced ledger entry (cash + `custom_work`), and returns `OK` — never a
-rejection — so a capped call cannot accrue a strike. However, the published
-season ceiling is enforced **separately** by two independent live settlement
-paths that do not share a counter, so combined ancillary income can reach about
-twice the documented $40,000 ceiling; the named `ancillaryDominanceGuard`
-verdict is advisory rather than the enforcement point; and pre-action
-observation exposes only a conditional season headroom.
+**Supported with medium observability gaps; the suspected cap-as-rejection seam is absent.**
 
-## Method / evidence labels
+`ancillaryDominanceGuard`, `phaseAncillaryCapCents`, `cappedAncillaryIncomeCents` and the shared `extendedSystems.ancillary` ledger are all live on the public tool path. Capped calls return `OK`, post real cash to the ledger, and never accumulate strikes; repeated calls at the phase and season boundaries stay lockout-free. The gaps are read-side: the observation does not publish the ancillary offers (neighbour offers) or the cap/headroom before the agent acts, and one result field reports pre-call phase headroom while its season sibling reports post-call headroom. A custom-work call that omits `ownerHours` also bypasses the 12-hour owner bound.
 
-- **source-verified** — read in this checkout; all findings cite a file/symbol
-  pair with its live-caller chain.
-- **committed-doc** — `lat.md/*.md` and root `README.md`, read first.
-- **runtime-probed: none.** Per operator instruction no tests, test harnesses,
-  dispatcher probes, CI checks, or live model/provider APIs were invoked. The
-  fixed-seed `--seed 1` dispatcher probe called for by the prompt was explicitly
-  skipped; runtime behavior was **not** re-probed. Findings rely on static
-  file/symbol evidence only.
-- **historical-lead** — the previous report in this folder was read as a lead
-  only; its claims were re-derived from current source (see
-  [Resolved since prior audit](findings-and-fixes.md#resolved-since-prior-audit)).
-- No source, test, catalog, config, or `lat.md` file was modified.
+## Evidence summary
 
-## Design-doc anchors read
+| Check | Result | Evidence class |
+|---|---|---|
+| `record_ancillary_income` provider-visible and phase-gated M/A/E | Verified | source-verified + runtime-probed |
+| Observation shows ancillary offers + cap headroom before acting | **Gap** | runtime-probed |
+| `quote_custom_job` enumerates neighbour offers on seed 1 | Verified (3 offers) | runtime-probed |
+| `ancillaryDominanceGuard` live on the settlement path | Verified (2 live callers) | source-verified |
+| `phaseAncillaryCapCents` shared across all ancillary paths | Verified | source-verified + runtime-probed |
+| Capped call posts real cash and returns `OK` | Verified (6000c morning, 9000c afternoon, 4500c evening) | runtime-probed |
+| Season ceiling blocks further income at 4,000,000 cents | Verified | runtime-probed |
+| Cap is not misclassified as a rejection and does not strike out | Verified (4 repeated capped calls: 0 failures, 0 locks) | runtime-probed |
+| Genuine rejection (`NO_OFFER`) still hits the three-strike lock | Verified (third identical call `LIMIT_REACHED`) | runtime-probed |
+| Fixed-seed 365-day evidence of the dominance ceiling | **Gap** (committed scripted year never reaches a cap) | artifact + source-verified |
 
-`enterprise-economics#Ancillary income`, `community-welfare#Owner work capacity`,
-`finance-night`, `error-model`, `tools#Dispatcher sessions`, `tool-domains`,
-`tool-catalog`, `public-api`, `api-barrels`, `simulation`, `state-model`,
-`state-seams`, `invariants`, `core-primitives`, plus all remaining non-test
-`lat.md/*.md` docs and the root `README.md`. `plans/`, `deferred/`,
-`lat.md/tests/**` and `lat.md/.cache/**` were not read.
+## Report contents
 
-## Stage documents
+- [01-orientation.md](01-orientation.md) — observation, cap headroom, and strike status before acting
+- [02-offer-enumeration.md](02-offer-enumeration.md) — discovering and invoking ancillary offers
+- [03-dominance-guard.md](03-dominance-guard.md) — `ancillaryDominanceGuard` and its live callers
+- [04-cap-computation.md](04-cap-computation.md) — `phaseAncillaryCapCents` and cumulative phase rules
+- [05-capped-settlement.md](05-capped-settlement.md) — `cappedAncillaryIncomeCents` and real cash posting
+- [06-rejection-vs-cap.md](06-rejection-vs-cap.md) — cap vs genuine rejection classification
+- [07-three-strike-lockout.md](07-three-strike-lockout.md) — strike counters and cap behaviour
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md) — fixed-seed evidence and year-scale artifacts
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact fixes
+- [verification.md](verification.md) — scenario, probes, anchors, and limitations
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Strike status is visible; cap headroom is only a conditional season number. |
-| 2 | Offer enumeration | [02-offer-enumeration.md](02-offer-enumeration.md) | Two live offer sets are enumerable; both accept agent-posted `custom_offer:` rows. |
-| 3 | Dominance guard | [03-dominance-guard.md](03-dominance-guard.md) | Live-called, but its verdict only sets data flags and a notice; the `min()` clamps do the blocking. |
-| 4 | Cap computation | [04-cap-computation.md](04-cap-computation.md) | Phase table and invariants are live; season ceiling is tracked twice, independently. |
-| 5 | Capped settlement | [05-capped-settlement.md](05-capped-settlement.md) | Capped-but-accepted calls post real cash on both live paths. |
-| 6 | Rejection vs cap | [06-rejection-vs-cap.md](06-rejection-vs-cap.md) | Every capped path returns `OK`; a cap is never a rejection. |
-| 7 | Three-strike lockout | [07-three-strike-lockout.md](07-three-strike-lockout.md) | Only non-ok codes accrue strikes; repeated capped calls never lock out. |
-| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Invariants and notice exist; no committed cap-farming artifact; no runtime probe run. |
+## Method
 
-Ranked findings and exact file/symbol fixes:
-[findings-and-fixes.md](findings-and-fixes.md).
+- Scenario: seed `1`, ruleset `realism_v1`, difficulty `standard`, observability `full`, default opening, 365-day declared horizon. Runtime probes ran through the public dispatcher (`createRun` → `createSession` → `invokeTool`).
+- Evidence classes: `source-verified` (symbol and live caller read from current source), `runtime-probed` (observed dispatcher envelope on seed 1), `artifact` (committed seed-1 reference JSON).
+- No full 365-day live dispatcher run was performed (a simulated day costs ≳10 s). Short fixed-seed probes plus source verification and the committed reference artifacts are used for year-scale evidence; see [verification.md](verification.md).

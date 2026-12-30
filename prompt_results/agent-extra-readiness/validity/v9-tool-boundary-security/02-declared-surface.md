@@ -1,74 +1,43 @@
-# 02 · Declared surface: `providerVisibleTools()` and `exportToolSchemas()`
+# 02 Declared surface
 
-## What the docs say
+## Scope
 
-`lat.md/tools.md#Tool registry` (lines 9-15) and
-`lat.md/public-api.md#Tool envelopes` (lines 19-25) describe one immutable
-registry, a provider-visible projection that hides placeholders, and a schema
-export that is the provider-facing view. `lat.md/tool-domains.md#Registry groups`
-adds that `availableToolsForState` is the second filter (phase, prerequisites,
-farm state), and `providerToolsForSession` is what a provider actually receives.
+Enumerate `providerVisibleTools()` and `exportToolSchemas()` as the real declared/exposed lists.
 
-## What the code does
+## What the contract says
 
-- `isAgentAdmitted` (`src/farmbench/tools/registry.ts:962-964`) is the single
-  admission authority: `placeholder !== true && agentSafe !== false`.
-- `providerVisibleTools()` (`registry.ts:968-970`) = `TOOL_REGISTRY` plus alias
-  entries, filtered by `isAgentAdmitted`.
-- `exportToolSchemas()` (`registry.ts:1157-1218`) = `providerVisibleTools().map(tool => ({ name: tool.name, ... }))`
-  (line 1171), cached in `SCHEMA_CACHE`.
-- `availableToolsForState` (`registry.ts:1053-1088`) is the real per-round
-  allowlist used by the dispatcher; `providerToolsForSession`
-  (`src/farmbench/providers/prompt.ts:1070-1088`) filters `exportToolSchemas()`
-  by `availableTools(session)` and dedupes by name.
+- `lat.md/tools.md#Agent tools` — `TOOL_REGISTRY` is the immutable superset, `providerVisibleTools` hides gated placeholders, `exportToolSchemas` projects the provider-facing schema view.
+- `lat.md/validity-evidence.md#Automated evidence assembly` — "a measured tool boundary where declared tools come from `providerVisibleTools()` and exposed tools from `exportToolSchemas()`".
 
-## What works
+## Measured surface (seed 1, `probes/probe-02-declared-surface.seed1.ts`)
 
-- One admission authority is genuinely shared by the prompt, the schema export
-  and dispatch; aliases are exported and dispatcheable
-  (`tests/unit/tools/tool-name-surface.test.ts:57-86`).
-- No placeholder tools exist in this tree (`rg 'placeholder: true'` finds none),
-  and no tool is marked `agentSafe: false`, so today the admitted set is the
-  whole registry plus aliases.
+| Surface | Count | Source |
+|---|---|---|
+| `TOOL_REGISTRY` (`listTools()`) | 527 | `src/farmbench/tools/registry.ts#listTools` |
+| `providerVisibleTools()` | 534 | `src/farmbench/tools/registry.ts#providerVisibleTools` (`TOOL_REGISTRY` + 7 `ALIAS_TOOL_ENTRIES`, filtered by `isAgentAdmitted`) |
+| `exportToolSchemas()` | 534 | `src/farmbench/tools/registry.ts#exportToolSchemas` |
+| Available in the current phase (`availableTools(session)`) | 521 | `src/farmbench/runner/dispatcher.ts#availableTools` |
+| Committed docs manifest `docs/reference/tools.json` | 526 | `scripts/docs_tools.ts` output |
 
-## What is broken or missing
+- `hiddenFromProvider: []` — no placeholder is provider-visible.
+- `declaredNotExposed: []` and `exposedNotDeclared: []` — the two lists are identical, not merely equal in count.
+- `measureLiveToolBoundary()` returns `declaredToolsOnly: true`, `undeclared: []`, `missing: []`.
 
-**The "declared" list and the "exposed" list are the same list.** Because
-`exportToolSchemas()` iterates `providerVisibleTools()`, the two inputs to
-`measureToolBoundary` (`src/farmbench/validity/capabilities.ts:289-302`) are
-identical by construction at every live call site:
+## Works
 
-- `src/farmbench/validity/evidence.ts:488-489`
-- `src/farmbench/validity/production-verifiers.ts:113-114`
-- `src/farmbench/validity/capabilities.ts:313-314` (`measureLiveToolBoundary`)
+- The provider-visible admission authority (`isAgentAdmitted`) is applied in one place and the export follows it, so a `placeholder` tool cannot be discovered by an agent (`tools.md#Tool registry`).
+- The phase-gated `availableTools(session)` is narrower than the declared set and is what the dispatcher actually admits.
 
-The test `tests/unit/tools/tool-name-surface.test.ts:65-70` asserts
-`undeclared == []`, `missing == []`, `declaredToolsOnly == true`; it can never
-observe anything else. The dashboard route
-`src/_elysia/app/src/routes/runs.ts:188-194` publishes the same tautology as the
-run's "security" section.
+## Broken or missing for an AI agent
 
-A real undeclared tool would have to enter through an adapter or a second
-registry path, not through `TOOL_REGISTRY`; the comparison never looks at the
-adapter's per-phase surface (`providerToolsForSession`) or at dispatch admission
-(`availableToolsForState`), so it could not see one anyway.
+1. **The "declared" and "exposed" lists are not independent evidence.** `exportToolSchemas()` is literally `providerVisibleTools().map(...)` (`src/farmbench/tools/registry.ts` lines ~1208–1222), so enumerating both says nothing about a deployed/committed contract. There is no pinned tool-name manifest that V9 compares against — `docs/reference/tools.json` exists (toolCount 526) but is never read by `capabilities.ts` / `production-verifiers.ts`.
+2. **The prompt slice is not the declared surface.** `src/farmbench/providers/prompt.ts` truncates `Available tools:` to `MAX_PROMPT_TOOL_NAMES` (200) with an explicit `(+N more in native schemas)` suffix. At seed 1 the observation showed 521 available tools, so a text-only agent sees at most 200 names; V9 does not treat the 200-name slice as a separate boundary.
+3. **Drift is already visible in the committed manifest**: `docs/reference/tools.json` says `toolCount: 526` while the live registry has 527 (534 with aliases). Nothing in the gate can notice that because V9 never reads the manifest.
+4. The 7 alias entries (`ALIAS_TOOL_ENTRIES`) are provider-visible but are not scanned by the capability probes, which iterate `listTools()` = `TOOL_REGISTRY` only (`src/farmbench/validity/capabilities.ts#probeNoSystemTools`, `#probeNoOracleTools`).
 
-## Fixes
+## Fix
 
-- Compare against an independently produced list. Options, in increasing
-  strength:
-  1. Declared: `providerVisibleTools()`. Exposed: the union over all phases of
-     `availableToolsForState(openingState, phase)` plus the aliases admitted by
-     dispatch. That at least proves dispatch never admits a name outside the
-     registry.
-  2. Capture the actual `ProviderTool[]` handed to each adapter
-     (`providerToolsForSession`) in a session fixture and compare its names to
-     the declared list, so an adapter that injects a tool is caught.
-  3. Keep a committed snapshot of the declared surface
-     (`api-manifest.json` already pins exports) and fail when the live list
-     drifts, so a new tool must be reviewed rather than silently appearing on
-     both sides of the comparison.
-- Add a negative unit test that feeds `measureToolBoundary` lists that differ
-  (already present in `tests/unit/validity/recompute.test.ts:213-243`) **and** a
-  test on `measureLiveToolBoundary` that mocks one side. The current live test
-  only restates the construction.
+- Derive "declared" from an independent committed artifact: regenerate and read the `docs/reference/tools.json` name set (or a dedicated `tool-allowlist.json`), and make `measureToolBoundary` compare the live `exportToolSchemas()` names to that commit; fail closed when the manifest is missing, as `validity.md#Independent verifiers` already promises for other gates.
+- Iterate `providerVisibleTools()` (including aliases) in `probeNoSystemTools` and `probeNoOracleTools`, not `listTools()`.
+- Treat the prompt tool-name slice as an explicit surface in `get_validity_status` (e.g. `promptToolSlice: { shown: 200, total: 521 }`) so an agent understands what it can see.
+

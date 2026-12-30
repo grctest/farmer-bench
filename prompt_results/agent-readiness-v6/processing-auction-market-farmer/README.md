@@ -1,47 +1,39 @@
-# Agent readiness: the processing-and-auction-market farmer
+# The processing-and-auction-market farmer
 
-Source-verified audit of the cull-and-meat seller's outlet tech tree (carcass processor slots vs. live ring) over a 365-day season through the public tool surface.
+Audit of `prompts/scenario-prompts/73-processing-auction-market-farmer.md`, re-derived from current source on 2026-12-29. Scope: cull-and-meat outlet routing (processor slots vs. live auction) over a 365-day season through the public tool surface. Breeding, feeding, health programmes and finished-goods processing are out of scope except where an outlet decision reads them.
 
-## Verdicts
+## Verdict
 
-| Lens | Result |
-| --- | --- |
-| **Overall** | **Partially functional** |
-| Technical support | **Partially functional** — the processor/auction/cull/inventory loop is live end-to-end (real handlers, engine mutations, Night settlement, NAV), but capacity reservation, scheduled-id allocation, gate-consequence persistence and one provider schema are defective. |
-| Economic viability | **Not verifiable** — source-only audit. No fixed-seed dispatcher probe was authorized and no tests were run; source arithmetic cannot prove a persona reaches profit. |
+**Partially functional** — the outlet loop (orientation → processor → auction → sale gates → weight advice → settlement → NAV) is wired end to end in current source, but processor capacity is not reserved per pickup day and one processor outlet (`sell_product channel=processor`) bypasses capacity entirely (PA-01, PA-02).
 
-## Run / evidence context
+- Technical support: **supported with two Medium defects** — every named symbol resolves and has a live caller on the main path; `send_to_processing` future-day reservations are recorded against the current day, and `sell_product` processor pickups are never capacity-checked (`PA-01`, `PA-02`).
+- Economic result: **not re-probed** — no fixed-seed 365-day dispatcher probe was authorised or executed, so persona profitability is not claimed. The arithmetic that would decide profitability is source-verified only.
 
-- **Ruleset:** `realism_v1`; **livestock detail:** `individual` (`src/farmbench/engine/run-config.ts#resolveRunConfig` lines 233-235, `#resolveLivestockDetail` line 139).
-- **Opening scenario:** a working farm with the `livestock` domain present (`hasDomain(state,'livestock')`), which is the prerequisite that exposes `send_to_processing`, `sell_product` and the livestock mutation tools (`src/farmbench/tools/registry.ts#LIVESTOCK_ONLY_TOOLS`, `#availableToolsForState` lines 1041-1078).
-- **Horizon:** 365 crop days × 4 phases = 1,460 ticks; processor pickup defaults to 14 days out.
-- **Seed:** none used. No runtime probe and no test were executed. All claims are **source-verified** from current `src/farmbench` and current `lat.md/`; committed artifacts are treated as dated leads only.
+## Evidence classes
 
-## Evidence-class legend
+| Class | Use in this pass |
+|---|---|
+| **source-verified** | All findings and trace rows below, read directly from current `src/` and `lat.md/` on 2026-12-29. |
+| **committed-artifact** | Design intent only (`lat.md/` docs, `CHANGELOG.md`); never treated as proof of current behaviour. |
+| **runtime-probed** | None. No dispatcher probe, no `bun test`, no model provider was run. |
+| **historical** | Prior audit notes supplied in the prompt; used only as leads and re-checked against source. |
 
-- **source-verified** — derived from current source symbols and their live callers (this audit).
-- **committed-artifact** — a checked-in report/manifest; dated lead, not proof of current behavior.
-- **runtime-probed** — a fixed-seed dispatcher run. None performed.
-- **historical** — a prior audit claim retained only as a probe lead.
+Seed / ruleset / opening state / horizon: no runtime evidence was produced, so no seed-bound claim is made. Any future probe for this persona must record seed, ruleset, opening scenario and 365-day horizon explicitly.
 
-## Documents
+## Report contents
 
-| File | Stage |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | Stage 1 — orientation: observation, herd status, processor queue, movement ledger, market rhythm |
-| [02-processor-path.md](02-processor-path.md) | Stage 2 — `send_to_processing` and `manage_livestock action=processor_delivery` |
-| [03-auction-path.md](03-auction-path.md) | Stage 3 — `manage_livestock action=auction` |
-| [04-sale-gates.md](04-sale-gates.md) | Stage 4 — sale gates across every outlet |
-| [05-weight-advice.md](05-weight-advice.md) | Stage 5 — `manage_markets action=weight` |
-| [06-settlement.md](06-settlement.md) | Stage 6 — receivables, fees, inventory lots, ledger and NAV |
-| [07-profit-and-repeatability.md](07-profit-and-repeatability.md) | Stage 7 — profit, second cycle, terminal state |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact file/symbol fixes and positive/negative regressions |
-| [verification.md](verification.md) | Trace coverage, resolved items, scope and limitations |
+- [01-orientation.md](01-orientation.md) — discovery via `get_observation`, `get_herd_status`, `get_processor_queue`, `get_livestock_movements`, `manage_markets action=weight`.
+- [02-processor-path.md](02-processor-path.md) — `send_to_processing` and `manage_livestock action=processor_delivery`.
+- [03-auction-path.md](03-auction-path.md) — `manage_livestock action=auction`.
+- [04-sale-gates.md](04-sale-gates.md) — all-outlet gate parity, rollback, enabling tools.
+- [05-weight-advice.md](05-weight-advice.md) — `manage_markets action=weight` aliases and `weightKg`.
+- [06-settlement.md](06-settlement.md) — receivables, pickups, inventory lots, fees, ledger, NAV.
+- [07-profit-and-repeatability.md](07-profit-and-repeatability.md) — second-cycle and terminal-state assessment.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regression scenarios.
+- [verification.md](verification.md) — anchor and caller verification matrix.
 
-## Finding counts
+## Method
 
-- Critical: 0
-- High: 0
-- Medium: 5 (PA-02, PA-03, PA-04, PA-05, PA-06)
-- Low: 2 (PA-07, PA-08)
-- Resolved since prior audit (not open): PA-01 and the two prior processor suspicions.
+- Read all non-test Markdown under `lat.md/` (excluding `tests/` and `.cache/`), root `README.md` and `CHANGELOG.md`; cross-checked every symbol against current source.
+- Traced `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` → `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → Night scheduler → observation → ledger/NAV → invariants.
+- `plans/`, `deferred/`, `bun test`, the full check chain and a live model provider were not used. No source, tests, catalogs, configuration or `lat.md/` files were modified.

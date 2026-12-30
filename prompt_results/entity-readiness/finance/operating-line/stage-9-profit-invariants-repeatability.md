@@ -1,64 +1,94 @@
 # Stage 9 — Profit, invariants and repeatability
 
-Persona: seed `1` · ruleset `realism_v1` · standard opening · 365-day horizon (1,460 ticks). Runtime **not re-probed**: no fixed-seed run was executed in this audit.
+## Scope
 
-## Accounting reconciliation (source-derived)
+Reconcile a fixed-seed 365-day year for `operating line` through all cash flows, fees and
+the final settlement, repeat a second year to prove the position and standing persist, and
+report technical support and economics separately. Seed `1`, ruleset `realism_v1`, opening
+`standard`, horizon 365 days (+ second year). Evidence class: `source-verified` only — no
+run was executed.
 
-| Leg | Posting | Effect on NAV |
+## Accounting reconciliation (source)
+
+| Event | Ledger posting | Cash | Debt | NAV |
+|---|---|---|---|---|
+| Draw | debit `cash`, credit `operating_loan` | +amount | +amount | zero delta (asset +cash, liability +debt) |
+| Night interest | debit `interest`, credit `accrued_interest` | 0 | +interest | NAV −interest |
+| Repayment | debit `accrued_interest`/`operating_loan`, credit `cash` | −payment | −payment | zero delta (both sides) |
+| Covenant waiver fee | debit `professional_fees`, credit `cash` | −25,000¢/breach | 0 | NAV −fee |
+| Overdraft distress | debit `fines`, credit `cash` | −10,000¢ (once/year) | 0 | NAV −fee |
+| Collateral payoff | debit `operating_loan`, credit `cash` | −principal | −principal | zero delta |
+| Full line payoff | none | 0 | 0 | reputation +3 (not NAV) |
+
+`postLedgerEntry` asserts debits == credits and monotonic `POST-` ids; `applyEffects`
+validates `assertStateInvariants` after every effect. Invariants relevant to the line:
+
+- `cashCents === accountBalanceCents(ledger, 'cash')` (`assertSummaryInvariants`)
+- `debtCents === operating_loan + accrued_interest` once any line posting exists
+  (`assertLedger`, `src/farmbench/engine/state/invariants.ts`)
+- `termLoans` ledger equality, non-negative `debtCents`/`operatingLineCents`
+  (`assertNonNegative`, `assertFinance`)
+- year-scoped markers (`assertProgramsState`)
+
+## 365-day and second-year path
+
+- Day 1: facility 5,000,000¢ already present; draw and pay flow via tools; Night accrues
+  one day's interest at 875 bps (constant — `OL-11`).
+- Day 1–30: review window for `file_lender_package`; persisted limit/spread.
+- Day 275: `rolloverOperatingLine`; restores or freezes; a freeze saves
+  `operating_line_pre_freeze:<year>` and a new-year rollover restores it.
+- Day 306→313: covenant check, waiver fee, cure window, default marker.
+- Day 365: last Night accrual; `financialLifecyclesNight`; no forced payoff of the line.
+- Year boundary: `advancePhase` rolls to year 1 day 1; debt, line (unless frozen),
+  reputation, markers persist; `covenantsNight` day-1 clears only
+  `lender_consent:new_debt` and `capex_cents`; `lender_line_limit:<year>` is year-scoped so
+  a new package is required; `lender_spread_step_up_pts` remains until a clean day-306
+  check. Thus a second year runs on the same facility and standing.
+
+## Source-derived economics
+
+- On a 1,000,000¢ draw held for 365 nights, `accrueInterest` accrues `240¢`/night =
+  `87,600¢` for the year (exact annual 8.75% = 87,500¢). The rate is constant across
+  rating/standing, so the differential price that rating and reputation are supposed to
+  signal cannot be observed (`OL-11`).
+- The line is economically viable as a liquidity backstop with no fee; the absence of an
+  origination fee or commitment fee is not a defect, only a modelling choice.
+
+## Evidence matrix
+
+| Gate | Result | Evidence |
 |---|---|---|
-| Draw | `cash` debit / `operating_loan` credit | Cash +X, debt +X → **NAV-neutral** |
-| Interest accrual | `interest` debit / `accrued_interest` credit, `debtCents += i` | Expense −i; liability +i → **NAV −i** |
-| Repay | `accrued_interest`/`operating_loan` debit / `cash` credit | Cash −P, liability −P → **NAV-neutral** |
-| Lien payoff | `operating_loan` debit / `cash` credit | Cash −X, debt −X → **NAV-neutral** |
-| Overdraft distress | `fines` debit / `cash` credit | **NAV −10,000¢** (cash already counted) |
-| Covenant waiver | `professional_fees` debit / `cash` credit | **NAV −25,000¢ × breaches** |
+| Exposed | pass | tools/observation exist |
+| Reachable | pass | opening line; all phases for reads |
+| Executed | pass (source) | Night/lending path wired into `createFinanceSystem` |
+| Effective | **fail (rate)** | constant rate; rating/standing inert (`OL-11`) |
+| Observable | partial | deadlines/notices; due-day fields absent from the `lender` block for a plain borrower (`OL-16`); headroom in `cashFlow` |
+| Settled / durable | pass | balanced ledger; invariants; year-scope markers; snapshot hashing |
+| Repeatable | pass | deterministic; second-year path defined; no RNG |
+| Economical | **not re-probed** | no 365-day run; seed-1 evidence absent (`OL-05` caveat) |
 
-NAV counts the line's liability directly: `debt = state.finance.debtCents + termLoanDebt` in `scoring.ts#collectRawSums` (`:829-834`), summed into `computeNav` (`:1032-1038`). Because `debtCents` already contains capitalized interest, `accrued_interest` must not be added again; NAV trusts the counter rather than the ledger balance.
+## Complete trace
 
-So the line itself can never earn; a season using it gains only by deploying the borrowed cash at a return above ~12% (B rating, neutral standing) while the line is outstanding. Emergency micro credit is far more expensive (flat 8% per 10 days ≈ 292%/year, `credit.ts` `:126-146`), so the line is the cheapest distress source, as the docs claim.
+| Element | Detail |
+|---|---|
+| Public tools | `borrow_operating_line`, `repay_operating_line`, `get_credit_status`, sale outlets |
+| Night caller | `src/farmbench/engine/finance-system.ts#createFinanceSystem` → `interestAccrualNight`, `covenantsNight` |
+| Tick | `src/farmbench/engine/tick.ts#runTick` → systems → invariants |
+| Persisted state | `finance`, `ledger`, `programsState`, `reputation` |
+| Invariants | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` |
+| Scoring | `src/farmbench/engine/scoring.ts#computeNav` (`debt = finance.debtCents + termLoanDebt`) |
+| Persistence | `lat.md/persistence.md` — `state_hash` content-addressed snapshots; `parsePersistedState` |
+| Evidence class | `source-verified` |
 
-## Invariants
+## Verdict split
 
-| Invariant | Status | Source |
-|---|---|---|
-| Ledger cash == `finance.cashCents` | Enforced every tick (`assertSummaryInvariants`) and fully (`assertLedger`) | `state/invariants.ts` (`:247-249`, `:1233-1237`) |
-| `term_loan` ledger == sum of `termLoans[].balanceCents` | Enforced | `state/invariants.ts` (`:1262-1270`) |
-| `finance.debtCents` == `operating_loan` + `accrued_interest` | **Not enforced** | `state/invariants.ts#assertLedger` / `#assertFinance` (`:1232-1329`) |
-| `debtCents` non-negative safe integer | Enforced | `state/invariants.ts` (`:253-272`, `:1537`) |
-| `operatingLineCents` non-negative safe integer | Enforced | `state/invariants.ts` (`:257-272`, `:1547-1549`) |
-| Covenant marker year/format bounded | Enforced | `state/invariants-extra.ts#assertProgramsState` (`:1960-2007`) |
-| Ledger balanced, once keys unique | Enforced at every posting | `ledger.ts#postLedgerEntry` (`:150-266`), `#assertLedgerBalanced` (`:437-514`) |
+- **Technical support: partially functional.** End-to-end mechanics are wired and
+  invariant-checked in source; two High defects (`OL-11`, `OL-12`) and several Medium
+  observation/eligibility gaps remain. No runtime probe was executed.
+- **Economic result: not re-probed.** No fixed-seed 365-day or second-year run was made;
+  `OL-05` (no entity-specific seed-1 interest evidence) remains open.
 
-No writer currently breaks the debt parity (all five writers update both the counter and the ledger: `borrowOperatingLine`, `repayOperatingLine`, `accrueInterest`, `syncDebt` via `pay_off_lien`, scenario opening), but nothing catches a future divergence, and NAV would silently trust the counter.
+## What this stage cannot claim
 
-## Repeatability across a year boundary
-
-| Aspect | Behavior | Source |
-|---|---|---|
-| Debt and ceiling | Persist in `finance`; nothing resets at day 365→1 | `clock.ts#advancePhase` (`:99-131`) |
-| Interest | Continues on the carried balance in year 2 | `lending-night.ts` (`:86`) |
-| Covenant markers | Year-scoped; old-year breach markers stop breaching but remain until a day-306 cleanup | `covenant-markers.ts` (`:35-46`), `lender.ts` (`:1106-1108`) |
-| Frozen line | `line_frozen:<year>` and the reduced `operatingLineCents` persist forever | `lender.ts` (`:1277-1298`) |
-| Lender standing | Persists; only decreases | `reputation.ts` (`:74`, `:262-274`) |
-| Rating | Persists as `credit_rating:<x>`; the last entry wins | `credit.ts` (`:583-601`) |
-| Package limits | Per year (`lender_line_limit:<year>:cents`), so a year-2 run without filing has no package cap | `lender.ts` (`:411-419`) |
-
-A second year is therefore mechanically runnable, but the line can only shrink, never recover.
-
-## Committed-artifact context (not entity evidence)
-
-`docs/reference/scripted-year-baseline.json` records the scripted 365-day driver at seeds 1/2/3, each `completed` with a large NAV loss (seed 1: opening 35,110,638¢ → terminal 12,064,668¢, profit −23,045,970¢); the artifact declares `ruleset: "standard"` and is dated, so it is **committed-artifact** evidence that a year completes without a harness fault in that driver, not evidence about the operating line or about today's `realism_v1` behavior. The CHANGELOG says only seed 3 remains profitable across the regenerated reference year (historical). There is no operating-line-specific lens or mechanic scenario in the artifact.
-
-## Technical support vs economic result
-
-- **Technical support: Partially functional.** The loop runs end to end in source (draw → Night accrual → repayment → rollover → covenant → NAV), with the defects catalogued in `findings-and-fixes.md`. A source-only audit cannot claim a successful 365-day dispatcher run.
-- **Economic result: Not verifiable.** No entity-specific seed-1 interest evidence exists (the remaining caveat from the prompt notes), no runtime run was authorized, and the line is a cost source rather than a profit center. What is source-verifiable: ~12%/yr at B rating (≈637,000¢ interest on a fully drawn 5M line for a year), 10,000¢ overdraft distress fee, 25,000¢ per covenant breach waiver, and permanent capacity loss on a refused rollover.
-
-## Findings
-
-- **OLC-09** (Low) — missing debt-to-ledger invariant.
-- **OLC-02** (High) / **OLC-06** (Medium) / **OLC-07** (Medium) / **OLC-14** (Low) affect repeatability and cost.
-
-## Stage verdict
-
-**Partially functional technically; economically not verifiable.**
+Profitability, terminal NAV, and a 365-day hash are not claimed. The reconciliation is an
+accounting identity proof from source, not a run result.

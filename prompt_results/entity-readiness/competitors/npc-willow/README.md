@@ -1,38 +1,84 @@
-# NPC competitor `npc-willow` - entity readiness audit
+# NPC willow — competitor entity audit (FarmBench)
 
-- Prompt: `prompts/plan-prompt/competitor-04-npc-willow.md`
-- Entity: catalog competitor `npc-willow` ("Willow Creek Apiary"), `src/farmbench/catalog/data/competitors/competitors.json`
-- Fixed audit configuration: **seed `1`** (the fixed-mode fallback in `src/farmbench/settings.ts#resolveSeed`), **ruleset `realism_v1`** (the sole ruleset, `src/farmbench/engine/run-config.ts#resolveRunConfig`), **opening scenario `standard`** (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), **horizon 365 days / 1,460 ticks** (one crop year, `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`).
-- Evidence basis: source-first. No test suite, check chain, dispatcher probe or live model provider was run. **Nothing in this audit is `runtime-probed`.** Runtime behavior is marked *not re-probed* everywhere it matters.
+Source-first audit of the catalog competitor `npc-willow` ("Willow Creek Forage Farm") under
+`prompts/plan-prompt/competitor-04-npc-willow.md`. Re-derived from the current `src/` and
+`lat.md/` tree on 2026-12-28. No `bun test`, full check chain, or live model provider was run.
 
 ## Verdict
 
-- **Overall: Partially functional.**
-- **Technical support:** the catalog row loads, the arena is created at run open, the canonical `competitors` tick system advances it once per simulated day, state persists and is validated, and `get_competitors` publishes its row, the shared-capacity summary and a relative-NAV ranking. But the row models **no apiary enterprise at all** (the "apiary" identity is a separate beekeeper *neighbour* row), its declared elevator pressure is **marginal-zero** because the other three NPCs already exceed the pooled cap, and the shared-market/contractor contention it publishes is **advisory-only**: no settlement path reads it.
-- **Economic result:** **not established.** Source-derived arithmetic shows that deleting `npc-willow` would leave the farm's elevator occupancy, its NAV adjustment and its cash unchanged. Its own NAV grows by a scripted 7-11 bps/day formula that is unrelated to its alfalfa/canola or any apiary. There is no honey, forage or pollination channel for it.
+**Partially functional**
 
-## Finding counts
+- **Technical support:** the entity is exposed, reachable, ticked, observable and persisted on the
+  production paths; two published read surfaces are inconsistent with the booking gate (the arena
+  share is dropped on `get_shared_market.contractorCapacity`, and the annual NAV return band is
+  never published), and the elevator pool cap makes `npc-willow`'s own 500 booked units marginal.
+- **Economic result:** small but real elsewhere (its 10% contractor row moves the NPC contractor
+  share by ~2.2 pp), but **zero marginal pooled elevator occupancy** from its own booking because
+  the other three competitors already saturate the farm-reserved cap (4000/5000 units), and its
+  declared apiary/pollination channel does not exist (the row is crop-only: alfalfa, canola).
+  Runtime behaviour was **not re-probed**.
 
-| Severity | Count | Ids |
-|---|---|---|
-| Critical | 0 | - |
-| High | 4 | NW-04, NW-06 (evidence), NW-07, NW-08 |
-| Medium | 4 | NW-05, NW-09, NW-10, NW-11 |
-| Low | 6 | NW-12, NW-13, NW-14, NW-15, NW-16, NW-17 |
+## Fixed audit frame
 
-NW-01/NW-02/NW-03 are the prior report's resolved findings and are not re-reported as open. NW-04 and NW-05 are retained with updated evidence and severity; NW-06 is retained as an evidence limit.
+- Seed: not probed. Source reads are seed-agnostic; determinism claims are source- and
+  committed-artifact-derived only.
+- Ruleset: `realism_v1` (engine default; no overrides read).
+- Opening scenario: default `createRun` opening (arena attached at run open from the catalog).
+- Horizon: default 365-day / 4-phase clock (`CANONICAL_SYSTEM_ORDER`, 1,460 ticks).
+- Competitor class: scripted actor. `src/farmbench/engine/competitor-arena.ts` never reads live
+  farm state; it reads the shared run seed once at arena creation and the public market prices and
+  completed clock per day.
 
-## Stage index
+## Evidence classes
 
-| # | Document | Stage verdict |
-|---|---|---|
-| 1 | `stage-01-catalog-identity.md` | partial - row loads and is immutable, but no apiary/forage enterprise and a shadow apiary identity |
-| 2 | `stage-02-seeded-opening.md` | pass - seed-derived opening, no live farm state read |
-| 3 | `stage-03-tick-advancement.md` | partial - live once-per-day tick, but day 1 is skipped and a shadow runner advance exists |
-| 4 | `stage-04-shared-contention.md` | partial - elevator gate is real but saturated and marginal-zero; market/contractor rows are advisory |
-| 5 | `stage-05-reporting.md` | partial - relative rank is published and kept off the official board, but the scored NAV adjustment is not observable and the band is not named |
+- `source-verified` — re-read in the current tree in this pass.
+- `committed-artifact` — tests and constants committed in the repo, not executed in this pass.
+- `runtime-probed` — none. No fixed-seed dispatcher probe was run (operator authorization not
+  provided).
+- `historical` — the earlier report(s) in this folder and the "resolved" notes in the prompt.
 
-## Files
+## Stage results
 
-- `findings-and-fixes.md` - ranked findings, exact fixes, positive/negative regression scenarios.
-- `verification.md` - what was checked, what was not, evidence classes and residual limits.
+| # | Stage | Result | Evidence |
+|---|---|---|---|
+| 1 | Catalog identity | functional, with premise defects (no apiary enterprise; 160-acre parcel vs 60 declared acres) | source-verified |
+| 2 | Seeded opening | functional | source-verified + committed-artifact |
+| 3 | Tick advancement | functional (idempotent, year-boundary-safe) | source-verified + committed-artifact |
+| 4 | Shared contention | **partially functional** (contractor share real; elevator marginal 0; apiary absent; one read surface drops the arena share) | source-verified + committed-artifact |
+| 5 | Reporting | **partially functional** (relative rank present & isolated; NAV band not disclosed; opening NAV adjustment inconsistency) | source-verified |
+
+## Findings (summary)
+
+- **F-01 High** — `get_shared_market.contractorCapacity` omits the NPC arena share.
+- **F-02 Medium** — the annual NAV return band is defined but never disclosed.
+- **F-03 Medium** — npc-willow's own 500 elevator units are absorbed by the pooled cap.
+- **F-04 Medium** — the prompt's apiary/pollination premise is not modelled for this row.
+- **F-05 Low** — opening NAV carries the arena adjustment in tools but not in `scoreFarmRun`.
+- **F-06 Low** — `lat.md/tool-catalog.md` claims `get_shared_market` publishes the clearing price.
+- **F-07 Low** — `npc-willow` (60 ac) resolves its starting parcel to 160 ac like the other rows.
+- **F-08 Low** — the `neighbour` `BoardSource` guard has no production producer.
+
+Full detail and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
+Anchor and reference resolution: [verification.md](verification.md).
+
+## Document index
+
+- [stage-01-catalog-identity.md](stage-01-catalog-identity.md)
+- [stage-02-seeded-opening.md](stage-02-seeded-opening.md)
+- [stage-03-tick-advancement.md](stage-03-tick-advancement.md)
+- [stage-04-shared-contention.md](stage-04-shared-contention.md)
+- [stage-05-reporting.md](stage-05-reporting.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Retracted prior findings
+
+The previous report in this folder raised two Medium findings that are **not defects** and are
+retracted here:
+
+- ``src/farmbench/tools/registry/advanced-systems.ts#get_competitors`` — `get_competitors` is a
+  tool name, not an exported TS symbol; it is registered in `advancedSystemsToolEntries` and
+  invoked through the tool object.
+- ``src/farmbench/engine/competitor-arena.ts#elevatorSlots`` — this is a module-private helper by
+  design; its output is published through `createCompetitorArenaState`/`advanceCompetitorArenaState`
+  and `competitorArenaSummary`. Being unexported is not a defect.

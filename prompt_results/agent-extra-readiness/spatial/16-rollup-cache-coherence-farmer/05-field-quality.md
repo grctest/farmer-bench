@@ -1,56 +1,56 @@
 # Stage 5 — Field quality
 
-**Question.** Does the changed zone mean flow into the acres-weighted field rollup?
+**Question:** does the changed zone mean flow into the acres-weighted field
+rollup?
 
-## What works (source-verified)
+## What the design says
 
-- `src/farmbench/engine/spatial/parallel/rollup-cache.ts#cachedFieldRollup:177-194` is the
-  documented acres-weighted memo: each zone goes through `cachedZoneMean` (`:187-189`) and
-  the means are combined by `src/farmbench/engine/spatial/layers.ts#fieldRollup:277-293`
-  (`:190-193`).
-- The **live** acres-weighted rollup is
-  `src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayRollup:1203-1227`: per-zone
-  arithmetic mean of cell `q_day` (`:1213-1218`), then acres-weighted field mean
-  (`:1219-1225`), defaulting empty inputs to 1. `qDayForCell:1169-1195` is the geometric
-  channel blend that feeds it.
-- Live caller chain:
-  `src/farmbench/engine/spatial/grid-tick.ts#closeNightChunks:1326-1513` reads
-  `entry.field.qDay[cellIndex]` per zone (`:1473-1481`) and calls
-  `qDayRollup({ cellsByZone, zoneAcres })` (`:1482`), returning `qDayByZone` and `fieldQDay`
-  (`:1507-1509`). `applyGridTickToState` writes them into `state.gridQuality.fields[fieldId]`
-  at `:1733-1740`. `src/farmbench/engine/spatial/grid-tick.ts#gridQualityFactorFor:274-287`
-  is the canonical reader.
+- `lat.md/spatial-internals.md#Cell kernels`: Night closes `q_day = prod Q_c^s_c`
+  per cell with `DEFAULT_SENSITIVITIES` (summing to one), a zero-GDD fallback,
+  and a neutral 1 for a cell with no samples.
+- `lat.md/engine-support.md#Zones and spatial readers`: `zoneCropValues` values
+  zone crops and `zoneMiss` falls back to the field stand.
 
-## Gaps
+## What the code does
 
-- **`cachedFieldRollup` has no live caller.** A repo-wide grep finds only its definition
-  (`rollup-cache.ts:177`) and a call in `tests/unit/parallel-rollup-cache.test.ts:97,108`.
-  No engine or tool calls it; the documented "cached acres-weighted field rollup" is dead
-  production code. `fieldRollup` itself is likewise only reached from `cachedFieldRollup`
-  and tests.
-- **The changed zone mean does not flow into the field rollup.** The memoized zone mean is
-  only `moistureMm` in `grid.ts:72-79`; the quality rollup recomputes directly from live
-  `qDay` bytes, bypassing the cache entirely. A stale memo cannot mask a quality change in
-  the rollup — but equally, the memo provides no coherence guarantee for it. The prompt's
-  central seam ("invalidation keeps field quality honest") is therefore advisory-only.
-- **No reader is labelled as bypassing the cache.** `closeNightChunks` and
-  `gridQualityFactorFor` read rasters / `state.gridQuality` directly with no `bypassesCache`
-  marker, so an agent or maintainer cannot tell from the readout which aggregate is live.
-- `zoneMean` returns neutral `1` for empty strips (`layers.ts:269`); for `moistureMm` that
-  displays 1 mm for a zone with no cells rather than a clear "not available".
+- `src/farmbench/engine/spatial/grid-tick.ts#closeNightChunks` (line 1333)
+  closes dirty chunks with `closeDayCell`, then collects each zone's cell list
+  and calls `src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayRollup`
+  (line 1216, live caller `grid-tick.ts:1489`).
+- `qDayRollup` computes a per-zone arithmetic mean of cell `qDay` and an
+  acres-weighted field mean (`weightedQualitySum / totalZoneAcres`). It does
+  **not** read `RollupCache`; the quality path is independent of the memo.
+- `applyGridTickToState` writes the result to
+  `state.gridQuality.fields[fieldId]`, which is the seam read by scoring
+  (`gridQualityFactorFor`, `zoneCropValues`).
+- `cachedFieldRollup` (`rollup-cache.ts:227`) implements the cached
+  acres-weighted rollup, but has **zero live callers** (tests only).
+
+## Evidence
+
+- Probe 2: `qDayRollup({Z-01: [0.2,0.2,0.2], Z-02: [1,1,1]}, {Z-01: 90, Z-02: 10})`
+  returns `field: 0.28` — acreage-weighted, not the 0.60 arithmetic mean — and
+  returns `0.28` again after the cache is poisoned, proving the quality rollup
+  is cache-independent. `cachedFieldRollup` matches a manual weighted mean
+  (`20`).
+- Probe 3: after the forced dirty day, the acres-weighted `qDay` moved
+  `0.974833 → 0.969782`, and the per-zone means matched the single-zone
+  weightings (`Z-01: 0.974833`, `Z-02: 0.974833`).
+- `get_grid_status` surfaces the settled quality under
+  `liveGrid.lod.fieldQDay` and `liveGrid.lod.qDayByZone`
+  (`src/farmbench/tools/registry/grid.ts`).
+
+## Verdict for this stage
+
+**Working, but not via the rollup cache.** Zone means do flow into the
+acres-weighted field quality, and the field quality reaches scoring; the cache
+is simply not part of that path. `cachedFieldRollup` is dead code.
 
 ## Fix
 
-- Either route the Night quality aggregate through
-  `cachedFieldRollup(cache, field, <quality layer>, zones)` so the memo actually feeds
-  field quality (and is covered by the version bump), or remove `cachedFieldRollup` from
-  the public surface and amend `lat.md/spatial-realism.md:35-37` to say the cache is a
-  moisture-only observability memo.
-- Label quality readouts with their authority, e.g. `qualitySource: 'direct qDayRollup'
-  (bypasses rollup cache)` in `get_grid_status.lod`, matching the dashboard's existing
-  `qualitySource` field (`src/_elysia/app/src/sessions/observation.ts:5076-5095`).
-
-**Evidence labels:** source-verified (`rollup-cache.ts#cachedFieldRollup`,
-`grid-tick.ts:1473-1482`, `spatial-nutrients-spray-health.ts#qDayRollup`); committed-artifact
-(`ux_playwright/.../16-rollup-cache-coherence-farmer.e2e.ts:143-151` marks the
-bypass-labelling gap). Runtime not re-probed.
+- Either wire `cachedFieldRollup` into the field-quality readout (if a cached
+  quality rollup is intended) or remove it from the public surface and adjust
+  `lat.md/spatial-realism.md#Parallel determinism and caching` to stop claiming
+  the cached field rollup is part of this chain.
+- Surface `qDayByZone` in `get_field_status` so the agent can read quality
+  where it inspects a field, not only through `get_grid_status`.

@@ -1,162 +1,110 @@
-# Findings and fixes — canola (source-verified re-run)
+# Findings and fixes — canola
 
-Severity ranking follows the prompt: Critical (core-loop blocker / state
-corruption / harness crash / money mint), High (advertised capability dead,
-materially misleading, economically exploitable, major compliance gap), Medium
-(partial mechanic, hidden state, material agent friction), Low (localized
-schema/document/helper drift).
+Re-derived on 2026-12-29 from the current tree for `prompts/plan-prompt/crops-08-canola.md`.
 
-## Finding summary
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 0 |
-| Low | 5 |
-
-No Critical/High/Medium defect was found in the current canola loop. The
-legume-credit exclusion (the prompt's designated High-risk negative claim), the
-0.65 stand fraction, the `fs25_boosted` pollination path, caller-price filtering,
-single-shot settlement and the storage spoilage chain are all live in current
-source. The remaining items are localized disclosures, a rotation host-group
-gap, and missing fixed-seed economic evidence (not code defects).
+Method: static source verification. Evidence class **source-verified** only; no fixed-seed runtime probe was performed. Severity: Critical (core-loop blocker, state corruption, harness crash, money mint), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/document/helper drift).
 
 ## Open findings
 
-### CN-01 — Low — canola catalog rows are uniformly low-confidence estimates
+### CAN-A01
 
-- **Evidence class:** source-verified.
-- **Detail:** `src/farmbench/catalog/data/crops/canola.json#provenance` marks
-  `calendar` `fs25_reference/low`, `gdd`, `seeding`, `economics`, `nitrogen`
-  `estimate/low`, and `yield` `usda_nass/low`. The numbers are live; the
-  confidence label is not surfaced as an `evidenceStatus` on the crop guide.
-  An agent can read 1,050¢/bu and 60 bu/ac as calibrated.
-- **Exact fix:** in `src/farmbench/tools/registry/observability.ts#getCropGuide`,
-  add a `provenance`/`evidenceStatus` block per published field sourced from
-  `crop.provenance` (already validated by `catalog/schemas.ts#ProvenanceSchema`),
-  labelled `estimate`/`low` where applicable; mirror it in
-  `src/farmbench/engine/observe-views.ts` crop guidance. No engine math changes.
-- **Positive regression:** `get_crop_guide` for `canola` returns a confidence
-  block with `confidence: 'low'` on GDD/seeding/economics/nitrogen.
-- **Negative regression:** a crop with a `medium`/`high` provenance row reports
-  its own confidence, never a hard-coded `low`.
+- **Severity:** High — major missing consequence.
+- **Evidence:** source-verified.
+- **Finding:** No `PEST_PROFILES` entry lists `canola` (`src/farmbench/engine/pests.ts#PEST_PROFILES`; `dry_bean_sclerotinia.cropIds` is `['dry_bean','sunflower']`). Consequently `profileForCropState('canola')` is `undefined`: `advancePestPressure` never accrues `infectionPressure` for canola, `sclerotiniaAffectsCrop('canola')` is false, `get_field_status` publishes `sclerotiniaPressure: null`, and `sclerotiniaHarvestSettlement` returns `diseaseFactor: 1, diseaseGrade: null` because its early return accepts only `dry_bean`/`sunflower`. This contradicts the shared-host row `ROTATION_PATHOGEN_HOST_GROUPS.canola: 'sclerotinia'`, `ROTATION_INTERVAL_YEARS.canola: 2`, and `DISEASE_PRESSURE_CROP_IDS` including `canola` in `src/farmbench/engine/crop-quality.ts`.
+- **Fix:** Add a provisional canola Sclerotinia profile to `PEST_PROFILES` (e.g. `canola_sclerotinia`, `kind: 'disease'`, `cropIds: ['canola']`, flowering/grain-fill window, loss/efficacy shared with `dry_bean_sclerotinia`), or extend `dry_bean_sclerotinia.cropIds` to include `canola`; include `canola` in `sclerotiniaHarvestSettlement`'s accepted crop set; and add the canola branch to the harvest `else if` in `crop-completion-harvest.ts` beside `dry_bean`/`sunflower`. Also add the canola spray window to `CROP_SPRAY_WINDOWS` if a protectant is expected.
+- **Positive regression:** plant canola after a sunflower/dry-bean Sclerotinia year, humid flowering; assert `stand.infectionPressure > 0`, `sclerotiniaAffectsCrop('canola') === true`, harvest `diseaseFactor < 1`, `diseaseGrade` set, and `get_field_status.sclerotiniaPressure > 0`.
+- **Negative regression:** same seed on a clean rotation and dry nights; assert `infectionPressure === 0`, `diseaseFactor === 1`, `diseaseGrade === null`, grade US No. 1.
 
-### CN-02 — Low — no Sclerotinia host-group row for canola
+### CAN-A02
 
-- **Evidence class:** source-verified (and **historical**: prior CN-02).
-- **Detail:** `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS`
-  maps `sunflower`, `dry_bean`, `sunflower_flowers`, `cut_flowers` to
-  `'sclerotinia'` but has no `canola` entry. `rotationPathogenPressure` treats a
-  host-group-less crop as same-crop-only, so a canola→sunflower or
-  sunflower→canola succession does not price shared Sclerotinia inoculum even
-  though canola is a Sclerotinia host. Same-crop canola pressure *is* priced
-  (`ROTATION_INTERVAL_YEARS.canola = 2`); only cross-host pressure is absent.
-  This is the explicit "remaining caveat" in the prompt's implementation notes.
-- **Exact fix:** if canola is to be a host, add `canola: 'sclerotinia'` to
-  `ROTATION_PATHOGEN_HOST_GROUPS` in `src/farmbench/engine/crop-quality.ts`
-  (one line; `rotationPathogenPressure` and `refinedRotationQualityFactor` then
-  consume it automatically via their existing host-group path). If the project
-  decides canola is not a host for this benchmark, add a documented exclusion
-  comment beside the table and a `lat.md/crops.md` note so the omission is
-  deliberate rather than drift.
-- **Positive regression:** a field history ending in sunflower followed by
-  canola yields `rotationPathogenPressure(...) > 0`, and
-  `refinedRotationQualityFactor` is below the no-pressure value.
-- **Negative regression:** a canola follower after a non-host (corn) stays at
-  the same-crop-only pressure (0), so a neutral rotation is not penalised.
+- **Severity:** Medium — partial mechanic / hidden state.
+- **Evidence:** source-verified.
+- **Finding:** `src/farmbench/engine/field-history.ts#UNHARVESTED_HISTORY_MARKERS` is `{ pumpkin: 'unharvested_pumpkin', dry_bean: 'unharvested_dry_bean' }`. An unharvested canola stand therefore writes no no-yield history row, no carry-over alert, and `unharvestedCarryoverFitnessFactor` stays 1.
+- **Fix:** Add `canola: 'unharvested_canola'` to `UNHARVESTED_HISTORY_MARKERS` and add the crop id to the carry-over marker mapping in `src/farmbench/engine/observe-alerts.ts`.
+- **Positive regression:** plant canola, do not harvest through day 365; assert `unharvestedHistoryMarkers(history, 0)` contains `unharvested_canola`, the carry-over alert fires with `enablingTool: get_field_status`, and the next planting fitness is 0.94.
+- **Negative regression:** harvest canola in-year; assert no marker and fitness 1.
 
-### CN-03 — Low — humidity is not a live pollination input
+### CAN-A03
 
-- **Evidence class:** source-verified.
-- **Detail:** the audit prompt asks that flowering-period rain, wind and
-  humidity reach a real pollination gate. Rain, wind and temperature do:
-  `src/farmbench/engine/bees.ts#forageWeatherFactor` uses `precipMm`, `tMinC`,
-  `tMaxC`, `windMs`, and `src/farmbench/engine/agronomy-field-weather.ts#canonicalPollinationFactor`
-  forwards those four. Relative humidity never enters pollination; it is used
-  only for storage aeration (`src/farmbench/engine/harvest-moisture.ts#resolveAerationHumidity`,
-  `#aerationEquilibriumMoisturePct`). This is a scope/observability gap, not a
-  dead core loop — no design doc claims humidity drives pollination.
-- **Exact fix:** if humidity is intended as a pollinator-activity driver, add an
-  optional `relativeHumidityPct` to `canonicalPollinationFactor`'s input (default
-  `NEUTRAL_RELATIVE_HUMIDITY_PCT` from `weather.ts`), thread it into
-  `forageWeatherFactor`, and have both the flowering tick (`src/farmbench/engine/agronomy.ts`
-  around `canonicalPollinationFactor`) and harvest completion
-  (`src/farmbench/engine/crop-completion-harvest.ts#harvestPollinationValueFactor`)
-  pass `localWeather.relativeHumidityPct`. Otherwise document in
-  `lat.md/weather.md` that pollination weather is temperature/rain/wind only.
-- **Positive regression:** two otherwise identical flowering days differing
-  only in RH produce different `pollinationFactor` and different canola
-  biological yield.
-- **Negative regression:** neutral RH leaves the current factor unchanged, so
-  existing seeds' pollination numbers do not drift.
+- **Severity:** Medium — material agent friction / hidden state.
+- **Evidence:** source-verified.
+- **Finding:** `src/farmbench/engine/storage-logistics.ts#siloHeatingRiskLots` has no production caller. `get_storage_status` publishes the oilseed `siloHeatingRisk` boolean and `preSaleStorageRiskView` shows `status: 'heating'`, and the Night pass applies `siloHeatingLossBu` and emits `NOTICE-SILO-HEATING-*` after the loss. There is no alert before the first loss night, so an agent must poll storage status rather than receive an actionable alert.
+- **Fix:** Call `siloHeatingRiskLots(state.inventory, PROVISIONAL_WARM_GRAIN_TEMP_C)` from `src/farmbench/engine/observe-alerts.ts` (beside the aeration alerts) and emit an alert with `enablingTool: 'manage_storage'` for each at-risk lot, before the Night loss.
+- **Positive regression:** store a 16% canola lot at the provisional 25 °C / >12 h oilseed gate; assert a heating alert exists before the Night loss and names `manage_storage`.
+- **Negative regression:** store a 9% canola lot; assert no heating alert.
 
-### CN-04 — Low — no paired hive / no-hive economic lane for canola
+### CAN-A04
 
-- **Evidence class:** source-verified (model path), **historical** (prior CN-03).
-- **Detail:** the model path is live (`pollinationFactor` → `phenology.ts`
-  biological yield and `crop-completion-harvest.ts` settlement value factor),
-  but no fixed-seed paired lens lane isolates whether the hired hive's yield
-  gain exceeds its fee. The benchmark cannot currently report that a rational
-  canola agent should buy pollination.
-- **Exact fix:** add a `canola-pollination` lane to the fixed-seed lens harness
-  (`scripts/` lens driver) comparing careful-with-hive vs no-hive NAV/cash on
-  the same seed, and record the paired delta in the reference baseline. No
-  engine change.
-- **Positive regression:** on the chosen seed the hive lane's realised NAV
-  exceeds the no-hive lane by more than the pollination booking fee.
-- **Negative regression:** a hive booked on a non-pollination-dependent crop
-  (e.g. corn) produces no yield lift and only the fee.
+- **Severity:** Medium — materially misleading advisory (settlement unaffected).
+- **Evidence:** source-verified.
+- **Finding:** `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` computes `nutrientAdvice.credits` from `rotationNitrogenCredits({ lastCropId })` and `legumeNitrogenCreditLbAc(lastCropId)` for every stand. After alfalfa a canola stand reports `legumeLbPerAcre: 60`; after soybean it reports `residueLbPerAcre: 40`. This contradicts `rotationQualityCreditEligibleSuccessor('canola') === false` and the prompt's negative legume-credit requirement. The block is `settlementInput: false`, so cash/yield are unaffected, but an agent reading the field status is told a non-existent credit applies.
+- **Fix:** In `fieldDecisionProjection`'s nutrient advice, zero the legume/residue credit when the active stand's crop is not an eligible successor (`rotationQualityCreditEligibleSuccessor(stand.cropId)`), or when the crop has no N recommendation consuming it.
+- **Positive regression:** plant canola after alfalfa/soybean; assert `nutrientAdvice.credits.legumeLbPerAcre === 0`, `residueLbPerAcre === 0`, and `totalLbPerAcre` excludes them.
+- **Negative regression:** plant corn after alfalfa; assert the advisory still reports the 60 lb/ac credit.
 
-### CN-05 — Low — no fixed-seed 365-day canola economics lane
+### CAN-A05
 
-- **Evidence class:** not probed (runtime not re-probed by operator constraint);
-  **historical** (prior CN-04).
-- **Detail:** the full canola season is composable from source, but there is no
-  dedicated fixed-seed canola run reconciling 5.5 lb/ac seed, 80 lb/ac N with no
-  legume credit, P/K, lime, crop protection, 7 L/ha planting, hired hive, fuel,
-  drying, freight, insurance and custom work against a graded 1,050¢/bu sale.
-  Economic viability is therefore **not established**; stage 13 is not
-  verifiable here.
-- **Exact fix:** add a canola lane to the sanctioned fixed-seed scripted driver
-  and `docs/reference` baseline; execute with explicit operator authorization
-  (this audit did not run tests or a dispatcher). Report technical support and
-  economic viability separately.
-- **Positive regression:** the careful canola lane reaches terminal state with
-  clean outcomes and positive net on the published seed.
-- **Negative regression:** a neglect lane (early cold plant, no hive, damp bin)
-  ends with a lower grade / lower NAV and no phantom inventory.
+- **Severity:** Medium — partial harvest-window enforcement.
+- **Evidence:** source-verified.
+- **Finding:** `src/farmbench/tools/harvest-gates.ts#harvestWindowBlock` enforces a dated `date_range` window only when `crop.id` is `dry_bean` or `sugar_beet`, or the window has `year_offset >= 1`. Canola publishes `harvest.kind: 'date_range'`, Jul 25–Aug 15, `year_offset: 0`, so a mature canola stand is not blocked from harvest before Jul 25 or after Aug 15. The catalog window is published in `get_crop_guide` but not enforced.
+- **Fix:** Generalise `harvestWindowBlock` to every crop with a dated window (drop the `dry_bean`/`sugar_beet` allow-list), or add `canola` explicitly, so early/late harvest returns `OUTSIDE_HARVEST_WINDOW` with `enablingTool: 'end_day'` and the existing moisture/shatter penalties remain available inside the window.
+- **Positive regression:** mature canola booked on Jul 20 or Aug 20; assert `OUTSIDE_HARVEST_WINDOW` and no lot minted; booking on Aug 1 succeeds.
+- **Negative regression:** dry-bean/sugar-beet window behaviour is unchanged.
 
-## Resolved since prior audit (verified in current source; do not re-report as open)
+### CAN-A06
 
-The prior folder's README/findings are dated leads. The following are confirmed
-fixed in the current source and are **not** carried as open findings:
+- **Severity:** Low — localized calendar/helper drift.
+- **Evidence:** source-verified.
+- **Finding:** `src/farmbench/engine/timing-curves.ts#calibratedPlantingCropForCrop` returns `null` for `canola` and `CALIBRATED_PLANTING_WINDOWS` has no canola row. `plantingWindowsForCrop('canola')` without a catalog crop collapses the Apr 1–15 optimum to the single `PLANTING_SLOPES.canola.optimalDay` (Apr 8) and `calibratedPlantingYieldFactor`/`calibratedPlantingSoilTempGate` cannot be called for canola. The live whole-field path still uses `PLANTING_SLOPES.canola` (5 °C gate, 0.003/0.006 per-day slopes) and catalog-aware callers get 32–46 run days; the drift only affects catalog-less callers and the "calibrated" family.
+- **Fix:** Add a `canola` entry to `CALIBRATED_PLANTING_WINDOWS` using the catalog Apr 1–15 optimum (run days 32–46), the 5 °C gate, and the existing canola late slope; map it in `calibratedPlantingCropForCrop`.
+- **Positive regression:** `plantingWindowsForCrop('canola')` returns `optimalStartRunDay: 32`, `optimalEndRunDay: 46`, `minSoilTempC: 5`; `calibratedPlantingYieldFactor('canola', 100)` returns a defined factor.
+- **Negative regression:** corn and the other calibrated windows are unchanged.
 
-- **0.65 final-stand fraction applied to yield** — `crop-completion.ts#applyPlantCompletion`
-  now multiplies `typical_final_stand_fraction` into `yieldPopulationFactor`
-  (lines 1025–1026), with canola's target emerged population published for
-  replant (lines 1047–1050). (Prior "stand haircut" gap resolved.)
-- **Legume-credit exclusion is explicit** — both the quality credit
-  (`crop-quality.ts#LEGUME_QUALITY_CREDIT_INELIGIBLE_SUCCESSORS` contains
-  `canola`) and the N credit (`crop-zones.ts#LEGUME_N_CREDIT_LB_AC` has no canola
-  key; `crop-completion-harvest.ts` gates the harvest credit to soybean) are
-  keyed on crop identity, not a broad oilseed flag.
-- **Water-stress diagnostics live** — `agronomy.ts#waterStressKyDiagnostics`
-  is consumed by `observe-alerts.ts`, `observe-views.ts` and
-  `tools/registry/observability.ts`; the legacy `waterStressFactor` stays
-  advisory with a named live path (`WATER_STRESS_KY`/`etDeficitYieldFactor`).
-- **Caller-controlled sale pricing fixed** — `market-sale-paths.ts#settledLotPriceCents`
-  is the single authority for spot/direct/elevator/specialty/contract outlets;
-  price aliases are filtered by `input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS`.
-- **Proposed work orders bind before seed consumption** —
-  `registry-work-orders.ts#maybeActivateCropWorkOrder` and
-  `registry-work-order-activation.ts#activateOperationWorkOrder`; scheduler
-  consumes seed once at bind (`scheduler/index.ts#runScheduler`).
-- **`MULCH_BONUS_CROPS` consumed at harvest** — in `timing-curves.ts`, read by
-  `crop-completion.ts#establishmentBonusPct`.
-- **Grain handling resolves the correct crop profile** — canola maps to its own
-  `oilseed` profile in `catalog/data/grain-handling.json` (10–15% harvest, 8–10%
-  safe storage, 13% severe gate, 50 lb/bu).
-- **`fs25_boosted` not a notice-only boost** — `bees.ts#CROP_POLLINATION.canola`
-  feeds `pollinationFactor`, which multiplies biological yield in
-  `phenology.ts` and settlement value in `crop-completion-harvest.ts`.
+### CAN-A07
+
+- **Severity:** Low — localized fallback drift.
+- **Evidence:** source-verified.
+- **Finding:** `src/farmbench/engine/markets.ts#DEFAULT_PRICE_PROFILES.canola.basePriceCents` is `1_800` while the catalog authority `src/farmbench/catalog/data/crops/canola.json` is `1_050`. When a loaded catalog is present the catalog price wins (as in `get_crop_guide` and sale quotes); a catalog-less fixture or caller would price canola at 1,800¢/bu instead of 1,050¢/bu.
+- **Fix:** Set `DEFAULT_PRICE_PROFILES.canola.basePriceCents` to `1_050` so the fallback matches the catalog.
+- **Positive regression:** with no catalog, `priceProfileFor('canola').basePriceCents === 1_050`.
+- **Negative regression:** catalog-backed runs still use 1,050 and other crops' fallbacks are unchanged.
+
+### CAN-A08
+
+- **Severity:** Low — localized settlement rule drift.
+- **Evidence:** source-verified.
+- **Finding:** `src/farmbench/engine/timing-curves.ts#CONTRACT_DISCOUNTED_CROPS` contains sunflower, dry bean, barley, oats, potato, sugar beet, pumpkin, winter wheat and alfalfa, but not canola. `contractSettlementMode('canola', false)` therefore returns `'contract'` and an unsigned canola harvest receives no `CONTRACT_FALLBACK_FACTOR` (0.8) discount. The specialty-oil premium is separately gated by `settle_specialty_contract` identity evidence, so no premium is minted without a signed programme; the gap is the absence of the documented 0.8 unsigned fallback for the analogous oilseed.
+- **Fix:** If the canola specialty-oil programme is intended to carry the same unsigned fallback as the high-oil sunflower programme, add `canola` to `CONTRACT_DISCOUNTED_CROPS` (it is not in `CONTRACT_SALE_STRICT_CROPS`, so it will auto-enter `CONTRACT_FALLBACK_AUTHORISED_CROPS`); otherwise document the deliberate exclusion in `lat.md/marketing-channels.md`.
+- **Positive regression:** add canola; an unsigned specialty canola harvest settles at 0.8× spot with `contractSettlementMode` `spot_fallback` and the field status publishes the fallback; a signed contract keeps 1.0.
+- **Negative regression:** a signed canola seller is not discounted and sunflower behaviour is unchanged.
+
+### CAN-A09
+
+- **Severity:** Low — localized recommendation-helper gap.
+- **Evidence:** source-verified.
+- **Finding:** `src/farmbench/engine/nutrient-recommendations.ts#SMALL_GRAIN_N_CROPS` does not include canola, so `get_nitrogen_guidance` returns `UNKNOWN_CROP` for canola. The catalog 80 lb/ac reference is published (`get_crop_guide` `nitrogenReferenceLbAc: 80`, `get_nutrient_status`), and the 80 lb/ac value is not replaced by a generic oilseed default, but there is no split-N/rate-band helper consuming the canola reference.
+- **Fix:** Extend `get_nitrogen_guidance`/`smallGrainNitrogenRecommendation` (or add an oilseed recommendation path) to accept canola using 80 lb/ac, with the canola uptake curve (`nutrient-demand.ts` canola alpha/beta) and pre-plant/top-dress split.
+- **Positive regression:** `get_nitrogen_guidance(crop='canola')` returns a rate band around 80 lb/ac and a split-N plan; over-application still drives the burn ratio.
+- **Negative regression:** `get_nitrogen_guidance` still refuses an unlisted crop.
+
+### CAN-A10
+
+- **Severity:** Low — localized replant-order drift.
+- **Evidence:** source-verified.
+- **Finding:** `src/farmbench/tools/registry/scheduler.ts` (stand-count `verify_work_order` path) creates a follow-up replant order with `seedUnits: 0, seedUnit: 'unit'`. `applyCropWorkOrderCompletion` → `applyPlantCompletion` requires `effectData.seedUnit === seedRate.unit` (`'lb/ac'` for canola) and a matching `populationFactor`, so that generated order cannot itself complete without re-booking a seeded `plant_field` order. The agent-facing `plant_field` `replant: true` path does consume seed and rebind resources; this is the verification-generated side path.
+- **Fix:** Have the stand-count follow-up create a seeded replant order (seed units derived from `effectivePlantingSeedRate(crop) × acres`) or return a `rebookWith: 'plant_field'` instruction instead of an uncompleteable plan.
+- **Positive regression:** after a stand-count ISSUE_FOUND, activating the follow-up replant order produces a new canola stand and consumes seed.
+- **Negative regression:** a completed harvest order still cannot be replanted without terminating/failed stand.
+
+## Resolved or non-findings
+
+- **Sclerotinia host-group row:** `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` has `canola: 'sclerotinia'` (the prompt's remaining caveat referred to an older tree). The remaining defect is the missing pest/settlement wiring (CAN-A01), not the host row.
+- **0.65 final stand:** applied to realised yield in whole-field (`crop-completion.ts#applyPlantCompletion` `finalStandFraction`) and zoned (`crop-zone-commit.ts`) paths.
+- **Legume credit exclusion:** `rotationQualityCreditEligibleSuccessor` excludes canola in both `refinedRotationQualityFactor` and `legumePredecessorQualityCredit`; no canola bonus is applied.
+- **`fs25_boosted` pollination:** live in `agronomy.ts` flowering tick and `crop-completion-harvest.ts` harvest via `canonicalPollinationFactor`, ±7.5% at sensitivity 0.5.
+- **Caller-controlled pricing:** `market-sale-paths.ts#settledLotPriceCents` is the live authority; caller price keys are echoed as ignored.
+- **Advisory `lodgingLossFactor`:** documented advisory; live lodging is `yield.ts#lodgingStressFactor`. `waterStressFactor` legacy advisor is superseded by the live ET-deficit path.
+
+## Regression test placement
+
+- `tests/unit/entity-readiness/crops-canola.test.ts` already covers CAN-01..CAN-18 of the remediation set; new tests for CAN-A01..A10 should be added there or in `tests/unit/engine/canola-entity-audit.test.ts` (positive and negative pair per finding).

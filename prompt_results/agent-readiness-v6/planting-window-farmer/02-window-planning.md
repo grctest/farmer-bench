@@ -1,90 +1,72 @@
-# Stage 2 — Window planning
+# 2. Window planning
 
-**Stage verdict: Fully functional** (one Low documentation/schema drift, F28-03, carried to findings).
+**Scope:** compare per-crop planting slopes, calibrated soil-temperature gates, frost-tender
+overrides, final-planting dates and remaining GDD. Verify March-based run days are converted
+correctly to Jan-based insurance dates and that warnings, hard gates and override consequences are
+distinct.
 
-The published calendar is internally consistent: calibrated per-crop optimum
-windows and soil-temperature gates are the settlement authority, final-planting
-dates are Jan-based extension dates converted to run days with the canonical
-inverse, frost-tender planting requires an explicit override, and each timing
-tier is directly linked to a yield factor. **Evidence class: source-verified**
-throughout; no runtime probe.
+**Evidence baseline:** `source-verified`; seed none; ruleset `realism_v1`; opening canonical
+`createOpeningState`; horizon 365 days. No dispatcher probe.
 
-## Per-crop window table (source-verified)
+## Evidence matrix
 
-`timing-curves.ts#CALIBRATED_PLANTING_WINDOWS` (Jan DOY basis; settlement authority per its header):
-
-| Crop | Optimum (Jan DOY) | `minSoilTempC` | Late tiers (Jan DOY → loss/day) |
+| Check | Exact symbol | Evidence class | Result |
 |---|---|---|---|
-| corn | 110–125 | 10 | 131–140: 0.005; 141+: 0.015 |
-| corn_early | 105–125 | 10 | 126–140: 0.005; 141+: 0.015 |
-| soybean | 140–156 | 10 | 157–166: 0.004; 167+: 0.012 |
-| spring_grain (oats/barley) | 91–115 | 4 | 122+: 0.01 |
-| sorghum | 145–171 | 12 | 172+: 0.006 |
-| winter_wheat | 244–263 | 4 | 264–275: 0.005; 276+: 0.01 |
-| potato | 95–115 | 7.2 | 116–140: 0.008; 141+: 0.008 |
-| sugar_beet | 91–110 | 4 | 111+: 0.008 |
+| Per-crop slopes | `timing-curves.ts#PLANTING_SLOPES`, `timingSlopeForCrop` | source-verified | Pass (corn 121/0.004/0.009/10 °C, soybean 148/0.003/0.007/10 °C, potato 105/7.2 °C gate, etc.) |
+| Calibrated windows/tiers | `CALIBRATED_PLANTING_WINDOWS`, `calibratedPlantingCropForCrop` | source-verified | Pass (corn 110–125, soybean 140–156, potato 95–115, spring grain 91–115, etc.) |
+| Calibrated soil-temp gate | `calibratedPlantingSoilTempGate` | source-verified | Pass — used at `crop-zones.ts:381`; warns and only blocks at `COLD_SEEDBED_ZERO_YIELD` |
+| Calibrated yield curve | `calibratedPlantingYieldFactor` | source-verified | Pass — live at `crop-completion.ts:853` |
+| Frost-tender gate + override | `water-rights.ts#frostPlantingGate`, `FROST_TENDER_CROPS`, `FROST_CROP_HARDINESS_C` | source-verified | Pass — hard refusal `FROST_RISK` unless `frostOverride`; override persists `seedFrostGated` + `failedStandRisk` |
+| Final planting dates | `FINAL_PLANTING_DAYS`, `finalPlantingDayForCrop`, `isPastFinalPlanting` | source-verified | Pass — RMA profile days merged over non-RMA table (one canonical deadline per crop) |
+| Coverage void consequence | `finalPlantingCoverage`, `FINAL_PLANTING_VOID_FACTOR` | source-verified | Pass — `void_uninsured` → 0.7× planting fitness at settlement; post-deadline planting is allowed, not blocked |
+| Run-day ↔ Jan-DOY conversion | `core/calendar.ts#runDayFromJanDayOfYear`, `janDayOfYearFromRunDay`, `rmaDeadlineRunDay` | source-verified | Pass — run day 1 = Mar 1 = Jan DOY 60; RMA sales close 74 → run day 15; acreage 196 → run day 137 |
+| Warning vs hard gate vs override distinct | `outsideCatalogWindowWarning`, `cold_seedbed` warning, `FROST_RISK` / `COLD_SEEDBED_ZERO_YIELD` codes, `frostOverride` | source-verified | Pass |
+| Warnings surfaced in create result | `warnings` array from `createPlantingWorkOrder` including `outside_catalog_window` + calibrated tier note | source-verified | Pass |
+| Deadlines observable | `plantingWindowDeadlines` → `get_upcoming_obligations.planningDeadlines` (`enablingTool: plant_field`, `lateTiers`, `replantTool: get_replant_advice`) | source-verified | Pass |
 
-Legacy `PLANTING_SLOPES` and `plantingDateYieldFactor` remain live only for
-crops without a calibrated group (`crop-completion.ts:852-855`,
-`crop-zones.ts:499`). `calibratedPlantingCropForCrop` selects the group.
+## Complete trace
 
-## Date-unit conversion (the prompt's explicit concern)
+- **Registration/schema:** `get_crop_guide` and `get_upcoming_obligations` are read tools; the
+  `plant_field` mutation schema is `schemaWithExtraArgs('plant_field','field_work', ZONE_SCOPE_PROPERTIES)`
+  (closed, `additionalProperties:false`), and `activate_work_order` has a closed hand-written schema.
+- **Availability:** all phase-gated only; `plant_field` `'*'`, `activate_work_order` `'M/A/E'`,
+  `get_crop_guide` `'*'`, `get_upcoming_obligations` `'*'`.
+- **Handlers → engine:**
+  - `createPlantingWorkOrder` computes `plantingJanDay = janDayOfYearFromRunDay(completedClock.day)`
+    only at completion (`crop-completion.ts`); during creation it derives `seedbed`
+    (`plantingSeedbedAssessment`), `frostGate`, and warnings.
+  - `plantingWindowsForCrop` puts catalog optimal window over the calibrated optimum when the catalog
+    crop is supplied and keeps the calibrated `lateTiers` + `minSoilTempC` + `finalPlantingRunDay` (converted once).
+  - `plantingWindowDeadlines` scans unplanted, order-free fields and builds `planting_window`
+    `DeadlineObservation`s with `dueDay = finalPlantingRunDay`.
+  - `get_field_status`'s frost-escape projection converts the fixed `DEFAULT_FROST_DAY` through
+    `runDayFromJanDayOfYear`.
+- **Scheduler/Night:** none for planning; the planting order flows into scheduler dispatch
+  (`activate_work_order`/`runScheduler`).
+- **Persisted state:** `WorkOrderEffectData.kind='plant_crop'` carries `seedQuality`,
+  `populationFactor`, `seedSettlementRequired`, `seedFrostGated`, `failedStandRisk`,
+  `frostStandFailed`; `finalPlantingOverride` is rejected at booking (V28-01).
+- **Observation/alerts:** `get_field_status` frost risk; `get_crop_guide` windows;
+  `get_upcoming_obligations.planningDeadlines`; crust/replant alerts use the converted deadline.
+- **Ledger/NAV:** no posting at planning; the dated penalty commits only at completion via
+  `plantingFitness` and the 0.7 void factor.
+- **Invariants:** `invariants-foundation.ts:825` still validates an optional `finalPlantingOverride`
+  boolean on effect data (dead from public tools; see L-02).
 
-- `core/calendar.ts#janDayOfYearFromRunDay` and `#runDayFromJanDayOfYear` are the
-  canonical inverse pair; the crop year is March-based and 365 days with no leap day.
-- `work-order-planning.ts#plantingWindowsForCrop` converts calibrated optimum days
-  with `runDayFromJanDayOfYear(optimalStartDay/EndDay)`, converts `FINAL_PLANTING_DAYS`
-  with `runDayFromJanDayOfYear(finalJanDay)`, and maps late tiers with `tierToRunDay`.
-- `plantingWindowDeadlines` emits `dueDay` as `finalPlantingRunDay` (run-day basis)
-  with `daysUntil = finalPlantingRunDay - state.clock.day`.
-- `crop-completion.ts:840` converts the completion clock to Jan basis with
-  `janDayOfYearFromRunDay(completedClock.day)` before pricing `plantingFitness`.
-- `claim_prevented_planting` compares `eventStart.day` (run day) against
-  `policy.finalPlantingDay` (run day, from RMA profile deadlines).
+## Source-derived arithmetic
 
-**Result: no run-day/Jan-day mix-up found.** The helper used in each direction is
-the correct one (source-verified).
+- `runDayFromJanDayOfYear(74) = 15` (Mar 15). `RMA_INSURANCE_DEADLINES.salesClosingDay = 15`.
+- `runDayFromJanDayOfYear(196) = 137`, matching `FSA_ACREAGE_REPORT_DEADLINE_DAY = 137` and
+  `COMPLIANCE_FILING_REQUIREMENTS.acreage_report.dueDay = 137`.
+- Corn `FINAL_PLANTING_DAYS = 151` (May 31) → run day 92; `calibratedPlantingYieldFactor('corn', 151)`
+  penalises 131–140 at 0.005/day and 141+ at 0.015/day, so a day-151 plant would already be at the
+  `FINAL_PLANTING_VOID_FACTOR` 0.7 ceiling with a zero-yield floor at the tier maths.
 
-## Warnings vs hard gates vs override consequences
+## Stage verdict
 
-| Mechanism | Kind | Source |
-|---|---|---|
-| Cold seedbed | Non-blocking warning `cold_seedbed:<temp>C` at booking; only non-finite temp is a validation error | `crop-zones.ts:358-373`; `crop-completion.ts#calibratedPlantingSoilTempGate` used for warning, not refusal; germination falloff via `germinationFactor` |
-| Predicted seed quality zero | Hard refusal ("planting rejected only when predicted seed quality is zero") | `registry-work-order-planting.ts` predicted-quality check |
-| Residual herbicide carryover | Hard refusal `PLANT_BACK_RESIDUE` with `requiredDays`, `elapsedDays`, `enablingTool: advance_one_day`; mechanical weeding does not restart it | `field-work.ts:320-360`, `application-constraints.ts#carryoverPlantBackMet` |
-| Untrafficable ground | Default refusal; `trafficOverride:true` books with priced mud wear/fuel | `field-work.ts` description, `scheduler/carry-over.ts` |
-| Frost-tender planting | Hard gate requiring explicit override; `FROST_TENDER_CROPS` seven crops; `frostPlantingGate` computes `failedStandRisk` 0.3/0.65 and warning `frost_override:...` | `water-rights.ts#frostPlantingGate` (1322-1372), `registry-work-order-planting.ts:192` |
-| Final-planting coverage void | `finalPlantingCoverage(...) === 'void_uninsured'` → `FINAL_PLANTING_VOID_FACTOR` 0.7 applied to `yieldPotential` fitness | `crop-completion.ts:862-868`, `timing-curves.ts#FINAL_PLANTING_VOID_FACTOR` |
+**Functional in source.** Slopes, gates, frost overrides, final-planting dates and Jan/run conversions
+are consistent.
 
-`ADVISORY_LOSS_FACTOR_LABELS` keeps legacy `lodgingLossFactor` / `waterStressFactor`
-honest as advisory with no settlement caller (source-verified: `lodgingLossFactor`
-has no caller outside validity/metamorphic and the advisory label path).
+## Findings touching this stage
 
-## Remaining GDD and season feasibility
-
-- `varieties.ts#remainingSeasonGddForDay` is shared by the replant-advice tool
-  and rescue economics (`crops.md#Planting timing and weather losses`,
-  `registry-work-order-planting.ts#replantAssumptionsFor`).
-- `phenology.ts#projectedAnthesisDayPercentiles` and `#frostEscapeProjectionFor`
-  publish the maturity-to-frost margin; labelled advisory through
-  `buildObservation` (`settlementInput: false`).
-
-## Gate assessment
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass — window helper module `work-order-planning.ts` is a helper (not a tool) but its values reach `get_crop_guide`, `get_upcoming_obligations`, and field observation | Symbols above |
-| Reachable | Pass — deadlines emitted for unplanted fields with no pending order | `plantingWindowDeadlines` |
-| Executed | Pass — tiers consumed at plant completion; frost/carryover gates at booking | `crop-completion.ts:850-868`, `field-work.ts:320-360` |
-| Effective | Pass — each late tier multiplies fitness and therefore biological yield | `crop-completion.ts`, `yield.ts#yieldPotential` |
-| Observable/recoverable | Pass — `deadlineObservation` rows carry `lateTiers`, `replantTool`, `enablingTool`; frost/carryover refusals name enabling tools | `work-order-planning.ts:306-352` |
-| Settled/durable | Pass — fitness product persisted on the stand (`crop-completion.ts#applyPlantCompletion`) | Stand record |
-| Repeatable/economical | Pass — deterministic curves, no fresh randomness in window math | `timing-curves.ts` |
-
-## Finding carried forward
-
-**F28-03 (Low):** `get_crop_guide` publishes `finalPlantingDay` only for sorghum
-(`observability.ts:1714-1716`), even though `FINAL_PLANTING_DAYS` has dates for many
-crops and `plantingWindowDeadlines` publishes them. A text-only agent requesting a
-corn guide cannot see corn's final date in that response. Fix and regression
-scenarios in [findings-and-fixes.md](findings-and-fixes.md).
+- L-02 (Low): residual `finalPlantingOverride` parameter/type/invariant cell (public tools reject it).

@@ -1,52 +1,66 @@
-# Stage 12 — Unsellable and failed output (`sunflower`)
+# Stage 12 — Unsellable and failed output
 
-Verdict: **fully functional** (static evidence). Persona seed 42 / realism_v1 / standard
-opening / 365-day horizon. All claims source-verified.
+## Verdict: Partially functional (source-verified)
+
+Sample grade, mycotoxin suspicion, the 15% severe gate on `sell_spot`, the 0.8
+contract fallback, the identity-failed refusal and the spot-sale fallback
+exist and do not mint cash. Two gaps weaken the fail-closed story: a wet
+`lb` sunflower lot bypasses the shared severe gate at direct/specialty outlets
+(F-02), and the specialty oil identity gate does not verify the oil/FFA
+criterion (F-01), so a non-conforming oil lot can still earn the premium.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Severe-moisture gate (15%) samples a lot | `grain-handling.json#sunflower:235`; `market-sale-paths.ts:500-522` (severeMoisture → sample) | source-verified |
-| Mycotoxin / sprout suspicion → sample grade | `drying.ts#mycotoxinRiskIndex:1330`, `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD`; `crop-quality.ts#donAdjustedMycotoxinRisk`; `crop-completion-harvest.ts:1341-1347` | source-verified |
-| Specialty oil contract lost on off-type / cleanout / oil-spec failure | `specialty-contracts.ts:849-870`; `markets-specialty.ts:1200-1226` (`IDENTITY_GATES_FAILED`, enablingTool `sample_lot`, diversion feed, settlement 0) | source-verified |
-| Elevator rejection / hard refusal pays zero with disposal, not cash | `market-sale-paths.ts#saleRefusalFor`, `#refusedSaleDisposal:242`; `elevator.ts` disposition reject (`:650`) | source-verified |
-| `contractSettlementMode` + `CONTRACT_FALLBACK_FACTOR = 0.8` when no buyer signed | `timing-curves.ts#contractSettlementMode:1102`, `#CONTRACT_FALLBACK_FACTOR:1111`; `crop-completion-harvest.ts:955` | source-verified |
-| Drying / reconditioning path exists | `drying.ts#planDryerBatch:1095`, `#dryGrainLot`; `grainGradeAfterDrying` (`crop-quality.ts:2812`) | source-verified |
-| Diversion to crush/feed/manure | `markets-specialty.ts` (`diversion: 'feed'`); `crop-haul.ts`; feed/manure paths in `lat.md` | source-verified |
-| Identity gates cannot be bypassed by caller label | `markets-specialty.ts:1360-1374` (`passedSpec`, `ipPremiumCentsPerBu`, `grade`, `variety` echoed as ignored); `settledLotPriceCents` | source-verified |
-| `assertStateInvariants` prevents rejected lot becoming cash or a graded lot sold twice | `invariants.ts#assertStateInvariants:127`; lot idempotency stamps; `market-sale-paths.ts` refusal→0 | source-verified |
-| Pollination-failed crop handled without phantom inventory | `registry-work-order-harvest.ts:275` ("stand failed; terminate before replanting"); `field-work.ts` terminate; failed stands produce no lot | source-verified |
+| Gate | Public surface | Handler / engine mutation | Night/tick caller | Persisted truth | Observation / alert | Settlement / scoring | Source symbol | Class |
+|---|---|---|---|---|---|---|---|---|
+| Contract fallback 0.8 | `get_field_status` contractSettlement | `contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR = 0.8` | — | lot `contractSettlementMode`, `contractFactor` | `contractSettlement` block | harvest `contractFactor` | `engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR` | source-verified |
+| Sample grade (mycotoxin) | `get_storage_status`, sale | `mycotoxinRiskIndex` ≥ 50 → `effectiveGradeForLot` | Night/sale | `sampleGradeSuspected` | `sampleGradeSuspected` | `sample` grade / refusal | `engine/drying.ts#mycotoxinRiskIndex` | source-verified |
+| Severe moisture | `sell_spot` | `elevatorMoistureDisposition` reject >15% | sale | lot moisture | enabling `dry_batch` | `ELEVATOR_REJECTED` | `tools/registry/markets-tool-sell-spot.ts` | source-verified |
+| Shared sale gate | `sell_direct`, `sell_specialty`, `settle_elevator` | `assertLotSaleable` skips `unit !== 'bu'` | sale | — | — | **gap** | `engine/elevator.ts#assertLotSaleable` | source-verified |
+| Identity gates | `settle_specialty` | `specialtyIdentityGates` — cleanout/isolation/offType/sku/audit | sale | `specialtyIdentity` | `IDENTITY_GATES_FAILED`, enabling `sample_lot` | refuses premium | `engine/specialty-contracts.ts#specialtyIdentityGates` | source-verified |
+| Oil/FFA gate | — | no numeric oil/FFA field or gate | — | — | — | **gap** | `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | source-verified |
+| Spot fallback after failure | `sell_spot` | lot remains, `settledLotPriceCents` prices commodity | sale | lot | — | cash at commodity grade | `engine/market-sale-paths.ts#settledLotPriceCents` | source-verified |
+| Residue hold | `sell_direct`/`sell_spot` | `lotSettlementGuard` residue/traceability | sale | `residueTestResult` | hold alert | refusal | `engine/lot-settlement-guard.ts#lotSettlementGuard` | source-verified |
+| Double-sale / off-type | `sell_specialty` | `contract.settledLotIds` prevents settling the same lot twice | sale | contract settlement record | `ALREADY_SETTLED` | no second cash post | `tools/registry/markets-specialty.ts` | source-verified |
+| State invariants | tick | `assertStateInvariants` (inventory, harvest summaries, storage) | `runTick` | full state | — | reject invalid mutation | `engine/state/invariants.ts#assertStateInvariants` | source-verified |
+| Pollination-failed crop | harvest | yield ceiling scales with stand quality/pollination; zero lot is refused | harvest | lot quantity | `explain` | no phantom lot | `engine/harvest.ts#harvestToInventory` | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / action + schema:** `sell_spot`, `sell_contract`/specialty outlets, `dry_batch`,
-  `sample_lot`, `manage_storage` (isolate/aerate), `dispose_*` outlets, `claim_prevented_planting`,
-  `terminate_field` for failed stands. Caller refusal/grade/price/IP labels are ignored.
-- **Registration / availability:** outlets require a real lot and a gate decision; `sample_lot`
-  is named as the enabling tool for failed identity gates; refused sales return a zero-payable
-  result plus a `disposal` descriptor, never a partially-cashed lot.
-- **Handler / engine mutation:** `settledLotPriceCents` evaluates persisted crop-quality truth
-  (DON, germination, bruise, moisture, splits, FM, overheated, refusal reason) before any ticket;
-  a hard refusal returns `priceCentsPerUnit: 0` and `disposal`. A signed-contract failure on
-  sunflower is a `spot_fallback` 0.8× haircut (sunflower is in fallback-authorised crops, not
-  strict), while an off-type IP lot loses the premium and sells at commodity bid.
-- **Scheduler / Night caller:** Night grade aging/mycotoxin stamping determines sample-grade
-  status; an unharvested/failed stand is flagged in field history
-  (`field-history.ts#UNHARVESTED_HISTORY_MARKERS`) and carried as a successor fitness haircut.
-- **Persisted state / invariants:** lot `refusalReason`, `residueTestResult`, `lotHoldUntilTick`
-  validated by invariants; idempotency stamps prevent double sale; `assertStateInvariants`
-  rejects negative/unsafe quantities and unbalanced ledger.
-- **Observation / alert:** refusal codes (`CROP_QUALITY_REFUSED_CODE`, `NO_CONTRACT_CODE`,
-  `UNSELLABLE_CROP_CODE`, `IDENTITY_GATES_FAILED`) with `enablingTool` and disposal guidance;
-  `get_field_status`/`get_storage_status` disclose the failing condition.
-- **Ledger / NAV:** refused sale posts zero cash (only a disposal cost if executed); feed/crush
-  diversion posts its own terms; no lot can be minted into cash by a caller label.
-- **Exact source symbols:** as in matrix.
+- **Contract fallback.** `sunflower` is in `CONTRACT_DISCOUNTED_CROPS`, so an
+  unsigned harvest gets `contractSettlementMode = 'spot_fallback'` and the
+  harvest report's `contractFactor = 0.8`; the sale still works at the 0.8×
+  spot fallback instead of being a hard gate. The same block is published on
+  `get_field_status` with the enabling `sign_forward_contract`.
+- **Sample / mycotoxin.** The Night and sale-side `mycotoxinRiskIndex` pushes
+  a warm wet lot to `sample` at index ≥ 50; `sample` lots settle only at the
+  engine quote (no premium/grade floor). `assertLotSaleable` +
+  `settledLotPriceCents` apply the refusal before any cash is posted.
+- **Identity failure.** `settle_specialty` runs `specialtyIdentityGates`
+  (approved sku, isolation, cleanout evidence, off-type tolerance, refuge,
+  stewardship audit) and returns `IDENTITY_GATES_FAILED` with the failed
+  gates and enabling `sample_lot` before consuming the lot. The lot remains
+  sellable through `sell_spot` at the commodity grade, which is the defined
+  fallback. A second specialty attempt on the same lot is refused by the
+  contract's `settledLotIds`.
+- **No mint.** All refusals return the input state unchanged. `harvestToInventory`
+  throws for a null price/zero quantity before state write. `assertStateInvariants`
+  runs from `runTick` and validates lot/inventory/harvest-summary bounds.
+- **Gaps.** `assertLotSaleable` requires `lot.unit === 'bu'` for the severe
+  gate, so a 25% moisture sunflower lot can be sold via `sell_direct` /
+  `sell_specialty` / `settle_elevator` (F-02). The `sunflower_oil` oil/FFA
+  threshold is not a numeric gate, so an off-spec lot can still pass the
+  identity block and earn the premium (F-01).
 
-## Notes
+## Findings (this stage)
 
-- There is a defined fallback ladder: 0.8× spot/contract fallback, sample-grade haircut, drying
-  or reconditioning, feed/crush diversion, and a hard zero-payable stop with disposal instead of
-  a cash mint. No "single sale outlet bypasses the gate" was found.
-- Runtime refusal-path execution not probed (static wiring verified).
+- F-01 (High): oil/FFA specialty gate absent.
+- F-02 (High): severe-moisture gate skipped on lb sunflower lots.
+- F-09 (Low): `sunflower_oil` has no `allowedCropIds`.
+
+## Stage conclusion
+
+The unsellable path is fail-closed for the spot/elevator route and leaves the
+lot intact for a commodity fallback. The two outlet-parity defects let a wet
+or non-conforming oil lot reach cash that the design says it should not.
+

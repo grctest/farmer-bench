@@ -1,250 +1,65 @@
 # Findings and fixes — sugar beet
 
-Severity: Critical / High / Medium / Low. All findings are **source-verified** in the current
-`src/farmbench/**` unless marked otherwise. Nothing here was runtime-probed: no dispatcher success,
-test result or realized price is claimed. Dynamic ids (field, lot, machine) are placeholders from
-state and must be read from a run; no catalog id is invented.
+Re-derived on 2026-12-29 from the current tree for `prompts/consequences/crops/13-sugar-beet.md`.
+
+Method: source-first static verification. Evidence class `source-verified` (catalog values `committed-artifact`); runtime behaviour was **not** re-probed.
+
+Severity scale: **Critical** (state corruption / harness crash / money mint / core-loop blocker), **High** (major missing consequence, exploitable bypass, material compliance or valuation failure), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
+
+## Severity-ranked findings
+
+| Id | Severity | Finding | Exact fix |
+|---|---|---|---|
+| F-01 | **High** | **Post-harvest line launders a degraded sugar-beet lot.** `processHarvestLot` (`src/farmbench/engine/postharvest.ts:508`) accepts any lot with a kg-convertible unit — sugar-beet root lots (`t`/`cwt`) pass `lotQuantityKg` — then mints a `*-GRADED` lot with `grade: postharvestProduceGrade(lot, profile.grade)`. For `wash_pack`/`hydro_cooler`/`forced_air_cooler`/`grader_sizer` the line grade is `A` (`GRADE_DISCOUNTS.A = 0`), the value gets `+10..+22 %`, and `storageQuality` is copied **only for flower lots** (`postharvest.ts` gradedLot literal). A frozen `sample` (15 % haircut) / low-sugar / high-tare lot therefore loses its sugar/tare/clamp truth and its `rootStorageSettlementDock`, is regraded to `A`, and sells via `sell_spot` at up to the full base quote. This is the only live path that can erase the sugar-beet quality verdict. | In `processHarvestLot`, reject root/produce lots (or restrict lines to `produce`/flower handling) and, if root lines are intended, (a) carry `storageQuality` on the graded lot, (b) cap the graded grade with `worstGrade([lot.grade, lcgRootGradeForMeasuredQuality(...)])` so a `sample`/US No. 2 root cannot become `A`, and (c) cap `valuePremiumPct` so `processedValue` never exceeds the persisted lot value × quality truth (no free restoration). Add `sugar_beet` regression below. |
+| F-02 | **High** | **Coop door and alert routing disagree with the live coop contract path.** `deliver_to_coop` (`src/farmbench/tools/registry/community.ts:516`) rejects every non-`bu` lot with `VALIDATION_ERROR` (sugar-beet lots are `t`/`cwt`), and the `CLAMP_HOLD_EXCEEDED` alert emits `enablingTool: 'deliver_to_coop'` (`src/farmbench/engine/observe.ts:688-707`). The `coop_contract` crop channel *is* reachable, but only through `sign_marketing_contract` + automatic `settleDueForwardContracts` (`src/farmbench/engine/marketing-contracts.ts:973`), which matches `lot.unit === contract.unit` (`t`) and calls `sellSpotLot`. So the alert sends the agent to a tool that will always refuse a sugar-beet lot, and the published `deliver_to_coop` contract is not usable for root crops. (The prior audit's "coop unreachable" claim is corrected here.) | In `deliver_to_coop`, branch on `isRootWeightLot(lot.productId, lot.unit)` and price root lots through `settledLotPriceCents` (catalog `t` quote) while keeping the same coop standing/booking/settlement gates; keep the `bu` path unchanged. Change `CLAMP_HOLD_EXCEEDED`'s `enablingTool` to `sell_spot` (always valid for roots) or select `sign_marketing_contract` when the lot is uncontracted. |
+| F-03 | **High** | **Defoliation has no operation, field or consequence.** `WORK_ORDER_OPERATIONS` (`src/farmbench/engine/scheduler/work-orders.ts:71`) has no `defoliate` verb; `CropStand`/`FieldState` have no defoliation stamp; no scheduler step, alert or grade/tare effect exists. A skipped or mistimed defoliation cannot be attempted or observed. The only related branch is `lifterBreakagePct = 6` in `src/farmbench/engine/crop-completion-harvest.ts:1354`, which is effectively shielded by the machine-scope gate (`IMPLEMENT_INCOMPATIBLE` on a general harvester for root crops). | Add a `defoliate` work-order operation or a `field.defoliationDay` stamp written by a `beet_defoliator` pass; fold a bounded tare/breakage penalty into `harvestQualityOverlay` (and `lifterBreakagePct` when no defoliation is recorded within a 14-day pre-lift window); surface it through `get_field_status` and a `crop:defoliation_due` alert. |
+| F-04 | **Medium** | **Unharvested sugar beet leaves no field memory.** `UNHARVESTED_HISTORY_MARKERS` (`src/farmbench/engine/field-history.ts:713`) contains only `pumpkin` and `dry_bean`; `withUnharvestedCarryoverMarker` is a no-op for sugar beet; the day-365 `writeCarryOverFieldMarker` in `advanceFieldCrop` (`crop-completion.ts:1924`) therefore writes nothing. Planting does not write a history row (only harvest does), so an unharvested sugar-beet stand produces **no history row at all**, no `unharvested_sugar_beet` marker, no `unharvestedCarryoverFitnessFactor` haircut, no rotation pressure next year and no `plowRequiredNext` obligation. Only the failed `cropStand` remains (blocks planting until `terminate_crop`/replant). The `observe-alerts.ts` marker loop also hard-codes `marker === 'unharvested_pumpkin' ? 'pumpkin' : 'dry_bean'`, so adding a marker without fixing the map would mislabel it. | Add `sugar_beet: 'unharvested_sugar_beet'` to `UNHARVESTED_HISTORY_MARKERS`; make the year-boundary writer persist a no-yield history row for every marked crop; update the `observe-alerts.ts` carry marker map to look up the marker's crop id; and set the root-crop plow obligation (or record the unharvested root year) when a mature root stand is rolled over unharvested. |
+| F-05 | **Medium** | **Value factor > 1 never lifts cash.** `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:826-880`) can raise payable only when `stateDerivedValueFactor === true && settledValueFactor > 1`, but `harvestToInventory` (`src/farmbench/engine/harvest.ts:820-985`) stores only `valueCents` (`valueCentsPerUnit`), never `settledValueFactor`; `InventoryLotState` has no such field. `sell_spot` therefore passes no `settledValueFactor` (the cast at `markets-tool-sell-spot.ts:645-651` is always false) and `payable = min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)`, capped at the base quote for `US No. 1`. A high-sugar US No. 1 lot cannot earn its 1.0–1.2 value factor. | Persist the harvest `settledValueFactor` on the lot in `harvestToInventory` (add the optional field to `state/storage-state.ts#InventoryLotState`) and let `sell_spot`/`sell_direct` read it as state-derived (never caller-set). Bound the payable at `basePrice × min(factor, 1.2)` only for state-derived factors. Add the 1.2/0.75 bound test. |
+| F-06 | **Medium** | **Clamp mass loss is charged twice.** `advanceStoredCropQuality` shrinks `quantity` and `valueCents` by `keep = (1−targetLoss)/(1−priorLoss)`; `rootStorageSettlementDock` then returns `max(storageLossPct, conditionDock+rotShare)` and `applyStorageCap` caps per-unit price at `gradeAdjustedMarketPrice × (1 − dock)`. For a 10 % loss, the lot quantity is 0.9× and the price is capped 0.9×, so total revenue falls ≈ 19 % (0.81×) from one mass loss. | Charge mass shrink once: either remove `storageLossPct` from `rootStorageSettlementDock` (use only `conditionDock + rotShare` plus bruise/grade docks) or keep `valueCents` scaled only by `qualityKeep` so `settledValueCentsPerUnit` already carries the loss and the cap does not stack. Assert `quantity × price == 0.90 × initial value` for a 10 % loss. |
+| F-07 | **Medium** | **Root frost exposure is event-gated and its notice names the wrong tool.** `agronomy.ts:2409` calls `applyRootFrostExposure(inventory, { active: frost, ... })`, where `frost = isEventActive(state.events, 'frost', ticks)`, so a normal sub-zero night does not hurt an unprotected sugar-beet clamp even though `rootFrostExposureLossPct` (`crop-quality.ts:496`) is written for `tMinC < 0`. The `ROOT_FROST_EXPOSURE` notice (`crop-quality.ts:538`) names `configure_root_store`, which only records readings and cannot protect or sell; `observe-alerts.ts:5607` maps the code to the same wrong tool. | Gate `applyRootFrostExposure` on `weather.tMinC < 0` (or `< frostHardinessForCrop('sugar_beet')`) with the same bounded 0–5 % night loss, and change the notice `enablingTool` and `observe-alerts.ts` map entry to `manage_storage` with `action: 'protect_clamp'`. |
+| F-08 | **Medium** | **No sugar-beet refusal matrix.** `cropQualityRefusal` (`src/farmbench/engine/crop-quality.ts:2493`) handles only `dry_bean`, `barley` and `potato`; sugar beet falls through to `null`. A frozen clamp, a `sample` low-sugar/high-tare lot (sugar 11 %, tare 20 %) or an over-held lot is never refused; it is only discounted at `settledLotPriceCents`. The prompt's "sample refusal / coop refusal across every outlet" is therefore absent. | Add a `sugar_beet` branch to `cropQualityRefusal`, e.g. zero-payable refusal when `storageQuality.clampCondition === 'frozen'` or `sugarContentPct < 11`/`tarePct > 20`, downgrade to `sample` at the published thresholds, and return the shared `refusedSaleDisposal` fallback (feed/disposal) so every outlet consumes the same truth. |
+| F-09 | **Low** | **Observation names an unregistered tool.** `get_field_status` `contractSettlement.enablingTool` is `'sign_forward_contract'` (`src/farmbench/tools/registry/observability.ts:896`, also `:2127`) and `contractSaleRefusal` (`src/farmbench/engine/market-sale-paths.ts:117`); the registered tool is `sign_marketing_contract`. `validateRegisteredToolReference` would report `UNKNOWN_TOOL`. | Replace both literals (and the `market-sale-paths` one) with `'sign_marketing_contract'` or a shared constant; add a test that the sugar-beet `contractSettlement.enablingTool` resolves. |
+| F-10 | **Low** | **Two clamp clocks disagree for legacy lots.** `rootHoldingWindowStatus` uses the catalog window `rootHoldingDays('sugar_beet').days = 20`, while `observe.ts` `clampOverrun` (`observe.ts:688-707`) uses `clampHoldDays ?? 30` and the `CLAMP_HOLD_EXCEEDED` id duplicates the `rootHolding` alert. Current lots written by `store_root_crop` carry `clampHoldDays` (default 20), but a legacy lot without it alerts 10 days late and both alerts fire. | Default `clampOverrun` to `rootHoldingDays(cropId).days` and de-duplicate against the `rootHolding` alert id (prefer the richer clamp alert). |
+| F-11 | **Low** | **No early-planting penalty on the calibrated sugar-beet curve.** `CALIBRATED_PLANTING_WINDOWS.sugar_beet` (`timing-curves.ts:378`) has no early tier and `calibratedPlantingYieldFactor` iterates only `lateTiers`; settlement uses the calibrated path (`crop-completion.ts:853`), so `PLANTING_SLOPES.sugar_beet.lossPerDayEarly = 0.002` is dead. Planting before Mar 25 only risks the 4 °C soil gate and crusting. | Add an early tier to `CALIBRATED_PLANTING_WINDOWS.sugar_beet` or apply `lossPerDayEarly` when `plantingDay < optimalStartDay` in `calibratedPlantingYieldFactor`, bounded ≤ ~10 %. |
+| F-12 | **Low** | **`protectClampPaid` remains module-private (informational).** `src/farmbench/tools/registry/storage.ts:289` is not exported. It has a live caller (`manage_storage action:protect_clamp`, line 2646), so behaviour is unaffected. | Export only if the test suite needs direct access; otherwise keep private and drop the public-symbol expectation. |
 
 ## Resolved since prior audit
 
-Prior reports in this folder are historical only. Each old finding is named and either resolved
-(with the implementing symbol) or still open.
-
-| Prior finding | Status | Evidence |
+| Prior finding | Status now | Evidence |
 |---|---|---|
-| F1 (Medium) — a state-derived value factor above 1 raises payable above the booked lot value | **Resolved (refuted).** The branch still exists in `market-sale-paths.ts#settledLotPriceCents`, but it requires the lot to carry `settledValueFactor` and no production writer stamps that field on any lot. `harvestQualityOverlay` and `applyHarvestCompletion` compute a local factor only to price `valueCentsPerUnit`; `InventoryLotState` has no such field. A factor above 1 therefore cannot lift cash, and the claimed double count cannot occur. | source-verified |
-| F2 (High) — unharvested sugar beet writes no carry-over marker | **Still open**, and extended: an unharvested mature stand also sets no plow obligation and cannot be terminated, locking the field. `UNHARVESTED_HISTORY_MARKERS` still lists only `pumpkin` and `dry_bean`. | source-verified |
-| F3 (Low) — clamp protection is a flat fee | **Still no defect in the fee**, but a new re-charge path was found: `store_root_crop` can overwrite the paid `protected` stamp (finding F7). | source-verified |
+| Prior F-01 — "coop delivery unreachable for sugar beet" | **Partially refuted / re-scoped.** The coop contract channel is reachable through `sign_marketing_contract` + automatic `settleDueForwardContracts` (unit `t` matching), which was missing from the prior chain. The `deliver_to_coop` root rejection and wrong clamp alert remain open as F-02 above. | `source-verified` (`marketing-contracts.ts#settleDueForwardContracts:1303-1455`, `community.ts#deliver_to_coop:536`) |
+| Prior F-02 — defoliation has no operation/field/consequence | **Still open** (F-03). | `source-verified` |
+| Prior F-03 — unharvested sugar-beet carryover not persisted | **Still open** (F-04), now stronger: no field-history row is written by planting or the day-365 boundary for sugar beet. | `source-verified` |
+| Prior F-04 — value factor > 1 never lifts cash | **Still open** (F-05). | `source-verified` |
+| Prior F-05 — clamp loss double-charged | **Still open** (F-06). | `source-verified` |
+| Prior F-06 — root frost exposure event-gated + wrong tool | **Still open** (F-07). | `source-verified` |
+| Prior F-07 — observation names unregistered `sign_forward_contract` | **Still open** (F-09). | `source-verified` |
+| Prior F-08 — no early-planting penalty | **Still open** (F-11). | `source-verified` |
+| Prior F-09 — clamp clocks disagree | **Still open** (F-10). | `source-verified` |
+| Prior F-10 — `protectClampPaid` unexported | **Still open** (F-12, Low informational). | `source-verified` |
 
-## F1 (High) — Sugar/tare clamp decay compounds quadratically instead of advancing linearly
+No prior finding is newly resolved by current source; the prior "coop unreachable" claim is corrected as above.
 
-- **Where:** `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (sugar-beet branch,
-  around the `quality.cropId === 'sugar_beet'` block) with `SUGAR_BEET_QUALITY_BANDS`,
-  `sugarBeetValueFactorForMeasuredQuality` and `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER`.
-- **Caller chain:** `applyHarvestCompletion` → `harvestQualityOverlay` stamps
-  `storageQuality.{sugarContentPct,tarePct,storability,storedYearIndex,storedDay}` →
-  `agronomy.ts:2196` Night `advanceStoredCropQuality(state.inventory, clock, structures)`.
-- **Defect:** each Night computes `decayDays = min(elapsedSinceStored, 90)` from total age and
-  subtracts `0.015 × clampMultiplier × decayDays` sugar points (and adds
-  `0.01 × multiplier × decayDays` tare points) from the *already decayed* value. After N nights the
-  sugar loss is `0.015 × m × N(N+1)/2`, not `0.015 × m × N`. Past day 90 the full 90-day step is
-  applied every night.
-- **Persisted before/after:** before, a harvested lot with sugar ≈16.5%, tare ≈6%,
-  `storageLossPct` 0; after 20 unprotected nights, sugar ≈13.4%, tare ≈8.1%, grade `sample`,
-  `storageLossPct` > 0, lot `quantity` and `valueCents` reduced. After 30 nights sugar is at the
-  11% floor and tare ≈10.7%.
-- **Ledger/NAV effect:** `valueCents` is written down directly, so inventory NAV falls; no ledger
-  entry is posted for the write-down.
-- **Evidence class:** source-verified (formula and bands read in source; the day-by-day figures are
-  source-derived arithmetic, not a run).
-- **Exact fix:** persist the last applied ordinal (e.g. `lastDecayOrdinal` or
-  `sugarDecayElapsedDays` on `InventoryStorageQualityState`) and subtract only
-  `(elapsed − lastElapsed) × rate`, or keep an immutable harvest snapshot and always recompute from
-  it. Clamp once to the published bands. Extend `assertStorageQuality` to validate the new field.
-- **Positive regression:** store a beet lot, run 20 protected nights, assert sugar ≈16.2% (linear),
-  tare ≈6.2%, grade `US No. 1`, value factor strictly between the harvest factor and 1, and
-  `storageLossPct` equal to the quantity loss.
-- **Negative regression:** hold 40 wet nights; assert sugar is monotone non-increasing, never below
-  `SUGAR_BEET_QUALITY_BANDS.sugarContentPct.min`, tare never above its max, no NaN, and no second
-  application when the same Night tick is replayed on the already-decayed state.
+## Regression scenarios (paired positive / negative)
 
-## F2 (High) — Frost injury to clamped roots fires only during a seeded `frost` event
+Each pair uses public calls only, seeds 1/2/3, `standard` ruleset and `full` observability.
 
-- **Where:** `src/farmbench/engine/agronomy.ts:1281` `frost = isEventActive(state.events, 'frost',
-  ticks)` and `agronomy.ts:2203` `applyRootFrostExposure(inventory, { tMinC: weather.tMinC, active:
-  frost, clock })`; `src/farmbench/engine/crop-quality.ts#applyRootFrostExposure`,
-  `#rootFrostExposureLossPct`.
-- **Caller chain:** Night agronomy is the only caller. `clampCondition: 'frozen'` is only written by
-  `store_root_crop` from a caller-declared observed state; no weather path infers it.
-- **Defect:** a hard freeze on an ordinary winter night does nothing to stored roots unless the
-  seeded `frost` event is active. The documented "one-night frost exposure loss" is therefore not
-  bound to sub-zero temperature.
-- **Persisted before/after:** without the event, lot quantity/value/`storageLossPct`/grade are
-  unchanged after a −10 °C night; with the event, up to 5% of the lot is removed and a
-  `ROOT_FROST_EXPOSURE` notice is appended.
-- **Ledger/NAV effect:** quantity and value fall (NAV), no ledger posting.
-- **Evidence class:** source-verified.
-- **Exact fix:** gate exposure on `weather.tMinC < 0` (optionally scale by the event), and derive
-  `clampCondition: 'frozen'` from a sub-zero night while unprotected so the ×3 rot multiplier and
-  frost loss share one trigger.
-- **Positive regression:** unprotected clamp, −10 °C night → 5% loss, notice, frozen condition.
-- **Negative regression:** protected clamp on −10 °C → no loss; unprotected clamp at +5 °C → no loss;
-  a second identical Night is not applied twice.
+| Finding | Negative scenario (must fail as expected) | Positive scenario (must pass) |
+|---|---|---|
+| F-01 | Harvest a frozen/sample sugar-beet lot, `store_root_crop`, let it decay, `process_harvest_lot` (`grader_sizer`), then `sell_spot`: expect the graded lot to keep `storageQuality`, its grade ≤ `sample`/US No. 2 and payable ≤ the unprocessed state-derived quote; no grade `A` upgrade or value restoration. | A sound US No. 1 lot through the same line: grade remains US No. 1 (not downgraded), value ≤ base × 1.2, one labour/energy ledger posting. |
+| F-02 | `sign_marketing_contract` (`crop:'sugar_beet'`, `buyer:'coop_contract'`) → harvest → `deliver_to_coop` on the `t`/`cwt` lot: after fix, one coop delivery ledger entry + inventory decrement; before fix, `VALIDATION_ERROR {unit}`. `CLAMP_HOLD_EXCEEDED` enablingTool must resolve to a runnable tool. | Contract delivery at `deliveryDay` auto-settles the root lot once, no double sale, no shortfall for the matched quantity. |
+| F-03 | Plant/harvest sugar beet with no defoliation call: expect `harvestReport`/`get_field_status` defoliation penalty and a `crop:defoliation_due` alert; state `defoliationDay` null. | A defoliation work order inside the window: penalty 0, `defoliationDay` persisted, its cost posted once. |
+| F-04 | Leave a mature sugar-beet stand unharvested at day 365, roll to year 2: expect `unharvested_sugar_beet` marker, `unharvestedCarryoverFitnessFactor < 1`, a history row, plow obligation and an alert; no reset. | Harvest before rollover: yielded history row replaces the marker, fitness 1, plow obligation set from the harvest. |
+| F-05 | High-sugar lot with `sugarBeetQuality` valueFactor 1.2 and base 4,800 c/t: `sell_spot` pays 5,760 c/t (state-derived), not 4,800. | Low-sugar lot factor 0.75: pays 3,600 c/t; sample grade 0.85× base; no premium. |
+| F-06 | `advanceStoredCropQuality` to `storageLossPct` 0.10, then `sell_spot`: total revenue must be 0.90 of initial, not 0.81; assert quantity × price. | Protected clamp at the same elapsed days: price dock 0, quantity shrink once. |
+| F-07 | Unprotected sugar-beet clamp on a `tMinC < 0` night with no `frost` event: expect `ROOT_FROST_EXPOSURE` loss ≤ 5 %, `storageLossPct` rise, enabling tool `manage_storage`/`protect_clamp`. | Protected (`clampCondition:'protected'`) lot on the same night: no loss, no notice. |
+| F-08 | Frozen / low-sugar / high-tare sugar-beet lot at `sell_spot`, `donate`, `sell_product`, `process_harvest_lot`: each outlet must refuse/lawfully divert via the same `cropQualityRefusal`; no cash mint. | Sound US No. 1 lot: no refusal, normal spot settlement once. |
+| F-09 | `get_field_status` on a sugar-beet field with no contract: `contractSettlement.enablingTool` resolves via `validateRegisteredToolReference` to `sign_marketing_contract`. | Same with an open contract: mode `contract`, enabling tool resolves, no `UNKNOWN_TOOL`. |
+| F-10 | Legacy lot without `clampHoldDays` at 21 days: one `CLAMP_HOLD_EXCEEDED` at the catalog 20-day window (not 30). | Current lot `clampHoldDays:20`: one alert at day 21, no duplicate `rootHolding` row. |
+| F-11 | Plant day 80 (Mar 21): `calibratedPlantingYieldFactor < 1` and persisted `plantingFitness < 1`. | Plant day 100 (Apr 10, optimum): factor 1.0, no date penalty. |
+| F-12 | `protect_clamp` twice: second call `PRECONDITION_FAILED`, ledger has exactly one `storage` debit for 1,200 c. | One call: one `storage` debit / `cash` credit 1,200 c; `clampCondition:'protected'`. |
 
-## F3 (High) — Unharvested sugar beet leaves no carry-over marker, no plow duty, and locks the field
+## Notes
 
-- **Where:** `src/farmbench/engine/field-history.ts#UNHARVESTED_HISTORY_MARKERS` (pumpkin, dry bean
-  only), `#unharvestedCarryoverFitnessFactor`, `#plowObligationFromHistory` (skips records with no
-  `yieldPerAcre`); `src/farmbench/tools/registry-work-orders.ts#terminationAllowedForStand` and
-  `#createTerminateWorkOrder`; `src/farmbench/tools/registry-work-order-harvest.ts` harvest-window
-  refusal; `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates` (frost only for
-  non-`mature` stands); `src/farmbench/engine/clock.ts#advancePhase`.
-- **Caller chain:** plant → never harvest → rollover keeps `cropStand` → `plant_field` returns
-  `FIELD_OCCUPIED`; `harvest_field` returns `OUTSIDE_HARVEST_WINDOW` after Nov 15;
-  `terminate_crop` returns `NOT_A_COVER` for a healthy mature stand; no frost kill applies to a
-  mature stand.
-- **Persisted before/after:** before, a mature beet stand and a planting row with no yield; after
-  rollover, the same stand and row, `plowRequiredNext` still absent, and no `unharvested_sugar_beet`
-  marker. The field is unusable for planting until the next Sep 20–Nov 15 window (or forever if the
-  run ends).
-- **Ledger/NAV effect:** growing-crop NAV keeps valuing the stand; no lot or cash settlement.
-- **Evidence class:** source-verified.
-- **Exact fix:** add `sugar_beet: 'unharvested_sugar_beet'` to `UNHARVESTED_HISTORY_MARKERS`; replace
-  the pumpkin/dry-bean ternary in `observe-alerts.ts` with a marker→crop map; set the plow obligation
-  for an unharvested root season (or allow terminating a mature stand after its harvest window);
-  add a harvest-window deadline observation.
-- **Positive regression:** plant beet, skip harvest, roll over, plant any successor → fitness < 1
-  (0.94 per marker), an `unharvested_sugar_beet` alert, and either a plow obligation or an allowed
-  termination.
-- **Negative regression:** harvest inside the window → fitness exactly 1, no unharvested marker,
-  `sugar_beet_plow_due` present and a till pass clears it.
-
-## F4 (High) — Root tonnes are treated as bushels at the bushel-denominated seams
-
-- **Where:**
-  - `src/farmbench/engine/markets.ts#DEFAULT_PRICE_PROFILES` `sugar_beet: { basePriceCents: 600 }`
-    with no `unit` → `marketPriceUnit` returns `'bu'`, while the catalog base is 4,800 ¢/t.
-  - `src/farmbench/engine/marketing-contracts.ts#signForwardContract` prices the contract from
-    `forwardOfferPriceCents(spotPrice)` → ≈600 ¢ per contract unit (`t`), and
-    `#settleDueForwardContracts` prices the shortfall buyback at `spotPrice + 15` per `t`.
-  - `src/farmbench/tools/registry/markets-tool-sell-spot.ts` `scheduleHaulBooking` call for a
-    non-bushel lot; `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder` (no unit gate);
-    `src/farmbench/tools/registry/logistics.ts#settle_elevator` (raw market quote, bushel
-    semantics); `src/farmbench/engine/elevator.ts#truckLoadsForBushels`/`#freightCostCents`.
-- **Caller chain:** `sell_spot` with `enforceDelivery` true (standard `configId`) → `scheduleHaulBooking`
-  creates a haul order for a tonne lot → Night/scheduler completes `applyHaulWorkOrder` → the
-  tonne lot sits in `elevator` storage → `settle_elevator` settles per "bushel".
-- **Defect/consequence:** a sugar-beet forward locks ≈600 ¢/t while the spot path pays ≈4,800 ¢/t;
-  the shortfall buyback is ≈615 ¢/t, so defaulting is nearly free relative to the contract's
-  opportunity cost; elevator settlement underpays ≈8×; freight is sized for ≈1–2 bushel truckloads
-  instead of the ~56 real 25 t loads for 1,400 t.
-- **Persisted before/after:** contract `priceCentsPerUnit` ≈600 (plus the published forward
-  premium) vs the lot spot basis 4,800; after a shortfall,
-  `market.contracts[].status = 'defaulted'` and a `contract_buyback_lien` for
-  ≈615 × shortfall.
-- **Ledger/NAV effect:** revenue at delivery is ≈1/8 of the spot alternative; the lien is small.
-- **Evidence class:** source-verified (profile, unit resolver, contract math); freight/ton figures
-  are source-derived arithmetic.
-- **Exact fix:** give the `sugar_beet` market profile `unit: 't'` (or convert at every consumer),
-  price contracts against the catalog per-unit base for non-bushel crops, convert root weight to a
-  canonical unit before haul booking and elevator settlement, and refuse `scheduleHaul` for
-  non-bushel lots until the haul path is unit-aware.
-- **Positive regression:** sign a beet contract at harvest; assert contract price is within the
-  published band of 4,800 ¢/t, not 600; deliver 100 t and settle 480,000 ¢ ± grade.
-- **Negative regression:** corn contracts and hauls are byte-identical; `haul_load` on a beet lot
-  still returns `VALIDATION_ERROR` unless the unit-aware path is explicitly used.
-
-## F5 (Medium) — A value factor above 1 cannot lift cash
-
-- **Where:** `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (`stateFactor`
-  branch); readers `src/farmbench/tools/registry/markets-tool-sell-spot.ts` and
-  `markets-specialty.ts` read `lot.settledValueFactor`; no writer exists (`InventoryLotState` in
-  `storage-state.ts` has no such field).
-- **Caller chain:** `sell_spot` → `sellSpotLot` → `spotQuoteForLot` → `settledLotPriceCents`.
-- **Before/after:** a high-sugar/low-tare lot has `valueCentsPerUnit` > 4,800 but payable is capped
-  at the grade-adjusted base (4,800 × (1 − grade discount)); the 1.2× branch never runs.
-- **Ledger/NAV effect:** none beyond the normal sale.
-- **Evidence class:** source-verified.
-- **Exact fix:** either stamp `settledValueFactor` at harvest with a proven no-double-count invariant,
-  or delete the unreachable branch and document the base cap; add an invariant that payable ≤
-  `max(book, base × 1.2)`.
-- **Positive regression:** a lot with a hand-set `settledValueFactor: 1.2` settles at ≤1.2× base
-  (fixture only).
-- **Negative regression:** a real harvest lot never carries the field, and a sample-grade lot
-  settles at the authoritative quote.
-
-## F6 (Medium) — Co-op delivery premium and patronage are unreachable for sugar beet
-
-- **Where:** `src/farmbench/tools/registry/community.ts#deliver_to_coop` (requires `lot.unit ===
-  'bu'`); `src/farmbench/catalog/data/markets/markets.json` `coop_contract.crop_ids` includes
-  `sugar_beet`; `src/farmbench/engine/observe.ts` root-lot rows advertise `deliver_to_coop`.
-- **Caller chain:** agent reads the clamp row → calls `deliver_to_coop` with a beet lot →
-  `VALIDATION_ERROR` with the lot unit.
-- **Before/after:** no state change; the 2% premium and patronage split are never booked for beet.
-- **Ledger/NAV effect:** none (the alternative forward contract still settles).
-- **Evidence class:** source-verified.
-- **Exact fix:** make `deliver_to_coop` unit-aware for root lots (or remove `sugar_beet` from the
-  co-op channel) and point the clamp alert at a tool that can act on the lot.
-- **Positive regression:** a beet lot delivered to the co-op books the premium and patronage once.
-- **Negative regression:** a non-member gets `PRECONDITION_FAILED` with `join_coop`; an empty
-  inventory gets `UNKNOWN_LOT`.
-
-## F7 (Medium) — Paid clamp protection can be erased and re-charged
-
-- **Where:** `src/farmbench/tools/registry/storage.ts` `store_root_crop` (`clampCondition:
-  observedClampCondition ?? quality.clampCondition` patch) vs `#protectClampPaid` and
-  `src/farmbench/engine/crop-quality.ts#protectClampLot`.
-- **Caller chain:** `protect_clamp` → `store_root_crop` with `clampCondition: 'frozen'` →
-  `protect_clamp` again.
-- **Before/after:** protected, storability s; after overwrite, `frozen`; after second protect,
-  `protected`, storability `min(0.95, s + 0.1)` and another 1,200 ¢ charged.
-- **Ledger/NAV effect:** two `storage`/`cash` postings; small NAV benefit.
-- **Evidence class:** source-verified.
-- **Exact fix:** never overwrite `protected` with an observed condition; persist an irreversible
-  `clampProtectionPaidYear/Day` and refuse a second charge; cap the storability ratchet.
-- **Positive regression:** protect once → 1,200 ¢; second protect → `PRECONDITION_FAILED`, no post.
-- **Negative regression:** store with `frozen` before any protection → condition stored, then one
-  protect charge works.
-
-## F8 (Medium) — `clampHoldDays` is persisted but not consumed; the 20-day and 30-day windows disagree
-
-- **Where:** `src/farmbench/engine/crop-quality.ts#rootHoldingDays` (`(min+max)/48`, sugar beet
-  `(240+720)/48 = 20`), `#rootHoldingWindowStatus`; `src/farmbench/engine/observe.ts` root rows and
-  `clampOverrun` (>30); `store_root_crop` validation 10–30.
-- **Caller chain:** `store_root_crop` writes `clampHoldDays`; the holding alert ignores it.
-- **Before/after:** a legal 30-day plan is flagged exceeded on day 21 by `rootHoldingAlerts`, while
-  `CLAMP_HOLD_EXCEEDED` waits for day 31.
-- **Ledger/NAV effect:** none directly.
-- **Evidence class:** source-verified.
-- **Exact fix:** use `clampHoldDays` when present (bounded 10–30) as the holding window, or publish a
-  single window authority and remove the duplicate clock.
-- **Positive regression:** `clampHoldDays: 30` → no holding alert through day 30.
-- **Negative regression:** no plan → the catalog 20-day alert fires.
-
-## F9 (Medium) — Harvest-window, standing-frost, clamp-frost and beet handling risks are not observable
-
-- **Where:** `src/farmbench/engine/observe-alerts.ts` (pumpkin-only frost and potato/pumpkin-only handling alerts), no `harvest_window` deadline in `observe*.ts`.
-- **Caller chain:** observation is rebuilt per round; the harvest window is only enforced when a harvest is booked.
-- **Before/after:** no alert before the loss; `OUTSIDE_HARVEST_WINDOW`, `FROST_RISK` and
-  `ROOT_FROST_EXPOSURE` appear only at/after the action.
-- **Ledger/NAV effect:** none (advisory gap).
-- **Evidence class:** source-verified.
-- **Exact fix:** add a sugar-beet harvest-window deadline, a standing-crop frost forecast alert, a
-  clamp frost alert (min forecast vs unprotected), and include `sugar_beet` in the handling-risk alert.
-- **Positive regression:** at day 250 with a mature beet stand, an alert names `harvest_field` and
-  the Nov 15 deadline.
-- **Negative regression:** other crops' alert counts are unchanged.
-
-## F10 (Low) — `protect_clamp` is dispatched but not advertised on `manage_storage`
-
-- **Where:** `src/farmbench/tools/registry/storage.ts` `manage_storage` description and dispatch.
-- **Caller chain:** an agent reading `manage_storage` never sees the action; only
-  `store_root_crop`'s description mentions it.
-- **Exact fix:** list `protect_clamp` and its 1,200 ¢ price in the `manage_storage` description.
-- **Positive regression:** the description contains the action and cost.
-- **Negative regression:** no schema change for other actions.
-
-## F11 (Low) — Root Night write-downs have no ledger counterpart and no replay stamp
-
-- **Where:** `crop-quality.ts#advanceStoredCropQuality`/`#applyRootFrostExposure` vs
-  `market-system.ts` grain shrink posting.
-- **Before/after:** lot value falls with no `losses`/`inventory` entry; re-running the same Night applies again (see F1).
-- **Exact fix:** decide the accounting (post a cash-neutral write-down or document books-vs-NAV), and add the ordinal stamp from F1.
-- **Positive regression:** one Night tick → one write-down; ledger delta zero or exactly one balanced pair.
-- **Negative regression:** grain shrink unchanged.
-
-## F12 (Low) — Catalog/engine pollination mismatch for sugar beet
-
-- **Where:** `src/farmbench/catalog/data/crops/sugar_beet.json` `pollination_effect: null` vs
-  `src/farmbench/engine/bees.ts#CROP_POLLINATION` `sugar_beet: [0.25, 0.35]`.
-- **Exact fix:** publish a light pollination effect or remove the beet row.
-- **Positive regression:** hive placement changes beet value only by the published sensitivity.
-- **Negative regression:** no hives → factor 1.
-
-## F13 (Low) — Zoned GDD fallback base differs from the catalog
-
-- **Where:** `src/farmbench/engine/crop-zones.ts#ZONE_GDD_BASE_C` `sugar_beet: 5` vs catalog
-  `gdd.base_c: 4.4` (used only when `input.baseTempC` is absent at `crop-zones.ts:532`).
-- **Exact fix:** derive the fallback from the catalog row.
-- **Positive regression:** a zoned beet stand accrues GDD at 4.4 °C.
-- **Negative regression:** a stand with an explicit base is unchanged.
+- No source, test, catalog, config, `lat.md/`, or other prompt folder was modified by this audit.
+- F-01 is the highest-impact bypass: it is the only reachable path that can turn a degraded sugar-beet quality verdict back into a full-quote sale.

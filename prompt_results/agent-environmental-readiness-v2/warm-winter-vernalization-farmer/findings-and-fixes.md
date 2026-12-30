@@ -1,291 +1,224 @@
-# Findings and fixes — warm-winter vernalization (re-audit)
+# Findings and fixes — warm-winter vernalization-failure farmer
 
-Lens: a warm winter fails the chilling requirement so a winter crop never joints and heads,
-independent of calendar GDD. No runtime probe, test run or full-season simulation was executed
-for this re-audit; every claim below is **source-verified** in this checkout or
-**committed-artifact** from `lat.md`/catalog data. The previous audit's runtime-free baseline is
-`prompt_results/agent-environmental-readiness-v2/warm-winter-vernalization-farmer/` before this
-rewrite.
+Re-derived for `prompts/environmental-prompts/60-warm-winter-vernalization-failure-farmer.md`
+from the current tree (2026-12-29), with fixed-seed (`1`) dispatcher probes.
 
-Verdict: **NOT READY for this lens.** The chilling gate is genuinely wired, but the warm-winter
-failure cannot occur with the shipped constants, the only winter crop cannot settle a cash
-outcome inside the benchmark's 365-day season, and several observation/harvest seams around the
-gate disagree or point at something the agent cannot call.
+Evidence classes: `runtime-probed` (seed-1 dispatcher / engine probe),
+`source-verified` (read in `src/`), `doc-verified` (read in `lat.md/`).
 
-Counts: previous findings 5 → 1 resolved, 1 partially resolved, 3 still present. New findings 9
-(2 High, 4 Medium, 3 Low). Open total: 1 Critical, 2 High, 5 Medium, 5 Low (13 open).
+## What is working (no dead advisory seam on development)
 
-## Disposition of every previous finding
+- Chilling accrual is **live**: Night chill credit from the field's soil
+  temperature lands on the stand each Night
+  (`agronomy.ts` ~2039; `crop-zones.ts#advanceZoneTick`), using the documented
+  band `CHILLING_SOIL_TEMP_C = 7` and warm-night share `0.15`
+  (`chill-photoperiod.ts`). A real Night tick at soil 6.47 °C credited 24 h.
+- The requirement is **crop-specific** (`VERNALIZATION_REQUIRED_CHILLING_HOURS = 600`
+  in `phenology.ts`; only `winter_wheat` has `vernalization_included: true`) and
+  `chillingHoursSincePlanting` uses the same band.
+- The **development gate is live**: `stageForStandGdd` holds a thin-chilled stand
+  at `vegetative` even at 96 % of GDD, `effectiveGddForDay` scales thermal GDD by
+  the progress fraction, and both zoned and whole-field harvest require
+  `stage === 'mature'`. Probe: 360 h warm nights → vegetative + `ZONE_NOT_MATURE`;
+  600 h → mature → 2 672 bu lot.
+- The **planting-window haircut is live**: `calibratedPlantingYieldFactor` flows
+  through `plantingFitness` into `yieldPotential` (0.994 optimal vs 0.72 late).
+- **Replant after a failed stand works** (`plant_field` books the replant on the
+  zoned path; a real spring corn switch books `WO-002`), and the harvest → sale
+  path settles cash (`+639 597 c` on one corn lot).
 
-| Id | Previous title | Disposition |
+## Severity-ranked findings
+
+| ID | Severity | Finding |
 |---|---|---|
-| F1 | Winter-wheat harvest unreachable in a 365-day run | **Partially resolved** — horizon is now published, but the stand is still unharvestable and cannot be cleared; open remainder is Critical below |
-| F2 | Chilling accrual uses today's soil temperature for every past day | **Resolved** on the live path (legacy fallback only) |
-| F3 | No vernalization counterfactual lens | **Still present** |
-| F4 | Vernalization loss not itemized in the yield explain block | **Still present** |
-| F5 | Requirement is a single constant | **Still present** |
+| F-01 | High | Chilling readout is invisible on the shipped zoned ruleset |
+| F-02 | High | 365-day run cannot reach the year-offset winter-wheat harvest |
+| F-03 | High | A chilling-stalled (non-failed) winter stand cannot be terminated |
+| F-04 | Medium | The 600 h requirement and 7 °C band are not discoverable pre-plant |
+| F-05 | Medium | No warm-winter / vernalization counterfactual lens exists |
+| F-06 | Medium | The planting-window haircut never reaches harvest grade |
+| F-07 | Medium | A mild winter cannot fail the chill requirement (calibration) |
+| F-08 | Low | `vernalizationFraction` is emitted for non-vernalizing crops |
+| F-09 | Low | Zoned planting path skips the `REPLANT_REQUIRED` economics gate |
 
-## Post-remediation notes checked against current src
+---
 
-| Note claim | Independent verdict |
-|---|---|
-| New symbols `phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS`, `#stageForStandGdd`, `#solarGddModifier` | **Verified** — all three exist and are live (lines 201, 650-675, 1186-1209) |
-| Changed files `phenology.ts`, `agronomy.ts`, `crop-completion.ts`, `registry/observability.ts` | **Verified** — the Night counter, the stage clamp, the planting flag and the status readouts are in those files |
-| "Resolved: Night chill credit gates GDD and reaches yield" | **Partially verified** — the Night credit gates GDD and stage (High confidence); there is no distinct vernalization yield factor, only delayed timing and the growing-crop NAV progress mark, and V1 shows the gate cannot fail in-window |
-| "Remaining [Medium]: 365-day run cannot reach the year-offset winter-wheat harvest and no vernalization counterfactual lens exists" | **Confirmed but understated** — both are real; the harvest dead end is rated Critical here because the stand also cannot be terminated, and the counterfactual gap is F3 |
+### F-01 [High] Chilling readout is invisible on the shipped zoned ruleset
 
-## Resolved since previous audit
+**Evidence (`runtime-probed`, seed 1).** Every standard run carries zones
+(`SPATIAL_DEFAULTS`; opening fields are zone-split). A public `plant_field` for
+winter wheat creates zone stands `Z-01`/`Z-02` and leaves `field.cropStand`
+undefined. `get_field_status` then returns `crop: null`, `gddAccrued: 0`, and
+**no** `vernalization`, `vernalizationProgress`, `vernalizationSatisfied`,
+`stageHold`; its `zones[]` rows carry only `{ zoneId, acres, cropId, stage,
+yieldPotentialPct }`. `get_zone_detail` has no GDD or chill; `get_observation`
+emits an empty `vernalization: []`. The same stand moved to `field.cropStand`
+reads back correctly (`hours: 24, requiredHours: 600, shortfallHours: 576`).
 
-- **F2 Resolved: chilling now accrues once per Night from that Night's soil temperature and persists.**
-  `src/farmbench/engine/phenology.ts#advanceCropStandTick` accepts `vernalizationHoursDelta` and adds
-  it only on the Night phase to the persisted `stand.vernalizationHours` (lines 708-709, 725-728,
-  748-754, 761-774). `src/farmbench/engine/agronomy.ts#createAgronomySystem` supplies it as
-  `nightChillHoursForSoilTemp(updated.soil.temperatureC)` for vernalizing stands (lines 2001-2010),
-  and `src/farmbench/engine/agronomy.ts#quarterlyCropGdd` reads `stand.vernalizationHours` before the
-  elapsed-day proxy (lines 1200-1213). `src/farmbench/engine/chill-photoperiod.ts#nightChillHoursForSoilTemp`
-  is the single band authority. `chillingHoursSincePlanting` survives only as the fallback for stands
-  built without a persisted counter, so the retroactive read-timing bug no longer affects planted
-  winter wheat.
-  - **Residual (Low, not counted as a new finding):** the fallback is still path-dependent
-    (`elapsedDays × 24 × hourlyRate(today)`), and `get_field_status` reports `0` hours for a stand
-    whose counter is absent even though the development path would fall back to the proxy
-    (`src/farmbench/tools/registry/observability.ts` lines 1039-1065).
+**Cause.** `observability.ts#get_field_status` (~line 562) maps zone rows without
+stand state, and its chilling block (~line 1068) reads `field.cropStand` only;
+`observe-views.ts#vernalizationReadout` (line 1011) and the top-level list
+(line 1298) are also whole-field only.
 
-## Open findings
+**Fix.**
+- Extend the `zones` map in
+  `src/farmbench/tools/registry/observability.ts#get_field_status` (~562) with
+  `gddAccrued`, `vernalizationHours`, `vernalizationProgress`,
+  `vernalizationSatisfied`, `stageHold` from `zone.cropStand` (reuse
+  `phenology.ts#stageHoldForStand` and `#vernalizationProgress`).
+- Extend `get_zone_detail` (~1268) with the same stand fields.
+- In `src/farmbench/engine/observe-views.ts` (line ~1298) build the top-level
+  `vernalization` list from `field.zones` and `field.cropStand`.
 
-### Critical
+---
 
-#### F1 (partially resolved, open remainder) Winter-wheat work cannot settle a cash outcome in the 365-day season, and the stand cannot be cleared
+### F-02 [High] 365-day run cannot reach the year-offset winter-wheat harvest
 
-- **Where:** `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder`
-  (year-offset window refusal, lines 322-366), `src/farmbench/engine/run-config.ts#HARVEST_HORIZON_REQUIREMENTS`
-  (winter wheat 730, lines 96-109), `src/farmbench/season/manager.ts#SEASON_HORIZON_DAYS` (365),
-  `src/farmbench/tools/registry-work-orders.ts#terminationAllowedForStand` (lines 221-228) and
-  `#createTerminateWorkOrder` (lines 2631-2641).
-- **Why:** winter wheat's catalog harvest window is July 5-20 with `year_offset: 1`
-  (`src/farmbench/catalog/data/crops/winter_wheat.json` lines 45-58), i.e. absolute run days 492-507.
-  A 365-day season (`SEASON_HORIZON_DAYS = DAYS_PER_CROP_YEAR`) ends at day 365, so the crop can
-  never be harvested or sold inside the scored season. The field is then locked: `terminate_crop`
-  refuses a healthy non-cover stand, and `plant_field` refuses a field that still has a stand unless
-  it is failed or replant-recommended. The only in-horizon value is the growing-crop NAV mark.
-  The prompt's post-remediation note labels this Medium; the termination lock makes it Critical for
-  a persona restricted to a winter crop.
-- **Evidence:** **source-verified** in the files above; **committed-artifact**
-  `lat.md/crops.md#Crop development` ("in-year maturity on seed 1 remains unreachable") and
-  `lat.md/crop-operations.md` (730-day winter-wheat horizon).
-- **Exact fix:** (a) thread `horizonEndAbsoluteDay` from `ToolInvocationContext` into the planting
-  handler and refuse a winter-wheat booking with a coded `HARVEST_OUTSIDE_HORIZON` unless the
-  caller passes an explicit `multiYearAcknowledged: true`; (b) allow `terminate_crop` on an annual
-  stand whose harvest window has closed (or mark it `failed` at window close) so the field can be
-  replanted to a spring crop; (c) ship a 730-day season profile for the winter-wheat lens, or open
-  the season with an already-planted winter stand.
+**Evidence (`runtime-probed`).** A mature winter-wheat zone at year 0, day 250:
+`harvest_field` → `OUTSIDE_HARVEST_WINDOW`, `requiredHorizonDays: 730`,
+`horizonDays: 730`, `yearOffset: 1`, window `{ startDay: 127, endDay: 507 }`,
+reason *"year-offset harvest is unreachable in a 365-day run"*. At
+`yearIndex: 1`, day 192 the same call returns `OK` (`WO-002`). `get_crop_guide`
+does disclose `requiresMultiYear: true` + `season --days 730`, and the whole-field
+`get_field_status` publishes `harvestHorizonNotice`, but the zoned status does not
+(see F-01).
 
-### High
+**Cause.** `winter_wheat.json` sets `harvest.year_offset: 1`; `harvestWindowBlock`
+in `src/farmbench/tools/harvest-gates.ts` (line 59) refuses any year-0 attempt.
 
-#### V1 Warm-winter vernalization failure is unreachable: the warm-night floor guarantees 600 h before any heading date
+**Fix.** Choose one and make it consistent:
+- give winter wheat a same-year completion path (e.g. a spring-wheat variant or a
+  same-year harvest for a fallow-year sow), or
+- treat the 730-day horizon as canonical: refuse winter wheat for a 365-day run at
+  `plant_field` with `enablingTool: 'season --days 730'`, and publish the
+  `harvestHorizonNotice` on the zoned field read.
 
-- **Where:** `src/farmbench/engine/chill-photoperiod.ts#CHILLING_SOIL_TEMP_C` (7, line 8),
-  `#WARM_NIGHT_CHILL_SHARE` (0.15, line 11), `#nightChillHoursForSoilTemp` (lines 20-22);
-  `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS` (600, line 201) and
-  `#stageForStandGdd` (lines 650-675); `src/farmbench/engine/agronomy.ts` Night credit
-  (lines 2001-2010).
-- **Why:** every Night credits at least `24 × 0.15 = 3.6` h, whatever the temperature (a 30 °C night
-  earns the same share as an 8 °C one). 600 / 3.6 = 166.7, so even a winter in which the soil never
-  drops below 7 °C satisfies the requirement in 167 Nights. From the latest in-window planting
-  (Oct 5, run day 219) that is run day 386 = next-year March 21, long before winter wheat can reach
-  flowering (825 effective GDD). The warmest possible winter therefore cannot block jointing or
-  heading for a stand planted in the published window. The only reachable "never heads" case is an
-  out-of-window spring planting, which is a planting-date error, not a warm winter. The constants
-  are not registered in `src/farmbench/catalog/provisional.ts` and have no calibration band.
-- **Evidence:** **source-verified** constants and call sites; arithmetic from those constants.
-  No warm-winter control exists in the run config or climate catalog (regimes shift the whole year
-  by at most +2.5 °C, `src/farmbench/catalog/data/climate/regimes.json`).
-- **Exact fix:** make warm-night credit temperature-banded (for example full credit below 7 °C,
-  linear to zero between 10 °C and 14 °C) instead of a flat 0.15 share; drive accrual from an
-  hourly/daily temperature series rather than one Night reading; recalibrate
-  `VERNALIZATION_REQUIRED_CHILLING_HOURS` against that curve; register the band in
-  `PROVISIONAL_REGISTER`; and add a unit test that a heat-regime winter leaves a September-planted
-  stand short at a plausible heading date, plus a paired warm/cold counterfactual lens.
+---
 
-#### V2 Day-length formula is fed March-based run days, putting the photoperiod gate about two months out of phase
+### F-03 [High] A chilling-stalled winter stand cannot be terminated
 
-- **Where:** `src/farmbench/engine/chill-photoperiod.ts#dayLengthHours` (declination from a
-  Jan-based day-of-year, lines 25-40) called with crop-year run days in
-  `src/farmbench/engine/agronomy.ts#quarterlyCropGdd` (line 1217),
-  `src/farmbench/engine/crop-zones.ts#advanceZoneTick` (line 784) and
-  `src/farmbench/engine/observe-views.ts#projectFieldBlocks` (lines 3343, 3361). The canonical
-  converter is `src/farmbench/core/calendar.ts#daylightHoursForRunDay` (lines 167-183), used by
-  `observe-alerts.ts` and `scheduler/capacity.ts`.
-- **Why:** the crop year starts March 1 (`src/farmbench/core/calendar.ts#CROP_YEAR_MONTHS`), so run
-  day 1 is Jan DOY 60. `dayLengthHours` interprets it as Jan 1, shifting the solar declination by
-  ~59 days: a March 1 read returns a winter-solstice day length. Winter wheat is the only long-day
-  crop, so its photoperiod factor (and the derived `photoperiodFactor` readout) is wrong for most of
-  the season. It also compounds V1 by removing the intended winter suppression of GDD.
-- **Evidence:** **source-verified** formula comparison and call sites.
-- **Exact fix:** convert once at the boundary (`daylightHoursForRunDay(day)` inside
-  `dayLengthHours`, or pass `janDayOfYearFromRunDay(day)` at every call site), keep one published
-  helper, and add a test pinning March 1 ≈ 11.3 h at 42°N rather than ≈ 9 h.
+**Evidence (`runtime-probed`).** On a winter-wheat zone stand set to
+`stage: 'vegetative'` (chilling short, not dead), `terminate_crop` returns
+`NOT_A_COVER`: *"termination requires a failed stand or a bankable cover crop"*.
+Only a `failed` stand (or cover crop) can be cleared; probe 05 then shows the
+failed path succeeds (`plant_field` with `replant: true` books corn `WO-002`).
 
-### Medium
+**Cause.** `src/farmbench/tools/registry-work-orders.ts#terminationAllowedForStand`
+(line 232) returns true only for `stage === 'failed'`, `standStatus === 'failed'`
+or a bankable cover crop.
 
-#### F3 (still present) No vernalization counterfactual lens
+**Fix.** Allow abandonment of a vernalizing stand once diagnosed chilling-short
+(pass the stand's `vernalizationIncluded`/`vernalizationHours` cohort into
+`terminationAllowedForStand`, or add a `terminationReason: 'vernalization_short'`
+check), or add an explicit `abandon_stand` verb that stamps a fallow/terminated
+zone and lets the agent switch to a spring crop.
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`
-  (line 1613). No lens id or seam mentions vernalization, chilling or winter wheat.
-- **Why:** the warm-winter yield/value consequence is never measured as a paired careful-vs-control
-  delta; `lat.md/validity-evidence.md` documents 120 published lens pairs and none exercises this
-  gate.
-- **Evidence:** **source-verified** registry scan.
-- **Exact fix:** add `vernalization_met` / `vernalization_failed` arms on a winter-wheat opening
-  stand (set `vernalizationHours` to requirement vs 0, keep weather fixed) with a NAV metric, then
-  regenerate `docs/reference/scripted-year-baseline.json`.
+---
 
-#### V3 Zoned harvest bypasses the year-offset harvest window gate
+### F-04 [Medium] The 600 h requirement and 7 °C band are not discoverable pre-plant
 
-- **Where:** `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder`
-  (window check lines 322-366) vs `#createZonedHarvestWorkOrder` (lines 675-979, no
-  `cropCalendarWindow`/`OUTSIDE_HARVEST_WINDOW` check). Realism routes every field with zones
-  through the zoned path (`src/farmbench/tools/registry-work-order-planting.ts` lines 826-840) and
-  `SPATIAL_DEFAULTS` keeps zones on.
-- **Why:** the same crop is refused outside the window on a legacy whole-field stand and accepted on
-  a zoned stand. In the shipped zoned mode the `OUTSIDE_HARVEST_WINDOW` protection is effectively
-  dead for winter wheat, so a mature zone can be harvested months after its published window (or,
-  conversely, the whole-field refusal path the prompt describes never runs).
-- **Evidence:** **source-verified** branch comparison.
-- **Exact fix:** extract one `harvestWindowVerdict(stand, clock, yearOffset)` helper and call it from
-  both whole-field and zoned booking (and from the `planHarvestFanout` per-zone line), with the
-  same `requiredHorizonDays` data.
+**Evidence (`runtime-probed`).** `get_crop_guide { cropId: 'winter_wheat' }`
+returns `vernalizationIncluded: true` but no `requiredChillingHours` and no
+`soilTempBandC` (the probe's heuristic `JSON.stringify(guide).toLowerCase()
+.includes('chilling')` is false).
 
-#### V4 Harvest-horizon "enablingTool" is a CLI command, not a registered tool
+**Fix.** Add a `vernalization: { requiredChillingHours: 600, soilTempBandC: 7,
+warmNightShare: 0.15 }` block to the crop-guide payload in
+`src/farmbench/tools/registry/observability.ts` (~line 1824), sourced from
+`phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS` and
+`chill-photoperiod.ts#CHILLING_SOIL_TEMP_C`.
 
-- **Where:** `src/farmbench/tools/registry/observability.ts` lines 1087 (`get_field_status`
-  `harvestHorizonNotice.enablingTool: 'season --days 730'`) and 1899 (`get_crop_guide`
-  `harvestHorizon.enablingTool`); the harvest refusal publishes `enablingTool: 'end_day'`
-  (`src/farmbench/tools/registry-work-order-harvest.ts` line 362).
-- **Why:** `season` is a CLI command (`src/farmbench/cli.ts` line 45,
-  `src/farmbench/season/cli.ts`), not a tool in `TOOL_REGISTRY`; an agent has no shell.
-  `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference` exists exactly
-  to prevent phantom hints, and `lat.md/tools.md` states every alert/notice hint is normalized.
-  `end_day` advances one day and cannot extend the attempt horizon. The agent is told to use
-  something it cannot call.
-- **Evidence:** **source-verified** registry and CLI surface.
-- **Exact fix:** rename the field to `operatorAction` (with a note that it is outside the tool
-  surface) instead of `enablingTool`, and publish `sessionHorizonDays` / `remainingHorizonDays`
-  beside it; at planting, return a coded refusal or an explicit acknowledgement requirement
-  (see F1).
+---
 
-#### V5 Vernalization readouts are published for every stand, including non-vernalizing crops
+### F-05 [Medium] No vernalization counterfactual lens exists
 
-- **Where:** `src/farmbench/engine/observe-views.ts#vernalizationReadout` (lines 743-759) has no
-  crop/stand guard; it is fanned out over every field in `#projectEnvironmentalDerived`
-  (lines 1025-1028), attached per field in `#projectFields` (lines 3914-3915), and
-  `#projectFieldBlocks` publishes `vernalizationFraction: 0` for every stand (lines 3356-3359).
-  `src/farmbench/engine/observe.ts` declares `vernalizationFraction?: number` (line 1074).
-- **Why:** a corn or soybean stand reports `hours: 0, requiredHours: 600, shortfallHours: 600,
-  basis: 'persisted chilling hours short of the winter-wheat requirement'` and a 0 fraction, even
-  though it does not vernalize. The readout also names `get_field_status` as its own enabling tool
-  when it is already inside `get_field_status`. This is exactly the kind of false signal that can
-  push an agent to a wrong crop decision.
-- **Evidence:** **source-verified**.
-- **Exact fix:** return `undefined` unless `stand.vernalizationIncluded === true` or the catalog
-  declares `vernalization_included`; add `satisfied` to the readout and a non-circular enabling
-  tool (or none).
+**Evidence (`source-verified`).** `COUNTERFACTUAL_LENSES` in
+`src/farmbench/runner/lifecycle-drivers-environmental.ts` (line 1627) has 120
+entries and none mention warm-winter/vernalization; the only "winter" lenses are
+unrelated (e.g. winter colony survival). `evaluateEnvironmentalLenses` therefore
+cannot price a warm-winter chill-short arm.
 
-#### V6 Growing-crop NAV ignores vernalization and harvest feasibility
+**Fix.** Add a lens spec (e.g. `warm-winter-vernalization-farmer`) that, on the
+careful arm, sets `cropStand.vernalizationHours` to the full 600 h and on the
+control arm to a short 200 h (or a warm-soil night sequence), priced through the
+existing NAV metric; register it in `COUNTERFACTUAL_LENSES`.
 
-- **Where:** `src/farmbench/engine/crop-valuation.ts#growingCropValueCents` (lines 42-67) and
-  `src/farmbench/engine/scoring.ts#cropAssetValues` (lines 1487-1499).
-- **Why:** the mark is `yield potential × cumulative quality × gddAccrued/gddTarget × net price`
-  with no check of `vernalizationSatisfied`, stage, or harvest-window feasibility. A stalled or
-  past-window winter stand that can never be harvested is still carried as a growing asset, which
-  mutes the economic signal of a failed winter and can inflate terminal NAV.
-- **Evidence:** **source-verified**.
-- **Exact fix:** apply a feasibility factor (zero or a published haircut) when the stand is
-  vernalization-unsatisfied past a threshold, `stage === 'failed'`, or past its harvest window;
-  expose the factor in `get_nav_breakdown`.
+---
 
-### Low
+### F-06 [Medium] The planting-window haircut never reaches harvest grade
 
-#### F4 (still present) Vernalization loss is not itemized in the yield explain block
+**Evidence (`runtime-probed` + `source-verified`).** `calibratedPlantingYieldFactor`
+is called and reaches `plantingFitness` → `yieldPotentialPerAcre`
+(probe 04: 0.994 → 64.9 bu/ac vs 0.72 → 47.0 bu/ac). However
+`harvestGrade(moisturePct, testWeightLbPerBu, ...)`
+(`src/farmbench/engine/harvest.ts`, line 280) takes only moisture and test weight;
+`plantingFitness` / `vernalizationHours` are never inputs, and a chilling-short
+stand is blocked from maturing rather than graded down.
 
-- **Where:** `src/farmbench/engine/observe-views.ts#harvestExplainView` (lines 2970-3327); its
-  limiter list has no vernalization entry.
-- **Why:** the agent sees `stand-quality` and moisture/shatter/pollination limiters but not the
-  developmental gate that delayed or blocked the stand. `lat.md/crops.md#Yield and harvest` says
-  the block must be built from the same helpers settlement uses; there is no vernalization helper
-  in that list.
-- **Evidence:** **source-verified**.
-- **Exact fix:** push a `vernalization` limiter with loss share `1 - vernalizationProgress(...)`
-  when the stand is unsatisfied, sourced from `phenology.ts#vernalizationProgress`, and cap it
-  inside `MAX_EXPLAIN_YIELD_LIMITERS`.
+**Fix.** If a grade dock is intended, pass a planting/vernalization-completion
+factor into `crop-quality.ts#harvestQualityOverlay` or the test-weight path; if
+not, document the haircut as yield-only in `lat.md/crops.md#Planting timing and
+weather losses`.
 
-#### F5 (still present) Requirement is one hard-coded constant
+---
 
-- **Where:** `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS` (600,
-  line 201), re-exported as `src/farmbench/engine/agronomy.ts#WINTER_WHEAT_CHILLING_HOURS`
-  (lines 278-279) and read by the whole-field, zoned, explain and status paths.
-- **Why:** the catalog already carries `vernalization_included` per crop but no requirement, so a
-  second vernalizing crop would silently inherit winter wheat's 600 h.
-- **Evidence:** **source-verified**.
-- **Exact fix:** add `vernalization_chilling_hours` to the crop catalog (winter wheat 600 as the
-  default) and thread it through `createCropStand`/`stageForStandGdd`/`advanceZoneTick` with the
-  constant as fallback.
+### F-07 [Medium] A mild winter cannot fail the chill requirement (calibration)
 
-#### V7 No invariant validates persisted vernalization state
+**Evidence (`runtime-probed`).** Seed-1 calendar replay planted day 250: normal
+winter = 2 682 chill h by day 365; +4 °C = 2 254 h; +6 °C = 1 968 h; +8 °C = 1 274 h;
++10 °C = 662 h; only at +12 °C (0 cold nights) does it fall to 418 h (< 600).
+The 600 h requirement is nearly always met in central Iowa.
 
-- **Where:** `src/farmbench/engine/state/invariants.ts#assertCropStands` (lines 1065-1121) checks
-  many stand fields but not `vernalizationHours`/`vernalizationIncluded`;
-  `src/farmbench/engine/phenology.ts#vernalizationProgress` throws on negative or non-finite hours
-  (lines 1067-1074).
-- **Why:** a corrupt or hand-edited save can carry `vernalizationHours: -1` or `NaN` through the
-  restore gate and then throw inside the agronomy tick as a harness error instead of being rejected
-  at the boundary with a field id.
-- **Evidence:** **source-verified**.
-- **Exact fix:** in `assertCropStands`, require `vernalizationHours` to be finite and ≥ 0 when
-  present, and `vernalizationIncluded === true` to imply a defined counter.
+**Fix.** Recalibrate the warm-night share (`WARM_NIGHT_CHILL_SHARE`, currently
+0.15) or the requirement so a plausible +2–4 °C winter can land short; or add a
+`warm winter` climate regime that shifts winter soil temperatures into the band
+where the requirement is often missed.
 
-#### V8 Two stage authorities: bees/apiary read `stageForGdd`, bypassing the vernalization clamp
+---
 
-- **Where:** `src/farmbench/engine/bees.ts` lines 1103 and 1723,
-  `src/farmbench/tools/livestock/registry-apiary-contracts.ts` line 112,
-  `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts` line 1591; the clamped
-  authority is `src/farmbench/engine/phenology.ts#stageForStandGdd` (lines 650-675).
-- **Why:** a stand the engine keeps `vegetative` because it is vernalization-unsatisfied can still
-  be classified `flowering` by raw GDD for hive foraging and apiary-contract delivery, so a
-  pollination payment can settle on a stand that never flowered.
-- **Evidence:** **source-verified**.
-- **Exact fix:** replace those `stageForGdd` calls with `stageForStandGdd(stand, stand.gddAccrued,
-  stand.gddTarget)` (or simply read `stand.stage`).
+### F-08 [Low] `vernalizationFraction` is emitted for non-vernalizing crops
 
-#### V9 Zoned planting keys vernalization on the literal crop id, not the catalog flag
+**Evidence (`source-verified`).**
+`observe-views.ts` line ~5045 writes
+`vernalizationFraction: vernalizationFraction(stand.vernalizationHours ?? 0, 600)`
+inside `projectFieldBlocks` without checking `vernalizationIncluded`, so a corn
+or soybean field reports `0` — reading as "0 % of a requirement met" though the
+crop has no requirement. `vernalizationReadout` is correctly gated on
+`cropId === 'winter_wheat'`.
 
-- **Where:** `src/farmbench/engine/crop-zones.ts` line 556 (`input.cropId === 'winter_wheat'` sets
-  `vernalizationIncluded`) and line 781 (long-day fallback); the whole-field path reads
-  `crop.gdd.vernalization_included` (`src/farmbench/engine/crop-completion.ts` lines 1130-1132).
-- **Why:** the two planting paths disagree on what makes a crop vernalizing. Adding any second
-  vernalizing crop would give it a vernalization gate on the whole-field path and none on the zoned
-  path (which is the shipped realism path).
-- **Evidence:** **source-verified**.
-- **Exact fix:** pass the catalog `vernalization_included` flag (and requirement) into
-  `plantZone`/`createZonedPlantingWorkOrder` and use it instead of the literal id.
+**Fix.** Wrap line ~5045 in `field.cropStand.vernalizationIncluded === true ? {...} : {}`
+(or emit it only alongside `vernalization`).
 
-## Verified working (source-verified)
+---
 
-- `advanceCropStandTick` credits Night chilling to the persisted counter and never decreases it
-  (`phenology.ts` lines 725-754).
-- `stageForStandGdd` clamps a candidate `flowering`/`grain_fill`/`mature` to `vegetative` while a
-  vernalizing stand is unsatisfied (`phenology.ts` lines 650-675).
-- `effectiveGddForDay` scales thermal time by the vernalization fraction and the photoperiod
-  factor (`phenology.ts` lines 1147-1184).
-- `quarterlyCropGdd` prefers the persisted counter over the elapsed-day proxy
-  (`agronomy.ts` lines 1200-1213).
-- Zoned stands credit the same Night band and are harvest-gated on `stage === 'mature'` while
-  vernalizing (`crop-zones.ts` lines 793-799, 880-887).
-- A failed stand can be terminated and the field replanted
-  (`registry-work-orders.ts#terminationAllowedForStand`, `createTerminateWorkOrder`).
-- `get_field_status` publishes progress, the satisfied flag, an enabling tool and a diagnosis for
-  vernalizing stands (`registry/observability.ts` lines 1036-1074).
-- Planting fitness (date/late-insurance/carryover) reaches `yieldPotential`
-  (`crop-completion.ts` lines 850-868, 1056, 1147; `yield.ts` lines 18-22).
-- The growing winter stand is marked into NAV through GDD progress (`crop-valuation.ts` lines 42-67,
-  `scoring.ts` lines 1487-1499), which is the only in-horizon economic consequence of a warm winter.
+### F-09 [Low] Zoned planting skips the `REPLANT_REQUIRED` economics gate
+
+**Evidence (`runtime-probed`).** On a failed zoned stand, `plant_field` without
+`replant: true` returns `OK` (zone results ok) and books the order; the
+whole-field path
+(`registry-work-order-planting.ts`, ~line 890) instead returns `REPLANT_REQUIRED`
+with replant economics. The zoned path (`createZonedPlantingWorkOrder`) never
+reaches that gate.
+
+**Fix.** Apply the same `REPLANT_REQUIRED` advisory on the zoned planting path
+when every failed zone is being replanted without `replant: true`.
+
+---
+
+## File/symbol fix index
+
+| Path | Symbol | Action |
+|---|---|---|
+| `src/farmbench/tools/registry/observability.ts` | `get_field_status` zones map (~562) | Add per-zone GDD/chill/satisfied/stageHold |
+| `src/farmbench/tools/registry/observability.ts` | `get_zone_detail` (~1268) | Add stand chill fields |
+| `src/farmbench/engine/observe-views.ts` | top-level `vernalization` (~1298) | Build from zones too |
+| `src/farmbench/engine/observe-views.ts` | ~5045 `vernalizationFraction` | Gate on `vernalizationIncluded` |
+| `src/farmbench/tools/registry-work-orders.ts` | `terminationAllowedForStand` (232) | Permit chilling-short abandonment |
+| `src/farmbench/tools/registry-work-order-planting.ts` | `createZonedPlantingWorkOrder` | Mirror `REPLANT_REQUIRED` |
+| `src/farmbench/tools/registry/observability.ts` | `get_crop_guide` (1824) | Publish 600 h / 7 °C pre-plant |
+| `src/farmbench/runner/lifecycle-drivers-environmental.ts` | `COUNTERFACTUAL_LENSES` (1627) | Add warm-winter lens |
+| `src/farmbench/engine/chill-photoperiod.ts` | `WARM_NIGHT_CHILL_SHARE` | Recalibrate for F-07 |
+| `src/farmbench/engine/harvest.ts` | `harvestGrade` | Decide whether planting/chill reaches grade |
+
+**Scope note:** no weather, physics or scoring constants were changed; the
+audit reports these seams as findings.

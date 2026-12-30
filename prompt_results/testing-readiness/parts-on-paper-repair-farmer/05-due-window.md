@@ -1,37 +1,38 @@
-# Path 5 - Due window
+# Due window
 
-Claim under test: `dueWindowOpen` must gate preventive work rather than allowing
-an anytime claim (`lat.md/machinery-labor.md#Shop, parts and preventive maintenance`).
+## Scope
 
-## Source evidence (source-verified)
+`dueWindowOpen` must gate preventive work rather than allowing an anytime claim.
 
-- `src/farmbench/engine/upkeep.ts#dueWindowOpen(item, day)` returns true only
-  inside `[dueStartDay, dueEndDay]` and throws on a non-integer day.
-- `src/farmbench/engine/shop.ts#maintenanceDue` lists every machine with its hour
-  and distance countdown plus every dated infrastructure inspection, so an
-  hour-based service cannot satisfy a dated inspection.
-- The tool handlers do not consult the window: `src/farmbench/tools/registry/finance.ts#defer_upkeep`
-  books or defers any item on any day, and `complete_upkeep` completes any
-  non-done item on any day. `openRepairJob` also accepts a service job whenever
-  the machine exists, independent of the window.
-- Grep over `src/farmbench` finds `dueWindowOpen` only in `upkeep.ts` and the
-  public barrels: no engine or tool caller.
+## Sources read
 
-## Observed state changes
+- `lat.md/enterprise-economics.md#Upkeep, insurance, and lending` — "done items and items still inside their due window accrue nothing: `dueWindowOpen` gates the clock".
+- `lat.md/machinery-labor.md#Inputs and upkeep` — `dueWindowOpen` gates timing.
+- `src/farmbench/engine/upkeep.ts#dueWindowOpen` (line 148)
+- `src/farmbench/tools/registry/finance.ts` — `defer_upkeep` (`order: 25`) and `complete_upkeep` (`order: 26.25`)
+- `src/farmbench/engine/upkeep.ts#upkeepDebtByCategory`, `#upkeepTimeWeightedDebtPoints`
 
-None from the gate - it never runs. A service completion resets the service
-clocks regardless of the day.
+## Static reading (source-verified)
 
-## Rejection codes
+- `dueWindowOpen(item, day)` is a pure predicate: `day >= item.dueStartDay && day <= item.dueEndDay`.
+- A repository-wide search of `src/` finds **no caller** of `dueWindowOpen` other than the public re-exports (`public/engine.ts`, `public/engine-finance.ts`) and API manifest. The `defer_upkeep` handler accepts a new item with any `dueStartDay`/`dueEndDay` and directly creates it with `status: 'deferred', deferredFromDay: state.clock.day`.
+- `upkeepDebtByCategory` and `upkeepTimeWeightedDebtPoints` only look at `status === 'deferred'` and `deferredFromDay`; they never call `dueWindowOpen`.
+- Consequently the due window is a published predicate with no gate on the deferral, completion or accrual path.
 
-`VALIDATION_ERROR`, `CAPACITY_EXCEEDED`, `INSUFFICIENT_INVENTORY` (unrelated to
-the window).
+## Runtime probe (seed 1, runtime-probed)
 
-## Score effect
+Probe: `probes/probe-parts-on-paper.seed1.ts` (`stage4`).
 
-The intended "early claim is not free" behavior is not enforced; an agent can
-defer or complete any time.
+| Test | Observation |
+|---|---|
+| `dueWindowOpen` for `{dueStartDay: 10, dueEndDay: 20}` | day 1 = `false`; day 10 = `true`; day 20 = `true`; day 21 = `false` |
+| `defer_upkeep` new item with `{dueStartDay: 200, dueEndDay: 220}` on day 1 | accepted (`OK`, `status: "deferred"`, `deferredFromDay: 1`) even though `dueWindowOpen(item, 1)` is `false` |
+| Observation after that out-of-window deferral | `v6.upkeep.debtPoints: 10`, `nextAccrualCents: 143` |
+| `complete_upkeep` on the out-of-window item | accepted (`OK`, `status: "done"`, cost 3,600c) |
 
-## Verdict
+The out-of-window item is treated as immediately deferrable and immediately accruing, so `dueWindowOpen` does not gate preventive work. See F1 in [findings-and-fixes.md](findings-and-fixes.md).
 
-FAIL on wiring (F3): the helper is correct but advisory-only.
+## Status
+
+- Evidence class: `doc-verified`, `source-verified`, `runtime-probed`
+- Outcome: **fail** — the due-window predicate is dead with respect to the deferral/accrual/completion paths.

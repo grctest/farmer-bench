@@ -1,45 +1,56 @@
-# Stage 8 — Evidence and settlement
+# Evidence and settlement
 
-Question: does a 365-day year show each ecosystem credit credited once, or can the two paths double-credit?
+## Scope
 
-## Evidence available in this checkout
-
-| Evidence | Kind | Result |
-|---|---|---|
-| Shared once key in all three settlement writers (`ecosystemSettlementOnceKey`) | source-verified | Yes: `advanced-systems.ts`, `financial-lifecycle.ts`, `ecosystem-markets.ts` |
-| Ledger refuses a duplicate once key | source-verified | Yes: `ledger.ts#postLedgerEntry`, `assertLedgerBalanced` |
-| Marker written by every paying path and checked before payment | source-verified | Yes (Stage 4 table) |
-| Night settlement reachable in a 365-day season | source-verified | **No** (Stage 3 arithmetic) |
-| Committed scripted scenario exercising the explicit tool under seed `'1'` | committed-artifact | `energy_biogas_ecosystem_credits` (`runner/scripted.ts`, lines 883–903) |
-| Committed dual-path (explicit then Night) regression | none found | Absent |
-| Runtime `--seed 1` dispatcher probe | not run | Operator brief forbids tests/simulations |
+Does a fixed-seed 365-day year show each ecosystem credit credited once, or can the two paths double-credit?
 
 ## Answer
 
-**No double-credit path was found.** The at-most-once property is enforced twice: the record-completion marker (`ecosystemCreditsSettled`) and the field-year ledger once key, with `postLedgerEntry` as the final refusal. Every cash posting is a balanced `cash`/`other_income` pair, and NAV stops counting the record once settled.
+**No double-credit was observed, but the full year cannot demonstrate the intended loop today.**
 
-**But the season does not demonstrate it.** In a 365-day season an in-season enrollment cannot expire (`addYears` puts term end in year 1; the run ends at year 0 day 365), so the Night auto-settlement path contributes zero postings and the dual-path case is never exercised. What a fixed-seed season would show is: one explicit settlement per verified record, and no Night settlement at all. That is exactly-once by default, not exactly-once by test.
+- The at-most-once guard is sound: explicit settlement and Night auto-settlement both write `note: 'credits settled'` plus typed `settledYearIndex`/`settledDay`, both post behind `ecosystemSettlementOnceKey`, and a second touch adds no cash or ledger posting.
+- The public agent loop is broken before settlement: `verify_ecosystem_credits` returns `REJECTED` because no `filedByAgent` practice evidence can be recorded after a completed work order.
+- Night auto-settlement is unreachable inside the 365-day season: all public contracts end at least one crop year after enrollment, and only an expired record is auto-settled.
 
-**In longer runs** (`--days > 365`) the static sequence analysis (Stage 5) still shows one payment per field-year in every ordering. The residual risk is not double payment but lost or misreported payment:
+## Year-scale evidence
 
-- F-02: a verified record can be expired unpaid when the lifecycle pass runs without a resolvable programme.
-- F-04: a settlement marker and notice can be written without a posting.
-- F-05: the observation keeps reporting a settled record as verified.
+A full live 365-day dispatcher run was not executed (simulator cost ~10 s/day in this environment). Available evidence:
 
-## Settlement evidence the agent sees
+### Committed seed-1 reference artifact
 
-- Explicit tool: `data: { paymentCents, record }` with `note` and typed fields; no notice.
-- Lifecycle: `ECOSYSTEM_CREDITS_SETTLED` notice (`ecosystemSettlementNoticeId`) and the record marked `expired`.
-- Sweep: `ECOSYSTEM_CREDITS_SETTLED` notice and the record marked `expired`.
-- Read tools: `get_ecosystem_markets` (record fields + `navCents` + `pendingClawbackCents`), sales slice `slices.ecosystem` (id/program/status/credits/enablingTool), externality `ecosystemCredits` (count of `verified`, settled or not).
+`docs/reference/scripted-year-baseline.json`:
 
-There is no `settled` flag anywhere in the projections; the agent must infer settlement from `note`/`settledYearIndex` or a retry.
+- `attempts[seed=1]`: `outcome: completed`, `profitCents: -23,045,970`, `harvestedCropLots: 0`, `finalHash: 362bcd64…`. The committed year is not a profitable farm year, and it does not verify any ecosystem credits through the public path.
+- `mechanicScenarios` (`energy_biogas_ecosystem_credits`, seed 1): `outcome: completed`, `ledgerBalanced: true`, `toolCodes` shows `settle_ecosystem_credits` → `OK`, `targetAccount: cash`, `targetValueFlowCents: 1,003,150`. The scenario uses a synthetic verified ecosystem state and exercises only explicit settlement; it does not test Night auto-settlement or public verification.
 
-## What to fix before calling this stage green
+### Probe (`--seed 1`)
 
-1. Make the Night path reachable in-season, or document it as out-of-season and remove the claim from `lat.md/marketing-channels.md`.
-2. Add a seeded dual-path regression: explicit settlement on one record, then the expiry Night, asserting exactly one once-keyed posting and one marker.
-3. Project `settled` into every ecosystem observation and opportunity check.
-4. Add the reconciliation invariant from Stage 7.
+- Explicit settlement: `OK`, `paymentCents: 1,166,400`, one ledger posting, marker written, duplicate `ALREADY_SETTLED`.
+- Auto settlement (forced expiry): one posting of `1,166,400`, marker and notice written; the second Night pass adds nothing.
+- Cross-path: explicit → forced Night = unchanged; auto → explicit = `NOT_VERIFIED`.
+- Ledger balanced in every state.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the complete ranked list.
+### Source verification
+
+- `ecosystemCreditPaymentCents` has live callers through `ecosystemSettlementCents`, verification quotes, NAV and clawback.
+- Both Night passes share the same marker and once key.
+- `ecosystemRecordExpired` cannot be true in year 0 for any publicly enrolled record.
+
+## Can the two paths double-credit?
+
+Not when both are reached: the completion marker and ledger once key block the second path. The observable behavior is:
+
+- explicit tool: `ALREADY_SETTLED` on a second attempt; no duplicate posting.
+- Night path: silent no-op when the marker or once key is present; no duplicate notice.
+- auto then explicit: explicit returns `NOT_VERIFIED` (record expired) and adds no posting.
+
+The real failures are reachability preconditions, not duplicate settlement:
+
+1. **Blocked public verification** (F1): an agent pays the registry fee and then can never get a verified record to settle.
+2. **Unreachable in-season auto-settlement** (F2): no record expires inside the 365-day horizon.
+3. **Weak acreage evidence** (F4): an enrolled 40-acre record can be corroborated by a 1-acre work order.
+4. **Once-key identity** (F5): the field-year once-only guarantee is not actually encoded in the key when two records exist.
+
+## Verdict
+
+**Fail (agentic end-to-end)** — the settlement machinery is correctly idempotent, but the benchmark's documented ecosystem-credit loop cannot be completed through the public tool surface in a 365-day season. See [findings-and-fixes.md](findings-and-fixes.md) for the file/symbol-level fixes.

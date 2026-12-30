@@ -1,39 +1,75 @@
 # Gate 1 — Triggerable and reachable
 
-**Gate verdict: Partial.** Every omission is triggerable in principle, but several required failure classes are unreachable through public tools: winterkill has no mechanic, the forage cutter cannot mow a zoned stand, and the wet-bale hard-refusal branch cannot be reached from the bale loop.
+**Verdict: Partially functional.**
+
+The public seeding, cutting, baling, sale and termination paths exist and are
+registered without state predicates. The catalog cut window (months 5/6/8/9) is
+advisory only and no winterkill trigger exists, so two of the prompt's named
+triggers (late seed into winterkill; a calendar cut window) are not gateable
+consequences.
 
 ## Trace tuple
 
-| Element | Trace |
+| Slot | Evidence |
 |---|---|
-| Public tool/action and schema | `plant_field` / `fieldWorkToolEntries` (whole-field and zoned plant); `harvest_field` / `createHarvestWorkOrder`; `manage_forage` `action: schedule` with `operation: mow_forage|rake_forage|bale_forage` (`forageToolEntries`, order 24.85, phase M/A/E); `sell_forage` (`marketsToolEntries`, order 51.9); `sell_spot`; `settle_specialty_contract`; `terminate_cover` / `terminate_work_order`; `plant_field` `replant: true` |
-| Registration/availability predicate | All are non-placeholder entries in `TOOL_REGISTRY`; no `prerequisite` domain field on `manage_forage`/`sell_forage`, so `availableToolsForState` admits them by phase (`M/A/E`) only (`src/farmbench/tools/registry.ts#availableToolsForState`). Planting/harvest are phase-gated field-work tools. |
-| Handler | `createPlantingWorkOrder` → `createZonedPlantingWorkOrder` when `field.zones` exists (`registry-work-order-planting.ts:828-839`); `createHarvestWorkOrder` → `createZonedHarvestWorkOrder` (`registry-work-order-harvest.ts:258-263`); `forageToolEntries` invoke → `createOperationWorkOrder` |
-| Engine mutation | Plant: `plantZone` (`crop-zones.ts:485`) or `applyPlantCompletion` (`crop-completion.ts:784`). Harvest: `applyZoneDECommit`/`harvestZone` (`crop-zone-commit.ts:1006`, `crop-zones.ts:1229`) or `applyHarvestCompletion` (`crop-completion-harvest.ts`). Forage: `beginForageCut`/`baleForage`/`advanceForageNight` (`forage.ts`). |
-| Scheduler/Night caller | Scheduler completes crop orders (`runScheduler`); Night runs `advanceForageNight` from `runNightDomainPasses` (`labor-system.ts:536`), forage storage ageing from `advanceStoredCropQuality` (`agronomy.ts:2194-2201`) and market settlement. |
-| Persisted state | `field.cropStand` / `zone.cropStand`, `field.fieldHistory` / `zone.priorCropHistory`, `field.lastForageCutYearIndex`, `extendedSystems.forage.{fields,lots,tests,budget}`, hay inventory lots, ledger postings. |
-| Observation/alert | Field status publishes `standAgeFactor`, `forageStage`, `cutIndex`, `standLifeYears` (`observability.ts:1005-1018`, `observe-views.ts:3376-3401`); `forageAlerts` (ready, rain, combustion, budget) reaches the wall via `observe-views.ts:5060`. No winterkill or alfalfa cut-window alert. |
-| Recovery action | Replant after failed/replant-recommended stand (`plant_field replant: true`); terminate and rotate; sell/dry hay; re-test lot (`manage_forage action: test`). No re-cut of a destroyed stand and no bale re-conditioning. |
-| Buyer/disposal gate | `sell_forage` wet-bale gate (`forageLotSaleBlockReason`); `sell_spot` grade/quality gate (`settledLotPriceCents`); `premium_alfalfa` specialty programme (`SPECIALTY_PROGRAMME_TERMS`); `cropQualityRefusal` has no alfalfa branch. |
-| Ledger/NAV settlement | Seed expense at dispatch; bale storage cost (`pay(...,'storage')`); lab test 4,500¢ to `crop_protection`; combustion loss `losses`/`inventory`; sale `cash`/`crop_sales`; perennial stand in the `perennialStands` NAV bucket. |
-| Exact source symbols | `src/farmbench/engine/forage.ts#forageCutBlockReason`, `#forageSourceMatches`, `#baleForage`, `#forageLotSaleBlockReason`; `src/farmbench/engine/crop-zones.ts#harvestZone`, `#zoneValuationFor`; `src/farmbench/engine/crop-completion.ts#applyPlantCompletion`, `#advanceFieldCrop`; `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestFieldChanges` |
-| Evidence class | source-verified (catalog values committed-artifact) |
+| Public tool / action and schema | `plant_field` (`registry-work-order-planting.ts`); `manage_forage` (`registry-work-order-forage.ts#forageToolEntries`; args `action`, `operation`, `fieldId`, `cropId`, `acres`, `storageId`, `lotId`, `targetHeadDays`, `note`, `budget`); `harvest_field` (`registry/field-work.ts`); `terminate_crop` (`registry/field-work.ts`); `sell_forage` (`registry/markets.ts`; args `product`, `quantityKg`, `lotId`) |
+| Registration / availability predicate | `manage_forage` order 24.85, phase `M/A/E`, no `available` predicate; `sell_forage` order 51.9, phase `M/A/E`; `harvest_field` phase `*`; `terminate_crop` phase `M/A/E` — all admitted by `availableToolsForState` (`tools/registry.ts`) |
+| Handler | `createOperationWorkOrder` (`registry-work-orders.ts`), `applyForageWorkOrderCompletion` (`forage.ts`), `applyHarvestFieldChanges` (`crop-completion-harvest.ts`), `createTerminateWorkOrder` (`registry-work-orders.ts`), `sell_forage` invoke (`registry/markets.ts`) |
+| Engine mutation | `beginForageCut` writes a `ForageFieldRecord` windrow and `lastForageCutYearIndex`; `baleForage` mints `ForageLotRecord` + `hay` inventory row; `applyHarvestFieldChanges` resets a perennial stand (stage `planted`, GDD 0, `cutIndex+1`); `applyCoverTermination` removes the stand and banks N |
+| Scheduler / Night caller | `scheduler` completes the work order; `labor-system.ts#runNightDomainPasses` calls `advanceForageNight` (`forage.ts`) |
+| Persisted state | `extendedSystems.forage` (`fields`, `lots`, `tests`, `budget`, monotone sequences), `fields[].cropStand`, `fields[].fieldHistory`, `inventory`, `notices`, `ledger` |
+| Observation / alert | `observe.ts` `forage.cutWindow`, `forage.windrows`, `forage.lots`; `forageAlerts` merged at `observe-views.ts`; `FORAGE_COMBUSTION`, `FORAGE_BALE_BLOCKED` notices; `UNSAFE_FORAGE_REFUSED` from `waste-system.ts` |
+| Recovery action | `manage_forage` bale/rake, `terminate_crop` → `plant_field`, `sell_forage`; no hay re-conditioning tool |
+| Buyer / disposal gate | `sell_forage` refuses via `forageLotSaleBlockReason` (`WET_BALING_COMBUSTION_RISK`) and `lotSettlementGuard`; unsafe-forage disposal charged once by `chargeUnsafeForageDisposalOnce` (`waste-system.ts`) |
+| Ledger / NAV settlement | `pay` (storage cost) and `postLedgerEntry` on spoilage/combustion (debit `losses`, credit `inventory`); `sellSpotLot` credits `crop_sales`/`cash`; NAV via `computeNav` → `perennialStandValueCents` |
+| Exact source symbol | `forageCutBlockReason`, `beginForageCut`, `baleForage`, `forageCutWindow`, `advanceForageNight`, `forageAlerts` (`engine/forage.ts`); `harvestWindowBlock` (`tools/harvest-gates.ts`); `machineCapabilityVerdict` (`engine/scheduler/machine-capability.ts`); `alfalfaEstablishmentFactor` (`engine/crop-quality.ts`) |
+| Evidence class | source-verified |
 
-## Reachability by failure class
+## Reachable triggers (verified)
 
-| Failure class | Reachable? | Proof |
-|---|---|---|
-| Wrong planting window (before Aug 10 / after Sep 10) | Yes, but unpriced in the default zoned path | `plant_field` warns `past_final_planting` only (`registry-work-order-planting.ts:395-403`); the 0.7 void factor is applied only by `applyPlantCompletion` (`crop-completion.ts:861-868`), not by zoned planting. |
-| Skipped harvest | Yes | Mature stand stays; no auto-harvest. Standing shatter alert exists generically (`observe-alerts.ts:1394`) but alfalfa has no shatter model. |
-| Late cut | Yes | `daysDelayed = harvestDelayDays(stand, clock)` prices delay in `alfalfaForageQuality` (`crop-quality.ts:601-623`) on both paths; forage factor only on whole-field. |
-| Rain on windrow | Yes | `cureWindrowDay` rain hits (`forage.ts:571-597`); whole-field harvest derives rain damage from 4-day weather (`crop-completion-harvest.ts:779-788`), zoned passes 0 (`crop-zone-commit.ts:426`). |
-| Wet bale above 22% | **No** | `baleForage` refuses `moisturePct >= WET_BALING_SEVERE_MOISTURE_PCT` (`forage.ts:1015-1017`), so a persisted lot can never be ≥22%; the `>=22`/`unsaleable` sale branches are unreachable. |
-| Stand thinning by age | Whole-field yes, zoned no | `alfalfaStandAgeFactor` in `agronomy.ts:2047-2053`; zoned `advanceZoneTick` receives no management quality (`crop-zones.ts:815`). |
-| Winterkill | **No** | No `winterkill`/`winter_kill` symbol exists anywhere in `src/farmbench/**`. |
-| Machine misuse (combine instead of forage cutter) | Yes, refused | `machineCapabilityVerdict` requires the attachment capability (`registry-work-order-activation.ts:1249-1279`); the starting grain header's `crop_scope` excludes alfalfa. |
-| Buyer rejection | Partial | Sample grade is discounted 15% (`GRADE_DISCOUNTS.sample`), never hard-refused for alfalfa; `premium_alfalfa` settlement exists with document gates. |
+- **Seed outside the catalog window** — `outsideCatalogWindowWarning`
+  (`work-order-planning.ts`) is non-blocking. `plantingDateYieldFactor` prices
+  the offset via `PLANTING_SLOPES.alfalfa` (optimal Jan DOY 237, late
+  0.004/day); `finalPlantingCoverage` voids insurance past `FINAL_PLANTING_DAYS.alfalfa = 250`
+  and `FINAL_PLANTING_VOID_FACTOR` (0.7) applies. `alfalfaEstablishmentFactor`
+  adds a late factor on the **run-day** basis (F-02).
+- **Cut late / skip a cut** — reachable by omitting `manage_forage` /
+  `harvest_field`; `daysDelayed` from `harvestDelayDays` (harvest path) or
+  `cutDay` (forage path); `forageMaturityFeedFactor` and
+  `alfalfaForageQuality` price it.
+- **Rain on windrow** — `cureWindrowDay` adds rain on `precipMm > 1` and
+  increments `rainHits`; `baleForage` feeds `Math.min(1, rainHits*0.5)` into
+  `harvestQualityOverlay` and `foragePriceFactor` applies the 0.85 rain factor.
+- **Wet baling** — `baleForage` refuses moisture `>= 22`
+  (`WET_BALING_SEVERE_MOISTURE_PCT`); 18.1–21.9% can be baled and stamps
+  `combustionRiskPct`.
+- **Repeated cutting pressure** — capped at one `manage_forage` cut per field per
+  crop-year (`forageCutBlockReason`); repeats allowed on the `harvest_field`
+  path (`cutIndex`).
+- **Machine misuse** — `machineCapabilityVerdict` checks `CROP_SCOPE_MISMATCH`
+  (forage_cutter `crop_scope: ["alfalfa","cover_mix"]`) and `NO_CAPABLE_EQUIPMENT`;
+  a generic combine lacks `mow_forage`/`bale_forage`.
 
-## Notes
+## Unreachable / absent triggers (qualified)
 
-- The opening field always carries zones (`scenario.ts:729-750`), so the zoned path is the default, not an edge case.
-- `forage_cutter` (`equipment.json`) publishes `mow_forage`/`rake_forage`/`harvest`/`terminate_cover` with `crop_scope: ["alfalfa","cover_mix"]`; the baler publishes `bale_forage`. The starting fleet contains neither (`starting_fleet`).
+- **Winterkill** — no source symbol, state field, caller or notice models
+  over-winter stand injury (`rg -i winterkill` finds only bee/predator comments).
+  The only stand-kill path is `evaluateCropKillGates` → `frostKillGate` at
+  `FROST_CROP_HARDINESS_C.alfalfa = -8` (needs ≈ −10.2 °C and `stage !== 'mature'`).
+- **Catalog cut window (months 5, 6, 8, 9)** — `harvestWindowBlock`
+  (`tools/harvest-gates.ts`) only gates `harvest.kind === 'date_range'`; alfalfa
+  is `kind: 'months'` and is ignored. No calendar gate exists on either path.
+- **Buyer-specific gates (`processor`, `feed_mill`, `coop_contract`)** —
+  `sell_forage` accepts no `buyerId`; those channels exist only for grain and
+  never see a `hay` lot.
+- **Re-condition bales** — no tool exists; the only recovery is sale or the
+  unsafe-forage disposal path.
+- **Stand thinning** — cutting never mutates stand density; no
+  `standThinningPct` state exists.
+
+## Gate 1 evidence summary
+
+- Reachable consequences: seeding timing, harvest delay, rain, wet baling,
+  machine scope misuse, sale refusal.
+- Missing consequences: winterkill, calendar cut window, buyer-specific refusal,
+  stand thinning.

@@ -1,34 +1,49 @@
-# Gate 5 — Persistent (sunflower)
+# Gate 5 — Persistent
 
-Run identity: seed `1`, ruleset `standard`, opening `baseline`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`; this gate is evaluated at 365 and 730 days.
+Re-verified against the current checkout on the audit date. **Verdict: Partially functional (source-verified).**
 
-Required proof: *failed stand, seedbank, Sclerotinia pressure, lot condition and debts survive documented boundaries.*
+Failed stands, seedbank, Sclerotinia rotation pressure, lot condition and
+debts persist across tick, phase and year boundaries. A sunflower stand left
+standing across the year boundary does **not** receive the published
+unharvested carry-over marker (only pumpkin and dry_bean do).
 
-**Verdict: PARTIAL (source-verified).** Failed stands, seedbank, pathogen history, lot condition and debts persist across the year boundary; the named unharvested carry-over marker for sunflower is absent (F6).
+## Trace tuple
 
-| Trace field | Record |
+| Link | Evidence |
 |---|---|
-| Public tool/action and schema | No tool needed for persistence; `plant_field`/`harvest_field`/`store_grain` write the state that persists. |
-| Registration and availability predicate | n/a (state). |
-| Handler | `crop-completion.ts#applyPlantCompletion`, `crop-completion-harvest.ts#applyHarvestCompletion`, `market-system.ts` Night. |
-| Engine mutation | Clock advances `yearIndex` only (`engine/clock.ts`); no sweep clears `cropStand`. Soil, seedbank, history, inventory and finance are carried in `FarmState`. |
-| Scheduler/Night caller | `scheduler/carry-over.ts#carryOverFieldMarkers` reads unharvested/plow markers across the boundary. |
-| Persisted state | `cropStand.stage`, `field.weedSeedbank`, `field.fieldHistory` (bounded 4 seasons), `field.zoneHistories`, lot `storageQuality`/`grade`/`refusalReason`, `finance.debtCents`, `finance.termLoans`, obligations, ledger postings. |
-| Observation/alert | Year-boundary recap; unharvested-marker alerts for pumpkin/dry bean only (`observe-alerts.ts:1176`). |
-| Recovery action | Terminate/replant, harvest late, rotate, sell/dispose, pay debt. |
-| Buyer/disposal gate | unchanged across the boundary (lot-carried state). |
-| Ledger/NAV settlement | Ledger and NAV carry postings and balances into year 2; no reset entry. |
-| Exact source symbols | `clock.ts#advanceClock` (year rollover), `crop-completion.ts#advanceFieldCrop` (stand persists; the only stand-removal there is the perennial life expiry at day 365), `field-history.ts#UNHARVESTED_HISTORY_MARKERS` (689), `#unharvestedCarryoverFitnessFactor` (745), `soil.ts#advanceWeedSeedbank`, `crop-quality.ts#rotationPathogenPressure` (1722), `scoring.ts#computeNav`. |
-| Evidence class | source-verified. |
+| Public tool/action & schema | `field_work`, `manage_storage`, `get_field_status`, `get_upcoming_obligations`. |
+| Registration & availability predicate | `registry.ts#TOOL_REGISTRY`. |
+| Handler | `crop-completion.ts` (stand lifecycle), `field-history.ts`, `storage.ts`. |
+| Engine mutation | `crop-completion.ts#advanceFieldCrop` (day 365 Night boundary backfill), `field-history.ts#withUnharvestedCarryoverMarker`, `crop-quality.ts#advanceStoredCropQuality`. |
+| Scheduler / Night caller | `tick.ts#runTick`; `agronomy.ts` Night pass (`advanceStoredCropQuality`, `writeCarryOverFieldMarker`). |
+| Persisted state | `field.cropStand` (survives year end for annual crops), `field.fieldHistory`, `field.weedSeedbank`, `field.compaction`, `field.soil` pools, `inventory` lot `storageQuality`/`grade`/`moisturePct`/`wetHoldingHours`, `apiaryContracts`. |
+| Observation / alert | `observe-alerts.ts:1400-1425` `field:unharvested:*` (only pumpkin/dry_bean); `field:residue_carry`; `crop:plow_obligation`. |
+| Recovery action | `terminate_crop`, harvest, tillage, replant. |
+| Buyer / disposal gate | `settledLotPriceCents`; grade ageing. |
+| Ledger / NAV | Liabilities/payables and inventory persist; `computeNav`. |
+| Source symbols | `field-history.ts#UNHARVESTED_HISTORY_MARKERS`, `#hasUnharvestedHistoryMarker`, `#unharvestedCarryoverFitnessFactor`; `crop-completion.ts:1789-1950`; `crop-quality.ts#advanceStoredCropQuality`; `storage-logistics.ts#advanceWetHoldingClocks`. |
+| Evidence class | source-verified |
 
-Year-boundary assertions (source-derived, to be checked by any authorized probe):
+## Year-boundary behaviour
 
-1. **No stand reset.** `advanceFieldCrop` removes a stand only for an expired perennial (`valuation.kind === 'perennial'` and life exhausted); annual sunflower stands are kept, including `failed` and `mature`. A 730-day search found no `cropStand: undefined` writer for annual stands.
-2. **No phantom pounds.** An unharvested stand creates no inventory lot and no cash. Its NAV contribution is the growing-crop mark (`crop-valuation.ts#growingCropValueCents`), which is a valuation, not minted pounds; the mark overstates an over-mature stand because it ignores shatter/bird loss (F11).
-3. **Failed stand stays failed.** `advanceCropStandTick` returns early for `stage === 'failed'`, and the kill branch rewrites `failed` with `cumulativeQuality ≤ 0.02`; replanting requires the paid plant path with `replant: true`.
-4. **Seedbank persists.** `advanceWeedSeedbank` carries `field.weedSeedbank`; weed pressure feeds `rotationWeedPressure` and the Night management quality.
-5. **Sclerotinia pressure persists.** `fieldHistory` is bounded at four seasons and `rotationPathogenPressure` reads it; the interval of 2 years for sunflower is measured in `yearIndex`.
-6. **Lot condition persists.** `storageQuality` (stored day/year, storability, loss share), grade, moisture, `birdDamagePct` and `refusalReason` ride the lot into year 2; the Night quality sweep continues aging it.
-7. **Debts persist.** `finance.debtCents`, term loans and obligations are part of `FarmState` and are deducted in `computeNav`; no year rollover writes them off.
-
-Known gap: a sunflower field left standing writes a planting history row with no yield, but `UNHARVESTED_HISTORY_MARKERS` contains only `pumpkin` and `dry_bean`, so the 6%-per-marker successor haircut and the `field:unharvested` alert do not fire for a sunflower carry. `rotationAcceptance` still sees the row for the same-crop interval penalty. Also note a cross-entity artifact: a cross-year harvest writes its history row in the harvest year, leaving the planting-year row yield-less, which can make the pumpkin/dry-bean marker read "unharvested" after a late harvest; this is outside sunflower's own marker path but affects its Sclerotinia partner.
+- **Stand survival.** `advanceFieldCrop` only removes a stand for an expired
+  perennial block; an annual sunflower stand survives day 365 and is still
+  present in year 2. Its `plantingYear` remains the previous year, so
+  `daysPastMaturityForStand` grows and harvest shatter `daysDelayed` grows.
+- **No phantom pounds.** `harvestShatterFactor` uses the generic
+  `shatterLossFactor`, which floors at 0 after ~250 days of delay; a
+  harvested-after-rollover sunflower stand therefore yields 0 rather than
+  minting phantom pounds. This is source-derived.
+- **Unharvested marker gap.** `UNHARVESTED_HISTORY_MARKERS` contains only
+  `pumpkin` and `dry_bean` (`field-history.ts:712-717`). A sunflower stand left
+  standing at rollover produces no `field:unharvested` alert and no
+  `unharvestedCarryoverFitnessFactor` penalty for a successor. Finding F3.
+- **Disease pressure.** `fieldDiseasePressureFromState` maxes
+  `stand.infectionPressure`, `field.cropQuality.blightPressure`, zone disease
+  levels, `rotationPathogenPressure` and `diseaseIntervalInoculum` — persisted
+  and recomputed from `fieldHistory`, not latched across seasons.
+- **Lot condition.** `advanceStoredCropQuality` and the Night shrink pass age
+  `storageQuality`, grade and spoilage across days and years; `wetHoldingHours`
+  persists and keeps updating in `advanceWetHoldingClocks`.
+- **Debts.** Operating-line, ledger and payables survive via state and
+  `assertStateInvariants`.

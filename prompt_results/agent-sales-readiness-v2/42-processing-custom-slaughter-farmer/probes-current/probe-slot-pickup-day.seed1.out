@@ -1,0 +1,4 @@
+d1 send40 OK slotLedger {"prairie_processing:0-1":40}
+d2 send20 OK 15 slotLedger {"prairie_processing:0-1":40,"prairie_processing:0-2":19} usage {"0-1":40,"0-2":19}
+q {"accepted":[{"id":"H-001","speciesId":"layer","head":19,"slotDay":2,"queuePosition":0}],"queued":[],"capacityUsed":19,"dailyCapacity":19,"deferredHead":0,"overflow":false,"overflowCode":null,"dailyCapacityHead":19,"usedToday":0,"remainingToday":19,"capacityBasis":"herd-scale"}
+scheduled [{"id":"PROC-0-1-1","due":15,"amt":6018},{"id":"PROC-0-2-2","due":15,"amt":2839}]

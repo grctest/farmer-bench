@@ -1,40 +1,90 @@
-# Stage 6 — Rollback probe
+# 06 — Rollback probe
 
-Question: force a rollback and rescan; are already-committed rows skipped correctly without loss?
+## Stage question
 
-## The rollback path
+Force a rollback and rescan; are already-committed rows skipped correctly
+without loss?
 
-`run-store.ts#truncateRunAfterImpl` is the only rollback primitive. Given a checkpoint (`dayLogId`, `snapshotId`, `transcriptId`) it deletes, in one transaction:
+## Source trace
 
-- `day_log` rows with `id >` checkpoint,
-- `memory_snapshot`, `tasks`, `grid_snapshot` and `state_snapshot` rows tied to snapshots past the checkpoint,
-- `transcript_entry` rows past the checkpoint,
-- and it resets `posting_watermark = 0, event_watermark = 0` so the next commit rescans the retained `ledger`/`events` rows (which are deliberately kept).
+| Symbol | Location | Role |
+|---|---|---|
+| `snapshotSessionMutable` | `src/farmbench/runner/session-snapshot.ts:67` | captures mutable session seams + `checkpointRun` |
+| `restoreSessionMutable` | `src/farmbench/runner/session-snapshot.ts:102` | restores state and calls `store.truncateRunAfter` (line 151-155) |
+| `checkpointRunImpl` | `src/farmbench/persistence/run-store.ts:1264` | records max `day_log` / `state_snapshot` / `transcript_entry` ids; does **not** record posting/event watermarks |
+| `truncateRunAfterImpl` | `src/farmbench/persistence/run-store.ts:1306` | deletes day-log/snapshot/task/memory/grid/transcript rows past the checkpoint, then resets both watermarks to 0 (lines 1331-1334) |
+| `readWatermarksOrNull` / `writeWatermarks` | `snapshot-storage.ts:126,146` | cursor read/write on the next commit |
 
-The checkpoint comes from `run-store.ts#checkpointRunImpl` (`MAX(id)` per table).
+### Live-caller chain / reachability
 
-## Who can trigger it
+- `restoreSessionMutable` has **no caller in `src/`**. It is imported only to be
+  re-exported from `src/farmbench/runner/dispatcher.ts:108` and is exercised only
+  by tests (`tests/unit/zz-todo-v3-contracts.test.ts`). `lat.md/tools.md` states
+  explicitly: "`restoreSessionMutable` exists but is unused by the dispatcher."
+- `truncateRunAfter` has no production caller other than `restoreSessionMutable`.
+- There is no CLI command and no agent tool that triggers a rollback. Therefore a
+  365-day agent cannot "force a rollback and rescan" through the public tool
+  surface; only the store API (operator/test) can.
 
-`grep` over `src/`: `truncateRunAfter` is called only from `runner/session-snapshot.ts#restoreSessionMutable`. `restoreSessionMutable` is called only from `tests/unit/zz-todo-v3-contracts.test.ts`. The dispatcher re-exports it (`dispatcher.ts`) but `invokeBatch` never calls it. The dashboard's `/api/runs/:runRef/integrity` calls `checkpointRun` read-only and never truncates.
+## Runtime probe (`--seed 1`)
 
-So in production the rollback probe is **not reachable**: there is no live caller that rolls a run back. The unit test `tests/unit/persistence/transcript-evidence.test.ts` ("checkpoint and truncate roll back day-logs, snapshots, tasks, and transcript") proves the primitive itself works, and `tests/unit/persistence/migration-verification.test.ts` writes watermarks directly.
+The probe drove the store API directly after 4 simulated days (day-log id 21,
+snapshot id 17, transcript id 16), advanced one more day, then rolled back:
 
-## F-04 (Medium) — snapshot without restore, and a hot-path deep clone
+| Check | Observed |
+|---|---|
+| snapshot rows after truncate | 17 (reverted to checkpoint) |
+| watermark after advancing | `{ postingCount: 47, eventCount: 0 }` |
+| watermark immediately after truncate | `{ postingCount: 0, eventCount: 0 }` (reset) |
+| ledger rows at checkpoint / after advance / after truncate / after rescan | 40 / 47 / **47** / **47** |
+| ledger postings in restored state | 40 |
+| watermark after rescan commit | `{ postingCount: 40, eventCount: 0 }` |
+| `readLedgerEvidence(runId)` after rescan | **47** rows (vs cursor 40) |
+| orphan ledger rows beyond the restored cursor | **7** (`POST-000041`…) |
 
-`runner/dispatcher.ts#invokeBatch` calls `snapshotSessionMutable(session)` on every batch, but the function only uses `snapshot.idempotency`, `snapshotPhaseFor(snapshot)`, `snapshot.run.state.clock.ticks` and `snapshot.roundsUsed`. `restoreSessionMutable` is never invoked. Meanwhile `snapshotSessionMutable` deep-clones the entire grid store (`cloneGridStore` → `structuredClone` of every `FieldGrid`, ~30 Float32Arrays of 161,800 cells for the opening field, plus thermal arrays) on every round. That clone is pure waste in the live path, and the "transactional batch" capability the module documents does not exist in production: a failed batch keeps its partial effects (the documented behaviour of `invokeBatch`).
+What this means:
 
-Fix: either wire `restoreSessionMutable` into the batch failure path (all-or-nothing batches), or shrink `snapshotSessionMutable` to the fields `invokeBatch` actually reads and delete the dead restore export. The docs already say calls apply independently, so the second option matches the intended contract.
+- The snapshot stream and the re-commit dedupe worked: no snapshots were lost or
+  duplicated, `ON CONFLICT DO NOTHING` prevented duplicate ledger inserts, and the
+  cursor was rewritten to the rolled-back state length (40).
+- The normalized append table was **not** rolled back: the 7 rows appended in the
+  rolled-back day remain. `readLedgerEvidence` now returns rows that are not part
+  of the committed state.
 
-## Divergent re-commit after rollback
+## What works
 
-If rollback were wired, a re-run that diverges from the rolled-back branch would reuse posting ids, because `postLedgerEntry`'s `nextPostingSequence` lives in the rolled-back state (`engine/ledger.ts`). After the watermark reset, the rescan compares the new payload with the retained row of the same id and throws `ledger posting POST-… changed after commit`. That is fail-closed (no silent duplicate), but it means rollback-then-retry only converges when the branch is identical; the doc claim "content-addressed inserts make re-persistence idempotent" covers the same branch, not a divergent one.
+- Truncation reverts day-logs, snapshots, tasks, memory, grid and transcript rows.
+- The forced rescan from zero is idempotent (content-addressed inserts).
+- The restored cursor matches the restored state.
 
-## Watermark reset cost
+## What is broken or missing for an AI agent
 
-[F-09](../findings-and-fixes.md#f-09-low): the reset to zero forces a full rescan of every retained posting/event on the next commit. Correct, but O(n) per rollback and the reason the divergent branch is detected at all.
+- **F2 (High):** rollback + rescan leaves orphan ledger/event rows beyond the
+  restored cursor. A verifier or dashboard reading `readLedgerEvidence` /
+  `readEventEvidence` sees postings from a branch that never happened in the
+  replayed state. The cursor no longer describes the append table.
+- **F7 (Medium):** rollback is unreachable from the public tool surface (and from
+  the CLI). The prompt's stage 6 cannot be exercised by an AI agent; only tests
+  and store-level scripts can.
+- **F6 (Low):** `checkpointRun` captures only row ids, not the posting/event
+  cursor, so `truncateRunAfter` cannot restore the previous cursor and always
+  forces a full rescan even for a no-op rollback.
 
-## Assessment
+## Fix
 
-The rollback primitive is correct and tested, but it is dead in production and the surrounding session snapshot pays a large clone for a restore that never happens. Under the lens "can rollback or replay rescan drop records?", the answer is no for a same-branch rescan and a loud failure for a divergent one; the more relevant defect is that no production path exercises it.
+1. **Prune the append table on truncate (recommended).** In
+   `truncateRunAfterImpl`, after deleting snapshots, load the checkpoint
+   snapshot's state (if `snapshotAvailable`) and delete `ledger`/`events` rows
+   whose `posting_id`/`event_id` is not in that state, or delete rows with ids
+   greater than the last committed seq. Keep the content-addressing guard for the
+   retained prefix.
+2. **Or bound reads by the cursor.** Change `readLedgerRows`/`readEventRows` to
+   accept the run's watermark and return only the committed prefix (ordered by
+   insertion rowid, matching the state array order). Document that retained rows
+   are a scratchpad, not evidence.
+3. Persist the posting/event cursors inside the checkpoint (extend
+   `RunCheckpoint`) so a rollback can restore or verify them without a full scan.
+4. If rollback is meant to be part of the agent loop, expose an explicit
+   operator/CLI action; otherwise keep the docs honest that it is an internal
+   test-only path.
 
-Evidence: source-verified (`persistence/run-store.ts`, `runner/session-snapshot.ts`, `runner/dispatcher.ts`, `engine/ledger.ts`, `_elysia/app/src/routes/runs.ts`); tests read as source (`tests/unit/zz-todo-v3-contracts.test.ts`, `tests/unit/persistence/transcript-evidence.test.ts`).

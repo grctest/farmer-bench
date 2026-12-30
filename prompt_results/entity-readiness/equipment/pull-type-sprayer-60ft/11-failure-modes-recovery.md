@@ -1,47 +1,56 @@
-# Stage 11: Failure modes and recovery
+# 11 — Failure modes and recovery
 
-**Stage verdict: Fully functional.** Evidence class: **source-verified**. No runtime probe was performed.
+## Verdict
 
-## Evidence matrix
+**Partially functional (source-verified).** Most rejection codes are specific
+and non-destructive with `enablingTool` pointers, and retries do not
+double-charge. The exceptions are documented in PTS-60-01 (missing attachment
+refusal), PTS-60-02 (missing crop refusal), PTS-60-03 (`QUEUED` is not a
+persisted queue) and PTS-60-07 (pollinator not blocking in standard mode).
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | all refusal codes are registered in `tools/tool-codes.ts` `TOOL_CODES` (`IMPLEMENT_INCOMPATIBLE`, `WORK_WINDOW_CLOSED`, `QUEUED`, `INSUFFICIENT_INVENTORY`, `INSUFFICIENT_SKILL`, `NO_COVERED_STORAGE`, `NO_COVERED_SHED`, `MACHINE_GROUNDED` notices, `SPRAYER_UNCALIBRATED`, `LABEL_VIOLATION`, `NOT_SOLD`) |
-| Reachable | PASS | each gate fires before cash/condition/inventory writes |
-| Executed | PASS | handlers return early with `{state, code, data}`; `invokeToolCore` commits replacement state only on success |
-| Effective | PASS | rejected jobs create no pest control, cash or residue record; queue keeps an actionable path |
-| Observable and recoverable | PASS | enabling tools and reasons on refusals and alerts; retry rebinds resources |
-| Settled and durable | PASS | no double charge on retry; once-keyed postings |
-| Repeatable and economical | NOT RE-PROBED | no fixed-seed run |
+## Failure matrix
 
-## Trace
+| Failure | Code | Gate site | Non-destructive | Enabling tool | Evidence |
+|---|---|---|---|---|---|
+| Underpowered tractor (attachment bound) | `IMPLEMENT_INCOMPATIBLE` | `checkMachineConfigure`, `machineCapabilityVerdict` | yes, before ledger | `configure_machine` | source-verified |
+| No attachment / wrong implement for spray | *(missing)* | `machineCapabilityVerdict` `mountedOperation` excludes spray | — | — | PTS-60-01 |
+| High wind / drift | `PRECONDITION_FAILED` + `DRIFT_RISK_EXCEEDED` | `spray_field` `sprayDriftDecision` | yes | `get_drift_risk` | source-verified |
+| Wet / frozen field | `PRECONDITION_FAILED` + `TRAFFICABILITY` | `workWindowBlock` / `assessWorkWindow` | yes | `install_tile` | source-verified |
+| Missing chemical | `UNKNOWN_ID` / `QUEUED`+`INSUFFICIENT_INVENTORY` | `createSprayWorkOrder` | yes | `order_input` | source-verified (PTS-60-03) |
+| Unlabelled product | `LABEL_VIOLATION` (`CROP_UNLABELED`) | `checkStandardSprayBlocks` | yes | `spray_field` | source-verified |
+| Expired stock | `EXPIRED_STOCK` | invoice check | yes | (override only) | source-verified |
+| PHI / REI / plant-back / buffer | `LABEL_VIOLATION` / `SAFETY_BLOCK` | label checks, activation REI | yes | n/a / override key | source-verified |
+| Missing pollinator notice | violation only in standard; `POLLINATOR` block in strict | label checks | record only in standard | `manage_sprayer` (notice) | PTS-60-07 |
+| Overdue calibration | `SPRAYER_UNCALIBRATED` notice + waste | `applyCalibrationConsequences` | non-destructive | `calibrate_equipment` | source-verified |
+| Grounded sprayer | `MACHINE_OUT_OF_SERVICE` (`grounded_until_serviced`) | `machineCapabilityVerdict` | yes | `repair_machine` | source-verified |
+| Broken sprayer | `MACHINE_OUT_OF_SERVICE` / pause | `machinery-system` broken set | yes | `repair_machine` | source-verified |
+| Failed cold start | `COLD_START_REFUSED` (fuelled machines only) | `machineCapabilityVerdict` | yes | `refuel` | source-verified |
+| Rejected repair | `REPAIR_ALREADY_PENDING`, `PARTS_UNAVAILABLE`, `INSUFFICIENT_SKILL`, `INSUFFICIENT_CASH` | `repair_machine` | yes, before ledger | context-specific | source-verified |
+| Failed auction | `not_sold` / `NEEDS_RELIST` | `settle_machine_auction` | yes; one 7,500¢ fee | `relist_machine_auction` | source-verified |
+| Lay-up blocked | `NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL`, `MACHINE_BUSY`, `INSUFFICIENT_FUNDS` | `lay_up_machine` | yes | `repair_structure` / `sell_machine` | source-verified |
 
-- **Public tool / schema:** `spray_field`, `configure_machine`, `calibrate_equipment`, `repair_machine`, `lay_up_machine`, `activate_work_order`, `resume_work_order`, `settle_machine_auction`.
-- **Registration / availability:** codes are checked against `tool-codes.ts` and domain refusals classified (`lat.md/tool-plumbing.md`); dispatcher records them in the transcript.
-- **Handler / engine / specific codes:**
-  - Underpowered tractor: `checkMachineConfigure` / `machineCapabilityVerdict` → `IMPLEMENT_INCOMPATIBLE` with hp reason.
-  - High wind/rain/inversion: `sprayDriftDecision` → `DRIFT_RISK_EXCEEDED`; label checker `WIND_SPEED`/`RAINFAST`/`INVERSION` → `LABEL_VIOLATION`.
-  - Untrafficable field: `WORK_WINDOW_CLOSED` / `TRAFFICABILITY` from `workWindowGate`; frozen pause notice in machinery system.
-  - Missing/unlabelled chemical: `UNKNOWN_ID`/`VALIDATION_ERROR` at product lookup; short stock `QUEUED` + `INSUFFICIENT_INVENTORY` + `order_input`.
-  - Expired PHI/REI/plant-back/buffer: `LABEL_VIOLATION` with state-derived blocks from `sprayLegalContextWithBuffer`.
-  - Missing pollinator notification: `POLLINATOR_ADJACENCY` warning with `manage_bees`/`spray_field`, hard block under strict mode.
-  - Overdue calibration: `SPRAYER_UNCALIBRATED` notice + over-application/overlap consequences.
-  - Grounded/broken sprayer: `MACHINE_GROUNDED` notice, `IMPLEMENT_INCOMPATIBLE` at binding; `repair_machine` recovery alert.
-  - Failed cold start: `coldStartRiskPct` + cold-exposure notice naming lay-up; `MACHINE_COLD_EXPOSURE`.
-  - Rejected repair: `INSUFFICIENT_CASH`/`INSUFFICIENT_SKILL`/parts refusal, no state change.
-  - Failed auction: `not_sold`, `relistFeeCents` posted once, `relist_machine_auction` path.
-- **Scheduler/Night:** `autoResumeDecision` and manual `resume_work_order` re-validate operators/machines; weather/zone pauses never auto-resume.
-- **Persistence/invariants:** refusal paths return the original `state` reference; post-invoke invariants.
-- **Observation:** `buildObservation` surfaces paused orders, alerts and deadlines with enabling tools.
-- **Settlement:** rejected jobs post nothing; retry consumes reservations once (`withEquipmentOrderMarker`, order id once-keys).
+## Retry / rebind behaviour
 
-## Entity-specific checks
+- Failed `spray_field` returns the original `state`; the retry re-runs the
+  label/drift gates and never creates a second spray record.
+- Failed activation returns `{ state, code }` (the proposed order may remain
+  queued depending on the code); `IMPLEMENT_INCOMPATIBLE`/`NO_CAPABLE_EQUIPMENT`
+  reject without progressing, while capacity failures queue.
+- Duplicate spray blocking uses `duplicateSprayForField` (7-day window,
+  `DUPLICATE_SPRAY`), so a retry after a completed pass cannot double-spray.
+- Deduped ledger keys: repair `repairLedgerOnceKey`, auction
+  `auction-failed-fee:<listingId>`, calibration notice
+  `NOTICE-SPRAY-CALIBRATION-<year>-<day>-<orderId>`.
+- "No rejected job creates pest control, cash or residue": verified for all
+  early-return refusals (they `return { state, code }` without mutation).
+  The one asymmetry is the `QUEUED` spawn (PTS-60-03) which *does* create a
+  booking attempt even though the wrong state is returned.
 
-- All eleven enumerated failure modes map to a specific, registered code or notice and an actionable next tool.
-- A retry rebinds tractor/chemical/operator through the same gates without double-charging or double-spraying; rejected orders never write pest control, cash or residue.
+## Safe-failure guard
 
-## Findings
+`assertStateInvariants` runs after every dispatcher invocation
+(`src/farmbench/runner/dispatcher.ts:1660`) and after every tick
+(`src/farmbench/engine/tick.ts#runTick`), and `postLedgerEntry` enforces balance
+through `assertLedgerBalanced`. A malformed retry cannot leave a misbalanced
+ledger or dangling work order.
 
-- No stage-specific open finding.
-
-Back to the [pack index](README.md).

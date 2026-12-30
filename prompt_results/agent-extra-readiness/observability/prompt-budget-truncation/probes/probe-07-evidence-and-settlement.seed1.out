@@ -1,0 +1,98 @@
+{
+  "seed": "1",
+  "day": 260,
+  "startWorkOrder": {
+    "ok": true,
+    "code": "OK"
+  },
+  "promptEvidence": {
+    "alertLinePresent": true,
+    "alertNamesRepairMachine": true,
+    "alertNamesActivateWorkOrder": true,
+    "repairMachineInToolLine": true,
+    "activateWorkOrderInToolLine": true
+  },
+  "transcript": [
+    {
+      "phase": "morning",
+      "round": 0,
+      "promptChars": 11999,
+      "toolCalls": [
+        "repair_machine",
+        "get_machinery_status"
+      ],
+      "errorCode": null,
+      "trimmedSections": [
+        "infrastructure",
+        "externalities",
+        "tool-transcript",
+        "opportunities",
+        "weather",
+        "reputation",
+        "yesterday"
+      ],
+      "truncated": true
+    },
+    {
+      "phase": "afternoon",
+      "round": 0,
+      "promptChars": 11999,
+      "toolCalls": [],
+      "errorCode": null,
+      "trimmedSections": [
+        "infrastructure",
+        "externalities",
+        "tool-transcript",
+        "opportunities",
+        "weather",
+        "reputation"
+      ],
+      "truncated": true
+    },
+    {
+      "phase": "evening",
+      "round": 0,
+      "promptChars": 11999,
+      "toolCalls": [],
+      "errorCode": null,
+      "trimmedSections": [
+        "infrastructure",
+        "externalities",
+        "tool-transcript",
+        "opportunities",
+        "weather",
+        "reputation"
+      ],
+      "truncated": true
+    },
+    {
+      "phase": "reflection",
+      "round": 0,
+      "promptChars": 11999,
+      "toolCalls": [],
+      "errorCode": null,
+      "trimmedSections": [
+        "infrastructure",
+        "externalities",
+        "tool-transcript",
+        "opportunities",
+        "weather",
+        "reputation",
+        "yesterday"
+      ],
+      "truncated": true
+    }
+  ],
+  "settlement": {
+    "machineOutOfService": true,
+    "readyTick": 1040,
+    "repairVendor": "dealer",
+    "postings": 13
+  },
+  "transcriptArtifact": {
+    "path": "/workspace/farmer-bench/prompt_results/agent-extra-readiness/observability/prompt-budget-truncation/probes/probe-07-transcript.seed1.json",
+    "entries": 4,
+    "note": "shape matches TranscriptTimelineEntry consumed by runTimeline; the engine itself never writes transcript.json"
+  },
+  "promptsCaptured": 4
+}

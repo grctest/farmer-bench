@@ -1,58 +1,40 @@
-# Stage 8 — Cancellation, penalties and failure modes
+# 08 — Cancellation, penalties and failure modes
 
-**Stage verdict: Partial.** Refund, forfeiture, resolved-refusal and unknown-id refusal are all defined and non-destructive, but a cancel on the arrival day forfeits 30,000¢ and silently discards a reply that Night would have delivered, and the tool result reports only `refundCents: 0` without the forfeited amount.
+**Stage result: Partially functional** (source-verified; no runtime probe).
 
-Audit frame: seed `farmbench-lawyer-audit-2026` · ruleset `standard` · opening scenario: shipped default home-place farm · horizon 365 days. No runtime probe.
+Cancellation is safe: before arrival it reverses the exact fee and deletes the request; on arrival or after it refuses to refund but does not touch cash again. Rejection codes are specific and non-destructive for unknown specialists, wrong topics, short/long briefs, duplicate requests, caps, insufficient cash and cross-year arrivals. The remaining gap is the stale-review refusal (no grace window, no notice-field `forfeitedCents`), which the prompt already tracks as residual LAW-06, plus the inability to cancel a resolved record.
 
 ## Evidence matrix
 
-| # | Claim | Class | Exact source |
+| Check | Result | Evidence class | Source |
 |---|---|---|---|
-| 1 | Cancel before arrival refunds the full fee: `professional_fees` credit / `cash` debit | source-verified | consultation.ts:1541-1564 |
-| 2 | Cancel on or after the arrival day (even unresolved) forfeits the fee: `losses` debit / `professional_fees` credit, record removed | source-verified | consultation.ts:1541-1583 |
-| 3 | A resolved reply cannot be cancelled (`PRECONDITION_FAILED`, state returned unchanged) | source-verified | consultation.ts:1538-1540 |
-| 4 | An unknown id is `NOT_FOUND` with unchanged state | source-verified | consultation.ts:1534-1537 |
-| 5 | The cancellation notice states refund vs forfeiture and the amount | source-verified | consultation.ts:1593-1603 |
-| 6 | The tool result exposes only `refundCents` (0 on forfeiture); no `forfeitedCents` or reason | source-verified | registry/consultation.ts:295-315 |
-| 7 | Refund is derived from `record.costCents`, not from the posted ledger entry | source-verified | consultation.ts:1543-1544 |
-| 8 | No automatic refund or fee reversal exists when a run terminates with a pending request | source-verified | no terminal hook reads consultations; `finance-system.ts:184` is the only Night caller |
-| 9 | Rejection codes are specific and registered: `UNKNOWN_SPECIALIST`, `VALIDATION_ERROR`, `DUPLICATE_CONSULT`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`→`INSUFFICIENT_CASH` | source-verified | consultation.ts:375-477; `tool-codes.ts:67, 213, 263, 453, 530`; `canonicalToolCode` :980-984 |
-| 10 | Every rejection returns the original state (no partial mutation) | source-verified | all `return { ok:false, state, ... }` branches consultation.ts:375-502 |
-| 11 | The fee is posted before the reply exists; a run that ends (or a request cancelled) between booking and delivery keeps the expense | source-verified | consultation.ts:523-547, 1529-1645 |
+| Cancel before arrival refunds | `cancelConsultation`: `refundable = !arrived && costCents > 0`; posts `{professional_fees: credit, cash: debit}`; returns `refundCents: 30000` | source-verified | `src/farmbench/engine/consultation.ts:1710`, `:1724` |
+| Cancel after arrival forfeits | `refundable` false; posts `{losses: debit, professional_fees: credit}` (no cash leg); returns `refundCents: 0`; notice `CONSULTATION_CANCELLED` says "fee … forfeited" | source-verified | `src/farmbench/engine/consultation.ts:1724`, `:1781` |
+| Cancel unknown id | `NOT_FOUND`, unchanged state | source-verified | `src/farmbench/engine/consultation.ts:1717` |
+| Cancel resolved record | `PRECONDITION_FAILED`, unchanged state | source-verified | `src/farmbench/engine/consultation.ts:1720` |
+| Unknown specialist | `UNKNOWN_SPECIALIST` | source-verified | `src/farmbench/engine/consultation.ts:383` |
+| Wrong topic / out of scope | `VALIDATION_ERROR` with `field:'topic'` and reason | source-verified | `src/farmbench/engine/consultation.ts:391`, `:394` |
+| Short / long brief | `VALIDATION_ERROR` with field details for the long case | source-verified | `src/farmbench/engine/consultation.ts:424`, `:427` |
+| Insufficient cash | `INSUFFICIENT_FUNDS` handler code, aliased to `INSUFFICIENT_CASH` at the envelope | source-verified | `src/farmbench/engine/consultation.ts:506`; `src/farmbench/tools/tool-codes.ts:69` |
+| Duplicate request | `DUPLICATE_CONSULT` (by `requestKey` or 90-day identical brief) | source-verified | `src/farmbench/engine/consultation.ts:445`, `:455` |
+| Cap exceeded | `RECORD_CAP_EXCEEDED` | source-verified | `src/farmbench/engine/consultation.ts:480`, `:486` |
+| Cross-year reply | `VALIDATION_ERROR` with `field:'arrivalYearIndex'`; no debit | source-verified | `src/farmbench/engine/consultation.ts:513` |
+| No fee without advice | a successful booking's arrival is guaranteed in-year and resolves on Night; the only way to lose the fee is a cancelled-after-arrival request | source-verified | `src/farmbench/engine/consultation.ts:509`, `:629`, `:1710` |
+| Rejection codes registered | `UNKNOWN_SPECIALIST`, `DUPLICATE_CONSULT`, `RECORD_CAP_EXCEEDED`, `CONTRACT_REVIEW_REQUIRED`, `CONSULT_STALE`, `ADVICE_EXPIRED`, `BELOW_ACTION_THRESHOLD` are all in `TOOL_RESULT_CODES` / `DOMAIN_REJECTION_CODES` | source-verified | `src/farmbench/tools/tool-codes.ts:191`, `:219`, `:465`, `:542` |
+| Rejection non-destructive | all guard paths return `state` unchanged; dispatch returns a structured envelope | source-verified | handlers above; `src/farmbench/runner/dispatcher.ts:1390` |
+| Forfeiture field | tool result reports `refundCents: 0` but no explicit `forfeitedCents`; the notice names the forfeited fee | source-verified | `src/farmbench/tools/registry/consultation.ts:309`; `src/farmbench/engine/consultation.ts:1781` |
 
-## Full trace
+## Complete trace
 
-```
-cancel {id}
- → record = requests.find(id)            NOT_FOUND if absent          (consultation.ts:1534-1537)
- → suggestion defined?                  PRECONDITION_FAILED           (:1538-1540)
- → now >= arrival ?  refundable = false : true                       (:1541-1543)
- → ledger = refundable ? (prof_fees credit, cash debit)
-                       : (losses debit, prof_fees credit)             (:1546-1577)
- → remove record, update cash from ledger, append notice              (:1579-1604)
- → reputation reversal only for vet/agronomist/nutritionist           (:1605-1639)
-```
+- **Exposed:** `manage_consultation action=cancel` with `id|requestId|consultationId`.
+- **Reachable:** any M/A/E call; no state prerequisite.
+- **Executed:** `cancelConsultation` finds the record, rejects a resolved one, checks `now >= arrival`, builds the compensating posting and removes the record.
+- **Engine mutation:** ledger + `finance.cashCents` (refund only) + notice; no direct cash write.
+- **Persisted state and invariants:** record removed; refund brings the cash account back to the pre-booking balance, preserving the ledger invariant.
+- **Observation/alert:** the cancellation notice is emitted with a stable id `NOTICE-CONSULT-CANCEL-<id>`; the original pending/ready alert disappears because the record is gone.
+- **Settlement/NAV:** refund restores NAV exactly; forfeiture leaves the already-reduced cash unchanged and reclassifies the expense from `professional_fees` to `losses` (total expense unchanged).
+- **Guards leave cash/NAV intact:** unknown id, resolved id, duplicate, cap, insufficient cash and cross-year arrival all return the input state.
 
-Failure modes:
+## Verdict
 
-- **Insufficient cash** — refused before any record or posting (`:475-477`), code normalised to `INSUFFICIENT_CASH`.
-- **Duplicate** — refused before the fee by `requestKey` or identical brief (`:417-448`).
-- **Cap** — refused before the fee (`:449-462, 499-502`).
-- **Arrival beyond horizon** — refused before the fee (`:482-494`).
-- **Cancel after arrival** — fee forfeited; notice explains, result does not.
-
-## Gate assessment
-
-| Gate | Result |
-|---|---|
-| Executed | Pass — all branches return a typed result. |
-| Observable | Partial — forfeiture is in a notice, not the tool result. |
-| Recoverable | Partial — a forfeited request is gone; no reply and no refund. |
-| Settled | Pass — postings are balanced; second cancel cannot double-refund. |
-
-## Findings
-
-- **LAW-14 (Medium)**.
-- **LAW-15 (Medium)**.
-
-Note: the prompt's residual note groups "silent forfeiture on cancellation" under LAW-06. This report keeps **LAW-06** for the un-gated-outlet half and records the forfeiture half as **LAW-14** so each has one exact fix and one pair of regressions.
+Cancellation and failure-mode handling are sound and non-destructive. Missing is an explicit forfeiture field and a pre-expiry warning/auto-clear for stale reviews. **Partially functional.**

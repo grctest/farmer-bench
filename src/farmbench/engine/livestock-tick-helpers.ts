@@ -4,10 +4,8 @@ import { acresToHectares } from '../core/units.ts';
 import { dairyDryOffDue } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
 import { dailyMilkKg, missedMilkingFactor } from './dairy-operations.ts';
-import {
-  CONFINED_OUTBREAK_MORTALITY_PER_DAY,
-  FOX_RAID_TAKE_SHARE,
-} from './housing-grazing.ts';
+import { HOUSING_GUIDE_MATRIX } from './housing.ts';
+import { CONFINED_OUTBREAK_MORTALITY_PER_DAY } from './housing-grazing.ts';
 import { bodyConditionScore } from './livestock-depth.ts';
 import {
   COHORT_START_WEIGHT_KG,
@@ -47,7 +45,12 @@ export function applyFoxRaid(input: {
     (herd.housing ?? 'confined') === 'range' &&
     !foxProofed
   ) {
-    const taken = Math.max(1, Math.ceil(herd.head * FOX_RAID_TAKE_SHARE));
+    const taken = Math.max(
+      1,
+      Math.ceil(
+        herd.head * HOUSING_GUIDE_MATRIX.freerange.predationTakeSharePerNight,
+      ),
+    );
     headAfterFox = Math.max(0, herd.head - taken);
     notices.push({
       id: uniqueNoticeId(
@@ -203,7 +206,7 @@ export function waterAvailabilityForHerd(input: {
   readonly herd: HerdState;
   readonly headAfterFox: number;
   readonly tMinC: number;
-  readonly heatedTroughs: readonly string[];
+  readonly heated: boolean;
   readonly night: boolean;
   readonly clock: SimClock;
   readonly notices: NoticeState[];
@@ -211,8 +214,7 @@ export function waterAvailabilityForHerd(input: {
   readonly waterAvailability: number;
   readonly waterSizing: WaterSizing | null;
 } {
-  const { herd, headAfterFox, tMinC, heatedTroughs, night, clock, notices } =
-    input;
+  const { herd, headAfterFox, tMinC, heated, night, clock, notices } = input;
   const waterQualityState = herd.waterQuality;
   const waterSizing =
     waterQualityState?.troughSpaces !== undefined &&
@@ -224,8 +226,6 @@ export function waterAvailabilityForHerd(input: {
           waterQualityState.flowLpm,
         )
       : null;
-  const heated =
-    herd.waterQuality?.heated === true || heatedTroughs.includes(herd.id);
   const waterAvailability = drinkableWaterShare({
     tMinC,
     heated,
@@ -244,6 +244,7 @@ export function waterAvailabilityForHerd(input: {
         phase: clock.phase,
         code: 'WATER_AVAILABILITY_LOW',
         message: `${herd.id} drinkable water ${Math.round(waterAvailability * 100)}%${waterSizing !== null && !waterSizing.adequate ? ` (${waterSizing.note})` : ''}: intake and yield scale with it`,
+        enablingTool: 'manage_water_ops',
       });
     }
   }
@@ -451,7 +452,7 @@ export function settleMortality(input: {
     : null;
   const extraMortalityRate =
     (night ? (0.05 / 365) * livestockCoverFactor : 0) +
-    (night ? thermalMortality / 4 : 0) +
+    (night ? thermalMortality : 0) +
     (night ? diseaseMortality + mastitisMortality : 0) +
     (night ? deficiency * 0.006 : 0) +
     (night ? neonatalMortality : 0) +

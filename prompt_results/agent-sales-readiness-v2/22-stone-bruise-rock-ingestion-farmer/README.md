@@ -1,56 +1,62 @@
-# Stone, bruise and rock ingestion — agent-readiness audit (v2 re-run)
+# The stone-bruise-rock-ingestion farmer — sales-readiness audit
 
-**Lens:** stone load docks root-crop value, and rock without a trap bills repair and
-downtime. **Persona:** an AI agent running one fixed-seed 365-day season through
-the public tool surface (no live model provider). **Seed:** `1`.
+Audit of `prompts/sales-prompts/22-stone-bruise-rock-ingestion-farmer.md` against the current tree.
+Re-derived 2026-12-29 with both source verification and a fixed-seed (`--seed 1`) dispatcher probe.
 
-**Verdict: NOT-READY for this lens.** The stone/rock helpers are real and the
-whole-field harvest seam settles them correctly, but the default run never
-reaches that seam: every opening field is zoned, and the zoned harvest path
-(`settleZonedHarvest` / `harvestZone`) contains no stone dockage, no rock
-ingestion, no repair bill and no downtime. The only mitigation the code can
-price (a combine rock trap) has no writer anywhere in the tool or engine
-surface, so it cannot be engaged in a real run. Stone still moves NAV through
-the environmental-quality bucket and is readable in observation, so the lens is
-partially observable but not cash-settling on the path an agent actually plays.
+## Verdict
 
-## Stage documents
+**Partial — the stone→cash value leg works, but two settlement defects, a zoned price gap and an unreachable rock trap block a clean stone-aware year.**
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Stone load/ceiling/risk and machine condition are readable; rock risk, trap state and the stone-pick hint are not; the sales slice is pruned to nothing. |
-| 2 | Stone scoring | [02-stone-scoring.md](02-stone-scoring.md) | `stoneBruiseDockagePct` is live only in whole-field harvest, and is applied twice there (quantity and value); the zoned path ignores it. |
-| 3 | Dockage at sale | [03-dockage-at-sale.md](03-dockage-at-sale.md) | The docked lot value is the payable basis only while it is below the market quote; quantity dock always shows, value dock is market-masked. |
-| 4 | Rock ingestion | [04-rock-ingestion.md](04-rock-ingestion.md) | `rockIngestionOutcome` posts a real 25,000c repair plus an extra seeded stone bill and 2-day downtime — but only on the whole-field path, and the trap is unreachable. |
-| 5 | Downtime | [05-downtime.md](05-downtime.md) | `applyHarvestDowntime` sets `outOfService`/`readyTick`; binding is refused and the Night pass clears it. The downtime number itself is write-only. |
-| 6 | Wiring | [06-wiring.md](06-wiring.md) | `crop-completion.ts` → `applyHarvestCompletion` is wired, but the scheduler's zoned D/E branch skips that completion, so the wiring is dead on the default farm. |
-| 7 | Mitigation payoff | [07-mitigation-payoff.md](07-mitigation-payoff.md) | Stone picking removes a class (+16,000c NAV each) but needs a 1.5M-cent picker; the rock trap cannot be engaged. Under seed 1 the whole-field harvest differs (0 vs −42,000c), the zoned one does not (0 vs 0). |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Cash, NAV and downtime effects are each demonstrated by a seed-1 probe; the committed persona lens that names this prompt prices herd health, not stone. |
+- **Works.** Stone load is seeded per field (`initialStoneLoadForTexture`), surfaces in the observation, is priced at harvest (`stoneBruiseDockagePct` → `stoneDockage` on quantity, `stoneQualityFactor` on the whole-field value factor) and reaches cash: the seed-1 probe's `sell_spot` settled at the engine quote capped by the docked lot value (`source: "lot-value"`). `rockIngestionOutcome` posts a real 25,000c `repairs`/`cash` bill. `stone_pick` reduces stone load from 2→1 and raises harvested quantity from 4,609 to 4,924 cwt (a 6.8% recovery against the unpicked stony arm). Caller-supplied sale prices are refused with `INVALID_SALE / CALLER_PRICING_IGNORED`.
+- **Broken.**
+  1. **Rock-ingestion downtime is dropped on completion**: `applyHarvestDowntime` is called with `order.machineId`, which is `null` on the completed work order (`lastMachineId` keeps the binding), so the machine is never taken out of service and a follow-on work order binds freely.
+  2. **Zoned harvest double-bills the rock repair**: `settleZonedRockIngestion` runs inside the per-zone loop and posts `rockIngestionOutcome.damageCostCents` for every zone (2 × 25,000c on seed 1's two-zone field) where the whole-field path posts once.
+  3. **Zoned harvest omits the stone price factor**: the zoned path docks quantity only (`(1 - stoneDockage)` in `buildZoneHarvestLot`) and never folds `soilGradingQualityFactor`/`stoneQualityFactor` into the lot value factor. Whole-field stony potato paid 824 cwt vs 936 clean (0.88×); zoned stony and clean both paid 917 cwt.
+  4. **Stone observation is wrong on zoned fields**: `observe-views.ts` and `observe-alerts.ts` resolve the crop from `field.cropStand?.cropId`; on a zoned field that is `undefined`, so the seed-1 potato field reports `stoneCeiling: 1` (default) and `stoneBruiseRiskPct: 8` (1.0× sensitivity) instead of ceiling 0 and 12% (1.5×), and the stone alert never fires.
+  5. **No public path engages the rock trap**. `machine.rockTrap.engaged` has no writer and no opening machine carries one, so the `trapEngaged` mitigation the mechanic is defined around is unreachable; the only live mitigations are a `stone_pick` pass and a contractor combine.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked list.
+## Evidence summary
 
-## Evidence labels
+| Check | Evidence class | Result |
+|---|---|---|
+| Source symbols resolve + have live callers | `source-verified` | pass |
+| Caller sale price refused | `runtime-probed` (seed 1) | pass |
+| Stone dockage reaches lot and cash | `runtime-probed` (seed 1) | pass |
+| `rockIngestionOutcome` posts repair to cash | `runtime-probed` (seed 1) | pass |
+| Rock downtime blocks the machine | `runtime-probed` (seed 1) | **fail** |
+| Zoned rock repair billed once | `runtime-probed` (seed 1) | **fail** (2×) |
+| Stone price drag on zoned lot | `runtime-probed` (seed 1) | **fail** |
+| Stone observation crop ceiling/risk | `runtime-probed` (seed 1) | **fail** |
+| Rock-trap engagement reachable | `source-verified` | **fail** |
+| Stony vs clean year cash differs | `runtime-probed` (seed 1) | pass (NAV −1,234,694c) |
 
-- **source-verified** — read in this checkout (file/symbol cited).
-- **runtime-probed** — executed here with `bun` against seed `1`, no test suite.
-- **committed-artifact** — read from a checked-in artifact.
-- **advisory-only** — exported/published but with no settlement caller.
+## Report contents
 
-No full 365-day replay was executed: the operator forbids the test suite for
-compute reasons and a year on the 1 m realism grid is the expensive case. The
-year-level evidence is the committed scripted-year artifact plus the targeted
-seed-1 probes documented in each stage.
+- [01-orientation.md](01-orientation.md) — is stone load, rock risk and machine condition visible before fieldwork?
+- [02-stone-scoring.md](02-stone-scoring.md) — is `stoneBruiseDockagePct` computed and stored on the lot?
+- [03-dockage-at-sale.md](03-dockage-at-sale.md) — does the dockage reduce the price actually paid?
+- [04-rock-ingestion.md](04-rock-ingestion.md) — does `rockIngestionOutcome` cause real damage and repair cost?
+- [05-downtime.md](05-downtime.md) — does the downtime consume field-work days and block work orders?
+- [06-wiring.md](06-wiring.md) — are the stone/rock helpers actually called at harvest?
+- [07-mitigation-payoff.md](07-mitigation-payoff.md) — does a stony year differ from a clean year, and does `stone_pick` pay?
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — does the value land in cash, NAV or standing?
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes
+- [verification.md](verification.md) — symbol anchors and probe transcript
+- [probes/probe-stone-bruise-season.ts](probes/probe-stone-bruise-season.ts) — the seed-1 dispatcher probe
+- [probes/probe-stone-bruise-season.output.jsonl](probes/probe-stone-bruise-season.output.jsonl) — raw probe output
 
-## The one-paragraph answer
+## Method
 
-An agent can read `stoneLoad` (opening F-001 is 2), the crop's `stoneCeiling`,
-the projected bruise risk before/after a pick, and machine condition. It can
-book a `stone_pick` work order, but it must first buy or lease a stone picker
-(none is in the opening fleet, and no contractor offers stone picking). If it
-harvests through the normal zoned path, stone changes nothing at settlement:
-a seed-1 probe harvested the same 5,618 units worth 5,191,032c at stone load 0
-and 3. If it harvests through the whole-field path (contractor/co-op harvest,
-or a purchased field with no zones), stone both cuts the lot and bills rock
-damage: at stone 2 the lot lost 12% of quantity and 22.6% of value, cash fell
-42,000c and the machine went out of service for two days. The trap that would
-avoid the cash hit has no way to be engaged.
+- Docs read: all non-test `lat.md` docs plus `README.md`; focus on
+  `lat.md/enterprise-economics.md`, `lat.md/crops.md`, `lat.md/machinery-labor.md`,
+  `lat.md/marketing-channels.md`, `lat.md/scoring.md`.
+- Runtime probe: `bun prompt_results/agent-sales-readiness-v2/22-stone-bruise-rock-ingestion-farmer/probes/probe-stone-bruise-season.ts`.
+  Five arms share seed 1 and the same dispatcher call sequence: `STONY` (field stone load 2),
+  `CLEAN` (stone load 0), `PICKED` (stone load 2 plus one real `stone_pick` order),
+  `STONY_WHOLEFIELD` / `CLEAN_WHOLEFIELD` (same, with the field converted to a whole-field
+  stand so the `crop-completion-harvest.ts` path is exercised too).
+  The crop growth phase is fast-forwarded (zone stands forced to `mature` with a fixed
+  biological yield at day 190); every call from `harvest_field` to `sell_spot` is real
+  dispatcher work on unchanged engine settlement.
+- Evidence classes used: `source-verified` (file/symbol + live caller chain) and
+  `runtime-probed` (seed-1 dispatcher output).

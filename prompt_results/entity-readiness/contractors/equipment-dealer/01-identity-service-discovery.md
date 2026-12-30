@@ -1,51 +1,57 @@
-# Stage 1 - Identity, service ID and discovery
+# Stage 1 — Identity, service ID and discovery
 
-Fixed evidence parameters: seed `farmbench-audit-equipment-dealer-01`, ruleset `realism_v1` (difficulty `standard`, observability `full`), opening `buildStartingState` (default home-place farm), horizon 365 days / 1,460 ticks. Source-only audit; runtime behavior is **not re-probed** (no dispatcher probe was authorized). Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+**Stage verdict:** Fully functional (source-verified; not runtime-probed).
 
-## Scope
-
-Is the `equipment_dealer` one identifiable advice source with the stated profile, exposed exactly once through `get_advice` and the provider schema export, discoverable before the agent acts, and not aliased to another source?
+The dealer is one published advice source, `equipment_dealer`, with `kind:
+'dealer'`, accuracy 0.65, bias 0.20, cost 0¢, lag 0 days, 0.25 owner-hours and
+`sellsRecommendation: true`. The public surface is the single `get_advice` tool
+(`infoAdviceToolEntries`, order 54, domain `observe`, phase `*`) plus the
+`get_machinery_status` read that publishes `sellerConflict` and lead times. No
+alias collapses the dealer into the market analyst or weather service.
 
 ## Evidence matrix
 
-| Seam | Public tool/action and exact schema | Registration and availability predicate | Handler and engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV settlement | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Dealer source row | read through `get_advice` | in `PUBLISHED_ADVICE_SOURCES` exactly once: id `equipment_dealer`, kind `dealer`, accuracy `0.65`, bias `0.20`, `costCents: 0`, `lagDays: 0`, `ownerHours: 0.25`, `sellsRecommendation: true` | no mutation - a published constant | none | none | `get_advice` source list and the compact `info` view publish all fields, including `sellsRecommendation`/`conflictOfInterest` | no cash (0c) | `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES` (line 51; entry 102-111) | source-verified |
-| Source lookup | any dealer call | exact-id lookup, throws `RangeError` for unknown ids | `adviceSource` returns the row; no fuzzy/alias match | none | none | unknown id is refused `UNKNOWN_ID` with the available list | none | `src/farmbench/engine/info-network.ts#adviceSource` (135-143) | source-verified |
-| Tool registration | `get_advice` | one entry in `infoAdviceToolEntries`, order 54, domain `observe`, action `get_advice`, phase `*`, `readOnly: false` (paid read) | `invoke(state,args,context)` | none | writes `extendedSystems.infoNetwork` counters and `adviceReads` | result carries `conflictOfInterest`, `accuracy`, `bias` | 0c fee posts no ledger entry (`visitCostCents <= 0` branch) | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` (235; entry 236-805) | source-verified |
-| Provider schema | native `get_advice` | hand-written closed schema, `additionalProperties: false`, properties include `action`, `adviceReadId`, `read_id`, `signalRef`, `source`, `sourceId`, `source_id`, `topic`, `crop_id`, `field_id`, `herd_id`, `lot_id`, `machine_id`, `order_id`, `worker_id`, `work_order_id`, `yearIndex`, `fromDay`, `toDay` | `normalizeToolArgKeys` then `validateToolArgs` at the dispatcher boundary | none | none | n/a | n/a | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` (247-271) | source-verified |
-| Schema export | `exportToolSchemas()` | projects `providerVisibleTools()`; `get_advice` admitted (`placeholder !== true`, `agentSafe !== false`) and appears once | n/a | n/a | n/a | n/a | n/a | `src/farmbench/tools/registry.ts#exportToolSchemas` (1157-1218), `#providerVisibleTools` (968-970) | source-verified |
-| State availability | `availableToolsForState(state, phase)` | no `available` predicate and no `prerequisite` on the `get_advice` entry; phase `*` so it is listed in every phase; the dispatcher still refuses non-read calls during Night | n/a | n/a | n/a | listed tool set | n/a | `src/farmbench/tools/registry.ts#availableToolsForState` (1054-1088) | source-verified |
-| Alias isolation | tool-name lookup | `TOOL_NAME_ALIASES` holds only environment and consultation aliases; no advice-source alias maps `equipment_dealer` to `market_analyst` or `paid_weather_service` | `findTool` resolves canonically | none | none | n/a | n/a | `src/farmbench/tools/registry.ts#TOOL_NAME_ALIASES` (936-945), `src/farmbench/tools/input-schema-fallbacks.ts#ENV_TOOL_NAME_ALIASES` (16) | source-verified |
-| Conflict disclosure | `get_advice`, `get_machinery_status` | `conflictOfInterest: source.sellsRecommendation` in the advice result (769) and the source list (370); `sellerConflict: adviceSource('equipment_dealer').sellsRecommendation` in the machinery status (671-673) | read-only | none | none | prompt cheat-sheet line 155 names `sellerConflict` | none | `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES`, `src/farmbench/tools/registry/machinery.ts#get_machinery_status` (638) | source-verified |
-| Counterparty identity | standing read | `COUNTERPARTY` has no dealer key; `counterpartyKind('equipment_dealer')` falls through to `unknown` | no reputation write on any dealer path | none | neutral default score 50 | n/a | no NAV effect | `src/farmbench/engine/reputation.ts#COUNTERPARTY` (16-40), `src/farmbench/engine/negotiation.ts#counterpartyKind` (32-67) | source-verified |
+| Gate | Public tool/action and exact schema | Registration and availability predicate | Handler | Engine mutation / persisted state | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Source identity and terms | `get_advice` response `sources[]`: `id: 'equipment_dealer'`, `kind: 'dealer'`, `accuracy: 0.65`, `bias: 0.2`, `costCents: 0`, `lagDays: 0`, `ownerHours: 0.25`, `conflictOfInterest: true` | `PUBLISHED_ADVICE_SOURCES` is the single table; `adviceSource('equipment_dealer')` resolves it | Source lookup via `adviceSource`; list built in `infoAdviceToolEntries` | No mutation from the list read; `get_advice` source branch reads the same table | The `sources[]` list is returned on every `get_advice` call; `buildObservation` also publishes `adviceSources[]` with `sellsRecommendation` | n/a | `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES`, `#adviceSource`; `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
+| Tool registration (once) | `get_advice`; declared closed schema (`additionalProperties: false`) admitting `source`, `sourceId`, `source_id`, `topic`, `adviceReadId`, `read_id`, `signalRef` and the topic subject keys (`crop_id`, `field_id`, `machinery` etc.) | `infoAdviceToolEntries` spread once into `TOOL_REGISTRY`; order 54; `domain: 'observe'`, `phase: '*'`, `readOnly: false`; not `placeholder`, not `agentSafe: false`; `TOOL_BY_NAME` throws on any duplicate name | `invoke` reads `source`/`sourceId`/`source_id` via `stringArgAny` and `topic` (default `price`) | `get_advice` is a read unless a paid source fee is charged; equipment read persists an `AdviceRead` with `recommendation` and stamps `adviceVisits`/`adviceRequestKeys` | `exportToolSchemas()` emits `get_advice` from `providerVisibleTools()` exactly once | Zero-cost dealer read leaves the ledger unchanged | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`; `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#exportToolSchemas` | source-verified |
+| Reachability | `get_advice` available in every phase | `availableToolsForState` admits it because `tool.available` is undefined and no prerequisite exists; `phase: '*'` | Dispatcher `invokeTool` → `validateToolArgs` → handler | n/a | `enablingTool: 'get_advice'` returned on listing and stale-read responses | n/a | `src/farmbench/tools/registry.ts#availableToolsForState`; `src/farmbench/runner/dispatcher.ts#invokeTool` | source-verified |
+| Conflict discoverable before acting | `get_machinery_status` returns `sellerConflict: true`; `get_advice` returns `conflictOfInterest: true` and `sources[].conflictOfInterest` | `get_machinery_status` phase `*`, no gate | `get_machinery_status` handler reads `adviceSource('equipment_dealer').sellsRecommendation` | No state change | Tool description names "the dealer seller-conflict flag"; `buildDayPrompt(..., { includeToolSignatures: true })` includes the declarations | n/a | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/engine/info-network.ts#adviceSource` | source-verified |
+| No alias collapse | `get_advice` `source` is an exact id; no source alias table maps `equipment_dealer` to `market_analyst` or `paid_weather_service` | `adviceSource` uses an exact `id` match and throws `RangeError` otherwise; handler catches and returns `UNKNOWN_ID` | Unknown source exits before any charge | n/a | `UNKNOWN_ID` lists `available: sources.map(entry => entry.id)` | Zero charge | `src/farmbench/engine/info-network.ts#adviceSource`; `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` | source-verified |
+| Source-specific payload | `get_advice({source: 'equipment_dealer', topic: 'equipment'})` returns `recommendation: { equipmentId, newOrUsed, confidence, enablingTool: 'buy_machine' }` | `equipmentTopic = topic === 'equipment'`; recommendation only when `source.id === 'equipment_dealer'` | `dealerEquipmentRecommendation` called only for the equipment topic | Recommendation persisted on the `AdviceRead` | `enablingTool: 'buy_machine'` published beside the recommendation | 0¢; 0.25 owner-hours charged through `chargeAdviceHours` | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`; `src/farmbench/engine/equipment-advice.ts#dealerEquipmentRecommendation` | source-verified |
 
-## Full trace
+## Trace
 
-1. An agent enters `get_advice`. `TOOL_REGISTRY` contains exactly one `get_advice` (the registry asserts unique names at construction, `registry.ts` 908-917), and `providerVisibleTools()` admits it, so `exportToolSchemas()` publishes one entry with the hand-written schema.
-2. `availableToolsForState` filters only by phase and state predicates; `get_advice` has neither, so it is advertised in every interactive phase.
-3. The dispatcher validates the args against the closed schema, normalizes aliases (`source_id` -> `sourceId`), and calls the handler.
-4. With `sourceId: 'equipment_dealer'`, the handler resolves the row through `adviceSource` (throws only for unknown ids) and builds the public `sources` array, which carries `conflictOfInterest: true` for the dealer.
-5. The compact observation republishes every source's `accuracy`, `bias`, `costCents`, `lagDays`, `ownerHours` and `sellsRecommendation` (`observe.ts` 4157-4166), so the conflict is discoverable before any purchase call.
-6. No alias table maps the dealer to another advice source, and no dealer path writes reputation: the counterparty list simply has no dealer key.
+1. **Discovery.** `get_advice` with no `source` returns `sources[]`, including
+   the `equipment_dealer` row with published accuracy, bias, cost, lag, owner
+   hours and `conflictOfInterest`. `buildObservation`'s `info.adviceSources`
+   repeats the same table with `sellsRecommendation` and `qualityMultiplier`.
+   `get_machinery_status` publishes `sellerConflict` and the equipment catalog
+   with `leadTimeDays`, `purchasePriceCents` and `usedPriceCents`.
+2. **Schema admission.** The declared `inputSchema` is closed
+   (`additionalProperties: false`) and admits every key the handler reads
+   (`source`, `sourceId`, `source_id`, `topic`, `adviceReadId`, `read_id`,
+   `signalRef`, plus the subject keys). `TOOL_REGISTRY` applies
+   `withDeclaredRequiredArgs` and `canonicalizeProviderSchema`.
+3. **Exposure.** `providerVisibleTools()` contains `get_advice` once;
+   `exportToolSchemas()` is built from that list and therefore contains it
+   once; `TOOL_BY_NAME` rejects duplicate registrations at module load.
+4. **Availability.** `get_advice` has `phase: '*'`, no `available` predicate and
+   no `prerequisite`, so `availableToolsForState(state, phase)` includes it in
+   M/A/E/Night and fresh opening states.
+5. **No alias.** There is no tool-name or source-name alias for the dealer
+   source. Exact-id lookup in `adviceSource` is the only routing authority.
 
-## Gate verdicts
+## Defects touching this stage
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | **Pass** | One registry entry, correct domain/phase, provider-visible, closed schema admits the handler's arguments and aliases. |
-| Reachable | **Pass** | No prerequisite, capacity, cash or certification gate on a free advice read; negative cash is explicitly allowed for a 0c read. |
-| Executed | **Pass (source-verified)** | Dispatcher validation and normalization route to the one handler; the handler persists counters and a read. Not runtime-probed. |
-| Effective | **Partial** | The accuracy/bias/conflict chain is applied to the read (stage 7), but the recommendation's context and economic effect are limited (EQD-07). |
-| Observable/recoverable | **Pass** | Terms and conflict are published in the result and the observation; unknown sources are refused with the available-id list. |
-| Settled/durable | **n/a** | No money moves for a 0c read. |
-| Repeatable/economical | **Pass (source-verified)** | Per-day request key dedupes a repeat (`DUPLICATE_ADVICE_REQUEST`); the read expires after 3 days. |
+- None. The conflict flag is visible before the purchase (in both `get_advice`
+  and `get_machinery_status`, and in the provider tool declarations) and no
+  alias routes the dealer to another source.
 
-## Findings touched
+## Evidence class
 
-- EQD-10 (Low): `coveredBySubscription`/`subscriptionWaiver` are true for the free dealer without a subscription.
-- EQD-15 (Low): no counterparty identity; standing neutrality is by omission.
+All rows are `source-verified`. The existing
+`tests/unit/entity-readiness/contractors-equipment-dealer.test.ts` (ED-04/ED-09)
+is a `committed-artifact` that asserts the same schema and conflict visibility;
+it was read but not executed.
 
-## Verdict
-
-**Pass for identity and discovery** (source-verified). The dealer is one correctly-shaped source, exposed exactly once, with its seller conflict visible at the point of choice and no alias collapsing it into another service. No runtime claim is made.

@@ -1,36 +1,49 @@
 # Stage 3 — Nutrition: good and bad
 
-**Verdict: Fully functional.** Evidence class: `source-verified`.
+## What the source does
+
+- **Reference N**: `winter_wheat.json#nitrogen_reference_lb_ac` is `90`; the
+  crop guide publishes `nitrogenReferenceLbAc: 90` (not a generic small-grain
+  default).
+- **Uptake shape**: `nutrient-demand.ts#cumulativeBetaUptake` /
+  `betaUptakePeak` shape the demand curve; `crop-nutrients.ts#applyCropNutrientUptake`
+  draws N/P/K from soil pools by thermal time with a Liebig
+  `min(N,P,K sufficiency)` and burn factors (`N_BURN_RATIO_TRIGGER` 1.4× demand,
+  floor 0.3; paired P/K thresholds) in `spatial-nutrients-spray-health.ts`.
+- **Stress response**: `yield.ts#nitrogenStressFactor` falls as sufficiency
+  drops and feeds the nitrogen-quality channel.
+- **Harvest export**: `crop-nutrients.ts#settleCropNutrientsAtHarvest` removes
+  the realized export above in-season uptake, capped by the available pool, and
+  returns residues to organic pools; unknown profiles throw rather than exporting
+  zero.
+- **Denitrification/leaching**: `soil.ts#dailyDenitrificationLossKgHa` and
+  `nutrientMassBalance` reconcile wet-ground N loss; a late spring top-dress
+  inside/outside the beta curve is priced by the uptake shape.
+- **Lime**: `apply_lime` / `applyLimeWorkOrder` raises pH via
+  `soil.ts#acidificationPhDelta` (4.5 floor); stale lime keeps its
+  `soilGradingQualityFactor` drag until `soil_test`.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class |
+| Claim | Source symbol | Class |
 |---|---|---|
-| 90 lb/ac N reference is crop-specific, not a generic small-grain default | `winter_wheat.json#nitrogen_reference_lb_ac:103` | source-verified |
-| Rate conversion N/P/K, product validation | `engine/fertilizer.ts#fertilizerNutrientApplication`, `#isFertilizerProductId` | source-verified |
-| Beta uptake curve and peak | `engine/nutrient-demand.ts#cropUptakeShapes:53/176/314`, `#cumulativeBetaUptake`, `#betaUptakePeak` | source-verified |
-| Uptake / harvest export move soil pools; 80 bu/ac export debits pool | `engine/crop-nutrients.ts#applyCropNutrientUptake`, `#settleCropNutrientsAtHarvest`; export capped at available soil pool (`lat.md/crops.md#Nutrients and fertilizer`) | source-verified |
-| Low sufficiency reduces N factor | `engine/crop-nutrients.ts:255-260` uses `yield.ts#nitrogenStressFactor` (single writer) | source-verified |
-| Split spring application scored; top-dress cutoff includes wheat | `engine/nutrient-timing.ts#splitNitrogenEfficacy` (0.67 / 0.75 / 1.0), `#isTopDressPastCutoff:273` (`winter_wheat: ['flowering','grain_fill','mature']`) | source-verified |
-| Fall N on wet ground: denitrification/leaching and mass balance | `engine/soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance`, `#applyNutrients`; `engine/nutrient-timing.ts#fallAnhydrousAllowed`, `#wetSpringRetention`, `#ureaIncorporationEfficacy` | source-verified |
-| Lime corrects pH; stale lime with horizon-aware clock | `engine/soil.ts#applyLime`; `engine/soil-grading.ts#limeStaleStatus`, `#LIME_STALE_DAYS_WITHIN_HORIZON`, `#limeStalenessYieldFactor` (`lat.md/crops.md:19`) | source-verified |
-
-## Complete trace
-
-- **Public tool / action + schema:** `fertilise_field` (field_work, order 15–16.5), `variable_rate_apply` (order 16.6), `apply_lime` / `createLimeWorkOrder`, `apply_manure` (order 19), `get_soil_report`, `get_field_status`.
-- **Registration / availability:** `tools/registry/field-work.ts#fieldWorkToolEntries`, `tools/registry/observability-variable-rate.ts#variableRateApply`, `tools/registry-work-order-lime.ts#createLimeWorkOrder`, `tools/registry/manure.ts#manureToolEntries`.
-- **Handler:** `engine/crop-operations.ts#applyFertilizerWorkOrder`, `#applyLimeWorkOrder`; `engine/fertilizer.ts#fertilizerNutrientApplication` rejects unknown product ids at the tool boundary (`lat.md/crops.md#Nutrients and fertilizer`); `engine/nutrient-timing.ts#isTopDressPastCutoff` and split-N staging checked by `tools/registry-work-orders.ts#createFertilizerWorkOrder`.
-- **Engine mutation:** `engine/soil.ts#applyNutrients/#applyNutrientFlux/#applyLime` move N/P/K/pH; `engine/crop-nutrients.ts#applyCropNutrientUptake` draws per tick; `#settleCropNutrientsAtHarvest` exports net removal (capped at pool) and returns residue.
-- **Scheduler / Night caller:** `engine/agronomy.ts#createAgronomySystem` calls `applyCropNutrientUptake` per tick; settlement at harvest completion (`engine/crop-completion-harvest.ts#applyHarvestCompletion`); Night mineralization/denitrification via `engine/soil.ts#dailyNitrogenMineralizationKgHa/#dailyDenitrificationLossKgHa`.
-- **Persisted state / invariants:** soil N/P/K pools, pH, amendment records with dated windows; `engine/state/invariants.ts` checks finite/bounded pools; nutrient mass-balance reconciliation.
-- **Observation / alert:** `get_field_status` publishes nutrient sufficiency/stress; `lat.md/nutrient-herd-detail.md#Timing and retention` documents `isTopDressPastCutoff` and `spreaderUniformityOutcome`; staged N advice via `engine/observe-alerts.ts#fieldDecisionProjection`.
-- **Ledger / NAV settlement:** fertilizer/lime/manure purchases post `crop_protection`/`fertilizer` debit and cash credit through `postLedgerEntry`; harvest export is a physical pool debit (not a cash event).
-- **Exact symbols:** as in matrix; all `source-verified`.
+| 90 lb/ac N reference is crop-specific | `catalog/data/crops/winter_wheat.json`, `get_crop_guide.nitrogenReferenceLbAc` | source-verified |
+| Uptake follows a beta curve | `nutrient-demand.ts#cumulativeBetaUptake`, `#betaUptakePeak` | source-verified |
+| N/P/K actually move and stress yields | `crop-nutrients.ts#applyCropNutrientUptake`; `yield.ts#nitrogenStressFactor` | source-verified |
+| 80 bu/ac grain exports from the pool | `crop-nutrients.ts#settleCropNutrientsAtHarvest` | source-verified |
+| Wet-ground loss and balance reconcile | `soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance` | source-verified |
+| Lime changes pH and staleness drags quality | `soil.ts#acidificationPhDelta`, `soil-grading.ts#soilGradingQualityFactor` | source-verified |
 
 ## Findings
 
-None. The 90 lb/ac value is winter-wheat-specific and is not silently replaced by a generic default; `nutrient-timing.ts` explicitly treats `winter_wheat` in the top-dress cutoff.
+No new finding. Magnitudes remain provisional per `nutrientCalibrationHooks`
+(estimate/low); not independently calibrated.
 
-## Resolved since prior audit
+## Regression scenarios
 
-- "Uptake/settlement not moving N/P/K" concern resolved (`crop-nutrients.ts#applyCropNutrientUptake/#settleCropNutrientsAtHarvest` live).
+- Positive: a split application inside the beta uptake curve raises grain N and
+  the harvest export matches soil-pool debit; over-application trips the burn
+  ratio and cuts quality.
+- Negative: a top-dress booked after the uptake window has no N uptake effect
+  and cannot raise grain protein; denitrification removes N on saturated ground.
+

@@ -1,0 +1,135 @@
+{
+  "orientation": {
+    "zones": [
+      {
+        "id": "Z-01",
+        "acres": 20,
+        "weightSharePct": 50
+      },
+      {
+        "id": "Z-02",
+        "acres": 20,
+        "weightSharePct": 50
+      }
+    ],
+    "observationExposes": {
+      "weedRiskSeedbank": 0.15,
+      "ph": 6.5,
+      "lime": null,
+      "stoneLoad": 2,
+      "residueKgHaPresent": false,
+      "phosphorusStratificationPresent": false,
+      "fieldMultiplierPresent": false,
+      "zonesPresent": true
+    },
+    "workOrdersBefore": []
+  },
+  "booking": {
+    "day": 5,
+    "tick": 16,
+    "code": "OK",
+    "zones": [
+      {
+        "id": "Z-01",
+        "acres": 20
+      },
+      {
+        "id": "Z-02",
+        "acres": 20
+      }
+    ],
+    "zoneProgress": {
+      "Z-01": 0,
+      "Z-02": 0
+    }
+  },
+  "activation": "OK",
+  "booked": true,
+  "liveLoop": {
+    "steps": [
+      {
+        "step": 0,
+        "tick": 16,
+        "day": 5,
+        "phase": "morning",
+        "status": "active",
+        "pausedReason": null,
+        "progressPct": 0,
+        "zoneProgress": {
+          "Z-01": 0,
+          "Z-02": 0
+        },
+        "committedZones": null,
+        "rawWorkOrderCommittedZones": null,
+        "observationWeedSeedbank": 0.19000000000000003,
+        "observationPh": 6.5,
+        "stateWeedSeedbank": 0.19000000000000003
+      },
+      {
+        "step": 1,
+        "tick": 17,
+        "day": 5,
+        "phase": "afternoon",
+        "status": "active",
+        "pausedReason": null,
+        "progressPct": 78.51,
+        "zoneProgress": {
+          "Z-01": 100,
+          "Z-02": 57.0131093740641
+        },
+        "committedZones": [
+          "Z-01"
+        ],
+        "rawWorkOrderCommittedZones": [
+          "Z-01"
+        ],
+        "observationWeedSeedbank": 0.18274982662959766,
+        "observationPh": 6.5,
+        "stateWeedSeedbank": 0.18274982662959766,
+        "statePhosphorusStratification": 0.16733200530681513,
+        "stateResidueKgHa": 0
+      },
+      {
+        "step": 2,
+        "tick": 18,
+        "day": 5,
+        "phase": "evening",
+        "status": "complete",
+        "pausedReason": null,
+        "progressPct": 100,
+        "zoneProgress": {
+          "Z-01": 100,
+          "Z-02": 100
+        },
+        "committedZones": [
+          "Z-01",
+          "Z-02"
+        ],
+        "rawWorkOrderCommittedZones": [
+          "Z-01",
+          "Z-02"
+        ],
+        "observationWeedSeedbank": 0.17587170824512632,
+        "observationPh": 6.5,
+        "stateWeedSeedbank": 0.17587170824512632,
+        "statePhosphorusStratification": 0.14,
+        "stateResidueKgHa": 0
+      }
+    ],
+    "zoneCompleteNotices": [
+      "WO-001 zone Z-01 complete",
+      "WO-001 zone Z-02 complete"
+    ],
+    "finalCommittedZones": [
+      "Z-01",
+      "Z-02"
+    ],
+    "finalStatus": "complete",
+    "retryAfterCompletion": {
+      "committed": false,
+      "event": null,
+      "stateSameReference": true,
+      "orderSameReference": true
+    }
+  }
+}

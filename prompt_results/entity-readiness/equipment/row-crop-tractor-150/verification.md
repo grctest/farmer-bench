@@ -1,53 +1,143 @@
-# Verification - The row-crop tractor (150 hp) (row_crop_tractor_150)
+# Verification
 
-## What was verified
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No runtime probe was run.
 
-Every claim in this pack carries one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (a checked-in catalog row or artifact), **runtime-probed** (an executed dispatcher run), or **historical** (an earlier audit/changelog statement used only as a lead). Region decisions were made source-first; no prior report was treated as proof of current status.
+## Evidence parameters
 
-This pack is a **source-only audit**: no `bun test`, no check chain and no live model provider were run. The optional fixed-seed public-dispatcher probe was **not authorized and not performed**; runtime behavior was **not re-probed**. No fixed-seed 365-day tractor-year was executed, so no runtime success or profitability is claimed. A source-derived arithmetic impossibility (the used NAV shortfall) is reported, but no dispatcher path is asserted to succeed.
-
-Seed/ruleset/scenario/horizon: none fixed for this audit because no runtime evidence was used. Static arithmetic uses catalog rows and engine constants only (commit-time truth).
-
-## Source and corpus inspected
-
-Design docs read (non-test Markdown directly under `lat.md/`, plus root `README.md` and `CHANGELOG.md`): machinery-labor, catalog-domains, catalog, catalog-loaders, simulation, scheduler, tool-catalog, tool-domains, tool-plumbing, tools, finance, finance-night, scoring, weather, land-water, invariants, core-primitives, state-model, crop-operations, and the tool/engine map pages (tool-catalog/tool-plumbing/tools). `plans/` and `deferred/` were not used to establish current status.
-
-Pack-specific source inspected (all source-verified):
-
-- `src/farmbench/catalog/data/equipment.json` - `row_crop_tractor_150` row, 150-hp implements, `starting_fleet` entry.
-- `src/farmbench/catalog/data/products/fuel.json` - diesel base 120¢/L.
-- `src/farmbench/catalog/equipment.ts` - `parseEquipmentCatalog`, `validateMachine`, `EQUIPMENT_OPERATIONS`.
-- `src/farmbench/engine/machinery.ts` - wear/weather/fuel/service/breakdown/grounding/cold/configure/repair/auction/diesel authorities and constants.
-- `src/farmbench/engine/machinery-system.ts` - Night pass, lay-up, cold exposure, odometer, scheduled maintenance, delivery notices.
-- `src/farmbench/engine/equipment-acquisition.ts` - `buyMachine`, `machineTierAllowedFor`, `sellMachine`, `leaseMachineCostCents`.
-- `src/farmbench/engine/calibration.ts`, `src/farmbench/engine/crop-completion.ts` - calibration clock and persisted planter consequence.
-- `src/farmbench/engine/scheduler/machine-capability.ts`, `capacity.ts`, `storage-logistics.ts` - binding/capacity gates.
-- `src/farmbench/engine/fuel-pricing.ts`, `transaction-friction.ts`, `scoring.ts` - fuel tiers, appraisal math, NAV buckets.
-- `src/farmbench/tools/registry/machinery.ts`, `machinery-logistics.ts`, `machinery-repair.ts`, `machinery-auction.ts`, `machinery-configure.ts`, `machinery/hire-contractor.ts`, `registry.ts` - tool entries and registration.
-- `src/farmbench/runner/dispatcher.ts`, `src/farmbench/engine/state/invariants.ts`, `src/farmbench/engine/tick.ts`, `src/farmbench/engine/observe.ts`, `src/farmbench/engine/ledger.ts` - invoke/invariant/tick/observation/ledger path.
-- `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/state/types.ts`, `src/farmbench/engine/scenario.ts` - tier qualification seam and opening state.
-
-## Probes
-
-None. No fixed-seed dispatcher probe was authorized; all dynamic paths are marked **not re-probed**. Static evidence proves registration, wiring and arithmetic but cannot prove a seeded dispatcher path succeeds.
-
-## Resolved-since-prior-audit checks
-
-The current-source checks for COMMON-06, COMMON-08, post-invoke invariants, F-EQ-02, caller-price/double-NAV/unwired-lay-up/missing-auction-fee, RT1-02 and RT1-03/RT1-CAL-SCOPE are recorded in `findings-and-fixes.md`. In particular, the annual cold-exposure cap (`MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6`) is present and applied in current source even though the prompt note still lists RT1-03 as open; the source was treated as authoritative.
-
-## Limits
-
-- Source inspection proves registration, wiring, constants and arithmetic; it cannot prove a dispatcher path succeeds or that a 365-day run reaches terminal state without harness faults.
-- Economic conclusions are arithmetic on published catalog/engine constants, not a profitable seed. The used-NAV shortfall (1,522,500¢ basis on a 3,675,000¢ price) is a source-derived valuation gap, not an executed trade.
-- Prior reports in this folder were read as historical leads only; no finding was carried forward without re-derivation from current source.
-
-## Evidence classes used
-
-| Class | Used for |
+| Parameter | Value |
 |---|---|
-| source-verified | registry entries, handlers, engine mutations, constants, gates, arithmetic |
-| committed-artifact | `equipment.json` row and starting fleet, `fuel.json` diesel base |
-| runtime-probed | nothing in this pack |
-| historical | prior RT1/COMMON IDs cited by the prompt notes and earlier report |
+| Seed | `farmbench` (dispatcher default; `context?.seed ?? 'farmbench'`) |
+| Ruleset | default (no realism-only gate applied; odometer and cold pass are unconditional) |
+| Opening scenario | default scenario (`src/farmbench/engine/scenario.ts#buildScenario`), starting fleet includes `row_crop_tractor_150` at condition 55 / 5800 engine hours |
+| Horizon | 365-day crop year (`DAYS_PER_CROP_YEAR`) |
 
-Back to the [pack index](README.md).
+Runtime was not probed because a fixed-seed public-dispatcher probe requires explicit operator authorization.
+
+## Source symbol anchors
+
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | yes | yes | yes | 3 |
+| `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` | yes | yes | yes | 5 |
+| `src/farmbench/catalog/equipment.ts#validateMachine` | yes | yes | yes | 2 |
+| `src/farmbench/engine/machinery.ts#applyMachineWear` | yes | yes | yes | 10 |
+| `src/farmbench/engine/machinery.ts#weatherWearMultiplier` | yes | yes | yes | 6 |
+| `src/farmbench/engine/machinery.ts#breakdownHazard` | yes | yes | yes | 8 |
+| `src/farmbench/engine/machinery.ts#machineGrounded` | yes | yes | yes | 44 |
+| `src/farmbench/engine/machinery.ts#GROUNDED_CONDITION` | yes | yes | yes | 11 |
+| `src/farmbench/engine/machinery.ts#machineFuelBurnL` | yes | yes | yes | 6 |
+| `src/farmbench/engine/machinery.ts#machineHoursUntilService` | yes | yes | yes | 17 |
+| `src/farmbench/engine/machinery.ts#machineMaintenanceCostCents` | yes | yes | yes | 5 |
+| `src/farmbench/engine/equipment-acquisition.ts#buyMachine` | yes | yes | yes | 3 |
+| `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents` | yes | yes | yes | 5 |
+| `src/farmbench/engine/equipment-acquisition.ts#sellMachine` | yes | yes | yes | 3 |
+| `src/farmbench/engine/machinery.ts#repairDowntimeDays` | yes | yes | yes | 4 |
+| `src/farmbench/engine/machinery.ts#repairQuoteCents` | yes | yes | yes | 12 |
+| `src/farmbench/engine/machinery.ts#repairNetNavCents` | yes | yes | yes | 4 |
+| `src/farmbench/engine/machinery.ts#resaleValueAtCondition` | yes | yes | yes | 9 |
+| `src/farmbench/engine/machinery.ts#realisticResaleValueCents` | yes | yes | yes | 13 |
+| `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` | yes | yes | yes | 6 |
+| `src/farmbench/engine/machinery.ts#auctionSettlement` | yes | yes | yes | 14 |
+| `src/farmbench/engine/machinery.ts#checkMachineConfigure` | yes | yes | yes | 5 |
+| `src/farmbench/engine/machinery.ts#coldStartFailureRisk` | yes | yes | yes | 13 |
+| `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` | yes | yes | yes | 4 |
+| `src/farmbench/engine/calibration.ts#planterSeedErrorPct` | yes | yes | yes | 5 |
+| `src/farmbench/engine/calibration.ts#overlapWastePct` | yes | yes | yes | 3 |
+| `src/farmbench/engine/calibration.ts#unevenEmergencePenaltyPct` | yes | yes | yes | 7 |
+| `src/farmbench/engine/machinery-system.ts#createMachinerySystem` | yes | yes | yes | 7 |
+| `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` | yes | yes | no | 2 |
+| `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` | yes | yes | no | 2 |
+| `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` | yes | yes | yes | 19 |
+| `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL` | yes | yes | yes | 9 |
+| `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | yes | yes | yes | 5 |
+| `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` | yes | yes | yes | 5 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 34 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 8 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 516 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 26 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 30 |
+| `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT` | yes | yes | yes | 3 |
+| `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | yes | yes | 7 |
+| `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` | yes | yes | no | 9 |
+| `src/farmbench/engine/machinery.ts#travelSpeedKphFor` | yes | yes | yes | 5 |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes | 7 |
+| `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | yes | yes | no | 2 |
+
+## Source files cited
+
+- `src/farmbench/catalog/equipment.ts` — present
+- `src/farmbench/engine/calibration.ts` — present
+- `src/farmbench/engine/equipment-acquisition.ts` — present
+- `src/farmbench/engine/ledger.ts` — present
+- `src/farmbench/engine/machinery-system.ts` — present
+- `src/farmbench/engine/machinery.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/tick.ts` — present
+- `src/farmbench/runner/dispatcher.ts` — present
+- `src/farmbench/tools/input-schema-fallbacks.ts` — present
+- `src/farmbench/tools/registry/machinery-logistics.ts` — present
+- `src/farmbench/tools/registry/machinery-repair.ts` — present
+- `src/farmbench/tools/registry/machinery.ts` — present
+
+## lat.md references
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/machinery-labor.md` | yes |
+| `lat.md/catalog-domains.md` | yes |
+| `lat.md/catalog.md` | yes |
+| `lat.md/catalog-loaders.md` | yes |
+| `lat.md/simulation.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/machinery-labor.md#Machinery wear` | yes |
+| `lat.md/weather.md` | yes |
+| `lat.md/land-water.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/finance-night.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/machinery-labor.md#Acquisition and auctions` | yes |
+| `lat.md/machinery-labor.md#Fuel and logistics` | yes |
+| `lat.md/crop-operations.md#Hauling and storage` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/core-primitives.md` | yes |
+| `lat.md/state-model.md` | yes |
+| `lat.md/invariants.md` | yes |
+| `lat.md/tools.md#Observations` | yes |
+| `lat.md/simulation.md#Tick ordering` | yes |
+
+## Re-check of prior implementation-note caveats
+
+| Caveat | Current-source finding |
+|---|---|
+| COMMON-06 `recommendationId` | Resolved; admitted by `fallbackArgKeysFor` and validated in `buy_machine`. |
+| COMMON-08 lay-up no-op | Resolved; explicit codes + single 8,500¢ ledger line. |
+| invariants at post-invoke | Resolved; dispatcher runs `assertStateInvariants` after invoke and rolls back. |
+| F-EQ-02 odometer | Resolved; `applyMachineOdometer` runs unconditionally every tick. |
+| RT1-01 used NAV basis | **Open** (see F-02). |
+| RT1-03 cold-exposure annual cap | **Resolved** — `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP` is live in `applyMachineColdExposure`. |
+| F-EQ-03 / RT1-04 switch travel speed | **Open** (see F-03). |
+
+## Arithmetic spot-checks (source-derived)
+
+- `weatherWearMultiplier({ waterFraction: 0.85 })` = 2.5; frozen (<2 °C) = 1.6; forced override multiplies by 1.5; cold-season `wearFactor` = `COLD_WEAR_MULTIPLIER` 4 vs warm 0.5 (`src/farmbench/engine/machinery-system.ts`).
+- `wearPoints = min(5, hours × wearFactor × 0.1 × weatherWearMultiplier)` exactly as specified (`applyMachineWear`).
+- `breakdownHazard` = `min(0.25, 0.01 + 0.15 × (100 − condition)/100 × min(1, hours/10))`; `machineBreakdownProbability` caps the uplifted total at 0.6.
+- `machineFuelBurnL(1, 14)` = 14 L; tank capacity 250 L from catalog `fuel_capacity_l`; reserve floor 5 L (`FUEL_TANK_RESERVE_L`).
+- `auctionSettlement(gross)`: commission = round(gross × 0.03), transport = 15,000¢, net = max(0, gross − commission − transport).
+- `leaseMachineCostCents(157500, 12)` = 1,890,000¢; month-1 charge 157,500¢, 11 scheduled payments.
+- Used purchase: 3,675,000¢ paid; `realisticResaleValueCents` at condition 58 / 2,000 h = 1,522,500¢ (F-02).
+
+## Summary
+
+- Anchors checked: 46
+- Missing anchors: 0
+- Zero-caller anchors: 0
+- Unexported anchors: 4 (intentional internal helpers)
+- lat.md references unresolved: 0
+- Runtime probes: 0

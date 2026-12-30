@@ -1,51 +1,69 @@
 # Stage 2 — Establishment and block creation
 
-**Verdict: fully functional.** Evidence class: `source-verified`.
+## Scope
+
+Trace `establishBlock`: empty field, valid training system, cash ≥
+`acres × establishmentCostCentsPerAcre`, a `perennialBlock` with
+`establishedYearIndex`, `establishedDay`, `cropLoadPct = targetCropLoadPct` and
+empty yield history, plus a structure `PERENNIAL-<fieldId>` at condition 100
+with resale `perennialBlockValueCents`. Verify the `equipment`/`cash` ledger
+posts once and a failed establishment rolls back.
+
+**Verdict: partially functional.** The engine gate, state write, structure and
+single ledger post are correct and source-verified. On the canonical opening
+scenario (40-acre `F-001`, 10,000,000 ¢ cash) a peach block costs
+60,000,000 ¢ (open_center), so the action returns `INSUFFICIENT_FUNDS` before
+any mutation unless the agent has already financed or accumulated capital
+(finding **F-01**).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | `establish_perennial_block`, order 146.6, domain `field_work`, phase `M/A/E`, closed schema with required alternatives for `fieldId`, `cropId` and `trainingSystem` (`tools/registry/perennial-blocks.ts:139–237`). |
-| Reachable | Pass | No state prerequisite; reachable in any M/A/E phase with an empty field and cash ≥ cost. |
-| Executed | Pass | `establishBlock` validate-then-post; owner-hour capacity gate (advisory if no wellbeing seam). |
-| Effective | Pass | Persists block + priced structure + one ledger posting; cash derived from ledger. |
-| Observable | Pass | Result carries `costCents`, `navAssetId`, optional `successorDiseasePressure`. |
-| Settled | Pass | One balanced `equipment`/`cash` posting; `finance.cashCents = accountBalanceCents(ledger,'cash')`. |
-| Repeatable | Pass | Re-establishment refused (`PRECONDITION_FAILED`); same-year harvest/removal stamp blocks replay. |
+| Gate | Result | Evidence class | Evidence |
+|---|---|---|---|
+| Unknown field refused | pass | source-verified | `perennial-blocks.ts:406` `UNKNOWN_FIELD` |
+| Unknown crop / training system refused | pass | source-verified | `perennial-blocks.ts:408-409` `UNKNOWN_PRODUCT`; handler repeats the check at `registry/perennial-blocks.ts:212-222` and returns `validKinds` + `trainingSystems` |
+| Field carrying a block refused | pass | source-verified | `perennial-blocks.ts:411-412` `PRECONDITION_FAILED` |
+| Same-year re-establishment after harvest/removal refused | pass | source-verified | `perennial-blocks.ts:414-421` — reads `field.lastPerennialHarvestYearIndex` / `lastPerennialRemovalYearIndex` |
+| Non-empty field refused | pass | source-verified | `perennial-blocks.ts:423-431` — `fishPondForField` / `cropStand` / `enterpriseUse` / `energyUse` → `FIELD_OCCUPIED` |
+| Cost is state-derived (`max(1, round(acres × est × costFactor))`) | pass | source-verified | `perennial-blocks.ts:278-290` `perennialBlockValueCents`; `:434` uses it |
+| Cash < cost refused, no mutation | pass | source-verified | `perennial-blocks.ts:435-436` `INSUFFICIENT_FUNDS`, returned before any state copy or ledger post |
+| Block fields initialised correctly | pass | source-verified | `perennial-blocks.ts:448-455` — `cropId`, `trainingSystem`, `establishedYearIndex: clock.yearIndex`, `establishedDay: clock.day`, `cropLoadPct: profile.targetCropLoadPct`, `yieldHistory: []` |
+| Disease successor pressure carried into the new block | pass | source-verified | `perennial-blocks.ts:444-461` and `orchardReplantSuccessorPressure` (`:815-851`) |
+| Structure `PERENNIAL-<fieldId>` at condition 100, resale = block value | pass | source-verified | `perennial-blocks.ts:275` (`blockStructureId`), `:479-487` (`cap 100`, `resaleValueCents`) |
+| Ledger posts once: debit `equipment` / credit `cash` | pass | source-verified | `perennial-blocks.ts:466-478` one `postLedgerEntry`; `finance.cashCents = accountBalanceCents(ledger,'cash')` at `:493-498` |
+| Failure rolls back | pass | source-verified | Engine functions are pure; every refusal returns `{ok:false}` without a new state/ledger; the tool handler returns `{state, code, data}` on the same input state (`registry/perennial-blocks.ts:227-233`) |
+| Owner-hour capacity gate | pass | source-verified | `registry/perennial-blocks.ts:44-70` `perennialCapacityGate` + `PERENNIAL_OWNER_HOURS.establish = 4` (`:33-36`); refusal `OWNER_HOURS_EXCEEDED` with `enablingTool: end_day` |
+| All handler aliases admitted | pass | source-verified | `registry/perennial-blocks.ts:150-190` accepts `fieldId|field_id`, `cropId|crop|crop_id`, `trainingSystem|training_system`; `REQUIRED_TOOL_ARGS.establish_perennial_block` (`registry.ts:603-607`) |
+| Canonical opening can pay for a 40-acre peach block | **fail (F-01)** | source-verified | `scenario.ts:714-724` one 40-acre `F-001`; `scenario.ts:80,766` 10,000,000 ¢ cash; cost = 40 × 1,500,000 = 60,000,000 ¢ (open_center) or 70,800,000 ¢ (pergola). Operating-line headroom is 5,000,000 ¢ and the borrowing base is inventory-only because the opening parcel is leased (`scenario.ts:575-583`, no owned land equity) |
 
-## Complete trace
+## End-to-end trace
 
-- **Tool / schema:** `establish_perennial_block` accepts `fieldId`/`field_id`,
-  `cropId`/`crop`/`crop_id`, `trainingSystem`/`training_system`, `dry_run`. `allOf` carries
-  three `anyOf` required groups. `REQUIRED_TOOL_ARGS.establish_perennial_block`
-  (`tools/registry.ts:588–592`) mirrors them for dispatch validation.
-- **Handler:** `invoke` (201–236) resolves aliases, rejects unknown crop/system with
-  `UNKNOWN_PRODUCT` and `validKinds`/`trainingSystems`, applies `perennialCapacityGate`
-  (owner hours 4), calls `establishBlock`, and charges owner hours on success.
-- **Engine mutation:** `establishBlock` (`engine/perennial-blocks.ts:398–509`):
-  - unknown field → `UNKNOWN_FIELD`; existing block or same-year harvest/removal →
-    `PRECONDITION_FAILED`; occupied field (fish pond, `cropStand`, `enterpriseUse`,
-    `energyUse`) → `FIELD_OCCUPIED`; cash < `perennialBlockValueCents` → `INSUFFICIENT_FUNDS`.
-  - writes `perennialBlock = { cropId, trainingSystem, establishedYearIndex: clock.yearIndex,
-    establishedDay: clock.day, cropLoadPct: profile.targetCropLoadPct, yieldHistory: [] }`
-    (449–465), optionally a successor disease stamp.
-  - appends structure `PERENNIAL-<fieldId>` (`blockStructureId`, 274–276) with
-    `condition: 100`, `capacity: round(field.acres)`, `resaleValueCents =
-    perennialBlockValueCents` (480–487).
-  - posts once: debit `equipment`, credit `cash`, memo `Perennial establishment: <label>`
-    (467–479).
-  - returns a new state with `fields`, `ledger`, `structures`, and cash derived from ledger.
-  - Failure paths return before any post, so no state or cash mutation occurs; no explicit
-    rollback is needed because validation precedes every mutation.
-- **Cost identity:** `perennialBlockValueCents` (279–292) =
-  `max(1, round(acres × establishmentCostCentsPerAcre × costFactor))`. For `open_center`
-  costFactor is 1, so the prompt's `acres × establishmentCostCentsPerAcre` holds exactly;
-  other systems scale by their published factor.
-- **Scheduler/Night:** none. Paid care is synchronous; capacity is the owner-hour gate.
-- **Ledger/NAV:** the structure enters `computeNav` through `state.structures`
-  (`scoring.ts:790–796`). At establishment there is no `fullResaleValueCents` stamp, so
-  `structureNavBasisCents` uses `resaleValueCents` — undepreciated full cost (430–437).
-- **Invariants:** `invariants-extra.ts:530–546` checks the new block shape.
-- **Evidence class:** source-verified for validation, posting and structure creation.
-  No runtime probe of a real establishment call was performed.
+| Trace element | Value |
+|---|---|
+| Public tool / action | `establish_perennial_block` (order 146.6, domain `field_work`, phase `M/A/E`) |
+| Schema | Closed hand-written `inputSchema` (`registry/perennial-blocks.ts:150-193`) with `fieldId|field_id`, `cropId|crop|crop_id`, `trainingSystem|training_system` (all three required via `allOf`/`anyOf`), plus `dry_run` |
+| Availability predicate | phase `M`/`A`/`E`; owner-hour capacity gate; the engine's own field/cash gates |
+| Handler | `registry/perennial-blocks.ts:194-238` |
+| Engine mutation | `perennial-blocks.ts:397-509` `establishBlock` |
+| Scheduler / Night caller | none — synchronous direct mutation (no work order is created) |
+| Persisted state | `fields[].perennialBlock` (`PerennialBlockState`, `state/field-state.ts:229`), `structures[]` entry `PERENNIAL-<fieldId>`, `ledger`, `finance.cashCents`, `extendedSystems.wellbeing.workedHoursToday` |
+| Observation / alert | `perennialBlockView` (`perennial-blocks.ts:1523`) plus `get_field_status` and observation block card; `perennialPaybackAlerts` (`observe-alerts.ts:1340`) is raised immediately after |
+| Ledger / NAV settlement | one `equipment` debit / `cash` credit equal to `costCents`; new structure enters `computeNav`'s `structures` bucket at `resaleValueCents` (`scoring.ts:884-895`) |
+| Key symbols | `establishBlock`, `perennialBlockValueCents`, `blockStructureId`, `PERENNIAL_OWNER_HOURS`, `perennialCapacityGate` |
+
+## Notes
+
+- The refusal payload is thin: `registry/perennial-blocks.ts:231-233` returns
+  `{ fieldId, cropId }` only. It does not echo the required cost, the cash
+  available, or the shortfall, nor name `request_credit` / `borrow_operating_line`
+  as recovery tools (see F-01).
+- The ledger debits `equipment` (not `structures`); `removeBlock` credits
+  `equipment`, so the two sides mirror.
+
+## Evidence classes
+
+- source-verified: every row above.
+- runtime-probed: none. The opening cash/field figures are computed from the
+  scenario constants, not from a run.
+- committed-artifact: `tests/unit/tools/perennial-block-schemas.test.ts` covers
+  the field selector schema; not re-run.

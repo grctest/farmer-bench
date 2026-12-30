@@ -1,44 +1,111 @@
-# Findings and fixes - hash-and-dedupe farmer
+# Findings and fixes
 
-Ranked by severity. No guard weakened, no fixture edited, no golden regenerated.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/testing_prompts/50-hash-and-dedupe-farmer.md`. Evidence classes: `source-verified`
+and `runtime-probed` (fixed seed `1`, no model provider).
 
-## F1 - MEDIUM: identity-keyed caches return stale values after an in-place mutation
+Overall verdict: **Conditional pass** — the documented commit/dedupe/verify paths behave as
+intended; two hardening findings concern out-of-contract in-place mutation and the absence
+of a database unique constraint.
 
-- **Evidence class:** runtime-probed, source-verified.
-- **Where:** `src/farmbench/core/canonical.ts#canonicalStringifyCached` (40-47) and the cache-hit branch of `encode` (124-135); `src/farmbench/engine/observe.ts#cachedObservation` (822-841) with `OBSERVATION_CACHE` (782).
-- **Observed:** after `o.nested.b = 3`, `canonicalHashCached(o)` returned the pre-mutation digest while `canonicalHash(o)` changed. With `FARMBENCH_VERIFY_CACHE=1` it threw `CanonicalCacheMutationError` (`CANONICAL_CACHE_MUTATION`). `cachedObservation` likewise returned the pre-mutation view after `finance.cashCents` was changed in place.
-- **Why it matters:** the engine's spread-on-update discipline keeps these caches correct today, and `stateHash`/the persisted snapshot path are uncached. But the contract is enforced only by convention (and opt-in verification), so one future caller that mutates a cached subtree can silently poison prompt or NAV digests. `finalizeRun` deep-freezes only under the same opt-in flag (`src/farmbench/engine/facade.ts`, 88-93).
-- **Fix:** run the canonical-cache verification path in CI (set `FARMBENCH_VERIFY_CACHE=1` in a dedicated test lane), or drop the identity cache for low-traffic call sites and keep it only where immutability is structural. A cheaper guard is to deep-freeze the opening/restored state in development builds, not only under the flag.
-- **Regression scenario:** positive - a state updated by a normal tool call yields a new hash and a new observation. Negative - an in-place mutation must throw under verification, never return the old digest.
+| Id | Severity | Finding | Evidence |
+|---|---|---|---|
+| F-01 | Medium | Snapshot identity is application-only: `(run_id, tick, state_hash)` has a plain index, not a `UNIQUE` constraint | `runtime-probed` + `source-verified` |
+| F-02 | Medium | In-place state mutation leaves `cachedObservation`, `NAV_CACHE` and (by default) `canonicalHashCached` stale; the observation cache has no verification guard | `runtime-probed` |
+| F-03 | Low | `canonicalHashCached` returns a stale digest by default; the safety net is opt-in and `@intentional-unwired` | `runtime-probed` + `source-verified` |
+| F-04 | Info | `stateHash` (domain-prefixed canonical) and `state_snapshot.state_hash` (raw SHA-256) are different families; a test that compares them always mismatches | `source-verified` |
+| F-05 | Info | Prompt anchor `runner/observability.ts` holds no cache; the live caches are in `engine/observe.ts`, `engine/facade.ts` and `runner/dispatcher-transcript.ts` | `source-verified` |
 
-## F2 - LOW: `lat.md/persistence.md` says `stateHash` uses the cached serializer
+## F-01 — Enforce snapshot uniqueness in SQLite (Medium)
 
-- **Evidence class:** source-verified.
-- **Where:** `lat.md/persistence.md` line 31 ("`stateHash` delegates to `canonicalHashCached`") versus `src/farmbench/engine/facade.ts#stateHash` (443-445, `canonicalHash`). `lat.md/design-decisions.md#Immutable state` describes the cache contract separately.
-- **Why it matters:** the doc tells a reader the scored hash is cached, which is exactly the stale-hash failure mode this prompt probes; it also contradicts `lat.md/provenance-integrity.md#Canonical hashing`, which distinguishes cached and uncached callers.
-- **Fix:** change the sentence to "`stateHash` uses uncached `canonicalHash`; the identity-keyed cache in `canonicalHashCached` serves callers that guarantee immutability."
+- **Where:** `src/farmbench/persistence/migrations.ts` v10 (lines 193-199),
+  `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` (lines 62-105).
+- **Observed:** `idx_state_snapshot_dedup` is `CREATE INDEX idx_state_snapshot_dedup ON
+  state_snapshot (run_id, tick, state_hash)` — not `UNIQUE`. Through
+  `commitPhase`/`writeSnapshotImpl` two identical commits dedupe correctly (snapshot id `2`,
+  one row). A raw `INSERT` of the same tuple was accepted, producing two rows.
+- **Risk:** a second connection/process in WAL mode can pass the `SELECT` concurrently and
+  insert a duplicate; replay/list ordering then depends on row ids.
+- **Fix:** add migration v12 that deduplicates any existing duplicates (keep
+  `MIN(id)` per `(run_id, tick, state_hash)`) and replaces the index with
+  `CREATE UNIQUE INDEX idx_state_snapshot_dedup ON state_snapshot (run_id, tick, state_hash)`;
+  in `writeSnapshotImpl`, use `INSERT ... ON CONFLICT (run_id, tick, state_hash) DO NOTHING`
+  and then select the row id instead of the pre-select (or catch the conflict).
+- **Regression scenario (positive):** committing the same state at the same tick twice
+  returns one snapshot id and leaves one row. **Negative:** a second connection inserting
+  the same `(run_id, tick, state_hash)` is rejected with a unique-constraint error rather
+  than creating a second row.
 
-## F3 - LOW: prompt observation-body cache key omits `rounds`
+## F-02 — Do not serve stale observation/NAV on in-place mutation (Medium)
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/providers/prompt.ts#buildDayPrompt`, `observationCacheKey` (597-613), versus `src/farmbench/engine/observe.ts` line 4377 embedding `options.rounds` in the observation. The engine-level key includes rounds (`observe.ts`, 800-810); the prompt-body key does not.
-- **Why it matters:** two prompt builds for the same state identity and transcript length but different round counters can reuse an old body, misreporting rounds left. `session.transcript.length` usually changes per round and masks it, and `promptContentHash: true` closes it, but both are incidental.
-- **Fix:** add the `rounds.used/left/max/phase` tuple to `observationCacheKey`, or key the body cache on the canonical hash of the rendered view.
+- **Where:** `src/farmbench/engine/observe.ts#cachedObservation` (line 1067),
+  `src/farmbench/engine/facade.ts#navSnapshot` (line 409), and
+  `src/farmbench/runner/dispatcher-transcript.ts#LAST_PROJECTED_OBSERVATION` (line 319).
+- **Observed:** after `state.finance.cashCents += 1` on the same state object,
+  `cachedObservation(state)` returned the identical object with the old `cashCents`
+  (`10000000` vs live `10000001`), and `snapshot(run)` returned a fresh `stateHash` but the
+  old `navCents` (`22137700`). A spread replacement produced a fresh observation (`555`).
+- **Risk:** an agent bypassing the commit boundary (the exact scenario in this prompt) reads
+  a stale observation/NAV; `cachedObservation` has no verification equivalent to
+  `FARMBENCH_VERIFY_CACHE`.
+- **Fix (smallest safe):** extend the existing verification gate so that, when
+  `isCacheVerificationEnabled()` is true, `cachedObservation` compares the cached view's
+  `date.tick`/`finance.cashCents`/NAV against a freshly built observation and throws
+  `CanonicalCacheMutationError` on drift; and either deep-freeze state unconditionally in
+  `createSession` (cheap at session boundaries) or document that callers must pass a new
+  state object. Do not change default hash/canonical bytes.
+- **Regression scenario (positive):** a replaced state object (spread) yields a new cached
+  view; **negative:** an in-place mutation with verification enabled throws
+  `CanonicalCacheMutationError` instead of silently returning the stale view.
 
-## F4 - INFO: stale comment in `exportRunBundle`
+## F-03 — Make the cached-hash contract explicit (Low)
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/persistence/archive.ts` (285) says "Values are lazy BunFile blobs", while `collectBundleFiles` (288) materializes bounded file bytes before `Bun.Archive.write`.
-- **Why it matters:** comment-only drift; a future reader could reintroduce lazy values and archive empty files (the reason the materialization exists).
-- **Fix:** update the comment to say values are materialized bounded bytes.
+- **Where:** `src/farmbench/core/canonical.ts#canonicalHashCached` (line 81);
+  `src/farmbench/engine/facade.ts#stateHash` (line 447).
+- **Observed:** with `FARMBENCH_VERIFY_CACHE` unset, `canonicalHashCached` returned the
+  cached digest after an in-place edit; with the flag set it threw
+  `CanonicalCacheMutationError` (`CANONICAL_CACHE_MUTATION`). `stateHash` always recomputed.
+- **Fix:** no production caller exists (`@intentional-unwired`); keep the function for
+  tests/benchmarks but add a JSDoc note that any caller observing mutation must enable
+  `FARMBENCH_VERIFY_CACHE=1`, or route the benchmark comparison through `stateHash` when
+  state ownership is uncertain. Optional: expose the verification flag through the same
+  session entry so an agent-side run can opt in.
+- **Regression scenario (positive):** unchanged immutable read returns the same digest;
+  **negative:** in-place edit with verification enabled throws the typed cache-mutation
+  error rather than returning a stale digest.
 
-## Checks that held
+## F-04 — Record the two state-hash families in test assertions (Info)
 
-- `stateHash` = uncached `canonicalHash`; in-place changes are visible on the scored path.
-- Snapshot rows are unique on `(run_id, tick, state_hash)` by SELECT plus a DB unique index; a re-commit returns the existing id.
-- Day logs dedupe on `(run_id, day, phase, tick, payload_json)`; ledger and event rows converge through `ON CONFLICT DO NOTHING`.
-- A phase commit is one transaction covering day log, snapshot, transcript and grid rows (`commitPhaseImpl`, 1275-1307).
-- Read-back rejects an inconsistent in-place state with `INVALID_PERSISTED_DATA`.
-- `verifyRunArchive` rebuilds and compares canonical hashes instead of trusting the stored manifest.
-- `sealManifestContentHashes` sorts by `runId`, so the seal is order-independent.
-- Two fresh runs on seed 1 had equal hashes at open and after one day; `snapshot().stateHash` equals `stateHash(state)`.
+- **Where:** `src/farmbench/validity/state-identity.ts#stateIdentity` (line 32) and
+  `STATE_HASH_SURFACES`.
+- **Observed:** for seed 1 the facade `stateHash` is
+  `779448e9…f7b1517` (domain-prefixed SHA-256) while the stored snapshot `state_hash` is
+  `b5d9a0e5…ac5b3d37` (raw SHA-256 of the same canonical string). Both are correct by design.
+- **Fix:** test assertions must compare like with like (`stateIdentity(state).canonical` vs
+  `stateHash`, `stateIdentity(state).rawSha256` vs snapshot rows). No source change needed.
+
+## F-05 — Correct the cache anchor in the prompt/docs mapping (Info)
+
+- **Where:** `src/farmbench/runner/observability.ts#applyAgentObservability` (line 434) is a
+  stateless projection; caches live in `engine/observe.ts#cachedObservation`,
+  `engine/facade.ts#NAV_CACHE`, and `runner/dispatcher-transcript.ts#LAST_PROJECTED_OBSERVATION`.
+- **Fix:** update the prompt's "inspect" pointer to `engine/observe.ts#cachedObservation` (and
+  mention the facade NAV cache), or add a note in `lat.md/runner-internals.md#Observation and
+  result caching` that `observability.ts` is projection-only.
+
+## Not findings (verified correct)
+
+- Repeated `commitPhase` at the same `(run_id, tick, state_hash)` reuses one snapshot id and
+  one day-log row; a session `end_phase` followed by an identical retry commit stays at one
+  row per tick.
+- The snapshot digest is computed from the same `canonicalStringify` output stored as
+  `state_json`, so an in-place mutation produces a fresh digest (no stale `state_hash`).
+- `verifyRunManifest` and `verifyRunArchiveManifest` return `true` after a deduplicated
+  commit; `sealManifestContentHashes` is order-independent over the sorted attempt list.
+- Replay from the deduplicated store reproduces the committed `stateHash`; two fixed-seed
+  runs produce identical hashes.
+
+Each finding needs a positive and a negative regression scenario in the source test suite;
+the fixed-seed probe described in [verification.md](verification.md) exercises the current
+behaviour end to end.
+

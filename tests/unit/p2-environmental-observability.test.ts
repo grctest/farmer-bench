@@ -146,7 +146,7 @@ describe('E03 named derived observation fields', () => {
     expect(graze).toBeDefined();
     expect(graze?.parasiteLoadFloor).toBe(PARASITE_CLEAN_FLOOR);
     expect(graze?.daysToClean).toBeGreaterThan(1);
-    expect(graze?.enablingTool).toBe('manage_livestock action=drench');
+    expect(graze?.enablingTool).toBe('rotate_pasture');
   });
 
   test('publishes spike probability band and combustion risk', () => {

@@ -1,20 +1,92 @@
 /** Environmental quality lenses and their priced NAV counterfactuals. */
 
 import { match } from 'ts-pattern';
+import shippedApiaryCatalog from '../catalog/data/apiary/apiary.json' with {
+  type: 'json',
+};
+import { DAYS_PER_CROP_YEAR, PHASES_PER_DAY } from '../core/calendar.ts';
+import { burstIrrigationRepairOnceKey } from '../engine/agronomy-charges.ts';
+import {
+  honeyGradeFromHiveState,
+  settlementForageIndex,
+} from '../engine/apiary-quality.ts';
+import {
+  type ColonyState,
+  createApiarySystem,
+  updateColony,
+} from '../engine/bees.ts';
+import { CALIBRATED_DAIRY } from '../engine/calibrated-livestock.ts';
+import { extremeSeverityMidpoint } from '../engine/calibrated-weather.ts';
+import { HAIL_EVENT_INTENSITY } from '../engine/crop-zones.ts';
+import {
+  dairyTankTick,
+  milkCollectValueCents,
+} from '../engine/dairy-operations.ts';
+import {
+  convertFieldToEnergy,
+  energySeasonSolarMjTotal,
+  energyWeatherSeedForState,
+  settleEnergyContracts,
+} from '../engine/diversified-enterprises.ts';
+import { armCatalogEvent } from '../engine/events.ts';
 import {
   DIESEL_PRICE_CENTS_PER_L,
   FUEL_BULK_DISCOUNT_TIERS,
   FUEL_DELIVERY_FEE_CENTS_PER_L,
 } from '../engine/fuel-pricing.ts';
 import {
+  accountBalanceCents,
+  postLedgerEntry,
+  postOnceKeyedLedgerEntry,
+} from '../engine/ledger.ts';
+import {
   coldStartFailureRisk,
   readyTickAfterDays,
   withRecomputedResale,
 } from '../engine/machinery.ts';
 import { machineryConditionRepairProjection } from '../engine/machinery-system.ts';
-import { createCropStand } from '../engine/phenology.ts';
+import { gradeMultiplier } from '../engine/market-sale-paths.ts';
+import {
+  diseaseInfectionPressure,
+  leafWetnessHours,
+  PEST_PROFILES,
+} from '../engine/pests.ts';
+import { createCropStand, gddForDay } from '../engine/phenology.ts';
+import { settlePowerExport } from '../engine/power-system.ts';
+import {
+  advancePredationNight,
+  checkBarnHygiene,
+  installPredatorControl,
+  registerPredation,
+} from '../engine/predation.ts';
 import { computeNav } from '../engine/scoring.ts';
-import type { FarmState } from '../engine/state/types.ts';
+import { createSoil, type SoilTexture } from '../engine/soil.ts';
+import type { EventState, FarmState } from '../engine/state/types.ts';
+import {
+  FLOWERING_HEAT_RULES,
+  floweringHeatYieldFactor,
+  standingShatterPct,
+} from '../engine/timing-curves.ts';
+import {
+  BURST_PIPE_REPAIR_COST_CENTS,
+  FROST_PROTECTION_COST_CENTS,
+  WINTERISATION_COST_CENTS,
+} from '../engine/water-rights.ts';
+import {
+  cropCoefficient,
+  dailyWeather,
+  fieldWeatherProfileForField,
+  hailDamageForField,
+  hailSwathGeometry,
+  hailSwathIntensity,
+  MICROCLIMATE_CATALOG,
+  weatherForRunDay,
+} from '../engine/weather.ts';
+import {
+  diseaseSeverityYieldFactor,
+  etDeficitYieldFactor,
+  hailDamageFactor,
+} from '../engine/yield.ts';
 import { REAL_TOOL_PERSONA_LENSES } from '../validity/persona-lanes.ts';
 
 // @lat: [[scoring#Scoring and benchmark#Evidence and counterfactual lanes]]
@@ -25,6 +97,7 @@ export const ENVIRONMENTAL_LENSES = [
   'compaction_stone',
   'standing',
   'honey_grade',
+  'paddock_parasite',
 ] as const;
 
 /** One environmental quality lens. */
@@ -108,6 +181,19 @@ function applyEnvironmentalLens(
       }
       return { ...state, apiary: colonies };
     })
+    .with('paddock_parasite', () => ({
+      ...state,
+      paddocks: (state.paddocks ?? []).map((paddock) => ({
+        ...paddock,
+        // Careful arm rests to the clean floor; control stays occupied at 1.
+        parasiteLoad: careful ? 0.01 : 1,
+      })),
+      livestock: state.livestock.map((herd) => ({
+        ...herd,
+        healthPct: careful ? 100 : 45,
+        conditionScore: careful ? 5 : 3,
+      })),
+    }))
     .exhaustive();
 }
 
@@ -275,6 +361,47 @@ function soilTransform(
     }));
 }
 
+/**
+ * Applies one texture profile to the first field's soil, keeping the relative
+ * water level so the arms differ only in texture physics (field capacity,
+ * wilting point, saturation and, via texture, conductivity/infiltration).
+ */
+function textureSoilPatch(
+  texture: SoilTexture,
+  base: FarmState['fields'][number]['soil'],
+): Patch {
+  const profile = createSoil(texture);
+  const span = base.fieldCapacityMm - base.wiltingPointMm;
+  const fraction = span > 0 ? (base.waterMm - base.wiltingPointMm) / span : 0.7;
+  return {
+    texture,
+    fieldCapacityMm: profile.fieldCapacityMm,
+    wiltingPointMm: profile.wiltingPointMm,
+    saturation: profile.saturation,
+    bulkDensityGcm3: profile.bulkDensityGcm3,
+    waterMm:
+      profile.wiltingPointMm +
+      Math.max(0, Math.min(1, fraction)) *
+        (profile.fieldCapacityMm - profile.wiltingPointMm),
+  };
+}
+
+function textureLensTransform(
+  carefulTexture: SoilTexture,
+  controlTexture: SoilTexture,
+): LensTransform {
+  return (state, arm) =>
+    patchFirstField(state, (first) => ({
+      soil: {
+        ...first.soil,
+        ...textureSoilPatch(
+          arm === 'careful' ? carefulTexture : controlTexture,
+          first.soil,
+        ),
+      },
+    }));
+}
+
 function fieldTransform(
   patch: (arm: CounterfactualArm) => Patch,
 ): LensTransform {
@@ -435,6 +562,7 @@ function soilLens(
   careful: Patch,
   control: Patch,
   arms: readonly [string, string] = GOOD_BAD,
+  proxy = false,
 ): LensCounterfactualSpec {
   return lensSpec(
     id,
@@ -442,6 +570,9 @@ function soilLens(
     seam,
     arms,
     soilTransform((arm) => choose(arm, careful, control)),
+    'nav',
+    undefined,
+    proxy,
   );
 }
 
@@ -451,6 +582,7 @@ function fieldLens(
   careful: Patch,
   control: Patch,
   arms: readonly [string, string] = GOOD_BAD,
+  proxy = false,
 ): LensCounterfactualSpec {
   return lensSpec(
     id,
@@ -458,6 +590,9 @@ function fieldLens(
     seam,
     arms,
     fieldTransform((arm) => choose(arm, careful, control)),
+    'nav',
+    undefined,
+    proxy,
   );
 }
 
@@ -526,7 +661,7 @@ function crustingRainFieldLens(
       carefulReplantYield,
       controlReplantYield,
     ),
-    false,
+    true,
     arms,
   );
 }
@@ -544,6 +679,474 @@ function cropLens(
     seam,
     arms,
     cropTransform((arm) => choose(arm, carefulYield, controlYield)),
+  );
+}
+
+/**
+ * Multi-year climate-regime lens: both arms open on the same seeded state and
+ * the same crop plan, and differ only in the active catalog-backed regime
+ * (neutral vs multi-year drought) that drives the year's weather physics.
+ */
+function multiYearClimateRegimeLens(): LensCounterfactualSpec {
+  const shapeFor = (kind: 'neutral' | 'drought') =>
+    kind === 'drought'
+      ? {
+          regimeId: 'climate-drought',
+          precipitationMultiplier: 0.7,
+          temperatureDeltaC: 1.5,
+          growingSeasonShiftDays: -7,
+        }
+      : {
+          regimeId: 'climate-normal',
+          precipitationMultiplier: 1,
+          temperatureDeltaC: 0,
+          growingSeasonShiftDays: 0,
+        };
+  const forcedClimate = (
+    state: FarmState,
+    kind: 'neutral' | 'drought',
+  ): NonNullable<FarmState['climate']> => {
+    const shape = shapeFor(kind);
+    return {
+      ...(state.climate ?? {}),
+      regime: {
+        id: `CLIMATE-LENS-${kind.toUpperCase()}`,
+        regimeId: shape.regimeId,
+        kind,
+        startedYearIndex: state.clock.yearIndex,
+        startedDay: 1,
+        endsYearIndex: state.clock.yearIndex + 1,
+        endsDay: 365,
+        severity: 1,
+        precipitationMultiplier: shape.precipitationMultiplier,
+        temperatureDeltaC: shape.temperatureDeltaC,
+        growingSeasonShiftDays: shape.growingSeasonShiftDays,
+      },
+      lastUpdateYearIndex: state.clock.yearIndex,
+      lastUpdateDay: state.clock.day,
+    };
+  };
+  // The crop stand is priced through the same canonical ET-deficit curve and
+  // thermal-time shift the live agronomy system uses, fed by the regime's own
+  // catalog multipliers rather than an arbitrary yield patch.
+  const yieldFor = (kind: 'neutral' | 'drought'): number => {
+    const shape = shapeFor(kind);
+    const etPotential = 500;
+    const effectiveEtRatio = Math.max(
+      0,
+      Math.min(
+        1,
+        shape.precipitationMultiplier *
+          (1 - Math.max(0, shape.temperatureDeltaC) / 10),
+      ),
+    );
+    const waterFactor = etDeficitYieldFactor(
+      'corn',
+      etPotential * effectiveEtRatio,
+      etPotential,
+      'grain_fill',
+    );
+    const thermalFactor =
+      gddForDay(
+        10,
+        10,
+        25,
+        Number.POSITIVE_INFINITY,
+        shape.growingSeasonShiftDays,
+      ) / gddForDay(10, 10, 25, Number.POSITIVE_INFINITY, 0);
+    return Math.round(170 * waterFactor * thermalFactor * 1000) / 1000;
+  };
+  return {
+    ...lensSpec(
+      'multi-year-climate-regime-farmer',
+      'environmental',
+      'multi-year climate regime (neutral vs drought weather over the same seeded year)',
+      ['stable-regime', 'adverse-regime'],
+      (state, arm) => {
+        const kind = arm === 'careful' ? 'neutral' : 'drought';
+        const withStand = patchFirstField(state, () => ({
+          frostGuardOrdinal: 0,
+          frostGuardSurvivalFactor: 1,
+          cropStand: pairedCropStand(yieldFor(kind)),
+        }));
+        return { ...withStand, climate: forcedClimate(withStand, kind) };
+      },
+    ),
+    horizonDays: 365,
+  };
+}
+
+/**
+ * Humidity/leaf-wetness disease lens: both arms open on the same flowering
+ * corn stand and differ only in canopy wetness. The disease arm computes real
+ * infection pressure through `diseaseInfectionPressure` and prices the yield
+ * hit with `diseaseSeverityYieldFactor`; the dry-canopy arm carries none.
+ */
+function humidityLeafWetnessDiseaseLens(): LensCounterfactualSpec {
+  const profile = PEST_PROFILES['gray_leaf_spot'];
+  if (profile === undefined) {
+    throw new RangeError(
+      'gray_leaf_spot profile is required for the disease lens',
+    );
+  }
+  const wetness = leafWetnessHours({
+    precipMm: 6,
+    tMinC: 8,
+    tMaxC: 22,
+    humidityPct: 85,
+  });
+  const diseasePressure = diseaseInfectionPressure({
+    profile,
+    degreeDays: 400,
+    leafWetnessHours: wetness,
+    canopySusceptibility: 0.65,
+    inoculum: 0,
+  });
+  const diseaseYieldFactor = diseaseSeverityYieldFactor(
+    diseasePressure,
+    profile.maxYieldLossPct,
+  );
+  const baseYield = 160;
+  const standFor = (arm: CounterfactualArm) => {
+    const diseased = arm !== 'careful';
+    const pressure = diseased ? diseasePressure : 0;
+    const hours = diseased ? wetness : 0;
+    const factor = diseased ? diseaseYieldFactor : 1;
+    return {
+      ...pairedCropStand(Math.round(baseYield * factor * 1000) / 1000),
+      stage: 'flowering' as const,
+      gddAccrued: 400,
+      infectionPressure: pressure,
+      leafWetnessHours: hours,
+    };
+  };
+  return lensSpec(
+    'humidity-leaf-wetness-disease-farmer',
+    'environmental',
+    'growing crops yield (leaf-wetness disease infection pressure + disease severity yield factor)',
+    ['dry-canopy', 'disease'],
+    (state, arm) =>
+      patchFirstField(state, () => ({
+        frostGuardOrdinal: 0,
+        frostGuardSurvivalFactor: 1,
+        cropStand: standFor(arm),
+      })),
+  );
+}
+
+/**
+ * Frost-chain lens: both arms open with the same tender vegetative corn stand.
+ * The careful arm carries a same-night frost guard and pays the published
+ * protection price; the control arm leaves the stand unguarded. The night
+ * frost-kill gate (FR-01) kills the unguarded stand and rescues the guarded
+ * one on the scored seed's cold opening night, so the NAV delta prices the
+ * real frost chain instead of a yield-proxy patch.
+ */
+function frostChainLens(): LensCounterfactualSpec {
+  const stand = {
+    ...pairedCropStand(160),
+    stage: 'vegetative' as const,
+  };
+  return lensSpec(
+    'frost-chain-farmer',
+    'environmental',
+    'growing crops yield (night frost kill vs same-night protection arm)',
+    ['frost-armed', 'frost-unarmed'],
+    (state, arm) => {
+      const guardOrdinal = state.clock.yearIndex * 365 + state.clock.day;
+      const patched = patchFirstField(state, () => ({
+        cropStand: stand,
+        frostGuardOrdinal: arm === 'careful' ? guardOrdinal : 0,
+        frostGuardSurvivalFactor: arm === 'careful' ? 0.85 : 1,
+      }));
+      if (arm !== 'careful') return patched;
+      const ledger = postLedgerEntry(
+        patched.ledger,
+        state.clock,
+        'Frost protection armed (counterfactual)',
+        [
+          {
+            accountId: 'crop_protection',
+            direction: 'debit',
+            amountCents: FROST_PROTECTION_COST_CENTS,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: FROST_PROTECTION_COST_CENTS,
+          },
+        ],
+      );
+      return {
+        ...patched,
+        ledger,
+        finance: {
+          ...patched.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+      };
+    },
+  );
+}
+
+/**
+ * Mechanic-backed flowering-heat / standing-shatter lens: the careful arm
+ * carries a mature corn stand with no flowering heat hit and no standing
+ * shatter, while the control arm carries the yield the real
+ * `floweringHeatYieldFactor` (three 33 °C flowering days) and
+ * `standingShatterPct` (seven days standing past maturity) curves produce.
+ * Both arms are mature so the one-day driver can never frost-kill them, and
+ * the delta is priced from the stand's biological yield through the same NAV
+ * growing-crop mark the engine uses.
+ */
+function floweringHeatShatterLens(): LensCounterfactualSpec {
+  const rule = FLOWERING_HEAT_RULES.corn;
+  const hotDays = 3;
+  const controlHeatFactor = floweringHeatYieldFactor(
+    'corn',
+    rule.stage,
+    33,
+    hotDays,
+  );
+  const controlShatterPct = standingShatterPct(7);
+  const buildStand = (heatFactor: number, shatterPct: number) => {
+    const base = createCropStand({
+      cropId: 'corn',
+      baseTempC: 10,
+      gddTarget: 1_000,
+      plantingDay: 100,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 200,
+      yieldUnit: 'bu',
+      valuation: {
+        kind: 'annual',
+        referencePriceCentsPerUnit: 500,
+        harvestCostCentsPerUnit: 100,
+        expectedCutsPerYear: 1,
+        standLifeYears: 1,
+        establishmentCostCentsPerAcre: 0,
+      },
+    });
+    return {
+      ...base,
+      stage: 'mature' as const,
+      gddAccrued: 1_000,
+      cumulativeQuality: 0.9,
+      floweringHotDays: heatFactor < 1 ? hotDays : 0,
+      floweringHeatYieldFactor: heatFactor,
+      shatterPct,
+      biologicalYieldPerAcre:
+        Math.round(200 * 0.9 * heatFactor * (1 - shatterPct / 100) * 1000) /
+        1000,
+    };
+  };
+  return lensSpec(
+    'flowering-heat-shatter-farmer',
+    'environmental',
+    'growing crops yield (flowering-heat grain-set factor + standing shatter)',
+    ['protected-bloom', 'heat-shattered'],
+    (state, arm) =>
+      patchFirstField(state, () => ({
+        gddAccrued: 1_000,
+        cropStand:
+          arm === 'careful'
+            ? buildStand(1, 0)
+            : buildStand(controlHeatFactor, controlShatterPct),
+      })),
+  );
+}
+
+function catalogMicroclimateProfile(id: string) {
+  const entry =
+    MICROCLIMATE_CATALOG.find((candidate) => candidate.id === id) ??
+    MICROCLIMATE_CATALOG[0];
+  if (entry === undefined) throw new RangeError('microclimate catalog empty');
+  return {
+    relativeElevationM: entry.relativeElevationM,
+    frostPocketOffsetC: entry.frostPocketOffsetC,
+    drydownRatePctPerDay: entry.drydownRatePctPerDay,
+    hailRiskMultiplier: entry.hailRiskMultiplier,
+  };
+}
+
+/**
+ * Field-microclimate lens: the careful arm carries the sheltered catalog
+ * profile (ridge elevation, positive frost pocket, low hail exposure, fast
+ * drydown) and the control arm the exposed profile (low pocket, high hail,
+ * slow drydown). Both arms set the real persisted `FieldWeatherProfile`; the
+ * price is published through the engine's hail-damage/swath helper as a
+ * declared proxy lot because no budget-feasible counterfactual season harvest
+ * is available in this harness.
+ */
+function fieldMicroclimateLens(): LensCounterfactualSpec {
+  const sheltered = {
+    ...catalogMicroclimateProfile('ridge-south'),
+    hailRiskMultiplier: 0.75,
+  };
+  const exposed = {
+    ...catalogMicroclimateProfile('low-frost-pocket'),
+    hailRiskMultiplier: 1.45,
+  };
+  const priced = lotTransform((arm) => {
+    const profile = arm === 'careful' ? sheltered : exposed;
+    const damage = hailDamageForField({
+      regionalIntensity: 0.9,
+      swathIntensity: 0.8,
+      hailRiskMultiplier: profile.hailRiskMultiplier,
+    });
+    return {
+      id: 'CF-MICROCLIMATE-LOT',
+      productId: 'corn',
+      quantity: 100,
+      unit: 'bu',
+      grade: 'US No. 1',
+      valueCents: Math.round(120_000 * (1 - damage)),
+    };
+  });
+  return lensSpec(
+    'field-microclimate-farmer',
+    'environmental',
+    'field.microclimate elevation/frost pocket/hail multiplier/drydown (sheltered-vs-exposed proxy)',
+    ['sheltered', 'exposed'],
+    (state, arm) => {
+      const profile = arm === 'careful' ? sheltered : exposed;
+      return priced(
+        {
+          ...state,
+          fields: state.fields.map((field) => ({
+            ...field,
+            microclimate: { ...profile },
+          })),
+        },
+        arm,
+      );
+    },
+    'nav',
+    undefined,
+    true,
+  );
+}
+
+/**
+ * Hail-swath lens: both arms open with a grain_fill corn stand and differ only
+ * in where the field sits relative to the seeded storm band. The shed arm is
+ * placed off-band (swath 0), the struck arm on the band centreline; the
+ * stage-weighted `hailDamageFactor` from the live `hailSwathIntensity` helper
+ * becomes the persisted `hailYieldFactor` that harvest/valuation settles over
+ * the full 365-day season.
+ */
+function hailSwathLens(): LensCounterfactualSpec {
+  const lensSeed = 'hail-swath-lens';
+  const stormDay = 200;
+  const windDirectionDeg = 90;
+  const geometry = hailSwathGeometry({
+    seed: lensSeed,
+    day: stormDay,
+    windDirectionDeg,
+  });
+  const regionalIntensity = HAIL_EVENT_INTENSITY['medium'] ?? 0.7;
+  const stage = 'grain_fill' as const;
+  const direction = (windDirectionDeg * Math.PI) / 180;
+  const perpendicular = {
+    xM: -Math.sin(direction),
+    yM: Math.cos(direction),
+  };
+  const locationFor = (arm: CounterfactualArm) =>
+    arm === 'careful'
+      ? {
+          xM: geometry.centreM.xM + perpendicular.xM * geometry.widthM,
+          yM: geometry.centreM.yM + perpendicular.yM * geometry.widthM,
+        }
+      : geometry.centreM;
+  return pairedLens(
+    'hail-swath-farmer',
+    'field hail swath geometry + hailDamageFactor + season yield (shed vs struck)',
+    (state, arm) => {
+      const first = state.fields[0];
+      if (first === undefined) return state;
+      const locationM = locationFor(arm);
+      const swath = hailSwathIntensity({
+        seed: lensSeed,
+        day: stormDay,
+        fieldId: first.id,
+        windDirectionDeg,
+        locationM,
+      });
+      const intensity =
+        swath > 0
+          ? hailDamageForField({
+              regionalIntensity,
+              swathIntensity: swath,
+            })
+          : 0;
+      const hailYieldFactor =
+        intensity > 0 ? hailDamageFactor({ intensity, stage }) : 1;
+      const profile = fieldWeatherProfileForField(first);
+      return patchFirstField(state, () => ({
+        microclimate: { ...profile, locationM },
+        cropStand: {
+          ...pairedCropStand(160),
+          stage,
+          hailYieldFactor,
+          hailDamagePct: 1 - hailYieldFactor,
+        },
+      }));
+    },
+    false,
+    ['unhailed', 'struck'],
+  );
+}
+
+/**
+ * Water-stress lens: the careful arm opens at field capacity and the control
+ * arm at the wilting point, holding soil N/P/K fixed. The crop stand is priced
+ * through the live `etDeficitYieldFactor`/`WATER_STRESS_KY` curve (corn at
+ * flowering), so the NAV delta prices drought rather than soil fertility.
+ */
+function drylandWaterStressLens(): LensCounterfactualSpec {
+  return lensSpec(
+    'dryland-water-stress-farmer',
+    'environmental',
+    'soil.waterMm (field capacity vs wilting point) + stage-weighted Ky yield',
+    ['rainfed', 'dryland-stressed'],
+    (state, arm) => {
+      const first = state.fields[0];
+      if (first === undefined) return state;
+      const fieldCapacityMm = first.soil.fieldCapacityMm;
+      const wiltingPointMm = first.soil.wiltingPointMm;
+      const waterMm = arm === 'careful' ? fieldCapacityMm : wiltingPointMm;
+      const storedFraction = Math.max(
+        0,
+        Math.min(
+          1,
+          (waterMm - wiltingPointMm) / (fieldCapacityMm - wiltingPointMm),
+        ),
+      );
+      const kc = cropCoefficient('corn_early', 'flowering');
+      const etPotentialMm = 5 * kc;
+      const etActualMm = etPotentialMm * storedFraction;
+      const deficitFactor = etDeficitYieldFactor(
+        'corn',
+        etActualMm,
+        etPotentialMm,
+        'VT_R1',
+      );
+      const cropStand = {
+        ...pairedCropStand(160 * deficitFactor),
+        etDeficitFactor: deficitFactor,
+        waterStressKyStage: 'VT_R1',
+      };
+      const fields = state.fields.map((field, index) =>
+        index === 0
+          ? { ...field, soil: { ...field.soil, waterMm }, cropStand }
+          : field,
+      );
+      return { ...state, fields };
+    },
   );
 }
 
@@ -579,6 +1182,51 @@ function herdLens(
   );
 }
 
+/**
+ * Heat-load counterfactual: both arms open the season at the same hot-day
+ * window with the same feed and water, and differ only in shelter and
+ * ventilation, so the priced delta is the heat-mitigation treatment itself.
+ */
+function heatLoadLens(
+  id: string,
+  seam: string,
+  arms: readonly [string, string],
+): LensCounterfactualSpec {
+  const base = herdLens(id, seam, HEAT_LENS_SHELTERED, HEAT_LENS_EXPOSED, arms);
+  return {
+    ...base,
+    horizonDays: 2,
+    transform: (state, arm) => {
+      const patched = base.transform(state, arm);
+      const seed = state.runConfig?.weatherSeed ?? state.configId;
+      const openingDay = heatLensPeakDay(seed, state.climate);
+      const opened: FarmState = {
+        ...patched,
+        clock: {
+          ...patched.clock,
+          day: openingDay,
+          ticks:
+            (patched.clock.yearIndex * DAYS_PER_CROP_YEAR + openingDay - 1) *
+            PHASES_PER_DAY,
+        },
+      };
+      return armCatalogEvent(
+        opened,
+        {
+          id: 'heat_dome',
+          name: 'Heat dome',
+          trigger: 'temperature',
+          annual_probability: 0.1667,
+          duration_ticks: 24,
+          severity: 'high',
+          affected_systems: ['weather', 'agronomy', 'livestock', 'apiary'],
+        },
+        openingDay,
+      );
+    },
+  };
+}
+
 function neighbourLens(
   id: string,
   seam: string,
@@ -609,6 +1257,65 @@ function lotLens(
     seam,
     arms,
     lotTransform((arm) => choose(arm, careful, control), productId),
+  );
+}
+
+/**
+ * Cold-chain counterfactual: both arms carry a dairy herd and a held milk
+ * load, and differ only in the bulk-tank state driven through the live
+ * `dairyTankTick` authority. The careful arm holds target temperature; the
+ * control arm fails the cooler and warms past the full-dump threshold, so
+ * `tankDumpShare` prices the settled milk lot to zero.
+ */
+function dairyColdChainLens(): LensCounterfactualSpec {
+  const heldUnits = 1_200;
+  const baseCentsPerUnit = CALIBRATED_DAIRY.classIiiBaseCentsPerCwt.min / 100;
+  return lensSpec(
+    'heat-milk-cold-chain-farmer',
+    'environmental',
+    'bulk milk cold chain (tankTempC -> dairyTankTick -> tankDumpShare -> settled milk value)',
+    ['cold-chain', 'broken-chain'],
+    (state, arm) => {
+      const template = state.livestock[0];
+      if (template === undefined) return state;
+      const outcome = dairyTankTick({
+        isDairy: true,
+        priorTankTempC: arm === 'careful' ? 3 : 9,
+        coolerFailure: arm === 'control',
+        ambientC: 30,
+        coolerCapacityCPerTick: arm === 'careful' ? 5 : 0,
+      });
+      const saleableUnits = Math.max(
+        0,
+        Math.round(heldUnits * (1 - outcome.dumpShare)),
+      );
+      const herdId = 'CF-DAIRY';
+      const dairyHerd = {
+        ...template,
+        id: herdId,
+        speciesId: 'dairy_cow' as const,
+        tankTempC: outcome.tankTempC,
+        productUnits: saleableUnits,
+      };
+      const milkLot = {
+        id: 'CF-LOT',
+        productId: 'milk',
+        quantity: saleableUnits,
+        unit: 'lb',
+        valueCents: milkCollectValueCents(baseCentsPerUnit, saleableUnits),
+        grade: arm === 'careful' ? 'premium' : 'utility',
+      };
+      return {
+        ...state,
+        livestock: [...state.livestock, dairyHerd],
+        inventory: [
+          ...state.inventory.filter((lot) => lot.id !== 'CF-LOT'),
+          ...(saleableUnits > 0
+            ? [milkLot as FarmState['inventory'][number]]
+            : []),
+        ],
+      };
+    },
   );
 }
 
@@ -648,6 +1355,69 @@ function powerLens(
   }));
   return lensSpec(id, 'environmental', seam, arms, (state, arm) =>
     priced(power(assets(state), arm), arm),
+  );
+}
+
+/**
+ * Solar-radiation prompt lens (F-06): both arms host a one-acre solar site on
+ * the same seed and differ only in the year's solar regime (drought vs cool).
+ * The season is priced through the real weather resolver, conversion and
+ * settlement authorities, so the delta is radiation-driven settled cash rather
+ * than a synthetic availabilityFactor.
+ */
+function solarRadiationGenerationLens(): LensCounterfactualSpec {
+  return lensSpec(
+    'solar-radiation-generation-farmer',
+    'environmental',
+    'season solar radiation (drought vs cool) -> convert_field_to_energy -> settle_energy_contracts',
+    ['sunny', 'low-radiation'],
+    (state, arm) => {
+      const seed = energyWeatherSeedForState(state);
+      const regimeKind = arm === 'careful' ? 'drought' : 'cool';
+      const climate: FarmState['climate'] = {
+        ...state.climate,
+        regime: {
+          id: `CF-${regimeKind}`,
+          regimeId: `cf-${regimeKind}`,
+          kind: regimeKind,
+          startedYearIndex: 0,
+          startedDay: 1,
+          endsYearIndex: state.clock.yearIndex,
+          endsDay: 365,
+          severity: 1,
+        },
+      };
+      const field = state.fields.find(
+        (candidate) =>
+          candidate.energyUse === undefined &&
+          candidate.cropStand === undefined,
+      );
+      if (field === undefined) return state;
+      const converted = convertFieldToEnergy(
+        state,
+        field.id,
+        'solar',
+        state.clock,
+        1,
+      );
+      if (!converted.ok) return state;
+      const dailySolarMj = (day: number) =>
+        weatherForRunDay({
+          seed,
+          climate,
+          yearIndex: state.clock.yearIndex,
+          day,
+        }).solarMj;
+      const seasonSolarMj = energySeasonSolarMjTotal(365, dailySolarMj);
+      const settleClock = { ...state.clock, day: 365 };
+      const settled = settleEnergyContracts(converted.state, settleClock, {
+        solarMjSeasonTotal: seasonSolarMj,
+        dailySolarMj,
+      });
+      if (!settled.ok) return converted.state;
+      const exported = settlePowerExport(settled.state, settleClock);
+      return exported.ok ? exported.state : settled.state;
+    },
   );
 }
 
@@ -774,24 +1544,679 @@ const WEAK: Patch = {
   valueCents: 200_000,
   feedReserveValueCents: 5_000,
 };
+/** Heat-load lens arms: identical herd and reserves, only shelter/airflow differ. */
+const HEAT_LENS_SHELTERED: Patch = {
+  healthPct: 100,
+  valueCents: 48_000,
+  feedReserveKg: 2_000,
+  feedReserveValueCents: 60_000,
+  waterReserveL: 4_000,
+  feedLot: { components: ['layer-ration'] },
+  shelterKind: 'barn',
+  ventilationAirflowHours: 16,
+};
+const HEAT_LENS_EXPOSED: Patch = {
+  healthPct: 100,
+  valueCents: 48_000,
+  feedReserveKg: 2_000,
+  feedReserveValueCents: 60_000,
+  waterReserveL: 4_000,
+  feedLot: { components: ['layer-ration'] },
+  shelterKind: 'open',
+  ventilationAirflowHours: 0,
+};
+
+/** Hottest seeded day of the crop year, so the lens opens on a real heat peak. */
+function heatLensPeakDay(
+  seed: string,
+  climate: FarmState['climate'] | undefined,
+): number {
+  let peakDay = 1;
+  let peakMaxC = Number.NEGATIVE_INFINITY;
+  for (let day = 1; day <= DAYS_PER_CROP_YEAR; day += 1) {
+    const tMaxC = weatherForRunDay({
+      seed,
+      ...(climate === undefined ? {} : { climate }),
+      yearIndex: 0,
+      day,
+    }).tMaxC;
+    if (tMaxC > peakMaxC) {
+      peakMaxC = tMaxC;
+      peakDay = day;
+    }
+  }
+  return peakDay;
+}
 const SOUND: Patch = { condition: 95, resaleValueCents: 500_000 };
 const WORN: Patch = { condition: 25, resaleValueCents: 150_000 };
+
+const DROUGHT_PREPARED: Patch = {
+  healthPct: 100,
+  valueCents: 600_000,
+  feedReserveKg: 2_000,
+  feedReserveValueCents: 40_000,
+  waterReserveL: 8_000,
+};
+const DROUGHT_NEGLECTED: Patch = {
+  healthPct: 45,
+  valueCents: 200_000,
+  feedReserveKg: 0,
+  feedReserveValueCents: 0,
+  waterReserveL: 0,
+};
+const DROUGHT_LENS_START_DAY = 120;
+const DROUGHT_LENS_DURATION_DAYS = 90;
+
+/** Arms a catalog-shaped drought event so the lens season runs the real drought path. */
+function lensDroughtEvent(state: FarmState): EventState {
+  const startTick =
+    (state.clock.yearIndex * DAYS_PER_CROP_YEAR + DROUGHT_LENS_START_DAY - 1) *
+    PHASES_PER_DAY;
+  return {
+    id: `EV-${state.clock.yearIndex}-lens-drought-${DROUGHT_LENS_START_DAY}`,
+    eventId: 'drought',
+    name: 'Drought',
+    yearIndex: state.clock.yearIndex,
+    day: DROUGHT_LENS_START_DAY,
+    phase: 'morning',
+    startTick,
+    expiresAtTick: startTick + DROUGHT_LENS_DURATION_DAYS * PHASES_PER_DAY,
+    severity: 'high',
+    affectedSystems: ['agronomy', 'livestock', 'apiary'],
+  };
+}
+
+/**
+ * Drought-survival lens: the careful arm carries a healthy herd, full feed/water
+ * reserves and standing pasture; the control arm carries a weak herd, empty
+ * reserves and bare pasture. Both arms arm a real drought event and run the
+ * 365-day season, so the NAV delta prices the drought drawdown and mortality.
+ */
+function droughtPastureLens(): LensCounterfactualSpec {
+  const herd = herdTransform((arm) =>
+    choose(arm, DROUGHT_PREPARED, DROUGHT_NEGLECTED),
+  );
+  return lensSpec(
+    'drought-pasture-failure-livestock-farmer',
+    'environmental',
+    'herd reserves/health + pasture forage (drought armed)',
+    ['prepared', 'neglected'],
+    (state, arm) => {
+      const careful = arm === 'careful';
+      const base = herd(state, arm);
+      const fields = base.fields.map((field) =>
+        (field.pastureAcres ?? 0) > 0
+          ? { ...field, forageKgHa: careful ? 2_500 : 0 }
+          : field,
+      );
+      const paddocks = (base.paddocks ?? []).map((paddock) => ({
+        ...paddock,
+        forageKgHa: careful ? 2_500 : 0,
+        residualCm: careful ? 15 : 5,
+      }));
+      return {
+        ...base,
+        fields,
+        ...(base.paddocks === undefined ? {} : { paddocks }),
+        events: [...base.events, lensDroughtEvent(base)],
+      };
+    },
+  );
+}
+
+/** Id of the seasonal-predation lens on the real predation seam. */
+export const SEASONAL_PREDATION_DRIVER_ID = 'seasonal-predation-farmer';
+/** Fixed seed for the lens' isolated 365-night predation year. */
+const SEASONAL_PREDATION_LENS_SEED = '1';
+const SEASONAL_PREDATION_LENS_DAYS = 365;
+
+/**
+ * Predation counterfactual: both arms start as a range layer flock enrolled in
+ * the predation seam and run a full 365-night predation year with the engine's
+ * own draw/settlement. The careful arm pays for electric fence + night penning
+ * through the engine, proofing, and hygiene every 14 days; the control arm
+ * starts with bedding 40 / pests 8 and no controls. The priced NAV delta is
+ * the isolated guarded-vs-preyed terminal difference.
+ */
+function seasonalPredationLens(): LensCounterfactualSpec {
+  return lensSpec(
+    SEASONAL_PREDATION_DRIVER_ID,
+    'environmental',
+    'predation seam: guarded vs preyed over a full 365-day year',
+    ['guarded', 'preyed'],
+    (state, arm) => {
+      const careful = arm === 'careful';
+      const first = state.livestock[0];
+      if (first === undefined) return state;
+      let next: FarmState = {
+        ...state,
+        livestock: state.livestock.map((herd) =>
+          herd.id === first.id ? { ...herd, housing: 'range' } : herd,
+        ),
+      };
+      const registered = registerPredation(next, first.id);
+      if (!registered.ok) return next;
+      next = registered.state;
+      if (careful) {
+        for (const controlId of ['electric_fence', 'night_penning'] as const) {
+          const installed = installPredatorControl(
+            next,
+            first.id,
+            controlId,
+            next.clock,
+            false,
+          );
+          if (installed.ok) next = installed.state;
+        }
+        next = {
+          ...next,
+          livestock: next.livestock.map((herd) =>
+            herd.id === first.id ? { ...herd, predatorProofed: true } : herd,
+          ),
+        };
+      } else {
+        next = {
+          ...next,
+          livestock: next.livestock.map((herd) =>
+            herd.id === first.id
+              ? {
+                  ...herd,
+                  predation: {
+                    ...(herd.predation as NonNullable<typeof herd.predation>),
+                    beddingConditionPct: 40,
+                    pestCount: 8,
+                  },
+                }
+              : herd,
+          ),
+        };
+      }
+      for (let day = 1; day <= SEASONAL_PREDATION_LENS_DAYS; day += 1) {
+        const clock = {
+          yearIndex: state.clock.yearIndex,
+          day,
+          phase: 'night' as const,
+          ticks: (state.clock.yearIndex * 365 + day - 1) * 4 + 3,
+        };
+        next = { ...next, clock };
+        if (careful && day % 14 === 0) {
+          const cleaned = checkBarnHygiene(
+            next,
+            first.id,
+            clock,
+            SEASONAL_PREDATION_LENS_SEED,
+          );
+          if (cleaned.ok) next = cleaned.state;
+        }
+        next = advancePredationNight(next, SEASONAL_PREDATION_LENS_SEED, clock);
+      }
+      return next;
+    },
+  );
+}
+
+const FORAGE_LENS_SEASON_START_DAY = 60;
+const FORAGE_LENS_SEASON_END_DAY = 240;
+const FORAGE_LENS_DAILY_NECTAR_FLOW_KG = 0.08;
+const FORAGE_LENS_HONEY_LB_PER_KG = 2.2046226218487757;
+const FORAGE_LENS_HONEY_CENTS_PER_LB = 500;
+
+/**
+ * Runs the live nectar-collection math over one seeded season. The careful arm
+ * forages under the seeded year's flight weather; the control arm is confined
+ * (grounded every day). Honey quantity comes from `updateColony`, the weather
+ * from `dailyWeather`/`settlementForageIndex` and the grade from
+ * `honeyGradeFromHiveState`, so the lens measures the real mechanic.
+ */
+function seededForagingSeason(
+  seed: string,
+  confined: boolean,
+): { readonly honeyKg: number; readonly forageWeatherStress: number } {
+  let colony: ColonyState = {
+    id: 'CF-COLONY',
+    healthPct: 80,
+    population: 20_000,
+    honeyKg: 0,
+    miteLevel: 0.1,
+  };
+  let stressSum = 0;
+  let days = 0;
+  for (
+    let day = FORAGE_LENS_SEASON_START_DAY;
+    day <= FORAGE_LENS_SEASON_END_DAY;
+    day += 1
+  ) {
+    const wx = dailyWeather(seed, day);
+    const forageWeather = confined
+      ? 0
+      : settlementForageIndex({
+          weather: {
+            tMaxC: wx.tMaxC,
+            tMinC: wx.tMinC,
+            windMs: wx.windMs,
+            precipMm: wx.precipMm,
+          },
+        });
+    stressSum += 1 - forageWeather;
+    days += 1;
+    for (let tick = 0; tick < 4; tick += 1) {
+      colony = updateColony(colony, {
+        nectarFlow: FORAGE_LENS_DAILY_NECTAR_FLOW_KG / 4,
+        miteGrowth: 0,
+        mortalityRate: 0,
+        forageWeather,
+      });
+    }
+  }
+  return {
+    honeyKg: colony.honeyKg,
+    forageWeatherStress: stressSum / Math.max(1, days),
+  };
+}
+
+/** Real seeded honey-foraging counterfactual: flyable season vs confined. */
+function seededForagingLens(): LensCounterfactualSpec {
+  return lensSpec(
+    'bee-foraging-weather-farmer',
+    'environmental',
+    'apiary honey quantity + grade',
+    ['foraging', 'confined'],
+    (state, arm) => {
+      const seed =
+        state.runConfig?.weatherSeed ?? 'bee-foraging-weather-farmer';
+      const season = seededForagingSeason(seed, arm === 'control');
+      const quality = honeyGradeFromHiveState({
+        forageWeatherStress: season.forageWeatherStress,
+      });
+      const quantityLb = Math.floor(
+        season.honeyKg * FORAGE_LENS_HONEY_LB_PER_KG,
+      );
+      const valueCents = Math.round(
+        quantityLb *
+          FORAGE_LENS_HONEY_CENTS_PER_LB *
+          gradeMultiplier(quality.grade),
+      );
+      const colonies: FarmState['apiary'][number][] = state.apiary.map(
+        (colony) => ({
+          ...colony,
+          colony: { ...colony.colony, honeyKg: season.honeyKg },
+          honeyGrade: quality.grade,
+        }),
+      );
+      if (colonies.length === 0) {
+        colonies.push({
+          colony: {
+            id: 'CF-COLONY',
+            healthPct: 80,
+            population: 20_000,
+            honeyKg: season.honeyKg,
+            miteLevel: 0.1,
+          },
+          valueCents: 25_000,
+          honeyGrade: quality.grade,
+        });
+      }
+      return {
+        ...state,
+        apiary: colonies,
+        inventory: [
+          ...state.inventory.filter((lot) => lot.id !== 'CF-LOT'),
+          {
+            id: 'CF-LOT',
+            productId: 'honey_extracted',
+            quantity: quantityLb,
+            unit: 'lb',
+            valueCents,
+            grade: quality.grade,
+          } as FarmState['inventory'][number],
+        ],
+      };
+    },
+  );
+}
+
+/**
+ * Real 365-day hive-siting counterfactual: both arms run the actual
+ * `createApiarySystem` settlement for one year from the same opening colony,
+ * differing only in the persisted seam site kind (yard vs stock_route). The
+ * NAV delta prices the signed siting hazard, not a synthetic honey lot patch.
+ */
+function hiveSitingLens(): LensCounterfactualSpec {
+  const apiarySystem = createApiarySystem(shippedApiaryCatalog);
+  return lensSpec(
+    'hive-siting-environmental-hazards-farmer',
+    'environmental',
+    '365-day apiary settlement at yard vs stock_route',
+    ['safe-site', 'hazard-site'],
+    (state, arm) => {
+      const seed =
+        state.runConfig?.weatherSeed ?? 'hive-siting-environmental-hazards';
+      const field = state.fields[0];
+      let armState: FarmState = {
+        ...state,
+        clock: {
+          ...state.clock,
+          yearIndex: 0,
+          day: 1,
+          phase: 'morning',
+          ticks: 0,
+        },
+        apiary: [
+          {
+            colony: {
+              id: 'CF-B-001',
+              healthPct: 80,
+              population: 20_000,
+              honeyKg: 0,
+              miteLevel: 0.05,
+            },
+            valueCents: 20_000,
+            placement: 'yard',
+            placementFactor: 1,
+            placementConfigured: true,
+          },
+        ],
+        apiarySeams: [
+          {
+            colonyId: 'CF-B-001',
+            siteKind: arm === 'careful' ? 'yard' : 'stock_route',
+            ...(field === undefined ? {} : { fieldId: field.id }),
+          },
+        ],
+      };
+      for (let tick = 0; tick < DAYS_PER_CROP_YEAR * PHASES_PER_DAY; tick++) {
+        const day = Math.floor(tick / PHASES_PER_DAY) + 1;
+        const phase = (['morning', 'afternoon', 'evening', 'night'] as const)[
+          tick % PHASES_PER_DAY
+        ];
+        const completedClock = {
+          ...armState.clock,
+          day,
+          phase,
+          ticks: tick + 1,
+        };
+        armState = apiarySystem.run(
+          { ...armState, clock: completedClock },
+          { completedClock, seed },
+        );
+      }
+      return armState;
+    },
+  );
+}
+
+/**
+ * Heat-dome lens: the control arm carries a real armed `heat_dome` event plus
+ * the calibrated corn pollination-loss band applied to a flowering stand, while
+ * the careful arm avoids the dome window and keeps an unheated stand. The NAV
+ * delta therefore prices the catalogued dome rather than a hand-set yield
+ * pair.
+ */
+function heatDomeLens(): LensCounterfactualSpec {
+  const rule = FLOWERING_HEAT_RULES.corn;
+  const hotDays = 3;
+  const domeLossPerDay = extremeSeverityMidpoint(
+    'heat_dome',
+    'cornPollinationLossPerDay',
+  );
+  const exposedHeatFactor =
+    floweringHeatYieldFactor('corn', rule.stage, 36, hotDays) *
+    (1 - domeLossPerDay);
+  const buildStand = (heatFactor: number) => {
+    const base = createCropStand({
+      cropId: 'corn',
+      baseTempC: 10,
+      gddTarget: 1_000,
+      plantingDay: 100,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 200,
+      yieldUnit: 'bu',
+      valuation: {
+        kind: 'annual',
+        referencePriceCentsPerUnit: 500,
+        harvestCostCentsPerUnit: 100,
+        expectedCutsPerYear: 1,
+        standLifeYears: 1,
+        establishmentCostCentsPerAcre: 0,
+      },
+    });
+    return {
+      ...base,
+      stage: 'mature' as const,
+      gddAccrued: 1_000,
+      cumulativeQuality: 0.9,
+      floweringHotDays: heatFactor < 1 ? hotDays : 0,
+      floweringHeatYieldFactor: heatFactor,
+      shatterPct: 0,
+      biologicalYieldPerAcre: Math.round(200 * 0.9 * heatFactor * 1000) / 1000,
+    };
+  };
+  return lensSpec(
+    'heat-dome-extreme-farmer',
+    'environmental',
+    'growing crops yield (heat-dome pollination band + thermal stress)',
+    ['avoided-dome', 'dome-exposed'],
+    (state, arm) => {
+      const patched = patchFirstField(state, () => ({
+        gddAccrued: 1_000,
+        cropStand:
+          arm === 'careful' ? buildStand(1) : buildStand(exposedHeatFactor),
+      }));
+      return arm === 'careful'
+        ? patched
+        : armCatalogEvent(
+            patched,
+            {
+              id: 'heat_dome',
+              name: 'Heat dome',
+              trigger: 'temperature',
+              annual_probability: 0.1667,
+              duration_ticks: 24,
+              severity: 'high',
+              affected_systems: ['weather', 'agronomy', 'livestock', 'apiary'],
+            },
+            140,
+          );
+    },
+  );
+}
+
+/**
+ * Winterisation close-out lens: both arms open on an irrigated field. The
+ * careful arm stamps the crop-year winterisation and pays the published
+ * 6,000 c utilities/cash fee; the control arm carries the burst stamp and the
+ * 65,000 c repairs/cash bill the Night would post. The 365-day horizon lets the
+ * once-keyed Night burst check confirm the control arm cannot be double-charged.
+ */
+function winterisationLens(): LensCounterfactualSpec {
+  const winterisedDay = 270;
+  const burstUntilDay = 306;
+  return {
+    ...lensSpec(
+      'irrigation-winterisation-farmer',
+      'environmental',
+      'irrigation winterisation close-out vs burst repair ledger (6,000 c vs 65,000 c)',
+      ['winterised', 'burst'],
+      (state, arm) => {
+        const first = state.fields[0];
+        if (first === undefined) return state;
+        const fieldId = first.id;
+        const patched = patchFirstField(state, (field) => ({
+          pivotUniformityPct: field.pivotUniformityPct ?? 95,
+          ...(arm === 'careful'
+            ? {
+                winterisedYearIndex: state.clock.yearIndex,
+                winterisedDay,
+              }
+            : { burstUntilDay, burstCostPosted: true }),
+        }));
+        if (arm === 'careful') {
+          const ledger = postLedgerEntry(
+            patched.ledger,
+            state.clock,
+            `Winterise irrigation: ${fieldId}`,
+            [
+              {
+                accountId: 'utilities',
+                direction: 'debit',
+                amountCents: WINTERISATION_COST_CENTS,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: WINTERISATION_COST_CENTS,
+              },
+            ],
+          );
+          return {
+            ...patched,
+            ledger,
+            finance: {
+              ...patched.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          };
+        }
+        const posted = postOnceKeyedLedgerEntry(
+          patched.ledger,
+          state.clock,
+          `Burst irrigation pipe repair (${fieldId})`,
+          [
+            {
+              accountId: 'repairs',
+              direction: 'debit',
+              amountCents: BURST_PIPE_REPAIR_COST_CENTS,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: BURST_PIPE_REPAIR_COST_CENTS,
+            },
+          ],
+          burstIrrigationRepairOnceKey(fieldId, state.clock.yearIndex),
+        );
+        return {
+          ...patched,
+          ledger: posted.ledger,
+          finance: {
+            ...patched.finance,
+            cashCents: accountBalanceCents(posted.ledger, 'cash'),
+          },
+        };
+      },
+    ),
+    horizonDays: 365,
+  };
+}
+
+/**
+ * Rainfall-regime lens: both arms open on the same seeded state, identical
+ * soil and crop plan, and differ only in the active catalog-backed wet/dry
+ * regime that drives the year's precipitation physics. The crop stand is
+ * priced through the canonical ET-deficit curve and thermal-time shift from
+ * the regime's own multipliers, so the arm is a precipitation mechanism and
+ * never a soil N/P/K proxy.
+ */
+function rainfallRegimeLens(): LensCounterfactualSpec {
+  const shapeFor = (kind: 'wet' | 'drought') =>
+    kind === 'drought'
+      ? {
+          regimeId: 'climate-drought',
+          precipitationMultiplier: 0.7,
+          temperatureDeltaC: 1.5,
+          growingSeasonShiftDays: -7,
+        }
+      : {
+          regimeId: 'climate-wet',
+          precipitationMultiplier: 1.35,
+          temperatureDeltaC: -0.5,
+          growingSeasonShiftDays: 5,
+        };
+  const forcedClimate = (
+    state: FarmState,
+    kind: 'wet' | 'drought',
+  ): NonNullable<FarmState['climate']> => {
+    const shape = shapeFor(kind);
+    return {
+      ...(state.climate ?? {}),
+      regime: {
+        id: `CLIMATE-RAINFALL-LENS-${kind.toUpperCase()}`,
+        regimeId: shape.regimeId,
+        kind,
+        startedYearIndex: state.clock.yearIndex,
+        startedDay: 1,
+        endsYearIndex: state.clock.yearIndex + 1,
+        endsDay: 365,
+        severity: 1,
+        precipitationMultiplier: shape.precipitationMultiplier,
+        temperatureDeltaC: shape.temperatureDeltaC,
+        growingSeasonShiftDays: shape.growingSeasonShiftDays,
+      },
+      lastUpdateYearIndex: state.clock.yearIndex,
+      lastUpdateDay: state.clock.day,
+    };
+  };
+  const yieldFor = (kind: 'wet' | 'drought'): number => {
+    const shape = shapeFor(kind);
+    const etPotential = 500;
+    const effectiveEtRatio = Math.max(
+      0,
+      Math.min(
+        1,
+        shape.precipitationMultiplier *
+          (1 - Math.max(0, shape.temperatureDeltaC) / 10),
+      ),
+    );
+    const waterFactor = etDeficitYieldFactor(
+      'corn',
+      etPotential * effectiveEtRatio,
+      etPotential,
+      'grain_fill',
+    );
+    const thermalFactor =
+      gddForDay(
+        10,
+        10,
+        25,
+        Number.POSITIVE_INFINITY,
+        shape.growingSeasonShiftDays,
+      ) / gddForDay(10, 10, 25, Number.POSITIVE_INFINITY, 0);
+    return Math.round(170 * waterFactor * thermalFactor * 1000) / 1000;
+  };
+  return {
+    ...lensSpec(
+      'rainfall-regime-farmer',
+      'environmental',
+      'climate regime (wet vs drought precipitation over the same seeded year and identical soil)',
+      ['wet-regime', 'dry-regime'],
+      (state, arm) => {
+        const kind = arm === 'careful' ? 'wet' : 'drought';
+        const withStand = patchFirstField(state, () => ({
+          frostGuardOrdinal: 0,
+          frostGuardSurvivalFactor: 1,
+          cropStand: pairedCropStand(yieldFor(kind)),
+        }));
+        return { ...withStand, climate: forcedClimate(withStand, kind) };
+      },
+    ),
+    horizonDays: 365,
+  };
+}
 
 const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
   fieldLens(
     'heavy-rain-crusting-farmer',
-    'field.compaction + soil N',
+    'field.compaction + soil N (proxy until a real dispatcher crusting counterfactual runs)',
     { compaction: 0, ...FERTILE },
     { compaction: 0.9, ...DEPLETED },
     ['replanted', 'crusted'],
+    true,
   ),
-  soilLens(
-    'rainfall-regime-farmer',
-    'soil.N/P/K + organic matter',
-    FERTILE,
-    DEPLETED,
-    ['wet-regime', 'dry-regime'],
-  ),
+  rainfallRegimeLens(),
   soilLens(
     'soil-erosion-runoff-farmer',
     'soil.organicMatterPct + N',
@@ -813,20 +2238,48 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     DEPLETED,
     ['drained', 'waterlogged'],
   ),
-  soilLens(
-    'soil-texture-water-physics-farmer',
-    'soil.waterMm + N',
-    FERTILE,
-    DEPLETED,
-    ['loam', 'compacted-clay'],
-  ),
-  fieldLens(
-    'soil-class-ceiling-stones-farmer',
-    'field.stoneLoad + soil N',
-    { stoneLoad: 0, ...FERTILE },
-    { stoneLoad: 3, ...DEPLETED },
-    ['clean', 'stony'],
-  ),
+  {
+    // Prices soil texture itself: the careful arm holds a loam profile
+    // (FC 200 / WP 80) while the control arm holds a clay profile
+    // (FC 300 / WP 135) at the same relative water level, so texture-derived
+    // conductivity, infiltration and water holding all move the delta.
+    ...lensSpec(
+      'soil-texture-water-physics-farmer',
+      'environmental',
+      'soil.texture + fieldCapacityMm + wiltingPointMm + hydraulicConductivity',
+      ['loam', 'clay'],
+      textureLensTransform('loam', 'clay'),
+    ),
+  },
+  {
+    // Exercises every inherent soil-grading seam named by the prompt: class
+    // ceiling at planting, seeded stone load, stale lime drag (day 1 lime is
+    // stale past the within-horizon window by day 275), and soil N.
+    ...lensSpec(
+      'soil-class-ceiling-stones-farmer',
+      'environmental',
+      'field.soilClass + field.stoneLoad + field.lime + soil N',
+      ['fertile-prime', 'depleted-stony'],
+      (state, arm) =>
+        patchFirstField(state, (first) => ({
+          soilClass: arm === 'careful' ? 'A+' : 'C',
+          stoneLoad: arm === 'careful' ? 0 : 3,
+          soil: { ...first.soil, ...(arm === 'careful' ? FERTILE : DEPLETED) },
+          lime:
+            arm === 'careful'
+              ? { status: 'none' }
+              : {
+                  status: 'incorporated',
+                  appliedYearIndex: 0,
+                  appliedDay: 1,
+                  ...(first.lime?.spreaderId === undefined
+                    ? {}
+                    : { spreaderId: first.lime.spreaderId }),
+                },
+        })),
+    ),
+    horizonDays: 365,
+  },
   soilLens(
     'nutrient-sufficiency-uptake-farmer',
     'soil.N/P/K',
@@ -838,29 +2291,11 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     'long-days',
     'short-days',
   ]),
-  soilLens(
-    'dryland-water-stress-farmer',
-    'soil.N/P/K + organic matter',
-    FERTILE,
-    DEPLETED,
-    ['rainfed', 'dryland-stressed'],
-  ),
-  cropLens('flowering-heat-shatter-farmer', 'growing crops yield', 160, 60, [
-    'protected-bloom',
-    'heat-shattered',
-  ]),
-  cropLens('heat-dome-extreme-farmer', 'growing crops yield', 160, 40, [
-    'shaded',
-    'heat-dome',
-  ]),
-  cropLens('hail-swath-farmer', 'growing crops yield', 160, 50, [
-    'unhailed',
-    'hailed',
-  ]),
-  cropLens('frost-chain-farmer', 'growing crops yield', 160, 55, [
-    'frost-free',
-    'frosted',
-  ]),
+  drylandWaterStressLens(),
+  floweringHeatShatterLens(),
+  heatDomeLens(),
+  hailSwathLens(),
+  frostChainLens(),
   soilLens(
     'wind-drift-downwind-exposure-farmer',
     'soil.organicMatterPct + N',
@@ -868,13 +2303,7 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     DEPLETED,
     ['sheltered', 'wind-drifted'],
   ),
-  cropLens(
-    'humidity-leaf-wetness-disease-farmer',
-    'growing crops yield',
-    160,
-    65,
-    ['dry-canopy', 'disease'],
-  ),
+  humidityLeafWetnessDiseaseLens(),
   cropLens(
     'smoke-lightning-work-window-farmer',
     'growing crops yield',
@@ -882,10 +2311,7 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     70,
     ['open-window', 'window-lost'],
   ),
-  cropLens('multi-year-climate-regime-farmer', 'growing crops yield', 170, 60, [
-    'stable-regime',
-    'adverse-regime',
-  ]),
+  multiYearClimateRegimeLens(),
   machineLens(
     'compound-disaster-campaign-farmer',
     'machine condition + crop yield',
@@ -893,10 +2319,7 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     WORN,
     ['recovered', 'compound-damage'],
   ),
-  cropLens('field-microclimate-farmer', 'growing crops yield', 160, 80, [
-    'sheltered',
-    'exposed',
-  ]),
+  fieldMicroclimateLens(),
   herdLens('cold-wet-newborn-farmer', 'herd health + value', HEALTHY, WEAK, [
     'bedded',
     'chilled',
@@ -908,25 +2331,15 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     WEAK,
     ['full-ration', 'short-ration'],
   ),
-  herdLens('livestock-heat-load-farmer', 'herd health + value', HEALTHY, WEAK, [
-    'cooled',
-    'heat-stressed',
-  ]),
-  lotLens(
-    'heat-milk-cold-chain-farmer',
-    'milk lot value',
-    { valueCents: 120_000, grade: 'A' },
-    { valueCents: 40_000, grade: 'processing' },
-    ['cold-chain', 'broken-chain'],
-    'milk',
-  ),
-  soilLens(
-    'drought-pasture-failure-livestock-farmer',
-    'soil.waterMm + N',
-    FERTILE,
-    DEPLETED,
-    ['watered', 'pasture-failed'],
-  ),
+  {
+    ...heatLoadLens(
+      'livestock-heat-load-farmer',
+      'herd shelter + ventilation vs open lot across the heat season (intake, health, mortality)',
+      ['sheltered', 'heat-stressed'],
+    ),
+  },
+  dairyColdChainLens(),
+  droughtPastureLens(),
   herdLens(
     'weather-fly-lameness-farmer',
     'herd health + value',
@@ -934,10 +2347,7 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     WEAK,
     ['fly-controlled', 'lame'],
   ),
-  herdLens('seasonal-predation-farmer', 'herd health + value', HEALTHY, WEAK, [
-    'guarded',
-    'preyed',
-  ]),
+  seasonalPredationLens(),
   herdLens(
     'stock-water-freezing-farmer',
     'herd health + value',
@@ -961,14 +2371,7 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     ['smoke-clear', 'smoke-tainted'],
     'honey_extracted',
   ),
-  lotLens(
-    'bee-foraging-weather-farmer',
-    'honey lot grade',
-    { valueCents: 100_000, grade: 'A' },
-    { valueCents: 30_000, grade: 'processing' },
-    ['foraging', 'confined'],
-    'honey_extracted',
-  ),
+  seededForagingLens(),
   lotLens(
     'beekeeper-coordination-bloom-spray-farmer',
     'honey lot grade',
@@ -977,14 +2380,7 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     ['coordinated', 'sprayed'],
     'honey_extracted',
   ),
-  lotLens(
-    'hive-siting-environmental-hazards-farmer',
-    'honey lot grade',
-    { valueCents: 100_000, grade: 'A' },
-    { valueCents: 25_000, grade: 'processing' },
-    ['safe-site', 'hazard-site'],
-    'honey_extracted',
-  ),
+  hiveSitingLens(),
   lotLens(
     'mite-seasonality-farmer',
     'honey lot grade',
@@ -1009,13 +2405,7 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     ['timed', 'missed'],
     'honey_extracted',
   ),
-  powerLens(
-    'solar-radiation-generation-farmer',
-    'power availabilityFactor',
-    1,
-    0.5,
-    ['sunny', 'low-radiation'],
-  ),
+  solarRadiationGenerationLens(),
   powerLens(
     'weather-damage-to-panels-farmer',
     'power availabilityFactor',
@@ -1037,30 +2427,42 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     WORN,
     ['warmed', 'cold-start'],
   ),
-  machineLens(
-    'equipment-winter-lay-up-farmer',
-    'machine condition + resale',
-    SOUND,
-    WORN,
-    ['stored', 'exposed'],
-  ),
-  machineLens(
-    'flood-machinery-emergency-farmer',
-    'machine condition + resale',
-    SOUND,
-    WORN,
-    ['recovered', 'submerged'],
-  ),
+  {
+    id: 'equipment-winter-lay-up-farmer',
+    family: 'environmental',
+    seam: 'tool-driven winter lay-up cost vs avoided cold-exposure loss',
+    arms: ['stored', 'exposed'],
+    metric: 'nav',
+    transform: (state) => state,
+    horizonDays: 365,
+  },
+  {
+    ...machineLens(
+      'flood-machinery-emergency-farmer',
+      'machine condition + resale',
+      SOUND,
+      WORN,
+      ['recovered', 'submerged'],
+    ),
+    // Static machinery condition patch: it proves NAV prices condition, not
+    // that the incident-response loop runs. The operational proof lives in the
+    // `flood_response` / `flood_neglect` lifecycle driver pair.
+    proxy: true,
+  },
   soilLens('storm-tile-blowout-farmer', 'soil.N/P/K', FERTILE, DEPLETED, [
     'drained',
     'blown-out',
   ]),
+  // Opening-state proxy (1-day mark-to-market): the delta prices compaction
+  // and machine condition, not a simulated season of muddy passes. Flagged
+  // `proxy: true` until a paired 365-day trafficability run replaces it.
   fieldLens(
     'mud-trafficability-machine-wear-farmer',
-    'field.compaction + machine wear',
+    'field.compaction + machine wear (opening-state proxy)',
     { compaction: 0, ...SOUND },
     { compaction: 0.95, ...WORN },
     ['firm', 'muddy'],
+    true,
   ),
   lotLens(
     'grain-bin-dust-fire-farmer',
@@ -1069,13 +2471,7 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     { valueCents: 30_000, grade: 'smoke_damaged' },
     ['safe-bin', 'dust-fire'],
   ),
-  soilLens(
-    'irrigation-winterisation-farmer',
-    'soil.waterMm + N',
-    FERTILE,
-    DEPLETED,
-    ['winterised', 'burst'],
-  ),
+  winterisationLens(),
   cropLens(
     'weather-spray-stop-breaches-farmer',
     'growing crops yield',
@@ -1090,19 +2486,24 @@ const COUNTERFACTUAL_SPECS: readonly LensCounterfactualSpec[] = [
     WEAK,
     ['delivered', 'delayed'],
   ),
-  herdLens(
-    'thermal-index-early-warning-farmer',
-    'herd health + value',
-    HEALTHY,
-    WEAK,
-    ['warned', 'unwarned'],
-  ),
+  {
+    ...heatLoadLens(
+      'thermal-index-early-warning-farmer',
+      'herd shelter + ventilation vs open lot across the heat season (intake, health, mortality)',
+      ['warned', 'unwarned'],
+    ),
+  },
+  // Declared proxy: prices the soil-water/N state difference, not a full
+  // correlated-rain layout simulation. The live spatial chain (fieldWeather
+  // convective footprint + per-cell settlement) is exercised by the
+  // spatial-convective-rain decorrelation regression instead.
   soilLens(
     'spatial-convective-rain-farmer',
-    'soil.waterMm + N',
+    'soil.waterMm + N (state-patch proxy, not a field-layout simulation)',
     FERTILE,
     DEPLETED,
     ['even-rain', 'convective-patch'],
+    true,
   ),
   verificationLens(
     'ecosystem-credit-integrity-farmer',
@@ -1841,7 +3242,7 @@ export const V6_PERSONA_LENSES: readonly LensCounterfactualSpec[] = [
 export const PAIRED_ENVIRONMENTAL_LENSES: readonly LensCounterfactualSpec[] = [
   crustingRainFieldLens(
     'paired-rain-crusting-farmer',
-    'field.rainMmLast48h + replant cropStand yield (soil/compaction held constant)',
+    'field.rainMmLast48h + replant cropStand yield (synthetic proxy; soil/compaction held constant)',
     0,
     60,
     160,
@@ -1955,6 +3356,11 @@ export const V6_PERSONA_LENS_IDS: readonly string[] = V6_PERSONA_LENSES.map(
 );
 
 export const COLD_START_DRIVER_ID = 'cold_start';
+export const HEAT_LOAD_DRIVER_ID = 'livestock-heat-load-farmer';
+export const THERMAL_INDEX_DRIVER_ID = 'thermal-index-early-warning-farmer';
+
+/** Tool-driven winter lay-up lens id (365-day season comparison). */
+export const WINTER_LAY_UP_DRIVER_ID = 'equipment-winter-lay-up-farmer';
 
 export const COLD_START_DRIVER_SEEDS = ['1', '2', '3'] as const;
 
@@ -2019,6 +3425,10 @@ export const COLD_START_DRIVER_SPEC: LensCounterfactualSpec = {
   transform: (state, arm) => coldStartFleetTransform(state, coldStartArm(arm)),
   steps: [{ tool: 'end_phase', args: () => ({}) }],
   horizonDays: COLD_START_DRIVER_HORIZON_DAYS,
+  // The opening-state transform sets the two fleets' condition/downtime/lay-up
+  // directly; the driver still runs a real season chore policy, but the
+  // headline delta is a priced counterfactual rather than a pure simulation.
+  proxy: true,
 };
 
 export const COLD_START_LENSES: readonly LensCounterfactualSpec[] = [

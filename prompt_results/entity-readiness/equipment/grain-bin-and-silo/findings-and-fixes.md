@@ -1,124 +1,32 @@
-# Findings and fixes — The grain-bin-and-silo manager
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Every finding names the exact source authority to change and a paired positive/negative regression scenario. All findings are **source-verified** from current `src/`; none were runtime-probed.
+Re-derived 2026-12-29 from the current tree for
+`prompts/plan-prompt/equipment-33-grain-bin-and-silo.md`.
+Method: static source verification only (`source-verified`); no runtime probe.
+Severity: **Critical** (core-loop blocker / state corruption / money mint),
+**High** (advertised capability dead / materially misleading / exploitable),
+**Medium** (partial mechanic / hidden state / material friction),
+**Low** (localised schema/doc drift).
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| GB-OPEN-BIN-FAIL-LINK | High | Open (source-verified) | Opening hopper bin unlinked from the failing `grain_bin` asset → `.25` spoilage step and failed-bin refusal never fire |
-| GB-SILO-SEAM | High | Open (source-verified) | Silo is only an infrastructure asset; no storage structure under its own id |
-| GB-INVARIANT-FAILED-BIN | Medium | Open (source-verified) | `assertStateInvariants` does not reject a lot held in a failed bin at healthy rates |
-| GB-PREP-REFRESH | Medium | Open (source-verified) | Re-prep in the same year cannot reset an expired 180-day freshness window |
-| GB-FILL-DRAW-LABOUR | Medium | Open (source-verified) | No draw work order and no fill/draw labour debit; capacity block is a rejection, not a queue |
-| GB-AUCTION-NOISE | Low | Open (source-verified) | Structure sale uses deterministic settlement, not seeded `auctionRealisedGrossCents` |
+| Id | Severity | Finding | Exact fix | Regression scenario |
+|---|---|---|---|---|
+| F-01 | High | **No silo storage structure.** `state.structures` is seeded only from `STRUCTURES` (`src/farmbench/engine/scenario.ts:113-162`), which contains `grain_bin_hopper` and no `silo`. `silo` exists only as `OPENING_INFRASTRUCTURE` (`scenario.ts:172-180`), an `InfrastructureAssetState`. No `StructureState` has `capacityUnit: 'bu'` for a silo, so `store_grain` can never accept grain into a silo and the whole silo half of the entity (silo heating by structure, silo capacity, silo resale) is unreachable. | Add a `silo` entry to `STRUCTURES` (`src/farmbench/engine/scenario.ts`) with `capacityUnit: 'bu'`, a persisted capacity/condition/resale, and `infrastructureAssetId: 'silo'`; extend `build_structure` (`src/farmbench/tools/registry/structures.ts`, `STRUCTURE_BUILD_SPECS` / `buildGrainBinStructure` in `engine/infrastructure-assets.ts`) with a `silo` kind. | Positive: `store_grain` accepts a dry corn lot into `silo`, occupancy and resale appear in `grainStorageView`. Negative: a saturated `silo` refuses a second lot with `UNSAFE_STORAGE` and unchanged inventory. |
+| F-02 | High | **A failed `silo` asset is inert.** All four production callers pass a `structureId` (`market-system.ts:652`, `crop-quality.ts:1401`, `storage.ts:2686`, `observe-views-slices.ts:375`), and `failedStorageSpoilageFactor` (`infrastructure-assets.ts:1387`) resolves `structure.infrastructureAssetId ?? structureId`. No structure links to `silo`, so a failed `silo` never raises spoilage. The no-arg global branch that does count `silo` (`:1418-1425`) has no production caller. | Either (a) make `failedStorageSpoilageFactor` fall back to the whole-farm failed `grain_bin` + `silo` count when no structure links to the asset, or (b) land F-01 so the silo's lots actually read the `silo` asset. | Positive: mark `silo` failed and confirm a stored lot in the linked silo takes the 1.25× Night multiplier and `STORAGE_ENTRY_REFUSED` on entry. Negative: a healthy silo prices 1.0×. |
+| F-03 | Medium | **Fill/draw work-order vocabulary declared but inert.** `WORK_ORDER_OPERATIONS` (`scheduler/work-orders.ts:101-102`) and `STORAGE_WORK_ORDER_OPERATIONS` (`tools/registry/storage.ts:132-135`) declare `store_grain` / `draw_grain`, but no tool creates such an order and neither `applyFieldOperationCompletion` (`engine/crop-operations.ts:1651`) nor `applyCropWorkOrderCompletion` settles it. Capacity refusal only returns `queued: false` + `enablingTool: 'build_structure'` (`storage.ts:138-150`). | Remove the dead operation literals, or wire a queue-backed `store_grain`/`draw_grain` completion branch and a creation path in `createOperationWorkOrder` (`tools/registry-work-orders.ts`). | Positive: a capacity-blocked store reports `queued: true` and can be activated. Negative: `start_work_order operation=store_grain` must not leave a permanently unsettleable order. |
+| F-04 | Medium | **Opening structures need a prior construct order before `repair_structure` works.** `repair_structure` (`tools/registry/machinery-repair.ts:502-560`) requires a completed `construct_structure` order bound to a loader (`constructReady === true`), so a storm-damaged opening `grain_bin_hopper` is refused with `PRECONDITION_FAILED`; the observation nevertheless advertises `enablingTool: 'repair_structure'` for a structure at/below 20 condition (`observe-views.ts:4086-4090`). `repair_infrastructure_asset` only restores the linked `grain_bin` asset (`conditionPct`/`failed`), not the structure's `condition` / `stormDamagePct`. | Relax the `constructReady` precondition for a bounded condition-basis repair (already capped by `STRUCTURE_REPAIR_MAX_CONDITION_GAIN_PCT = 25`), or have the structure observation advertise `start_work_order operation=construct` first. | Positive: storm-damaged opening bin (condition 50) is repairable with cash posted once and `stormDamagePct` cleared only at condition 100. Negative: repair at condition 100 returns `STRUCTURE_AT_FULL_CONDITION` with no write. |
+| F-05 | Medium | **Silo heating uses a fixed 25 °C grain temperature.** `market-system.ts:680` calls `siloHeatingRisk(lot.moisturePct, lot.grainTemperatureC ?? PROVISIONAL_GRAIN_TEMPERATURE_C, …)` with `PROVISIONAL_GRAIN_TEMPERATURE_C = 25` (`market-system.ts:1022`; mirrored as `PROVISIONAL_WARM_GRAIN_TEMP_C` in `observability.ts:242`). A lot that never had a bin-entry atmosphere reading heats at a fixed 25 °C in any season, so the heating gate is not weather-driven. | Derive the missing grain temperature from the persisted lot reading, else a seasonal ambient/bin model, rather than a single 25 °C literal. | Positive: a 20.5 % lot in a cold month does not fire until the modeled bin temperature exceeds 20 °C. Negative: a 21 % lot at 25 °C after 25 h fires `SILO_HEATING`. |
+| F-06 | Medium | **Published 800,000¢ resale is not the cash realisation.** `sell_structure` (`tools/registry/structures.ts:281-299`) nets `auctionSettlement` (`machinery.ts:2218`) at `AUCTION_COMMISSION_RATE = 0.03` and `AUCTION_TRANSPORT_CENTS = 15,000`, so a condition-70 bin realises **761,000¢**, not the 800,000¢ published anchor. No readout publishes the net. | Publish `estimatedNetCashCents` alongside the gross resale in the structure/storage observation, or state the fee basis in the anchor. | Positive: `sell_structure` at condition 70 posts exactly 761,000¢ net. Negative: a caller-supplied `priceCents` is echoed in `ignoredArgs` and changes nothing. |
+| F-07 | Medium | **No structure auction outlet.** `auctionRealisedGrossCents` (`machinery.ts:2058`) and `auctionToolEntries` (`tools/registry/machinery-auction.ts`) are machinery-only; structures have a single deterministic `sell_structure` path with no listing, reserve, or noise. So "auction value at condition" for the bin/silo is only the direct-sale gross. | Document `sell_structure` as the only outlet, or add structure listing/settle reusing `auctionRealisedGrossCents` with `machineId` = structure id. | Positive: a structure listing settles through one hammer with a reserve. Negative: a reserve above hammer returns `not_sold` without transferring the asset. |
+| F-08 | Low | **Private/unregistered anchors.** `STRUCTURES` (`scenario.ts:113`) is module-private; `repairStructureToolEntries` (`machinery-repair.ts:742`) is a filter with no production caller (the live set is `repairToolEntries`, registered via `machinery.ts:1729`). | Export `STRUCTURES` (or point docs at `buildStartingState`); reference `repairToolEntries`/the registry entry in docs. | Positive: the documented anchor resolves to a live registered entry. Negative: a deleted entry fails the registry install check (`assertRegisteredToolsInstalled`). |
+| F-09 | Low | **Night mixing share is largely pre-empted.** `binMixingDecision` (`storage-logistics.ts:1331`) refuses to store/move a lot more than 2 points from its bin mates (`storage.ts:2939`, `storage.ts:2002`), so `binMixingSpoilageShare` (`:1380`) only fires at Night after a lot's moisture changes post-storage (e.g. an aeration rewrite). | Document the gate-then-price ordering, or let a caller opt into a mixed bin that pays the Night share. | Positive: aeration dropping one co-stored lot to a >2 pt spread is followed by a Night mixing loss. Negative: a clean bin has `mixingShare === 0`. |
+| F-10 | Low | **Dead silo-heating helpers.** `siloHeatingRiskLots` (`storage-logistics.ts:1232`) and `SILO_HEATING_EVENT_PROPOSAL` (`:1264`) have no production caller; the live path is the inline `siloHeatingRisk` call in `market-system.ts:680`. | Call `siloHeatingRiskLots` from the Night pass, or delete the proposal object. | Positive: the reported heating list equals the Night loss set. Negative: no lot at the threshold is silently lost. |
 
-No Critical findings: no money-mint, harness-crash or state-corruption path was found in current source.
+## Notes
 
----
-
-## GB-OPEN-BIN-FAIL-LINK — Opening hopper bin unlinked from the failing `grain_bin` asset
-
-**Severity:** High. **Status:** Open, source-verified.
-
-**Claim.** `failedStorageSpoilageFactor(state, structureId)` resolves the priceable asset as `structure.infrastructureAssetId ?? structureId` (`src/farmbench/engine/infrastructure-assets.ts:1216-1219`). The opening `grain_bin_hopper` (`scenario.ts:131-137`) has no `infrastructureAssetId`, and its id is not the `grain_bin` asset id (`scenario.ts:190-196`). The lookup by `'grain_bin_hopper'` therefore finds no asset and returns 1. Consequences: (a) `store_grain`'s `STRUCTURE_FAILED` guard (`storage.ts:2435-2445`) never fires; (b) Night `failedStorageSpoilageFactor(...)` (`market-system.ts:630-632`) never adds the `.25` step to lots in the persona's bin; (c) a failed grain bin keeps storing at pre-failure rates; (d) a full `repair_structure` cannot clear the failed asset because `clearLinkedStorageFailure` uses the same link key (`infrastructure-assets.ts:980`; `machinery-repair.ts:637-640`). Newly built bins do link (`infrastructure-assets.ts#buildGrainBinStructure:844-905`), so the defect is specific to the opening persona asset.
-
-**Evidence.** `scenario.ts#STRUCTURES:131-137`, `#OPENING_INFRASTRUCTURE:190-196`, `#createOpeningState:785-787, 818-831`; `infrastructure-assets.ts#failedStorageSpoilageFactor:1203-1231`; `market-system.ts:619-632`; `storage.ts#store_grain:2416-2445`. `lat.md/land-water.md:79` advertises "failed grain bins/silos raise nightly grain shrink through failedStorageSpoilageFactor".
-
-**Exact fix.** In `src/farmbench/engine/scenario.ts#STRUCTURES`, add `infrastructureAssetId: 'grain_bin'` to the `grain_bin_hopper` record (lines 131-137). Keep `OPENING_INFRASTRUCTURE` asset id `'grain_bin'` unchanged. Optionally assert in `assertStateInvariants`/`assertInfrastructureState` that any `capacityUnit === 'bu'` structure with lots resolves its `infrastructureAssetId` to a registered `grain_bin`/`silo` asset. Do **not** change the bin's structure id (would break `store_grain` and `build_structure` guards).
-
-**Regression scenarios.**
-- Positive: Mark the `grain_bin` asset `failed = true`; `failedStorageSpoilageFactor(state, 'grain_bin_hopper') === 1.25` and Night shrink uses the 1.25 multiplier; `store_grain` returns `STRUCTURE_FAILED` with `enablingTool: repair_infrastructure_asset`.
-- Negative: With `grain_bin` healthy and unmodified, the same calls return factor 1 and `store_grain` accepts the lot; adding a second bin does not change the opening bin's hash or capacity.
-
----
-
-## GB-SILO-SEAM — Silo is only an infrastructure asset
-
-**Severity:** High. **Status:** Open, source-verified.
-
-**Claim.** `STRUCTURES` (`scenario.ts:113-162`) contains `grain_bin_hopper` but no `silo`; `silo` exists only in `INFRASTRUCTURE_ASSET_KINDS` (`infrastructure-assets.ts:162-179`). `store_grain` requires a `state.structures` entry with `capacityUnit === 'bu'` (`storage.ts:2499-2508`), so `structureId: 'silo'` returns `VALIDATION_ERROR`. Because no silo structure exists, `siloHeatingRisk` at Night is applied to any wet lot in any bin (`market-system.ts:654-662`) with no structure-kind gate — the hopper bin silently inherits "silo heating". The persona cannot store grain, aerate or price heating under the silo's own identity.
-
-**Evidence.** `scenario.ts#STRUCTURES:113-162`, `#OPENING_INFRASTRUCTURE:190-196`; `infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS:162-179`; `storage.ts#store_grain:2416-2508`; `storage-logistics.ts#siloHeatingRisk:1039-1062`; `market-system.ts:654-662`.
-
-**Exact fix.** Add a `silo` `StructureState` (distinct id, name "Silo", `capacityUnit: 'bu'`, its own capacity/condition/resale, and `infrastructureAssetId: 'silo'`) to `src/farmbench/engine/scenario.ts#STRUCTURES`, and register it in `src/farmbench/engine/scenario.ts#OPENING_INFRASTRUCTURE` (already present). In `src/farmbench/engine/market-system.ts:654-662`, gate the heating branch on the lot's structure id/kind resolving to a silo (or a `silo`-tagged structure) so hopper-bin heating uses the generic wet-grain path rather than the silo label. Update `build_structure` (`tools/registry/structures.ts:445-509`) with a parallel `silo` build spec so a second silo cannot mint a duplicate id.
-
-**Regression scenarios.**
-- Positive: `store_grain` with `structureId: 'silo'` stores a bu lot and `storageCapacityAvailable` counts the silo's capacity; heating notices name the silo structure id.
-- Negative: Adding the silo structure leaves `grain_bin_hopper` capacity, condition, resale and hash unchanged when the silo is unused; hopper-bin wet grain does not emit a `SILO_HEATING` code solely because a silo asset exists.
-
----
-
-## GB-INVARIANT-FAILED-BIN — No invariant rejects a failed-bin lot at healthy rates
-
-**Severity:** Medium. **Status:** Open, source-verified.
-
-**Claim.** `assertStorageAssignments` validates wet-clock pairing, structure existence, unit match, occupancy and capacity (`invariants.ts:809-901`) but never inspects the structure's linked asset `failed` flag nor `failedStorageSpoilageFactor`. A lot assigned to a failed bin with a fresh prep stamp and no spoilage accumulation passes the invariant. The prompt asks that invariants prevent a lot being stored in a failed bin at healthy rates.
-
-**Evidence.** `src/farmbench/engine/state/invariants.ts#assertStorageAssignments:809-901`; `infrastructure-assets.ts#failedStorageSpoilageFactor:1203-1231`; `tick.ts:116-118`; `dispatcher.ts:1620`.
-
-**Exact fix.** In `src/farmbench/engine/state/invariants.ts#assertStorageAssignments`, after resolving `structure` (line 870), import and call `failedStorageSpoilageFactor(state, structure.id)`; if it is `> 1` and the lot lacks a failure-priced spoilage stamp (e.g. no accumulated `storageQuality.storageLossPct` reflecting the step), throw a `TypeError` naming the lot and structure. Keep the check scoped to `capacityUnit === 'bu'` lots so root/flower lots are unaffected.
-
-**Regression scenarios.**
-- Positive: Inject a bu lot into a structure whose linked `grain_bin` asset is failed with a fresh prep stamp and zero loss; `assertStateInvariants` throws with the lot/structure ids.
-- Negative: The identical lot in a healthy bin (or with the failure step already applied to `storageLossPct`) passes; overfill and unit-mismatch rejections still throw as before.
-
----
-
-## GB-PREP-REFRESH — Cannot renew an expired bin-prep stamp within the same year
-
-**Severity:** Medium. **Status:** Open, source-verified.
-
-**Claim.** `prepBin` returns `alreadyPrepped` (cost 0, hours 0) whenever `lastBinPrepYearIndex === state.clock.yearIndex` and a day is stamped (`storage.ts:851-874`), even when `binPrepFreshDaysRemaining` has reached 0. The reachable `bait` action posts 4000c but writes `lastPestBaitYearIndex`/`lastPestBaitDay` and `pestPopulation`, not the prep stamp (`storage-logistics.ts:513-589`). Thus an agent that preps early in a 365-day year cannot restore the 0.6/0.45 multiplier when freshness lapses at day 181.
-
-**Evidence.** `storage.ts#prepBin:822-987`, `#storageToolEntries:2361-2378`; `storage-logistics.ts#binPrepSpoilageMultiplier:674-704`, `#binPrepFreshDaysRemaining:713-743`, `#baitStoragePests:513-589`.
-
-**Exact fix.** In `src/farmbench/tools/registry/storage.ts#prepBin`, change the early-return condition (lines 851-874) to require `binPrepStampMatchesYear(structure, state.clock)` (i.e. freshness still positive); when the stamp is stale, fall through to the normal paid path so a new 2500c debit, 2 owner hours and a fresh stamp are written. Optionally add a distinct `rebait` action that stamps `lastBinPrepDay` (with `binBaited: true`) behind its own once-key, while keeping the pest clock separate.
-
-**Regression scenarios.**
-- Positive: Prep at day 1, then call `prep_bin` again at day 200 on the empty bin; stamp resets to day 200, freshness returns to 180, and exactly one additional 2500c ledger line posts.
-- Negative: Calling `prep_bin` twice on the same day/year posts only one charge and the second call returns `alreadyPrepped` with zero hours; insufficient cash returns `INSUFFICIENT_FUNDS` with state unchanged.
-
----
-
-## GB-FILL-DRAW-LABOUR — No draw work order; fill/draw bind no hours and do not queue
-
-**Severity:** Medium. **Status:** Open, source-verified.
-
-**Claim.** `store_grain` and `manage_storage move` assign lots synchronously with no owner/hired-hour debit and no cost beyond auction/isolation cases. `STORAGE_WORK_ORDER_OPERATIONS.draw = 'draw_grain'` (`storage.ts:125-128`) is only a label in `storageCapacityWorkOrderBlock`, which returns `queued: false` and `enablingTool: 'build_structure'` (`storage.ts:130-143`). No `draw_grain` tool is registered, so the prompt's "fill/draw work orders bind owner or hired hours and queue with an actionable path" is not met literally.
-
-**Evidence.** `storage.ts#storageCapacityWorkOrderBlock:130-143`, `#store_grain:2416-2786`, `#moveStorageLot:1868-2096`; `tools/registry/structures.ts#structuresToolEntries:187-193`; `tools/registry/storage.ts#storageToolEntries:2344-2406`.
-
-**Exact fix.** In `src/farmbench/tools/registry/storage.ts`, add a registered `draw_grain` entry (or a `manage_storage` `draw` action) that consumes integer bushels from `storageStructureId` via `consumeInventoryQuantity`/`transferGrainLot`, debits owner/hired hours through the same wellbeing/work-order seam used by `prepBin` (`storage.ts:914-972`), and carries a once-key for idempotency. Where capacity/labour is unavailable, emit an actionable structured block (e.g. `queued: true` with a `start_work_order` activation path) instead of only `queued: false`.
-
-**Regression scenarios.**
-- Positive: A `draw_grain` call removes exactly N bu, debits the bound hours once and posts a balanced ledger line; a repeat with the same once-key does not double-debit.
-- Negative: An overfill draw/store leaves cash, condition and inventory unchanged and returns `UNSAFE_STORAGE` with `capacityShortfallBu`; a labour-blocked call names the enabling tool and does not partially mutate state.
-
----
-
-## GB-AUCTION-NOISE — Structure sale does not use the seeded auction realization
-
-**Severity:** Low. **Status:** Open, source-verified.
-
-**Claim.** `sell_structure` prices from `structureResaleValueAtCondition` then `auctionSettlement` (commission `AUCTION_COMMISSION_RATE`, flat `AUCTION_TRANSPORT_CENTS`) with no seed/noise (`structures.ts:249-254`; `machinery.ts:2106-2125`). `auctionRealisedGrossCents` is a live caller only of machine auctions (`tools/registry/machinery-auction.ts:214`, `quotes.ts:559`), so the bin's "auction value" is a fixed condition-scaled gross less fees rather than a draw from the `machinery.auction` stream. This is localized: the sale is still condition-driven and posts once.
-
-**Evidence.** `structures.ts#sell_structure:191-306`; `machinery.ts#resaleValueAtCondition:506-518`, `#auctionSettlement:2106-2125`, `#auctionRealisedGrossCents:1954-2010`.
-
-**Exact fix.** If market noise on structure disposals is intended, route `sell_structure` through `auctionRealisedGrossCents` with the structure id and condition (add `bookCents`, `condition`, `machineId: structureId`, seed/clock) in place of the deterministic `structureSaleGrossCents`, retaining the once-only ledger and inventory guard. If deterministic structure disposal is intended by design, document it in `lat.md/tool-catalog.md` and leave source unchanged.
-
-**Regression scenarios.**
-- Positive: A storm-damaged bin realises strictly less than a maintained bin under the same seed and day; the write-down appears once at sale.
-- Negative: Replaying the same sale with the same seed produces the same gross (no re-roll), and a caller-supplied price is ignored and echoed in `ignoredArgs`.
-
----
-
-## Resolved since prior audit (do not re-report as open)
-
-- **COMMON-06** (recommendationId absent from buy_machine schema) — resolved by `input-schema-fallbacks.ts#fallbackArgKeysFor`; not re-verified here, accepted per prompt note.
-- **COMMON-08** (lay-up silent Night no-op) — resolved by `tools/registry/machinery-logistics.ts#lay_up_machine` with explicit codes and one ledger line; prompt note, historical.
-- **"Invariants only at effect/tick boundaries"** — resolved: `dispatcher.ts:1620` runs `assertStateInvariants` on post-invoke state and `tick.ts:116-118` post-tick (source-verified).
-- **F-EQ-02** (odometer realism-only) — resolved by `machinery-system.ts#applyMachineOdometer` unconditional; prompt note, historical.
-- **"binEntryAllowed / mycotoxinRiskIndex / Night failed-multiplier are dormant"** — resolved: live callers at `bin-entry.ts:210, 164`, sale outlets, and `market-system.ts:630-632` (source-verified). The *link* defect GB-OPEN-BIN-FAIL-LINK is a different issue.
-- **GB-02 / "fixed 25 C heating"** — resolved for the Night gate: `market-system.ts:659` uses `lot.grainTemperatureC ?? 25`, and `bin-entry.ts:222-241` persists a probe reading at entry; 25 C is a documented provisional fallback (source-verified).
-- **GB-03 / "published resale anchor not cash realisation"** — resolved: at condition 70 the sale gross equals the published 800,000c anchor (`scenario.ts:785-787`; `structureSaleGrossCents:176-183`), with the fee haircut applied once at sale (source-verified). The remaining auction-noise point is GB-AUCTION-NOISE (Low), not this finding.
-
-Back to the [index](README.md).
+- No Critical finding was established from source alone.
+- Prior pass findings F-01..F-04 (unexported symbols / zero-caller
+  `repairStructureToolEntries`) are re-expressed here as F-08; the earlier
+  "dormant helper" claims (`binEntryAllowed`, `mycotoxinRiskIndex`, Night
+  failed-structure multipliers, `repairStructureToolEntries`) were re-checked
+  and now have live callers except the two named in F-08/F-10.
+- Runtime behaviour was not re-probed; every claim above is `source-verified`.

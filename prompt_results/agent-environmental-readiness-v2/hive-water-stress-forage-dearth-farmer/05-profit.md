@@ -1,64 +1,76 @@
-# Stage 5 — Profit
+# 05 — Profit
 
-Question: does a fixed-seed hot dry period show a real honey and colony-health loss versus a
-watered counterfactual?
+Does a fixed-seed hot dry period show a real honey and colony-health loss
+versus a watered counterfactual? Evidence: `source-verified` and
+`runtime-probed` (`probes/probe-profit.seed1.ts/.out`).
 
-**Answer: the mechanics make the loss real (honey gain halves, colony health and NAV fall, a
-cheap refill avoids it), but there is no paired fixed-seed counterfactual that measures it, and
-water does not affect honey grade — only quantity.**
+## Design intent
 
-Design intent (`lat.md`): `lat.md/enterprise-economics.md#Apiary quality` grades honey and prices
-extraction/buyer channels; `lat.md/scoring.md` and `src/farmbench/engine/scoring.ts#computeNav`
-assemble NAV from colony value and honey grade. No design doc links water to NAV.
+`lat.md/enterprise-economics.md#Apiary quality` prices honey (`honeyGrade`,
+buyer standing, extraction labour) and `lat.md/livestock.md#Apiary` values
+colonies; `src/farmbench/engine/scoring.ts#computeNav` puts colony value and
+honey grade into NAV. The prompt asks whether the 365-day loop can turn a
+profit.
 
-## What works (static evidence)
+## What works
 
-- **source-verified** a dry colony produces half the nectar (`bees.ts:1303` × `water.nectarFactor
-  = 0.5`) and loses 0.5 health/tick (`bees.ts:1339–1343`); honey gain also scales with health in
-  `updateColony` (`bees.ts:418–423`), so health loss compounds the honey loss.
-- **source-verified** the loss settles into value: `bees.ts:1550–1556` recomputes `valueCents`
-  from population and health each tick, and `scoring.ts:805–806` sums colony `valueCents` into
-  the apiary NAV bucket, read by `scoring.ts#computeNav` (1032). Harvest converts `honeyKg` into
-  saleable pounds and inventory value (`tools/livestock/registry-apiary-harvest.ts:194–195,289`),
-  so less nectar means less cash at sale.
-- **source-verified** the remedy is affordable: `colonyWaterHaulCostCents` (2 c/L, ≤ 300 L per
-  call, `bees.ts:97,159–163`) makes a full tank cost at most 600 cents, small against colony
-  value; the once key lets it be repeated daily under a new id (`04-refill.md`).
-- **source-verified** drought dearth is live (`DROUGHT_DEARTH_SEVERITY = 0.6`; `bees.ts:96,1111–1121,1273–1279`), so a hot dry seed genuinely stresses nectar even before water runs out.
+- **The counterfactual is real.** Fixed seed `1`, days 100–160 (60 days = 240
+  ticks), medium drought event, mean `tMaxC 31.8 °C`, total rain `21.7 mm`.
+  With the same colony and weather, except one 300 L haul at the start:
+  | Metric | Dry | Watered | Delta |
+  |---|---|---|---|
+  | Honey (kg) | 0.41598 | 0.82391 | **+0.40793** |
+  | Health (%) | 99.5 | 100 | +0.5 |
+  | Colony value (¢) | 19,589 | 19,688 | +99 |
+  | Honey value at 500¢/lb (¢) | 459 | 908 | +449 |
+  | NAV total (¢) | 22,186,289 | 22,185,788 | **−501** |
+- **Stress reaches the view and value:** `waterL` is 0 vs 60; honey doubles
+  (drought-limited), the colony value/NAV reflect health, and both
+  `get_observation` and `get_apiary_quality` publish the water state.
+- **Harvest is reachable:** the watered colony's 0.824 kg harvests to a 1 lb
+  `honey_extracted` lot (grade A, `valueCents 500`), while the dry colony's
+  0.416 kg returns `INSUFFICIENT_INVENTORY` (`availableLb 0`).
 
-## Gaps
+## What is broken or missing for an AI agent
 
-- **source-verified + committed-artifact — [Medium]** no paired watered/dry lens:
-  `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES` (1613–1624) has
-  bee lenses (`smoke-and-bees-farmer`, `bee-foraging-weather-farmer`,
-  `hive-siting-environmental-hazards-farmer`, `winter-colony-survival-farmer`) but no
-  `apiary_watered`/`apiary_dry` spec; `scenario.ts:790` opens with no colonies. The prompt's
-  counterfactual is asserted from mechanics, never measured (F3).
-- **source-verified — [Low]** the default 4 L reserve (`bees.ts:91`) means a mild or short hot
-  spell may never stress a colony; without an explicit zero-water opening, the two arms can be
-  identical.
-- **source-verified — [Low]** water stress changes honey *quantity*, not grade: NAV's
-  `honeyGradeCents` (`scoring.ts:662–668`) reads `colony.honeyGrade`, which water does not touch,
-  so the grade-based quality adjustment understates the loss relative to a grade-based stress
-  such as smoke taint.
-- **not re-probed** no `--seed 1` run or counterfactual harness was executed; the operator forbids
-  tests and live model providers. Conclusions here are static file/symbol evidence only.
+| Id | Severity | Finding |
+|---|---|---|
+| M-05 | Medium | **The water loop is uneconomic at this calibration.** A full haul (300 L, 600¢) bought +0.408 kg honey (≈449¢) and +99¢ of colony value over 60 drought days, so NAV fell 501¢. `harvestApiaryHoney` then charges 2,168¢ extraction labour (`extractionLabourCents`) for the 1 lb lot worth 500¢, and selling it is blocked with `TRACEABILITY_INCOMPLETE` until a chain audit is recorded. For a one-colony apiary there is no path to profit from watering. |
+| M-03 | Medium | The colony-health loss is only 0.5 points because the +1/tick recovery caps and masks the 0.5/tick water debit (see [03-stress.md](03-stress.md)). The "colony-health loss" half of the lens is nearly invisible in this window. |
+| M-06 | Medium | At `high` drought severity the drought gate is 0, so honey is 0 in both worlds and watering has no honey payoff at all. Only the medium band leaves the water factor observable. |
+| L-06 | Low | Honey is conserved as `colony.honeyKg` and only reaches cash after `evening`-phase harvest + a traceability audit; the 0.4–0.8 kg scale forces whole-pound rounding where the dry colony cannot even harvest. |
 
-## Fix
+## Calibration notes
 
-- Add an `apiary_watered`/`apiary_dry` lens to
-  `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES` with a hot-dry
-  opening (drought armed, established colonies at `waterL: 0`), a multi-week horizon and a NAV
-  metric pricing honey kg, colony `healthPct`/`valueCents` and haul cost; regenerate the reference
-  artifact and publish the delta.
-- Make the stress graded rather than a cliff (`03-stress.md`) so partial watering shows a partial
-  profit delta, and stamp `waterL: 0` at establishment (`02-draw.md`) so the dry arm is explicit.
+- `WATER_HAUL_CENTS_PER_L = 2` × 300 L = 600¢ per 75-day fill (4 L/day at
+  1 L/tick × 4 phases). At population 20,000 the unstressed nectar flow is
+  `daily_nectar_flow_kg 0.08 / 4 × 2 ≈ 0.04 kg/tick` at full bloom and no
+  weather penalty, but only ∼0.005 kg/tick under a medium drought (× 0.55
+  wildflower gap × 0.125 drought gate), so the 50% water stress loss is a few
+  hundred cents per 60 days — less than the 600¢ haul.
+- `colonyWaterHaulCostCents` caps at `COLONY_WATER_DEFAULT_L × 75 = 300 L`
+  (75 days), while the drought window in the probe was 60 days (240 L
+  consumed, 60 L unused at the end).
 
-## Resolved since prior audit
+## Fixes (exact symbols)
 
-Confirmed here: honey gain and colony health are settled from the water stress through the live
-tick into NAV, so a watered colony genuinely out-produces a thirsty one under the mechanics. The
-remaining work is measurement (the lens) and calibration (the cliff/flat draw), not wiring.
+- **M-05** — re-price the haul against the nectar loss: scale
+  `src/farmbench/engine/bees.ts#WATER_HAUL_CENTS_PER_L` by delivered litres
+  (and the accepted-volume fix from M-01), or raise
+  `COLONY_WATER_STRESS_NECTAR_FACTOR` / the daily nectar flow so the avoided
+  loss exceeds the haul; calibrate the extraction labour in
+  `apiaryExtractionLabour` to lot size (1 hour / 2,168¢ for 1 lb is
+  ~4× the lot's value).
+- **M-03** — apply the water health debit net of the recovery (see
+  03-stress).
+- **M-06** — floor `droughtDesiccationFactor` so a high drought leaves a
+  measurable water channel.
+- **L-06** — allow sub-pound honey lots or buffer honey in the hive until a
+  full pound exists, and have `harvest` document the traceability step.
 
-Evidence: **source-verified** mechanics; **committed-artifact** lens inventory; **not re-probed**
-runtime and NAV deltas.
+## Verification evidence
+
+`probes/probe-profit.seed1.ts` executed on seed `1`; raw output in
+`probes/probe-profit.seed1.out`. NAV was computed with
+`src/farmbench/engine/scoring.ts#computeNav` on each final state.
+

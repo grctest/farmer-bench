@@ -1,74 +1,71 @@
-# Stage 3 — Feasibility: can a valid-right farm still be refused for lack of water?
+# Stage 3 — Feasibility
 
-Lens question: *does `checkIrrigationFeasibility` refuse a pass whose litres exceed discounted
-capacity, with a specific enabling tool?*
+**Question.** Does `checkIrrigationFeasibility` refuse a pass whose litres exceed discounted
+capacity, with a specific enabling tool?
 
-## Intended design
+## Verdict
 
-- `lat.md/land-water.md#Water rights`: `checkIrrigationFeasibility` gates watering;
-  `wellCapacityMm` is the single transient drought discount shared by feasibility and settlement;
-  `assertIrrigationOrderGates` is the single order-time feasibility/setback gate shared by
-  `irrigate_field`, `schedule_irrigation` and `schedule_fertigation`.
-- `lat.md/weather.md#Field weather`: `checkIrrigationFeasibility` reads the single burst gate.
-- `lat.md/crops.md#Soil`: soil-water gates (saturated / below wilting point) reject before any
-  permit accounting.
-- `lat.md/tool-plumbing.md`: a handler is invoked only via `ToolDefinition.invoke`, and handlers
-  are validators around engine settlement so money and rights stay engine-owned.
+**Yes — refusal is live at order time, named, and leaves state untouched; pre-existing
+orders are clamped and disclosed at settlement.** Evidence: `runtime-probed` (seed 1),
+`source-verified`, `doc-verified`.
 
-## What works (source-verified)
+## Runtime evidence (seed 1, domestic well, 40 acres)
 
-1. **Real state mutation on success.** On `ok: true` the function returns the resolved `water`,
-   `right`, `well`, `effectiveMm`, `remainingRightMm` and `capacityMm`
-   (`water-rights.ts:850–858`); order-time the gate writes `water: feasibility.water` back into
-   state (`field-work-irrigation-gates.ts:127–135`). It is not a notice-only result.
-2. **Capacity refusal is real and specific.** `water-rights.ts:824–849` computes
-   `capacityMm = wellCapacityMm(well, acres, severity, right.sourceType) − pumpedToday(...)`,
-   compares `input.mm > capacityMm`, and returns `code: 'WELL_CAPACITY_EXCEEDED'` with
-   `wellId`, `remainingCapacityMm`, `requestedMm`, `suggestedMm`, `enablingTool: 'irrigate_field'`,
-   `remedies: ['reduce_mm','split_across_days','end_drought']` and a plain-language reason.
-3. **Valid-right checks are live and ordered.** `ensureFieldWater` (257–293) lazily creates a
-   right/well only when `parcelSupportsIrrigation` sees a pivot or the home-yard farmstead well;
-   otherwise `NO_WATER_RIGHT` (756–762). Expired rights are refused (279–284). Order-time,
-   `applyIrrigateCompletion` refuses with `NO_WATER_RIGHT`/`WATER_RIGHT_EXPIRED` plus
-   `enablingTool: 'buy_water_right'` (`water-rights.ts:1770–1795`). Then come acreage
-   (`WATER_RIGHT_ACREAGE_EXCEEDED`, 797–808), annual volume (`WATER_RIGHT_EXCEEDED`, 809–823),
-   burst pipe, saturated soil and below-wilting gates (731–796).
-4. **All irrigation booking routes share the gate.** `irrigate_field`
-   (`field-work.ts:468–488`), `schedule_irrigation` (`crop-animal-expansion.ts:291–344`) and
-   `schedule_fertigation` (346–387) all call `assertIrrigationOrderGates`; the gate also checks
-   failed well/pump infrastructure assets (`IRRIGATION_ASSET_FAILED` with
-   `repair_infrastructure_asset`, lines 40–60). This closes the bypass the earlier audit worried
-   about.
-5. **Settlement re-checks, clamps and discloses.** `applyIrrigateCompletion`
-   (`water-rights.ts:1800–1854`) recomputes capacity with `droughtSeverityForState(state)` and
-   applies `appliedMm = max(0, min(effectData.mm, remainingRightMm, remainingCapacityMm))`. A
-   clamp posts `IRRIGATION_CAPACITY_CLAMPED` with requested vs deliverable mm; a zero-deliverable
-   pass returns state with only that notice and the over-allocation violation (no silent water,
-   no silent success). Over-allocation is recorded as an `irrigation_allocation` violation even
-   when clamped.
-6. **Rejection codes are translated for the agent.** `WATER_REJECTION_SENTENCES`
-   (`observe-alerts.ts:3313–3330`) covers every feasibility code including
-   `WELL_CAPACITY_EXCEEDED`; `waterRejectionEnablingTool` (3332–3345) maps right failures to
-   `buy_water_right`, burst to `repair_burst_pipe`, everything else to `irrigate_field`. The field
-   observation publishes `nextRejectionCode`, `nextRejectionReason` and `enablingTool`.
-7. **Availability-zero purchase is refused.** `buy_water_right` returns `SOURCE_UNAVAILABLE_DROUGHT`
-   with severity and availability factor when `waterSourceDailyCapacityLpm(source, severity) <= 0`
-   (`water.ts:394–423`), so a surface right cannot be bought into a zero-supply drought.
+`wellCapacityMm` (`src/farmbench/engine/water-rights.ts:366`) turns 138 LPM at 0.65 pump
+efficiency into:
 
-## What is broken / missing for the agent
+- severity 0: **1.22762 mm/day** (10,172 L/day / 40 acres)
+- severity 1: **0.92071 mm/day** (7,629 L/day / 40 acres, the 25% well cut from
+  `waterSourceDroughtAvailability` in `src/farmbench/catalog/water.ts:74`)
 
-- **F5 (engine boundary):** `checkIrrigationFeasibility` trusts `input.droughtSeverity`
-  (`water-rights.ts:828`); every in-tree caller passes the state-derived value, but the pure helper
-  itself can be forked to severity `0`. No public tool exposes it, so this is hardening rather than
-  a reachable agent exploit.
-- **F2 (regime branch):** a climate-regime drought without an event produces severity `0`, so
-  `capacityMm` is the undiscounted value and nothing is refused. The supply-side refusal the lens
-  promises exists only for event-armed droughts.
-- **F6 (readout divergence):** `get_water_status` and `fieldDecisionProjection` call
-  `wellCapacityMm` with the default `sourceType = 'well'`, while feasibility and settlement use
-  `right.sourceType`. For the domestic-well persona the numbers agree; for a surface/reclaimed
-  right the readout can advertise capacity the gate will refuse.
+Dispatcher `irrigate_field`:
 
-**Stage verdict:** working and reachable for the persona. The pass is genuinely refused, the
-refusal names an enabling tool and remedies, and clamped passes are disclosed and discharged.
-Residual findings F2, F5, F6.
+| Call | Result |
+|---|---|
+| high drought, `mm: 1` | `WELL_CAPACITY_EXCEEDED`, `remainingCapacityMm: 0.920714651346658`, `suggestedMm: 0.92`, `enablingTool: 'irrigate_field'`, remedies `reduce_mm` / `split_across_days` / `end_drought` |
+| high drought, `mm: 0.5` | `OK` → work order `WO-001` (`active`) |
+| no drought, `mm: 1` | `OK` → work order `WO-001` (`active`) |
+
+After the refusal, `water.irrigationEvents` is still length 0 — no state mutation, no
+settlement. The same pass on the same valid 25 ML right is accepted without the event, so a
+valid right can still be refused irrigation solely because of the drought discount.
+
+The gate lives in `checkIrrigationFeasibility` (`src/farmbench/engine/water-rights.ts:718`),
+runs before permit/well accounting, and is shared by `irrigate_field`, `schedule_irrigation`
+and `schedule_fertigation` through
+`assertIrrigationOrderGates`
+(`src/farmbench/tools/registry/field-work-irrigation-gates.ts:58-76`).
+
+## Clamped settlement
+
+A work order created before the drought (1.0 mm) is not stranded: at completion the
+settlement recomputes the discounted capacity and caps delivery
+(`applyIrrigateCompletion`, `src/farmbench/engine/water-rights.ts:1784-1803`). The probe
+settled `WO-CLAMP` under a severity-1 event:
+
+- delivered depth **0.92071 mm**, not 1.0 mm
+- `IRRIGATION_CAPACITY_CLAMPED` notice ("requested 1.00 mm but only 0.92 mm was
+  deliverable; applied 0.92 mm")
+- one `utilities`/`cash` posting of 5 cents for the delivered 0.14904 ML
+- one irrigation event recorded with the same energy (`0.4127 kWh`) and cost
+
+Doc anchor: [[lat.md/land-water.md#Water rights]].
+
+## Caveat — stale unit test
+
+`tests/unit/water-fixes-tariff-observation.test.ts:136-160` fails in the current tree. Its
+fixture uses a **surface** right (`sourceType: 'surface'`, reliability 75%) and expects a
+severity-1 event to leave 0.75 × capacity. The current source-graded surface cut takes
+availability to 0 at severity 1 (`catalog/water.ts:74-78`), so
+`remainingCapacityMm` is 0 and the assertion at line 158 misses by 20.02 mm. The 0.75
+discount is the well rule and is correct for `sourceType: 'well'` (proved by
+`tests/unit/engine/water-rights.test.ts` and by this probe). Fix the fixture expectation
+(F-05).
+
+## How to fix
+
+- Update the WF-08 fixture to use a `well` source for the 0.75 assertion, or assert the
+  surface cut goes to 0 at severity 1.
+- Optionally add `capacityBasis: 'well' | 'surface' | 'reclaimed'` to the refusal payload so
+  the agent can see why the cap moved.
+

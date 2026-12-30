@@ -1,29 +1,74 @@
-# Snapshot watermark farmer — agent-readiness audit
+# Prompt: The snapshot watermark farmer
 
-Lens: **append cursors advance exactly once per commit and replay cannot skip or duplicate rows.** Persona: an AI agent playing a full 365-day season through the tool surface, committing every phase, reading the stream back through replay, and forcing rollback/rescan scenarios.
+Audit of the append-cursor / replay lens for
+`prompts/extra-prompts/integrity/07-snapshot-watermark-farmer.md`, re-derived on
+2026-12-29 against the current `src/`, `lat.md/` tree and a fixed-seed `--seed 1`
+dispatcher probe.
 
-Scope: the watermark/append-cursor seam (`persistence/snapshot-storage.ts`, `persistence/run-store.ts`, `runner/session-commit.ts`, `runner/session-snapshot.ts`, `runner/replay-cursor.ts`, `persistence/grid-snapshots.ts`) and the public tool surface around it. All evidence is static (source, callers, committed docs/artifacts); no runtime probe or season simulation was run, per the operator brief.
+## Overall verdict
 
-**Verdict: AT RISK.** The exactly-once arithmetic on the live commit path holds by construction: phase commits are one SQLite transaction, ledger/event rows are content-addressed with a payload-equality guard, and the append watermark is a write-side optimisation rather than a replay authority. What does not hold is the 365-day persisted season around it: every nightly snapshot re-serialises the full 1 m raster for every field, which puts a one-year run store in the multi-GB range against an 8 GiB archive cap ([F-01](findings-and-fixes.md#f-01-high)), and several cursor-adjacent seams are dead, unobservable or mis-bound ([F-04](findings-and-fixes.md#f-04-medium), [F-05](findings-and-fixes.md#f-05-medium), [F-06](findings-and-fixes.md#f-06-medium), [F-10](findings-and-fixes.md#f-10-low)). The watermark contract itself is sound but rests on an unstated append-only precondition ([F-03](findings-and-fixes.md#f-03-medium)).
+**Partially ready — exact-once cursor advancement holds on the live phase-mode
+dispatcher path, but the cursor is operator-internal, is not agent-observable,
+and rollback leaves orphan append rows beyond the restored cursor.**
 
-## Stage documents
+- **What passes:** every successful phase commit in `snapshotMode: 'phase'`
+  advances the append cursor exactly once, atomically inside the same SQLite
+  transaction that appends ledger/event rows and writes the snapshot; replays
+  from committed snapshots are hash-verified and duplicate-free; commit retries
+  neither duplicate snapshots nor double-advance the cursor.
+- **What fails:** the append cursor is never exposed to the agent (no tool, no
+  observation field, and `SessionPersistence` cannot read it); the only
+  not-zero-safe reader (`readWatermarksOrNull`) is wired to
+  `RunStore.readAppendWatermarks`, which has **zero production callers**; after a
+  rollback + rescan the normalized ledger table retains rows past the restored
+  cursor (`readLedgerEvidence` returned 47 rows against a 40-row cursor in the
+  probe); replay never consults the cursor at all; and `snapshotMode: 'nightly'`
+  advances the cursor once per night checkpoint, not once per commit.
+- **Reachability:** there is no public tool to read the cursor, no public tool to
+  replay, and no public tool or CLI to roll back. Those three stages of the
+  operational loop are reachable only through the store API / CLI / tests.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Phase/day/tick/rounds are visible; no append cursor or watermark is surfaced to the agent. |
-| 2 | Watermark read | [02-watermark-read.md](02-watermark-read.md) | `readWatermarks` has one live caller (`persistLedgerAndEvents`); it is not the replay authority. |
-| 3 | Commit phase | [03-commit-phase.md](03-commit-phase.md) | `commitSessionPhase` → one transactional `commitPhase`; snapshot/day-log dedupe; grid append is the unbounded part. |
-| 4 | Watermark write | [04-watermark-write.md](04-watermark-write.md) | `writeWatermarks` is inside the append transaction, but is a count, not an identity, over rewriteable arrays. |
-| 5 | Row parsing | [05-row-parsing.md](05-row-parsing.md) | Replay bounds by `state_snapshot.id` and verifies hashes; `parseSnapshotRow` still accepts a NULL hash. |
-| 6 | Rollback probe | [06-rollback-probe.md](06-rollback-probe.md) | `truncateRunAfter` resets watermarks; its only caller (`restoreSessionMutable`) has no production caller. |
-| 7 | Replay probe | [07-replay-probe.md](07-replay-probe.md) | Snapshot replay is complete and ordered; grid restore and `--resume --until-day` have cursor bugs. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Unit tests pin cursor increments; no committed persisted 365-day cursor artifact exists. |
+## Evidence summary
 
-Full ranked list: [findings-and-fixes.md](findings-and-fixes.md) (1 High, 5 Medium, 9 Low).
+| Check | Result | Evidence class |
+|---|---|---|
+| Cursor advances exactly once per phase commit | Pass — 16/16 probe commits matched state counts | `runtime-probed` |
+| Cursor write is atomic with append | Pass — single transaction (`commitPhaseImpl`) | `source-verified` + `runtime-probed` |
+| Commit retry does not double-advance | Pass — snapshot + cursor unchanged | `runtime-probed` |
+| Replay is duplicate-free and lossless | Pass — 17 frames, 0 duplicate ticks, 0 repeated diff adds | `runtime-probed` |
+| `parseSnapshotRow` verifies hashes on read | Pass | `source-verified` |
+| Cursor observable through public tool surface | Fail — no tool, no observation field | `runtime-probed` |
+| `readWatermarks` returns the cursor to a live consumer | Fail — zero production readers | `source-verified` |
+| Rollback + rescan leaves no rows past the cursor | Fail — 7 orphan ledger rows retained | `runtime-probed` |
+| Nightly mode advances cursor once per commit | Fail — batches at night snapshot only | `runtime-probed` |
+| Full 365-day dispatcher year | Not run — bounded by simulator cost | limitation |
 
-## Evidence labels
+## Report contents
 
-- **source-verified** — read in this checkout (file/symbol cited).
-- **committed-artifact** — a committed doc or reference artifact supports the claim.
-- **estimated** — derived arithmetic from published constants, not measured.
-- **runtime-probed** — none: the operator brief forbids tests and long simulations, so no `--seed 1` dispatcher probe was run.
+- [verification.md](verification.md) — probe, commands, evidence classes, limitations
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact fixes
+- [01-orientation.md](01-orientation.md) — is the cursor visible before a commit?
+- [02-watermark-read.md](02-watermark-read.md) — `readWatermarks` and its live callers
+- [03-commit-phase.md](03-commit-phase.md) — `commitSessionPhase` and per-commit advancement
+- [04-watermark-write.md](04-watermark-write.md) — atomicity of `writeWatermarks`
+- [05-row-parsing.md](05-row-parsing.md) — `parseSnapshotRow` and replay bounds
+- [06-rollback-probe.md](06-rollback-probe.md) — rollback and rescan behavior
+- [07-replay-probe.md](07-replay-probe.md) — full-replay exactness
+- [08-evidence-settlement.md](08-evidence-settlement.md) — seed-1 discovery vs year-scale limits
+
+Probe artifacts:
+
+- `probes/probe-watermark.seed1.ts`
+- `probes/probe-watermark.seed1.out`
+
+## Method
+
+- Evidence classes used: `source-verified` (symbol and live-caller chain read in
+  the current tree), `runtime-probed` (fixed-seed `1` dispatcher/storage probe),
+  `committed-artifact` (shipped seed-1 reference JSON).
+- Probe command:
+  `bun prompt_results/agent-extra-readiness/integrity/snapshot-watermark-farmer/probes/probe-watermark.seed1.ts`
+- A full 365-day dispatcher year was not executed (the simulator costs 10 s+ per
+  simulated day here). Year-scale evidence is limited to source verification and
+  the committed seed-1 reference artifacts.
+

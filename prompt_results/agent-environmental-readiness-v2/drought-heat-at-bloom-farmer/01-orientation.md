@@ -1,71 +1,108 @@
-# Stage 1 - Orientation
+# 01 — Orientation
 
-Re-audit, static only: no runtime probe, no 365-day run. Evidence labels:
-**source-verified** unless stated otherwise.
+## Scope
 
-## What works (source-verified)
+`get_apiary_quality`, `get_field_status`, observation alerts; can the agent
+see the climate regime, drought state, and heat forecasts before committing
+hives?
 
-- `get_climate` reports the active regime record, bounded history and matching
-  catalog definition (`src/farmbench/tools/registry/advanced-systems.ts#climateTool`,
-  lines 2884-2910), so the regime is visible before hives are committed.
-- `get_extreme_outlook` publishes the heat-dome annual probability,
-  `armedThisYear`, the 32 C trigger, `requiredHotDays: 5`, the current
-  `hotDayStreak`, minimum duration, the pollination-loss band and, when a dome
-  is active, its `impactBandMidpoint`/`tMaxUpliftC`
-  (`src/farmbench/tools/registry/events.ts`, lines 99-190). Its
-  `enablingTool` is `get_events`.
-- `get_events` publishes active and armed events with their stage
-  (`src/farmbench/tools/registry/events.ts`, lines 91-94).
-- `get_field_status` publishes stand stage, `floweringHotDays`, `pollinationPct`
-  and water-stress readouts (`src/farmbench/engine/observe-views.ts`, lines
-  3853-3855 and 3323-3325).
-- The observation apiary block publishes `forageIndex`, `inBloom`,
-  `nectarWindow`, `bloomCalendar`, varroa season, winter risk and split gates
-  (`src/farmbench/engine/observe-views.ts#projectApiaryBlocks`, lines
-  4323-4492). `get_apiary_quality` publishes forage index, drought severity,
-  water, varroa, winter risk and buyer standing
-  (`src/farmbench/tools/registry/foundation.ts#apiaryQuality`, lines 778-900).
-- Forecasts carry p10/p50/p90 bands and a published uncertainty label
-  (`lat.md/weather.md#Forecasts`).
+## What works
 
-## Gaps for an agent
+- **Climate regime readout exists.** `get_climate`
+  (`src/farmbench/tools/registry/advanced-systems.ts:3008`) returns the active
+  persisted regime (kind, severity, end day), bounded history and matching
+  catalog definition. On seed 1 after one phase tick it returns
+  `climate-normal` / `neutral`, severity 0.775. Documented in
+  `lat.md/weather.md#Climate regimes`.
+- **Heat-dome outlook exists.** `get_extreme_outlook`
+  (`src/farmbench/tools/registry/events.ts:100`) returns the dome annual
+  probability (0.1667), trigger temp (32 °C), required hot-day streak (5),
+  armed-this-year status, the current `hotDayStreak`, and min duration. The
+  `HEAT_DOME_REQUIRED_HOT_DAYS` split is live
+  (`src/farmbench/engine/events.ts:534`).
+- **Apiary quality readout exists.** `get_apiary_quality`
+  (`src/farmbench/tools/registry/foundation.ts:200,832`) returns per-colony
+  health, honey, `forageIndex`, `forageGates`, `inBloom`, `droughtSeverity`,
+  water and contract state; `apiaryObservationProjection`
+  (`src/farmbench/engine/apiary-quality.ts:1327`) is the shared projection.
+- **Observation alerts surface the raw event.** An active `drought` event
+  produces `event:EV-0-armed-drought-…` in `buildObservation(...).alerts`
+  (`src/farmbench/engine/observe.ts:5509`), and the heat dome produces a
+  `Heat dome` alert. `get_field_status` returns soil/weather/stand state.
+- **Forecasts exist for gaps.** `weatherForRunDay` and the forecast band helpers
+  (`src/farmbench/engine/weather.ts`) can express a 0–7 day outlook through
+  the observation/field views; `lat.md/weather.md#Forecasts` documents the
+  p10/p50/p90 band.
 
-- **Published drought severity can contradict the severity the apiary tick
-  uses.** `get_apiary_quality` publishes
-  `droughtActive ? droughtSeverityForState(state) : 0`
-  (`foundation.ts`, lines 789-790 and 885). `droughtSeverityForState` returns
-  0 unless a drought *event* is active (`src/farmbench/engine/water-rights.ts`,
-  lines 393-402), while the apiary tick charges 0.6 for a drought *regime* and
-  0.8 for any drought event (`src/farmbench/engine/bees.ts`, lines 1111-1121).
-  In a regime-only drought the card says 0 while forage is cut to 25%.
-  (Medium, N5)
-- **No apiary heat-at-bloom alert or card.** The only apiary alert family is
-  storage taint/hold (`src/farmbench/engine/observe-alerts.ts#apiaryStorageAlerts`,
-  lines 2735-2775). The crop flowering-heat alert points at
-  `get_field_status` only (lines 1346-1379), and `heat_dome` is deliberately
-  skipped by the staged watch/warning notices
-  (`src/farmbench/engine/events.ts`, line 310). (Low, N7)
-- **The main `ApiaryObservation` carries no drought severity field** even
-  though its `forageIndex` is computed from a severity
-  (`src/farmbench/engine/observe.ts`, lines 1662-1728 versus
-  `observe-views.ts`, line 4440), so the observation cannot explain its own
-  forage number.
-- The apiary weather views never include the heat-dome temperature uplift
-  (stage 4, N4).
-- **The official 7-day forecast is not regime-aware.** `get_weather_forecast`
-  calls `forecastWeatherWithConfidence` without climate options
-  (`src/farmbench/tools/registry/observe.ts`, lines 552-560), so
-  `forecastWeather` falls back to `dailyWeather(seed, targetDay)` with the
-  default `normal` regime (`src/farmbench/engine/weather.ts`, lines 604-656).
-  In a drought or heat regime the forecast looks like a normal year, and an
-  active heat dome is invisible in it. (Medium, M9)
-- Unlike the older report, no apiary-facing "dearth" alert exists; dearth is
-  only a tick-side health effect and a `forageDearthTicks` counter in
-  `get_apiary_quality`/`manage_bees inspect`.
+## What is broken or missing for an AI agent
 
-## Verdict
+1. **No regime before the first tick.** On the opening morning
+   (`--seed 1`, day 1 morning), `get_climate` returns `regime: null` and an
+   empty history because the climate system only runs at the first phase end.
+   The agent cannot see the season's climate regime before committing capital
+   to hives. Evidence: runtime-probed (`get_climate` → `{"regime":null}`).
+2. **`get_extreme_outlook` rejects its own documented arguments.**
+   The handler reads `eventId` and `includeDeclaredTrigger`, but the generated
+   fallback schema in `src/farmbench/tools/input-schema-fallbacks.json` only
+   admits `action`, `fieldId`, `field_id`. Calling with either argument returns
+   `VALIDATION_ERROR: must NOT have additional properties`, so the declared
+   35 °C × 5-day trigger and `liveBand` metadata promised by
+   `lat.md/weather.md#Daily weather` are unreachable. Evidence: runtime-probed.
+3. **No pre-loss drought/nectar alert.** `apiaryAlerts`
+   (`src/farmbench/engine/bees.ts:943`) has no drought or forage-dearth branch
+   until `forageDearthTicks > 28`; `environmentalReadinessAlerts`
+   (`src/farmbench/engine/observe-alerts.ts:1399`) has no drought/nectar alert;
+   the apiary bloom alert is calendar-based (`apiaryBloomActive(clock.day)`).
+   The only drought signal in the observation is the raw `Drought` event notice,
+   which arrives on the first active tick and does not tell the agent that
+   nectar will be desiccated, what the severity is, or which tool to use.
+   Evidence: runtime-probed (`buildObservation` during an active drought showed
+   only `event:EV-0-armed-drought-99`).
+4. **Heat forecasts do not reach the apiary or the observation weather.**
+   `projectApiaryBlocks` (`src/farmbench/engine/observe-views.ts:6674`) and
+   `buildObservationContext`'s `todayWeather` call
+   `weatherForStateRead` without `events`/`tick`, so an active heat dome's
+   `tMaxUpliftC` is invisible (observation showed 31.9 °C while settlement
+   resolved 40.9 °C). `createApiarySystem` also calls `weatherForRunDay` without
+   `events` (`src/farmbench/engine/bees.ts:1169`). Evidence: runtime-probed.
+5. **`get_field_status` has no drought or heat fields.** Filtering its top-level
+   keys for `heat|drought|weather` returned none; drought severity is only
+   exposed on the water service view and `get_apiary_quality`, not on the field
+   record an agent inspects before planting or siting hives. Evidence:
+   runtime-probed.
+6. **The climate regime cannot be selected.** `get_climate` is read-only and no
+   registry entry exposes a regime setter (`rg "climate" src/farmbench/tools/registry`
+   finds no setter). See [02-regime-application.md](02-regime-application.md).
 
-**Exposed for the raw signals, only partly exposed for apiary-specific risk.**
-Regime, heat-dome outlook, field heat days and apiary forage all have tools;
-the apiary's own drought number is not the one settlement uses, and heat at
-bloom has no apiary read at all.
+## How the agent actually behaves here
+
+At day 1 the agent can see the field soil, no colonies yet, and a `null`
+climate. It must `manage_bees action=establish` blind to the year's regime.
+Once the first tick passes, the regime is readable, but the only drought
+signal is the raw event; the agent is not told the nectar consequence or the
+enabling tool.
+
+## Fixes
+
+- Resolve/publish `state.climate.regime` when the run is created (or fall back
+  to `climateRegimeForYear` inside the `get_climate` handler) so the opening
+  read is populated.
+- Give `get_extreme_outlook` an explicit `inputSchema` with `eventId` and
+  `includeDeclaredTrigger`, or add those keys to
+  `src/farmbench/tools/input-schema-fallbacks.json`.
+- Add a `drought_nectar` alert in `apiaryAlerts`/`environmentalReadinessAlerts`
+  driven by `droughtSeverityForState` with `enablingTool: 'get_apiary_quality'`
+  and `manage_bees action=feed/water`, and a pre-bloom heat alert driven by
+  `forecastWeather` + the crop's `FLOWERING_HEAT_RULES` threshold.
+- Pass `events: state.events, tick: clock.ticks` into the observation and
+  apiary weather resolution so heat-dome uplift is visible before loss.
+- Add `droughtSeverity` and `floweringHeatRisk` to `get_field_status`.
+
+## References
+
+- `lat.md/weather.md` — climate regimes, forecasts, work windows
+- `lat.md/events-markets.md` — events and their published lifecycle
+- `lat.md/livestock.md` — apiary readouts and contracts
+- `lat.md/environmental-systems.md` — environmental readiness integration
+- Source: `weather.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`,
+  `bees.ts`, `apiary-quality.ts`, `events.ts`, `registry/events.ts`

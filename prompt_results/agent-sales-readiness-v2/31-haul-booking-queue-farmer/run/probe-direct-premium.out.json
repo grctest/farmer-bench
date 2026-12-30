@@ -1,0 +1,12 @@
+{
+  "schedule": "OK",
+  "haul": "OK",
+  "freightCents": 2220,
+  "settle": {
+    "code": "OK",
+    "dest": "direct_csa",
+    "realizedPriceCentsPerBu": 537,
+    "premiumCentsPerBu": 97,
+    "settlementCents": 229540
+  }
+}

@@ -1,39 +1,52 @@
-# Forward HTA min-price farmer — agent-readiness audit
+# Prompt: The forward HTA min-price farmer
 
-Lens: four contract variants (`forward`, `hta`, `basis`, `min_price`) settle at locked, spot,
-spread or floor price with moisture gates and shortfall buybacks. Persona: an AI agent running one
-fixed-seed 365-day season through the public tool surface (no live model provider). Docs read: the
-non-test `lat.md` graph (sales-relevant pages in full; UI pages filtered for sales terms) plus
-`README.md`.
+Audit report for `prompts/sales-prompts/34-forward-hta-min-price-farmer.md`, re-derived from the current tree and a fixed-seed `--seed 1` dispatcher probe on 2026-12-29.
 
-**Verdict: NOT-READY.** The clean-delivery core is real: all four variants sign, persist a pricing
-variant, and settle at distinct engine prices with real cash (seed-1 probes below). But the forward
-tech tree does not survive a season: the provider schema for `sign_marketing_contract` omits the
-arguments its handler requires (buyer, quantity, type, payment day, capacity, max moisture), a
-moisture-spec rejection writes contract state the invariant hub rejects, a wet shortfall does the
-same, `cancel_forward_contract` and `claim_force_majeure` can never commit, and a seller shortfall
-is re-read as a *buyer* default that haircuts the farm's own receivable by 50% and blacklists the
-buyer.
+## Verdict
 
-## Stage documents
+**Conditionally agent-ready — mechanics are live and economically real, but discovery is incomplete.**
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | One forward offer; no variant menu or fee bands before signing; sales slice pruned away. |
-| 2 | Signing | [02-signing.md](02-signing.md) | `sign_marketing_contract` persists every variant, but its provider schema hides required args. |
-| 3 | Fees | [03-fees.md](03-fees.md) | Min-price fee is charged; HTA/basis lock fees and deferred storage are display-only. |
-| 4 | Variant pricing | [04-variant-pricing.md](04-variant-pricing.md) | Locked/spot/spread/floor all resolve at settlement; HTA lock is one-shot. |
-| 5 | Moisture gates | [05-moisture-gates.md](05-moisture-gates.md) | Spec reject is excused but invariant-invalid; severe elevator reject is silent shortfall. |
-| 6 | Settlement | [06-settlement.md](06-settlement.md) | Live every-phase settlement posts cash/receivable through `sellSpotLot`. |
-| 7 | Shortfall | [07-shortfall.md](07-shortfall.md) | Real buyback and payable, but mislabelled as buyer default with an inert lien. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Seed-1 probes: cash lands clean, moisture/exit paths break. |
+- The four-variant forward loop (locked / spot / spread / floor) signs, prices, gates, settles and posts real cash through the public tool surface.
+- The suspected "advisory-only HTA/fee seam" is **not** advisory: `priceHtaContract`, `FORWARD_PREMIUM_BPS`, `MIN_PRICE_FEE_BPS` and `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT` are all on a live settlement path and move cash in the seed-1 probe.
+- The agent cannot *see* the four variants, their fee bands or its open contracts before it commits: `get_market_offers` exposes only the plain forward quote, and the `Observation.contracts` slice is gated by a counter that nothing ever increments.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked register.
+## Evidence summary
 
-## Evidence labels
+| Check | Result |
+|---|---|
+| Source symbol anchors resolved | 8/8 (0 missing) |
+| Cited `lat.md` anchors | 3/3 resolved |
+| Live caller chain for every prompt-named helper | yes (see [verification.md](verification.md)) |
+| Fixed-seed `--seed 1` dispatcher probe | executed, 1,460 ticks (365 days), 0 harness errors |
+| Contract variants signed and settled | forward, hta, basis, min_price, deferred_pay — all real postings |
+| Caller price attempt | rejected (`VALIDATION_ERROR`) |
+| Moisture-gated delivery | 400 bu rejected at gate, 0 shortfall, 0 revenue |
+| Shortfall buyback | 400 bu short, 465,600c charged |
+| Value landed in cash/NAV/standing | cash 10,696,688c, NAV 23,053,058c, buyer standing 50 → 60 |
 
-**source-verified** = read in this checkout; **runtime-probed** = executed here on seed 1 through the
-play CLI dispatcher or a direct engine probe (scripts reproduced in
-[08-settlement-and-evidence.md](08-settlement-and-evidence.md)); **committed-artifact** = committed
-doc/artifact; **not-run** = a full 365-day scored season was not executed (operator compute
-restriction), so long-horizon claims rest on code chains plus the targeted probes.
+## Report contents
+
+- [01-orientation.md](01-orientation.md)
+- [02-signing.md](02-signing.md)
+- [03-fees.md](03-fees.md)
+- [04-variant-pricing.md](04-variant-pricing.md)
+- [05-moisture-gates.md](05-moisture-gates.md)
+- [06-settlement.md](06-settlement.md)
+- [07-shortfall.md](07-shortfall.md)
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+Probe artifacts: [run/probe-forward-hta.ts](run/probe-forward-hta.ts) and [run/probe-forward-hta.output.txt](run/probe-forward-hta.output.txt).
+
+## Evidence classes
+
+- `runtime-probed` — observed in the fixed-seed `--seed 1` dispatcher probe (`bun prompt_results/agent-sales-readiness-v2/34-forward-hta-min-price-farmer/run/probe-forward-hta.ts`).
+- `source-verified` — resolved against the current `src/` tree, with live-caller chain checked.
+- `documented` — stated in `lat.md` / `README.md`.
+
+## Method
+
+- 365-day season on seed `1`. The clock is advanced through the engine's real `markets` tick system (`createMarketSystem`, the only caller of `settleDueForwardContracts`); every agent action and read goes through `invokeTool` / the public dispatcher.
+- Inventory lots are injected on each delivery day so storage decay does not contaminate the contract-side price/grade/moisture observation.
+- Current source anchors were checked for file presence, symbol presence, export status and live callers across `src/`.

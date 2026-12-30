@@ -1,54 +1,76 @@
-# Agent-readiness v6 — The conservation-lease farmer
+# Prompt: The conservation-lease farmer
 
-**Audit target:** `prompts/scenario-prompts/78-conservation-lease-farmer.md`
-**Audit mode:** Source-only audit. No tests, no check chain, no live model provider, and no fixed-seed dispatcher probe (operator did not authorize one).
-**Audit date:** 2026-12-18
-**Report folder:** `prompt_results/agent-readiness-v6/conservation-lease-farmer/`
+Audit of `prompts/scenario-prompts/78-conservation-lease-farmer.md`, re-derived from
+current source on 2026-12-29. Scope is the annual non-crop land-enterprise tech
+tree (conservation easements and hunting leases) under the public tool surface
+over a full 365-day season.
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+**Partially functional** (source-verified, no runtime probe).
 
-- **Technical support:** The four public land-enterprise tools are registered exactly once, provider-visible, phase-legal, reachable from an opening farm, dispatch to live handlers, post balanced ledger entries, are observed in `get_observation`/`get_land_enterprise_status`, and are validated by the invariant hub. The Night breach sweep and the year-boundary sweep have live callers. **One High defect breaks the core value proposition:** partial-acre conservation enrollments do not remove the enrolled acres from cropping, because the only acres-based gate has no live tool caller.
-- **Economic viability:** **Not verifiable from source as profitable, and source arithmetic plus committed artifacts point the other way.** Published bands are 6,500 c/acre/year (conservation easement) and 2,500 c/acre/year (hunting lease); an immediate early exit returns 20% (clawback), netting at most 5,200 c/acre and 2,000 c/acre. The committed reference-year artifact records three fixed seeds as unprofitable (per `lat.md/validity-evidence.md`), and no source or artifact establishes that this persona clears a positive-profit floor. A source-only audit cannot claim runtime success.
+- **Technical support**: exposed, reachable, executed, persisted and settled
+  end-to-end for the two published enterprises. One high-severity cropping-gate
+  hole (partial-acre enrollments leave the whole field fully croppable) and one
+  economic exploit (flat 20% clawback makes enroll-then-terminate pay 80% of the
+  annual rent for a one-day commitment) remain. Duties, Night breach detection,
+  expiry and NAV settlement are wired. See `findings-and-fixes.md`.
+- **Economic result**: not established by a 365-day run (no fixed-seed dispatcher
+  probe was authorized). Source-derived arithmetic shows the published payments
+  are far below calibrated crop returns: `6,500 c/ac/yr` easement and
+  `2,500 c/ac/yr` hunting lease versus `24,500–33,000 c/ac/yr` Story County cash
+  rent and `12,000–18,000 c/ac/yr` FINBIN top-20% net farm income. A pure
+  conservation-lease operation is economically thin on the standard calibration;
+  the dominant strategy is the early-exit double-dip, not the honest annual lease.
 
-## Severity counts
+### Re-audit guard status (from the prompt's implementation notes)
 
-| Severity | Open findings | Resolved since prior audit |
-|---|---:|---:|
-| Critical | 0 | 1 (same-year enroll/terminate/re-enroll cash mint) |
-| High | 1 | 0 |
-| Medium | 0 | 0 |
-| Low | 2 | 1 (NAV receivable double-count claim) |
+| Prior item | Result in current source | Evidence |
+|---|---|---|
+| Critical: enroll → terminate → re-enroll in the same year to mint cash each cycle | **Resolved.** `enrollLandEnterprise` now refuses a field with a `cycles` row for the current `yearIndex`, and `terminateLandEnterprise` writes that row. | source-verified (`land-enterprises.ts:249-260`, `426-433`) |
+| High: partial-acre enrolled acres remain croppable | **Still open.** Confirmed at the current owner. | source-verified (CF-01) |
+| Low (F1): `landEnterpriseNavBucket` excluded from total while docs claim folded in at par | **Stale / not open.** `lat.md/scoring.md` now states the annual payment is realised in cash and the memo bucket is excluded; `assembleNav` matches it. | source-verified (`scoring.ts:1054`, `1071-1092`, `lat.md/scoring.md:41`) |
 
-## Evidence legend
+## Persona parameters recorded
 
-- **source-verified** — derived by direct read of current `src/farmbench` / `lat.md` in this session.
-- **committed-artifact** — read from a dated committed document or reference artifact; evidence of record, not proof of today's runtime.
-- **runtime-probed** — a fixed-seed public-dispatcher execution. **None performed** (probe skipped by operator instruction).
-- **historical** — a prior audit's stated finding, treated as a lead only; verified or refuted against current source.
+- Seed: none (no probe executed; proposed fixed seed for a later authorized run:
+  `conservation-lease-v6`).
+- Ruleset: `standard` / realism systems (`dispatcher.ts` builds
+  `catalogSystemOptions(..., 'realism_v1', ...)`), difficulty `standard`.
+- Opening scenario: canonical `standard` (`CANONICAL_OPENING_ID`), one 40-acre
+  leased field `F-001`, opening cash `10,000,000 c`.
+- Horizon: 365 crop-year days (year 0), four-phase clock (`M/A/E/N`).
+- Runtime probe: **not performed** (no explicit operator authorization).
 
-## Seed / ruleset / scenario / horizon record
+## Evidence classes
 
-No seed was executed. Reference context used from docs only:
+- `source-verified` — read from the current tree in this pass; all stage tables use it.
+- `committed-artifact` — not relied on for persona claims.
+- `runtime-probed` — none.
+- `historical` — prior report contents were replaced; prior notes are used only as leads.
 
-- Seeds: `1`, `2`, `3` (committed fixed seeds in `lat.md/validity-evidence.md`; v6 persona fallback seed `'3'` per `lat.md/scoring.md`) — **committed-artifact**.
-- Ruleset: `realism_v1` is the ruleset string hard-coded in `src/farmbench/engine/facade.ts#endPhase` and passed to `catalogSystemOptions` — **source-verified**.
-- Opening scenario: `src/farmbench/engine/scenario.ts#buildStartingState` (named lessor stamped from `NAMED_LANDLORD_ID`) — **source-verified** via `lat.md/community-welfare.md`.
-- Horizon: one 365-day crop year / four phases/day (README, `lat.md/scoring.md`) — **source-verified**.
+## Report contents
 
-## Index
+- [01-orientation.md](01-orientation.md)
+- [02-enrollment.md](02-enrollment.md)
+- [03-cropping-stop.md](03-cropping-stop.md)
+- [04-notices-and-duties.md](04-notices-and-duties.md)
+- [05-termination-and-expiry.md](05-termination-and-expiry.md)
+- [06-opportunity-cost.md](06-opportunity-cost.md)
+- [07-profit-and-repeatability.md](07-profit-and-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-1. [Stage 1 — Orientation](01-orientation.md)
-2. [Stage 2 — Enrollment](02-enrollment.md)
-3. [Stage 3 — Cropping stop](03-cropping-stop.md)
-4. [Stage 4 — Notices and duties](04-notices-and-duties.md)
-5. [Stage 5 — Termination and expiry](05-termination-and-expiry.md)
-6. [Stage 6 — Opportunity cost](06-opportunity-cost.md)
-7. [Stage 7 — Profit and repeatability](07-profit-and-repeatability.md)
-8. [Findings and fixes](findings-and-fixes.md)
-9. [Verification and evidence classification](verification.md)
+## Method
 
-## Scope notes
-
-Per the prompt's guardrails, land purchase/sale, crop production on the remaining acres, energy conversion, marketing, and owner life/succession were not audited except where an enrollment decision directly changes them. No source, test, catalog, config, or `lat.md/` file was modified.
+- Read every non-test `lat.md` document directly under `lat.md/` (not
+  `lat.md/tests/**` or `lat.md/.cache/**`), plus root `README.md` and
+  `CHANGELOG.md`; `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and
+  `lat.md/tools.md` were used as the implementation map.
+- Traced `TOOL_REGISTRY` → `providerVisibleTools` → `exportToolSchemas` →
+  `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` →
+  `invokeTool` → handler → engine → Night (`events`) → observation → ledger/NAV
+  → invariants.
+- Confirmed `exportToolSchemas()` output for the four tools by static registry
+  introspection (not a simulation/dispatcher run).
+- Did not run `bun test`, the full check chain, or a live model provider.

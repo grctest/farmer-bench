@@ -1,33 +1,45 @@
-# Stage 5 — Sale gate and price authority
+# Stage 05 — Sale gate and price authority
 
-**Verdict: Pass** (Low helper/authority drift PH-A5). All rows `[source-verified]` unless marked `[committed-artifact]`.
+## Stage verdict
+
+**Partially pass.** The expiry/withdrawal gate is enforced at every outlet and at engine settlement. Caller-supplied prices are ignored. The `gradedLotPriceCentsPerKg` register price, however, is only used by `sell_direct`; `sell_spot` and `settle_elevator` book the graded lot's value as a *ceiling* over the market quote, so the advertised packhouse premium can be forfeited at those outlets.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence / exact symbol | Class |
+| Gate | Check | Evidence | Class |
 |---|---|---|---|
-| Exposed — `sell_direct` / `sell_product` accept `processed_*` | Pass | `markets.ts:927-961` finished-good branch; `market-channels.ts:515,876-894`; schema admits `product/lotId/quantity` | source-verified |
-| Effective — engine price for `processed_*` | Pass | `#finishedGoodPriceCentsPerKg` `value-added-processing.ts:206-214`; register used at `markets.ts:169`, `market-channels.ts:515` | source-verified |
-| Effective — engine price for `-GRADED` lots | Pass (with PH-A5) | `settledLotPriceCents` over `lot.valueCents` + market quote `market-sale-paths.ts:476-708`, invoked `market-channels.ts:1204-1244` | source-verified |
-| Caller prices ignored at every outlet | Pass | `ignoredArgs` from `FINISHED_GOOD_PRICE_ARGS`/`IGNORED_SALE_PRICE_ARGS`/`grade` `market-channels.ts:922-932`, `markets.ts:942-947`; price filters `input-schema-fallbacks.ts:752,1402-1416` | source-verified |
-| Gate parity — graded lots gated at every outlet | Pass | direct `:854`; product `:186,212,1019`; spot `engine/markets.ts:994`; Night fill `market-system.ts:1539`; elevator/logistics `logistics.ts:1536`; community `community.ts:415`; processing intake `value-added-processing.ts:903-908` | source-verified |
-| Finished-good gate at every outlet | Pass | `#finishedGoodSaleGate` `value-added-processing.ts:625-666`; used at `markets.ts:185,239`, `market-channels.ts:877`, `community.ts:429`, `markets-specialty.ts:963`, `market-system.ts:1612` | source-verified |
-| Blocked sale names the disposal/recovery tool | Pass | `gradedLotSettlementBlock` `value-added-processing.ts:527-545` → `dispose_expired_finished_good` / `get_food_safety_status`; direct `:864-866` | source-verified |
-| Design intent | Pass | `lat.md/crop-operations.md#Value-added processing` (`:121`), `lat.md/community-welfare.md` (`:27`) | committed-artifact |
+| Exposed | Outlet registrations | `sell_direct` (`market-channels.ts:499`), `sell_product` (`markets.ts:1372`), `sell_spot` (`markets-tool-sell-spot.ts:123`), `settle_elevator` (`logistics.ts:1486`), `donate` (`community.ts:1415`) | source-verified |
+| Exposed | `sell_direct` and `sell_product` accept `processed_*` | `sell_direct` resolves `finishedPrice = finishedGoodPriceCentsPerKg(crop)` (`market-channels.ts:547`) and prices finished goods from the register; `sell_product` routes finished goods to `sellFinishedGoodLot` (`markets.ts:1387-1400, 185-300`) | source-verified |
+| Exposed | Caller prices/grade ignored | `sell_direct` collects `FINISHED_GOOD_PRICE_ARGS`, `IGNORED_SALE_PRICE_ARGS`, `grade`, `gradeId` into `ignoredArgs` (`market-channels.ts:983-992`); `sell_product` echoes `ignoredArgs` for finished goods (`markets.ts:1395-1406`); `sellSpotLot` ignores caller price unless `priceIsStateDerived` (`markets.ts:1041-1052`) | source-verified |
+| Reachable | Every outlet resolves the persisted lot and grade | `sell_direct` resolves the lot by requested id or eligible lot (`market-channels.ts:600-705`); `sell_spot` resolves by lot or crop (`markets-tool-sell-spot.ts:400-425`); `settle_elevator` by lot id (`logistics.ts:1545-1552`); `sell_product` selects saleable lots (`markets.ts:197-210`) | source-verified |
+| Executed | Gate is enforced at every outlet | `sell_direct` explicit `gradedLotSaleGate` (`market-channels.ts:890-909`) plus `lotSettlementGuard` (`964`); `sell_spot` via `lotSettlementGuard` (`markets-tool-sell-spot.ts:447`) and `sellSpotLot` (`markets.ts:1004`); `settle_elevator` `gradedLotSettlementBlock` (`logistics.ts:1612-1625`) plus guard (`1631`); `sell_product` `gradedLotSaleGate` (`markets.ts:228`) and `lotSettlementGuard` (`270`); community `deliver_to_coop`/`donate` guards (`community.ts:617, 1514`) and neighbor `neighbourSaleBlock` (`engine/community.ts:417-426`) | source-verified |
+| Effective | Gate blocks expired/withdrawal lots at engine level | `sellSpotLot` invokes `gradedLotSettlementBlock` before any mutation (`markets.ts:1004-1009`; `value-added-processing.ts:532-556`) | source-verified |
+| Effective | Price authority is caller-proof | `finishedGoodPriceCentsPerKg` derives from `PROCESSING_LINES` (`value-added-processing.ts:211-218`); `gradedLotPriceCentsPerKg` derives from `lot.valueCents / lot.quantity` (`:467-480`); neither reads caller input | source-verified |
+| Effective | Price authority is *consistent* across outlets | **No.** `gradedLotPriceCentsPerKg` has exactly one caller, `market-channels.ts:891` (`sell_direct`), which sets `marketPriceCentsPerUnit = max(channelPrice, gradedRegisterPrice)` (`:1322`) with `bookValueIsCostBasisOnly: true`. `sell_spot` passes only the market quote and `valueCents` (`markets-tool-sell-spot.ts:636-676`), so `settledLotPriceCents` pays `min(bookValuePerUnit, gradeAdjustedMarketPrice)` (`market-sale-paths.ts:882-905`); `settle_elevator` does the same. | source-verified |
+| Effective | Finished-good gate is still the same at all outlets | **No.** `finishedGoodSaleGate` is called by `sell_direct`, `sell_product` and community paths, but `sell_spot` has no call; the engine-level `sellSpotLot` only calls `gradedLotSettlementBlock` (graded-only). A `processed_*` lot cannot currently get a `sell_spot` crop quote, so this is a defence-in-depth gap rather than an open exploit (F-11). | source-verified |
+| Observable | Grade/price readouts disclose the authority | `sell_direct` echoes `gradedRegisterPriceCentsPerKg` (`market-channels.ts:1461-1466`); `get_value_added_status` publishes line profiles and batch shelf life (`registry/value-added-processing.ts:226-320`) | source-verified |
+| Settled / durable | Sales post once and update inventory | `sellSpotLot` consumes inventory, credits `crop_sales`, debits cash (`markets.ts:1074-1120`); `sell_direct` adds channel labour and standing updates; `sell_product` routes `sellFinishedGoodLot` to the same engine | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / action & exact schema:** `sell_direct` (domain `markets`, phase `M/A/E`; keys include `action, lotId, lot_id, crop, product, quantity, qty, channel` from `COMMON_TOOL_ARG_KEYS`), `sell_product` (order 52, domain `markets`, phase `M/A/E`, `markets.ts:912-918`; keys `action, product, productId, crop_id, quantity, qty, lot_id`); `COMMON_TOOL_ARG_KEYS:1199` supplies camelCase aliases such as `lotId`.
-- **Registration & availability predicate:** `sell_product` is additionally exposed on a farm with processed inventory / value-added lines or batches via `hasValueAddedInventory` (`registry.ts:1058-1061,1077`); `sell_direct` is a normal markets-domain tool.
-- **Handler:** `sell_direct` resolves the lot and channel, gates graded lots (`:851-870`) and finished goods (`:876-894`), computes a state-derived price (`:1192-1244`), settles via `sellSpotLot` (`:1259`), echoes ignored price/grade keys (`:922-932,1370`). `sell_product` takes the finished-good branch when `finishedGoodPriceCentsPerKg(product) !== undefined` (`:927-961`), otherwise redirects crop lots to `sell_spot`/`sell_direct` (`:975-985`) and still gates any graded lot it encounters (`:1018-1030`).
-- **Engine mutation:** `settledLotPriceCents` (`:476-708`) returns a state-derived per-unit price capped by the market quote; `sellSpotLot` (`engine/markets.ts:994`) rejects blocked graded lots before consuming inventory/cash; `sellFinishedGoodLot` (`markets.ts:169-262`) uses the register price and applies lien/gates.
-- **Scheduler/Night caller:** Night fills re-check the graded gate before settlement (`market-system.ts:1539`) so a fill cannot turn a blocked lot into a harness throw inside `sellSpotLot`.
-- **Persisted state & invariants:** gates read only persisted `gradedAt*`/`gradedSpoiled`/batch/spoilage/withdrawal/lien fields; no caller field can clear them; `assertSaleAmounts` and ledger once-keys keep settlement single-post.
-- **Observation / alert:** blocked sales return `code` plus `reason` and `enablingTool` (`dispose_expired_finished_good` / `get_food_safety_status` / `process_harvest_lot`); `get_postharvest_status` and observation `gradedLots` publish age/shelf-life/spoiled with `enablingTool: 'sell_direct'`.
-- **Ledger / NAV settlement:** direct and product paths post one cash/crop-sales entry via the shared settlement; caller price marks are echoed as `ignoredArgs`, never posted.
-- **Exact source symbol:** `value-added-processing.ts#gradedLotSaleGate`, `#gradedLotSettlementBlock`, `#gradedLotPriceCentsPerKg`, `#finishedGoodPriceCentsPerKg`, `#finishedGoodSaleGate`; `market-sale-paths.ts#settledLotPriceCents`; `market-channels.ts`/`markets.ts` sale handlers; `engine/markets.ts#sellSpotLot`.
-- **Evidence class:** source-verified (design intent committed-artifact).
+| Trace point | Exact source |
+|---|---|
+| Public tools | `sell_direct` (`market-channels.ts:499`), `sell_product` (`markets.ts:1372`), `sell_spot` (`markets-tool-sell-spot.ts:123`), `settle_elevator` (`logistics.ts:1486`), `dispose_expired_finished_good` (`registry/value-added-processing.ts:326`) |
+| Schema | `sell_direct` accepts `crop`, `channel`, `quantity`, optional `lotId`, and price/grade args that are ignored; `sell_product` accepts `product`/`quantity` and ignores finance price aliases; `sell_spot` requires `crop`/`cropId`; `settle_elevator` accepts `lot_id` or legacy preview fields. |
+| Registration / availability | `sell_direct` in `markets` domain, `M/A/E`; `sell_product` is livestock-gated but stays visible for processed inventory/lines (`registry.ts:1116-1140`); `sell_spot`/`settle_elevator` in `markets`/`logistics`, `M/A/E`. |
+| Handler | `market-channels.ts:499-1500`; `markets.ts:1372-...`; `markets-tool-sell-spot.ts:123-990`; `logistics.ts:1486-...` |
+| Engine mutation | `sellSpotLot` (`markets.ts:951-1130`) via all outlets; `consumeInventoryQuantity`; ledger post. |
+| Scheduler / Night | Synchronous sale; no work order. `advancePostharvestNight` writes down expired lots (`labor-system.ts:567`). |
+| Persisted state | `inventory` lot consumed, `finance.cashCents`, `ledger`, `extendedSystems.marketSalePaths` counters/standing. |
+| Invariants | `assertStateInvariants` after dispatch (`runner/dispatcher.ts:1660`); cash safe-integer checks in `sellSpotLot` (`markets.ts:1062-1065`). |
+| Observation / alert | `postharvestAlerts` names `sell_direct` / `dispose_expired_finished_good`; `get_postharvest_status.gradedLots` names the same; `get_value_added_status` reports batch shelf life. |
+| Ledger / NAV | Sale debits cash/receivables and credits `crop_sales`; inventory is removed from the `inventory` NAV bucket by `consumeInventoryQuantity`. |
+| Exact symbols | `gradedLotSaleGate` (`value-added-processing.ts:486`), `gradedLotPriceCentsPerKg` (`:467`), `gradedLotExpiryDay` (`:433`), `finishedGoodSaleGate` (`:667`), `finishedGoodPriceCentsPerKg` (`:211`), `sellSpotLot` (`markets.ts:951`), `sellFinishedGoodLot` (`markets.ts:176`) |
 
-**PH-A5 (Low):** `gradedLotPriceCentsPerKg` divides `valueCents` by *native* quantity (so it is cents per bushel/pound/bunch, not "/kg") and is only echoed as `gradedRegisterPriceCentsPerKg` (`market-channels.ts:1347-1349`); the real price authority is `settledLotPriceCents(lot.valueCents, quote)`. Caller-proof pricing still holds. Fix/scenarios in [findings-and-fixes.md](findings-and-fixes.md#ph-a5-low--gradedlotpricecentsperkg-is-not-the-sale-price-authority-and-its-unit-label-is-misleading).
+## Findings attached to this stage
 
-**PH-01 resolved since prior audit:** contrary to the prompt's post-remediation caveat, current source enforces the graded gate at spot/elevator/logistics via `gradedLotSettlementBlock` — see [findings-and-fixes.md](findings-and-fixes.md#resolved-since-prior-audit-do-not-re-report-as-open).
+- **F-02 (Medium):** price authority is not uniform. `sell_direct` treats `gradedLotPriceCentsPerKg` as a floor (`max(channelPrice, register)`, `bookValueIsCostBasisOnly: true`), while `sell_spot` and `settle_elevator` pass `lot.valueCents` as a cost basis that caps the market quote (`min(book, quote)`). A graded lot whose booked packhouse premium exceeds the harvest-grade quote loses that premium if sold through spot/elevator. Fix: route every graded-lot outlet through one helper that accepts the register price as a floor (or return the same `gradedRegisterPriceCentsPerKg` in every outlet's settled price), and add positive/negative regression cases.
+- **F-10 (Low):** `gradedLotPriceCentsPerKg` returns `lot.valueCents / lot.quantity`, i.e. cents per lot *unit*, not per kilogram. The `sell_direct` payload labels it `gradedRegisterPriceCentsPerKg` (`market-channels.ts:1461-1466`). Rename the helper/payload to a unit-neutral name and document the sale unit.
+- **F-11 (Low):** `sell_spot` never calls `finishedGoodSaleGate`; a `processed_*` lot cannot currently reach a spot quote (no crop market quote), so this is a defence-in-depth gap rather than an open exploit.
+- **Prompt caveat reconciliation:** the remediation note said `gradedLotSaleGate` runs only at `sell_direct` and community. Current source contradicts that: `sell_spot`, `settle_elevator`, `sell_product` and `sellSpotLot` all enforce it now (see matrix). The residual gap is price register authority, not the gate.
+

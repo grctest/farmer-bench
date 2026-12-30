@@ -1,43 +1,50 @@
-# Stage 1 — Exposed
+# Exposed — registry surface and processor identity
 
-**Gate:** exactly one registry entry; correct phase/domain; provider-visible; exported schema admits every handler action, argument, alias and required alternative; no placeholder or shadow registration.
+Covers the **Exposed** gate and section-3 **stage 1 (Identity and catalog)**. Evidence class:
+`source-verified`; no runtime probe was performed.
 
-**Verdict:** Pass, with one Low schema-alias finding (PROC-L1). Evidence class: source-verified throughout.
+## What the entity is
 
-## Stakeholder identity (section-3 stage 1)
+The processor is a **market-catalog counterparty**, not a neighbour or a landlord. The two shipped
+processors are `prairie_processing` ("Prairie Processing") and `county_lockup` ("County Custom
+Processing"), each declaring `reputation_key: "processor:<id>"`. The welfare/quality reputation
+key is `COUNTERPARTY.processor = 'processor'`, pre-seeded with every other `COUNTERPARTY` value in
+`buildStartingState`.
 
-| Claim | Exact source symbol | Evidence class |
-|---|---|---|
-| Processor is a real, persisted reputation key | `src/farmbench/engine/reputation.ts#COUNTERPARTY.processor = 'processor'` (line 26) | source-verified |
-| Key is seeded in opening state | `src/farmbench/engine/scenario.ts#buildStartingState` → `createReputationState([...Object.values(COUNTERPARTY), NAMED_LANDLORD_ID, ...neighbours.map(n => 'neighbour:'+n.id)])` (lines 811–815); `reputation.ts#createReputationState` (518–526) | source-verified |
-| Score is persisted, not a display name | `reputation.ts#defaultCounterpartyReputation` (124–133), `#adjustReputation` writes `state.reputation.counterparties[id]` (240–248) | source-verified |
-| Catalog declares per-processor reputation keys | `src/farmbench/catalog/data/markets/markets.json` `processors[]` → `reputation_key: processor:prairie_processing` / `processor:county_lockup`; loader validation `catalog/markets.ts:52–54`, schema `catalog/schemas.ts:498` | source-verified |
-| No catalog neighbour row named `processor` | `src/farmbench/catalog/data/community/neighbours.json` (7 rows, no processor) — correct: processor is a counterparty key, not a neighbour | source-verified (negative) |
+## Evidence matrix
 
-`COUNTERPARTY`/`recordCommunityReputation` exposes neighbours under `neighbour:<id>` (`reputation.ts#recordCommunityReputation`, 444–458), not `processor`; the processor identity is the `COUNTERPARTY.processor` key itself. This satisfies the prompt's "real catalog id or reputation key" alternative.
+| Check | Result | Anchor / symbol | Evidence class |
+|---|---|---|---|
+| Catalog record exists | Two records under `markets.processors`, each typed by `ProcessorDefinitionSchema` (`id`, `name`, `reputation_key`) | `src/farmbench/catalog/data/markets/markets.json`; `src/farmbench/catalog/schemas.ts#ProcessorDefinitionSchema` | source-verified |
+| Processor reputation key | Catalog validator rejects duplicates and any `reputation_key !== processor:${id}` | `src/farmbench/catalog/markets.ts#parseMarketCatalog` | source-verified |
+| Reputation key constant | `COUNTERPARTY.processor = 'processor'` | `src/farmbench/engine/reputation.ts#COUNTERPARTY` | source-verified |
+| Opening persistence | `createReputationState([...Object.values(COUNTERPARTY), NAMED_LANDLORD_ID, ...neighbours])` seeds a neutral record for `processor`; persisted in `FarmState.reputation` | `src/farmbench/engine/scenario.ts#buildStartingState`; `src/farmbench/engine/reputation.ts#createReputationState` | source-verified |
+| Bounds invariant | Every persisted reputation record is validated: integer score 0..100, non-negative counters, valid day | `src/farmbench/engine/state/invariants-community.ts#assertReputation` | source-verified |
+| Neighbour/landlord catalogs | `neighbours.json` has 7 neighbours and `landlords.json` has `landlord-hansen`; neither exposes `processor` (by design — processor lives in the market catalog) | `src/farmbench/catalog/data/community/neighbours.json`, `landlords.json` | source-verified |
+| Per-processor key materialized | **No.** `processor:prairie_processing` / `processor:county_lockup` is never seeded or written by any live path; `resolveProcessorReputationKey` falls back to base `processor`. PR-M1 open | `src/farmbench/engine/reputation.ts#resolveProcessorReputationKey`; no live writer | source-verified |
+| Tool registration uniqueness | One `send_to_processing` at order 66, domain `markets`, action `process`, phase `M/A/E`; one `get_processor_queue` at 74.1 (read-only, `*`); one `get_reputation` at 83; one `get_market_standing` at 80; one `sell_product` at 52 | `src/farmbench/tools/registry/markets.ts#marketsToolEntries`; `src/farmbench/tools/registry/community.ts#communityToolEntries`; `src/farmbench/tools/registry.ts#TOOL_BY_NAME` (duplicate-name throw) | source-verified |
+| Provider visibility | No processor tool is marked `placeholder: true`; `providerVisibleTools` admits all non-placeholders and aliases | `src/farmbench/tools/registry.ts#providerVisibleTools#isAgentAdmitted` | source-verified |
+| Exported closed schema | Generated via `fallbackInputSchema` + `withRequiredArgs`; keys include `head`, `headCount`, `herd_id`/`herdId` alias closure, `species`, `pickupDay`, `pickup_day`, and (via `PROCESSOR_PICKUP_HANDLER_ARG_KEYS`) `pickupYearIndex`/`pickup_year_index`; `additionalProperties: false` | `src/farmbench/tools/input-schema-fallbacks.ts#PROCESSOR_PICKUP_HANDLER_ARG_KEYS`; `src/farmbench/tools/registry.ts#fallbackInputSchema` | source-verified |
+| Alias normalization | `head`→`headCount`, `herd_id`→`herdId`, `pickup_day`→`pickupDay`, `pickup_year_index`→`pickupYearIndex`, `head_count`→`headCount` at the invoke boundary | `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES`, `#normalizeToolArgKeys` | source-verified |
+| Schema / handler parity | `send_to_processing` reads `headCount`, `species`, `herdId`, `pickupDay`, `pickupYearIndex`, `transportCondition`/`transport`, and echoes ignored price/grade/capacity keys; unknown declared keys are rejected by `validateToolArgs` | `src/farmbench/tools/registry/markets.ts` (`send_to_processing` invoke); `src/farmbench/runner/tool-validation.ts#validateToolArgs` | source-verified |
 
-## Registry / schema evidence matrix
+## Trace
 
-| Check | Evidence | Class |
-|---|---|---|
-| Exactly one registration | `send_to_processing` declared once at `src/farmbench/tools/registry/markets.ts#marketsToolEntries` (order 66, lines 1415–1422). `registry.ts#TOOL_BY_NAME` throws on duplicate at module load (908–912) | source-verified |
-| Correct phase/domain | `markets.ts:1418–1421`: `name:'send_to_processing'`, `domain:'markets'`, `action:'process'`, `phase:'M/A/E'` | source-verified |
-| Provider-visible | No `placeholder: true` on the entry; `registry.ts#PLACEHOLDER_TOOL_NAMES` is derived solely from `tool.placeholder === true` (1136–1140) | source-verified |
-| State/availability predicate | `registry.ts#LIVESTOCK_ONLY_TOOLS` includes `send_to_processing` (1041–1051); `availableToolsForState` (1054+) hides it until `hasDomain(state,'livestock')`. Opening herd `H-001` (layer ×60) at `scenario.ts#LIVESTOCK` (223–237) satisfies this | source-verified |
-| Exported schema admits handler args | `tools/input-schema-fallbacks.ts#COMMON_TOOL_ARG_KEYS` (1199+) and `#V3_HANDLER_ARG_KEYS` (1029+) supply `species`, `headCount`/`head`, `herdId`/`herd_id`, `pickupDay`/`pickup_day`; handler reads at `markets.ts:1441–1455` | source-verified |
-| Alias normalization | `tools/registry-types.ts#TOOL_ARG_ALIASES` maps `herd_id→herdId` (272), `head`/`head_count→headCount` (305–306); `#normalizeToolArgKeys` applies them at `runner/dispatcher.ts#invokeToolCore` | source-verified |
-| Alias gap | `pickup_day` is advertised (`input-schema-fallbacks.ts:865–866`, generated `input-schema-fallbacks.json`) but **absent** from `TOOL_ARG_ALIASES`; handler reads only `pickupDay` → PROC-L1 | source-verified |
-| Status tools exposed once | `get_reputation` at `community.ts#communityToolEntries` order 83 (419–428, phase `*`); `get_market_standing` at `market-channels.ts:442–445` (phase `*`); `get_processor_queue` at `markets.ts:2083–2093` (order 74.1, `readOnly:true`, phase `*`) | source-verified |
+1. `TOOL_REGISTRY` is built once from `orderedTools`; duplicate names throw in `TOOL_BY_NAME`.
+2. `providerVisibleTools` filters `placeholder !== true`; no processor entry is a placeholder.
+3. `exportToolSchemas` emits a closed `inputSchema`; `validationInputSchema` is the domain-wide
+   `validationSchemaFor(domain, true)` with snake/camel alias expansion.
+4. `availableToolsForState` admits `send_to_processing`/`sell_product`/`manage_livestock` only when
+   `hasDomain(state, 'livestock')` (true at the standard opening: herd `H-001`, 60 layers), and
+   `get_processor_queue`/`get_reputation`/`get_market_standing`/`get_standing` are `*` reads.
 
-## Complete trace
+## Status
 
-- **Public tool/action:** `send_to_processing` (`action:'process'`); discovery via `get_reputation`, `get_market_standing`, `get_processor_queue`.
-- **Exact schema:** generated provider schema from `fallbackArgKeysFor('send_to_processing')` = `['action', …COMMON_TOOL_ARG_KEYS]` (no hand-written closed schema); dispatch validation uses the per-domain broad key set plus aliases.
-- **Registration / availability:** as tabulated above.
-- **Handler:** `markets.ts:1424` `invoke(state,args,context)`.
-- **Engine mutation / Night caller / persisted state / invariants / observation / ledger / NAV:** none originate in this gate; they are traced in stages 2–6.
-- **Evidence class:** source-verified.
+- **Exposed: pass with caveat.** Base `processor` identity and reputation key are exposed and
+  persisted; the catalog's per-processor `reputation_key` is never materialized as state, and two
+  advertised processor paths (PR-H1) are not gated by standing.
+- Finding: **PR-M1** (per-processor key never seeded/written; PR-M1 remains open).
+- Finding: **PR-L2** (catalog `reputation_key` validated but unused; `counterpartyKind` does not
+  classify `processor:<id>`).
+- Finding: **PR-L3** (second catalog processor is unreachable; outlets always select index 0).
 
-## Assessment
-
-Pass for exposure of the one `send_to_processing` entry and its discovery tools. The advertised `pickup_day` alias is not mirrored into the handler key — PROC-L1 (Low), fixed in `findings-and-fixes.md`. Committed-artifact note: the generated `input-schema-fallbacks.json` corroborates the advertised key set but is not proof of runtime dispatch; that conclusion is source-derived from `fallbackArgKeysFor` and the missing alias entry.

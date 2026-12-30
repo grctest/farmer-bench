@@ -1,57 +1,31 @@
 # Dedupe and re-filing
 
-## What the design promises
+## Scope
 
-- The prompt (§3.3): a second filing for the same event, field and year returns a
-  dedupe result and pays nothing.
-- `lat.md/information-programs.md#Programs`: shared programme pools and a per-event
-  ceiling; `lat.md/finance.md#Obligations, tax, and bankruptcy`: obligations settle
-  once through persisted completion keys.
+A second filing for the same event, field and year must return a dedupe result and pay nothing. Re-filing must not reset the 30-day notice clock or mint a second payment.
 
-## What the code does (source-verified)
+## Design intent
 
-- **Claim dedupe.** `src/farmbench/tools/registry/disaster-aid.ts#disasterAidDedupeKey`
-  (73-78) is `disaster_aid:<encoded eventId>:<yearIndex>`. The handler refuses with
-  `ALREADY_FILED` when `programsState.applications` contains it (248-256), before the
-  ledger posting. The key deliberately carries neither aid kind nor field id, so one
-  event-year admits exactly one claim farm-wide; the recovery key is likewise
-  `disaster_recovery:<event>:farm:<yearIndex>`
-  (`src/farmbench/engine/disaster-aid.ts#disasterRecoveryKey`, 178-184). This is
-  stricter than the prompt's event/field/year wording and matches the documented
-  "shared programme pools" (F7).
-- **Recovery ceiling.** Prior aid plus settled insurance for the event reduce the
-  claim through `disasterRecoveryPaidCents` (222-234); the cap is
-  `acres x DISASTER_AID_MAX_RATE_CENTS` (236-238); exhaustion returns
-  `RECOVERY_CAP_EXCEEDED` -> `CLAIM_DENIED` (203-217 in the tool).
-- **Filing row is mutable.** `src/farmbench/engine/disaster-aid.ts#recordAidFiling`
-  (91-130) replaces the existing event/year row:
-  - it keeps the earliest `filedDay` (107-117);
-  - it returns the state unchanged when the new loss day would make the notice gap
-    *shorter* than the stored one (114-116);
-  - otherwise it stores the new loss day, acres and documents with the earliest filed
-    day (`next = { ...recorded, filedDay: earliestFiledDay }`, 117), and `slice(-24)`.
-- **Tool success does not track that guard.** `file_disaster_aid_documents` returns
-  `code: 'OK'` with the values it was given regardless of whether `recordAidFiling`
-  changed the state (logistics.ts, 2238-2258).
-- **Claim acres must be echoed exactly.** `claim_disaster_aid` defaults `acres` to 0
-  and caps it at `min(acres, filing.acres, field.acres)` (113, 139-143), while
-  `evaluateDisasterAid` requires the result to equal `filing.acres` (454-466). An
-  omitted `acres`, or a field-scoped claim on a filing whose acres span fields,
-  therefore returns `INVALID_LOSS` (F5).
+- `lat.md/information-programs.md#Programs` — `evaluateDisasterAid` validates the notice window, known-document set and acre cap; one claim per event.
+- `lat.md/provenance-integrity.md#Canonical hashing` — state identity is hash-derived, so a repeated claim must leave state byte-identical.
 
-## Runtime probe
+## Source path
 
-- First filing: loss 90 / filed 95 / 50 acres. Re-file: loss 80 / filed 99 / 60 acres
-  -> persisted row becomes loss 80 / filed 95 / 60 acres (earlier filed day kept, loss
-  day and acres rewritten).
-- Re-file loss 95 / filed 99 -> `recordAidFiling` returns the identical state object,
-  but the tool answers `OK` with `lossDay: 95`, `filedDay: 100` while
-  `aidFilingFor(state)` still reports loss 80 / filed 95 (F1, F2).
-- Claim with the 60-acre filing but no `acres` argument -> `VALIDATION_ERROR`
-  (`INVALID_LOSS`). A 150-acre filing on a two-field farm, claimed against one
-  100-acre field with `acres: 150` -> `INVALID_LOSS` (F5).
+- `src/farmbench/tools/registry/disaster-aid.ts#disasterAidDedupeKey` (line 76) builds `disaster_aid:<eventId>:<yearIndex>` and the claim tool stores it in `programsState.applications`; the pre-payment check returns `ALREADY_FILED`.
+- `src/farmbench/engine/disaster-aid.ts#recordAidFiling` (line 116) keeps the earliest `filedDay` and refuses a re-filing that would reduce `filedDay - lossDay`.
+- The shared recovery ceiling `disasterRecoveryCapCents(acres) = acres × DISASTER_AID_MAX_RATE_CENTS` (12000c) is folded into `evaluateDisasterAid`, so an exhausted cap returns `RECOVERY_CAP_EXCEEDED`.
 
-## Verdict
+## Observed (seed 1)
 
-PASS for payment dedupe: a second claim pays nothing. The filing evidence row is
-last-write-wins and the tool can report success for a dropped write (F1, F2).
+| Step | Call | Code | Observation |
+|---|---|---|---|
+| Second feed claim after a full 10-acre claim | `claim_disaster_aid { kind: 'feed', eventId: 'drought', acres: 10 }` | `CLAIM_DENIED` | `prior recoveries exhaust the cap …, recoveryCapCents 120000, priorRecoveryCents 120000`, state hash unchanged |
+| Grazing claim (rate 6000c < cap 12000c, room remains) then repeat | first `OK` `60000c`; second | `ALREADY_FILED` | `dedupeKey: "disaster_aid:drought:0"`, state hash unchanged |
+| Re-file documents identically | `file_disaster_aid_documents { lossDay: 103, acres: 10 }` | `OK` | state hash unchanged |
+| Re-file with a later loss day (105) that shrinks the notice gap | `file_disaster_aid_documents { lossDay: 105 }` | `OK` | persisted filing still `lossDay 103`; **response echoes `lossDay 105`** (see 04) |
+| Re-file with an earlier loss day (101) that widens the gap | `file_disaster_aid_documents { lossDay: 101 }` | `OK` | persisted filing rewritten to `lossDay 101` after a claim was already paid (see 04) |
+| Partial feed claim (5 ac) against a 10 ac filing | `claim_disaster_aid { kind: 'feed', acres: 5 }` | `VALIDATION_ERROR` | `INVALID_LOSS` — a partial claim cannot be filed |
+
+## Outcome
+
+**Pass on payment ordering:** the dedupe key prevents a second payment on the grazing path, and the exhausted shared cap prevents one on the feed path; repeated claims leave state unchanged. Two response/state divergences on re-filing are recorded in [04-dispatcher-and-readout.md](04-dispatcher-and-readout.md).

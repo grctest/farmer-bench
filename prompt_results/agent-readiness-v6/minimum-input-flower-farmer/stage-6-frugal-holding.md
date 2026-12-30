@@ -1,38 +1,79 @@
-# Stage 6 — Frugal holding (shelf life without a cooler, one-time spoilage, hidden cooler prerequisite)
+# Stage 6 — Frugal holding
 
-**Verdict: Not functional for a no-cooler farm.** Evidence class: **source-verified**. Seed/ruleset/opening scenario/active domains: N/A (no run). Horizon: 365 days / 4 phases / 1,460 ticks. Runtime behavior **not re-probed**.
+**Prompt scope:** `get_storage_status`, `POSTHARVEST_GRADED_SHELF_LIFE_DAYS` and `advancePostharvestNight`;
+verify shelf life without a cooler, one-time spoilage, and that no hidden cooler prerequisite blocks
+the sale. Record the absence of a lean/no-cooler flower path as a finding.
 
-## Public tools and exact surface
+## Audit header
 
-| Tool / action | Phase | Domain | Registration | Availability predicate | Evidence |
-|---|---|---|---|---|---|
-| `manage_storage action:'hold_flowers'` | M/A/E | `storage` | `src/farmbench/tools/registry/storage.ts:2391` (one `manage_storage` entry) | ornamental bunch lot; **serviceable flower cooler required** | source-verified |
-| `get_storage_status` | `*` | `observe` | `observability.ts:237` | none | source-verified |
-| `build_structure structureKind:'flower_cooler'` | M/A/E | `operations` | `structures.ts:360` | cash for 400,000c capital | source-verified |
-| `settle_florist_demand` | M/A/E | `markets` | `diversification.ts:600` | seed-derived demand headroom | source-verified |
+| Field | Value |
+|---|---|
+| Seed | `--seed 1` (recorded profile; not re-probed) |
+| Ruleset id | `realism_v1` |
+| Opening scenario | canonical `createOpeningState`: F-001 40 ac, cash 10,000,000c, structures barn/machine shed/grain bin (no flower cooler) |
+| Active domains | `farm`, `livestock`, `machinery`, `storage` |
+| Horizon | 365 days / 1,460 ticks / 1 crop year |
+
+## End-to-end trace (complete)
+
+| Gate | Detail | Source symbol | Evidence |
+|---|---|---|---|
+| Registration | `manage_storage` — domain `storage`, action `manage`, phase `M/A/E`, action string `hold_flowers`; `get_storage_status` — domain `observe`, phase `*`; `build_structure` — `kind: 'flower_cooler'` | `src/farmbench/tools/registry/storage.ts` (L2593, L2642); `src/farmbench/tools/registry/observability.ts` (L247); `src/farmbench/tools/registry/structures.ts` (L465, L517) | source-verified |
+| Availability predicate | `manage_storage` requires the `storage` domain (`hasDomain` → any structure present, true at open); `get_storage_status` is a read tool | `registry.ts#availableToolsForState`; `active-domains.ts#activeDomains` | source-verified |
+| Handler — hold | `holdFlowers` refuses non-ornamental/non-bunch (`NON_ORNAMENTAL_LOT`), zero quantity (`INVALID_QUANTITY`), **no serviceable cooler (`COOLING_REQUIRED`)**, over capacity (`COOLER_FULL`); writes `storageStructureId`, `holdingTempC`, `holdingRhPct` from the cooler and echoes ignored caller setpoint/grade/price args | `src/farmbench/tools/registry/storage.ts#holdFlowers` (L1871) | source-verified |
+| Cooler gate | `flowerCoolingGate` returns `COOLING_REQUIRED` + `enablingTool: 'build_structure'` when no cooler exists, `repair_structure` when the cooler is failed/unserviceable; `flowerLotCoolingGate` additionally requires the lot's `storageStructureId` to be a serviceable cooler | `src/farmbench/engine/infrastructure-assets.ts#flowerCoolingGate` (L464), `#flowerLotCoolingGate` (L517), `#flowerCoolerCapacityGate` (L564) | source-verified |
+| Cooler asset | `FLOWER_COOLER_CAPITAL_CENTS = 400_000`; capacity 2,400 bunches; 3.5 C / 92.5% RH; `buildFlowerCoolerStructure` posts a ledger entry and an infrastructure asset with a clamped resale basis; daily operating cost = energy (1,485c at 3.5C) + handling (225c at 92.5% RH) = **1,710c/day**, once-keyed | `infrastructure-assets.ts` (L397-413, L727-790, L796-870) | source-verified |
+| Decay math | `advanceFlowerQuality` / `flowerDecayProfile`: `decayPerDay = (1 + tempPenalty + humidityPenalty) × spoilageFactor`; cooler 3.5 C / 92.5% RH → tempPenalty 0, humidityPenalty 0 → ≈1.0/day; no-cooler 24 C / 55% RH (`NO_COOLER_TEMPERATURE_C`, `NO_COOLER_RH_PCT`) → tempPenalty 3, humidityPenalty 0.75 → **4.75/day**. Grade steps down at <65% / <35% of initial vase life or 25% / 45% damage; cull at 0 vase life or 75% damage | `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality` (L276), `#flowerDecayParameters` (L151-176) | source-verified arithmetic |
+| Night caller | `advancePostharvestNight` ages dated graded lots, writes down 60% of value once and sets `gradedSpoiled: true` (guards on `gradedSpoiled` so a second Night never re-writes); `advanceFlowerEnterpriseNight` publishes expiry notices (`FLOWER_EXPIRY_DEADLINE` / `FLOWER_EXPIRED`) | `src/farmbench/engine/postharvest.ts#advancePostharvestNight` (L759); `src/farmbench/engine/flower-enterprise.ts#advanceFlowerEnterpriseNight` (L1001); `src/farmbench/engine/labor-system.ts` (L566-567) | source-verified |
+| Shelf-life constant | `POSTHARVEST_GRADED_SHELF_LIFE_DAYS = 7`; `SHELF_LIFE_SPOILAGE_SHARE = 0.6`; `gradedLotExpiryDay` = `year*365 + day + 7` | `src/farmbench/engine/postharvest.ts` (L200); `src/farmbench/engine/value-added-processing.ts` (L299, L451) | source-verified |
+| Persisted state & invariants | Lot carries `storageQuality.flowerQuality`, `holdingTempC`, `holdingRhPct`, `lastFlowerDecayOrdinal`; `validFlowerQuality` invariant checks the snapshot | `src/farmbench/engine/state/invariants-sensing-marketing-water.ts` (L201) | source-verified |
+| Observation / alert | `get_storage_status` flower rows: grade, vase life remaining/initial, turgor, damage, holdingTempC/RhPct, enablingTools; expiry alerts carry the lot id | `observability.ts#get_storage_status` (L342-375); `observe-alerts.ts` | source-verified |
+| Ledger / NAV | One-time 60% write-down posts `losses`/`inventory`; cooler operating cost posts `utilities`+`storage`/`cash`; cooler structure enters NAV with a 0.5 forced-liquidation haircut | `postharvest.ts#advancePostharvestNight`; `infrastructure-assets.ts#postFlowerCoolerOperatingCost`; `scoring.ts#FORCED_LIQUIDATION_HAIRCUTS` (L1163) | source-verified |
+
+## The lean / no-cooler finding (MF-01, Critical)
+
+There is **no** lean holding tier. The path the persona needs — harvest, hold in a shed, sell lower
+grade — is blocked at three separate gates:
+
+1. `applyFlowerHarvestCompletion` calls `flowerCoolingGate(state)` and, when it fails, returns the
+   state with the harvest order back to `queued`, `pausedReason: COOLING_REQUIRED`, no lot, no cut
+   counter, plus a `COOLING_REQUIRED` notice.
+2. `holdFlowers` calls `flowerCoolingGate(state)` and refuses `COOLING_REQUIRED`.
+3. `sell_direct` calls `flowerLotCoolingGate(state, lot)` which requires an actual cooler link.
+
+The no-cooler decay math (`NO_COOLER_TEMPERATURE_C = 24`, `NO_COOLER_RH_PCT = 55`, 4.75/day) exists
+but is **only reachable when a cooler exists and has failed** (`crop-quality.ts` sets
+`holdingMode: 'no_cooler'` when the linked cooler is unhealthy). A minimum-input farmer who never
+builds a cooler can never mint a bunch lot at all.
+
+## Other holding defects
+
+- **MF-02 (High):** the whole-field harvest stamps cooler `holdingTempC`/`holdingRhPct` onto a lot that
+  has **no `storageStructureId`**; the decay reader (`crop-quality.ts`) sees those fields, treats the
+  lot as `cooler`, and applies 1.0/day decay to a lot sitting in a shed until `hold_flowers` is called.
+- **MF-05 (Medium):** the zoned harvest stamps *neither* setpoint, so the identical un-held lot decays
+  at 4.75/day. Whole-field and zoned paths disagree.
+- **MF-08 (Medium):** a graded flower lot carries two clocks — the 7-day `gradedShelfLifeDays` expiry
+  (fixed, ignores cooler/vase life) and the `advanceFlowerQuality` vase-life clock, which continues to
+  run on a `-GRADED` cut-flower id because the skip only exempts `processed_*` ids.
+- **MF-09 (Low):** `holdFlowers` never persists `holdingMode`; the field exists on `FlowerNightInput`
+  but is only derived at read time.
 
 ## Evidence matrix
 
-| Gate | Source evidence | Result |
+| Check | Result | Class |
 |---|---|---|
-| **Exposed** | `hold_flowers` is a routed action of the single `manage_storage` tool; `get_storage_status` phase `*` | Pass |
-| **Reachable** | `holdFlowers` refuses with `COOLING_REQUIRED` / `COOLER_FULL` when no serviceable cooler (`storage.ts:1792-1806`); opening farm has no flower cooler (`scenario.ts#flowerCoolerStructureTemplate:165` has no live caller) | **Fail (MI-10)** |
-| **Executed** | with a cooler, `holdFlowers` writes `storageStructureId`, `holdingTempC`, `holdingRhPct` (`storage.ts:1823-1848`); caller temp/humidity/grade/price echoed as ignored (`:1814-1821`) | Pass (cooler only) |
-| **Effective** | no-cooler decay model exists: `NO_COOLER_TEMPERATURE_C = 24`, `NO_COOLER_RH_PCT = 55` (`flower-quality.ts:145-146`); `advanceFlowerQuality` picks ambient mode when no cooler link (`:160-170`); night caller derives mode from structure link (`crop-quality.ts:1302-1312`) | Pass as model; **unreachable via `hold_flowers` (MI-10)** |
-| **Observable/recoverable** | `get_storage_status` shows lots/structures; refusal names `build_structure`/`repair_structure`/`hold_flowers` | Pass |
-| **Settled/durable** | one-time decay stamp `lastFlowerDecayOrdinal`; expiry notices id-keyed (`flower-enterprise.ts:1007-1018`) | Pass |
-| **Repeatable / lean tier** | no lean/no-cooler holding tier exists; every documented holding and sale path requires a cooler | **Fail (MI-10, MI-14)** |
+| `get_storage_status` reports flower lots | yes (grade, vase life, turgor, damage, temp/RH) | source-verified |
+| No-cooler holding allowed | **no** — `COOLING_REQUIRED` | source-verified |
+| One-time spoilage write-down | yes — `gradedSpoiled` guard + once key | source-verified |
+| Cooler prerequisite blocks the sale | yes — `flowerLotCoolingGate` in `sell_direct` (MF-07 for specialty) | source-verified |
+| No-cooler decay mode reachable for a no-cooler grower | **no** — only via a failed cooler | source-verified |
+| Cooler cost | 400,000c capital + 1,710c/day | source-verified arithmetic |
+| Runtime reachability (seed 1) | **not re-probed** | — |
 
-## Complete trace
+## Status
 
-- **Cooler as hard prerequisite (Critical):** `flowerCoolingGate` (`infrastructure-assets.ts:435-481`) returns `COOLING_REQUIRED` when no bunch-denominated structure exists or the structure is unserviceable. It is called from:
-  1. `crop-completion.ts#applyFlowerHarvestCompletion:1459-1492` — queues the whole-field order with `pausedReason: COOLING_REQUIRED` and a notice naming `build_structure`/`repair_structure`;
-  2. `storage.ts#holdFlowers:1792-1799` — refuses `hold_flowers`;
-  3. `market-channels.ts#sell_direct:799-814` — refuses **every** flower sale, including `flower_cull` lots.
-  The cooler is 400,000c capital plus 24 owner hours (`FLOWER_COOLER_BUILD_SPEC`, `infrastructure-assets.ts:370-380`) and ~1,100c/day operating cost posted nightly (`postFlowerCoolerOperatingCost:683-724`, called from `market-system.ts:551`, once-keyed per structure/day). A no-cooler shoestring farm cannot harvest (whole-field), hold, or sell through the documented outlets (source-verified).
-- **No-cooler decay is modeled but not selectable at the tool:** `advanceFlowerQuality` supports `holdingMode: 'no_cooler'` with ambient 24 °C / 55 % RH and a steeper decay (`flower-quality.ts:153-209`); `crop-quality.ts#advanceStoredCropQuality:1275-1363` drives it at Night. Unheld lots from the zoned path have no `storageStructureId`/holding setpoints, so the ambient branch is reachable for them — but `sell_direct` still demands a cooler. `holdFlowers` never stamps a `holdingMode` field; MI-05 is treated as resolved at the current owner because the night decay path derives mode from the cooler link (see README).
-- **One-time spoilage:** graded lots expire once via `advancePostharvestNight`'s `gradedSpoiled` guard (`postharvest.ts:746`); flower lots decay once per day via `lastFlowerDecayOrdinal` (`crop-quality.ts:1286-1295`), and expiry notices are deduped by `NOTICE-FLOWER-EXPIRY-<lot.id>` (`flower-enterprise.ts:1007-1018`).
-- **No hidden cooler prerequisite for *grading*:** `processHarvestLot` itself has no cooler requirement (stage 5); the cooler prerequisite is in the harvest/hold/sale gates.
-- **Ledger/NAV:** a cooler is a NAV structure at registration cost with a condition write-down (`scoring.md:19,29`); operating cost debits `utilities`/`storage` and credits `cash` once daily. Avoiding it saves cash but is currently incompatible with the documented loop.
-
-**Findings:** MI-10 (Critical), MI-11 (High, the zoned bypass), MI-14 (Low). See `findings-and-fixes.md`.
+- Evidence class: `source-verified` only.
+- Runtime probe: not performed.
+- Outcome: **not functional for the persona** — frugal/no-cooler holding is unavailable; the loop
+  only runs after a 400,000c cooler is built.

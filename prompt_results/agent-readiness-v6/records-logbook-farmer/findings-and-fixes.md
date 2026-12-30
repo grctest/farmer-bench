@@ -1,84 +1,254 @@
-# Findings and fixes — records-and-logbook farmer (v6 re-run)
+# Findings and fixes
 
-Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint) · **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap) · **Medium** (partial mechanic, hidden state, material agent friction) · **Low** (localised schema/document/helper drift).
+Re-derived on 2026-12-29 from the current tree. Evidence class:
+**source-verified** for every finding (no runtime probe).
 
-All findings below are **source-verified** unless labelled otherwise. No runtime probe was run, so no finding claims runtime success. Prior-audit IDs are preserved where known.
-
----
-
-## Medium findings
-
-### M-38-1 — One unbound log entry clears several work orders (still open; = R-38-01)
-
-- **Where:** `src/farmbench/engine/operations-log.ts#allDueRecords`, lines 268-274; reachable through `tools/registry/records.ts#file_log_entry` (unbound path) and read by `#recordsDue`, `#operationsLogCoverage`, `engine/observe-views.ts#operationsLogAlerts`.
-- **Evidence:** `allDueRecords` treats an entry as recorded when `(entry.workOrderId === order.id && entry.action === order.operation) || (entry.workOrderId === undefined && entry.action === order.operation && entry.targetId === order.fieldId)`. `file_log_entry` accepts any 1-64 char `action` and optional `targetId` at zero cost, and does not reject duplicate unbound entries. Verification, by contrast, only accepts `workOrderId`-bound rows (`engine/verification.ts#loggedWorkOrderIdsFor`, lines 300-311). One `file_log_entry {action:'plant', targetId:'F-001'}` therefore makes coverage read 100% and clears every `plant` due row on F-001 with no per-order evidence.
-- **Exact fix:** In `operations-log.ts#allDueRecords`, delete the unbound `||` branch (lines 271-273) so a due record is cleared only by `entry.workOrderId === order.id && entry.action === order.operation`. Optionally add a warning field (`ambiguousUnboundMatch`) to `get_records_status` when an unbound entry's action/target could match a due order, so the agent sees the shortcut is not credited. Alternatively require `file_log_entry` to carry a `workOrderId` whenever it claims to close a due record. No ledger or schema change is needed.
-- **Positive regression:** complete two `plant` work orders on field `F-001`; file one unbound entry `{action:'plant', targetId:'F-001'}`; assert `recordsDue` still lists both ids and `operationsLogCoverage < 100`. Then file one bound entry per order; assert both ids clear and coverage = 100.
-- **Negative regression:** a bound entry with the wrong `action` or wrong `workOrderId` must still leave the order due (`WORK_ORDER_ACTION_MISMATCH` / `UNKNOWN_WORK_ORDER`), and a bound entry for an already-filed order must return `ALREADY_FILED`.
-- **Evidence class:** source-verified.
-
-### R-38-02 — Never filing is cheaper than filing late (still open; owner-policy decision noted in `core_plans/_work/digests/C40b-scenario-perspectives.md:177`)
-
-- **Where:** `src/farmbench/engine/compliance.ts#sweepComplianceFilings`, lines 339-446; `engine/compliance-system.ts#evaluateComplianceFiling`, lines 181-209; `tools/registry/compliance.ts#file_report`, lines 554-628.
-- **Evidence:** For a never-filed requirement, the sweep runs each night; on the first night with `clock.day > dueDay` it computes `daysLate = clock.day - dueDay` (typically 1) and posts one capped penalty, then writes `missing:<id>:<year>` and returns early on all later nights. A filed-late report is evaluated on its own `filedDay`, so `file_report` on day 150 for the acreage report due day 137 yields `13 × 2,500 = 32,500c`, versus `1 × 2,500 = 2,500c` for never filing. A diligent on-time filer pays 0; the inversion only penalises late filers.
-- **Exact fix:** In `sweepComplianceFilings`, when `missing && clock.day > dueDay`, price from `dueDay` to the annual cap on **every** subsequent night until a filing is recorded (remove the early `missing:` marker write, or make the marker store the days charged and charge the incremental delta each night). Keep `missing:<id>:<year>` only once a filing exists or the cap has been reached, so total never-filed exposure ≥ late-filed exposure at the same current day. Reuse `compliancePenaltyCents` and the existing `fines`/`cash` posting plus once-key so no double posting.
-- **Positive regression:** leave `acreage_report` unfiled, advance 20 nights past day 137; assert cumulative penalty reaches `penaltyCapCents = 75,000` and exactly one `COMPLIANCE_PENALTY` notice per night. File on day 150; assert penalty ≤ 75,000 and ≥ never-filed penalty at day 150.
-- **Negative regression:** file on day ≤137; assert zero penalty and no `missing:` marker. Re-run the sweep twice on the same night; assert the penalty posts once.
-- **Evidence class:** source-verified.
-
-### F-38-06 — `file_log_entry` provider schema hides `actor` and `work_order_id`
-
-- **Where:** `src/farmbench/tools/registry.ts#mutationToolArgKeys` (391-413) and `#fallbackInputSchema` (435-465); `tools/input-schema-fallbacks.ts#fallbackArgKeysFor` and `TOOL_ARG_KEYS_BY_NAME['file_log_entry']`; `tools/registry/records.ts#file_log_entry` handler; `tools/registry-types.ts#normalizeToolArgKeys`.
-- **Evidence:** The handler reads `actor`, `work_order_id`/`workOrderId`, `targetId`, `note`, `action`. Dispatch validation uses `validationSchemaFor('documents', true)`, whose key set includes `actor` and `work_order_id` via `ALL_TOOL_ARG_KEYS`, so both are accepted. But the provider-facing `inputSchema` is generated: `fallbackInputSchema` keeps only keys whose words appear in the description/name/action. The description says "action, optional target and note" — no "work order", no "actor" — so `work_order_id`/`workOrderId` and `actor` are filtered out. `exportToolSchemas` therefore advertises neither. An agent cannot discover that it may bind a log entry to a work-order id (the path verification actually requires).
-- **Exact fix:** Give `file_log_entry` a hand-written `inputSchema` in `records.ts` with `type:'object'`, `additionalProperties:false`, `properties` for `action` (string 1..64, required), `actor` (string), `targetId`/`target_id` (string), `note` (string), `workOrderId`/`work_order_id` (string) — and keep `validationInputSchema` alias-expanded. Or extend `AUDITED_TOOL_ARG_KEYS['file_log_entry']` with `actor` and `work_order_id` marked `honoured` and teach `mutationToolArgKeys` to keep honoured keys. Add a `tests/unit/tool-schema-parity.test.ts` row asserting every `stringArgAny`/`numberArg` read in `records.ts` appears in `exportToolSchemas()['file_log_entry'].inputSchema.properties`.
-- **Positive regression:** `exportToolSchemas()` for `file_log_entry` lists `action`, `actor`, `targetId`, `note`, `workOrderId`; a provider call with `work_order_id: 'WO-1'` validates and the handler produces an entry with `workOrderId: 'WO-1'`.
-- **Negative regression:** a call with `work_order_id: 'MISSING'` still returns `UNKNOWN_WORK_ORDER` and leaves state unchanged; `action: ''` returns `VALIDATION_ERROR`.
-- **Evidence class:** source-verified (static derivation; no runtime schema dump taken).
-
-### F-38-07 — `executeCommand` advertised as a live per-command logger but is intentionally unwired
-
-- **Where:** `lat.md/compliance-trade.md` "Records and logbooks" section (lines 91-93); `src/farmbench/engine/commands.ts#executeCommand` (header lines 1-3); `src/farmbench/validity/authority-map.ts` (lines 23-27); only other references are public re-exports (`public/engine.ts:491`, `public/engine-core.ts:40`).
-- **Evidence:** The doc says `executeCommand` "writes a non-agent row for every command, which is what lets an inspector tell an operator's filing from a system action." Source marks it `@intentional-unwired` — no engine tick or work-order completion path calls it. The real machine-filed writers are `recordCompletedWorkOrder` (`scheduler/index.ts:2540`) and `withAutoRecordedWorkOrders` (`scheduler.ts:1136`), both producing `filedByAgent:false` rows. The distinction the doc describes exists, but not via `executeCommand`.
-- **Exact fix:** Documentation-only (not to be edited during this audit): in `lat.md/compliance-trade.md#Records and logbooks`, replace the `executeCommand` claim with `recordCompletedWorkOrder` and `withAutoRecordedWorkOrders` as the machine-filed writers, and note `executeCommand` is an intentionally unwired public helper. If the intent is instead to make it live, add a single caller in the scheduler completion path and wire its once-key — but the current `@intentional-unwired` marker indicates the doc is what should change.
-- **Positive regression (after doc fix):** every `lat.md` backlink in the records section resolves to a symbol with a live caller; `knip`/authority-map reports `executeCommand` as intentionally unwired rather than as a doc-claimed live path.
-- **Negative regression:** no new `executeCommand` caller is introduced into a tick; default-run state hashes stay unchanged.
-- **Evidence class:** source-verified + committed-artifact.
-
-### F-38-08 — Recordkeeping edge is automated; persona economics unproven
-
-- **Where:** `src/farmbench/engine/scheduler/index.ts:2538-2542`; `src/farmbench/tools/registry/scheduler.ts:1136`; `src/farmbench/engine/verification.ts#CLEAN_AUDIT_CREDIT_CENTS`; `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown`.
-- **Evidence:** Every scheduler-completed recordable order is auto-logged (`recordCompletedWorkOrder`), and `verify_field` backfills the rest, so coverage is near 100% without diligent manual filing. The only recordkeeping payoff is the bounded 5,000c clean-audit credit (once/year, gated on all duties complete and all checks PASS). No fixed-seed run was authorized, so persona profitability is not established.
-- **Exact fix (product decision, not a defect repair):** either (a) require agent-filed (`filedByAgent:true`) rows for the clean-audit-credit coverage gate so diligent filing is distinguishable from machine backfill, or (b) publish a fixed-seed careful-vs-control counterfactual for the records persona proving a positive NAV/cash delta. Do not infer viability from seed-1 or generic-reference profitability.
-- **Positive regression:** a careful run files per-order bound entries and earns a strictly higher NAV/cash than a control with the same seed and no manual filing; the committed artifact records the delta with the same terminal hash discipline as `runner/scenario-library.ts#runLensCounterfactual`.
-- **Negative regression:** a control that files nothing still has machine backfill coverage, but fails the agent-filed gate and earns no credit; no run crashes and the ledger stays balanced.
-- **Evidence class:** source-verified; economics **not verifiable** at runtime.
+Prior prompt note: *"M-38-1 — `allDueRecords` matches by action/targetId only"*
+does **not** hold in the current source; the match is bound by `workOrderId`
+and `action`. Treat M-38-1 as **closed** (see F-38-R1). The note's other
+statement — *"M-38-3 is intentional design, not a defect"* — is respected and
+not re-reported.
 
 ---
 
-## Low findings
+## F-38-1 — High: audit-readiness gate and clean-audit credit are unreachable
 
-### R-38-04 — Machine entries hardcode actor `owner`; `actor` argument silently ignored
+**Where:** `src/farmbench/engine/chain-audit.ts#dutyEvidenceFor`,
+`src/farmbench/engine/chain-audit.ts#chainAuditReport`,
+`src/farmbench/engine/verification.ts#verificationFieldsFor`,
+`src/farmbench/engine/verification.ts#cleanAuditCreditCents`.
 
-- **Where:** `src/farmbench/engine/operations-log.ts#autoLogEntryForWorkOrder` (line 107) and `#fileOperationsLog` (lines 207-242); handler `tools/registry/records.ts#file_log_entry` (lines 32-47).
-- **Evidence:** `autoLogEntryForWorkOrder` always writes `actor: 'owner'`, even when `order.operatorId` is a hired worker. `fileOperationsLog` uses `order.operatorId ?? 'owner'` only for agent-filed bound entries; `input.actor` is passed by the handler but never read, and is not echoed in `ignoredArgs`. The `actor` field therefore cannot be set by the agent and is not always truthful for machine rows. (The prompt's M-38-3 reclassification is not re-reported; this is the separate actor-attribution drift.)
-- **Exact fix:** in `autoLogEntryForWorkOrder`, set `actor: order.operatorId ?? 'owner'`; in `fileOperationsLog`, when `input.actor` is supplied, either reject with `ACTOR_MISMATCH` if it differs from the derived actor, or include `actor` in a returned `ignoredArgs` array — never silently discard. Keep the `filedByAgent` flag as the authoritative source indicator.
-- **Positive regression:** a completed order bound to hired worker `W-2` produces a machine entry with `actor === 'W-2'`; a bound agent filing with `actor: 'W-2'` succeeds.
-- **Negative regression:** an unbound filing with `actor: 'W-2'` either returns `ACTOR_MISMATCH` or reports `ignoredArgs:['actor']`, and the stored actor is the derived `owner`; invariant `assertOperationsLogState` still passes.
-- **Evidence class:** source-verified.
+**Claim (source-verified).** `chainAuditReport` requires all duties of all
+five `LIFECYCLE_CHAINS` (crop-season 8, dairy-day 4, apiary-season 4,
+livestock-herd 10, value-added 6). `dutyEvidenceFor` only recognises a
+completed work order whose `operation` equals the duty id or is in
+`duty.toolNames`, plus a single value-added production branch. Duties such as
+`soil-test`, `dry-store`, `sell`, all `dairy-day`/`apiary-season` duties and
+most `livestock-herd` duties have no state-derived evidence path, and
+`recordChainAudit` downgrades a caller `complete` without evidence to `missing`.
+Therefore `summary.complete < summary.total` for every run, `traceable` is
+always false, `auditReady` is always false and `cleanAuditCreditCents` is
+always 0. `get_verification_status` will permanently list `chain_duties` in
+`unmetPrerequisites`.
 
-### F-38-09 — `file_report` returns `OK` for an unrecognised `report_type` with no filing
+**Fix.** Make duty applicability farm-scoped and evidence-complete:
+- add a per-chain `applicable(state)` predicate (enterprise present or chain
+  selected) and/or a per-duty `evidence(state)` evaluator consulted by
+  `dutyEvidenceFor`;
+- change `chainAuditReport` to enumerate only applicable chains when computing
+  `summary.total`/`traceable`;
+- extend `dutyEvidenceFor` for direct-tool duties (e.g. `sell` from persisted
+  lots/contracts, `soil-test` from `soilTests`, `dry-store` from storage
+  records, `milk`/`cool` from `dairy` lot state) so a duty can reach `complete`
+  without a work order.
 
-- **Where:** `src/farmbench/tools/registry/compliance.ts#file_report`, lines 629-653.
-- **Evidence:** After the named-requirement and special-kind branches, an unknown `report_type` finds no `penaltyRequirement`, computes `penalty = 0`, and returns `{state, code:'OK', data:{penaltyCents:0}}`. No `filed:` marker is written, so the deadline stays open and the agent receives a success it may interpret as a filed report.
-- **Exact fix:** in the fallthrough of `file_report`, return `{state, code:'VALIDATION_ERROR' | 'UNKNOWN_REPORT_TYPE', data:{reportType, allowed:[...COMPLIANCE_FILING_REQUIREMENTS.map(r=>r.id), 'nmp','application_records','mmp','mmp_initial','mmp_annual_update','construction_review']}}` when `reportType` is not one of the recognised ids. Keep the penalty branch only for the known-but-explicit-penalty cases actually used by notices.
-- **Positive regression:** `file_report {report_type:'acreage_report'}` on day 100 writes the year-scoped filing marker and returns `evaluation.state === 'on_time'`.
-- **Negative regression:** `file_report {report_type:'not_a_report'}` returns a typed validation error listing allowed types, leaves `programsState.applications` byte-identical, and the observation deadline for every still-unfiled requirement remains visible.
-- **Evidence class:** source-verified.
+**Positive regression.** A crops-only farm with a completed `plant`/`spray`/
+`harvest`/`fertilize` workflow, 100% operations-log coverage and a passing
+verification check must yield `get_verification_status.auditReady === true`,
+`cleanAuditCreditCents === 5000`, and exactly one 5,000c `cash`/`other_income`
+ledger posting.
+
+**Negative regression.** A farm missing one applicable duty, or with an open
+`ISSUE_FOUND` outcome or coverage < 100, must yield `auditReady === false`,
+`cleanAuditCreditCents === 0`, and no ledger posting.
 
 ---
 
-## Resolved since prior audit (historical only)
+## F-38-2 — Medium: record-gap observation alerts carry no enabling tool
 
-- **M-38-3** is reclassified as intentional design by the prompt and is **not** re-reported as open. The prior "entry can be bound to an incomplete work order" note is not raised: `fileOperationsLog` validates order existence and `order.operation === action`, and the prompt explicitly forbids re-reporting M-38-3.
-- **R-38-05 / M-38-5 ("implementation-map documents named by the prompt are absent")** is resolved: all named docs exist and were read directly — `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/compliance-trade.md`, `lat.md/information-programs.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/lat.md`, `lat.md/provenance-integrity.md`, plus root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not consulted.
-- **Committed `frontend_reports/38-records-logbook-farmer/report.md`** was read as a historical lead only; its UX gaps are out of the agentic-operations scope of this audit.
+**Where:** `src/farmbench/engine/operations-log.ts#operationsLogAlerts`;
+consumed at `src/farmbench/engine/observe-views.ts` (`alertFanIn` includes
+`...operationsLogAlerts(state)`).
+
+**Claim (source-verified).** Alerts are `{id, kind, message, severity}` only.
+They lack `enablingTool` and structured `data` (work-order id, action,
+target). A text-only agent sees the gap but not the tool that closes it,
+contrary to the observation contract (`lat.md/tools.md` — alerts name the
+enabling tool).
+
+**Fix.** Return `enablingTool: 'file_log_entry'` and
+`data: { workOrderId: due.workOrderId, action: due.action, targetId: due.targetId }`
+from `operationsLogAlerts` (mirroring `noticeEnablingTool`/`resolveEnablingTool`).
+
+**Positive regression.** Observation contains an alert for a missing bound
+record with `enablingTool === 'file_log_entry'` and the work-order id.
+
+**Negative regression.** After the bound entry is filed, no such alert appears.
+
+---
+
+## F-38-3 — Medium: `get_upcoming_obligations` omits compliance filing deadlines
+
+**Where:** `src/farmbench/tools/registry/finance.ts#upcomingNamedDeadlines`.
+
+**Claim (source-verified).** `upcomingNamedDeadlines` never iterates
+`COMPLIANCE_FILING_REQUIREMENTS`. The prompt names `get_upcoming_obligations`
+as the orientation surface for filing deadlines, but it only sees the FSA
+deadlines, loans, options/futures/contracts and certification expiries.
+Compliance filing deadlines are visible only through `get_observation`'s
+named-deadline wall (`observe-alerts.ts` lines ~1078–1097) and
+`get_nmp_status.requirements`.
+
+**Fix.** Add a loop over `COMPLIANCE_FILING_REQUIREMENTS` in
+`upcomingNamedDeadlines`, skipping requirements with no static `dueDay` and any
+already filed this crop year (via `complianceFiledDay`), emitting
+`{id: 'compliance_filing:'+id, dueDay, enablingTool: 'file_report'}`.
+
+**Positive regression.** On day 100, `get_upcoming_obligations(horizonDays: 60)`
+returns `compliance_filing:acreage_report` due day 137 with
+`enablingTool: 'file_report'`.
+
+**Negative regression.** After `file_report(report_type: 'acreage_report')`,
+that row disappears for the crop year.
+
+---
+
+## F-38-4 — Medium: chain duty evidence is not season- or year-scoped
+
+**Where:** `src/farmbench/engine/chain-audit.ts#dutyEvidenceFor`.
+
+**Claim (source-verified).** A completed work order from any year or outside
+the chain's `[seasonStartDay, seasonEndDay]` satisfies a duty. Conversely the
+value-added branch restricts to the current clock year. A duty completed early
+cannot be distinguished from one completed before its window.
+
+**Fix.** Pass `chain` start/end and `state.clock.yearIndex` into the evidence
+predicate, require `order.lastProgressTick`/`createdTick` to resolve inside the
+chain window and the current crop year, and align the value-added branch to the
+same rule.
+
+**Positive regression.** A `plant` work order completed inside the crop-season
+window evidences `crop-season/plant`; a completed order from day 10 (window
+60..330) does not.
+
+**Negative regression.** Evidence present only in `yearIndex 1` must not mark
+a duty complete in `yearIndex 0`.
+
+---
+
+## F-38-5 — Low: `movement_records` deadline is caller-controlled
+
+**Where:** `src/farmbench/tools/registry/compliance.ts` (named-requirement
+branch of `file_report`); `complianceAppliedDay` callers.
+
+**Claim (source-verified).** `applicationDay` defaults to `filedDay` in the
+handler, and `complianceAppliedDay` is read from `applied:` markers that only
+`file_report` itself writes. A caller can therefore file `movement_records`
+with an application day equal to today and be recorded on-time; the
+requirement will not even appear in `complianceRequirements` until that marker
+is written.
+
+**Fix.** Either derive the application day from a persisted movement record
+(`state.livestock` movement entries) or reject a caller `applicationDay` when
+no state trigger exists; for a dynamic requirement with no state anchor,
+don't surface it as a requirement at all.
+
+**Positive regression.** A real persisted livestock movement sets the
+application day, and a late `file_report(movement_records)` returns
+`evaluation.state === 'late'` with the computed penalty.
+
+**Negative regression.** A caller-supplied `applicationDay` cannot lower the
+days-late calculation.
+
+---
+
+## F-38-6 — Low: `get_records_status.limit` does not control the returned slices
+
+**Where:** `src/farmbench/tools/registry/records.ts#recordsToolEntries`
+(`get_records_status` handler).
+
+**Claim (source-verified).** `entries` is always `slice(-20)` and `due` is
+already capped at `MAX_DUE_RECORD_ALERTS = 12` by `recordsDue` before the
+handler's `limit` (up to 50) is applied. `limit` therefore cannot return more
+than 12 due rows and never changes the entries slice.
+
+**Fix.** In the handler, slice `entries` by `limit` (bounded 1..120) and use
+either an uncapped due helper or document that `due` is capped at 12.
+
+**Positive regression.** With 30 due rows, `get_records_status({limit: 30})`
+returns 30 rows; `get_records_status({limit: 2})` returns 2.
+
+**Negative regression.** A negative or non-integer `limit` is rejected or
+clamped and never enlarges the payload past 120.
+
+---
+
+## F-38-7 — Medium: the evidenced persona edge has no marginal effect
+
+**Where:** `src/farmbench/engine/scheduler/index.ts` (`recordCompletedWorkOrder`
+loop); `src/farmbench/engine/operations-log.ts#recordCompletedWorkOrder`;
+`src/farmbench/engine/verification.ts#evaluateVerificationCheck`
+(`loggedWorkOrderIdsFor` accepts machine rows).
+
+**Claim (source-verified).** Every scheduler-completed recordable work order
+immediately creates a machine log row; `recordsDue` is empty and coverage is
+100 without any agent filing. `file_log_entry` therefore adds no coverage and
+no cash/score effect for this persona; the only consumer of `filedByAgent` is
+ecosystem-credit practice evidence (`evaluatePracticeEvidence`). The persona's
+"evidence-first" edge is automated by the engine.
+
+**Fix decision required (product):** either
+(a) make the verification record check require `filedByAgent === true` (and
+add a way to flag/confirm machine rows) so the agent's filing is the evidence
+that counts, or
+(b) scope the persona prompt to the mandatory compliance filings and audit
+rework, and stop presenting manual logbook filing as a differentiated lever.
+
+**Positive regression (option a).** With only a machine-filed row, a
+`dig_check` returns `missing_record:plant`; after `file_log_entry` with the
+bound `workOrderId`, a re-check passes.
+
+**Negative regression (option a).** A hand-typed unbound action cannot clear
+the check (already true: bound id is required).
+
+---
+
+## F-38-8 — Low: clean-audit credit settles only during a verification outcome
+
+**Where:** `src/farmbench/engine/verification.ts#recordVerificationOutcome`.
+
+**Claim (source-verified).** The 5,000c credit posts only inside
+`recordVerificationOutcome`. If `auditReady` becomes true via a filing
+(`file_log_entry`, `record_chain_audit`), no ledger entry is posted until a
+further check is recorded. (Moot until F-38-1 is fixed, but the trigger is
+non-obvious.)
+
+**Fix.** Recompute and settle the credit in any state transition that can
+change readiness (a shared `settleCleanAuditCredit(state, clock)` helper called
+from `fileOperationsLog`, `recordChainAudit` and `recordVerificationOutcome`).
+
+**Positive regression.** Filing the last missing log row when all other gates
+are clean posts exactly one 5,000c entry.
+
+**Negative regression.** A second call on the same settled year posts nothing
+(`creditSettlementYearIndex` guard).
+
+---
+
+## F-38-9 — Info: prior finding M-38-1 is closed in source
+
+**Where:** `src/farmbench/engine/operations-log.ts#allDueRecords`.
+
+**Claim (source-verified).** The due check is
+`entry.workOrderId === order.id && entry.action === order.operation`; no
+action/target-only match remains, so one log entry cannot clear several work
+orders. The prompt's "still open" note is stale.
+
+**Fix.** None. Add the proposed regression test from
+[03-gap-closure.md](03-gap-closure.md) to lock it.
+
+---
+
+## Severity summary
+
+| ID | Severity | Title |
+|---|---|---|
+| F-38-1 | High | audit-readiness gate / clean-audit credit unreachable |
+| F-38-2 | Medium | record-gap alerts lack enabling tool and ids |
+| F-38-3 | Medium | `get_upcoming_obligations` omits compliance filing deadlines |
+| F-38-4 | Medium | chain duty evidence not season/year-scoped |
+| F-38-7 | Medium | persona logbook edge has no marginal effect (auto-filing) |
+| F-38-5 | Low | `movement_records` legality is caller-supplied |
+| F-38-6 | Low | `get_records_status.limit` does not control slices |
+| F-38-8 | Low | clean-audit credit settles only on a verification outcome |
+| F-38-9 | Info | prior M-38-1 is already closed in source |

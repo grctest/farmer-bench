@@ -1,52 +1,70 @@
-# The subsoiler (`subsoiler`) — individual-entity readiness audit
+# The subsoiler — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional.** The deep-till life cycle is present in current source — catalog identity, 7-day lead, 150 hp power gate, 3 m width, validated depth/spacing, draft fuel uplift, wear, service, breakdown, repair, lay-up, cold soak, subsoil-to-field settlement, auction and recovery all have live callers — but two mechanics are incomplete and one economic signal is materially misleading.
+Audit report for `prompts/plan-prompt/equipment-19-subsoiler.md`.
+Re-derived from current source on 2026-12-29. No source, test, catalog,
+configuration or `lat.md/` file was modified.
 
-| Result | Assessment |
-|---|---|
-| Technical support | **Partially functional.** Core loop is source-wired end to end; deep-compaction relief ignores implement condition and deep-rip depth/spacing does not slow the work order. All previously reported wiring gaps are resolved in current source. |
-| Economic viability | **Not established / not verifiable.** No runtime probe was performed. Source arithmetic shows a used purchase mints resale NAV far below the price paid and that high-draft diesel is charged, but no fixed-seed season was run, so no profitability claim is made. |
+## Overall verdict
 
-## Audit decision record
+**Partially functional**
 
-| Item | Value |
-|---|---|
-| Entity | `subsoiler` ("Subsoiler"), T1 tractor-drawn tillage implement, `till`, 150 hp required, 3 m, 5 kph catalog working speed, 7-day new lead, absent from the opening fleet |
-| Fixed seed (recorded, not executed) | `subsoiler-audit-2026` |
-| Ruleset | `reference` (default); realism-only behaviour not assumed |
-| Opening scenario | `baseline` opening fleet; the subsoiler must be acquired |
-| Horizon | 365-day single year, four phases per day (morning / afternoon / evening / night) |
-| Runtime probe | **Skipped per operator instruction.** No dispatcher path, test suite, model provider or live probe was run. All evidence is **source-verified** (or explicitly labelled historical / committed-artifact); no finding claims runtime success. |
+- **Technical support: partially functional.** The catalog identity, 150 hp
+  tractor binding, `till` work order, depth/passes soil effect, high-draft
+  fuel, wear/service/breakdown, repair, lay-up, cold exposure, resale, auction
+  and NAV are all present in current source with live consumers. The
+  subsoiler's defining capability — a validated deep-rip setting that
+  actually relieves deep compaction — is **not reachable through the public
+  tool surface**: the closed `start_work_order` schema omits every deep-till
+  argument, so `planDeepTillEffect` can only be reached by direct engine/test
+  callers (finding **SUB-01**, Critical). Two further live seams are condition-
+  and calibration-blind (SUB-02, SUB-03).
+- **Economic result: not established.** No fixed-seed 365-day public-dispatcher
+  probe was executed (no operator authorization), so no terminal state or
+  profitability is claimed. Generic reference margins are not evidence for
+  this entity.
 
-Evidence classes used below: **source-verified** (derived from current source/docs in this session), **committed-artifact** (dated in-repo artifact, not re-probed), **historical** (prior report used only as a lead), **runtime-probed** (none in this audit).
+Evidence classes: all behavioural claims are **source-verified**; the
+closed-schema rejection of the deep-till arguments was **runtime-probed** at the
+validation boundary only (no dispatcher run, no state mutation); the 19
+committed acceptance tests in
+`tests/unit/entity-readiness/equipment-subsoiler.test.ts` are
+**committed-artifact**. Recorded audit scenario for a future probe: seed
+`subsoiler-audit-2026`, ruleset `realism_v1`, difficulty `standard`,
+observability `full`, canonical opening scenario, 365-day horizon.
 
-## Stage index
+## Stage results
 
-| # | Stage document | Stage verdict |
+| # | Stage | Verdict |
 |---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Partially functional |
+| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Partially functional (SUB-04) |
 | 2 | [Work enabled and compatibility](02-work-enabled-compatibility.md) | Fully functional |
 | 3 | [Best and worst field conditions](03-field-conditions.md) | Fully functional |
-| 4 | [Settings, depth and calibration](04-settings-calibration.md) | Fully functional |
-| 5 | [Operation, capacity, buffers and refuel](05-operation-capacity-refuel.md) | Partially functional |
+| 4 | [Settings, depth and calibration](04-settings-calibration.md) | Partially functional (SUB-01, SUB-02, SUB-03) |
+| 5 | [Operation, capacity, buffers and refuel](05-operation-capacity-refuel.md) | Fully functional (SUB-03) |
 | 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
 | 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
 | 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Fully functional |
-| 9 | [Interaction with the crop enterprise](09-enterprise-interaction.md) | Partially functional |
-| 10 | [Resale, auction and NAV](10-resale-auction-nav.md) | Partially functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
+| 9 | [Interaction with the crop enterprise](09-enterprise-interaction.md) | Partially functional (SUB-01, SUB-02, SUB-05) |
+| 10 | [Resale, auction and NAV](10-resale-auction-nav.md) | Fully functional (SUB-07) |
+| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Partially functional (SUB-01) |
+| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Partially functional (economic not probed) |
 
-## Findings by severity
+## Findings at a glance
 
-| Severity | Count | IDs |
+| ID | Severity | Finding |
 |---|---|---|
-| Critical | 0 | — |
-| High | 1 | SUB-CONDITION-RELIEF |
-| Medium | 2 | SUB-DRAFT-CAPACITY, SUB-USED-NAV |
-| Low | 0 | — |
+| SUB-01 | Critical | Deep-till depth/spacing arguments are absent from the closed `start_work_order` schema, so the deep-rip effect is unreachable through the public tool |
+| SUB-02 | Medium | Deep-compaction relief ignores implement condition (a worn subsoiler rips the subsoil as deeply as a fresh one) |
+| SUB-03 | Medium | `cultivator_depth`/tyres calibration fuel uplift is not folded into the tractor's on-board tank draw |
+| SUB-04 | Low | `recommendationId` is still rejected by the closed `buy_machine` schema (contradicts the implementation note) |
+| SUB-05 | Low | Deep compaction is a scalar with no depth profile and no independent generator; it is seeded from surface compaction on the first pass |
+| SUB-06 | Low | Deep-rip capacity is derived from width/speed only; depth raises fuel but never lowers acres/hour |
+| SUB-07 | Low | Auction age depreciation uses 5 %/yr in the shared appraisal, the 4 %/yr constants are unused, and the subsoiler never stamps an acquisition date so auction age is always 0 |
 
-## Companion documents
+## Report contents
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regression scenarios, and "Resolved since prior audit".
-- [verification.md](verification.md) — evidence classes, inspected sources, probes and limits.
+- [verification.md](verification.md) — method, scenario record, symbol sweep,
+  evidence probes, stale-caveat checks and limitations
+- [findings-and-fixes.md](findings-and-fixes.md) — open findings with exact
+  fixes and positive/negative regression scenarios, plus resolved items
+- Stage documents 01–12 linked above

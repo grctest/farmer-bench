@@ -1,91 +1,81 @@
-# Stage 7 - Blacklist: is a blacklisted buyer actually removed from the sale surface?
+# Stage 7 — Blacklist
 
-**Intent (docs).** `lat.md/compliance-trade.md#Finance, certification and program authority` and
-`lat.md/community-welfare.md#Counterparty reputation`: a suspended counterparty should be refused
-structurally, with an appeal path. `lat.md/scoring.md#Settlement trust boundaries`: "a blacklisted
-buyer is refused structurally by `buyerStandingBlock` with code `BUYER_SUSPENDED` and enabling tool
-`appeal_contract_default`, before any price is quoted."
+## Scope
 
-## How the block resolves
+Check `buyerStandingBlock`; is a blacklisted buyer actually removed from the
+dispatcher sale tool?
 
-`src/farmbench/engine/buyer-standing.ts#getBuyerStanding` (153-214) computes a buyer's score from
-the reputation graph averaged with any delivery standing, then:
+## The gate
 
-- `blacklistedBuyers` list membership (with aliases) -> `blacklistCause: 'list'`;
-- otherwise `reputationBand(score) === 'blacklisted'` (score < 15) -> `blacklistCause: 'band'`.
-
-`#buyerStandingBlock` (222-235) returns `{ code: 'BUYER_SUSPENDED', enablingTool }`, where the
-enabling tool is `appeal_contract_default` for a listed buyer and `get_market_standing` for a band
-blacklist.
-
-Live block call sites (source-verified): `sell_spot` (`markets-tool-sell-spot.ts` lines 203-217 and
-321-337), `settle_elevator` (`logistics.ts` 1559-1572), `sell_direct` (`market-channels.ts` 490-501),
-the finished-goods outlet (`markets.ts` 176-177), `send_to_processing` (1429-1436), forward
-settlement (`marketing-contracts.ts` 1118-1135), contract signing (`marketing-contracts.ts`
-486-498), `deliver_to_coop` (`community.ts` 577-588), Night limit fills (`market-system.ts`
-1572-1582) and negotiation (`advanced-systems.ts` 767). The alias map
-(`buyer-standing.ts` 46-56) makes `elevator-staff` and `spot_elevator` block with `elevator`.
-
-## Fixed-seed probes (`seed 1`)
-
-Sale block, elevator score 0 (band blacklist, no persisted list):
+`src/farmbench/engine/buyer-standing.ts#buyerStandingBlock` (line 208) reads
+`getBuyerStanding` (line 144), which computes:
 
 ```
-sell_spot:          BUYER_SUSPENDED, enablingTool: get_market_standing
-appeal_contract_default: VALIDATION_ERROR "buyer is not blacklisted"
-get_market_standing: blacklistedBuyers: []
+score = deliveryStanding === null
+  ? reputationScore
+  : Math.round((reputationScore + deliveryStanding) / 2)
+band = reputationBand(score)                   // blacklisted at score < 15
+listed = aliases.some(k => blacklistedBuyers.includes(k))
+blacklistCause = listed ? 'list' : band === 'blacklisted' ? 'band' : null
 ```
 
-Destination ranking with elevator score 0 (`get_elevator_matrix {lotId}`):
+`buyerStandingBlock` returns `{ code: 'BUYER_SUSPENDED', enablingTool }` where
+`enablingTool` is `appeal_contract_default` for a listed buyer and
+`get_market_standing` for a band-blacklisted buyer (the appeal tool only accepts
+listed buyers, `market-channels.ts:314`).
 
-```
-matrixCode: OK
-destinations: ['coop_contract', 'spot_elevator']   <- spot_elevator is blacklisted
-```
+### Where it is enforced
 
-So the block is real, but the surrounding loop is inconsistent.
+| Sale surface | Site |
+|---|---|
+| `sell_spot` | `markets-tool-sell-spot.ts:198` (elevator) and `:321` (ranked destination) |
+| `sell_direct` | `market-channels.ts:523` |
+| `deliver_to_coop` | `tools/registry/community.ts:585` |
+| `send_to_processing` | `tools/registry/markets.ts:1891` |
+| `sell_product` / finished goods | `tools/registry/markets.ts:192` (via `sellFinishedGoodLot`) |
+| Contract settlement | `marketing-contracts.ts:1261` |
+| Logistics / custom-work priced outlets | `tools/registry/logistics.ts:1658`, `advanced-systems.ts:800` |
 
-## Gaps
+## Fixed-seed evidence (`--seed 1`)
 
-1. **Band blacklist is a permanent lockout (F2).** The appeal tool requires the buyer to be on the
-   persisted list (`market-channels.ts` lines 286-295). For the `elevator` key the only positive
-   reputation writer is a sale through that buyer (`recordSaleReputation`), and every such sale is
-   blocked while blacklisted (no other writer - processor, supplier, consultation, neighbour - touches
-   `elevator`). The buyer can never recover.
-2. **The appeal path is asymmetric.** Listed blacklists can be appealed (evidence must be
-   corroborated by `appealEvidenceSatisfied`, `marketing-contracts.ts` 174-189); band blacklists
-   cannot. The appeal's seeded `reviewDraw` is computed but unused - `const granted = true`
-   (`market-channels.ts` line 333).
-3. **The destination board advertises blacklisted buyers (F6).**
-   `src/farmbench/tools/registry/logistics.ts#rankHaulDestinations` (432-526) filters by crop,
-   certification, capacity and queue but never by `buyerStandingBlock`; `get_elevator_matrix`
-   (789-930) ranks them (the probe ranked the suspended `spot_elevator` second) and can name one as
-   `dest`. `sell_spot` then refuses the destination it was told to use.
-4. **The alert only covers the list.** `src/farmbench/engine/observe-alerts.ts` 3253-3267 loops
-   `blacklistedBuyers`; a band blacklist raises nothing.
-5. **Contract signing checks the raw id only.**
-   `src/farmbench/engine/marketing-contracts.ts#signForwardContract` (486-498) compares
-   `input.buyer.trim()` with the persisted list - not the alias key and not the band. A
-   band-blacklisted buyer can sign a contract that can never settle.
-6. **The enabling tool cannot answer the question.** `get_market_standing`
-   (`market-channels.ts` 442-461) does not return score or band and takes no buyer filter
-   (Stage 1).
+`run/probe-reputation-loop.ts` injects two states:
 
-## What works
+1. **Band blacklist** (two engine `recordDefaultReputation` calls → score 0,
+   `blacklistCause: 'band'`): `buyerStandingBlock` returns
+   `{ code: 'BUYER_SUSPENDED', enablingTool: 'get_market_standing' }` and
+   `sell_spot` returns `BUYER_SUSPENDED` with `{ crop: 'corn', buyer: 'elevator',
+   enablingTool: 'get_market_standing' }`.
+2. **Persisted list** (`marketSalePaths.blacklistedBuyers = ['spot_elevator']`,
+   score reset to 50): `sell_spot` returns `BUYER_SUSPENDED` with
+   `enablingTool: 'appeal_contract_default'`; `sign_marketing_contract` returns
+   `HARNESS_ERROR` (unregistered `BUYER_BLACKLISTED`, see
+   [06-contract-settlement.md](06-contract-settlement.md)).
 
-The block itself is structural and precedes pricing in every main outlet; the alias fold covers
-`spot_elevator` and `elevator-staff`; the persisted-list appeal clears the list entry, restores
-30 reputation points and clears the buyer-default markers
-(`market-channels.ts` 360-420 -> `restoreDefaultReputation`). This was probed: from the
-deferred-pay run's end state, `appeal_contract_default {buyer:'spot_elevator'}` returned `OK`,
-`granted: true`, `blacklistedBuyers: []`, standing 20 -> 30, `reviewDraw: 0.7071` (unused).
+So when the state is blacklisted, the dispatcher sale tool really removes the
+buyer.
 
-## Fixes
+## Why the gate is never reached through play
 
-- Add a band-blacklist recovery: let the appeal accept `blacklistCause: 'band'`, or add a
-  score-recovery path that does not require a blocked sale (e.g. a paid good-faith deposit or a
-  successful sale at a different channel of the same buyer org).
-- Filter (or annotate `blocked`) blacklisted buyers in `rankHaulDestinations`/`get_elevator_matrix`.
-- Emit the blacklist alert from `blacklistCause !== null`, not from the list array.
-- Use `standingKeyForBuyer` in `signForwardContract` and in the alert's buyer identity.
-- Either use the appeal `reviewDraw` or delete it.
+No public workflow can move a buyer into the `blacklisted` band or the persisted
+list:
+
+- The only score movers in play are `recordBuyerSale` (+1/+2) and delivery-window
+  misses, which write the separate `counterpartyStanding` (blended half-weight).
+- A total delivery-standing collapse (`counterpartyStanding = 0`, reputation 50)
+  blends to `round((50 + 0) / 2) = 25` — probe
+  `COLLAPSED_DELIVERY_STANDING`: `{ band: 'watch', blacklisted: false,
+  buyerStandingBlock: null }`.
+- `recordDefaultReputation` (−25/−30) is only called for a buyer from the
+  unreachable `buyer_default:` branch
+  ([05-default-recording.md](05-default-recording.md)).
+- No tool exists to appeal a band blacklist, and the appeal tool requires the
+  persisted list.
+
+## Verdict
+
+**The gate works; its input never happens.** `buyerStandingBlock` is fully wired
+into the sale dispatcher and correctly blocks a blacklisted buyer — but no
+reachable public action blacklists a buyer, so the enforcement is unreachable in
+a normal seed-1 season.
+
+See F3 and F4 in [findings-and-fixes.md](findings-and-fixes.md).

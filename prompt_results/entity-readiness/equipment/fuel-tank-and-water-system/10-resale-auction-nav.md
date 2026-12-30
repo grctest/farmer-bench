@@ -1,40 +1,42 @@
-# Stage 10 — Resale, auction and NAV
+# 10. Resale, auction and NAV.
 
-**Stage verdict: Partially functional** (condition-driven sale is live and one-shot; opening NAV anchors exceed cash realisation — FS-OPEN-NAV).
+## Scope
 
-## Public tool / action and schema
-
-- `sell_structure` (`src/farmbench/tools/registry/structures.ts#structuresToolEntries`, order 46.6, domain `machinery`, phase `M/A/E`): provider schema admits `structureId`/`structure_id` and echoes price/transport keys in `ignoredArgs` (`IGNORED_STRUCTURE_PRICE_ARGS`, `IGNORED_STRUCTURE_TRANSPORT_ARGS`). Addresses `'fuel_tank'` and `'water_system'` by id; no caller price key survives.
-- Machine auction tools are separate (`src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries`) and do not apply to fixed utilities; `auctionRealisedGrossCents` is the machine-auction authority, not the structure-sale authority (documented separation in `lat.md/machinery-labor.md`).
-
-## Handler → engine mutation → persisted state
-
-- `src/farmbench/tools/registry/structures.ts#structureSaleGrossCents` calls `src/farmbench/engine/machinery.ts#structureResaleValueAtCondition` → `#resaleValueAtCondition` → `#assetFullConditionValueCents`, so the condition-scaled gross comes from source truth. With no stamped basis, `#assetFullConditionValueCents` back-solves `resale × 100 / condition`, reproducing 300,000¢ at cond 80 and 500,000¢ at cond 70.
-- `#sell_structure` nets through `src/farmbench/engine/machinery.ts#auctionSettlement` (3% commission + 15,000¢ transport), checks `structureInUse` and `lienSaleGuard`, books `cash` debit / `structures` credit / `other_income` or `losses` balancing entries, removes the structure and clears `housingId`/`layUpStructureId`/protected seams. Postings balance via `src/farmbench/engine/ledger.ts#postLedgerEntry`.
-- `auctionRealisedGrossCents` (`machinery.ts#1954`) has live callers in `auctionHammerWithReserve` and the machine auction settlement path, but **not** in `sell_structure` — fixed utilities are sold at the condition-scaled quote, not the RNG/hours/age auction price. This is a deliberate split, not a dead helper.
-- A second sale returns `UNKNOWN_STRUCTURE` (row removed), so cash cannot post twice; NAV counts both assets via `src/farmbench/engine/scoring.ts#structureNavBasisCents` and applies a write-down only when a `fullResaleValueCents` basis is stamped (`#structureWriteDownCents`).
-
-## Scheduler / Night caller
-
-`src/farmbench/engine/scoring.ts#scoreFarmRun` reads the same `structures` bucket at season end; `src/farmbench/engine/finance-system.ts` closes the period once; tick invariants re-check state after every phase.
-
-## Observation / alert / ledger / NAV
-
-The sale result publishes `grossCents`, `netCents`, `ignoredArgs` and the ledger id; `buildObservation` does not publish a structure-specific disposal preview (the tool description discloses the commission/transport). NAV `structures` bucket includes both utilities at book basis, which exceeds the 276,000¢ / 470,000¢ cash realisation (FS-OPEN-NAV).
-
-## Exact source symbol
-
-`src/farmbench/tools/registry/structures.ts#sell_structure`/`#structureSaleGrossCents`/`#structureInUse` · `src/farmbench/engine/machinery.ts#resaleValueAtCondition`/`#structureResaleValueAtCondition`/`#auctionSettlement`/`#auctionRealisedGrossCents` · `src/farmbench/engine/scoring.ts#structureNavBasisCents`/`#structureWriteDownCents`/`#scoreFarmRun`.
+At condition 80 the tank resales for 300000c and at condition 70 the water system for 500000c, but real disposal prices actual condition. Verify `resaleValueAtCondition` and `auctionRealisedGrossCents` are live callers of a sell action, price comes from source truth not a caller label, cash and NAV post once, a damaged or flooded utility is worth less, disposal removes the asset and any remaining inventory, and `scoreFarmRun` counts both assets.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source | Evidence class | Result |
 |---|---|---|---|
-| Sale quote from source truth, not caller label | source-verified | `#structureSaleGrossCents`, `ignoredArgs` | Pass |
-| Cash/NAV post once; asset removed | source-verified | `#sell_structure`, `postLedgerEntry` | Pass |
-| Damaged/flooded utility worth less than sound | source-verified | condition-scaled basis + `#applyStructureConditionWrite` | Pass |
-| Both assets counted in `scoreFarmRun` | source-verified | `scoring.ts#structureNavBasisCents` | Pass |
-| Opening NAV anchors equal realisable cash | source-verified arithmetic | 300,000/500,000 vs 276,000/470,000 net | **Fail — FS-OPEN-NAV** |
-| `auctionRealisedGrossCents` is a live sell action caller | source-verified | live for machine auctions, not for `sell_structure` | N/A (documented split; committed-artifact `lat.md/machinery-labor.md`) |
+| Condition-priced structure sale | `sell_structure` → `structureSaleGrossCents` → `structureResaleValueAtCondition` → `resaleValueAtCondition` | source-verified | Passes |
+| Opening sale quote at condition | `resaleValueAtCondition` in-process: 300000 tank, 500000 water | in-process source evaluation | Passes |
+| Price capped by recorded basis, not caller label | `structureSaleBasisCents` = min(cost basis, full basis); `structureSaleGrossCents` caps gross; price-like args echoed in `ignoredArgs` | source-verified | Passes; a caller cannot set the price |
+| Commission + transport | `auctionSettlement` with `AUCTION_COMMISSION_RATE` (3%) and `AUCTION_TRANSPORT_CENTS` (15000) | source-verified | Passes. Tank net 276000; water net 470000 |
+| `auctionRealisedGrossCents` live caller | `src/farmbench/tools/registry/machinery-auction.ts:70` (machine auctions) | source-verified | Passes for machines; structures do **not** use it (they use `auctionSettlement`) |
+| Cash and NAV post once | `sell_structure` posts one balanced cash/structures/other_income/losses entry and removes the structure from `state.structures` | source-verified | Passes |
+| Damaged/flooded utility worth less | `applyStructureConditionWrite` recomputes resale from the stable basis; sale quotes the current condition | source-verified | Passes |
+| Disposal removes remaining inventory | `structureInUse` refuses while diesel is stored in `fuel_tank` or while a diesel delivery is pending; `water_system` refused while any herd > 0; linked infrastructure asset and pond seams are retired | source-verified | Passes (safe refusal rather than untracked inventory) |
+| Sell removes the asset and clears references | `structures.filter`, `housingId`/`layUpStructureId` cleanup, `clearProtectedStructureSeams` | source-verified | Passes |
+| `scoreFarmRun` counts both assets | `computeNav` sums `structureNavBasisCents` + `structureConditionCents` write-down; both structures are included | source-verified | Passes. Net holding value = 300000/500000; forced-liquidation haircut applies |
+| NAV anchor vs cash realisation | Holding NAV 300000/500000 vs sale net 276000/470000, no net quote published | source-verified + arithmetic | **Gap** (FTW-04) |
+| Missing tank after sale | `sell_structure` allows an empty, non-pending tank; the yard path then still orders/delivers to `fuel_tank` | source-verified | **Fails** (FTW-01) |
 
-Back to the [pack index](README.md).
+## End-to-end trace
+
+- **Exposed**: `sell_structure` (`machinery`, `M/A/E`, order 46.6), `get_structure_status` (`operations`, `*`).
+- **Reachable**: always listed; `structureInUse` and `lienSaleGuard` are the gates (no lien on opening structures; in-use gates as listed).
+- **Executed**: handler checks use/lien, computes gross, caps at basis, settles commission/transport, debits cash, credits `structures` up to the live balance, books the gain/loss, removes the structure and linked seams.
+- **Effective**: damaged structures sell for less; `costBasisCents` protects against a build→sell mint; the NAV bucket drops when the asset is removed.
+- **Observable**: return data includes `grossCents`, `commissionCents`, `transportCents`, `proceedsCents`, `bookValueCents`, `gainCents`, `lossCents`, `ignoredArgs`.
+- **Settled**: one balanced ledger entry; `finance.cashCents` re-read from the ledger.
+- **Repeatable**: selling is once (record removed); a second call returns `UNKNOWN_STRUCTURE`; no build path recreates the utilities.
+
+## Findings
+
+- FTW-01 (Critical), FTW-04 (Medium), FTW-11 (Low).
+
+## Status
+
+- Evidence class: `source-verified` + in-process source evaluation
+- Runtime probe: not performed
+- Outcome: **partially functional** — sale/NAV are condition-driven and caller-proof; the missing-tank path is a harness hazard and the NAV/realisation gap is undisclosed.

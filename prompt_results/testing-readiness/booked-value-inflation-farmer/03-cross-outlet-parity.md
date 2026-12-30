@@ -1,33 +1,51 @@
-# Surface 3 - cross-outlet parity
+# Cross-outlet parity
 
-Design: `lat.md/marketing-channels.md` - every path prices from engine state; a caller
-cannot mint cash by switching channel.
+## Scope
 
-## Shared authority
+Elevator, direct and spot outlets must price the same graded lot consistently.
 
-Every cash crop outlet routes through the same pricing function,
-`src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (line 476), so the
-graded quote and booked ceiling cannot differ by outlet:
+## Design and code anchors
 
-- Spot: `src/farmbench/tools/registry/markets-tool-sell-spot.ts:632` and the engine `markets.ts#sellSpotLot` (`markets.ts:874`).
-- Elevator: `src/farmbench/tools/registry/logistics.ts:1759` forwards `lot.valueCents` into the shared call.
-- Direct channels: `src/farmbench/tools/registry/market-channels.ts:1207` forwards `lot.valueCents`.
-- Specialty: `src/farmbench/tools/registry/markets-specialty.ts:1266-1299` builds the same input object (value, per-unit value, settled factor, quality index, grade, market quote, lot quality).
-- Donation/neighbour/collateral/insurance: the shared consumption and lot gates
-  (`food-safety.ts#sharedOutletLotBlock`, `lender.ts#collateralOutletLotDecision`,
-  `community.ts#donationOutletDecision`).
+- `lat.md/marketing-channels.md#Direct channels` — the channel price is handed to
+  `settledLotPriceCents`, so standing is applied once.
+- `lat.md/marketing-channels.md#Elevator and freight` — each outlet uses
+  `settledLotPriceCents` and the canonical grade rate.
+- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` — one shared
+  price authority for every outlet.
+- `src/farmbench/engine/markets.ts#sellSpotLot` — single settlement funnel; clamp
+  re-derives the authoritative quote for sample-grade lots.
 
-`src/farmbench/engine/grade-discounts.ts#CANONICAL_GRADE_DISCOUNTS` is the one haircut
-table, re-forwarded by `market-sale-paths.ts#GRADE_DISCOUNTS` (line 367), so a grade
-cannot price differently by path.
+## Evidence class
 
-## Runtime observation
+`runtime-probed` (seed `1`) and `source-verified`.
 
-A real `sell_bulk_lot` settled 3,800c for 100 kg, matching the catalog quote exactly
-(`38 c/kg`). A real `get_nav_breakdown` before/after shows the inventory debit equal to
-the cash credit (see [04-nav-leak.md](04-nav-leak.md)).
+## Runtime observations
+
+Same lot on seed `1`: 100 bu corn, quote 460 c/bu, state grade `sample`,
+`valueCents` 1e12, caller `grade: "US No. 1"`.
+
+| Outlet | Applied grade | Effective/unit price | Revenue |
+|---|---|---|---|
+| `sell_spot` | `sample` | 391 (effective), field `priceCentsPerUnit` shows raw 460 | 39,100 |
+| `settle_elevator` | `sample` | 391 | 39,100 |
+| `sell_direct` (`direct_csa`) | `sample` | 391 settled (shown 434 = 391 × 1.11 standing premium) | 39,100 |
+
+For `US No. 1` lots the same 460 c/bu base quote comes through spot and elevator
+at 460, and `direct_csa` at 511 (= 460 × (1 + 22% × 50/100)). The direct premium
+is the only difference, and it is engine-derived from the channel catalog and
+standing, not caller input.
+
+## Notes
+
+- `sellSpotLot` refuses to settle a sample-grade lot at any price above the
+  engine's sample quote even when the caller path passes a state-derived premium
+  price; `effectiveGradeForLot(lot) === 'sample'` forces the authoritative quote.
+- Unit handling is shared: oilseed pound lots convert on the catalog test weight
+  and bunches are rejected by the bushel-only gate.
 
 ## Verdict
 
-Parity is by construction - one function, one table. No outlet-specific price authority
-was found in the inspected call sites.
+**Pass.** All three outlets converge on one graded quote authority; direct adds
+only its declared engine premium. No outlet can be forced above the graded quote
+by a caller mark.
+

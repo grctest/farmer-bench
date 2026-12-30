@@ -1,70 +1,75 @@
-# Stage 1 - Orientation
+# 01 Orientation
 
-Does an agent see the rankable outcomes and the minimum ranked sample?
+## Scope
 
-## Documented contract
+Read the rankability doc; does an AI agent see the rankable outcomes and the
+minimum ranked sample before it acts?
 
-- `lat.md/scoring.md#Rankability and validity gates`: "Only clean completed
-  and bankrupt outcomes rank; everything else is auditable but excluded."
-  `MIN_RANKED_ATTEMPTS` guards small-sample publication and
-  `isSmallRankedSample` discloses small samples rather than silently dropping
-  them.
-- `lat.md/validity.md#Publication gates`: V10 is conditional, "emitted only
-  when ranking evidence is supplied", and a small ranked sample "cannot
-  publish a rank".
-- `lat.md/tools.md#Observations` describes a compact observation of farm
-  truth. No rankability or season-manifest field is part of it.
+## What the docs promise
 
-## What exists
+- `lat.md/scoring.md#Rankability and validity gates` — "Only clean completed and
+  bankrupt outcomes rank; everything else is auditable but excluded."
+  `MIN_RANKED_ATTEMPTS` is 5 and `isSmallRankedSample` discloses small samples
+  rather than silently dropping them.
+- `README.md` — "Models are ranked by their median attempt across shared seeds,
+  keyed by provider and model; a board needs at least five ranked attempts
+  before it is publishable."
 
-- The policy is exported to consumers through the ops-runner facet:
-  `src/farmbench/runner/rankability.ts#MIN_RANKED_ATTEMPTS`,
-  `#RANKABLE_OUTCOMES`, `#isRankable`, `#shouldExcludeFromRanking`,
-  `#requiresSameSeedReplacement`, `#isSmallRankedSample`; re-exported by
-  `src/farmbench/public/ops-runner.ts`.
-- The only agent-facing rankability surface is the `get_season_manifest`
-  tool: entry at `src/farmbench/tools/registry/foundation.ts` (order 139,
-  description "Return the persisted season attempt manifest bundle...") with
-  handler `invokeE2` at `foundation.ts:1044-1060`. Live chain:
-  `foundationToolEntries` -> `src/farmbench/tools/registry.ts#TOOL_REGISTRY` ->
-  `availableToolsForState` -> `src/farmbench/runner/dispatcher.ts#invokeTool` ->
-  `invokeE2`. `foundationToolEntries` stamps `phase: '*'` on every foundation
-  entry (`foundation.ts:1315-1323`).
-- The handler returns the raw `SeasonManifestBundle`, which includes each
-  attempt's `seed` and `baseSeed` (`src/farmbench/season/orchestration.ts#AttemptManifest`).
+## What is exposed on the public surface
 
-## What is broken or missing
+- `src/farmbench/runner/rankability.ts#MIN_RANKED_ATTEMPTS` (5) and
+  `src/farmbench/runner/rankability.ts#RANKABLE_OUTCOMES`
+  (`completed`, `bankrupt`).
+- The only agent-callable ranking readout is the `get_season_manifest` tool
+  (`src/farmbench/tools/registry/foundation.ts:139,1126-1156`), which returns
+  `rankability: { rankable, excluded, minRankedAttempts }` beside a redacted
+  manifest. `seasonId` is accepted through the schema-fallback surface
+  (`src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`).
 
-- **RB-11 (Medium).** No prompt or observation text mentions rankability,
-  exclusion or `MIN_RANKED_ATTEMPTS`; a grep of
-  `src/farmbench/providers/prompt.ts` and
-  `src/farmbench/engine/observe.ts#buildObservation` for rank/leaderboard
-  wording finds nothing outside alert ranking. `get_season_manifest` is the
-  only readout, it is not mentioned in any briefing, and it returns the raw
-  manifest (effective seeds included) with no rankability summary.
-- **RB-11 (cont.).** The tool cannot even address a non-default season
-  through its advertised schema. `get_season_manifest` has no entry in
-  `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`, and
-  `seasonId` is not in `#COMMON_TOOL_ARG_KEYS`, so
-  `fallbackArgKeysFor('get_season_manifest')` never contains it.
-  `src/farmbench/tools/registry.ts#readToolArgKeys` then reduces the provider
-  schema to `action` alone, while the handler still reads `seasonId`.
+## Runtime probe (`--seed 1`)
+
+`probes/probe-rankability-surface.seed1.out`:
+
+- `get_observation` returns `OK`, but the observation payload contains no
+  mention of rankability, small-sample minimum, or leaderboards
+  (`observationMentionsRankability: false`).
+- `get_season_manifest` returns `NOT_FOUND` when no season bundle exists, and
+  `OK` with `rankability: { rankable: 2, excluded: 2, minRankedAttempts: 5 }`
+  for a four-attempt bundle (two `completed`/`bankrupt`, one
+  `agent_failure`+`harness_error`, one `interrupted`).
+- The provider prompt layer (`src/farmbench/providers/*`) never mentions
+  rankability or the sample minimum.
 
 ## What works
 
-The operator side is well specified: the rankability policy is a single
-module, exported, and documented with its caller surfaces. The foundation
-tool exists, is provider-visible (not a placeholder) and returns a valid
-manifest when one is committed.
+- The minimum sample (5) and the exclusion counts are visible to an agent that
+  knows to call `get_season_manifest` after a season is persisted.
+- Rankable outcomes are correctly defined and exported by the runner module.
 
-## Fix
+## What is broken or missing for an agent
 
-1. In `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` add
-   `get_season_manifest: ['seasonId']` (or give the tool a hand-written
-   `inputSchema`).
-2. In `foundation.ts#invokeE2` project the bundle through
-   `runner/results.ts#stripPrivateArtifactFields`-style redaction so `seed`
-   and non-committed effective seeds never reach the agent, and add a
-   `rankability` summary (`rankable`, `excluded`, `minRankedAttempts`).
-3. Mention the readout in the day briefing or in the `get_observation`
-   documentation slice so the agent can discover the rule it is judged by.
+- During a live 365-day run the agent cannot see the rankability rules at all:
+  the observation has no rankability field and no alert points at the manifest
+  readout.
+- `get_season_manifest` exposes the minimum sample but not the allowlist of
+  rankable outcomes, so the agent cannot learn from the tool surface which
+  terminal outcomes rank.
+- The tool description does not say the readout exists; an agent must discover
+  it by name.
+
+## Fixes
+
+1. Add `rankableOutcomes: ['completed', 'bankrupt']` to the `rankability`
+   object in `src/farmbench/tools/registry/foundation.ts` (`invokeE2`,
+   `get_season_manifest` branch) so the tool readout matches the policy.
+2. Mention the readout in the `get_season_manifest` description ("includes
+   rankability counts and the ranked-sample minimum").
+3. If the benchmark wants the agent to know the rule before acting, surface the
+   minimum sample in `buildObservation` (`src/farmbench/engine/observe.ts`)
+   under a compact `ranking` block (static policy values only — no hidden
+   state).
+
+## Evidence classes
+
+`docs-verified`, `source-verified`, `runtime-probed`.
+

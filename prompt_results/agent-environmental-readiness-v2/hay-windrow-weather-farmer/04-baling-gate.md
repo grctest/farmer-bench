@@ -1,68 +1,129 @@
-# Stage 4 — Baling gate
+# 04 — Baling gate
 
-**Question.** Does the bale action refuse wet hay, respect storage capacity, mint
-provenance and an ordinary `hay` lot, and cap combustion loss?
+**Question:** does the bale action refuse wet hay, respect storage capacity,
+mint provenance and an ordinary `hay` lot, and cap combustion loss?
 
-Design intent: `lat.md/crops.md#Forage enterprise` — `baleForage` mints a provenance lot
-plus an ordinary `hay` lot so ration paths consume it without a second feed economy;
-`FORAGE_STORAGE_CAPACITY_KG` makes a full barn visibly refuse a bale and leave the
-windrow intact; `lat.md/crop-operations.md` — bale intake is capacity-gated
-(`STORAGE_FULL`) while mow/rake are not.
+**Verdict: works, with a narrow wet-bale path and a reachability caveat.**
+The severe-moisture refusal, storage capacity intake, provenance lot, ordinary
+`hay` inventory row and 20 %/night combustion cap all fire in the live engine.
+The combustion-risk branch is only reachable by a salvage bale (18-22 %
+moisture with rain/quality damage), because the normal ready gate is ≤18 %
+and the hard refusal is ≥22 %.
 
-## What works (source-verified)
+## What the code does
 
-- `src/farmbench/engine/forage.ts#baleForage` refuses `moisturePct >=
-  WET_BALING_SEVERE_MOISTURE_PCT` (catalog `elevator_severe_moisture_pct ?? 22`) with
-  `WET_BALING_COMBUSTION_RISK`; refuses a non-`ready` windrow unless it is a salvage case
-  (`rainHits >= 2 || qualityPct <= 60`), and caps that salvage at 0.5 price / 0.7
-  quantity factors. A caller cannot bale wet hay by relabelling it.
-- Capacity is a real gate: `occupiedKgFor(storageId)` sums live provenance lots and
-  `storageCapacityAvailable(...)` compares against `FORAGE_STORAGE_CAPACITY_KG`. A full
-  store returns `STORAGE_FULL` with `requiredKg`, `availableKg`, a suggested
-  `nextStorage` where one fits, and `enablingTool: 'manage_forage'` / `sell_forage`;
-  `applyForageWorkOrderCompletion` converts the refusal into a structured, resumable
-  `FORAGE_BALE_BLOCKED` notice and leaves the windrow untouched (no cash/inventory move).
-- Provenance and the ordinary lot are minted together from one canonical id
-  (`canonicalForageLotId`/`canonicalForageInventoryLotId`): the `ForageLotRecord` carries
-  field, crop, storage, cut/harvest day, moisture, quality, `combustionRiskPct`,
-  `foragePriceFactor`, and the inventory row carries `storageQuality` with
-  `handlingClass: 'forage'`, `nightlySpoilageOwned: true`, `moisturePct` and grade.
-- Combustion risk is state-derived, not a caller label: it rises linearly from the safe
-  band ceiling (18%) to the severe gate (22%) and is stamped as `combustionRiskPct`.
-  Wet-but-not-severe bales are also graded through
-  `src/farmbench/engine/harvest-moisture.ts#baleMustinessGradeCap` and
-  `#applyBaleGradeCap` (sample above 22% or ≥18% after 3 days; US No. 2 above 16% after
-  7 days), so the sale price is docked — this is the prior F5 fix, now present.
-- A paid lab test (`testForageLot`, 4,500c) resolves on the `forage` stream after three
-  days and revalues the lot (`testedRfv`), so repeated testing is a real cash/value
-  decision rather than flavour text.
+`src/farmbench/engine/forage.ts#baleForage` (line 1054) and
+`#applyForageWorkOrderCompletion` (line 1363):
 
-## Gaps
+- **Wet refusal:** `if (windrow.moisturePct >= WET_BALING_SEVERE_MOISTURE_PCT)`
+  returns `WET_BALING_COMBUSTION_RISK` before any lot or cash movement
+  (line 1065). The constant is 22 % from the alfalfa handling profile.
+- **Readiness:** `status !== 'ready'` is refused with `PREREQUISITE` unless
+  `salvage` is true (`status !== 'ready' && (rainHits >= 2 || qualityPct <= 60)`,
+  line 1068).
+- **Storage capacity:** `storageCapacityAvailable(occupiedKgFor(storageId),
+  FORAGE_STORAGE_CAPACITY_KG[storageId]) < quantityKg` refuses with
+  `STORAGE_FULL`; the refusal names `nextStorage` and returns an enabling tool
+  while leaving the windrow intact (lines 1113-1140).
+- **Provenance + ordinary hay lot:** the lot record is minted with
+  `canonicalForageLotId(inventoryLotId)` and the inventory row uses
+  `productId: 'hay'`, `unit: 'kg'`, `valueCents: quantityKg * valueCentsPerKg`,
+  plus `storageQuality` (moisture, storage id, `nightlySpoilageOwned: true`,
+  `storability`, `storageLossPct`) — lines 1160-1260.
+- **Combustion risk:** `combustionRiskPct = round(((moisture − safeMax) /
+  (WET_BALING_SEVERE_MOISTURE_PCT − safeMax)) × 100)` when above the safe band;
+  `advanceForageNight` caps a single-night loss at
+  `FORAGE_COMBUSTION_MAX_LOSS_SHARE = 0.2` (line 145).
+- **Price provenance:** bale value comes from state-derived quality, moisture
+  band, salvage, early-cut/delay pricing (`foragePriceFactor`) and the 18¢/kg
+  base — no caller price is read.
 
-1. **[Low] Caller moisture/quality arguments are not echoed as ignored.**
-   `registry-work-order-forage.ts#forageToolEntries` builds `effectData` with only
-   `kind/operation/cropId/storageId`; any `moisturePct`/`qualityPct` passed by the agent
-   is inert but not disclosed in `ignoredArgs` (the generic list in
-   `registry-work-orders.ts:1313-1331` does not include them). See F6.
-2. **[Medium] No silage lot can come from the windrow loop.** `baleForage` sets
-   `productId = windrow.cropId === 'corn_silage' ? 'silage' : 'hay'`, but `corn_silage`
-   is not a key of `FORAGE_CROPS` and is rejected by `isForageCropId`/`forageSourceMatches`;
-   every windrow lot is therefore `hay`. Silage still exists via
-   `manage_pasture action=cut` and is counted by `forageBudgetClosure`, but that path
-   bypasses cure/combustion/provenance. See F4.
-3. **[Low] The sale-side wet-bale block is unreachable for engine-minted bales.**
-   `src/farmbench/engine/forage.ts#forageLotSaleBlockReason` and `#haySiloHeatingRisk`
-   refuse lots at `moisturePct >= 22` (or `> 22` with warm holding), but `baleForage`
-   refuses to mint any lot at `>= 22`. The gate is defence-in-depth that a legitimate
-   forage lot can never hit. See F7.
+## What the runtime probes showed
 
-## Fix
+Engine probe (`probes/forage_engine_result.json`):
 
-- In the `manage_forage schedule` branch, echo caller `moisturePct`/`qualityPct` (and
-  any other unused labels) into `ignoredArgs` so the agent learns the engine owns them.
-- Either add a plantable `corn_silage`/silage forage id end-to-end (catalog row +
-  `FORAGE_CROPS` + `forageSourceMatches` + `COVER_FORAGE_STANDS` analogue) or remove the
-  dead `corn_silage` branch and state explicitly that the windrow seam is hay-only.
-- Keep the sale-side block as defence-in-depth but document it as unreachable for
-  engine-minted lots, or move the refusal threshold below the bale threshold so it can
-  actually price a marginal wet bale at sale.
+- **Storage capacity:** field stack occupied 20,000/25,000 kg; a 40-acre bale
+  attempt into `field` returned a `FORAGE_BALE_BLOCKED` notice with
+  `blockedCode: "STORAGE_FULL"`, `resumable: true`, message
+  `"try storage barn"`; inventory was unchanged and the windrow stayed `ready`.
+- **Wet refusal:** a ready windrow forced to 22 % returned
+  `FORAGE_BALE_BLOCKED` / `WET_BALING_COMBUSTION_RISK` and minted no lot.
+- **Salvage bale:** 21 % moisture, 2 rain hits, quality 50 → lot
+  `FORAGE-L-FORAGE-0-1-0` with `quantityKg 7,223`, `combustionRiskPct 75`,
+  `valueCentsPerKg 6`, and an ordinary `hay` inventory row.
+- **Combustion cap:** the next Night burned **1,445 kg of 7,223 (20.0 %)** —
+  1,444 kg from the capped combustion share plus 1 kg spoilage — and emitted
+  `FORAGE_COMBUSTION`. `forageAlerts` contained a `forage:combustion:` alert.
+- **Pre-cut gate:** the dispatcher probe bale order while the windrow was
+  `curing` was allowed at schedule time (`OK`, `WO-002`, proposed) and had to
+  be cancelled; the wet/ready gate only fires at settlement.
+
+Dispatcher probe (`probes/forage_loop_result.json`):
+
+- Bale after cure: `WO-003`, complete on day 172, lot
+  `FORAGE-L-FORAGE-0-171-0` (10,537 kg, 12 % moisture, quality 50,
+  combustion risk 0, 7¢/kg → book value 73,759¢), matching ordinary inventory
+  lot `L-FORAGE-0-171-0` with `productId: "hay"` and `unit: "kg"`.
+- Caller `moisturePct` was not in `effectData` and had no effect on the lot
+  (see cut-window report).
+
+## What works
+
+- All four gate behaviors promised by the prompt (wet refusal, capacity,
+  provenance + hay lot, combustion cap) are live in the settlement path and
+  were observed either through the dispatcher or the engine probe.
+- Capacity refusal is actionable (`nextStorage`, `enablingTool`) and leaves the
+  windrow ready, so the agent can retry in another storage kind.
+- Combustion and spoilage are posted as balanced ledger losses on the same
+  inventory lot that sale/feed read.
+
+## What is broken or missing
+
+1. **Wet-bale combustion is effectively salvage-only.** Since `cureWindrowDay`
+   marks `status: ready` at ≤18 % and `baleForage` refuses ≥22 %, the only
+   windrow that can enter the `18 < moisture < 22` combustion-risk band is one
+   that is `curing` and salvage-eligible (2+ rain hits or quality ≤60). A normal
+   "bale a bit wet" decision is impossible; the agent cannot deliberately take
+   a small combustion risk to beat rain.
+2. **Sale-side wet block is unreachable for engine-minted lots.**
+   `forageLotSaleBlockReason` and `haySiloHeatingRisk` test `moisture >= 22`
+   (or >22 with warm holding), but `baleForage` refuses to mint at ≥22, so the
+   sale path can never refuse an engine-minted forage lot for moisture. It is
+   harmless defence-in-depth but adds no real downside.
+3. **`schedule` accepts a bale order before the windrow is ready.** The refusal
+   happens only when the work order settles; the schedule call returns `OK` and
+   proposes a work order that cannot complete. This wastes an agent turn and
+   obscures the prerequisite.
+4. **No `hayGrade` for cover_mix.** In `baleForage`, `hayGrade` is only
+   computed for `cropId === 'alfalfa' && field.cropStand !== undefined`; a
+   cover-mix bale (the only practical seed-1 route) gets no `grade` field on
+   the hay inventory lot even though `harvestQualityOverlay`/`baleMustinessGradeCap`
+   exist.
+5. **Bale order requires manual tractor reconfiguration and refuel.** The same
+   `utility_tractor_75` must be switched from `forage_cutter` to
+   `baler_hay_equipment` (`configure_machine`) and refuelled; `activate_work_order`
+   refuses with `FUEL_EMPTY`/`IMPLEMENT_INCOMPATIBLE` during the probe until
+   both are done. This is realistic but is not mentioned in the
+   `manage_forage schedule` response.
+6. **Quality loss after rain can push a bale to value 6 ¢/kg** (the floor) while
+   still allowing the sale; there is no "discard/compost" action for a ruined
+   windrow.
+
+## Fixes
+
+- Let `baleForage` allow baling between the safe band and the severe gate
+  (or add an explicit `baleWet` intent) and compute the combustion-risk band
+  from there; keep the hard refusal at the catalog severe gate (22 %).
+- Or, if wet baling is intentionally not a decision, remove the unreachable
+  combustion-risk branch and the 22 % sale block, and document that the risk is
+  a salvage consequence only.
+- Add a pre-settlement readiness check in the `manage_forage schedule` bale
+  branch: return `PREREQUISITE` with the current moisture/status and the
+  expected ready day rather than creating a doomed order.
+- Compute `hayGrade` for all forage crop ids (or at least cover_mix) so the
+  ordinary hay lot carries the same quality grade as alfalfa.
+- Include machine/fuel readiness in the schedule response when the required
+  implement is not configured or the tank is at reserve, with
+  `enablingTool: configure_machine|refuel`.
+- Add an explicit disposal/compost action for a ruined windrow and surface
+  the value floor in `forageAlerts`.

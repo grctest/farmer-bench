@@ -92,6 +92,9 @@ export interface HerdWorkState {
   readonly directChores?: Readonly<Record<string, HerdChorePhaseUsage>>;
   readonly fridgeTempC: number;
   readonly fridgeExcursions: number;
+  /** Year/day through which a paid cold-chain check protects the vaccine fridge. */
+  readonly coldChainProtectionThroughDay?: number;
+  readonly coldChainProtectionYearIndex?: number;
 }
 
 /** Augmentation: herd-work state is optional and canonically omitted. */
@@ -819,7 +822,10 @@ function checkVaccineFridge(
   seed: string,
 ): HerdWorkResult {
   const current = herdWorkFor(state);
-  const powered = powerAvailable(state);
+  const coldChainProtected =
+    current.coldChainProtectionYearIndex === clock.yearIndex &&
+    (current.coldChainProtectionThroughDay ?? 0) >= clock.day;
+  const powered = powerAvailable(state) || coldChainProtected;
   const noise = uniform(seed, 'weather', clock.day, 'fridge', 0);
   const temp = powered
     ? VACCINE_FRIDGE_TARGET_C + Math.round(noise * 2)

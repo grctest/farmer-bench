@@ -1,44 +1,66 @@
-# Stage 2 — Work enabled and compatibility (`till` + 150 hp tractor)
+# Stage 2 — Work enabled and compatibility
 
-**Stage verdict: Fully functional.** Evidence: source-verified; no runtime probe.
-
-## Claim under test
-
-A `till` work order must bind the plow, a tractor of at least 150 hp, an operator and an eligible field. `checkMachineConfigure` enforces the horsepower floor with a specific rejection; `machineryToolEntries` exposes the attachment; 0.5 h attach/switch time is charged; no second shadow `till` registration exists; the 3.7 m plow cannot work unattached or on a field that forbids tillage.
+**Stage verdict: Fully functional** (source-verified; runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Evidence | Source symbol | Class | Verdict |
-|---|---|---|---|---|
-| Exposed | `till` is one of `EQUIPMENT_OPERATIONS`; the plow's only capability is `till`; `configure_machine` is aliased (not duplicated) as `configureToolEntries` | `catalog/equipment.ts#EQUIPMENT_OPERATIONS` L8–30; `tools/registry/machinery.ts#configureToolEntries` L94–103 | source-verified | Pass |
-| Reachable | `machineCapabilityVerdict` is shared by activation tool and dispatch; a 150 hp tractor exists and `parseEquipmentCatalog#assertNoOrphanImplements` proves a compatible chain at load | `engine/scheduler/machine-capability.ts#machineCapabilityVerdict`; `catalog/equipment.ts` L261–280 | source-verified | Pass |
-| Executed | HP shortfall returns `IMPLEMENT_INCOMPATIBLE` with the needed/available hp; a tractor-mounted implement with no separate power unit is refused; grounded/leased/laid-up units are refused | `engine/machinery.ts#checkMachineConfigure` L913–927; `machine-capability.ts` L565–610, L185–196 | source-verified | Pass |
-| Effective | An attached implement's own condition governs soil work via `machineWorkRateFactor`; `ATTACH_SWITCH_HOURS = 0.5` and `SWITCH_TRAVEL_KMH = 8` charge attach/travel | `engine/crop-operations.ts#machinePhysicsForOrder` L433–438; `machinery.ts` L778, L783, L955–974 | source-verified | Pass |
-| Observable | Incompatibility codes carry `enablingTool: 'configure_machine'` (or `repair_machine` when grounded) | `machine-capability.ts` L586, L607, L193 | source-verified | Pass |
-| Repeatable | Registry name index throws on duplicates, so no shadow `till` tool can be registered | `tools/registry.ts#TOOL_BY_NAME` L908–912 | source-verified | Pass |
+| Gate | Source (exact symbol) | Result | Evidence class |
+|---|---|---|---|
+| `till` operation exists once | `WORK_ORDER_OPERATIONS` (`engine/scheduler/work-orders.ts:71`); one entry | no shadow registration; the plow's `capabilities: ["till"]` is the matching machine capability | source-verified |
+| `start_work_order` schema | `tools/registry/scheduler.ts:347-400` | `depthCm` 0.1–20, `passes` 1–3, attachment aliases, optional; `createOperationWorkOrder` (`tools/registry-work-orders.ts:833`) | source-verified |
+| 150 hp floor | `checkMachineConfigure` (`engine/machinery.ts:894`) | `IMPLEMENT_INCOMPATIBLE` with reason `implement needs 150 hp but the power unit offers 75 hp` | source-verified |
+| Capability + mount gate | `machineCapabilityVerdict` (`engine/scheduler/machine-capability.ts`) | mounted `till` requires a tractor-mount attachment with `till`; unbound tractor is refused | source-verified |
+| Attachment exposed | `configure_machine` (`machinery-configure.ts`) via `machineryToolEntries`, `lay_up_machine` via `machineryToolEntries` | `configureMachineToolEntry` is in the main machinery list at `registry/machinery.ts:1798` | source-verified |
+| Attach/switch time | `ATTACH_SWITCH_HOURS = 0.5`, `SWITCH_TRAVEL_KMH = 8`; `checkMachineConfigure` returns `switchHours`/`switchKm`; `activateOperationWorkOrder` stamps `switchHoursPending` | 0.5 h and 4 km travel are charged to the bound order | source-verified |
+| No-till refusal | `planTillEffect` / `createOperationWorkOrder` (`tools/registry-work-orders.ts`) + `tillagePolicyFor` | `TILLAGE_SYSTEM_CONFLICT` (`no_till` field cannot take `till`), enabling tool `set_tillage_system` | source-verified |
+| Underpowered rejection path | `activate_work_order` → `checkMachineConfigure` | specific code + data, state unchanged | committed-artifact (`equipment-chisel-plow-12ft.test.ts`) |
+| Capacity binding | `planOperationCapacity` (`tools/registry-work-orders.ts:584`) | uses published 3.7 m width and `PUBLISHED_WORK_SPEED_KMH = 6` (since catalog speed is null) | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / action + schema:** `createOperationWorkOrder` (`tools/registry-work-orders.ts`) for `operation: 'till'`, `configure_machine` (backed by `tools/registry/machinery-configure.ts#configureMachineToolEntry`, re-exported as `configureToolEntries` at `tools/registry/machinery.ts` L103), `activate_work_order` (`tools/registry-work-order-activation.ts#activateOperationWorkOrder`).
-- **Registration / availability predicate:** `machineCapabilityVerdict` (shared) checks catalog capability, mount and `required_power_hp`; `activateOperationWorkOrder` threads that verdict into `activateWorkOrder` so direct tool activation and scheduler dispatch agree (lat.md `scheduler#Activation parity`).
-- **Handler:** `checkMachineConfigure` L849–981: HP gate L913–927, capability gate L928–939, attach/switch-hour computation L955–974.
-- **Engine mutation:** configure stamps the attachment on `MachineState.configure`; work-order binding persists `machineId`/`configuredAttachmentId` and `areaRateAcH`.
-- **Scheduler / Night caller:** `engine/scheduler/index.ts#createSchedulerSystem` dispatches against the same verdict; `machineGrounded` at `machine-capability.ts` L185 pauses below condition 40.
-- **Persisted state / invariants:** bound machine and operator are unique-id checked by `assertStateInvariants` (`engine/state/invariants.ts`); operation/`effectData.kind` coupling is validated there.
-- **Observation / alert:** `IMPLEMENT_INCOMPATIBLE` carries reason "implement needs 150 hp but the power unit offers N hp" plus `enablingTool: 'configure_machine'`.
-- **Ledger / NAV:** 0.5 h attach time is charged as owner/worker hours and 8 kph switch travel distance feeds the odometer; no separate cash mint.
-- **Exact source symbols:** `machinery.ts#checkMachineConfigure`, `#ATTACH_SWITCH_HOURS`, `#SWITCH_TRAVEL_KMH`; `scheduler/machine-capability.ts#machineCapabilityVerdict`; `tools/registry/machinery.ts#configureToolEntries`; `registry.ts#TOOL_BY_NAME`.
+1. **Exposed** — `start_work_order` (domain `scheduler`, phase `M/A/E`, registry
+   order 10) and `activate_work_order` (order 12) are provider-visible. There is
+   no separate `till` tool and no duplicate registration. `configure_machine`
+   is exposed by `machineryToolEntries`.
+2. **Reachable** — with the opening tractor `row_crop_tractor_150` (150 hp) and
+   the chisel both in the fleet, an agent can `configure_machine` the plow onto
+   the tractor, create a `till` order on the 40-acre field and activate it with
+   a free operator (`W-owner` or an employed worker). A underpowered tractor
+   (e.g. 75 hp) is rejected at `checkMachineConfigure` before any work starts.
+   A no-till field is rejected at order creation; switching the field's tillage
+   system via `set_tillage_system` is the disclosed recovery.
+3. **Executed** — `createOperationWorkOrder` validates the field, the tillage
+   system, the work window, and (when supplied) the depth/passes effect; it
+   resolves the configured implement into `configuredAttachmentId`.
+   `activateOperationWorkOrder` binds the tractor and operator, runs
+   `checkMachineConfigure`, then stamps `switchHoursPending` (0.5 h) and
+   `switchKmPending` (4 km) on the order. `machineCapabilityVerdict` runs every
+   tick and re-checks the attachment, hp floor, condition, delivery, out-of-service
+   and service state.
+4. **Effective** — the bound plow's condition and the tractor's condition both
+   scale progress via `machineWorkRateFactor`, and the plow's condition drives
+   the soil condition factor in `applyFieldOperationCompletion`. The 3.7 m width
+   drives the capacity plan. Fuel burn is charged to the 150 hp tractor, not to
+   the plow (the plow has no tank).
+5. **Observable** — `get_machinery_status` publishes `powerRequirementHp` 150,
+   `workingWidthM` 3.7 and the machine list; `buildObservation` exposes field
+   `tillageSystem`, `trafficable`, `trafficabilityReason` and alerts, so the
+   no-till refusal is predictable before committing.
+6. **Recoverable** — the underpowered rejection is `IMPLEMENT_INCOMPATIBLE`
+   with the exact hp numbers and is non-destructive; the no-till rejection is
+   `TILLAGE_SYSTEM_CONFLICT` with `enablingTool: set_tillage_system`; a missing
+   operator or busy machine keeps the order `proposed`/`queued` and is picked up
+   by the scheduler rather than silently failing.
+7. **Durable** — the binding (`configuredAttachmentId`, tractor `attachmentId`)
+   is persisted in state and checked by `assertStateInvariants` (unknown machine
+   references and machine install seams are rejected).
 
-## Source-derived arithmetic
+## Notes and gaps
 
-`required_power_hp = 150` and `power_hp = null` on the implement; an underpowered tractor (e.g. 75 hp) fails the L918 comparison (`powerHp < requiredPowerHp`). `checkMachineConfigure` returns `switchHours = 0.5` when `nextAttachmentId !== currentAttachmentId` and `switchKm = round(0.5 × 8 × 100)/100 = 4 km` with no caller speed. These are pure-function results from current source, not a dispatched call.
-
-## Resolved since prior audit
-
-- The design-prompt symbol `configureToolEntries` resolves to a single alias of `configureMachineToolEntry` (L94–103), explicitly documented not to register twice — no shadow registration exists.
-
-## Findings
-
-None open in this stage. The no-till *booking* refusal is verified here and its execution-time gap is tracked as CH-NOTILL-TIMING in [stage 9](09-enterprise-interaction.md).
-
-Back to the [pack index](README.md).
+- `machineryToolEntries` does not export a separate `attach_implement` tool;
+  attachment is folded into `configure_machine`, which is the single provider
+  path for the pairing. That is intentional and documented in the tool
+  description; no shadow registration was found.
+- The chisel has `working_speed_kph: null`, so the engine falls back to the
+  generic 6 kph constant instead of a catalog-specific figure (finding
+  **CH12-007**).

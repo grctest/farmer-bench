@@ -1,46 +1,62 @@
-# Activated-domain invariants — agent-readiness audit
+# Prompt: The activated-domain invariants farmer
 
-**Lens:** invariants, profit opportunities and standing Night automations stay
-correct when the eight real optional domains (farm, livestock, apiary, bees,
-machinery, storage, manure, aquaculture) activate.
+Audit report for `prompts/extra-prompts/interaction/10-activated-domain-invariants-farmer.md`.
+Re-derived from the current tree on 2026-12-29 with source tracing, fixed-seed (`--seed 1`)
+dispatcher probes, and the committed seed-1 reference artifacts.
 
-**Persona:** an AI agent running a fixed-seed (`--seed 1`) 365-day season through
-the public tool surface, activating each real optional domain and checking for a
-validator, a visible opportunity and a Night effect.
+## Verdict
 
-**Evidence policy for this run:** source-verified static traces only. Per the
-operator's hard constraints, **no tests were run and no fixed-seed dispatcher
-probe was executed**; runtime behaviour was not re-probed. No live model or
-provider API was called. Every finding therefore cites a file/symbol pair and
-its live-caller chain (caller included), not a probe result. The prior report in
-this folder was treated as a historical lead only.
+**Conditionally verified** — the domain-conditional loop works end-to-end through the public
+tool surface: all eight real optional domains (`farm`, `livestock`, `apiary`, `bees`,
+`machinery`, `storage`, `manure`, `aquaculture`) can be activated from seed 1, each appears in
+`activeDomains` and in `get_observation.domains`, every one has a live validator that fails fast
+on corruption, and every one receives a Night tick. Coverage is nevertheless uneven: the `manure`
+domain has no profit-opportunity lever at all, the `aquaculture` lever is crowded out of the
+bounded observation slice after activation, and the agent status view exposes no per-domain
+coverage or last-Night effect status.
 
-**Verdict: READY-WITH-GAPS.** All eight real domains derive from state presence
-and are validated by the single hub `assertStateInvariants`. Coverage is uneven
-past that: manure activates with no profit lever; apiary/bees and aquaculture
-have no standing automation rule or Night automation asset; capability
-reporting and agent-visible Night-execution evidence have specific gaps.
+- Technical support: 4/4 prompt anchors resolve and have live callers; all eight real domains
+  were activated, validated and Night-ticked in fixed-seed probes.
+- Economic result: a full 365-day live dispatcher year with every optional domain active was
+  not run in this environment (~10s+ per simulated day); the committed seed-1 scripted-year
+  reference (`docs/reference/scripted-year-baseline.json`) is cited for year-scale context only,
+  and that limitation is recorded in [verification.md](verification.md).
 
-## Stage documents
+## Evidence summary
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | `domains`, `capabilities`, `opportunities` are published in `Observation`; no per-domain grouping and no Night status. |
-| 2 | Domain activation | [02-domain-activation.md](02-domain-activation.md) | Each domain grows from a concrete registered tool write into `activeDomains`. |
-| 3 | Invariant coverage | [03-invariant-coverage.md](03-invariant-coverage.md) | Hub delegates per domain; capability guard is tautological. |
-| 4 | Opportunity coverage | [04-opportunity-coverage.md](04-opportunity-coverage.md) | Recomputed per call; manure has no lever, relevance duplicates activation. |
-| 5 | Automation coverage | [05-automation-coverage.md](05-automation-coverage.md) | Asset-bound Night rules cover livestock/manure/storage/machinery, not apiary or aquaculture. |
-| 6 | Per-domain seam matrix | [06-per-domain-seam-matrix.md](06-per-domain-seam-matrix.md) | Validator / opportunity / Night effect table for all eight domains. |
-| 7 | Invisible-domain check | [07-invisible-domain-check.md](07-invisible-domain-check.md) | No domain fully invisible; several partially invisible. |
-| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Effects settle and fail fast, but the agent cannot see Night execution status. |
+| Check | Result |
+|---|---|
+| `activeDomains` live caller chain | `hasDomain` → `dispatcher.ts:1306`; `activeDomains` → `observe.ts:6029`, `dispatcher.ts:1314` |
+| Real domains activated via public tools (seed 1) | 8/8 (apiary+bees, manure, aquaculture; farm/livestock/machinery/storage start active) |
+| Observation surfaces the active-domain set | yes, `get_observation.domains` matches `activeDomains` after each activation |
+| `assertStateInvariants` validates each new domain | 7/7 injected corruptions fail fast in their owning domain entry |
+| Validators skipped for the initial set only | no — the 85-entry hub runs every validator on every state |
+| `visibleProfitOpportunities` recomputed after activation | yes — `bees` jumps to the top of the observation slice immediately |
+| Manure opportunity lever | **missing** — no `PROFIT_OPPORTUNITIES` entry, no availability/relevance case |
+| Aquaculture opportunity in observation slice | lever exists (`pond`) but is crowded out of the 8-slot slice post-activation |
+| `runNightAutomations` on a live tick | yes — `scheduler/index.ts:2326`; execution log + `AUTOMATION_EXECUTED` notice observed |
+| Per-domain Night effect | all 8 wired; 4 observed on one probe Night (livestock, apiary, manure, farm rule); others need input |
+| Per-domain coverage/night status in observation | **absent** — only `domains`, a bounded opportunity slice and domain detail views exist |
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings
-(includes a **Resolved since prior audit** subsection), and exact file/symbol
-fixes.
+## Report contents
 
-## Evidence labels
+- [verification.md](verification.md) — method, anchors, probes, limitations
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact fixes
+- [01-orientation.md](01-orientation.md)
+- [02-domain-activation.md](02-domain-activation.md)
+- [03-invariant-coverage.md](03-invariant-coverage.md)
+- [04-opportunity-coverage.md](04-opportunity-coverage.md)
+- [05-automation-coverage.md](05-automation-coverage.md)
+- [06-per-domain-seam-matrix.md](06-per-domain-seam-matrix.md)
+- [07-invisible-domain-check.md](07-invisible-domain-check.md)
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md)
+- `probes/` — fixed-seed scripts and captured output
 
-- **source-verified** — read in this checkout; cited with a live-caller chain.
-- **committed-artifact** — a `lat.md` design doc or committed artifact.
-- **runtime-probed** — none this run (operator constraint).
-- **historical** — the prior report in this folder, used only as a lead.
+## Method
+
+- `source-verified`: every cited symbol was traced to its live callers in `src/`.
+- `runtime-probed`: fixed-seed `seed = "1"` dispatcher probes in `probes/` (short horizons,
+  public tool surface only; no hand-edited state except the dedicated corruption harness in
+  probe 02, which mutates a clone purely to test the fail-fast gate).
+- `reference-artifact`: `docs/reference/scripted-year-baseline.json` (seed 1) and
+  `realism/bench/bench.json` (seed 1, 1460 ticks) for year-scale context.

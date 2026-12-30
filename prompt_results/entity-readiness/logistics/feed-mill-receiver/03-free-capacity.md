@@ -1,43 +1,69 @@
-# Stage 3: Free capacity
+# Stage 3 — Free capacity
 
-**Stage verdict: Partially functional** — the read is live and catalog-derived but disagrees with the booking gate. Evidence class: **source-verified**. No runtime probe was performed.
+## Scope
 
-Entity-specific question: does `remainingReceivingBu` report the same free space the handler enforces at delivery?
+`remainingReceivingBu` reports the same free space the handler enforces at delivery.
+
+## Verdict
+
+**Partially functional (source-verified).**
+
+- `remainingReceivingBu` (`src/farmbench/tools/registry/logistics.ts:160-177`) computes
+  `capacity - bookedDeliveryBu(dest, clock.day, yearIndex) - competitorQueueBuForDay(state, clock.day, dest)`.
+  That matches the booking gate in `schedule_delivery` (`already + npcBooked + bushels > capacityBu`,
+  lines 1418-1447) and the gate in `scheduleHaulBooking` (`lines 732-744`).
+- For `feed_mill`, `receivingCapacityBu` returns 6000 (from the catalog) and
+  `competitorQueueBuForDay(..., 'feed_mill')` returns 0 by design: the competitor arena models one
+  shared elevator receiving band, not the independent buyer bands
+  (`logistics.ts:295-327`).
+- **L-02 does not reproduce.** The prior caveat that `remainingReceivingBu` omits rival occupancy
+  is stale: current source subtracts rival occupancy for the shared-elevator keys. It remains
+  true that `feed_mill` has no rival occupancy in the arena model (by design).
+- **FM-02 (Medium):** capacity is reservation-only. `haul_load` deletes the delivery booking when
+  the haul is scheduled (`lines 1213-1230`), so the same day's delivered bushels no longer count;
+  `remainingReceivingBu('feed_mill')` returns to 6000, and a second same-day booking can exceed the
+  6,000 bu/day band.
+- **FM-03 (Medium):** `unifiedReceivingQueue` (`lines 598-622`) calls
+  `competitorQueueBuForDay(state, state.clock.day)` without `dest` and uses shared-elevator queue
+  constants, so a feed-mill haul is quoted the shared elevator's NPC backlog and 5,000 bu/day
+  unloading capacity even though the booking gate gives feed_mill zero NPC occupancy.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (class) |
-|---|---|---|
-| Exposed | PASS | `remainingReceivingBu` and `receivingDestinationCapacities` are exported and surfaced in `get_elevator_matrix` as `remainingCapacityBu` and `receivingDestinations[].remainingBu` (source-verified). |
-| Reachable | PASS | `get_elevator_matrix` is phase `'*'`, read-only, and returns the per-destination readout for every receiving band including `feed_mill` (source-verified). |
-| Executed | PASS | The read performs `receivingCapacityBu - bookedDeliveryBu(...)` on the current day/year (source-verified). |
-| Effective | **FAIL (partial)** | `remainingReceivingBu` subtracts **only farm bookings** (`bookedDeliveryBu`), while the booking gate `schedule_delivery` subtracts `already + npcBooked`. The reported free space is therefore larger than what delivery will accept (`FM-RIVAL-OCCUPANCY`) (source-verified). |
-| Observable and recoverable | **FAIL (partial)** | The matrix prints `npcBookedBu` separately but `remainingCapacityBu` is not net of it; an agent can be shown room that yields `SLOT_FULL`. The refusal does carry `nextAvailableDay`, so recovery exists but the observation is misleading (source-verified). |
-| Settled and durable | PASS | Occupancy persists in `state.scheduled` and `competitors.elevatorSlots`; no ledger effect in the read itself (source-verified). |
-| Repeatable and economical | NOT VERIFIED (no probe) | No fixed-seed second-truck run was re-probed; the arithmetic mismatch is source-proved, not runtime-observed. |
-
-## Complete trace
-
-| Field | Value |
+| Item | Evidence |
 |---|---|
-| Public tool | `get_elevator_matrix` (order 54.25, phase `'*'`, read-only) |
-| Handler | `getElevatorMatrix.invoke` → `receivingDestinationCapacities`, `remainingReceivingBu`, `rankHaulDestinations` |
-| Mutation | None (read-only) |
-| Night caller | Not applicable to the read; occupancy is written by `schedule_delivery` and consumed by `applyHaulWorkOrder` |
-| Observation | `remainingCapacityBu` (line 903) and `destinations[].remainingCapacityBu` (line 927); `farmBookedBu` / `npcBookedBu` / `queuedBu` from `unifiedReceivingQueue` |
-| Ledger effect | None for the read; queue-idle cost is posted only at settlement |
-| Exact source symbols | `src/farmbench/tools/registry/logistics.ts#remainingReceivingBu` (lines 151–166), `#receivingDestinationCapacities` (line 174), `#bookedDeliveryBu` (line 529), `#competitorQueueBuForDay` (line 283), `schedule_delivery.invoke` capacity gate (lines 1346–1379) |
-| Evidence class | source-verified |
+| Public tool | `get_elevator_matrix` (`receivingDestinations`, `remainingCapacityBu`), `schedule_delivery` |
+| Handler | `remainingReceivingBu` (`logistics.ts:160`), `receivingDestinationCapacities` (`logistics.ts:186`), `schedule_delivery` invoke (`logistics.ts:1371`) |
+| Mutation | none (read); booking adds a `delivery` row; `haul_load` consumes it |
+| Night caller | `applyDeliveryWindowMisses` (`market-system.ts:1049`) removes an unfulfilled booking and posts the 8c/bu penalty once |
+| Observation | `get_elevator_matrix` returns `receivingDestinations` for all seven catalog keys including `feed_mill` with `remainingBu` |
+| Ledger effect | none for the read; missed booking posts cash penalty in `applyDeliveryWindowMisses` |
+| Exact source symbol | `remainingReceivingBu` (`src/farmbench/tools/registry/logistics.ts:160`) |
+| Evidence class | `source-verified`; prior L-02 re-checked in source |
 
-## Entity-specific checks
+## End-to-end trace
 
-- `remainingReceivingBu(state, 'feed_mill', catalog)` = `max(0, 6000 - booked_farm_feed_mill_today)` — **source-verified**.
-- `schedule_delivery dest=feed_mill` accepts only if `already + npcBooked + bushels <= capacityBu` (line 1349); the NPC term is `competitorQueueBuForDay(state, dueDay)` summed over `state.competitors.elevatorSlots` — **source-verified**.
-- Therefore, with NPC occupancy `N > 0`, the matrix can report `6000 - farmBooked` free while delivery enforces `6000 - farmBooked - N` — a source-derived mismatch, not a runtime claim. This is finding `FM-RIVAL-OCCUPANCY` — **source-verified**.
-- The same omission contaminates `rankHaulDestinations`' `remainingReceivingBu >= quantityBu` filter (line 476), so ranking can prefer a receiver the booking gate then refuses (see stage 4).
+1. `receivingDestinationCapacities` enumerates `BUYER_RECEIVING_CAPACITY_BU`
+   (`logistics.ts:186-201`), producing `{dest:'feed_mill', capacityBu:6000, remainingBu:6000}`
+   on an empty standard opening.
+2. `schedule_delivery` (lines 1418-1447) computes `already + npcBooked + bushels` against
+   `capacityBu = receivingCapacityBu(catalog, 'feed_mill')` and returns `SLOT_FULL` with
+   `capacityBu`, `farmBookedBu`, `npcBookedBu` and `nextAvailableDay` (a rolling up-to-8-day scan).
+3. `get_elevator_matrix` returns the same numbers in `receivingDestinations`, plus
+   `remainingCapacityBu` for the chosen buyer (lines 974-1004).
+4. `rankHaulDestinations` filters its channel list with
+   `remainingReceivingBu(state, channel.id) >= quantityBu` (`lines 524-527`); `feed_mill` is not in
+   that channel list (FM-01), so this filter never evaluates it.
+5. `unifiedReceivingQueue` (lines 598-622) calls `competitorQueueBuForDay` without a destination
+   and feeds `unifiedQueueIdleCostCents`, so the queue/idle readout for `feed_mill` is computed over
+   the shared elevator arena (FM-03).
 
-## Findings
+## Assessment
 
-- `FM-RIVAL-OCCUPANCY` — **Medium** — `remainingReceivingBu` omits rival/competitor occupancy that the booking gate enforces (Open).
-
-Back to the [pack index](README.md).
+- **Effective:** capacity is always `receivingCapacityBu` from catalog data, never a caller label.
+- **Observable:** free capacity for `feed_mill` is visible in `receivingDestinations`, and
+  `SLOT_FULL` is returned rather than a silent no-op.
+- **Recoverable:** `nextAvailableDay` is discovered by the handler.
+- **Defects:** delivered volume is not part of the daily free-space calculation (FM-02); the queue
+  readout uses the wrong destination's NPC occupancy and capacity (FM-03); band is provisional
+  (L-01/FM-05).

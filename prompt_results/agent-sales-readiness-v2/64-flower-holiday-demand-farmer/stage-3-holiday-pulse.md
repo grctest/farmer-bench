@@ -1,57 +1,78 @@
-# Stage 3 - Holiday pulse: does `seasonalMarketFactor` place a flower-specific holiday pulse into the quoted close?
+# Stage 3 — Holiday pulse
 
-**Status: advisory-only. The flower profile carries no holiday demand pulse; it carries the generic grain-shaped seasonal factor, whose peaks fall outside the cut-flower season. The prompt-64 counterfactual is a corn-price proxy.**
+**Question:** does `seasonalMarketFactor` place a flower-specific holiday pulse
+into the quoted close on the documented days, or does the flower profile carry
+no holiday pulse at all?
 
-## Probe
+**Outcome:** `dead/misaligned` — a pulse exists, but it is a 4% pre-harvest
+Gaussian parked at run day 45 (14 April), outside every `cut_flowers` cut window
+(1 June – 20 September). (`runtime-probed` + `source-verified`.)
+
+## Probe command and seed
 
 ```sh
-# from /workspace/farmer-bench
-bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/probes/probe-64-flower-holiday.ts
+bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/repro/probe-64-flower-holiday-audit.ts
 ```
 
-- Fixed seed: `'1'` primary; `'2'` direction check.
-- Observed ledger delta: none - price factor only. Observed state values below.
-- Captured output: `probes/probe-64-flower-holiday.seed1.out`.
+Fixed seed: `1`; direction check seed `2`. Probe block: `s3-pulse-placement`.
+Ledger delta: **0** (pure helper).
+
+## Observed result
+
+Profile read from the live state:
 
 ```
-PROBE seasonal-factor {
-  cutFlowersProfile: { basePriceCents: 650, preHarvestPeakDay: 45, harvestPeakDay: 250, unit: "bunch" },
-  day45: 1.039994863446881,
-  day93: 1.0226387526457048,
-  day204: 0.9558739590723263,
-  day250: 0.900071926666474,
-}
-PROBE market-path { day45: 658, day45RankAmong365: 130, maxDay: 28, maxPrice: 710 }
-PROBE demand-cap { seed1_cut_flowers_year0: 249, seed1_cut_flowers_year1: 456,
-  note: "signature has no day parameter: one draw per crop per year" }
+cut_flowers: { basePriceCents: 650, preHarvestPeakDay: 45, harvestPeakDay: 250, unit: "bunch" }
 ```
 
-## What works
+Calendar mapping (`core/calendar.ts`, crop year is March–February):
 
-- `seasonalMarketFactor` (`src/farmbench/engine/markets.ts#seasonalMarketFactor`, lines 541-565) is a real multiplier consumed by `stepMarketPrices` (lines 614, 630) and `futuresQuoteCents`. The flower quote does move with it.
-- The profile exists for both flower ids (`DEFAULT_PRICE_PROFILES`, lines 437-448) with `unit: "bunch"`.
+| Run day | Calendar date | `seasonalMarketFactor('cut_flowers', day)` |
+|---:|---|---:|
+| 45 | 14 April | 1.0400 |
+| 93 (first cut window starts) | 1 June | 1.0226 |
+| 112 | 20 June | 1.0131 |
+| 203 (last cut window ends) | 19 September | 0.9574 |
+| 250 | 5 November | 0.9001 |
+| 351 (Valentine's Day, 14 Feb) | 14 February | 1.0150 |
 
-## What is broken or missing (F-03)
+- The "gift-holiday demand pulse" comment at `markets.ts:449` is on
+  `preHarvestPeakDay: 45`. Run day 45 is **14 April**, not a gift holiday and
+  48 days before the first flower cut window. Valentine's Day is run day 351
+  and only sees the Gaussian tail (1.015).
+- `harvestPeakDay: 250` is 5 November — after the last cut window, so the 10%
+  harvest discount never lands on a harvestable flower.
+- The pulse amplitude is `PRE_HARVEST_PREMIUM = 0.04` (4%), while the daily
+  noise stationary band is ≈ 2.8%. In the seed-1 path the five highest closes
+  are all outside the cut window (days 28, 4, 6, 5, 78 → 710, 708, 707, 700,
+  697). The best inside-window close is 692 at day 121. Seed 2 behaves the same:
+  top closes at days 71, 73, 70, 74, 25; best inside window 689 at day 115.
 
-1. **There is no holiday-specific mechanic.** The factor is `1 + 0.04*preHarvestPulse - 0.10*harvestPulse`, with Gaussian widths 45 and 36 days (`markets.ts` lines 555-564; `PRE_HARVEST_PREMIUM`/`HARVEST_DISCOUNT` at 479-480). It is the same shape for corn, cattle and flowers. No code, catalog row or tool knows a holiday date; the only mention is the comment at `markets.ts:435` ("the pre-harvest peak carries the gift-holiday demand pulse").
-2. **The flower peaks are out of season.** The crop year runs March-February (`src/farmbench/core/calendar.ts#runDayFromCalendarDate`). Day 45 is April 14 and day 250 is November 5, while `cut_flowers` cut windows are June 1-September 20 (days 93-204 in `src/farmbench/catalog/data/crops/cut_flowers.json`). Day 45 falls inside the April-May planting window, months before the first possible cut; the day-250 "harvest peak" is a 10% discount after the last cut. During the actual cut season the factor runs from +2.3% (day 93) to -4.4% (day 204).
-3. **It is not observable as a spike.** Under seed 1, day 45 is 658c, ranking 130th of 365; the maximum is 710c on day 28. Seed 2 gives 661c on day 45. The seeded noise dominates the 4% target.
-4. **Quantity does not respond.** `floristDemandCapBunches` (`src/farmbench/engine/flower-enterprise.ts#floristDemandCapBunches`, lines 430-445) draws once per crop per `yearIndex` with `uniform(seed, 'marketing', yearIndex, 'florist-demand:<crop>', 0)` - the third parameter is the day slot, but it is fed `yearIndex`, and there is no day or price parameter at all. Probe: 249 bunches (seed 1, year 0), 456 (year 1), 211 (seed 2). A holiday cannot raise demand.
-5. **The prompt-64 evidence lane prices corn, not flowers.** `FLOWER_SALES_LENSES` (`src/farmbench/runner/lifecycle-drivers-environmental.ts`, lines 1552-1610) builds `64-flower-holiday-demand-farmer` with `marketLens(...)`, and `marketLens` (lines 718-740) stocks a `corn` lot and reprices the `corn` market key at 650 vs 300. The `proxy` flag is honest, but the lane proves nothing about flowers, a pulse, capacity or perishability.
-6. **No market report covers flowers.** `MARKET_REPORTS` (`src/farmbench/engine/market-rhythm.ts`, lines 21-36) lists only corn/soybean/wheat/cattle/hog, so the "opt-in notice cadence around a price move" never decorates a flower quote.
+**Conclusion:** the only "holiday pulse" is an advisory seasonal literal that is
+misplaced relative to the flower cut lifecycle and therefore cannot be realized
+by any flower sale. Nothing in the sale path reads a holiday schedule.
 
 ## Source symbols inspected
 
-- `src/farmbench/engine/markets.ts#seasonalMarketFactor`, `#DEFAULT_PRICE_PROFILES`, `#PRE_HARVEST_PREMIUM` / `#HARVEST_DISCOUNT` (module constants), `#stepMarketPrices`
-- `src/farmbench/engine/flower-enterprise.ts#floristDemandCapBunches`
-- `src/farmbench/runner/lifecycle-drivers-environmental.ts#FLOWER_SALES_LENSES`, `#marketLens`, `#proxyLens`
-- `src/farmbench/engine/market-rhythm.ts#MARKET_REPORTS`
-- `src/farmbench/core/calendar.ts#runDayFromCalendarDate`
-- `src/farmbench/catalog/data/crops/cut_flowers.json` (`cutting.windows`)
+- `src/farmbench/engine/markets.ts#DEFAULT_PRICE_PROFILES` (cut_flowers row,
+  lines 451–458) — comment claims a gift-holiday pulse at day 45.
+- `src/farmbench/engine/markets.ts#seasonalMarketFactor`
+  (`PRE_HARVEST_PREMIUM = 0.04`, `HARVEST_DISCOUNT = 0.1`, Gaussian widths
+  45/36).
+- `src/farmbench/engine/markets.ts#stepMarketPrices` (target = base × factor).
+- `src/farmbench/core/calendar.ts#runDayFromCalendarDate` /
+  `calendarDateFromRunDay`.
+- `src/farmbench/catalog/data/crops/cut_flowers.json#cutting.windows` (June–Sep).
+- `src/farmbench/engine/market-rhythm.ts#MARKET_REPORTS` — no flower report.
 
-## Fix
+## Fixes
 
-- Add a catalog-backed holiday demand calendar (for example `catalog/data/markets/holiday-demand.json`): `{ cropId, windowStartDay, windowEndDay, priceMultiplier, demandMultiplier }`, validated and hashed with the bundle. Valentine's (day 351) and Mother's Day (day 71) are the canonical flower windows; if the cut windows stay June-September the pulse must be paired with a greenhouse/forced-bloom path or it is unreachable.
-- Consume it in `floristDemandCapBunches` and in the seasonal target (`seasonalMarketFactor` or a wrapper), so price and quantity move together.
-- Replace the corn proxy in `FLOWER_SALES_LENSES` with a flower lot sold through `florist_direct` with a flower cooler, and assert a positive NAV delta from the holiday window versus a flat window.
-- If holidays are out of scope, delete the holiday comment and rename the lens to "generic seasonal pulse" so the evidence does not claim a mechanic that does not exist.
+1. Move `cut_flowers.preHarvestPeakDay` into a harvestable window, or add a
+   real holiday date field to catalog provenance and map it through
+   `runDayFromCalendarDate` (e.g. Valentine's = 351, Mother's Day ≈ 70–76).
+2. Align `harvestPeakDay` with late season inside the cut window or remove the
+   discount.
+3. Increase the pulse magnitude above the noise band or shorten its width so
+   the pulse is actually observable in the seeded close.
+4. Do not add a docs-only "holiday" label: the fix must land in the profile the
+   sale path reads.

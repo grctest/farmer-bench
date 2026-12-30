@@ -1,146 +1,176 @@
-# Findings and fixes — routine-procedures farmer
+# Findings and fixes
 
-Severity scale (prompt §6): **Critical** core-loop blocker / state corruption / harness crash / money mint; **High** advertised capability dead / materially misleading / economically exploitable / major compliance gap; **Medium** partial mechanic / hidden state / material agent friction; **Low** localized schema/document/helper drift.
+Re-derived from the current tree on 2026-12-29 for
+`prompts/scenario-prompts/68-routine-procedures-farmer.md`. Method: static
+source verification (`source-verified`), plus `committed-artifact` tests and
+prior-report IDs as `historical` only. **No runtime probe** was authorised or
+run.
 
-Counts: **Critical 0 · High 0 · Medium 3 · Low 3**.
+## Status of prior-report items
 
-Every finding is **source-verified** from the current tree; no runtime probe was run, so none claims runtime success.
-
----
-
-## RP-02 — Medium — `followUpDueDay` is write-only (no reader, alert, or enabling tool)
-
-**Status:** still open (prompt labels it Medium/Still-open; re-verified at current source owner).
-
-**Evidence.** `src/farmbench/engine/routine-husbandry.ts#applyRoutineProcedure` writes `followUpDueDay: clock.day + COMPLICATION_WITHDRAWAL_DAYS` at `:303` and declares it by module augmentation at `:21`. A repo-wide grep of `followUpDueDay` returns exactly those two lines — no consumer in `engine/observe.ts#buildObservation`, `engine/observe-alerts.ts`, `engine/observe-views.ts`, `tools/`, `runner/`, or any invariant. The *withdrawal* consequence is live (`recordTreatment` at `:285-294`, sale gate at `livestock-health.ts:205-249`), so only the follow-up branch is dead. An agent sees a withdrawal countdown via `get_herd_status` but no "complication follow-up due" alert and no named recovery tool.
-
-**Why it matters (scope).** The persona's edge is banking bounded records that downstream systems can read. A written-but-unread deadline is hidden state and leaves a complication without an actionable follow-up step even though the design says due follow-ups should be discoverable (prompt §3.1).
-
-**Exact fix.**
-- Primary: in `src/farmbench/engine/observe.ts#buildObservation`, add a bounded `routineProcedureFollowUps` slice built from `state.livestock[].procedures` where `record.followUpDueDay > clock.day && record.yearIndex === clock.yearIndex`; each row `{herdId, procedureId, recordId, dueDay, withdrawalTicksRemaining, enablingTool: 'manage_livestock action:treat'}`. Mirror it into `src/farmbench/engine/tick.ts#runTick` notice emission via `src/farmbench/engine/observe-alerts.ts#scheduledDeadline` if a dated deadline row is wanted (or reuse `scheduledDeadline` directly in the observation tail). Keep it advisory/persisted-state-basis so it does not enter settlement.
-- Alternative (if product decides follow-ups are not a mechanic): delete the field from the `HusbandryProcedureRecord` augmentation at `routine-husbandry.ts:19-24` and from the record literal at `:301-307`, and amend `lat.md/livestock-systems.md#Routine procedures` accordingly. Do not leave the write-only field in place.
-
-**Positive regression scenario.** Seed a complication deterministically (force `uniform(seed,'husbandry.routine',…)` below the rate), call `get_observation`/`get_herd_status` on the same day, and assert a follow-up deadline row exists for that herd with `dueDay = procedure.day + 14`, a real `enablingTool`, and the blocking treatment id; assert the deadline disappears after the withdrawal lapses.
-
-**Negative regression scenario.** A clean procedure produces no follow-up row; replaying the same observation twice produces no duplicate id; a forged record with `followUpDueDay` in the past is not surfaced as a live deadline; no settlement/read path mutates state while projecting the row.
-
----
-
-## RP-NEW-01 — Medium — Procedure actions, species gates, costs and history are undiscoverable through every public tool
-
-**Status:** new, source-verified.
-
-**Evidence.**
-- `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` order 81 (`manage_livestock`) description (`:96-97`) enumerates inspect/feed/water/collect/treat/sell/movement/report_disease/standstill_status/depopulate/minerals/colostrum/breed/reserves/growth_curve/shelter/microclimate/manage_feed_safety/parturition — **none of** `dehorn`, `castrate`, `tag_id`, `hoof_trim`, `dental`.
-- `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS (`:3597-3629`)` lists 31 strings including `pen_cleaning` and `scrapie_tag` but omits the five procedures. A repo-wide grep shows this constant has **no consumer** — it is a documentation-only export, not an advertised enum.
-- `src/farmbench/tools/livestock/lifecycle-verbs.ts#LIFECYCLE_VERB_GUIDE (`:42-99`)` publishes only incubate/place/molt/cull/pickup/dump; it is surfaced by `get_livestock_guide` (`livestock.ts#livestockGuide`, `:81`).
-- `get_herd_status` (`foundation.ts:137-169,304-…`) never returns `herd.procedures`; `get_welfare_report` (`animal-care.ts:884-917`) returns only `procedureScore`; `get_observation` (`observe.ts:559-567`) returns only `procedureScore`/`procedureSaleMultiplier`. No tool publishes per-record history, `ROUTINE_PROCEDURES[].allowedSpecies`, `costCents`, `minSkill`, or `complicationRate`.
-- `action` is a free-form `{type:'string'}` (`input-schema-fallbacks.ts:1846`), so guessed action strings dispatch — but an agent has no in-world source for the names, gates, or economics.
-
-**Why it matters.** Execution and settlement are live, yet a text-only agent grounded solely in tool descriptions and reads cannot learn that the capability exists, cannot match a procedure to an eligible species/skilled operator, and cannot compute expected value. This is material agent friction (Medium), not a dead capability, because a guessed `action` does work.
-
-**Exact fix.**
-- In `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`, extend the `manage_livestock` description with `dehorn, castrate, tag_id, hoof_trim, dental, pen_cleaning` and the `scrapie_tag → tag_id` sheep alias, each with `operatorId`/`herdId` and the note "caller `skill` is ignored; skill comes from the operator".
-- In `src/farmbench/tools/livestock/livestock.ts#livestockGuide`, add a provider-visible `routineProcedures` array built from `ROUTINE_PROCEDURES` (`engine/routine-husbandry.ts:46-109`): `{id, label, costCents, minSkill, allowedSpecies, welfareDelta, complicationRate, enablingTool: 'manage_livestock action:<id>'}`. Import `ROUTINE_PROCEDURES` (and `isRoutineProcedure` for the parity check) rather than re-declaring a table.
-- Either wire `MANAGE_LIVESTOCK_ACTIONS` (`registry-livestock.ts:3597`) into `livestockGuide` as an advertised-action list, or delete it to remove the misleading doc-only enum. If kept, make it the union of every handler key across `LIVESTOCK_ACTION_HANDLERS`, `manageLivestockFollowups`, `HUSBANDRY_ACTION_HANDLERS` and `manageLivestockDepth`.
-- Optionally extend `get_herd_status` (`foundation.ts#herdStatus`) with a bounded `procedures` projection (`id, procedureId, day, complication`) so an agent can verify what it banked.
-
-**Positive regression scenario.** Call `get_livestock_guide`; assert every `isRoutineProcedure` id appears exactly once with a positive `costCents`, non-empty `allowedSpecies`, `minSkill` in 0..1, and a registered enabling tool; assert each enabling tool resolves through `enabling-tool-integrity` against provider-visible names.
-
-**Negative regression scenario.** Assert schema/handler parity in both directions: no advertised routine action lacks a handler in `HUSBANDRY_ACTION_HANDLERS`, and no `HUSBANDRY_ACTION_HANDLERS` routine key is unadvertised; assert the old `tag` action is still absent and `scrapie_tag` remains advertised only as an alias; assert a caller-supplied `skill` is echoed in `ignoredArgs` and never changes skill.
-
----
-
-## RP-NEW-04 — Medium — Shared procedure price multiplier has no consumer outside two live-head paths
-
-**Status:** new, source-verified.
-
-**Evidence.** `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` publishes `procedureMultiplier: procedureSaleMultiplier(herd.procedures, state.clock.day)` on every result (`:312`, `:494-497`), and `procedureAdjustedSaleCents`' docstring claims "every outlet prices a herd with the procedure history the observation already publishes" (`:139-145`). A grep of `procedureMultiplier` finds only its interface field and assignment — **no consumer**. A grep of `procedureAdjustedSaleCents` finds exactly two call sites, both in `src/farmbench/tools/livestock/registry-livestock.ts`: `cullQuoteForHerd` (`:2617-2620`) and `sellLivestock` live-head (`:2794-2801`). `sell_product`, the `manageLivestockDepth` auction path, and `send_to_processing` do not apply it. The *safety* gates remain uniform via `livestockSaleGate`; it is the clean-history *premium* that is uneven.
-
-**Why it matters.** The docstring and the gate field assert a shared settlement truth that does not exist. A procedurally clean herd earns a premium only if the agent routes through one of two outlets; the same herd sold through a product/processor/auction outlet gets no benefit. That is materially misleading and an economic inconsistency (Medium).
-
-**Exact fix.**
-- Preferred: consume the authoritative gate field rather than re-deriving. In `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` and the auction settlement in `src/farmbench/tools/livestock/registry-livestock-depth.ts` (and `send_to_processing` in `src/farmbench/tools/registry/markets.ts` where a `sourceHerdId` is present), apply `procedureAdjustedSaleCents(base, gateResult.procedureMultiplier)` to the realized per-head/lot price, keyed to the persisted source herd, and echo any caller price override as `ignoredArgs`.
-- If uniform premium is rejected as a product decision: remove `procedureMultiplier` from `LivestockSaleGateResult` (`livestock-sale-gate.ts:312`) and narrow the `procedureAdjustedSaleCents` docstring to "live cull and live-head outlets"; add an explicit note to `lat.md/livestock-systems.md#Movement, processing, and reportables` listing which outlets price procedure history. Do not leave a published-without-consumer authority.
-
-**Positive regression scenario.** Two otherwise identical herds differ only in clean-vs-complicated procedure history; assert each sale outlet that prices a live herd (cull quote, live-head, processor, auction where applicable) realizes a strictly higher price for the clean herd, bounded by the ≤3% multiplier.
-
-**Negative regression scenario.** With no procedure records, `procedureSaleMultiplier === 1.0` and no outlet changes price; a caller-supplied `procedureSaleMultiplier`/price key cannot raise the realized price; a complicated history docks every covered outlet by the same factor; no gate result carries an unused field.
-
----
-
-## RP-03 — Low — Handler species-denial duplicates engine authority; invariant does not enforce record id/sequence uniqueness
-
-**Status:** still open (prompt labels it Low; re-verified at current symbol owners).
-
-**Evidence.**
-- (a) The engine authority is `ROUTINE_PROCEDURES[].allowedSpecies` via `procedureAllowsSpecies` (`src/farmbench/engine/routine-husbandry.ts:46-122`, checked at `:240-242`). The handler `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#routineProcedureHusbandry` additionally hard-codes `speciesDeniedForSwine = new Set(['dehorn','hoof_trim','dental'])` at `:1393-1404`. It is redundant today (none of those three lists `swine`) but is a second species table that can drift from the engine list when a procedure/species is added.
-- (b) `src/farmbench/engine/state/invariants-extra.ts#assertCropAnimalCareState (`:466`, procedure block `:597-611`)` checks the 20-record cap, `isRoutineProcedure(record.procedureId)` and `day` in 1..365. It does **not** check that record ids are unique or that `herd.procedureSequence` is at least the highest numeric suffix, even though `applyRoutineProcedure` derives its sequence from retained ids (`routine-husbandry.ts:252-261`). The prompt's older pointer `assertExpansionState` is not the owner: `assertStateInvariants` calls `assertCropAnimalCareState` at `invariants.ts:141`.
-
-**Why it matters.** Localized drift/uniqueness risk, not a current loop break: normal flow derives sequence from the max retained suffix and never collides.
-
-**Exact fix.**
-- (a) Delete the `speciesDeniedForSwine` set in `registry-livestock-husbandry.ts:1393-1404` and rely solely on `procedureAllowsSpecies` inside `applyRoutineProcedure`. If a more specific agent-facing rejection is desired, derive it: call `procedureAllowsSpecies(action, herd.speciesId)` in the handler and return `WRONG_SPECIES` with `allowedSpecies: ROUTINE_PROCEDURES[action].allowedSpecies` — no second hand list.
-- (b) In `assertCropAnimalCareState` (`invariants-extra.ts:597-611`), add: unique `record.id` via a `Set`; `Number.isSafeInteger(herd.procedureSequence ?? 0)` and `procedureSequence >= max(/‑(\d+)$/ suffix)`; and non-negative finite `complicationCostCents`/`withdrawalTicks`/`followUpDueDay` when present. Import the suffix parser from `routine-husbandry.ts` or a dependency-free leaf to avoid duplicating the regex.
-
-**Positive regression scenario.** Two distinct procedures on the same herd/day produce unique ids and a monotonically increasing `procedureSequence`; a forged state with a duplicate record id or a lowered `procedureSequence` passes/then fails the invariant exactly as expected.
-
-**Negative regression scenario.** A procedure for a species not in `allowedSpecies` is refused with `SPECIES_NOT_ALLOWED`/`WRONG_SPECIES` after removing the handler set; a valid procedure on an allowed species is not refused; capped/pruned history still yields a fresh id.
-
----
-
-## RP-NEW-02 — Low — Operator qualification ignores worker availability and employment
-
-**Status:** new, source-verified.
-
-**Evidence.** `src/farmbench/engine/routine-husbandry.ts#routineProcedureQualified (`:171-187`)` finds a worker by id and accepts a `livestock_safety` cert or a `stockperson` seam but never checks `workerAvailable(worker, worker.shiftHours)` or `worker.employed`. By contrast `stockOperatorQualified (`:151-169`)`, the shared herd-work/species-chore gate, explicitly requires `workerAvailable` and the same specialty. `routineOperatorSkill (`:132-142`)` likewise reads `state.labour.workers.find(id).skill` without an employment check, so a worker retained in the array with `employed:false` can still supply skill.
-
-**Why it matters.** The persona "matches each procedure to a skilled operator"; an injured, ill, exhausted or terminated hand can currently satisfy the gate. Localized realism/friction defect (Low).
-
-**Exact fix.** In `routineProcedureQualified`, after locating the worker, return false when `!worker.employed || !workerAvailable(worker, worker.shiftHours)`, then check cert/specialty as today. In `routineOperatorSkill`, treat a worker with `employed === false` as skill 0 (same as unknown id). Keep the owner/empty-id exemption unchanged. Add an `enablingTool: 'manage_workforce'` hint on the resulting `OPERATOR_NOT_QUALIFIED` (already present at `registry-livestock-husbandry.ts:1442`), optionally extending the reason to name rest/reassignment.
-
-**Positive regression scenario.** A rested, employed `stockperson` (or cert holder) qualifies for dehorn; an owner call still qualifies. **Negative regression scenario.** The same worker with `employed:false`, or with an injury/illness/fatigue that fails `workerAvailable`, returns `OPERATOR_NOT_QUALIFIED` with no ledger/state change.
-
----
-
-## RP-NEW-03 — Low — `husbandryProcedureScore` ignores `yearIndex` when aging records
-
-**Status:** new, source-verified.
-
-**Evidence.** `src/farmbench/engine/routine-husbandry.ts#husbandryProcedureScore (`:194-203`)` filters with `day - record.day <= 365` using only the day-of-year integer; `HusbandryProcedureRecord` carries both `yearIndex` and `day` (`:295-299`; `herd-state.ts:120-126`). Within a single 365-day season this is harmless, but across a year boundary a record from year 0 day 300 queried at year 2 day 100 yields `100-300 = -200 <= 365` and is still counted though ~465 days elapsed. The same shape feeds `procedureSaleMultiplier` and `livestock-sale-gate` (stage 4).
-
-**Why it matters.** Repeatability/durability edge for multi-year runs; localized (Low) because the audited horizon is one 365-day season.
-
-**Exact fix.** In `husbandryProcedureScore`, compute absolute ordinals with `yearIndex*365 + day` for both the query clock and each record (using `src/farmbench/core/calendar.ts#absoluteRunDay` or `DAYS_PER_CROP_YEAR`), filter `0 <= queryOrdinal - recordOrdinal <= 365`, and keep the same clamp/rounding. Update the helper's doc comment and `lat.md/livestock-systems.md#Welfare and husbandry` if it describes the window.
-
-**Positive regression scenario.** A clean record at year 0 day 300 still counts at year 1 day 200 (~265 days). **Negative regression scenario.** The same record no longer counts at year 2 day 100 (~465 days); same-year records are unchanged; absent records keep `score 0.5`.
-
----
-
-## Resolved since prior audit (historical → source-verified)
-
-These items were reported as open in an earlier audit and are flagged **resolved** by the prompt's "Current implementation notes (post-remediation)" (historical). Each was re-checked against current source in this session (source-verified). Do **not** re-report them as open.
-
-| Prior item | Current evidence | Status |
+| Id | Status | Evidence |
 |---|---|---|
-| **RP-01a** — procedure score only used by an invariant / not economically live | `livestock-welfare.ts:195-196,231-237` feeds welfare and `procedureSaleMultiplier`; `registry-livestock.ts:2617-2620,2794-2801` apply it to realized price via `livestock-sale-gate.ts#procedureAdjustedSaleCents`; `observe.ts:565` publishes it; `livestock-sale-gate.ts:494` exposes it | **Resolved** (core part); outlet uniformity remains RP-NEW-04 |
-| **RP-01b** — `SKILL_TOO_LOW` named no real enabling tool | `registry-livestock-husbandry.ts:1443-1444` sets `enablingTool:'train_worker'`; `train_worker` registered at `labor-training.ts:26`, `manage_workforce` at `workforce.ts:37` | **Resolved** |
-| **RP-01c** — caller-supplied `skill` could set procedure skill | `input-schema-fallbacks.ts#fallbackArgKeysFor:1417` filters `skill` for `manage_livestock`; `registry-livestock-husbandry.ts:1424,1446,1456` echoes it in `ignoredArgs`; `routine-husbandry.ts#routineOperatorSkill:132-142` is state-derived only | **Resolved** |
-| Prior "caller-`skill` filtering / score-only-invariant / enabling tool" cluster | Same three citations above | **Resolved** |
+| RP-01 | **Resolved** (do not re-report as open) | `procedureAdjustedSaleCents` is live in `registry-livestock.ts` (`cullQuoteForHerd` line 2660 and `sellLivestock` line 2847); `procedureSaleMultiplier` feeds the welfare score (`livestock-welfare.ts` line 195); `SKILL_TOO_LOW` reports `enablingTool: 'train_worker'` (`registry-livestock-husbandry.ts` line 1472); caller `skill` is filtered from the schema (`input-schema-fallbacks.ts`) and echoed as ignored. `source-verified`. |
+| RP-02 | **Still open** | see below |
+| RP-03 | **Still open** | see below |
 
-**Still open from the prior audit (not re-reported as resolved):** RP-02 (Medium) and RP-03 (Low), each verified at its current symbol owner as documented above.
+## Open findings
 
----
+### RP-02 (Medium) — `followUpDueDay` is written but never read
 
-## Finding-to-stage map
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/engine/routine-husbandry.ts#applyRoutineProcedure`
+  writes `followUpDueDay: clock.day + COMPLICATION_WITHDRAWAL_DAYS` on the
+  complication record (line 303). A tree-wide search finds no reader: neither
+  `src/farmbench/engine/observe.ts#buildObservation`, nor
+  `src/farmbench/engine/observe-alerts.ts`, nor
+  `src/farmbench/tools/registry/foundation.ts#herdStatus` reads the field. No
+  alert or enabling tool names a follow-up.
+- **Impact:** the agent pays a complication, learns only via the generic
+  `WITHDRAWAL_ACTIVE` countdown, and has no date, procedure label, or action to
+  recover; the stored deadline is dead metadata.
+- **Fix:** surface the record in `buildObservation` (extend the `procedure`
+  array with `followUpDueDay`/`withdrawalTicks`/`complicationCostCents` for
+  complicated rows), and add a domain alert in
+  `src/farmbench/engine/observe-alerts.ts` (near the withdrawal alert at line
+  3591) whose `enablingTool` is `manage_livestock` with a `follow_up` action
+  added to `HUSBANDRY_ACTION_HANDLERS` that consumes/clears the pending
+  follow-up; also add `followUpDueDay` to the `get_herd_status` withdrawal
+  block.
+- **Regression — positive:** a herd with a complication record shows
+  `followUpDueDay` in `get_observation` and gets an alert naming
+  `manage_livestock`; calling the follow-up action clears the pending deadline
+  and records its cost.
+- **Regression — negative:** a clean procedure (no `complication`) produces no
+  `followUpDueDay`, no alert and no follow-up requirement.
 
-| Finding | Stages |
-|---|---|
-| RP-02 | 1, 3, 6, 7 |
-| RP-NEW-01 | 1, 2, 3, 4, 7 |
-| RP-NEW-04 | 4, 7 |
-| RP-03 | 2, 3, 6 |
-| RP-NEW-02 | 2 |
-| RP-NEW-03 | 4, 7 |
+### RP-03 (Low) — Handler/engine species codes diverge and record ids are hyphen-parsed
 
-**No source, test, catalog, config, or `lat.md/` file was modified during this audit.**
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#routineProcedureHusbandry`
+  returns `WRONG_SPECIES` for swine dehorn/hoof_trim/dental (line 1421) before
+  calling the engine; `applyRoutineProcedure` /
+  `procedureAllowsSpecies` return `SPECIES_NOT_ALLOWED` for every other
+  disallowed species. Separately,
+  `src/farmbench/engine/routine-husbandry.ts#applyRoutineProcedure` builds the
+  id as `PROC-${yearIndex}-${herdId}-${procedureId}-${sequence}` and recovers
+  `sequence` by a trailing-`-(\d+)` regex; hyphenated herd ids make the
+  composite ambiguous.
+- **Impact:** the same invalid animal returns two different rejection codes,
+  and a herd id containing a hyphen could in principle make the high-water scan
+  parse the wrong suffix.
+- **Fix:** delete the swine precheck and let `procedureAllowsSpecies` own the
+  species gate (single code `SPECIES_NOT_ALLOWED`); or map the handler precheck
+  to `SPECIES_NOT_ALLOWED`. Store the high-water on `procedureSequence`
+  (already persisted) and stop parsing ids, or use a non-hyphen delimiter /
+  `encodeURIComponent` of the parts.
+- **Regression — positive:** swine + `dehorn` returns `SPECIES_NOT_ALLOWED`
+  with no cash or record; a hyphenated herd id advances `procedureSequence` and
+  never repeats `PROC-…`.
+- **Regression — negative:** a legitimately allowed species still passes and a
+  fresh herd starts at sequence 1.
+
+### RP-04 (Medium) — Target procedures are hidden from the provider-visible action surface
+
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`
+  `manage_livestock` description (line 131) enumerates actions but never names
+  `dehorn`, `castrate`, `tag_id`, `hoof_trim` or `dental`.
+  `MANAGE_LIVESTOCK_ACTIONS`
+  (`src/farmbench/tools/livestock/registry-livestock.ts`, line 3660) includes
+  `pen_cleaning` but omits the five target procedures. `exportToolSchemas`
+  (`src/farmbench/tools/registry.ts#exportToolSchemas`) uses the same
+  description, and the `action` property is an unconstrained `string`.
+- **Impact:** an agent reading the tool contract cannot discover the procedure
+  vocabulary; it can only stumble on it from outside knowledge or a raw
+  transcript. This is material agent friction for the whole persona, even though
+  dispatch accepts the names.
+- **Fix:** add the six names to `MANAGE_LIVESTOCK_ACTIONS` and to the
+  `manage_livestock` description; optionally add an `enum` of the action values
+  to the exported schema (matching `manage_poultry`'s closed action enum, tested
+  in `v6-livestock-physiology.test.ts`).
+- **Regression — positive:** `manage_livestock` description/enum contains
+  `dehorn`, `castrate`, `tag_id`, `hoof_trim`, `dental`, `pen_cleaning`, and a
+  schema-level test sees them.
+- **Regression — negative:** the existing valid action set (e.g. `inspect`) is
+  unchanged and every advertised action still dispatches.
+
+### RP-05 (Medium) — Procedure pricing multiplier is not applied at every sale outlet
+
+- **Evidence class:** `source-verified`.
+- **Where:** `procedureAdjustedSaleCents` is called only from
+  `src/farmbench/tools/livestock/registry-livestock.ts#cullQuoteForHerd`
+  (line 2660) and `#sellLivestock` (line 2847). `cull_livestock`
+  (`src/farmbench/tools/registry/animal-care.ts` line 1085) uses
+  `defaultCullPriceCentsPerHead`; `auction`
+  (`src/farmbench/tools/livestock/registry-livestock-depth.ts#auctionBookValueCentsPerHead`
+  line 142) has condition/genetics only; `send_to_processing`
+  (`src/farmbench/tools/registry/markets.ts` lines 2187-2205) uses
+  `cullQuoteForHerd` for beef/dairy but a flat price/grade for spent hens and
+  sheep. `livestockSaleGate` computes `procedureMultiplier` (line 517) but no
+  outlet reads the field.
+- **Impact:** a complication docks the live-head sale price but not the cull,
+  auction or layer/sheep processing price; a clean history earns a premium at
+  only two outlets, contradicting the published "every outlet prices a herd with
+  the procedure history" contract.
+- **Fix:** apply `procedureSaleMultiplier` in `defaultCullPriceCentsPerHead`
+  consumers (`animal-care.ts` cull_livestock), `auctionBookValueCentsPerHead`,
+  and the layer/sheep branches of `send_to_processing`; or make every outlet go
+  through one `procedureAdjustedSaleCents` helper and consume
+  `livestockSaleGate.procedureMultiplier` instead of recomputing.
+- **Regression — positive:** the same herd's quoted price at
+  `manage_livestock action=sell`, `cull_livestock`, `auction` and
+  `send_to_processing` moves in the same direction after a clean vs complicated
+  history (same multiplier).
+- **Regression — negative:** a herd with a single clean record still prices at
+  the neutral base when the base is otherwise unchanged, and the multiplier
+  stays bounded to `[0.97, 1.03]`.
+
+### RP-06 (Low) — Routine operator availability/employment not checked
+
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/engine/routine-husbandry.ts#routineOperatorSkill`
+  returns `worker.skill` from `state.labour.workers` without checking
+  `employed`; `routineProcedureQualified` (lines 158-173) checks the
+  certificate/specialty but not `workerAvailable`, unlike
+  `stockOperatorQualified` (line 138), which does.
+- **Impact:** a fired, injured, ill, time-off or fatigued worker id can still be
+  named to perform a procedure (bypassing the crew availability constraint),
+  though the action still costs cash and requires the skill/specialty.
+- **Fix:** in `routineProcedureQualified` (and a new availability check in
+  `routineOperatorSkill` or before `applyRoutineProcedure`), call
+  `workerAvailable(worker, worker.shiftHours)` and require `worker.employed`;
+  return `OPERATOR_NOT_QUALIFIED` (or `OPERATOR_UNAVAILABLE`) with the real
+  `enablingTool`.
+- **Regression — positive:** a fired or injured high-skill worker fails the
+  procedure and the message names the enabling crew tool.
+- **Regression — negative:** an employed, rested stockperson with the right
+  skill still succeeds.
+
+### RP-07 (Low) — Routine procedures bypass the direct-chore phase allowance
+
+- **Evidence class:** `source-verified`.
+- **Where:** `DIRECT_LIVESTOCK_CHORE_ACTIONS`
+  (`src/farmbench/tools/livestock/registry-livestock.ts` lines 225-252) omits
+  `dehorn`, `castrate`, `tag_id`, `hoof_trim`, `dental` and `pen_cleaning`, so
+  `chargeDirectChore` (line 355) never calls `recordDirectHerdChore`. The
+  published `HERD_CHORE_PHASE_CAP` (8) and overtime pricing therefore do not
+  apply to procedures, although `lat.md/scheduler.md` describes routine care
+  through `manage_livestock` as using the same allowance.
+- **Impact:** the anti-exploit phase capacity check is bypassed. The practical
+  exploit is bounded (one same-procedure record per day per herd, and only six
+  procedure kinds), so severity is Low.
+- **Fix:** add the six procedure ids to `DIRECT_LIVESTOCK_CHORE_ACTIONS`, or
+  document explicitly in `lat.md` that procedures are excluded from the direct
+  chore allowance.
+- **Regression — positive:** the ninth direct livestock chore in a phase
+  charges `herdChoreOvertimeCostCents()` and reports `choreCapacityBound`.
+- **Regression — negative:** the first eight chores in a phase are free.
+
+## Suggested fix order
+
+1. RP-04 (discoverability is the persona's first blocker).
+2. RP-02 (follow-up deadline is the advertised complication mechanic).
+3. RP-05 (uniform sale pricing).
+4. RP-03, RP-06, RP-07 (Low hygiene).
+

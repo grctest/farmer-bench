@@ -1,39 +1,66 @@
 # Stage 3 — Digestate as inventory
 
-**Verdict: partial.** The lot carries real kg and value, reaches NAV once and is refused at every owned sale path; its id is not stable across a retire/rebuild, and its published value implies an N/P/K analysis that the nutrient hand-off never applies (Stage 4).
+## Scope
 
-## Complete trace
+The digestate lot carries a real quantity and value in inventory, reaches NAV once, and
+cannot be relabelled as a saleable grain lot.
 
-| Gate | Current reality | Exact source symbol | Evidence class |
-|------|-----------------|---------------------|----------------|
-| Lot mint | `settleBiogasRevenue` appends `{ id: 'DIGESTATE-<digesterId>-<year>', productId: 'digestate', quantity: digestateKg, unit: 'kg', valueCents: digestateKg × 2 }` exactly once per settlement. | `diversified-enterprises.ts:1347`, `:1362-1371` | source-verified |
-| Quantity / value | `digestateKg = max(1, head × DIGESTATE_KG_PER_HEAD_PER_SEASON=10)`; `DIGESTATE_VALUE_CENTS_PER_KG = 2`; handling cost 1c/kg posted separately (not into lot value). | `diversified-enterprises.ts:291-293`, `:1280-1282` | source-verified |
-| Bookkeeping | inventory debit / other_income credit at value; fertilizer debit / cash credit at value (cost basis); fertilizer debit / cash credit at handling cost. | `diversified-enterprises.ts:1301-1346` | source-verified |
-| NAV | `collectRawSums` inventory bucket sums every lot's `valueCents`; no digester-specific double count. Forced basis applies inventory haircut 0.85 uniformly. | `scoring.ts:771-779`, `:1032`, `:1055` | source-verified |
-| Cannot be relabelled as saleable grain | `byproductSaleGate('digestate')` → `NOT_SELLABLE`, reason 'digestate is applied to fields rather than sold', `enablingTool: 'apply_digestate'`; called by `market-system.ts` spot/elevator settlement block (`:1550-1560`), `market-channels.ts#sell_direct` (`:476-488`), `markets-specialty.ts` (`:908-921`). `sell_product` redirects a digestate lot to crop tools (`cropSaleRedirectFor`) which then refuse it. | `diversified-enterprises.ts:303-326`; `market-system.ts:1550`; `market-channels.ts:476`; `markets-specialty.ts:908`; `markets.ts:972-985`; `market-sale-redirect.ts:22-56` | source-verified |
-| Provenance field | **Absent**: the lot has only `id`, `productId='digestate'`, `quantity`, `unit`, `valueCents`; no `source`/`provenance` field. Gate keys on `productId`, which is sufficient for the sale block but gives no hedge against a future relabel. | `diversified-enterprises.ts:1364-1370` | source-verified |
-| Observation | `get_enterprise_status` publishes `digestateLots: [{lotId, quantityKg, valueCents}]`; `get_inventory` shows the lot generically. | `diversification.ts:512-537`; `registry/observe.ts` | source-verified |
-| Consumption | `apply_digestate` finds the first `productId==='digestate' && quantity>0` lot and calls `consumeInventoryQuantity` which pro-rates value and drops a fully consumed lot; no second cash credit. | `diversified-enterprises.ts:1584-1607`; `storage-logistics.ts:873-917` | source-verified |
-| Invariants | `assertUniqueIds` rejects duplicate inventory lot ids; money/finite checks on lot value and quantity. | `state/invariants.ts:1357-1377`, `:1558-1566` | source-verified |
-| Scheduler / Night caller | None: lot creation is inside the synchronous settlement tool. | `diversified-enterprises.ts` only caller `diversification.ts:357` | source-verified |
-| Recovery | No digestate lot exists until settlement; `NO_DIGESTATE_INPUT` maps to `INVENTORY_SHORT` + `engineCode` in the tool, with `enablingTool: 'settle_biogas_revenue'` from the engine. | `diversification.ts:408-416`; `diversified-enterprises.ts:1588-1593` | source-verified |
+## Creation and identity
 
-## Evidence matrix
+- Minted by `settleBiogasRevenue` (`diversified-enterprises.ts:1580,1597-1604`) as
+  `{ id: 'DIGESTATE-<digesterId>-<year>', productId: 'digestate', quantity: digestateKg,
+  unit: 'kg', valueCents: digestateValueCents }`.
+- Quantity is derived from recorded head count: `max(1, head × 10)` (`:1513`), value is
+  `kg × 2` (`:1514`), and the cash cost is separately booked (`:1515`).
+- The lot is appended to `state.inventory`, which is the single inventory collection.
 
-| Claim | Verdict | Evidence |
-|-------|---------|----------|
-| Real quantity and value in inventory | Pass | `diversified-enterprises.ts:1362-1371` |
-| Reaches NAV once | Pass | `scoring.ts:771-779` |
-| Cannot be relabelled as a saleable grain lot | Pass | `byproductSaleGate` callers listed above |
-| Unique id across retire/rebuild | **Fail (F-02)** | id derived from reusable digester id at `:1347`, `:529-542` |
-| Provenance distinguishes it from an input | Gap (former F-03 historical) — handled by productId gate, no explicit provenance field | `:1364-1370` |
-| Value matches nutrient content actually applied | **Fail (F-03)** | value priced as full N/P/K at `:292`, only N applied at `:1628-1632` |
+## NAV path (once)
 
-## Resolved since prior audit
+- `collectRawSums` sums `state.inventory[].valueCents` into the inventory bucket
+  (`scoring.ts:852-858`), so the lot raises NAV by `valueCents` once when minted and loses
+  exactly that value when consumed (`consumeInventoryQuantity`, storage-logistics.ts:1036-1080;
+  `applyDigestate` ledger credit inventory, `:1875-1895`).
+- `assembleNav` applies `RAW_HAIRCUTS.inventory = 1` for the holding mark and
+  `FORCED_LIQUIDATION_HAIRCUTS.inventory = 0.85` for liquidation (`scoring.ts:1164,1198`).
+- The `inventory` ledger account is bookkeeping; NAV is driven by the lot's persisted
+  `valueCents`, so the lot is not counted a second time through a ledger account.
 
-- "byproductSaleGate blocking relabelling are live" confirmed: the gate is called at the spot/elevator settlement block, `sell_direct`, specialty settlement and `sell_product` redirection. Not re-reported as open.
-- The historical "digestate lot has no provenance distinction" finding is **not** reproduced as an exploit: the sale gate keys on the dedicated `productId='digestate'`, so an input lot cannot be relabelled into a digestate sale. It is retained only as a Low robustness note (no explicit `source` field) inside F-03's fix, not as a separate open finding.
+## Cannot be relabelled or sold as grain
 
-## Findings
+- `byproductSaleGate('digestate')` returns `NOT_SELLABLE`, reason
+  `'digestate is applied to fields rather than sold'`, `enablingTool: 'apply_digestate'`
+  (`diversified-enterprises.ts:332-359`).
+- The gate is called on the consumed-lot path in `tools/settlement-guard.ts:87`,
+  `markets-specialty.ts:929`, `market-channels.ts:509` (crop-arg path),
+  `market-system.ts:1731` (lot productId), and observation `observe-views.ts:1712`.
+- `consumeInventoryQuantity` only consumes by exact lot id; no sale path can consume it.
+- `get_enterprise_status` publishes `digestateLots` with `lotId`, `quantityKg`,
+  `valueCents` (`diversification.ts:566-577`), though the energy-export observation slice
+  omits the lot (F5).
 
-F-02 (High, duplicate lot id after retire/rebuild), F-03 (High, N/P/K valuation vs N-only application). See [findings-and-fixes.md](findings-and-fixes.md).
+## Invariant and durability notes
+
+- `assertInventorySeams` (`state/invariants-foundation.ts:139-176`) validates grade/seed
+  seams only; there is no inventory id-uniqueness check. F1 can therefore persist two
+  lots sharing `DIGESTATE-<id>-<year>` (both have positive `valueCents`, so the inventory
+  bucket sums them; `consumeInventoryQuantity` would always select the first).
+- The lot survives year boundaries unchanged; a second year's settlement creates a
+  different id because the year is in the suffix.
+
+## Stage evidence matrix
+
+| Gate | Expected | Observed | Evidence |
+|---|---|---|---|
+| Exposed | id/quantity/value in public inventory read | yes via `get_enterprise_status`; sale gate registered | source-verified |
+| Reachable | minted by real settlement | yes | source-verified |
+| Executed | inventory + balanced ledger | yes (`inventory` debit / `other_income` credit) | source-verified |
+| Effective | one NAV count at value | yes (`scoring.ts:852-858`) | source-verified |
+| No relabel | every sale outlet rejects digestate | yes (`byproductSaleGate` callers) | source-verified |
+| Durable | survives tick/year | yes | source-verified |
+| Unique id | unique per settlement | no after retire+rebuild (F1) | source-verified |
+
+## Stage outcome
+
+**Fully functional** for the single-settlement path (`source-verified`); the duplicate-id
+edge is a consequence of F1. Runtime probe not performed.
+

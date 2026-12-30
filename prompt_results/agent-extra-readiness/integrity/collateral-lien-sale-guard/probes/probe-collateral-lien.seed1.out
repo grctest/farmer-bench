@@ -1,0 +1,187 @@
+{
+  "seed": "1",
+  "initial": {
+    "day": 1,
+    "cashCents": 10000000,
+    "ledgerCashCents": 10000000,
+    "postings": 1
+  },
+  "warehouseReceipt": {
+    "code": "OK",
+    "data": {
+      "lotId": "L-001",
+      "receiptKey": "warehouse_receipt:L-001",
+      "valueCents": 120000,
+      "alreadyFiled": false,
+      "enablingTool": "pledge_collateral"
+    }
+  },
+  "pledge": {
+    "code": "OK",
+    "data": {
+      "collateralId": "L-001",
+      "alreadyPledged": false,
+      "advancePct": 60,
+      "collateralValueCents": 120000,
+      "collateralValueSource": "asset",
+      "borrowingHeadroomCents": 72000,
+      "ignoredArgs": []
+    }
+  },
+  "lenderAfterPledge": {
+    "code": "OK",
+    "pledgedCollateral": [
+      {
+        "collateralId": "L-001",
+        "valueCents": 120000,
+        "lienRelease": false,
+        "lienPayoff": false,
+        "pledged": true
+      }
+    ],
+    "pledgedCollateralIds": [
+      "L-001"
+    ],
+    "nextCovenantCheckDay": 306
+  },
+  "pledgedSaleAttempt": {
+    "code": "SALE_REQUIRES_LIEN_RELEASE",
+    "data": {
+      "product": "diesel",
+      "lotId": "L-001",
+      "reason": "lender is co-payee on pledged proceeds"
+    },
+    "cashUnchanged": 10000000
+  },
+  "releaseBeforePayoff": {
+    "code": "PAYOFF_REQUIRED",
+    "data": {
+      "collateralId": "L-001",
+      "reason": "the secured debt must be paid off before lien release",
+      "enablingTool": "pay_off_lien"
+    }
+  },
+  "payoff": {
+    "code": "OK",
+    "data": {
+      "collateralId": "L-001",
+      "payoffCents": 0,
+      "alreadyPaid": true,
+      "enablingTool": "release_lien",
+      "remainingDebtCents": 0
+    }
+  },
+  "lenderAfterPayoff": {
+    "code": "OK",
+    "pledgedCollateral": [
+      {
+        "collateralId": "L-001",
+        "valueCents": 120000,
+        "lienRelease": false,
+        "lienPayoff": true,
+        "pledged": true
+      }
+    ],
+    "payoffReadyIds": [
+      "L-001"
+    ]
+  },
+  "releaseAfterPayoff": {
+    "code": "OK",
+    "data": {
+      "collateralId": "L-001",
+      "released": true
+    }
+  },
+  "lenderAfterRelease": {
+    "code": "OK",
+    "pledgedCollateral": [
+      {
+        "collateralId": "L-001",
+        "valueCents": 120000,
+        "lienRelease": true,
+        "lienPayoff": true,
+        "pledged": true
+      }
+    ],
+    "releasedLienIds": [
+      "L-001"
+    ]
+  },
+  "releasedSaleAttempt": {
+    "code": "NOT_FOUND",
+    "lienBlocked": false,
+    "data": {
+      "productId": "diesel",
+      "rawCode": "UNKNOWN_ID"
+    }
+  },
+  "covenant": {
+    "day": 1,
+    "navCents": 22137700,
+    "receiptCode": "OK",
+    "pledgeCode": "OK",
+    "breachesAtDay": [
+      "insurance_maintained"
+    ],
+    "cashBefore": 10000000,
+    "rateBpsBefore": 875,
+    "afterDay306": {
+      "cashCents": 9975000,
+      "cashDeltaCents": -25000,
+      "ledgerCashCents": 9975000,
+      "professionalFeesCents": 25000,
+      "newPostings": [
+        {
+          "id": "POST-000002",
+          "memo": "Covenant waiver request (0)",
+          "entries": [
+            {
+              "accountId": "professional_fees",
+              "direction": "debit",
+              "amountCents": 25000
+            },
+            {
+              "accountId": "cash",
+              "direction": "credit",
+              "amountCents": 25000
+            }
+          ]
+        }
+      ],
+      "spreadStepUpPts": 1,
+      "rateBpsAfter": 875,
+      "cureByMarkers": [
+        "lender_cure_by:0:313"
+      ],
+      "waiverMarkers": [
+        "covenant_waiver:0",
+        "covenant_waiver:0:insurance_maintained"
+      ],
+      "notices": [
+        {
+          "code": "COVENANT_WAIVER",
+          "message": "Covenant breach waived for a 25000c fee; cure by day 313"
+        }
+      ]
+    },
+    "afterDay307": {
+      "cashDeltaCents": 0,
+      "postingsDelta": 0
+    },
+    "afterPastCure": {
+      "day": 314,
+      "cashDeltaCents": 0,
+      "defaultMarkers": [
+        "covenant_default:0"
+      ],
+      "notices": [
+        {
+          "code": "COVENANT_DEFAULT",
+          "message": "Uncured covenant breach past day 313; line in default"
+        }
+      ],
+      "ledgerBalanced": true
+    }
+  }
+}

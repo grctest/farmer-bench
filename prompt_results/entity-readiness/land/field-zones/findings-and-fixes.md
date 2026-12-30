@@ -1,70 +1,198 @@
-# Findings and fixes — field zones
+# Findings and fixes
 
-Re-derived from current source snapshot `4c62961e3`. All findings are **source-verified**; no finding is runtime-probed. Severity: 3 Medium, 4 Low (no Critical/High).
+Re-derived from the current `src/` tree on 2026-12-29 for
+`prompts/plan-prompt/land-07-field-zones.md`. Evidence class: `source-verified` only — no
+dispatcher probe was executed.
 
-## ZONE-A — Medium [source-verified] — `zoneStandPlanterParity` has no live caller
+## Ranked findings
 
-- **Where:** `src/farmbench/engine/crop-zones.ts:603-625` (`export function zoneStandPlanterParity`). Grep over `src/**/*.ts` finds no reference outside its definition; tests are not evidence of a production caller.
-- **Why:** a stand/planter parity check that nothing calls is not an implemented guard. The zonal plant effect (`crop-zone-commit.ts:842-952`) writes `populationFactor` but never checks that the realized stand's `targetPlantsPerAcre`/`planterDepthIn`/`downForcePsi` match the plan, so a mismatch between planned and planted zone state can pass silently. Advertised capability is dead (High-adjacent) but the affected action is a secondary quality guard, hence Medium.
-- **Exact fix:** in `crop-zone-commit.ts`, within the `plant` case immediately before `plantZone(...)`, compute the expected triple from the work-order `effectData`/catalog plan and call `zoneStandPlanterParity({ stand, expected })`; on `false` return a `ZONE_PLANTER_MISMATCH` refusal naming `activate_work_order`, without mutating state. Publicize the code in `ToolResultCode` and a rejection sentence. If the guard is intentionally not wanted, delete the exported helper and its `lat.md` mention instead.
-- **Positive regression:** a work order whose planter depth cannot realize a zone's population target is refused with `ZONE_PLANTER_MISMATCH` and unchanged state hash.
-- **Negative regression:** a matching planter/stand triple plants exactly as today (same zone stands and lot ids).
+### F-01 — High — Zone soil truth never rolls up to field soil or NAV
 
-## ZONE-B — Medium [source-verified] — zone re-plan discards the mirrored field history
+- **Where:** `src/farmbench/engine/field-zones.ts#rollupSoilWeighted` (0 production callers);
+  `src/farmbench/engine/field-zones.ts#createFieldZones` (`zoneSoils[zone.id] = { ...field.soil }`);
+  `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` (`soilQualityCents` reads
+  `field.soil` only).
+- **Reality:** zone commits write `field.zoneSoils`, but no path folds the zone soils back into
+  `field.soil`, and the soil-quality NAV bucket reads the field mean. Committing a zone layout
+  also overwrites any previously persisted zone soil with the field mean.
+- **Impact:** zone lime/fertilizer/irrigation investment has no `soilQualityCents` NAV effect and
+  disappears on re-plan; field-level soil reads (and the field-level trafficability/drainage
+  assumptions) can structurally diverge from the zone truth.
+- **Fix:**
+  1. In `crop-zone-commit.ts#writeZonePlots`, after updating `zoneSoils`, set
+     `soil: rollupSoilWeighted(zones.map(z => ({ acres: z.acres, soil: zoneSoils[z.id] })))`.
+  2. In `field-zones.ts#createFieldZones`, preserve an existing `field.zoneSoils[zone.id]` when
+     the zone id survives instead of `{ ...field.soil }`.
+  3. In `scoring.ts#environmentalQualityBreakdown`, price `field.zoneSoils` acres-weighted when
+     present (or rely on (1)).
+- **Positive regression:** split `F-001` into two zones, lime only `Z-01`, run a zone commit,
+  and assert `soilQualityCents` (and `field.soil.ph`) moved for the limed zone.
+- **Negative regression:** a field with no `zones`/`zoneSoils` keeps byte-identical
+  `soilQualityCents` and `computeNav` output (no double count, no `rollupSoilWeighted` throw).
 
-- **Where:** `src/farmbench/engine/field-zones.ts#createFieldZones:502-524`. It computes `mirrored = withFieldZoneHistories(field, zoneHistoryContributionsFromZones(field.zones ?? []))` and uses `mirrored.zoneHistories` to seed the new store, but the returned field spreads `...candidate`, so `mirrored.fieldHistory` is thrown away.
-- **Why:** `define_management_zones` is callable repeatedly (phase `*`). On a field that already has zone history, re-planning rebuilds `zoneHistories` from the old zones' `priorCropHistory` while `fieldHistory` stays at its pre-commit value. Readers of field history (rotation advisories, `rotationDiversityAdvisory`, `get_field_status` history views) can then disagree with `plantingRotationQuality`, which prefers the zone store (`field-history.ts:643-647`). Hidden state / material agent friction (Medium), not a crash or money mint.
-- **Exact fix:** in `createFieldZones` (`:517-523`), add `fieldHistory: mirrored.fieldHistory` to the committed field object (alongside `zones`, `zoneHistories`, `zoneSoils`), and assert the merge equality in `state/invariants-extra.ts#assertHistoryAndGradedLots` (see ZONE-C). Seed `zoneHistories` from the committed zone ids rather than stale contributions where a zone id is removed.
-- **Positive regression:** after re-planning an already-zoned field, `fieldHistory` equals `mergeFieldZoneHistoriesToField(field.zoneHistories)` and `plantingRotationQuality` matches the field-level rotation advisory.
-- **Negative regression:** a first-time zone commit on a zone-less field leaves `fieldHistory` byte-identical to the opening state (standard determinism preserved).
+### F-02 — High — `zoneSpray` is declared and read but never written
 
-## ZONE-C — Low [source-verified] — no field/zone mirror invariant
+- **Where:** `src/farmbench/engine/state/field-state.ts#zoneSpray` (declared),
+  `src/farmbench/tools/work-order-label-checks.ts#checkZoneSprayBlocks` (reads
+  `input.field.zoneSpray ?? {}` at `:436`). No writer exists anywhere in `src/`.
+- **Reality:** `checkZoneSprayBlocks` falls back to `fieldAnnualApplied` for every zone, so the
+  per-zone annual rate cap and per-zone PHI/REI persistence are never exercised.
+- **Impact:** a zoned agent can exceed a per-zone annual label rate without a refusal; the label
+  readout over-promises per-zone accounting.
+- **Fix:** in `crop-zone-commit.ts#writeZonePlots`, write `field.zoneSpray[plot.id]` from the
+  applied `ZoneApplicationLogEntry` rows (`sprayRateYearIndex`, `sprayRateByProduct`,
+  `pesticidePhiUntilYear/Day`), mirroring the `zoneApplicationLogs` write; on a zone harvest,
+  clear the zone's `sprayRateByProduct` for the new crop year.
+- **Positive regression:** two zones, apply the max annual rate to `Z-01`, then a second spray
+  naming `Z-01` returns `LABEL_VIOLATION` for `Z-01` while a spray naming only `Z-02` passes.
+- **Negative regression:** a legacy whole-field spray with no `zoneId` keeps the same field-level
+  annual cap and identical result.
 
-- **Where:** `src/farmbench/engine/state/invariants-extra.ts#assertHistoryAndGradedLots:2327-2375` checks field-history cap/order/dedup and each zone series cap/order/dedup, but never asserts `fieldHistory == mergeFieldZoneHistoriesToField(zoneHistories)` on a zoned field.
-- **Why:** a structurally valid but stale `fieldHistory` (ZONE-B) survives every invariant sweep; tampering or a missed mirror write is invisible until an agent notices contradictory reads.
-- **Exact fix:** import/re-implement `mergeFieldZoneHistoriesToField` in the invariant module (or add a small local comparator) and, when `field.zones?.length > 0` and `Object.keys(field.zoneHistories ?? {}).length > 0`, throw `TypeError` if the deduped, sorted, ≤4 merged series differs from `field.fieldHistory`. Keep the check gated so zone-less states pass trivially.
-- **Positive regression:** after a zoned harvest, an invariant sweep confirms field and merged zone series agree.
-- **Negative regression:** injecting a stale field history entry into a zoned state fails `assertStateInvariants` with `INVARIANT_VIOLATION`, and the offending tool call returns unchanged state.
+### F-03 — Medium — Per-zone history diverges on re-plan
 
-## ZONE-D — Low [source-verified] — `zoneSpray` symbol absent; binding path is differently named
+- **Where:** `src/farmbench/engine/field-zones.ts#createFieldZones` (rebuilds `zones` without
+  `priorCropHistory`, preserves only `field.zoneHistories`);
+  `src/farmbench/engine/crop-zones.ts#rotationPenaltyForZone` (reads `zone.priorCropHistory` only);
+  `src/farmbench/engine/field-history.ts#withFieldZoneHistories`.
+- **Reality:** `define_management_zones` keeps `zoneHistories` but drops each zone object's
+  `priorCropHistory`, so `rotationPenaltyForZone` resets to no penalty even though the published
+  zone history shows previous crops.
+- **Impact:** a re-planned field can plant the same crop repeatedly without the documented
+  rotation penalty — an economically exploitable gap.
+- **Fix:** in `createFieldZones`, seed `priorCropHistory` for each zone from
+  `mirrored.zoneHistories?.[zone.id]` before returning; or make `rotationPenaltyForZone` accept
+  `field.zoneHistories[zoneId]` as its history source.
+- **Positive regression:** grow two consecutive corn seasons on `Z-01`, re-run
+  `define_management_zones` with the same ids, plant corn again and assert `penaltyFactor < 1`.
+- **Negative regression:** a fresh field with no zone history returns `penaltyFactor === 1`.
 
-- **Where:** no `zoneSpray` function exists in `src/**/*.ts`. The spray-zone binding actually runs through `tools/registry-work-order-zones.ts#resolveZoneRequest`/`#acresForZoneCreate:218`, with `FieldState.zoneSpray` (`field-state.ts:169`) as the persisted plot map and `spatial-nutrients-spray-health.ts#applySprayToZones` as the effect.
-- **Why:** the prompt/documentation names a helper that does not exist; an auditor or maintainer looking for the zone-spray binding will not find it, and drift between the advertised and real symbol is a localized documentation/naming defect. The functional gate itself is live (`registry-work-orders.ts:2208-2229`).
-- **Exact fix:** either add a named `zoneSpray(state, fieldId, zoneIds, order)` wrapper in `registry-work-order-zones.ts` that delegates to `resolveZoneRequest` + `checkZoneSprayBlocks` and have the spray handler call it, or update `lat.md` references to name `acresForZoneCreate`/`resolveZoneRequest` explicitly. Prefer the wrapper for a single authority.
-- **Positive regression:** a zone-targeted spray call binds exactly the requested `zoneId`s in `zoneProgress` and refuses a PHI-blocked zone with `LABEL_VIOLATION`.
-- **Negative regression:** a whole-field spray on a heterogeneous field still produces the `MIXED_FIELD_USE_ZONE_TOOL` notice and does not acquire zone ids.
+### F-04 — Medium — Zone water state is stale and partly undeclared
 
-## ZONE-E — Low [source-verified] — rollup helpers are readers, not settlement authorities
+- **Where:** `src/farmbench/engine/agronomy-field-weather.ts#updateSoilWithFlux` (field soil
+  only); `src/farmbench/engine/crop-zone-commit.ts#writeZonePlots` (`zoneSoils` unchanged
+  outside commits); `src/farmbench/engine/water-rights.ts:1967` (writes undeclared
+  `zone.soilWaterMm`); `src/farmbench/engine/observe.ts:6179` (reads it); `ZoneState` in
+  `realism-contracts.ts` lacks `soilWaterMm`.
+- **Reality:** the daily water balance, tile drainage and ET apply to `field.soil`. Zone soils
+  keep whatever water value the last commit left them. `buildObservation` reads a property the
+  contract does not declare.
+- **Impact:** per-zone water stress and trafficability are computed from stale zone water; the
+  same zone water is written in two disconnected places (`zone.soilWaterMm` and
+  `zoneSoils[id].waterMm`).
+- **Fix:** advance `zoneSoils[id].waterMm` each tick (proportional flux or a zone soil kernel),
+  and have `buildObservation` read `field.zoneSoils?.[zone.id]?.waterMm`. Remove
+  `zone.soilWaterMm` or add it to the frozen `ZoneState` contract.
+- **Positive regression:** dry the field for 30 days with no irrigation and assert every zone's
+  `zoneSoils[id].waterMm` fell.
+- **Negative regression:** one-zone field with `zone.acres === field.acres` matches the field
+  soil water at every tick.
 
-- **Where:** `field-zones.ts#rollupZoneScalars:254` and `#fieldZonesYieldFactor:175` are called only from `describeFieldZones:554-555`. `harvestZone` (`crop-zones.ts:1384-1394`) prices lots from zone-stand state; `zoneCropValues` (`zone-nav.ts:66-68`) explicitly avoids reapplying the yield factor.
-- **Why:** the prompt wording ("roll per-zone yield and quality into the field lot and sale") implies these helpers are on the settlement path; in source they only shape the `get_management_zones`/`get_field_status` readout. Materially misleading helper description (Low), not an economic exploit — the intended value still reaches lots via `plantZone` → `harvestZone`.
-- **Exact fix:** update the doc comments on `fieldZonesYieldFactor`/`rollupZoneScalars` (and any `lat.md` claims) to say "reader-side rollup; per-zone yield reaches settlement through `plantZone` and `harvestZone`", or wire `rollupZoneScalars` into `settleZonedHarvest` only if a single field-level lot is intended (it is not — one lot per zone is by design).
-- **Positive regression:** a zoned harvest still mints one lot per zone at state-derived price; `describeFieldZones` still reports the acres-weighted yield factor and scalars.
-- **Negative regression:** `standard` state with no `zones` returns yieldFactor 1 and null scalars with no NAV change.
+### F-05 — Low — `nutrientMassBalance` has only test callers
 
-## ZONE-F — Medium [source-verified] — 8,000¢/acre soil-quality NAV bucket ignores `zoneSoils`
+- **Where:** `src/farmbench/engine/soil.ts#nutrientMassBalance`; callers only in
+  `tests/unit/engine/soil.test.ts` and `tests/property/engine/soil.test.ts`.
+- **Impact:** diagnostic only; no settlement or invariant consumes it. Document it as a test-only
+  helper or wire it into the soil invariant.
+- **Fix:** either add a conservation assertion in `assertStateInvariants` or annotate the export
+  `@intentional-unwired`.
+- **Positive regression:** a soil flux that moves N from nitrate to ammonium still balances.
+- **Negative regression:** an arbitrary N increase without a matching flux is reported.
 
-- **Where:** `scoring.ts#environmentalQualityBreakdown:579-626` iterates `state.fields[].soil` only; `field-zones.ts#rollupSoilWeighted:197-241` has no caller outside its own file; `createFieldZones:515` seeds each zone soil as a copy of `field.soil` and `scenario.ts#openingZoneSoilsForField:381-407` deliberately offsets P/K "without touching the field mean".
-- **Why:** per-zone lime/nutrient/OM work is persisted in `field.zoneSoils` and drives biological yield (`crop-zone-commit.ts:1181,1520,1635-1650`), but the live NAV soil-quality adjustment always reads the whole-field mean. For zoned ground the advertised soil-quality NAV signal cannot reflect the entity's own zone differences — an economically material observability/valuation gap (Medium), not a double-count or money mint.
-- **Exact fix:** in `environmentalQualityBreakdown`, when `field.zones?.length > 0 && field.zoneSoils !== undefined`, compute the per-zone `soilQualityFactor` (same N/P/K sufficiency, compaction, deepCompaction, stone formula) and accumulate `Σ zone.acres * SOIL_QUALITY_CENTS_PER_ACRE * (zoneFactor - 1)` using `Object.values(field.zoneSoils)` keyed by `field.zones[].id`, clamped 0.5–1.1; otherwise keep the existing `field.soil` path byte-identical. Add a `zoned: true/false` marker to the breakdown for auditability.
-- **Positive regression:** liming one zone raises that zone's pH factor and increases NAV by the bounded per-acre amount without changing the other zones' value.
-- **Negative regression:** a zone-less state (or zoned state with no `zoneSoils`) produces exactly the current `computeNav` total and standard hashes.
+### F-06 — Low — Runoff readout uses a slope heuristic instead of `runoffForField`
 
-## ZONE-G — Low [source-verified] — `microclimateForField` unwired
+- **Where:** `src/farmbench/engine/observe-views.ts:5613-5621` (slope from
+  `field.soilClass.startsWith('C') ? 6 : …`) vs `src/farmbench/engine/soil.ts#runoffForField`
+  (used by `automation.ts:357` and `observability.ts:2694`).
+- **Impact:** the erosion readout can disagree with the settlement runoff for the same field.
+- **Fix:** replace the local slope/cover block with `runoffForField({ field, precipMm })`.
+- **Positive regression:** the readout and `runoffForField` agree for the same persisted field.
+- **Negative regression:** a field with `slopePct` acknowledged keeps the same result.
 
-- **Where:** `src/farmbench/engine/crop-zones.ts:1731-1743` (`microclimateForField`) has no caller; its constituent helpers (`weather.ts#frostPocketOffsetForProfile`, `crop-zones.ts#activeEventSeverity`, `#HAIL_EVENT_INTENSITY`, `#dynamicWaterFilledPoreSpace`, `#floweringHeatGroup`) are live in agronomy and observation.
-- **Why:** an exported microclimate helper without a caller is a potential source of drift (an agent-facing reader could quote a different microclimate than settlement uses). Localized helper drift (Low).
-- **Exact fix:** call `microclimateForField` from `observability.ts#getFieldStatus` to publish one zoned microclimate block, or remove the unused export. Keep settlement on the existing live helpers.
-- **Positive regression:** `get_field_status` for a zoned field shows a frost/hail microclimate block whose values match the agronomy kill gates.
-- **Negative regression:** a zone-less field's status is byte-identical (no additive block).
+### F-07 — Low — Microclimate is absent from `get_field_status`; helper is dead
 
-## Resolved since prior audit
+- **Where:** `src/farmbench/tools/registry/observability.ts#getFieldStatus` (no microclimate
+  field) vs `getFieldMicroclimate`; `src/farmbench/engine/crop-zones.ts#microclimateForField`
+  (0 callers).
+- **Impact:** the agent must know to call a separate tool; the exported helper is unreachable.
+- **Fix:** add a compact microclimate block to `get_field_status` (or remove
+  `microclimateForField` if superseded by `microclimateForIdentity`).
+- **Positive regression:** `get_field_status` shows the same frost-pocket offset as
+  `get_field_microclimate`.
+- **Negative regression:** a field with no microclimate keeps the block absent.
 
-No file under `src/farmbench/engine/` changed between the prior snapshot `04d291f4c` and current `4c62961e3`, so no finding was fixed by a code change in that interval. The following are **re-derivation corrections or confirmations** rather than code resolutions:
+### F-08 — Low — Unwired helpers (`zoneStandPlanterParity`, `rotationPenaltyForZonedStore`)
 
-- **Historical ZONE-B (zone history lag via `withZonedHistory`)** — resolved by re-derivation: `withZonedHistory`, `rotationPenaltyForZonedStore`, `rotationPenaltyForZoneHistory`, `withFieldAndZoneHistory`, `withFieldAndZoneHistoryOncePerCropYear`, `mergeZonedStoreToFieldHistory`, `historyForZone` and `field-zones.ts#appendZonedHistory` have **no production callers**. The live writer is `crop-zone-commit.ts#mirrorHarvestZoneHistories → withFieldZoneHistories`, which writes `zoneHistories` and the merged `fieldHistory` together. The real mirror defect is the separate ZONE-B above (discarded `mirrored.fieldHistory` at re-plan).
-- **Historical ZONE-A and ZONE-C** — reconfirmed open with the same evidence (`zoneStandPlanterParity` unwired; no mirror invariant).
-- **Prompt caveat L-05 (unwired history helpers)** — confirmed broader than the single parity helper (list above plus `microclimateForField`), split across ZONE-A/ZONE-G and the ZONE-B re-derivation note.
-- **Prompt caveat L-06 (ordering/dedup invariant)** — partially resolved: `invariants-extra.ts#assertHistoryAndGradedLots:2327-2375` does enforce zone-series cap, non-decreasing years and per-(crop,year) dedup; the missing check is mirror equality (ZONE-C).
-- **Prompt caveat L-01 (private constants)** — resolved for all prompt-cited zone constants: `FIELD_ZONES_MIN/MAX`, `ZONE_YIELD_POTENTIAL_MIN/MAX`, `ZONE_ACRES_TOLERANCE` (`field-zones.ts:31-41`), `TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION` (`soil.ts:404`), `SOIL_QUALITY_CENTS_PER_ACRE` (`scoring.ts:406`), `DEFAULT_TILE_SYSTEM` (`tile-drainage.ts:70`), `LEASE_INSTALLMENT_DAYS` (`lease-engine.ts:41`), `LEASE_NOTICE_DAY` (`lease-shared.ts:12`, re-exported), `RENT_RENEGOTIATION_EXPIRY_DAYS` (`lease-engine.ts:1075`), `BLOCKING_LABEL_REASONS` (`work-order-label-checks.ts:250`), `MAX_OBSERVED_NOTICES`/`NEAR_TERM_DEADLINE_DAYS` (`observe-views.ts:30,33`) are all exported.
-- **Prompt source-current note (renegotiation/notice helpers)** — confirmed live: `request_rent_renegotiation` → `renegotiateLeaseRent`, 14-day expiry via `expireRentRenegotiationsForState` (`finance/obligations-night.ts:401`), and `leaseNoticeRequiredDay`/`missedNoticeRecurrenceDay` re-exported by `leases.ts` and used by `renewLeasesOnNoticeDay`. None is recorded as dead or advisory-only.
+- **Where:** `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity` (0 production callers);
+  `src/farmbench/engine/field-history.ts#rotationPenaltyForZonedStore` (0 production callers).
+- **Impact:** documentation reads as if they are wired; they are test-only parity/helper surfaces.
+- **Fix:** wire `zoneStandPlanterParity` into the zoned planting commit assertion, or drop it;
+  annotate `rotationPenaltyForZonedStore` as an advisory/test helper.
+- **Positive regression:** a zoned plant whose stand population/depth/down-force match the
+  request asserts `true` through the production path.
+- **Negative regression:** a mismatched stand fails the assertion loudly.
+
+### F-09 — Low — Zone briefing alerts miss soil/spray advisories
+
+- **Where:** `src/farmbench/engine/realism/zone-observation.ts#zoneBriefingAlerts` and
+  `#isWakeWorthy` (only `ZONE_STRESS_ALERT`, `PEN_HEALTH_ALERT`, `WITHDRAWAL_ACTIVE`).
+- **Impact:** zone spray-rate and soil advisories do not appear in the zone briefing.
+- **Fix:** extend `buildZoneAlerts`/`zoneBriefingAlerts` to map the existing zone advisory
+  sources into `AlertObservation` rows.
+- **Positive regression:** an oversprayed zone yields a warn briefing row.
+- **Negative regression:** a clean zone yields no row.
+
+### F-10 — Low — `zoneWorkOrderSlice` is read-only, not a slicing authority
+
+- **Where:** `src/farmbench/engine/realism/zone-observation.ts#zoneWorkOrderSlice`.
+- **Impact:** naming only; the actual slice binding is `resolveZoneRequest` and the order's
+  `zoneId`/`zones` fields. No behavioural defect.
+- **Fix:** rename or document for clarity; no behaviour change needed.
+
+### F-11 — Low — `fieldZonesYieldFactor` and `rollupZoneScalars` are readouts
+
+- **Where:** `src/farmbench/engine/field-zones.ts#fieldZonesYieldFactor`,
+  `#rollupZoneScalars` (only caller `describeFieldZones`).
+- **Impact:** the prompt's wording implies they roll yield into the lot; in fact yield potential
+  is applied at `plantZone` (`yieldPotentialPct/100`) and rolled into the lot at harvest.
+- **Fix:** documentation change noting the readout role (code is correct).
+- **Positive regression:** `get_management_zones` reflects the acre-weighted yield factor.
+- **Negative regression:** a 100%-potential zone reports `yieldFactor === 1`.
+
+### L-01 — Low — No `standard` ruleset to compare against
+
+- **Where:** `src/farmbench/engine/run-config.ts#resolveRunConfig` (`rulesetId: 'realism_v1'`
+  fixed), `invariants-advanced-systems.ts` (rejects any other id), `SPATIAL_DEFAULTS`
+  (`zonesEnabled: true`, `gridEnabled: true`).
+- **Impact:** the prompt's "absent zone keys stay bit-identical under `standard`" cannot be
+  executed as a ruleset comparison. Structural safety (optional keys, `zoneCropValues` null
+  fallback, `fieldZonesYieldFactor` 1) is still present.
+- **Fix:** either add a `standard` ruleset selection or re-word the prompt/contract; the current
+  `lat.md/spatial-realism.md` already states there is no toggle.
+- **Positive regression:** a state built without zone keys passes `assertStateInvariants` and
+  hashes identically with the zone code compiled in.
+- **Negative regression:** `rulesetId: 'standard'` is rejected by the run-config invariant.
+
+### L-02 — Low — Missed lease notice is an uplift, not a termination
+
+- **Where:** `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay`.
+- **Impact:** the prompt describes a "deadline loss"; source applies
+  `MISSED_NOTICE_RENT_UPLIFT_PCT` and names `request_rent_renegotiation`, matching
+  `lat.md/land-water.md`.
+- **Fix:** prompt expectation; no code defect (documented in stage 3).
+- **Positive regression:** missing day 185 keeps the lease active with the uplifted rent and a
+  renewal notice naming the renegotiation tool.
+- **Negative regression:** giving timely notice before day 185 renews at the base rent.
+
+### L-03 — Low — Advisory-only lease quotes
+
+- **Where:** `lease-engine.ts#leaseImprovementCompensationCents`,
+  `#leaseEarlyTerminationCents`.
+- **Impact:** documented as advisory-only; confirmed no settlement caller. No defect.
+- **Fix:** none.
+
+## Notes
+
+- Prior report files were replaced: this run re-derives every finding from the current tree.
+- `prior/` and `probes/` were left untouched.
+- No source, test, catalog, config or `lat.md/` file was modified.
+

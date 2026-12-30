@@ -1,27 +1,38 @@
-# Stage 6 — Settled and durable
+# Stages 6, 12, 13 — Settlement, durability and event persistence (Settled and durable gate)
 
-Persona: seed `farmbench-audit-neighbour-hansen-01`, standard ruleset, default home-place farm, 365-day horizon. All rows **source-verified**; no tick/year-boundary runtime probe was performed, so the stage is *not verifiable* end to end even though the persistence seams are live in source.
+Gate: **Settled and durable** — cash, receivables, inventory and NAV post once; invariants and snapshots survive the next tick/phase/year; scoring includes the relevant assets and liabilities.
 
-## Evidence matrix
+## Evidence matrix — settlement (stage 6)
 
-| Durability check | Persisted seam | Exact source symbol | Evidence | Result |
-|---|---|---|---|---|
-| Trade cash posts once, balanced | ledger debit `seed`/`other_income`/`crop_sales`, contra `cash`; `finance.cashCents` re-derived from ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`; `src/farmbench/tools/registry/community.ts#applyCashLedger` | source-verified | Pass (source) |
-| Inventory lot persists on buy, decrements on sell | inventory row `NB-<neighbour>-<year>-<day>-<n>` with integer quantity and `valueCents` | `src/farmbench/tools/registry/community.ts` (~944-967, ~1121-1141) | source-verified | Pass (source) |
-| Standing/complaints survive save/load and tick | `neighbours[]` is first-class `FarmState`; invariants validate standing 0..100, complaints, records | `src/farmbench/engine/state/types.ts#NeighbourState`, `src/farmbench/engine/state/invariants-community.ts` (~16-64) | source-verified | Pass (source) |
-| Reputation mirror survives | `state.reputation.counterparties['neighbour:<id>']` written by `recordCommunityReputation` | `src/farmbench/engine/reputation.ts#recordCommunityReputation`, `#adjustReputation` | source-verified | Pass (source) |
-| Equipment loan survives and is internally consistent | `extendedSystems.communityEquipmentLoans[]` with `onLoanTo` on the machine; invariant requires one open loan per loaned machine | `src/farmbench/engine/state/invariants-community.ts` (~140-191); `src/farmbench/engine/state/types.ts#CommunityEquipmentLoan` | source-verified | Pass (source) |
-| Donation receipt + standing neutralization survive Night | `extendedSystems.foodBank` receipts/standing points; `resetFoodBankIntake` restores cap but keeps receipts | `src/farmbench/engine/community.ts#resetFoodBankIntake`; `src/farmbench/engine/finance/lifecycle-night.ts` (~19-24); `src/farmbench/engine/state/invariants-community.ts#assertFoodBankIntake` | source-verified | Pass (source) |
-| Night / year-boundary complaint persistence | `applyCommunityComplaintEvents` keys records by year/day; `lastInteractionYearIndex`/`lastInteractionDay` stamped by `adjustNeighbourStanding` | `src/farmbench/engine/community.ts#applyCommunityComplaintEvents`, `#adjustNeighbourStanding` (~566-569) | source-verified | Pass (source) |
-| NPC arena and slot bookings survive nightly refresh | `advanceCompetitorArenaState` re-creates `elevatorSlots` carrying prior `farmBookedUnits`; NAV/cash advanced once per day | `src/farmbench/engine/competitor-arena.ts#advanceCompetitorArenaState` (~319-332), `#elevatorSlots` (~134-148) | source-verified | Pass (source) |
-| Scoring includes neighbour standing and excludes donated points | NAV conduct adjustment `(pricedStanding−50)×STANDING_CENTS_PER_POINT`, donated points removed | `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` (~629-652, ~736) | source-verified | Pass (source) |
-| Invariants survive next tick | community, food-bank, loan, elevator-slot and ledger-balance invariants run in the invariant hub | `src/farmbench/engine/state/invariants-community.ts`, `src/farmbench/engine/state/invariants-advanced-systems.ts` (~724-737), `src/farmbench/engine/ledger.ts#assertLedgerBalanced` | source-verified | Pass (source) |
+| Check | Source | Result | Evidence |
+|---|---|---|---|
+| Buy ledger phrase | `applyCashLedger` (`registry/community.ts:190`) posts one balanced entry: debit `seed`, credit `cash` | Posted once | `source-verified` |
+| Sell (bu) ledger | `sellSpotLot` posts revenue/cash, drying fee and shrink; `priceIsStateDerived=true` | Posted once | `source-verified` |
+| Sell (non-bu) ledger | `applyCashLedger` credit `other_income`, credit `cash` | Posted once | `source-verified` |
+| Receivables | neighbour trades settle cash immediately; no receivable is created | Consistent | `source-verified` |
+| Equipment share ledger | `applyCashLedger` on `custom_work` (credit on lend, debit on borrow) | Posted once | `source-verified` |
+| Donation ledger | cash gift debits `charity`; product gift writes off inventory value; `commitDonation` records standing + receipt | Posted once, NAV-neutral | `source-verified` |
+| Complaint mitigation | debits `repairs`, restores standing | Posted once | `source-verified` |
+| NAV includes standing | `scoring.ts#environmentalQualityBreakdown` prices `(pricedStanding − 50) × 400` cents per neighbour, donation-neutralised | Real | `source-verified` |
 
-## Complete trace (settled and durable)
+## Evidence matrix — durability and invariants (stage 12/13)
 
-- Money: `postLedgerEntry` requires debits = credits and appends a monotonic `POST-` key; `applyCashLedger` resets `finance.cashCents` from `accountBalanceCents(ledger,'cash')`, so cash cannot drift from the journal. Neighbour buy/sell/donation mitigation/loan fee all post through this one path.
-- Standing/reputation: `adjustNeighbourStanding` clamps to 0..100 and writes `lastInteraction` day/year; `recordCommunityReputation` mirrors the same delta into `reputation.counterparties['neighbour:<id>']`. Both are ordinary serialized state fields, so snapshot/save/load preserve them. Donated standing points are tracked separately and removed in scoring, so a gift does not mint NAV.
-- Year boundary: complaint record ids and loan due days embed `yearIndex`; `advanceCompetitorArenaState` preserves `farmBookedUnits` across the daily/yearly slot refresh; `resetFoodBankIntake` restores the intake cap while retaining history. Nothing in source resets standing at a tick or year boundary.
-- **Not proven**: that a full 365-day run reaches terminal state without a harness fault, or that a second season actually round-trips these seams in the live dispatcher. That requires a runtime probe, which the operator forbade; committed artifacts (`docs/reference/*`, test fixtures) are dated evidence only.
+| Check | Source | Result | Evidence |
+|---|---|---|---|
+| State shape | `state.neighbours: NeighbourState[]`, `state.reputation.counterparties`, `extendedSystems.communityEquipmentLoans`, `extendedSystems.foodBank` | Persisted in `FarmState` | `source-verified` |
+| Neighbour invariant | `assertCommunity` (invariants-community.ts:17): unique ids, valid kind/acres/distance/bearing/standing 0..100/complaints/cropId/lastInteraction | Enforced | `source-verified` |
+| Loan invariant | `assertCommunityEquipmentLoans` (145): open lends unique per machine and mirrored by `machine.onLoanTo`; every `onLoanTo` has an open loan | Enforced | `source-verified` |
+| Food-bank invariant | `assertFoodBankIntake` (75): cap == 1,000, unique transfer ids | Enforced | `source-verified` |
+| Invariant hub | all three registered in `src/farmbench/engine/state/invariants.ts:193-195` | Live | `source-verified` |
+| Tick persistence | no community reset in `tick.ts`; `finance/lifecycle-night.ts` calls `applyCommunityComplaintEvents` and only resets food-bank intake | Standing persists across ticks | `source-verified` |
+| Year boundary | standing/complaints/loans carry in `FarmState`; no year-zeroing | Durable by construction | `source-verified` |
+| Reload parity | `invariants-standing-reload.ts` compares neighbour arrays before/after reload | Guarded | `source-verified` |
+| Scoring consumes persisted truth | `scoreFarmRun` → `environmentalQualityBreakdown` reads persisted standing | Live | `source-verified` |
+| Event-driven mutation | trade, lend, return, complaint, donation each return a new `FarmState` with mutated `neighbours`; nothing is notice-only | Real | `source-verified` |
+| Adjacency (0.8 km, corn) | `neighbourIsDriftExposed` (895) true for farm neighbours within 1.5 km whose `cropId` matches the sprayed crop | Adjacent for corn sprays only (NF-14) | `source-verified` |
+| 365-day run reachability | not executed | **not established** | — |
 
-**Result: Not verifiable source-only.** All persistence mechanisms are present and source-verified; no runtime confirmation is claimed.
+## Settled-and-durable verdict
+
+Ledger, inventory, NAV, invariants and persistence all consume persisted neighbour truth and survive tick/phase/year boundaries. No fixed-seed 365-day run was executed, so terminal-state reachability and "posts exactly once over a full season" remain unproven at runtime.
+

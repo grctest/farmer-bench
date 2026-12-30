@@ -1,50 +1,74 @@
-# Stage 2 — Prevention (vaccination, health programme, predation/hygiene/disposal)
+# Stage 2 — Prevention
 
-**Stage verdict:** **Fully functional** (technical), with one economic caveat stated explicitly below. Every advertised prevention action has a live handler, engine mutation, Night reader and state-derived effect on disease risk. A paid vaccination is *not* treated as proof of immunity: it is gated by a seeded cold-chain roll and stamped efficacy.
+Question: do vaccination, herd-health programmes, diagnostics, predation
+controls, barn hygiene and dead-stock disposal actually move disease risk, and
+does the loop expose the enabling tools?
 
-Evidence basis: source-verified; runtime not re-probed.
+## Stage verdict
 
-## Evidence matrix
+**Fully functional (source-verified)** for the preventive path, with one
+observability caveat: `manage_predation` is advertised even with no herd
+(BD-7). No runtime probe was run.
 
-| Gate | Public tool / action | Exact schema / args | Registration + availability | Evidence class | Result |
-|---|---|---|---|---|---|
-| Exposed | `husbandry_task task=vaccinate` | Generated mutation schema; `task`/`action`, `herdId`, `pathogen`, `instructionText`; `action` free string | `src/farmbench/tools/registry/animal-care.ts#animalCareEntries` order 90, `M/A/E`, `available: state.livestock.length>0`, prerequisite livestock | source-verified | Pass |
-| Exposed | `schedule_health_programme` | Generated mutation schema; `herd_id`/`herdId`, `kind`/`task` | `src/farmbench/tools/registry/herd-health.ts#herdHealthToolEntries` order 94.1, `M/A/E`, available+prerequisite livestock | source-verified | Pass |
-| Exposed | `run_herd_diagnostic` | Same; plus `operator_id`/`operatorId`, `allowEarly`; `operatorSkill` echoed ignored | `herd-health.ts` order 94.2, `M/A/E`, available+prerequisite livestock | source-verified | Pass |
-| Exposed | `get_herd_health_status` | Generated read schema; `herd_id`/`herdId` | `herd-health.ts` order 94.3, phase `'*'`, available+prerequisite livestock | source-verified | Pass |
-| Exposed | `manage_predation` with `register`/`install`/`hygiene`/`dispose`/`assign_guardian`/`risk`/`status` | Generated mutation schema; `action`/`verb`, `herd_id`/`herdId`, `control_id`/`controlId`, `permit`, `method`, `guardian_herd_id` | `src/farmbench/tools/registry/predation.ts#predationToolEntries` order 95.4, `M/A/E`, no availability predicate | source-verified | Pass |
-| Reachable | All | Livestock domain active at open (`H-001` layer); `husbandry_task` and `manage_predation` accept any herd id and return `UNKNOWN_HERD`/`VALIDATION_ERROR` when absent | registry + handler bodies | source-verified | Pass |
-| Executed | Dispatcher | `normalizeToolArgKeys` → `validateToolArgs` → handler; `manage_predation` switch on `action` | `dispatcher.ts` 1361-1362; `predation.ts` 42-167 | source-verified | Pass (static) |
-| Effective | Disease risk | Vaccine coverage reduces `annualRisk`; hygiene/disposal feed `predationIntroductionMultiplier`; programme coverage halves risk at full coverage | `livestock-disease.ts#advanceHerdDisease`, `#vaccinationCoverageFor`; `predation.ts#predationIntroductionMultiplier` | source-verified | Pass |
-| Observable | Alerts/readouts | `get_herd_health_status`, `herdHealthAlerts`, `predationAlerts`, `get_herd_status.fridge.excursions`, `get_food_safety_status` | `herd-health-programme.ts`, `predation.ts`, `foundation.ts#herdStatus` | source-verified | Pass |
-| Settled/durable | Ledger | Vaccination posts vet/cash or wage/cash; health diagnostic posts veterinary/cash and derives cash from posted ledger; predation install/hygiene/dispose post once-keyed costs | see trace | source-verified | Pass |
-| Repeatable | n/a | 30-day vaccination interval, one task per interval, 4-hour dead-stock deadline rechecks | `vaccinateHerd`, `taskIsDue`, `deadStockDisposalGate` | source-verified | Pass |
+## Gate matrix
 
-## Complete trace
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | yes — `husbandry_task`, `schedule_health_programme`, `run_herd_diagnostic`, `manage_predation`, `manage_livestock` (treat, call_vet, pen_cleaning) | `animal-care.ts:377,622`; `herd-health.ts:24,54`; `predation.ts:23` |
+| Reachable | yes for herd-gated tools (`state.livestock.length > 0`); `manage_predation` is reachable even with no herds (BD-7) | `predation.ts:23` has no predicate |
+| Executed | yes — each paid action posts a ledger entry and writes persisted herd/care/predation state | `animal-care.ts:622-658`; `herd-health-programme.ts:117`; `predation.ts:699,797` |
+| Effective | yes — vaccine coverage multiplies `annualRisk`; hygiene/pests/carcass multiplier multiply the same hazard | `livestock-disease.ts:334`; `predation.ts:1069`; `livestock-tick.ts:1159` |
+| Observable & recoverable | yes — `get_herd_health_status` reports tasks, due list and `coveragePct`; `get_herd_status` reports fridge temp/excursions and care; `manage_predation action=status` reports controls/events/hygiene | `herd-health.ts:130`; `foundation.ts:449-450`; `predation.ts:150` |
+| Settled & durable | yes — cash debited through `postLedgerEntry`; `vaccinations[]` bounded to 5 by `MAX_HERD_VACCINATIONS`; predator controls capped at 8 | `livestock-disease.ts:408`; `predation.ts:119`; `invariants-livestock.ts:31` |
+| Repeatable & economical | yes — 30-day vaccination interval, 365-day expiry and a paid hygiene round; costs are small relative to herd book value (see [profit.md](profit.md)) | `livestock-disease.ts:120`; `predation.ts:131` |
 
-### Vaccination via `husbandry_task`
+## Traces
 
-- **Handler:** `animal-care.ts` lines 392-394 resolve `task`, then lines 620-648: `pathogen = input.pathogen || 'respiratory'`; `efficacy = vaccineEfficacy(state)`; seeded `coldChainRoll = uniform(seed,'livestock',day,'vaccine:<herd>:<year>',0)`; `effective = roll < efficacy`; only when effective calls `vaccinateHerd(herd, pathogen, clock)` (default efficacy 1). Paid chore via `recordCareTask`/`creditCareReserves` (lines 603-615).
-- **Engine mutation:** `livestock-disease.ts#vaccinateHerd` lines 361-389: refuses a repeat dose inside `VACCINATION_MIN_INTERVAL_DAYS = 30` (line 79), adds a one-year record `expiresYearIndex = yearIndex+1`, keeps the last five (`slice(-5)`). Coverage = `min(1, doses * VACCINATION_COVERAGE_PER_DOSE(0.25) * efficacy)` (`#vaccinationCoverageFor` 97-123).
-- **Disease effect:** `advanceHerdDisease` annual risk `0.02 * housingRisk * (0.5+density) * (1 - vaccinationCoverage) * programmeMultiplier * max(1, introductionMultiplier)` (lines 288-295); converted to daily `1-(1-annualRisk)^(1/365)`.
-- **Cold chain:** `vaccine-efficacy.ts#vaccineEfficacy` = `max(0, 1 - excursions*0.1)`; excursions from `extendedSystems.herdWork.fridgeExcursions`, advanced by `herd-work.ts#advanceHerdWorkNight` (Night pass in `labor-system.ts` 547). Ten excursions collapse efficacy to zero. **Economic caveat:** a paid vaccination has no immunity effect when the seeded roll fails or the fridge is broken — correct behaviour, but a cash-negative action whose benefit is probabilistic.
-- **Ledger/NAV:** chore wage posted by `animal-care.ts` wage path; no asset mint.
+### `husbandry_task task=vaccinate` (`M/A/E`, livestock)
 
-### Preventive programme
+| Field | Value |
+|---|---|
+| Schema | task enum includes `vaccinate`; optional `pathogen` (default `respiratory`), `herdId`, `instructionText` (`animal-care.ts:377`) |
+| Handler | `animal-care.ts:622-658`; reads `vaccineEfficacy(state)` from `state.extendedSystems.herdWork.fridgeExcursions`; seeds `uniform(seed,'livestock',day,'vaccine:<herd>:<year>',0)`; only when `draw < efficacy` does it call `vaccinateHerd` |
+| Engine mutation | `vaccinateHerd` (`livestock-disease.ts:410`) appends `{pathogen, yearIndex, day, expiresDay, expiresYearIndex, efficacy}`; refuses a second dose inside `VACCINATION_MIN_INTERVAL_DAYS = 30`; capped at `MAX_HERD_VACCINATIONS = 5` |
+| Effect | `vaccinationCoverageFor` adds `VACCINATION_COVERAGE_PER_DOSE = 0.25` per live matching dose, multiplying `(1 - vaccinationCoverage)` in `annualRisk` (`livestock-disease.ts:334-346`) |
+| Ledger | `CARE_TASK_SPECS.vaccinate` = 5,000 c + 1 h (`care.ts:84`) |
+| Observation | `get_herd_status` `fridge` (`foundation.ts:449`); `run_herd_diagnostic` result echoes `vaccineEfficacy` / `vaccineEffective` |
+| Evidence class | source-verified |
 
-- **Handler:** `herd-health.ts` 32-49 → `herd-health-programme.ts#scheduleHealthProgramme` (line 108) validates kind via `isHealthTaskKind`, binds to `herd.healthProgramme.tasks` bounded at `MAX_HEALTH_TASKS_PER_HERD = 12`.
-- **Diagnostic:** `#runHealthDiagnostic` (line 209) checks skill (`routineOperatorSkill`), vet-assistant certification for vaccinate/preg_check when operator certifications are passed (232-238), due date (`#taskIsDue` 421), cash (258), posts `veterinary` debit / `cash` credit and derives `finance.cashCents` from the posted ledger (362-399). Vaccination branch rolls `uniform(seed,'health.treatment', ...)` against `vaccineEfficacy` and calls `vaccinateHerd(..., efficacy)` only when effective (321-354).
-- **Night caller:** `healthProgrammeCoverage(state)` returns 100 when nothing is scheduled; `dueHealthTasks` (capped 20) and `herdHealthAlerts` (high past 30 days overdue) feed `buildObservation` (`herd-health-programme.ts` 447-500; `observe.ts#buildObservation`). The aggregate Night disease path uses `programmeCoveragePct(herd, input)` fallback inside `advanceHerdDisease` (283-285), so scheduled care changes the hazard.
-- **Published economics:** `HEALTH_TASKS` vaccinate 2,500c/365d/skill 0.4, preg_check 1,800/60/0.6, lameness 900/30/0.5, FEC 1,200/90/0.5, SCC 800/30/0.6 (`lat.md/livestock-systems.md` 147; source `herd-health-programme.ts`).
+### `schedule_health_programme` / `run_herd_diagnostic` (`M/A/E`, livestock)
 
-### Predation, hygiene and disposal
+| Field | Value |
+|---|---|
+| Tools | `herdHealthToolEntries` (`herd-health.ts:20`, orders 94.1–94.3) |
+| Schedule | `scheduleHealthProgramme` (`herd-health-programme.ts:117`); `HEALTH_TASKS` vaccinate 2500 c / 365 d / skill 0.4; `MAX_HEALTH_TASKS_PER_HERD = 12` |
+| Diagnostic | `runHealthDiagnostic` (`herd-health-programme.ts:~330`) charges veterinary, checks skill (`vet_assistant` certification for vaccinate/preg check), rolls cold-chain `vaccineEfficacy`, routes vaccination through `vaccinateHerd`, records SCC mastitis + withdrawal when SCC > 250k |
+| Coverage | `healthProgrammeCoverage` (`herd-health-programme.ts:516`) returns 100 when nothing is scheduled; the value feeds `programmeCoveragePct` → `healthCoverageRiskFactor` (halves risk at full coverage) in `advanceHerdDisease` |
+| Observation | `get_herd_health_status` (`herd-health.ts:130`) returns tasks, `due`, `coveragePct` |
+| Evidence class | source-verified |
 
-- **Handlers:** `predation.ts#predationToolEntries` switch (lines 42-167) → `registerPredation`, `installPredatorControl`, `checkBarnHygiene`, `chooseDisposalMethod`, `assignGuardian`, `predationRiskView`, `predationAlerts`.
-- **Engine mutation & risk coupling:** `predationIntroductionMultiplier(herd)` (`predation.ts` 1054-1073) = `(1 + max(0,90-bedding)/300 + pests*0.01 + uncollected*0.02) * carcassFactor`, where `DISPOSAL_METHODS` gives disease factors render 0.75 / compost 0.85 / bury 1. This multiplier is read by `advanceHerdForTick` (`livestock-tick.ts` 1153-1166) and folded into `advanceHerdDisease`. `checkBarnHygiene` restores bedding to 95 and re-rolls pests; `advancePredationNight` decays bedding 1.5/night and pests on 30% of nights (890-908).
-- **Night caller:** `advancePredationNight` is invoked unconditionally in `runNightDomainPasses` (`labor-system.ts` 539) for every herd with a `predation` seam — no hired-hand requirement, so owner-only farms are covered. Kills use `removeHeadAndValue` + `appendHerdMovement(kind:'death')` + `livestockWriteOffEntries` (956-975), so disposal clocks still see them.
-- **Disposal:** `chooseDisposalMethod` (line 747) sets the once-stamped method; `predationRecoveryPath` always reports `freeRestock: false` (`lat.md/livestock.md` 131).
-- **Observability:** `predationAlerts` names `manage_predation` and includes `deadStockDisposalGate` countdown (`predation.ts` 1039-1046, 1075+); `DEAD_STOCK_OVERDUE` maps to `manage_predation` in `observe-alerts.ts#NOTICE_TOOL_BY_CODE` line 4520.
+### `manage_predation` (`M/A/E`)
 
-## Evidence class statement
+| Action | Handler | Effect |
+|---|---|---|
+| `register` | `registerPredation` (`predation.ts:237`) | adds the `herd.predation` seam |
+| `install` | `installPredatorControl` (`predation.ts:699`) | prices `PREDATOR_CONTROLS` (electric fence 35,000 / night penning 8,000 / lighting 18,000 / trap 10,000 + `permit`), caps at `MAX_PREDATOR_CONTROLS = 8`; control efficacy decays toward 0.3 over 730 days |
+| `hygiene` | `checkBarnHygiene` (`predation.ts:797`) | costs `BARN_HYGIENE_COST_CENTS` 1,200 + bedding + clean; sets `beddingConditionPct = 95`, seeded `pestCount` 0..5, `lastHygieneDay`; records care tasks |
+| `dispose` | `chooseDisposalMethod` (`predation.ts:750`) | charges `DISPOSAL_METHODS[method].costCents` per carcass, records the `dispose` care task (stops compounding); zero cost when no carcasses |
+| `assign_guardian` | `assignGuardian` (`predation.ts:301`) | links a working-dog herd to the protected herd, `MAX_GUARDIAN_HERDS = 4` |
+| Night caller | `advancePredationNight` (`predation.ts:895`) runs in `runNightDomainPasses` (`labor-system.ts:571`), reached on an owner-only farm through the early night branch (`labor-system.ts:655-673`) |
+| Disease path | `predationIntroductionMultiplier` (`predation.ts:1069`) is multiplied with `neighbourIntroductionMultiplier` into `introductionMultiplier` in `advanceHerdForTick` (`livestock-tick.ts:1159`) |
+| Evidence class | source-verified |
 
-All claims above are **source-verified**. No runtime probe was performed; in particular, the seeded cold-chain roll and nightly draw outcomes were not sampled. Committed-artifact economics (HEALTH_TASKS prices, predation control prices) are documented in `lat.md/livestock-systems.md` and re-derived from the named engine constants.
+## Notes
+
+- A paid vaccination is not proof of immunity: the cold-chain roll decides
+  whether a vaccination record is written at all (`animal-care.ts:632-646`,
+  `herd-health-programme.ts:350-380`), and a failed roll leaves zero coverage.
+- `husbandry_task vaccinate` does not gate on the herd-health programme's
+  `vet_assistant` certification; only `runHealthDiagnostic` does.
+- The cheapest preventive stance (vaccinate 2,500 c + one hygiene round 1,200 c)
+  is small relative to a breeding herd's book value (`beef_cow_calf`
+  150,000 c/head, `dairy_cow` 200,000 c/head in the animal catalog), but the
+  default natural hazard is roughly 0.5–1% per year — see [profit.md](profit.md).
+

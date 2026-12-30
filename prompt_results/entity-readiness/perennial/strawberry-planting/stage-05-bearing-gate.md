@@ -1,27 +1,84 @@
 # Stage 5 — Multi-year maturation and the bearing gate
 
-**Result: fully functional (in-year bearing for strawberry).** Evidence: **source-verified** + **source-derived arithmetic** (no runtime probe). Persona: seed `1`, ruleset `realism_v1`, canonical opening, 365-day horizon (declared only).
+## Scope
 
-## Complete trace
+Verify `harvestBlock` returns `NOT_BEARING` while
+`clock.yearIndex − establishedYearIndex + 1 < bearingAgeYears` (1 for
+strawberry), and that 365-day horizon honesty is preserved. For `strawberry`:
+a one-year gate that permits an in-year harvest, but
+`FAST_BEARING_PERENNIAL_PROVISIONAL` marks its yield and price unverified.
 
-- **Public tool / action / schema.** `harvest_perennial_block`, order 150.5, domain `field_work`, phase `M/A/E` (`tools/registry/perennial-blocks.ts:359–421`), closed schema `fieldId`/`field_id` + `dry_run`; `REQUIRED_TOOL_ARGS.harvest_perennial_block = [['fieldId','field_id']]` (registry.ts:595). Seed is supplied to the engine from `context.seed` (tool 395–400), so the yield-noise draw is run-seeded, never caller-forged.
-- **Registration / availability.** Single entry; no hidden domain prerequisite; 3 owner hours (31–33).
-- **Bearing gate.** `harvestBlock` (`perennial-blocks.ts:962–999`) computes `age = clock.yearIndex - establishedYearIndex + 1` (980) and returns `NOT_BEARING` while `age < profile.bearingAgeYears` (981). For strawberry `bearingAgeYears: 1`, so a block established in year Y is bearing in year Y; the additional same-day guard `clock.yearIndex === establishedYearIndex && clock.day <= establishedDay` returns `NOT_BEARING` (982–987), preventing a same-day crop before it has grown.
-- **Once-per-year / duplicate guards.** Field-level `lastPerennialHarvestYearIndex === clock.yearIndex` → `ALREADY_HARVESTED` (975–979); a non-advisory, non-skipped yield record for the year → `ALREADY_HARVESTED` (990–999); existing `FRUIT-<fieldId>-<year>` lot → `DUPLICATE_LOT` (1000–1003, remapped to `PRECONDITION_FAILED` with `reason: 'DUPLICATE_LOT'` in the tool 409–417). The field-level marker survives removal/re-establishment (comment 415–417, 975–977).
-- **Horizon honesty.** `PERENNIAL_RUN_HORIZON_YEARS = Math.ceil(DAYS_PER_CROP_YEAR / 365) = 1` (110). `perennialBlockView` derives `yearsToBearing = max(0, bearingAgeYears - ageYears)`, `bearsWithinHorizon = yearsToBearing <= horizonYears` (1552–1558), and `get_perennial_status` sets `noMonetizationPath`/`paybackBeyondHorizon` for `bearingAgeYears > 1` profiles (tools registry 589–591, 669–689). Apple/grape/peach/cherry are correctly reported as capital/NAV plays; strawberry is the only profile with `inHorizonSaleOutlet: 'sell_perennial_fruit'`.
-- **Provisional marker.** Yield/price are `FAST_BEARING_PERENNIAL_PROVISIONAL` (206–213), registered with `confidence: 'low'`, `tolerancePct: 50` (`catalog/provisional.ts:892–900`, `source-register.ts:1424–1439`). `harvestBlock` applies a 50% haircut (`fastBearingProvisionalHaircutPct` 217–231) and stamps the lot and result (1054–1115) — see stage 7. This is an explicit unverified marker, not a calibrated in-year yield claim.
-- **Observation.** `get_perennial_profiles` discloses `yearsToBearing`, `noMonetizationPath`, `inHorizonSaleOutlet` and the provisional object (567–604); `perennialBlockView` publishes `bearsWithinHorizon`/`nextHarvestYearIndex` (1565–1600); `observe.ts#buildObservation` labels those four block fields `advisory-projection` (4229–4232).
+## Design intent (docs)
+
+`lat.md/crops.md` L146–152: `harvestBlock` rejects harvest on the establishment
+day, so a same-day strawberry block cannot create a saleable crop;
+`perennialBlockView` states `yearsToBearing` against `horizonYears`; the
+strawberry yield/price band is a tagged estimate registered in
+`PROVISIONAL_REGISTER`/`SOURCE_REGISTER`. `PERENNIAL_RUN_HORIZON_YEARS` is
+derived from the 365-day calendar.
+
+## Trace
+
+- **Horizon:** `PERENNIAL_RUN_HORIZON_YEARS = Math.ceil(DAYS_PER_CROP_YEAR /
+  365) = 1` (`perennial-blocks.ts` L109; `core/calendar.ts` L6).
+- **Tool surface:** `harvest_perennial_block` (order 150.5, phase `M/A/E`),
+  registry `perennial-blocks.ts` L361–448.
+- **Handler:** performs a frost gate via `frostHarvestGateForField(blockField,
+  dailyWeather(seed, clock.day).tMinC)` (L407–435) then calls
+  `harvestBlock(state, fieldId, state.clock, seed)` (L436).
+- **Bearing gate:** `age = clock.yearIndex − block.establishedYearIndex + 1`;
+  if `age < profile.bearingAgeYears` → `NOT_BEARING` (L979–980). Same-year
+  establishment: if `clock.yearIndex === block.establishedYearIndex &&
+  clock.day <= block.establishedDay` → `NOT_BEARING` (L981–986). For
+  strawberry (`bearingAgeYears: 1`) the age gate passes in year 0, but the
+  same-day guard still blocks a day-1 harvest until day 2.
+- **Second harvest guard:** field-level
+  `lastPerennialHarvestYearIndex === clock.yearIndex` → `ALREADY_HARVESTED`
+  (L973–978); yield-history guard L989–998; duplicate lot id →
+  `DUPLICATE_LOT` (L999–1002).
+- **Other profiles:** apple 4, grape 3, peach 3, cherry 5 → cannot bear in a
+  1-year run; `perennialBlockView` exposes `yearsToBearing`,
+  `bearsWithinHorizon`, `paybackBeyondHorizon` so a non-bearing block is
+  reported as a capital/NAV play (L1608–1668).
+- **Provisional marker on strawberry:**
+  `FAST_BEARING_PERENNIAL_PROVISIONAL` (L205–213) sets `provisional: true`
+  and `provisionalConstantId: 'perennial-fast-bearing-yield-price'` on the
+  harvest data/lot (L1053–1115) and on the profile/status/view; a 50% haircut
+  from `SOURCE_REGISTER.tolerancePct` is applied at harvest (L216–229,
+  L1054–1061). Registered in `catalog/provisional.ts` L954–962 and
+  `catalog/source-register.ts` L1431–1446.
+- **Persisted state / invariants:** `lastPerennialHarvestYearIndex` on
+  `FieldState` (module augmentation L79–84); `PerennialBlockState` validation in
+  `invariants-extra.ts` L582–598.
+- **Observation:** `perennialBlockView` fields; `perennialPaybackAlerts`
+  (`observe-alerts.ts` L1343) emits `perennial:<fieldId>:payback` when
+  `yearsToBearing > 0` or `realizableCents <= establishmentCents`.
 
 ## Evidence matrix
 
-| Gate | Verdict | Source evidence |
+| Claim | Source | Evidence |
 |---|---|---|
-| Exposed | ✓ | Single harvest registration; status/profile reads disclose bearing and horizon. |
-| Reachable | ✓ | From a bearing block in `M/A/E` with cash-free action and 3 owner hours. |
-| Executed | ✓ | `harvestBlock` applies age, same-day, once-year and duplicate-lot guards before minting. |
-| Effective | ✓ | In-year harvest is possible because `bearingAgeYears: 1`; the lot exists only after the gate passes. |
-| Observable / recoverable | ✓ | `NOT_BEARING`, `ALREADY_HARVESTED`, `DUPLICATE_LOT` codes; `nextTool`/`nextHarvestYearIndex` guide recovery. |
-| Settled / durable | ✓ | `lastPerennialHarvestYearIndex` and bounded yield history persist; lot is inventory. |
-| Repeatable / economical | △ | Repeatability source-verified; economics provisional and not runtime-verified (stage 12). |
+| Horizon derived = 1 crop year | L109; calendar L6 | source-verified |
+| `NOT_BEARING` while age < bearingAgeYears | L979–980 | source-verified |
+| Same-day harvest blocked | L981–986 | source-verified |
+| Strawberry bearingAge 1 → in-year harvest after day 1 | profile L189; L979–986 | source-verified |
+| Once-per-year harvest guard, incl. field-level | L973–978, L989–998 | source-verified |
+| Provisional tag + 50% haircut at harvest | L205–229, L1053–1115 | source-verified |
+| Provisional registered in provisional/source registers | `catalog/provisional.ts` L954–962; `source-register.ts` L1431–1446 | source-verified |
+| Horizon honesty fields exposed | L1608–1668; `observe-alerts.ts` L1343 | source-verified |
 
-**Source-derived arithmetic (not a run).** With `PERENNIAL_RUN_HORIZON_YEARS = 1` and `bearingAgeYears = 1`, `yearsToBearing = 0` on the establishment year, so the first harvest is inside the horizon provided the establishment day has passed. The profile's `chillHours: 400` is not a runtime gate for blocks (PS-05).
+## Gate checklist
+
+- Exposed: PASS.
+- Reachable: PASS once the block is established.
+- Executed: PASS — synchronous harvest; guards.
+- Effective: PASS — age gate enforced; provisional haircut consumes persisted registration.
+- Observable: PASS — bearing/year/horizon fields + payback alert.
+- Settled/durable: PASS — `lastPerennialHarvestYearIndex` persists.
+
+## Outcome
+
+**Functional** for the bearing gate and horizon honesty. The provisional
+yield/price band remains an active unverified marker (ST-01, advisory caveat,
+not a defect). Evidence class: `source-verified`. Runtime: not re-probed.
+

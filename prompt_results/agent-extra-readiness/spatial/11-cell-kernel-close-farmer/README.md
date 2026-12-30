@@ -1,46 +1,43 @@
-# Cell-kernel-close farmer — agent-readiness audit (re-run)
+# The cell-kernel-close farmer
 
-**Lens:** the live `closeDayCell` kernel closes `q_day` with product-of-quality sensitivities and a
-zero-GDD thermal fallback — not the diagnostic helper. **Persona:** an AI agent driving seeded days
-(`--seed 1`) through the public tool surface, reading `get_grid_status` / `get_field_status` between
-`end_phase` calls, trying to run a profitable 365-day season.
+Audit of whether the live `closeDayCell` kernel closes `q_day` at Night with product-of-quality sensitivities and a zero-GDD thermal fallback, and whether that close is observable and reachable through the public tool surface.
 
-**Verdict: READY-WITH-GAPS (kernel correct; agent observability and zoned settlement incomplete).**
+Audited against the current tree on 2026-12-29 for `prompts/extra-prompts/spatial/11-cell-kernel-close-farmer.md`.
 
-The arithmetic of the live close is sound and source-verified: a real Night fourth kernel slice
-feeds all six quality channels, `closeDayCell` writes `q_day = prod Q_c^s_c` with
-`DEFAULT_SENSITIVITIES` summing to 1, the zero-GDD thermal fallback uses unweighted sums/counts,
-accumulators and dirty bits are zeroed, and the closed raster reaches standing-crop NAV. Two gaps
-keep it from being a clean pass: (1) the agent-facing `get_grid_status` tool reports **empty**
-per-zone means and `fieldQDay: 1` on every non-Night tick, so the close is invisible during the
-interactive phases when the agent actually looks; (2) the closed per-zone `q_day` never reaches
-zoned crop development or zoned harvest settlement, so it cannot change harvested-lot value — the
-dominant terminal-NAV outcome on realism fields, which always carry zones.
+## Verdict
 
-**Evidence policy for this re-run:** no runtime probes were executed. Per operator constraint, no
-`bun test`, no `bun run farmbench smoke --seed 1`, and no frozen-March dispatcher probe were run;
-every finding below is **source-verified** from the current checkout with an explicit live-caller
-chain, or a **committed-artifact** (doc/test/e2e spec) read as a historical lead only.
+**Pass with gaps — the live close is correct, but observability and year-scale evidence are incomplete.**
 
-## Stage documents
+- **What works (source-verified + runtime-probed on `--seed 1` probes):**
+  - `closeDayCell` is the live `q_day` writer: `closeNightChunks` → `applyGridTickToState` → `createAgronomySystem` → `runTick` → `endPhase`.
+  - `DEFAULT_SENSITIVITIES` sums to 1 and `q_day = Π Q_c^s_c` (not an arithmetic blend).
+  - Zero-GDD nights close through the unweighted thermal sum/count (`thermalFallbackCells > 0`, `zeroGdd: true`, finite `q_day`).
+  - Accumulators, tick weights, thermal fallback arrays and dirty bits are zeroed/cleared after the close.
+  - Settlement reads the closed raster rollup (`state.gridQuality`), not `qDayForCell`.
+- **What is broken or missing for an AI agent:**
+  - `qDayForCell` is a published diagnostic with **zero live callers** (dead helper; the docs read as if it were live).
+  - `get_grid_status` reads process-global `lastGridTickStats()` instead of the session's `gridWorld` (cross-session stats leak).
+  - The day-close receipt (`zeroGdd`, `thermalFallbackCells`, channel means) and per-cell/per-channel quality are not surfaced by any tool.
+  - `GridFieldStats` (from `lastGridTickStats`) does not include `lastNightClosed`.
+  - `tests/unit/engine/grid-tick-wiring.test.ts` currently fails 4/18 (seed-1 fixtures are stale vs. the current opening state).
+  - `bun run farmbench smoke --seed 1` runs no farm mechanics, and the committed seed-1 reference artifact is standard-mode with 0 harvested lots, so there is no fixed-seed year evidence that `q_day` reaches NAV.
+  - Full 365-day live dispatcher runs are impractical here (tens of seconds per simulated day at 1 m over 161,800 cells); probes were fixed-seed short probes plus source verification.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | `lastNightClosed`, checksum and geometry visible; closed per-zone means vanish on M/A/E ticks. |
-| 2 | Tick accumulation | [02-tick-accumulation.md](02-tick-accumulation.md) | All 1,460 slices feed six channels + thermal fallback arrays (cadence fixed). |
-| 3 | Night close | [03-night-close.md](03-night-close.md) | `closeNightChunks` writes `qDay` once per dirty cropped cell; no-sample cells skipped. |
-| 4 | Sensitivity product | [04-sensitivity-product.md](04-sensitivity-product.md) | Geometric product with `DEFAULT_SENSITIVITIES` (sum 1), not an arithmetic blend. |
-| 5 | Zero-GDD fallback | [05-zero-gdd-fallback.md](05-zero-gdd-fallback.md) | Unweighted thermal sum/count keeps `q_day` finite on no-heat days; persisted. |
-| 6 | Clean-up | [06-clean-up.md](06-clean-up.md) | Per-cell accumulators/weights and dirty bits zeroed after close, including fallow. |
-| 7 | Live versus diagnostic | [07-live-versus-diagnostic.md](07-live-versus-diagnostic.md) | Settlement reads the closed raster; `qDayForCell` (1/6 defaults) is dead. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Reaches standing-crop NAV; zoned harvest/settlement ignores it. |
+## Contents
 
-Severity-ranked findings and exact file/symbol fixes: [findings-and-fixes.md](findings-and-fixes.md)
-(2 High, 2 Medium, 4 Low), including a **Resolved since prior audit** section recording fixes that
-landed after the previous report.
+- [verification.md](verification.md) — method, evidence classes, probe commands and outputs, limitations
+- [01-orientation.md](01-orientation.md) — can the agent see geometry, quality and the last closed day before acting?
+- [02-tick-accumulation.md](02-tick-accumulation.md) — do M/A/E/N ticks feed all six channels and the thermal fallback?
+- [03-night-close.md](03-night-close.md) — does a real `end_phase` close every dirty cropped cell exactly once?
+- [04-sensitivity-product.md](04-sensitivity-product.md) — is `q_day` a product of channel means raised to the default weights?
+- [05-zero-gdd-fallback.md](05-zero-gdd-fallback.md) — frozen March day: does `q_day` stay finite?
+- [06-clean-up.md](06-clean-up.md) — are accumulators and weights zeroed after the close?
+- [07-live-versus-diagnostic.md](07-live-versus-diagnostic.md) — does settlement read the live raster or the diagnostic?
+- [08-evidence-settlement.md](08-evidence-settlement.md) — does the close reach zone means, field quality and NAV?
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
 
-## Evidence labels
+## Evidence classes
 
-- **source-verified** — read in this checkout; live-caller chain given.
-- **committed-artifact** — doc/test/e2e spec read as a historical lead, not re-executed.
-- **not-re-probed** — runtime behavior (fixed-seed smoke or frozen-March probe) deliberately not re-run.
+- `source-verified` — symbol/path resolved and the live-caller chain traced in the current tree.
+- `runtime-probed` — fixed-seed `--seed 1` probe executed against the current build (commands in `verification.md`).
+- `not-verifiable-here` — a full 365-day seeded dispatcher run (too slow in this environment); recorded as a limitation, not a pass.

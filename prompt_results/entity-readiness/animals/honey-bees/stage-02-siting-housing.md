@@ -1,37 +1,35 @@
-# Stage 2 - Apiary siting and housing: best and worst
+# Stage 2 — Apiary siting and housing (best and worst)
 
-**Verdict: partial.** Drift probability/loss, hive-move stress, water stress and stock/water/sprayer siting hazards are real and persisted, and near-bloom placement is a real 1.15x multiplier. But an agent cannot see siting risk before establishing a hive (HB-14), and hives have no predator interaction at all (HB-10).
+**Verdict: Partially functional.**
+
+Evidence class: `source-verified` only (no runtime probe).
 
 ## Evidence matrix
 
-| Seam | Exact source symbol | Evidence class | Result |
+| Gate | Evidence | Source symbol | Class |
 |---|---|---|---|
-| Capacity | `apiary.json` `max_colonies:30`; `registry-livestock-bees.ts:285-291`; `registry-livestock-bees-actions.ts:1048-1054` | source-verified | enforced on establish and split |
-| Hive value / starting condition | `apiary.json` `hive_value_cents:25000`, `starting_population:20000`, `starting_health_pct:80`, `starting_mite_level:0.1` | committed-artifact | present |
-| Drift probability | `apiary.json` `spray_drift_exposure_probability:0.1`; applied in `src/farmbench/engine/bees.ts#createApiarySystem` (roll at `bees.ts:1212-1229`) | source-verified | applied only when a spray order is active, geometry exposes the hive, not coordinated, once per colony-day |
-| Drift health loss | `apiary.json` `spray_drift_health_loss_points:5`; `bees.ts:1231`, `:1345-1350` | source-verified | health -5 persisted |
-| Drift geometry | `src/farmbench/engine/bees.ts#beeDriftExposureFactor`, `BEE_DRIFT_STANDOFF_M` (yard 1200 m, near_bloom 450, spray_adjacent 90) | source-verified | seeded bearing jitter + `driftDepositionFactor` |
-| Hive-move stress | `src/farmbench/engine/bees.ts#hiveMoveStress`, `UNPLANNED_HIVE_MOVE_HEALTH_LOSS:3`, `DAYLIGHT_NIGHT_MOVE_HEALTH_LOSS:1` | source-verified | -3 unplanned; -1 planned night move worked in daylight |
-| Move stress callers | `registry-livestock-bees-actions.ts:142-146` (`place`), `:1296-1300` (`reposition`) | source-verified | applied to colony health before the OK result |
-| Water need | `src/farmbench/engine/bees.ts#consumeColonyWater` (`COLONY_WATER_L_PER_TICK:1`, default reserve 4 L, stress nectar 0.5 and health -0.5) | source-verified | called daily at `bees.ts:1290` |
-| Siting assessment | `src/farmbench/engine/apiary-quality.ts#assessHiveSiting` (stock_route 1.5 health/day + herd 1; water_point 1.5 + 0.6; spray_adjacent 0.375/day, hazard 0.15·proximity) | source-verified | health debit applied per tick at `bees.ts:1352-1392`, `HIVE_STOCK_HAZARD`/`HIVE_WATER_HAZARD` notices |
-| Near-bloom factor | `apiary.json` `near_bloom_placement_factor:1.15`; `src/farmbench/engine/bees.ts#apiaryPlacementFactor`; used by `manageBeesPlace`/`manageBeesReposition` | source-verified | placementFactor = 1.15 × geography |
-| Geography basis | `apiary-quality.ts#apiaryGeographyFromLandscape`, `#geographyForageFactor`; caller labels echoed in `ignoredArgs` | source-verified | derived from seam field/stand/water flags |
-| Bloom state | `src/farmbench/engine/bees.ts#apiaryBloomActive` over `APIARY_BLOOM_CALENDAR`; field bloom via `bloomBonusForField` | source-verified | calendar + persisted stand stage |
-| Pre-establishment preview | none - `get_apiary_quality` returns `colonies: []` while `state.apiary` is empty (`foundation.ts:1144-1156`) | source-verified | absent (HB-14) |
-| Predator interaction | `src/farmbench/engine/predation.ts#predationRisk` / `advancePredationNight` - herd-only | source-verified | no apiary seam (HB-10) |
+| Exposed | `manage_bees` actions `place` and `reposition`; read tool `assess_hive_siting` (`domain: apiary`, `phase: *`, read-only); `get_apiary_quality` exposes placement, siting hazard, drift exposure | `apiary.ts`, `registry/quotes.ts`, `registry/foundation.ts` | source-verified |
+| Reachable | Placement/reposition require a colony; `assess_hive_siting` works with no colony because it reads nearest sensitive neighbour + `assessHiveSiting` | `quotes.ts#assessHiveSitingTool` | source-verified |
+| Executed | `assessHiveSiting(siteKind)` grades `yard`/`near_bloom`/`spray_adjacent`/`stock_route`/`water_point` with per-day colony and herd health cost and `hazardFactor` | `engine/apiary-quality.ts#assessHiveSiting` | source-verified |
+| Executed | Placement multiplier: `yard` = 1, `near_bloom` = catalog 1.15 (`apiaryPlacementFactor`), multiplied by `geographyForageFactor`; persisted on the entry (`placement`, `placementFactor`, `placementConfigured`, `geographyBasis`) | `engine/bees.ts#apiaryPlacementFactor`, `apiary-quality.ts#geographyForageFactor` | source-verified |
+| Executed | `hiveMoveStress`: unplanned move −3 health; planned night move worked outside evening/night −1; briefed night move 0 | `engine/bees.ts#hiveMoveStress` | source-verified |
+| Executed | Daily siting hazard: seam `siteKind` yields `SITING_STOCK_HAZARD` / `SITING_WATER_HAZARD` / `SITING_SPRAYER_ROUTE`; tick applies `colonyHealthPerDay/4` and `sitingHazard` share of nectar | `engine/bees.ts#createApiarySystem` | source-verified |
+| Executed | `spray_drift_exposure_probability` (0.1) and `spray_drift_health_loss_points` (5) applied in tick when an active/just-completed spray order overlays a colony's drift exposure and no pollinator notice is active | `engine/bees.ts#createApiarySystem` | source-verified |
+| Executed | `consumeColonyWater` draws 1 L/tick from persisted `waterL` (default 4), applies 0.5 health loss and 0.5 nectar factor when dry | `engine/bees.ts#consumeColonyWater` | source-verified |
+| Effective | `sitingHazardFactor` reduces nectar flow and hive `valueCents`; `driftExposureFactor` is persisted each tick; `updateColony` folds health/health feedback | `engine/bees.ts#updateColony` | source-verified |
+| Observable | `get_apiary_quality` publishes `placement`, `sitingHazardFactor`, `driftExposureFactor`, `waterL`, `waterStressed`, `geographyBasis`; `observe-views` publishes `driftGeometry` (component includes `driftExposureForPlacement`) | `observe-views.ts#apiaryProjections`, `foundation.ts#apiaryQuality` | source-verified |
+| Settled | Move cost posted once (professional_fees debit / cash credit) when a briefed move has distance; move stress notice raised | `registry-livestock-bees-actions.ts#manageBeesPlace` | source-verified |
+| Durable | All placement/water/hazard fields live on `state.apiary[]` and pass `assertApiaryDepth` / `assertLivestock` invariants | `invariants-livestock.ts` | source-verified |
 
-## Complete trace (best vs worst siting)
+## Trace
 
-- **Tool/schema.** `manage_bees action=place` (one-time; `placementConfigured` refuses a second place) and `action=reposition` (repeatable) take `site` in `yard|near_bloom|spray_adjacent`, plus briefing fields `fieldId`, `siteKind`, `standPlanId`, `standId`, `waterCheckPassed`.
-- **Handler.** `manageBeesPlace` (`registry-livestock-bees-actions.ts:91-293`) and `manageBeesReposition` (`:1220-1388`). Both call `beeChoreBlocked` first (worker availability only), validate the site, parse the briefing, and enforce `requireStandPlan` only for colonies reserved by an accepted pollination contract.
-- **Engine mutation.** `placement`, `placementFactor`, `placementConfigured`, `geographyBasis`, and a health debit from `hiveMoveStress`. `reposition` also charges a move cost and consumes the move plan. `place` charges only when a plan carries distance.
-- **Scheduler/Night caller.** The daily apiary tick (`bees.ts#createApiarySystem`, in `CANONICAL_SYSTEM_ORDER` after `livestock`) applies drift, siting hazard, water draw and bloom-gated nectar against the persisted placement.
-- **Persisted state/invariants.** `placement` is a closed set, `placementFactor` bounded 0..2, `geographyBasis` bounded and source-tagged (`invariants-livestock.ts:585-708`).
-- **Observation.** Apiary rows publish `placement`, `sitingHazardFactor`, `driftExposureFactor`, `waterL`/`waterStressed` with `enablingTool:'manage_bees action=water'`, and `driftGeometry` from `driftExposureForPlacement` (`observe-views.ts:4356-4371`; `get_apiary_quality` at `foundation.ts:888-898`).
-- **Ledger/NAV.** `place`/`reposition` post move costs to `professional_fees`/`cash`; colony value is marked with `(1 - sitingHazard)` in the Night value formula (`bees.ts:1550-1557`) and scored through the apiary NAV bucket.
+- Worst siting path: `place`/`reposition` writes seam `siteKind`; monthly/daily tick calls `assessHiveSiting`, applies colony health debit, raises `HIVE_STOCK_HAZARD`/`HIVE_WATER_HAZARD` notice and persists `sitingHazardFactor` (which later scales nectar and value).
+- Drift: tick computes `beeDriftExposureFactor` from weather wind and the spray order field; only with `activeSprayOrder` + exposure > 0 + uncoordinated + the 0.1 roll does it apply the 5-point health loss (once per colony-day via `lastDriftExposureOrdinal`).
+- Water: tick calls `consumeColonyWater`, persists the new `waterL`; `manage_bees action=water` refills up to `COLONY_WATER_DEFAULT_L * 75` L at `WATER_HAUL_CENTS_PER_L` (2¢/L), once-keyed per day.
+- Observability before establishing: `assess_hive_siting` is callable with no colonies and publishes hazard/drift + nearest neighbour, so the agent can evaluate a site before acquiring hives.
 
-## Stage findings
+## Findings
 
-- **HB-14 (Medium):** no siting preview before establishment - the agent must first spend 25,000¢ to see drift/water/hazard reads.
-- **HB-10 (Low):** predators never touch hives; bears/skunks are unmodelled even though `predationRisk` exists for herds.
+- **F-01 (High, cross-stage):** siting chores (`place`, `reposition`) are direct-charge and do not bind a qualified worker (see stage 7).
+- `sitingHazard` and `driftExposure` are persisted and consequential (nectar, health, value), not cosmetic.
+- Note: `driftExposureForPlacement` (readout helper) and the live `beeDriftExposureFactor` (tick roll) are distinct: the readout uses nearest-neighbour proximity; the tick uses wind geometry against the spray field. Both read persisted state, but the two numbers can differ for the same colony — an observability nuance, not a defect.

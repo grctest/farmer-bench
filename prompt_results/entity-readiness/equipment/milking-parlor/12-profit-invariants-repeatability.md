@@ -1,32 +1,47 @@
-# Stage 12 — Profit, invariants and repeatability
+# Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable** (source-only; no fixed-seed 365-day run was executed).
+## Scope
+
+Reconcile a fixed-seed 365-day year (purchase or lease, maintenance, repairs,
+lay-up, discarded milk) against shipped milk receipts and ending NAV; repeat a
+second year to prove condition, mastitis history and withdrawal state persist;
+drive guard paths and confirm `assertStateInvariants`, `postLedgerEntry` and
+`runTick` hold. Report technical support and economic viability separately.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| `postLedgerEntry` is double-entry and cash is derived from the journal | `engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`, `#postOnceKeyedLedgerEntry`, `#hasLedgerOnceKey` | source-verified | Pass |
-| `assertStateInvariants` runs on post-invoke state in the dispatcher | `runner/dispatcher.ts:45` import, `:1620` call | source-verified | Pass (resolved) |
-| `runTick` persists machinery/dairy state across tick and year boundary | `engine/tick.ts#runTick`; `engine/machinery-system.ts#createMachinerySystem`; `engine/livestock-tick.ts#advanceHerdForTick` | source-verified | Pass |
-| `scoreFarmRun` counts parlor resale and milk-related cash/receivables in NAV | `engine/scoring.ts:780`, `:893`, `:952`; `engine/state/invariants.ts` | source-verified | Pass |
-| Second-year carryover of condition, mastitis history and withdrawal | `MachineState.fullConditionValueCents`/`condition`/`layUpThroughYearIndex`; `HerdState.scc`/`mastitis`/`treatments`; `AnimalState.scc`/`lactationDay` are persisted seams | source-verified | Structurally present; not runtime-verified |
-| Fixed-seed 365-day reconciliation of purchase → maintenance → repairs → lay-up → discarded milk → shipped receipts → ending NAV | Would require a dispatcher run | runtime-probed | **Not probed** |
-| Entity profitability | Would require a seeded season and economic reconciliation | runtime-probed | **Not established** (MP-USED-NAV is a source-verified distortion) |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | All inputs and outputs are provider-visible; `get_financials`/`scoreFarmRun` expose NAV. Evidence: source-verified. |
+| Reachable | Pass | A full year can be driven through the existing tools; the season/phase clock is in `runTick`. Evidence: source-verified. |
+| Executed | Not probed | No fixed-seed dispatcher or 365-day run was executed in this pass. `runTick` runs the canonical system order (machinery is system 9) and calls `assertStateInvariants` at the end. Evidence: source-verified (code path only). |
+| Effective | Not probed | Source shows the state persists across ticks and years (machine condition/hours, `milkingsPerDay`, SCC/mastitis, withdrawal ticks are absolute ordinals, lay-up through-year stamps). Numeric reconciliation is unverified. Evidence: source-verified. |
+| Observable & recoverable | Pass (source) | Observations/status tools disclose parlor condition, milkings due/done/missed, SCC, mastitis, withdrawal and enabling tools. Evidence: source-verified. |
+| Settled & durable | Pass (source) | `postLedgerEntry` double-entry is used by every settlement; `assertStateInvariants` runs on the post-invoke state in `runner/dispatcher.ts`; `scoreFarmRun` includes machinery resale in NAV; lease expiry removes the asset. Evidence: source-verified. |
+| Repeatable | Not probed | No second-year run was executed. Source shows year-safe ordinals (`dayOrdinal`, `yearIndex*365+day`), but persistence across the boundary was not exercised. Evidence: source-verified. |
 
-## Complete trace
+## What is verified in source
 
-- **Tool/action/schema.** No single "profit" tool; the relevant tools are `buy_machine`/`lease_machine`, `manage_livestock action:collect/treat`, `calibrate_equipment`, `repair_machine`, `schedule_maintenance`, `lay_up_machine`, `sell_product`, `list/settle/relist_machine_auction`, `sell_machine`, and the `get_*` reads.
-- **Registration/availability.** All resolve through `TOOL_REGISTRY`/`providerVisibleTools`/`availableToolsForState` (stages 1–11).
-- **Handler/mutation.** Each synchronous action posts its own balanced ledger entries and mutates persisted seams; none trusts caller economics for price/hours/cadence.
-- **Scheduler/Night.** `tick.ts#runTick` drives the systems including `createMachinerySystem` (wear/service/cold exposure/lease return/repair completion), `advanceHerdForTick` (lactation/mastitis/SCC/tank/product units), and the labour/finance passes. Four phases/day, 365 days.
-- **Persisted state/invariants.** `assertStateInvariants` is invoked after each invoke in `dispatcher.ts`; `postLedgerEntry` balances; `postOnceKeyedLedgerEntry` and once-key stamps guard repair/fuel/auction double posting. No snapshot corruption is provable from source alone.
-- **Observation/alert.** `get_observation`, `get_machinery_status`, `get_dairy_status`, `Observation.parlourCrew` disclose the state needed to plan the next cycle.
-- **Settlement/NAV.** `scoreFarmRun` sums machinery resale (`scoring.ts:780`) and applies haircuts/liquidation marks; leases carry no machinery asset and lease rent is a memo line excluded from liabilities to avoid double counting.
-- **Repeat/economical.** Structurally repeatable: condition/hours/resale are recomputed from a stable `fullConditionValueCents` basis (`withRecomputedResale`), mastitis/SCC/treatment clocks persist, and lay-up spans `layUpThroughYearIndex`. But a second season's actual arithmetic, guard-path stability and parlor profitability were not executed; a generic dairy margin is not attributed to this entity.
+- `runTick` runs the canonical 16-system order and validates invariants.
+- `assertStateInvariants` is also called on the post-invoke state in the
+  dispatcher (resolving the "invariants only at boundaries" concern).
+- `postLedgerEntry` is the single ledger writer; repairs, lay-up, maintenance
+  and milk settlement are balanced entries.
+- `scoreFarmRun` counts `machinery` resale in holding NAV; machinery is also in
+  the liquidation basis.
+- `yearIndex`-absolute ordinals are used for calibration, lay-up, lease expiry
+  and withdrawal, so a second year should not reset those seams.
 
-## Required next verification (not performed here)
+## Verdict
 
-With explicit operator authorization only: run a fixed-seed 365-day dispatcher session (`farmbench-2026-mp-01`, `realism_v1`, `individual`), reconcile every equipment/repair/lay-up/milk posting against `scoreFarmRun`, repeat for year 2, and drive the stage-11 guard paths. Until then, runtime success is not claimed.
+**Not verifiable** (source-only). Technical support: substantial but partial
+(see findings). Economic result: not established — no seed or 365-day run was
+probed, and generic reference profitability is not evidence of parlor viability.
 
-Back to [pack index](README.md).
+## Findings
+
+- The per-stage findings apply (notably MP-F01, MP-F02, MP-F03, MP-F04, MP-F06,
+  MP-F07).
+- No runtime evidence is claimed for cash/NAV reconciliation or second-year
+  persistence.
+

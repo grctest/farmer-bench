@@ -1,0 +1,23 @@
+{
+  "seed": "1",
+  "coarsening": {
+    "requestedCellM": 1,
+    "actualCellM": 5,
+    "cells": 102400,
+    "chunks": 25,
+    "lodWarning": "LOD guard: estimated 283.2MB exceeds maxGridMB 256MB; cellM 1m → 5m (102,400 cells, 11.3MB). Fidelity reduced — see realism/08."
+  },
+  "delayedReplay": {
+    "dirtyChunks": 25,
+    "totalChunks": 25,
+    "deltaKind": "grid-delta-v1",
+    "deltaChecksumV2": "63564f30",
+    "payloadBytes": 409600,
+    "replayBitIdentical": true,
+    "firstMismatchIndex": -1,
+    "baseUnchanged": true,
+    "sameCellMAfterTick": true,
+    "tickAdvanced": 0,
+    "gridQualityFields": []
+  }
+}

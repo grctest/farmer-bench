@@ -1,0 +1,88 @@
+bun test v1.5.0 (9749a871a)
+
+tests/unit/engine/forage-windrow-projection.test.ts:
+(pass) forage windrow projection > projects the bale window from the shared curing step [0.32ms]
+(pass) forage windrow projection > rain in the forecast raises rain risk and delays the window [0.08ms]
+(pass) forage windrow projection > ready reports zero days and a stuck wet windrow reports no window [0.13ms]
+
+tests/unit/engine/forage-work-order-settlement.test.ts:
+(pass) forage work-order settlement > crop completion is a no-op for a forage_field work order [30.00ms]
+(pass) forage work-order settlement > a completed mow order stays complete with no settlement failure [19.92ms]
+
+tests/unit/engine/forage.test.ts:
+(pass) forage enterprise > crop and storage vocabularies are closed [0.13ms]
+(pass) forage enterprise > absent seam is neutral [1316.46ms]
+119 | 
+120 |   test('mowing starts a curing windrow with weather-derived moisture', async () => {
+121 |     const state = await base();
+122 |     const cut = settled(state, 'mow_forage');
+123 |     const windrow = forageFor(cut)?.fields[0];
+124 |     expect(windrow?.status).toBe('curing');
+                                  ^
+error: expect(received).toBe(expected)
+
+Expected: "curing"
+Received: undefined
+
+      at <anonymous> (/workspace/farmer-bench/tests/unit/engine/forage.test.ts:124:29)
+(fail) forage enterprise > mowing starts a curing windrow with weather-derived moisture [1306.68ms]
+(pass) forage enterprise > curing is deterministic and rain leaves a visible quality mark [1265.86ms]
+154 |   test('baling needs a ready windrow and mints a provenance inventory lot', async () => {
+155 |     const state = await base();
+156 |     const unripe = settled(state, 'bale_forage', { storageId: 'barn' }, 5);
+157 |     expect(forageFor(unripe)?.lots ?? []).toHaveLength(0);
+158 |     const ready = readyWindrow(state);
+159 |     expect(forageFor(ready)?.fields[0]?.status).toBe('ready');
+                                                      ^
+error: expect(received).toBe(expected)
+
+Expected: "ready"
+Received: undefined
+
+      at <anonymous> (/workspace/farmer-bench/tests/unit/engine/forage.test.ts:159:49)
+(fail) forage enterprise > baling needs a ready windrow and mints a provenance inventory lot [1302.47ms]
+171 | 
+172 |   test('lab tests resolve after the seeded turnaround', async () => {
+173 |     const ready = readyWindrow(await base());
+174 |     const baled = settled(ready, 'bale_forage', { storageId: 'barn' }, 5);
+175 |     const lotId = forageFor(baled)?.lots[0]?.id;
+176 |     if (lotId === undefined) throw new TypeError('no lot');
+                                             ^
+TypeError: no lot
+      at <anonymous> (/workspace/farmer-bench/tests/unit/engine/forage.test.ts:176:40)
+(fail) forage enterprise > lab tests resolve after the seeded turnaround [1252.22ms]
+189 |   });
+190 | 
+191 |   test('feed budget compares home-grown cover with the target', async () => {
+192 |     const ready = readyWindrow(await base());
+193 |     const baled = settled(ready, 'bale_forage', { storageId: 'barn' }, 5);
+194 |     expect(availableForageKg(baled)).toBeGreaterThan(0);
+                                           ^
+error: expect(received).toBeGreaterThan(expected)
+
+Expected: > 0
+Received: 0
+
+      at <anonymous> (/workspace/farmer-bench/tests/unit/engine/forage.test.ts:194:38)
+(fail) forage enterprise > feed budget compares home-grown cover with the target [1213.97ms]
+210 |     const ready = readyWindrow(cut);
+211 |     expect(
+212 |       buildObservation(ready).alerts.some((alert) =>
+213 |         alert.id.startsWith('forage:'),
+214 |       ),
+215 |     ).toBe(true);
+            ^
+error: expect(received).toBe(expected)
+
+Expected: true
+Received: false
+
+      at <anonymous> (/workspace/farmer-bench/tests/unit/engine/forage.test.ts:215:7)
+(fail) forage enterprise > forage alerts appear in the daily observation [1279.04ms]
+(pass) forage enterprise > invariants reject malformed forage records [1311.08ms]
+(pass) forage enterprise > forage tools are reachable through the dispatcher [1357.21ms]
+
+ 10 pass
+ 5 fail
+ 36 expect() calls
+Ran 15 tests across 3 files. [24.12s]

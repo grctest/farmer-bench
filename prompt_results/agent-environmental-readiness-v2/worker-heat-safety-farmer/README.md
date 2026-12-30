@@ -1,46 +1,56 @@
-# Worker heat safety — agent-readiness audit (re-audit)
+# Worker-heat-safety farmer — environmental readiness audit
 
-Lens: live temperature, fatigue, PPE and certifications reach real injury rates, incident
-records and cash. Persona: an AI agent running one fixed-seed 365-day season through the public
-tool surface (no live model provider).
+Audit of `prompts/environmental-prompts/58-worker-heat-safety-farmer.md` against the
+current tree (`/workspace/farmer-bench`, 2026-12-29), fixed seed `"1"`.
 
-**Verdict: READY-WITH-GAPS.** The hazard maths is live: regime-aware heat multiplies the Night
-injury roll, fatigue and PPE scale it, an injury removes the hand and a workers-comp claim posts
-real cash. But the safety incident ledger is blind to heat/strain injuries (High), the exposure
-readout still bypasses climate, the ergonomic certified discount is still 0.75 rather than 0.5,
-and several declared certification gates are unreachable or unwired.
+## Verdict
 
-**Re-audit counts.** Of this folder's six previous findings: **0 resolved, 2 partially resolved
-(F3, F5), 4 still present (F1, F2, F4, F6)**. **14 new findings** were added (1 High, 5 Medium,
-8 Low). The prompt's three remediation claims (night heat source, status PPE factor, incident
-under-booking) are independently verified as resolved in current `src/`; they do not map to this
-folder's F1/F2/F5 numbering (see [findings-and-fixes.md](findings-and-fixes.md)).
+**Partially working.** The hazard maths, PPE clamp, certification gate and incident
+loss posting are real and reachable through the public tool surface. The loop does
+not close end-to-end for a worker, though: the Night injury roll writes
+`WORKER_INJURY`/`WORKER_COMP_CLAIM` but never `state.safety.incidents`, so
+`get_safety_status` stays at `hazards: 0`; and the calibrated probabilities are so
+low that no worker can be injured on seed `"1"` even at maximum hazard. Two advisory
+readouts disagree with settlement (`get_worker_exposure` reads raw daily weather;
+certified ergonomic mitigation is 0.75 instead of the published 0.5).
 
-## Stage documents
+- Evidence classes: `source-verified` (all symbols/anchors) and `runtime-probed`
+  (four fixed-seed dispatcher probes in `probes/`).
+- Outcomes observed on seed `"1"`: 0 worker injuries / 0 incidents across the whole
+  year and across the hot week (days 145–151); cash delta −208,981 c; forged
+  certification/PPE flags rejected.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | `get_safety_status` now publishes PPE, heat factor and strain; incident count is bin/fire-only. |
-| 2 | Heat response | [02-heat-response.md](02-heat-response.md) | Night roll uses regime-aware weather; heat-dome uplift and the raw exposure readout do not. |
-| 3 | Strain and mitigation | [03-strain-and-mitigation.md](03-strain-and-mitigation.md) | Ergonomic certified mitigation is 0.75 while the incident rate publishes 0.5. |
-| 4 | Assignment gate | [04-assignment-gate.md](04-assignment-gate.md) | Certification/PPE gates bite; `equipment_operation` and `loader_operation` do not. |
-| 5 | Outcome | [05-outcome.md](05-outcome.md) | Injury posts comp cash; no measured hot-week pair, and heat injuries bypass the safety ledger. |
+## Evidence summary
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked findings with exact
-file/symbol fixes.
+| Stage | Probe result | Verdict |
+|---|---|---|
+| 1 Orientation | `get_safety_status` exposes certifications, workers, PPE, heat factor, strain exposure, incident count, notices | Works, but orientation gaps (no coverage summary, single `enablingTool`, `hazards` key, worker injuries filtered out of notices) |
+| 2 Heat response | 32 °C threshold live; 25 hot days in seed 1 (max 41 °C, ×1.72); heat feeds the Night roll | Works in settlement; `get_worker_exposure` under-reports heat (raw weather) |
+| 3 Strain and mitigation | 6 h threshold, PPE clamp [0.2, 1], certified ×0.5 on incidents | Works, except certified ergonomic mitigation is 0.75, not 0.5 |
+| 4 Assignment gate | Uncertified equipment operation refused (`REGULATORY_BLOCK`); `recordSafetyIncident` books 5,000 c + notice | Gate works; incident posting has no worker-facing caller |
+| 5 Outcome | Hot week: no incident, cash delta −208,981 c, owner hours reset at Night | Loop does not close: no incident record, injury roll unreachable on this seed |
 
-## What was verified
+## Report contents
 
-- Prompt claims: `MAX_SPEND_AUTHORITY_CENTS` (`src/farmbench/engine/workforce.ts:68`) and
-  `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` (`src/farmbench/engine/delegation.ts:41`) exist; the
-  Night labour pass resolves weather through `weatherForStateRead`; `get_safety_status` publishes
-  the PPE factor and heat factor; `recordSafetyIncident` books the full 5,000-cent cost with an
-  accounts-payable split.
-- Prompt caveat: `get_worker_exposure` still calls raw `dailyWeather`, and
-  `ergonomicInjuryRate` still applies 0.75 for a certified worker.
+- [verification.md](verification.md) — anchor resolution, evidence classes, probe commands/outputs
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+- [01-orientation.md](01-orientation.md)
+- [02-heat-response.md](02-heat-response.md)
+- [03-strain-and-mitigation.md](03-strain-and-mitigation.md)
+- [04-assignment-gate.md](04-assignment-gate.md)
+- [05-outcome.md](05-outcome.md)
+- `probes/` — fixed-seed dispatcher probes and their recorded outputs
 
-## Evidence labels
+## Method
 
-**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
-**runtime-probed** = executed here (**none** — no tests, check chain or season simulation were run
-in this re-audit); **historical** = CHANGELOG/lat.md past change.
+- Seed `"1"` for every probe; no live model provider was invoked.
+- Runtime evidence comes from `createSession` + `invokeTool` (the public dispatcher)
+  and the `advance_one_day` clock tool; pure hazard maths is also evaluated directly
+  on the same exported engine functions.
+- Every cited `src/...ts#symbol` and `lat.md/...#Heading` is checked in
+  [verification.md](verification.md).
+- Probe transcripts: `probes/probe-orientation-heat.seed1.out`,
+  `probes/probe-strain-mitigation.seed1.out`,
+  `probes/probe-assignment-gate.seed1.out`,
+  `probes/probe-hot-week.seed1.out`.
+

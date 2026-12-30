@@ -1,51 +1,48 @@
-# Scoring-policy-hash farmer - audit index
+# Prompt: The scoring-policy-hash farmer
 
-Lens: **scoring identity is bound into sealed result provenance, and public artifacts must not disclose seeds.**
-Repository: `/workspace/farmer-bench` (read-only audit).
+Audit of FarmBench agentic readiness under one lens: **scoring identity is bound into sealed result provenance and public artifacts must not disclose seeds**. Re-derived from current source and fixed-seed (`--seed 1`) runtime probes on 2026-12-30.
 
-## Method and constraints
+## Verdict
 
-- No tests, benchmark suites or season simulations were executed. Evidence is
-  static: design docs, source reads, symbol/caller traces.
-- Where the prompt asks for a `--seed 1` dispatcher probe or a tamper harness,
-  this report cites a **file/symbol-level live-caller chain** instead. The
-  prompt permits either form of evidence, and the operator brief for this run
-  requires the static form.
-- Only non-test `lat.md` docs plus the root `README.md` were read, as scoped by
-  the prompt. No `plans/`, `deferred/`, `lat.md/tests/**` or `lat.md/.cache/**`
-  material is used as evidence.
-- Every finding has an id (`SP-01` ...), a severity and either a
-  `file#symbol` pair with its caller chain or a probe description.
+**Blocked — not launch-ready for this slice.**
 
-## Stage documents
+- The scoring policy identity itself is correct and live: `SCORING_POLICY_HASH` binds `SCORING_POLICY_VERSION`, both haircut tables (`FORCED_LIQUIDATION_HAIRCUTS` and holding-at-par), the outcome→basis rule and the quality-basis constants, and it feeds sealed provenance and V1 fairness.
+- The unit-level safety helpers work: `verifySealedRunResultRecord` rejects every tampered field we tried, and `assertPublicArtifactDisclosesNoSeed` rejects seeds under known keys, unknown keys and free text (and V12 fails closed on a leak).
+- **However, the production sealing path cannot produce a sealed result card for a real seed-1 run.** `scoreFarmRun` emits `fieldTileNavCents` and `npcCapacityAdjustmentCents`, which `NavBreakdownSchema` (with `additionalProperties: false`) does not declare. `finishManagedRun` / `createRunResultRecord` throws, which turns a real `executeAttempt` into a harness failure. No sealed card, no provenance fingerprint, no season result.
+- The agent-facing tool surface hides the scoring identity: `get_observation`, `get_nav_breakdown` and `get_validity_status` do not expose the policy hash or version, and `get_nav_breakdown` reports a holding NAV (22,102,280c on seed 1) that does not equal the authoritative `scoreFarmRun` mark (22,143,014c) because it calls `computeDetailedNav` without the opening state.
 
-| Stage | Document | Verdict in one line |
-|---|---|---|
-| 1. Orientation | [01-orientation.md](01-orientation.md) | Haircuts are partly inferable from `get_nav_breakdown`; hash and version are not exposed anywhere. |
-| 2. Scoring run | [02-scoring-run.md](02-scoring-run.md) | `scoreFarmRun` is the authoritative scorer, but it never consumes the policy identity it is supposed to track. |
-| 3. Policy identity | [03-policy-identity.md](03-policy-identity.md) | The hash binds both haircut tables and the version, but only a subset of score-affecting inputs. |
-| 4. Seal | [04-seal.md](04-seal.md) | The sealed v2 fingerprint carries `scoringHash`, but verification never anchors it to the live policy. |
-| 5. Tamper probe | [05-tamper-probe.md](05-tamper-probe.md) | Score/provenance edits are detected; `runNumber`, `baseSeed`, `conduct` and `stewardship` are not. |
-| 6. Version binding | [06-version-binding.md](06-version-binding.md) | Version changes propagate through the hash, but no surface reports the version and no check enforces a bump. |
-| 7. Seed-disclosure probe | [07-seed-disclosure-probe.md](07-seed-disclosure-probe.md) | The assertion rejects leaks under public keys and private-key names; the default leaderboard path can scan an empty seed set. |
-| 8. Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Scoring identity travels in attempt manifests and sealed cards, then is dropped by the season leaderboard path. |
+## Evidence summary
 
-## Findings
+| Stage | Check | Evidence class | Result |
+|---|---|---|---|
+| 1 Orientation | policy hash/version/haircuts visible to agent | runtime-probed (`probe-01`) | **fail** — not exposed |
+| 2 Scoring run | seed-1 365-day scoring on authoritative function | runtime-probed (`probe-02`, CLI `run`) | **pass (scoring)**, NAV tool mismatch |
+| 3 Policy identity | hash binds version, both haircut tables, quality basis | runtime-probed (`probe-01`, `probe-04`) | pass |
+| 4 Seal | sealed record carries scoring identity | runtime-probed (`probe-03`, `probe-06`) | **fail** — schema rejects real score |
+| 5 Tamper probe | tampered sealed record rejected | runtime-probed (`probe-03`) | pass (helper), unreachable in prod because of 4 |
+| 6 Version binding | version change alters sealed identity; gates catch it | runtime-probed (`probe-04`) | pass at V1/portable, single-record check is local-only |
+| 7 Seed-disclosure probe | leaked seed rejected; V12 blocking | runtime-probed (`probe-05`) | pass; empty seed set passes (noted) |
+| 8 Evidence and settlement | identity travels with results; seeds stay out | runtime-probed (`probe-06`) | **blocked** by stage 4 |
 
-[findings-and-fixes.md](findings-and-fixes.md) carries the full severity-ranked
-set with exact file/symbol fixes.
+Anchors checked: 7/7 source symbols resolve; 3/3 `lat.md` references resolve; pinned helpers have live callers.
 
-Counts: **High 3, Medium 9, Low 6** (18 findings).
+## Report contents
 
-- High: SP-01, SP-02, SP-03
-- Medium: SP-04, SP-05, SP-06, SP-07, SP-08, SP-09, SP-10, SP-11, SP-12
-- Low: SP-13, SP-14, SP-15, SP-16, SP-17, SP-18
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-orientation.md](01-orientation.md)
+- [02-scoring-run.md](02-scoring-run.md)
+- [03-policy-identity.md](03-policy-identity.md)
+- [04-seal.md](04-seal.md)
+- [05-tamper-probe.md](05-tamper-probe.md)
+- [06-version-binding.md](06-version-binding.md)
+- [07-seed-disclosure-probe.md](07-seed-disclosure-probe.md)
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md)
+- `probes/` — fixed-seed probe source and recorded output
 
-## Core verdict
+## Method
 
-`SCORING_POLICY_HASH` is not cosmetic: it has live callers in attempt
-provenance, portable provenance and the V1 fairness verifier, and a resume
-refuses a changed hash. But the end-to-end guarantee is incomplete: the hash
-covers only part of the policy, the scoring function does not read it, the
-sealed-result verifier does not compare it to the live value, and the season
-leaderboard path drops provenance before publication.
+- Evidence classes: `runtime-probed` where a probe output is cited; `source-verified` where a symbol/caller chain is cited.
+- Probes are fixed to seed `1` and use only in-process/public surfaces; no live model provider was invoked (`MockProvider` only for the production-attempt probe).
+- Probe scripts live under `probes/` and can be re-run with `bun <script>`.
+

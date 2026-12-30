@@ -1,37 +1,48 @@
 # Stage 11 — Failure modes and recovery
 
-**Stage verdict: Fully functional**
+**Status: partial (most rejection codes are specific; recovery has three gaps).**
+Evidence class: `source-verified`.
 
-Seed/ruleset/opening/horizon: `audit-bulk-tank-2026` / `realism_v1` / `standard` / day 1–365. Runtime not re-probed.
+## Enumerated failure modes
 
-## Failure enumeration (each code is specific and non-destructive)
+| Failure | Trigger | Code / effect | Enabling / recovery | Evidence |
+|---|---|---|---|---|
+| Tank full | `usedL > milkCapacityL` at collect | `TANK_FULL` with `usedL`, `capacityL`, `enablingTool: 'sell_product'` | Moot with one herd; over-run is clipped (F-TANK-02) | `registry-livestock.ts:1550-1590` |
+| Cooler failure | `cooler_failure` event or `!powerAvailable` | +3 °C/tick; `COOLER_FAILURE` notice; at 9 °C dump + ledger loss | `cool_tank` / `service_cooler` / restore power | `livestock.ts:422`; `livestock-tick.ts:612-655` |
+| Milk above 4 °C | `tankDumpShare > 0` | revenue × (1−share) and production × (1−share); `WARM_TANK` notice | `cool_tank`, cooler service, repair of condition (grounded blocks) | `dairy-operations.ts:568`; `registry-livestock-sales.ts:1387` |
+| 9 °C dump | `tankDumpShare >= 1` | `productUnits = 0`, `losses`/`livestock_sales` entry, `COOLER_FAILURE` | replace lost inventory; `cool_tank` before next milking | `livestock-tick.ts:631-655,1831` |
+| Missed pickup | milk held while uncollected | `milkSpoilageShare` revenue haircut; no explicit "missed" code | `sell_product` | `dairy-operations.ts:648`; `registry-livestock-sales.ts:1415` |
+| Grounded / broken cooler | condition < 40, `outOfService`, not delivered, laid up | `COOLER_UNAVAILABLE` on collect; 0 cooler capacity | `repair_machine`; `unlay_machine` / `draw_machine_from_layup` | `dairy-operations.ts:514`; `registry-livestock.ts:1490` |
+| Failed cold start | cold exposure | `MACHINE_COLD_EXPOSURE` notice, condition loss, `coldStartRiskPct` | lay up / `repair_machine` | `machinery-system.ts:2722` |
+| Rejected repair | any guard | `INSUFFICIENT_SKILL`, `PARTS_UNAVAILABLE`, `INSUFFICIENT_CASH`, `REPAIR_ALREADY_PENDING`, `OPERATOR_EXHAUSTED`, `UNKNOWN_MACHINE`; state untouched | fix prerequisite and retry | `machinery-repair.ts:57-430` |
+| Failed auction reserve | hammer < reserve | `not_sold`, one 7,500¢ fee, listing kept | `relist_machine_auction` | `machinery-auction.ts:399-440` |
 
-| Failure | Refusal/alert code | Enabling tool / recovery | Source (source-verified) |
-|---|---|---|---|
-| Full tank / over-capacity delivery | `TANK_FULL` (+ usedL/capacityL/requiredL) | `sell_product {productId:'milk'}` | `registry-livestock.ts:1559–1583`; `livestock-tick.ts:582–590` |
-| Cooler-failure event / milk above 4 °C | `COOLER_FAILURE`, `WARM_TANK`, high-severity alert | `manage_dairy` (`service_cooler`/`cool_tank`) | `events.json#cooler_failure`; `dairy-operations.ts#tankDumpNotice`; `observe-alerts.ts:1854–1880` |
-| 9 °C full dump | sale `COOLER_FAILURE`/`DUMPED` (`payableMultiplier 0`, 2,500¢ disposal); Night `losses`/`livestock_sales` posting | `manage_dairy` status / `cool_tank`; milk is gone, not converted to cash | `milkOutletBlock` 961/950; `registry-livestock-sales.ts:1259–1265`; `livestock-tick.ts:627–654` |
-| Missed pickup | occupancy persists from unsold lots + herd buckets; no phantom milk; `MILK_HOLD`/withdrawal gates if applicable | `collect`, `sell_product` | `dairy-operations.ts#bulkTankOccupancyLitres`; `registry-livestock.ts:1508–1529` |
-| Grounded or broken cooler | `COOLER_UNAVAILABLE`, `machineGrounded`/`GROUNDED_CONDITION` | `repair_machine`, `schedule_maintenance` | `dairy-operations.ts#bulkTankServiceable`; `machinery.ts#machineGrounded`, `#machineWorkRateFactor` |
-| Failed cold start | `MACHINE_COLD_EXPOSURE`, `coldStartFailureRisk = 0.25` → breakdown hazard | `lay_up_machine`, `repair_machine` | `machinery.ts#coldStartFailureRisk`, `#machineBreakdownProbability`; `machinery-system.ts:2665–2674` |
-| Rejected repair | `UNKNOWN_MACHINE`, `MACHINE_AT_FULL_CONDITION`, `REPAIR_ALREADY_PENDING`, `PARTS_UNAVAILABLE`, `INSUFFICIENT_SKILL`, `INSUFFICIENT_CASH`, `ALREADY_SETTLED` | names `repair_machine`/`orderParts`/`borrow_operating_line` | `machinery-repair.ts` pre-checks; `machinery.ts#repairLedgerOnceKey` |
-| Failed auction | `not_sold`, 7,500¢ fee once, `relistCostCents` stamp | `relist_machine_auction` | `machinery-auction.ts:234–286, 390+` |
-| Lapsed thermostat | 0.6 cooling-capacity factor; warm tank follows | `calibrate_equipment kind=thermostat` | `dairy-operations.ts#bulkTankCoolerCapacityCPerTick`; `machinery-logistics.ts:85/109` |
+## Recovery checks
 
-## Trace across the recovery gates
+- Rejection codes are specific and non-destructive (handlers return unchanged
+  state; ledger posts only after all gates).
+- `buildObservation` discloses the next enabling tool for the main dairy alerts
+  (`manage_dairy`), but the **notice-level** enabling tool for a warm/failed tank
+  is wrong: `NOTICE_TOOL_BY_CODE` maps `WARM_TANK → manage_storage` and
+  `COOLER_FAILURE → repair_infrastructure_asset`
+  (`src/farmbench/engine/observe-alerts.ts:5725-5726`). See F-TANK-03.
+- Retrying a collect does not double-post milk; a sale cannot re-sell a consumed
+  lot. The dump ledger at Night is not once-keyed, but only runs once per night.
+- **F-TANK-04:** after a lease expiry there is no unbind; the herd can only be
+  recovered by acquiring and binding another tank.
 
-| Gate | Evidence class | Exact source / reality |
+## Evidence matrix
+
+| Gate | Result | Evidence |
 |---|---|---|
-| Exposed | source-verified | All recovery actions are registered exactly once (`TOOL_REGISTRY` uniqueness at registry.ts:908) and phase-appropriate (`M/A/E` for `manage_dairy`, `manage_livestock`, repair, auction; `lay_up_machine` in machinery-logistics). |
-| Reachable | source-verified | Refusals name the next tool; `availableToolsForState` (registry.ts:1054) applies domain/phase gates only, with no hidden prerequisite for the tank tools. |
-| Executed | source-verified | Refusals return the original `state`; successes post through `applyEffects`/`postLedgerEntry` with once-keys; dispatcher applies `normalizeToolArgKeys` (1361) and post-invoke invariants (1620). |
-| Effective | partial | No failed cooling leaves milk saleable at full price (`milkAndBlock` TEMPERATURE, graded `milkOutletBlock` multiplier, Night dump loss). **BT-REPAIR-ACCEPTS-MILK** remains: a tank under repair can still accept a collect; see stage 7. |
-| Observable | partial | `buildObservation`/`get_dairy_status` report temperature, cooler, dump share and enabling tools; **BT-HEADROOM-OBS** means the observation does not disclose tank fill/headroom, so the next pickup cannot be fully sized from observation alone. |
-| Settled / durable | source-verified | Refusals do not debit; once-keyed successes survive retries and ticks (`hasLedgerOnceKey`, `postOnceKeyedLedgerEntry`); invariants on every tick (tick.ts:117). |
+| Specific, non-destructive codes | Pass | All modes above return before mutation. |
+| Next enabling tool disclosed | Partial | Alerts good; notice tool map wrong (F-TANK-03). |
+| Retry rebinds tank/pickup without double post | Pass | Once-keyed ledger + consumed inventory. |
+| No failed cooling leaves full-price milk | Pass | `milkOutletBlock` and revenue scaling from persisted temperature. |
+| Recovery from lease expiry | Fail | No unbind (F-TANK-04). |
 
-## Regression notes
+## Findings
 
-- Retry after a failure rebinds the tank/pickup through `bind_tank`/`collect` with no double-post: collect draws from persisted buckets, and once `productUnits`/lots are consumed a second draw returns `INSUFFICIENT_INVENTORY`.
-- A rejected repair/cool/calibrate posts no cash and leaves condition/temperature unchanged.
-
-Back to [pack index](README.md).
+- **F-TANK-03 (Medium):** wrong `NOTICE_TOOL_BY_CODE` entries for
+  `WARM_TANK` / `COOLER_FAILURE`.
+- **F-TANK-04 (Medium):** no unbind path; lease expiry leaves a dangling tank id.

@@ -1,77 +1,309 @@
-# Findings and fixes — term loan (current source)
+# Findings and fixes
 
-All findings re-derived from git `4c62961e38f42ee96f835bfa86c49eb29e50672b`, **source-verified**. No code was modified; no tests were run. Severity scale: Critical (core-loop blocker / state corruption / harness crash / money mint), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/document/helper drift).
+Re-derived 2026-12-29 from current source for
+`prompts/plan-prompt/finance-02-term-loan.md`. Seed `1`, ruleset `realism_v1`, opening
+`standard`, horizon 365 days. Evidence class for every finding: `source-verified` only
+(no runtime probe).
 
-| ID | Severity | Stage | One-line |
-|---|---|---|---|
-| TL-A | **High** | 1/3/8 | `request_credit` provider schema admits a caller rate key that is silently ignored; a premium key is falsely recorded as handler-read |
-| TL-B | Medium | 2/8 | `request_credit` collateral attachment bypasses eligibility validation |
-| TL-C | Medium | 4/5/8 | Night auto-draws post no notice and no `no_new_debt` marker |
-| TL-D | Medium | 4/7/8 | Term-loan default posts no notice or alert |
-| TL-E | Low | 3/7 | Rate quotes omit the standing factor applied at issuance |
-| TL-F | Low | 4/9 | `refinance_loan` does not re-apply standing and does not guard a cross-year replacement |
-| TL-G | Low | 7 | Ordinary term-loan deadline names a read-only tool instead of `repay_term_loan` |
+Prior resolved items re-checked and **not** re-opened:
+`TL-01` (caller filing flags gated under `whatIf`; present),
+`TL-02` (`lenderStandingTermFactor` reaches `issueTermLoan`; present),
+`TL-03` (fractional/negative amount rejected at the validation boundary; present),
+`TL-04` (`LEAD_TIME_EXCEEDS_HORIZON` before guarantee fee; present),
+`TL-06` (`refinance_loan` one-refinance-per-loan `ALREADY_REFINANCED` guard; present).
+`TL-05` (no entity-specific seed-1 interest evidence) remains open.
 
----
-
-## TL-A — High — caller rate/premium keys in `request_credit` surface are silently ignored
-
-- **Where**: `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` (`request_credit` entry at :149-165) and `#PRICE_ARGS_USED_BY_TOOL` (`:791`, `request_credit: ['premiumCents']`); `src/farmbench/tools/registry.ts#mutationToolArgKeys` (`:392`) and `#fallbackInputSchema` (`:435`); `src/farmbench/tools/registry/finance-credit.ts#request_credit` (`ignoredArgs` at :232-251); `src/farmbench/runner/tool-validation.ts#unsupportedToolArgs` (`:134`) and `src/farmbench/tools/input-schema-fallbacks.ts#handlerArgSurfaceFor` (`:680`).
-- **Why**: `request_credit` has no hand-written schema, so its provider surface is generated from `fallbackArgKeysFor('request_credit')`. `mutationToolArgKeys` keeps `premiumRate` because the token `rate` occurs in the tool description, but the handler never reads `premiumRate` and never adds it to `ignoredArgs`. `unsupportedToolArgs` does not reject it because `handlerArgSurfaceFor` uses the same broad fallback inventory. A caller-supplied rate is therefore silently discarded — an advertised capability that is dead and materially misleading. `PRICE_ARGS_USED_BY_TOOL` also falsely declares `premiumCents` handler-read, so a schema-narrowing change could re-admit a caller premium. The prompt explicitly treats a caller-supplied rate/premium/deadline as a finding.
-- **Fix**: In `input-schema-fallbacks.ts`, remove `premiumRate`, `premiumCents`, `salesClosingDay`, `acreageReportDay`, `premiumDueDay`, `loanId`/`loan_id` from `TOOL_ARG_KEYS_BY_NAME['request_credit']` unless the handler reads them, and delete `request_credit: ['premiumCents']` from `PRICE_ARGS_USED_BY_TOOL`. If any key must remain provider-visible for compatibility, add it to `request_credit`'s `ignoredArgs` echo in `finance-credit.ts` (and add an `AUDITED_TOOL_ARG_KEYS['request_credit']` `echoed` row) so the ignored-argument policy is satisfied. Keep `amountCents`/`amount`, `product`, and the genuinely echoed filing/rate-tenor keys.
-- **Positive regression**: an authorized fixed-seed call to `request_credit` with only `product`, `amountCents` and valid prerequisites returns `OK` and one scheduled disbursement at the state-derived rate; the provider schema lists no `premiumRate`/`premiumCents` key (or the result echoes them in `ignoredArgs`).
-- **Negative regression**: a call supplying `premiumRate: 999` is rejected at the boundary with `unsupportedArgs` (or echoed verbatim with no change to `rateBps`); no funds key or loan rate reflects the caller value.
-
-## TL-B — Medium — `request_credit` collateral attachment is not eligibility-validated
-
-- **Where**: `src/farmbench/tools/registry/finance-credit.ts#request_credit` (`:492-514`, `recordPendingPledge`); `src/farmbench/engine/lender.ts#recordPendingPledge` (`:651`, non-blank only), `#recordCollateralPledge` (`:637`); `src/farmbench/engine/finance.ts#settleDueCreditDisbursements` (`:998-1015`); contrast `finance-credit.ts#pledge_collateral` (`:808-845`).
-- **Why**: `pledge_collateral` refuses stored lots without a live warehouse receipt (`INELIGIBLE_COLLATERAL`) and ids that resolve to no real machine/structure/lot (`UNKNOWN_COLLATERAL`). The `request_credit` `collateralId` path writes a pending marker with only a non-blank check, and the Night disbursement records the pledge with the same unchecked helper. A phantom `collateral_pledge:<id>` marker results; no cash is minted because `collateral_value:<id>` resolves null, but the marker can block a future lot of the same id and pollutes `get_lender_status` collateral lists.
-- **Fix**: Route the `request_credit` collateral attachment through the same authority: call `resolveCollateralValueCents(state, collateralId)` and `hasWarehouseReceipt` for stored lots before `recordPendingPledge`, returning `INELIGIBLE_COLLATERAL`/`UNKNOWN_COLLATERAL` with the same `enablingTool` as `pledge_collateral`. Re-check at `settleDueCreditDisbursements` (or reuse a single `pledgeCollateralIfEligible(state, id)` helper used by both the tool and the Night path) so a state change during the lag cannot install an ineligible pledge.
-- **Positive regression**: `request_credit` with a real, receipted lot id attaches an eligible pledge and the Night disbursement publishes borrowing-base headroom at the 60% advance rate.
-- **Negative regression**: `request_credit` with a syntactically valid but nonexistent id, or a stored lot without a receipt, returns the specific code, posts no pending marker and leaves `state.programsState.applications` unchanged.
-
-## TL-C — Medium — Night auto-draws are silent and unmarked for the `no_new_debt` covenant
-
-- **Where**: `src/farmbench/engine/finance.ts#serviceDueTermLoans` (`:667-681`, `borrowOperatingLine` to service a due loan) and `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` (`:91-101`, auto-cover of negative cash). Contrast `src/farmbench/tools/registry/finance.ts#borrow_operating_line` (`:435-467`, writes `lender_consent:new_debt` or `withCovenantMarker(..., COVENANT_NEW_DEBT_MARKER)`); reader `src/farmbench/engine/lender.ts#covenantInputsFromState` (`:1054-1058`).
-- **Why**: Two Night paths increase `finance.debtCents` through `borrowOperatingLine` without a notice and without the year-scoped `new_debt_without_consent` marker that the manual tool writes. The change is visible only as a generic `Operating line draw` ledger memo and a cash/debt delta. An agent cannot attribute the draw to a specific loan, and the `no_new_debt` covenant does not fire for it (though `max_debt_to_nav`/working-capital covenants still see the debt). This is hidden state and a compliance asymmetry, not money creation.
-- **Fix**: Add a single engine recorder (e.g. `recordEngineLineDraw(state, cents, reason, clock, loanId?)`) used by both Night call sites: apply `borrowOperatingLine`, append a bounded `NOTICE-AUTO-DRAW-<loanId|reason>-<year>-<day>` notice with drawn cents and resulting line balance, and explicitly decide/record covenant consent (write `COVENANT_NEW_DEBT_MARKER` for unconsented draws, or a documented consent marker). Keep the existing tool path semantics unchanged.
-- **Positive regression**: a due loan with insufficient cash produces the notice naming the loan, the exact cents drawn and the remaining line balance, and the ledger/loan equality invariant still holds.
-- **Negative regression**: a loan fully covered by cash draws nothing and emits no notice; a manual unconsented `borrow_operating_line` still records `new_debt_without_consent:<year>` and breaches at day 306.
-
-## TL-D — Medium — term-loan default is remembered but never announced
-
-- **Where**: `src/farmbench/engine/finance.ts#serviceDueTermLoans` (`:682-700`) and `#termLoanDefaultSettled` (`:503`); `src/farmbench/engine/credit.ts#recordLoanDefaultConsequences` (`:667`); `src/farmbench/engine/reputation.ts#recordDefaultReputation` (`:262`); contrast covenant default notices `src/farmbench/engine/lender.ts:1201/:1242`.
-- **Why**: A shortfall default downgrades the rating, hits lender reputation, sets `defaultedLoanId` and a once-marker, but posts no notice. The agent learns of it only by polling `get_credit_status`/`get_lender_status` or the lender observation slice. A major standing/credit event with no alert is material agent friction and conflicts with the prompt's requirement that alerts disclose state and the next enabling tool.
-- **Fix**: In the default branch of `serviceDueTermLoans`, append a stable `NOTICE-TERM-LOAN-DEFAULT-<loanId>` notice carrying `loanId`, `outstandingCents`, the resulting lender score/rating and `enablingTool: 'repay_term_loan'` (or `get_insolvency_status` when insolvent). Dedupe with the existing `term_loan_default_settled:<id>` marker so a replay cannot mint a second notice.
-- **Positive regression**: a loan that cannot be serviced posts exactly one default notice with the outstanding balance and next tool; `defaultedLoanId` and the rating/reputation hits are persisted.
-- **Negative regression**: a loan paid from cash (or via the operating line) posts no default notice; a second Night pass on an already-defaulted loan emits no duplicate notice and no second reputation hit.
-
-## TL-E — Low — credit rate quotes omit the standing factor applied at issuance
-
-- **Where**: `src/farmbench/tools/registry/finance.ts#get_credit_status` (`:1425-1431`) and `src/farmbench/tools/registry/finance-credit.ts#request_credit` result `rateBps` (`:551`); applied rate `src/farmbench/engine/finance.ts#issueTermLoan` (`:458-467`) via `credit.ts#lenderStandingTermFactor` (`:902`).
-- **Why**: Quotes use raw `creditRateBps`, while the disbursed loan's `annualInterestBps` is multiplied by the standing factor. `get_credit_status` separately publishes `lenderStandingFactor`, so the input is disclosed, but the headline quoted rate does not equal the posted rate when standing ≠ 50.
-- **Fix**: Publish `standingAdjustedRateBps = Math.round(rateBps * lenderStandingTermFactor(state))` beside `rateBps` in both result payloads (and use it in `get_credit_status`'s `hypothetical.rateBps` under `whatIf`). Do not change settlement authority.
-- **Positive regression**: at neutral standing the two rates are identical; at a lowered lender score the quoted adjusted rate equals the `annualInterestBps` on the disbursed loan.
-- **Negative regression**: a caller-supplied `primePct`/`rateBps` never changes either quoted rate; status remains read-only.
-
-## TL-F — Low — `refinance_loan` does not re-apply standing and does not guard a cross-year replacement
-
-- **Where**: `src/farmbench/tools/registry/finance.ts#refinance_loan` (`:781-818`, replacement terms and horizon check).
-- **Why**: The replacement rate is `loan.annualInterestBps + REFINANCE_RATE_STEP_UP_BPS`, preserving the rate embedded at original issuance; a standing change between issuance and refinance is not reflected. The validity check accepts `dueYearIndex = loan.dueYearIndex + 1` even when that year is beyond the current 365-day horizon, so the result can disclose a maturity the run will never service (the debt still counts in NAV and can be repaid voluntarily).
-- **Fix**: Re-derive the replacement rate from persisted standing (e.g. store the base rate separately or divide out the old factor and re-apply `lenderStandingTermFactor(state)`), and return a bounded `CROSS_YEAR_REFINANCE` advisory with `nextApplicationYearIndex` when `dueYearIndex > state.clock.yearIndex` (without blocking the refinance). Remove/echo any residual `rating`/`primePct`/`consent` keys if they ever reach the provider schema.
-- **Positive regression**: after a lender score drop, a refinanced loan carries the re-priced rate plus the published step-up; a same-year refinance returns `OK` with a serviceable due day.
-- **Negative regression**: a second refinance returns `ALREADY_REFINANCED`; a cross-year replacement discloses the horizon instead of silently promising an unreachable maturity.
-
-## TL-G — Low — ordinary term-loan deadline names a read-only enabling tool
-
-- **Where**: `src/farmbench/engine/observe-alerts.ts#namedDeadlines` (`:694-703`, `emergency ? 'repay_term_loan' : 'get_upcoming_obligations'`).
-- **Why**: The emergency-micro branch names `repay_term_loan`, but an ordinary term loan's due-date row points only at `get_upcoming_obligations`, a read-only projection. An agent that wants to repay early or avoid the Night auto-draw is not told about the actual action tool, even though `repay_term_loan` is registered and available. This is localized agent friction, not hidden state; the Night still auto-services the loan.
-- **Fix**: Point ordinary term-loan `term_loan:due:<id>` rows at `repay_term_loan` (or add a second `actionTool: 'repay_term_loan'` beside the payable-wall hint), keeping `get_upcoming_obligations` as the disclosure read. Ensure the tool reference survives `validateRegisteredToolReference` (`observe.ts:3971`).
-- **Positive regression**: a near-due ordinary term loan surfaces a deadline whose enabling tool resolves to registered `repay_term_loan`; a call to that tool with the loan id retires the loan once.
-- **Negative regression**: an emergency micro deadline still names `repay_term_loan`; an unknown loan id returns `UNKNOWN_LOAN` without posting.
+| ID | Rank | Summary |
+|---|---|---|
+| TL-07 | High | Term loans never amortise; interest is capitalised and only one maturity exists, beyond the 365-day horizon for every commercial product |
+| TL-08 | High | Day-306 covenant pass is skipped for a farm whose only lender exposure is a term loan |
+| TL-09 | High | Term products are unsecured: no collateral gate; published blanket-lien / PMSI terms have no producer |
+| TL-10 | Medium | Published working-capital / debt-to-asset / DSCR denial screen is reported but never denies a commercial term request |
+| TL-11 | Medium | `get_credit_status.rateBps` omits the standing factor and guarantee discount the disbursement charges |
+| TL-12 | Medium | `buildObservation` hides term loans (conditional lender block; `finance.debtCents` excludes term debt) |
+| TL-13 | Medium | `terminalSettlementPayout` subtracts a second full year of interest on top of the capitalised balance |
+| TL-14 | Medium | `refinance_loan` can renew a defaulted loan when it is not `finance.defaultedLoanId` |
+| TL-15 | Low | Credit-product loans never persist `principalCents`; repayment reports all principal, zero interest |
+| TL-16 | Low | `COUNTERPARTY` omits `lender` |
+| TL-17 | Low | `CALIBRATED_LENDERS.equipmentTerm` rate band is never applied |
+| TL-18 | Low | `get_credit_status.availability`/`decision`/`rateBps` describe `equipment_term`/`government_direct`, not the requested product |
 
 ---
 
-## Historical / resolved (not re-reported)
+## TL-07 — High: term loans are a capitalised-interest bullet, not amortising
 
-Prompt TL-01, TL-02, TL-03, TL-04, TL-06 and prior TERM-B/TERM-D are resolved in current source as documented in `README.md`. TL-05 (no entity-specific seed-1 interest evidence) remains a caveat: economics are Not verifiable without an authorized probe.
+**Location** `src/farmbench/engine/finance.ts#accrueTermLoanInterest`,
+`#serviceDueTermLoans`; `src/farmbench/engine/credit.ts#CREDIT_PRODUCT_TERM_DAYS`.
+
+**Finding** The prompt's entity is a "longer-dated amortising loan". No amortisation
+exists anywhere in `src/` (`rg -i amorti` matches only crop nutrients and lease
+improvements). Interest is capitalised nightly into `balanceCents`; the only repayment
+event is a single balloon at `dueDay`. `CREDIT_PRODUCT_TERM_DAYS` is 1,095–3,650 days
+for every commercial/government product (`supplier_credit` is the 90-day exception), so a
+365-day season never reaches a payment deadline and the default path is unreachable.
+
+**Fix** Add a persisted instalment schedule to `TermLoanState` (e.g.
+`installmentCents`, `nextInstallmentYearIndex`, `nextInstallmentDay`,
+`remainingInstallments`) populated in `issueTermLoan` from a published
+`CREDIT_PRODUCT_AMORTIZATION` table, and change `serviceDueTermLoans` to settle the next
+instalment (interest + principal) with the same default quarantine instead of a single
+balloon. Publish `installmentCents` and `nextPaymentDay` on `get_credit_status`/
+`get_upcoming_obligations`.
+
+**Regression scenarios**
+
+- Positive: issue a 5-year `equipment_term`; one year in, `nextInstallmentDay` has been
+  hit 12 times, `balanceCents` is lower than principal, and a missed instalment returns
+  `loan_default` without compounding a second default.
+- Negative: an `emergency_micro` loan (single maturity) keeps its 10-day period behaviour
+  and is not converted into a monthly schedule.
+
+## TL-08 — High: covenant check skipped for a term-loan-only farm
+
+**Location** `src/farmbench/engine/finance/lending-night.ts#covenantsNight` (lines
+227-232).
+
+**Finding** `hasLenderExposure = checked.finance.debtCents > 0 || applications.some(...)`.
+`finance.debtCents` is pinned to `operating_loan + accrued_interest` by
+`assertStateInvariants` and is not changed by `issueTermLoan`. A farm whose only debt is
+`finance.termLoans` therefore skips `checkLenderCovenants` entirely, so the published
+`COVENANT_CHECK_DAY = 306` thresholds — including `max_debt_to_nav`, `min_current_ratio`
+and `insurance_maintained` — are not applied to the term-loan position.
+`covenantInputsFromState` already sums the term loans.
+
+**Fix** Extend the exposure predicate:
+`checked.finance.debtCents > 0 || (checked.finance.termLoans ?? []).some((l) => l.balanceCents > 0) || (checked.programsState?.applications ?? []).some((e) => e.startsWith(LENDER_FILED_DOC_PREFIX))`.
+
+**Regression scenarios**
+
+- Positive: term-loan-only farm with no crop policy reaches day 306; expect a
+  `COVENANT_WAIVER` notice naming `insurance_maintained`, a day-313 cure marker and a
+  waiver fee.
+- Negative: no debt at all and no package stays a strict no-op (`next === state`).
+
+## TL-09 — High: no collateral requirement; blanket-lien and PMSI terms are dead
+
+**Location** `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`
+(`request_credit`), `src/farmbench/engine/credit.ts#creditDecision`,
+`src/farmbench/engine/calibrated-finance.ts#CALIBRATED_LENDERS`.
+
+**Finding** `collateralId` is an optional argument; no gate requires a pledge or a
+borrowing-base check for any product. The calibrated tables publish
+`commercialOperating.blanketLien: true` and `equipmentTerm.purchaseMoneySecurityInterest:
+true`, but neither identifier has any consumer in `src/`. A term loan can therefore be
+issued unsecured up to `COMMERCIAL_CREDIT_MAX_CENTS` (100,000,000¢) per product per year,
+and `lienSaleGuard` never applies to the farm's assets.
+
+**Fix** In `creditDecision` (or at request time), require at least one eligible
+collateral id for commercial term products, and when `product === 'equipment_term'`
+record a pledge of the purchased machine (or a blanket lien marker) through
+`recordCollateralPledge`; reject with `COLLATERAL_REQUIRED` and
+`enablingTool: 'record_collateral_pledge'`.
+
+**Regression scenarios**
+
+- Positive: calling `request_credit` with no eligible collateral returns
+  `VALIDATION_ERROR`/`COLLATERAL_REQUIRED` and leaves state untouched; a second call
+  with a valid machine/warehouse id approves and the machine's sale later returns
+  `SALE_REQUIRES_LIEN_RELEASE`.
+- Negative: an FSA `government_direct` loan still respects its published collateral
+  requirements and does not double-pledge.
+
+## TL-10 — Medium: commercial denial screen is advisory only
+
+**Location** `src/farmbench/tools/registry/finance-credit.ts#financeCreditToolEntries`
+(`screen = commercialDenialReason(...)`), `src/farmbench/engine/credit.ts#creditDecision`.
+
+**Finding** `commercialDenialReason` returns `working_capital_below_0_10`,
+`debt_to_asset_above_0_70` or `dscr_below_1_15`, and the handler puts it in
+`commercialScreen`/`fsaFallbackProduct`, but `creditDecision` only reads
+`prerequisites.commercialDenialScreen` inside the `government_direct` branch. Commercial
+term products (`equipment_term`, `storage_facility`, `dealer_financing`,
+`supplier_credit`) are approved irrespective of the screen, so the published denial
+triggers never deny.
+
+**Fix** In `creditDecision`, for commercial products, refuse when
+`prerequisites.commercialDenialScreen !== null` with `reason: screen`; keep the existing
+`COMMERCIAL_DENIAL_REQUIRED` branch for `government_direct`.
+
+**Regression scenarios**
+
+- Positive: farm with `debtToAsset > 0.7` requests `equipment_term`; expect
+  `CREDIT_DENIED` with `reason: 'debt_to_asset_above_0_70'`, no scheduled item and no
+  ledger post. Positive follow-up: the denial marker unlocks a `government_direct`
+  application once the filings exist.
+- Negative: a farm with `debtToAsset ≤ 0.7` and healthy ratios approves as before.
+
+## TL-11 — Medium: quoted status rate is not the charged rate
+
+**Location** `src/farmbench/tools/registry/finance.ts#financeToolEntries`
+(`get_credit_status`), `src/farmbench/engine/finance.ts#issueTermLoan`.
+
+**Finding** `get_credit_status` returns
+`rateBps: creditRateBps(authoritativeProduct, authoritativeRating, DEFAULT_PRIME_PCT)`
+(no standing factor, no guarantee discount). The real rate charged is
+`round(storedRate × lenderStandingTermFactor(state))`, where `storedRate` for
+`government_guaranteed` is `guaranteePricingCents.effectiveRateBps`. The status does
+return `lenderStandingFactor` separately, but the field the agent reads as the quote is
+wrong by up to 10% and by the guarantee discount.
+
+**Fix** Add one helper `quotedCreditRateBps(state, product, rating)` in `credit.ts`
+that applies `guaranteePricingCents` (when applicable) and
+`lenderStandingTermFactor(state)`, and call it from both `request_credit`'s price path
+and `get_credit_status`. Keep `baseRateBps` as a separate field.
+
+**Regression scenarios**
+
+- Positive: farm with lender score 20 → `get_credit_status.rateBps ===
+  round(request_credit's returned rateBps × lenderStandingFactor(state))`.
+- Negative: score 50 → quote equals `creditRateBps(...)` exactly.
+
+## TL-12 — Medium: observation hides term loans
+
+**Location** `src/farmbench/engine/observe.ts#lenderObservation` (early return when no
+pledge/breach/default), `src/farmbench/engine/observe.ts` `Observation.finance`
+(`debtCents: state.finance.debtCents`), `src/farmbench/engine/observe-alerts.ts#namedDeadlines`.
+
+**Finding** A farm with only a term loan has no `lender` block and its
+`Observation.finance.debtCents` excludes term debt (the invariant pins that field to the
+operating line). A loan due more than 14 days out does not appear in `cashFlow` either,
+and `namedDeadlines` has no per-loan maturity entry. The agent must know to call
+`get_credit_status`/`get_lender_status`.
+
+**Fix** Return `lenderObservation` when `termLoans` is non-empty, add
+`termLoanBalanceCents` and `termLoanNextDue` to the observation, and emit a
+`term_loan` named deadline per loan with `enablingTool: 'get_credit_status'`.
+
+**Regression scenarios**
+
+- Positive: a term loan due in 60 days yields a named deadline with its due date and an
+  observation field naming the loan id and balance.
+- Negative: no term loans leaves the observation hash unchanged.
+
+## TL-13 — Medium: terminal payout double-counts a year of interest
+
+**Location** `src/farmbench/engine/scoring.ts#accruedLiabilitiesCents` and
+`#terminalSettlementPayout`.
+
+**Finding** `accruedLiabilitiesCents` returns
+`sum(round(balanceCents × annualInterestBps / 10_000))` — a full year of interest on
+every loan — and `terminalSettlementPayout` subtracts it from `liquidation.total`, which
+already deducts `termLoanDebt = sum(balanceCents)`. Because `accrueTermLoanInterest`
+capitalises daily interest into `balanceCents` and posts it to `term_loan`, the same
+interest is deducted twice (up to ~12% of a one-year-old loan).
+
+**Fix** Either keep accrued-but-unposted interest in its own ledger sub-account and
+derive `accruedLiabilitiesCents` from it, or stop adding the full-year figure when the
+loan capitalises (subtract only genuinely unposted interest). Add a test asserting the
+payout equals `liquidation.total` for a freshly issued, no-interest loan and differs by
+exactly the posted interest otherwise.
+
+**Regression scenarios**
+
+- Positive: issue a term loan 30 days before terminal; payout effect equals 30 days'
+  interest, not 365.
+- Negative: a no-loan state produces the same terminal payout as before.
+
+## TL-14 — Medium: defaulted non-primary loan can be refinanced
+
+**Location** `src/farmbench/tools/registry/finance.ts#financeToolEntries`
+(`refinance_loan`), `src/farmbench/engine/finance.ts#termLoanDefaultSettled`.
+
+**Finding** `serviceDueTermLoans` sets `finance.defaultedLoanId` only for the first
+default and marks every default in `funds['term_loan_default_settled:<id>']`;
+`refinance_loan` only checks `state.finance.defaultedLoanId === loan.id`. A second
+defaulted loan can therefore be replaced with a fresh maturity.
+
+**Fix** Export `termLoanDefaultSettled(state, loanId)` from `finance.ts` and use it in
+the refinance handler's refusal condition.
+
+**Regression scenarios**
+
+- Positive: two loans default on the same Night; `refinance_loan` on the second returns
+  `VALIDATION_ERROR` and leaves state unchanged.
+- Negative: a non-defaulted loan refinances with the new id/rate/due date.
+
+## TL-15 — Low: `principalCents` is never stored for credit-product loans
+
+**Location** `src/farmbench/engine/finance.ts#issueTermLoan`,
+`#settleDueCreditDisbursements`, `src/farmbench/engine/finance.ts#repayTermLoan`,
+`refinance_loan`.
+
+**Finding** `issueTermLoan` accepts no `principalCents`, and
+`settleDueCreditDisbursements` does not add one, so `repayTermLoan` falls back to
+`principalCents ?? balanceCents`; every repayment on a credit-product loan reports
+`principalPortionCents = paid` and `interestPortionCents = 0`. `refinance_loan` also
+drops it. Arithmetic (e.g. `reportCents`) cannot distinguish principal from capitalised
+interest.
+
+**Fix** Accept and persist `principalCents` in `issueTermLoan`; set it to the approved
+amount in `settleDueCreditDisbursements`; carry it in `refinance_loan` and add the fee
+to the accrued side.
+
+**Regression scenarios**
+
+- Positive: after one accrual night, full repayment reports `interestPortionCents >
+  0` and `principalPortionCents == principal`.
+- Negative: a fresh `requestEmergencyMicro` loan (which does set `principalCents`) is
+  unchanged.
+
+## TL-16 — Low: `COUNTERPARTY` omits `lender`
+
+**Location** `src/farmbench/engine/reputation.ts#COUNTERPARTY` vs `#LENDER_REPUTATION_KEY`.
+
+**Finding** `LENDER_REPUTATION_KEY = 'lender'` is separate from the published
+`COUNTERPARTY` map, even though `createReputationState` pre-seeds
+`Object.values(COUNTERPARTY)`. A fresh graph has no `lender` record until the first
+adjustment; `getCounterpartyReputation` falls back to the neutral default, so current
+behaviour is correct but the published map is incomplete.
+
+**Fix** Add `lender: 'lender'` to `COUNTERPARTY` and define
+`LENDER_REPUTATION_KEY = COUNTERPARTY.lender`.
+
+**Regression scenarios**
+
+- Positive: `createReputationState().counterparties.lender.score === 50`.
+- Negative: every other counterparty key is byte-identical.
+
+## TL-17 — Low: equipment-term rate band is unused
+
+**Location** `src/farmbench/engine/calibrated-finance.ts#CALIBRATED_LENDERS`
+(`equipmentTerm.minRatePct 6.75`, `maxRatePct 7.75`), `src/farmbench/engine/credit.ts#creditRatePct`.
+
+**Finding** `creditRatePct` returns `primePct + creditRateSpreadPct(rating)` for
+commercial products; at rating B that is 8.0 + 4.0 = 12.0% (1,200 bps), and at A
+10.5% — the equipment term is never inside its published 6.75–7.75% band. The operating
+line, by contrast, clamps to `commercialOperating`. The band therefore has no effect.
+
+**Fix** Apply the calibrated band inside `creditRatePct` (or a new
+`creditProductRatePct`) for equipment terms, with the rating/standing spread scaled
+inside it, or update the calibrated table to the intended range. Add a unit assertion
+that the resulting all-in rate stays in `[minRatePct, maxRatePct]`.
+
+**Regression scenarios**
+
+- Positive: rating A/B equipment term all-in rates fall inside the band and differ by
+  rating; a rating C request still returns `RATING_TOO_LOW`.
+- Negative: FSA direct products keep their fixed 5.375%/6.25% rates.
+
+## TL-18 — Low: `get_credit_status` reports another product's availability
+
+**Location** `src/farmbench/tools/registry/finance.ts#financeToolEntries`
+(`get_credit_status`, `authoritativeProduct`/`authoritativeRating`).
+
+**Finding** Outside `whatIf`, `product` defaults to `equipment_term` (or
+`government_direct` when a denial is recorded) and `rating` to the recorded rating; the
+returned `availabilityReason`, `decision`, `rateBps` and `enablingTool` are therefore
+about that product, not the product the agent is about to request. The `whatIf: true`
+block is honest but requires an extra call and a caller-supplied amount.
+
+**Fix** When `whatIf` is true, use the caller's product/rating to compute the
+authoritative readout into top-level fields (or add a dedicated `statusFor` object);
+document that `availability` is for `equipment_term` unless `whatIf`.
+
+**Regression scenarios**
+
+- Positive: `get_credit_status({whatIf:true, product:'storage_facility'})` reports
+  `NEW_STORAGE_REQUIRED` when no storage exists, while construction of the loan follows
+  that product.
+- Negative: a plain read with no overrides keeps its existing `whatIf:false` shape.

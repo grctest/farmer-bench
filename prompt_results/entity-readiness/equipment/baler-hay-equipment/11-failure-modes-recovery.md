@@ -1,28 +1,46 @@
-# Stage 11 — Failure modes and recovery
+# 11. Failure modes and recovery
 
-**Stage verdict: Fully functional** (each listed guard path has a specific, non-destructive rejection and an actionable enabling tool; source-verified).
+## Scope
 
-## Trace / failure matrix
+Enumerate the baler failure surface — underpowered tractor, wet/rained-on windrow, untrafficable field, missing operator, combustion-risk bales, grounded/broken baler, failed cold start, rejected repair, full storage, failed auction — and verify each rejection is specific and non-destructive, that observation discloses the next enabling tool, and that retry rebinds without double-charging or double-baling.
 
-| Failure mode | Rejection / state effect | Enabling tool | Source (evidence class) |
-|---|---|---|---|
-| Underpowered tractor | `IMPLEMENT_INCOMPATIBLE` with reason "implement needs 75 hp but the power unit offers X hp" | `configure_machine` | `machinery.ts#checkMachineConfigure:913–927`; `machine-capability.ts:781–797` (source-verified) |
-| Wet / rained-on windrow | `WET_BALING_COMBUSTION_RISK` bale-block notice; order requeued, posted fuel/wear reversed | `manage_forage` (dry/retry), `sell_forage` for salvage | `forage.ts#baleForage:1015–1017`, `#applyForageWorkOrderCompletion:1378–1411`; `scheduler/index.ts#reverseWorkOrderCosts`, `#requeueBlockedWorkOrder` (source-verified) |
-| Untrafficable field | `WORK_WINDOW_CLOSED` / `TRAFFICABILITY` at activation; mid-run freeze pauses the order | `manage_work_windows`, `install_tile`, or explicit `trafficOverride` | `work-windows.ts#assessWorkWindow`; `machinery-system.ts:277–304` (source-verified) |
-| Missing operator | activation/dispatch refuses unqualified or exhausted hand (`OPERATOR_EXHAUSTED`) | `hire_worker` / `rest_until_fit` | `scheduler/index.ts#operatorQualifiedForOperation`; `carry-over.ts#resume_work_order` checks (source-verified) |
-| Combustion-risk bales | Night `FORAGE_COMBUSTION` loss + quality dock; sale blocked with `WET_BALING_COMBUSTION_RISK` | `manage_forage`, `sell_forage` (recover remainder) | `forage.ts#advanceForageNight:824–888`; `markets.ts#sell_forage:788–795` (source-verified) |
-| Grounded baler (<40) | `MACHINE_GROUNDED` notice; `machineWorkRateFactor` 0, order paused | `repair_machine`, `schedule_maintenance` | `machinery.ts#machineGrounded`, `#GROUNDED_CONDITION`, `#machineWorkRateFactor`; `machinery-system.ts:335–348,640–648` (source-verified) |
-| Broken baler | `outOfService` + `readyTick`; cannot bind or progress | `repair_machine` | `machinery.ts#rollBreakdown`, `#machineRepairQuote`; `machine-capability.ts` bind gate (source-verified) |
-| Failed cold start / exposure | `coldStartRiskPct` alert; bounded exposure loss | `refuel` (winter grade), `lay_up_machine` | `machinery.ts#coldStartFailureRisk`, `#machineColdExposureLossPct`; `observe-alerts.ts:1671–1675` (source-verified) |
-| Rejected repair | `MACHINE_AT_FULL_CONDITION` / `REPAIR_ALREADY_PENDING` / `INSUFFICIENT_SKILL` / cash check — state unchanged | `repair_machine` with valid args/worker | `machinery-repair.ts:118–235` (source-verified) |
-| Full storage | `STORAGE_FULL` with `availableKg`, `nextStorage`, `enablingTool` | `manage_forage` / `sell_forage` | `forage.ts#baleForage:1087–1117` (source-verified) |
-| Failed auction | `not_sold`, 7,500¢ fee once, cash otherwise untouched | `relist_machine_auction` | `machinery-auction.ts:234–290`, `relist` entry (source-verified) |
+## Evidence matrix
 
-## Gate assessment
+| Failure | Code(s) | Enabling tool / recoverable? | Evidence class | Result |
+|---|---|---|---|---|
+| Underpowered tractor | `IMPLEMENT_INCOMPATIBLE` (reason names 75 hp) | `configure_machine`; not a dedicated code (F-BAL-10) | source-verified | Pass with friction |
+| Wet / curing windrow | `WET_BALING_COMBUSTION_RISK`, `PREREQUISITE` → `FORAGE_BALE_BLOCKED` (resumable) | windrow retained; retry after curing | source-verified | Pass (cost reversal partial — F-BAL-03) |
+| Untrafficable field | `workWindowGateForOrder` code (`UNSAFE_WINDOW`/trafficability) with `enablingTool` | retry after dry; `trafficOverride` forces with wear | source-verified | Pass |
+| Missing operator | `NO_OPERATOR` / `OPERATOR_EXHAUSTED` | `manage_workforce` / `hire_worker` | source-verified | Pass |
+| Combustion-risk bales | `FORAGE_COMBUSTION` notice (Night) | `manage_forage` → `sell_forage`; residual sellable | source-verified | Pass |
+| Grounded / broken baler | `MACHINE_OUT_OF_SERVICE` (`grounded_until_serviced`), `machineGrounded`, breakdown pause | `repair_machine` | source-verified | Pass |
+| Failed cold start | `coldStartRiskPct` + breakdown; `MACHINE_COLD_EXPOSURE` | `lay_up_machine` / `unlay_machine` / `repair_machine` | source-verified | Pass |
+| Rejected repair | `INSUFFICIENT_CASH`, `ALREADY_SETTLED`, `REPAIR_ALREADY_PENDING`, `MACHINE_AT_FULL_CONDITION`, `INSUFFICIENT_SKILL`, `PARTS_UNAVAILABLE` | no debit on refusal | source-verified | Pass |
+| Full storage | `STORAGE_FULL` with `nextStorage` or `enablingTool: sell_forage` | `manage_forage` | source-verified | Pass |
+| Failed auction | `not_sold` + `MACHINE_AUCTION_UNSOLD` + 7,500¢ once | `relist_machine_auction` | source-verified | Pass |
+| Rejected bale creates no bale/feed/cash | `applyForageWorkOrderCompletion` returns `forageBaleBlockedNotice` and does not mint a lot | — | source-verified | Pass (single lot guard) |
+| Seed/list of recovery tools | `NOTICE_TOOL_BY_CODE` (`FORAGE_BALE_BLOCKED → manage_forage`) | `src/farmbench/engine/observe-alerts.ts` (5695) | source-verified | Pass |
 
-- **Exposed / observable** ✅ — `buildObservation` and `noticeEnablingTool` disclose each block and its next tool; `paused_operator` breakdown alerts name both `repair_machine` and `activate_work_order`.
-- **Non-destructive** ✅ — every rejection returns the input state unchanged for the failed action; bale blocks reverse posted costs (`reverseWorkOrderCosts`) and requeue (`requeueBlockedWorkOrder`); a rejected bale creates no lot, feed value or cash.
-- **Retry safe** ✅ — `equipmentOrderKey`, `repairLedgerOnceKey`, auction terminal statuses and `lastColdExposureDay` prevent double-charge/double-post on retry; rebind re-runs the capability verdict.
-- **Recoverable** ✅ — each rejection names a concrete enabling tool; resume clears availability/qualification gates.
+## End-to-end trace
 
-Back to the [pack index](README.md).
+| Layer | Detail |
+|---|---|
+| Public tool/action & schema | every refusal returns `{ state, code, data }` and no state mutation; `data.enablingTool` present on most. |
+| Registration / availability | refusal surfaces on `manage_forage`, `start_work_order`, `activate_work_order`, `configure_machine`, `repair_machine`, `hire_contractor`, `lay_up_machine`. |
+| Handler | `baleForage` / `applyForageWorkOrderCompletion` return the blocked notice; scheduler `requeueBlockedWorkOrder` re-queues the same order (no double completion). |
+| Engine mutation | the windrow stays `status !== 'baled'`; no inventory lot added; `reverseWorkOrderCosts` reverses ledger items (but not wear — F-BAL-03). |
+| Scheduler / Night caller | `createSchedulerSystem` requeues `forage_bale_blocked` once and reverses the ledger. |
+| Persisted state & invariants | no new lot; no `bale` count increment; order status `queued`. |
+| Observation / alert | `buildObservation` exposes `FORAGE_BALE_BLOCKED` and enabling tool; `get_machinery_status` shows `grounded`, `partsStatus`, `readyTick`. |
+| Ledger / NAV settlement | refusal posts no cash; reversal is once-keyed. |
+| Exact source symbol(s) | `src/farmbench/engine/forage.ts#forageBaleBlockedNotice`, `#isForageBaleBlockedResult`; `src/farmbench/engine/scheduler/index.ts#requeueBlockedWorkOrder`, `#reverseWorkOrderCosts`; `src/farmbench/engine/observe-alerts.ts` (`NOTICE_TOOL_BY_CODE`). |
+
+## Detail
+
+- **Non-destructiveness** — a blocked bale leaves the windrow intact and resumable; retry requires only re-dispatching the queued order (no new order id, so no duplicate lot).
+- **Partial recovery** — the cost reversal is ledger-only (F-BAL-03); machine condition wear from the refused pass is not restored.
+- **Specificity** — rejection codes are named and distinct except the shared underpowered-tractor code (F-BAL-10).
+
+## Stage status
+
+**Partially functional (source-verified)** — specific codes and enabling tools exist; cost/wear reversal on a refused bale is partial. No runtime probe.

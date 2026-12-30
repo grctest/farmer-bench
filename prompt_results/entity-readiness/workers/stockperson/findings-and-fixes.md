@@ -1,86 +1,111 @@
-# Findings and fixes — `stockperson` (minSkill 0.5)
+# Findings and fixes
 
-All findings are **source-verified** against current source. No runtime probe was performed.
+Re-derived on 2026-12-30 from the current tree for `prompts/plan-prompt/workers-08-stockperson.md`.
 
-## Severity ranking
+Method: static source verification. Evidence class `source-verified` only — runtime behaviour was not re-probed (no fixed-seed dispatcher probe was authorised in this pass).
 
-| ID | Severity | Title | Gates affected |
-|---|---|---|---|
-| STK-01 | **High** | Night standing-duty rounds bypass care-task supply cost and reserve settlement | Executed, Effective, Settled/durable, Repeatable/economical |
-| STK-02 | Medium | No `SPECIALTY_FOR_OPERATION` stockperson entry; direct `manage_livestock` stock actions are specialty-ungated | Exposed, Reachable |
-| STK-03 | Medium | Drench does not reduce the recorded parasite load (`fecEpg`) | Effective |
-| STK-04 | Low | `workerSkillFactor` not consumed by herd-health/drench outcomes | Executed, Effective |
-| STK-05 | Low | Specialty catalogue not published in the tool surface; hire description omits `stockperson`/`milker` | Exposed, Observable |
+Ranking: **Critical** = core-loop blocker, state corruption, harness crash or money mint; **High** = advertised capability dead, materially misleading, economically exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
 
-Counts: Critical 0 · High 1 · Medium 2 · Low 2.
+## Ranked findings
 
----
+### STK-01 — Critical — Night standing-duty rounds bypass the care-task cost and cash gate
 
-## STK-01 — Night duty rounds bypass care-task cost and reserve settlement (High)
+- **Where:** `src/farmbench/engine/workforce.ts:820` `advanceStandingDuties` → `guardedDutyCareTask` (`workforce.ts:591`) → `recordCareTask` (`care.ts:459`).
+- **What:** `advanceStandingDuties` records the care task (applying `CARE_TASK_SPECS[task].healthDelta`: vaccinate +1, deworm +1, foot_trim +1, vet +5) without charging `CARE_TASK_SPECS[task].costCents` and without checking `state.finance.cashCents`. The manual path `runDutyRound` (`workforce.ts:645`) checks cash and calls `pay(..., spec.costCents, CARE_EXPENSE_ACCOUNTS[task])`. A nightly roster therefore delivers full health gains (and NAV uplift via livestock value) for free, and a cash-drained farm can still run them. `hor` — a daily `deworm` roster avoids 1,500 c/day of supply; `vaccinate` avoids 5,000 c/interval; `vet` avoids 15,000 c/interval.
+- **Fix:** in `advanceStandingDuties`, before `guardedDutyCareTask`, mirror `runDutyRound`: if `state.finance.cashCents < spec.costCents`, emit a `DUTY_UNAVAILABLE` notice with a structured `enablingTool: 'borrow_operating_line'` and skip; otherwise call the same `pay(...)` helper (once-keyed per duty/day) and return the debited state into `guardedDutyCareTask`. Reuse `runDutyRound`'s ordering so both paths settle identically.
+- **Positive regression:** book `roster deworm` on a stockperson with 10,000 c cash; advance to Night; assert `veterinary` debit 1,500 c, cash reduced by 1,500 c, `healthPct` lifted once, and a second Night does not re-charge the same day.
+- **Negative regression:** set cash to 100 c; advance a due `vet` duty; assert no care task recorded, `healthPct` unchanged, cash unchanged, and a notice naming the funding tool.
 
-**Evidence.** `src/farmbench/engine/workforce.ts#advanceStandingDuties` L760–762: for a present/late rostered hand with a `herdId`, it calls `recordCareTask(next, duty.herdId, duty.task, clock)` and nothing else. `src/farmbench/engine/care.ts#recordCareTask` L511–515 explicitly documents "Money is posted by the calling tool; this helper never touches cash." The manual counterpart `workforce.ts#runDutyRound` L552–561 calls the private `pay()` helper (`CARE_EXPENSE_ACCOUNTS[task]`, cost `CARE_TASK_SPECS[task].costCents`) before `recordCareTask`; the day path `src/farmbench/tools/registry/animal-care.ts#husbandry_task` L552–615 posts `spec.costCents` + wage and calls `creditCareReserves`. The Night path runs every night: `delegation.ts#advanceDelegationNight` L584 → `workforce.ts#advanceStandingDuties`; `labor-system.ts#createLaborSystem` L647–650 (and owner-only L636). Wages for duty hours *are* settled at Night (`labor-system.ts` L670–680, L756–782 via `workforce.ts#dutyHoursForWorkerOnDay` L948–974), so this is a **supply-cost/reserve** bypass, not a wage bypass. Rostered vaccinate (5,000c), vet (15,000c), deworm (1,500c), foot_trim (3,000c) and shear (2,000c) therefore grant their health effects for free; feed/water reserve draws (`care.ts#creditCareReserves` L615–703) are also skipped by both Night and manual duty paths.
+### STK-02 — High — `manage_livestock` health actions are not stockperson-gated
 
-**Fix (exact file/symbol).** In `src/farmbench/engine/workforce.ts`, factor the `pay()` call out of `#runDutyRound` (or export a shared `settleCareDutyCost`) and call it from `#advanceStandingDuties` inside the `status !== 'no_show' && duty.herdId !== undefined` branch before `recordCareTask`, using `spec.costCents` and `CARE_EXPENSE_ACCOUNTS[duty.task]`; gate on `state.finance.cashCents >= spec.costCents` (else emit `DUTY_UNAVAILABLE`/`INSUFFICIENT_FUNDS` and a `no_show`-style completion, non-destructively). For `feed`/`water` duties, also call `care.ts#creditCareReserves` with the published per-head needs, or route the Night duty through the same `husbandry_task` engine entry point. Apply the same reserve credit in `#runDutyRound`. Update `lat.md/machinery-labor.md` "Worker skill, authority, and standing rosters" to state that Night duty completions post the same care-task supply cost as the day path.
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-parasites.ts:26` `handleParasiteActions` (`drench`, `footbath`, `fec_test`), `registry-livestock-husbandry.ts:1003` `treatLivestock`, `call_vet` handler.
+- **What:** these perform health-sensitive stock work (treatment, drench, footbath, FEC sampling, vet call) with no `SPECIALTY_FOR_CARE_TASK`/`stockOperatorQualified` check and no operator hours/fatigue. Only `husbandry_task` (`registry/animal-care.ts:462`), `manage_herd_work`, `run_herd_diagnostic`, `assign_task` and the care-duty roster enforce `stockperson`. A worker without the specialty (or no worker) can therefore do the work the specialty is advertised to gate.
+- **Fix:** give each of these handlers the same gate as `husbandry_task`: read the optional `operatorId`; when a hired hand is named, require `workerAvailable` + `worker.skill >= SKILL_REQUIRED_FOR_CARE_TASK[task]` + `SPECIALTY_FOR_CARE_TASK[task]` (or `stockOperatorQualified`), returning a typed `OPERATOR_NOT_QUALIFIED` with `enablingTool: 'manage_workforce'`; when no operator is named, either treat as owner (keep allowed) or require a stockperson if any hired labour exists, consistently with `manage_herd_work`. Charge the bound hand's hours through `recordOperatorHoursWorked`/`bindChoreCrew`.
+- **Positive regression:** assign `livestock` hand specialty `stockperson`; `treat` with `operatorId` succeeds, hours billed.
+- **Negative regression:** same hand without stockperson; `treat`/`drench` returns `OPERATOR_NOT_QUALIFIED` and no ledger, health or treatment changes occur.
 
-**Positive regression.** Rostering a stockperson to a nightly `vaccinate` duty and reaching Night with cash ≥5,000c debits `veterinary` 5,000c, credits `cash`, stamps the care ledger + `healthProgramme`/diagnostics, and pays the worker's duty hours once; a second Night tick before the interval does not re-debit.
+### STK-03 — High — `manage_herd_work` empty-`operatorId` bypass; `herd_work` order binds any hand
 
-**Negative regression.** With cash <5,000c, or with `status === 'no_show'`, no ledger entry, no health delta and no completion stamp are written; the alert names `manage_workforce` and the shortfall. A repeated Night tick after a successful duty must not double-post (unique completion id + `careTaskClaimedThisTick`).
+- **Where:** `src/farmbench/engine/routine-husbandry.ts:151` `stockOperatorQualified` (returns true when `operatorId` is `''` or `'W-owner'`), `src/farmbench/engine/herd-work.ts:477` `activateHerdWorkOrder` (binds any employed worker), `scheduler/index.ts:249` `SPECIALTY_FOR_OPERATION` (no `herd_work` entry).
+- **What:** `manage_herd_work` mutating actions only enforce `stockOperatorQualified` on the *optional* `operatorId`. Omitting `operatorId` passes for anyone; `activateHerdWorkOrder` accepts any employed worker; `operatorQualifiedForOperation` never checks a specialty for the `herd_work` order. A non-stockperson hand can be bound to a muster order and a drench/trim/weigh completed with no stockperson qualification and no worker hours/fatigue charged.
+- **Fix:** resolve the acting operator from the bound `herd_work` order (or require an explicit `operatorId` when hired labour exists); require `stockOperatorQualified(state, resolvedOperator)` inside `runDrenchDecision`/`runWeighSession`/`runHoofTrimSession` or in the `manage_herd_work` handler before the switch; add a `specialty` mapping entry / explicit check for `herd_work` and charge the operator's hours. Update `observe-views.ts:7200` `specialtyNote` if a mapping is added.
+- **Positive regression:** bind a `stockperson` hand to the muster order and complete the drench → OK with hours booked.
+- **Negative regression:** bind a plain `field` hand; `manage_herd_work action=drench` (with and without `operatorId`) refuses with `OPERATOR_NOT_QUALIFIED`, leaves the session incomplete and `fecEpg` unchanged.
 
----
+### STK-04 — High — Night duty prerequisite failure still stamps the duty complete
 
-## STK-02 — No `SPECIALTY_FOR_OPERATION` stockperson entry; direct `manage_livestock` stock actions ungated (Medium)
+- **Where:** `src/farmbench/engine/workforce.ts:820` `advanceStandingDuties` — the `guardedDutyCareTask` failure branch.
+- **What:** when `guardedDutyCareTask` returns `{ ok: false }` (no ration lot for `feed`, missing `water_system` for `water`), the code adds a `DUTY_UNAVAILABLE` notice but then falls through, pushes a completion with `status` (`present`/`late`) and (when `status !== 'no_show'`) sets `lastDoneYearIndex`/`lastDoneDay` to today. The care ledger is never stamped, so the herd receives no care while the roster reports the duty done, and it cannot retry until the interval elapses.
+- **Fix:** on a prerequisite failure, push a `no_show` (or explicit `skipped`) completion with `lastDone` unchanged, and do not credit duty hours/pay for that duty; alternatively `continue` after emitting the notice and push a `no_show` record so rotation advances.
+- **Positive regression:** roster `feed` with no ration lot and advance Night: `DUTY_UNAVAILABLE` notice, completion `no_show`, `lastDone` unchanged, herd `lastFed*` unchanged; after ordering a ration lot the next Night records the task.
+- **Negative regression:** with a ration lot present, the same Night advances `lastFed*` and payment exactly once.
 
-**Evidence.** `src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION` L248–269 maps only spray, machine, flower_cut, milking operations — no stockperson key; `WORK_ORDER_OPERATIONS` contains no stock-handling operation. Stock binding is instead via `task-assignments.ts#SPECIALTY_TASK_REQUIREMENTS` L447–459 and `workforce.ts#SPECIALTY_FOR_CARE_TASK` L123–133. Meanwhile `src/farmbench/tools/livestock/registry-livestock-parasites.ts#handleParasiteActions` (fec_test, drench, footbath) and `registry-livestock.ts` stock verbs accept no `operatorId` and perform no specialty check. `observe-views.ts` L4704–4709 publishes a `specialtyNote` disclosing the chore/care authority, so this is disclosed but still narrows the specialty's operational effect to chore/care/diagnostic/herd-work paths.
+### STK-05 — Medium — Two divergent drench paths (`manage_livestock action=drench` vs `manage_herd_work action=drench`)
 
-**Fix (exact file/symbol).** Either (a) add the intended stock operations to `SPECIALTY_FOR_OPERATION` in `src/farmbench/engine/scheduler/index.ts` and introduce the corresponding `WORK_ORDER_OPERATIONS` entries, or (b) keep the chore-only design and make it explicit: add a stockperson `operatorId` gate to `tools/livestock/registry-livestock-parasites.ts#handleParasiteActions` (fec_test/drench/footbath) using `routine-husbandry.ts#stockOperatorQualified`, and document in `lat.md/scheduler.md` that stockperson work is chore/care-only. Update `manage_workforce` description accordingly.
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-parasites.ts:106` `drench` branch vs `src/farmbench/engine/herd-work.ts:665` `runDrenchDecision`.
+- **What:** the mustered path clears `parasiteProgramme.fecEpg` when `efficacy >= 0.9`, stamps a `deworm` care task, moves the drench-resistance accumulator and uses the product's withdrawal ticks. The direct path (`manage_livestock action=drench`) raises `healthPct` but leaves `fecEpg` unchanged (so the persistent burden and `drenchAdvised` remain high), does not stamp `deworm` care, does not update resistance, and uses a hard-coded 48-tick withdrawal.
+- **Fix:** have the direct `drench` handler delegate to `runDrenchDecision` (or at least: when targeted, set `fecEpg = 0`; call `recordCareTask(state, herdId, 'deworm', clock)`; update `drenchResistance`; use the catalogue `rule.defaultWithdrawalTicks`).
+- **Positive regression:** with `fecEpg=500`, after an effective direct drench assert `fecEpg === 0`, a `deworm` care record exists, `drenchResistance` moved and `withdrawalTicks` equals the product rule.
+- **Negative regression:** a blind repeat without a fresh FEC does not clear `fecEpg` and accrues resistance.
 
-**Positive regression.** A named stockperson holding the specialty binds a drench/FEC/herd-work session and the health state changes; a worker without the specialty is refused with `OPERATOR_NOT_QUALIFIED` and no supply consumption.
+### STK-06 — Medium — Stock health outcomes are not skill/performance-scaled
 
-**Negative regression.** An unassigned or sub-0.5 hand cannot bind a stock operation through either the work-order map or the direct livestock action; state, cash and inventories remain unchanged.
+- **Where:** `src/farmbench/engine/care.ts:459` `recordCareTask` (fixed `spec.healthDelta`), `src/farmbench/engine/herd-health-programme.ts:280` result `Math.round(draw*100)/100` (uniform, independent of skill), `workforce.ts:1342` `workerSkillFactor` (callers only `crop-completion-harvest.ts:1464` and `registry-livestock.ts:1753`).
+- **What:** a 0.5 or 1.2 stockperson produces identical health deltas and diagnostic outcomes; coaching, warnings and performance never affect care. This also makes the wait/skill mechanic economically decorative.
+- **Fix:** scale `recordCareTask`'s `healthDelta` (bounded) by a stock skill factor (`workerSkillFactor(state, operatorId)` when an operator is named; 1 for the owner path) and optionally bias the diagnostic `result` by `(skill - minSkill)`; record the operator on the care record so the projection uses the persisted worker.
+- **Positive regression:** two stockpersons at 0.5 and 1.0 performing the same task yield different `healthPct` deltas consistent with the factor (monotonic, bounded).
+- **Negative regression:** an unnamed owner still yields the legacy delta (1) and no worker seam read.
 
----
+### STK-07 — Medium — No stockperson duty models movement/quarantine checks
 
-## STK-03 — Drench does not reduce the recorded parasite load (Medium)
+- **Where:** `CARE_TASKS` (`care.ts:14`), `SPECIALTY_FOR_CARE_TASK` (`workforce.ts:126`), `TASK_KIND_SPECS` (`task-assignments.ts:54`).
+- **What:** the prompt names movement checks and biosecurity progress as stockperson duties; the code exposes them only as direct actions (`manage_livestock action=movement`) and lazy sale-gate checks (`arrivalStandstill`, `checkLivestockSaleAllowed`). There is no care task, standing duty or chore kind for quarantine/movement checks, and a "missed check" produces no Night notice beyond the pre-existing `biosecurity:standstill` alert.
+- **Fix:** add a `quarantine_check`/`movement_check` care task (healthDelta 0, cost 0, hours 0.25) mapped to `stockperson` in `SPECIALTY_FOR_CARE_TASK`, and a Night check that emits a notice when a herd carries a standstill/quarantine not re-verified (or record the check on the herd and clear nothing).
+- **Positive regression:** book `quarantine_check` on a quarantined herd and see the check record on `care.recentTasks` and `lastInspection*`.
+- **Negative regression:** skipping the check leaves the standstill alert in place; the sale gate remains blocked.
 
-**Evidence.** `src/farmbench/tools/livestock/registry-livestock-parasites.ts#handleParasiteActions`, `action === 'drench'` L106–189: computes `drenchEfficacy`, posts the fee, records a treatment, raises `healthPct += efficacy*2`, and stamps `parasiteProgramme.drenchPlanId` — it never writes `parasiteProgramme.fecEpg`. `src/farmbench/engine/herd-work.ts#runDrenchDecision` L476–575 likewise records treatment + `drenchResistance` but leaves `fecEpg` unchanged. `fecEpg` is the sole burden input to both `derivedFec` (`tools/registry/herd-work.ts` L44–70) and `drenchAdvised` (`registry-livestock-parasites.ts` L100), so an effective drench leaves the diagnostic and the "drench advised" flag unchanged.
+### STK-08 — Medium — Night duty hours are not bounded by the daily 1.5× shift cap
 
-**Fix (exact file/symbol).** In both `handleParasiteActions` (`drench` branch) and `engine/herd-work.ts#runDrenchDecision`, after computing `outcome.efficacy`, write `parasiteProgramme.fecEpg = Math.max(0, Math.round(fecEpg * (1 - efficacy)))` and stamp `lastFecYearIndex/lastFecDay` to the current clock; carry the reduced value into `derivedFec` and `drenchAdvised`. Keep `drenchEfficacy` as the single authority; do not accept caller `fecEpg` (already ignored in `manage_herd_work`).
+- **Where:** `src/farmbench/engine/workforce.ts:820` (duty hour accrual via `dutyHoursForWorkerOnDay`) vs `scheduler/index.ts` and `assign_task`, which enforce `workerWithinDailyShiftCap`.
+- **What:** multiple due duties can exceed `worker.shiftHours * 1.5` and are still accrued at Night, whereas a work order or chore would be refused. This weakens the shared daily cap and can push a hand into overtime unnoticed.
+- **Fix:** in `advanceStandingDuties`, accumulate the day's duty hours and skip (notice) a duty that would breach `withinOperatorDailyShiftCap` for that hand; or delegate the cap check to `dutyHoursForWorkerOnDay`.
+- **Positive regression:** a 8 h hand (cap 12 h) with three due 1.5-hour duties accrues at most 12 h; any skip carries a notice.
+- **Negative regression:** the cap is not bypassed by splitting into duties.
 
-**Positive regression.** A herd with `fecEpg = 800` receiving an FEC-targeted rotated drench at efficacy 0.95 ends with `fecEpg ≈ 40` and `drenchAdvised: false`; the reduced value feeds the next drench decision.
+### STK-09 — Low — `MANAGE_LIVESTOCK_ACTIONS` export is stale / zero-caller and omits parasite actions
 
-**Negative regression.** A blind repeat (efficacy 0.45) reduces `fecEpg` only to ≈440 and raises resistance; a drench with no FEC record and no product rotation cannot zero the burden or mint a clean diagnostic.
+- **Where:** `src/farmbench/tools/livestock/registry-livestock.ts:3660`.
+- **What:** the exported list has no caller and omits `fec_test` and `drench` (which `handleParasiteActions` serves) while including `footbath`/`fly_control`; the `manage_livestock` description also omits those actions (only `famacha_score`). The live schema is the fallback arg key table, so the actions are callable but undiscoverable from the export/description.
+- **Fix:** add `fec_test`/`drench` to `MANAGE_LIVESTOCK_ACTIONS` (and to the tool description), or delete the zero-caller export and generate the enum from the handler dispatch table.
+- **Positive regression:** schema parity test asserting every handler action appears in the published action vocabulary.
+- **Negative regression:** none expected (doc/type only).
 
----
+### STK-10 — Low — Night duty notices carry the enabling tool only in free text
 
-## STK-04 — `workerSkillFactor` not consumed by herd-health/drench outcomes (Low)
+- **Where:** `workforce.ts:870-895` (`DUTY_UNAVAILABLE` message contains `${blocker.code} (${blocker.enablingTool})`), `workforce.ts:673` (`runDutyRound` returns structured `data.enablingTool`).
+- **What:** the Night path puts the enabling tool inside the message string; the agent must parse text to find `manage_workforce`/`order_input`/`repair_infrastructure_asset`. Manual paths return it in `data`.
+- **Fix:** add a structured `enablingTool` field to the `DUTY_UNAVAILABLE` notice (the `NoticeState` type may need a field or the notice code map may need an entry).
+- **Positive regression:** a Night `DUTY_UNAVAILABLE` notice has `enablingTool: 'manage_workforce'` in its data/fields.
+- **Negative regression:** n/a.
 
-**Evidence.** `src/farmbench/engine/workforce.ts#workerSkillFactor` L1190–1209 is consumed by `task-assignments.ts#planChore` via `registry/labor.ts` L1251 (chore work quality, including `night_check`/`lambing_watch`/`feeding_assist`), by `crop-completion-harvest.ts` L1379 (harvest) and `registry-livestock.ts` L1747 (milking). It is **not** called by `herd-health-programme.ts#runHealthDiagnostic` (which takes `operatorSkill` only as a gate), `herd-work.ts#runDrenchDecision`, `livestock-depth.ts#bodyConditionScore`, or footbath/shear/disposal outcome helpers. A high-performing, skilled stockperson therefore gets no better health outcome than a barely-qualified one beyond the 0.5 floor.
+### STK-11 — Medium — No per-task PPE/biosecurity gate for deadstock, quarantine or vet duties
 
-**Fix (exact file/symbol).** Thread `workerSkillFactor(state, operatorId)` (state-derived) into the result/outcome of `src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic` (e.g., scale diagnostic noise or SCC measurement toward truth) and `src/farmbench/engine/herd-work.ts#runDrenchDecision` (e.g., scale `outcome.efficacy` within its published bound) via the tool handlers `tools/registry/herd-health.ts` and `tools/registry/herd-work.ts`. Never accept a caller-supplied skill factor.
+- **Where:** `src/farmbench/engine/labour-compliance.ts` `ppeStatus` (farm-level factor), `src/farmbench/engine/labor-system.ts:246` `rollInjury`.
+- **What:** PPE lowers the Night injury hazard globally; it never gates a disposal, quarantine or vet action. A stockperson can dispose of dead stock, handle quarantine or assist a vet with no PPE stock.
+- **Fix:** add a pre-task PPE check (drawing from `PPE_PROFILES`/`usablePPEQuantity`) for the dispose/quarantine/vet care tasks, returning a typed `PPE_REQUIRED` with `enablingTool: 'buy_ppe'` (or the registered purchasing tool); count the allocated quantity as used.
+- **Positive regression:** with PPE stock, dispose succeeds; without, it is refused with `PPE_REQUIRED`.
+- **Negative regression:** the injury hazard factor remains unchanged for tasks that do not require PPE.
 
-**Positive regression.** A skilled, rested, high-performance stockperson yields a tighter FEC/SCC reading and a higher realized drench efficacy than a minimally-qualified hand under the same seed.
+## Open / non-findings confirmed in source
 
-**Negative regression.** A fatigued or low-performance hand gets a degraded outcome, and a hand below the specialty floor is still refused before any health variable changes.
+- `stockperson` is a specialty (`WORKER_SPECIALTIES.stockperson`, label "Stock handling and health", `minSkill 0.5`), not a role; no stockperson role or wage band.
+- `setWorkerSpecialty` enforces the skill floor; `manage_workforce action=hire` + specialty rolls back to pre-hire state on failure.
+- `SPECIALTY_FOR_OPERATION` has no stockperson entry by design (documented in `observe-views.ts:7200`); stock work is bound via `SPECIALTY_TASK_REQUIREMENTS` and `SPECIALTY_FOR_CARE_TASK`.
+- Payroll, overtime, workers' comp, payroll penalty, morale, resignation risk, injury, illness and night-work exposure are live and persisted.
+- BCS, FEC-diagnostic, quarantine, deadstock compounding, disposal, footprint standstill and the observation path are wired.
+- `rollInjury` and `runNightDomainPasses` remain internal (not exported) — expected, not a defect.
 
----
+## Regression harness notes
 
-## STK-05 — Specialty catalogue not published in the tool surface (Low)
-
-**Evidence.** `WORKER_SPECIALTIES` is exported from `engine/workforce.ts` and used internally (`registry/workforce.ts` L225/255, `registry-livestock.ts` L1366, `registry-work-order-activation.ts` L451/475), but no `manage_workforce` action returns the catalogue: `specialty` action only assigns and returns the assigned `minSkill` (L213–233), `status` returns only the worker's own specialty (L235–260). The `manage_workforce` hire description (L42) names only `spray_hand` and `machine_operator` as specialty examples. An agent must consult `lat.md` to learn that `stockperson` is a valid id.
-
-**Fix (exact file/symbol).** Add a `specialties` action to `tools/registry/workforce.ts#workforceToolEntries` returning `WORKER_SPECIALTIES` as `{id, label, minSkill}` plus the care/chore task maps, and add `stockperson` and `milker` to the hire description. Keep the closed vocabulary in `engine/workforce.ts#WORKER_SPECIALTIES` as the single source.
-
-**Positive regression.** `manage_workforce action=specialties` lists `stockperson` with label "Stock handling and health" and `minSkill 0.5`; the agent then assigns it without external docs.
-
-**Negative regression.** An unknown specialty id is still refused with `VALIDATION_ERROR` and unchanged state; the new action is read-only and cannot mutate a worker seam.
-
----
-
-## Resolved since prior audit
-
-The prior report in this folder (historical lead only) carried STK-A1 (no work-order specialty mapping) and STK-A2 (prior STK-01 "unverified"). Current source re-derivation:
-
-- **No finding was resolved.** STK-A1 is still true and is retained as STK-02 (Medium). The prior STK-A2 caveat is now **source-confirmed open** and promoted to STK-01 (High) with an exact code path and fix.
-- The prompt's "Current implementation notes (post-remediation)" items are confirmed still holding and are **not** re-reported: per-role wage bands and the 1.5× overtime multiplier (`labour.json`, `labour-management.ts#ROLE_WAGE_BAND`), `orderHours = 0` at Night (`labor-system.ts` L756–758), named-lessor standing in NAV, supplier/buyer standing, certification gates, present/late/no_show duty status with `SPECIALTY_FOR_CARE_TASK`/`SPECIALTY_TASK_REQUIREMENTS` gating, `MAX_SPEND_AUTHORITY_CENTS` and `regulatorStandingView`. New/renamed symbols `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` (`delegation.ts` L41), `MAX_SPEND_AUTHORITY_CENTS` (`workforce.ts` L68), `regulatorStandingView` and `workWindowGateForOrder` are present in current source.
-
-No runtime probe was performed; no claim in this report is `runtime-probed`.
+- Each finding's scenarios belong in the existing unit suite (`tests/unit/`): add a focused test per finding rather than a broad snapshot. Test seeds should be fixed and deterministic.
+- A fixed-seed 365-day dispatcher probe was not run (no operator authorisation). When authorised, one should cover: assign stockperson → roster a care duty → advance 365 days → assert terminal state, no invariant failure, and the STK-01/STK-04 fixes.

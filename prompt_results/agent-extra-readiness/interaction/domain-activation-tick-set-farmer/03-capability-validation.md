@@ -1,83 +1,65 @@
-# Stage 3 — Capability validation
+# Capability validation
 
-**Question (prompt §3.3, §4):** trace `assertDomainCapabilities` and the
-capability map; does activation actually validate the new domain's capabilities
-at a live mutation boundary, or is this an advisory/cosmetic helper?
+## Scope
 
-## What the design says
+Trace `assertDomainCapabilities` and the capability map; does activation actually validate the
+new domain's capabilities at a live mutation boundary?
 
-- `lat.md/state-model#State model#Active domains` — `domainCapabilityMap`
-  "reports both `enabled` and `present`: legacy state legitimately omits a seam,
-  but a domain claiming to be enabled without the state that proves it is an
-  error. This is the guard that keeps a tool from operating on an enterprise
-  whose state seam was never populated"; `assertDomainCapabilities` "fails if a
-  dependent system runs without its domain".
-- `lat.md/architecture#Architecture#Run lifecycle#Run creation and phase ticking`
-  — `createRun` admits state only after "invariant, catalog-reference and
-  domain-capability checks".
+## What the code does
 
-## Live caller chain (source-verified)
-
-`src/farmbench/engine/active-domains.ts#assertDomainCapabilities` (lines 155-163)
-loops over `domainCapabilityMap(state)` and throws only when
+`src/farmbench/engine/active-domains.ts#domainCapabilityMap` builds rows
+`{ domain, enabled, present, note }`. `assertDomainCapabilities` throws only when
 `capability.enabled && !capability.present`.
 
-Live callers:
+Live caller chain (all in `src/farmbench/engine/facade.ts`):
 
-1. `src/farmbench/engine/facade.ts#createRun` — `assertDomainCapabilities(state)`
-   at facade.ts:220 (after `assertStateInvariants`, `assertNoCatalogReferences`).
-2. `src/farmbench/engine/facade.ts#restoreRun` — facade.ts:280.
-3. `src/farmbench/engine/facade.ts#endPhase` — facade.ts:334, inside
-   `if (validate)`, i.e. Night close or `FARMBENCH_VALIDATE=always`.
-4. `src/farmbench/engine/facade.ts#applyFieldZones` — facade.ts:384.
+- `createRun` — `facade.ts:223`
+- `restoreRun` — `facade.ts:283`
+- `endPhase` — `facade.ts:338`, only when `validate` is true (`validateAlways` or night close)
+- `applyFieldZones` — `facade.ts:388` (zero production callers; test-only)
 
-A fifth consumer, `src/farmbench/engine/observe-alerts.ts#enterpriseAlerts`
-(lines 1841-1853), uses the same `!enabled || present` skip to emit high-severity
-`domain:<name>` alerts.
+The dispatcher's per-tool commit boundary checks state invariants and catalog references
+(`src/farmbench/runner/dispatcher.ts:1660-1665`) but does **not** call `assertDomainCapabilities`.
 
-**Not a caller:** `src/farmbench/runner/dispatcher.ts#invokeToolCore` commit path
-(lines 1608-1640) runs `assertStateInvariants` and `assertNoCatalogReferences`
-only. A mid-season `buy_livestock` / `manage_bees establish` / `buy_machine`
-mutation is therefore committed **without** the capability gate. So the gate is
-not at the live activation mutation boundary the prompt asks about.
+## Why the gate is cosmetic (F1)
 
-## Why the gate cannot fire (top finding)
+For every row, `enabled` and `present` are computed from the same state predicate:
 
-Compare each row of `domainCapabilityMap` (`active-domains.ts:49-107`):
+| Domain | `enabled` | `present` |
+|---|---|---|
+| livestock | `has('livestock')` = `state.livestock.length > 0` | `Array.isArray(state.livestock)` |
+| apiary | `has('apiary')` = `state.apiary.length > 0` | `Array.isArray(state.apiary)` |
+| machinery | `has('machinery')` | `Array.isArray(state.machinery?.machines)` |
+| storage | `has('storage')` | `Array.isArray(state.structures)` |
+| manure | `initialFiledAt !== undefined` | same expression |
+| aquaculture | `ponds.length > 0` | same expression |
+| extendedSystems | `extendedSystems !== undefined` | same expression |
 
-| domain | `enabled` source | `present` source | Can `enabled && !present`? |
-|---|---|---|---|
-| livestock | `state.livestock.length > 0` | `Array.isArray(state.livestock)` | No — non-empty implies array |
-| apiary | `state.apiary.length > 0` | `Array.isArray(state.apiary)` | No |
-| machinery | `state.machinery.machines.length > 0` | `Array.isArray(state.machinery?.machines)` | No |
-| storage | `state.structures.length > 0` | `Array.isArray(state.structures)` | No |
-| manure | `MMP.initialFiledAt !== undefined` | *same expression* | No — identical |
-| aquaculture | `ponds.length > 0` | *same expression* | No — identical |
-| extendedSystems | `state.extendedSystems !== undefined` | *same expression* | No — identical |
+`enabled` can only be true when the corresponding state exists, so `enabled && !present` is
+unreachable for invariant-valid state; `assertStateInvariants` rejects malformed state first.
+There is no configuration source that could enable a domain without state, which is what the
+`lat.md/state-model.md#Active domains` contract claims this guard catches.
 
-`enabled` is always either a stricter condition than `present` or the exact same
-expression. Since `assertStateInvariants` runs before every call above, no
-reachable `FarmState` can satisfy `enabled && !present`. **`assertDomainCapabilities`
-is tautologically non-failing: it is a published helper with live callers but no
-enforcement effect**, and `enterpriseAlerts` has the same dead branch. This is
-exactly the "advisory-only seam" the prompt flagged as the open question.
+## Probe (seed `"1"`)
 
-**Coverage gap:** the map has no row for `farm` or `bees`, both of which
-`activeDomains` returns. `enterpriseCapabilityReport` special-cases them
-("base enterprise, always active" / "hive work is served by the apiary domain"),
-but the gate and the alert loop do not consider them at all. An apiary-active
-farm's `bees` domain is never independently validated.
+- `assertDomainCapabilities(baseState)` and `assertDomainCapabilities(grownState)` after apiary
+  activation both returned without throwing.
+- Every capability row reported `enabledImpliesPresent = true` (probe B).
+- On a fresh farm the apiary row is `{ enabled: false, present: true, note: "no apiary state
+  (legacy)" }` — `present` is true because apiary is a permanent core array, so it does not
+  separate intentionally absent seams from misconfigured ones.
+- No test in `tests/` references `assertDomainCapabilities` or exercises a failure.
 
-## Verdict
+## What works / what is broken
 
-- **Works:** the helper is genuinely called at run creation, restore, Night
-  close, and zone commit; `enabled`/`present` are reported honestly in
-  observation.
-- **Broken (High):** the gate cannot reject any misconfiguration; no activation
-  validation at the tool boundary; two active domains have no capability row.
+- **Works:** the check is wired into create/restore/night-close and order-safe.
+- **Broken:** the capability check cannot fail on realistic state and therefore provides no
+  enforcement; the "present" flag is not an independent evidence source for the core arrays.
+- **Missing:** no live check at the per-tool mutation boundary, so a handler that produced bad
+  domain state would be caught by `assertStateInvariants` (if at all) rather than by this gate.
 
-**Fixes (F1/F2/F3):** see `findings-and-fixes.md`. In short: give `present` a
-structurally stricter definition than `enabled` (or introduce an independent
-domain-claim seam written by activation handlers) so the gate can actually fire;
-add `farm` and `bees` rows; and call the gate in `invokeToolCore` for mutations
-that create a domain.
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1)
+- Outcome: **cosmetic / advisory only** — not a real enforcement gate.
+

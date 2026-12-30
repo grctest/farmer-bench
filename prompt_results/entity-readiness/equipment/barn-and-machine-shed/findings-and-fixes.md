@@ -1,100 +1,49 @@
-# Findings and fixes — barn / machine_shed entity readiness
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Each finding names the exact file/symbol to change and a paired positive and negative regression scenario. All findings below are **source-verified**; no runtime probe was performed.
+Re-derived on 2026-12-29 from the current tree for `prompts/plan-prompt/equipment-36-barn-and-machine-shed.md`.
 
-| ID | Severity | Status | Title |
+Method: source-first trace from `TOOL_REGISTRY` through handlers, engine mutations, Night/event callers, observation, ledger/NAV and invariants. Evidence class `source-verified`; a small number of arithmetic/control-flow checks were run **in-process** against the registered handlers (not a dispatcher probe). Runtime dispatch was not re-probed.
+
+Prior report findings were replaced. Resolved items from the remediation note (COMMON-06, COMMON-08, post-invoke invariants, unconditional odometer, live 20-head loss) were re-verified and are not re-reported.
+
+| Id | Severity | Finding | Fix |
 |---|---|---|---|
-| BS-STRUCTURE-STORM-SCOPE | High | Open | Every storm damages every structure; no structure-level event dedup |
-| BS-BARN-CAPACITY-MOVE-ONLY | Medium | Open | 20-head loss is a move-time gate only; no eviction, production effect or invariant |
-| BS-SHELTER-CREDIT | Medium | Open | Bare `laidUp` stamp earns cover without a live shed check (BS-01) |
-| BS-FLOOD-PROTECTION-HORIZON | Medium | Open | Protection `throughDay`/year is written but never enforced |
-| BS-REPAIR-LOADER-GATE | Medium | Open | `repair_structure` unreachable from the opening fleet |
-| BS-OPEN-NAV-BASIS | Medium | Open (re-verified from historical) | Opening basis diverges from published build basis |
-| BS-STRUCTURE-DISPOSAL-IN-USE | Low | Open | Sale refuses while in use rather than removing stored equipment |
+| F-BMS-01 | **High** | The "structure is housing a herd" sale gate is unreachable in the real flow. `structureInUse` (`src/farmbench/tools/registry/structures.ts:130`) tests `herd.housingId === structureId`, but `move_herd` writes the `HousingState` id (`HSG-*`) and `HousingState` (`src/farmbench/engine/housing.ts:79`) has no `structureId`. Verified in-process: create pen capped by the barn (100 head), move 60 head, then `sell_structure { structureId: 'barn' }` returns **OK** with 2 410 000c proceeds. The barn's capacity survives its own sale, and after sale the cap is recomputed without the barn so the 20-head failure penalty can never apply. | Add `readonly structureId?: string` to `HousingState`; set it to `'barn'` in `invokeCreateHousing` when `state.structures` holds the barn (and keep the facility branch unchanged). In `structureInUse`, check `state.housings.some(h => h.structureId === structureId && housingOccupancy(state.housings, state.livestock).get(h.id) > 0)` in addition to the existing `herd.housingId` check. Add `assertStructureReferences` coverage: no `housing.structureId` may name a missing structure while occupied. In `invokeMoveHerd`/`invokeCreateHousing`, treat a missing `barn` structure as `sqFtCapacity === 0` for structure-backed housing. |
+| F-BMS-02 | **High** | Restoration is throttled: `applyStructureConstruction` refuses a second construct gain per structure per crop year (`structure.constructYearIndex === clock.yearIndex`, verified in-process: `WO-1 applied true`, `WO-2 applied false`, next year `true`) and `repair_structure` consumes `constructReady`. In-year maximum is +10 (construct) + 25 (`STRUCTURE_REPAIR_MAX_CONDITION_GAIN_PCT`) = **+35**, so a storm-failed barn (condition 0, −20 head) needs ≥3 crop years. On top of that, no opening fleet machine carries `construct` (only `skid_loader*` in `catalog/data/equipment.json`), so the first repair needs a 3 000 000c new / 1 575 000c used loader plus a 150 000c bucket. | Either (a) allow multiple construct gains per year with a per-year cap on total gain (e.g. replace `constructYearIndex === yearIndex` with a bounded `constructGainYearTotalPct < 40` field), or (b) let `repair_structure` clear the construct gate after a paid contractor booking (`hire_contractor` custom-hire) instead of requiring a completed loader job, and/or (c) add a `skid_loader` + bucket to the opening fleet so a first-year repair path exists. Keep the per-call 25-point ceiling. |
+| F-BMS-03 | Medium | A stale `laidUp` stamp consumes shed floor area forever. `coveredShedForLayUp` (`src/farmbench/tools/registry/machinery-logistics.ts:1497`) and `coveredShedForNightLayUp` (`src/farmbench/engine/machinery-system.ts:2584`) count `laidUp === true` with **no year filter**, while `layUpProtectionActive` expires on `layUpThroughYearIndex`. In year 2 the expired machine still blocks the shed, no Night re-cover can occur (`NO_COVERED_SHED`), and cold exposure resumes with no actionable hint. The `laidUp` flag is never auto-cleared anywhere in the engine. | Filter occupancy by the live cover predicate: reuse `layUpProtectionActive(machine, clock.yearIndex)` (or `machineLaidUpForYear`) in both occupancy counts. In `applyMachineLayUp`, clear `laidUp`/`layUpStructureId`/year stamps when `layUpThroughYearIndex < clock.yearIndex` before the occupancy scan. Include `enablingTool: 'draw_machine_from_layup'` in the `NO_COVERED_SHED` notice payload. |
+| F-BMS-04 | Medium | `create_housing` (a generated-schema tool) advertises no `kind` field. `findTool('create_housing').inputSchema.properties` contains `housing_kind`, `housingId`, `acres`, `pasture_acres`, `ventilation_on`, `brooder_temp_c`, … but not the `kind` its handler reads (`stringArg(input,'kind')`, `VALIDATION_ERROR` without it). `facilityId`, `capacityHead`, `condition`, `beddingKind`, `ventilation`, `predatorProofed` are also absent because `mutationToolArgKeys` keeps only description words + the recorded handler surface. Dispatch still validates through the broad livestock domain schema (`validateToolArgs` accepted `kind`), so this is an advertisement/discoverability defect, not a hard failure. | Give `create_housing` an explicit closed `inputSchema` (like `move_herd`) declaring `kind` with the `['freerange','pasture','confinement','freestall','brooder','pen']` enum, `housingId`/`housing_id`, `facilityId`/`facility_id`, `capacityHead`/`capacity_head`, `condition`, `areaAcres`, `beddingKind`, `ventilation`, `predatorProofed`. Re-generate `input-schema-fallbacks.json` for the tool. |
+| F-BMS-05 | Medium | Opening and built structures value the same building at different condition-100 bases. Opening barn basis 3 571 429c (2 500 000c at condition 70); `STRUCTURE_BUILD_SPECS.barn.fullResaleValueCents` 2 500 000c at 100; `buildFixedStructure` books the built resale at `min(cost, fullResale)` = 2 000 000c at condition 100. A freshly rebuilt barn is worth less than the opening barn at condition 70, and `get_structure_status.resaleValueCents` / NAV disagree for identical physical plants. | Pick one basis: either set `STRUCTURE_BUILD_SPECS.*.fullResaleValueCents` to the opening-derived full-condition value (barn 3 571 429, shed 2 857 143) and keep `costBasisCents = min(cost, fullResale)`, or normalise the opening `STRUCTURES` figures to match the build specs (`resaleValueCents` at condition 70 = 70% of the spec full resale). Whichever is chosen must be the single authority read by `structureSaleGrossCents`, `structureNavBasisCents` and `get_structure_status`. |
+| F-BMS-07 | Medium | Opening structures carry no booked capital, so their sale books the entire net proceeds as income. `structureRecordedCostBasisCents` falls back to `fullResaleValueCents`, so `bookedCostCents` is 3 571 429 but `structure.costBasisCents` is undefined and the `structures` ledger account starts at 0, giving `bookValueCents: 0` and `gainCents: 2 410 000` posted to `other_income`. A full-season income/score can be made to look +2.41M profitable by selling a gifted opening barn. | Stamp `costBasisCents` on opening structures in `buildStartingState` and seed the `structures` ledger account with a matching opening-balance entry, or add an explicit `giftBasis` flag on `StructureState` that `sell_structure` reads to route proceeds to a balance-sheet clearing account instead of `other_income`. Same treatment for `machine_shed` (1 925 000c). |
+| F-BMS-06 | Low | `build_structure` silently drops deferred owner hours. `ownerHoursApplied = min(ownerHours, MAX_DAILY_WORKED_HOURS - workedHoursToday)` and the remainder is returned as `ownerHoursDeferred` but never queued, worked off, or charged. An agent that builds two structures in one day gets 32–40 hours for free. | Persist the remainder on a farm-level `deferredOwnerHours` seam consumed by the next Night's wellbeing charge, or accept a `contractorId` automatically for the deferred share at the published wage. |
+| F-BMS-08 | Low | Two different "failed" thresholds for a structure. `StorageObservation.status` (`src/farmbench/engine/observe-views-slices.ts:254`) returns `failed` when `structure.condition <= 0 || structure.stormDamagePct >= 50`; the service authority `structureProvidesService` and `get_structure_status` use `condition <= 20` (`STRUCTURE_FAILED_CONDITION_PCT`). | Import `STRUCTURE_FAILED_CONDITION_PCT` and use `structure.condition <= STRUCTURE_FAILED_CONDITION_PCT` for the status ladder; keep storm damage as a `watch` band. |
+| F-BMS-09 | Low | `applyStructureWeatherDamage` and `applyMachineStormDamage` are not idempotent per event. Infrastructure assets carry `lastStormDamageEventId` and skip repeats; structures and machines have no such stamp, so calling either helper twice with the same `eventId` double-charges condition. Live event triggering is once per tick, so no live double-charge was found. | Add `lastStormDamageEventId?: string` to `StructureState` and `MachineState`, skip when it equals `input.eventId`, and stamp it on the write. |
+| F-BMS-10 | Low | BS-01 remains open: `machineStormSheltered` (`infrastructure-assets.ts:1638`) returns `true` when `machine.layUpStructureId === undefined`, so a bare `laidUp` stamp is spared storm loss without a live shed check (cold cover uses `layUpCoverActive`, which also returns `true` for a missing shed id). Only reachable from legacy/hand-edited state because `lay_up_machine` always stamps a shed id. | Remove the `if (machine.layUpStructureId === undefined) return true;` early return (treat missing shed as uncovered) in both `machineStormSheltered` and `layUpCoverActive`, or migrate legacy lay-ups on load. |
+| F-BMS-11 | Low | Two overlapping exits from lay-up with different prices: `unlay_machine` charges 8 500c, `draw_machine_from_layup` is free for the same stamp-clearing effect; `sell_structure` and the observations name `draw_machine_from_layup`. | Keep one tool: either remove `unlay_machine` or document it as the "return-to-service with a cleanout" variant and point every `enablingTool` at the free draw-out for a shed-sale unblock. |
+| F-BMS-12 | Low | Prompt-anchor drift. `repairStructureToolEntries` (`machinery-repair.ts:742`) has zero production callers (test slice only); the live registration is `repairToolEntries`. `STRUCTURES`, `lay_up_machine`, `applyMachineOdometer` and `layUpCoverActive` are module-private (not exported). The report treats them as source anchors, not as public API. In `lay_up_machine` the handler accepts `structureId` but the recorded fallback surface does not list it (the hand-written schema does, so no live gap). | No source change required for the audit; if a stable symbol is wanted for providers, export `STRUCTURES` from `scenario.ts` and use `repairToolEntries` in the citation. |
 
-Critical: **0**. High: **1**. Medium: **5**. Low: **1**.
+## Regression scenarios
 
----
+Each finding needs one positive (the mechanic works) and one negative (the guard holds) scenario in `tests/unit/entity-readiness/equipment-barn-and-machine-shed.test.ts`.
 
-## BS-STRUCTURE-STORM-SCOPE — High
+- **F-BMS-01**: positive — create a barn pen, move a herd in, `sell_structure('barn')` returns `PRECONDITION_FAILED` naming `move_herd`; negative — after moving the herd out, the sale succeeds and no `housing.structureId` points at a missing structure (`assertStateInvariants` passes).
+- **F-BMS-02**: positive — a failed barn can be restored above +35 in one crop year (or repaired via the documented contractor path); negative — a second construct gain in the same year still cannot exceed the published ceiling, and `repair_structure` still caps at 25 points.
+- **F-BMS-03**: positive — in year 2 an expired `laidUp` machine frees its shed slot and re-covers in the Night pass; negative — a current-year lay-up still occupies its slot and a 16th machine returns `SHED_FULL`.
+- **F-BMS-04**: positive — the exported `create_housing` schema's `properties` include `kind` with the six-value enum and `required` set; negative — an unknown `kind` is still rejected with `VALIDATION_ERROR`.
+- **F-BMS-05**: positive — a rebuilt barn and an opening barn at the same condition report the same `resaleValueCents` and the same NAV basis; negative — `sell_structure` still cannot pay above the cost basis.
+- **F-BMS-06**: positive — deferred owner hours appear on the next Night's wellbeing workload exactly once; negative — total applied hours never exceed `MAX_DAILY_WORKED_HOURS`.
+- **F-BMS-07**: positive — selling an opening barn does not inflate `other_income`; negative — the cash and `structures` ledger postings still balance and `proceedsCents` is unchanged.
+- **F-BMS-08**: positive — a structure at condition 25 with `stormDamagePct` 60 reports `watch`, not `failed`; negative — condition 20 reports `failed`.
+- **F-BMS-09**: positive — applying the same storm `eventId` twice changes condition once; negative — a different `eventId` still applies the 40% cap again.
+- **F-BMS-10**: positive — a bare `laidUp` machine with no shed id is damaged by a storm; negative — a properly shed-backed lay-up is still spared.
+- **F-BMS-11**: positive — the documented unblock path is free and named by the refusal payload; negative — a second `draw_machine_from_layup` on the same machine returns `ALREADY_DRAWN_OUT`.
 
-**Claim.** `src/farmbench/engine/events.ts` 1189–1195 calls `applyStructureWeatherDamage` with `assetIds` only — no `structureIds` and no `fieldId`. In `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` (target selection at 1335–1347), an empty `structureIds` set with no `fieldId` means *every* `state.structures` entry is damaged by every triggered `fire`/`hail`/`derecho`/`blizzard`/`winter_storm` event. Structures also have no `lastStormDamageEventId` dedup (only infrastructure assets do, at 1380/1409), so repeated triggers compound. This materially distorts the condition/resale/NAV model for the one barn and one shed the persona manages.
+## Deliberate non-findings (verified working)
 
-**Exact fix.** In `src/farmbench/engine/events.ts#createEventSystem`'s damage loop, derive and pass explicit `structureIds` (e.g., from the event's affected structures or field-scoped structure ids) and add a `lastStormDamageEventId` guard in `infrastructure-assets.ts#applyStructureWeatherDamage`'s structure map mirroring the asset guard, so one event id cannot charge the same structure twice.
-
-**Regression scenarios.**
-- Positive: a field-scoped hail event damages only the structure(s) exposed on that field; a barn outside the swath keeps its condition and `stormDamagePct`.
-- Negative: replaying the same event id in a later phase leaves the already-damaged structure's condition and `stormDamagePct` unchanged.
-
-## BS-BARN-CAPACITY-MOVE-ONLY — Medium
-
-**Claim.** `FAILED_BARN_CAPACITY_LOSS_HEAD = 20` (`infrastructure-assets.ts` 1166) has exactly one live consumer: `src/farmbench/tools/registry/housing.ts` 468–477 reduces `capacityHead` only inside the `move_herd` gate. A barn that fails with livestock already housed neither evicts head nor derates daily production, and `src/farmbench/engine/housing.ts#assertHousingInvariants` (787–795) checks only the nominal `capacityHead`. The prompt's "failed capacity actually removes 20 head of housing" is therefore only a move-time consequence.
-
-**Exact fix.** Persist an effective capacity on the housing seam (or re-derive it from `barnCapacityLossHead(state)` in `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` and in `src/farmbench/engine/housing.ts#assertHousingInvariants`), and emit a specific alert when housed head exceeds effective capacity.
-
-**Regression scenarios.**
-- Positive: a barn fails with 40 head housed; effective capacity becomes 20 and the nightly herd pass reflects the over-capacity consequence and alert.
-- Negative: a sound barn with adequate capacity keeps full housing and no penalty.
-
-## BS-SHELTER-CREDIT — Medium
-
-**Claim.** `src/farmbench/engine/machinery-system.ts#layUpCoverActive` line 2414 and `src/farmbench/engine/infrastructure-assets.ts#machineStormSheltered` line 1460 return `true` when `machine.laidUp === true` and `layUpStructureId === undefined`. A bare stamp therefore defeats cold soak and storm damage regardless of any shed's condition. No current public tool creates that stamp, so this is a defensive/legacy-seam gap (the prompt's BS-01 caveat).
-
-**Exact fix.** In both helpers, treat a missing `layUpStructureId` as uncovered (`return false`) instead of `return true`; require a live structure whose `condition > STRUCTURE_FAILED_CONDITION_PCT`.
-
-**Regression scenarios.**
-- Positive: a machine stamped laid-up with no shed id, or pointing at a failed/sold shed, takes cold and storm condition loss.
-- Negative: a machine laid up in a sound, standing shed is spared as before.
-
-## BS-FLOOD-PROTECTION-HORIZON — Medium
-
-**Claim.** `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood` (1695–1705) stamps `floodProtectedThroughDay` and `floodProtectedYearIndex`, but `applyFloodAssetExposure` (1799–1864) reads only `floodProtected === true` and clears it on the first flood night, never checking the horizon. A stamped structure stays spared for any later flood until one consumes the stamp, so the advertised bounded mitigation is open-ended. The tool also calls `protectAssetsFromFlood` with the default `throughDay = clock.day`.
-
-**Exact fix.** In `applyFloodAssetExposure`, gate `wasProtected` on `floodProtectedThroughDay >= clock.day` and `floodProtectedYearIndex === clock.yearIndex`; clear expired stamps without granting the exposure discount. Have `protect_flood_assets` pass an explicit multi-day horizon.
-
-**Regression scenarios.**
-- Positive: a protection stamped through day 120 does not spare a structure on a day-200 flood.
-- Negative: protection stamped through the flood day spares the structure and is consumed exactly once.
-
-## BS-REPAIR-LOADER-GATE — Medium
-
-**Claim.** `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` (`repair_structure`, 499–647) refuses repair unless `constructReady === true` and a completed `construct` work order bound to a delivered, non-grounded, construct-capable machine exists. The opening fleet (`src/farmbench/catalog/data/equipment.json#starting_fleet`, 1001–1062) has no `construct` capability; the only construct rows are purchasable loaders. A storm-broken barn therefore cannot be repaired until the agent buys a loader and books/activates/completes a construct order.
-
-**Exact fix.** Add a contractor/yard variant of `repair_structure` that prices labour from state (no loader requirement), or include one construct-capable machine in `starting_fleet`; keep the existing loader path as an alternative. Update the `PRECONDITION_FAILED` enabling tools accordingly.
-
-**Regression scenarios.**
-- Positive: from a fresh opening, a storm-broken barn reaches `repair_structure` via a published path and gains condition with one ledger posting.
-- Negative: a full-condition barn still returns `STRUCTURE_AT_FULL_CONDITION`, and a caller-supplied condition gain above the published cap is clamped.
-
-## BS-OPEN-NAV-BASIS — Medium (re-verified from a historical lead)
-
-**Claim.** Opening `STRUCTURES` (`scenario.ts` 113–129) store resale at condition 70 and are stamped by `applyStructureConditionWrite` with a derived full-condition basis (barn ≈3,571,428¢, shed ≈2,857,143¢). `STRUCTURE_BUILD_SPECS` (`infrastructure-assets.ts` 347–366) publishes 2,500,000¢ / 2,000,000¢ as the *full-condition* resale of a built barn/shed. NAV's `structures` bucket uses the full basis (`scoring.ts#structureNavBasisCents`), so the opening asset basis exceeds the rebuild basis and a day-0 sale returns the condition-70 resale net of fees. Prior report carried this as "historical, not re-verified"; current source confirms the divergence.
-
-**Exact fix.** Align the two authorities: stamp `fullResaleValueCents` from `STRUCTURE_BUILD_SPECS` in `scenario.ts#STRUCTURES` and derive opening `resaleValueCents` as the condition-scaled value, or document and observe the intended difference in `get_structure_status`/NAV breakdown.
-
-**Regression scenarios.**
-- Positive: opening structure resale and the day-0 `sell_structure` gross reconcile to the same condition-scaled basis with one write-down.
-- Negative: a storm-damaged structure still sells for strictly less than a sound one of the same id.
-
-## BS-STRUCTURE-DISPOSAL-IN-USE — Low
-
-**Claim.** The prompt expects "disposal removes the structure and any stored equipment", but `src/farmbench/tools/registry/structures.ts#structureInUse` (51–173) refuses sale with `PRECONDITION_FAILED` when a structure houses a herd, shelters a laid-up machine, holds inventory or is bound to a work order. Recovery is published (`draw_machine_from_layup`, `move_herd`, `manage_storage`), so this is an expectation mismatch rather than a broken loop.
-
-**Exact fix.** Either document the required evacuation flow in the `sell_structure` description and `lat.md/tool-plumbing.md`, or add an explicit "dispose with evacuation" action that atomically draws stored machines/herds before removal.
-
-**Regression scenarios.**
-- Positive: after `draw_machine_from_layup`, `sell_structure` succeeds and removes the shed with no dangling `layUpStructureId`.
-- Negative: selling while a machine is laid up returns `PRECONDITION_FAILED`, leaving cash, condition and inventory unchanged.
-
----
-
-## Resolved since prior audit
-
-The following were recorded as resolved in the prompt's "Current implementation notes (post-remediation)" and re-checked in current source; they are **not** reported as open findings:
-
-- **COMMON-06** — `recommendationId` is admitted for `buy_machine` by `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` (`DEALER_HANDLER_ARG_KEYS`, lines 1365–1374), with the snake_case alias normalized.
-- **COMMON-08** — lay-up is no longer a silent Night no-op: `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` returns `NO_COVERED_STORAGE`/`SHED_FAILED`/`SHED_FULL`/`ALREADY_LAID_UP` and posts one 8,500c ledger line.
-- **Invariants at post-invoke state** — `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs from `src/farmbench/runner/dispatcher.ts` line 1620.
-- **F-EQ-02** — `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` runs unconditionally on every phase in every ruleset (line 671).
-- **Dormant constants / cold-path shed** — `FAILED_BARN_CAPACITY_LOSS_HEAD` has a live housing caller and `layUpCoverActive` rechecks the shed (the residual gap is tracked separately as BS-SHELTER-CREDIT).
-- The prior pack's **BS-OPEN-NAV** entry ("historical, not re-verified") is now source-re-verified and carried above as BS-OPEN-NAV-BASIS.
+- 40% storm cap per event and 15% flood exposure per event are enforced and cannot be exceeded by a caller value.
+- Flood protection is bounded: paid 25 000c outside a window, free inside, consumed by one exposure night, and per-event idempotent.
+- `FAILED_BARN_CAPACITY_LOSS_HEAD = 20` has a live housing caller (100 → 80 heads).
+- `lay_up_machine` is provider-visible, refuses `NO_COVERED_STORAGE` on the barn, charges 8 500c once, and is idempotent (`ALREADY_LAID_UP`).
+- `repair_structure` reduces `stormDamagePct` proportionally and clears it at full condition; a second claim is refused.
+- `sell_structure` ignores caller prices/transport, prices from condition, and cannot pay above the recorded basis.
+- A sold shed cannot leave a `layUpStructureId` dangling (`assertStructureReferences`).
+- Structure wear runs monthly on the Night path and re-prices resale from a stable basis.

@@ -1,37 +1,25 @@
-# Stage 9 — Harvest execution and quality grading (`sugar_beet`)
+# Stage 09 — Harvest execution and quality grading
 
-**Result: fully functional.** Gates E R X F O S P pass. Evidence: source-verified (no runtime probe).
+**Verdict: Functional (source-side)** — the scoped lifter gate, tare quantity cut, grade and storability persist; the >1 half of the value-factor band is unreachable (F-02).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| `beet_defoliator_lifter` required; generic harvester rejected | `equipment.json#beet_defoliator_lifter` (`crop_scope: ['sugar_beet']`); `scheduler/machine-capability.ts#harvestImplementCoversCrop` (#90), `#machineCapabilityVerdict` (#112), bound-implement root gate (#961-979); `tools/registry/machinery.ts#127` | source-verified |
-| Grading from sugar 11–21% / tare 4–20%, 0.75–1.2 factor | `crop-quality.ts#SUGAR_BEET_QUALITY_BANDS` (#256-262), `#sugarBeetGradeForMeasuredQuality` (#279), `#sugarBeetValueFactorForMeasuredQuality` (#300), `#sugarBeetQuality` (#323) | source-verified |
-| Grade/value persisted on the lot | `crop-quality.ts#harvestQualityOverlay` sugar-beet branch (#999-1025); `crop-completion-harvest.ts#1367-1469` computes `settledValueFactor`/`valueCentsPerUnit`, #1445-1464 grade, #1407-1469 harvested quantity | source-verified |
-| 35 t/ac full yield persisted as integer tonnes | `sugar_beet.json#yield_ceiling` (35 t/ac); `crop-completion.ts#1051-1059` `yieldPotential`; `harvest.ts#harvestToInventory` rounds to safe-integer quantity (#843-849, #912-920) | committed-artifact + source-verified |
-| Rejected work rolls back, no lot minted | `harvest.ts#harvestToInventory` throws on invalid id/quantity/value (#817-827) and refuses cover crops/null price (#809-816); `invokeToolInternal` witnesses unchanged state on refusal | source-verified |
-| Nutrient export reconciles with soil pool | `crop-nutrients.ts#settleCropNutrientsAtHarvest` (#328), called by `crop-completion.ts#1572` and `crop-completion-harvest.ts#830`; export capped at available pool | source-verified |
+| Gate | Verification | Source symbol | Evidence |
+|---|---|---|---|
+| Exposed | `harvest_field` (whole-field and zone) exposed; `beet_defoliator_lifter` is the only harvest implement scoped to `sugar_beet` | `tools/registry/field-work.ts`, `catalog/data/equipment.json:891` | source-verified |
+| Reachable | A generic combine bound to a sugar-beet harvest is refused (`IMPLEMENT_INCOMPATIBLE`); activation requires an owned scoped lifter; `machineCapabilityVerdict` repeats the check | `tools/registry-work-order-harvest.ts:365-395`, `tools/registry-work-order-activation.ts:1400-1640`, `engine/scheduler/machine-capability.ts:1040-1070` | source-verified |
+| Executed | `harvestToInventory` mints an integer-tonne lot (`yieldUnit` = `t`), `valueCents = quantity × valueCentsPerUnit`, saves storage quality; `sugarBeetQuality` produces sugar/tare/grade/value factor; tare cuts yield (`quantityFactor = 1 - tarePct/100`) | `engine/harvest.ts:828-980`, `engine/crop-quality.ts:1043-1073`, `engine/crop-completion-harvest.ts:1492-1560` | source-verified |
+| Effective | Grade is `US No. 1` (≥16% sugar, ≤10% tare), `US No. 2` (≥14%, ≤14%), else `sample`; value factor `1 + (sugar−16.5)×0.03 − max(0,tare−6)×0.006` clamped 0.75–1.2; persists in `storageQuality` and `lot.grade` | `engine/crop-quality.ts:278-380`, `engine/crop-completion-harvest.ts:1552,1691` | source-verified |
+| Effective | Excess N and soil water move sugar/tare; stone dock and grading factor reach the lot; nutrient export reconciles the soil pool; a rejected harvest does not mint inventory (refusal happens before `harvestToInventory`) | `engine/crop-completion-harvest.ts:908,995`, `engine/crop-quality.ts:345` | source-verified |
+| Observable | Pre-harvest: `get_field_status` publishes `sugarBeetQuality` (sugar/tare/grade/valueFactor) and the harvest window; post-harvest: `get_inventory`/`get_storage_status` publish grade and storage quality | `tools/registry/observability.ts:1030-1047`, `tools/registry/storage.ts#get_storage_status` | source-verified |
+| Settled | Harvest posts harvest cost and creates the lot once; `assertStateInvariants` validates lot quantity/value/grade/storageQuality | `engine/crop-completion-harvest.ts`, `engine/state/invariants-sensing-marketing-water.ts` | source-verified |
 
-## Complete trace
+## Trace notes
 
-| Element | Current reality |
-|---|---|
-| Public tool / action + schema | `harvest_field` (`tools/registry/field-work.ts#646`, with `headerId`/`zoneId`/`zones[]`), `manage_harvest`, `configure_machine`, `buy_machine`/`hire_contractor`; closed registry schemas via `registry.ts#844-905`. |
-| Registration / availability | Single registry entry; `availableToolsForState` (#1054) gates by phase/capacity/cash; `machineCapabilityVerdict` gates activation and auto-dispatch. |
-| Handler → mutation | `crop-completion-harvest.ts#applyHarvestCompletion` derives grade/value from stand + field state and calls `harvest.ts#harvestToInventory` (#1407); `harvest-summary.ts#upsertHarvestSummary` records one row per `fieldId:cropId:yearIndex`. |
-| Scheduler / Night caller | Work-order completion fires through the field-operation and work-order hooks in one tick; idempotency keys prevent double settlement; Night `agronomy.ts` ages the resulting lot. |
-| Persisted state / invariant | `InventoryLotState` with `unit: 't'`, integer `quantity`, `valueCents`, `grade`, `storageQuality` (sugar/tare/storability/curingDays), `harvestReport`; `HarvestSummaryRecord` invariants reject duplicate keys, bad day/revenue/net. |
-| Observation / alert | `get_field_status` pre-lift grade/value forecast; `manage_harvest status` returns harvest summaries; harvest explain block reports settled moisture/test weight/loss. |
-| Ledger / NAV | Harvest cost/revenue summary posted once; inventory book value is the cost basis; cash posts at sale, not at lift; NAV includes the lot at `scoring.ts` harvest/ inventory slices. |
-| Evidence class | source-verified. |
+- Integer tonnes: `harvestToInventory` rounds the harvested quantity and rejects unsafe integers; `valueCents` is a safe integer.
+- `valueCentsPerUnit` uses the full `settledValueFactor` (sugar value factor × contract factor × grading × frost ...), but that factor is **not persisted on the lot** (`settledValueFactor` never written), so the sale path cannot see a factor above the grade quote (F-02).
+- A path that bypasses the lifter binding is priced at 6% `lifterBreakagePct` in settlement (`crop-completion-harvest.ts:1349`); through the public tool surface the binding gate refuses first, so this fallback is effectively dead.
 
-## Assessment
+## Relevant findings
 
-A real lift requires the scoped lifter: the root-crop branch of `machineCapabilityVerdict`
-needs the **bound** implement (or explicit header) to cover `sugar_beet`, so a catalog lifter
-owned elsewhere cannot legitimize an incompatible combine. Root breakage/tare and soil tare
-are graded in `sugarBeetQuality` and `harvestQualityOverlay#stoneStatePct`; expected yield is
-an integer tonne lot. Rejected work does not mint a lot and harvest nutrient export is
-capped by the soil pool. Grade and value factor are persisted in `storageQuality` and drive
-the sale paths — see stage 10 for the cash-realization caveats (`SB26-02`, `SB26-03`).
+- F-02 (High): `settledValueFactor` is not stamped on the lot; the sugar-beet value factor >1 cannot lift the payable price at any outlet.

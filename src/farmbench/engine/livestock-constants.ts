@@ -60,6 +60,23 @@ export const HERD_HOUSING_CAPS: Readonly<Record<string, number>> = {
 };
 
 /**
+ * Catalog daily feed baseline (kg/head/day), mirroring
+ * `catalog/data/animals/animals.json`. Kept dependency-free so engine read
+ * paths (reserve cover, winter ration, observation) share one species baseline
+ * without loading the tool-layer catalog.
+ */
+export const DAILY_FEED_KG_PER_HEAD: Readonly<Record<string, number>> = {
+  layer: 0.11,
+  broiler: 0.11,
+  beef_cow_calf: 12,
+  feedlot: 10,
+  sheep: 2,
+  swine: 2.5,
+  dairy_cow: 22,
+  guardian_dog: 0.5,
+};
+
+/**
  * Species whose buy-side cap no longer agrees with the tick-side housing cap.
  * Purpose: a build-time/test assertion surface that keeps the deliberately
  * duplicated maps in sync without an engine -> tools import. Owner: this
@@ -72,3 +89,6 @@ export function divergentHerdCapacitySpecies(
     .filter(([speciesId, cap]) => buySideCaps[speciesId] !== cap)
     .map(([speciesId]) => speciesId);
 }
+
+/** FEC validity window (days): blind drenching past this is resistance farming. */
+export const FEC_VALID_DAYS = 60;

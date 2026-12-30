@@ -1,77 +1,37 @@
-# Stage 8 — Settlement and evidence
+# 08 — Settlement and evidence
 
-Does a fixed-seed 365-day year show margin, P&L and liquidation landing in cash,
-receivables, NAV or buyer standing, or is the book cosmetic?
+Does a fixed-seed 365-day year show margin, P&L and liquidation landing in cash, receivables, NAV or buyer standing, or is the book cosmetic?
 
-## What the docs promise
+## Verdict for the lens
 
-`lat.md/validity-evidence.md` (Counterfactual lens harness): the 120 published lenses each
-have a paired fixed-seed counterfactual in the reference artifact, and a lens whose
-settlement seam is advisory-only is "represented by the nearest priced proxy, named in
-its `seam` field, rather than by a private scoring rule". `lat.md/finance.md`: NAV is a
-projection of posted entries. `lat.md/scoring.md`: scores carry both holding and forced
-liquidation bases.
+**The book is real, not cosmetic.** Over a fixed-seed `1` season the probe showed margin moving from cash to the ledger `margin` asset, nightly marks moving NAV, a margin call being cured by cash deposit, forced liquidations posting balanced P&L and clearing positions, expiry settlement, and final losses landing in cash, accounts payable and NAV.
 
-## Evidence inventory (what actually exists)
+## Probe walkthrough (seed 1)
 
-| Evidence | File/symbol | Covers margin call/liquidation? |
-|---|---|---|
-| Unit test "mark-to-market plus forced liquidation leaves cash and margin balanced" | `tests/unit/engine/enh-futures-settlement-integrity.test.ts` | Yes, at engine level (not run here) |
-| Scripted sales scenario `futures_options_settlement` | `src/farmbench/runner/scripted.ts` lines 744–780; committed in `docs/reference/scripted-year-baseline.json` lines 95–124 | No: buy → close → open option → settle option, same day |
-| Committed reference scenario band | `scripted-year-baseline.json` lines 351–355: `basis: provisional-interim`, NAV ratio band 0.5–3 | Very loose |
-| Persona lens `futures-margin-liquidation-farmer` | `src/farmbench/runner/lifecycle-drivers-environmental.ts` lines 1168–1174; result at `scripted-year-baseline.json` lines 980–987 | **No** |
+| Stage | Observed |
+|---|---|
+| Opening | cash 10,000,000c; NAV 22,137,700c; 0 futures positions; futures tools available |
+| Open four positions | 8,000 short @ 463; 8,000 long @ 463; 4,000 short @ 464; 4,000 long @ 460; margin 8%, fee 1 basis point; cash −888,320 margin −1,110 fees; NAV 22,136,590c |
+| Day 3 expiry | `FUT-0-1-004` settled at expiry with cash +151,200c (margin 147,200 + P&L 4,000) |
+| Day 4 voluntary close | `FUT-0-1-003` closed at engine mark 465 despite `priceCents: 1`; cash +144,294c (margin 148,480 + P&L −4,000 − fee 186) |
+| Day 5 margin call | `FUT-0-1-001` equity 208,320 < floor 227,520 → `MARGIN_CALL`, deadline 7, `enablingTool: deposit_futures_margin` |
+| Day 5 cure | deposit 19,201c posted margin debit / cash credit; call cleared |
+| Day 8/9 forced liquidation | `FUT-0-1-001` liquidated after its day-8 deadline; posting: cash +187,521, margin −315,521, marketing −128,000, `onceKey` set |
+| Day 300 | no open positions; cash 551,847c; margin 0c; NAV 12,386,433c |
+| Day 330 late voluntary close | 2,000 short closed by engine mark 473 (spot 471); P&L +14,000, fee 95, cash +90,705 |
+| Year end | cash −51,740c; cash mirror −51,740c; margin 0c; accounts payable 1,463,260c; NAV 10,071,676c; 0 open positions; 21 futures postings; 4 margin calls; 3 forced liquidations; 1 expiry |
 
-### The persona lens is cosmetic
+`assertLedgerBalanced` passed at the early-window checkpoint and at year end. The final `accounts_payable` of 1,463,260c is the documented mechanism for a loss beyond posted margin (`futuresSettlementEntries`), and the NAV drop from opening shows the results are real.
 
-The lens is declared as
+## What remains unverified or weak
 
-```ts
-marketLens('futures-margin-liquidation-farmer', 'market.corn price', 550, 300,
-           ['margin-held', 'liquidated'])
-```
+- **Season harness note:** to keep the probe under a few minutes, the 365-day clock uses the standard engine `endPhase` with the `markets`, `finance`, `climate` and `events` systems only; the 1m raster agronomy kernel is omitted. It does not touch futures or market prices, but a full default-system season was not wall-clock run in this pass. All agent actions were dispatched through the public tool surface.
+- **Stale margin-call deadline (F-01)** and **year-boundary cure truncation (F-02)** mean forced liquidation timing is not fully correct even though all posted cash is balanced.
+- **Observation discoverability (F-03, F-04)**: the margin state is available via `get_futures_positions` and the `MARGIN_CALL` notice, but the default observation prunes it and the curve tool rejects delivery-day requests.
 
-`marketLens` (`lifecycle-drivers-environmental.ts`, lines 718–744) stocks one corn lot,
-sets the corn price to 550c (careful) or 300c (control), and runs `SALE_STEPS`
-(`sell_spot` after two `end_phase` calls, lines 218–230). It never calls `buy_futures`,
-never posts margin, never marks a position, never breaches maintenance and never
-liquidates. The two arms differ only in the corn sale price, and the committed artifact
-records `pass: true` with a 14,949c cash delta on seed 3. The lens is not flagged
-`proxy: true` even though it prices a different mechanic than its name claims. Its
-neighbour `futures-curve-farmer` is the same shape.
+## Evidence
 
-### What the dispatcher/engine probes in this audit established
+- Probe output: `YEAR_END`, `PROBE_COMPLETE`, day snapshots, `FORCED_LIQUIDATION`, `LATE_VOLUNTARY_CLOSE` in [probes/probe-futures-margin.seed1.out](probes/probe-futures-margin.seed1.out).
+- Source: `src/farmbench/engine/market-system.ts#futuresSettlementEntries`, `#enforceFuturesMaintenance`, `#settleExpiredFutures`; `src/farmbench/engine/ledger.ts`; `src/farmbench/engine/scoring.ts`.
+- Docs: `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/events-markets.md#Contracts and futures`.
 
-- Open: real `margin` debit + `cash` credit + once-keyed fee (seed 1).
-- Mark: state-only; NAV unchanged under a −452,000c unrealized move.
-- Call: issued after a crash, deadline day + 3, notice names
-  `deposit_futures_margin`.
-- Liquidation: balanced posting, margin released, AP for the uncovered loss, position
-  removed.
-- Deposit: can clear a call against a stale mark (live equity still below floor).
-- Expiry: margin returned with no exchange fee.
-- Ids: two live positions with the same id after a close + open.
-
-No 365-day futures run was executed. The only committed long-horizon evidence for this
-persona is the cosmetic lens above, and the only committed end-to-end futures evidence is
-a same-day open/close in the scripted scenario.
-
-## Verdict
-
-The **cash book is real**: margin debits, fee postings, margin releases and uncovered
-losses all land in the ledger and in `finance.cashCents`, and liquidation is balanced.
-The **mark-to-market book is cosmetic with respect to NAV**: unrealized P&L is persisted
-but never priced into either NAV basis, so a 365-day run can end with a deeply
-underwater futures position and an unchanged score. The **persona evidence is
-cosmetic**: the lens named after this mechanic exercises none of it.
-
-## Fix
-
-- Replace the `marketLens` with a real futures lens: open a position through
-  `buy_futures`, set the mark below maintenance in one arm and above in the other,
-  deposit or let it liquidate, and assert a NAV/cash delta. If that is too heavy for the
-  lens harness, mark the lane `proxy: true` and rename it to what it prices.
-- Add a scripted sales scenario `futures_margin_liquidation` (open → crash → call →
-  cure/fail → liquidate) and a 365-day seed-1 attempt that ends with an open position, so
-  the NAV treatment of unrealized P&L is pinned.
-- Tighten the reference band for `futures_options_settlement` from
-  `provisional-interim` 0.5–3 once the scenario actually exercises settlement.

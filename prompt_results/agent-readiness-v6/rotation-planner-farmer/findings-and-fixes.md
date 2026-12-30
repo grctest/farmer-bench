@@ -1,137 +1,37 @@
-# Findings and fixes — rotation-planner farmer (v6 re-audit)
+# Findings and fixes
 
-All current findings are **source-verified** from `src/farmbench`. Runtime was **not re-probed** (no fixed-seed dispatcher probe authorized; no tests run). Finding IDs are new (`RP-*`) except where a prior ID is preserved. Prior reports were consulted only after source findings were formed, to preserve IDs and locate leads — never to establish current status.
+Re-derived 2026-12-29 from current source for
+`prompts/scenario-prompts/89-rotation-planner-farmer.md`. All rows are
+**source-verified** (pure schema/helper evaluation where noted; no dispatcher or
+365-day run). Severity scale: Critical / High / Medium / Low.
 
-## Severity summary
+Baseline: seed 1, ruleset `realism_v1`, opening `standard`, 365-day horizon —
+declared, not executed. R-02 (live harvest rotation context) and the
+`zonedRotationPenaltyFactor` caller (R-05 partial) from the prior wave are
+resolved/closed and are not re-reported.
 
-| ID | Severity | Title | Prior id |
-|---|---|---|---|
-| RP-01 | **High** | Rotation acceptance refuses a tight planting only under an explicit strict policy; default is advisory | R-01 (still open) |
-| RP-02 | Medium | Public `record_crop_plan` does not forward `amend` | new |
-| RP-03 | Medium | Per-field plan id reuse / self-supersede / destructive revision history on repeated filing | new |
-| RP-04 | Medium | `rotationDiversityIndex` is readout-only and not exposed through the public tool surface | new |
-| RP-05 | Medium | Acre-weighted zone rotation penalty applied twice on zoned fields from season 2; field/zone paths disagree | new |
-| RP-06 | Medium | Per-zone crop history hidden from all public read tools; no zone rotation alert | new |
-| RP-07 | Low | `rotationPenaltyForZone` has no live caller (dead helper) | R-05 residual |
-| RP-08 | Low | `zoneStandPlanterParity` has no live caller (new symbol) | new |
-| RP-09 | Low | `amend` absent from declared argument keys of both plan tools | new |
+| Id | Severity | Finding (source-verified) | Exact fix | Regression scenario |
+|---|---|---|---|---|
+| R-01 | High | `rotationAcceptance` is advisory by default, and the only strict gate is unreachable from the public surface: `plant_field`'s closed hand-written schema (`schemaWithExtraArgs`) has no `rotationPolicy`/`strict`/`strictPolicy` key, so `validateToolArgs` rejects it (`must NOT have additional properties`). `strictPolicyFromInput(input, 'rotationPolicy')` at `registry-work-order-planting.ts:1564` can therefore never return `'strict'` from a provider call. | Add `rotationPolicy` (enum advisory or strict) and, if intended, `strict` to the `plant_field` schema extras in `src/farmbench/tools/registry/field-work.ts`; keep `strictPolicyFromInput`. Alternatively state the advisory-only contract and drop the dead strict branch. | Positive: `plant_field {rotationPolicy:'strict'}` on a 2-year continuous-corn field is refused `ROTATION_REJECTED` with `waitUntilYearIndex`/`alternativeCropId`. Negative: the same call with `rotationPolicy:'advisory'` still books and returns the priced warnings. |
+| R-02 | Critical | Crop-plan ids collide and break amendment. `recordCropPlan` mints `CROPPLAN-${yearIndex}-${plans.length + 1}` after replacing the prior field-year plan (`src/farmbench/engine/crop-plan.ts:343`). With two fields, amending A then B produces two plans with the same id (`...-0-3`); `assertCropAnimalCareState` then throws, so the second amendment is rejected `VALIDATION_ERROR`/`INVARIANT_VIOLATION`. A third single-field filing reuses its own id (`supersedes === id`). | Mint the id from a persisted high-water/`nextSequenceAfter` (as leases/paddocks do) or from the maximum existing numeric suffix, and never reuse a superseded id. | Positive: file plans on fields A and B, amend A and B in turn, then amend A again: ids stay unique, `supersedes` chains correctly, invariants pass. Negative: re-filing the same field-year twice must still bump `revision` and set `supersedes` to the immediately prior id. |
+| R-03 | High | Per-zone crop history is hidden state. `get_field_status` returns only the merged `fieldHistory` (`observability.ts:1159`); its zone rows and `get_zone_detail` expose soil/stand/prescription/cells but no `priorCropHistory`/`zoneHistories`, and `zone-observability.ts#buildZoneAlerts` has no rotation readout. A rotation planner cannot see which zone grew which crop before choosing a zone planting. | Add bounded `priorCropHistory` (4 seasons) and `yearsSinceHistoryCrop`/acceptance verdict to each `get_zone_detail` row and `get_field_status` zone row; surface a zone rotation alert with the enabling tool. | Positive: a zoned field with zone Z-01=`potato:year0` returns `priorCropHistory` on `get_zone_detail` and warns before planting potato on Z-01. Negative: a fresh zoned field returns an empty history array, not a fabricated prior crop. |
+| R-04 | High | Zoned harvest skips the continuous-corn yield ceiling. The whole-field path calls `harvestedYield(..., {fieldHistory, cropId})` (`crop-completion-harvest.ts:901`), but `zoneHarvestYieldPerAcre` (`crop-zones.ts:1281`) takes no history/crop context, so a continuous-corn zone keeps 100% of its ceiling. Field and zone paths disagree. | Thread a `HarvestRotationContext` into `zoneHarvestYieldPerAcre` and multiply by `continuousCornFactorForHistory` in both the zone lot-mint and settlement helper (`crop-zone-commit.ts`). | Positive: corn in year 3 on a zone harvests at the 10% ceiling, equal to the whole-field result. Negative: first-year corn on a fresh zone is unchanged (`factor === 1`). |
+| R-05 | Medium | The same rotation penalty is charged in two channels: `plantingRotationQuality` (from `rotationAcceptance.penaltyFactor`) folds into `seedQuality` → `yieldPotential` at planting (`registry-work-order-planting.ts:1598,1631`; `crop-zones.ts#plantZone`), and `refinedRotationQualityFactor`/`zonedRotationPenaltyFactor` apply again to daily `managementQuality` → harvest quality (`agronomy.ts:2071,2075,2321,2325`). Example (source arithmetic, 2-year continuous corn in year 2): `rotationAcceptance.penaltyFactor = 0.80` on yield potential and `refinedRotationQualityFactor = 0.94 × 0.92 × 0.9888 ≈ 0.855` on daily quality. Also the +2% legume-predecessor credit inside `plantingRotationQuality` is killed by `Math.min(1, predictedSeedQuality * rotationQuality)` when the seedbed is clean. | Split the roles: keep `rotationAcceptance` as the hard-gate/acceptance verdict and let `refinedRotationQualityFactor` own the priced quality penalty (or use one factor in one channel), and remove the duplicate legume credit from one path. | Positive: a tight rotation changes exactly one settlement channel once; a crop after soybean is not double-credited nor clipped to no effect. Negative: a clean first-year crop still has `penaltyFactor === 1` and `refinedRotationQualityFactor === 1`. |
+| R-06 | Medium | Repeat-cut zones append duplicate history rows. `harvestZone` calls `appendZoneHistory` on every cut (`crop-zones.ts:1554,1631`) with no once-per-crop-year guard, so a flower zone's `priorCropHistory` carries several `(cropId, yearIndex)` rows for one year while `field.zoneHistories` dedupes them via `withFieldZoneHistories`. `refinedRotationQualityFactor(zone.priorCropHistory, …)` then counts cuts as consecutive seasons. | Use `hasHistoryRecordForCropYear` in `appendZoneHistory` (or route through `withFieldAndZoneHistoryOncePerCropYear`) and keep the cut count in the stand, not the history. | Positive: a 4-cut flower zone in one year keeps one history row per crop-year and matches the deduped field store. Negative: a second cut in the same year adds no rotation pressure. |
+| R-07 | Medium | The v6 observation's rotation view points at the wrong next tool: `src/farmbench/engine/observe.ts:429-443` publishes `{crops, fieldCount, enablingTool: 'check_rotation'}`. `check_rotation` is the livestock paddock-rest check (`registry/housing.ts#invokeCheckRotation`, requires `paddockId`), not crop rotation. It passes the enabling-tool integrity check because it is a registered provider-visible name. | Point crop rotation at `plant_field`/`get_field_status` (with `get_crop_guide` for intervals), or rename the view and split crop from paddock rotation. | Positive: the observation's crop-rotation hint names a crop tool that accepts the suggested args. Negative: a livestock paddock rotation hint must still name `check_rotation`. |
+| R-08 | Medium | `cropPlanLedgerVariance` is not a real field variance: it filters ledger postings by `fieldId` but only harvest stone/rock postings are tagged with `withPostingFieldId` (`crop-completion-harvest.ts:592,633`), and it sums inventory lots by `productId === plan.cropId` across every field and year (`crop-plan.ts:249`), with no year filter. `get_field_budget` therefore reports near-zero realised cost and another field's lots. | Tag every field-attributed posting (seed, fertiliser, spray, fuel, machine) with the field id, and restrict the lot sum to the plan's field/year (lot `harvestReport.fieldId` + `yearIndex`). | Positive: one field's plan variance reconciles only that field-year's postings and lots. Negative: a second field planting the same crop does not enter the first plan's realised lot value. |
+| R-09 | Medium | `record_crop_plan` does not forward `amend`. The handler (`registry/field-work.ts:1955`) never reads `input['amend']`; the generated schema omits it (`exportToolSchemas`), yet the shared domain validation schema accepts it silently because `amend` is in `ALL_TOOL_ARG_KEYS`. Re-recording always amends (`prior` exists), and an `amend:true` call on a field with no plan silently creates the first plan instead of returning `PRECONDITION_FAILED`. | Forward `amend: input['amend'] === true`, add it to the tool description/schema, and return the engine's `PRECONDITION_FAILED` when it is set without a prior plan. | Positive: first `record_crop_plan {amend:true}` is refused; a later one bumps `revision` and sets `supersedes`. Negative: omitting `amend` on a re-record follows the documented replacement path. |
+| R-10 | Medium | Rotation intervals and diversity are not discoverable from the public tools. `get_crop_guide` does not publish `ROTATION_INTERVAL_YEARS`, `ROTATION_PATHOGEN_HOST_GROUPS`, or the legume successorship rule; `rotationDiversityIndex`/`rotationDiversityAdvisory` are called only from the operator dashboard (`_elysia/.../observation.ts:7591`), not from `buildObservation`. The agent must guess intervals (potato/sugar beet/dry bean/alfalfa 3, canola/sunflower 2, corn/soybean 1, cover 0). | Publish the interval/host-group table on `get_crop_guide` and add the diversity advisory to the provider observation. | Positive: `get_crop_guide {crop:'potato'}` returns `rotationIntervalYears: 3` and its host group. Negative: an unknown crop returns no fabricated interval. |
+| R-11 | Medium | `set_tillage_system` is not guarded against pending till/plow orders: set a field to `no_till` while a `till` order is queued, and the dispatcher's `assertStateInvariants` → `assertTillageState` (`invariants-extra.ts:2527`) throws, returning a confusing `INVARIANT_VIOLATION`/`VALIDATION_ERROR`. | Either refuse the change with a specific code naming the pending order (`cancel_work_order`), or update the pending order in the same handler. | Positive: switching to `no_till` under a pending till order is refused with the order id and recovery tool. Negative: switching with no pending order is accepted and reported by `get_field_status`. |
+| R-12 | Low | Three prompt-named helpers have no `src/` caller beyond their declaration: `crop-zones.ts#rotationPenaltyForZone` (1651), `field-history.ts#withPlantingHistoryQuality` (687), `crop-zones.ts#zoneStandPlanterParity` (625). Tests exercise the first two only. | Confirm whether these are intended pure seams; wire them or drop them from the published surface so the claims stay honest. | Positive: a unit test proves any wired helper is reached from a handler/engine path. Negative: reads with no snapshot/state change do not create a false “live” claim. |
+| R-13 | Low | Provider-schema drift for planning tools: `record_crop_plan` exports snake-only identity keys (`field_id`, `crop_id`, `crop`) while validation accepts camelCase too, and its description never mentions replacement. `rotationPolicy` aliases are likewise absent from the closed schemas. | Include both spellings (or document the normalization) and add the replacement/`amend` semantics to the description. | Positive: a schema-conformant provider call with camelCase identity works. Negative: an unknown key is rejected with a specific issue. |
+| R-14 | Medium | `latestCropPlan` ignores the crop year (`crop-plan.ts:368`), so after a year boundary `get_field_budget` can return a prior-year plan: a year-0 amended plan (revision ≥ 1) outranks a year-1 first filing (revision undefined → 0) in the reduction. | Prefer plans for `state.clock.yearIndex`, falling back to the most recent year only when none exists, and sort by `(yearIndex, revision)`. | Positive: after advancing to year 1 and filing a new plan, `get_field_budget` returns the year-1 plan. Negative: a field with only a year-0 plan still returns it with its `yearIndex`, not silently relabelled. |
 
-Critical: 0. High: 1. Medium: 5. Low: 3.
+## Notes
 
----
+- No `src/`, test, catalog, config or `lat.md/` file was modified by this audit.
+- Every fix above needs a positive and a negative regression scenario in the
+  existing `tests/unit/` suite; none was added in this audit pass.
+- No fixed-seed dispatcher probe was executed; the economic result is **not**
+  established (`stage-7-profit.md`).
 
-## RP-01 (High) — rotation acceptance is advisory by default
-
-**Defect.** `rotationAcceptance` (`src/farmbench/engine/field-history.ts#rotationAcceptance`, lines 149–210) returns `accepted:true` with a `penaltyFactor` whenever `input.policy !== 'strict'` (line 201). The only public refusal path is the whole-field planting handler at `src/farmbench/tools/registry-work-order-planting.ts:1509–1536`, which runs the strict verdict only when `strictPolicyFromInput` returns `'strict'`; that helper defaults to `'advisory'` (`registry-work-orders.ts#strictPolicyFromInput`, line 142). The zoned planting handler (line 2112) never runs the strict verdict at all. A rotation architect's default tight/back-to-back sequence is warned (`rotation_interval_short:`) and priced but never refused, and the advertised gate is inert unless a caller opts in — which no provider-facing schema advertises as required.
-
-**Exact fix.** In `field-history.ts#rotationAcceptance`, change the default gating so a published non-zero interval shortfall or consecutive host-crop history yields `accepted:false`/`code:'ROTATION_REJECTED'` with `enablingTool:'plant_field'` when `policy` is `undefined`, keeping `policy:'advisory'` as the explicit free-will opt-in. In `registry-work-order-planting.ts#createPlantingWorkOrder`/`createZonedPlantingWorkOrder`, call `rotationAcceptance` with the resolved policy for **both** whole-field and zoned paths and treat `!accepted` as a rejection with unchanged state. Add `rotationPolicy` to the exported `plant_field`/zoned-plant schema with its default documented.
-
-**Positive regression.** Back-to-back potato (interval 3, yearsSince 0) planted with no policy arg → `ROTATION_REJECTED`, state unchanged, `advice` names the 3-year interval and `enablingTool:'plant_field'`; zoned tight planting behaves identically.
-
-**Negative regression.** Potato after a 3-year diverse interval, or `rotationPolicy:'advisory'` with an explicit override → planting accepted, `penaltyFactor` 1, and only the advisory readout (no rejection).
-
----
-
-## RP-02 (Medium) — public `record_crop_plan` drops `amend`
-
-**Defect.** `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` handler for `record_crop_plan` (lines 1809–1829) constructs the `CropPlanInput` without an `amend` key, so `src/farmbench/engine/crop-plan.ts#recordCropPlan`'s `plan.amend === true` precondition branch (327–329) is unreachable from the public surface. `record_farm_plan` forwards `amend` correctly (`src/farmbench/tools/registry/farm-plan.ts:46`), so the two planning surfaces disagree.
-
-**Exact fix.** In `field-work.ts#record_crop_plan`'s `invoke`, add `amend: input['amend'] === true` to the input object passed to `recordCropPlan`, mirroring `farm-plan.ts:46`; update the tool description to advertise re-baselining. Add `amend` to `TOOL_ARG_KEYS_BY_NAME.record_crop_plan` (see RP-09).
-
-**Positive regression.** `record_crop_plan` with `amend:true` on a field with no current-year plan returns `PRECONDITION_FAILED`; with a prior plan it returns a revised plan with `revision` incremented and `supersedes` set.
-
-**Negative regression.** `record_crop_plan` with a first filing and no `amend` succeeds; an `amend:true` call cannot silently create a first plan.
-
----
-
-## RP-03 (Medium) — crop-plan id reuse and destructive revision history
-
-**Defect.** `src/farmbench/engine/crop-plan.ts#recordCropPlan` (lines 321–364) computes `retained = plans.filter(c => c !== prior)` and `id = CROPPLAN-${year}-${plans.length+1}` from the pre-removal `plans` array. On a second re-filing of the same field+year the array length is unchanged, so the id repeats (`CROPPLAN-y-2`) and `supersedes` is set to that same id (self-reference), while the prior revision is deleted. `assertCropAnimalCareState` (`invariants-extra.ts:466–484`) checks uniqueness only within the one-element array, so no crash, but plan identity is non-unique across revisions and the supersession trail is lost. `recordFarmPlan` keeps all revisions and grows ids monotonically.
-
-**Exact fix.** In `crop-plan.ts#recordCropPlan`, allocate the id from a persisted high-water sequence (e.g. `MAX(existing numeric suffixes)+1` over all retained plans) rather than `plans.length+1`, and stop deleting `prior` — retain the superseded revision (as `farm-plan.ts` does) and have `latestCropPlan` filter superseded ids like `latestFarmPlan` (`farm-plan.ts#latestFarmPlan`). Add an invariant in `assertCropAnimalCareState` that `supersedes !== plan.id` and that ids are unique across all retained revisions.
-
-**Positive regression.** Three consecutive re-filings on one field yield ids `CROPPLAN-y-1/-2/-3`, each `supersedes` naming a distinct earlier id, all three persisted; `get_field_budget` returns the highest-revision non-superseded plan.
-
-**Negative regression.** A repeated filing cannot produce a duplicate id or a self-referencing `supersedes`; the invariant passes on every tick.
-
----
-
-## RP-04 (Medium) — diversity is readout-only and not in the public tool surface
-
-**Defect.** `src/farmbench/engine/field-history.ts#rotationDiversityIndex` (214) and `#rotationDiversityAdvisory` (235) have no live caller in `src/farmbench/tools/**`; the only consumers are `public/engine.ts`/`engine-production.ts` (re-export), `api-manifest.json`, and a private dashboard projection `src/_elysia/app/src/sessions/observation.ts:4696`. No settlement path multiplies the index into quality/yield/NAV. For a persona whose edge is diversity, the advertised metric is invisible to the agent and pays nothing.
-
-**Exact fix.** Either (a) expose the advisory through a registered read tool — add `rotationDiversityAdvisory` to `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` (e.g. a `diversity` block on `get_field_status` keyed by `fieldId`) — or (b) if the intent is explicitly non-economic, mark the index `advisoryOnly:true` in `lat.md/crops.md` and in the tool description and stop advertising it as a strategy lever. If a real economic edge is intended, thread the index into `refinedRotationQualityFactor` **once** (not on top of the existing consecutive/pathogen terms) with a published bound.
-
-**Positive regression.** `get_field_status(fieldId)` returns a diversity advisory with `seasons`, `distinctCrops`, `diversityIndex` and `basis`; a monoculture scores 0 and an all-distinct four-season sequence scores 1.
-
-**Negative regression.** An empty history returns `basis:'empty-history'` with no index; the index still never changes cash or NAV unless the economic option is chosen.
-
----
-
-## RP-05 (Medium) — zone rotation penalty applied twice from season 2
-
-**Defect.** `src/farmbench/engine/field-history.ts#zonedRotationPenaltyFactor` (Z, lines 538–561) is multiplied into daily `managementQuality` at `src/farmbench/engine/agronomy.ts:2042` (R-05 remedy, confirmed live) **and** into `seedQuality` at planting via `plantingRotationQuality` (`field-history.ts:647`, called at `registry-work-order-planting.ts:1537` and `:2112`) on zoned fields whose `zoneHistories` is populated from harvest (`crop-zone-commit.ts#mirrorHarvestZoneHistories:251`). Since `biologicalYield = yieldPotential(×Z) × dailyQualityProduct(×Z×refined)`, Z is squared from the second season on. Zone-less fields instead apply `rotationAcceptance.penaltyFactor` at planting and `refinedRotationQualityFactor` (Z=1) daily, so the field and zone paths disagree. Source-derived arithmetic; runtime not re-probed.
-
-**Exact fix.** Pick one live stage for the acre-weighted zone penalty. Preferred: keep it in the daily `managementQuality` path (`agronomy.ts:2042`) and remove the zoned branch from `plantingRotationQuality` (`field-history.ts:643–648`) so zoned planting uses the same field-level `rotationAcceptance × legumeCredit` as whole-field planting; or, if planting-time is authoritative, drop `zonedRotationPenaltyFactor` from `agronomy.ts:2035–2053` for fields carrying zone stands. Add a comment at both sites naming the single owner and add a parity assertion that a homogeneous-zone field and an equivalent zone-less field receive the same total rotation factor.
-
-**Positive regression.** A zoned field with a tight 2-season history and a homogeneous zone-less field with the same history receive the same total rotation multiplier; the zoned factor is applied exactly once.
-
-**Negative regression.** A clean 3-year rotation on a zoned field yields factor 1 at both planting and daily quality; no Z² haircut on second-season plantings.
-
----
-
-## RP-06 (Medium) — per-zone crop history hidden from public reads
-
-**Defect.** `field.zoneHistories` / per-zone `priorCropHistory` (populated at `crop-zone-commit.ts:251`, seeded at `field-zones.ts:502`) is read by `zonedRotationPenaltyFactor` and `plantingRotationQuality` but no registered tool projects it: `get_field_status` exposes only merged `fieldHistory` (`observability.ts:1115`), `get_zone_detail` exposes soil/stand/prescription/progress, and `src/farmbench/engine/zone-observability.ts#buildZoneAlerts` has no rotation/history alert. The rotation architect is priced on per-zone history it cannot read.
-
-**Exact fix.** Add a per-zone history block to `src/farmbench/tools/registry/observability.ts#get_zone_detail` (rows from `historyForFieldZone(field.zoneHistories, zoneId)` with `cropId`, `yearIndex`, optional `yieldPerAcre`, bounded to 4) and add a rotation prerequisite alert in `zone-observability.ts#buildZoneAlerts` naming `plant_field` as the enabling tool when a planned crop violates its zone's interval.
-
-**Positive regression.** `get_zone_detail(fieldId, zoneId)` returns the zone's last four crop entries and a rotation alert before a tight zone planting.
-
-**Negative regression.** A zone with no history returns an empty series and no alert; standard/zone-less fields unchanged.
-
----
-
-## RP-07 (Low) — `rotationPenaltyForZone` has no live caller
-
-**Defect.** `src/farmbench/engine/crop-zones.ts#rotationPenaltyForZone` (1509–1528) delegates to `rotationAcceptance` but is referenced only at its definition (grep across `src/farmbench`: 1 match). It is a dead helper from the R-05 residual set.
-
-**Exact fix.** Wire it into the zoned planting handler in place of the duplicate `rotationAcceptance` logic (e.g. call `rotationPenaltyForZone(zone, cropId, year)` when composing zoned `seedQuality`), or delete it and consolidate on `field-history.ts#rotationPenaltyForFieldZone`. Keep one owner.
-
-**Positive regression.** A zone-scoped planting reads its penalty through the helper and the result is visible in the work-order effect data.
-
-**Negative regression.** Removing the helper leaves no orphaned import and no change to standard (zone-less) settlement.
-
----
-
-## RP-08 (Low) — `zoneStandPlanterParity` has no live caller
-
-**Defect.** New symbol `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity` (603–625) compares a zoned stand's `targetPlantsPerAcre`/`planterDepthIn`/`downForcePsi` to expected values but is referenced only at its definition (grep across `src/farmbench`: 1 match). Advertised as a new/relevant symbol in the prompt's implementation notes, it has no production caller.
-
-**Exact fix.** Call it from `src/farmbench/engine/crop-zone-commit.ts` after a zone plant D/E commit to stamp a parity flag on the zone stand, and surface that flag through `get_zone_detail`; or delete the helper if no parity disclosure is intended.
-
-**Positive regression.** A zone planted with expected population/depth/downforce reports parity `true`; a mismatch reports `false` with the differing fields.
-
-**Negative regression.** Zone-less plantings and fields without planter settings stay byte-identical.
-
----
-
-## RP-09 (Low) — `amend` absent from declared argument keys of both plan tools
-
-**Defect.** `src/farmbench/tools/input-schema-fallbacks.json#tools.record_crop_plan` and `#tools.record_farm_plan` do not list `amend` (though `amend` exists in the global `all` set). `record_farm_plan`'s description tells agents to pass `amend:true` and its handler reads it, while `record_crop_plan`'s handler ignores it (RP-02). Generated validation admits undeclared keys (`additionalProperties:true`, `unsupportedToolArgs` skips undeclared keys), so the capability works silently but is not advertised.
-
-**Exact fix.** Add `amend` to both tools' key sets in `input-schema-fallbacks.json` (and any generated schema snapshot), and ensure the exported `plant_field`-independent plan schemas show `amend` as a boolean for `record_crop_plan` and `record_farm_plan`.
-
-**Positive regression.** `exportToolSchemas()` shows `amend` for both plan tools; a provider can discover and pass it.
-
-**Negative regression.** Calls omitting `amend` validate identically to today; no state-hash change for default runs.
-
----
-
-## Resolved since prior audit (checked against current source; not re-opened)
-
-- **R-02 — RESOLVED.** The live harvest call passes rotation context: `src/farmbench/engine/crop-completion-harvest.ts:824–829` calls `harvestedYield(..., { fieldHistory: field.fieldHistory, cropId: crop.id })`. `yield.ts#harvestedYield` applies `continuousCornFactorForHistory` only with that context. Source-verified on current source.
-- **R-05 — RESOLVED (its zoned-penalty caller).** `zonedRotationPenaltyFactor` has a live daily caller at `src/farmbench/engine/agronomy.ts:2042` inside `managementQuality`, so the acre-weighted zone penalty reaches daily quality. Source-verified. Residual `rotationPenaltyForZone` remains dead (RP-07), and `plantingRotationQuality` is in fact **live** at the planting handlers (`registry-work-order-planting.ts:1537`, `:2112`) feeding `seedQuality → yieldPotential` — a source-verified correction to the prior "advisory-only" characterization; R-05 is not re-opened.
-- **R-01 — STILL OPEN.** Confirmed as RP-01 at current owners `field-history.ts#rotationAcceptance:201` and `registry-work-order-planting.ts:1509–1536`, with default policy from `registry-work-orders.ts#strictPolicyFromInput:142`.
-
-No runtime behavior was re-probed; resolved items are confirmed by static file/symbol evidence only.

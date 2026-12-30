@@ -1,35 +1,63 @@
-# Futures margin → Night call → solvency seam audit
+# Futures margin: Night call to solvency (three-entity seam)
 
-- Prompt: `prompts/plan-prompt/seams-10-futures-margin-night-call-solvency.md`
-- Persona / evidence frame: an AI agent auditing one narrow seam through the public tool surface. Fixed seed **1**, `standard` ruleset, default opening scenario, **365-day** (1,460-tick) horizon. Recorded, not executed.
-- Method: **source-first static audit**. No `bun test`, no full check chain, no live model provider, no dispatcher probe (runtime probing not authorized). All current claims are **source-verified**; the previous report in this folder is **historical** lead only. No **runtime-probed** or **committed-artifact** success claim is made.
+Static, source-first audit for
+`prompts/plan-prompt/seams-10-futures-margin-night-call-solvency.md`.
+Re-derived from current source on 2026-12-29.
 
-## Overall verdict
+## Verdict
 
-**Partially functional** — the Night mark, the standing-aware floor, the margin deposit, the balanced settlement entries and the one-count NAV margin asset are all live in current source; but the cure clock is day-scoped and collapses at the year boundary, a margin call is never cleared by a market recovery, and the cure decision/readout disagree about the mark while the readout names the wrong enabling tool. Source-derived arithmetic confirms no cash is minted, but no runtime run proves the full loop.
+**Partially functional** — evidence class `source-verified`.
 
-- **Technical support:** three Medium defects (F1, F2, F3); no unbalanced-ledger or money-mint defect found in the settlement arithmetic.
-- **Economic result:** **not established** — no fixed-seed run or dispatcher probe was executed; source arithmetic proves solvency bookkeeping is balanced but cannot prove a dispatcher path succeeds.
+- **Technical support:** the Night mark, standing-aware maintenance floor,
+  margin call, cure tool and balanced settlement exist and are wired through the
+  public registry, but the cure path returns an unregistered result code that
+  the dispatcher converts to a harness fault, the cure clock survives a market
+  recovery, and the cure window truncates across the crop-year boundary.
+- **Economic result:** source-derived only. Margin is counted once at par in
+  both NAV bases, and an uncovered loss becomes `accounts_payable` without
+  minting cash. No fixed-seed dispatcher probe was run, so runtime profitability
+  and end-to-end dispatcher success are **not** claimed.
 
-## Stage index
+## Probe configuration (recorded, not executed)
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Position authority | Pass | [stage-1-position-authority.md](stage-1-position-authority.md) |
-| 2 | Night mark | Pass | [stage-2-night-mark.md](stage-2-night-mark.md) |
-| 3 | Floor | Pass | [stage-3-floor.md](stage-3-floor.md) |
-| 4 | Top-up | Partial | [stage-4-top-up.md](stage-4-top-up.md) |
-| 5 | Solvency and NAV | Pass | [stage-5-solvency-and-nav.md](stage-5-solvency-and-nav.md) |
+| Setting | Value |
+|---|---|
+| Seed | `1` |
+| Ruleset | `realism_v1` |
+| Opening scenario | default `buildStartingState(catalog)` opening farm |
+| Horizon | 365 days / 4 phases per day (1,460 ticks) |
 
-Findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md) · Verification record: [verification.md](verification.md)
+No runtime probe was performed (no operator authorization in this pass).
 
-## Finding counts by severity
+## Evidence classes
 
-| Severity | Count | IDs |
+- `source-verified` — derived from the current `src/` tree.
+- `committed-artifact` — a checked-in report/probe, used only as historical
+  context, never to establish current status.
+- `runtime-probed` — none in this pass.
+
+## Stage results
+
+| Stage | Document | Result |
 |---|---|---|
-| Critical | 0 | — |
-| High | 0 | — |
-| Medium | 3 | F1, F2, F3 |
-| Low | 0 | — |
+| 1. Position authority | [stage-1-position-authority.md](stage-1-position-authority.md) | Partially functional |
+| 2. Night mark | [stage-2-night-mark.md](stage-2-night-mark.md) | Fully functional (source-verified) |
+| 3. Maintenance floor | [stage-3-floor.md](stage-3-floor.md) | Partially functional |
+| 4. Margin top-up | [stage-4-top-up.md](stage-4-top-up.md) | Partially functional |
+| 5. Solvency and NAV | [stage-5-solvency-and-nav.md](stage-5-solvency-and-nav.md) | Partially functional |
 
-Top findings: **F1** cure deadline cross-year collapse; **F3** margin call survives market recovery; **F2** deposit cure uses a stale mark and the readout names `buy_futures` instead of `deposit_futures_margin`.
+## Findings
+
+See [findings-and-fixes.md](findings-and-fixes.md). Ranked:
+FMN-02 (High), FMN-03/04/05/06/08/09 (Medium), FMN-07/10/11/12/13 (Low).
+
+## Verification
+
+See [verification.md](verification.md) for the anchor table, commands and
+evidence classes.
+
+## Scope
+
+Only the futures margin call → cure → liquidation → NAV/payable seam and the
+futures instruments it serves. No source, test, catalog, config or `lat.md/`
+file was modified.

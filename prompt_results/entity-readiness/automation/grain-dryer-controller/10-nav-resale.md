@@ -1,46 +1,52 @@
-# Stage 10: NAV, resale and repeatability
+# Stage 10 — NAV, resale and repeatability
 
-**Stage verdict: Partially functional** - evidence class **source-verified** (no runtime probe was performed in this audit).
+**Verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Source symbol | Evidence class |
 |---|---|---|
-| Exposed | PASS | `sell_automation` (76.5) and the NAV `automationAssets` bucket are provider-visible through `get_nav_breakdown`. |
-| Reachable | PASS | Any installed asset can be sold; the bucket is priced in both bases. |
-| Executed | PASS | Sale posts `cash` debit / `equipment` credit and removes the asset; NAV reads the asset list. |
-| Effective | PARTIAL | Resale equals the NAV mark exactly (capital × condition / 100), but service can raise NAV 12.86× its cost (GDC-02), and the equipment ledger keeps residue after sale/service. |
-| Observable and recoverable | PASS | `get_nav_breakdown` publishes the bucket with its basis label; `sell_automation` echoes proceeds and condition. |
-| Settled and durable | PASS | Capital posts once at purchase; the bucket is separate from machinery/structures/power; condition and rule state persist across the year boundary. |
-| Repeatable and economical | PARTIAL | Repeatable mechanically; economical outcome negative. |
+| Purchased automation capital is in the `equipment` ledger account and is not separately summed into NAV | `automation-assets.ts#buyAutomationAsset`; `scoring.ts#computeDetailedNav` (no `equipment` account bucket) | source-verified |
+| Capital is priced once in the `automationAssets` NAV bucket at condition-scaled residual | `scoring.ts#automationCapitalCents` (`capital × condition/100`) applied via `apply(sums.automation, 'automation')` | source-verified |
+| Not double-counted with structures/power | `scoring.ts#computeDetailedNav` bucket list; `NAV_BUCKET_PRODUCERS.automationAssets` (`seam: extendedSystems.automationAssets.assets`) | source-verified |
+| Power availability is a separate signed quality adjustment, not a second asset value | `scoring.ts#powerContinuityCents` (`availability < 1` writes a negative)` | source-verified |
+| Forced-liquidation haircut for automation = 0.6 | `scoring.ts#FORCED_LIQUIDATION_HAIRCUTS.automation` | source-verified |
+| Resale outlet exists (`sell_automation`) at condition-scaled capital | `automation-assets.ts#sellAutomationAsset`; `operations.ts#sell_automation` (order 76.5) | source-verified |
+| Selling removes the asset and restores cash; selling a generator rebuilds remaining power capacity | `automation-assets.ts#sellAutomationAsset` | source-verified |
+| Exchange capability advertises resale, not reassignment | `automation-assets.ts#AUTOMATION_EXCHANGE_CAPABILITIES` | source-verified |
+| State survives year boundary (condition, maintenance stamp, install dates) | `state/invariants-extra.ts#assertLeverageState` | source-verified |
 
-## Trace
+## Complete trace
 
-| Element | Value | Evidence class |
-|---|---|---|
-| Public tool/action and schema | `sell_automation { assetId }`; `get_nav_breakdown`. |
-| Registration/availability predicate | Operations domain, `M/A/E`; NAV read is `*`. |
-| Handler | `src/farmbench/tools/registry/operations.ts#operationsToolEntries` → `sellAutomationAsset`. |
-| Engine mutation | `sellAutomationAsset` posts the proceeds, removes the asset and (for the generator) clears installed power. |
-| Scheduler/Night caller | None for resale; NAV is read by scoring at opening/terminal. |
-| Persisted state/invariants | Asset list removal; ledger balance; `assertStateInvariants` ledger-cash equality. |
-| Observation | `sell_automation` data; `get_nav_breakdown` rows and `basisLabels`. |
-| Ledger/NAV settlement | `automationAssets` bucket (`basis` label, haircut 0.6 forced); capital in the `equipment` ledger account is not a NAV input. |
-| Exact source symbol | `src/farmbench/engine/scoring.ts#automationCapitalCents`, `#FORCED_LIQUIDATION_HAIRCUTS`, `#NAV_BUCKET_BASES`; `src/farmbench/engine/automation-assets.ts#sellAutomationAsset`. |
-
-## Entity-specific checks
-
-- **Capital and maintenance appear once.** Purchase posts one `equipment`/`cash` pair (900,000) and the asset record is the only `automationAssets` NAV input; no structure or power bucket repeats it. Annual maintenance is an expense in `utilities`, not a second asset.
-- **Resale is NAV-neutral.** Proceeds = `round(capital × condition / 100)` equals the holding NAV mark; after sale cash rises by proceeds and the bucket falls by the same amount. Forced basis loses the 0.4 haircut difference, which is the intended liquidation discount.
-- **Ledger residue.** Service debits `equipment` and sales credit it, but no `losses` entry closes the gap when proceeds are below book. The `equipment` account can therefore carry value for an asset that no longer exists. It does not enter `computeNav`, but it enters the balance-sheet report and caps the Night tax depreciation (`postTaxDepreciationNight` reads `accountBalanceCents(ledger, 'equipment')`), so an automation purchase can enlarge another asset's depreciation deduction.
-- **Second season.** `conditionPct`, `lastMaintenanceYearIndex`, `installedYearIndex` and `automation.rules` are ordinary persisted state and survive the day-365 roll; the annual maintenance stamp is year-specific. `assertStateInvariants` covers the asset cap, condition bounds and power parity.
-- **Power bucket separation.** Automation capital is its own bucket; the optional `powerContinuityCents` adjustment is a separate signed environmental-quality line that only appears when the availability factor is written.
-
-## Findings
-
-- `GDC-02` **High** - service restores NAV far in excess of its cost.
-- `GDC-04` **Medium** - recurring charges continue independent of execution.
-- `GDC-09` **Medium** - purchase does not return the minted asset id.
-- `GDC-16` **Low** - annual maintenance has no proration and no first-year charge for mid-year purchases.
-
-Back to the [pack index](README.md).
+- **Purchase settlement:** `buyAutomationAsset` posts `equipment` debit 900,000 +
+  `cash` credit 900,000 once. In NAV, `computeDetailedNav` does not read the
+  `equipment` account balance; the only automation value is
+  `automationCapitalCents(state)` = Σ `round(capitalCents × conditionPct/100)`.
+  So at 100 % condition the holding NAV carries 900,000 exactly once; as the
+  controller wears, the bucket falls to 0 at 0 % condition.
+- **Maintenance and service:** annual maintenance debits `utilities` (not
+  `equipment`) and credits `cash` (does not create NAV). Service debits
+  `equipment` and credits `cash` (both cash and NAV change; equipment account
+  is a ledger control, not a second NAV asset).
+- **Not double counted:** structures are priced from `state.structures` +
+  infrastructure assets; automation assets live only in
+  `extendedSystems.automationAssets.assets`. Power has no separate asset bucket;
+  `applyPowerAvailabilityBucket` only writes a quality adjustment factor used by
+  `powerContinuityCents` (0 when no unavailable power).
+- **Resale:** `sell_automation` (phase M/A/E) reads `assetId`, calls
+  `sellAutomationAsset`; proceeds = `round(capitalCents × condition/100)`
+  credited to `cash` and debited from `equipment`; the asset is removed from
+  `extendedSystems.automationAssets.assets` (key dropped when the last asset is
+  sold). The tool refuses with `UNKNOWN_ID` for unknown asset; `PRECONDITION_FAILED`
+  when proceeds are 0. For a `generator_auto_transfer` sale, the power record is
+  rebuilt from the remaining automation/infrastructure generators rather than
+  wiped.
+- **Note on basis:** `sell_automation` pays the full condition-scaled residual
+  while forced-liquidation NAV applies a 0.6 automation haircut. That is a
+  conservative NAV convention, not a double count; an agent can realise more
+  than forced NAV via the resale outlet.
+- **Repeatability:** the same `installedYearIndex`, `conditionPct`,
+  `lastMaintenanceYearIndex` and rule binding persist across the year boundary;
+  `assertLeverageState` accepts `installedYearIndex < clock.yearIndex` and
+  `lastMaintenanceYearIndex <= clock.yearIndex`. `automationAssets` is capped at
+  20 and `conditionPct` clamped to 0..100.

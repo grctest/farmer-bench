@@ -1,79 +1,106 @@
-# Verification — skid loader pallet forks (`skid_loader_forks`)
+# Verification
 
-## Persona and evidence record
-
-| Field | Value |
-|---|---|
-| Persona | AI agent running a full season with one attachment entity: `skid_loader_forks` (Skid loader pallet forks, 1.2 m, T1 `construct`, 0-day lead) |
-| Fixed seed | **None executed.** Static source read only; no `runConfig.weatherSeed` or dispatcher seed was used. Published reference artifacts use seed 3 but are not entity evidence (committed-artifact). |
-| Ruleset | Standard ruleset assumed for reading conditional hooks (Night lay-up, service, cold exposure); source indicates those hooks run in standard runs. |
-| Opening scenario | Cash-solvent opening farm with the shipped starting fleet; forks is **not** in `starting_fleet` and must be acquired via `buy_machine`/`lease_machine`. |
-| Horizon | Crop-year 1, day 1–365, four phases/day (M/A/E/N + R), per `lat.md/tools.md` and `lat.md/scoring.md`. |
-| Evidence classes | **source-verified** (primary), **committed-artifact** (catalog JSON, reference-year artifact), **historical** (prior audit IDs/prompt notes), **runtime-probed: none**. |
-
-No runtime probe was performed. Per operator instruction, no `bun test`, full check chain, CI check or live model provider was invoked, and no fixed-seed public-dispatcher probe was authorized. Operators explicitly requested that a fixed-seed dispatcher probe be skipped and runtime behavior treated as not re-probed. All "Executed"/"Effective" conclusions below are static traces, not claims that a seeded path succeeds.
-
-## Corpus inspected
-
-Design docs read in full (non-test Markdown directly under `lat.md/`, excluding `lat.md/tests/**` and `lat.md/.cache/**`) according to the prompt: focus docs `machinery-labor.md`, `catalog-domains.md`, `catalog-loaders.md`, `catalog.md`, `environmental-systems.md`, `land-water.md`, `finance.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`; plus `README.md` and `CHANGELOG.md` at the repo root. The prior report in the target folder was read as a **historical lead only** and did not establish any current status.
-
-## Source files inspected (current)
-
-- `src/farmbench/catalog/data/equipment.json` — `skid_loader_forks` row (lines 499–526), `skid_loader` row (412–439), `starting_fleet` (1001–1062).
-- `src/farmbench/catalog/equipment.ts` — `#EQUIPMENT_OPERATIONS`, `#MachineSchema`, `#parseEquipmentCatalog`, `#validateMachine`, `#assertOperationCoverage`.
-- `src/farmbench/engine/equipment-acquisition.ts` — `#buyMachine`, `#sellMachine`, `#leaseMachineCostCents`, `#machineTierAllowedFor`.
-- `src/farmbench/engine/machinery.ts` — `#weatherWearMultiplier`, `#applyMachineWear`, `#breakdownHazard`, `#machineWorkRateFactor`, `#checkMachineConfigure`, `#ATTACH_SWITCH_HOURS`, `#SWITCH_TRAVEL_KMH`, `#repairQuoteCents`, `#machineRepairQuote`, `#pausedWorkOrderIdsForMachine`, `#resaleValueAtCondition`, `#withRecomputedResale`, `#realisticResaleValueCents`, `#USED_MACHINE_CONDITION`, `#USED_MACHINE_SALE_HAIRCUT_PCT`, `#GROUNDED_CONDITION`, `#machineGrounded`, `#machineServiceOverdue`, `#MACHINE_SERVICE_INTERVAL_HOURS`, `#MACHINE_SERVICE_DISTANCE_KM`, `#defaultFuelCapacityL`, `#machineFuelBurnL`, `#COLD_START_UPSET_PCT`, `#coldStartFailureRisk`, `#COLD_WEAR_MULTIPLIER`, `#AUCTION_COMMISSION_RATE`, `#AUCTION_TRANSPORT_CENTS`, `#auctionSettlement`, `#machineAgeYears`, `#accumulateMachineOdometerKm`.
-- `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents`.
-- `src/farmbench/engine/machinery-system.ts` — `#createMachinerySystem`, `#fuelRateLPerHour`, `#FALLBACK_BURN_L_PER_H`, `#fuelCapacityFor`, `#workOrderFuelBurnL`, `#applyMachineOdometer`, `#applyMachineLayUp`, `#applyMachineColdExposure`, `#completeReadyRepairs`, `#MACHINE_LAY_UP_COST_CENTS`.
-- `src/farmbench/engine/infrastructure-assets.ts` — `#CONSTRUCT_CONDITION_GAIN_PCT`, `#applyStructureConstruction`, `#applyInfrastructureConstruction`.
-- `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`; `src/farmbench/engine/scheduler/index.ts` (`postWorkOrderCosts` line 2127, completion call line 2616); `src/farmbench/engine/scheduler/zone-commit.ts#ZONE_COMMITTABLE_OPS`.
-- `src/farmbench/engine/application-constraints.ts` — `#CONSTRUCT_SUB_TASKS`, `#ATTACHMENT_CONSTRUCT_SUITABILITY`, `#constructAttachmentGate`, `#loaderOverloadWearUpliftPct`, `#loaderTipHazardPct`, `#WRONG_ATTACHMENT_CODE`.
-- `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` — selector and sub-task gates, `COLD_START_REFUSED`, `FUEL_EMPTY`.
-- `src/farmbench/tools/registry/machinery.ts` — `machineryToolEntries`, `get_machinery_status`, `buy_machine`, `lease_machine`, `sell_machine`, `loaderFuelStamp`, `catalogFuelStamp`, `configureToolEntries` alias.
-- `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`, `#resolveFleetBinding`.
-- `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry`, `#calibrateToolEntry`, `#refuelToolEntry`.
-- `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`; `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries`.
-- `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`; `src/farmbench/tools/registry/scheduler.ts#start_work_order/#activate_work_order`.
-- `src/farmbench/tools/registry.ts` — `#TOOL_REGISTRY`, `#TOOL_BY_NAME`, `#providerVisibleTools`, `#availableToolsForState`, `#exportToolSchemas`.
-- `src/farmbench/tools/input-schema-fallbacks.ts` — `#DEALER_HANDLER_ARG_KEYS`, `#fallbackArgKeysFor`, `#COMMON_TOOL_ARG_KEYS`.
-- `src/farmbench/tools/tool-codes.ts` — `#TOOL_RESULT_CODES`, `#DOMAIN_REJECTION_CODES`, `COLD_START_REFUSED`.
-- `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`assertStateInvariants` at line 1620).
-- `src/farmbench/engine/observe.ts#buildObservation` and observation machine/infrastructure views; `src/farmbench/engine/scoring.ts` (`computeNav`, raw NAV sums line 780–783, `FORCED_LIQUIDATION_HAIRCUTS`).
-- `src/farmbench/engine/lender.ts#lienSaleGuard/#lienSaleDecision`.
-
-## Stage-by-stage evidence matrix
-
-| Stage | Exposed | Reachable | Executed | Effective | Observable/recoverable | Settled/durable | Repeatable/economical | Verdict |
-|---|---|---|---|---|---|---|---|---|
-| 1 Identity/catalog | PASS | PASS | PASS | PASS | PASS | PASS | NOT VERIFIED | Fully functional |
-| 2 Acquisition/distinctness | PASS | PASS | PASS | PASS | PASS | PASS | NOT VERIFIED | Fully functional |
-| 3 Configuration/mount | PASS | PASS | PASS | PARTIAL (sub-task gate dead) | PASS | PASS | NOT VERIFIED | Partially functional |
-| 4 Construct work | PASS | PASS | PASS | PARTIAL (flat gain) | PASS | PASS | NOT VERIFIED | Partially functional |
-| 5 Field/wear | PASS | PASS | PASS | PASS | PASS | PASS | NOT VERIFIED | Fully functional |
-| 6 Service/repair/lay-up | PASS | PASS | PASS | PASS | PASS | PASS | NOT VERIFIED | Fully functional |
-| 7 Observation/alerts | PASS | PASS | PASS | PASS | PASS | PASS | NOT VERIFIED | Fully functional |
-| 8 Resale/NAV | PASS | PASS | PASS | PARTIAL (used NAV basis, lien hint) | PASS | PASS | NOT VERIFIED | Partially functional |
-| 9 Failure/recovery | PASS | PASS | PASS | PASS | PASS (one wrong hint) | PASS | NOT VERIFIED | Fully functional |
-| 10 Profit/invariants | PASS | PASS | PASS (static) | PARTIAL | PASS | PASS (static) | NOT VERIFIED / NOT ESTABLISHED | Not verifiable |
-
-## Probes
-
-None. No fixed-seed dispatcher probe, no test command and no live model call. Dynamic claims (dispatcher validation, normalization, idempotency at runtime, scheduler/Night execution on a seeded run) are therefore **not re-probed** and are labelled source-verified wiring only.
-
-## Limits
-
-- Source inspection proves registration, wiring, constants and arithmetic; it cannot prove that a seeded dispatcher path succeeds or that a 365-day run reaches terminal state without harness faults.
-- The used-NAV figure (35,888¢) is arithmetic over published constants and the catalog row, not a runtime quote.
-- Reference-year artifacts and prior audits are dated evidence; they are not proof of today's behavior and are not used to establish current status.
-- Economic viability is explicitly **not established**; no generic reference profitability or single seed is claimed as entity profitability.
+Re-derivation on 2026-12-29 from the current `src/` and `lat.md/` tree for
+`skid_loader_forks`. No state-mutating dispatcher probe, test suite, check chain
+or live model provider was run.
 
 ## Evidence classes used
 
-| Class | Used for |
-|---|---|
-| source-verified | registry entries, handlers, engine mutations, constants, gates, arithmetic |
-| committed-artifact | `equipment.json` `skid_loader_forks` row; `docs/reference/scripted-year-baseline.json` (non-entity) |
-| runtime-probed | nothing in this pack |
-| historical | prior audit finding IDs and prompt post-remediation notes (leads only) |
+- `source-verified`: every check below.
+- `committed-artifact`: `tests/unit/entity-readiness/equipment-skid-loader.test.ts`
+  and `tests/unit/final-equip-skidloader.test.ts` were read as intent evidence
+  only.
+- `runtime-probed`: none.
+- `historical`: prior report notes used only for finding IDs.
 
-Back to the [pack index](README.md).
+## Source anchors verified (file present, symbol present)
+
+| Anchor | Purpose | Evidence |
+|---|---|---|
+| `src/farmbench/catalog/data/equipment.json` (`skid_loader_forks`) | identity, prices, lead, capabilities | source-verified |
+| `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | catalog load/validation | source-verified |
+| `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` | `construct` listed | source-verified |
+| `src/farmbench/engine/equipment-acquisition.ts#buyMachine` | purchase state mutation | source-verified |
+| `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents` | lease pricing | source-verified |
+| `src/farmbench/engine/equipment-acquisition.ts#sellMachine` | sale state mutation + detach | source-verified |
+| `src/farmbench/engine/machinery.ts#checkMachineConfigure` | switch time/loading/power gate | source-verified |
+| `src/farmbench/engine/machinery.ts#applyMachineWear` | condition/weather/overload wear | source-verified |
+| `src/farmbench/engine/machinery.ts#weatherWearMultiplier` | mud/frost/forced multipliers | source-verified |
+| `src/farmbench/engine/machinery.ts#breakdownHazard` | breakdown hazard | source-verified |
+| `src/farmbench/engine/machinery.ts#repairQuoteCents` | repair pricing | source-verified |
+| `src/farmbench/engine/machinery.ts#resaleValueAtCondition` | resale basis | source-verified |
+| `src/farmbench/engine/machinery.ts#machineGrounded` / `#GROUNDED_CONDITION` | grounding | source-verified |
+| `src/farmbench/engine/machinery.ts#coldStartFailureRisk` / `#COLD_START_UPSET_PCT` | cold start | source-verified |
+| `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` | cold wear | source-verified |
+| `src/farmbench/engine/machinery.ts#USED_MACHINE_CONDITION` / `#USED_MACHINE_ENGINE_HOURS` | used mint | source-verified |
+| `src/farmbench/engine/machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS` / `#MACHINE_SERVICE_DISTANCE_KM` | service clocks | source-verified |
+| `src/farmbench/engine/machinery.ts#MACHINE_LEASE_MONTHS` | lease term | source-verified |
+| `src/farmbench/engine/machinery.ts#auctionSettlement` / `#AUCTION_COMMISSION_RATE` / `#AUCTION_TRANSPORT_CENTS` | auction settlement | source-verified |
+| `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction` | construct condition write | source-verified |
+| `src/farmbench/engine/infrastructure-assets.ts#CONSTRUCT_CONDITION_GAIN_PCT` | +10 gain | source-verified |
+| `src/farmbench/engine/infrastructure-assets.ts#applyInfrastructureConstruction` | asset construct write | source-verified |
+| `src/farmbench/engine/application-constraints.ts#constructAttachmentGate` / `#ATTACHMENT_CONSTRUCT_SUITABILITY` | attachment suitability/overload | source-verified |
+| `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` | binding capability/scope gate | source-verified |
+| `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` | `construct` operation | source-verified |
+| `src/farmbench/engine/scheduler/capacity.ts#isYardOnlyMachine` | loader excluded from field machine count | source-verified |
+| `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | unconditional odometer | source-verified |
+| `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` | lay-up pass | source-verified |
+| `src/farmbench/engine/machinery-system.ts#workOrderFuelBurnL` | fuel burn | source-verified |
+| `src/farmbench/engine/machinery-system.ts#fuelCapacityFor` | tank authority | source-verified |
+| `src/farmbench/tools/registry/machinery.ts` (`buy_machine`, `lease_machine`, `sell_machine`, `get_machinery_status`, `schedule_maintenance`) | tool handlers | source-verified |
+| `src/farmbench/tools/registry/machinery-configure.ts#configure_machine` / `#resolveFleetBinding` | configure handler | source-verified |
+| `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` / `#unLayUpToolEntry` | lay-up/unlay | source-verified |
+| `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` (`repair_machine`, `repair_structure`) | repair handler | source-verified |
+| `src/farmbench/tools/registry/machinery-auction.ts` | auction tools | source-verified |
+| `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` | construct booking | source-verified |
+| `src/farmbench/tools/registry-work-order-activation.ts` | activation / `checkMachineConfigure` call | source-verified |
+| `src/farmbench/tools/registry/infrastructure.ts` (`repair_infrastructure`) | asset construct claim | source-verified |
+| `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | construct completion dispatch | source-verified |
+| `src/farmbench/engine/observe.ts#buildObservation` | observation | source-verified |
+| `src/farmbench/engine/observe-views.ts#projectInfrastructureView` | observation machine view | source-verified |
+| `src/farmbench/engine/observe-alerts.ts` | alerts / service deadline | source-verified |
+| `src/farmbench/engine/scoring.ts#computeNav` | NAV machinery bucket | source-verified |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | invariants | source-verified |
+| `src/farmbench/runner/dispatcher.ts` | post-invoke invariant call | source-verified |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | schema fallback | source-verified |
+| `src/farmbench/tools/registry.ts#providerVisibleTools` / `#exportToolSchemas` / `#availableToolsForState` | registration/visibility | source-verified |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | boundary validation | source-verified |
+
+## Static schema check (no state mutation)
+
+Run against current source, importing `exportToolSchemas` and `validateToolArgs`:
+
+| Call | Result |
+|---|---|
+| `configure_machine { machineId, attachmentId: 'skid_loader_forks' }` | ok |
+| `configure_machine { ..., subTask: 'lift' }` | rejected — additional property |
+| `configure_machine { ..., actualLoadT: 1.4 }` | rejected — additional property |
+| `configure_machine { ..., misuseOverride: true }` | rejected — additional property |
+| `configure_machine { ..., attachmentKind: 'loader' }` | ok |
+| `start_work_order { operation: 'construct', structureId, requiredAttachmentId }` | ok |
+| `start_work_order { operation: 'construct', structureId, subTask: 'lift' }` | rejected — additional property |
+| `buy_machine { equipmentId: 'skid_loader_forks', used: true }` | ok |
+| `buy_machine { equipmentId: 'skid_loader_forks', recommendationId: 'r' }` | rejected — additional property (F-SLF-08) |
+
+The `exportToolSchemas` output confirms `buy_machine`/`configure_machine`/
+`start_work_order` are exported closed schemas (`additionalProperties: false`).
+
+## lat.md references consulted
+
+- `lat.md/machinery-labor.md` (Machinery wear; Acquisition and auctions; Shop,
+  parts and preventive maintenance; Equipment cross-cutting behavior)
+- `lat.md/catalog-domains.md`
+- `lat.md/environmental-systems.md`
+- `lat.md/land-water.md`
+- `lat.md/finance.md`
+- `lat.md/scoring.md`
+- `lat.md/tool-catalog.md`
+- `lat.md/tool-domains.md`
+- `lat.md/tool-plumbing.md`
+- `lat.md/tools.md`
+
+## Checks not performed
+
+- No fixed-seed 365-day public-dispatcher run (no `runtime-probed` claims).
+- No `bun test`, full check chain, or live provider.
+- No source, test, catalog, config or `lat.md/` modifications.

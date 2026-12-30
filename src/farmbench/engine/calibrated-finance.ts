@@ -330,16 +330,45 @@ export function fsaNetPaymentCents(grossCents: number): number {
 }
 
 // @lat: [[information-programs#Information, programs, and insurance#Programs]]
+/** Legacy early FSA enrolment deadline retained as one named election window. */
 export const FSA_DEADLINE_BASIS_DAY = 30;
+
+/**
+ * The two windows in which an ARC/PLC election is accepted: the legacy early
+ * deadline and the published Sep 16 - Dec 11 sign-up window. Readouts and the
+ * live handler both resolve this single window list instead of publishing a
+ * day-30 basis beside a day-345 signup deadline.
+ */
+export const FSA_ELECTION_WINDOWS = [
+  { startDay: 1, endDay: FSA_DEADLINE_BASIS_DAY },
+  {
+    startDay: FSA_CALIBRATED_RULES.signupStartDay,
+    endDay: FSA_CALIBRATED_RULES.signupEndDay,
+  },
+] as const;
+
+/** True when an ARC/PLC election may be filed on this crop day. */
+export function fsaElectionWindowOpen(day: number): boolean {
+  if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
+    throw new RangeError('FSA election day must be a crop day from 1 to 365');
+  }
+  return FSA_ELECTION_WINDOWS.some(
+    (window) => day >= window.startDay && day <= window.endDay,
+  );
+}
 
 /** Authoritative deadline for an election attempted on the current crop day. */
 export function fsaElectionDeadlineFor(day: number): number {
   if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
     throw new RangeError('FSA election day must be a crop day from 1 to 365');
   }
-  return fsaSignupOpen(day)
-    ? FSA_CALIBRATED_RULES.signupEndDay
-    : FSA_DEADLINE_BASIS_DAY;
+  const open = FSA_ELECTION_WINDOWS.find(
+    (window) => day >= window.startDay && day <= window.endDay,
+  );
+  if (open !== undefined) return open.endDay;
+  const next = FSA_ELECTION_WINDOWS.find((window) => window.startDay > day);
+  if (next !== undefined) return next.endDay;
+  return FSA_ELECTION_WINDOWS[FSA_ELECTION_WINDOWS.length - 1].endDay;
 }
 
 export function fsaAuthoritativeDeadlineDay(): number {

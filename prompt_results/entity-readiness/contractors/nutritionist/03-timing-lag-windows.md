@@ -1,58 +1,56 @@
-# Stage 3 - Best and worst time to hire: lag windows and production cycles
-
-Fixed audit parameters: seed `farmbench-audit-nutritionist-01` · ruleset `realism_v1` ·
-canonical `standard` opening · 365-day horizon · runtime **not re-probed**.
+# 3. Best and worst time to hire: lag windows and production cycles
 
 ## Scope
 
-Is the 2-day reply lag enforced, does it fit inside the feeding cycle, and can the agent
-see ration, FCR and mineral state before paying?
+Verify that best/worst booking timing follows from the 2-day lag being enforced
+by `advanceConsultationNight`; that the reply resolves on the arrival day inside
+the feeding/phase cycle; and that observations expose ration, FCR and mineral
+state before the agent commits.
 
 ## Evidence matrix
 
-| Gate | Evidence | Result | Class |
-|---|---|---|---|
-| Executed | `lagDays: 2` for the nutritionist (`consultation.ts:53-60`); arrival = `addInfoDays(request day, 2)` (`:478-481`) | Pass | source-verified |
-| Executed | `advanceConsultationNight` resolves only when `now >= arrivalYearIndex*365+arrivalDay` (`:600-611`); called from the Night finance chain (`src/farmbench/engine/finance-system.ts:184`) | Pass | source-verified |
-| Reachable | A request whose reply would cross the year boundary is rejected before charging with a structured `VALIDATION_ERROR` (`consultation.ts:482-494`) | Pass | source-verified |
-| Effective | Expiry is stamped at arrival + 90 days (`:498`, `STALE_ADVICE_DAYS` 107) but `apply_advice` never checks it (NUT-M2) | Gap | source-verified |
-| Observable | Before committing, the herd projection publishes ration completeness/output multiplier, acidosis window, feed days, mineral flags, copper band and withdrawal (`src/farmbench/engine/observe-alerts.ts:4074-4144`, `4146-4314`; mineral tick `src/farmbench/engine/livestock-tick.ts:317-346`) | Pass | source-verified |
-| Observable | FCR is a calibrated species baseline (`src/farmbench/engine/calibrated-livestock.ts:273-287`); `cohortStatus` publishes it only for broiler/feedlot/swine batches (`src/farmbench/engine/livestock-health.ts:363-398`; `registry-livestock-husbandry.ts:199-221`), and the dairy projection publishes the ration output multiplier instead. A dairy FCR readout is not in the observation | Partial | source-verified |
-| Guard | No deadline coupling: the request does not carry an insurance/payroll/planting deadline, so a late reply is not warned about | Gap (noted) | source-verified |
+| Check | Tool / schema | Handler | Mutation | Night caller | Persistence / invariant | Observation | Symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| 2-day lag scheduled | `manage_consultation action=request` | `requestConsultation` | `arrival = addInfoDays(clock, 2)` | — | `arrivalYearIndex/arrivalDay` | alert `arrivalDay`/`deadlineDay` | `requestConsultation` | source-verified |
+| Lag enforced | — | `advanceConsultationNight` | resolves only when `now >= arrival` | Night finance composer | `record.suggestion` becomes defined | `CONSULT_REPLY_READY` | `advanceConsultationNight` | source-verified |
+| No early reply | — | `advanceConsultationNight` | `request.suggestion !== undefined || now < arrival` returns record | Night | — | pending alert | `advanceConsultationNight` | source-verified |
+| Same-day booking | validated against the recorded seed | `requestConsultation` | arrival day 3 from day 1 | — | — | — | `addInfoDays` | source-verified |
+| Horizon edge | `arrival.yearIndex > clock.yearIndex` rejected before charge | `requestConsultation` | — | — | — | `VALIDATION_ERROR` | `requestConsultation` | source-verified |
+| Pre-commit observation | `buildObservation`/status | `observe-views#buildObservationTail` | read-only | — | — | alerts `arrivalDay`, `briefQuality`, `conflictOfInterest`; herd `get_herd_status` | `consultationAlerts` | source-verified |
+| Phase cycle | tool phase `M/A/E` | `availableToolsForState` | booking only in M/A/E | Night resolves | — | — | `consultationToolEntries` | source-verified |
 
-## Full trace and timing analysis
+## Trace
 
-The lag is real and is enforced by the Night tick, not by the tool call: the request is
-booked immediately and the reply is written on the first Night at or after the arrival
-day. The reply can only be applied in `M/A/E` on a later day.
+- **Booking and scheduling:** `requestConsultation` computes
+  `arrival = addInfoDays({yearIndex, day}, SPECIALISTS.nutritionist.lagDays)`.
+  With the fixed frame (day 1), a nutritionist booked on day 1 receives a
+  reply on day 3. The request rejects (before charging) if the arrival would
+  cross into `yearIndex + 1`.
+- **Enforcement:** `advanceConsultationNight` runs in the Night finance
+  composer (`createFinanceSystem`) and skips any record whose
+  `arrivalYearIndex * 365 + arrivalDay` is in the future. Neither the `status`
+  action nor any other writer can set `suggestion` before the arrival day.
+- **Decision cycle:** booking is limited to `M/A/E`, so the agent can observe
+  `get_herd_status`/`get_livestock_guide` and the ration state
+  (`evaluateRation`, `feedLot`) on the booking day and can receive the reply at
+  the Night of day 2 → visible morning of day 3. The 2-day lag fits inside the
+  daily/phase feeding cadence.
+- **Observations before commit:** the observation tail carries
+  `consultationAlerts` with `arrivalDay`, `briefQuality`, `conflictOfInterest`
+  and `used`/`max`; herd ration/FCR/mineral state is exposed separately via
+  `get_herd_status` / herd observation (`rationCompleteness`, `mineralStatus`,
+  `feedReserveKg`).
 
-Source-derived best and worst times (no runtime claim):
+## Notes
 
-- **Best:** when a herd shows an actual gap - incomplete ration (`evaluateRation`
-  multiplier < 1), mineral deficiency flags, or a copper band - and at least two days
-  before the decision is needed. Phase-feed transitions are the natural anchor: broiler
-  starter/grower/finisher switch at 21/42 days and cattle phases at 90/365 days
-  (`src/farmbench/engine/livestock-ration.ts:103-152`). Book at day 19 or 40 (or 88) so
-  the reply lands before the switch. For a sheep copper question, book while cattle
-  mineral is still in inventory, because the copper gate only has something to check
-  when the mineral lot exists.
-- **Also good:** early enough that the 90-day advice window and the year boundary are not
-  binding (day <= 363 for the reply, and the ration change should leave room for the
-  7-day acidosis window before any sale or phase change).
-- **Worst:** no livestock (the reply has no herd to receive it, NUT-L1); a fully balanced
-  herd feeding a complete TMR (the apply path can only lower the dairy output multiplier,
-  NUT-H2); immediately after a ration change (the 7-day acidosis window stacks,
-  `RATION_TRANSITION_DAYS` 7); day 364-365 (rejected, but without charge); or when the
-  needed feed lots are absent (`INSUFFICIENT_INVENTORY` after paying).
-- **Too late:** a mineral deficiency already clinical (health penalty is applied each
-  Night, `src/farmbench/engine/livestock-tick-helpers.ts:303-309`) or copper toxicity
-  already dosed - the consult does not treat the herd; it only changes the ration.
+- `applyNutritionistAdvice` checks `consultationIsFresh` (90-day stale window)
+  so a late action after the reply can return `ADVICE_EXPIRED` with
+  `enablingTool: manage_consultation action=request`.
+- The 365-day horizon check means a booking on day 364/365 always rejects.
+  This matches the published one-year horizon (`NUT-006`).
 
-## Findings
+## Stage outcome
 
-- **NUT-M2** (Medium): stale replies still apply.
-
-## Stage result
-
-**Partial.** The lag is enforced and the pre-commit state is observable; advice expiry
-is not enforced at use, and there is no deadline-aware warning.
+**Reachable / Executed (timing): fully functional (source-verified).** The
+2-day lag is enforced and observable; outside the one-year horizon boundary no
+early reply is possible.

@@ -1,0 +1,32 @@
+{
+  "syntheticUndeclared": {
+    "declaredToolsOnly": false,
+    "undeclared": [
+      "shell_exec"
+    ],
+    "missing": []
+  },
+  "syntheticMissing": {
+    "declaredToolsOnly": false,
+    "undeclared": [],
+    "missing": [
+      "ghost_tool"
+    ]
+  },
+  "clean": {
+    "declaredToolsOnly": true
+  },
+  "live": {
+    "declaredToolsOnly": true,
+    "undeclared": [],
+    "missing": [],
+    "declaredCount": 534,
+    "exposedCount": 534,
+    "identicalLists": true
+  },
+  "reportWithUndeclared": {
+    "declaredToolsOnly": false,
+    "pass": false
+  },
+  "conclusion": "measureToolBoundary detects undeclared names when given independent lists; the live path derives both lists from providerVisibleTools(), so it is tautologically true."
+}

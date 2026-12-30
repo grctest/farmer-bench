@@ -1,55 +1,48 @@
-# 03 - Pollination factor
+# Pollination factor
 
-## Intent (docs)
+## Scope
 
-- `lat.md/crops.md#Planting timing and weather losses`: live pollination settlement is
-  `src/farmbench/engine/bees.ts#pollinationFactor`; the legacy sensitivity helper is
-  advisory only.
-- `lat.md/weather.md` (pollination references): `canonicalPollinationFactor` is the shared
-  timing path for the flowering tick and harvest completion, called with the same effective
-  hive count and field weather.
-- `lat.md/livestock.md#Apiary`: `pollinationFactor` converts effective hives into crop
-  benefit; `effectiveHives`, `requiredHivesPerAcre` encode placement limits.
+`pollinationFactor` must come from real colonies present at bloom, not a
+contract flag, and must reach the realized yield. Sources:
+`lat.md/crops.md#Planting timing and weather losses`,
+`src/farmbench/engine/bees.ts#pollinationFactor`,
+`src/farmbench/engine/pollination-crops.ts`,
+`src/farmbench/engine/agronomy-field-weather.ts#canonicalPollinationFactor`.
 
-## Source truth
+## What the docs say
 
-`src/farmbench/engine/bees.ts#pollinationFactor` (lines 688-713) is purely numeric:
+- `pollinationFactor` converts effective hives into a bounded yield multiplier
+  `1 + 0.15 × sensitivity × (2 × coverage × forage − 1)` bounded by
+  `±0.15 × sensitivity` (`src/farmbench/engine/bees.ts:747`).
+- `requiredHivesPerAcre` and `pollinationSensitivity` come from the shared table
+  `CROP_POLLINATION` (`src/farmbench/engine/pollination-crops.ts`); pumpkin is
+  `[1 hives/acre, 1]`.
+- Both the flowering tick and harvest completion call
+  `canonicalPollinationFactor`; at harvest it multiplies
+  `settledValueFactor` (`src/farmbench/engine/crop-completion-harvest.ts:1408`,
+  `:1462`).
+- `activePollinationContractColonyIds` / `rentedHivesForField` only count live
+  (`population > 0`) colonies; a contract without live colonies contributes no
+  hives.
 
-- returns 1 when the crop has no pollination sensitivity or no hive requirement;
-- `coverage = min(1, effectiveHives / (acres * requiredHivesPerAcre))`;
-- `factor = 1 + 0.15 * sensitivity * (2 * coverage * forage - 1)`, clamped to
-  `[1 - 0.15*sensitivity, 1 + 0.15*sensitivity]`.
+## Runtime probe (seed `1`)
 
-The hive count is real colony truth:
+Pumpkin stand, 100 acres, full forage weather (`forageWeather = 1`):
 
-- `effectiveHives` (lines 781-795) sums only colonies with `population > 0`, weighted by
-  `healthPct/100 * placementFactor`.
-- `rentedHivesForField` (lines 803-829) adds colonies reserved by an accepted contract only
-  when the colony exists with positive population and its persisted seam names the field.
-- The flowering tick (`src/farmbench/engine/agronomy.ts` lines 1291, 1393-1411) uses
-  `effectiveHives(state.apiary, rentedColonyIds) + rentedHivesForField(...)`, so a rented
-  colony is not double-counted.
-- Harvest (`src/farmbench/engine/crop-completion-harvest.ts#harvestPollinationValueFactor`,
-  lines 217-249) uses the same composition through `canonicalPollinationFactor`.
+| Effective hives | `pollinationFactor` |
+|---|---|
+| 0 | `0.85` |
+| 1 | `0.853` |
+| 100 | `1.15` |
+| 200 | `1.15` |
 
-There is no contract flag in the factor: a contract alone contributes nothing unless a live
-colony is reserved and seamed to the field.
+- `sensitivity = 1`, `requiredHivesPerAcre = 1`.
+- No hives gives the documented floor `1 − 0.15 × 1 = 0.85`; 100 hives (full
+  coverage) gives the ceiling `1.15`.
+- Contract-only colony reservation without a live colony contributes 0
+  (`rentedHivesForField` requires `population > 0` and a field seam).
 
-## Runtime probe
+## Verdict
 
-`pollinationFactor` for pumpkin (strong sensitivity, 1 hive/acre) over 10 acres:
-
-| effectiveHives | factor |
-| --- | --- |
-| 0 | 0.85 |
-| 2.5 | 0.925 |
-| 10 | 1.15 |
-
-The function responds monotonically to real hive count and returns the documented floor at
-zero hives rather than a free full credit.
-
-## Assessment
-
-Pass. Contract presence cannot substitute for colonies, and the flowering and harvest gates
-share one path. `pollinationSensitivityForEffect` is explicitly advisory in its docblock and
-is not applied as a second multiplier.
+**Pass.** The multiplier depends only on live, placed colonies and weather, not
+on a "contract accepted" flag, and it reaches harvest settlement.

@@ -1,0 +1,18 @@
+{
+  "seed": "1",
+  "sameRef": true,
+  "activityTranscriptShown": [
+    {
+      "tick": 0,
+      "round": 0,
+      "toolCalls": [
+        "get_observation"
+      ],
+      "errorCode": null,
+      "phase": "morning",
+      "promptFingerprint": "aaa",
+      "deltas": []
+    }
+  ],
+  "note": "observationCacheKey only hashes tick/round/errorCode/toolCalls; phase, promptFingerprint and deltas are omitted."
+}

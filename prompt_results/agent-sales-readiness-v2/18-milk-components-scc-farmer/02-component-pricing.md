@@ -1,61 +1,37 @@
-# Stage 2 - Component pricing
+# 02 — Component pricing (`milkComponentPricing`)
 
-**Persona objective:** butterfat and protein are the edge; a change in either must move the milk check, and the agent must be able to see it move.
+**Question:** trace `milkComponentPricing`; do butterfat and protein units actually change the payable amount?
 
-**Docs read:** `lat.md/livestock.md` (Dairy and processing), `lat.md/enterprise-economics.md` (Chains and sale paths), `lat.md/marketing-channels.md` (Elevator and freight, grade authority).
+## Verdict
 
-## Documented intent
+**Works — components are priced and the resulting multiplier is applied to settled cash/ledger value.**
 
-`deriveMilkComponents` and `milkComponentPricing` derive and price components, `milkSccDiscountFactor` discounts high cell counts, and the calibrated dairy rules (Class III bases, 3.1%/3.8% component gates) live in `CALIBRATED_DAIRY` (`lat.md/livestock.md`). Settlement uses the engine's graded quote and caller prices cannot override it (`lat.md/enterprise-economics.md`).
+## Live-caller chain (`source-verified`)
 
-## Traced chain (live callers)
+- `src/farmbench/engine/dairy-operations.ts#milkComponentPricing` (line 1332) → `#milkSettlementMultiplier` (line 1140) → `src/farmbench/engine/calibrated-livestock.ts#proteinPriceAdjustmentCentsPerCwt` + `#butterfatPriceAdjustmentCentsPerCwt` + `#sccPriceAdjustmentCentsPerCwt` (line 411).
+- Called live from:
+  - `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock` (line 1749) — freezes `netPriceMultiplier`, `milkFatPct`, `milkProteinPct`, `scc`, `grade` onto the minted milk lot;
+  - `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (line 1317) — when no settled lot exists (herd-derived fallback), rejected if the screen is positive;
+  - `src/farmbench/engine/dairy-operations.ts#milkGrade` (line 688) and `#dumpedMilkLossCents` (line 1310).
+- Sale settlement: `sellLivestockProduct` takes `settledMilkPricingFromLots(lots, quantity)` → `milkPricing.netMultiplier` → `milkNetMultiplierApplied = min(netMultiplier, milkPayableCeiling(outlet))` → `milkSettlementValueCents(baseRevenueCents, milkNetMultiplierApplied)` (lines ~1369–1385), then spoilage/dump shares.
+- `lat.md/livestock.md#Dairy and processing` and `lat.md/enterprise-economics.md#Chains and sale paths` document this component pricing; `CALIBRATED_DAIRY` in `calibrated-livestock.ts` holds the base and adjustment values (protein base 3.1%, butterfat base 3.8%, Class III midpoint 1,850 c/cwt).
 
-```
-Night tick (livestock-tick.ts)
-  deriveMilkComponents(daysInMilk, scc, mastitis)
-  -> herd.milkFatPct / milkProteinPct / scc / mastitis
-manage_livestock action=collect (registry-livestock.ts#collectLivestock)
-  -> milkComponentPricing({fatPct, proteinPct, scc, skillFactor})
-     -> milkSettlementMultiplier
-        -> proteinPriceAdjustmentCentsPerCwt
-        -> butterfatPriceAdjustmentCentsPerCwt
-        -> sccPriceAdjustmentCentsPerCwt
-  -> milkCollectValueCents(catalog base, stockUnits)   // lot book value
-  -> lot.netPriceMultiplier / milkFatPct / milkProteinPct / scc / grade persisted
-sell_product (markets.ts) -> sellLivestockProduct
-  -> settledMilkPricingFromLots -> aggregateMilkLotQuality + blendMilkSettlementMultiplier
-  -> milkSettlementValueCents(baseRevenue, netMultiplier)
-  -> livestockSaleBookValueEntries -> ledger (cash/receivable)
-```
+## Probe evidence (`runtime-probed`, seed 1)
 
-The multiplier is applied **once**: at collect only the lot metadata is written and the book value is the catalog base ("Component/SCC pricing is applied once, at settlement in sellLivestockProduct", `registry-livestock.ts`).
+- Pure (`milkComponentPricing`):
+  - reference (fat 3.8, protein 3.1, scc 100): componentMultiplier **1.0**, sccDiscount 1.022, net **1.022**
+  - low (fat 2.9, protein 2.8, scc 100): componentMultiplier **0.847**, net **0.865**
+  - high (fat 4.5, protein 3.6, scc 100): componentMultiplier **1.15**, net **1.175**
+- Live collect (`manage_livestock action=collect`): herd fat 3.47 / protein 2.98 / scc 100 → lot shows `componentMultiplier: 0.943`, `sccDiscount: 1.022`, `netPriceMultiplier: 0.963`, `milkGrade: "standard"`.
+- Live sale of that 500 lb lot: `revenueCents: 9542` (500 × 19 c/lb base, then welfare and net multipliers), `priceCentsPerUnit: 19`.
 
-## Probe result (P2, fixed inputs)
+## What is broken or missing
 
-| fat % | protein % | SCC (k/mL) | component | SCC discount | net | grade |
-| --- | --- | --- | --- | --- | --- | --- |
-| 3.5 | 3.0 | 100 | 0.949 | 1.022 | 0.970 | premium |
-| 3.5 | 3.0 | 300 | 0.949 | 1.000 | 0.949 | standard |
-| 4.5 | 3.4 | 100 | 1.127 | 1.022 | 1.151 | premium |
-| 4.5 | 3.4 | 400 | 1.127 | 0.959 | 1.081 | standard |
-| 2.6 | 2.5 | 600 | 0.773 | 1.000 | 0.773 | utility |
-
-Components do change the payable multiplier, and the multiplier is what `milkSettlementValueCents` applies. The mechanism is real.
-
-## What works
-
-- Fat and protein adjustments are computed against the calibrated 3.8%/3.1% bases and clamped to a 0.7-1.25 component band (`calibrated-livestock.ts#proteinPriceAdjustmentCentsPerCwt`, `#butterfatPriceAdjustmentCentsPerCwt`, `dairy-operations.ts#milkSettlementMultiplier`).
-- The milker's skill factor is applied from the bound worker seam, not a caller argument (`registry-livestock.ts#collectLivestock`, `workerSkillFactor`).
-- A persisted lot keeps its collection-time multiplier, and a sale over several lots blends by sold quantity (`dairy-operations.ts#blendMilkSettlementMultiplier`).
-
-## What is broken
-
-1. **The base the multiplier prices is 2.27x the calibrated base.** The milk product is `base_price: 42 cents/lb` (`catalog/data/products/livestock.json`), i.e. 4,200 cents/cwt, while `CALIBRATED_DAIRY.classIiiBaseCentsPerCwt` is 1,750-1,950 (midpoint 1,850) and the catalog note itself says "$19/cwt anchor ~42c/lb" - 42c/lb is $42/cwt, not $19/cwt. `milkSettlementMultiplier` divides every adjustment by `MILK_CLASS_III_BASE_CENTS_PER_CWT` (1,850) but the adjustment is then multiplied into a 4,200-cent base. The same milk is valued at 42c/lb when collected/sold (`milkCollectValueCents`) and at the calibrated ~18.5c/lb when dumped (`dumpedMilkLossCents`). See F-01.
-2. **Components are volume-only.** `deriveMilkComponents` returns `rationBasis: 'volume-only'`; feed ration, breed and component testing do not enter. The persisted `componentTestYearIndex/Day` have no writer (F-15).
-3. **Processing discards the component value.** A raw milk lot collected with `unit: kg` carries `netPriceMultiplier`, but `processValueAddedBatch` books the finished good at `source.valueCents + costs` and sells it at `PROCESSING_LINES[kind].salePriceCentsPerKg` (`value-added-processing.ts#finishedGoodPriceCentsPerKg`). A 0.7-multiplier lot and a 1.25-multiplier lot make the same butter/cheese. See F-09.
+- The payable amount is **not** computed from the live herd at sale time — it uses the multiplier frozen on the lot at collect. That is intentional (`settledMilkPricingFromLots`, "lot truth wins", survival of the last herd), but it means a herd SCC/component change after collection does not reprice held milk; an agent must re-collect to reprice.
+- The lot's `componentMultiplier`/`sccDiscount` are reported as `1` on the settled path (`milkPricing = { componentMultiplier: 1, sccDiscount: 1, netMultiplier: settled.netMultiplier }`), so the sale readout cannot explain which component drove the price. Fix: carry the frozen `componentMultiplier` and `sccDiscount` on the lot and echo them at sale.
+- No defect in the arithmetic: butterfat and protein units demonstrably change the payable amount.
 
 ## Fixes
 
-- Put one milk price authority in `CALIBRATED_DAIRY` and derive the catalog milk `base_price` from the Class III midpoint (or correct the catalog to 19c/lb and update `dumpedMilkLossCents` to the same base). Add a calibration band so a future edit cannot split them again.
-- Carry `netPriceMultiplier` (and SCC evidence) into `ProcessingBatchState` and scale the finished-good value or gate its price.
-- Either add a ration/component test input to `deriveMilkComponents` or state `volume-only` in the agent-facing result (it currently only appears in the internal return).
+- Persist `componentMultiplier`/`sccDiscount` alongside `netPriceMultiplier` on the milk lot (`registry-livestock.ts#collectLivestock` lot write) and echo them from `sellLivestockProduct` instead of hard-coding 1.
+

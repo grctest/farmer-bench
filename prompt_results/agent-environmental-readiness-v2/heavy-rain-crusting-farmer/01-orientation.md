@@ -1,66 +1,34 @@
-# Stage 1 - Orientation
+# Orientation
 
-What the agent must be able to see before planting into a rain-prone window:
-recent rain, soil temperature, soil water/trafficability and a forecast.
+## Scope
 
-Design basis: `lat.md/weather.md#Daily weather` and `#Forecasts`,
-`lat.md/land-water.md#Drainage`, `lat.md/spatial-realism.md#Field zones`.
+`get_field_status`, `get_climate`, rainfall and soil state; does the agent see recent rain, soil temperature, and trafficability before planting?
 
-## What works (source-verified)
+## What works
 
-- `get_field_status` (`src/farmbench/tools/registry/observability.ts#getFieldStatus`,
-  lines 575-700) publishes per field: `trafficable`, `soilWaterMm`, `soilTempC`,
-  soil texture/N/P/K/pH, `trafficabilityReason` from
-  `src/farmbench/engine/soil.ts#soilTrafficabilityReason`, `waterFilledPoreSpace`,
-  `rainMmLast24h`, `rainMmLast48h` and `seasonPrecipMm`. The rain accumulators are
-  written by `src/farmbench/engine/weather.ts#nextFieldRainAccumulator` on the
-  Night agronomy pass (`src/farmbench/engine/agronomy.ts`, line 1564-1566).
-- `get_field_microclimate` (observability.ts lines 2375-2447) publishes the same
-  `rainMmLast24h`/`rainMmLast48h`/`seasonPrecipMm`, the resolved microclimate
-  profile and local versus regional weather, plus the work-window verdict.
-- Trafficability is a real gate, not a label: `soilTrafficabilityReason` returns
-  `frozen` below 2 C, `saturated` at 85% plant-available water or WFPS >= 0.75,
-  else `trafficable` (`src/farmbench/engine/soil.ts`, lines 404-475), and
-  `isTrafficable` is the same predicate (line 684-686). `plant_field` refuses an
-  untrafficable field unless `trafficOverride` is passed
-  (`registry-work-order-planting.ts`, lines 886-896 and 1840-1850).
-- Forecasts are bounded, seeded views: `src/farmbench/engine/weather.ts#forecastWeather`
-  requires a horizon of 0-7 days and perturbs truth with
-  `forecastErrorScale = 0.05 + 0.12 * horizonDays`; the p10/p50/p90 band is
-  published by `src/farmbench/engine/observe-alerts.ts#publishedForecastBand` and
-  is available through `get_weather_forecast` and the field `weatherOutlook`.
-- `get_climate` reads the active regime and bounded history
-  (`src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries`).
+- `get_field_status` is registered in [`observabilityToolEntries`](../../../src/farmbench/tools/registry/observability.ts) and returns the full pre-plant read on seed 1 day 1: `soilTempC`, `soil.waterMm`, `soil.texture`, `trafficable`, `trafficabilityReason`, `waterFilledPoreSpace`, `rainMmLast24h`, `rainMmLast48h`, `seasonPrecipMm`, `seedbedPrepared`, `seedbedQuality`, `seedbedCurrentYear`, `crustLossPct`, `emergedPlantsPerAcre`, `targetPlantsPerAcre` and `replantRecommended` (the last four are `null` until a stand exists). *runtime-probed, source-verified.*
+- `get_weather_forecast` (registered in [`observeToolEntries`](../../../src/farmbench/tools/registry/observe.ts)) returns up to seven days of point forecasts with p10/p50/p90 bands. Seed 1 day 1 returned 7 days with `bandDetail: "coarse"`; a `weather_premium` subscription widens to detailed bands. *runtime-probed.*
+- `get_observation` publishes weather, climate, alerts, work orders and the field list; `get_climate` reports the multi-year regime (empty during neutral year zero, as documented). *runtime-probed.*
+- Trafficability is computed from real soil water by [`soilTrafficabilityReason`](../../../src/farmbench/engine/soil.ts#L466) and surfaced verbatim. On seed 1 the field was `trafficable: false, reason: "saturated"` on days 55–60 after rain. *runtime-probed.*
 
-## Gaps for an agent
+## What is broken or missing for an AI agent
 
-- The crusting threshold (25 mm in 48 h) and the current 48 h total are not shown
-  together anywhere. `get_field_status` shows `rainMmLast48h` but not the crust
-  threshold or the texture applicability; `get_replant_advice` shows a loss but
-  not the rain or texture it used (see 04 and M2).
-- Rain accumulators are Night-written, so within a day they describe up to
-  yesterday's total plus today's field rain only after the Night pass. The
-  forecast band is the only forward view; nothing joins the two.
-- Trafficability is a flag without a reopen projection: the readout does not say
-  when the field becomes workable again (drainage coefficient is shown
-  separately as `effectiveDrainageMmPerDay`, but no projected reopen day is
-  derived from it).
-- Zone rows on `get_field_status` (lines 549-557) carry only `zoneId`, `acres`,
-  `cropId` and `yieldPotentialPct` - no stand stage, population, emergence or
-  crust state (see H1). Re-audit correction: zone stand fields are not wholly
-  unexposed - `get_crop_guide` returns `strips[].cropStand` from `zone.cropStand`
-  (observability.ts lines 1902-1920) and `get_nav_breakdown` zone lines carry
-  stage/GDD/quality in their `cause` text (zone-observability.ts lines 190,
-  231). What is missing is a purpose-built zone stand/emergence/crust readout;
-  `get_zone_detail` still reports the field stand's stage (line 1344), which is
-  `null` on every zoned field.
-- Trafficability is a real gate, but per `lat.md/weather.md#Work windows` the
-  wet threshold is rarely reached in the shipped seed profiles, so heavy rain
-  usually does not block planting; crust risk therefore stays live even when
-  the field is trafficable.
+1. **The orientation read cannot see a crusting risk before it happens.** `get_field_status` has no forecast or upcoming-rain field and `get_weather_forecast` is a separate tool reading a different regional point forecast; there is no field-level “crust risk” advisory naming the 25 mm / 48 h threshold. An agent planning against crusting has to combine rainfall, soil texture and correlating forecasts itself. *source-verified.*
+2. **The advertised `include_zones` argument is rejected by the generated schema.** `get_field_status`'s handler reads `input['include_zones']` and the description documents it, but the provider schema rejects it with `VALIDATION_ERROR: must NOT have additional properties`. Zone rows are in fact returned by default (`includeZones = input['include_zones'] !== false`), so the argument is both advertised and unusable. *runtime-probed.*
+3. **`get_climate` rejects any argument**, including harmless `fieldId`, with `VALIDATION_ERROR`. *runtime-probed.*
+4. **Zone stands are not summarised in field status.** With the default zoned field (`zones: [Z-01, Z-02]`), `field.cropStand` is `null`. The zone row projection only carries `zoneId`, `acres`, `cropId`, `stage`, `yieldPotentialPct` and `prescriptionsPending`. It does not publish `emergedPlantsPerAcre`, `crustLossPct`, `targetPlantsPerAcre`, `replantRecommended`, `soilTempC`, `trafficable` or `trafficabilityReason` per zone. *source-verified, runtime-probed.*
+5. **Top-level `crustLossPct`, `emergedPlantsPerAcre`, `replantRecommended` are null for every zoned field**, so an agent citing the field read (without looking at zone state) sees no crop population at all. *runtime-probed.*
 
-## Verdict
+## Fixes
 
-Orientation is **exposed and functional** for field-level weather, soil and
-trafficability. It is incomplete on forward crust risk and on zone-level stand
-state, not broken.
+- Add `include_zones` to the generated provider schema for `get_field_status` (`src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME`) and add an explicit `zones` projection with stand telemetry per zone.
+- Publish a `crustRisk` advisory on the field read when `soil.texture` is `loam`/`clay_loam` and the next 48 h forecast p50 or p90 exceeds 25 mm, citing `manage_work_windows` / `get_weather_forecast` as enabling tools.
+- Make `get_climate` ignore/echo unknown args instead of failing the schema (or close its schema to `{}` explicitly).
+- For zoned fields, roll zone stands up into field-level `emergedPlantsPerAcre`/`crustLossPct`/`replantRecommended` when a single crop occupies the field so the existing top-level fields are meaningful.
+
+## Evidence
+
+- Evidence classes: `runtime-probed`, `source-verified`.
+- Probe: seed 1, day 1 and days 47–60; `get_field_status`, `get_weather_forecast`, `get_climate` and `get_replant_advice` calls.
+- Related docs: [`lat.md/weather.md`](../../../lat.md/weather.md) (Forecasts, Work windows), [`lat.md/spatial-realism.md`](../../../lat.md/spatial-realism.md) (Field zones), [`lat.md/crops.md`](../../../lat.md/crops.md) (Planting timing and weather losses).
+

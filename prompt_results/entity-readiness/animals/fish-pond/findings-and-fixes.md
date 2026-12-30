@@ -1,155 +1,446 @@
-# Findings and fixes - fish pond
+# Findings and fixes
 
-Ranking: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
+Re-derived on 2026-12-28 from the current tree for
+`prompts/plan-prompt/animals-10-fish-pond.md`.
 
-Every finding is source-derived in this audit; none is runtime-probed. Finding ids from the previous audit are preserved only where the finding still reproduces.
+Method: source-first static verification; evidence class `source-verified` only
+(no runtime probe). Economic numbers are `source-derived arithmetic`.
 
-## Critical
+Ranking: **Critical** = core-loop blocker, state corruption, harness crash or
+money mint; **High** = advertised capability dead, materially misleading or
+economically exploitable; **Medium** = partial mechanic, hidden state or
+material agent friction; **Low** = localized schema/document/helper drift.
 
-### FP-20 - The fish harvest work order cannot be activated by any catalog machine
+There are **no Critical findings** in the current tree. The previously reported
+180¢/lb premise does not exist in current source. The last-pass FP-01
+(no pond drought behaviour), the 60–330 season window, 120-day growth, 0.005
+daily mortality and the A/B/C grade multipliers are present; grade C is
+saleable at 0.85 (see F-12 for the stale doc).
 
-- **Evidence (source-verified):** `createFishHarvestWorkOrder` books a `harvest` order with `effectData {kind:'harvest_crop', cropId:'fish'}` and no machine (`animal-enterprises.ts:767-808`). `activate_work_order` requires a machine and operator and runs `machineCapabilityVerdict` (`registry-work-order-activation.ts:921-940`). For `harvest_crop` the verdict requires a header whose `crop_scope` covers `fish`, or a catalog-scoped harvest implement covering `fish` (`machine-capability.ts:830-993`, `90-102`). The shipped `grain_header_20ft` and `corn_header_8row` scopes contain only catalog crops, and no implement names `fish` (`src/farmbench/catalog/data/equipment.json`). Binding a header is refused even earlier (`registry-work-order-activation.ts:1419-1434`). The scheduler's auto-dispatch uses the same verdict (`scheduler/index.ts:1044, 1221, 1749`). `harvestFishPond` refuses anything but an `active` order (`animal-enterprises.ts:1309-1327`), so the only successful harvest in the repo is a test that writes `status:'active'` by hand (`tests/unit/entity-readiness/animals-fish-pond.test.ts:86-93`).
-- **Impact:** the core production-to-market loop never completes through public tools; no fish lot can be created from a real pond.
-- **Fix:** make pond harvest a non-header operation. Either stamp `domain:'livestock'` on the fish order and exempt `harvest_crop` with a crop id outside the crop catalog from the header-scope gate in `machineCapabilityVerdict`, or give `createFishHarvestWorkOrder` a dedicated activation path that binds a crew/operator (no combine header). Keep non-fish harvest gates unchanged.
-- **Regression:** positive - a dispatcher-level test creates, activates and harvests a pond without writing `status:'active'` by hand and sells the lot. Negative - a grain harvest still requires a matching header.
+---
 
-### FP-21 - Fish refusal codes are unregistered and become harness errors
+## F-01 — High — Scheduler completes a fish harvest order before the pond handler can use it
 
-- **Evidence (source-verified):** the fish handlers return `POND_LIMIT_REACHED`, `FIELD_NOT_OWNED`, `FIELD_ALREADY_PONDED`, `FINGERLING_CAP_EXCEEDED`, `WORK_ORDER_REQUIRED`, `WORK_ORDER_NOT_ACTIVE`, `NO_SURVIVORS`, `ALREADY_CARED`, `ALREADY_AERATED`, `ALREADY_TREATED`, `NOTHING_TO_REPAIR`, `DEAD_FISH_NOT_SALEABLE` (`animal-enterprises.ts:1108-1110, 1116-1133, 1225-1232, 1310-1327, 1338, 1466-1471, 568-570, 630-632, 704, 1571-1583`). None is in `TOOL_RESULT_CODE_LITERALS`, `BOUNDARY_RESULT_CODES`, `CANONICAL_TOOL_ERROR_CODES` or `ERROR_CODES` (`tools/tool-codes.ts`, `core/errors.ts:11-51`). The dispatcher treats an unregistered code as a harness fault (`runner/dispatcher.ts:1575-1588`) and the provider day ends `agent_failure`/`harness_error` (`providers/session.ts:1358-1360`), making the attempt non-rankable.
-- **Impact:** ordinary guarded actions - the very first build attempt on the leased opening field, a harvest without an active order, a repeated care visit - poison the run.
-- **Fix:** register every handler code in `TOOL_RESULT_CODE_LITERALS` (or add them to `DOMAIN_REJECTION_CODES` *and* make `isKnownToolCode` consult that set), and add a boundary test that every literal returned by `AnimalEnterpriseResult.code` is known. Prefer reusing canonical codes where one exists (`POND_NOT_STOCKED` is already registered).
-- **Regression:** positive - each of the listed refusals yields a domain rejection, unchanged state and no harness fault. Negative - a genuinely unregistered code still fails loudly.
+- **Where**
+  - `src/farmbench/engine/animal-enterprises.ts#harvestFishPond` requires
+    `order.status === 'active'`.
+  - `src/farmbench/engine/animal-enterprises.ts#createFishHarvestWorkOrder`
+    creates a normal `harvest` work order (`effectData.kind='harvest_crop'`,
+    `cropId='fish'`).
+  - `src/farmbench/engine/scheduler/index.ts#runScheduler` advances active
+    work orders and marks them `complete`;
+    `isFishHarvest` only skips crop settlement, not status completion.
+- **Finding**
+  The work order is a scheduler order. If the agent creates and activates it,
+  then ends the phase, the scheduler will advance/complete it. A later
+  `harvest_fish_pond` call then fails with `WORK_ORDER_NOT_ACTIVE`; the
+  scheduler does not harvest the pond. The loop only succeeds if activate and
+  harvest happen in the same phase (or the agent re-books a new order). This is
+  a fragile, hidden-timing requirement for a core lifecycle step.
+- **Evidence class** — source-verified.
+- **Exact fix**
+  In `harvestFishPond`, accept a completed fish harvest work order for the same
+  pond/field when its `effectData.cropId === 'fish'` and the pond is still
+  stocked; or, in `src/farmbench/engine/scheduler/index.ts`, skip status
+  progression for fish harvest orders (treat them as a marker only). Keep
+  `WORK_ORDER_REQUIRED` for a missing order and `WORK_ORDER_NOT_ACTIVE` for an
+  unrelated/other-field order.
+- **Positive regression** — build and stock a 1-acre pond, grow 120 days,
+  create and activate a fish harvest order, advance one full day (scheduler
+  completes the order), then call `harvest_fish_pond` with that order: returns
+  `OK`, creates a `fish` lot, and marks the order complete.
+- **Negative regression** — call `harvest_fish_pond` with an active order for a
+  different field: still refused `WORK_ORDER_NOT_ACTIVE`; call with no order:
+  `WORK_ORDER_REQUIRED`.
 
-## High
+---
 
-### FP-22 - Pond repair mints NAV at hundreds of times its cost
+## F-02 — Medium — Pre-build siting preview says buildable on leased land that build refuses
 
-- **Evidence (source-verified):** `repairFishPond` charges `restore * POND_REPAIR_CENTS_PER_POINT` (400c/point) (`animal-enterprises.ts:705-738`, constant at `126`), while the structure's NAV is `capitalCents * condition/100`. Each stocked Night wears at least 2 points (`991-1009`), so a 40-acre pond (16,000,000c capital) loses >= 320,000c NAV per Night and one repair call restoring 100 points costs 40,000c for the entire 16,000,000c holding basis (8,000,000c forced). The committed FP-14 test repairs a worn pond to 100% and checks NAV equals the quote but never checks the price paid (`tests/unit/entity-readiness/animals-fish-pond.test.ts:530-584`).
-- **Impact:** the score is dual-basis NAV (`scoring.ts#scoreFarmRun`), so a few cheap tool calls dominate every real operating decision for the whole entity.
-- **Fix:** in `repairFishPond` price each point from the structure's own full-condition basis (for example `structureNavBasisCents/100` per point) rather than a flat constant, and add an invariant or test that repair cost is of the same order as the NAV it restores.
-- **Regression:** positive - repairing N points costs approximately the NAV it restores and NAV stays equal to the resale quote. Negative - repair at full condition is refused with a registered code and NAV is unchanged.
+- **Where** `src/farmbench/tools/registry/w3-read-tools.ts#aquacultureForField`,
+  `src/farmbench/engine/animal-enterprises.ts#fishPondFieldBuildBlock`,
+  `src/farmbench/engine/animal-enterprises.ts#buildFishPond`.
+- **Finding** `fishPondFieldBuildBlock` checks enterprise use, standing crop,
+  perennial block, protected/pasture/intercrop and pending work, but not parcel
+  tenure. `buildFishPond` separately refuses a non-owned parcel with
+  `FIELD_NOT_OWNED`. On the standard opening, the only field (F-001) is leased,
+  so `aquacultureForField` reports `pondBuildable: true` while build fails.
+  This hides a mandatory prerequisite (`buy_land`) from the siting preview.
+- **Evidence class** — source-verified.
+- **Exact fix** Move the `parcel.tenure !== 'owned'` test into
+  `fishPondFieldBuildBlock` (returning `{ reason: 'field is leased', enablingTool: 'buy_land' }`)
+  so both the preview and `buildFishPond` read one gate.
+- **Positive regression** — `aquacultureForField` on the opening leased field
+  returns `pondBuildable: false`, `pondBuildBlocker.enablingTool: 'buy_land'`.
+- **Negative regression** — after buying the parcel, the same preview reports
+  `pondBuildable: true` and `buildFishPond` succeeds.
 
-### FP-23 - Selling a pond's structure leaves a live pond with no NAV asset
+---
 
-- **Evidence (source-verified):** a pond creates a `structures[]` row with the pond id (`animal-enterprises.ts:1182-1192`). `sell_structure` accepts any structure id, checks only active work-order occupancy and liens, removes the structure and pays cash (`tools/registry/structures.ts:197-279`). `structureInUse` does not see the pond, and nothing removes the `aquaculture.ponds` entry. `assertExpansionState` never checks that a pond has a structure.
-- **Impact:** state desync between the enterprise and its capital asset, and an economic exploit: at condition 100 the sale recovers about 97% of the pond capital while the pond keeps producing (condition has no operational effect, FP-24), turning a 400,000c/acre commitment into roughly 12,000c/acre. It is one-shot per pond, but it distorts every viability comparison.
-- **Fix:** in `structureInUse` (`tools/registry/structures.ts:134-172`) add an aquaculture branch mirroring the existing energy-site/digester branches (refuse while a pond with that id exists), and add `aquaculture` as a `retire_enterprise` target (`tools/registry/diversification.ts:644-715` currently retires only livestock, apiary, energy and digester) that removes the pond and structure together; add an invariant that every pond id resolves to a structure.
-- **Regression:** positive - selling an unrelated barn is unchanged. Negative - selling a live pond structure is refused with an enabling tool.
+## F-03 — Medium — No pond siting setback or runoff-contamination gate
 
-## Medium
+- **Where** `src/farmbench/engine/animal-enterprises.ts#fishPondFieldBuildBlock`,
+  `src/farmbench/engine/community.ts#waterSetbackGate`,
+  `src/farmbench/engine/community.ts#WATER_SETBACK_MIN_DISTANCE_M`,
+  `src/farmbench/engine/soil.ts` (no pond runoff reader).
+- **Finding** The brief's worst siting conditions include contamination from
+  field runoff and a stagnant/fouled pond. The exported 30 m water setback
+  constant and `waterSetbackGate` are spray-only (`enablingTool: 'spray_field'`);
+  `buildFishPond` has no water-body setback, no runoff risk, and no
+  contamination/siltation variable. Pond water can be supplied only from
+  weather stress/wells/rights, not from adjacent land use.
+- **Evidence class** — source-verified.
+- **Exact fix** Add a pond siting gate in `buildFishPond` /
+  `fishPondFieldBuildBlock` using `waterSetbackGate` with pond-specific enabling
+  text (`buy_land` / `get_field_status`). If runoff is in scope, add a persisted
+  `contaminationPct` fed by `runoffForField`/adjacent managed parcels and
+  include it in pond health/mortality, otherwise document the explicit safe
+  exclusion in the siting readout.
+- **Positive regression** — a field within 30 m of the water-body neighbour is
+  reported not buildable and build refuses with `WATER_SETBACK_VIOLATION`.
+- **Negative regression** — a field at ≥30 m builds successfully; its siting
+  preview names `WATER_SETBACK_MIN_DISTANCE_M` and the water demand.
 
-### FP-02 - Pond care requires a hired worker but reserves no capacity, and the owner is excluded
+---
 
-- **Evidence (source-verified):** `careForFishPond`/`aerateFishPond`/`treatFishPond` search `state.labour?.workers` with `workerAvailable(candidate, 1)` but never write worker hours or post wages (`animal-enterprises.ts:571-580, 633-642, 1472-1481`); the owner (`W-owner`, not in `workers[]`) can never do the chore. The 500c is posted to `feed`. Compare apiary chores, which let a fit owner cover (`beeChoreWorkerAvailable`).
-- **Fix:** reserve crew hours through the scheduler capacity seam (or `recordCareTask` with worker hours), accept `W-owner` when fit, and post the labour cost.
-- **Regression:** positive - one hand cannot service 20 ponds in one phase for free. Negative - an owner-only farm can care once per pond per day.
+## F-04 — Medium — Harvest residue is persisted but has no disposal, nutrient or observation path
 
-### FP-04 - No named pond disease model behind the numeric pressure
+- **Where** `src/farmbench/engine/animal-enterprises.ts#harvestFishPond`
+  (`residueLb: Math.round(surviving * 0.1)`),
+  `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState`
+  (only validation), `src/farmbench/engine/observe.ts#PondObservation` (absent).
+- **Finding** `residueLb` is written on harvest and validated as non-negative, but
+  no reader, tool, observation or nutrient/soil path consumes it. It is not
+  disclosed in `fishPondStatus` or `PondObservation`, and there is no once-only
+  disposal/nutrient credit or setback rule. The brief's "real, persisted
+  disposal or nutrient path ... or an explicit safe exclusion" is therefore only
+  a private code comment; an agent cannot observe or use it.
+- **Evidence class** — source-verified.
+- **Exact fix** Publish `residueLb` in `fishPondStatus` and `PondObservation`
+  (with an enabling tool), then either add a bounded "digest pond residue" action
+  that applies a once-keyed organic amendment through the shared setback/once
+  rules, or explicitly mark it `advisory`/`safe exclusion` in the observation.
+- **Positive regression** — after harvest, `get_fish_pond_status` exposes
+  `residueLb > 0`; the disposal tool clears it and posts a single credit/cost.
+- **Negative regression** — a second disposal on the same pond-year is refused
+  without a second posting; a pond with no harvest has no residue row.
 
-- **Evidence (source-verified):** `diseasePressurePct` is a 0..100 number (`animal-enterprises.ts:532-552`); `treatFishPond` subtracts 50 and adds 5 health (`648-654`); there is no pathogen identity, case record or withdrawal.
-- **Fix:** add a named pond pathogen table and case state in `animal-enterprises.ts` (mirroring `HERD_PATHOGENS`), and have `treat_fish_pond` clear named cases with a persisted record.
-- **Regression:** positive - a case appears under pressure and treat clears it. Negative - a caller label cannot clear it.
+---
 
-### FP-24 - Pond condition has no operational effect and resets to 100 after harvest
+## F-05 — Medium — Selling a pond structure can silently delete live fish
 
-- **Evidence (source-verified):** nothing in `advanceAquacultureNight` or the harvest reads `conditionPct`; a 0-condition pond keeps producing. Harvest strips `conditionPct` (`animal-enterprises.ts:1397-1402`) and `fishPondStatus` returns `conditionPct: pond.conditionPct ?? 100` (`409`).
-- **Fix:** make low condition raise mortality/lower oxygen (or refuse stocking) and read the structure's persisted condition in status instead of defaulting to 100.
-- **Regression:** positive - a 0-condition pond loses survival until repaired. Negative - a repaired pond returns to baseline.
+- **Where** `src/farmbench/tools/registry/structures.ts#sellStructure`
+  (`sell_structure`), `src/farmbench/tools/registry/structures.ts#structureInUse`.
+- **Finding** `structureInUse` checks perennial blocks, processing/post-harvest
+  lines, stored inventory, fuel deliveries and other structures, but not a
+  stocked fish pond. `sell_structure` then removes the linked pond (and its
+  `fingerlings`) from `extendedSystems.aquaculture` with no disposal, no fish
+  loss ledger, and no refusal. The pond is sold at its structure value, so an
+  agent can destroy live stock unintentionally.
+- **Evidence class** — source-verified.
+- **Exact fix** In `structureInUse`, when the matched pond has
+  `pond.fingerlings !== undefined`, return `inUse: true` with
+  `reason: 'pond is stocked'` and `enablingTool: 'harvest_fish_pond'`; or
+  explicitly settle mortality on the fish when the structure sale is allowed.
+- **Positive regression** — a stocked pond's structure sale is refused with
+  `PRECONDITION_FAILED` and enabling tool `harvest_fish_pond`; a harvested
+  (empty) pond can be sold.
+- **Negative regression** — selling an empty pond removes the pond and does not
+  touch a neighbouring pond's fish.
 
-### FP-25 - Pond water bypasses the water-rights authority and failed-well gates
+---
 
-- **Evidence (source-verified):** `pondWaterSupplyL` reads `allocationMl ?? annualLimitMl` and `capacityLpm`, never `right.usedMl`, `remainingMlForRight`, the source-reliability curve or `failedInfrastructureKinds` (`animal-enterprises.ts:458-497`); irrigation settlement does debit `usedMl` (`water-rights.ts:1935`). No pumping energy is charged. `pondDroughtSeverity` uses raw daily weather while the water authority uses the drought event and climate regime.
-- **Fix:** reuse `remainingMlForRight`/`droughtAvailabilityForSource`, debit used volume, gate on serviceable wells and price pumping energy.
-- **Regression:** positive - a pond and an irrigation order cannot both consume the full annual right. Negative - a pond with no water seam still gets the bounded catchment.
+## F-06 — Medium — Unsound fish lots have no recovery/disposal path; one blocked lot can refuse the whole sale
 
-### FP-26 - Survival floor caps mortality at 60%; mass-mortality marker unreachable
+- **Where** `src/farmbench/engine/animal-enterprises.ts#sellFish`,
+  `src/farmbench/engine/food-safety.ts#lotConsumptionBlock`,
+  `src/farmbench/engine/animal-enterprises.ts#fishLotConsumptionBlock`.
+- **Finding** Grade C is correctly saleable at 0.85. However, an unsound,
+  quarantined, held or refusal-stamped fish lot is refused at the only fish
+  outlet, and no fish-lot disposal tool exists (only residue-failed lots have
+  `dispose_residue_failed_lot`). Worse, `sellFish` returns on the first blocked
+  lot and refuses the entire sale, even when a later fish lot is clean; a
+  `grade:'dead'` lot also triggers an all-or-nothing `DEAD_FISH_NOT_SALEABLE`.
+  This is a hard stop (no cash mint), but there is no lawful recovery path for
+  the unsound fish.
+- **Evidence class** — source-verified.
+- **Exact fix** Have `sellFish` skip blocked lots (selling the clean quantity
+  up to `quantityLb`) and return the first block only when no sellable lot
+  remains; add a fish-lot disposal action (or route through the shared
+  `dispose_residue_failed_lot`-style paid write-off) with a once key.
+- **Positive regression** — two fish lots, one clean and one quarantined: selling
+  the clean quantity succeeds; the blocked lot reports `UNSOUND_LOT` with its
+  disposal/enabling tool.
+- **Negative regression** — no fish lot is ever sold above its persisted grade
+  multiplier, and a refused lot pays zero cash.
 
-- **Evidence (source-verified):** `survivalPct = max(40, ...)` and `surviving = round(fingerlings*survival/prev)` (`animal-enterprises.ts:908-921`); maximum single-night mortality is 1.85% (`0.005*(1+2.7)`), far below `POND_MASS_MORTALITY_SHARE = 0.5` (`132`), so the mass-mortality branch (`1061-1067`) never fires.
-- **Fix:** remove the artificial floor (or document a collapse threshold with a durable failed state and recovery path) and fire the marker from the real share.
-- **Regression:** positive - a fouled pond can collapse fully and stays observably failed. Negative - a healthy pond loses only its baseline share.
+---
 
-### FP-27 - The ration is a free lever; `plan` strictly dominates
+## F-07 — Medium — No named pond disease model; pressure and treatment are heuristic
 
-- **Evidence (source-verified):** `over` gives the same growth as `plan` (`under ? 0.5 : 1`, `animal-enterprises.ts:923-927`) but costs 3 health and adds 0.2 stress (`891-906`); `under` halves growth without saving feed. Feed cost does not depend on ration.
-- **Fix:** price feed per ration (over costs more and loads oxygen, under costs less) or remove the choice.
-- **Regression:** positive - `over` raises feed cost and lowers oxygen while `plan` stays balanced. Negative - the base 100c/fingerling charge posts once.
+- **Where** `src/farmbench/engine/animal-enterprises.ts#pondDiseasePressure`,
+  `src/farmbench/engine/animal-enterprises.ts#treatFishPond`,
+  `src/farmbench/engine/animal-enterprises.ts#advanceAquacultureNight`.
+- **Finding** `diseasePressurePct` is derived from health/survival/oxygen plus a
+  shared-water count; there is no pathogen identity, incubation, transmission
+  curve or treatment withdrawal. `treatFishPond` is a flat -50 pressure and +5
+  health for 1,200¢. The brief's "disease failure" is reproducible only as a
+  numeric pressure, not a named disease.
+- **Evidence class** — source-verified.
+- **Exact fix** Add a persisted named-disease state (pathogen, severity, days
+  remaining) and route it through `advanceAquacultureNight`; or explicitly
+  document this as an aggregate pressure model in the pond observation and
+  status readout and rename the alert/field accordingly.
+- **Positive regression** — an infected pond exposes the pathogen, severity and
+  treatment window; a treated pond clears the named episode after the published
+  period and does not silently recover.
+- **Negative regression** — an untreated pond fails treatment/mortality gates
+  and cannot have its state cleared by a caller label.
 
-### FP-28 - Delivered water and shortage are hidden; the shortage remedy is wrong
+---
 
-- **Evidence (source-verified):** `fishPondStatus` hard-codes `waterLPerAcreToday: POND_WATER_L_PER_ACRE_DAY` and `waterLToday: acres*2000` (`animal-enterprises.ts:410-411`) and omits `waterDeliveredLToday`/`waterShortagePct`; `PondObservation` has no such fields (`observe.ts:1730-1764`). `POND_WATER_SHORTAGE` maps to `manage_fish_pond` (`observe-alerts.ts:4485`), which cannot add water.
-- **Fix:** publish delivered/shortage in status and point the notice at the water infrastructure tool.
-- **Regression:** positive - after a drought Night status shows delivered < demand and the named remedy raises supply. Negative - a caller still cannot raise supply.
+## F-08 — Medium — Economic entry and payback make a 365-day fish-only run capital-heavy
 
-### FP-29 - No pond siting, runoff or flood constraint
+- **Where** `src/farmbench/engine/animal-enterprises.ts#POND_CAPITAL_CENTS_PER_ACRE`,
+  `#buildFishPond` (`Math.abs(acres - field.acres) > 1e-6`),
+  `src/farmbench/catalog/data/parcels.json`,
+  `src/farmbench/engine/scenario.ts#STARTING_CASH_CENTS`.
+- **Finding** A pond must cover the entire field. The cheapest shipped parcel is
+  35 acres: 14,000,000¢ pond capital plus 6,300,000¢ land (+2% closing). Standard
+  opening cash is 10,000,000¢ and the operating-line cap is 5,000,000¢; land can
+  be financed at 80% LTV but the pond still needs collateral borrowing. Source
+  arithmetic gives a +59,900¢/acre operating margin in the ideal cared-for
+  case (see verification.md), so pond-capital payback is multi-year. The brief's
+  "fixed-seed 365-day fish year" cannot be cleanly evaluated as a standalone
+  profitable enterprise.
+- **Evidence class** — source-verified constants; source-derived arithmetic.
+- **Exact fix** Publish a per-pond economics/NAV readout (capital, variable cost,
+  expected survival and payback) in `get_fish_pond_status`; consider a partial-
+  field or smaller starter pond (with a pond reserved-acres seam) or encode an
+  explicit multi-year investment policy. Do not change the 400,000¢/acre or
+  500¢/lb constants without a calibration decision.
+- **Positive regression** — `get_fish_pond_status` reports the per-acre capital,
+  variable cost and estimated payback; a 1-acre stocked pond's operating margin
+  is computed from the same constants.
+- **Negative regression** — a purchase/build path cannot silently build a
+  35-acre pond from insufficient cash without an explicit borrowing/payment path
+  and must report `INSUFFICIENT_FUNDS`/`LOAN_LIMIT_EXCEEDED`.
 
-- **Evidence (source-verified):** `fishPondFieldBuildBlock` checks only occupancy/enterprise use (`animal-enterprises.ts:317-363`); `buildFishPond` never reads `flood_risk`, slope, distance to water or soil. `WATER_SETBACK_MIN_DISTANCE_M` is a spray drift setback (`community.ts:913-952`), not a pond rule.
-- **Fix:** add a pond siting gate in `fishPondFieldBuildBlock` using persisted parcel/field truth and a pond-specific setback, and at least an advisory for flood risk.
-- **Regression:** positive - a flood-prone or water-adjacent site is refused or penalised with an enabling tool. Negative - a well-drained field still builds.
+---
 
-### FP-30 - Harvest leaves stale stocking stamps, letting a fresh cycle start before day 60
+## F-09 — Medium — Pond care never reserves worker capacity or writes a care ledger
 
-- **Evidence (source-verified):** `harvestFishPond` strips many fields but not `stockedYearIndex`/`stockedDay` (`animal-enterprises.ts:1389-1412`); `pondActionInSeason`'s carry-over branch only checks `stockedYearIndex < yearIndex && day < 60` (`431-441`), so an unstocked pond can be stocked pre-season after a carry-over harvest.
-- **Fix:** clear the stocking stamps at harvest or require `fingerlings !== undefined` in the carry-over branch.
-- **Regression:** positive - pre-season stocking of an empty pond is refused. Negative - a still-growing carry-over pond can harvest before day 60.
+- **Where** `src/farmbench/engine/animal-enterprises.ts#careForFishPond`,
+  `src/farmbench/engine/care.ts#recordCareTask`, `#CARE_TASK_SPECS`.
+- **Finding** `careForFishPond` checks that any worker is available (or the owner
+  is under 90 fatigue) but does not reserve hours or record a care task. With 20
+  ponds, one available worker can care every pond in a single phase with no
+  capacity charge, and no care ledger/diagnostic is persisted. The
+  `CARE_TASK_SPECS.pond` entry exists but is unused by this handler.
+- **Evidence class** — source-verified.
+- **Exact fix** Route pond care through the existing capacity seam (e.g., a
+  pond-scoped care ledger or `recordCareTask` with an explicit resource id) and
+  reserve the 1 hour from `CARE_TASK_SPECS.pond`; owner care should debit owner
+  hours/fatigue rather than only check fatigue.
+- **Positive regression** — once the phase/crew budget is exhausted, a further
+  pond care returns a capacity refusal with the enabling tool; a successful care
+  persists a task record and charges 500¢ once.
+- **Negative regression** — repeating care on the same pond/day returns
+  `ALREADY_CARED` without a second charge.
 
-### FP-31 - No aquaculture mass balance; residue and pond provenance are dead state
+---
 
-- **Evidence (source-verified):** `residueLb = round(surviving*0.1)` is written at harvest (`animal-enterprises.ts:1441`) and read only by the finite/non-negative invariant (`invariants-extra.ts:251-253`); `sourcePondId` is written (`1380`) and never read; `assertExpansionState` never checks pond field linkage or reconciles fish in/out.
-- **Fix:** add an `assertAquacultureState` mass reconciliation and either a nutrient outlet for residue or delete it; check pond->field and pond->structure linkage.
-- **Regression:** positive - a harvest reconciles and a duplicated pond id or negative residue throws. Negative - a pond-free farm is unchanged.
+## F-10 — Low — `manage_fish_pond` schema omits `points` and advertises unrelated ignored keys
 
-### FP-32 - Stocking cost is never relieved from the ledger; sale has no cost of goods
+- **Where** `src/farmbench/tools/registry/crop-animal-expansion.ts`
+  (`manage_fish_pond`), `src/farmbench/tools/input-schema-fallbacks.json`
+  (`manage_fish_pond: ['action', 'pondId', 'ration']`).
+- **Finding** The repair path accepts an optional `points` argument
+  (`numberArg(asRecord(args), 'points', 0)`), but the provider schema does not
+  declare it and dispatch validation rejects it as an additional property.
+  Meanwhile the schema advertises unrelated keys (`waterCheckPassed`,
+  `mortalityRate`, `buffer`, `conditions`, `structure_id`, etc.) that the
+  handler ignores.
+- **Evidence class** — source-verified (schema introspection).
+- **Exact fix** Add `points` to the `manage_fish_pond` schema and
+  `TOOL_ARG_KEYS_BY_NAME`; remove unrelated keys from the generated schema
+  (or add an explicit hand-written closed schema).
+- **Positive regression** — `manage_fish_pond {action:'repair', pondId, points:3}`
+  validates, restores 3 points and charges 3× the per-point rate.
+- **Negative regression** — an unrelated key is either ignored per the audited
+  policy or rejected as unsupported; it never silently changes pond state.
 
-- **Evidence (source-verified):** stocking debits the `livestock` asset (`animal-enterprises.ts:1242-1245`); harvest posts nothing (`1287-1449`); the sale credits `livestock_sales` and debits cash (`1633-1640`). The fish lot is never recognised in the ledger, so the asset accumulates forever and the margin is overstated on the books.
-- **Fix:** at harvest, move the pond's stocked cost from `livestock` to `inventory` (or expense it); at sale, relieve the inventory basis against `livestock_sales`.
-- **Regression:** positive - the `livestock` balance for fish returns to zero after the cycle and the sale's gross margin equals cash minus stock cost. Negative - a second pond's balance is independent.
+---
 
-## Low
+## F-11 — Low — Delivered water and shortage are absent from the pond observation
 
-### FP-33 - Generated fish schemas omit handler arguments and required alternatives
+- **Where** `src/farmbench/engine/animal-enterprises.ts#fishPondStatus`,
+  `src/farmbench/engine/observe.ts#PondObservation`,
+  `src/farmbench/engine/observe-views.ts` (pond projection).
+- **Finding** `advanceAquacultureNight` persists `waterDeliveredLToday` and
+  `waterShortagePct`, but the status/observation always publishes the nominal
+  `waterLPerAcreToday: 2000` and omits those persisted fields. A shortage is
+  visible only through the `POND_WATER_SHORTAGE` notice, not via the pond
+  readout.
+- **Evidence class** — source-verified.
+- **Exact fix** Add `waterDeliveredLToday` and `waterShortagePct` to
+  `fishPondStatus` and `PondObservation`; keep the nominal demand field as a
+  separate requirement field.
+- **Positive regression** — a low-well pond's status shows delivered < demand and
+  a non-zero shortage; a healthy pond shows delivered == demand.
+- **Negative regression** — no caller argument can set either field.
 
-- **Evidence (source-verified):** `manage_fish_pond` reads `points` for repair but `points` is not admitted (`input-schema-fallbacks.json` has no `points` for it), so a provider call with `points` is a validation error; no fish tool is listed in `REQUIRED_TOOL_ARGS` (`tools/registry.ts:491-608`), so empty calls reach domain handlers.
-- **Fix:** add `points` to the tool's generated surface and declare the required alternatives (`fieldId`+`acres`, `pondId`+`fingerlings`, `pondId`, `quantityLb`).
-- **Regression:** positive - documented calls validate at the boundary. Negative - unknown arguments are still rejected.
+---
 
-### FP-34 - `CARE_TASK_SPECS.pond` has no live caller
+## F-12 — Low — Documentation says grade-C fish is blocked; source sells it at 0.85
 
-- **Evidence (source-verified):** the spec exists (`care.ts:155-161`) but `careForFishPond` never calls `recordCareTask` or reads it.
-- **Fix:** route pond care through `recordCareTask(state, pondId, 'pond', clock)` or delete the spec.
-- **Regression:** positive - the care ledger records the visit. Negative - a same-day repeat is refused.
+- **Where** `lat.md/livestock-systems.md` (paragraph beginning "Harvested fish
+  keep the grade stamped..."), `src/farmbench/engine/animal-enterprises.ts#fishLotConsumptionBlock`,
+  `#sellFish`, `src/farmbench/engine/food-safety.ts#UNSOUND_LOT_GRADES`.
+- **Finding** The doc says `fishLotConsumptionBlock` "blocks grade-C lots". The
+  source does not: `UNSOUND_LOT_GRADES` does not contain `'C'`; `sellFish`
+  applies the 0.85 multiplier and the source unit tests assert grade C is
+  saleable.
+- **Evidence class** — source-verified.
+- **Exact fix** Update the doc sentence to say grade C is saleable at the 0.85
+  multiplier and only unsound/quarantined labels block. (Docs weren't modified
+  in this audit.)
+- **Positive regression** — a test asserts a grade-C fish lot from a low-health
+  pond sells at 0.85×.
+- **Negative regression** — a lot with grade `cull`/`unsound` still returns
+  `UNSOUND_LOT`.
 
-### FP-35 - `sell_fish` ignores `lotId` silently and consumes lots in inventory order
+---
 
-- **Evidence (source-verified):** the schema admits `lotId` via common keys, the handler ignores it and filters all fish lots (`animal-enterprises.ts:1546-1559`; registry comment `crop-animal-expansion.ts:668-672`).
-- **Fix:** honour a named lot (or reject/echo `lotId`), and return per-lot proceeds.
-- **Regression:** positive - a named sale consumes exactly that lot. Negative - an unknown lot id is refused.
+## F-13 — Low — Season-chain symbols are owned by `lifecycle-chains.ts`, not `animal-enterprises.ts`
 
-### FP-36 - Documentation drift around fish grade and season
+- **Where** `src/farmbench/engine/lifecycle-chains.ts#AQUACULTURE_SEASON_CHAIN`,
+  `#POND_SEASON_START_DAY`, `#POND_SEASON_END_DAY`;
+  `src/farmbench/engine/animal-enterprises.ts` imports them.
+- **Finding** The prompt names these as `animal-enterprises.ts#...` symbols. They
+  are present and live (60/330) but defined in `lifecycle-chains.ts` and not
+  re-exported from `animal-enterprises.ts`.
+- **Evidence class** — source-verified.
+- **Exact fix** Re-export the three symbols from `animal-enterprises.ts` if the
+  contract requires that module to own the public path; otherwise update the
+  contract/doc reference to `lifecycle-chains.ts`.
+- **Positive regression** — an import from `animal-enterprises.ts` resolves and
+  equals 60/330.
+- **Negative regression** — the values stay single-sourced (no duplicate
+  literals).
 
-- **Evidence (committed-artifact vs source):** `lat.md/livestock-systems.md:135` says grade-C lots are blocked; current source sells them (`food-safety.ts:530-539`, test FP-02). `lat.md/environmental-systems.md:41` says degraded lots are refused. `lat.md/enterprise-economics.md:41` says the aquaculture chain crosses year-end; it is 60-330. The previous audit's FP-06 premise is stale.
-- **Fix:** correct the prose; do not change the engine.
-- **Regression:** a C-grade fish lot sells at 425c/lb.
+---
 
-### FP-37 - Paid pond actions and forced disposal can drive cash negative
+## F-14 — Low — No ongoing feed/maintenance cost after the 120-day point; three seams are write-only
 
-- **Evidence (source-verified):** care/aerate/treat post without a cash check (`animal-enterprises.ts:1489-1493, 581-585, 643-647`); Night mortality disposal posts unconditionally (`1017-1031`). Only `repairFishPond` checks cash (`715-721`).
-- **Fix:** gate paid actions on cash (with an enabling tool) or post any shortfall to `accounts_payable` through the existing shortfall helper.
-- **Regression:** positive - a cashless farm is refused; negative - a funded farm pays exactly once.
+- **Where** `src/farmbench/engine/animal-enterprises.ts#advanceAquacultureNight`
+  (no feed debit after maturity), `#harvestFishPond` (`residueLb`),
+  `#advanceAquacultureNight` (`worstNightDeaths`), `#harvestFishPond`
+  (`sourcePondId`).
+- **Finding** The brief expects late harvest to accumulate feed cost past 120
+  days. The engine stops charging feed at stocking and only charges optional
+  care; holding a mature pond costs nothing but mortality (and optional care).
+  `residueLb`, `worstNightDeaths` and `sourcePondId` are persisted but never
+  read by any tool, ledger or observation.
+- **Evidence class** — source-verified.
+- **Exact fix** Either add a per-night maintenance feed charge while stocked past
+  `FISH_GROWTH_DAYS` (and post it through `feed`), or update the brief/docs to
+  say mature ponds do not consume feed. Wire or remove the three
+  write-only fields.
+- **Positive regression** — a pond held 10 days past maturity posts a measurable
+  feed/maintenance cost and still declines in quality/survival.
+- **Negative regression** — a pond harvested at day 120 incurs no post-maturity
+  charge.
 
-### FP-38 - `advance_aquaculture_night` preview can promise growth the Night will not deliver
+---
 
-- **Evidence (source-verified):** the read-only preview returns `projectedGrowthDays = min(120, growthDays + 1)` for every pond (`crop-animal-expansion.ts:810-842`) regardless of health, ration or water, while the real Night adds 1 only when health >= 50 (0.5 under-fed, 0 if unhealthy) (`animal-enterprises.ts:923-927`).
-- **Fix:** project from the same health/ration predicate (or label the preview as an upper bound).
-- **Regression:** positive - a health-40 pond previews no growth and gets none. Negative - a healthy plan-fed pond previews and gets +1.
+## F-15 — Low — Mass-mortality threshold (0.5/night) is unreachable
 
-### FP-39 - Generic work orders can still target a pond field
+- **Where** `src/farmbench/engine/animal-enterprises.ts#POND_MASS_MORTALITY_SHARE`
+  (`0.5`), `#advanceAquacultureNight` (`mortality = 0.005 * (1 + stress)`).
+- **Finding** With the bounded stress terms, nightly mortality is at most
+  roughly 0.0185; `deaths / openedWith` can never reach 0.5, so the
+  `POND_MORTALITY` mass-mortality branch and `POND_MASS_MORTALITY_SHARE` are
+  unreachable. The notice exists but no test or run can trigger it.
+- **Evidence class** — source-verified.
+- **Exact fix** Define a separate acute-mortality event (e.g., a severe
+  oxygen/disease collapse multiplier) or lower the threshold to a reachable
+  value; otherwise remove the dead branch and constant.
+- **Positive regression** — a forced water-quality collapse triggers the mass
+  mortality notice and worst-night stamp.
+- **Negative regression** — ordinary 0.005 mortality never triggers it.
 
-- **Evidence (source-verified):** the pond field is skipped by agronomy and refused by planting/intercropping/perennial/protected-cultivation, but `createOperationWorkOrder` (`tools/registry-work-orders.ts`) never calls `fishPondForField`, so a till/spray/fertilize order can be booked on the pond's field.
-- **Fix:** add the pond-field refusal to `createOperationWorkOrder` (or a shared field-use gate).
-- **Regression:** positive - a till order on a pond field is refused with `FIELD_UNAVAILABLE` naming `get_fish_pond_status`. Negative - the same order on a normal field is unchanged.
+---
 
-## Re-checked prior findings (not open)
+## F-16 — Low — 20-pond cap is non-binding with the shipped parcel catalog; pond ids can be reused
 
-- **FP-01 - resolved.** `pondWaterSupplyL` curtails supply by drought and shares it across ponds; `waterDeliveredLToday`/`waterShortagePct` persist (`animal-enterprises.ts:458-497, 849-959`).
-- **FP-06 - does not reproduce.** Grade C is saleable at 0.85; the prior claim is retained only as stale documentation (FP-36).
-- **180c/lb fish price - historical.** `fishProvisionalPrice()` resolves the 500c/lb provisional row (`provisional.ts:829-837`).
+- **Where** `src/farmbench/engine/animal-enterprises.ts#MAX_FISH_PONDS` (20),
+  `#buildFishPond` (`uniqueNoticeId('POND-...-N')`),
+  `src/farmbench/catalog/data/parcels.json` (6 parcels).
+- **Finding** Each parcel creates one field, so the shipped catalog supports at
+  most six ponds; the 20-pond cap is never reached. Pond ids use the smallest
+  free `POND-<year>-<n>` suffix, so after a structure sale a new pond can reuse
+  a retired id (unlike the apiary high-water mark).
+- **Evidence class** — source-verified.
+- **Exact fix** Either add more land/field seams or lower the published cap;
+  persist a pond high-water counter or use a monotonic sequence for pond ids.
+- **Positive regression** — pond ids remain unique across sell/rebuild history.
+- **Negative regression** — the cap still refuses the 21st pond with
+  `POND_LIMIT_REACHED` when 20 exist.
+
+---
+
+## F-17 — Low — `CARE_TASK_SPECS.pond` is unreferenced by the pond path
+
+- **Where** `src/farmbench/engine/care.ts#CARE_TASK_SPECS` (`pond` entry),
+  `src/farmbench/engine/animal-enterprises.ts#careForFishPond`.
+- **Finding** The published pond care spec (1 h, 500¢, +10 health, duty `care`)
+  exists, but `careForFishPond` hardcodes the same numbers and never reads the
+  spec or calls `recordCareTask`. A future change to either copy would silently
+  diverge.
+- **Evidence class** — source-verified.
+- **Exact fix** Read `CARE_TASK_SPECS.pond` from `careForFishPond` and record
+  the task through the shared care path (ties to F-09).
+- **Positive regression** — changing the published spec changes the handler
+  outcome (or a test asserts equal values).
+- **Negative regression** — the fee/health delta remain a single authority.
+
+---
+
+## F-18 — Low — Fish mutation tools are not season-gated in availability; empty calls return UNKNOWN_ID
+
+- **Where** `src/farmbench/tools/registry/crop-animal-expansion.ts` (all fish
+  tool entries), `src/farmbench/engine/animal-enterprises.ts#pondActionInSeason`.
+- **Finding** No fish tool has an `available(state)` predicate, so
+  `stock_fish_pond`/`harvest_fish_pond` are advertised year-round even outside
+  days 60–330; the handler refuses with `OUT_OF_SEASON`. Fish mutation tools also
+  lack required-argument alternatives, so an empty call reaches the handler and
+  returns `UNKNOWN_ID`/`UNKNOWN_FIELD` rather than a validation error. This is
+  safe but adds agent friction.
+- **Evidence class** — source-verified.
+- **Exact fix** Add an `available` predicate (or return the season window in the
+  tool description/status) for season-bound ponds, and add required-arg
+  alternatives (`pondId`, `fieldId`, `fingerlings`) to `REQUIRED_TOOL_ARGS`.
+- **Positive regression** — a call outside the season is refused with
+  `OUT_OF_SEASON` and the enabling `get_lifecycle_duties`; an empty
+  `stock_fish_pond` call is `VALIDATION_ERROR`.
+- **Negative regression** — an in-season call with all args still succeeds.
+
+---
+
+## Resolved items verified in this pass (not re-reported as open)
+
+- **FP-01 / pond drought behaviour** — `pondWaterSupplyL` curtails supply by
+  `pondDroughtSeverity` when there are no wells/rights, and persists
+  `waterDeliveredLToday` / `waterShortagePct` with a `POND_WATER_SHORTAGE` notice.
+  Water shortage feeds health and mortality.
+- **180¢/lb** — no implementation or doc still returns 180¢/lb; the catalog
+  `fish-cents-per-lb` row is 500.
+- **Season chain / growth / mortality / grades** — 60–330, 120 days, 0.005/day,
+  A≥85 / B≥70 / C<70 and the 1.1/1.0/0.85 multipliers match the brief at source.
+- **Grade-C sale** — allowed at 0.85; the stale doc line is F-12.
+- **Harvest requires an active work order** — verified at source (with F-01
+  timing caveat).
+
+Every finding above needs a positive and negative regression in the source test
+suite; no test was run in this pass.

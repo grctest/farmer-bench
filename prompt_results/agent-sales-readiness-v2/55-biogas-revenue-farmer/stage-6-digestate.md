@@ -1,53 +1,58 @@
-# Stage 6 - Digestate
+# Stage 6 — Digestate
 
-Does returned digestate change soil nutrient state?
+Question: does `applyDigestate` change soil nutrient state?
 
-## Design intent
+## Source trace (`source-verified`)
 
-- `lat.md/crops.md#Nutrients and fertilizer` - `src/farmbench/engine/soil.ts#applyNutrients` and `#applyLime` mutate soil; that is the live nutrient authority.
-- `lat.md/environmental-systems.md#Manure application` - manure application is governed by `manureSetbackCheck`, `manureWinterSpreadAssessment`, `manureIncorporationTiming`, `manureVarianceActive` and `calculateManureNutrients`; the tool never computes its own setback, winter date or MMP threshold.
-- `lat.md/enterprise-economics.md#Diversified enterprises` - `applyDigestate` returns nutrients through the soil path.
+`applyDigestate` (`src/farmbench/engine/diversified-enterprises.ts`, line 1822;
+tool `apply_digestate` at `src/farmbench/tools/registry/diversification.ts`,
+line 420):
 
-## Live trace
+- Requires an installed digester (`PRECONDITION_FAILED`), a real field
+  (`UNKNOWN_FIELD`), a non-energy field (`FIELD_IS_ENERGY_SITE`), and a positive
+  `digestate` inventory lot (engine code `NO_DIGESTATE_INPUT`, mapped to the
+  registered tool code `INVENTORY_SHORT` at the registry boundary).
+- Once-per-field-per-day guard via `lastDigestateDay`/`lastDigestateYearIndex`
+  (`ALREADY_APPLIED` with `enablingTool: get_fields`).
+- Applied mass is engine-derived: `min(lot.quantity, max(1, round(field.acres)))`
+  — a caller cannot choose the rate.
+- Writes real soil state: `applyNutrients(field.soil, { nitrogenKgHa })` with
+  `nitrogenKgHa = max(1, round(appliedKg * 0.075))`, plus
+  `residueKgHa += round(appliedKg * 0.25)`, and consumes the lot through
+  `consumeInventoryQuantity` with a balanced `fertilizer`/`inventory` entry.
+- Digestate is not sellable: `byproductSaleGate` (`diversified-enterprises.ts`,
+  line 332) refuses it at owned sale settlement paths
+  (`src/farmbench/tools/settlement-guard.ts`, `market-channels.ts`,
+  `markets-specialty.ts`, `market-system.ts`).
 
-Tool `apply_digestate` (`src/farmbench/tools/registry/diversification.ts:381-420`) -> `src/farmbench/engine/diversified-enterprises.ts#applyDigestate` (`:1551-1659`):
+## Probe (`runtime-probed`, seed 1)
 
-- gates: a digester exists (`:1556-1562`), field exists (`:1563-1565`), field is not an energy site (`:1566-1568`), once per field per day (`:1569-1583`), a positive digestate lot exists (`:1584-1594`, `NO_DIGESTATE_INPUT`);
-- `appliedKg = min(lot.quantity, max(1, round(field.acres)))` (`:1595-1598`) - one kg per acre per day;
-- inventory value consumed pro rata and posted `fertilizer`/`inventory` (`:1599-1627`);
-- `nitrogenKgHa = Math.max(1, Math.round(appliedKg * 0.075))` (`:1628`);
-- `applyNutrients(field.soil, { nitrogenKgHa })` (`:1632`) plus residue (`:1633`) and day stamps (`:1634-1635`).
-
-## Probe (seed 1)
-
-40-acre field `F-001`, 40 kg applied:
-
-```
-{"tool":"apply_digestate","ok":true,"code":"OK",
- "data":{"fieldId":"F-001","digestateLotId":"DIGESTATE-DIGESTER-0-1-0",
-         "digestateKg":40,"consumedValueCents":80,"nitrogenKgHa":3,
-         "lastDigestateDay":1,"lastDigestateYearIndex":0}}
-{"soilNitrogenBefore":95,"soilNitrogenAfter":98,
- "nitrateBefore":55,"nitrateAfter":58,
- "ammoniumBefore":40,"ammoniumAfter":40}
-```
-
-The soil write is real: `applyNutrients` -> `applyNutrientFlux` (`src/farmbench/engine/soil.ts:690-808`) raises `nitrogenKgHa` and `nitrateNitrogenKgHa`, and the crop uptake path reads those pools (`lat.md/crop-operations.md#Nutrient uptake and settlement`).
+| Step | Result |
+|---|---|
+| `apply_digestate` before settling (no lot) | `INVENTORY_SHORT` `{enablingTool: "settle_biogas_revenue", engineCode: "NO_DIGESTATE_INPUT"}` |
+| `settle_biogas_revenue` then `apply_digestate {fieldId: "F-001"}` (40 ac) | `OK`, `digestateKg: 40`, `consumedValueCents: 80`, `nitrogenKgHa: 3` |
+| field soil N | `95 → 98 kg/ha` (`+3`); `nitrateNitrogenKgHa 55 → 58` |
+| residue | absent → `10 kg/ha` |
+| same-day replay | `ALREADY_APPLIED` |
+| next-day apply | `OK` again (`40 kg`, `+3 N`) |
+| caller args `kg: 999999`, `nitrogenKgHa: 9999` | schema accepted, **ignored**: applied 40 kg / 3 kg N |
 
 ## Verdict
 
-**Works** as a real, persisted soil-N mutation - the suspected "no real soil effect" seam is refuted.
-
-## What is broken or missing
-
-1. **Rule bypass** (BR-08): unlike `apply_manure`, `applyDigestate` never calls `manureSetbackCheck`, `manureWinterSpreadAssessment`, `manureIncorporationTiming` or `manureVarianceActive`. Digestate can be spread without setbacks, during the winter ban window and without incorporation, while the manure path refuses or discounts the same act.
-2. Only nitrogen is returned; the digestate's P and K are discarded, and no organic matter is added.
-3. The 0.075 N factor is an untagged literal with a `max(1, ...)` floor that turns a 1 kg application into 1 kg N/ha (13x the nominal ratio) - no provisional-register row or source citation.
-4. One kg per acre per day and one application per field per day bound the effect; the lot's remaining value is inert until applied.
-5. After the digester is retired the lot cannot be applied at all (probe: `PRECONDITION_FAILED`, `enablingTool: 'build_digester'`) - see BR-12.
+**Real but economically negligible.** The soil path is genuinely mutated (not a
+notice), guarded once per field-day, and the rate is engine-derived. However
+the published constants make the effect tiny: `DIGESTATE_KG_PER_HEAD_PER_SEASON = 10`
+and the per-call cap of 1 kg per acre means a 110-head digester produces 1,100
+kg and each 40-acre application adds only 3 kg N/ha (~2.7 lb/ac) against a
+~95 kg/ha baseline. The whole lot needs 28 field-days to apply. It also does
+not reduce the herd's own manure pool, so the "returned to soil" loop adds N
+without subtracting it from manure.
 
 ## Fix
 
-- Route digestate through the same application authority as manure (setback, winter, incorporation, variance), or publish an explicit exemption with a reason.
-- Add P/K (and organic matter) from a digestate profile with provenance; replace the literal with a published `DIGESTATE_NITROGEN_KG_PER_KG` constant and drop the `max(1, ...)` floor.
-- Let remaining digestate be applied after retirement.
+- Raise `DIGESTATE_KG_PER_HEAD_PER_SEASON` to a physical order of magnitude
+  (multiples of 100 kg/head/season) or apply the whole lot to the field in one
+  call; give `applyDigestate` a `rateKgPerAcre` bounded by the same engine
+  constants so an agent can apply a meaningful dose.
+- Debit the matching manure pool (see stage 3) so the nutrient return is a
+  transfer, not a creation.

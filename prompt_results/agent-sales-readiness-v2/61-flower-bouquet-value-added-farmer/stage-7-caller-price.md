@@ -1,45 +1,54 @@
-# Stage 7 - Caller price
+# Stage 7 — Caller price
 
-**Question:** is a caller-supplied price in `IGNORED_SALE_PRICE_ARGS` rejected in favour of the engine-published price?
+## Objective
 
-**Status: works (ignored and reported at the finished-good outlets, hard-rejected at `sell_spot`).**
+Is a caller-supplied price in `IGNORED_SALE_PRICE_ARGS` rejected in favour of
+the engine-published price?
 
-## Probe
+## Evidence
+
+**Evidence class:** `source-verified` + `runtime-probed`.
+
+Probe command (seed 1):
 
 ```sh
-bun probes/flower-probe.ts     # SEED=1, A-honest vs B-forged
+bun prompt_results/agent-sales-readiness-v2/61-flower-bouquet-value-added-farmer/probes/flower-probe.ts
 ```
 
-Seed `1`. The forged call passed `priceCents: 999999`, `priceCentsPerKg: 999999` and `priceCentsPerUnit: 999999` to `sell_product` on the same fixture as the honest call:
+The `B-forged` run calls `sell_product` with `priceCents: 999999`,
+`priceCentsPerKg: 999999`, `priceCentsPerUnit: 999999`. Observed result:
 
-| run | sale | price | revenue | cash delta | NAV delta | inventory delta | standing |
-|---|---|---|---|---|---|---|---|
-| honest | OK | 4,200 | 280,426 | -1,596,503 | +73,497 | -130,000 | 50 -> 52 |
-| forged | OK | 4,200 | 280,426 | -1,596,503 | +73,497 | -130,000 | 50 -> 52 |
+- `OK` with `priceCentsPerKg: 4200` and `revenueCents: 280426` — identical to
+  the honest run.
+- `ignoredArgs: ["priceCents","priceCentsPerKg","priceCentsPerUnit"]`.
+- Diff against the honest run: `cashDelta` −1,596,503, `navDelta` +73,497,
+  `inventoryDelta` −130,000, standing 50 → 52 — byte-identical.
 
-The forged envelope added `ignoredArgs: ["priceCents","priceCentsPerKg","priceCentsPerUnit"]`; its ledger effect is identical. Seed `2` reproduced both rows exactly.
+Behaviour matches the documented contract (`lat.md/flowers.md`: "Caller-supplied
+prices and grades are ignored"; `lat.md/marketing-channels.md`: "Caller price
+aliases are reported as ignored arguments rather than applied"). The sale is
+not refused with an error code; the forged args are reported in `ignoredArgs`.
+Record this distinction in the verdict: the prompt's expectation of a hard
+"rejected with a named reason" is satisfied by the reported ignore, not by a
+failed call.
 
-## Source symbols inspected
+`IGNORED_SALE_PRICE_ARGS` lives in `src/farmbench/engine/markets.ts` (line 221);
+`FINISHED_GOOD_PRICE_ARGS` lives in `src/farmbench/tools/registry/markets.ts`
+(line 156). `sell_product` filters both sets into `ignoredArgs` (line 1405).
+`sell_direct` has the same ignored-arg reporting (line 987), though it cannot
+settle a finished flower lot (F-01).
 
-| Symbol | Live caller chain |
-|---|---|
-| `IGNORED_SALE_PRICE_ARGS` (`engine/markets.ts:221`) | `sell_spot` (`markets-tool-sell-spot.ts:106`), `sell_direct` (`market-channels.ts:926`), `sell_product` (`markets.ts:945`), schema fallback (`input-schema-fallbacks.ts:753`) |
-| `FINISHED_GOOD_PRICE_ARGS` (`tools/registry/markets.ts:140`) | `sell_product` (`:944`), `sell_direct` (`market-channels.ts:925`), `REJECTED_PRICE_ARG_KEYS` (`input-schema-fallbacks.ts:754`) |
-| `REJECTED_PRICE_ARG_KEYS` (`input-schema-fallbacks.ts:752`) | `fallbackArgKeysFor` (`:1416`), `ECHOED_SOURCE_ARG_KEYS` (`tool-validation.ts:112-116`) |
-| `sell_spot` caller-price guard (`markets-tool-sell-spot.ts:249-261`) | returns `INVALID_SALE` with `rejectionCode: CALLER_PRICING_IGNORED`, `ignoredArgs`, `field` and `reason: "spot price is engine-controlled"` |
-| `unsupportedToolArgs` (`runner/tool-validation.ts:134`) | dispatcher boundary; price keys are admitted only as an echo contract |
+Source symbols inspected:
 
-## What works
+- `src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS` (line 221)
+- `src/farmbench/tools/registry/markets.ts#FINISHED_GOOD_PRICE_ARGS` (line 156)
+- `src/farmbench/tools/registry/markets.ts#sell_product` ignoredArgs branch (line 1405)
+- `src/farmbench/tools/registry/market-channels.ts#sell_direct` ignoredArgs branch (line 987)
 
-- `sell_product` and `sell_direct` ignore every price alias and echo it in `ignoredArgs`; the settled price remains the engine register x persisted grade.
-- `sell_spot` is stricter: it refuses the call outright with a named `CALLER_PRICING_IGNORED` rejection.
-- Provider schemas do not advertise price aliases on these tools (`fallbackArgKeysFor` filters `REJECTED_PRICE_ARG_KEYS` unless a tool genuinely reads the key), so a text-only agent is not tempted.
-- The forged and honest runs diff to zero on cash, receivables (unchanged), NAV, buyer standing and inventory.
+## Status
 
-## What is broken / missing
+- Evidence class: `source-verified` + `runtime-probed`
+- Runtime probe: seed 1 (seed 2 identical)
+- Outcome: **works** — a caller price is ignored, echoed in `ignoredArgs`, and
+  the engine register price settles.
 
-- Nothing in the finished-good path. Two minor inconsistencies are worth recording: (a) the rejection style differs between outlets (`sell_spot` rejects, `sell_product`/`sell_direct` accept-and-echo), and (b) `sell_product`'s echo list is computed in the handler, so a price key that is not in the broad validation schema would be boundary-rejected before the echo; the probe shows the three common aliases do reach the echo.
-
-## Fix
-
-- Keep the echo contract; optionally align `sell_spot` to echo-and-accept or align the other outlets to reject, so an agent sees one policy. No cash-path change is needed.

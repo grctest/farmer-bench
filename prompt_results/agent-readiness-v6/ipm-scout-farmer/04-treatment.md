@@ -1,60 +1,34 @@
-# Stage 4 — Treatment
+# 4. Treatment
 
-**Verdict: Partially functional.**
+**Stage verdict: partially functional (source-verified).** `spray_field` → `createSprayWorkOrder` → `activate_work_order` → scheduler → `applySprayWorkOrder` is a complete, settled path with real inventory, certification, WPS, label, efficacy, residue and resistance effects. The blocking gap is that the economic-threshold decision is only evaluated at booking; activation/resume re-checks label legalities but not the threshold (IPM-01). Resistance is gated on field peak rather than product mode (IPM-04).
 
-`spray_field` is a real, gated booking path: economic scouting, drift, label rate, duplicate-pass, inventory reservation, zone scope, changeover, ticket strictness, tank-mix compatibility and setup bounds are checked before a work order is created; label cuts are recorded as priced violations. `createSprayWorkOrder` and `activateOperationWorkOrder` bind/run the order, and `applySprayWorkOrder` consumes inventory, applies coverage/stock/scouting efficacy, stamps REI, plant-back, carryover, spray damage and resistance on completion. The core defect is that the economic threshold is checked only at booking: activation and resume re-check label blocks but never the treatment decision.
+## Scope
+
+`spray_field` followed by `activate_work_order`; product inventory/rate units, applicator and WPS gates, label constraints, setup/coverage efficacy, under-dose resistance, completion settlement, rejection recovery.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Handler / engine symbol | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| Spray tool is registered once, provider-visible | `spray_field` | `field-work.ts#fieldWorkToolEntries` order 15, domain `field_work`, phase `M/A/E` | source-verified | Pass |
-| Schema admits product/rate/aliases/setup/ticket/zone args | `spray_field` | `input-schema-fallbacks.json#tools.spray_field` + `ZONE_SCOPE_PROPERTIES` | source-verified | Pass |
-| Scouting + resistance gate at booking | `spray_field` | `sprayThresholdBlock` → `ENABLING_TOOL_REQUIRED`/`BELOW_ACTION_THRESHOLD`/`RESISTANCE_LIMIT` | source-verified | Pass (booking only) |
-| Drift gate precedes booking | `spray_field` | `sprayDriftDecision` → `PRECONDITION_FAILED` with `enablingTool: get_drift_risk` | source-verified | Pass |
-| Label rate ceiling and duplicate pass refused | `spray_field` | `labelRateExceeded` → `LABEL_RATE_EXCEEDED`; `duplicateSprayForField` → `DUPLICATE_SPRAY` | source-verified | Pass (booking only) |
-| Product must be catalog crop-protection priced per L; rate positive | `spray_field` | `createSprayWorkOrder` | source-verified | Pass |
-| Inventory reserved; shortfall queues with `order_input` hint | `spray_field` | `reservedInventoryQuantity` → `QUEUED` with `missingL`, `enablingTool: order_input` | source-verified | Pass |
-| Applicator/WPS certification enforced at activation | `activate_work_order` | `activateOperationWorkOrder` + `checkStandardSprayBlocks` | source-verified | Pass |
-| Label constraints are state-derived, not caller labels | `activate_work_order`, `spray_field` | `applySprayLabelChecks` → `checkApplicationLabel`; `sprayLegalContextWithBuffer` prefers persisted harvest/REI/plant-back/buffer | source-verified | Pass |
-| Efficacy uses setup, scout recency, stock and under-dose | completion | `crop-operations.ts#applySprayWorkOrderCore` → `crop-interventions.ts#sprayCoverageEfficacy` | source-verified | Pass |
-| REI / plant-back / carryover / resistance stamped once | completion | `applySprayWorkOrderCore`, `applySprayWorkOrder` (residue) | source-verified | Pass |
-| Threshold re-checked at activation or resume | `activate_work_order`, `resume_work_order` | only `checkStandardSprayBlocks` is called; no `sprayThresholdBlock` caller outside `field-work.ts` | source-verified | **Fail** (IPM-01) |
-| Rejection recovery is actionable | all rejections | specific codes with `enablingTool` (`scout_field`, `order_input`, `manage_sprayer`, `repair_machine`) | source-verified | Pass |
-| Ledger/NAV settlement posts once per order | Night/completion | `postLedgerEntry` debits `crop_protection`, credits `inventory`/`cash`; `weedCompletionCharges` dedupes by order tag | source-verified | Pass |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `spray_field` (`field-work.ts:348`, order 15, phase `M/A/E`) single registry entry; schema `schemaWithExtraArgs('spray_field','field_work', ZONE_SCOPE_PROPERTIES)` + fallback keys; `activate_work_order` (`scheduler.ts:393`, order 12, phase `M/A/E`). | source-verified |
+| Reachable | Phase `M/A/E` (not Night/reflection); requires an existing field, crop stand; `productId` must be `crop_protection` priced per L in the catalog; inventory `L` must cover `rate×acres` (else `QUEUED` with `enablingTool: order_input`); `INSUFFICIENT_FUNDS` names `borrow_operating_line`; queue with `activate_work_order` when no machine/operator auto-binds. | source-verified |
+| Executed | Dispatcher `invokeTool` → `validateToolArgs` → handler → `createSprayWorkOrder` → `createOperationWorkOrder` → `maybeActivateCropWorkOrder(requireRunnable)` → `activateOperationWorkOrder` (cert/WPS/PPE/REI/label) → scheduler completes the order → `applyCropWorkOrderCompletion` → `applySprayWorkOrder`. | source-verified |
+| Effective | Completion consumes inventory, applies `sprayCoverageEfficacy` (coverage/drift/washoff/scouting/sub-label), writes residue/REI/plant-back/carryover/seedbank, increments `sprayApplications`, and the tick rebuilds `fieldMoaResistance` from the completed order. | source-verified |
+| Observable | Warnings (under_rate, streaky_coverage, pollinator adjacency), `RESISTANCE_LIMIT`, `BELOW_ACTION_THRESHOLD`, `ENABLING_TOOL_REQUIRED`+`SCOUT_REQUIRED`, `LABEL_VIOLATION` blocks, `TANK_MIX_INCOMPATIBLE`, `EXPIRED_STOCK`, `UNKNOWN_MACHINE`, `SPRAYER_SETUP_OUT_OF_BOUNDS` with enabling tools. | source-verified |
+| Settled | Product consumption in `applySprayWorkOrder`; treatment charge via `weedCompletionCharges` → `settleAgronomyCharges` → `postLedgerEntry` (crop_protection/cash) in `createAgronomySystem`; late charge only when not already ledger-recorded (order-tag dedupe). | source-verified |
 
-## Full trace
+## Trace
 
-### 1. Exposed / schema
+- **Public tool / schema.** `spray_field` accepts `fieldId`/`field_id`, `productId`/`product_id`, `rateLPerAcre`/`rate_l_ac`/`rate`, optional `machineId`/`operatorId`, zone scope `zoneId`/`zones[]`, setup (`nozzleId`, `pressurePsi`, `boomHeightM`, `waterVolumeLPerAc`), `tankMixIds` (≤4), `expiredStockOverride`, `uncleanOverride`, `strict`, ticket fields. `activate_work_order` accepts `workOrderId`/`work_order_id`/`id`/`orderId` plus optional `machineId`/`operatorId`.
+- **Booking gates.** `workWindowBlock('spray')`; `sprayDriftDecision`; `sprayThresholdBlock` (fresh scouting ↔ guild, economic `treat`, resistance); `labelRateExceeded` (`LABEL_RATE_EXCEEDED`); `duplicateSprayForField` (`DUPLICATE_SPRAY`); in `createSprayWorkOrder`: catalog product with `category==='crop_protection'` and `unit==='L'`, positive rate, caller growth stage must equal stand stage, owned unit, `changeoverReason` (`UNCLEANED_CHANGEOVER` unless `uncleanOverride`), zone acres, tank mix, inventory (`QUEUED`), expired stock, `checkStandardSprayBlocks`/`checkZoneSprayBlocks` (legal mirror: PHI/REI/PLANT_BACK/BUFFER/CROP_UNLABELED; strict adds rate/wind/etc.), `applySprayLabelChecks` (records violations + warnings), funds.
+- **Activation gates.** `activateOperationWorkOrder`: operator `sprayer_applicator` + `wps_handler`, `spray_hand` specialty (unless both certs), PPE stock (`sprayPPEStocked`), REI re-entry `SAFETY_BLOCK` unless supervisor override, re-runs `checkStandardSprayBlocks`. **Does not call `sprayThresholdBlock`** — IPM-01.
+- **Completion.** `crop-completion.ts:1772` → `crop-operations.ts#applySprayWorkOrder`: `sprayEfficacyMultiplier` (hygiene/stock) × bloom × tank mix antagonism → `sprayCoverageEfficacy(base, setup, drift, scouting, subLabel, washoff)`; under-dose from `subLabelRateOutcome`; under-rate/large-weed seedbank escapes; REI/plant-back/carryover writes; broad-spectrum insecticide wipes active beneficials (`crop-operations.ts:1156`).
+- **Resistance.** `fieldMoaResistance(workOrders, fieldId)` rebuilds from completed orders; `sprayResistanceDecision` uses field peak (`RESISTANCE_SPRAY_GATE = 0.9`); `sprayThresholdBlock` rejects `RESISTANCE_LIMIT` on the peak, not the incoming product's mode (IPM-04). Under-dose +0.15, same-mode streak≥2 +0.1/step, tank-mix conflict +0.05 via `resistanceFactorAfterSpray`.
+- **Scheduler / Night.** Completed work orders settle through `applyCropWorkOrderCompletion`; `createAgronomySystem` calls `settleAgronomyCharges` each tick; the same tick recomputes `fieldMoaResistance`.
+- **Persistence / invariants.** `workOrders` unique ids, `workOrderIdSequence` monotonic, `assertFieldChemicalState` bounds seedbank/carryover/resistance 0..1; `field.sprayRateByProduct`/`sprayRateYearIndex` annual label counter.
+- **Ledger / NAV.** `crop_protection` debit + `cash` credit at settlement; inventory lots are consumed and their value leaves inventory. `postLedgerEntry` in `engine/ledger.ts`.
+- **Exact symbols.** `field-work.ts#fieldWorkToolEntries`, `registry-work-orders.ts#createSprayWorkOrder`, `work-order-label-checks.ts#applySprayLabelChecks`, `work-order-label-checks.ts#checkStandardSprayBlocks`, `registry-work-order-activation.ts#activateOperationWorkOrder`, `crop-operations.ts#applySprayWorkOrder`, `crop-interventions.ts#sprayCoverageEfficacy`, `agronomy.ts#fieldMoaResistance`, `application-constraints.ts#resistanceFactorAfterSpray`, `field-work-resistance.ts#sprayThresholdBlock`.
 
-`field-work.ts#fieldWorkToolEntries` order 15 (`spray_field`) and `scheduler.ts#schedulerToolEntries` orders 12/45/10 (`activate_work_order`, `resume_work_order`, `start_work_order`). The fallback schema for `spray_field` includes every read key in the handler (`productId`, `rateLPerAcre`, `rate_l_ac`, `rate`, `zoneId`, `tankMixIds`, `nozzleId`, `pressurePsi`, `boomHeightM`, `waterVolumeLPerAc`, `expiredStockOverride`, `uncleanOverride`, ticket keys, `strictLabelMode`). `activate_work_order` allows `workOrderId`/`work_order_id`/`id`/`orderId`. **source-verified.**
+## Findings touched
 
-### 2. Reachable
-
-Opening inventory has no crop-protection product, so the agent must first call `order_input`; undelivered inputs produce `NEEDS_INPUT_DELIVERY` rather than a silent no-op. Activation requires an owned capable machine and an available operator with `sprayer_applicator`, `wps_handler` and `spray_hand` specialty; otherwise the order is `QUEUED` with an activation hint. All prerequisites are disclosed in the tool description and observations. **source-verified.**
-
-### 3. Executed / mutation
-
-`field-work.ts` booking handler order: closed work window → drift → `sprayThresholdBlock` → `labelRateExceeded` → `duplicateSprayForField` → `createSprayWorkOrder`. `createSprayWorkOrder` validates catalog product/unit/rate, stage tag, changeover, zone acres, ticket strictness, setup bounds, tank mix, inventory reservation, expired stock, zone/standard label blocks, then `applySprayLabelChecks` (records priced violations) and `createOperationWorkOrder`, then `maybeActivateCropWorkOrder(requireRunnable: true)`. `activateOperationWorkOrder` re-derives capacity and runs `sprayLegalContextWithBuffer` + `checkStandardSprayBlocks` + REI gate before binding. **source-verified.**
-
-### 4. Effective
-
-On completion, `applySprayWorkOrderCore` consumes the product lots by `rateLPerAcre × acres` (including stamped/calibration over-rate), posts a balanced inventory/crop-protection/cash entry, computes `efficacyFactor` from `sprayerCoverageEfficacy` (`setupFactor × scoutingFactor × subLabelFactor − drift × 0.15`) and `resistanceBump`, and stamps `sprayApplications`, `sprayRateByProduct`, REI, plant-back, herbicide carryover, spray damage and surviving beneficials. `applySprayWorkOrder` adds sprayer residue on the bound machine. **source-verified.**
-
-### 5. Observable and recoverable
-
-The order's `data` reports warnings, `standingMultiplier`, `pollinatorNoticeActive`, reserved inventory and activation hints. Observations publish resistance and last spray through `sprayResistance`, and alerts name enabling tools. Rejections are non-destructive; a failed activation leaves the proposal intact. **source-verified.**
-
-### 6. Settled and durable
-
-Ledger posting is keyed to the order and `applySprayWorkOrderCore` is idempotent by order id; `weedCompletionCharges` uses `weed-pass-order:<id>` tags to avoid double-charging. `assertStateInvariants` validates scouting/beneficial/units/etc. on each committed state; snapshots re-verify state hashes. **source-verified.**
-
-### 7. Repeatable and economical
-
-`DUPLICATE_SPRAY` refuses a second pass with the same product on the field after a completed pass; resistance stamps accrue only on genuinely repeated same-mode passes. Under-dose (`< 0.85 × max rate`) leaves escapes and stamps resistance. No 365-day replay was run, so terminal-state durability across a full season is **not runtime-probed**. **source-verified** for source-level idempotency.
-
-## Issues
-
-- IPM-01 (Medium): `sprayThresholdBlock` has exactly one caller (`field-work.ts#spray_field` booking); activation/resume never re-check the treatment decision, so a queued spray can be activated after scouting goes stale or flips to "wait".
-- IPM-03 (High): the booking gate trusts the free-walk treatment that is systematically `treat: false` (see [03-thresholds.md](03-thresholds.md)).
-- IPM-04 (Medium): a 15–44-day-old scout passes the 45-day booking gate but silently cuts efficacy to 0.7 (14-day `hasRecentScouting` window).
+- IPM-01, IPM-04, IPM-10 (see `findings-and-fixes.md`).

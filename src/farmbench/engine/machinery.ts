@@ -25,6 +25,7 @@ export {
   fuelDeliveryCostCents,
 };
 
+import { DAYS_PER_CROP_YEAR, seasonForRunDay } from '../core/calendar.ts';
 import { uniqueId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
@@ -54,10 +55,14 @@ import {
 import { appraisalResaleCents } from './transaction-friction.ts';
 import { neglectUpliftPct } from './upkeep.ts';
 import { SPILL_REPORT_THRESHOLD_QUANTITY } from './waste-system.ts';
+import { weatherForRunDay } from './weather.ts';
 
 declare module './state/land-state.ts' {
   interface MachineState {
     readonly mudWorkHours?: number;
+    /** Condition points lost to weather on the last weather-affected pass. */
+    readonly weatherWearDeltaPoints?: number;
+    /** Legacy alias kept for older snapshots; same condition-point value. */
     readonly weatherWearDeltaPct?: number;
     /**
      * Cold-start failure risk as a percentage (0..100).
@@ -132,6 +137,12 @@ declare module './state/land-state.ts' {
 export interface MachineWeatherContext {
   /** Plant-available water fraction (waterMm / fieldCapacityMm), 0..1. */
   readonly waterFraction?: number;
+  /**
+   * Plant-available water fraction measured against the wilting-to-capacity
+   * span (the trafficability gate's basis). When present, mud is judged on
+   * this fraction so wet-ground wear and the trafficability gate agree.
+   */
+  readonly plantAvailableWaterFraction?: number;
   /** Field soil temperature in Celsius. */
   readonly temperatureC?: number;
   /** Trafficability reason from the soil seam. */
@@ -161,13 +172,21 @@ const FORCED_WORK_WEAR_MULTIPLIER = 1.5;
 /** Extra fuel uplift when an operator forces work on untrafficable ground. */
 const FORCED_WORK_FUEL_UPLIFT = 0.1;
 
+/** Ground-water basis for mud: prefer the trafficability gate's PAW fraction. */
+function mudWaterFraction(
+  context: MachineWeatherContext | undefined,
+): number | undefined {
+  if (context === undefined) return undefined;
+  return context.plantAvailableWaterFraction ?? context.waterFraction;
+}
+
 // @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
 /** Bounded wear multiplier from the soil/weather conditions of the worked field. */
 export function weatherWearMultiplier(
   context: MachineWeatherContext | undefined,
 ): number {
   if (context === undefined) return 1;
-  const water = context.waterFraction;
+  const water = mudWaterFraction(context);
   const temperature = context.temperatureC;
   const frozen =
     context.freezing === true ||
@@ -193,7 +212,7 @@ export function terrainFuelUplift(
   context: MachineWeatherContext | undefined,
 ): number {
   if (context === undefined) return 0;
-  const water = context.waterFraction;
+  const water = mudWaterFraction(context);
   const temperature = context.temperatureC;
   const frozen =
     context.freezing === true ||
@@ -274,6 +293,8 @@ export function applyMachineWear(
       ? {
           mudWorkHours:
             Math.round(((machine.mudWorkHours ?? 0) + hours) * 100) / 100,
+          weatherWearDeltaPoints:
+            Math.round((wearPoints - baseWear) * 10_000) / 10_000,
           weatherWearDeltaPct:
             Math.round((wearPoints - baseWear) * 10_000) / 10_000,
         }
@@ -298,8 +319,29 @@ export function breakdownHazard(machine: MachineState, hours: number): number {
 }
 
 /**
- * Layers neglect and cold-start uplifts onto a base breakdown hazard, capped at 0.6;
- * a zero cold risk leaves the base untouched.
+ * Probability of a weather-induced structural break per weather wear point.
+ * Purpose: muddy/frozen/forced passes add a direct chance of snapping a shear
+ * pin or a member, not only indirect condition loss. Owner: machinery;
+ * `trafficRiskUplift` scales it by `weatherWearMultiplier - 1`. Sync:
+ * `machineBreakdownProbability` and `tillageImplementBreakageHazard` consume it.
+ */
+const TRAFFIC_BREAKDOWN_RISK_SHARE = 0.05;
+
+/** Direct breakdown-probability uplift from muddy, frozen or forced work. */
+export function trafficRiskUplift(
+  context: MachineWeatherContext | undefined,
+): number {
+  const multiplier = weatherWearMultiplier(context);
+  if (multiplier <= 1) return 0;
+  return (
+    Math.round((multiplier - 1) * TRAFFIC_BREAKDOWN_RISK_SHARE * 10_000) /
+    10_000
+  );
+}
+
+/**
+ * Layers neglect, cold-start and traffic-risk uplifts onto a base breakdown
+ * hazard, capped at 0.6; a zero cold/traffic risk leaves the base untouched.
  */
 export function machineBreakdownProbability(
   baseProbability: number,
@@ -307,6 +349,7 @@ export function machineBreakdownProbability(
     readonly inRegime: boolean;
     readonly neglectUplift: number;
     readonly coldRisk: number;
+    readonly trafficRiskUplift?: number;
   },
 ): number {
   let probability = baseProbability;
@@ -316,6 +359,11 @@ export function machineBreakdownProbability(
   }
   if (uplift.coldRisk > 0) {
     probability += uplift.coldRisk;
+    probability = Math.min(0.6, probability);
+  }
+  const trafficRisk = uplift.trafficRiskUplift ?? 0;
+  if (trafficRisk > 0) {
+    probability += trafficRisk;
     probability = Math.min(0.6, probability);
   }
   return probability;
@@ -1236,10 +1284,7 @@ export function machineRepairQuote(input: {
     conditionGainApplied,
     totalCents,
     conditionAfter,
-    resaleBeforeCents: realisticResaleValueCents(
-      machine,
-      machine.condition,
-    ),
+    resaleBeforeCents: realisticResaleValueCents(machine, machine.condition),
     resaleAfterCents: realisticResaleValueCents(machine, conditionAfter),
     valueGainCents: repairValueGainCents(machine, conditionGainApplied),
     netNavCents: repairNetNavCents(machine, conditionGainApplied, totalCents),
@@ -1590,19 +1635,100 @@ export function fuelBurnAgainstReserve(
 /**
  * Freezing-season predicate. With a temperature reading the weather drives the
  * verdict (a warm December day is not a freeze, a cold October day is); the
- * calendar band remains the planning prior when no reading is available.
+ * crop-year winter prior (`seasonForRunDay(day) === 'winter'`) remains the
+ * planning fallback when no reading is available.
  */
 export function isFreezingSeason(day: number, temperatureC?: number): boolean {
   if (typeof temperatureC === 'number' && Number.isFinite(temperatureC)) {
     return temperatureC < FROZEN_WORK_TEMPERATURE_C;
   }
-  return day <= 45 || day >= 330;
+  return seasonForRunDay(day) === 'winter';
 }
 
-/** Calendar days until the winter lay-up freeze window opens. */
+/** One shared freezing verdict and its basis for status, observation and lay-up. */
+export interface FreezingVerdict {
+  readonly freezing: boolean;
+  readonly basis: 'temperature' | 'calendar';
+  readonly temperatureC?: number;
+}
+
+/**
+ * Resolves the day's freezing verdict from the run weather, falling back to the
+ * crop-year winter calendar prior when the weather seam is unavailable.
+ */
+export function freezingForState(
+  state: Pick<FarmState, 'climate' | 'clock'>,
+  seed: string,
+): FreezingVerdict {
+  let temperatureC: number | undefined;
+  try {
+    const weather = weatherForRunDay({
+      seed,
+      climate: state.climate,
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+    });
+    temperatureC = (weather.tMinC + weather.tMaxC) / 2;
+  } catch {
+    temperatureC = undefined;
+  }
+  if (temperatureC === undefined) {
+    return {
+      freezing: isFreezingSeason(state.clock.day),
+      basis: 'calendar',
+    };
+  }
+  return {
+    freezing: isFreezingSeason(state.clock.day, temperatureC),
+    basis: 'temperature',
+    temperatureC,
+  };
+}
+
+/** Calendar days until the crop-year winter freeze window opens. */
 export function daysUntilFreezingSeason(day: number): number {
-  if (day <= 45 || day >= 330) return 0;
-  return Math.max(0, 330 - day);
+  if (seasonForRunDay(day) === 'winter') return 0;
+  for (let candidate = day; candidate <= DAYS_PER_CROP_YEAR; candidate += 1) {
+    if (seasonForRunDay(candidate) === 'winter') return candidate - day;
+  }
+  return 0;
+}
+
+/** First crop-year day whose calendar season is winter (December 1). */
+export function freezeWindowStartDay(): number {
+  for (let day = 1; day <= DAYS_PER_CROP_YEAR; day += 1) {
+    if (seasonForRunDay(day) === 'winter') return day;
+  }
+  return DAYS_PER_CROP_YEAR;
+}
+
+/**
+ * Shared winter-storage window for status, observation, the tool and the Night
+ * pass. Purpose: every consumer reads one verdict, countdown and window start
+ * so the displayed deadline cannot disagree with settlement. Owner: machinery.
+ */
+export interface MachineLayUpWindow {
+  readonly freezing: boolean;
+  readonly basis: 'temperature' | 'calendar';
+  readonly temperatureC?: number;
+  readonly daysUntilFreeze: number;
+  readonly freezeWindowStartDay: number;
+}
+
+export function machineLayUpWindowForState(
+  state: Pick<FarmState, 'climate' | 'clock'>,
+  seed: string,
+): MachineLayUpWindow {
+  const verdict = freezingForState(state, seed);
+  return {
+    freezing: verdict.freezing,
+    basis: verdict.basis,
+    ...(verdict.temperatureC === undefined
+      ? {}
+      : { temperatureC: verdict.temperatureC }),
+    daysUntilFreeze: daysUntilFreezingSeason(state.clock.day),
+    freezeWindowStartDay: freezeWindowStartDay(),
+  };
 }
 
 /** Default on-board tank size by equipment kind when the catalog is silent. */
@@ -1680,8 +1806,8 @@ export function sprayerWaterFreezeRisk(freezing: boolean): number {
   return freezing ? COLD_START_UPSET_PCT : 0;
 }
 
-/** Maximum charged cold-exposure nights per machine-year. */
-export const MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6;
+/** Maximum charged cold-exposure nights per machine-year (full winter window). */
+export const MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 120;
 
 /**
  * Overnight cold-soak condition loss for an unstored machine, scaling with degrees

@@ -1,0 +1,13 @@
+{
+  "probe": "real check comparison block vs freshly recomputed seed-1 attempt",
+  "expectedSource": "probes/probe-recompute.seed1.out",
+  "exitCode": 1,
+  "stderrLines": [
+    "Reference year drift detected:",
+    "  - finalHash drift for seed 1",
+    "  - openingNavCents drift for seed 1: 35110638 != 22178500",
+    "  - terminalNavCents drift for seed 1: 12064668 != 9068938",
+    "  - profitCents drift for seed 1: -23045970 != -13109562"
+  ],
+  "verdict": "drift detected (exit 1)"
+}

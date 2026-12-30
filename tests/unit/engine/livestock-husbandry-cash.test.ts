@@ -172,7 +172,7 @@ describe('Realized livestock losses reach the observation and NAV', () => {
     const lossNotice = after.notices.find(
       (notice) => notice.code === 'HERD_ATTRITION',
     );
-    expect(lossNotice?.message).toContain('realized loss');
+    expect(lossNotice?.message).toContain('estimated loss');
     expect(noticeEnablingTool(lossNotice as never)).toBeDefined();
     const observation = buildObservation(after, { seed });
     expect(

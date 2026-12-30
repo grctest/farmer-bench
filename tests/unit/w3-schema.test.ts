@@ -90,7 +90,7 @@ const TOUCHED_TOOL_ARGS: Readonly<Record<string, readonly string[]>> = {
     'emergencyDnrVariance',
   ],
   manage_pasture: ['paddockId', 'toPaddockId', 'days', 'tMinC'],
-  check_rotation: ['paddockId', 'herdId', 'days', 'tMinC'],
+  check_rotation: ['paddockId'],
   graze_paddock: ['paddockId', 'toPaddockId', 'herdId', 'days', 'tMinC'],
   send_to_processing: ['head', 'headCount', 'herdId', 'species'],
   process_livestock: ['herdId', 'headCount', 'product'],

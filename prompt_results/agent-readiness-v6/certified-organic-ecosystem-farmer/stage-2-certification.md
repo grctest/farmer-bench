@@ -1,68 +1,50 @@
-# Stage 2 - Certification
+# Stage 2 — Certification
 
-**Verdict: Partially functional.**
-`apply_certification` is exposed and state-gated, the transition arithmetic and unreachable flag are correct, and suspension/reinstatement are real. The premium economics are broken by unit-mismatched proration, the audit probability is drawn per day, and the organic (3-year) program can never certify in a 365-day run.
+## Scope and fixture
 
-## Evidence matrix
+`apply_certification`, eligibility/acres/crops, transition days, `log_certification_record`, audit firing, suspension, and `certificationPremiumPct`. `organic_transitional` is compared with the multi-year `organic` definition.
 
-| Item | Public tool / action + schema | Registration / availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state + invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Application | `apply_certification` - `acres, answers, certification, certification_id, confirm, notes, program` | `certificationToolEntries` order 75, phase `M/A/E` | `certification.ts:83-252` | `createCertificationApplication` | none | `extendedSystems.certifications.applications[]`; validated by `assertCertifications` (`invariants.ts:209`) | result returns `transitionYears`, `daysRemaining`, `premiumPct`, `annualRecordRequirement`, `expectedRecords` | fee: debit `marketing`, credit `cash` (`postLedgerEntry`) | `apply_certification` | source-verified |
-| Practice gate | same | same | `certificationPracticeReady` | reads base acres / stands / field history; welfare needs herds + welfare standard; grass-fed needs grazing/forage; pollinator needs habitat crop plus low-drift ticket or habitat work | n/a | n/a | not ready -> `FIELD_PRACTICE_INELIGIBLE` with reason | none | `certifications.ts:441` | source-verified |
-| Transition | - | - | `certificationDaysRemaining`, `certificationUnreachableThisRun` | `certifiedAt = startedAt + transition_years*365` | n/a | `certifiedAt`, `expiresAt?` | `premiumCarryoverOnly: true` when `transition_years*365 > 365 - clock.day` | no premium until certified (`activeCertifications`) | `certifications.ts:143-192` | source-verified |
-| Audit | seeded, not a tool | - | `auditCertificationsNight` | suspends and records a `certification_fraud` violation; posts the fraud fine | `settlementSweepsNight` (`lending-night.ts:132-144`), once per application-year marker `certification_audited:<id>:<year>` | `lastAuditYearIndex`, `lastAuditPassed`, `suspendedUntilYearIndex/Day` | `get_certifications.lastAuditSkipped` | `settleCertificationFraudFines` -> debit `fines`, credit `cash`/`accounts_payable` | `certifications.ts:748-849` | source-verified |
-| Sale audit | inside every sale | - | `resolveCertificationSale` | may suspend and fine during a sale | none (no yearly marker) | as above | sale data `certificationFraudCaught`, `premiumWithheldReason`, `recordsIncompleteApplicationIds`, `suspendedApplicationIds` | same fine path | `certifications.ts:1039-1223` | source-verified |
-| Compile packet | `compile_audit_packet` - `enforceInspection` default true | `labor.ts:1866`, order 49.8 | `applyCertificationInspection` | may suspend | none | as above | `auditDrawFiredApplicationIds` / `auditDrawMissedApplicationIds` | no direct fine posting | `labour-management.ts:442` | source-verified |
-| Premium | inside sales | - | `certificationPremiumPct` | `premium_pct * min(1, application.acres / saleUnits)` | - | - | reported as `certificationPremiumPct` | multiplies sale price | `certifications.ts:324-331` | source-verified |
-| Records | `log_certification_record` - `application_id, day, field_id, herd_id, id, kind, recordKind, record_kind, year_index` | order 76 | `certification.ts:258-388` | `recordCertificationPractice` after `certificationEvidenceCorroborated` | none | `records[]`, `recordCount`; invariant caps records at 2,000 | `recordsComplete` | none | `log_certification_record` | source-verified |
-| Suspension | via audit / `compile_audit_packet` | - | `suspendCertification` (365 days default) | status `suspended` | - | bounded by `suspendedUntil*` | `certificationDaysUntilReinstatement` | - | `certifications.ts:929-952` | source-verified |
-| Reinstatement | `reinstate_certification` - `applicationId/application_id/id` | `complianceToolEntries` order 77.5, phase `M/A/E` | `compliance.ts:1042-1188` | `reinstateCertification` after fee check | none | drops `suspendedUntil*`, sets `lastAuditPassed: true` | result `status`, `daysUntilReinstatement`, `premiumPct` | fee: debit `marketing`, credit `cash` via `certificationReinstatementFeeCents` | `certifications.ts:955-1015` | source-verified |
+Fixture: seed `certified-organic-audit`; ruleset `standard`; opening `standard` (40 ac `F-001`; baseAcres corn 20 / soybean 16 / winter_wheat 4; cash 10,000,000c); horizon 365 days, year 0. No dispatcher probe.
+
+## Stage verdict
+
+**Partially functional.** The one-season `organic_transitional` path is exposed, reachable, executes, and pays a record-gated 9% premium; `organic` is correctly disclosed as unreachable in 365 days. Two High defects affect the loop: the annual audit latches on the first incomplete Night (COEF-01) and record evidence can be double-counted (COEF-02). `expiresAt` is never produced (COEF-08, Medium).
 
 ## Transition arithmetic (source-verified)
 
-- `organic` catalog row: `transition_years: 3`, `premium_pct: 18`, `audit_probability_pct: 25`, `fee_cents_per_acre: 3000`, `annual_record_requirement: 1`.
-- On day 1 with `clock.day = 1`: `certificationUnreachableThisRun` is `3*365 > 365-1 = 364` -> `true`. `createCertificationApplication` sets `certifiedAt = day 1 + 1,095 = year 3 day 1`. `activeCertifications` requires status `certified`; `certificationStatus` stays `applying` until ordinal >= start+1095. A 365-day run ends at ordinal 365, so **the organic premium is unreachable inside 365 days for any enrollment day**. `apply_certification` returns `CONFIRM_REQUIRED` unless `confirm:true`, and the catalog description says the 18% is carryover-only. This is the prior F09-01 limitation, still open by design (Medium).
-- `organic_transitional`: `transition_years: 0` -> status `certified` immediately (`certifiedAt = startedAt`); `premium_pct: 9`, `annual_record_requirement: 2`, fee 1,500 c/ac, audit 35%.
+- `certificationUnreachableThisRun(definition, clock) = definition.transition_years * 365 > 365 - clock.day`.
+- `organic`: `transition_years = 3` → 1095 days. On every day 1..365 the run has at most 364 remaining, so `1095 > 365 - day` is always true; `certificationStatus` cannot reach `certified` before `startedAt` + 1095. The 18% premium is **not reachable inside a 365-day year (year 0)**.
+- `organic_transitional`: `transition_years = 0` → `certifiedAt = startedAt`, `certificationDaysRemaining = 0`, 9% premium; catalog `annual_record_requirement = 2`.
+- Premium cap: `CERTIFICATION_PREMIUM_ELIGIBLE_UNITS_PER_ACRE = 200`, keyed as `programsState.funds['cert_premium_units:<applicationId>:<yearIndex>']`, so a 40 ac enrollment can pay the premium on at most 8,000 sale units in a year and is prorated across cumulative sales.
+- The catalog description for `organic` already states "the 18% organic premium is carryover-only and cannot be earned within one 365-day run"; `apply_certification` returns `CONFIRM_REQUIRED` (unless `confirm:true`) with `unreachableThisRun:true` and `feeCents`. The previously open note is therefore re-checked and not re-reported as a defect.
 
-## Premium arithmetic (source-verified)
+## Gate summary
 
-`certificationPremiumPct` (`certifications.ts:324-331`):
+| Gate | Result | Note |
+|---|---|---|
+| Exposed | Pass | `apply_certification` (order 75), `log_certification_record` (76), `get_certifications` (77), `reinstate_certification` (compliance 77.5) each registered once; schemas admit every handler alias (`certification`/`certificationId`/`certification_id`/`program`, `confirm`, `applicationId`/`application_id`/`id`, `fieldId`/`field_id`, `herdId`/`herd_id`, `kind`/`recordKind`/`record_kind`, `day`, `yearIndex`/`year_index`). |
+| Reachable | Pass | `organic_transitional` passes `certificationPracticeReady` on the standard opening's base acres; fee 60,000c on 40 ac is affordable; `organic` is explicitly gated by `CONFIRM_REQUIRED`. |
+| Executed | Pass (source) | Application persists and debits cash; records append to `CertificationState`; audit runs from Night; sale audit is wired from every outlet. |
+| Effective | Partial | Premium/records/suspension are state-derived, but one work order can satisfy all annual records (COEF-02) and the audit is decided on the first incomplete Night (COEF-01). |
+| Observable | Pass | `get_certifications` + `get_observation.sales.credentials` expose status, transition days, expected/complete records, audit probability/skip history and enabling tool. |
+| Settled/durable | Pass | Fee posts `marketing`/`cash`; suspension fine posts `fines`/`cash`/`accounts_payable`; ledger/NAV are unaffected by premium (premium rides sale price, not NAV); state survives ticks. |
+| Repeatable | Partial | No expiry is produced so there is no renewal cycle (COEF-08). |
 
-```
-saleUnits = isLivestockProductCertification(definition) ? undefined : options.saleUnits
-rate = (saleUnits === undefined || saleUnits <= 0)
-  ? definition.premium_pct
-  : definition.premium_pct * Math.min(1, application.acres / saleUnits)
-```
+## Trace matrix
 
-Every crop sale path passes `saleUnits: quantity` in the lot's unit (bushels for grain, lb/kg for produce/forage, bunches for flowers). `application.acres` is acres (`apply_certification` caps it at total field acres; the opening farm has 40).
+| Step | Tool / action (schema) | Registration & availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol — evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Apply | `apply_certification` — props `certification`, `certificationId`, `certification_id`, `program`, `acres` (>0), `confirm`, `answers`, `notes`; additionalProperties false | order 75, domain `certification`, phase `M/A/E`; no availability predicate | `apply_certification` | `createCertificationApplication` builds `CertificationApplicationState` (precomputed `certifiedAt`, fee = rate × acres); `certificationPracticeReady` gates by category (organic/transitional: eligible base acres/field crop/history; pollinator: low-drift ticket or habitat; welfare/grassfed: herds/grazing) | none | `extendedSystems.certifications.applications`; `assertCertifications` (unique ids, status enum, bounded records) | `get_certifications`/observation show status, daysRemaining, expectedRecords, `CONFIRM_REQUIRED` response discloses unreachable flag | debits `marketing`, credits `cash` | `certifications.ts#createCertificationApplication`/`#certificationPracticeReady`; `tools/registry/certification.ts#apply_certification` — `source-verified` |
+| Record | `log_certification_record` — props `applicationId`/`application_id`/`id`, `fieldId`/`field_id`, `herdId`/`herd_id`, `kind`/`recordKind`/`record_kind`, `day` 1..365, `yearIndex`/`year_index` | order 76, phase `M/A/E` | `log_certification_record` | `certificationEvidenceCorroborated` requires a completed work order on that field with `dueDay === day`/`dueYearIndex === yearIndex` (herd: a dated procedure); `recordCertificationPractice` appends; no duplicate check (COEF-02) | none | `application.records[]`, `recordCount`; `certificationRecordsComplete` counts rows per year from `startedAt.yearIndex` to current year against `annual_record_requirement` | returns `recordCount`, `recordsComplete`, `evidenceFiled` | none (record filing is free; only underlying field work is priced) | `certifications.ts#certificationEvidenceCorroborated`/`#certificationRecordsComplete`/`#recordCertificationPractice` — `source-verified` |
+| Audit (Night) | none (engine) | called by `settlementSweepsNight` when certifications exist | `auditCertificationsNight` | For each active certification with incomplete records, latches a per-application-year seeded decision; fired → `suspendCertification` (365 days) + `recordViolation('certification_fraud')` + `settleCertificationFraudFines` (50,000c); missed → marks `lastAuditPassed:false` and a `cert_audit_skipped:<id>:<year>:<day>` marker | `lending-night.ts#settlementSweepsNight` (153) | `programsState.applications` gets `certification_audited:<id>:<year>` and `...:fired|skipped`; application gets `lastAuditYearIndex`/`lastAuditPassed`, suspension fields; `assertCertifications` validates | `get_certifications.lastAuditSkipped`, suspension deadline row in `namedDeadlines`; fraud notice via violation | fine posts `fines`/`cash`/`accounts_payable`; suspension raises no NAV asset | `certifications.ts#auditCertificationsNight`/`#certificationAuditFires`/`#certificationAuditDecision` — `source-verified` |
+| Audit (sale) | triggered by `resolveCertificationSale` inside every sale | all sale handlers | `resolveCertificationSale` | same seeded decision (reuses latched marker); if a claim's records are incomplete and the draw fires → suspend + violation + fine; premium withheld (0) and `CERTIFICATION_PREMIUM_WITHHELD` notice added | none (synchronous tool) | `programsState.funds['cert_premium_units:<app>:<year>']` cumulative cap; marker via `withCertificationAuditMarker`; suspended application state | sale result returns `premiumWithheldReason`, `recordsIncompleteApplicationIds`, `suspendedApplicationIds`, `enablingTool: log_certification_record` | premium changes sale revenue only; fine posts ledger | `certifications.ts#resolveCertificationSale` — `source-verified` |
+| Reinstate | `reinstate_certification` — no explicit provider schema; generated key set (`applicationId`/`application_id`/`id` admitted through schema fallback) | order 77.5, domain `compliance`, phase `M/A/E` | compliance reinstate handler | `reinstateCertification` clears `suspendedUntilDay/YearIndex`, sets `lastAuditPassed:true`, refreshes derived status; charges reinstatement fee = fee rate × acres | none | application state + ledger | result reports restored status | debits `marketing`, credits `cash` | `tools/registry/compliance.ts#reinstate_certification`; `certifications.ts#reinstateCertification` — `source-verified` |
+| Premium | engine | n/a | `certificationPremiumPct` | returns max active rate over crop-covering definitions; `requireRecords` filters on `certificationRecordsComplete`; `local_csa` requires a matching outlet; livestock product certifications require a processor outlet | n/a | reads `extendedSystems.certifications` | returned as `premiumPct`/`certificationPremiumPct` in sale data | applied as `price × (1 + pct/100)` before `sellSpotLot` | `certifications.ts#certificationPremiumPct` — `source-verified` |
 
-- 40 enrolled acres, one 8,000-bu corn sale: `9% × 40/8000 = 0.045%`.
-- The same harvest split into 200 sales of 40 bu: `9% × min(1, 40/40) = 9%` on every sale. There is no cumulative sold-unit or cumulative premium cap in the function or in the persisted application.
-- Livestock-product claims are exempt from proration, so the welfare 8% pays in full while the transitional organic 9% is diluted.
+## Findings
 
-The proration basis string (`prorationBasis`) honestly prints `premium_pct * min(1, X enrolled acres / Y sale units)`, so the engine knows the units differ; the economics are nevertheless inconsistent between one large sale and many small ones.
+- COEF-01 (High): annual audit latches on first incomplete Night.
+- COEF-02 (High): record evidence can be double-counted.
+- COEF-08 (Medium): `expiresAt` never produced; no renewal cycle.
+- COEF-09 / COEF-10 (Low) relate to this stage's read/sales surfaces.
 
-## Audit probability (source-verified)
-
-`certificationAuditFires(seed, applicationId, definition, clock)` draws one uniform per day (the day is part of the coordinate) and compares it with `audit_probability_pct/100`. `seededAuditSchedule` in `certification.ts:42-74` enumerates days 1..365 and publishes every firing day - about 35% of days for transitional, 25% for organic. So:
-
-- the advertised 35% is a *daily* probability, not the annual chance (annual chance ~ `1 - 0.65^365` ≈ certain);
-- `auditCertificationsNight` runs at most once per application-year (marker `certification_audited:<id>:<year>`), so the Night audit sees 35%;
-- `resolveCertificationSale` has no yearly marker: an incomplete claim is re-rolled on every sale day and is nearly certain to be caught over a selling season, or can be dodged by selling only on non-firing days because `get_certifications.auditSchedule.days` publishes them.
-
-## Suspension and recovery (source-verified)
-
-- A failed audit suspends for 365 days (`suspendCertification` default), records a `certification_fraud` violation, and charges `INSPECTION_FINE_CENTS.certification_fraud` immediately (`settleCertificationFraudFines`).
-- `certificationStatus` is clock-derived, so a suspension can lapse without a tool call; `certificationDaysUntilReinstatement` and `certificationReinstatementFeeCents` are published helpers, and the registered `reinstate_certification` tool (`compliance.ts:1042`, order 77.5) charges the full original fee and restores the certified status immediately.
-- `settleCertificationFraudFines` marks the first `caughtCount` *uninspected* `certification_fraud` violations as inspected; with an older uninspected one, the new violation stays open to the Night inspection lottery, which can fine it again with a 1.25x repeat multiplier (Medium/Low).
-
-## Verdict rationale
-
-- Exposed: yes (`apply_certification`, `log_certification_record`, `get_certifications` each registered once).
-- Reachable: yes for transitional/welfare/grass-fed/local/pollinator subject to practice evidence; organic is reachable to enroll but never to certify.
-- Executed: yes (handler mutates `extendedSystems.certifications`, fee posts).
-- Effective: partially - premium is paid with complete records, but its size is wrong for realistic sale volumes.
-- Observable/recoverable: yes for transition/records/audit history; the paid reinstatement has no public caller.
-- Settled/durable: fee and fines post through the ledger; application state is invariant-checked.
-- Repeatable/economical: not established; see Stage 7.

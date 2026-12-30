@@ -1,81 +1,58 @@
-# Stage 1 - Identity, catalog and acquisition
+# Stage 01 — Identity, catalog and acquisition
 
-**Verdict: Partially functional.**
+## Scope
 
-**Evidence basis:** source-verified against current `src/` and catalog JSON. No
-runtime probe was executed (operator constraint: no tests, no check chain, no live
-model provider).
-
-**Persona record (recorded, not executed):** seed `farmbench-swine-audit-01`;
-ruleset `realism_v1`; livestock detail `individual`; spatial 1 m with zones and
-grid; opening scenario `standard` (10,000,000-cent starting capital fallback,
-`MF-START-SWINE` manure facility instance, no swine herd at opening); horizon 365
-days on the four-phase M/A/E/N clock.
-
-## What the design intends
-
-The catalog entity `swine` is one species: display name Swine, 30,000 cents/head,
-0-100 head with at most 8 sows, confinement housing, a four-part ration and
-pork/piglet/manure products. `swine_finish`, `swine_nursery` and `swine_sow` are
-production roles of that species, and the three swine manure facilities are
-distinct stage facilities with their own capacities.
+Catalog id `swine`, display name `Swine`, acquisition 30,000¢/head, 0–100 head
+ceiling, ≤8 sows; `parseAnimalCatalog`; `ANIMAL_IDS`; `buy_livestock` schema;
+`HERD_HOUSING_CAPS` / `HERD_CAPACITY_CAPS`; guide/status; `swine_finish` alias;
+the three swine manure facilities.
 
 ## Evidence matrix
 
-| Gate | Public tool/action and exact schema | Registration and availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `buy_livestock` (order 81.1, phase M/A/E): schema `species` union of `ANIMAL_IDS` minus bees, `head` integer >=1, `housing` confined/range, `housingId`, `lactating`, `lactationDay`, `daysBred` | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`; no `available` predicate; prerequisite none | `buyLivestock` | Adds head, starter reserve, genetics rows, purchase movement | none (synchronous) | `HerdState`; `assertLivestock` bounds `sowHead` 0-8 | `get_herd_status` | debit `livestock`, debit `inventory` (starter feed), credit `cash` | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` | source-verified |
-| Exposed | `get_livestock_guide` (order 81.15, phase `*`, read-only) | same file | `livestockGuide` | none | none | none | returns dairy cycle/ration | none | `src/farmbench/tools/livestock/livestock.ts#livestockGuide` | source-verified |
-| Exposed | `get_herd_status` (foundation order 130, phase `*`): `herd_id`, `detail` herd/cohort/individual, `cursor`, `limit` 1-25 | `src/farmbench/tools/registry/foundation.ts#PLACEHOLDER_TOOLS` | dispatch at `foundation.ts` line 1062 | read-only | none | reads persisted herd | herd detail, capacity, withdrawal | none | `src/farmbench/tools/registry/foundation.ts#get_herd_status` | source-verified |
-| Reachable | `parseAnimalCatalog` validates the single animals file and duplicate ids; `ANIMAL_IDS` includes `swine` | `src/farmbench/catalog/animals.ts#parseAnimalCatalog`, `src/farmbench/catalog/schemas.ts#ANIMAL_IDS` | catalog load | none | none | catalog frozen | n/a | n/a | same | source-verified |
-| Reachable | 100-head buy cap: `HERD_CAPACITY_CAPS.swine = 100`, checked before cash or state mutation; 8-sow band `MAX_SOW_HEAD = 8` | `src/farmbench/tools/livestock/registry-livestock-sales.ts#HERD_CAPACITY_CAPS`, `src/farmbench/engine/livestock-constants.ts#MAX_SOW_HEAD` | `buyLivestock` | rejects `HOUSING_CAP_EXCEEDED` | none | no mutation on rejection | rejection data carries cap/current/requested | none | same | source-verified |
-| Executed | `canonicalSpeciesId` -> `normalizeLivestockSpeciesId` collapses aliases to `swine` | `src/farmbench/engine/calibrated-livestock.ts#SPECIES_ID_ALIASES` | `buyLivestock` | herd `speciesId: 'swine'` | none | herd row | n/a | n/a | same | source-verified |
-| Executed | optional facility binding `facilityId` against `animals.manure_facilities` with matching `species_id`, then design-capacity check | handler reads it; not declared in the schema | `buyLivestock` | stamps `facilityId` on the new herd | none | `HerdState.facilityId` | none | none | `registry-livestock-sales.ts#buyLivestock` | source-verified |
-| Effective | purchase price is catalog `purchase_price_cents_per_head` 30,000 | `animals.json` swine row | `buyLivestock` | `costCents = 30000 * head` | none | `valueCents` | n/a | ledger | same | source-verified |
-| Effective | role resolution: `livestockRoleForHerd` derives sow/nursery/finisher from persisted state | `src/farmbench/engine/calibrated-livestock.ts#livestockRoleForHerd` | no caller | none | none | `sowHead` persisted, never read | none | none | same | source-verified |
-| Observable | `sowHead` stamped `min(8, head)` on every swine purchase, including finishers | `buyLivestock` | `buyLivestock` | herd `sowHead` | none | invariant 0..8 passes | not projected | none | same | source-verified |
-| Settled | purchase movement `kind:'purchase'` via `appendHerdMovement` | `src/farmbench/engine/livestock-movements.ts#appendHerdMovement` | `buyLivestock` | movement record | none | `HERD_MOVEMENT_CAP` 256 | `get_livestock_movements` | n/a | same | source-verified |
-| Repeatable | second purchase on the same species joins the existing herd (`existingIndex >= 0`) and re-stocks reserves | `buyLivestock` | `buyLivestock` | head/value add | none | one herd per species | n/a | ledger | same | source-verified |
+| Gate | Result | Evidence class | Notes |
+|---|---|---|---|
+| Exposed | Pass | source-verified | one `buy_livestock` registration; `ANIMAL_IDS` includes `swine`; schema has `species`, `head`, `housing`, `housingId`, `facilityId`, `daysBred`, etc. |
+| Reachable | Pass | source-verified | `buy_livestock` phase `M/A/E`, no domain prerequisite; `get_livestock_guide` phase `*` |
+| Executed | Pass | source-verified | `buyLivestock` validates, charges catalog price + 3-day starter feed, writes ledger + herd |
+| Effective | Partial | source-verified | species cap 100 enforced across herds; 8-sow clamp persists; facility capacity checked at buy; facility capacity not read by tick/welfare |
+| Observable | Pass | source-verified | guide publishes ration/cycle/gestation/facilities/forecast; herd status publishes weights, capacity, breeding |
+| Settled & durable | Pass | source-verified | balanced ledger posting; herd value on NAV; invariant guards sowHead ≤8 |
+| Repeatable | Partial | source-verified | second purchase merges into existing herd; economic inversion blocks profitable repeat (see SW-03) |
 
 ## Trace
 
-1. `loadCatalogBundle` -> `loadAnimalCatalog` -> `parseAnimalCatalog` validates
-   `animals.json` with `AnimalCatalogSchema`; `swine` is a closed `AnimalId` and the
-   three swine facilities reference it.
-2. Agent calls `buy_livestock {species:'swine', head:100}`.
-   `canonicalSpeciesId` normalises to `swine`; the catalog row is found
-   (`buyLivestock` line 1822).
-3. `HERD_CAPACITY_CAPS.swine` 100 is checked against the sum of swine head before
-   any cash or state change (line 1870-1897). A second 1-head purchase is refused
-   `HOUSING_CAP_EXCEEDED`.
-4. `breedingSpeciesForHerd('swine')` returns `sow`, so `sowHeadForPurchase` is
-   `min(8, 100) = 8` (line 1945).
-5. `ageDays` resolves from `purchase_age_days: 180` because it is <= the cattle
-   maturity fallback 450 (line 1972).
-6. Cost is 100 x 30,000 = 3,000,000 cents plus starter feed
-   (100 x 2.5 kg x 3 days x 30 cents = 22,500) and starter water (2,400 L).
-7. `postLedgerEntry` debits livestock and inventory, credits cash; the herd row is
-   created with `sowHead: 8`, `premisesId: PREM-<herd>`, a purchase movement and
-   100 genetics replacement records.
-8. `get_herd_status` reads the persisted row. `get_livestock_guide` ignores swine
-   and returns the dairy guide.
+| Layer | Detail | Symbol | Evidence |
+|---|---|---|---|
+| Tool / schema | `buy_livestock` species union from `ANIMAL_IDS` (no aliases), `head` integer ≥1, optional `housingId`/`facilityId` | `src/farmbench/tools/livestock/livestock.ts:145-180` | source-verified |
+| Registration / availability | single registry entry; phase `M/A/E`; no `prerequisite`/`available` | `livestockToolEntries` | source-verified |
+| Handler | species lookup, min-batch (none for swine), cap 100, housing struct capacity, sow clamp ≤8, catalog `purchase_age_days`, catalog `purchase_price_cents_per_head`, 3-day reserves | `src/farmbench/tools/livestock/registry-livestock-sales.ts:1943-2420` | source-verified |
+| Engine mutation | herd row created/merged; `sowHead`, `valueCents`, `daysSinceBirth`, starter feed/water reserves; movement row appended | `buyLivestock` | source-verified |
+| Scheduler / Night | none required for purchase; `advanceHerdForTick` ages herd and ticks growth | `src/farmbench/engine/livestock-tick.ts:advanceHerdForTick` | source-verified |
+| Persisted state / invariants | `HerdState.sowHead` clamped; `assertLivestock` rejects `>MAX_SOW_HEAD` (8) and non-finite/negative reserves | `src/farmbench/engine/state/invariants-livestock.ts:539-560` | source-verified |
+| Observation / alert | `get_livestock_guide` publishes ration, `cycle.gestationDays` (114), swine facilities, forecast; `get_herd_status` provides capacity, `speciesWeights`, breeding, welfare | `livestockGuide`, `observe-views.ts` | source-verified |
+| Ledger / NAV | `postLedgerEntry` debit `livestock`, debit `inventory` (starter feed), credit `cash`; herd value enters NAV via `livestockNavValueCents` | `registry-livestock-sales.ts:2266-2282`, `scoring.ts:892` | source-verified |
+| Catalog | `animals.json` swine: `units:"0-100 (0-8 sows)"`, `feed:[cattle-grain,soy-meal,fodder-roots,mineral-mix]`, `cycle:"114 d gestation"`, `daily_feed 2.5`, `daily_water 8`, `daily_manure 1.5`, `purchase_price 30000`, `purchase_age_days 180`; facilities 1000/2400/3500 head, 0.4/0.4/0.1 AU | `src/farmbench/catalog/data/animals/animals.json:96-203` | source-verified |
+| Parser | `parseAnimalCatalog` validates unique animal ids, unique facility ids, facility species reference | `src/farmbench/catalog/animals.ts:15-50` | source-verified |
 
 ## Findings
 
-- **SW-02** (Medium): stage roles are not live; `sowHead` is written but never
-  consumed.
-- **SW-06** (High): `purchase_age_days: 180` on a 120-day curve puts a bought pig
-  at market weight.
-- **SW-07** (High, economic): 30,000-cent purchase exceeds every terminal outlet
-  value.
-- **SW-09** (Low): the `facilityId` argument is read by the handler but absent from
-  the provider schema.
-- **SW-13** (Low): the three swine facilities are manure-facility rows without
-  cost or housing kind; only the small finisher is referenced at opening.
+- **SW-05 (Medium)** — facility `design_head_capacity` (1000/2400/3500) is
+  checked only at acquisition and never read by the tick or `herdWelfare`
+  (which always divide by `HERD_HOUSING_CAPS.swine = 100`). Facilities have no
+  cost.
+- **SW-06 (Low)** — `swine_finish` / `pig` / `hog` resolve in
+  `SPECIES_ID_ALIASES` but `buy_livestock`'s provider schema accepts only
+  `ANIMAL_IDS`, so an agent calling the prompt alias gets `VALIDATION_ERROR`.
+- **SW-07 (Low)** — an unknown `housingId` is silently ignored (only
+  `facilityId` is rejected with `UNKNOWN_ID`).
+- **SW-03 (High, economic)** — `purchase_price_cents_per_head` 30,000 exceeds
+  the animal's best-case outlet gross (SW-03 in findings-and-fixes).
+- **SW-04 (Medium)** — `purchase_age_days: 180` places bought swine past the
+  120-day curve endpoint (`weightAtAgeKg('swine', 180)` ≈ 146 kg).
 
-## Stage verdict rationale
+## Verdict
 
-Identity, price, 100-head cap, sow bound and purchase settlement are real and
-source-verified. The facility-stage identity and production roles are not: one
-`swine` herd is always a finisher for live readers, and the guide does not cover
-swine. That is a partial capability, not a complete loop.
+**Exposed, reachable and durably settled; effective with gaps.** Identity,
+100-head cap, 8-sow clamp and catalog price are live; facility capacity,
+aliases and purchase-age semantics need fixes (SW-03/04/05/06/07).
+

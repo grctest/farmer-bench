@@ -8,6 +8,7 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
+- `lat.md/flowers.md` — ornamental flower enterprise: catalog identity and bunch units, repeat-cut lifecycle, quality/storage/postharvest, cooler capacity and enterprise budget, markets and settlement.
 - `lat.md/state-seams.md`, `lat.md/state-model.md` — structure/storage state, asset ids, occupancy and capacity fields.
 - `lat.md/crop-operations.md` — Hauling and storage; quality grading; valuation; harvest losses and field history for bunches.
 - `lat.md/crops.md`, `lat.md/weather.md` — bloom/cut timing, holding temperature, humidity and nightly progression.

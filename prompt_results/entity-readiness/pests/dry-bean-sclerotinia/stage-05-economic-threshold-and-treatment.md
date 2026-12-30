@@ -1,85 +1,47 @@
 # Stage 5 — Economic threshold and treatment
 
-Verdict: **fully functional** (source-verified; one Latent Low override surface, DBS-06).
+**Stage verdict: Fully functional** (threshold, charge and label gates are state-derived; a caller cannot set cost or efficacy). The crop-value and threshold arithmetic is source-derived.
+Evidence: source-verified plus source-derived arithmetic.
 
-Persona: seed `1`, `realism_v1`, canonical opening, 365-day horizon.
+## Threshold
 
-## Gate matrix
+`economicThresholdPressure` (`src/farmbench/engine/pests.ts:1146-1182`) returns `clamp(cost / (cropValueCentsPerAcre * maxYieldLossPct * treatmentEfficacy), 0, 1)` (1 when the denominator is 0). It is called by `pestTreatmentDecision` (`pests.ts:1097-1138`), which returns `treat = pressure >= economicThreshold && preventableLossCentsPerAcre > cost`. `pestTreatmentDecision` drives `pestObservationAlerts` (`pests.ts:749-840`), `pestEpidemiologyAdvice` (`field-work-advisory.ts:184`), `scout_field_visit` (`info-economy.ts:825`) and the threshold alert at `observe-alerts.ts:4620`. `economicThresholdPressure` also backs the vertebrate pressure floor (`wildlife.ts`), which is the live consumer called out in `lat.md`.
 
-| Gate | Result | Basis |
+For dry bean from the catalog (`src/farmbench/catalog/data/crops/dry_bean.json`: 2,000 lb/ac ceiling, 35¢/lb):
+
+- crop value = 70,000¢/ac
+- threshold = 3200 / (70000 * 0.25 * 0.6) = **0.3048**
+- sunflower (2,200 lb at 25¢ = 55,000¢/ac) threshold = **0.3879**
+
+## Spray booking gates
+
+`createSprayWorkOrder` (`src/farmbench/tools/registry-work-orders.ts:2001+`) derives every input rather than trusting a caller:
+
+| Gate | Behaviour | Evidence |
 |---|---|---|
-| Exposed | pass | `economicThresholdPressure`, `pestTreatmentDecision`, `spray_field`, `spray_field` work order exposed |
-| Reachable | pass | scouting publishes threshold; spray work order reachable in M/A/E with inventory/cash |
-| Executed | pass | label/PHI/REI/buffer/duplicate gates run before booking; scheduler completes the order |
-| Effective | pass | 3,200¢/acre charged from state via `weedCompletionCharges`; infection pressure reduced by recent fungicide (×0.3) |
-| Observable / recoverable | pass | threshold in scouting, refusal codes specific with enabling tools |
-| Settled / durable | pass | charge posted to ledger once per completed order via `weed-pass-order:<id>` tag |
-| Repeatable / economical | pass (static) | threshold derived from catalog + profile, not caller |
+| Product | must be a `crop_protection` product with `per L` pricing in inventory | source-verified |
+| Rate | `rate_l_ac > 0`; above catalog max -> `LABEL_RATE_EXCEEDED` (priced warning in standard; hard block in strict) | source-verified |
+| Stage | work order stores the field's current crop stage, never a caller stage | source-verified |
+| Sprayer hygiene | `changeoverReason` unless an unclean override is allowed | source-verified |
+| Inventory / expiry | stock must exist; expired stock refused | source-verified |
+| Label | `applySprayLabelChecks` with PHI/REI/plant-back/buffer/crop-unlabeled as default blocks; stage/pollinator/rate/annual/RUP/wind/drift/rainfast/inversion added in strict mode (`compliance-trade.md`; `application-constraints.ts`) | source-verified |
+| Duplicate | `duplicateSprayForField` refuses the same product within 7 days -> `DUPLICATE_SPRAY` | source-verified |
+| Scouting gate | `sprayThresholdBlock` requires a fresh scouting record for this field (<= 45 days) whose `treatment.treat` is true (or pressure >= actionThreshold), and refuses at resistance >= 0.9 | source-verified |
+| Funds | `requiredCents = pestTreatmentChargeCents(profile, acres)` = 3,200¢ * acres; an operating-line route is offered rather than overdraft | source-verified |
+| Certification | operator must hold `sprayer_applicator` and `wps_handler` plus the `spray_hand` specialty; enforced at activation | source-verified |
+| Caller cost / efficacy | no argument exists for either; the profile is the only source | source-verified |
+
+The charge is posted at Night by `agronomy#weedCompletionCharges` -> `treatmentProfileForGuild` -> `pestTreatmentChargeCents`, and the ledger record is guarded by the work-order order tag so a second tick cannot double-post (`settleAgronomyCharges`).
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class |
-|---|---|---|
-| `economicThresholdPressure = clamp(cost/(value×maxLoss×efficacy))` | `pests.ts#economicThresholdPressure` lines 1124–1161 (returns 1 when preventable ≤ 0) | source-verified |
-| Threshold sets the vertebrate pressure floor | `wildlife.ts#economicThresholdForSpecies` lines 320–337 calls `economicThresholdPressure` | source-verified |
-| Threshold also drives advisory + `pestObservationAlerts` | `pests.ts#pestTreatmentDecision` lines 1098–1103; `pests.ts#pestObservationAlerts` lines 785–797 | source-verified |
-| Treatment charges 3,200¢/acre from state | `agronomy.ts#weedCompletionCharges` lines 776–841; `treatmentProfileForGuild` (`pests.ts` lines 586–618) resolves the disease profile by guild; `pestTreatmentChargeCents` (`pests.ts` lines 295–303) multiplies by `order.acres` | source-verified |
-| Label rate / duplicate spray enforced | `field-work.ts#spray_field` lines 422–460 (`LABEL_RATE_EXCEEDED`, `DUPLICATE_SPRAY`) | source-verified |
-| PHI/REI/plant-back/buffer enforced | `registry-work-orders.ts#createSprayWorkOrder` lines 2204–2252 via `sprayLegalContextWithBuffer` + `checkStandardSprayBlocks`/`checkZoneSprayBlocks` (`work-order-label-checks.ts#BLOCKING_LABEL_REASONS`) | source-verified |
-| Calibration / sprayer setup gates | `createSprayWorkOrder` lines 2112–2134 (`SPRAYER_SETUP_OUT_OF_BOUNDS`), 1571–1580 (`calibrationDaysAgo`), changeover at 2021–2035 | source-verified |
-| Inventory prerequisite | `createSprayWorkOrder` lines 2152–2194 (`QUEUED`/`INSUFFICIENT_INVENTORY`/`EXPIRED_STOCK`) | source-verified |
-| Cash prerequisite | beneficial release has an explicit `INSUFFICIENT_FUNDS` gate (`beneficials.ts:172–174`); **spray booking has no cash gate** — the 3,200¢/acre charge posts at Night and decrements cash directly (`agronomy.ts:2213–2237`), with overdraft handled by the finance/lending tail. See DBS-08 | source-verified |
-| No production caller forges cost or efficacy | caller graph of `pestTreatmentDecision`: `field-work-advisory.ts:176`, `info-economy.ts:744`, `pests.ts:785` — none pass `treatmentCostCentsPerAcre` or `efficacy` | source-verified |
-
-## Source-derived threshold arithmetic (`source-verified`, not a runtime result)
-
-Catalog values (`src/farmbench/catalog/data/crops/dry_bean.json`, `sunflower.json`):
-
-| Host | yield_ceiling × base_price | cost/(value×0.25×0.6) | Preventable loss @ full pressure | Net benefit @ full pressure |
+| Gate | Claim | Source symbol | Class | Result |
 |---|---|---|---|---|
-| dry_bean | 2000 lb/ac × 35¢ = **70,000¢/ac** | 3200/10500 = **0.305** | 10,500¢/ac | 7,300¢/ac |
-| sunflower | 2200 lb/ac × 25¢ = **55,000¢/ac** | 3200/8250 = **0.388** | 8,250¢/ac | 5,050¢/ac |
+| Exposed | `spray_field` accepts the documented args | `field-work.ts:348-359` | source-verified | pass |
+| Reachable | `spray_field` phase `M/A/E`, domain `field_work` | `field-work.ts:351` | source-verified | pass |
+| Executed | booking refuses stale scouting / low threshold | `sprayThresholdBlock` (`field-work-resistance.ts`) | source-verified | pass |
+| Effective | 3,200¢/ac is charged from state | `pestTreatmentChargeCents` via `weedCompletionCharges` | source-verified | pass |
+| Non-forgeable | no caller cost/efficacy accepted | `createSprayWorkOrder` arg reads | source-verified | pass |
+| Label | PHI/REI/buffer/crop hard blocks | `applySprayLabelChecks` | source-verified | pass |
 
-`pestCropValueCentsPerAcre` is the authority for this value (`pests.ts` lines 701–711);
-the fallback `PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE = 100_000` is used only when the
-catalog value is absent. `treat` requires pressure **above** the threshold because
-the code uses strict `preventableLossCentsPerAcre > cost` (`pests.ts` line 1119).
-Both thresholds are in 0..1 and the infection model can exceed them, so no
-harvest-window/threshold impossibility is proven.
-
-## Complete trace
-
-- **Public tool / action & schema:** `scout_field` (threshold read) and `spray_field`
-  (order 15, `field_work`, M/A/E) in `field-work.ts#fieldWorkToolEntries`; provider
-  schema generated by `registry.ts#TOOL_REGISTRY` and exported by `exportToolSchemas`.
-  Aliases `field_id`, `product_id`, `rate_l_ac`, `growth_stage_at_application`,
-  `machine_id` etc. are admitted via `TOOL_ARG_ALIASES`/`normalizeToolArgKeys`.
-- **Registration & availability:** single `spray_field` registration, no placeholder.
-- **Handler:** `field-work.ts` lines 382–463 applies drift, scouting, rate, duplicate
-  gates then delegates to `registry-work-orders.ts#createSprayWorkOrder`.
-- **Engine mutation:** work order created and activated with `requireRunnable: true`;
-  on completion `crop-operations.ts#applySprayWorkOrder` consumes inventory and
-  stamps residue; `agronomy.ts#weedCompletionCharges` posts the profile treatment
-  charge once per order (tag `weed-pass-order:<id>`).
-- **Scheduler / Night caller:** scheduler dispatches the order; `cropWeatherStress`
-  multiplies infection pressure by `0.3` when `sprayControlRecently` is true
-  (`crop-zones.ts` lines 1925–1946) — the treatment changes the live double.
-- **Persisted state / invariants:** work order status/effectData, ledger posting,
-  field residue; `assertStateInvariants` checks ledger balance and resistance bounds.
-- **Observation / alert:** `pestObservationAlerts` enabling tool `spray_field`;
-  `crop:spray_window` alert with deadline; `get_spray_stop_status` read.
-- **Ledger / NAV:** treatment debit `crop_protection`, credit `cash` through
-  `weedCompletionCharges` and the ledger tag (no double post on replay). The charge
-  is applied at Night (`agronomy.ts#settleAgronomyCharges`, lines 2213–2237) and
-  cash may go negative; the finance/lending tail then sweeps it into the operating
-  line. No booking-time cash refusal exists for spray (DBS-08).
-
-## Findings referenced
-
-- **DBS-08 (Medium)** — spray treatment lacks a specific insufficient-cash
-  rejection at booking; see `findings-and-fixes.md`.
-- **DBS-06 (Low)** — `pestTreatmentDecision` still *accepts* optional caller-supplied
-  `treatmentCostCentsPerAcre`/`efficacy`; no production caller uses them today, but
-  the override is a latent caller-forged economics surface.
-- **Resolved since prior audit:** caller-supplied economics were not found in the
-  live dispatch path; threshold and charges are state/catalog-derived.
+**Caveat carried to stage 6:** the charge and the threshold are consistent with a 25% maximum loss, but the harvest grading haircut (SCL-05) can exceed it.

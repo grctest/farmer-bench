@@ -1,219 +1,144 @@
-# Findings and fixes — spot-sale anti-mint
+# Findings and fixes
 
-Severity-ranked. Every finding cites a file/symbol pair with its live-caller chain (or an explicit
-no-caller search result). No Bun test, golden test or reference-year regeneration was run in this
-audit; no fresh fixed-seed 365-day probe was executed (operator compute constraint).
+Re-derived 2026-12-29 from the current tree for
+`prompts/sales-prompts/29-spot-sale-anti-mint-farmer.md` with fixed-seed
+(`--seed 1`) dispatcher probes. Evidence classes: every finding below cites
+either a file/symbol live-caller chain or a seed-1 probe output.
 
-## F1 [High] Friction re-charges the settlement haircut as bid/ask spread on `sell_spot`
+## Severity-ranked findings
 
-- **Where:** `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sell_spot` (:793–798) →
-  `src/farmbench/engine/transaction-friction.ts#spotSaleFrictionCents` (:307–332) →
-  `src/farmbench/engine/transaction-friction.ts#bidAskSpreadCents` (:12–16).
-- **Live-caller chain:** dispatcher `invokeTool('sell_spot')` → `sell_spot.invoke` →
-  `spotSaleFrictionCents` → posted `marketing`/`cash` entry (:799–825).
-- **Why:** `bidUnitCents` is the settled price (already grade- and book-value-capped by
-  `settledLotPriceCents`) and `askUnitCents` is the pre-grade quote, so `max(0, ask − bid)` equals the
-  haircut that was already taken out of the price. On a sample-grade lot that is ~15% of the quote;
-  on a lot booked below half its quote, friction exceeds the entire proceeds (worked table in
-  `05-friction.md`), and nothing floors the net.
-- **Fix:** use a single quote (`bid == ask`) for engine-priced sales; if a two-sided quote is ever
-  modelled, pass the real market bid/ask. Refuse or floor the sale when friction ≥ revenue. Add an
-  assertion that `cashDelta = revenue − friction − queue`.
+### F-01 — HIGH — `counterpartySalePriceCents` is a dead published helper
 
-## F2 [Medium-High] The published pre-sale quote is not the chain `sell_spot` settles through
+- **Where:** `src/farmbench/engine/market-system.ts:1521`
+  (`counterpartySalePriceCents`), cited in `lat.md/events-markets.md#Markets and
+  prices`.
+- **Evidence:** `rg -n counterpartySalePriceCents src/` returns exactly one
+  hit — the declaration. The only other reference is
+  `tests/unit/engine/p2-observation-market-paths.test.ts:11,52,68,70`. The live
+  quote path (`sell_spot`) uses `marketPrice` + `getBuyerStanding` +
+  `spotQuoteForLot`/`settledLotPriceCents` instead. Seed-1 probe returned the
+  same numeric result from the dead helper and the live quote (`461` after the
+  sale raised elevator standing), but nothing in `src/` calls it.
+- **Why it matters:** a documented engine authority with no caller cannot be
+  the authority it claims to be; an agent reading the doc will look for a
+  function that never runs.
+- **Fix:** delete the export and the doc reference, or wire it into
+  `spotQuoteForLot`/`sell_spot` as the single opponent-quote function (it must
+  also take the lot unit into account via `marketPriceUnit`).
 
-- **Where:** `src/farmbench/engine/markets.ts#spotQuoteForLot` (:843–928) vs
-  `markets-tool-sell-spot.ts#sell_spot` (:271–274, :458–463, :608–674, :691–719), both over
-  `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (:476–718).
-- **Live-caller chain:** `get_spot_quote` (`tools/registry/quotes.ts`:105–144) and
-  `buildSalesObservationSlices` (`observe-views.ts`:1315, :1348) → `spotQuoteForLot`;
-  `sell_spot` → `settledLotPriceCents` (no `spotQuoteForLot` on the settle branch).
-- **Why:** different multiplier order (grade→reputation vs standing→grade), different standing
-  authority (`getReputationScore` vs `getBuyerStanding`, `buyer-standing.ts`:153–214), different
-  grade authority (`effectiveGradeForLot` vs `settlementGradeCapForLot`), plus certification/advice
-  stages. The quote tool advertises itself as "the exact engine pricing chain used at settlement",
-  which is false, and the persona's reconciliation "cash = quote − friction" cannot close.
-- **Fix:** one shared `spotSettlementPriceForLot` used by the quote read and the sale, returning the
-  same stage breakdown; keep `settledLotPriceCents` as the inner grade/value authority.
+### F-02 — HIGH — `get_observation` hides a harvested lot behind the 4-row and 900-char sales budget
 
-## F13 [Medium, evidence] No committed or fresh 365-day evidence of a spot-sale settlement
+- **Where:** `src/farmbench/engine/observe-views-slices.ts`:
+  `SALES_SLICE_LIMIT = 4` (line 109), `SALES_SLICE_CHAR_BUDGET = 900`
+  (line 115), `SALES_SLICE_FLOOR` includes `elevator` (line 145),
+  `boundSalesSlices` (line 163); consumed by
+  `buildSalesObservationSlices` (`observe-views.ts:1574,2988`).
+- **Evidence (seed 1):**
+  - fresh inventory `L-001` diesel, `L-002` layer-ration, `L-003`
+    straw-bedding, `L-004` spare-parts (`get_inventory`);
+  - `get_observation` with a 10,000 bu corn lot added returns
+    `sales.saleableLots` with only `["L-001"]`
+    (`run/probe-orientation.ts` → `TWO_LOTS`, `cornVisible: false`);
+  - `sales` JSON is 5,033 chars and `saleableLots` 936 chars against a 900
+    budget; the `elevator` floor slice alone exceeds the budget, so the loop
+    pops `saleableLots` to one row.
+- **Why it matters:** the agent's orientation loop "list saleable lots, read the
+  buyer bid, then sell" silently fails on the freshly harvested lot; only
+  `get_inventory` shows the lot, and it carries no quote/grade.
+- **Fix:** before trimming `saleableLots`, trim the `elevator` floor slice (cap
+  `elevator.slots` to a few rows) or move `elevator` out of the floor; sort
+  `saleableLots` so lots with `spotQuoteCentsPerUnit > 0` come first; expose a
+  `saleableDropped` counter so a caller knows the list was truncated.
 
-- **Where/evidence:** `docs/reference/scripted-year-baseline.json` (read-only) records 365-day
-  scripted attempts on seeds 1–3, all `completed`, all unprofitable
-  (−23,045,970 / −27,508,202 / −16,597,981 cents) and all with `harvestedCropLots: 0`; the artifact is
-  produced by `bun run reference:year` and checked by `scripts/check-reference-year.ts`
-  (`lat.md/runner-scripts.md`, `lat.md/validity-evidence.md`).
-- **Why:** the only long-horizon artifact shows no harvested crop lots, so it cannot demonstrate a
-  harvest → spot-sale → cash cycle. No `--seed 1` probe was run in this audit, so the claim rests on
-  the synchronous code trace in `08-settlement-and-evidence.md`.
-- **Fix:** add one reference attempt that plants, harvests, dries, hauls and spot-sells at least one
-  lot, and publish `soldLots`, `cropRevenueCents`, `frictionCents` and `cashDelta` beside
-  `profitCents`; assert at least one sale settled.
+### F-03 — MEDIUM — `sell_spot` accepts several price aliases instead of rejecting them
 
-## F3 [Medium] Spot-sale buyer standing is booked to a storage-structure id
+- **Where:** `src/farmbench/engine/markets.ts:221` (`IGNORED_SALE_PRICE_ARGS`),
+  `src/farmbench/tools/registry/markets-tool-sell-spot.ts:89`
+  (`attemptedSpotPriceArgs`), `src/farmbench/tools/input-schema-fallbacks.ts:941`
+  (`REJECTED_PRICE_ARG_KEYS`).
+- **Evidence (seed 1 `run/probe-anti-mint-loop.ts` → `PRICE_REJECTION`):**
+  `priceCents`, `price`, `priceCentsPerUnit` → `INVALID_SALE /
+  CALLER_PRICING_IGNORED`; but `unitPriceCents`, `priceCentsPerKg`,
+  `priceCentsPerHead`, `priceCentsPerLb`, `priceCentsPerBu` → `OK`, each with
+  the same engine-quote proceeds (cash delta 45,276 c). Anti-mint holds; the
+  rejection contract does not.
+- **Why it matters:** an agent that passes `unitPriceCents` gets `OK` and may
+  believe the price was accepted, and the alias set differs from the livestock
+  tool (`PRODUCT_PRICE_ARGS`) which rejects the same names.
+- **Fix:** define one exported `CALLER_PRICE_ALIASES` union (the existing
+  `IGNORED_SALE_PRICE_ARGS` + `unitPriceCents`, `priceCentsPerKg`,
+  `priceCentsPerHead`, `priceCentsPerLb`, `priceCentsPerBu`, `pricePerKg`,
+  `pricePerHead`, `pricePerLb`, `pricePerBu`, `priceCentsPerUnit`) and use it
+  both in `attemptedSpotPriceArgs` and in `REJECTED_PRICE_ARG_KEYS`.
 
-- **Where:** `markets-tool-sell-spot.ts#sell_spot` (`deliveryDest`:321–324; reads :325–337; write
-  :786–790) → `src/farmbench/engine/buyer-standing.ts#recordBuyerSale` (:243–253) →
-  `src/farmbench/engine/reputation.ts#recordSaleReputation` (:252–259).
-- **Why:** with delivery enforcement off (the canonical opening farm has no elevator:
-  `hasDeliveryInfrastructure` false, :86–100, :288–293) `rankedDestinations` is empty, so a
-  bin-stored lot resolves `deliveryDest` to `preflightLot.storageStructureId` (a bin id). Reputation
-  is read and written for that bin: the real elevator standing never moves, and the bin is later
-  listed as a counterparty (`observe-views.ts`:1747–1788).
-- **Fix:** `deliveryDest = rankedDestinations[0]?.buyerId ?? COUNTERPARTY.elevator`; treat a
-  structure id as a buyer only when it is a known buyer identity (`'elevator'`).
+### F-04 — LOW — `CALLER_PRICING_IGNORED` does not name an enabling tool
 
-## F4 [Medium] The anti-mint clamp trusts a caller-asserted `priceIsStateDerived`
+- **Where:** `src/farmbench/tools/registry/markets-tool-sell-spot.ts:244-256`.
+- **Evidence:** the seed-1 rejection payload is
+  `{rejectionCode: "CALLER_PRICING_IGNORED", ignoredArgs: ["priceCents"],
+  field: "priceCents", reason: "spot price is engine-controlled"}` —
+  `hasEnablingTool: false`. Every other rejection in the same handler
+  (`buyerStandingBlock`, `lienSaleGuard`, `lotConsumptionBlock`,
+  `DELIVERY_REQUIRED`) carries `enablingTool`.
+- **Fix:** add `enablingTool: "sell_spot"` (and a `retryWithout` hint listing
+  the rejected fields) to the payload.
 
-- **Where:** `src/farmbench/engine/markets.ts#sellSpotLot` (:932–957 signature, :1014–1039 decision).
-- **Live-caller chain:** `sell_spot` (:769), `sellSpot` (:803), and ten other production callers all
-  pass `true`; the engine cannot verify any of them.
-- **Why:** when true, the caller price settles without being compared with `spotQuoteForLot`;
-  only positivity and refusals are checked. The invariant is kept by call-site discipline, and
-  `sellSpotLot` is exported on the public engine facet (`public/engine-markets.ts`), so a future
-  caller forwarding an agent value would mint silently.
-- **Fix:** replace the boolean with a provenance enum and a mandatory engine quote; clamp inside
-  `sellSpotLot` to `quote × (1 + published premium cap)`.
+### F-05 — LOW — `sales.buyerStanding` and `get_market_standing` are empty before the first sale
 
-## F5 [Medium-Low] `counterpartySalePriceCents` has no live caller
+- **Where:** `src/farmbench/engine/observe-views.ts:2586`
+  (`Object.entries(state.reputation?.counterparties ?? {})`);
+  `get_market_standing` handler (returns only defaults/blacklist).
+- **Evidence:** seed-1 `OBS_DAY1` → `sales.buyerStanding: null`; `get_standing`
+  still shows `elevator: {score: 50, band: "neutral", lastReason: "no history"}`
+  and the lot quote carries `buyerStandingMultiplier: 1`, but the sales
+  decision slice omits the standing until a sale writes a counterparty record.
+  `get_market_standing` returned `{defaults:0, blacklistedBuyers:[],
+  counterpartyStanding:{}, directSales:{}}`.
+- **Fix:** build `slices.buyerStanding` from the `get_standing` reputation
+  table (or include the elevator standing in `get_market_standing`) so the
+  buyer bid's standing component is visible before the first sale.
 
-- **Where:** `src/farmbench/engine/market-system.ts#counterpartySalePriceCents` (:1443–1464).
-- **Live-caller chain:** none. Repository-wide grep finds only the definition plus
-  `tests/unit/engine/p2-observation-market-paths.test.ts`; it is not in any public facet.
-- **Why:** the documented one-authority standing quote is dead, so its unit-mismatch fail-closed and
-  standing blend protect no sale, and the live paths duplicate the math.
-- **Fix:** route `sell_spot`'s destination quote through it (after fixing the grade/standing order),
-  or delete it and update `lat.md/events-markets.md`.
+### F-06 — INFO — `sell_spot` symbol is a tool-name string, not an exported symbol
 
-## F6 [Low-Medium] Saleable-lot base price ignores `marketCrop`
+- **Where:** `src/farmbench/tools/registry/markets-tool-sell-spot.ts:119`.
+- The prompt anchor `#sell_spot` resolves through the `tool.name` literal inside
+  the exported `sellSpotToolEntries`; there is no exported `sell_spot` binding.
+  This is a citation defect only — the tool is registered and callable.
 
-- **Where:** `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (:1284) vs
-  `src/farmbench/engine/markets.ts#marketCrop` (:769–774) and `#marketPrice` (:645–647).
-- **Why:** `market.pricesCents[lot.productId]` misses `corn_early` (keyed `corn`) and `winter_wheat`
-  (keyed `wheat`), so `basePriceCentsPerUnit` is 0 and `netQuoteCentsPerUnit` clamps to 1, while the
-  same row's `spotQuoteCentsPerUnit` (:1315, :1348) is correct.
-- **Fix:** `marketPrice(market ?? createMarketState(), lot.productId)`.
+### F-07 — INFO — `sell_spot` input schema publishes 403 properties including price aliases
 
-## F15 [Low-Medium] The `saleableLots` slice is unfiltered inventory capped at four
+- **Where:** `src/farmbench/tools/registry/markets-tool-sell-spot.ts:123`
+  (`inputSchema`); `validationInputSchema` publishes 2,005 properties.
+- Price-like keys appear in the schema even though the handler rejects or
+  ignores them. Narrow the schema or document that price fields are always
+  ignored/rejected so an agent does not waste calls.
 
-- **Where:** `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (:1261–1264,
-  :1363).
-- **Live-caller chain:** `buildObservation` → `buildObservationTail` → `buildSalesObservationSlices`
-  → `SalesObservation.saleableLots` (observe.ts:4019, :4353; observe-views.ts:5338).
-- **Why:** the slice keeps every positive-quantity lot (diesel, seed, fertilizer) and labels each
-  with `enablingTool: 'sell_spot'`, though `sell_spot` cannot sell non-crop lots; the four-row cap is
-  applied after id sorting, so low-id input lots can hide the crop lots.
-- **Fix:** filter to lots with a crop market quote or grain-handling profile before slicing, report
-  the remaining count, and leave inputs to `get_inventory`.
+### F-08 — HIGH — a plain 365-day season never produces a harvest lot, so the spot-sale loop is unreachable
 
-## F16 [Low-Medium] Spot settlement never checks the lot's booked unit against the quote unit
+- **Where:** `harvest_field` → `activate_work_order` flow; seed-1 season probe
+  (`run/probe-season.ts`).
+- **Evidence:** corn is planted at day 110, the stand reaches grain fill
+  (gdd 1117/1425 by day 200), `harvest:QUEUED@239` and
+  `harvest-activate:OK@239`, but `cornLotsRemaining: []`, `sales: []`,
+  `ledgerSaleCount: 0` at day 365, with buyer standing unchanged at 50. The
+  sibling 27 audit saw the same result on the same seed.
+- **Why it matters:** every sale path (and therefore the anti-mint lens) is
+  gated on owning a saleable lot; from a fresh season the agent never gets one,
+  so the end-to-end loop cannot be completed in the benchmark year.
+- **Fix direction:** diagnose why an activated harvest WO does not complete
+  within the 126 remaining days and add a regression test that a seed-1 corn
+  season yields a harvest lot before day 365.
 
-- **Where:** `src/farmbench/engine/markets.ts#spotQuoteForLot` (:843–928) and `#sellSpotLot`
-  (:932–1138) apply `marketPrice` without a unit check; the shared gates
-  (`src/farmbench/engine/market-sale-paths.ts#bushelOnlyLotBlock`, :287–308) only refuse flower
-  bunches.
-- **Live-caller chain:** `sell_spot` → `sellSpotLot` → `spotQuoteForLot`; the dedicated guard
-  `src/farmbench/engine/markets.ts#marketPriceForLot` (:656–663) is called only by
-  `src/farmbench/engine/flower-enterprise.ts` (:542), and `#marketLotUnitMatches` (:665–671) has no
-  caller at all.
-- **Why:** a lot whose booked unit differs from the crop's quote unit would receive the quote in the
-  wrong unit (for example, the alfalfa catalog base price is 15,000 cents **per ton** while
-  `marketPriceUnit('alfalfa')` falls through to `'bu'`). If the lot's book value does not cap the
-  price, the payable amount is inflated by the unit ratio. No current normal path is proven to mint
-  such a lot, which is why this is latent rather than High.
-- **Fix:** call `marketPriceForLot` (or `marketLotUnitMatches`) at the top of `spotQuoteForLot` and
-  `sellSpotLot`, returning 0 / a refusal on mismatch, exactly as the flower path does.
+## Positive regressions to lock in
 
-## F7 [Low] Saleable-lot grade is the raw lot grade, not the effective grade
+- `sellSpotLot` clamps a caller price to the canonical quote when
+  `priceIsStateDerived === false` (`SELL_SPOT_LOT_CLAMP`: 9,999 → 460 c/bu,
+  revenue 46,000 c).
+- `sell_spot` rejects `priceCents`/`price`/`priceCentsPerUnit` with
+  `INVALID_SALE / CALLER_PRICING_IGNORED` before any ledger write.
+- `sell_product` rejects all `PRODUCT_PRICE_ARGS` aliases with `INVALID_SALE`
+  `product price is catalog-controlled`.
+- `spotSaleFrictionCents` is deducted from cash (`cashDelta = netRevenueCents`).
+- `cashDelta = quote × paidQuantity − dryingFee − friction`; inventory and NAV
+  reconcile (see [07-no-mint-invariant.md](07-no-mint-invariant.md)).
 
-- **Where:** `observe-views.ts`:1331 → `src/farmbench/engine/harvest.ts#readGrainLotQuality`
-  (:983–1009) vs `src/farmbench/engine/drying.ts#effectiveGradeForLot` (:1382+) and
-  `settlementGradeCapForLot` (`sell_spot`:608–628).
-- **Why:** a row can advertise `US No. 1` while both the quote and the sale are capped to `sample`.
-- **Fix:** publish raw and effective grade side by side.
-
-## F8 [Low] `sell_spot`'s delivery-window-miss branch is unreachable
-
-- **Where:** `markets-tool-sell-spot.ts#sell_spot` (:857–902); `elevator.ts#deliveryWindowMissed`
-  (:143–153) is strict `delivered > due`.
-- **Why:** `dueDay`/`dueYearIndex` are stamped from the same clock used as the delivery, so the test is
-  always false and the standing-delta block is dead; the real authority is the Night pass
-  `market-system.ts#applyDeliveryWindowMisses` (:1023–1104, called at :552).
-- **Fix:** delete the dead branch, or thread the actual delivery booking's due date.
-
-## F9 [Low] `sell_spot` reports a pre-settlement quote as `priceCentsPerUnit`
-
-- **Where:** `markets-tool-sell-spot.ts#sell_spot` (:914–917) vs the revenue computed from
-  `effectivePrice` (:757–785). Compare `settle_elevator` (`logistics.ts`:2089), which reports the
-  settled price.
-- **Why:** the receipt field looks like the price paid but excludes grade, certification and advice;
-  only `effectivePriceCentsPerUnit` is the settled unit price.
-- **Fix:** rename the field to `marketQuoteCentsPerUnit`, or report the settlement price under
-  `priceCentsPerUnit`.
-
-## F10 [Low] Partial-sale delivery-miss penalty is diluted
-
-- **Where:** `markets-tool-sell-spot.ts#sell_spot` (:632–674) passes
-  `quantity: lot?.quantity ?? quantity` into `settledLotPriceCents`, whose per-unit penalty divides
-  by that quantity (`market-sale-paths.ts`:624–638).
-- **Why:** selling 1 bu from a 10,000 bu lot divides the fixed miss penalty by 10,000 instead of 1.
-- **Fix:** pass the sold quantity for per-unit penalty math (keep lot quantity only for value-per-unit
-  reads).
-
-## F11 [Low] Livestock product price denylist is hand-maintained and narrower than the validated vocabulary
-
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-sales.ts#PRODUCT_PRICE_ARGS`
-  (:206–217) and its check in `#sellLivestockProduct` (:518–530);
-  `src/farmbench/tools/input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS` (:752–762) and
-  `#fallbackArgKeysFor` (:1400–1420).
-- **Probe (read-only Bun read of `input-schema-fallbacks.json`):** `sell_product`'s provider key list
-  has no price-like key; the broad validation vocabulary contains `fairPriceCents`, `bidCents`,
-  `basePriceCentsPerHead`, `reserveCentsPerHead`, `priceCentsPerLb` and `grossCents`, none of which
-  the handler reads or echoes.
-- **Why:** the catalog quote still settles (no mint), but those aliases are silently discarded,
-  violating the no-silent-ignore policy; the kg/lb asymmetry invites drift.
-- **Fix:** one `PRICE_LIKE_ARG_KEYS` authority, echo every supplied price-like key, add lb aliases.
-
-## F12 [Low] Caller-price rejection names no enabling tool and sits after other gates
-
-- **Where:** `markets-tool-sell-spot.ts#sell_spot` (:249–261, after standing :203–217 and lien
-  :218–248).
-- **Why:** the prompt asks the rejection to name the enabling tool; the payload has only `field`,
-  `reason` and `ignoredArgs`. If another gate fires first, the agent never sees the price problem.
-- **Fix:** reject the price at the top of the handler and add
-  `enablingTool: 'sell_spot'` (retry without the field) or an `unsupportedArgs` array.
-
-## F14 [Low] Sales-slice budget prunes buyer terms before saleable lots
-
-- **Where:** `src/farmbench/engine/observe-views-slices.ts#SALES_SLICE_PRUNE_ORDER` (:51–69),
-  `#boundSalesSlices` (:82–92), `SALES_SLICE_CHAR_BUDGET` (:48).
-- **Why:** under the 900-character budget the projection deletes `buyerTerms` first and
-  `buyerStanding` sixth, while `saleableLots` is seventh, so the agent can lose the terms it needs to
-  interpret the lots it still sees. Dedicated tools (`get_market_standing`, `get_spot_quote`) cover
-  it, so it is a prioritisation defect, not a dead end.
-- **Fix:** prune per row or keep one compact row of each section.
-
-## Verified working
-
-- **source-verified** `sell_spot` is registered exactly once (`marketsToolEntries` → `TOOL_REGISTRY`,
-  `registry.ts`:169, :844), phase `'E'`, with no state gate, and is routed by
-  `dispatcher.ts#invokeToolCore` (:1084, :1146, :1178–1192).
-- **source-verified** the provider schema for `sell_spot` strips `IGNORED_SALE_PRICE_ARGS`
-  (`input-schema-fallbacks.ts`:752–762, :1400–1420), and the handler rejects any that arrive with
-  `INVALID_SALE` / `CALLER_PRICING_IGNORED` before quoting (`markets-tool-sell-spot.ts`:249–261).
-- **source-verified** `sellSpotLot` defaults `priceIsStateDerived` to false and settles the
-  `spotQuoteForLot` quote in that case, refusing a caller price with `UNPRICED_CROP` when there is no
-  quote (`markets.ts`:951, :1014–1039).
-- **source-verified** `sellSpotLot` has many live production callers (the spot tool, `sellSpot`,
-  limit orders, crop-share settlement, forward delivery, negotiated sale, co-op/neighbour sale,
-  direct channels and elevator settlement) and consumes the named lot through
-  `consumeInventoryQuantity` while posting a balanced ledger entry
-  (`markets.ts`:1053–1093; `storage-logistics.ts`:873–917; `ledger.ts`:187).
-- **source-verified** `PRODUCT_PRICE_ARGS` is enforced before mutation in `sellLivestockProduct`
-  (`registry-livestock-sales.ts`:518–530), and the livestock product posting is balanced
-  (`livestock-value.ts`:431–443).
-- **source-verified** friction is deducted through a balanced `marketing`/`cash` posting in both
-  `sell_spot` (:799–825) and `sell_product` (`markets.ts`:1095–1133), not merely displayed.
-- **source-verified** a settled sale moves buyer reputation (`buyer-standing.ts`:243–253,
-  `reputation.ts`:252–259) and NAV reads the remaining physical lots
-  (`scoring.ts`:771–779), so settlement is not cosmetic.

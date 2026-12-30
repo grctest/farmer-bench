@@ -1,51 +1,62 @@
-# Batch-rollback farmer — agent-readiness audit
+# Prompt: The batch-rollback farmer
 
-Lens: **a failed batch restores every mutable seam that the snapshot actually captures.** Persona: an
-AI agent playing a fixed-seed (`--seed 1`) 365-day season through the public tool surface, submitting
-an intra-batch probe (early calls mutate grid + work-order state, a later call fails) and comparing the
-same session's state immediately before and after the failed batch.
+Audit of the narrow slice "a failed batch restores every mutable seam that the
+snapshot actually captures" in FarmBench, re-derived from the current tree on
+2026-12-29. Out of scope: farmer home life, post-death succession, nutrient and
+market tech trees except where batch rollback touches them.
 
-**Verdict: NOT-READY for this lens.** The snapshot/restore pair is real and the restore is complete
-for the seams it captures, but `invokeBatch` never calls it: a failing step is returned as a normal
-`{ ok:false }` envelope, the loop continues to later calls, and every mutation stays committed.
-`restoreSessionMutable` is published through the dispatcher barrel but has no production caller.
-Per the prompt's rule, a published helper with no live caller and an advisory-only record are findings,
-not passes.
+## Verdict
 
-The working tree has **partially corrected the docs** since the prior audit: `lat.md/tools.md` now
-states there is no batch-level rollback and that `restoreSessionMutable` is unused, and it relocates
-the 12-call cap to the session layer. The correction is incomplete — `lat.md/tools.md:3` and
-`lat.md/runner-internals.md#Session snapshots and perturbation` still promise transactional batches —
-so the docs now contradict each other. See "Resolved since prior audit" in
-[findings-and-fixes.md](findings-and-fixes.md).
+**Fail — batch rollback is not wired into the live dispatcher.** The
+`snapshotSessionMutable` / `restoreSessionMutable` pair is real and the clone
+side works when called directly, but `invokeBatch` takes a snapshot and never
+restores it: a mid-batch failing step leaves earlier mutations in place, later
+calls still execute, and the agent has no surface that reports a rollback. The
+shipped behaviour matches `lat.md/tools.md#Dispatcher sessions` ("no batch-level
+rollback path") and contradicts `lat.md/runner-internals.md#Session snapshots
+and perturbation` ("implement transactional batches").
 
-## Stage documents
+- Technical support: 8 findings; 2 high, 3 medium, 3 low.
+- Runtime evidence: 2 fixed-seed `--seed 1` dispatcher probes executed under
+  [`probes/`](probes/).
+- Year-scale evidence: not re-probed; the committed seed-1 reference artifact is
+  cited with its limitation recorded in [verification.md](verification.md).
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Observation shows farm state; no session-state or batch-preview read. |
-| 2 | Snapshot | [02-snapshot.md](02-snapshot.md) | 20 fields captured; grid deep-cloned, `run` by reference, several mutable seams omitted. |
-| 3 | Batch execute | [03-batch-execute.md](03-batch-execute.md) | Every step re-enters the full guard chain in order; no batch call-count cap. |
-| 4 | Failure trigger | [04-failure-trigger.md](04-failure-trigger.md) | A failure neither aborts nor skips later calls. |
-| 5 | Restore | [05-restore.md](05-restore.md) | `restoreSessionMutable` restores all captured seams but is never called in production. |
-| 6 | Grid residue | [06-grid-residue.md](06-grid-residue.md) | Grid clone/restore is correct but unreachable; `gridWorld.lastStats` is uncaptured. |
-| 7 | Resume/carry-over residue | [07-resume-carryover-residue.md](07-resume-carryover-residue.md) | `run` by reference would revert carry-over; no in-batch mutation guard; not observable. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | `rolledBack`/`failedIndex` envelope fields are dead; docs contradict code. |
+## Evidence classes
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings (2 High, 3 Medium,
-2 Low) and exact file/symbol fixes.
+- `source-verified` — file/symbol and live-caller chain traced in `src/`.
+- `runtime-probed (dispatcher)` — seed-1 `createRun`/`createSession`/
+  `invokeBatch`/`invokeTool` probe under `probes/`.
+- `reference-artifact` — committed file under `docs/reference/`.
 
-## Method and evidence labels
+## Report contents
 
-- **source-verified** — read directly in this checkout (`src/`, `lat.md/` as of this audit).
-- **working-tree** — an uncommitted doc edit present in this checkout (verified with `git diff`).
-- **committed-artifact** — committed doc/artifact.
-- **historical** — prior report in this folder, stale `lat.md/.cache` snapshot, or UX e2e spec used only as a lead.
-- **runtime-probed** — none. Per operator constraint no tests or fixed-seed dispatcher probe were run;
-  runtime behavior was **not re-probed**. All findings rest on static file/symbol evidence with an
-  explicit live-caller chain, as the prompt requires.
+- [verification.md](verification.md) — method, docs read, anchors, live callers, probes, year-scale limitation.
+- [01-orientation.md](01-orientation.md) — what the agent can see before submitting a batch.
+- [02-snapshot.md](02-snapshot.md) — what `snapshotSessionMutable` captures and misses.
+- [03-batch-execute.md](03-batch-execute.md) — how `invokeBatch` applies steps in order.
+- [04-failure-trigger.md](04-failure-trigger.md) — whether a failing step aborts or skips later calls.
+- [05-restore.md](05-restore.md) — whether `restoreSessionMutable` resets captured seams, and who calls it.
+- [06-grid-residue.md](06-grid-residue.md) — grid raster clone/restore and residue.
+- [07-resume-carryover-residue.md](07-resume-carryover-residue.md) — `run.state` carry-over under a by-reference snapshot.
+- [08-evidence-settlement.md](08-evidence-settlement.md) — before/after intra-batch evidence and year-scale status.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes.
 
-Read set: all non-test `lat.md/*.md` docs (excluding `plans/`, `deferred/`, `lat.md/tests/**`,
-`lat.md/.cache/**`) plus root `README.md`, with focus on `runner-internals#Session snapshots and
-perturbation`, `tools#Dispatcher sessions`, `scheduler#Carry-over and resume`, `design-decisions#
-Immutable state`, `state-seams`, `persistence`, and `spatial-realism#Grid snapshots`.
+## Probes
+
+- [probes/probe-intra-batch-rollback.seed1.ts](probes/probe-intra-batch-rollback.seed1.ts)
+- [probes/probe-intra-batch-rollback.seed1.out](probes/probe-intra-batch-rollback.seed1.out)
+- [probes/probe-snapshot-restore.seed1.ts](probes/probe-snapshot-restore.seed1.ts)
+- [probes/probe-snapshot-restore.seed1.out](probes/probe-snapshot-restore.seed1.out)
+
+## Method
+
+- Every cited `src/...ts#symbol` was checked in the current tree and traced to
+  its live caller (or the absence of one).
+- Both probes are fixed seed `1`, use the public dispatcher surface only, and
+  call no live model provider.
+- A full 365-day live dispatcher year was not executed: one simulated day costs
+  ~14 s in this environment (the probe measured ~5–6 s per `end_phase`). The
+  committed seed-1 reference artifact was inspected instead and the limitation is
+  recorded in [verification.md](verification.md).
+

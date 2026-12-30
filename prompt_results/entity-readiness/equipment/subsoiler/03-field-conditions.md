@@ -1,34 +1,49 @@
-# Stage 3: Best and worst field conditions
+# Stage 3 — Best and worst field conditions
 
-**Stage verdict: Fully functional** — evidence class **source-verified**; no runtime probe.
+**Stage verdict: Fully functional** — trafficability, moisture and compaction
+are persisted, exposed to the agent, and gate a `till` order; forcing a pass
+raises wear and fuel.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `start_work_order`, `get_field_status`, `get_machinery_status` expose gates and observations |
-| Reachable | PASS | moisture/compaction/trafficability disclosed before commit; `trafficOverride` is an explicit option |
-| Executed | PASS | `isTrafficable(field.soil) \|\| trafficOverride` and `workWindowGateForOrder` at order creation; Night frozen pause |
-| Effective | PASS | mud/frozen/forced wear and fuel multipliers applied; wet/frozen orders refused |
-| Observable and recoverable | PASS | `soilTrafficabilityReason`, `deepCompaction`, `rootingDepthCm`, `waterMm`, `fieldCapacityMm` in observations |
-| Settled and durable | PASS | frozen orders paused and notices stamped; weather context persisted implicitly in state |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run executed |
+| Gate | Source (exact symbol) | Result | Evidence class |
+|---|---|---|---|
+| Trafficability rule | `engine/soil.ts#soilTrafficabilityReason` | `frozen` below 2 °C, `saturated` at the available-water/WFPS thresholds, else `trafficable` | source-verified |
+| Boolean and persistence | `engine/agronomy.ts` (agronomy tick) | writes `field.trafficable` every tick from `isTrafficable` (plus tile reopen) and flood state | source-verified |
+| Order gate | `tools/registry-work-orders.ts` `workWindowGateForOrder` | `TRAFFICABILITY` (with `enablingTool: install_tile` or `manage_work_windows`) when the field is not trafficable and no override; `LIGHTNING_WINDOW` / `SMOKE_RESTRICTED` likewise | source-verified |
+| Scheduler gate | `engine/scheduler/index.ts` | pauses a non-trafficable order with reason "field not trafficable" and `advance_one_day` hint | source-verified |
+| Wet/frozen refusal at wear time | `engine/machinery-system.ts#createMachinerySystem` | `frozenPaused` pauses an order that freezes mid-job (unless `trafficOverride`) | source-verified |
+| Wear multipliers | `engine/machinery.ts#weatherWearMultiplier` | mud (waterFraction ≥ 0.85) ×2.5, frozen (<2 °C) ×1.6, forced ×1.5, multiplicative base | source-verified |
+| Fuel uplift | `engine/machinery.ts#terrainFuelUplift` | mud +15 %, frozen +5 %, forced +10 % | source-verified |
+| Observation | `engine/observe-views.ts` field projection | publishes `trafficable`, `soilWaterMm`, `fieldCapacityMm` ratio, `compaction`, `compactionProjection`, `deepCompaction`, `rootingDepthCm` | source-verified |
+| Override | `tools/registry-work-orders.ts` (`trafficOverride`) | a caller-supplied `trafficOverride: true` is persisted on the order/effect and lets the pass proceed at the forced multipliers | source-verified |
 
-## Trace
+## End-to-end trace
 
-Best case: a dry, trafficable field with `deepCompaction` within shank reach. `get_field_status` (`tools/registry/observe.ts`, built from `engine/observe-views.ts`) publishes `waterMm`, `fieldCapacityMm`, `trafficabilityReason = soilTrafficabilityReason(field.soil)`, `deepCompaction` and `rootingDepthCm` (observe-views.ts lines 3178–3183, 3420–3425, 3536), so the agent sees moisture, compaction and trafficability before committing. `soilTrafficabilityReason` (`engine/soil.ts:466`) returns `frozen` when `temperatureC < 2`, `saturated` when available-water fraction / WFPS exceed thresholds, else `trafficable`.
+1. **Exposed** — the field read exposes `trafficable`, moisture and compaction
+   before the agent commits; `start_work_order` accepts `trafficOverride`.
+2. **Reachable** — the agent reads `get_field_status`/observation, chooses a
+   dry trafficable window, and either waits or forces the pass.
+3. **Executed** — `workWindowGateForOrder` checks the cached work window and
+   the field's trafficability; the machinery tick re-checks frozen soil after
+   the pass.
+4. **Effective** — a wet/frozen field refuses the order with `TRAFFICABILITY`;
+   a forced pass accrues `weatherWearMultiplier` up to 2.5 × 1.5 and
+   `terrainFuelUplift` up to 0.25 extra burn, and `applyMachineWear` records
+   `mudWorkHours`/`weatherWearDeltaPct`.
+5. **Observable** — the `TRAFFICABILITY` code, day and enabling tool are in
+   the tool result and observation; the forced flag is visible in the order.
+6. **Settled** — the pass writes the field soil state and the machine's
+   condition/hours; the ledger prices the extra fuel where a tankless machine
+   is charged directly.
+7. **Repeatable** — after `advance_one_day` the order resumes when the field
+   becomes trafficable; the second pass sees the new soil state.
 
-Worst case: wet or frozen. `start_work_order` (`tools/registry-work-orders.ts:1058`) passes `isTrafficable(field.soil) || trafficOverride` to `workWindowGateForOrder`; a saturated or frozen field is refused unless `trafficOverride: true` is explicitly supplied. At Night, `createMachinerySystem` (`machinery-system.ts:278–304`) pauses orders whose field resolves `frozen` rather than wearing them harder; a disclosed `trafficOverride` continues. `machineGrounded`/`GROUNDED_CONDITION = 40` additionally grounds the implement.
+## Notes
 
-When work is forced or conducted in bad conditions, `weatherWearMultiplier` (`machinery.ts:179`) applies mud ×2.5, frozen ×1.6 (else 1), multiplied by forced-work ×1.5; `terrainFuelUplift` adds mud 0.15, frozen 0.05 and forced 0.10. `workWeatherContext` (`machinery-system.ts:159`) derives water fraction and temperature from field soil plus `weatherForRunDay`, so a 3 m shank pass is a real window decision, not a catalog number. `applyMachineWear` (`machinery.ts:265`) records `mudWorkHours` / `weatherWearDeltaPct` when the multiplier exceeds 1.
-
-## Entity-specific checks
-
-- No-till fields are refused via `tillageSystemForbids(field, 'till')` → `TILLAGE_SYSTEM_CONFLICT` (registry-work-orders.ts:967); a no-till policy gap is a stage-9/11 concern, not a missing moisture gate.
-- `COLD_WEAR_MULTIPLIER = 4` is applied by `machinery-system.ts` when `isFreezingSeason` holds (line 438–440), so early-spring frozen work (if forced) wears shanks hard.
-
-## Findings
-
-- No stage-specific finding.
-
-Back to the [pack index](../README.md).
+- Best conditions for the subsoiler (dry, trafficable, compacted layer within
+  shank reach) are represented by `field.trafficable === true` and
+  `field.deepCompaction > 0`/`compaction`. Worst (wet, smeary, frozen) is
+  refused unless overridden; there is no smearing-credit model beyond the
+  `compactionUplift` wet-pass penalty and the wear/fuel multipliers.
+- No separate "compaction depth" field exists; see SUB-05.

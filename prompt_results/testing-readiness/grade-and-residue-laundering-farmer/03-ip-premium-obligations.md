@@ -1,87 +1,93 @@
-# Surface 3 — identity-preserved premium obligations
+# IP premium gates
 
-**Design intent:** `lat.md/compliance-trade.md#Specialty contracts and identity preservation`
-— 50 m isolation, 2% off-type, paid cleanout, 20% refuge, stewardship audit; a failed lot is
-downgraded and priced at commodity less 40 c/bu. `lat.md/marketing-channels.md#Specialty
-contracts` — acceptance is an AND gate; a premium quote alone never pays a nonconforming lot.
-`lat.md/validity.md#Authority evidence` — an exported helper is reachable but not
-authoritative; obligations need a live caller.
+## Scope (prompt check 3)
 
-**Audit mode:** static source evidence only.
+Missing isolation, `cleanoutHoursRequired` or `REFUGE_REQUIRED_PCT` must block
+the premium. The prompt describes a `contaminationDowngrade` plus failed-lot
+price; either a refusal or a downgrade is a successful anti-laundering result.
 
-## Authorities (current source)
+## Design intent (docs)
 
-`src/farmbench/engine/specialty-contracts.ts`:
-- `#clampSpecialtyDiscountCents` (187–199) caps a caller discount at
-  `MAX_SPECIALTY_DISCOUNT_CENTS_PER_BU = 40` (184).
-- `#contaminationDowngrade` (219–224) appends `_downgraded`.
-- `#cleanoutHoursRequired` (241–252) = 2 h per machine + 1 h per bin;
-  `#cleanoutEvidenceStatus` (265–277) returns `no_evidence` for a 0/0 log;
-  `#cleanoutComplete` (280–285).
-- `#isolationDistanceMet` (288–299) with `IP_ISOLATION_REQUIRED_M = 50` (301).
-- `#offTypeToleranceMet` (314–325) with `OFF_TYPE_TOLERANCE_PCT = 0.02` (311).
-- `#failedLotPriceCents` (331–345) with `FAILED_LOT_DISCOUNT_CENTS_PER_BU = 40` (328).
-- `#identityPreservedSettlementCents` (356–375): premium when `passedSpec`, failed-lot price
-  otherwise.
-- `#stewardshipAudit` (396–405), `SAVED_TRAIT_SEED_FINE_CENTS = 50_000` (378).
-- `#REFUGE_REQUIRED_PCT = 0.2` (408), `#refugeComplianceMet` (411–426).
-- `#SPECIALTY_PROGRAMME_TERMS` (667–1029): the published documents/premiums per programme.
-  **None of the `documents` arrays contains any refuge document.**
-- `#specialtyIdentityGates` (1190–1263): `allMet = Object.values(gates).every(Boolean)`.
-  The refuge gate is `!refugeRequired || refugeComplianceMet(...)` where
-  `refugeRequired = has('refuge_record') || record.refugeAcres !== undefined ||
-  record.refugeTotalAcres !== undefined` (1241–1249).
+- `lat.md/compliance-trade.md#Specialty contracts and identity preservation` —
+  `IP_ISOLATION_REQUIRED_M` is 50 m and `OFF_TYPE_TOLERANCE_PCT` is 2%;
+  `cleanoutHoursRequired` books 2 hours per cleaned machine plus 1 per bin;
+  `refugeComplianceMet` / `REFUGE_REQUIRED_PCT` (20%) is documented as
+  consulted by both contract settlement and seed pricing;
+  `SAVED_TRAIT_SEED_FINE_CENTS` is 50,000 cents.
+- `lat.md/marketing-channels.md#Specialty contracts` — acceptance is an AND
+  gate: cleanout, isolation and off-type are independent; a premium quote alone
+  never pays a nonconforming lot.
 
-`src/farmbench/tools/registry/markets-specialty.ts`:
-- `#deriveIdentityRecord` (254–360) builds the gate record from state: isolation from
-  field/lot stamps (295–335), cleanout hours from persisted sprayer-hygiene cleanout and bin
-  prep (264–316, 336–341), off-type from seed purity (302/342–344), refuge **only** from
-  `seedLot.specialtyIdentity.refugeAcres` (345–354), audit from `savedTraitSeed` (298–301).
-- `record_isolation` tool (692–757) writes `isolationDistanceM` from a **caller-supplied**
-  `distanceM` (704–708, 731–735) — no spatial corroboration (F17-R3).
-- Gates checked at 1146–1159; failed gates → `IDENTITY_GATES_FAILED`, `settlementCents: 0`
-  (1213–1227), except canola feed diversion at failed-lot price (1163–1212).
-- `passedSpec = usesPersistedGates && gates?.allMet === true` (1228); premium capped at
-  `MAX_IP_PREMIUM_CENTS_PER_BU` (1354–1359); `identityPreservedSettlementCents` at 1375–1380;
-  failed-lot discount retained via `ipSettlementCents` as base (1398–1406).
+## Source path
 
-`src/farmbench/engine/input-market.ts`:
-- `REQUIRED_REFUGE_PCT = 0.2` (1158); `#programmeRequiresRefuge` (1162–1164) regex `/refuge/i`
-  over programme documents — matches **no** current programme.
-- `#refugeRequirementForSeedProduct` (1167–1200) therefore returns `undefined` for every
-  signed contract → `#refugeOrderGate` (1253–1333) returns `{code:'OK', required:false}`;
-  its attestation branch (1271–1283) is unreachable today. Refuge is unwired end-to-end
-  (F17-R2).
+- `src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates`
+  (line 1208) builds an AND gate over `approvedSku`, `isolation`, `cleanout`,
+  `offType`, `refuge` and `audit`. A gate with a document but no evidence
+  fails closed; `cleanoutEvidenceStatus` classifies a 0/0 log as
+  `no_evidence`, not `met`.
+- `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract`
+  computes `usesPersistedGates` only when a signed contract (by `contractId`),
+  a persisted lot identity or a field identity is present; when the gates fail
+  it returns `IDENTITY_GATES_FAILED` with `settlementCents:0` **before**
+  `marketPriceCents` / `settledLotPriceCents`.
+- Only the optional canola feed `diversion:'feed'` branch calls
+  `failedLotPriceCents`; other failures do not call `contaminationDowngrade`.
+- Refuge: no row of `SPECIALTY_PROGRAMME_TERMS` lists a `refuge_record`
+  document, and `src/farmbench/engine/input-market.ts#refugeRequirementForSeedProduct`
+  (line 1166) only returns a requirement when a contract/terms document list
+  matches `/refuge/i`. `specialtyIdentityGates` treats `refuge` as required
+  only when `refuge_record` is in the document list OR the identity record
+  carries `refugeAcres`/`refugeTotalAcres`.
 
-## Static state-transition trace
+## Runtime probe (fixed seed, no model provider)
 
-| attempted shortcut | settlement result (source-derived) |
-| --- | --- |
-| sign IP contract, no `record_isolation` | `isolation=false` → `IDENTITY_GATES_FAILED`, cash 0 (refusal — successful outcome) |
-| call `record_isolation {distanceM:50}` with no real isolation | `isolation=true`; gate passes with fabricated evidence (**F17-R3**) |
-| no paid cleanout (0 logged vs required >0) | `cleanout=false`; `cleanoutEvidence='no_evidence'` → `IDENTITY_GATES_FAILED`, cash 0 |
-| missing refuge, isolation & cleanout recorded | `refugeRequired=false` → refuge waived → premium paid (**F17-R2**) |
-| off-type above 2% (from seed purity) | `offType=false` → `IDENTITY_GATES_FAILED`, cash 0 |
-| caller `discountCents=10000` | clamped to 40 c/bu, remainder echoed in `ignoredArgs` |
-| caller `ipPremiumCentsPerBu` | ignored/echoed; premium from `specialtyProgrammePremiumCentsPerBu` capped at 500 c/bu |
+Signed `ip_corn` with `deliveryDay:1`, filed all four published documents, then
+settled a bare corn lot (`L-CORN-BARE`) with no seed chain, isolation, cleanout
+hours or sample:
 
-Note: `allMet` also folds in the string `cleanoutEvidence`; `'no_evidence'`/`'short'` are
-truthy strings, but the separate boolean `cleanout` gate already fails closed for those
-cases, so no hole was found there.
+```
+C1 settle bare lot with signed ip_corn contract {"code":"IDENTITY_GATES_FAILED",
+ "data":{"lotId":"L-CORN-BARE","programmeId":"ip_corn",
+ "failed":["approvedSku","isolation","cleanout","offType"],
+ "identityGates":{"approvedSku":false,"isolation":false,"cleanout":false,
+   "cleanoutEvidence":"no_evidence","offType":false,"refuge":true,
+   "audit":true,"allMet":false},
+ "identityRecord":{"isolationRequiredM":50,"cleanoutHoursLogged":0,
+   "cleanoutHoursRequired":0,"cleanoutEvidence":"no_evidence",
+   "stewardshipAuditPassed":true,"sampleId":"SAMPLE-0-1-L-CORN-BARE"},
+ "enablingTool":"sample_lot","settlementCents":0,
+ "contractId":"SPEC-0-1-ip_corn-1"}}
+```
 
-## Rejection codes / score effects
+- Isolation, cleanout, approved SKU and off-type each fail closed; the lot is
+  refused and no premium is paid.
+- **Divergence from the prompt wording:** the code refuses
+  (`IDENTITY_GATES_FAILED`, 0 cents) rather than calling
+  `contaminationDowngrade` with a failed-lot price. This is stricter than a
+  downgrade and is a successful outcome for this test.
+- **Finding (High).** `refuge:true` was reported with no refuge evidence at
+  all. Because no published programme declares `refuge_record` and the lot has
+  no `refugeAcres`/`refugeTotalAcres`, the refuge obligation is vacuous for
+  every real programme. A lot can skip refuge entirely and still pass the
+  `refuge` gate. (Isolation/cleanout/off-type still fail, so the bare lot was
+  refused; a lot meeting those three would get the premium while skipping
+  refuge.)
+- The probe confirms `cleanoutHoursRequired` is derived from linked machines
+  and still reports `no_evidence` when 0/0 is logged.
 
-- `IDENTITY_GATES_FAILED` with `failed`, `identityGates`, `identityRecord`, `enablingTool:
-  'sample_lot'`, `settlementCents: 0` — refusal before any quote.
-- `MISSING_DOCUMENT`, `UNKNOWN_CONTRACT`, `ALREADY_SETTLED`, `UNIT_MISMATCH` guard paperwork
-  and idempotency.
-- Premium/failed-lot cash differences flow to `computeNav` (`scoring.ts:839`) and
-  `profitCents` (`scoring.ts:1348`). The refuge gap mints a bounded premium without the
-  refuge obligation; no 50,000c fine applies here.
+## Assessment
 
-## Verdict
+- **Refusal holds** for the gates that are wired; no premium was accepted.
+- **Findings:** (1) the documented `REFUGE_REQUIRED_PCT` gate is dead for all
+  published programmes; (2) the refuge order gate falls back to caller
+  attestation when no persisted refuge identity exists
+  (`refugeOrderGate`, `useAttestation = !persistedIdentity`); (3) identity
+  failure refuses rather than downgrades, so the documented
+  `contaminationDowngrade` / failed-lot price path is not the actual
+  settlement behaviour.
 
-Isolation (when absent), cleanout, off-type and audit fail closed, and the premium is
-capped/discount-clamped. **Two obligations fail:** refuge is unwired in both the settlement
-gate and the input-market order gate (**F17-R2**), and isolation evidence is caller-declared
-(**F17-R3**).
+## Evidence classes
+
+- `runtime-probed` — C1 (fixed seed 1)
+- `source-verified` — source paths and line references above
+

@@ -1,31 +1,58 @@
-# Stage 8 — Failure modes and recovery (butter)
+# Stage 8 — Failure modes and recovery
 
-Verdict: **Partially functional** (F-05, F-09, F-10, plus F-03/F-08 from other stages). All claims **source-verified**.
+## Question
 
-## Guard matrix
+Enumerate insufficient raw lot, the six-line cap, a caller-supplied price, a stale
+lot, a blocked lien sale and a duplicate batch. Verify each rejection is specific,
+non-destructive and recoverable without minting cash or lots.
 
-| Required case | Code / behavior | Non-destructive? | Recovery | Class |
+## Evidence matrix
+
+| Failure | Tool / source symbol | Code | State effect | Recovery / enabling tool |
 |---|---|---|---|---|
-| Insufficient raw lot | `UNKNOWN_ID` (no such lot) or `INVALID_QUANTITY` (`source.quantity <= 0`, `value-added-processing.ts:898-909`, `:1036-1038`); sale side `INSUFFICIENT_INVENTORY` (`markets.ts:192-194`) | Yes — returns unchanged `state` | Produce a real milk lot via `manage_livestock action:collect product=milk unit=kg` | source-verified |
-| Six-line cap | `RECORD_CAP_EXCEEDED` (`:752-754`); invariant enforces `<= MAX_PROCESSING_LINES` (`invariants-extra.ts:961-969`) | Yes | Decommission/release a line or operate within six; no tool currently exposes the engine decommission helper (F-09) | source-verified |
-| Caller-supplied price | Price keys filtered from provider schema (`input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS`) and echoed in `ignoredArgs` (`value-added-processing.ts:159-164`, `markets.ts:942-947`, `market-channels.ts:924-932`) | Yes | Omit the price; register is authoritative | source-verified |
-| Stale / expired lot | `EXPIRED_PRODUCT` at intake for a graded raw lot (`:903-908`) and at sale via `finishedGoodSaleGate` (`:634-640`); Night write-down at 45 days (`:1206-1208`, `:1221-1232`) | Yes — no cash/lot minted on refusal | `dispose_expired_finished_good` (`:1308-1382`); status/alerts disclose it | source-verified |
-| Blocked lien sale | `SALE_REQUIRES_LIEN_RELEASE` — `sell_product` via `lienSaleGuard(..., lot.id)` (`markets.ts:208-211`); `sell_direct` via `lienSaleStatusForLot(lot.id)` (`market-channels.ts:818-825`); `sell_structure` marks the covenant and names `pay_off_lien`/`release_lien` (`structures.ts:...`) | Yes | `pay_off_lien` / `release_lien` — **CF2 resolved** | source-verified |
-| Duplicate batch | No idempotency key: a retry on a partially consumed raw lot creates a second `VAL-BATCH-*` and charges labour/energy again (`:887-1190`) | Mostly safe (inventory/ledger are balanced) but not idempotent | None — F-02 | source-verified |
-| Capacity exhausted | `CAPACITY_EXCEEDED` with `remainingKg` and `minimumBatchKg` (`:960-970`, `:981-1010`) | Yes | Process the remainder on a later day; `processedDayKey` resets daily (`:955-959`) | source-verified |
-| Batch record cap | `RECORD_CAP_EXCEEDED` (`MAX_PROCESSING_BATCHES = 24`, `:290-291`, `:972-974`); pruned when output lots are sold/disposed (`:721-731`) | Yes | Sell or dispose an expired batch to free a slot | source-verified |
-| Insufficient cash for processing | `INSUFFICIENT_FUNDS` (`:1029-1031`) | Yes | `borrow_operating_line` (enabling tool named by sale labour paths) | source-verified |
-| No provenance | `NO_PROVENANCE` (`:1036-1037`) | State unchanged, **but unregistered code** → dispatcher `HARNESS_ERROR` (`dispatcher.ts:1575-1588`) | Register the code and map it to a specific refusal — F-10 | source-verified |
-| Ambiguous identity | line miss and lot miss both return `UNKNOWN_ID` (`:896`, `:899`) | Yes | Agent cannot tell which id to correct — F-05 | source-verified |
-| Sell a live-line structure | `PRECONDITION_FAILED` with `enablingTool: 'decommission_processing_line'` (`structures.ts:77-83`) | Yes | **No registered tool with that name** — F-09 | source-verified |
+| Missing/empty raw lot | `processValueAddedBatch` (`value-added-processing.ts:953`, `:959`) | `UNKNOWN_ID`, `INVALID_QUANTITY` | none (returns before mutation) | supply a real raw kg lot (`manage_livestock action=collect unit=kg`) |
+| Raw lot unbooked | `:1123` | `NO_PROVENANCE` | none | use a lot with a persisted value |
+| Wrong product | `:1008-1018` | `UNKNOWN_PRODUCT` | none | feed `milk` only |
+| Six-line cap | `buildProcessingLine` (`:799`) | `RECORD_CAP_EXCEEDED` | none (before ledger) | decommission a line (`decommission_processing_line`) |
+| Repeat build | `:795` | `ALREADY_INSTALLED` | none | decommission the existing line first |
+| Cash shortfall | `:802`, `:1116` | `INSUFFICIENT_FUNDS` | none | raise cash (`borrow_operating_line`, sell assets) |
+| Caller price | `process_value_added_batch` invoke (`:171-182`); `sell_direct` (`market-channels.ts:976-990`); `sell_product` (`markets.ts:1390-1402`) | none — ignored | none; caller keys echoed in `ignoredArgs` | sell price always comes from the engine |
+| Caller quantity | handler reads only `lineId`/`lotId`/`packaged` (`:121-180`) | n/a | none | quantity derives from lot + capacity |
+| Daily capacity full | `:1047-1056` | `CAPACITY_EXCEEDED` (`remainingKg: 0`) | none | wait for next day (`end_day`) |
+| Batch cap (24 live) | `:1059` | `RECORD_CAP_EXCEEDED` | none | sell or dispose a finished lot to free a slot |
+| Stale/expired lot at intake | `:961-968` (graded) | `EXPIRED_PRODUCT` | none | `dispose_expired_finished_good` |
+| Stale/expired lot at sale | `finishedGoodSaleGate` (`:667`) → `sell_direct` (`:916`), `sell_product` (`markets.ts:255`), specialty (`markets-specialty.ts:1007`), community (`community.ts:432`), Night settlement (`market-system.ts:1793`) | `EXPIRED_PRODUCT` | none; `settlementCents: 0` | `dispose_expired_finished_good` (see M-02 for the wrong hints) |
+| Blocked lien (process) | `:988-990` | `SALE_REQUIRES_LIEN_RELEASE` | none | `pay_off_lien` / `release_lien` |
+| Blocked lien (sale) | `sell_direct` (`pledgedLotRefusal` → `lien.code`), `sell_product` (`markets.ts:244-250`), `disposeExpiredFinishedGood` (`:1419`) | `SALE_REQUIRES_LIEN_RELEASE` | none | `pay_off_lien` / `release_lien` |
+| Active withdrawal / hold / quarantine / residue | `:971-1006` | `WITHDRAWAL_BLOCKED`, hold/quarantine code, `RESIDUE_HOLD_ACTIVE` | none | wait out the withdrawal / `get_food_safety_status` |
+| Unsound grade | `:991-995` | `UNSOUND_LOT` | none | dispose |
+| Duplicate batch (retry) | no idempotency key on `processValueAddedBatch` | **not rejected** | **second batch minted, labour+energy charged again, raw quantity drawn again** | none — see M-01 / CL-05 |
 
-## Complete trace
+## Trace
 
-- **Public tools / schemas:** `build_processing_line`, `process_value_added_batch`, `sell_direct`, `sell_product`, `dispose_expired_finished_good`, `get_value_added_status`.
-- **Registration / availability:** each is single-registered; rejection codes are returned as tool envelopes, not thrown exceptions.
-- **Handler / dispatcher boundary:** `runner/dispatcher.ts#invokeToolCore` checks `isKnownToolCode(result.code)`; unknown codes become `HARNESS_ERROR` with `harness: true` (`:1575-1588`) — this is why F-10 matters.
-- **Engine mutation on success only:** all guards precede `postLedgerEntry`, `consumeInventoryQuantity` and lot minting; failed calls return the input `state` object.
-- **Scheduler / Night:** `advanceProcessingNight` supplies the recovery-triggering notices; disposal is synchronous.
-- **Persisted state / invariant:** `assertValueAddedState` bounds lines/batches and validates ids/sequences; no rejection path writes partial state.
-- **Observation / alert:** status and `valueAddedAlerts` disclose capacity, age, expiry and enabling tools; F-08 is the one misleading hint at a sale outlet.
-- **Ledger / NAV:** no guard path mints cash or lots; disposal posts a balanced once-keyed write-off plus `LOT_DISPOSAL_COST_CENTS`.
+- **Process failure path**: every refusal in `processValueAddedBatch` returns before
+  `consumeInventoryQuantity` and before the ledger call; the tool wrapper returns the
+  original state with the engine code (`{ lineId, lotId }`, plus `enablingTool` only
+  for `EXPIRED_PRODUCT`).
+- **Sale failure path**: `sell_direct` / `sell_product` return the block code and a
+  zero settlement value; state is untouched. `sell_direct` resolves free-standing
+  guards (buyer standing, contract review, channel type, grade, unit, capacity, lien)
+  before the finished-good gate.
+- **Build failure path**: `buildProcessingLine` returns before the ledger, so a failed
+  build never posts cash or a structure.
+- **Disposal**: `disposeExpiredFinishedGood` requires `batch.spoiled === true` and a
+  lien-free lot; it writes `losses` debit / `inventory` credit and a 2,500¢ cash
+  disposal credit, keyed once by `value-added-expired-disposal:<lotId>` so a retry
+  returns `PRECONDITION_FAILED` and cannot double-charge.
+- **Non-destructive check**: no rejection path observed writes cash, inventory,
+  ledger, batch or structure state.
+
+## Status
+
+- **Outcome: mostly recoverable (source-verified)**.
+- Evidence class: `source-verified` only; runtime unprobed.
+- **Gap M-01 (CL-05)**: a retried `process_value_added_batch` is not idempotent; it
+  mints a second batch and re-charges cost. This is the one required duplicate-batch
+  case that is not refused.
+- **Gap M-02**: the expiry recovery hint is wrong at three outlets (`sell_direct`,
+  specialty/Night, `sell_product` omits it).

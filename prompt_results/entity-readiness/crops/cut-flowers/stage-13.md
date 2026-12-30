@@ -1,32 +1,48 @@
 # Stage 13 — Profit, invariants and repeatability
 
-**Result: not verifiable** (source-only audit; no fixed-seed run). Gates E/R/X/F/O/S source-pass; P not verified.
+## Scope
 
-## Trace
-
-| Layer | Current evidence |
-|---|---|
-| Public tool / action | Whole tool surface above; season clock `end_day`/`end_phase`, `get_nav_breakdown`, `get_finance_status`, `get_harvest_summary`/`manage_harvest status`. |
-| Cost stack | `flowerEnterpriseBudget` (`flower-enterprise.ts#793`) aggregates ledger-settled bunch revenue and per-crop costs: labour (`flowerCutLabour.postings` + `Flower cut labour` ledger), cooler (shared pool allocated by bunch activity via `allocateCents`/`flowerActivityWeights`), packing (value-added batch `packagingState`), cull loss (`Flower disposal` postings). Each line carries ledger posting ids / labour keys as provenance, and the per-crop rows sum to the posted total (`flowerEnterpriseObservation`). |
-| Revenue | `cropRevenueCents`/`salePostings` read `crop_sales` credits from lots settled by `settleFloristDemand`/`sell_direct`; `settledLotPriceCents` enforces grade, rain (currently zero — CF-A3), cold-chain decay, cut count and market quote, so the realised figure is not the catalog paper gross. |
-| Ledger / NAV | `postLedgerEntry` double-entry with monotonic `POST-` ids and `accountBalanceCents`; `assertLedgerBalanced` on every state check; `scoring.ts#scoreFarmRun/#computeNav` reads NAV buckets; standing flower value uses `growingCropValueCents` × remaining cuts. |
-| Invariants / durability | `assertStateInvariants` validates cut ledger, inventory, work orders, ledger; `assertHarvestSummaryState` validates the four-year harvest summary; `flowerDemandRolloverSnapshot` pins settlement keys/cull/counters; `crop-zones.ts#assertFlowerCutRolloverReplay` pins the day-365/730 cut-cycle replay; `advanceFlowerEnterpriseNight` dedupes notices by event key. |
-| Repeatability (source) | A second season is structurally supported: `flowerCutCycleForYear` resets `cutsThisYear` at a year boundary; the final cut clears the stand so the agent replants; rotation pressure reads the bounded field history (`rotationPathogenPressure` with the flower sclerotinia host group); `finalPlantingDay` for flowers is absent (CF-A5) so no insurance void, but the priced slope applies. |
-| Guard paths (source) | Early cut → `CROP_NOT_MATURE`; rain → currently no effect (CF-A3); warm/no cooler → `COOLING_REQUIRED`/accelerated decay; over-capacity bunch lot → `COOLER_FULL` at `hold_flowers` (not at cut — CF-A7); unqualified crew → dead specialty path (CF-A1). |
-| Economic result | **not established.** The `12,000 bunch/ac × 650 c` reference is a paper gross (`specialtyCropEconomicsBand`, `provenance.economics` estimate/low). Realised revenue is bounded by florist demand 120–480/year and 2,400-bunch direct/cooler ceilings (CF-A2), plus grade and vase-life decay. Neither generic reference profitability nor one seed proves crop profitability. |
-| Evidence | **source-verified** for mechanics; **none** for runtime success or profitability. |
+Fixed-seed 365-day cut-flower reconciliation, per-cut budget, invariants, persistence across year boundary, guard paths, and separate technical/economic reporting.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Full cost stack from posted records | `flower-enterprise.ts#flowerEnterpriseBudget` | source-verified |
-| Grade/rain/cold/cut count move realised price | `settledLotPriceCents`, `flowerHarvestGrade`, `advanceFlowerQuality`, `flowerStandHarvestReady` | source-verified (+ rain missing: CF-A3) |
-| Second-season stand/counter/rotation persist | `flowerCutCycleForYear`, `assertFlowerCutRolloverReplay`, `rotationPathogenPressure` | source-verified |
-| Ledger/NAV post once and survive ticks/year | `postLedgerEntry`, `assertLedgerBalanced`, `scoreFarmRun`, `assertStateInvariants`, harvest-summary retention | source-verified |
-| Fixed-seed 365-day flower run reaches terminal state | — | **not re-probed** (operator prohibition; no dispatcher probe authorization) |
-| Economic viability demonstrated | — | **not established** (CF-A2) |
+| Exposed | pass | `get_flower_enterprise_budget`, `get_field_status`, `get_storage_status`, `get_farm_summary` |
+| Reachable | pass | budget is phase `*`; all cost lines read ledger |
+| Executed | pass (source) | `flowerEnterpriseBudget` aggregates sale postings, `postFlowerCutLabour` postings, cooler allocation, packing, cull loss |
+| Effective | partial | budget margin omits seed/plugs, N/P/K, lime, crop protection, machinery/cutter hire, fuel — only labour/cooler/packing/cull-loss (F-12) |
+| Observable | pass | `costStack` with posting ids, `marginCents`, `cullSharePct`, `demandCapBunches` |
+| Settled/durable | pass | ledger, inventory, NAV; year-boundary resets `flowerCutCycleForYear`; invariants validate cut ledger and flower quality |
+| Repeatable | partial | a second season reuses the stand counter reset; guard paths fail safely; economics limited by F-01/F-08/F-11 |
 
-**Verdict:** technical support and economic viability reported separately, per the
-prompt. No Critical core-loop blocker or money mint found; the open findings are
-CF-A1/CF-A2 (High), CF-A3/CF-A4/CF-A5 (Medium), CF-A6/CF-A7/CF-A8 (Low).
+## Trace
+
+| Element | Detail | Evidence class |
+|---|---|---|
+| Public tool/action | `get_flower_enterprise_budget`; `get_storage_status`; `get_field_status` | source-verified |
+| Schema | budget `{cropId, yearIndex}` → `{revenueCents, labourCents, coolerCents, packingCents, cullLossCents, costCents, marginCents, costStack[], cutCount, demandCapBunches, ...}` | source-verified |
+| Registration | `src/farmbench/tools/registry/diversification.ts` (order 136.5) | source-verified |
+| Availability predicate | phase `*` | source-verified |
+| Handler | `flowerEnterpriseBudget` / `flowerEnterpriseObservation` | source-verified |
+| Engine mutation | read-only; mutations from sale/cut/night passes | source-verified |
+| Scheduler/Night caller | `advanceFlowerEnterpriseNight`; agronomy Night decay; `advanceFieldCrop` year-boundary cut-cycle reset | source-verified |
+| Persisted state/invariants | ledger entries, inventory lots, `flowerDemand.settlements`, `flowerCutLabour.postings`; `assertStateInvariants` → `flowerCutLedgerError`, `assertMarketAndFlowerSeams`, `validFlowerQuality` | source-verified |
+| Observation/alert | `FLOWER_SETTLEMENT`, `FLOWER_EXPIRED`, `COOLER_FULL`, `flowerCooler` readout | source-verified |
+| Ledger/NAV | `postLedgerEntry` for seed/cut labour/cooler/packing/sales/losses; `scoreFarmRun` uses NAV (cash + inventory book value + growing crop via `growingCropValueCents × remainingCuts`) | source-verified |
+| Exact symbols | `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseBudget`, `#flowerEnterpriseObservation`, `#advanceFlowerEnterpriseNight`; `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/engine/crop-valuation.ts#growingCropValueCents`; `src/farmbench/engine/tick.ts#runTick` | source-verified |
+
+## Detail
+
+- Gross reference: 12,000 bunch/ac × 650c = 7,800,000c/acre paper gross. It is a paper ceiling, not realised revenue: grade (a/b/c/cull), flowering heat, hail/frost, delay and cold-chain decay all move the realised figure.
+- **Cost stack (F-12):** `flowerEnterpriseBudget` sums labour (accrued cut wages + direct cut-labour ledger lines), cooler allocation (`flowerCoolerAllocation`), packing (`valueAdded.batches`) and cull loss (`cullLossPostings`) only. Seed/plug purchase, N/P/K/lime, crop-protection and machinery/fuel/cutter hire are not included in `marginCents`, so the "per-cut budget" understates the real cost of a season (seed alone is 360,000c/ac at 45k seeds × 8c).
+- **Realised economics (source-derived, seed `farmbench`, 1 acre):**
+  - Four cuts at `flowering` realise ≈0.5 × per-cut potential each → ≈6,000 bunch/ac/season (vs 12,000 ceiling) unless the agent delays cuts toward the window end (F-11).
+  - Florist headroom 120–480 bunches for the whole year (F-01); the remainder would have to clear through `flower_cull` at −60% or 25c/bunch disposal.
+  - A single early-window cut (≈1,500 bunches) exceeds the 2,400-bunch cooler only if other cuts/prior lots remain; a full-season stock can overflow, and the excess decays at 24 °C (F-02).
+  - Seed cost 360,000c/ac + cooler 400,000c (build) + 4 × 48,000c cut labour + always-on cooler energy 900c/day. Without the demand-cap fix the enterprise cannot clear its costs at the catalogue price.
+- Invariants / repeatability: the cut ledger, flower grade snapshot, demand settlement keys and cooler condition all validate through `assertStateInvariants`; the cut counter resets at the year boundary and a second season reuses the same rules. Guard paths (early cut, rain, warm cooler, over-capacity lot, exhausted cycle) fail safely in source.
+
+## Status
+
+**Partially functional** — the accounting/invariant/repeatability machinery exists; the cost stack is partial and the economics are not viable as modelled. Evidence: `source-verified`; no runtime probe.

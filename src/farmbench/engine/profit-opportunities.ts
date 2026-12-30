@@ -1,9 +1,9 @@
 /** Publicly visible profit levers shared by observations and the discovery tool. */
 
-import { ecosystemCreditsSettled } from './ecosystem-markets.ts';
 import type { UnknownRecord } from 'type-fest';
 import { pollinationSensitivity } from './bees.ts';
 import { certificationStatusFromState } from './certifications.ts';
+import { ecosystemCreditsSettled } from './ecosystem-markets.ts';
 import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
 import { isForageCropId } from './forage.ts';
 import { coverTerminationReady, RUMINANT_SPECIES } from './intercropping.ts';
@@ -586,6 +586,26 @@ function opportunityAvailable(
     case 'digester':
       return state.livestock.length > 0 || state.fields.length > 0;
     case 'energy':
+      // A lever is only available when `convert_field_to_energy` would accept
+      // at least one field. A hosted lease needs no capital, so cash is not a
+      // gate; crop, enterprise, perennial, pasture, intercrop and aquaculture
+      // occupancy are the same blocks the engine enforces.
+      return state.fields.some(
+        (field) =>
+          field.energyUse === undefined &&
+          field.cropStand === undefined &&
+          field.enterpriseUse === undefined &&
+          field.perennialBlock === undefined &&
+          field.protectedStructure === undefined &&
+          (field.pastureAcres ?? 0) <= 0 &&
+          !(
+            field.intercrop !== undefined &&
+            field.intercrop.terminatedYearIndex === undefined
+          ) &&
+          !(state.extendedSystems?.aquaculture?.ponds ?? []).some(
+            (pond) => pond.fieldId === field.id,
+          ),
+      );
     case 'land_enterprise':
       return state.fields.length > 0;
     case 'processing':

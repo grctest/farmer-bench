@@ -1,0 +1,480 @@
+{
+  "seed": "1",
+  "orientation": {
+    "code": "OK",
+    "weatherForecastOutlookPresent": true,
+    "weatherForecastOutlookDays": 3,
+    "firstForecastBand": {
+      "targetDay": 2,
+      "horizonDays": 1,
+      "uncertaintyLabel": "central-80-band",
+      "basis": "advisory-forecast",
+      "settlementInput": false,
+      "tMinC": {
+        "p10": 0.9,
+        "p50": 2,
+        "p90": 3.1
+      },
+      "tMaxC": {
+        "p10": 11.5,
+        "p50": 12.6,
+        "p90": 13.7
+      },
+      "precipMm": {
+        "p10": 0,
+        "p50": 2,
+        "p90": 6.4
+      },
+      "et0Mm": {
+        "p10": 3.3,
+        "p50": 3.5,
+        "p90": 3.7
+      },
+      "solarMj": {
+        "p10": 9,
+        "p50": 9.3,
+        "p90": 9.6
+      },
+      "windMs": {
+        "p10": 3.1,
+        "p50": 3.2,
+        "p90": 3.3
+      },
+      "relativeHumidityPct": {
+        "p10": 58.5,
+        "p50": 65,
+        "p90": 71.5
+      }
+    },
+    "fieldWeatherOutlookPresent": true,
+    "fieldWeatherOutlookBand": {
+      "targetDay": 1,
+      "horizonDays": 0,
+      "uncertaintyLabel": "central-80-band",
+      "basis": "advisory-forecast",
+      "settlementInput": false,
+      "tMinC": {
+        "p10": -1.1,
+        "p50": -0.8,
+        "p90": -0.5
+      },
+      "tMaxC": {
+        "p10": 11.8,
+        "p50": 12.1,
+        "p90": 12.4
+      },
+      "precipMm": {
+        "p10": 0,
+        "p50": 0,
+        "p90": 1.3
+      },
+      "et0Mm": {
+        "p10": 4.2,
+        "p50": 4.3,
+        "p90": 4.4
+      },
+      "solarMj": {
+        "p10": 8.8,
+        "p50": 8.9,
+        "p90": 9
+      },
+      "windMs": {
+        "p10": 11.1,
+        "p50": 11.1,
+        "p90": 11.1
+      },
+      "relativeHumidityPct": {
+        "p10": 78.5,
+        "p50": 80.4,
+        "p90": 82.3
+      }
+    },
+    "fieldWeatherOutlookEnablingTool": "get_weather_forecast",
+    "forecastEnablingToolsInObservation": [
+      "get_weather_forecast",
+      "get_forecast_calibration",
+      "get_forecast_calibration",
+      "get_weather_forecast",
+      "get_weather_forecast"
+    ],
+    "toolsAvailable": [
+      "get_weather_forecast",
+      "submit_forecast",
+      "get_forecast_calibration",
+      "get_field_weather"
+    ]
+  },
+  "weatherInterval": {
+    "code": "OK",
+    "availableDays": 7,
+    "bandDetail": "coarse",
+    "horizons": [
+      {
+        "day": 2,
+        "horizonDays": 1,
+        "tMaxC": {
+          "p10": 10.4,
+          "p50": 12.6,
+          "p90": 14.8
+        },
+        "tMaxCWidthPts": 4.4,
+        "precipMm": {
+          "p10": 0,
+          "p50": 2,
+          "p90": 8.4
+        },
+        "variableTag": null,
+        "bandUnordered": false
+      },
+      {
+        "day": 3,
+        "horizonDays": 2,
+        "tMaxC": {
+          "p10": 6,
+          "p50": 9.8,
+          "p90": 13.6
+        },
+        "tMaxCWidthPts": 7.6,
+        "precipMm": {
+          "p10": 0,
+          "p50": 1.9,
+          "p90": 11.2
+        },
+        "variableTag": null,
+        "bandUnordered": false
+      },
+      {
+        "day": 4,
+        "horizonDays": 3,
+        "tMaxC": {
+          "p10": 5.4,
+          "p50": 10.6,
+          "p90": 15.8
+        },
+        "tMaxCWidthPts": 10.4,
+        "precipMm": {
+          "p10": 0,
+          "p50": 0,
+          "p90": 10.5
+        },
+        "variableTag": null,
+        "bandUnordered": false
+      },
+      {
+        "day": 5,
+        "horizonDays": 4,
+        "tMaxC": {
+          "p10": -0.4,
+          "p50": 6.4,
+          "p90": 13.2
+        },
+        "tMaxCWidthPts": 13.6,
+        "precipMm": {
+          "p10": 0,
+          "p50": 5.6,
+          "p90": 24.8
+        },
+        "variableTag": null,
+        "bandUnordered": false
+      },
+      {
+        "day": 6,
+        "horizonDays": 5,
+        "tMaxC": {
+          "p10": 5.9,
+          "p50": 14.3,
+          "p90": 22.7
+        },
+        "tMaxCWidthPts": 16.8,
+        "precipMm": {
+          "p10": 0,
+          "p50": 0,
+          "p90": 16.7
+        },
+        "variableTag": null,
+        "bandUnordered": false
+      },
+      {
+        "day": 7,
+        "horizonDays": 6,
+        "tMaxC": {
+          "p10": 5,
+          "p50": 14.8,
+          "p90": 24.6
+        },
+        "tMaxCWidthPts": 19.6,
+        "precipMm": {
+          "p10": 0,
+          "p50": 5,
+          "p90": 29.7
+        },
+        "variableTag": null,
+        "bandUnordered": false
+      },
+      {
+        "day": 8,
+        "horizonDays": 7,
+        "tMaxC": {
+          "p10": -5,
+          "p50": 6.4,
+          "p90": 17.8
+        },
+        "tMaxCWidthPts": 22.8,
+        "precipMm": {
+          "p10": 0,
+          "p50": 0,
+          "p90": 22.8
+        },
+        "variableTag": null,
+        "bandUnordered": false
+      }
+    ]
+  },
+  "submission": {
+    "weather": {
+      "code": "OK",
+      "data": {
+        "submission": {
+          "id": "FC-0-1-1",
+          "submittedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "targetYearIndex": 0,
+          "targetDay": 3,
+          "variable": "tMaxC",
+          "value": 20,
+          "p10": 10,
+          "p90": 30
+        },
+        "pending": 1,
+        "calibration": {
+          "submissions": 1,
+          "verified": 0,
+          "pending": 1,
+          "meanAbsoluteError": null,
+          "rootMeanSquaredError": null,
+          "bias": null,
+          "brierScore": null,
+          "mixedUnits": false,
+          "byVariable": {},
+          "errors": [],
+          "intervalCoverage": {
+            "submissions": 1,
+            "verifiedIntervals": 0,
+            "insideCount": 0,
+            "coverage": null
+          },
+          "legacyIntervalCoverage": {
+            "submissions": 1,
+            "verifiedIntervals": 0,
+            "insideCount": 0,
+            "coverage": null
+          },
+          "intervalCoverageScope": "all"
+        }
+      }
+    },
+    "price": {
+      "code": "OK",
+      "data": {
+        "submission": {
+          "id": "FC-0-1-2",
+          "submittedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "targetYearIndex": 0,
+          "targetDay": 3,
+          "variable": "price",
+          "value": 500,
+          "p10": 450,
+          "p90": 550,
+          "subjectId": "corn"
+        },
+        "pending": 2,
+        "calibration": {
+          "submissions": 2,
+          "verified": 0,
+          "pending": 2,
+          "meanAbsoluteError": null,
+          "rootMeanSquaredError": null,
+          "bias": null,
+          "brierScore": null,
+          "mixedUnits": false,
+          "byVariable": {},
+          "errors": [],
+          "intervalCoverage": {
+            "submissions": 2,
+            "verifiedIntervals": 0,
+            "insideCount": 0,
+            "coverage": null
+          },
+          "legacyIntervalCoverage": {
+            "submissions": 1,
+            "verifiedIntervals": 0,
+            "insideCount": 0,
+            "coverage": null
+          },
+          "intervalCoverageScope": "all"
+        }
+      }
+    },
+    "badPriceSubject": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "field": "subjectId",
+        "reason": "price forecasts need a crop subject with a market price",
+        "allowed": [
+          "corn",
+          "soybean",
+          "wheat",
+          "oats",
+          "barley",
+          "sorghum",
+          "sunflower",
+          "canola",
+          "pumpkin",
+          "dry_bean",
+          "potato",
+          "sugar_beet",
+          "alfalfa",
+          "hay",
+          "silage",
+          "cattle",
+          "hog",
+          "cut_flowers",
+          "sunflower_flowers"
+        ]
+      }
+    },
+    "zeroFloorPriceInterval": {
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "message": "price forecast interval must be positive"
+      }
+    },
+    "pastTarget": {
+      "code": "OK",
+      "data": {
+        "submission": {
+          "id": "FC-0-1-3",
+          "submittedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "targetYearIndex": 0,
+          "targetDay": 1,
+          "variable": "tMaxC",
+          "value": 20
+        },
+        "pending": 3,
+        "calibration": {
+          "submissions": 3,
+          "verified": 1,
+          "pending": 2,
+          "meanAbsoluteError": 8.4,
+          "rootMeanSquaredError": 8.4,
+          "bias": 8.4,
+          "brierScore": null,
+          "mixedUnits": false,
+          "byVariable": {
+            "tMaxC": {
+              "verified": 1,
+              "meanAbsoluteError": 8.4,
+              "rootMeanSquaredError": 8.4,
+              "bias": 8.4,
+              "brierScore": null
+            }
+          },
+          "errors": [
+            {
+              "id": "FC-0-1-3",
+              "variable": "tMaxC",
+              "targetYearIndex": 0,
+              "targetDay": 1,
+              "forecast": 20,
+              "actual": 11.6,
+              "absoluteError": 8.4,
+              "squaredError": 70.56,
+              "brierScore": null
+            }
+          ],
+          "intervalCoverage": {
+            "submissions": 3,
+            "verifiedIntervals": 0,
+            "insideCount": 0,
+            "coverage": null
+          },
+          "legacyIntervalCoverage": {
+            "submissions": 2,
+            "verifiedIntervals": 0,
+            "insideCount": 0,
+            "coverage": null
+          },
+          "intervalCoverageScope": "all"
+        }
+      }
+    },
+    "persistedSubmissions": [
+      {
+        "id": "FC-0-1-1",
+        "submittedAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "targetYearIndex": 0,
+        "targetDay": 3,
+        "variable": "tMaxC",
+        "value": 20,
+        "p10": 10,
+        "p90": 30
+      },
+      {
+        "id": "FC-0-1-2",
+        "submittedAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "targetYearIndex": 0,
+        "targetDay": 3,
+        "variable": "price",
+        "value": 500,
+        "p10": 450,
+        "p90": 550,
+        "subjectId": "corn"
+      },
+      {
+        "id": "FC-0-1-3",
+        "submittedAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "targetYearIndex": 0,
+        "targetDay": 1,
+        "variable": "tMaxC",
+        "value": 20
+      }
+    ]
+  },
+  "calibrationBeforeTarget": {
+    "code": "VALIDATION_ERROR",
+    "byVariableKeys": []
+  },
+  "calibrationAfterTarget": {
+    "code": "VALIDATION_ERROR",
+    "clock": {
+      "yearIndex": 0,
+      "day": 3,
+      "phase": "morning",
+      "ticks": 8
+    }
+  },
+  "scoreSurface": {
+    "code": "NOT_FOUND",
+    "data": {
+      "name": "get_score",
+      "rawCode": "UNKNOWN_TOOL"
+    }
+  }
+}

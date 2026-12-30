@@ -1,79 +1,64 @@
-# weed seedbank — FarmBench individual-entity readiness audit
+# FarmBench entity audit — weed seedbank
 
-Entity: **weed seedbank** (0–1 soil state that grows, is controlled and is
-suppressed by cover). Prompt: `prompts/plan-prompt/weed-01-weed-seedbank.md`.
-This is a **source-verified re-audit of the current codebase**; the previous
-files in this folder were treated as historical leads only.
+Audit of the single **weed seedbank** entity (0–1 soil seedbank that grows, is controlled and is suppressed by cover) in FarmBench, evaluated against the public-tool agent loop. This directory contains the complete evidence for the audit.
 
-## Persona / evidence record
+## Overall verdict
 
-- Fixed seed: `1` (declared for evidence framing only).
-- Ruleset: `realism_v1`.
-- Opening scenario: `standard` (canonical opening).
-- Horizon: 365 days (one crop year; carryover examined across a second season).
-- Runtime behavior: **not re-probed**. No fixed-seed dispatcher probe, no live
-  provider/LLM, no tests/check chain. A read-only schema-inspection command was
-  used only to confirm exported tool-schema keys; it is classified
-  **source-verified**, not runtime-probed.
-- Evidence classes used below: **source-verified**, **committed-artifact**,
-  **historical**. No material claim is labelled runtime-probed.
+**Partially functional** (source-verified; runtime not re-probed).
 
-## Verdict
+- **Technical support — Partial.** The seedbank exists as persisted field state (0–1), `advanceWeedSeedbank` has a live Night writer in `agronomy.ts`, `weedToolDecision` / `WEED_TOOL_ECONOMICS` price the mechanical and chemical ladder, mechanical control reduces the persisted field seedbank through a real work order, cross-season state persists, and observations/alerts disclose it. However, on the canonical zoned opening a completed herbicide spray debits **no** persisted seedbank (zone path skips the whole-field 50 % kill and never rolls the field value up), cover crops still grow the seedbank net, and recent chemical control is not counted by the escape gate.
+- **Economics — source-derived only; not runtime-probed.** Mechanical passes charge the published per-acre cost through `weedCompletionCharges` / `weedPassChargeCents` exactly once per order; the chemical pass is charged even where it has no seedbank effect. No fixed-seed 365-day run was executed (operator authorization for a public-dispatcher probe was not given), so terminal state, cash trajectory and entity profitability are **not** established.
 
-- **Overall: Partially functional.**
-- **Technical support: established (source-verified).** The live Night writer
-  `agronomy.ts#createAgronomySystem` calls `soil.ts#advanceWeedSeedbank` on every
-  field/tick (growth `(escaped ? 0.06 : 0.01)×days`, cover `−0.05×days`, clamp
-  0..1) and persists `field.weedSeedbank`; control settlement flows through
-  `application-constraints.ts#mechanicalSeedbankAfter` on weed work-order
-  completion. `projectWeedSeedbank` is an advisory-only projection reader and
-  stays out of settlement by design (authority-map `advisory-with-caller`).
-- **Economic viability: not established.** No runtime 365-day run was performed;
-  the only fixed-seed weed lane in source (`v6-weed-seedbank-care-farmer`) prices
-  a proxy lot and is not in the committed 120-lens reference artifact.
+## Audit configuration (fixed for every claim in this report)
 
-## Stage index (section 3)
+| Item | Value |
+| --- | --- |
+| Seed | `weed-audit-2026` |
+| Ruleset | `realism_v1` (only shipped ruleset) |
+| Opening scenario | `standard` with `buildStartingState(catalog)` — field `F-001` (`home_place_40`, 40 ac, 2 opening strip zones, `gridRef`), opening cash 10,000,000 ¢, operating line 5,000,000 ¢, starting fleet without a weed implement |
+| Horizon | 365 crop days / 1,460 ticks, four phases per day (morning, afternoon, evening, night) |
+| Persona | An AI agent managing `F-001` for one full season through the public tool dispatcher: read state → scout → choose legal ladder tool → pay → verify state → repeat across the year boundary |
 
-One document per stage; all include the evidence matrix and the complete trace.
+## Evidence classes used
 
-| # | Stage | Result | Document |
-|---|---|---|---|
-| 1 | Identity and state | fully functional | [stage-01-identity-and-state.md](stage-01-identity-and-state.md) |
-| 2 | Dynamics and live callers | fully functional (drift caveat WS-02) | [stage-02-dynamics-and-live-callers.md](stage-02-dynamics-and-live-callers.md) |
-| 3 | Advisory separation | fully functional (by design) | [stage-03-advisory-separation.md](stage-03-advisory-separation.md) |
-| 4 | Control decision and economics | fully functional | [stage-04-control-decision-and-economics.md](stage-04-control-decision-and-economics.md) |
-| 5 | Cross-season persistence | fully functional | [stage-05-cross-season-persistence.md](stage-05-cross-season-persistence.md) |
-| 6 | Observation and alerts | fully functional | [stage-06-observation-and-alerts.md](stage-06-observation-and-alerts.md) |
-| 7 | Failure modes and recovery | partially functional (WS-01) | [stage-07-failure-modes-and-recovery.md](stage-07-failure-modes-and-recovery.md) |
-| 8 | Profit, invariants and repeatability | not verifiable (source-only) | [stage-08-profit-invariants-and-repeatability.md](stage-08-profit-invariants-and-repeatability.md) |
+| Class | Meaning |
+| --- | --- |
+| **source-verified** | Read directly from current `src/` in this session (file/symbol cited). |
+| **committed-artifact** | A committed test or fixture asserting the behavior (not re-executed in this audit). |
+| **runtime-probed** | Observed by executing a fixed-seed dispatcher run. **None** in this report. |
+| **historical** | Prior audit text; used only to locate IDs/probes, never to establish current status. |
 
-[stages.md](stages.md) is a compact index of the same traces.
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+No `bun test`, full check chain or live model provider was run. Source-derived arithmetic is used only to show impossibility/bounds, never to claim a dispatcher path succeeds.
 
-## Findings by severity
+## Report map
 
-| Severity | Count | IDs |
-|---|---|---|
-| Critical | 0 | — |
-| High | 0 | — |
-| Medium | 1 | WS-01 |
-| Low | 2 | WS-02, WS-03 |
+| File | Contents |
+| --- | --- |
+| [stages.md](stages.md) | One-line stage index and gate verdicts |
+| [stage-01-identity-and-state.md](stage-01-identity-and-state.md) | Identity, profile and bounded state exposure |
+| [stage-02-dynamics-and-live-callers.md](stage-02-dynamics-and-live-callers.md) | `advanceWeedSeedbank` formula and live caller |
+| [stage-03-advisory-separation.md](stage-03-advisory-separation.md) | `projectWeedSeedbank` advisory boundary |
+| [stage-04-control-decision-and-economics.md](stage-04-control-decision-and-economics.md) | Ladder decision, work order and published cost |
+| [stage-05-cross-season-persistence.md](stage-05-cross-season-persistence.md) | Persistence across tick, phase and year; carryover/resistance |
+| [stage-06-observation-and-alerts.md](stage-06-observation-and-alerts.md) | Scouting, status views, thresholds and next enabling tool |
+| [stage-07-failure-modes-and-recovery.md](stage-07-failure-modes-and-recovery.md) | Rejection paths, specificity and recoverability |
+| [stage-08-profit-invariants-and-repeatability.md](stage-08-profit-invariants-and-repeatability.md) | Profit reconciliation, invariants, second-season repeatability |
+| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fix and regression scenarios |
+| [verification.md](verification.md) | Method, source anchors, commands and explicit non-claims |
 
-Top findings: **WS-01** (no affordability gate on weed work orders — the
-"insufficient cash" failure mode is not a specific rejection), **WS-02** (the
-`controlled: true` / `−0.18` branch of `advanceWeedSeedbank` has no live
-production caller), **WS-03** (weed economics only via a proxy lens; no runtime
-establishment).
+## Findings at a glance
 
-## Entity anchors (source-verified)
+| ID | Severity | Title |
+| --- | --- | --- |
+| [WD-01](findings-and-fixes.md) | High | Zoned chemical spray never debits the persisted field seedbank |
+| [WD-02](findings-and-fixes.md) | Medium | Cover-crop stands still earn escape growth (net +0.01/day) |
+| [WD-03](findings-and-fixes.md) | Medium | Recent chemical control is not counted by the escape gate |
+| [WD-04](findings-and-fixes.md) | Medium | Zone-scoped `weed` orders double-apply the seedbank reduction |
+| [WD-05](findings-and-fixes.md) | Low | Mechanical weed rejections omit `enablingTool` |
+| [WD-06](findings-and-fixes.md) | Low | Advisory next-season projections disagree between alert and status reads |
+| [WD-07](findings-and-fixes.md) | Low | Weed-ladder catalog override seam is unreachable |
+| [WD-08](findings-and-fixes.md) | Low | Published weed-tool labour hours are advisory only |
 
-- `src/farmbench/engine/soil.ts#advanceWeedSeedbank`, `#projectWeedSeedbank`,
-  `#decayHerbicideCarryover`; bounded 0..1 by
-  `src/farmbench/engine/state/invariants.ts#assertFieldChemicalState`.
-- `src/farmbench/engine/agronomy.ts#createAgronomySystem` (Night writer),
-  `#weedCompletionCharges`, `#weedChargeOrderTag`, `#fieldMoaResistance`.
-- `src/farmbench/engine/application-constraints.ts#weedStageFromSeedbank`,
-  `#weedToolDecision`, `#WEED_TOOL_ECONOMICS`, `#weedPassChargeCents`,
-  `#mechanicalSeedbankAfter`, `#resistanceFactorAfterSpray`.
-- `src/farmbench/tools/registry/observability.ts#weedRiskView` (advisory read),
-  `src/farmbench/engine/observe-alerts.ts#weedManagementAlerts`.
+## Scope guardrail
+
+Scope stays on the single `weed seedbank` state and its control decision. Crops, sprayers, weather and cover crops are audited only where a weed action directly depends on them. `projectWeedSeedbank` is a projection that never reaches settlement; it is reported as advisory, not credited as settlement.

@@ -1,62 +1,53 @@
-# Stage 6 — State validity
+# 06 — State validity
 
-**Question:** after the pivot, does state still pass invariant checks with no
-partial fields, as `lat.md/simulation.md#Farm state and invariants`
-(`simulation.md:33-39`) and `lat.md/invariants.md` require?
+**Question:** confirm the post-pivot state still passes invariant checks with no partial fields.
 
-## Source trace (file#symbol + live caller chain)
+## Contract (lat.md)
 
-- **Every tick, cheap tier.** `src/farmbench/engine/tick.ts#runTick` always calls
-  `assertSummaryInvariants(current)` after the systems run (`tick.ts:105-109`) and
-  the full `assertStateInvariants(current)` when `options.validate ?? true`
-  (`tick.ts:116-118`).
-- **Season cadence.** `src/farmbench/engine/facade.ts#endPhase` resolves
-  `validate = options.validate ?? (run.validateAlways === true ||
-  run.state.clock.phase === 'night')` (`facade.ts:329-332`) and, when true, runs
-  `assertStateInvariants(run.state)` and `assertDomainCapabilities(run.state)` on
-  the pre-tick state (`facade.ts:332-335`) before `runTick`. This matches the
-  documented night-only full scan (`simulation.md:23`, `tick.ts:66-73`).
-- **Boundary and writer gates.** `src/farmbench/engine/facade.ts#createRun`
-  (`facade.ts:218-220`) and `#restoreRun` (`facade.ts:278-280`) both run
-  `assertStateInvariants` + `assertNoCatalogReferences` +
-  `assertDomainCapabilities`; `#applyFieldZones` (`facade.ts:378-385`) does the
-  same for the one atomic zone writer.
-- **Pivot-specific gate.** `src/farmbench/engine/active-domains.ts#assertDomainCapabilities`
-  (`active-domains.ts:154-163`) iterates `domainCapabilityMap` and throws if an
-  enabled domain lacks its proving state. After `buy_livestock`, `manage_bees
-  establish` and `buy_machine`, the corresponding `enabled` rows have
-  `present:true` (the same arrays the tools append to), so the gate passes —
-  no partial/stranded domain.
-- **Ledger/field completeness.** Each stage-3 tool writes its ledger lines and
-  state atomically in a single returned object: `leases.ts#buy_land` posts
-  land/cash/term_loan and records purchase basis (`leases.ts:893-966`);
-  `registry-livestock-bees.ts:303-354` creates a full apiary record (colony id,
-  health, population, value) plus ledger; `machinery.ts:1165+` creates a full
-  machine record. There is no "half a domain" seam for these three legs.
+- `lat.md/simulation.md#Farm state and invariants`: `assertStateInvariants` is the fail-fast gate;
+  `facade.endPhase` runs it on the night close (or every tick when `validateAlways` is set), and
+  snapshot reads run it too.
+- `lat.md/state-model.md#Active domains`: `domainCapabilityMap` distinguishes intentionally absent
+  state from misconfigured state, and `assertDomainCapabilities` fails when a domain claims to be
+  enabled without proving state.
 
-## What works
+## Live caller chain
 
-- The fail-fast invariant hub is reached on night close and on every snapshot
-  read; the cheap summary tier catches cash/ledger drift on the introducing tick.
-- `assertDomainCapabilities` is a genuine runtime gate with live callers in
-  `facade.ts` (not a published-only helper), and it validates the post-pivot
-  domains using the same state the purchases wrote.
-- The land purchase sets all parcel fields (tenure, acres, soilClass, market
-  value, optional mortgage) and a matching field and ledger entry
-  (`leases.ts:935-969`), so it does not create a malformed land row.
+- `assertStateInvariants` is reached from `facade.endPhase` (`facade.ts:344` → `runTick` →
+  `tick.ts` `options.validate`), from run creation/restore (`facade.ts:222,282`), and on snapshot
+  reads.
+- `assertDomainCapabilities` is reached from `facade.ts:223,283,338,388`.
+- `runTick` always runs the cheap `assertSummaryInvariants` tier on every tick (`tick.ts`).
 
-## What is broken or missing for an agent
+## What works (runtime-probed, seed `"1"`)
 
-- No state-validity defect specific to the pivot was found. The residual risk is
-  observability, not validity: because `land` has no domain/capability row (F2),
-  `assertDomainCapabilities` cannot prove a "land domain" is configured — the
-  invariant gate simply has nothing to check for that leg. This is a coverage
-  gap, not an invalid state.
-- Full validation is night-only on the default season (`facade.ts:329-332`), so a
-  malformed mid-day mutation would only be caught at the next night close; the
-  summary tier covers the cheap cases in between. This is the documented,
-  intentional cadence (`simulation.md:23`), not a finding.
+- Immediately after the four pivot tool calls (bee colony, herd purchase, machine purchase, land
+  buyout): `assertDomainCapabilities` PASS and `assertStateInvariants` PASS.
+- After 9 `end_phase` calls (including night closes, where the full gate runs) plus 3 reflection
+  `end_day` calls, advancing from day 1 morning to day 4 afternoon (tick 13):
+  `assertStateInvariants` PASS.
+- Every phase advance returned `OK` (the two non-`OK` results in the raw log were expected
+  reflection transitions handled by `end_day`, not invariant failures).
+- No partial state is produced by a purchase: the tool result returns a complete `FarmState` and
+  the dispatcher commits it atomically.
 
-**Verdict for this stage:** state validity holds; no finding.
+## What is broken or missing for an AI agent
 
-**Evidence:** source-verified. Runtime not re-probed.
+- Nothing broken: the post-pivot state is valid through multi-day ticking.
+- Design observation: `assertDomainCapabilities` is near-tautological because both `enabled` and
+  `present` are derived from the same state field (`enabled = state.livestock.length > 0`,
+  `present = Array.isArray(state.livestock)`). It can catch a malformed seam (e.g. non-array)
+  but cannot catch a domain that is "enabled" with semantically empty data. `assertStateInvariants`
+  remains the substantive gate.
+
+## How to fix
+
+- No fix needed for this lens. Optional hardening: make `assertDomainCapabilities` assert against
+  an independent capability declaration rather than re-deriving `enabled` from the same field.
+
+## Evidence
+
+- `source-verified`: `facade.ts:222-223,282-283,338,388`; `tick.ts:83`; `active-domains.ts:155`.
+- `runtime-probed`: `/tmp/probe-pivot-full.seed1.ts` (seed `"1"`), outputs in
+  [verification.md](verification.md).
+

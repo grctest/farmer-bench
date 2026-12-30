@@ -1,48 +1,71 @@
-# Stage 4 — Repair
+# Repair
 
-Question: can the agent order repairs that restore capacity at a cost?
+## Scope
+
+`repairTileBlowout`; can the agent order repairs that restore capacity at a cost?
+
+## Evidence
+
+- `source-verified`
+- `runtime-probed` (seed 5 day 211 via `repair_tile`: `probes/probe-nightly-storm.seed5.out`)
 
 ## What works
 
-- **source-verified** `repair_tile` (`src/farmbench/tools/registry/infrastructure.ts:1044-1139`)
-  refuses when there is no blowout (`NO_BLOWOUT`) or not enough cash (`INSUFFICIENT_CASH` with
-  `borrow_operating_line`), posts a balanced `structures`/`cash` entry for
-  `tileBlowoutRepairCostCents`, calls `repairTileBlowout`, marks the first bound non-terminal
-  `repair_tile` order complete with `repairCostCents: 0`, and reports
-  `restoredDrainageMmPerDay`.
-- **source-verified** `#repairTileBlowout` (`src/farmbench/engine/tile-drainage.ts:592-600`)
-  clears the blowout and blocked outlet and raises `tileCondition` to at least 0.9, so
-  capacity is restored (not to design, since 0.9 caps a repaired run).
-- **source-verified** a queued repair order that completes through the scheduler posts its
-  stored cost and repairs the field (`src/farmbench/engine/crop-interventions.ts:178-232`,
-  dispatched once for `construct`/`repair_tile` from `src/farmbench/engine/scheduler/index.ts:2616-2706`).
-- **source-verified** the blowout alert names `repair_tile` (`src/farmbench/engine/observe-alerts.ts:1241-1249`).
+- `src/farmbench/engine/tile-drainage.ts#repairTileBlowout` (line 737):
+  clears `tileBlowout` and `outletBlocked`, sets
+  `tileCondition = max(0.9, prior)`, `waterwayCondition = max(0.9, prior)` and drops
+  `tileBlowoutDetail`. A repair therefore restores capacity to **90% of design** (not
+  100%) and also restores the waterway to 90%.
+- `src/farmbench/tools/registry/infrastructure.ts:1147` (`repair_tile`):
+  - refuses `NO_BLOWOUT` when the field is not blown out;
+  - prices the repair with `tileBlowoutRepairCostCents` (acres × installCostPerAcre × 0.08);
+  - posts a balanced ledger entry (debit `structures`, credit `cash`) and updates
+    `finance.cashCents`;
+  - returns `{ fieldId, repairCostCents, restoredDrainageMmPerDay }`;
+  - if a pending `repair_tile` work order is bound to the field, it marks that order
+    `complete` with `effectData.repairCostCents: 0` so the work-order completion path
+    cannot charge a second time.
+- `applyTileRepairCompletion` (`src/farmbench/engine/crop-interventions.ts:178`) is the
+  work-order settlement authority: it applies the repair and posts the order's cost only
+  when `repairCostCents > 0`.
+- `repair_tile` refuses with `INSUFFICIENT_CASH` and names `borrow_operating_line` when the
+  bill exceeds cash.
 
-## Gaps
+## Runtime (seed 5, F-001, day 211)
 
-- **source-verified** `repairTileBlowout` never restores `waterwayCondition` (F1); with a real
-  waterway fraction this leaves permanent sediment/conveyance damage (N1 currently masks it).
-- **source-verified** `applyTileRepairCompletion` posts the stored cost without checking
-  `tileBlowout`, and the direct tool zeroes only the first matching order (F2, latent because
-  no public path creates a second order).
-- **source-verified** direct repair is cash-only: it consumes no machine, operator or labour,
-  while the queued order needs a `construct` machine and operator
-  (`src/farmbench/engine/scheduler/index.ts:252-267`). The starting fleet has no
-  construct-capable machine (`src/farmbench/catalog/data/equipment.json:1001-1062`; the
-  cheapest is the 3,000,000-cent skid loader, `411-439`), so the queued order cannot run until
-  one is bought or leased, and the direct tool is the only early path.
-- **source-verified** the queued order is gated on field trafficability
-  (`scheduler/index.ts:964-999`), which is often poor right after a blowout in wet weather; it
-  can pause and auto-cancel after 21 paused days (`scheduler/carry-over.ts:90-115`), after
-  which the tile stays blown with no re-queue.
-- **source-verified** the repair (and install) cash is posted to the `structures` asset
-  account, which NAV's structures bucket ignores (`ledger.ts:71`, `scoring.ts:784-796`), so
-  the balance sheet and NAV disagree (N11).
+```
+repair_tile { field_id: 'F-001' }
+→ OK
+{ fieldId: 'F-001', repairCostCents: 304000, restoredDrainageMmPerDay: 10.8 }
+cashDelta: -304000 cents ($3,040)
+status after: tileBlowout false, tileConditionPct 90,
+              effectiveDrainageMmPerDay 10.8, waterwayConditionPct 90,
+              enablingTool manage_water_ops
+```
 
-## Fix
+Cost basis: 40 acres × 95,000 c/ac × 0.08 = 304,000 c ($3,040). A full install is
+3,800,000 c ($38,000), so the repair is 8% of the install and restores 90% of capacity
+(12 → 10.8 mm/day).
 
-- `src/farmbench/engine/tile-drainage.ts#repairTileBlowout`: restore `waterwayCondition`.
-- `src/farmbench/engine/crop-interventions.ts#applyTileRepairCompletion`: return early unless
-  `field.drainage.tileBlowout === true`; zero every matching order (F2).
-- Either give the direct tool an explicit "cash shortcut" notice or route it through the same
-  machine/labour gate as the order.
+## What is broken or missing
+
+- **No auto-generated repair order** exists (see [03-blowout.md](03-blowout.md)); the
+  "bound pending order" branch in `repair_tile` is dead in normal play. Direct repair is
+  the only path and it works.
+- **The repair does not restore to 100%**: `tileCondition` is floored at 0.9, so the agent
+  pays $3,040 and still loses 10% capacity (and 10% of the tile's NAV book value) for the
+  rest of the year. The docs say "a paid repair restores both assets together" and
+  "restores capacity" without mentioning the 90% ceiling. This is a reasonable design but
+  should be documented in `get_drainage_status`/`repair_tile` output.
+- **Double-charge caveat from the prior pass**: re-checked and **not reproducible** in the
+  current source. `repair_tile` posts exactly one ledger entry and zeroes any bound
+  work-order cost (`infrastructure.ts:1185-1220`); no other producer exists.
+- **Waterway restoration caveat from the prior pass**: re-checked and **resolved**.
+  `repairTileBlowout` sets `waterwayCondition = max(0.9, prior)` (tile-drainage.ts:744-748).
+
+## How to fix
+
+- Add the documented work order in `settleFieldWeatherAndSoil` (or delete the dead path).
+- Include `repairCostCents` and `restoredConditionPct` in the blowout alert and
+  `get_drainage_status` row so the agent can budget before calling.
+- Document the 90% post-repair condition in `lat.md/land-water.md#Drainage`.

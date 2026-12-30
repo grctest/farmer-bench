@@ -1,25 +1,46 @@
-# 02 - Seed selection
+# Seed selection
 
-Requirement: `selectLensCounterfactualSeed` must grade only seeds the artifact marks profitable (`lat.md/validity-evidence.md#Counterfactual lens harness`).
+`selectLensCounterfactualSeed` was traced against the artifact and the recomputed seed profits. Evidence: `source-verified` plus `runtime-probed` seed profitability (which drives the selector deterministically).
 
-## Source (source-verified)
+## Behaviour
 
-`src/farmbench/runner/scenario-library.ts`:
+`src/farmbench/runner/scenario-library.ts#selectLensCounterfactualSeed` (line 867) loops `LENS_COUNTERFACTUAL_SEEDS = ['2', '3', '1']` (line 826), calls `lensSeedProfitable(seed)` (line 856), and returns the first seed for which `lensSeedProfitable` resolves true:
 
-- `LENS_COUNTERFACTUAL_SEEDS = ['2','3','1']` (826), commented "ordered by verified profitability".
-- `LENS_COUNTERFACTUAL_FALLBACK_SEED = '3'` (829).
-- `lensSeedProfitable(seed)` (856-864) runs one full scripted year through `runScriptedFarmYears(seed, 1, 'dispatcher', ..., { allFields: true })` and returns `result.score.profitable && result.score.profitCents > 0`, memoized per seed in `lensSeedProfitability`.
-- `selectLensCounterfactualSeed` (867-872) returns the first profitable seed, else the fallback 3.
-- `runLensCounterfactual` (896-936) uses the passed seed or calls the selector; `runAllLensCounterfactuals` (939-948) does the same once for all 120 lenses.
+```ts
+const pending = runScriptedFarmYears(seed, 1, 'dispatcher', undefined, {
+  allFields: true,
+}).then((result) => result.score.profitable && result.score.profitCents > 0);
+...
+for (const seed of LENS_COUNTERFACTUAL_SEEDS) {
+  if (await lensSeedProfitable(seed)) return seed;
+}
+return LENS_COUNTERFACTUAL_FALLBACK_SEED; // '3'
+```
 
-## Reconciliation
+Recomputed seed profits (see [01-artifact-authority.md](01-artifact-authority.md)):
 
-Given the artifact's three `profitable: false` attempts, the selector evaluates all three candidates (three full scripted years) and returns 3, which is exactly the seed recorded on every lens entry. The selection is consistent with the artifact, but the premise "only profitable seeds are graded" is false in practice: the harness grades seed 3, which the artifact marks unprofitable. The docs now describe this fallback explicitly (`lat.md/scripts-and-tooling.md` line 37, `lat.md/scoring.md` lines 99-101).
+- seed 2: −23,800,623¢ → `profitable: false`
+- seed 3: −6,297,669¢ → `profitable: false`
+- seed 1: −13,109,562¢ → `profitable: false`
 
-## Cost consequence (source-verified, not runtime-probed)
+Therefore every `lensSeedProfitable` call is false and `selectLensCounterfactualSeed()` returns the fallback **`'3'`**. The artifact's own `attempts[2]` records seed 3 as `profitable: false` (`profitCents: -16,597,981` in the committed copy; `-6,297,669` on recompute).
 
-Every fresh process that calls the selector without an explicit seed - including `scripts/check-reference-year.ts --lenses 1` via `boundedLensCounterfactuals` (79-88) - pays for three full scripted years before the first lens (each lens is then about 65 s in the sampled probe). The artifact already records that no seed is profitable, so the three years re-derive a known answer.
+## Verdict
 
-## Stale comment
+The stated requirement — "selectLensCounterfactualSeed must grade only seeds that the artifact marks profitable" — **fails**. The selector deliberately falls back to seed 3 even when no seed is profitable, so all 120 graded lens pairs run on a seed the artifact marks unprofitable.
 
-`V6_PERSONA_COUNTERFACTUAL_SEED = '3'` (951) is commented "Published profitable seed ... never seed 1", and `runAllLensCounterfactuals` (938) says "on one profitable seed". The artifact settles both: seed 3 is the fallback and is unprofitable.
+No guard or rejection code exists for this path; the fallback is unconditional. The only observable effect is that every published `lensCounterfactual.seed` is `"3"`.
+
+## Conflicting prose
+
+The following claims are contradicted by the artifact and the selector's real return value:
+
+- `src/farmbench/runner/scenario-library.ts:825` — `/** Published counterfactual seeds ordered by verified profitability. */`
+- `src/farmbench/runner/scenario-library.ts:866` — `/** Selects the first published seed whose scripted year actually makes money. */`
+- `src/farmbench/runner/scenario-library.ts:938` — `/** Runs the full published lens counterfactual set on one profitable seed. */`
+- `src/farmbench/runner/scenario-library.ts:950` — `/** Published profitable seed reused by the v6 persona lanes; never seed 1. */`
+- `src/_elysia/app/src/lens-evidence.ts:120` — `'marked not profitable in the artifact; the seed selector grades only profitable seeds'`
+- `src/_astro/src/components/game/lens-library.tsx:160` — "Only seeds marked profitable in the artifact are graded; a losing seed is shown disabled with the reason."
+
+The two cited `lat.md` sections do not make that "only profitable" claim; they describe seed 3 as the unprofitable fallback. The contradictory claims live in source comments and UI copy.
+

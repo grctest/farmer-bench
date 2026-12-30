@@ -1,34 +1,105 @@
 # Stage 2 — Install and binding
 
-Verdict: **Pass**. Evidence class: **source-verified**. Frame `rain-gauge-audit-2026` / `standard` / default opening / 365 days — recorded, not executed.
+## Scope
 
-Claim: `createInstalledSensor` binds one gauge to one real field with a unique id; duplicate and unbound installs fail non-destructively.
+`createInstalledSensor` binds one gauge to one real field with a unique id;
+duplicate or unbound installs fail non-destructively.
 
-## Complete trace
+## Trace
 
-| Link | Exact source | Current behavior | Evidence class |
-|---|---|---|---|
-| Public tool / action | `info-economy.ts#buy_sensor` (`:272-426`) | Same single entry as stage 1; `fieldId`/`field`/`field_id` accepted by `stringArgAny`. | source-verified |
-| Registration / availability | `registry.ts#TOOL_REGISTRY` (`:844`), `#availableToolsForState` (`:1054`) | One entry, phase `'*'`, observe domain, provider-visible. | source-verified |
-| Dispatcher validation | `dispatcher.ts#invokeToolCore` (`:1345-1381`) | Argument shape/alias/schema guards run before the handler. | source-verified |
-| Handler field gates | `info-economy.ts:305-327` | Field-scoped device (`coverageAcres !== null`, true for `rain_gauge`) with no field id → `VALIDATION_ERROR`; a named field not in `state.fields` → `UNKNOWN_FIELD`. Both occur **before** `payCash` (`:393`). | source-verified |
-| Duplicate / quantity guard | `info-economy.ts:328-358` | `activeInstalled = activeSensors(info.sensors, current)`; `duplicateActiveSensor(activeInstalled, sensor.id, fieldScope, current) !== undefined \|\| quantity > 1` → `DUPLICATE_SENSOR`. `fieldScope` is forced to `null` for farm-wide devices or when no field was passed. | source-verified |
-| Cap guard | `info-economy.ts:359-366` | `activeInstalled.length + quantity > MAX_SENSORS (40)` → `LIMIT_REACHED`; expired records excluded. | source-verified |
-| Engine mutation | `info-sensors.ts#createInstalledSensor` (`:147-171`), `#sensorAppliesToField` (`:135-144`), `#sensorCatalogExpiry` (`:115-123`) | Validates field membership against `farm.fields`, derives inclusive expiry from 1,825-day catalog lifetime, copies catalog `noiseMultiplier`/`coverageAcres`/`costCents`. | source-verified |
-| Unique id | `info-economy.ts:384-392` | `SEN-${sensor.id}-${year}-${day}-${(info.sensors?.length ?? 0) + index + 1}`; `info.sensors` is only appended (no pruning found in `src/farmbench`), so the suffix is monotonically increasing. | source-verified |
-| Scheduler / Night caller | None at install; expiry is derived on read (`activeSensors`, `infoNotExpired`). | No work order. | source-verified |
-| Persisted state / invariants | `info-economy.ts:399-409`; `invariants-sensing-marketing-water.ts#assertSensors` (`:85-109`) | `infoNetwork.sensors` (installed records) + `state.sensors` (public mirror). Public mirror validated; installed-record array is **not** validated by `assertInfoNetworkExtendedState` (`:583-617`) → F-06 (Low). | source-verified |
-| Observation / alert | `get_sensors` (`:427-465`) returns `sensors`, `expired`, `catalogue`, `residualBySensorId`. | Duplicate/unbound attempts are non-destructive: each rejection returns the original `state` unchanged. | source-verified |
-| Ledger / NAV | No cash moves on any rejection path; success posts once (stage 1/5). | Non-destructive failure confirmed by returned `state` identity in each branch. | source-verified |
+### Exposed / Reachable
 
-## Evidence / gate matrix
+- `buy_sensor` (order 79) accepts `fieldId|field|field_id`; the rain gauge is a
+  field device (`coverageAcres: 80`), so `fieldId` is mandatory.
+- `get_sensors` (order 79.5) reads the persisted installs back, exposing
+  `id`, `sensorId`, `kind`, `fieldId`, expiry (`expiresYearIndex`,
+  `expiresDay`), `noiseMultiplier`, `coverageAcres`, `costCents`.
 
-| Gate | Status | Evidence |
+### Executed
+
+`src/farmbench/engine/info-sensors.ts#createInstalledSensor`:
+
+- resolves the catalog row through `sensorDefinition`, throwing `RangeError`
+  on an unknown id;
+- calls `sensorAppliesToField(sensor, fieldId, farm)` which refuses a field
+  device with `fieldId === null`;
+- computes expiry via `addInfoDays(installedAt, sensor.lifetimeDays)` — the
+  expiry is derived, never caller-supplied;
+- copies `kind`, `noiseMultiplier`, `coverageAcres`, `costCents` from the
+  catalog row so a later read cannot be spoofed by the caller.
+
+Two-layer field validation:
+
+1. `buy_sensor` checks `state.fields.find(...)` before cash moves and returns
+   `UNKNOWN_FIELD` (`info-economy.ts` order 79).
+2. `createInstalledSensor` itself refuses a `null` field for a field device.
+   (The handler does not pass `farm` into `createInstalledSensor`; the outer
+   `UNKNOWN_FIELD` check is the authoritative existence gate.)
+
+Uniqueness:
+
+- Install id: `SEN-${sensor.id}-${yearIndex}-${day}-${sensors.length + index + 1}`.
+- Guard: `src/farmbench/engine/info-sensors.ts#duplicateActiveSensor` scoped by
+  `(sensorId, fieldId)` using `activeSensors` (expiry-aware). A second active
+  gauge on the same field returns `DUPLICATE_SENSOR` with **no** cash debit, no
+  owner hours and no record append (pinned by
+  `tests/duplicate-installs.test.ts` — committed-artifact evidence).
+- `quantity > 1` is refused as `DUPLICATE_SENSOR` (`one active unit per sensor
+  and scope`); the prompt's earlier "quantity bypasses the duplicate guard"
+  caveat does **not** hold in current source.
+
+`toSensorState` (`src/farmbench/tools/registry/info-records.ts`) mirrors each
+install into `state.sensors` with `kind` mapped from the public
+`InstalledSensor` kind:
+
+| Catalog `kind` | `SensorState.kind` |
+|---|---|
+| `field_sensor` + `sensorId === 'rain_gauge'` | `soil_moisture` |
+| `field_sensor` (other) | `yield_monitor` |
+| `soil_probe` | `soil_probe` |
+| `weather_station` | `weather_station` |
+| `market_terminal` | `imagery` |
+
+So the installed rain gauge lands in the state seam as `kind: 'soil_moisture'`,
+`accuracy: 1 - 0.72 = 0.28`, `drift: 0`, `active: true`, `coverageAcres: 80`.
+
+### Effective
+
+The install record is what the noise bands and NAV bucket read; the field
+binding controls whether the gauge contributes on a given field
+(`sensorNoiseMultiplier` and `moistureNoiseMultiplier` skip sensors bound to a
+different field).
+
+### Observable and recoverable
+
+- `get_sensors` lists active installs and the `expired` tail separately.
+- `get_observation` publishes `sensorCoverage.sensors` for the first eight
+  devices with id, sensorId, kind, fieldId, coverageAcres, noiseMultiplier.
+- `recalibrate_sensor` (`src/farmbench/tools/registry/machinery-repair.ts`,
+  order 46.75) is offered for `soil_probe`, `soil_moisture` and
+  `weather_station` — the rain gauge's mirrored `soil_moisture` kind is
+  therefore recalibratable, which is consistent with the mirrored kind but
+  inconsistent with the catalog description (the gauge is a rain gauge, not a
+  moisture probe). See RG-04.
+
+### Settled and durable
+
+Persisted on both `state.extendedSystems.infoNetwork.sensors` and
+`state.sensors`; see [stage-5](stage-5-settlement-and-recurrence.md).
+
+## Evidence matrix
+
+| Claim | Class | Source |
 |---|---|---|
-| Exposed | Partial | Same `sensor`/`sensor_id` alias gap as stage 1 (F-05); the canonical `field_id` alias is admitted. |
-| Reachable | Pass | Field and cash prerequisites are explicit and disclosed. |
-| Executed | Pass | `createInstalledSensor` really validates membership and catalog expiry. |
-| Effective | Pass | One field-bound record with catalog-derived 80-acre scope and 0.72 band. |
-| Observable / recoverable | Pass | `UNKNOWN_FIELD`, `VALIDATION_ERROR`, `DUPLICATE_SENSOR`, `LIMIT_REACHED`; state untouched on refusal. |
-| Settled / durable | Pass | One cash posting only on success; install id unique. |
-| Repeatable / economical | Technical pass; economics not established | Repeat install on same field/scope refused; guard paths fail safely. |
+| `createInstalledSensor` requires a real field for a field device | source-verified | `engine/info-sensors.ts#createInstalledSensor`, `#sensorAppliesToField` |
+| `buy_sensor` validates field existence before cash moves | source-verified | `tools/registry/info-economy.ts` order 79 |
+| Duplicate active gauge refused without debit or hours | source-verified + committed-artifact | `#duplicateActiveSensor`; `tests/duplicate-installs.test.ts` |
+| Install ids are unique across repeated purchases | source-verified | id template in order 79 (`sensors.length + index + 1`) |
+| `quantity > 1` refused with `DUPLICATE_SENSOR` | source-verified | order 79 guard |
+| Rain gauge mirrors to `SensorState.kind: 'soil_moisture'` | source-verified | `tools/registry/info-records.ts#toSensorState` |
+
+## Status
+
+**Fully functional** (source-verified): bind, uniqueness and non-destructive
+refusals are all present in current source. The `kind` mirroring choice is
+recorded under RG-04 rather than as an install defect. Not runtime-probed.

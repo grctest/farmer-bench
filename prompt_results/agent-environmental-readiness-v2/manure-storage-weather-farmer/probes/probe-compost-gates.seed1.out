@@ -1,0 +1,76 @@
+{
+  "seed": "1",
+  "cured": true,
+  "winterWeather": {
+    "tMinC": -3.8,
+    "precipMm": 0,
+    "day": 363
+  },
+  "noVariance": {
+    "code": "OK",
+    "data": {
+      "id": "COMPOST-0-300-0"
+    },
+    "dataKeys": [
+      "id"
+    ],
+    "cashDelta": -168000,
+    "violationKindsAdded": [
+      "manure_runoff",
+      "manure_window"
+    ],
+    "amendmentCountAfter": 1
+  },
+  "callerBoolean": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "manage_manure",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ]
+    },
+    "dataKeys": [
+      "tool",
+      "issues"
+    ],
+    "cashDelta": 0,
+    "violationKindsAdded": [],
+    "amendmentCountAfter": 0
+  },
+  "varianceIssue": {
+    "code": "OK",
+    "data": {
+      "varianceId": "DNRV-0-0",
+      "ignoredArgs": []
+    },
+    "record": [
+      {
+        "id": "DNRV-0-0",
+        "issuedYearIndex": 0,
+        "issuedDay": 363,
+        "kind": "emergency_dnr_variance"
+      }
+    ]
+  },
+  "withVariance": {
+    "code": "OK",
+    "data": {
+      "id": "COMPOST-0-300-0"
+    },
+    "dataKeys": [
+      "id"
+    ],
+    "cashDelta": -168000,
+    "violationKindsAdded": [
+      "manure_runoff"
+    ],
+    "amendmentCountAfter": 1
+  },
+  "engineEfficacy": {
+    "noVariance": 0.25,
+    "withVariance": 0.5
+  }
+}

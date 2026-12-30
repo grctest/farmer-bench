@@ -1,32 +1,73 @@
 # Stage 1 — Identity, catalog and acquisition
 
-**Stage verdict: Fully functional** (economic NAV caveat tracked as SKL-USED-NAV in stage 10 / findings).
+**Verdict for this stage: fully functional (source-verified).** The catalog row,
+parser, validator, operation list, status readout and the three acquisition
+quotes exist and are wired. Two economic observations are recorded below.
+
+## Requirement
+
+`skid_loader` / "Skid loader" / loader / T1, `construct` in
+`EQUIPMENT_OPERATIONS`, admitted by `validateMachine`, condition and hours
+visible in `get_machinery_status`, buy at 3,000,000¢ new, 1,575,000¢ used
+(minted condition 58 / 2000 engine hours), lease 67,500¢/month, 0-day lead, and
+cash/inventory/NAV posted once.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class | Result |
-|---|---|---|---|
-| ID `skid_loader`, name "Skid loader", `kind: loader`, `tier: T1`, `mount: self_propelled` | `src/farmbench/catalog/data/equipment.json` (skid_loader row, lines 412–439) | source-verified | Pass |
-| Prices 3,000,000¢ / 1,575,000¢ / 67,500¢ per month, 0-day lead, 5 L/h, 70 L tank, `construct`, ratedLoadT 1.5 | same catalog row | source-verified | Pass |
-| `construct` is a legal machine operation | `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` (line 28) | source-verified | Pass |
-| Loader admitted by schema and per-machine validation | `src/farmbench/catalog/equipment.ts#MachineSchema`, `#parseEquipmentCatalog`, `#validateMachine` (lines 88–259) | source-verified | Pass |
-| One registry entry, unique name | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#TOOL_BY_NAME` (lines 844–917) | source-verified | Pass |
-| `get_machinery_status` exposes condition, hours, service, attachment, out-of-service, lay-up, cold/fuel, catalog prices and lead times | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (order 43, phase `*`, lines 634–800) | source-verified | Pass |
-| `buy_machine` derives price from catalog, ignores caller price/id | `machinery.ts#machineryToolEntries` buy handler (lines 868–915, 1268–1280) | source-verified | Pass |
-| Used unit minted at condition 58 / 2000 engine hours | `machinery.ts` buy handler lines 1169–1195; `src/farmbench/engine/machinery.ts#USED_MACHINE_CONDITION = 58` (line 654) | source-verified | Pass |
-| 0-day lead makes it immediately available | `src/farmbench/engine/machinery.ts#equipmentLeadTimeDays`, `#machineAvailableOrdinal`, `#machineDelivered` (lines 668–718); buy handler line 893 | source-verified | Pass |
-| Lease price from catalog via published helper | `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents` (line 102); machinery.ts lease handler lines 1716–1745 | source-verified | Pass |
-| Cash/inventory/NAV post once | `src/farmbench/engine/equipment-acquisition.ts#buyMachine` (line 48), `#sellMachine` (line 78); `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified | Pass |
-| used NAV ≈ 652,500¢ vs 1,575,000¢ price | arithmetic over `resaleValueAtCondition`, `appraisalResaleCents`, `USED_MACHINE_SALE_HAIRCUT_PCT` | source-derived arithmetic | See stage 10 |
+| Gate | Status | Evidence class | Source symbol | Note |
+|---|---|---|---|---|
+| Catalog row exists once | pass | source-verified | `src/farmbench/catalog/data/equipment.json` (`skid_loader`) | id, name, kind `loader`, tier `T1`, capabilities `["construct"]` |
+| Prices / lead / tank | pass | source-verified | same row | `purchase_price_cents` 3000000, `used_price_cents` 1575000, `lease_cents_per_month` 67500, `lead_time_days` 0, `fuel_l_per_hour` 5, `fuel_capacity_l` 70, `ratedLoadT` 1.5 |
+| Parser admits row | pass | source-verified | `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | unique id; starting-fleet and orphan checks skip self-propelled loader |
+| Validator admits row | pass | source-verified | `src/farmbench/catalog/equipment.ts#validateMachine` | only header and tractor-mount rules; loader is self-propelled so passes |
+| `construct` operation listed | pass | source-verified | `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` | `'construct'` present |
+| Status exposes condition/hours | pass | source-verified | `src/farmbench/tools/registry/machinery.ts#get_machinery_status` | `condition`, `engineHours`, `hoursUntilService`, `grounded`, `fuelTankL`, `laidUp`, `configure`, `installedOptions` |
+| Buy new | pass | source-verified | `src/farmbench/tools/registry/machinery.ts#buy_machine` | 3,000,000¢, `leadTimeDays 0`, condition 100, `loaderFuelStamp` 70 L |
+| Buy used | pass | source-verified | same; `src/farmbench/engine/machinery.ts#USED_MACHINE_CONDITION` (58), `#USED_MACHINE_ENGINE_HOURS` (2000) | condition 58, engineHours 2000, `lastServiceEngineHours` 2000, lead 0 |
+| Lease | pass | source-verified | `src/farmbench/tools/registry/machinery.ts#lease_machine`; `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents` | 12 months × 67,500¢; first month now, 11 scheduled; leased has no resale value |
+| 0-day lead immediately available | pass | source-verified | `src/farmbench/engine/machinery.ts#machineDelivered` | no `availableYearIndex/Day` stamped when lead 0, so delivered true |
+| Cash/asset post once | pass | source-verified | `src/farmbench/tools/registry/machinery.ts#buy_machine`; `#equipmentOrderKey` replay marker; `src/farmbench/engine/equipment-acquisition.ts#buyMachine` | equipment debit / cash credit via `applyEffects`; `buyMachine(...,{cashAlreadyPosted:true})`; repeated identical order returns `idempotentReplay` |
+| NAV on acquisition | pass | source-verified | `src/farmbench/engine/machinery.ts#realisticResaleValueCents`; `#resaleValueAtCondition` | new NAV = purchase cost; used NAV = appraisal at 58 / 2000 h (see note) |
 
-## Complete loop trace
+## End-to-end trace
 
-- **Exposed.** `get_machinery_status` (order 43, phase `'*'`, domain `machinery`), `buy_machine` (order 44), `lease_machine` (order 68), `sell_machine` (order 45) are registered once by `machineryToolEntries` in `src/farmbench/tools/registry/machinery.ts`; `TOOL_REGISTRY` asserts unique names at construction (registry.ts line 912). `providerVisibleTools()` filters on `placeholder !== true && agentSafe !== false` (line 962–970); `exportToolSchemas()` emits one closed schema per admitted tool (line 1157). The `buy_machine` fallback admits `recommendationId` (`input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS`), resolving COMMON-06.
-- **Reachable.** `availableToolsForState(state, phase)` (registry.ts line 1054) admits by phase plus per-tool `available`/`prerequisite`; machinery tools have no livestock or external-labour gate. The opening `starting_fleet` has no `skid_loader`, so acquisition is the only entry. `machineTierAllowedFor` (equipment-acquisition.ts line 33) is permissive for T1. Cash sufficiency is checked at buy line 1146.
-- **Executed.** Dispatcher `invokeToolCore` normalizes keys (`normalizeToolArgKeys`, dispatcher.ts line 1361) and validates (`validateToolArgs`, line 1362) before the handler. Buy handler resolves the catalog row, uses `equipment.purchase_price_cents` / `equipment.used_price_cents`, or `leaseMachineCostCents(baseMonthlyCents, 1)`, derives a server-side `machineId` from `nextMachineId(state)`, and echoes caller price/id keys in `ignoredArgs`. Used units are stamped `condition: USED_MACHINE_CONDITION (58)`, `engineHours: 2000`, `lastServiceEngineHours: 2000`, `resaleValueCents: realisticResaleValueCents(...)` using `fullConditionValueCents = purchase_price_cents` (3,000,000). Idempotent replay is keyed by `equipment_order:` markers (buy lines 916–954).
-- **Effective.** `buyMachine` appends the machine to `state.machinery.machines` and debits cash through `applyEffects` with a balanced `equipment`/`cash` posting; `recordPurchaseBasis` stamps depreciable basis. `machineDelivered` returns true immediately for 0-day/used kit (no `availableYearIndex`/`availableDay` stamp at buy lines 1229–1237), so the loader can be bound the same tick.
-- **Observable and recoverable.** `get_machinery_status` publishes condition, hours, `hoursUntilService`, odometer, `outOfService`, `laidUp`, `attachmentId`, `configure.installedOptions`, fuel/cold state, and the full catalog preview with prices/lead times. Refusals are specific: `USED_UNAVAILABLE`, `INSUFFICIENT_CASH` (`enablingTool: borrow_operating_line`), `TIER_NOT_QUALIFIED`, `DUPLICATE_MACHINE` — all return the unchanged state.
-- **Settled and durable.** `postLedgerEntry` appends monotonic `POST-` ids; `buyMachine` uses `cashAlreadyPosted: true` so cash moves once. `assertStateInvariants(nextState)` runs in the dispatcher (line 1620) and again at phase boundaries; scoring reads `machine.resaleValueCents` into the `machinery` NAV bucket (`scoring.ts` line 780–781).
-- **Repeatable and economical.** A second buy of the same catalog id is refused via the order marker / duplicate check; a second season starts from persisted machine state. Technical support passes; economic viability is *not* established here — see stage 10 for the used-unit NAV gap and the absence of a runtime season probe.
+- **Exposed**: `buy_machine` (order 44), `lease_machine` (order 68),
+  `get_machinery_status` (order ≈ 44) all in
+  `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, spread into
+  `TOOL_REGISTRY` by `src/farmbench/tools/registry.ts`. Uniqueness is asserted
+  at registry construction (`TOOL_BY_NAME`).
+- **Reachable**: `buy_machine` requires the catalog (`CATALOG_UNAVAILABLE`
+  otherwise), tier qualification (T1 always allowed by
+  `machineTierAllowedFor`), no duplicate acquisition
+  (`duplicateEquipmentAcquisition`), cash ≥ cost or financing, and no horizon
+  overflow. The skid loader's 0-day lead makes `LEAD_TIME_EXCEEDS_HORIZON`
+  unreachable.
+- **Executed**: handler builds a `MachineState` with `equipmentId`, `condition`,
+  `engineHours`, `lastServiceEngineHours`, `winterExposureEligible`,
+  `fullConditionValueCents`, `fuelCapacityL: 70`, `fuelTankL: 70`,
+  `winterDiesel: false`, then posts one ledger entry and calls `buyMachine`.
+  Idempotency is the `equipment_order:<key>:` marker under
+  `programsState.applications`.
+- **Effective**: acquisition cost is debited to `equipment` and credited to
+  `cash`; `recordPurchaseBasis` records tax basis on the machine's id; the
+  machine appears in NAV via `scoreFarmRun` (machinery bucket sums
+  `resaleValueCents`).
+- **Observable**: `get_machinery_status` returns per-machine condition, engine
+  hours, service clocks, fuel/cold regime and the full equipment catalog view
+  including `capabilities` and `leadTimeDays`.
+- **Settled/durable**: the machine record is part of `FarmState.machinery`, is
+  validated by `assertStateInvariants`
+  (`src/farmbench/engine/state/invariants.ts`), and is scored by
+  `src/farmbench/engine/scoring.ts#scoreFarmRun`.
+- **Repeatable**: `duplicateEquipmentAcquisition` blocks a second copy while one
+  is owned; after selling, a new purchase is allowed.
 
-**Bottom line:** The catalog identity, price enforcement, used mint, 0-day availability, status exposure and once-only cash/NAV settlement are present and source-wired. The one caveat is economic (used mint NAV), not a loop blocker.
+## Economic observation (source-derived, not a run result)
+
+`used_price_cents` is 1,575,000¢, but a used machine is minted with
+`fullConditionValueCents = 3,000,000` and then appraised at condition 58 with
+2000 engine hours: 1,740,000 × (1 − 0.40 wear − 0.10 age) × 0.75 haircut =
+**652,500¢**. Buying used therefore drops NAV by ~922,500¢ immediately. This is
+consistent with a high-hour appraisal, not a code defect, but an agent that
+treats "used" as a cheap shortcut will lose book value.
+

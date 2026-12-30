@@ -1,34 +1,42 @@
-# Stage 2 — Site and soil: best and worst ground
+# Stage 02 — Site and soil: best and worst ground
 
-**Result: fully functional.** Gates E/R/X/F/O/S/P pass.
+## Scope
 
-## Trace
-
-| Layer | Current evidence |
-|---|---|
-| Public tool / action | `get_field_status` (`tools/registry/observability.ts#498`), `get_soil_report` (observe), `scout_field`, `spray_field`, `manage_irrigation`/`irrigate_field`. |
-| Exposed / schema | All registered once; read tools phase `*`; mutation tools gated by phase capacity and field state; caller pH/trafficability labels are not accepted as truth. |
-| Reachable | `createAgronomySystem` walks every field carrying a stand, deriving soil class, pH, water and trafficability from `state.fields[].soil`. The agent reads the same projections before committing. |
-| Handler / engine | Soil truth: `soil.ts#createSoil/#updateSoilWithFlux`, `#waterStress`, `#nutrientSufficiency`, `#phQualityFactor`, `#isTrafficable`, `#soilTrafficabilityReason`, `#dailyDenitrificationLossKgHa`, `#nutrientMassBalance`. Grading: `soil-grading.ts#soilClassYieldMultiplier/#SOIL_CLASS_YIELD_MULT`, `#compactionUplift`, `#stoneDamageProbability`, `#soilGradingQualityFactor`, `#limeStaleStatus`. Rotation memory: `crop-quality.ts#rotationPathogenPressure` with `ROTATION_PATHOGEN_HOST_GROUPS.cut_flowers='sclerotinia'`. |
-| Engine mutation | `applyPlantCompletion` folds `soilClassMultiplier`, `plantingFitness`, `seedbedFactor`, compaction/stone into `yieldPotentialPerAcre` and the persisted stand; `applyFieldOperationCompletion` settles pH, compaction and residue. |
-| Scheduler / Night | `advanceWeedSeedbank`, `decayHerbicideCarryover`, denitrification, lime staleness and grid quality settle in the per-tick agronomy pass (`agronomy.ts#createAgronomySystem`, `spatial/grid-tick.ts#gridTickEnabled`). |
-| Persisted state / invariants | Field soil, `compaction`, `stone`, `ph`, `managementZones`, `cropStand.soilClassMultiplier`; `assertStateInvariants` validates soil and stand bounds. |
-| Observation / alert | `get_field_status` publishes soil class, pH sufficiency, compaction, trafficability reason, stress and `soilGradingQualityFactor`-derived explain; `observe-alerts.ts#fieldDecisionProjection` projects field decisions with enabling tools. A sensitive neighbour is disclosed by `community.ts#nearestSensitiveNeighbour` via spray legal context. |
-| Ledger / NAV | Lime/soil amendments post through `soil-grading`/`crop-operations` ledger entries; NAV reads conditioned structures/fields through `scoring.ts#computeNav`. |
-| Evidence | **source-verified**. |
+Well-drained, trafficable, pH-correct, friable soil vs waterlogged, compacted, crusted/stony soil; rotation memory and spray-neighbour awareness before a flowering-block spray.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Soil class / pH / compaction / stone multipliers are read by crop decisions | `soil-grading.ts#soilClassYieldMultiplier/#compactionUplift/#stoneDamageProbability/#soilGradingQualityFactor`; `crop-completion.ts#applyPlantCompletion` | source-verified |
-| Trafficability gates fieldwork and is explained | `soil.ts#isTrafficable/#soilTrafficabilityReason`; `registry-work-order-harvest.ts#298-300` (`FIELD_NOT_TRAFFICABLE`) | source-verified |
-| Wet/frozen ground and stone penalties change persisted stand | `applyPlantCompletion` (`soilClassMultiplier`, `seedbedFactor`, `plowPenaltyFactor`) | source-verified |
-| Preceding susceptible crop changes pathogen pressure | `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS.cut_flowers='sclerotinia'`, `#rotationPathogenPressure` (live at `crop-quality.ts#675`, `perennial-blocks.ts#826`) | source-verified |
-| Sensitive neighbour visible before a spray | `tools/work-order-planning.ts#sprayLegalContextWithBuffer`, `community.ts#nearestSensitiveNeighbour`, `field-work-resistance.ts#sprayResistanceDecision` | source-verified |
-| Drainage / trafficability recovery | `tile-drainage.ts#drainedWaterloggingFactor/#drainageTrafficabilityGain`, `land-water.md#Drainage` | source-verified |
+| Exposed | pass | `get_soil_report`, `get_field_status`, `get_zone_detail`; soil helpers in `src/farmbench/engine/soil.ts` |
+| Reachable | pass | trafficability and soil-state are read before booking (`createHarvestWorkOrder` returns `FIELD_NOT_TRAFFICABLE`) |
+| Executed | pass | `isTrafficable`, `soilTrafficabilityReason`, `phQualityFactor`, `waterloggingStressFactor` called from agronomy tick |
+| Effective | pass | soil-class multiplier + planting fitness in `yieldPotential`; compaction dock `(1 - 0.2*compaction)` in `agronomy.ts`; waterlogging factor; `phQualityFactor` folds into nutrient/quality |
+| Observable | pass | field status exposes soil, trafficability reason, compaction, stone load alerts |
+| Settled/durable | pass | soil state persisted per field and zone |
+| Repeatable | partial | rotation host group live; no `ROTATION_INTERVAL_YEARS` row for `cut_flowers` (F-10) |
 
-**Interval-row caveat** — the rotation *interval* for `cut_flowers` is missing from
-`crop-quality.ts#ROTATION_INTERVAL_YEARS`, so a tight flower–flower rotation gets the
-`?? 1` default; the *host-group* pathogen pressure is still live. Tracked as CF-A6 (Low)
-in stage 6 / findings.
+## Trace
+
+| Element | Detail | Evidence class |
+|---|---|---|
+| Public tool/action | `get_field_status`, `get_soil_report`, `get_zone_detail`, `scout_field` | source-verified |
+| Schema | field status publishes `soil`, `trafficable`, compaction, `stoneLoad`; zone rows | source-verified |
+| Registration | `src/farmbench/tools/registry/observability.ts`, `.../field-work.ts` | source-verified |
+| Handler | `observability.ts#get_field_status` → `buildObservation` → `FieldObservation` | source-verified |
+| Engine mutation | `createAgronomySystem` per tick: `updateSoilWithFlux`, drainage, crusting, compaction relief | source-verified |
+| Scheduler/Night caller | `src/farmbench/engine/agronomy.ts#createAgronomySystem` (quarter-day pass) | source-verified |
+| Persisted state/invariants | `field.soil`, `field.compaction`, `field.stoneLoad`, `field.cropStand.cumulativeQuality`; validated by state invariants | source-verified |
+| Observation/alert | `soilTrafficabilityReason`, stone-load alert (`observe-alerts.ts` ~1816–1850), water-stress alert via `waterStressKyDiagnostics` | source-verified |
+| Ledger/NAV | soil tests/liming post to ledger via `applyLimeWorkOrder`/`applyFieldOperationCompletion` | source-verified |
+| Exact symbols | `src/farmbench/engine/soil.ts#isTrafficable`, `#soilTrafficabilityReason`, `#phQualityFactor`, `#waterStress`, `#nutrientSufficiency`; `src/farmbench/engine/yield.ts#yieldPotential`; `src/farmbench/engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS`, `#rotationPathogenPressure`, `#ROTATION_INTERVAL_YEARS`; `src/farmbench/engine/soil-grading.ts#stoneBruiseDockagePct` | source-verified |
+
+## Detail
+
+- Worst ground: waterlogged (`waterloggingStressFactor`/`drainedWaterloggingFactor`), frozen or wet trafficability gate (`soil.ts#isTrafficable`, ~95% field-capacity threshold), compaction dock (20% per unit), stone dockage/quality factor (`soil-grading.ts#stoneQualityFactor`), crusting at emergence (`crustingEmergenceLossFraction`, `replantTriggered`).
+- Rotation memory: `cut_flowers` is in the `sclerotinia` host group (`ROTATION_PATHOGEN_HOST_GROUPS`), so a preceding sunflower / dry bean / canola / sunflower_flowers raises `rotationPathogenPressure` and feeds harvest quality/settlement via `crop-quality.ts` (`cropQualitySaleOverlay` path line 712, `settlement` path 1957). `ROTATION_INTERVAL_YEARS` has **no** `cut_flowers` entry, so the interval silently defaults to 1 year (F-10).
+- Sensitive neighbour: drift/adjacency gates are generic (`crop-interventions.ts#applySprayDriftComplaints`, `driftSetbackDistanceM`), not flower-specific; a flowering-block spray uses the same neighbour checks and bee-drift alert (generic).
+
+## Status
+
+**Pass with gap** — soil/trafficability/rotation-pressure live; rotation interval unpublished (F-10). Evidence: `source-verified`; runtime not probed.

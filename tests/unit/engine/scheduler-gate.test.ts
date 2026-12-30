@@ -1063,6 +1063,93 @@ describe('outdoor work-window gate', () => {
       ).resumeAfterTick,
     ).toBeUndefined();
   });
+
+  test('an active order pauses when the work window closes', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing starting field or machine');
+    }
+    const active = forcedTillOrder(
+      state,
+      'WO-CLOSED-ACTIVE',
+      field.id,
+      machine.machineId,
+    );
+    const closed: FarmState = {
+      ...state,
+      workOrders: [active],
+      extendedSystems: {
+        ...state.extendedSystems,
+        workWindow: {
+          today: {
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+            smokeIndex: 80,
+            lightningWindow: false,
+            restartDelayHours: 0,
+          },
+        },
+      },
+    };
+    const result = runScheduler(closed, 2, state.clock, {
+      crew: 2,
+      machines: 2,
+      trucks: 0,
+    });
+    expect(result.state.workOrders[0]?.status).toBe('paused_weather');
+    expect(result.state.workOrders[0]?.progressPct ?? 0).toBe(0);
+  });
+
+  test('a queued order does not auto-dispatch while the window is closed', () => {
+    const state = buildStartingState(catalog);
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing starting field or machine');
+    }
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const queued = queueWorkOrder(
+      createWorkOrder({
+        id: 'WO-CLOSED-QUEUED',
+        operation: 'till',
+        fieldId: field.id,
+        acres: field.acres,
+        plan: { ...plan, areaRateAcH: 0.01 },
+        createdTick: 0,
+        machineId: machine.machineId,
+        operatorId: 'W-owner',
+      }),
+      'phase_capacity',
+    );
+    const closed: FarmState = {
+      ...state,
+      workOrders: [queued],
+      extendedSystems: {
+        ...state.extendedSystems,
+        workWindow: {
+          today: {
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+            smokeIndex: 80,
+            lightningWindow: false,
+            restartDelayHours: 0,
+          },
+        },
+      },
+    };
+    const result = runScheduler(closed, 2, state.clock, {
+      crew: 2,
+      machines: 2,
+      trucks: 0,
+    });
+    expect(result.state.workOrders[0]?.status).toBe('queued');
+    expect(result.state.workOrders[0]?.progressPct ?? 0).toBe(0);
+  });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).

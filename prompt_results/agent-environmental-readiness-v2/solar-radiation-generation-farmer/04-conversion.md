@@ -1,43 +1,95 @@
-# Stage 4 — Conversion
+# Conversion
 
-Question: does sunlight actually change energy output, or is conversion flat?
+## Does `convert_field_to_energy` make a real state change, and does sunlight change output?
+
+Yes to the state change. The tool is exposed as `convert_field_to_energy`
+(`src/farmbench/tools/registry/diversification.ts#diversificationToolEntries`,
+order 131, phase `M/A/E`) with a hand-written `inputSchema` carrying
+`technology` (enum `solar` | `wind`), `fieldId`/`field_id`, optional `acres`
+and `dry_run`. The `acres` schema is present and was exercised in the probe.
+
+On seed 1 at day 1, converting 1 acre of the 40-acre field returned `OK`:
+
+```json
+{ "siteId": "ENERGY-0-1", "fieldId": "F-001", "acres": 1,
+  "capitalCents": 900000, "annualRevenueCents": 120000,
+  "paybackYears": 7.5, "horizon": "multi-year",
+  "navDeltaCents": -330000, "decommissionLiabilityCents": 90000 }
+```
+
+The engine:
+
+- debits `equipment` and credits `cash` for `capitalCents`,
+- books 10% decommission liability to `accounts_payable` (`losses` debit) behind
+  a ledger once key,
+- adds a structure with 60% resale value (`DIVERSIFIED_RESALE_SHARE`),
+- stamps `field.energyUse = { technology, installedYearIndex, installedDay }`,
+- refuses a field with a crop stand (`FIELD_HAS_CROP`, enabling
+  `terminate_crop`), another enterprise / pasture / intercrop / aquaculture
+  occupancy (`FIELD_OCCUPIED`), or an existing `energyUse`
+  (`ALREADY_CONVERTED`); it checks cash (`INSUFFICIENT_FUNDS` with
+  `minStageAcres: 1`), the 20-site cap, and the booking once keys.
+
+Solar *output* is not computed at conversion time; it is priced later from the
+actual seeded radiation. The probe proves the wiring: the same 1-acre site
+settled 17,497 kWh on seed 1 (drought) vs 12,433 kWh on seed 5 (cool), a
+40.7% difference driven by the 6,561.5 vs 4,662.5 MJ/m² season totals. So the
+conversion does not lock in a flat contract independent of sunlight.
 
 ## What works
 
-- **source-verified** `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy`
-  (lines 683–845) is a real mutation: it refuses a cropped or already-converted field, caps sites at
-  `MAX_ENERGY_SITES` (20), charges `acres × capitalCentsPerAcre` through the ledger, books the 10%
-  decommission liability once behind a `decommission-book:` key, creates an `EnergySite` with
-  `capacityKw`/`performanceRatio` (lines 731–745), writes the field `energyUse` seam (785–793) and adds a
-  NAV-bearing structure (800–810).
-- **source-verified** replay protection is ledger-keyed: a prior `energy-capital:` or decommission
-  once key refuses a second conversion (lines 746–756), so a retried tool call cannot mint a free site.
-- **source-verified** `energyKwhForDay(solarMj, capacityKw, performanceRatio)` is the radiation → kWh
-  bridge (lines 108–117), and `energyCapacityFactor(condition)` derates by structure condition
-  (120–123). Radiation enters later at settlement, not at conversion.
-- **source-verified** `acres` is accepted by the hand-written tool schema
-  (`src/farmbench/tools/registry/diversification.ts:199-227`) and by `energyConversionQuote`
-  (lines 165–204), which caps at field acres and quotes capital/revenue/affordability.
+- Real balance-sheet mutation, real NAV structure, real ledger once keys
+  (`source-verified`, `runtime-probed`).
+- `energyUse` stops crop use and is enforced across the agronomy, transplant,
+  animal-enterprise and work-order paths (`source-verified`).
+- Staged conversion is genuinely available: `ENERGY_MIN_STAGE_ACRES = 1`
+  allows a $9,000 purchase where the full 40-acre field costs $360,000.
+- The conversion result exposes the multi-year horizon and NAV delta, so a
+  careful agent is warned (`horizon: "multi-year"`, `navDeltaCents`).
 
-## Gaps
+## What is broken or missing
 
-- Conversion itself is radiation-independent: capital and annual revenue are flat per acre, and the
-  site's `annualRevenueCents` never changes with actual solar. Only the separate settlement call prices
-  radiation. That is documented, but it means the site has no expected-yield field at conversion.
-- **Staged conversion is a dead end** (N2): a partial `acres` conversion charges only for those acres
-  but sets `energyUse` on the whole field (`agronomy.ts:1328-1338` skips it entirely), and a second
-  conversion is refused with `ALREADY_CONVERTED`. There is no extend tool.
-- The structure is written at 60% resale with no full-condition basis (lines 800–810), and
-  `applyStructureConditionWrite` (`machinery.ts:540-552`) then stamps that 60% as the permanent basis on
-  the first wear/repair write. A new site is an immediate 40% NAV write-off (N1).
-- `ENERGY_ECONOMICS` is marked "provisional" in its own doc comment with no calibration band and no
-  `PROVISIONAL_REGISTER` row (F5).
+1. **Mid-season conversions are credited with the wrong solar window.**
+   `settleEnergyContracts` sums the whole 365-day season solar total (passed
+   from the tool) and then multiplies by `operatingFraction =
+   (365 - installedDay + 1) / 365`. It does not sum the days the site actually
+   operated. For a late installation this over-credits solar: on seed 1 a
+   day-300 installation is credited 18.1% of the annual solar when days
+   300–365 are only 13.3% (1.36×), and day 330 is 9.9% vs 6.4% (1.54×); a
+   day-100 installation is under-credited by ~7.0%.
+   - Source: `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts`
+     (`operatingFraction` and `resourceKwh`);
+     `src/farmbench/tools/registry/diversification.ts` (`settle_energy_contracts`
+     handler sums days 1..365 via `energySeasonSolarMjTotal`).
+2. **The full-field quote hides the staged option.** `energyConversionQuote`
+   defaults `requested = fieldAcres`; `get_observation.energyQuotes` never
+   passes `acres` and never publishes `ENERGY_MIN_STAGE_ACRES`. An agent with
+   $100,000 sees `affordable: false` on the 40-acre quote and may not discover
+   the 1-acre path until it calls the tool and gets a failure.
+   - Source: `src/farmbench/engine/diversified-enterprises.ts#energyConversionQuote`,
+     `src/farmbench/engine/observe.ts` (`energyQuotes`).
+3. **`get_field_status` does not show the `energyUse` seam.** After a
+   successful conversion, a `get_field_status` row still has no `energyUse`
+   (or site id), so the field-level confirm step is missing.
+   - Source: `src/farmbench/tools/registry/observability.ts#getFieldStatus`.
+4. **The crop-use gate is tool-path dependent.** `plant_field` on the
+   converted field was stopped by the frost gate (`FROST_RISK`, not an energy
+   refusal) before reaching the `energyUse` check; the actual crop-use stop
+   lives in the work-order/scheduler path. The crop block is present in source
+   (`registry-work-orders.ts`, `agronomy.ts`, `transplants.ts`), but the
+   direct tool pre-check does not name it. An agent that overrides frost may
+   get a later, less clear refusal.
+   - Source: `src/farmbench/tools/registry-work-orders.ts`,
+     `src/farmbench/engine/agronomy.ts` (`field.energyUse !== undefined`).
 
-## Fix
+## Evidence
 
-- `convertFieldToEnergy`: persist the converted acres on the field seam and either allow a later stage
-  to extend the same site or refuse partial `acres` until an extend path exists.
-- Stamp a holding basis separate from the 60% sale quote (or otherwise recalibrate) so a brand-new site
-  is not marked at 60% of cost (N1).
-- Register both technologies (capital, annual revenue, capacity kW/acre, performance ratio) in
-  `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER` so coverage assertions can see them.
+- `runtime-probed`: seed 1 `convert_field_to_energy` with `acres: 1` and
+  `acres: 40`; error `INSUFFICIENT_FUNDS`; post-conversion `get_field_status`;
+  settlement kWh on seeds 1 and 5; crop attempt on converted field.
+- `source-verified`: `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy`,
+  `#energyConversionQuote`, `#energyNavDeltaCentsPerAcre`,
+  `#ENERGY_MIN_STAGE_ACRES`; `src/farmbench/tools/registry/diversification.ts`;
+  `src/farmbench/engine/state/field-state.ts` (`energyUse`).
+- `doc-derived`: `lat.md/enterprise-economics.md` ("Diversified enterprises",
+  "Energy lifecycle"), `lat.md/weather.md`.

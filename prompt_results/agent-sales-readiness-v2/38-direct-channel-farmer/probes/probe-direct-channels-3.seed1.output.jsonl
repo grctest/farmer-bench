@@ -1,0 +1,4 @@
+{"label":"capacity_exceeded_enabling","code":"CAPACITY_EXCEEDED","data":{"channel":"direct_csa","crop":"corn","requested":601,"remaining":600,"reason":"channel daily capacity is filled for this channel and day","enablingTool":"end_day"}}
+{"label":"advice_tool_end_day_attempt","code":"NOT_IN_REFLECTION","data":{"tool":"end_day","reason":"NOT_IN_REFLECTION","skippedDay":{"cause":"end_day only closes the reflection window","phase":"morning","day":2,"yearIndex":0,"enablingTool":"advance_one_day"}}}
+{"label":"real_day_advance","code":"OK","day":2}
+{"label":"livestock_direct_sale","code":"INSUFFICIENT_INVENTORY","channelAcceptsEggs":true,"data":{"productId":"eggs","quantity":10,"availableQuantity":0}}

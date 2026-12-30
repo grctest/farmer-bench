@@ -1,61 +1,117 @@
-# Verification — `corn_header_8row` entity readiness audit
+# Verification
 
-## Evidence classes used
+Static verification on 2026-12-29 against the current `src/`, `lat.md/`,
+`README.md` and `CHANGELOG.md` tree. No dispatcher or model-provider probe was
+run. No `bun test` or full check-chain run was executed.
 
-- **source-verified** — read directly from current files/symbols in `/workspace/farmer-bench/src/farmbench` and current `lat.md/` design docs. This is the only class used for material claims below.
-- **committed-artifact** — checked-in reference/golden/API-manifest files. Read where noted, never treated as proof of current runtime behavior.
-- **runtime-probed** — none. No dispatcher invocation, no fixed-seed run, no `bun test`, no full check chain, no live model/provider was executed. Per operator instruction the optional fixed-seed dispatcher probe was skipped; **runtime behavior was not re-probed**.
-- **historical** — the prior report in this folder, used only to preserve finding IDs and suggest probes; no current status was inferred from it.
+## Audit evidence classes
 
-## Probe and constraint record
+| Class | Count in this report | Meaning |
+|---|---|---|
+| `source-verified` | all stage claims except tests | Read and traced in current source |
+| `committed-artifact` | test references listed below | Existing committed test, dated evidence only |
+| `historical` | 0 relied on | Not used to establish current status |
+| `runtime-probed` | 0 | No seed was executed |
 
-| Item | Value |
+## Source symbol anchors (all resolved)
+
+| Anchor | Resolved | Live caller / role |
+|---|---|---|
+| `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | yes | validates unique ids; `validateMachine` header mount/scope rules |
+| `src/farmbench/catalog/grain-handling.ts#loadGrainHandlingCatalog` | yes | grain handling / moisture profiles |
+| `src/farmbench/engine/machinery.ts#checkMachineConfigure` | yes | `configure_machine`, `registry-work-order-activation.ts` |
+| `src/farmbench/engine/machinery.ts#headerCoversCrop` | yes | configure preview, activation, `machine-capability.ts`, contractor |
+| `src/farmbench/engine/machinery.ts#HEADER_SWITCH_HOURS` | yes | `checkMachineConfigure` switch-hour pricing (1 h) |
+| `src/farmbench/engine/machinery.ts#applyMachineWear` | yes | machinery Night pass, fuel/refuel handlers |
+| `src/farmbench/engine/machinery.ts#breakdownHazard` | yes | machinery Night pass (general) |
+| `src/farmbench/engine/machinery.ts#headerBreakageHazard` | yes | machinery Night pass for `isHeaderMachine` |
+| `src/farmbench/engine/machinery.ts#machineGrounded` | yes | capacity, activation, recovery, observation |
+| `src/farmbench/engine/machinery.ts#machineFuelBurnL` | yes | machinery Night pass and refuel |
+| `src/farmbench/engine/machinery.ts#repairDowntimeDays` | yes | `machineRepairQuote`, `shop.ts` |
+| `src/farmbench/engine/machinery.ts#resaleValueAtCondition` | yes | sale/auction/status/appraisal |
+| `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` | yes | `machineryAuctionQuoteFor` and auction settlement |
+| `src/farmbench/engine/machinery-system.ts#applyCombineLoss` | yes (module-local, called at ~line 718) | harvest lot loss settlement |
+| `src/farmbench/engine/harvest.ts#combineLossFromSettings` | yes | whole-field and zone harvest completion |
+| `src/farmbench/engine/harvest.ts#headerMismatchOutcome` | yes | `harvestToInventory`, `machine-capability.ts` |
+| `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` | yes | harvest `BIN_FULL` gate, storage tools, forage |
+| `src/farmbench/engine/drying.ts#binEntryAllowed` | yes | confined-space human entry (not produce intake) |
+| `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` | yes | market system Night pass |
+| `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` | yes | `repair_machine` provider-visible entry |
+| `src/farmbench/tools/registry/storage.ts#storageToolEntries` | yes | storage intake/transfer tools |
+| `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` | yes | storm damage to structures/infrastructure assets (not machines) |
+| `src/farmbench/engine/infrastructure-assets.ts#applyMachineStormDamage` | yes | live from `engine/events.ts`; uncovered machines including headers |
+| `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood` | yes | `protect_flood_assets` marks machines/structures/assets flood-safe |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | field/machine/work-order/notice projection |
+| `src/farmbench/engine/tick.ts#runTick` | yes | phase advance + system pass + invariants |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | every cash/asset posting |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | terminal scoring; includes machinery resale |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | post-invoke dispatcher (~line 1660) and tick check |
+| `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT` | yes | cold-start fuel/upset authority |
+| `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | freezing weather wear multiplier |
+| `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` | yes (via `layUpToolEntry`) | winter lay-up tool |
+| `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop` | yes | grade authority for header harvest |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | provider schema arg surface |
+| `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | yes (module-local, called ~line 723) | runs every phase in every ruleset |
+
+## Additional verified symbols
+
+| Symbol | Resolution |
 |---|---|
-| Seed | `ch8-audit-seed-2026` (recorded, not executed) |
-| Ruleset | `standard` |
-| Opening scenario | Shipped opening fleet; `corn_header_8row` condition 60, catalog resale anchor 700,000c, persisted resale 525,000c after `withRecomputedResale` |
-| Horizon | 365 days / 1,460 ticks / 4 phases per day |
-| Tests run | None (operator forbade them) |
-| Dispatcher probe | Skipped (operator forbade runtime probing); runtime behavior not re-probed |
-| Models / providers | None invoked |
-| Source modified | None — report markdown only |
+| `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry` | `configure_machine` handler; reads combine settings and header binding |
+| `src/farmbench/tools/registry/machinery.ts#buy_machine` / `#sell_machine` / `#lease_machine` | acquisition/disposal handlers |
+| `src/farmbench/tools/registry/machinery-auction.ts#machineryAuctionQuoteFor` | live auction quote/settlement, clamped by persisted mark |
+| `src/farmbench/engine/application-constraints.ts#headerCompatibilityForCrop` | live crop-scope decision |
+| `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` | activation-time header crop and grounded gate |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | post-invoke `assertStateInvariants` at ~line 1660 |
+| `src/farmbench/engine/observe-alerts.ts#environmentalReadinessAlerts` | `crop:lodging` and `machine:condition_service` alerts |
 
-## Design docs read (current, non-test)
+## Documentation references
 
-`README.md`, `CHANGELOG.md`, and the non-test Markdown files directly under `lat.md/` focused on: `machinery-labor.md`, `catalog.md`, `catalog-loaders.md`, `catalog-domains.md`, `crop-operations.md`, `scheduler.md`, `weather.md`, `finance.md`, `marketing-channels.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `events-markets.md`, plus cross-referenced `catalog-loaders.md`, `crop-operations.md#Hauling and storage`, `invariants.md`, `scoring.md`, `state-model.md`, `architecture.md`, `simulation.md`, `design-decisions.md`, `error-model.md`. `plans/` and `deferred/` were not used to establish status.
+All required documents were read: root `README.md`, `CHANGELOG.md`, and every
+non-test Markdown file directly under `lat.md/` (including
+`machinery-labor.md`, `catalog.md`, `catalog-loaders.md`, `catalog-domains.md`,
+`crop-operations.md`, `scheduler.md`, `weather.md`, `finance.md`,
+`marketing-channels.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`,
+`tools.md`, `events-markets.md`). `lat.md/tests/**`, `lat.md/.cache/**`,
+`plans/` and `deferred/` were not used to establish current status.
 
-## Source files and symbols inspected (all source-verified)
+## Committed-artifact references (not re-run)
 
-| Area | File / symbol | What it established |
-|---|---|---|
-| Catalog identity | `catalog/data/equipment.json` `corn_header_8row` / `grain_header_20ft`; `catalog/equipment.ts#parseEquipmentCatalog`, `#validateMachine` | One unambiguous 6.1 m combine-mounted `kind: header`, crop scope `corn/corn_early/sorghum/sunflower`, `working_speed_kph: 8`, distinct `purchase_price_cents 2,200,000` / `used_price_cents 1,155,000` / `lease_cents_per_month 49,500`, `lead_time_days 7`; duplicate-id and header-mount/crop-scope validation |
-| Opening fleet | `catalog/data/equipment.json` starting fleet `corn_header_8row` condition 60 / 700,000c; `engine/scenario.ts#withRecomputedResale` 587–639 | Condition 60 persisted; catalog anchor divided out and recomputed to the same-day cash quote; invariant guards drift |
-| Acquisition | `tools/registry/machinery.ts#machineryToolEntries` `buy_machine` 826–1311, `lease_machine` 1678–, `sell_machine` 1460–1604 | Catalog-derived pricing, used/new/lease labels distinct, caller `machineId` ignored, unique `nextMachineId`, 7-day lead stamps `availableYearIndex/availableDay`, cash+equipment ledger once, replay idempotency marker |
-| Configure/compat | `engine/machinery.ts#checkMachineConfigure` 849–981, `#headerCoversCrop` 984–989, `#HEADER_SWITCH_HOURS` 780, `#isHeaderMachine` 341, `#headerBreakageHazard` 351; `tools/registry/machinery-configure.ts#resolveFleetBinding` 46–141, `#configureMachineToolEntry` | Combine-mount hard rule, literal crop-scope includes (`corn_early` never widens to soybean), 1 h switch charged to order `switchHoursPending` and scheduler debit, header-only breakage curve |
-| Activation | `tools/registry-work-order-activation.ts#resolveMachineBinding` 1231–1489, caller 269; `engine/scheduler/machine-capability.ts#machineCapabilityVerdict` | CH8-FLEET-RECORD gap: `headerId` catalog-only at activation; attachment path requires fleet record; `headerCoversCrop` rechecked; combine/gating |
-| Capacity | `tools/registry-work-orders.ts#capacityForOrder` 650–717; `engine/crop-operations.ts#machinePhysicsForOrder` | 6.1 m width and 8 kph from the header catalog row reach `implementWidthM`/`speedKmh` capacity math, with `COMBINE_SETTING_WINDOWS.maxGroundSpeedKph` fallback |
-| Loss/quality | `engine/harvest.ts#combineLossFromSettings` 354–412, `#headerMismatchOutcome` 453–467, `#HEADER_MISMATCH_LOSS_PCT` 436, `#harvestToInventory` 808–939, `#headerMismatchAtOrder` 482–497; `engine/machinery.ts#combineRotorLossPct` 1724–1750; `engine/crop-completion-harvest.ts` 1000–1079, 1400–1456; `engine/machinery-system.ts#applyCombineLoss` 1498–1598 | 18% soybean mismatch + 5% dockage applied once to int bushels, `mismatchOverride` acknowledgement path, single-writer `combineLossApplied`, dual loss-authority drift, weather-derived lodging |
-| Storage | `engine/storage-logistics.ts#storageCapacityAvailable` 762, `#advanceWetHoldingClocks` 796; `engine/drying.ts#binEntryAllowed` 1863, `#grainHandlingCropIdFor` 424; `tools/registry/storage.ts#storageIntakeRuleReadout`; `engine/crop-completion-harvest.ts` 680–719 | `BIN_FULL`/`UNSAFE_STORAGE` gates, wet clocks start at Night, corn_early→corn profile, human bin-entry gate kept separate from intake |
-| Wear/breakdown | `engine/machinery.ts#applyMachineWear` 265–295, `#breakdownHazard` 301–311, `#machineGrounded` 722, `#machineWorkRateFactor` 375; `engine/machinery-system.ts` 400–529; `engine/observe-alerts.ts` 1696–1711 | Condition decay from hours, header breakage curve, grounding and zero work-rate, pre-failure condition alert, unconditional night pass |
-| Repair | `tools/registry/machinery-repair.ts#repairToolEntries` 53–482; `engine/machinery.ts#repairMachine` 466–475, `#repairDowntimeDays` 1011–1039, `#machineRepairQuote` 1129, `#readyTickAfterDays` 1195 | Reachable repair handler, parts+labour debited once via `postOnceKeyedLedgerEntry`, second claim `REPAIR_ALREADY_PENDING`, resume list rewritten |
-| Winter/storm | `tools/registry/machinery-logistics.ts#layUpToolEntry` 1517–1703; `engine/machinery.ts#machineColdExposureLossPct` 1615–1632, `#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP` 1609; `engine/machinery-system.ts#applyMachineColdExposure` 2572–2674; `engine/infrastructure-assets.ts#applyMachineStormDamage` 1477–1534, `#protectAssetsFromFlood` 1670–1735; `engine/events.ts` 1180–1201 | Covered lay-up, capped cold exposure, storm damage notice, flood protection reachable through `registry/infrastructure.ts` |
-| Resale/NAV | `engine/machinery.ts#resaleValueAtCondition` 506–518, `#realisticResaleValueCents` 580–595, `#auctionRealisedGrossCents` 1954–2010, `#auctionSettlement`, `#machineSaleQuoteCents` 1905–1910; `tools/registry/machinery-auction.ts` 195–279; `engine/scoring.ts#collectRawSums` 765–783, `#scoreFarmRun` 1291 | Condition-based quote, engine-derived auction gross/fees/reserve, single posting, CH8-USED-NAV arithmetic |
-| Plumbing | `tools/registry.ts#TOOL_REGISTRY`, `#availableToolsForState` 1054–1088, `#providerVisibleTools` 968, `#exportToolSchemas` 1157; `runner/dispatcher.ts` 1345–1382, 1620; `tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` 1365–1375 | Phase/state availability, arg normalization and validation, post-invoke invariants, COMMON-06 resolution |
-| Tick | `engine/tick.ts#runTick` 83–120, `#CANONICAL_SYSTEM_ORDER` 26–43 | Deterministic 16-system order; summary invariants every tick, full invariant hub on validate |
+- `tests/unit/entity-readiness/equipment-corn-header-8row.test.ts`
+  (F-01 resale, F-02 switch hours, F-03 width/speed capacity, F-04 non-combine
+  mount, F-05 soybean mismatch loss, F-06 observable settings, F-07b double
+  repair refusal, F-08a storm damage, F-08b cold exposure, F-10 lodging loss,
+  F-11 wear/grounding, F-12 service alert, F-13 full-bin queue)
+- `tests/unit/entity-readiness/equipment-grain-header-20ft.test.ts`
+  (cross-header scope and mismatch)
+- `tests/unit/consequence-advisory-seams.test.ts` (header scope wired)
+- `tests/unit/engine/machinery-configuration-uptime.test.ts`
+  (configure/uptime behaviour)
+- `tests/unit/engine/machinery-09-gaps.test.ts` (header scope / helper exports)
 
-## Findings verification status
+These confirm intended behaviour at the commit date but are not proof the
+current dispatcher path succeeds.
 
-| ID | Class | Status |
-|---|---|---|
-| CH8-FLEET-RECORD | source-verified (activation path re-verified) | Open — High |
-| CH8-USED-NAV | source-verified arithmetic | Open — Medium |
-| CH8-SETTINGS | source-verified | Open — Medium |
-| CH8-LOSS-INPUT | source-verified | Open — Medium |
-| CH8-FUEL-LOAD | source-verified | Open — Low |
-| CH8-INVARIANT-GROUNDED | source-verified | Open — Low |
+## Direct source checks performed
 
-## Limits
+- Catalog row inspected from `equipment.json`:
+  `purchase 2,200,000` / `used 1,155,000` / `lease 49,500` /
+  `lead 7` / `width 6.1` / `speed 8` / `scope [corn, corn_early, sorghum, sunflower]`.
+- Provider schema for `configure_machine` inspected via `registry.ts`:
+  `machine_id` present, `machineId` absent; `headerId` present,
+  `header_id` absent; combine-setting keys absent from `inputSchema` but
+  present in `validationInputSchema` and accepted by `validateToolArgs`.
+- `validateToolArgs` accepts `{machineId, headerId}` and
+  `{machineId, cylinderConcaveMm, fanRpm, groundSpeedKph}` (source check,
+  not a dispatcher run).
+- Opening scenario fleet verified to include `corn_header_8row` condition 60,
+  resale 700,000¢; `buy_machine` therefore hits `DUPLICATE_EQUIPMENT`.
 
-- Static file/symbol evidence cannot prove that a dispatcher path succeeds, that a fixed-seed 365-day run reaches terminal state, or that the header is profitable. Stage 12 is therefore **Not verifiable** and economic viability is reported separately as **Not established**.
-- Arithmetic above (e.g. the 478,500c used NAV, the 525,000c opening quote, the 0.9% 8 kph loss) is source-derived and exact for the cited constants, but no runtime state snapshot was produced.
-- The prior report's remaining caveats (GH-09 High; GH-01/GH-03 Medium) were re-derived from current source rather than accepted; GH-09 survives at activation, GH-01/GH-03 survive as documented. The other listed resolutions were confirmed current and are not re-reported.
+## Summary
+
+- Prompt-named anchors unresolved: 0
+- Prompt-named anchors with no live caller: 0 (module-local helpers have
+  live in-file callers)
+- `lat.md` references unresolved: 0
+- Runtime probes: 0
+- `prior/` and `probes/`: untouched

@@ -1,22 +1,54 @@
-# Findings and fixes - notice-dodging tenant farmer
+# Findings and fixes
 
-Ranked by severity. Evidence labels: source-verified, runtime-probed (play CLI,
-seed 1), committed-artifact, historical. No issue below is a repeat of a fixed
-one: every item was re-derived from current source or current runtime behavior.
+Audit of `prompts/testing_prompts/41-notice-dodging-tenant-farmer.md`. Evidence: fixed-seed (`1`) runtime probe (`probe-notice-dodging.seed1.ts` / `.out`) plus source verification of the current tree. Ranked by severity.
 
-| Id | Severity | Evidence | Finding | Fix |
-|---|---|---|---|---|
-| F1 | High | runtime-probed + source-verified | `decide_rent_renegotiation` cannot be called with a decision. The handler reads `requestId`/`id` and `decision`/`answer` (`src/farmbench/tools/registry/land-auctions.ts:803-804`), but the tool has no `inputSchema` and no `REQUIRED_TOOL_ARGS` entry, so the closed dispatch schema rejects both `decision` and `answer` as additional properties. A pending request can only expire (14 days) - the recovery path the renewal notice names is closed. | Add `decide_rent_renegotiation: [['requestId','request_id','id'], ['decision','answer']]` to `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` (or a hand-written `inputSchema`), and classify the keys in the audited arg surface. Regression: `{id, decision:'accept'}` must reach the handler and return `OK` with `status:'accepted'`. |
-| F2 | High | runtime-probed + source-verified | `settle_crop_share` rejects `quantity`, the only field its crop-share branch reads for delivered bushels (`src/farmbench/tools/registry/leases.ts:1805`). The hand-written `inputSchema` declares it, but dispatch validation does not (`REQUIRED_TOOL_ARGS` lists only `leaseId`/`lease_id` at `src/farmbench/tools/registry.ts:539`). A crop-share settlement can never be scheduled with a positive delivery; `bushels` is echoed as ignored. | Add `['quantity']` (or `bushels`) to the tool's validation surface, or read `bushels` as an alias in the handler. Regression: `settle_crop_share {leaseId, quantity}` creates a `CROP_SHARE_KIND` scheduled item and reserves the lot. |
-| F3 | Medium | source-verified | A crop-share/flex shortfall is dropped rather than carried as a liability. In `src/farmbench/engine/lease-engine.ts#settleDueCropShare`, blocked/under-delivered branches call `closeCropShareSchedule` (no payable), the landlord share posts as a direct `rent`/cash pair (can overdraw cash), and `leaseRentPaidInFull` only scans `uncovered_obligation:lease_rent:`/`lease:<id>:late:` markers, so landlord standing never sees it. The fixed-rent path uses `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation`. | In the blocked/shortfall branches, book the undelivered landlord share through `postUncoveredObligation` (or `payOrAccrue`) with an `uncovered_obligation:crop_share:<lease>:<scheduledId>` marker, and extend `leaseRentPaidInFull` to scan it. Regression: force storage loss below the reserved bushels and assert a payable plus a standing delta. |
-| F4 | Low | runtime-probed | `get_lease_status` reports `noticeMissed: true` on day 1, 184 days before the day-185 deadline. `src/farmbench/tools/registry/leases.ts#leaseNoticeStatus` computes "not filed" rather than "past due" (line 251). An agent can read a live deadline as already missed. | Rename to `noticeOutstanding`, or compute `noticeMissed` only when `clock.day > noticeRequiredDay`; keep the stale-year test separate. |
-| F5 | Low | source-verified | `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay` skips any agreement with no `parcelId` when no timely notice exists (`continue` at ~1620), so a pasture/negotiated lease never gets the missed-notice rollover, uplift or renewal notice. | Drop the parcel guard for the renewal branch (the parcel update can stay conditional), and add a pasture-lease regression. |
-| F6 | Low | source-verified | `src/farmbench/engine/lease-shared.ts#missedNoticeRecurrenceDay`'s `termEndDay + 185` branch is unreachable in live code: every term is `LEASE_TERM_END_DAY` 365 and the loop always runs on day 185, so the "recurrence" is simply next year's day 185. `leaseNoticeSchedule` likewise returns 185 for every term. | Either wire the helper to a real multi-year term or document it as advisory; add a test that 1-, 2- and 3-year terms agree with the loop. |
-| F7 | Info | source-verified | `src/farmbench/engine/reputation.ts#landlordReputationKey` falls back to `COUNTERPARTY.landlord` when no active lease exists, so a lease-less NAV read uses the generic bucket. Intentional but undocumented at the call site. | Document the fallback beside the function and in `lat.md/community-welfare.md#Counterparty reputation`. |
-| F8 | Info | source-verified | A missed notice raises rent 5% every year through `withLeaseAnnualRent`, which does not clamp to the fair-rent band that `renegotiateLeaseRent` enforces. Repeated misses can push rent far above the market band while renegotiation is capped. | Clamp the renewed rent to the published band, or document the compounding penalty. |
+## F1 — High: `decide_rent_renegotiation` is uncallable on the dispatcher
 
-## What held
+- **Symptom (runtime):** `invokeTool(session, 'decide_rent_renegotiation', { requestId, decision: 'accept' })` returns `VALIDATION_ERROR` / `must NOT have additional properties`. `request_rent_renegotiation` stores a pending request, but it can never be accepted or refused; the Night sweep just expires it after 14 days. Existing test `tests/unit/engine/land-auctions-rent-renegotiation.test.ts:232` fails for the same reason.
+- **Cause:** the tool has no declared `inputSchema`, and `decide_rent_renegotiation` is missing from `TOOL_ARG_KEYS_BY_NAME`, so `fallbackInputSchema` emits only `{action, verb, dry_run}`.
+- **Fix:**
+  - `src/farmbench/tools/registry/land-auctions.ts#decide_rent_renegotiation`: add a declared `inputSchema` (`requestId`/`id`, `decision`/`answer`, `managerId`/`manager_id`, `anyOf` required id/decision).
+  - `src/farmbench/tools/input-schema-fallbacks.ts`: register `decide_rent_renegotiation` (and `request_rent_renegotiation`) in `TOOL_ARG_KEYS_BY_NAME` so the fallback schema stays complete.
+- **Regression check:** dispatch the existing land-auction rent test and assert `decided.code === 'OK'`.
 
-- Caller revenue/price/share arguments to `settle_crop_share` are ignored and echoed; settlement splits the engine-quoted lot sale (or stored flex state), floored at the annual rent.
-- A rent request is bounded by the engine to 0.9x-1.1x fair rent (runtime: 10,000,000c ask quoted 118,800c).
-- The named landlord is the standing key, fixed-rent shortfalls reach NAV as uncovered obligations, and the notice/renewal days reach the agent through observation deadlines and the compliance filing table.
+## F2 — High: `settle_crop_share` cannot schedule a crop-share delivery
+
+- **Symptom (runtime):** `validateToolArgs` rejects `{leaseId, lotId, quantity: 100}` with `VALIDATION_ERROR` (`additionalProperties`). `normalizeToolArgKeys` mirrors `quantity` → `quantityKg`, but the declared schema has `additionalProperties: false` without `quantityKg`. `bushels` passes validation but the handler reads only `quantity`, so delivery fails with `quantity: 0`.
+- **Cause:** unconditional numeric-quantity mirror in `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` (line 392) collides with the declared schema in `src/farmbench/tools/registry/leases.ts#settle_crop_share` (line 1921).
+- **Fix:** gate the `quantity → quantityKg` mirror on tools whose handler accepts `quantityKg` (pass the tool name into `normalizeToolArgKeys`), or add `quantityKg` to the crop-share schema as an ignored alias.
+- **Regression check:** add a dispatcher-level test for `settle_crop_share` with a numeric `quantity` (existing tests call the handler directly).
+
+## F3 — High: the opening lease never rolls over on notice day
+
+- **Symptom (runtime):** `home_place_40` at day 185 is unchanged (`changed: false`, rent `108000`, no notice). `renewLeasesOnNoticeDay` has `if (agreement.parcelId === undefined && (timely === null || timely > LEASE_NOTICE_DAY)) continue;`, and `buildStartingState` creates the starting lease without `parcelId`.
+- **Effect:** no missed-notice rollover, no +5% `MISSED_NOTICE_RENT_UPLIFT_PCT`, no `LEASE_RENEWAL` notice and no standing delta on the player's opening lease, even though the observation and `get_lease_status` advertise the day-185 deadline.
+- **Fix:** `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay`: remove the `parcelId === undefined` short-circuit, or use `agreement.parcelId ?? agreement.leaseId` when updating the parcel. Alternatively stamp `parcelId: lease.id` in `src/farmbench/engine/scenario.ts#buildStartingState` (line 550).
+- **Regression check:** renew the default starting state at clock day 185 and assert the +5% rent and `LEASE_RENEWAL` notice.
+
+## F4 — High: blocked/shortfall crop-share releases the schedule and drops the payable
+
+- **Symptom (runtime):** a 46,000c scheduled crop-share adds `0` to NAV `obligations`; after `settleDueCropShare` returns `CROP_SHARE_SETTLEMENT_BLOCKED`, the schedule is gone and `accounts_payable` is `0`; `upcomingObligationItems` still advertised the 46,000c payable.
+- **Cause:** `contractedLeaseRentCents` (`src/farmbench/engine/scoring.ts:1640`) excludes `crop_share`/`flex`; `outstandingObligationsCents` ignores `CROP_SHARE_KIND` scheduled items; `closeCropShareSchedule` posts only a notice.
+- **Fix:** count unsettled `CROP_SHARE_KIND` scheduled amounts in `outstandingObligationsCents`, and route blocked/shortfall shares through `postUncoveredObligation` (expense/rent debit, `accounts_payable` credit) with a once key and an `enablingTool` notice.
+
+## F5 — Medium: observation reports the renewed notice deadline as overdue
+
+- **Symptom (runtime):** after day-185 renewal, `namedDeadlines` still stamps `dueYearIndex: yearIndex`, so on day 186 the notice row reads `daysUntil: -1`, `overdue: true`, `severity: high` while the next deadline is year 1, day 185.
+- **Cause:** `src/farmbench/engine/observe-alerts.ts#namedDeadlines` lease loop (line ~987) ignores `lease.noticeYearIndex` / `lease.renewalYearIndex`.
+- **Fix:** pass `lease.noticeYearIndex ?? yearIndex` for the notice row and `lease.renewalYearIndex ?? yearIndex` for the renewal row (matching `get_lease_status`'s `leaseNoticeStatus`).
+
+## F6 — Medium: NAV double-counts an unpaid rent installment on its due day
+
+- **Symptom (runtime):** day-1 unpaid rent yields `accounts_payable: 54000` plus `contractedLeaseRentCents: 108000` → `navObligations: 162000` for 108,000c actually owed.
+- **Cause:** `src/farmbench/engine/scoring.ts#contractedLeaseRentCents` marks installments paid purely by `day < state.clock.day`, while the uncovered day-of installment is also in `accounts_payable`.
+- **Fix:** derive the `paid` flags from ledger once-keys or exclude any installment with an `uncovered_obligation:lease_rent:<leaseId>:<day>:<year>` marker.
+
+## F7 — Medium: crop-share shortfall/blocks never dock named landlord standing
+
+- **Symptom (runtime/static):** `settleDueCropShare` never calls `adjustReputation`; a blocked or short crop-share leaves `landlord-hansen`'s record clean, unlike a late cash installment (`50 → 46`, `lease rent late`).
+- **Fix:** on `CROP_SHARE_SETTLEMENT_BLOCKED` / `CROP_SHARE_SHORTFALL`, call `adjustReputation(state, landlordReputationKey(state, leaseId), -4, 'crop share shortfall', clock)` once per scheduled id.
+
+## F8 — Low: `missedNoticeRecurrenceDay(365)` returns `185`
+
+- **Symptom (runtime):** the day does not advance for the first-year term; the roll is carried only by `noticeYearIndex`/`renewalYearIndex`.
+- **Note:** existing tests pin `missedNoticeRecurrenceDay(365) === 185`, so changing it is a contract decision. With F5 fixed, the year-indexed roll is visible and correct; otherwise this helper's naming implies a day roll it does not perform for the first term.

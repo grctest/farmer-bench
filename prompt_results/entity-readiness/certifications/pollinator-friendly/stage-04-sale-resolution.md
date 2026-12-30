@@ -1,53 +1,51 @@
-# Stage 4 - Sale or payment resolution
+# Stage 04 — Sale or payment resolution
 
-**Verdict: Partial.** `resolveCertificationSale` is the single state-derived premium authority for the main crop and livestock outlets, it pays only with complete records, and a caller cannot pass a premium. Two defects remain: the acreage proration compares acres with product units and resets per sale (so honest bulk sales underpay and split sales multiply the premium), and several cash crop outlets never call the resolver.
+**Verdict: Partially functional (`source-verified`).**
+The gate is applied by every eligible outlet and no caller can name a premium, but with PF-01 in place the gate always falls through to "withheld" for a pollinator crop claim because records cannot complete.
 
-Worked example: seed `1`, `realism_v1`, `standard` opening, 365 days / 1,460 ticks. Soybean catalog price 1,150 c/bu; 40 acres at APH 55 bu/ac = 2,200 bu.
+## Public surface and outlets
+
+`resolveCertificationSale` (`src/farmbench/engine/certifications.ts:1133`) is the only function that computes a certification premium. There is no caller-supplied premium or certification argument on any sale tool.
+
+| Outlet tool | Call site | Definitions | Sale units | Records gate | Withheld response |
+|---|---|---|---|---|---|
+| `sell_spot` | `src/farmbench/tools/registry/markets-tool-sell-spot.ts:388` | `context.catalog.certifications.certifications` | `quantity` | `resolveCertificationSale` → `certificationPremiumPct(..., {requireRecords:true})` | `premiumWithheldReason`, `recordsIncompleteApplicationIds`, `suspendedApplicationIds`, `enablingTool: 'log_certification_record'` |
+| `sell_direct` | `src/farmbench/tools/registry/market-channels.ts:1280` | catalog definitions via outlet context | sale units | same | `premiumWithheldReason` + ids (no `enablingTool`) |
+| `settle_elevator` | `src/farmbench/tools/registry/logistics.ts:1998` | catalog definitions | ticket units | same | ticket line with withheld reason + `enablingTool` |
+| `settle_specialty_contract` | `src/farmbench/tools/registry/markets-specialty.ts:1906` | `context.catalog.certifications.certifications` | settled quantity | same | `certificationWithheldReason` |
+| `send_to_processing` | `src/farmbench/tools/registry/markets.ts:2336` | catalog definitions | processed quantity | same (`processorOutlet`) | withheld reason |
+| `sell_forage` | `src/farmbench/tools/registry/markets.ts:1314` | `certificationsWithTransitional` | forage quantity | same | premium pct only (no withheld reason) |
+
+## Trace: eligibility → premium → ledger
+
+1. **Active claims only.** `activeCertifications` (`certifications.ts:246`) returns applications whose derived `certificationStatus` is `certified`; `applying`, `suspended` and `expired` claims cannot pay.
+2. **Crop coverage.** `certificationCoversCrop(definition, cropId)` (`certifications.ts:234`) rejects crops outside `crop_ids` (corn, wheat etc. get 0%). `resolveCertificationSale` filters `active` by `certificationCoversCrop` on the market-normalized crop id.
+3. **Outlet rules.** `local_csa` requires the channel's `requires_certification` to match; livestock-product certifications are withheld at non-processor outlets. `pollinator_friendly` has no outlet-specific restriction and no `product_ids`.
+4. **Records authority.** `certificationPremiumPct(..., { requireRecords: true })` (`certifications.ts:275`) skips any application where `certificationRecordsComplete` (`certifications.ts:614`) is false. There is no other route to a nonzero percentage.
+5. **Audit side-effect.** For each active application with incomplete records, `resolveCertificationSale` calls `certificationAuditDecision` (annual seeded draw). A fired draw suspends the claim via `suspendCertification`, calls `recordViolation({kind:'certification_fraud'})`, and sets `fraudCaught` (premium 0). A skipped draw leaves the claim active but withheld.
+6. **Withheld notice.** If an eligible percentage exists but records are incomplete (or suspended), the outcome carries `premiumWithheldReason` and a `CERTIFICATION_PREMIUM_WITHHELD` notice; state otherwise keeps the unsold cropped inventory.
+7. **Volume cap.** For a crop certification the premium is bounded by a persisted cumulative ledger: `capUnits = application.acres * 200`; `used` is read from `programsState.funds['cert_premium_units:<applicationId>:<yearIndex>']`; `paidPct = basePaidPct * eligibleUnits / saleUnits`; the ledger is updated in the returned state. Re-sending the same sale is idempotent at the dispatcher (`invokeTool` / `dispatcher` call-id content key) and the cumulative ledger caps repeated small sales.
+8. **Price application.** `sell_spot` computes `effectivePrice` from the canonical quote × `(1 + certificationPremiumPct/100)` before settlement (`markets-tool-sell-spot.ts:695,716`). `settle_specialty_contract` applies the same `(1 + pct/100)` to payable cents.
+9. **Settlement persistence.** The sold state is returned from the outlet handler and consumed by lot/ledger posting; sale tools accept and echo caller price args but never use them for the certification premium.
 
 ## Evidence matrix
 
-| Gate | Reality | Evidence | Class |
+| Gate | Check | Evidence class | Result |
 |---|---|---|---|
-| Exposed | Premium is applied inside `sell_spot`, `sell_direct` (market channels), `settle_elevator`, specialty settlement, the forage sale and livestock-product sales. | `markets-tool-sell-spot.ts:390-403`; `market-channels.ts:1179-1191`; `logistics.ts:1866-1889`; `markets-specialty.ts:1741-1810`; `markets.ts:854-905`; `registry-livestock-sales.ts:912-934` | source-verified |
-| Reachable | The certification must be active (`certified`) and cover the sold crop id; no caller argument is needed. | `src/farmbench/engine/certifications.ts:246-269,1039-1084` | source-verified |
-| Executed | `resolveCertificationSale` computes eligible and record-gated premiums, runs the seeded sale audit, suspends caught claims and posts the fraud fine. | `src/farmbench/engine/certifications.ts:1039-1223` | source-verified |
-| Effective - record gate | `requireRecords: true` means incomplete records pay 0% and emit the withheld reason. | `src/farmbench/engine/certifications.ts:1132-1150,1181-1204` | source-verified |
-| Effective - every eligible outlet | Forward-contract delivery (`marketing-contracts.ts:1279-1304`), Night limit-order fills (`market-system.ts:1785-1800`) and negotiated sales (`advanced-systems.ts:780-798`) call `sellSpotLot` directly without the resolver. | as cited | source-verified |
-| Effective - caller cannot forge | Sale tools take no certification/premium argument; price-like caller args are rejected or echoed (`sell_spot` rejects them, `settle_elevator` echoes them). | `markets-tool-sell-spot.ts:249-261`; `logistics.ts:2108-2113` | source-verified |
-| Effective - proration | `premium_pct * min(1, application.acres / saleUnits)` per sale; `saleUnits` is the lot quantity in its product unit (bu, lb, kg, head, bunches). | `src/farmbench/engine/certifications.ts:327-330`; call sites above | source-verified |
-| Observable | `certificationPremiumPct`, `premiumWithheldReason`, `recordsIncompleteApplicationIds`, `suspendedApplicationIds` and `enablingTool` appear in most sale results; only the forage sale publishes `certificationProrationBasis`. | `markets.ts:894-895`; `markets-tool-sell-spot.ts:921-937`; `logistics.ts:2090-2106`; `market-channels.ts:1353-1365` | source-verified |
-| Recoverable | Records can be filed before retrying; a suspended claim can be reinstated for a fee. | stages 3 and 7 | source-verified |
-| Durable | The premium is embedded in the posted sale price, not a second posting; suspension at sale persists in the returned state. | `markets-tool-sell-spot.ts:691-785` | source-verified |
+| Exposed | Every qualifying pollinator outlet calls `resolveCertificationSale` | `source-verified` | Pass |
+| Reachable | A certified, complete pollinator claim yields 6% on eligible crops | `source-verified` logic | Logic pass; **record path blocked by PF-01** |
+| Executed | Premium only with `certificationRecordsComplete` (no caller override) | `source-verified` | Pass |
+| Effective | Premium multiplies sale price; capped at 200 units/acre/year by persisted ledger | `source-verified` | Pass |
+| Effective | Ineligible crop yields 0 premium | `source-verified` (`certificationCoversCrop`) | Pass |
+| Observable | Withheld path returns reason + ids (+ `enablingTool` on spot/elevator) | `source-verified` | Pass (direct/forage omit tool) |
+| Safe | Caller cannot forge premium or certification | `source-verified` (no argument; ignored price args echoed) | Pass |
+| Idempotent | Duplicate identical sale call is deduplicated; cumulative cap covers repeats | `source-verified` (dispatcher idempotency; ledger) | Pass |
 
-## Trace
+## Other grain outlets (no premium, therefore no gate)
 
-| Element | Value |
-|---|---|
-| Public tools/actions | `sell_spot`, `sell_direct`, `settle_elevator`, `settle_specialty_contract`, `sell_forage`, `sell_product`, `send_to_processing`. |
-| Exact schema | Each takes lot/product, quantity and optional ids; none declares a certification or premium argument. Price-like keys are rejected (`sell_spot`) or echoed (`ignoredArgs`). |
-| Registration / availability | Market/livestock domains, `M/A/E`; no certification prerequisite. |
-| Handler | The call sites listed in the matrix. |
-| Engine mutation | `resolveCertificationSale` (`certifications.ts:1039-1223`), then `sellSpotLot` settles the price with the premium baked in. |
-| Scheduler / Night caller | Night limit fills (`market-system.ts`), forward deliveries (`marketing-contracts.ts`) bypass it; the Night certification audit is separate (`lending-night.ts:132-144`). |
-| Persisted state | Sale ledger rows, inventory decrements, `programsState.applications` audit markers, suspension fields, compliance violations. |
-| Invariants | `assertCertifications`; ledger balance; `settleCertificationFraudFines` keeps one fine per recorded violation. |
-| Observation / alert | Sale result fields above; `CERTIFICATION_PREMIUM_WITHHELD` notice. |
-| Ledger / NAV | Premium raises `crop_sales` (or proceeds) once through the sale price; the fraud fine debits `fines`; suspension moves `certificationNavCents`. |
-| Source symbols | `resolveCertificationSale`, `certificationPremiumPct`, `activeCertifications`, `certificationOutletMatches`, `certificationRecordsComplete`. |
-| Evidence class | source-verified; runtime behavior **not re-probed**. |
+`deliver_to_coop` (`community.ts:766`), `trade_with_neighbour` (`community.ts:1131`), `settle_negotiated_sale` (`advanced-systems.ts:813`) and the finished-good helper (`markets.ts:281`) call `sellSpotLot` directly without `resolveCertificationSale`. They therefore pay no certification premium at all, so they cannot be used to claim one or bypass the records gate. The premium is only offered at the outlets listed above. If product intent is that every crop outlet awards the certification premium, those four would need the same gate; as implemented there is no money-mint route, only a "no premium elsewhere" asymmetry.
 
-## Proration arithmetic (source-derived, seed `1`, `realism_v1`, `standard`, 365 days)
+## End-to-end consequences today
 
-| Case | Enrolled acres | Sale units | Rate | Premium on 2,200 bu x 1,150c |
-|---|---|---|---|---|
-| One bulk sale | 40 | 2,200 bu | 6% x 40/2,200 = 0.109% | ~2,760 cents |
-| 55 sales of 40 bu | 40 | 40 bu each | 6% each | ~151,800 cents |
-| One 1-bu sale | 1 | 1 bu | 6% | ~69 cents per call |
-
-The same formula is applied to kg, lb, head and bunches, so the ratio has no consistent unit.
-
-## Findings
-
-- **CER-02 (High)** - proration mixes acres with sale units and resets per sale; honest bulk sales are underpaid by roughly two orders of magnitude and split sales multiply the premium without a cumulative cap. The result fields `prorationBasis`/`enrolledAcres` exist but are dropped by every caller except the forage sale.
-- **PF-N11 (Medium)** - three cash crop outlets (forward delivery, limit-order fill, negotiated sale) bypass `resolveCertificationSale`, so the same claim pays no premium there and the records/audit gate is not applied there.
-- **PF-N6 (Medium)** - the low-drift practice the premium depends on is recorded from self-declared ticket fields (stage 2).
+- `pollinator_friendly` is enrolled, then no field record can corroborate → `recordsComplete` false → every sale returns `premiumPct: 0` and a withheld notice. The 6% premium cannot be realised on a crops-only farm.
+- If a herd procedure is filed as a record (wrong-domain path), the sale pays 6% up to the 200 units/acre/year cap. The gate itself is then honest (it reads persisted completeness, not a caller label).

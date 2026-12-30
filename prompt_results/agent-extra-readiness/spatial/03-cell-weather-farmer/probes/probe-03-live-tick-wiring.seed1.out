@@ -1,0 +1,453 @@
+{
+  "seed": "1",
+  "plant": {
+    "code": "OK",
+    "plantedZones": [
+      {
+        "id": "Z-01",
+        "crop": "corn"
+      },
+      {
+        "id": "Z-02",
+        "crop": "corn"
+      }
+    ]
+  },
+  "wetDay": {
+    "day": 178,
+    "precipMm": 25.9,
+    "isWetDay": true,
+    "windMs": 10,
+    "windDirectionDeg": 123,
+    "convectiveCellIntensity": 0.958
+  },
+  "phases": [
+    {
+      "clock": {
+        "yearIndex": 0,
+        "day": 177,
+        "phase": "afternoon",
+        "ticks": 705
+      },
+      "phase": "morning",
+      "dirtyBefore": 0,
+      "dirtyClosed": 0,
+      "fieldQDay": 1,
+      "qDayByZone": {}
+    },
+    {
+      "clock": {
+        "yearIndex": 0,
+        "day": 177,
+        "phase": "evening",
+        "ticks": 706
+      },
+      "phase": "afternoon",
+      "dirtyBefore": 52,
+      "dirtyClosed": 0,
+      "fieldQDay": 1,
+      "qDayByZone": {}
+    },
+    {
+      "clock": {
+        "yearIndex": 0,
+        "day": 178,
+        "phase": "morning",
+        "ticks": 708
+      },
+      "phase": "night",
+      "dirtyBefore": 52,
+      "dirtyClosed": 52,
+      "fieldQDay": 0.947,
+      "qDayByZone": {
+        "Z-01": 0.947406,
+        "Z-02": 0.947406
+      }
+    },
+    {
+      "clock": {
+        "yearIndex": 0,
+        "day": 178,
+        "phase": "morning",
+        "ticks": 708
+      },
+      "phase": "night",
+      "dirtyBefore": 52,
+      "dirtyClosed": 52,
+      "fieldQDay": 0.947,
+      "qDayByZone": {
+        "Z-01": 0.947406,
+        "Z-02": 0.947406
+      }
+    },
+    {
+      "clock": {
+        "yearIndex": 0,
+        "day": 178,
+        "phase": "afternoon",
+        "ticks": 709
+      },
+      "phase": "morning",
+      "dirtyBefore": 0,
+      "dirtyClosed": 0,
+      "fieldQDay": 1,
+      "qDayByZone": {}
+    },
+    {
+      "clock": {
+        "yearIndex": 0,
+        "day": 178,
+        "phase": "evening",
+        "ticks": 710
+      },
+      "phase": "afternoon",
+      "dirtyBefore": 52,
+      "dirtyClosed": 0,
+      "fieldQDay": 1,
+      "qDayByZone": {}
+    },
+    {
+      "clock": {
+        "yearIndex": 0,
+        "day": 179,
+        "phase": "morning",
+        "ticks": 712
+      },
+      "phase": "night",
+      "dirtyBefore": 52,
+      "dirtyClosed": 52,
+      "fieldQDay": 0.947,
+      "qDayByZone": {
+        "Z-01": 0.946549,
+        "Z-02": 0.946549
+      }
+    },
+    {
+      "clock": {
+        "yearIndex": 0,
+        "day": 179,
+        "phase": "morning",
+        "ticks": 712
+      },
+      "phase": "night",
+      "dirtyBefore": 52,
+      "dirtyClosed": 52,
+      "fieldQDay": 0.947,
+      "qDayByZone": {
+        "Z-01": 0.946549,
+        "Z-02": 0.946549
+      }
+    }
+  ],
+  "liveGrid": {
+    "cellM": 1,
+    "cells": 161800,
+    "rows": 809,
+    "cols": 200,
+    "moistureSampleRow": [
+      {
+        "col": 0,
+        "moistureMm": 179.68,
+        "qDay": 0.947
+      },
+      {
+        "col": 25,
+        "moistureMm": 179.95,
+        "qDay": 0.947
+      },
+      {
+        "col": 50,
+        "moistureMm": 178.75,
+        "qDay": 0.947
+      },
+      {
+        "col": 75,
+        "moistureMm": 181.59,
+        "qDay": 0.947
+      },
+      {
+        "col": 100,
+        "moistureMm": 180.33,
+        "qDay": 0.947
+      },
+      {
+        "col": 125,
+        "moistureMm": 181.42,
+        "qDay": 0.947
+      },
+      {
+        "col": 150,
+        "moistureMm": 181.34,
+        "qDay": 0.947
+      },
+      {
+        "col": 175,
+        "moistureMm": 179.39,
+        "qDay": 0.947
+      },
+      {
+        "col": 199,
+        "moistureMm": 178.56,
+        "qDay": 0.947
+      }
+    ],
+    "expectedPrecipFactorRow": [
+      {
+        "col": 0,
+        "precipFactor": 1.593
+      },
+      {
+        "col": 25,
+        "precipFactor": 1.591
+      },
+      {
+        "col": 50,
+        "precipFactor": 1.598
+      },
+      {
+        "col": 75,
+        "precipFactor": 1.597
+      },
+      {
+        "col": 100,
+        "precipFactor": 1.594
+      },
+      {
+        "col": 125,
+        "precipFactor": 1.598
+      },
+      {
+        "col": 150,
+        "precipFactor": 1.604
+      },
+      {
+        "col": 175,
+        "precipFactor": 1.603
+      },
+      {
+        "col": 199,
+        "precipFactor": 1.603
+      }
+    ],
+    "qDayUniqueCellValues": 1,
+    "qDayMin": 0.9465485215187073,
+    "qDayMax": 0.9465485215187073,
+    "closedDay": 161800,
+    "closedDayChannels": [
+      {
+        "id": "water",
+        "mean": 1
+      },
+      {
+        "id": "nutrient",
+        "mean": 1
+      },
+      {
+        "id": "thermal",
+        "mean": 1
+      },
+      {
+        "id": "pest",
+        "mean": 0.6933500170707703
+      },
+      {
+        "id": "physical",
+        "mean": 1
+      },
+      {
+        "id": "management",
+        "mean": 1
+      }
+    ],
+    "closedSampledCells": [
+      {
+        "cellIndex": 0,
+        "qDay": 0.9465485174217751,
+        "thermalFallback": false,
+        "channels": {
+          "water": 1,
+          "nutrient": 1,
+          "thermal": 1,
+          "pest": 0.6933500170707703,
+          "physical": 1,
+          "management": 1
+        }
+      },
+      {
+        "cellIndex": 1,
+        "qDay": 0.9465485174217751,
+        "thermalFallback": false,
+        "channels": {
+          "water": 1,
+          "nutrient": 1,
+          "thermal": 1,
+          "pest": 0.6933500170707703,
+          "physical": 1,
+          "management": 1
+        }
+      }
+    ],
+    "lastNightClosed": {
+      "yearIndex": 0,
+      "day": 178
+    }
+  },
+  "stateQuality": {
+    "qDay": 0.9465485215187073,
+    "qDayByZone": {
+      "Z-01": 0.946549,
+      "Z-02": 0.946549
+    },
+    "yearIndex": 0,
+    "day": 178,
+    "checksum": "bdd909a9",
+    "burn": {
+      "cells": 161800,
+      "burnedCells": 0,
+      "floorCells": 0,
+      "worstFactor": 1,
+      "byZone": {
+        "Z-01": {
+          "cells": 81000,
+          "burnedCells": 0,
+          "floorCells": 0,
+          "worstFactor": 1
+        },
+        "Z-02": {
+          "cells": 80800,
+          "burnedCells": 0,
+          "floorCells": 0,
+          "worstFactor": 1
+        }
+      }
+    }
+  },
+  "lastStats": {
+    "fieldId": "F-001",
+    "cellM": 1,
+    "lodDegraded": false,
+    "phase": "night",
+    "dirtyBefore": 52,
+    "dirtyClosed": 52,
+    "dirtyChunkIds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51
+    ],
+    "closedChunkIds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51
+    ],
+    "chunks": 52,
+    "cells": 161800,
+    "qDayByZone": {
+      "Z-01": 0.946549,
+      "Z-02": 0.946549
+    },
+    "nutrientQByZone": {
+      "Z-01": 1,
+      "Z-02": 1
+    },
+    "fieldQDay": 0.9465485215187073,
+    "checksum": "bdd909a9"
+  }
+}

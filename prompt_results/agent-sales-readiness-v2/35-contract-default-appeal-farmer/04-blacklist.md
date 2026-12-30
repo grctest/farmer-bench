@@ -1,75 +1,68 @@
-# Stage 4 - Blacklist
+# Blacklist
 
-Status: **BROKEN**. The blacklist write is live, but it is triggered by the farm's own delivery
-shortfall recorded under a "buyer default" key, not by a buyer failing to pay.
+## Scope
 
-## What the docs say
+Does `buyerDefaultKey` create a marker that removes the buyer from future offers?
 
-- `lat.md/marketing-channels.md` - "`buyerDefaultKey` is read by deferred-pay settlement when a
-  buyer-default marker is present; no current public workflow writes that marker, so buyer
-  nonpayment is not yet a reachable end-to-end event." It also says a seller shortfall books the
-  buyback and crop-sale lien "but do not blacklist the buyer or set a buyer-default marker".
-- `lat.md/community-welfare.md#Counterparty reputation` - a blacklisted buyer is refused
-  structurally, with `appeal_contract_default` as the enabling tool for a listed buyer.
+## What the design says
 
-## What the code does (live path)
+- [[lat.md/marketing-channels]] — `buyerDefaultKey` "is read by deferred-pay settlement when a buyer-default marker is present; no current public workflow writes that marker, so buyer nonpayment is not yet a reachable end-to-end event."
+- Per `buyer-standing.ts` / `market-channels.ts`, a blacklisted buyer is refused contract offers and contract delivery (`signForwardContract` checks `blacklistedBuyers`; `buyerStandingBlock` blocks direct sales).
 
-- Writer: `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts`, inside
-  `if (shortfallQuantity > 0)` of the **seller delivery** loop (`:1367-1377`):
-  `applications: [...applications, buyerDefaultKey(contract.id)]`. This is the only writer of
-  `buyer_default:` in `src/`.
-- Reader: the deferred-payment branch (`:863-884`) tests
-  `applications.includes(buyerDefaultKey(contract.id))` and treats true as *the buyer* defaulting.
-- Blacklist writer: `marketing-contracts.ts:979-987` appends `contract.buyer` to
-  `marketSalePaths.blacklistedBuyers` (and docks `counterpartyStanding` by 25) only inside that
-  buyer-default branch.
-- Enforcement: `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock` (`:222-235`) is
-  called at delivery (`marketing-contracts.ts:1118`), spot sale
-  (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:203`), elevator logistics
-  (`src/farmbench/tools/registry/logistics.ts:1560`), direct channels
-  (`src/farmbench/tools/registry/market-channels.ts:490`), processor sale
-  (`src/farmbench/tools/registry/markets.ts:1429`) and co-op delivery
-  (`src/farmbench/tools/registry/community.ts:577`). `signForwardContract` also refuses a listed
-  buyer with `BUYER_BLACKLISTED` (`marketing-contracts.ts:486-498`).
+## Source truth
 
-## Runtime evidence (seed 1)
+- `buyerDefaultKey(contractId)` (`marketing-contracts.ts:150-152`) returns `buyer_default:<contractId>`.
+- Occurrences in `src/`:
+  - definition — `marketing-contracts.ts:150`
+  - read — `settleDueForwardContracts` (`marketing-contracts.ts:1020`)
+  - clear — `clearBuyerDefaultMarkers` (`marketing-contracts.ts:345`), called from `appeal_contract_default` (`market-channels.ts:404`)
+  - **no writer**. `rg "buyer_default" src/farmbench` returns only the read/clear sites and two comments (`marketing-contracts.ts:1509` "Only a real buyer non-payment writes `buyer_default:`"; `observe-views.ts:2809`).
+- The blacklist list is written in the same `buyerDefaults` branch (`marketing-contracts.ts:1119-1135`): `blacklistedBuyers` gets `contract.buyer`, `counterpartyStanding[contract.buyer]` drops 25, and `defaults` increments.
+- Future-offer gate: `signForwardContract` (`marketing-contracts.ts:526-533`) refuses a buyer in `blacklistedBuyers` with code `BUYER_BLACKLISTED`. The marker itself is **not** consulted by the offer gate.
+- Delivery gate: `settleDueForwardContracts` calls `buyerStandingBlock(next, contract.buyer)` (`marketing-contracts.ts:1261`) and skips the due contract with a `CONTRACT_BUYER_BLOCKED` notice.
+- `buyerStandingBlock` (`buyer-standing.ts:210`) treats a `list` blacklist as appealable (`enablingTool: 'appeal_contract_default'`) and a `band` blacklist as NOT appealable (`enablingTool: 'get_market_standing'`).
 
-Probe `/tmp/opencode/probe-default-appeal.ts` crafted a defaulted deferred-pay contract carrying
-`buyer_default:C-PROBE1` (the marker the shortfall branch writes) and ran the real settlement:
+## Probe evidence (`--seed 1`)
 
-```
-cash delta 15000
-blacklistedBuyers [ "probe_elevator" ]
-counterpartyStanding { probe_elevator: 45 }
-defaults counter 1
-reputation { score: 25, defaults: 1, lastReason: "forward contract defaulted" }
-```
+- Probe `D1` (crafted marker): `blacklistedBuyers: ["spot_elevator"]`, `defaults: 1`, `counterpartyStanding.spot_elevator: 45`.
+- Probe `E1` (sign while blacklisted): the engine rejects with `BUYER_BLACKLISTED`, but the dispatcher does not know that code and returns:
 
-The blacklist and both standing hits are real, but they were caused by a marker whose only
-producer is a seller shortfall.
+  ```
+  code: "HARNESS_ERROR"
+  data: { tool: "sign_marketing_contract",
+          message: "tool sign_marketing_contract returned unregistered result code BUYER_BLACKLISTED",
+          harness: true }
+  ```
 
-## What works
+- Probe `B4`/`C1`: with no marker, the blacklist is never populated in a live flow.
 
-- Once written, the blacklist is enforced across every priced outlet and blocks new contracts.
-- It is observable (alert `contract:blacklist:<buyer>` and `buyerTerms.blacklisted`) and
-  appealable through the persisted list.
+## Findings
 
-## What is broken or missing
+### F-01 (Critical) — nothing writes the marker, so no buyer is ever blacklisted live
 
-- The event that writes the marker is the seller's failure, not the buyer's. The doc's claim that
-  no workflow writes the marker is false, and its claim that seller shortfalls do not set it is
-  also false.
-- `src/farmbench/engine/transaction-friction.ts#forwardDefaultOutcome` publishes
-  `blacklisted: true` (`:228-233`), but the live caller
-  (`marketing-contracts.ts:1380-1411`) reads only `standingHit` and `netLossCents`; the blacklist
-  field is discarded.
-- A real buyer nonpayment never happens: the deferred-pay branch always pays at `paymentDay`
-  unless the seller-shortfall marker exists.
+The whole blacklist is downstream of the same unreachable `buyerDefaults` branch (`marketing-contracts.ts:1019`). The docs admit this in `lat.md/marketing-channels.md`; the code has no independent non-payment event. Every unit test that reaches this path injects `buyerDefaultKey(...)` directly into `programsState.applications` (e.g. `tests/unit/engine/markets-lien-buyer-default.test.ts:547`).
 
-## Fix
+**Fix:** write `buyerDefaultKey(contract.id)` from the engine when a deferred-pay buyer fails to pay (a seeded draw from standing, or a persisted buyer-payment-failure seam), and keep the blacklist/standing cascade that already reads it.
 
-- Rename/split the marker: write `seller_shortfall:<contractId>` on the delivery shortfall, and
-  leave `buyer_default:<contractId>` to a genuine buyer-side event.
-- Introduce a real buyer-payment outcome at `paymentDay + grace` (seeded or standing-driven) that
-  writes `buyer_default:` and drives the haircut/blacklist cascade.
-- Consume or remove `ForwardDefaultOutcome.blacklisted`/`salesLiened`.
+### F-02 (High) — `BUYER_BLACKLISTED` is an unregistered tool result code
+
+`src/farmbench/engine/marketing-contracts.ts:531` returns `code: 'BUYER_BLACKLISTED'`. `src/farmbench/tools/tool-codes.ts` registers `BUYER_SUSPENDED` (line 503) but not `BUYER_BLACKLISTED`. `src/farmbench/runner/dispatcher.ts:1615` turns an unknown code into `HARNESS_ERROR` ("returned unregistered result code BUYER_BLACKLISTED"), which marks the agent's own action as a harness fault. The engine-level unit test (`tests/unit/engine/markets-certification-contracts.test.ts:383`) asserts the raw code, so the bug is invisible to the suite.
+
+**Fix:** register `BUYER_BLACKLISTED` in `TOOL_RESULT_CODES` in `src/farmbench/tools/tool-codes.ts`, or return the canonical `BUYER_SUSPENDED` from `signForwardContract` so the list gate and the band gate share one code (and one `enablingTool`). Add a dispatcher-level regression test that signs as a blacklisted buyer and expects a non-`HARNESS_ERROR` refusal.
+
+### F-08 (Medium) — a band blacklist has no recovery path
+
+`buyerStandingBlock` (`buyer-standing.ts:218-222`) points a band-blacklisted buyer at `get_market_standing`, and `appeal_contract_default` returns `VALIDATION_ERROR` `"buyer is not blacklisted"` for that buyer (probe `H1`: score 10, `block.enablingTool = get_market_standing`, appeal `VALIDATION_ERROR`). A buyer pushed below the `blacklisted` band (< 15, `reputationBand` line 98) is permanently blocked from direct sales with no way to repair.
+
+**Fix:** accept `getBuyerStanding(state, buyer).blacklisted` as the appeal precondition (not just `prior.blacklistedBuyers.includes(buyer)`), and let a granted appeal recompute standing; or document that band-blacklist is terminal.
+
+### F-10 (Low) — the marker is settlement-only; the offer gate reads the blacklist list
+
+`signForwardContract` (`marketing-contracts.ts:526`) reads `blacklistedBuyers`, not `buyerDefaultKey`. Clearing a marker (as `clearBuyerDefaultMarkers` does on a granted appeal) does not by itself unblock offers; the blacklist list does. This is consistent today because both are written together, but the two authorities can drift.
+
+**Fix:** make the offer gate read one authority (e.g. `buyerStandingBlock(state, buyer)`), which already folds reputation, delivery standing and the blacklist.
+
+## Status
+
+- Evidence class: `runtime-probed` + `source-verified`.
+- Outcome: **no in live play** — there is no live writer for the marker, so no buyer is ever blacklisted in a real season; when the list is populated (injected state), the offer gate refuses with an unregistered `HARNESS_ERROR` rather than a structured refusal.

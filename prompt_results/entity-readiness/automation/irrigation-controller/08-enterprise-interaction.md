@@ -1,46 +1,35 @@
-# Stage 8: Interaction with the enterprise it serves
+# Stage 8 — Interaction with the enterprise it serves
 
-**Stage verdict: Fully functional (with a caveat)** - evidence class **source-verified** unless a row says otherwise.
-
-Reasoning basis: fixed seed `entity-irrigation-1`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. No runtime probe; runtime behaviour is **not re-probed**.
+**Stage result: Partially functional (source-verified).** The controller serves the irrigated field's pivot-uniformity and irrigation-timer seams. A control Night with no rules, no assets, no power seam and no input is a strict no-op for automation state. In the other direction, the water path depends on a separately owned 12,000,000¢ pivot machine and on water rights/well capacity; the controller alone only tunes uniformity.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | The controller competes with water rights, well capacity and the pivot uniformity seam through existing engine fields, not a private channel. |
-| Reachable | PASS | Water rights are acquired with `buy_water_right`; well capacity is `wellCapacityMm`; pivot state is `field.pivotUniformityPct`; the pivot machine is `irrigation_pivot`. |
-| Executed | PASS | Tuning writes the uniformity field; the rule creates an `irrigate_run` order that, once activated, draws well/right capacity in `applyIrrigateCompletion` (unzoned) or writes zone soil water (zoned). |
-| Effective | PARTIAL | The named downstream read `pivotUniformityFactor(field.pivotUniformityPct)` is consumed by irrigation settlement and observation. The zoned completion path delivers water without drawing the right or posting energy (IC-H1). |
-| Observable and recoverable | PASS | `get_water_status`/field decision projection publish rights, used ML, well capacity, window advice, pivot uniformity and next rejection code; `get_power_status` publishes outage and load; `get_automation_status` publishes rule and asset state. |
-| Settled and durable | PASS | `state.water.rights[].usedMl`, irrigation events and zone soil water persist; the annual right is reset once per crop year by `normalizeWater`. |
-| Repeatable and economical | N/A | Stage 12. |
+| Check | Evidence class | Source | Result |
+|---|---|---|---|
+| Control Night with no asset/rule/power seam leaves automation state unchanged | source-verified | `runNightAutomations` branches at `automation.ts:570-583`; no rules and no assets → no execution and no mutations; `advancePowerNight` returns state with no power seam (`power-system.ts:427-434`) | Pass (automation slice; other Night systems may touch unrelated seams) |
+| Tuning competes with / feeds the pivot uniformity seam consumed by irrigation settlement | source-verified | `automation-effects.ts:606-654`; `water-rights.ts:987-1005,1866-1885` | Pass |
+| Water order competes with water rights and well capacity | source-verified | `water-rights.ts:1726-1900` (`remainingRightMm`, `remainingCapacityMm`, clamp + violation) | Pass |
+| Water order needs a pivot machine capable of `irrigate_run` | source-verified | `automation.ts:127-151`; `machine-capability.ts:1091-1109`; `catalog/data/equipment.json:528-540` | **Gate — IC-10** |
+| Named downstream read consumes the persisted delta | source-verified | `observe-views.ts:5699-5706` (`pivotUniformityPct`, `pivotUniformityFactor`); `water-rights.ts:1866-1874` | Pass |
+| Failed/unpowered controller does not silently leave the enterprise unserved | source-verified | `automation.ts:656-682` emits `IRRIGATION_POWER_UNAVAILABLE` and `power_unavailable`; `get_automation_status`/observation exposes `loadWithinBackup: false` and `serviceDue` | Pass with IC-07 |
+| Controller is capital/execution state, not an irrigation strategy | source-verified | tuning only increments uniformity; water scheduling is the rule + work-order path, capped by rights/well | Pass |
+| No spillover into other enterprise bounds at Night | source-verified | `runNightAutomations` asset effect `irrigation_controller` touches only `fields[].pivotUniformityPct` | Pass |
 
-## Control Night
+## Trace
 
-Reasoned on the fixed basis above with no asset, no power seam and no automation input:
-
-1. `advanceInfrastructureNight` with no infrastructure assets applies `applyPumpDependentOrderExposure` (no active irrigation orders => no change) and the storage tail (no drying/storage state => no change).
-2. `advanceDrainageNight` returns the input when no field carries `drainage` (`changed` stays false).
-3. `advanceWasteInspectionNight` returns immediately without a waste seam.
-4. `chargeAutomationAnnualMaintenance` and `chargeAutomationLabourNight` return immediately with zero assets (`assetCount === 0`).
-5. The rule and asset loops are empty; no protected structures; `advancePowerNight` returns `applyPowerAvailabilityBucket(state)`, a no-op without the opt-in flag.
-
-Result: state unchanged. This is source-verified reasoning, not a runtime probe.
-
-## Named downstream reads
-
-- **Tuning:** `field.pivotUniformityPct` -> `pivotUniformityFactor` in `water-rights.ts#applyIrrigateCompletion` (`deliveryFactor`) and in `observe-alerts.ts#fieldDecisionProjection`.
-- **Work order:** `zoneSoils[zoneId].waterMm` (zoned) or `field.soil.waterMm` plus `water.rights[].usedMl` and an `IrrigationEventState` (unzoned).
-- **Labour:** `automationLabourHoursForState().netHoursSavedPerDay` -> `overheadReserveHoursForState` (capacity), and `hoursStillRequiredPerDay * 1,800` posted nightly.
-
-## Served-or-silent check
-
-- Worn-out controller: the tuning silently stops, but the condition alert and the status tool disclose it; the rule's irrigate proposal still runs. Not silently unserved, though the execution log says `no_enabled_rule` rather than worn out (IC-L1).
-- Unpowered controller: the rule path emits `IRRIGATION_POWER_UNAVAILABLE` and `get_power_status` names the reserve and refuel tool. Not silent.
-- No controller at all: the rule still proposes the work order, but nothing advises buying the controller (IC-L4).
+- **Control Night:** with `automation` absent and no `extendedSystems.power` / `automationAssets`, `runNightAutomations` runs its no-op passes, sees no rules and no assets, and returns the same state (no `lastAutomationNight` appended). This is a source-level control; it does not prove other Night systems (drainage, waste, infrastructure) leave a full default state byte-identical.
+- **Enterprise rails:** the tuning effect mutates `pivotUniformityPct` (0–100); the irrigation completion consumes it as `uniformityFactor` in `deliveryFactor`, where the effect is zero above 85% and grows as clogs lower uniformity (down to 0.5). The water work order then settles through `ensureFieldWater`, the rights' annual limit, the well's daily capacity and the pumping energy tariff, so the controller competes with the same water budget as manual irrigation.
+- **Development/observation reads:** `projectFieldStatus`/`observe-alerts.ts` publishes the persisted uniformity and factor; `get_automation_status` publishes condition/load; `get_water_status`/`get_field_status` expose the water budget.
+- **Not applicable:** the feeder (`inventory` −2 kg/head, herd reserve +2 kg/head) and milker (`missedMilkings: 0`, `lastMilkDay`) examples from the generic prompt do not apply to this entity; the irrigation equivalents are `field.soil.waterMm` and `pivotUniformityPct`.
+- **Opening-farm reachability:** with the 40-acre `home_place_40` opening scenario there is no pivot machine in the starting fleet (`catalog/data/equipment.json` `starting_fleet`) and opening cash is 10,000,000¢ vs. the 12,000,000¢ new pivot. The controller can be bought after an `inspect_pivot` reading, but the water-delivery path needs the pivot purchase/financing (IC-10).
 
 ## Findings
 
-- **IC-H1** - zoned irrigation completion bypasses permit/energy settlement.
-- **IC-M6** - the labour-saving capacity credit is granted for unbound or worn-out assets while the residual-labour charge still posts.
+- **IC-10 (Medium):** the end-to-end water effect requires a pivot machine outside the 10M opening cash; the `needs_activation` message says "install or configure one" but does not name `buy_machine` or the price.
+- **IC-01 (High):** without a recorded pivot uniformity, the opening farm cannot buy the controller at all.
+- **IC-04 (Low):** a rule-only Night still schedules water without a controller (documented).
+
+## Regression scenarios
+
+- **Positive:** after `inspect_pivot service:true` (95%) and `buy_automation irrigation_controller`, a Night at low moisture creates a proposed water order and tunes uniformity to 97; activating the order with the field's pivot adds `effectiveMm` capped by the right/well and posts one pumping cost.
+- **Negative:** a control Night with no rule and no asset leaves `automationAssets`/`automation`/`workOrders` untouched; a rule with a tied-up well or no right fails at completion with `IRRIGATION_CAPACITY_CLAMPED`/`NO_WATER_RIGHT` rather than inventing water.

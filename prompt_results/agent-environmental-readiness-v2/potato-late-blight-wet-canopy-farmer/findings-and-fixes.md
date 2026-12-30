@@ -1,158 +1,158 @@
-# Findings and fixes — potato late-blight wet canopy
+# Findings and fixes
 
-**Verdict: READY-WITH-GAPS.** The suspected dead/advisory seam is resolved: pressure and quality
-are live in agronomy and reach grade and price. The remaining blocking gaps are that intervention
-does not change persisted pressure, no paired fixed-seed lens proves a protected field earns more,
-and the pressure helper ignores canopy wetness hours in favour of single-day rainfall.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/environmental-prompts/65-potato-late-blight-wet-canopy-farmer.md`.
 
-Severity order: **Medium-High → Medium → Medium-Low → Low**. All findings are **source-verified**
-in this checkout; none were runtime-probed (see *Method and limitations*).
+Evidence classes: `source-verified` for every code path and `runtime-probed` (seed 1)
+for the claims marked `[probe]`. Probe outputs live in `probes/`.
 
-## F1 [Medium-High] Sprays and resistant varieties never lower persisted blight pressure
+## Severity-ranked findings
 
-- **Where:** `src/farmbench/engine/crop-quality.ts#potatoBlightPressure` (`:65-104`) inputs are
-  `tMinC`, `tMaxC`, `precipMm`, `stage`, `priorPotatoSeasons` only; call site
-  `src/farmbench/engine/agronomy.ts:1541-1552, 1567-1570`; quality drag
-  `crop-quality.ts#potatoBlightQuality` applied at `agronomy.ts:1756-1758`.
-- **Why:** `field.cropQuality.blightPressure` is recomputed nightly from weather/history/stage with
-  no fungicide-cover or variety input. A perfect protectant program leaves the same persisted
-  pressure and the same `potatoBlightQuality` drag. The spray benefit appears only at harvest
-  (`potatoBlightTimingAdjustment`) and in the *separate* general disease channel
-  (`fieldPestQuality`). `varieties.json#potato_russet_standard.disease_resistance_pct` is read by
-  `crop-completion.ts#resolveVarietyTraits` but only rescales generic stress-slot weights in
-  `applyPlantCompletion` (`crop-completion.ts:1073-1087`); no blight-specific variety term exists.
-  This is the prompt's `[Medium-High] spray/variety never changes persisted blight pressure`.
-- **Fix:** add optional `fungicideCoverDays` and `varietyResistance` (0..1) to
-  `#potatoBlightPressure` and multiply pressure by `(1 − kCover*cover) * (1 − kVariety*resistance)`
-  before clamp; in `agronomy.ts:1541-1553` derive cover from completed fungicide work orders
-  (`pests.ts#sprayControlRecently` / `sprayEfficacyForField`) and pass
-  `resolveVarietyTraits(stand.varietyId, 'potato').diseaseResistance`; keep `fieldCropQuality` as
-  the single persisted writer so every reader shares one number.
+### 1. [High] Zoned fields (the default farm) never persist blight pressure or expose wet-canopy reads
 
-## F2 [Medium-High] No paired fixed-seed counterfactual for protected vs. unprotected potato
+- **Where:** `src/farmbench/engine/agronomy.ts#createAgronomySystem` (zone branch
+  lines 2286-2351, field `cropQuality` write at 1605);
+  `src/farmbench/tools/registry/observability.ts#get_field_status` (lines 724-725,
+  1159-1166) and `#get_zone_detail` (lines 1268-1530);
+  `src/farmbench/engine/observe-views.ts#fieldObservationView` (lines 5351-5405,
+  5968-5974).
+- **Why it matters:** `createRun` starts `F-001` with `zones: 2`; `plant_field`
+  writes the stand onto zones only. In the zone branch `zoneBlight` is computed from
+  `potatoBlightPressure` (2288-2295) but only feeds that tick's `pestQuality`. The
+  whole-field write at 1605 is gated on `field.cropStand`, which is undefined on a
+  zoned field.
+- **Evidence:** `[probe]` `probe-orientation-pressure.seed1.out` — zoned arm:
+  `persistedCropQuality: null`, `get_field_status.blightPressure: null`,
+  `leafWetnessHours: null`, `infectionPressure: null`, `get_observation.cureForecast:
+  null`; whole-field arm: `0.8875`, `24`, `0.8667`, `sample`.
+- **Fix:**
+  - After the zone advance, persist the max zone pressure onto the field:
+    `field.cropQuality = { cropId: 'potato', blightPressure: max(zoneBlight) }`
+    in `agronomy.ts` zone branch.
+  - In `observability.ts`, add `leafWetnessHours`, `infectionPressure`,
+    `blightPressure` to zone rows and `get_zone_detail`.
+  - In `observe-views.ts#fieldObservationView`, compute `cureForecast` from the
+    acreage-weighted zone stand when `field.cropStand` is undefined.
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`
-  (`:1613-1624`); committed artifact `lat.md/validity-evidence.md#Counterfactual lens harness`.
-- **Why:** no lens id contains `potato`, `blight`, `sprayed` or `unsprayed` (full-file search), so
-  there is no fixed-seed evidence that a protected field earns more. Combined with F1, even a new
-  lens would currently measure only a harvest timing rebate, not a pressure-driven yield recovery.
-- **Fix:** register a `potato_sprayed`/`potato_unsprayed` `LensCounterfactualSpec` pair holding a
-  forced mild-wet flowering window constant, applying an in-window completed fungicide to the
-  protected arm only, with a `nav` metric plus pressure/quality/grade/lot-value deltas; regenerate the
-  reference artifact. Assert lower persisted pressure on the protected arm only after F1 lands.
+### 2. [High] Zoned harvest settlement has no potato branch, so a protectant spray does nothing
 
-## F3 [Medium] Pressure moisture ignores humidity and leaf-wetness hours
+- **Where:** `src/farmbench/engine/crop-zone-commit.ts#settleZonedHarvest`
+  (lines 395-700; disease chain at 540-650 has wheat/barley, dry bean/sunflower,
+  corn/soybean but no potato).
+- **Why it matters:** the default potato field is zoned. `settleZonedHarvest` never
+  calls `potatoBlightProtectantWindow` or `potatoBlightTimingAdjustment`, so
+  `sprayedProtectant` is always false and `diseaseValueFactor` stays 1. This is the
+  prompt's exact intervention and it is dead on the default farm.
+- **Evidence:** `[probe]` `probe-intervention.seed1.out` —
+  `zonedHarvestSettlement.withSpray` and `.withoutSpray` both have
+  `sprayedProtectant: false`, `diseasePressure: 0`, `valueFactor: 0.7785972`,
+  `sprayChangesZonedValueFactor: false`; the whole-field timing adjustment at the
+  same pressure is `{ valueFactor: 0.92, grade: "US No. 2" }`.
+- **Fix:** add the potato branch in `settleZonedHarvest` mirroring
+  `crop-completion-harvest.ts:1234-1255`, using the zone stand's blight pressure
+  (finding 1) and `completedHarvestSprays`, and fold the result into
+  `diseaseValueFactor` / `diseaseGrade`.
 
-- **Where:** `src/farmbench/engine/crop-quality.ts#potatoBlightPressure:85`
-  (`const moisture = Math.min(1, Math.max(0, input.precipMm) / 4)`).
-- **Why:** late blight is a wet-canopy disease; a mild, humid, dew-soaked day with no rain reads
-  `moisture = 0`, collapsing the temperature×moisture term. The engine already publishes
-  `pests.ts#leafWetnessHours`, `#pestWeatherGrowthFactor`, `PEST_PROFILES.potato_late_blight.leafWetnessThresholdHours = 10`
-  and field RH, so the dedicated blight helper is out of step with the general disease channel.
-- **Fix:** add `leafWetnessHours`/`relativeHumidityPct` inputs and derive
-  `moisture = max(precipMm/4, wetHours / 10)` (threshold from the profile). In
-  `agronomy.ts:1541-1553` already-computed `cropWeatherStress.leafWetnessHoursValue`
-  (`:1612-1618`) is available — pass it through.
+### 3. [Medium-High] A fungicide never changes persisted blight pressure
 
-## F4 [Medium-Low] Rotation memory in blight pressure is un-calibrated and double-counted
+- **Where:** `src/farmbench/engine/crop-quality.ts#potatoBlightPressure` (line 87)
+  and its callers `agronomy.ts:1578`, `2289`; `potatoBlightQuality` applied
+  unconditionally at `agronomy.ts:1793` and `2291`.
+- **Why it matters:** the helper signature has no spray input, and the sprayed
+  pressure is recomputed from weather + rotation every Night. A spray only reduces
+  the generic `infectionPressure` (`crop-zones.ts:2077-2095`, 0.3× for 21 days), so
+  the daily blight quality tax is unchanged all season. Only the whole-field harvest
+  timing factor pays.
+- **Evidence:** `[probe]` `probe-intervention.seed1.out` — `sprayHeadToHead`:
+  `persistedBlightPressure` is `0.8875` for `none`, `in-window` and `late`, while
+  `standInfectionPressure` drops `0.8667 → 0.26` only for the in-window spray.
+- **Fix:** multiply the moisture term in `potatoBlightPressure` by a treatment
+  suppression (e.g. `recentFungicide ? 0.3 : 1` from `sprayControlRecently`) or
+  persist a treated-pressure field. Keep the timing adjustment separate so a late
+  spray still fails to protect.
 
-- **Where:** `crop-quality.ts#potatoBlightPressure:95-100` (`min(0.25, priorPotatoSeasons*0.08)`,
-  added outside the product); `agronomy.ts:1548-1551` (raw count of potato history entries);
-  `crop-completion-harvest.ts:1113-1117` (separate `solanaceousSuccessorPressure * 0.5` at harvest).
-- **Why:** a raw count ignores `ROTATION_INTERVAL_YEARS.potato = 3`, `rotationPathogenPressure` and
-  `diseaseIntervalInoculum`, so a season three years ago counts like last year; because the term
-  sits outside `0.75*t*m`, it adds pressure on a cold/dry day. The same history is applied a second
-  time at harvest through a different helper. `get_field_status` separately publishes
-  `rotationPathogenPressure` (`observability.ts:689-695`), which is *not* the value used by the
-  blight helper — the agent can be misled about the rotation basis.
-- **Fix:** pass bounded history ages into `#potatoBlightPressure` and replace the flat count with
-  `diseaseIntervalInoculum({ history, cropId: 'potato', intervalYears: ROTATION_INTERVAL_YEARS.potato })`;
-  move the rotation term inside the temperature×moisture product; delete the harvest-time bump in
-  `crop-completion-harvest.ts:1113-1117` (or fold it into the single persisted pressure).
+### 4. [Medium] No resistant potato variety exists
 
-## F5 [Low] Missing window credits any fungicide as in-window
+- **Where:** `src/farmbench/catalog/data/varieties/varieties.json` (only
+  `potato_russet_standard`, line 45-53) and `crop-quality.ts#potatoBlightPressure`
+  (no variety input); `crop-completion.ts#resolveVarietyTraits` (line 417) only
+  scales generic pest sensitivity at planting (line 1080).
+- **Why it matters:** the prompt offers "spray or resistant variety" as
+  interventions; a variety choice cannot reduce blight pressure.
+- **Fix:** either add potato variety rows (e.g. a late-blight-resistant variety) and
+  accept a `varietyResistance` input in `potatoBlightPressure`, or drop the resistant
+  variety claim for this lens.
 
-- **Where:** `crop-quality.ts#potatoBlightTimingAdjustment:2049-2058`
-  (`windowKnown ? inWindowCheck : input.sprayedProtectant`); `crop-completion.ts#potatoBlightProtectantWindow:1349-1358`
-  (`sprayedProtectant: anyFungicide` when flowering unknown or pressure < 0.3).
-- **Why:** on legacy state a late, out-of-window fungicide earns the same protected grade/value as
-  a timely one, defeating the crop-specific timing design.
-- **Fix:** return `sprayedProtectant: false` plus `windowUnavailableReason` when the window cannot
-  be derived, and require the recorded window for the protected branch in `#potatoBlightTimingAdjustment`.
+### 5. [Medium] Sale refusal uses an unregistered code and a non-existent enabling tool
 
-## F6 [Low] Two potato grade authorities with no published worst-of or provenance
+- **Where:** `src/farmbench/engine/market-sale-paths.ts#noContractRefusal`
+  (lines 111-118: `NO_CONTRACT_CODE` and `enablingTool: 'sign_forward_contract'`);
+  `src/farmbench/engine/timing-curves.ts#CONTRACT_SALE_STRICT_CROPS` (lines 1069-1071);
+  `src/farmbench/tools/tool-codes.ts` (no `NO_CONTRACT` entry).
+- **Why it matters:** potato is a strict contract crop, so the first `sell_spot` or
+  `sell_direct` attempt fails with an unregistered code that the dispatcher turns
+  into `HARNESS_ERROR`; the hint names `sign_forward_contract`, which is not
+  registered (`sign_marketing_contract` is, `markets.ts:862`).
+- **Evidence:** `[probe]` `probe-quality-profit.seed1.out` shows `sell_spot` /
+  `sell_direct` returning
+  `"tool sell_direct returned unregistered result code NO_CONTRACT"` before the
+  contract is signed, and `OK` after `sign_marketing_contract`.
+- **Fix:** register `NO_CONTRACT`, `UNSELLABLE_CROP` and `CROP_QUALITY_REFUSED` in
+  `tool-codes.ts`; change `noContractRefusal.enablingTool` to
+  `'sign_marketing_contract'`.
 
-- **Where:** `crop-quality.ts#potatoBlightTimingAdjustment:2038-2072` and
-  `#potatoCureOutcome:139-203` (via `#harvestQualityOverlay:961-998`); combined at
-  `crop-completion-harvest.ts:1186-1188, 1448-1464`.
-- **Why:** the timing grade is adopted only when `sample`/`US No. 2`, then `worstGrade` mixes it
-  with the cure grade and elevator grade. No single documented resolver records which source set
-  the paid grade, so the `cureForecast` in `observe-views.ts:3480-3521` can disagree with the lot.
-- **Fix:** add `crop-quality.ts#resolvePotatoGrade({ timingGrade, cureGrade, bruiseCeiling, elevatorGrade })`
-  returning `{ grade, sources }`; call it once for lot and observation and stamp `gradeSources` on
-  the lot.
+### 6. [Low] Direct root sales mislabel the sale unit as bushels
 
-## F7 [Low] Field readout does not explain pressure or count wet-canopy days
+- **Where:** `src/farmbench/tools/registry/market-channels.ts#sell_direct`
+  (`channelUnit` / `saleUnit` from `channelSaleUnit`), `direct_local` has no
+  `unit_by_crop.potato` in `catalog/data/markets/markets.json`.
+- **Why it matters:** a `cwt` potato lot sells with `channelUnit: "bu"`,
+  `saleUnit: "bu"` in the sale envelope even though `quantity` is cwt and the price
+  is per cwt.
+- **Evidence:** `[probe]` `probe-quality-profit.seed1.out` — sale data has
+  `quantity: 10560`, `channelUnit: "bu"`, `saleUnit: "bu"`, `priceCentsPerUnit: 460`.
+- **Fix:** derive the channel sale unit from the lot unit when the channel does not
+  declare `capacity_unit` / `unit_by_crop`, or add `potato: "cwt"` to
+  `direct_local` / `direct_csa`.
 
-- **Where:** `src/farmbench/tools/registry/observability.ts:1112-1121` (`blightPressure`,
-  `cropQuality`, `fieldHistory`), `:685-695` (`leafWetnessHours`, `rotationPathogenPressure`),
-  `:868-888` (`blightProtectantWindow`).
-- **Why:** the components of `potatoBlightPressure` are not published, and no rolling count of
-  mild wet days exists in `src/`. The agent sees an opaque 0..1 number and a different rotation
-  helper than the one that drives that number.
-- **Fix:** publish a `blightPressureBasis` block with the four factors and a field-persisted
-  `mildWetCanopyDays` counter from `createAgronomySystem`; mark advisory sub-fields
-  `settlementInput: false`.
+### 7. [Low] Pest forecast and threshold alerts skip zoned fields
 
-## Resolved since prior audit
+- **Where:** `src/farmbench/engine/observe-alerts.ts#pestForecastAlerts` (2445) and
+  `src/farmbench/engine/pests.ts#pestObservationAlerts` (749) iterate
+  `field.cropStand`; the spray-window alert at `observe-alerts.ts:1695-1715` falls
+  back to the absent stand pressure.
+- **Why it matters:** the default zoned farm gets no early blight warning before
+  the treatment window.
+- **Fix:** iterate the owning zone stands when `field.cropStand` is undefined and
+  write per-zone alert ids.
 
-The prior report in this folder and the prompt's "Current implementation notes" flagged a suspected
-dead/advisory seam and unresolved observation. Re-reading current source confirms these are
-**resolved** and are no longer findings:
+### 8. [Info] Cure grade masks the timing grade at high pressure
 
-- **Pressure is live, not a dead helper.** `crop-quality.ts#potatoBlightPressure` is called every
-  Night for potato stands in `agronomy.ts#createAgronomySystem` (`:1541-1553`), persisted via
-  `fieldCropQuality` (`:1567-1570`), and multiplied into stand quality through
-  `#potatoBlightQuality` (`:1756-1758`). The prior "helper with no quality caller" suspicion does
-  not hold.
-- **Grade and price follow.** `agronomy.ts` quality product → `harvestQualityOverlay`
-  (`crop-quality.ts:961-998`) → `potatoCureOutcome` → `worstGrade` and `settledValueFactor`
-  (`crop-completion-harvest.ts:1367-1372, 1448-1469`) → canonical sale/discount path in
-  `market-system.ts`/`markets.ts`/`grade-discounts.ts`. Root lots are deliberately single-writer
-  in `market-system.ts:602-614`, so there is no duplicate settlement.
-- **Forecast and blight observation resolved.** `observe-alerts.ts#pestForecastAlerts` (`:2134`)
-  and `pests.ts#pestObservationAlerts` (`:735`) are wired into observation at
-  `observe-views.ts:5077-5078`; `cropSprayWindowAlert` reads persisted `blightPressure`
-  (`observe-alerts.ts:1433-1451`); `potatoFieldCureForecast` is published as `cureForecast`
-  (`observe-views.ts:3480-3521`); `get_field_status` exposes `blightProtectantWindow`
-  (`observability.ts:868-888`). The renamed/added symbols in the prompt's notes
-  (`pestForecastAlerts`, `pestObservationAlerts`, `harvestGradeForCrop` at
-  `crop-quality.ts:2738`) are all present in current `src/`.
-- **Still open from the prior audit:** the `[Medium-High]` caveat that spray/variety never changes
-  persisted blight pressure and no paired lens exists remains (F1/F2), as does the moisture,
-  legacy-window, dual-grade and observability gaps (F3–F7). No regression beyond those was found.
+- **Where:** `crop-quality.ts#potatoCureOutcome` (blight ≥ 0.55 → `sample`, line 206)
+  vs `potatoBlightTimingAdjustment` (in-window `US No. 2` above 0.6).
+- **Why it matters:** at high pressure the "timing adjustment reaches grade" claim is
+  false; only the value factor changes. This is a calibration/documentation choice,
+  not a wiring break.
 
-## Verified working (source-verified)
+## Notes
 
-- Seeded mild temperatures, stage canopy weights and prior-potato count produce a bounded,
-  reproducible `potatoBlightPressure` (`crop-quality.ts:65-104`, `agronomy.ts:1541-1553`).
-- `potatoBlightQuality` is a live daily quality multiplier, not an advisory calculator
-  (`agronomy.ts:1756-1758`).
-- A timely protectant changes value factor and grade at harvest through
-  `potatoBlightTimingAdjustment` (`crop-completion-harvest.ts:1178-1188, 1367-1372`).
-- `potatoCureOutcome` produces storability, curing days and grade caps that persist into storage
-  ageing (`crop-quality.ts:139-203, 1264-1631`).
-- The field readout publishes pressure, leaf wetness, four-season history and an enabling
-  protectant-window card (`observability.ts:685-695, 868-888, 1112-1121`).
+- Prior static-only report contents were replaced; this run re-derives findings from
+  the current tree and adds fixed-seed runtime evidence.
+- Scope: only the potato late-blight wet-canopy lens was audited; no weather, physics
+  or scoring constants were changed.
 
-## Method and limitations
+## Implementation status
 
-- **No tests or test commands were run**, per operator instruction. **No fixed-seed dispatcher
-  probe was run** and **no live model/LLM API was invoked**; runtime behaviour was not re-probed.
-  All findings are derived from current source files and non-test design docs, with exact
-  file/symbol/line citations.
-- Scope guardrails honoured: only the potato late-blight wet-canopy chain and its direct tool,
-  market and observability dependencies were audited; unrelated tech trees, weather/physics/scoring
-  constants, and out-of-scope home-life/succession systems were not changed or graded.
-- Before release, F1–F3 should be confirmed with a fixed-seed dispatcher run and the paired lens
-  regenerated; static evidence alone cannot prove the observed NAV delta.
+Implemented and verified against the current tree. Targeted regression suite:
+`tests/unit/engine/potato-late-blight-zoned.test.ts` (5 tests).
+
+| # | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| 1 | High | Implemented and verified | `src/farmbench/engine/agronomy.ts#createAgronomySystem` (zone branch persists max zone blight to `field.cropQuality`, writes zone telemetry), `src/farmbench/engine/phenology.ts#CropStand.blightPressure`, `src/farmbench/engine/crop-zones.ts#CropStandTelemetry`, `src/farmbench/tools/registry/observability.ts#get_field_status`, `#get_zone_detail` | `probe-orientation-pressure.seed1.ts`: zoned arm `persistedCropQuality.blightPressure = 0.6775`, `get_field_status` returns `blightPressure 0.6775`, `leafWetnessHours 24`, `infectionPressure 0.8667`, zone row carries all three, `get_observation.cureForecast = sample` |
+| 2 | High | Implemented and verified | `src/farmbench/engine/crop-zone-commit.ts#settleZonedHarvest` (potato branch + authored zone pressure into `harvestQualityOverlay`) | `bun test tests/unit/engine/potato-late-blight-zoned.test.ts`: zoned potato settlement `sprayedProtectant true`, `diseasePressure 0.8`, protected `valueFactor >` unprotected |
+| 3 | Medium-High | Implemented and verified | `src/farmbench/engine/crop-quality.ts#potatoBlightPressure` (`recentFungicide` 0.3x weather suppression, `varietyResistance`); `src/farmbench/engine/agronomy.ts` passes `sprayControlRecently(..., 'disease')` for whole-field and zone stands | `probe-intervention.seed1.ts`: persisted blight `0.6775` (none) → `0.31525` (in-window) → `0.6775` (late); targeted test asserts 0.75 → 0.225 |
+| 4 | Medium | Implemented and verified | `src/farmbench/catalog/data/varieties/varieties.json` + `src/farmbench/engine/varieties.ts` (`potato_russet_standard`, `potato_blight_resistant` 85%); `agronomy.ts` threads resolved variety resistance into `potatoBlightPressure` | targeted test: resistant variety discoverable in catalog and engine; 0.85 resistance lowers pressure to 0.5925 vs 0.75 baseline |
+| 5 | Medium | Implemented and verified | `src/farmbench/tools/tool-codes.ts` (`NO_CONTRACT`, `UNSELLABLE_CROP` registered as domain rejections); `src/farmbench/engine/market-sale-paths.ts#noContractRefusal`; `src/farmbench/tools/registry/observability.ts` (`sign_marketing_contract`) | targeted test: codes known, `contractSaleRefusal` returns `NO_CONTRACT` with `enablingTool: sign_marketing_contract`; `probe-quality-profit.seed1.ts` completes the contract + sale path |
+| 6 | Low | Implemented and verified | `src/farmbench/catalog/data/markets/markets.json` (`direct_local`, `direct_csa`, `food_hub` declare `potato: "cwt"` and `pumpkin: "lb"`) | `probe-quality-profit.seed1.ts`: sale reports `channelUnit: cwt`, `saleUnit: cwt`, `counterKey: direct_local:potato:cwt:0:240`; targeted test asserts `channelSaleUnit` |
+| 7 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#pestForecastAlerts` and crop-alert representative stand; `src/farmbench/engine/pests.ts#pestObservationAlerts` iterate zone stands with per-zone ids | targeted test: zoned threshold alert id contains `:Z-01:`; next-day forecast alert `pest:forecast:F-001:Z-01:potato_late_blight` |
+| 8 | Info | Implemented and verified | `lat.md/crop-operations.md`, `lat.md/crops.md` document that cure grade forces `sample` at blight ≥ 0.55 so the timing adjustment protects value (not grade) above that threshold | source-verified documentation update |

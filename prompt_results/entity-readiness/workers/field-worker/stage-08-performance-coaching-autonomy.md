@@ -1,30 +1,46 @@
-# Stage 8 — Performance, coaching and autonomy
+# Stage 08 — Performance, coaching and autonomy
 
-**Verdict: Fully functional** [source-verified]. No runtime probe.
+## Scope
+
+Verify `workerPerformanceTier`, `coachWorker` and `warnWorker` persist field-worker
+performance and performance feeds `workerSkillFactor` or `taskReviewScore`. Check
+`setAutonomyPolicy` governs whether a foreman may verify field work, that ramp status and
+performance are distinct, and that a failed review is recoverable.
 
 ## Evidence matrix
 
-| Gate / claim | Current source reality | Source symbol | Evidence class |
-|---|---|---|---|
-| `workerPerformanceTier` persists field-worker performance | Bands strong ≥0.85, steady ≥0.65, watch ≥0.45, poor otherwise; score on `workerSeams.performanceScore` | `worker-performance.ts#workerPerformanceTier:42–50`, `#performanceScore:53–55` | source-verified |
-| `coachWorker`/`warnWorker` persist feedback | +0.05 / −0.10 bounded score changes, coaching/warning caps, seam writes, non-mutating refusals for unknown/capped workers | `worker-performance.ts#coachWorker:139–167`, `#warnWorker:170–195` | source-verified |
-| Performance feeds `workerSkillFactor`/`taskReviewScore` | `workerSkillFactor` reads seam `performanceScore`; `taskReviewScore = min(delegationQuality(prior tasks), performanceScore(seam))` | `workforce.ts:1198`; `worker-performance.ts#taskReviewScore:86–106` | source-verified |
-| `setAutonomyPolicy` governs foreman review | Requires employed foreman, available, `reviewThreshold ∈ [0,1]`, `autoVerify`; `verifyTask` refuses `FOREMAN_NOT_AUTHORISED`/`AUTONOMY_POLICY_BLOCKED` without it | `worker-performance.ts#setAutonomyPolicy:198–240`; `delegation.ts:370–387` | source-verified |
-| Ramp status and performance distinct | Ramp derived from hire stamps/skill (`labour-ramp.ts`), performance from task quality (`worker-performance.ts`), reliability from attendance (`task-assignments.ts`), delegation quality from reviews — four separate numbers | `labour-ramp.ts:55–78`; `worker-performance.ts:62–78`; `task-assignments.ts#reliabilityScoreFor` | source-verified |
-| Failed review recoverable | Owner may reopen a failed critical ticket; foreman override needs `taskReviewScore ≥ 0.9` | `delegation.ts#verifyTask:333–346` | source-verified |
+| Claim | Symbol | Where | Result | Evidence |
+|---|---|---|---|---|
+| tier bands published | `workerPerformanceTier`: strong ≥0.85, steady ≥0.65, watch ≥0.45, poor | `worker-performance.ts:42` | pass | source-verified |
+| coaching / warning move score | `coachWorker` (+0.05), `warnWorker` (−0.05), bounded counts | `worker-performance.ts:139,170` | pass | source-verified |
+| nightly score from verified/done/failed/refused tasks | `advanceWorkerPerformanceNight` (called from `runNightDomainPasses`) | `worker-performance.ts:270`; `labor-system.ts:551` | pass | source-verified |
+| performance feeds settlement | `workerSkillFactor` reads `seam.performanceScore` | `workforce.ts:1342` | pass | source-verified |
+| autonomy policy persists `reviewThreshold`/`autoVerify` | `setAutonomyPolicy` | `worker-performance.ts:198` | pass | source-verified |
+| foreman may not verify without grant | `verifyTask` `AUTONOMY_POLICY_BLOCKED`; needs `autoVerify` and `score ≥ threshold` | `delegation.ts:270` | pass | source-verified |
+| ramp and performance distinct | ramp on `hiredDay`/`skill`; performance on the worker seam | separate fields | pass | source-verified |
+| failed review recoverable | `verify_task` outcome `ok` re-reviews; `reinstruct_task`; pay escrow release | `delegation.ts` | pass | source-verified |
+| foreman critical override floor | `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE = 0.9` | `delegation.ts:45` | pass | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool / schema:** `laborPerformanceToolEntries` registers `coach_worker`, `warn_worker`, `set_autonomy_policy`, `get_worker_performance` with `workerId`, `reviewThreshold`, `autoVerify`.
-- **Registration / availability:** single entries; `delegationQuality` surfaced to conduct profile as `delegationQualityPct`.
-- **Handler / execution:** feedback actions mutate only the seam; `advanceWorkerPerformanceNight` folds verified/done/failed/refused lifecycle tasks once, using persisted `workQuality` from `gradeTaskWork`.
-- **Engine mutation:** `workerSeams.performanceScore`, `coachingCount`, `warningCount`, `reviewThreshold`, `autoVerify`; `taskAssignments.reviewState/reviewSource`.
-- **Scheduler / Night caller:** `advanceWorkerPerformanceNight` called from `runNightDomainPasses` (`labor-system.ts:530`); `advanceDelegationNight` consults `autoVerify` for critical auto-verification.
-- **Persisted state / invariants:** seam state and task review state; `assertWithholdingReconciled` ties pay holds to failed tasks.
-- **Observation / alert:** `CrewReadinessObservation.performance.score/tier`, `reviewThreshold`, `autoVerify`, `taskReviewScore`; `get_worker_performance` publishes `delegationQuality`.
-- **Ledger / NAV:** no direct cash movement from feedback; performance changes settlement through `workerSkillFactor` on harvest.
-- **Evidence class:** source-verified.
+- **Exposed:** `coach_worker` (49.51), `warn_worker` (49.52), `set_autonomy_policy` (49.53),
+  `get_worker_performance` (49.54).
+- **Reachable:** `available` requires hired workers.
+- **Executed:** handlers → `upsertWorkerSeam` writes feedback counts and score.
+- **Effective:** `workerSkillFactor` and `taskReviewScore` read the seam.
+- **Observable:** `get_worker_performance` returns tier, score, moraleBand,
+  performance and delegation quality; readiness shows `reviewThreshold`, `autoVerify`,
+  `performance`.
 
-## Notes / findings
+## Findings
 
-None. The three numbers (attendance reliability, rolling work quality, review discipline) are deliberately not collapsed.
+- **FW-03** (Medium) overlaps: field *work-order* completions never reach the performance
+  score because `verifyTask` only accepts tasks or haul orders.
+
+## Verdict
+
+**pass** (source-verified; FW-03 limits work-order coverage).
+
+## Metadata
+
+Seed none; ruleset standard; opening `standard`; horizon 365 days (source only).

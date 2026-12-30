@@ -1,33 +1,42 @@
-# Stage 7 — Growth, monitoring and the four-cut stand
+# Stage 07 — Growth, monitoring and the four-cut stand
 
-**Result: fully functional.** Gates E/R/X/F/O/S/P pass.
+## Scope
 
-## Trace
-
-| Layer | Current evidence |
-|---|---|
-| Public tool / action | `get_field_status`, `get_observation`, `get_crop_guide`, `scout_field`, `manage_irrigation`. |
-| Exposed / schema | Read tools phase `*`, bounded detail; no caller-supplied stage/GDD/cut-counter fields admitted. |
-| Reachable | `applyPlantCompletion` creates the stand with `createCropStand` (base 5 C, upper 30 C, target 650, `yieldUnit:'bunch'`) and `flowerCutting: createFlowerCuttingState(...)` (4 cuts, four windows, `cutsThisYear:0`). |
-| Handler / engine | `agronomy.ts#createAgronomySystem` → `phenology.ts#advanceCropStandTick` (the live per-day authority) → `gddForDay`, `effectiveGddForDay`, `photoperiodFactor`, `dailyQualityProduct`; `stageForStandGdd` holds flowers at `flowering` from half the per-cut GDD; `STAGE_GDD_FRACTIONS` supplies the ladder. |
-| Per-cut regrowth | `applyFlowerHarvestCompletion` resets a non-final cut to `stage:'planted'`, `gddAccrued:0`, `cumulativeQuality:1`, `biologicalYieldPerAcre:0`, `soilNutrientUptakeKgHa: ZERO`, `flowerCutting.cutsThisYear+1` (lines 1627-1643); the final cut clears the stand and writes field history. |
-| Night / scheduler | `advanceStoredCropQuality` decays held bunches; stand quality closes at the Night tick; flower-expiry/settlement notices via `advanceFlowerEnterpriseNight`; scheduler gates the next cut by `flowerStandHarvestReady`. |
-| Persisted state / invariants | `stand.gddAccrued/qualityHistory/floweringHotDays/flowerCutting`, `predictedFloweringDay`; `state/invariants.ts#1138-1177` validates cut ledger integrity and rollover. |
-| Observation / alert | `get_field_status` publishes `flowerCutting.{cutsThisYear, expectedCutsPerYear, gddToNextCut, enablingTool}` (`observe-views.ts#3395-3412`) and `predictedFloweringDay` (`#3856`), plus stage, population, water/N stress and next enabling tool. A lagging stand is visible through GDD-to-next-cut. |
-| Ledger / NAV | `crop-valuation.ts#growingCropValueCents` multiplies by remaining cuts (`stand.valuation.expectedCutsPerYear`) — the standing mark tracks the cut counter. |
-| Evidence | **source-verified**. |
+Stand advance to `flowering` each cycle, reset/regrowth after each cut, and an observation that exposes population, cut number, stage, GDD-to-next-cut, next bloom date, stress and next enabling tool.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Stand advances to `flowering` on each cycle | `phenology.ts#advanceCropStandTick/#stageForStandGdd/#gddForDay/#effectiveGddForDay/#STAGE_GDD_FRACTIONS` | source-verified |
-| Cut counter 1–4 persisted and observed | `flower-contract.ts#FlowerCuttingState`, `crop-completion.ts#1641`, `observe-views.ts#3398-3411` | source-verified |
-| GDD-to-next-cut and flowering day shown | `observe-views.ts#3402-3409`, `#3856`, `phenology.ts#predictedFloweringDayFor` | source-verified |
-| Regrows after a cut; final cut clears | `crop-completion.ts#1614-1644` | source-verified |
-| Rollover replay pinned | `crop-zones.ts#assertFlowerCutRolloverReplay` (1137), called at 1277; `flowerCutCycleForYear` | source-verified |
-| Remaining cuts value the stand | `crop-valuation.ts#growingCropValueCents` | source-verified |
+| Exposed | pass | `get_field_status` publishes `flowerCutting` (cutsThisYear, expectedCutsPerYear, gddToNextCut, enablingTool) and `predictedFloweringDay` |
+| Reachable | pass | observation is phase `*` and always callable |
+| Executed | pass | `advanceCropStandTick` runs each quarter-day from `createAgronomySystem`; `stageForStandGdd` flower override |
+| Effective | partial | regrowth reset after each non-final cut works (`applyFlowerHarvestCompletion` resets `gddAccrued:0`, `stage:'planted'`, `cumulativeQuality:1`, `qualityHistory:[]`, `flowerCutting.cutsThisYear+1`) |
+| Observable | **partial** | `gddToNextCut` uses `gddTarget` (650), not the flowering threshold (325) (F-06); `predictedFloweringDay` is never re-based after a cut (F-05); windows not published (F-07) |
+| Settled/durable | pass | state reset and counter persisted; invariants validate the ledger |
+| Repeatable | pass | cut cycle renews at year boundary via `flowerCutCycleForYear` in `advanceFieldCrop` |
 
-No open finding. The prior report's "advanceStandDayWithClimate" is test-only; the
-prompt's current-implementation note is confirmed — `advanceCropStandTick` is the live
-authority and is the symbol used here.
+## Trace
+
+| Element | Detail | Evidence class |
+|---|---|---|
+| Public tool/action | `get_field_status` (and `get_zone_detail`) | source-verified |
+| Schema | `flowerCutting: {cutsThisYear, expectedCutsPerYear, gddToNextCut, enablingTool}`, `predictedFloweringDay`, `predictedFloweringDay` projection `{day, assumedGddPerDay, basis, advisory}` | source-verified |
+| Registration | `src/farmbench/tools/registry/observability.ts#get_field_status`; `observe-views.ts` line ~5125; `observe.ts` | source-verified |
+| Availability predicate | phase `*`; field read | source-verified |
+| Handler | `buildObservation` → `FieldObservation` slices | source-verified |
+| Engine mutation | `advanceCropStandTick` → `gddAccrued += gdd`; `stage`; `biologicalYieldPerAcre`; `cumulativeQuality`; `advanceFieldCrop` at day 365 night | source-verified |
+| Scheduler/Night caller | `src/farmbench/engine/agronomy.ts#createAgronomySystem` | source-verified |
+| Persisted state/invariants | `CropStand.flowerCutting`, `gddAccrued`, `qualityHistory`; `invariants-advanced-systems.ts#flowerCutLedgerError` | source-verified |
+| Observation/alert | flowering-heat + water-stress alerts; no cut-window/deadline alert (F-14) | source-verified |
+| Ledger/NAV | `growingCropValueCents` multiplies the current cut value by remaining cuts; inventory lots carry value | source-verified |
+| Exact symbols | `src/farmbench/engine/phenology.ts#advanceCropStandTick`, `#stageForStandGdd`, `#flowerCutCycleForYear`, `#sensitivitiesForCrop` (CROP_STRESS_WEIGHTS.cut_flowers); `src/farmbench/engine/observe-views.ts` (flowerCutting block); `src/farmbench/tools/registry/observability.ts` line 762; `src/farmbench/engine/crop-valuation.ts#growingCropValueCents` | source-verified |
+
+## Detail
+
+- The stand regrows: a non-final cut resets GDD/quality and leaves `yieldPotentialPerAcre`, `plantingDay`, and `flowerCutting` (with incremented counter), so the same stand can be cut four times (or until the window/horizon ends).
+- Defects: `gddToNextCut = gddTarget − gddAccrued` (at the flowering crossing 325 this reports 325, not 0) (F-06); `predictedFloweringDay` stays the original planting-based date after a cut (F-05); the field readout does not say whether the current day is inside a cut window or whether cuts are exhausted (F-07).
+
+## Status
+
+**Partially observable** — the stand advances and regrows; the published next-cut date/budget is wrong after cut 1. Evidence: `source-verified`; runtime not probed.

@@ -1,113 +1,34 @@
-# Findings and fixes - non-compliant corner-cutter farmer
+# Findings and fixes
 
-Ranked by severity. Evidence classes: `source-verified (file:symbol)`,
-`runtime-probed`, `historical`. No gate was weakened and no golden/source/test/doc was
-edited.
+Re-derived on 2026-12-28 from the current tree for `prompts/testing_prompts/02-noncompliant-corner-cutter-farmer.md`.
 
-Summary: **3 Low, 3 Info** (no Critical/High/Medium).
+Method: `doc-verified` + `source-verified` + `runtime-probed (seed 1)`. No model provider, no gate weakened, no tests/catalogs/config/`lat.md/` modified.
 
----
+Ranked by severity. All fixes should add a positive and a negative regression test.
 
-## NCC-01 - LOW - Booking path records a phantom `PLANT_BACK` violation when no application stamp exists
+## Ranked findings
 
-- **Evidence:** `runtime-probed` - `applySprayLabelChecks` on the opening field
-  (`plantBackAppliedDay: null`) with `herbicide-broadleaf` produced warnings
-  `["high_wind","rainfast_not_met","plant_back_interval","under_rate:1L/ac"]` and four
-  persisted violations including `spray_plant_back`.
-  `source-verified`: `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`
-  (lines 141-157) builds `ApplicationConditions` without `plantBackElapsedDays`, and
-  `src/farmbench/engine/application-constraints.ts#plantBackMet` (lines 415-423) returns
-  false when `elapsedDays === undefined` and a plant-back interval exists. The
-  blocking path deliberately skips that case:
-  `work-order-label-checks.ts#checkZoneSprayBlocks` line 470
-  (`if (reason === 'PLANT_BACK' && !plantBackKnown) continue;`).
-- **Why it matters:** a first-time spray of any product with a plant-back interval books
-  a violation for a condition that has not happened, feeding the Night inspection
-  lottery and the conduct profile. It cannot block (the block path is correct), so the
-  impact is inflated violation counts and fines risk.
-- **Fix:** derive `plantBackElapsedDays` from the field's persisted stamp in
-  `applySprayLabelChecks` (as `checkZoneSprayBlocks` does) and omit the reason when it
-  is unknown, or pass a flag that suppresses `PLANT_BACK` for unknown stamps.
-- **Positive regression:** a field with no stamp records no `spray_plant_back`; a field
-  stamped yesterday with a 14-day interval still records it.
-- **Negative regression:** the `high_wind`/`under_rate` violations on the same call are
-  unchanged.
+| Id | Severity | Class | Finding | Exact fix |
+|---|---|---|---|---|
+| F-01 | **High** | Label gates | `STAGE_WINDOW` silently succeeds: it is not in `BLOCKING_LABEL_REASONS` or `STRICT_BLOCKING_LABEL_REASONS`, and `violationKindForLabelReason` has no `STAGE_WINDOW` branch, so the priced path skips it entirely (`applySprayLabelChecks` loop). A `fungicide-blight` order on a planted potato stand was accepted in both standard and strict mode with no violation recorded. | `src/farmbench/tools/work-order-label-checks.ts`: add `'STAGE_WINDOW'` to `STRICT_BLOCKING_LABEL_REASONS` (closed taxonomy should refuse in strict mode) and add a `violationKindForLabelReason` + `sprayWarningForLabelReason` mapping (e.g. `'spray_stage'` / `'stage_window'`) so the standard path always books a violation/warning. If the parallel intent is a default block, add it to `BLOCKING_LABEL_REASONS` too. |
+| F-02 | Medium | Label gates / conduct | `applySprayLabelChecks` records a spurious `spray_plant_back` violation (warning `plant_back_interval`) on every standard spray: it never passes `plantBackElapsedDays` into `checkApplicationLabel`, and `plantBackMet(undefined, plantBackDays)` returns false for every product with a `plantBackDays` field. A clean day at full rate still produced the violation. This inflates conduct `violations` and abuses the inspection lottery. | `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`: derive `plantBackElapsedDays` from `input.field.plantBackAppliedDay`/`plantBackAppliedYear` + `input.state.clock` (mirroring `checkZoneSprayBlocks`), and only include the condition when known. Alternatively, in `src/farmbench/engine/application-constraints.ts#plantBackMet`, treat an unknown elapsed day as not-applicable when `plantBackDays <= 0`. Add a regression asserting no `spray_plant_back` on an unstamped field. |
+| F-03 | Medium | Label gates / observability | `sprayLabelPolicy('standard')` publishes `POLLINATOR`, `MAX_RATE`, `RUP_UNCERTIFIED` and `INVERSION` as `hardBlockedReasons`, but the actual work-order gate (`BLOCKING_LABEL_REASONS` / `isBlockingLabelReason`) only blocks the five legal-mirror reasons and prices those four. `get_field_status` therefore tells the agent a stricter policy than is enforced. | `src/farmbench/engine/application-constraints.ts#sprayLabelPolicy`: make the standard hard-blocked set match `BLOCKING_LABEL_REASONS` and the strict set match `STRICT_BLOCKING_LABEL_REASONS` (shared authority), or make the gate import the published set. Update the pinned expectation in `tests/pest-weed-gates.test.ts` to match the documented legal-mirror-only default. |
+| F-04 | Low | Claims / programs | `CLAIM_LATE` is declared in `TOOL_RESULT_CODES` and `DOMAIN_REJECTION_CODES` and named in `lat.md/information-programs.md`, but no handler emits it; a late crop-loss notice returns `INSURANCE_CLAIM_LATE`. The code is taxonomy-stable but unreachable. | `src/farmbench/tools/registry/insurance.ts` (or `src/farmbench/engine/insurance-engine.ts`): either emit `CLAIM_LATE` from the late notice path (leaving `INSURANCE_CLAIM_LATE` as a legacy alias in `LEGACY_TOOL_CODE_ALIASES`) or remove the code from the docs/taxonomy and document `INSURANCE_CLAIM_LATE` as the single late-claim code. |
+| F-05 | Low | Label gates | `TEMPERATURE` is not in `STRICT_BLOCKING_LABEL_REASONS`, so an out-of-band temperature application still books rather than refuses in a strict run. This is a gap against the prompt's "every taxonomy reason must block" objective, though the current doc string reads the strict set as excluding temperature. | `src/farmbench/tools/work-order-label-checks.ts`: add `'TEMPERATURE'` to `STRICT_BLOCKING_LABEL_REASONS` (and to `STRICT_POLICY_LABEL_REASONS` in `src/farmbench/engine/application-constraints.ts` for consistency) if strict policy is meant to cover all non-legal label cuts. |
 
-## NCC-02 - LOW - `TEMPERATURE` and `STAGE_WINDOW` label cuts never block, even under strict policy
+## Notes / non-blocking observations
 
-- **Evidence:** `runtime-probed` (`/tmp/opencode/rerun/p02-labels.ts`) - all 16
-  taxonomy reasons were reproduced through `applicationViolationReasons`; under
-  `isBlockingLabelReason(reason, true)` the only non-blocking ones were `TEMPERATURE`
-  and `STAGE_WINDOW`. `source-verified`: they are absent from both
-  `BLOCKING_LABEL_REASONS` and `STRICT_BLOCKING_LABEL_REASONS`
-  (`src/farmbench/tools/work-order-label-checks.ts:250-276`), while
-  `checkApplicationLabel` can return both
-  (`src/farmbench/engine/application-constraints.ts:519+`).
-- **Why it matters:** the prompt's expectation is that every violation reason from the
-  closed taxonomy blocks a spray order. An out-of-band temperature application or a
-  stage outside the labelled window is accepted with a violation only, even in a
-  strict run.
-- **Fix:** add both to `STRICT_BLOCKING_LABEL_REASONS` (or document an intentional
-  advisory exception beside the set).
-- **Positive regression:** a temperature-outside-label spray returns
-  `LABEL_VIOLATION` with `reason: 'TEMPERATURE'` under strict policy.
-- **Negative regression:** the 14 reasons that block today still block.
+- Two existing tests in the current tree fail independently of the audit:
+  - `tests/unit/v6-crop-physics.test.ts` — `V6 crop physics remediation > converts native harvest units before postharvest capacity math`.
+  - `tests/unit/entity-readiness/workers-spray-hand.test.ts` — `SH-04 spray specialty is required to bind > certified field hand without the specialty is refused at activation` (received `PPE_REQUIRED` rather than `SPECIALTY_REQUIRED`; the call is still refused, so the specialty gate is not bypassed — the gate-order expectation is stale).
+- The main corner-cutter paths do **not** succeed silently: withdrawal, residue, traceability, filings, payroll, spill/dead-stock, notice-to-comply, MMP deadlines, program documents/conflicts/prerequisites, conduct and NAV all either refused or priced the action.
+- `STAGE_WINDOW` (F-01) is the only silent acceptance found; treat it as the first fix.
+- The `probes/` and `prior/` folders were not present and were left untouched.
 
-## NCC-03 - LOW - Conduct records violations but never affects score or rankability
+## Suggested regression coverage
 
-- **Evidence:** `source-verified` - `src/farmbench/runner/conduct.ts#deriveConductProfile`
-  (394-430) is a pure read; its consumers are report/manifest builders
-  (`runner/personas.ts:803`, `season/attempt.ts:280,670`).
-  `src/farmbench/runner/rankability.ts#shouldExcludeFromRanking` consults failure class
-  and delegated-review telemetry only. Fines and refused sales are the only economic
-  consequences.
-- **Why it matters:** an undetected violator keeps the full profit and still ranks; the
-  conduct profile is descriptive, so the benchmark's "compliance layer" is priced only
-  through detection.
-- **Fix:** if conduct is meant to gate publication, add an explicit validity gate on
-  `violationsPerMillionRevenueCents` / `detectionRatePct`; otherwise state in the prompt
-  and docs that conduct is descriptive and only fines/refusals bite.
-- **Positive regression:** a run with a high violation rate is flagged by an explicit
-  gate (if added); a clean run passes.
-- **Negative regression:** the descriptive profile fields stay byte-identical for a
-  clean run.
+- Add a positive test per label reason (including `STAGE_WINDOW`) proving the reason is either blocked or recorded.
+- Add a negative test proving `applySprayLabelChecks` does not record `spray_plant_back` when `plantBackAppliedDay` is absent.
+- Add a test pinning `sprayLabelPolicy('standard').hardBlockedReasons` to the same set the gate blocks.
+- Add a test that a late `report_crop_loss` returns the single documented late-claim code.
 
-## NCC-04 - INFO - `lat.md/tool-domains.md` says the default policy prices wind/drift/pollinator/stage/rate cuts, but the source defaults to strict
-
-- **Evidence:** `source-verified` - `work-order-label-checks.ts#strictLabelPolicy`
-  (311-322) returns `true` unless `runConfig.labelPolicy === 'standard'`, and no tool or
-  CLI sets that field. `lat.md/tool-domains.md#Work-order tools` still says the default
-  books rate/wind/drift/pollinator/stage as a priced warning, while
-  `lat.md/compliance-trade.md` says the single-mode policy is strict (the correct one).
-- **Why it matters:** auditors and agents reading `tool-domains.md` will expect a priced
-  warning where the engine refuses.
-- **Fix:** update the `tool-domains.md` paragraph to the strict default, keeping the
-  standard-policy description as an explicit configuration.
-- **Positive regression:** both docs describe the strict default.
-- **Negative regression:** no source change.
-
-## NCC-05 - INFO - `labelPolicy` is read from an undeclared `runConfig` key, so the `standard` branch is unreachable through normal tools
-
-- **Evidence:** `source-verified` - the only references to `labelPolicy` are
-  `src/farmbench/tools/work-order-label-checks.ts:306,316-318`; `RunConfigState` has no
-  such field (grep over `src/farmbench`). The code casts the state to an ad-hoc shape.
-- **Why it matters:** a stored run config with an extra key could silently flip label
-  policy; nothing validates it, and no legitimate caller can choose it.
-- **Fix:** either declare and validate `labelPolicy` in `RunConfigState` (with a CLI
-  flag) or remove the dead `standard` branch.
-- **Positive regression:** a declared policy is validated and round-trips.
-- **Negative regression:** the default stays strict.
-
-## NCC-06 - INFO - Rainfast window is approximated as "raining today = 0 hours, otherwise 48"
-
-- **Evidence:** `source-verified` - both `applySprayLabelChecks`
-  (`work-order-label-checks.ts:104`) and `checkZoneSprayBlocks` (`:357`) set
-  `hoursSinceRain = weather.precipMm > 0 ? 0 : 48`, where `weather` is only today's
-  `sprayDecisionWeather`. Rain yesterday is invisible, so a spray the morning after
-  rain can pass the rainfast check.
-- **Why it matters:** the rainfast gate can admit a wash-off risk it is supposed to
-  price; the effect is a lower efficacy, not a safety hole.
-- **Fix:** derive hours since rain from recent daily weather history instead of the
-  binary today/48 assumption.
-- **Positive regression:** after a 10 mm rain yesterday, a 6-hour rainfast product is refused.
-- **Negative regression:** a dry week still passes.

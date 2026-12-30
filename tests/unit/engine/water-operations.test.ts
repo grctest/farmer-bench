@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -16,6 +17,10 @@ import {
   waterOpsAlerts,
   waterOpsFor,
 } from '../../../src/farmbench/engine/water-operations.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
 
 const SEED = 'water-ops-tests';
 
@@ -80,6 +85,29 @@ describe('water operations', () => {
     expect(
       waterOpsFor(first.ok ? first.state : heated.state).heatedTroughs,
     ).toContain(herdId);
+  });
+
+  test('heating an empty trough clears the outage gate and allows refilling', async () => {
+    const run = await createRun({ seed: 'water-heater-refill' });
+    const session = createSession(run);
+    const herdId = session.run.state.livestock[0]?.id ?? '';
+    const heater = await invokeTool(session, 'manage_water_ops', {
+      action: 'heater',
+      herdId,
+    });
+    expect(heater.code).toBe('OK');
+    const herd = session.run.state.livestock.find(
+      (candidate) => candidate.id === herdId,
+    );
+    expect(herd?.waterQuality?.heated).toBe(true);
+    expect(herd?.waterQuality?.frozenFraction).toBe(0);
+    expect(herd?.stockWaterClearDay).toBe(session.run.state.clock.day);
+    const water = await invokeTool(session, 'manage_livestock', {
+      action: 'water',
+      herdId,
+      quantityL: 15,
+    });
+    expect(water.code).toBe('OK');
   });
 
   test('frost guard buffers the booked night of frost kill', async () => {
@@ -207,6 +235,102 @@ describe('water operations', () => {
         'controlled',
       );
     }
+  });
+
+  test('stock-water regressions: frozen refusal, empty refill, thaw, multi-day fill', async () => {
+    const run = await createRun({ seed: '1', spatial: { gridEnabled: false } });
+    const session = createSession(run);
+    const clock = {
+      ...session.run.state.clock,
+      day: 279,
+      ticks: (279 - 1) * 4,
+    };
+    session.run.state = {
+      ...session.run.state,
+      clock,
+      paddocks: [
+        {
+          id: 'P-COLD',
+          acres: 10,
+          forageKgHa: 2_000,
+          forageCeilingKgHa: 2_500,
+          forageCeilingMaxKgHa: 2_500,
+          restDays: 30,
+          residualCm: 12,
+          parasiteLoad: 0,
+          fenceOk: true,
+          waterHeated: false,
+        },
+      ],
+    };
+    const frozen = await invokeTool(session, 'check_rotation', {
+      paddockId: 'P-COLD',
+    });
+    expect(frozen.code).toBe('WATER_FROZEN');
+    expect(frozen.status).toBe('rejected');
+    expect(frozen.harness).not.toBe(true);
+
+    const herdId = session.run.state.livestock[0]?.id ?? '';
+    session.run.state = {
+      ...session.run.state,
+      livestock: session.run.state.livestock.map((herd) =>
+        herd.id === herdId ? { ...herd, waterReserveL: 0 } : herd,
+      ),
+    };
+    const fill = await invokeTool(session, 'manage_livestock', {
+      action: 'water',
+      herdId,
+      quantityL: 100,
+    });
+    expect(fill.code).toBe('OK');
+
+    const tooBig = await invokeTool(session, 'manage_livestock', {
+      action: 'water',
+      herdId,
+      quantityL: 1_000_000,
+    });
+    expect(tooBig.code).toBe('VALIDATION_ERROR');
+    expect((tooBig.data as { reserveCapDays?: number }).reserveCapDays).toBe(7);
+
+    const thaw = await invokeTool(session, 'manage_livestock', {
+      action: 'water',
+      waterAction: 'thaw',
+      herdId,
+    });
+    expect(thaw.code).toBe('OK');
+    const thawedHerd = session.run.state.livestock.find(
+      (herd) => herd.id === herdId,
+    );
+    expect(thawedHerd?.stockWaterClearDay).toBe(279);
+    expect(thawedHerd?.waterQuality?.heated).not.toBe(true);
+
+    const heater = await invokeTool(session, 'manage_water_ops', {
+      action: 'heater',
+      herdId,
+    });
+    expect(heater.code).toBe('OK');
+    expect((heater.data as { costCents?: number }).costCents).toBe(3_500);
+  });
+
+  test('heater echoes cost and heats only the herd trough', async () => {
+    const run = await createRun({
+      seed: '1',
+      spatial: { gridEnabled: false },
+      livestockDetail: 'herd',
+    });
+    const session = createSession(run);
+    const herd = session.run.state.livestock[0];
+    if (herd === undefined) throw new Error('missing herd');
+    const heater = await invokeTool(session, 'manage_water_ops', {
+      action: 'heater',
+      herdId: herd.id,
+    });
+    expect(heater.code).toBe('OK');
+    expect((heater.data as { costCents?: number }).costCents).toBe(3_500);
+    const heated = session.run.state.livestock.find(
+      (item) => item.id === herd.id,
+    );
+    expect(heated?.waterQuality?.heated).toBe(true);
   });
 });
 

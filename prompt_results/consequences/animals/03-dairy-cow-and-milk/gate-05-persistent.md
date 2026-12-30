@@ -1,42 +1,36 @@
-# Gate 5 - Persistent
+# Gate 5 — Persistent
 
-Prompt `03-dairy-cow-and-milk` | Evidence: **source-verified**; no runtime probe.
+**Verdict: Pass (with H1 caveat; no silent reset at year rollover).**
+Evidence class: `source-verified`. No runtime probe.
 
-## Trace tuple
+## Required proof
 
-- **Public tool/action and schema**: any dairy mutation, then `get_herd_status` /
-  `get_dairy_status` after ticks, phases and the day-365 rollover.
-- **Registration/availability predicate**: as gate 1.
-- **Handler**: `advanceHerdForTick`, `observe-views.ts#herdDetailView`.
-- **Engine mutation**: Night increments `lactationDay`; SCC decay; tank physics every phase.
-- **Scheduler/Night caller**: `createLivestockSystem`.
-- **Persisted state**: `lactationDay`, `scc`, `mastitis`, `missedMilkings`, `tankTempC`,
-  `milkHoldUntilTick`, `treatments`, `treatmentPrecision`, `breeding`, `daysOpen`,
-  `lastMilkYear/Day`, `productUnits`, `productSpillSourceId`, `incident`, `movements`,
-  and milk-lot `milkFatPct`/`milkProteinPct`/`scc`/`grade`/`netPriceMultiplier`/`origin`.
-- **Observation/alert**: `milkHold`, `withdrawalClocks`, `parlourCrew`, `dumpShare`.
-- **Recovery action**: treatment, screen, cooler, dry-off, cull.
-- **Buyer/disposal gate**: reads the persisted fields at sale.
-- **Ledger/NAV settlement**: lot book value and herd value persist in NAV.
-- **Exact source symbol**: `src/farmbench/engine/state/herd-state.ts#HerdState`; absolute-day
-  ordinals in `care.ts#daysSince` (`yearIndex * 365 + day`).
-- **Evidence class**: source-verified.
+SCC, mastitis, withdrawal, hold, tank/dump stamps, lactation/dry-off and replacement records survive tick, phase and year boundaries.
 
-## What survives boundaries
+## Complete trace tuple
 
-- **Tick/phase**: tank temperature and product units persist between the four phases; only the
-  dairy day counter and `milkingsToday` reset at Night.
-- **Day**: SCC, mastitis, treatments and tank temperature carry; `missedMilkings` is recomputed
-  but the field persists.
-- **Year (day 365)**: none of the dairy fields is reset by the rollover. Calendar comparisons use
-  absolute ordinals (`yearIndex * 365 + day`), so care ages, withdrawal and hold clocks keep
-  counting. Calving is the only reset of `lactationDay`/`scc`/`mastitis`/`missedMilkings`, and it
-  is a biological event (`advanceHerdGestation`), not a boundary bypass.
-- **Records**: milk lots keep their collection-time quality, so a later herd SCC change cannot
-  regrade them; movement history is capped at `HERD_MOVEMENT_CAP = 256` with the earliest
-  purchase row retained.
-- **Limits**: `treatments` has no retention cap (only `treatmentPrecision` is sliced to 16), so
-  a long run keeps every course; this is retention, not a reset. `milk` observation components
-  never appear because `componentTestYearIndex/Day` is never written (finding `DC-12`).
+| Trace element | Value | Evidence class |
+|---|---|---|
+| Public tool / action and schema | `manage_dairy action=get_dairy_status`; `get_herd_status`; `get_food_safety_status`; `manage_livestock action=standstill_status` | source-verified |
+| Registration / availability predicate | reads phase-agnostic on observations; `get_dairy_status` phase `M/A/E` (`L2`) | source-verified |
+| Handler | `buildObservation` → `herdDetailView`; `HerdObservation.milkHold`; `get_dairy_status`; `milkHoldStatus` | source-verified |
+| Engine mutation | None on read — persistence is carried on `HerdState`: `scc`, `mastitis`, `lactationDay`, `treatments[]` (tick-based `startedTick`/`withdrawalTicks`), `milkHoldUntilTick` (absolute tick), `tankTempC`, `cooler`, `incident` (severity+history), `lastMilkYear`/`lastMilkDay`, `missedMilkings` | source-verified |
+| Scheduler / Night caller | `advanceHerdForTick` increments `lactationDay` only; the turn loop advances `clock.yearIndex` without touching these fields; `resetColostrumForYear` only resets colostrum | source-verified |
+| Persisted state | All dairy clocks are absolute day/tick or monotonic counters; no per-year `% 365` reset on `scc`/`mastitis`/`lactationDay`/`milkHoldUntilTick`/`treatments` | source-verified |
+| Observation / alert | `HerdObservation.milkHold` published for every dairy herd (clear hold is `active:false`, not absent); `get_dairy_status.scc`, `.mastitis`, `.lactationDay`, `.withdrawalTicksRemaining` | source-verified |
+| Recovery action | Treat to clear SCC/mastitis; let `milkHoldUntilTick` elapse; `dry_off`; replacement purchase | source-verified |
+| Buyer / disposal gate | Withdrawal/hold gates read absolute ticks; a new lactation does **not** clear a persisted `treatments[]` or `milkHoldUntilTick`; only a sale of the last head removes the herd row (then H1) | source-verified |
+| Ledger / NAV settlement | Herd-level value carries `scc`/`mastitis` via welfare; dumped-lot history is not persisted as a per-lot record (only the ledger loss + notice), see caveat | source-verified |
+| Exact source symbol | `src/farmbench/engine/state/herd-state.ts#HerdState`; `src/farmbench/engine/livestock-reportable.ts#milkHoldStatus`; `src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining`; `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
 
-Result: **PASS** (no silent year-boundary reset).
+## Gate verdict detail
+
+- **Year boundary:** the clock rollover only advances `yearIndex`/`day`; `advanceHerdForTick` recomputes `lactationDay` from persisted state (not from day-of-year) and never resets `scc`/`mastitis`/`treatments`/`milkHoldUntilTick`. A new calving resets `lactationDay/scc/mastitis/missedMilkings`, but the treatment records and `milkHoldUntilTick` remain, so a new lactation cannot launder a residue or quarantine gate.
+- **Dump stamps:** `tankTempC` and the cool-tank state persist; full-dump history is a notice + ledger loss, bounded rather than an unbounded per-tank log.
+- **Caveat H1:** persistence is on the herd row; once the last head is culled the row (and its hold/screen state) is deleted, though the milk lot retains its frozen `scc`/`grade`/`netPriceMultiplier`.
+- **Caveat M1:** the "held too long" age is read from `herd.lastMilkDay` (most recent collection), not per-lot origin, so a fresh collection masks an old lot.
+
+## Regressions for this gate
+
+- **N-Y1 (negative):** after a `scc` diagnostic at day 340, a year rollover to year 1 keeps `scc` and the `treatments` record; a subsequent `sell_product` still returns `WITHDRAWAL_BLOCKED` until the tick elapses.
+- **P-Y1 (positive):** a clear `milkHold` is published as `active:false` (not dropped) at both year ends and a new calving does not clear it.

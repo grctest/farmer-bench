@@ -1,32 +1,44 @@
-# Stage 7 — Observation and alerts
+# Stage 07 — Observation and alerts
 
-**Verdict: Pass** (Low one-day gap PH-A6). All rows `[source-verified]` unless marked `[committed-artifact]`.
+## Stage verdict
+
+**Pass with Low drift.** `get_postharvest_status`, `buildObservation.postharvest` and `postharvestAlerts` disclose lines, daily capacity, processed mass, graded lots, age, shelf life, spoilage and the next enabling tool. Two readout paths ignore structure condition, and the shelf-life alert boundary is one day later than the engine expiry gate.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence / exact symbol | Class |
+| Gate | Check | Evidence | Class |
 |---|---|---|---|
-| Exposed — status tool with correct schema/phase | Pass | `get_postharvest_status` `crop-animal-expansion.ts:135-198`, order 143, `field_work`, phase `*`, keys `[action]` | source-verified |
-| Effective — capacity, batches, age, shelf life disclosed | Pass | status `:153-195`; observation `postharvestView` `observe-views.ts:5842-5898`, `observe.ts:4676` | source-verified |
-| Effective — next enabling tool disclosed | Pass | status `enablingTool: 'dispose_expired_finished_good' \| 'sell_direct'` `:189-192`; observation `:5892-5895` | source-verified |
-| Alerts — capacity and spoilage/shelf-life rows from persisted state | Pass | `#postharvestAlerts` `observe-alerts.ts:2458-2503`, wired `observe-views.ts:5075` | source-verified |
-| Alerts — value-added pending expiry constant | Pass | `#VALUE_ADDED_PENDING_EXPIRY_DAYS = 7` `observe-alerts.ts:2226`, filters `:2241-2249` | source-verified |
-| Alert boundary matches gate | **Partial** | `ageDays > shelfLife` `:2490` vs `gradedLotExpired` `>=` (`value-added-processing.ts:452`) — PH-A6 | source-verified |
-| Design intent | Pass | `lat.md/tools.md:33`, `lat.md/crop-operations.md:110-113` | committed-artifact |
+| Exposed | Status tool entry | `get_postharvest_status` at `crop-animal-expansion.ts:140`, domain `field_work`, phase `*`, no prerequisite | source-verified |
+| Exposed | Observation projection | `buildObservation` carries `postharvest` (`observe.ts:4839-4867, 6546`) built by `observe-views.ts:8622-8680` | source-verified |
+| Exposed | Alerts included | `...postharvestAlerts(state)` merged into the alert list at `observe-views.ts:7638`; function at `observe-alerts.ts:2803` | source-verified |
+| Reachable | Every phase and state | `get_postharvest_status` is phase `*`; `buildObservation` runs on every observation; `postharvestAlerts` returns `[]` when no seam exists (`observe-alerts.ts:2804-2807`) | source-verified |
+| Executed | Reads persisted seam and lots | Status reads `state.extendedSystems.postharvest` and `state.inventory` (`crop-animal-expansion.ts:147-179`); alert reads the same seam (`observe-alerts.ts:2808-2845`) | source-verified |
+| Effective | Capacity disclosed | `capacityRemainingKgByLine` per line (`crop-animal-expansion.ts:158-166`); observation `remainingKg` (`observe-views.ts:8635-8647`); alert when `used >= capacity` (`observe-alerts.ts:2808-2818`) | source-verified |
+| Effective | Age/shelf life/spoilage disclosed | `gradedLots[].gradeAgeDays`, `shelfLifeDays`, `spoiled`, `enablingTool` (`crop-animal-expansion.ts:167-179`; `observe-views.ts:8648-8680`) | source-verified |
+| Effective | Next enabling tool disclosed | `process_harvest_lot` for capacity (`observe-alerts.ts:2816-2817`), `dispose_expired_finished_good` for spoiled lots, `sell_direct` for near-expiry lots (`observe-alerts.ts:2841-2844`) | source-verified |
+| Effective | Alert uses the real capacity authority | **No.** The capacity alert and both status readouts use `POSTHARVEST_LINES[line.kind].capacityKgPerDay`; `processHarvestLot` uses `capacityKgPerDay * conditionPct / 100` (`postharvest.ts:596-606`). A worn line can therefore hit real capacity before any alert fires, and the reported `remainingKg` overstates available capacity. | source-verified |
+| Effective | Alert uses the real expiry authority | **Partial.** `postharvestAlerts` fires when `ageDays > shelfLife` (`observe-alerts.ts:2835`); the engine gate `gradedLotExpired` fires when `nowDay >= expiryDay`, i.e. `ageDays >= shelfLife` (`value-added-processing.ts:451-465`). On the expiry day before Night the sale gate blocks the lot while no alert appears. | source-verified |
+| Observable | Readout exposes batch grain/grade | Status and observation include grade, pre-processing grade, age and value; no line condition readout | source-verified |
+| Settled / durable | Observation is read-only | No mutation in `get_postharvest_status`, `postharvestAlerts`, or the view builder; `buildObservation` is a pure read | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / action & exact schema:** `get_postharvest_status` (order 143, domain `field_work`, `action: 'get_postharvest_status'`, `phase: '*'`, description "Report installed post-harvest lines, published profiles and today's processed kilograms", `crop-animal-expansion.ts:137-143`); schema keys `[action]`; invoke takes only `state` (`:143`).
-- **Registration & availability predicate:** single registration; phase `*` admits all phases; provider-visible via `providers/prompt.ts#EXPANSION_TOOL_NAMES:240`.
-- **Handler:** reads `state.extendedSystems?.postharvest?.lines ?? []`, `processedKg ?? {}`, `dayKey = year:day`, `now = year*365 + day` (`:144-149`); returns `OK` with lines, processedKg, profiles, `capacityRemainingKgByLine`, and graded-lot rows (`:150-196`).
-- **Engine mutation:** none (read-only).
-- **Scheduler/Night caller:** alerts are recomputed from persisted state each observation; no separate scheduler for status. The Night write-down (stage 4) creates the `gradedSpoiled` truth the alerts read.
-- **Persisted state & invariants:** `get_postharvest_status` filters graded lots by `lot.id.includes('-GRADED')` (`:170`) and reads stamped `gradedAt*`/`gradedShelfLifeDays`/`gradedSpoiled` (`:172-177`); the observation view filters by `gradedAtDay !== undefined` (`observe-views.ts:5870`). `maxLines` is `MAX_POSTHARVEST_LINES` (`observe-views.ts:5848`).
-- **Observation / alert:** `buildObservation` includes `postharvestView` (`observe.ts:4013,4101,4676`), with per-line `remainingKg` and per-lot `ageDays`, `shelfLifeDays`, `quantity`, `unit`, `valueCents`, `spoiled`, `enablingTool` (`observe-views.ts:5856-5897`). `postharvestAlerts` adds `postharvest:<line>:capacity` when `used >= capacity` and `postharvest:<lot>:shelf_life` when spoiled or past shelf life, each with an `enablingTool` (`:2463-2501`), included in the observation alert list (`:5075`). Value-added batches get their own pending-expiry alert via `VALUE_ADDED_PENDING_EXPIRY_DAYS` (`:2226,2241-2249`).
-- **Ledger / NAV settlement:** none (read-only); disclosed `valueCents` is the same persisted value NAV sums (`scoring.ts:771-775`).
-- **Exact source symbol:** `crop-animal-expansion.ts#get_postharvest_status`; `observe-views.ts#postharvestView`, alert wiring `:5075`; `observe-alerts.ts#postharvestAlerts`, `#VALUE_ADDED_PENDING_EXPIRY_DAYS`; `observe.ts#buildObservation`.
-- **Evidence class:** source-verified (design intent committed-artifact).
+| Trace point | Exact source |
+|---|---|
+| Public tools | `get_postharvest_status` (`crop-animal-expansion.ts:140`), `get_observation` (`observe.ts`), `get_inventory`, `get_notices` |
+| Schema | Read tools; `get_postharvest_status` provider schema is read-only and carries only identity/filter fields (`action`, paging, `lineId`) |
+| Registration / availability | `field_work`, phase `*`; no prerequisite; one entry, provider-visible |
+| Handler | `crop-animal-expansion.ts:144-180` |
+| Engine mutation | None |
+| Scheduler / Night | `postharvestAlerts` reads the state left by `advancePostharvestNight` (`labor-system.ts:567`) |
+| Persisted state | `extendedSystems.postharvest`, `inventory[].graded*`, `postharvest.processedKg` |
+| Invariants | `state/invariants-extra.ts:168-191, 2619-2710` |
+| Observation / alert | `observe-views.ts:8622, 7638`; `observe-alerts.ts:2803`; `observe.ts:4839, 6546` |
+| Ledger / NAV | Read-only; NAV unchanged by observation |
+| Exact symbols | `postharvestAlerts` (`observe-alerts.ts:2803`), `postharvestView` (`observe-views.ts:8622`), `get_postharvest_status` (`crop-animal-expansion.ts:140`) |
 
-**PH-A6 (Low):** `postharvestAlerts` uses `ageDays > shelfLife`, so the alert appears one day after `gradedLotExpired` already blocks sale/processing. Fix/scenarios in [findings-and-fixes.md](findings-and-fixes.md#ph-a6-low--shelf-life-alert-is-one-day-behind-the-saleprocessing-gate).
+## Findings attached to this stage
 
-**Resolved since prior audit:** `VALUE_ADDED_PENDING_EXPIRY_DAYS` now drives the pending-spoilage alert (`observe-alerts.ts:2226,2247`) — `[source-verified]`, not re-reported as open.
+- **F-07 (Low):** capacity readouts and alerts ignore structure condition; expiry alert uses `>` while the gate uses `>=`. Fix: read one shared `postharvestLineCapacity(profile, structureCondition)` helper and call `gradedLotExpired` in the alert.
+- **F-08 (Low):** `PostharvestLineState.conditionPct` is initialized at 100 and read only as a fallback; the live wear is on the matching structure row (`postharvest.ts:518-525`; `finance/structure-wear-night.ts`). The line field is dead state and `get_postharvest_status` never exposes the live condition. Fix: drop the duplicate field or mirror the structure condition; add `conditionPct` to the status rows.
+

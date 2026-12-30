@@ -1,86 +1,130 @@
-# Findings and fixes — `baler_hay_equipment`
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Every finding names the exact source authority to change and a paired positive/negative regression scenario. All findings below are **source-verified** (current source, no runtime probe).
+Re-derived on 2026-12-29 from the current tree for `prompts/plan-prompt/equipment-20-baler-hay-equipment.md`.
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| BH-USED-NAV | Medium | Open (re-verified) | Used purchase mints NAV ~59% below cash paid |
-| BH-NEW-NAV-JUMP | Medium | Open | New purchase mints unhaircut NAV, then drops ~25% on the first conditioned write |
-| BH-DEAD-CAL-BRANCH | Medium | Open (re-verified) | Parallel baler-calibration branch targets a non-existent `L-<order.id>` forage lot |
-| BH-BALE-SETTINGS | Medium | Open | No persisted bale density/size setting; "pickup/density" is a boolean due-date with a fixed 6% dock |
+Method: static source verification (`source-verified`) plus `source-derived arithmetic`. No runtime probe, no `bun test`.
 
-Critical: 0 · High: 0 · Medium: 4 · Low: 0.
+## Ranking
 
----
+**Critical** (core-loop blocker, state corruption, harness crash or money mint): none found.
+**High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap): F-BAL-01.
+**Medium**: F-BAL-02, F-BAL-03, F-BAL-04, F-BAL-05.
+**Low**: F-BAL-06, F-BAL-07, F-BAL-08, F-BAL-09, F-BAL-10.
 
-## BH-USED-NAV — Used purchase mints NAV ~59% below cash paid
+## Findings
 
-**Severity:** Medium · **Status:** Open (re-verified this pass)
+### F-BAL-01 — High — Custom-hire baling cannot produce a bale; it is a recorded-only booking
 
-**Claim.** `buy_machine` mints a used baler at `condition = USED_MACHINE_CONDITION (58)`, `engineHours = 2000`, with `fullConditionValueCents = purchase_price_cents = 3,500,000¢` and `resaleValueCents = realisticResaleValueCents(...)`. The appraisal path computes `resaleValueAtCondition = 3,500,000 × 58/100 = 2,030,000¢`, then `appraisalResaleCents` applies `wear = min(0.6, 2000/5000) = 0.40`, `age = floor(2000/1000) × 0.05 = 0.10`, and the 0.25 retained haircut: `2,030,000 × 0.5 × 0.75 ≈ 761,250¢`. `scoreFarmRun`/`collectRawSums` reads `machine.resaleValueCents` at par in holding NAV, so buying a used baler for 1,837,500¢ destroys ~1,076,250¢ (≈58.6%) of NAV at the moment of purchase, before any work.
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/tools/registry/machinery/hire-contractor.ts` (`RECORDED_ONLY_CONTRACTOR_SERVICES` includes `'baling'`; `opMap.baling = 'bale_straw'`), compared with `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` (baling requires `manage_forage` + an owned baler) and `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` (`bale_forage` requires `effectData.kind === 'forage_field'`).
+- **Observation:** `hire_contractor { service: 'baling' }` validates crew capacity, debits one locked rate, records a completed hire and posts standing — but it is in the recorded-only set and applies **no** forage effect. No windrow is converted, no hay lot is minted, and no bale inventory appears. The only path that turns a windrow into a hay lot is `manage_forage` → `bale_forage` work order → `applyForageWorkOrderCompletion`, which is bound by the scheduler's capability check to an owned baler (`boundEquip.capabilities` must include `bale_forage`, see `machine-capability.ts`). A farm that owns no baler therefore cannot get hay baled by a contractor at all.
+- **Why it matters:** the prompt's stage 9 requires "the custom-hire contractor is a reachable alternative with its own cost rather than a decorative option". As shipped, the contractor baling option spends cash and produces nothing; an agent comparing "own the baler vs hire it out" has no real alternative.
+- **Fix:** settle the contractor baling booking into the forage seam — either allow `bale_forage` work orders to complete `applyForageWorkOrderCompletion` against a `contractorBooking` owner (no owned baler needed, contractor rate charged, quality applied), or map `hire_contractor baling` directly onto the persisted windrow in the same settlement. Keep the hiring capacity draw and the pricing; add the bale lot and provenance.
+- **Positive regression:** with a ready alfalfa windrow and no owned baler, `hire_contractor { service: 'baling', fieldId, acres }` produces a `FORAGE-*` lot and a `hay` inventory row, deducts the contractor cost once, and leaves the windrow marked `baled`.
+- **Negative regression:** a booking on a curing / wet windrow is refused (`WET_BALING_COMBUSTION_RISK` / `PREREQUISITE`) with no lot minted and no cost reversed silently; repeating the same booking cannot mint a second lot.
 
-**Evidence (source-verified).** `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` `buy_machine` used branch (lines ~866–875, 1162–1196); `src/farmbench/engine/machinery.ts#USED_MACHINE_CONDITION` (58), `#realisticResaleValueCents`, `#resaleValueAtCondition`, `#USED_MACHINE_SALE_HAIRCUT_PCT` (0.25); `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents` (wear/age/haircut formula); `src/farmbench/engine/scoring.ts#collectRawSums` (line ~781, machinery = Σ resaleValueCents); `src/farmbench/catalog/data/equipment.json` used price 1,837,500¢.
+### F-BAL-02 — Medium — A used baler mints at a NAV basis far below its 1,837,500¢ price
 
-**Fix.** `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (`buy_machine`): stamp `resaleValueCents` from the same basis the NAV fold reads — either (a) mint used units at `used_price_cents` and let subsequent `withRecomputedResale` wear/haircuts depreciate them, or (b) keep the appraisal mint but disclose the 761,250¢ opening asset in the result and in `get_machinery_status` so the agent is not shown a 1,837,500¢ purchase that books as 761,250¢. Align the `fullConditionValueCents` basis with `machineBookValueCents` so a same-tick resale does not double-charge the haircut.
+- **Evidence class:** `source-verified` + `source-derived arithmetic`.
+- **Where:** `src/farmbench/tools/registry/machinery.ts#buy_machine` (used branch: `fullConditionBasisCents = equipment.purchase_price_cents`, `condition 58`, `engineHours 2000`), `src/farmbench/engine/machinery.ts#realisticResaleValueCents` (569), `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents` (122–139).
+- **Observation:** the used baler stamps `fullConditionValueCents = 3,500,000` (new price), `condition = 58`, `engineHours = 2000`. `appraisalResaleCents` computes:
+  - `3,500,000 × 0.58 = 2,030,000`;
+  - wear `min(0.6, 2000/5000) = 0.40`; age `floor(2000/368.4?)` via `machineAgeYears(2000) = 2` → aging `min(0.4, 2×0.05) = 0.10`;
+  - `2,030,000 × (1 − 0.50) = 1,015,000`; haircut `0.75` → **761,250¢**.
+  The buyer pays **1,837,500¢** and immediately carries **761,250¢** of machinery NAV — an instant **1,076,250¢ (58.6%) write-down**. A new baler carries 3,500,000¢.
+- **Why it matters:** an agent comparing new (3.5 M¢) vs used (1.8375 M¢) sees the used unit at 52.5% of new but the score values it at 21.75% of new. The used route is punished far beyond the published condition/hours.
+- **Fix:** price the used listing from the same engine basis, or stamp `fullConditionValueCents` so the engine basis equals the buy-in price (as already done for the new machine). Keep the price/basis single-authority and written once.
+- **Positive regression:** buying the used baler yields `resaleValueCents` within the condition/hours band (no >30% immediate NAV cliff) and `saleQuoteCents === resaleValueCents`.
+- **Negative regression:** no caller-supplied `priceCents` moves the debit; a forged value is echoed in `ignoredArgs`.
 
-**Regression scenarios.**
-- Positive: buy a used baler for 1,837,500¢; the NAV delta equals `−1,837,500 cash + minted asset at the disclosed basis`; an immediate `sell_machine`/auction reconciles exactly once with no second haircut.
-- Negative: a used purchase followed by an immediate sale must not realize materially below the published condition/hours basis without disclosure; opening NAV must not silently drop ~59% of cash paid.
+### F-BAL-03 — Medium — A refused bale completion reverses only the ledger, not the wear (and the blocked tick is not suppressed)
 
----
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/engine/scheduler/index.ts#reverseWorkOrderCosts` (2066; reverses ledger `memo` entries only), `#requeueBlockedWorkOrder` (2111; clears `machineId`/`operatorId` but not `lastProgressTick`/`lastProgressHours`), `src/farmbench/engine/forage.ts#baleForage` (refusals `WET_BALING_COMBUSTION_RISK` / `PREREQUISITE` / `STORAGE_FULL`), `src/farmbench/engine/machinery-system.ts` wear pass (matches the order by `lastProgressTick` and `lastProgressHours`).
+- **Observation:** when a bale order completes on a curing (not-yet-ready) or wet windrow, the scheduler posts costs, `applyForageWorkOrderCompletion` returns the run with `FORAGE_BALE_BLOCKED` notice, and the scheduler requeues the order and calls `reverseWorkOrderCosts`. The reversal restores the **ledger** `fuel`/`repairs`/`cash` entries but does **not** restore the machine condition write or the tank draw; the night machinery pass still sees the order's `lastProgressTick`/`lastProgressHours` and can apply `applyMachineWear` to the bound implement. On an on-board-tank tractor the power-unit fuel draw is skipped after requeue (bound `machineId` is null), but condition wear on the baler is not reversed.
+- **Why it matters:** an agent that repeatedly schedules a bale on a curing windrow silently burns baler condition (a real NAV/cost loss) for a refused job. The "non-destructive rejection" contract is only half honoured.
+- **Fix:** have `requeueBlockedWorkOrder` clear `lastProgressTick`/`lastProgressHours` (or stamp a `blockedTick` the machinery pass skips), and restore the machine's pre-pass `condition` / `resaleValueCents` and `fuelTankL` in the same reversal.
+- **Positive regression:** scheduling a bale on a curing windrow leaves the baler's condition, engine hours, tank level and the ledger identical before and after the refused tick.
+- **Negative regression:** a successful bale still applies wear and fuel once; the retry after the windrow enters the safe band succeeds and mints one lot.
 
-## BH-NEW-NAV-JUMP — New purchase mints unhaircut NAV, then drops ~25% on the first conditioned write
+### F-BAL-04 — Medium — The parallel Night baler-calibration loss branch is dead
 
-**Severity:** Medium · **Status:** Open
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (1288; baler branch at ~1480), `src/farmbench/engine/forage.ts#baleForage` (`inventoryLotId = canonicalForageInventoryLotId(...)` → `L-FORAGE-<year>-<day>-<seq>`), `src/farmbench/core/ids.ts#canonicalForageInventoryLotId` (289–301).
+- **Observation:** the Night calibration branch looks for a forage lot whose `inventoryLotId === \`L-${order.id}\``. Baled lots are never named that (they are `L-FORAGE-...`), so `lotIndex` is always `-1` and the quality decrement never runs. The `BALER_UNCALIBRATED` notice is still emitted, claiming "Uncalibrated baler took 6.0% bale quality". The real loss is the one already applied inside `applyForageWorkOrderCompletion`, via `balerCalibrationLossPct(overdue)`. `bale_straw` has no lot to find and gets no quality debit at all.
+- **Why it matters:** the notice claims a loss that this branch did not take (double-disclosure/misleading telemetry), and there is a dead duplicated settlement authority that will silently activate if an id convention ever changes (a double-debit hazard).
+- **Fix:** delete the lot-lookup decrement in `applyCalibrationConsequences` (leave the notice, or downgrade it to advisory), keeping `applyForageWorkOrderCompletion` as the single quality authority; or make the lookup use the canonical `L-FORAGE-...` id and remove the completion-side factor. Either way, one authority only.
+- **Positive regression:** an uncalibrated baler applied once yields exactly one 6% quality debit; the notice matches the actual lot delta.
+- **Negative regression:** a calibrated baler (or a baler inside its 365-day interval) applies no loss and emits no notice.
 
-**Claim.** For a new baler the `buy_machine` handler stamps `resaleValueCents = costCents = 3,500,000¢` (full, no haircut). The first `applyMachineWear`/`withRecomputedResale` after work calls `realisticResaleValueCents`, which applies the 0.75 retained haircut: a near-new unit (condition ≈99.5, a few hours) mints ≈2.61M¢. A single work pass therefore erases roughly 875,000¢ (25%) of NAV that was present at acquisition, purely from the mint/write inconsistency rather than from physical wear.
+### F-BAL-05 — Medium — No bale density/size setting seam exists
 
-**Evidence (source-verified).** `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` new branch (`resaleValueCents: costCents`); `src/farmbench/engine/machinery.ts#withRecomputedResale` and `#realisticResaleValueCents` (haircut 0.25 applied on every condition write); `src/farmbench/engine/machinery-system.ts#createMachinerySystem` wear pass (lines ~308–510, calls `applyMachineWear`); `src/farmbench/engine/scoring.ts#collectRawSums`.
+- **Evidence class:** `source-verified` (grep for `baleDensity` / `baleSize` / `balerSettings` returns nothing across `src/farmbench/`).
+- **Where:** `src/farmbench/engine/forage.ts#baleForage` (lot record has `moisturePct`, `qualityPct`, `combustionRiskPct`, `valueCentsPerKg` — no bale size/density), `src/farmbench/engine/calibration.ts` (`CALIBRATION_KINDS` has `baler` but is a quality-debit flag, not a persisted setting), `src/farmbench/tools/registry/machinery-configure.ts` (no baler-setting args).
+- **Observation:** the prompt's stage-4 requirement "verify ... that bale density or size settings persist on the lot" has no implementation: there is no tool argument, no `Configure` field, and no lot field for bale density or bale weight. The baler calibration routine is a binary overdue flag (`balerCalibrationLossPct` 0 or 6%).
+- **Why it matters:** a real baler operator decides round vs square, density and weight; FarmBench collapses that to a single quality flag, so bale weight/size cannot be planned or reasoned about.
+- **Fix:** add an optional persisted `baleSettings` (size/density) to `MachineState.configure` set through `configure_machine`, stamp the chosen setting on the `ForageLotRecord`, and let it move `quantityKg`/`valueCentsPerKg` through the existing `baleForage` quality path. Document it in `lat.md/crops.md#Forage enterprise`.
+- **Positive regression:** a configured high-density setting stamps the lot and yields a higher kg per same acreage (bounded), and the value is visible in the lot record; a default leaves legacy hashes unchanged.
+- **Negative regression:** an out-of-band setting is refused with `VALIDATION_ERROR`, never a caller-supplied value.
 
-**Fix.** Same locus as BH-USED-NAV: apply the published appraisal/haircut consistently at acquisition (either stamp the haircut-adjusted value at purchase or defer it uniformly and disclose it), so the holding NAV of an unused new baler and one that has just started work are continuous.
+### F-BAL-06 — Low — A new baler arrives with no calibration stamp and is overdue on day 1
 
-**Regression scenarios.**
-- Positive: NAV of a new baler immediately after purchase and after its first work pass differs only by actual condition/hours depreciation, not by a discrete 25% haircut step.
-- Negative: a no-work tick must not change the baler's NAV; the first bale pass must not produce an unexplained ≈875,000¢ drop.
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/tools/registry/machinery.ts#deliveredCalibrationDays` (336: capability map covers only `plant→planter`, `spray→sprayer`, `harvest→combine`), `src/farmbench/tools/registry/machinery.ts#buy_machine` (`calibrationDays` stamped only by that map or `kitCalibrationDays`), `src/farmbench/engine/calibration.ts#calibrationOverdue` (undefined stamp → `true`).
+- **Observation:** a brand-new baler (`capabilities: ['bale_straw','bale_forage']`) receives no `calibrationDays` stamp, so `calibrationOverdue('baler', undefined, now)` is `true` on day 0 and the first bale carries the 6% baler-calibration loss until the agent pays for `calibrate_equipment { kind: 'baler' }`. New planters/sprayers/combines are stamped calibrated at delivery. `get_machinery_status` does publish `calibration.overdueKinds`, so the state is observable.
+- **Why it matters:** an agent that buys a new baler and follows the "new kit is ready" convention is docked 6% bale quality on the first pass. The asymmetry with planters/combines is hidden.
+- **Fix:** add `bale_forage`/`bale_straw → 'baler'` (and `mow_forage → 'mower'`) to `deliveredCalibrationDays` so a new unit arrives calibrated, matching the planter/combine convention; or document the day-1 calibration requirement in `get_machinery_status`/the description.
+- **Positive regression:** a newly bought baler reports `overdue: false` for `baler` on its delivery day and the first bale is not penalised.
+- **Negative regression:** after 365 days the baler is overdue again and the 6% loss + notice return.
 
----
+### F-BAL-07 — Low — Legacy 4%/yr auction constants remain exported though the live hammer uses 5%/yr
 
-## BH-DEAD-CAL-BRANCH — Parallel baler-calibration branch targets a non-existent `L-<order.id>` forage lot
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/engine/machinery.ts#AUCTION_AGE_DEPRECIATION_PER_YEAR` (0.04), `#AUCTION_MIN_AGE_FACTOR` (0.4), `#AUCTION_HOURS_SCALE` (4000) vs `#auctionRealisedGrossCents` (2058) and `#appraisalResaleCents` (`aging = min(0.4, ageYears × 0.05)`).
+- **Observation:** the live hammer starts from `appraisalResaleCents` (condition once, wear `min(0.6, hours/5000)`, aging `min(0.4, ageYears×0.05)`, haircut 0.25) plus ±10% `AUCTION_MARKET_NOISE_PCT`. The old 4%/yr-to-0.4 curve is retained as exported constants with no live caller. The prompt itself still quotes the 4% figure.
+- **Why it matters:** stale published constants invite an agent/reader to model a different depreciation curve than the engine charges.
+- **Fix:** mark the legacy constants `@deprecated` (or remove them) and update `lat.md/machinery-labor.md#Acquisition and auctions` and the prompt to the live 5%/yr curve.
+- **Positive regression:** a 10-year-old baler's auction basis reflects the 5%/yr curve to the 0.4 floor.
+- **Negative regression:** no live settlement path reads the legacy constants.
 
-**Severity:** Medium · **Status:** Open (re-verified this pass; previously "historical, not re-verified")
+### F-BAL-08 — Low — Yard fuel delivery floors the quoted price at 120¢; yard repair skill gate has an owner exemption and netNav omits parts
 
-**Claim.** `applyCalibrationConsequences` contains a bale branch that, when the baler calibration is overdue, looks up `forage.lots` by `candidate.inventoryLotId === \`L-${order.id}\`` and applies a 6% `qualityPct` debit to that lot. The live bale settlement mints its inventory lot as `L-FORAGE-<yearIndex>-<day>-<sequence>` (`canonicalForageInventoryLotId`), never `L-<order.id>`. The lookup therefore always returns `-1`, the quality debit can never fire, and only the `BALER_UNCALIBRATED` notice is emitted. The real, live baler-calibration debit already happens once in `applyForageWorkOrderCompletion` via `balerCalibrationLossPct`. The dead branch is a duplicate authority that misleads a reader into thinking a second settlement exists.
+- **Evidence class:** `source-verified`.
+- **Where (fuel):** `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents` (`Math.max(DIESEL_PRICE_CENTS_PER_L, dieselCentsPerL)`), vs `src/farmbench/engine/machinery.ts#deliveredFuelPriceCentsPerL` (uses the quoted price directly).
+- **Where (repair):** `src/farmbench/tools/registry/machinery-repair.ts#repair_machine` — with `vendor: 'yard'` and no worker record the owner is exempt from the skill ≥0.5 floor; top-level `netNavCents` is computed from `costCents` (labour only) while the nested `repairQuote.netNavCents` uses `totalCents`.
+- **Observation:** a macro-negative diesel quote below 120¢ is clamped up in the yard-delivery helper but not on the per-work-order burn price, so the shown quote and settlement disagree. On an owner-only farm the half-price yard repair runs without the stated skill gate; and the two published NAV figures for a yard repair disagree by `partsCents`.
+- **Why it matters:** agent-visible pricing and NAV reconciliation drift on two paths the baler depends on (tractor diesel, baler repair).
+- **Fix:** use the quoted per-litre price directly (guard only ≥0/≥1¢) in `fuelDeliveryCostCents`; require an employed skill ≥0.5 worker for `vendor: 'yard'` (or document the owner exemption); compute the top-level `netNavCents` from `repairQuote.totalCents`.
+- **Positive regression:** a 100¢ diesel quote delivers at 115¢/L minus the bulk tier; owner-only yard repair refuses with a named code; `netNavCents` equals the NAV delta for dealer and yard repairs.
+- **Negative regression:** a worker with skill <0.5 still gets `INSUFFICIENT_SKILL`; no spare-parts lot still yields `PARTS_UNAVAILABLE`.
 
-**Evidence (source-verified).** `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (lines ~1406–1449, `inventoryLotId === \`L-${order.id}\``); `src/farmbench/core/ids.ts#canonicalForageInventoryLotId` (returns `L-FORAGE-...`); `src/farmbench/engine/forage.ts#baleForage` (line ~1135) and `#applyForageWorkOrderCompletion` (line ~1356–1368, `1 - balerCalibrationLossPct(balerOverdue)/100`); `src/farmbench/engine/calibration.ts#balerCalibrationLossPct` / `#BALER_MAX_QUALITY_LOSS_PCT` (6).
+### F-BAL-09 — Low — `lay_up_machine` schema advertises two arguments its handler never reads
 
-**Fix.** `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences`: delete the dead bale branch and remove `bale_forage`/`bale_straw` from the early-skip predicate (lines ~1246–1250), leaving `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion` as the single baler quality authority. If a separate machinery-side debit is genuinely wanted, key it on `canonicalForageInventoryLotId(yearIndex, day, lotSequence)` behind a single once-key and stop debiting in the forage path — never both.
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` (1527) `inputSchema` declares `daysUntilFreeze` and `fuelLitres`; the handler reads only `machineId`/`machine_id`, `structureId`/`structure_id`, `dry_run`.
+- **Observation:** these two keys are not classified in `src/farmbench/tools/input-schema-fallbacks.ts` (`COMMON_TOOL_ARG_KEYS` / `TOOL_ARG_KEYS_BY_NAME` / `AUDITED_TOOL_ARG_KEYS`). A caller sending them is refused, and the ignored-argument policy report sees declared-but-unclassified keys.
+- **Why it matters:** the baler winter lay-up path (stage 8) has a schema that promises two knobs it silently refuses; the policy contract is broken.
+- **Fix:** remove `daysUntilFreeze` and `fuelLitres` from the hand-written schema (or mark them echoed in `ignoredArgs` and add to `AUDITED_TOOL_ARG_KEYS`).
+- **Positive regression:** `ignoredArgPolicyViolations(ignoredArgPolicyReport(TOOL_REGISTRY))` stays empty.
+- **Negative regression:** an unknown property on `lay_up_machine` is still rejected with `VALIDATION_ERROR`.
 
-**Regression scenarios.**
-- Positive: an overdue baler applies exactly one 6% quality debit to the live forage lot and emits exactly one `BALER_UNCALIBRATED` notice.
-- Negative: no lot with id `L-<order.id>` is ever minted; removing the dead branch changes no state hash for a calibrated baler and no notice count for an overdue one beyond the single live debit.
+### F-BAL-10 — Low — Underpowered-tractor refusal shares the generic `IMPLEMENT_INCOMPATIBLE` code
 
----
+- **Evidence class:** `source-verified`.
+- **Where:** `src/farmbench/engine/machinery.ts#checkMachineConfigure` (894; power floor returns `code: 'IMPLEMENT_INCOMPATIBLE'` with a descriptive `reason`), `src/farmbench/tools/registry-work-order-activation.ts` (1577) and `src/farmbench/tools/registry/machinery-configure.ts` (390).
+- **Observation:** the 75 hp floor is enforced and the reason string names the required and offered horsepower, but the code is the same `IMPLEMENT_INCOMPATIBLE` used for capability/header-mount/crop-scope mismatches. An agent keying on `code` cannot tell "underpowered" from "wrong implement" without parsing `reason`.
+- **Fix:** add a dedicated `UNDERPOWERED_TRACTOR` code (or a `requiredPowerHp`/`tractorHp` structured data block) to the configure refusal while keeping the current reason text.
+- **Positive regression:** binding the 1.5 m baler to a <75 hp tractor returns the dedicated code plus both horsepower values.
+- **Negative regression:** an unknown attachment still returns `IMPLEMENT_INCOMPATIBLE`/`UNKNOWN_IMPLEMENT` as before.
 
-## BH-BALE-SETTINGS — No persisted bale density/size setting
+## Scorecard of the items the prompt note flagged as resolved
 
-**Severity:** Medium · **Status:** Open
-
-**Claim.** The persona and the prompt trace a "bale density or size setting persist[ing] on the lot", and the machinery alert text speaks of an "overdue pickup/density setting". No such field exists: there is no `balerSettings`/`baleSettings`/density/size key on `MachineState`, `ForageLotRecord`, or the minted inventory lot (grep of `src/farmbench/engine` and `src/farmbench/tools` finds none). A mower analogue does exist (`MowerSettings` in `calibration.ts`, stamped via the mower branch). For the baler the only "setting" is `calibrationDays['baler']` — a boolean due-date stamp — plus a fixed 6% loss when overdue (`balerCalibrationLossPct(true) = 6`). There is no agent-controllable density/size value, no published band for it, and nothing density-like rides on the bale lot, so the advertised bale-setting seam is only partially wired.
-
-**Evidence (source-verified).** `src/farmbench/engine/calibration.ts#calibrationOverdue`, `#balerCalibrationLossPct`, `#BALER_MAX_QUALITY_LOSS_PCT` (6), `#MowerSettings` (analogue only); `src/farmbench/engine/machinery-system.ts:1447` (notice text "pickup/density setting"); `src/farmbench/engine/forage.ts#baleForage` lot record (fields: moisture, quality, quantity, value, combustion, grade — no density/size); absence of any `balerSettings` symbol in current source.
-
-**Fix.** Add a bounded `balerSettings` seam in `src/farmbench/engine/calibration.ts` (e.g. `densityLevel` / `baleSizeM` with a published tolerance band), expose it through `configure_machine` (`src/farmbench/tools/registry/machinery-configure.ts`), stamp it on the persisted bale lot/inventory row in `src/farmbench/engine/forage.ts#baleForage`, and derive `balerCalibrationLossPct` from the persisted setting versus the published band rather than a fixed boolean debit. If density is intentionally not a player lever, remove the "density setting" wording from the alert and document the calibration as a binary service interval only.
-
-**Regression scenarios.**
-- Positive: configuring a baler density/size persists the value on the next minted bale lot and changes settled quality/value within the published bounded band; recalibration restores it.
-- Negative: with no setting supplied, settlement stays neutral (no invented density value) and no new required argument appears on `configure_machine`.
-
----
-
-## Resolved since prior audit (not re-reported as open)
-
-- **BH-COLD-CAP** — annual cold-exposure cap now enforced (`MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` in `machinery.ts`, used in `machinery-system.ts#applyMachineColdExposure`); per-night 8% cap and decay remain. Resolved.
-- **BH-WET-FUEL** — `scheduler/index.ts#reverseWorkOrderCosts` reverses posted fuel/wear on a blocked bale and requeues the order; baler has no onboard tank. Resolved.
-- **COMMON-06, COMMON-08, F-EQ-02, invariants post-invoke, bale/forage loop** — resolved per the prompt notes and current source; see README.
-
-Back to the [pack index](README.md).
+| Note item | Current source check |
+|---|---|
+| COMMON-06 `recommendationId` in the closed `buy_machine` schema | Confirmed: `DEALER_HANDLER_ARG_KEYS.buy_machine` admits `recommendationId` (`input-schema-fallbacks.ts` 1559–1566). |
+| COMMON-08 lay-up silent Night no-op | Confirmed: `lay_up_machine` returns `NO_COVERED_STORAGE`/`SHED_FAILED`/`SHED_FULL`, posts one 8,500¢ ledger line; Night `applyMachineLayUp` also posts once. |
+| Invariants only at effect/tick boundaries | Confirmed: `src/farmbench/runner/dispatcher.ts` calls `assertStateInvariants(nextState)` on post-invoke state (line 1660). |
+| F-EQ-02 odometer only in realism ruleset | Confirmed: `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` runs unconditionally on every phase before the Night gate (line 2518, called at ~719). |
+| Bale/forage loop resolved/live | Confirmed: `applyForageWorkOrderCompletion` is the live settlement authority; `bale_straw` converts residue to `straw-bedding` in `crop-operations.ts#applyFieldOperationCompletion`. |
+| Baler calibration branch dead (Medium) | **Still open** — see F-BAL-04. |
+| Curing windrow burns fuel before refusal (Medium) | **Still open (partially)** — see F-BAL-03. |

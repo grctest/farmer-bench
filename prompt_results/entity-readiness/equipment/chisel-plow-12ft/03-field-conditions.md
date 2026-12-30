@@ -1,40 +1,56 @@
-# Stage 3 — Best and worst field conditions (`till` trafficability, mud, frost)
+# Stage 3 — Best and worst field conditions
 
-**Stage verdict: Fully functional.** Evidence: source-verified; no runtime probe.
-
-## Claim under test
-
-Best tillage is into a field at workable moisture; the worst is a waterlogged, crusted or frozen field where chiselling smears soil, amplifies compaction or is impossible. `machineGrounded`/`GROUNDED_CONDITION` and trafficability gates refuse a wet or frozen `till` order, while `weatherWearMultiplier` mud ×2.5, frozen ×1.6 and forced ×1.5 apply when work is forced; the agent sees moisture and trafficability before committing.
+**Stage verdict: Fully functional** (source-verified; runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Evidence | Source symbol | Class | Verdict |
-|---|---|---|---|---|
-| Exposed | Field observation publishes `trafficable`, moisture, soil temperature and `nextEnablingTool`; `workWindowGate` publishes `TRAFFICABILITY`/`LIGHTNING_WINDOW`/`SMOKE_RESTRICTED`/`OK` | `engine/observe.ts#FieldObservation` L1037–1041; `engine/work-windows.ts#assessWorkWindow`, `#workWindowGate` | source-verified | Pass |
-| Reachable | Scheduler refuses dispatch when `!field.trafficable && !trafficOverrideFor(order)`; `machineGrounded` below 40 pauses the order | `engine/scheduler/index.ts` L604–605, L971, L1249; `engine/machinery.ts#machineGrounded` L722 | source-verified | Pass |
-| Executed | `weatherWearMultiplier` returns mud 2.5 / frozen 1.6 / forced 1.5; `terrainFuelUplift` adds 15%/5%/10%; `compactionAfterPass` adds a wet base +0.15 when WFPS > 0.85 | `machinery.ts` L179–224; `crop-operations.ts#compactionAfterPass` L448–466 | source-verified | Pass |
-| Effective | Forced work on wet/frozen ground changes real condition (wear), fuel and compaction, not a label | `machinery.ts#applyMachineWear` L265–295; `crop-operations.ts` L1833–1956 | source-verified | Pass |
-| Observable | `soilTrafficabilityReason` returns `frozen` below 2 °C or `saturated` at high water; work-window notices name enabling tools | `engine/soil.ts#soilTrafficabilityReason` L466–476; `engine/work-windows.ts#workWindowAlerts` | source-verified | Pass |
-| Settled | Extra wear/fuel/compaction post through the same once-keyed ledger and field-state writes | `engine/ledger.ts#postLedgerEntry`; `crop-operations.ts` L2017–2039 | source-verified | Pass |
+| Gate | Source (exact symbol) | Result | Evidence class |
+|---|---|---|---|
+| Soil trafficability | `soilTrafficabilityReason` / `isTrafficable` (`engine/soil.ts:466-478`, `:697`) | `frozen` when `temperatureC < 2`; `saturated` when available-water fraction or WFPS crosses the trafficability thresholds | source-verified |
+| Order-creation gate | `workWindowGateForOrder` + `isTrafficable(field.soil) \|\| trafficOverride` (`tools/registry-work-orders.ts:1100-1113`) | untrafficable field is refused at creation with a work-window code and enabling tool | source-verified |
+| Runtime pause | scheduler loop (`engine/scheduler/index.ts:979-1005`) | a field that becomes untrafficable pauses the order (`weather`) without charging fuel | source-verified |
+| Wet/frozen schedule pause | `machinery-system.ts` run loop (frozen-field pause unless `trafficOverride`) | frozen fields pause orders in the Night/phase loop | source-verified |
+| Weather wear | `weatherWearMultiplier` (`engine/machinery.ts:166`) | mud ×2.5, frozen ×1.6, forced ×1.5 | source-verified |
+| Weather fuel | `terrainFuelUplift` (`engine/machinery.ts:187`) | mud +0.15, frozen +0.05, forced +0.10 | source-verified |
+| Forced-work persistence | order `trafficOverride`, machine `mudWorkHours` / `weatherWearDeltaPct` | override is persisted on the order; the extra wear is recorded on the machine | source-verified |
+| Observation disclosure | `buildObservation` → `fieldDecisionProjection` (`engine/observe-alerts.ts`) | publishes `trafficable`, `trafficabilityReason`, WFPS, compaction, residue and weather outlook; `TILLAGE_SYSTEM_CONFLICT` alert maps to an enabling tool | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / action + schema:** `get_field_status`, `get_observation`, `manage_work_windows` (`tools/registry/work-windows.ts#workWindowToolEntries`) expose moisture, trafficability and the next tool. `createOperationWorkOrder` accepts `trafficOverride` (a deliberate forced-work opt-in).
-- **Registration / availability predicate:** work-window tools are phase `'*'`; field reads are visible in every phase. Trafficability is derived from persisted soil, not caller input.
-- **Handler:** `scheduler/index.ts#workWindowGateForDispatch` L598–605 combines `field.trafficable` with `trafficOverrideFor(order)`.
-- **Engine mutation:** `machinery-system.ts` L438–440 sets cold wear factor 4 vs mild 0.5; L497–523 applies `applyMachineWear` with the weather context; `crop-operations.ts#compactionAfterPass` and the till block write compaction/residue/seedbed.
-- **Scheduler / Night caller:** `createSchedulerSystem` pauses an active order when the field becomes untrafficable; `carry-over.ts#autoResumeDecision` holds until a fresh window is observed.
-- **Persisted state / invariants:** `field.trafficable`, `field.soil.{waterMm,saturation,temperatureC}`, `machine.condition` and `mudWorkHours`; validated by `assertStateInvariants` structural bounds.
-- **Observation / alert:** `TRAFFICABILITY` with enabling `install_tile`/`manage_work_windows`; `FUEL_GELLING_RISK` and `SERVICE_DUE` notices name recovery tools.
-- **Ledger / NAV:** forced-work mud/fuel uplift is charged through the scheduler's fuel posting (`postWorkOrderCosts`) and wear through the Night ledger pass; no free work.
-- **Exact source symbols:** `machinery.ts#weatherWearMultiplier`, `#terrainFuelUplift`, `#MUD_WEAR_MULTIPLIER`, `#FROZEN_WEAR_MULTIPLIER`, `#FORCED_WORK_WEAR_MULTIPLIER`; `soil.ts#isTrafficable`, `#soilTrafficabilityReason`; `scheduler/index.ts#workWindowGateForDispatch`.
+1. **Exposed** — `start_work_order` accepts a field and optional `trafficOverride`;
+   `get_soil_report` and the field decision projection expose the soil state.
+   `advance_one_day` (or waiting for the tick) is the work-window recovery.
+2. **Reachable** — the opening field is trafficable in the default scenario.
+   When it is saturated (WFPS above threshold) or frozen (<2 °C), the model knows
+   before committing: the field projection exposes `trafficabilityReason`, and
+   `start_work_order` rejects with the window code.
+3. **Executed** — `createOperationWorkOrder` checks the window at creation; if
+   the caller forces work (`trafficOverride: true`), the order is accepted and
+   the effect data carries `trafficOverride`. Once an order is running, the
+   scheduler re-checks `field.trafficable` every tick and pauses it if the field
+   becomes untrafficable.
+4. **Effective** — `weatherWearMultiplier` and `terrainFuelUplift` read the
+   field's soil moisture/temperature through `machineWeatherContext`. A planned
+   pass on wet ground multiplies planner wear by 2.5 and burns 15 % more fuel;
+   frozen ground multiplies wear by 1.6 and burns 5 % more. A forced pass adds
+   ×1.5 wear and +10 % fuel. The saturated-field branch in `compactionAfterPass`
+   adds a wet base to compaction that partially offsets the pass's relief.
+5. **Observable** — the field projection and alerts disclose the condition; the
+   pause reason says `field not trafficable; advance_one_day then
+   resume_work_order`; `mudWorkHours` and `weatherWearDeltaPct` persist the
+   weather cost for later reads.
+6. **Settled** — a paused order drains no fuel (`postWorkOrderCosts` is only
+   called for progressed hours) and no wear hours are accrued on the paused
+   tick. The state mutation is persisted and invariants check finite/non-negative
+   values.
+7. **Repeatable** — the same gate runs every tick and every year; a second
+   wet/frozen cycle reuses the same predicates without a per-year latch.
 
-## Source-derived arithmetic
+## Notes and gaps
 
-`weatherWearMultiplier` mud = 2.5 (`MUD_WEAR_MULTIPLIER` L163), frozen = 1.6 (L165), forced = 1.5 (`FORCED_WORK_WEAR_MULTIPLIER` L173), combined multiplicatively at L199–200. Frozen-work temperature floor is 2 °C (`machinery.ts#FROZEN_WORK_TEMPERATURE_C` L161) and `soilTrafficabilityReason` returns `frozen` for soil temperature < 2 °C. These are current-source constants, not runtime observations.
-
-## Findings
-
-One **Low** documentation drift: `lat.md/weather.md` L80 describes the wet trafficability threshold as "~95% field-capacity wet threshold", but current `engine/soil.ts` uses `TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85` and `TRAFFICABILITY_MAX_WFPS = 0.75` (L404, L412). The live gate is source-verified; only the design-doc number is stale. Tracked as CH-TRAFFIC-DOC in [findings-and-fixes.md](findings-and-fixes.md). No source fix is required for the loop itself; the doc should be corrected by its owner (this audit does not modify `lat.md/`).
-
-Back to the [pack index](README.md).
+- A non-trafficable field is refused at creation rather than "queued" in the
+  exact wording of the prompt; the queued/pause path exists for a field that
+  becomes untrafficable after the order is accepted. Both paths consume no fuel
+  for the skipped time.
+- The 3.7 m width does not interact with the trafficability gate (the gate is
+  purely soil state); the implement cannot bridge an untrafficable field.

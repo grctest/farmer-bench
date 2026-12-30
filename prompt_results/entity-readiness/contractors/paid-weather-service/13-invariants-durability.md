@@ -1,35 +1,49 @@
-# Stage 13 - Invariants, guard paths and 365-day durability
+# Invariants, guard paths and 365-day durability
 
-**Gate:** `assertStateInvariants` holds after subscription, advice, work decision and `runTick`, across the year boundary; stale/insufficient-cash/wrong-phase/duplicate paths fail safely; a fixed-seed 365-day run using the service reaches terminal state without harness faults or money minting.
+## Scope
+
+Verify `assertStateInvariants` holds after subscription, advice, work decision
+and `runTick`, and across the year boundary; that stale, insufficient-cash,
+wrong-phase and duplicate paths fail safely; and that a fixed-seed 365-day run
+using the weather service reaches terminal state without harness faults or
+money minting.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Invariant hub runs on every tick | `runTick` calls `assertSummaryInvariants` and `assertStateInvariants` after systems (`src/farmbench/engine/tick.ts:105-119`) | source-verified |
-| Advice-state assertions exist | `assertStateInvariants` delegates `assertAdviceState` (`src/farmbench/engine/state/invariants.ts:64`, `:199`); it caps/bounds `adviceRequestKeys` and `pendingAdviceRequests` and validates `lastPriceSignal` (`src/farmbench/engine/state/invariants-extra.ts:1483-1561`) | source-verified |
-| Advice reads are validated | `assertInfoNetworkExtendedState` bounds `infoNetwork.subscriptions` (32), `adviceReads` (16), date fields and finite value/errorBand (`src/farmbench/engine/state/invariants-sensing-marketing-water.ts:582-617`) | source-verified |
-| Subscription records validated | `assertSubscriptions` bounds catalog ids, unique records, cost and noise multiplier (`lat.md/invariants.md:29`, committed-artifact) | source-verified |
-| Year boundary is 365-day algebra | `addInfoDays` wraps at 365 with inclusive `infoNotExpired`; request keys include `yearIndex` (`src/farmbench/engine/info-state.ts:320-345`; `info-advice.ts:473-480`) | source-verified |
-| Guard paths fail safely | stale/insufficient-cash/duplicate/unknown branches all return the unchanged `state` (stage 8) | source-verified |
-| **Weather signal state is not validated** | `assertAdviceState` checks `pendingAdviceRequests` and `lastPriceSignal` but never `weatherSignalRequests` or `deliveredSignals`; `assertInfoNetworkExtendedState` checks only `adviceReads`/`subscriptions`/last-forecast date | source-verified |
-| **Weather read's `minTempC` is not validated** | `assertInfoNetworkExtendedState` validates `id`, `sourceId`, `topic`, `value`, `errorBand`, `observedAt`, `expiresAt`, but not the optional `minTempC` that the frost gate consumes (`invariants-sensing-marketing-water.ts:603-615`) | source-verified |
-| `frostHarvestGateForField` has no caller | Exported authority with parity check but no production invocation (`src/farmbench/engine/water-operations.ts:810-842`) | source-verified |
-| 365-day terminal run | Not re-probed; no dispatcher probe or test was run per operator instruction | not re-probed |
+| Gate | Source symbol | Verified behaviour | Evidence class |
+|---|---|---|---|
+| Advice invariants installed | `invariants.ts:#assertStateInvariants` → `assertAdviceState` (`invariants.ts:204`) | registered in the hub's domain list | source-verified |
+| Advice state bounds | `invariants-extra.ts#assertAdviceState` | caps `adviceRequestKeys` / `pendingAdviceRequests` / `weatherSignalRequests` at 24; unique keys; each pending request shape-valid; unique composite identity; delivered signals shape-valid; counters non-negative | source-verified |
+| Tick enforcement | `tick.ts#runTick` (`assertStateInvariants(current)` at line 122) | full hub runs after every validated tick; summary tier always | source-verified |
+| Year boundary | `info-state.ts#addInfoDays`, `infoNotExpired`, `adviceAlerts` | absolute `yearIndex*365 + day` arithmetic; expiry and alerts roll correctly across Dec 31→Jan 1; `adviceVisits` resets by `lastAdviceYearIndex` | source-verified |
+| Night resolution | `market-advice.ts#advanceAdviceNight` (called `finance-system.ts:183`) | resolves due requests on the absolute day; keeps bounded delivered-signal map; no cross-year collision because signal ids embed `yearIndex:day` | source-verified |
+| Stale path | `get_advice` `staleRead`, `adviceSaleDecision` | returns `STALE_ADVICE` with unchanged state; no invariant breach | source-verified |
+| Insufficient-cash path | `get_advice`, `subscribe` | returns `INSUFFICIENT_FUNDS` before any ledger write | source-verified |
+| Duplicate path | `get_advice`, `subscribe` | `DUPLICATE_ADVICE_REQUEST` / `ALREADY_ACTIVE` before any write; the only replay window is the 24-key ring (PW-21) | source-verified |
+| Wrong-phase path | `get_advice` / `subscribe` | both `phase: '*'`; no phase lock (no WRONG_PHASE rejection is reachable here) | source-verified |
+| Money mint | full advice path | fee debits `professional_fees` / credits `cash`; no asset is created; ledger post is balanced | source-verified |
+| 365-day terminal run | — | **not run** (no fixed-seed dispatcher probe authorized) | not probed |
 
-## Trace
+## Analysis
 
-- **Public tool/action and exact schema:** `get_advice`, `subscribe`, `end_phase`/`end_day` horizon guards (`dispatcher.ts:1397-1439`).
-- **Registration/availability predicate:** as stages 1/5.
-- **Handler:** purchase/read handlers and their guard branches.
-- **Engine mutation:** ledger + info state; all committed only after the dispatcher guard chain.
-- **Scheduler/Night caller:** `runTick`, `advanceAdviceNight`, `assertStateInvariants`.
-- **Persisted state and invariants:** `adviceReads`, `adviceRequestKeys`, `pendingAdviceRequests`, `weatherSignalRequests`, `deliveredSignals`, ledger, `finance.cashCents`.
-- **Observation/alert:** `adviceAlerts`, `workWindowAlerts`, work-order `FROST_RISK`/`LIGHTNING_WINDOW` refusals.
-- **Ledger/NAV settlement:** once per read/subscription; no mint found in source.
-- **Exact source symbols:** `assertStateInvariants`, `assertAdviceState`, `assertInfoNetworkExtendedState`, `assertSubscriptions`, `runTick`, `addInfoDays`, `infoNotExpired`, `frostHarvestGateForField`.
-- **Evidence class:** source-verified for structural claims; 365-day runtime outcome not re-probed.
+- The advice seam has an explicit invariant owner and is reached from the single
+  `assertStateInvariants` hub on every validated tick. All collections are
+  bounded (24 requests, 16 retained reads, 24 delivered signals) and checked.
+- Expiry uses a fixed 365-day absolute ordinal, so the year boundary cannot
+  revive or prematurely drop a read; `advanceAdviceNight` resolves due requests
+  by the same comparison.
+- Every rejection returns the original state; no rejection mutates cash or
+  partial state.
+- The only unverified element is a full 365-day run: no `runtime-probed`
+  evidence exists for terminal state, harness faults, or a long-horizon
+  year-boundary rollover. The committed `tests/unit/entity-readiness/...`
+  suite is dated evidence and does not substitute (and its PWS-03 case targets
+  the superseded gate path, PW-23).
 
-## Assessment
+## Outcome
 
-**Partial.** The structural invariants and fail-safe guard paths are present and the 365-day date algebra is sound, but the weather-signal seam (`weatherSignalRequests`/`deliveredSignals`) and the frost decision field (`minTempC`) sit outside the advice invariant checks, and the exported field-level frost authority has no live caller. No 365-day run was executed, so terminal-state durability and money-mint freedom are not re-probed. See PW-M2, PW-M4.
+**Source-pass; runtime not verified** — invariants and guard paths are
+installed and fail closed in source; 365-day durability is not probed.
+
+Evidence class: `source-verified`. No `runtime-probed` claim.
+

@@ -1,0 +1,242 @@
+{
+  "seed": "1",
+  "daysPlayed": 10,
+  "totals": {
+    "attempts": 16,
+    "ok": 15,
+    "failures": [
+      {
+        "day": 9,
+        "herdId": "H-001",
+        "reason": "feed_reserve_empty",
+        "task": "feed",
+        "ok": false,
+        "code": "PRECONDITION_FAILED"
+      }
+    ]
+  },
+  "firstDay": {
+    "day": 1,
+    "dueBefore": [
+      {
+        "herdId": "H-001",
+        "due": [
+          "feed_reserve_empty",
+          "water_reserve_empty"
+        ],
+        "dueDay": 1
+      }
+    ],
+    "performed": [
+      {
+        "herdId": "H-001",
+        "reason": "feed_reserve_empty",
+        "task": "feed",
+        "ok": true,
+        "code": "OK"
+      },
+      {
+        "herdId": "H-001",
+        "reason": "water_reserve_empty",
+        "task": "water",
+        "ok": true,
+        "code": "OK"
+      }
+    ],
+    "dueAfter": [],
+    "cashCents": 10000000,
+    "healthPct": 100
+  },
+  "lastDay": {
+    "day": 10,
+    "dueBefore": [
+      {
+        "herdId": "H-001",
+        "due": [
+          "feed_reserve_empty"
+        ],
+        "dueDay": 10
+      }
+    ],
+    "performed": [
+      {
+        "herdId": "H-001",
+        "reason": "feed_reserve_empty",
+        "task": "feed",
+        "ok": true,
+        "code": "OK"
+      }
+    ],
+    "dueAfter": [
+      {
+        "herdId": "H-001",
+        "due": []
+      }
+    ],
+    "cashCents": 9846168,
+    "healthPct": 19.91999999999997
+  },
+  "perDayDue": [
+    {
+      "day": 1,
+      "dueBefore": [
+        {
+          "herdId": "H-001",
+          "due": [
+            "feed_reserve_empty",
+            "water_reserve_empty"
+          ],
+          "dueDay": 1
+        }
+      ],
+      "dueAfter": []
+    },
+    {
+      "day": 2,
+      "dueBefore": [
+        {
+          "herdId": "H-001",
+          "due": [
+            "feed_reserve_empty"
+          ],
+          "dueDay": 2
+        }
+      ],
+      "dueAfter": []
+    },
+    {
+      "day": 3,
+      "dueBefore": [
+        {
+          "herdId": "H-001",
+          "due": [
+            "water",
+            "feed_reserve_empty"
+          ],
+          "dueDay": 2
+        }
+      ],
+      "dueAfter": []
+    },
+    {
+      "day": 4,
+      "dueBefore": [
+        {
+          "herdId": "H-001",
+          "due": [
+            "feed_reserve_empty",
+            "water_reserve_empty"
+          ],
+          "dueDay": 4
+        }
+      ],
+      "dueAfter": []
+    },
+    {
+      "day": 5,
+      "dueBefore": [
+        {
+          "herdId": "H-001",
+          "due": [
+            "feed_reserve_empty"
+          ],
+          "dueDay": 5
+        }
+      ],
+      "dueAfter": []
+    },
+    {
+      "day": 6,
+      "dueBefore": [
+        {
+          "herdId": "H-001",
+          "due": [
+            "water",
+            "feed_reserve_empty"
+          ],
+          "dueDay": 5
+        }
+      ],
+      "dueAfter": [
+        {
+          "herdId": "H-001",
+          "due": []
+        }
+      ]
+    },
+    {
+      "day": 7,
+      "dueBefore": [
+        {
+          "herdId": "H-001",
+          "due": [
+            "feed_reserve_empty"
+          ],
+          "dueDay": 7
+        }
+      ],
+      "dueAfter": [
+        {
+          "herdId": "H-001",
+          "due": []
+        }
+      ]
+    },
+    {
+      "day": 8,
+      "dueBefore": [
+        {
+          "herdId": "H-001",
+          "due": [
+            "water"
+          ],
+          "dueDay": 7
+        }
+      ],
+      "dueAfter": [
+        {
+          "herdId": "H-001",
+          "due": []
+        }
+      ]
+    },
+    {
+      "day": 9,
+      "dueBefore": [
+        {
+          "herdId": "H-001",
+          "due": [
+            "feed",
+            "feed_reserve_empty",
+            "water_reserve_empty"
+          ],
+          "dueDay": 8
+        }
+      ],
+      "dueAfter": [
+        {
+          "herdId": "H-001",
+          "due": []
+        }
+      ]
+    },
+    {
+      "day": 10,
+      "dueBefore": [
+        {
+          "herdId": "H-001",
+          "due": [
+            "feed_reserve_empty"
+          ],
+          "dueDay": 10
+        }
+      ],
+      "dueAfter": [
+        {
+          "herdId": "H-001",
+          "due": []
+        }
+      ]
+    }
+  ]
+}

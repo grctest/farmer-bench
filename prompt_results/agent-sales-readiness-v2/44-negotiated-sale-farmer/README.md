@@ -1,62 +1,50 @@
-# Negotiated sale farmer - agent-readiness audit
+# Prompt: The negotiated sale farmer
 
-Lens: **hidden reservation price, geometric concessions and a hard band on the agreed price**.
-Persona: an AI agent playing one fixed-seed 365-day season through the public tool surface, running a
-negotiation-led farm. No live model provider was invoked.
+Audit of `prompts/sales-prompts/44-negotiated-sale-farmer.md`, re-derived from the current tree on 2026-12-29 with fixed-seed (`--seed 1`) dispatcher probes.
 
-**Verdict: PARTIAL.** The core loop is real: `open_negotiation` -> `make_negotiation_offer` ->
-`settle_negotiated_sale` is registered, dispatched and settleable; the hidden reservation is seeded
-from run seed + session + day and never returned; the agreed price is the accepted farmer offer; and
-the settlement band is enforced before cash moves. But the settlement handler bypasses several
-authorities every other grain outlet enforces (lien release, lot hold/quarantine, grade-adjusted
-quote), the concession schedule barely moves inside a session, and the only committed
-counterfactual for this persona is a synthetic `sell_spot` price proxy, not the negotiation tools.
+## Verdict
 
-## Stage documents
+**Pass with defects** — the hidden-reservation / geometric-concession / hard-band sale loop is live end-to-end through the public tool surface.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Session facts + band are exposed; reservation is redacted; no negotiation slice in observation. |
-| 2 | Reservation | [02-reservation.md](02-reservation.md) | Seed + relationship + day-derived noise, no caller input (probe: 558 at seed 1 / day 1). |
-| 3 | Concessions | [03-concessions.md](03-concessions.md) | Geometric in form, effectively flat within 4 rounds (probe: 493 -> 495 over 5 rounds). |
-| 4 | Offers | [04-offers.md](04-offers.md) | Offers persist through the dispatcher; no quantity/unit validation, duplicate ids fail opaquely. |
-| 5 | Agreed price | [05-agreed-price.md](05-agreed-price.md) | Agreed price is the accepted farmer offer, not an engine quote; sample grade settles at the mark. |
-| 6 | Hard band | [06-hard-band.md](06-hard-band.md) | Band blocks out-of-band agreed prices (probe: [250, 1000] at mark 500); anchored to the raw mark. |
-| 7 | Settlement | [07-settlement.md](07-settlement.md) | Real cash + buyer standing (probe: +12,000c), but lien/hold/grade gates are skipped. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Not cosmetic, but the persona lens is a proxy; no end-to-end negotiation artifact. |
+- Reservation prices are seeded from `seed` + session + day and never read from caller input; the public session shape omits them.
+- `make_negotiation_offer` mutates persisted session state through the dispatcher; `settle_negotiated_sale` settles at the engine-derived agreed price, ignores a caller `priceCents`, refuses an out-of-band price, posts real cash, and moves buyer standing.
+- Defects remain in the economics and in discoverability: the negotiation mark is grade-blind (a US No. 3 lot settled 17.8% above its grade-adjusted spot quote), the per-round concession schedule moves ~0.5 c/bu over four rounds, and observation does not surface `open_negotiation`/`settle_negotiated_sale`.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked list.
+## Evidence summary
 
-## Verdict in one paragraph
+| Check | Result | Class |
+|---|---|---|
+| Anchor symbols resolve in `src/` | 8/8 | source-verified |
+| `seededReservationPriceCents` live callers | 3 (`createNegotiationSession`, `submitNegotiationOffer`, `reopenNegotiationSession`) | source-verified |
+| Caller `fairPriceCents`/`relationshipScore` ignored | yes, echoed in `ignoredArgs` | runtime-probed (seed 1) |
+| Reservation absent from public session payload | yes | runtime-probed (seed 1) |
+| Offer persists session state | yes (`offers`, `status`, `relationshipScore`) | runtime-probed (seed 1) |
+| Geometric concession schedule | present, but ~0.5 c/bu over 4 rounds | runtime-probed (seed 1) |
+| Agreed price is what settlement pays | yes (300 c/bu offered, 300 paid; caller `priceCents:1` ignored) | runtime-probed (seed 1) |
+| Out-of-band agreed price refused | yes (`VALIDATION_ERROR`, status → `refused`) | runtime-probed (seed 1) |
+| Settlement posts cash + standing | cash +300,000 = 1000 bu × 300; standing 50 → 52; ledger balanced | runtime-probed (seed 1) |
+| 365-day negotiated-sale season | **not evidenced** — capped probe never harvested a lot | gap |
 
-The negotiation mechanic is not cosmetic: a settled negotiation consumes the named lot, posts a
-balanced cash/crop-sales entry, and moves buyer standing. The hidden reservation is genuinely
-hidden from every agent-facing readout and is derived only from engine state. The hard band is a
-real pre-sale gate. What keeps this from READY is the settlement seam itself: `settle_negotiated_sale`
-hands `sellSpotLot` an authoritative mark, which short-circuits the shared grade/refusal quote, and
-the handler itself never runs the lien guard or the shared lot-hold gate. In the fixed-seed
-dispatcher probe a collateral-pledged lot that `lienSaleGuard` refuses settled for 12,000 cents
-through the negotiation path.
+## Report contents
 
-## Method and evidence
+- [verification.md](verification.md) — anchor/live-caller table and probe inventory
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+- [01-orientation.md](01-orientation.md)
+- [02-reservation.md](02-reservation.md)
+- [03-concessions.md](03-concessions.md)
+- [04-offers.md](04-offers.md)
+- [05-agreed-price.md](05-agreed-price.md)
+- [06-hard-band.md](06-hard-band.md)
+- [07-settlement.md](07-settlement.md)
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md)
 
-- Read: every non-test `lat.md` doc file (excluding `plans/`, `deferred/`, `tests/`, `.cache/`) and
-  the root `README.md`, as the prompt requires.
-- Read: the negotiation source surface (`engine/negotiation.ts`, `tools/registry/advanced-systems.ts`,
-  `advanced-systems-negotiation.ts`, `leases.ts`, `markets.ts`, `market-sale-paths.ts`, `lender.ts`,
-  `buyer-standing.ts`, `observe*.ts`, `profit-opportunities.ts`, `input-schema-fallbacks.ts`,
-  `runner/dispatcher.ts`, `lifecycle-drivers-environmental.ts`, catalog negotiation profiles).
-- Ran: three **lightweight fixed-seed probes** with `bun` (not the test suite, not a golden test):
-  two pure-function probes of `engine/negotiation.ts` on seed `'1'`, and one dispatcher probe on a
-  seed-`'1'` opening state that called `open_negotiation` / `make_negotiation_offer` /
-  `settle_negotiated_sale` / `get_negotiation_status` a handful of times.
-- Did **not** run: the test suite, golden runs, or a full 365-day season (operator compute
-  constraint). No end-to-end year artifact exists for this mechanic, and that absence is itself
-  reported in stage 8.
+## Method
 
-## Evidence labels
+- Evidence classes: `source-verified` (code path traced statically), `runtime-probed` (seed 1 dispatcher run), `gap` (not verified in this pass).
+- Probes live in `probes/`; outputs are `*.output.txt` beside each script:
+  - `probe-negotiation-loop.ts` — exposure → open → offer → agree → settle → band rejection.
+  - `probe-observation-and-grade.ts` — observation surface and grade-adjusted mark.
+  - `probe-concession-schedule.ts` — round-by-round counterquote and public offer redaction.
+  - `probe-season-365-fast.ts` — capped season probe (`probes/probe-season-365-fast.output.txt`); its output is recorded as a gap, not as evidence of a successful year.
+- Design docs read: `README.md`, `lat.md/marketing-channels.md`, `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/events-markets.md`, `lat.md/enterprise-economics.md#Options and negotiation`, `lat.md/tool-domains.md#Negotiation session redaction`.
 
-- **source-verified** - read in this checkout (file/symbol cited).
-- **probe** - fixed-seed result observed in this session with the small probes above.
-- **committed-artifact** - a committed doc or artifact, not executed here.
-- **not-run** - would need a full-year or provider run that was not authorized.

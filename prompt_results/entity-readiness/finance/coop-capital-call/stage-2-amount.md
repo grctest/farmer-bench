@@ -1,39 +1,44 @@
 # Stage 2 — Amount
 
-**Gate verdict: Fully functional** (Exposed, Reachable, Effective, Repeatable pass).
-Persona: seed `1`, `realism_v1`/standard/baseline, one `join_coop` share (100,000 cents) before day 30, 365-day horizon. All claims **source-verified**.
+## Claim under audit
 
-## Trace
+`COOP_CAPITAL_CALL_PCT` sizes the call from equity with integer cents and a unique id.
 
-| Field | Value |
-|---|---|
-| Public tool | `coop_capital_call` and `schedule_coop_capital_call` (`registry/finance.ts`, orders 36.2 / 36.25) — both expose `callPct`/`call`/`dueDay`/`dueYearIndex` only as ignored extras |
-| Handler | `coop.ts#capitalCallCents` via `coop-system.ts#coopCapitalCallTerms` |
-| Mutation | `amountCents` stamped on the engine-issued `ScheduledItemState`; no separate amount field is writable |
-| Night caller | `settlementSweepsNight` line 115 → `scheduleEngineCoopCapitalCall` → `coopCapitalCallTerms` |
-| Observation | amount visible as `get_upcoming_obligations.items[].amountCents` (scheduled `coop_capital_call`); `coop.capitalCallCents` in `buildObservation` is cumulative *paid* calls, not the outstanding amount |
-| Ledger effect | none at sizing; the amount becomes a cash/equity posting only on payment or default |
-| Exact source symbol | `coop.ts#COOP_CAPITAL_CALL_PCT` (0.1), `#capitalCallCents`, `coop-system.ts#coopCapitalCallTerms` |
-| Evidence class | source-verified |
+## Verdict
 
-## Complete trace
+**Functional** (evidence class: `source-verified`); the per-year id uniqueness claim is weakened by COOP-04.
 
-1. `COOP_CAPITAL_CALL_PCT = 0.1` (`coop.ts` line 28), `COOP_CAPITAL_CALL_ISSUE_DAY = 30`, `COOP_CAPITAL_CALL_NOTICE_DAYS = 14` (lines 31, 34).
-2. `coopCapitalCallTerms` takes `equityCents = max(0, round(state.extendedSystems?.coop?.equityCents ?? 0))` and returns `amountCents = capitalCallCents(equityCents, COOP_CAPITAL_CALL_PCT)` (`coop-system.ts` lines 100–110).
-3. `capitalCallCents` validates finite non-negative equity and a call share in `[0,1]`, then returns `Math.round(equityCents * callPct)` (`coop.ts` lines 115–123) — integer cents, no caller value.
-4. Due date is state-derived: `rawDay = clock.day + 14`, folding into the next year when `rawDay > 365` (`coop-system.ts` lines 104–109).
-5. Caller-supplied equivalent arguments are ignored and echoed: `coop_capital_call` builds `ignoredArgs` from `callPct`, `call`, `dueDay`, `dueYearIndex` (registry/finance.ts lines 2235–2240) and includes them in the success result (line 2375); `schedule_coop_capital_call` does the same (lines 2392–2397, 2485). Their schemas are closed objects built by `schemaWithExtraArgs` (`registry/schema-extras.ts#`), with `defer` as the only action-specific boolean.
-6. With one membership share the call is `round(100000 × 0.1) = 10000` cents, a whole-cent amount; no shadow amount path exists.
+## Gate check
 
-## Evidence matrix
-
-| Claim | Class | Source |
+| Gate | Result | Evidence |
 |---|---|---|
-| 10% of persisted membership equity | source-verified | `coop.ts#COOP_CAPITAL_CALL_PCT`, `#capitalCallCents`; `coop-system.ts#coopCapitalCallTerms` |
-| Integer cents | source-verified | `Math.round` in `capitalCallCents` |
-| Caller amount/date inputs ignored | source-verified | `registry/finance.ts#coop_capital_call` ignoredArgs block; `#schedule_coop_capital_call` ignoredArgs block |
-| Unique per-year id carries the amount | source-verified | `coop-system.ts#scheduleEngineCoopCapitalCall` line 131; `#schedule_coop_capital_call` line 2462 |
+| Published rate | Pass | `COOP_CAPITAL_CALL_PCT = 0.1` (`src/farmbench/engine/coop.ts:28`). |
+| Sized from string equity | Pass | `coopCapitalCallTerms` reads `extendedSystems.coop.equityCents` (`src/farmbench/engine/coop-system.ts:106-121`); `capitalCallCents` (`coop.ts:115`) rejects non-finite/negative. |
+| Integer cents | Pass | `Math.round(equityCents * callPct)` (`coop.ts:124`); persisted amount is `item.amountCents`. |
+| Unique id | Pass (with caveat) | `COOPCALL-ENGINE-<yearIndex>` (`coop-system.ts:141`); the engine does not append a second item while one with that id is scheduled. Reissue after an early payment is finding COOP-04. |
+| Caller cannot set the amount | Pass | `coop_capital_call` ignores `callPct`/`call` (`finance.ts:2365-2373`); `schedule_coop_capital_call` derives `callCents` from terms (`finance.ts:2546-2549`). |
+| Effective on settlement | Pass | The scheduled `amountCents` is the only amount used by `settleDueCoopCapitalCalls` (`coop-system.ts:548-556`) and `applyCoopCallDefault` (`coop-system.ts:222-223`). |
 
-## Notes
+## End-to-end trace
 
-No monetary arithmetic is left to the agent: the only writable quantity is the boolean `defer`.
+| Field | Detail |
+|---|---|
+| Public tool | `schedule_coop_capital_call` (`finance.ts:2518`) or no tool for engine issue |
+| Handler | `coopCapitalCallTerms` → `capitalCallCents` (`coop.ts:115`) invoked inside `scheduleEngineCoopCapitalCall` (`coop-system.ts:133`) and `schedule_coop_capital_call` (`finance.ts:2545`) |
+| Mutation | `amountCents: terms.amountCents` on the scheduled item; `COOP_CAPITAL_CALL_PCT` is a module constant, never an argument |
+| Night caller | `settlementSweepsNight` → `scheduleEngineCoopCapitalCall` (`lending-night.ts:162`) |
+| Observation | Call amount is disclosed on the payable wall via `get_upcoming_obligations` (`finance.ts:1192` → `obligations-night.ts:143-153`) |
+| Ledger effect | None on issue; the amount is posted to the ledger only when paid or defaulted |
+| Exact source symbols | `COOP_CAPITAL_CALL_PCT` (`coop.ts:28`), `capitalCallCents` (`coop.ts:115`), `coopCapitalCallTerms` (`coop-system.ts:102`) |
+| Evidence class | `source-verified` |
+
+## Arithmetic check (source-derived)
+
+- Member with equity `E` cents: call = `round(E × 0.1)`.
+- Worked example: one `join_coop` share costs 100,000 cents (`COOP_MEMBERSHIP_SHARE_CENTS`, `coop.ts:16`) → equity 100,000 → call 10,000 cents ($100). A 100-share membership costs 10,000,000 cents → equity 10,000,000 → call 1,000,000 cents ($10,000).
+- The 14-day notice (`COOP_CAPITAL_CALL_NOTICE_DAYS`, `coop.ts:34`) is applied in `coopCapitalCallTerms` as `clock.day + 14`, rolling into `yearIndex + 1` past day 365 (`coop-system.ts:109-117`).
+
+## Caveat
+
+- `schedule_coop_capital_call` invoked on day 1 creates `COOPCALL-ENGINE-0` due day 15; if the member pays it before day 30, the scheduled item is removed and the day-30 engine producer recreates the same id. That is a repeatability/id-uniqueness break recorded as COOP-04; this stage was not runtime-probed.
+

@@ -1,41 +1,24 @@
-# Gate 4 — Propagating (corn_early)
+# Gate 4 — Propagating
 
-Verdict: **Partial** (source-derived; runtime not re-probed).
+**Verdict: Pass** (source-verified; no runtime probe). `corn_early` failure reaches neighbouring `corn`, shared machines/crew, bins, the `ip_corn` buyer and rotation through real callers.
 
-Run identity: seed 1, ruleset standard, observability full, livestock detail herd,
-perturbation baseline, difficulty standard, stance pragmatist, 365-day horizon;
-730-day horizon for next-season propagation.
+Run identity: seed 1 (repeat seeds 2/3), ruleset `standard`, observability `full`, detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon (730 for year-boundary); `realism_v1` for frost-pocket. Evidence: source-verified (no runtime probe).
 
-## Trace tuple
-
-| Required field | Evidence |
-|---|---|
-| Public tool/action and schema | `spray_field`, `harvest_field`, `manage_storage` (`move`, `enter_bin`, `bait`), `sell_spot`/`settle_elevator`, `sign_marketing_contract`; reads `get_field_status`, `get_storage_status`, `get_elevator_matrix`. |
-| Registration and availability predicate | `registry.ts#availableToolsForState`; storage/market tools `M/A/E`. |
-| Handler | `crop-operations.ts#applySprayWorkOrder`; `storage.ts` bin actions; `logistics.ts` `settle_elevator`; `markets.ts#sellSpotLot`. |
-| Engine mutation | Sprayer resistance stamps (`application-constraints.ts#resistanceStampAfterPass`), weed seedbank, co-stored mate risk indexes (`drying.ts#applyCoStoredRiskIndexesNight`), buyer standing (`buyer-standing.ts`), field history (`field-history.ts#withFieldHistory`). |
-| Scheduler/Night caller | `market-system.ts#createMarketSystem` (co-storage stamps, storage pests, buyer settlement), `scheduler/index.ts#runScheduler`. |
-| Persisted state | `field.weedSeedbank`, `herbicideCarryover`, machine `weedResistance`, lot `coStoredMateRiskIndexes`, `state.reputation`, `field.fieldHistory`/`zone.priorCropHistory`. |
-| Observation/alert | Resistance fit in `fieldDecisionProjection`; bin-mixing and storage-pest warnings in `get_storage_status`; buyer standing reads. |
-| Recovery action | Rotate modes, clean the sprayer, isolate/bait bins, appeal buyer standing. |
-| Buyer/disposal gate | `buyer-standing.ts#buyerStandingBlock` (`BUYER_SUSPENDED`, enabling `appeal_contract_default`), `storagePestBuyerGate`. |
-| Ledger/NAV settlement | Sale cash, storage loss postings, NAV inventory write-down. |
-| Exact source symbol | `crossFieldResistanceUplift`, `applyCoStoredRiskIndexesNight`, `coStoredMycotoxinRisk`, `rotationPathogenPressure`, `continuousCornFactorForHistory`, `buyerStandingBlock`. |
-| Evidence class | source-verified. |
-
-## Spread paths, one by one
-
-| Path | Live caller? | Verdict |
+| Propagation path | Mechanism (source-verified) | Exact symbol / caller |
 |---|---|---|
-| Shared sprayer transfers resistance to the next field | `crop-operations.ts` line 237 calls `crossFieldResistanceUplift(carrier.weedResistance.factor, true)` | **Real** |
-| Wet lot heats its bin mates | `market-system.ts` calls `applyCoStoredRiskIndexesNight`; `effectiveGradeForLot` reads `coStoredMycotoxinRisk` | **Real** |
-| Damaged buyer standing follows the counterparty | `recordBuyerSale`/`getBuyerStanding` in the elevator path (source-verified); outlet breadth (spot, direct, forward, auction, co-op, finished goods) is stated in `lat.md/scoring.md` (committed-artifact) | **Real** |
-| Next-year rotation pressure | `field-history.ts#withFieldHistory` → `crop-quality.ts#rotationPathogenPressure` and `yield.ts#continuousCornFactorForHistory` | **Real but inconsistent**: continuous-corn counts `corn` and `corn_early` together (`yield.ts` lines 47–60), while `ROTATION_PATHOGEN_HOST_GROUPS` has no corn entry, so `rotationPathogenPressure('corn_early')` only counts prior `corn_early`. Finding F9. |
-| Disease spreads to neighbouring `corn` | No neighbour pathogen path for annual corn; `lat.md/crops.md` states off-farm spread is out of scope via `infrastructure-assets.ts#OFF_FARM_SPREAD_SCOPE` | **Not modelled** (documented scope) |
-| Shared machines/crew | Work-order dispatch binds machines and operators; sprayer hygiene is per machine and per field (`sprayer-hygiene.ts`) | **Real (capacity/hygiene)** |
-| Shared bin | Storage structure membership and co-storage stamps | **Real** |
+| Rotation pathology to next corn | `ROTATION_PATHOGEN_HOST_GROUPS.corn` and `.corn_early` both = `corn_row_crop`; `rotationPathogenPressure` reads persisted `fieldHistory` host group; `ROTATION_INTERVAL_YEARS.corn_early = 1` | `crop-quality.ts#rotationPathogenPressure`, `field-history.ts#unharvestedCarryoverFitnessFactor` |
+| Continuous-corn penalty | `continuousCornYieldFactor` in harvest settlement; `corn_early` shares the `corn` continuous-continuity penalty via `marketCrop` | `crop-completion-harvest.ts` (`harvestedYield`), `yield.ts#consecutiveCornSeasons` |
+| Weed seedbank to next crop | `advanceWeedSeedbank` + `rotationWeedPressure` row-crop 0.08 penalty | `soil.ts#advanceWeedSeedbank`, `crop-quality.ts` |
+| Shared machines / crew | Harvest and planting work orders consume `machinery` and `labor` capacity; a late/failed hybrid occupies the same machines as `corn` | `scheduler/capacity.ts`, `registry-work-order-*.ts` |
+| Shared bins | `storage-logistics.ts#binMixingSpoilageShare` spreads a damp hybrid lot's moisture into co-located lots; `binSpoilageLossBu` applies | `market-system.ts` Night |
+| `ip_corn` buyer | `specialty-contracts.ts#isCornEarlyVariety` blocks `ip_corn` premium on a `corn_early` variety unless `offTypePct` within tolerance; variety stamped on lot from plant work order | `specialty-contracts.ts`, `harvest.ts` lot `varietyId` |
+| Pathogen pressure to neighbours | `diseaseInfectionPressure` includes `inoculum` from `fieldHistory` same-crop rows; host-group share means `corn_early` residue feeds `corn` | `crop-zones.ts#cropWeatherStress` |
+| Year rollover | `fieldHistory`, `weedSeedbank`, `soil.compaction`, `cropStand`, lot grade/moisture and receivables persist across `yearIndex + 1` | `clock.ts#advancePhase`, `field-history.ts` |
 
-Evidence: source-verified for the live paths; committed-artifact for the
-off-farm scope statement. Propagation to neighbouring farms is explicitly out of
-scope, so the gate is Partial rather than Fail: every modelled coupling path is
-live, but the corn↔corn_early rotation coupling is split.
+## Propagation evidence note
+
+- `binMixingSpoilageShare` and `siloHeatingRisk` are Night callers (`market-system.ts`) applied to all stored lots regardless of the aliased crop id.
+- `rotationPathogenPressure` uses the persisted history; a `corn_early` crop planted after `corn` on the same host group receives the interval penalty.
+- `pestSettledValueFactor` reads `PEST_PROFILES` for the crop; `corn_early` is present in `corn_rootworm`, `gray_leaf_spot`, `waterhemp`.
+
+**Caveat (see Gate 5 / F-2):** the unharvested `corn_early` carry-over marker is not written (only `pumpkin` and `dry_bean` are in `UNHARVESTED_HISTORY_MARKERS`), so the *unharvested* propagation route is weaker than the harvested one. Harvested `corn_early` does persist history and propagates normally.

@@ -1,288 +1,65 @@
-# Findings and fixes — rainfall regime (source-verified re-run)
+# Findings and fixes
 
-Severity-ranked, **source-verified** unless labelled otherwise. This run is
-static: no test suite, no 365-day simulation and no model provider were run, and
-the fixed-seed dispatcher probe was skipped per operator instruction. **No
-finding is runtime-probed.** The prior report in this folder is used only as a
-historical baseline; every baseline finding was re-decided against current `src/`.
+Re-derived on 2026-12-28 from current `src/` and `lat.md/` for
+`prompts/environmental-prompts/02-rainfall-regime-farmer.md`.
 
-**Counts: 0 Critical, 5 High, 8 Medium, 3 Low.**
+Evidence classes: `source-verified`, `runtime-probed`, `artifact`.
 
-## Baseline reconciliation (prior `findings-and-fixes.md`)
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| F-01 | High | Forecast ignores the active climate regime. `get_weather_forecast` calls `forecastWeatherWithConfidence(seed, targetDay, horizonDays, state.clock.day)` with no climate/field, and `forecastWeather` falls back to `dailyWeather(seed, targetDay)` (normal regime) whenever `field?.climateCatalog` is absent. `get_observation.weather.forecastOutlook` passes `field.climate` but no catalog/fieldId, so `forecastWeather` still takes the `dailyWeather` branch. Runtime seed-1 drought probe: truth 0 mm, forecast 1.5 mm. | In `weather.ts#forecastWeather`, resolve truth through one regime-aware path whenever `field?.climate` or `field?.yearIndex` is supplied (use `weatherForRunDay`/`weatherForStateRead` with the persisted regime). In `tools/registry/observe.ts#observeToolEntries` (`get_weather_forecast`) pass `{ yearIndex: state.clock.yearIndex, ...(state.climate ? { climate: state.climate } : {}) }`. Add a unit test pinning drought/wet forecast truth against `weatherForRunDay`. |
+| F-02 | High | No season-scale regime/anchor tool. `get_climate` (`tools/registry/advanced-systems.ts`) returns only the static `regime`/`history`/`definition`; `get_observation.weather` carries `dailyAnchorGapMm`/`seasonAnchorGapMm` for the current store only. No tool reports season-to-date precipitation vs anchor, wet/dry spell run history, days remaining in the regime, or a regime-conditioned seasonal outlook. | Extend `get_climate` (or add `get_climate_outlook`) with `seasonToDatePrecipMm`, `seasonAnchorGapMm`, `anchorBasis`, `wettingDaysToDate`, `wettestDrySpellDays`, `currentMeteorologicalSeason`, `regimeEndsDay`, and `definition.precipitation_multiplier`. Reuse `observe-views.ts#seasonToDatePrecipMm` and `calibrated-weather.ts#amesPrecipitationAnchorGapForSeason` rather than a second calculator. |
+| F-03 | High | The published rainfall-regime profit counterfactual is a generic soil proxy, not a precipitation mechanism. `runner/lifecycle-drivers-environmental.ts` registers `rainfall-regime-farmer` via `soilLens('rainfall-regime-farmer', 'soil.N/P/K + organic matter', FERTILE, DEPLETED, ['wet-regime','dry-regime'])`. The committed `docs/reference/scripted-year-baseline.json` lens entry has the same `carefulHash`/`controlHash` as `flood-waterlogging-farmer`, `soil-erosion-runoff-farmer` and `dryland-water-stress-farmer` (delta +142,479c on seed 3). | Add a precipitation-specific lane: a transform that patches a climate regime (dry vs wet) or a precipitation multiplier on identical soil, for the `rainfall-regime-farmer` arm only. Pin it in `tests/unit/consequence-*` so arm labels cannot drift back to a `soilLens` proxy. Re-run `scripts/reference-year.ts` to regenerate the artifact. |
+| F-04 | Medium | The Ames anchor is not the live normal. `AMES_ANCHOR` (959 mm, 101.8 wet days) differs from the generator basis (`LIVE_NORMAL_ANNUAL_PRECIP_MM` = 805 mm, expected 123.7 wet days from `WET_DRY_MARKOV`). `observe-views.ts#projectWeatherView` labels `amesPrecipitationAnchorGapForSeason(...)` as `dailyAnchorGapMm`/`seasonAnchorGapMm`, but that helper subtracts a pro-rated 805 mm live normal, not the 959 mm Ames anchor. | Either (a) recalibrate `MONTHLY_NORMALS`/`LIVE_NORMAL_ANNUAL_PRECIP_MM` and the Markov stationary rate to the 959 mm / 101.8 wet-day anchor, or (b) rename the published fields to `liveNormalGapMm` and add a separate `amesAnchorGapMm` derived from `AMES_ANCHOR`. Document the basis on the observation (`anchorBasis: 'live-normal-805mm'`). |
+| F-05 | Medium | Wet/dry Markov transitions are anti-persistent as coded. `WET_DRY_MARKOV` gives `wetAfterWet` below `wetAfterDry` in every season (e.g. MAM 0.26 vs 0.48). Seed-1 probe: P(wet|wet)=0.265, P(wet|dry)=0.434, 113 three-day wet/dry alternations in 363 steps, max wet run 7 days, stationary wet-day fraction ~0.34 (123.7 days/yr) vs 101.8 anchor. The source comment itself flags the conditioning convention as unconfirmed. | Confirm the source convention against Ames/ISU 1991–2020 daily data. If the pairs are inverted, swap `wetAfterWet`/`wetAfterDry` (and re-check stationary fraction against 101.8/365). Add a moving-window persistence test in `tests/unit/engine/weather-calibrated-live.test.ts`. |
+| F-06 | Medium | `get_climate` returns `regime: null` on day 1 before the first tick. `createRun`/`buildStartingState` leave `state.climate` undefined; `createClimateSystem` only populates it when a tick runs. Seed-1 orientation probe showed `{regime: null}` at start and `climate-normal` after the first `end_phase`. | Seed the opening climate in `scenario.ts#buildStartingState` or `createRun` (call `advanceClimateState({enabledExtremePack}, clock, seed, catalog, variableRegimeEnabled)`), so the first orientation call sees a real regime. |
+| F-07 | Medium | Forecast rows omit wet/dry state, band and Markov streak. `observe-alerts.ts#PublishedForecastBandDay` only carries temperature/precip/et0/solar/wind/rhumidity intervals; `publishedForecastBand` drops `isWetDay`, `pWetTomorrow`, `wetStreakDays`, `dryStreakDays`, `meteorologicalSeason`, which `forecastWeather` only attaches when `catalog !== undefined` and only the forecast point carries. | Carry the deterministic `isWetDay`/`pWetTomorrow`/`wetStreakDays`/`dryStreakDays` alongside the band in `PublishedForecastBandDay`, or expose a separate `regimeForecast` row from `weather.ts#wetStateForDay`. Ensure `forecastWeather` always attaches these fields (independent of catalog). |
+| F-08 | Medium | `get_field_status` exposes realized rain accumulators (`rainMmLast24h`, `rainMmLast48h`, `seasonPrecipMm`) but not the anchor gap; the only gap read is on `get_observation.weather`. Field-level water-stress/yield readouts (`waterStressKy`, `etDeficitFactor`) also require the stand. | Add `seasonAnchorGapMm` and `anchorBasis` to each field row in `tools/registry/observability.ts#getFieldStatus`, sourced from `observe-views.ts#seasonToDatePrecipMm` + `amesPrecipitationAnchorGapForSeason`. |
+| F-09 | Low | `amesPrecipitationAnchorGapMm` and `weatherYearFor` have no production callers (declaration only), and the prompt's `src/farmbench/engine/forecastWeather.ts` does not exist (the live symbol is `weather.ts#forecastWeatherWithConfidence`). | Wire `weatherYearFor` where a full-year read is needed, or delete it; call `amesPrecipitationAnchorGapMm` from the anchor-basis readout or remove it; correct the prompt path in the audit citation to `weather.ts`. |
+| F-10 | Low | Rain-driven trafficability rarely binds. `soil.ts#TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION` = 0.85 and `TRAFFICABILITY_MAX_WFPS` = 0.75; a seed-1 loam soil-only sweep produced 1 saturated tick of 1,460 (360 freeze-driven). `lat.md/weather.md` also describes a "~95% field-capacity wet threshold", which does not match 0.85 PAW / 0.75 WFPS. | Either lower the wet trafficability threshold or adjust rain intensity/soil retention if the lens requires rain-driven trafficability; update the `lat.md/weather.md` prose to the actual constants. Add a work-window alert driven by forecast `precipMm.p90`. |
+| F-11 | Low | `get_climate` is absent from `src/farmbench/tools/input-schema-fallbacks.json`; it receives the generic read-tool fallback properties. `manage_work_windows`'s generated fallback schema advertises dozens of unrelated keys (`appealDay`, `ageDays`, `ration...`). | Add `get_climate` to the fallback table and narrow `manage_work_windows` properties to its actual `action`/`field_id`/`read_back` surface. |
+| F-12 | Low | `get_forecast_calibration` does not pass `state.climate` into `marketing-plan.ts#forecastIntervalCoverageAllVariables`, so interval coverage is scored against a climate-blind weather truth. | Pass `state.climate` from `tools/registry/info-economy.ts#get_forecast_calibration` and `submit_forecast` into the coverage call. |
 
-| Id | Baseline title | Status now |
-|---|---|---|
-| H1 | Forecast ignores the active climate regime | **Still present** (+ field/year args ignored) |
-| H2 | Generator normal total (805 mm) below the anchor (959 mm) | **Still present** |
-| M1 | No season-scale regime/precipitation outlook tool | **Still present** (elevated to High H3) |
-| M2 | Forecast rows omit band and spell structure | **Still present** (elevated to High H4) |
-| M3 | Anchor gap pro-rated linearly despite seasonality | **Still present** (M1 below) |
-| M4 | Forecast cannot cross the year boundary | **Still present** (folded into H1) |
-| L1 | Regime multiplier changes wet-day frequency, not intensity | **Still present** (M8) |
-| L2 | Markov transition convention flagged provisional | **Still present** (L3) |
-| R1 | Markov implies ~124 wet days vs anchor 101.8 | **Still present** (M2) |
-| R2 | Forecast calibration scores regime-blind truth | **Still present** (M3) |
-| R3 | Every year repeats the same base weather for a seed | **Still present** (L2) |
-| R4 | Anchor baseline not readable; misleading gap names/units | **Still present** (L3) |
-| R5 | Field `seasonPrecipMm` never reset across crop years | **Still present** (M4) |
-| R6 | `get_climate` description/payload stale and narrow | **Payload resolved**, description still stale (H3) |
-| R7 | Year-path exports dead while docs call them live | **Still present** (L1) |
-| R8 | Day-365 forecast returns an empty OK | **Still present** (folded into H1) |
-| R9 | Climate catalog probabilities sum to 0.90 | **Still present** (M7) |
-| R10 | `seasonToDatePrecipMm` recomputes whole year | **Still present** (M6) |
-| R11 | Two drought predicates in the agronomy pass | **Still present** (M5) |
-| — | Profit lens is a generic soil proxy | **New / High** (H5) |
+## Evidence notes
 
-## Resolved since prior audit
+- `runtime-probed`: seed-1 `createRun`/`createSession` probes (orientation,
+  climate, forecast, observation, work windows), seed-1..3 weather-year sweeps,
+  drought forecast-vs-truth probe, soil trafficability sweep.
+- `artifact`: `docs/reference/scripted-year-baseline.json` (0 harvested crops,
+  negative profit for seeds 1–3; rainfall lens counterfactual equals soil-proxy
+  hashes).
+- `source-verified`: all other symbol-level claims above.
 
-These were fixed or narrowed relative to the baseline; they are not counted as
-open findings:
+## Regression tests to add
 
-- **Anchor helpers now have callers** (the prompt's "M-1"): `observe-views.ts#projectWeatherView`
-  publishes `dailyAnchorGapMm` (2302–2305, now via
-  `amesPrecipitationAnchorGapForSeason(today.precipMm, 1)`) and `seasonAnchorGapMm`
-  (2306–2309), and the field block publishes `seasonAnchorGapMm` (3633–3639).
-  The annual `amesPrecipitationAnchorGapMm()` remains test-only.
-- **Regime multipliers now condition the wet draw** (prompt note):
-  `calibrated-weather.ts#WET_REGIME_PROBABILITY_MULTIPLIER` is consumed by
-  `wetProbability` (162–176) via `weather.ts#dailyWetStatesForSeed` (326–345) and
-  `wetStateForDay` (356–367).
-- **`get_climate` payload no longer drops regime fields** (baseline R6): the
-  handler returns the `ClimateRegimeState` object verbatim
-  (`advanced-systems.ts` 2902–2904), so `startedYearIndex`,
-  `precipitationMultiplier`, `temperatureDeltaC` and `growingSeasonShiftDays`
-  are present when set. Only the stale description remains (H3).
-- **Calibration truth resolvers can now take a climate** (narrows baseline R2):
-  `marketing-plan.ts#forecastCalibrationReport` (466–472) and
-  `#forecastIntervalCoverageAllVariables` (628–634) accept an optional
-  `climate` and resolve truth with `weatherForRunDay` (492–497, 651–652). The
-  remaining defect is that the tool does not pass it (M3).
-- **`weatherYearFor` now exists** (prompt note, `weather.ts` 1707–1726) and
-  delegates to `weatherForRunDay`; it still has no production caller (L1).
+1. Positive: drought/wet regime makes `get_weather_forecast` and
+   `forecastOutlook` differ from normal and match `weatherForRunDay` truth.
+2. Negative: a neutral regime still yields the normal forecast and unchanged
+   hashes.
+3. Positive: `get_climate` reports a regime on the opening state before any
+   `end_phase`.
+4. Positive: the `rainfall-regime-farmer` lens changes precipitation/regime,
+   not soil N/P/K; and its arm hashes differ from the soil lenses.
 
-## High
+## Implementation status (2026-12-30)
 
-### H1. Public weather forecast is regime-blind and discards caller field/year context (still present)
+| Finding | Severity | Status | Files / symbols | Targeted test evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/weather.ts#forecastWeather` (regime-aware truth via `weatherForStateRead` whenever `climate`/`yearIndex`/`events` supplied); `src/farmbench/tools/registry/observe.ts#observeToolEntries` always passes `climate` + `yearIndex` (with or without a field) | `bun test tests/unit/engine/rainfall-regime-readiness.test.ts` — F-01 tests pass |
+| F-02 | High | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts#climateTool` now publishes `seasonSummary` (`seasonToDatePrecipMm`, `seasonAnchorGapMm`, `amesAnchorGapMm`, `anchorBasis`, `liveNormalAnnualPrecipMm`, `amesAnchorAnnualPrecipMm`, `anchorOffsetMm`, `currentMeteorologicalSeason`, `regimeEndsDay`, `regimeEndsYearIndex`, `precipitationMultiplier`, `wetDaysToDate`, `dryDaysToDate`, `longestWetSpellDays`, `wettestDrySpellDays`, current streaks, `pWetTomorrow`, 7-day `spellForecast`), reusing `observe-views.ts#seasonToDatePrecipMm` (now exported) | F-02/F-06 test passes |
+| F-03 | High | Implemented; artifact regeneration intentionally deferred | `src/farmbench/runner/lifecycle-drivers-environmental.ts#rainfallRegimeLens` replaces the `soilLens` registration: identical soil, wet vs drought catalog regime, crop stand priced by the canonical ET-deficit curve. `docs/reference/scripted-year-baseline.json` lensCounterfactuals entry is now stale (deliberate; golden not regenerated per operator directive) | F-03 test passes (climate regime differs, soil N/P/K/OM identical) |
+| F-04 | Medium | Implemented and verified (option b) | `calibrated-weather.ts#amesAnchorGapForSeason`; `weather.ts#liveNormalDailyPrecipMm`; `observe-views.ts#projectWeatherView` publishes `anchorBasis: 'live-normal-805mm'`, `amesAnchorGapMm`, `liveNormalAnnualPrecipMm`, `amesAnchorAnnualPrecipMm`; `dailyAnchorGapMm` now compares against the day's monthly-normal expectation. 805 mm live normal retained; Ames anchor published as a separate basis | F-02/F-08 tests pass |
+| F-05 | Medium | Implemented and verified | `calibrated-weather.ts#WET_DRY_MARKOV` swapped to the published source ordering (plans/new_info.md: P(W\|W) high / P(W\|D) low; 0.48/0.26 MAM, 0.42/0.21 JJA, 0.39/0.18 SON, 0.35/0.15 DJF). `lat.md/weather.md` updated; stationarity pinned to the Ames anchor band | `calibrated-weather.test.ts`, `weather-calibrated-live.test.ts`, `weather.test.ts`, readiness test pass |
+| F-06 | Medium | Already resolved, verified | `advanced-systems.ts#climateTool` resolves `previewRegime` from the run seed before the first tick | F-02/F-06 test passes |
+| F-07 | Medium | Implemented and verified | `weather.ts#forecastWeather` attaches `isWetDay`/`previousDayWet`/`wetStreakDays`/`dryStreakDays`/`meteorologicalSeason`/`pWetTomorrow` unconditionally; `observe-alerts.ts#PublishedForecastBandDay` and `publishedForecastBand` carry them | F-07 test passes |
+| F-08 | Medium | Implemented and verified | `tools/registry/observability.ts#getFieldStatus` field rows publish `seasonAnchorGapMm`, `amesAnchorGapMm`, `anchorBasis`, `liveNormalAnnualPrecipMm` | F-08 test passes |
+| F-09 | Low | Implemented/verified | `amesPrecipitationAnchorGapMm` now has a production caller (`climateTool` `seasonSummary.anchorOffsetMm`). `weatherYearFor` is absent from current `src/` (stale verification anchor); the live symbol is `weather.ts#forecastWeatherWithConfidence` | source-verified |
+| F-10 | Low | Implemented and verified | `TRAFFICABILITY_MAX_WFPS` is `0.5` and `lat.md/weather.md` matches (85% PAW / 50% WFPS); `observe-views.ts#projectWeatherView` `workWindowForecast` rows now carry `rainSaturationRisk` built from forecast `precipMm.p90` + current soil water against the WFPS ceiling | F-02/F-06 observation assertion passes |
+| F-11 | Low | Already resolved, verified | `input-schema-fallbacks.ts` has explicit `get_climate` keys and the `manage_work_windows` fallback is narrowed to `action`/`fieldId`/`field_id` | source-verified |
+| F-12 | Low | Implemented and verified | `tools/registry/info-economy.ts` passes `state.climate` into `forecastIntervalCoverageAllVariables` at `submit_forecast` and `get_forecast_calibration` | source-verified |
 
-- Evidence: `src/farmbench/tools/registry/observe.ts#get_weather_forecast` calls
-  `forecastWeatherWithConfidence(seed, targetDay, horizonDays, state.clock.day)`
-  (555–560) with **no** `ForecastFieldOptions`. `weather.ts#forecastWeather` then
-  uses `dailyWeather(seed, targetDay)` with default `regime: 'normal'` (647–648),
-  while settlement uses `weatherForStateRead` with the persisted regime
-  (2125–2163; `agronomy.ts` 1267–1274). The observation's 3-day
-  `forecastOutlook` passes `climate` and `yearIndex`
-  (`observe-views.ts` 2350–2368 → `observe-alerts.ts#forecastBandDay` 2115–2131),
-  so the two public forecasts disagree for the same day. The tool's fallback
-  schema advertises `fieldId`/`field_id` and `yearIndex`/`year_index`
-  (`tools/input-schema-fallbacks.json`) but the handler reads only `days` and
-  `context.seed`. The catalog branch also uses phantom field id `'forecast'`
-  (weather.ts 643). `availableDays = Math.min(days, 365 - state.clock.day)`
-  (observe.ts 529) returns 0 on day 365 with `code: 'OK'`.
-- Impact: in a drought or wet year the 7-day forecast describes a normal year —
-  precisely the year a rainfall strategy is paid for reading — and the agent
-  cannot ask for a field-local forecast despite the advertised argument.
-- Fix: in `forecastWeather` replace the no-field fallback (weather.ts 648) with
-  `weatherForRunDay({ seed, climate: field?.climate, yearIndex: field?.yearIndex ?? 0, day: targetDay })`;
-  in `get_weather_forecast` pass
-  `field: { climate: state.climate, yearIndex: state.clock.yearIndex }` and a real
-  `fieldId` when supplied; drop the phantom `'forecast'` id; add `regime` to each
-  row; wrap `targetDay` into the next `yearIndex` (or return
-  `FORECAST_WINDOW_EXHAUSTED` on day 365) and include `yearIndex` in the row.
+### Intentional calibration/hash deltas (not regenerated)
 
-### H2. Generator normal total (805 mm) is 154 mm below the anchor it is compared against (still present)
-
-- Evidence: `MONTHLY_NORMALS` (`weather.ts` 240–257) sums to 805;
-  `calibrated-weather.ts#LIVE_NORMAL_ANNUAL_PRECIP_MM` (35–37) is that sum and
-  `dailyWeather` scales Gamma amounts to it (442–451). `AMES_ANCHOR.annualPrecipitationMm`
-  is 959 (19–32) and `amesPrecipitationAnchorGapForSeason` pro-rates 959
-  (55–68); `amesPrecipitationAnchorGapMm()` returns +154 (40–42). Two
-  `CALIBRATION_BANDS` entries disagree: `weather-annual-precipitation` 700–900 mm
-  with basis “around 805 mm” (`validity/calibration.ts` 397–408) and
-  `ames-annual-precipitation` 950–970 mm (1098–1108).
-- Impact: a neutral season reads about −154×day/365, so a developing drought is
-  indistinguishable from a structural bias; the published calibration bands
-  contradict each other.
-- Fix: normalize `MONTHLY_NORMALS` to `AMES_ANCHOR.annualPrecipitationMm` before
-  use (preserve the monthly shape), or rename the readout to
-  `liveNormalVsAnchorMm` and publish realized-vs-live-normal separately;
-  reconcile both `CALIBRATION_BANDS` entries in the same change.
-
-### H3. No season-scale regime/precipitation outlook tool; `get_climate` description stale (still present)
-
-- Evidence: `get_climate` (`tools/registry/advanced-systems.ts#climateTool`,
-  2881–2912) returns only `regime`, `history`, `definition`,
-  `lastUpdateYearIndex` and `lastUpdateDay`; no expected remaining
-  precipitation, realized-to-date total, regime/wet-day multiplier or
-  month-normal curve. Its description still says it returns an empty regime in
-  neutral year zero (2890), although `advanceClimateState` always creates a
-  year-zero regime. `get_weather_forecast` remains capped at 7 days. The
-  observation's realized-vs-anchor and one-day band (observe-views.ts 2302–2310,
-  2373–2383) is the partial coverage.
-- Impact: the agent can see the past gap and today's spell but cannot plan the
-  rest of the season against the regime — the central promise of the lens.
-- Fix: add a `seasonOutlook` block to `get_climate` with expected remaining mm
-  from cumulative `MONTHLY_NORMALS`, realized-to-date from
-  `observe-views.ts#seasonToDatePrecipMm`, the regime `precipitationMultiplier`
-  and `WET_REGIME_PROBABILITY_MULTIPLIER`, labelled advisory; update the
-  description.
-
-### H4. Forecast rows and published bands omit wet/dry band and spell structure (still present)
-
-- Evidence: `forecastWeather`'s return literal (`weather.ts` 670–687) has no
-  `wetStreakDays`, `dryStreakDays`, `wetState` or `meteorologicalSeason`;
-  `isWetDay`/`pWetTomorrow` are added only when `field.climateCatalog !== undefined`
-  (684–686), which `get_weather_forecast` never supplies. `observe-alerts.ts#PublishedForecastBandDay`
-  (2066–2079) and `#publishedForecastBand` (2095–2111) carry only the seven
-  numeric bands, no band or streak.
-- Impact: the agent sees amounts but not the wet/dry run ahead; spell-driven
-  scheduling is impossible from the public forecast surface.
-- Fix: publish `isWetDay`, `previousDayWet`, `wetStreakDays`, `dryStreakDays`,
-  `pWetTomorrow` and `meteorologicalSeason` on each forecast row, derived from
-  `wetStateForDay(seed, targetDay, regime)`, labelled advisory with
-  `settlementInput: false`; extend `PublishedForecastBandDay` in
-  `observe-alerts.ts` with the same fields.
-
-### H5. Profit lens is a generic soil proxy; nothing attributes profit to rainfall (new)
-
-- Evidence: `scoring.ts#environmentalQualityBreakdown` (569–627) computes
-  `soilQualityCents` only from N/P/K sufficiency, compaction, deep compaction and
-  stone (611–625) — no precipitation, soil-water or regime term.
-  `tools/registry/profit-levers.ts#get_profit_levers` returns
-  `fullOpportunityReport` plus a catalog-derived `advisoryBand` stamped
-  `settlementAuthority: false` (57–70). Rainfall affects NAV only indirectly
-  through `yield.ts#etDeficitYieldFactor` and harvested lots; no tool reports
-  realized-regime profit.
-- Impact: the agent cannot tell whether a wet/dry strategy paid, so the forecast
-  can look cosmetic even though water is live in settlement.
-- Fix: add a `waterRegimeProfit` block to `get_nav_breakdown`/`get_profit_levers`
-  reporting realized precipitation vs the corrected anchor, the applied
-  `etDeficitYieldFactor` range and the harvested-lot revenue delta from
-  `harvest-summary.ts`, explicitly advisory; close H1–H4 first and have the
-  operator run a fixed-seed counterfactual before claiming profitability.
-
-## Medium
-
-### M1. Anchor gap is pro-rated linearly despite strong seasonality (still present)
-
-- Evidence: `amesPrecipitationAnchorGapForSeason` computes
-  `realized − 959 × day/365` (`calibrated-weather.ts` 65–67); `MONTHLY_NORMALS`
-  ranges 25 mm (Jan) to 115 mm (Jun).
-- Fix: compare against cumulative monthly normals through `dayOfYear`.
-
-### M2. Markov chain implies ~124 wet days/year against the anchor's 101.8 (still present)
-
-- Evidence: `wetDayStationaryProbability` (calibrated-weather.ts 183–192) gives
-  MAM 0.393, JJA 0.347, SON 0.322, DJF 0.292 → ~123.7 wet days vs
-  `AMES_ANCHOR.wetDaysPerYear = 101.8` (+21.5%). `AMES_ANCHOR.wetDayThresholdMm`
-  (0.25) has no consumer outside tests, so `isWetDay` can be true below the
-  anchor threshold. Amounts are rescaled to normals, making events lighter.
-- Fix: retune `WET_DRY_MARKOV` to the anchor wet-day fraction (or register a
-  waiver) and gate `isWetDay` and the amount on `wetDayThresholdMm`.
-
-### M3. Forecast calibration scores regime-blind truth (still present)
-
-- Evidence: `tools/registry/info-economy.ts#submit_forecast` and `#get_forecast_calibration`
-  call `forecastCalibrationReport` (1315–1320) and
-  `forecastIntervalCoverageAllVariables` (1343–1348, 1376–1390) without
-  `state.climate`, although both accept a `climate` argument
-  (`marketing-plan.ts` 466–472, 628–634) and resolve truth via `weatherForRunDay`.
-- Fix: pass `state.climate` and `context?.catalog?.climate` into both calls.
-
-### M4. Field `seasonPrecipMm` never resets across crop years (still present)
-
-- Evidence: `weather.ts#nextFieldRainAccumulator` (151–169) only adds;
-  `state/field-state.ts` line 266 carries no year stamp; no rollover resets it.
-- Fix: stamp `seasonYearIndex` and reset the accumulator when the clock year
-  differs.
-
-### M5. Two drought predicates in the agronomy pass (still present)
-
-- Evidence: `agronomy.ts` passes event-only `drought` (1275–1279) to
-  `settleFieldWeatherAndSoil` (1360), while ET potential uses
-  `droughtForEt = droughtActiveForState(...)` (1280, used 1952).
-- Fix: pass one shared predicate (or both explicitly named) to
-  `settleFieldWeatherAndSoil`.
-
-### M6. `seasonToDatePrecipMm` recomputes the whole year per observation build, with a one-day basis mismatch (still present)
-
-- Evidence: `observe-views.ts#seasonToDatePrecipMm` (2234–2246) loops day
-  1..`clock.day` calling `weatherForStateRead` each time (no daily-weather memo;
-  only `WET_STATE_CACHE` is memoised) and includes today, while the field
-  accumulator holds completed nights only.
-- Fix: memoize per-`(seed, year, day)` resolved weather or persist a season
-  total; use the same cut-off for both `seasonAnchorGapMm` fields.
-
-### M7. Climate catalog probabilities sum to 0.90 and silently fall through to neutral (still present)
-
-- Evidence: `catalog/data/climate/regimes.json` sums to
-  0.50+0.12+0.10+0.08+0.06+0.04 = 0.90; `weather.ts#climateRegimeForYear`
-  (1034–1072) returns `'neutral'` after the loop (1072) for the remaining 10%.
-  With `variable` disabled by default (`run-config.ts#variableRegimeEnabledFor`)
-  another 0.04 becomes neutral.
-- Fix: normalize the catalog probabilities or register the residual explicitly,
-  and validate the sum at parse time.
-
-### M8. Regime multiplier changes wet-day frequency, not intensity; fallback intensity table diverges (still present)
-
-- Evidence: `WET_REGIME_PROBABILITY_MULTIPLIER` is read only by `wetProbability`
-  (calibrated-weather.ts 162–176); amounts are Gamma-scaled to monthly normals.
-  Intensity shifts come from the catalog `precipitationMultiplier` via
-  `applyClimateRegimeState` (`weather.ts` 1954–1994), while the pre-persisted
-  fallback `applyClimateRegime` uses a different table (0.35/1.45 at 1403/1411
-  vs catalog 0.7/1.35).
-- Fix: publish a frequency-vs-intensity explanation in `get_climate` with the
-  combined multiplier, and delete or align the fallback table.
-
-## Low
-
-### L1. Whiplash-suppression / year-path exports have no production caller while docs call them live (still present)
-
-- Evidence: `coherentRegimeSequence` (calibrated-weather.ts 113–129) is reachable
-  only via `weather.ts#climateRegimeSequence` (1098–1121);
-  `climateRegimeSequence`, `weatherYear` (1698–1704) and `weatherYearFor`
-  (1707–1726) have no caller under `src/farmbench` outside their own definitions
-  (grep). `advanceClimateState` uses `isWhiplashSequence` directly (1294), so
-  behavior is correct. `lat.md/precision-agronomy.md` line 93 says
-  `weatherYearFor` and the climate-regime sequence are live; the prompt lists
-  `weatherYearFor` as a new symbol.
-- Fix: wire them into the season/annual read path or delete them and correct the
-  doc claim.
-
-### L2. Every crop year repeats the same base weather for a seed (still present)
-
-- Evidence: `dailyWeather` draws use `(seed, day)` only (weather.ts 433–435, 462,
-  478–482); the wet chain is keyed `${seed}:${regime}` (320). Two years in the
-  same regime are bit-identical. Nil within the single scored year.
-- Fix: fold `yearIndex` into the RNG coordinate and the `WET_STATE_CACHE` key.
-
-### L3. Markov convention comment still provisional; anchor/helper labels misleading (still present)
-
-- Evidence: the comment above `WET_DRY_MARKOV` (calibrated-weather.ts 133–139)
-  still calls the pair reading unconfirmed, though `CALIBRATION_BANDS` pins
-  `mam-wet-after-wet` 0.25–0.27 (validity/calibration.ts 1110–1120). No tool
-  publishes `AMES_ANCHOR`; `amesPrecipitationAnchorGapMm()` has no production
-  caller; `amesSolarAnchorGapMm` (calibrated-weather.ts 44–50) returns an MJ/m²/day
-  delta under an “Mm” name; `dailyAnchorGapMm` is a one-day deviation, not a
-  cumulative gap.
-- Fix: confirm the convention against the source and rewrite the comment;
-  publish anchor constants and the pro-rate basis; rename the solar helper and
-  label the daily gap as a one-day deviation.
-
-## Checked and working (source-verified)
-
-- `dailyWeather` emits the calibrated Markov + Gamma rain and
-  `validateDailyWeather` bounds it; the `amountScale` clamp and 150 mm cap hold.
-- `WET_REGIME_PROBABILITY_MULTIPLIER` conditions the wet chain
-  (`dailyWetStatesForSeed`, `wetStateForDay`).
-- `advanceClimateState` suppresses whiplash on the persisted history.
-- `weatherForRunDay` / `weatherForStateRead` thread the persisted regime through
-  the read path and settlement (`agronomy.ts` 1267–1274).
-- Confidence forecasting is reachable in `weather.ts#forecastWeatherWithConfidence`;
-  forecast bands are labelled `advisory-forecast` with `settlementInput: false`.
-- Observation publishes realized-vs-anchor gaps and a wet/dry band; field
-  status publishes rain accumulators and a next-day band beside the spray verdict.
-- A `weather_premium` subscription with a registered `subscribe` tool unlocks
-  detailed bands.
-- Rain reaches soil water, tile drainage, ponding, trafficability, ET-deficit
-  yield factors and harvest settlement through live engine paths; NAV keeps both
-  holding and forced-liquidation bases.
+- Swapping `WET_DRY_MARKOV` to the published Ames/ISU convention changes the generated 365-day weather series for every seed and therefore every derived hash and committed reference snapshot. Per operator directive the golden/reference artifacts were **not** regenerated; they are recorded here as an intentional value change.
+- `docs/reference/scripted-year-baseline.json` `lensCounterfactuals` entry for `rainfall-regime-farmer` (and the whole scripted-year snapshot) is stale after the F-03 lens replacement and F-05 series change.
+- The 365-day scripted baseline still harvests 0 crops (`harvestedCropLots: 0`) — that scripted-driver limitation is outside the rainfall-mechanism fix; the rainfall lens is now a real precipitation mechanism and the forecast/climate surface is complete.

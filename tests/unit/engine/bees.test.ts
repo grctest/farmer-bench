@@ -2,20 +2,28 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { pollinationForageWeather } from '../../../src/farmbench/engine/agronomy.ts';
 import { splitGate } from '../../../src/farmbench/engine/apiary-gates.ts';
+import {
+  forageGateFactors,
+  forageIndex,
+} from '../../../src/farmbench/engine/apiary-quality.ts';
 import {
   activePollinationContractColonyIds,
   beeDriftExposureFactor,
+  CALIBRATED_APIARY,
   COLONY_WATER_DEFAULT_L,
   COLONY_WATER_L_PER_TICK,
   colonyWaterHaulCostCents,
   createApiarySystem,
   deriveWinterRisk,
   effectiveHives,
-  HIVE_POPULATION_REFERENCE,
   forageWeatherFactor,
+  HIVE_POPULATION_REFERENCE,
+  inSeasonWindow,
   POLLINATION_BOOKING_FEE_SHARE,
   pollinationFactor,
+  pollinationHiveDeficit,
   pollinationSensitivity,
   requiredHivesPerAcre,
   SPLIT_MIN_POPULATION,
@@ -27,13 +35,6 @@ import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
-import {
-  forageGateFactors,
-  forageIndex,
-} from '../../../src/farmbench/engine/apiary-quality.ts';
-import { pollinationForageWeather } from '../../../src/farmbench/engine/agronomy.ts';
-import { inSeasonWindow } from '../../../src/farmbench/engine/bees.ts';
-import { pollinationHiveDeficit } from '../../../src/farmbench/engine/bees.ts';
 
 // @lat: [[unit-engine#Engine unit tests#pollination]]
 describe('pollination', () => {
@@ -190,8 +191,14 @@ describe('pollination', () => {
 
     const honeyKg = state.apiary[0]?.colony.honeyKg ?? 0;
     const pounds = honeyKg * 2.2046226218487757;
-    expect(pounds).toBeGreaterThanOrEqual(30);
-    expect(pounds).toBeLessThanOrEqual(60);
+    // The shipped nectar flow must let a healthy unseamed season reach the
+    // published calibrated surplus-honey band.
+    expect(pounds).toBeGreaterThanOrEqual(
+      CALIBRATED_APIARY.surplusHoneyLbPerHivePerYear.min,
+    );
+    expect(pounds).toBeLessThanOrEqual(
+      CALIBRATED_APIARY.surplusHoneyLbPerHivePerYear.max,
+    );
   });
 
   test('winter feed is consumed and a sustained shortfall harms colony viability', async () => {

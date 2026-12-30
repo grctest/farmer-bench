@@ -1,73 +1,62 @@
 # Stage 1 — Orientation
 
-**Lens question:** does `get_field_status` expose current compaction, soil moisture and
-trafficability *before* an operation is committed, so the agent can see the wet-window
-tradeoff?
+> Does `get_field_status` expose current compaction, soil moisture and trafficability before an operation is committed?
 
-## Design intent (docs)
+## What the docs promise
 
-- `lat.md/crops.md#Soil` — one soil model tracks water, temperature, nutrients, pH and
-  **compaction per field**; `isTrafficable` gates fieldwork and `soilTrafficabilityReason`
-  explains a blocked field.
-- `lat.md/weather.md#Work windows` — trafficability is folded into the consolidated work
-  window read; the `manage_work_windows` tool supports `enable` and `read`, and `read`
-  accepts `fieldId` to supply field trafficability.
-- `lat.md/weather.md#Daily weather` — daily weather (rain, thaw) is the exogenous driver
-  of field water; field weather settles into soil through the quarter-day water slice.
-- `lat.md/spatial-internals.md` — cell infiltration carries a compaction modifier, so
-  compaction is a live physical input, not decoration.
+- `lat.md/crops.md#Soil` — "One soil model tracks water, temperature, nutrients, pH, and compaction per field"; `soilTrafficabilityReason` explains a blocked field.
+- `lat.md/weather.md#Daily weather` — rain/thaw make soil trafficable or not; `isTrafficable` gates fieldwork.
+- `lat.md/tools.md#Observations` — `get_field_status` reads are phase `'*'`, so an agent can ground itself before acting.
+- `lat.md/tool-catalog.md#Observation and memory` — `get_field_status` (order 1.5) and `get_observation` (order 0) are the grounding reads.
 
-## Source evidence (source-verified)
+## What the probe shows (seed 1, day 1)
 
-- `src/farmbench/tools/registry/observability.ts:498` registers `get_field_status`. Its
-  field row publishes:
-  - `trafficable` (`:588`) and `trafficabilityReason: soilTrafficabilityReason(field.soil)`
-    (`:639`);
-  - `soilWaterMm`, `soilTempC`, `texture` (`:589-599`);
-  - `waterFilledPoreSpace: waterFilledPoreSpace(field.soil)` (`:637-638`);
-  - `compaction: field.compaction ?? 0` (`:648`), plus `seedbedPrepared`/`seedbedQuality`,
-    `limeStatus`, `rainMmLast24h/48h`, `seasonPrecipMm`, `tileInstalled`/`tileConditionPct`
-    (`:649-664`);
-  - `fieldWaterBudget` (`:635`) for the irrigation/drainage decision.
-- `src/farmbench/engine/soil.ts:355-368` `waterFilledPoreSpace` is the live WFPS used by
-  the read; `:466-476` `soilTrafficabilityReason` returns `frozen` below 2 °C, `saturated`
-  at available-water ≥ 0.85 **or** WFPS ≥ 0.75, else `trafficable`; `:684-686`
-  `isTrafficable` is just that reason check.
-- `src/farmbench/engine/observe-views.ts:3417-3425` publishes `compaction`, `deepCompaction`
-  and `rootingDepthCm` on the field observation; `:3175-3213` folds them into the
-  `soil-grading` yield-limiter explain block.
-- `src/farmbench/tools/registry/work-windows.ts` registers `manage_work_windows`; its
-  `read` action concludes smoke/lightning/trafficability (`src/farmbench/engine/work-windows.ts:189-297`).
-- `get_soil_status` (`observability.ts:2292-2308`) is an alias of `get_soil_report`
-  (`observe.ts:905`), which returns soil tests, class and texture prior — **not** deep
-  compaction (see finding F6 in `findings-and-fixes.md`).
+`get_field_status({fieldId: 'F-001'})` returns (probe `orientation.opening.status`):
+
+| Field | Value |
+|---|---|
+| `trafficable` | `true` |
+| `trafficabilityReason` | `trafficable` |
+| `waterFilledPoreSpace` | `0.35` |
+| `soilWaterMm` | `140` |
+| `soilTempC` | `10` |
+| `compaction` | `0` |
+| `zoneCount` | `2` |
+| `compactionProjection` | absent |
+| `deepCompaction` | absent |
+| `rootingDepthCm` | absent |
+
+After a persisted compaction state is set (probe `orientation.afterCompactionSet`):
+
+- `get_field_status` → `compaction: 0.42`, still no `compactionProjection`, no `deepCompaction`, no `rootingDepthCm`.
+- `get_observation` field record → `compaction: 0.42`, `compactionProjection: { compaction: 0.42, band: 'moderate', yieldFactor: 0.75, basis: 'persisted-state', settlementInput: true, enablingTool: 'get_soil_report' }`, `deepCompaction: 0.5`, `rootingDepthCm: 90`.
+
+The observation projects `compactionProjection` / `deepCompaction` / `rootingDepthCm` from `projectFieldBlocks` in `src/farmbench/engine/observe-views.ts` only when `field.compaction !== undefined` (i.e. after a pass has written it). The opening state has no compaction record, so both reads show a flat `0` and no band/yield readout until an operation has happened — which is also when a read would matter most for planning the *next* pass.
+
+## The soil read tools
+
+The `compactionProjection.enablingTool` and `DEEP_COMPACTION_ENABLING_TOOL` are both `get_soil_report`, and the alert text says "review with get_soil_report".
+
+- `get_soil_report({ fieldId: 'F-001' })` → `VALIDATION_ERROR` ("must NOT have additional properties") — the provider schema narrows the read tool to no entity arguments because the description does not name a field id.
+- `get_soil_report({})` → `OK` with keys `fieldId, status, soilClass, soilClassYieldMultiplier, soilClassCeilingProvenance, lime, coarseEstimate, limitation, tests`; **no compaction, deep compaction or rooting data**.
+- `get_soil_status({ fieldId: 'F-001' })` is an alias of the same handler and accepts `fieldId` (`OK`), but returns the same soil-test payload with no compaction data.
+
+So the "enabling tool" named by the compaction projection cannot actually be used to inspect compaction — an agent following the hint either hits a validation error (with `fieldId`) or reads a report that has no compaction field at all.
 
 ## What works
 
-The pre-commit orientation is real and sufficient for the narrow lens: a single
-`get_field_status` call gives the agent the persisted compaction number, the live WFPS and
-soil water, a boolean trafficability verdict plus a human reason, and the recent rain that
-explains a wet window. Deep/subsoil compaction and rooting depth are disclosed through the
-field observation, and the same `soilGradingQualityFactor` used at harvest is shown as a
-yield limiter, so the agent can see the causal chain rather than a bare number.
+- `get_field_status` publishes numeric `compaction`, `waterFilledPoreSpace`, `soilWaterMm`, `soilTempC`, `trafficable` and `trafficabilityReason` for every field on any phase.
+- `get_observation` publishes `compactionProjection` (band, yieldFactor, last-tillage fields), `deepCompaction` and `rootingDepthCm` once a compaction record exists, with the `persisted-state` basis.
+- Trafficability thresholds are disclosed on the observation (`trafficabilityMaxWaterFraction: 0.85`, `trafficabilityMaxWfps: 0.75`).
 
-## What is broken or missing for an AI agent
+## What is broken / missing for an agent
 
-- The numeric **compaction** readout is a single field-level scalar; there is no per-zone
-  or per-cell compactive state disclosed on `get_field_status`, even though the grid
-  kernel prices infiltration per cell (finding F3).
-- The alert for deep-compaction carryover points the agent to `get_soil_report` as the
-  enabling tool, but that tool does not return the carried value (finding F6).
-- **not-re-probed:** tool reachability through the dispatcher was not re-executed; it is
-  inferred from registry registration and static wiring.
+1. `get_field_status` does not disclose `compactionProjection`, `deepCompaction` or `rootingDepthCm`; an agent must call the larger `get_observation` payload to learn its yield drag and subsoil state.
+2. `get_soil_report` — the tool every compaction alert points at — rejects `fieldId` and carries no compaction fields.
+3. At the opening state `compactionProjection` is absent until a pass writes compaction, so the orientation read cannot show "this field is clean" in the same structured form as "this field is compacted".
 
-## How to fix
+## Evidence
 
-See findings F3 and F6 in `findings-and-fixes.md`: disclose per-zone compaction where zones
-exist, and either add the deep-compaction/rooting fields to `get_soil_report` or change the
-alert's enabling tool to `get_field_status`/`get_observation`, which do disclose them.
-
-## Verdict for this stage
-
-**Exposed and reachable** (source-verified), with a secondary-disclosure gap for the
-subsoil fields.
+- `runtime-probed`: `probes/probe-wet-traffic-compaction.seed1.out` → `orientation`.
+- `source-verified`: `src/farmbench/tools/registry/observability.ts` (`get_field_status`), `src/farmbench/engine/observe-views.ts` (`projectFieldBlocks`), `src/farmbench/tools/registry/observe.ts` (`get_soil_report`), `src/farmbench/engine/observe.ts` (`FieldObservation.compactionProjection` type).
+- `lat.md` anchors: `crops.md#Soil`, `weather.md#Daily weather`, `tools.md#Observations`, `tool-catalog.md#Observation and memory`.

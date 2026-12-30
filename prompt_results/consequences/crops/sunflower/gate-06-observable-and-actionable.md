@@ -1,38 +1,53 @@
-# Gate 6 — Observable and actionable (sunflower)
+# Gate 6 — Observable and actionable
 
-Run identity: seed `1`, ruleset `standard`, opening `baseline`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon; `realism_v1` for the pollination/head-rot weather seams.
+Re-verified against the current checkout on the audit date. **Verdict: Partially functional (source-verified).**
 
-Required proof: *frost, head-rot, pollination and self-heating alerts disclose cause, severity, ids, deadline and enabling tool before loss.*
+Frost, head-rot, bird, flowering-heat, standing-shatter, pollination and
+silo-heating signals are published with an `enablingTool` that resolves. Two
+gaps: there is no sunflower harvest-deadline alert, and the late-planting
+deadline is only reachable through the finance obligation list / a call-time
+warning.
 
-**Verdict: PARTIAL (source-verified).** Head-rot, bird, shatter, infection, flowering-heat, replant, wet-limit and silo-heating disclosures exist with resolvable enabling tools. The deadline-bearing Sclerotinia spray window and a harvest-window lateness alert are missing for sunflower, and pollination is a projection rather than an alert.
+## Trace tuple
 
-| Trace field | Record |
+| Link | Evidence |
 |---|---|
-| Public tool/action and schema | `get_field_status`, `get_observation`, `get_notices`, `get_crop_guide`, `get_replant_advice`, `get_wildlife_status`, `get_storage_status`. |
-| Registration and availability predicate | read-only `observe` entries, phase `'*'` (`tools/registry/observability.ts`). |
-| Handler | `engine/observe.ts#buildObservation`; `engine/observe-alerts.ts#fieldDecisionProjection`; `tools/registry/observability.ts`. |
-| Engine mutation | none (read-only). |
-| Scheduler/Night caller | Night notices written by `market-system.ts` and agronomy are read next morning. |
-| Persisted state | `cropStand.infectionPressure`, `leafWetnessHours`, `shatterPct`, `qualityHistory`; lot `wetHoldingHours`, `wetHoldingLimitHours`, `storageQuality`; notices. |
-| Observation/alert | See table below. |
-| Recovery action | Each alert names a tool. |
-| Buyer/disposal gate | n/a (advisory). |
-| Ledger/NAV settlement | none (advisory only); `settlementInput: false` on projections. |
-| Exact source symbols | `observe-alerts.ts#fieldDecisionProjection` (3420+), head-rot block (1408–1425), bird block (1455–1470), shatter block (1375–1390), infection alert (1398), flowering-heat alert (1360), `pests.ts#cropSprayWindowAlert` (1395), `storage-logistics.ts#siloHeatingRisk`, `market-system.ts` `NOTICE-SILO-HEATING-*`, `NOTICE-WET-LIMIT-*`; `enabling-tool-integrity.ts#validateRegisteredToolReference`, `observe-alerts.ts#noticeEnablingTool`. |
-| Evidence class | source-verified. |
+| Public tool/action & schema | `get_observation`, `get_field_status`, `get_upcoming_obligations`, `get_replant_advice`, `manage_work_windows`. |
+| Registration & availability predicate | `observeToolEntries` (order 0), `observabilityToolEntries` (`get_field_status` 1.5), `financeToolEntries` (`get_upcoming_obligations`). |
+| Handler | `engine/observe.ts#buildObservation`; `observe-alerts.ts#environmentalReadinessAlerts` etc. |
+| Engine mutation | Read-only (observation); `plantingWindowDeadlines` read-only. |
+| Scheduler / Night caller | `tick.ts` builds observation each tick; Night seller notices. |
+| Persisted state | `state.notices` (`SILO_HEATING`, `WET_HOLDING_LIMIT`, `TILE_BLOWOUT`), `field.cropStand` alert fields, `film` projection. |
+| Observation / alert | See table below. |
+| Recovery action | each alert carries `enablingTool` |
+| Buyer / disposal gate | n/a |
+| Ledger / NAV | n/a (observation is non-settlement; `fieldDecisionProjection` marks `settlementInput: false`) |
+| Source symbols | `observe-alerts.ts:1669` (head_rot), `:1716` (bird_damage), `:1598` (`crop:frost`), `:1645` (`standing_shatter`), `:1630` (`flowering_heat`), `:1689` (`cropSprayWindowAlert`), `:4457` (`wildlifeObservation.birdExposure`); `market-system.ts:711` (`SILO_HEATING`); `work-order-planning.ts#plantingWindowDeadlines`. |
+| Evidence class | source-verified |
 
-Earliest actionable alert per failure:
+## Alerts
 
-| Failure | Earliest disclosure | Enabling tool | Verdict |
+| Failure | First alert | Details | `enablingTool` |
 |---|---|---|---|
-| Late planting | `outside_catalog_window` warning at order time; `planting_window` deadline with late tiers; `get_replant_advice`; `FROST_RISK` at planting | `plant_field`, `get_replant_advice` | Live, but the `planting_window` deadline only materialises when the field's zones/history name a crop (`work-order-planning.ts#cropIdsForField`) |
-| Frost | `FROST_RISK` at planting and harvest with `qualityRisk`; Night frost kill sets `failed` + `deathCause`; flowering-heat alert | `harvest_field` (override), `get_field_status` | Live |
-| Head rot | `crop:head_rot:<field>` at pressure > 0 (high ≥ 0.5) | `spray_field` | Live, but **no deadline**: `CROP_SPRAY_WINDOWS` has no `sunflower` row even though harvest prices the dry-bean window (F5) |
-| Pollination | `fieldDecisionProjection.pollination` during flowering with `shortfallPct`, `requiredHivesPerAcre` and `manage_bees` | `manage_bees` | Projection only; no severity alert |
-| Bird damage | `crop:bird_damage:<field>` at ≥5% (high ≥15%) | `install_wildlife_control`, `harvest_field` | Live |
-| Standing shatter | `crop:standing_shatter:<field>` at ≥5% (high ≥15%) | `harvest_field` | Live |
-| Self-heating bin | `NOTICE-SILO-HEATING-*` with realized loss cents and `manage_storage`; `NOTICE-WET-LIMIT-*` | `manage_storage` | Live |
-| Drying dead end | spot sale `ELEVATOR_REJECTED` names `manage_storage:dry_batch`; `dry_batch` returns `NON_GRAIN_LOT` with `enablingTool: store_grain` | `manage_storage` | **Broken remediation hint** (F1) |
-| Harvest window lateness | Only the non-blocking `outside_catalog_window` warning at booking; `get_crop_guide` publishes the window | `harvest_field` | No proactive alert |
+| Late planting window | `planting_window:<field>:<crop>` in `get_upcoming_obligations` (`planningDeadlines`), plus `outside_catalog_window` warning on `plant_field`; no observation alert | `dueDay`, `daysUntil`, `lateTiers`, `replantTool: get_replant_advice` | `plant_field` |
+| Frost | `crop:frost:<field>` when `frostDamagePct ≥ 0.2` | percent injury | `get_field_microclimate` |
+| Head rot | `crop:head_rot:<field>` when `infectionPressure ≥ 0.3` and `sclerotiniaDiseasePressure > 0` | pressure %, severity high ≥ 0.5 | `spray_field` |
+| Sclerotinia spray window | `cropSprayWindowAlert` for sunflower (`CROP_SPRAY_WINDOWS.sunflower` exists, 7 d before/10 d after flowering) | pressure, deadline | `spray_field` |
+| Pollination | `fieldDecisionProjection`: `pollination` (factor/shortfallPct) during flowering; `pollinationPlan` (hivesShort) before flowering | required hives/acre, predictedFloweringDay | `manage_bees` / `spray_field` |
+| Bird risk | `crop:bird_damage:<field>` when mature & ≥5%; `wildlifeObservation.birdExposure` block | damage%, max%, exposure start, band | `harvest_field` (if netting remaining) or `install_wildlife_control` |
+| Self-heating bin | `SILO_HEATING` notice from Night pass when oilseed thresholds crossed | loss bu, realized cents | `manage_storage` |
+| Wet holding limit | `WET_HOLDING_LIMIT` notice (`market-system.ts:560`) | limit hours | `manage_storage` via `NOTICE_TOOL_BY_CODE` + `noticeEnablingTool` (raw notice has no field) |
 
-Enabling-tool integrity: every hint above is a registered tool name, and `noticeEnablingTool` normalises hints through `validateRegisteredToolReference`, so no alert points at a phantom tool. The defect is not a phantom name; it is that `dry_batch` cannot act on the lot it is named for.
+## Gaps
+
+- No alert for a mature sunflower stand whose catalog harvest window ends.
+  `harvestWindowBlock` skips sunflower (`harvest-gates.ts`), so there is no
+  `OUTSIDE_HARVEST_WINDOW` refusal and no deadline alert; `get_field_status`
+  publishes `harvestWindow` dates only.
+- `cropSprayWindowAlert` for sunflower reads raw `stand.infectionPressure`
+  (`observe-alerts.ts:1693`) rather than `sclerotiniaDiseasePressure`, so the
+  window alert can fire at a different threshold than the head-rot alert and
+  harvest settlement. Finding F10.
+- The raw `WET_HOLDING_LIMIT` notice in `market-system.ts` omits `enablingTool`,
+  but the observation projection resolves it to `manage_storage` through
+  `noticeEnablingTool`; see Finding F11 (resolved at observation).

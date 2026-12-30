@@ -1,189 +1,20 @@
-# Findings and fixes - negotiated sale
+# Findings and fixes
 
-Verdict **PARTIAL**: the hidden reservation, the round engine and the hard settlement band are real
-and live, but the settlement seam bypasses shared sale authorities and the evidence harness does
-not exercise the negotiation tools. Severity reflects the risk to a scored run.
+Re-derived on 2026-12-29 from the current tree for `prompts/sales-prompts/44-negotiated-sale-farmer.md`.
+Evidence classes: `source-verified`, `runtime-probed (seed 1)`, `gap`.
 
-## F1 [High] `settle_negotiated_sale` sells pledged collateral without a lien release
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| F-01 | High | **Negotiation is grade-blind.** `open_negotiation` seeds `fairPriceCents` from the flat commodity mark `marketPrice(market, marketCrop(subjectId))` (`src/farmbench/tools/registry/advanced-systems.ts:425-432`) and `settle_negotiated_sale` computes the band mark the same way (`advanced-systems.ts:770-772`). `spotQuoteForLot` applies the grade discount. Seed-1 probe: a `US No. 3` corn lot quoted 437 c/bu by `spotQuoteForLot` was negotiated at mark 460 and settled at 515 c/bu — +17.8% over its own grade-adjusted quote and strictly better than the spot path. | Anchor both the fair price and the settlement band mark on `spotQuoteForLot(state, lot.id, 'elevator')` (`src/farmbench/engine/markets.ts#spotQuoteForLot`) when the subject resolves to an inventory lot; keep the commodity mark only for standing-crop or non-lot subjects. Store the resolved `markCents` on the session at open (`PersistedNegotiationSession`) and read it in `settle_negotiated_sale` instead of recomputing. Regression: negative — a `US No. 3` lot's agreed price may not exceed `spotQuoteForLot(...).priceCentsPerUnit × 2`; positive — a `US No. 1` lot still settles inside the band at a premium. |
+| F-02 | Medium | **Concession schedule is inert.** `counterConcessionProgress` (`src/farmbench/engine/negotiation.ts:314`) computes `1 − Π(1 − per_round_concession_pct/100)` where the rate is 1% for the buyer profile; across `max_rounds: 4` the counterquote moves 453 → 453 → 454 → 454 against a 515 reservation (probe `probes/probe-concession-schedule.output.txt`). The buyer never meaningfully converges toward its hidden threshold, so the agent gets no signal and must guess an acceptable price. | Drive progress from the round budget instead of a per-round fraction of the remaining gap: e.g. in `counterConcessionProgress`, normalise `total = (round − 1) / (maxRounds − 1)` (with per-round jitter preserving monotonicity), or set `per_round_concession_pct` so the final round reaches ≈90% of the gap. Recalibrate the `negotiation concession` band in `src/farmbench/validity/calibration-bands-late.ts#LATE_CALIBRATION_BANDS` to match and add a unit test asserting the round-`maxRounds` counterquote is within 10% of the reservation. |
+| F-03 | Medium | **Negotiation is not surfaced by observation.** `src/farmbench/engine/observe.ts#buildObservation` / `observe-views.ts#buildSalesObservationSlices` never emit a negotiation entry. Seed-1 probe with a corn lot in inventory: `opportunities` filtered on "negotiat" is `[]`, the observation JSON contains neither `open_negotiation` nor `settle_negotiated_sale`, and `sales.saleableLots[].enablingTool` is only `sell_spot`. The opportunity definition exists in `src/farmbench/engine/profit-opportunities.ts` (`id: 'negotiation'`) but is not selected. | Add a floored `negotiation` slice to `buildSalesObservationSlices` listing each positive-quantity lot with `enablingTool: 'open_negotiation'`, the current `markCents` and `acceptedBand`, plus a line for any open/accepted session pointing at `get_negotiation_status` / `settle_negotiated_sale`. Where the `negotiation` opportunity is already defined in `profit-opportunities.ts`, raise it into `visibleValidatedProfitOpportunities` whenever a saleable lot exists. Regression: observation must name an enabling tool before any sale exists. |
+| F-04 | Medium | **Repeating an ask triggers the three-strike lock.** `COUNTERED` is a non-ok status for `toolStatusForCode`; identical repeated `make_negotiation_offer` calls share one `failureKey` (`src/farmbench/runner/dispatcher.ts:1185`) and lock at the third call → `LIMIT_REACHED` until the next phase (probe: attempts 3–5 all `LIMIT_REACHED`). An agent that polls the same offer to advance rounds is silently frozen. | Make the failure key round-aware for negotiation, or treat `COUNTERED`/`EXPIRED` as non-failing statuses (`session.failureCounts.delete(failureKey)`) so a legitimate counter reply does not count toward the strike limit. Minimal alternative: include the current session `offers.length` in the `failureKey` for `make_negotiation_offer` so each round is a distinct call. Add a dispatcher test that three identical offers over three rounds all return `COUNTERED` and never `LIMIT_REACHED`. |
+| F-05 | Low (evidence gap) | **No 365-day negotiated-sale evidence.** The capped season probes do not produce a harvestable lot (`probes/probe-season-365-fast.output.txt`: `harvested: false`, `negotiated: false`, `cornLots: []`, and its `finalDay: 1` shows a stale state read). The mechanic is proven at day 1 but not across a year. | Fix `probes/probe-season-365-fast.ts` to reuse the working `createRun`/`endPhase` path and to read the *post-tick* state (it currently reads a replaced run whose clock resets); run a harvest → `open_negotiation` → `make_negotiation_offer` → `settle_negotiated_sale` chain and assert `negotiated: true`, cash delta = agreed × quantity, and NAV delta consistent. Do not add a 365-day engine change for this. |
+| F-06 | n/a (retired) | The previous pass's F-01 ("`settle_negotiated_sale` is not exported") was a false positive: the symbol is a registered tool name (`advancedSystemsToolEntries` in `src/farmbench/tools/registry/advanced-systems.ts:3211`), not an exported function. | Retired; no source change. |
 
-- **Where:** `src/farmbench/tools/registry/advanced-systems.ts#settleNegotiatedSaleTool`
-  (`:606-833`); no `lienSaleGuard`/`lienSaleStatusForLot` anywhere in the file. Compare
-  `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` (`:218-248`),
-  `engine/market-system.ts` (`:1561`), `engine/lender.ts#lienSaleGuard` (`:844-849`).
-- **Why:** every other grain outlet refuses a pledged lot until `pay_off_lien`/`release_lien`; the
-  negotiation path settles it, so a borrower can defeat the lender's co-payee claim.
-- **Evidence:** probe (seed `'1'`): `lienSaleGuard` for L-003 returned
-  `{allowed:false, code:'SALE_REQUIRES_LIEN_RELEASE', enablingTool:'pay_off_lien'}` while
-  `settle_negotiated_sale` returned `OK` and paid `12,000` cents, removing L-003.
-- **Fix:** before pricing, run `lienSaleStatusForLot(state, lot.id)` and return
-  `SALE_REQUIRES_LIEN_RELEASE` with `pay_off_lien`/`release_lien` (same data shape as `sell_spot`).
+## Adjacent observations (not scored)
 
-## F2 [High] Settlement bypasses the shared lot hold/quarantine/refusal and byproduct gates
+- **Accepted-but-unsettled expiry.** `src/farmbench/engine/financial-lifecycle.ts#expireNegotiationSessions` runs on the Night sweep and expires `accepted` sessions after `profile.expiry_days` (buyer: 5 days). An agent that accepts and waits a day loses the deal with only a notice. Worth a warning in `make_negotiation_offer`'s ACCEPTED payload (`acceptExpiresYearIndex`/`Day`).
+- **Counterparty standing is wired.** `open_negotiation` binds buyer profiles to `COUNTERPARTY.elevatorStaff`, and `settle_negotiated_sale` calls `recordBuyerSale`; seed-1 probe shows standing 50 → 52. No finding.
+- **Double settle and out-of-band recovery are handled** (`ALREADY_SETTLED`; `refused`/`out_of_band` with `enablingTool: 'reopen_negotiation'`).
 
-- **Where:** `advanced-systems.ts#settleNegotiatedSaleTool` (`:736-798`); it passes
-  `authoritativePriceCentsPerUnit = markCents` into `engine/markets.ts#sellSpotLot`, which skips
-  `spotQuoteForLot` (`markets.ts:1014-1031`). The shared gate
-  `engine/food-safety.ts#lotGradeHoldQuarantineBlock` (`:590-625`) and
-  `market-sale-paths.ts#settledLotPriceCents` (`:476-718`) are never called. `sell_spot` calls
-  them at `markets-tool-sell-spot.ts:428-447` and `:632-674`.
-- **Why:** an active residue hold, quarantine, unsound grade, egg contamination, persisted
-  `refusalReason` or byproduct-restricted lot does not block this cash sale. A held lot can be
-  laundered through negotiation.
-- **Evidence:** source-verified; the probe sold a lot through this path with no hold check in
-  the handler chain.
-- **Fix:** call `lotConsumptionBlock(lot, state.clock, { seed, requireTraceability })` and
-  `byproductSaleGate(lot.productId)` before the sale, and route the price through
-  `settledLotPriceCents` instead of an authoritative override.
-
-## F3 [High] Grade-blind mark and band; `sample` grade is paid the raw mark while the response reports the agreed price
-
-- **Where:** `advanced-systems.ts#openNegotiationTool` (`:410-427`, fair price =
-  `marketPrice`, not `spotQuoteForLot`), `#settleNegotiatedSaleTool` (`:736-739` mark,
-  `:817-830` response), `engine/markets.ts#sellSpotLot` (`:1036-1039`).
-- **Why:** the negotiated price is bounded only by 0.5x-2x the **raw** market mark, while the
-  ordinary outlet pays the grade-adjusted quote (`market-sale-paths.ts#qualityAdjustedPriceCents`,
-  `:397-405`; a `C` lot is 0.72x, `processing` 0.4x, `sample` 0.85x). A low-grade lot can therefore
-  negotiate far above what any other outlet would pay, and a `sample` lot settles at the full mark
-  instead of the agreed (or sample) price - the handler reports the agreed price either way.
-- **Evidence:** source-verified; probe showed `priceCents: 12` reported with revenue `12,000` on a
-  normal lot (agreed = mark there); the `sample` branch is `markets.ts:1036-1039`.
-- **Fix:** derive fair price and settlement mark from `spotQuoteForLot(state, lot.id)`; refuse a
-  `sample` lot or report the actual settled price; publish the grade-adjusted band.
-
-## F4 [Medium] The geometric concession is effectively flat inside a session
-
-- **Where:** `engine/negotiation.ts#counterQuoteForRound` (`:330-345`),
-  `#counterConcessionProgress` (`:313-327`), profile `per_round_concession_pct` in
-  `catalog/data/negotiation/profiles.json` (0.5-1.5%), `max_rounds` 3-5.
-- **Why:** each round closes only `c` of the *remaining* opening-to-reservation gap; with a ~13%
-  gap the four-round session moves ~2 cents, so the counterparty counter conveys almost no
-  information and never visibly converges.
-- **Evidence:** probe (seed `'1'`, buyer, fair 500, relationship 70): rounds 1-5 =
-  `493, 493, 494, 494, 495` cents.
-- **Fix:** interpolate on `round/maxRounds` (or store a per-session concession target) so the
-  counter traverses a meaningful share of the gap; add a session-level calibration check beside
-  `negotiation-average-concession`.
-
-## F5 [Medium] Any below-threshold offer is accepted; the settlement band is the only floor
-
-- **Where:** `engine/negotiation.ts#submitNegotiationOffer` (`:518-539`),
-  `#negotiationAcceptancePriceCents` (`:347-368`); `advanced-systems.ts:740-765`.
-- **Why:** for a selling session the buyer accepts *every* offer at or below its walk-away. A
-  lowball locks an accepted session whose agreed price is out of band; settlement then rejects and
-  mutates the session to `refused` before the agent can reopen.
-- **Evidence:** probe: a 1-cent offer on a 500-cent lot returned `ACCEPTED`; settlement then
-  returned `VALIDATION_ERROR` ("agreed price is outside the published engine-mark band") and the
-  session became `refused`.
-- **Fix:** reject or clamp offers outside the published band at offer time, and return the band
-  with every counter.
-
-## F6 [Medium] The band published during the negotiation is not the band enforced at settlement
-
-- **Where:** `tools/registry/advanced-systems-negotiation.ts#publicNegotiationSessions`
-  (`:29-31`, band from `fairPriceCents` at open) vs `advanced-systems.ts:736-739` (mark at settle).
-- **Why:** any market move between open and settle changes the enforced band while the agent keeps
-  seeing the old one. The agent can negotiate into a price that looked in-band.
-- **Evidence:** source-verified.
-- **Fix:** show the band from the current settlement mark on every status read (or persist the
-  settlement mark basis on the session).
-
-## F7 [Medium] `open_negotiation` accepts duplicate session ids and unknown subjects
-
-- **Where:** `advanced-systems.ts#openNegotiationTool` (`:438-492`).
-- **Why:** a duplicate caller `sessionId` is appended and only rejected later by the state
-  invariant, surfacing as an opaque `INVARIANT_VIOLATION`; an unknown `subjectId` is accepted until
-  settlement.
-- **Evidence:** probe: second `open_negotiation` with `sessionId: 'DUP-1'` returned
-  `VALIDATION_ERROR {"reason":"INVARIANT_VIOLATION","message":"negotiation session DUP-1 is invalid"}`.
-- **Fix:** check `sessions.some(s => s.id === sessionId)` and resolve the subject lot/crop up front,
-  returning named codes (`DUPLICATE_SESSION`, `UNKNOWN_SUBJECT`).
-
-## F8 [Medium] Offer quantity/unit are not validated against the subject; settlement quantity can differ from the deal
-
-- **Where:** `advanced-systems.ts:563-574` (offer), `:706-735` (settle); `negotiation.ts:508-517`.
-- **Why:** an accepted offer may name a wrong unit or an impossible quantity; settlement only
-  catches it later. If the offer had no quantity, the caller picks any quantity at settlement.
-- **Evidence:** source-verified.
-- **Fix:** validate against the lot at offer time; require the settled quantity to equal the
-  accepted offer's quantity when one exists.
-
-## F9 [Medium] No negotiation slice in observation; lot rows point only to `sell_spot`; the profit lever is mis-gated
-
-- **Where:** `engine/observe-views.ts#buildSalesObservationSlices` (`:1248-1366`, no negotiation);
-  `engine/profit-opportunities.ts` `negotiation` lever (`:293-298`) with availability
-  `state.fields.length > 0` (`:608-611`).
-- **Why:** an agent cannot see open sessions, expiry or the band in its per-round observation, and
-  the lot card never suggests negotiating. The lever claims "a lot or standing crop to price" but
-  appears as soon as any field exists.
-- **Evidence:** source-verified.
-- **Fix:** add a bounded negotiation slice and gate the lever on a saleable lot (or an open
-  session).
-
-## F10 [Medium] The only persona counterfactual is a `sell_spot` market-price proxy
-
-- **Where:** `runner/lifecycle-drivers-environmental.ts:1412-1418` (`marketLens`),
-  `:718-744`, `SALE_STEPS` `:218-229`; `validity/counterfactual.ts:355-414` marks such rows
-  `synthetic`; `validity/persona-lanes.ts:63-199` has no negotiation lane.
-- **Why:** no committed artifact exercises `open_negotiation`/`make_negotiation_offer`/
-  `settle_negotiated_sale`, so the mechanic has no end-to-end fixed-seed evidence and the
-  `44-negotiated-sale-farmer` lane proves only that a higher market price yields more cash.
-- **Evidence:** source-verified; no 365-day run was executed here (not-run).
-- **Fix:** add a real-tool negotiation lane with a `sell_spot` control arm and a 365-day reference
-  attempt that includes one negotiated sale.
-
-## F11 [Low] The public session projection hides the outcome reason and settlement status
-
-- **Where:** `advanced-systems-negotiation.ts#publicNegotiationSessions` (`:32-54`) omits `note`.
-- **Why:** a settled session still reads `accepted`, and an out-of-band refusal reads `refused`
-  with no reason. The agent cannot tell a completed deal from an open one in the status read.
-- **Evidence:** source-verified; probe (band refusal left `status: refused`, no reason exposed).
-- **Fix:** publish `note`/a derived `settled` flag and the last rejection reason.
-
-## F12 [Low] Standing readout returns raw maps and mislabels the resolved key
-
-- **Where:** `tools/registry/market-channels.ts#getMarketStanding` (`:439-461`);
-  `advanced-systems.ts:458-463, 509-513`.
-- **Why:** `get_market_standing` does not publish the resolved `BuyerStanding` (band, score,
-  multipliers) that negotiation reads, and `open_negotiation` reports
-  `resolvedReputationKey: 'elevator-staff'` while the sale writes `elevator` standing
-  (`buyer-standing.ts:27-79, 243-252`).
-- **Evidence:** source-verified.
-- **Fix:** project `getBuyerStanding` rows and report `standingKeyForBuyer(state, counterpartyId)`.
-
-## F13 [Low] No dry-run for the negotiation domain; inconsistent phase gating
-
-- **Where:** `tools/registry.ts#DRY_RUN_DOMAINS` (`:235-247`);
-  `advanced-systems.ts#withdrawNegotiationTool` (`:835-841`, phase `M/A/E`) versus the other
-  negotiation tools at `'*'`.
-- **Why:** the agent cannot preview an offer or a settlement; withdraw is unavailable in exactly
-  the night phase where the others are advertised (mutations are dispatcher-blocked at night
-  anyway, so this is cosmetic).
-- **Evidence:** source-verified.
-- **Fix:** add `negotiation` to `DRY_RUN_DOMAINS` and align the phases.
-
-## F14 [Low] Documentation overclaims and gaps
-
-- **Where:** `lat.md/enterprise-economics.md#Options and negotiation` ("an agent cannot discover
-  them by probing"), `lat.md/marketing-channels.md` (named by the prompt for negotiated sale
-  sessions, but contains no negotiation section), `lat.md/tool-domains.md#Negotiation session
-  redaction` (does not mention `markCents`/`acceptedBand`).
-- **Why:** the probe shows the acceptance boundary is directly discoverable by offers
-  (max accepted 564 vs reservation 558); the settlement/redaction docs are stale.
-- **Evidence:** probe + source-verified.
-- **Fix:** reword to "the reservation is hidden; the acceptance boundary can be bracketed by
-  offers within a session", add a negotiation section to `marketing-channels.md`, and update the
-  redaction doc.
-
-## Verified working
-
-- **source-verified** `seededReservationPriceCents` is seeded from run seed, session id, day,
-  profile and relationship score; caller input cannot set it; it is persisted and redacted.
-- **source-verified** `counterQuoteForRound` is used by a live round through
-  `submitNegotiationOffer` and `make_negotiation_offer`.
-- **source-verified** `submitNegotiationOffer` persists offers through the dispatcher.
-- **source-verified** `negotiationAgreedPriceCents` is the price the ordinary settlement path pays;
-  caller `priceCents` is ignored and echoed.
-- **source-verified** `negotiatedSalePriceWithinBand` blocks an out-of-band agreed price before any
-  sale; probe: `[250, 1000]` at mark 500, boundaries inclusive.
-- **probe** Settlement posts real cash (`10,000,000 -> 10,012,000`), consumes the lot and records
-  buyer standing through `recordBuyerSale`.

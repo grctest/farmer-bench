@@ -1,32 +1,82 @@
 # Stage 2 — Bunch revenue by grade
 
-**Stage verdict:** Fully functional for per-cut graded settlement and caller-proof pricing; partially functional for budget revenue attribution (memo-format sensitivity, FBE-11, and year leakage, FBE-02).
+## Scope
 
-**Persona:** seed `1`, default ruleset, standard opening scenario, 365-day horizon. Runtime not re-probed.
+Verify `settledLotPriceCents`, `GRADE_DISCOUNTS` and the shared settlement
+authority compute each cut's revenue from persisted grade and bunch count, that
+the ladder is monotone (`florist_a > florist_b > florist_c > cull`), that every
+flower outlet pays the same source truth, that no caller price exists, and that
+oilseed 25c/lb or bushel conversion cannot leak into a bunch sale.
 
-## End-to-end trace
+## Verdict
 
-- **Public tool/action & schema:** `settle_florist_demand` (`diversification.ts:600`, phase `M/A/E`, domain markets) — published schema omits `quantity`/`cropId` (FBE-05, committed artifact `markets-18.json`). `sell_direct`/`sell_spot`/`sell_product` carry channel/provider schemas; `sell_spot`'s generated schema is described in `lat.md/marketing-channels.md`.
-- **Registration/availability:** each tool registered once; `settle_florist_demand` has no phase lock outside M/A/E; direct channels gate on inventory/certifications.
-- **Handler:** `settleFloristDemand` (`flower-enterprise.ts:470`) resolves sale grade from `persistedFlowerSaleGrade(lot)` and `flowerLotHoldingFailed` (cull on failed holding), and prices via `settledLotPriceCents` using `marketPriceForLot(state.market, {productId, unit: 'bunch'})` — no caller price argument reaches settlement. Direct channels use the same `settledLotPriceCents` with a channel price derived from catalog base + premium + standing.
-- **Grade ladder:** `grade-discounts.ts#GRADE_DISCOUNTS`: `florist_a 0`, `florist_b 0.08`, `florist_c 0.22`, `cull 0.65` → a > b > c > cull. `flower-contract.ts#FLOWER_GRADES` is the closed ladder; `qualityAdjustedPriceCents` applies the haircut to the bunch quote. `settledLotPriceCents` caps book value at the grade-adjusted quote, so an oilseed 25¢/lb or bushel conversion cannot leak: `markets.ts#marketPriceForLot` resolves the expected unit (`bunch` for both flower ids, from `DEFAULT_PRICE_PROFILES`) and returns 0 on mismatch; `market-sale-paths.ts#bushelOnlyLotBlock` refuses ornamentals on mass paths.
-- **Engine mutation:** one `postLedgerEntry` per florist settlement (`cash` debit / `crop_sales` credit, memo `Florist sale ${year}/${day}: ${cropId}`); direct sales call `markets.ts#sellSpotLot` which posts `crop_sales` credit with memo `Direct sale <channel>: <crop>`. `salePostings` in the budget matches both memo forms (except advised-spot suffix, FBE-11).
-- **Scheduler/Night:** no per-cut revenue settlement at Night; `advanceFlowerEnterpriseNight` posts `FLOWER_SETTLEMENT` notices keyed by persisted settlement key.
-- **Persisted state/invariants:** `extendedSystems.flowerDemand.settlements` with `${yearIndex}:${cropId}:${day}` keys; `assertExtendedSubSeams` rejects duplicate keys / unknown crop / non-count values.
-- **Observation/alert:** `flowerEnterpriseBudget.revenueCents` + `revenuePostingIds`; observation publishes totals and grade ladder haircuts.
-- **Ledger/NAV settlement:** `crop_sales` credits flow to NAV via cash/receivables; revenue reader is not year-scoped (FBE-02).
-- **Exact source symbols:** `flower-enterprise.ts#settleFloristDemand/#salePostings/#cropRevenueCents`, `market-sale-paths.ts#settledLotPriceCents`, `grade-discounts.ts#GRADE_DISCOUNTS`, `flower-quality.ts#persistedFlowerSaleGrade`, `markets.ts#marketPriceForLot/#DEFAULT_PRICE_PROFILES`, `elevator.ts#buildSettlementTicket` (not on the flower path — flower revenue uses `settledLotPriceCents` directly), `timing-curves.ts#contractSettlementMode/#CONTRACT_FALLBACK_FACTOR` (flowers are non-contract-discounted → 'contract', no fallback applied).
+**Fully functional** for bunch revenue and grade pricing (`source-verified`).
+One outlet-level defect (annual demand cap bypass at `sell_direct`) is recorded
+under stage 6 as **FBE-08**.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
+| Gate | Evidence | Class |
 |---|---|---|
-| Grade haircuts order a > b > c > cull | `grade-discounts.ts#GRADE_DISCOUNTS` | source-verified |
-| Grade from persisted lot, caller label ignored | `flower-quality.ts#persistedFlowerSaleGrade`, `flower-enterprise.ts:523-527` | source-verified |
-| Caller price never settles | `markets.ts#sellSpotLot:1032-1039`, `diversification.ts:619-625` | source-verified |
-| Bunch unit cannot be read as bushel/lb | `markets.ts#marketPriceForLot`, `market-sale-paths.ts#bushelOnlyLotBlock` | source-verified |
-| Revenue posts once per settlement | `flower-enterprise.ts:614-633`, `ledger.ts#postLedgerEntry` | source-verified |
-| Budget revenue misses advised spot memo | `markets-tool-sell-spot.ts:194-201` + `flower-enterprise.ts:227-235` | source-verified (FBE-11) |
-| Revenue not year-scoped | `cropRevenueCents(state, cropId)` | source-verified (FBE-02) |
+| Single haircut table, monotone ladder | `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS`: `florist_a: 0`, `florist_b: 0.08`, `florist_c: 0.22`, `cull: 0.65`; re-exported as `market-sale-paths.ts#GRADE_DISCOUNTS` | source-verified |
+| Price resolver reads persisted grade | `market-sale-paths.ts#settledLotPriceCents` → `qualityAdjustedPriceCents(marketPrice, grade)`; grade resolves through `cropQualityRefusal`/refusal matrix; book value only caps (cost basis) | source-verified |
+| Stored quality travels with floral lot | `lotQualityPricingInputs` passes `storageQuality`; `persistedFlowerSaleGrade` is the reader; caller `grade` is never read | source-verified |
+| `settle_florist_demand` outlet | `flower-enterprise.ts#settleFloristDemand` prices each taken lot with `settledLotPriceCents` using `effectiveSaleGrade` (`cull` when `flowerLotHoldingFailed`), `marketPriceForLot` and persisted lot value | source-verified |
+| `sell_direct` outlet | `market-channels.ts` `sell_direct`: `directSaleEffectiveGrade`, `channelAcceptsGrade`, `directSalePriceCents` (18% florist premium scaled by standing) → `settledLotPriceCents`; caller `price`/`grade` echoed in `ignoredArgs` | source-verified |
+| `sell_spot` rejects ornamentals | `markets-tool-sell-spot.ts` calls `bushelOnlyCropBlock(crop)` before any quote/ledger write; `market-sale-paths.ts#bushelOnlyCropBlock` returns `NON_BUSHEL_LOT` for `FLOWER_CROP_IDS` | source-verified |
+| `sell_product` rejects raw flower lots | `markets.ts` keys `cropSaleRedirectFor`; raw crop lot returns `VALIDATION_ERROR` with redirect (`['sell_spot','sell_direct']`), not a price | source-verified |
+| Finished flower goods keep grade | `sellFinishedGoodLot` applies `persistedFlowerSaleGrade` haircut to the provisional register price; caller price echoed as ignored | source-verified |
+| No oilseed 25c/lb leak | `isFlowerCropId('sunflower') === false`; `oil_crush` channel `crop_ids: ['sunflower']`; `flowerLotMassPathRefusal` and `bushelOnlyLotBlock` refuse bunch lots on mass paths | source-verified |
+| `buildSettlementTicket` is grain-only | `elevator.ts#buildSettlementTicket` remains the elevator/scale-ticket authority; ornamental crops never reach it (`sell_spot`/`settle_elevator`/`haul_load` bushel-only gates) | source-verified |
 
-**Gates:** Exposed ✗ for settlement args (FBE-05) · Reachable ✓ (direct) · Executed ✓ · Effective ✓ · Observable ✓ · Settled ⚠ (FBE-02/FBE-11) · Repeatable ✓.
+## Complete trace
+
+- **Public tool / action:** `settle_florist_demand` (order 136.6, domain
+  `markets`, phase `M/A/E`), `sell_direct` (order 78, domain `markets`, phase
+  `M/A/E`), `sell_spot` (phase `E`, rejects flowers), `sell_product` (phase
+  `M/A/E`, redirects raw flowers).
+- **Schema / registration / availability:** `settle_florist_demand` generated
+  schema carries `cropId`/`crop_id`, `quantity`/`qty`; handler also reads
+  `headroomBunches`, `demandCapBunches`, `capacityBunches`, `priceCents`,
+  `price`, `grade` only to echo them in `ignoredArgs`. `sell_direct` accepts
+  `channel`, `crop`, `quantity`, `lotId`; no caller price key. Both are admitted
+  for every state in their phases (`availableToolsForState` has no predicate for
+  them).
+- **Handler:** `settleFloristDemand` filters `isFlowerLot` + `FLOWER_SALE_UNIT` +
+  cooling + saleable grade, takes `min(requestedBunches, onHandBunches)`; prices
+  each lot via `settledLotPriceCents`; posts one cash/crop_sales ledger entry;
+  records the settlement once-key. `sell_direct` resolves a lot, enforces cooling,
+  grade, lien, moisture gate, channel capacity, then settles through
+  `settleLotPriceCents`/`sellSpotLot`.
+- **Engine mutation:** inventory quantity decreased/taken lot removed; leftover
+  bunch lot rewritten to `grade: 'cull'`; `ledger` and `finance.cashCents`
+  updated; `extendedSystems.flowerDemand.settlements` appended (settle path);
+  `marketSalePaths.directSales` / `counterpartyStanding` updated (direct path).
+- **Scheduler / Night:** `advanceFlowerEnterpriseNight` reads the settlement
+  seam to emit one `FLOWER_SETTLEMENT` notice per settlement key; `advanceFlowerQuality`
+  runs in the Night crop-quality pass to decay grade/vase life before settlement.
+- **Persisted state / invariants:** `flowerDemand.settlements` validated in
+  `state/invariants-extra.ts` (unique key, known crop, dated, non-negative
+  counts); ledger balance enforced by `assertStateInvariants`; lot quality
+  validated by storage invariants.
+- **Observation / alert:** `flowerEnterpriseObservation` publishes
+  `gradeLadder` with each grade's haircut, `cullSharePct`, `bunchesOnHand`, and
+  `culledBunches`; `advanceFlowerEnterpriseNight` emits expiry/deadline alerts.
+- **Ledger / NAV:** one `postLedgerEntry` per florist settlement (cash debit,
+  `crop_sales` credit); lot removal lowers inventory NAV; revenue counted by
+  `flowerEnterpriseBudget` from `crop_sales` credits.
+- **Exact source symbols:** `market-sale-paths.ts#settledLotPriceCents`,
+  `#lotQualityPricingInputs`, `#GRADE_DISCOUNTS`, `#bushelOnlyCropBlock`,
+  `#bushelOnlyLotBlock`; `grade-discounts.ts#GRADE_DISCOUNTS`;
+  `flower-enterprise.ts#settleFloristDemand`; `direct-channels.ts#channelSaleUnit`,
+  `#directSalePriceCents`; `market-channels.ts` `sell_direct`;
+  `markets-tool-sell-spot.ts` `sell_spot`; `markets.ts#sellFinishedGoodLot`.
+
+## Notes
+
+- Flower crops are deliberately absent from `CONTRACT_DISCOUNTED_CROPS`, so
+  `contractSaleMode('cut_flowers', …)` returns `'contract'` and no unsigned-buyer
+  refusal applies; the demand cap is a separate annual gate (stage 6).
+- `buildSettlementTicket` is the bushel settlement receipt and is not the flower
+  revenue authority; the shared flower price authority is `settledLotPriceCents`,
+  used by both live flower outlets.

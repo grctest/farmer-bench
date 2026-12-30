@@ -1,40 +1,51 @@
-# Stage 11 - Standing and reputation
+# 11 — Standing and reputation
 
-**Stage question (section 3.11):** verify whether using the rep moves any buyer/lender standing or reputation band; if it is standing-neutral, flag that explicitly. Check that STRONG/STABLE/WATCH/RESTRICTED bands are not silently moved by a labour consultation and that any claimed effect has a live caller.
+## Scope
 
-**Fixed context:** seed `contractors-union-representative`; ruleset `realism_v1`; opening `buildStartingState(loadCatalogBundle())`; horizon 365 days. Source-only; runtime **not re-probed**.
+Verify whether using the union rep moves any buyer/lender standing or
+reputation band; if standing-neutral, flag it explicitly; check that
+STRONG/STABLE/WATCH/RESTRICTED bands are not silently moved by a labour
+consultation and that any claimed effect has a live caller.
 
 ## Evidence matrix
 
-| Gate | Check | Evidence | Class |
+| Check | Result | Evidence class | Source |
 |---|---|---|---|
-| Effective | Booking moves reputation | **No.** `requestConsultation` adjusts reputation only for vet, agronomist and nutritionist (`consultation.ts` :548-580) | source-verified |
-| Effective | Reply moves reputation | **No.** `advanceConsultationNight` maps deltas only for vet/agronomist/nutritionist (:761-786) | source-verified |
-| Effective | Cancel moves reputation | **No.** `cancelConsultation` reverses only vet/agronomist/nutritionist (:1605-1639) | source-verified |
-| Effective | A union counterparty exists | **No.** `COUNTERPARTY` has no union/labour key (`reputation.ts` :16-40) | source-verified |
-| Effective | Standing bands moved | `reputationBand` reads a 0..100 score against published thresholds (`reputation.ts` :92-100); with no adjust call for union, the union path cannot change a band | source-verified |
-| Effective | Financial standing moved | Only indirectly: the 5,000c cash out could shift working-capital/covenant metrics (`lender.ts#checkLenderCovenants`), but no union-specific standing writer exists | source-verified |
-| Observable | Standing-neutral is disclosed | **No.** The union tool description and `lat.md/information-programs.md` do not say the engagement is standing-neutral; no status readout publishes union standing (there is none) | source-verified |
+| Union counterparty exists | **No** — `COUNTERPARTY` has no `union` key | source-verified | `src/farmbench/engine/reputation.ts:16-40` |
+| Booking adjusts reputation | no `adjustReputation` for `union_rep` in `requestConsultation` | source-verified | `src/farmbench/engine/consultation.ts:579-616` |
+| Reply adjusts reputation | no delta branch for `union_rep` in `advanceConsultationNight` | source-verified | `src/farmbench/engine/consultation.ts:805-825` |
+| Cancel reverses standing | no reversal (nothing granted) | source-verified | `src/farmbench/engine/consultation.ts:1772-1810` |
+| Bands (STRONG/STABLE/WATCH/RESTRICTED) touched | no; `reputationBand` is only consulted for vet/nutritionist/agronomist standing readouts | source-verified | `src/farmbench/engine/consultation.ts:493-507`, `:1830-1865` |
+| Standing-priced fee | not for union_rep (`feeMultiplier: 1`) | source-verified | `src/farmbench/engine/consultation.ts:493-507` |
+| Any claimed effect with a live caller | no reputation claim in union docs; only `unionRepLabourBlock` gate | source-verified | `consultation.ts:1430-1500` |
+| Indirect reputation via money | none — no buyer/lender standing keys read cash | source-verified | `reputation.ts` |
 
 ## Complete trace
 
-- **Public tool:** `consult_union_rep`, `manage_consultation`.
-- **Handler:** `requestConsultation`, `advanceConsultationNight`, `cancelConsultation`.
-- **Engine mutation:** no `reputation` write on the union path.
-- **Night caller:** `finance-system.ts` :184.
-- **Persisted state/invariants:** `assertCommunityState`/reputation invariants (`invariants-community.ts`), reached from `invariants.ts`.
-- **Observation/alert:** no union standing readout; `manage_consultation status` publishes vet/crop/nutritionist standing only (`registry/consultation.ts` :250-252).
-- **Ledger/NAV:** fee only.
-- **Symbols:** `COUNTERPARTY`, `adjustReputation`, `reputationBand`, `getReputationScore`.
+- **Exposed:** no union standing readout exists in `manage_consultation status`
+  (it publishes `vetStanding`, `cropConsultantStanding`,
+  `nutritionistStanding` only).
+- **Reachable:** n/a.
+- **Executed:** `requestConsultation` only calls `adjustReputation` for
+  `vet`, `agronomist` (and `cropConsultant`) and `nutritionist`.
+- **Effective:** booking or cancelling a union consult leaves every
+  `reputation` score and band byte-identical.
+- **Observable:** a union-reply `seek_second_opinion` moves no reputation; no
+  band transitions.
 
-## Reality vs intent
+## Explicit flag
 
-The engagement is **standing-neutral**, explicitly and consistently: no booking, reply, cancel or retention path adjusts any counterparty score, and there is no union counterparty to adjust. The reputation bands (trusted/good/neutral/watch/blacklisted) and the financial standing bands are untouched by the consultation itself. This is not disclosed to the agent anywhere. For a labour-relations specialist that is a modelling choice worth stating: the farm's relationship with organised labour is invisible, so "union advice" has no social or standing consequence - neither positive nor negative.
+**The union representative is standing-neutral.** No buyer, lender, worker or
+counterparty reputation score or band moves on booking, resolving, cancelling
+or relying on a union-rep consultation. This is a deliberate design gap in the
+doc claims only if a strategy expects union engagement to build a labour
+reputation; in code it is consistent (no union counterparty exists).
+
+## Verdict
+
+**Fully functional (standing-neutral)** (source-verified; not runtime-probed).
 
 ## Findings
 
-- **UR-12 (Low)** - standing-neutrality (and the absent union counterparty/conflict posture) is undocumented.
-
-## Stage verdict
-
-**Pass with an explicit neutrality flag.** The union consultation is standing-neutral; the neutrality is not documented.
+- None. (If the design intends union engagement to affect worker morale or
+  standing, that consumer does not exist; this is reconcilable with URN-02.)

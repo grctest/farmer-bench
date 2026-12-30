@@ -1,40 +1,39 @@
-# Gate 2 - Immediate and stateful
+# Gate 2 — Immediate and stateful
 
-Whether the first material effect changes persisted implement condition, field
-stone load, weed seedbank/stage, crop injury, compaction or liability.
+**Result:** Functional.
+**Evidence class:** `source-verified` (no runtime probe).
 
-| Trace field | Evidence |
+## Gate contract fields
+
+| Field | Value |
 |---|---|
-| Public tool/action and schema | `start_work_order` (`operation: weed|stone_pick`, `fieldId`, optional `tool`/`implementId`, `attachmentId`), `activate_work_order` (`id`, `machineId`, `operatorId`, optional `attachmentId`). |
-| Registration/availability predicate | `availableToolsForState` machinery domain; activation requires `machineCapabilityVerdict` and an available operator. |
-| Handler | `scheduler.ts#schedulerToolEntries` -> `registry-work-orders.ts#createOperationWorkOrder` -> `registry-work-order-activation.ts#activateOperationWorkOrder`. |
-| Engine mutation | `crop-operations.ts#applyFieldOperationCompletion`: weed writes `weedSeedbank` via `mechanicalSeedbankAfter`, `sprayDamage` on timing injury, and `weedResistance`; stone writes `stoneLoad: picked`, `compaction`, and trampled `yieldPotentialPerAcre`. |
-| Scheduler/Night caller | `scheduler/index.ts#runScheduler` advances the order and calls the completion hook; `machinery-system.ts#createMachinerySystem` applies wear to power unit and working implement. |
-| Persisted state | `weedSeedbank`, `sprayDamage`, `weedResistance.factor/mode/sameModeStreak/orderId/machineId/yearIndex/day`, `stoneLoad`, `compaction`, implement `condition`/`engineHours`. |
-| Observation/alert | Field status weed stage/hoe injury/stone risk; `WEED_RESISTANCE_STAMPED` and `WEED_PASS_INJURY` notices; `STONE_PICK_POOR_CONDITION` notice; `weedManagementAlerts`. |
-| Recovery action | Re-pass, `spray_field`, `repair_machine`, `clean_implement`/`manage_sprayer clean`. |
-| Buyer/disposal gate | Downstream harvest lot grade/dockage; NAV soil-quality bucket. |
-| Ledger/NAV settlement | Work-order fuel/wear posting; Night weed charge; harvest settlement; `environmentalQualityBreakdown`. |
-| Exact source symbol | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`; `src/farmbench/engine/application-constraints.ts#mechanicalSeedbankAfter`. |
-| Evidence class | source-verified |
+| Public tool / action | `start_work_order` (`operation: 'weed' | 'stone_pick'`), `activate_work_order`, `scout_field` (read), `calibrate_equipment`, `manage_sprayer clean` |
+| Availability predicate | Order phase `M/A/E`; activation gates listed in [gate-01](gate-01-triggerable-and-reachable.md) |
+| Handler | `applyFieldOperationCompletion` (`crop-operations.ts:1645`), `scheduler` tick completion at `scheduler/index.ts:2633`, per-zone `applyProportionalFieldEffect` (`zone-commit.ts:90`) |
+| Engine mutation | `field.weedSeedbank` via `mechanicalSeedbankAfter`, `field.stoneLoad` − 1 class, `field.sprayDamage`, `field.compaction`, `field.weedResistance`, `field.cropStand.yieldPotentialPerAcre`, `notices[]` |
+| Scheduler / Night caller | `scheduler` completion pass; `agronomy` Night/tick pass advances the seedbank (`agronomy.ts:1513`) |
+| Persisted state | Field-level scalars and stamps listed above; notices with stable ids |
+| Observation / alert | `NOTICE-WEED-INJURY-<orderId>`, `NOTICE-WEED-REJECTED-<orderId>`, `NOTICE-WEED-RESISTANCE-<orderId>`, `NOTICE-STONE-PICK-POOR-CONDITION-<year>-<day>-<field>`, plus `weed:` alerts |
+| Recovery action | re-pass after the injury; `spray_field`; `manage_work_windows`; `train_worker` |
+| Buyer / disposal gate | none at this gate (no lot yet) |
+| Ledger / NAV | none at this gate (labour/fuel settle elsewhere) |
+| Exact source symbols | `application-constraints.ts#mechanicalSeedbankAfter` (1091), `#weedPassTimingOutcome` (1065), `#weedToolDecision` (931), `crop-operations.ts#weedResistanceForOrder` (184), `crop-operations.ts` weed branch (1712-1870), `crop-operations.ts` stone_pick branch (2085-2135) |
+| Evidence class | `source-verified` |
 
-**Verdict: PASS.**
+## First persisted mutation per path
 
-Concrete before/after (source-derived, whole-field path):
+- **Weed pass allowed** — `weedSeedbank = mechanicalSeedbankAfter(seedbank, decision.efficacy * timing.efficacyFactor * efficacyShare, false)`. With `decision.efficacy` 1 (weeder small / hoe medium), timing factor 1 and resistance 0 the seedbank halves; weeder on medium weeds gives efficacy 0.55 and a 0.725× seedbank; `stamp.factor ≥ 0` shrinks it further by `1 - 0.5 * factor`.
+- **Weed pass rejected by `weedToolDecision`** (offline/zone path) — `mechanicalSeedbankAfter(seedbank, 0, true)` = `seedbank * 1.05 + 0.02`, plus `sprayDamage +0.15` (hoe on broadcast) or `+0.08`.
+- **Mistimed / low-skill pass** — `weedPassTimingOutcome` books `sprayDamage` up to `min(0.15, 0.06 lateCanopy + 0.05 lowSkill + 0.04 tightRows)` and writes `NOTICE-WEED-INJURY-*` naming `train_worker` or `manage_work_windows`.
+- **Stone pick** — `stoneLoad = max(0, min(3, field.stoneLoad ?? 0) - 1)`; a pass over planted/emergence/vegetative stand multiplies `cropStand.yieldPotentialPerAcre` by 0.97; saturated (>0.85) adds `compaction +0.05`, frozen (≤0 °C) adds `+0.03`, with `NOTICE-STONE-PICK-POOR-CONDITION-*` naming `manage_work_windows`.
+- **Seedbank growth between passes** — the `agronomy` tick calls `advanceWeedSeedbank` at `1/AGRONOMY_TICKS_PER_DAY`: `+0.06/day` while a stand is escaped, `+0.01/day` otherwise, capped `[0,1]`.
 
-- Weed, small stage, weeder, healthy operator: `seedbank 0.40 ->
-  0.40 * (1 - 0.5 * 1) = 0.20`; a `weedResistance` stamp is written with
-  `factor = 0` on a first pass; the notice fires only at factor >= 0.2 or when
-  caller resistance labels are supplied.
-- Weed, late canopy: efficacy factor 0.75 and `injuryPct = 0.06`, so
-  `sprayDamage` rises by 0.06 (capped 0.5) and `WEED_PASS_INJURY` names
-  `manage_work_windows`.
-- Weed, rejected tool (hoe on broadcast or large stage): `mechanicalSeedbankAfter(seedbank, 0, true) =
-  min(1, seedbank*1.05 + 0.02)`, `sprayDamage` +0.08/+0.15, stamp still written.
-- Stone: `stoneLoad 3 -> 2`, plus `compaction +0.05` on saturated soil and
-  `+0.03` on frozen soil (capped at 1), and `yieldPotentialPerAcre * 0.97` on
-  planted/emergence/vegetative stands.
+## Notes / limits (see findings)
 
-The mutation is persisted in `FarmState` and survives the tick. Caveats: the
-zone-scoped path applies a simpler effect (F-13-05), and `stone_pick` can reach
-this mutation without a stone picker (F-13-04).
+- `store` into `field.weedResistance` only happens on the whole-field completion path; a zoned commitment writes no stamp (F-01).
+- The `weed` branch adds no compaction term on a forced wet pass (F-07).
+- `field.stoneLoad`, `weedSeedbank` and `weedResistance` are invariant-guarded (`invariants-foundation.ts:59`, `invariants.ts:750`); `compaction` is not (F-10).
+
+## Result
+
+Functional: the first material effect of each reachable pass is a persisted field scalar or stamp, not a transient response.

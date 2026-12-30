@@ -1,32 +1,41 @@
-# Stage 2 — Capability and compatibility
+# 2. Capability and compatibility.
 
-**Verdict: Partially functional**
-Seed `barn-shed-audit-2026` (recorded, not executed) · ruleset `realism_v1` · horizon 365 days · evidence class: **source-verified** unless noted.
+## Scope
 
-## Claim → symbol → evidence matrix
+The barn provides animal housing capacity; the machine shed provides covered equipment storage. Verify the barn's capacity gates livestock stocking and that `FAILED_BARN_CAPACITY_LOSS_HEAD = 20` is a live consequence when it fails, not a dormant constant. Check that the machine shed accepts implements for lay-up and that a machine stored under cover weathers differently from one left outside.
 
-| Claim | Exact source symbol | Evidence class | Result |
+## Evidence matrix
+
+| Claim | Source | Evidence class | Result |
 |---|---|---|---|
-| Barn provides housing capacity and gates stocking | `src/farmbench/tools/registry/housing.ts#move_herd` (lines 458–499), `src/farmbench/engine/housing.ts#checkHousingCapacity` (668–685) | source-verified | pass (move-time) |
-| `FAILED_BARN_CAPACITY_LOSS_HEAD = 20` has a live caller | `src/farmbench/engine/infrastructure-assets.ts` line 1166; only live consumer `housing.ts` lines 468–477 | source-verified | pass (one caller) |
-| Failed barn removes usable capacity at move time | `housing.ts` lines 472–478 (`usableHousing.capacityHead`), reported with `HOUSING_FULL` | source-verified | partial → BS-BARN-CAPACITY-MOVE-ONLY |
-| Shed accepts implements for lay-up with real footprint accounting | `src/farmbench/tools/registry/machinery-logistics.ts#coveredShedForLayUp` (1489–1513) uses `SHED_SQ_FT_PER_IMPLEMENT = 200` (`infrastructure-assets.ts` 149) | source-verified | pass |
-| Stored machine weathers differently from an outside one | `src/farmbench/engine/machinery-system.ts#layUpCoverActive` (2408–2419); `applyMachineStormDamage` → `machineStormSheltered` (`infrastructure-assets.ts` 1453–1469) | source-verified | partial → BS-SHELTER-CREDIT |
-| Overstock / non-existent implement refused | `housing.ts` lines 479–499 `HOUSING_FULL`; `machinery-logistics.ts` lines 1598–1610 `UNKNOWN_IMPLEMENT` | source-verified | pass |
-| Roles observable in status tools | `get_structure_status` (`infrastructure.ts` 481–502), `observation.infrastructure` (`observe-views.ts` 2822–2841) | source-verified | pass |
+| Barn floor area gates caller-created housing | `src/farmbench/tools/registry/housing.ts#invokeCreateHousing` (line 310-325): `sqFtCapacity = floor(barn.capacity / HOUSING_SQ_FT_PER_HEAD)`, `HOUSING_SQ_FT_PER_HEAD = 20` → 100 head | source-verified + in-process source evaluation | Passes; 2 000 sq_ft caps at 100 head regardless of the caller's `capacityHead` |
+| Catalog facility design owns capacity | `create_housing`: `facility?.design_head_capacity ?? caller` bypasses the barn cap for a catalog facility | source-verified | Passes (documented) |
+| Failed barn refuses new housing entry | `create_housing` returns `HOUSING_FULL` with `enablingTool: 'repair_structure'` | source-verified + in-process source evaluation | Passes; observed `capacityHead: 0` on a failed barn |
+| 20-head loss applied at move time | `invokeMoveHerd` (housing.ts:464-478) computes `failedBarns = max(failedInfrastructureCount('barn'), barnCapacityLossHead(state))` and shrinks `capacityHead` by `failedBarns * FAILED_BARN_CAPACITY_LOSS_HEAD` | source-verified + in-process source evaluation | Passes; a 100-head pen became 80 and an 85-head move returned `HOUSING_FULL` with `failedBarns: 1` |
+| One barn is not double-charged | `barnCapacityLossHead` (`infrastructure-assets.ts:1352`) uses `Math.max` against registered `barn` infrastructure assets | source-verified | Passes |
+| Shed accepts implements for lay-up | `src/farmbench/tools/registry/machinery-logistics.ts#coveredShedForLayUp` (line 1497) requires `structure.id === 'machine_shed'` and `capacityUnit === 'sq_ft'`, `SHED_SQ_FT_PER_IMPLEMENT = 200` | source-verified + in-process source evaluation | Passes; 3 000 sq_ft = 15 implements; `lay_up_machine` with `structureId: 'barn'` returns `NO_COVERED_STORAGE` |
+| Covered machine weathers differently from an uncovered one | `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` skips `layUpCoverActive(...)`; `src/farmbench/engine/infrastructure-assets.ts#machineStormSheltered` spares laid-up machines from storm damage | source-verified | Passes (both call sites read persisted `laidUp` + a live shed) |
+| Non-existent implement cannot be stored | `lay_up_machine` checks `context.catalog.equipment.machines` for the machine's `equipmentId` (`UNKNOWN_IMPLEMENT`) | source-verified | Passes |
+| Structure roles observable | `get_structure_status` (`infrastructure.ts:503`), `observation.infrastructure.structures` (`observe-views.ts:3661`), `observation.storage.structures` (`observe-views-slices.ts:251`) | source-verified | Passes; condition, stormDamagePct, floodProtected, enablingTool published |
 
-## Complete end-to-end trace
+## End-to-end trace
 
-- **Public tool / action and schema.** Housing moves are exposed by `src/farmbench/tools/registry/housing.ts#housingToolEntries` (`move_herd`); lay-up by `lay_up_machine` (`machinery-logistics.ts` 1517–1538, explicit `inputSchema` with `machineId`/`machine_id`, `structureId`/`structure_id`, `daysUntilFreeze`, `fuelLitres`, `dry_run`, `additionalProperties: false`); draw-out by `draw_machine_from_layup` (`machinery-logistics.ts` 1887–1892). No caller may supply capacity, a head count above capacity, or an invented equipment id.
-- **Registration and availability predicate.** All three are in `TOOL_REGISTRY` via `machineryToolEntries` (which spreads `repairToolEntries`, `layUpToolEntry`, `drawMachineFromLayupToolEntry` at `src/farmbench/tools/registry/machinery.ts` 1608, 2039, 2041) and `housingToolEntries`. They have no hidden `available` gate; they are advertised in `M/A/E` through `availableToolsForState`.
-- **Handler.** `move_herd` computes `failedBarns = max(failedInfrastructureCount(state,'barn'), barnCapacityLossHead(state))`, then `usableHousing = {...housing, capacityHead: max(0, capacityHead - failedBarns * 20)}` and runs `checkHousingCapacity`; `lay_up_machine` resolves a shed via `coveredShedForLayUp`, checks `NO_COVERED_STORAGE`/`SHED_FAILED`/`SHED_FULL`/`UNKNOWN_IMPLEMENT`, then stamps `laidUp`, `layUpStructureId`, year stamps and posts the 8,500c cost.
-- **Engine mutation.** `machineStormSheltered` and `layUpCoverActive` decide whether a stored machine is spared weather and cold; `applyMachineLayUp` (machinery-system 2442–2565) is the Night counterpart and always stamps `layUpStructureId` from `coveredShedForNightLayUp`.
-- **Scheduler / Night caller.** `createMachinerySystem` calls the lay-up and cold-exposure passes on Night ticks (`machinery-system.ts` 671 and the night-only `applyMachineColdExposure` at 2577).
-- **Persisted state and invariants.** `assertStructureReferences` (`invariants.ts` 797–807) rejects a machine whose `layUpStructureId` no longer exists; `assertHousingInvariants` (`housing.ts` 727–796) checks occupancy against the *nominal* `capacityHead`; `assertConditions` bounds machine and structure condition.
-- **Observation / alert.** `get_structure_status` and `observation.infrastructure` publish shed condition and `enablingTool: repair_structure` when condition ≤ 20; `NO_COVERED_SHED`/`NO_COVERED_STORAGE` notices disclose missing cover.
-- **Ledger / NAV settlement.** Lay-up posts one `repairs`/`cash` pair (8,500c); the shed's NAV is priced once through `scoring.ts#structureNavBasisCents`; no NAV is minted by drawing a machine out (condition/resale untouched, `machinery-logistics.ts` 1919–1930).
-- **Evidence class.** **source-verified** throughout; constants 20/200/8,500 are **committed-artifact** engine constants.
+- **Exposed**: `create_housing`, `move_herd`, `lay_up_machine`, `get_structure_status` are single registrations with closed schemas (but `create_housing`'s provider schema omits `kind`, F-BMS-04).
+- **Reachable**: barn cap is read from `state.structures` in the handler; no caller-forged figure is trusted. `move_herd` accepts `herdId`, `housingId`, optional `paddockId`.
+- **Executed**: `create_housing` → validates kind → caps capacity → validates via `validateHousingState`; `move_herd` → `checkHousingCapacity` → writes `herd.housingId`.
+- **Effective**: `herd.housingId` drives `housingOccupancy`; `shelterKind: 'barn'` is written for confinement/freestall housing (`src/farmbench/engine/housing.ts#herdHousingSeams`), so the housing choice changes ration/wind/fox seams.
+- **Observable**: `HOUSING_FULL` payload carries `capacityHead`, `nominalCapacityHead`, `failedBarns`, `assignedHead`, `requestedHead`.
+- **Settled**: no ledger movement for housing or lay-up capacities; lay-up posts 8 500c once.
+- **Repeatable**: capacity loss is recomputed from persisted structure condition each move.
 
-## Notes
+## Gaps
 
-The barn's 20-head loss is a live gate but is applied only when a move is attempted. `FAILED_BARN_CAPACITY_LOSS_HEAD` has exactly one live caller (the `move_herd` handler); it is not consumed by a daily livestock gate, a nightly eviction, or a production derate, and no invariant rechecks effective capacity. Shelter credit is spared for a laid-up machine whose `layUpStructureId` is absent (`layUpCoverActive` 2414, `machineStormSheltered` 1460). No public tool currently creates that bare stamp, so this is a defensive gap rather than an observed exploit.
+- The barn↔housing link is **implicit**: `HousingState` has no `structureId`, so a pen keeps the capacity it was granted at create time even after the barn is sold or repaired. See [09-interaction.md](09-interaction.md) and F-BMS-01.
+- A failed barn reduces capacity only at `create_housing` / `move_herd`; an already-housed herd is not evicted (deliberate — the gate reports the reduced figure rather than mutating livestock).
+
+## Status
+
+- Evidence class: `source-verified` + in-process source evaluation
+- Runtime probe: not performed
+- Outcome: **functional** for capability and compatibility; one discoverability defect on `create_housing`
+

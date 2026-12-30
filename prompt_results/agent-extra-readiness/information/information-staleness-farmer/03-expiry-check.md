@@ -1,30 +1,40 @@
-# Stage 3 — Expiry check
+# 3. Expiry check
 
-**Question:** does `infoNotExpired` gate whether a record is still usable, and is it consulted live?
+Prompt question: **does `infoNotExpired` gate whether a record is still usable, and is it consulted live?**
 
-## What works (source-verified)
+## Source trace and live caller chain
 
-`src/farmbench/engine/info-state.ts#infoNotExpired` (lines 337–345) is inclusive: `current.abs <= expiry.abs`. It is consulted **before use** by every material consumer found:
+`src/farmbench/engine/info-state.ts#infoNotExpired` is inclusive on the expiry day: `current.yearIndex * 365 + current.day <= expiresYearIndex * 365 + expiresDay`.
 
-| Caller (file#symbol / line) | Live effect before use |
-|---|---|
-| `engine/imagery.ts#imageryFresh` → `applyImageryPrescription` (274–283) | Refuses stale order with `PRECONDITION_FAILED`, `enablingTool: 'order_imagery'`, before charging 45,000¢ or writing VRI. |
-| `engine/info-state.ts#activeAdviceReads` → `tools/registry-work-orders.ts` frost harvest gate (1080–1105) | Only fresh `paid_weather_service` reads can trigger `FROST_RISK`; expired reads are filtered out first. |
-| `tools/registry/info-advice.ts#staleRead` (214–231) | Expired `adviceReadId` → `STALE_ADVICE` with `enablingTool: 'get_advice'`, before any sale-signal resolution. |
-| `tools/registry/machinery.ts` (1017–1030) | Expired equipment recommendation → `STALE_ADVICE`; purchase refused before ledger/asset write. |
-| `engine/market-advice.ts#adviceSignalFresh` → `adviceSaleDecision` (485–507) → `sell_spot` / work-order gate | Expired signal → `STALE_ADVICE`; only fresh signals reach `adviceSalePriceMultiplier`. |
-| `engine/info-sensors.ts#activeSensors` (174–186), `info-subscriptions.ts#activeSubscriptions` (127–140) | Expired hardware/subscriptions drop out of fidelity and fee-waiver read paths. |
-| `engine/consultation.ts` (1207–1224) | Expired consultation reply is not fresh. |
-| `engine/ecosystem-markets.ts#ecosystemImageryEvidence` (381–393) | Only unexpired imagery backs a field credit claim. |
-| `engine/observe-alerts.ts#domainObservationAlerts` (3034–3055) | Emits the stale-advice observation alert. |
+Live callers that gate use of a dated record:
 
-This directly refutes the prompt's suspected seam that `infoNotExpired` is only consulted after expiry: all nine chains check before the record changes state or a decision.
+| Consumer | Chain | Effect |
+|---|---|---|
+| Imagery prescription | `imagery.ts#imageryFresh` → `applyImageryPrescription` (`imagery.ts:264`) | stale order returns `PRECONDITION_FAILED` with `enablingTool: 'order_imagery'` |
+| Imagery field view | `observe-views.ts#imageryObservation` | publishes `fresh` / `daysToExpiry` and switches `enablingTool` |
+| Advice read lookup | `info-advice.ts#staleRead` (`info-advice.ts:246`) → `get_advice` with `adviceReadId`/`read_id` | returns `STALE_ADVICE` with `enablingTool: 'get_advice'` |
+| Advice retained list | `info-state.ts#activeAdviceReads` | only non-expired reads in the active list |
+| Delivered advice signal | `market-advice.ts#adviceSignalFresh` → `adviceSaleDecision` → `registry-work-orders.ts` (storm/frost work-order gate) | stale signal is not consumed as a decision input |
+| Equipment recommendation | `tools/registry/machinery.ts:1060` (`buy_machine` with `recommendationId`) | returns `STALE_ADVICE` with `enablingTool: 'get_advice'` |
+| Observation stale advice | `observe-alerts.ts:3454` | raises `advice:stale:<id>` |
+| Subscriptions / sensors | `info-subscriptions.ts:132`, `info-sensors.ts:179` | expiry of active records |
 
-## What is broken / missing
+## Runtime probe (seed 1)
 
-- **F7 (low):** `info-state.ts#adviceAlerts` re-derives `expiry - now` instead of reusing `infoNotExpired`, so a future change to the freshness rule would desync alerts from the gates above. Currently equivalent (inclusive), but it defeats the single-authority guarantee documented in `lat.md/information-programs.md#Information dating`.
-- **F2 (medium):** the stale-advice alert path and `adviceAlerts` produce two alerts for one expired read (see [findings-and-fixes.md](findings-and-fixes.md#F2)).
+- At day 15 (expiry day) `get_imagery_status` reported `fresh: true, daysToExpiry: 0`, and `apply_imagery_prescription` succeeded (`OK`, 45,000 cents).
+- At day 16 `get_imagery_status` reported `fresh: false, daysToExpiry: -1`; `apply_imagery_prescription` returned `PRECONDITION_FAILED`.
+- `get_advice` with the expired `adviceReadId` returned `STALE_ADVICE` with `enablingTool: "get_advice"`.
 
-## How to fix
+## Findings from this stage
 
-Route `adviceAlerts` classification through `infoNotExpired`; unify the expired-read alert. Exact symbols in [findings-and-fixes.md](findings-and-fixes.md#F7).
+1. The engine's stale `applyImageryPrescription` result includes `data.reason` and `data.enablingTool: 'order_imagery'`, but the registry wrapper (`src/farmbench/tools/registry/imagery.ts:57`) returns only `{ orderId }` for failures. The agent sees `PRECONDITION_FAILED` with no enabling tool and no reason. (See findings-and-fixes F3.)
+2. Expiry itself is consulted live and before use — the gate is real, not advisory-only.
+
+## Verdict
+
+**Works, with a disclosure gap on the imagery refusal.** `infoNotExpired` gates use on the expiry day inclusively and is consulted live in imagery prescriptions, advice lookups, work-order advice signals, and equipment recommendations. The stale imagery refusal loses its enabling tool at the tool boundary.
+
+## Evidence
+
+- `source-verified`: the caller table above.
+- `runtime-probed`: day 15 vs day 16 probes; `get_advice(adviceReadId=stale)` probe.

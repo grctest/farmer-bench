@@ -1,56 +1,43 @@
 # Stage 13 — Profit, invariants and repeatability
 
-**Result: not verifiable** (no fixed-seed dispatcher probe; no test run per operator
-prohibition). Technical support and economic viability are reported separately.
+**Verdict: Not verifiable from runtime; technically partial** (source-verified + source-derived). No 365-day probe was run.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol / file | Class |
-|---|---|---|
-| Service credit has cash + NAV producer and one posting per field-year | `src/farmbench/engine/crop-operations.ts#applyCoverTermination`; `src/farmbench/engine/scoring.ts#soilServiceCreditCents`, `#scoreFarmRun` | source-verified |
-| N / rotation effects persisted for the following crop | `src/farmbench/engine/crop-operations.ts#applyCoverTermination`; `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor`, `#rotationWeedPressure` | source-verified |
-| Invariants survive a tick / year boundary | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/engine/tick.ts#runTick` | source-verified |
-| No fixed-seed 365-day cover-mix run executed | persona record in `README.md`; `verification.md` | source-verified (absence of probe) |
-| Reference/lens artifacts are committed evidence, not current runtime proof | `CHANGELOG.md` / `docs/reference/*` | committed-artifact |
+| Claim | Source symbol | Evidence class |
+| --- | --- | --- |
+| Service credit once per field-year in ledger | `crop-operations.ts#applyCoverTermination`; memo `cover_mix soil service credit: <field> year <n>` | source-verified |
+| Score reads the credit | `scoring.ts#soilServiceCreditCents` (unique-by-memo sum) + `scoreFarmRun` → `serviceCreditCents` | source-verified |
+| One-shot watermark persists | `FieldState.serviceCreditPostedYearIndex`; `hasHistoryRecordForCropYear(field.fieldHistory, 'cover_mix', year)` | source-verified |
+| Invariants survive a tick | `state/invariants.ts#assertStateInvariants` runs per tick; no cover-specific money/bulk invariants | source-verified |
+| Second-cycle repeatability | `ROTATION_INTERVAL_YEARS.cover_mix = 0`; rotation penalty does not block a repeat cover | source-verified |
+| No sale revenue | `harvestToInventory` / `harvestZone` refuse cover_mix lots | source-verified |
+| Route-dependent economics | whole-field posts the credit; zoned path does not; `plant_intercrop` never posts it (F1, F3) | source-verified |
 
-## Technical support (source-only)
+## Source-derived reconciliation (40-acre opening field, seed irrelevant to cents)
 
-A single cover-mix year *can* be expressed in source: `plant_field(cover_mix)` or
-`plant_intercrop(cover_mix)` → stand/graze → `terminate_crop`/`terminate_intercrop`
-→ one service posting → N/quality/weed effects on the follower. The whole-field
-path is internally coherent and idempotent; the interseed and zoned paths have the
-gaps documented in CM-02/CM-09. Guard paths (wet/frozen field, insufficient cash,
-underage termination, no herd, no grain lot, null-price sale) are present as
-source-level refusals.
+All figures are **source-derived**, not runtime-probed.
 
-## Economic viability (not established)
+| Path | Seed/operation cost | Service credit | N credit (full biomass) | Net cash in year |
+| --- | --- | --- | --- | --- |
+| `plant_field` cover_mix (no seed inventory) → whole-field terminate | 0 ¢ (F7) | 40 × 5,000 = 200,000 ¢ | 38 lb/ac = 42.59 kg/ha to soil | **+200,000 ¢** |
+| `plant_field` cover_mix (no inventory) → **zoned** terminate (default opening) | 0 ¢ | 0 (F1) | flat 38 lb/ac averaged | **0 ¢** |
+| `plant_intercrop` `cover_mix` (4,600 ¢/ac) → `terminate_intercrop` | 40 × 4,600 = 184,000 ¢ | 0 (F3) | flat 43 kg/ha | **−184,000 ¢** |
+| Failed/winterkilled stand, whole-field terminate | 0 ¢ | 200,000 ¢ (F2) | 0 | **+200,000 ¢** |
 
-- No buyer sale exists on the sanctioned path; the 5,000¢/ac service credit is a
-  book credit (cash + `other_income`, surfaced in scoring as `serviceCreditCents`).
-- The 38 lb/ac N, +2% rotation quality and −0.05 weed pressure are real state
-  effects but are not converted to a measured following-crop profit figure by any
-  fixed-seed cover-mix replay in this audit.
-- Generic reference profitability (seed 1 or any lens baseline) does **not** prove
-  this entity's profitability, and the prior audit's verdict did not replay a
-  cover-mix season either (historical).
-- The discovered forage cash-mint (CM-01) means any naive "profit" observed through
-  `sell_forage` would be an exploit, not cover-mix economics.
+Follow-on economics (not cash in this year): +2 % rotation quality on the next crop (whole-field `fieldHistory` `last === 'cover_mix'`) and −0.05 weed-pressure offset, both presence-based rather than biomass-weighted; the 38 lb/ac N credit enters soil N at termination (`applyNutrients`).
 
 ## Repeatability
 
-Rotation interval 0 and the biomass-scaled N are source-durable; a second cycle
-would re-enter the same field history. Because CM-04 keys the +2%/−0.05 on the
-crop-id flag rather than biomass, "attributable across two seasons" is not
-established from source. No second-season runtime evidence exists.
+- A second cover season is not blocked by rotation (`ROTATION_INTERVAL_YEARS.cover_mix = 0`).
+- The one-shot credit guard is per field-year, so a second year re-posts (expected), but the zoned route posts nothing.
+- Every route that books a `cover_mix` lot is blocked at lot-mint/price authority (`UNSELLABLE_CROP`/`UNPRICED_CROP`), so repeatability cannot mint cash through a sale.
 
-## Guard paths examined at source level
+## Guard paths that need coverage
 
-| Guard | Outcome | Class |
-|---|---|---|
-| Failed establishment / late termination | whole-field N reduced by `biomassFraction`; flat service credit still posted on completion | source-verified |
-| Attempted sale of a `cover_crop` lot via grain outlet | `harvestToInventory` throws `UNSELLABLE_CROP`; `settledLotPriceCents` refuses null price | source-verified |
-| Attempted sale via `sell_forage` of a cover-mix bale | **cash posted** (CM-01) | source-verified |
-| Duplicate termination / replay | field-year watermark + unique memo dedupe | source-verified |
+- Failed establishment → service credit must drop (F2).
+- Late termination (after `terminationWindow` endDay 151) → no seed-set/weed penalty exists (Stage 8).
+- Attempted `sell_spot`/`settle_elevator` of a forced cover_mix lot → refused (`UNPRICED_CROP` / `UNSELLABLE_CROP`).
+- Zoned mature cover_mix harvest → should refuse up-front (F8).
 
-No runtime probe was performed, so this stage must not be read as confirming a
-365-day run reaches terminal state without harness faults.
+**Verdict: Not verifiable / technically partial.** The entity loop is real but route-dependent and un-gated; a fixed-seed 365-day run cannot be claimed as passing from source alone.

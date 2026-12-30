@@ -1,112 +1,60 @@
-# Stage 5 — Maintenance margin and forced liquidation
+# 05 — Maintenance
 
-Does `enforceFuturesMaintenance` trigger a margin call and forced close at the right
-threshold?
-
-## What the docs promise
-
-`lat.md/events-markets.md`: 8% initial, 6% maintenance, "so an ordinary adverse move
-reaches a call"; `futuresMaintenanceFloorCents` "widens the floor for a low-standing
-broker so reputation cannot defer a call". `lat.md/finance-night.md` (Settlement trust
-boundaries): `depositFuturesMargin` adds a margin top-up before liquidation. The
-`deposit_futures_margin` tool description promises the deposit cures a call "before the
-forced-liquidation deadline", and `market-system.ts`'s comment says a token deposit
-"must not restart the liquidation clock".
-
-## What the code does
-
-`src/farmbench/engine/market-system.ts#createMarketSystem` Night sequence
-(lines 549–558) runs `settleExpiredFutures` → `markFuturesToMarket` →
-`enforceFuturesMaintenance` → limit orders → options. `enforceFuturesMaintenance`
-(line 1341, private) computes
-
-```
-equity = marginCents + round((mark − entry) × quantityBu × direction)
-floor  = futuresMaintenanceFloorCents(state, position, mark)
-overdue = marginCallDeadlineDay !== undefined &&
-          (clock.yearIndex !== marginCallYearIndex || clock.day >= marginCallDeadlineDay)
-```
-
-On a first breach it stamps `marginCallDeadlineDay = day + 3`
-(`FUTURES_MARGIN_CURE_DAYS = 3`) and emits `NOTICE-MARGIN-CALL-<id>-<year>-<day>` with
-`enablingTool: deposit_futures_margin`. After the deadline it posts
-`futuresSettlementEntries(marginCents, unrealized)` and removes the position with a
-`MARGIN_LIQUIDATION` notice.
-
-### Probe A — call and liquidation are live and balanced
-
-Seed 1, long 100 bu at 502c, day 30, margin 4,016c, spot crashed to 50c:
-
-```
-night 31 | call:34 | margin 4016 | AP 0     | MARGIN_CALL
-night 32 | call:34 | margin 4016 | AP 0
-night 33 | call:34 | margin 4016 | AP 0
-night 34 | pos gone | margin 0 | AP 41184 | MARGIN_CALL,MARGIN_LIQUIDATION
-```
-
-The ledger stayed balanced on every night (`assertLedgerBalanced`), and cash was
-unchanged because the loss exceeded posted margin. The threshold is reachable: the
-breach point is a ≈2.13% adverse move for a long and ≈1.89% for a short, reachable within
-a couple of daily moves at the published 1.2% crop daily volatility plus seasonal drift.
-
-### Probe B — a call cured by the market is never cleared
-
-Crash on night 31 → `call:34`; spot recovers to 500c on nights 32 and 33 → the position is
-above maintenance but the book still shows `call:34`; spot dips again on night 35 →
-immediate `MARGIN_LIQUIDATION`, no fresh call and no new cure window:
-
-```
-crash night31          | call:34 | MARGIN_CALL
-recovered night32      | call:34
-recovered night33      | call:34
-dip after deadline n35 | pos gone | MARGIN_CALL,MARGIN_LIQUIDATION
-```
-
-`enforceFuturesMaintenance`'s `if (equity >= floor) continue;` (line 1363) leaves the call
-fields untouched. Only `depositFuturesMargin` clears them. (F9.)
-
-### Probe C — deposit cures against a stale mark
-
-`depositFuturesMargin` uses `position.markCents ?? live` (lines 1297–1306). Because
-`markFuturesToMarket` writes `markCents` every Night, the stored mark is always one day
-old during the day. Seed 1, short 100 bu at 502c: night 31 marks 602c → call; live price
-then moves to 702c; a 9,600c deposit was accepted and **cleared the call** although live
-equity was −6,384c against a live floor of 4,212c. The stated guarantee ("only cures when
-equity actually reaches the floor") is false against the live quote. (F13.)
-
-### Other defects
-
-- **Wrong standing authority.** The floor's reputation factor reads
-  `COUNTERPARTY.processor` (`market-system.ts` line 1237), the livestock processor,
-  because no futures broker counterparty exists in `reputation.ts#COUNTERPARTY`. The
-  docs say "broker". Livestock processing outcomes therefore move futures margin
-  requirements. (F14.)
-- **Year-boundary deadline.** `deadline = day + 3` can exceed 365, but the overdue test
-  uses `clock.yearIndex !== marginCallYearIndex`, so a call on day 364 is treated as
-  overdue on day 1 of the next year instead of day 2. (F17.)
-- **Duplicate notice ids.** Two positions sharing an id (stage 2) that both breach on the
-  same Night emit the same `NOTICE-MARGIN-CALL-<id>-<year>-<day>` (and
-  `NOTICE-MARGIN-<id>`) twice; `assertUniqueIds` checks notice ids at Night close
-  (`invariants.ts`, line 1394), so this can turn into a `HARNESS_ERROR` crash. (F2.)
-- **No margin-call amount in the positions tool.** `get_futures_positions` publishes
-  floor and P&L but not `marginCallAmountCents`/`marginCallRisk`; the observation slice
-  does. (F15.)
+Does `enforceFuturesMaintenance` trigger a margin call and forced `close_position` at the right threshold?
 
 ## What works
 
-- Calls and forced liquidation are live on the Night path, reachable at ordinary
-  volatility, idempotent on replay (the position is removed), and balanced.
-- The call notice names the curing tool, and the cure window is real for positions that
-  stay below the floor.
-- `deposit_futures_margin` is phase `*`, so it is callable at Night.
+- `enforceFuturesMaintenance` (`src/farmbench/engine/market-system.ts:1418`) runs every Night after `markFuturesToMarket` (`market-system.ts:576`).
+- For each open position it computes `equity = marginCents + unrealized`, the standing-adjusted floor `futuresMaintenanceFloorCents` (`market-system.ts:1308`; 6% × mark notional × `(1 + (50 − standing)/500)`, so a low-reputation broker raises the floor), and breaches when `equity < floor`.
+- A breach opens a call with `marginCallDeadlineDay = clock.day + FUTURES_MARGIN_CURE_DAYS` (3) and `marginCallYearIndex`, and emits the `MARGIN_CALL` notice with `enablingTool: 'deposit_futures_margin'`.
+- `deposit_futures_margin` (`tools/registry/markets.ts:1846` → `depositFuturesMargin`, `market-system.ts:1325`) checks internal cash, posts margin debit / cash credit, and clears the call only when the post-deposit equity reaches the floor.
+- After the deadline the position is liquidated: `futuresSettlementEntries(position.marginCents, unrealized)` posts balanced P&L to cash/margin/marketing (and accounts payable when the loss exceeds margin) with onceKey `FUTURES-LIQUIDATION:<id>`; the position is removed and a `MARGIN_LIQUIDATION` notice is emitted.
 
-## Fix
+## Seed-1 probe evidence
 
-- Clear `marginCallDeadlineDay`/`marginCallYearIndex` whenever `equity >= floor`
-  (optionally emitting `MARGIN_CALL_CLEARED`).
-- Always recompute `futuresMarkPriceCents` in `depositFuturesMargin`; never read the
-  stored mark for a cure decision.
-- Add a dedicated `futuresBroker` counterparty (or use neutral 50) for the floor.
-- Store the deadline as an absolute day (`absoluteRunDay`) instead of day + year.
-- Fix the id sequence and add futures ids to the uniqueness invariant.
-- Publish `marginCallAmountCents`/`marginCallRisk` in `get_futures_positions`.
+- **Call at the right threshold** (day 5): `FUT-0-1-001` mark 474 × 8,000 = 3,792,000; 6% floor = 227,520; equity = 296,320 − 88,000 = 208,320 < 227,520 → `MARGIN_CALL`, deadline 7, `enablingTool: deposit_futures_margin`.
+- **Cure**: on day 5 the probe deposited 19,201c (floor − equity + 1). `marginCents` became 315,521, the deadline cleared, and the ledger margin matched the open-position margin.
+- **Re-call and forced liquidation**: `FUT-0-1-001` re-breached on day 6 (deadline 8) and was liquidated in the Night of day 8; the probe saw the liquidation on day 9 with balanced entries (cash +187,521, margin −315,521, marketing −128,000) and `onceKey: 'FUTURES-LIQUIDATION:FUT-0-1-001'`.
+- **Once-only**: the onceKey makes a Night replay a no-op (`assertLedgerBalanced` and a single liquidation entry).
+
+## What is broken
+
+### F-01 (High) — A recovered position keeps its old margin-call deadline
+
+`enforceFuturesMaintenance` returns immediately when `equity >= floor` without clearing `marginCallDeadlineDay`/`marginCallYearIndex` (`market-system.ts:1441`). If the mark recovers above maintenance, the deadline stays persisted; a later dip after that date is treated as already overdue and the position is liquidated **without a new margin call or cure window**.
+
+Seed-1 probe: `FUT-0-5-005` recovered on day 8 (`marginCallRisk: false`, equity 197,520 > floor 172,440) but still carried `marginCallDeadlineDay: 9` through day 15; the probe logged `STALE_MARGIN_DEADLINE_ON_RECOVERED_POSITION`. An isolated engine replay (market system Night calls) confirmed the same position liquidates immediately on the next post-deadline dip with only the old `MARGIN_CALL` notice on record.
+
+**Fix:** clear both fields whenever `equity >= floor`:
+```ts
+const { marginCallDeadlineDay: _d, marginCallYearIndex: _y, ...cleared } = position;
+```
+and replace the position in `next.market.positions` (mirroring `depositFuturesMargin`). Also clear them in `markFuturesToMarket` when the live mark is above the floor.
+
+### F-02 (Medium) — The cure window is truncated across the year boundary
+
+The overdue test is:
+```ts
+clock.yearIndex !== position.marginCallYearIndex || clock.day >= position.marginCallDeadlineDay
+```
+(`market-system.ts:1442`-`:1444`). A call issued on day 365 sets `marginCallDeadlineDay = 368` (allowed by the invariant; `invariants.ts:2115`), but on year 1 day 1 the year-index mismatch makes it overdue immediately. Isolated replay: call at year 0 day 365 (deadline 368) → liquidated at year 1 day 1 instead of year 1 day 3, two days early.
+
+**Fix:** compare absolute ordinals (`yearIndex * 365 + day >= marginCallYearIndex * 365 + marginCallDeadlineDay`) rather than using the year mismatch as an immediate overdue signal.
+
+### F-05 (Low) — Forced liquidation and expiry omit the close-side exchange fee
+
+`close_position` charges `postExchangeFee` on the close side (`markets.ts:1808`); `enforceFuturesMaintenance` and `settleExpiredFutures` do not. `lat.md/events-markets.md` says each traded futures side pays `EXCHANGE_FEE_BPS` on open, close and roll. A forced liquidation is a close side; the missing fee is small but inconsistent.
+
+**Fix:** call `postExchangeFee` with a stable `futures-exchange-fee:<id>:liquidate` / `:expiry` onceKey when settling those paths.
+
+### F-06 (Low) — `buy_futures` accepts a declared price argument silently
+
+The agent-facing schema declares `priceCentsPerBu`; the handler never reads it and the dispatcher does not echo it because it is not in `REJECTED_PRICE_ARG_KEYS`. The engine quote still wins, so this is a transparency defect, not a pricing exploit.
+
+## Evidence
+
+- Source: `src/farmbench/engine/market-system.ts#enforceFuturesMaintenance`, `#depositFuturesMargin`, `#futuresMaintenanceFloorCents`, `#FUTURES_MARGIN_CURE_DAYS`; `src/farmbench/tools/registry/markets.ts#deposit_futures_margin`.
+- Probe: `MARGIN_CALL_OBSERVATION`, `MARGIN_CALL_CURED_BY_DEPOSIT`, `DAY_8_SNAPSHOT`, `FORCED_LIQUIDATION`, `STALE_MARGIN_DEADLINE_ON_RECOVERED_POSITION`, `YEAR_END`.
+- Isolated replays for F-01 and F-02 (same engine seed 1) are described above; the stale-deadline condition is also in the captured probe output.
+- Docs: `lat.md/events-markets.md#Contracts and futures`, `lat.md/finance.md`, `lat.md/finance-night.md#Settlement trust boundaries`.
+

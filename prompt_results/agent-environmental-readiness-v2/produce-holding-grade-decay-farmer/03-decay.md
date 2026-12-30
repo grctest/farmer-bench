@@ -1,68 +1,50 @@
-# Stage 3 — Decay
+# 3 — Decay
 
-**Question:** does `produceHoldingLoss` change the persisted grade on the Night cadence?
+## Question
 
-**Answer:** yes — the Night pass computes the loss from the catalog profile and recorded
-conditions and writes incremental value loss, grade and loss/chilling shares back onto the lot.
-This is the decay-to-lot write that was missing in the prior audit and is now **resolved**.
-Quantity is still not reduced for produce.
+**Does `produceHoldingLoss` change the persisted grade on the Night cadence?**
 
-## What works (source-verified)
+## Sources
 
-- `produceHoldingLoss` (`src/farmbench/engine/crop-quality.ts:798-847`) derives:
-  `base = min(1, hours/window.max) × 0.22`, plus bounded `chill`, `heat`, `dry` and `wet` channels
-  from the catalog bands, clamped to `0.85`. `chilled`, `chillingPct` (pumpkin-only, explicit
-  10 °C injury ceiling via `PUMPKIN_CHILLING_INJURY_MAX_C` at `crop-quality.ts:788-789`) and a
-  grade of `chilled` or `rotted` (≥ 0.2) are returned. A caller price or grade label is never read.
-- `advanceStoredCropQuality` (`crop-quality.ts:1264-1631`) has a dedicated produce branch
-  (`crop-quality.ts:1410-1452`): it calls `produceHoldingLoss` with `holdingHours = elapsed × 24`
-  and the persisted `holdingTempC`/`holdingRhPct`, adds a bruise/chilling floor, compares against
-  the prior `storageLossPct`, and on increase writes `valueCents` with the incremental
-  `keep = (1 - target) / (1 - previous)`, sets `grade` from the outcome, and persists
-  `storageLossPct` and `chillingPct`. The incremental `keep` means the same cumulative loss is not
-  charged twice across Nights.
-- **Night cadence confirmed:** `createAgronomySystem` calls
-  `advanceStoredCropQuality(state.inventory, context.completedClock, state.structures)` only when
-  `context.completedClock.phase === 'night'` (`src/farmbench/engine/agronomy.ts:2194-2201`). A lot
-  held across days therefore accumulates real, once-per-night loss.
-- `hold_produce` (`src/farmbench/tools/registry/storage.ts:3174-3197`) records the readings and
-  initial storage stamps as a real state mutation; it does not itself apply the loss, so the tool
-  call is not a duplicate settlement site.
-- The emitted grades are priced: `immature` 0.2, `chilled` 0.25, `rotted` 0.4 in
-  `src/farmbench/engine/grade-discounts.ts:54-59`, shared by `qualityAdjustedPriceCents`
-  (`market-sale-paths.ts:397-405`).
+- `src/farmbench/engine/crop-quality.ts#produceHoldingLoss` (line 835)
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (line 1319; produce branch 1494–1518)
+- `src/farmbench/engine/agronomy.ts#createAgronomySystem` (Night call, line ~2401)
+- `src/farmbench/engine/scoring.ts#computeNav` (line 1141)
+- `lat.md/crops.md#Crop quality and rotation memory`, `lat.md/crops.md#Yield and harvest`
 
-## Gaps
+## What works
 
-- **Value-only decay:** the produce branch updates `valueCents`, `grade` and `storageQuality` but
-  never `quantity` (`crop-quality.ts:1439-1451`), unlike the root/grain/forage branches which shrink
-  quantity (`crop-quality.ts:1400-1408`, `1613-1627`). A fully rotted lot keeps its weight and can be
-  sold cheaply rather than disappearing or being disposed.
-- **Projection/Night disagreement:** Night uses `max(outcome.lossPct, bruiseFloor, priorChilling)`
-  (`crop-quality.ts:1427-1435`) but writes `grade` from `outcome.grade` only. A bruise-driven loss
-  ≥ 0.2 can therefore be persisted without a `rotted` grade, while `hold_produce`'s projection
-  (`storage.ts:3216-3217`) reports only the raw outcome. The grade ladder for produce is just
-  `chilled`/`rotted` plus harvest-time `immature`/frost/bruise ceilings — no intermediate rotting
-  ladder.
-- Graded post-harvest lots carry no `storageQuality` (`postharvest.ts:643-661`) and skip this Night
-  produce branch entirely; they age on a separate 7-day shelf-life clock instead (see Stage 5).
+- The Night call is real: `agronomy.ts` invokes `advanceStoredCropQuality(state.inventory, completedClock, structures, state)` only when `completedClock.phase === 'night'`. `advanceStoredCropQuality` routes `handlingClass === 'produce'` through `produceHoldingProfileForCrop` → `produceHoldingLoss({ profile, holdingHours: elapsed * 24, temperatureC, relativeHumidityPct })`, then writes `storageLossPct`, `chillingPct`, `grade` and a scaled `valueCents` back to the lot (`source-verified`).
+- `probes/probe-decay.seed1.out` (real tick, in-band 11.5 C / 72.5 %, 15 Nights from harvest day 280):
 
-## Fix
+  | night | elapsed | storageLossPct | grade | valueCents |
+  |---|---|---|---|---|
+  | 281 | 1 | 0.0157 | null | 19,686 |
+  | 287 | 7 | 0.1100 | null | 17,802 |
+  | 292 | 12 | 0.1886 | null | 16,232 |
+  | 293 | 13 | 0.2043 | **rotted** | 15,918 |
+  | 294 | 14 | 0.2200 | rotted | 15,604 |
+  | 295 | 15 | 0.2200 | rotted | 15,604 |
 
-- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (produce branch): add a bounded
-  quantity shrink at high cumulative loss (e.g. ≥ 0.25) and drop zero-quantity lots, matching the
-  root/grain branch.
-- `src/farmbench/engine/crop-quality.ts`: make the persisted grade a function of the *effective*
-  loss (including bruise/chilling floor), and expose one projection helper reused by
-  `src/farmbench/tools/registry/storage.ts#hold_produce`.
+  - `storageLossPct` and `valueCents` change every Night; the value scales by `(1 − newLoss)/(1 − oldLoss)` so the cumulative write-down is exact.
+  - `get_observation` after the Night pass reads the persisted `grade: "rotted"` and `holdingWindowExceeded: true`.
+  - A produce lot with no `storageQuality` record is skipped (no decay, no error), which is the right guard.
+- `computeNav` reads the lot's reduced `valueCents` into the inventory bucket (probe records `navBeforeCents` in `probes/probe-profit.seed1.out`), so the decay is not only a display field.
 
-## Intent cited
+## What is broken or missing for an AI agent
 
-`lat.md/crops.md#Crop quality and rotation memory` (`advanceStoredCropQuality` is the single
-nightly shrink writer), `lat.md/crop-operations.md#Quality grading` (`produceHoldingLoss` prices the
-catalog window and pumpkin chilling share; total loss capped at 85 %), `lat.md/weather.md#Daily
-weather` (daily temperature/humidity source — see Stage 4).
+1. **The grade ladder is binary and late.** `produceHoldingLoss` emits a grade only for `chilled` (any sub-band cold reading) or `lossPct >= 0.2` → `rotted`. A lot at 19% loss keeps `grade: null` (resolved as `US No. 1` at sale), so an agent that watches only `grade` sees no signal for 12 of the 14 in-band days; only `storageLossPct` moves. (`probes/probe-decay.seed1.out`.)
+2. **Quantity never shrinks for produce.** Unlike grain (`market-system.ts` Night shrink) and root lots, the produce path scales `valueCents` only — `quantity` stays 5,000 lb at 22% loss. Loss is value-only, so the physical shrink is invisible in inventory quantity and in the tonnage an operator expects to haul.
+3. **Grade threshold is not aligned with the settlement dock.** The `0.10 → B` / `0.25 → C` tiers exist only in `postharvest.ts#postharvestProduceGrade` (the post-harvest line); the Night path never uses them. The 0.1 tier is also settlement-invisible for a 4 c/lb crop (see [05-profit.md](05-profit.md)).
+4. **A produce lot with `storability === undefined` is skipped.** The shared guard at the top of `advanceStoredCropQuality` returns the lot unchanged; a produce lot harvested without `storability` (never happens via the harvest overlay, which stamps `1`) silently never decays, with no alert.
 
-## Evidence
+## Exact fixes
 
-**source-verified**; no runtime probe.
+- `src/farmbench/engine/crop-quality.ts#produceHoldingLoss` (line 905): replace the single `lossPct >= 0.2 ? 'rotted'` step with the same ladder `postharvestProduceGrade` uses (`>= 0.25 → 'C'`, `>= 0.10 → 'B'`, `>= 0.20` → unsound when it is a rot label) or, if only the unsound label is intended, document the proxy `storageLossPct` in the observation.
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` produce branch (line ~1516): shrink `quantity` by `keep` (as the root branch does) if mass loss is intended, or stamp a `quantityLossPct` readout so the harvest summary and haul math agree.
+- `src/farmbench/engine/crop-quality.ts` produce branch: when `profile === undefined` for a lot stamped `handlingClass: 'produce'`, return the lot unchanged **and** raise a low-severity `PRODUCE_PROFILE_MISSING` notice rather than failing quietly.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1)
+- Outcome: **PASS** — decay is persisted on the Night cadence; caveats on grade granularity and quantity.

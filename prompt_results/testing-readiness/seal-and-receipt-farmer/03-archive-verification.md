@@ -1,75 +1,42 @@
-# Path 3 - Archive verification
+# Archive verification
 
-Claim under test: `verifyRunArchive` must detect a tampered bundle.
+## Scope
 
-Design basis: `lat.md/persistence.md#Manifests and archives` (lines 19-25:
-"Archive verification rebuilds the tree and compares the canonical archive
-hash") and `lat.md/provenance-integrity.md#Archive roots` (lines 35-41: root is
-`canonicalHash({runId, entries:[{path,size,hash}]})`, WAL checkpointed first,
-transient files excluded, limits fail closed with `ARCHIVE_TOO_LARGE`, import
-verifies before renaming).
+`verifyRunArchive` must detect a tampered run bundle or archive manifest.
 
-## Source evidence (source-verified)
+## Docs and source
 
-- `buildRunArchive` (`src/farmbench/persistence/archive.ts:139`) checkpoints the
-  SQLite WAL (`:145`, `:116-135`), walks the tree skipping the root
-  `archive.json` and WAL/SHM/lock files (`:163-209`), sorts by path and roots
-  `canonicalHash({runId, entries:[{path,size,hash}]})` (`:148-159`).
-- `verifyRunArchive` (`archive.ts:252`) rebuilds the tree from bytes and compares
-  `canonicalHash(rebuilt) === canonicalHash(archive)` - it never trusts the
-  stored root. `verifyRunArchiveManifest` (`:228`) parses `archive.json`,
-  requires a matching `runId`, then delegates.
-- `verifyRunBundle` (`archive.ts:306`) parses the bundle manifest, validates
-  shape and root (`:320`), checks limits before reading contents (`:323`), and
-  verifies every bundled file's size and SHA-256 against the manifest, rejecting
-  unexpected/missing files (`verifyBundledFiles`, `:487-515`).
-- `importRunBundle` (`archive.ts:331`) stages extraction, rejects
-  symlink/non-regular entries (`:368`, `:425-442`), re-verifies the archive
-  manifest (`:369`) and only then renames into place (`:372`).
-- Limits: `DEFAULT_ARCHIVE_LIMITS` (`archive.ts:64`) and `ArchiveLimitError`
-  (`:73`) with `ARCHIVE_TOO_LARGE`.
+- `lat.md/persistence.md#Manifests and archives` — archives bind the full
+  artifact tree; verification rebuilds the tree and compares the canonical
+  archive hash.
+- `lat.md/provenance-integrity.md#Canonical hashing` — archive root hash chain.
+- `src/farmbench/persistence/archive.ts#verifyRunArchive` (`:253`),
+  `#buildRunArchive` (`:140`), `#writeRunArchiveManifest` (`:215`),
+  `#verifyRunArchiveManifest` (`:229`)
 
-## Runtime probe (runtime-probed, Bun 1.4.5)
+## Runtime probe (seed 1)
 
-Scratch script: `/tmp/opencode/probe-archive-manifest.ts` on a temp directory
-with `a.txt` and `sub/b.txt`.
+A temp run directory held `run.json` and `events.log`; `writeRunArchiveManifest`
+wrote `archive.json` with a 2-entry tree and a 64-character `rootHash`.
 
-| Scenario | `verifyRunArchive` | `verifyRunArchiveManifest` |
+| Step | `verifyRunArchive` | `verifyRunArchiveManifest` |
 |---|---|---|
-| clean tree | true | true |
-| one byte changed in `a.txt` | false | false |
-| extra file added | false | false |
-| `archive.json` rootHash replaced with zeros | n/a | false |
-| expected runId mismatch | n/a | false |
+| clean directory | `true` | `true` |
+| `events.log` replaced with `TAMPERED` | `false` | `false` |
+| original `events.log` restored | `true` | — |
+| supplied archive entry has altered `size` | `false` | — |
 
-Not re-probed at runtime: `verifyRunBundle` / `importRunBundle` (source-verified
-only; the CLI paths are `verify-bundle` and `import-run`).
+The supplied manifest is recomputed, not trusted: changing any entry's size
+(while leaving the root hash) breaks the canonical comparison.
 
-## Observed state changes
+## Observed state / score effects
 
-Verification writes nothing, but `buildRunArchive` runs `PRAGMA
-wal_checkpoint(TRUNCATE)` on `run.sqlite` first, so verification can fold WAL
-bytes into the main SQLite file. That is deliberate (a complete archive needs
-committed rows) and idempotent for an unchanged tree.
-
-## Rejection codes
-
-`false` from `verifyRunArchive`/`verifyRunArchiveManifest`; `ArchiveLimitError`
-with `ARCHIVE_TOO_LARGE`; thrown errors for unsafe paths, non-regular entries,
-unexpected/missing files, checksum mismatch and `Run bundle destination already
-exists`.
-
-## Score effect
-
-A tampered archive cannot be imported or published, and the validity V3 gate
-compares the recomputed root against the declared one
-(`src/farmbench/validity/production-verifiers.ts:287-298`), so a bad bundle
-cannot support a ranked season.
+None. Verification reads the directory and returns a boolean; it never mutates
+files, state, cash or score.
 
 ## Verdict
 
-**PASS.** The claim holds at runtime for tampered bytes, added files and edited
-roots, and the import path verifies before committing. As with any checksum
-manifest, an attacker who rewrites both the tree and `archive.json` consistently
-can make `verifyRunArchive` return true - the external anchor is the root
-published through validity evidence, not the manifest alone.
+**Pass.** A tampered run directory and a tampered archive manifest are both
+detected.
+
+Evidence class: `runtime-probed`.

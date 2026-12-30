@@ -13,6 +13,7 @@ import {
 } from './field-history.ts';
 import type { SoilState } from './soil.ts';
 import { buildManagementZones } from './soil-variable-rate.ts';
+import { buildFieldGridRef } from './spatial/field-grid-ref.ts';
 import type { ZoneState } from './state/realism-contracts.ts';
 import type {
   FarmState,
@@ -518,7 +519,19 @@ export function createFieldZones(
     ...state,
     fields: state.fields.map((candidate) =>
       candidate.id === field.id
-        ? { ...candidate, zones, zoneHistories, zoneSoils }
+        ? {
+            ...candidate,
+            zones,
+            zoneHistories,
+            zoneSoils,
+            gridRef:
+              candidate.gridRef ??
+              buildFieldGridRef({
+                fieldId: candidate.id,
+                widthM: candidate.widthM,
+                lengthM: candidate.lengthM,
+              }),
+          }
         : candidate,
     ),
   };

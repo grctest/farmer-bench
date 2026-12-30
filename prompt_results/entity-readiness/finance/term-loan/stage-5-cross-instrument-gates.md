@@ -1,28 +1,98 @@
-# Stage 5 — Cross-instrument gates (term loan)
+# Stage 5 — Cross-instrument gates
 
-Verdict: **Fully functional**. Claims are **source-verified**; runtime not re-probed.
+## Scope
 
-## Evidence matrix
+Verify `lienSaleGuard`/`SALE_REQUIRES_LIEN_RELEASE`, covenant checks
+(`COVENANT_CHECK_DAY = 306`, thresholds 500,000¢ / 0.6 / 1.2 / 200,000¢), and
+insurance-maintained requirements gate the instrument at every relevant sale or payment
+outlet.
 
-| Gate | Evidence | Result |
+## Covenant set
+
+`src/farmbench/engine/lender.ts#LENDER_COVENANTS` = seven names; thresholds in
+`COVENANT_THRESHOLDS`:
+
+| Covenant | Threshold | Evaluated by |
 |---|---|---|
-| `lienSaleGuard` / `SALE_REQUIRES_LIEN_RELEASE` single authority | `lender.ts#lienSaleGuard` (`:844`) delegates to `lienSaleDecision` (`:856`) which uses `isCollateralPledged`/`hasLienPayoff`/`hasLienRelease` and returns `SALE_REQUIRES_LIEN_RELEASE` with `pay_off_lien`/`release_lien`. `lienSaleStatusForLot` (`:893`) shares the same decision and the `LienSaleStatus` code/enabling tool. | Pass |
-| Every relevant sale outlet calls the guard | Callers found in `tools/registry/structures.ts:230`, `diversification.ts:88`, `logistics.ts:1484` (lot status), `leases.ts:1059`, `markets.ts:208/:764/:1006`, `markets-tool-sell-spot.ts:233`, `manure.ts:90`, `machinery-auction.ts:192/:456`, `machinery.ts:1489`, `markets-specialty.ts:947`, `market-channels.ts:715/:766/:818/:1010`, `crop-animal-expansion.ts:679`; engine side `marketing-contracts.ts:1187`, `market-system.ts:1561`, `perennial-blocks.ts:1182/:1353`, `animal-enterprises.ts:1563`, `fishLienSaleGuard` (`lender.ts:924`). | Pass |
-| Covenant day and thresholds | `LENDER_COVENANTS` seven names (`lender.ts:83-91`), `COVENANT_THRESHOLDS` 500,000¢ / 0.6 / 1.2 / 200,000¢ (`:97-102`), `COVENANT_CHECK_DAY = 306` (`:105`), seven-day cure (`:108`). `covenantResults` (`:475`) evaluates all seven; `checkLenderCovenants` (`:1076`) prices/cures/defaults. | Pass |
-| Covenant inputs from state | `covenantInputsFromState` (`lender.ts:1018`) includes term-loan debt in total debt (`:1025-1034`), year-scoped `newDebtWithoutConsent` marker (`:1054`), and `cropPolicyActiveFor` for `insurance_maintained` (`:1061`). | Pass |
-| Insurance-maintained gate | `cropPolicyActiveFor` (`insurance-engine.ts:36`) excludes lapsed/settled/wrong-crop policies; the covenant is evaluated in `checkLenderCovenants` (day 275 pre-check, day 306+ pricing) and disclosed via `get_lender_status.covenants` (`finance.ts:1663`). | Pass |
-| Collateral headroom / lien release | `pledgedCollateralValueCents` (`credit.ts:962`) skips released ids; `recordLienRelease` (`lender.ts:794`) requires a payoff; `pay_off_lien`/`release_lien` tools (`finance-credit.ts:998/:898`) give the recovery path. | Pass |
-| Memo-only default liens | `LIEN_LOCK_MODE` stays `memo_only` (`transaction-friction.ts:359-374`): unpledged lots are never blocked, explicitly pledged collateral is refused at the tool layer. | Pass |
+| `min_working_capital` | 500,000¢ | `covenantResults` |
+| `max_debt_to_nav` | 0.6 | `covenantResults` |
+| `min_current_ratio` | 1.2 | `covenantResults` |
+| `capex_cap` | 200,000¢ | `covenantResults` |
+| `no_new_debt` | marker | `covenantResults` |
+| `insurance_maintained` | active farm-level crop policy | `covenantResults` |
+| `no_collateral_sale_without_consent` | marker | `covenantResults` |
+
+`covenantInputsFromState` **does** include term-loan debt:
+`totalDebtCents = finance.debtCents + sum(termLoans) + accrued_interest`. That is the
+important state-derivation detail — the inputs are correct.
+
+`checkLenderCovenants` is called from `covenantsNight` only when `hasLenderExposure`
+(`src/farmbench/engine/finance/lending-night.ts` lines 227-232) is true; that predicate is
+`finance.debtCents > 0 || applications.some(startsWith(LENDER_FILED_DOC_PREFIX))`.
+`finance.debtCents` is pinned by `assertStateInvariants` to the operating-line ledger
+(`operating_loan + accrued_interest`) and is **not** increased by `issueTermLoan`. So a
+farm holding only a term loan (no operating line, no filed package) fails the gate and
+skips the Day-306 check entirely — including `insurance_maintained`.
+
+When the check does run: a breach prices a waiver fee (`covenantRemedy`), posts
+`COVENANT_WAIVER` and a `LENDER_CURE_BY_PREFIX` day (`306 + 7 = 313`); passing the cure
+day posts `COVENANT_DEFAULT` and `recordLoanDefaultConsequences` (rating down + lender
+reputation).
+
+## Lien / collateral gates
+
+`lienSaleGuard(applications, collateralId)` and `lienSaleStatusForLot(state, lotId)` share
+`lienSaleDecision`, returning `{allowed:false, code:'SALE_REQUIRES_LIEN_RELEASE'}`
+with `enablingTool: 'pay_off_lien'` (then `release_lien` after a payoff). The gate is
+called from spot, elevator, markets, machinery, structures, leases, manure, specialty,
+logistics, value-added-processing, market-system and postharvest sale paths.
+
+It only bites when a collateral id was actually pledged. `request_credit` accepts
+`collateralId` as an **optional** argument; there is no engine-side requirement, and
+`CALIBRATED_LENDERS.commercialOperating.blanketLien` and
+`equipmentTerm.purchaseMoneySecurityInterest` are declared but never read. So most term
+loans carry no lien at all and the gate is vacuous for them (`TL-09`).
+
+## Insurance-maintained gate
+
+`covenantInputsFromState` uses `cropPolicyActiveFor(state, undefined)` — a farm-level
+test that requires at least one active crop policy. When it runs, a missing policy breaches
+`insurance_maintained`. Per-crop policy gates for named crop sales are separate and apply
+at sale outlets regardless. The binding problem is that the whole covenant check is
+skipped for term-only farms (`TL-08`).
 
 ## Complete trace
 
-- **Public tool / action / schema**: `sell_spot`, `settle_elevator`, `sign_marketing_contract`, `sell_structure`, `sell_product`/fish, energy export, plus `pay_off_lien`, `release_lien`, `get_lender_status`.
-- **Registration and availability predicate**: sale tools live in markets/logistics/machinery/etc. domains; lien gate is an engine helper called inside their handlers, not a separate registry gate.
-- **Handler / engine mutation**: each sale handler calls `lienSaleGuard`/`lienSaleStatusForLot` before removing inventory or posting cash; refusal code `SALE_REQUIRES_LIEN_RELEASE` maps to status `rejected` via `toolStatusForCode` (`registry-types.ts:434`) and is a registered code (`tool-codes.ts:388`).
-- **Scheduler/Night caller**: `covenantsNight` (`lending-night.ts:149`) → `checkLenderCovenants` (`lender.ts:1076`); lien state is read at sale call time, not Night.
-- **Persisted state and invariants**: `programsState.applications` pledge/payoff/release and covenant markers; `assertProgramsState`/`assertStateInvariants` validate marker year segments and cure window (`invariants-extra.ts:1965`).
-- **Observation/alert**: `lenderObservation` (`observe.ts:3954`) publishes pledged ids, payoff-ready ids, released ids, `nextCovenantCheckDay`; `get_lender_status` publishes `covenants`, `covenantInputs`, `pledgedCollateral` (`finance.ts:1660-1768`).
-- **Ledger/NAV settlement**: covenant waiver fee `professional_fees`/`cash` (`lender.ts:1157-1173`); NAV is lien-agnostic by design (`lat.md/scoring.md`, `scoring.ts#computeNav`), recovery priority via `fsa.ts#insolvencyRecovery`.
-- **Evidence class**: **source-verified**; no runtime probe.
+| Element | Detail |
+|---|---|
+| Public tools | no direct covenant tool; `get_lender_status` (read), `release_lien`/`pay_off_lien`/`record_collateral_pledge` (actions) |
+| Registration / availability | `financeToolEntries` / `financeCreditToolEntries`; phases `*` for reads, `M/A/E` for actions; no predicates |
+| Engine mutation | `checkLenderCovenants` → `postLedgerEntry` (waiver fee), `withCovenantMarker`, `recordLoanDefaultConsequences`; `lienSaleGuard` returns a decision only |
+| Scheduler / Night | `covenantsNight` (conditional on `hasLenderExposure`) |
+| Persisted state | `programsState.applications` (breach/waiver/cure/default markers), `funds.lender_spread_step_up_pts`, `finance.defaultedLoanId` |
+| Observation / alert | `lender:covenant` named deadline; `COVENANT_BREACH`/`COVENANT_WAIVER`/`COVENANT_DEFAULT` notices with `get_lender_status`; `SALE_REQUIRES_LIEN_RELEASE` with `release_lien` |
+| Ledger / NAV | waiver fee debit `professional_fees` / credit `cash`; no posting on a clean check |
+| Evidence class | source-verified |
 
-No finding at this stage. Note TL-C's covenant-marker asymmetry is a Night auto-draw issue traced in Stage 4, not a failure of the lien/covenant gate itself.
+## Evidence matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | pass | lien and lender tools registered once; schemas admit actions |
+| Reachable | partial | lien gate reachable only if a pledge exists (`TL-09`); covenant check unreachable for term-only farms (`TL-08`) |
+| Executed | partial | `checkLenderCovenants` is real but skipped by the exposure predicate |
+| Effective | partial | thresholds and insurance test correct when run; coverage is conditional |
+| Observable | pass | breach/waiver/cure notices and `get_lender_status.covenants` disclose state |
+| Settled / durable | pass | marker persistence and fee postings are idempotent per year |
+| Repeatable | partial | second-year check unaware of an unfiled term loan |
+
+## Findings
+
+- **TL-08 (High)** — `covenantsNight` skips the entire covenant set for a term-loan-only farm.
+- **TL-09 (High)** — no collateral requirement; the lien gate never engages for an
+  unpledged term loan.
+- **TL-14 (Medium)** — defaulted loan refinance bypasses the quarantine (details in stage 8).
+
+## What this stage cannot claim
+
+No sale or covenant run was executed; the call-site enumeration is static.

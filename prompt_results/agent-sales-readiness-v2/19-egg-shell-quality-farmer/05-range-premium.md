@@ -1,80 +1,34 @@
-# Stage 5 — Range premium: is `RANGE_EGG_PREMIUM_PCT` applied to eggs sold, or only scored on paper?
+# 05 — Range premium: `RANGE_EGG_PREMIUM_PCT` callers
 
-## What the docs promise
+Docs: `lat.md/community-welfare.md#Housing and pasture` (free-range 1.12× egg premium).
+Source: `src/farmbench/engine/grazing.ts#RANGE_EGG_PREMIUM_PCT` (line 135), `#runHousingPairFixture` (line 937), `src/farmbench/engine/housing.ts#eggPremiumMultiplierFor` (line 299), `src/farmbench/tools/livestock/registry-livestock-sales.ts#eggHousingPremiumMultiplier` (line 318).
 
-[[lat.md/community-welfare.md#Community and welfare#Housing and pasture]]
-publishes the free-range 1.12× egg premium as part of the live housing
-trade-off (community-welfare.md:61-63).
+## Finding: the published constant is not on any live sale path
 
-## The constant and its callers
+`RANGE_EGG_PREMIUM_PCT` is defined as `eggPremiumMultiplierFor('freerange') - 1` (= 0.1200000000000001 in the seed-1 probe).
 
-`RANGE_EGG_PREMIUM_PCT` is defined at
-`src/farmbench/engine/grazing.ts#RANGE_EGG_PREMIUM_PCT` (grazing.ts:135):
+Live-caller trace (source + grep, non-test):
+- `src/farmbench/engine/grazing.ts:1055` — inside `runHousingPairFixture` (`eggBase * (1 + RANGE_EGG_PREMIUM_PCT)`).
+- `runHousingPairFixture` (`grazing.ts:937`) is called only from `tests/unit/engine/housing-grazing.test.ts` (lines 325, 378) — **no production/tool caller**.
+- `tests/unit/wire-canonical-helpers.test.ts:214` also reads the constant.
+- No tool, engine system or settlement path references `RANGE_EGG_PREMIUM_PCT` (grep across `src/`).
 
-```ts
-export const RANGE_EGG_PREMIUM_PCT = eggPremiumMultiplierFor('freerange') - 1;
-```
+So `RANGE_EGG_PREMIUM_PCT` is a **test-fixture-only published constant**. An uncalled premium is a defect per the prompt's own criterion.
 
-Every use in `src/`:
+## The live premium is a different seam (and it does work)
 
-| Site | Context |
-|---|---|
-| grazing.ts:135 | definition |
-| grazing.ts:1055 | inside `runHousingPairFixture` (`grazing.ts:937-1078`) |
+The live range egg premium is `eggHousingPremiumMultiplier` → `eggPremiumMultiplierFor('freerange')` → 1.12 at `sellLivestockProduct` (line 1352). The seed-1 range leg paid `eggHousingPremium: 1.12` (2,273 c for 72 eggs) against `1` for confinement (2,165 c for 78 eggs). So the 12 % range premium **does reach cash** — but through a different symbol than the one the doc names, and the two can drift.
 
-`runHousingPairFixture` itself has **no caller in `src/`**; its only callers
-are test files under `tests/unit/engine/housing-grazing.test.ts`. So
-`RANGE_EGG_PREMIUM_PCT` is a published constant with no production caller: the
-number is scored only in a fixture that the benchmark never runs. This is the
-"uncalled premium" defect named in the audit brief.
+The same file also carries `RANGE_FEED_UPLIFT = 0.1` (used only in the same fixture) and `RANGE_HEALTH_BONUS = 0.25` (live in `livestock-tick.ts:1307`). The matrix's `feedMultiplier` (1.08) is also unused in the live tick, so the fixture's 1.10 is itself misaligned with the published 1.08.
 
-## But the premium itself is live elsewhere
+## What works
 
-The free-range egg premium **does** reach a real sale, through a different
-path:
-
-```
-HOUSING_GUIDE_MATRIX.freerange.eggPremiumMultiplier (housing.ts:196 = 1.12)
-  → eggPremiumMultiplierFor (housing.ts:299-301)
-  → eggHousingPremiumMultiplier (registry-livestock-sales.ts:313-327, call at 325-326)
-  → sellLivestockProduct egg housing stage (registry-livestock-sales.ts:737-740)
-  → settlementStageMultiplier (registry-livestock-sales.ts:1226-1230)
-```
-
-So the finding is specifically that `RANGE_EGG_PREMIUM_PCT` is dead, not that
-the range premium is dead. An agent cannot use the constant, and the
-"range premium is live in the pasture egg accrual" style of claim is not
-supported by a production caller.
-
-Runtime probe (pure helper, fixed inputs):
-
-- `RANGE_EGG_PREMIUM_PCT` = `0.1200000000000001` (floating-point residue of
-  `1.12 - 1`).
-- `eggPremiumMultiplierFor('freerange')` = 1.12, `pasture` = 1,
-  `confinement` = 1.
-- `eggHousingPremiumMultiplier` for a pasture-housed layer = 1.12 (Stage 4,
-  F4).
-
-## Assessment
-
-- **Exposed:** the guide row (`get_herd_guide`) publishes 1.12.
-- **Functional:** the premium is applied at settlement through
-  `eggHousingPremiumMultiplier`.
-- **Dead:** `RANGE_EGG_PREMIUM_PCT` and `runHousingPairFixture`; the fixture's
-  feed uplift (`RANGE_FEED_UPLIFT`, grazing.ts:133, used only at 1009) is also
-  production-dead.
-
-## Findings for this stage
-
-- **F6 (Low):** `RANGE_EGG_PREMIUM_PCT` has no production caller; only the
-  test-only `runHousingPairFixture` reads it, and its value carries a float
-  residue.
+- Free-range does pay a 12 % egg-price premium in settlement (source + runtime, see 04).
+- `eggPremiumMultiplierFor('freerange')` returns 1.12, and the `get_herd_guide` tool advertises the same row.
+- `RANGE_HEALTH_BONUS` is live in the tick (`livestock-tick.ts:1307`).
 
 ## Fixes
 
-- Delete `RANGE_EGG_PREMIUM_PCT` (the sale path already reads the matrix
-  directly), or use it in the settlement stage instead of calling
-  `eggPremiumMultiplierFor` twice.
-- If the pair fixture is meant as acceptance evidence, move it behind the
-  published reference/lens runner so a committed artifact, not a unit test,
-  carries its result.
+1. Delete the duplicate `RANGE_EGG_PREMIUM_PCT` constant (and let the fixture derive from `eggPremiumMultiplierFor('freerange')` directly), or make it the authority used by `eggHousingPremiumMultiplier`; then update the fixture to call the same seam. A published constant with no live caller should not exist.
+2. Align the fixture's feed uplift (`RANGE_FEED_UPLIFT = 0.1`) with the published matrix `feedMultiplier = 1.08` (0.08) or make the matrix value live (see 04).
+3. Keep `lat.md/community-welfare.md` naming the symbol that actually pays (`eggHousingPremiumMultiplier`), not `RANGE_EGG_PREMIUM_PCT`.

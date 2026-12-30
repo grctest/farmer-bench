@@ -1,68 +1,90 @@
-# Neighbour coffee free advice source - entity readiness audit (`neighbour_coffee`)
+# neighbour_coffee — FarmBench individual-entity audit
 
-Audit of the `neighbour_coffee` advice source end to end: identity, zero-fee access, owner-hour and lag
-cost, seeded noisy generation, conflict disclosure, persistence, failure modes and repeatability.
+Entity: the **`neighbour_coffee` free advice source** (Neighbour coffee; accuracy 0.55,
+bias 0.08, 1-day lag, 0.25 owner-hours, 0¢) in
+`prompts/plan-prompt/contractors-25-neighbour-coffee.md`.
 
-## Verdicts
+Re-derived from current source on 2026-12-28. No `bun test`, full check chain or
+live model provider was run. `prompt_results/.../prior/` and `probes/` were not
+touched.
 
-| Dimension | Verdict | Basis |
-|---|---|---|
-| Overall | **Partially functional** | The source is registered once, reachable in every interactive phase, executes, persists and observes; but the owner-hour budget freezes for the rest of the run, the published lag is not applied to half the supported topics, the published accuracy is not a directional probability, and crop-scoped same-day reads collide. |
-| Technical support | **Partially functional** | Exposed / Reachable / Executed pass; Effective passes only for the seven market topics and only through bounded rails; Observable and Settled pass with caveats; Repeatable fails at the source level after at most 64 reads. |
-| Economic viability | **Not verifiable** (no runtime probe authorised) | Source-proven: 0 cash per read, 0.25 owner-hours per read, a run-lifetime 16-hour advice budget, and a bounded but one-sided positive spot-sale multiplier. No committed 365-day neighbour-coffee artifact exists, so profitability is not claimed either way. |
+## Verdict
 
-No live model provider, test suite, check chain or dispatcher probe was run. Every runtime statement below
-is marked **not re-probed**.
+**Partially functional** — source-verified only. The `neighbour_coffee` loop is
+registered, reachable, executed, persisted and observed, but two High defects
+break a 365-day operational loop and the advertised error model:
 
-## Recorded reasoning run
+- `NC-04` — the advice owner-hour counter never resets, so any season of reads
+  permanently blocks itself at 16 accumulated hours (64 `neighbour_coffee`
+  reads).
+- `NC-07` — published accuracy does not bound the realized direction; the draw
+  is bias-dominated.
+- plus `NC-08` (live-tick lag one day late), `NC-09` (lag never applied to
+  weather/equipment topics) and other Medium/Low items.
 
-| Knob | Value |
+- **Technical support:** Partially functional — exposed, reachable, executed,
+  persisted, but the 16-hour counter leaks across days and the lag/error-band
+  semantics are weaker than published.
+- **Economic result:** **Not verifiable** from source; no runtime probe. Only
+  price signals reach settlement, through a ±100 bps capped multiplier
+  (`NC-01`), and the published accuracy is not a directional probability
+  (`NC-07`).
+
+### Recorded fixed framing (for any future probe)
+
+| Field | Value |
 |---|---|
-| Seed | `farmbench-audit-neighbour-coffee-2026` (recorded for any future probe; single-seed results never establish entity profitability) |
-| Ruleset | `realism_v1` (the only ruleset resolved by `src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | `standard` - `src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`, difficulty `standard` (10,000,000 cents fallback capital) |
-| Horizon | 365 days / 1,460 ticks (one crop year; second-season reasoning is described as year 2 arithmetic, not run) |
-| Evidence classes used | `source-verified`; `historical` only for prior-report reconciliation; no `runtime-probed`; no `committed-artifact` specific to this entity |
+| Seed | `nc-audit-2026` (chosen; no runtime probe executed) |
+| Ruleset | default `createRun` rules |
+| Opening scenario | `buildStartingState(catalog)` (default catalog bundle) |
+| Horizon | 365 days, `yearIndex 0`, day 1..365, 4 phases/day |
 
-## Documents
+## Evidence classes
 
-| # | Stage | Document | Verdict |
-|---|---|---|---|
-| 1 | Identity and published profile | [01-identity-and-published-profile.md](01-identity-and-published-profile.md) | Pass |
-| 2 | Zero-fee access and real cost | [02-zero-fee-access-and-real-cost.md](02-zero-fee-access-and-real-cost.md) | Partial |
-| 3 | Advice generation and error band | [03-advice-generation-and-error-band.md](03-advice-generation-and-error-band.md) | Partial |
-| 4 | Lag and decision value | [04-lag-and-decision-value.md](04-lag-and-decision-value.md) | Partial |
-| 5 | Conflict and disclosure | [05-conflict-and-disclosure.md](05-conflict-and-disclosure.md) | Pass |
-| 6 | Observation and persistence | [06-observation-and-persistence.md](06-observation-and-persistence.md) | Pass with caveats |
-| 7 | Failure modes and recovery | [07-failure-modes-and-recovery.md](07-failure-modes-and-recovery.md) | Partial |
-| 8 | Profit, invariants and repeatability | [08-profit-invariants-repeatability.md](08-profit-invariants-repeatability.md) | Not verifiable |
+- **source-verified** — read from the current `src/` tree in this pass.
+- **committed-artifact** — existing tests/fixtures read but not executed.
+- **runtime-probed** — none in this pass.
+- **historical** — superseded notes only.
 
-Cross-cutting fix list: [findings-and-fixes.md](findings-and-fixes.md).
-Method, evidence classes and limits: [verification.md](verification.md).
+## Stage documents
 
-## Finding counts
+- [01-identity-and-published-profile.md](01-identity-and-published-profile.md)
+- [02-zero-fee-access-and-real-cost.md](02-zero-fee-access-and-real-cost.md)
+- [03-advice-generation-and-error-band.md](03-advice-generation-and-error-band.md)
+- [04-lag-and-decision-value.md](04-lag-and-decision-value.md)
+- [05-conflict-and-disclosure.md](05-conflict-and-disclosure.md)
+- [06-observation-and-persistence.md](06-observation-and-persistence.md)
+- [07-failure-modes-and-recovery.md](07-failure-modes-and-recovery.md)
+- [08-profit-invariants-and-repeatability.md](08-profit-invariants-and-repeatability.md)
 
-| Severity | Count | Ids |
-|---|---|---|
-| Critical | 0 | - |
-| High | 5 | NC-04, NC-07, NC-08, NC-09, NC-10 |
-| Medium | 2 | NC-11, NC-12 |
-| Low | 10 | NC-13, NC-14, NC-15, NC-16, NC-17, NC-18, NC-19, NC-20, NC-21, NC-22 |
+## Gate summaries (Section 3 gates)
 
-## Three most important findings
+- [01-exposed.md](01-exposed.md)
+- [02-reachable.md](02-reachable.md)
+- [03-executed.md](03-executed.md)
+- [04-effective.md](04-effective.md)
+- [05-observable-recoverable.md](05-observable-recoverable.md)
+- [06-settled-durable.md](06-settled-durable.md)
+- [07-repeatable-economical.md](07-repeatable-economical.md)
 
-1. **NC-04 (High)** - `adviceOwnerHoursToday` is a run-lifetime counter that no day or year boundary
-   resets, so after at most 64 free reads the 16-hour check refuses every further `get_advice` call for the
-   rest of the run.
-2. **NC-07 (High)** - `accuracy` is published as the probability a read is directionally right, but the
-   live noise bound is too small to ever flip the sign of a non-zero truth, so realised direction is 100%
-   right for every source while the agent is told 55%.
-3. **NC-10 (High)** - the published 1-day lag only schedules a delivered signal for the seven market
-   topics; for `neighbour_coffee` weather and equipment topics the read is permanently
-   `decisionUsable: false` and no later signal ever arrives.
+## Findings and verification
 
-## Scope
+- [findings-and-fixes.md](findings-and-fixes.md) — NC-01..NC-12 with exact
+  symbol fixes and positive/negative regression scenarios.
+- [verification.md](verification.md) — anchor/route verification matrix.
 
-Single source only: `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES` row `neighbour_coffee`
-(accuracy 0.55, bias 0.08, 0 cents, 1-day lag, 0.25 owner-hours, `sellsRecommendation: false`). Crops,
-markets and subscriptions are audited only where an advice read depends on them.
+## Key source map
+
+| Role | Symbol |
+|---|---|
+| Published profile | `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES` |
+| Lookup | `src/farmbench/engine/info-network.ts#adviceSource` |
+| Read generation | `src/farmbench/engine/info-network.ts#adviceObservation` |
+| Quality | `src/farmbench/engine/info-network.ts#adviceQualityMultiplier` |
+| Tool | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` |
+| Owner hours | `src/farmbench/engine/market-advice.ts#chargeAdviceHours` |
+| Lag delivery | `src/farmbench/engine/market-advice.ts#advanceAdviceNight` |
+| Sale bridge | `src/farmbench/engine/market-advice.ts#adviceSalePriceMultiplier` |
+| Persistence | `src/farmbench/engine/info-state.ts#recordAdviceRead` |
+| Invariants | `src/farmbench/engine/state/invariants-extra.ts#assertAdviceState` |
+

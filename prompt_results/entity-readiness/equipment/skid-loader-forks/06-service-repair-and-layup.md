@@ -1,27 +1,61 @@
 # Stage 6 — Service, repair and lay-up
 
-**Stage verdict: Fully functional.** Evidence class: **source-verified**. No runtime probe. The 100 h / 500 km service clock, repair quotes/parts delays and `lay_up_machine`/`applyMachineLayUp` operate on `skid_loader_forks`'s own condition and hours.
+Question: do the 100 engine-hour / 500 km service clock, `repairQuoteCents`,
+parts delays, `coldStartFailureRisk` and `lay_up_machine` / `applyMachineLayUp`
+operate on `skid_loader_forks`'s own condition and hours?
 
-Service clock: `src/farmbench/engine/machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS = 100` (line 237), `#MACHINE_SERVICE_DISTANCE_KM = 500` (line 657), `machineHoursUntilService` (line 240–247), `machineServiceOverdue` (line 747–755, either clock), `machineMaintenanceCostCents` (line 253–262, floored at NAV uplift so service cannot mint NAV). `schedule_maintenance` (`tools/registry/machinery.ts:1610+`) refuses unless `serviceDue`, so a flat-fee reset is not on demand. Night `runScheduledMaintenance` (`machinery-system.ts:673`) applies due service; the odometer advances every phase via `applyMachineOdometer` (line 671), so the 500 km clock is reachable in all rulesets (F-EQ-02 resolved).
+## Verdict gate
 
-Repair: `repair_machine` (`tools/registry/machinery-repair.ts#repairToolEntries`, line 57+) reads `conditionGain` from args (default 20), validates, derives `resumeWorkOrderIds = pausedWorkOrderIdsForMachine(...)` (line 303, engine `machinery.ts#pausedWorkOrderIdsForMachine` line 1178), calls `machineRepairQuote` (`machinery.ts#machineRepairQuote` line 1129) which combines `dealerRepairQuoteCents` → `repairQuoteCents` (line 1042–1054), `repairDowntimeDays` (line 1011–1039) and `repairPartsDelayDays` (line 997–1003, 0/5/2 days), posts `partsCents + labourCents` to repairs and consumes a spare-parts lot for yard repair (line 247–317, 430–441), and calls `repairMachine` (line 466–475) → `withRecomputedResale` on the machine's own condition. Idempotent `lastRepairKey` (line 324–337). `completeReadyRepairs` (`machinery-system.ts:1049–1097`) clears `outOfService` at readyTick and resumes exactly the persisted `repairResumeWorkOrderIds`. `coldStartFailureRisk` (`machinery.ts#coldStartFailureRisk` line 1589, `COLD_START_UPSET_PCT = 0.25` line 1585) feeds both breakdown uplift (line 367–373) and cold-soak loss (`machineColdExposureLossPct`, line 1615–1632) on the forks' own fuel/condition seams; acquisition stamps `winterExposureEligible: true` so a tankless implement is not skipped, and forks additionally has a 70 L tank via `loaderFuelStamp`.
-
-Lay-up: `lay_up_machine` (`tools/registry/machinery-logistics.ts#layUpToolEntry`, order 72.8, `M/A/E`, hand-written closed `inputSchema` with `machineId`/`machine_id`, `structureId`/`structure_id`, `daysUntilFreeze`, `fuelLitres`, `dry_run`, line 1517–1545) is provider-visible. It refuses `NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL`, `UNKNOWN_IMPLEMENT`, `INSUFFICIENT_FUNDS` + `borrow_operating_line`, `MACHINE_BUSY`, `ALREADY_LAID_UP`, returns `PREVIEW_ONLY` for `dry_run`, then posts one balanced 8,500¢ repairs/cash ledger line (`MACHINE_LAY_UP_COST_CENTS = 8_500`, `machinery-system.ts:2356`) and stamps `laidUp`, `layUpStructureId`, `layUpYearIndex`, `layUpThroughYearIndex`, `layUpDay`, `layUpRequested:false`, plus `MACHINE_LAY_UP_NOTICE` (line 1642–1703). Night `applyMachineLayUp` (`machinery-system.ts:2442+`) handles `layUpRequested` in standard runs; `applyMachineColdExposure` (line 2617+) gives laid-up machines no cold loss. `draw_machine_from_layup`/`unlay_machine` are registered as separate entries (machinery-logistics.ts, machinery.ts:2039–2040), so the state is recoverable. COMMON-08 (silent Night no-op) is resolved.
+**Fully functional** (source-verified), with the phantom-tank caveat from stage
+5. No runtime probe.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `schedule_maintenance`, `repair_machine`, `lay_up_machine`, `unlay_machine`, `draw_machine_from_layup` single provider-visible registrations; lay-up schema explicit |
-| Reachable | PASS | `M/A/E`; service due from persisted hours/km; shed/cash/work-order gates visible |
-| Executed | PASS | Night `runScheduledMaintenance`/`completeReadyRepairs`/`applyMachineLayUp`; repair handler posts one priced job and stamps resume list |
-| Effective | PASS | condition/hours/resale restored, `outOfService`/readyTick set, laidUp/cold-exposure exemption applied to the forks record |
-| Observable and recoverable | PASS | `DUE_SERVICE`, `NO_COVERED_STORAGE`, `SHED_FAILED`, `MACHINE_BUSY`, `ALREADY_LAID_UP`, `INSUFFICIENT_FUNDS`; `unlay_machine`/`repair_machine` enabling tools |
-| Settled and durable | PASS | ledger repairs/cash once per repair or lay-up, once-keys, resume stamps, invariant sweeps at effect/tick boundaries |
-| Repeatable and economical | NOT VERIFIED | source-only; second-season persistence of hours/condition proven by stamping but not run |
+| Gate | Fact | Source symbol | Evidence |
+|---|---|---|---|
+| Service clock (hours) | `MACHINE_SERVICE_INTERVAL_HOURS = 100`; `machineHoursUntilService = max(0, 100 - (engineHours - lastServiceEngineHours))`; `machineServiceOverdue` true at 0 or odometer ≥ 500 | `src/farmbench/engine/machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS`, `#machineHoursUntilService`, `#machineServiceOverdue`, `#MACHINE_SERVICE_DISTANCE_KM` | source-verified |
+| Odometer | `applyMachineOdometer` runs unconditionally on every phase in every ruleset (confirmed in `createMachinerySystem` outside ruleset conditional) | `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | source-verified |
+| Service gate | Overdue service refuses binding/activation: `DUE_SERVICE` with `enablingTool: 'schedule_maintenance'`; `schedule_maintenance` tool exists (phase `M/A/E`) | `machinery-configure.ts#resolveFleetBinding`; `machinery.ts` (`name: 'schedule_maintenance'`) | source-verified |
+| Maintenance cost | `machineMaintenanceCostCents` = max(dealer quote for 100-condition gain, NAV uplift) so servicing cannot mint NAV | `machinery.ts#machineMaintenanceCostCents`, `#machineMaintenanceCostCents` | source-verified |
+| Repair quote | `repairQuoteCents(resale, gain, express)` = base `resale*gain/100` ×1.5 if express; dealer quote against resale basis; `machineRepairQuote` combines parts + labour + days + vendor + resume ids | `machinery.ts#repairQuoteCents`, `#dealerRepairQuoteCents`, `#machineRepairQuote` | source-verified |
+| Parts delay | `repairPartsDelayDays(partsInStock, peakSeason)` → 0 if stocked, 5 peak, 2 off-peak; `isPeakRepairSeason` days 110–150 and 270–310 | `machinery.ts#repairPartsDelayDays`, `#isPeakRepairSeason` | source-verified |
+| Downtime | `repairDowntimeDays` = base 2 (gain ≤ 20) or 4 (else) + parts delay − express − yard | `machinery.ts#repairDowntimeDays` | source-verified |
+| Repair mutation | `repair_machine` validates machine, computes gain/cost, refuses full-condition/pending, sets `outOfService`, `readyTick`, persists `repairTimeDays`, `repairVendor`, `partsStatus`, `repairResumeWorkOrderIds`; completion pass restores condition via `repairMachine` and resumes paused orders | `src/farmbench/tools/registry/machinery-repair.ts` (`name: 'repair_machine'`); `machinery-system.ts#createMachinerySystem` | source-verified |
+| Cold start | `COLD_START_UPSET_PCT = 0.25`; `coldStartFailureRisk(winterDiesel, freezing)` = 0 if not freezing or winter diesel, else 0.25; machineCapability emits `COLD_START_REFUSED` with `enablingTool: 'refuel'`; machine carries `coldStartRiskPct` | `machinery.ts#COLD_START_UPSET_PCT`, `#coldStartFailureRisk`; `machine-capability.ts#machineCapabilityVerdict`; `machinery-system.ts` | source-verified |
+| Lay-up tool | `lay_up_machine` (domain `machinery`, phase `M/A/E`); requires covered, intact shed with space (`NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL`); status codes explicit; posts one 8,500¢ `repairs`/`cash` ledger line; stamps `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex`, `layUpDay`, `layUpStructureId` | `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry`; `machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` (8,500) | source-verified |
+| Night lay-up | `applyMachineLayUp` runs on Night: automatic in freezing season, or on `layUpRequested`; checks shed (`coveredShedForNightLayUp`), refuses busy/out-of-service, posts 8,500¢ once, stamps protection, emits `MACHINE_LAID_UP` | `machinery-system.ts#applyMachineLayUp` | source-verified |
+| Lay-up consequence | Laid-up machines are excluded from work capacity/binding (`machineLaidUpForYear`) and cold soak; `laidUp` gates `configure_machine` binding (`MACHINE_LAID_UP`, enabling `unlay_machine`) | `capacity.ts`, `machinery-configure.ts#resolveFleetBinding`, `machinery-system.ts#applyMachineColdExposure` | source-verified |
+| Unlay | `unlay_machine` (phase `M/A/E`) clears the stamp at the storage-prep price | `machinery-logistics.ts#unLayUpToolEntry` | source-verified |
+| Persisted state | `condition`, `engineHours`, `lastServiceEngineHours`, `odometerKm`, `outOfService`, `readyTick`, `repairTimeDays`, `repairVendor`, `partsStatus`, `repairResumeWorkOrderIds`, `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex`, `layUpStructureId`, `winterDiesel` | `state/land-state.ts` | source-verified |
+| Invariants | Laid-up machine must reference an existing shed (`layUpStructureId` invariant); machine condition/resale finite | `invariants.ts` | source-verified |
 
-## Trace
+## Complete trace
 
-`get_machinery_status` (hours/km/service due) → `schedule_maintenance`/`repair_machine`/`lay_up_machine` invoke → engine `machineRepairQuote`/`repairMachine`/`postLedgerEntry` → Night `createMachinerySystem` (`runScheduledMaintenance`, `completeReadyRepairs`, `applyMachineLayUp`, `applyMachineColdExposure`) → `state.machinery.machines` + ledger → dispatcher `assertStateInvariants` → observation. Evidence class: **source-verified**.
+- **Public tools**: `repair_machine` (`M/A/E`), `schedule_maintenance`
+  (`M/A/E`), `lay_up_machine` (`M/A/E`), `unlay_machine` (`M/A/E`),
+  `get_machinery_status` (`*`), `refuel` (`M/A/E`).
+- **Registration / availability**: all in `TOOL_REGISTRY`; phase-gated; no
+  availability predicate.
+- **Handler / engine**: repair handler → `machineRepairQuote` /
+  `repairMachine`; lay-up handler → shed check → ledger + stamps; Night
+  `applyMachineLayUp` for automatic/queued lay-up.
+- **Scheduler / Night caller**: Night pass calls `applyMachineLayUp`,
+  `applyMachineColdExposure`, `repossessExpiredLeases`, `settleMachineSpills`;
+  repair completion pass reads `repairResumeWorkOrderIds`.
+- **Persisted state / invariants**: stamps above; shed reference invariant.
+- **Observation / alert**: `get_machinery_status` exposes hours until service,
+  odometer, parts status, repair time/vendor, lay-up fields, cold-start risk;
+  deadlines alert `shop:due_service` → `schedule_maintenance`; alert for
+  `machine:laid_up` → `unlay_machine`; `machine:condition_service` → repair.
+- **Ledger / NAV**: repair posts repairs/cash; service posts the maintenance
+  cost; lay-up posts 8,500¢ once; NAV machinery value reflects condition.
+- **Evidence class**: source-verified.
 
-Back to the [pack index](README.md).
+## Gaps recorded
+
+- Lay-up requires an owned covered machine shed with free space; a farm with no
+  shed cannot lay up and receives `NO_COVERED_STORAGE` (the enabling path is the
+  separate `barn-and-machine-shed` audit, not this entity).
+- Because `loaderFuelStamp` stamps a 70 L tank on the forks (`F-SLF-04`), the
+  forks independently enters the cold-start regime and can be refueled, which
+  diverges from a tankless attachment.

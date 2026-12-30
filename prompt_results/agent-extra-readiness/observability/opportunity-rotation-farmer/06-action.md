@@ -1,42 +1,50 @@
-# Stage 6 — Action
+# 06 — Action
 
-**Stage question:** can the agent act on a newly surfaced opportunity through a real tool and settle it?
+**Question:** can the agent act on a newly surfaced opportunity through a real tool and settle it?
 
-## Documented contract
+**Outcome:** **Yes for the newly surfaced apiary and ancillary levers; the lever entry is actionable and reaches settlement/validation.** For `pond`/`energy` the advertised action is gated by unstated prerequisites (owned field, capital) that the observation's `requires` text does not mention.
 
-The audit prompt requires every action on offer to be genuinely exposed, reachable and functional ("real state mutation and settlement, not a no-op or notice-only result"). `lat.md/tools.md#Dispatcher sessions` says the dispatcher enforces phase and state gates before any handler runs.
+## Contract (documented)
 
-## What works
+- `lat.md/tools.md#Observations` — "each observation entry carries `tool`, `label` and `requires` so a text-only agent can act on it."
+- `lat.md/tools.md#Dispatcher sessions` — `invokeTool` enforces rounds, phase gates, validation, idempotency; a handler returns a replacement state that the dispatcher commits.
+- `lat.md/state-model.md#Active domains` — state presence drives active domains.
 
-1. **Apiary pivot, end to end.**
-   - `manage_bees` is registered at order 82, `domain: 'apiary'`, `phase: 'M/A/E'` (`src/farmbench/tools/livestock/apiary.ts` 42–54).
-   - `action: 'establish'` validates the apiary catalog, colony cap and cash, then allocates a colony id, posts a balanced `apiary`/`cash` ledger entry and appends the colony (`registry-livestock-bees.ts` 273–354).
-   - The next observation sees the apiary active and `bees` at relevance 35, so the lever is surfaced (`profit-opportunities.ts` 837–838).
-   - Following the lever, `manage_bees` supports feed/water/treat/harvest. `harvest` settles a real inventory lot and cash (`registry-apiary-harvest.ts#harvestApiaryHoney` 62, ledger at 358, inventory at 377, cash at 394). Harvest is evening-gated, which matters below.
-2. **Livestock pivot.** `buy_livestock` (`tools/livestock/livestock.ts` 106 → `registry-livestock-sales.ts#buyLivestock`) creates herd state; `manage_livestock` (`registry-livestock.ts#manageLivestock`, 251) dispatches through a real handler table and posts ledger entries. Dairy herds raise `dairy` to 31 and enter the slice.
-3. **Pond pivot action is real.** `build_fish_pond` is registered at order 149, `phase: 'M/A/E'`, and calls `buildFishPond` which appends a pond (`crop-animal-expansion.ts` 474–509; `animal-enterprises.ts` 1098, 1195). The action works even though its lever does not surface (ORF-05).
-4. **Every advertised tool name is validated against the live registry** before projection (`profit-opportunities.ts` 1058–1059), so an opportunity never points at an `UNKNOWN_TOOL`.
+## Source trace (with live callers)
 
-## What is broken or missing
+- Observation opportunity entry: `src/farmbench/engine/observe.ts:6000-6012` (`tool`, `label`, `requires`, `enablingTool`); type at `:3197-3204`.
+- `get_observation` handler: `src/farmbench/tools/registry/observe.ts:328-380`.
+- Dispatcher path: `src/farmbench/runner/dispatcher.ts:961` (`invokeTool`) → `:1124` (`invokeToolCore`).
+- New domain action handlers:
+  - apiary: `src/farmbench/tools/livestock/apiary.ts:46` (`manage_bees`) → establish branch `registry-livestock-bees.ts:336-405` (posts ledger, appends colony, sets cash).
+  - ancillary: `src/farmbench/tools/registry/finance.ts:2928` (`record_ancillary_income`) — caps and posts to the ledger.
+  - pond: `src/farmbench/engine/animal-enterprises.ts:1186` (`buildFishPond`) — gates on owned parcel, field use, pond duplicate, capital.
+  - energy: `src/farmbench/tools/registry/diversification.ts:218` (`convert_field_to_energy`), `convertFieldToEnergy` in `diversified-enterprises.ts`.
 
-### ORF-04 (Medium) — opportunities are phase-blind, and `sell_spot` is evening-only
+## Observed evidence (`seed 1`)
 
-`visibleProfitOpportunities(state)` receives the full `FarmState` (including `clock.phase`) but never reads the phase, and `buildObservation` projects the list in every phase. The tool registry, by contrast, is phase-filtered by `availableToolsForState(state, phase)` (`registry.ts` 1054–1088) and the dispatcher rejects a wrong-phase call with `PHASE_NOT_ALLOWED` and `declaredPhase` (`dispatcher.ts` 1178–1191).
+| Action on surfaced lever | Result |
+|---|---|
+| `manage_bees {action:'establish'}` (after `bees` domain absent) | `OK`; colony `B-001`; cash debited; domains gain `apiary,bees`; observation shows `bees` |
+| `manage_bees {action:'inspect'}` | `OK` (colony readback) |
+| `manage_bees {action:'harvest'}` in morning | `VALIDATION_ERROR` `requiredPhase: evening` (documented phase gate) |
+| `manage_bees {action:'harvest'}` in evening, day 1 | `INSUFFICIENT_INVENTORY` `{honeyKg:0, availableLb:0}` (expected before honey production) |
+| `record_ancillary_income {offFarmHours:10, wageCentsPerHour:2000}` | `OK`; `grossCents: 20000`, `recordedCents: 6000` (phase cap applied); ledger cash moves |
+| `buy_land {parcelId:'home_place_40'}` | `OK`; `totalCents: 7344000`; critical slot becomes `sell_structure` |
+| `build_fish_pond {fieldId:'F-001', acres:40}` | `FIELD_NOT_OWNED` (`enablingTool: buy_land`) |
+| `build_fish_pond` after buying the parcel | `INSUFFICIENT_FUNDS` 16,000,000 vs ~2,660,000 cash (`enablingTool: borrow_operating_line`, line max 5,000,000) |
+| `convert_field_to_energy {technology:'solar', fieldId:'F-001'}` | `INSUFFICIENT_CASH` 36,000,000 vs 10,000,000; without `technology` `VALIDATION_ERROR` (schema requires it) |
 
-Concrete case: `sell_spot` is declared `phase: 'E'` (`markets-tool-sell-spot.ts` 128–133), and the prompt template itself says "Evening-only tools: sell_spot, schedule_maintenance" (`prompt.ts` 147). Yet whenever `sell_spot` ranks into the observation (e.g. after the sell-side criticals with higher relevance are gone), a morning or afternoon prompt presents it as an opportunity; calling it returns `PHASE_NOT_ALLOWED`. During the reflection window the same list is shown while only memory, `end_day`, `reflect` and read-only tools are admissible (`registry.ts` TOOLS_BY_PHASE note at 977–982; dispatcher reflection guard), so most mutation levers are dead ends there too.
+## Findings
 
-**Fix:** filter/annotate opportunities by phase before projection: either pass `clock.phase` into `visibleProfitOpportunities` and drop levers whose tool is not `isToolAvailableInPhase`, or add `callableNow: boolean` plus the declared phase to `OpportunityObservation`. In reflection, show only read-only/clock levers. Add a test that every observed opportunity's tool is in `availableToolsForState(state, phase)` for all four phases.
+- **What works:** the observation entry carries enough information (`tool`, `label`, `requires`) for a text-only agent to call the advertised tool; the newly surfaced apiary and ancillary levers execute and settle real cash/state through the dispatcher.
+- **Broken / misleading:**
+  1. The `pond` lever's `requires` says only "cash for pond capital" (`profit-opportunities.ts:323`) while the handler also requires an **owned** field and a full-field acreage; the first call fails with `FIELD_NOT_OWNED`.
+  2. The `pond` lever advertises `build_fish_pond` forever; after a pond exists it should switch to the next-step tool (`stock_fish_pond`), mirroring the existing `sell_power_export` tool-swap at `profit-opportunities.ts:1059-1068`.
+  3. `get_profit_levers` marks `available: true` for `pond`/`energy`/`postharvest_line` on day 1 although the underlying action fails; the availability boolean is not a true actionability flag.
+- **Evidence class:** `source-verified`, `runtime-probed (seed 1)`.
 
-### Related action defects already filed
+## Fix pointers
 
-- **ORF-03 (High):** several levers advertise tools whose real preconditions are unmet (storage without a root lot, pond without an unoccupied field, processing without a market-ready herd). The call reaches a handler and is rejected, so the "action" consumes a round without settlement.
-- **ORF-05 (Medium):** a pond pivot produces a working action (`build_fish_pond`) but no visible lever, so the agent must discover the tool elsewhere.
-- **ORF-11 (Medium):** for text-only agents `get_profit_levers` is outside the 200-name prompt slice, so the action surface for non-sliced levers is not discoverable.
+- **F-03** in [findings-and-fixes.md](findings-and-fixes.md): align `opportunityAvailable`/`requires` with the handler's preflight (owner tenure + capital), and swap the pond tool after construction.
 
-## Settlement check
-
-For the levers that do surface, settlement is real: `manage_bees`/`manage_livestock` handlers post balanced ledger entries and mutate inventory/head, and `sell_cull`/`poultry` route to the shared livestock sale gates. No observed opportunity is notice-only. The failures are reachability and precondition mismatches, not missing settlement.
-
-## Verdict
-
-**Partial (ORF-04, plus ORF-03/05).** Acting and settling works for the apiary and livestock pivots; the phase contract is not enforced on the advertised list, and several advertised actions are unreachable or reject on preconditions.

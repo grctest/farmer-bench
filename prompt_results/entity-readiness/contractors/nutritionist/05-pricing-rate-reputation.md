@@ -1,47 +1,62 @@
-# Stage 5 - Pricing, rate curves and reputation
-
-Fixed audit parameters: seed `farmbench-audit-nutritionist-01` · ruleset `realism_v1` ·
-canonical `standard` opening · 365-day horizon · runtime **not re-probed**.
+# 5. Pricing, rate curves and reputation
 
 ## Scope
 
-Is the 12,000-cent fee fixed and charged once? Is 0.82/0.10 applied rather than
-caller-controlled? Does brief quality bound the reply? Is the conflict persisted and
-read? Can any brief or argument mint cash or inflate accuracy?
+Verify the 12,000¢ fee is fixed by `SPECIALISTS` and charged once to
+`professional_fees`; reliability is 0.82 with 0.10 bias and is never
+caller-controlled; `briefQuality = clamp(0.6 + length/200, 0.5, 1)` bounds the
+reply improvement; the conflict flag is persisted and read; and no brief or
+argument can mint cash or inflate accuracy beyond the published model.
 
 ## Evidence matrix
 
-| Gate | Evidence | Result | Class |
-|---|---|---|---|
-| Fee fixed | `SPECIALISTS.nutritionist.costCents` 12,000 (`consultation.ts:53-60`); only the vet gets a standing multiplier (`:464-474`); invariant requires `request.costCents === specialist.costCents` for non-vet (`invariants-extra.ts:1587-1592`) | Pass | source-verified |
-| Charged once | One `postLedgerEntry` at booking (`:523-539`); reply path posts nothing (`:593-788`) | Pass | source-verified |
-| Accuracy/bias | `skill = accuracy * briefQuality`, `confidence = clamp(0.3..1, skill - bias + (draw-0.5)*0.2)` (`:621-631`); constants are engine literals, not args | Pass | source-verified |
-| Brief bounds | `briefQuality = min(1, max(0.5, 0.6 + trimmed.length/200))` (`:497`); confidence cannot exceed 0.82 because `skill <= 0.82` and noise is symmetric ±0.1 | Pass | source-verified |
-| Conflict persisted | `conflictOfInterest: specialist.conflict` at booking (`:518`); invariant requires it equal the catalog flag (`invariants-extra.ts:1598`); `conflictNoted` written at reply (`:705`); apply reads both (`:877-890`) | Pass | source-verified |
-| No cash mint | No code path creates cash from the brief; the only postings are the fee debit and the cancel refund/forfeit (`:523-539`, `:1546-1578`) | Pass | source-verified |
-| Standing prices | Nutritionist standing is published (`nutritionistConsultStanding`, `:1657-1668`) but never applied to fee, terms or confidence (NUT-M6) | Gap | source-verified |
+| Check | Tool / schema | Handler | Mutation | Persistence / invariant | Observation | Ledger / NAV | Symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Catalog fee | `costCents: 12000` | `requestConsultation` | fee = `round(12000 * standing multiplier)` | invariant allows ±10% for standing-priced specialists | status `specialists[].costCents` + `costCents` in alert | `professional_fees` debit / `cash` credit once | `SPECIALISTS.nutritionist` | source-verified |
+| Fee charged once | `manage_consultation action=request` | `requestConsultation` | one `postLedgerEntry` | `record.costCents` | status | once per booking | `requestConsultation` | source-verified |
+| No re-charge on reply | — | `advanceConsultationNight` | no ledger | — | — | none | `advanceConsultationNight` | source-verified |
+| Accuracy 0.82 | `SPECIALISTS` | `advanceConsultationNight` | `skill = accuracy * briefQuality` | `confidence` in [0.3,1] | status `confidence` | — | `SPECIALISTS` | source-verified |
+| Bias 0.10 | `SPECIALISTS` | `advanceConsultationNight` | `confidence = (skill - bias + (draw-0.5)*0.2)`, `actionDraw = draw - bias` | — | status | — | `advanceConsultationNight` | source-verified |
+| Brief quality formula | `briefQuality` | `requestConsultation` | `min(1, max(0.5, 0.6 + len/200))` on stored text | stored on record | alert/status | — | `requestConsultation` | source-verified |
+| Brief cap | `MAX_BRIEF_CHARS = 4000` | `requestConsultation` | rejects over-long; grades stored text | — | `VALIDATION_ERROR` | no charge | `requestConsultation` | source-verified |
+| Conflict durable | `conflictOfInterest` / `conflictNoted` | request + Night | from catalog only | `assertConsultationState` equality | status/alert | — | `advanceConsultationNight` | source-verified |
+| No cash mint / accuracy inflation | schema rejects unknown args; brief only affects quality | — | no cash path from brief | invariants validate `costCents`, `briefQuality` | — | — | `assertConsultationState` | source-verified |
 
-## Full trace
+## Trace
 
-1. The provider can only send a brief string and the specialist/topic ids. The fee comes
-   from the engine table.
-2. Brief quality is a monotone, capped function of length, so a longer brief raises the
-   confidence ceiling but never the published accuracy.
-3. The bias term is subtracted from skill and also shifts the suggestion draw toward the
-   front of `CONFIDENT_CONSULT_SUGGESTIONS` (`treat` first) for a conflicted specialist
-   (`:632-641`). The nutritionist's conflict is disclosed on the record.
-4. The booked fee is the catalog fee for the nutritionist; the vet's is the only one
-   priced by standing.
-5. Cash can only move through the balanced ledger entry; there is no caller-supplied
-   price or quantity in the consultation tool.
+- **Fee:** `requestConsultation` reads `SPECIALISTS.nutritionist.costCents`
+  (12,000). The effective fee is multiplied by
+  `reputationServiceFeeMultiplier(getReputationScore(state,
+  COUNTERPARTY.nutritionist))`, i.e. `1.0` at neutral 50 and 0.95..1.05 across
+  0..100 standing (see NUTR-06). The exact same `feeCents` is posted as a
+  balanced `professional_fees` debit / `cash` credit and copied into
+  `record.costCents`.
+- **Reply accuracy:** `advanceConsultationNight` computes
+  `skill = 0.82 * request.briefQuality`;
+  `confidence = clamp(round((skill - 0.10 + (draw-0.5)*0.2)*1000)/1000, 0.3, 1)`.
+  The confidence ceiling with `briefQuality = 1` is 0.82; the published bias
+  lowers expected confidence and shifts the suggestion draw toward the
+  action end.
+- **Brief quality:** `briefQuality = Math.min(1, Math.max(0.5, 0.6 +
+  storedBrief.length / 200))`; retained text is capped at 4,000 chars (and the
+  test clips the stored brief at 500). So a longer brief cannot buy more than
+  0.82 accuracy.
+- **Conflict:** `conflictOfInterest` is set at booking from
+  `SPECIALISTS.nutritionist.conflict` and `assertConsultationState` rejects any
+  record whose flag differs from the catalog. `conflictNoted` is written at
+  reply time.
+- **Forgery:** the tool schemas reject unknown properties; no brief/argument
+  reaches the fee or accuracy calculations (the handlers ignore caller
+  `cost`, `accuracy`, `confidence`).
 
-## Findings
+## Caveat
 
-- **NUT-M6** (Medium): standing is persisted and reported but has no economic effect.
-- **NUT-L7** (Low): brief quality is graded on the untruncated length while only 500
-  characters are stored.
+The advertised "fixed" fee is standing-scaled (NUTR-06); status exposes
+`nutritionistStanding` so the multiplier is discoverable. The rating curve
+itself is bounded to 0.82 / 0.10 and cannot be inflated by caller input.
 
-## Stage result
+## Stage outcome
 
-**Partial.** The fee, accuracy/bias model and brief-quality bound are honest and
-caller-proof; the published nutritionist standing is economically inert.
+**Settled / pricing: mostly functional (source-verified).** Fee posting,
+accuracy/bias bounds, brief-quality clamp and conflict persistence are live;
+fee scaling is a Low documentation/discoverability deviation.

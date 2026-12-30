@@ -1,107 +1,32 @@
-# Stage 3 — Advice observation
+# 03 — Advice observation: seeded noisy signal with documented bias and lag
 
-**Question:** does `adviceObservation` produce a seeded noisy signal with the
-documented bias and lag?
+**Requirement:** `adviceObservation` must produce a seeded noisy signal with the documented bias and lag, and a paid read must deliver a decision-usable signal after the lag.
 
-**Verdict: WORKS, WITH AN INVERTED QUALITY FACTOR.** Bias, seeded noise, lag and
-the coarse band are all real. The multiplier that folds source quality into
-fidelity points the wrong way.
+## What works (source-verified + runtime-probed)
 
-## What the docs promise
+The live read path is:
 
-`lat.md/information-programs.md`: `adviceObservation` pulls the reported value
-toward the source bias with noise scaled by `1 - accuracy`, rounds to two
-decimals, and publishes a coarse band in 0.25-unit buckets floored by
-`MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15`. The band comes from published
-parameters, never the realized noise draw. `lat.md/scheduler.md` (Economy,
-information and capacity) repeats that the band cannot algebraically recover
-hidden truth.
+`get_advice` → `adviceObservation` → `makePendingAdviceRequest` → Night pass (`finance-system.ts` → `advanceAdviceNight`) → `adviceObservation` → `deliveredSignals[signalRef]` → `get_advice {signalRef}` / `sell_spot {signalRef}`.
 
-## What the code does
+1. **Seeded noise.** `get_advice` draws `noise` from the isolated `advice` stream (`uniform(seed, 'advice', day, rngPhaseCoordinate(year, phase, 'advice', sourceId), 0)`), scales it by `fidelityMultiplier * stalenessMultiplier` (staleness `1 + lagDays * 0.15`), and passes it to `adviceObservation(sourceId, truth, noise, fidelityMultiplier)`.
+2. **Bias pulls the value.** `src/farmbench/engine/info-network.ts#adviceObservation` computes `value = truth * (1 + bias) + noise * (1 - accuracy) * |truth|` and rounds to 2 decimals. On seed 1, `market_analyst` (accuracy 0.6, bias 0.1) returned `value: 454.54` against a request-day corn quote, with `accuracy: 0.6`, `bias: 0.1`, `conflictOfInterest: false`. Evidence: `probes/probe-orientation.seed1.out` (`GET_ADVICE_PRICE_READ.observation`).
+3. **Coarse published error band.** `errorBand = ceil(((bias + (1 - accuracy)) * max(1, |rounded|) * 1.5 * fidelity) * 4) / 4`, where `fidelity` is clamped to `MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15..1`. On seed 1 the analyst read returned `errorBand: 170.5` on `value: 454.54`. The band is computed from published parameters, never from the realized noise draw.
+4. **Fidelity chain applies.** `fidelityMultiplier = max(0.15, min(1, sensorMultiplier * subscriptionMultiplier * adviceQualityMultiplier(source.id) * knowledgeFlagReduction))`. For `market_analyst` with quality `accuracy - bias = 0.5`, `observationFidelity: 0.5` and `errorBandBeforeSensor == errorBandAfterSensor == 170.5`. Evidence: `probes/probe-orientation.seed1.out`.
+5. **Lag schedules delivery.** `makePendingAdviceRequest` sets `dueAt = addInfoDays(requestDay, lagDays)` and `expires = addInfoDays(dueAt, ADVICE_SIGNAL_FRESHNESS_DAYS)`. On seed 1: request day 1, `lagDays: 1`, `dueAt: day 2`, `observedAt: day 2`, `expiresAt: day 4` (read clock), `signalExpiry: day 5` (decision clock), `capBps: 100`, `standingEffect: 'none'`. Evidence: `probes/probe-signal-to-sale.seed1.out` (`DELIVERY`).
+6. **Immediate read is provisional.** The purchase response marks `decisionUsable: false`, `advisoryOnly: false` for price, `provisional: true`, and carries the staged `signalRef` and `decisionUsableAt`. Only the delivered signal is decision-usable.
+7. **Read retention.** `recordAdviceRead` retains the read with `expiresAt`, and `get_observation.info.adviceReads` publishes value, errorBand, ageDays, deliveredLagDays, confidence and questionFit (`probes/probe-rumour-and-delivery.seed1.out` `AFTER_BUY_OBSERVATION.adviceReads`).
+8. **Dedupe.** A repeated source/topic/day read is refused with `DUPLICATE_ADVICE_REQUEST` before any charge (`probes/probe-orientation.seed1.out` `DUPLICATE_READ`).
 
-`src/farmbench/engine/info-network.ts#adviceObservation` (info-network.ts:429–468):
+The Night hook is live: `src/farmbench/engine/finance-system.ts` calls `advanceAdviceNight(next, ctx.clock)` inside the finance system, which is always assembled in `createStandardSystems` (`src/farmbench/engine/systems.ts` names `finance` as always-run).
 
-- validates finite `truth` and `noise`;
-- `spread = 1 - accuracy`;
-- `value = truth * (1 + bias) + noise * spread * |truth|`, rounded to 2 dp;
-- clamps the fidelity multiplier to `[MIN_ADVICE_ERROR_BAND_MULTIPLIER, 1]`;
-- `errorBand = ceil((|bias| + spread) * max(1, |rounded|) * 1.5 * fidelity * 4) / 4`.
+## What is broken or missing
 
-`get_advice` builds the noise from the `advice` RNG stream, scaled by the sensor,
-subscription, source-quality and knowledge-flag factors and by
-`stalenessMultiplier = 1 + lagDays * 0.15`
-(`src/farmbench/tools/registry/info-advice.ts:560–603`). It records the
-observation in an `AdviceRead` and stages a `PendingAdviceRequest` carrying the
-noise and fidelity; `#advanceAdviceNight` materialises the delivered
-`PriceSignal` with the same captured noise (`market-advice.ts:371–425`).
+### No delivery notice or alert when a due signal becomes usable (Low)
 
-### The quality multiplier is inverted
+`advanceAdviceNight` moves the request from `pendingAdviceRequests` into `deliveredSignals` and sets `lastPriceSignal`, but nothing publishes a notice or alert. `get_observation` continues to show `info.pendingAdvice` only while the request is pending; after delivery the pending entry simply disappears (`probes/probe-rumour-and-delivery.seed1.out` `AFTER_DELIVERY_OBSERVATION.pendingAdvice: []`). The agent must remember the `signalRef` from the purchase response and re-query `get_advice {signalRef}` (or read `adviceSignalView`) after `dueAt`. Combined with F1 (the `marketing.adviceSignal` slice is pruned), delivery is not proactively discoverable.
 
-`#adviceQualityMultiplier` returns `clamp(accuracy - bias) * (sells ? 0.9 : 1)`
-clamped to `[0.15, 1]` (info-network.ts:490–498) — a *quality* score where higher
-is better. It is then multiplied into the same chain as sensor, subscription and
-knowledge-flag multipliers (info-advice.ts:560–569), where lower means *less
-noise*, and the same number multiplies the published `errorBand`
-(info-network.ts:453–458). So a better source gets more noise and a wider band.
+Fix in `findings-and-fixes.md` F3.
 
-The same helper is consumed by `src/farmbench/engine/equipment-advice.ts` as a
-quality term (`quality = accuracy * fidelity * (1 - bias)`, equipment-advice.ts:47–53),
-which only makes sense if higher is better. One helper cannot be both.
+## Verdict for this stage
 
-Seed-1 pure-function probe (`adviceObservation` at each source's actual quality
-versus at fidelity 1):
-
-```
-source quality bandAtQuality bandAtFidelity1
-neighbour_coffee 0.47 202 429.5
-extension_bulletin 0.76 139.75 183.75
-crop_consultant 0.666 145.5 218.5
-herd_veterinarian 0.86 94 109.25
-farm_lender 0.57 211.5 371
-equipment_dealer 0.405 200.5 495
-market_analyst 0.5 206.25 412.5
-paid_weather_service 0.81 116.75 144
-```
-
-The worst-quality source (`equipment_dealer`, 0.405) gets its band cut by 59.5%;
-the best (`herd_veterinarian`, 0.86) by only 14%. That is the opposite of the
-function's own comment ("Biased or conflicted sources tighten the published error
-band less than clean, accurate ones").
-
-### The band is not a guaranteed bound but does cover in the probe
-
-The `AdviceObservation` comment says the scale "is not a guaranteed upper bound".
-A seed-1 probe at lag 1 over 10,000 draws found the band covered the realized
-error 100% of the time for `neighbour_coffee`, `market_analyst` and
-`herd_veterinarian` (worst error/band 0.65–0.67). That is honest: it is a coarse
-scale, not a theorem.
-
-## What works
-
-- Seeded noise comes from a registered `advice` stream; no hidden truth or noise
-  draw is published.
-- Bias and lag reach the value; the band is derived from published parameters.
-- The fidelity floor of 0.15 prevents a paid multiplier from narrowing the band
-  to zero.
-
-## What is broken or missing for an AI agent
-
-- The published precision ordering is inverted: paying for a subscription or
-  holding a knowledge flag narrows the band (correct), but choosing a
-  higher-quality source widens it (wrong).
-- `MIN_ADVICE_ERROR_BAND_MULTIPLIER` is applied as a floor on fidelity; because
-  fidelity multiplies the band, the floor also caps how much the band can be
-  narrowed by source quality, but in the wrong direction.
-- The `AdviceRead` cap is 16 (`src/farmbench/engine/info-state.ts:205–245`); a
-  busy advice day silently drops older reads.
-
-## Fixes
-
-- In `get_advice`, use a noise multiplier derived from `1 - adviceQualityMultiplier(source.id)`
-  (or divide the noise by the quality) while keeping `equipment-advice.ts` on the
-  quality scale.
-- Multiply `errorBand` by the same noise multiplier, never by the raw quality.
-- Add a unit guard: for two sources, the lower-quality one must not publish a
-  smaller band at equal |noise|.
-
-Related findings: F2, F3.
+**Works.** `adviceObservation` is seeded, biased and lagged as documented, and the delivered signal is stored in persisted state and readable through `get_advice`.

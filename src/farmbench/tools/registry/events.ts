@@ -12,6 +12,8 @@ import {
   armDisasterCampaign,
   compoundEventFactor,
   DERECHO_LIVE_WIND_BAND_MPH,
+  DISASTER_CAMPAIGN_ARMING_COST_CENTS,
+  floodLiveBandForState,
   HEAT_DOME_MIN_DURATION_TICKS,
   HEAT_DOME_REQUIRED_HOT_DAYS,
   HEAT_DOME_TRIGGER_TEMP_C,
@@ -32,6 +34,7 @@ import {
   activeCompoundDisasters,
   COMPOUND_DISASTER_CAMPAIGNS,
   compoundDisasterSchedule,
+  heatDomeSpellWindow,
 } from '../../engine/weather.ts';
 import {
   asRecord,
@@ -52,6 +55,29 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Return revealed event records. Use action=summary for staged, magnitudes and affected systems; action=chains for lifecycle-chain status; default returns the raw event list.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['list', 'summary', 'stages', 'chains', 'chain_status'],
+          },
+          view: {
+            type: 'string',
+            enum: ['list', 'summary', 'stages', 'chains', 'chain_status'],
+          },
+          eventId: { type: 'string' },
+          from_day: { type: 'integer' },
+          to_day: { type: 'integer' },
+          days: { type: 'integer' },
+          limit: { type: 'integer', minimum: 1, maximum: 25 },
+          cursor: { type: 'integer', minimum: 0 },
+          mode: { type: 'string' },
+          year_index: { type: 'integer' },
+          zone_id: { type: 'string' },
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const action =
@@ -105,11 +131,22 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Return the calibrated heat-dome trigger, return interval, enabled pack status and hot-day streak before impact. Read-only.',
+        'Return the calibrated extreme trigger, return interval, enabled pack status and live band for any calibrated extreme id (heat_dome, major_flood, derecho, severe_drought, severe_hail, late_spring_frost, early_autumn_freeze, blizzard). Pass includeDeclaredTrigger for the declared trigger and live band. Read-only.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          eventId: { type: 'string' },
+          includeDeclaredTrigger: { type: 'boolean' },
+          include_declared_trigger: { type: 'boolean' },
+        },
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const eventId = stringArg(input, 'eventId') || 'heat_dome';
-        const includeDeclaredTrigger = input['includeDeclaredTrigger'] === true;
+        const includeDeclaredTrigger =
+          input['includeDeclaredTrigger'] === true ||
+          input['include_declared_trigger'] === true;
         const declaredBasis = includeDeclaredTrigger
           ? extremeTriggerBasis(eventId)
           : undefined;
@@ -137,6 +174,16 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
             annualProbability: extremeAnnualProbability(eventId),
             triggered,
             enablingTool: 'get_events',
+            ...(eventId === 'severe_drought'
+              ? {
+                  severityBand: {
+                    yieldLossMidpoint: extremeSeverityMidpoint(
+                      'severe_drought',
+                      'yieldLoss',
+                    ),
+                  },
+                }
+              : {}),
             ...(heatDome
               ? {
                   armedThisYear: heatDomeArmedForYear(
@@ -153,6 +200,12 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
                     state.clock.yearIndex,
                     state.clock.day,
                   ),
+                  spellWindow:
+                    heatDomeSpellWindow(
+                      seed,
+                      state.clock.yearIndex,
+                      enabledPack,
+                    ) ?? null,
                   pollinationLossPerDayPct: extremeSeverityMidpoint(
                     'heat_dome',
                     'cornPollinationLossPerDay',
@@ -181,7 +234,18 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
                         }
                       : declaredBasis.liveTriggerKind === 'hot-day-streak'
                         ? heatDomeLiveBand()
-                        : { kind: 'unmodelled' },
+                        : declaredBasis.liveTriggerKind === 'inundation-band'
+                          ? {
+                              kind: 'inundation-band',
+                              ...floodLiveBandForState({
+                                state,
+                                seed,
+                                climate: state.climate,
+                                yearIndex: state.clock.yearIndex,
+                                day: state.clock.day,
+                              }),
+                            }
+                          : { kind: 'unmodelled' },
                 }),
           },
         };
@@ -197,8 +261,51 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Return the active compound-disaster campaign schedule, currently active stages and the overlap loss factor. Read-only.',
-      invoke: (state) => {
+        'Return the active compound-disaster campaign schedule, currently active stages and the overlap loss factor. Pass campaignId (and optional startDay) to preview a shipped campaign schedule without arming. Read-only.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          campaignId: { type: 'string' },
+          startDay: { type: 'integer', minimum: 1, maximum: 365 },
+        },
+      },
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const requestedCampaignId = stringArg(input, 'campaignId');
+        const requestedStartRaw = input['startDay'];
+        const requestedStartDay =
+          typeof requestedStartRaw === 'number' &&
+          Number.isSafeInteger(requestedStartRaw) &&
+          requestedStartRaw >= 1 &&
+          requestedStartRaw <= 365
+            ? requestedStartRaw
+            : undefined;
+        if (
+          requestedCampaignId.length > 0 &&
+          COMPOUND_DISASTER_CAMPAIGNS[requestedCampaignId] === undefined
+        ) {
+          return {
+            state,
+            code: 'UNKNOWN_ID',
+            data: { campaignId: requestedCampaignId },
+          };
+        }
+        const previewStartDay =
+          requestedStartDay ?? Math.max(1, state.clock.day);
+        const preview =
+          requestedCampaignId.length === 0
+            ? undefined
+            : {
+                campaignId: requestedCampaignId,
+                startDay: previewStartDay,
+                schedule: compoundDisasterSchedule(
+                  requestedCampaignId,
+                  previewStartDay,
+                ),
+                retainerCents: DISASTER_CAMPAIGN_ARMING_COST_CENTS,
+                enablingTool: 'arm_disaster_campaign',
+              };
         const campaign = state.runConfig?.activeDisasterCampaign;
         if (campaign === undefined) {
           return {
@@ -207,6 +314,9 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               active: false,
               availableCampaigns: Object.keys(COMPOUND_DISASTER_CAMPAIGNS),
+              retainerCents: DISASTER_CAMPAIGN_ARMING_COST_CENTS,
+              enablingTool: 'arm_disaster_campaign',
+              ...(preview === undefined ? {} : { preview }),
             },
           };
         }
@@ -220,18 +330,26 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
           state.clock.day,
         );
         const hazards = activeHazardCount(state, active, campaign.campaignId);
+        const lastStep = schedule[schedule.length - 1];
+        const finished =
+          lastStep !== undefined && state.clock.day > lastStep.endDay;
         return {
           state,
           code: 'OK',
           data: {
-            active: true,
+            active: !finished,
+            finished,
             campaignId: campaign.campaignId,
             startDay: campaign.startDay,
             schedule,
             activeStages: active,
             activeHazardCount: hazards,
             compoundFactor: compoundEventFactor(hazards),
-            enablingTool: 'respond_to_incident',
+            retainerCents: DISASTER_CAMPAIGN_ARMING_COST_CENTS,
+            enablingTool: finished
+              ? 'arm_disaster_campaign'
+              : 'respond_to_incident',
+            ...(preview === undefined ? {} : { preview }),
           },
         };
       },
@@ -245,7 +363,17 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'arm_disaster_campaign',
       phase: 'M/A/E',
       description:
-        'Arm a shipped compound-disaster campaign for a start day, charging the published engine retainer through the ledger. Pass eventId instead of campaignId to stage one catalog event on a future day (1-365), including low-rate or otherwise unreachable hazards. Only one campaign may be active.',
+        'Arm a shipped compound-disaster campaign for a future start day, charging the published engine retainer through the ledger. Pass eventId instead of campaignId to stage one catalog event on a future day (1-365), including low-rate or otherwise unreachable hazards. Only one campaign may be active.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['startDay'],
+        properties: {
+          campaignId: { type: 'string' },
+          eventId: { type: 'string' },
+          startDay: { type: 'integer', minimum: 1, maximum: 365 },
+        },
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const campaignId = stringArg(input, 'campaignId');
@@ -302,6 +430,13 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        if (startDay < state.clock.day) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { campaignId, startDay, field: 'startDay' },
+          };
+        }
         // The tool promises a single active campaign. Refuse a second arm
         // while the persisted campaign is still running, before it charges
         // another retainer or overwrites the active record. An expired
@@ -339,7 +474,8 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
           const code =
             result.code === 'UNKNOWN_DISASTER_CAMPAIGN'
               ? 'UNKNOWN_ID'
-              : result.code === 'INVALID_CAMPAIGN_START_DAY'
+              : result.code === 'INVALID_CAMPAIGN_START_DAY' ||
+                  result.code === 'CAMPAIGN_START_IN_PAST'
                 ? 'VALIDATION_ERROR'
                 : result.code === 'CAMPAIGN_ALREADY_ARMED'
                   ? 'ALREADY_ACTIVE'

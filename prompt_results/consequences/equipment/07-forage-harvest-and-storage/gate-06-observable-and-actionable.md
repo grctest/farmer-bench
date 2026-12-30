@@ -1,38 +1,41 @@
-# Gate 6 - Observable and actionable
+# Gate 6 — Observable and actionable
 
-**Gate question:** do cut-window, moisture, combustion, storage, cover/feed and repair alerts disclose cause, severity, ids, deadline and enabling tool before loss, and does `enablingTool` resolve?
+**Verdict: Partial.** Most alerts disclose cause, severity and an enabling tool that exists. The mower calibration notice is misleading (reports 0.0%), the barn bale fire/contagion warning is unreachable (F5), and there is no storage-move recovery action.
 
-**Verdict: Partially supported.**
+## Alert inventory
 
-Run identity: seed 1, ruleset `realism_v1`, standard opening, observability full, perturbation baseline, difficulty standard, stance pragmatist, 365 days. Runtime not re-probed.
+| Alert / notice | Trigger | Severity | IDs / deadline | Enabling tool resolves? | Source symbol | Evidence |
+|---|---|---|---|---|---|---|
+| `forage:ready:<fieldId>` | Windrow `status:'ready'` | medium | fieldId | `manage_forage` | `engine/forage.ts#forageAlerts` | source-verified |
+| `forage:rain:<fieldId>` | `rainHits > 0` | low | fieldId | `manage_forage` | `engine/forage.ts#forageAlerts` | source-verified |
+| `forage:combustion:<lotId>` | `combustionRiskPct > 0` | high | lotId | `manage_forage` (message also names `sell_forage`) | `engine/forage.ts#forageAlerts` | source-verified |
+| `forage:aging:<lotId>` | `storedDays >= 120` or `heatingRisk` | medium/high | lotId | `sell_forage` | `engine/forage.ts#forageAlerts`, `#FORAGE_AGING_ALERT_DAYS` | source-verified |
+| `forage:cover` | budget shortfall | high | budget | `manage_forage` | `engine/forage.ts#forageAlerts` | source-verified |
+| `FORAGE_COMBUSTION` | Night combustion hit | notice | lot id + day | `manage_forage` | `engine/forage.ts#advanceForageNight` | source-verified |
+| `FORAGE_BALE_BLOCKED` | bale refusal (full/wet) | notice, `resumable:true` | `blockedOrderId`, `blockedCode` | `manage_forage` | `engine/forage.ts#forageBaleBlockedNotice` | source-verified |
+| `FORAGE_FEED_COVER_SHORTFALL` / `_UNFUNDED` | budget shortfall | notice | year key | `borrow_operating_line` (unfunded) | `engine/forage.ts#applyForageBudgetClosure` | source-verified |
+| `UNSAFE_FORAGE_REFUSED` | unsafe lot in inventory | notice | lot id | `sample_lot` (from `lotConsumptionBlock`) | `engine/waste-system.ts` | source-verified |
+| `WET_BALING_COMBUSTION_RISK` | bale refusal (dynamic) | order code | storage kind | `manage_forage` / `sell_forage` | `engine/forage.ts#baleForage`, `#forageLotSaleBlockReason` | source-verified |
+| `MOWER_UNCALIBRATED` | overdue mower after mow | notice | order id | `calibrate_equipment` (message) | `engine/machinery-system.ts#applyCalibrationConsequences` | **partial** — message reports 0.0% (F3) |
+| `BALER_UNCALIBRATED` (Night) | overdue baler | notice | order id | `calibrate_equipment` | `engine/machinery-system.ts` | **dead lot lookup** (F2) |
+| `DUE_SERVICE` | `machineServiceOverdue` | deadline | machineId | `schedule_maintenance` | `engine/observe-alerts.ts` | source-verified |
+| `CALIBRATION_STATUS` | calibration seam changed | notice | — | `calibrate_equipment` | `engine/observe-alerts.ts` mapping | source-verified |
+| `MACHINE_COLD_EXPOSURE` | freezing night, unstored machine | notice | machineId | `lay_up_machine` (message) | `engine/machinery-system.ts#applyMachineColdExposure` | source-verified |
+| `NO_COVERED_SHED` | lay-up without shed | notice | — | (none stated) | `engine/machinery-system.ts#applyMachineLayUp` | source-verified |
+| `MACHINE_BREAKDOWN` / paused order | breakdown | notice, paused order | machineId/orderId | `repair_machine` | `engine/machinery-system.ts` | source-verified |
+| `STORAGE_FULL` | bale over capacity | blocked notice with `nextStorage` | storage kind | `manage_forage` (or `sell_forage`) | `engine/forage.ts#baleForage` | source-verified |
+| `BALE_COMBUSTION_WARNING` / `STORAGE_HEATING_CONTAGION` | barn wet bales | notice | structure id | `manage_forage` | `engine/infrastructure-assets.ts#applyStorageCombustionNight` | **unreachable for manage_forage bales (F5)** |
+| `MULCH_POOR_CONDITION` | mulch on saturated/frozen/stony soil | notice | field id | (none named) | `engine/crop-operations.ts` | source-verified |
+| `ROLL_WINDOW_CLOSED` / `ROLL_PRE_PLANT` | window logic | notice | field id | `manage_work_windows` | `engine/crop-operations.ts` | source-verified |
+| `WEED_RESISTANCE_STAMPED` | weed pass | notice | order id | `manage_sprayer clean` | `engine/crop-operations.ts` | source-verified |
+| `MULCH` / `MOWER` calibration | n/a | — | — | — | no mulcher branch | source-verified (absent) |
 
-## Consequence record
+## Observations that should name a deadline
+- `DUE_SERVICE` and `CALIBRATION_STATUS` are the deadline-bearing observations; `forage:aging` has no fixed deadline but carries `storedDays`.
+- Cut-window advisories are exposed in `manage_forage status` (`cutWindow`, `windrows[].daysToBaleWindow`, `rainRiskDays`) and `observe` `forage.cutWindow`; they do not schedule a hard deadline.
 
-| Alert/readout | Public tool/action + schema | Availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state | Observation/alert | Recovery | Buyer/disposal gate | Ledger/NAV | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Cut window | `manage_forage status`; `get_observation` | Always | Tool/observation | None (advisory) | n/a | Forecast only | `cutWindow {canCut, detail, enablingTool:manage_forage, operation:mow_forage, deferred?}` | Mow or defer | None | None | `forage.ts#forageCutWindow`; `observe.ts:588`; `registry-work-order-forage.ts:272` | source-verified |
-| Windrow moisture band | `manage_forage status`; `get_observation` | Windrow live | `projectForageWindrows` | None | n/a | Windrow | `moistureBandReason`, `cureAdvice`, `daysToBaleWindow`, `rainRiskDays`, `safeMoistureBandPct` | Bale/defer | None | Lot value | `forage.ts#projectForageWindrows` | source-verified |
-| Rain hit | Status alerts | `rainHits > 0` | `forageAlerts` | None | n/a | Windrow | `forage:rain:<field>` severity low | Bale/salvage | Rain price | Lot value | `forage.ts#forageAlerts` | source-verified |
-| Ready to bale | Status alerts | `status === 'ready'` | `forageAlerts` | None | n/a | Windrow | `forage:ready:<field>` severity medium | Bale | None | Lot value | `forage.ts#forageAlerts` | source-verified |
-| Combustion risk | `manage_forage status` only | `combustionRiskPct > 0` | `forageAlerts` | None | n/a | Lot | `forage:combustion:<lot>` severity high, message names status/sell_forage | Sell/test | Sale gate | Lot value | `forage.ts:1714-1725` | source-verified - **not in `get_observation`** (F-07-11) |
-| Combustion event | Notice wall | After a Night burn | `advanceForageNight` | Burn + posting | Labor Night pass | Ledger, lot | `FORAGE_COMBUSTION` notice; `observe-alerts` maps it to `manage_forage` | Sell remainder | Sale gate | Loss posting | `forage.ts:875-888`; `observe-alerts.ts:4530` | source-verified |
-| Bale blocked | Notice + order | Storage full / cap | `forageBaleBlockedNotice` | Requeue + reverse costs | Scheduler | Notice + order | `FORAGE_BALE_BLOCKED` with `blockedCode`, `resumable`, `enablingTool`, detail with `nextStorage`/`sell_forage` | Free storage, rebind | Sell hint | Reversed costs | `forage.ts:1256-1292` | source-verified |
-| Storage capacity | `manage_forage status` bands | Always | Tool | None | n/a | n/a | Monthly loss and cost only; **no capacity headroom** | n/a | `STORAGE_FULL` at bale | None | `registry-work-order-forage.ts:350-357` | source-verified (F-07-15) |
-| Mower calibration | Notice | Overdue mower on a mow order | `applyCalibrationConsequences` | Windrow quality reduced by `mowerCutQualityLossPct` | Machinery tick | Windrow quality | `MOWER_UNCALIBRATED` message names `calibrate_equipment {kind:'mower'}` | Calibrate | None | Lot value | `machinery-system.ts:1367-1405` | source-verified |
-| Baler calibration | Notice | Overdue baler on bale order | `applyCalibrationConsequences` | Intended lot quality cut; lot lookup dead | Machinery tick | None (dead) | `BALER_UNCALIBRATED` | Calibrate | None | Lot value | `machinery-system.ts:1406-1449` | source-verified (F-07-04) |
-| Service due | Notice | 100 h / 500 km crossed | `runScheduledMaintenance` | Service posts at Night when cash allows | Machinery Night pass | Machine hours | `SERVICE_DUE` naming `schedule_maintenance` | Schedule/repair | None | Repair ledger | `machinery-system.ts:2680-2711` | source-verified |
-| Breakdown | Pause + alert | Bound unit breaks | Machinery tick / observation | Order paused, machine out of service | Machinery tick | Order + machine | `paused_operator` alert naming `repair_machine` and `activate_work_order` (per `lat.md/tools.md`); pause reason | Repair/resume | None | Repair ledger | `machinery-system.ts:553-570`; `observe.ts` | source-verified + committed-artifact |
-| Cover/feed budget | `manage_forage budget` response; observation | Budget set | `forageBudgetClosure` | None | n/a | Budget | `coverDays`, `budgetClosure`, `forage:cover` high alert in status; `FORAGE_FEED_COVER_SHORTFALL` notice at purchase | Buy/bale | None | Cash/inventory | `forage.ts:1610-1679, 1726-1735` | source-verified |
-
-Every `enablingTool` above resolves to a registered tool name (`manage_forage`, `calibrate_equipment`, `repair_machine`, `activate_work_order`, `schedule_maintenance`); `enablingTool-integrity` normalizes and validates references (per `lat.md/tools.md`).
-
-## Per-asset decisions
-
-- **Baler:** has service/breakdown/blocked/calibration alerts. The combustion-risk pre-loss alert is not in the observation, and the baler calibration notice describes a lot haircut that does not land.
-- **Forage cutter:** has windrow/moisture/rain/cut-window and mower-calibration readouts.
-- **Roller:** has roll-window notices; no hazard alert because no hazard exists.
-- **Mulcher:** has poor-condition notice; no calibration alert and no safety alert.
-
-## Notes
-
-Cause/ids/enabling tool are generally present. Severity is present only on status alerts, not on notices; deadlines are absent from forage notices. The High gap is the missing pre-loss combustion alert in `get_observation` (F-07-11).
+## Gaps
+- F3: `MOWER_UNCALIBRATED` tells the agent loss is `0.0%`; there is nothing to act on.
+- F5: `BALE_COMBUSTION_WARNING` / `BALE_FIRE` never sees `manage_forage` bales.
+- F13: no `move_storage` control exists, so the actionable recovery offered by `forage:aging` and `forage:combustion` is only `sell_forage`/`manage_forage status`.
+- Alerts with an enabling tool resolved against the registry: `manage_forage`, `sell_forage`, `sample_lot`, `calibrate_equipment`, `repair_machine`, `schedule_maintenance`, `lay_up_machine`, `borrow_operating_line`, `manage_work_windows`, `manage_sprayer clean` — all exist.

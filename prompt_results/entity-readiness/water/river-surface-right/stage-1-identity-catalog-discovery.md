@@ -1,37 +1,41 @@
-# Stage 1 — Identity, catalog and discovery (`river_surface_right`)
+# Stage 1 — Identity, catalog and discovery
 
-Verdict: **Fully functional** (catalog identity and discovery). **source-verified**.
+## Result
 
-## Persona
-
-Seed `7`, ruleset `standard`, base farm with `irrigation_pivot`/`home_yard`, 365-day horizon. Runtime not re-probed.
+`river_surface_right` is catalog-backed, exposed exactly once and discoverable from the public
+surface. **Mostly functional**; one observation mis-report is recorded in Stage 10.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class | Verdict |
+| Check | Source symbol | Verdict | Evidence |
 |---|---|---|---|
-| Catalog row is surface, 420 LPM, 80 ML, 0.9 kWh/ML, 11¢/kWh, 75% reliability | `catalog/data/water/water.json` `:16-25`; `catalog/schemas.ts#WaterSourceDefinitionSchema:882-899` | source-verified | pass |
-| Loader validates shape and rejects duplicate ids | `catalog/water.ts#loadWaterCatalog:10-14`, `#parseWaterCatalog:17-33` | source-verified | pass |
-| Canonical lookup by id | `catalog/water.ts#waterSourceById:41-46` | source-verified | pass |
-| Reliable flow clamps factor to 0..1 | `catalog/water.ts#waterSourceReliableFlowLpm:49-57` | source-verified | pass |
-| Drought availability with surface cutoff `0.35+(1−rel)·0.5` | `catalog/water.ts#waterSourceDroughtAvailability:63-79` | source-verified | pass |
-| `get_water_status` exposes both sources and drought behaviour | `tools/registry/water.ts#waterToolEntries:113-314` | source-verified | pass |
-| snake_case → `WaterSourceLike` loses no engine field | `tools/registry/water.ts#sourceToEngine:92-108`; `water-rights.ts#WaterSourceLike:77-84` | source-verified | pass |
+| Catalog row | `src/farmbench/catalog/data/water/water.json` | pass | `id: river_surface_right`, `source_type: surface`, `max_flow_lpm: 420`, `annual_limit_ml: 80`, `energy_kwh_per_ml: 0.9`, `energy_cost_cents_per_kwh: 11`, `reliability_pct: 75` |
+| Loader | `catalog/water.ts#loadWaterCatalog` → `#parseWaterCatalog` | pass | Ajv-validated via `validateCatalogValue(WaterCatalogSchema)`; duplicate-id guard rejects a repeated `id` (`water.sources[i].id duplicates`) |
+| Lookup | `catalog/water.ts#waterSourceById` | pass | linear find on `source.id` |
+| Reliable flow | `catalog/water.ts#waterSourceReliableFlowLpm` | pass | clamps reliability factor to `[0,1]` and multiplies `max_flow_lpm`; 420 × 0.75 = 315 LPM |
+| Drought availability | `catalog/water.ts#waterSourceDroughtAvailability` | pass | surface branch: cutoff `0.35 + (1 − reliability)·0.5` = **0.475**, returns `0` at `severity ≥ cutoff`, else `1 − severity/cutoff` |
+| Daily capacity readout | `catalog/water.ts#waterSourceDailyCapacityLpm` | pass | `round(reliableFlow × availability)`, 1440 min/day convention |
+| Catalog → engine mapping | `tools/registry/water.ts#sourceToEngine` | partial | maps `id/sourceType/maxFlowLpm/annualLimitMl/energyKwhPerMl/energyCostCentsPerKwh`; drops `reliability_pct` and `name/provenance` — operational fields preserved, see RS-09 |
+| Exposure | `tools/registry/water.ts#waterToolEntries` | pass | `get_water_status` (order 103, phase `*`), `buy_water_right` (104, `M/A/E`), `test_well` (105), `set_field_setbacks` (105.2); no duplicate names (registry construction passed in a read-only `exportToolSchemas()` call) |
+| Discovery | `tools/registry.ts#availableToolsForState` | pass | no `available`/`prerequisite` gate on the water entries; listed in `M/A/E` and, for `get_water_status`, `*` |
+| Status readout | `get_water_status` | pass | returns `sources[]` with `id/sourceType/reliabilityPct/droughtSeverity/availabilityFactor/reliableFlowLpm/capacityLpm/costCentsPerMl/settledCostCentsPerMl/recommended`, plus `rights[].remainingLitres` and `fields[].wellCapacityMmAtAcres` |
+| `get_water_status` id | — | pass | `get_water_status` is the single tool that exposes the drought cut (`availabilityFactor`, `droughtSeverity`) |
 
-## Complete trace
+## End-to-end trace
 
-- **Exposed.** One registry entry `get_water_status` at order 103, domain `water`, action `get_status`, phase `'*'`, no `available`/`prerequisite` gate, no placeholder — `tools/registry/water.ts:114-123`. Provider schema is generated from `TOOL_ARG_KEYS_BY_NAME.get_water_status` (generic identity/filter/paging keys); read-tool narrowing applies (`registry.ts:761-769`). `TOOL_REGISTRY` constructs a frozen `TOOL_BY_NAME` that throws on duplicates (`registry.ts:844-917`); `providerVisibleTools()` filters placeholders (`:962-969`). No duplicate/shadow registration of the catalog source or the status tool.
-- **Reachable.** `availableToolsForState` (`:1053-1088`) keeps `get_water_status` in every phase; no domain, cash, inventory or certification gate. The catalog is attached via `ToolInvocationContext.catalog`; when absent the handler returns empty `sources` and `recommendedSourceId` is omitted (`water.ts:152-163,205-225`) — a graceful degraded read, not a hidden state.
-- **Executed.** Handler maps every `context.catalog.water.sources` row into the `sources` array with `id`, `sourceType`, `reliabilityPct`, `availabilityFactor`, `reliableFlowLpm`, `capacityLpm`, `costCentsPerMl`, `settledCostCentsPerMl` and `recommended` (`water.ts:161-189`). Dispatcher validation/normalization: `normalizeToolArgKeys` mirrors `field_id`→`fieldId`/`source_id`→`sourceId` (`registry-types.ts:270-354`); `validateToolArgs` applies the closed schema (`dispatcher.ts:1361-1362`).
-- **Effective.** Nothing is mutated. The read reveals `river_surface_right`'s identity and its drought curve exactly as the catalog defines: cutoff `0.35 + 0.25×0.5 = 0.475`, so at severity ≥0.475 `availabilityFactor = 0` and `capacityLpm = 0`, which `buy_water_right` treats as a hard rejection (`water.ts:410-424`).
-- **Observable and recoverable.** `recommendedSourceId`, `recommendationBlocked.reason` and `enablingTool: buy_water_right` (`:208-219`) give the next action; `WATER_REJECTION_SENTENCES` covers refusal codes (`observe-alerts.ts:3313-3335`).
-- **Settled and durable.** No state; the catalog is loaded per run from the checked-in JSON and hashed via bundle assembly (`lat.md/catalog-domains.md`).
-- **Repeatable and economical.** Pure read, repeatable. No economy.
+1. `loadWaterCatalog()` reads `catalog/data/water/water.json` and validates it with
+   `validateCatalogValue` (`WaterCatalogSchema`), then `parseWaterCatalog` rejects duplicate ids.
+2. `waterSourceById(catalog, 'river_surface_right')` resolves the row for `buy_water_right`.
+3. `waterSourceDroughtAvailability(source, severity)` computes the surface curve:
+   cutoff `0.475`, `availability = severity >= 0.475 ? 0 : 1 − severity / 0.475`.
+4. `waterSourceReliableFlowLpm(source, 0.75)` = 315 LPM; `waterSourceDailyCapacityLpm` =
+   `round(315 × availability)`.
+5. `get_water_status` recomputes `droughtSeverityForState(state)` (0 unless a `drought` event is
+   active; a `drought` event is `severity: high → magnitude 1.0`, so the surface cut is 0 during any
+   shipped drought event) and publishes each source row's `availabilityFactor`.
 
-## Exact source symbols
+## Findings referenced
 
-`catalog/data/water/water.json` · `catalog/water.ts#loadWaterCatalog/#parseWaterCatalog/#waterSourceById/#waterSourceReliableFlowLpm/#waterSourceDroughtAvailability/#waterSourceCostCents/#waterSourceDailyCapacityLpm` · `catalog/schemas.ts#WaterSourceDefinitionSchema` · `tools/registry/water.ts#waterToolEntries#sourceToEngine` · `tools/registry/water.ts#waterToolEntries#waterToolEntries`.
-
-## Gaps
-
-Low `plannedMm`/`plannedAcres` schema drift is recorded as **RS-05** in `findings-and-fixes.md`. Discovery itself has no open finding.
+- RS-09 (Low): the engine's drought curve is resolved by source *type* from the bundled JSON rather
+  than by the purchased source id.
+- RS-03 (High, Stage 10): the observation `waterService` block mis-applies the well curve.

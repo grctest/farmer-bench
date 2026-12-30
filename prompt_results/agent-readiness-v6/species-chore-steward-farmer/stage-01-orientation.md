@@ -1,38 +1,29 @@
 # Stage 1 — Orientation
 
-**Stage verdict: fully functional (observable/reachable), source-verified.** One Low adjacent issue is tracked as SC-06 (description drift) and SC-01 affects one advertised chore, not orientation itself.
+**Verdict: Partially functional (source-verified; not runtime-probed).**
 
-The agent must be able to see, before acting: eligible species, registration state, due chores and intervals, chore costs, and health effects — and must be able to reach a guardian-dog herd through public acquisition rather than by assuming the species map.
+## Gate-by-gate trace
 
-## Complete trace
+| Gate | Public tool / action | Schema & registration | Handler | Mutation / read | Observation | Evidence |
+|---|---|---|---|---|---|---|
+| Exposed | `get_species_status` (`*`, read-only) | `registry/species-husbandry.ts:81-108`, registered at `tools/registry.ts:186`; action `get_species_status`; no `available` / `prerequisite` filter | inline handler | reads `state.livestock` filtered to `speciesDetail !== undefined`; calls `speciesChoreAlerts`, `contaminatedEggLots` | returns `herds`, `due` count, `contaminatedEggLots` | source-verified |
+| Exposed | `get_herd_status` | `tools/registry/animal-care.ts#animalCareToolEntries` (not a species-chore entry) | `herdDetailView` | reads `careStatus(herd, clock)` (`care.ts:399`) | `get_herd_status` publishes `hasLedger`, `neglected`, `reasons` | source-verified |
+| Exposed | `get_welfare_report` | `tools/registry/observability.ts` (not a species-chore entry) | `herdWelfare` | reads `careStatus` at `livestock-welfare.ts:166-170` and `daysSinceBedding` at `:147` | welfare bedding/care score | source-verified |
+| Exposed / read | `get_observation` | `buildObservation` (`observe.ts:5509`) | `alertFanIn` at `observe-views.ts:7617`; `speciesChoreView` at `observe-views.ts:8845-8848` | reads `speciesChoreAlerts` and `speciesChoreProjection` | `observation.alerts` plus `speciesChoreView { due, chores }` | source-verified |
+| Eligible species | layer/broiler → poultry; sheep/doe/goat → small_ruminant; guardian_dog/dog → working_dog | `detailKindFor` (`species-husbandry.ts:270-278`) | n/a | n/a | `speciesId` returned by `get_species_status` | source-verified |
+| Reachable opening state | opening `H-001` layer herd | `scenario.ts:205-219` | n/a | `speciesDetail` is `undefined` on the opening herd | none until a chore/registration runs | source-verified |
+| Reachable acquisition | `buy_livestock` species `guardian_dog` | `registry-livestock-sales.ts:1943-2060`; `HERD_CAPACITY_CAPS.guardian_dog = WORKING_DOG_CAP (4)` (`:1775`, `livestock-constants.ts:59`) | `buyLivestock` | stamps `workingAnimal: true` and `yardSiting { secured, sheltered, water }` (`:2352-2360`) | `get_herd_status` / `get_observation` | source-verified |
+| Reachable acquisition | `buy_livestock` species `sheep` / `broiler` | same handler; housing cap per species | `buyLivestock` | creates a herd with species id | same | source-verified |
 
-| Gate | Current truth | Evidence class | Exact symbol |
-|---|---|---|---|
-| Public tool / action | `get_species_status` (phase `*`, readOnly), `get_herd_status` (foundation read), `get_welfare_report`/`get_observation` (observe group). No args required for `get_species_status`; `get_herd_status` accepts `herd_id`, `detail`, `cursor`, `limit`. | source-verified | `tools/registry/species-husbandry.ts:79-108`; `tools/registry/foundation.ts`; `lat.md/tool-catalog.md:15`; `lat.md/tool-catalog.md:168` |
-| Registration/availability predicate | `get_species_status` is phase `*` and `readOnly`; it is not in `LIVESTOCK_ONLY_TOOLS`, so it is exposed even on a farm with no herd (returns empty `herds`). `get_observation`/foundation reads are phase `*`. | source-verified | `tools/registry.ts#availableToolsForState:1054-1088`, `LIVESTOCK_ONLY_TOOLS:1041-1051`; `tools/registry/species-husbandry.ts:84-85` |
-| Handler / engine mutation | Read-only. `get_species_status` filters `state.livestock` to herds with `speciesDetail !== undefined`, returning `herdId`, `speciesId`, the full detail seam, a `due` count from `speciesChoreAlerts`, and contaminated egg lots. | source-verified | `tools/registry/species-husbandry.ts:88-107` |
-| Scheduler/Night caller | None (read path). Due-work alerts are produced by `speciesChoreAlerts(state)` and merged into observation. | source-verified | `engine/observe-views.ts:5054` |
-| Persisted state / invariants | Reads `HerdState.speciesDetail` (`kind`, litter %, brooder temp, last-chore stamps, collected dozens) and `HerdState` care/health. Invariants validate optional product buckets `0..MAX_HERD_PRODUCT_BUCKETS` and non-negative units. | source-verified | `engine/state/herd-state.ts#SpeciesDetailState`; `engine/state/invariants-livestock.ts:181-199` |
-| Observation / alert | `speciesChoreAlerts` emits one alert per due chore with `id`, `message` (cost + health delta), `enablingTool` (`register_species_detail` when unregistered, else `perform_species_chore choreId=...`), `dueDay`, and a `:missed` alert past 2× interval. Observation also carries `speciesChoreView.{due, chores}` (capped at `MAX_SPECIES_CHORE_PROJECTION = 8`) and `poultryNextActions`. | source-verified | `engine/species-husbandry.ts#speciesChoreAlerts:666-774`, `#speciesChoreProjection:780-801`; `engine/observe-views.ts:5054,6063-6066`; `engine/observe.ts:2821-2832,4481-4482` |
-| Ledger / NAV settlement | None (orientation reads). Chore costs and effects are traceable in later stages. | source-verified | — |
+## Checks
 
-## Guardian-dog reachability — source-verified
+- **Due chores, intervals, costs and health effects are visible.** `speciesChoreAlerts` (`species-husbandry.ts:669-782`) emits one due row per species-compatible chore with message, `choreId`, `herdId`, `dueDay`, cost, health delta and an `enablingTool` (`perform_species_chore choreId=…` or `register_species_detail` when unregistered). It also surfaces pen-cleaning overdue (`care.ts:314-320`) and neglect (`herdIsNeglected`) rows. **Source-verified.**
+- **Guardian-dog herds are reachable through a public acquisition path, not just the species map.** `buy_livestock` accepts `speciesId: 'guardian_dog'` (catalogue id present at `catalog/schemas.ts:327`), caps it at `WORKING_DOG_CAP = 4`, and stamps `yardSiting` from the purchase contract (`registry-livestock-sales.ts:2352-2360`). The opening scenario has no dog herd, so a dog must be bought. **Source-verified.**
+- **There is no `get_species_status` list of due chores.** `due` is only `speciesChoreAlerts(state).length` (`registry/species-husbandry.ts:101`), and that count also includes pen-cleaning and neglect rows that are not species chores. The agent must read `get_observation.speciesChoreView.chores` or the raw `alerts` array to see which chore is due. **SC-10 (Low).**
+- **Opening herd cannot collect eggs through the chore seam.** `H-001` has no `poultryCycle`, so `layerProductionFactor` returns `layingHead: 0` (`poultry.ts:722-750`) and `collect_eggs` returns `PRECONDITION_FAILED` with `reason: 'no active laying batch'` (`species-husbandry.ts:361-369`). The same herd still accrues `productUnits` through the fallback `productUnitsPerHead` path (`livestock-tick-helpers.ts:562-573`), and `manage_livestock action=collect` does collect those eggs. The recovery is `manage_poultry action=register`, which seeds a back-dated laying batch (`poultry.ts:158-212`). **SC-09 (Medium).**
+- **Live health effects of the opening herd.** On the opening herd `daysSinceBirth: 126`, so the brooder-temp discipline read (`livestock-husbandry.ts:443-460`, gated on `daysSinceBirth <= 21`) is inactive; the litter path is active. **Source-verified.**
+- **Status read is not domain-gated.** `get_species_status`, `perform_species_chore` and `register_species_detail` carry no `prerequisite`/`available` predicate (`registry/species-husbandry.ts`), so they are visible on a crop-only farm and answer `UNKNOWN_HERD`/`WRONG_SPECIES`. This is a cosmetic exposure issue, not a blocker. **Source-verified.**
 
-- Species mapping is sufficient but not assumed: `detailKindFor` maps `guardian_dog`/`dog` → `working_dog` (`engine/species-husbandry.ts:264-271`).
-- Public acquisition exists: `guardian_dog` is a catalog animal (`catalog/data/animals/animals.json:132-149`, 40,000¢/head, housing `yard`), purchasable through `buy_livestock` / `buyLivestock` with `HERD_CAPACITY_CAPS.guardian_dog = WORKING_DOG_CAP` and min head 1 (`tools/livestock/registry-livestock-sales.ts#HERD_CAPACITY_CAPS:1636-1645`, `#buyLivestock:1812-1897`). Overrun returns `WORKING_DOG_LIMIT_EXCEEDED` with no mutation.
-- Opening state contains no dog herd (`scenario.ts:223-237`), so reachability depends on the public buy path — which is present. A dog bought this way has no `speciesDetail`, so it first appears via `speciesChoreAlerts` with `register_species_detail` as the enabling tool (or is implicitly registered by a chore — see stage 2).
+## Stage verdict
 
-## Evidence matrix
-
-| Claim | Class | Basis |
-|---|---|---|
-| Eligible species and chore visibility | source-verified | `speciesChoreAlerts`, `SPECIES_CHORES`, `detailKindFor` |
-| Costs/intervals/health deltas visible in alerts | source-verified | `species-husbandry.ts:742-770` |
-| Guardian dog reachable via `buy_livestock` | source-verified | catalog + `buyLivestock` cap/min-head path |
-| Due-work enabling tools disclosed | source-verified | `speciesChoreAlerts` `enablingTool` fields |
-| 365-day persona actually completed | not probed | fixed-seed dispatcher probe skipped |
-
-## Notes / caveats
-
-- `get_species_status` reports only a **count** of due work (`due`) plus per-herd raw detail; enumeration lives in `speciesChoreView.chores` (8-row cap) and the global alert slice. An agent with many herds can still derive due work from the per-herd last-chore stamps. This is tracked only as a friction note, not a finding, because the dedicated status tool exposes all registered herds' detail.
-- `get_welfare_report` is consumed through the welfare/care seam; chore stamps reach it via `care.ts#careStatus` (stage 4).
+The orientation surface is complete and state-derived: eligible species, costs, intervals, health deltas, due rows and duty-of-care reads are all published. Two defects block the persona's daily loop from the canonical opening state: the layer flock has no poultry batch, so the egg chore refuses while the generic collect path succeeds (SC-09); and the due-chore list is exposed only as a count in `get_species_status` and as a capped projection in observation (SC-10).

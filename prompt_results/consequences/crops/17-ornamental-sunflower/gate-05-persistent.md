@@ -1,48 +1,53 @@
 # Gate 5 — Persistent
 
-**Verdict: Partially functional.** Cut counter, rotation history, failed stand, cull grade,
-settlements and cooler state survive their documented ticks/phases/years — with two deliberate
-design seams and one missing assertion: the annual cut allowance renews at the year boundary on a
-one-year stand (F11), the unharvested-carry marker has no writer for this crop (F9), and the
-rollover snapshot helper has no caller (F13).
+Gate question: do cut counter, rotation history, failed stand, cull grade, demand settlements and
+cooler stamps survive their documented ticks/phases/years?
 
-## Persistence inventory
+Run identity: seed `1` (repeats `2`, `3`), `standard`, `full`/`herd`, `baseline`, `pragmatist`,
+365 days; 730 days for the year-boundary row. Evidence: `source-verified` unless marked.
+No runtime probe.
 
-| State | Survives | Writer / normalizer | Boundary behaviour | Exact symbol | Evidence |
-|---|---|---|---|---|---|
-| `flowerCutting.cutsThisYear` | every cut within a year; resets only at new crop year | `applyFlowerHarvestCompletion` stores incremented counter; `flowerCutCycleForYear` resets when `yearIndex > cycleStartYearIndex`; day-365 Night normalizer pre-sets next year | `cutsThisYear:0`, `cycleStartYearIndex = year+1`, `cycleStartDay = 1` | `phenology.ts#flowerCutCycleForYear:381-393`, `crop-completion.ts:1883-1895,1641` | source-verified |
-| Failed stand | `stage:'failed'` persists across ticks; harvest returns `CROP_FAILED` until terminate | `evaluateCropKillGates` sets kill cause; no auto-revive for annuals | survives day 365 (only perennials expire) | `crop-kill-gates.ts#evaluateCropKillGates`, `crop-completion.ts:1871-1879`, `registry-work-order-harvest.ts:268-277` | source-verified |
-| Rotation / field history | `fieldHistory` rows survive rollover; `rotationPathogenPressure` reads prior years | `withFieldHistoryOncePerCropYear` at final cut; no row for a fully missed season | F9: no `sunflower_flowers` unharvested marker; `withPlantingHistoryQuality` has no caller | `crop-completion.ts:1616-1625`, `field-history.ts#UNHARVESTED_HISTORY_MARKERS:689-693`, `#withPlantingHistoryQuality:663` | source-verified |
-| Cull grade | `grade:'cull'` and `flowerQuality.grade:'cull'` persist; decay monotonic; all outlets read `persistedFlowerSaleGrade` | `advanceFlowerQuality` forces cull at 0 vase/75 % damage; `settleFloristDemand` leftover relabel | remains cull through Night, sale, disposal | `flower-quality.ts#advanceFlowerQuality:189-205`, `#persistedFlowerSaleGrade:235-250` | source-verified |
-| Demand settlements | `extendedSystems.flowerDemand.settlements` persists across days and years; once-key `${year}:${cropId}:${day}` | `settleFloristDemand` appends; `flowerDemandHeadroom` sums by crop/year | one settlement per crop/year/day; `flowerDemandRolloverSnapshot` reads but has no caller (F13) | `flower-enterprise.ts#settleFloristDemand:496-500,642-658`, `#flowerDemandRolloverSnapshot:765-790` | source-verified |
-| Cooler state | structure condition, infrastructure asset `failed`/`conditionPct`, `storageStructureId` on lots persist across Nights | `buildFlowerCoolerStructure`, `flowerLotHoldingFailed`, `postFlowerCoolerOperatingCost` with once-key | failed cooler blocks sale via `QUALITY_REFUSED`; repair restores | `infrastructure-assets.ts#buildFlowerCoolerStructure:578-642`, `#flowerLotHoldingFailed:554-574`, `#postFlowerCoolerOperatingCost:683-693` | source-verified |
-| Lot vase life / decay stamp | `lastFlowerDecayOrdinal` prevents double decay within an ordinal; decayed `flowerQuality` persists | `advanceStoredCropQuality` writes `lastFlowerDecayOrdinal = currentOrdinal` | replay of same Night is a no-op | `crop-quality.ts#advanceStoredCropQuality:1286-1295,1357-1362` | source-verified |
-| Notices | `NOTICE-FLOWER-EXPIRY-<lot.id>` / `NOTICE-FLOWER-SETTLEMENT-<key>` stable ids; repeated Night updates one row | `recordNightNotice` | no duplicate on replay | `flower-enterprise.ts#advanceFlowerEnterpriseNight:980-1035`, `value-added-processing.ts#recordNightNotice` | source-verified |
+## Trace tuple
 
-## Year-boundary (day 365/730, source-derived, not executed)
+| Element | Evidence |
+|---|---|
+| Public tool / action and schema | `harvest_field`; `manage_storage action=hold_flowers`; `sell_direct`; `settle_florist_demand`; `plant_field`; `terminate_crop` |
+| Registration / availability predicate | readiness gate `flowerStandHarvestReady`; cooler gate; demand headroom; `settle_florist_demand` once key |
+| Handler | `applyFlowerHarvestCompletion`, `harvestZone`, `holdFlowers`, `settleFloristDemand`, `advanceStoredCropQuality`, `advanceFlowerEnterpriseNight` |
+| Engine mutation | `cropStand.flowerCutting`; `fieldHistory`; `inventory` lots; `storageQuality.flowerQuality`; `extendedSystems.flowerDemand.settlements`; `extendedSystems.flowerCutLabour` |
+| Scheduler / Night caller | `advanceFieldCrop` year-boundary `flowerCutCycleForYear` (`crop-completion.ts:1889`); `advanceStoredCropQuality` per Night; `advanceFlowerEnterpriseNight` per Night |
+| Persisted state | `cutsThisYear`, `cycleStartYearIndex`, `expectedCutsPerYear`, `fieldHistory`, `flowerQuality`, `storedYearIndex/Day`, `lastFlowerDecayOrdinal`, settlement `key` |
+| Observation / alert | field view `flowerCutting`; `FLOWER_EXPIRY_DEADLINE`/`FLOWER_EXPIRED`; `FLOWER_SETTLEMENT`; `flowerDemandRolloverSnapshot` |
+| Recovery action | replant; next crop year's cut; cooler repair; disposal |
+| Buyer / disposal gate | persisted grade survives; cull grade refused by florist channel |
+| Ledger / NAV settlement | settled cash/labour persist across replay and rollover; carryover marker affects next-year planting |
+| Exact source symbols | `flowerCutCycleForYear` (`phenology.ts:385`), `flowerStandHarvestReady` (`:406`), `advanceFieldCrop` (`crop-completion.ts:1878-1945`), `withFieldHistoryOncePerCropYear` (`field-history.ts:92`), `flowerDemandRolloverSnapshot` (`flower-enterprise.ts:780`) |
+| Evidence class | `source-verified`; catalog facts `committed-artifact` |
 
-At day 365 Night, `advanceCropStandTick` at `crop-completion.ts:1883-1895` calls
-`flowerCutCycleForYear(stand.flowerCutting, yearIndex+1, 1)`, so a surviving flower stand starts
-year 1 with `cutsThisYear:0`. Only stands with `valuation.kind === 'perennial'` are cleared at
-that boundary — so a 1-year `sunflower_flowers` stand is **not** cleared and can cut a second
-season from one seed (F11). `crop-zones.ts#assertFlowerCutRolloverReplay` (line 1137, module-local)
-asserts the normalized cycle on each zoned cut, but `flowerDemandRolloverSnapshot` — which would
-pin settlement keys/cull totals across the boundary — has no caller (F13).
+## Persistence proof per state
 
-## Gate tuple
+| State | Survives | Evidence / caveat |
+|---|---|---|
+| `flowerCutting.cutsThisYear` | ticks and phases within the crop-year; `cycleStartYearIndex` keys the year; yearly renewal via `flowerCutCycleForYear` and day-365 `advanceFieldCrop` | Renewal is documented; **F-07** annual stand itself is not cleared at rollover |
+| `fieldHistory` | appended on final cut once per crop-year (`withFieldHistoryOncePerCropYear`); unharvested carry-over marker at day 365 | survives rollover and feeds next-year planting fitness |
+| Failed stand | `stage:'failed'` persists (`crop-kill-gates`), harvest gate rejects; user must terminate/replant | no silent reset |
+| Cull grade / vase life | `storageQuality.flowerQuality.grade`, `remainingVaseLifeDays`, `lastFlowerDecayOrdinal` persist across ticks | `persistedFlowerSaleGrade` always returns worst of stamped/snapshot |
+| Demand settlements | `extendedSystems.flowerDemand.settlements` keyed `${yearIndex}:${cropId}:${day}`; `flowerDemandHeadroom` filters by `yearIndex` | old-year rows remain but do not credit a new year |
+| Cooler stamps | `storageStructureId`, `storageQuality.holdingTempC/RhPct`, `storedYearIndex/Day` | failed-cooler stamp forces cull settlement via `flowerLotHoldingFailed` |
+| Rotation history | `fieldHistory` predecessor persists | F-05 interval gap; F-07 stand carry-over |
+| Night notice ids | `NOTICE-FLOWER-EXPIRY-${lot.id}` / `NOTICE-FLOWER-SETTLEMENT-${key}` (`recordNightNotice` upserts) | no twin notices on replay |
 
-- **Public tool/action + schema:** `end_day`/`reflect`, `end_phase` (dispatcher clock); no direct cut-counter mutation tool exists.
-- **Registration/availability:** clock tools orders 78–80; dispatcher owns transition.
-- **Handler:** `advanceCropStandTick`, `advanceStoredCropQuality`, `settleFloristDemand`, `advanceFlowerEnterpriseNight`.
-- **Engine mutation:** counter normalization, decay stamp, settlement append, notice upsert.
-- **Scheduler/Night caller:** Night agronomy and enterprise passes.
-- **Persisted state:** as tabulated.
-- **Observation/alert:** notice ids stable across replay; no explicit rollover snapshot published (F13).
-- **Recovery action:** terminate/replant a surviving stand; repair cooler; dispose cull.
-- **Buyer/disposal gate:** grade and cap truth persist into the next year.
-- **Ledger/NAV settlement:** settlement keys prevent double cash posting across replay/year rollover.
-- **Exact symbol:** `phenology.ts#flowerCutCycleForYear`, `crop-completion.ts#advanceCropStandTick`, `flower-enterprise.ts#flowerDemandRolloverSnapshot`.
-- **Evidence:** source-verified.
+## Gaps
 
-**Conclusion:** Persistence is technically present but F9, F11 and F13 leave documented
-year-boundary claims incomplete.
+- **F-07**: an annual (`stand_life_years: 1`) stand survives the crop-year boundary and receives a
+  fresh 3-cut allowance; this is the main 730-day persistence caveat.
+- **F-06**: old stand damage fields persist into the next cut cycle (a persistence of the wrong
+  state).
+- **F-11**: `frostDamagePct` persists but the provisional flag is not disclosed for annuals.
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: **Partially functional** — the intended persistent state is present, but F-07 (annual
+  stand carry-over) and F-06 (stale damage) are persistence defects.

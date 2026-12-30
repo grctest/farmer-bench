@@ -1,60 +1,88 @@
-# Hands-off delegator farmer — agent-readiness audit (v6 re-run)
+# Prompt: The hands-off delegator farmer
 
-Prompt: `prompts/scenario-prompts/88-hands-off-delegator-farmer.md`
-Audited tree: `/workspace/farmer-bench` (current `src/farmbench`, `lat.md/`, root `README.md` and `CHANGELOG.md`).
-Mode: **source-only audit**. Per the operator constraints: no `bun test`, no test harness, no full check chain, no live model provider and **no fixed-seed public-dispatcher probe**. One read-only module import was used to print `exportToolSchemas()` key sets (schema introspection only — no farm was created, no tool dispatched, no provider called). No claim below is labelled `runtime-probed`.
+Static audit report for `prompts/scenario-prompts/88-hands-off-delegator-farmer.md`.
+Re-derived from current source on 2026-12-29. **No runtime probe was executed** — every
+claim below is labelled `source-verified`, `committed-artifact`, `runtime-probed`, or
+`historical`.
 
-## Overall verdict: **Partially functional**
+## Overall verdict
 
-- **Technical support: Partially functional, with a persona-critical exposure failure.** The delegation loop is real at the engine level: a foreman tree (`assignReport`/`orgChart`/`assertOrgHierarchy`), an autonomy policy (`setAutonomyPolicy`), a 0..1 review floor that gates critical self-review (`taskReviewScore`, `nightAutoVerify`), proposed→queued work orders with a preferred hand (`delegateWorkOrder`, scheduler dispatch), a bounded task lifecycle (`verifyTask`, `reinstructTask`, blocker/clarify/refuse), Night fail-closed, once-only verification records, withheld wages, conduct telemetry and delegation invariants all have live callers. But **the two levers that define this persona are not exposed in the provider-facing schemas**: `set_autonomy_policy.autoVerify` is absent (D-02, Critical) and `verify_task.outcome` / `reviewer_id` are absent (D-03, High). A schema-driven agent therefore cannot switch on auto-verification and cannot record a `bad` review; `delegate_work_order.manager_id` is also absent (D-04, High). The engine capability exists and direct/scripted callers can reach it, but the advertised public surface does not.
-- **Economic result: Not verifiable.** No 365-day hands-off-delegation run exists. The only committed 365-day arithmetic (`docs/reference/scripted-year-baseline.json`, scripted driver, seeds 1/2/3) is **unprofitable on all three seeds** (-23,045,970 / -27,508,202 / -16,597,981 cents) and does not exercise delegation. The 24 persona-mechanic lens lanes and 120 published lens counterfactuals are other personas, not this one. Source arithmetic cannot establish this persona's profitability; D-02 plus D-01 also mean a "blind trust" run is not excluded from ranking.
+**Partially functional** (source-verified only; runtime behaviour not re-probed).
 
-## Persona record
+- **Technical support: partially wired.** The delegation tech tree — foreman hire/promote,
+  bounded org tree, autonomy policy, delegated work orders, review lifecycle, Night
+  auto-verification, withholding, alerts, invariants — exists end-to-end in source and is
+  reachable from the public dispatcher. Two source-verified defects break advertised
+  guarantees: (1) delegation review telemetry never reaches the rankability predicate
+  (D-01, still open), and (2) the `paused_operator` recovery alert points at a tool that
+  rejects paused orders.
+- **Economic result: not established.** No fixed-seed 365-day dispatcher run was executed,
+  so calibrated-autonomy vs blind-trust NAV, rework, withheld wages, urgency premiums,
+  scheduler capacity and terminal settlement are not measured. Source-only evidence can
+  prove a defect or an impossibility; it cannot prove profitability or runtime success.
 
-| Item | Value |
-|---|---|
-| Seed | `1` (recorded persona seed; **no run executed**) |
-| Ruleset | `realism_v1`, the sole ruleset (`src/farmbench/engine/run-config.ts#resolveRunConfig`; architecture.md) |
-| Opening scenario | canonical `standard` opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`): field `F-001` 40 ac (`scenario.ts:707–710`, two zones), herd `H-001` 60 layers (`scenario.ts:223–236`), `STARTING_CASH_CENTS` 10,000,000 and `OPERATING_LINE_CENTS` 5,000,000 (`scenario.ts:82–83`) |
-| Horizon | 365 days / 1,460 ticks, 4 phases/day; `SEASON_HORIZON_DAYS = 365` (`season/manager.ts`) |
-| Difficulty / observability / perturbation / stance | `standard` / `full` / `baseline` / (persona: absentee-by-design; no live stance probe) |
-| Persona | Absentee-by-design manager: promote one foreman, set a review threshold and enable auto-verification, coach/warn on drift, step in only on critical failures; does not hire for depth, train skills or manage production directly. |
+The prompt's own gate is explicit: a stage is **fully functional only when all applicable
+gates pass**, including a fixed-seed 365-day run that reaches terminal state without
+harness faults. Since that run was not performed, no stage is recorded as fully functional.
 
-## Stages
+## Evidence classes used
 
-| # | Stage | Document | Verdict |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Fully functional |
-| 2 | Foreman setup | [02-foreman-setup.md](02-foreman-setup.md) | Fully functional |
-| 3 | Autonomy policy | [03-autonomy-policy.md](03-autonomy-policy.md) | Partially functional (D-02 Critical) |
-| 4 | Delegation | [04-delegation.md](04-delegation.md) | Partially functional (D-04) |
-| 5 | Review | [05-review.md](05-review.md) | Partially functional (D-03, D-05) |
-| 6 | Failure modes | [06-failure-modes.md](06-failure-modes.md) | Partially functional (D-05) |
-| 7 | Profit | [07-profit.md](07-profit.md) | Not verifiable (technical: partial; economic: not established) |
-
-Supporting documents:
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, positive and negative regression scenarios, and the "Resolved since prior audit" subsection.
-- [verification.md](verification.md) — method, symbol verification table, evidence inventory and coverage gaps.
-
-## Finding counts by severity
-
-| Severity | Count | IDs |
+| Class | Meaning | Used for |
 |---|---|---|
-| Critical | 2 | D-02, D-05 |
-| High | 3 | D-01, D-03, D-04 |
-| Medium | 1 | D-06 |
-| Low | 1 | D-07 |
+| `source-verified` | Read directly from current `src/` and `lat.md/` on 2026-12-29 | All claims in this report |
+| `committed-artifact` | Dated artifacts checked in to the repo | None relied on |
+| `runtime-probed` | A dispatcher run in this session | **None** — not performed |
+| `historical` | Prior audit prose kept only as a lead | D-01 seed only |
 
-Top findings: **D-02** (autoVerify omitted from the exported `set_autonomy_policy` schema — the persona's defining lever is unreachable), **D-05** (a single failed critical task re-withholds wages every Night; owner review can throw `assertWithholdingReconciled` as a harness fault), **D-01** (delegated review outcomes never reach `verificationRankabilityConsequence`, so blind trust stays rankable).
+Seed / ruleset / opening scenario / horizon: no evidence item used here carries a run
+because no run was executed. Default reference seed `--seed 1` and 365-day horizon are the
+intended prompt values but are **unprobed**.
 
-## Evidence labels
+## Finding summary
 
-- **source-verified** — read directly in current `src/farmbench` during this session.
-- **committed-artifact** — a checked-in artifact or `lat.md` statement; dated evidence, not proof that today's source behaves identically.
-- **runtime-probed** — none. No dispatcher probe, no seeded farm, no provider call.
-- **historical** — prior audit notes used only as leads after current-source analysis (`large-crew-multi-foreman-farmer` v6 and `agent-extra-readiness/validity/rankability-min-sample` RB-09 were consulted for leads; neither establishes current status).
+| Id | Severity | Finding (one line) |
+|---|---|---|
+| D-01 | High | Delegated-review telemetry never reaches `verificationRankabilityConsequence`; blind trust still ranks |
+| LCF-05 | Medium | `paused_operator` alert names `delegate_work_order`, which rejects paused orders (`WORK_ORDER_NOT_QUEUED`) |
+| LCF-06 | Medium | `verifyTask` haul-review path ignores the foreman `reviewThreshold` that the ticket path enforces |
+| LCF-07 | Medium | Same-day second delegation review is dropped by the shared verification once-key, so `delegatedReview` telemetry lags task `reviewState` |
+| LCF-08 | Low | `set_autonomy_policy` is advertised before any hire although the handler always rejects |
+| LCF-09 | Low | `reviewBacklog` alert `enablingTool` is `get_task_queue`, not `verify_task` |
 
-## Scope guardrails applied
+Full detail, exact fixes and positive/negative regression scenarios in
+[findings-and-fixes.md](findings-and-fixes.md).
 
-Crew/delegation was the lens. Hiring-market depth, skill training, production planning and marketing were not audited except where a delegation decision changes them. Household/succession, `plans/` and `deferred/` were not read. No source, test, catalog, config or `lat.md` file was modified.
+## Report contents
+
+- [verification.md](verification.md) — anchors, schema parity, registry parity, invariants
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked defects, fixes, regression scenarios
+- [01-orientation.md](01-orientation.md)
+- [02-foreman-setup.md](02-foreman-setup.md)
+- [03-autonomy-policy.md](03-autonomy-policy.md)
+- [04-delegation.md](04-delegation.md)
+- [05-review.md](05-review.md)
+- [06-failure-modes.md](06-failure-modes.md)
+- [07-profit.md](07-profit.md)
+
+## Method
+
+1. Read the required design docs (`lat.md/machinery-labor.md`, `scheduler.md`,
+   `community-welfare.md`, `finance.md`, `finance-night.md`, `scoring.md`,
+   `invariants.md`, `tool-domains.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`,
+   `lat.md`, `provenance-integrity.md`) plus root `README.md` and `CHANGELOG.md`.
+2. Traced source-first from `TOOL_REGISTRY` → `availableToolsForState` →
+   `validateToolArgs` / `normalizeToolArgKeys` → `invokeTool` → handler → engine mutation →
+   scheduler / Night → observation → ledger/scoring → invariants.
+3. Did **not** run `bun test`, the full check chain, or a live model provider. Did **not**
+   modify `src/`, tests, catalogs, config, or `lat.md/`.
+4. Treated prior reports as leads only; the "resolved" D finding was re-derived from
+   current source.
+
+## Notes on the prior report
+
+The previous v6 report in this folder was a symbol-anchor stub (48 anchors resolved, one
+finding: an unexported `runNightDomainPasses`). This pass replaces it: `runNightDomainPasses`
+is an internal helper of `createLaborSystem` (deliberately unexported), so it is not a
+defect. The current "still open" item from the prompt (D-01) was re-verified and remains
+open.
+

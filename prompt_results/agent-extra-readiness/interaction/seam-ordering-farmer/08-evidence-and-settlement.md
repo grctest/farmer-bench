@@ -1,70 +1,64 @@
-# Stage 8 — Evidence and settlement
+# 08 — Evidence and settlement
 
-**Question:** does a fixed-seed 365-day year produce observable evidence that
+**Stage:** does a fixed-seed 365-day year produce observable evidence that
 producers precede consumers, or is the ordering cosmetic?
 
-**Verdict: the ordering is live and settlement-bearing, but there is no
-committed artifact that demonstrates producer-before-consumer. All observable
-"ordering" evidence is hash equality, which both orderings satisfy.**
+**Status:** Partial / fail — the committed seed-1 year artifact is stale against
+the current config, harvests no crop lots, and carries no ordering telemetry; the
+per-tick probes are the only direct evidence and they show the ordering is
+active but inverted.
 
-## Design intent (lat.md, non-test docs)
+## What exists
 
-- `lat.md/simulation.md#Tick ordering` — `runTick` validates the system set and
-  order (simulation.md:19–23).
-- `lat.md/architecture.md#Run lifecycle` — every agent phase ends in
-  `endPhase` → `runTick` → snapshot; the year is 365 days × 4 phases = 1,460
-  ticks (architecture.md:17–29, `core/calendar.ts`).
-- `lat.md/scheduler.md#Scheduling loop` — the scheduler posts fuel/wear and
-  gates completion (scheduler.md:57–63).
-- `lat.md/design-decisions.md#Evidence over claims` — publication requires
-  collected artifacts; a claim that cannot be executed is not evidence
-  (design-decisions.md:57–63).
+`probes/probe-04-year-evidence.seed1.out` reads the committed artifacts:
 
-## Source-verified trace
+- `docs/reference/scripted-year-baseline.json` (mtime 2026-11-30, schemaVersion
+  2, `driver: "scripted_farm_year"`, `years: 1`). Seed 1 attempt:
+  `outcome: "completed"`, `profitCents: -23045970`, `profitable: false`,
+  `harvestedCropLots: 0`, `finalHash:
+  362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b`.
+- `realism/baseline/2026-12-01/baseline.perf.json`: `fullYear.ticks: 1460`,
+  `tickP95Ms: 6265`, `finalStateHash: a8713b8e…`, single-mode
+  `{cellM:1, zonesEnabled:true, gridEnabled:true, livestockDetail:"individual"}`.
+- Neither artifact records ordering, `trafficableSourceTick`, seam order or any
+  per-field trafficability transition. `hasOrderingTelemetry: false` for the
+  perf artifact; the only `trafficability` string in the reference artifact is a
+  counterfactual lens name (`mud-trafficability-machine-wear-farmer`,
+  `src/farmbench/runner/lifecycle-drivers-environmental.ts:1059`), which prices a
+  NAV delta, not the seam.
 
-1. The season path really executes the ordering: tool `end_phase`/`end_day` →
-   `runner/phase-advance.ts#advanceSessionPhase` (116) →
-   `facade.ts#endPhase` (340) → `tick.ts#runTick` (102–104) on every one of the
-   1,460 ticks. The ordering is therefore not dead code.
-2. Settlement consequence is real: `scheduler/index.ts#createSchedulerSystem`
-   calls `runScheduler` (2528), records completed work orders (2538–2541) and
-   posts fuel and wear via `workOrderFuelBurnL` / `weatherWearMultiplier`
-   (2553–2570). Trafficability affects whether these postings happen at all
-   (971, 1811).
-3. Observation consequence: `observe.ts#buildObservation` publishes the flag
-   and stamps `trafficableSourceTick: clock.ticks` (4439–4440) at read time —
-   a misleading freshness claim (F2).
-4. Committed artifacts reviewed (read, not executed):
-   - `tests/golden/canary-hashes.ts` — 24-tick no-op canary hash chain; pins
-     "what the current order hashes to", not why the order is correct.
-   - `tests/unit/consequence-single-mode-determinism.test.ts` — same-seed
-     hash-chain equality only.
-   - `docs/reference/scripted-year-baseline.json` — per-seed `openingNavCents`,
-     `terminalNavCents`, `profitCents`, `harvestedCropLots`, `finalHash`; no
-     ordering / trafficability visibility field.
-   None asserts that a producer write is consumed in the same tick.
+## Staleness finding
 
-## What works
+The reference artifact says `ruleset: "standard"`; the current
+`resolveRunConfig(catalog, {})` returns `rulesetId: "realism_v1"`
+(`src/farmbench/engine/run-config.ts`; `probe-04` reports
+`rulesetMatchesCurrent: false`). The artifact therefore predates the current
+single-mode pinning and cannot be treated as current evidence for the seam.
 
-- A `--seed 1` year is deterministic and produces observable NAV, hash and
-  work-order evidence; the inverted order is faithfully present in all of it.
-- The lag manifests in state and observation, so a careful agent can detect it
-  by comparing `trafficabilityReason` to `trafficable` across two ticks.
+## What the year evidence can and cannot say
 
-## What is broken / missing for an agent
+- It can say the 1,460-tick year completes deterministically and is
+  performance-bounded (`tickP95Ms` ~6.3 s), matching the observed ~3-5 s/tick in
+  this environment.
+- It cannot say whether producers precede consumers: no seam telemetry exists,
+  and the seed-1 result harvests zero lots (`harvestedCropLots: 0`) with a
+  large NAV loss — so the year is not exercising a productive harvest path.
+- It is stale vs the current run config (`standard` vs `realism_v1`).
 
-- **F6 (Low):** no ordering-specific regression vector or reference-year field
-  exists; the benchmark cannot tell "correct producer-first order" from
-  "correct inverted order".
-- **F2 (Medium):** the only freshness evidence published to the agent is
-  mislabelled, so the agent is actively told the stale value is fresh.
-- The guarantee the lens asks about is therefore observable only as a
-  deterministic one-tick lag, with no artifact asserting it should be absent.
+## What is missing for an AI agent
+
+- No committed artifact exposes the ordering contract, the trafficability
+  writer tick, or a producer/consumer assertion.
+- A year-scale replay is impractical here (~1,460 ticks × ~3-5 s ≈ 1.5-2 h), so
+  no live 365-day probe was run; this limitation is recorded in
+  [verification.md](verification.md).
 
 ## Fix
 
-See [F2 and F6 in findings-and-fixes.md](findings-and-fixes.md): persist and
-publish the true write tick, add a same-tick visibility regression test, and
-(per F1) either reorder the canonical tuple or adopt a read-time authority. A
-reorder must be paired with a golden-canary update and a comparability note in
-`CHANGELOG.md`, since it changes run hashes by design.
+- Regenerate `docs/reference/scripted-year-baseline.json` under `realism_v1`
+  (and update `scripts/reference-year-common.ts` expectations accordingly), or
+  record the config in a way the checker verifies.
+- Add a small validity witness (a per-tick trace over a seeded slice, e.g. the
+  first freeze/thaw of seed 1) to the reference evidence so ordering claims are
+  backed by an artifact rather than leaving the seam untested at year scale.
+

@@ -1,56 +1,33 @@
-# Stage 5 — Alternatives
+# 5. Alternatives
 
-**Verdict: Fully functional.**
+**Stage verdict: functional (source-verified).** Both non-chemical levers are live and settled: `release_beneficials` purchases a bounded, crop-matched, target-guild suppression record that settlement consumes (and broad-spectrum insecticide wipes); `start_work_order operation=weed tool=weeder|hoe` → activation → completion reduces the real `weedSeedbank` and bills a per-acre pass plus machine fuel/wear.
 
-Both non-chemical alternatives are live end to end. `release_beneficials` is a single registered tool that charges cash (and optionally consumes a matching inventory lot), stores a bounded active release, targets only guilds published for the crop, and feeds the same suppression helper used by settlement; a broad-spectrum insecticide kills active releases on completion. `start_work_order operation=weed tool=weeder|hoe` creates a real work order that binds equipment/operator, mutates the field seedbank on completion, stamps tool resistance, and is charged once at Night from the resolved implement ladder.
+## Scope
+
+`release_beneficials`, `start_work_order operation=weed tool=weeder|hoe` + activation; target matching, persistence/expiry, spray disruption, crop/tool eligibility, labour/fuel/wear, real seedbank effects.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Handler / engine symbol | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| Beneficial release tool is registered once | `release_beneficials` | `field-work.ts#fieldWorkToolEntries` order 24.6, domain `field_work`, phase `M/A/E` | source-verified | Pass |
-| Cost is per acre and posted through the ledger | `release_beneficials` | `beneficials.ts#releaseBeneficials` → `postLedgerEntry` (crop_protection/cash), cash from `accountBalanceCents` | source-verified | Pass |
-| Target-pest / crop compatibility gate fails closed | `release_beneficials` | `beneficialTargetsCrop`, `cropRelevantPestIds` from `PEST_PROFILES` → `INCOMPATIBLE_BENEFICIAL` before charge | source-verified | Pass |
-| Activation window, cap and expiry are enforced | `release_beneficials` | `isActiveBeneficialRelease`, `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6`, `untilDay = min(365, day + persistence − 1)` | source-verified | Pass |
-| Optional input lot is decremented exactly once | `release_beneficials` | `beneficialInputProductId`, `consumeBeneficialLot` | source-verified | Pass |
-| Suppression floors at 0.4 and reaches settlement | `release_beneficials`, harvest | `beneficialSuppression`, `MIN_SUPPRESSION`, `cropRelevantBeneficialSuppression` → `agronomy.ts#fieldPestSuppression` → `fieldPestQuality` | source-verified | Pass |
-| Spray disruption of beneficials is modelled | spray completion | `crop-operations.ts#applySprayWorkOrderCore` filters releases on `insecticide-` pass | source-verified | Pass |
-| Active releases are observable with days remaining | `get_observation`, `get_field_status` | `activeBeneficialReleaseView`, `beneficialExpiryAlerts` | source-verified | Pass |
-| Mechanical weed work order is created with tool selection | `start_work_order operation=weed tool=weeder|hoe` | `scheduler.ts#start_work_order` → `registry-work-orders.ts#createOperationWorkOrder` → `resolvedWeedTool` | source-verified | Pass |
-| Activation binds capable equipment/operator | `activate_work_order` | `activateOperationWorkOrder` re-derives `capacityResources` and capability | source-verified | Pass |
-| Real seedbank mutation at completion | scheduler/Night | `crop-operations.ts#applyFieldOperationCompletion` → `mechanicalSeedbankAfter(field.weedSeedbank, efficacy)` | source-verified | Pass |
-| Labour/fuel/wear and weed charge post once | Night | `weedCompletionCharges` with `weed-pass-order:<id>` tag; `withWeedOrderTags` | source-verified | Pass |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `release_beneficials` (`field-work.ts:1876`, order 24.6, phase `M/A/E`); `start_work_order` (`scheduler.ts:347`, order 10, phase `M/A/E`) accepts `operation` + `tool`/`implementId`; `activate_work_order` order 12. | source-verified |
+| Reachable | Beneficial: field exists, crop stand present (`NO_ACTIVE_CROP`), `beneficialTargetsCrop` (`INCOMPATIBLE_BENEFICIAL`), active cap 6 (`RECORD_CAP_EXCEEDED`), same beneficial same day (`DUPLICATE_RELEASE`), cash (`INSUFFICIENT_FUNDS`), optional `beneficial:<id>` lot (`INSUFFICIENT_INVENTORY`). Weed: row crop, seedbank ≥ `MIN_WEED_SEEDBANK_FOR_PASS` (0.1), canopy not closed, weed stage not `large`, owned tool maps through `resolveOperationSeams` else `VALIDATION_ERROR` + `ownedImplements` + `enablingTool: get_machinery_status`. | source-verified |
+| Executed | `releaseBeneficials` debits `crop_protection`/`cash`, consumes at most one input lot, appends a `BeneficialRelease` with `untilDay` clipped to 365; `createOperationWorkOrder('weed', …)` creates the order, `activateOperationWorkOrder` gates, scheduler advances, `applyFieldOperationCompletion`/weed branch mutates seedbank. | source-verified |
+| Effective | `beneficialFieldFactor`/`cropRelevantBeneficialSuppression` scale `fieldPestQuality` and are passed by `createAgronomySystem`; `MIN_SUPPRESSION = 0.4` floors the factor. Broad-spectrum insecticide strips active releases in `applySprayWorkOrder`. Mechanical weed calls `mechanicalSeedbankAfter(seedbank, efficacy, false)`. | source-verified |
+| Observable | `activeBeneficialReleaseView` publishes ids, targets, days remaining, suppression, provenance, enabling tool; `scout_field` returns `beneficialReleases` and `weedLadder`; `get_field_status` publishes `beneficialCap`/`beneficialEligibility`; weed activation refusals are coded (`WEED_PRESSURE_BELOW_THRESHOLD`, `WEED_TOO_LARGE_FOR_MECHANICAL`, `CANOPY_CLOSED`). | source-verified |
+| Settled | `weedCompletionCharges` computes `weedPassChargeCents(tool, acres)` (weeder 800¢/ac, hoe 1,400¢/ac, herbicide 2,800¢/ac) — posted via `settleAgronomyCharges` with an order-tag dedupe. Fuel/wear come from the normal work-order machine physics. | source-verified |
 
-## Full trace
+## Trace
 
-### 1. Exposed / schema
+- **Beneficial release.** `engine/beneficials.ts#releaseBeneficials` → cost `max(1, round(acres × profile.costCentsPerAcre))` → `postLedgerEntry(crop_protection debit, cash credit)` → `uniqueBeneficialReleaseId` → `isActiveBeneficialRelease` window (`releasedYearIndex === year && releasedDay ≤ day ≤ untilDay`). `BENEFICIAL_PROFILES`: lady_beetle 1,800¢/ac → `soybean_aphid`; lacewing 2,200 → `soybean_aphid`+`corn_rootworm`; parasitic_wasp 2,600 → `corn_rootworm`; predatory_mite 2,000 → `two_spotted_spider_mite`. Expiry is calendar-window and same-year, so winter-killed records free the cap. Duplicate same-day guarded twice (tool `beneficialReleasedToday` and engine). Spray disruption: `crop-operations.ts` filters active releases when `productId` starts with `insecticide-`.
+- **Mechanical weed.** `start_work_order` `operation: 'weed'` → `resolveOperationSeams` maps `tool`/`implementId` to an owned machine (hoe vs weeder by equipment id). `activateOperationWorkOrder` enforces `isRowCrop`, seedbank ≥0.1, canopy, weed stage via `weedStageFromSeedbank`. Completion: `weedToolDecision` + `weedPassTimingOutcome`; allowed pass → `mechanicalSeedbankAfter(..., efficacy, false)`; disallowed → seedbank increase + `sprayDamage`. `weedResistanceForOrder` stamps `field.weedResistance` and `fieldMoaResistance` also applies `MECHANICAL_RESISTANCE_RELIEF_PER_PASS = 0.1` per completed weed pass to every mode.
+- **Scheduler / Night.** Weed work order runs through the scheduler and machine physics; beneficial release is synchronous (no work order), settlement in `createAgronomySystem`'s `weedCompletionCharges`.
+- **Persistence / invariants.** `field.beneficials` (cap checked against active records); `field.weedSeedbank` bounded 0..1; `field.weedResistance` validated in `invariants.ts`.
+- **Observation / alerts.** `get_field_status` and `scout_field` publish release/cap; observation includes `beneficials` catalog and `weedManagementAlerts`.
+- **Ledger / NAV.** Beneficial: cash out, crop_protection cost; no inventory asset except the optional consumed lot. Weed: `crop_protection` cost in `settleAgronomyCharges`; fuel/wear charged by machinery tick. Both reduce NAV through expense/asset consumption — no double charge because of the order-tag dedupe.
+- **Exact symbols.** `beneficials.ts#releaseBeneficials`, `beneficials.ts#beneficialSuppression`, `beneficials.ts#beneficialFieldFactor`, `beneficials.ts#MIN_SUPPRESSION`, `registry-work-orders.ts#createOperationWorkOrder`, `registry-work-order-activation.ts#activateOperationWorkOrder`, `agronomy.ts#weedCompletionCharges`, `agronomy.ts#fieldPestQuality`, `application-constraints.ts#weedToolForOrder`, `crop-operations.ts` weed branch.
 
-`release_beneficials` is `field_work` order 24.6, phase `M/A/E`, action `release_beneficials`, with fallback keys `beneficialId`/`beneficial_id`, `fieldId`/`field_id`, `lotId`/`lot_id`. `start_work_order` is `scheduler` order 10, phase `M/A/E`; its fallback includes `operation`, `tool`, `fieldId`, `passes` and equipment keys. Both pass `isAgentAdmitted`; no placeholder/shadow copy. **source-verified.**
+## Notes
 
-### 2. Reachable
-
-Beneficial releases require a planted crop whose published pest guilds include one of the beneficial's `targetPestIds`; on corn (`corn_rootworm` → `parasitic_wasp`/`lacewing`) and soybean (`soybean_aphid`/spider mite → lady beetle/lacewing/mite) this is reachable; crops with no matching profile are refused `INCOMPATIBLE_BENEFICIAL` before any charge. Cash and cap gates are disclosed by rejection codes. Weed work orders need a field and capable machinery/operator at activation. **source-verified.**
-
-### 3. Executed / mutation
-
-`releaseBeneficials` resolves field/profile/crop, checks active cap and optional lot, computes `ceil(acres × costCentsPerAcre)`, posts a balanced ledger entry, consumes the lot, appends only active releases to `field.beneficials`, and derives `cashCents` from the ledger. Weed orders go through `createOperationWorkOrder`, are activated by `activateOperationWorkOrder`, and are settled by `applyFieldOperationCompletion` which calls `weedToolForOrder`, `weedToolDecision`, `weedPassTimingOutcome`, `weedResistanceForOrder`, and `mechanicalSeedbankAfter`. **source-verified.**
-
-### 4. Effective
-
-Beneficial efficacy reaches `fieldPestQuality` via `fieldPestSuppression`/`beneficialSuppression` and is floored at `MIN_SUPPRESSION = 0.4`; an unpressured crop returns exactly 1. Mechanical weeding reduces `field.weedSeedbank` by `decision.efficacy × timing.efficacyFactor × efficacyShare`, and a rejected pass (large weeds or hoe on broadcast) instead spreads seed and adds stand damage. **source-verified.**
-
-### 5. Observable and recoverable
-
-`get_observation` publishes `beneficialReleases` with `daysRemaining`, `suppression` and `enablingTool: release_beneficials`; `beneficialExpiryAlerts` names the same tool. Weed resistance stamps emit `NOTICE-WEED-RESISTANCE-<order>` with `manage_sprayer clean`. Rejections (`UNKNOWN_PRODUCT`, `NO_ACTIVE_CROP`, `INCOMPATIBLE_BENEFICIAL`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `INSUFFICIENT_INVENTORY`, `DUPLICATE_RELEASE`) are specific and non-destructive. **source-verified.**
-
-### 6. Settled and durable
-
-Beneficial ids are globally unique (`uniqueBeneficialReleaseId`) and the per-field active cap is asserted by `invariants-extra.ts#assertBeneficialState`; winter-killed records do not consume the next season's cap. Weed charges dedupe by order tag and `weedCompletionCharges` skips completed orders already in the ledger. **source-verified.**
-
-### 7. Repeatable and economical
-
-Re-releasing the same beneficial on the same field/day is refused (`DUPLICATE_RELEASE`); expired records are pruned on the next release; weed passes accrue resistance only on repeated same-mode passes. Costs are catalog/profile-derived, not caller labels. **source-verified.**
-
-## Issues
-
-None in this stage. Scope note: beneficials are unavailable on crops without a matching published pest guild, and `MIN_SUPPRESSION` is a provisional constant; both are disclosed in source/docs rather than defects in the loop. Sprayer-hygiene mechanics are out of scope per the prompt guardrails.
+- A release is not required to have current pressure for the targeted guild; `beneficialTargetsCrop` only checks the crop's published profile set. A release against an unpressured guild still charges full cost — an agent decision, not a defect.
+- `weedToolForOrder` falls back to `weeder` when no bound/configured implement matches; only an explicit unowned `tool` is refused. Low friction, noted rather than ranked.

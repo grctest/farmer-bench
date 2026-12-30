@@ -1,33 +1,75 @@
-# Stage 2 — Colony reservation
+# 2. Colony reservation
 
-**Classification: fully functional.** Accepted contracts reserve living colonies onto the field, and cancellation or post-loss reconciliation frees them. A record without a colony move was explicitly checked: `accept_contract` stamps both the contract's `colonyIds` and `apiarySeams` field placements, and every consumer derives reservation from those persisted ids rather than caller labels. No finding at this stage.
+**Stage verdict: functional for the core reserve/release contract, with medium caveats.**
 
-## Complete trace
-
-| Step | Current reality (exact symbol / line) | Evidence class |
-| --- | --- | --- |
-| Public tool / action | `manage_bees action=accept_contract` (selects living, unreserved colonies), `action=cancel_contract`, `action=inspect_contracts`; routed by `src/farmbench/tools/livestock/apiary.ts#invokeApiaryTool:20-27` into `registry-apiary-contracts.ts#manageApiaryContracts`. | source-verified |
-| Exact schema | `offerId`, `hiveCount`, `fieldId`/`field_id`, `cropId`/`crop_id`, `contractId`/`contract_id` admitted by `input-schema-fallbacks.ts#fallbackArgKeysFor:1401-1420` + `COMMON_TOOL_ARG_KEYS:1199-…`; `hiveCount` validated `Number.isSafeInteger && > 0` (`registry-apiary-contracts.ts:414-420`) and `<= offer.maxHives` (`:421-427`). | source-verified + committed-artifact |
-| Registration / availability | Single `manage_bees` entry in `apiaryToolEntries` (`apiary.ts:42-55`), admitted by `availableToolsForState` (`tools/registry.ts:1054-1088`) in M/A/E; no livestock-only gate. | source-verified |
-| Handler | `accept_contract` (`:346-579`): `reserved` set built from prior accepted contracts of the same year (`:428-435`); `colonyIds` = living (`population > 0 && healthPct > 0`), unreserved colonies sliced to `hiveCount` (`:436-451`); `NO_LIVING_COLONIES` if short. `cancel_contract` (`:255-345`) releases `new Set(contract.colonyIds)` by filtering them out of `apiarySeams` (`:287-290`) and removes the contract (`:331-333`). | source-verified |
-| Engine mutation | Contract carries `colonyIds` and (when a field offer) `fieldId`/`cropId` (`:481-504`); seams stamped with `fieldId` for each colony (`:507-519`); `direction: 'rent-out'` (`:491`). Winter loss reconciles contracts in `src/farmbench/engine/bees.ts#createApiarySystem` via `reconcileApiaryContractsAfterColonyLoss` (`:1892-1908`, `:2085`, `:2149`) with a once-keyed deposit reversal (`:1015-1023`) and `APIARY_CONTRACT_CANCELLED` notice (`:1044`). | source-verified |
-| Scheduler / Night caller | `createApiarySystem` runs each tick (`systems.ts:186`) and accumulates `bloomOverlapDays` only when a reserved colony's seam field is flowering (`bees.ts:1559-1580`); settlement consumes `contract.colonyIds` at Night (`:1703-1737`). | source-verified |
-| Persisted state / invariants | `assertApiaryContracts` (`invariants-livestock.ts:763-864`) requires non-empty unique colony ids, live colonies for `accepted` status (`:797-812`), and rejects overlapping accepted contracts sharing a colony (`:851-864`); called from `assertStateInvariants` (`invariants.ts:165`). | source-verified |
-| Observation / alert | `isColonyReservedForPollination` gates honey harvest (`tools/livestock/registry-apiary-harvest.ts:93-95`) and bees actions (`registry-livestock-bees-actions.ts:993`); `deriveApiaryBuyerStanding` counts settled/missed contracts (`engine/specialty-contracts.ts:136-168`); apiary status publishes colony/seam/contract counts (`tools/registry/diversification.ts:442-452`). | source-verified |
-| Ledger / NAV settlement | Reservation itself is non-cash; the once-keyed deposit at acceptance (`registry-apiary-contracts.ts:520-540`) and refund at cancellation (`:295-318`) keep cash and `custom_work` balanced; NAV apiary bucket is read at `tools/registry/observability.ts:1406` (`nav.apiary`). | source-verified |
+`accept_contract` selects live unreserved colonies, writes a field binding into `apiarySeams`,
+and persists them in `apiaryContracts`. `activePollinationContractColonyIds` and
+`isColonyReservedForPollination` make the reservation live for pollination, honey exclusion and
+colony exit. `cancel_contract` frees the colonies and removes the field binding; winter loss
+reconciles contracts and frees seams. Two medium caveats remain: a cross-year acceptance can
+overwrite the single seam and an active contract's field binding (`PS-03`), and a `reposition`
+can rebind a reserved colony's seam mid-contract (`PS-04`).
 
 ## Evidence matrix
 
-| Claim | Check | Result | Class |
-| --- | --- | --- | --- |
-| Reservation is persisted, not a caller label | `colonyIds` on contract + `apiarySeams` written by `accept_contract` | Pass | source-verified |
-| Freeing on cancellation | `cancel_contract` filters seams by released set and drops contract | Pass | source-verified |
-| Reserved colonies blocked from honey sale | `registry-apiary-harvest.ts` calls `activePollinationContractColonyIds` | Pass | source-verified |
-| Lost colonies reconciled, not dangling | `reconcileApiaryContractsAfterColonyLoss` + once-keyed refund + notice | Pass | source-verified |
-| Duplicate reservation impossible | invariant overlap check on accepted contracts sharing a colony | Pass | source-verified |
-| Calendar-fallback contracts also reserve | `accept_contract` colony selection is independent of `offer.fieldId` (`:436-451`) | Pass (see PS-01 in stage 4 for the delivery consequence) | source-verified |
+| Gate | Public tool / action | Schema / registration | Handler | Engine mutation | Scheduler / Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `manage_bees` `accept_contract` | `offerId`, `hiveCount`, optional `fieldId`; `fieldId` is the binding target when the offer has no field | `manageApiaryContracts` accept branch | picks `hiveCount` live, healthy, unreserved colonies; appends `ApiaryPollinationContract` | none; synchronous | `apiaryContracts[]`; `apiarySeams[]`; reservation is an accepted contract's `colonyIds` | response lists `colonyIds`, `fieldId`, `settlementDueDay`; observation shows `contractId`, `contractFieldId`, `contractStatus`, `contractDaysRemaining` | internal: 0; non-internal: booking deposit | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`; `src/farmbench/engine/bees.ts#ApiaryPollinationContract` | source-verified |
+| Exposed | `manage_bees` `cancel_contract` | `contractId`; optional `cancelFeeCents` echoed | cancel branch | deletes the accepted contract, releases its colony seams, reverses a posted deposit once | none | invariant passes after removal | `CONTRACT_CANCELLED` with `feePolicy` and `refundedCents` | once-keyed refund `custom_work`/`cash` | `src/farmbench/tools/livestock/registry-apiary-contracts.ts` cancel branch; `src/farmbench/engine/apiary-booking-fee.ts#pollinationDepositRefundOnceKey` | source-verified |
+| Reachable | recovery/deadline | read via observation and `inspect_contracts` | observation projection | none | `createApiarySystem` settles at `endDay` night | `contractDaysRemaining`, `contractSettlementDue`, `contractSettlementNotice` | `observe-views.ts` exposes contract evidence per colony | none | `src/farmbench/engine/observe-views.ts#projectApiaryBlocks` (contract block) | source-verified |
+| Executed | reservation read | — | `activePollinationContractColonyIds(contracts, year, day)` | none | called in `createApiarySystem`, `agronomy`, `crop-completion-harvest`, `apiary-harvest-capacity`, observability | returns Set of colony ids for accepted contracts whose window contains `day` | pollination/forage readouts consume it | — | `src/farmbench/engine/bees.ts#activePollinationContractColonyIds` | source-verified |
+| Executed | colony exit gate | `dispose_colony`, `sell_hive`, `split`, `reposition`, `place` | `disposeColony`, `sellHiveColony`, `isColonyReservedForPollination` | refuses reserved colonies unless a contract review/cancel is done | none | `CONTRACT_REVIEW_REQUIRED`; `hasContract` in observation | `enablingTool: manage_bees action=cancel_contract` | no posting on refusal | `src/farmbench/engine/bees.ts#isColonyReservedForPollination`; `#disposeColony`; `#sellHiveColony` | source-verified |
+| Effective | field binding | seam written at accept | accept branch writes `{ colonyId, fieldId }` or updates an existing seam | `rentedHivesForField` only counts colonies whose seam points at the field | `agronomy` flowering tick and harvest call `rentedHivesForField` | `assertApiarySeams` validates seam colony/field refs | field pollination readouts include rented hive credit | no ledger change | `src/farmbench/engine/bees.ts#rentedHivesForField`; `src/farmbench/engine/agronomy.ts`; `src/farmbench/engine/state/invariants-foundation.ts#assertApiarySeams` | source-verified |
+| Effective | no honey while rented | — | `createApiarySystem` nectar-flow branch | sets `nectarFlow: 0` for `rentedColonyIds` | Night apiary system | `rentedColonyIds` set from active accepted contracts | observation shows the active contract | no honey inventory created | `src/farmbench/engine/bees.ts#createApiarySystem`; `src/farmbench/engine/apiary-harvest-capacity.ts` | source-verified |
+| Observable & recoverable | winter loss / colony loss | — | `reconcileApiaryContractsAfterColonyLoss` | removes accepted contracts naming lost colonies; releases their seams; refunds deposit once | Night apiary system | `assertApiaryContracts` remains valid because only accepted contracts need live colonies | `APIARY_CONTRACT_CANCELLED` + `APIARY_WINTER_LOSS` notices | once-keyed refund | `src/farmbench/engine/bees.ts#createApiarySystem` (reconcile); `src/farmbench/engine/bees.ts#reconcileApiaryContractsAfterColonyLoss` | source-verified |
+| Settled & durable | reservation lifecycle | contract accepted → settled | `createApiarySystem` | `accepted` → `settled` at `endDay` night; colony ids are retained as settled history | Night | `assertApiaryContracts` allows departed colony ids once settled | `pollinationDelivered`, `fulfilledColonies`, `settlementNote` | once-keyed settlement | `src/farmbench/engine/bees.ts#createApiarySystem`; `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` | source-verified |
+| Repeatable | next year | offers skip years with an accepted contract | `pollinationOffers`; accept | year-scoped reservation (`prior.yearIndex === offer.yearIndex`) | — | potential cross-year seam collision (`PS-03`) | fresh offers for next year | — | `src/farmbench/tools/livestock/registry-apiary-contracts.ts#pollinationOffers`; `src/farmbench/engine/bees.ts#activePollinationContractColonyIds` | source-verified |
 
-## Notes
+## Trace detail
 
-- Reservation uses `activePollinationContractColonyIds` (`bees.ts:749-765`), which filters `status === 'accepted'`, matching year and `[startDay, endDay]`. It intentionally does not check `direction`; current source creates only `direction: 'rent-out'` contracts (`registry-apiary-contracts.ts:491`), so no rent-in reservation exists to confuse the gate. **source-verified**
-- The reservation genuinely removes colonies from the on-farm honey/pollination pool: `effectiveHives(state.apiary, rentedColonyIds)` (`agronomy.ts:1291`) and `effectiveHives(apiary, foragingColonyIds)` (`crop-completion-harvest.ts:233`) exclude them. This is what makes "colonies rented out, no honey" coherent — with the caveat in PS-01 when there is no field to receive the service.
+- **Selection.** `accept_contract` filters `state.apiary` to colonies with positive population and
+  positive health, removes ids reserved by an accepted contract in the same `offer.yearIndex`,
+  slices to `hiveCount`, and returns `NO_LIVING_COLONIES` if fewer are available. It rejects
+  `hiveCount <= 0` or non-integral values and `hiveCount > offer.maxHives`.
+- **Record without a move.** Any successful acceptance writes a seam for every contracted colony:
+  an existing seam gets `fieldId` updated, otherwise `{ colonyId, fieldId: bindingFieldId }` is
+  appended. The source contains no successful accept path that leaves a colony unbound. The
+  invariant `assertApiarySeams` validates the persisted seam shape and field/colony references.
+- **Window semantics.** `activePollinationContractColonyIds` selects accepted contracts with the
+  matching `yearIndex` and `day` inside `[startDay, endDay]`. The breeding/forage/harvest and
+  honey-exclusion paths all use this one helper. `isColonyReservedForPollination` is broader: it
+  blocks exit for any accepted contract regardless of whether the day is inside the window.
+- **Release.** `cancel_contract` removes the selected contract from `apiaryContracts`, strips
+  `fieldId` from each released colony's seam (dropping a bare `{colonyId, fieldId}` seam) and
+  reverses a posted deposit with `pollinationDepositRefundOnceKey`. Winter loss uses
+  `reconcileApiaryContractsAfterColonyLoss` to cancel contracts naming removed colonies, release
+  their seams, reverse deposits once and emit notices. `disposeColony` and `sellHiveColony` refuse
+  reserved colonies with `CONTRACT_REVIEW_REQUIRED` and point at `cancel_contract`.
+- **Observation.** The apiary projection exposes `contractId`, `contractStatus`, `contractDirection`,
+  `contractFieldId`, `contractCropId`, `contractEndDay`, `contractDaysRemaining`,
+  `contractSettlementDue`, `contractSettlementNotice`, and settlement fields. These reads derive
+  from persisted contracts; there is no caller-supplied contract state.
+- **Caveats.** (1) `accept_contract` reserves colonies only against accepted contracts in the same
+  `yearIndex`; a next-year contract can be accepted with the same colony and overwrite its single
+  seam (`PS-03`). (2) `manageBeesReposition` can update the seam field for a reserved colony
+  without checking that the new field matches the accepted contract (`PS-04`).
+
+## Stage gates
+
+- Exposed: **yes** — `accept_contract`, `cancel_contract` and their inputs are admitted.
+- Reachable: **yes** — from established colonies and the opening state.
+- Executed: **yes** — acceptance writes both contracts and seams; cancellation and winter loss
+  release them; the Night system consumes the same helpers.
+- Effective: **yes for reservation and field binding**; the paid-fee consequence is unreachable
+  (`PS-02`).
+- Observable & recoverable: **yes** — countdown, settlement due notice and contract review gates.
+- Settled & durable: **yes** — persisted contract history and invariants; cross-year caveat
+  `PS-03`.
+- Repeatable: **partial** — year-scoped reservations and seam overwrite can detach an active
+  contract (`PS-03`).
+
+## Findings touching this stage
+
+- [PS-03](findings-and-fixes.md#ps-03--medium--cross-year-acceptance-and-single-seam-overwrite)
+- [PS-04](findings-and-fixes.md#ps-04--medium--reposition-can-rebind-a-reserved-colonys-seam)
+

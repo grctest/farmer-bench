@@ -1,66 +1,55 @@
-# Gate 7 - Recoverable at real cost
+# Gate 7 — Recoverable at real cost
 
-Prompt `06-sheep` | Seed `1` | Ruleset `standard` (prompt default; source `realism_v1`) |
-Observability `full` | Detail `herd` (prompt default; source `individual`) |
-Perturbation `baseline` | Difficulty `standard` | Stance `pragmatist` | Horizon 365/730.
-
-Evidence: **source-verified**; **runtime-probed: none**; prior reports **historical**.
+**Verdict: Partially functional.**
 
 ## Trace tuple
 
-- **Public tool/action and schema**: `rotate_pasture`/`graze_paddock` (rest),
-  `perform_species_chore choreId=hoof_check|parasite_check`, `dip_footbath` or
-  `manage_livestock action=footbath`, `manage_livestock action=minerals` with
-  `sheep-mineral`, `manage_livestock action=call_vet|treat`, `cull_livestock`,
-  `shear_wool`/`husbandry_task task=shear`, `manage_predation action=install|hygiene|dispose`.
-- **Registration and availability predicate**: as Gate 1.
-- **Handler**: as Gate 1.
-- **Engine mutation and bounded gain**:
-  - Rest: `restPaddockGrowth` decays parasites 0.95/day and recovers the ceiling only
-    past 21 rest days; no cash.
-  - Hoof check: 1,600c, +2 health, stamps `lastHoofCheck*` and a `foot_trim` care task
-    (`SPECIES_CHORES`).
-  - Parasite check: 1,800c, +3 health, stamps `lastParasiteCheck*` and a `deworm` task.
-  - Footbath: 1,000c via `dip_footbath` (`src/farmbench/tools/registry/animal-care.ts`)
-    or `manage_livestock action=footbath`
-    (`src/farmbench/tools/livestock/registry-livestock-parasites.ts`); writes
-    `parasiteProgramme.lastFootbath*`, clearing the wet-weather lameness penalty for
-    `FOOTBATH_INTERVAL_DAYS` 21 and adding +1 health on the manage path.
-  - Sheep mineral: consumes a `kg` `sheep-mineral` lot, adds inventory kg and +0.5
-    health (`src/farmbench/engine/livestock-nutrition.ts#supplementMinerals`).
-  - Vet: `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock` posts the fee and
-    clears disease through a vet script.
-  - Cull: `cull_livestock` is gated by `liveHeadSaleGateBlock` and settles the published
-    cull value.
-  - Shear: 2,000c via `husbandry_task` (`CARE_TASK_SPECS.shear`); `shear_wool` charges
-    nothing (F5).
-- **Scheduler/Night caller**: recovery effects land in the next Night tick (health, care
-  ledger, paddock rest/regrowth).
-- **Persisted state**: check stamps, footbath stamp, mineral kg, care tasks, treatment
-  records, wool shear year.
-- **Observation/alert**: due/missed chore rows resolve after the chore; copper withdrawal
-  countdown persists until the treatment lapses; wool `daysSinceShear` resets after a
-  stamped shear.
-- **Recovery action**: listed above.
-- **Buyer/disposal gate**: the sale gate stays closed during withdrawal/quarantine even
-  after treatment; a cull is refused with the same codes.
-- **Ledger/NAV settlement**: each paid action posts a balanced cash entry once; the
-  recovery does not erase the persisted history (parasite load, copper stamps, mortality
-  debt, fleece grade history).
-- **Exact source symbol and evidence class**: symbols above are **source-verified**.
+| Element | Evidence (source-verified) |
+|---|---|
+| Public tool / schema | `graze_paddock`, `rotate_pasture`, `perform_species_chore` (`hoof_check`, `parasite_check`), `manage_livestock` (`minerals`, `footbath`, `drench`, `treat`, `remediate_pen`, `clean_incident`), `vaccinate`, `shear_wool`, `husbandry_task`, `manage_predation`, `cull_livestock`, `depopulate`. |
+| Registration / availability | Live (Gate 1). |
+| Handler | `performSpeciesChore`, `manageLivestockHusbandry`, `mineralsFollowup`, `cleanIncidentLivestock`, `remediatePenLivestock`, `shearWool`, `manage_predation`. |
+| Engine mutation | Recovery writes the inverse state and charges the published cost once per action/phase. |
+| Scheduler / Night caller | Recovery is immediate on tool call; Night advances the residual state. |
+| Persisted state | `healthPct`, `care`, `minerals`, `parasiteProgramme`, `speciesDetail`, `predation`, `paddock`, `inventory`, `ledger`. |
+| Observation / alert | Alerts clear on the next read when the state is restored (except overdue-shear, F-02). |
+| Recovery action | Bounded: re-graze/rest, `hoof_check` (+2 health), `parasite_check` (+3 health), `footbath` (resets 21 d), `sheep-mineral`, `drench` (targeted efficacy), `treat` (vet), `clean_incident`
+  (450 c/point), `remediate_pen` (3,500 c), `cull_livestock`, `dispose`,
+  predator controls (8,000–35,000 c). |
+| Buyer / disposal gate | Recovery exposes cleaned state through `livestockSaleGate`; it does **not** erase history (treatments, disease, dose stamps stay). |
+| Ledger / NAV | Each cost posts once (see replay assertions); NAV reflects the cash debit and does not restore a full value for free. |
+| Exact symbols | `species-husbandry.ts#performSpeciesChore`; `livestock-nutrition.ts#supplementMinerals`, `#applyMineralTick`; `livestock-husbandry.ts#applyPenRemediation`; `species-husbandry.ts#cleanIncidentLivestock`; `sheep` recovery in `registry-livestock.ts`. |
+| Evidence class | **source-verified**. |
 
-## Caveats
+## Recovery matrix
 
-- `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` guards only the *last*
-  chore (`detail.lastChoreId === choreId && same year/day/phase`). Alternating
-  `hoof_check` and `parasite_check` in one phase makes each eligible again, so the
-  "one claim per chore per tick" intent is not enforced and health can be topped up
-  repeatedly while paying each time (F9).
-- A third `husbandry_task task=shear` inside one year pays the 2,000c care cost and stamps
-  care but mints no wool (`applyWoolClip` returns `ALREADY_SHEARED` and the handler still
-  returns `OK`). The paid `shear_wool` path refuses instead (F5).
-- Copper recovery is time-based: no paid action shortens the 28-day withdrawal.
+| Damage | Recovery action | Published cost | Bounded gain | Residual damage retained |
+|---|---|---|---|---|
+| Parasites / overgrazed paddock | `rotate_pasture` + 21 d rest + `parasite_check` | 1,800 c + rest time | `parasiteLoad × 0.95^d`, health `+3` | Pasture ceiling recovers slowly; paddock stays degraded until past rest |
+| Dog-lame / stale footbath | `hoof_check` / `footbath` | 1,600 c / footbath fee | `lastFootbath*` reset, health `+2` | Lameness score re-accumulates if still wet/crowded |
+| Copper toxicity | switch to `sheep-mineral`; wait withdrawal | mineral cost; vet `vetCostCents` | Withdrawal elapses over 28 d | `copperDoseStamps` persist; herd head may have died; `copperAttributionCapped` stays |
+| Disease / quarantine | `treat`, `vaccinate`, wait quarantine | vet/fee | health returns, quarantine elapsed | Disease record/withdrawal history retained; `disease` clears only on recovery rules |
+| Fire/spill incident | `clean_incident` | 450 c/point | severity → 0 after cleanup | history retained (`history` bounded to 8) |
+| Pen bedding/ammonia | `remediate_pen` | 3,500 c | bedding → 95 % | mortality/disease history retained |
+| Predation | `manage_predation` install / assign / dispose | 8,000–35,000 c; `disposal` 400–1,800 c | risk product falls | dead head unrecoverable; `freeRestock: false` |
+| Wool / fleece | next-year `shear_wool` | **0 c (F-05)** | one lot at current grade | cannot re-grade an old clip; no recovery to A |
 
-## Verdict
+## Replay / double-charge assertions (source-derived)
 
-**PASS with caveats.** Every required recovery is reachable and charged, residual damage persists, and the sale gate re-reads the same persisted truth. The claim guard and the two shear paths are the defects.
+- `performSpeciesChore`: same `(choreId, yearIndex, day, phase)` →
+  `PRECONDITION_FAILED`, no second health/cost.
+- `recordCareTask`: same tick → no mutation; same day → stamp only.
+- `applyWoolClip`: same year or existing `WOOL-<year>-<herdId>` →
+  `ALREADY_SHEARED`.
+- `applyCopperPoisoning` / feed copper: `copperDoseStampKey` dedupes a repeat
+  stamp (direct `minerals` route does not stamp — F-03).
+- `cleanIncidentLivestock` / `remediatePenLivestock`: once per phase.
+- `chooseDisposalMethod`: free when no pending carcasses; pays once per pending
+  death.
+
+## Gate verdict
+
+**Partially functional** — recovery is real, bounded, charged once and retains
+history; two gaps: (`F-05`) `shear_wool` charges nothing while `husbandry_task
+task=shear` charges 2,000 c, and (`F-01`) lameness recovery is not the sole
+driver because the cull class ignores the graded score.

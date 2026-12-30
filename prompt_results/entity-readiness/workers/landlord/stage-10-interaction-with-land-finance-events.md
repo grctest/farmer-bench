@@ -1,45 +1,48 @@
 # Stage 10 — Interaction with land, finance and events
 
-**Verdict: Pass with Medium caveat (LL-09).** A lease binds a real catalog parcel and a real field, land/conservation state reflects it, landlord-driven renewal/rent/clawback notices mutate persisted state through Night systems, and crop-share output passes the graded sale gates. Grazing/auction lease paths lack the owner gate and named-lessor stamp.
+## Scope
 
-## Seven-gate assessment
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | `create_lease`, `bid_on_land_auction`, `lease_pasture`, `get_land_auctions`, `settle_crop_share`, `get_lease_status`. |
-| Reachable | Pass | Auction windows are published by `get_land_auctions` with `daysUntilClose` and window codes. |
-| Executed | Pass | Auction win creates lease+parcel+field (`land-auctions.ts:494-573`); Night renewal/rent/clawback systems run from `createFinanceSystem`. |
-| Effective | Pass | Leased parcel `tenure:'leased'`, `annualRentCents` set; grazing writes pasture seam; conservation set-aside removes crop development via CRP cover enforcement. |
-| Observable and recoverable | Pass | `LEASE_RENEWAL`, `LEASE_CLARITY_BREACH`, `RENT_RENEGOTIATION_*` notices; deadlines for notice/renewal/rent. |
-| Settled and durable | Pass | Ledger postings and persisted markers survive ticks/year; once keys prevent double settlement. |
-| Repeatable and economical | Partial | Repeated auction/renewal cycles work; ungated grazing/auction binding is the caveat. |
+A lease binds a real field; land state, conservation set-asides and field availability reflect the
+lease; landlord events (renewal offers, rent calls, clawbacks) mutate persisted state; the lease
+reaches `buildSettlementTicket`-style channels only where crop-share output is actually sold; no
+lease path bypasses grade or price gates.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Lease binds a real field | `create_lease` adds parcel + field with `parcelId`, `nextFieldId` (`leases.ts:480-513`); auction path uses `fieldForParcel` (`land-auctions.ts:486-540`) | source-verified |
-| Conservation set-asides reflected in land state | CRP cover duty on leased parcel, cash-crop breach detected from `field.cropStand` (`transfers-night.ts:338-346`) | source-verified |
-| Landlord events mutate persisted state | `renewLeasesOnNoticeDay`, `leaseRentNight`, `crpRentalNight`, `settleDueCropShare` all return replacement state | source-verified |
-| Crop-share reaches sale channel with grade/price gates | `cropShareLotPriceCents` → `settledLotPriceCents` → `sellSpotLot` (`lease-engine.ts:150-170, 1329-1348`) | source-verified |
-| No lease path bypasses grade/price gates | `settle_crop_share` ignores caller `priceCentsPerUnit`/`landlordSharePct` (`leases.ts:1654-1666`); flex uses engine revenue/cycle | source-verified |
-| Catalog events have no landlord entries | `catalog/data/events/events.json` has no `landlord`/`lease`/`rent_call` event id; landlord triggers are Night notices/deadlines instead | source-verified |
-| **Owner gate / lessor id missing on two paths** | `lease_pasture`, `bid_on_land_auction` | source-verified |
+| Gate | Detail | Evidence class | Result |
+|---|---|---|---|
+| Exposed | `create_lease` materialises a leased `LandParcelState` and a plantable field bound by `parcelId` (`leases.ts:643-680`) | source-verified | pass |
+| Exposed | `lease_pasture` materialises or binds a field with `pastureAcres`/`forageKgHa` | source-verified | pass |
+| Reachable | lease identity gate `leaseIdentityConflict` rejects duplicate lease id, second active lease on a parcel or pasture field | source-verified | pass |
+| Executed — land state | `create_lease` adds `fields[]` entry, `land.parcels[]` tenure `leased`, `annualRentCents`; `leaseRentNight` re-reads lease installments from state | source-verified | pass |
+| Executed — set-asides | `enroll_crp` blocks cash-crop planting through the agronomy conservation gate; `lease.conservationRestriction` persists | source-verified | pass |
+| Executed — events | renewal (`renewLeasesOnNoticeDay`), rent (`leaseRentNight`), renegotiation (`decideRentRenegotiationForState`), clawback (`applyLeaseClawback`) all mutate persisted state and emit notices | source-verified | pass |
+| Executed — notices | `LEASE_RENEWAL`, `LEASE_TERMINATED`, `LEASE_NOTICE_GIVEN`, `RENT_RENEGOTIATION_*`, `LEASE_CLARITY_BREACH`, `NEGOTIATION_EXPIRED`, `RENT_RENEGOTIATION_EXPIRED` | source-verified | pass |
+| Effective — sale path | crop-share settlement consumes a graded lot through `cropShareLotPriceCents` (uses `settledLotPriceCents` with the mode/`hasOpenBuyerContract` `lotQualityPricingInputs`) and `sellSpotLot`; no caller price enters | source-verified | pass |
+| Effective — reservation | `settle_crop_share` refuses a lot with a pending haul and respects `cropShareReservedQuantity`; other sale paths subtract reservations | source-verified | pass |
+| Observable | `get_lease_status`, `get_land_auctions` renegotiations, `get_upcoming_obligations`, observation deadlines, pending settlements quote | source-verified | pass |
+| Settled | `sellSpotLot` credits `crop_sales` and the landlord half posts to `rent`/`cash`; the farm keeps the remaining half | source-verified | pass |
+| Repeatable | scheduled crop-share item closes (`CROP_SHARE_SETTLED` / `CROP_SHARE_SETTLEMENT_BLOCKED` / `CROP_SHARE_SHORTFALL`); no stale reservation | source-verified | pass (but new schedules not prevented, LL-C2) |
 
 ## Complete trace
 
-- **Public tool/action and schema:** as stage 10 gate table; `get_land_auctions` returns lots, renegotiations, window codes.
-- **Registration/availability predicate:** `landAuctionsToolEntries` orders 106-108.5; leases entries 28-31; `M/A/E` and `'*'`.
-- **Handler:** auction settlement, lease creation, NF settlement scheduling.
-- **Engine mutation:** `state.leases`, `state.land`, `state.fields`, `state.landAuctions`, `state.ledger`, `state.programsState`.
-- **Scheduler/Night caller:** `createFinanceSystem` ordered passes; `advanceFinancialLifecycles`.
-- **Persisted state and invariants:** unique lease ids and active parcel/field leases (`invariants.ts:1418-1433`), rent installments (`:1453-1477`).
-- **Observation/alert:** deadline wall, notices, `get_lease_status` settlements.
-- **Ledger/NAV settlement:** land/lease rent NAV buckets; `sellSpotLot` credits `crop_sales` only for delivered bushels.
-- **Exact source symbols:** `fieldForParcel`, `settleLeaseAuction`, `renewLeasesOnNoticeDay`, `crpRentalNight`, `cropShareLotPriceCents`.
+- `create_lease` → parcel/field/lease; `enroll_crp` → restriction + program.
+- `settle_crop_share` → scheduled item; Night `settleDueCropShare` → `cropShareLotPriceCents`
+  → `marketPrice` → `settledLotPriceCents` with `lotQualityPricingInputs`/`hasOpenBuyerContract`
+  → `sellSpotLot` → `cropShareSettlement` → `applyEffects` ledger → `closeCropShareSchedule`.
+- `get_lease_status` → `pendingLeaseSettlements` with `quotedLandlordCents`.
+- Note: `buildSettlementTicket`-style channels are not imported into the lease path; the lease
+  consumes the same `settledLotPriceCents`/`sellSpotLot` authority, so the grade/price gates are
+  shared.
 
-## Open findings
+## Findings
 
-LL-09 (Medium). LL-08 (Medium, cross-ref) affects the conservation seam described here.
+- LL-C2: crop-share/flex schedule can be duplicated.
+- LL-M1: grazing lease omitted from named lessor.
+- LL-L4: conservation terms only via CRP.
 
-Runtime behavior was not re-probed; wiring is source-verified.
+## Status
+
+**Functional (with caveats)** — lease ↔ land ↔ finance ↔ events are wired through persisted state
+and the crop-share path re-uses the graded lot settlement authority; title/reservation gates are
+enforced. Evidence: source-verified.

@@ -1,43 +1,54 @@
-# Stage 8 — Interaction with fields, herds, machines and staff
+# Stage 08 — Interaction with fields, herds, machines and staff
 
-**Verdict: Partial.** The hire binds a real field in M/A/E, the field effect is scoped to that field, and no owned machine or operator is double-counted. But the booked path leaves no work-order record, and no conservation gate consumes the residue the till removes.
+**Verdict: Partially functional (source-verified).**
+The booking consumes a real `fieldId`, the `till` effect touches only the named
+field, and contract crew-days substitute for owned machinery/operators without
+double-counting. The trafficability gate disagrees with the tile-aware field read
+(F-05), and no farm-herd interaction applies because the service is a field-only
+operation.
 
 ## Evidence matrix
 
-| # | Material claim | Evidence class | Source |
-|---|---|---|---|
-| 8.1 | The booking is keyed to a real `fieldId` looked up in `state.fields`; the tool is phase `M/A/E` | source-verified | `hire-contractor.ts` L285–288, L205 |
-| 8.2 | `applyFieldOperationCompletion` copies the `fields` array and writes only `fields[fieldIndex]` for `order.fieldId` | source-verified | `src/farmbench/engine/crop-operations.ts` L1666–1671, L2017–2039 |
-| 8.3 | The contractor path consumes no owned machine: `machineId: null`, `operatorId: null`, `fuelCents: 0`, `wearHours: 0`; no machine wear/fuel is posted | source-verified | `hire-contractor.ts` L1224–1260, L1308–1310 |
-| 8.4 | No operator hours are accrued: the labour pass only counts orders with a non-null operator that is not `CONTRACTOR` | source-verified | `src/farmbench/engine/labor-system.ts` L586–614 |
-| 8.5 | `till` is a separate branch from `tiling`, `plant`/`drill` and `combine_harvest`; only `till` reaches the `applyFieldOperationCompletion` till physics | source-verified | `hire-contractor.ts` L866–1209; `coop-system.ts` L982–1052 |
-| 8.6 | Herds are not touched by the till branch (no livestock write in `applyFieldOperationCompletion`) | source-verified | `crop-operations.ts` L1833–2039 |
-| 8.7 | The booked settlement applies the field effect but records no completed work order, unlike the immediate path | source-verified | `coop-system.ts` L1039–1050; `hire-contractor.ts` L1232–1271 |
-| 8.8 | A caller-supplied `acres` smaller than the field is validated and then discarded: the service settles `field.acres` and does not echo it in `ignoredArgs` | source-verified | `hire-contractor.ts` L349–372, L680–711 |
-| 8.9 | No conservation-compliance gate reads the field residue changed by till; `conservationCompliant` is only an application input for programs | source-verified | `src/farmbench/engine/programs.ts` L345, L378, L535, L628, L1082; no residue gate in `applyFieldOperationCompletion` |
-| 8.10 | Erosion is settled per tick in agronomy from the field's tillage policy, not by the till pass itself | source-verified | `src/farmbench/engine/agronomy.ts` L1514; `src/farmbench/engine/tillage-policy.ts#TillagePolicy.erosionMultiplier` L12 |
-| 8.11 | A till pass does not terminate an existing cover intercrop; termination is the separate `terminate_cover` operation | source-verified | `crop-operations.ts` L1621–1640 (terminate only), L1833–2039 (no intercrop write) |
+| Requirement | Public tool / action | Handler / engine | Persisted state | Observation | Source symbol | Class |
+|---|---|---|---|---|---|---|
+| Booking consumes a real fieldId | `hire_contractor {fieldId}` | `state.fields.find(...)`; unknown → `UNKNOWN_FIELD` | field id stored on `scheduled.supplierId` | `contractor.bookings[].fieldId` | `hire-contractor.ts` | source-verified |
+| Phase M/A/E only | `hire_contractor` | tool phase `M/A/E`; dispatcher + `availableToolsForState` | — | — | `registry.ts`, dispatcher | source-verified |
+| Effect only on the named field | `hire_contractor` / Night | `applyFieldOperationCompletion` uses `state.fields.findIndex(order.fieldId)` and replaces only that entry | one `state.fields[i]` | field status | `crop-operations.ts#applyFieldOperationCompletion` | source-verified |
+| No owned machine wear or fuel | `hire_contractor` | `wearHours: 0`, `fuelCents: 0`, `machineId: null`; no `applyMachineWear`/fuel ledger | machinery unchanged | returns `machineId:null` | `hire-contractor.ts` result | source-verified |
+| No owned operator consumed | `hire_contractor` | synthetic immediate order has `operatorId: 'CONTRACTOR'`; booked order not bound to a worker | labour unchanged | — | `hire-contractor.ts`, `coop-system.ts` | source-verified |
+| No labour double-count | `hire_contractor` | contractor completes the field pass directly / at Night; no owner hours consumed | — | `wearHours:0`, `fuelCents:0` | `hire-contractor.ts` | source-verified |
+| Conservation / tillage policy respected | `hire_contractor` | `tillageSystemForbids(field,'till')`; per-system residue/compaction multipliers; failed stand cleared | field state | code | `tillage-policy.ts`, `crop-operations.ts` | source-verified |
+| Distinct from tiling / plant / drill / harvest | different `service` values | `till` → `applyFieldOperationCompletion`; `tiling` → `contractorTileInstallEffect`; `plant`/`drill` immediate rejected for `plant_field`; `combine_harvest` → `applyCropWorkOrderCompletion` | ledger account per service | `effect` string | `hire-contractor.ts` | source-verified |
+| Field trafficability read parity | — | daily agronomy sets `field.trafficable` (tile-aware); till gate uses `isTrafficable(field.soil)` | `field.trafficable` vs soil | observation trafficable | `agronomy.ts:1490-1501`, `hire-contractor.ts:350` | source-verified |
 
-## Full trace
+## Trace
 
-- **Public tool/action and exact schema.** `hire_contractor` (`service: 'till'`, `fieldId`, `acres?`, `startDay?`); `set_tillage_system`; `start_work_order` (`operation: 'till'`) for owned kit.
-- **Registration and availability predicate.** As Stage 1.
-- **Handler.** `hireContractorToolEntry.tool.invoke`.
-- **Engine mutation.** Field array entry only; workOrders/ledger/reputation in the immediate path.
-- **Scheduler/Night caller.** Immediate synchronous; booked via `settleDueContractorBookings`.
-- **Persisted state and invariants.** `field.*` tillage state; completed contractor order (immediate only); booked item removed at settlement.
-- **Observation/alert.** Field state published in `observe-views.ts`; contractor order visible in work-order reads.
-- **Ledger/NAV.** Contractor expense only; no machine depreciation/fuel/operator wage.
-- **Exact source symbol.** `applyFieldOperationCompletion`; `contractorBookingWorkOrder`.
-- **Evidence class.** source-verified.
+1. `hire_contractor` resolves the field from persisted state and rejects an
+   unknown id. For `till` it does not accept a caller-supplied tillage system: the
+   field's persisted `tillageSystem` is the only authority for the conflict gate.
+2. The immediate till branch builds a completed order with `machineId:'CONTRACTOR'`
+   and `operatorId:'CONTRACTOR'`, calls `applyFieldOperationCompletion`, and does
+   not touch `state.machinery.machines`, engine hours, fuel lots or workers.
+   `applyFieldOperationCompletion` finds the field by `order.fieldId` and writes
+   back that single index. The return payload explicitly reports `fuelCents: 0`,
+   `wearHours: 0`, `machineId: null`.
+3. The booked till branch runs at Night through `settleDueContractorBookings`.
+   It does not bind a machine or operator, does not consume owner hours, and does
+   not consume labour capacity via the scheduler. External crew-days are the
+   substitute for an owned tractor/operator.
+4. The till effect applies the field's `TillagePolicy` (conventional 0.5 residue
+   retention/1.0 compaction factor; reduced 0.65/0.9; no-till is forbidden). A
+   failed stand is cleared; `plowRequiredNext` is cleared; lime is incorporated.
+5. The `till` service is separate from `tiling` (which installs drainage and
+   credits `structures`), from `plant`/`drill` (which are rejected for immediate
+   hire because they need `plant_field`), and from `combine_harvest` (which calls
+   crop completion). Unit CT-04 asserts `till` never installs tile.
 
 ## Findings
 
-- **CT-12 (Low)** booked till leaves no work-order record.
-- **CT-18 (Medium)** `acres` silently overridden without `ignoredArgs`.
-- **CT-19 (Low)** no conservation gate reads till residue (scope note).
-- **CT-20 (Low)** cover intercrop not terminated by till (scope note).
-
-## Assessment
-
-Crew-days genuinely substitute for an owned tractor/operator: the contractor brings its own kit, no fleet wear or operator fatigue is charged, and the locked rate already prices fuel. The field scoping is single-field. The remaining interaction gaps are record-keeping (`CT-12`), silent acreage authority (`CT-18`) and conservation/cover notes that are outside the narrow service but directly depend on the field state it writes.
+- **F-05 (Medium):** the till gate's raw-soil trafficability check disagrees with
+  the agronomy-maintained tile-aware `field.trafficable` flag; an agent can see a
+  field advertised as trafficable and still be refused (or a booked hire deferred).
+- **F-02 (Medium):** the field pass changes residue/compaction/soil but does not
+  stamp `seedbedPrepared`, so the downstream planting establishment credit is
+  never earned from a custom till hire.

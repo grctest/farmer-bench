@@ -1,48 +1,85 @@
-# Agentic-readiness audit index — "The shared-resource contention farmer"
+# Shared-resource contention farmer
 
-## Narrow lens
-
-Do contractor bookings made by an agent playing a 365-day season actually draw from a **bounded shared weekly crew-day pool**, with **one consistent cancellation penalty** across enterprises? The audit traces the public tool surface from orientation through settlement. It is *not* a whole-farm profitability review; home life, succession, and unrelated tech trees are out of scope.
-
-## Method and constraints (read this first)
-
-- **Source-verified only.** Every finding cites a current file/symbol pair and its live-caller chain (including the caller). No runtime dispatcher probe was executed.
-- **Fixed-seed probe skipped.** The prompt's stage-8 `--seed 1` dispatcher probe was **not re-run**, per the operator's explicit instruction. Runtime behaviour was **not re-probed**; conclusions rest on static file/symbol evidence from the current tree.
-- **No tests, no live model/LLM API, no subagents.** No `bun test`, no scoring run, no provider call, no delegated helpers were used.
-- Prior report in this folder was treated as a historical lead only and re-verified line-by-line against current source; see "Resolved since prior audit" in `findings-and-fixes.md`.
+Audit of the shared weekly contractor crew-day pool and cross-enterprise cancellation terms,
+for `prompts/extra-prompts/interaction/06-shared-resource-contention-farmer.md`.
+Re-derived from current source and fixed-seed (`--seed 1`) dispatcher probes on 2026-12-29.
 
 ## Verdict
 
-**READY-WITH-CRITICAL-GAPS.** The *future/`bookOnly`* booking path is genuinely capacity-bounded and the 25% cancellation penalty is a single uniform rule applied by every settlement path. But the **immediate `hire_contractor` path never records its crew-day drawdown**, so repeated immediate bookings in the same week (e.g. two enterprises/fields) are not bounded by the pool, and the **next-year booking path mixes two years' pool contexts**. Under the prompt's narrow lens the pool is therefore only partly real, and exclusivity is partly cosmetic.
+**Partial — the shared weekly crew-day pool is enforced within an open week and the 25%
+cancellation penalty is uniform across enterprises, but weekly exclusivity leaks once a
+booking settles (same-week capacity is freed mid-week) and the observation surfaces
+misreport the availability that the booking gate enforces.**
 
-## Severity summary
+- What works end-to-end: seeded per-service weekly pool (`contractorPoolCrewDays`), the
+  `hire_contractor` capacity gate for open bookings, cross-week independence, multi-week
+  crew-day splitting, the single 25% forfeiture authority across enterprises, and Night
+  settlement (cost debit, standing delta, forfeiture notice).
+- What fails the lens: a settled booking is removed from `state.scheduled`, so
+  `bookedCrewDaysForWeek` stops counting the crew-days it consumed and the same week's pool
+  is re-opened (`probe-03`). The pure booking authority `bookContractor` also ignores the
+  `npcBookedSharePct` passed by `contractorContext`, and the main Morning briefing omits the
+  NPC arena share and immediate-hire drawdown entirely (`probe-01`).
 
-| Severity | Count | IDs |
-|---|---:|---|
-| High | 2 | F1, F2 |
-| Medium | 3 | F3, F4, F5 |
-| Low | 3 | F6, F7, F8 |
-| **Total** | **8** | F1–F8 |
+## Stage matrix
 
-## Stage documents (one per section 3 stage)
-
-| Stage | Document | Question | Result |
+| # | Stage | Status | Key evidence |
 |---|---|---|---|
-| 1 — Orientation | [01-orientation.md](01-orientation.md) | Does the status view surface pool, booked share, quote, penalty, hiring tool before commitment? | Mostly yes; two misleading readouts |
-| 2 — Pool baseline | [02-pool-baseline.md](02-pool-baseline.md) | Is `contractorPoolCrewDays` the true available pool? | No — raw seeded supply, not authoritative availability |
-| 3 — Context feed | [03-context-feed.md](03-context-feed.md) | Does `contractorContext` accumulate prior drawdown into `bookContractor`? | Yes for future bookings, **no for immediate bookings** |
-| 4 — First booking | [04-first-booking.md](04-first-booking.md) | Does `bookContractor`/tool commit a reservation and deduct crew days? | Future path commits; immediate path settles cash but leaves no drawdown record |
-| 5 — Repeated bookings | [05-repeated-bookings.md](05-repeated-bookings.md) | Are repeat same-week bookings bounded? | Future path yes; **immediate path no (oversubscription)** |
-| 6 — Cross-week booking | [06-cross-week-booking.md](06-cross-week-booking.md) | Independent per-week pools, no stale availability? | Within-year yes; **next-year path uses the wrong year's context** |
-| 7 — Cancellation consistency | [07-cancellation-consistency.md](07-cancellation-consistency.md) | Same penalty rate for both enterprises? | Yes — one 25% rule on locked cost; one public helper disagrees |
-| 8 — Evidence & settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Probe shows bounded pool / consistent penalty? | Static evidence only; immediate exclusivity partly cosmetic |
+| 1 | [Orientation](01-orientation.md) | Partial | `probe-01` (market 9 crew-days vs observation 22) |
+| 2 | [Pool baseline](02-pool-baseline.md) | Pass | `contractorPoolCrewDays('1','till',0,0) = 26`; `probe-01` |
+| 3 | [Context feed](03-context-feed.md) | Partial | `probe-01`, `probe-02`; `contractorContext`/`bookedCrewDaysForWeek` |
+| 4 | [First booking](04-first-booking.md) | Pass | `probe-01`, `probe-02` |
+| 5 | [Repeated bookings](05-repeated-bookings.md) | Partial | `probe-02` bounded; `probe-03` mid-week release |
+| 6 | [Cross-week booking](06-cross-week-booking.md) | Pass | `probe-02` weeks 0/1/2/3 independent; multi-week split |
+| 7 | [Cancellation consistency](07-cancellation-consistency.md) | Pass | `probe-03` 25,900c / 22,663c at 25% for both enterprises |
+| 8 | [Evidence and settlement](08-evidence-and-settlement.md) | Partial | `probe-03` settlement + same-week rebook; no contractor metrics in reference artifact |
 
-## Consolidated findings
+## Findings at a glance
 
-[findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings, exact file/symbol fixes, "Resolved since prior audit", and "Verified working (not findings)".
+1. **High** — Settled bookings release their crew-days from the same week's pool; sequential
+   same-week bookings can exceed the weekly cap (`probe-03`; `bookedCrewDaysForWeek`,
+   `settleDueContractorBookings`).
+2. **High** — `bookContractor` accepts `contractorContext`'s `npcBookedSharePct` by object
+   spread but never reads it, so direct callers (e.g. `custom-job-market`) bypass the
+   published arena share (`probe-01`; `bookContractor` options/`contextForWeek`).
+3. **Medium-High** — `get_observation` contractor quote strips ignore the NPC arena share and
+   immediate-hire markers and misattribute multi-week windows, reporting 22 crew-days
+   available where the gate enforces 9 (`probe-01`; `observe-views.ts`).
+4. **Medium** — Market `quotedRateCents` is not the rate `hire_contractor` charges (adjusted
+   vs seeded quote); `tiling` is the exception (`probe-01`, `probe-02`).
+5. **Medium** — `cancellationPenaltyCents` is a published helper with no live caller; live
+   paths use `cancellationPenaltyFromCostCents` / `contractorBookingCancellationCents`.
+6. **Low** — Single-week refusals report the multi-week reason string (`probe-01`, `probe-02`).
+7. **Low** — `crewPoolStatus` (only surfaced by `get_worker_exposure`) reports seeded-only
+   remaining capacity and no cancellation term (`probe-01`).
+8. **Low** — `get_shared_market` ignores immediate-hire markers; booking rows quote year 0
+   and only their own crew-days.
 
-## Primary anchors
+Full severity-ranked detail and file/symbol fixes: [findings-and-fixes.md](findings-and-fixes.md).
+Method, evidence classes and the 365-day limitation: [verification.md](verification.md).
 
-- Design: `lat.md/machinery-labor.md#Contractor capacity` (lines 77–87), `lat.md/scheduler.md#Capacity` (43–55) and `#Contractor service contracts` (176–184), `lat.md/compliance-trade.md#Specialty contracts and identity preservation` (71–77 — about crop contracts, **not** contractor bookings), root `README.md`.
-- Engine: `src/farmbench/engine/contractor-capacity.ts`, `src/farmbench/engine/coop-system.ts`, `src/farmbench/engine/workforce.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/custom-job-market.ts`.
-- Tools: `src/farmbench/tools/registry/machinery/hire-contractor.ts`, `src/farmbench/tools/registry/machinery.ts`, `src/farmbench/tools/registry.ts`, `src/farmbench/tools/registry/foundation.ts`.
+## Report contents
+
+- [verification.md](verification.md)
+- [01-orientation.md](01-orientation.md)
+- [02-pool-baseline.md](02-pool-baseline.md)
+- [03-context-feed.md](03-context-feed.md)
+- [04-first-booking.md](04-first-booking.md)
+- [05-repeated-bookings.md](05-repeated-bookings.md)
+- [06-cross-week-booking.md](06-cross-week-booking.md)
+- [07-cancellation-consistency.md](07-cancellation-consistency.md)
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- Probes:
+  - [probe-01-orientation-surfaces.seed1.ts](probes/probe-01-orientation-surfaces.seed1.ts)
+  - [probe-02-shared-pool-contention.seed1.ts](probes/probe-02-shared-pool-contention.seed1.ts)
+  - [probe-03-cancellation-and-settlement.seed1.ts](probes/probe-03-cancellation-and-settlement.seed1.ts)
+
+## Documentation anchors
+
+- `lat.md/machinery-labor.md#Contractor capacity` — per-service weekly pools, seeded variation,
+  25% cancellation term, anti-exploit rule in `bookContractor`.
+- `lat.md/scheduler.md#Capacity` — capacity resource derivation and the scheduler contract.
+- `lat.md/scheduler.md#Contractor service contracts` — booking tool and quote context.
+- `lat.md/compliance-trade.md#Specialty contracts and identity preservation` — background only;
+  no contractor crew-day authority lives here (scope guard).

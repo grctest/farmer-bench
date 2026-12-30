@@ -1,0 +1,41 @@
+{
+  "seed": "1",
+  "partA": {
+    "financeDelta": {
+      "cashCents": -324
+    },
+    "cashPostings": [
+      -324
+    ],
+    "postingCashSum": -324,
+    "reconciles": true,
+    "postingMemo": [
+      "Order input seed-corn"
+    ]
+  },
+  "partB": {
+    "baseline": {
+      "noticeCount": 105,
+      "visible": 100,
+      "noticesDropped": 5
+    },
+    "appendVisibleNotice": {
+      "noticeCountDelta": 1,
+      "noticesDroppedDelta": 1,
+      "hasChangesNotices": true,
+      "added": [
+        "N-106"
+      ],
+      "removed": [
+        "N-006"
+      ]
+    },
+    "prependInvisibleNotice": {
+      "noticeCountDelta": 1,
+      "noticesDroppedDelta": 1,
+      "hasChangesNotices": false,
+      "added": [],
+      "removed": []
+    }
+  }
+}

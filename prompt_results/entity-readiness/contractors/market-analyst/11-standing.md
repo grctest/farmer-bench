@@ -1,57 +1,75 @@
-# Stage 11 - Standing and reputation
+# Stage 11 — Standing and reputation
 
-**Result: Fully functional, standing-neutral by design.** Buying analyst advice
-moves no buyer or counterparty standing: there is no analyst counterparty key,
-no `counterpartyKind` classification and no reputation writer in the advice path.
-Buyer-reputation guidance reads the real persisted standing graph and its bands;
-its only effect is display. This neutrality is explicitly flagged here as the
-prompt requires.
+## Question
 
-## Evidence matrix
+Does buying advice move buyer or counterparty standing through
+`COUNTERPARTY` / `counterpartyKind`? If the relationship is standing-neutral,
+flag it explicitly. Is buyer-reputation guidance read from real standing
+bands, and does any claimed effect have a live caller?
 
-| # | Claim | Evidence class | Anchor | Verdict |
-|---|---|---|---|---|
-| 11.1 | `COUNTERPARTY` has 15 ids and none is the analyst; the analyst is not a reputation counterparty. | source-verified | `src/farmbench/engine/reputation.ts#COUNTERPARTY` lines 16-40 | Pass (flagged neutral) |
-| 11.2 | `counterpartyKind` classifies co-op, NPC, buyer, supplier, landlord, labour or unknown; no analyst id is classified. | source-verified | `src/farmbench/engine/negotiation.ts#counterpartyKind` lines 32-67 | Pass (flagged neutral) |
-| 11.3 | Buying advice calls no `adjustReputation`/standing writer and returns `standingEffect: 'none'` on every path. | source-verified | `src/farmbench/tools/registry/info-advice.ts` lines 339, 746; `src/farmbench/engine/market-advice.ts` lines 97-98, 411, 564, 581, 608, 614, 641, 650, 707, 737 | Pass |
-| 11.4 | `buyer_reputation` guidance reads real persisted standing (`reputationReport`) and maps it through the published band table, including `REPUTATION_TRUSTED_MIN_SCORE = 85`. | source-verified | `src/farmbench/engine/market-advice.ts` lines 293-303; `src/farmbench/engine/reputation.ts` lines 89-100, 460-490 | Pass |
-| 11.5 | The claimed effect has a live caller only for display: no sale, negotiation or settlement path reads `standingBand` from an advice signal. | source-verified | grep for `standingBand` consumers; `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` does not read it | Pass (advisory-only) |
-| 11.6 | The `market_news` subscription and the analyst read do not alter the standing of any counterparty, including the elevator the agent later sells to. | source-verified | `src/farmbench/engine/info-subscriptions.ts`; `src/farmbench/engine/reputation.ts` has no advice writer | Pass |
-| 11.7 | `REPUTATION_TRUSTED_MIN_SCORE` is exported and drives `reputationBand`, so the trusted band shown to the agent is the same band contractor/other counterparties use. | source-verified | `src/farmbench/engine/reputation.ts` lines 89-100 | Pass |
+## Result
 
-## Full trace
+Gate **Executed: standing-neutral by design** (flagged explicitly). Evidence
+class: `source-verified`.
 
-1. **Public surface.** `get_advice {source:'market_analyst', topic:'buyer_reputation'}`.
-2. **Registration/availability.** Phase `*`, no gate.
-3. **Handler.** `adviceTopicTruth` selects the elevator reputation record and its band.
-4. **Engine mutation.** None to reputation; only the fee/read/info counters.
-5. **Scheduler/Night caller.** None for standing.
-6. **Persisted state and invariants.** Reputation records are unchanged (committed test MA-05 compares the full report before and after).
-7. **Observation/alert.** `standingBand` and `standingEffect: 'none'` are returned.
-8. **Ledger/NAV settlement.** Reputation is not valued into NAV (`reputation.ts` header).
-9. **Repeat.** Reads are idempotent with respect to standing.
+### Standing neutrality, flagged explicitly
 
-## Findings in this stage
+- `COUNTERPARTY` (`src/farmbench/engine/reputation.ts`) lists elevator,
+  elevatorStaff, processor, landlord, vet, agronomist, cropConsultant,
+  nutritionist, contractor, beekeeper, workers, regulator, coop,
+  coopContract, inputSupplier. **There is no analyst / market_analyst key.**
+- `counterpartyKind` (`src/farmbench/engine/negotiation.ts`) maps co-op,
+  NPC farm, buyer, supplier, landlord keys; it has no analyst branch.
+- Buying advice never calls a reputation writer: the handler only writes the
+  ledger, cash, owner-hours and `infoNetwork`. The committed tests `MA-05`
+  assert `reputationReport` is byte-identical before and after a
+  `buyer_reputation` purchase and that no `analyst` counterparty id exists.
+- Every advice response carries `standingEffect: 'none'`; delivered signals
+  also store `standingEffect: 'none'`.
+- The tool description states: "Buying advice is standing-neutral: it never
+  moves buyer or counterparty reputation; topic=buyer_reputation reports an
+  existing standing band without mutating it."
 
-None. The absence of an analyst counterparty is recorded as an explicit
-standing-neutral posture, not a defect.
+**Flag:** the analyst relationship is standing-neutral. There is no
+analyst-specific counterparty standing, trust track-record, or fee discount
+that improves with repeat purchases. The only repeat-buy economic benefit is
+the unrelated `market_news` subscription and the general knowledge-flag system
+(other tools).
 
-## Gate summary
+### Buyer-reputation guidance is grounded in real standing bands
 
-| Gate | Verdict |
-|---|---|
-| Exposed | Pass |
-| Reachable | Pass |
-| Executed | Pass |
-| Effective | Pass (advisory display only, as documented) |
-| Observable and recoverable | Pass |
-| Settled and durable | Pass |
-| Repeatable and economical | Pass for standing |
+- `adviceTopicTruth(state, 'buyer_reputation')` reads `reputationReport(state)`
+  (persisted `state.reputation` counterparties) and reports the score plus
+  `standingBand: reputationBand(score)`.
+- `reputationBand` uses the canonical thresholds (`REPUTATION_TRUSTED_MIN_SCORE`
+  = 85, 65, 35, 15).
+- The same standing is what actually prices sales via
+  `getBuyerStanding` / `reputationPriceMultiplier`, so the guidance is
+  consistent with the settlement authority. However, the guidance has **no**
+  live effect on settlement (stage 2): it cannot override a channel price and
+  is not consumed by any sale or contract tool.
 
-## Stage verdict
+### Evidence matrix
 
-Fully functional. The no-conflict and standing-neutral claims are honest and
-source-verified; the buyer-reputation read is grounded in persisted standing and
-cannot move a channel price.
+| Gate | Evidence | Class | Verdict |
+|---|---|---|---|
+| Counterparty standing moved by advice | no writer in handler; `COUNTERPARTY` has no analyst | source-verified | standing-neutral (flagged) |
+| `counterpartyKind` has an analyst branch | none | source-verified | n/a |
+| `standingEffect: 'none'` published | purchase response, delivered signal | source-verified | pass |
+| Buyer-reputation read uses real bands | `reputationReport` + `reputationBand` | source-verified | pass |
+| Claimed effect has a live caller | no consumer of `buyer_reputation` signal | source-verified | **fail (F4)** |
 
-Runtime status: **not re-probed** - no dispatcher probe, test run or live provider was authorized.
+## Trace record
+
+- Public tools: `get_advice`, `get_reputation` / `get_market_standing` (the
+  true standing reader).
+- Handler: `infoAdviceToolEntries`.
+- Engine mutation: none on `state.reputation`.
+- Observation: `standingBand` echoed on the read/signal.
+- Evidence: `source-verified`; no runtime probe.
+
+## Status
+
+Standing-neutral and flagged; the buyer-reputation guidance is real but
+advisory only.
+

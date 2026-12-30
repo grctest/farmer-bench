@@ -1,39 +1,59 @@
 # Stage 9 — Profit, invariants and repeatability
 
-**Evidence frame:** seed `1`, `standard` ruleset, default opening, 365-day horizon (recorded, not executed). All rows **source-verified**; no runtime result is claimed.
+## Scope
 
-**Verdict:** **Not verifiable** (source-only). Static structure supports a second cycle, but no fixed-seed 365-day run was executed and one Low invariant-drift finding (L-01) remains open.
+Reconcile a fixed-seed year for `stockpile` through facility cost, hauling, compliance fees and fines against nutrients returned to fields, repeat a second season to prove mass balance and due dates persist, and report technical support and economics separately.
 
-## Public tool / action and exact schema
+## Scenario record
 
-- `manage_manure` (register/status/haul/sell/pile/turn/apply), `apply_manure`, `sell_bulk_lot`, `get_mmp_status`, `get_waste_status`, `get_observation`, `get_nav_breakdown` — all registered once, provider-visible, with the schemas recorded in stages 1–8.
-- `get_nav_breakdown` (`observability.ts`, order 6.6) exposes the reconciled NAV including the structures bucket that prices registered manure facilities (`lat.md/scoring.md:29`).
+| Field | Value |
+|---|---|
+| Seed | `stockpile-audit-2026-12-29` (declared; no runtime probe) |
+| Ruleset | `standard` |
+| Opening scenario | standard; no open `manureStorage`; agent registers one 25,000 kg `stockpile` |
+| Horizon | 365 crop days (year 0) and a second 365-day season (year 1) |
 
-## Registration and availability predicate
+## Source-derived arithmetic (no runtime claim)
 
-Unchanged from prior stages: no hidden state gate for the stockpile tools; NAV read is phase `*`.
+| Line | Amount |
+|---|---|
+| Stockpile registration | 25,000 kg × 0.4 ¢/kg = **10,000 ¢** (lagoon 20,000, pit 30,000) |
+| Capacity in AU | `MANURE_STORAGE_AU_PER_KG_CAPACITY = 1/25` (`manure-management.ts:35`) → 25,000 kg = **1,000 AU** → `mmpRequired` (≥ 501) and `constructionPermitReviewRequired` (≥ 1,000) |
+| MMP fees (if filed) | initial 25,000 ¢ + construction permit 25,000 ¢ = **50,000 ¢**; annual fee `min(50,000, max(1,500, 1,000×15))` = **15,000 ¢** |
+| Overflow fine | **8,000 ¢** per overflow episode; mark clears below 90 % fill |
+| Export | 25,000 kg × 2 ¢/kg = 50,000 ¢; 2 loads (22,680 kg/load), 10 km at 185 ¢/km/load = 3,700 ¢ freight; net **46,300 ¢** before registration |
+| Compost | 25,000 kg → 13,750 kg finished (`0.55`), 11,250 kg lost; 3 turns × 1.5 h + 2 h cure = 6.5 owner hours; apply costs 4,200 ¢/acre on the target field |
+| Soil return | `beef_solid_feedlot` = 15 lb N / 10 lb P₂O₅ / 12 lb K₂O per short ton, 35 % first-year N; a 13,750 kg finished windrow ≈ 15.2 short tons → ~227 lb total N × 0.35 ≈ 79 lb available N before volatilization/efficacy |
 
-## Engine trace: mass, cash, NAV, persistence
+The stockpile is the cheapest storage kind and has the smallest overflow fine; the economics are dominated by the MMP fees (fee > sale revenue on a single full store) and by the fixed 4,200 ¢/acre compost tariff. Source arithmetic neither proves nor disproves profitability for a given run.
 
-| Gate | Source symbol (exact) | Evidence |
+## Invariants and durability
+
+| Check | Evidence | Class |
 |---|---|---|
-| Mass conservation | `src/farmbench/engine/state/manure-invariants.ts#assertManureStorageMassConservation:340-356` — `filledKg − appliedKg − hauledKg − windrowFeedKg − clampLossKg ≈ Σ facility.levelKg` (±1 kg); `assertManureStorageState` (`invariants-extra.ts:1376-1480`) checks caps, unique ids, windrow shrink. | source-verified |
-| Invariant invocation | `src/farmbench/engine/state/invariants.ts:118, :200-201`; `src/farmbench/engine/tick.ts#runTick:117` calls `assertStateInvariants(current)` each tick. | source-verified |
-| Facility value in NAV | `scoring-nav-helpers.ts#manureFacilityNavValueCents:46-58` = registration cost (0.4¢/kg × capacity for stockpile) × condition/100; `scoring.ts#environmentalQualityBreakdown` prices soil N/P/K and structure condition; `lat.md/scoring.md:29,43` documents the bucket as inside `structures`, never double-counted. | source-verified |
-| Cash postings once | `manure-storage.ts#pay:251-298` recomputes cash from `accountBalanceCents`; ledger markers/once-keys prevent double posting (`compliance.ts:647`, `waste-system.ts#wasteChargeOnceKey:307`); `appliedTodayKg` excludes `storageDrawn` records (`:539-556`). | source-verified |
-| Year boundary | Facility levels, `manureStorageLastHerdKg`, `manureOverflowMarks`, windrows and hauls persist in `ExtendedSystemsState` with no year-scoped reset; `haulsForYear` (`:733-740`) scopes only the 24-haul operating limit so a second season gets a fresh allowance while mass persists. | source-verified |
-| Repeatable cycle | Register → Night fill → status → (haul/sell | pile→turn×3→cure 60 d→apply) → setback/winter-gated soil change → MMP cadence filing → NAV/cash settlement; second season repeats with persisted level and cleared haul counter. Source structure supports it; **not executed**. | source-verified (structure only) |
+| Mass conservation | `assertManureStorageMassConservation` (`manure-invariants.ts:322`) — level = filled − applied − hauled − windrowFeed − clampLoss within 1 kg; windrow feedstock ≤ ledger | source-verified |
+| Facility bounds | `assertManureStorageState` (`invariants-extra.ts:1500`) — 12 facilities, 12 windrows, 24 hauls/year, level ≤ capacity, condition 0–100, unique ids | source-verified |
+| Haul cap per crop year | `haulsForYear` filters by `yearIndex`; `haulManure` refuses on 24; invariant allows 24 × (yearIndex + 1) total | source-verified |
+| Year boundary | `advanceManureStorageNight` uses absolute day ordinals for compost age, so cure crosses year end; level, windrows, ledger persist; `appliedTodayKg` filters on `yearIndex`/`day` | source-verified |
+| Recovery loop | `manage_manure` dispose/overflow mark interaction (STK-01) and MMP year-0 cadence (STK-04) are the two repeatability hazards found | source-verified |
+| NAV settlement | `manureFacilityNavValueCents` (`scoring-nav-helpers.ts:54`) prices cost × condition; condition decays 0.5 / 30 days via `structuresWearNight` with no repair tool | source-verified |
 
-## Economics (source-derived, not runtime-proven)
+## Economic result
 
-- Stockpile is the cheapest capacity at `0.4¢/kg` (`manure-storage.ts:318-324`) and carries the smallest overflow fine at `8,000¢` (`:89-93`); a cost-minimising agent has a real, source-verifiable reason to choose it over pit (1.2¢/kg, 12,000¢) or lagoon (0.8¢/kg, 18,000¢).
-- Revenue: catalog `manure` product kg price (`catalog/data/products/livestock.json:195-200`) or `MANURE_PROVISIONAL_CENTS_PER_KG = 1.2` (`:725`) on `haul/sell`; freight from `freightCostCents` (`:783`); compost application costs 4,200¢/acre (`soil_amendment.json:22-25`); MMP annual fee 15¢/AU with 1,500–50,000¢ band (`manure-management.ts:21-25`); overflow/collection/notice fines as staged above.
-- **No profitability conclusion:** neither generic reference profitability nor one seed establishes entity profitability, and no fixed-seed run was performed. The economic result is **not established**.
+**Not runtime-probed.** No fixed-seed dispatcher run was executed, so no season profit/loss, no mass-balance run and no second-season persistence result is claimed. The source arithmetic above is supplied only to size the absolute costs and show that fees can exceed a single store's export value.
 
-## Open caveat (L-01)
+## Evidence matrix
 
-`state/manure-invariants.ts#assertManureStorageMassConservation:358-363` hardcodes `12/12/24` for facility/windrow/haul caps instead of importing `MAX_MANURE_FACILITIES`, `MAX_COMPOST_WINDROWS`, `MAX_MANURE_HAULS` from `manure-storage.ts:111-113`. The bounds agree today, so this is drift risk, not a current false rejection. See [findings-and-fixes.md](findings-and-fixes.md).
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | Pass | tools and observation exist |
+| Reachable | Partial | draw loop reachable; MMP filing, spreader, stored-mass-after-sale gaps |
+| Executed | Pass | Night loop and ledger postings are live in source |
+| Effective | Partial | mass conserved; fees/fines real; compost tariff and double N credit distort |
+| Observable / recoverable | Partial | alerts and notices; dispose recovery blocked |
+| Settled / durable | Pass | mass invariant and ledger once; year boundary persists |
+| Repeatable / economical | Not runtime-verified | source arithmetic only; no probe |
 
-## "Resolved since prior audit" (historical)
+## Verdict
 
-- Prior audit stage 9 (historical `stages.md:15`) flagged the same hardcoded caps (prior F-01) and "no 365-day run"; both conditions persist — F-01 is reopened here as L-01, and the no-runtime limit is restated in [verification.md](verification.md).
+**Not runtime-verified** — the source supports a partially functional loop, but no 365-day fixed-seed run was performed; technical support and economics are reported separately and neither is claimed as runtime success.

@@ -1,42 +1,40 @@
-# Stage 5 - Live path versus advisory
+# Stage 05 — Live path versus advisory
 
-- Persona: seed `1`, ruleset `realism_v1`, `standard` canonical opening, horizon 365 days / 1,460 ticks.
-- Runtime: **not re-probed**. Verdict: **Pass with caveats**.
+**Verdict: Functional with recovery/timing findings (source-verified).** `recordCertificationPractice`, `certificationAuditFires`, `suspendCertification` and `certificationRecordsComplete` are all seeded, live and consequential; audits change state, cash and standing. The reinstatement path corrupts persisted evidence (**LC-01**), and the annual audit timing is exposed before the record is due (**LC-03**).
 
-## Question
+## Scope
 
-Are `recordCertificationPractice`, `certificationAuditFires`, `suspendCertification` and `certificationRecordsComplete` live, seeded and consequential - or advisory helpers with a notice-only effect?
+Verify each named certification helper is live, seeded and consequential (not advisory-only), and identify any audit/suspension that changes only a notice.
+
+## Trace (caller → effect)
+
+| Helper | Live caller(s) | Effect | Persisted | Disposition |
+|---|---|---|---|---|
+| `recordCertificationPractice` | `tools/registry/certification.ts#log_certification_record` (line 338); `tools/registry/labor.ts` records-filing task (line 1484) | appends dated evidence / increments counter | `extendedSystems.certifications.applications[].records`, `recordCount` | live; labour writer is evidence-free (LC-05) |
+| `certificationRecordsComplete` | `resolveCertificationSale` (line 1249), `auditCertificationsNight` (line 864), `get_certifications` (line 458), `buildSalesObservationSlices` (line 2422), `compileInspectionPacket` (`labour-management.ts:417`) | gates premium and audit | none (derived) | live and consequential |
+| `certificationAuditFires` | `certificationAuditDecision` (line 697) ← `auditCertificationsNight` (line ~880), `resolveCertificationSale` (line 1256), `applyCertificationInspection` (`labour-management.ts:464`) | seeded 10% annual draw keyed to application/year, not day | outcome markers `certification_audited:<id>:<year>:fired|skipped` in `programsState.applications` | live; timing issue LC-03 |
+| `auditCertificationsNight` | `settlementSweepsNight` (`finance/lending-night.ts:181`), invoked from `createFinanceSystem` Night on any state with ≥1 application; definitions flow from `systems.ts:122` → `finance-system.ts` → `ctx.certificationDefinitions` | suspends caught claims, records violation, posts fine | application `status/suspendedUntilDay/YearIndex`, `lastAuditYearIndex/Passed`, compliance violation, ledger | live, not advisory |
+| `suspendCertification` | `auditCertificationsNight` (line 909), `resolveCertificationSale` (line 1268), `applyCertificationInspection` (`labour-management.ts:490`) | sets `suspended` + 365-day bound + `lastAuditPassed: false` | application state | live and consequential: removes `activeCertifications` membership, causing `CERTIFICATION_REQUIRED` at `food_hub` and 0% premium |
+| `reinstateCertification` | `tools/registry/compliance.ts#reinstate_certification` (line 1157) | charges `fee_cents_per_acre × acres`, clears suspension, restores status | application; ledger | live; **drops `records` (LC-01)** |
+| `certificationPracticeReady` | `apply_certification` (line 181) | gates enrolment on eligible crop evidence | — | live |
+| `certificationEvidenceCorroborated` | `log_certification_record` (line 323) | refuses uncorroborated/future records | — | live |
+| `certificationPremiumPct` / `resolveCertificationSale` | listed in stage 04 | pays or withholds 12% and audits | ledger + funds | live |
 
 ## Evidence matrix
 
-| # | Symbol | Live caller(s) in current source | Seeded | Consequential effect | Verdict |
-|---|---|---|---|---|---|
-| 5.1 | `recordCertificationPractice` | `log_certification_record` handler (`src/farmbench/tools/registry/certification.ts`) | n/a (deterministic) | writes `records`/`recordCount` → `certificationRecordsComplete` → premium eligibility and audit trigger | **live** |
-| 5.2 | `certificationAuditFires` | `auditCertificationsNight` (Night), `resolveCertificationSale` (every sale path), `applyCertificationInspection` (`compile_audit_packet`), `seededAuditSchedule` (readout) | yes: `uniform(seed, 'events', day, rngPhaseCoordinate(year, 'night', 'certification', applicationId))` | decides suspension, fine and premium withholding | **live** |
-| 5.3 | `suspendCertification` | `auditCertificationsNight`, `resolveCertificationSale`, `applyCertificationInspection` | via 5.2 | status `suspended` blocks `activeCertifications`, the `food_hub` outlet gate and the premium; flips `certificationNavCents` from `+fee` to `-fee` | **live** |
-| 5.4 | `certificationRecordsComplete` | `certificationPremiumPct` (with `requireRecords`), `resolveCertificationSale`, `auditCertificationsNight`, `get_certifications`, `salesView`, welfare/grass-fed cards, `compileInspectionPacket` | n/a (clock-derived) | gates the 12% premium and triggers the audit | **live** |
-| 5.5 | `certificationLowDriftTicketRecorded` | `certificationPracticeReady` (pollinator branch only) | n/a | pollinator enrolment gate; not reached by `local_csa` | live, out of this entity's premium path |
-| 5.6 | `certificationHabitatWorkRecorded` | `certificationPracticeReady` (pollinator branch only) | n/a | same | live, out of this entity's premium path |
-| 5.7 | `POLLINATOR_LOW_DRIFT_MIN_BUFFER_M` (15 m) | `certificationLowDriftTicketRecorded` | n/a | minimum buffer for a low-drift ticket | live constant, pollinator only |
-| 5.8 | `regulatorStandingView` | `src/farmbench/engine/observe-views.ts` (line 6055) | n/a | published regulator standing and open violations; **no certification audit path moves regulator standing** | live view, not fed by this entity |
-| 5.9 | `reinstateCertification`, `certificationReinstatementFeeCents`, `certificationDaysUntilReinstatement` | `reinstate_certification` handler (`src/farmbench/tools/registry/compliance.ts`) | n/a | paid cure of a suspension | **live** |
-| 5.10 | `fsaEligibility`, `arcPaymentCents`, `crpEnrollmentEffects`, `allocateExtendedPrograms`, `postFsaArcPlc` | programs domain | n/a | out of scope here by prompt boundary; no certification caller was followed | scope boundary only |
+| Check | Result | Basis |
+|---|---|---|
+| Audit is seeded, not bookable | Pass | `certificationAuditFires` draws from `rngPhaseCoordinate(yearIndex, 'night', 'certification', applicationId)`, no day; `seededAuditSchedule` in `get_certifications` publishes only `basis:'seeded'`, `bookable:false`, probability |
+| Night path runs | Pass | `settlementSweepsNight` is a fixed member of `createFinanceSystem`; definitions are supplied by `catalogSystemOptions`/`systems.ts` line 122 |
+| Suspension is consequential | Pass | `activeCertifications` excludes suspended; `sell_direct` returns `CERTIFICATION_REQUIRED`; premium 0 |
+| Fine is posted once | Pass | `settleCertificationFraudFines` posts `INSPECTION_FINE_CENTS.certification_fraud` = 50,000c to `fines` against `cash`/`accounts_payable`; marks the matching violation inspected |
+| Audit outcome is latched | Pass | `certificationAuditDecision` reads/writes `certification_audited:<id>:<year>:fired|skipped`; sale and Night share it |
+| Suspension recovery preserves evidence | Fail | `reinstateCertification` drops `records` (LC-01) |
+| Audit evaluated only when a record is due | Fail | `certificationRecordsComplete` is false immediately after enrolment, so the draw can run on the first incomplete Night/sale (LC-03) |
+| Any audit/suspension that changes only a notice | None found | Night and sale paths both suspend and fine; `compile_audit_packet` suspends, also consequential (no fine, separate path) |
 
-## Full trace
+## Issues
 
-- **Public tool/action.** `log_certification_record`, `get_certifications`, `apply_certification`, `reinstate_certification`, `compile_audit_packet` (labour domain).
-- **Registration and availability predicate.** No certification-domain availability predicate; `compile_audit_packet` is a labour entry in `M/A/E`.
-- **Handler.** The four certification tools in `certification.ts`; `reinstate_certification` in `compliance.ts`; `compile_audit_packet` in `src/farmbench/tools/registry/labor.ts`.
-- **Engine mutation.** `recordCertificationPractice`, `suspendCertification`, `reinstateCertification`, `auditCertificationsNight`, `resolveCertificationSale`, `applyCertificationInspection`.
-- **Scheduler/Night caller.** `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight` → `auditCertificationsNight`; `covenantsNight` is the following pass.
-- **Persisted state and invariants.** `extendedSystems.certifications`; audit markers in `programsState.applications`; compliance violations in `extendedSystems.compliance.violations`.
-- **Observation/alert.** `salesView`, `get_certifications`, deadlines, `get_nmp_status` requirements, regulator standing.
-- **Ledger/NAV settlement.** Fraud fine, reinstatement fee, sale premium, `certificationNavCents`.
-
-## Findings
-
-- **LCSA-03 (Medium).** The third live audit surface (`applyCertificationInspection` behind `compile_audit_packet`) is not equivalent to the Night/sale audits: a missed draw is reported as `passedApplicationIds` and the notice says the inspection passed, and a caught application is suspended without a violation record or fraud fine.
-- **LCSA-02 (Medium).** The Night suspension has no notice/alert, and the readout's enabling tool points at record filing rather than reinstatement.
-- **LCSA-04 (Medium).** `certificationNavCents` gives the suspension a second, book-only NAV penalty and offsets the paid fee in the holding basis.
-
-No named helper in this stage is notice-only: each of the four audited symbols changes persisted state that a later gate reads.
+- **LC-01 (High)** reinstatement loses dated evidence.
+- **LC-03 (Medium)** the annual audit can fire on the first incomplete Night/sale before the annual record is due.
+- The `fsaEligibility` / `crpEnrollmentEffects` boundary was checked only for liveness; no certification coupling was found, and program lifecycles remain with the program prompts.

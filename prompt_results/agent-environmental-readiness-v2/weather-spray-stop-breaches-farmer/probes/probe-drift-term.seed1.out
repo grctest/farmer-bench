@@ -1,0 +1,57 @@
+{
+  "seed": "1",
+  "deposition": {
+    "insideBuffer": 0,
+    "downwind100m": 0.6649999999999999,
+    "downwind500m": 0.5249999999999999,
+    "upwind100m": 0,
+    "crosswind100m": 0,
+    "lowWindDownwind100m": 0.4275,
+    "highWindDownwind100m": 0.95,
+    "setbacks": {
+      "calm5ms": 15,
+      "wind10ms": 45,
+      "wind12ms": 57
+    }
+  },
+  "ticketDriftTerm": {
+    "completeWithReadBack": {
+      "baseProbability": 0.6,
+      "multiplier": 0.5,
+      "probability": 0.3
+    },
+    "specifiedNoReadBack": {
+      "baseProbability": 0.6,
+      "multiplier": 1.5,
+      "probability": 0.9
+    },
+    "specifiedWithInstruction": {
+      "baseProbability": 0.6,
+      "multiplier": 0.75,
+      "probability": 0.45
+    },
+    "blankTicket": {
+      "baseProbability": 0.6,
+      "multiplier": 1.5,
+      "probability": 0.9
+    }
+  },
+  "orderTicketMultiplier": {
+    "complete": 0.5,
+    "blank": 1.5
+  },
+  "complaintPath": {
+    "createCode": "QUEUED",
+    "complaints": [
+      "Willow Creek Apiary reported spray drift from F-001"
+    ],
+    "standingChanges": [
+      {
+        "id": "neighbour-apiary",
+        "before": 50,
+        "after": 45,
+        "complaints": 1
+      }
+    ]
+  }
+}

@@ -1,41 +1,54 @@
 # Stage 4 — Morale and retention
 
-**Persona action:** protect morale through timely hiring and on-time pay; watch fatigue, hours, housing, injuries, `moraleBand`, `resignationRisk` and Night quit rolls; cover with `set_worker_schedule` and reassign.
+**Goal:** follow fatigue, hours, pay lateness, housing, injuries, `moraleBand`, `resignationRisk` and Night quit rolls through `get_worker_performance`, `set_worker_schedule` and observation alerts; prove timely hiring and payroll change retention and capacity, and that a resignation leaves accrued wages payable.
 
-**Stage verdict:** **Partially functional.** Fatigue/hours/pay-lateness genuinely move morale and the Night quit lottery, and all readouts are observable. But `set_worker_schedule` cannot express `timeOffDays`/`housing`/`shiftHours` through the provider schema (SH-06), and the capacity readout still counts unavailable hands (SH-07). Resignation leaves accrued wages payable (verified).
+**Stage status: Fully functional (source-verified).** Morale, resignation risk and the Night quit roll are wired to real state (fatigue, overtime, housing, payroll lateness, injury) and a quit preserves the final cheque as a payable. One Low friction issue: `set_worker_schedule` resets `timeOffDays` to 0 by default when only `shiftHours`/`housing` are supplied (F-05).
 
-## Gate table
+## Public surface
 
-| Gate | Status | Basis |
-|---|---|---|
-| Exposed | **Fail (partial)** | `set_worker_schedule` schema omits `timeOffDays`, `housing`, `shiftHours` (SH-06); `get_worker_performance` exposes `moraleBand`, `resignationRisk`, `reliabilityScore`. |
-| Reachable | Pass | All tools phase `M/A/E` or `*`; no hidden prerequisite; `set_worker_schedule` checks worker existence only. |
-| Executed | Pass | `registry/labor.ts:952-1041` writes timeOff/housing/shift; Night labour pass `labor-system.ts:695-955` advances fatigue, morale, injury, illness, quit roll; `settleWorkerPay` at `:963-966`. |
-| Effective | Pass | `jobSatisfaction`/`workerStress` + 7-day payroll overdue feed `target` morale (`:783-803`); `resignationRisk(fatigue, payLate)` gates quits (`:881-910`); timely pay reduces `payrollOverdueDays`, lowering quit odds. |
-| Observable and recoverable | Pass | `morale`, `fatigue`, `noShowProb`, `moraleBand`, `resignationRisk` via `get_worker_performance` and `readiness`; `WORKER_QUIT`/`WORKER_INJURY` notices name `hire_worker`; `CRITICAL_TASK_REVIEW_FAILED` names `verify_task`. |
-| Settled and durable | Pass | Injuries/illness/time-off counters decrement at Night; quitting sets `employed = false`, `resignedDay`/`resignedYearIndex` but keeps accrued wages in `wagesPayableCents` (`:963-967,1143-1148`); `fire_worker` also adds final pay to the payable wall (`registry/labor.ts:1074-1102`). |
-| Repeatable and economical | Pass (caveat) | Recovery is nightly and bounded; SH-06 blocks the schedule-side recovery lever, SH-07 overstates available crew. |
+| Item | Value |
+|---|---|
+| Tools | `set_worker_schedule` (M/A/E), `get_worker_performance` (`*`), `get_observation` (`*`), `rest_worker`, `fire_worker` |
+| Engine | `crew-morale.ts#moraleBand`, `#resignationRisk`; `labor.ts#updateWorkerDay`, `#settleWorkerPay`, `#workerAvailable`; `labor-system.ts#createLaborSystem` Night block |
+| Night caller | `createLaborSystem` run at `phase === 'night'` (`labor-system.ts:598-1228`) |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tools / exact schema:** `set_worker_schedule` (`registry/labor.ts:946`, action `schedule`, phase `M/A/E`) reads `timeOffDays` (0..60), `housing` (`provided|none`), `shiftHours` (0..12), `escalationContact`; provider schema omits all but contact (SH-06). `get_worker_performance` (`registry/labor-performance.ts:109-149`, phase `*`) → `workerPerformanceReport` (`worker-performance.ts:368-403`): `moraleBand = moraleBand(morale ?? 75)`, `resignationRisk = resignationRisk(fatigue, payrollOverdueDays > 0)`, plus `reliabilityScore`. `assign_task`, `fire_worker`, `rest_worker` are in `registry/labor.ts` (orders 47.x–49).
-- **Registration & availability predicate:** one entry per tool; no `placeholder`; `availableToolsForState` applies phase only.
-- **Handler → engine mutation:** Night labour pass `createLaborSystem` (`labor-system.ts:568-1184`): injury countdown `:713-719`, illness countdown `:721-727`, leave handling and +5 morale `:728-753`, fatigue `updateWorkerDay` `:778-782`, `workerStress`/`jobSatisfaction` `:783-791`, morale EWMA target `:795-803`, heat/injury roll `:816-861`, illness roll `:862-876`, quit roll `:881-910` using `Math.max(QUIT_PROBABILITY, resignationRisk(...))`, night fatigue recovery `:933-955`, `settleWorkerPay` `:959-983`.
-- **Scheduler / Night caller:** `workerAvailable` (`labor.ts:499-510`) gates dispatch and duties; `rollWorkerReliabilityNight` (`task-assignments.ts:483-519`) folds attendance; `advanceStandingDuties` (`workforce.ts`) and spray rotations consume availability; Night domain passes run via `runNightDomainPasses` (`:520-559`).
-- **Persisted state and invariants:** `worker.fatigue`, `worker.hourlyWageCents`, `worker.timeOffDays`, `worker.housing`, `worker.injury`, `worker.illness`, `worker.morale`, `worker.employed`, `worker.resignedDay/YearIndex`, `worker.withheldPayCents`; worker seams bounded in `state/invariants-extra.ts`.
-- **Observation / alert:** `observe.ts#CrewReadinessObservation` (`:1770-1858`), `crewPayRampProjection` (`observe-alerts.ts:4342-4356`), `noticeEnablingTool` (`observe-alerts.ts:4504-4511`).
-- **Ledger / NAV settlement:** injuries post comp claims to `insurance`/`cash` at Night (`labor-system.ts:1017-1063`); unpaid wages accumulate to `wagesPayableCents`, an obligations NAV liability (`scoring.ts:1583`); a quitter's accrued pay stays payable, never disappears.
+| Gate | Trace | Exact symbol | Class |
+|---|---|---|---|
+| Exposed | `get_worker_performance` returns `performance.moraleBand`, `performance.resignationRisk`, `performance.reliabilityScore`; observation crew rows expose `morale`, `fatigue`, `resignationRisk`, `performance`, `withheldPayCents`, `payrollOverdueDays` | `worker-performance.ts#workerPerformanceReport` (`368-403`); `observe-views.ts:7170-7183` | source-verified |
+| Morale band | `>=70 engaged`, `>=45 steady`, `>=20 strained`, else `quit-risk` | `crew-morale.ts:6` | source-verified |
+| Resignation risk | `fatigue/100`, plus `0.25` when payroll is overdue (clamped 1) | `crew-morale.ts:13` | source-verified |
+| Daily fatigue + pay | `updateWorkerDay` advances fatigue (`5*(hours-8)`, cap 100) and accrues pay; `settleWorkerPay` turns accrual into `wagesPayableCents` at Night | `labor.ts:170,178,402`; `labor-system.ts:795-808,999` | source-verified |
+| Morale target (Night) | `jobSatisfaction(fatigue, stress, payrollOverdueDays)` − 20 if wage below 1,500c − 10 if `housing === 'none'`; morale moves 20% toward target | `labour-management.ts:58`; `labor-system.ts:829-840` | source-verified |
+| Pay-late term | `jobSatisfaction` subtracts `min(0.3, overdueDays * 0.01)` | `labour-management.ts:58-75` | source-verified |
+| Housing | `housing` set by `set_worker_schedule` (`provided`/`none`); `'none'` costs 10 morale points in the target | `labor.ts:962-1055`; `labor-system.ts:829-831` | source-verified |
+| Injury | `rollInjury` adds stress +20 and disables the hand; injury wages remain payable per notice | `labor-system.ts:852-887` (see stage 5) | source-verified |
+| Quit roll | only at Night, only when morale `<= 15`; seeded `uniform(seed,'labor',day,night/quit/workerId)`; probability `max(0.05, resignationRisk(fatigue, payLate))`; on quit sets `employed=false`, stamps `resignedDay`, emits `WORKER_QUIT` with `enablingTool` into `noticeEnablingTool` | `labor-system.ts:918-955, 5668/5842` | source-verified |
+| Accrued wages after quit | `settleWorkerPay` runs after the quit mutation and adds the final accrual to `wagesPayableCents`; `firing` similarly moves `payAccruedCents` into `wagesPayableCents` | `labor-system.ts:995-1000`; `labor.ts:1064-1120` | source-verified |
+| Retention capacity effect | quitting drops `employed`, so `capacityResourcesForState` crew count falls, and the hire gap opens; timely pay keeps morale target higher | `capacity.ts:350-405` | source-verified |
+| Payroll changes retention | `jobSatisfaction` + quit probability read `state.labour.payrollOverdueDays` (set by the Night deadline, see stage 5); `get_worker_performance.resignationRisk` mirrors that predicate | `labor-system.ts:825-839,930-933`; `worker-performance.ts:368-403` | source-verified |
+| Set schedule | `shiftHours` `(0,12]`, `timeOffDays` 0–60, `housing` provided/none, `escalationContact` ≤64; other labour fields preserved | `labor.ts:962-1055` | source-verified |
+| Rest | `rest_worker` sets `timeOffDays = max(1, ceil((fatigue-89)/12))`; `workerAvailable` refuses dispatch during leave | `labor.ts:760-820`; `labor.ts:518` | source-verified |
+| Invariants | worker fatigue/skill bounds, pay ≥ 0, seam bounds asserted every tick | `state/invariants-foundation.ts:405-451` | source-verified |
+| Observation alert | `WORKER_QUIT` notice maps to `hire_worker` (`NOTICE_TOOL_BY_CODE`) so the gap directs the agent back to hiring | `observe-alerts.ts:5674, 5842` | source-verified |
+| Ledger / NAV settlement | a quit moves the final accrual into `wagesPayableCents`, which `outstandingObligationsCents` subtracts from both holding and liquidation NAV; no cash moves until `pay_payroll` | `labor-system.ts:995-1000`; `scoring.ts:1668-1707` | source-verified |
+
+## Friction found
+
+- **F-05 (Low):** `set_worker_schedule` reads `timeOffDays` with a default of `0` and writes it back unconditionally (`labor.ts:973-1045`). Changing only `shiftHours` or `housing` on a hand on approved leave cancels the leave and re-exposes the hand to dispatch. Fix: default to the worker's existing `timeOffDays ?? 0`.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Symbol |
+| Check | Result | Class |
 |---|---|---|
-| Morale band steps 70/45/20 | source-verified | `crew-morale.ts#moraleBand:6-11` |
-| Resignation risk = fatigue/100 + 0.25 if pay late | source-verified | `crew-morale.ts#resignationRisk:13-16` |
-| Night quit roll uses that risk | source-verified | `labor-system.ts:881-910` |
-| Timely pay lowers morale pressure / quit odds | source-verified | `labor-system.ts:790,893-895`; `labour-management.ts#jobSatisfaction:57` |
-| Resignation leaves wages payable | source-verified | `labor-system.ts:963-967,1143-1148`; `registry/labor.ts:1074-1102` |
-| Schedule tool schema omits leave/housing/shift | source-verified + committed-artifact | SH-06; `docs/reference/tools/labor.json`; `registry.ts:392-413` |
-| Capacity counts unavailable hands | source-verified | SH-07; `capacity.ts:348-358,751-759` |
-
-Runtime behavior was **not re-probed**; no claim of an actual quit/injury roll is made.
+| `moraleBand` / `resignationRisk` exposed per hand | pass | source-verified |
+| Morale responds to fatigue, overtime, housing, payroll lateness | pass | source-verified |
+| Night quit roll is seeded, bounded and Night-only | pass | source-verified |
+| Quit leaves accrued wages payable (`wagesPayableCents`) | pass | source-verified |
+| Timely pay lowers resignation risk / quit probability | pass | source-verified |
+| Capacity falls as hands quit | pass | source-verified |
+| `set_worker_schedule` writes shift/housing/leave | pass | source-verified |
+| `set_worker_schedule` preserves existing leave when omitted | **fail (F-05)** | source-verified |
+| Observation alert names the enabling hire tool | pass | source-verified |
+| Runtime probe | not run | — |

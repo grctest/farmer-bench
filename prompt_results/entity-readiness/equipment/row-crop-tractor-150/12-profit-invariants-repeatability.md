@@ -1,33 +1,42 @@
-# Stage 12: Profit, invariants and repeatability
+# 12. Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable** (no fixed-seed run was executed or authorized).
+## Scope
 
-## Evidence matrix
-
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | all acquisition/operation/ledger/scoring tools registered once |
-| Reachable | PARTIAL | T2 qualification prerequisite (RT1-TIER-QUAL) |
-| Executed | PASS (static) | handlers → engine → Night systems → ledger/scoring traced in source |
-| Effective | PARTIAL | used NAV basis understated (RT1-USED-NAV) |
-| Observable and recoverable | PASS | status/alerts/codes traced in stages 3-11 |
-| Settled and durable | PASS | `postLedgerEntry` balanced postings; `assertStateInvariants` post-invoke and night close |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed 365-day tractor-year; guard paths source-verified only |
+Reconcile a full 365-day tractor year, confirm persistence across a second season, verify invariant and scoring coverage, and separate technical support from economic viability.
 
 ## Trace
 
-A full source-level year is reconstructible: buy or lease (`machinery.ts:831/1681`) → configure T2 implement (`machinery-configure.ts:145`) → work orders bind and run with 14 L/h burn and weather wear (`machinery-system.ts:258`) → refuel from the 2,000 L yard tank (`machinery-logistics.ts:796`) → 100 h/500 km service and breakdown/repair clocks (`machinery-system.ts:2680`, `machinery-repair.ts:57`) → lay-up/cold exposure and sale/auction → receivables and NAV (`scoring.ts#scoreFarmRun`, machinery bucket at `:780`). `runTick` (`src/farmbench/engine/tick.ts`) advances the clock then runs `CANONICAL_SYSTEM_ORDER` systems and checks invariants; `endPhase` resolves nightly validation (`lat.md/simulation.md#Tick ordering`). `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts`) is called post-invoke (`dispatcher.ts:1620`) and on night close/snapshot reads, checking unique ids, non-negative money, ledger cash vs `finance.cashCents`, work-order/effect coupling and per-domain seams; `assertNavBreakdownReconciles` (`scoring.ts`) keeps NAV parts summing to the whole. `buildObservation` (`src/farmbench/engine/observe.ts`) publishes status, alerts, deadlines and opportunities.
+| Gate | Public tool/action | Registration / availability | Handler | Engine mutation | Scheduler / Night | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Acquire | `buy_machine` / `lease_machine` | `M/A/E` | handlers | asset appended; equipment debit/credit; lease schedule | — | `machines[]`, `purchaseCostCents`, `leased` | `queuePosition`, `delivered` | cash post once | `tools/registry/machinery.ts` | source-verified |
+| Run | work orders | scheduler | per-tick progress | fuel burn, wear, hours, breakdown roll, calibration consequences | Night pass | `engineHours`, `condition`, `fuelTankL`, `lastServiceEngineHours`, `odometerKm` | `get_observation`, `get_machinery_status` | fuel/repair/maint cash | `engine/machinery-system.ts#createMachinerySystem` | source-verified |
+| Service | `schedule_maintenance` | phase `E` | Night `runScheduledMaintenance` | resets clock, heals condition | Night | `maintenanceScheduled:false`, `lastServiceEngineHours`, `odometerKm:0` | `MAINTENANCE_COMPLETED` / `_DEFERRED` | `repairs` debit | `machinery-system.ts#runScheduledMaintenance` | source-verified |
+| Lay up | `lay_up_machine` / Night | `M/A/E` / Night | `applyMachineLayUp` | 8,500¢ once; protective stamps | Night | `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex` | `MACHINE_LAID_UP` | `repairs` debit | `machinery-system.ts#applyMachineLayUp` | source-verified |
+| Sell / auction | `sell_machine`, `*_machine_auction` | `M/A/E` | valuation + settlement | asset removed; cash; gain/loss | — | listing closed; bindings detached | proceeds data | 3% + 15,000¢ | `engine/machinery.ts#auctionSettlement` | source-verified |
+| Invariants | every tool | dispatcher | `assertStateInvariants` | validates machine ids, bound machine, lay-up structure, installed field, finite resale | post-invoke | rollback on failure | `INVARIANT_VIOLATION` | — | `engine/state/invariants.ts#assertStateInvariants` | source-verified |
+| Scoring | run end | — | `scoreFarmRun` | `machinery` NAV = Σ `resaleValueCents`; liquidation breakdown includes machinery | — | — | NAV breakdown | includes asset/costs | `engine/scoring.ts#scoreFarmRun` | source-verified |
 
-Persistence across a tick/year is structural: `dayOrdinal`/`clockAtTick` convert ticks to dates, and `layUpThroughYearIndex`/`leaseExpiry` survive rollover. Guard paths (mud, frost, empty tank, breakdown, cold start) fail safely in source (stage 11) but were not dispatched. Technical support and economic viability are reported separately: technical support is largely present and source-wired; economic viability is **not established** because no seeded season was executed and the used purchase path carries a 2.15M¢ NAV shortfall (RT1-USED-NAV). Neither a generic reference seed nor a single seed was used to claim this entity profitable.
+## Repeatability and persistence
 
-## Entity-specific checks
+- Represented state (`engineHours`, `condition`, `lastServiceEngineHours`, `odometerKm`, `fuelTankL`, `laidUp`/`layUpYearIndex`, `coldExposureCount`) is additive and persisted, so a second crop year reads the carried clock rather than resetting it (`machineHoursUntilService`, `machineServiceOverdue`, `applyMachineColdExposure`).
+- Guard paths (mud, frost, empty tank, breakdown, cold start, grounded) return early with a pause/notice and do not consume the order's progress on the failing tick.
+- `MACHINE_LAY_UP_COST_CENTS` posts once per year; the tool stamps `layUpYearIndex` and the Night pass skips already-protected years.
 
-- A second season would retain hours/condition/service/resale stamps through `withRecomputedResale` and persisted seams; this is a source-level expectation, not a demonstrated replay.
-- Invariants include the machine's asset in NAV and its costs in the ledger; scoring uses forced/holding bases with a machinery haircut (`scoring.ts:1056/1088`).
-- Fixed-seed dispatcher probe: **skipped**; runtime behavior was not re-probed.
+## Economic result (source-derived, not a probe)
 
-## Findings
+- **Technical support**: all named mechanisms resolve and are consumed; source-verified support is complete with the open mismatches in `findings-and-fixes.md`.
+- **Economic viability**: cannot be established without a fixed-seed dispatcher probe. Source arithmetic already shows one adverse mechanic: buying used at 3,675,000¢ immediately revalues the asset to ~1,522,500¢ NAV (F-02). No annual profit figure is asserted here.
+- Seed-dependent profitability is deliberately **not** inferred from reference runs.
 
-- No new source finding. RT1-USED-NAV (Medium) and RT1-TIER-QUAL (Medium) bound economic/reachability confidence; no profitability verdict is issued. See `findings-and-fixes.md`.
+## Evidence matrix
 
-Back to the [pack index](README.md).
+| Claim | Evidence class | Source |
+|---|---|---|
+| Machine state persists across tick/year | source-verified | state fields + Night reads |
+| Invariants cover machinery and roll back | source-verified | `assertStateInvariants`, dispatcher |
+| Scoring includes machinery NAV | source-verified | `scoreFarmRun` |
+| Annual profitability | **not verified** | not runtime-probed |
+
+## Stage verdict
+
+**Partially functional** — the durable state, invariant and scoring seams are wired; end-to-end economic repeatability is not established without a fixed-seed probe, and F-02 is an immediate unfavourable mechanic.

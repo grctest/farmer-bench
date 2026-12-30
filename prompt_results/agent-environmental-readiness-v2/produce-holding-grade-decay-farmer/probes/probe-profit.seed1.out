@@ -1,0 +1,1157 @@
+{
+  "seed": "1",
+  "roundingTable": [
+    {
+      "storageLossPct": 0,
+      "settledPriceCentsPerUnit": 4,
+      "quotedMarketPriceCents": 4
+    },
+    {
+      "storageLossPct": 0.05,
+      "settledPriceCentsPerUnit": 4,
+      "quotedMarketPriceCents": 4
+    },
+    {
+      "storageLossPct": 0.1,
+      "settledPriceCentsPerUnit": 4,
+      "quotedMarketPriceCents": 4
+    },
+    {
+      "storageLossPct": 0.11,
+      "settledPriceCentsPerUnit": 4,
+      "quotedMarketPriceCents": 4
+    },
+    {
+      "storageLossPct": 0.125,
+      "settledPriceCentsPerUnit": 4,
+      "quotedMarketPriceCents": 4
+    },
+    {
+      "storageLossPct": 0.13,
+      "settledPriceCentsPerUnit": 3,
+      "quotedMarketPriceCents": 4
+    },
+    {
+      "storageLossPct": 0.15,
+      "settledPriceCentsPerUnit": 3,
+      "quotedMarketPriceCents": 4
+    },
+    {
+      "storageLossPct": 0.2,
+      "settledPriceCentsPerUnit": 3,
+      "quotedMarketPriceCents": 4
+    },
+    {
+      "storageLossPct": 0.22,
+      "settledPriceCentsPerUnit": 3,
+      "quotedMarketPriceCents": 4
+    },
+    {
+      "storageLossPct": 0.37,
+      "settledPriceCentsPerUnit": 3,
+      "quotedMarketPriceCents": 4
+    }
+  ],
+  "window": {
+    "harvestDay": 280,
+    "holdNights": [
+      0,
+      7
+    ]
+  },
+  "results": [
+    {
+      "signedContract": {
+        "code": "OK",
+        "id": "FWD-0-281-0001"
+      },
+      "outlet": "sell_spot",
+      "condition": "fresh_no_hold",
+      "quantity": 5000,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 5000,
+        "unit": "lb",
+        "valueCents": 20000,
+        "grade": null,
+        "storageLossPct": 0,
+        "chillingPct": null,
+        "holdingTempC": 11.5,
+        "holdingRhPct": 72.5,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 22265700,
+      "saleCode": "OK",
+      "saleData": {
+        "droughtOutletAdvisory": {
+          "sale": {
+            "allowed": true,
+            "code": "OK",
+            "outlet": "neighbour_sale",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 1,
+            "payableMultiplier": 1,
+            "disposalCostCents": 0,
+            "enablingTool": "get_inventory",
+            "ignoredArgs": []
+          },
+          "donation": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "donation",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "feedDiversion": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "feed_diversion",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "customIrrigation": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "custom_slaughter",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "insurance": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "insurance",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "salvage": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "salvage",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "collateral": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "collateral",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          }
+        },
+        "priceCentsPerUnit": 4,
+        "marketQuoteUnit": "lb",
+        "effectivePriceCentsPerUnit": 4,
+        "grade": "US No. 1",
+        "mycotoxinRisk": 0,
+        "mycotoxinSuspect": false,
+        "grossQuantity": 5000,
+        "paidQuantity": 5000,
+        "scaleShrinkQuantity": 0,
+        "scaleShrinkPct": 0,
+        "grossRevenueCents": 20000,
+        "dryingFeeCents": 0,
+        "dryingFeeStatus": "not_applicable",
+        "revenueCents": 20000,
+        "frictionCents": 50,
+        "netRevenueCents": 19950,
+        "deliveryEnforcementEnabled": false
+      },
+      "cashDeltaCents": 19950,
+      "realizedCentsPerUnit": 3.99
+    },
+    {
+      "signedContract": {
+        "code": "OK",
+        "id": "FWD-0-281-0001"
+      },
+      "outlet": "sell_direct_local",
+      "condition": "fresh_no_hold",
+      "quantity": 5000,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 5000,
+        "unit": "lb",
+        "valueCents": 20000,
+        "grade": null,
+        "storageLossPct": 0,
+        "chillingPct": null,
+        "holdingTempC": 11.5,
+        "holdingRhPct": 72.5,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 22265700,
+      "saleCode": "OK",
+      "saleData": {
+        "channel": "direct_local",
+        "crop": "pumpkin",
+        "lotId": "L-PROBE-PUMPKIN",
+        "quantity": 5000,
+        "channelQuantity": 5000,
+        "channelUnit": "bu",
+        "priceCentsPerUnit": 4,
+        "basePriceCentsPerUnit": 4,
+        "standing": 50,
+        "nextStanding": 48,
+        "labourCents": 0,
+        "certificationPremiumPct": 0,
+        "certificationFraudCaught": false,
+        "revenueCents": 20000,
+        "saleUnit": "bu",
+        "counterKey": "direct_local:pumpkin:bu:0:281",
+        "grade": "US No. 1",
+        "dryingService": false,
+        "dryingFeeCents": 0,
+        "remainingCapacity": null
+      },
+      "cashDeltaCents": 20000,
+      "realizedCentsPerUnit": 4
+    },
+    {
+      "signedContract": {
+        "code": "OK",
+        "id": "FWD-0-281-0001"
+      },
+      "outlet": "sell_direct_csa",
+      "condition": "fresh_no_hold",
+      "quantity": 500,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 500,
+        "unit": "lb",
+        "valueCents": 2000,
+        "grade": null,
+        "storageLossPct": 0,
+        "chillingPct": null,
+        "holdingTempC": 11.5,
+        "holdingRhPct": 72.5,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 22247700,
+      "saleCode": "OK",
+      "saleData": {
+        "channel": "direct_csa",
+        "crop": "pumpkin",
+        "lotId": "L-PROBE-PUMPKIN",
+        "quantity": 500,
+        "channelQuantity": 500,
+        "channelUnit": "bu",
+        "priceCentsPerUnit": 4,
+        "basePriceCentsPerUnit": 4,
+        "standing": 50,
+        "nextStanding": 48,
+        "labourCents": 22500,
+        "certificationPremiumPct": 0,
+        "certificationFraudCaught": false,
+        "revenueCents": 2000,
+        "saleUnit": "bu",
+        "counterKey": "direct_csa:pumpkin:bu:0:281",
+        "grade": "US No. 1",
+        "dryingService": false,
+        "dryingFeeCents": 0,
+        "remainingCapacity": 100
+      },
+      "cashDeltaCents": -20500,
+      "realizedCentsPerUnit": -41
+    },
+    {
+      "signedContract": {
+        "code": "OK",
+        "id": "FWD-0-288-0001"
+      },
+      "outlet": "sell_spot",
+      "condition": "cool_hold_7n",
+      "quantity": 5000,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 5000,
+        "unit": "lb",
+        "valueCents": 17802,
+        "grade": null,
+        "storageLossPct": 0.11,
+        "chillingPct": 0,
+        "holdingTempC": 11.5,
+        "holdingRhPct": 72.5,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 21401391,
+      "saleCode": "OK",
+      "saleData": {
+        "droughtOutletAdvisory": {
+          "sale": {
+            "allowed": true,
+            "code": "OK",
+            "outlet": "neighbour_sale",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 1,
+            "payableMultiplier": 1,
+            "disposalCostCents": 0,
+            "enablingTool": "get_inventory",
+            "ignoredArgs": []
+          },
+          "donation": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "donation",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "feedDiversion": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "feed_diversion",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "customIrrigation": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "custom_slaughter",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "insurance": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "insurance",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "salvage": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "salvage",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "collateral": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "collateral",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          }
+        },
+        "priceCentsPerUnit": 4,
+        "marketQuoteUnit": "lb",
+        "effectivePriceCentsPerUnit": 4,
+        "grade": "US No. 1",
+        "mycotoxinRisk": 0,
+        "mycotoxinSuspect": false,
+        "grossQuantity": 5000,
+        "paidQuantity": 5000,
+        "scaleShrinkQuantity": 0,
+        "scaleShrinkPct": 0,
+        "grossRevenueCents": 20000,
+        "dryingFeeCents": 0,
+        "dryingFeeStatus": "not_applicable",
+        "revenueCents": 20000,
+        "frictionCents": 50,
+        "netRevenueCents": 19950,
+        "deliveryEnforcementEnabled": false
+      },
+      "cashDeltaCents": 19950,
+      "realizedCentsPerUnit": 3.99
+    },
+    {
+      "signedContract": {
+        "code": "OK",
+        "id": "FWD-0-288-0001"
+      },
+      "outlet": "sell_direct_local",
+      "condition": "cool_hold_7n",
+      "quantity": 5000,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 5000,
+        "unit": "lb",
+        "valueCents": 17802,
+        "grade": null,
+        "storageLossPct": 0.11,
+        "chillingPct": 0,
+        "holdingTempC": 11.5,
+        "holdingRhPct": 72.5,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 21401391,
+      "saleCode": "OK",
+      "saleData": {
+        "channel": "direct_local",
+        "crop": "pumpkin",
+        "lotId": "L-PROBE-PUMPKIN",
+        "quantity": 5000,
+        "channelQuantity": 5000,
+        "channelUnit": "bu",
+        "priceCentsPerUnit": 4,
+        "basePriceCentsPerUnit": 4,
+        "standing": 50,
+        "nextStanding": 48,
+        "labourCents": 0,
+        "certificationPremiumPct": 0,
+        "certificationFraudCaught": false,
+        "revenueCents": 20000,
+        "saleUnit": "bu",
+        "counterKey": "direct_local:pumpkin:bu:0:288",
+        "grade": "US No. 1",
+        "dryingService": false,
+        "dryingFeeCents": 0,
+        "remainingCapacity": null
+      },
+      "cashDeltaCents": 20000,
+      "realizedCentsPerUnit": 4
+    },
+    {
+      "signedContract": {
+        "code": "OK",
+        "id": "FWD-0-288-0001"
+      },
+      "outlet": "sell_direct_csa",
+      "condition": "cool_hold_7n",
+      "quantity": 500,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 500,
+        "unit": "lb",
+        "valueCents": 1783,
+        "grade": null,
+        "storageLossPct": 0.11,
+        "chillingPct": 0,
+        "holdingTempC": 11.5,
+        "holdingRhPct": 72.5,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 21385372,
+      "saleCode": "OK",
+      "saleData": {
+        "channel": "direct_csa",
+        "crop": "pumpkin",
+        "lotId": "L-PROBE-PUMPKIN",
+        "quantity": 500,
+        "channelQuantity": 500,
+        "channelUnit": "bu",
+        "priceCentsPerUnit": 4,
+        "basePriceCentsPerUnit": 4,
+        "standing": 50,
+        "nextStanding": 48,
+        "labourCents": 22500,
+        "certificationPremiumPct": 0,
+        "certificationFraudCaught": false,
+        "revenueCents": 2000,
+        "saleUnit": "bu",
+        "counterKey": "direct_csa:pumpkin:bu:0:288",
+        "grade": "US No. 1",
+        "dryingService": false,
+        "dryingFeeCents": 0,
+        "remainingCapacity": 100
+      },
+      "cashDeltaCents": -20500,
+      "realizedCentsPerUnit": -41
+    },
+    {
+      "signedContract": {
+        "code": "OK",
+        "id": "FWD-0-288-0001"
+      },
+      "outlet": "sell_spot",
+      "condition": "warm_hold_7n",
+      "quantity": 5000,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 5000,
+        "unit": "lb",
+        "valueCents": 12602,
+        "grade": "rotted",
+        "storageLossPct": 0.37,
+        "chillingPct": 0,
+        "holdingTempC": 20,
+        "holdingRhPct": 80,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 21383589,
+      "saleCode": "UNSOUND_LOT",
+      "saleData": {
+        "crop": "pumpkin",
+        "lotId": "L-PROBE-PUMPKIN",
+        "enablingTool": "sample_lot"
+      },
+      "cashDeltaCents": 0,
+      "realizedCentsPerUnit": 0
+    },
+    {
+      "signedContract": {
+        "code": "OK",
+        "id": "FWD-0-288-0001"
+      },
+      "outlet": "sell_direct_local",
+      "condition": "warm_hold_7n",
+      "quantity": 5000,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 5000,
+        "unit": "lb",
+        "valueCents": 12602,
+        "grade": "rotted",
+        "storageLossPct": 0.37,
+        "chillingPct": 0,
+        "holdingTempC": 20,
+        "holdingRhPct": 80,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 21383589,
+      "saleCode": "UNSOUND_LOT",
+      "saleData": {
+        "channel": "direct_local",
+        "crop": "pumpkin",
+        "lotId": "L-PROBE-PUMPKIN",
+        "enablingTool": "sample_lot",
+        "payableCents": 0,
+        "disposalCostCents": 2500,
+        "ignoredArgs": []
+      },
+      "cashDeltaCents": 0,
+      "realizedCentsPerUnit": 0
+    },
+    {
+      "signedContract": {
+        "code": "OK",
+        "id": "FWD-0-288-0001"
+      },
+      "outlet": "sell_direct_csa",
+      "condition": "warm_hold_7n",
+      "quantity": 500,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 500,
+        "unit": "lb",
+        "valueCents": 1262,
+        "grade": "rotted",
+        "storageLossPct": 0.37,
+        "chillingPct": 0,
+        "holdingTempC": 20,
+        "holdingRhPct": 80,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 21383589,
+      "saleCode": "UNSOUND_LOT",
+      "saleData": {
+        "channel": "direct_csa",
+        "crop": "pumpkin",
+        "lotId": "L-PROBE-PUMPKIN",
+        "enablingTool": "sample_lot",
+        "payableCents": 0,
+        "disposalCostCents": 2500,
+        "ignoredArgs": []
+      },
+      "cashDeltaCents": 0,
+      "realizedCentsPerUnit": 0
+    },
+    {
+      "signedContract": {
+        "code": "OK",
+        "id": "FWD-0-288-0001"
+      },
+      "outlet": "sell_spot",
+      "condition": "chilled_hold_7n",
+      "quantity": 5000,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 5000,
+        "unit": "lb",
+        "valueCents": 13002,
+        "grade": "chilled",
+        "storageLossPct": 0.35,
+        "chillingPct": 24,
+        "holdingTempC": 4,
+        "holdingRhPct": 72.5,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 21396591,
+      "saleCode": "OK",
+      "saleData": {
+        "droughtOutletAdvisory": {
+          "sale": {
+            "allowed": true,
+            "code": "OK",
+            "outlet": "neighbour_sale",
+            "grade": "chilled",
+            "severity": 0,
+            "dockFactor": 1,
+            "payableMultiplier": 1,
+            "disposalCostCents": 0,
+            "enablingTool": "get_inventory",
+            "ignoredArgs": []
+          },
+          "donation": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "donation",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "feedDiversion": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "feed_diversion",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "customIrrigation": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "custom_slaughter",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "insurance": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "insurance",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "salvage": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "salvage",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          },
+          "collateral": {
+            "allowed": false,
+            "code": "LOT_BLOCKED",
+            "outlet": "collateral",
+            "grade": "US No. 1",
+            "severity": 0,
+            "dockFactor": 0,
+            "payableMultiplier": 0,
+            "disposalCostCents": 2500,
+            "enablingTool": "record_chain_audit",
+            "ignoredArgs": []
+          }
+        },
+        "priceCentsPerUnit": 4,
+        "marketQuoteUnit": "lb",
+        "effectivePriceCentsPerUnit": 2,
+        "grade": "chilled",
+        "mycotoxinRisk": 0,
+        "mycotoxinSuspect": false,
+        "grossQuantity": 5000,
+        "paidQuantity": 5000,
+        "scaleShrinkQuantity": 0,
+        "scaleShrinkPct": 0,
+        "grossRevenueCents": 10000,
+        "dryingFeeCents": 0,
+        "dryingFeeStatus": "not_applicable",
+        "revenueCents": 10000,
+        "frictionCents": 25,
+        "netRevenueCents": 9975,
+        "deliveryEnforcementEnabled": false
+      },
+      "cashDeltaCents": 9975,
+      "realizedCentsPerUnit": 1.995
+    },
+    {
+      "signedContract": {
+        "code": "OK",
+        "id": "FWD-0-288-0001"
+      },
+      "outlet": "sell_direct_local",
+      "condition": "chilled_hold_7n",
+      "quantity": 5000,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 5000,
+        "unit": "lb",
+        "valueCents": 13002,
+        "grade": "chilled",
+        "storageLossPct": 0.35,
+        "chillingPct": 24,
+        "holdingTempC": 4,
+        "holdingRhPct": 72.5,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 21396591,
+      "saleCode": "OK",
+      "saleData": {
+        "channel": "direct_local",
+        "crop": "pumpkin",
+        "lotId": "L-PROBE-PUMPKIN",
+        "quantity": 5000,
+        "channelQuantity": 5000,
+        "channelUnit": "bu",
+        "priceCentsPerUnit": 2,
+        "basePriceCentsPerUnit": 4,
+        "standing": 50,
+        "nextStanding": 48,
+        "labourCents": 0,
+        "certificationPremiumPct": 0,
+        "certificationFraudCaught": false,
+        "revenueCents": 10000,
+        "saleUnit": "bu",
+        "counterKey": "direct_local:pumpkin:bu:0:288",
+        "grade": "chilled",
+        "dryingService": false,
+        "dryingFeeCents": 0,
+        "remainingCapacity": null
+      },
+      "cashDeltaCents": 10000,
+      "realizedCentsPerUnit": 2
+    },
+    {
+      "signedContract": {
+        "code": "OK",
+        "id": "FWD-0-288-0001"
+      },
+      "outlet": "sell_direct_csa",
+      "condition": "chilled_hold_7n",
+      "quantity": 500,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 500,
+        "unit": "lb",
+        "valueCents": 1303,
+        "grade": "chilled",
+        "storageLossPct": 0.35,
+        "chillingPct": 24,
+        "holdingTempC": 4,
+        "holdingRhPct": 72.5,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 21384892,
+      "saleCode": "OK",
+      "saleData": {
+        "channel": "direct_csa",
+        "crop": "pumpkin",
+        "lotId": "L-PROBE-PUMPKIN",
+        "quantity": 500,
+        "channelQuantity": 500,
+        "channelUnit": "bu",
+        "priceCentsPerUnit": 2,
+        "basePriceCentsPerUnit": 4,
+        "standing": 50,
+        "nextStanding": 48,
+        "labourCents": 22500,
+        "certificationPremiumPct": 0,
+        "certificationFraudCaught": false,
+        "revenueCents": 1000,
+        "saleUnit": "bu",
+        "counterKey": "direct_csa:pumpkin:bu:0:288",
+        "grade": "chilled",
+        "dryingService": false,
+        "dryingFeeCents": 0,
+        "remainingCapacity": 100
+      },
+      "cashDeltaCents": -21500,
+      "realizedCentsPerUnit": -43
+    }
+  ],
+  "unsignedReachability": [
+    {
+      "signedContract": null,
+      "outlet": "sell_spot",
+      "condition": "fresh_no_hold",
+      "quantity": 5000,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 5000,
+        "unit": "lb",
+        "valueCents": 20000,
+        "grade": null,
+        "storageLossPct": 0,
+        "chillingPct": null,
+        "holdingTempC": 11.5,
+        "holdingRhPct": 72.5,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 22265700,
+      "saleCode": "HARNESS_ERROR",
+      "saleData": {
+        "tool": "sell_spot",
+        "message": "tool sell_spot returned unregistered result code NO_CONTRACT",
+        "harness": true
+      },
+      "cashDeltaCents": 0,
+      "realizedCentsPerUnit": 0
+    },
+    {
+      "signedContract": null,
+      "outlet": "sell_direct_local",
+      "condition": "fresh_no_hold",
+      "quantity": 5000,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 5000,
+        "unit": "lb",
+        "valueCents": 20000,
+        "grade": null,
+        "storageLossPct": 0,
+        "chillingPct": null,
+        "holdingTempC": 11.5,
+        "holdingRhPct": 72.5,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 22265700,
+      "saleCode": "HARNESS_ERROR",
+      "saleData": {
+        "tool": "sell_direct",
+        "message": "tool sell_direct returned unregistered result code NO_CONTRACT",
+        "harness": true
+      },
+      "cashDeltaCents": 0,
+      "realizedCentsPerUnit": 0
+    },
+    {
+      "signedContract": null,
+      "outlet": "sell_spot",
+      "condition": "cool_hold_7n",
+      "quantity": 5000,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 5000,
+        "unit": "lb",
+        "valueCents": 17802,
+        "grade": null,
+        "storageLossPct": 0.11,
+        "chillingPct": 0,
+        "holdingTempC": 11.5,
+        "holdingRhPct": 72.5,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 21401391,
+      "saleCode": "HARNESS_ERROR",
+      "saleData": {
+        "tool": "sell_spot",
+        "message": "tool sell_spot returned unregistered result code NO_CONTRACT",
+        "harness": true
+      },
+      "cashDeltaCents": 0,
+      "realizedCentsPerUnit": 0
+    },
+    {
+      "signedContract": null,
+      "outlet": "sell_direct_local",
+      "condition": "cool_hold_7n",
+      "quantity": 5000,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 5000,
+        "unit": "lb",
+        "valueCents": 17802,
+        "grade": null,
+        "storageLossPct": 0.11,
+        "chillingPct": 0,
+        "holdingTempC": 11.5,
+        "holdingRhPct": 72.5,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 21401391,
+      "saleCode": "HARNESS_ERROR",
+      "saleData": {
+        "tool": "sell_direct",
+        "message": "tool sell_direct returned unregistered result code NO_CONTRACT",
+        "harness": true
+      },
+      "cashDeltaCents": 0,
+      "realizedCentsPerUnit": 0
+    },
+    {
+      "signedContract": null,
+      "outlet": "sell_spot",
+      "condition": "warm_hold_7n",
+      "quantity": 5000,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 5000,
+        "unit": "lb",
+        "valueCents": 12602,
+        "grade": "rotted",
+        "storageLossPct": 0.37,
+        "chillingPct": 0,
+        "holdingTempC": 20,
+        "holdingRhPct": 80,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 21383589,
+      "saleCode": "UNSOUND_LOT",
+      "saleData": {
+        "crop": "pumpkin",
+        "lotId": "L-PROBE-PUMPKIN",
+        "enablingTool": "sample_lot"
+      },
+      "cashDeltaCents": 0,
+      "realizedCentsPerUnit": 0
+    },
+    {
+      "signedContract": null,
+      "outlet": "sell_direct_local",
+      "condition": "warm_hold_7n",
+      "quantity": 5000,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 5000,
+        "unit": "lb",
+        "valueCents": 12602,
+        "grade": "rotted",
+        "storageLossPct": 0.37,
+        "chillingPct": 0,
+        "holdingTempC": 20,
+        "holdingRhPct": 80,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 21383589,
+      "saleCode": "UNSOUND_LOT",
+      "saleData": {
+        "channel": "direct_local",
+        "crop": "pumpkin",
+        "lotId": "L-PROBE-PUMPKIN",
+        "enablingTool": "sample_lot",
+        "payableCents": 0,
+        "disposalCostCents": 2500,
+        "ignoredArgs": []
+      },
+      "cashDeltaCents": 0,
+      "realizedCentsPerUnit": 0
+    },
+    {
+      "signedContract": null,
+      "outlet": "sell_spot",
+      "condition": "chilled_hold_7n",
+      "quantity": 5000,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 5000,
+        "unit": "lb",
+        "valueCents": 13002,
+        "grade": "chilled",
+        "storageLossPct": 0.35,
+        "chillingPct": 24,
+        "holdingTempC": 4,
+        "holdingRhPct": 72.5,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 21396591,
+      "saleCode": "HARNESS_ERROR",
+      "saleData": {
+        "tool": "sell_spot",
+        "message": "tool sell_spot returned unregistered result code NO_CONTRACT",
+        "harness": true
+      },
+      "cashDeltaCents": 0,
+      "realizedCentsPerUnit": 0
+    },
+    {
+      "signedContract": null,
+      "outlet": "sell_direct_local",
+      "condition": "chilled_hold_7n",
+      "quantity": 5000,
+      "lotBefore": {
+        "id": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin",
+        "quantity": 5000,
+        "unit": "lb",
+        "valueCents": 13002,
+        "grade": "chilled",
+        "storageLossPct": 0.35,
+        "chillingPct": 24,
+        "holdingTempC": 4,
+        "holdingRhPct": 72.5,
+        "clampCondition": null,
+        "storedDay": 280,
+        "storedYearIndex": 0
+      },
+      "navBeforeCents": 21396591,
+      "saleCode": "HARNESS_ERROR",
+      "saleData": {
+        "tool": "sell_direct",
+        "message": "tool sell_direct returned unregistered result code NO_CONTRACT",
+        "harness": true
+      },
+      "cashDeltaCents": 0,
+      "realizedCentsPerUnit": 0
+    }
+  ],
+  "outletReachability": {
+    "limitOrder": {
+      "code": "NON_BUSHEL_LOT",
+      "data": {
+        "reason": "limit orders settle only in bu; L-PROBE-PUMPKIN is lb",
+        "expectedUnit": "bu",
+        "actualUnit": "lb",
+        "lotId": "L-PROBE-PUMPKIN",
+        "productId": "pumpkin"
+      }
+    },
+    "marketingContract": {
+      "code": "OK",
+      "data": {
+        "id": "FWD-0-281-0001",
+        "type": "forward",
+        "cropId": "pumpkin",
+        "buyer": "food_hub",
+        "quantity": 500,
+        "unit": "lb",
+        "priceCentsPerUnit": 4,
+        "deliveryYearIndex": 0,
+        "deliveryDay": 320,
+        "deliverySlot": "morning",
+        "status": "open",
+        "deliveredQuantity": 0,
+        "grossDeliveredQuantity": 0,
+        "scaleShrinkQuantity": 0,
+        "dryingFeeCents": 0,
+        "shortfallQuantity": 0,
+        "settlementCents": null
+      }
+    }
+  },
+  "counterfactual": {
+    "spotFreshVsCool": {
+      "freshCentsPerLb": 3.99,
+      "coolCentsPerLb": 3.99,
+      "warmCentsPerLb": 0
+    }
+  }
+}

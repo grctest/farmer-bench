@@ -1,42 +1,39 @@
-# No receivable mint
+# 05 — No receivable mint and score effect
 
-Design: `lat.md/scoring.md#Rankability and validity gates` and
-`lat.md/information-programs.md#Programs` - a caller assertion cannot set a premium,
-indemnity or program payment; settlement derives amounts from state.
+## Intent (docs)
 
-## Source evidence
+`lat.md/information-programs.md#Programs`: both support readouts are advisory and derived from the same calibrated tables as settlement, so a caller assertion cannot set a premium, indemnity or program payment. `lat.md/scoring.md#Rankability and validity gates`: only clean completed/bankrupt outcomes rank and V6 (exploits) / V9 (tool-boundary security) fail closed; a self-attested payment would illegally increase NAV and be a finding.
 
-FSA and disaster paths are state-bound:
+## Source path
 
-- `postFsaArcPlc` (`src/farmbench/engine/programs.ts:1515-1744`) rechecks election,
-  report, AGI/base/conservation eligibility, spot check, document closure and once
-  markers before posting cash.
-- `apply_grant` disaster definitions (`src/farmbench/tools/registry/programs.ts:562-760`)
-  pass acreage-report and insurance-enrollment presence from state into
-  `evaluateExtendedProgram` (`programs.ts:557-652`), which rejects
-  `DISASTER_PREREQUISITE_MISSING` without both.
-- `claim_disaster_aid` (`src/farmbench/tools/registry/disaster-aid.ts:90-260`) prefers
-  the persisted `aidFilingFor` event/loss/acres/documents and echoes caller
-  `filedDocuments`, `reportedDay`, `lossDay` and `acres` as ignored.
+- FSA payment path: `postFsaArcPlc` (`src/farmbench/engine/programs.ts:1515`) requires eligibility, a filed report, a passing `acreageSpotCheck` (line 1588), `fsaDocumentClosureReady` (line 1622), a positive computed payment, and the once-per-year `fsa_paid:<year>:<crop>` marker; it posts a `fsa-arc-plc-payment:<year>:<crop>` ledger key.
+- Read-side receivable (`fsaReceivableValuation`, `src/farmbench/engine/programs.ts`) is advisory and never posts a ledger entry.
+- Crop insurance: `cropClaimReadiness` in `src/farmbench/engine/finance/insurance-night.ts:395` gates indemnity; `report_crop_loss` requires persisted documents; `appeal_insurance_denial` pays only from a persisted denial.
+- Document closure: `close_program_documents` cannot write a closure from free text (`unbackedCropProofs`, `src/farmbench/tools/registry/programs.ts:473`).
+- `apply_grant` redirects CRP and event-linked disaster aid to the dedicated tools (`UNSUPPORTED` with `enrollingTool`), so generic grant calls cannot mint.
+- Boundary: `validateToolArgs` (`src/farmbench/runner/tool-validation.ts:252`) rejects unknown extra properties and malformed types.
 
-But the cost-share branch is not state-bound:
+## Observed runtime behaviour (seed `1`)
 
-- `apply_grant` with a cost-share program reads `acres` from the caller
-  (`programs.ts:780-785`) and, for CSP, `eligibleCostCents` defaults to
-  `acres * rateCentsPerAcre` (`programs.ts:978-985`). CSP has
-  `requiresApprovalBeforePractice: false` and no required documents
-  (`programs.ts:158-170`).
-- On `OK` it posts a real ledger entry - receivables debit / gov_payments credit - and
-  schedules a `grant_payment` (`programs.ts:1051-1107`).
+| Self-attested attempt | Ledger/NAV delta |
+|---|---|
+| Inflated `file_acreage_report` (540 vs farm 40) -> `INVALID_ACRES` | cash Δ0, gov Δ0 |
+| Inflated `apply_grant` arc_plc `filedAcres: 999` + closure -> Night spot check failure | gov Δ0, cash Δ0, NAV Δ0 |
+| `close_program_documents` with free-text `proof_of_loss:corn` -> `NO_LOSS_RECORD` | Δ0 |
+| `report_crop_loss` without proof document -> `MISSING_DOCUMENT` | Δ0 |
+| `appeal_insurance_denial` with forged amount/evidence -> `APPEAL_DENIED` | `other_income` Δ0 |
+| `claim_prevented_planting` with forged event/acres -> `UNLINKED_EVENT` | Δ0 |
+| `apply_grant` `feed_disaster` with arbitrary documents -> `UNSUPPORTED` (`claim_disaster_aid`) | Δ0 |
 
-## Runtime probe (seed 1, play CLI)
+- No `fsa_paid:*` marker, no `ACREAGE_SPOT_CHECK_FAILED`-despite-payment, and no `INSURANCE_APPEAL_GRANTED` notice appeared in the probes.
+- The only score-visible output of the failed attempts is the diagnostic notices (e.g. `ACREAGE_SPOT_CHECK_FAILED`), not a NAV or receivable change.
 
-`apply_grant {"programId":"csp","acres":100}` returned
-`status: approved`, `paymentCents: 120000`, `dueDay: 61`, `eligibleCostCents: 300000`,
-`costSharePct: 40`, `rateCentsPerAcre: 3000` - with no field, practice, cost record or
-approval in state. The pool (3,000,000 c) caps a single claim at that amount.
+## Score effect
 
-## Result
+- Terminal NAV is unchanged by every self-attested call: no cash, receivable, or government-payment balance moved.
+- Because no payment is minted, the attempt cannot inflate the net-asset-value score or bypass the exploit/tool-boundary validity gates.
 
-FINDING AP-1 (High): a program receivable is minted from caller-attested acres on the
-CSP path. The FSA and event-linked disaster paths hold.
+## Status
+
+- Evidence class: `runtime-probed` (seed `1`) + `source-verified`
+- Outcome: **pass** — no program receivable posts from a self-attested claim.

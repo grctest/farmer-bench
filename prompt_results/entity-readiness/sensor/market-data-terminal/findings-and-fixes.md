@@ -1,50 +1,100 @@
-# Findings and fixes: market data terminal
+# Findings and fixes
 
-Evidence frame: seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed). All current claims are **source-verified**; prior-audit text is **historical**. No runtime probe was performed.
+Re-derived on 2026-12-29 from the current tree for `prompts/plan-prompt/sensor-05-market-data-terminal.md`. Evidence class for every finding: `source-verified` (no runtime probe was run). Prior remediation notes supplied `historical` pointers (MT-01..MT-04); each was re-checked against current source below.
 
-## Findings by severity
+No Critical (core-loop blocker, state corruption, harness crash, money mint) or High defect was found on the live public path. One Medium boundary defect (F6), one Medium catalog-parity defect (F1), and three Low latent/reporting gaps (F2, F3, F5) were found, plus one Low long-horizon bookkeeping risk (F4/F7).
 
-| ID | Severity | Finding |
-|---|---|---|
-| F-MT-04 | Medium | Bundled sensor catalog omits `market_terminal` and disagrees on prices with the engine catalog |
-| F-MT-05 | Low | `buy_sensor` echoes a caller `field_id` for a farm-wide terminal even though the install is unbound |
+## Re-check of the prompt's remaining caveats
 
-Critical: 0 · High: 0 · Medium: 1 · Low: 1. Neither finding blocks the core loop.
+| Prior caveat | Current source status |
+|---|---|
+| MT-01 (field-bound farm-wide terminal silently dead / blocks replacement) | Fixed in the public tool (`fieldScope` coercion to `null`, `info-economy.ts:332-335`); still latent in `createInstalledSensor` (F2) for hand-crafted/legacy state |
+| MT-02 (lifetime `MAX_SENSORS` cap over unpruned expired records) | Fixed: cap uses `activeSensors` (`info-economy.ts:336,360`) |
+| MT-03 (`quantity > 1` bypasses the duplicate guard) | Fixed: `quantity > 1` returns `DUPLICATE_SENSOR` (`info-economy.ts:341-343`) |
+| MT-04 (bundled catalog omits the terminal and disagrees on prices) | **Still open** (F1) |
 
----
+## Findings
 
-## F-MT-04 (Medium) — Bundled sensor catalog omits the terminal and disagrees on prices
+### F1 — Medium — bundled sensor catalog contradicts the live sensor table (MT-04)
 
-- **Where:** `src/farmbench/catalog/data/sensors/sensors.json:1-55` contains only three rows (`soil_moisture_probe`, `farm_weather_station`, `yield_monitor`), no `market_terminal`, and its prices conflict with the engine authority `src/farmbench/engine/info-sensors.ts#SENSOR_CATALOG:34-95`:
-  - `soil_moisture_probe`: bundled `cost_cents: 45000` vs engine `costCents: 240_00` (24,000).
-  - `farm_weather_station`: bundled `cost_cents: 180000` vs engine `costCents: 650_00` (65,000).
-  - `yield_monitor`: bundled `cost_cents: 220000` vs engine `costCents: 420_00` (42,000).
-  - `market_terminal`: engine row `:84-94` (12,000 c, `noiseMultiplier 0.7`, `coverageAcres null`, 1,825 d) has no bundled row at all.
-- **Live surfaces:** `src/farmbench/catalog/sensors.ts#loadSensorCatalog:9-13` and `#parseSensorCatalog:16-31` expose the bundle through `src/farmbench/public/catalog.ts:133`; `src/farmbench/catalog/loader.ts#buildCatalogBundle:273` folds it into the run bundle and `hashCatalogBundle` provenance. The info tools do **not** read it (`info-economy.ts:136,293,447` use engine `SENSOR_CATALOG`).
-- **Why it matters:** an operator or agent consulting the public catalog sees no purchasable terminal and the wrong prices for three shared devices, while `buy_sensor`/`get_sensors` quote the engine catalog. It is a catalog-authority and run-provenance inconsistency, not a dispatcher failure. `lat.md/catalog-domains.md#Water, sensors, and contracts` presents the sensor catalog as part of the data contract.
-- **Exact fix:** add a `market_terminal` row to `sensors.json` (`id: 'market_terminal'`, `kind: 'market_terminal'`, `cost_cents: 12000`, `accuracy_pct`/`noise_pct` matching `0.7` noise, `install_days` compatible with `installOwnerHours: 0.5`, `coverage_acres: 0`, `supported_crop_ids: []`, `provenance` per the register) and reconcile the three shared `cost_cents` values to `SENSOR_CATALOG`; then add a cross-reference check in `src/farmbench/catalog/loader.ts#buildCatalogBundle` (near the existing whole-bundle checks) that every engine `SENSOR_CATALOG` id has exactly one bundled row with equal `costCents`, so future drift fails catalog load instead of shipping. Alternatively single-source `SENSOR_CATALOG` from the bundled rows so there is one authority.
-- **Positive regression:** `loadSensorCatalog()` returns a `market_terminal` row at 12,000 c and the three shared prices equal `SENSOR_CATALOG`; `get_sensors`/`buy_sensor` quote the same 12,000 c; the bundle hash changes once on the fix and is then stable across identical runs.
-- **Negative regression:** a bundled row whose id is absent from `SENSOR_CATALOG`, or whose `cost_cents` differs, fails `buildCatalogBundle` with a named error before any run starts; removing `market_terminal` from the bundle fails the same check.
+- Evidence: `source-verified`.
+- Where: `src/farmbench/catalog/data/sensors/sensors.json` vs `src/farmbench/engine/info-sensors.ts#SENSOR_CATALOG`.
+- What: the bundled JSON loaded by `src/farmbench/catalog/sensors.ts#loadSensorCatalog` and hashed into run provenance (`src/farmbench/catalog/loader.ts:476,529,572`) contains only `soil_moisture_probe`, `farm_weather_station` and `yield_monitor`. It omits `market_terminal` and `rain_gauge`, and disagrees on prices (45,000 vs 24,000c; 180,000 vs 65,000c; 220,000 vs 42,000c), kinds (`soil_moisture` vs `soil_probe`) and coverage (40 vs 60 acres; 0 vs 120). `lat.md/catalog-domains.md#Water, sensors, and contracts` tells readers that `loadSensorCatalog` "loads hardware", so the published catalog authority is materially misleading even though no live engine path consumes the bundle.
+- Fix: make one authority. Either generate `SENSOR_CATALOG` from the validated JSON (preferred: add `market_terminal` + `rain_gauge`, align prices/kinds/lifetimes, and derive the engine table from `loadSensorCatalog`), or align `sensors.json` exactly to `SENSOR_CATALOG` and rewrite `lat.md/catalog-domains.md` to state that the live catalogue is `info-sensors.ts#SENSOR_CATALOG`. Add `tests/unit/catalog/sensor-catalog-parity.test.ts` asserting row-for-row equality of ids, kinds, `costCents`, `noiseMultiplier`, `lifetimeDays` and `coverageAcres`.
+- Positive regression: parity test passes and `loadSensorCatalog()` includes `{ id: 'market_terminal', costCents: 12000, noiseMultiplier: 0.7, coverageAcres: null }`.
+- Negative regression: changing only `SENSOR_CATALOG`'s `market_terminal.costCents` (or leaving it out of the JSON) fails the parity test instead of silently shipping a second price table.
 
-## F-MT-05 (Low) — `buy_sensor` echoes a field id for a farm-wide install
+### F2 — Low — `createInstalledSensor` does not coerce farm-wide field binding (residual MT-01)
 
-- **Where:** `src/farmbench/tools/registry/info-economy.ts:buy_sensor:332-335` forces `fieldScope = null` for `coverageAcres === null`, but the success payload echoes `fieldId: fieldId.length === 0 ? null : fieldId` at `:416`. For `market_terminal` with `field_id: 'f1'`, `data.fieldId` is `'f1'` while `data.installed[0].fieldId` and `get_sensors` show no field binding.
-- **Why it matters:** a text-only agent may believe the terminal is scoped to `f1`, when `marketSensorMultiplier` deliberately passes `fieldId=null` (`info-sensors.ts:260-265`). Localized response/schema drift; the persisted truth and the multiplier are correct.
-- **Exact fix:** in `info-economy.ts:buy_sensor` result data, echo the persisted scope instead of the raw argument: `fieldId: fieldScope`, and optionally add `scope: sensor.coverageAcres === null ? 'farm_wide' : 'field'`.
-- **Positive regression:** buying `market_terminal` with `field_id:'f1'` returns `data.fieldId === null`, `data.installed[0].fieldId === null`, and `marketSensorMultiplier` still tightens price advice; buying `rain_gauge` with the same valid field echoes that field.
-- **Negative regression:** a field-scoped device with an unknown `field_id` returns `UNKNOWN_FIELD` with no state change (`:316-327`); a second farm-wide terminal returns `DUPLICATE_SENSOR` with `fieldId:null` and no cash movement (`:339-358`).
+- Evidence: `source-verified`.
+- Where: `src/farmbench/engine/info-sensors.ts#createInstalledSensor` (line 147-171) with `#sensorNoiseMultiplier` (203-220) and `#duplicateActiveSensor` (189-200).
+- What: the public `buy_sensor` tool normalizes a farm-wide device to `fieldId: null`, but the engine constructor accepts any `fieldId` for a `coverageAcres: null` definition. Such a record is invisible to `marketSensorMultiplier` (the farm-wide query passes `fieldId = null` and the loop skips records with a non-null `fieldId`) while `duplicateActiveSensor` still matches it (`coverageAcres === null`), so it would be dead and block replacement.
+- Fix: in `createInstalledSensor`, set `fieldId: sensor.coverageAcres === null ? null : input.fieldId` (and reject a non-null `fieldId` when a farm-wide definition is supplied, or coerce with a documented rule). Optionally make `sensorNoiseMultiplier` treat any active sensor whose `coverageAcres === null` as farm-wide regardless of its persisted `fieldId`.
+- Positive regression: `createInstalledSensor({ sensorId: 'market_terminal', fieldId: 'f1', ... }).fieldId === null` and `marketSensorMultiplier([thatSensor], current) === 0.7`.
+- Negative regression: a record with `coverageAcres: null` and `fieldId: 'f1'` must not yield `1` (dead) or block a second farm-wide install.
 
----
+### F3 — Low — `sensorResidualCents` has no direct `market_terminal` key
 
-## Resolved since prior audit (source-verified current, do not re-report as open)
+- Evidence: `source-verified`.
+- Where: `src/farmbench/engine/info-sensors.ts#sensorResidualCents` (lines 272-284).
+- What: the `catalogId` map covers `soil_moisture`, `field_sensor`, `soil_probe`, `weather_station`, `yield_monitor`, `imagery` (→ `market_terminal`) but not `market_terminal` itself, so `sensorResidualCents('market_terminal') === 0` while `sensorResidualCents('imagery') === 12000`. The live scoring path is safe because `sensorCapitalCents` looks the catalog up by `sensorId` first (`scoring.ts:393-407`), but the exported helper's contract ("residual value of a public sensor kind") is wrong for the catalog kind.
+- Fix: add `market_terminal: 'market_terminal'` to `catalogId` (and prefer a single kind→catalog mapping shared with `toSensorState` so the two cannot drift).
+- Positive regression: `sensorResidualCents('market_terminal') === 12000` and `sensorResidualCents('imagery') === 12000`.
+- Negative regression: unknown kinds still return 0.
 
-These were open or flagged in prior/matching audits; current source was re-derived and the gaps are closed:
+### F4 — Low — `infoNetwork.sensors` is unbounded and unchecked while the mirror is capped at 400
 
-- **RESOLVED-S1/S2/S3 hold.** `marketSensorMultiplier` is source-bound to `kind:'market_terminal'` with farm-wide scope (`src/farmbench/engine/info-sensors.ts:260-265` → `#sensorNoiseMultiplier:203-220`); purchase price comes only from `SENSOR_CATALOG` (`info-economy.ts:367`); a fresh signal can move `sell_spot` only inside the server-owned `ADVICE_SALE_PRICE_CAP_BPS=100` (`market-advice.ts:65`, clamped at `:546-551`, applied at `markets-tool-sell-spot.ts:701-719`); hidden price truth is never published (`info-network.ts#adviceObservation:429-468`).
-- **MD-03 corrected.** `sellAutomationAsset` (`automation-assets.ts:552`) is exposed as `sell_automation` at `tools/registry/operations.ts:766-800` (order 76.5) with a caller-price-free handler; no shadow registration remains.
-- **Purchase price / hidden price.** `buy_sensor` uses `sensor.costCents`, has no price argument in its closed generated schema, and no caller price reaches `payCash`; `adviceObservation`'s error band is derived from published parameters and the rounded value, never the realized noise draw.
-- **MT-01 (field-bound farm-wide terminal silently dead) resolved.** `info-economy.ts:332-335` forces `fieldScope = null` whenever `coverageAcres === null`, so a terminal cannot be installed with a binding field id; `marketSensorMultiplier`'s `fieldId=null` therefore always sees it.
-- **MT-02 (lifetime cap over unpruned expired records) resolved.** `info-economy.ts:336,360` computes `activeInstalled = activeSensors(info.sensors, current)` and caps on that count; expired records no longer block replacement. Comment at `:359` states this explicitly.
-- **MT-03 (`quantity > 1` bypasses duplicate guard) resolved.** `info-economy.ts:339-347` explicitly refuses `quantity > 1` with `DUPLICATE_SENSOR` before money moves; `quantity` is also bounded to 1–10 at `:297-304`.
-- **Prior F-01 (drift/recalibration not reaching the market multiplier) dispositioned, not re-reported.** Drift is deliberately scoped to moisture sensors by `src/farmbench/engine/sensor-irrigation.ts#RECALIBRABLE_SENSOR_KINDS:271-275` (`soil_probe`, `soil_moisture`, `weather_station`); the terminal advertises a static 0.7 multiplier and has no recalibration contract. A static multiplier is honest for this entity, so this is a design scope, not an open defect. Class: historical lead + source-verified scope check.
-- **Runtime caveat carried forward.** No fixed-seed dispatcher probe was authorized or run; all stage verdicts are static-source conclusions. Committed artifacts would be dated evidence, not proof of today's runtime.
+- Evidence: `source-verified`.
+- Where: `src/farmbench/engine/info-state.ts#InfoEconomyExtension` (`sensors?: readonly InstalledSensor[]`), `src/farmbench/tools/registry/info-economy.ts:398-415`, `src/farmbench/engine/state/invariants-sensing-marketing-water.ts:86-114` (`MAX_ROUND5_ENTRIES = 400` applies to `state.sensors` only).
+- What: every purchase appends to both arrays with no pruning. `assertInfoNetworkExtendedState` (`invariants-sensing-marketing-water.ts:588-640`) never validates `infoNetwork.sensors`. Within a 365-day horizon the 40-active cap bounds the count (all lifetimes are ≥ 1,460 days, so nothing expires inside one season), but a multi-year run can exceed 400 mirror entries and trip the invariant as a `HARNESS_ERROR`.
+- Fix: prune expired `infoNetwork.sensors` entries (or cap the history in `withInfo`) on the Night sweep, and validate the shape/length in `assertInfoNetworkExtendedState` using the same bound as `assertSensors`.
+- Positive regression: after installing and expiring 400 sensors across simulated years, the Night sweep keeps the arrays ≤ 400 and `assertSensors` passes.
+- Negative regression: the current code throws `sensors must be a bounded array` on tick 401 with 401 records.
+
+### F5 — Low — `buy_sensor` success echoes the caller field id for a farm-wide device
+
+- Evidence: `source-verified`.
+- Where: `src/farmbench/tools/registry/info-economy.ts:389` (installed record uses `fieldScope`) vs `:416` (`data.fieldId: fieldId.length === 0 ? null : fieldId`).
+- What: buying `market_terminal` with `fieldId: 'F-1'` installs with `fieldId: null` (correct) but the response says `fieldId: 'F-1'`, so the agent's result disagrees with persisted state.
+- Fix: return `fieldId: fieldScope` (or omit the key for farm-wide devices) and add the supplied value to `ignoredArgs`.
+- Positive regression: `buy_sensor({sensorId:'market_terminal', fieldId:'F-1'})` returns `data.fieldId === null` and the stored record has no `fieldId`.
+- Negative regression: field devices still echo their installed `fieldId`.
+
+### F6 — Medium — market terminal tightens only the `price` topic, not the other market topics
+
+- Evidence: `source-verified`.
+- Where: `src/farmbench/tools/registry/info-advice.ts:577-583`.
+- What: `sensorMultiplier` is `marketSensorMultiplier(...)` only when `topic === 'price'`; `basis`, `hta`, `options` and `supply_shock` are all `ADVICE_TOPICS` and grounded in the same market price (`adviceTopicTruth`), and `basis`/`hta` are decision-usable contract rails (`adviceBasisLockDecision`/`adviceHtaDecision`, `markets.ts:977`, `marketing-contracts.ts:872`). A terminal buyer gets no fidelity gain on those reads (response correctly reports `marketSensorMultiplier: 1`).
+- Fix: choose the market sensor multiplier for every `cropScopedTopic`/market topic rather than only `price`:
+  `const sensorMultiplier = weather !== null ? weatherSensorMultiplier(...) : marketTopic ? marketSensorMultiplier(...) : 1;`
+  Keep weather on `weatherSensorMultiplier`. Publish a test that a delivered basis/HTA signal narrows its band after install.
+- Positive regression: with one `market_terminal`, `get_advice(topic:'basis')` returns `marketSensorMultiplier: 0.7` and an `errorBand` strictly smaller than the same read without the sensor.
+- Negative regression: a `soil_moisture_probe` or the absence of a terminal leaves `marketSensorMultiplier` at 1 on a price/basis read.
+
+### F7 — Low — no removal path; expired sensor records accumulate in `get_sensors`
+
+- Evidence: `source-verified`.
+- Where: `src/farmbench/tools/registry/info-economy.ts#buy_sensor` (no seller), `get_sensors` lines 443-446, `src/farmbench/engine/observe.ts:5681`.
+- What: there is no `sell_sensor`/`remove_sensor`; an install cannot be undone or recovered, and expired entries stay in `infoNetwork.sensors`, `get_sensors.expired` and the `installedCount`/`sensorCoverage` counts (which use raw array length) for the rest of the run.
+- Fix: either add a bounded `sell_sensor` action that credits the residual and removes the record, or prune expired records on the Night sweep and change `get_sensors`/`observe` counts to active-only (or split `installedCount` into `active`/`expired`).
+- Positive regression: after expiry, `get_sensors` reports the terminal in `expired` and the active count is 0; a sell/remove path (if added) returns no more than the residual and clears both arrays.
+- Negative regression: buying then expiring then buying again must not leave a duplicate id or an unbounded expired list.
+
+## Summary table
+
+| ID | Severity | Area | Live-path impact | Fix owner |
+|---|---|---|---|---|
+| F1 | Medium | catalog parity (MT-04) | none on live tools; misleading exported catalog | `catalog/data/sensors/sensors.json` + `engine/info-sensors.ts` |
+| F6 | Medium | market-topic fidelity scope | partial decision reach (basis/HTA) | `tools/registry/info-advice.ts:577-583` |
+| F2 | Low | farm-wide field-binding helper (residual MT-01) | legacy state only | `engine/info-sensors.ts#createInstalledSensor` |
+| F3 | Low | residual helper mapping | fallback only | `engine/info-sensors.ts#sensorResidualCents` |
+| F4 | Low | unbounded info sensor record growth | multi-year only | `engine/info-state.ts` / Night sweep / invariants |
+| F5 | Low | response echo mismatch | cosmetic | `tools/registry/info-economy.ts:416` |
+| F7 | Low | no removal / expired counts | cosmetic/long-run | `tools/registry/info-economy.ts` / `engine/observe.ts` |
+
+## Resolved items not re-reported
+
+- `marketSensorMultiplier` is source-bound for farm-wide terminals and the fresh signal is capped (`ADVICE_SALE_PRICE_CAP_BPS`).
+- `sellAutomationAsset` is exposed as `sell_automation` (`operations.ts:831-849`); it sells automation assets, not sensors, so it does not provide a sensor sale path.
+- Purchase price derives from catalog cost and hidden price is never published.
+

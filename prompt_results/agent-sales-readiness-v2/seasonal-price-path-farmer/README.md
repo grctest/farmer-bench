@@ -1,65 +1,42 @@
-# Seasonal-price-path farmer — agent sales readiness audit
+# Prompt: The seasonal-price-path farmer
 
-Persona lens: a seeded, mean-reverting seasonal price path with pre-harvest and
-harvest pulses should decide when a sale pays. This audit checks whether that
-narrow sales tech tree works end-to-end through the public tool surface over a
-365-day season.
-
-- Repo: `farmer-bench` at `/workspace/farmer-bench`
-- Prompt: `prompts/sales-prompts/01-seasonal-price-path-farmer.md`
-- Fixed seed: `1` (market-path and dispatcher probes under `probes/`)
-- Tests were **not** run (operator compute restriction). Evidence is
-  file/symbol caller chains plus the lightweight probes in `probes/`.
+Audit report for `prompts/sales-prompts/01-seasonal-price-path-farmer.md`, derived from the current tree on 2026-12-28 (source trace plus fixed-seed `--seed 1` dispatcher probes).
 
 ## Verdict
 
-**Not agent-ready for this persona.** The seeded path, the evening close, the
-tick wiring and caller-price rejection are real and reproducible. But spot-family
-payables are capped at the lot's book value, so the pre-harvest premium above
-book cannot be captured; the pre-harvest pulse is weaker than the path's own
-noise; volatility is an unprovenanced literal; and the two timing-tool surfaces
-(`sell_spot` schema, `place_limit_order`) have reachability defects.
+**Functional with caveats** — the seeded seasonal price path is live, deterministic, observable and settles real cash and buyer standing through the public tool surface. The clear blockers to a *pure* price-timing strategy are: the volatility/seasonal calibration is unprovenanced code literals; spot proceeds are capped at the stored lot's book value, so closes above the base price cannot be captured; and the limit-order target-price path has a published-schema defect.
 
-## Stage documents
+- Technical support: all 8 loop stages traced to live callers; 4 of 8 are clean, 4 have a partial/caveat.
+- Economic result: `--seed 1` sells settle at the engine quote and move cash, ledger, NAV and buyer standing. A 100 bu corn lot held from the day-225 harvest discount to day 300 realises 46,000c net 45,885c vs 40,300c gross / 40,199c net on day 225 (+5,686c).
 
-| # | Stage | Status | Document |
-|---|-------|--------|----------|
-| 1 | Orientation | Pass with gaps | [01-orientation.md](01-orientation.md) |
-| 2 | Seeded daily path | Pass | [02-seeded-daily-path.md](02-seeded-daily-path.md) |
-| 3 | Seasonal factor | Gaps | [03-seasonal-factor.md](03-seasonal-factor.md) |
-| 4 | Price profile state | Gaps | [04-price-profile-state.md](04-price-profile-state.md) |
-| 5 | Market system wiring | Pass | [05-market-system-wiring.md](05-market-system-wiring.md) |
-| 6 | Timing decision | Gaps | [06-timing-decision.md](06-timing-decision.md) |
-| 7 | Caller-price rejection | Pass | [07-caller-price-rejection.md](07-caller-price-rejection.md) |
-| 8 | Settlement and evidence | Gaps | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) |
+## Stage summary
 
-## Findings
+| # | Stage | Outcome | Evidence class |
+|---|---|---|---|
+| 1 | Orientation | Works — `get_market_prices`, `get_market_offers`, `get_spot_quote`, `get_market_channels`, `get_observation` all expose the quote before sale | `runtime-probed` |
+| 2 | Seeded daily path | Works — deterministic, mean-reverting, evening-only, idempotent | `runtime-probed` |
+| 3 | Seasonal factor | Works but unprovenanced — pulses reach the close; 4% pre-harvest premium is inside one noise sigma; peak days not catalog-backed | `runtime-probed` + `source-verified` |
+| 4 | Price profile state | Partial — base price carries catalog provenance; volatility and peak days are code literals; `catalog/markets.ts` is channels-only | `runtime-probed` + `source-verified` |
+| 5 | Market system wiring | Works — `createMarketSystem` is in `createStandardSystems`, stepped nightly, 365 closes recorded | `runtime-probed` |
+| 6 | Timing decision | Works with bounds — engine quote settles, but the strongest closes are clipped at book value and the close is struck at end-of-evening | `runtime-probed` |
+| 7 | Caller-price rejection | Works — tool rejects `priceCents` with `CALLER_PRICING_IGNORED`; engine ignores non-state-derived prices | `runtime-probed` |
+| 8 | Settlement and evidence | Works — cash, ledger, friction, NAV and buyer standing move for real | `runtime-probed` |
 
-Severity-ranked findings with exact file/symbol fixes:
-[findings-and-fixes.md](findings-and-fixes.md).
+## Report contents
 
-Top three:
+- [verification.md](verification.md) — anchors, evidence classes, probe commands and observed output
+- [01-orientation.md](01-orientation.md)
+- [02-seeded-daily-path.md](02-seeded-daily-path.md)
+- [03-seasonal-factor.md](03-seasonal-factor.md)
+- [04-price-profile-state.md](04-price-profile-state.md)
+- [05-market-system-wiring.md](05-market-system-wiring.md)
+- [06-timing-decision.md](06-timing-decision.md)
+- [07-caller-price-rejection.md](07-caller-price-rejection.md)
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md)
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
 
-1. **High** — spot-family settlement caps the payable at lot book value
-   (`market-sale-paths.ts#settledLotPriceCents`), so a 514c pulse quote settles
-   at 460c while a 403c harvest quote settles at 403c.
-2. **Medium** — the pre-harvest pulse is cancelled by the harvest pulse and
-   buried under the path's own 2.9% noise (`markets.ts#seasonalMarketFactor`).
-3. **Medium** — the `sell_spot` provider schema omits `quantity`/`lotId`, and
-   `place_limit_order` publishes its only real argument (`priceCents`) as
-   `readOnly`, so schema-following agents cannot drive the timing tools.
+## Method
 
-## Probes
-
-All probes are fixed-seed (`'1'`), provider-free and test-suite-free:
-
-- `probes/probe-market-path.ts` — 365 evening steps: determinism, idempotency,
-  seasonal extremes, realized windows, deviation AR(1), quote units.
-- `probes/probe-pulse-sale.ts` — settles a 100-bu corn lot at pulse days and at
-  the strongest quote day through `sellSpotLot`.
-- `probes/probe-spot-sale.ts` — real dispatcher sale at seed 1 plus forged
-  caller price and a direct engine caller price.
-- `probes/probe-limit-order-schema.ts` — `place_limit_order.priceCents`
-  readOnly schema and the resulting zero-price expiry.
-- `probes/probe-limit-order-id.ts` — scheduled-id collision after an order is
-  removed.
+- Seed: `--seed 1` for every runtime probe.
+- Evidence classes: `source-verified` (file/symbol plus live-caller chain) and `runtime-probed` (fixed-seed engine or dispatcher probe with recorded output).
+- The existing `probes/` directory was run as-is and not modified.

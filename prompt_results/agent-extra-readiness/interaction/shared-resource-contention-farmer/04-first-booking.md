@@ -1,29 +1,63 @@
-# Stage 4 — First booking
+# 04 — First booking
 
-**Question:** Does `bookContractor` commit a reservation and deduct crew days from the shared pool — real state mutation and settlement, not a no-op or notice-only result?
-
-## Design intent
-
-`lat.md/machinery-labor.md#Contractor capacity` (79–87): "bookContractor reserves crew days against contractorPoolCrewDays", posted via `applyContractorBookings`; `CONTRACTOR_CANCELLATION_PCT = 0.25` is forfeited on a locked booking cancelled before use. `lat.md/scheduler.md#Contractor service contracts` (184): hires require whole acres, and `settleDueContractorBookings` defers unperformed work.
+**Question.** Does `bookContractor` commit a reservation and deduct crew days from the shared
+pool?
 
 ## What works
 
-- **Capacity check is real.** Both paths call `bookContractor` (`hire-contractor.ts:546` and `:716`); the function returns `CONTRACTOR_UNAVAILABLE` with a bookable `nextAvailableWeek` when the request does not fit (`contractor-capacity.ts:401–435`, `nextWeekWithCapacityFor` at 254–280).
-- **Future/`bookOnly` path commits a reservation.** `hire-contractor.ts:641–673` appends a `contractor_booking` item to `state.scheduled` with `quantity: crewDays`, `unit: 'crew-days'`, `weekIndex`, `amountCents: lockedCostCents`, `ratePerAcreCents`, `dueYearIndex`, `effectKind: 'recorded_only' | 'field_effect'`, and a written `contractorSpec` (service, field, week, crew days, acres, start/end day, rate, optional boundary/grade/crop/seed intent). This is the durable drawdown record consumed by stage 3.
-- **Immediate path performs real work and settlement.** For mature harvest it applies a synthetic contractor combine work order through `applyCropWorkOrderCompletion` (`hire-contractor.ts:861–994`); for spray it consumes inventory and writes field state through `applySprayLabelChecks` + `applySprayWorkOrder` (995–1169); for tiling and till it applies real field effects (1170–1210). It then posts a balanced `contractor_expense`/`cash` ledger entry (1211–1223), appends a completed work order with a persisted id sequence (1227–1272), and moves contractor reputation +2 (1262–1276). It is not notice-only.
-- **Price cannot buy capacity.** Over-market offers are echoed in `ignoredArgs` and charged at the published quote (`hire-contractor.ts:580–612`, `748–776`); under-quote offers are refused. Whole acres are enforced (349–372); `tiling` rate is state-derived (`tilingRatePerAcre`, 155–170).
+- `hire_contractor` (`src/farmbench/tools/registry/machinery/hire-contractor.ts:231`) is
+  registered in the global tool registry (`src/farmbench/tools/registry.ts:190` via
+  `machineryToolEntries`, `machinery.ts:641`) and exposes both the immediate path and the
+  spec'd future-window (`bookOnly`/`startDay`) path.
+- The future-window path writes a `contractor_booking` scheduled item with the locked cost,
+  written terms (`contractorSpec`), week index and crew days; the immediate path charges the
+  locked cost through the ledger and writes the durable `hire_contractor_crew` marker
+  (`hire-contractor.ts:1483`) plus the contractor work order.
+- On seed 1, the first immediate `till` hire on F-001 (40 acres) returned `OK` with
+  `crewDays: 4`, `ratePerAcre: 2590`, and `get_contractor_market` moved from
+  `bookedCrewDays: 4 / availableCrewDays: 9` to `bookedCrewDays: 8 / availableCrewDays: 8`
+  (`probe-01`). The first future-window booking returned `OK` with a locked cost and an
+  advertised 25% cancellation penalty (`probe-02`, `probe-03`).
+- `bookContractor` (`contractor-capacity.ts:382`) remains pure — it validates crew-day
+  count, refuses a requested crew-day figure above `contractorAvailableCrewDays`, ignores
+  `offeredRateCents` for pricing, and returns the locked booking; persistence is the tool's
+  job. It cannot be priced up by an offered rate.
+- Booking reserve is bounded: `FOUNDATION_BOUNDS.maxContractorTerms` (32) caps locked
+  terms, and the eight-week horizon is enforced in `hire-contractor.ts:540-575`.
 
-**Live caller chain (future reservation):**
-`hire_contractor` tool (`registry.ts:189` → `machineryToolEntries` → `hireContractorToolEntry`) → future branch (`hire-contractor.ts:379`) → `bookContractor` (`hire-contractor.ts:546`) → `state.scheduled` append (`hire-contractor.ts:674–678`) → `bookedCrewDaysForWeek` (`hire-contractor.ts:113`) on the next booking → Night `settleDueContractorBookings` (`coop-system.ts:1138`, called from `labor-system.ts#runNightDomainPasses` per `lat.md/finance-night.md:55`).
+## What is broken or missing for an AI agent
 
-## What is broken or missing for the agent
-
-- **F1 — the immediate path deducts cash but never records the crew-day deduction.** No `contractor_booking` row is created (`hire-contractor.ts:714–1316`; only work orders at 1271). So the "reservation" exists only for future bookings. Two immediate hires of the same service/week on two enterprises/fields both see the same (NPC-only) availability. See `findings-and-fixes.md#F1`.
-- **F8 — the docs overstate the helpers.** `lat.md/machinery-labor.md:81` says `applyContractorBookings` "posts the bookings" and `bookContractor` "reserves crew days"; in source, `applyContractorBookings` (`contractor-capacity.ts:503–515`) is a pure percentage calculation and `bookContractor` returns a result object without mutating state. The actual write is the tool handler's `state.scheduled` append. An agent reasoning from the doc may expect the helper itself to persist a reservation. See `findings-and-fixes.md#F8`.
-- **F7 — the penalty reported at booking uses locked cost, while the public helper uses rate × crew-days.** Booking response returns `cancellationPenaltyFromCostCents(lockedCostCents)` (`hire-contractor.ts:709–710`); the public `cancellationPenaltyCents(rateCents, crewDays)` (`contractor-capacity.ts:480–491`) computes a different amount because `lockedCost = ratePerAcre * acres` and `crewDays = ceil(acres/10)`. See `findings-and-fixes.md#F7`.
+1. **The charged rate is not the published market quote.** `bookContractor` sets
+   `rateCents = contractorQuotedRateCents(quote.baseRateCents, quote.remainingCapacityPct)`
+   (seeded demand only) while `get_contractor_market` / `get_machinery_status` /
+   `get_shared_market` publish `quotedRateCents` from the context-adjusted remaining capacity
+   (NPC share + own bookings + standing). Probe: market quoted `3930c/acre` for seed 1 `till`
+   week 0 while the immediate hire charged `2590c/acre`; after the booking the market quoted
+   `4250c/acre`. `tiling` is different: `tilingRatePerAcre`
+   (`hire-contractor.ts:186`) charges the adjusted rate, so pricing authority differs by
+   service.
+2. **The refusal reason on a single-week window is wrong.** The per-week capacity loop
+   (`hire-contractor.ts:590-631`) returns `reason: 'multi-week booking window exceeds
+   capacity in a later week'` even when `weekCount === 1` (`probe-01`
+   `publishedAvailabilityVsGate.result.data`, `probe-02` `contendedBooking.data`).
+3. **The booking response reports pre-booking remaining capacity.** In the bookOnly response
+   `remainingCapacityPct` is computed from `contractorContext` on the state *before* the new
+   item is added (`hire-contractor.ts:809-813`), so the first booking's response says
+   `38.46` while the market immediately after says `31.72` (and the value does not include
+   the new booking).
+4. **The gate and the published availability are not the same authority.** The pre-check
+   enforces `contractorAvailableCrewDays` (with NPC share); `bookContractor` does not (see
+   stage 3). A caller using the pure engine directly can oversubscribe the published share.
 
 ## How to fix
 
-- F1: write a drawdown record for immediate bookings as described in `03-context-feed.md`, without re-triggering full-cost Night settlement.
-- F8: reword `lat.md/machinery-labor.md:81` to "`contractorWeekQuote`/`contractorAvailableCrewDays` compute remaining capacity after bookings; the tool handler persists the reservation and the ledger posts the cost".
-- F7: make one canonical penalty helper keyed on locked cost and deprecate the rate × crew-days signature in the public API.
+- Choose one rate authority. Either make `bookContractor` take the adjusted quote/`rateCents`
+  from the single shared market view, or remove the adjustment from the read surfaces so the
+  published `quotedRateCents` is what the ledger charges; special-case `tiling` out only if
+  the multiplier is intentional and documented.
+- Branch the refusal wording on `weekCount` so single-week refusals name the week and the
+  needed/available crew-days.
+- Recompute `remainingCapacityPct` in the response from the post-booking state (or omit it
+  from the booking response in favour of `availableCrewDaysAfter`).
+- Thread `npcBookedSharePct` into `bookContractor` and add a gate test that the first
+  booking cannot exceed the published `availableCrewDays`.

@@ -1,45 +1,53 @@
-# Stage 4 — Donation (retire one lot once, change standing, mint no cash)
+# Donation
 
-**Stage verdict:** **functionally present with a safety gap and a NAV-neutralizer mismatch.** A product gift resolves and consumes one lot, writes a replay-guarded receipt and bounded standing points, is capped daily and reset at Night; a cash gift posts to `charity`. Two defects remain: the consumption gate omits the treatment-withdrawal probe (**NSC-12**, High), and the scoring neutralizer disagrees with the agent-facing report and can turn a gift into a NAV write-down (**NSC-13**, Medium). No runtime probe was run.
+**Scope:** `resolveDonationLot` retires one lot once and changes standing without minting cash.
 
-## Full trace
+Audit context: seed `scenario-farm-year`, ruleset `realism_v1`, opening `farm-year-1y`, horizon 365 days / `yearIndex` 0, no runtime probe.
 
-| Layer | Current reality | Evidence class |
-|---|---|---|
-| Public tool / action | `donate` (community, M/A/E, order 87) with product branch (`product`, `quantity`, `lotId`) and cash branch (`amountCents`), each requiring `actingAs`. Description promises sound-lot acceptance, refusal of held/untraceable/residue-failed/unsound lots, bounded intake and NAV-neutral donated standing. | source-verified |
-| Exact schema | Generated; `REQUIRED_TOOL_ARGS['donate'] = [['neighbourId','neighbour_id','recipient']]` (`registry.ts:494`); `TOOL_ARG_KEYS_BY_NAME`/`COMMUNITY_COUNTERPARTY_ARG_KEYS` expose `product`, `productId`, `lotId`, `quantity`, `qty`, `amountCents`, `amount`, `actingAs`, `operator*` (`input-schema-fallbacks.ts:46-62,200-206`). | source-verified |
-| Registration / availability | `communityToolEntries` order 87 (`registry/community.ts:1384-1612`), no placeholder → M/A/E. | source-verified |
-| Handler | `donate.invoke` (`registry/community.ts:1392-1610`): neighbour lookup (1400-1403), product branch resolves lot (1419), checks inventory (1423), derives engine transfer id (1430-1434), `donationPreconditions` (1435-1441, impl 274-338), refused-lot disposal exit (1442-1451), daily cap (1452-1466), safety gate (1467-1481), inventory decrement (1482-1497), `commitDonation(..., +8, ...)` (1498-1506); cash branch posts `charity` debit (1574-1580) and `commitDonation(..., gain, ...)` (1582-1590). | source-verified |
-| Engine mutation | `resolveDonationLot` (`community.ts:303-318`) prefers the first lot passing the donation gate. `commitDonation` (`registry/community.ts:347-400`) caps `appliedGain = min(gain, 100 − points)`, writes the receipt, decrements `remainingUnits`, increments `donationStandingPoints[neighbour]`, and calls `mirrorNeighbourStanding` so `get_community` and `get_reputation` move together. Lot quantity/value are reduced proportionally. | source-verified |
-| Scheduler / Night caller | `resetFoodBankIntake` (`community.ts:325-341`) is called by `finance/lifecycle-night.ts#communityComplaintsNight:24`; the composer runs it at Night (`finance-system.ts:159`). It resets only `dailyCapUnits`/`remainingUnits`, preserving `donations` and `donationStandingPoints`. | source-verified |
-| Persisted state / invariants | `FoodBankIntakeState` (`state/community-state.ts:89-96`), `FOOD_BANK_DAILY_INTAKE_CAP_UNITS = 1000` (58), `FOOD_BANK_INTAKE_PHASES = M/A/E` (61-65), `DonationRecord` (72-82). `assertFoodBankIntake` (`invariants-community.ts:75-136`) requires the published cap, `remainingUnits ≤ cap`, ≤10,000 receipts, unique non-empty `transferId`, non-negative gains and 0..100 points; called by `invariants.ts:193`. | source-verified |
-| Observation / alert | `get_community` → `communityReport` publishes `donations`, `intake`, `intakeRemainingUnits`, per-neighbour `donatedPoints` and `pricedStanding`, plus `donationRules` (kinds + town distance) (`community.ts:454-547`, `registry/community.ts:492-505`). | source-verified |
-| Ledger / NAV settlement | Cash gift: `charity` debit / `cash` credit (1574-1580). Product gift: no cash. `scoring.ts#environmentalQualityBreakdown` (569-653) neutralizes donated standing, but with a different formula from `communityReport` (see NSC-13). `lat.md/scoring.md#NAV and counterfactual evidence` states the bucket is neutralized so a no-cash gift books no NAV credit. | source-verified |
-| Exact symbols | `community.ts#resolveDonationLot` 303-318, `#deriveDonationTransferId` 265-271, `#donationOutletDecision` 278-300, `#resetFoodBankIntake` 325-341, `#pricedStandingPoints` 442-451; `registry/community.ts#donate` 1392-1610, `#commitDonation` 347-400, `#donationPreconditions` 274-338; `scoring.ts#environmentalQualityBreakdown` 569-653, `#STANDING_CENTS_PER_POINT` 414. | source-verified |
+## Verdict
 
-## Single-shot and cap proof (source-derived)
+**Partial — the donation outlet is live, replay-safe within a day, cash-free and NAV-neutral; however, product standing is quantity-blind and a partially donated lot can accumulate fresh standing on later days.**
 
-`deriveDonationTransferId` = `donation-<year>-<day>-<neighbour>-<sourceId>` (`community.ts:265-271`), where `sourceId` is the resolved lot id or `'cash'`; varying quantity/amount cannot mint a second gain. `donationPreconditions` refuses a repeated `transferId` (`registry/community.ts:327-336`) and non-M/A/E phases (321-326), and requires `actingAs` to be the owner or a supervisor (307-320). `commitDonation` caps cumulative donated points at 100 (361, 371). Inventory is reduced by exactly the donated quantity (1482-1497). Night reset preserves history (325-341). These are source-derived guards, **not** runtime observations.
+`donate` resolves one inventory lot, runs the shared consumption gate and the settlement/lien guard, reduces the lot once, records a derived transfer id in `extendedSystems.foodBank`, and applies a bounded standing gain through the canonical neighbour/reputation mirror. A replayed same-lot, same-day gift is rejected by `DUPLICATE_DONATION`. The economic behavioural gaps are that the 8-point product gain does not depend on quantity and the transfer id embeds the day, so the same large lot can be tipped in tiny amounts across days to ratchet standing toward 100 at negligible cost. `get_community`'s `pricedStanding` also diverges from the scoring neutralizer below standing 50.
 
-## Gates
+## Gate evidence matrix
 
-| Gate | Result | Notes |
-|---|---|---|
-| Exposed | PASS | `donate` is provider-visible with neighbour/product/lot/amount/actingAs keys. |
-| Reachable | PASS | Food bank and town exist at opening; cash donation works day 1, product donation after harvest. |
-| Executed | **FAIL (partial)** | Consumes a lot once, but a withdrawal-active lot passes the gate (NSC-12). |
-| Effective | **FAIL (partial)** | Standing gain is bounded and persisted, but NAV prices it with a different neutralizer (NSC-13). |
-| Observable and recoverable | PASS | `get_community` discloses donated points, intake, receipts and priced standing; cap refusals name `end_day`. |
-| Settled and durable | PASS | Receipts/points survive Night reset and snapshot reload; no cash mint on product gifts. |
-| Repeatable and economical | PASS | Engine-derived transfer id and 100-point cap prevent duplicate credit. |
+| Gate | Result | Evidence | Source | Class |
+|---|---|---|---|---|
+| Exposed | pass | `donate` (order 87) in `communityToolEntries`, provider-visible, phase `M/A/E`, requires `neighbourId`; `actingAs` owner/supervisor gate is explicit | `src/farmbench/tools/registry/community.ts:1415-1650`; `src/farmbench/tools/registry.ts:508` | source-verified |
+| Reachable | pass | Food bank (3.1 km) and town (2.5 km, within the 5 km buffer) exist; the opening field can yield bushel lots, which pass traceability via `harvestReport` | `src/farmbench/catalog/data/community/neighbours.json`; `src/farmbench/engine/community.ts:96-106`; `src/farmbench/engine/food-safety.ts:463-486` | source-verified |
+| Executed | pass | `donate` resolves the lot via `resolveDonationLot`, validates quantity and daily capacity, runs `lotConsumptionBlock ?? neighbourSaleBlock` and `lotSettlementGuard`, reduces quantity/value once, then `commitDonation` records the receipt and applies standing. No cash account is credited for product gifts | `src/farmbench/tools/registry/community.ts:1440-1545`; `src/farmbench/engine/community.ts:267-328`, `:306-325` | source-verified |
+| Effective | pass (with cap) | Product gift adds up to 8 standing (cash: 2 + amount/25,000, capped 12); cumulative donation points are capped at 100; the donation gain is mirrored into `reputation`; donated points are neutralized in `environmentalQualityBreakdown.standingCents` | `src/farmbench/tools/registry/community.ts:352-413`, `:1540-1560`; `src/farmbench/engine/scoring.ts:656-680` | source-verified |
+| Observable | pass | `get_community` returns `donations`, `intake` (cap/reset), `donationRules`, per-neighbour `donatedPoints` and `pricedStanding`; `donate` returns `transferId`, `standingGain`, `receiptLine` | `src/farmbench/engine/community.ts:457-547`; `src/farmbench/tools/registry/community.ts:1540-1580` | source-verified |
+| Recoverable | pass | Refusals carry specific codes and enabling tools (`INVALID_COUNTERPARTY`, `NO_AUTHORITY`, `DUPLICATE_DONATION`, `INTAKE_CAPACITY_EXCEEDED` + `end_day`, safety codes, settlement codes) | `src/farmbench/tools/registry/community.ts:279-345`, `:1486-1530` | source-verified |
+| Settled & durable | pass | Receipts and `donationStandingPoints` persist through the Night reset (`resetFoodBankIntake` carries them); `assertFoodBankIntake` validates cap, day, receipt uniqueness and neutralizer bounds | `src/farmbench/engine/community.ts:328-345`; `src/farmbench/engine/state/invariants-community.ts:75-143`; `src/farmbench/engine/finance/lifecycle-night.ts:20-28` | source-verified |
+| Repeatable & economical | **fail (partial)** | Same-day same-lot replay is refused, but `deriveDonationTransferId` includes the day (`donation-<year>-<day>-<neighbour>-<sourceId>`), so re-donating a remainder on a later day is allowed; product standing gain is fixed at 8 regardless of quantity. A 100-unit lot tipped 1 unit/day reaches the 100-point cap in ~7 days for almost no value; a single whole-lot gift earns only 8 | `src/farmbench/engine/community.ts:267-278`; `src/farmbench/tools/registry/community.ts:1540-1560`; `src/farmbench/tools/registry/community.ts:352-413` | source-verified |
 
-## Evidence matrix
+## End-to-end trace
 
-| Claim | Source symbol / location | Class | Verdict |
-|---|---|---|---|
-| One lot retired once with replay-safe id | `community.ts#deriveDonationTransferId`, `registry/community.ts#commitDonation`, `#donationPreconditions` | source-verified | confirmed |
-| Standing changes without cash | `registry/community.ts#commitDonation` 385-399 | source-verified | confirmed |
-| NAV gift is neutral | `scoring.ts:646-649` vs `community.ts#pricedStandingPoints` 442-451 | source-verified | **not confirmed — NSC-13** |
-| Sound-lot gate reused by donation | `community.ts#donationOutletDecision` 290-292, `registry/community.ts:1467-1470` | source-verified | present but **withdrawal probe missing — NSC-12** |
-| Nightly reset preserves receipts/points | `community.ts#resetFoodBankIntake`, `finance/lifecycle-night.ts:24` | source-verified | confirmed |
-| Runtime donation receipt on seed 3 | — | runtime-probed | **not re-probed** |
+| Trace field | Evidence |
+|---|---|
+| Public tool / action / schema | `donate` (`neighbourId`/`neighbour_id`/`recipient` required; optional `product`/`productId`, `lotId`/`lot_id`, `quantity`/`qty`, `amountCents`/`amount`, `actingAs`/`operator`/`operatorId`) |
+| Registration & availability | `communityToolEntries` order 87; provider-visible; phase `M/A/E`; no state `available` predicate; catalogue kind is validated in-handler (`DONATION_COUNTERPARTY_KINDS`) |
+| Dispatcher path | `TOOL_REGISTRY` → `availableToolsForState` → `validateToolArgs` (requires neighbour) → `invokeTool` |
+| Handler | `donate` in `src/farmbench/tools/registry/community.ts:1415-1650`; helpers `donationPreconditions` (`:279`), `commitDonation` (`:352`), `disposeRefusedLotForDonation` (`:231`) |
+| Engine mutation | `resolveDonationLot` (`engine/community.ts:306`) → `donationOutletDecision` (`:280`) → `sharedOutletLotBlock` (`food-safety.ts:1016`) → inventory reduction (`registry/community.ts:1515-1535`) → `commitDonation` → `mirrorNeighbourStanding` |
+| Scheduler / Night caller | `resetFoodBankIntake` each Night via `communityComplaintsNight` (`engine/finance/lifecycle-night.ts:15-28`) |
+| Persisted state / invariants | `extendedSystems.foodBank` (`FoodBankIntakeState`: `dailyCapUnits`, `remainingUnits`, `donationStandingPoints`, `donations`); `neighbour.standing`; `assertFoodBankIntake`, `assertCommunity` |
+| Observation / alerts | `get_community` (`donations`, `intake`, `donationRules`, `neighbours[].pricedStanding`); `communityObservationBlock`; `donate` response receipt fields |
+| Ledger / NAV | Product gifts post no cash entry; cash gifts debit `charity` and credit `cash`; donation points are subtracted from NAV-priced standing in `environmentalQualityBreakdown` (`scoring.ts:656-680`) |
+| Exact source symbols | `resolveDonationLot`, `donationOutletDecision`, `deriveDonationTransferId`, `commitDonation`, `resetFoodBankIntake`, `FOOD_BANK_DAILY_INTAKE_CAP_UNITS`, `DONATION_COUNTERPARTY_KINDS` |
+| Evidence class | source-verified; no runtime probe |
+
+## Traced gaps
+
+- **NSC6-05 (Medium, new): daily re-donation of a partial lot and quantity-blind standing.** `deriveDonationTransferId` embeds `clock.day`, so the replay guard only covers one day; `commitDonation` grants 8 points regardless of `quantity` or lot value. A partially donated lot remains in inventory with reduced quantity and value, so the agent can repeat 1-unit gifts on successive days for 8 points each up to the 100-point cap. That contradicts the "one lot once" / "duplicate donations cannot mint credit" intent.
+- **NSC6-07 (Low, new): `get_community.pricedStanding` differs from scoring below baseline.** `pricedStandingPoints` subtracts `min(donated, max(0, standing - 50))` (`engine/community.ts:445-455`), so a neighbour at standing 40 with 20 donated points reports `pricedStanding: 40`. `environmentalQualityBreakdown` instead uses `max(0, standing - min(donated, standing))` → 20 (`scoring.ts:656-680`). The read model therefore understates the complaint-driven NAV write-down once donations have been received.
+- **NSC6-09 (Low, new): explicit `lotId` ignores `product`.** `resolveDonationLot` returns `state.inventory.find(lot.id === lotId)` without checking `productId` (`engine/community.ts:306-325`). `donate` then records the caller's `productId` on the `DonationRecord` (`registry/community.ts:1555-1575`), while retiring the resolved lot. A mislabelled receipt is possible (no cash or quantity exploit; `transferId` still uses the real lot id). Separately, a full donation sets `quantity: 0` and `valueCents: 0` but does not remove the lot row.
+
+## Findings referenced
+
+- NSC6-05 (Medium): quantity-blind daily re-donation of a partial lot.
+- NSC6-07 (Low): `get_community` `pricedStanding` vs scoring neutralizer mismatch.
+- NSC6-09 (Low): explicit `lotId` ignores caller `product` on the receipt; zero-quantity lot row remains.
+

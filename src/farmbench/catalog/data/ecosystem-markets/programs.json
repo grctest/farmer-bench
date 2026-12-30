@@ -54,6 +54,24 @@
         "source": "estimate",
         "confidence": "low"
       }
+    },
+    {
+      "id": "eco-nitrogen-efficiency",
+      "name": "Nitrogen-efficiency program",
+      "kind": "nitrogen",
+      "practice": "nitrogen_management",
+      "eligible_crop_ids": ["corn", "soybean", "winter_wheat"],
+      "contract_years": 3,
+      "measurement": "soil_test",
+      "verification": "registry",
+      "permanence_years": 3,
+      "registry_fee_cents_per_acre": 300,
+      "credit_price_cents": 1200,
+      "credit_unit": "lb-N-reduced",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     }
   ]
 }

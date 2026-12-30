@@ -1,43 +1,82 @@
-# Stage 5 - Night advance
+# 05 — Night advance
 
-## What works (source-verified)
+## Scope
 
-- `src/farmbench/engine/work-windows.ts#advanceWorkWindowNight` caches the
-  *upcoming* day (day+1, rolling into the next year) because the clock advances
-  before systems run and morning reads must see the day about to be worked
-  (`work-windows.ts:148-186`; `lat.md/weather.md#Work windows`).
-- It is called from the shared Night domain passes in
-  `src/farmbench/engine/labor-system.ts#runNightDomainPasses:540-543`, which run
-  on both hired-crew and owner-only farms (`labor-system.ts:623-644`,
-  `:1172-1175`).
-- The seam is an optional `extendedSystems` record, canonically omitted when
-  absent, so an absent seam gives neutral reads rather than a crash
-  (`work-windows.ts:71-81`, `:195-213`).
-- It is enabled by default on the first tick with the run seed
-  (`src/farmbench/engine/weather.ts#createClimateSystem:1342-1347`), and the
-  labour status, alerts and weather block all read the same cache rather than
-  re-deriving weather (`workforce.ts:1295-1309`, `work-windows.ts:364-409`,
-  `observe-views.ts:2312-2318`).
-- During an active wildfire-smoke event the cached index is carried at
-  `max(today, previous)` (`work-windows.ts:166-178`), so a multi-day event stays
-  closed.
+Does the window and its alerts advance correctly each night so restrictions track
+the season?
 
-## Gaps for an agent
+## Source verification (`source-verified`)
 
-- The cache is a single day with no bounded history, so the agent cannot see
-  that yesterday was closed or that a closure recurs (old L1, Low).
-- `enableWorkWindows` still defaults to the literal `'farmbench'` seed
-  (`work-windows.ts:129`); every session path passes the real seed, but a
-  custom caller would silently desynchronise the cache (old L2, Low).
-- The tool read labels the clock day rather than the cached day, and the cache
-  carries no restart delay in that payload (P18-M2, Low).
-- The cached smoke index can outlive a wildfire event's expiry until the next
-  Night pass, and the observation `workWindow` block shows `open/OK` when the
-  seam is absent, so absence is indistinguishable from a genuinely open window
-  in that block.
+- `src/farmbench/engine/work-windows.ts#advanceWorkWindowNight` computes the
+  upcoming day as `clock.day >= DAYS_PER_CROP_YEAR ? {yearIndex+1, day:1} :
+  {yearIndex, day+1}`, draws `workWindowForDay`, and caches it in
+  `extendedSystems.workWindow.today`. It returns the state untouched when the
+  seam is absent.
+- It is called in the nightly domain pass order in
+  `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (around line 572)
+  with `{ activeEvents: next.events, completedTick: clock.ticks }`.
+- `src/farmbench/engine/observe-views.ts` spreads `workWindowAlerts(state)` into
+  the observation alerts (around line 7630), and `projectWeatherView` reads the
+  cached seam for `smokeIndex`,`lightningWindow` and the three verdicts.
+- `src/farmbench/engine/weather.ts#createClimateSystem` enables the seam with
+  the run seed on the first tick when it is absent (lines ~1409–1413), and
+  `src/farmbench/tools/registry/work-windows.ts` action `enable` seeds it on
+  demand.
 
-## Verdict
+## Runtime probe (`runtime-probed`)
 
-**Functional**: the window advances one day at a time, rolls the crop year and
-keeps alerts, labour status and observation in sync. It does not provide
-history or an outlook.
+- `advanceWorkWindowNight` from day 2 morning (seed 1) cached day 3
+  `{smokeIndex: 58, lightningWindow: false}` — identical to
+  `workWindowForDay('1', 0, 3)`.
+- From day 365 it cached year 1 day 1 `{smokeIndex: 40, lightningWindow: false}`
+  — identical to `workWindowForDay('1', 1, 1)`.
+- A real session advanced day 2 → day 3 through the dispatcher (`advance_one_day`
+  / `end_phase`) and the observation on day 3 showed the cached day-3 flags and
+  `workwindow:smoke` alert.
+- First phase tick on a fresh session enabled the seam
+  (`smokeIndex: 97` on seed 2 day 1, matching `workWindowForDay('2',0,1)`).
+- Alerts published with `severity: high`, `message` and
+  `enablingTool: manage_work_windows` for smoke and lightning.
+
+## What works
+
+- The cached day and its flags follow the season day by day and across the year
+  boundary.
+- The observation and the `manage_work_windows` read share the same cached seam
+  as the tool gates.
+- Alerts are re-emitted each day from the seam and disappear on open days.
+
+## What is broken or missing
+
+1. **Day-1 morning has no seam before the first tick (Medium).** Fresh
+   `createRun` state has no `extendedSystems.workWindow`; the only enabler is
+   the first `climate` tick or an explicit `manage_work_windows action=enable`.
+   A read at day 1 morning reports neutral `open` even when the seed's day-1
+   flags are closed (seed 2: true `smokeIndex 97` vs reported open).
+2. **Wildfire smoke is carried as `max(previous.smokeIndex)` rather than the
+   event floor (High).** In `advanceWorkWindowNight`:
+   `smokeIndex: Math.max(today.smokeIndex, previous.smokeIndex)`. It does not use
+   `WILDFIRE_SMOKE_WORK_INDEX` (80), so the cached seam (and therefore
+   observation alerts) does not reflect a live smoke event; only write gates
+   that independently read `state.events` see it.
+3. **Alerts do not advance with marginal days (Low).** `workWindowAlerts` emits
+   only at `smokeIndex >= 55` and on lightning; `35–54` is visible only in the
+   verdict `reasons`.
+4. **`workWindowForecast` is computed from the raw draw, not the night cache**
+   (Low for planning) — it cannot see a live event smoke floor.
+
+## How to fix it
+
+- Seed the seam at run creation (call `enableWorkWindows(state, seed)` in
+  `createRun`), so day-1 reads are truthful.
+- In `advanceWorkWindowNight`, substitute
+  `Math.max(today.smokeIndex, WILDFIRE_SMOKE_WORK_INDEX)` when the wildfire
+  event is active (and carry the event floor into `workWindowForecast`).
+- Optionally add a marginal advisory alert for `35 <= smoke < 55`.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: **night advance and year rollover work; first-morning seam and
+  event-smoke caching are gaps**
+

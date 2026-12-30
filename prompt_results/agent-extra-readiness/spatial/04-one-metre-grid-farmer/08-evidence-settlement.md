@@ -1,64 +1,73 @@
-# Stage 8 — Evidence and settlement
+# 08 — Evidence and settlement
 
-**Question:** does a fixed-seed 365-day year produce observable evidence that the 1 m grid guarantee holds,
-or is the mechanic cosmetic?
+**Question:** does a fixed-seed 365-day year produce observable evidence that
+the 1 m grid guarantee holds, or is the mechanic cosmetic?
 
-## What works (source-verified)
+## What exists (source-verified)
 
-- **Grid truth reaches NAV.** `grid-tick#gridQualityFactorFor` (:274–287) reads `state.gridQuality.fields[
-  fieldId].qDay` (or `qDayByZone[zoneId]`), clamps to [0,1], and is called by
-  `src/farmbench/engine/crop-completion.ts:1429` and
-  `src/farmbench/engine/crop-completion-harvest.ts:658`, where it multiplies `cumulativeQuality` and
-  `biologicalYieldPerAcre` (:659–673). So closed `q_day` from the 1 m rasters changes realized yield and
-  graded value — not a cosmetic or notice-only effect. `lat.md/spatial-realism.md#Grid truth` states this
-  seam explicitly.
-- **Observable evidence channels:** `get_grid_status` publishes `cellM`, `checksum`, `liveChecksum`,
-  `moistureMm`, `zoneMoistureMm`, `lastNightClosed`, LOD state, `qDayByZone`, `fieldQDay`, dirty counts and
-  persisted snapshot delta checksums (`tools/registry/grid.ts#liveGridSummary:49–132`, handler :134–257).
-  `grid-tick#lastGridTickStats()` supplies the per-tick `phase`, `cells`, `dirtyBefore/Closed`, `checksum`
-  (:1741–1754). A fixed-seed replay can compare `liveChecksum` across sessions (`lat.md/spatial-realism.md#Grid
-  snapshots`).
-- **Settlement evidence:** `lat.md/architecture.md#Run scoring` → `scoring#scoreFarmRun` uses the state that
-  already absorbed grid quality through harvest; the grid tick is a live mutation in `runTick`, so a
-  completed season's NAV reflects grid truth.
+- **Grid quality reaches settlement.** `gridQualityFactorFor`
+  (`src/farmbench/engine/spatial/grid-tick.ts:280`) reads
+  `state.gridQuality.fields[fieldId].qDay` / `qDayByZone` and returns a clamped
+  0..1 factor. Live callers:
+  - `src/farmbench/engine/crop-completion.ts:1434` (whole-field harvest),
+  - `src/farmbench/engine/crop-completion-harvest.ts:735` (zoned harvest),
+  - `src/farmbench/engine/observe-views.ts:4306` (gain explain / projection),
+  - `src/farmbench/engine/realism/zone-nav.ts:34` (growing stand valuation).
+- `state.gridQuality` is written only on a Night close of a cropped field
+  (`applyGridTickToState`, `grid-tick.ts:1735-1755`) and is validated by
+  `src/farmbench/engine/state/invariants-extra.ts:2868`. On the fallow opening
+  F-001 it is `{ fields: {} }` after a day (probe 4).
+- Committed full-year, seed-1, 1 m-grid evidence:
+  - `realism/bench/bench.json` — `mode: full-year`, `seed: 1`, `ticks: 1460`,
+    `singleMode: { cellM: 1, zonesEnabled: true, gridEnabled: true }`,
+    `cells: 161800`, `finalStateHash:
+    a8713b8ee93cd68b6377f7e9e52b8a4f5f1453fe94cc614e2800347d8c1e54c8`,
+    `tick.p95: 6265 ms`, `gridNightClose.p95: 53.6 ms` (n = 365).
+  - `realism/baseline/2026-12-01/baseline.perf.json` pins the same hash as the
+    regression baseline.
+  - `docs/reference/scripted-year-baseline.json` — seed 1/2/3 scripted
+    dispatcher years (`days: 365`), with `profitCents`, `harvestedCropLots` and
+    `finalHash`. Seed 1: `terminalNavCents 12,064,668`,
+    `profitCents −23,045,970`, `profitable: false`.
+  - Tests: `tests/unit/engine/grid-tick-wiring.test.ts`,
+    `grid-day-close-receipt.test.ts`, `grid-burn-receipt.test.ts`,
+    `grid-audit-fixes.test.ts`, `work-orders-zones.test.ts` cover the tick
+    wiring and the coverage cap.
 
-## What is broken / missing for an AI agent
+## What is missing (evidence gaps)
 
-- **Zone cell truth and zone coverage describe different geometry (prior F1, still present).**
-  `grid-tick#zoneStripsForField` (:632–688) assigns each zone full-width **row** bands:
-  `{startRow: row, startCol: 0, rows, cols: grid.cols}` (:681–684). Its live consumers apply zone commits
-  (:521–545, iterating `rowBase = (startRow+offset)*cols + startCol`) and build `qDayByZone` cell lists
-  (:1357–1377, `cells.push(row * cols + col)`). By contrast
-  `work-orders.ts#coverageColumnSlices` (:985–1009) assigns each zone a **column** slice
-  `{c0, c1}` over `grid.cols` (`zone.acres / orderAcres` fractions), used by `rasterizeOrderCoverage`
-  (:1018+). On top of that, the coverage grid is a synthesized square from `order.acres` (:956–967),
-  not the 200×809 m field. Hence `zoneProgress`/`committedZones` and `qDayByZone` can refer to different
-  cells, so the agent cannot reconcile "zone covered" with "zone quality" at 1 m. Fix: one canonical zone
-  layout shared by both paths, derived from the real field geometry.
-- **`get_zone_detail` cell listing is not the zone's cells (prior F2, still present).**
-  `src/farmbench/tools/registry/observability.ts:1315–1329` builds `totalCells = widthCells*heightCells`
-  and returns `Array.from({length: totalCells}, (_, i) => ({cellIdx: i, zoneId}))` — every field cell is
-  labelled with the requested zone id, ignoring `zoneStripsForField`. This is the only per-cell zone view
-  an agent has, so it is actively misleading: an agent cannot verify that a zone's 20 acres map to the
-  correct 80,900 of 161,800 cells. Fix: derive cells from `zoneStripsForField` and paginate them.
-- **No cumulative tick counter** (see `05-tick-cadence.md`): the agent can observe per-tick stats and nightly
-  closes but cannot count 1,460 grid applications from state.
-- **Fixed-seed probe not re-run:** per operator constraint, no dispatcher probe or test was executed; all
-  evidence here is static. The "1,460 ticks" guarantee is verified by the wiring chain and calendar
-  constants, not by an observed season.
+1. **The committed reference years record no grid evidence.** The artifact keys
+   are only `outcome`, `openingNavCents`, `terminalNavCents`, `profitCents`,
+   `profitable`, `harvestedCropLots`, `finalHash`. No `gridChecksum`,
+   `qDay`, dirty-chunk count or LOD state is published, so a year-scale
+   "grid guarantee" cannot be checked from the artifact alone; an operator needs
+   `realism/bench/bench.json`, which is a performance artifact (and only seed 1).
+2. **The artifact's `ruleset` metadata is stale** (`"standard"`), documented as
+   intentional in `scripts/reference-year-common.ts` ("the committed artifact
+   predates the single `realism_v1` ruleset"). There is no `standard` ruleset in
+   the engine anymore, so the metadata does not describe the run.
+3. **The golden test covers 24 ticks, not 1,460.** `tests/golden/noop-run.test.ts`
+   advances 24 phases; `lat.md/testing.md` records that the 1,460-tick committed
+   shards were removed as impractically slow on the realism grid. The 1,460-tick
+   guarantee is therefore rested on the bench artifact, not on a test.
+4. **Settlement effect on an agent-visible metric is only via harvest.** In the
+   fallow opening state the observation carries no grid quality and
+   `state.gridQuality` is empty (probe 4), so an agent farming from day 1 sees no
+   grid-derived signal until it plants and the first Night close runs.
 
-## How to fix
+## Year-scale limitation of this audit
 
-- Implement a single `zoneCellsFor(field, zones, cellM)` helper (from `zoneStripsForField`) used by
-  `applyZoneCommitDeltas`, `closeNightChunks`, `coverageColumnSlices`/`rasterizeOrderCoverage`, and
-  `get_zone_detail`; pass real field geometry into `advanceWorkOrder`.
-- Add `gridTickCount`/`nightCloseCount` to `get_grid_status.lod` and assert 1,460/365 in a season test
-  (when permitted).
-- Keep `qDay` → `gridQualityFactorFor` → harvest settlement as the authoritative evidence path; no change
-  needed there.
+A 365-day dispatcher year was **not** executed: a phase tick costs ≈3.4 s here
+(probe 2 ran 5 ticks in ≈17 s), so 1,460 ticks is ≈1.4 h. The year-scale claim
+rests on source verification plus the committed full-year artifacts above
+(`realism/bench/bench.json`, `realism/baseline/2026-12-01/baseline.perf.json`,
+`docs/reference/scripted-year-baseline.json`). Recorded in
+[verification.md](verification.md).
 
-## Evidence chain
+## Verdict
 
-`grid-tick.ts#gridQualityFactorFor:274` → `crop-completion-harvest.ts:658` → `scoring` state;
-`grid-tick.ts#zoneStripsForField:681` vs `work-orders.ts#coverageColumnSlices:1001`;
-`observability.ts:1326`. **source-verified**.
+**Partially evidenced.** The mechanic is not cosmetic — grid quality feeds the
+harvest settlement factor and `realism/bench/bench.json` proves a seed-1 1 m
+full year completes 1,460 ticks to a pinned state hash. But the committed
+reference year publishes no grid telemetry of its own and its `ruleset` field is
+stale; the 1,460-tick guarantee has no test, only a bench artifact.

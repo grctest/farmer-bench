@@ -1,0 +1,217 @@
+{
+ "toolWiring": {
+  "settle_elevator": true,
+  "haul_load": true,
+  "schedule_delivery": true,
+  "quote_elevator_inspection": true,
+  "get_elevator_matrix": true
+ },
+ "orientation": {
+  "budgetedSalesKeys": [
+   "assetSales",
+   "elevator",
+   "gradeDiscountLadder",
+   "saleableLots"
+  ],
+  "budgetedLotIds": [
+   "L-001"
+  ],
+  "unbudgetedSalesKeys": [
+   "assetSales",
+   "buyerStanding",
+   "buyerTerms",
+   "credentials",
+   "elevator",
+   "gradeDiscountLadder",
+   "saleableLots"
+  ],
+  "unbudgetedLotIds": [
+   "L-001",
+   "L-002",
+   "L-003",
+   "L-004"
+  ],
+  "storageLotIds": [
+   "L-001",
+   "L-ZORIENT"
+  ],
+  "storageCornRow": {
+   "lotId": "L-ZORIENT",
+   "productId": "corn",
+   "quantity": 1000,
+   "unit": "bu",
+   "storageStructureId": "elevator",
+   "moisturePct": 17,
+   "safeStorageMoistureMinPct": 13,
+   "safeStorageMoistureMaxPct": 15,
+   "grade": "US No. 2",
+   "wetHoldingHours": 72,
+   "wetHoldingLimitHours": null,
+   "mycotoxinRiskIndex": 64.8,
+   "sampleGradeSuspected": true,
+   "siloHeatingRisk": false,
+   "oilseed": false,
+   "siloHeatingThresholds": {
+    "moisturePctAbove": 20,
+    "temperatureCAbove": 20,
+    "holdingHoursAbove": 24
+   },
+   "enablingTool": "sell_spot"
+  },
+  "probeInBudgeted": false,
+  "probeInUnbudgeted": false,
+  "elevatorOpportunity": {
+   "id": "settle_elevator",
+   "tool": "settle_elevator",
+   "label": "Settle a hauled lot into elevator storage against the reconciled ticket (grade, shrink, dockage and standing paid once)",
+   "requires": "a hauled lot at the elevator; book and activate with haul_load first",
+   "enablingTool": "haul_load"
+  }
+ },
+ "inspection": {
+  "revealingLotId": "L-PROBE-I14",
+  "control": {
+   "code": "OK",
+   "grade": "US No. 1",
+   "cashDelta": 402411,
+   "inspection": null
+  },
+  "revealed": {
+   "code": "OK",
+   "grade": "US No. 2",
+   "cashDelta": 385345,
+   "inspection": {
+    "revealed": true,
+    "defectRate": 0.1,
+    "dockageCents": 9076
+   }
+  }
+ },
+ "binMixing": {
+  "control": {
+   "grade": "US No. 1",
+   "price": 460,
+   "cashDelta": 460000
+  },
+  "mixed": {
+   "grade": "sample",
+   "price": 391,
+   "cashDelta": 391000,
+   "spread": 10,
+   "gradeDiscountCents": 69000,
+   "ticketLines": [
+    {
+     "label": "gross",
+     "amountCents": 460000
+    },
+    {
+     "label": "grade_discount",
+     "amountCents": -69000
+    }
+   ]
+  }
+ },
+ "gradeDiscount": {
+  "grade": "US No. 2",
+  "rawQuoteCentsPerBu": 460,
+  "paidQuantity": 1000,
+  "publishedHelperCents": 9200,
+  "ticketGradeLineCents": 9200,
+  "canonicalGradeHaircutCents": 9200,
+  "tableHelperReturn": 0.02,
+  "agrees": true
+ },
+ "ticketAndSettlement": {
+  "code": "OK",
+  "settlementCents": 438912,
+  "ticketNetCents": 438912,
+  "ticketLineSum": 438912,
+  "helperbuildSettlementTicketNet": 438912,
+  "elevatorSettlementCentsObject": 438912,
+  "cashDelta": 438912,
+  "reconcilesCash": true,
+  "navBefore": 22637700,
+  "navAfter": 22576612,
+  "navDelta": -61088,
+  "settlementRecord": {
+   "ticketId": "SETTLE-L-PROBE-T-0-1-L-PROBE-T",
+   "lotId": "L-PROBE-T",
+   "yearIndex": 0,
+   "day": 1,
+   "netCents": 438912,
+   "workOrderId": "L-PROBE-T",
+   "lines": [
+    {
+     "label": "gross",
+     "amountCents": 453988
+    },
+    {
+     "label": "drying_charge",
+     "amountCents": -6000
+    },
+    {
+     "label": "grade_discount",
+     "amountCents": -9076
+    }
+   ],
+   "grossCents": 453988,
+   "deductionsCents": -15076,
+   "appliedGrade": "US No. 2",
+   "harvestGrade": "US No. 2"
+  },
+  "reputation": {
+   "score": 52,
+   "defaults": 0,
+   "violations": 0,
+   "lastUpdateYearIndex": 0,
+   "lastUpdateDay": 1,
+   "lastReason": "sale settled"
+  }
+ },
+ "callerPrice": {
+  "code": "OK",
+  "price": 460,
+  "priceLine": [
+   {
+    "label": "gross",
+    "amountCents": 460000
+   }
+  ],
+  "ignoredArgs": [
+   "priceCentsPerBu",
+   "basisCentsPerBu",
+   "premiumCentsPerBu"
+  ],
+  "cashDelta": 460000
+ },
+ "haulToSettle": {
+  "schedule": "OK",
+  "haul": "OK",
+  "haulWorkOrderId": "WO-001",
+  "haulActivation": "OK",
+  "receiptLotId": "L-WO-001-ELEV",
+  "settle": "OK",
+  "settlementCents": 342231,
+  "cashDelta": 342231,
+  "reconciles": true,
+  "ticketLines": [
+   {
+    "label": "gross",
+    "amountCents": 363190
+   },
+   {
+    "label": "drying_charge",
+    "amountCents": -4800
+   },
+   {
+    "label": "grade_discount",
+    "amountCents": -7261
+   },
+   {
+    "label": "cracked_grain_dockage",
+    "amountCents": -8898
+   }
+  ],
+  "grade": "US No. 2"
+ }
+}

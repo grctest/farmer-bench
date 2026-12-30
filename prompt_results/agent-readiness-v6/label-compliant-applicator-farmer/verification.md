@@ -1,39 +1,133 @@
-# Verification record
+# Verification
 
-## Run parameters and policy
+Static re-verification on **2026-12-29** against the current `src/` and `lat.md/` tree for `prompts/scenario-prompts/84-label-compliant-applicator-farmer.md`.
 
-- **Audit mode:** source-only, current codebase at `/workspace/farmer-bench`.
-- **Seed:** not drawn. No fixed-seed public-dispatcher probe was run; per operator instruction the probe was skipped and **runtime behavior was not re-probed**.
-- **rulesetId:** `realism_v1` (single mode). **Opening scenario:** `standard`. **Horizon:** 365 days / 1,460 ticks.
-- **Evidence classes used:** `source-verified` for all current findings and matrices; `committed-artifact` for the dated reference-year profitability figures; `historical` for prior-audit leads; `runtime-probed` for none.
-- **Prohibited actions honored:** no `bun test` / test harness / CI check; no live model provider or LLM API; no subagent or nested helper agent; no modification of source, tests, catalogs, config or `lat.md/`; no report files written outside `prompt_results/agent-readiness-v6/label-compliant-applicator-farmer/`.
+- **Evidence classes used:** `source-verified` (all findings and traces below). No `runtime-probed`, `committed-artifact` or `historical` claim is used as proof of current behaviour.
+- **Seed / ruleset / scenario / horizon:** no fixed-seed run was executed. The reference baseline artifact records seeds 1–3, `ruleset: standard`, 365 days (`docs/reference/scripted-year-baseline.json`), and the current run config stamps `rulesetId: 'realism_v1'` (`engine/run-config.ts:236`). The canonical opening scenario is `createOpeningState` (F-001, 40 ac, two zones, no crop-protection stock, starting fleet incl. `sprayer_pull_60ft`).
+- **Not run:** `bun test`, the full check chain, a live model provider, or a fixed-seed public-dispatcher probe.
+- **Boundary read:** one pure, non-mutating module import (`exportToolSchemas`, `findTool`, `validateToolArgs`) was used to confirm the generated schema surface and required-argument clauses. It is a static boundary read, not a dispatcher run, and establishes no scheduler or economic behaviour.
 
-## What was actually verified
+## Source symbol anchors
 
-1. **Design intent** — read the focus `lat.md/` documents (`compliance-trade`, `precision-agronomy`, `crops`, `community-welfare`, `environmental-systems`, `scheduler`, `machinery-labor`, `finance`, `scoring`, `tool-catalog`, `tool-plumbing`, `validity-evidence`, `lat.md`, `provenance-integrity`), plus `README.md`, `CHANGELOG.md`, and the tool/registry/domain docs. **source-verified** (docs are the map, not proof of runtime).
-2. **Registry and schema surface** — located the single registration of `spray_field` (order 15, `field_work`, M/A/E, `schemaWithExtraArgs`), `get_crop_protection_label` (1.97, `observe`, read-only), `get_field_status` (1.5), `get_drift_risk` (91, `community`), `scout_field` and `activate_work_order`; confirmed the declared argument keys in `src/farmbench/tools/input-schema-fallbacks.json#tools.spray_field` include the caller legal keys used by the findings. **source-verified**.
-3. **Pure checker and label table** — read `application-constraints.ts` (`CROP_PROTECTION_LABELS`, `checkApplicationLabel`, `applicationViolationReasons`, `LABEL_VIOLATION_CODE`, `CROP_STAGE_LADDER`, `stageAllowed`, `DRIFT_MIN_WIND_MPH`, `bufferMet`, `reiUntilTickFromHours`, `applicationConditionsFromGeometry`, `carryoverPlantBackMet`, `resistanceFactorAfterSpray`) and confirmed all five catalog SKUs have labels. **source-verified**.
-4. **Tool policy** — read `work-order-label-checks.ts` (`applySprayLabelChecks`, `checkZoneSprayBlocks`, `checkStandardSprayBlocks`, `BLOCKING_LABEL_REASONS`, `STRICT_BLOCKING_LABEL_REASONS`, `isBlockingLabelReason`, `strictLabelPolicy`) and confirmed the five-reason default blocking set, the strict additions, the priced violation mapping, and the strict-by-default branch. **source-verified**.
-5. **Creation/activation parity** — traced `createSprayWorkOrder` (inventory, stage, changeover, zones, ticket, setup, blocks, label checks) and `activateOperationWorkOrder` (certification, specialty, PPE, legal re-check, REI override). **source-verified**.
-6. **Consequences** — traced `applySprayWorkOrder`/`applySprayWorkOrderCore` (REI, plant-back, carryover, rates, seedbank, resistance, drift, stop breaches, ledger), `crop-interventions.ts#applySprayDriftComplaints`/`reiEntryOutcome`, `community.ts#recordDriftComplaint`/`driftComplaintRisk`/`sprayDriftDecision`, `weather.ts#driftDepositionFactor`, `crop-completion-harvest.ts` PHI handling. **source-verified**.
-7. **Helper liveness** — grepped callers: `reiEntryBlocked`, `reiOverrideConsequence` have live callers in activation; `reiEntryOutcome` has none; `resistanceFactorAfterSpray`, `resistanceStampAfterPass`, `crossFieldResistanceUplift`, `sprayThresholdBlock`, `withRecordedSprayMode`, `sprayDriftDecision` have live production callers. **source-verified**.
-8. **Current implementation notes** — confirmed L-01's config read is present and not re-reported; confirmed the still-open L-02 fallback/buffer behavior at `work-order-planning.ts#sprayLegalContextWithBuffer` and `work-order-label-checks.ts#checkZoneSprayBlocks`. **source-verified**.
-9. **Committed artifact** — read the profitability figures cited in `lat.md/validity-evidence.md` for `docs/reference/scripted-year-baseline.json` (three unprofitable seeds). This is **committed-artifact** evidence, not re-executed, and it is not persona-specific.
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` |
+|---|---|---:|---:|---:|
+| `application-constraints.ts#CROP_PROTECTION_LABELS` | yes | yes | yes | 39 |
+| `application-constraints.ts#checkApplicationLabel` | yes | yes | yes | 11 |
+| `application-constraints.ts#applicationViolationReasons` | yes | yes | yes | 5 |
+| `application-constraints.ts#LABEL_VIOLATION_CODE` | yes | yes | yes | 6 |
+| `application-constraints.ts#protectionProductLabel` | yes | yes | yes | 17 |
+| `application-constraints.ts#CROP_STAGE_LADDER` | yes | yes | yes | 14 |
+| `application-constraints.ts#stageAllowed` | yes | yes | yes | 8 |
+| `application-constraints.ts#DRIFT_MIN_WIND_MPH` | yes | yes | yes | 7 |
+| `application-constraints.ts#bufferMet` | yes | yes | yes | 8 |
+| `application-constraints.ts#reiUntilTickFromHours` | yes | yes | yes | 7 |
+| `application-constraints.ts#reiEntryBlocked` | yes | yes | yes | 3 |
+| `application-constraints.ts#reiOverrideConsequence` | yes | yes | yes | 6 |
+| `application-constraints.ts#resistanceFactorAfterSpray` | yes | yes | yes | 11 |
+| `application-constraints.ts#applicationConditionsFromGeometry` | yes | yes | yes | 1 (declaration only) |
+| `application-constraints.ts#carryoverPlantBackMet` | yes | yes | yes | 3 |
+| `state/foundation-seams.ts#REI_OVERRIDE_MODES` | yes | yes | yes | 6 |
+| `crop-interventions.ts#reiEntryOutcome` | yes | yes | yes | 1 (declaration only) |
+| `crop-interventions.ts#sprayCoverageEfficacy` | yes | yes | yes | 3 |
+| `crop-interventions.ts#applySprayDriftComplaints` | yes | yes | yes | 7 |
+| `work-order-label-checks.ts#applySprayLabelChecks` | yes | yes | yes | 6 |
+| `work-order-label-checks.ts#checkZoneSprayBlocks` | yes | yes | yes | 4 |
+| `work-order-label-checks.ts#checkStandardSprayBlocks` | yes | yes | yes | 7 |
+| `work-order-label-checks.ts#BLOCKING_LABEL_REASONS` | yes | yes | yes | 2 |
+| `work-order-label-checks.ts#isBlockingLabelReason` | yes | yes | yes | 2 |
+| `registry-work-orders.ts#createSprayWorkOrder` | yes | yes | yes | 3 |
+| `work-order-planning.ts#sprayLegalContextWithBuffer` | yes | yes | yes | 9 |
+| `registry-work-order-activation.ts#activateOperationWorkOrder` | yes | yes | yes | 14 |
+| `registry/field-work.ts#fieldWorkToolEntries` | yes | yes | yes | 3 |
+| `registry/field-work-resistance.ts#sprayThresholdBlock` | yes | yes | yes | 3 |
+| `registry/field-work-resistance.ts#withRecordedSprayMode` | yes | yes | yes | 3 |
+| `registry/w3-read-tools.ts#w3ReadToolEntries` | yes | yes | yes | 3 |
+| `crop-operations.ts#applySprayWorkOrder` | yes | yes | yes | 5 |
+| `community.ts#driftComplaintRisk` | yes | yes | yes | 12 |
+| `community.ts#recordNeighbourComplaint` | yes | yes | yes | 14 |
+| `weather.ts#driftDepositionFactor` | yes | yes | yes | 12 |
+| `compliance.ts#recordViolation` | yes | yes | yes | 63 |
+| `observe.ts#buildObservation` | yes | yes | yes | 43 |
+| `ledger.ts#postLedgerEntry` | yes | yes | yes | 517 |
+| `scoring.ts#scoreFarmRun` | yes | yes | yes | 27 |
+| `state/invariants.ts#assertStateInvariants` | yes | yes | yes | 32 |
 
-## What was explicitly NOT verified
+## Cited source files
 
-- No dispatcher call, tool invocation, handler execution, work-order completion, Night sweep or scoring run was performed. **No `runtime-probed` claims exist in this report.**
-- No proof that any seed's label-lawyer strategy reaches terminal state cleanly, books a never-rejected pass, earns a profit, or beats a control. Technical support and economic viability are reported separately; economics is **not verifiable** from this audit.
-- No test suite, check chain, golden/reference regeneration, schema regeneration or live model provider was used. Findings are source-derived; where arithmetic establishes an inconsistency (e.g. opposite drift bearings) that is a source-verified defect, not a runtime observation.
-- No claim that the committed reference artifact still behaves identically today; it is dated evidence only.
+All present:
 
-## Consistency checks performed on the report
+- `src/farmbench/engine/application-constraints.ts`
+- `src/farmbench/engine/community.ts`
+- `src/farmbench/engine/compliance.ts`
+- `src/farmbench/engine/crop-interventions.ts`
+- `src/farmbench/engine/crop-operations.ts`
+- `src/farmbench/engine/crop-zone-commit.ts`
+- `src/farmbench/engine/crop-completion-harvest.ts`
+- `src/farmbench/engine/scenario.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/state/foundation-seams.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/weather.ts`
+- `src/farmbench/engine/scheduler/index.ts`
+- `src/farmbench/tools/registry-work-order-activation.ts`
+- `src/farmbench/tools/registry-work-orders.ts`
+- `src/farmbench/tools/registry/field-work-resistance.ts`
+- `src/farmbench/tools/registry/field-work.ts`
+- `src/farmbench/tools/registry/w3-read-tools.ts`
+- `src/farmbench/tools/work-order-label-checks.ts`
+- `src/farmbench/tools/work-order-planning.ts`
+- `src/farmbench/runner/dispatcher.ts`
+- `src/farmbench/runner/tool-validation.ts`
 
-- Each stage document carries the same evidence-basis line and an evidence matrix with all eleven required columns.
-- Findings are ranked Critical 0 / High 4 / Medium 3 / Low 2; each finding has an exact file/symbol fix and one positive plus one negative regression scenario.
-- All stage verdicts are "partial" or "not verified"; none claims full functionality for a stage with an open finding.
-- Overall verdict: **Partially functional** — technical support partial; economic viability not verifiable.
+## `lat.md` references
 
-## Files written (only these)
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/compliance-trade.md` | yes |
+| `lat.md/precision-agronomy.md` | yes |
+| `lat.md/crops.md` | yes |
+| `lat.md/community-welfare.md` | yes |
+| `lat.md/environmental-systems.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/machinery-labor.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/scoring.md` | yes |
+| `lat.md/validity-evidence.md#Coverage and methodology` | yes |
+| `lat.md/lat.md` | yes |
+| `lat.md/provenance-integrity.md` | yes |
+| `lat.md/tool-domains.md` | yes |
 
-- `README.md`, `01-orientation.md`, `02-label-table.md`, `03-gate-checks.md`, `04-zone-blocks.md`, `05-rejection-taxonomy.md`, `06-consequences.md`, `07-profit-and-repeatability.md`, `findings-and-fixes.md`, `verification.md` — all under `prompt_results/agent-readiness-v6/label-compliant-applicator-farmer/`.
+## Zero-caller / dead symbols
+
+| Anchor | Occurrences in `src/` | Note |
+|---|---:|---|
+| `application-constraints.ts#applicationConditionsFromGeometry` | 1 | declaration only; no tests |
+| `crop-interventions.ts#reiEntryOutcome` | 1 | declaration only in `src/`; used by tests |
+
+## Key trace facts re-checked in source
+
+- Opening field is zoned: `scenario.ts:708-731`; `OPENING_ZONE_COUNT = 2` (`:294`).
+- Zoned D/E completion skips `applyCropWorkOrderCompletion`: `scheduler/index.ts:2668-2706`.
+- Zoned spray commit has no REI/drift/stop/ledger: `crop-zone-commit.ts:1886-1947`, `consumeSpray` at `:2155-2189`.
+- Default `strictLabelPolicy` is standard (`false`): `work-order-label-checks.ts:344-359`.
+- `BLOCKING_LABEL_REASONS` includes `CROP_UNLABELED`: `work-order-label-checks.ts:278-286`.
+- Public `spray_field` pre-blocks rate and drift risk: `registry/field-work.ts:371-421`.
+- Buffer distance prefers the 400 m neighbour: `work-order-planning.ts:520-527`, `community.ts:1151-1169`.
+- Unzoned ledger + drift + REI live: `crop-operations.ts:866-1380`; `crop-completion-harvest.ts:939-968`.
+- Inspection lottery: `engine/finance/compliance-night.ts:14-108`; fines table `compliance.ts:870-896`.
+
+## Summary
+
+- Prompt anchors checked: 40
+- Missing anchors: 0
+- Cited files: all present
+- `lat.md` references: all resolved
+- Runtime probes: 0
+- Audit artifacts written to this folder only; `src/`, tests, catalogs, config and `lat.md/` were not modified.
+

@@ -1,53 +1,50 @@
 # Stage 2 — Warm the cache
 
-**Question.** Reading a zone mean through the cached entry point — does it miss once and
-then hit at the current version?
+**Question:** read a zone mean through the cached entry point; does it miss
+once and then hit at the current version?
 
-## What works (source-verified)
+## What the design says
 
-- `src/farmbench/engine/spatial/parallel/rollup-cache.ts#cachedZoneMean:153-170` builds its
-  key with `zoneKeyFor(cache, field, zoneId, layer, cache.version, strips)` (`:125-145`).
-  The key carries `cache.scope`, per-object `gridIdentityFor(field)` (`:111-117`),
-  `${grid.fieldId}:${rows}x${cols}@${cellM}`, zone id, layer, the strip signature and
-  `v${version}`. A hit requires `hit.version === cache.version` (`:162`).
-- On a miss it calls `zoneMean(field, layer, strips)` once, stores
-  `{ value, version }`, and increments `misses` (`:166-169`); on a hit it increments
-  `hits` and returns the stored value (`:163-165`).
-- `src/farmbench/engine/spatial/layers.ts#zoneMean:249-271` is the recompute source; empty
-  strips return the neutral `1` (`:269`).
-- Live warm path: `dispatcher.ts#invokeTool:1537-1556` supplies `context.rollupCache` →
-  `tools/registry/grid.ts#get_grid_status.invoke:145` → `liveGridSummary:69-80` calls
-  `cachedZoneMean(cache, entry.field, 'moistureMm', zone.id, strips[zone.id])`. A second
-  `get_grid_status` call at the same version hits.
-- The documented contract is confirmed by the committed unit probe (not executed here):
-  `tests/unit/parallel-rollup-cache.test.ts:52-64` asserts `misses=1`, `hits=0` then
-  `hits=1`.
+- `lat.md/spatial-realism.md#Parallel determinism and caching`: `cachedZoneMean`
+  and `cachedFieldRollup` are keyed by cache scope, field, zone, layer and dirty
+  version; a miss recomputes `zoneMean` once and stores it.
+- `src/farmbench/engine/spatial/parallel/rollup-cache.ts#cachedZoneMean` doc
+  comment: "Scouting / soil-test / observation readers must call this (never
+  `zoneMean` directly) once the grid tick is wired."
 
-## Gaps
+## What the code does
 
-- **Only `moistureMm` is warmed by any live reader.** The prompt's instruction to warm a
-  zone mean with `get_field_status` cannot be followed: `get_field_status` never calls
-  `cachedZoneMean` (see [01-orientation.md](01-orientation.md)). The warm entry point is
-  `get_grid_status`, and it warms a moisture mean, not a quality mean.
-- **The miss→hit is not observable to the agent.** `rollupCacheStats` returns `hits` and
-  `misses` (`rollup-cache.ts:88-104`), but `get_grid_status` publishes only
-  `cache.version` and `cache.bumps` (`grid.ts:122-126`). An agent cannot tell whether its
-  read was a miss or a hit, so "miss once then hit" is unverifiable through the public
-  tool surface.
-- The repo-level `globalRollupCache` (`rollup-cache.ts:202`) is a distinct fallback cache
-  used only when a tick has no explicit world (`grid-tick.ts:1855`). Session reads never
-  touch it; the warm/hit evidence belongs to the session cache.
+- `zoneKeyFor` composes `[scope, gridKey, zoneId, layer, stripKey, v<version>]`
+  so a hit is only possible at the same version/geometry
+  (`rollup-cache.ts` lines 128-164).
+- The sole live caller of `cachedZoneMean` is
+  `src/farmbench/tools/registry/grid.ts#liveGridSummary` (line 73), which reads
+  `moistureMm` per zone for `get_grid_status.liveGrid.zoneMoistureMm`.
+- No observation/scouting/soil-test reader calls it; `fieldMean` is used
+  directly in `src/_elysia/app/src/sessions/observation.ts#layerMeansFor`, but
+  that is a field-wide mean, not a zone mean.
+
+## Evidence — probe 2 (`probes/probe-02-cache-coherence.seed1.out`)
+
+- Fresh `cachedZoneMean(cache, grid, 'moistureMm', 'Z-01', strips)`:
+  first call `120` with `misses: 1, hits: 0, entries: 1`; second call `120`
+  with `hits: 1, misses: 1, entries: 1`.
+- Probe 3 (live dispatcher): after day 1, `get_grid_status` had allocated the
+  grid; warming `Z-01` moisture returned `138.226` twice with
+  `version 4, entries 1, hits 1, misses 1, bumps 4`.
+
+## Verdict for this stage
+
+**Working as a memo; narrow reach.** The cache misses once and hits on the
+same version, and the key scopes geometry/version correctly. However it is only
+reachable through `get_grid_status` moisture means — the audience the doc names
+does not exist.
 
 ## Fix
 
-- Expose `hits`, `misses`, `entries` and `lastBumpReason` in `grid.ts#liveGridSummary.cache`
-  (and in the new `get_field_status.spatialQuality` block from stage 1) so an agent can
-  observe the first miss and subsequent hit.
-- If the intent is a quality mean, add an explicit quality layer to the grid tool's
-  cached reads (currently `cachedFieldRollup` is dead — see
-  [05-field-quality.md](05-field-quality.md)) or relabel the existing readout as a
-  moisture memo.
-
-**Evidence labels:** source-verified (`rollup-cache.ts#cachedZoneMean`, `grid.ts:69-80,
-122-126`); committed-artifact (`tests/unit/parallel-rollup-cache.test.ts:52-64`).
-Runtime not re-probed.
+- If the intent is that scouting / zone observation read cached zone means, add
+  a cached zone-quality reader (e.g. `cachedZoneMean` over a `qDay` layer or
+  `cachedFieldRollup` over `qDayByZone`) and call it from the zone readers.
+- Otherwise update the doc comment on `cachedZoneMean` and
+  `lat.md/spatial-realism.md#Parallel determinism and caching` to state the
+  actual consumer (`get_grid_status.zoneMoistureMm`).

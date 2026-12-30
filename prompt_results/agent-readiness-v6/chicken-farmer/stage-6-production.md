@@ -1,57 +1,103 @@
-# Stage 6 - Production
+# Stage 6 — Production
 
-**Verdict: Partially functional**
+Question: does the live tick consume persisted poultry state, with correct
+timing, multipliers, and actionable alerts?
 
-The live daily tick does consume persisted poultry state: `herdSufficiency` calls `layerProductionFactor` for registered layer herds, and `productUnitsPerHead` multiplies the daily egg rate by light, shell, age, molt and laying-head terms. Accrual, feed/water cover, mortality and floor-egg aging all settle. The production *variable itself* is the problem: every registered term is a multiplier at or below 1, so the layer programme can only reduce output versus the unregistered baseline (CHK-01); molt suppression never buys a second lay curve (CHK-02); purchased restock head is invisible to the batches (CHK-04); and batch bird counts are not apportioned on mortality (CHK-16).
+## Stage verdict
 
-## Evidence matrix
+**Partially functional (source-verified)** — the tick reads and applies the
+persisted state, and the horizon fits; but the production multipliers make the
+registered seam strictly worse than the unregistered one (F-01) and molt gives
+no reset (F-02).
 
-| Claim | Evidence class | Source |
+## Gate matrix
+
+| Gate | Result | Evidence |
 |---|---|---|
-| The live tick computes `layerCycle` only for a registered layer herd | source-verified | `src/farmbench/engine/livestock-tick-helpers.ts#herdSufficiency` (lines 369-372) |
-| Registered daily units = base x yield x wildlife x `min(1, layingHead/head)` x multiplier; unregistered = base x yield x wildlife | source-verified | `#productUnitsPerHead` (lines 566-578) |
-| `multiplier` is the bird-weighted average of the per-batch lay multiplier; a molting batch is fixed at 0.15 | source-verified | `src/farmbench/engine/poultry.ts#layerProductionFactor` |
-| Light factor is 0 at 10 h, 0.5 at 12 h, 1 at 14 h and above; shell factor is shell/100; age factor ramps 0.85 -> 1.0 over 150 days then falls to a 0.6 floor | source-verified | `#layerLayMultiplier`, `#layerAgeFactor` |
-| Product units accrue four times per day (`/4`) scaled by the lower of feed and water sufficiency | source-verified | `src/farmbench/engine/livestock.ts#updateLivestock` (lines 267, 315-317, 339) |
-| Feed and water cover are resolved per tick; frozen/undrinkable water is preserved physically but does not count toward production | source-verified | `#herdSufficiency`; `src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays`, `#waterFreezeFraction` |
-| Mortality settles head loss and a mortality debt from the calibrated daily rate plus shortfall/health/disease terms | source-verified | `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`; `src/farmbench/engine/livestock-reserves.ts#dailyMortality` |
-| Housing density pressure is computed against the species cap (0.85 threshold), not the bound structure's capacity | source-verified | `src/farmbench/engine/livestock-tick.ts` (lines 1130-1133); `HERD_HOUSING_CAPS` |
-| Uncollected eggs age nightly: litter/temperature drive breakage and contamination, and uncollected eggs suppress lay through broodiness | source-verified | `src/farmbench/engine/species-husbandry.ts#floorEggNightPatch`; `src/farmbench/engine/poultry.ts#floorEggDegradationFor`, `#broodinessSuppressionFor` |
-| The Night pass raises `FLOOR_EGG_DEGRADED`, naming `perform_species_chore chore=collect_eggs` | source-verified | `#floorEggNightPatch` (lines 918-931) |
-| Poultry observations publish `eggLay` (uncollected, layingHead, multiplier, enabling tool) and `flock` (registered, light, daysToMolt, molt recovery, enabling action) | source-verified | `src/farmbench/engine/observe-alerts.ts` (lines 4240-4261) |
-| Mortality does not update `poultryCycle` batch bird counts | source-verified (defect) | `updateLivestock` returns `{...group, head, ...}` without a batch patch; `withUpdatedBatchCounts` runs only in `removeHeadAndValue` |
-| `assertPoultryState` does not require the sum of batch bird counts to be <= herd head | source-verified | `src/farmbench/engine/state/invariants-livestock.ts#assertPoultryState` |
+| Exposed | n/a (engine) — consumed by `runLivestockTick` registered in `createLivestockSystem` | `systems.ts:258` |
+| Reachable | yes — the tick runs on every phase for every herd | `systems.ts` |
+| Executed | yes — `layerProductionFactor(herd, clock)` is called inside `herdSufficiency` (`livestock-tick-helpers.ts:365`) | |
+| Effective | yes — persisted `poultryCycle.batches` changes `productUnits` and `herd.productUnits` | `livestock-tick-helpers.ts:562-575` |
+| Observable & recoverable | yes — `poultryAlerts` + `poultryNextActions` | `poultry.ts:934,1040` |
+| Settled & durable | yes — accrual is added to the persisted `productUnits` bucket, collected by `collect` | `collectLivestock` |
+| Repeatable & economical | no — multiplier ceiling is the unregistered baseline; see F-01 | stage 8 |
 
-## Trace
+## Production formulas (source-verified)
 
-| Trace element | Detail |
+`src/farmbench/engine/poultry.ts`:
+
+| Factor | Formula |
 |---|---|
-| Public tool / action | Daily production is engine-driven: `manage_livestock action=collect` withdraws the accrued units; `manage_poultry action=light/molt/status` change the multipliers; `perform_species_chore chore=collect_eggs` is an alternate draw. |
-| Registration / availability | `manage_livestock` and `manage_poultry` are single `M/A/E` registrations; the livestock tick runs every phase through `src/farmbench/engine/systems.ts#createStandardSystems` -> `createLivestockSystem` (requires the animal catalog). |
-| Handler | `#collectLivestock`; `#setLayerLightProgram`; `#startForcedMolt`. |
-| Engine mutation | `updateLivestock` raises `productUnits`, consumes feed/water reserves, settles mortality and weight; `advanceLayerProgramNight` transitions rearing -> laying and clears molt after 45 days. |
-| Scheduler / Night caller | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (lines 537-538) for the layer/hatchery passes; `src/farmbench/engine/livestock.ts#createLivestockSystem` for the daily tick. |
-| Persisted state and invariants | `productUnits`, `productUnitsByProductId`, `poultryCycle.batches`, floor-egg seams, `healthPct`, `feedReserve*`, `waterReserveL`, `tickMortalityDebt`; `assertPoultryState`, `assertLivestock`. |
-| Observation / alert | `eggLay`, `flock`, `poultryNextActions`, `poultryAlerts`, `FLOOR_EGG_DEGRADED`, `HERD_ATTRITION`. |
-| Ledger / NAV settlement | Egg collection posts `inventory`/`livestock_sales`; feed value is consumed from the reserve (already an asset); mortality writes off herd value through `livestockWriteOffEntries`. |
-| Evidence class | **source-verified** formulas; no runtime run, so actual 365-day egg totals are unproven. |
+| `lightFactor` | `clamp((photoperiodHours - 10) / 4, 0, 1)` — 14 h or more is 1.0, 8 h is 0 |
+| `layerAgeFactor` | age < 126 → 0; 126..276 (mature 0..150) → `min(1, 0.85 + mature/1000)`; > 276 → `max(0.6, 1 - (mature-150)/900)` |
+| `shellFactor` | `shellQualityPct / 100` (100 at register; 96 after `placeChicks`; ± via molt) |
+| `layerLayMultiplier` | `min(1, lightFactor × shellFactor × layerAgeFactor)` — returns 1 if clock/placement absent |
+| `layerProductionFactor(herd, clock)` | `{layingHead: min(herd.head, Σ laying birdCount), multiplier: weighted avg of batch multipliers, 0.15 when a batch is molting}` |
 
-## Source-derived production arithmetic (not runtime evidence)
+Accrual per tick (`livestock-tick-helpers.ts:562-575`, 4 ticks/day):
 
-Assumptions: 60 layers, 100% health, full feed/water, no mortality, 320c/dozen, grade A.
+| Herd | Formula |
+|---|---|
+| Registered layer | `(0.85 × yieldMultiplier × 0.9(wildlife) × min(1, layingHead/headAfterFox) × layerCycle.multiplier) / 4` |
+| Unregistered layer (no `poultryCycle`) | `(0.85 × yieldMultiplier × 0.9(wildlife)) / 4` |
 
-| Case | Daily multiplier | Eggs/day | Gross cents/day |
-|---|---|---|---|
-| Unregistered | 1.0 | 51.0 | 1,360 |
-| Registered, seeded at 14 h, day 0 | 0.85 | 43.35 | 1,156 |
-| Registered, placed cohort at default 12 h / 96% shell, ageFactor 0.85 | 0.408 | 20.8 | 554 |
-| Registered, peak (150 mature days, 14 h, 100% shell) | 1.0 | 51.0 | 1,360 |
+`yieldMultiplier` composes discipline, heat (`heatIntakeFactor(tMaxC)` for an
+unmanaged layer), parasite intake, and thermal factors
+(`livestock-tick.ts:916-943`).
 
-The registered case can tie the unregistered baseline only at its peak; it is below it in every other period, and it falls to a 0.6 floor late in the cycle while the unregistered flock stays at 1.0.
+## Timing and horizon fit
 
-## Findings touching this stage
+| Stage | Duration | Fits a 365-day horizon? |
+|---|---|---|
+| Incubation `INCUBATION_DAYS` | 21 days | yes |
+| Pullet rearing `PULLET_REARING_DAYS` | 126 days | yes (placement → first egg 126 d; a `set_eggs` in year 0 day 100 lays in year 0 day 247) |
+| Broiler grow-out `BROILER_GROWOUT_DAYS` | 63 days | yes (a 63-day cycle fits; two broiler cycles / yr possible) |
+| Molt recovery `MOLT_RECOVERY_DAYS` | 45 days at 15% + +4 shell | yes but net-negative (F-02) |
+| Broiler market gate `BROILER_MIN_MARKET_DAYS` | 49 days plus 90% of 3.5 kg | actually reached ≈ day 52 (0.04 + 0.06×52 = 3.16 kg) |
 
-- **CHK-01 (High)** - registered layer production is capped by the unregistered baseline.
-- **CHK-02 (High)** - molt suppresses for 45 days without a lay reset.
-- **CHK-04 (High)** - restocked head does not join the batches and only consumes feed.
-- **CHK-16 (Low)** - batch bird counts drift above live head after mortality.
+The seeded layer batch is backdated by 126 days at registration, so a
+registered flock is at point of lay immediately (`ageOffsetDays` clamps the
+year-start case).
+
+## Mortality, reserves and housing pressure
+
+- `dailyMortality` (`livestock-reserves.ts:194`, live caller
+  `livestock-tick-helpers.ts:444`): base 0.0002/day plus deficiency, neonatal,
+  thermal, hazard, overstock; a 60-layer flock loses ≈4 birds/yr at baseline.
+- `reserveCoverageDays` (`livestock-reserves.ts:272`) returns `Infinity` when
+  the need is zero, rounded to `UNBOUNDED_DAYS_SENTINEL = 999` in reports;
+  live callers: `reserveQualityReport` and `get_herd_status` cover days.
+- `checkHousingCapacity` (`housing.ts`) caps layer 1500 / broiler 2500; the tick
+  uses density (`herd.head / cap`) in the welfare score
+  (`livestock-welfare.ts:98`), and `placement` enforces the cap.
+- Broiler weight growth: `avgWeightKg` starts at the chick curve (0.04 kg) and
+  gains `min(feedConversionGainKg(0.11, FCR), cohortGrowthPotentialKg)`, with the
+  daily-gain ceiling 0.06 kg/day (`livestock-health.ts:288`) and the curve target
+  3.5 kg; broiler weight is the maturity gate's input at the sale outlets.
+
+## Alerts and next actions (observable)
+
+`poultryAlerts` (`poultry.ts:934`): no-coop (names `create_housing`), broiler
+batch hint, late-sale > 77 d (names `send_to_processing`), `place` due,
+hatch due, molt reminder, shell < 80, light < 14.
+
+`poultryNextActions` (`poultry.ts:1040`): `register` (no cycle), `place`
+(hatch waiting), `light` (< 14 h), `send_to_processing` (finished broiler),
+`manage_livestock action=collect` (`productUnits ≥ 12`), `manage_livestock
+action=sell` (eggs in store).
+
+Both are surfaced by `buildObservation` (`observe.ts:6268`) and via
+`manage_poultry status`'s `alerts` field.
+
+## The production-side economic consequence
+
+Because `layerLayMultiplier` is `min(1, …)`, a registered layer flock can never
+out-produce the unregistered baseline, and its own age clock decays after
+maturity. Over a 365-day horizon from registration (60 hens):
+
+| Path | Eggs/yr | Revenue (c) |
+|---|---|---|
+| Unregistered | 18,615 | 496,400 |
+| Registered | 16,734 | 446,235 |
+
+See F-01 in `findings-and-fixes.md`.

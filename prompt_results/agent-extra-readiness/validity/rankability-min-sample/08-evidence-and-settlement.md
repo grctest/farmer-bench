@@ -1,84 +1,78 @@
-# Stage 8 - Evidence and settlement over a 365-day year
+# 08 Evidence and settlement
+
+## Scope
 
 Does a fixed-seed 365-day year produce observable evidence that ranking rules
 are enforced, or is the annotation advisory?
 
-## What was and was not run
+## Runtime probes (fixed seed 1)
 
-Per the operator constraints, no 365-day season was executed in this audit;
-the fixed-seed probe is represented by the static caller chains below, which
-the prompt permits. The one runtime artifact cited is committed and read,
-not regenerated.
+1. **Single-attempt season, `--days 1`.**
+   `probes/probe-season-cli.seed1.out`
+   (`bun src/farmbench/cli.ts season --season probe-cli-seed1 --provider
+   scripted --model scripted-farmer --seed 1 --runs 1 --days 1`):
+   - exit 1, `Season validity evidence failed: ENOENT: no such file or
+     directory, scandir '.../results'`.
+   - manifest has two attempts (original + `:replacement`), both
+     `outcome: agent_failure`, `failureClass: harness_error`,
+     `excludedFromRanking: true`, `simulatedDays: null`, and
+     `harnessError: "Invalid run result record: /score/opening must NOT have
+     additional properties; ..."`.
+   - `leaderboard probe-cli-seed1` prints `Cannot build a ranked leaderboard:
+     every attempt was excluded`.
+2. **Two-seed 365-day season, `--days 365 --allow-small-sample`.**
+   `probes/probe-season-year.seed1.out`
+   (`--seed 1 --seed 2 --runs 1 --days 365 --allow-small-sample`):
+   - four attempts (two originals, two replacements), all `harness_error`,
+     `simulatedDays: null`.
+   - `Season report build failed ... Invalid run result record: /score/opening
+     must NOT have additional properties; ...` (exit 1).
+3. **Result-card contract, direct.**
+   `probes/probe-result-card-schema.seed1.out`
+   (`createRun({seed:'1'})` → `scoreFarmRun` → `createRunResultRecord`):
+   - score breakdown contains 32 keys including `fieldTileNavCents` and
+     `npcCapacityAdjustmentCents`;
+   - `reconcileNavBreakdown` is balanced (`differenceCents: 0`);
+   - `createRunResultRecord` throws the schema error above, on `opening`,
+     `terminal`, `openingBases`, and `terminalBases`.
 
-## Committed evidence that the long year settles
+## What the failed year still proves
 
-`docs/reference/scripted-year-baseline.json` (schemaVersion 2, driver
-`scripted_farm_year`, `days: 365`, `allFields: true`, seeds 1/2/3) records
-three completed 365-day attempts:
+- The manifest still records `outcome`, `failureClass`, `excludedFromRanking`,
+  `navBasis`, score bases, per-attempt content hashes and the season seal, so
+  the audit trail exists.
+- The ranking rule is wired at manifest time
+  (`season/attempt.ts:659` `shouldExcludeFromRanking`) and at board time
+  (`season/reports.ts:256` `isRankable`).
+- The V10 gate and publication blocks are real functions (probed directly in
+  stage 06/07) — they are not annotations.
 
-| seed | outcome | opening NAV | terminal NAV | profit | profitable |
-|------|---------|-------------|--------------|--------|------------|
-| 1 | completed | 35,110,638c | 12,064,668c | -23,045,970c | false |
-| 2 | completed | 35,110,638c | 7,602,436c | -27,508,202c | false |
-| 3 | completed | 35,110,638c | 18,512,657c | -16,597,981c | false |
+## What is broken or missing for an agent
 
-`scripts/check-reference-year.ts` recomputes these attempts through
-`runner/scripted.ts#runScriptedFarmYears` and fails on hash, outcome or
-profitability drift; `lat.md/validity-evidence.md#Baselines` documents the
-same three unprofitable seeds. This proves the 365-day engine loop completes
-and scores, but it is not a ranked season: the scripted driver never enters a
-leaderboard.
+- **No fixed-seed year can produce a rankable outcome** in the current tree:
+  the P0 schema defect fails every attempt before day 1. Therefore there is no
+  observable evidence of a *completed* ranked year, only harness-error
+  manifests and a refused report.
+- **The season evidence step aborts instead of reporting**: with no `results/`
+  directory, `loadRunResultRecords` throws ENOENT (`results.ts:1005`) and the
+  season CLI exits before writing `validity.json` or `report.json`. A small
+  season therefore yields no structured gate verdict.
+- **The season receipt never contains V10** (see stage 06/07).
 
-## Evidence chain for rankability enforcement
+## Fixes
 
-Static chain, seed-independent:
+1. F1 (P0): add the two NAV buckets to `NavBreakdownSchema` — this unblocks the
+   whole year, result cards, leaderboards and settlement evidence.
+2. F2 (P1): make `loadRunResultRecords` treat a missing `results/` directory as
+   an empty list so a fresh data dir yields a structured validity report
+   instead of an abort.
+3. F4 (P1): emit V10 in the season release report.
+4. Add an end-to-end regression test that runs a fixed-seed short season with a
+   scripted provider and asserts: manifest outcomes, result cards written under
+   `results/`, leaderboard built, `smallSample` annotation at 4 and a hard block
+   with `publication: true`.
 
-1. `season/cli.ts#runSeasonCli` -> `season/orchestration.ts#orchestrateSeason`
-   -> `season/attempt.ts#executeAttempt` -> `scoreFarmRun` + `seasonFailureClass`
-   + `shouldExcludeFromRanking` -> `AttemptManifest`.
-2. `orchestrateSeason` -> `writeSeasonManifest` (`season/manifests.ts`) ->
-   `readSeasonManifest` re-derives each `contentHash` and the archive seal.
-3. `buildSeasonReport` -> `buildSeasonLeaderboard` -> `buildLeaderboard`
-   (rankable filter, provenance identity, median) -> `writeSeasonReport` +
-   `writeLeaderboard`.
-4. `farmbench publish` -> `validity/publish-gate.ts#evaluatePublicationGate`
-   -> `evaluateValidityGates` -> `evaluateRankedSample` (V10), with the count
-   read from `--board`.
+## Evidence classes
 
-The V10 evidence string is observable:
-`rankedAttempts=<n>; minimum=5; smallRankedSample=<bool>; recomputed=<match|mismatch|unavailable|verifier missing>`
-(`validity/gates.ts:640`).
+`source-verified`, `runtime-probed`, `docs-verified`.
 
-## What works
-
-- A fixed seed produces a deterministic, replayable year (seeded RNG streams,
-  canonical hashing; see `lat.md/simulation.md#Determinism` and the committed
-  reference hashes).
-- The attempt manifest is sealed, and the season report is derived from
-  sealed manifests rather than from live state.
-- On the publication path V10 is always present and fails closed: without a
-  board the verifier is `null`, so a one-run board cannot be published.
-
-## What is broken
-
-- **RB-01 (High).** The documented harness-failure replacement never runs in
-  the shipped season path, so a year containing a harness crash does not
-  produce the replacement evidence the docs promise.
-- **RB-03 (High).** V10's evidence is only as good as an unbound `--board`
-  file; a season with fewer than five ranked runs per model can still pass
-  with an unrelated board.
-- **RB-06 (Medium).** With the default `--runs 1`, the long year is executed
-  and then the report gate throws, so the observable end state is a manifest
-  with no published leaderboard.
-- **RB-15 (Low).** The release workflow cannot satisfy V10 because it never
-  supplies a board, so the end-to-end release evidence chain always stops at
-  `validity-publish`.
-
-## Verdict
-
-The 365-day simulation and settlement loop is real and reproducible. The
-ranking rules are enforced in the publication gate, but the evidence they
-consume is not bound to the season, and the surrounding paths (default run
-count, CLI leaderboard, dashboard display, harness replacement) present the
-small sample with an annotation rather than a block. The annotation is
-advisory everywhere except `season run`'s report build and `farmbench publish`.

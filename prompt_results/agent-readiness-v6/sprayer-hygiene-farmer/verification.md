@@ -1,71 +1,112 @@
 # Verification
 
-Evidence basis: seed: none drawn (source-only audit; no dispatcher probe authorized) · rulesetId: realism_v1 · opening scenario: standard · horizon: 365 days (1,460 ticks)
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree for `prompts/scenario-prompts/36-sprayer-hygiene-farmer.md`. No fixed-seed dispatcher probe was executed, no live model provider was invoked, and `bun test` was not run.
 
-## Method
+**Evidence parameters:** seed — none exercised; ruleset — `realism_v1` (default); opening — canonical catalog starting state; horizon — 365 days.
 
-1. Read the design graph required by the prompt (non-test Markdown under `lat.md/`, plus
-   `README.md` and `CHANGELOG.md`) and formed findings from it before consulting any audit
-   output. No `plans/` or `deferred/` material was read.
-2. Adopted the chemical-handling steward persona and traced each section-3 stage through the
-   public surface: `TOOL_REGISTRY` → `providerVisibleTools` → `availableToolsForState` →
-   `normalizeToolArgKeys` → `validateToolArgs` → `invokeTool` → handler → engine mutation →
-   scheduler/Night caller → observation → ledger/NAV → invariants.
-3. Re-derived every finding from current source. Prior-audit IDs (H-36-1, H-36-2, L-36-5,
-   L-36-7) appear only as crosswalk labels from the audit prompt's notes; no prior report was
-   used to establish status.
+## Source symbol anchors (prompt §4)
 
-## Evidence classes used
+All 55 cited anchors resolve: file present, symbol present, exported, and referenced beyond its own declaration.
 
-| Class | Meaning | Used for |
-| --- | --- | --- |
-| source-verified | Read from current source and traced to callers | Every finding except where noted |
-| committed-artifact | A checked-in artifact, dated, not proof of current runtime | `docs/reference/scripted-year-baseline.json` (seeds 1–3, lens seed 3), `docs/reference/tools/field-work-17.json` (schema shard) |
-| runtime-probed | Executed dispatcher probe on a fixed seed | **None** — not authorized |
-| historical | Prior report claim | Only the prompt's crosswalk labels |
+| Anchor | File | Symbol | Exported | Occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock` | yes | yes | yes | 3 |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes | 7 |
+| `src/farmbench/engine/sprayer-hygiene.ts#PRODUCT_MODE` | yes | yes | yes | 2 |
+| `src/farmbench/engine/sprayer-hygiene.ts#registerSprayer` | yes | yes | yes | 5 |
+| `src/farmbench/engine/sprayer-hygiene.ts#changeoverReason` | yes | yes | yes | 9 |
+| `src/farmbench/engine/sprayer-hygiene.ts#cleanSprayer` | yes | yes | yes | 4 |
+| `src/farmbench/engine/sprayer-hygiene.ts#disposeRinsate` | yes | yes | yes | 3 |
+| `src/farmbench/engine/sprayer-hygiene.ts#recordContamination` | yes | yes | yes | 3 |
+| `src/farmbench/engine/sprayer-hygiene.ts#notifyPollinators` | yes | yes | yes | 3 |
+| `src/farmbench/engine/sprayer-hygiene.ts#inventoryPesticide` | yes | yes | yes | 3 |
+| `src/farmbench/engine/sprayer-hygiene.ts#storageEfficacyFactor` | yes | yes | yes | 6 |
+| `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` | yes | yes | yes | 3 |
+| `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder` | yes | yes | yes | 5 |
+| `src/farmbench/engine/sprayer-hygiene.ts#pollinatorNoticeActive` | yes | yes | yes | 8 |
+| `src/farmbench/engine/sprayer-hygiene.ts#sprayEfficacyMultiplier` | yes | yes | yes | 6 |
+| `src/farmbench/engine/agronomy-spray-efficacy.ts#sprayEfficacyForField` | yes | yes | yes | 4 |
+| `src/farmbench/engine/application-constraints.ts#CROP_PROTECTION_LABELS` | yes | yes | yes | 39 |
+| `src/farmbench/engine/application-constraints.ts#checkApplicationLabel` | yes | yes | yes | 11 |
+| `src/farmbench/engine/application-constraints.ts#LABEL_VIOLATION_CODE` | yes | yes | yes | 6 |
+| `src/farmbench/engine/application-constraints.ts#CROP_STAGE_LADDER` | yes | yes | yes | 14 |
+| `src/farmbench/engine/application-constraints.ts#stageAllowed` | yes | yes | yes | 8 |
+| `src/farmbench/engine/application-constraints.ts#DRIFT_MIN_WIND_MPH` | yes | yes | yes | 7 |
+| `src/farmbench/engine/application-constraints.ts#bufferMet` | yes | yes | yes | 8 |
+| `src/farmbench/engine/application-constraints.ts#reiUntilTickFromHours` | yes | yes | yes | 7 |
+| `src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray` | yes | yes | yes | 11 |
+| `src/farmbench/engine/application-constraints.ts#RESISTANCE_SAME_MODE_TRIP` | yes | yes | yes | 5 |
+| `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks` | yes | yes | yes | 6 |
+| `src/farmbench/tools/work-order-label-checks.ts#checkZoneSprayBlocks` | yes | yes | yes | 4 |
+| `src/farmbench/tools/work-order-label-checks.ts#checkStandardSprayBlocks` | yes | yes | yes | 7 |
+| `src/farmbench/tools/work-order-label-checks.ts#BLOCKING_LABEL_REASONS` | yes | yes | yes | 2 |
+| `src/farmbench/tools/work-order-label-checks.ts#isBlockingLabelReason` | yes | yes | yes | 2 |
+| `src/farmbench/engine/weather.ts#driftDepositionFactor` | yes | yes | yes | 12 |
+| `src/farmbench/engine/community.ts#driftComplaintRisk` | yes | yes | yes | 12 |
+| `src/farmbench/engine/community.ts#recordNeighbourComplaint` | yes | yes | yes | 14 |
+| `src/farmbench/engine/community.ts#adjustNeighbourStanding` | yes | yes | yes | 17 |
+| `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints` | yes | yes | yes | 7 |
+| `src/farmbench/engine/finance/compliance-night.ts#inspectionLotteryNight` | yes | yes | yes | 3 |
+| `src/farmbench/engine/sprayer-hygiene.ts#sprayerHygieneAlerts` | yes | yes | yes | 3 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 43 |
+| `src/farmbench/engine/state/invariants-extra.ts#assertSprayerHygieneState` | yes | yes | yes | 3 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 32 |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | 45 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 27 |
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes | yes | 13 |
+| `src/farmbench/tools/registry.ts#providerVisibleTools` | yes | yes | yes | 10 |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | 13 |
+| `src/farmbench/tools/registry.ts#availableToolsForState` | yes | yes | yes | 5 |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes | yes | 3 |
+| `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | yes | 8 |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | yes | 40 |
+| `src/farmbench/engine/sprayer-hygiene.ts#PESTICIDE_STORAGE_CENTS_PER_L` | yes | yes | yes | 2 |
+| `src/farmbench/engine/sprayer-hygiene.ts#STORAGE_EFFICACY_HALF_LIFE_DAYS` | yes | yes | yes | 2 |
+| `src/farmbench/engine/application-constraints.ts#sprayDriftDecision` | yes | yes | yes | 9 |
 
-## Deliberately not run
+## Dead exports found in the same audit (not prompt anchors)
 
-- No `bun test` and no test file execution.
-- No full `check` chain (`tsc`, lint, architecture, reference-year, golden).
-- No live model provider and no dispatcher probe. `authorized-probe.ts#assertProbeAuthorized`
-  would gate any recording; nothing was recorded.
-- No fixed-seed 365-day persona run, so no terminal hygiene state, NAV, ledger or invariant
-  result is observed. Every "durable" or "repeatable" verdict is therefore source-derived or
-  explicitly unverified.
+| Symbol | Declared | Production callers |
+|---|---|---|
+| `src/farmbench/engine/sprayer-hygiene.ts#sprayResidueRefusal` + `RESIDUE_REFUSAL` | line 464 | **0** (SH-04) |
+| `src/farmbench/engine/sprayer-hygiene.ts#sprayChangeoverRefusal` | line 320 | **0** (SH-10) |
+| `src/farmbench/engine/sprayer-hygiene.ts#recordBoomSpill` / `#containBoomSpill` / `#boomSpillContained` | lines 508/540/572 | **0** (SH-08) |
 
-## Verified from source (summary)
+## Source files cited
 
-| Area | Result |
-| --- | --- |
-| Registry exposure | `manage_sprayer` registered once at order 93.1 in `field_work`, phase `M/A/E`, no availability predicate; `spray_field` at order 15; `get_spray_stop_status` at order 1.96; `get_notices` at order 4. |
-| Provider schema | `manage_sprayer` is narrowed by `mutationToolArgKeys` to a handful of keys (confirmed by the committed shard). |
-| Dispatch path | One guard order in `invokeToolCore`; unregistered handler codes become `HARNESS_ERROR`. |
-| Changeover | Booking-time only; no activation re-check; unregistered machines skip; override silent. |
-| Residue refusal | `sprayResidueRefusal` has no caller. |
-| Elevator parity | `settle_elevator` omits the shared lot hold gate. |
-| Pollinator notices | `apiaryId` write-only; validity year-scoped; cap permanent. |
-| Storage | Expiry truncated to the year; records never consumed; efficacy by product id. |
-| Rinsate | Lifetime cap; fine misposted; illegal branch dominated. |
-| Label policy | Actual default strict; published readout standard; caller buffer can zero the setback. |
-| Standing/Night | Drift → complaint → standing → terms and the inspection lottery are live; rejected bookings leak violations. |
-| Scoring | No sprayer-hygiene bucket in `computeNav`/`scoreFarmRun`. |
+- `src/farmbench/engine/agronomy-spray-efficacy.ts` — present
+- `src/farmbench/engine/application-constraints.ts` — present (also `src/farmbench/engine/sprayer-hygiene.ts`, `src/farmbench/engine/community.ts`)
+- `src/farmbench/engine/crop-interventions.ts` — present
+- `src/farmbench/engine/crop-operations.ts` — present
+- `src/farmbench/engine/finance/compliance-night.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/sprayer-hygiene.ts` — present
+- `src/farmbench/engine/state/invariants-extra.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/weather.ts` — present
+- `src/farmbench/runner/dispatcher.ts` — present
+- `src/farmbench/runner/tool-validation.ts` — present
+- `src/farmbench/tools/input-schema-fallbacks.ts` — present
+- `src/farmbench/tools/registry-types.ts` — present
+- `src/farmbench/tools/registry-work-orders.ts` — present
+- `src/farmbench/tools/registry.ts` — present
+- `src/farmbench/tools/registry/field-work-resistance.ts` — present
+- `src/farmbench/tools/registry/field-work.ts` — present
+- `src/farmbench/tools/registry/sprayer-hygiene.ts` — present
+- `src/farmbench/tools/work-order-label-checks.ts` — present
 
-## Not verified / not re-probed
+## lat.md references
 
-- Runtime behaviour of every path above: no probe was authorized, so success is never claimed.
-- A full-season terminal state, profitability, or whether a real agent can reach the caps.
-- Grid/spatial parity, persistence round-trips, and multi-year behaviour (source-only reasoning
-  for the year-boundary findings).
-- The committed reference artifact's `ruleset: standard` label: it is the artifact's own dated
-  label; the current engine resolves only `realism_v1`. The artifact is cited as dated evidence
-  for its seeds/horizon and unprofitability, not as a current-ruleset result.
-- Prior-audit status: no earlier audit folder was read, so continuity is limited to the IDs the
-  prompt's implementation notes named.
+`lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/compliance-trade.md`, `lat.md/crop-operations.md`, `lat.md/crops.md`, `lat.md/precision-agronomy.md`, `lat.md/community-welfare.md`, `lat.md/weather.md`, `lat.md/finance.md`, `lat.md/lat.md`, `lat.md/provenance-integrity.md`, `README.md`, `CHANGELOG.md` — all present and read.
 
-## Reproduction without running the benchmark
+## Summary
 
-Each finding in `findings-and-fixes.md` names the exact symbol and the positive/negative
-scenario a maintainer can turn into a test. To re-check the source claims, read the named
-symbol (for example `src/farmbench/engine/sprayer-hygiene.ts#registerSprayer`) and confirm the
-cited branch; no execution is required for the source-verified rows.
+- Prompt source anchors checked: 55
+- Missing anchors: 0
+- Unexported anchors: 0
+- Dead other exports found: 5 (`sprayResidueRefusal`, `sprayChangeoverRefusal`, `recordBoomSpill`, `containBoomSpill`, `boomSpillContained`)
+- Runtime probes: 0 (not authorised, not run)
+- Model providers: none

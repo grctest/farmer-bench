@@ -1,0 +1,224 @@
+{
+  "seed": "1",
+  "order": {
+    "ok": true,
+    "code": "PARTIAL_FILL",
+    "data": {
+      "id": "PO-000002",
+      "dueDay": 2,
+      "dueYearIndex": 0,
+      "kind": "input_delivery",
+      "amountCents": 342,
+      "productId": "layer-ration",
+      "quantity": 9,
+      "unit": "kg",
+      "inventoryLotId": "L-PO-000002",
+      "supplierId": "coop_standard",
+      "supplierStandingKey": "input_supplier:coop_standard",
+      "supplierStandingScore": 50,
+      "supplierStandingPriceMultiplier": 1,
+      "supplierStandingDelta": 1,
+      "etaTick": 4,
+      "costCents": 342,
+      "grossCostCents": 342,
+      "discountCents": 0,
+      "unitPriceCents": 38,
+      "priceMultiplier": 1,
+      "priceIndexId": "feed",
+      "commodityMovePct": 0,
+      "betaCommodity": 0.45,
+      "betaEnergy": 0.05,
+      "energyMovePct": 0,
+      "priceShockApplied": false,
+      "depositCents": 0,
+      "refugeChecked": false,
+      "refugeCompliant": null,
+      "rationingPct": 100,
+      "substituteUsed": false,
+      "requestedQuantity": 10,
+      "fulfilledQuantity": 9,
+      "supplierStockUnits": 500000
+    }
+  },
+  "afterOrder": {
+    "pendingInputs": [
+      {
+        "productId": "layer-ration",
+        "quantity": 9,
+        "dueDay": 2,
+        "dueYearIndex": 0
+      }
+    ],
+    "v6LogisticsPendingInputs": 0,
+    "v6Logistics": {
+      "queuedWorkOrders": 0,
+      "pausedWorkOrders": 0,
+      "pendingInputs": 0,
+      "enablingTool": "schedule_delivery"
+    }
+  },
+  "stateScheduled": [
+    {
+      "id": "PO-000002",
+      "kind": "input_delivery",
+      "productId": "layer-ration",
+      "quantity": 9,
+      "dueDay": 2,
+      "dueYearIndex": 0
+    }
+  ],
+  "feed": {
+    "ok": true,
+    "code": "OK",
+    "herdCare": [
+      {
+        "herdId": "H-001",
+        "due": [
+          "water_reserve_empty"
+        ],
+        "beddingAgeDays": null,
+        "neglected": false,
+        "healthPenaltyPerDay": 0,
+        "withdrawalTicks": 0,
+        "housingHeadroom": null,
+        "enablingTool": "husbandry_task",
+        "dueYearIndex": 0,
+        "dueDay": 1,
+        "lastDone": null,
+        "overdueDays": 0,
+        "daysUntilDue": 0
+      }
+    ]
+  },
+  "water": {
+    "ok": true,
+    "code": "OK",
+    "herdCare": []
+  },
+  "hire": {
+    "ok": true,
+    "code": "OK",
+    "data": {
+      "id": "W-1",
+      "role": "operator",
+      "skill": 1.12,
+      "hourlyWageCents": 1800,
+      "shiftHours": 8,
+      "fatigue": 0,
+      "payAccruedCents": 0,
+      "employed": true,
+      "certifications": [],
+      "hiredDay": 1,
+      "hiredYearIndex": 0,
+      "morale": 75,
+      "hiringCostCents": 6250,
+      "urgencyPremiumCents": 1250,
+      "hiringBaseCents": 5000,
+      "seasonPhase": "calving",
+      "clockDerivedSeasonPhase": "calving",
+      "ignoredArgs": {
+        "skill": 1.2
+      },
+      "surgeMultiplier": 1.25,
+      "marketPoolSize": 9,
+      "wageBasis": "caller",
+      "onboardingDays": 0,
+      "rampDaysRemaining": 0,
+      "reliabilityScore": 0.85,
+      "noShowProb": 0.15000000000000002,
+      "workersCompCovered": true
+    }
+  },
+  "crewReadiness": [
+    {
+      "workerId": "W-1",
+      "ppeEligible": true,
+      "ppeFactor": 1,
+      "ppeStocked": false,
+      "role": "operator",
+      "skill": 1.12,
+      "fatigue": 0,
+      "resignationRisk": 0,
+      "managerId": "W-owner",
+      "morale": 75,
+      "performance": {
+        "score": 0.85,
+        "tier": "strong",
+        "moraleBand": "engaged",
+        "resignationRisk": 0,
+        "tasksCompleted": 0,
+        "coachingCount": 0,
+        "warningCount": 0,
+        "reworkCount": 0,
+        "incidentCount": 0,
+        "reliabilityScore": 0.85
+      },
+      "certifications": [],
+      "certAttempts": 0,
+      "nextAttemptDay": null,
+      "certExamPassProbabilities": {
+        "sprayer_applicator": 0.7,
+        "wps_handler": 0.7,
+        "cdl": 0.7,
+        "equipment_training": 0.7,
+        "livestock_safety": 0.7,
+        "vet_assistant": 0.7
+      },
+      "spendLimitCents": null,
+      "specialty": null,
+      "stockChoresQualified": [],
+      "dutyCount": 0,
+      "overdueDutyIds": [],
+      "standingDuties": [],
+      "dutyStatus": "none",
+      "lastHoursWorked": 0,
+      "nightExposureCount": 0,
+      "nightWorkExposure": 0,
+      "parlorQualified": false,
+      "hourlyWageCents": 1800,
+      "noShowProb": 0.15000000000000002,
+      "hoursUsedToday": 0,
+      "shiftHours": 8,
+      "overtimeMultiplier": 1.5,
+      "cdlExemptMiles": 150,
+      "activeLoad": null,
+      "queuedHauls": [],
+      "blockedHauls": [],
+      "qualifiedOperations": [],
+      "directReports": [],
+      "spanUsed": 0,
+      "spanLimit": 0,
+      "reviewThreshold": null,
+      "autoVerify": false,
+      "taskReviewScore": null,
+      "payAccruedCents": 0,
+      "withheldPayCents": 0,
+      "payrollOverdueDays": 0,
+      "assessedPenaltyCents": 0,
+      "lastPenaltyNight": null,
+      "rampDaysRemaining": 0
+    }
+  ],
+  "workerState": {
+    "id": "W-1",
+    "role": "operator",
+    "skill": 1.12,
+    "hourlyWageCents": 1800,
+    "shiftHours": 8,
+    "fatigue": 0,
+    "payAccruedCents": 0,
+    "employed": true,
+    "certifications": [],
+    "hiredDay": 1,
+    "hiredYearIndex": 0,
+    "morale": 75
+  },
+  "cashFlowAfter": {
+    "horizonDays": 14,
+    "payableCents": 54000,
+    "overdueCents": 0,
+    "lineHeadroomCents": 5000000,
+    "runwayDays": null,
+    "critical": false
+  }
+}

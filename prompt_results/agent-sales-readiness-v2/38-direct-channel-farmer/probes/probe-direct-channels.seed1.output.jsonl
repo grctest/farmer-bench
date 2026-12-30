@@ -1,0 +1,17 @@
+{"label":"channels_all","code":"OK","directCsa":{"headlinePremiumPct":22,"effectivePremiumPct":11,"buyerStanding":50,"soldToday":0,"capacity":600,"remainingCapacity":600,"gateSatisfied":true,"saleUnit":"bu","counterKey":"direct_csa:*:bu"},"foodHub":{"requires_certification":"local_csa","gateSatisfied":false,"effectivePremiumPct":4}}
+{"label":"observation","code":"OK","hasSalesSlice":true,"salesKeys":["saleableLots","gradeDiscountLadder","assetSales"],"opportunitiesWithSellDirect":[],"channelCatalogueFields":["id","name","channelType","cropIds"],"channelCatalogueHasPremiumOrCapacity":false}
+{"label":"sale_100bu","code":"OK","priceCentsPerUnit":511,"basePriceCentsPerUnit":460,"standing":50,"nextStanding":48,"labourCents":4500,"revenueCents":51100,"remainingCapacity":500,"counterKey":"direct_csa:corn:bu:0:1","cashDelta":46600,"cashDeltaMinusRevenuePlusLabour":-9000}
+{"label":"read_after_sale_crop_filtered","soldToday":0,"remainingCapacity":600,"buyerStanding":50,"counterKey":"direct_csa:corn:bu"}
+{"label":"read_after_sale_unfiltered","soldToday":100,"remainingCapacity":500,"buyerStanding":50}
+{"label":"caller_supplied_price","code":"VALIDATION_ERROR","ignoredArgs":["priceCents","priceCentsPerUnit"]}
+{"label":"day2_sale_100bu","code":"OK","priceCentsPerUnit":511,"standing":50,"nextStanding":48,"remainingCapacity":500,"buyerStandingAfter":48}
+{"label":"capacity_after_600","fillCode":"OK","fillRemaining":0,"overCode":"CAPACITY_EXCEEDED","overData":{"channel":"direct_csa","crop":"corn","requested":1,"remaining":0,"reason":"channel daily capacity is filled for this channel and day","enablingTool":"end_day"}}
+{"label":"food_hub_before_cert","code":"CERTIFICATION_REQUIRED","data":{"channel":"food_hub","required":"local_csa"}}
+{"label":"apply_local_csa","code":"OK","data":{"applicationId":"CERT-0-90-1","certificationId":"local_csa","name":"Local / CSA","feeCents":32000,"transitionYears":0,"daysRemaining":0,"premiumPct":12,"annualRecordRequirement":1,"expectedRecords":1}}
+{"label":"food_hub_gate_after_apply","gateSatisfied":true,"requires_certification":"local_csa","effectivePremiumPct":4}
+{"label":"food_hub_sale_after_apply","code":"OK","data":{"priceCentsPerUnit":478,"basePriceCentsPerUnit":460,"certificationPremiumPct":0,"premiumWithheldReason":"No 12% certification premium paid: records incomplete for [CERT-0-90-1]; audit-suspended: [CERT-0-90-1]","standing":50}}
+{"label":"log_cert_record_field","applicationId":"CERT-0-90-1","code":"VALIDATION_ERROR","data":{"applicationId":"CERT-0-90-1","reason":"evidence must reference completed field/herd work on or before the declared day"}}
+{"label":"schedule_delivery_direct_csa","code":"OK","data":{"id":"DELIVERY-1","dueDay":5,"dueYearIndex":0,"kind":"delivery","amountCents":null,"productId":"direct_csa","quantity":50,"unit":"bu"}}
+{"label":"sale_with_today_delivery_booking","code":"OK","standing":50,"nextStanding":52,"priceCentsPerUnit":511}
+{"label":"sale_with_future_delivery_booking","bookCode":"OUT_OF_HOURS","code":"OK","standing":52,"nextStanding":50}
+TOTAL_ROWS 16

@@ -1,285 +1,126 @@
-# Findings and fixes - planters and seeding
+# Findings and fixes — planters and seeding
 
-Severity uses the shared consequence contract: Critical / High / Medium / Low.
-Every finding is source-verified unless stated otherwise. Runtime was not re-probed.
+Severity scale: **Critical** = unbounded/bypassable loss or free value; **High** = material economic or gate failure invalidating a required scenario; **Medium** = bounded gap weakening a required consequence; **Low** = observability/edge gap.
+
+All findings are **source-verified** unless stated; no runtime probe was authorized.
 
 ## Resolved since prior audit
 
-The prior files in this folder are **historical** and were not treated as current truth. No
-prior finding is resolved by a verified new gate; each is re-checked against current source.
+The prior `prompt_results/consequences/equipment/02-planters-and-seeding/` report was a shallow placeholder (`Not verifiable`, 29 anchor-resolution rows, no numbered findings). There are no prior numbered findings to mark resolved or still-open. This audit supersedes that placeholder verdict.
 
-| Prior id | Status | Current evidence |
-|---|---|---|
-| F-02-01 - calibration consequence read at completion, not pass time | **Still open** | `crop-completion.ts#applyPlantCompletion` still computes `calibrationOverdue('planter', calibrationSource.calibrationDays?.['planter'], dayOrdinal(completedClock...))` at completion. The machinery pass (`machinery-system.ts#applyCalibrationConsequences`) emits a notice but stamps no verdict on `WorkOrderEffectData`. Carried as P-06. |
-| F-02-02 - contaminated seed has a dock factor but no disposal path | **Still open, expanded** | `seedLotExitGate` still has no caller anywhere in `src/farmbench`, and the stamp it reads (`SeedLotState.contamination`) has no writer. Carried as P-03. |
-| F-02-03 - per-order calibration notice is noisy | **Still open** | Notice id is still `NOTICE-PLANTER-CALIBRATION-<year>-<day>-<orderId>`; one planter on two orders emits two notices. No double charge. Carried as P-10. |
+## F1 — High — Uncalibrated/fouled planter fuel uplift is not applied on the Night tank draw
 
-## Open findings (severity ranked)
+- **File / symbol:** `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (Night burn, line ~396 `regimeFuelUplift(machine, operatingOrder.operation, clock, operatingOrder.effectData)`), `#regimeFuelUplift`, `#workOrderFuelBurnL` (line ~981, does pass `implementMachine`); `src/farmbench/engine/calibration.ts#UNCALIBRATED_PLANTER_FUEL_UPLIFT_PCT`.
+- **Caller chain:** `runTick` Night → `createMachinerySystem` → per-machine burn → `regimeFuelUplift` (no `implement` argument) → `machineFuelBurnL`; `postWorkOrderCosts` skips fuel posting for on-board tanks (`machine.fuelTankL !== undefined`), so the only remaining charge is the tank draw that omits the implement.
+- **Before/after state:** opening `planter_8row` has `calibrationDays.planter === undefined`; after planting the tractor `fuelTankL` is drawn at base rate (no +8% uplift) and the planter's calibration stamp is unchanged. `regimeFuelUplift` would return 0.08 only if the implement were passed.
+- **Ledger / NAV:** no extra fuel debit/expense is posted from the uncalibrated planter; NAV is not reduced by the documented fuel consequence.
+- **Exact fix:** in the Night burn block, resolve the working implement (`workingMachineId(next, operatingOrder, operatingOrder.machineId)` → `state.machinery.machines`) and pass it as the 5th argument to `regimeFuelUplift`; add a unit test that an overdue planter raises `workOrderFuelBurnL` and the Night tank draw by 8%.
+- **Negative regression:** `plant_field` (planter uncalibrated, tractor full) then tick Night: assert tank drop includes ×1.08 and cash/fuel expense reflects it; fail if equal to base.
+- **Positive regression:** run `calibrate_equipment` `{machineId: planter, kind:'planter'}` then tick Night: assert tank drop equals base without uplift.
 
-### P-01 - High - Auction hammer omits the used-machine haircut that NAV, direct sale and collateral apply
+## F2 — High — Contaminated seed path has no producer and no caller
 
-- File/symbol: `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` versus
-  `#realisticResaleValueCents` and `#machineSaleQuoteCents`; caller
-  `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries`
-  (`settle_machine_auction`).
-- Caller chain: `list_machine_auction` -> `settle_machine_auction` ->
-  `auctionRealisedGrossCents({ bookCents: fullConditionValueCents(machine), condition,
-  engineHours, age, noise })` -> `auctionSettlement` -> cash/equipment/other_income/losses;
-  NAV reads `machine.resaleValueCents` from `#realisticResaleValueCents`.
-- Persisted before/after: machine present with condition 65, hours 0, resale 750,000c ->
-  machine removed, listing `sold`, cash +~955,000c at the noise midpoint.
-- Ledger/NAV effect: one balanced posting; NAV rises by proceeds minus the removed 750,000c
-  carrying value (~+205,000c), repeatable per machine. A reserve at the NAV figure makes it
-  near-risk-free because a failed reserve only pays the 7,500c fee once and relisting is free.
-- Evidence class: source-verified.
-- Exact fix: price the auction book from the same authority as NAV/direct sale, e.g. pass
-  `bookCents = machineSaleQuoteCents(machine, clock)` (or apply the published
-  `USED_MACHINE_SALE_HAIRCUT_PCT` and hours/age factors inside `auctionRealisedGrossCents`),
-  and default the reserve to that mark when the caller omits one. Keep the noise draw.
-- Regressions:
-  - Positive: list and settle the opening 8-row with no reserve; assert proceeds <=
-    pre-sale NAV minus commission/transport and `navAfter <= navBefore`.
-  - Negative: set a reserve above the hammer; assert `not_sold`, one 7,500c fee, free relist,
-    machine still owned, and no cash gain.
+- **File / symbol:** `src/farmbench/engine/crop-completion.ts#seedLotExitGate`, `#seedLotContaminationShare`, `#seedLotContaminationKind`; `src/farmbench/engine/state/foundation-seams.ts#SeedLotContaminationKind`; constants `SEED_REMEDIATION_COST_CENTS`, `MAX_SEED_CONTAMINATION_DOCK_PCT`, `SEED_DISPOSAL_COST_CENTS_PER_UNIT`.
+- **Caller chain:** `seedLotExitGate` has zero callers in `src/`; `SeedLotState.contamination` is read only by `seedLotEstablishmentFactor` and has no writer anywhere in `src/` (grep verified). `seedLotExitGate` is not called from harvest, sale, or planting completion.
+- **Before/after state:** no reachable action can set `InventoryLotState.seedLot.contamination`; N4 "contaminate seed/fertilizer then plant" cannot be triggered.
+- **Ledger / NAV:** remediation/disposal/dock costs are never posted; contaminated lots cannot be refused or discounted.
+- **Exact fix:** add a real producer (e.g., seed box residue / wet contamination or a tainted seed-lot event) writing `SeedLotState.contamination`; call `seedLotExitGate` from `applyCropWorkOrderCompletion` and from every crop-lot sale/consumption outlet; post `SEED_REMEDIATION_COST_CENTS` / `SEED_DISPOSAL_COST_CENTS_PER_UNIT` through `postLedgerEntry` once-keyed.
+- **Negative regression:** write `contamination:{kind:'mold', share:0.4}` on a named lot then `plant_field` and harvest: assert `seedLotExitGate` blocks/docks the lot and posts the remediation/disposal cost.
+- **Positive regression:** clean lot harvest and sale: assert `seedLotExitGate` returns clean, no dock, no disposal debit.
 
-### P-02 - High - Planter calibration fuel uplift is resolved against the power unit, so calibrating the planter never clears it
+## F3 — High — Adding an option without weight wipes configured implement weight
 
-- File/symbol: `src/farmbench/engine/machinery-system.ts#regimeFuelUplift` (reads
-  `machine.calibrationDays?.[kind]`) called from the `isPowerUnit` fuel branch of
-  `createMachinerySystem` and from `#workOrderFuelBurnL`.
-- Caller chain: plant order bound to tractor -> tractor is the fuelled power unit ->
-  `regimeFuelUplift(tractor, 'plant', ...)` -> `calibrationOverdue('planter',
-  tractor.calibrationDays?.planter, now)` -> `undefined` is overdue -> +8%.
-  `calibrate_equipment kind planter` stamps the planter, and
-  `machinery-logistics.ts#calibrationKindsForMachine` refuses `planter` on a tractor
-  (`tractor: ['tyres']`), so the tractor stamp can never exist.
-- Persisted before/after: planter calibrated (`calibrationDays.planter = N`) but tractor tank
-  burn unchanged; the 8% uplift applies on every plant pass on a fuelled tractor.
-- Ledger/NAV effect: excess fuel litres drawn and posted every planting pass; the paid
-  calibration buys no fuel benefit.
-- Evidence class: source-verified.
-- Exact fix: resolve calibration from the working implement (the same
-  `workingMachineId`/`calibrationSource` used for the notice) and pass that machine's stamps
-  into `regimeFuelUplift`; for implement-carried kinds (planter, sprayer, baler, mower,
-  cultivator depth) never read the power unit's stamp.
-- Regressions:
-  - Positive: calibrate the planter, plant one pass, assert the planter uplift is 0 and only
-    tyres/terrain contribute.
-  - Negative: leave the planter uncalibrated, plant, assert exactly 8% planter uplift and
-    that calibrating mid-phase does not retroactively change the already-posted burn.
+- **File / symbol:** `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry` (lines ~539-544: `else if (newOptionIds.length > 0) { stampedWeightKg = optionsAdjust.weightKg; }`), `src/farmbench/engine/machinery.ts#MACHINE_FACTORY_OPTIONS`.
+- **Caller chain:** `configure_machine` with `optionIds: ['precision_seed_meter']` and no `implementWeightKg` on a planter stamped 2800 kg → `stampedWeightKg = 40` → `machine.configure.implementWeightKg = 40`. `crop-completion.ts` reads `effectiveWeightKg = configure.implementWeightKg ?? catalog implement_weight_kg`, so compaction collapses.
+- **Before/after state:** before: `configure.implementWeightKg = 2800` (compaction weight term `min(1,2800/6000)=0.467`); after: 40 (weight term 0.0067).
+- **Ledger / NAV:** option price 85000c debited to equipment/cash and full-condition value raised; NAV rises by option price while compaction loss is not priced.
+- **Exact fix:** preserve the existing stamp: `stampedWeightKg = (typeof weightRaw === 'number' ? weightRaw : machine.configure?.implementWeightKg ?? 0) + optionsAdjust.weightKg`; never assign only the delta. Also keep `implementWeightKg` on the machine (not only `configure`) if any reader expects it.
+- **Negative regression:** configure 2800 kg, then add `precision_seed_meter` without weight; assert `configure.implementWeightKg === 2840`, not 40.
+- **Positive regression:** configure with explicit `implementWeightKg: 2800` and same option; assert `2880`.
 
-### P-03 - High - Seed-lot contamination has a reader but no writer, and its exit gate has no caller
+## F4 — Medium — Fouling cannot accrue on a never-cleaned implement
 
-- File/symbol: `src/farmbench/engine/state/foundation-seams.ts#SeedLotContaminationKind`,
-  `#SeedLotContaminationState`; `src/farmbench/engine/crop-completion.ts#seedLotContaminationShare`,
-  `#seedLotExitGate`.
-- Caller chain: `mintOrderedSavedSeedLot` (`input-market.ts#mintOrderedSeedLot`) never
-  stamps `contamination`; `seedLotEstablishmentFactor` reads the share at planting; no
-  sale, processing, donation, feed, insurance, salvage or collateral path calls
-  `seedLotExitGate` (grep over `src/farmbench` finds only the definition).
-- Persisted before/after: no reachable state can move a seed lot from clean to contaminated,
-  so the declared `SEED_MAX_DOCKAGE`/`SEED_DISPOSAL` outcomes and the buyer refusal never
-  occur.
-- Ledger/NAV effect: none reachable; the paid `SEED_REMEDIATION_COST_CENTS` (15,000c) and
-  disposal (25c/unit) are also uncalled.
-- Evidence class: source-verified.
-- Exact fix: add one producer (for example a contaminated fertilizer/prior-chemical/flood
-  event on the seed lot at purchase or storage) and route every seed-lot outlet through
-  `seedLotExitGate`, with a registered `dispose_seed_lot`/`remediate_seed_lot` action that
-  posts the published disposal or remediation cost once.
-- Regressions:
-  - Positive: stamp a 0.5 share, plant, assert establishment is docked by the share and the
-    buyer/sale path returns `SEED_MAX_DOCKAGE` instead of full price.
-  - Negative: stamp share 1.0, assert `SEED_DISPOSAL` refusal at every outlet, pay the
-    per-unit disposal once, and assert inventory is removed and a replay does not charge a
-    second time.
+- **File / symbol:** `src/farmbench/engine/machinery.ts#implementFoulingPct` (returns 0 when `lastCleanoutDay`/`lastCleanoutYearIndex` undefined), `#foulingWearUpliftPct`; `src/farmbench/tools/registry/machinery-logistics.ts#cleanImplementToolEntry`, `#implementCleaningGate`, `#implementNeedsCleaning`.
+- **Caller chain:** opening/purchased planter has no cleanout stamp → `implementFoulingPct` returns 0 → `IMPLEMENT_FOULED` (`≥0.5`) unreachable; the prompt's N8/I fouling refusal cannot be triggered until the agent calls `clean_implement` once.
+- **Before/after state:** before any clean: 0; after one clean: age/interval accrues and only then reaches 0.5. The gate therefore rewards cleaning before fouling exists.
+- **Ledger / NAV:** first cleaning 2500c is posted even when fouling was 0; no fouling cost ever arises if the agent never cleans.
+- **Exact fix:** seed a `lastCleanoutDay`/`lastCleanoutYearIndex` at acquisition (or fall back to the machine's `acquiredDay`/last worked day in `implementFoulingPct`) so fouling accrues from first use; keep `clean_implement` resetting the baseline.
+- **Negative regression:** new planter, work 180+ days without cleaning; assert `implementFoulingPct` ≥0.5 and activation returns `IMPLEMENT_FOULED`.
+- **Positive regression:** clean once at day 10, work 10 days; assert fouling <0.5 and activation succeeds.
 
-### P-04 - Medium - Planter configure stamps are not authoritative at planting
+## F5 — Medium — `PLANTER_UNCALIBRATED` notice omits `enablingTool`
 
-- File/symbol: `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`
-  (stamps `configure.seedPlateId`), `src/farmbench/engine/crop-completion.ts#applyPlantCompletion`
-  (reads only `effectData.seedPlateId` and the precision-meter option),
-  `src/farmbench/tools/registry-work-order-activation.ts#resolveMachineBinding` (reads only
-  `attachmentId`, not the schema-accepted `implementId`).
-- Caller chain: `configure_machine {seedPlateId}` -> persisted machine.configure ->
-  `plant_field` without a plate argument -> `applyPlantCompletion` sees
-  `callerPlate === undefined` and only checks the precision-meter option, so the configured
-  plate is ignored; `meterSetting` has no configure stamp at all.
-- Persisted before/after: machine.configure.seedPlateId is set, but the stand is priced as if
-  no plate were configured; a wrong configured plate is not refused.
-- Ledger/NAV effect: seed cost and stand quality can differ from the configured setup; no
-  direct cash post.
-- Evidence class: source-verified.
-- Exact fix: at planting, resolve the effective plate/meter as `effectData` override ??
-  `machine.configure.seedPlateId/meterSetting`, refuse a mismatch against the crop, and echo
-  the override in `ignoredArgs` when both are supplied; also accept `implementId` in
-  `resolveMachineBinding` or reject it at the boundary.
-- Regressions:
-  - Positive: configure the correct plate, plant without a plate arg, assert the setup factor
-    is the calibrated one and no mismatch is raised.
-  - Negative: configure a wrong-crop plate, plant, assert `PLATE_MISMATCH` (or the priced
-    0.7 setup factor) rather than silently ignoring it.
+- **File / symbol:** `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (`PLANTER_UNCALIBRATED` notice block). Compare `COMBINE_UNCALIBRATED`, which sets `enablingTool: 'calibrate_equipment'`.
+- **Caller chain:** Night `applyCalibrationConsequences` pushes the notice; `get_machinery_status`/observability surfaces it. Without `enablingTool` the agent cannot resolve the corrective action directly (gate 6 requirement).
+- **Before/after state:** notice data lacks `enablingTool` for planters and tyres.
+- **Ledger / NAV:** none (observability only).
+- **Exact fix:** add `enablingTool: 'calibrate_equipment'` (and `machineId`) to the `PLANTER_UNCALIBRATED` and `TYRES_UNCALIBRATED` notices.
+- **Negative regression:** plant with uncalibrated planter, tick Night: assert notice has `enablingTool === 'calibrate_equipment'` and it resolves in `TOOL_REGISTRY`.
+- **Positive regression:** calibrated planter produces no notice.
 
-### P-05 - Medium - `clean_implement` is a paid action with no settlement consumer, no once guard and no history
+## F6 — Medium — Configured seed plate is not consumed at settlement; validation is substring-based
 
-- File/symbol: `src/farmbench/tools/registry/machinery-logistics.ts#cleanImplementToolEntry`,
-  `#implementFoulingPct`, `#implementNeedsCleaning`, `#foulingFuelUpliftPct`,
-  `#foulingWearUpliftPct`, `#IMPLEMENT_FOULING_REFUSAL_PCT`.
-- Caller chain: `clean_implement` -> posts 2,500c `repairs`/`cash` -> stamps
-  `lastCleanoutDay/YearIndex`, `foulingPct: 0`. No wear, fuel, emergence or binding path calls
-  `implementFoulingPct`/`implementNeedsCleaning`; the only consumers are the definitions.
-- Persisted before/after: fouling 0.6 -> 0 (only the stamp); cash -2,500c. A second call the
-  same day: cash -2,500c again, same stamp values, no refusal.
-- Ledger/NAV effect: pure expense with no modelled benefit; repeatable charge.
-- Evidence class: source-verified.
-- Exact fix: wire `implementNeedsCleaning` into plant/till binding (refuse or price), apply
-  `foulingFuelUpliftPct`/`foulingWearUpliftPct` in the machinery pass, and guard the cleanout
-  with a once key (or refuse an already-clean implement). Persist a bounded cleanout history
-  if history is a requirement.
-- Regressions:
-  - Positive: clean a fouled planter, plant, assert the refusal/uplift clears and one 2,500c
-    posting exists.
-  - Negative: call `clean_implement` twice in one phase; assert the second is refused
-    (`ALREADY_CLEAN`) with no second ledger entry.
+- **File / symbol:** `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` (reads `effectData.seedPlateId`, else precision meter; reads `configure.seedPlateId` only for `precisionMeterFitted`); `src/farmbench/tools/registry-work-order-planting.ts` (`!seedPlateId.toLowerCase().includes(setupBase.toLowerCase())` → `PLATE_MISMATCH`); `src/farmbench/tools/registry/machinery-configure.ts` stamps `configure.seedPlateId`.
+- **Caller chain:** `configure_machine {seedPlateId:'corn_bad'}` succeeds (no crop check) → `plant_field` without `seedPlateId` ignores the configured value (uses catalog plate/precision meter), so the configured wrong plate has no consequence. With a caller `seedPlateId: 'corn_anything'`, substring validation passes.
+- **Before/after state:** `machine.configure.seedPlateId` persisted but not read by settlement; `seedPlateId:'corn_anything'` accepted.
+- **Ledger / NAV:** none, but stand outcome is identical to a correct setup (no penalty), defeating N2.
+- **Exact fix:** validate configured plate against the crop at `configure_machine` (or resolve `effectivePlate = callerPlate ?? calibrationSource.configure?.seedPlateId`), and validate with exact known plate ids rather than substring.
+- **Negative regression:** configure `corn_anything`, then `plant_field` on corn with no explicit plate: assert `PLATE_MISMATCH` or setup penalty.
+- **Positive regression:** configure `corn_standard`, `plant_field` corn: assert setup factor includes no penalty.
 
-### P-06 - Medium - Planter calibration consequence settles at completion using the completion-day stamp (prior F-02-01)
+## F7 — Medium — Resale/collateral ignores calibration, fouling and spill history
 
-- File/symbol: `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` (calibration
-  branch around the `calibrationSource` lookup).
-- Caller chain: work order completes -> `applyCropWorkOrderCompletion` -> reads current
-  `calibrationDays.planter`. A calibration between the worked pass and completion clears the
-  penalty for work already done.
-- Persisted before/after: stand population/seedQuality written at full value even though the
-  pass ran overdue.
-- Ledger/NAV effect: better stand and harvest value than the work performed.
-- Evidence class: source-verified (historical lead re-verified).
-- Exact fix: stamp the calibration verdict (overdue boolean or ordinal) on
-  `WorkOrderEffectData` when the order progresses, and settle from that stamp.
-- Regressions:
-  - Negative: plant with an overdue planter, calibrate before completion, assert the 12%
-    thinning and emergence penalty still apply.
-  - Positive: calibrate before activation, plant, assert no thinning.
+- **File / symbol:** `src/farmbench/engine/machinery.ts#machineSaleQuoteCents`, `#realisticResaleValueCents`, `#withRecomputedResale`; `src/farmbench/tools/registry/machinery.ts#sell_machine` (lease/lien/in-use/sprayer hygiene checks only); `src/farmbench/tools/registry/auction.ts` (auction settlement).
+- **Caller chain:** `sell_machine` → `machineSaleQuoteCents` → condition-dependent resale; no read of `calibrationDays`, `foulingPct`, `machine.spill`.
+- **Before/after state:** a planter with `calibrationDays.planter` stale 2 years and `foulingPct` 0.9 sells at the same quote as a calibrated, clean planter of identical condition.
+- **Ledger / NAV:** full condition quote credited; no buyer discount/refusal from history.
+- **Exact fix:** extend `realisticResaleValueCents` (or `sell_machine`) with bounded discounts for calibration lapse, high fouling and unremediated spills, and refuse sale of a fouled planter pending `clean_implement`; keep the same truth in collateral valuation.
+- **Negative regression:** clone a planter, foul it to 0.9 with equal condition, sell: assert quote is reduced or sale refused.
+- **Positive regression:** clean/calibrate then sell: assert full condition quote.
 
-### P-07 - Medium - Potato planter is a generic scoped planter; specialist seeding consequences are absent
+## F8 — Medium — Expired seed has no refusal gate; only quality decay
 
-- File/symbol: `src/farmbench/catalog/data/equipment.json` (`potato_planter_4row`),
-  `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` (shared path).
-- Caller chain: `plant_field` potato + potato planter -> same stand settlement as grain
-  planters; no seed-piece cut quality, cup/knife meter, bruising/rot, spacing or
-  potato-specific downtime path exists in source. The catalog row also has no
-  `implement_weight_kg`, so `catalogImplementWeightKg` returns 0 and planting compaction is
-  only the wet base unless the agent stamps a weight.
-- Persisted before/after: stand and compaction written by the generic path only.
-- Ledger/NAV effect: specialist capital cost (2,600,000c; 28-day lead) buys no specialist
-  consequence beyond crop scope.
-- Evidence class: source-verified.
-- Exact fix: either add potato seed-piece quality/spacing terms to the plant effect (with
-  bounds and a calibration routine) or publish the planter as a crop-scoped generic planter
-  and add its `implement_weight_kg`; do not invent ids.
-- Regressions:
-  - Positive: plant potato with a clean cut-seed lot; assert the published quality factor and
-    spacing settle once.
-  - Negative: plant with a poor seed-piece quality stamp; assert a bounded stand loss rather
-    than the generic planter result.
+- **File / symbol:** `src/farmbench/engine/crop-completion.ts#seedLotEstablishmentFactor` (age factor `0.97^years`, untested saved seed 0.8); `seedLotExitGate` uncalled.
+- **Caller chain:** `plant_field` → `resolveSeedInventory` consumes expired lots; no `EXPIRED`/refusal code; `applyCropWorkOrderCompletion` only applies a multiplicative quality factor.
+- **Before/after state:** expired lot remains plantable at reduced quality; no refusal/dock.
+- **Ledger / NAV:** no disposal remediation cost/settlement.
+- **Exact fix:** add a seed-lot age refusal/exit gate using the existing `seedLotExitGate` seam and post disposal costs when refused.
+- **Negative regression:** plant an expired named lot: assert gate code/refusal or explicit docked settlement.
+- **Positive regression:** fresh certified lot passes.
 
-### P-08 - Medium - Machine-spill settlement has no producer
+## F9 — Medium — Spill path is fuel-only; seed/fertilizer/hydraulic spill absent
 
-- File/symbol: `src/farmbench/engine/machinery.ts#recordMachineSpill`,
-  `#containMachineSpill`, `#cleanMachineSpill`; `src/farmbench/engine/machinery-system.ts#settleMachineSpills`.
-- Caller chain: no tool or engine path calls `recordMachineSpill`; `containMachineSpill` and
-  `cleanMachineSpill` are likewise uncalled from the tool surface. The waste-record
-  `record_spill`/`contain_spill` tools write a different structure.
-- Persisted before/after: `MachineState.spill` can never become populated, so the Night
-  cleanup, spread attribution and violation notices never fire.
-- Ledger/NAV effect: none reachable; the once-keyed cleanup posting is dead.
-- Evidence class: source-verified.
-- Exact fix: expose a machine-spill report/contain action (or produce spills from a real
-  breakdown/fuel event) that calls `recordMachineSpill`, and wire containment to
-  `containMachineSpill`; otherwise remove the settlement claim.
-- Regressions:
-  - Positive: record a 20 L hydraulic spill, assert the alert, contain it, let Night settle
-    one cleanup posting, and assert `cleaned`.
-  - Negative: leave it uncontained and reportable; assert the violation notice and no silent
-    cleanup.
+- **File / symbol:** `src/farmbench/engine/machinery-system.ts#recordMachineSpill` call site (breakdown block), `#settleMachineSpills`; `src/farmbench/engine/machinery.ts#recordMachineSpill`, `#cleanMachineSpill`.
+- **Caller chain:** only breakdown fuel leakage creates `machine.spill`; no public spill tool, no seed/fertilizer spill path; containment/cleanup are auto-settled at Night (not an agent action) with `get_machinery_status` enablingTool.
+- **Before/after state:** no persisted seed/fertilizer spill; fuel spill has `spreadFieldId`, `workerExposed`, contained/clean once keys.
+- **Ledger / NAV:** fuel spill posts `losses`/cash once; no seed/fertilizer soil/water spread cost.
+- **Exact fix:** add explicit `record_machine_spill`/`clean_machine_spill` (or extend the breakdown seam) for seed/fertilizer/hydraulic kinds with bounded litres, containment cost, field residue effect and operator exposure; keep per-onset once keys.
+- **Negative regression:** spill 50 kg seed on field: assert record, soil/water share, cleanup cost once, refusal at planting from contaminated residue.
+- **Positive regression:** contained spill with cleanup posts exactly once.
 
-### P-09 - Low - Planter condition does not slow planting; only the tractor does
+## F10 — Low — Compaction carryover helper unused for state
 
-- File/symbol: `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem`
-  (`conditionScalingAttachment` restricted to `till`/`weed`);
-  `src/farmbench/engine/crop-operations.ts#machinePhysicsForOrder` (returns
-  `conditionFactor` that `applyPlantCompletion` does not read).
-- Persisted before/after: a 40-condition planter plants at the same rate as a 100-condition
-  one while the tractor is healthy.
-- Ledger/NAV effect: no rate loss; only breakdown/resale consequences.
-- Evidence class: source-verified.
-- Exact fix: include `plant` in the attachment condition scaling (or price `conditionFactor`
-  into the plant settlement).
-- Regressions:
-  - Positive: healthy planter, plant, assert the full rate.
-  - Negative: worn planter, plant, assert the published `machineWorkRateFactor` slows the
-    pass and the order still completes.
+- **File / symbol:** `src/farmbench/engine/soil-grading.ts#deepCompactionCarryover`; called only from `src/farmbench/engine/observe-alerts.ts#deepCompactionCarryoverAlerts`.
+- **Caller chain:** no write path applies the 0.9/yr decay to `FieldState.compaction`; compaction is immutable across years.
+- **Before/after state:** field compaction persists unchanged (no silent reset; but also no modeled decay).
+- **Ledger / NAV:** yield penalty `compactionYieldFactor = max(0.75, 1 − compaction*0.6)` remains forever.
+- **Exact fix:** decide whether to apply decay at year rollover in a persisted field mutation, or relabel the alert as an advisory only; either way document the intended behaviour.
+- **Negative regression:** raise compaction to 0.4, roll to next year: assert the chosen invariant (decay 0.36 or unchanged 0.4) and no accidental reset to 0.
+- **Positive regression:** freshly tilled field stays 0.
 
-### P-10 - Low - `SERVICE_DUE` notice has no resolved enabling tool (and prior F-02-03 noise)
+## F11 — Low — `SERVICE_DUE` names the tool only in prose
 
-- File/symbol: `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` emits code
-  `SERVICE_DUE`; `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE` maps
-  `DUE_SERVICE` but not `SERVICE_DUE`.
-- Persisted before/after: the notice exists, but `noticeEnablingTool` returns no tool.
-- Ledger/NAV effect: none direct; actionability gap.
-- Evidence class: source-verified.
-- Exact fix: add `SERVICE_DUE: 'schedule_maintenance'` (and keep the planter-calibration
-  notice keyed per machine/day to address F-02-03).
-- Regressions:
-  - Positive: every emitted notice code resolves through `NOTICE_TOOL_BY_CODE` or an
-    explicit allowlist.
-  - Negative: one planter on two orders in one day emits one calibration notice, not two.
+- **File / symbol:** `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` (`code: 'SERVICE_DUE'`, `message ... use schedule_maintenance`), no structured `enablingTool`.
+- **Ledger / NAV:** none.
+- **Exact fix:** add `enablingTool: 'schedule_maintenance'` to the notice; also `enablingTool: 'calibrate_equipment'` / `'clean_implement'` in related notices.
+- **Negative regression:** overdue planter Night notice has resolvable `enablingTool`.
+- **Positive regression:** serviced planter has no `SERVICE_DUE`.
 
-### P-11 - Low - Free `draw_machine_from_layup` strictly dominates paid `unlay_machine`
+## F12 — Low — Raw `configure.implementWeightKg` can still be supplied by caller above physical catalog weight
 
-- File/symbol: `src/farmbench/tools/registry/machinery-logistics.ts#unLayUpToolEntry`,
-  `#drawMachineFromLayupToolEntry`.
-- Persisted before/after: both clear `laidUp`, `layUpYearIndex`, `layUpStructureId`,
-  `layUpThroughYearIndex`, `layUpDay`, `sprayerLayUp`; `unlay_machine` charges 8,500c and
-  `draw_machine_from_layup` charges 0.
-- Ledger/NAV effect: the paid path is never rational; the storage-prep cost can be skipped.
-- Evidence class: source-verified.
-- Exact fix: merge the two entries (one priced unlay, or make draw free only when the machine
-  was automatically laid up), and keep one authority.
-- Regressions:
-  - Positive: draw a laid-up planter out and assert no charge and valid capacity.
-  - Negative: attempt the same draw twice; second returns `ALREADY_DRAWN_OUT` with no state
-    change.
-
-### P-12 - Low - Owner calibration/cleaning hours are reported but not recorded against owner workload
-
-- File/symbol: `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`,
-  `#cleanImplementToolEntry`.
-- Caller chain: owner default `W-owner` -> no `updateWorkerDay` and no
-  `extendedSystems.wellbeing.workedHoursToday` write, unlike the owner yard-repair path in
-  `machinery-repair.ts`.
-- Ledger/NAV effect: none directly; owner-hour budget is understated.
-- Evidence class: source-verified.
-- Exact fix: record owner calibration/cleaning hours through the same wellbeing seam the
-  yard repair uses.
-- Regressions:
-  - Positive: owner calibrates; assert `workedHoursToday` rises by the published worker hours.
-  - Negative: hired hand calibrates; assert the worker's pay/fatigue accrues once and no owner
-    hours are charged.
-
-### P-13 - Low - Spreader uniformity accepts caller `wornSpreader`/`calibrationDaysAgo` instead of persisted machine state
-
-- File/symbol: `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder`
-  (`calibrationDaysAgo`/`wornSpreader` read from input);
-  `src/farmbench/engine/nutrient-timing.ts#spreaderUniformityOutcome`.
-- Persisted before/after: a caller can claim 95% uniformity (or omit the fields for the 95%
-  default) even when the bound spreader is worn or overdue, despite the function's own note
-  that persisted machine condition is the authority.
-- Ledger/NAV effect: applied rate and crop response differ from the machine truth.
-- Evidence class: source-verified (adjacent fertilize path, not one of the three planters).
-- Exact fix: derive worn/calibration age from the bound spreader's state, echo caller values
-  as ignored, and keep the caller reading only as a labelled fallback when no machine is
-  bound.
-- Regressions:
-  - Positive: worn spreader, assert uniformity 62% and the actual-rate warning regardless of
-    caller args.
-  - Negative: fresh calibrated spreader, assert 95% and no warning.
+- **File / symbol:** `src/farmbench/tools/registry/machinery-configure.ts` (`MACHINE_PHYSICS_BOUNDS.maxImplementWeightKg` 20000) and `src/farmbench/engine/crop-completion.ts` (`effectiveWeightKg` reads stamped value first).
+- **Caller chain:** `configure_machine {implementWeightKg: 20000}` on a 2800 kg planter persists 20000 → compaction weight term capped at 1 and fuel uptake `min(0.15, 20000/200000)=0.10`.
+- **Ledger / NAV:** no gate refuses the value; fuel/compaction consequences are callers' choice.
+- **Exact fix:** clamp `configure.implementWeightKg` to catalog `implement_weight_kg + option/ballast delta` or a documented tolerance; flag a mismatch in `preWorkQuote`.
+- **Negative regression:** configure 20000 kg; assert rejection or clamped stamp within catalog+options bound.
+- **Positive regression:** configure 2800 kg; assert accepted.

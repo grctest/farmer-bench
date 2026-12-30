@@ -1,0 +1,92 @@
+{
+  "seed": "1",
+  "initialDay1Observation": {
+    "careStatusReasons": [
+      "feed_reserve_empty",
+      "water_reserve_empty"
+    ],
+    "readinessRow": {
+      "herdId": "H-001",
+      "due": [
+        "feed_reserve_empty",
+        "water_reserve_empty"
+      ],
+      "beddingAgeDays": null,
+      "neglected": false,
+      "healthPenaltyPerDay": 0,
+      "withdrawalTicks": 0,
+      "housingHeadroom": null,
+      "enablingTool": "husbandry_task",
+      "dueYearIndex": 0,
+      "dueDay": 1,
+      "lastDone": null,
+      "overdueDays": 0,
+      "daysUntilDue": 0
+    }
+  },
+  "craftedMultiReason": {
+    "clockDay": 20,
+    "careStatus": {
+      "healthPenaltyPerDay": 2.25,
+      "neglected": true,
+      "reasons": [
+        "feed",
+        "water",
+        "bedding",
+        "pen_cleaning_due",
+        "inspection"
+      ],
+      "lastFedDays": 3,
+      "lastWaterDays": 2,
+      "lastBeddingDays": 10,
+      "lastInspectionDays": 19
+    },
+    "expectedPerReasonDueDays": {
+      "feed": "day 18 (fed 17 + 1)",
+      "water": "day 19 (water 18 + 1)",
+      "bedding": "day 17 (bedding 10 + 7)",
+      "pen_cleaning_due": "overdue (bedding 10 + 7 then +1 window)",
+      "inspection": "day 15 (inspect day 1 + 14)"
+    },
+    "observedReadinessRow": {
+      "herdId": "H-001",
+      "due": [
+        "feed",
+        "water",
+        "bedding",
+        "pen_cleaning_due",
+        "inspection"
+      ],
+      "beddingAgeDays": 10,
+      "neglected": true,
+      "healthPenaltyPerDay": 2.25,
+      "withdrawalTicks": 0,
+      "housingHeadroom": null,
+      "enablingTool": "husbandry_task",
+      "dueYearIndex": 0,
+      "dueDay": 15,
+      "lastDone": {
+        "reason": "inspection",
+        "yearIndex": 0,
+        "day": 1
+      },
+      "overdueDays": 5,
+      "daysUntilDue": -5
+    },
+    "rowKeys": [
+      "herdId",
+      "due",
+      "beddingAgeDays",
+      "neglected",
+      "healthPenaltyPerDay",
+      "withdrawalTicks",
+      "housingHeadroom",
+      "enablingTool",
+      "dueYearIndex",
+      "dueDay",
+      "lastDone",
+      "overdueDays",
+      "daysUntilDue"
+    ]
+  }
+}

@@ -1,38 +1,46 @@
-# Stage 5 - Expiry and repeatability
+# Stage 5 — Expiry and repeatability
 
-**Scenario:** seed `wasp-audit-2026`, standard ruleset, corn on `F-001`, one release in the vegetative window and a second release after expiry; a second season after the year boundary. Not run.
-**Verdict:** partial. Expiry is deterministic and inclusive, the strongest active release wins, the floor is a floor, and records survive ticks and the year boundary. The year-boundary clamp truncates late releases, expired records are pruned on the next release, and BEN ids can be recycled.
+**Verdict: Functional (source-verified). The year-boundary clamp and the
+non-stacking repeat are Low findings.**
 
-## Evidence matrix
+## Deterministic 25-day window
 
-| Gate | Result | Evidence class | Exact source symbol |
-|---|---|---|---|
-| 25-day window expires deterministically | pass | source-verified | `beneficials.ts#isActiveBeneficialRelease` 75-84 (`day >= releasedDay && day <= untilDay && same year`); `untilDay = min(365, day + 25 - 1)` 183 |
-| Window is inclusive and exactly 25 days when unclamped | pass | source-verified | active days = `untilDay - releasedDay + 1`; `daysRemaining = untilDay - day + 1` (`activeBeneficialReleaseView` 267); committed test `tests/unit/engine/beneficial-window.test.ts` 18-51 |
-| Strongest active release drives suppression | pass | source-verified | `#beneficialSuppression` 361-375 |
-| Floored (`Math.max`) not capped | pass (inert) | source-verified | 376-378 |
-| Records persist across a tick | pass | source-verified | fields are spread through the agronomy pass (`agronomy.ts` 2062-2088) and `advanceFieldCrop` (`crop-completion.ts` 1848-1928) |
-| Records persist across the year boundary | pass | source-verified | no year-boundary sweep removes `field.beneficials`; the active predicate simply returns false (`isActiveBeneficialRelease` 80-82) |
-| Cap frees in the next season | pass | source-verified | active-only cap count (`releaseBeneficials` 148-154); invariant checks active only (`invariants-extra.ts` 485-497) |
-| Expired record kept for history | fail | source-verified | `releaseBeneficials` writes `[...active, release]` (200), dropping every expired record; spray kill also removes records (`crop-operations.ts` 1111-1128) |
-| Release ids never recycled | fail | source-verified | `core/ids.ts#uniqueBeneficialReleaseId` (396-400) delegates to `#uniquePrefixedId` (343-357), which is max+1 over the *current* list; no high-water mark (contrast `#nextSequenceAfter` 363-379, whose comment says "Pruning a record cannot recycle its id") |
+- Window written as `untilDay = Math.min(365, clock.day + 24)` for
+  `persistenceDays = 25` (`beneficials.ts:180-184`).
+- Active predicate: `releasedYearIndex === clock.yearIndex && day >=
+  releasedDay && day <= untilDay` (`isActiveBeneficialRelease`,
+  `beneficials.ts:75-85`). Day 365 is the last possible active day; the
+  record becomes inactive at the next day or year.
+- The active predicate is shared by `beneficialCapSummary`,
+  `strongestBeneficialRelease`, `beneficialFieldEligibility`,
+  `activeBeneficialReleaseView`, `beneficialFieldFactor` and the settlement
+  path, so the view and the settlement cannot disagree.
 
-## Complete trace
+| Check | Evidence | Class |
+|---|---|---|
+| 25-day window | `BENEFICIAL_PROFILES.parasitic_wasp.persistenceDays = 25`; `untilDay` formula `beneficials.ts:180` | `source-verified` |
+| Strongest active release drives suppression | `beneficialSuppression` takes `Math.max` of `profile.efficacy` over active targeting releases (`beneficials.ts:489-505`); `strongestBeneficialRelease` (`:286`) uses the same rule | `source-verified` |
+| Floored, not capped, by `MIN_SUPPRESSION` | `Math.max(MIN_SUPPRESSION, round((1 - efficacy) * 1000) / 1000)`; `MIN_SUPPRESSION = 0.4`; 0.4 efficacy → 0.6 | `source-verified` |
+| No accumulation | two active releases never add: only the strongest efficacy is used | `source-verified` |
+| Release list persists across a tick | `field.beneficials` is part of `FieldState` (`state/field-state.ts:223`), serialized with state; the tick never prunes it | `source-verified` |
+| Release list survives a year boundary | the record remains in `field.beneficials`; the year check in `isActiveBeneficialRelease` makes it inactive and the cap counts only active records (`invariants-extra.ts:539-547`) | `source-verified` |
+| Second-season release works | expired releases are dropped from `[...active, release]` at the next successful release (`beneficials.ts:200`) and never consume the cap; covered by the committed test "retired releases stop consuming the six-release cap" (`tests/unit/biofixes-beneficials.test.ts:88`) | `source-verified` / `committed-artifact` |
+| Window truncation visible | `isBeneficialWindowTruncated` (`beneficials.ts:252`) is surfaced in `activeBeneficialReleaseView.windowTruncated` (`:391`); the release handler result does not include it | `source-verified` |
 
-| Layer | Observed | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Tool/schema | expiry is not an argument; a release after expiry is a new call | `field-work.ts` 1724 | source-verified |
-| Registration/availability | no expiry-specific gate | `registry.ts#availableToolsForState` 1054-1088 | source-verified |
-| Handler | duplicate guard only for same-day same organism | `field-work.ts` 1745-1759 | source-verified |
-| Engine mutation | append active records, prune the rest | `beneficials.ts` 178-200 | source-verified |
-| Scheduler/Night caller | the agronomy tick re-evaluates the window every phase | `agronomy.ts` 1691-1755 | source-verified |
-| Persisted state/invariants | `untilDay` in `[releasedDay, 365]`; unique current ids; active count <= 6 | `invariants-extra.ts` 485-513 |
-| Observation | `daysRemaining`; expiry alert within 3 days | `beneficials.ts` 267; `observe-alerts.ts#beneficialExpiryAlerts` 1146-1163 |
-| Ledger/NAV settlement | none at expiry; the suppression simply stops | `beneficialSuppression` 361-379 | source-verified |
+## Repeatability checks
 
-## Findings touched
+- Active cap is six; a seventh active release returns `RECORD_CAP_EXCEEDED`
+  before charging (`beneficials.ts:150-154`).
+- Same beneficial on the same day is refused with
+  `PRECONDITION_FAILED`/`DUPLICATE_RELEASE` by the handler
+  (`field-work.ts:1897-1910`).
+- A later-day release of the same beneficial inside the window is accepted and
+  fully charged, but adds no suppression (PW-06); it only extends the window.
+- The `releaseBeneficials` doc comment still says releases "expire on spray";
+  there is no spray-expiry caller in `src/` (PW-08).
 
-- **WSP-09 (Low):** a release on day 341 gets the full 25 days (until day 365), but a release on day 350 is truncated to 16 days and a release on day 365 to one day, with no notice or rejection. `isActiveBeneficialRelease` also keys on `yearIndex`, so the window can never cross the boundary even if `untilDay` were extended. Fix: store an absolute end day (or `untilYearIndex`) and compute remaining days on `absoluteRunDay`, or refuse/warn at release when the remaining year is shorter than the persistence.
-- **WSP-05 (Medium):** expired records are pruned on the next release and BEN ids are minted from the surviving list, so a new season can mint `BEN-001` again. The release record also stores no efficacy/persistence snapshot; settlement reads today's `BENEFICIAL_PROFILES` row.
-- **WSP-10 (Low):** the `MIN_SUPPRESSION` floor is unreachable with the published efficacies.
-- Repeatability is otherwise sound: two seasons do not inherit an active cap or suppression, and the record list is bounded in practice (at most the active set plus one).
+## Year-boundary caveat (PW-05)
+
+A release on day 350 has `untilDay = 365`, only 16 active days, but the handler
+charges the full per-acre band and returns no truncation field. The
+observation view's `windowTruncated:true` will show it later.

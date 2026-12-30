@@ -261,14 +261,27 @@ export interface CropStand {
   readonly targetPlantsPerAcre?: number;
   readonly planterDepthIn?: number;
   readonly downForcePsi?: number;
-  /** Crusting emergence loss recorded on the stand, percent. */
+  /** Cumulative crusting emergence loss recorded on the stand, percent (1 - emerged/target). */
   readonly crustLossPct?: number;
+  /** Single crusting event emergence loss, percent (the latest applied event). */
+  readonly crustEventLossPct?: number;
+  /** Peak 48-hour rain (mm) of the crusting event last applied to the stand. */
+  readonly crustEventPeakMm?: number;
+  /** Crop-year day the last crusting event was applied. */
+  readonly crustEventDay?: number;
   /** Rolling 48-hour rain accumulator (mm) for the crusting gate. */
   readonly crustRain48hMm?: number;
   /** Population-based replant recommendation from the agronomy tick. */
   readonly replantRecommended?: boolean;
   /** Consecutive flowering days above the calibrated heat threshold. */
   readonly floweringHotDays?: number;
+  /**
+   * Worst recorded flowering-window grain-set factor (1 = no loss). Purpose:
+   * the per-tick flowering heat penalty is folded into a season-mean thermal
+   * quality and diluted to nothing, so the harvest settlement reads this
+   * persisted factor instead and multiplies biological yield exactly once.
+   */
+  readonly floweringHeatYieldFactor?: number;
   /**
    * Accumulated bird-exposure loss on a mature sunflower stand, percent.
    * Purpose: the Night/weather pass may progress this past maturity so alerts
@@ -277,16 +290,31 @@ export interface CropStand {
    */
   readonly birdDamagePct?: number;
   /**
-   * Accumulated pod-shatter loss on a mature canola stand, percent. Same
-   * ownership split as birdDamagePct; dry-bean shatter settles in pounds.
+   * Standing shatter loss accrued on a mature stand past maturity, percent.
+   * Purpose: the generic mature-stand curve (`standingShatterPct`) writes this
+   * every Night past maturity and harvest settlement consumes it. Canola and
+   * dry-bean also carry their own sharper crop-specific settlement paths.
    */
   readonly shatterPct?: number;
   /** Latest humidity-driven disease infection pressure (0..1). */
   readonly infectionPressure?: number;
   /** Latest leaf-wetness hours used for the infection calculation. */
   readonly leafWetnessHours?: number;
+  /** Latest weather/rotation-driven potato late-blight pressure (0..1). */
+  readonly blightPressure?: number;
   /** Latest per-field hail damage fraction (0..1). */
   readonly hailDamagePct?: number;
+  /**
+   * Cumulative hail yield factor (0..1, 1 = no loss). Purpose: the daily
+   * physical-quality channel is averaged across the season and dilutes a
+   * single hail day to ~0.01% of yield; this persisted product carries each
+   * hail day's stage-weighted `hailDamageFactor` into settlement once.
+   */
+  readonly hailYieldFactor?: number;
+  /** Calendar day meaning the last `hailYieldFactor` product was priced. */
+  readonly hailYieldFactorDay?: number;
+  /** Latest hail replant recommendation from the shared threshold. */
+  readonly hailReplantRecommended?: boolean;
   /** Latest graded frost injury fraction (0..1). */
   readonly frostDamagePct?: number;
   /** Calibrated Ky water-stress stage selected this tick. */

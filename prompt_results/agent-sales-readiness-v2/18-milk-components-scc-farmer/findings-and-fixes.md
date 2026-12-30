@@ -1,179 +1,98 @@
-# Findings and fixes - milk components, SCC, grade and cold chain
+# Findings and fixes
 
-Severity is ranked by impact on an AI agent trying to run a dairy enterprise for a 365-day season: **High** = the milk value story is wrong, dead or unreachable; **Medium** = a gate, quote or read disagrees with settlement; **Low** = dead helper, label or disclosure gap.
+Re-derived 2026-12-29 for `prompts/sales-prompts/18-milk-components-scc-farmer.md` from the current tree with source tracing and fixed-seed (`seed 1`) dispatcher probes.
 
-Every finding cites a file/symbol pair and its live-caller chain. Probe references are to the outputs recorded at the bottom of this file.
+## Verdict summary
 
----
+- **The suspected dead seam from the prompt is NOT dead in the current tree.** `sccPriceAdjustmentCentsPerCwt` is live-called through `milkSettlementMultiplier`/`milkComponentPricing`/`milkOutletBlock`, and `milkSpoilageShare`, `milkGrade`, `milkAndBlock`, `milkComponentPricing`, `milkSettlementMultiplier`, `sellLivestockProduct` all have live callers and real settlement effects.
+- **The 365-day component-milk loop is nevertheless blocked** by structural defects, ranked below. A best-effort seed-1 season sells milk 14 times (107,355 c) then loses its herd and halts bankrupt on day 314.
 
-## High
+Severity: Critical = run-time crash or loop-breaking; High = blocks the season's core value flow; Medium = wrong money/observation or unreachable band; Low = ergonomics.
 
-### F-01 - Milk base price contradicts the calibrated Class III base (2.27x)
+## Findings
 
-- **Evidence:** `src/farmbench/catalog/data/products/livestock.json` (`milk.base_price = 42 cents/lb`, note "$19/cwt anchor ~42c/lb") vs `src/farmbench/engine/calibrated-livestock.ts#CALIBRATED_DAIRY` (`classIiiBaseCentsPerCwt 1750-1950`, midpoint 1,850 = $18.50/cwt).
-- **Chain:** `collectLivestock` -> `milkCollectValueCents(product.base_price, units)` -> inventory at 42c/lb. `sellLivestockProduct` -> `milkSettlementValueCents(baseRevenue, milkPricing.netMultiplier)` -> cash at 42c/lb. `livestock-tick.ts`/`registry/labor.ts` -> `dumpedMilkLossCents` -> `losses` at the calibrated ~17.5-19.5c/lb.
-- **Effect:** all component and SCC adjustments are expressed in cents/cwt against 1,850 but multiplied into a 4,200-cent base, diluting every quality signal by 2.27x; the same milk is booked at 42c/lb when sold and ~18.5c/lb when dumped. A dairy-year profit number is not comparable to the published Class III economics.
-- **Fix:** make `CALIBRATED_DAIRY.classIiiBaseCentsPerCwt` the single milk price authority. Either set `milk.base_price.amount_cents` to the midpoint converted to cents/lb (1850/100 = 18.5 -> 19) or derive the quote from `CALIBRATED_DAIRY` in `livestockProductBaseQuoteCents` (`registry-livestock-sales.ts`). Change `dumpedMilkLossCents` and `milkCollectValueCents` to read the same base. Add a `CALIBRATION_BANDS` entry for the milk price so the two cannot split again.
+### F-01 — Critical — Any calving crashes the tick on `embryoDonorGenetics: undefined`
 
-### F-02 - `milkSpoilageShare` cannot reduce any settled sale
+- **Where:** `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` returns `embryoDonorGenetics: undefined` in both the loss branch and the calving result (lines ~327, ~337). `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` spreads that result into the herd (`...gestation` in `finalHerd`, line ~1785), writing an own property with `undefined`. The next `assertStateInvariants` → `src/farmbench/engine/state/invariants-standing-reload.ts#assertStandingReloadRoundTrip` calls `canonicalStringify`, which throws `TypeError: Canonical JSON does not allow values of type undefined` (`src/farmbench/core/canonical.ts:152`). The Night tick always reaches `assertStateInvariants` from `src/farmbench/engine/effects.ts#applyEffects` and `src/farmbench/engine/tick.ts:122`.
+- **Why it matters for the milk lens:** calving is the only way a freshly bought dairy herd can start lactation (F-03). The engine's own calving path therefore kills the run before any milk check is possible.
+- **Evidence (seed 1):** buy 6 dairy cows with `daysBred: 275`, advance days — the run throws on the day-8 Night tick; the state before the throw has `livestock[1].embryoDonorGenetics` present with value `undefined` (isolated by running the systems individually: the `livestock` system introduces it).
+- **Fix:** omit the key when unset (conditional spread `...(herd.embryoDonorGenetics === undefined ? {} : { embryoDonorGenetics: undefined })` is not enough — instead conditionally *delete* it or only include when a donor stamp exists), or build the gestating patch with `removeUndefined` before spreading. Add a regression test that advances a bred cow through calving under `assertStateInvariants` (already covered by the Night cadence) and checks `canonicalStringify` survives.
 
-- **Evidence:** `src/farmbench/engine/dairy-operations.ts#milkSpoilageShare` returns 0 when `tankTempC <= TANK_TEMP_SAFE_MAX_C` (4). `#milkAndBlock` returns `TEMPERATURE` when `!tankCoolingOk(tankTempC)` (> 4). In `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`, `milkAndBlock` (line ~1008) runs before the spoilage computation (line ~1284) and returns on block.
-- **Probe:** P2 - `milkSpoilageShare(5 C, 24 h) = 0.4`, but `milkAndBlock(SCC 100k, tankTempC 5) = saleBlocked TEMPERATURE`.
-- **Additional defects in the input:** `daysUncollected` is measured from `Math.max(lastMilkOrdinals)` (the newest milking), not the sold lots' ages; and the whole block is skipped when `welfareHerds.length === 0`.
-- **Fix:** in `sellLivestockProduct`, compute spoilage from the sold lots' collection stamps and cumulative warm hours and apply it before the hard temperature refusal (or replace the refusal with a partial-dump settlement). Base the hours on the oldest sold lot. Keep the loss in `milkSettlementValueCents` and report it in `data.milkSpoilageShare`.
+### F-02 — Critical — Mastitis treatment cannot escape the withdrawal → missed-milking → re-infection loop
 
-### F-03 - `sell_product` disappears when the last herd leaves, stranding raw milk
+- **Where:**
+  - `src/farmbench/tools/registry/animal-care.ts` `manage_dairy action=treat_mastitis` → sets `mastitis: 0`, `scc: 80`, posts a 16-tick withdrawal (`ANTIBIOTIC_WITHDRAWAL_DAYS.milkDiscardMaxHours = 96` / `calibrated-livestock.ts:629` → `recordTreatment`).
+  - `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock` → `checkLivestockSaleAllowed` blocks collecting during the withdrawal (`WITHDRAWAL_BLOCKED`), before any `milkingsToday` increment.
+  - `src/farmbench/engine/livestock-tick.ts` (night, lines ~1050–1080): `missed = min(3, milkings − sessionsDone)` = 2 during withdrawal, then `mastitisRiskFromMissedMilking(missed, scc, health)` (`dairy-operations.ts:955`) returns `{ addedCases: 1, sccUplift: 380 }` for `missed = 2, scc = 80, health = 100` (threshold `MISSED_MILKING_CASE_SESSIONS = 2`, `dairy-operations.ts:942`). So the Night after treatment re-adds a case and SCC returns above 400.
+  - Because `scc = max(80, round(scc * (mastitis > 0 ? 1 : 0.75)))`, an untreated case freezes decay. Treating again repeats the loop.
+- **Evidence (seed 1):** full-season probe (v7) treated 11 times, saw 25 `WITHDRAWAL_BLOCKED` and 13 `CLINICAL_SICK` sale attempts and 44 withdrawal collection blocks; the herd never recovered. Pure check: `mastitisRiskFromMissedMilking(2, 80, 100)` = `{addedCases: 1, sccUplift: 380}`. Background random mastitis (`0.004/tick`, `livestock-tick.ts` ~1101) makes a case near-certain over 365 days (~99.7 %).
+- **Fix options (any one):**
+  1. In `collectLivestock`, allow a withdrawal-active collection as a *discard-draw*: decrement the bucket, set `milkingsToday`/lastMilkingOrdinal and record a dumped loss — so `missed` does not accrue during withdrawal and the case cannot re-add.
+  2. In `livestock-tick.ts`, do not derive `addedCases` from missed milking while a withdrawal is active (the animal is being milked and discarded in reality).
+  3. Clear `mastitis`/`clinicalSick` when the treatment withdrawal elapses and no new exposure exists.
+  Add a regression: treat → 4 days with no collection → `mastitis === 0`, `scc < 400`, a sale succeeds.
 
-- **Evidence:** `src/farmbench/tools/registry.ts#availableToolsForState` - `sell_product` is in `LIVESTOCK_ONLY_TOOLS` and, without `hasDomain(state,'livestock')`, is admitted only when `hasValueAddedInventory` (processed lots, lines or batches).
-- **Probe:** P1 (`seed 1`) - opening farm `sell_product: true`; no herds + raw `milk` lot `sell_product: false`; no herds + `processed_cheese` lot `sell_product: true`.
-- **Effect:** after a herd is sold or dies, collected milk cannot be sold at all; the same condition also skips SCC, dump share and spoilage in the sale handler.
-- **Fix:** in `availableToolsForState`, admit `sell_product` when `state.inventory` has any lot whose product category is livestock (or explicitly `milk`/`honey_extracted`/...), not only processed/value-added inventory. Add a unit pin for "raw milk lot with no herd still exposes sell_product".
+### F-03 — High — A first dairy herd cannot be bought lactating; the documented start is a no-op
 
-### F-05 - One head-weighted tank temperature labels every herd and gates every sale
+- **Where:** `src/farmbench/tools/livestock/registry-livestock.ts#buyLivestock` (line 3539) strips `lactating`/`lactationDay` when `targetHerd === undefined` (`stripCallerLactation`), echoing them as ignored, and reports `lactationDay: 0`. `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` (line 1943) only honors them when `existingIndex >= 0`.
+- **Why it matters:** a day-0 open dairy cow produces no milk (`dailyMilkKg`/Wood curve at day 0 = 0). The only alternative is `daysBred` → calving → F-01 crash.
+- **Evidence (seed 1):** `buy_livestock { species:'dairy_cow', head:6, lactating:true, lactationDay:100 }` → `OK`, herd `lactationDay` 0, `ignoredArgs: ["lactating","lactationDay"]`.
+- **Fix:** either allow a first-herd purchase to seed `lactationDay` through `purchaseLactationDay` + `dairyReplacementValuation` (the existing priced-lactation seam) or make the cow's first milk reachable without a crash (F-01). Update `lat.md/livestock.md` if the strip is intended.
 
-- **Evidence:** `dairy-operations.ts#headWeightedTankTempC` / `#bulkTankObservation`; `observe.ts` `quality.dairyTanks` writes `tankTempC: bulkTank.tankTempC` into each herd row; `observe-views.ts` `parlourCrew` does the same; `sellLivestockProduct` gates on `bulkTankObservation(welfareHerds)`; `manage_dairy cool_tank` sets only the named herd's `tankTempC`.
-- **Effect:** with two dairy herds, cooling one may not move the average below 4 C, so the paid action cannot unblock the sale; and the row an agent reads says every herd is at the same temperature.
-- **Fix:** publish each herd's own `tankTempC` in `quality.dairyTanks` and `parlourCrew`; either gate the sale per source herd/lot or make `cool_tank`/`service_cooler` operate on all dairy herds (or accept a `herdId` list). Add an observation field for the aggregate with its own label.
+### F-04 — High — Automatic winter lay-up blocks the milking parlor and bulk tank for days 1–45 and 330–365
 
----
+- **Where:** `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` (around line 2600) lays up every idle machine when `isFreezingSeason(clock.day)` (`machinery.ts#isFreezingSeason`: `day <= 45 || day >= 330`). The parlor/tank are not "busy" work orders, so they are laid up every Night; `machineLaidUpForYear(machine, yearIndex)` then blocks `registry-livestock.ts#collectLivestock` with `MACHINE_OUT_OF_SERVICE` (line 1441) and `bulkTankServiceable`.
+- **Evidence (seed 1):** buy used `milking_parlor` on day 1; after the first Night `laidUp: true, layUpYearIndex 0, layUpThroughYearIndex 1`; `collect` → `MACHINE_OUT_OF_SERVICE { condition: 58 }`. The full-season probe needed **90** `draw_machine_from_layup` calls to keep milk alive.
+- **Fix:** exclude daily-use dairy equipment (`milking_parlor`, `bulk_tank`) from automatic winter lay-up, or make the lay-up skip a machine with a dairy herd bound to it (`herd.milkingParlorMachineId` / `tankMachineId`), or only lay up machines that were not used that day. Regression: collect succeeds on day 2 in the freezing season without an explicit draw.
 
-## Medium
+### F-05 — High — `sales.saleableLots` hides and misquotes milk lots
 
-### F-06 - Two SCC authorities disagree: 400k hard block vs 750k calibrated rejection
+- **Where:** `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (line 1574):
+  - `[...state.inventory].filter(qty>0).sort(byId).slice(0, SALES_SLICE_LIMIT)` with `SALES_SLICE_LIMIT = 4` (`observe-views-slices.ts`). Milk lots are `LIV-<herd>-...` and sort after the four opening `L-00x` lots → dropped.
+  - `basePriceCentsPerUnit = market?.pricesCents[lot.productId] ?? 0` — no milk price → 0.
+  - `gradeDiscountResolution(quality.grade)` applies the crop grade table to the milk label `standard` → `gradeDiscountRate 0.28`; `netQuoteCentsPerUnit` clamps to `Math.max(1, ...)` = 1 c/lb.
+  - `enablingTool: 'sell_spot'` (grain) instead of `sell_product`.
+- **Evidence (seed 1):** after a 500 lb milk collect `sales.saleableLots` contained 0 milk lots (only the opening diesel lot); a synthetic milk-only inventory returned `{cropId:'milk', basePriceCentsPerUnit:0, gradeDiscountRate:0.28, netQuoteCentsPerUnit:1, enablingTool:'sell_spot'}`; the real sale quote was 19 c/lb × 0.963.
+- **Fix:** in `buildSalesObservationSlices`, branch on `productId === 'milk'` (as `sellLivestockProduct` does with `productGrade = null`) and compute the readout from the lot's frozen `netPriceMultiplier` × the catalog `base_price` (19 c/lb), with `enablingTool: 'sell_product'`; surface `grade`, `scc`, `fatPct`, `proteinPct`. Do not let opening inventory crowd livestock lots out of the slice.
 
-- **Evidence:** `dairy-operations.ts#milkAndBlock` (`sccLimit = MILK_SCC_THRESHOLDS.limit` = 400) in collect and sale; `calibrated-livestock.ts#sccPriceAdjustmentCentsPerCwt` (`sccRejectCellsPerMl: 750_000`); `dairy-operations.ts#milkOutletBlock` (`SCC_REJECTED` branch).
-- **Probe:** P2 - SCC 600k returns net 0.773 with `rejected: false`, while SCC 401k is blocked by `milkAndBlock`.
-- **Effect:** the `SCC_REJECTED` branch is unreachable in the live path, the 500-750k band is unobserved, and the penalty ladder is non-monotone (350-500k = -75, 500-750k = 0).
-- **Fix:** one ladder in `CALIBRATED_DAIRY`. Remove the 400k block from `milkAndBlock` (or set `MILK_SCC_THRESHOLDS.limit` to the calibrated reject), make `sccPriceAdjustmentCentsPerCwt` piecewise-linear and monotone, and pin `SCC 600 <= SCC 400`.
+### F-06 — Medium — `milkSpoilageShare` is clocked from the herd, not the lot
 
-### F-07 - Clean-cow milking is unreachable during withdrawal
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (lines ~1395–1417): `daysUncollected = todayOrdinal − max(herd.lastMilkDay/year)` over dairy herds, then `milkSpoilageShare(tankTempC, daysUncollected * 24)`. `herd.lastMilkDay` is the last collect day (`registry-livestock.ts:1890`).
+- **Consequence:** a lot held for days while the herd is milked daily gets `daysUncollected = 0` → 0 spoilage. A fresh lot inherits the herd's last-milking gap. The lot carries `origin.day/yearIndex` that is ignored.
+- **Evidence (seed 1):** holding a lot 1 extra day at 5 °C → `milkSpoilageShare 0.4` (revenue 4,541 vs 9,542 clean); 2 days at 6.4 °C → 1.0 → `INVALID_SALE` revenue 0. (The mechanism works, but only because the herd was not milked in between.)
+- **Fix:** compute the age and temperature per sold lot from the lot's own `origin` and a persisted lot storage temperature (or the max across lots), weighted by sold quantity; keep the herd clock only as a fallback.
 
-- **Evidence:** `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock` calls `checkLivestockSaleAllowed(herd.id, herd.treatments, ticks)` (no `animalIds`) before the per-cow `saleGateForHerd(herd, treatments, ticks, rawIds)`; `livestock-health.ts#checkLivestockSaleAllowed` blocks on any outstanding course when `animalIds` is undefined.
-- **Effect:** selecting clean cows cannot get milk from them while any treated cow is in withdrawal, contradicting the comment "a batch with mixed withdrawal is blocked until clean cows are selected".
-- **Fix:** pass the selected `rawIds` (or the clean-cow ids) into the first check, or delete the first check and let `saleGateForHerd` own both herd and per-cow scoping.
+### F-07 — Medium — The collect-time 4 °C hard gate dumps the whole bucket; the graded 4–9 °C band is unreachable at collect
 
-### F-08 - Any treated dairy herd blocks every milk lot at sale
+- **Where:** `src/farmbench/engine/dairy-operations.ts#milkAndBlock` uses `tankCoolingOk(tankTempC)` (`tankTempC <= 4`, line 103) and returns `saleBlocked: true` for any warm reading. `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock` (line 1682) then decrements the whole bucket and returns `COOLER_FAILURE`. Meanwhile `sellLivestockProduct` uses `tankDumpShare` (graded 0–1 over 4–9 °C) and `milkOutletBlock` advertises only a full dump at ≥9 °C.
+- **Evidence (seed 1):** tank 5 °C at collect → `COOLER_FAILURE { dumpedUnits: 200 }`, `unitsAfter: 0`; sale at 5 °C would retain 80 % (`tankDumpShare 0.2`).
+- **Fix:** in `collectLivestock`, compute `dumpShare = tankDumpShare(tankTempC)`; discard `round(stockUnits * dumpShare)` (and price the loss via `dumpedMilkLossCents`), mint a lot for the retained portion; return `COOLER_FAILURE` only for `dumpShare >= 1`. Also unify the multi-herd tank temperature authority (`bulkTankObservation`) between collect and sale.
 
-- **Evidence:** `registry-livestock-sales.ts#sellLivestockProduct` - `withdrawalActive = welfareHerds.some((herd) => !checkLivestockSaleAllowed(herd.id, herd.treatments, ticks).allowed)` where `welfareHerds` is every dairy herd, not the sold lots' source herds. Lot lineage exists (`origin.herdId`, `lotSourceHerdIds`) and `lotWithdrawalProbe` is already used for residue.
-- **Fix:** scope the sale-side withdrawal to the source herd ids of the lots being sold (reuse `lotWithdrawalProbe`), and return the blocking herd/lot ids.
+### F-08 — Medium — SCC ladder gaps and collect-vs-sale threshold mismatch
 
-### F-09 - Milk quality is laundered through value-added processing
+- **Where:** `src/farmbench/engine/calibrated-livestock.ts#sccPriceAdjustmentCentsPerCwt` (line 411): premium at ≤100k cells/mL (+40 c/cwt), penalty 350–500k (−75 c/cwt), reject ≥750k; 100–350k and 500–750k are `0`. `collectLivestock` passes `sccLimit: 400` to `milkAndBlock` (line 1682) so a lot is always ≤400k; the sale-side reject at 750k is unreachable for fresh lots.
+- **Evidence (seed 1):** `scc 500` and `scc 800` at collect → `SCC_DUMPED`; pure scc 150 → `sccDiscount 1.0` (same as baseline), scc 400 → 0.959, scc 800 → rejected.
+- **Fix:** use one SCC ladder across collect and settlement (or raise the collect cap to the calibrated reject); extend the adjustment to a monotone band so 100–350k is not a dead zone. Regression: boundary values 100k, 350k, 500k, 750k.
 
-- **Evidence:** `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` sets `outputValueCents = consumedValueCents + costs` and stores the batch; `#finishedGoodPriceCentsPerKg` sells at `PROCESSING_LINES[kind].salePriceCentsPerKg`; `PROCESSING_LINES` has `butter`/`cheese` with `inputProductId: 'milk'`. The raw lot's `netPriceMultiplier` is never read.
-- **Effect:** a 0.7-multiplier milk lot and a 1.25-multiplier lot make identically priced butter/cheese, so SCC/component penalties can be avoided by processing (within the 400k block).
-- **Fix:** carry `netPriceMultiplier`, SCC and grade evidence onto `ProcessingBatchState`; scale the finished-good price by the batch multiplier (or the consumed value) and refuse a batch whose milk is beyond the calibrated reject.
+### F-09 — Medium — `manage_livestock` schema rejects the documented `feed` opt-ins
 
-### F-10 - Raw milk never ages, and collect book value ignores the persisted multiplier
+- **Where:** `manage_livestock` has no `inputSchema` (`src/farmbench/tools/livestock/livestock.ts:131`), so it uses the closed generated fallback (`src/farmbench/tools/input-schema-fallbacks.ts` / `.json`), which does not include `allowIncompleteRation`, `components`, `rationId`, `bunkCmPerHead`, `transitionDays`, `moldRisk` — all documented in the tool description and read by `feedLivestock` (`registry-livestock.ts:519`). Only `inventoryLotId` + `quantityKg` validate.
+- **Evidence (seed 1):** `manage_livestock { action:'feed', herdId, inventoryLotId, quantityKg:500, allowIncompleteRation:true }` → `VALIDATION_ERROR { issues: [{ path:'', message:'must NOT have additional properties' }] }`; the same call without the flag is `OK`.
+- **Fix:** add the documented feed keys to the `manage_livestock` fallback schema (or give the tool an explicit schema) so the ration opt-in is reachable.
 
-- **Evidence:** no Night pass touches milk lots (`grep 'milk' src/farmbench/engine` - only dairy-operations, processing, genetics, chains, observation); `collectLivestock` books `milkCollectValueCents(base, units)` regardless of `milkPricing.netMultiplier`; `livestock-value.ts#livestockSaleBookValueEntries` only recognises the loss at sale.
-- **Effect:** milk held warm for a year keeps full book value and NAV; a 0.7-multiplier lot shows full base value until sold, then a loss. The cold chain has no holding cost.
-- **Fix:** add a Night milk-quality pass (shelf life, warm-hours accumulator, regrade/value write-down) or value the collected lot at `base * netMultiplier` and carry the remainder as a disclosed quality reserve. Reuse the egg cold-chain pattern (`species-husbandry.ts#advanceSpeciesChoresNight`).
+### F-10 — Low — Arrival standstill and movement certificate block milk sales with no pre-sale signal
 
-### F-11 - The processor payable ceiling (1.25) is not applied in settlement
+- **Where:** `src/farmbench/engine/livestock-sale-gate.ts` → `arrivalStandstill` (`livestock-husbandry.ts:1420`, `ARRIVAL_STANDSTILL_DAYS = 6`) and `certificateForHerd` (`livestock-movements.ts:437`). A herd bought with `buy_livestock` has a purchase movement without a certificate; the sale returns `STANDSTILL_BLOCK` then `CERTIFICATE_REQUIRED` (`enablingTool: 'manage_livestock action:movement'`).
+- **Evidence (seed 1):** day-2 milk sale → `STANDSTILL_BLOCK` ("arrival 1 days ago"); after the standstill → `CERTIFICATE_REQUIRED`; issuing `manage_livestock action=movement` unblocks selling.
+- **Fix:** surface the standstill end day and certificate status in the dairy herd observation and allow issuing the certificate up front (or auto-issue at purchase). Not a defect in the gate itself.
 
-- **Evidence:** `dairy-operations.ts#milkOutletBlock` caps `payableMultiplier` at `ceiling = 1.25`; `sellLivestockProduct` settles with `milkPricing.netMultiplier` via `milkSettlementValueCents`, no cap.
-- **Probe:** P3 - fat 5.0/protein 4.0/SCC 90: settlement 1.277, outlet payable 1.250; 1,000 lb at 42c pays 53,634 vs 52,500.
-- **Fix:** clamp the settled multiplier by the same outlet ceiling (or remove the ceiling from the gate and document the real max).
+### F-11 — Low — `milkGrade` is presentational and collides with the crop grade table
 
-### F-12 - Dairy product-spill cleanup has a phantom hint and two authorities
+- **Where:** `src/farmbench/engine/dairy-operations.ts#milkGrade` returns a label over the priced multiplier; `sellLivestockProduct` intentionally sets `productGrade = null` for milk. `buildSalesObservationSlices` does not, so it looks up the canonical crop grade table (`standard` → 0.28 discount).
+- **Fix:** skip the canonical grade table for milk in the observation (F-05) and document that the milk grade is a label, not a separate price step.
 
-- **Evidence:** `dairy-operations.ts#createDairyProductSpill` emits `enablingTool: 'manage_livestock action=clean_spill'`; `MANAGE_LIVESTOCK_ACTIONS` (`registry-livestock.ts`) has no `clean_spill` (it has `clean_incident`). `manage_dairy clean_spill` (`animal-care.ts`) only reduces `herd.incident`; the lot `productSpill` stamp and quarantine are cleared only by `#cleanDairyProductSpill`, called from `machinery-system.ts` after a machine spill is cleaned.
-- **Effect:** an agent follows the hint, pays CIP, and the milk lot stays quarantined; or calls a non-existent action.
-- **Fix:** change the hint to the real recovery path (or to `manage_dairy action=clean_spill`), and make one authority clear both the herd incident and the lot stamp (e.g., `manage_dairy clean_spill` calls `cleanDairyProductSpill` for the matching source id).
+### F-12 — Info — Prompt-flagged "suspected dead seam" verified live
 
-### F-13 - Milk grade is a label with no settlement effect
+- `src/farmbench/engine/calibrated-livestock.ts#sccPriceAdjustmentCentsPerCwt` has live callers: `dairy-operations.ts#milkSettlementMultiplier` → `#milkComponentPricing` → `collectLivestock`/`sellLivestockProduct`; `#milkSccDiscountFactor`; `#milkOutletBlock`.
+- `milkSpoilageShare`, `milkGrade`, `milkAndBlock`, `milkComponentPricing`, `milkSettlementMultiplier`, `milkSpoilageShare` all resolve to live callers — no dead helper found. See [verification.md](verification.md) for the anchor table.
 
-- **Evidence:** `dairy-operations.ts#milkGrade` returns `{grade, multiplier, reasons}`; callers read only `.grade` (`milkOutletBlock`, `collectLivestock`, `sellLivestockProduct`). `MilkGradeResult.multiplier` has no reader. `sellLivestockProduct` sets `productGrade = null` for milk. `MILK_GRADE_RANK` is used only to pick the worst grade for display.
-- **Probe:** P2 - grade `premium` at net 0.970; grade `standard` at net 0.949.
-- **Fix:** either make grade settle (feed it into `milkSettlementMultiplier` as an explicit band) or rename it to a display band and document that the multiplier is the price. Publish the grade pre-sale.
-
----
-
-## Low-medium
-
-### F-04 - `holdsTarget` is computed at the current tank temperature, not the target
-
-- **Evidence:** `src/farmbench/tools/registry/animal-care.ts#manage_dairy` computes `requiredCapacityCPerTick = requiredCoolerCapacityCPerTick(ambientC, tankTempC)` from the *current* tank temperature and reports `holdsTarget: cooler.capacityCPerTick >= requiredCapacityCPerTick`. `servicedCoolerCapacityCPerTick(ambientC)` correctly sizes a service at the 3 C target (`requiredCoolerCapacityCPerTick` default).
-- **Effect:** a serviced 10 C tank with 2.4 capacity reports `holdsTarget: true` even though it will hold 10 C rather than 3 C; an agent can misread a warm tank as recovered. (The service itself is target-sized, so it does recover once the cooler out-removes passive gain as the tank cools.)
-- **Fix:** compute `holdsTarget` with `requiredCoolerCapacityCPerTick(ambientC)` (target 3 C), and publish both `requiredAtTarget` and `requiredAtCurrentTemp` so the readout cannot be confused.
-
-### F-14 - No pre-sale milk quote or grade in observation
-
-- **Evidence:** `observe.ts#buildObservation` and `observe-views.ts` publish herd components, `parlourCrew.scc`, tank temp/dump share and holds, but no `milkGrade` or expected `netMultiplier`; the only full price read is the collect/sale response.
-- **Fix:** add a persisted-settlement-input milk quote to the dairy herd detail and `get_dairy_status`, computed by the same `milkSettlementMultiplier` (fat/protein/SCC -> component, SCC discount, net).
-
-### F-15 - Dead dairy helpers and dead component-test seam
-
-- **Evidence:** `dairy-operations.ts#lactationCurveFraction` has zero callers (dailyMilkKg uses `woodLactationYieldLbPerDay`); `#dairyBootstrapPath` has zero callers and no tool; `livestock-depth.ts#lactationYieldPct`, `#milkPriceCents`, `#sccDiscountFactor` are barrel re-exports with no production caller (`livestock.ts`); `herd.componentTestYearIndex/Day` are read by `observe-views.ts` and validated by `invariants-sensing-marketing-water.ts` but never written.
-- **Fix:** wire or delete each. If a component test is intended, add an action that writes the test stamps; otherwise remove the fields and the observation keys.
-
-### F-16 - Continuous pounds are sold as integers
-
-- **Evidence:** `sellLivestockProduct` requires `Number.isSafeInteger(quantity)`; milk lots are minted with fractional `stockUnits`; `markets.ts#sellSpotLot` explicitly allows fractional quantities for lb/kg/L. Fractional remainders also count in `bulkTankOccupancyLitres`.
-- **Fix:** allow fractional quantities for continuous `inventoryUnit`s (`lb`, `kg`, `L`), matching `sellSpotLot`, and keep whole units for `head`/`dozen`/`bunch`.
-
-### F-17 - No season-scale dairy evidence; the dairy driver only inspects
-
-- **Evidence:** `runner/lifecycle-drivers.ts#runLifecycleDriver` maps `dairy_day_loop` to `runPhaseLoop` with only `manage_livestock inspect`; `scenario.ts` opening `LIVESTOCK` is one layer flock; `runner/scripted.ts#runScriptedFarmYear` is the crop-and-layer reference on which `docs/reference/scripted-year-baseline.json` is based (all three seeds unprofitable per `lat.md/validity-evidence.md`).
-- **Fix:** add a dairy operations driver (buy lactating herd + parlor + tank, milk twice daily, service cooler, treat mastitis, sell weekly), commit a fixed-seed reference artifact with a NAV band, and extend the reference year with one dairy sale.
-
-### F-18 - Processor standing moves but never prices milk
-
-- **Evidence:** `sellLivestockProduct` -> `recordSaleReputation(state, 'processor', revenue)` writes standing; the `settledLotPriceCents` call in the same handler passes no reputation, and `buyerStanding`/`reputationPriceMultiplier` are not consulted. (Futures maintenance does read processor standing: `market-system.ts#futuresMaintenanceFloorCents`.)
-- **Fix:** pass the resolved processor standing into the milk quote (as other channels do) or state in the sale result that milk is standing-neutral.
-
-### F-19 - Blocked collect discards milk with no posted loss
-
-- **Evidence:** `collectLivestock` on `milkAndBlock.saleBlocked` returns `decrementProductUnits(...)` without `dumpedMilkLossCents`; only the Night full-dump path (`livestock-tick.ts`) and the emergency cooler path (`registry/labor.ts`) post losses.
-- **Fix:** post a priced disposal/loss (or a `MILK_DUMPED` notice with the foregone cents) on every blocked collect, reusing `dumpedMilkLossCents`.
-
-### F-20 - Sale friction is posted outside the milk result
-
-- **Evidence:** `markets.ts` `sell_product` handler calls `spotSaleFrictionCents(...)` after `sellLivestockProduct` and debits `marketing`/credits `cash`; the returned milk `revenueCents` excludes it.
-- **Fix:** fold the friction into the sale result (or return it as a separate field) so the milk check reconciles from one response.
-
-### F-21 - Alternate milk outlets settle like ordinary cash sales
-
-- **Evidence:** `registry-livestock-sales.ts#sellLivestockProduct` resolves `milkOutlet` from `MILK_ALTERNATE_OUTLETS` (`donation`, `feed_diversion`, `custom_slaughter`, `insurance`, `salvage`, `collateral`) but only passes it to `milkOutletBlock` and the certification stage; the proceeds posting is the same `livestockSaleBookValueEntries` to cash (or receivables) for every outlet.
-- **Effect:** `outlet: 'donation'` books cash; insurance, salvage and collateral pay the same sale price as a processor sale (capped at 1.0 instead of 1.25). The outlet label changes the multiplier ceiling, not the economics.
-- **Fix:** give each alternate outlet its own settlement semantics (donation: non-cash, NAV-neutral disposal; insurance: indemnity from policy, not milk price; collateral: valuation only) or rename them to buyer channels and drop `donation`.
-
----
-
-## Probes
-
-All probes are fixed-input or fixed-seed, read-only, and were run with `bun -e` against the checked-out source. No test suite was run.
-
-### P1 - fixed-seed registry probe (`seed: '1'`)
-
-```
-createRun({seed: '1'}) -> availableToolsForState(state, 'morning')
-seed 1 opening herds layer:60
-opening sell_product: true
-no herds + raw milk lot sell_product: false
-no herds + processed lot sell_product: true
-```
-
-### P2 - fixed-input dairy pricing probe
-
-```
-milkSettlementMultiplier / milkGrade:
-fat 3.5 protein 3.0 scc 100 => component 0.949, sccDiscount 1.022, net 0.970, grade premium
-fat 3.5 protein 3.0 scc 300 => component 0.949, sccDiscount 1.000, net 0.949, grade standard
-fat 4.5 protein 3.4 scc 100 => component 1.127, sccDiscount 1.022, net 1.151, grade premium
-fat 4.5 protein 3.4 scc 400 => component 1.127, sccDiscount 0.959, net 1.081, grade standard
-fat 2.6 protein 2.5 scc 600 => component 0.773, sccDiscount 1.000, net 0.773, grade utility
-
-milkSpoilageShare(5 C, 24 h) = 0.4 ; (4 C, 24 h) = 0 ; (9 C, 12 h) = 1
-milkAndBlock(SCC 100k, tankTempC 5) = saleBlocked TEMPERATURE
-milkAndBlock(SCC 401k, tankTempC 3) = saleBlocked SCC
-42 c/lb = 4,200 c/cwt ; calibrated base = 1,850 c/cwt
-```
-
-### P3 - fixed-input payable ceiling probe
-
-```
-milkSettlementMultiplier(fat 5.0, protein 4.0, scc 90).netMultiplier = 1.277
-milkOutletBlock(processor, same).payableMultiplier = 1.250
-1,000 lb at 42 c/lb: settled 53,634 c ; outlet-capped 52,500 c
-```

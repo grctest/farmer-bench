@@ -1,65 +1,45 @@
-# Stage 6 — Settlement
+# Settlement
 
-Question: does `settleDueForwardContracts` post real cash or a receivable for each variant, and is
-it live?
+## Scope
 
-## Live caller chain (source-verified)
+Does `settleDueForwardContracts` post real cash or a receivable for each variant?
 
-`src/farmbench/engine/market-system.ts`:
-- line 62 imports `settleDueForwardContracts` from `./marketing-contracts.ts`;
-- line 548 calls it inside `createMarketSystem`'s `run` (line 433), which is a registered tick
-  system in `CANONICAL_SYSTEM_ORDER` (`src/farmbench/engine/tick.ts`) and is assembled by
-  `src/farmbench/engine/systems.ts#createStandardSystems`.
+## Live caller chain
 
-So settlement runs every phase of every day in a real run, not only at night. Due contracts are
-those with `status === 'open'`, matching `deliverySlot` (default evening) and
-`deliveryYearIndex/day <= now` (lines 1101–1108).
+- `settleDueForwardContracts` (`src/farmbench/engine/marketing-contracts.ts:973`) is called from `createMarketSystem` (`src/farmbench/engine/market-system.ts:569`), which is assembled into the standard tick set at `src/farmbench/engine/systems.ts:278`. It runs on every phase using the just-completed clock (`context.completedClock`), so a contract with `deliverySlot: 'morning'` settles when the morning phase completes on its delivery day.
+- `settleDueCollections` (`marketing-contracts.ts:352`) is called from `settleDueForwardContracts` (line 1182) and pays deferred-price receivables.
+- `duePayments` (line ~1010) switches a `pending_payment` contract to `settled` and posts `cash` debit / `receivables` credit.
+- Delivery proceeds go through `sellSpotLot` with `settlementAccount: 'receivables'` for `deferred_pay`, else `'cash'` (line ~1425). Every delivery posts a balanced `crop_sales` credit.
 
-## What settlement posts
+## Probe evidence (`--seed 1`)
 
-- **Cash variants** (forward, hta, basis, min_price): `sellSpotLot(..., settlementAccount 'cash',
-  priceIsStateDerived true)` (lines 1279–1304) debits cash and credits crop sales. Runtime probe:
-  +48,100 / +60,000 / +46,000 / +61,000 / +60,000c for the five variant cases (stage 4 table).
-- **Deferred pay**: the same sale posts to `receivables` (line 1291), `receivableCents` accumulates
-  (lines 1313–1315), the contract becomes `pending_payment`, and an evening pass pays cash when the
-  payment day arrives (lines 863–1039).
-- **Scale shrink and drying**: paid quantity is below gross, and the drying fee is posted to storage
-  (marketing-contracts.ts lines 1226–1274; markets.ts lines 1044–1086).
-- **Buyer standing**: `recordBuyerSale` on a clean delivery (line 1453–1455) moves the same
-  counterparty score that `get_market_standing` reads.
-- **Receipt**: `forwardSettlementReceipt` writes gross/delivered/moisture-rejected/shrink/drying/
-  penalty/net lines plus the fee-band menu onto the contract (lines 1478–1489).
+| Contract | Variant | Settlement | Ledger posting |
+|---|---|---|---|
+| `FWD-0-120-0001` | forward | 206,800 | cash 206,800 / crop_sales 206,800 |
+| `FWD-0-120-0002` | hta (priced) | 190,000 | cash 190,000 / crop_sales 190,000 |
+| `FWD-0-120-0003` | basis | 187,600 | cash 187,600 / crop_sales 187,600 |
+| `FWD-0-120-0004` | min_price | 188,000 | cash 188,000 / crop_sales 188,000 |
+| `FWD-0-120-0005` | moisture-rejected | 0 | no posting |
+| `FWD-0-120-0006` | shortfall | −223,536 net | sale cash + 465,600 buyback |
+| `FWD-0-120-0007` | deferred_pay | 152,226 receivable → cash | cash after payment day 200 |
 
-## Gaps
+- `FWD-0-120-0007` was `pending_payment` immediately after its day-162 delivery and `settled` after payment; `receivablesCents` returned to 0 at year end.
+- Final day 365: `cashCents = 10,696,688`, `receivablesCents = 0`, `navTotal = 23,053,058`, buyer standing `score: 60`.
+- Every settlement was also observable through `get_contract_settlement` (status, delivered quantity, shortfall, settlementCents, receivableCents).
 
-1. **No settlement notice.** A successful delivery writes no `NoticeState`; the agent learns of it
-   only by re-reading `get_contract_terms`/`get_contract_settlement` or the disappearing deadline.
-   Partial deliveries and silent severe-moisture skips are therefore invisible in the inbox.
-2. **Capacity is not enforced at delivery.** `capacityBu` is checked only in
-   `signForwardContract` (lines 448–471); settlement can consume unlimited bushels from a buyer
-   whose receiving capacity was declared.
-3. **Lot matching is exact `productId`/`unit` equality** (lines 1170–1176). A contract on
-   `corn_early` cannot consume a `corn` lot (and `marketCrop` folds them for pricing), and a
-   contract unit that differs from the harvested lot unit (e.g. `lb` vs `bu`) silently yields
-   shortfall.
-4. **Deferred-payment settlement is not status-guarded** (lines 863–875): a contract already marked
-   `defaulted` by a seller shortfall is still paid later, and (stage 7) can be haircut as a "buyer
-   default".
-5. **No interaction with `settle_elevator`/delivery windows**: forward delivery bypasses elevator
-   queue/slot booking and `applyDeliveryWindowMisses`, so the same grain has two unrelated
-   delivery paths.
-6. The settlement does not use `state.market.lastClose`; it prices with the current live
-   `marketPrice`, which is fine, but the contract's receipt never records the reference price used.
+## Findings
 
-## How to fix
+### F-09 (Low) — the `CONTRACT_DEFAULT` notice says "posted to payable" when it was paid from cash
 
-- Emit one bounded settlement notice per contract (`CONTRACT_DELIVERED` / `CONTRACT_SHORTFALL`)
-  with delivered, rejected, shrink, penalty and posting account.
-- Enforce `capacityBu` at delivery (queue or refuse), or remove it from the signing promise.
-- Document and test the unit/crop matching rule (alias `corn_early`↔`corn` if intended).
-- Filter deferred payments by `status === 'pending_payment'`.
+`settleDueForwardContracts` posts the shortfall through `payOrAccrue` and then emits: `buyback ${penaltyCents}c posted to payable ${buybackPayableId}` (lines 1530-1538). When there is enough cash, `payOrAccrue` debits `cash` and the ledger memo says "Forward shortfall buyback settled". The notice wording misleads the agent into looking for a liability that does not exist.
 
-## Evidence
+**Fix:** branch the message on whether `payOrAccrue` used cash or accrued: "paid from cash" vs "accrued to accounts payable".
 
-- `source-verified`: market-system.ts, marketing-contracts.ts, markets.ts as cited.
-- `runtime-probed`: stage 4 probe table (cash per variant).
+### F-12 (scope note) — buyer-default collection is unreachable from a public workflow
+
+`settleDueForwardContracts`'s default-haircut and `settleDueCollections` path requires a `buyer_default:<id>` application marker. No public tool writes that marker (documented in `lat.md/marketing-channels.md`). For this lens the receivable path is real for deferred pay, but a buyer non-payment event cannot be produced end-to-end. See the separate contract-default/appeal audit (`35-contract-default-appeal-farmer`).
+
+## Status
+
+- Evidence class: `runtime-probed` + `source-verified`.
+- Outcome: **pass** — real balanced ledger postings for every variant, cash and receivables both exercised.

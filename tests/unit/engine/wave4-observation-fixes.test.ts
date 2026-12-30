@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { mycotoxinRiskIndex } from '../../../src/farmbench/engine/drying.ts';
+import { lotBinTemperatureC } from '../../../src/farmbench/engine/food-safety.ts';
 import { RMA_INSURANCE_DEADLINES } from '../../../src/farmbench/engine/insurance-engine.ts';
 import { PROVISIONAL_GRAIN_TEMPERATURE_C } from '../../../src/farmbench/engine/market-system.ts';
 import {
@@ -28,7 +29,7 @@ function starter(): FarmState {
 }
 
 describe('sales mycotoxin temperature', () => {
-  test('prices the sales readout at the published provisional grain temperature', () => {
+  test('prices the sales readout at the shared published provisional temperature', () => {
     const base = starter();
     const lot = {
       id: 'L-W4-MYC',
@@ -47,11 +48,14 @@ describe('sales mycotoxin temperature', () => {
         donRiskPct: undefined,
       }),
     );
-    const atHardcoded = Math.round(
-      mycotoxinRiskIndex(22, 20, 6, { donRiskPct: undefined }),
+    const atGateDefault = Math.round(
+      mycotoxinRiskIndex(22, lotBinTemperatureC(lot), 6, {
+        donRiskPct: undefined,
+      }),
     );
+    expect(PROVISIONAL_GRAIN_TEMPERATURE_C).toBe(20);
     expect(row?.mycotoxinRiskIndex).toBe(atPublished);
-    expect(atPublished).not.toBe(atHardcoded);
+    expect(row?.mycotoxinRiskIndex).toBe(atGateDefault);
   });
 });
 

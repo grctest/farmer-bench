@@ -1,52 +1,82 @@
-# Livestock cold-winter ration farmer - environmental readiness audit (re-audit)
+# Prompt: The livestock-cold-winter-ration farmer
 
-Lens: cold winter and wind-chill raising feed demand, bedding need and
-dangerous wind-chill, with winter housing and rations deciding survival.
-Fixed seed, 365 days, public tools. Re-run after remediation against the
-current `src/`.
+Audit of `prompts/environmental-prompts/23-livestock-cold-winter-ration-farmer.md`
+against the current `src/` and `lat.md/` tree, re-derived on 2026-12-28.
 
-Evidence labels: **source-verified**, **committed-artifact**,
-**runtime-probed**, **historical**. This audit is **static** - no test, check
-chain or full-season run was executed, so nothing here is runtime-probed.
-
-## Documents
-
-| Stage | Document |
-|---|---|
-| 1 | [01-orientation.md](01-orientation.md) |
-| 2 | [02-cold-uplift.md](02-cold-uplift.md) |
-| 3 | [03-winter-ration-housing.md](03-winter-ration-housing.md) |
-| 4 | [04-bedding.md](04-bedding.md) |
-| 5 | [05-wind-chill-danger.md](05-wind-chill-danger.md) |
-| 6 | [06-reserves-mortality.md](06-reserves-mortality.md) |
-| 7 | [07-profit.md](07-profit.md) |
-| - | [findings-and-fixes.md](findings-and-fixes.md) |
+Lens: cold winter, freezing days and wind-chill — whether cold uplifts, winter
+rations, winter housing, bedding and cold stress are exposed through the public
+tool surface, mutate real state, and settle through the Night tick.
 
 ## Verdict
 
-Cold uplifts, winter rations, bedding demand, wind-chill danger and reserve
-mortality are real and wired into the Night tick. The serious defects are in
-the water-heating seams: a caller flag or a one-off thaw permanently and
-free of charge marks a herd heated, and five different readers disagree about
-whether a trough is heated, so a paid paddock heater or ice-breaking round
-is ignored at Night. Housing economics are published but not settled, and
-winter reserve cover is computed at summer need. Of 17 open findings, 2 are
-High, 8 Medium and 7 Low (13 are new, 4 carried from the previous audit).
-Prior M1 (regime-blind herd status) is resolved, prior H1 is partially
-resolved, and prior M2/L1/L2 remain. No Critical.
+**READY — the winter cold path is wired end to end and the starvation break is fixed.**
 
-## Key sources
+All nine findings from this audit (F-01 to F-09) were implemented at the root
+cause on 2026-12-30 and are covered by targeted tests:
 
-`src/farmbench/engine/grazing.ts#RUMINANT_COLD_UPLIFT`,
-`#MONOGASTRIC_COLD_UPLIFT`, `#winterRationForHousing`,
-`#WINTER_BEDDING_MULTIPLIER`; `src/farmbench/engine/livestock-depth.ts#coldStressIndex`,
-`#stressIsDangerous`, `#COLD_DANGER_WINDCHILL_C`;
-`src/farmbench/engine/livestock-tick.ts` (water/cold 228-307, ration
-1348-1413, settlement 1560-1655); `src/farmbench/engine/livestock-reserves.ts`
-`#reserveCoverageDays`, `#dailyMortality`, `#waterFreezeFraction`;
-`src/farmbench/engine/livestock-ration.ts#thermalBandsForDay`,
-`#mitigateThermalLoad`; `src/farmbench/engine/water-operations.ts`
-`#stockWaterHeated`, `#waterSystemStatus`, `#checkStockWater`;
-`lat.md/livestock-systems.md#Nutrition and growth`,
-`lat.md/nutrient-herd-detail.md#Reserves and mortality`,
-`lat.md/weather.md#Climate regimes`.
+- Cold uplift no longer starves a correctly fed herd (tolerance in
+  `updateLivestock`, ceil draw in `consumeStoredForage`).
+- Water heating is explicit: confinement never implies a heated trough, the tick
+  and stock-water round share `stockWaterHeated`, and `frozenFraction` persists
+  for opening herds.
+- Cover days and reserve alerts are climate- and species-aware (resolved day
+  weather + winter-ration daily need); `get_observation` and `get_herd_status`
+  agree with the tick.
+- Cold uplift applies on any freezing day (not only the stored-forage window),
+  and is published for every species including monogastrics.
+- Dangerous wind-chill now raises a forecast alert, health/mortality carry the
+  documented daily band, and forecast points publish `windChillC`/`coldDanger`.
+- Bedding shortage affects every `beddingSensitive` species, range herds skip
+  bedding, and bedding stock/cover is in the observation with a <3-day alert.
+- `get_winter_ration` has a closed schema, accepts/validates `housing`, and
+  reflects the billed ice-breaking cost; `grazing.ts` imports cleanly.
+
+See [findings-and-fixes.md](findings-and-fixes.md) "Implementation status" and
+[verification.md](verification.md) "Implementation verification" for the exact
+targeted commands and results.
+
+## Evidence summary
+
+| Check | Result | Evidence |
+|---|---|---|
+| Source symbol anchors | 4/4 resolve; 0 zero-caller | source-verified |
+| `winterRationForHousing` cold uplift, cold day | beef 13.44 hay + 8.96 silage kg/head/day (+12%) | runtime-probed |
+| `winterRationForHousing` cold uplift, spring freeze (day 100, −5 °C) | 0 hay / 0 silage (`winterActive: false`) | runtime-probed |
+| `coldStressIndex` / `stressIsDangerous` | −6.3 °C + 11.9 m/s → −16 °C → danger; −1.3 °C + 11.1 m/s → −9 → no danger | runtime-probed |
+| Seed-1 winter (days 246–365) | 99 freezing days, 48 dangerous wind-chill days | runtime-probed |
+| Winter tick, 10 beef head, 10 t hay + 10 t silage, heater, barn | 9/10 head lost; health 0; first loss day 257 | runtime-probed |
+| `updateLivestock` 56 kg reserve vs 56.00000000000001 kg need | health 100 → 97.5 in one tick (`starved`) | runtime-probed |
+| `get_observation` winter cover (560 kg, 10 beef) | `feedDaysRemaining: 9.6` vs true winter 2.5 d | runtime-probed |
+| `get_herd_status` winter cover | `feedDaysRemaining: 4` (baseline 12 kg/head/day) | runtime-probed |
+| `get_observation` alerts for cold-danger wind-chill | none for the herd | runtime-probed |
+| `get_winter_ration` for layer/swine/broiler | hay 0 / silage 0; monogastric +20% uplift invisible | runtime-probed |
+| Bedding draw (70 head, winter) | 14 kg straw-bedding/tick; 0.75 kg/head/day | runtime-probed |
+| Shelter relief, day 276 open vs barn | 0.49 vs 0.005 health penalty/tick; mortality 0.000245 vs 0.0000025 | runtime-probed |
+| Full 1,460-tick provider year | not executed (engine ~1.3 s/tick) | — |
+
+## Report contents
+
+- [verification.md](verification.md) — anchors, source/lat references, runtime probes
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol fixes
+- [01-orientation.md](01-orientation.md)
+- [02-cold-uplift.md](02-cold-uplift.md)
+- [03-winter-ration-housing.md](03-winter-ration-housing.md)
+- [04-bedding.md](04-bedding.md)
+- [05-wind-chill-danger.md](05-wind-chill-danger.md)
+- [06-reserves-mortality.md](06-reserves-mortality.md)
+- [07-profit.md](07-profit.md)
+
+## Method
+
+- Read the required `lat.md/` design docs (`livestock-systems.md`,
+  `community-welfare.md`, `nutrient-herd-detail.md`, `weather.md`,
+  `tool-domains.md`, `tool-catalog.md`, and the cross-referenced
+  `tool-plumbing.md`/`simulation.md`/`tools.md` sections that describe the
+  tick and dispatcher) plus the root `README.md`.
+- Source verification against current `src/farmbench/engine/*` and
+  `src/farmbench/tools/*` with file/symbol anchors and identifier counts.
+- Fixed-seed bun probes (`seed '1'`) through `createRun` / `createSession` /
+  `invokeTool` (public dispatcher) and through the same `createLivestockSystem`
+  tick function the engine runs, for the winter window (days 246–365).
+  No live model provider was invoked.
+- Evidence classes used: `source-verified`, `runtime-probed`.

@@ -1,19 +1,29 @@
-# Spray-hand stage 5 — Task assignment, review and delegation
+# Stage 5 — Task assignment, review and delegation
 
-**Result: Pass.** Evidence: source-verified.
+## Scope
+
+`TASK_KIND_SPECS` includes the spray task kind; the work order binds the spray hand; `operatorQualifiedForOperation` is re-checked; no-show and reliability matter; `ORG_OWNER_ID` governs delegation; review/rejection rolls back without consuming chemicals or minting quality.
+
+## Stage verdict
+
+**Partially functional** — spray task kinds and delegation authority exist; the spray-duty path and skill-blind application limit the loop.
 
 ## Evidence matrix
 
-| Requirement | Source | Class |
-|---|---|---|
-| Spray task kind with specialty + both certs | `task-assignments.ts#TASK_KIND_SPECS.spray` :109–115, `TaskKindToSpecialty` :454–455 (`spray`/`spray_guard` → `spray_hand`) | source-verified |
-| Work order binds via `manage_workforce` + mapping | `workforce.ts` registry `hire`/`specialty`; `scheduler/index.ts#SPECIALTY_FOR_OPERATION.spray` :251 | source-verified |
-| `operatorQualifiedForOperation` re-checked at execution | `scheduler/index.ts` call sites :941, 1283–1368, 1807–1919, 2256 | source-verified |
-| `noShowProbFor`, `reliabilityScoreFor` affect attendance/dependability | `task-assignments.ts#reliabilityScoreFor` :419–427, `#noShowProbFor` :432–438; `rollTaskAttendance` used by duty passes | source-verified |
-| `ORG_OWNER_ID` governs delegation | `delegation.ts#ORG_OWNER_ID = 'W-owner'` :30; `verifyTask` reviewer checks :266–370; `delegateWorkOrder` :823–859 | source-verified |
-| Review/rejection rolls back without consuming chemicals/minting quality | `createSprayWorkOrder` guard returns pre-mutation; `delegation.ts#verifyTask` failed-critical flag → wage withholding (`labor.ts#settleWorkerPay`) | source-verified |
-| Foreman cannot re-delegate spray | `delegation.ts#FOREMAN_TASK_ALLOWLIST` :660–674; `foremanCanAssignOrder` blocks spray/harvest | source-verified |
+| Layer | Detail | Source symbol | Evidence class |
+|---|---|---|---|
+| Task specs | `TASK_KIND_SPECS.spray` requires `['sprayer_applicator','wps_handler']`; `spray_guard` requires no cert and halves drift odds via `sprayGuardCoverFactor`. `SPECIALTY_FOR_TASK_KIND.spray = 'spray_hand'`. | `engine/task-assignments.ts#TASK_KIND_SPECS`, `SPECIALTY_FOR_TASK_KIND`, `sprayGuardCoverFactor` | source-verified |
+| Assignment / delegation | `assign_task` creates lifecycle tickets; `delegate_work_order` records preferred hand, returns `APPROVAL_REQUIRED` over `withinSpendAuthority`; `ORG_OWNER_ID = 'W-owner'`; `FOREMAN_SPAN_OF_CONTROL = 5`, `OWNER_SPAN_OF_CONTROL = 10`; foremen barred from spray/harvest delegation. | `engine/delegation.ts#ORG_OWNER_ID`, `delegateWorkOrder`, `withinSpendAuthority`; `engine/workforce.ts#withinSpendAuthority` | source-verified |
+| Qualification re-check | `operatorQualifiedForOperation` is called at activation and on every scheduler tick; requires employed, specialty/spray certs, skill ≥ 0.6, `workerAvailable`, shift cap, spend authority. | `engine/scheduler/index.ts#operatorQualifiedForOperation` (lines 956, 1298, 1830, 1932, 2273) | source-verified |
+| Attendance / reliability | `noShowProbFor` = `1 - reliabilityScoreFor` (default 0.85); `rollTaskAttendance` on duties/tasks; no-show docks reliability 0.05, morale and pay. | `engine/task-assignments.ts#noShowProbFor`, `reliabilityScoreFor`; `engine/workforce.ts#advanceStandingDuties` | source-verified |
+| Review / rollback | `verifyTask` is the sole writer of `reviewState`; failed critical review withholds accrued pay (`failedReviewWithholdingCents`); `advanceWorkerPerformanceNight` scores reviewed outcomes. | `engine/task-assignments.ts#verifyTask`; `engine/labor.ts#failedReviewWithholdingCents`; `engine/worker-performance.ts#advanceWorkerPerformanceNight` | source-verified |
+| Rollback on rejection | A refused `spray_field` returns before `createOperationWorkOrder`, so no chemical is reserved/consumed and no crop mutation is written; a failed activation keeps the order queued/paused rather than paid-and-dropped. | `tools/registry/field-work.ts`; `tools/registry-work-orders.ts#createSprayWorkOrder`; `engine/scheduler/carry-over.ts#autoResumeDecision` | source-verified |
+| Persisted state | `TaskAssignmentState` statuses (`declared/active/done/verified/failed/refused`), `workQuality`, `reviewState`; `WorkerSeamState.tasksCompleted/reworkCount/incidentCount`. | `engine/state/foundation-seams.ts#TaskAssignmentState`; `engine/worker-performance.ts` | source-verified |
 
-## Trace
+## Trace summary
 
-`assign_task`/`delegate_work_order` → `task-assignments.ts#planChore` (chore hours + cap) / `delegation.ts#delegateWorkOrder` (delegated-hand preference survives queue) → scheduler prefers that hand while free and qualified → `verify_task` at review → Night `advanceDelegationNight` fails critical unreviewed work closed. No quality or cash minted on a rejected order.
+Spray sits in the closed task-kind table with both certifications. Delegation is bounded by `ORG_OWNER_ID` and the foreman blocklist, and every dispatch re-qualifies the worker. Because spray quality does not read the operator's skill (SPRAY-06), the "no-show / reliability" and performance dimensions only affect `spray_guard` cover and attendance, not the quality of the application itself. Rejection at booking is non-destructive.
+
+## Findings referenced
+
+- SPRAY-04, SPRAY-06.

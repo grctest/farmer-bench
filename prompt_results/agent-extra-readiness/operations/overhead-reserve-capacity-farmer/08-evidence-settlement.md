@@ -1,58 +1,75 @@
-# Stage 8 — Evidence and settlement
+# 08 — Evidence and settlement: does the reserve constrain settled work?
 
-Question: does a fixed-seed 365-day year show the reserve constraining dispatch in settled work,
-or is reported capacity cosmetic?
+**Result: the reserve is live in the multi-day dispatcher loop; a full
+fixed-seed 365-day run was not executed and is recorded as a limitation.**
 
-**Probe status:** per operator instruction the fixed-seed `--seed 1` dispatcher/script probe was
-**skipped**. Runtime behavior was not re-probed; no test command was run. This document therefore
-reports the static mutation/settlement chain and explicitly does **not** claim an observed
-season result.
+## What settles through the loop
 
-## Static chain from reserve to settled work (source-verified)
+The capacity contract is one single source end to end:
 
-1. **Reserve → hours.** `scheduler/index.ts#runScheduler:708-716` resolves the daily reserve and
-   sets `crewHoursBudget` from `crewSlotsAfterReserves` (the same function the tool uses at
-   `registry/scheduler.ts:220-225`). So the reported `availableCrewHours` and the hours dispatch
-   may book come from one source.
-2. **Hours → work-order progress.** `scheduler/index.ts:824-841, 1193` caps each order's worked
-   hours by the remaining reserve-adjusted budget; `work-orders.ts#advanceWorkOrder` advances
-   progress, and `applyCropWorkOrderCompletion` (`engine/crop-completion.ts`) folds a completed
-   pass into the persisted stand.
-3. **Progress → cost and inventory settlement.** `scheduler/index.ts#postWorkOrderCosts` posts
-   catalog-aware diesel/wear ledger entries (`lat.md/machinery-labor.md#Fuel and logistics`);
-   planting orders consume seed exactly once when first bound (`lat.md/scheduler.md#Work orders:17`);
-   completed harvest passes create graded lots priced by `market-sale-paths.ts#settledLotPriceCents`.
-4. **Settlement → score.** `engine/ledger.ts` entries feed `finance.cashCents`, and
-   `engine/scoring.ts#scoreFarmRun` computes the terminal NAV mark (`lat.md/architecture.md#Run
-   lifecycle#Run scoring`, `lat.md/state-model.md#NAV views`). So a reserve-bound order that never
-   progresses produces no crop effect, no lot and no revenue — the constraint is physical, not a
-   notice.
-5. **Truck/machine bounds reach the same loop.** `scheduler/index.ts:833-836, 1257-1262` and
-   `:782-788` gate real progress, so truck-slot exhaustion delays a haul and therefore its sale
-   settlement. `lat.md/simulation.md#Tick ordering` fixes the system order that carries these
-   effects into the same tick.
+- `capacityResourcesForState` → `phaseCapacity` →
+  `resolveOverheadReserveHours` → `crewSlotsAfterReserves` →
+  `runScheduler` (`src/farmbench/engine/scheduler/index.ts`) and
+  `activateOperationWorkOrder`
+  (`src/farmbench/tools/registry-work-order-activation.ts`).
+- `runScheduler` turns the after-reserve crew hours into
+  `orderFieldHours = min(fieldHours, remainingCrewHours / max(1, availableSlots))`
+  and settles the work (`progressed` → `applyCropWorkOrderCompletion` →
+  `recordCompletedWorkOrder` → fuel/wear postings).
+- No second capacity model is charged: the reserve is charged once, in the
+  crew-hour budget (`createSchedulerSystem` deliberately does not reduce
+  `capacity.fieldHours` again).
 
-## What the static trace does and does not prove
+## Multi-day dispatcher probe (`--seed 1`)
 
-- **Proves (source):** the overhead reserve is a real charge against schedulable hours in both the
-  activation gate (`registry-work-order-activation.ts:1007-1016`) and the dispatch pass
-  (`scheduler/index.ts:708-716`); `DEFAULT_CAPACITY_RESOURCES`, crew, trucks and the reserve are
-  state-derived; caps are enforced in the dispatch loop, not just in a readout.
-- **Does not prove (not re-probed):** that a particular seed-1 season ends with a visible
-  reserve-driven queue in settled work, that `get_action_capacity`'s gross `schedulableCrew` and
-  `trucks` fields agree with the number of orders that actually settle in a 1,460-tick run, or
-  that the late `CAPACITY_SHORTFALL` queues reconcile to cash/NAV. The prior report in this folder
-  reached the same "not runtime-tested" boundary; nothing in this checkout changes it.
-- The observable seam remains F1: the report is not a free-slot report, so even correct settled
-  work cannot be reconciled from the tool result alone.
+`probes/probe-04-capacity-pressure-days.seed1.out`: five simulated days, a
+`get_action_capacity` call and two till-order activation attempts every
+interactive phase.
 
-## Fix / verification plan (for a later, authorized run)
+- `availableCrewHours` is below `crewHours` in every phase by the reserve
+  share (e.g. morning day 1: `crewHours 6`, `availableCrewHours 5.66`,
+  `overheadReserveHours 1.36`; the reserve drifts with fleet/headcount state
+  across days, 1.36 → 1.343).
+- The real bound is always hit before the reported `schedulableCrew`: the
+  first activation of the phase binds (`OK`, `active`), the second is refused
+  with `MACHINE_BUSY`, then `MACHINE_OUT_OF_SERVICE` after the tractor breaks
+  down, then `MACHINE_LAID_UP` by day 5. `schedulableCrew` stays `1` the
+  whole time (F1).
+- One order completed and settled over the window (`completedOrders: 1` of
+  18 created; the rest were blocked by machine state, not by the reserve).
+- The night phase does not hold an interactive phase: after the evening
+  `end_phase` the clock advances through night to the next morning, so the
+  fourth loop iteration reports `phase: "morning"` and `start_work_order`
+  returns `PHASE_NOT_ALLOWED` — expected four-phase clock behaviour
+  (`lat.md/scheduler.md#Scheduling loop`, `lat.md/simulation.md#Tick ordering`).
 
-With a fixed seed and no live provider: call `get_action_capacity` each phase, over-order past
-`schedulableCrew` and `trucks`, end all 1,460 ticks with the dispatcher, and record (a) the number
-of `phase_capacity` queues, (b) `availableCrewHours` vs worked hours, (c) `CAPACITY_SHORTFALL`
-notices, and (d) the resulting lots/ledger/NAV. Until that runs, keep the verdict at
-READY-WITH-GAPS and treat the reserve's settlement effect as source-verified but not
-runtime-verified.
+## Season-scale evidence (limitation)
 
-**Evidence:** source-verified chain only; no runtime probe or tests executed.
+The candidate 365-day scripted driver (`runScriptedFarmYears` in
+`src/farmbench/runner/scripted.ts`) was queued for a `--seed 1` run and
+aborted after several minutes without completing the year;
+the published reference artifact `docs/reference/scripted-year-baseline.json`
+shows seed 1 terminates with `harvestedCropLots: 0` and a negative NAV
+(`profitCents: -23045970`), so it is not a clean demonstration of
+reserve-bounded harvest settlement either. Year-scale evidence therefore rests
+on the fixed-seed multi-day dispatcher probe above, the engine probes
+(`probe-01`…`probe-06`) and the source chain. This limitation is recorded in
+[verification.md](verification.md).
+
+## What the agent would conclude
+
+A rational agent reading `get_action_capacity` would:
+
+1. see a positive `availableCrewHours` and `schedulableCrew: 1` each phase;
+2. place one order and bind it;
+3. place a second order and be told `MACHINE_BUSY`/`phase_capacity`, even
+   though `schedulableCrew` still said 1;
+4. never be able to see `truckSlotsFree` or `dispatchSlots`.
+
+The reserve is real and settles; the reporting contract is the weak seam
+(findings F1, F2, F4).
+
+## Evidence classes
+
+`source-verified`, `runtime-probed` (`probe-04` + `probe-01`/`02`/`03`),
+`reference-artifact` (`docs/reference/scripted-year-baseline.json`).

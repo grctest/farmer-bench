@@ -1,29 +1,85 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-**Question:** do `buildObservation` and the info reads surface available subscriptions and their enabling subscribe tool?
+Question: do `buildObservation` and the info reads surface available subscriptions and their enabling `subscribe` tool before the agent acts?
 
-## Documented contract
+## Contract
 
-`lat.md/information-programs.md#Sensors and subscriptions`: "The compact `info` slice in `buildObservation` labels its combined noise multiplier and each retained read's expiry and precision as advisory projection with `settlementInput: false`: reading material for the next call, never a sale or settlement input." `lat.md/tools.md#Observations` requires the agent to see relevant state plus enabling tools before acting; `lat.md/tools.md#Tool contracts and perception` requires enabling-tool hints to resolve to registered tools.
+`lat.md/information-programs.md#Sensors and subscriptions` documents the closed
+`SUBSCRIPTION_CATALOG` (market, weather, agronomy and advisory feeds at
+18,000–60,000 cents, multipliers 0.55–0.65, 365-day prepay) and says the
+`info` slice in `[[src/farmbench/engine/observe.ts#buildObservation]]` labels
+the combined noise multiplier and retained reads as an advisory projection with
+`settlementInput: false`. The same section names
+`[[src/farmbench/engine/info-subscriptions.ts#advisedLagDays]]` and
+`[[src/farmbench/engine/info-subscriptions.ts#advisedVisitCostCents]]` as the
+timeliness/fee authority.
 
-## Traced live chain
+## What the source does
 
-- `src/farmbench/engine/observe.ts#buildObservation` builds an `infoView` when `state.extendedSystems.infoNetwork` exists (line ~4112). It calls `activeSubscriptions(records, current)` (line 4119), `subscriptionNoiseMultiplier(records, current)` (line 4138), and publishes `availableSubscriptions` from `SUBSCRIPTION_CATALOG` with `id`, `costCents`, `noiseMultiplier`, `durationDays`, `coveredSourceIds`, `enablingTool: 'subscribe'` (lines 4145–4152). The whole `infoView` spreads `ADVISORY_PROJECTION_BASIS` (`settlementInput: false`).
-- `src/farmbench/tools/registry/info-economy.ts#informationNetworkSnapshot` (order ~78) publishes `subscriptions: SUBSCRIPTION_CATALOG` and `subscriptions: activeSubscriptions(records, current)` (lines 137, 153).
-- `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries` (`get_info_value`) publishes active subscriptions (line 139) and a `pricing.subscriptions` list derived from `SUBSCRIPTION_CATALOG` with `enablingTool: 'subscribe'` (lines 180–186).
-- `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` (`get_advice`) publishes each source's `costCents`, `lagDays`, `accuracy`, `bias` and `coveredBySubscription` (lines 362–378), and an expired-subscription hint `enablingTool: 'subscribe'` (lines 409–431).
-- `src/farmbench/tools/registry/observe.ts#observeToolEntries` (`get_weather_forecast`) publishes a `bandDetail: 'coarse'` + `enablingTool: 'subscribe'` hint when no `weather_premium` is active (lines 613–618).
-- Enabling-tool integrity: `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference` resolves `subscribe` against the names installed from `providerVisibleTools()` (`src/farmbench/tools/registry.ts` lines 968–973), so the hint is not a phantom.
+- `src/farmbench/engine/observe.ts#buildObservation` (line 5509) builds
+  `infoView` only when `state.extendedSystems?.infoNetwork` exists
+  (`observe.ts:5632–5633`), and attaches it only when defined
+  (`observe.ts:6017`).
+- When the slice exists it is complete: `subscriptionIds`, `noiseMultiplier`,
+  `coveredSourceIds`, and `availableSubscriptions[]` with `costCents`,
+  `noiseMultiplier`, `expectedNoiseMultiplier`, `expectedNoiseReductionPct`,
+  `coveredSourceIds`, `lagReductionDays` and `enablingTool: 'subscribe'`
+  (`observe.ts:5641–5730`).
+- The separate info reads:
+  - `get_subscriptions` (`src/farmbench/tools/registry/info-economy.ts:667`)
+    returns active records, the whole `SUBSCRIPTION_CATALOG`, the combined
+    multiplier and per-source `sourceNoiseMultipliers`, but no `enablingTool`.
+  - `get_value_of_information`
+    (`src/farmbench/tools/registry/info-value.ts`, order 85.5) publishes
+    `pricing.subscriptions[]` with `enablingTool: 'subscribe'`.
+  - `get_info_network` publishes `catalogue.subscriptions`
+    (`src/farmbench/tools/registry/info-economy.ts:1630`) without
+    `enablingTool`.
+  - `get_advice` with no `source` lists `sources[]` with `costCents` and
+    `coveredBySubscription` (`src/farmbench/tools/registry/info-advice.ts:390–420`);
+    its coverage flag is derived from `advisedVisitCostCents(...) === 0`, not
+    from an active subscription (see F-03).
 
-## What works
+## Runtime probe (seed 1)
 
-The agent can discover subscriptions and the exact enabling tool from the primary observation, from `get_subscriptions`, `get_info_value`, `get_advice` and `get_weather_forecast`. Catalog data is state-derived, never caller-supplied.
+`probes/probe-subscription-metadata.seed1.out`:
 
-## What is broken / missing
+- A fresh `get_observation` on day 1 morning returns **no** `info` slice
+  (`infoPresent: false`), its `catalogues` do **not** contain a subscriptions
+  entry (they do contain `sensors`), and no `opportunities` row mentions
+  `subscribe`.
+- `get_info_network` returns the four subscription ids but
+  `hasEnablingToolOnCatalogue: false`.
+- `get_subscriptions` returns the four ids, `noiseMultiplier: 1`, and
+  per-source multipliers of `1`, with `enablingTool` absent.
+- `get_value_of_information` returns `pricing.subscriptions[]` with
+  `enablingTool: 'subscribe'` (probe `probe-subscription-loop.seed1.out` →
+  `orientation.valueOfInformation.subscriptionPricing`).
+- After a `subscribe` call, `get_observation` does carry the `info` slice:
+  `subscriptionIds: ['market_news']`, `noiseMultiplier: 0.65`,
+  `availableSubscriptions[]` each with `enablingTool: 'subscribe'`.
 
-- **F2 (LOW):** the primary orientation surface omits the timeliness benefit. `buildObservation`'s `availableSubscriptions` (observe.ts ~4145–4152) and `info-value.ts`'s `pricing.subscriptions` (lines 180–186) expose `noiseMultiplier`, `costCents`, `durationDays`, `coveredSourceIds` and `enablingTool` but **not `lagReductionDays`** nor the waived fee amount. Only `get_subscriptions` publishes the full `SUBSCRIPTION_CATALOG` objects (info-economy.ts line 603), which do include `lagReductionDays`. An agent optimizing for timeliness must make a second dedicated read to learn that `market_news` and `agronomy_service` cut a source's lag by one day.
-- **F4 (LOW):** the `infoView.noiseMultiplier` printed beside `availableSubscriptions` is the *portfolio* product (all active kinds, floored at 0.15), not the per-read fidelity; see [03-fidelity-effect.md](03-fidelity-effect.md).
+## Verdict
 
-## How to fix
+**Partially exposed.**
 
-Add `lagReductionDays` and a state-derived `waivedVisitCostCents` to `buildObservation`'s `availableSubscriptions` and to `info-value.ts`'s `pricing.subscriptions`, and name the `subscribe` tool description's timeliness benefit explicitly. Keep every value derived from `SUBSCRIPTION_CATALOG`. Rename `infoView.noiseMultiplier` to `portfolioNoiseMultiplier`.
+What works: once `infoNetwork` exists, `buildObservation` advertises every
+catalog offer with its expected noise multiplier, lag reduction and the
+enabling `subscribe` tool; `get_value_of_information` always advertises the
+enabling tool.
+
+What is broken or missing: on a fresh run the primary orientation surface
+(`get_observation`) does not expose the subscription catalogue or `subscribe`,
+and `get_info_network`/`get_subscriptions` omit the enabling tool. An agent
+that looks only at the first observation must discover the information tools
+some other way. Fixes are in
+[findings-and-fixes.md](findings-and-fixes.md) F-02 and F-06.
+
+## Evidence class
+
+- `doc-verified` — `lat.md/information-programs.md#Sensors and subscriptions`.
+- `source-verified` — `observe.ts#buildObservation`, `info-economy.ts#subscribe`,
+  `info-economy.ts#get_subscriptions`, `info-value.ts#get_value_of_information`.
+- `runtime-probed` — `probes/probe-subscription-metadata.seed1.ts` and
+  `probes/probe-subscription-loop.seed1.ts` (seed 1).
+

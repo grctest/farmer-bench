@@ -1,59 +1,44 @@
-# Stage 2 — Seeded cell delta (same seed/day → same delta?)
+# 02 — Seeded cell delta
 
-## Intent from the docs
+Drive `cellDelta` twice at the same `--seed 1` and day: are the precip/temp/hail deltas identical, and what spatial structure do they produce?
 
-- `lat.md/weather.md` — every draw is keyed by seed, day and a named RNG stream; replays are
-  byte-identical; per-cell weather is a derived view, not independent randomness.
-- `lat.md/simulation.md#Determinism` — `uniform` is stateless, addressed by
-  `(seed, stream, day, phase, index)`; no mutable generator can leak between draws.
-- `lat.md/spatial-internals.md#Cell addressing and hashing` — `cellRngIndex` salts a chunk-local
-  offset per layer-use; `chunkPhase` embeds `grid/<fieldId>/chunk/<chunkId>`.
+## Source contract
 
-## What works (source-verified, not re-probed)
+`src/farmbench/engine/spatial/weather-field.ts#cellDelta` (`:200`) draws every component from the `weather` stream keyed by `(seed, stream, day, chunkPhase, salt)`:
 
-- `src/farmbench/engine/spatial/weather-field.ts#cellDelta` (:200-314) computes four values:
-  - `tempDeltaC` = `(uniform(seed,'weather',day,`${chunkKey}/${phase}/t`,salt) - 0.5) * 1.0`
-    plus bounded elevation lapse/frost offset (:242-245).
-  - `precipFactor` = correlation-weighted residual, optionally blended with the field's
-    stratiform/convective split when `isWetDay` is supplied (:262-279).
-  - `hailSwath01` = `min(1, max(0,1-dist) * swath.peak * shelter)` (:280-289).
-  - `driftExposure01` = seeded Bernoulli roll against `DRIFT_EXPOSURE_FACTOR * downwind`
-    (:290-312).
-- The addressing is fully deterministic and order-independent:
-  `cellRngIndex(grid, cellIndex, 10)` (:239) and `chunkPhase(grid, chunkId)` (:238) from
-  `grid.ts`, stateless `core/rng.ts#uniform`, `day` = clock day and `phase` = clock phase. There
-  is no mutable RNG state, wall clock, or iteration-order dependence in the helper.
-- Geometry is also seeded: `cellGeometryFor` (:90-123) uses `convectiveCellForDay(seed, day)`
-  and `convectiveRainCorrelation(distanceKm)`; `hailSwathForDay` (:147-193) draws salts 40-43
-  on the `weather` stream keyed `grid/<fieldId>/swath`.
-- `CellWeatherDelta` is a fixed structured record (:58-67); `cellWeatherInputs` (:321-344) is a
-  pure transform of `(day precip, day tMin, day tMax, delta)`.
+- `tempDeltaC` — `(uniform(.../t) - 0.5) * 1.0` plus `boundedProfileTempDeltaC` (`:242`).
+- `precipFactor` — correlation-weighted residual (`:264`), clamped `[0.25, 1.75]` (`:279`); a wet-day branch blends stratiform/convective shares (`:266-278`).
+- `hailSwath01` — linear falloff inside the seeded `SwathGeometry` band (`:280-288`).
+- `driftExposure01` — a per-cell roll against `DRIFT_EXPOSURE_FACTOR * downwind` (`:309-312`).
+- `cellGeometryFor` (`:90`) resolves the convective cell by `convectiveCellForDay(seed, day)` and `convectiveRainCorrelation(distanceKm)`.
 
-**Conclusion:** at the same `--seed 1`, day, field, chunk and cell, all four delta values are
-identical on repeated calls — derived statically from the seed-addressed draw contract. A
-fixed-seed dispatcher/script probe was **not** run per the operator constraint; this is a
-source-verified determinism claim, not an observed one.
+`cellWeatherInputs` (`:321`) multiplies `dayPrecipMm` by `precipFactor`, adds `tempDeltaC` to `tMinC`/`tMaxC` and rounds temperature to 0.1 °C (`:340-342`).
 
-## What is broken or missing
+## Probe 2 result
 
-- No functional break in the delta itself. The only caveat is that two of the four values are
-  degraded by their callers before/after this stage: the hail probability is collapsed at
-  `grid-tick.ts:944` (see [05-hail-swath.md](05-hail-swath.md)) and the drift value is only
-  consumed as a same-cell retention factor (see
-  [07-crop-and-spray-outcome.md](07-crop-and-spray-outcome.md)).
-- `isWetDay`/`convectiveCellIntensity` are optional on `cellDelta`; if a caller omits them, the
-  legacy correlation-only precip factor is used. The live tick supplies them
-  (`grid-tick.ts:923-926`), so this is not a live defect.
+`probes/probe-02-seeded-cell-delta.seed1.ts` (`.out`), F-001 geometry 200×809 at 1 m, day 178 (`precip 9.1 mm` in that call, convective intensity 0.958, wind 9.9 m/s, 123°):
 
-## How to fix
+| Check | Result |
+|---|---|
+| Two `cellDelta` calls, same seed/day/phase/cell | identical (`sameSeedDayPhaseCell: true`) |
+| Two `hailSwathForDay` calls, same seed/field/day/probability | identical (`deterministic: true`) |
+| Different seed / different day | deltas differ (`otherSeedDiffers`, `otherDayDiffers`) |
+| Warm-day sample across columns | `tempDeltaC` ±0.5 °C, `precipFactor` 1.5909–1.6063, `hailSwath01` 0→0.5585 |
+| Wet-day `cellWeatherInputs` (9.1 mm total, 1/4 slice) | `precipMm` 3.6163–3.6543, `tMinC`/`tMaxC` shifted by the cell delta |
 
-- None required for determinism. If a runtime assertion is ever wanted, add a unit-level
-  `cellDelta(seed='1', day, ...)` duplicate-call equality check; do not use a live model provider.
+## Spatial structure (the important nuance)
 
-## Evidence
+- **Determinism is solid.** Same seed/day gives byte-identical deltas; the stream and cell address are canonical (`cellRngIndex`, `chunkPhase`).
+- **Hail is a coherent band.** Walking every column of one row gives a contiguous 65-column run (`cols 128–192`, peak at column 160, value 0.5585; 135 columns exactly 0). Good — it is a band, not speckle.
+- **Precipitation is nearly field-uniform.** `convectiveRainCorrelation` decays over 8.5 km (`calibrated-weather.ts`), while F-001 is 200 m wide; geometry correlation is ~0.999 across the field, so the wet-day `precipFactor` spans only ~1% (1.5909–1.6063) and is dominated by the small residual noise term. On a dry day (non-wet branch) the residual alone gives 0.91–1.09. Field-scale spatial rain variation is therefore marginal at the shipped 200 m field size.
+- **Wind speed does not enter `driftExposure01`.** `cellDelta` takes `windU` but only tests `windU >= 0` (`:303`), which is always true for `windMs`; drift direction comes from `windDirectionDeg` and drift magnitude never scales with wind speed.
 
-- `src/farmbench/engine/spatial/weather-field.ts#cellDelta` (:200-314), `#hailSwathForDay`
-  (:147-193), `#cellGeometryFor` (:90-123), `#cellWeatherInputs` (:321-344).
-- `src/farmbench/core/rng.ts#uniform` (stateless draw), `grid.ts#cellRngIndex`/`chunkPhase`.
-- Live caller chain: `grid-tick.ts#applyGridTickToState` → `runCellKernels` (:1652-1691) →
-  `updateDirtyChunks` (:1663) → `cellDelta` (:1002-1016).
+## Verdict
+
+Deterministic and structurally coherent (band hail, smooth precip), but the per-cell precip signal is small at field scale and wind speed is unused in drift exposure. No determinism defect.
+
+## Fixes
+
+1. `src/farmbench/engine/spatial/weather-field.ts#cellDelta` — use `windU` in the drift magnitude (e.g. rate scaled by `min(1, windMs / 12)`), and make the downwind bias depend on the wind direction vector rather than an always-true `windU >= 0` test.
+2. If field-scale rain variation is intended to be observable, key `cellGeometryFor` correlation to a field-local storm scale (or a shorter decay) when the field is ≪ 8.5 km; otherwise document that per-cell rain spread is sub-percent at typical field sizes.
+

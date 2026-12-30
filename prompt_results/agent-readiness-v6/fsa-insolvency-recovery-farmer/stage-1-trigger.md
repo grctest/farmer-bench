@@ -1,77 +1,58 @@
 # Stage 1 — Trigger
 
-**Question:** Is insolvency reached through documented cash and payable conditions,
-never a caller claim? Does a real liquidity failure make the support and terminal paths
-available?
+## Scope
+
+Insolvency is reached through documented cash, NAV and payable conditions, never a caller claim.
+The documented gate is `bankruptcyReason` (`src/farmbench/engine/scoring.ts#bankruptcyReason`), with a
+fixed precedence: `loan_default` → `payment_failure_cascade` → `insolvent` (3 negative-NAV nights) →
+`persistent_negative_cash` (5 nights below -200,000 c with debt at the operating line) → `null`.
+
+## Verdict
+
+**Partially functional.** The trigger is single-sourced, written only by Night, and published read-only
+by `get_insolvency_status`. It is reachable from documented state conditions and is not caller-settable.
+No runtime probe was executed to confirm a specific seed-1 trigger day.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (class) | Exact symbol |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| Exposed (readout + insolvency tools provider-visible, complete schema) | PASS | source-verified | `src/farmbench/tools/registry.ts#providerVisibleTools`, `#exportToolSchemas`; `finance.ts` `get_insolvency_status` (order 36.5, phase `*`, auto-closed schema `additionalProperties:false`) |
-| Reachable (a real liquidity failure makes support/terminal paths available) | PASS | source-verified | `src/farmbench/engine/scoring.ts#bankruptcyReason` (1788–1806); `src/farmbench/engine/finance/lending-night.ts#covenantsNight` (176–187) |
-| Executed (terminal settlement runs once, records a specific reason) | PARTIAL — reason recorded state-side; settlement is manifest-only, not an agent call | source-verified | `bankruptcyReason` returns the reason; `src/farmbench/season/attempt.ts#terminalSettlementPosting` computes it once per bankrupt attempt |
-| Effective (insolvency derived from creditor truth) | PASS | source-verified | `bankruptcyReason` reads only `state.finance.*`; no caller-supplied reason is accepted |
-| Observable & recoverable (reason disclosed) | PASS | source-verified | `finance.ts#get_insolvency_status` publishes `insolvent`, `reason`, `navCents` |
-| Settled & durable (one terminal post, identical hashes) | N/A at trigger; covered in stage 4 | — | — |
-| Repeatable & economical | N/A at trigger | — | — |
-
-**Stage verdict:** **Fully functional for detection/disclosure** (all applicable gates
-pass). The trigger itself is state-derived and cannot be manufactured by a tool claim.
+| Exposed | `get_insolvency_status` is provider-visible with a closed generated input schema; no trigger tool exists by design | `financeToolEntries` order 36.5; `providerVisibleTools()` includes it | source-verified |
+| Reachable | Night writers set `defaultedLoanId`, `mandatoryPaymentFailure`, `insolventDays`, `negativeCashDays` from real state | `serviceDueTermLoans`, `covenantsNight`, `leaseRentNight`, `propertyTaxNight` | source-verified |
+| Executed | Trigger is written at Night, not by a tool call; no caller claim can set it | `covenantsNight` tail; `bankruptcyReason` reads only `state.finance` | source-verified |
+| Effective | One authority feeds dispatcher, scoring, snapshots and observation | `bankruptcyReason`, `isBankrupt` | source-verified |
+| Observable & recoverable | `get_insolvency_status` returns `insolvent` + `reason`; `forcedWindowDeadline` publishes the last lawful window; observation reports forced NAV basis | `get_insolvency_status` invoke, `forcedWindowDeadline`, `navBasis` | source-verified |
+| Settled & durable | Trigger fields are ordinary persisted `FarmState.finance` fields covered by state hashing/invariants | `assertFinance` (loan default must remain in `termLoans`, failure record shape) | source-verified |
+| Repeatable & economical | Once non-null, the terminal gate is deterministic and freezes the clock; no replay can re-trigger differently | `isBankrupt`, `endPhase` early return | source-verified |
 
 ## Complete trace
 
-- **Public tool / action:** `get_insolvency_status` (`finance` domain, action
-  `get_insolvency_status`, phase `*`, `readOnly: true`). No arguments; closed generated
-  schema `{"type":"object","additionalProperties":false}` (`registry.ts#exportToolSchemas`
-  1178–1185). Also `request_emergency_micro` (order 21.5, `M/A/E`) names
-  `get_insolvency_status` as its `enablingTool` on a `NOT_ELIGIBLE / NO_DISTRESS`
-  refusal — `finance.ts` 584–595.
-- **Registration & availability predicate:** `financeToolEntries` entry order 36.5
-  (`src/farmbench/tools/registry/finance.ts:1775`). Admitted by
-  `registry.ts#isAgentAdmitted` (`placeholder !== true && agentSafe !== false`, 962–964)
-  and `providerVisibleTools()` (968–969); phase `*` means every phase in
-  `availableToolsForState` (1054–1078). No `available` or `prerequisite` predicate on
-  this tool.
-- **Handler:** `finance.ts:1785–1819`. Calls `bankruptcyReason(state)`; on a non-null
-  reason calls `terminalSettlementPayout(state, undefined,
-  absoluteRunDay(state.clock.yearIndex, state.clock.day))` inside a `try/catch` and
-  publishes the insolvency result. Returns the **unchanged** `state` (read-only).
-- **Engine mutation:** none by the tool. The trigger counters are advanced only by
-  `covenantsNight`: `negativeCashDays` increments when `cashCents < -200_000`;
-  `insolventDays` increments when `computeNav(next).total < 0`
-  (`lending-night.ts:176–181`). A `mandatoryPaymentFailure` candidate is promoted when
-  `cashCents < -200_000 && debtCents >= operatingLineCents` (169–175).
-- **Scheduler / Night caller:** `src/farmbench/engine/finance-system.ts:192`
-  `next = covenantsNight(next, ctx)` — deliberately the last Night pass so cash/NAV from
-  inventory carry and auxiliary settlements are observed first (comment 190–191).
-  Finance composer is a no-op outside the night phase (`lat.md/finance.md#Night settlement`).
-- **Persisted state & invariants:** `FinanceState` (`src/farmbench/engine/state/finance-state.ts:21–24`)
-  holds `negativeCashDays`, `insolventDays`, `defaultedLoanId`,
-  `mandatoryPaymentFailure`. `src/farmbench/engine/state/invariants.ts#assertStateInvariants`
-  validates `defaultedLoanId` still names a real term loan (1291–1298) and the failure
-  record's year/day/amount/shortfall (1314–1328); it bounds the two counters as
-  non-negative at 1551–1556.
-- **Observation / alert:** `bankruptcyReason` is re-read by
-  `src/farmbench/engine/observe.ts` (observation `ledger.bankruptcyReason` at
-  `src/_elysia/app/src/sessions/observation.ts:1782`), by `forcedWindowDeadline`
-  (`scoring.ts#forcedWindowDeadline`, 1831–), and by dispatcher/scripted loops. The
-  read-only status tool is the agent-facing disclosure.
-- **Ledger / NAV settlement:** the trigger is NAV-based (`computeNav`); no ledger entry
-  is posted by the trigger. Ledger posting is a stage-4 concern.
-- **Exact source symbols:** `bankruptcyReason`, `isBankrupt` (scoring.ts 1042, 1788);
-  `covenantsNight` (lending-night.ts 149); `emergencyMicroDistressReason` (credit.ts 268,
-  mapped `NEGATIVE_CASH|LOAN_DEFAULT|MANDATORY_PAYMENT_FAILURE|INSOLVENT|AT_CREDIT_LIMIT`);
-  `get_insolvency_status` handler (finance.ts 1785).
-- **Evidence class:** source-verified throughout. Runtime behavior **not re-probed**
-  (fixed-seed dispatcher probe not authorized).
+| Dimension | Detail | Source symbol | Class |
+|---|---|---|---|
+| Public tool / action & schema | `get_insolvency_status` — `{name:'get_insolvency_status', domain:'finance', action:'get_insolvency_status', phase:'*', readOnly:true}`. Generated closed input schema has `additionalProperties:false`; published properties are (as emitted by `exportToolSchemas`): `days`, `fromDay`, `limit`, `mode`, `order_id`, `toDay`, `yearIndex`, `zone_id`, `dry_run`. Handler ignores all arguments. Returns `insolvent, reason, navCents, liquidationOrder, recoveredCents, dischargedCents, remainingDebtCents, payoutCents, advisoryOnly`. | `src/farmbench/tools/registry/finance.ts#get_insolvency_status` | source-verified |
+| Registration & availability | Registered via `financeToolEntries` at `order: 36.5`; wrapped into `TOOL_REGISTRY`; admitted by `isAgentAdmitted` (not placeholder, agentSafe default true). Availability: `phase:'*'`, no `available` predicate, no `prerequisite`. After bankruptcy `availableTools` keeps it because `isTerminatedCallBlocked` returns false for `readOnly:true`/`get_*`. | `src/farmbench/tools/registry.ts#providerVisibleTools`, `#availableToolsForState`; `src/farmbench/runner/invoke-guards.ts#isTerminatedCallBlocked` | source-verified |
+| Handler | `invoke` calls `bankruptcyReason(state)`, then `terminalSettlementPayout(state, undefined, absoluteRunDay(...))` (wrapped in try/catch) and returns the fields above. | `src/farmbench/tools/registry/finance.ts#get_insolvency_status` | source-verified |
+| Engine mutation | Read-only for this tool (`code:'OK'`, same `state` reference). Trigger mutation happens only in Night writers: `serviceDueTermLoans` sets `finance.defaultedLoanId`; `covenantsNight` builds `mandatoryPaymentFailure` from `ctx.paymentFailureCandidate` and increments `negativeCashDays`/`insolventDays`; `leaseRentNight`/`propertyTaxNight` set the candidate on a shortfall. | `src/farmbench/engine/finance.ts#serviceDueTermLoans`, `src/farmbench/engine/finance/lending-night.ts#covenantsNight`, `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight`, `#propertyTaxNight` | source-verified |
+| Scheduler / Night caller | `createFinanceSystem` composes `... → interestAccrualNight (serviceDueTermLoans) → settlementSweepsNight → ... → covenantsNight` (covenants is last so it observes the complete Night); `endPhase` runs Night only in the `night` phase. | `src/farmbench/engine/finance-system.ts#createFinanceSystem`, `src/farmbench/engine/facade.ts#endPhase` | source-verified |
+| Persisted state & invariants | `finance.defaultedLoanId`, `finance.mandatoryPaymentFailure`, `finance.insolventDays`, `finance.negativeCashDays`. `assertFinance` requires a defaulted loan to remain in `termLoans` and validates the failure record shape; `assertStateInvariants` runs on Night/phase boundary. | `src/farmbench/engine/state/invariants.ts#assertFinance`, `#assertStateInvariants` | source-verified |
+| Observation / alert | Observation `finance.navCents` switches to forced basis when bankrupt; `forcedWindowDeadline` publishes a named deadline when terminal or one day away; `get_insolvency_status` exposes `reason`. `covenantsNight` has no separate bankruptcy alert. | `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/scoring.ts#forcedWindowDeadline` | source-verified |
+| Ledger / NAV settlement | No ledger posting at trigger. NAV basis switches to `forced` in `scoreFarmRun`/`navSnapshot`/observation. | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#isBankrupt`; `src/farmbench/engine/facade.ts#navSnapshot` | source-verified |
 
-## Persona-specific trigger note
+## Trigger conditions (source-verified)
 
-For seed `'3'` / `realism_v1` / full-field 365-day opening, the source-derived trigger is
-`insolventDays >= 3`, i.e. **three consecutive Night closes with negative `computeNav`**.
-The exact calendar day is a function of the run's Night NAV path and was not probed;
-per the gate rule it is reported as a condition, not a claimed specific day. Committed
-reference attempts (seeds 1/2/3, `docs/reference/scripted-year-baseline.json`) are all
-`completed`/unprofitable and therefore exhibit **no** insolvency — they cannot be used
-to assert an exact day (committed-artifact, historical lead only).
+| Reason | Condition | Writer |
+|---|---|---|
+| `loan_default` | `finance.defaultedLoanId !== undefined` | `serviceDueTermLoans` (loan due and `cash < loan.balanceCents` after line draw) |
+| `payment_failure_cascade` | `finance.mandatoryPaymentFailure !== undefined` (candidate set on lease-rent/property-tax shortfall, then promoted by `covenantsNight` when `cash < -200,000` and `debt >= operatingLine`) | `covenantsNight` + `obligations-night` |
+| `insolvent` | `(finance.insolventDays ?? 0) >= 3` where `insolventDays` counts consecutive Nights with `computeNav(next).total < 0` | `covenantsNight` |
+| `persistent_negative_cash` | `cash < -200,000`, `debt >= operatingLineCents`, `negativeCashDays >= 5` | `covenantsNight` |
+
+No caller argument can set any of these fields (they are not exposed by a tool handler); the only way
+to reach them is Night settlement over real cash/NAV state.
+
+## Status
+
+- Evidence class: `source-verified`; no `runtime-probed` evidence.
+- Trigger day: planned `insolvent`; earliest source-derived terminal day is end of day 3 Night if NAV is
+  negative from day 1. Not observed at runtime.
+

@@ -1,34 +1,30 @@
-# Stage 1 — Identity, role string and how the agent reaches the role
+# 01 — Identity, role string and how the agent reaches the role
 
-**Gates assessed:** Exposed, Reachable, Effective. **Result: Pass.** Evidence class: **source-verified**.
+**Stage verdict: Fully functional (source-verified).**
+
+## Trace
+
+| Element | Source evidence |
+|---|---|
+| Role string | `'foreman'` is one of the `WorkerRole` values (`labour-management.ts#ROLE_WAGE_BAND`), the `hire_worker` role enum, and the `promote_worker` payload (`role: 'foreman'`). |
+| Direct hire | `hire_worker` → `laborToolEntries` (`tools/registry/labor.ts:331`) → `hireWorker` (`labour-management.ts:23`) appends a `WorkerState` (`labor.ts:80`), validates the wage against the `'machinery'` band and creates a worker seam. |
+| Promotion | `promote_worker` (`tools/registry/labor.ts:760`) maps `role: 'foreman'` on the existing `WorkerState` in place; rejects non-employed, already-foreman, and `W-owner` (`VALIDATION_ERROR`). |
+| Owner stays root | `ORG_OWNER_ID = 'W-owner'` (`delegation.ts:34`); `orgChart` (`delegation.ts:112`) always roots the tree at `W-owner`, which is synthesised and never a `WorkerState`. `assign_report` cannot target the owner (`INVALID_REPORT`). |
+| Distinct non-owner node | `orgChart` returns the owner plus one node per employed worker; the foreman appears as a child node with its own direct reports. There is no promotion-to-owner path; `promote_worker` hard-codes `role: 'foreman'` and rejects `ORG_OWNER_ID`. |
+| Span of 5 | `FOREMAN_SPAN_OF_CONTROL = 5` (`delegation.ts:42`) consumed by `assignReport` (`delegation.ts:233`) and published on the observation (`spanUsed`/`spanLimit`). `assertOrgHierarchy` (`delegation.ts#assertOrgHierarchy` via `invariants-extra.ts:731`) rejects a sixth report. |
+| Fire / quit state | `fire_worker` and the Night quit path set `employed: false` and `resignedDay`; the worker record is retained (not deleted) and `assertLabourWorkers` (`invariants-foundation.ts:407`) validates the retained record. |
+| Live capacity | `workerAvailable` (`labor.ts:518`) requires `employed`, no active injury/illness, `timeOffDays === 0`, `fatigue < 90`, and hours within shift. It is the gate used by `operatorQualifiedForOperation`, `supervisorAvailable`, `assignReport` and `verifyTask`. |
 
 ## Evidence matrix
 
-| Check | Evidence (file:symbol) | Class |
-|---|---|---|
-| Role string is exactly `foreman` | `engine/labour-management.ts#WorkerRole` :123-128; `tools/registry/labor.ts#laborToolEntries` `hire_worker` role enum :342-349 | source-verified |
-| Direct hire mutates `WorkerState.role` | `hire_worker` handler :321-..., `engine/labour-management.ts#hireWorker` :22-27; wage band `ROLE_WAGE_BAND.foreman = 'machinery'` :133-139 | source-verified |
-| Promotion mutates the same field | `tools/registry/labor.ts#promote_worker` :760-812 (`:789-793` sets `role:'foreman'`, `:782-788` rejects re-promotion) | source-verified |
-| Owner stays root | `engine/delegation.ts#orgChart` :108-127 emits `W-owner` node first; `ORG_OWNER_ID = 'W-owner'` :30 | source-verified |
-| Foreman is distinct non-owner node | `canSupervise` :57-65 requires an employed worker with `role === 'foreman'`; `assertOrgHierarchy` :145-152 rejects any employed worker with the owner id | source-verified |
-| Owner supervision never assignable | `assignReport` :234-238 rejects `workerId === ORG_OWNER_ID` with `INVALID_REPORT`; `set_autonomy_policy` requires an employed foreman (`worker-performance.ts:208-214`) | source-verified |
-| Cannot promote to owner / fire into nonexistent state | no tool writes `role:'owner'`; `hire_worker` rejects reserved owner id (`labor.ts:325-331`); `fire_worker` only flips `employed:false` and preserves final pay (`labor.ts:1048-1111`) | source-verified |
-| Span bound recorded on taking reports | `FOREMAN_SPAN_OF_CONTROL = 5` (`delegation.ts:38`), consumed by `spanFor` :88-91 and `assignReport` :245-251 (`SPAN_EXCEEDED`) | source-verified |
-| Live working capacity | `engine/labor.ts#workerAvailable` :499-510; `engine/scheduler/capacity.ts#capacityResourcesForState` :343-408 counts `1 + employed` (:389) | source-verified |
+| Claim | Evidence class |
+|---|---|
+| Role string is exactly `foreman`; hire and promote both write it | source-verified |
+| `ORG_OWNER_ID` is always the `orgChart` root; foreman is a distinct node | source-verified |
+| Span 5 enforced on write and by invariant | source-verified |
+| No owner promotion; fire/quit retires capacity without deleting the record | source-verified |
+| Runtime hire/promote round trip | not re-probed |
 
-## Complete trace
+## Gaps
 
-- **Public tool/action + schema:** `hire_worker` (order 47, domain labor, phase M/A/E, `available: externalLaborAllowed`); `promote_worker` (order 47.1, domain labor, M/A/E, no state gate). `workerId`/`worker_id` aliases admitted via `tools/registry-types.ts#stringArgAny` and the generated validation schema.
-- **Registration/availability:** both entries appear once in `laborToolEntries`; `tools/registry.ts:133-194` spreads the array once; `TOOL_REGISTRY` throws on duplicate names (:908-917); `providerVisibleTools` filters placeholders (:968-970); `availableToolsForState` applies `available` and phase (:1054-1088).
-- **Handler:** `hire_worker` validates role, skill, wage band, certs (`labor.ts:342-514`); `promote_worker` mutates `role` to `foreman` and returns `canSupervise:true` with enabling tool `assign_report`.
-- **Engine mutation:** `state.labour.workers[].role` / appended `WorkerState`.
-- **Scheduler/Night caller:** none at hire time; the new role is consumed by `canSupervise` at dispatch and by the Night `advanceDelegationNight` path.
-- **Persisted state/invariants:** `WorkerState.role` in `state.labour`; `assertOrgHierarchy` runs through `assertStateInvariants` → `assertDelegationState` (`state/invariants.ts:149`, `state/invariants-extra.ts:681`).
-- **Observation/alert:** `get_org_chart` (`delegation tool :120-131`) emits role and directReports; `crewReadiness` publishes `spanUsed`/`spanLimit` (`observe-views.ts:4747-4749`).
-- **Ledger/NAV:** hiring cost at hire; wage accrual begins the first worked day (`labor.ts#updateWorkerDay` :178-199). No cash mint in promotion.
-- **Exact source symbols:** `ORG_OWNER_ID`, `FOREMAN_SPAN_OF_CONTROL`, `orgChart`, `assertOrgHierarchy`, `canSupervise`, `hireWorker`, `promote_worker`, `WorkerRole`, `ROLE_WAGE_BAND`, `workerAvailable`.
-- **Evidence class:** source-verified.
-
-## Assessment
-
-All applicable gates pass. The role is exactly `foreman`, both entry paths mutate real worker state, the owner node is synthetic and unassignable, and the span-5 bound is live. No runtime claim made; no finding recorded for this stage.
+- **FOR-08 (Low):** promotion keeps the previous role's wage; only direct hire clamps to the `foreman → machinery` band.

@@ -1,77 +1,72 @@
-# `soybean_aphid` — FarmBench individual-entity readiness audit
+# Soybean aphid — FarmBench individual-entity audit
 
-Entity: the `soybean_aphid` insect pest (`8/30 °C`, `420` degree-days, `2,200¢/acre`
-control, `0.8` efficacy, `0.2` max loss) on its host crop `soybean`.
-Prompt: `prompts/plan-prompt/pest-02-soybean-aphid.md`.
-Re-run: current source only; previous files in this folder treated as historical leads.
+Static, source-first audit of the **`soybean_aphid`** insect pressure (8/30 °C degree-day band,
+420 DD, 2,200¢/acre control cost, 0.8 efficacy, 0.2 max loss, soybean host) for
+`prompts/plan-prompt/pest-02-soybean-aphid.md`.
 
-**Persona record (declared, not executed):** fixed seed `1`, ruleset `realism_v1`,
-canonical opening `standard`, horizon 365 days / 4 phases per day. No live model
-provider and no fixed-seed dispatcher probe (no operator authorization), so every
-runtime claim is explicitly **not re-probed**.
+- Audit date: 2026-12-29 (UTC)
+- Method: source read of the current tree; no dispatcher run and no model provider.
+- Evidence classes used: **source-verified** for every claim below; no **runtime-probed** claim.
+- Seed / ruleset / opening scenario / horizon for any runtime evidence: **not run** (no operator
+  authorization for a fixed-seed dispatcher probe). The persona's fixed-seed 365-day soybean season
+  is described as source-derived arithmetic only.
 
 ## Overall verdict
 
-- **Overall: Partially functional**
-- **Technical support: Partially functional.** The profile, seeded pressure,
-  scouting/threshold gate, spray work order, harvest lot haircut, beneficial
-  release seam and live same-mode resistance are all present in current source.
-  Two material gaps remain in the *actionable* surfaces: the threshold alert
-  prices crop value with a flat proxy because its only caller passes no catalog
-  (SA-01), and the harvest `pestSettledValueFactor`/`pestSettlementEconomics` block
-  is driven by the disease-pressure variable, so a pure aphid outbreak contributes
-  no extra settlement factor and its published economics are misleading (SA-02).
-  A single-guild settlement selection can also mask aphid pressure when another
-  soybean pest guild dominates (SA-03).
-- **Economic viability: Not verifiable.** Source-only arithmetic cannot establish
-  a profitable 365-day aphid season; no fixed-seed treated-vs-untreated lens was
-  run. Generic reference profitability is not entity profitability.
+**Partially functional.**
 
-## Findings by severity
+The entity is exposed, reachable and observable: the profile exists with the published numbers,
+scouting and threshold alerts name it, a spray is gated and charged, beneficial suppression and
+same-mode resistance are live, and aphid pressure reaches the persisted stand quality.
 
-| Severity | Count | IDs |
+It is not fully functional because the authored profile loss band is **not settled for an
+aphid-only soybean harvest**. The harvest and zone-commit `pestValueFactor` paths gate the
+insect/weed band on the **disease** infection channel (`diseasePressure`), so an
+`infectionPressure === 0` soybean season books `pestValueFactor = 1`; when the gate does fire the
+pressure used is the disease pressure, not the aphid pressure. Aphid damage therefore reaches the
+lot only through the daily `pestQuality` integral (season-weighted, capped near ~5–9 % yield), not
+through the profile's 20 % band. A handful of smaller observability/economics gaps remain
+(F-02…F-09).
+
+- **Technical support:** partial. Profile, pressure, scouting, threshold alert, treatment charge,
+  resistance carryover, beneficial suppression and harvest yield channel are implemented in live
+  code; the harvest settlement channel is mis-wired (F-01).
+- **Economic result:** not established. No fixed-seed 365-day run was executed, and the source
+  arithmetic shows the advertised 20 % loss band cannot be realised, so the 17.1 % economic
+  threshold (2,200¢ / (80,500¢ × 0.2 × 0.8)) and the realisable loss disagree (F-01, F-09).
+
+## Report contents
+
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+- [stages.md](stages.md)
+- [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md)
+- [stage-02-pressure-and-infection.md](stage-02-pressure-and-infection.md)
+- [stage-03-advisory-separation.md](stage-03-advisory-separation.md)
+- [stage-04-live-settlement.md](stage-04-live-settlement.md)
+- [stage-05-threshold-and-treatment.md](stage-05-threshold-and-treatment.md)
+- [stage-06-crop-loss-and-quality.md](stage-06-crop-loss-and-quality.md)
+- [stage-07-resistance-across-seasons.md](stage-07-resistance-across-seasons.md)
+- [stage-08-beneficial-and-wildlife.md](stage-08-beneficial-and-wildlife.md)
+- [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md)
+- [stage-10-failure-and-recovery.md](stage-10-failure-and-recovery.md)
+- [stage-11-profit-and-repeatability.md](stage-11-profit-and-repeatability.md)
+
+## Scope
+
+Only the `soybean_aphid` pressure and its host crop soybean were audited. Crops, weather, sprayers,
+beneficials and labour were inspected only where an aphid action depends on them.
+The advisory-only helpers (`pestDegreeDayPressure`, `pestDailyGrowth`, `projectResistanceTrajectory`)
+are documented as advisory-only and are not counted as settlement.
+
+## Headline evidence matrix
+
+| Gate | Result | Evidence class |
 |---|---|---|
-| Critical | 0 | — |
-| High | 2 | SA-01, SA-02 |
-| Medium | 1 | SA-03 |
-| Low | 2 | SA-04, SA-05 |
-
-## Stage index (one document per stage)
-
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Identity and profile | Fully functional (Low note) | [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md) |
-| 2 | Pressure and infection model | Fully functional (advisory caveat) | [stage-02-pressure-and-infection.md](stage-02-pressure-and-infection.md) |
-| 3 | Advisory-only separation | Fully functional (documented gap) | [stage-03-advisory-separation.md](stage-03-advisory-separation.md) |
-| 4 | Live settlement path | Partially functional | [stage-04-live-settlement.md](stage-04-live-settlement.md) |
-| 5 | Economic threshold and treatment | Partially functional | [stage-05-threshold-and-treatment.md](stage-05-threshold-and-treatment.md) |
-| 6 | Crop loss and quality | Partially functional | [stage-06-crop-loss-and-quality.md](stage-06-crop-loss-and-quality.md) |
-| 7 | Resistance across seasons | Fully functional | [stage-07-resistance-across-seasons.md](stage-07-resistance-across-seasons.md) |
-| 8 | Beneficial and wildlife interaction | Fully functional | [stage-08-beneficial-and-wildlife.md](stage-08-beneficial-and-wildlife.md) |
-| 9 | Observation and alerts | Partially functional | [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md) |
-| 10 | Failure modes and recovery | Fully functional | [stage-10-failure-and-recovery.md](stage-10-failure-and-recovery.md) |
-| 11 | Profit, invariants and repeatability | Not verifiable | [stage-11-profit-and-repeatability.md](stage-11-profit-and-repeatability.md) |
-
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
-
-## Entity anchors (source-verified)
-
-- `src/farmbench/engine/pests.ts#PEST_PROFILES.soybean_aphid` (354–367): insect,
-  `cropIds: ['soybean']`, `baseTempC: 8`, `upperTempC: 30`,
-  `degreeDayThreshold: 420`, `actionThreshold: 0.18`,
-  `treatmentCostCentsPerAcre: 2200`, `treatmentEfficacy: 0.8`,
-  `maxYieldLossPct: 0.2`, `susceptibleStages: ['vegetative','flowering']`.
-- `src/farmbench/engine/pests.ts#pestSettlementEconomics` (820–847) and
-  `#pestLossBand` (1234–1286) are the live settlement economics authority.
-- `src/farmbench/engine/agronomy.ts#pestPressureComponents` (889–997) seeds the
-  per-day insect pressure and `#fieldPestQuality` (1021–1108) folds it into the
-  stand's persisted quality; `#fieldMoaResistance` (623–732) is the live
-  same-mode resistance path.
-- `src/farmbench/engine/beneficials.ts#beneficialSuppression` (356–379) is the
-  live aphid-suppression seam for lady beetle / lacewing releases.
-
-## Resolved since prior audit
-
-See the dedicated subsection in [findings-and-fixes.md](findings-and-fixes.md).
-V-04 and V-05 are resolved at the helper level in current source; SA-01 and SA-02
-are *new residual caller/input gaps*, not re-openings of V-04/V-05.
+| Exposed — one profile, correct values, correct host/stage | Pass | source-verified |
+| Reachable — `scout_field` / `spray_field` / `release_beneficials` registered once, phase/domain open | Pass | source-verified |
+| Executed — seeded pressure, dispatcher normalization, Night quality write, charge once | Pass (with F-03) | source-verified |
+| Effective — aphid loss hits the harvested lot at the profile band | **Fail** (F-01) | source-verified |
+| Observable — scouting pressure, threshold alert, enabling tool | Pass (F-04/F-05/F-07) | source-verified |
+| Settled — charge 2,200¢/acre once, resistance state pristine | Pass (F-09) | source-verified |
+| Repeatable / economical | Not probed | source-derived arithmetic only |

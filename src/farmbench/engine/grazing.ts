@@ -12,6 +12,7 @@ import {
   PASTURE_FORAGE_CEILING_KG_HA,
   RANGE_HEALTH_BONUS,
 } from './housing-grazing.ts';
+import { DAILY_FEED_KG_PER_HEAD } from './livestock-constants.ts';
 import { layerFeedIndex, silageNeedAdjustment } from './livestock-ration.ts';
 import { waterFreezeFraction } from './livestock-reserves.ts';
 import {
@@ -124,6 +125,40 @@ export function decayParasiteLoad(load: number, days: number): number {
     PARASITE_LOAD_FLOOR,
     load * PARASITE_DECAY_PER_REST_DAY ** days,
   );
+}
+
+/**
+ * Rest days needed to decay `load` to the clean floor. Shared by the paddock
+ * readout and the parasite alert so both band and notice agree.
+ */
+export function parasiteDaysToClean(load: number): number {
+  if (!Number.isFinite(load) || load < 0) {
+    throw new RangeError('parasite load must be finite and non-negative');
+  }
+  if (load <= PARASITE_LOAD_FLOOR) return 0;
+  return Math.max(
+    0,
+    Math.ceil(
+      Math.log(PARASITE_LOAD_FLOOR / load) /
+        Math.log(PARASITE_DECAY_PER_REST_DAY),
+    ),
+  );
+}
+
+/**
+ * Paddock load after a drench clears `efficacy` share of the burden. Owned by
+ * grazing so the drench tool cannot mutate pasture state with its own curve.
+ * A load already at/below the floor is returned unchanged (never raised).
+ */
+export function clearParasiteLoad(load: number, efficacy: number): number {
+  if (!Number.isFinite(load) || load < 0 || load > 1) {
+    throw new RangeError('parasite load must be finite and within 0..1');
+  }
+  if (!Number.isFinite(efficacy) || efficacy < 0 || efficacy > 1) {
+    throw new RangeError('drench efficacy must be finite and within 0..1');
+  }
+  if (load <= PARASITE_LOAD_FLOOR) return load;
+  return Math.max(PARASITE_LOAD_FLOOR, load * (1 - efficacy));
 }
 /** Cold uplift on ruminant ration below 0 C (plan 05: +8–15%; midpoint). */
 export const RUMINANT_COLD_UPLIFT = 0.12;
@@ -302,6 +337,10 @@ export function grazePaddock(
   const forageCeilingKgHa = overgrazed
     ? paddock.forageCeilingKgHa * OVERGRAZE_CEILING_FACTOR
     : paddock.forageCeilingKgHa;
+  // Parasite gain follows the realised take, not the planned bout length: a
+  // near-bare paddock (or an oversized mob) cannot build a full load from a
+  // token bite, while a full take adds the full per-day band.
+  const takeShare = demandKg > 0 ? Math.min(1, intakeKg / demandKg) : 0;
   return {
     paddock: {
       ...paddock,
@@ -311,7 +350,8 @@ export function grazePaddock(
       residualCm,
       parasiteLoad: Math.min(
         1,
-        paddock.parasiteLoad + PARASITE_GAIN_PER_GRAZE_DAY * demand.days,
+        paddock.parasiteLoad +
+          PARASITE_GAIN_PER_GRAZE_DAY * demand.days * takeShare,
       ),
     },
     intakeKg,
@@ -466,14 +506,12 @@ export interface RotationGate {
 }
 
 /**
- * Rotation gate over the persisted paddock facts: fence down refuses, frozen
- * unheated water refuses (thirst preserved - intake falls, it is never
- * silently replaced), and a paddock still inside its required rest refuses.
- * `checkRotation` and the observation read the same verdicts here.
+ * Fence and water-freeze access gates for a paddock, independent of rest.
+ * Shared by entry rotation (which also needs rest) and staying on a paddock
+ * (a herd already standing in it is not re-entering the rest gate).
  */
-export function rotationGate(input: {
+export function paddockAccessGate(input: {
   readonly paddockId: string;
-  readonly restDays: number;
   readonly fenceOk: boolean;
   readonly waterHeated: boolean;
   readonly tMinC: number;
@@ -496,6 +534,24 @@ export function rotationGate(input: {
       message: `Paddock ${input.paddockId} water is frozen solid; intake falls and health follows unless heaters or ice-breaking labor are arranged`,
     };
   }
+  return { ok: true };
+}
+
+/**
+ * Rotation gate over the persisted paddock facts: fence down refuses, frozen
+ * unheated water refuses (thirst preserved - intake falls, it is never
+ * silently replaced), and a paddock still inside its required rest refuses.
+ * `checkRotation` and the observation read the same verdicts here.
+ */
+export function rotationGate(input: {
+  readonly paddockId: string;
+  readonly restDays: number;
+  readonly fenceOk: boolean;
+  readonly waterHeated: boolean;
+  readonly tMinC: number;
+}): RotationGate {
+  const access = paddockAccessGate(input);
+  if (!access.ok) return access;
   const restDaysShort = PADDOCK_REST_DAYS_REQUIRED - input.restDays;
   if (restDaysShort > 0) {
     return {
@@ -506,6 +562,32 @@ export function rotationGate(input: {
     };
   }
   return { ok: true };
+}
+
+/** Check fence and water only: the stay gate for a herd already on the paddock. */
+export function checkPaddockAccess(
+  paddock: PaddockState,
+  input: { readonly tMinC: number },
+):
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly code: GrazingErrorCode;
+      readonly message: string;
+    } {
+  assertPaddock(paddock);
+  const gate = paddockAccessGate({
+    paddockId: paddock.id,
+    fenceOk: paddock.fenceOk,
+    waterHeated: paddock.waterHeated,
+    tMinC: input.tMinC,
+  });
+  if (gate.ok) return { ok: true };
+  return {
+    ok: false,
+    code: gate.code ?? GRAZING_ERRORS.FENCE_DOWN,
+    message: gate.message ?? `Paddock ${paddock.id} is not accessible`,
+  };
 }
 
 /** Check a rotation onto `paddock` through the shared {@link rotationGate}. */
@@ -560,10 +642,16 @@ export interface WinterRation {
   readonly silageKgPerHeadDay: number;
   /** Bedding kg/head/day (winter peak; `dailyBeddingKg` baseline scaled). */
   readonly beddingKgPerHeadDay: number;
-  /** Frozen-water share (heaters hold confined barns at 0). */
+  /** Frozen-water share (heaters hold troughs at 0). */
   readonly frozenWaterFraction: number;
   /** Extra labor hours/day for ice-breaking when water freezes unheated. */
   readonly iceBreakingHoursPerDay: number;
+  /** Cold uplift applied below 0 C, as a percent (0 when not freezing). */
+  readonly coldUpliftPct: number;
+  /** Un-uplifted daily feed need (stored ration, or caller baseline). */
+  readonly baselineFeedKgPerHeadDay: number;
+  /** Daily feed need after the cold uplift (every species). */
+  readonly upliftedFeedKgPerHeadDay: number;
 }
 
 const WINTER_HAY_KG: Readonly<Record<string, number>> = {
@@ -598,12 +686,15 @@ export function winterRationForHousing(input: {
   readonly tMinC: number;
   readonly silageQuality?: number;
   readonly waterHeated?: boolean;
+  /** Caller-supplied un-uplifted daily feed baseline (e.g. catalog baseline). */
+  readonly baselineFeedKgPerHeadDay?: number;
 }): WinterRation {
   if (!Number.isFinite(input.tMinC)) {
     throw new RangeError('minimum temperature must be finite');
   }
   const winterActive = !isPastureGrowingSeason(input.cropYearDay);
-  const heated = input.waterHeated ?? input.housing === 'confined';
+  // Water heating is explicit: confinement does not imply a heated trough.
+  const heated = input.waterHeated === true;
   const frozenWaterFraction = waterFreezeFraction(input.tMinC, heated);
   const ruminant = ['beef_cow_calf', 'dairy_cow', 'sheep', 'feedlot'].includes(
     input.speciesId,
@@ -626,6 +717,17 @@ export function winterRationForHousing(input: {
     : 0;
   const beddingKgPerHeadDay =
     dailyBeddingKg(1) * (winterActive ? WINTER_BEDDING_MULTIPLIER : 1);
+  // Stored-forage baseline before the cold uplift; callers may pass a daily
+  // feed baseline (monogastrics, pasture-season reads) so the uplift is still
+  // visible when the stored tables are zero.
+  const storedBaseline = winterActive
+    ? (WINTER_HAY_KG[input.speciesId] ?? 0) +
+      (WINTER_SILAGE_KG[input.speciesId] ?? 0)
+    : 0;
+  const baselineFeedKgPerHeadDay =
+    storedBaseline > 0
+      ? storedBaseline
+      : Math.max(0, input.baselineFeedKgPerHeadDay ?? 0);
   return {
     winterActive,
     hayKgPerHeadDay,
@@ -633,6 +735,48 @@ export function winterRationForHousing(input: {
     beddingKgPerHeadDay,
     frozenWaterFraction,
     iceBreakingHoursPerDay: !heated && frozenWaterFraction > 0 ? 1 : 0,
+    coldUpliftPct: Math.round(uplift * 100),
+    baselineFeedKgPerHeadDay,
+    upliftedFeedKgPerHeadDay: baselineFeedKgPerHeadDay * (1 + uplift),
+  };
+}
+
+/**
+ * Species- and climate-aware daily feed need for one head on a given crop day
+ * and minimum temperature. Ruminants take the stored winter ration outside the
+ * pasture season (with the cold uplift); every other case uses the catalog
+ * baseline with the same published cold uplift.
+ */
+export function dailyFeedNeedKgPerHead(input: {
+  readonly speciesId: string;
+  readonly cropYearDay: number;
+  readonly tMinC: number;
+  readonly baselineFeedKgPerHeadDay?: number;
+}): {
+  readonly winterActive: boolean;
+  readonly baselineKgPerHeadDay: number;
+  readonly dailyKgPerHeadDay: number;
+  readonly coldUpliftPct: number;
+} {
+  const baseline =
+    input.baselineFeedKgPerHeadDay ??
+    DAILY_FEED_KG_PER_HEAD[input.speciesId] ??
+    0;
+  const ration = winterRationForHousing({
+    speciesId: input.speciesId,
+    housing: 'range',
+    cropYearDay: input.cropYearDay,
+    tMinC: input.tMinC,
+    waterHeated: true,
+    baselineFeedKgPerHeadDay: baseline,
+  });
+  const stored = ration.hayKgPerHeadDay + ration.silageKgPerHeadDay;
+  return {
+    winterActive: ration.winterActive,
+    baselineKgPerHeadDay:
+      stored > 0 ? ration.baselineFeedKgPerHeadDay : baseline,
+    dailyKgPerHeadDay: stored > 0 ? stored : ration.upliftedFeedKgPerHeadDay,
+    coldUpliftPct: ration.coldUpliftPct,
   };
 }
 

@@ -1,43 +1,52 @@
 /** Bounded sales and storage observation slices split from observe-views.ts. */
+
 import {
+  BIN_ENTRY_SAFE_OXYGEN_PCT,
+  resolveBinEntrySafety,
+} from './bin-entry.ts';
+import {
+  ambientProduceHoldingConditions,
+  produceHoldingAlerts,
+  produceHoldingLoss,
+  produceHoldingProfileForCrop,
   produceHoldingWindowStatus,
   rootHoldingWindowStatus,
 } from './crop-quality.ts';
 import {
-  aerationEquilibriumMoisturePct,
+  aerationStampView,
   DRY_BEAN_MAX_DRYING_AIR_TEMP_C,
   DRYER_LITRES_PER_GALLON,
   dryerFuelCostCents,
   dryingGateForCrop,
   estimateDrying,
   grainStorageRiskReadout,
+  isStagedGrainLot,
+  lotIsStagedOutdoor,
   MAX_DRYER_BUSHELS_PER_CALL,
   MAX_DRYING_AIR_TEMP_C,
+  mycotoxinRiskContextForLot,
   mycotoxinRiskIndex,
   PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
 } from './drying.ts';
-import {
-  BIN_ENTRY_SAFE_OXYGEN_PCT,
-  resolveBinEntrySafety,
-} from './bin-entry.ts';
 import { FLOWER_SALE_UNIT, isFlowerLot } from './flower-contract.ts';
 import { flowerDecayProfile, flowerVaseLifeCurve } from './flower-quality.ts';
+import { lotBinTemperatureC } from './food-safety.ts';
 import { forageFor } from './forage.ts';
 import {
   failedStorageSpoilageFactor,
   flowerLotCoolingGate,
 } from './infrastructure-assets.ts';
-import { PROVISIONAL_GRAIN_TEMPERATURE_C } from './market-system.ts';
-import type { SalesObservation, StorageObservation } from './observe.ts';
 import {
   hasLienPayoff,
   hasLienRelease,
   isCollateralPledged,
 } from './lender.ts';
+import type { SalesObservation, StorageObservation } from './observe.ts';
 import type { FarmState } from './state/types.ts';
 import {
   binPrepFreshDaysRemaining,
+  binPrepSpoilageMultiplier,
   isRootWeightUnit,
   rootQuantityCwt,
   SILO_HEATING_GRAIN_THRESHOLDS,
@@ -158,6 +167,9 @@ export const SALES_SLICE_FLOOR: readonly (keyof SalesObservation)[] = [
   // The elevator queue (wait days/hours, delivery slots) is a time-sensitive
   // decision surface: pruning it whole told the desk no slots were published.
   'elevator',
+  // Ecosystem enrolment status, quote and evidence count are a decision
+  // surface the agent cannot discover from the pruned sales view otherwise.
+  'ecosystem',
 ];
 
 /** Applies the bounded, deterministic sales-slice character budget. */
@@ -202,7 +214,14 @@ export function boundSalesSlices(
  * Absence of the storage domain is reported explicitly instead of silently
  * omitting the section.
  */
-export function grainStorageView(state: FarmState): StorageObservation {
+export function grainStorageView(
+  state: FarmState,
+  weather?: {
+    readonly precipMm?: number;
+    readonly relativeHumidityPct?: number;
+  },
+  storageSensitive?: (cropId: string) => boolean,
+): StorageObservation {
   const structures = state.structures ?? [];
   const lots = state.inventory ?? [];
   const infrastructureAssets =
@@ -233,7 +252,20 @@ export function grainStorageView(state: FarmState): StorageObservation {
       const readouts = assigned.map((lot) =>
         grainStorageRiskReadout(
           lot,
-          lot.grainTemperatureC ?? PROVISIONAL_GRAIN_TEMPERATURE_C,
+          lotBinTemperatureC(lot),
+          storageSensitive?.(lot.productId) ?? false,
+          {
+            stagedOutdoor: false,
+            prepMultiplier:
+              binPrepSpoilageMultiplier(structure, state.clock, used) *
+              failedStorageSpoilageFactor(state, structure.id),
+            ...(weather?.precipMm === undefined
+              ? {}
+              : { rainMm: weather.precipMm }),
+            ...(weather?.relativeHumidityPct === undefined
+              ? {}
+              : { relativeHumidityPct: weather.relativeHumidityPct }),
+          },
         ),
       );
       const prepFreshDaysRemaining = binPrepFreshDaysRemaining(
@@ -302,12 +334,14 @@ export function grainStorageView(state: FarmState): StorageObservation {
         enablingTool: rootStructure ? 'store_root_crop' : 'store_grain',
       };
     });
-  // A held produce lot lives in cool holding rather than a bin, so it enters
-  // the slice without a storage structure; every binned lot still needs one.
+  // A held produce lot lives in cool holding rather than a bin, and an
+  // unstored grain/oilseed pile is exactly what the Night pass prices. Both
+  // enter the slice so nobody has to call get_storage_status to see staged grain.
   const storedLots = lots.filter(
     (lot) =>
       lot.storageStructureId !== undefined ||
-      lot.storageQuality?.handlingClass === 'produce',
+      lot.storageQuality?.handlingClass === 'produce' ||
+      (lot.storageStructureId === undefined && isStagedGrainLot(lot)),
   );
   const lotRows = storedLots.slice(0, MAX_STORAGE_SLICE_ROWS).map((lot) => {
     const quality = lot.storageQuality;
@@ -319,12 +353,69 @@ export function grainStorageView(state: FarmState): StorageObservation {
       : produceLot
         ? produceHoldingWindowStatus(lot, state.clock)
         : undefined;
+    // Produce projection: same `produceHoldingLoss` helper the Night writer
+    // calls, computed on the persisted condition (or ambient weather when
+    // unrecorded), so the readout cannot drift from the decay path.
+    const produceProjection = !produceLot
+      ? undefined
+      : (() => {
+          const profile = produceHoldingProfileForCrop(
+            quality?.cropId ?? lot.productId,
+          );
+          if (profile === undefined) return undefined;
+          const ambient = ambientProduceHoldingConditions(state, state.clock);
+          const temperatureC = quality?.holdingTempC ?? ambient?.temperatureC;
+          const relativeHumidityPct =
+            quality?.holdingRhPct ?? ambient?.relativeHumidityPct;
+          const elapsedHours = (holding?.elapsedDays ?? 0) * 24;
+          const outcome = produceHoldingLoss({
+            profile,
+            holdingHours: elapsedHours,
+            ...(temperatureC === undefined ? {} : { temperatureC }),
+            ...(relativeHumidityPct === undefined
+              ? {}
+              : { relativeHumidityPct }),
+          });
+          return {
+            elapsedHoldingHours: elapsedHours,
+            holdingWindowHours: profile.short_term_holding_hours,
+            projectedLossPct: Math.round(outcome.lossPct * 10000) / 10000,
+            projectedGrade: outcome.grade,
+            holdingConditionSource:
+              quality?.holdingTempC !== undefined ? 'recorded' : 'ambient',
+          };
+        })();
     const grainReadout =
       !rootLot && !produceLot && !flowerLot
-        ? grainStorageRiskReadout(
-            lot,
-            lot.grainTemperatureC ?? PROVISIONAL_GRAIN_TEMPERATURE_C,
-          )
+        ? (() => {
+            const stagedOutdoor = lotIsStagedOutdoor(lot, structures);
+            const linkedStructure =
+              lot.storageStructureId === undefined
+                ? undefined
+                : structures.find(
+                    (candidate) => candidate.id === lot.storageStructureId,
+                  );
+            const prepMultiplier =
+              stagedOutdoor || linkedStructure === undefined
+                ? 1
+                : binPrepSpoilageMultiplier(linkedStructure, state.clock) *
+                  failedStorageSpoilageFactor(state, linkedStructure.id);
+            return grainStorageRiskReadout(
+              lot,
+              lotBinTemperatureC(lot),
+              storageSensitive?.(lot.productId) ?? false,
+              {
+                stagedOutdoor,
+                prepMultiplier,
+                ...(weather?.precipMm === undefined
+                  ? {}
+                  : { rainMm: weather.precipMm }),
+                ...(weather?.relativeHumidityPct === undefined
+                  ? {}
+                  : { relativeHumidityPct: weather.relativeHumidityPct }),
+              },
+            );
+          })()
         : undefined;
     const moistureGate = dryingGateForCrop(lot.productId);
     const flower = flowerLot ? quality?.flowerQuality : undefined;
@@ -383,11 +474,6 @@ export function grainStorageView(state: FarmState): StorageObservation {
       flowerDecayInput === undefined
         ? undefined
         : flowerVaseLifeCurve(flowerDecayInput, 7);
-    const aerationEquilibriumTargetPct = (
-      lot as {
-        readonly aerationEquilibriumTargetPct?: number;
-      }
-    ).aerationEquilibriumTargetPct;
     const provisionalLot = lot as typeof lot & {
       readonly provisional?: boolean;
       readonly provisionalConstantId?: string;
@@ -494,11 +580,40 @@ export function grainStorageView(state: FarmState): StorageObservation {
             holdingWindowDays: holding.windowDays,
             holdingWindowExceeded: holding.exceeded,
           }),
+      ...(produceProjection === undefined ? {} : produceProjection),
       ...(grainReadout === undefined
         ? {}
         : {
+            grainTemperatureC: lotBinTemperatureC(lot),
+            grainTemperatureSource:
+              typeof lot.grainTemperatureC === 'number' &&
+              Number.isFinite(lot.grainTemperatureC)
+                ? 'lot_reading'
+                : 'provisional_assumption',
+            grainTemperatureIsEstimate:
+              typeof lot.grainTemperatureC !== 'number' ||
+              !Number.isFinite(lot.grainTemperatureC),
             wetHoldingHours: grainReadout.wetHoldingHours,
             wetHoldingLimitHours: grainReadout.wetHoldingLimitHours,
+            wetHoursPricedLastNight: grainReadout.wetHoursPricedLastNight,
+            nextDaySpoilagePct: grainReadout.nextDaySpoilagePct,
+            stagedOutdoor: grainReadout.stagedOutdoor,
+            coverState: grainReadout.coverState,
+            verminControlState: grainReadout.verminControlState,
+            coverMultiplier: grainReadout.coverMultiplier,
+            verminMultiplier: grainReadout.verminMultiplier,
+            weatherLossMultiplier: grainReadout.weatherLossMultiplier,
+            openAirLossNextNightBu: grainReadout.openAirLossNextNightBu,
+            nextNightExposureBu: grainReadout.nextNightExposureBu,
+            nextNightExposurePct: grainReadout.nextNightExposurePct,
+            inCart: grainReadout.inCart,
+            ...(grainReadout.nightsStaged === undefined
+              ? {}
+              : {
+                  nightsStaged: grainReadout.nightsStaged,
+                  stagedSinceYearIndex: grainReadout.stagedSinceYearIndex,
+                  stagedSinceDay: grainReadout.stagedSinceDay,
+                }),
             mycotoxinRiskIndex: grainReadout.mycotoxinRiskIndex,
             sampleGradeSuspected: grainReadout.sampleGradeSuspected,
             siloHeatingRisk: grainReadout.siloHeatingRisk,
@@ -507,11 +622,13 @@ export function grainStorageView(state: FarmState): StorageObservation {
               grainReadout.oilseed === true
                 ? SILO_HEATING_OILSEED_THRESHOLDS
                 : SILO_HEATING_GRAIN_THRESHOLDS,
-            enablingTool: grainReadout.siloHeatingRisk
-              ? 'manage_storage'
-              : grainReadout.sampleGradeSuspected
-                ? 'sell_spot'
-                : 'store_grain',
+            enablingTool: grainReadout.stagedOutdoor
+              ? 'manage_storage action=cover_grain'
+              : grainReadout.siloHeatingRisk
+                ? 'manage_storage'
+                : grainReadout.sampleGradeSuspected
+                  ? 'sell_spot'
+                  : 'store_grain',
           }),
       ...(quality?.storedYearIndex === undefined
         ? {}
@@ -522,35 +639,7 @@ export function grainStorageView(state: FarmState): StorageObservation {
       ...(lot.grainHumidityPct === undefined
         ? {}
         : { grainHumidityPct: lot.grainHumidityPct }),
-      ...(aerationEquilibriumTargetPct === undefined
-        ? {}
-        : { aerationEquilibriumTargetPct }),
-      ...(lot.lastAerationAir === undefined
-        ? {}
-        : {
-            aerationAirTemperatureC: lot.lastAerationAir.airTemperatureC,
-            aerationRelativeHumidityPct:
-              lot.lastAerationAir.relativeHumidityPct,
-            ...(() => {
-              try {
-                return {
-                  aerationAirEquilibriumPct:
-                    Math.round(
-                      aerationEquilibriumMoisturePct(
-                        lot.lastAerationAir!.airTemperatureC,
-                        lot.lastAerationAir!.relativeHumidityPct,
-                      ) * 10,
-                    ) / 10,
-                };
-              } catch {
-                return {};
-              }
-            })(),
-          }),
-      ...(lot.aerationFanHoursDay === state.clock.day &&
-      lot.aerationFanHoursYearIndex === state.clock.yearIndex
-        ? { aerationFanHoursUsedToday: lot.aerationFanHoursOnDay ?? 0 }
-        : {}),
+      ...aerationStampView(lot, state.clock),
       ...(lot.donRiskPct === undefined ? {} : { donRiskPct: lot.donRiskPct }),
       ...(lot.fusariumRejected === undefined
         ? {}
@@ -633,7 +722,9 @@ export function grainStorageView(state: FarmState): StorageObservation {
           quantityBu: lot.quantity,
           outputQuantityBu: Math.round(estimate.outputQuantityBu * 10) / 10,
           shrinkBushels: Math.round(estimate.shrinkBushels * 10) / 10,
-          fuelLitres: Math.round(estimate.fuelGallons * DRYER_LITRES_PER_GALLON),
+          fuelLitres: Math.round(
+            estimate.fuelGallons * DRYER_LITRES_PER_GALLON,
+          ),
           fuelCostCents: dryerFuelCostCents(estimate.fuelGallons),
           safeMinPct: gate.safeMinPct,
           safeMaxPct: gate.safeMaxPct,
@@ -668,6 +759,15 @@ export function grainStorageView(state: FarmState): StorageObservation {
       },
     ];
   });
+  const produceAlerts = produceHoldingAlerts(storedLots, state.clock).map(
+    (alert) => ({
+      id: `produce-storage-window:${alert.id}`,
+      code: alert.code ?? 'PRODUCE_HOLDING_WINDOW_EXCEEDED',
+      message: alert.message,
+      enablingTool: alert.enablingTool,
+    }),
+  );
+  const storageAlerts = [...rootAlerts, ...produceAlerts];
   const binSafety = resolveBinEntrySafety(state, {});
   return {
     active: structures.length > 0,
@@ -720,7 +820,7 @@ export function grainStorageView(state: FarmState): StorageObservation {
             fuelUsedL: batch.fuelUsedL,
           })),
         }),
-    ...(rootAlerts.length === 0 ? {} : { alerts: rootAlerts }),
+    ...(storageAlerts.length === 0 ? {} : { alerts: storageAlerts }),
     ...(structures.length === 0
       ? { note: 'no storage structures (storage domain inactive)' }
       : {}),
@@ -778,11 +878,9 @@ export function elevatorDockagePreview(
     typeof lot.moisturePct === 'number'
       ? mycotoxinRiskIndex(
           lot.moisturePct,
-          PROVISIONAL_GRAIN_TEMPERATURE_C,
+          lotBinTemperatureC(lot),
           lot.wetHoldingHours ?? 0,
-          {
-            donRiskPct: lot.donRiskPct,
-          },
+          mycotoxinRiskContextForLot(lot),
         )
       : 0;
   return {

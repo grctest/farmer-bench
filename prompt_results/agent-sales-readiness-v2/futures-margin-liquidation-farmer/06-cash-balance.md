@@ -1,84 +1,48 @@
-# Stage 6 — Cash balance
+# 06 — Cash balance
 
-Do margin debits, P&L credits and liquidation post equal and opposite cash so NAV stays
-balanced?
-
-## What the docs promise
-
-`lat.md/finance.md#Ledger`: every money movement is a balanced posting against the chart
-of accounts; a posting that does not balance is rejected outright. `lat.md/events-markets.md`:
-cash returns `max(0, margin + P&L)`, losses debit marketing, and any loss beyond posted
-margin becomes an accounts-payable obligation, "so an adverse hedge cannot throw an
-unbalanced-ledger error".
-
-## The helper
-
-`src/farmbench/engine/market-system.ts#futuresSettlementEntries(marginCents, pnlCents)`:
-
-| Case | Debits | Credits |
-|---|---|---|
-| `pnl > 0` | cash `margin + pnl` | margin `margin`; other_income `pnl` |
-| `pnl = 0`, margin > 0 | cash `margin` | margin `margin` |
-| `pnl < 0`, `margin + pnl ≥ 0` | cash `margin + pnl`; marketing `−pnl` | margin `margin` |
-| `pnl < 0`, `margin + pnl < 0` | marketing `−pnl` | margin `margin`; accounts_payable `−pnl − margin` |
-
-Every row sums debits to credits, and `postLedgerEntry` enforces it
-(`src/farmbench/engine/ledger.ts#postLedgerEntry`). `margin` is a real asset account
-(`CHART_OF_ACCOUNTS`, `ledger.ts` line 66), so its balance is a NAV bucket
-(`scoring.ts#rawNavSums`, line 819).
-
-## Probe
-
-Seed 1, long 100 bu, crash: at the liquidation Night the posting was
-
-```
-marketing debit 45,200  |  margin credit 4,016  |  accounts_payable credit 41,184
-cash unchanged 9,995,979 | margin account 0     | AP 41,184
-```
-
-The ledger was balanced (`assertLedgerBalanced`), cash never went negative, and the
-position was removed. Expiry and voluntary close use the same helper, so the posting
-shape is identical. A committed
-unit test (`tests/unit/engine/enh-futures-settlement-integrity.test.ts`) asserts
-`margin account == Σ position.marginCents` around open and after liquidation; it was not
-run here (operator constraint).
+Do margin debits, P&L credits and liquidation post equal and opposite cash so NAV stays balanced?
 
 ## What works
 
-- All settlement paths (close, expiry, liquidation, roll) go through the one balanced
-  helper; no path posts a one-sided entry.
-- A loss beyond margin is carried as AP, not negative cash, so bankruptcy accounting
-  stays intact.
-- Margin is released exactly once per position; liquidation removes the position, so a
-  replayed Night has nothing left to post (source-verified; the committed test asserts
-  the replay case but was not run here).
+`futuresSettlementEntries(marginCents, pnlCents)` (`src/farmbench/engine/market-system.ts:1257`) always constructs a balanced posting:
 
-## What is broken
+- **Profit (`pnl > 0`)**: debit cash `margin + pnl`; credit margin `margin`; credit other_income `pnl`.
+- **Loss within margin (`pnl < 0`, `margin + pnl >= 0`)**: debit cash `margin + pnl`; debit marketing `−pnl`; credit margin `margin`.
+- **Loss beyond margin (`margin + pnl < 0`)**: debit marketing `−pnl`; credit margin `margin`; credit accounts_payable `−pnl − margin` (cash is zero).
 
-1. **Exchange fees are asymmetric.** Open, close and roll call `postExchangeFee`; expiry
-   settlement and forced liquidation do not. Probe: a same-day expiry returned exactly
-   the posted margin (cash +4,000c, margin 4,000→0, no fee), while a voluntary close of
-   the same size paid a fee. An agent can avoid the close fee by letting the position
-   expire or be liquidated. (F18.)
-2. **Id collisions suppress fees.** The fee once-key embeds the position id. In the seed-1
-   probe, reopening after a close reused `FUT-0-1-002`, so the third open charged no fee
-   (cash fell 1,876c = margin only). (F2.)
-3. **One `margin` account serves futures and options.** `open_option` debits the same
-   account (`advanced-systems.ts`, lines 1203–1218), so the NAV bucket labelled "Futures
-   margin" (`scoring.ts` line 82) includes option margin. Not double counted, but the
-   label and the audit bucket are broader than their name. (F19.)
-4. **No invariant reconciles the account to positions.** The margin account could drift
-   from `Σ position.marginCents` without any check; the committed test does this
-   reconciliation manually but the engine's invariant hub does not. (F12.)
-5. **NAV stays at par.** The balanced posting is correct, but the asset is marked at par
-   before settlement, so NAV is not the position's equity (stage 4). (F3.)
+`postLedgerEntry` (`src/farmbench/engine/ledger.ts:150`) rejects any unbalanced posting, and every caller resyncs `finance.cashCents` from `accountBalanceCents(ledger, 'cash')` (`tools/registry/markets.ts`; `market-system.ts`).
 
-## Fix
+NAV stays consistent because the margin account is an asset and open-position unrealized P&L is added separately (`src/farmbench/engine/scoring.ts:922`-`:925`); `accounts_payable` is a liability that reduces NAV. `assertLedgerBalanced` passes after the early window and at year end.
 
-- Charge the exchange fee on expiry and liquidation too (or document that settlement is
-  fee-free and make the tool description say so).
-- Fix the position id sequence.
-- Either split an `option_margin` account or rename the bucket and include both in the
-  label.
-- Add a margin-account invariant to `assertStateInvariants`.
-- Value margin at equity (or add the unrealized bucket) in both NAV bases.
+## Seed-1 probe evidence
+
+| Event | Entries | Cash impact |
+|---|---|---|
+| Open short 8,000 @ 463 | margin +296,320; cash −296,320; fee: marketing +370, cash −370 | −296,690 |
+| Expiry `FUT-0-1-004` (day 3) | cash +151,200; margin −147,200; other_income +4,000 | +151,200 |
+| Voluntary close `FUT-0-1-003` | cash +144,480; margin −148,480; marketing +4,000; fee marketing +186, cash −186 | +144,294 |
+| Forced liquidation `FUT-0-1-001` | cash +187,521; margin −315,521; marketing +128,000 | +187,521 |
+| Deposit cure | margin +19,201; cash −19,201 | −19,201 |
+| Late voluntary close (day 330) | cash +90,705 (margin 76,800 + pnl 14,000 − fee 95) | +90,705 |
+
+- After the early window: `cashLedgerCents == cashMirrorCents == 9,184,734`, `marginLedgerCents == marginOnOpenPositionsCents == 523,840`, `assertLedgerBalanced` true.
+- Year end (year 0 → year 1 day 1): cash −51,740, margin 0, accounts payable 1,463,260 (losses beyond margin from forced liquidations), NAV 10,071,676, 0 open positions. The liability is real and NAV-consistent, not cosmetic.
+
+## What is broken or missing
+
+1. **Accounts payable generated by a futures shortfall has no settlement path.** The posting is balanced, but `get_upcoming_obligations` (`src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`) does not include `accounts_payable`, and no public tool debits it down for a liquidation shortfall. It remains a permanent liability in NAV.
+2. **The close-side exchange fee is omitted on forced liquidation and expiry** (F-05), so those sides post slightly less cash than a voluntary close.
+3. **The margin-call deadline is not cleared on recovery** (F-01), so a later liquidation can post without a fresh call; the accounting is still balanced, but the trigger is wrong.
+
+## Fixes
+
+- Add an `accounts_payable` (or `futures_shortfall`) row to `upcomingObligationItems` and a settlement path (e.g., `pay_accrued_obligation`) that debits `accounts_payable` and credits `cash`, or explicitly roll it into operating debt.
+- Charge the close-side exchange fee in `enforceFuturesMaintenance` and `settleExpiredFutures`.
+- Clear stale call markers on recovery (F-01).
+
+## Evidence
+
+- Source: `src/farmbench/engine/market-system.ts#futuresSettlementEntries`, `#futuresMarginAssetCents`, `#openPositionMarkToMarketCents`; `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`; `src/farmbench/engine/scoring.ts` margin bucket.
+- Probe: `BUY_FUTURES_SHORT_WITH_FORGED_PRICE`, `CLOSE_POSITION_WITH_FORGED_PRICE`, `FORCED_LIQUIDATION`, `LEDGER_AFTER_EARLY_WINDOW`, `YEAR_END`.
+- Docs: `lat.md/finance.md#Ledger`, `lat.md/events-markets.md#Contracts and futures`.
+

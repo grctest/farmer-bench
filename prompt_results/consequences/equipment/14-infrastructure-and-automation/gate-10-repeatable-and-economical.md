@@ -1,33 +1,37 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | The full Gate 1 surface replayed across a second season; `build_structure`/`sell_structure` is the repeatability probe. |
-| Registration/availability predicate | Caps fail safely: `MAX_INFRASTRUCTURE_ASSETS` 100, `MAX_AUTOMATION_ASSETS` 20, `MAX_ENERGY_SITES` 20, sensor cap, `MAX_OUTAGE_DAYS` 30, `MAX_DRAINAGE_RUNOFF_STAMPS` 60, predation/security record caps. |
-| Handler | All registry groups named in Gate 1. |
-| Engine mutation | Year-1 state carries into year 2: condition, failed/overdue stamps, blockage, drift, outage debt, energy stamps. Annual maintenance and drainage maintenance charge again on day 1 of the next year by design. |
-| Scheduler/Night caller | Same chain; no branch keys on `yearIndex === 0`. |
-| Persisted state | `FarmState` extended seams; a 730-day run would apply the same once-keyed year stamps twice (year 0 and year 1). |
-| Observation/alert | Alerts re-derive each year from the surviving stamps; `lastDueNoticeYearIndex`/`lastFailureNoticeYearIndex` compare to the current year so a new year re-notifies without resetting failure. |
-| Recovery action | Same priced actions each year, with the same once-only guards. |
-| Buyer/disposal gate | Same gates; no year-boundary bypass. |
-| Ledger/NAV settlement | Once keys are year-scoped where they must repeat (`energy-settlement:<site>:<year>`), so a second season settles rather than being suppressed. |
-| Exact source symbol | `scheduler/index.ts#createSchedulerSystem`; `automation.ts#runNightAutomations`; `diversified-enterprises.ts#energySettlementOnceKey`; `structures.ts#build_structure`. |
-| Evidence class | source-verified |
+**Required proof**: a second season terminates without harness faults; guard paths fail safely and support cost is separate from economic viability.
+
+**Verdict**: Functional (code paths, source-verified); the economic result is **not verifiable** without a probe.
 
 ## Repeatability
 
-No infrastructure, automation, power, sensor or energy pass resets on year rollover, and none throws on an ordinary first-year state. Caps return structured refusals (`RECORD_CAP_EXCEEDED`, `LIMIT_REACHED`) rather than crashing. The one repeatability failure is state left by a sale: after `sell_structure` of a built hopper bin or flower cooler, the linked infrastructure asset remains, and a legitimate rebuild throws `RangeError` (duplicate asset) which `tools/tool-codes.ts#classifyToolError` classifies as `HARNESS_ERROR` because an unexpected `RangeError` escaping a handler is a programming fault (F-14-05).
+- Night failure rolls use the seeded stream (`uniform(seed, 'machinery', day, 'infrastructure-night:<year>:<id>', 0)`) and inspection rolls use `uniform(seed, 'machinery', day, 'infrastructure:<id>', 0)`; both derive from the run seed and day, so seeds `1/2/3` are deterministic and independent.
+- Power outage background roll and storm-driven outage are both seeded; fuel burn is deterministic integer arithmetic.
+- Energy settlement derives its weather seed from `runConfig.weatherSeed` or a hash of climate/fields (`energyWeatherSeedForState`), not from caller input.
+- Sensor noise draws from the `sensors` stream; wildlife/predation from their own streams.
+- No wall-clock, `Math.random`, environment or process dependence was found in these modules.
+- All state is plain `FarmState`; `assertStateInvariants` validates bounds and cross-references on every tick.
+- Year boundary: no reset of condition/failed/stamps (Gate 5); `lastDueNoticeYearIndex` re-arms and maintenance re-charges, so a second season behaves consistently.
 
-## Economical
+## Guard-path safety
 
-Support cost is separate from viability: repair, annual maintenance, residual automation labour and decommission are explicit postings, while revenue comes from separate enterprise paths. However the capital market is not arbitrage-free in this domain:
+- `repair_infrastructure_asset` refuses unknown id, incomplete construct work-order, insufficient cash; `inspect` requires a seed; `buy_automation` refuses unknown kind, duplicate, scale shortfall, cap, insufficient funds; `service_automation` refuses at 100; `sell_automation` refuses unknown; `refuel_generator` refills to tank cap; `report_grid_outage` refuses >30 days and `ALREADY_OUT`; `settle_energy_contracts` refuses `NOT_DUE`, `ALREADY_SETTLED`, `SALE_REQUIRES_LIEN_RELEASE`; `recalibrate_sensor` refuses expired/unsupported/inactive.
+- `assertInfrastructureState` throws on out-of-band condition, unknown kind/field, incomplete paired dates, blank ids, bad runoff stamp source or spread ids.
+- No harness-fault path (`HARNESS_ERROR`) was identified in the reviewed handlers; validation failures are typed `VALIDATION_ERROR`/domain codes.
 
-- `build_structure` then `sell_structure` returns more cash than the build cost (barn: 2,410,000 net proceeds for 2,000,000 cost; 1,000 bu hopper: ~761,000 for 475,000), repeatable each phase (F-14-04).
-- A `generator` infrastructure registration at 100,000c installs the same 20 kW auto-transfer backup priced at 2,800,000c through `buy_automation` (F-14-06).
+## Support cost vs economic viability
 
-A riskless, repeatable positive margin is exactly what the benchmark's exploit policy forbids (`MARGIN_RULE_MAX_PROFIT_CENTS` = 0 in validity/exploits), so the economic half fails even though the season loop itself is expected to terminate.
+- Recovery costs are published constants or derived from capital (`repairCostCents` = 15% of registration or 8% of tile install; automation service = pro-rated annual maintenance; recalibration 3,500c; refuel from diesel; protection 25,000c; energy decommission 10% of capital).
+- These costs are separate from whether the *neglect vs. upkeep* decision is profitable over a season. That is an economic result and was **not probed**.
 
-## Verdict
+## Gaps affecting repeatability/economics
 
-**PARTIAL.** A second season terminates by construction and guard paths fail safely (source-verified), but the capital arbitrage and the post-sale harness fault violate the repeatable-and-economical proof (F-14-04, F-14-05, F-14-06). No 730-day run was executed.
+- F2: energy shortfall is economic only; there is no power-coupled automation loss to price.
+- F7: digester revenue requires a manual call; a scripted second season that omits it will under-report cash.
+- F8: no energy-site maintenance charge means a second-season energy site has no recurring upkeep.
+- F1: no escape/predation cost means a fence-neglect strategy is under-priced economically (theft only).
+
+## Evidence
+
+Source-verified. No 365- or 730-day run was executed; the prompt forbids test/check/provider runs without explicit operator authorization, and none was granted.

@@ -1,45 +1,77 @@
-# Verification — genetics-projection farmer
+# Verification
 
-## Commands used (seed 1, no provider)
+Re-derived 2026-12-29 from the current `src/` and `lat.md/` tree, with a
+fixed-seed (`seed = "1"`) dispatcher probe and direct engine-helper probe. No
+live model provider was invoked.
 
-All probes used the play CLI with no model provider:
+## Source symbol anchors
 
-```sh
-bun src/farmbench/cli.ts play --seed 1 --max-tool-names 1 \
-  --commands '["call {\"name\":\"get_herd_status\",\"args\":{\"herdId\":\"H-001\"}}", ... ,"quit"]'
-```
+| Anchor | File present | Symbol present | Exported | Note |
+|---|---|---|---|---|
+| `src/farmbench/engine/livestock-genetics.ts#projectHerdStructure` | yes | yes | yes | pure; only non-test caller is read-only `replacementPressureView` |
+| `src/farmbench/engine/livestock-genetics.ts#selectMatings` | yes | yes | yes | pure; tool-only caller in `matingRecommendations` |
+| `src/farmbench/engine/calibrated-livestock.ts#survivorsAfterDays` | yes | yes | yes | only caller is `cohortSurvivorProjection`; not tick-wired |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | single tick driver; asserts invariants |
+| `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` | yes | yes | yes | live herd path |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | dispatches `assertLivestock` |
 
-Probes actually executed:
+Additional anchors checked:
 
-1. `get_genetics {herdId:"H-001"}` -> `OK` (projection readout).
-2. `get_genetics` with `maxPairs: 5` -> `VALIDATION_ERROR` (additional properties).
-3. `get_genetics` with `cullRate: 0.5` -> `VALIDATION_ERROR`.
-4. `get_genetics` with `cull_rate: 0.5` -> `VALIDATION_ERROR`.
-5. `get_genetics` with `maxPairs: -1` -> `VALIDATION_ERROR` (schema, before the handler).
-6. `get_genetics {herdId:"H-001", sires:[{id:"S-1"}]}` -> `VALIDATION_ERROR`.
-7. `get_genetics {herdId:"H-001", cursor:0, limit:5}` -> `OK`.
-8. `manage_livestock {action:"mating_plan", herdId:"H-001", sires:[...], dams:[...], maxPairs:200}`
-   -> `VALIDATION_ERROR {reason:"genetics requires sire and dam candidates"}`.
-9. Sequence `get_herd_status` -> `get_nav_breakdown` -> `get_genetics` -> `get_herd_status` ->
-   `get_nav_breakdown`: head 60 both times; `totalCents` 22,511,000 both times;
-   `components.livestock` 48,000 both times.
+- `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality` (383)
+- `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` (241)
+- `src/farmbench/engine/advanced-reproduction.ts#scheduleSyncProtocol` (159),
+  `#advanceReproductionNight` (252), `#transferEmbryo` (381)
+- `src/farmbench/engine/labor-system.ts:564`
+- `src/farmbench/tools/livestock/registry-livestock-depth.ts#getGeneticsStatus` (927)
+- `src/farmbench/tools/registry/advanced-systems.ts` `geneticsTool` (2976)
+- `src/farmbench/engine/state/invariants.ts` (1761) positive-quantity list
 
-## Verified from source
+## Source files cited
 
-- `projectHerdStructure` callers: only `replacementPressureView`; that view is called only at
-  `observe-views.ts:1088`.
-- `selectMatings` callers: only `matingRecommendations`, reached only from read-only tool
-  actions.
-- `survivorsAfterDays` callers: only `cohortSurvivorProjection`; no import anywhere else.
-- `advanceHerdForTick` callers: only `livestock.ts:579`.
-- Birth/mortality head writes are inside `advanceHerdForTick`; genetics ledger appends come from
-  the detail tick and cohort helper.
-- `sireGrowthProjection` readers: invariants and the advisory observation only.
+All present: `calibrated-livestock.ts`, `livestock-genetics.ts`,
+`livestock-tick.ts`, `livestock-tick-helpers.ts`, `livestock.ts`,
+`livestock-breeding.ts`, `advanced-reproduction.ts`, `labor-system.ts`,
+`state/invariants.ts`, `state/invariants-livestock.ts`, `housing.ts`,
+`observe-views.ts`, `tick.ts`, `scoring.ts`, `livestock-notes` tool files.
 
-## Not verified / not re-probed
+## lat.md references
 
-- A multi-day or multi-year tick comparison (runtime not re-probed; source-verified instead).
-- Any herd with a non-empty genetics ledger (the opening layer flock has none), so
-  `selectMatings` with ledger candidates and the `maxPairs` `RangeError` path were not
-  executed; G-3 is source-verified only.
-- No test suite, benchmark, coverage or live provider was run, per the brief.
+| Reference | Resolved |
+|---|---|
+| `lat.md/livestock-systems.md#Genetics and breeding` | yes |
+| `lat.md/livestock.md#Herds` | yes |
+| `lat.md/livestock-systems.md#Advanced reproduction` | yes |
+| `lat.md/design-decisions.md#Evidence over claims` | yes |
+| `lat.md/scoring.md#NAV and outcomes` | yes |
+
+## Runtime probe
+
+- Harness: `bun /tmp/genprobe/probe.ts`, `bun /tmp/genprobe/probe2.ts`,
+  `bun /tmp/genprobe/probe3.ts` against `createRun({ seed: '1' })` and
+  `createSession()` from `src/farmbench/runner/dispatcher.ts`.
+- No external network or model provider was involved.
+- Captured facts (all `runtime-probed`):
+  - `get_genetics` with `cullRate`/`mortalityRate`/`growthRate`: `VALIDATION_ERROR`,
+    state hash unchanged (schema does not expose those properties).
+  - `get_genetics` with `sires`/`dams` candidate arrays: `VALIDATION_ERROR`
+    (`/sires` and `/dams` must be number).
+  - `manage_livestock action=mating_plan` with extreme candidates: `OK`, one
+    advisory recommendation, state hash unchanged.
+  - `projectHerdStructure` / `selectMatings` called directly with extreme
+    inputs: finite bounded outputs, inputs unmutated.
+  - `survivorsAfterDays('layer', 60, 1) = 59.988`; actual tick took head
+    `60 → 57` with a `POST-000007` mortality write-off (losses debit 2,400 /
+    livestock credit 2,400).
+  - `assertStateInvariants`: passes after tick; rejects float projection
+    `59.988`; accepts `1_000_000_000`.
+  - `get_nav_breakdown`: total 22,018,136; reconciliation balanced with
+    difference 0; livestock bucket 45,600 equals `H-001.valueCents`; receivables 0.
+
+## Summary
+
+- Anchors checked: 6 prompt anchors + 9 additional anchors; 0 missing.
+- Zero-live-caller findings: `projectHerdStructure` (tick),
+  `selectMatings` (tick), `survivorsAfterDays` (tick),
+  `cohortSurvivorProjection` (all of `src/`).
+- lat.md references unresolved: 0.
+- Evidence classes used: `source-verified` and `runtime-probed` only.

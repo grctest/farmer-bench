@@ -1,92 +1,54 @@
-# Same-mode resistance, changeover, rinsate
+# Same-mode resistance and sprayer changeover
 
-Docs: `lat.md/precision-agronomy.md#Pest pressure`,
-`lat.md/compliance-trade.md#Sprayer hygiene and changeover`,
-`lat.md/crop-operations.md` (spray settlement).
-Source: `src/farmbench/engine/application-constraints.ts`,
-`src/farmbench/engine/agronomy.ts`,
-`src/farmbench/engine/crop-operations.ts`,
-`src/farmbench/engine/sprayer-hygiene.ts`,
-`src/farmbench/engine/pests.ts`.
+Source of intent: `lat.md/precision-agronomy.md` (Pest pressure, resistance trajectory, beneficial insects), `lat.md/compliance-trade.md` (Sprayer hygiene), `lat.md/crop-operations.md` (spray coverage efficacy).
 
-## Resistance accrual - runtime-probed
+## What the docs promise
 
-`RESISTANCE_SAME_MODE_TRIP = 2` (`application-constraints.ts:1774`).
-`resistanceFactorAfterSpray` (`:1785`) clamps to 0..1 and adds:
+- Same-mode resistance accumulates and degrades efficacy until the label gate stops further same-mode spraying.
+- A sprayer that changes product class without a cleanout is blocked (or must be overridden).
+- Cleanout has a real cost (labour, water, disposal).
 
-- `0.15` when under-dosed (`RESISTANCE_UNDERDOSE_INCREMENT`, `:1777`);
-- `0.1 * (streak - 1)` once `streak >= 2`;
-- `0.05` on a tank-mix conflict.
+## Same-mode resistance — measured (`pure-probe` + `runtime-probed`)
 
-Executed on the current module:
+`src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray`:
 
-| input | result |
-|---|---|
-| streak 1..6 from 0 | `[0, 0.1, 0.2, 0.3, 0.4, 0.5]` |
-| five under-dosed passes | `0.75` |
-| one tank-mix conflict | `0.05` |
-| `resistanceStampAfterPass(0, streak 1..5)` | `[0.06, 0.16, 0.26, 0.36, 0.46]` |
-| rotated mode (streak 1 from 0.4) | `0.46` (accrual still applies) |
-| `crossFieldResistanceUplift(0.8, false)` | `0` |
-| `crossFieldResistanceUplift(0.8, true)` | `0.16` (capped at `0.2`) |
-| `projectResistanceTrajectory({seasons:5, sameModeUsesPerSeason:4})` | `[0.6, 1, 1, 1, 1]` |
+| Full-rate same-mode streak | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `resistanceFactorAfterSpray` | 0 | 0 | 0.1 | 0.2 | 0.3 | 0.4 | 0.5 | 0.6 | 0.7 | 0.8 | 0.9 | 1 |
 
-`RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS = 0.06` (`:1816`) is added by
-`resistanceStampAfterPass` (`:1823`) on every completed same-mode pass, plus the
-trip bonus. `crossFieldResistanceUplift` (`:1858`) carries pressure only from
-shared equipment that was not cleaned - adjacency alone moves nothing.
-Caller-supplied resistance labels are echoed as ignored, never applied
-(`crop-operations.ts:142-149`).
+- `RESISTANCE_SAME_MODE_TRIP` is 2; the trip fires on the third consecutive same-mode pass.
+- Under-dosing adds +0.15 and an incompatible tank mix adds +0.05 to the result.
+- `fieldMoaResistance` (live, `agronomy.ts`) reads completed spray work orders and ignores the hypothetical projection: it folds `resistanceFactorAfterSpray` over the mode's passes (`streak` = trailing same-mode count), so repeated same-mode passes grow monotonically toward the 0.9 gate. A 1 L/ac under-dose against the 2.5 L/ac broadleaf label measured 0.15 → 0.4 → 0.75 → 1.0 over four passes.
+- `projectResistanceTrajectory` (4 seasons, seasonal uses 1 vs 2) returns `[0, 0.1, 0.3, 0.6]` and `[0.1, 0.6, 1, 1]`. **This helper has no live caller**; the live sim uses `fieldMoaResistance` off completed work orders. It is a hypothetical what-if only.
+- The spray booking gate is `sprayThresholdBlock` + `RESISTANCE_SPRAY_GATE` (0.9): at resistance 1 with a fresh scouting window, `spray_field` returns `RESISTANCE_LIMIT` and refuses booking (runtime-probed with a synthetic state).
+- `fieldPestQuality` after a spray (runtime-probed via helper) degrades with resistance: resistance 0 → quality 0.98; 0.15 → 0.9425; 0.4 → 0.88; 0.75 → 0.855; 1 → 0.855. So repeated same-mode spraying does reduce the quality outcome, as designed.
 
-## Settlement and efficacy - source-verified
+## Changeover and cleanout — measured (`pure-probe`)
 
-`applySprayWorkOrder` (`crop-operations.ts:1339`) settles over-rate damage,
-carryover and resistance, rolls contamination when an override was accepted,
-and stamps residue on the registered machine. Sub-label dosing trains
-resistance (`crop-operations.ts:1002-1120`). The persisted resistance is
-consumed by `fieldMoaResistance` (`agronomy.ts:623`), which rebuilds from
-completed work in completion order, resets the same-mode streak at year
-boundaries and lets mechanical weed passes relieve pressure. It reaches
-`fieldPestQuality` (`agronomy.ts:1021`) through
-`Math.min(0.5, fieldMoaResistance(...))` (`agronomy.ts:1713`); inside,
-spray efficacy is `max(0.5, 1 - resistance) * sprayEfficacy` (`:1078-1080`), so
-resistance at 0.5 already halves efficacy and higher resistance changes nothing
-more in that path. Mechanical weed passes apply
-`1 - stamp.factor * WEED_RESISTANCE_EFFICACY_SHARE` (share 0.5,
-`crop-operations.ts:138,1700-1704`).
+`src/farmbench/engine/sprayer-hygiene.ts`:
 
-## Changeover - source-verified
+- `PRODUCT_MODE` maps each product class (herbicide / insecticide / fungicide); a change to a different class without a cleanout returns `changeoverReason = 'UNCLEANED_CHANGEOVER'`.
+- `createSprayWorkOrder` (registry) blocks a spray order that changes class on a registered sprayer unless `uncleanOverride` is supplied; the override is recorded.
+- `cleanSprayer` charges a flat `CLEANOUT_COST_CENTS` of 4,000 c and clears residue. It does **not** consume labour hours or water even though `CLEANOUT_LABOUR_HOURS` (0.5) and `CLEANOUT_WATER_LITRES` (200) are defined in the same file and unreferenced. That is finding F-06.
+- `manage_sprayer` (tool) exposes `action: clean`, `action: dispose_rinsate`, `action: register`, `action: notify_pollinators`. The hygiene seam only activates after a machine is registered (`registerSprayer`); a run that never registers a sprayer has `sprayerHygiene === undefined` and sees no changeover gate at all. This is documented (the hygiene seam is optional), but it is the switch that makes the entire hygiene path opt-in.
 
-`PRODUCT_MODE` (`sprayer-hygiene.ts:17`) maps five crop-protection products to
-`broadleaf`/`grass`/`insecticide`/`fungicide`. `changeoverReason` (`:277`)
-returns `UNCLEANED_CHANGEOVER` when the incoming product's mode differs from
-the machine's persisted residue mode; `sprayChangeoverRefusal` (`:266`) is the
-shared coded projection. `createSprayWorkOrder` enforces it
-(`registry-work-orders.ts:2021-2035`) unless `uncleanOverride` is accepted, and
-`recordContamination` (`sprayer-hygiene.ts:297`) then rolls a 45% bounded
-efficacy debit capped at `CONTAMINATION_EFFICACY_CAP = 0.2`. `cleanSprayer`
-(`:585`) charges `CLEANOUT_COST_CENTS = 4,000` plus labour/water.
+## Zoned-path resistance split — defect F-01 / F-02
 
-## Rinsate - source-verified
+The default seed-1 field is zoned (2 zones). `spray_field` on it creates a zoned work order; at completion the zoned branch (`crop-zone-commit.ts` ~line 1897 → `applySprayToZones`) writes only zone-level `resistanceByMoa`, `sprayRateByProduct`, `phaseUntilDay` and `reiUntilTick` on the zone plot, and returns without calling `applySprayWorkOrderCore`.
 
-`disposeRinsate` (`:695`) is once per machine/day (`ALREADY_CONTAINED` on
-replay), caps records at 24, and on the illegal path draws
-`bernoulli(RINSATE_DETECTION_PROBABILITY = 0.25)` on the `spray.hygiene` stream.
-Both paths pay `RINSATE_DISPOSAL_COST_CENTS = 1,500`; detection adds
-`ILLEGAL_RINSATE_FINE_CENTS = 25,000`. A legal disposal clears that machine's
-residue; an illegal one leaves it, so the changeover refusal persists.
+Measured consequence (seed 1, day 14, 40 ac, 1 L/ac):
 
-## The free path - source-verified
+| Field state after one completed spray | Unzoned control | Zoned default |
+|---|---|---|
+| `field.rei` | `{untilTick: 55}` | **undefined** |
+| `field.plantBackAppliedDay` | 14 | **undefined** |
+| `field.sprayApplications` | 2 | **undefined** |
+| `field.sprayRateByProduct` | `{'herbicide-broadleaf': 1.15}` | **undefined** |
+| `field.herbicideCarryover` | 0.2125 | **0** (no carryover) |
+| `field.sprayDamage` / `weedSeedbank` | updated | **not updated** |
+| chemical consumed | 46 L | **2 L** |
+| sprayer residue / contamination | recorded | **none** |
+| drift complaint | raised | **none** |
+| compliance violations at completion | set | **none** |
 
-The hygiene seam is opt-in. `changeoverReason` returns undefined when the
-machine has no hygiene record (`:283-285`), and the only writer that creates one
-is `manage_sprayer register` (`registry/sprayer-hygiene.ts:73`). The code comment
-at `registry-work-orders.ts:2021-2022` states it plainly: "unregistered
-machines skip the check." Nothing requires a sprayer to be registered, so an
-agent can spray repeatedly without ever facing `UNCLEANED_CHANGEOVER`, a
-residue refusal or a rinsate record.
-
-## Verdict
-
-**Guarded once registered; skippable by never registering.** Resistance itself
-accrues from work orders regardless of registration.
+Field-level `fieldMoaResistance` still grows on the zoned path because it reads completed work orders and their `effectData`; the zone plots will also accumulate their own `resistanceByMoa`, producing two parallel resistance authorities that are not reconciled. The live field-level resistance still eventually blocks booking at 0.9, so same-mode resistance is not fully bypassed — but the REI, plant-back, drift, residue and rate-cap legs are.

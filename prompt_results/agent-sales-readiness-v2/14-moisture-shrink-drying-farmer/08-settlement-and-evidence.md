@@ -1,36 +1,65 @@
-# Stage 8 — Settlement and evidence
+# Stage 8: Settlement and evidence
 
-**Question:** does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+## Scope
 
-## What the source shows
+Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-- Cash lands through `sellSpotLot` → `postLedgerEntry` (`cash` / `crop_sales`, `storage` for drying), and `settle_elevator` rewrites `finance.cashCents` from the posted ledger.
-- Receivables are reachable only on the deferred-pay forward path (`sellSpotLot(..., settlementAccount: 'receivables')`, `marketing-contracts.ts` L1291); elevator settlement is cash.
-- NAV moves through the inventory removal and cash posting; buyer standing moves through `recordBuyerSale` → `recordSaleReputation` (`engine/buyer-standing.ts` L243–253), which `settle_elevator` calls (L1964).
-- The mechanic is not notice-only: the ticket net is reconciled against posted cash or the call fails (stage 6).
+## Docs consulted
 
-## Committed fixed-seed evidence
+- `lat.md/enterprise-economics.md#Chains and sale paths` — `settledLotPriceCents` as the payable authority.
+- `lat.md/crop-operations.md#Hauling and storage` — elevator settlement and ticket.
+- `lat.md/marketing-channels.md#Elevator and freight` — the live elevator path.
+- `lat.md/scoring.md` — inventory/NAV basis (the inventory bucket sums `lot.valueCents`).
 
-`docs/reference/scripted-year-baseline.json` (the committed economic anchor, checked by `reference:check`):
+## Runtime evidence (`runtime-probed`, fixed seed 1)
 
-- **Full 365-day attempts, seeds 1/2/3:** all `completed`, and **`harvestedCropLots: 0` on every seed** (profit −23,045,970 / −27,508,202 / −16,597,981 c). The scripted driver's own completion guard tolerates a weather-killed or stalled crop (`src/farmbench/runner/scripted.ts` L571–595), so the reference year never brings a grown grain lot to the elevator.
-- **`grade_moisture_settlement`, seed 1:** a *synthetic* 100 bu corn lot (US No. 2, 16%, 50,000 c value, `storageStructureId: 'elevator'`, injected by `scripted.ts#grainLotState` L665–682) settled via `settle_elevator` → `OK`, cash flow `43,691 c`, terminal NAV 35,154,242 vs opening 35,160,538 (−6,296 c).
-- **`pulse_grain_sale`, seed 1:** `sell_spot` → `OK`, cash flow `46,000 c`.
+### One-day sales scenario
 
-So the moisture-settlement mechanic is proven to move real cash on a fixed seed, but only from an injected lot in a one-step scenario. There is **no committed 365-day artifact showing a harvested wet lot dried or settled**.
+`runSalesMechanicScenario('grade_moisture_settlement', '1')` (the repository's own scenario in [scripted.ts:798](/workspace/farmer-bench/src/farmbench/runner/scripted.ts:798)):
 
-## Verdict
+- `outcome`: `completed`; `toolCodes`: `[{ settle_elevator, OK }]`; `ledgerBalanced`: `true`.
+- `targetValueFlowCents`: **43,891** — for the 100-bu lot at 16% moisture (`grainLotState` value 50,000c), the elevator ticket paid 43,891c after shrink/fee/grade.
+- `openingNavCents`: 22,228,500; `terminalNavCents`: 22,186,835; `profitCents`: −41,665. The synthetic lot was booked at 50,000c and the settlement paid 43,891c; the scenario also applies its terminal-basis scoring, so the reported NAV delta is larger than the lot-level cash shortfall.
 
-**Not cosmetic, but end-to-end season evidence is missing.** Money and standing move on both the dry and wet routes (my seed-1 probes in stage 7 post +337,663 c wet and +367,226 c dry-then-settle). What is unproven in the committed record is the full loop: plant → grow → harvest wet → decide dry-or-wet → haul → settle, across a 365-day season. The reference year harvests zero crop lots on all three seeds.
+### Cycle-level NAV and cash probe
 
-## Fix
+1,000 bu corn at 20%, booked at 460,000c:
 
-- Add one deterministic scripted scenario (or a scripted-year improvement) that plants, harvests and settles a wet grain lot, and commit its hash/cash to `docs/reference/scripted-year-baseline.json`. The existing `grade_moisture_settlement` scenario should be extended to also run the dry route on a clone and publish both net figures.
-- Add the ticket-vs-cash reconciliation figure to the artifact so a regression in `SETTLEMENT_RECONCILIATION_FAILED` is visible.
-- Investigate why the scripted 365-day year yields zero crop lots; if the crop is weather-killed, that is itself a reachability fact an agent needs.
+| Route | Cash delta | Terminal NAV delta |
+|---|---|---|
+| `settle_elevator` (wet) | **+347,663c** | **−112,158c** |
+| `dry_batch` to 15% + `sell_spot` | **+366,165c** | **−93,685c** |
+
+- The cash effects are posted to the `cash` account and the ledger remains balanced; `sellSpotLot` credits `crop_sales`, debits `storage` for the drying fee, and debits/credits cash for net proceeds ([markets.ts:1060-1100](/workspace/farmer-bench/src/farmbench/engine/markets.ts:1060)).
+- `settle_elevator` calls `recordBuyerSale(sale.state, dest, finalRevenue)` ([logistics.ts:2092](/workspace/farmer-bench/src/farmbench/tools/registry/logistics.ts:2092)), so buyer standing moves with the settled sale as well.
+- The wet route's cash difference matches the expected wet penalty: 932.5 paid bu × 405c − 30,000c fee = 347,663c. No extra `moistureDiscountCents` payment or deduction appears anywhere in cash.
+
+### Full-year status: not completed
+
+- A full 365-day dispatcher season is 1,460 phases. One measured `end_phase` call in the same seed-1 tree took **5,998 ms**, so a full season is well over two hours even without observation overhead.
+- To keep the audit reproducible, the evidence here is the seed-1 targeted dispatcher settlement probes plus the repository's own `grade_moisture_settlement` scenario. No live model provider was invoked.
+- The full-year check remains a blocker for the "whole year" question; it does not change the conclusion that the moisture mechanic is real (not cosmetic) because cash, ledger, NAV and buyer standing all move in the targeted runs.
+
+## What works
+
+- Value genuinely lands in cash and the double-entry ledger on both `sell_spot` and `settle_elevator`.
+- The ticket reconciliation guard fires if posted cash disagrees with the ticket.
+- NAV falls by the realized wet penalty on settlement (the wet lot is marked down when sold).
+- Buyer standing is updated through `recordBuyerSale`.
+
+## What is broken or missing
+
+1. **The wet-grain book value is overstated until settlement.** Inventory NAV is the sum of `lot.valueCents` ([scoring.ts:852](/workspace/farmer-bench/src/farmbench/engine/scoring.ts:852)) and `harvestToInventory` does not apply a moisture adjustment ([harvest.ts:946-954](/workspace/farmer-bench/src/farmbench/engine/harvest.ts:946)). A 20% lot booked at 460,000c produced a −112,158c NAV drop only when it was settled. An agent watching NAV sees no wet-grain warning before sale.
+2. **The advisory moisture discount shows up in the settlement response even though it is not posted.** `settle_elevator` reports `moistureDiscountPreviewCents: 46` and `projectedMoisturePctAfterDrydown: 20` ([logistics.ts:2269-2276](/workspace/farmer-bench/src/farmbench/tools/registry/logistics.ts:2269)) with no matching ledger line. This is the main cosmetic-looking seam: a real cash settlement paired with a non-cash advisory discount.
+3. **No full 365-day season evidence.** Because of the dispatcher cost, a full-year wet-vs-dry run was not executed; the one-day `grade_moisture_settlement` scenario and targeted cycles are the complete runtime evidence.
+
+## Fixes
+
+- Mark wet grain at a moisture-adjusted basis (or disclose `wetBookValueOverstatementCents`) so NAV and the sale quote agree before settlement.
+- Remove the non-cash `moistureDiscountPreviewCents` from the settlement response or label it explicitly as advisory; ideally make the moisture discount a ticket line if it is meant to be a mechanic.
+- Add a low-cost accelerated season harness (disable per-tick spatial validation/observation rebuilds) so a full 365-day audit can verify the wet/dry route over a whole year.
 
 ## Evidence
 
-Source-verified: `engine/markets.ts#sellSpotLot`; `tools/registry/logistics.ts` (`settle_elevator`); `engine/buyer-standing.ts#recordBuyerSale`.
-Committed-artifact: `docs/reference/scripted-year-baseline.json` (`attempts`, `mechanicScenarios`, `mechanicBands`); `lat.md/validity-evidence.md#Baselines` (all three seeds unprofitable).
-Runtime-probed: seed-1 wet and dry settlement probes (stage 7).
+- `source-verified`: `scripted.ts#runSalesMechanicScenario`, `markets.ts#sellSpotLot`, `scoring.ts#collectRawSums`, `logistics.ts#settle_elevator`.
+- `runtime-probed`: seed-1 `grade_moisture_settlement` (ledger balanced; target cash 43,891), wet NAV/cash probe, dry NAV/cash probe; transcripts in [verification.md](verification.md).

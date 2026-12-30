@@ -1,66 +1,81 @@
-# Verification — The root-cellar manager (`ROOT-STORAGE-n` / `ROOT-STORE-n`)
+# Verification
 
-## Evidence classes used in this pack
+Source-first re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
 
-- **source-verified** — read from current `src/` and current catalog JSON; registration, wiring, arithmetic and gates.
-- **committed-artifact** — checked-in catalog/reference artifacts (catalog JSON) used as published source truth.
-- **runtime-probed** — an executed seeded run or dispatcher probe. **None in this pack.**
-- **historical** — earlier audit IDs / prompt notes used only as leads.
+## Evidence classes
 
-This is a source-only audit: no `bun test`, no full check chain and no live model provider was run. No fixed-seed dispatcher probe was authorized, so runtime behavior was **not re-probed**; a source-derived defect or impossibility can be established, but no claim of dispatcher success is made anywhere.
+| Class | Used | Notes |
+|---|---|---|
+| source-verified | yes (all claims) | current tree read on 2026-12-29 |
+| committed-artifact | no | no committed probe output was consulted for current status |
+| runtime-probed | no | no fixed-seed dispatcher probe was executed (not authorized) |
+| historical | prompt notes only | treated as leads, re-derived from source |
 
-## Shared corpus inspected
+## What was executed (read-only introspection, not a dispatcher probe)
 
-Non-test Markdown directly under `lat.md/` was surveyed for intent, with deep reads of `crop-operations.md` (Hauling and storage), `crops.md` (crop quality, potato/sugar-beet storage), `weather.md`, `land-water.md` (Farm utilities), `scheduler.md`, `machinery-labor.md`, `marketing-channels.md`, `finance.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, plus `invariants.md`, `scoring.md`, `state-seams.md`, `validity-evidence.md`. Root `README.md` and `CHANGELOG.md` were read. `lat.md/tests/**` and `lat.md/.cache/**` were excluded; `plans/` and `deferred/` were not used to establish status.
+- `bun -e` import of `exportToolSchemas()` to confirm the provider-visible argument surface of `store_root_crop`, `configure_root_store`, `build_root_storage`, `hold_produce`.
+- `availableToolsForState(buildStartingState(loadCatalogBundle()), phase)` for `morning`, `afternoon`, `evening`, `night`: confirmed `build_root_storage`, `store_root_crop`, `configure_root_store`, `manage_storage`, `sell_structure`, `repair_structure` are provider-visible and M/A/E (night no); `get_storage_status` all phases; `protect_clamp` is a `manage_storage` action, not a standalone tool.
+- No dispatcher `invokeTool`, `runTick`, or fixed-seed run was executed. No `bun test` run.
 
-## Pack-specific source inspected
+## Source symbol anchors (current tree)
 
-Registry / plumbing:
-- `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#TOOL_BY_NAME`, `#isAgentAdmitted`, `#providerVisibleTools`, `#availableToolsForState`, `#exportToolSchemas`, `#VALIDATION_ARG_KEYS`, `#fallbackInputSchema`, `#mutationToolArgKeys`, `#withRequiredArgs`, `#canonicalizeProviderSchema`
-- `src/farmbench/runner/dispatcher.ts#invokeToolCore` (boundary validation at 1361–1381; `assertStateInvariants` at 1620), `src/farmbench/runner/tool-validation.ts#validateToolArgs`, `#unsupportedToolArgs`
-- `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES`, `#normalizeToolArgKeys`, `#GENERATED_TOOL_ARG_ALIASES`
-- `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `#COMMON_TOOL_ARG_KEYS`, `#ENV_READINESS_HANDLER_ARG_KEYS`; `src/farmbench/tools/input-schema-fallbacks.json`
+| Anchor | Present | Export | Note |
+|---|---|---|---|
+| `operations.ts#operationsToolEntries` | yes | export | contains `build_root_storage` at :621 |
+| `storage.ts#storageToolEntries` | yes | export | contains `store_root_crop` :3056, `configure_root_store` :3487 |
+| `storage-logistics.ts#storageCapacityAvailable` | yes | export | not on root path; root uses `rootOccupancyCwt` |
+| `storage-logistics.ts#advanceWetHoldingClocks` | yes | export | grain wet clock; not root |
+| `storage-logistics.ts#rootQuantityCwt` | yes | export | :294 |
+| `storage-logistics.ts#rootOccupancyCwt` | yes | export | :410, live callers in storage/observe |
+| `storage-logistics.ts#storageOverflowBu` | yes | export | :1144 |
+| `storage-logistics.ts#rootStructureConditionFactor` | yes | export | :368, live in `advanceStoredCropQuality` |
+| `crop-quality.ts#advanceStoredCropQuality` | yes | export | :1319, Night caller `agronomy.ts:2401` |
+| `crop-quality.ts#grainGradeAfterStorageDays` | yes | export | non-root grade path |
+| `crop-quality.ts#rootCellarConditionMultiplier` | yes | export | :1245 |
+| `crop-quality.ts#rootHoldingDays` | yes | export | :383 |
+| `crop-quality.ts#applyRootFrostExposure` | yes | export | :505, Night caller `agronomy.ts:2409` |
+| `crop-quality.ts#potatoCureOutcome` | yes | export | :161, metadata only |
+| `infrastructure-assets.ts#failedStorageSpoilageFactor` | yes | export | :1387, does not match root structures |
+| `infrastructure-assets.ts#applyStructureWeatherDamage` | yes | export | :1495 |
+| `infrastructure-assets.ts#protectAssetsFromFlood` | yes | export | :1865 |
+| `drying.ts#safeStorageMoisture` | yes | export | grain-only |
+| `drying.ts#aerationEquilibriumMoisturePct` | yes | export | grain-only; not root |
+| `machinery-repair.ts#repairStructureToolEntries` | yes | export | :742, single `repair_structure` entry |
+| `machinery.ts#resaleValueAtCondition` | yes | export | :493 |
+| `machinery.ts#auctionRealisedGrossCents` | yes | export | :2058; machine-auction path only |
+| `scenario.ts#STRUCTURES` | yes | internal | not a type authority; `StructureState` is |
+| `state/storage-state.ts#StructureState` | yes | export | |
+| `observe.ts#buildObservation` | yes | export | root lot quality + alerts |
+| `tick.ts#runTick` | yes | export | |
+| `ledger.ts#postLedgerEntry` | yes | export | |
+| `scoring.ts#scoreFarmRun` | yes | export | |
+| `state/invariants.ts#assertStateInvariants` | yes | export | runs post-invoke `dispatcher.ts:1660` |
 
-Root-store creation / capacity / units:
-- `src/farmbench/tools/registry/operations.ts#operationsToolEntries` / `build_root_storage`
-- `src/farmbench/tools/registry/storage.ts#storageToolEntries`, `store_root_crop`, `configure_root_store`, `manage_storage` (`protect_clamp`), `store_grain`, `findOrCreateRootStructure`, `rootMoveResult`, `storageCapacityWorkOrderBlock`
-- `src/farmbench/engine/storage-logistics.ts#rootQuantityCwt`, `#rootQuantityFromCwt`, `#isRootWeightUnit`, `#rootCwtToBuEquivalent`, `#rootStoreBuildQuoteCents`, `#ROOT_STORE_BUILD_OWNER_HOURS`, `#nextRootStructureId`, `#rootStructureConditionFactor`, `#fundRootStore`, `#rootOccupancyCwt`, `#storageAirForDay`, `#storageCapacityAvailable`, `#advanceWetHoldingClocks`, `#consumeInventoryQuantity`, `#storageOverflowBu`
+## Prompt-cited paths that differ from reality
 
-Quality / weather / infrastructure:
-- `src/farmbench/engine/crop-quality.ts#potatoCureOutcome`, `#rootHoldingDays`, `#rootHoldingWindowStatus`, `#rootHoldingAlerts`, `#rootFrostExposureLossPct`, `#applyRootFrostExposure`, `#protectClampLot`, `#ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER`, `#SUGAR_BEET_QUALITY_BANDS`, `#rootCellarConditionMultiplier`, `#potatoCellarRotSharePct`, `#advanceStoredCropQuality`, `#grainGradeAfterStorageDays`, `#regradedRootGrade` (via `application-constraints.ts`)
-- `src/farmbench/engine/agronomy.ts` Night decay + frost (2194–2210)
-- `src/farmbench/engine/market-system.ts` (root single-writer skip at 606–611; `failedStorageSpoilageFactor` at 631)
-- `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `#applyFloodAssetExposure`, `#protectAssetsFromFlood`, `#failedStorageSpoilageFactor`, `#COLD_STORE_FLOOD_DAMAGE_FACTOR`, `#applyStructureConstruction`, `#structureProvidesService`
-- `src/farmbench/engine/events.ts#applyStructureWeatherDamage` caller (1177–1202)
-- `src/farmbench/engine/drying.ts#safeStorageMoisture`, `#aerationEquilibriumMoisturePct`; `src/farmbench/tools/registry/observability.ts#aerationEquilibriumMoisturePct` caller
-- `src/farmbench/engine/scenario.ts#STRUCTURES`, `src/farmbench/engine/state/storage-state.ts#StructureState` / `InventoryStorageQualityState`
+- Prompt cites `src/farmbench/engine/storage-logistics.ts#failedStorageSpoilageFactor`; the symbol lives in `src/farmbench/engine/infrastructure-assets.ts#failedStorageSpoilageFactor`.
+- Prompt cites `src/farmbench/engine/storage-logistics.ts#storageOverflowBu` — present there (`:1144`); not in `registry/storage.ts`.
+- The 13–16 °C cure band does not appear anywhere in the current catalog root profile; the shipped potato note says "Cure wounds at 10-15 C and 95% RH for 10-14 days" (`catalog/data/grain-handling.json`).
 
-Repair / resale / NAV:
-- `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries`, `repair_structure`
-- `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` (resolved COMMON-08)
-- `src/farmbench/tools/registry/structures.ts#structuresToolEntries`, `sell_structure`, `structureInUse`, `structureSaleGrossCents`
-- `src/farmbench/engine/machinery.ts#resaleValueAtCondition`, `#structureResaleValueAtCondition`, `#auctionRealisedGrossCents`, `#auctionSettlement`, `#COLD_START_UPSET_PCT`, `#COLD_WEAR_MULTIPLIER`
-- `src/farmbench/tools/registry/machinery-auction.ts`, `#quotes.ts` auction callers
-- `src/farmbench/engine/scoring.ts#collectRawSums`, `#scoreFarmRun`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `#assertStorageAssignments`
+## lat.md references resolved (2026-12-29)
 
-Observation / sale price:
-- `src/farmbench/engine/observe.ts#buildObservation` (root alerts at 456–511)
-- `src/farmbench/engine/observe-views-slices.ts#grainStorageView` (root cwt/cure rows), `observe-views.ts#coldStore` view
-- `src/farmbench/engine/observe-alerts.ts` root/clamp enabling hints
-- `src/farmbench/engine/markets.ts#spotQuoteForLot`, `#sellSpotLot`, `#marketPriceUnit`, `#DEFAULT_MARKET_PRICE_UNIT`
-- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`, `#lotQualityPricingInputs`, `#bushelOnlyLotBlock`, `#GRADE_DISCOUNTS`
-- `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sell_spot` (catalog-unit price derivation at 451–476)
-- `src/farmbench/catalog/data/grain-handling.json`, `crops/potato.json`, `crops/sugar_beet.json` (committed-artifact)
+`lat.md/crop-operations.md#Hauling and storage`, `lat.md/crops.md#Crop quality and rotation memory`, `lat.md/land-water.md#Farm utilities`, `lat.md/weather.md`, `lat.md/scheduler.md`, `lat.md/machinery-labor.md`, `lat.md/marketing-channels.md`, `lat.md/finance.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md` — all present/resolved.
 
-## Probes
+## Prompt "resolved" notes re-checked
 
-None. No dispatcher probe, no fixed-seed 365-day run and no test command were executed (operator restriction). All dynamic paths are marked source-verified static traces or not re-probed.
+| Prompt-note claim | Current source |
+|---|---|
+| COMMON-06 `recommendationId` in `fallbackArgKeysFor` | confirmed present in `handlers`/fallbacks (not re-audited) |
+| COMMON-08 `lay_up_machine` explicit codes | present (`machinery-logistics.ts`) |
+| invariants on post-invoke state | confirmed `runner/dispatcher.ts:1660` |
+| `applyMachineOdometer` unconditional | confirmed by call site count (not re-audited) |
+| rootQuantityCwt/rootOccupancyCwt/storageOverflowBu live callers | confirmed (`storage.ts` / `observe-views-slices.ts`) |
+| RC-05 caller-reported cellar temperature/humidity | confirmed still open (High) |
+| RC-03 cure timers are lot-day arithmetic | confirmed still open (High here: no cure phase at all) |
+| RC-04 failed-structure spoilage skips root stores | root path uses `rootStructureConditionFactor`; `failedStorageSpoilageFactor` never matches root stores, and the failed-intake/observation gate is still missing (High) |
 
-## Limits
+## Summary
 
-- Source inspection proves registration, handler wiring, schema admission, arithmetic and invariants; it cannot prove that a seeded dispatcher path succeeds or that a full season reaches terminal state.
-- Economic conclusions are arithmetic on published catalog/engine constants; they are not evidence of root-storage profitability.
-- The prior report in this folder was treated as a historical lead; stage verdicts and findings were re-derived from current source. As instructed, a *Resolved since prior audit* subsection is provided in [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](README.md).
+- Anchors checked: 26; all files/symbols present; 1 internal (`STRUCTURES`).
+- Unexported/zero-caller surprises: none material for the root path.
+- Runtime behaviour: **not probed** — all behavioural claims are `source-verified`.

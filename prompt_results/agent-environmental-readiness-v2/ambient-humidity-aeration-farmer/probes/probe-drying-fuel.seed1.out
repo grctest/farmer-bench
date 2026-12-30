@@ -1,0 +1,206 @@
+{
+  "seed": "1",
+  "pure": {
+    "estimateDrying": {
+      "inputQuantityBu": 1000,
+      "outputQuantityBu": 917.6470588235294,
+      "shrinkBushels": 82.35294117647061,
+      "moisturePointsRemoved": 7,
+      "initialMoisturePct": 22,
+      "targetMoisturePct": 15,
+      "dryingCostCents": 8000,
+      "dryingHours": 2,
+      "fuelGallons": 140
+    },
+    "dryerBatchFuelGallons": 140,
+    "constants": {
+      "DRYER_FUEL_GALLONS_PER_BU_PER_POINT": 0.02,
+      "MAX_DRYING_AIR_TEMP_C": 60,
+      "cornCeiling": 60,
+      "dryBeanCeiling": 35
+    },
+    "heatDamage": {
+      "atCeiling60": 0,
+      "at75": 0.13499999999999998,
+      "at90": 0.26999999999999996,
+      "beanAt45": 0.09
+    },
+    "effectiveTempWithoutPersistedDryer": 60
+  },
+  "dryCall": {
+    "code": "OK",
+    "data": {
+      "action": "dry",
+      "lotId": "LOT-DRY",
+      "batchId": "DRY-BATCH-LOT-DRY-0-250-997-22-15",
+      "dryingBatch": {
+        "batchId": "DRY-BATCH-LOT-DRY-0-250-997-22-15",
+        "lotId": "LOT-DRY",
+        "startMoisturePct": 22,
+        "targetMoisturePct": 15,
+        "hours": 2,
+        "fuelUsedL": 529.95764976,
+        "status": "finished"
+      },
+      "costCents": 6000,
+      "inputQuantityBu": 1000,
+      "outputQuantityBu": 917.6470588235294,
+      "shrinkBushels": 82.35294117647061,
+      "moisturePointsRemoved": 7,
+      "initialMoisturePct": 22,
+      "targetMoisturePct": 15,
+      "dryingCostCents": 6000,
+      "dryingHours": 2,
+      "fuelGallons": 140,
+      "quantityBu": 918,
+      "requestedBu": 1000,
+      "acceptedBu": 1000,
+      "overflowBu": 0,
+      "capacityBuPerHour": 500,
+      "availableHours": 10,
+      "dryingTempC": 60,
+      "maxDryingAirTempC": 60,
+      "dryingTempSource": "persisted_dryer_state",
+      "heatDamageShare": 0,
+      "fuelCostCents": 70119,
+      "fuelRateSource": "calibrated_drying_band",
+      "rateSource": "catalog-handling-profile",
+      "storageQualityClockDay": 250
+    },
+    "moistureAfter": 15,
+    "quantityAfter": 918,
+    "gradeAfter": "grade_2",
+    "cashDeltaCents": -76119,
+    "dryingBatches": [
+      {
+        "batchId": "DRY-BATCH-LOT-DRY-0-250-997-22-15",
+        "lotId": "LOT-DRY",
+        "startMoisturePct": 22,
+        "targetMoisturePct": 15,
+        "hours": 2,
+        "fuelUsedL": 529.95764976,
+        "status": "finished"
+      }
+    ],
+    "ledgerTail": [
+      {
+        "memo": "Opening balance",
+        "entries": [
+          {
+            "accountId": "cash",
+            "direction": "debit",
+            "amountCents": 10000000
+          },
+          {
+            "accountId": "inventory",
+            "direction": "debit",
+            "amountCents": 308000
+          },
+          {
+            "accountId": "owner_equity",
+            "direction": "credit",
+            "amountCents": 10308000
+          }
+        ]
+      },
+      {
+        "memo": "Dry grain lot LOT-DRY",
+        "entries": [
+          {
+            "accountId": "storage",
+            "direction": "debit",
+            "amountCents": 6000
+          },
+          {
+            "accountId": "cash",
+            "direction": "credit",
+            "amountCents": 6000
+          }
+        ]
+      },
+      {
+        "memo": "Dry grain fuel LOT-DRY",
+        "entries": [
+          {
+            "accountId": "fuel_expense",
+            "direction": "debit",
+            "amountCents": 70119
+          },
+          {
+            "accountId": "cash",
+            "direction": "credit",
+            "amountCents": 70119
+          }
+        ]
+      }
+    ]
+  },
+  "attemptedHotDry": {
+    "setTempCode": "OK",
+    "setTempData": {
+      "action": "set_drying_temp",
+      "cropId": "corn",
+      "dryerId": "dryer-on-farm",
+      "airTemperatureC": 60,
+      "maxDryingAirTempC": 60,
+      "capped": true,
+      "created": true,
+      "enablingTool": "dry_batch"
+    },
+    "persistedDryerAirTempC": 60,
+    "dryCode": "OK",
+    "dryData": {
+      "action": "dry",
+      "lotId": "LOT-DRY",
+      "batchId": "DRY-BATCH-LOT-DRY-0-250-997-22-15",
+      "dryingBatch": {
+        "batchId": "DRY-BATCH-LOT-DRY-0-250-997-22-15",
+        "lotId": "LOT-DRY",
+        "startMoisturePct": 22,
+        "targetMoisturePct": 15,
+        "hours": 2,
+        "fuelUsedL": 529.95764976,
+        "status": "finished"
+      },
+      "costCents": 6000,
+      "inputQuantityBu": 1000,
+      "outputQuantityBu": 917.6470588235294,
+      "shrinkBushels": 82.35294117647061,
+      "moisturePointsRemoved": 7,
+      "initialMoisturePct": 22,
+      "targetMoisturePct": 15,
+      "dryingCostCents": 6000,
+      "dryingHours": 2,
+      "fuelGallons": 140,
+      "quantityBu": 918,
+      "requestedBu": 1000,
+      "acceptedBu": 1000,
+      "overflowBu": 0,
+      "capacityBuPerHour": 500,
+      "availableHours": 10,
+      "dryingTempC": 60,
+      "maxDryingAirTempC": 60,
+      "dryingTempSource": "persisted_dryer_state",
+      "heatDamageShare": 0,
+      "fuelCostCents": 70119,
+      "fuelRateSource": "calibrated_drying_band",
+      "rateSource": "catalog-handling-profile",
+      "storageQualityClockDay": 250,
+      "ignoredArgs": [
+        "dryingTempC"
+      ]
+    },
+    "lotGradeAfter": "grade_2",
+    "lotHeatDamageApplied": null,
+    "lotMoistureAfter": 15
+  },
+  "beanDry": {
+    "setTempCode": "OK",
+    "appliedTempC": 35,
+    "dryCode": "OK",
+    "heatDamageShare": 0,
+    "gradeAfter": "grade_2",
+    "heatDamageApplied": null,
+    "maxDryingAirTempC": 35
+  }
+}

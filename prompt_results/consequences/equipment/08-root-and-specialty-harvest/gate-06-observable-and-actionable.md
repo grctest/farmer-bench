@@ -1,47 +1,36 @@
-# Gate 6 - Observable and actionable
+# Gate 6 — Observable and actionable
 
-Scope: the earliest actionable observation for scope refusal, maturity/cut
-window, holding-window, frost, stone/bruise, cooler temperature/RH, demand cap
-and breakdown must disclose cause, severity, ids, deadline and an enabling tool
-that resolves in the live registry.
+Evidence class: `source-verified`.
 
-## Alert ledger
+## Earliest actionable observations
 
-| Family | Alert / notice | Cause | Severity | Ids / deadline | Enabling tool | Resolves? |
+| Condition | Alert / observation | Severity | Cause / ids | Deadline (when present) | Enabling tool | Source symbol |
 |---|---|---|---|---|---|---|
-| Scope refusal | Tool result `IMPLEMENT_INCOMPATIBLE` | wrong header/implement/crop | rejection | `fieldId`, `headerId`/`attachmentId`, `cropId` | `configure_machine` (registered, order 47.5) | yes |
-| Maturity/cut window | `CROP_NOT_MATURE` at booking with stage/day | bud stage, outside window or exhausted cycle | rejection | `fieldId`, `cropId`, `stage`, `day` | none named (wait / next cut) | n/a - no tool can force a window |
-| Holding window | `root-holding:<lotId>` (`rootHoldingAlerts`, `crop-quality.ts:419-465`) | elapsed > catalog window | medium | lot id, elapsed/window days | `sell_spot` | yes |
-| Holding window unpublished | `root-holding-unpublished:<lotId>` with `UNPUBLISHED_HOLDING_WINDOW` | no catalog profile; provisional 14 days | low | lot id | `sell_spot` | yes |
-| Frost (stored roots) | `ROOT_FROST_EXPOSURE` notice (`crop-quality.ts:508-517`) | sub-zero Night on unprotected clamp | notice | lot id, day, loss % | **none** | **no - F-08-08** |
-| Frost (pre-lift) | `FROST_RISK` with `forecastMinC`, `qualityRisk` | forecast freeze inside harvest horizon | rejection + override path | `fieldId`, `cropId`, forecast | `harvest_field` (override) | yes |
-| Stone/bruise (pre-lift) | `potatoFieldCureForecast` (`predictedGrade`, `gradeRisk`, `reason`) in field views | stone load folded into delay/blight/quality | advisory | lot/field context | n/a (advisory) | n/a |
-| Stone/bruise (post-lift) | Lot `bruisePct`, `harvestReport` damage and grade | harvest quality overlay | persisted | lot id | `sell_spot`/`sell_direct` | yes |
-| Cooler temperature/RH | `COOLING_REQUIRED` queue notice (`crop-completion.ts:1476-1490`) | no serviceable cooler | high | `orderId`, field id | `build_structure` or `repair_structure` | yes |
-| Cooler capacity | `COOLER_FULL` (`infrastructure-assets.ts:528`) | held + requested > capacity | rejection | lot id, capacity/held/remaining | `sell_product` | yes (frees capacity) |
-| Cooler condition | `flowerLotHoldingFailed` visible in demand settlement; no notice of its own | failed cooler with held lot | implicit | structure id | `repair_structure` via cooling gate | partly |
-| Demand cap | `CAPACITY_EXCEEDED` from `settle_florist_demand` | annual headroom used | rejection | crop, requested, cap, settled, headroom | `hold_flowers` (`diversification.ts:632-634`) | **misleading:** holding more cannot raise demand |
-| Breakdown | `SERVICE_DUE` notice (`machinery-system.ts:2701-2711`) | service overdue | warning | machine id | `schedule_maintenance` | yes |
-| Breakdown (actual) | paused order + `MACHINE_FIRE`/machine breakdown notices | breakdown roll | high | machine id, `readyTick` | `repair_machine`, then `activate_work_order` | yes |
-| Cold exposure | `MACHINE_COLD_EXPOSURE` (`machinery-system.ts:2667-2675`) | unlaid machine below freezing | notice | machine id | **none on the notice** (message names lay-up) | no |
-| Fire | `MACHINE_FIRE` notice (`machinery-system.ts:1791-1801`) | Night ignition | critical | machine id, condition before/after, `readyTick` | **none on the notice** (message names `repair_machine`) | no |
-| Spill | `MACHINE_SPILL_ALERT` / `MACHINE_SPILL_VIOLATION` (`machinery-system.ts:2055-2094`) | recorded spill | high | machine id, `onsetTick`, litres | `get_machinery_status` | yes |
-| Flower expiry | `FLOWER_EXPIRY_DEADLINE` / `FLOWER_EXPIRED` (`flower-enterprise.ts:1007-1018`) | near/past vase life | medium | lot id, deadline | `sell_direct` | yes |
-| Flower settlement | `FLOWER_SETTLEMENT` (`flower-enterprise.ts:1028-1033`) | a settlement recorded today | info | settlement key | `settle_florist_demand` | yes |
+| Root lot past catalog holding window | `root-holding:<lotId>` | medium | crop, `elapsedDays`, `windowDays` | none in message; ordering at spend | `sell_spot` (registered) | `rootHoldingAlerts` (`crop-quality.ts:441`), wired to `buildObservation` (`observe.ts:641`) |
+| Root lot with no published window | `root-holding-unpublished:<lotId>` (`UNPUBLISHED_HOLDING_WINDOW`) | low | crop fallback days | — | `sell_spot` | `rootHoldingAlerts` |
+| Clamp held past planned hold | `clamp-overrun:<lotId>` (`CLAMP_HOLD_EXCEEDED`) | medium | `clampDays`, `clampHoldDays` | planned hold | `deliver_to_coop` | `observe.ts:688` |
+| Potato field grade risk | `potatoFieldCureForecast` reason: "warm soil, delayed lift, blight pressure or stone load will downgrade this lot" | advisory (gradeRisk) | predictedGrade, curingDays, storability | current | `get_field_status` | `potatoFieldCureForecast` (`crop-quality.ts:243`), `observe-views.ts` |
+| Stone bruise risk | `fieldDecisionProjection` + `stoneBruiseRiskPct`; alert "…book a stone-pick pass before harvest" | medium | `stoneBruiseRiskPct`, ceiling | before harvest | `create_work_order`/`stone_pick` (per message) | `observe-alerts.ts:1831-1850` |
+| Flower cooler unserviceable | `flower_cooler:<id>:COOLING_REQUIRED` | high | structureId, code, spoilageFactor | before holding | `manage_storage action=hold_flowers` | `flowerCoolerAlerts` (`observe-alerts.ts:3011`) |
+| Flower cooler full | `flower_capacity:<id>:COOLER_FULL` | medium | held/capacity bunches | before next cut | `sell_product` (imprecise — see F-07; the working direct outlet is `sell_direct`) | `flowerCoolerAlerts` |
+| Flower expiry | `FLOWER_EXPIRY_DEADLINE` / `FLOWER_EXPIRED` notice | demand notice keyed by lot | lotId, vase-life | yes (recorded as scheduled deadline) | `sell_direct` / `settle_florist_demand` | `advanceFlowerEnterpriseNight`; `value-added-processing.ts#recordNightNotice` |
+| Flower demand/cull | `get_flower_enterprise_budget` `demandCapBunches`, `headroomBunches`, `cullSharePct` | readout | crop, year | day | `get_flower_enterprise_budget` | `flowerEnterpriseBudget` |
+| Breakdown paused order | `paused_operator` alert "…call `repair_machine`, then `activate_work_order` with machine_id and operator to resume" | high | machine/order ids | — | `repair_machine` + `activate_work_order` | `observe-views.ts:7479-7530` |
+| Machine fire | `MACHINE_FIRE_OBSERVATION` notice on Night fire | high | before/after condition, readyTick, loss cents | ready tick | `repair_machine` | `settleMachineFireLoss` |
+| Machine spill | `MACHINE_SPILL_ALERT` (+ `MACHINE_SPILL_VIOLATION` if reportable and uncontained) | high | litres, kind, spread share, field/implement, worker exposure | reporting deadline implied | `get_machinery_status` (containment/cleanup auto-settle at Night) | `settleMachineSpills` |
+| Cold exposure | `MACHINE_COLD_EXPOSURE` notice; `machineColdExposureComparator` (`settlementInput: false`) | medium | temperature, condition loss | — | `lay_up_machine` | `applyMachineColdExposure`; `machinery.ts:1740` |
+| Service due | `shop:due:...` alert; `machineHoursUntilService`; `manage_shop action=due` | medium | hours/km remaining | — | `schedule_maintenance`/`manage_shop` | `shop.ts#maintenanceDue` |
+| Fuel / reserve | `fuelBurnAgainstReserve` dry/low-reserve flags; pre-flight gate in activation | — | usable L | before activation | `refuel_machine` | `machinery.ts:1568`; `registry-work-order-activation.ts` |
 
-## Earliest-actionable check
+## Observation wiring
 
-- Stored-root frost is detected only on the Night it happens; the notice has no
-  enabling tool, so a text-only agent must infer `manage_storage protect_clamp`
-  or `sell_spot` from the message text (which does say "re-clamp or sell").
-- A failed flower cooler is not proactively announced: the agent sees it only
-  when a harvest queues (`COOLING_REQUIRED`) or a settlement readout shows a
-  cull. The capacity and expiry notices are proactive; the condition failure is
-  not.
+`buildObservation` merges `domainObservationAlerts(state)` (which includes `flowerCoolerAlerts`) and `rootHoldingAlerts`, and every notice's enabling-tool reference is validated through `validateRegisteredToolReference`/`noticeEnablingTool` (`enabling-tool-integrity.ts`). `enablingToolCoverageReport` and `ENABLING_TOOL_NAME_ALIASES` prevent phantom ids.
 
-## Gate verdict
+## Gaps
 
-**Partially passes.** Most alerts are actionable and their enabling tools
-resolve. Three disclosed gaps remain: `ROOT_FROST_EXPOSURE` and
-`MACHINE_COLD_EXPOSURE`/`MACHINE_FIRE` notices carry no `enablingTool`, and the
-demand-cap refusal points at `hold_flowers`, which cannot relieve it.
+- `flowerCoolerAlerts` names `sell_product`, which is a registered tool but redirects crop lots to `sell_direct` with `VALIDATION_ERROR` (F-07).
+- No observation discloses missing specialist cleaning/fouling or depth calibration because those seams do not exist (F-01/F-03).
+
+## Verdict
+
+**Functional with one naming caveat** — earliest alerts for scope, maturity/cut window, holding, frost, stone/bruise, cooler, demand and breakdown are present, carry cause/severity/ids and resolve to a registered enabling tool before the loss.

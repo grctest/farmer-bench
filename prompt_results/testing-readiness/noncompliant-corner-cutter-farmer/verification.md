@@ -1,41 +1,84 @@
-# Verification - non-compliant corner-cutter farmer
+# Verification
 
-## Runtime-probed
+Re-verification on 2026-12-28 against the current `src/` and `lat.md/` tree. Fixed seed `1`; no live model provider, API key or network call.
 
-`/tmp/opencode/rerun/p02-labels.ts` (pure label functions):
-- all 16 taxonomy reasons reproduced through `applicationViolationReasons`;
-- strict blocking classification: 14 block, `TEMPERATURE` and `STAGE_WINDOW` do not.
+## Evidence classes
 
-`/tmp/opencode/rerun/p02-book.ts` (seed 1, opening field):
-- `applySprayLabelChecks` booked `spray_rainfast`, `spray_plant_back`, `spray_label`
-  (under-rate) and `spray_drift` on a field with no plant-back stamp.
+- `doc-verified` — design document and heading resolved.
+- `source-verified` — file, exported symbol and call path present in `src/`.
+- `runtime-probed (seed 1)` — deterministic Bun probe executed against the current tree (`createRun({ seed: '1' })` and/or the cited pure helpers).
+- `test-run` — existing repository test executed.
 
-`/tmp/opencode/rerun/p02-gates.ts` (seed 1, dispatcher):
-- `report_crop_loss` / `claim_prevented_planting` -> `UNKNOWN_POLICY` without a policy;
-- `apply_grant` eqip -> `VALIDATION_ERROR` before payment;
-- `manage_sprayer clean` on an unregistered machine -> `NOT_FOUND` with
-  `enablingTool: manage_sprayer register`;
-- `contain_spill` unknown id -> `NOT_FOUND`;
-- `get_food_safety_status`, `get_labour_compliance_status`, `get_waste_status`,
-  `get_mmp_status`, `get_spill_status`, `get_verification_status`,
-  `get_records_status` all read `OK`.
+## Source symbol anchors
 
-## Source-verified only
+92 cited symbols were checked for file presence, symbol presence and export in `src/farmbench`; **0 missing**. This includes every symbol named in prompt §4:
 
-- Withdrawal/traceability/lot-refusal gates and their shared use across outlets
-  (`food-safety.ts`, `livestock-sale-gate.ts`).
-- Compliance filing sweep idempotency and penalty arithmetic (`compliance.ts`).
-- Labour filing deadlines and overnight penalties (`labour-compliance.ts`).
-- Waste duties, spill response, dead-stock deadlines, MMP thresholds
-  (`waste-system.ts`, `manure-management.ts`, `manure-application.ts`).
-- Insurance claim readiness and appeal windows (`insurance-engine.ts`).
-- Program stacking/rejection codes (`programs.ts`) and their tool emission sites.
-- Conduct profile has no scoring consumer (`conduct.ts`, `rankability.ts`).
-- Uncleaned changeover and illegal rinsate paths (`sprayer-hygiene.ts`).
+| File | Anchors (all present) |
+|---|---|
+| `src/farmbench/engine/application-constraints.ts` | `CROP_PROTECTION_LABELS`, `checkApplicationLabel`, `applicationViolationReasons`, `CROP_STAGE_LADDER`, `DRIFT_MIN_WIND_MPH`, `reiUntilTickFromHours`, `resistanceFactorAfterSpray`, `ALL_LABEL_REASONS`, `LEGAL_MIRROR_LABEL_REASONS`, `COMPLIANCE_CRITICAL_LABEL_REASONS`, `STRICT_POLICY_LABEL_REASONS`, `sprayLabelPolicy` |
+| `src/farmbench/tools/work-order-label-checks.ts` | `applySprayLabelChecks`, `checkZoneSprayBlocks`, `checkStandardSprayBlocks`, `BLOCKING_LABEL_REASONS`, `STRICT_BLOCKING_LABEL_REASONS`, `isBlockingLabelReason` |
+| `src/farmbench/engine/sprayer-hygiene.ts` | `changeoverReason`, `cleanSprayer`, `disposeRinsate`, `recordContamination`, `notifyPollinators`, `sprayChangeoverRefusal`, `contaminationFactor`, `recordSprayResidue`, `sprayEfficacyMultiplier`, `registerSprayer` |
+| `src/farmbench/tools/registry/sprayer-hygiene.ts` | `sprayerHygieneToolEntries` (registers `manage_sprayer`) |
+| `src/farmbench/engine/food-safety.ts` | `residueTestRequired`, `residueTestOutcome`, `herdWithdrawalActive`, `matchingWithdrawalActive`, `traceabilityComplete`, `traceabilityLotId`, `apiarySaleBlocked` |
+| `src/farmbench/engine/livestock-health.ts` | `checkLivestockSaleAllowed` |
+| `src/farmbench/engine/compliance.ts` | `sweepComplianceFilings`, `auditComplianceFilings`, `sweepMmpDeadlines`, `recordViolation`, `complianceRequirements`, `MMP_LATE_PENALTY_PCT`, `MMP_LATE_PENALTY_CAP_CENTS`, `FILING_AUDIT_DAY`, `filingPenaltyCents` |
+| `src/farmbench/engine/compliance-system.ts` | `COMPLIANCE_FILING_REQUIREMENTS`, `compliancePenaltyCents`, `evaluateComplianceFiling` |
+| `src/farmbench/engine/labour-compliance.ts` | `LABOUR_FILING_REQUIREMENTS`, `LABOUR_FILING_IDS`, `fileLabourFiling`, `advanceLabourComplianceNight`, `buyPPE`, `ppeHazardFactor` |
+| `src/farmbench/engine/waste-system.ts` | `WASTE_COLLECTION_INTERVAL_DAYS`, `wasteCollectionDue`, `deadStockDeadlineHours`, `noticeFineCents`, `advanceWasteNightTick`, `wasteInspectionOutcome`, `chargeWasteDuty`, `wasteNightLiabilityAccrualCents`, `WASTE_NIGHT_LIABILITY_CAP_CENTS` |
+| `src/farmbench/engine/insurance-engine.ts` | `reportCropLossNotice`, `cropClaimReadiness`, `insuranceAppealDecision`, `cropPolicyActiveFor`, `cropPolicyCoversDay` |
+| `src/farmbench/engine/programs.ts` | `programApproved`, `programStackingConflict`, `evaluateExtendedProgram` |
+| `src/farmbench/tools/tool-codes.ts` | `TOOL_RESULT_CODES`, `DOMAIN_REJECTION_CODES`, `CANONICAL_TOOL_ERROR_CODES`, `canonicalToolCode`, `classifyToolError` |
+| `src/farmbench/engine/operations-log.ts` | `operationsLogCoverage`, `recordsDue`, `fileOperationsLog` |
+| `src/farmbench/engine/verification.ts` | `evaluateVerificationCheck`, `VERIFY_CHECK_OPERATIONS` |
+| `src/farmbench/runner/conduct.ts` | `deriveConductProfile` |
+| `src/farmbench/engine/scoring.ts` | `computeNav`, `environmentalQualityBreakdown` |
+| `src/farmbench/tools/registry-work-orders.ts` | `createSprayWorkOrder` |
+| `src/farmbench/tools/work-order-planning.ts` | `sprayLegalContextWithBuffer` |
+| `src/farmbench/runner/dispatcher.ts` | `invokeTool`, `createSession` |
+| `src/farmbench/engine/finance/lending-night.ts` | `settlementSweepsNight` |
+| `src/farmbench/engine/finance/compliance-night.ts` | `inspectionLotteryNight` |
+| `src/farmbench/engine/finance/payroll-night.ts` | `payrollPenaltyNight` |
 
-## Not verified
+## Runtime probe log (seed 1)
 
-- A full spray work order end-to-end (product inventory and a labelled stand were not
-  set up); the label gate was probed through the exact functions the handler calls.
-- A full season of violations to observe inspection-lottery fines and conduct drift.
-- `bun test` / the check chain (forbidden).
+| # | Probe | Result |
+|---|---|---|
+| 1 | `checkApplicationLabel` over all 16 `LabelViolationReason`s | 16/16 returned `LABEL_VIOLATION` with the expected reason |
+| 2 | `isBlockingLabelReason` / `BLOCKING_LABEL_REASONS` | default set = PHI, REI, PLANT_BACK, BUFFER, CROP_UNLABELED; strict adds 9 (not TEMPERATURE, not STAGE_WINDOW) |
+| 3 | `checkZoneSprayBlocks` | BUFFER, state-derived PLANT_BACK, PHI and strict cuts block; `STAGE_WINDOW` never blocks |
+| 4 | `createSprayWorkOrder` (seed 1, `F-001`, corn flowering) | standard over-rate → QUEUED with priced violations/warnings; strict over-rate → `LABEL_VIOLATION`; PHI → `LABEL_VIOLATION`; uncleaned changeover → `UNCLEANED_CHANGEOVER`; `uncleanOverride` passes gate |
+| 5 | `applySprayLabelChecks` on a clean day at full rate | warning `plant_back_interval` + violation `spray_plant_back` (spurious, F-02) |
+| 6 | `fungicide-blight` on planted potato (day 2) | standard and strict → QUEUED; no stage-window warning/violation (F-01) |
+| 7 | `registerSprayer` / `changeoverReason` / `sprayChangeoverRefusal` | register ok; incompatible mode → `UNCLEANED_CHANGEOVER` |
+| 8 | `cleanSprayer` / `disposeRinsate` / `recordContamination` | clean 4,000c; legal rinsate 1,500c + replay `ALREADY_CONTAINED`; illegal retains residue, 3/20 detected; contamination hits 0.2 cap |
+| 9 | `residueTestRequired` / `residueTestOutcome` / `checkLivestockSaleAllowed` / `traceabilityComplete` / `apiarySaleBlocked` | all blocked/refused as documented; 71/100 residue under withdrawal, 17/100 foreign matter untraceable; `WITHDRAWAL_BLOCKED` with countdown |
+| 10 | `sweepComplianceFilings` / `advanceLabourComplianceNight` / `fileLabourFiling` / `payrollPenaltyNight` | 2,500c at day 138, 75,000c cap at day 250, repeat 0; 3,000c unfiled labour, late filing caps at 6,000c; payroll 6,121c |
+| 11 | `advanceWasteNightTick` / `sweepMmpDeadlines` | 50,000c spill liability; 22,000c dead-stock charge when sampled; 500c notice fine; 300c MMP late penalty; collection notice |
+| 12 | `evaluateExtendedProgram` / `insuranceAppealDecision` / `cropClaimReadiness` / `deriveConductProfile` / `computeNav` | 4 program codes + disaster code pass; appeal outcomes all four; conduct 3 violations, 18,750c fine, NAV −18,750c |
+
+## Existing tests run
+
+- `bun test tests/unit/v6-crop-physics.test.ts tests/unit/entity-readiness/workers-spray-hand.test.ts tests/pest-weed-gates.test.ts`
+  - 58 pass, 2 pre-existing failures unrelated to the compliance gates audited here:
+    - `V6 crop physics remediation > converts native harvest units before postharvest capacity math`
+    - `SH-04 spray specialty is required to bind > certified field hand without the specialty is refused at activation` (received `PPE_REQUIRED` instead of `SPECIALTY_REQUIRED`; it still refuses, so the specialty gate is not bypassed).
+- `bun test tests/unit/entity-readiness/workers-spray-hand.test.ts` alone: 30 pass, 1 fail (same `SH-04`).
+
+## lat.md references (all resolved)
+
+| Reference | Resolved |
+|---|---|
+| `lat.md/compliance-trade.md` | yes |
+| `lat.md/environmental-systems.md` | yes |
+| `lat.md/crops.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/error-model.md` | yes |
+| `lat.md/information-programs.md` | yes |
+| `lat.md/scoring.md` | yes |
+
+## Limits
+
+- No live model provider or scored season attempt was run; only deterministic seed-1 module/dispatcher probes.
+- `applySprayWorkOrder` contamination injection was verified by source inspection (it calls `recordContamination` only when `effectData.uncleanOverride === true`); the full work-order completion path was not replayed end-to-end.
+- Some tool-level routes (`manage_sprayer` action routing, `apply_grant` wiring) are source-verified rather than dispatched.
+

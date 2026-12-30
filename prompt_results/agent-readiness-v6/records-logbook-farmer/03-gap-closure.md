@@ -1,32 +1,102 @@
-# Stage 3 — Gap closure
+# 03 Gap closure
 
-**Stage verdict: partially functional (source-verified).** Completed recordable field work is genuinely backfilled by two live paths — the scheduler completion hook (`recordCompletedWorkOrder`) and `verify_field`'s `withAutoRecordedWorkOrders` — and gaps are observable. The due/closure predicate itself is permissive: M-38-1 lets one unbound entry clear several work orders. `executeCommand` is intentionally unwired and must not be treated as a live machine-logger.
+Question: are completed recordable work orders compared with filed entries, and
+which completion paths actually backfill records?
+
+## Source facts (current tree)
+
+| Symbol | Role | Live caller(s) |
+|---|---|---|
+| `src/farmbench/engine/operations-log.ts#allDueRecords` | completed recordable orders with no bound entry | internal to `recordsDue`/`operationsLogCoverage` |
+| `#recordsDue` | capped due list (12) | `recordsToolEntries` (`get_records_status`) and `operationsLogAlerts` |
+| `#operationsLogCoverage` | 0..100 coverage over the last 120 recordable orders | `get_records_status`, `verificationFieldsFor`, `stewardshipSignals` |
+| `#operationsLogAlerts` | observation alert rows for gaps | `observe-views.ts` (alert fan-in) |
+| `#recordCompletedWorkOrder` | machine-filed completion hook | `src/farmbench/engine/scheduler/index.ts` (loop over `result.progressed`) |
+| `#withAutoRecordedWorkOrders` | materialise derived entries from work-order truth | `src/farmbench/tools/registry/scheduler.ts` (`verify_field`) |
+| `#autoLoggedEntries` | pure derivation of missing machine entries | `withAutoRecordedWorkOrders`, tests |
+| `src/farmbench/engine/commands.ts#executeCommand` | arbitrary caller effect plan; marked `@intentional-unwired` | none (dead by design) |
+
+## Matching rule
+
+`allDueRecords` only treats an order as recorded when a retained entry satisfies
+both `entry.workOrderId === order.id` **and**
+`entry.action === order.operation`. A single entry therefore clears exactly one
+work order. The prior audit note's open item **M-38-1** ("allDueRecords matches
+by action/targetId only, so one log entry can clear several work orders") does
+**not** describe the current source: the match is bound by work-order id.
+Status: **closed in source** (still worth a regression test, provided below).
+
+Coverage arithmetic: `operationsLogCoverage` takes the last 120 completed
+recordable orders, counts how many of those appear in `allDueRecords`, and
+returns `round((n - due) / n * 100)`; 0 recordable → 100.
+
+## Completion paths
+
+1. **Scheduler completion (the ordinary path).**
+   `scheduler/index.ts` calls `recordCompletedWorkOrder(next, progressed.order)`
+   for every order whose status became `complete` during `runScheduler`. The
+   hook writes a machine entry (`filedByAgent: false`, `actor: 'owner'`,
+   `action: order.operation`, `targetId: order.fieldId`, `workOrderId: order.id`,
+   id `LOG-<completionYear>-<completionDay>-<orderId>`), dated at
+   `order.lastProgressTick ?? order.createdTick`. It is idempotent: an existing
+   bound entry no longer writes another.
+2. **`verify_field` backfill.** After `evaluateVerificationCheck` has already run
+   and priced any `missing_record:` finding, `verify_field` calls
+   `withAutoRecordedWorkOrders(next)`. That materialises entries for any
+   completed recordable order that lacks one (e.g. a legacy/fixture state that
+   bypassed the scheduler hook). Because the backfill happens *after*
+   evaluation, a state that somehow reached verification without an entry is
+   priced for the gap and then silently filled — the same-day re-check is
+   returned as `duplicate: true` and cannot reverse the finding.
+3. **`executeCommand`.** Not a live caller of record emission for any engine
+   tick or tool; the module carries an `@intentional-unwired` banner. It is not
+   a gap-closure path.
+4. **Herbarium path.** `herd-work.ts` completes some non-recordable orders
+   (`check_brooder` etc.); those operations are not in `RECORDABLE_OPERATIONS`,
+   so they never create a due record.
+
+## Consequence for the persona
+
+Because path (1) always runs, `recordsDue(state)` is empty and
+`operationsLogCoverage(state)` is 100 after any ordinary scheduler pass. The
+"records-and-logbook farmer" who commits to filing a log entry for every
+recordable action therefore produces **no coverage change** and **no priced
+effect**. Observation alerts for gaps never fire. The evidence-first edge the
+prompt tests (filing entries, closing coverage gaps) is automated by the engine.
+
+The one path where a manual entry has a semantic effect is ecosystem-credit
+practice evidence (`filedByAgent: true` is required by
+`evaluatePracticeEvidence`), which is outside this persona's defined scope of
+operations-log coverage (see [07-profit.md](07-profit.md)).
 
 ## Evidence matrix
 
-| Claim | Public tool / action + schema | Registration & availability | Handler / engine mutation | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|
-| Compare completed recordable work to filed entries | `get_records_status.due` (read-only, phase `*`, `limit` cap 50) | `records.ts` 99.2 → registry | `recordsDue` = `allDueRecords(state).slice(0, MAX_DUE_RECORD_ALERTS=12)` | reads `state.workOrders` + `operationsLog`; no mutation | `operationsLogAlerts` → observation alerts `records:<workOrderId>` | none | `engine/operations-log.ts#recordsDue`, `#allDueRecords`, `#operationsLogAlerts`; `engine/observe-views.ts:5046` | source-verified |
-| One unbound entry can clear several work orders | `file_log_entry` unbound (`action` + `targetId`, no work order) | `records.ts` 99.1 | `allDueRecords` line 271-273 treats `workOrderId === undefined && action === order.operation && targetId === order.fieldId` as recorded | log row persists; coverage recomputes to 100% | gap alerts disappear | none | `engine/operations-log.ts#allDueRecords` (258-284) | source-verified — **M-38-1** |
-| Ordinary scheduler completion backfills records | no tool action; engine completion path | `schedulerToolEntries` owns lifecycle verbs; completion occurs in the Night/phase scheduler | `scheduler/index.ts:2538-2542` calls `recordCompletedWorkOrder(next, progressed.order)` for every completed order → `autoLogEntryForWorkOrder` appends `filedByAgent:false` row with `workOrderId` | bounded log; dedupe by `workOrderId`; invariant validates | due list clears automatically | none | `engine/scheduler/index.ts` (caller); `engine/operations-log.ts#recordCompletedWorkOrder`, `#autoLogEntryForWorkOrder` | source-verified |
-| `verify_field` backfills via `withAutoRecordedWorkOrders` | `verify_field` (scheduler, phase `M/A/E`, `WORK_ORDER_ID_ANY_OF` schema) | `scheduler.ts` order 16 → registry | handler line 1136 `next = withAutoRecordedWorkOrders(next)` after evaluation, before `recordVerificationOutcome` | materialises one bound row per complete recordable order lacking a bound entry | result data + verification outcome | `verify_field` posts rework/spoilage/fines for findings; record backfill itself posts nothing | `tools/registry/scheduler.ts#verify_field` (1136); `engine/operations-log.ts#withAutoRecordedWorkOrders`, `#autoLoggedEntries` | source-verified |
-| `executeCommand` emits a non-agent row per command | no public tool action; internal engine helper | not in `TOOL_REGISTRY`; only public re-exports (`public/engine.ts:491`, `engine-core.ts:40`) | `executeCommand` calls `appendOperationsLogEntry`, but has **no live tick/work-order caller**; marked `@intentional-unwired` (`commands.ts:1-3`); `validity/authority-map.ts:23-27` confirms | no live mutation | none | none | `engine/commands.ts#executeCommand`; `validity/authority-map.ts` | source-verified + committed-artifact — doc drift |
-| Verification requires work-order-bound evidence | `verify_field` with state; `get_verification_status` | as above | `evaluateVerificationCheck` with `state` uses `loggedWorkOrderIdsFor(state, action)` and requires `derived.workOrderId ∈ derived.loggedWorkOrderIds`; hand-typed `loggedActions` only counts when `state === undefined` | bound rows persistence | finding `missing_record:<action>` priced by `scheduler-verification.ts#priceMissingRecord` | rework cost posted by `priceMissingRecord`/ledger | `engine/verification.ts#evaluateVerificationCheck` (300-311), `#verificationEvidenceForState`; `engine/operations-log.ts#loggedWorkOrderIdsFor` | source-verified |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed: helpers exported | `allDueRecords` (private), `recordsDue`, `operationsLogCoverage`, `recordCompletedWorkOrder`, `withAutoRecordedWorkOrders` | source-verified |
+| Executed: scheduler hook is live | `scheduler/index.ts` loop calls `recordCompletedWorkOrder` for `progressed.order.status === 'complete'` | source-verified |
+| Executed: verify backfill is live | `scheduler.ts` `verify_field` calls `withAutoRecordedWorkOrders` after evaluation | source-verified |
+| Executed: `executeCommand` has no live caller | `@intentional-unwired` header; no call sites under `src/` | source-verified |
+| Effective: one entry cannot clear multiple orders | `allDueRecords` checks `workOrderId` + `action` | source-verified |
+| Effective: coverage reaches 100 automatically | scheduler path + `operationsLogCoverage` arithmetic | source-verified |
+| Observable: gap alerts | `operationsLogAlerts` → observation fan-in | source-verified |
+| Recoverable: verify backfill ordering | backfill after evaluation; same-day duplicate blocks re-check | source-verified |
+| Runtime behaviour | not re-probed | — |
 
-## Complete trace
+## Regression scenarios (proposed)
 
-- **Exposed / reachable:** `get_records_status` and `verify_field` are the two public surfaces for gap work. `recordCompletedWorkOrder` and `withAutoRecordedWorkOrders` are engine helpers, not tools — correctly reached via the scheduler tick and `verify_field` respectively.
-- **Executed / effective:** 
-  - `autoLoggedEntries` builds entries for complete recordable orders (`plant`, `spray`, `fertilize`, `harvest`, `till`) whose id is absent from the set of `workOrderId`-bound log rows. `withAutoRecordedWorkOrders` reduces those into state exactly once per order.
-  - `recordCompletedWorkOrder` dedupes on `workOrderId` and appends one row with `filedByAgent:false`.
-  - `allDueRecords` instead accepts either a bound match **or** an unbound action+field match — the divergence that makes manual filing look effective while verification still sees a bound-record gap.
-- **Observable / recoverable:** due work is capped at 12 alerts; a bound filing with wrong action returns `WORK_ORDER_ACTION_MISMATCH`; unknown id returns `UNKNOWN_WORK_ORDER`; duplicate bound filing returns `ALREADY_FILED`. The unbound shortcut has no specific rejection.
-- **Settled / durable:** `assertOperationsLogState` bounds and dedupes ids; verification outcomes bounded at `MAX_VERIFICATION_OUTCOMES=200` and validated by `assertVerificationState`.
-- **Repeatable / economical:** both backfill paths are at-most-once. Note the sequencing in `verify_field`: the check outcome is computed on pre-backfill state (line 800/804) and `withAutoRecordedWorkOrders` runs at line 1136, so a work order completed outside the scheduler can be charged `missing_record` rework and immediately backfilled — a minor double-penalty edge case, not a loop blocker.
-- **Dead helper check:** `executeCommand` is not a live loop. Do not credit the design doc's claim that it logs every command.
+- **Positive (M-38-1 closure):** state with two completed `plant` orders on the
+  same field, one entry bound to `WO-1` with action `plant`. Expect
+  `recordsDue` to contain `WO-2` only and coverage = 50.
+- **Negative (no double-clear):** bound entry to `WO-1` with a mismatched action
+  (`spray`) must not clear `WO-1`'s plant record; coverage stays 0.
+- **Positive (auto-fill):** scheduler completes a `plant` order → one
+  `filedByAgent:false` entry with `workOrderId`; `recordsDue` empty; coverage 100.
+- **Negative (no duplicate on re-completion):** running `recordCompletedWorkOrder`
+  twice on the same order leaves one entry.
 
-## Findings at this stage
+## Stage verdict
 
-- **M-38-1 (Medium, still open from prior audit)** — `allDueRecords` action/target matching.
-- **executeCommand doc drift (Medium)** — advertised per-command non-agent log row has no live caller; machine-vs-agent distinction is actually provided by `recordCompletedWorkOrder`/`withAutoRecordedWorkOrders`.
-- **Resolved since prior audit:** M-38-3 is intentional design per the prompt and is **not** re-reported here. The prior R-38-03 note ("entry bindable to an incomplete work order") is not raised as open; `fileOperationsLog` does validate order existence and action match, and the prompt directs that M-38-3 not be re-reported.
+**Fully functional technically, but economically inert for this persona.**
+Scheduler auto-filing makes manual logbook entry redundant for coverage; the
+unresolved prior finding M-38-1 is closed in source.

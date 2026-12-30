@@ -1,0 +1,178 @@
+{
+  "seed": "1",
+  "unevenLayout": {
+    "zones": [
+      {
+        "id": "Z-01",
+        "acres": 36
+      },
+      {
+        "id": "Z-02",
+        "acres": 4
+      }
+    ],
+    "burnCellsByZone": {
+      "Z-01": {
+        "cells": 145600,
+        "burnedCells": 0,
+        "floorCells": 0,
+        "worstFactor": 1
+      },
+      "Z-02": {
+        "cells": 16200,
+        "burnedCells": 0,
+        "floorCells": 0,
+        "worstFactor": 1
+      }
+    }
+  },
+  "perDay": [
+    {
+      "day": 2,
+      "ticks": 4,
+      "qDay": 0.9748328328132629,
+      "qDayByZone": {
+        "Z-01": 0.974833,
+        "Z-02": 0.974833
+      },
+      "gdd": 0,
+      "growingCrops": 0
+    },
+    {
+      "day": 3,
+      "ticks": 8,
+      "qDay": 0.9748328328132629,
+      "qDayByZone": {
+        "Z-01": 0.974833,
+        "Z-02": 0.974833
+      },
+      "gdd": 0.1741537275411983,
+      "growingCrops": 94
+    },
+    {
+      "day": 4,
+      "ticks": 12,
+      "qDay": 0.9748328328132629,
+      "qDayByZone": {
+        "Z-01": 0.974833,
+        "Z-02": 0.974833
+      },
+      "gdd": 0.5530422861976073,
+      "growingCrops": 296
+    },
+    {
+      "day": 5,
+      "ticks": 16,
+      "qDay": 0.9695577025413513,
+      "qDayByZone": {
+        "Z-01": 0.969558,
+        "Z-02": 0.969558
+      },
+      "gdd": 1.0093284538058909,
+      "growingCrops": 487
+    },
+    {
+      "day": 6,
+      "ticks": 20,
+      "qDay": 0.9695577025413513,
+      "qDayByZone": {
+        "Z-01": 0.969558,
+        "Z-02": 0.969558
+      },
+      "gdd": 1.5221947297019494,
+      "growingCrops": 688
+    }
+  ],
+  "afterTicks": {
+    "qDay": 0.9695577025413513,
+    "qDayByZone": {
+      "Z-01": 0.969558,
+      "Z-02": 0.969558
+    },
+    "gridToolExposesQDayByZone": {
+      "Z-01": 0.969558,
+      "Z-02": 0.969558
+    },
+    "lastGridTickStatsQDayByZone": {
+      "Z-01": 0.969558,
+      "Z-02": 0.969558
+    }
+  },
+  "navWeighting": {
+    "variants": {
+      "flat": {
+        "qDayByZone": {
+          "Z-01": 1,
+          "Z-02": 1
+        },
+        "zoneCropValues": {
+          "growing": 710,
+          "perennial": 0
+        },
+        "growingCrops": 710,
+        "zonesTotal": 2,
+        "zonesLines": [
+          {
+            "zoneId": "Z-01",
+            "valueCents": 651
+          },
+          {
+            "zoneId": "Z-02",
+            "valueCents": 59
+          }
+        ],
+        "zoneLinesSum": 710
+      },
+      "bigZoneLow": {
+        "qDayByZone": {
+          "Z-01": 0.2,
+          "Z-02": 1
+        },
+        "zoneCropValues": {
+          "growing": 189,
+          "perennial": 0
+        },
+        "growingCrops": 189,
+        "zonesTotal": 2,
+        "zonesLines": [
+          {
+            "zoneId": "Z-01",
+            "valueCents": 651
+          },
+          {
+            "zoneId": "Z-02",
+            "valueCents": 59
+          }
+        ],
+        "zoneLinesSum": 710
+      },
+      "smallZoneLow": {
+        "qDayByZone": {
+          "Z-01": 1,
+          "Z-02": 0.2
+        },
+        "zoneCropValues": {
+          "growing": 663,
+          "perennial": 0
+        },
+        "growingCrops": 663,
+        "zonesTotal": 2,
+        "zonesLines": [
+          {
+            "zoneId": "Z-01",
+            "valueCents": 651
+          },
+          {
+            "zoneId": "Z-02",
+            "valueCents": 59
+          }
+        ],
+        "zoneLinesSum": 710
+      }
+    },
+    "navDeltaBigZoneLow": -521,
+    "navDeltaSmallZoneLow": -47,
+    "bigZoneLowPenaltyLarger": true,
+    "breakdownMatchesScoredTotal": false
+  }
+}

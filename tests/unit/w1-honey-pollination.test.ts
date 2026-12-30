@@ -20,7 +20,7 @@ function acceptedContractState(): FarmState {
   const established = manageBees(initial, { action: 'establish' }, { catalog });
   const accepted = manageApiaryContracts(
     established.state,
-    { action: 'accept_contract', offerId: 'POLL-0-60-240', hiveCount: 1 },
+    { action: 'accept_contract', offerId: 'POLL-0', hiveCount: 1 },
     { catalog },
   );
   if (accepted.code !== 'OK') throw new Error('contract was not accepted');

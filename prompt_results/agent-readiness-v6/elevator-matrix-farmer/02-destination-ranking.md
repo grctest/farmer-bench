@@ -1,43 +1,64 @@
 # Stage 2 — Destination ranking
 
-**Verdict: Partially functional.** `rankHaulDestinations` is a live engine-authoritative helper with a real caller (`getElevatorMatrix`, `haul_load`, `sell_spot`), and `destinations[]` is now exposed (V30-02). However the capacity used to filter/rank buyers excludes NPC bookings that the booking gate includes, the basis/premium standing seam differs from settlement's standing authority, and the provider schema cannot express the crop/quantity or destination arguments needed to drive the ranker.
+> **Run context:** seed not run; `rulesetId realism_v1`; opening scenario `farm-year-1y` (`configId: standard`); horizon 365 days. Evidence class: `source-verified`; no runtime probe.
 
-## Evidence context
-
-seed `1` (not re-probed) · rulesetId `realism_v1` · opening scenario `standard` · horizon 365 days / 1,460 ticks.
-
-## Gate matrix
-
-| Gate | Result | Evidence / symbol |
-|---|---|---|
-| Exposed (one registry entry, schema admits args) | **Fail** for crop/quantity/`dest` mode; lot-form OK | `logistics.ts#getElevatorMatrix`; `registry.ts#readToolArgKeys`; dated `docs/reference/tools/logistics.json` |
-| Reachable | Yes at handler level; no state precondition | `rankHaulDestinations(state, context, crop, quantityBu, moisturePct, overrides)` |
-| Executed | Yes — called at `logistics.ts:833` (matrix), `1035` (haul), `1573` (settle), `markets-tool-sell-spot.ts:310` (spot) | source-verified |
-| Effective | Partial — net revenue is `gross + basis + premium − drying − freight − queueIdle`, with moisture discount *reported but not deducted*; no shrink, grade, handling or reputation at this stage | `elevator.ts#elevatorBuyerAlternatives` (612-693) |
-| Observable | Yes — `destinations[]` includes per-buyer disposition, net, premium, basis, discount, drying, freight, queue, accepted/deferred bu, remaining capacity | `logistics.ts:914-932` |
-| Settled/durable | N/A (advisory); but its `settlementCents` preview is not the cash settlement | `logistics.ts:873-881, 913` |
+**Stage verdict: Partially functional.** The ranked matrix is real, state-derived and exported through `get_elevator_matrix`, but the rank arithmetic has three cross-surface inconsistencies (EM-03, EM-04, EM-05) and an incomplete schema surface (EM-08).
 
 ## Complete trace
 
-1. **Catalog buyer eligibility** — `rankHaulDestinations` filters `context.catalog.markets.channels` by crop id (`channel.crop_ids` includes crop/`*`/`marketCrop(crop)`), `premiumChannelEligible` (certification + daily capacity, `logistics.ts:386-425`), and `remainingReceivingBu(state, channel.id, catalog) >= quantityBu` (476). **The last predicate is farm-only capacity** (`remainingReceivingBu` at 151-166 calls `bookedDeliveryBu` and never `competitorQueueBuForDay`), so a buyer whose day is already full of NPC bookings is still ranked.
-2. **Basis / premium** — `deriveBuyerTerms` (355-384) reads `state.extendedSystems.marketSalePaths.counterpartyStanding[channel.id]` raw and applies `BUYER_BASIS_CENTS_PER_STANDING_POINT = 2` above a neutral 70; catalog `price_premium_pct` supplies premium. `rankHaulDestinations` merges `engineBuyerTermsOverrides(state)` (dead — no writer, single reader at 341) and caller overrides (never supplied by any registered tool).
-3. **Moisture disposition / drying / shrink** — `elevatorBuyerAlternatives` uses `elevatorMoistureDisposition` (`accept|dry|reject`), computes a moisture discount for display only (630-632), and `elevatorDryingFeeCents(qty, moisture, gate, dryingFeeCentsPerBuPerPoint)`. In the ranking path the rate is the **catalog midpoint** `(min+max)/2` (`logistics.ts:463-467`). Scale shrink is **not** priced in the ranking offer (comment at 658-660 says the moisture discount is similarly excluded), but `settle_elevator` applies both shrink and the moisture discount indirectly.
-4. **Freight** — `PROVISIONAL_FREIGHT_CENTS_PER_KM = 185` × `truckLoadsForBushels(quantityBu)` (`elevator.ts:91-99`); `haulDistanceKm` uses the seeded co-op neighbour distance when present (`logistics.ts:210-225`).
-5. **Shared receiving capacity / competitor bookings** — `canonicalDeliveryDest` maps buyer id → receiving key (237-239); `remainingReceivingBu` (151-166) subtracts only farm bookings; `receivingDestinationCapacities` (174-189) repeats that readout. `competitorQueueBuForDay` (283-291) sums `state.competitors.elevatorSlots[].bookedUnits` — **5,000 bu/day** from `competitor-arena.ts#elevatorSlots` (121-124, catalog shares 35+20+55+10 = 120% capped at 5,000). The ranker adds a *fraction* of that NPC backlog to each buyer's `queuedBu` via `occupancyShare` (484-517).
-6. **Rank arithmetic** — `elevatorBuyerAlternatives` sorts by `netRevenueCents` desc, then `queueWaitHours` asc, then buyer id (`elevator.ts:687-692`). `destinationRealizedPriceCents` (1270-1300) folds the chosen offer's per-bu premium+basis into the raw market quote; unknown destinations fall back to `offers[0]`.
-7. **Caller-price integrity** — basis/premium/discount are engine inputs; `settle_elevator` echoes caller price/basis/premium in `ignoredArgs` (`logistics.ts:2108-2112`). Caller basis/premium cannot become settlement truth at the ranking stage.
+| Link | Symbol / location | What it does |
+|---|---|---|
+| Public tool | `src/farmbench/tools/registry/logistics.ts#getElevatorMatrix` (name `get_elevator_matrix`, order 54.25, domain `logistics`, phase `*`) | Resolves lot or crop, derives `quantityBu` and `moisturePct`, calls `rankHaulDestinations`, optional `dest` picks a ranked offer or errors with `VALIDATION_ERROR` + `available`; returns ranked `destinations[]`. |
+| Catalog buyers | `src/farmbench/catalog/data/markets/markets.json` `channels[]` | `spot_elevator` (elevator, slots morning/afternoon), `coop_contract` (contract, 2% premium, 4,000 capacity), `direct_csa` (direct, 22%), `food_hub` (direct, 8%), `direct_local` (direct), `oil_crush` (direct, 4%), `florist_direct`, `flower_cull`, `cover_mix_service`. |
+| Receiving bands | `src/farmbench/catalog/data/grain-handling/receiving.json` → `logistics.ts#BUYER_RECEIVING_CAPACITY_BU`, `receivingCapacityBu`, `canonicalDeliveryDest` | One capacity/queue key per ranked buyer (`elevator` 5000, `spot_elevator` 5000, `coop_contract` 6000, `processor` 8000, `feed_mill` 6000, `food_hub` 4000, `direct_csa` 2000); unknown dest falls back to 5000. |
+| Eligibility filter | `logistics.ts#premiumChannelEligible` | Direct channels only: requires an active certification when the channel declares `requires_certification`, and checks `daily_capacity_units` vs `directSales` for the same crop/day. |
+| Capacity filter | `logistics.ts#rankHaulDestinations` (`remainingReceivingBu(state, channel.id, catalog) >= quantityBu - 1e-9`) | Drops any channel without enough *remaining capacity* for the whole lot. |
+| Engine term derivation | `logistics.ts#deriveBuyerTerms` | Basis = `round((standing[channel.id] - 70) * BUYER_BASIS_CENTS_PER_STANDING_POINT)`; premium = catalog `price_premium_pct` × price. Also merges `engineBuyerTermsOverrides(state)` (state seam, not a caller argument; nothing writes it). |
+| Engine ranking math | `src/farmbench/engine/elevator.ts#elevatorBuyerAlternatives`, `#elevatorQueueThroughput`, `#elevatorQueueWaitHours`, `#elevatorDryingFeeCents`, `#elevatorMoistureDisposition` | Per buyer: disposition (`accept`/`dry`/`reject`), moisture discount report (not deducted — settlement does not charge it), drying fee from `elevator_drying_fee_cents_per_bu_per_point` midpoint, transport = `distanceKm × PROVISIONAL_FREIGHT_CENTS_PER_KM × truckLoads`, queue idle from `elevatorQueueThroughput(queuedBu, quantity, 500 bu/h, 10 h)`; sorts by `netRevenueCents` desc, then wait hours, then id. |
+| Moisture / drying / shrink | `elevator.ts#elevatorMoistureDisposition`, `elevatorDryingFeeCents`, `elevatorScaleShrink`; catalog grain-handling profiles | Gate/reject at `elevator_severe_moisture_pct`, drying above `elevator_drying_gate_pct`. |
+| Freight | `src/farmbench/engine/freight.ts#PROVISIONAL_FREIGHT_CENTS_PER_KM`, `#TRUCK_PAYLOAD_SHORT_TONS`; `logistics.ts#haulDistanceKm` | Distance from a fixed provisional map (`spot_elevator`/`elevator` 18 km, `coop_contract` seeded neighbour distance or 28 km, `processor` 42 km, `feed_mill` 24 km, `food_hub` 35 km, `direct_csa` 12 km). |
+| Competitor bookings | `logistics.ts#competitorQueueBuForDay`, `src/farmbench/engine/competitor-arena.ts` | NPC arena occupancy for the absolute crop day; the helper has a `dest` filter that excludes non-shared receiving keys, but two callers do not pass `dest` (see EM-03). |
+| Realized price / ticket | `elevator.ts#destinationRealizedPriceCents`, `#buildSettlementTicket` | `realizedPrice = round(marketQuote) + round(premium/quantity) + round(basis/quantity)`; a preview ticket is built with `dryingFeeCents` and `discountCents` and the queue idle cost. |
+| Observation | `get_elevator_matrix` result; `buildObservation.salesSlices.elevator` | Per-buyer ranking plus per-destination capacity readout; the observation `elevator` slice carries slot/day/queue numbers. |
 
-## Source-derived defects
+## Evidence matrix
 
-- **H5 — capacity truth split.** The ranker's eligibility predicate and the matrix's `remainingCapacityBu`/`receivingDestinations` use `remainingReceivingBu` (farm-only), while `schedule_delivery` (`logistics.ts:1346-1349`) and `scheduleHaulBooking` (676-679) add `competitorQueueBuForDay`. The matrix therefore reports a buyer as rankable/available that the booking gate refuses with `SLOT_FULL`.
-- **M4 — two standing authorities.** Ranking reads raw `counterpartyStanding` (neutral 70, no reputation, no regulator compliance); settlement uses `getBuyerStanding` which blends reputation + delivery standing and folds `regulatorComplianceFactor`. The matrix's `netRevenueCents` and `realizedPriceCentsPerBu` therefore do not predict settled cash.
-- **L3 — dead override seam.** `engineBuyerTermsOverrides` reads `marketSalePaths.buyerTermsOverrides`, which no module writes (single source reference). Both `selectElevatorBuyer` and `binMixingDockageCents` are exported with no live call site.
-- **M2 — drying-rate mismatch.** Ranking uses the catalog midpoint, `settle_elevator` hardcodes `8` (`logistics.ts:1658`), and `sell_spot` uses the catalog midpoint (`markets-tool-sell-spot.ts:548-555`). A wet load's ranked net systematically disagrees with its posted drying charge.
-- **H3** — the crop/quantity and `dest` forms are absent from the exported schema (see Stage 1).
-- **L7** — `grossRevenueCents = quantityBu × priceCentsPerBu` in `elevatorBuyerAlternatives` is not rounded/safe-integer asserted (`elevator.ts:649-650`), unlike settlement helpers.
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Partial | Registered once and phase `*`. The closed hand-written schema lacks `crop_id` (handler accepts it) and no `moisturePct`; all other handler args (`crop`, `lot_id`/`lotId` via alias expansion, `quantity`, `bushels`, `quantity_bu`, `dest`, `destination`) are admitted. |
+| Reachable | Pass | No prerequisite/cash/phase gate. Any farm can call it at any phase. |
+| Executed | Pass | The handler does not mutate state. A caller-supplied `moisturePct` is not settlement truth: the number comes from the lot or catalog midpoint; the response echoes `ignoredArgs` when it differs (unreachable through the closed schema). |
+| Effective | Partial | Ranking is driven by engine market price + state standing basis + catalog premium − drying − transport − queue. It does **not** model grade discount, cracked/mixing/inspection dockage, certification premium or the malting/IP lines; those are applied only at settlement. |
+| Observable/recoverable | Pass | Every offer prints its own net, disposition, per-bushel premium/basis, drying, freight, queue and remaining capacity; errors (`UNKNOWN_LOT`, `VALIDATION_ERROR` with `available`) are specific and non-destructive. |
+| Settled & durable | n/a | Read-only. |
 
-## Resolved since prior audit
+## Rank arithmetic (worked from source)
 
-- The ranked destination matrix (`destinations[]`) is now published (V30-02).
-- Caller basis/premium cannot set settlement truth: `settle_elevator` ignores them (`ignoredArgs`) and `destinationRealizedPriceCents` derives price from ranked engine offers.
-- `selectElevatorBuyer` is still exported with no caller (previously F15) — not resolved.
+For one lot of `Q` bushels of `crop` at market quote `P`:
+
+```
+for each eligible channel c:
+  premium(c)  = channel.price_premium_pct ? round(P * pct / 100) : 0   (or state override)
+  basis(c)    = round((standing[c] - 70) * 2)                            (default 0)
+  gross       = Q * P + Q * basis + Q * premium
+  drying      = elevatorDryingFeeCents(Q, moisture, dryingGate, midpoint rate)
+  transport   = round(distanceKm(c) * PROVISIONAL_FREIGHT_CENTS_PER_KM * truckLoads(Q))
+  queueIdle   = round(elevatorQueueWaitHours(queuedBu(c), 500) * 4_500)
+  net(c)      = max(0, gross - drying - transport - queueIdle)
+sort by net desc, then queueWaitHours asc, then buyerId
+```
+
+`destinationRealizedPriceCents` then re-derives `realizedPrice = round(P) + round(premium/Q) + round(basis/Q)` for the chosen buyer and `buildSettlementTicket` prints `gross = round(Q * realizedPrice)` minus line items.
+
+## Findings affecting this stage
+
+- **EM-03 (Medium, shared queue leakage).** `logistics.ts#unifiedReceivingQueue` calls `competitorQueueBuForDay(state, state.clock.day)` without a `dest` argument, and `rankHaulDestinations` does the same for its `occupancyShare`. `competitorQueueBuForDay(state, day, dest)` has a `SHARED_ELEVATOR_RECEIVING_KEYS` filter that only applies when `dest` is passed, so NPC elevator backlog is added to `coop_contract`, `processor`, `food_hub`, `direct_csa` and other non-elevator destinations even though those receivers have their own bands. Consequence: the chosen buyer's `queueWaitHours`/`queueIdleCostCents` for a non-elevator sale can be inflated, and `settle_elevator` can return `DELIVERY_DEFERRED` because of an unrelated elevator queue. `remainingReceivingBu` and the booking gate do pass `dest`, so the matrix's `remainingCapacityBu` and its own chosen-buyer queue can disagree.
+- **EM-04 (Medium, capacity vs throughput).** `schedule_delivery`/`scheduleHaulBooking` admit up to the receiving band (coop 6,000, processor 8,000 bu/day) but the shared `elevatorQueueThroughput` caps one offered load at 500 bu/h × 10 h = 5,000 bu. A booked 6,000-bu co-op load is accepted at booking and then `settle_elevator` returns `DELIVERY_DEFERRED` after the haul freight and handling fee have already posted. The matrix shows the 6,000-bu offer as ranked while the settlement gate cannot accepted it in one pass.
+- **EM-05 (Medium, premium can drop at settlement).** `settle_elevator` recomputes `rankHaulDestinations` and passes offers to `destinationRealizedPriceCents` only `if ranked.some(o => o.buyerId === dest)`, else `[]`. Because `rankHaulDestinations` filters by *current* remaining capacity, a destination that has become full since the haul (another farm booking, higher NPC occupancy) drops out and settles at the bare market quote with no premium/basis, even though the grain was physically hauled there under a valid booking.
+- **EM-08 (Low, schema drift).** `get_elevator_matrix` schema omits `crop_id` although `invoke` reads `cropId`; the `moisturePct` echo branch is unreachable through the closed schema.
+
+## What the ranking does not do
+
+- It does not expose a public `rank_haul_destinations` tool (correct — only `get_elevator_matrix` is registered; `rankHaulDestinations` and `scheduleHaulBooking` are internal helpers).
+- It does not accept caller basis, premium or discount as settlement truth: `deriveBuyerTerms` and the catalog own them, and `settle_elevator` echoes caller `priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu` into `ignoredArgs`.
+- It does not estimate grade dockage/mycotoxin/inspection for a lot; only settlement applies those.

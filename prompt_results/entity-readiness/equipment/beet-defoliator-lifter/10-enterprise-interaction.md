@@ -1,39 +1,38 @@
-# Stage 10 — Interaction with the crop and enterprise served
+# 10. Interaction with the crop and enterprise served
 
-**Stage verdict: Partially functional.** Evidence: source-verified (+ committed-artifact for quality bands/window).
+## Scope
 
-## Requirement → implementation trace
-
-| Requirement | Source authority | Assessment |
-|---|---|---|
-| Co-op contract gate enforced before lifting and before settlement | `timing-curves.ts#CONTRACT_DISCOUNTED_CROPS` contains `sugar_beet`, `#CONTRACT_FALLBACK_AUTHORISED_CROPS` contains it, `#contractSettlementMode` → `spot_fallback` without a contract; `crop-completion-harvest.ts` applies `CONTRACT_FALLBACK_FACTOR=0.8`; `observe.ts` explicitly says "not a hard gate"; `lat.md/crop-operations.md:74` "sugar beet falls back to 0.8x spot" | ⚠ Finding BEET-AUD-01 |
-| `sugarBeetQuality` grades 11–21% sugar and 4–20% tare from persisted state | `crop-quality.ts#SUGAR_BEET_QUALITY_BANDS` (11–21, base 16.5; 4–20, base 6), `#sugarBeetGradeForMeasuredQuality` (US No.1 ≥16% & ≤10% tare; US No.2 ≥14% & ≤14%), `#sugarBeetValueFactorForMeasuredQuality` (0.75–1.2), `#sugarBeetQuality` reads cumulative quality, N, water, days delayed; called from `crop-completion-harvest.ts:999–1026` | ✅ |
-| 10–30 day clamp hold + frost protection change quality over nights | `crop-quality.ts#rootHoldingDays` = 20 days (catalog 240–720 h), `#rootHoldingWindowStatus/#rootHoldingAlerts`, `#rootFrostExposureLossPct` (0.5%/sub-zero degree cap 5%), `#applyRootFrostExposure` regrades unprotected lots, `#advanceStoredCropQuality` nightly shrink/regrade; `storage.ts#protect_clamp_lot` sets `clampCondition:'protected'` | ✅ |
-| `applyCropWorkOrderCompletion`/`applyFieldOperationCompletion` book lift and defoliation | `crop-completion.ts#applyCropWorkOrderCompletion` routes `harvest_crop` → `applyHarvestCompletion` (lift booked); neither function books defoliation (no `defoliate` operation) | ⚠ Finding BEET-AUD-04 |
-| `buildObservation` reports sugar, tare, clamp days, frost risk, next tool | `observe.ts:462–535` publishes `sugarPct`, `tarePct`, `grade`, `clampDays`, `frostProtected`, `storageLossPct`, `CLAMP_HOLD_EXCEEDED`, `CONTRACT_FALLBACK_APPLIED` with enabling tools `deliver_to_coop` / `sign_marketing_contract` | ✅ |
-| Lifting outside scope or without contract consequential or explicitly refused | Outside scope: refused at activation (`IMPLEMENT_INCOMPATIBLE`) and priced 6% scope-reject at settlement. Without contract: not refused; 0.8 fallback + alert | ⚠ partial |
-
-## Complete loop trace
-
-Exposed: contract/clamp/observation tools registered. ✅ Reachable: contract via `sign_marketing_contract`; clamp via `store_root_crop`/`protect_clamp_lot` with catalog holding window. ✅ Executed: harvest completion grades sugar/tare from persisted stand/soil/weather; clamp decay at Night. ✅ Effective: grade/value/quantity, clamp days and frost loss all persist. ✅ Observable: alerts with enabling tools. ✅ Settled/durable: lot quality persisted; `assertStateInvariants` covers histories/graded lots. ✅ Repeatable: catalog-anchored bands. ✅
+Sugar beet is co-op-contract-only, so verify the contract gate is enforced before lifting and before settlement, and that `sugarBeetQuality` grades 11–21 % sugar and 4–20 % tare from persisted crop/harvest state. The 10–30 day clamp hold and frost protection change quality over nights at Night tick, `applyCropWorkOrderCompletion` / `applyFieldOperationCompletion` book the lift and defoliation, and `buildObservation` reports sugar, tare, clamp days, frost risk and the next enabling tool. Lifting outside scope or without a contract is consequential or explicitly refused.
 
 ## Evidence matrix
 
-| Symbol | What it proves | Class |
-|---|---|---|
-| `crop-quality.ts#SUGAR_BEET_QUALITY_BANDS/#sugarBeetQuality/#rootHoldingDays/#applyRootFrostExposure` | grading + clamp decay | source-verified + committed-artifact |
-| `crop-completion-harvest.ts:999–1026,1275–1287` | lift quality + scope-reject | source-verified |
-| `timing-curves.ts#contractSettlementMode/#CONTRACT_FALLBACK_FACTOR` | soft contract fallback | source-verified |
-| `observe.ts:462–535` | sugar/tare/clamp/frost/contract disclosure | source-verified |
-| `crop-completion.ts#applyCropWorkOrderCompletion`, `crop-operations.ts#applyFieldOperationCompletion` | lift booked, defoliation absent | source-verified |
-| `grain-handling.json:194` | 240–720 h holding → 20 days | committed-artifact |
+| Check | Symbol / location | Evidence class | Result |
+|---|---|---|---|
+| Contract gate before lifting | `harvest_field` (`tools/registry-work-order-harvest.ts`) — sugar-beet harvest order has no contract precheck (only the harvest window/frost and scope gates) | source-verified | **Gap (BEET-01)** — nothing refuses a sugar-beet lift without a signed co-op contract |
+| Contract gate before settlement | `contractSaleMode` (`engine/timing-curves.ts` 1082) + `contractSaleRefusal` (`engine/market-sale-paths.ts` 121) | source-verified | **Fail (BEET-01)** — `sugar_beet` is in `CONTRACT_DISCOUNTED_CROPS` (1044) but not in `CONTRACT_SALE_STRICT_CROPS` (1069), so `contractSaleMode('sugar_beet', false) = 'spot_fallback'`; `contractSaleRefusal` is `undefined`, and `contractSettlementMode` returns `spot_fallback` priced at `CONTRACT_FALLBACK_FACTOR = 0.8` (1111) |
+| `sugarBeetQuality` bands | `engine/crop-quality.ts#sugarBeetQuality` 345 + `SUGAR_BEET_QUALITY_BANDS` (277): sugar 11–21 %, tare 4–20 %, value factor 0.75–1.2, US No. 1/No. 2 thresholds | source-verified | Pass — grades US No. 1 (≥16 % sugar, ≤10 % tare), US No. 2 (≥14 %, ≤14 %), else sample, from persisted cumulative quality, soil nitrogen, soil water and days delayed |
+| Harvest books sugar and tare | `applyCropWorkOrderCompletion` (`engine/crop-completion.ts` 1743) → `crop-completion-harvest.ts` sugar-beet overlay: `quantityFactor = 1 − tare/100`, `valueFactor = sugar valueFactor`, grade, `storageQuality` (sugarContentPct, tarePct, storability) | source-verified | Pass — the lot's quantity, value and grade are derived from persisted state, not a caller label |
+| Defoliation is booked | `applyFieldOperationCompletion` (`engine/crop-operations.ts` 1645) exists for field operations, but there is no defoliation operation kind | source-verified | **Gap (BEET-08)** — defoliation is folded into the lift; the only lifter effect is the 6 % `lifterBreakagePct` when the bound machine is not a beet lifter (`crop-completion-harvest.ts` 1349) |
+| Clamp hold changes quality over nights | `advanceStoredCropQuality` (`engine/crop-quality.ts` 1319) — sugar −0.015 × clampMultiplier/day, tare +0.01 × clampMultiplier/day; `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` (protected 1, warm 1.8, wet 2.4, frozen 3) | source-verified | Pass — runs at Night (agronomy), re-grades and marks down `valueCents` |
+| Frost protection changes outcome | `protectClampLot` sets `clampCondition: 'protected'`; `applyRootFrostExposure` skips protected clamps | source-verified | Pass — a paid protection is the only way to stop frost loss |
+| `buildObservation` reports sugar, tare, clamp days, frost risk and next tool | `engine/observe.ts#buildObservation` 5509 (`rootLotQuality`: sugarPct, tarePct, grade, clampDays, clampHoldDays, frostProtected, storageLossPct, `enablingTool: deliver_to_coop`; `clampOverrun` `CLAMP_HOLD_EXCEEDED`; rootHoldingAlerts) | source-verified | Pass |
+| Delivery outlet exists | `deliver_to_coop` (`tools/registry/community.ts` 516) is **bushel-only** (`lot.unit !== 'bu'` → `VALIDATION_ERROR`); `sell_spot` (`markets-tool-sell-spot.ts` 123) accepts the `t` lot and converts via the crop base-price unit | source-verified | **Fail (BEET-07)** — `deliver_to_coop` cannot accept a sugar-beet (t) lot, yet `buildObservation`'s `rootLotQuality` / `CLAMP_HOLD_EXCEEDED` name it as the next tool (`rootHoldingAlerts` correctly names `sell_spot`) |
+| Lifting outside crop scope refused | `machineCapabilityVerdict` `CROP_SCOPE_MISMATCH` (stage 03) | source-verified | Pass |
+| Yield/quality is derived from persisted stand state | `sugarBeetQuality` reads `stand.cumulativeQuality`, `field.soil.nitrogenKgHa`, `soilWaterFraction`, `daysDelayed` | source-verified | Pass |
 
-## Findings
+## End-to-end trace
 
-- **BEET-AUD-01 (Medium)** — co-op contract is a 0.8 fallback, not a hard gate before lifting/settlement.
-- **BEET-AUD-02 (Medium)** — full weight-clamp not checked at lift acceptance (cross-reference stage 6).
-- **BEET-AUD-04 (Medium)** — defoliation is not a bookable/settled operation.
+- **Public tool/action**: `harvest_field`, `store_root_crop`, `manage_storage` (`protect_clamp`), `get_field_status`, `get_observation`, `sell_spot`, `sign_marketing_contract`, `get_quote`, `deliver_to_coop` (grain lots only).
+- **Schema**: `sell_spot` takes `lotId` + quantity; `sign_marketing_contract` takes `crop` (+ price basis).
+- **Handler**: harvest → `applyCropWorkOrderCompletion` → `crop-completion-harvest.ts` sugar overlay; storage → `store_root_crop`; settlement → `market-sale-paths.ts`.
+- **Engine mutation**: lot quantity/value/grade; `storageQuality`; contract status; inventory.
+- **Scheduler/Night**: agronomy Night `advanceStoredCropQuality` + `applyRootFrostExposure`; harvest completes when the order reaches full acres.
+- **Persisted state**: `inventory[]` (`quantity`, `valueCents`, `grade`, `storageQuality`), `contracts[]`.
+- **Observation/alert**: `get_field_status` sugar-beet block; `get_observation` rootLotQuality; `get_quote` sugar-beet bands + value factor formula; `ROOT_FROST_EXPOSURE`; `CLAMP_HOLD_EXCEEDED`.
+- **Ledger/NAV**: inventory value posts from `valueFactor × base_price`; settlement credits cash and removes the lot.
+- **Invariants**: `assertStateInvariants` (lot quantity/value/grade coherence) after invoke and at tick close.
+- **Exact source symbols**: `sugarBeetQuality`, `SUGAR_BEET_QUALITY_BANDS`, `sugarBeetStorability`, `applyCropWorkOrderCompletion`, `applyFieldOperationCompletion`, `advanceStoredCropQuality`, `applyRootFrostExposure`, `protectClampLot`, `contractSaleMode`, `contractSaleRefusal`, `CONTRACT_FALLBACK_FACTOR`, `lifterBreakagePct`.
 
-## Resolved since prior audit
+## Verdict
 
-`BT9-COOP-GATE` and `BT9-CLAMP-PREFLIGHT` were previously "historical, not re-verified"; both are now re-verified against current source and carried as open findings BEET-AUD-01/02.
+**Partially functional.** Sugar/tare grading, the clamp hold, frost protection, Night quality decay and observation disclosure are complete and persisted. Three gaps: the co-op contract is not a hard gate anywhere in the lift or settlement path (BEET-01), defoliation is not a modelled operation/setting (BEET-08), and the clamp/contract recovery hints name tools that cannot serve a sugar-beet lot (BEET-07).

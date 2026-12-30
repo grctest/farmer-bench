@@ -1,74 +1,34 @@
 # Stage 4 — Live settlement path
 
-Verdict: **fully functional** (source-verified; no runtime probe).
+**Stage verdict: Partially functional.** The whole-field pressure reaches persisted stand state and harvest settlement. A zoned field never receives the telemetry, so its settlement is neutral (SCL-03).
+Evidence: source-verified.
 
-Persona: seed `1`, `realism_v1`, canonical opening, 365-day horizon.
+## Whole-field trace (end to end)
 
-## Gate matrix
+1. **Pressure accumulator** — `advancePestPressure` (`src/farmbench/engine/pests.ts:87`) called from `agronomy.ts:966` via `pestPressureComponents` (`agronomy.ts:928`), seeded by `seed:fieldId:cropId` and `pestWeatherGrowthFactor`.
+2. **Weather infection** — `cropWeatherStress` (`src/farmbench/engine/crop-zones.ts:2000`) calls `diseaseInfectionPressure` (`crop-zones.ts:2083-2100`) with the stand's accumulated GDD, that day's `leafWetnessHours`, stage canopy susceptibility and same-crop history inoculum. A recent fungicide multiplies the infection by 0.3.
+3. **Persisted state** — `agronomy.ts:1694-1790` adds `infectionPressure` to the disease pressure used by `profileForCropState`, `fieldPestQuality`, `fieldPestSuppression` and `pestProfileIdsForPressure`; `agronomy.ts:2013-2015` emits `{ infectionPressure, leafWetnessHours }`, and `withStandTelemetry` (`crop-zones.ts:1949-1960`) writes it onto `field.cropStand`.
+4. **Night settlement stamp** — `agronomy.ts:2104-2116` stamps `cropQuality.settledPestProfileId = settledProfile.id` on Night phases only.
+5. **Harvest** — `applyHarvestCompletion` (`crop-completion-harvest.ts:1283-1294`) calls `sclerotiniaHarvestSettlement` for `dry_bean` and `sunflower`, which computes `sclerotiniaDiseasePressure({infectionPressure, leafWetnessHours})`, `untreatedFactor = diseaseSeverityYieldFactor(pressure, 0.25)`, and the protectant branch.
+6. **Settlement economics** — `crop-completion-harvest.ts:1465-1484`: `pestSettlementEconomics` books the profile's cost/efficacy/loss band; `diseaseFactor` multiplies `settledValueFactor` (`crop-completion-harvest.ts:1445-1457`) and the amount is persisted on the harvested lot. `pestSettlementEconomics` is excluded from `pestValueFactor` when the profile is a disease, avoiding double-counting with `diseaseFactor`.
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | pass | `advancePestPressure`, `diseaseInfectionPressure`, `sclerotiniaDiseasePressure`, `sclerotiniaHarvestSettlement` exported |
-| Reachable | pass | all are called from production engine paths on a planted field |
-| Executed | pass | agronomy tick → stand telemetry; harvest completion → lot grade/value |
-| Effective | pass | `diseaseFactor` multiplies `settledValueFactor` and `diseaseGrade` constrains the lot grade |
-| Observable / recoverable | pass | pressure/grade recorded on stand and lot + harvest report |
-| Settled / durable | pass | settlement posts once at harvest completion; profile id persisted at Night |
-| Repeatable / economical | pass (static) | same seed replays same pressure and settlement |
+## Zoned gap (SCL-03)
+
+The zoned branch in `agronomy.ts:2124-2365` computes `zonePressure` from `pestPressureComponents` and calls `fieldPestQuality` (`agronomy.ts:2228-2290`) with that pressure and **no** `infectionPressure` argument. `advanceAllZones` does not write `infectionPressure` or `leafWetnessHours` to zone stands; only `withStandTelemetry` writes them, and it runs on the field-level `cropStand` before the zoned branch (`agronomy.ts:2114`). At zoned harvest (`crop-zone-commit.ts:617-630`) `sclerotiniaHarvestSettlement` receives the zone stand whose `infectionPressure` is `undefined`, so `sclerotiniaDiseasePressure` returns 0 and `diseaseValueFactor` stays 1.
+
+The public `define_management_zones` tool (`advanced-systems.ts:2767`) lets an agent create zones, so this is reachable rather than theoretical.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class |
-|---|---|---|
-| `advancePestPressure` called from agronomy | `agronomy.ts:940` inside `#pestPressureComponents` | source-verified |
-| `diseaseInfectionPressure` via crop-zones | `crop-zones.ts:1934` inside `#cropWeatherStress` | source-verified |
-| `sclerotiniaDiseasePressure` via harvest settlement | `crop-completion-harvest.ts:328` inside `#sclerotiniaHarvestSettlement` | source-verified |
-| Settlement resolves `dry_bean_sclerotinia` for **both** hosts | `crop-completion-harvest.ts:305` (dry_bean/sunflower branch), `:332` `PEST_PROFILES['dry_bean_sclerotinia']`, call site `:1214–1224` | source-verified |
-| Profile choice is state-derived, not caller-supplied | `profileForCropState` with `settledPestProfileId` from `field.cropQuality` (`:1203–1205`, `:1353–1355`) | source-verified |
-| Protectant credit limited to completed fungicide inside flowering window | `sclerotiniaHarvestSettlement` lines 313–327 with `completedHarvestSprays` (lines 169–210) | source-verified |
-| Loss changes persisted lot value | `settledValueFactor` line 1367–1379 includes `diseaseFactor`; `valueCentsPerUnit` line 1465–1469 | source-verified |
-| Loss changes persisted lot grade | `diseaseGrade` → `combinedGrade` (line 1302–1306) → `worstGrade([...combinedGrade...])` (line 1448–1464) | source-verified |
-| Harvest report discloses the pressure | `crop-completion-harvest.ts:1504–1506` publishes `diseasePressure`, `sprayedProtectant` for both hosts | source-verified |
+| Gate | Claim | Source symbol | Class | Result |
+|---|---|---|---|---|
+| Executed | freestanding `advancePestPressure` feeds the field pressure | `agronomy.ts:966` | source-verified | pass |
+| Executed | infection pressure is computed by weather | `crop-zones.ts:2083-2100` | source-verified | pass |
+| Effective | infection reaches `cropStand` | `agronomy.ts:2013-2015`, `crop-zones.ts:1949` | source-verified | pass |
+| Effective | harvest consumes the persisted pressure | `crop-completion-harvest.ts:1283-1294` | source-verified | pass |
+| Effective | zoned harvest consumes persisted pressure | `crop-zone-commit.ts:617-630` + no zone telemetry | source-verified | **fail (SCL-03)** |
+| Durable | settlement profile id survives Night | `agronomy.ts:2104-2116` | source-verified | pass |
 
-## Complete trace
+## Observation link
 
-- **Public tool / action & schema:** `harvest_field` / `createHarvestWorkOrder`
-  (`field_work`, orders 18–19) is the only public action that triggers harvest
-  settlement. Its arguments are validated at the boundary by
-  `src/farmbench/runner/tool-validation.ts#validateToolArgs` and normalized by
-  `normalizeToolArgKeys`; completion work orders bind qualified resources through
-  `maybeActivateCropWorkOrder` (`registry-work-orders.ts#maybeActivateCropWorkOrder`).
-- **Registration & availability:** `field-work.ts#fieldWorkToolEntries` registers
-  harvest; `TOOL_REGISTRY` asserts uniqueness; `availableToolsForState` exposes it
-  in M/A/E phases.
-- **Handler:** `crop-completion-harvest.ts#applyHarvestCompletion` lines 1090–1236
-  computes `completedSprays`, the disease branch, and (for dry_bean/sunflower)
-  delegates to `sclerotiniaHarvestSettlement`.
-- **Engine mutation:** `harvestToInventory` creates the lot (single choke point,
-  `harvest.ts#harvestToInventory`); grade/value are stamped on the lot; ledger posts
-  harvest revenue and cost; `upsertHarvestSummary` records the crop-year row.
-- **Scheduler / Night caller:** `tick.ts#runTick` runs `scheduler → agronomy → …
-  → finance → scoring → observation`; harvest completion is gated by the scheduler
-  (`scheduler/index.ts#createSchedulerSystem`), and the Night profile stamp is
-  written in the agronomy pass (`agronomy.ts` lines 2066–2080).
-- **Persisted state / invariants:** `field.cropStand.infectionPressure`,
-  `field.cropQuality.settledPestProfileId`, inventory lot grade/value, harvest
-  summary. `assertStateInvariants` validates ledger and stand/quality bounds.
-- **Observation / alert:** `crop:head_rot` and `crop:spray_window` alerts
-  (`observe-alerts.ts` lines 1411–1451); harvest report block.
-- **Ledger / NAV:** lot sale posts through `market-sale-paths.ts#settledLotPriceCents`
-  using the lot's persisted grade/value; NAV growing-crop value uses
-  `crop-valuation.ts#growingCropValueCents`.
-- **Exact source symbols most load-bearing:**
-  `engine/pests.ts#sclerotiniaDiseasePressure`, `#pestSettlementEconomics`;
-  `engine/crop-completion-harvest.ts#sclerotiniaHarvestSettlement`,
-  `#applyHarvestCompletion`; `engine/agronomy.ts#pestPressureComponents`,
-  `#fieldPestQuality`; `engine/crop-zones.ts#cropWeatherStress`.
-
-## Findings referenced
-
-- **DBS-03 (Medium)** — one slice of the settlement value factor
-  (`sclerotiniaTimingGrade.valueFactor`) never reaches the lot; detailed in Stage 6.
-- **Resolved since prior audit:** `pestSettledValueFactor` now applies the profile
-  loss factor (verified at `pests.ts` lines 713–726), and the live path is not
-  missing — it is present for both `dry_bean` and `sunflower`.
+`get_field_status` (`observe-views.ts:5037-5050`) publishes `sclerotiniaPressurePct` from the persisted stand; the `crop:head_rot` alert (`observe-alerts.ts:1668-1686`) and the `crop:spray_window` alert (`observe-alerts.ts:1691-1705`) both consume the same persisted values.

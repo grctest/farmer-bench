@@ -46,7 +46,6 @@ import type { FarmState, MachineState } from './state/types.ts';
 /** Conversion used to read calibrated lactation yields (lb/day) as kg/day. */
 const MILK_LB_PER_KG = 2.2046226218;
 
-
 export interface DairyCow {
   readonly id: string;
   readonly daysInMilk: number;
@@ -635,12 +634,19 @@ export function tankDumpNotice(input: {
   if (!input.isDairy || !input.night || input.productUnits <= 0) return null;
   if (!input.coolerFailure && input.dumpShare <= 0) return null;
   const warmOnly = !input.coolerFailure;
+  const dumpedSharePct = Math.round(
+    Math.max(0, Math.min(1, input.dumpShare)) * 100,
+  );
+  const coolerMessage =
+    input.dumpShare >= 1
+      ? `Bulk tank cooler failed; ${input.herdId} milk dumped`
+      : `Bulk tank cooler failed at ${input.tankTempC} C; ${input.herdId} milk at risk (${dumpedSharePct}% of load lost)`;
   return {
     idSuffix: warmOnly ? 'WARM' : 'COOLER',
     code: warmOnly ? 'WARM_TANK' : 'COOLER_FAILURE',
     message: warmOnly
       ? `Bulk tank warm at ${input.tankTempC} C; ${input.herdId} milk partly dumped`
-      : `Bulk tank cooler failed; ${input.herdId} milk dumped`,
+      : coolerMessage,
   };
 }
 
@@ -1305,8 +1311,7 @@ export function dumpedMilkLossCents(input: {
     ? Math.max(0, input.productUnits)
     : 0;
   if (units <= 0) return 0;
-  const baseCentsPerKg =
-    (CALIBRATED_DAIRY.classIiiBaseCentsPerCwt.min * MILK_LB_PER_KG) / 100;
+  const baseCentsPerUnit = CALIBRATED_DAIRY.classIiiBaseCentsPerCwt.min / 100;
   const pricing = milkComponentPricing({
     fatPct: input.fatPct ?? MILK_REFERENCE_FAT_PCT,
     proteinPct: input.proteinPct ?? MILK_REFERENCE_PROTEIN_PCT,
@@ -1317,7 +1322,7 @@ export function dumpedMilkLossCents(input: {
   });
   if (pricing.rejected) return 0;
   return milkSettlementValueCents(
-    milkCollectValueCents(baseCentsPerKg, units),
+    milkCollectValueCents(baseCentsPerUnit, units),
     pricing.netMultiplier,
   );
 }

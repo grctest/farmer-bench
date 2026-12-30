@@ -1,0 +1,48 @@
+{
+  "seed": "1",
+  "clockDay": 20,
+  "careStatusReasons": [
+    "feed",
+    "water",
+    "bedding",
+    "pen_cleaning_due",
+    "inspection"
+  ],
+  "careStatusDays": {
+    "fed": 3,
+    "water": 2,
+    "bedding": 10,
+    "inspection": 19
+  },
+  "expectedPerReasonDueDays": {
+    "feed": 18,
+    "water": 19,
+    "bedding": 17,
+    "inspection": 15
+  },
+  "observedHerdCareRow": {
+    "herdId": "H-001",
+    "due": [
+      "feed",
+      "water",
+      "bedding",
+      "pen_cleaning_due",
+      "inspection"
+    ],
+    "beddingAgeDays": 10,
+    "neglected": true,
+    "healthPenaltyPerDay": 2.25,
+    "withdrawalTicks": 0,
+    "housingHeadroom": null,
+    "enablingTool": "husbandry_task",
+    "dueYearIndex": 0,
+    "dueDay": 15,
+    "lastDone": {
+      "reason": "inspection",
+      "yearIndex": 0,
+      "day": 1
+    },
+    "overdueDays": 5,
+    "daysUntilDue": -5
+  }
+}

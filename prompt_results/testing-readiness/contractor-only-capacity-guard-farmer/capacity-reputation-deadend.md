@@ -1,94 +1,126 @@
-# Capacity, reputation, work-order settlement, dead ends
+# Capacity, reputation and the dead-end check
 
-Docs: `lat.md/scheduler.md#Capacity`, `#Work orders`;
-`lat.md/community-welfare.md#Counterparty reputation`;
-`lat.md/machinery-labor.md#Contractor capacity`, `#Crew capacity caveat`.
-Source: `src/farmbench/engine/scheduler/capacity.ts`,
-`src/farmbench/engine/contractor-capacity.ts`,
-`src/farmbench/engine/reputation.ts`, `src/farmbench/engine/community.ts`,
-`src/farmbench/tools/registry/machinery/hire-contractor.ts`,
-`src/farmbench/tools/registry-work-order-planting.ts`,
-`src/farmbench/engine/crop-completion.ts`,
-`src/farmbench/engine/crop-operations.ts`.
+Zero-owned-machine state (`state.machinery.machines = []`), seed `1`, dispatcher
+probe. Evidence classes: `runtime-probed` for observed values, `source-verified`
+for code paths, `doc-verified` for design claims.
 
-## Scheduler capacity does not include contractor crew-days - source-verified + runtime-probed
+## 1. `get_action_capacity` and `schedulableCrewSlots`
 
-`capacityResourcesForState` (`capacity.ts:343`) derives crew from
-`1 + employed hands` (`:389`), machines from the serviceable delivered fleet
-(`:372-394`) and trucks from serviceable trucks only (`:398`). A grep of
-`capacity.ts` for "contractor" returns nothing: contractor crew-days are never
-folded into `CapacityResources`, and `phaseCapacity` (`:457`),
-`availableCrewHours` (`:598`), `schedulableCrewSlots` (`:766`) and
-`overheadReserveHoursForState` (`:514`) all read that same structure.
+The prompt expects the capacity readout to "reflect contractor slots, not owned
+machines; truck-slot bounds still apply."
 
-Runtime: `get_action_capacity` on seed 1 before and after a 4-crew-day booked
-spraying hire was identical (`crew: 1`, `machines: 10`, `trucks: 1`,
-`schedulableCrew: 1`). The booking consumed a contractor pool, not a scheduler
-slot.
+Observed at seed 1 with zero owned machines:
 
-`lat.md/machinery-labor.md:87` says "See [[scheduler#Capacity]] for how the
-resulting crew days are consumed", but no such consumption exists - contractor
-work is executed inside the `hire_contractor` handler, not dispatched by the
-scheduler.
+| Field | Value |
+|---|---|
+| `crew` / `effectiveCrew` | 1 |
+| `machines` | **1** (phantom) |
+| `trucks` | 0 |
+| `schedulableMachines` | **1** |
+| `schedulableCrew` | 1 |
+| `availableCrewHours` | 5.785 |
+| contractor fields | **none** |
 
-## Truck-slot bounds - source-verified
+Observation `capacity` matches: `machineSlots: 1`, `crewSlots: 1`,
+`truckSlots: 0`.
 
-Truck slots follow the serviceable truck fleet only (`capacity.ts:395-398`), and
-`truckDoubleBookingRefusal` (`:268`) refuses binding one truck to a second live
-haul order with `TRUCK_DOUBLE_BOOKING_CODE`. Contractor trucking is
-recorded-only and does not add a truck slot, so the owned-fleet bound still
-applies to hauling.
+Source: `capacityResourcesForState`
+(`src/farmbench/engine/scheduler/capacity.ts:350`) sets
 
-## Reputation - source-verified + runtime-probed
+```
+machines: state.machinery.machines.length > 0
+  ? serviceable.length - grounded
+  : base.machines
+```
 
-`adjustReputation` (`reputation.ts:196`) moves the per-counterparty score
-(bounded 0..100), and `reputationPriceMultiplier` (`:103`) /
-`reputationTermsMultiplier` (`:109`) price trust. Contractor capacity uses
-`contractorAllocationFactor` = `0.8 + score/250` (`contractor-capacity.ts:522`)
-inside `reputationAdjustedContractorCapacityPct` (`:535`), and
-`contractorAvailableCrewDays` (`:464`) caps the result at the physically free
-crew-days - standing changes allocation, never headcount.
-`get_reputation {counterpartyId:'contractor'}` returned score 50 (neutral) at
-opening and 49 after one honoured hire (+2) and one cancellation (-3).
-`adjustNeighbourStanding` (`community.ts:550`) is the parallel neighbour store.
+With a real state that owns zero machines, `machines` falls back to
+`DEFAULT_CAPACITY_RESOURCES.machines = 1`. That is a phantom machine slot
+exactly the case the docs say cannot happen (`lat.md/scheduler.md#Capacity`:
+"`DEFAULT_CAPACITY_RESOURCES` … is a floor/fallback, never a phantom slot").
+`trucks` correctly derives `serviceableTrucks = 0` with no fallback.
 
-## Work-order settlement - runtime-probed
+No field anywhere in the capacity seam consumes contractor bookings or
+`contractorAvailableCrewDays`:
 
-- Immediate contractor till on F-001 returned `OK` with `machineId: null`,
-  `wearHours: 0`, `fuelCents: 0` and cost 103,600c (2,590c/acre x 40 acres).
-- `get_work_orders` then showed `WO-001-C`, operation `till`, status
-  `complete`, `machineId: null`, `operatorId: null`.
-- Harvest/spray ride the same completion handlers as owned work:
-  `applyCropWorkOrderCompletion` (`crop-completion.ts:1738`) and
-  `applySprayWorkOrder` (`crop-operations.ts:1339`); till/tiling use
-  `applyFieldOperationCompletion` (`crop-operations.ts:1596`).
+- `schedulableCrewSlots` (`capacity.ts:779`) has **zero callers** in `src/`
+  (`rg -n "schedulableCrewSlots\\(" src/` returns only its declaration).
+  `get_action_capacity` uses `crewSlotsAfterReserves` instead.
+- `src/farmbench/engine/scheduler/index.ts` references contractors only in the
+  `CAPACITY_SHORTFALL` notice (`CONTRACTOR_SERVICE_FOR_OPERATION`) — dispatch
+  never converts a booking into a crew or machine slot.
+- `get_action_capacity` (`src/farmbench/tools/registry/scheduler.ts`) has no
+  contractor output.
 
-The prior report's HIGH lead - synthetic orders with `machineId: 'CONTRACTOR'`
-rejected by `assertWorkOrders` - is **resolved**: the synthetic completion
-orders are local inputs and are not persisted, and the persisted completed order
-uses null ids, which the invariant accepts.
+Consequence: a contractor booking cannot and does not raise the capacity readout,
+and a zero-machine farm nonetheless reports one schedulable machine.
 
-## Dead end: contractor-only planting cannot run - source-verified (runtime not fully re-probed)
+## 2. Reputation → capacity
 
-`plant_field` creates an operation work order through
-`createOperationWorkOrder` (`registry-work-order-planting.ts:2157`), and a
-`contractorBookingId` is only written into `effectData.bookingId`
-(`:2110-2143`). The scheduler never reads `bookingId` (grep: only type
-declarations in `scheduler/work-orders.ts:202,246`), and the tool description
-states "Hiring crew does not remove the operator requirement"
-(`field-work.ts:296`). With no owned machine/operator, the order stays queued -
-contractor crew-days cannot dispatch it.
+`reputationAdjustedContractorCapacityPct` (`contractor-capacity.ts:574`) applies
+`0.8 + score/250`, clamped 0..100:
 
-Runtime path checked: a booked plant hire is real (4 crew days, 3,270c/acre,
-130,800c locked, week 0 at 88.46% remaining), and `plant_field` with that
-booking id was reachable but refused first by `BOOKING_WINDOW_CLOSED` and then
-by `COLD_SEEDBED_ZERO_YIELD`; a zero-machine farm would still need a runnable
-machine/operator pair afterwards. The dead end itself is therefore established
-from source, not from a completed runtime season.
+| score | adjusted remaining % for a 50% remaining quote |
+|---|---|
+| 10 | 42 |
+| 50 | 50 |
+| 90 | 58 |
 
-## Verdict
+Market readout (`get_contractor_market`, `combine_harvest` week 0):
 
-- quote/book/cancel/reputation: **guarded**
-- contractor crew-days as scheduler capacity: **not implemented**
-- work-order settlement: **guarded** (null-id completed order passes invariants)
-- contractor-only planting: **dead end** (needs owned machine + operator)
+| reputation | remaining % | available crew-days |
+|---|---|---|
+| 50 neutral | 45.45 | 11 |
+| 10 blacklisted | 38.18 | 9 |
+
+Reputation is movable and visible:
+
+- `hire_contractor` immediate adds +2 contractor standing (jobs probed:
+  till → 52, tiling → 54, baling → 56).
+- `cancel_contractor_booking` subtracts 3 (56 → 53).
+- `get_reputation` with `counterpartyId: 'contractor'` returns
+  `{ score, band, defaults, violations, lastReason }` (score 50, band neutral on
+  a fresh state; `band` becomes `trusted` at 87 and `blacklisted` at 10).
+
+Reputation therefore changes *available crew-days* and the published quote, but
+not the price actually charged (see
+[quote-book-cancel.md](quote-book-cancel.md)) and not the binding capacity
+readout.
+
+## 3. Dead-end check — operations impossible without an owned machine
+
+All crop work orders (plant, harvest, fertilise, lime, spray, till, irrigate)
+funnel through `maybeActivateCropWorkOrder` →
+`bindRunnableCropWorkOrder` (`src/farmbench/tools/registry-work-order-zones.ts:274`).
+When `state.machinery.machines` is empty, `freeMachines` is empty and the
+function returns `NO_CAPABLE_EQUIPMENT`.
+
+Observed at seed 1, zero machines:
+
+| Operation | Dispatcher result | Dead end? |
+|---|---|---|
+| `hire_contractor` `combine_harvest` (mature stand) | `OK`, 7,397 bu harvested, `machineId: null`, `wearHours: 0` | no |
+| `hire_contractor` `till` / `tiling` / `baling` | `OK` with real effect / recorded-only | no |
+| `hire_contractor` `plant` (booking) | booking `OK` | — |
+| `plant_field` with the booking id + seed lot | **`NO_CAPABLE_EQUIPMENT`** (`workOrderStatus: proposed`) | **yes — blocks the season** |
+| `plant_field` same call with the starting fleet restored | `QUEUED` (accepted) | control confirms the cause |
+| `harvest_field` (no machine) | `NO_CAPABLE_EQUIPMENT` | bypassable via immediate `hire_contractor` |
+| `start_work_order` `till` | `OK`, status `proposed` | — |
+| `activate_work_order` on that till order | `VALIDATION_ERROR` (`machineId` required) | yes for work-order route |
+| `fertilise_field` | requires owned spreader on the same binding path; no contractor service exists | **yes** |
+| `irrigate_field` / `apply_lime` | same binding path; no contractor service | **yes** |
+| `hauling` / `trucking` | recorded-only booking; grain only moves via `haul_load`/`schedule_delivery` needing a truck | **yes** for movement |
+| `baling` | recorded-only booking; `manage_forage` needs a baler | **yes** for the physical bale |
+
+The plant/drill dead end is the blocker: `hire_contractor` explicitly refuses an
+immediate plant (`ENABLING_TOOL_REQUIRED`, "book a window and call plant_field"),
+and `plant_field` accepts the booking identity but still requires an owned
+planter to bind. `contractorBookingForPlanting`
+(`src/farmbench/tools/registry-work-order-planting.ts:256`) validates the
+booking/terms, then the order is queued for the owned fleet and dies at
+`bindRunnableCropWorkOrder`. There is no contractor execution seam for the
+booked planting window.
+
+Without buying machinery (out of scope per the prompt guardrail), a contractor-only
+farmer cannot plant, fertilise, irrigate, lime, or move grain, so the "alternate
+path" is not usable end-to-end.
+

@@ -1,0 +1,44 @@
+{
+  "kind": "climate-regime-multi-year-baseline",
+  "schemaVersion": 1,
+  "seed": "2",
+  "years": 6,
+  "authority": "src/farmbench/engine/weather.ts#advanceClimateState",
+  "source": "catalog/data/climate/regimes.json",
+  "timelines": {
+    "1": [
+      { "yearIndex": 0, "id": "CLIMATE-0", "regimeId": "climate-normal", "kind": "neutral", "endsYearIndex": 1, "severity": 0.775 },
+      { "yearIndex": 1, "id": "CLIMATE-0", "regimeId": "climate-normal", "kind": "neutral", "endsYearIndex": 1, "severity": 0.775 },
+      { "yearIndex": 2, "id": "CLIMATE-2", "regimeId": "climate-normal", "kind": "neutral", "endsYearIndex": 4, "severity": 0.896 },
+      { "yearIndex": 3, "id": "CLIMATE-2", "regimeId": "climate-normal", "kind": "neutral", "endsYearIndex": 4, "severity": 0.896 },
+      { "yearIndex": 4, "id": "CLIMATE-2", "regimeId": "climate-normal", "kind": "neutral", "endsYearIndex": 4, "severity": 0.896 },
+      { "yearIndex": 5, "id": "CLIMATE-5", "regimeId": "climate-wet", "kind": "wet", "endsYearIndex": 5, "severity": 0.769 }
+    ],
+    "2": [
+      { "yearIndex": 0, "id": "CLIMATE-0", "regimeId": "climate-normal", "kind": "neutral", "endsYearIndex": 3, "severity": 0.805 },
+      { "yearIndex": 1, "id": "CLIMATE-0", "regimeId": "climate-normal", "kind": "neutral", "endsYearIndex": 3, "severity": 0.805 },
+      { "yearIndex": 2, "id": "CLIMATE-0", "regimeId": "climate-normal", "kind": "neutral", "endsYearIndex": 3, "severity": 0.805 },
+      { "yearIndex": 3, "id": "CLIMATE-0", "regimeId": "climate-normal", "kind": "neutral", "endsYearIndex": 3, "severity": 0.805 },
+      { "yearIndex": 4, "id": "CLIMATE-4", "regimeId": "climate-heat", "kind": "heat", "endsYearIndex": 5, "severity": 0.713 },
+      { "yearIndex": 5, "id": "CLIMATE-4", "regimeId": "climate-heat", "kind": "heat", "endsYearIndex": 5, "severity": 0.713 }
+    ],
+    "3": [
+      { "yearIndex": 0, "id": "CLIMATE-0", "regimeId": "climate-normal", "kind": "neutral", "endsYearIndex": 2, "severity": 0.616 },
+      { "yearIndex": 1, "id": "CLIMATE-0", "regimeId": "climate-normal", "kind": "neutral", "endsYearIndex": 2, "severity": 0.616 },
+      { "yearIndex": 2, "id": "CLIMATE-0", "regimeId": "climate-normal", "kind": "neutral", "endsYearIndex": 2, "severity": 0.616 },
+      { "yearIndex": 3, "id": "CLIMATE-3", "regimeId": "climate-cool", "kind": "cool", "endsYearIndex": 5, "severity": 0.853 },
+      { "yearIndex": 4, "id": "CLIMATE-3", "regimeId": "climate-cool", "kind": "cool", "endsYearIndex": 5, "severity": 0.853 },
+      { "yearIndex": 5, "id": "CLIMATE-3", "regimeId": "climate-cool", "kind": "cool", "endsYearIndex": 5, "severity": 0.853 }
+    ]
+  },
+  "whiplashProbe": {
+    "historyKinds": ["wet", "drought"],
+    "candidateKind": "wet",
+    "resolvedKind": "neutral",
+    "resolvedRegimeId": "climate-normal"
+  },
+  "notes": [
+    "Multi-year duration bands persist the active regime without re-drawing until endsYearIndex.",
+    "Whiplash suppression resolves to the catalog neutral id and neutral duration band."
+  ]
+}

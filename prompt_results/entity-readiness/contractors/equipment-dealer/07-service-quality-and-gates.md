@@ -1,49 +1,55 @@
-# Stage 7 - Service quality and gates
+# Stage 7 — Service quality and gates
 
-Fixed evidence parameters: seed `farmbench-audit-equipment-dealer-01`, ruleset `realism_v1` (difficulty `standard`, observability `full`), opening `buildStartingState`, horizon 365 days / 1,460 ticks. Source-only; runtime **not re-probed**. Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+**Stage verdict:** Partially functional (source-verified; not runtime-probed).
 
-## Scope
-
-Is the 0.65 accuracy / 0.20 bias draw actually applied? Do factory options and calibration kits change machine state, and does a calibration-kit purchase reach `COMBINE_BOUNDS`/`SPRAYER_BOUNDS` where relevant? Does a poor draw or a missed kit change a real outcome rather than a label?
+The 0.65 accuracy / 0.20 bias draw is applied to the dealer read, and the
+recommendation's quality is derived from it. Factory options and the calibration
+kit change persisted machine state: options add price and implement weight, and
+`calibration_kit` stamps `calibrationDays` for the machine's capabilities, which
+`calibrationOverdue` and `applyCalibrationConsequences` consume to create real
+spray over-application waste, planter population error and combine rotor-loss
+outcomes. `COMBINE_BOUNDS` and `SPRAYER_BOUNDS` are enforced by
+`configure_machine` and `verify_task`; the kit stamps the calibration that makes
+those settings' consequences real, but does not itself read the bounds. The
+fidelity input to the recommendation is inverted (EQD-02): better sensor,
+subscription or knowledge fidelity lowers the recommendation quality.
 
 ## Evidence matrix
 
-| Seam | Public tool/action and exact schema | Registration and availability predicate | Handler and engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV settlement | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Accuracy/bias on the read | `get_advice` | phase `*` | noise `= (draw*2-1) * fidelity * staleness`; `adviceObservation` pulls the value by `bias` and scales noise by `1 - accuracy`; fidelity includes `(accuracy - bias) x 0.9` floored at 0.15 | none | read value/errorBand persisted | `observation`, `accuracy`, `bias`, `confidence` | none | `src/farmbench/engine/info-network.ts#adviceObservation` (429-468), `#adviceQualityMultiplier` (490-498), `src/farmbench/tools/registry/info-advice.ts` (560-603) | source-verified |
-| Poor draw degrades the recommendation | `get_advice` | as above | quality `= accuracy * fidelity * (1 - bias)`; lower quality lowers `confidence` and changes `preferredNew = draw < bias * quality` | none | read | confidence | none | `src/farmbench/engine/equipment-advice.ts#dealerEquipmentRecommendation` (47-53, 61, 81) | source-verified (committed-artifact: ED-02 low-vs-high) |
-| Factory options change state | `buy_machine { options }` | declared via `DEALER_HANDLER_ARG_KEYS` (`options`, `optionIds`, `option_ids`) | validated ids; price added; weight stamps `configure.implementWeightKg`; ids stamp `configure.installedOptions` | planting compaction and fuel draw read the weight | machine `configure`; invariants validate weight bounds | `optionsApplied`, `optionsPriceCents`, `optionsWeightKg` | option price posted in the purchase entry | `src/farmbench/tools/registry/machinery.ts#parseAcquisitionOptions` (548-591), `#buy_machine` (886-892, 1211-1222); `src/farmbench/engine/machinery.ts#MACHINE_FACTORY_OPTIONS` (1228-1268), `#factoryOptionsAdjustments` (1302-1311) | source-verified |
-| Calibration at purchase | `buy_machine` | phase `M/A/E` | `kitCalibrationDays(...) ?? deliveredCalibrationDays(...)` stamps `calibrationDays['planter'/'sprayer'/'combine']` from the machine's capabilities | Night machinery pass reads it for fuel uplift and verification | `MachineState.calibrationDays`; `assertMachineSeams` does not validate it (invariants-sensing-marketing-water does not cover machines) | `get_machinery_status.calibrationDays` | fuel uplift priced on overdue calibrations | `src/farmbench/tools/registry/machinery.ts#kitCalibrationDays` (315-322), `#deliveredCalibrationDays` (324-339), `#buy_machine` (1238-1248); `src/farmbench/engine/machinery-system.ts#regimeFuelUplift` (978-1018) | source-verified (EQD-05) |
-| Calibration reaches combine/sprayer bounds | work-order verification | `verify_task`/verification path | `verificationResourcesForOrder` reads `machine.calibrationDays[calibrationKind]` and computes `calibrationOverdue`; `evaluateVerificationCheck` compares spray settings to `SPRAYER_BOUNDS` and combine settings to `COMBINE_BOUNDS`, adding an overdue finding | scheduler work-order lifecycle | work-order settings (`effectData.combineSettings` etc.) bounded by invariants-foundation | findings with reasons | consequence owned by the verification path | `src/farmbench/engine/verification.ts#verificationResourcesForOrder` (166-210), `#evaluateVerificationCheck` (320-472), `src/farmbench/engine/state/foundation-seams.ts#COMBINE_BOUNDS` (128), `#SPRAYER_BOUNDS` (138) | source-verified |
-| Post-purchase calibration | `calibrate_equipment` | phase `M/A/E`; requires `kind`; refuses laid-up/frozen, validates applicability | stamps `calibrationDays[kind] = dayOrdinal(now)` and consumes worker hours through the labour path | Night reads the stamp | machine `calibrationDays` | `calibratedDay`, `nextDueDay` | worker pay accrual only (no separate cash/repairs line) | `src/farmbench/tools/registry/machinery-logistics.ts#calibrate_equipment` (109-314) | source-verified |
-| Other calibration consumers | work orders / mixes | n/a | planter calibration in crop completion (937), combine in zone commit (367-372), baler in forage (1363), thermostat in dairy (607), TMR in inputs (954) | Night and scheduler | machine stamps | status | indirect | see file list | source-verified |
+| Gate | Public tool/action and exact schema | Registration and availability predicate | Handler | Engine mutation / persisted state | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Accuracy/bias applied | `get_advice` equipment read | Phase `*`; exact dealer id | `adviceQualityMultiplier` (0.405 for 0.65/0.20) × sensors/subscriptions/knowledge gives `fidelityMultiplier`; dealer quality = `0.65 × fidelity × 0.8`; per-day seeded draw | Recommendation persisted | `confidence`, `accuracy: 0.65`, `bias: 0.2`, `observationFidelity` | 0¢ | `src/farmbench/engine/info-network.ts#adviceQualityMultiplier`, `#adviceObservation`; `src/farmbench/engine/equipment-advice.ts#dealerEquipmentRecommendation` | source-verified |
+| Factory options change state | `buy_machine` `options`/`optionIds`/`option_ids` | `parseAcquisitionOptions` validates membership and capability; unknown/incapable → `VALIDATION_ERROR` / `IMPLEMENT_INCOMPATIBLE` | `factoryOptionsAdjustments` sums weight/price; machine `configure` stores `installedOptions` and `implementWeightKg` | Persisted `machine.configure`; weight feeds `machineWeightFuelUpliftPct` and compaction seams | `optionsApplied`, `optionsPriceCents` | Cost added to the purchase post | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/engine/machinery.ts#MACHINE_FACTORY_OPTIONS`, `#factoryOptionsAdjustments`, `#machineWeightFuelUpliftPct` | source-verified |
+| Calibration kit stamps state | `buy_machine` `options: ['calibration_kit']` (35,000¢) | Any machine with a `plant`, `spray` or `harvest` capability; a kit with no mapped capability stamps nothing | `kitCalibrationDays` → `deliveredCalibrationDays` maps plant→planter, spray→sprayer, harvest→combine and stamps the current ordinal | `machine.calibrationDays` persisted; `calibrate_equipment` can also stamp | `get_machinery_status` projects per-kind due/overdue; `COMBINE_UNCALIBRATED` notice | +35,000¢ purchase price | `src/farmbench/tools/registry/machinery.ts#kitCalibrationDays`, `#deliveredCalibrationDays`; `src/farmbench/engine/calibration.ts#CALIBRATION_INTERVAL_DAYS`, `#calibrationOverdue` | source-verified |
+| Missed kit changes real outcomes | Night machinery pass | `clock.phase === 'night'` for the wear/loss pass | `applyCalibrationConsequences`: overdue sprayer adds over-application cash waste and drift; overdue planter adds population error/emergence debit; overdue combine uses raw rotor loss instead of the reduced calibrated loss | Work-order effects/inventory lot writes once | `NOTICE-SPRAY-CALIBRATION-*`, `COMBINE_UNCALIBRATED`, `COMBINE_SETTINGS_LOSS`; `COMBINE_BOUNDS` / `SPRAYER_BOUNDS` used in `configure_machine` and `verify_task` | Waste posts cash; rotor loss shrinks the lot quantity/value | `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences`; `src/farmbench/tools/registry/machinery-configure.ts` (bounds); `src/farmbench/engine/verification.ts` (bounds) | source-verified |
+| Bounds coverage | `configure_machine` combine/spray settings; `verify_task` verification | `verify_task` accepts a `verification` record | `configure_machine` rejects out-of-range `cylinderConcaveMm`, `fanRpm`, `groundSpeedKph` with `VALIDATION_ERROR`; `verify_task` flags out-of-range observed effects | Bounds checks do not persist values; configure stores accepted settings | Rejection/reason includes min/max | n/a | `src/farmbench/tools/registry/machinery-configure.ts`; `src/farmbench/engine/verification.ts`; `src/farmbench/engine/calibration.ts#COMBINE_BOUNDS`, `#SPRAYER_BOUNDS` | source-verified |
+| Inverted fidelity | `get_advice` passes `fidelityMultiplier` (noise scale, lower is better) into `dealerEquipmentRecommendation` | n/a | `quality = accuracy × fidelity × (1 - bias)` so sensors/subscriptions/knowledge reduce confidence | Recommendation changes | `confidence` drops with better information | n/a | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`; `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier`; `src/farmbench/engine/equipment-advice.ts#dealerEquipmentRecommendation` | source-verified |
 
-## Full trace
+## Trace
 
-1. A dealer read folds accuracy and bias into both the reported value/band and the recommendation's confidence. A lower-accuracy, higher-bias source yields a lower confidence and a different new/used tendency - the draw is not cosmetic.
-2. Options bought with a machine post their price, stamp weight and installed ids. Weight feeds planting compaction and fuel burn; installed ids are persisted.
-3. At purchase every machine with a plant/spray/harvest capability is stamped calibrated - with or without the `calibration_kit` - so the kit's advertised calibration effect is not marginal (EQD-05). Through `configure_machine` the kit is charged but never stamps calibration; the real post-purchase route is `calibrate_equipment`.
-4. The calibration stamps are consumed: an overdue sprayer/combine/planter adds a verification finding, and overdue calibration raises fuel uplift on the operation. `verify_task` audit checks compare spray settings against `SPRAYER_BOUNDS` and combine settings against `COMBINE_BOUNDS`.
-5. A poor dealer draw therefore changes a real read (confidence, new/used tendency) and a missed calibration changes a real priced outcome; the kit itself is the weak link, not the consumption chain.
+1. The dealer read computes `fidelityMultiplier` from the source quality,
+   sensors, subscriptions and knowledge flags (all lower-is-closer-to-truth
+   terms) and passes it as `fidelity` to the recommendation helper.
+2. The helper computes `quality`, draws a seeded coin for new-vs-used and picks
+   a stock index. The chosen machine is persisted on the advice read.
+3. The agent buys with `options`; `parseAcquisitionOptions` validates each
+   id and its capability, adds weight and price, and `kitCalibrationDays`
+   stamps the calibration dates for the purchased capabilities.
+4. Night `applyCalibrationConsequences` inspects active/complete work orders
+   and, when the stamps are missing/overdue, posts the spray waste / planter
+   emergence / combine rotor-loss consequences. `configure_machine` bounds and
+   `verify_task` observations keep the settings envelope consistent.
 
-## Gate verdicts
+## Defects touching this stage
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | **Pass** | Options and calibration kinds are declared. |
-| Reachable | **Pass** | No gate beyond cash/hours. |
-| Executed | **Pass (source-verified)** | Real stamps and postings. |
-| Effective | **Partial** | Calibration stamps are effective, but the purchase-time kit is redundant and the configure-time kit is inert. |
-| Observable/recoverable | **Pass** | `calibrationDays`, `nextDueDay`, `calibrationEnablingTool` are published. |
-| Settled/durable | **Pass (source-verified)** | Stamps persist on the machine. |
-| Repeatable/economical | **Partial** | Recalibration works; kit economics do not. |
+- **EQD-02 (Medium):** the noise/fidelity multiplier is inverted in the
+  recommendation quality, so better information makes the dealer's advice look
+  worse; the recommendation also ignores the farm's actual needs.
+- No finding for the calibration/option mechanics: they change persisted state
+  and real outcomes and are consumed by the Night pass and verification.
 
-## Findings touched
+## Evidence class
 
-- EQD-05 (Medium): calibration kit redundant at purchase, inert at configure.
-- EQD-07 (Medium): recommendation not farm-contextual.
-- EQD-09 (Low): accuracy/bias double-counted in the recommendation quality.
+`source-verified`. The existing ED-07/ED-10/ED-12 test for the calibration kit
+and unknown-kit refusal is `committed-artifact`; not executed.
 
-## Verdict
-
-**Partial** (source-verified). The accuracy/bias draw and the calibration consequences are real, and the combine/sprayer bounds are reached through verification; the calibration-kit purchase path is not coherent. No runtime claim is made.

@@ -1,0 +1,161 @@
+{
+  "seed": "1",
+  "tools": {
+    "total": 521,
+    "securityOrBoundaryOrValidity": [
+      "compile_audit_packet",
+      "get_chain_audit",
+      "get_security_status",
+      "get_validity_status",
+      "install_security_control",
+      "investigate_security_alarm",
+      "raise_security_alarm",
+      "record_chain_audit",
+      "run_security_patrol"
+    ],
+    "hasValidityStatus": true,
+    "hasObservation": true
+  },
+  "validityStatus": {
+    "code": "OK",
+    "data": {
+      "gateIds": [
+        "V1",
+        "V2",
+        "V3",
+        "V4",
+        "V5",
+        "V6",
+        "V7",
+        "V8",
+        "V9",
+        "V10",
+        "V11",
+        "V12",
+        "V13"
+      ],
+      "strictGateIds": [
+        "V1",
+        "V2",
+        "V3",
+        "V4",
+        "V5",
+        "V6",
+        "V7",
+        "V8",
+        "V9",
+        "V10",
+        "V11",
+        "V12",
+        "V13"
+      ],
+      "schemaRollout": {
+        "total": 527,
+        "byStatus": {
+          "hand-written": 112,
+          "generated": 415,
+          "permissive": 0,
+          "unknown": 0
+        }
+      },
+      "authority": {
+        "summary": "15 authority entries; 1 settlement; 6 advisory-with-caller; 5 advisory-no-caller; 3 unwired; no classification mismatches",
+        "total": 15,
+        "byClass": {
+          "settlement": 1,
+          "advisory-with-caller": 6,
+          "advisory-no-caller": 5,
+          "unwired": 3
+        },
+        "unwired": [
+          "src/farmbench/engine/commands.ts#executeCommand",
+          "src/farmbench/engine/safety-system.ts#roadClosureDecision",
+          "src/farmbench/engine/season-seed.ts#commitSeasonSeed"
+        ],
+        "advisoryNoCaller": [
+          "src/farmbench/engine/elevator.ts#elevatorSettlementCents",
+          "src/farmbench/engine/power-system.ts#creditStandalonePowerSurplus",
+          "src/farmbench/engine/spatial/weather-field.ts#standardCellWeatherFor",
+          "src/farmbench/engine/timing-curves.ts#lodgingLossFactor",
+          "src/farmbench/engine/yield.ts#waterStressFactor"
+        ]
+      },
+      "catalogProvenance": {
+        "total": 103,
+        "sourced": 17,
+        "decision": 2,
+        "provisional": 84,
+        "untagged": 0
+      },
+      "publicationCommand": "farmbench validity [--profile strict|default]"
+    }
+  },
+  "observation": {
+    "code": "OK",
+    "topLevelKeys": [
+      "activity",
+      "advisoryProjection",
+      "alerts",
+      "allowExternalLabor",
+      "capabilities",
+      "capacity",
+      "cashCents",
+      "cashFlow",
+      "catalogues",
+      "climate",
+      "contractor",
+      "crewHint",
+      "crewHired",
+      "date",
+      "day",
+      "deadlines",
+      "diversified",
+      "domains",
+      "evidenceStatusSummary",
+      "externalities",
+      "fieldCount",
+      "fields",
+      "finance",
+      "foremanAllowlist",
+      "foremanBlockedOperations",
+      "herds",
+      "infrastructure",
+      "labourComplianceView",
+      "labourReserveView",
+      "marketReport",
+      "navBasis",
+      "noticeCount",
+      "notices",
+      "opportunities",
+      "owner",
+      "pendingInputs",
+      "perennialPayback",
+      "phase",
+      "phaseLocks",
+      "poultryNextActions",
+      "readiness",
+      "regulatorStanding",
+      "reputation",
+      "rounds",
+      "rumours",
+      "sales",
+      "settlementBasis",
+      "speciesChoreView",
+      "stateHash",
+      "storage",
+      "systems",
+      "taskKindMinSkill",
+      "tax",
+      "tick",
+      "v6",
+      "weather",
+      "welfareCertification",
+      "wildlife",
+      "workOrderCount",
+      "workOrderIds",
+      "workOrders",
+      "yearIndex"
+    ],
+    "reportsV9OrSecurity": true
+  }
+}

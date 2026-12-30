@@ -1,55 +1,58 @@
-# Stage 4 - Scoring effect of `npc-hansen` capacity
+# Stage 4 — Scoring effect
 
-**Fixed context (recorded, not probed):** seed `1`; ruleset `realism_v1`; opening `standard` (`CANONICAL_OPENING_ID`); horizon 365 days / 1 crop year / 1,460 ticks. No runtime probe was authorized or performed; no tests or check chain were run.
+Does `NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY` price NPC capacity into scoring
+only when the arena is live, and does an absent arena stay bit-identical?
 
-**Evidence classes:** *source-verified*, *committed-artifact*, *runtime-probed* (none), *historical*.
-
-## Verdict: partially functional - the lever fires, but as an undisclosed constant
-
-`scoreFarmRun` does apply `npcCapacityNavAdjustmentCents` and returns unchanged NAV when no arena exists, so the previously reported dead lever is genuinely wired. In the shipped arena, however, occupancy is always exactly 100%, so the adjustment is always the maximum 20 bps of NAV - a constant, not an occupancy signal. It is written into `environmentalQuality` after `computeNav`/`forcedLiquidationBreakdown` have folded their haircuts, it is applied to the opening state as well as the terminal state, and it is invisible to `get_nav_breakdown`, `computeNav` and `NAV_BUCKET_PRODUCERS`. It therefore creates a second NAV authority rather than a priced NPC capacity effect.
-
-## Intent read from the design docs
-
-- `lat.md/architecture.md` ("Run scoring"): `scoreFarmRun` folds the same NAV components twice (holding and forced) at opening and terminal; `bankruptcyReason` is authoritative; an elevator-occupancy adjustment is folded into the `environmentalQuality` bucket before profit is `terminal.total - opening.total`; `SCORING_POLICY_HASH` pins every score-affecting policy input.
-- `lat.md/scoring.md` ("NAV and outcomes" and "Bucket producers and basis labels"): `NAV_BUCKET_PRODUCERS` records the producer seam for every optional `NavBreakdown` field; all have a live writer; `NAV_BUCKET_BASES` labels each bucket's basis. `FORCED_LIQUIDATION_HAIRCUTS` is the sole liquidation authority and `environmentalQuality` has a haircut of `0` because it is book-only.
-- `lat.md/enterprise-economics.md` ("Ancillary income"): custom work is capped and priced through `ancillaryIncomeCents`/`cappedAncillaryIncomeCents`; `NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY` is the published NPC-capacity constant.
+**Result: Partial (source-verified).** The lever is live and arena-gated, but it
+is not the single NAV authority: `computeNav`-based surfaces and the forced
+liquidation payout omit it (**NH-M1, Medium**). No runtime probe.
 
 ## Evidence matrix
 
-| Gate | Claim | Verdict | Evidence class | Exact symbol |
-|---|---|---|---|---|
-| Exposed | The adjustment is reachable through the published score, not a tool argument | verified | source-verified | `src/farmbench/engine/scoring.ts#scoreFarmRun` |
-| Reachable | Gated on `state.competitors` and a positive NAV | verified | source-verified | `#npcCapacityNavAdjustmentCents` (line 1255) |
-| Executed | Applied to opening holding/forced and terminal holding/forced | verified | source-verified | `scoreFarmRun` lines 1317-1342 |
-| Effective | Changes the reported NAV/score | verified | source-verified | `#withNpcCapacityAdjustment` adds to `environmentalQuality` and `total` |
-| Effective | Absent arena is bit-identical | verified | source-verified | `#npcCapacityNavAdjustmentCents` returns `0`; `#withNpcCapacityAdjustment` returns the same object for `0` |
-| Effective | Adjustment varies with real occupancy | **no: always 20 bps** | source-verified | slots are 5,000/5,000 every day (stage 3) |
-| Observable | Disclosed through `get_nav_breakdown` / observation | **no** | source-verified | `computeNav`/`computeDetailedNav` do not call the adjustment; `NAV_BUCKET_PRODUCERS` does not name it |
-| Settled / durable | Consistent with the dual-basis haircut policy | **no** | source-verified | `FORCED_LIQUIDATION_HAIRCUTS.environmentalQuality = 0`, but the adjustment is injected after the fold |
-| Repeatable | Deterministic | verified | source-verified | pure function of slots and NAV |
+| Requirement | Public surface / predicate | Handler & engine mutation | Persisted state / invariants | Observation / alert | Ledger & NAV | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|
+| Published rate | — | `NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY = 20` | — | — | — | `src/farmbench/engine/competitor-arena.ts#NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY` | `source-verified` |
+| Occupancy authority | — | `npcCapacityOccupancyRatio(arena)` = Σbooked / Σcapacity over `elevatorSlots`; `0` when arena undefined or capacity ≤ 0 | — | — | — | `src/farmbench/engine/competitor-arena.ts#npcCapacityOccupancyRatio` | `source-verified` |
+| Adjustment authority | — | `npcCapacityNavAdjustmentForArena(arena, navTotalCents)`: `0` when nav ≤ 0 or occupancy ≤ 0; else `bps = round(occ × 20)` and `−round(nav × bps / 10 000)` | — | — | — | `src/farmbench/engine/competitor-arena.ts#npcCapacityNavAdjustmentForArena` | `source-verified` |
+| Terminal scoring | `scoreFarmRun` (terminal, holding/forced, bankruptcy gate) | opening adjustment hard-coded 0; terminal adjustment computed on `terminalBasis` and added via `withNpcCapacityAdjustment`; bucket `npcCapacityAdjustmentCents` in `navAssetTotalCents` | — | — | NAV only (no ledger entry); holding bases carry it | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#npcCapacityNavAdjustmentCents`, `#withNpcCapacityAdjustment` | `source-verified` |
+| Live NAV views | `get_nav_breakdown`, `get_observation.finance.navCents` | `navFor` / `withNpcCapacityAdjustmentForState` add the same adjustment to both holding and forced | — | `get_nav_breakdown` publishes `npcCapacityAdjustmentCents`; `get_observation` reads `terminalNavCents` → `scoreFarmRun` | NAV only | `src/farmbench/engine/state/nav.ts#navFor`, `src/farmbench/tools/registry/observability.ts#getNavBreakdown`, `src/farmbench/engine/observe.ts#buildObservation` | `source-verified` |
+| Relative ranking agrees | `get_competitors.relativeNavRows` | `relativeNavRanking` applies `npcCapacityNavAdjustmentForArena` to the farm NAV before sorting | — | rank rows | NAV only | `src/farmbench/runner/competitors.ts#relativeNavRanking` | `source-verified` |
+| NPC capacity into NPC return | — | `advanceCompetitorDayEconomics` adds `customWorkBps = round(bookedCapacityUnits / 5000 × 20)` (7 bps/day for `npc-hansen`) plus a bounded capacity term | — | — | persisted NPC NAV | `src/farmbench/engine/competitor-arena.ts#advanceCompetitorDayEconomics` | `source-verified` |
+| Absent arena is neutral | — | `npcCapacityOccupancyRatio(undefined) = 0` → adjustment `0`; `withNpcCapacityAdjustment` returns the same object when the adjustment is 0 | — | — | bit-identical | `src/farmbench/engine/scoring.ts#withNpcCapacityAdjustment`, `src/farmbench/engine/competitor-arena.ts#npcCapacityOccupancyRatio` | `source-verified` |
+| Single NAV authority | `get_observation` vs dispatcher receipt vs credit vs settlement | `facade.ts#computeNavSnapshot`, `tools/registry/finance.ts` underwriting, `engine/finance/lending-night.ts` covenant check and `engine/scoring.ts#terminalSettlementPayout` read raw `computeNav`/`forcedLiquidationBreakdown` | — | — | two different NAV figures for the same state | `src/farmbench/engine/facade.ts#computeNavSnapshot`, `src/farmbench/engine/scoring.ts#terminalSettlementPayout` | `source-verified` (defect NH-M1) |
 
-## Complete trace
+## Source-derived numbers for the shipped catalog
 
-| Trace element | Detail | Evidence class |
-|---|---|---|
-| Public tool / action and exact schema | No dedicated tool. The score is produced by `scoreFarmRun` on run results/manifests; the agent-visible NAV reads are `get_nav_breakdown` (`observability` domain, order 6.6) and the `nav` observation. `end_phase` advances the state that is later scored. | source-verified |
-| Registration and availability predicate | `get_nav_breakdown` is a read-only `'*'` tool with no prerequisite; the scoring function is internal to the engine. | source-verified |
-| Handler | `scoreFarmRun(openingState, terminalState, outcome?, pricers?)` -> `computeNav` / `forcedLiquidationBreakdown` -> `npcCapacityNavAdjustmentCents` -> `withNpcCapacityAdjustment` -> `{opening, terminal, profitCents, profitable, outcome, openingBases, terminalBases, ...}`. | source-verified |
-| Engine mutation | None (pure). | source-verified |
-| Scheduler / Night caller | Season attempt scoring (`src/farmbench/season/attempt.ts`) and snapshot/leaderboard paths consume the breakdown; no tick caller. | source-verified |
-| Persisted state and invariants | Breakdown travels in run results/manifests (`src/farmbench/runner/results.ts` schemas). No state invariant covers it. | source-verified |
-| Observation / alert | Not surfaced by `get_nav_breakdown`; the adjusted totals appear only in the score record. | source-verified |
-| Ledger / NAV settlement | `-round(navTotal x bps/10,000)`, `bps = round(occupancy x 20)`, `occupancy = min(1, booked/capacity)` over the seven slots. Opening adjustment is computed from the opening holding total and applied to both opening bases; terminal adjustment is computed from the selected terminal basis and applied to both terminal bases. | source-verified |
-| Exact source symbol | `src/farmbench/engine/scoring.ts#npcCapacityNavAdjustmentCents`, `#withNpcCapacityAdjustment`, `#scoreFarmRun`; constant `src/farmbench/engine/competitor-arena.ts#NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY` | source-verified |
+- `occupancy = 7 × 4000 / (7 × 5000) = 0.80`
+- `bps = round(0.80 × 20) = 16`
+- terminal adjustment = **−16 bps of terminal NAV** (e.g. −1,600 c per 100,000 c)
+- `npc-hansen` daily return build: `2` (conservative) + `7`
+  (`customWorkBps`) + `12` (`min(20, 3 + 6 + 3)` capacity band) + `noise ∈ [−2,2]`
+  + `marketReturnBps ∈ [−50,50]`
 
-## Arithmetic
+The adjustment is deliberately charged once at settlement: `scoreFarmRun`
+hard-codes the opening adjustment to 0, so the opening mark is the start-of-run
+holding value.
 
-- Occupancy: `35,000 / 35,000 = 1` -> `bps = 20` -> adjustment `= -0.2% x NAV`.
-- On the committed seed-1 reference opening mark of `35,110,638` cents (committed artifact, ruleset labelled `standard`) that is `-70,221` cents. Whether that artifact already includes the adjustment cannot be established without a probe.
-- Because both opening and terminal are adjusted, the reported profit is `(terminal - opening) x 0.998`: a losing run looks less bad and a winning run looks less good. There is no absolute capacity cost.
+## Inconsistency (NH-M1)
 
-## Findings
+Multiple NAV readers bypass the adjustment:
 
-- **NH-11 (Medium)** - the NPC capacity NAV adjustment is a constant 20 bps post-hoc write into `environmentalQuality`, outside `computeNav`/`forcedLiquidationBreakdown` and `NAV_BUCKET_PRODUCERS`, applied to the opening state and to both bases using one basis's amount, and it bypasses the forced-basis haircut policy (which prices `environmentalQuality` at 0 for positive value but preserves negative write-downs). Fix: `src/farmbench/engine/scoring.ts` - either make it a named `NavBreakdown` bucket with a producer entry and a basis label, compute it per basis from that basis's total, and apply it only to the terminal state, or price an absolute per-booked-day opportunity cost instead of a percentage of NAV. Regression: positive - `get_nav_breakdown` and `scoreFarmRun` agree on the bucket for an arena run, and a no-arena run is byte-identical; negative - the adjustment never exceeds 20 bps and never applies to opening.
+- `src/farmbench/engine/facade.ts#computeNavSnapshot` (used for dispatcher
+  receipts `navCentsBefore` and the provider prompt's `navCents`);
+- `src/farmbench/tools/registry/finance.ts` underwriting (debt-to-asset, DSCR);
+- `src/farmbench/engine/finance/lending-night.ts` covenant and insolvency tests;
+- `src/farmbench/engine/scoring.ts#terminalSettlementPayout` (forced-liquidation
+  payout) uses `forcedLiquidationBreakdown` directly;
+- `src/farmbench/runner/lifecycle-drivers-environmental.ts` counterfactual NAV
+  bases.
 
-Runtime behaviour is **not re-probed**.
+With the shipped arena that is a 16 bp gap between the score/settlement mark
+and the operational/credit mark. It is bounded and never mints or destroys
+cash; it is a single-authority defect, not a money mint.
+
+## Ledger
+
+No ledger entry is posted for the NPC adjustment: it is a scoring mark, not
+cash. Forced-liquidation payout remains a ledger posting built from the
+unadjusted forced NAV (see NH-M1).

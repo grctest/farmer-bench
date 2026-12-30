@@ -1,79 +1,39 @@
-# Stage 8 — Profit, invariants and repeatability (`fertilizer-n`)
+# Stage 8 — Profit, invariants and repeatability
 
-Persona: seed `1` (declared), `realism_v1`, canonical `standard` opening,
-365-day horizon. Runtime behavior **not re-probed** (no dispatcher probe
-authorized). Claims are **source-verified** or explicitly labeled.
-
-**Stage result: not verifiable** (technical support is source-live; economics
-are not established).
-
-## Evidence matrix
-
-| Gate | Status | Evidence (exact symbol) | Class |
-|---|---|---|---|
-| E Exposed | pass | Purchase/application/read tools are registered; see stages 1-7 | source-verified |
-| R Reachable | pass | All prerequisites (cash, inventory, phase) have live enabling paths | source-verified |
-| X Executed | pass | Work orders complete through scheduler → `applyCropWorkOrderCompletion`; `runTick` drives systems | source-verified |
-| F Effective | pass | N changes soil, sufficiency, yield/quality and harvest export | source-verified |
-| O Observable | pass | N pools, applications, quotes and warnings are observable | source-verified |
-| S Settled | pass | `postLedgerEntry` balanced/onceKey; `assertStateInvariants` each tick; `scoreFarmRun` includes inventory/cash and NAV buckets | source-verified |
-| P Repeatable | **not verifiable** | Source state persistence guards exist, but no fixed-seed 365-day N-rate loop was executed; no N-rate counterfactual/entity-profitability evidence | not probed / source-only |
-
-## Reconciliation (source-derived, not measured)
-
-- **Cost side:** `placeInputOrder` prices `fertilizer-n` from the catalog row
-  (55c/lb) with state-derived index/shock/standing/bulk adjustments and posts
-  `costCents` once to `prepaid_expenses`/`cash`
-  (`input-market.ts#placeInputOrder`:662-933). Application consumes the lot and
-  posts `fertilizer`/`inventory` at book value
-  (`crop-operations.ts#applyFertilizerWorkOrder`:592-611). Caller price keys are
-  echoed in `ignoredArgs`, never used as cost.
-- **Benefit side:** delivered N enters `soil.nitrogenKgHa`
-  (`fertilizer.ts#fertilizerNutrientApplication` :79), is drawn by
-  `applyCropNutrientUptake` (crop-nutrients.ts:189-319), folds into
-  `nutrientQuality` → daily quality product → biological yield, and is exported
-  at harvest with corn removal 0.9 lb/bu (`nutrient-demand.ts:298`) against the
-  148 lb/ac reference (`corn.json:103`).
-- **Durability:** `runTick` (tick.ts:83-119) runs systems in canonical order,
-  checks summary invariants and `assertStateInvariants` (invariants.ts:127-186:
-  `assertFinance`, `assertLedger`, `assertNonNegative`, `assertWorkOrders`).
-  `scoreFarmRun` (scoring.ts:1291) scores opening vs terminal on both NAV bases;
-  inventory is summed at scoring.ts:771 and soil-quality buckets at
-  `environmentalQualityBreakdown`.
-- **Second season / boundary:** delivery `dueYearIndex` rollover
-  (`input-market.ts:883-906`), amendment/perennial duration stamps and
-  harvest-summary four-year retention (invariants `assertHarvestSummaryState`)
-  are source-live; a second `fertilizer-n` cycle would use the same work-order
-  idioms. No second-season run was executed.
-
-## Separate results
-
-- **Technical support:** source-live end to end, with defects F-N-1 through
-  F-N-4 and F-N-6 noted in [findings-and-fixes.md](findings-and-fixes.md).
-- **Economic viability:** **not established.** No fixed-seed N-rate
-  counterfactual or profitability floor was executed or committed for this
-  entity. The prompt explicitly forbids treating generic reference
-  profitability or a single seed as entity proof; a source-only audit cannot
-  claim runtime success. `lat.md/scoring.md` reports the committed reference
-  artifact on seed 3 (all three reference attempts `profitable:false`), which is
-  a **committed-artifact**, not evidence for `fertilizer-n` economics.
+Reconcile a fixed-seed year for `fertilizer-n` through purchase and application cost against the yield/quality gained, repeat a second season to prove state persistence and `assertStateInvariants` holds, and report technical support and economics separately.
 
 ## Complete trace
 
-- Public tool/action + schema, registration, handler, engine mutation,
-  scheduler/Night, persisted state/invariants, observation, ledger/NAV: chained
-  through stages 1-7; canonical anchors
-  `engine/tick.ts#runTick`, `engine/ledger.ts#postLedgerEntry`,
-  `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants`.
-- **Exact source symbols:** as tabled plus `engine/scoring.ts#computeNav`,
-  `#forcedLiquidationNav`, `#environmentalQualityBreakdown`;
-  `season/attempt.ts#terminalSettlementPosting` (forced basis only).
+| Element | Exact source |
+|---|---|
+| Tick | `src/farmbench/engine/tick.ts#runTick` — fixed `CANONICAL_SYSTEM_ORDER` (16 systems), full `assertStateInvariants` after every tick, summary cash/counter invariants every phase |
+| Ledger | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `assertLedger` (`invariants.ts:1310`) enforces balanced entries, unique posting ids and `cash` parity |
+| Inventory state | `state.inventory` lots reduce on application; `consumeFertilizerInventory` preserves remaining book value; `consumeFertilizer` (zoned) deducts only (F-N1) |
+| NAV | `scoring.ts#computeNav` (line 1141) sums lot `valueCents` (line 852) + prepaid (line 912); `#scoreFarmRun` (line 1408) computes holding/forced basis and `profitCents = terminal.total - opening.total` |
+| Invariants | `invariants.ts#assertStateInvariants` (line 256) includes `assertWorkOrders` fertilizer reservation check (lines 1150–1170) and `assertSoils` |
+| Persistence | `state.fields[].soil`, `zoneSoils`, `inventory`, `ledger`, `workOrders` are plain persisted `FarmState` fields; no in-memory-only fertilizer seam |
+| Season rollover | `advancePhase` / crop-year rollover keeps inventory and field state; `fields[].fieldHistory` and `harvestSummaries` carry over |
 
-## What a verification run would need (not performed)
+## Evidence matrix
 
-- Fixed seed `1`, `realism_v1`, canonical opening, 365-day horizon; order one
-  `fertilizer-n` lot, apply at a correct rate/stage, read soil N and harvest
-  delta, then repeat in a second year and assert invariants.
-- A careful-vs-control N-rate lens (0 vs MRTN band) measuring NAV/cash delta on
-  a profitable seed, with a negative control showing zero-N yield below ceiling.
-- None of this was run; no runtime-probed claims are made here.
+| Claim | Exact symbol | File:line | Evidence class | Result |
+|---|---|---|---|---|
+| One tick runs the fixed system set | `runTick` | `src/farmbench/engine/tick.ts:83` | source-verified | PASS |
+| Full invariant hub runs after each tick | `runTick` → `assertStateInvariants` | `src/farmbench/engine/tick.ts:122` | source-verified | PASS |
+| Fertilizer reservations cannot exceed inventory | `assertWorkOrders` | `src/farmbench/engine/state/invariants.ts:1150` | source-verified | PASS |
+| `inventory` and `prepaid` enter NAV | `collectRawSums` | `src/farmbench/engine/scoring.ts:852`, `:912` | source-verified | PASS |
+| Cost and yield enter profit | `scoreFarmRun` | `src/farmbench/engine/scoring.ts:1464` | source-verified | PASS |
+| **Zoned application expense is posted once** | `consumeFertilizer` (no ledger) | `src/farmbench/engine/crop-zone-commit.ts:2119` | source-verified | **FAIL (F-N2)** |
+| **Zoned application consumes the full ordered quantity** | `consumeFertilizer` (`?? 1`) | `src/farmbench/engine/crop-zone-commit.ts:2126` | source-verified | **FAIL (F-N1)** |
+| Ledger `inventory` reconciled against lot values | no invariant | `src/farmbench/engine/state/invariants.ts:1310` | source-verified | **not checked** |
+| Fixed-seed 365-day year reconciles N cost vs yield gain | not executed (no probe authorisation) | — | not evidenced | **N/E** |
+| Second-season persistence of N state | not executed | — | not evidenced | **N/E** |
+
+## Technical support vs economics
+
+- **Technical support:** partial. The tick, ledger, NAV and invariant machinery are present and would persist the entity; the default zoned path breaks the cost side of the loop (F-N2) and mints free inventory (F-N1).
+- **Economics:** not evidenced in this pass. No fixed-seed 365-day run was executed and no profitability claim is made. Source-derived arithmetic cannot prove a dispatcher path succeeds.
+
+## Gate verdict
+
+**Not verifiable (economics); partially functional (technical).** A plantable 365-day source path exists, but the cost reconciliation is defective on the default zoned path and no fixed-seed run was authorised to confirm terminal state.

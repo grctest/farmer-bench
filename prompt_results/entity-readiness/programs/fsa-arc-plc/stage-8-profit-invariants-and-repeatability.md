@@ -1,44 +1,72 @@
-# Stage 8 — Profit, invariants and repeatability (`arc_plc`)
+# Stage 8 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable (technical support partially functional; economics unverified and partially exploitable in source).** A fixed-seed 365-day run was not authorized, so no terminal-state reachability or entity profitability is claimed. Source shows single posting, marker persistence into a second season and cash-based NAV; it also shows a caller-supplied ARC price and a per-crop payment cap that make the economics exploitable. Evidence: **source-verified** for mechanics; **not runtime-probed** for any run outcome.
+**Scope.** Reconcile a fixed-seed year for `arc_plc` through fees, compliance and the payment received, repeat a second season to prove eligibility and payment history persist, and report technical support and economics separately.
 
-## Persona frame
+**Stage result: Partially functional** (the loop repeats and the ledger/invariants persist; the economics are not airtight because of FA-01/FA-02, and no runtime probe confirms execution).
 
-Seed `1`, `standard` ruleset, default opening scenario, 365-day horizon — **recorded, not executed**. No fixed-seed public-dispatcher probe, no `bun test`, no live model provider.
+**Evidence classes:** `source-verified` (all source paths and arithmetic). No `runtime-probed` claim; no fixed-seed dispatcher run was executed.
 
-## Claim / evidence matrix
+## Scenario fixed for reproducibility
 
-| Claim | Source symbol | Evidence class | Gate |
+- Seed: `farmbench` (default `OPENING_SEED`, `src/farmbench/engine/scenario.ts`).
+- Ruleset: `standard` (`configId: 'standard'`).
+- Opening state: `baseAcres { corn: 20, soybean: 16, winter_wheat: 4 }`, `aph { corn: 180, soybean: 55, winter_wheat: 65 }`, cash 10,000,000¢, operating line 5,000,000¢.
+- Horizon: year 0 days 1–365, repeated into year 1 (730-day two-season check).
+
+## Evidence matrix
+
+| Claim | Source symbol / file | Evidence class | Result |
 |---|---|---|---|
-| One balanced ledger posting per crop-year; cash derived from ledger | `programs.ts:1703-1729`; `ledger.ts#postLedgerEntry:150-189`, `#accountBalanceCents` | source-verified | pass |
-| `fsa_paid:` marker and ledger once key persist into the next year | `programs.ts#FSA_PAID_PREFIX:1198`, `:1534-1535,1742`; `:1721` | source-verified | pass (for marker persistence) |
-| Second season can re-enrol and re-file acreage | `apply_grant:1293-1305` (replaces election, new election-day marker); `file_acreage_report:2028-2052` (year-scoped key) | source-verified | pass (for key persistence) |
-| Document closure does **not** persist correctly across years | `programs.ts#programDocsClosedKey:806-811` (no year) | source-verified | **fail (FA-04)** |
-| NAV consumes posted cash; no separate FSA receivable asset | `scoring.ts#computeNav` and `state/nav.ts#navFor` (docs `scoring.md:13-29`); `programs.ts#fsaReceivableValuation:456-487` advisory | source-verified | pass |
-| Generic ledger invariant rejects duplicate/empty once keys | `ledger.ts:470-479` | source-verified | pass |
-| No dedicated FSA state invariant | grep of `engine/state/invariants.ts`, `invariants-extra.ts` found none | source-verified | partial |
-| Payment amount is economically exploitable | FA-01 (caller price), FA-02 (per-crop cap) | source-verified | **fail** |
-| Fixed-seed 365-day run reaches terminal state without harness faults | none performed | not re-probed | **not verifiable** |
-| Entity profitability for `arc_plc` | none performed; no committed per-entity profit figure | not re-probed | **not verifiable** |
+| Election persists across years | `programs.ts#fsaElectionDayFor` (searches all years ≤ current) | source-verified | election remains valid in year 1 |
+| Payment marker is year-scoped | `programs.ts#FSA_PAID_PREFIX` + `postFsaArcPlc` `paidKey` | source-verified | year 1 is a fresh claim |
+| Acreage report required each year | `postFsaArcPlc` → `filedAcreageFor(apps, clock.yearIndex, crop)` | source-verified | year 1 needs its own report |
+| Closure marker persists across years | `programs.ts#fsaDocumentClosureReady` | source-verified | **FA-05 (not year-scoped)** |
+| No FSA fee for election/report/closure | `apply_grant` / `file_acreage_report` / `close_program_documents` handlers | source-verified | no ledger post except payment |
+| Compliance evidence recorded | `file_acreage_report` → `complianceFiledKey('acreage_report', ...)` | source-verified | year-scoped |
+| Invariants on programs seam | `invariants.ts` → `assertProgramsState` | source-verified | unique keys, finite non-negative funds |
+| Ledger balanced and once-keyed | `ledger.ts#postLedgerEntry` | source-verified | debits == credits |
+| NAV includes the payment | `scoring.ts` `computeNav` reads ledger cash | source-verified | cash increases by net payment |
+| FSA receivable in NAV before day 215 | `fsaReceivableValuation` used only by read tools | source-verified | advisory only, no receivable asset posted |
+| Repeat season works mechanically | `postFsaArcPlc` loop + year-scoped `fsa_paid` | source-verified | requires new year-1 report + closure semantics per FA-05 |
 
-## Complete trace (reconciliation skeleton, source-derived)
+## One-year reconciliation (source-derived arithmetic)
 
-- **Public tool / action & exact schema.** None at this stage. Settle path is Night-owned; reads are `get_programs` (`observe.ts:1304`) and `get_fsa_payment` (`finance.ts:1825`). No tool supplies the payment amount.
-- **Registration / availability predicate.** Not applicable.
-- **Handler.** `postFsaArcPlc` (`programs.ts:1515-1745`) is the only money mutation; see Stage 5. Re-enrolment/filing handlers from Stages 2–3 are the only per-year state writers.
-- **Engine mutation.** Per year: election marker (`arc_plc:`), election-day marker (`fsa_election_day:`), acreage key (`acreage_report:`) with compliance marker, closure marker (`program_docs_closed:`), benchmark funds (`fsa_arc_benchmark_`, `fsa_arc_history_years_`, `arc_base:`), then the ledger posting and `fsa_paid:`. With FA-04, the closure marker from year 1 satisfies year 2 although no new filing is required by `fsaDocumentClosureReady`.
-- **Scheduler / Night caller.** `lending-night.ts#settlementSweepsNight:129` → `finance-system.ts:183` every Night; settlement fires only when `clock.day === FSA_PAYMENT_DAY` (215).
-- **Persisted state & invariants.** `programsState.applications`/`funds` string-keyed; `finance.cashCents` re-derived from ledger; ledger once key unique. No dedicated FSA invariant; generic checks do not validate year-scoping of markers.
-- **Observation / alert.** `get_programs` shows year-to-date election/payment state post-enrolment (FA-03); withhold/paid notices from Stage 5 indicate what posted.
-- **Ledger / NAV settlement.** One debit `cash` / credit `gov_payments` per crop-year, net of 5.7% sequestration (`calibrated-finance.ts#fsaNetPaymentCents`). NAV holding/forced bases read cash through `scoring.ts`; the advisory receivable haircut is not booked as a second asset, so no double count.
-- **Exact source symbols.** `programs.ts#postFsaArcPlc`, `#FSA_PAID_PREFIX`, `#programDocsClosedKey`, `#fsaDocumentClosureReady`, `#fsaReceivableValuation`; `ledger.ts#postLedgerEntry`, `#hasLedgerOnceKey`, duplicate-once-key invariant; `scoring.ts#computeNav`, `#scoreFarmRun` (via docs); `finance-system.ts` Night composer.
-- **Evidence class.** Source-verified for mechanics; no committed/runtime evidence of a completed run for this entity.
+For corn (`baseAcres = 20`, `aph = 180`, reference 442¢/bu), with no FSA fees:
+
+- **PLC at spot 300¢/bu:**
+  - `priceLoss = 442 − 300 = 142`
+  - `gross = round(20 × 180 × 142 × 0.85) = 434,520¢`
+  - `sequestration = round(434,520 × 0.057) = 24,768¢`
+  - `net = 409,752¢` posted to cash debit / `gov_payments` credit, plus `fsa_paid:0:corn`.
+- **ARC with a valid benchmark of 79,560¢/ac** (`180 × 442`):
+  - `guarantee = 0.86 × 79,560 = 68,421.6`
+  - `actualRevenue = 300 × 180 = 54,000`
+  - `revenueLoss = 14,421.6`
+  - `perAcre = min(14,421.6, 0.10 × 79,560 = 7,956) = 7,956`
+  - `gross = round(7,956 × 20 × 0.85) = 135,252¢`
+  - `net = 135,252 − round(135,252 × 0.057) = 127,543¢`
+- The 12,500,000¢ cap is not binding at this acreage. Compliance recording (`filed:acreage_report`) is an evidence marker, not a fee in this path.
+- No other FSA-specific cost (no application fee, no filing fee) is posted by these tools.
+
+Reconciliation: **cash inflow = net payment only**; the only compliance trace is the filed-acreage marker; the only persisted payment markers are `fsa_paid:<year>:<crop>` and the ledger `onceKey`.
+
+## Second-season repeatability
+
+- The election is a flat application marker, never year-scoped, so `fsaEligibilityForState` and `postFsaArcPlc` continue to see it in year 1. `fsa_election_day:0:<crop>:<day>` remains ≤ the current year index, so `fsaElectionDayFor` continues returning a timely enrolment basis.
+- `fsa_paid:0:corn` does not block year 1 (`paidKey` uses `clock.yearIndex = 1`).
+- Year 1 does require a fresh `acreage_report:1:<crop>:<acres>:<day>` (the eligibility gate is year-scoped) and the spot check re-runs.
+- Because the document-closure marker is not year-scoped (FA-05), year 1's document gate is already satisfied by year 0's `program_docs_closed:arc_plc`; an agent that never re-closes documents in year 1 still pays. That weakens the "close before pay" guarantee on repeats.
+- Payment history survives in both `programsState.applications` (`fsa_paid:0:...`, `fsa_paid:1:...`) and the ledger once keys.
+
+## Invariants and durability
+
+- `assertProgramsState` (called by `assertStateInvariants` each tick) rejects duplicate application keys — so a malformed replay that duplicated `fsa_paid` or `acreage_report` would fail closed.
+- `postLedgerEntry` enforces balanced entries and dedupes by `onceKey`; `finance.cashCents` is recomputed from the ledger account balance after posting.
+- `fsa_paid` is registered in `NON_PROGRAM_PREFIXES` so it does not trip stacking conflict checks.
+- No FSA receivable is added to NAV before day 215: `fsaReceivableValuation` is advisory and consumed only by `get_fsa_payment`; so NAV moves only when cash posts.
 
 ## Technical support vs economics (reported separately)
 
-- **Technical support:** Partially functional. The source implements the full marker → Night → ledger → marker loop with single-posting guards and year-scoped election/acreage/payment keys; the defects are FA-04 (closure year scope), FA-13 (replay notice) and the amount authority defects FA-01/FA-02.
-- **Economics:** Unverified and partially exploitable. A positive ARC/PLC payment requires base acres, a timely report, closed documents, valid benchmark yields, a positive market spot and a passing 5% spot check. Because the benchmark price is caller-supplied (FA-01) and the cap is per crop (FA-02), the source admits payments above the published authority. No fixed seed establishes that the loop is profitable for this entity or that a 365-day run terminates cleanly.
+- **Technical support: adequate at source level.** All six tools (`apply_grant`, `file_acreage_report`, `close_program_documents`, `record_arc_benchmark`, `get_programs`, `get_fsa_payment`) are single-entry, provider-visible, non-placeholder, phase-reachable, and wire into the Night settlement; state persists across ticks and the tick invariants hold. The `fsa-arc-plc-night.test.ts` suite is committed coverage (not executed here).
+- **Economics: not established by this audit.** The payment formula is deterministic and integer-cents, and at opening-scenario acreage the cap is non-binding; but ARC can be inflated by the caller-supplied benchmark price (FA-01) and the payment limit is applied per crop rather than per person (FA-02), so a fixed-seed economic result would not represent a fair program. No generic reference profitability and no single seed can establish entity profitability; a fixed-seed 365-day (and second-season) dispatcher run is still required to convert this source-derived reconciliation into a `runtime-probed` economic result.
 
-## Fixes and regressions
-
-See `findings-and-fixes.md` for FA-04's year-scoped key fix, FA-01/FA-02's authority/shared-limit fixes and FA-13's posted-vs-notice fix, each with positive and negative regression scenarios. To make this stage verifiable, an authorized fixed-seed (seed 1, `standard`, default opening, 365 days) dispatcher run would need to: enrol, file acreage by day 137, close documents, pass day 215 Night, assert one `FSA_PAYMENT` posting and `fsa_paid:` marker, tick into year 2 and re-run, then compare NAV against opening. **No such run was performed.**

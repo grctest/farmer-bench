@@ -1,26 +1,25 @@
-# River bottom 80 (`river_bottom_80`) — parcel readiness audit
+# river bottom 80 — FarmBench individual-entity audit
 
-Prompt: `prompts/plan-prompt/land-02-river-bottom-80.md`. Re-run from **current source** (`src/` re-derived 2026-12-18). Prior folder contents (snapshot `04d291f4c`) were used only as historical leads.
+Audit of the single `river_bottom_80` parcel (80 acres, soil class A, 520,000¢/acre, feature `flood_risk`) for prompt `prompts/plan-prompt/land-02-river-bottom-80.md`. Re-derived from current `src/` and `lat.md/` on 2026-12-29.
+
+## Recorded probe design (not executed)
+
+- Seed: `1` (fixed audit selection; no run was executed).
+- Ruleset: `realism_v1` (single realism mode; zones + 1 m grid enabled by `SPATIAL_DEFAULTS`).
+- Opening scenario: default `buildStartingState` — the starting lease is `home_place_40`; `river_bottom_80` is **not** in the opening state and is acquirable only through `buy_land` or the day 250–265 `auction_river_bottom_rent` auction.
+- Horizon: 365 crop days (4 phases/day, 1,460 ticks), year index 0; repeat checked in source against year indices 1–2.
+- Evidence classes: every claim here is **source-verified** unless marked otherwise. No runtime probe, no `bun test`, no live provider was run.
 
 ## Verdict
 
-| Axis | Verdict |
-|---|---|
-| Overall | **Partially functional** |
-| Technical support | **Partially functional** — identity, price, soil, drainage, rotation, zones, auctions, observation and sale/settlement are live; acquisition-created fields drop the persisted `flood_risk` feature and the parcel↔field invariant does not catch it. |
-| Economic viability | **Not verifiable** — no authorized fixed-seed dispatcher probe; no runtime profitability claim. |
+- **Overall: Partially functional (source-derived).** The whole land loop for `river_bottom_80` is wired in source (catalog → purchase/lease → soil/history/zones/drainage → auctions → observation → sale/NAV). It is not *fully* functional because (a) a source defect (RB-01) drops the parcel's `flood_risk` features and setback state on acquisition, and (b) no runtime proof was produced.
+- **Technical support: partial pass.** All named symbols resolve and most have live callers; RB-01 is a real medium defect and a few mechanical gaps remain (L-04 zone-history lag, L-06 invariant gap, L-01 private constants).
+- **Economic result: not established.** Source arithmetic only; no fixed-seed run evidenced profit, and entity profitability is not inferred from the scripted reference.
 
-Persona record (adopted for this audit): fixed seed **`1`**, default/standard ruleset, opening scenario **`standard`**, horizon **365 days** (4 phases/day, 1,460 ticks). Runtime was **not re-probed** (fixed-seed dispatcher probe skipped per operator instruction); all claims are **source-verified** or **committed-artifact**, with prior findings cross-checked as **historical**.
+## Report contents
 
-## Evidence classes used
-
-- **source-verified** — derived from current `src/` symbols and callers.
-- **committed-artifact** — `docs/reference/tools/leases-8.json` (tool schema) and catalog JSON.
-- **runtime-probed** — none.
-- **historical** — prior findings LAND-A…E / L-01…L-06 / RB-01, re-derived rather than trusted.
-
-## Documents
-
+- [verification.md](verification.md) — symbol/registry/lat.md verification evidence
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regression scenarios
 - [stage-1-identity-catalog-discovery.md](stage-1-identity-catalog-discovery.md)
 - [stage-2-acquisition-and-tenure.md](stage-2-acquisition-and-tenure.md)
 - [stage-3-lease-terms-and-renewal.md](stage-3-lease-terms-and-renewal.md)
@@ -33,9 +32,7 @@ Persona record (adopted for this audit): fixed seed **`1`**, default/standard ru
 - [stage-10-observation-and-alerts.md](stage-10-observation-and-alerts.md)
 - [stage-11-sale-capital-gain-lien.md](stage-11-sale-capital-gain-lien.md)
 - [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
 
-## Key source anchors
+## Status caveat
 
-`src/farmbench/catalog/data/parcels.json` · `src/farmbench/catalog/parcels.ts#parseParcelCatalog` · `src/farmbench/engine/state/land-state.ts#LandParcelState` · `src/farmbench/engine/state/field-state.ts#FieldState` · `src/farmbench/engine/parcel-transfers.ts` · `src/farmbench/engine/lease-engine.ts` · `src/farmbench/engine/soil.ts` · `src/farmbench/engine/field-history.ts` · `src/farmbench/engine/field-zones.ts` · `src/farmbench/engine/tile-drainage.ts` · `src/farmbench/engine/scoring.ts#computeNav` · `src/farmbench/tools/registry/leases.ts` · `src/farmbench/tools/registry/land-auctions.ts` · `src/farmbench/tools/registry/observability.ts`.
+Runtime behaviour was **not re-probed**. Source-derived arithmetic can prove an impossibility (e.g. a window outside the horizon) but cannot prove that a dispatcher path succeeds. `prior/` and `probes/` were neither present nor touched.

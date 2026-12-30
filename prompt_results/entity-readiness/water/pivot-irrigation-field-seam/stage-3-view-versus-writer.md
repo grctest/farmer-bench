@@ -1,41 +1,68 @@
-# Stage 3 — View versus writer (pivot seam)
+# Stage 3 — View versus writer
 
-Verdict: **Fully functional** [source-verified]. The budget view is a pure advisory reader; `applyIrrigateCompletion` is the single field-water writer for irrigation.
+Date 2026-12-29. Evidence class for this stage: **source-verified** (no runtime probe).
 
-Claim under test: `fieldWaterBudgetView` only reports limit, used and last event; only `applyIrrigateCompletion` may write field water.
+## Scope
+
+`fieldWaterBudgetView` only reports limit, used and last event; only
+`applyIrrigateCompletion` may write field water.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence (source-verified) |
+| Item | Trace | Evidence |
 |---|---|---|
-| Exposed | Pass | `get_field_status` (`tools/registry/observability.ts:498-502`, domain `observe`, phase `*`, read-only) projects `fieldWaterBudget: fieldWaterBudgetView(state, field)` at line 635. `get_water_status` (`water.ts:117`) is the dedicated status tool. Both are provider-visible and available in every phase. |
-| Reachable | Pass | No prerequisite or hidden state: the view reads `state.water` defensively (`?? []`) and returns neutral values when no right/well exists (`water-rights.ts:2177-2223`). |
-| Executed | Pass | `fieldWaterBudgetView` is a synchronous pure function; no dispatcher mutation path reaches it. `isReadOnlyTool` keeps it out of mutation validation and dry-run wrapping. |
-| Effective | Pass | The view publishes only `rightsMl`, `usedMl`, `remainingMl`, `wellCapacityLpm`, `droughtAdjustedWellCapacityLpm`, `droughtSeverity`, optional `lastIrrigationDay`/`lastIrrigationYearIndex`, `windowAdvice`, `winterisation`, `waterPriorityAdvisory` (`water-rights.ts:2113-2129, 2224-2256`). It never writes state, posts cash or consumes the right. |
-| Observable / recoverable | Pass | Notices and enabling tools come from the writer, not the view; the view is safe to open in any phase without side effects (SF-03 drift corrected). |
-| Settled / durable | Pass | The view mirrors persisted `water.rights`, `water.wells` and `water.irrigationEvents`; it does not create a second source of truth. |
-| Repeatable / economical | Pass (technical) | Repeated reads are byte-identical for a given state. Economics not probed. |
+| Public tool / action | `get_field_status` (field row `fieldWaterBudget`) | `tools/registry/observability.ts:511` (entry), `:675` (`fieldWaterBudget: fieldWaterBudgetView(state, field)`) |
+| Registration / phase | `observe` domain, `*`, `readOnly` by name (`get_*`) | static registry introspection |
+| View reader | `fieldWaterBudgetView(state, field)` returns `fieldId, rightsMl, usedMl, remainingMl, wellCapacityLpm, droughtAdjustedWellCapacityLpm, droughtSeverity, lastIrrigationDay/YearIndex, windowAdvice, winterisation, waterPriorityAdvisory` | `engine/water-rights.ts:2173-2257` |
+| Read-write classification | pure projection; only reads `state.water.rights`, `state.water.wells`, `state.water.irrigationEvents`, `cropStand`; no spread/write to state | `water-rights.ts:2173-2257` |
+| Writer | `applyIrrigateCompletion` | `water-rights.ts:1726`; sole completion caller `engine/crop-completion.ts:1775` |
+| Writer mutation | writes `field.soil.waterMm`, `field.zones[].soilWaterMm`, `field.vriSettlement`, `water.rights[].usedMl`, `water.irrigationEvents`, `water.lastIrrigationYearIndex/Day`, `len(ledger)`, `finance.cashCents` | `water-rights.ts:1930-2048` |
+| Other writers (non-irrigation) | rain (`agronomy-field-weather.ts:299/308`), drainage (`tile-drainage.ts`), soil seeding (`soil.ts:203`) | those files |
+| Second irrigation writer | `applyZoneDECommit` `case 'irrigate_run'` writes `zoneSoils[zoneId].waterMm`/`saturation` with no water-right write | `engine/crop-zone-commit.ts:1948-1980`; `scheduler/index.ts` `deGated && deZoned` skip |
+| Scheduler / Night caller | scheduler completion (`applyCropWorkOrderCompletion`) is the only `applyIrrigateCompletion` caller | `crop-completion.ts:1775` |
+| Observation / alert | `fieldWaterBudget` on `get_field_status`; `waterService` on the observation; `WATER_CALLER_INPUT_IGNORED`, `IRRIGATION_CAPACITY_CLAMPED`, `IRRIGATION_OVERAPPLICATION`, `PIVOT_UNIFORMITY`, `NO_WATER_RIGHT` | `observe-alerts.ts:4258` / `:4326`; `water-rights.ts:2001-2030` |
+| Ledger / NAV | settlement: `utilities` debit, `cash` credit (whole-field path only); NAV: `water.rights[] × 1,000 c/acre` | `water-rights.ts:2028`; `scoring.ts:417` |
+| Exact symbols | `water-rights.ts#fieldWaterBudgetView`, `#waterPriorityAdvisory`, `#applyIrrigateCompletion`, `#failIrrigationOrder`; `crop-zone-commit.ts#applyZoneDECommit` | — |
 
-## Writer trace (single-writer rule)
+## Trace
 
-- **Sole irrigation writer:** `applyIrrigateCompletion` (`water-rights.ts:1726-2090`) mutates `field.soil.waterMm` (1992), `right.usedMl` (1933-1937), `water.irrigationEvents` / `lastIrrigationDay` / `lastIrrigationYearIndex` (1948-1956), per-zone `soilWaterMm` (1961-1987), notices, and the `utilities`/`cash` ledger pair (2073-2089).
-- **Caller chain:** `scheduler/index.ts:2689` → `applyCropWorkOrderCompletion` (`crop-completion.ts:1738`) → `case 'irrigate_field'` (`crop-completion.ts:1769-1770`) → `applyIrrigateCompletion`.
-- **No competing writer:** a repository-wide search for `applyIrrigateCompletion` finds its definition plus the crop-completion dispatcher only; no other tool writes the irrigation `usedMl`/event seam. Rainfall/ET writes to soil water are Night weather, not irrigation, and do not touch `water.rights`.
-- **View isolation:** `fieldWaterBudgetView` has exactly two call sites — its definition and `observability.ts:635`. `ensureFieldWater` is called by the view only through `waterPriorityAdvisory`/`droughtSeverityForState` (read-only), never to persist.
+1. **Exposed.** `get_field_status` is the single read surface that publishes the budget; it is
+   a `get_*` read tool, so the dispatcher's `isReadOnlyTool` classifies it read-only.
+2. **Reachable.** No prerequisite; available in every phase.
+3. **Executed.** `fieldWaterBudgetView` is a pure function: it filters `rights` by
+   `permitId(field.id)` and `wells` by `wellId(field.id)`, sums `annualLimitMl`, sums `usedMl`,
+   computes `remainingMl` via `remainingMlForRight`, picks the latest `irrigationEvents` entry by
+   `cropDayOrdinal`, and adds `irrigationWindowAdvice`, `winterisationStatus` and
+   `waterPriorityAdvisory`. It never mutates state; it returns a new object.
+4. **View versus writer.** On the unzoned path the only irrigation writer is
+   `applyIrrigateCompletion`, which updates the soil, the right usage, the event log and the
+   ledger together. There is no second writer on that path.
+   **Defect (SEAM-04):** `applyZoneDECommit` also writes irrigation water (to
+   `zoneSoils[zoneId].waterMm`) for `irrigate_run`, without touching the right, the event log
+   or the ledger. That is a second writer that violates "only `applyIrrigateCompletion` may
+   write field water", and it leaves the budget view reporting `usedMl` unchanged after a real
+   pass.
+5. **Effective.** The view reads persisted truth, not caller labels, so a readout reconciles
+   with the settlement once `applyIrrigateCompletion` ran. After a zoned pass the view reports
+   the pre-pass usage (no irrigation occurred from the ledger's point of view).
+6. **Observable and recoverable.** `nextRejectionCode` on the observation is a real 1 mm probe
+   of `checkIrrigationFeasibility`, and `WATER_REJECTION_SENTENCES` maps every code to a
+   sentence. The view itself exposes no `nextRejectionCode`, only the budget numbers.
+7. **Settled and durable.** Both `usedMl` and `lastIrrigation*` come from persisted
+   `water` state; the view survives phase and year boundaries. `remainingMl` does not include
+   the drought cut (cross-ref IEW-01).
 
-## Complete trace summary
+## Gate verdict
 
-- **Public tool / action / schema:** `get_field_status` (identity/filter args only, read-only) and `get_water_status` (fieldId).
-- **Registration / availability:** `observabilityToolEntries`, `waterToolEntries`; phase `*` for the status views.
-- **Handler:** `observability.ts:635` → `fieldWaterBudgetView`.
-- **Engine mutation:** none from the view; writer = `applyIrrigateCompletion`.
-- **Scheduler / Night caller:** writer reached from the scheduler completion pass only.
-- **Persisted state / invariants:** `water.rights[].usedMl`, `water.irrigationEvents[]`, `field.soil.waterMm`, `field.vriSettlement`, ledger — all written once per completed pass.
-- **Observation / alert:** `fieldWaterBudget` on status rows; `waterService` advisory block for gate refusals; notices from the writer for clamp/over-application/clogged/caller-input.
-- **Ledger / NAV settlement:** energy cost debited to `utilities`, credited from `cash` in the writer; no ledger effect from the view.
-- **Exact source symbols:** `src/farmbench/engine/water-rights.ts#fieldWaterBudgetView`, `#FieldWaterBudgetView`, `#applyIrrigateCompletion`; `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`; `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`.
-- **Evidence class:** source-verified (no runtime probe).
+| Gate | Result |
+|---|---|
+| Exposed | Pass |
+| Reachable | Pass |
+| Executed | Pass (view is pure and live) |
+| Effective | Partial — a second (zoned) writer desynchronises the view |
+| Observable | Pass |
+| Settled & durable | Pass for the unzoned settlement |
+| Repeatable & economical | Pass for the view |
 
-## Stage note
+**Stage verdict: partially functional** (SEAM-04).
 
-SF-03 from the prior audit is resolved in current source: the budget view is a live advisory reader attached to `get_field_status`, not a drifting writer or a stale projection. The view/writer boundary holds.

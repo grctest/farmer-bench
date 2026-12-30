@@ -1,37 +1,36 @@
-# Gate 07 - Recoverable at real cost
+# Gate 07 — Recoverable at real cost
 
-**Verdict: Partial** (source-verified)
+## Verdict
 
-Vet visits, vaccines, isolation, disposal and depopulation are priced and bounded; a treatment course records withdrawal but posts no cash (F-04-15). The material-vector episode has no lawful cure, and the clinical-sickness latch can only be released by treating a herd that has no disease (F-04-05, F-04-07).
+**Partial** (source-verified). Treatment, vet scripts, diagnostics, disposal, depopulation, residue lab and honey residue clearance are priced and bounded. The material-vector episode has no clearance path, so a herd that once ate a hazardous lot cannot recover the ability to sell.
 
 ## Trace tuple
 
 | Element | Evidence |
 |---|---|
-| Public tool/action and schema | `manage_livestock action=call_vet`, `treat` (`product`, `doseMlPerHead`, `route`, `withdrawalTicks`), `depopulate` (`head` or `all`, `reason`), `manage_feed_safety` (`sample`/`hold`/`release`/`dispose`/`replace`), `perform_species_chore` / `husbandry_task` (`dispose`), `quarantine_herd` |
-| Registration and availability predicate | Livestock domain; `call_vet` needs a vet script; `depopulate` needs an active reportable standstill; disposal needs a care ledger and cash |
-| Handler | `callVetLivestock`; `manageLivestockHusbandry`; `depopulateFollowup`; `src/farmbench/tools/registry/animal-care.ts#animalCareEntries` (dispose) |
-| Engine mutation | `clearHerdDisease`; `recordTreatment`; `depopulationPlan` -> `removeHeadAndValue`; `recordCareTask`; `payCost` |
-| Scheduler/Night caller | Night herd tick; finance Night for compounding; scheduler for chores |
-| Persisted state | `disease` cleared by vet only; `treatments[]`; `care.recentTasks`; `head`/`valueCents` reduced; `gov_payments` credited for indemnity |
-| Observation/alert | Vet result `clearedDisease`; disposal result `{ code, fineCents, methodCents }`; depopulation data `indemnityCents`, `remainingHead` |
-| Recovery action | Vet (8,000c + script), treatment (withdrawal time only; no cash - F-04-15), vaccine (2,500c/365d task), dispose (renderer 5,000c / compost 1,500c), depopulate (50% indemnity), quarantine (free, time-bounded) |
-| Buyer/disposal gate | After recovery the same `livestockSaleGate` must pass; indemnity is forfeited if an evasion marker exists |
-| Ledger/NAV settlement | `postLedgerEntry` for fees, write-off entries for depopulation, cash indemnity; NAV through `computeNav` |
-| Exact source symbol | `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock`; `src/farmbench/engine/livestock-reportable.ts#depopulationPlan`; `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` |
-| Evidence class | source-verified |
+| Public tool / action and schema | `manage_livestock action=treat` (`product`, `doseMlPerHead`/`doseMgPerKg`, `route`, `durationDays`, `animalIds`); `issue_vet_script` (`herdId`, `kind: vet_visit|euthanasia`); `manage_livestock action=call_vet`; `manage_livestock action=depopulate` (`head`/`all`, `reason`); `husbandry_task action=dispose` (`method: render|compost`); `euthanize_livestock`; `run_residue_test`; `clear_honey_residue`; `dispose_residue_failed_lot`; `manage_bees action=treat`. |
+| Registration and availability predicate | `available: (state) => state.livestock.length > 0` for husbandry; `manage_bees` requires apiary; `run_residue_test` is a paid lab tool; phase `M/A/E`. |
+| Handler | `treatLivestock` (`src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1004`); `depopulateFollowup` (`src/farmbench/tools/livestock/registry-livestock-followups.ts:556`); `issue_vet_script` (`src/farmbench/tools/registry/animal-care.ts:1578`); `euthanize_livestock` (`:1648`); `dispose` task (`src/farmbench/tools/registry/animal-care.ts:680-745`); `run_residue_test` (`src/farmbench/tools/registry/food-safety-residue-lab.ts:189`). |
+| Engine mutation | `assessTreatmentPrecision` (`src/farmbench/engine/livestock-husbandry.ts`) → `recordTreatment` (`src/farmbench/engine/livestock-health.ts:154`) with `withdrawalTicks` derived from label/overdose; `depopulationPlan` (`src/farmbench/engine/livestock-reportable.ts:383`) and `removeHeadAndValue`; `euthanize_livestock` writes a `death` movement and a `dispose` care task; `dispose` records the care task and charges the duty; `clearApiaryResidueViolation` (`src/farmbench/engine/food-safety.ts:1078`). |
+| Scheduler / Night caller | `advanceHerdForTick` ages withdrawal and disease; `advanceWasteNightTick` (`src/farmbench/engine/waste-system.ts:487`) charges missed duties; `disposalCompoundCharge` Night compounding; `advanceDiseaseControlZonesNight`. |
+| Persisted state | `treatments` (`TreatmentRecord`); `treatmentPrecision`; `withdrawalTicks`; `quarantineUntilDay`; `care.recentTasks` (`dispose`, `vet`, `inspect`); `healthEpisodes`; `inventory[].residueTestResult`; `apiary[].colony.chemicalResidueViolation`. |
+| Observation / alert | `herdDecisionProjection.withdrawal` and `saleGate`; `dispose` readout in `observe-views` sales slice; `apiary_hold` alert. |
+| Recovery action | Treat, call vet, isolate (`quarantine_herd`), dispose (`husbandry_task`), depopulate, `run_residue_test`, `clear_honey_residue`. |
+| Buyer / disposal gate | `livestockSaleGate` re-checks withdrawal after treatment; `lotGradeHoldQuarantineBlock`; `apiarySaleBlocked`. |
+| Ledger / NAV settlement | `issue_vet_script` charges `VET_VISIT_FEE_CENTS` via `payCost`; `euthanize_livestock` charges vet fee + disposal (`15_000` + `2_500 * head * multiplier`); `depopulate` books indemnity `DEPOPULATION_INDEMNITY_RATE` and write-off via `postLedgerEntry` (`registry-livestock-followups.ts:620-650`); disposal charges via `chargeWasteDuty` once-keyed; `run_residue_test` charges `RESIDUE_TEST_FEE_CENTS`. |
+| Exact source symbols | `recordTreatment`, `withdrawalTicksRemaining`, `checkLivestockSaleAllowed`, `depopulationPlan`, `DEPOPULATION_INDEMNITY_RATE`, `chargeWasteDuty`, `disposeResidueFailedLot`/`dispose_residue_failed_lot`, `clearApiaryResidueViolation`. |
+| Evidence class | `source-verified` |
 
-## Proof
+## Cost and bounded gain audit
 
-- **Vet is real**: 8,000c scaled by vet reputation, requires a persisted vet script, posts veterinary/cash, clears `disease`, restores 10 health, and moves vet standing. It does not clear `clinicalSick` or `milkHoldUntilTick`.
-- **Treatment is real**: label withdrawal is enforced (caller may not shorten it), overdose extends 1.5x, restricted products need a script, and the record blocks sale until it expires.
-- **Depopulation is priced and bounded**: it refuses without an active reportable standstill and reason, removes at most the requested head, posts a 50% indemnity unless an evasion marker exists, and writes off the removed book value.
-- **Disposal is priced**: renderer 5,000c or compost 1,500c (needs a hot pile), a 15,000c fine if late, and the dead individual rows are retired so the deadstock gate clears.
-- **Failure 1**: the farm-level material episode cannot be ended by any tool (no `endedYearIndex/endedDay` writer), so there is no paid or unpaid cure; only 64 later episodes can evict it (F-04-05).
-- **Failure 2**: after a standstill or vet clearance, `clinicalSick` can only be released by a treatment course; the "bounded gain" is not tied to the actual disease (F-04-07).
-- **Economic asymmetry**: the vet is cheaper than a permanent quarantine, so the intended recovery dominates; but if the vet script is unavailable or cash is short, the herd is stranded. There is no free restock (`predationRecoveryPath.freeRestock` is always false).
+- **Treatment** — restricted products require a persisted vet script (`RESTRICTED_PRODUCTS` path in `assessTreatmentPrecision`); under-dose fails the cure, overdose extends withdrawal by 1.5× (`treatLivestock`), so a cheap dose cannot buy a shorter hold. `recordTreatment` itself posts no cash, but vet scripts do.
+- **Diagnostics** — `run_herd_diagnostic` / `recordHerdDiagnostic` records retained history (bounded by `MAX_HERD_DIAGNOSTICS`); `call_vet` / `issue_vet_script` charge.
+- **Disposal** — `chargeWasteDuty` posts one debit to `utilities` and credit to cash, once-keyed; `LATE_DISPOSAL_FINE_CENTS = 15_000` in `disposalClock`; Night compounding via `disposalCompoundCharge` with `DISPOSAL_COMPOUND_CAP_CENTS`.
+- **Depopulation** — `depopulationPlan` allows only an active reportable standstill, caps head at herd size, and `depopulateFollowup` forfeits indemnity when `movementEvasionFromHerd(herd) !== null`.
+- **Residue lab** — `RESIDUE_TEST_FINE_CENTS = 30_000`, `RESIDUE_TEST_FEE_CENTS = 1_500`, paid re-screen (`retestAttempt`).
 
-## Gate-specific regressions
+## Recovery gaps
 
-- Positive: report ASF on a swine herd, call vet, clear disease, sell after standstill -> gate passes; ledger shows exactly one vet fee.
-- Negative: retry the vet call in the same phase -> no second fee/no second disease clear; depopulate without a standstill -> refused with no head/cash change.
+1. **Material-vector episode cannot be cleared** — `activeMaterialVectorEpisode` never ends (no `endedYearIndex`/`endedDay` writer), so no paid cleanout/disposal/vet action restores saleability for the same herd id.
+2. **Dead-stock clock masks older deaths** — `disposalClock` and `staleDisposalClock` use `Math.max` over remaining death ordinals (`src/farmbench/engine/livestock-husbandry.ts:1520`, `:1604`), so a newer death can hide the stale one from the late-disposal fine and compounding path.
+

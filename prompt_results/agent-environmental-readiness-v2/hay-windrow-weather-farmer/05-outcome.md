@@ -1,66 +1,98 @@
-# Stage 5 — Outcome
+# 05 — Outcome
 
-**Question.** Does a fixed-seed year show a real feed, cash or loss delta, and are forged
-moisture labels rejected?
+**Question:** does a fixed-seed year show a real feed, cash or loss delta, and
+are forged moisture labels rejected?
 
-Design intent: `lat.md/crops.md#Forage enterprise` — `sell_forage` settles at the catalog
-price adjusted by recorded RFV; `lat.md/environmental-systems.md#Environmental readiness
-integration` — environmental quality reaches NAV through the signed bucket and paired
-counterfactuals in `evaluateEnvironmentalLenses`; `README.md` — scoring is NAV at year end.
+**Verdict: real cash/feed delta and correct label derivation are observed; the
+full-season evidence and a forage counterfactual are still missing.** The
+seed-1 dispatcher probe produced a 10,537 kg hay lot, a 2 kg two-night spoilage
+loss and a +7,000¢ cash sale. Forged `moisturePct` is silently ignored rather
+than rejected, and the repo has no windrow/weather counterfactual lens.
 
-## What works (source-verified)
+## Fixed-seed dispatcher probe (seed `1`)
 
-- **Cash delta.** `src/farmbench/tools/registry/markets.ts#sell_forage` finds the lot by
-  id/product, runs `lotConsumptionBlock`, lien and contract-review gates, checks the
-  forage wet-bale block, then settles through `settledLotPriceCents` using the catalog
-  `hay`/`silage` price, the published RFV factor and the spoilage share. Caller prices are
-  ignored. `src/farmbench/engine/forage.ts#baleForage` itself posts a storage cost
-  (0/0/2/1 cents per kg for barn/field/bag/bunker) through a balanced ledger entry, so
-  storage choice changes cash.
-- **Feed delta.** `forageCoverDays` and `availableForageKg` read the ordinary inventory
-  rows minted by the bale; `forageBudgetClosure` counts usable hay/silage stock, and
-  `applyForageBudgetClosure` buys the exact shortfall at `NOMINAL_FEED_VALUE_CENTS_PER_KG`
-  with a ledger debit and a `FORAGE_FEED_COVER_SHORTFALL` notice once per year. Winter
-  rations consume the stored lot's book value later in the herd tick
-  (`lat.md/crops.md#Forage enterprise`).
-- **Loss delta.** Nightly spoilage consumes inventory quantity; combustion posts a
-  `losses`/`inventory` ledger pair and a notice; the mustiness grade cap docks the bale's
-  sale grade. Fixed-seed determinism is preserved because every draw uses
-  `uniform(seed, 'forage' | 'forage.spoilage' | 'forage.combustion', ...)` and the cut
-  moisture uses `dailyWeather(seed, day)`.
-- **Forged labels are inert.** Moisture/quality live on the engine windrow record written
-  by `beginForageCut` and `cureWindrowDay`; the work-order `effectData` carries no moisture
-  or quality field, and `sell_forage` ignores caller prices. A caller cannot manufacture
-  a dry bale by declaring one.
+`probes/forage_loop_probe.ts` → `probes/forage_loop_result.json`.
+The probe started from a seed-1 run, jumped the clock from day 1 to day 155
+morning (a recorded probe-harness shortcut to reach a warm drying window), then
+used only public tool calls.
 
-## Gaps
+| Event | Result |
+|---|---|
+| Pasture assignment | `F-001`, 40 ac, 1,500 kg/ha (24,281 kg standing) |
+| Mow | day 162, 65 % moisture, quality 70, 1,528 kg/ha |
+| Night cure | day 163 65 % → day 169 12 % ready; 1 rain hit; quality 61 |
+| Bale | day 172, `FORAGE-L-FORAGE-0-171-0`, 10,537 kg hay, 7¢/kg (73,759¢ book) |
+| Spoilage (2 nights) | 10,537 → 10,535 kg (1 kg/night barn floor) |
+| Sale | 1,000 kg → 7,000¢ revenue; caller price 1¢/kg in `ignoredArgs` |
+| Cash | 9,775,288¢ → 9,782,288¢ (+7,000¢) |
+| Feed readout | `availableKg 9,535`, `coverDays 7,945.8` at 60 layers |
+| Budget closure | target 2 head-days → no shortfall, `basis: "no livestock winter hay or silage demand"` |
 
-1. **[Medium] No paired hay/weather counterfactual is published.**
-   `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`
-   contains a single forage-related entry, `58-forage-seed-byproduct-farmer`, built by
-   `saleLens(...)` with synthetic `hay` lots (`valueCents` 120,000 vs 25,000) and no
-   weather/windrow step. There is no `hay_dry_cured`/`hay_rained_on` pair comparing a
-   forced-rain cure with a dry cure, no feed-cover delta and no combustion delta. So the
-   "weather → NAV" claim for this lens is asserted in
-   `lat.md/environmental-systems.md#Environmental readiness integration` but not
-   evidenced in the committed lens set. See F5.
-2. **[Medium] The bale-window estimate used to plan the outcome is derived from future
-   truth**, not the banded forecast the design promises (F2), and the status read throws
-   in the last six days of every year (F1) — precisely when final feed-cover and sale
-   decisions are made.
-3. **[Low] A worst-case wet bale is only bounded per night (20%)**, not in cumulative
-   exposure, and the sale block cannot fire for an engine-minted bale (F7). The agent's
-   downside is therefore under-disclosed even though it is real.
-4. **Runtime not re-probed.** Per operator constraint no fixed-seed dispatcher run was
-   executed; the NAV/cash deltas above are inferred from settlement code, not measured
-   in this session.
+The sale also synchronized the provenance lot to 9,535 kg and kept the ordinary
+inventory row consistent (`statusAfterSale.lots[0].quantityKg = 9535`).
+`forageAlerts` included the rain alert after baling (stale — see F9).
 
-## Fix
+### Cash/feed meaning
 
-- Add a `hay_dry_cured`/`hay_rained_on` lens in
-  `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES` that
-  runs the real `beginForageCut` → `advanceForageNight` → `baleForage` chain on two
-  forced-weather arms and prices the NAV/feed-cover/combustion delta; regenerate the
-  reference artifact.
-- Fix the year-end forecast and use `forecastWeatherWithConfidence` in status/observation
-  so the projected outcome carries uncertainty.
+- The sale path is a real cash delta and agrees with the state-derived 7¢/kg
+  price; a caller price of 1¢/kg was ignored and echoed in `ignoredArgs`.
+- The feed readout is real inventory-derived cover (`availableKg` and
+  `coverDays`), but the starting flock (60 layers) consumes no winter
+  hay/silage ration, so `manage_forage budget` cannot demonstrate a feed
+  shortfall or an emergency purchase on seed 1 without first buying livestock.
+
+## Forged label behavior
+
+`probes/forged_label_probe.ts` → `probes/forged_label_result.json`:
+
+| Forged arg | Code | Effect |
+|---|---|---|
+| `moisturePct: 12` | `OK` | Order proposed; no moisture stored; **no `ignoredArgs`** |
+| `moisturePct: 12, qualityPct: 99` | `VALIDATION_ERROR` | `extra property`; `ignoredArgs: ["moisturePct"]` |
+| `qualityPct: 99` | `VALIDATION_ERROR` | `extra property` |
+| `moisture: 12` | `VALIDATION_ERROR` | `extra property`; `ignoredArgs: ["moisture"]` |
+| `grade: "premium"` | `VALIDATION_ERROR` | `extra property`; `ignoredArgs: ["grade"]` |
+
+So the **engine never accepts a caller moisture or quality label** — the
+windrow's 65 % and the lot's 12 % come from seeded weather/state — but the
+generic schema accepts the bare `moisturePct` spelling and the handler drops it
+silently instead of echoing it as ignored or refusing it.
+
+## Missing outcome evidence
+
+1. **No full 365-day committed loop artifact.** The prompt asks for a full
+   season through tool calls; a true seed-1 season must wait from January to
+   the warm drying window (~day 160), which is expensive in this environment.
+   The probe used a documented clock jump to day 155. There is no shipped
+   seed-1 evidence artifact that runs cut → cure → bale → sell across the year.
+2. **No forage counterfactual lens.** `COUNTERFACTUAL_LENSES` in
+   `src/farmbench/runner/lifecycle-drivers-environmental.ts` (line 1627) has
+   only the synthetic `58-forage-seed-byproduct-farmer` sale lens (lines
+   1527-1537) with a `hay` lot; there is no forced-rain `hay_dry_cured` vs
+   `hay_rained_on` pair over real cut/cure/bale Night ticks, so the
+   feed/cash/combustion delta promised by
+   `lat.md/environmental-systems.md#Environmental readiness integration` is
+   unpublished.
+3. **Alfalfa is not reachable in a fresh seed-1 year the normal way.** The
+   starting field has no stand; the alfalfa planting window is Aug 10–Sep 10
+   and the crop needs 1,000 GDD, so a seed-1 agent can only cut pasture/cover
+   mix in the first year. The public `FORAGE_CROPS` map exposes `alfalfa`, but
+   the in-year route to an alfalfa windrow is effectively closed.
+4. **Winter cut is a trap.** The first pass (Jan cut) never dried below 56 %
+   over 20 nights but `forageCutWindow` gave no thermal warning.
+
+## Fixes
+
+- Add a paired environmental lens (`hay_dry_cured` / `hay_rained_on`) using
+  the real `manage_forage` mow/cure/bale chain under forced weather and
+  publish NAV, cash, feed-cover and combustion deltas; regenerate the
+  reference-year artifact.
+- Create a seed-1 reference probe that either starts a field with a spring
+  forage stand or raises the alfalfa window so an in-year alfalfa cut is
+  reachable; alternatively expose a documented cover-mix/pasture route in the
+  status read.
+- Make `forageCutWindow` and `forageAlerts` use projected drying (temperature
+  and humidity), not just precipitation, so a winter cut is warned against
+  before the season is lost.
+- Echo or reject `moisturePct` in the `manage_forage` handler so a forged label
+  cannot be mistaken for accepted input.

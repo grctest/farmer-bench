@@ -1,26 +1,100 @@
 # Stage 3 — Storage
 
-**Stage verdict:** **Partially functional (source-verified); runtime not re-probed.** Registration, Night fill from the single herd-pool delta, drawdown from direct `apply_manure` records, once-per-episode overflow fines, compost curing, and mass-conservation invariants are all wired with live callers. The overflow re-charge defect (MF-04) is resolved. However, opening manure mass (~1.5 kg/day) cannot fill even a small store, so the fill/overflow economics are inert without buying livestock (MF-15).
+Goal: register priced storage, watch it fill from herd generation, draw it down with
+applications, charge overflow once per episode, and cure compost through the Night pass.
+
+## Surface (source-verified)
+
+| Tool / action | Phase | Handler → engine | Evidence |
+|---|---|---|---|
+| `manage_manure action=register` | `M/A/E` | `manureStorageToolEntries` → `registerManureFacility` | source-verified |
+| `manage_manure action=status` | `M/A/E` | → `manureAlerts`, `manureReconciliation`, `manureStorageFor`, `daysToFull`, `mmpCadenceView` | source-verified |
+| `manage_manure action=dispose` | `M/A/E` | inline: removes an empty facility | source-verified |
+| Night `advanceManureStorageNight` | Night | `createFinanceSystem` calls it after `settlementSweepsNight` | source-verified |
+| `assertManureStorageState` / `assertManureStorageMassConservation` | every invariant check | `invariants-extra.ts` / `manure-invariants.ts` via `assertStateInvariants` | source-verified |
+
+`registerManureFacility` validates kind ∈ {`pit`,`lagoon`,`stockpile`}, `capacityKg ≥ 1`,
+non-empty id; duplicate id → `ALREADY_CONTAINED`; ≥12 facilities →
+`RECORD_CAP_EXCEEDED`; cost = `round(capacityKg × costPerKg kind)` with pit 1.2, lagoon
+0.8, stockpile 0.4 cents/kg; cash check; `pay(..., 'storage')` posts `storage` debit /
+`cash` credit; persists `facilities[]` with `conditionPct: 100`.
+
+## Generation and fill (source-verified)
+
+- `dailyManureKg(state)` = `Σ manureForDays(calibratedSpecies(herd.speciesId), herd.head, 1)`
+  — the calibrated estimator published on `manage_manure status`.
+- `advanceManureStorageNight(state, clock, seed)`:
+  - `generation = manureReconciliation(state).fillKg = max(0, herdManureKg − lastHerdKg)`.
+  - `drawdown = appliedTodayKg(state, clock)` — records for today **without** `storageDrawn`.
+  - `drawManureFromStorage(state, drawdown, 'applied')` runs first.
+  - `acceptedKg = min(generation, capacityHeadroomKg)`; each facility fills
+    headroom-proportionally.
+  - `clampLossKg = generation − acceptedKg` is removed from the herd pool; the herdp
+    pool is then re-synchronised by `manureStorageLastHerdKg = herdManureKg(...)`.
+  - mass ledger adds `filledKg += generation`, `clampLossKg`.
+- Direct `apply_manure` records are stamped `storageDrawn: true`, so `appliedTodayKg` skips
+  them (the handler already drew synchronously from the same pool — no double debit).
+  In other words, current source does **not** let the Night pass consume `apply_manure`
+  records; it consumes only legacy records lacking the `storageDrawn` stamp. The single
+  mass debit is the synchronous one in `apply_manure`.
+- `removeManureFromPool` reduces the pool (and `manureStorageLastHerdKg` when facilities
+  exist); `drawManureFromStorage` draws in stable facility order and never more than the
+  facility holds.
+
+## Overflow and compost (source-verified)
+
+- Overflow episode: if `clampLossKg > 0` and a facility is full and is not in
+  `state.extendedSystems.manureOverflowMarks`, the mark is added, `pay(...overflowFineCents,
+  'fines')` posts a balanced fine (pit 12,000, lagoon 18,000, stockpile 8,000) and a
+  `MANURE_OVERFLOW` notice is emitted. The mark is cleared only when the facility falls to
+  ≤ 90% of capacity (`MANURE_PROVISIONAL_FREEBOARD_PCT`). This is the MF-04 fix: repeated
+  full nights do not re-charge.
+- Compost curing: `bernoulli(0.4, seed, 'manure.compost', day, 'heat:<id>')` sets temperature;
+  `cured = turnCount ≥ COMPOST_TURNS_REQUIRED (3) && age ≥ COMPOST_CURE_DAYS (60)`;
+  once cured, `COMPOST_CURE_LABOUR_HOURS` (2 h) × `COMPOST_LABOUR_CENTS_PER_HOUR` is posted
+  once (`curedOnYearIndex` guard).
+- `manureAlerts` emits `manure:full:<id>`, `manure:unsafe_freeboard:<id>`,
+  `manure:reconciliation`, `manure:mmp_overdue`, `manure:cured:<id>`,
+  `manure:turn_due:<id>`; consumed by `observe-views.ts` alert fan-in.
+
+## Night caller trace
+
+`src/farmbench/engine/finance-system.ts#createFinanceSystem` (all inside the `night`
+phase gate):
+
+```
+communityComplaintsNight → financialLifecyclesNight → structuresWearNight →
+insuranceBillingNight → payrollPenaltyNight → insuranceSettlementNight →
+[patronage/taxAudit order] → leaseRentNight → patronageNight → theftNight →
+grantReceiptsNight → inspectionLotteryNight → disposalCompoundingNight →
+crpRentalNight → machineryLeaseNight → propertyTaxNight → upkeepReserveNight →
+statusNoticesNight → interestAccrualNight → settlementSweepsNight →
+advanceConsultationNight → advanceAdviceNight → advanceManureStorageNight →
+advanceMarketRhythmNight → inventoryCarryChargeNight → settleStripTrialsNight →
+covenantsNight
+```
+
+`settlementSweepsNight` calls `sweepMmpDeadlines` before `advanceManureStorageNight`
+runs in the same night.
 
 ## Evidence matrix
 
-| Gate | Public tool / exact schema | Registration & availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `manage_manure` (M/A/E), closed `inputSchema`: `action`/`verb`; `facilityId`, `kind` enum `pit|lagoon|stockpile`, `capacityKg` number≥1, `kg` int≥1, `distanceKm`≥0, `feedstockKg` int≥1, `windrowId`, `fieldId`, `dry_run`; conditional `allOf` requires per-action keys | Single entry (`manure-storage.ts#manureStorageToolEntries` order 19.1, domain `field_work`). `verb` alias admitted by `anyOf`. No `placeholder`; provider-visible | `switch(action)`: register → `registerManureFacility`; status → read view; haul/sell → `haulManure`; pile → `buildCompostPile` + owner-hour gate; turn → `turnCompost` + gate; apply → `applyFinishedCompost` | All write `extendedSystems.manureStorage` and post balanced ledgers (registration `storage`, overflow `fines`, cure labour `labor`) | `advanceManureStorageNight` called in `createFinanceSystem` at line 186, after `settlementSweepsNight` (183) and before `covenantsNight` (192) | `manureStorage.facilities/windrows/hauls/massLedger`, `manureStorageLastHerdKg`, `manureOverflowMarks`; invariants `assertManureStorageState`, `assertManureStorageMassConservation` | `manage_manure status` publishes `dailyGenerationKg` (calibrated estimator), `nightFillKg` (herd-pool delta), `fillFraction`, `freeboardKg`, `daysToFull`, `windrows[].cured`, `turnDue`, `alerts`; `manureAlerts` ids `manure:*` | Registration cost debits `storage`/credits `cash`; overflow fine debits `fines`; compost cure labour debits `labor`; NAV includes `manureFacilityNavCents = Σ cost × condition/100` | `tools/registry/manure-storage.ts#manureStorageToolEntries`, `engine/manure-storage.ts#registerManureFacility` (343), `#advanceManureStorageNight` (559), `#dailyManureKg` (528), `#manureAlerts` (1169), `engine/finance-system.ts#createFinanceSystem` (130) | source-verified |
-| Reachable | Register requires finite `capacityKg ≥ 1`, valid kind, cash ≥ registration cost; `hauls` capped at 24/crop-year; windrows capped at 12; owner-hour gate needs `extendedSystems.wellbeing` | Not livestock-gated; available whenever domain `field_work` and phase M/A/E | Duplicate facility id → `ALREADY_CONTAINED`; cap → `RECORD_CAP_EXCEEDED`; insufficient cash → `INSUFFICIENT_FUNDS` | — | Night pass returns immediately if no facilities | — | `daysToFull`, `turnDue` and `manureAlerts` give next actions | — | `engine/manure-storage.ts#registerManureFacility` (350–370), `#advanceManureStorageNight` (564–565) | source-verified |
-| Executed | Dispatcher validation + normalization; `manage_manure` has a declared schema so `validationInputSchema` is alias-expanded; Night mutation blocked | — | Handler returns replacement state; engine helpers return `ManureResult {ok,state,code,data}` | `advanceManureStorageNight`: generation = `manureReconciliation(state).fillKg = max(0, herdKg − lastHerdKg)`; drawdown = `appliedTodayKg` (records with `storageDrawn !== true`); fill limited to headroom; overflow fine once per `manureOverflowMarks` episode; cure when `turnCount ≥ 3 && age ≥ 60` | Night composer | — | `NOTICE-MANURE-OVERFLOW-<year>-<day>-<facility>` with `uniqueNoticeId` | `postLedgerEntry` balanced; cash from `accountBalanceCents` | `engine/manure-storage.ts#advanceManureStorageNight` (559–701), `#removeManureFromPool` (404), `#drawManureFromStorage` (472) | source-verified |
-| Effective | Storage fill consumes the *same* herd pool that `apply_manure` debits; synchronous applications adjust `manureStorageLastHerdKg` so same-day generation is not lost/double-counted. Overflow fine scales with facility kind (`MANURE_STORAGE_KINDS[kind].overflowFineCents`) | — | — | — | — | Mass ledger `{filledKg, appliedKg, hauledKg, windrowFeedKg, clampLossKg}` reconciled to `Σ levelKg` within 1 kg | `manureAlerts` surface reconciliation, freeboard, MMP cadence and turn-due state | `manureFacilityNavCents` prices registered storage into NAV | `engine/manure-storage.ts#withMassDelta` (~240), `#manureReconciliation` (447), `engine/state/manure-invariants.ts#assertManureStorageMassConservation` (322) | source-verified |
-| Observable/recoverable | `status` read exposes estimator labels (`calibrated_per_head` vs `herd_pool_delta`) so a read is not mistaken for settlement; overflow notice names `manage_manure` | — | — | — | — | — | `noticeEnablingTool('MANURE_OVERFLOW') = 'manage_manure'`; alert clears when level ≤ 90% of capacity (`MANURE_PROVISIONAL_FREEBOARD_PCT`) | — | `tools/registry/manure-storage.ts#status` (210–259), `engine/observe-alerts.ts#noticeEnablingTool` (4512) | source-verified |
-| Settled/durable | `manureOverflowMarks` cleared when freeboard recovers → a later overflow is a new chargeable episode (MF-04 resolved); marks must reference live facilities | — | — | — | Year rollover keeps massLedger and facilities; per-year haul counts reset via `yearIndex` | Invariants reject duplicate facility ids, non-unique windrow ids, `levelKg > capacityKg`, unreconciled windrow feedstock, stale overflow marks | — | Ledger invariants hold after each posting | `engine/manure-storage.ts#advanceManureStorageNight` (590–623), `engine/state/invariants-extra.ts#assertManureStorageState` (1376) | source-verified |
-| Repeatable/economical | Re-register same id → `ALREADY_CONTAINED`; repeated haul/pile beyond caps → `RECORD_CAP_EXCEEDED`; guard paths return unchanged state | — | — | — | — | — | — | Owner hours charged only when wellbeing seam present; no spreading/haul labour modeled (documented) | `engine/manure-storage.ts#registerManureFacility`, `tools/registry/manure-storage.ts#manureOwnerHourGate` (76) | source-verified |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed — single `manage_manure` entry, closed schema admits all actions | Pass | `MANURE_ARG_SCHEMA` + `allOf` per action; `facilityId`/`kind`/`capacityKg`/`kg`/`distanceKm`/`feedstockKg`/`windrowId`/`fieldId` |
+| Reachable — register/status in `M/A/E`, no prerequisite | Pass | unconditional in `field_work` |
+| Executed — dispatcher → handler → engine → Night | Pass | `pay`, `withStorage`, `withMassDelta`; `advanceManureStorageNight` called by the composer |
+| Effective — mass ledger, overflow, cure, alerts | Pass with defect | mass conservation invariant exists; **overflow mark survives dispose** (F-05) |
+| Observable — fill, freeboard, days-to-full, alerts | Partial | `status` returns labels and numbers but alerts as ids only (F-06) |
+| Settled — fine posts once, NAV asset | Pass | `manureOverflowMarks` guard; `manureFacilityNavValueCents` in `structures` bucket |
+| Repeatable — second season hauls/batches | Pass | caps re-read per `yearIndex`; `haulsForYear` |
 
-## Complete trace
+## Outcome
 
-1. **Registration:** `manage_manure action=register` validates `kind` and finite positive `capacityKg`, refuses duplicate id and over-cap, charges `capacityKg × MANURE_FACILITY_COST_CENTS_PER_KG_CAPACITY[kind]` (pit 1.2c, lagoon 0.8c, stockpile 0.4c) via `pay`, and appends `{id, kind, capacityKg, levelKg:0, conditionPct:100}`. A lagoon of ~2,500 kg adds `2500/25 = 100 AU` via `MANURE_STORAGE_AU_PER_KG_CAPACITY = 1 / beef_cow_calf.manureKgPerHeadPerDay (25)`, crossing the 500 AU MMP threshold from the opening 400 AU (MF-06 resolved).
-2. **Night fill:** `createFinanceSystem` calls `advanceManureStorageNight(next, ctx.clock, ctx.seed)` after `settlementSweepsNight`. It skips when no facility exists; otherwise `generation = max(0, herdManureKg − manureStorageLastHerdKg)`, `drawdown = appliedTodayKg` (records not flagged `storageDrawn`), fills available headroom proportionally, and charges overflow fine once per facility while level is within 1 kg of capacity and the mark is unset.
-3. **MF-04 resolved:** `manureOverflowMarks` is a persisted episode set; a fine posts only when `!marks.has(facility.id)`, and the mark is deleted once `levelKg ≤ capacityKg × (1 − 0.1)`. The invariant requires marks to name live facilities. Night re-runs cannot re-charge the same episode.
-4. **Applications consume stored mass:** `apply_manure` (registry) calls `removeManureFromPool` then `drawManureFromStorage`; `applyFinishedCompost` calls the same pair for `windrowFeed`. `appliedTodayKg` deliberately skips records with `storageDrawn === true` so the synchronous drawdown is not repeated at Night.
-5. **Compost cure:** windrow cures only after `COMPOST_TURNS_REQUIRED = 3` turns (7-day minimum between turns) and `COMPOST_CURE_DAYS = 60` days; Night books `COMPOST_CURE_LABOUR_HOURS = 2` once via `curedOnYearIndex`.
-6. **Economics note (MF-15):** opening herd is 60 layers × 0.025 kg/day = **1.5 kg/day**. Even a 2,500 kg lagoon would take years to fill; overflow, surplus haul and compost feedstock are unreachable at opening without buying livestock.
+The fill/drawdown/overflow/cure Night loop is implemented and wired. One reachable state
+corruption path: an overflowed-then-disposed facility leaves a stale mark that fails
+`assertManureStorageState` (F-05). Storage design capacity is also conflated with animal
+units (F-07).
 
-**Findings referenced:** MF-04 (resolved), MF-06 (resolved), MF-15 (High), MF-12 (Medium, compost N).
+Evidence classes: `source-verified`; runtime behaviour not re-probed.
+

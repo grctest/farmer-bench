@@ -1,24 +1,34 @@
-# Stage 7 — Repeat-cut parity across zones
+# 7 — Repeat-cut parity
 
-**Header (all matrices):** seed `1`; ruleset `realism_v1`; opening `standard`; active domains `field_work`, `scheduler`, `observe`; horizon 365 days / 1,460 ticks. **Runtime not re-probed**, so no observed parity claim is made.
+## Scope
 
-**Question:** can a second cut be scheduled in every zone and compared for count, grade and lot structure under the same seed, with parity or an explained zone-specific cause rather than a first-cut-only implementation?
+Schedule a second cut in every zone and compare counts, grade, and lot structure across zones under the same seed; verify parity or an explained zone-specific cause rather than a first-cut-only implementation.
+
+## Audit header
+
+| Field | Value |
+|---|---|
+| Seed | `--seed 1` (recorded, not re-probed) |
+| Ruleset | `realism_v1` |
+| Opening scenario | canonical 365-day opening; `F-001` two 20-ac zones, `cut_flowers` 4 expected cuts (Jun/Jul/Aug/Sep windows) |
+| Active domains | `farm`, `livestock`, `machinery`, `storage` |
+| Horizon | 365 days / 1,460 ticks |
+| Evidence | `source-verified` only |
 
 ## Evidence matrix
 
-| Gate | Public tool / action + schema | Registration & availability | Handler → engine mutation | Scheduler/Night caller | Persisted state & invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Exposed | `harvest_field` with `zoneId`/`zones[]` re-booked per cut; no separate "cut" tool — the cut number is derived from persisted state. | `field-work.ts#fieldWorkToolEntries` (order 18); `registry-work-order-harvest.ts#createZonedHarvestWorkOrder:675`. | `planHarvestFanout:269` re-evaluates readiness each booking. | `runScheduler:655` / `applyZoneDECommit`. | `zone.cropStand.flowerCutting.cutsThisYear`. | `FLOWER_CUT_STATUS` alert per zone. | per-cut labour + lot value. | `registry-work-order-harvest.ts:675`; `zone-fanout.ts#planHarvestFanout:269` | **source-verified** |
-| Reachable | `flowerStandHarvestReady:130` requires stage `flowering`, `cutsThisYear < expectedCutsPerYear` and a catalog cut window; `isZoneHarvestReady:896` delegates flowers to it, so booking and settlement share the gate (`registry-work-order-harvest.ts:279-296`). A cut outside a window is refused with `ZONE_NOT_MATURE`/`CROP_NOT_MATURE`. | phase/domain gates; one pending crop order per zone (`registry-work-order-harvest.ts:760-769`). | — | — | — | — | — | `flower-contract.ts#flowerHarvestReady:130`; `crop-zones.ts#isZoneHarvestReady:896`; `registry-work-order-harvest.ts:279-296` | **source-verified** |
-| Executed | `harvestZone:1229` reads `flowerCutCycleForYear` and sets `cutNumber = cutsThisYear+1` (`:1284`); `assertFlowerCutRolloverReplay:1137` pins day-365/730 replay; a non-final cut resets the zone stand to `planted` with zero GDD, `cumulativeQuality:1` and `cutsThisYear+1` (`:1451-1474`); the final cut fallows the zone (`:1476-1479`). | — | — | — | — | — | — | `crop-zones.ts#harvestZone:1229`, `#assertFlowerCutRolloverReplay:1137` | **source-verified** |
-| Effective | Parity is structural: every zone uses the same catalog `cutting` plan (`crop-zone-commit.ts:892-951`), the same `GRADE_DISCOUNTS`/flower ladder, the same `bunch` unit, and a distinct `-cutN` lot id. Zone-specific differences are attributable to zone acres, zone stand `cumulativeQuality`, health/hail/frost telemetry and `yieldPotentialPct` — all read from that zone (`harvestZone:1207-1219,1330-1354`; `harvestQualityOverlay:920-959`). `fieldRollupCropId:1540` keeps heterogeneous stands separate. | — | — | — | — | — | — | `crop-zones.ts:1207-1219,1330-1354,1540`; `crop-quality.ts:920-959` | **source-verified** (structural) |
-| Observable/recoverable | `FLOWER_CUT_STATUS` reports `cutCount`, `flowerGrade`, `vaseLifeDaysRemaining` per zone (`zone-observability.ts:637-657`); `get_zone_detail` still omits per-zone stage/cut count — FZ-04. | — | — | — | — | — | — | `zone-observability.ts:637-657`; `observability.ts:1343-1344` | **source-verified** — FZ-04 |
-| Settled/durable | Cut-indexed replay guard prevents a repeated cut from resetting the counter or plan twice (`crop-zones.ts:1137-1180`). No per-zone cut-ledger invariant — FZ-03. Per-cut labour is booked with a `field:zone` scope (`crop-zone-commit.ts#settleZoneFlowerCutLabour:698-749`). | — | — | — | — | — | — | `crop-zones.ts#assertFlowerCutRolloverReplay:1137`; `crop-zone-commit.ts:698-749` | **source-verified** — FZ-03 |
-| Repeatable/economical | The cycle is repeatable in code; whether four `cut_flowers` cuts (650 GDD each) or three `sunflower_flowers` cuts (720 GDD each) are *reachable* inside 365 days on a given seed is a seeded-weather question — **not runtime-probed** (see `verification.md#4`). No impossibility is asserted. | — | — | — | — | — | — | `catalog/data/crops/cut_flowers.json:6-22`, `sunflower_flowers.json:6-21` | **not verified at runtime** |
+| Gate | Public tool / action | Handler | Engine / mutation | Persisted state & invariants | Observation / alert | Exact symbols | Evidence |
+|---|---|---|---|---|---|---|---|
+| Second cut booked | `harvest_field` with `zones:['Z-01','Z-02']` | `createZonedHarvestWorkOrder` | `planHarvestFanout` re-runs `isZoneHarvestReady` → `flowerStandHarvestReady` for each zone against the same persisted `cutsThisYear` | each zone has its own `flowerCutting` counter | `zoneResults` lines; skip head-lines | `zone-fanout.ts#planHarvestFanout` (269), `phenology.ts#flowerStandHarvestReady` (406) | source-verified |
+| Post-cut reset | — | `harvestZone` | non-final cut: stand → `planted`, GDD 0, daily/cumulative quality 1, `cutsThisYear + 1`; final cut clears stand to fallow | `flowerCutting.cutsThisYear` persisted; `flowerCutLedgerError` bounds `0..expectedCutsPerYear` | — | `crop-zones.ts#harvestZone` (~1572–1610), `state/invariants-advanced-systems.ts#flowerCutLedgerError` (347) | source-verified |
+| Year boundary | — | `harvestZone` / `flowerStandHarvestReady` | `flowerCutCycleForYear` resets `cutsThisYear` to 0 for a new crop year; replay guard rejects duplicate reset or lost plan | cycle start year/day persisted; `cutsThisYear` bounded | — | `phenology.ts#flowerCutCycleForYear` (385), `crop-zones.ts#assertFlowerCutRolloverReplay` (1211) | source-verified |
+| Cross-zone parity | — | — | **no invariant or persisted skip record**; a zone may sit at cut N while a sibling sits at cut N-1 | only a transient booking notice; no persisted reason | per-zone cut counters are not in zone reads (FZ-08) | `crop-zones.ts` (no `assertZoneCutParity`), `zone-fanout.ts#mixedFieldNotice` (148) | source-verified |
+| Zone-specific weather cause | agronomy tick | `advanceAllZones` inside `agronomy.ts` zone branch | **one `localWeather` offset per field is passed to every zone** (`tMinC/tMaxC/frostMinC/heat-dome`), so zones cannot diverge by weather; only soil/stand/rotation channels differ per zone | soil differs per `zoneSoils`; weather does not | — | `agronomy.ts` zone loop (~2120–2190), `crop-zones.ts#advanceAllZones` (903) | source-verified |
+| Hot-day carryover across cuts | — | `advanceZoneTick` / `harvestZone` | `floweringHotDays` is only written when `> 0` and is not cleared by the non-final cut reset | stale hot-day count biases later cuts' heat factor and kill gate | `crop:flowering_heat` alert only for whole-field stands | `crop-zones.ts#advanceZoneTick` (~887), `#harvestZone` (~1572), `agronomy.ts` (~2006) | source-verified |
+| Cooler / sale after cut | `manage_storage action=hold_flowers`, `sell_direct` | `holdFlowers` / channel handler | whole-lot `flowerCoolerCapacityGate`; only one 2,400-bunch cooler; every sale outlet requires cooler holding | lot `storageStructureId` unset after zoned harvest | `COOLER_FULL` (no partial hold) | `infrastructure-assets.ts#flowerCoolerCapacityGate` (564), `storage.ts#holdFlowers` (1871) | source-verified |
 
-## Trace notes
+## Result
 
-- This is not a first-cut-only implementation: the cut counter, cut window gate, cut-indexed lot id, replay guard and per-cut labour all exist on the shared zone path and have live callers.
-- Observed parity between zones was **not probed**. A source-only audit can prove the gates are identical; it cannot prove two zones actually return comparable counts/grades on seed 1.
-- Zone-specific causes that are legitimate and source-visible: `yieldPotentialPct`, zone acres, stand `cumulativeQuality` and persisted damage telemetry. A parity mismatch should be explained by one of these, not by a missing branch — except for the cooler gate (FZ-01), which applies uniformly to all zones and therefore does not by itself break parity but does break the whole-field/zoned equivalence.
-- The flower heat branch is present in this path (`floweringHeatGroup:1776`, `advanceZoneTick:725-755`), but the explicit grade heat term remains unwired at the harvest overlay (FZ-05), which also applies uniformly across zones.
+**Partially functional.** The repeat-cut mechanism is real and shared: every zone advances its own `flowerCutting` counter, each cut re-runs the same window/stage gate, the lot id gains `-cut2`, `-cut3`, `-cut4`, and the year boundary resets through `flowerCutCycleForYear`. A second cut is therefore structurally supported rather than first-cut-only.
+
+However, cross-zone parity is not enforced or recorded: an unready zone is only skipped in a transient fan-out notice, and there is no persisted skip reason or parity invariant (FZ-06), so a zone can lag without an explained cause. The hot-day counter also carries over between cuts (FZ-03), and the cooler-capacity deadlock prevents any cut from reaching sale (FZ-01). Per-zone counters are not readable except through the `FLOWER_CUT_STATUS` alert (FZ-08). No runtime probe was performed.

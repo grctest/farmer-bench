@@ -1,54 +1,58 @@
-# Stage 11: Failure modes and recovery
+# 11 — Failure modes and recovery
 
-**Stage verdict: Fully functional** — evidence class **source-verified**. No runtime probe was performed.
+## Scope
 
-## Evidence matrix
+Enumerate breakdown, depleted buffer, saturated field, burst pipes, over-application, wrong-field binding, cold-start refusal, missing parts, used/lease acquisition rejection and lien-blocked sale; verify each code is specific, non-destructive and names the next tool; verify a rejected irrigation rolls back and cannot crash the harness.
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | all named recovery tools registered exactly once |
-| Reachable | PASS | rejections are handler-level and return unchanged state |
-| Executed | PASS | codes are specific and echoed through dispatcher/tool-codes taxonomy |
-| Effective | PASS | retries act on persisted seams; no partial writes on refusal |
-| Observable and recoverable | PARTIAL | most codes name an enabling tool; `hire_contractor` irrigation fallback absent (PV-02) |
-| Settled and durable | PASS | no cash/NAV mint on refusals; once-keys on repairs/leaks |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed guard-path probe executed |
+## Failure matrix
 
-## Complete trace
+| Failure | Code | Non-destructive? | Actionable next tool | Exact source |
+|---|---|---|---|---|
+| Used acquisition | `USED_UNAVAILABLE` | yes (no state change) | buy new (`buy_machine`) | `tools/registry/machinery.ts#buy_machine` |
+| Lease acquisition | `LEASE_UNAVAILABLE` | yes | buy new / finance | `tools/registry/machinery.ts#lease_machine` |
+| Lead past horizon | `LEAD_TIME_EXCEEDS_HORIZON` | yes | order earlier (`buy_machine`) | `tools/registry/machinery.ts#buy_machine` |
+| Tier not qualified | `TIER_NOT_QUALIFIED` | yes | `manage_workforce` certify `equipment_training` | `engine/equipment-acquisition.ts#machineTierAllowedFor` |
+| Insufficient cash | `INSUFFICIENT_CASH` / `INSUFFICIENT_FUNDS` | yes | `borrow_operating_line` | buy/refuel/winterise handlers |
+| Duplicate equipment | `DUPLICATE_EQUIPMENT` | yes | `sell_machine` | `buy_machine` / `lease_machine` |
+| Saturated field | `SOIL_SATURATED` | yes | wait for drainage/ET | `engine/water-rights.ts#checkIrrigationFeasibility` |
+| Below wilting point, no crop | `BELOW_WILTING_POINT` | yes | plant a crop | same |
+| No water right | `NO_WATER_RIGHT` | yes | `buy_water_right` | same |
+| Right acreage/volume exceeded | `WATER_RIGHT_ACREAGE_EXCEEDED`, `WATER_RIGHT_EXCEEDED` | yes | reduce mm / buy right | same |
+| Well capacity exceeded | `WELL_CAPACITY_EXCEEDED` | yes | reduce `suggestedMm`, split across days, `end_drought` | same |
+| Burst pipe | `PIPE_BURST_ACTIVE` | yes | `repair_burst_pipe` | `engine/water-rights.ts#applyBurstFromField` |
+| Wrong-field binding | `WRONG_FIELD` | yes | `configure_machine` | `engine/scheduler/machine-capability.ts#machineCapabilityVerdict` |
+| Grounded / out of service | `MACHINE_OUT_OF_SERVICE` (`grounded_until_serviced`) | yes | `repair_machine` | same, plus `configure_machine` |
+| Laid up | `MACHINE_LAID_UP` | yes | `unlay_machine` | same |
+| Cold-start refusal | `COLD_START_REFUSED` | yes | `refuel` (winter grade) | same (summer diesel + freezing) |
+| Empty fuel | `FUEL_EMPTY` | yes | `refuel` | same |
+| Fuel dry in pass | order paused, `fuelDraw.dry` | yes (no wear/engine hours) | `refuel` | `engine/machinery-system.ts` fuel pre-pass |
+| Missing parts (yard) | `PARTS_UNAVAILABLE` | yes | order a `spare-parts` lot | `tools/registry/machinery-repair.ts#repair_machine` |
+| Missing crew skill (yard) | `INSUFFICIENT_SKILL` | yes | assign a skill ≥ 0.5 worker | same |
+| Repair already pending | `REPAIR_ALREADY_PENDING` | yes | wait for `readyTick` | same |
+| Repair at full condition | `MACHINE_AT_FULL_CONDITION` | yes | none needed | same |
+| Duplicate repair replay | `ALREADY_SETTLED` | yes (once-key) | none | same |
+| Lien-blocked sale | `SALE_REQUIRES_LIEN_RELEASE` | yes | `release_lien` / `pay_off_lien` | `sell_machine`, auction tools |
+| Leased sale/auction | `LEASED_MACHINE` | yes | `terminate_lease` | sell/auction tools |
+| Machine in use | `MACHINE_IN_USE` | yes | `cancel_work_order` | sell/auction tools |
+| Auction reserve failed | `not_sold` + notice | yes (fee once) | `relist_machine_auction` | `settle_machine_auction` |
+| Scale / over-application | `VALIDATION_ERROR` on `mm > 100` | yes | reduce mm | `createIrrigateWorkOrder` |
+| Unknown equipment / field | `UNKNOWN_EQUIPMENT`, `UNKNOWN_FIELD` | yes | correct id | handlers |
+| No irrigation system | `NO_IRRIGATION_SYSTEM` | yes | none | `createWinteriseIrrigationWorkOrder` |
 
-- **Public tool/action and schema.** `buy_machine`, `lease_machine`, `irrigate_field`, `configure_machine`, `winterise_irrigation`, `lay_up_machine`, `repair_machine`, `refuel`, `repair_burst_pipe`, `release_lien`/`pay_off_lien`.
-- **Registration/availability.** Each once; `release_lien`/`pay_off_lien` are finance-credit aliases; `repair_burst_pipe` in infrastructure; recovery tools phase M/A/E.
-- **Handler/engine mutation.** Each rejection returns `{state, code, data}` with the original state object (no mutation). Examples: `USED_UNAVAILABLE`, `LEASE_UNAVAILABLE`, `TIER_NOT_QUALIFIED` (buy/lease), `SOIL_SATURATED`, `BELOW_WILTING_POINT`, `NO_WATER_RIGHT`, `WATER_RIGHT_EXCEEDED`, `WELL_CAPACITY_EXCEEDED`, `PIPE_BURST_ACTIVE` (`irrigate_field`), `WRONG_FIELD`, `UNKNOWN_FIELD`/`VALIDATION_ERROR` (`configure_machine`), `NO_COVERED_STORAGE`/`SHED_FAILED` (`lay_up_machine`), `POWER_UNIT_REQUIRED`/`TANK_FULL`/`TANK_CAPACITY`/`INSUFFICIENT_FUNDS` (`refuel`), `SALE_REQUIRES_LIEN_RELEASE` (`sell_machine`), `MACHINE_IN_USE`, `ALREADY_LAID_UP`.
-- **Scheduler/Night caller.** Breakdown/grounding/frozen/dry pauses are generated in the Night machinery pass and surfaced as notices/alerts; repair completion at Night resumes `repairResumeWorkOrderIds`.
-- **Persisted state/invariants.** Refusals write no machine, water event, cash or ledger line; `assertStateInvariants` runs on post-invoke state so a rejected call cannot corrupt field water or conditions.
-- **Observation/alert.** `observe-alerts.ts#noticeEnablingTool`/`resolveEnablingTool` normalises hints; `WATER_REJECTION_SENTENCES`, `PIPE_BURST_ACTIVE→repair_burst_pipe`, `SERVICE_DUE→schedule_maintenance`, `MACHINE_GROUNDED→repair_machine`, `FUEL_RESERVE_LOW→refuel`, winterisation alert→`winterise_irrigation`.
-- **Ledger/NAV settlement.** No posting on a refusal; repair/lay-up/burst postings are once-keyed so retries cannot double-charge.
+## Non-destructive rejection mechanics
 
-## Enumerated failure modes and next tool
+- Every handler returns `{ state, code, data }` with the **unchanged** `state` on refusal. `invokeToolCore` (`src/farmbench/runner/dispatcher.ts`) rejects non-JSON, oversized, unknown-tool, wrong-phase, unavailable, malformed and unregistered-code paths with a structured envelope; a refusal envelope always carries `cashBeforeCents === cashAfterCents`, and includes `stateHashBefore`/`navCentsBefore` when the state did not change.
+- `assertStateInvariants(nextState)` runs on post-invoke state before commit; an invariant violation becomes `VALIDATION_ERROR` with reason `INVARIANT_VIOLATION` and the session keeps the previous state. A handler that throws is caught, classified and recorded as a harness fault; no partial state is committed.
+- `invokeTool` caches the envelope by a canonical hash of name/args/phase/day/year, and `callId` fingerprinting rejects a reused id with different args (`CALL_ID_CONFLICT`), so a retry is idempotent rather than double-applying.
+- `recordViolation` records a compliance mark only for over-allocation (optional inspection lottery) and a third repeat setback breach (neighbour complaint); neither is a crash.
 
-| Failure | Rejection code | Non-destructive | Actionable next tool |
-|---|---|---|---|
-| Breakdown | `outOfService` + `paused_operator: machine breakdown` | yes | `repair_machine` / `schedule_maintenance` |
-| Depleted fuel buffer | `FUEL_RESERVE_LOW` + dry pause | yes | `refuel` |
-| Saturated field | `SOIL_SATURATED` | yes | wait/drain; no water or yield minted |
-| Frozen pipes from missed winterisation | `PIPE_BURST_ACTIVE` | yes | `repair_burst_pipe` then `winterise_irrigation` |
-| Over-application | clamped depth + `wastedWaterMm` / `IRRIGATION_CAPACITY_CLAMPED` | yes | reduce `mm` / recalibrate |
-| Wrong-field binding | `WRONG_FIELD` | yes | `configure_machine` |
-| Cold-start refusal | `coldStartRiskPct=25` with summer diesel | yes | `refuel {grade:'winter'}` / lay up |
-| Missing parts | `partsStatus:'ordered'` + `repairPartsDelayDays` | yes | `orderParts` / `manage_shop` |
-| Used acquisition | `USED_UNAVAILABLE` | yes | new order with 28-day lead (or `TIER_NOT_QUALIFIED` first — PV-04) |
-| Lease acquisition | `LEASE_UNAVAILABLE` | yes | new order (or tier gate first — PV-04) |
-| Lien-blocked sale | `SALE_REQUIRES_LIEN_RELEASE` | yes | `pay_off_lien`/`release_lien` (PV-06 hint drift) |
-| Pivot out of service — contractor fallback | **none** | n/a | **missing** (PV-02) |
+## Finding in this stage
 
-## Entity-specific checks
+- **F-01 (Medium)** — no contractor irrigation fallback; a broken/frozen pivot leaves only repair/wait.
+- **F-02 (Medium)** — `WRONG_FIELD` is only reachable after an explicit install; an uninstalled pivot bypasses the binding rejection.
 
-- A rejected irrigation rolls back: `applyIrrigateCompletion` returns the original state on a burst gate (only a notice) and on a missing right (`failIrrigationOrder`); no `IrrigationEventState`, soil water or energy is written, so no yield can be minted.
-- `USED_UNAVAILABLE`/`LEASE_UNAVAILABLE` are specific registered codes; no zero-price fallback exists.
-- No crash path identified by static reading: guard helper inputs are bounded/thrown as typed errors and caught by `classifyToolError` at the dispatcher boundary.
+## Stage outcome
 
-## Findings
+**Partially functional** — refusals are specific, non-destructive and actionable across the loop; the fallback gap and the uninstalled-pivot bypass remain.
 
-- PV-02 (High), PV-04 (Medium), PV-06 (Low) — see `findings-and-fixes.md`.
-
-Back to the [pack index](README.md).
+**Evidence class:** source-verified. **Runtime:** not probed.

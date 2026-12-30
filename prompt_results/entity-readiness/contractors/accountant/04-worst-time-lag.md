@@ -1,47 +1,60 @@
-# Stage 4 — Worst time to engage and lag consequences
+# 04 — Worst time to engage and lag consequences
 
-**Entity:** `accountant` · **Evidence:** source-verified only; runtime not re-probed.
-**Fixed context:** seed `contractors-accountant`, ruleset `realism_v1`, canonical opening, horizon 365 days.
+## Scope
+
+Check what happens when the accountant is engaged too late (inside the last
+five days before a decision or after the year boundary) or too early (stale by
+filing time): that the lag cannot be bypassed, that the reply cannot be
+backdated or caller-completed, and that the guard paths are safe.
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Source |
-|---|---|---|---|
-| 4.1 | A request in the last days of the year can be accepted or refused based on the arrival year; arrival is `addInfoDays(requestDay, 5)` | source-verified | `consultation.ts#requestConsultation` (478–494); `info-state.ts#addInfoDays` (320–329) |
-| 4.2 | A request whose arrival crosses the year boundary is refused (`VALIDATION_ERROR`, reason `reply would fall outside the 365-day run horizon`) | source-verified | `#requestConsultation` (482–494) |
-| 4.3 | The refusal's structured reason and `arrivalYearIndex` are dropped by the registry; the agent sees only `{specialistId}` | source-verified | `registry/consultation.ts` request failure branch (205–209) |
-| 4.4 | No caller-supplied completion/arrival day exists in the schema; the handler always uses `state.clock` | source-verified | inputSchema properties (67–163); handler (183–190) |
-| 4.5 | A request cannot be made at Night, and the reply clock cannot be advanced by a tool | source-verified | `phase:'M/A/E'`; `trade` phase check `dispatcher.ts#invokeToolCore` (1242–1262); no `advanceConsultationNight` registry entry |
-| 4.6 | Sleeping exactly `lagDays` days wakes on the arrival morning, before the Night resolution | source-verified | `phase-advance.ts#advanceSleepDays` (287–372); `advanceConsultationNight` gate (607–611) |
-| 4.7 | A request on day 26–30 is accepted but its reply is first actable after the day-30 window closes | source-verified | as 3.3–3.4, 3.1 |
-| 4.8 | Early advice stays usable by the lender gate indefinitely within retention | source-verified | `#resolveProjectionArtifact` (1711–1732) |
+| Case | Code path | Outcome | Check | Evidence |
+|---|---|---|---|---|
+| Request day 360, lag 5 | `addInfoDays` → `arrival` day 365 (same year) | allowed; resolves at Night of day 365 | pass | source-verified |
+| Request day 361+, lag 5 | `arrival.yearIndex > clock.yearIndex` | `VALIDATION_ERROR` with `field: 'arrivalYearIndex'`, `reason: 'reply would fall outside the 365-day run horizon'`; state unchanged; no fee posted | pass | source-verified |
+| Request inside last five days of the day-30 review window (day 26–30) | no special check | accepted; reply day 31–35 is outside the day 1–30 window (still usable at day 275+) | consequence as designed (agent's fault), but not blocked | source-verified |
+| Too early (day 1, file day 300) | `consultationIsFresh` uses 90 days from arrival | observation says expired day 96; **lender gate still accepts** | fail (ACC-03) | source-verified |
+| Caller-supplied arrival/completion day | tool schema has no arrival/day field; handler derives arrival from `lagDays` | cannot be forged | pass | source-verified |
+| Backdating to day 0 | request uses `state.clock`; no caller date exists | cannot be forged | pass | source-verified |
+| Phase lock | `manage_consultation` phase `M/A/E`; Night is non-interactive | `PHASE_NOT_ALLOWED` outside M/A/E | pass | source-verified |
 
-## Full trace
+## Detail
 
-- **Public tool/action and schema.** `manage_consultation action=request`; no argument can set a day, arrival, completion or backdate.
-- **Registration and availability predicate.** `observe` / `M/A/E`; Night is locked for non-read tools.
-- **Handler.** `registry/consultation.ts` (174–210) → `requestConsultation` (367–586).
-- **Engine mutation.** Rejection returns the same state; success books the record and fee.
-- **Scheduler/Night caller.** `finance-system.ts` line 184; `advanceSleepDays` runs every simulated Night during a sleep.
-- **Persisted state and invariants.** `requestedYearIndex/requestedDay` and `arrivalYearIndex/arrivalDay` (513–516); `assertConsultationState` bounds both to day 1–365.
-- **Observation/alert.** Pending card shows `reply day <arrivalDay>`; on arrival morning it shows `reply pending` even though nothing resolved yet.
-- **Ledger/NAV settlement.** A too-late request that is refused posts nothing (state unchanged); an accepted but window-missing request still pays the fee.
-- **Exact source symbols.** `requestConsultation`, `addInfoDays`, `advanceConsultationNight`, `advanceSleepDays`.
-- **Evidence class.** Source-verified.
+`requestConsultation` computes
 
-## Gate verdict
+```ts
+const arrival = addInfoDays({ yearIndex: clock.yearIndex, day: clock.day },
+                            specialist.lagDays);
+if (arrival.yearIndex > clock.yearIndex) return VALIDATION_ERROR ...
+```
 
-- **Guard paths: partial.** The year-boundary guard is real and non-destructive, but its reason is not surfaced (ACC-M6). The lag is real and cannot be bypassed by caller input. The "too early is stale" consequence is not enforced (ACC-H2), and the arrival day is one day optimistic for planning (ACC-M3).
+The tool schema has no arrival/completion field, so a caller cannot set the
+reply date or reduce the 5-day lag. The dispatcher's phase check forbids
+invoking the consult tool at night (`PHASE_NOT_ALLOWED`, with
+`enablingTool: 'advance_one_day'`).
 
-## Worst cases (source-derived)
+Late requests are handled safely at the boundary: a request whose arrival
+would spill into the next crop year is rejected with a specific structured
+`VALIDATION_ERROR` and leaves cash untouched. A request that arrives on or
+before day 365 resolves on the Night of its arrival day; the reply is then
+observable but stale for next year (`resolveProjectionArtifact` requires the
+same year).
 
-1. **Request day 361–365:** refused; no fee. The agent is told only `VALIDATION_ERROR` + `specialistId`.
-2. **Request day 26–30:** accepted and charged; the reply cannot be filed in the day-1–30 window.
-3. **Request day 360:** arrival day 365; resolves in the final Night and is actable only in the next year (or not at all if the attempt ends at day 365).
-4. **Request day 1 and sleep 5 days:** wake on day 6 with no reply; the reply is ready on day 7 (ACC-M3).
+The "too early" case is where the loop is inconsistent: the freshness stamp
+exists, and the observation enforces it (`consultationAlerts` splits advice
+into `ready` and `expired` using `consultationIsFresh`), but the lender gate
+does not (`resolveProjectionArtifact` checks only `basisYearIndex`). An agent
+that obeys the "rebook before relying on stale advice" alert is forced to pay
+another 20,000¢ even though the old artifact is still accepted.
+
+## Status
+
+**Partially functional** (source-verified).
+
+- Lag, boundary and phase guards are safe.
+- Staleness is not enforced at the consuming gate (ACC-03).
 
 ## Findings
 
-- [ACC-M6](findings-and-fixes.md#acc-m6) (dropped rejection detail).
-- [ACC-M3](findings-and-fixes.md#acc-m3) (arrival vs actable day).
-- [ACC-H2](findings-and-fixes.md#acc-h2) (no staleness consequence for early advice).
+- ACC-03 (High).

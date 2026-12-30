@@ -1,27 +1,50 @@
 # Stage 4 — Soil state and quality
 
-**Stage verdict: Fully functional (technical).** Soil truth reaches biological yield and is a live NAV adjustment for A+ ground. No entity-specific defect found.
+## Scope
 
-## Persona / evidence
-
-Seed `1`, ruleset `realism_v1`, opening `standard`, horizon 365 days. Source-verified; no runtime probe.
-
-## Complete trace
-
-- **Public tools:** `get_field_status` publishes texture/OM/N/P/K/pH from state; `apply_lime`, `apply_soil_amendment`, `soil_test`, `variable_rate`, `recommend_lime` are the enabling/observation surface.
-- **Registration / availability:** soil reads phase `*`; soil-test/lime work orders in `field_work`/`operations`; dry-run for `field_work`.
-- **Handler / engine mutation:** `soil.ts#createSoil` seeds texture-based water/nutrient state from `SOIL_TEXTURES` (27) and `SOIL_NITROGEN_BASELINES` (103); `fieldCapacityMmForTexture` (265), `wiltingPointMmForTexture` (270), `phQualityFactor` (754), `nutrientSufficiency` (818), `applyLime` (733), `nutrientMassBalance` (1015) are all present.
-- **Live callers:** `phQualityFactor` in `agronomy.ts:2019` and `nutrient-demand.ts:772`; `nutrientSufficiency` in `crop-nutrients.ts:261`, `nutrient-demand.ts:750`, `spatial-nutrients-spray-health.ts:373`; `applyLime` in `crop-operations.ts#applyLimeWorkOrder` (749) and `spatial-nutrients-spray-health.ts#applyLimeToZones`; `nutrientMassBalance` in `soil.ts:1138`. `soil-grading.ts#limeStaleStatus` / `soilGradingQualityFactor` / `limeStalenessYieldFactor` give the staleness drag.
-- **Scheduler / Night:** agronomy tick folds soil quality into daily quality; lime work orders settle through `crop-completion.ts:1764`; `soil-test.ts#settleSoilTestNitrateCredits` applies nitrate credit once at Night.
-- **Persisted state / invariants:** `FieldState.soil`, `stoneLoad`, `compaction`, `deepCompaction`; `assertFieldChemicalState` bounds weed/carryover/resistance; `assertHistoryAndGradedLots` bounds soil-related history.
-- **Observation / ledger / NAV:** `scoring.ts#environmentalQualityBreakdown` computes `soilQualityCents` (611–626) as `acres × SOIL_QUALITY_CENTS_PER_ACRE (8,000) × clamp(0.5..1.1, mean(N/P/K sufficiency) × compaction × deepCompaction × stone)`; a signed, neutral-when-absent bucket reaching both NAV bases. For A+ `irrigated_120` (120 ac) this is a live, material adjustment (e.g., ±8,000 × 120 × up to 0.1 ≈ ±96,000c band).
+Verify `createSoil`, `SOIL_NITROGEN_BASELINES`, `SOIL_TEXTURES`, `fieldCapacityMmForTexture`,
+`wiltingPointMmForTexture`, `phQualityFactor`, `nutrientSufficiency`, `applyLime` and
+`nutrientMassBalance` reach biological yield, and that `scoring.ts#SOIL_QUALITY_CENTS_PER_ACRE = 8_000`
+with its 0.5–1.1 clamp and compaction/deep/stone write-downs is a live NAV adjustment for A+ ground.
 
 ## Evidence matrix
 
-| Claim | Source | Class |
-|---|---|---|
-| Texture/nitrogen baselines, field capacity, wilting point | `soil.ts#SOIL_TEXTURES/#SOIL_NITROGEN_BASELINES/#fieldCapacityMmForTexture/#wiltingPointMmForTexture` | source-verified |
-| pH/nutrient/lime reach yield and persist | `agronomy.ts:2019`; `crop-nutrients.ts:261`; `crop-operations.ts:749`; `soil.ts:1138` | source-verified |
-| Soil quality is a live 8,000¢/acre NAV bucket with 0.5–1.1 clamp and write-downs | `scoring.ts:406,611–626` | source-verified |
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| Exposed | pass | `get_field_status` (soil block + `soilClass`), `get_soil_report`, `apply_lime` (order 16.5), `scout_field`, `get_crop_guide`; all admitted | source-verified |
+| Soil created for `irrigated_120` | pass | `soilTextureForClass('A+')` → `silt_loam` (`leases.ts` 52–56; `land-auctions.ts` 34–39); `createSoil` (191) sets `fieldCapacityMm`, `wiltingPointMm`, N pools from `SOIL_NITROGEN_BASELINES` (103), initial nutrient P/K/pH | source-verified |
+| Texture table | pass | `SOIL_TEXTURES` (27) = sand, sandy_loam, loam, silt_loam, clay_loam, clay; `fieldCapacityMmForTexture` (265), `wiltingPointMmForTexture` (270); `assertSoilState` (247) rejects unknown textures | source-verified |
+| pH reaches yield | pass | `phQualityFactor` (754): 1 inside 6.0–7.0, falling to 0.7 at pH 5/8; applied in agronomy quality (`agronomy.ts` 2052, 2343) and nutrient demand (`nutrient-demand.ts` 772) | source-verified |
+| Nutrient sufficiency reaches yield | pass | `nutrientSufficiency` (818) used in `crop-nutrients.ts` (261), `nutrient-demand.ts` (750), `spatial-nutrients-spray-health.ts` (382); `nitrogenStress` (811) also live | source-verified |
+| Lime changes pH | pass | `applyLime` (733) moves pH toward `LIME_NEUTRAL_PH = 6.8` capped at 8.5; `crop-operations.ts` (752) and `registry-work-order-lime.ts` (210) call it at lime completion; zone lime at `spatial-nutrients-spray-health.ts` (1160); `apply_lime` requires inventory + spreader | source-verified |
+| Nutrient mass balance | pass | `nutrientMassBalance` overloads (1015–1029) + `assertNutrientMassBalance` (1132) enforce applied − uptake − losses residual; `applyNutrientFlux` (767) writes pools | source-verified |
+| Soil quality NAV bucket | pass | `scoring.ts#SOIL_QUALITY_CENTS_PER_ACRE = 8_000` (433); `environmentalQualityBreakdown` (596) computes N/P/K sufficiency ratios vs 95/38/200 kg/ha, clamp 0.5–1.1, `compaction` 0.2, `deepCompaction` 0.08, `stone` 0.15; **note** the bucket is applied to every field regardless of tenure (book overlay, neutral at sufficiency 1 and absent compaction/stone) | source-verified |
+| `irrigated_120` A+ base | pass | A+ → `silt_loam`; initial `ph` from `INITIAL_NUTRIENTS`; initial N ~ midpoint of `SOIL_NITROGEN_BASELINES.silt_loam`; quality factor near 1 unless compacted/stony | source-verified |
+| Acquired field keeps stone/NAV inputs | **defect** | `buy_land` / `create_lease` create fields without `stoneLoad`; `land-auctions.ts#fieldForParcel` sets `stoneLoad` via `initialStoneLoadForTexture` (line 60) but the other two paths do not — **IR-06** | source-verified |
 
-**Findings:** none specific to this stage.
+## Trace
+
+- **Public tools**: `get_field_status`, `get_soil_report`, `apply_lime`, `scout_field`, `define_management_zones`.
+- **Handler → engine**: lime tool → `createLimeWorkOrder` → `applyFieldOperationCompletion` →
+  `applyLime`; fertilizer → `applyNutrientFlux`; `get_field_status` reads `field.soil`.
+- **Engine mutation**: `field.soil` (waterMm, nitrogenKgHa, nitrate/ammonium, phosphorusKgHa,
+  potassiumKgHa, ph, bulkDensity, saturation, activeOrganicNitrogenKgHa), `field.compaction`,
+  `field.deepCompaction`, `field.stoneLoad`.
+- **Scheduler / Night**: `agronomy.ts` daily soil update via `updateSoilWithFlux` →
+  `mineralization`/`denitrification`; harvest nutrient export; erosion/runoff pass.
+- **Persisted state**: `SoilState` persists on `FieldState.soil`; invariants bound it.
+- **Observation**: `get_field_status` publishes `soil` block, `soilClass`, `stoneLoad`,
+  `waterFilledPoreSpace`; observation `explain` overlaps harvest math.
+- **Ledger / NAV**: `environmentalQualityBreakdown` soil-quality cents enter the
+  `environmentalQuality` bucket (book-only; forced-liquidation haircut 0); no ledger posting.
+- **Exact symbols**: `engine/soil.ts#createSoil`, `#SOIL_NITROGEN_BASELINES`, `#SOIL_TEXTURES`,
+  `#fieldCapacityMmForTexture`, `#wiltingPointMmForTexture`, `#phQualityFactor`,
+  `#nutrientSufficiency`, `#applyLime`, `#nutrientMassBalance`;
+  `engine/scoring.ts#SOIL_QUALITY_CENTS_PER_ACRE`, `#environmentalQualityBreakdown`.
+
+## Status
+
+**Functional in source.** Soil physics, pH/nutrient factors and the 8,000¢/acre quality NAV overlay
+are live for A+ ground. One inconsistency: the same A+ parcel has different `stoneLoad` (and hence
+slightly different NAV soil factor) depending on whether it was won at auction or bought directly
+(IR-06). Runtime not re-probed.

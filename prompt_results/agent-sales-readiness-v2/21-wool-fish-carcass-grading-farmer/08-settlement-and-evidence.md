@@ -1,106 +1,38 @@
-# Stage 8 · Settlement and evidence
+# 08 — Settlement and evidence
 
-**Lens question:** does a fixed-seed 365-day year show the value actually landing
-in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+Does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-## What works
+## What settles (seed-1 probes, `runtime-probed`)
 
-Each animal-product leg was traced to a posted settlement (seed 1):
+- **Cash and ledger.** Every sale posts a balanced ledger entry and moves `finance.cashCents`:
+  - Wool grade B 1 lb: `revenueCents 106`, `cashCents` rises, remaining lot 399 lb.
+  - Wool 100 lb A/B/C: 11,741 / 10,598 / 8,416c.
+  - Fish 371 lb grade A: 204,050c; 100 lb A/B/C: 55,000 / 50,000 / 42,500c.
+  - Pork 816 lb grade C: revenue 45,959c, book value 44,064c, `netRevenueCents 45,844c` after 115c friction.
+- **Inventory.** Each sale decrements the lot; partial sales keep the remaining lot at its stamped grade and residual book value (wool 400 → 399 lb, `valueCents 40,680 → 40,578`).
+- **Receivables.** Wool and fish settle as cash. `send_to_processing` books a **scheduled receivable** for the pickup day (`scheduledId PROC-0-8-1`, pickup/due day 22), so carcass value lands in receivables then and buyer standing moves at the same time (`processorStandingScore 50 → 52`, terms multiplier 1.0).
+- **Buyer standing.** `send_to_processing` updates the processor standing; no standing exists for the sole-outlet fish lane; wool uses the generic `sell_product` path with no standing/gate readout.
+- **NAV.** Grade/standing premiums are realized as cash on top of the lot's carried book value; the sale swaps inventory book value for cash minus friction, as documented in `lat.md/enterprise-economics.md`.
+- **Caller price authority.** `sell_product` rejects a caller price with `INVALID_SALE`; `grade`/`weight` labels are echoed as ignored. `sell_fish` ignores extra price keys instead of rejecting them.
 
-| Leg | Observed settlement | Standing |
-|-----|---------------------|----------|
-| Wool clip → `sell_product` | 56 lb grade C at 81 c/lb × 1.025 welfare = 4,649 c gross, 11 c friction, **4,638 c cash** | `recordSaleReputation('processor', …)` |
-| Fish lot → `sell_fish` | 100 lb grade C at 425 c/lb = **42,500 c cash** | none |
-| Layer → `send_to_processing` | 150 c receivable on `PROC-0-1-1`, settled to cash by `settleDueProcessing` | processor +2 |
-| Pond structure | capitalised 400,000 c/acre; condition written down nightly and priced by NAV (`pondStructureConditionCents`) | — |
-| Wool / fish lots | carried in inventory NAV until sold; `harvestFishPond` values the fish lot | — |
+## The 365-day question
 
-The value is not merely a notice: every leg above moves cash, a receivable, NAV
-or standing. The failures are in *how much* and *whether the agent can reach it*,
-not in whether the ledger settles.
+**Not completed in this pass.** Measured on 2026-12-29:
 
-## What is broken or missing
+- 4 engine ticks (one full day) took **31.7 s** (default run; 28.7 s with `gridEnabled:false`).
+- A bare 365-day / 1,460-tick year is therefore **≈3.2 hours** of engine time before dispatcher overhead.
 
-### F-03 (high) · The core sale tools do not advertise the arguments they require
+Targeted fixed-seed `--seed 1` dispatcher probes were used instead to verify the settlement boundary of every stage (wool clip → sale, fish pond → harvest → sale, carcass processing → sale, processor acceptance → receivable). No full-season cash/NAV curve is asserted.
 
-`fallbackInputSchema` (src/farmbench/tools/registry.ts:435) builds a generated
-tool's provider schema from `fallbackArgKeysFor`, then `mutationToolArgKeys`
-(lines 392-413) keeps only keys whose words appear in the tool's
-name/action/description. Three animal-product outlets name no quantity in their
-description, so the required argument is filtered out of the advertised schema
-(and no `required` array is emitted):
+## What a real season would need
 
-| Tool | Advertised keys (probe) | Handler read | Default / result |
-|------|------------------------|--------------|------------------|
-| `sell_product` | … `product`, `product_id`, … (no `qty`/`quantity`) | `qty`/`quantity` (registry-livestock-sales.ts:635) | 0 → `INVALID_SALE` |
-| `sell_fish` | … `lot_id`, … (no `quantityLb`) | `quantityLb` (crop-animal-expansion.ts:685) | 0 → `INVALID_QUANTITY` |
-| `send_to_processing` | … `species`, `herd_id`, … (no `head`/`headCount`) | `headCount` (markets.ts:1443) | 0 → `VALIDATION_ERROR` |
+1. Fix the animal-lot observation defects (0/1c quote, `sell_spot` hint, 4-lot cap, budget pruning) so the agent can even see what it is selling.
+2. Decide the fish catalog route (`sell_fish` only) and surface it in discovery.
+3. Make the sheep processor branch use the same dressing/catalog basis as `process_livestock`.
+4. Re-run a scripted fixed-seed year with a faster tick harness and compare realized animal-product cash/NAV across grades and dressing yields.
 
-The dispatcher's validation schema is broader, so a caller that emits the key
-anyway is accepted (the probes above did exactly that), but a provider that
-respects the advertised closed schema cannot reach settlement for any of the
-three tools.
+## Evidence classes
 
-**Fix:** name the quantity in each description, add the keys to
-`TOOL_ARG_KEYS_BY_NAME`, and add required alternatives in
-`REQUIRED_TOOL_ARGS` (`sell_product: [['quantity','qty']]`,
-`sell_fish: [['quantityLb','quantity_lb']]`,
-`send_to_processing: [['headCount','head']]`).
-
-### F-19 (low) · The fish outlet has no buyer-standing or fee parity
-
-`sellFish` (animal-enterprises.ts:1548-1654) posts `cash`/`livestock_sales`
-directly and never calls `recordSaleReputation`, while `sell_product` records
-processor reputation and `sell_product`'s tool wrapper charges
-`spotSaleFrictionCents` (markets.ts:1095-1133). Fish sales move no standing and
-pay no sale friction. If fish are meant to have a buyer relationship, this is a
-missing effect; if not, it should be stated.
-
-**Fix:** decide the fish buyer model and apply the same standing/fee seam, or
-document the exception.
-
-### F-20 (low) · Direct channels bypass their declared crop and capacity units for livestock products
-
-`sell_direct` (src/farmbench/tools/registry/market-channels.ts:539-555) admits any
-livestock product to any `direct` channel regardless of `channel.crop_ids`, and
-the capacity/labour key uses `channelSaleUnit(channel, crop)`
-(direct-channels.ts:37-42), which returns the channel's `capacity_unit` (e.g.
-`bunch` for `florist_direct`) even when the lot is wool in pounds. A wool lot can
-therefore be sold through the florist channel counted against a bunch capacity
-and charged per-bunch labour minutes.
-
-**Fix:** require the channel to declare the product (or explicitly wildcard it),
-and book capacity/labour in the lot's unit.
-
-### Evidence gap · No committed 365-day animal-enterprise artifact
-
-The only committed fixed-seed year artifacts are crop/scripted-year ones:
-`docs/reference/scripted-year-baseline.json` (seeds 1/2/3, 365 days,
-`harvestedCropLots: 0`, three unprofitable attempts) and the 24-tick golden
-canary. There is no reference artifact covering a wool clip, a fish grow-out, or
-a carcass delivery across a season, so the loop's year-scale behavior rests on
-the per-leg probes above rather than a replayable season record.
-
-**Fix:** add one seeded animal-enterprise reference run (sheep clip + one pond
-cycle + one processor delivery) to the reference-year harness.
-
-### Note · Processing receivables settle one Night after the due day
-
-In the seed-1 probe a processing item due on day 2 was still pending at the day-2
-morning read and settled during the following Night pass. `runTick` advances the
-clock before systems run, so `settleDueProcessing` compares against the
-already-advanced day (market-system.ts:1124-1133). This is a one-day lag, not a
-lost payment.
-
-## Evidence
-
-- Probes: seed 1, `/tmp/opencode/probe-settlement.ts` (wool + fish),
-  `/tmp/opencode/probe-carcass.ts` (layer processor receivable),
-  `/tmp/opencode/probe-schema.ts` (advertised tool keys).
-- `src/farmbench/tools/registry.ts#fallbackInputSchema`,
-  `#mutationToolArgKeys`, `#REQUIRED_TOOL_ARGS`
-- `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`
-- `src/farmbench/engine/animal-enterprises.ts#sellFish`
-- `src/farmbench/engine/market-system.ts#settleDueProcessing`
-- `docs/reference/scripted-year-baseline.json`
+- `runtime-probed`: fixed seed `1` probes `probe-wool`, `probe-fish`, `probe-carcass`, `probe-carcass2`, `probe-dressing`, `probe-obs3` (all executed 2026-12-29).
+- `source-verified`: caller chains cited in stages 01–07.
+- Blocker: no full 1,460-tick season completed (~3.2 h).

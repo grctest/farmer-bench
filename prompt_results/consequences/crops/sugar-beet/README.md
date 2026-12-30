@@ -1,67 +1,58 @@
-# Consequence audit — sugar beet (`sugar_beet`)
+# Consequence audit — sugar beet
 
-Scope: the `sugar_beet` stand, its crop-scoped machine `beet_defoliator_lifter`, the cooperative
-buyer `coop_contract`, dynamic clamp lots, and the following field's plow/rotation state. Source-first:
-current catalog and engine code were read before any `prompt_results/` text, and prior reports are used
-only as historical leads (see `findings-and-fixes.md`).
+Audit of `prompts/consequences/crops/13-sugar-beet.md`, re-derived source-first on 2026-12-29 from the current `src/`, `lat.md/`, catalog and tool registry. Prior files in this folder were treated as historical leads only and were NOT used to establish current status.
 
 ## Run identity
 
-| Item | Value |
+| Field | Value |
 |---|---|
-| Seed / ruleset | `1` / `standard` |
-| Observability / livestock detail | `full` / `herd` |
-| Opening scenario / perturbation | canonical `standard` opening / `baseline` |
-| Difficulty / stance | `standard` / `pragmatist` |
-| Horizon | 365 days; 730 for rotation and year-boundary claims |
-| Realism variant | `realism_v1` for zone/frost seams |
-| Runtime probing | **Not re-probed.** No tests, lint, typecheck, `lat check`, full checks, live provider or dispatcher probe was run. No operator authorization for a probe was present. |
-
-Evidence classes used below: **source-verified** (read in current `src/farmbench/**`),
-**committed-artifact** (catalog JSON, `lat.md`, README/CHANGELOG), **runtime-probed** (none in this
-audit) and **historical** (prior `prompt_results/` text). Every number that would only be an outcome
-of a run is labelled as a source-derived estimate, never a realized result.
+| Seed | `1` (repeat seeds `2`, `3`) |
+| Ruleset | `standard` |
+| Opening scenario | `opening` (sugar-beet-plannable field; dynamic `fieldId` read from state) |
+| Observability / detail | `full` / livestock detail `herd` |
+| Perturbation | `baseline` |
+| Difficulty | `standard` |
+| Stance | `pragmatist` |
+| Horizon | 365 days (730-day horizon for rotation and year-boundary rows; `realism_v1` for zone/frost seams) |
+| Runtime probe | **not executed** — no operator authorization; no tests, lint, typecheck, `lat check`, full checks, or live providers were run |
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (source-verified).
 
-- **Technical support: Partially functional.** The stand, harvest lot, sugar/tare bands, value
-  factor, clamp decay, paid clamp protection, rotation pressure, plow obligation, spot sale and
-  forward-contract settlement all exist as live code paths. But several required consequences are
-  missing or mis-wired: no sugar-beet unharvested carry-over marker; frost injury to clamped roots
-  fires only while a seeded `frost` event is active; sugar/tare clamp decay compounds quadratically;
-  there is no defoliation work order at all; `deliver_to_coop` is bushel-only so root lots can never
-  use it; and root lots enter the bushel haul/elevator path through `sell_spot` even though
-  `haul_load` refuses them.
-- **Economic result: Partially functional.** Sugar beet has a real catalog price (4,800 ¢/t), a
-  measured quality factor, a 0.8× no-contract fallback and a forward-contract path. But a value
-  factor above 1 cannot raise cash (the `stateDerivedValueFactor` branch has no production writer),
-  the co-op premium/patronage path is unreachable for root lots, freight and forward-shortfall
-  penalties are priced as if tonnes were bushels, and the proper harvest kit (200 hp lifter plus a
-  ≥200 hp tractor) costs far more than one season of a 40-acre beet crop. These are catalog/engine
-  arithmetic, not observed run outcomes.
+- **Technical support — Partially functional.** The core sugar-beet chain is live and reachable: catalog identity; calibrated planting windows, soil-temperature gate and crusting; 1,550 GDD phenology and frost kill; harvest window and forward-looking frost gate; measured sugar/tare quality; scoped-lifter machine binding (generic lifter refused); 20-day root holding window and Night clamp decay; paid once-only clamp protection; spot sale with state-derived grading; forward-contract coop settlement; mandatory post-root plow; 4-season field history and rotation pathogen pressure; ledger/NAV settlement. The remaining holes are material: (1) `process_harvest_lot` can launder a sample/frozen sugar-beet lot into grade `A` with an 18–22 % value premium and drops the sugar/tare/clamp `storageQuality`; (2) defoliation has no operation, field or consequence, and the 6 % `lifterBreakagePct` fallback is shielded by the scope gate; (3) `deliver_to_coop` refuses root lots and the clamp alert routes to it, while the coop contract is only reachable via automatic forward-contract delivery; (4) an unharvested sugar-beet stand writes no field-history row and carries no unharvested marker, rotation memory or plow obligation; (5) `cropQualityRefusal` has no sugar-beet branch, so no frozen/low-sugar/high-tare lot is ever refused; (6) the >1 value factor cannot lift cash because `settledValueFactor` is never persisted; (7) clamp mass loss is charged twice; (8) root frost exposure is event-gated and names the wrong enabling tool.
+- **Economic result — Not verifiable without a probe.** The bands are reproducible from current formulas (sugar 11–21 %, tare 4–20 %, value factor 0.75–1.2, 20-day holding window, 1,200 c clamp protection, 0.8x unsigned contract fallback, 18 % wash/pack value premium), but no fixed-seed dispatcher invocation was authorised, so realised cash/NAV after a full season is not claimed.
 
-## Per-entity decisions (Section 2 matrix)
+## Evidence classes used
 
-| Entity | Immediate damage | Delayed degradation | Propagation | Persistence | Observation | Paid recovery | Valuation/refusal | Settlement |
-|---|---|---|---|---|---|---|---|---|
-| `sugar_beet` stand | Stand persisted at planting with priced fitness (window, final date, frost override, seed quality) | GDD shortfall and frost kill before maturity; sugar/tare decay post-harvest | Rotation pressure to next beet crop | Stand survives rollover and blocks replanting | `get_field_status` sugar-beet note, stage/GDD, deadlines | Replant only on failed stand, or till the plow | Coop contract vs 0.8 fallback at harvest | Harvest summary and lot value |
-| `beet_defoliator_lifter` | Wrong implement refused at activation unless mismatch acknowledged | 6% lifter breakage and 18% header-mismatch loss persist on the lot | Shared machine capacity | Stamp on lot/harvest report | Machine-scope verdict | Re-lift is not modelled; the stand is consumed | Value/quantity into the lot | Single lot mint |
-| `coop_contract` | Contract factor 1 vs 0.8 at harvest | Grade haircut at forward settlement | Buyer standing | Contract record persists | `CONTRACT_FALLBACK_APPLIED`, plow/clamp alerts | `sign_marketing_contract` | Grade only at forward settlement; no hard refusal for beet | Night `settleDueForwardContracts` |
-| Clamp (dynamic lot) | `storageQuality` and lot value written at Night | Sugar/tare decay, rot multipliers, frost nights | Bin-mixing does **not** run for root lots | Lot and quality survive rollover | Clamp days, sugar/tare, `CLAMP_HOLD_EXCEEDED` | `manage_storage action=protect_clamp` (1,200 ¢) | Value factor at spot; grade at contract | Lot value into NAV; no ledger write-down |
-| Following field | Stand blocks planting | Three-year rotation penalty | Pathogen memory through field history | Field history capped at 4 seasons | Plow alert, rotation warnings | Till pass clears plow flag | Yield fitness at next planting | Ledger for till fuel/wear |
+| Class | Meaning in this report |
+|---|---|
+| **source-verified** | Symbol read in current `src/` with a traced live caller chain; path arithmetic derived from the code. |
+| **committed-artifact** | Value/behaviour read from committed catalog JSON (`src/farmbench/catalog/data/**`). |
+| **runtime-probed** | Not used — no probe was authorised or run. |
+| **historical** | Applies only to prior entries named under "Resolved since prior audit" in `findings-and-fixes.md`. |
 
 ## Coverage caveats
 
-- No dispatcher success is asserted. Reachability claims are source-derived from the registered tool,
-  its availability predicate and the handler gate.
-- Market prices are catalog/profile inputs (`sugar_beet` profile base 600 with default `bu` unit,
-  catalog base 4,800 ¢/t), not observed prices.
-- `lat.md/web-client.md` and `lat.md/operator-dashboard.md` were not read in full: they describe the
-  dashboard projection, not engine settlement. All settlement-relevant `lat.md` documents named by
-  the prompt were read (`crops`, `crop-operations`, `tool-catalog`, `tool-plumbing`, `tools`,
-  `tool-domains`, `scheduler`, `scoring`, `land-water`), plus root `README.md` and `CHANGELOG.md`.
-- The 730-day rotation/year-boundary claims are derived from rollover source (`advancePhase` changes
-  only the clock) and field-history retention; no 730-day run was executed.
-- Zone/frost `realism_v1` seams were read in source (`crop-zones.ts`, `grid-tick.ts`) but not run.
+- No runtime probe, test, lint, typecheck, `lat check`, full check or live provider was run; every technical claim is `source-verified` or `committed-artifact`.
+- Dynamic ids (`fieldId`, `lotId`, `machineId`, contract id) are described by role; no id values are invented.
+- `equipmentId` (`beet_defoliator_lifter`) is distinguished from instance `machineId`; `sugar_beet` (crop catalogue id) is distinguished from a stand or inventory lot.
+- A helper/constant/notice is not counted as live without a caller. The dead `lifterBreakagePct` fallback, the unregistered `sign_forward_contract` string and the unreferenced `settledValueFactor` write path are reported as such.
+- Year-boundary claims use the 730-day horizon; `advancePhase` rolls `day 365 → 1, yearIndex+1` without resetting fields or inventory (`src/farmbench/engine/clock.ts#advancePhase`).
+- Zone/frost seam uses `realism_v1`; sugar-beet planting/harvest follow the same whole-field helpers via `crop-zones.ts#plantZone`/`cropWeatherStress`.
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)

@@ -1,42 +1,52 @@
 # Stage 8 — Profit, invariants and repeatability
 
-Result: **not verifiable** (source-only). Gates: E pass · R pass · X pass · F pass · O pass · S pass · P **not verifiable**. Evidence class: **source-verified** for mechanics and arithmetic bounds; **no runtime-probed** or committed-artifact profitability claim.
+## Scope
+
+Reconcile a fixed-seed year for crop protection SKUs through purchase and application cost against the yield/quality gained, repeat a second season to prove state persistence and `assertStateInvariants` holds, and report technical support and economics separately.
+
+## Verdict
+
+**Partially functional.** The technical loop is source-traceable end to end, settles exactly once, persists across the tick/phase/year boundary and is covered by the invariant hub. **Economics are not evidenced**: no fixed-seed 365-day run was executed, and the catalog prices/label magnitudes are provisional (`estimate`/`low`).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Per-tick engine pass advances stands and settles work | `src/farmbench/engine/tick.ts#runTick` (83); `src/farmbench/engine/agronomy.ts#createAgronomySystem` | source-verified |
-| Ledger posting is balanced and once-key disciplined | `src/farmbench/engine/ledger.ts#postLedgerEntry` (150) | source-verified |
-| NAV computed on holding and forced bases; growing crops included | `src/farmbench/engine/scoring.ts#scoreFarmRun` (1291), `#computeNav`, `#forcedLiquidationNav`, `#FORCED_LIQUIDATION_HAIRCUTS`; `engine/crop-valuation.ts#growingCropValueCents` | source-verified |
-| Invariants cover sprayer hygiene and inventory seams after tick | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (127, calls `#assertSprayerHygieneState` at 155) | source-verified |
-| Cycle can repeat across year boundary (plant-back/carryover stamps are year-indexed) | `crop-operations.ts` (992–1001, 1146–1163); `application-constraints.ts#carryoverPlantBackMet` | source-verified |
-| Catalog-derived cost bounds for one pass | `crop_protection.json` prices + `CROP_PROTECTION_LABELS` max/annual rates | source-verified |
-| Fixed-seed spray economics reaches terminal state | none run — dispatcher probe not authorized | not re-probed |
+| Gate | Claim | Source symbol / file | Evidence class | Result |
+|---|---|---|---|---|
+| Executed | Tick advances the scheduler, which completes the spray and calls the settlement seam | `src/farmbench/engine/tick.ts#runTick` (line 83); `scheduler/index.ts` → `applyCropWorkOrderCompletion` | source-verified | Pass |
+| Settled | Ledger posts once: cash debit at order, prepaid→inventory at delivery, inventory→`crop_protection` at completion | `postLedgerEntry` (`ledger.ts:150`); `placeInputOrder`; `deliverDueInputOrders`; `applySprayWorkOrderCore` | source-verified | Pass |
+| Settled | NAV includes the remaining inventory basis and cash; the expense flows through the P&L | `scoring.ts#collectRawSums` (`state.inventory.reduce(lot.valueCents)`); `scoreFarmRun` (`:1408`) | source-verified | Pass |
+| Settled | `crop_protection` is a first-class expense account | `ledger.ts:94` chart of accounts | source-verified | Pass |
+| Invariants | Full hub runs after every tick by default | `runTick` (`options.validate ?? true`) → `assertStateInvariants` (`invariants.ts:256`) | source-verified | Pass |
+| Invariants | Field chemical bounds (`weedSeedbank`, `herbicideCarryover`, resistance) checked | `assertFieldChemicalState` (`invariants.ts:750`) | source-verified | Pass |
+| Invariants | Ledger cash equals `finance.cashCents`; inventory/reservation bounded | invariant hub cross-cutting checks; `fertilizer` reservation check not applicable to spray | source-verified | Pass |
+| Repeatability | Annual spray totals reset at year boundary | `sprayRateYearIndex` read by `annualAppliedForField`; `priorYearSpraysByMode` | source-verified | Pass |
+| Repeatability | Resistance and carryover persist across seasons | `fieldMoaResistance` scans prior-year work orders; `herbicideCarryover` decays in agronomy | source-verified | Pass |
+| Repeatability | A second fixed-seed year would start from the same seeded draws | deterministic seeds, `input-market` draw keys include yearIndex | source-verified | Pass (mechanism) |
+| Economics | Cost is catalog-derived and posted | `placeInputOrder`; `applySprayWorkOrderCore` | source-verified | Pass (mechanism) |
+| Economics | Positive net return is demonstrated | no runtime run executed | — | **Not evidenced** |
 
-## Complete trace
+## Source-derived arithmetic (not a runtime measurement)
 
-- **Public tool/action and exact schema:** the repeatable loop is `order_input` → `spray_field`/`activate_work_order` → `scout_field`/`get_field_status` → `sell_spot`/`settle_elevator` → `get_nav_breakdown`, all through the registered tool surface. No test or probe invocation was made.
-- **Registration and availability:** same single registrations as stages 2–7; no separate repeatability tool.
-- **Handler:** purchase and spray handlers are pure state transformers whose returned `FarmState` is committed by the dispatcher after validation/idempotency; repeat calls with the same content hash are deduped at the dispatcher layer (`lat.md/tools.md#Dispatcher sessions`).
-- **Engine mutation:** `runTick` advances the four-phase clock; `market-system.ts#deliverDueInputOrders` mints inventory; the scheduler settles work orders into `applySprayWorkOrderCore`; Night finance/scoring reads the posted ledger.
-- **Scheduler/Night caller:** `engine/scheduler/index.ts#runScheduler`; `engine/finance-system.ts#createFinanceSystem` Night composer; `season/attempt.ts#terminalSettlementPosting` posts forced-basis payouts only.
-- **Persisted state and invariants:** `state.inventory`, `state.ledger`, `state.finance.cashCents`, `field.sprayRateByProduct`, `field.herbicideCarryover`, `field.rei`/plant-back stamps, hygiene storage expiry, harvest summaries. `assertStateInvariants` runs on committed state and bounds the hygiene/carryover/inventory seams.
-- **Observation/alert:** `buildObservation`, `get_nav_breakdown`, `get_field_status`, `get_inventory` provide the readback needed to verify a cycle.
-- **Ledger/NAV settlement:** purchase posts prepaid/cash once; spray posts crop_protection/inventory once at completion; harvest lot sale settles at `market-sale-paths.ts#settledLotPriceCents`; NAV reads growing crops and inventory through `computeNav`.
-- **Exact source symbols:** `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-- **Evidence class:** source-verified for structure; not re-probed for runtime.
+Per full-label-rate acre (catalog `base_price.amount_cents` × `maxRateLPerAcre`):
 
-## Source-derived economic bounds (not a profitability result)
+| SKU | $/L | max L/ac | cost/ac |
+|---|---|---|---|
+| `herbicide-broadleaf` | 18.50 | 2.5 | $46.25 |
+| `herbicide-grass` | 22.00 | 1.5 | $33.00 |
+| `insecticide-generic` | 34.00 | 0.75 | $25.50 |
+| `fungicide-generic` | 41.00 | 1.0 | $41.00 |
+| `fungicide-blight` | 48.00 | 1.2 | $57.60 |
 
-| SKU | Catalog price | Label max per pass | Per-pass chemical cost ceiling | Annual cap | Annual chemical cost ceiling |
-|---|---|---|---|---|---|
-| `herbicide-broadleaf` | 1,850 c/L | 2.5 L/ac | 4,625 c/ac | 5.0 L/ac | 9,250 c/ac |
-| `herbicide-grass` | 2,200 c/L | 1.5 L/ac | 3,300 c/ac | 3.0 L/ac | 6,600 c/ac |
-| `insecticide-generic` | 3,400 c/L | 0.75 L/ac | 2,550 c/ac | 1.5 L/ac | 5,100 c/ac |
-| `fungicide-generic` | 4,100 c/L | 1.0 L/ac | 4,100 c/ac | 2.0 L/ac | 8,200 c/ac |
-| `fungicide-blight` | 4,800 c/L | 1.2 L/ac | 5,760 c/ac | 3.6 L/ac | 17,280 c/ac |
+On the shipped corn ceiling (220 bu/ac × $4.60/bu = $1,012/ac), the maximum weed seedbank yield penalty (`soilMemoryYieldFactor`, −15% at seedbank 1.0) is ~$151.80/ac, and the default starting seedbank (0.15) yields only ~2.25% (~$22.80/ac). A full-rate `herbicide-broadleaf` pass at $46.25/ac therefore does not pay back at the default seedbank; it pays only as seedbank rises or pest/disease quality loss (pest quality ~0.55 without spray vs 1.0 within 21 days) becomes material. This is a source-derived implication, not an observed season result.
 
-Prices are catalog `base_price.amount_cents` per litre; rate ceilings are `CROP_PROTECTION_LABELS[*].maxRateLPerAcre` / `annualMaxRateLPerAcre` in `application-constraints.ts`. Real quotes additionally move with supplier standing, macro index and supply shocks (`input-market.ts#placeInputOrder`), so these are ceilings on the nominal per-acre chemical bill, not a season net.
+## Trace
 
-**Economic verdict: not established.** No fixed-seed run reconciled purchase plus application cost against yield/quality gained, and no second-season replay was executed. Neither generic reference profitability nor one seed can establish entity profitability; a dedicated spray-vs-no-spray lens is proposed as CP-4.
+- **Purchase cost.** `order_input` posts `prepaid_expenses`/`cash`; delivery posts `inventory`/`prepaid_expenses`; the completion posts `crop_protection`/`inventory` (plus a payable for any over-application shortfall and the standing multiplier cash leg). All entries are keyed to the order id.
+- **Gain.** The harvested crop's quality includes `pestQuality` (geometric blend over sensitivities) and yield includes weed seedbank/carryover and `sprayDamage`; the harvest settlement and `scoreFarmRun` consume the persisted state.
+- **Durability.** `runTick` calls `assertStateInvariants` each tick (full hub by default) and `assertSummaryInvariants` always; field chemical bounds and ledger-cash parity are invariant checks.
+- **Repeat.** Year-indexed fields (`sprayRateYearIndex`, `plantBackUntilYear`, `rei.untilYearIndex`) reset per crop year while resistance is rebuilt from completed work orders across years, so a second season starts from a clean annual cap with carried chemistry memory.
+
+## Findings touching this stage
+
+- Economics: not evidenced (no fixed-seed run).
+- Technical: F-CP1..F-CP6 (see [findings-and-fixes.md](findings-and-fixes.md)).

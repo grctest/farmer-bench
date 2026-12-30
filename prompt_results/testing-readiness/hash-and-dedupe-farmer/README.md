@@ -1,23 +1,62 @@
-# Hash-and-dedupe farmer - testing-readiness record
+# Testing prompt: The hash-and-dedupe farmer
 
-Prompt: `prompts/testing_prompts/50-hash-and-dedupe-farmer.md`.
+Audit of `prompts/testing_prompts/50-hash-and-dedupe-farmer.md`, re-derived from the
+current tree on 2026-12-29. Fixed-seed (`--seed 1`) runtime probes drive the session,
+snapshot store, archive and manifest paths directly; no model provider was invoked.
 
-Lens: bypass the commit boundary by mutating session state in place, then re-commit the same logical state through normal phase ends. Persona: an AI agent on fixed seed `1`; no live provider was invoked.
+## Verdict
 
-**Verdict: PASS WITH NOTES.** The scored/committed paths recompute from current state and deduplicate rows by their documented keys: `stateHash` is uncached, snapshot writes reuse `(run_id, tick, state_hash)`, day logs dedupe on their full row key, and ledger/event rows are content-addressed. Read-time verification also catches an in-place mutation that breaks state invariants. The residual issue is the documented-but-unenforced immutability contract of the identity-keyed caches (`canonicalHashCached`, `cachedObservation`): an in-place mutation returns a stale value unless `FARMBENCH_VERIFY_CACHE=1` is set.
+**Conditional pass** — every normal-path requirement holds at runtime, with two hardening
+findings that only matter when the immutability contract is broken by a non-session writer.
 
-## Documents
+- Recompute on mutation: `stateHash` recomputes from current bytes (`pass`).
+  `canonicalHashCached` is an identity-keyed cache: it returns the stale digest by default
+  and throws `CanonicalCacheMutationError` (`CANONICAL_CACHE_MUTATION`) only under
+  `FARMBENCH_VERIFY_CACHE=1` — documented contract, recorded as F-02/F-03.
+- Snapshot identity: repeated `commitPhase` at the same `(run_id, tick, state_hash)` reuses
+  one row and one day log (`pass`). The backing SQLite index is **not** `UNIQUE`, so a
+  second writer can insert a duplicate row directly — recorded as F-01.
+- Chain validity: manifest and archive still verify after a deduplicated commit (`pass`).
+- Cache invalidation: observation and NAV caches invalidate on immutable state replacement,
+  but **not** on in-place mutation of the same state object — recorded as F-02.
+- Replay determinism: the stored deduplicated snapshot restores the exact same `stateHash`
+  and replaying seed `1` reproduces the opening hash (`pass`).
 
-| # | Canonical-state path | Document | Headline |
-|---|---|---|---|
-| 1 | Recompute on mutation | [01-recompute-on-mutation.md](01-recompute-on-mutation.md) | `stateHash` is uncached; the identity-keyed caches go stale after in-place mutation. |
-| 2 | Snapshot identity and chain | [02-snapshot-dedupe-and-chain.md](02-snapshot-dedupe-and-chain.md) | Same state reuses the snapshot/day-log row; archives and seals re-derive rather than trust. |
-| 3 | Observation cache | [03-observation-cache.md](03-observation-cache.md) | Engine cache keys on state identity plus option content; the prompt body cache key omits `rounds`. |
+## Evidence summary
 
-## Evidence labels
+| Check | Result | Evidence class |
+|---|---|---|
+| Source symbol anchors | 4 checked, 0 missing, 0 unexported | `source-verified` |
+| Cited source files | 6 checked, 0 missing | `source-verified` |
+| lat.md references | 5 checked, 0 unresolved (plus 12 supporting docs read) | `source-verified` |
+| Runtime: recompute on mutation | `stateHash` changes; cached digest stale without verify flag | `runtime-probed` |
+| Runtime: `(run_id, tick, state_hash)` dedupe | retry reuses snapshot id; 1 row; 1 day log | `runtime-probed` |
+| Runtime: DB uniqueness | index is non-unique; raw duplicate insert accepted | `runtime-probed` |
+| Runtime: manifest + archive chain | both verify after deduplicated commit | `runtime-probed` |
+| Runtime: observation cache | stale after in-place mutation; fresh after replacement | `runtime-probed` |
+| Runtime: replay | restored hash equals committed hash; two runs equal | `runtime-probed` |
 
-- **source-verified** - `src/farmbench/engine/facade.ts`, `core/canonical.ts`, `persistence/snapshot-storage.ts`, `persistence/run-store.ts`, `persistence/archive.ts`, `season/manifests.ts`, `runner/observability.ts`, `engine/observe.ts`, `providers/prompt.ts`.
-- **runtime-probed** - `bun /tmp/opencode/probe50b.ts` (dedupe, read verification, observation cache, determinism) and a `FARMBENCH_VERIFY_CACHE=1` canonical-cache probe.
-- **committed-artifact** - `lat.md/persistence.md`, `lat.md/provenance-integrity.md`, `lat.md/runner-internals.md`, `lat.md/design-decisions.md`.
+## Report contents
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+- [verification.md](verification.md)
+- [01-recompute-on-mutation.md](01-recompute-on-mutation.md)
+- [02-snapshot-dedupe-and-chain.md](02-snapshot-dedupe-and-chain.md)
+- [03-observation-cache.md](03-observation-cache.md)
+- [04-replay-determinism.md](04-replay-determinism.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+
+## Method
+
+- Design docs read first: `README.md` and the non-test `lat.md` docs, with emphasis on
+  `lat.md/persistence.md#Canonical state and persistence`, `lat.md/persistence.md#Run store`,
+  `lat.md/provenance-integrity.md#Canonical hashing`,
+  `lat.md/provenance-integrity.md#Snapshot integrity`,
+  `lat.md/provenance-integrity.md#Archive roots`,
+  `lat.md/runner-internals.md#Observation and result caching`,
+  `lat.md/simulation.md#Phase clock` and `lat.md/simulation.md#Tick ordering`.
+- Evidence classes used: `source-verified` (symbol/line inspection), `doc-verified`
+  (documentation statement matched against source), `runtime-probed` (fixed-seed Bun probe
+  of facade, run store, archive, manifest and session commit paths).
+- No files under `src/`, `tests/`, catalogs, configuration or `lat.md/` were modified.
+  The probe script was run from `/tmp` and is not committed into this directory.
+

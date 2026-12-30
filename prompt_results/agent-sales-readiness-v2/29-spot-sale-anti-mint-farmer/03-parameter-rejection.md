@@ -1,81 +1,77 @@
-# Stage 3 — Parameter rejection: does a caller price reach `sell_spot`?
+# 03 — Parameter rejection
 
-## Stage map
+**Stage question:** does the sale schema strip or reject a caller `priceCents`
+or quote field, with an error naming the enabling tool?
 
-The anti-mint rule has two layers: the agent-facing schema must not offer a price field, and a caller
-that supplies one anyway (raw JSON, legacy alias, direct engine consumer) must be refused before any
-quote or cash movement.
+## Evidence class
 
-Relevant `lat.md` design docs:
-
-- `lat.md/tool-domains.md` → Schema fallbacks, Ignored argument policy.
-- `lat.md/tools.md` → Tool contracts and perception.
-- `lat.md/events-markets.md` → Markets and prices ("a forged quote cannot move cash").
-- `lat.md/error-model.md` → Tool result codes.
-
-## Trace
-
-1. **Provider schema strips price keys.**
-   `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` (:1400–1420) merges the per-tool
-   key list, common handler keys and aliases, then filters `REJECTED_PRICE_ARG_KEYS`
-   (input-schema-fallbacks.ts:752–762), which is the union of `IGNORED_SALE_PRICE_ARGS`
-   (`src/farmbench/engine/markets.ts`:221–236), `FINISHED_GOOD_PRICE_ARGS`, `PRODUCT_PRICE_ARGS` and
-   extra aliases, unless the tool genuinely reads them (`PRICE_ARGS_USED_BY_TOOL`:783–793;
-   `sell_spot` is not listed). The generated schema is closed
-   (`src/farmbench/tools/registry.ts#fallbackInputSchema`:435–457, `additionalProperties: false`), so
-   a schema-driven provider cannot send `priceCents`, `price`, `premiumCents`, `markCents`, etc.
-2. **Dispatch validation.** `src/farmbench/runner/tool-validation.ts#validateToolArgs` validates against
-   the closed schema and then applies `unsupportedToolArgs` (:134–160). `sell_spot` is a generated
-   mutation, so its dispatch schema is the broad markets vocabulary
-   (`src/farmbench/tools/registry.ts#validationSchemaFor`:260–279). The broad vocabulary still
-   contains price spellings (they come from `ALL_TOOL_ARG_KEYS` /
-   `src/farmbench/tools/input-schema-fallbacks.json`), so a raw caller can reach the handler with
-   `priceCents`.
-3. **Handler rejects.**
-   `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sell_spot` collects
-   `IGNORED_SALE_PRICE_ARGS` present in the input (:102–107, :249) and returns
-   `{ code: 'INVALID_SALE', data: { rejectionCode: 'CALLER_PRICING_IGNORED', ignoredArgs, field,
-   reason: 'spot price is engine-controlled' } }` (:250–261) before the quote is computed and before
-   any haul/ledger posting.
-4. **Other caller overrides are echoed.** `destination`, `dest`, `venue`, `buyer`, `deliveryDay`,
-   `deliveryYearIndex` are reported in `ignoredArgs` (:109–122, :859–864, :952); `enforceDelivery`
-   is echoed when it was overridden upward (:861–863).
+- Source: `source-verified`
+- Runtime: `runtime-probed` (`run/probe-anti-mint-loop.ts`, `--seed 1`)
 
 ## What works
 
-- A caller price is **both** stripped from the provider schema and rejected by the handler. It cannot
-  reach `settledLotPriceCents`, `sellSpotLot`, or the ledger.
-- The rejection names the offending field and the reason, and returns the attempted aliases.
-- Other caller overrides are echoed rather than silently applied.
+`attemptedSpotPriceArgs` (`markets-tool-sell-spot.ts:89`) compares the input
+against `IGNORED_SALE_PRICE_ARGS` (`src/farmbench/engine/markets.ts:221`) and
+returns `INVALID_SALE` before any quote, inventory or ledger mutation. Seed-1
+dispatcher results (`PRICE_REJECTION`):
 
-## What is broken or missing
+| Caller field | Result | rejectionCode |
+|---|---|---|
+| `priceCents: 9999` | `INVALID_SALE` | `CALLER_PRICING_IGNORED` |
+| `price: 9999` | `INVALID_SALE` | `CALLER_PRICING_IGNORED` |
+| `priceCentsPerUnit: 9999` | `INVALID_SALE` | `CALLER_PRICING_IGNORED` |
+| `quoteCents: 9999` | `VALIDATION_ERROR` (`additional properties`) | — |
 
-### F12 [Low] Rejection has no enabling tool and is ordered after other gates
+The rejection echoes `ignoredArgs: ["priceCents"]`, `field: "priceCents"` and
+`reason: "spot price is engine-controlled"`. No cash moves.
 
-The `CALLER_PRICING_IGNORED` payload carries `field`, `reason` and `ignoredArgs` but no
-`enablingTool` (markets-tool-sell-spot.ts:250–261), which is the one deliverable the prompt asks the
-rejection to name. Because the check runs after the buyer-standing block (:203–217) and the lien guard
-(:218–248), a caller that sends both a price and a blacklisted/pledged lot sees `BUYER_SUSPENDED` or
-`SALE_REQUIRES_LIEN_RELEASE` and never learns that its price was the other problem. It is still a
-pre-settlement refusal, so the anti-mint rule is not weakened.
+## What is broken
 
-Fix: either move the price check to the top of the handler (before standing/lien), or include
-`attemptedPriceArgs` in every later refusal payload; add `enablingTool: 'sell_spot'` (retry without the
-field) or an `unsupportedArgs` array.
+### P-1 — a family of price aliases is silently ignored instead of rejected (Medium)
 
-### Denylist is not the whole price vocabulary
+`IGNORED_SALE_PRICE_ARGS` is a fixed list of 14 names. The tool's
+`validationInputSchema` accepts many more price-like properties, so a caller
+can pass them and the sale eventually returns `OK`, echoing the alias in
+`ignoredArgs` (or not at all) rather than raising
+`CALLER_PRICING_IGNORED`. Seed-1 probe (all with `quantity: 100`, corn at
+460 c/bu):
 
-For `sell_spot`, keys such as `fairPriceCents`, `bidCents`, `basePriceCentsPerHead` or
-`priceCentsPerLb` exist in the broad validation vocabulary (verified from
-`src/farmbench/tools/input-schema-fallbacks.json` with a read-only Bun probe) but are not in
-`IGNORED_SALE_PRICE_ARGS`. They are neither declared by the provider schema (so `unsupportedToolArgs`
-skips them) nor read by the handler, so they are silently discarded with no `ignoredArgs` echo. They
-cannot change proceeds, but they violate the no-silent-ignore policy the docs state.
+| Caller field | Result | cash delta |
+|---|---|---|
+| `unitPriceCents: 99999` | `OK` | 45,276 c (engine quote) |
+| `priceCentsPerKg: 99999` | `OK` | 45,276 c |
+| `priceCentsPerHead: 99999` | `OK` | 45,276 c |
+| `priceCentsPerLb: 99999` | `OK` | 45,276 c |
+| `priceCentsPerBu: 99999` | `OK` | 45,276 c |
 
-Fix: derive the rejected set from one price-like-key authority and echo every supplied price-like key,
-or reject unknown price-like keys with `VALIDATION_ERROR`.
+The **anti-mint invariant still holds** — every alias settled at the identical
+engine-quote proceeds — but the stage's documented "reject a caller price"
+contract is incomplete, and an agent training on the surface sees `OK` for a
+forged price. `REJECTED_PRICE_ARG_KEYS`
+(`src/farmbench/tools/input-schema-fallbacks.ts:941`) is built from
+`IGNORED_SALE_PRICE_ARGS` and therefore has the same hole.
 
-## Stage verdict
+Fix: derive a single canonical `CALLER_PRICE_ALIASES` set (the union of
+`IGNORED_SALE_PRICE_ARGS` and the per-unit/lb/kg/head variants in
+`PRODUCT_PRICE_ARGS`, minus args the tool actually reads) and use it both for
+rejection in `sell_spot` and for `REJECTED_PRICE_ARG_KEYS` in the schema
+fallback.
 
-**Pass on the anti-mint rule; partial on ergonomics and policy.** The price is stripped and rejected;
-the error does not name an enabling tool, and the denylist is hand-maintained.
+### P-2 — `CALLER_PRICING_IGNORED` has no `enablingTool` (Low)
+
+Every other sale rejection in the same handler names a repair tool
+(`enablingTool` on `buyerStandingBlock`, lien, lot hold, `DELIVERY_REQUIRED`,
+etc.). The pricing rejection payload has `rejectionCode`, `ignoredArgs`, `field`
+and `reason` but `hasEnablingTool: false` in the probe. The prompt asks for an
+error naming the enabling tool.
+
+Fix: add `enablingTool: "sell_spot"` (or the pricing read `get_market_prices`)
+and a `retryWithoutArgs` hint to the `CALLER_PRICING_IGNORED` payload.
+
+## Bottom line
+
+The core rule works for the documented `priceCents`/`price` aliases and no
+forged price changed proceeds. Rejection is incomplete for `*PriceCents*`
+per-unit aliases and omits the enabling-tool convention. See
+[findings-and-fixes.md](findings-and-fixes.md) F-03 and F-04.
+

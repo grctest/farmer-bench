@@ -1,86 +1,53 @@
-# Stage 3 - Committed-seed rerun
+# 03 — Committed-seed rerun
 
-## Contract (docs)
+**Stage question:** does a `--seed 1` rerun actually reproduce the baseline run?
 
-`lat.md/validity-evidence.md#Baselines` (line 11): `runOperatorBaselines` runs the baseline
-operators, `evaluateRecomputedBaselineReleaseGate` independently recomputes supplied evidence, and
-the committed artifact is reproducibility evidence. The prompt's persona reruns the baseline from
-a committed seed (`--seed 1`) and does not trust supplied figures.
+## Code path
 
-## What the code does
+`src/farmbench/validity/baselines.ts#evaluateRecomputedBaselineReleaseGate` (lines 245-291):
 
-`src/farmbench/validity/baselines.ts#evaluateRecomputedBaselineReleaseGate` (lines 245-291) is a
-real rerun:
-
+- `const days = options.days ?? 365;` (line 252)
 - for each `null`/`cash_out` baseline row it calls
-  `runLifecycleDriver(baseline.driverId, baseline.seed, days)` (lines 255-264), where `days`
-  defaults to `365` (line 252);
-- it unions the baseline seeds with the `survivalistNavBySeed` keys (line 254) and reruns the
-  heuristic per seed (`recomputeHeuristicNavs`, lines 294-333), via
-  `runLifecycleDriver('survivalist', seed, days)` or the injected
-  `recomputeSurvivalistNav` (lines 308-315);
-- the same `runLifecycleDriver` entry point generated the committed values:
-  `scripts/baseline-emit.ts` calls `runOperatorBaselines` (lines 43-49) and
-  `runLifecycleDriver('survivalist', ...)` (line 50), and
-  `src/farmbench/validity/baselines.ts#runOperatorBaselines` (lines 31-50) is a thin loop over
-  the same function.
+  `runLifecycleDriver(baseline.driverId, baseline.seed, days)` (lines 260-264)
+- compares `measured.navCents`, `measured.finalHash`, `measured.outcome` with the supplied row and pushes a mismatch string for each difference (265-277);
+- then recomputes the survivalist NAV per seed via `recomputeHeuristicNavs` (294-333), which defaults to `runLifecycleDriver('survivalist', seed, days)` (line 314);
+- fails closed if the heuristic recompute is explicitly disabled (`recomputeSurvivalistNav: null`, lines 308-311) or returns a non-finite value (316-319).
 
-The driver paths are deterministic: every stochastic draw is addressed by seed, stream, day,
-phase and index (`lat.md/simulation.md#Determinism`; `src/farmbench/core/rng.ts#uniform`), and
-`null` runs `runPhaseLoop` with no chores
-(`src/farmbench/runner/lifecycle-drivers.ts#runLifecycleDriver`, lines 906-909, 1635-1735).
+Live callers: `scripts/validity-gates.ts:422` and `:662`, `src/farmbench/validity/publish-gate.ts:107`, `scripts/baseline-emit.ts:71`.
 
-## Verdict
+## Probe: does the current engine reproduce the committed seed-1 baselines?
 
-**Wiring works; the committed data cannot pass.** The rerun is live and uses the same entry
-points as the generator, but `COMMITTED_BASELINE_GATE_INPUT` is internally inconsistent:
+Executed with Bun against the current tree (`runtime-probed`):
 
-- `survivalistNavBySeed['1']` = **15,075,711c** (`baselines.ts`, line 132)
-- `cash_out` baseline NAV = **17,243,161c** (`baselines.ts`, line 126)
-- `evaluateBaselineReleaseGate` fails whenever `heuristicNav <= baseline.navCents`
-  (lines 226-230): 15,075,711 <= 17,243,161, a shortfall of **2,167,450c**.
+```
+runLifecycleDriver('null', '1', 365)
+  elapsed: 2_301_163 ms (~38 min)
+  measured:  { navCents: 4249496,  finalHash: "3ccd631dac95a3d7ab70de36f559d852aeb12a7a1b323965fc6c840bc2130d2d", outcome: "bankrupt" }
+  committed: { navCents: 12083605, finalHash: "26d5020f7abf0caa62da1f36b2cfd9dcd1f8d08f30ae40147633cbe1999dcdbf", outcome: "completed" }
+  navMatches: false   hashMatches: false   outcomeMatches: false
+```
 
-So `evaluateRecomputedBaselineReleaseGate(COMMITTED_BASELINE_GATE_INPUT)` cannot return
-`pass: true`:
+`COMMITTED_BASELINE_GATE_INPUT` (`src/farmbench/validity/baselines.ts:110-133`) is therefore **stale** for the shipped engine. The strict gate returns `pass: false` with `null:1 evidence mismatch` + `null:1 outcome mismatch` on every release attempt.
 
-- if the rerun reproduces the committed heuristic NAV, beatability fails against `cash_out`;
-- if the rerun measures anything else, the heuristic mismatch check (lines 320-329) fails;
-- if the rerun reproduces a different operator NAV or hash, the evidence mismatch (lines
-  265-277) fails.
+The shorter horizon is reproducible, so the failure is fixture drift, not nondeterminism:
 
-The same contradiction appears in the driver-band contract: the paired check
-`cash-out-below-survivalist` (`src/farmbench/runner/lifecycle-drivers.ts`, lines 738-753) expects
-`cash_out < survivalist`, the opposite of the committed numbers. Corroborating staleness: at the
-committed seed-1 opening NAV of 35,110,638c (`docs/reference/scripted-year-baseline.json`), the
-committed `null` NAV (12,083,605c) is 0.34x and the `survivalist` NAV is 0.43x, both below their
-published band floors of 0.5 (`DRIVER_BANDS`, lines 304-309 and 338-343).
+```
+runLifecycleDriver('null', '1', 5)           -> nav 22_052_086, hash 2e2fe27e1b25b6cb15dcca766a5c51dc2d11eeff472de90a9065b52b2ebe3f8d
+the same row recomputed inside the gate      -> identical hash 2e2fe27e1b25b6cb15dcca766a5c51dc2d11eeff472de90a9065b52b2ebe3f8d
+```
 
-Live-caller chain: `COMMITTED_BASELINE_GATE_INPUT` ->
-`evaluateRecomputedBaselineReleaseGate` -> `evaluateBaselineReleaseGate` ->
-`scripts/validity-gates.ts#runSelfCheck` (line 407) and `#runCollection` (line 646) ->
-`scripts/release.ts#RELEASE_COMMANDS` validity step (`--baseline committed`, lines 140-157) ->
-`runReleaseWorkflow` stops on the nonzero exit (lines 291-303).
+A second, independent probe in `prompt_results/testing-readiness/noop-subsistence-control-farmer/05-score-floor.md` recorded the same `4_249_496` terminal NAV (bankrupt at day 327).
 
-## Findings
+## Where the stale value comes from
 
-- **H1** (High): committed baseline input contradicts its own beatability rule, so the release
-  baseline gate is guaranteed to fail.
-- **M4** (Medium): the rerun horizon is the literal `365` (line 252) instead of the clock
-  contract (`DAYS_PER_CROP_YEAR`), so a calendar change would desync the rerun from V5.
-- **L5** (Low): `compareBaselines` is named in the baselines doc but has no caller.
-- **L6** (Low): `scripts/baseline-emit.ts` is not wired into `package.json` and no
-  `docs/reference/committed-baselines.json` is committed, so there is no reviewable artifact to
-  regenerate the values from.
+- `COMMITTED_BASELINE_GATE_INPUT` has no `engineVersion`, `engineBuildHash`, `generatedAt` or `days` field, so a reader cannot tell when it was pinned.
+- No fast test recomputes the constant: `tests/unit/validity/recompute.test.ts:317-383` runs at `days: 1` with a synthetic seed and an injected heuristic.
+- The emitter's default output `docs/reference/committed-baselines.json` (`scripts/baseline-emit.ts:15-21`) does not exist, so there is no committed artifact to regenerate from.
+- `lat.md/validity.md` §Performance records that the long-horizon golden was removed because "a full-year replay is impractically slow on the realism grid" — the same cost makes an unpinned sentinel easy to leave stale.
 
-No probe was run: the minimal probe is three full 365-day dispatcher runs
-(`null`, `cash_out`, `survivalist`), which the operator compute constraint excludes. The
-arithmetic above is the static equivalent.
+## Verdict for this stage
 
-## Fix
+- **Works:** the rerun is real (dispatches through the public tools via `runLifecycleDriver`), deterministic, and re-derives NAV/hash/outcome from a fresh state.
+- **Broken:** the committed fixture no longer reproduces at `--seed 1`/365 days; the gate is correctly fail-closed, which means the release gate is permanently red. `cash_out` and `survivalist` were not re-measured (`not-observed`, ~38 min per full-year run).
+- **Fix:** regenerate and pin the fixture from a committed artifact (`bun run baseline-emit --seed 1 --out docs/reference/committed-baselines.json`), load `COMMITTED_BASELINE_GATE_INPUT` from that JSON (or add a `scripts/check-baseline-drift.ts` fast check at a short horizon plus a scheduled full-year re-pin), and record `engineVersion`/`days` so a stale pin is visible rather than silent.
 
-Regenerate with `bun scripts/baseline-emit.ts` after wiring it as a script, then either
-(a) commit the real values if `survivalist > cash_out` holds, or (b) if it does not, change
-`evaluateBaselineReleaseGate` to compare against the strongest supplied baseline and publish that
-rule, plus update `DRIVER_BANDS`/the paired check so the two contracts agree. Add a unit test that
-runs the gate over `COMMITTED_BASELINE_GATE_INPUT`'s *shape* with injected recompute functions, so
-the internal contradiction cannot return unnoticed.

@@ -1,34 +1,44 @@
-# Stage 3 — Nutrition: good and bad across four cuts
+# Stage 03 — Nutrition: good and bad across four cuts
 
-**Result: fully functional.** Gates E/R/X/F/O/S/P pass.
+## Scope
 
-## Trace
-
-| Layer | Current evidence |
-|---|---|
-| Public tool / action | `fertilise_field` (`tools/registry/field-work.ts`), `variable_rate_apply`, `apply_manure`, `recommend_lime`, `get_field_status`, `get_crop_guide`. |
-| Exposed / schema | Registered once; caller rate/product/price keys are validated or echoed ignored; product ids checked against the label register. |
-| Reachable | `applyPlantCompletion` requires a crop with a published nutrient profile; flower profiles exist in `nutrient-demand.ts` (`cut_flowers` rows at 113, 279, 384) and `crop-nutrients.ts#settleCropNutrientsAtHarvest` has a flower removal profile. |
-| Handler / engine | `fertilizer.ts#fertilizerNutrientApplication` converts product rates to N/P/K; `soil.ts#applyNutrients/#applyLime` mutate pools; `nutrient-demand.ts#cropUptakeShapes/#cumulativeBetaUptake/#betaUptakePeak` spread demand over thermal time; `crop-nutrients.ts#applyCropNutrientUptake` (live in `agronomy.ts#1433`) draws Liebig-min sufficiency with burn factors and fruit-set. |
-| Per-cut settlement | `crop-completion.ts#applyFlowerHarvestCompletion` converts bunch yield to pounds via `flower-contract.ts#flowerBunchesToPounds` (line 1571) and calls `settleCropNutrientsAtHarvest` at **each** cut (line 1572), debiting net removal and returning residue; the stand's in-season uptake pool is reset on a non-final cut (line 1638). |
-| Scheduler / Night | `agronomy.ts#createAgronomySystem` applies uptake per tick; `soil.ts#dailyDenitrificationLossKgHa/#nitrateCreditDecay` and `nutrient-timing.ts#fallAnhydrousAllowed/#splitNitrogenEfficacy/#wetSpringRetention` price bad timing on the same pools. |
-| Persisted state / invariants | `field.soil.nitrateNitrogenKgHa`, `ammoniumNitrogenKgHa`, `activeOrganicNitrogenKgHa`, P/K pools, `stand.soilNutrientUptakeKgHa`; `nutrientMassBalance` reconciles; `assertStateInvariants` checks finite/bounded pools. |
-| Observation / alert | `get_field_status` publishes N/P/K pools, sufficiency, split-N advice and the `harvestExplainView` limiter block; `splitNStagingNotes` warns `single_pass_upfront:leaching_before_peak_demand`; lime staleness alerted with enabling tool. |
-| Ledger / NAV | Fertilizer/lime post `crop_protection`/`soil_amendment` debits; NAV reads soil and inventory through `scoring.ts#computeNav`. |
-| Evidence | **source-verified**. |
+Per-cut nutrient uptake/export for bunches, split feeding, N leak via denitrification, and no silent "no N" substitution.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| N/P/K move into the stand | `fertilizer.ts#fertilizerNutrientApplication`, `soil.ts#applyNutrients`, `crop-nutrients.ts#applyCropNutrientUptake` (agronomy.ts#1433) | source-verified |
-| Beta uptake spread over GDD, not flat | `nutrient-demand.ts#cumulativeBetaUptake/#betaUptakePeak/#cropUptakeShapes` | source-verified |
-| Removal debited at every cut, not season end | `crop-completion.ts#applyFlowerHarvestCompletion` (settleCropNutrientsAtHarvest at 1572; reset at 1638) | source-verified |
-| Bunch→pound keeps mass paths off the sale unit | `flower-contract.ts#flowerBunchesToPounds`, used at crop-completion.ts#1571 | source-verified |
-| Unknown crop throws instead of zero export | `crop-nutrients.ts#200/#341`, `nutrient-demand.ts` `cropUptakeShapes`/`cropUptakeBaseline` return null for unsupported crops | source-verified |
-| Bad timing leaks / no-N substitution guarded | `soil.ts#dailyDenitrificationLossKgHa`, `nutrient-timing.ts#fallAnhydrousAllowed/#splitNitrogenEfficacy`, `registry-work-orders.ts#createFertilizerWorkOrder` rate ceiling; `nutrient-recommendations.ts#soybeanNitrogenGuidance` returns null (not zero) | source-verified |
-| Manure setbacks respected | `tools/registry/manure.ts#manureToolEntries` (setback/winter rules) | source-verified |
+| Exposed | pass | `fertilise_field`, `get_soil_report`, `get_nutrient_plan`-style reads (`observability.ts`); `applyCropNutrientUptake` |
+| Reachable | pass | fertilizer work order via `createFertilizerWorkOrder`; rate ceilings via `FERTILIZER_MAX_RATE_LB_PER_ACRE` |
+| Executed | pass | agronomy tick calls `applyCropNutrientUptake` each quarter-day with a beta CDF over elapsed GDD |
+| Effective | pass | `cut_flowers` has `cropUptakeShapes` + `cropUptakeBaseline` (130 N / 60 P2O5 / 120 K2O lb/ac at 12,000 bunch/ac) and removal rates per bunch; `settleCropNutrientsAtHarvest` runs **per cut** (stand `soilNutrientUptakeKgHa` reset after each cut) |
+| Observable | partial | stand uptake and soil N published; per-cut depletion is visible only via soil reads |
+| Settled/durable | pass | `soilNutrientUptakeKgHa` persisted on the stand; settlement mutates `field.soil` |
+| Repeatable | pass | reset after each cut re-arms uptake for the next cycle |
 
-No open finding in this stage. The prompt's "no N silently substituted for a genuine
-flower feed" guard holds because flower crops have their own uptake/removal profiles;
-the `null` "no routine N" case belongs to soybeans, not `cut_flowers`.
+## Trace
+
+| Element | Detail | Evidence class |
+|---|---|---|
+| Public tool/action | `fertilise_field` (`createFertilizerWorkOrder`), `get_soil_report` | source-verified |
+| Schema | fertilizer order `{cropId, fieldId, productId, rateLbPerAcre, stage?}`; soil report reads N/P/K | source-verified |
+| Registration | `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder` | source-verified |
+| Availability predicate | phase M/A/E, trafficable field, rate ceiling | source-verified |
+| Handler | `applyFertilizerWorkOrder` (crop-operations) → soil pools | source-verified |
+| Engine mutation | `applyCropNutrientUptake` (draw), `settleCropNutrientsAtHarvest` (export) | source-verified |
+| Scheduler/Night caller | agronomy quarter-day pass (`createAgronomySystem`); `applyCropWorkOrderCompletion` for fertilizer | source-verified |
+| Persisted state/invariants | `stand.soilNutrientUptakeKgHa`, `field.soil.nitrogenKgHa/nitrate/ammonium`, `nutrientMassBalance` | source-verified |
+| Observation/alert | water/nitrogen stress factor in daily quality and field status; denitrification via `dailyDenitrificationLossKgHa` | source-verified |
+| Ledger/NAV | fertilizer purchase posts in the input store; application posts `crop_protection`/`fertilizer` expense per ledger | source-verified |
+| Exact symbols | `src/farmbench/engine/nutrient-demand.ts#cropUptakeShapes`, `#cropUptakeBaseline`, `#cumulativeBetaUptake`, `#cut_flowers` entries; `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake`, `#settleCropNutrientsAtHarvest`; `src/farmbench/engine/soil.ts#dailyDenitrificationLossKgHa`, `#nutrientMassBalance`; `src/farmbench/engine/nutrient-timing.ts#splitNitrogenEfficacy`, `#FERTILIZER_MAX_RATE_LB_PER_ACRE` | source-verified |
+
+## Detail
+
+- Good practice: split/2-stage N uses `splitNitrogenEfficacy` (0.67 single pre-plant, 1.0 two stages); `cut_flowers` beta curves `(2.8/3.2)` N spread uptake over successive bloom cycles instead of one peak; per-cut export fires from `applyFlowerHarvestCompletion` (`settleCropNutrientsAtHarvest`, `harvestedPounds = flowerBunchesToPounds(...)`, `yieldUnit: 'lb'`).
+- Bad practice: a single upfront pass is penalised through `splitNitrogenEfficacy`; heavy N risks `N_BURN_RATIO_TRIGGER`; fall/wet-ground leak via `dailyDenitrificationLossKgHa`/`nutrientMassBalance`; over-application is capped by `FERTILIZER_MAX_RATE_LB_PER_ACRE`.
+- `cropUptakeShapes`/`cropUptakeBaseline` throw on unknown crops rather than silently exporting zero — verified the `cut_flowers` entries exist, so no fallback fires.
+- Manure setback/compliance gates are generic (`nutrition` plan); no flower-specific plan needed.
+
+## Status
+
+**Pass** — per-cut nutrition is live and bunch-aware. Evidence: `source-verified`; runtime not probed.

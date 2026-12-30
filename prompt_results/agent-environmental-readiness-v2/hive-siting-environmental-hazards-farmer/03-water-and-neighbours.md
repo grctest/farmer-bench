@@ -1,55 +1,44 @@
-# Stage 3 — Water and neighbours
+# 03 — Water and neighbours
 
-Question: does proximity to water points or sensitive neighbours change site risk?
+## Scope
 
-## What works
+Does proximity to water points or sensitive neighbours change site risk? (`nearestSensitiveNeighbour`, `WATER_SETBACK_MIN_DISTANCE_M`, `waterSetbackGate`.)
 
-- **source-verified** `src/farmbench/engine/apiary-quality.ts#assessHiveSiting` scores
-  `water_point` as its own `SITING_WATER_HAZARD` (`:820-831`), and the prompt's claim that the
-  water-point hazard is resolved holds for the engine branch.
-- **source-verified** `src/farmbench/engine/community.ts#nearestSensitiveNeighbour`
-  (`:1148-1166`) feeds `neighbourDistanceKm` into both the siting quote
-  (`quotes.ts:1177-1183`) and the settlement (`bees.ts:1182-1190`), so proximity to a
-  beekeeper/water body/sensitive crop/town does scale the hazard and (for spray-adjacent) the
-  preview drift.
-- **source-verified** the post-remediation water authorities exist:
-  `community.ts#WATER_SETBACK_MIN_DISTANCE_M` (30 m) and `#waterSetbackGate`
-  (`:913-952`) report `requiredM`, distance and a violation flag on the `get_drift_risk`
-  tool (`tools/registry/community.ts:1904`, `:1961-1964`); `water-rights.ts#MAX_FIELD_SETBACK_M` (1000 m),
-  `#boundedFieldSetback` and `#fieldSetbackDistancesFromFeatures` (`:1494-1532`) bound the
-  field distances written by `set_field_setbacks` (`tools/registry/water.ts:592-612`).
+## Design intent
 
-## What is broken or missing
+- `lat.md/community-welfare.md` — `nearestSensitiveNeighbour` targets the affected neighbour; complaints and `driftComplaintRisk` are raised by neighbour sensitivity and distance (`DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM = 1.5 km`, proximity `1/(1 + distance²)`).
+- `lat.md/weather.md` — drone/spray setback and field drift geometry.
+- `lat.md/compliance-trade.md` — spray label gates and the shared outlet refusals.
 
-- **source-verified** hive siting never reads the new water authorities: `apiaryGeographyFromLandscape`
-  (`apiary-quality.ts:660-684`) uses only the seam (`waterCheckPassed === true ||
-  siteKind === 'water_point'` → `waterDistanceKm = 0`), and `assessHiveSiting` never reads
-  `field.distanceToWaterM` or `waterSetbackGate`. The bounded field setback is therefore a
-  second, unconnected water-distance authority.
-- **source-verified** the water-point label is double-signed: it gives the *best* water-access
-  factor (`geographyForageFactor`, `:619-622`, water distance 0 → factor 1) while debiting a
-  hazard. Both may be defensible, but the readout is self-contradictory and the hazard
-  magnitude is unrelated to water distance.
-- **source-verified** `waterCheckPassed` is a caller boolean accepted directly by
-  `parseHiveBriefing` (`registry-apiary-upkeep.ts:42-48`); the only state-derived writer is
-  `stand_upkeep` (`:392-414`, after a paid fee). `place` can therefore self-certify water
-  access, which then improves the forage factor.
-- **source-verified** neighbour defaults diverge: with no sensitive neighbour, settlement
-  calls `assessHiveSiting` without a distance → `neighbourDistanceKm = 0` → proximity 1
-  (maximum hazard), while `assess_hive_siting` defaults to 5 km → the 0.2 floor
-  (`quotes.ts:1178-1182`), and `get_apiary_quality`'s preview passes `undefined` → proximity 1
-  (`foundation.ts:792-802`, `:888-891`). The quality preview also filters neighbours
-  differently (it drops `town` and the `waterBody` flag that `nearestSensitiveNeighbour`
-  keeps).
+## Source map
+
+- `src/farmbench/engine/community.ts#nearestSensitiveNeighbour`
+- `src/farmbench/engine/community.ts#waterSetbackGate`, `#WATER_SETBACK_MIN_DISTANCE_M`
+- `src/farmbench/engine/water-rights.ts#fieldSetbackDistancesFromFeatures`, `#MAX_FIELD_SETBACK_M`
+- `src/farmbench/engine/apiary-quality.ts#assessHiveSiting` (uses `neighbourDistanceKm`)
+- `src/farmbench/engine/bees.ts:1280` (passes `nearestSensitiveNeighbour(state).distanceKm`)
+- `src/farmbench/engine/observe-views.ts` `projectApiaryBlocks` (nearest exposed neighbour distance → `driftExposureForPlacement`)
+
+## What works (runtime-probed, seed 1)
+
+- `nearestSensitiveNeighbour(state)` returns `neighbour-creek` (`water_body`, 0.4 km) on the opening farm. It filters to exposed kinds (`beekeeper`, `water_body`/`waterBody`, `sensitiveCrop`, `town`) inside the drift radius, sorts by distance then id.
+- The apiary settlement path passes that distance into `assessHiveSiting`, so hazard magnitude falls as the nearest sensitive neighbour recedes: stock-route hazard 0.23 at 0.4 km vs 0.05 at 10 km (`runtime-probed` engine inputs).
+- `get_apiary_quality` reports `driftExposureFactor` for a `spray_adjacent` placement weighted by `neighbourProximity` of the nearest exposed neighbour (`0.92` for 0.4 km).
+- `waterSetbackGate(state, 'F-001')` resolves the creek neighbour (400 m), compares against 30 m and returns `violation: false` — a live, state-derived field-setback gate.
+- Observation surfaces `windTowardSensitive` and a `neighbour`-based drift geometry per field.
+
+## What is broken or missing for an AI agent
+
+1. **[Medium] The water-point hive hazard is not connected to water state.** `SITING_WATER_HAZARD` fires only when the caller passes `siteKind: 'water_point'`. No read consumes `field.distanceToWaterM`, the creek neighbour, `waterSetbackGate`, or `fieldSetbackDistancesFromFeatures` to decide that a hive is at a water point. The remediation added a real water gate for field work, but apiary siting does not use it.
+2. **[Medium] `nearestSensitiveNeighbour` affects hazard magnitude but not standing.** A colony sitting on a stock route near a neighbour never creates a complaint or drops that neighbour's standing; only drift does (`beekeeperFallout`, `recordDriftComplaint`). The prompt's "sensitive neighbours" leg is therefore only a distance scalar in the hazard formula.
+3. **[Medium] Water-point / stock-route hazard magnitude uses neighbour proximity.** The hazard scaling (`0.2 * neighbourProximity`, `0.25 * neighbourProximity`) makes these hazards depend on the nearest sensitive neighbour rather than on the water feature or the stock route itself.
+4. **[Low] `waterSetbackGate` is not exposed on a read.** It is only surfaced inside the community tool payload (`src/farmbench/tools/registry/community.ts:2007`), not in `get_field_status` or `get_apiary_quality`, so the agent cannot correlate a field's setback state with a candidate hive site.
+5. **[Low] `nearestSensitiveNeighbour` only counts `distanceKm` to a drift-radius filter.** A neighbour beyond the 1.5 km drift radius is ignored by `nearestSensitiveNeighbour`, while `assessHiveSiting`'s `neighbourDistanceKm` uses a 5 km proximity ramp and a 0.2 floor — the two radii are unrelated.
 
 ## Fix
 
-- `src/farmbench/engine/apiary-quality.ts#apiaryGeographyFromLandscape`: derive water distance
-  from `field.distanceToWaterM` (or `waterSetbackGate`) and use the same number for access and
-  for the water hazard; stop crediting `siteKind === 'water_point'` as zero distance.
-- Add one resolver, e.g. `hiveNeighbourDistanceKm(state)`, used by settlement, the quote tool
-  and both readouts, with a documented no-neighbour sentinel.
-- `registry-apiary-upkeep.ts#parseHiveBriefing`: reject `waterCheckPassed: true` unless a stand
-  or trough water source exists (or charge the stand-upkeep fee).
-- Document the two water notions (drinking water for the colony vs setback from the creek) in
-  the `manage_bees` description.
+- Derive a water-point site from state: in `assessHiveSiting` or its caller, compute distance to water from `field.distanceToWaterM` / `waterSetbackGate` and flag a `SITING_WATER_HAZARD` when it is inside a published apiary buffer (e.g. `WATER_SETBACK_MIN_DISTANCE_M` or a dedicated apiary buffer).
+- Rename/reweight the water and stock hazard to be driven by the hazard feature (water distance, stock-traffic flag) rather than neighbour proximity.
+- Surface `waterSetbackGate` in `get_field_status` and document it in `lat.md/community-welfare.md`.
+- If neighbourhood complaints are in scope for siting, add a neighbour-standing effect for `SITING_STOCK_HAZARD` / `SITING_WATER_HAZARD`, or document explicitly that only drift complains.
+- Unify the drift radius (`DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM`, 1.5 km) with the siting proximity ramp (5 km) or publish why they differ.

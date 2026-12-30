@@ -66,7 +66,7 @@
       "channel_type": "direct",
       "crop_ids": ["pumpkin", "potato", "sunflower"],
       "delivery_slots": ["afternoon"],
-      "unit_by_crop": { "sunflower": "lb" },
+      "unit_by_crop": { "sunflower": "lb", "potato": "cwt", "pumpkin": "lb" },
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -91,7 +91,7 @@
       "price_premium_pct": 22,
       "daily_capacity_units": 600,
       "labour_minutes_per_unit": 1.5,
-      "unit_by_crop": { "sunflower": "lb" },
+      "unit_by_crop": { "sunflower": "lb", "potato": "cwt", "pumpkin": "lb" },
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -169,7 +169,7 @@
       "daily_capacity_units": 2500,
       "labour_minutes_per_unit": 0.25,
       "requires_certification": "local_csa",
-      "unit_by_crop": { "sunflower": "lb" },
+      "unit_by_crop": { "sunflower": "lb", "potato": "cwt", "pumpkin": "lb" },
       "provenance": {
         "source": "estimate",
         "confidence": "low"

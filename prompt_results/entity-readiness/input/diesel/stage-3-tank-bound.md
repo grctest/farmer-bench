@@ -1,54 +1,44 @@
 # Stage 3 — Tank bound
 
-Question: does `refuelTank` respect tank capacity and the 5 L reserve, and does an
-overfill fail cleanly without minting litres?
+`refuelTank` must bound the machine tank at capacity, burn must stop at the 5 L reserve, and an overfill must fail specifically without minting litres.
 
-## Gate assessment
+## Verdict
 
-| Gate | Result | Basis |
-|---|---|---|
-| E — Exposed | Pass | Single `refuel` tool path with integer `litres`, `source`, optional `grade`. |
-| R — Reachable | Pass | Opening lot 1,000 L, yard cap 2,000 L, cash 10,000,000c, machines stamped with catalog tank capacity. |
-| X — Executed | Pass | `refuel` writes `machine.fuelTankL`; `deliverDueFuel` writes one inventory lot; both bounded. |
-| F — Effective | Pass | `refuelTank` clamps to capacity; `fuelBurnAgainstReserve` keeps 5 L floor and reports `dry`. |
-| O — Observable / recoverable | **Partial** | Tank, reserve, usable L and `enablingTool` are published; a too-large machine top-up is silently truncated rather than refused (D-03). |
-| S — Settled / durable | Pass | `invariants-foundation.ts` bounds `fuelTankL ≤ fuelCapacityL`; ledger postings survive the tick. |
-| P — Repeatable | **Partial** | Double-credit guard is live; a fractional shortfall throws a harness error (D-02). |
+**Partially functional (source-verified).** Capacity clamping and the 5 L burn reserve are live, and no path can mint litres above capacity. The tool nevertheless silently truncates an overfill and returns `OK` instead of a specific rejection (D-03); `TANK_OVERFILL` is not registered as a result code. The alternative `order_input` diesel path ignores the 2,000 L yard capacity (D-05).
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
-|---|---|---|
-| Yard capacity 2,000 L; machine reserve 5 L | `src/farmbench/engine/machinery.ts#YARD_TANK_CAPACITY_L:1394`, `#FUEL_TANK_RESERVE_L:1400` | source-verified |
-| `refuelTank` clamps to capacity; structured overload exists but is not used by the live handler | `machinery.ts#refuelTank:613-643`, `#TANK_OVERFILL_CODE:597`, `#RefuelTankResult:599-610` | source-verified |
-| Live handler truncates `litres` to `space` and returns `OK` | `tools/registry/machinery-logistics.ts:917`, `:954`, `:1063-1065` | source-verified |
-| Full machine tank refuses with `TANK_FULL` before any grade write | `machinery-logistics.ts:903-916` | source-verified |
-| Yard over-refill refuses with `TANK_CAPACITY` (on-hand + incoming + requested) | `machinery-logistics.ts#orderYardFuel:1343-1363`, machine shortfall branch `:998-1012` | source-verified |
-| Burn draws only above the 5 L reserve; `dry` when request exceeds usable | `machinery.ts#fuelBurnAgainstReserve:1493-1513` | source-verified |
-| Observation publishes tank, reserve, usable L, `lowReserve`, `alertCode` | `machinery.ts#lowFuelReserveObservation:1470-1486`, `observe.ts:266-278` | source-verified |
-| State invariant rejects `fuelTankL > fuelCapacityL + 1e-9` | `engine/state/invariants-foundation.ts:326-332` | source-verified |
-| Helper-level overfill refusal is tested but not wired to the tool | `tests/fuel-pricing.test.ts:38-61` | committed-artifact |
-| Prior D-01 litre destruction on a full-tank winter swap | prior `findings-and-fixes.md` | historical |
+| Check | Result | Evidence class | Exact source | Notes |
+| --- | --- | --- | --- | --- |
+| Engine clamps fill at capacity | pass | source-verified | `src/farmbench/engine/machinery.ts#refuelTank` | `litres = max(0, min(capacity, current + amount))`; the `withResult: true` overload reports `{ ok: false, code: TANK_OVERFILL_CODE, overflowL }`. |
+| Tool rejects a full tank | pass | source-verified | `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` | `space <= 0` returns `TANK_FULL` with tank/capacity and enabling hint; no litres moved. |
+| Tool rejects a top-up larger than remaining space | fail | source-verified | `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` | `fill = Math.min(litres, space)` then the call proceeds and returns `code: 'OK'` with the truncated `litres`. A 200 L fill into a 190 L tank returns 10 L and charges 10 L; the caller is not told via `TANK_OVERFILL`. (D-03) |
+| Overfill cannot mint litres | pass | source-verified | `src/farmbench/engine/machinery.ts#refuelTank`, `#fuelBurnAgainstReserve` | All writes clamp; burn draws only `max(0, tank − 5)`. |
+| 5 L reserve holds during field operation | pass | source-verified | `src/farmbench/engine/machinery.ts#FUEL_TANK_RESERVE_L`, `#fuelBurnAgainstReserve`; `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` | `fuelBurnAgainstReserve` returns `dry` when requested burn exceeds usable litres and leaves the tank at 5 L; the capability verdict returns `FUEL_EMPTY` when `fuelTankL <= 5`. |
+| Reserve is observable | pass | source-verified | `src/farmbench/engine/machinery.ts#lowFuelReserveObservation`, `#FUEL_RESERVE_LOW_ALERT_CODE`; `src/farmbench/engine/observe.ts#buildObservation`; `get_machinery_status` | Observation publishes `fuelTankL`, `usableL`, `lowReserve`, `alertCode`; status publishes `fuelReserveL`, `usableFuelL`, `lowFuelReserve`, `coldStartRiskPct`, `inSetupHint`. |
+| Yard tank capacity is enforced | partial | source-verified | `src/farmbench/tools/registry/machinery-logistics.ts#orderYardFuel`; `src/farmbench/tools/registry/inputs.ts` (`order_input`) | `refuel` (no machineId) checks `onHand + incoming + litres <= 2000` and returns `TANK_CAPACITY`; `order_input` does not — it can schedule up to 50,000 L. (D-05) |
+| Overfill code is registered | fail | source-verified | `src/farmbench/engine/machinery.ts#TANK_OVERFILL_CODE`; `src/farmbench/tools/tool-codes.ts` | `TANK_OVERFILL` is absent from the registered result-code union; if the engine overload were wired to a handler, the dispatcher would throw on an unknown code. |
 
-## Complete trace
+## Operational trace
 
-- **Public tool:** `refuel` (`machinery-logistics.ts:796-804`), machine branch `:865-990` (pump) and `:991-1163` (yard).
-- **Handler:** validates `litres` as a positive safe integer (`:808-811`); resolves `space = capacity - tankBefore` (`:900-903`); `TANK_FULL` guard (`:904-916`); `fill = Math.min(litres, space)` (`:917`); writes `fuelTankL` via `refuelTank(0, tankBefore + fill, capacity)` (`:954` pump, `:1062-1065` yard).
-- **Mutation:** `state.machinery.machines[index].fuelTankL`, `fuelCapacityL`, `winterDiesel`, optionally `coldStartRiskPct`; yard draw also reduces diesel inventory lots via `consumeDiesel` (`:1025-1028`).
-- **Night / system caller:** `createMachinerySystem.run` computes burn and applies `fuelBurnAgainstReserve` (`machinery-system.ts:413-419`, `:506-527`); a dry tank pauses the order (`:511-516`, `:531+`).
-- **Observation:** `buildObservation.fuel` (`observe.ts:266-287`) and `get_observation`; refuel result returns `fuelTankL`, `fuelReserveL`, `usableL`, `fuelTankL` on `TANK_FULL`/`TANK_CAPACITY` paths.
-- **Ledger effect:** pump refuel posts `fuel_expense` debit / `cash` credit (`:932-948`); yard draw posts `fuel_expense` debit / `inventory` credit for the consumed book value (`:1079-1097`); shortfall delivery posts `prepaid_expenses` debit / `cash` credit; burn posts through `postWorkOrderCosts`/`fuelConsumptionPosting` (see Stage 4).
-- **Exact authority symbols:** `machinery.ts#refuelTank`, `#fuelBurnAgainstReserve`, `#lowFuelReserveObservation`, `#YARD_TANK_CAPACITY_L`, `#FUEL_TANK_RESERVE_L`, `machinery-logistics.ts:TANK_FULL`, `TANK_CAPACITY`, `invariants-foundation.ts:326-332`.
+| Layer | Source symbol / record |
+| --- | --- |
+| Public tool | `refuel` (`src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`, phase `M/A/E`); `get_machinery_status`; `get_observation` |
+| Handler | `refuelToolEntry.invoke`; engine `refuelTank` |
+| Mutation | `MachineState.fuelTankL`, `fuelCapacityL`, `winterDiesel`, `coldStartRiskPct`; `FUEL_RESERVE_LOW` notice |
+| Tick / Night caller | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` draws burn with `fuelBurnAgainstReserve`; `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` gates dispatch and the scheduler pauses with `FUEL_EMPTY` |
+| Observation | `get_observation.fuel.machines[]` (`fuelTankL`, `reserveL`, `usableL`, `lowReserve`, `alertCode`); `get_machinery_status.fuelReserveL`, `usableFuelL`, `lowFuelReserve`, `winterDiesel`, `coldStartRiskPct` |
+| Ledger effect | Refuel fill posts `fuel_expense` vs `cash` (pump) or vs `inventory` (yard); burn on tankless machines posts `fuel` vs `cash`; no posting for an overfill attempt |
+| Exact symbols | `src/farmbench/engine/machinery.ts#refuelTank`, `#TANK_OVERFILL_CODE`, `#FUEL_TANK_RESERVE_L`, `#YARD_TANK_CAPACITY_L`, `#fuelBurnAgainstReserve`, `#lowFuelReserveObservation`; `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` |
+| Evidence class | source-verified |
 
-## Findings touching this stage
+## Gate decision
 
-- **D-02 (High):** fractional shortfall → `RangeError` from `fuelDeliveryCostCents` (`machinery-logistics.ts:1013`); dispatcher records a harness error.
-- **D-03 (Medium):** a top-up above machine-tank capacity is silently truncated to `space` and returns `OK`; the structured `refuelTank(..., true)` / `TANK_OVERFILL` result exists but is not used by the handler. There is no minted litre and no overcharge (both sides use `fill`), so the defect is the missing specific refusal.
-- **D-07 (Medium):** winter grade is a boolean overwrite — the pump branch stamps `winterDiesel: pumpGrade === 'winter'` and clears `coldStartRiskPct` without reconciling residual summer litres in the tank (`:955-958`, `:987`); the yard branch re-stamps from `drawnGrade` (`:1068-1071`). This is a grade-state consistency gap, not litre destruction.
+- **Observable and recoverable:** reserve, capacity and the next enabling tool (`refuel`) are disclosed; a full tank rejects with `TANK_FULL`.
+- **Overfill contract:** failed — the tool accepts and truncates rather than rejecting specifically (D-03).
+- **Reserve contract:** pass — the 5 L floor is enforced and published.
 
-## Resolved since prior audit
+## Findings tied to this stage
 
-**D-01 (prior) — full-tank winter swap destroys litres: resolved.** Current source
-returns `TANK_FULL` before writing `winterDiesel` when `space <= 0`
-(`machinery-logistics.ts:903-916`), and no live tool zeroes on-board diesel to
-switch season. The residual grade-consistency problem is reported as D-07 instead.
+- **D-03** (Medium) — silent overfill truncation; unregistered `TANK_OVERFILL`.
+- **D-05** (High) — the alternate `order_input` diesel path bypasses the yard capacity.

@@ -1,84 +1,84 @@
-# Stage 2 - Hammer inputs
+# Stage 2 — Hammer inputs
 
 Question: trace `auctionRealisedGrossCents`; do book, condition, hours, age and
 seeded noise all move the hammer?
 
-## Design intent
-
-`lat.md/machinery-labor.md#Acquisition and auctions` says auction outcomes depend
-on `machineAgeYears`, `USED_MACHINE_CONDITION` and `AUCTION_COMMISSION_RATE`,
-with `auctionMeetsReserve` and `auctionRealisedGrossCents` deciding the sale.
-`auctionRealisedGrossCents` is documented as gross before the fees
-`auctionSettlement` applies. The prompt's Lens also names book, condition,
-hours, age and seeded noise.
-
-## Code trace
-
-`src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` (lines 1954-2010):
-
-```
-conditionFactor = clamp(condition, 0, 100) / 100
-hoursFactor     = 1 / (1 + engineHours / AUCTION_HOURS_SCALE)     // scale 4000
-ageYears        = machineAgeYearsAt(input, { yearIndex, day })     // date, else hours/1000
-ageFactor       = max(AUCTION_MIN_AGE_FACTOR, 1 - ageYears * 0.04) // floor 0.4
-draw            = uniform(seed, 'machinery.auction', day,
-                          rngPhaseCoordinate(yearIndex, 'auction', 'machine', machineId), 0)
-noisePct        = round((draw - 0.5) * 2 * 0.1, 4)                 // ±10%
-grossCents      = round(bookCents * conditionFactor * hoursFactor * ageFactor * (1 + noisePct))
-```
-
-Live callers (not advisory-only):
-
-- `src/farmbench/tools/registry/machinery-auction.ts#settle_machine_auction`
-  (lines 213-229) with `bookCents = fullConditionValueCents(machine)`, the
-  persisted acquisition date when present, and `seed = context.seed`.
-- `src/farmbench/tools/registry/quotes.ts#getAuctionQuote` (lines 553-586), the
-  read-only pre-listing quote - unreachable for `machineId` through the
-  dispatcher (see stage 1 / F49-01).
-- `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`
-  (lines 1509-1518) through `auctionHammerWithReserve`
-  (`src/farmbench/engine/machinery.ts`, lines 2033-2050).
-
-## Probe (`--seed 1`, opening utility tractor, book 2,769,231c, condition 65, 3,200 h)
-
-```json
-{
-  "base":          { "grossCents": 934384, "noisePct": 0.0618 },
-  "doubleBook":    { "grossCents": 1868768, "noisePct": 0.0618 },
-  "condition50":   { "grossCents": 718757, "noisePct": 0.0618 },
-  "hours8000":     { "grossCents": 433214, "noisePct": 0.0618 },
-  "acqDateSameDay": { "grossCents": 1061800, "noisePct": 0.0618 },
-  "nextDayNoise":  { "grossCents": 960344, "noisePct": 0.0913 },
-  "otherSeedNoise":{ "grossCents": 814000, "noisePct": -0.075 }
-}
-```
-
-All five named inputs move the hammer:
-
-| Input | Evidence |
-|---|---|
-| Book | doubled book doubles gross exactly (`934,384` -> `1,868,768`) |
-| Condition | `65 -> 50` gives `718,757` (= base x 50/65) |
-| Hours | `3,200 -> 8,000` gives `433,214` |
-| Age | a persisted same-day acquisition date (0 years) gives `1,061,800` instead of the 3-year hours proxy |
-| Noise | day 2 gives `+9.13%`; seed 2 gives `-7.5%` |
-
-## Observations for an agent
-
-- Hours move the hammer through **two** multiplicative channels when no
-  acquisition date is stamped: `hoursFactor` and the age fallback
-  `machineAgeYears(engineHours)`. The same machine at 8,000 h is penalised twice
-  (F49-14, low severity; documented as a "provisional age" fallback in
-  `machinery.ts#machineAgeYears`).
-- The noise is keyed by `(seed, day, yearIndex, machineId)` only. Phase, listing
-  id and attempt number are absent, so a relist and a second settlement on the
-  same day reproduce the identical draw (F49-06; probed in stage 7).
-- `AUCTION_MARKET_NOISE_PCT` is 0.1, so a hammer is always within ±10% of the
-  deterministic part; the reserve decision still has an irreducible 10% band
-  unless the estimate is read on the settlement day (which the observation
-  does supply for open lots).
-
 ## Verdict
 
-**Works.** The hammer is a real, deterministic, multi-factor engine value with
-three live callers; no input is cosmetic.
+**Works, with two gaps.** Book, condition, hours and seeded noise all move the
+hammer. Age moves it only when the machine carries both `acquisitionYearIndex` and
+`acquisitionDay`; every opening-fleet machine lacks both stamps, so age is inert for
+the starting fleet. The valuation is also capped after the fact by the persisted
+resale mark, which can override the hammer basis.
+
+## Source trace and live callers
+
+`src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` (line 2058):
+
+- `conditionFactor = clamp(condition, 0, 100) / 100`, applied once via
+  `appraisalResaleCents({ appraisalCents: bookCents * conditionFactor, ... })`.
+- `engineHours` depreciation is inside `appraisalResaleCents`
+  (`src/farmbench/engine/transaction-friction.ts`): `wear = min(0.6, hours/5000)`.
+- `ageYears = machineAgeYearsAt(...)` only when both acquisition stamps exist; with
+  either missing it is neutral `0` (the code comment says this is deliberate to
+  avoid double-counting hours).
+- `haircutPct = USED_MACHINE_SALE_HAIRCUT_PCT` (0.25).
+- Noise: `uniform(seed, 'machinery.auction', day, rngPhaseCoordinate(...machineId), 0)`
+  mapped to `±AUCTION_MARKET_NOISE_PCT` (0.10).
+
+Live caller chain (no dead seam):
+
+- `src/farmbench/tools/registry/machinery-auction.ts#machineryAuctionQuoteFor`
+  calls `auctionRealisedGrossCents`, then caps the result at
+  `persisted resaleValueCents × 1.1`.
+- `machineryAuctionQuoteFor` is called by
+  `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries`
+  (`settle_machine_auction`) and
+  `src/farmbench/tools/registry/quotes.ts#get_auction_quote`.
+- `src/farmbench/engine/machinery.ts#auctionHammerWithReserve` also calls
+  `auctionRealisedGrossCents` and is used by `src/farmbench/engine/observe-views.ts`
+  (observation slice).
+
+## Runtime probe (`--seed 1`, direct engine call)
+
+Input `bookCents 1,000,000`, `condition 60`, `engineHours 3000`,
+`acquisition 0:1`, `yearIndex 0`, `day 1`, `machineId planter_8row`:
+
+| variation | grossCents | noisePct |
+|---|---:|---:|
+| base | 176,562 | −0.0191 |
+| `bookCents 1,200,000` | 211,874 | −0.0191 |
+| `condition 90` | 264,843 | −0.0191 |
+| `day 2` (noise only) | 165,276 | −0.0818 |
+| `seed '9'` (noise only) | 191,376 | +0.0632 |
+| `yearIndex 4` (age 4) | 83,538 | −0.0718 |
+| no acquisition stamp | 176,562 (age ignored) | −0.0191 |
+
+Hours curve (`book 1,000,000`, condition 60): `0h → 441,405`, `2500h → 220,703`,
+`3000h → 176,562`, `6000h → 176,562` — the wear term saturates at `0.6` at 3,000
+hours, so more hours above 3,000 no longer move the hammer.
+
+## Opening-fleet gaps
+
+- All 10 opening machines have `acquisitionYearIndex`/`acquisitionDay` undefined
+  (probed), so `machineAgeYearsAt` is never consulted in the hammer path and age
+  contributes `0` regardless of the calendar; the `hours` proxy is deliberately
+  replaced by `0` when unstamped.
+- `machineryAuctionQuoteFor` caps the realisation by the persisted
+  `resaleValueCents`, which for an idle opening machine is not recomputed as the
+  calendar advances. For `grain_truck_25t` (resale 165,000; hours 6,500) the raw
+  hammer was 626,538 and the settled gross was capped to 181,500.
+- Book basis used by the hammer is `fullConditionValueCents(machine)`, whereas NAV
+  and the direct-sale quote use `resaleValueCents`; the cap is what keeps the auction
+  from liquidating above NAV.
+
+## Fixes
+
+1. Stamp opening-fleet machines with an opening acquisition date (or fall back to a
+   calendar-derived ownership age) so the age input is live for the starting fleet.
+2. Recompute the persisted `resaleValueCents` in the machinery night pass (it only
+   moves on condition changes today), otherwise the authority cap is stale as hours
+   and age accumulate.
+3. Expose `wear` saturation (`5000h → 0.6`) and the authority cap on the quote
+   (`cappedByAuthority` already exists) so the agent can explain a capped hammer.
+

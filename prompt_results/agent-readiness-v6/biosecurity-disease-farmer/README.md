@@ -1,69 +1,76 @@
-# Biosecurity / reportable-disease farmer — agent-readiness audit (v6)
+# Prompt: The biosecurity and reportable-disease farmer
+
+Agent-readiness v6 audit of `prompts/scenario-prompts/53-biosecurity-disease-farmer.md`,
+re-derived from current `src/` and current `lat.md/` on 2026-12-29. No runtime
+probe was run.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** (source-verified).
 
-- **Technical support:** **Partially functional.** The biosecurity tool surface is registered, provider-visible and dispatchable, the Night disease/SEIR/predation systems run from live callers, the authoritative sale gate is invoked before mutation at all seven livestock sale outlets, and depopulation posts once with indemnity. Three material defects and two drift items remain (see below); the most important is that the reportable standstill radius / HPAI control-zone distance checks have no live caller and fail open for non-poultry herds.
-- **Economic viability:** **Not verifiable from source alone.** No fixed-seed dispatcher probe was authorized (see `verification.md`), so no runtime profit claim is made. Source-derived arithmetic shows containment is cost-bearing (paid vaccination, standstill freezes sales) and that depopulation indemnity is 50% of removed book value — i.e. a loss-mitigation path, not a profit mint — but whether a 365-day contained-herd season is profitable is a runtime question.
-
-One verdict is used for the whole audit, with technical and economic results reported separately as required.
-
-## Evidence basis and scope
-
-- **Prompt file:** `prompts/scenario-prompts/53-biosecurity-disease-farmer.md` (read in full).
-- **Design docs read:** all non-test Markdown directly under `lat.md/` was enumerated; the focus set (`livestock-systems.md`, `livestock.md`, `nutrient-herd-detail.md`, `compliance-trade.md`, `finance.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md` [via catalog/plumbing cross-links], `tool-domains.md`, `lat.md`, `provenance-integrity.md`) plus root `README.md` and `CHANGELOG.md` were read. `plans/` and `deferred/` were not read. `lat.md/tests/**` and `lat.md/.cache/**` were excluded.
-- **Runtime probe:** **not performed.** No `bun test`, full check chain, live model provider, or fixed-seed dispatcher probe was run (operator restriction and no explicit probe authorization). All runtime claims are therefore **not re-probed**; every material claim below is labelled **source-verified**, **committed-artifact** or **historical** as appropriate.
-- **Prior report:** the target folder was empty at the start of this run. The only prior lead is the prompt's own "Current implementation notes (post-remediation)" (BF-01/BF-02/BF-03 resolved; one Medium open). Those are treated as **historical** and re-derived from current source; see `findings-and-fixes.md#Resolved-since-prior-audit`.
-
-## Recorded evidence context
-
-| Field | Value | Evidence class |
+| Axis | Result | Evidence class |
 |---|---|---|
-| Seed | 1 (prompt's example fixed seed; not re-probed) | source-verified (config), runtime not re-probed |
-| Ruleset id | `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`, line 233) | source-verified |
-| Livestock detail | `individual` (forced by `resolveRunConfig`, line 235) | source-verified |
-| Opening scenario | Canonical starting farm: one layer herd `H-001`, 60 head, value 48,000 cents, no movements, no certifications (`src/farmbench/engine/scenario.ts#LIVESTOCK` lines 223-237; `buildStartingState` line 540, spread at line 789) | source-verified |
-| Active domains | Livestock active at open (`state.livestock.length > 0`); apiary empty; livestock-only mutations gated by `hasDomain(state,'livestock')` (`src/farmbench/tools/registry.ts#availableToolsForState`) | source-verified |
-| Horizon | 365 days, 4 phases/day, 1,460 ticks (README.md line 13; `lat.md/simulation.md`/`season-workflows.md`) | committed-artifact + source-verified |
-| Active Night pass | `advanceHerdForTick`, `advanceHerdDetail`, `advancePredationNight`, `runHealthDiagnostic`-adjacent passes; `assertSummaryInvariants` runs every tick and `assertStateInvariants` at night close (or every tick when `validateAlways`), because `facade.ts#endPhase` forwards `validate:false` on non-night phases (`src/farmbench/engine/tick.ts` 109-118; `lat.md/simulation.md` 23) | source-verified |
+| Technical support | Partially functional: the containment loop is exposed, reachable, dispatched, effective and settled in source, but two High defects (a head-removal exit that bypasses the sale gate, and fabricated reportable orders on healthy herds) and three Medium defects remain | `source-verified` |
+| Economic result | Not re-probed. Source-derived arithmetic only: prevention costs are small per herd, but the default natural disease hazard is ~0.5–1% per year, so the prevention edge is thin; indemnity is 50% of removed book value, never a gain; a full 365-day fixed-seed run was not executed | `source-derived arithmetic` (not `runtime-probed`) |
 
-## Evidence-class legend
+No fixed-seed public-dispatcher probe was run: the prompt permits one only with
+explicit operator authorization, which was not granted in this pass. Nothing
+below is claimed as `runtime-probed`, and no source-only result is presented as
+proof that a dispatcher path succeeds end-to-end.
 
-- **source-verified** — derived by direct reading of current source symbols in this audit.
-- **committed-artifact** — a claim in committed docs/changelog or a generated manifest; dated evidence, not proof of today's runtime behaviour.
-- **runtime-probed** — would require a live dispatcher run; none was performed.
-- **historical** — from prior audit notes in the prompt or past report; used only as a lead.
+## Run model recorded for this audit
 
-## Findings by severity
-
-| ID | Severity | Title |
-|---|---|---|
-| BF-BIO-01 | High | Standstill radius / HPAI control-zone distance gate has no live caller; non-poultry herds fail open |
-| BF-BIO-02 | High | Caller-created reportable orders on healthy herds unlock standstill + depopulation indemnity (only HPAI is guarded) |
-| BF-BIO-03 | High | `clinicalSick` never clears for an untreated herd (`clinicalRecoveryComplete` returns false at zero treatments) |
-| BF-BIO-04 | Medium | Advertised reportable-pathogen closed set (`REPORTABLE_PATHOGENS`) is narrower than the accepted set (`isNotifiablePathogen`) |
-| BF-BIO-05 | Low | Biosecurity notices carry no `enablingTool` and are absent from `NOTICE_TOOL_BY_CODE` |
-| BF-BIO-06 | Low | `manage_livestock` advertised action enum omits seven dispatchable action aliases |
-
-Counts: **High 3, Medium 1, Low 2, Critical 0.**
-
-Resolved since prior audit: BF-01, BF-02, BF-03 (old IDs) — see `findings-and-fixes.md`.
-
-## Document index
-
-| File | Section-3 stage |
+| Field | Value |
 |---|---|
-| `orientation.md` | 3.1 Orientation — status, movement, inspect, standstill reads |
-| `prevention.md` | 3.2 Prevention — vaccination, health programme, predation/hygiene/disposal |
-| `arrival-control.md` | 3.3 Arrival control — purchase, arrival standstill, certificate, evasion |
-| `outbreak.md` | 3.4 Outbreak — Night disease, SEIR, reportable order |
-| `standstill-and-sale-gates.md` | 3.5 Standstill and sale gates — all outlets, gate parity |
-| `depopulation.md` | 3.6 Depopulation — plan, head/value removal, indemnity, notices |
-| `profit.md` | 3.7 Profit — cash/NAV reconciliation, repeatability, economics |
-| `findings-and-fixes.md` | Severity-ranked findings, exact fixes, regression scenarios, resolved-since-prior-audit |
-| `verification.md` | What was source-verified, what was not re-probed, evidence classes |
+| Seed | `1` (recorded for the planned run; no dispatcher probe executed, so no draw was consumed) |
+| Ruleset | `realism_v1` (`resolveRunConfig`, `src/farmbench/engine/run-config.ts:236`) with `livestock.detail: 'individual'` (`resolveLivestockDetail`, `run-config.ts:131`) |
+| Opening scenario | canonical `standard` opening (`buildStartingState`, `src/farmbench/engine/scenario.ts`): one layer herd `H-001` (60 head, book value 48,000 c, `daysSinceBirth: 126`), cash 10,000,000 c, operating line 5,000,000 c, one management-zone field |
+| Active domains | `livestock` is the opening domain (H-001 exists); predation, herd-health, movement and reportable paths all unlock on `state.livestock.length > 0` |
+| Horizon | 365 days = year 0 day 1 → year 1 day 1; 1,460 phase ticks (M/A/E/N) |
+| Persona goal | outbreak-free, saleable herd and a profit after containment costs |
 
-## Scope guardrails honoured
+## Evidence classes used
 
-Home life, succession, routine-care scheduling, ration formulation, breeding and price strategy were not audited except where a containment decision directly touches them. The lens is whether biosecurity and outbreak handling are live and economical.
+- `source-verified` — read from current `src/` and `lat.md/` on 2026-12-29.
+- `committed-artifact` — not relied on for current status.
+- `runtime-probed` — none in this pass.
+- `historical` — prior audit reports were not used to establish current status.
+
+## Findings summary
+
+| ID | Severity | Finding |
+|---|---|---|
+| BD-1 | High | `rehome_livestock` removes head and moves cash with no `livestockSaleGate` check (and ignores animal-id scope) |
+| BD-2 | High | Any reportable pathogen except HPAI can be declared on a healthy herd, unlocking a 30-day standstill and 50% depopulation indemnity |
+| BD-3 | Medium | ASF/PRRS/HPAI standstill radius is skipped for non-avian herds when premises distance cannot be resolved |
+| BD-4 | Medium | Material-vector health episodes never clear, so one contaminated feed lot blocks every sale forever |
+| BD-5 | Medium | The 25,000 c evasion fine posts on the allowed path but is not echoed by the successful sale responses |
+| BD-6 | Low | `severity` passed to a non-HPAI reportable `report_disease` is dropped without an `ignoredArgs` disclosure |
+| BD-7 | Low | `manage_predation` has no availability predicate and is advertised with no herds |
+| BD-8 | Low | The `standstill` action name is a read-only alias of `standstill_status`, and the follow-up action aliases are absent from `MANAGE_LIVESTOCK_ACTIONS` |
+
+Full detail, exact fixes and regressions are in
+[findings-and-fixes.md](findings-and-fixes.md).
+
+## Report contents
+
+- [verification.md](verification.md) — re-derivation method, anchors, evidence classes
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regressions
+- [orientation.md](orientation.md) — stage 1: orientation and read consistency
+- [prevention.md](prevention.md) — stage 2: vaccination, herd health and predation
+- [arrival-control.md](arrival-control.md) — stage 3: purchases, standstill and movement certificates
+- [outbreak.md](outbreak.md) — stage 4: disease advance, SEIR, reportables and standstills
+- [standstill-and-sale-gates.md](standstill-and-sale-gates.md) — stage 5: gate parity across every outlet
+- [depopulation.md](depopulation.md) — stage 6: depopulation, indemnity and disposal
+- [profit.md](profit.md) — stage 7: cash, receivables, NAV and repeatability
+
+## Method
+
+- Worked source-first: all stage findings come from the current `src/` tree and
+  the current `lat.md/` design docs, with `lat.md/` treated as the map rather
+  than proof of runtime success.
+- Recorded evidence class for every material claim.
+- Did not run `bun test`, the full check chain, or a live model provider.
+- Did not modify `src/`, tests, catalogs, config or `lat.md/`.
+- Did not touch `prior/` or `probes/` (none exist in this folder).
+

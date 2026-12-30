@@ -1,35 +1,51 @@
-# Gate 2 — Reachable (discovery & interaction)
+# 02 — Reachable: discovery and interaction
 
-**Gate:** `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+Question: can an agent discover `neighbour-orchard` and start the documented interaction through public tools with no hidden state or caller-forged values?
 
-**Stakeholder stage 2** (Discovery and interaction) is covered here.
+## Discovery
+
+| Route | Tool / symbol | What the agent sees for `neighbour-orchard` | Class |
+|---|---|---|---|
+| Community status | `get_community` → `src/farmbench/engine/community.ts#communityReport` | `neighbours[]` row: id, name, kind, standing, pricedStanding, donatedPoints, band, complaints, distanceKm, bearing, sensitiveCrop, waterBody | source-verified |
+| Observation | `src/farmbench/engine/observe-views.ts#projectExternalities` → `externalities.neighbours[]` and `externalities.community` (`communityObservationBlock` includes `standingLedger`) | same persisted fields; `community` reports average standing/band and complaint chain | source-verified |
+| Reputation graph | `get_reputation` with `counterpartyId: 'neighbour:neighbour-orchard'` | neighbour standing, terms multiplier, band, complaints, kind, `counterpartyKind`, `source: 'community'` | source-verified |
+| Drift risk | `get_drift_risk` | includes `neighbours` (the community standing list), `cropNeighbours`, `driftComplaintRisk`, `sprayDriftDecision`, `waterSetback` | source-verified |
+
+Availability: `availableToolsForState` (`src/farmbench/tools/registry.ts#availableToolsForState`) applies only the phase index and `isAgentAdmitted` for these tools. `get_community`, `get_reputation` and `get_drift_risk` are phase `*`, so they are available at every phase of the opening state. None is hidden behind a domain prerequisite, capacity, inventory or cash.
+
+`get_reputation` caveat: the bare catalog id `neighbour-orchard` (without the `neighbour:` prefix) is not a key in `state.reputation.counterparties`. The handler falls through to `getCounterpartyReputation` and returns `defaultCounterpartyReputation()` (score 50, band `neutral`, reason `no history`) even after `neighbour-orchard`'s standing has moved. This is finding **OR-03** (Medium). The advertised/prefixed key works.
+
+## Interaction entry points
+
+| Interaction | Tool (`phase`) | Reachability from opening | Class |
+|---|---|---|---|
+| Neighbour trade | `trade_with_neighbour` (`M/A/E`) | unconditional except neighbour existence and kind ∈ `TRADE_COUNTERPARTY_KINDS` = `['farm','beekeeper']`; `neighbour-orchard` is `farm`, so reachable. Buy needs `cashCents >= total`; sell needs inventory lot | source-verified |
+| Equipment share | `share_equipment` (`M/A/E`) | needs an owned machine (`state.machinery.machines` non-empty at opening) and a neighbour id; reachable | source-verified |
+| Return share | `return_equipment` (`M/A/E`) | needs an open loan; reachable only after a share | source-verified |
+| Complaint (farm→neighbour) | `file_complaint` (`M/A/E`) | unconditional given neighbour exists and kind ∈ `COMMUNITY_COMPLAINT_KINDS` | source-verified |
+| Respond to complaint | `respond_to_complaint` (`M/A/E`) | needs a persisted complaint record or complaint notice on the farm; otherwise `UNKNOWN_NOTICE` | source-verified |
+| Donation | `donate` (`M/A/E`) | **not reachable for orchard by design**: `DONATION_COUNTERPARTY_KINDS = ['food_bank','town']`; `donationPreconditions` returns `INVALID_COUNTERPARTY` with `validKinds` and `enablingTool: 'get_community'` | source-verified |
+| Lease / lessor | `negotiate_lease` (`M/A/E`) | not an orchard path. The opening lease's lessor is `landlord-hansen` (`scenario.ts` stamps `landlordId: NAMED_LANDLORD_ID`), and `landlordReputationKey` resolves `lease.landlordId`. Orchard is a neighbour, not the lessor | source-verified |
+| Co-op delivery | `deliver_to_coop` (`M/A/E`) | requires `state.extendedSystems.coop`; orchard is not the co-op counterparty (`neighbour-coop` is) | source-verified |
+
+## Reachability limits found
+
+1. `get_drift_risk` advertises a `bufferM` argument in its description and the handler reads it, but the exported schema does not contain `bufferM`; `validateToolArgs` rejects it (`must NOT have additional properties`). An agent cannot use the advertised mitigation readout through the public schema.
+2. `trade_with_neighbour` accepts the `counterparty_id` alias at validation (it is in the fallback alias surface) but the handler reads only `neighbourId`/`neighbour_id`; `normalizeToolArgKeys` maps `counterparty_id` to `counterpartyId`, not `neighbourId`. A caller using the advertised alias gets `UNKNOWN_NEIGHBOUR` even though validation admitted the call.
+3. `get_drift_risk` accepts `field_id` but only uses it for `waterSetbackGate`; the risk number itself is farm-wide, so the tool cannot answer "what is the drift risk for this field?" when different fields sit near different neighbours.
+
+## Stage 2 verdict
+
+Discovery and the core interaction routes are reachable for `neighbour-orchard`. Two advertised arguments are not usable end-to-end, and the bare-id reputation lookup misreports neutral standing. No hidden-state prerequisite blocks the documented trade/complaint flows.
 
 ## Evidence matrix
 
-| Check | Evidence (current source) | Class |
+| Gate | Result | Class |
 |---|---|---|
-| Discover the stakeholder | `get_community` returns `communityReport(state).neighbours` including `neighbour-orchard` with band, distance, bearing, sensitiveCrop (`community.ts#communityReport` ~454–547; registry ~498–506); `get_reputation` prefixed path (~437–465) returns its persisted standing | source-verified |
-| Open the documented interactions | `communityToolEntries` (`tools/registry/community.ts#419`): `trade_with_neighbour` (85, M/A/E), `share_equipment` (86), `return_equipment` (86.5), `file_complaint` (88), `respond_to_complaint` (90), `negotiate_lease` (89), `donate` (87), `get_drift_risk` (91, `*`) | source-verified |
-| Neighbour kind eligibility for trade | `community.ts#TRADE_COUNTERPARTY_KINDS = ['farm','beekeeper']` (~99–102); orchard `kind=farm` passes the gate at registry ~895–906 | source-verified |
-| Donation eligibility is correctly closed for a farm | `community.ts#DONATION_COUNTERPARTY_KINDS = ['food_bank','town']` (~94–97) and `counterpartyKindForNeighbour` (~113–119) return `ineligible` for orchard; donation is ineligible by design, not a hidden blocker | source-verified |
-| No hidden domain prerequisite | None of the community entries declare `available` or `prerequisite`; `availableToolsForState` (`registry.ts#1054–1088`) admits them on the default opening | source-verified |
-| Schema/alias reachability | `neighbour_id`→`neighbourId`, `counterparty_id`→`counterpartyId` in `registry-types.ts#TOOL_ARG_ALIASES` (~279, ~297); required alternatives in `registry.ts#REQUIRED_TOOL_ARGS` (~494, ~598–607) for `donate`, `get_reputation`, `share_equipment`, `file_complaint`, `respond_to_complaint` — an empty call fails at validation with a named path, not at the handler | source-verified |
-| Cash/inventory prerequisites are explicit, not hidden | `trade_with_neighbour` checks `finance.cashCents` (registry ~934–943) / inventory (~994–1017); `return_equipment` finds an open loan (~1303–1320); `respond_to_complaint` checks cash (~1839–1848); each returns a specific code with `enablingTool` | source-verified |
-| Lease notice and lessor identity | `negotiate_lease` uses `landlordReputationKey(state, leaseId)` (`reputation.ts#161–177`) and the named lessor `NAMED_LANDLORD_ID` (`lease-shared.ts`, stamped in `scenario.ts#573`); the lessor is `landlord-hansen`, distinct from `neighbour-orchard`, so this seam is out of the orchard's direct path | source-verified |
-| Processor / regulator / input-supplier interaction paths | `recordWelfareReputation` (`reputation.ts#423`), `recordViolationReputation` (`reputation.ts#277`), `recordInputSupplierStanding` (`reputation.ts#390`) and their tools exist with live callers (per `lat.md/community-welfare.md`, `lat.md/compliance-trade.md`); none target `neighbour-orchard` | source-verified |
-
-## Complete trace
-
-- **Public tool/action and schema:** `trade_with_neighbour` action `trade` (M/A/E; `neighbourId`, `action`, `product`/`productId`, `quantity`/`qty`; `COMMUNITY_COUNTERPARTY_ARG_KEYS` ~63–73); `share_equipment` (M/A/E; `neighbourId`, `machineId`, `direction`/`mode`, `feeCents` ignored; required alternative ~599–601); `file_complaint` (M/A/E; `neighbourId`, `kind`, `magnitude`; required ~602–604); `respond_to_complaint` (M/A/E; `complaintId`/`noticeId`, `neighbourId`; required ~605–607).
-- **Registration and availability predicate:** `communityToolEntries`, no state gate, phase `M/A/E` for mutations; reads `*`; `providerVisibleTools` admits them.
-- **Handler:** `registry/community.ts` handlers as cited in the matrix; validation via `runner/tool-validation.ts#validateToolArgs` after `dispatcher.ts#1361` normalization.
-- **Engine mutation:** trade moves cash/inventory and mirrors standing; complaint docks standing; respond-to-complaint restores standing. (Defects in these mutations are tracked in gates 3–5.)
-- **Scheduler/Night caller:** complaint notices created at spray settlement (`crop-interventions.ts#applySprayDriftComplaints`) and Night sweeps (`finance/lifecycle-night.ts#communityComplaintsNight`) feed `respond_to_complaint` reachability; no work order is created directly by community tools.
-- **Persisted state and invariants:** `state.neighbours`, `state.finance.cashCents`, `state.inventory`, `state.notices`, `state.extendedSystems.foodBank`, `state.extendedSystems.communityEquipmentLoans`; validated by `assertCommunity`, `assertFoodBankIntake`, `assertCommunityEquipmentLoans`, `assertNonNegative`, `assertLedger`.
-- **Observation/alert:** `get_community`, `get_reputation`, `get_drift_risk`, `get_observation`; alerts name enabling tools (e.g. `borrow_operating_line`, `respond_to_complaint`).
-- **Ledger/NAV settlement:** each mutation posts its own double-entry lines via `#applyCashLedger`; standing later priced in scoring.
-- **Exact source symbols:** as tabled; evidence class **source-verified**.
-
-## Assessment
-
-**Pass.** A correct agent on the default opening can discover `neighbour-orchard` and reach the documented neighbour interactions through public, phase-correct, schema-complete tools with explicit cash/inventory/loan prerequisites and specific rejection codes. `donate` is intentionally ineligible for a farm, and lease/processor/regulator paths are distinct counterparties — neither is a hidden blocker for this stakeholder. Reachability does not imply correct effects: `NO-M1`/`NO-M2` are execution/effect defects and are tracked in gates 3–4. Runtime was not re-probed.
+| Agent can discover `neighbour-orchard` via status tool | yes (`get_community`, observation) | source-verified |
+| Agent can discover standing band | yes via `get_community`/observation (prefixed `get_reputation` also) | source-verified |
+| Documented neighbour interaction reachable | yes (`trade_with_neighbour`, `file_complaint`, `share_equipment`) | source-verified |
+| Enabling tools disclosed on failure | yes (e.g. `INVALID_COUNTERPARTY` carries `get_community`, `UNKNOWN_NOTICE` for missing complaint) | source-verified |
+| Caller-forged economics blocked | buy/sell price is derived from persisted standing, not an argument; `share_equipment` fee is derived and echoes caller `feeCents` | source-verified |
+| Advertised args accepted | **no** (`get_drift_risk.bufferM`; `trade_with_neighbour.counterparty_id`) | source-verified (static validation) |
+| Bare-id `get_reputation` accurate | **no** — fabricated neutral 50 | source-verified |

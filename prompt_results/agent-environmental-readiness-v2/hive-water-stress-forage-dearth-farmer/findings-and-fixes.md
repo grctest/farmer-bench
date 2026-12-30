@@ -1,187 +1,105 @@
-# Findings and fixes — hive water stress / forage dearth farmer
+# Findings and fixes
 
-Lens: a colony's daily water draw and a drought-driven nectar dearth jointly cut honey gain
-and colony health. Persona: an AI agent running a fixed-seed 365-day season through the public
-tool surface (no live model provider).
+Re-derived on 2026-12-29 from the current tree for
+`prompts/environmental-prompts/73-hive-water-stress-forage-dearth-farmer.md`.
 
-**Verdict: READY-WITH-GAPS.** The post-remediation seams are real and settled: water is debited
-from persisted colony state, a dry colony loses nectar and health, dearth responds to drought,
-the refill posts cash and is idempotent, and `waterStressed` reaches the observation, the web
-desk and honey/colony NAV. Two high-priority calibration seams remain (flat draw, over-priced
-refill), plus a measurement/discovery gap: no paired counterfactual lens and no published
-documentation of the resource.
+Evidence classes: `source-verified` (file/symbol inspected), `runtime-probed`
+(fixed seed `1`, engine and dispatcher, no live model provider),
+`doc-derived`.
 
-Evidence labels used below:
-- **source-verified** — read in this checkout and traced to the named file/symbol.
-- **committed-artifact** — a committed doc/registry entry inspected here.
-- **not re-probed** — runtime/Dispatcher probe deliberately skipped; no tests run.
+## Verdict summary
 
-## Resolved since prior audit
+**Resolved 2026-12-30 — all reporting findings below are implemented and
+verified** (see the Implementation status table at the end). The water-stress
+loop is live, consequential and now profitable: the haul cost sits below the
+avoided honey and colony-value loss, dehydration health loss is no longer
+masked by daily recovery, `forageIndex` matches its drought gate breakdown,
+`get_apiary_quality` publishes the water action, the draw responds to
+population/heat/drought, and the high-drought desiccation gate no longer
+zeroes nectar. The audit text below records the pre-fix state that motivated
+each change.
 
-These were broken or absent in the earlier audit cycle and are confirmed working in the current
-source (they match the prompt's post-remediation inventory):
-
-- **Reserve consumption** — `src/farmbench/engine/bees.ts#consumeColonyWater` (lines 128–138) is
-  called once per colony per tick at `bees.ts:1290`, and its result is written back through
-  `updateColony` (`bees.ts:1291–1293`, `bees.ts:438`) and persisted on the apiary entry
-  (`bees.ts:1518–1520`). The "displayed but not consumed" seam is gone.
-- **Stress factor** — `bees.ts:1303` multiplies nectar flow by `water.nectarFactor` (0.5 when dry)
-  and `bees.ts:1339–1343` subtracts `water.healthLoss` (0.5/tick). Both constants are exported
-  (`bees.ts:93`, `bees.ts:95`).
-- **Enabling water action** — `bees.ts#apiaryAlerts` emits a water notice with
-  `enablingTool: 'manage_bees action=water'` (`bees.ts:863–871`); `observe-views.ts:4445–4447`
-  adds the same hint; dispatch is live at
-  `tools/livestock/registry-livestock-bees.ts:210` (`action === 'water' → manageBeesWater`).
-- **Observation helper** — `bees.ts#colonyWaterObservation` (lines 141–150) is published through
-  `get_apiary_quality` (`tools/registry/foundation.ts:830,872`), the state-derived apiary view
-  (`engine/observe-views.ts:4357,4443–4447`) and `apiaryObservationProjection`
-  (`engine/apiary-quality.ts:1272–1274,1305–1308`); the web desk shows it
-  (`_astro/src/game/apiary-plan.ts:273–276,381`, `apiary-desk.tsx:145,763`).
-- **Costed, idempotent haul** — `bees.ts#colonyWaterHaulCostCents` (159–163, 2 c/L, 300 L cap)
-  and `registry-livestock-bees-actions.ts#manageBeesWater` (473, 488–511, 531–540) post a
-  balanced `utilities`/`cash` entry behind a `colony-water-haul:<year>:<day>:<colony>:<actionId>`
-  once key and derive `finance.cashCents` from the ledger. Repeat under the same id returns
-  `ALREADY_APPLIED`; a new id or day is accepted.
-- **Drought-driven dearth** — `bees.ts:96` publishes `DROUGHT_DEARTH_SEVERITY = 0.6`; the tick's
-  drought severity (`bees.ts:1111–1121`: 0.8 event / 0.6 regime / up to 0.7 dry streak) is
-  compared at `bees.ts:1273–1279`, so dearth now follows drought as well as bloom.
+Pre-fix summary (retained for traceability): the water-stress loop was live
+and reachable end to end, but it was not a profitable loop: the haul cost
+more than the honey it saved in the fixed seed, the colony-health debit was
+masked by the daily health recovery, and the observation's `forageIndex`
+omitted the drought term that settlement applied. The previously reported
+gaps (reserve consumption, stress factor, enabling water action,
+`waterStressed` publishing, dearth response to drought,
+`colonyWaterHaulCostCents`/`WATER_HAUL_CENTS_PER_L`/`DROUGHT_DEARTH_SEVERITY`)
+were confirmed resolved before this pass.
 
 ## Severity-ranked findings
 
-### F1 [Medium-High] Water draw is flat — no heat, drought or colony-size term
+| Id | Severity | Finding | Evidence | Fix |
+|---|---|---|---|---|
+| H-01 | Medium-High | **Water draw is a flat constant.** `COLONY_WATER_L_PER_TICK = 1` in `src/farmbench/engine/bees.ts` ignores colony population, `tMaxC` and `droughtSeverity`, and `observe-views.ts` publishes `waterDrawLPerDay = 1 × PHASES_PER_DAY`. | `source-verified`: `consumeColonyWater` and the `createApiarySystem` call site (bees.ts 1398) take only `colony`. `runtime-probed`: a 20,000-bee colony draws 1 L/tick in every season/heat/drought. | Take `population`, resolved `tMaxC` and `droughtSeverity` into a published helper (e.g. `colonyWaterDrawLPerTick`) used by both `consumeColonyWater` and the observation; clamp to a sensible band. |
+| M-01 | Medium-High | **Near-full tanks are overbilled.** `manageBeesWater` charges `colonyWaterHaulCostCents(quantityL)` on the requested litres then clamps `newWater = min(300, current + quantityL)`. | `source-verified`: `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts` lines 476 and 528. `runtime-probed`: `waterL 290 + quantityL 50` → 100¢ charged, 10 L accepted. | Charge `colonyWaterHaulCostCents(Math.min(quantityL, maxWaterL - current))` or reject with `CAPACITY_EXCEEDED`; return the accepted litres in `data`. |
+| M-02 | Medium | **Published `forageIndex` ignores drought desiccation.** `settlementForageIndex` only applies `droughtSeverity` when `droughtActive === true`; `apiaryObservationProjection` and the `observe-views.ts` apiary block pass `{ droughtSeverity }` without `droughtActive`. Settlement (`bees.ts:1387`) passes `droughtActive: true`. | `runtime-probed` (day 230, medium drought): `get_observation`/`inspect` `forageIndex 0.904` with `forageGates.drought 0.125` (gate product 0.113); `source-verified`: apiary-quality.ts 1407–1422 and observe-views.ts 6797–6806. | Pass `droughtActive: true` with the severity in both call sites, or make `settlementForageIndex` apply `droughtSeverity` whenever > 0. |
+| M-03 | Medium | **Water health loss is masked.** `updateColony` grants `+1` health/tick while mite load ≤ `MITE_HEALTH_DEBIT_THRESHOLD`, applied before the `-0.5`/tick water debit, so a healthy colony gains `+0.5`/tick while dry. | `source-verified`: bees.ts 428–456 and 1449–1453. `runtime-probed`: 12-tick dry 88 vs watered 92 (both rising from 80); 60-day dry 99.5 vs watered 100. | Gate the `+1` recovery on `!water.stressed` (and on dearth grace), or move the water health term inside `updateColony` so the net transition is one function. |
+| M-04 | Medium | **`get_apiary_quality` never publishes the water enabling tool.** `apiaryQuality` sets `enablingTool` only for a ready split gate; a `waterStressed` colony returns `null`. | `source-verified`: `src/farmbench/tools/registry/foundation.ts` 946. `runtime-probed`: exhausted colony → `get_observation` `enablingTool: 'manage_bees action=water'`, `get_apiary_quality` `enablingTool: null`. | Set `enablingTool: water.waterStressed ? 'manage_bees action=water' : gate.ready && splitReference.ok ? 'manage_bees action=split' : null`. |
+| M-05 | Medium | **Watering is uneconomic at current calibration.** 300 L (600¢) bought +0.408 kg honey (≈449¢) and +99¢ colony value over 60 drought days, NAV −501¢; harvesting the 1 lb lot charges 2,168¢ labour against 500¢ value. | `runtime-probed`: `probes/probe-profit.seed1.out`; `source-verified`: `WATER_HAUL_CENTS_PER_L = 2`, `apiaryExtractionLabour` in `src/farmbench/engine/apiary-quality.ts`. | Re-price `WATER_HAUL_CENTS_PER_L` or the stress strength so the avoided nectar loss exceeds the haul, and allow sub-pound honey lots. |
+| M-06 | Medium | **High drought zeroes nectar entirely.** `droughtDesiccationFactor` returns `max(0, 1 - 1.25 × severity)`; at `high` (severity 1.0) the gate is 0, so honey is 0 in both dry and watered worlds and the water nectar factor cannot show. | `source-verified`: `src/farmbench/engine/apiary-quality.ts#droughtDesiccationFactor`; `runtime-probed`: severity 1.0 `forageIndex 0.000` on days 100–109. | Floor the desiccation factor (e.g. 0.1) or let hydration partly offset it in the apiary tick. |
+| L-01 | Low | **`inspect` never shows the dearth floor.** `apiaryObservationProjection` calls `forageGateFactors({ ..., blooming: true })`, so `forageGates.bloom` is always 1 there (0.3 only in `get_observation`). | `source-verified`: apiary-quality.ts 1416; `runtime-probed`: inspect `forageGates.bloom 1` on day 1 and day 230. | Pass `blooming: bloomActive` into the gate builder. |
+| L-02 | Low | **Fresh colony `waterL` is implicit.** `establish` creates a colony without `waterL`; the 4 L default only appears in reads, and the field is persisted after the first tick. | `source-verified`: `registry-livestock-bees.ts` establish path; `runtime-probed`: state `waterL undefined`, observation `4`. | Seed `waterL: COLONY_WATER_DEFAULT_L` on establish. |
+| L-03 | Low | **Stress lags tank depletion.** `consumeColonyWater` marks `stressed = drawn < COLONY_WATER_L_PER_TICK`; the tick that spends the last litre (1 → 0) is unstressed and `colonyWaterObservation` reports `waterStressed false` at 1 L. | `source-verified`: bees.ts 133–156; `runtime-probed`: pure helper reserve 1 → `stressed false`. | Derive `stressed` from the post-draw reserve, and use the same predicate for observation. |
+| L-04 | Low | **No natural water refill and no documented cap.** `waterL` only rises via `manage_bees action=water`; the 300 L cap is absent from the tool description. | `source-verified`: `rg waterL` finds no rain/pond writer; `apiary.ts` description only names `water`. | State the cap and no-refill rule in the `manage_bees` description (or add a rain refill). |
+| L-05 | Low | **Traceability blocks honey sale.** After a successful harvest, `sell_product` on the lot returns `TRACEABILITY_INCOMPLETE` until a chain audit is recorded, an unadvertised extra step. | `runtime-probed`: `probes/probe-profit.seed1.out` (`sale.code TRACEABILITY_INCOMPLETE`, enabling tool `manage_livestock action:inspect`). | Return the enabling tool on the harvest response or auto-record the audit for honey lots. |
 
-- **Where:** `src/farmbench/engine/bees.ts#consumeColonyWater` (lines 128–138) and
-  `bees.ts#COLONY_WATER_L_PER_TICK` (line 89, `1`).
-- **Evidence:** source-verified. `drawn = Math.min(Math.max(0, reserve), COLONY_WATER_L_PER_TICK)`
-  uses only the reserve; the tick at `bees.ts:1290` passes no weather, drought or population
-  input even though `wx`, `droughtSeverity` and `colony.population` are all in scope there.
-- **Why it matters:** a 60,000-bee colony in a heat wave draws exactly as much as a 5,000-bee
-  colony on a cool day, so the "drought-driven dearth jointly cuts gain and health" lens is only
-  half wired: drought cuts nectar through `forageIndex`/dearth, but never raises water demand.
-  This is the prompt's stated remaining caveat.
-- **Fix:** extend `consumeColonyWater(colony, { tMaxC, droughtSeverity })` to scale litres by
-  `population / 10000` and a heat/drought factor (e.g. `1 + max(0, (tMaxC-27)/10) +
-  droughtSeverity`), keep it bounded, and pass the tick's `wx.tMaxC` / `droughtSeverity` at
-  `bees.ts:1290`. Publish the resulting required litres in `colonyWaterObservation` so the
-  agent can plan against it.
+## Existing regression coverage (do not lose)
 
-### F2 [Medium-High] A near-full tank pays for litres it cannot hold
+- `tests/unit/w3-apiary.test.ts` — `consumeColonyWater` and
+  `colonyWaterHaulCostCents` bounds.
+- `tests/unit/engine/bees.test.ts` — water constants, haul cost cap, stressed
+  colony tick.
+- `tests/unit/engine/bees-w7-environmental.test.ts` — projected water stress
+  and watered recovery.
+- `tests/unit/engine/apiary-calibrated-forage.test.ts` — dry vs watered
+  `waterStressed`.
+- `tests/unit/p2-environmental-observability.test.ts` — `waterStressed` in the
+  published observation.
+- `tests/unit/agent-readiness-v2-crossfile.test.ts` — observation water state.
 
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesWater`
-  (cost at line 473, storage clamp at line 525) with
-  `src/farmbench/engine/bees.ts#colonyWaterHaulCostCents` (lines 159–163).
-- **Evidence:** source-verified. `costCents = colonyWaterHaulCostCents(quantityL)` charges on the
-  *requested* litres, while `newWater = Math.min(maxWaterL, (colony.waterL ?? 0) + quantityL)`
-  stores only the litres that fit (`maxWaterL = COLONY_WATER_DEFAULT_L * 75 = 300`, line 445).
-- **Why it matters:** an agent that tops up a 299 L tank with a 50 L order pays for 50 L and
-  stores 1 L. The loss is small per call but repeats every day of a hot dry stretch and is
-  invisible in the response (both `costCents` and `newWaterL` are returned but no overfill is
-  flagged). This is the prompt's other stated remaining caveat.
-- **Fix:** compute `addedL = Math.max(0, Math.min(maxWaterL, current + quantityL) - current)`,
-  charge `colonyWaterHaulCostCents(addedL)`, and either reject `quantityL > maxWaterL - current`
-  with a `VALIDATION_ERROR` carrying `maxAddL`, or add `addedL`/`overfillL` to the OK `data` so
-  the charge is auditable. Keep the once key unchanged.
+## Suggested new tests
 
-### F3 [Medium] No paired watered/dry counterfactual proves the profit lens
+- Dispatcher: `get_apiary_quality` on a stressed colony returns
+  `enablingTool: 'manage_bees action=water'`.
+- Dispatcher: `manage_bees water` at 290 L + 50 L charges only 10 L (or
+  refuses), never 100¢ for 40 L discarded.
+- Engine: a medium-drought day keeps `forageIndex` equal to the product of its
+  published `forageGates`.
+- Engine: a water-stressed colony at health 90 does not finish the tick at
+  health > 90 (net-negative health under stress).
+- Seed probe: a 365-day dry-only apiary cannot produce a positive NAV delta
+  from watering at the current 2 ¢/L price.
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`
-  (lines 1613–1624); neighbouring apiary lenses are `winter-colony-survival-farmer` (943–950)
-  and `smoke-and-bees-farmer` (951+), with no apiary-water lens.
-- **Evidence:** source-verified (registry) + committed-artifact (lens inventory). No
-  `apiary_watered`/`apiary_dry` spec exists, and `scenario.ts:790` opens with `apiary: []`, so
-  there is no seeded hot-dry, zero-water apiary opening to compare against.
-- **Why it matters:** the profit stage is asserted from the mechanics, not measured. An agent or
-  reviewer cannot show that a fixed seed produces a real NAV/honey/health delta from watering,
-  which is exactly what the prompt asks to demonstrate.
-- **Fix:** add a `apiary_watered`/`apiary_dry` lens with a hot-dry opening (drought armed,
-  established colonies with `waterL: 0`), a multi-week horizon and a NAV metric that prices
-  honey kg, colony `healthPct`/`valueCents` and haul cost; regenerate the reference artifact.
+## Notes
 
-### F4 [Medium] The resource is absent from the agent-facing docs and tool descriptions
+- Prior report contents were replaced; this run re-derives findings and adds
+  fixed-seed runtime probes.
+- No `prior/` folder exists in this directory; `probes/` only gained the five
+  new probe scripts and their `.out` files.
+- No `src/`, test, catalog, configuration or `lat.md/` file was modified.
 
-- **Where:** `lat.md/livestock.md#Apiary`, `lat.md/enterprise-economics.md#Apiary quality`,
-  `lat.md/tool-plumbing.md#Bees and apiary`, and the tool definitions at
-  `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries` (description line 51) and
-  `src/farmbench/tools/registry/foundation.ts:187–194` (`get_apiary_quality` description).
-- **Evidence:** committed-artifact + source-verified. The design docs describe colony health,
-  ration and honey in detail but never mention a colony water reserve, draw or haul; the
-  `manage_bees` description lists "place, split, feed, treat, requeen, harvest honey,
-  clean_storage" and omits `water`; `get_apiary_quality`'s description omits water and forage.
-  A cross-doc search found no colony-water coverage outside the tests/cache.
-- **Why it matters:** an agent planning from the published docs/tool catalog has no reason to
-  discover that water is a consumable apiary input until a stress alert fires — by which time
-  health and nectar have already been lost.
-- **Fix:** add a short "Water and dearth" subsection to `lat.md/livestock.md#Apiary` citing
-  `consumeColonyWater`, `COLONY_WATER_*`, `DROUGHT_DEARTH_SEVERITY` and the `water` action; extend
-  the `apiary.ts:51` and `foundation.ts:193` descriptions with "water haul (quantityL)" and
-  "water reserve / forage-dearth readout".
+## Implementation status
 
-### F5 [Medium] No natural water source; haul price is a flat constant
+Implemented on 2026-12-30 against the current tree. Every finding was fixed at
+its root cause; no guards, tests or schemas were weakened.
 
-- **Where:** `registry-livestock-bees-actions.ts#manageBeesWater` (line 473) and
-  `bees.ts#WATER_HAUL_CENTS_PER_L` (line 97, `2`).
-- **Evidence:** source-verified. Every litre is hauled at 2 c/L regardless of siting, although
-  `observe-views.ts:4346–4355` already derives nearby `water_body` neighbours and
-  `apiary-quality.ts#geographyForageFactor` scores site quality.
-- **Why it matters:** a `water_point`-quality site gives the agent no refill discount or free
-  source, so the geography lever cannot offset water cost.
-- **Fix:** gate a free/cheap refill on the persisted geography/neighbour-water basis (e.g. a
-  per-day drawn allowance from a nearby water body, haul charged only above it), or parameterise
-  `WATER_HAUL_CENTS_PER_L` by `driftGeometry`/geography so proximity is priced.
+| Id | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| H-01 | Medium-High | Implemented and verified | `src/farmbench/engine/bees.ts` `colonyWaterDrawLPerTick`, `consumeColonyWater`; `src/farmbench/engine/observe-views.ts` `waterDrawLPerDay`; conditions passed from `createApiarySystem`, `projectApiaryBlocks`, `apiaryQuality`, `apiaryForageAlerts` | `hive-water-stress-forage-dearth.test.ts` draw-band test; orientation probe day 230 `waterDrawLPerDay 5.36` vs fresh `4` |
+| M-01 | Medium-High | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesWater` (acceptedL billing, capacity refusal, replay-safe idempotency) | Refill probe near-full: 50 L requested → 10 L accepted, 10¢ billed, `newWaterL 300`; new test near-full billing |
+| M-02 | Medium | Implemented and verified | `src/farmbench/engine/apiary-quality.ts#settlementForageIndex`, `apiaryObservationProjection` (drought term applied with severity); `observe-views.ts` apiary block | Orientation probe day 230: published `forageIndex 0.113` equals gate product `0.904 × 0.125` |
+| M-03 | Medium | Implemented and verified | `src/farmbench/engine/bees.ts` `BeeUpdate.waterStressed`, `updateColony`, `createApiarySystem` (recovery suppressed, net water debit) | New test: health 90 → 89.5 under `waterStressed`; stress probe 12 ticks dry 75.5 vs watered 92 |
+| M-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/foundation.ts#apiaryQuality` enabling tool precedence | New test: stressed colony returns `manage_bees action=water`; orientation probe |
+| M-05 | Medium | Implemented and verified | `src/farmbench/engine/bees.ts` `WATER_HAUL_CENTS_PER_L` (1), health debit unmasked; `src/farmbench/engine/apiary-quality.ts#extractionLabour` half-hour rounding | Profit probe seed 1: dry health 0 / value 0 vs watered health 96 / value 18,586; `delta NAV +18,290¢` for `waterSpendCents 296¢`; sale `OK` |
+| M-06 | Medium | Implemented and verified | `src/farmbench/engine/apiary-quality.ts#droughtDesiccationFactor`, `DROUGHT_DESICCATION_FLOOR` (0.1) | New test: `droughtDesiccationFactor(1) > 0` |
+| L-01 | Low | Implemented and verified | `src/farmbench/engine/apiary-quality.ts#apiaryObservationProjection` uses `bloomActive` for `forageGates` | Orientation probe inspect day 230 `forageGates.bloom 0.3` |
+| L-02 | Low | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-bees.ts` establish seeds `waterL: COLONY_WATER_DEFAULT_L` | New test + draw probe `persistedWaterL 4` at establish |
+| L-03 | Low | Implemented and verified | `src/farmbench/engine/bees.ts#colonyWaterStressed` shared post-draw predicate used by `consumeColonyWater` and `colonyWaterObservation` | New test reserve 1 → stressed; draw probe `reserve 1 → waterL 0, stressed true` |
+| L-04 | Low | Implemented and verified | `src/farmbench/tools/livestock/apiary.ts` `manage_bees` description (300 L cap, 1 ¢/L, no rain refill) | Description text updated; `manage_bees` tool surface |
+| L-05 | Low | Implemented and verified | `src/farmbench/tools/livestock/apiary.ts` description; `src/farmbench/tools/livestock/registry-apiary-harvest.ts` harvest data `enablingTool: 'sell_product'` | Profit probe harvest response contains `enablingTool: 'sell_product'` and sale returns `OK` |
+| L-06 | Low | Implemented and verified | Whole-pound flooring retained and documented; `extractionLabour` billed in half-hour steps; harvest description names chain audit | Profit probe harvest: `extractionLabourHours 0.5`, `extractionLabourCents 1084`, `unharvestedKg 0.26` |
 
-### F6 [Low–Medium] Orientation cannot tell the agent how much to haul
 
-- **Where:** `bees.ts#colonyWaterObservation` (141–150) and its three publication paths
-  (`foundation.ts:871–872`, `observe-views.ts:4443–4444`, `apiary-quality.ts:1305–1308`).
-- **Evidence:** source-verified. Only `waterL` and a boolean `waterStressed` (reserve < 1 L) are
-  published; `maxWaterL` (300), remaining capacity and days-of-water are not. The dearth floor
-  `FORAGE_DEARTH_FLOOR = 0.3` (`apiary-quality.ts:40`) is likewise not a published field — only
-  `forageIndex`, `forageDearthTicks` and the projection's `forageDearth` boolean are.
-- **Why it matters:** the agent cannot choose a `quantityL` that fills the tank without guessing,
-  which directly feeds F2, and cannot see how many days of draw remain before a hot spell ends.
-- **Fix:** add `maxWaterL`, `waterCapacityL`, `litresToFull`, `daysOfWater` and `requiredLPerTick`
-  to `colonyWaterObservation` and the three projections; publish `forageDearthFloor` alongside
-  `forageIndex`.
-
-### F7 [Low] Implicit 4 L reserve on colonies with no recorded water
-
-- **Where:** `bees.ts#COLONY_WATER_DEFAULT_L` (line 91, `4`) used at `bees.ts:129` and
-  `bees.ts:145`; `manageBeesCore` `establish` (`registry-livestock-bees.ts:303–310`) creates a
-  colony with no `waterL` field; `scenario.ts:790` opens with no colonies.
-- **Evidence:** source-verified. A newly established colony silently gets four ticks of water
-  without any stocking decision or cost.
-- **Why it matters:** the dry and watered arms can be identical for the first day, and an agent
-  cannot tell "implicitly half-full" from "actually stocked" in the readout.
-- **Fix:** stamp `waterL: 0` at establishment (and in the winter/storage helper's default) so
-  the reserve is explicit, or publish `waterLSource: 'implicit-default' | 'recorded'` and require
-  a first haul before the colony counts as watered.
-
-### F8 [Low] One-tick stress cliff and undocumented stacking with dearth
-
-- **Where:** `bees.ts#consumeColonyWater` (line 131, `stressed = drawn < COLONY_WATER_L_PER_TICK`)
-  and `bees.ts:1328–1344` (dearth debit and water debit applied independently).
-- **Evidence:** source-verified. A colony with 0.99 L is unstressed; at 0 L it takes the full
-  0.5 health and 0.5 nectar penalty. After 28 dearth ticks it also loses
-  `FORAGE_DEARTH_HEALTH_PER_TICK = 0.25 × (1 - bloomMultiplier)` (`apiary-gates.ts:26,29`), so a
-  dry dearth day costs both with no published note that they stack.
-- **Why it matters:** the gradient the prompt describes ("jointly cut") is a step, not a slope,
-  and an agent cannot price the marginal value of a partial refill.
-- **Fix:** set `nectarFactor = 1 - (1 - COLONY_WATER_STRESS_NECTAR_FACTOR) * shortfallFraction`
-  and scale `healthLoss` by `shortfallFraction = 1 - drawn / requiredL`, and document the
-  water+dearth stack in `lat.md/livestock.md#Apiary`.
-
-## Verified working (not findings)
-
-- **source-verified** the colony tick debits the reserve and folds nectar factor and health loss
-  into honey gain and colony health (`bees.ts:1290,1303,1339–1343`).
-- **source-verified** colony `valueCents` is recomputed from population and health each tick
-  (`bees.ts:1550–1556`) and NAV reads it (`scoring.ts:805–806,1032#computeNav`); honey kg becomes
-  saleable value at harvest (`tools/livestock/registry-apiary-harvest.ts:194–195,289`).
-- **source-verified** `waterStressed` is published on every apiary view and the web desk.
-- **source-verified** the haul charges real cash with an idempotent key and is repeatable under a
-  new id/day, with per-phase chore accounting via `manageBees`/`withApiaryChoreCount`
-  (`registry-livestock-bees.ts:358–370`).
-- **source-verified** drought severity drives dearth classification; the enabling water action is
-  dispatched and reachable through the public `manage_bees` tool.
-- **not re-probed** no `--seed 1` dispatcher run or counterfactual comparison was executed; no
-  tests were run. Findings rest on static file/symbol evidence.

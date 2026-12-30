@@ -1,0 +1,99 @@
+{
+  "seed": "13",
+  "fieldId": "F-001",
+  "naturalDroughtRoll": {
+    "annualProbability": 0.12,
+    "tickProbability": 0.000087553270762597,
+    "hits": [
+      {
+        "day": 127,
+        "phase": "evening"
+      }
+    ]
+  },
+  "setup": {
+    "buyCode": "OK",
+    "plantCode": "OK",
+    "plantedStand": null,
+    "zoneStands": [
+      "emergence",
+      null
+    ],
+    "zoneCount": 2
+  },
+  "wholeField": {
+    "phasesRun": 28,
+    "plain": {
+      "label": "whole-field no drought",
+      "mode": "whole-field",
+      "stands": 1,
+      "avgQuality": 0.58332,
+      "avgPotentialBuPerAcre": 26.386,
+      "yieldBuPerAcre": 15.391,
+      "totalBushels": 615.64,
+      "revenueCents": 283195,
+      "soilWaterMm": 120.9,
+      "day": 207,
+      "phase": "morning"
+    },
+    "drought": {
+      "label": "whole-field drought",
+      "mode": "whole-field",
+      "stands": 1,
+      "avgQuality": 0.35391,
+      "avgPotentialBuPerAcre": 26.386,
+      "yieldBuPerAcre": 9.338,
+      "totalBushels": 373.53,
+      "revenueCents": 171822,
+      "soilWaterMm": 80,
+      "day": 207,
+      "phase": "morning"
+    },
+    "qualityDelta": -0.22941,
+    "yieldDeltaBuPerAcre": -6.053,
+    "cashPenaltyCents": -111373,
+    "elapsedMs": {
+      "plain": 1020,
+      "drought": 1018
+    }
+  },
+  "zoned": {
+    "phasesRun": 8,
+    "plain": {
+      "label": "zoned no drought",
+      "mode": "zoned",
+      "stands": 2,
+      "avgQuality": 0.95081,
+      "avgPotentialBuPerAcre": 26.386,
+      "yieldBuPerAcre": 25.088,
+      "totalBushels": 1003.51,
+      "revenueCents": 461614,
+      "soilWaterMm": 99,
+      "day": 202,
+      "phase": "morning"
+    },
+    "drought": {
+      "label": "zoned drought",
+      "mode": "zoned",
+      "stands": 2,
+      "avgQuality": 0.95081,
+      "avgPotentialBuPerAcre": 26.386,
+      "yieldBuPerAcre": 25.088,
+      "totalBushels": 1003.51,
+      "revenueCents": 461614,
+      "soilWaterMm": 80,
+      "day": 202,
+      "phase": "morning"
+    },
+    "qualityDelta": 0,
+    "note": "Zoned stands are the shipped default (SPATIAL_DEFAULTS.zonesEnabled). The zoned quality channel omits the ET-deficit factor, so drought lowers soil water but not stand quality."
+  },
+  "refusedPass": {
+    "droughtCode": "WELL_CAPACITY_EXCEEDED",
+    "droughtRemainingCapacityMm": 0.920714651346658,
+    "droughtEnablingTool": "irrigate_field",
+    "noDroughtCode": "QUEUED",
+    "noDroughtOrderStatus": "queued"
+  },
+  "cornPriceCentsPerBu": 460
+}

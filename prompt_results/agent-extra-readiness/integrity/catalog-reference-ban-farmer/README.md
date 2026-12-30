@@ -1,36 +1,45 @@
-# Catalog reference ban farmer - agent-readiness audit
+# The catalog reference ban farmer — audit report
 
-Lens: stored state holds copied ids, never live catalog objects. Persona: an AI agent plays a fixed-seed 365-day season through the tool surface, then simulates a catalog edit between sessions and asks whether its stored run can be reinterpreted.
+Audit of `prompts/extra-prompts/integrity/09-catalog-reference-ban-farmer.md` under one narrow lens: **stored state holds copied catalog ids, never live catalog objects.**
 
-**Verdict: READY-WITH-GAPS.** The invariant itself is live and well designed: state seams contain no catalog row types, the opening builder copies primitives, `assertNoCatalogReferences` runs at run creation, session boot, tool commits, phase boundaries and zone commits, and `endPhase` detaches catalog leaves before committing. No live catalog object reference was found in `FarmState`. The gaps are at the persistence/reopen edges: one scored CLI driver re-derives the catalog pin at persistence time (F1), detachment evidence does not survive a process restart (F2), the documented reload boundary `restoreRun` has no production caller (F3), and a run archive never stores the catalog it is pinned to (F4).
+Re-derived from the current tree on 2026-12-29 with fixed-seed (`seed 1`) dispatcher probes, source verification, and the committed seed-1 reference artifacts.
 
-## Stage documents
+## Verdict
 
-| # | Stage | Document | Headline |
+**Verified — the no-live-reference rule is live, observable and fail-closed on every commit and reload boundary; three smaller gaps remain in how the guarantee is recorded.**
+
+- `assertNoCatalogReferences` is called at the session boot (`src/farmbench/runner/dispatcher.ts:424`), before every mutating tool commit (`dispatcher.ts:1665`), at run creation (`src/farmbench/engine/facade.ts:222`), at both ends of `restoreRun` (`facade.ts:272`, `facade.ts:282`), at entry and exit of `endPhase` (`facade.ts:306`, `facade.ts:349`) and at the zone writer (`facade.ts:387`). A fixed-seed probe turned identity and shallow-copy contamination into `TypeError: farm state embeds 22 catalog object reference(s)`.
+- A seed-1 run reported `0` shared references at opening, after `buy_livestock` (the catalog-EPD copy path), after 11 dispatcher phases (day 4 evening), in the `get_observation` payload, and after a JSON round-trip. `stateHash` survives the JSON round-trip byte-for-byte and no catalog definition row appears in serialized state.
+- A catalog edit between sessions is blocked twice: the edited bundle hashes differently (`052868c4…` → `dd428f57…`), and both reopen paths refuse the stored state — `restoreRun` with `TypeError: run snapshot catalog hash does not match loaded catalog`, and `createSession` (`replay --resume` path) with `TypeError: run catalog hash … does not match loaded catalog … replay/resume requires the catalog the run was created with`.
+- Gaps (all provenance/recording, none a reference leak): the committed seed-1 year artifact (`docs/reference/scripted-year-baseline.json`) records no catalog hash, so the published year-scale proof cannot be tied to a bundle version; `restoreRun` has no live in-src caller; and `writeSnapshotImpl` does not call the guard itself (it relies on the dispatcher boundary).
+
+## Evidence classes
+
+- `source-verified` — symbol/file citations read directly in the current tree.
+- `runtime-probed` — fixed-seed (`seed 1`) probes run 2026-12-29 through the public tool dispatcher; commands and outputs in [verification.md](verification.md).
+- `committed-reference` — committed seed-1 year-scale artifacts (`docs/reference/scripted-year-baseline.json`, `docs/reference/consequence-wheat-730d-baseline.json`). No live 365-day dispatcher rerun was performed (~10 s+ per simulated day).
+- `lat.md` — design-intent citations.
+
+## Stage reports
+
+| Stage | Document | Evidence | Result |
 |---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Observation is a state-only projection; catalog ids are visible, catalog version is not. |
-| 2 | Catalog load | [02-catalog-load.md](02-catalog-load.md) | `hashCatalogBundle` covers every bundle table plus provenance; identity is state-independent. |
-| 3 | State population | [03-state-population.md](03-state-population.md) | Openers and tools copy ids/scalars; the only catalog leaves kept are detached EPD rows. |
-| 4 | Guard invocation | [04-guard-invocation.md](04-guard-invocation.md) | Guard runs at every facade/dispatch boundary; reopen and detachment-proof gaps remain. |
-| 5 | Mutation probe | [05-mutation-probe.md](05-mutation-probe.md) | Reopen paths refuse a changed catalog; `persistScoredRun` can silently rebind the pin. |
-| 6 | Serialization | [06-serialization.md](06-serialization.md) | Canonical JSON is strict and hash-checked; it proves values, not alias-freedom. |
-| 7 | Long-season check | [07-long-season-check.md](07-long-season-check.md) | In-process 1,460 ticks stay decoupled; cross-process resume is the weak seam. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Manifests and leaderboards pin the hash; the pinned catalog itself is not retained. |
+| 1 | [01-orientation.md](01-orientation.md) | runtime-probed + source-verified | Observation carries stored ids (`cropId`, `id`) and no catalog definition rows |
+| 2 | [02-catalog-load.md](02-catalog-load.md) | runtime-probed + source-verified | `hashCatalogBundle` is stable across reloads and content-bound; pinned on the run record |
+| 3 | [03-state-population.md](03-state-population.md) | runtime-probed + source-verified | Catalog-derived writes (livestock EPDs, events) hold copies/ids; 0 shared refs after writes |
+| 4 | [04-guard-invocation.md](04-guard-invocation.md) | runtime-probed + source-verified | Guard is live at boot, commit, run creation, restore, phase tick and zone writer |
+| 5 | [05-mutation-probe.md](05-mutation-probe.md) | runtime-probed + source-verified | Edited catalog is refused on both reopen paths; stored state unchanged |
+| 6 | [06-serialization.md](06-serialization.md) | runtime-probed + source-verified | State JSON holds ids, hash survives round-trip, guard passes after parse |
+| 7 | [07-long-season-check.md](07-long-season-check.md) | runtime-probed + committed-reference | Decoupling holds across 11 dispatcher phases; seed-1 year artifact exists but lacks the catalog hash |
+| 8 | [08-evidence-settlement.md](08-evidence-settlement.md) | runtime-probed + committed-reference | Run provenance records `catalogHash`; catalog edits cannot relabel a settled run |
 
-## Findings by severity
+## Findings and verification
 
-| Severity | Count | Ids |
-|---|---|---|
-| Critical | 0 | - |
-| High | 1 | F1 |
-| Medium | 3 | F2, F3, F4 |
-| Low | 4 | F5, F6, F7, F8 |
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes
+- [verification.md](verification.md) — evidence classes, live-caller chains, probe log, limitations
 
-See [findings-and-fixes.md](findings-and-fixes.md) for exact file/symbol fixes.
+## Method
 
-## Evidence labels
-
-- **source-verified** - read in this checkout (source or catalog JSON).
-- **docs-verified** - stated by the named `lat.md` page.
-- **static-trace** - caller chain followed by grep/read, not executed.
-- **runtime-probed** - none. The operator brief limited this run to static evidence: no tests, benchmarks or season simulations were run, and no Bun probe was executed. Every finding below therefore rests on a file/symbol pair with its live-caller chain.
+- Read only the design docs named by the prompt: `lat.md/state-seams.md#Catalog references`, `lat.md/catalog-domains.md#Registers and realism data`, `lat.md/state-model.md`, `lat.md/catalog-loaders.md`, plus root `README.md`; `plans/`, `deferred/`, `lat.md/tests/` and `lat.md/.cache/` were not read.
+- Every prompt-named symbol was resolved to its file, export status and live production caller chain.
+- Probes ran from `/tmp/catprobe/` (no repo mutation); `src/`, tests, catalogs, config and `lat.md/` were not modified. Probe sources are reproduced in [verification.md](verification.md).

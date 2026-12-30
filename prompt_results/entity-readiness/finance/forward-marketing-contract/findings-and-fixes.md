@@ -1,137 +1,193 @@
-# Findings and fixes — forward marketing contract (re-derived from current source)
+# Findings and fixes
 
-Severity rubric: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead, materially misleading, economically exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
+Re-derived from current source on 2026-12-29 for `prompts/plan-prompt/finance-06-forward-marketing-contract.md`.
+Evidence class for every finding below: **`source-verified`**. No runtime probe was executed.
 
-All findings below are **source-verified**. None was runtime-probed.
-
----
-
-## FWD-2026-01 — Critical — excused contract statuses are rejected by the invariant hub
-
-**Where.** `src/farmbench/tools/registry/advanced-systems.ts#cancelForwardContractTool` (writes `cancelledForwardTerms`) and `#claimForceMajeureTool` (writes `relievedForwardTerms`), both via `src/farmbench/engine/marketing-plan.ts#excusedContractTerms`; the terms are cast through `as unknown as (typeof contracts)[number]`. `src/farmbench/engine/info-state.ts#EXCUSED_CONTRACT_STATUSES` and `#isExcusedContractStatus` explicitly claim "The invariants hub uses this predicate", but `src/farmbench/engine/state/invariants.ts:1805` hardcodes `['open','pending_payment','settled','defaulted']`. `ForwardMarketingContractStatus` in `engine/markets.ts#ForwardMarketingContractStatus` also omits both statuses.
-
-**Why.** `runner/dispatcher.ts:1618-1634` calls `assertStateInvariants(nextState)` after every mutation and converts a throw into `VALIDATION_ERROR / INVARIANT_VIOLATION`, leaving `session.run.state` unchanged. Therefore both advertised recovery tools — one of them published as `enablingTool` by `get_contract_terms` (`quotes.ts:771`) and `get_upcoming_obligations` — are dead through the public dispatcher. Their ledger postings are also discarded. This is a contradiction between two authorities plus an advertised-capability failure, and it blocks the documented force-majeure/cancel recovery loop.
-
-**Exact fix.** In `state/invariants.ts`, replace the literal status whitelist at line 1805 with `[...FORWARD_CONTRACT_STATUSES, ...EXCUSED_CONTRACT_STATUSES]` (import both from `markets.ts` and `info-state.ts`), and add an excused-status branch requiring `deliveredQuantity === 0`, `shortfallQuantity === 0`, `settlementCents !== null` and `receivableCents === 0`. In `engine/markets.ts#ForwardMarketingContractStatus`, add `'relieved' | 'cancelled'` and delete the two `as unknown as` casts in `advanced-systems.ts` so the compiler enforces parity.
-
-- **Positive regression:** an open HTA/forward is cancelled (or force-majeure-relieved) through the dispatcher; status persists as `cancelled`/`relieved`, the fee/relief ledger entry commits, and the next `runTick` invariant sweep passes.
-- **Negative regression:** a contract carrying a status outside the union (`'forged'`) still throws `forward contract <id> is invalid` and the tool returns `INVARIANT_VIOLATION` with unchanged state/cash.
+Severity scale: **Critical** (core-loop blocker, state corruption, harness crash or money mint) · **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap) · **Medium** (partial mechanic, hidden state or material agent friction) · **Low** (localized schema/document/helper drift).
 
 ---
 
-## FWD-2026-02 — High — caller-supplied `capacityBu` bypasses the published buyer-capacity gate
+## FWD-05 — Critical — Force-majeure relieved contract becomes an invalid `settled` contract
 
-**Where.** `src/farmbench/tools/registry/markets.ts#sign_marketing_contract` reads `input['capacityBu'] ?? input['capacity']` (line 589) and forwards it to `src/farmbench/engine/marketing-contracts.ts#signForwardContract`, whose only check is `input.quantity > input.capacityBu + 1e-9 → CAPACITY_EXCEEDED` (lines 448-471). The catalog already publishes `daily_capacity_units` per market channel (`catalog/schemas.ts:420`, `catalog/data/markets/markets.json`) and the co-op/logistics paths use it (`registry/community.ts:634`, `registry/logistics.ts#receivingCapacityBu`).
+**Where:** `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` (the `relievedDue` loop), checked by `src/farmbench/engine/state/invariants.ts#assertMarket`.
 
-**Why.** The agent can set `capacityBu` to any positive number, so the capacity gate is caller-forged rather than state/catalog-derived; an oversized forward can be signed against a receiver that cannot take delivery. This is an economically exploitable, caller-controlled prerequisite.
+**Reality:** A granted `claim_force_majeure` writes `status: 'relieved'` with every settlement field zeroed (`relievedForwardTerms`). On the delivery day the `relievedDue` loop posts the force-majeure reconciliation, then rewrites the contract as `{ ...candidate, status: 'settled', reconciliationCents }`. `deliveredQuantity`, `shortfallQuantity` and `settlementCents` remain 0 while `quantity > 0`. `assertMarket`'s `settled` rule requires `reconciledQuantity === contract.quantity`, so the end-of-tick `assertStateInvariants` throws `TypeError: forward contract … is invalid`.
 
-**Exact fix.** In `registry/markets.ts#sign_marketing_contract`, derive `capacityBu` from the resolved `channel.daily_capacity_units` (falling back to the catalog receiving capacity already used by `logistics.ts#receivingCapacityBu`), never from `input`. Echo any caller `capacityBu`/`capacity` in `ignoredArgs` through the existing `ignoredContractArgs` merge (lines 635-657). Keep `signForwardContract`'s bound check as the engine authority.
+**Exact fix:** Stop overwriting the excused status with `settled`. Options, in preference order:
+1. In `settleDueForwardContracts`, keep `status: 'relieved'` and store the reconciliation in a dedicated field (e.g. `reliefReconciliationCents`) that the invariant ignores, so the closed excused branch stays valid and the once-key `FORCE-MAJEURE-RECON:<id>` prevents a second posting.
+2. If a `settled` transition is required, set the contract to the invariant's closed `settled` shape: write `deliveredQuantity: 0, shortfallQuantity: 0, settlementCents: 0, grossDeliveredQuantity: 0, scaleShrinkQuantity: 0, moistureRejectedQuantity: 0, dryingFeeCents: 0, receivableCents: 0` **and** extend `assertMarket` with an explicit `relief-settled` branch (do not silently compare `reconciledQuantity` to `quantity`).
 
-- **Positive regression:** a contract whose quantity is within `channel.daily_capacity_units` signs with `capacityBu` reported from the catalog; `get_contract_terms` shows that capacity.
-- **Negative regression:** a quantity above catalog capacity returns `CAPACITY_EXCEEDED` even when the caller supplies `capacityBu: 1e9`, and no contract or ledger row is appended.
-
----
-
-## FWD-2026-03 — High — a seller shortfall writes the buyer-default marker, misattributing a 50% haircut and blacklist to the buyer
-
-**Where.** `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` adds `buyerDefaultKey(contract.id)` on any `shortfallQuantity > 0` (lines 1367-1377). The same function's deferred-payment branch (lines 876-884, 936-1038) reads that marker and applies `BUYER_DEFAULT_HAIRCUT_PCT = 0.5`, blacklists the buyer, docks `counterpartyStanding` by 25 and calls `recordDefaultReputation`. `lat.md/marketing-channels.md#Forward contracts and collections` states the opposite: seller shortfalls "do not blacklist the buyer or set a buyer-default marker".
-
-**Why.** A partially delivered deferred-pay contract sets status `defaulted` with a positive `receivableCents` (lines 1462-1489); the payment branch does not filter on status, so at the payment day the seller's own shortfall is re-read as a buyer default and half the receivable is written off against the wrong party. Cash and standing move for the wrong reason, and `get_contract_terms`/`appeal_contract_default` then present a buyer default the buyer did not cause.
-
-**Exact fix.** Introduce a distinct `sellerShortfallKey(contractId)` in `marketing-contracts.ts` and write that on the seller-shortfall path; reserve `buyerDefaultKey` for an actual buyer-nonpayment writer (or, since no such public writer exists today, leave it unwritten and keep the collection path gated on a real marker). In `settleDueForwardContracts`, change the deferred-payment branch to require `contract.status === 'pending_payment'` in addition to `receivableCents > 0`. Update the `CONTRACT_DEFAULT` notice to stop claiming buyer consequences for a seller shortfall.
-
-- **Positive regression:** a deferred-pay contract that delivers 60% and falls short 40% pays its receivable at 100% at the payment day; the buyer is not blacklisted and `buyer_default:<id>` is absent.
-- **Negative regression:** a state that explicitly carries `buyer_default:<id>` (injected by a test fixture or a future buyer-nonpayment tool) still takes the 50% haircut, issues `BUYER_DEFAULT`, and is appealable via `appeal_contract_default`.
+**Regression scenarios**
+- Positive: granted relief on a 100-bu contract; advance to the delivery phase; settlement posts the reconciliation once; `assertStateInvariants` passes; a second pass posts nothing.
+- Negative: reload the pre-fix post-state (`status: 'settled'`, delivered 0, quantity 100) and assert the invariant hub throws — a failing test that pins the defect.
 
 ---
 
-## FWD-2026-04 — Medium — observation `contracts` slice reports elevator receipts as contract settlement receipts
+## FWD-06 — Critical — Moisture-rejected quantity over-delivers / overshoots the contract
 
-**Where.** `src/farmbench/engine/observe-views.ts:1922-1938` computes `settlementReceiptsCents` from `state.elevator?.settlements`, and sets `enablingTool: 'get_market_standing'`. The corresponding public shape `src/farmbench/engine/observe.ts:2460-2470` declares no open positions, terms, next delivery/payment date or collateral status. The dedicated tools `quotes.ts#getContractTerms` and `#getContractSettlement` do expose those fields but are not what `buildObservation` publishes.
+**Where:** `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` (the `maxMoisturePct` branch and the final `remaining` / `moistureRejectedQuantity` arithmetic), checked by `src/farmbench/engine/state/invariants.ts#assertMarket`.
 
-**Why.** An agent reading `Observation.contracts` sees elevator ticket revenue labeled as forward-contract settlement receipts, and is pointed at `get_market_standing` rather than the contract tools. The next delivery/payment is only visible in the generic `namedDeadlines` wall, and lien status is absent from the slice. This is materially misleading observation (stage 7).
+**Reality:** When a lot exceeds `contract.maxMoisturePct`, the loop does `moistureRejectedQuantity += lot.quantity; continue;` without reducing `remaining`. It also does not cap the rejected amount at `remaining` or `contract.quantity`. If the farm has a wet lot plus enough dry lots, the loop delivers the full `quantity` on top of the excused wet quantity: `reconciledQuantity = delivered + shrink + moistureRejected > quantity` (and `moistureRejectedQuantity > contract.quantity` when the wet lot is larger). The contract is then written `settled`, and `assertMarket` throws.
 
-**Exact fix.** In `observe-views.ts#buildSalesObservationSlices`, sum `state.market?.contracts[].settlementCents` (or the persisted `receipt.netCents`) for `settlementReceiptsCents`, add a bounded `positions` array with `id`, `cropId`, `status`, `priceCentsPerUnit`, `deliveryYearIndex`/`deliveryDay`, `paymentDay`, `receivableCents` and `lienSaleStatusForLot` for held lots, and set `enablingTool: 'get_contract_terms'`. Extend `Observation.contracts` in `engine/observe.ts` accordingly; keep `blacklistedBuyers`/`appealEvidenceReady` as-is.
+**Exact fix:** Track exoneration against the contract remainder in `settleDueForwardContracts`:
+```
+const excused = Math.min(remaining, lot.quantity);
+moistureRejectedQuantity += excused;
+remaining -= excused;
+```
+and compute the final shortfall as `max(0, contract.quantity − moistureRejectedQuantity − grossDeliveredQuantity)`. Keep `moistureRejectedQuantity ≤ contract.quantity` by construction.
 
-- **Positive regression:** settling one forward for 90,000c increments `Observation.contracts.settlementReceiptsCents` by 90,000 and lists the position with its next deadline.
-- **Negative regression:** settling an elevator ticket with no forward contract leaves `contracts.settlementReceiptsCents` unchanged (and the slice absent).
-
----
-
-## FWD-2026-05 — Medium — one shortfall applies two standing/reputation hits across the two blended inputs
-
-**Where.** `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts`: `counterpartyStanding[buyer] -= forwardDefaultOutcome.standingHit` (25) at lines 1386-1406, then `recordDefaultReputation(next, buyer, defaultOutcome.netLossCents)` at 1407-1411 (a further −25 or −30 per `reputation.ts#recordDefaultReputation`). `buyer-standing.ts#getBuyerStanding` averages `reputationScore` and `deliveryStanding` (lines 172-177), so both hits feed the same effective price/terms multiplier. The same double application occurs on the buyer-default branch (lines 968-1037).
-
-**Why.** A single default event charges two near-identical standing penalties to the two inputs that are blended into one buyer score; the reason string `'forward contract defaulted'` names no buyer and no split. It is a partial mechanic/material over-penalty rather than a missing gate.
-
-**Exact fix.** Choose one authority: either keep only `recordDefaultReputation` and treat `counterpartyStanding` as a delivery-only record written by `delivery_miss` paths, or keep the delivery-standing decrement and have `recordDefaultReputation` record the `defaults` counter without another score hit for the same event key. Include the buyer id in the reason string and publish the effective delta in the notice data.
-
-- **Positive regression:** one seller shortfall lowers `getBuyerStanding(buyer).score` by exactly the published single-event delta, and `reputation.defaults` increments once.
-- **Negative regression:** a full delivery changes neither `counterpartyStanding` nor `reputationScore` for that buyer.
+**Regression scenarios**
+- Positive: contract 150 bu (`maxMoisturePct: 18`), inventory = 100 bu at 20% moisture + 100 bu at 14%; settle; expect `moistureRejectedQuantity = 100`, `grossDeliveredQuantity = 50`, `shortfallQuantity = 0`, status `settled`, and `assertStateInvariants` passes.
+- Negative: contract 100 bu, 100 bu wet lot + 100 bu dry lot; expect today's post-state to throw in `assertStateInvariants`; also contract 50 bu with a 100 bu wet lot must not record `moistureRejectedQuantity = 100`.
 
 ---
 
-## FWD-2026-06 — Medium — `contract_buyback_lien` is an orphan scheduled item but the notice claims sales are liened
+## FWD-07 — High — Buyer non-payment / deferred-pay default branch is unreachable
 
-**Where.** `src/farmbench/engine/marketing-contracts.ts:1412-1427` creates a scheduled item of kind `contract_buyback_lien` (`LIEN-<contractId>`), and the `CONTRACT_DEFAULT` notice at 1434-1448 says "`${contract.cropId} sales liened (${lienId})`". The only other references are the cleanup at lines 841-862. No sale gate or payable reader consumes it: `finance/obligations-night.ts#PAYABLE_SCHEDULED_KINDS` (line 52) excludes it and `lender.ts#lienSaleGuard` reads `programsState.applications` pledge markers, not `scheduled`. The penalty itself is already posted via `payOrAccrue` (lines 1348-1366); the item is removed on the next `settleDueForwardContracts` call because the contract is no longer `open`.
+**Where:** `src/farmbench/engine/marketing-contracts.ts#buyerDefaultKey` and the `buyerDefaults` branch of `settleDueForwardContracts` (`duePayments`); `src/farmbench/engine/reputation.ts#recordDefaultReputation`; `src/farmbench/tools/registry/market-channels.ts#appeal_contract_default`.
 
-**Why.** The notice advertises an enforcement mechanism that does not exist; the item never appears in the payable wall, never blocks a sale, and never settles. A second, misleading liability record is carried for a short time.
+**Reality:** The only reader of `buyer_default:<contractId>` is the deferred-pay collection branch. No tool or engine writer produces that key anywhere in `src/` (grep shows the definition, the marker clear, and read sites only). Consequently the following advertised capabilities cannot occur in normal play: 50% `BUYER_DEFAULT_HAIRCUT_PCT`, buyer blacklisting, `counterpartyStanding` -25, `recordDefaultReputation` (buyer side), collection scheduling, and the `appeal_contract_default` tool (which requires `blacklistedBuyers` to contain the buyer). The docs already note that no public workflow writes the marker; the capability is still advertised by the fee constants and tools.
 
-**Exact fix.** Either delete the `contract_buyback_lien` item and change the notice to "buyback posted to payable `BUYBACK-<id>` via `payOrAccrue`", or make `lienSaleGuard`/`lienSaleStatusForLot` consult `scheduled` items of this kind when deciding `saleBlocked` and add the kind to `PAYABLE_SCHEDULED_KINDS` with a matching Night sweep, so the notice is true.
+**Exact fix:** Add a real public writer, e.g. a Night pass or tool that fails a deferred-pay receivable after its `paymentDay` (with a grace window) if the buyer has not paid — writing `buyer_default:<contractId>` and then running the existing `duePayments` logic. Alternatively, remove the dead branch/constants/tools from the public surface and mark them clearly unpublished.
 
-- **Positive regression:** a shortfall posts the penalty once through `payOrAccrue`, and the notice names the real enforcement (`accounts_payable` obligation) with an actionable enabling tool.
-- **Negative regression:** no scheduled item of kind `contract_buyback_lien` survives a settlement tick, and no sale is blocked by a non-pledged lot.
-
----
-
-## FWD-2026-07 — Low — schema drift on `roll_forward_contract` and `price_hta`
-
-**Where.** `src/farmbench/tools/input-schema-fallbacks.ts:145` advertises `roll_forward_contract: ['positionId','position','side']` (option-style keys), while `tools/registry/advanced-systems.ts#rollForwardContractTool` reads only `stringArg(input, 'contractId')` (line 1439). `price_hta` (`registry/markets.ts:691`) also accepts `contract` via `stringArgAny(input,'contractId','contract')`, but `input-schema-fallbacks.json` for `price_hta` records only `contractId`/`contract_id`.
-
-**Why.** Provider-visible schemas advertise keys the handlers ignore and omit a handler alias; in default strict-schema mode those keys are provisionally admitted but produce no effect, and a provider sending `contract` to `price_hta` is rejected before the handler runs.
-
-**Exact fix.** Replace the `roll_forward_contract` entry with `['contractId','contract_id']` and add `'contract'` to the `price_hta` entry in `input-schema-fallbacks.ts`/JSON, regenerating `exportToolSchemas`; keep `contractId` canonical via `TOOL_ARG_ALIASES`/`normalizeToolArgKeys`.
-
-- **Positive regression:** a native `roll_forward_contract` call with `contract_id` and a `price_hta` call with `contract` both reach their handlers and succeed.
-- **Negative regression:** `roll_forward_contract` with only `side`/`positionId` is rejected with a named path rather than silently no-oping.
+**Regression scenarios**
+- Positive: deferred-pay contract delivers on day 220, payment day 250 passes with no payment; a public action records the buyer default; on the next evening the 50% haircut posts, the buyer is blacklisted, standing drops 25, `recordDefaultReputation` records defaults +1, and `appeal_contract_default` can then grant and restore standing.
+- Negative: a marker-less deferred-pay payment due settles the full receivable (no haircut, no blacklist); `appeal_contract_default` for a non-blacklisted buyer must reject with `VALIDATION_ERROR`.
 
 ---
 
-## FWD-2026-08 — Low — prompt citation drift: `contractSettlementCents` is specialty-only, not forward delivery
+## FWD-08 — Medium — `contract_appeal` deadline is a dead end for seller shortfalls
 
-**Where.** `src/farmbench/engine/market-sale-paths.ts:342-343` re-exports `contractSettlementCents` from `specialty-contracts.ts` and `CONTRACT_FALLBACK_FACTOR` from `timing-curves.ts` with a comment that observation cites this path as the settlement authority. The only caller of `contractSettlementCents` is `tools/registry/markets-specialty.ts:1343`; forward delivery in `marketing-contracts.ts#settleDueForwardContracts` prices with `qualityAdjustedPriceCents` + `sellSpotLot` (lines 1275-1304) and shortfall with `payOrAccrue`.
+**Where:** `src/farmbench/tools/registry/finance.ts` (deadline builder `contract_appeal:${notice.id}` → `appeal_contract_default`); `src/farmbench/engine/marketing-contracts.ts` (`CONTRACT_DEFAULT` producer); `src/farmbench/tools/registry/market-channels.ts#appeal_contract_default`.
 
-**Why.** Informational only: the cited symbol resolves but does not drive the instrument. Treating it as the forward-settlement authority would mislead a future fix. (This is the prompt's FWD-04 caveat, confirmed against current source.)
+**Reality:** The only producer of a `CONTRACT_DEFAULT` notice is the seller-shortfall branch, which does not add the buyer to `blacklistedBuyers`. The deadline builder nevertheless emits an actionable `contract_appeal` entry pointing at `appeal_contract_default`, whose first check is `blacklistedBuyers.includes(buyer)` → always `VALIDATION_ERROR: buyer is not blacklisted`. This is misleading agent friction.
 
-**Exact fix.** Either route forward delivery through `contractSettlementCents` (with the state-derived price and a bounded discount) so the citation becomes true, or update the prompt/doc citation to name `marketing-contracts.ts#settleDueForwardContracts` and `market-sale-paths.ts#qualityAdjustedPriceCents` as the forward settlement authorities and mark `contractSettlementCents` specialty-only.
+**Exact fix:** In `finance.ts`, emit `contract_appeal` only when `state.extendedSystems.marketSalePaths.blacklistedBuyers` contains the contract's buyer (or omit it for seller-shortfall defaults); or point the notice at `get_contract_terms`. Keep the appeal deadline for genuinely blacklisted buyers.
 
-- **Positive regression:** the audited forward settlement citation names a function with a live forward caller.
-- **Negative regression:** a caller-supplied discount to `contractSettlementCents` remains clamped by `MAX_SPECIALTY_DISCOUNT_CENTS_PER_BU` and the forward path never consumes it.
+**Regression scenarios**
+- Positive: a seller shortfall produces `CONTRACT_DEFAULT`, no `contract_appeal` deadline; the delivery wall still lists the contract/penalty.
+- Negative: a buyer-default blacklist still produces the `contract_appeal` deadline, and calling `appeal_contract_default` is accepted.
 
 ---
 
-## Resolved since prior audit (do not re-report as open)
+## FWD-09 — Medium — Forward delivery bypasses the shared `lotSettlementGuard`
 
-All entries below were checked against current source and are **resolved or not reproduced**. They are recorded here so the re-run does not re-report them.
+**Where:** `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` (lot loop); `src/farmbench/tools/settlement-guard.ts#lotSettlementGuard`; `src/farmbench/engine/livestock-sale-gate.ts#lotFoodSafetyBlock`; `src/farmbench/engine/consultation.ts#contractReviewBlock`; `src/farmbench/engine/diversified-enterprises.ts#byproductSaleGate`.
 
-| Prior ID | Prior claim | Current source status |
+**Reality:** `settleDueForwardContracts` checks `lienSaleGuard` and (inside `sellSpotLot`) `gradedLotSettlementBlock`, but not the rest of the shared gate. A lot with `lot.quarantined === true` or a non-safe `feedSafetyAssay` can be delivered to a forward buyer and paid, although `sell_spot`/`sell_direct`/`settle_elevator` refuse the same lot via `lotSettlementGuard`. A blocked contract-review consultation also does not stop automatic settlement.
+
+**Exact fix:** Apply the same authorities inside the forward lot loop before `sellSpotLot` (call `lotFoodSafetyBlock`/`byproductSaleGate`/`contractReviewBlock` directly, or extract an engine-side helper shared with `lotSettlementGuard`). Treat a blocked lot like a lien-blocked lot: skip it, count the shortfall, and surface the enabling tool on the notice.
+
+**Regression scenarios**
+- Positive: a quarantined corn lot is not delivered and the resulting shortfall notice names the recovery tool; a clean lot still delivers.
+- Negative: `sell_spot` and forward delivery must agree on the refusal code for the same quarantined lot.
+
+---
+
+## FWD-10 — Medium — Authoritative deadline wall points contract delivery at `schedule_delivery`
+
+**Where:** `src/farmbench/engine/observe-alerts.ts#namedDeadlines` (`contract:delivery:<id>` → `enablingTool: 'schedule_delivery'`); compare `src/farmbench/tools/registry/finance.ts` (`contract_delivery:<id>` → `get_contract_terms`).
+
+**Reality:** `schedule_delivery` books elevator receiving capacity for hauling; it never settles or inspects a forward contract. An agent following the wall's enabling tool cannot satisfy the contract deadline (settlement is automatic at the delivery slot).
+
+**Exact fix:** Use `enablingTool: 'get_contract_terms'` for `contract_delivery` in `namedDeadlines` (matching the finance deadline list), or omit the tool hint.
+
+**Regression scenarios**
+- Positive: the observation deadline row for an open contract carries `enablingTool: 'get_contract_terms'`.
+- Negative: the tool name resolves through `validateRegisteredToolReference`.
+
+---
+
+## FWD-11 — Low — `price_hta` admits `signal_ref` but reads only `signalRef`
+
+**Where:** `src/farmbench/tools/input-schema-fallbacks.ts#MARKETING_CONTRACT_HANDLER_ARG_KEYS` (adds `signalRef`, `signal_ref`); `src/farmbench/tools/registry/markets.ts` `price_hta` handler.
+
+**Reality:** The handler calls `stringArgAny(input, 'signalRef')` only; `signal_ref` (not in `TOOL_ARG_ALIASES`) is silently dropped. A provider that sends the advertised snake_case alias gets an un-signalled, unpriced HTA settlement.
+
+**Exact fix:** `stringArgAny(input, 'signalRef', 'signal_ref')` in the `price_hta` handler (or add `signal_ref → signalRef` to `TOOL_ARG_ALIASES`).
+
+**Regression scenarios**
+- Positive: `price_hta` with `signal_ref` applies the same bounded lock as `signalRef` and echoes the applied value.
+- Negative: stale/wrong-crop `signal_ref` still fails before state changes.
+
+---
+
+## FWD-12 — Low — `sign_marketing_contract` advertises `crop_id` but reads only `crop`
+
+**Where:** `src/farmbench/tools/input-schema-fallbacks.json#tools.sign_marketing_contract` (includes `crop`, `crop_id`); `src/farmbench/tools/registry/markets.ts` `sign_marketing_contract` handler (`stringArg(input, 'crop')`).
+
+**Reality:** `normalizeToolArgKeys` maps `crop_id → cropId` (not `crop`), and the handler reads only `crop`. A caller using the schema-advertised `crop_id` receives `VALIDATION_ERROR: crop has no contract price profile`.
+
+**Exact fix:** `stringArgAny(input, 'crop', 'cropId', 'crop_id')` in `sign_marketing_contract` (matching other sale tools).
+
+**Regression scenarios**
+- Positive: `sign_marketing_contract` with `crop_id: 'corn'` opens the contract at the engine price.
+- Negative: an unknown crop id returns `VALIDATION_ERROR` before any contract is stored.
+
+---
+
+## FWD-13 — Low — Published deferred-pay storage band has no caller
+
+**Where:** `src/farmbench/engine/calibrated-finance.ts#CONTRACT_FEE_BANDS.deferredPayStorage`, `#deferredPayStorageFeeCents`.
+
+**Reality:** `deferredPayStorageFeeCents` has zero callers; a deferred-pay contract charges no storage/service fee at signing or collection, despite the published band. (`contractFeeBandMenu` also omits it.)
+
+**Exact fix:** Either call `deferredPayStorageFeeCents` when pricing/deferred-collecting a `deferred_pay` contract and include it in `forwardSettlementReceipt`, or remove the band/helper from the published contract-fee surface.
+
+**Regression scenarios**
+- Positive (if wired): a deferred-pay contract whose payment lands after Jan 1 shows the published fee in the receipt and ledger.
+- Negative: `contractFeeBandMenu` and `forwardSettlementReceipt` never advertise a fee the engine does not charge.
+
+---
+
+## FWD-14 — Low — Observation contracts slice never appears after signing
+
+**Where:** `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (condition on `state.extendedSystems?.marketSalePaths?.contracts`); `src/farmbench/engine/marketing-contracts.ts#signForwardContract` (does not increment the counter).
+
+**Reality:** No code increments `marketSalePaths.contracts`, so the compact `slices.contracts` (fee bands, defaults, blacklist) is absent until a default/blacklist/appeal evidence exists. The open contract itself is only discoverable via the deadline wall (within 60 days) or an explicit `get_contract_terms` call.
+
+**Exact fix:** Increment `marketSalePaths.contracts` in `signForwardContract` (and/or emit an open-contract row in `buildSalesObservationSlices` from `state.market.contracts`).
+
+**Regression scenarios**
+- Positive: after signing, `buildObservation` includes the contracts slice with published fee bands and the open contract count.
+- Negative: an empty contract book keeps the slice absent.
+
+---
+
+## FWD-15 — Low — `get_contract_terms` row enabling tool ignores status
+
+**Where:** `src/farmbench/tools/registry/quotes.ts#getContractTerms` (`enablingTool: 'roll_forward_contract'` always).
+
+**Reality:** Settled/defaulted/relieved/cancelled contracts still advertise `roll_forward_contract`, which returns `PRECONDITION_FAILED`. A pending-payment contract would need `get_contract_settlement` / nothing.
+
+**Exact fix:** Set the row `enablingTool` by status: `open → 'roll_forward_contract'`, `pending_payment → 'get_contract_settlement'`, closed/excused → omit.
+
+**Regression scenarios**
+- Positive: closed contract rows omit the roll hint; open rows keep it.
+- Negative: no row advertises a tool that will reject it.
+
+---
+
+## FWD-16 — Low (informational) — Prompt's settlement-symbol attribution is stale
+
+**Where:** prompt section 4 cites `src/farmbench/engine/market-sale-paths.ts#contractSettlementCents` and `#CONTRACT_FALLBACK_FACTOR` for forward delivery/default math.
+
+**Reality:** `contractSettlementCents` is the specialty-contract payout helper (re-exported from `specialty-contracts.ts`, only internal caller `settle_specialty_contract`). `CONTRACT_FALLBACK_FACTOR = 0.8` is the no-open-contract harvest settlement factor (`timing-curves.ts#contractSettlementMode`, consumed by harvest/zone settlement). Neither prices forward delivery or default; the real authorities are `marketing-contracts.ts#settleDueForwardContracts`, `#contractCancelOutcome`, `#contractRollOutcome`, `FORWARD_PREMIUM_BPS`, `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT`, `MIN_PRICE_FEE_BPS`, and `calibrated-finance.ts#CONTRACT_FEE_BANDS` / `#FORWARD_TERM_BANDS`.
+
+**Exact fix:** Correct the prompt's symbol attribution (documentation only; no source change).
+
+**Regression scenarios**
+- Positive: a forward settlement test asserts the real constants, not `contractSettlementCents`/`CONTRACT_FALLBACK_FACTOR`.
+- Negative: a specialty-contract test continues to assert `contractSettlementCents`.
+
+---
+
+## Historical caveats (not open)
+
+| ID | Status | Evidence |
 |---|---|---|
-| FWD-01 | `get_contract_terms` prices every row off the corn quote | **Resolved.** `tools/registry/quotes.ts#getContractTerms` computes `spotForCrop(contract.cropId)` → `engine/markets.ts#marketPrice` → `marketCrop(cropId)`; each row uses its own contract crop. No corn hardcode. |
-| FWD-02 | force-majeure readout is caller-labelled | **Resolved.** `quotes.ts#getContractTerms` builds `forceMajeureClaimStatus` from `state.forceMajeure`, persisted `safety_inspection_done:*` applications/notices and weather ticks; `advanced-systems.ts#claimForceMajeureTool` echoes caller booleans in `ignoredArgs`. |
-| FWD-03 | next-year delivery missing from the deadline wall | **Resolved.** `engine/observe-alerts.ts#namedDeadlines` includes every `open`/`pending_payment` contract regardless of due year, and `#daysUntilYearDay` uses `(dueYearIndex-yearIndex)*365 + dueDay - day`. |
-| FWD-04 | prompt settlement-symbol attribution stale | **Partially resolved.** The re-export at `market-sale-paths.ts:342-343` now exists; the symbol is specialty-only, retained as FWD-2026-08 (informational). |
-| FWD-A | orphan `contract_buyback_lien` | Still present — re-issued as FWD-2026-06. |
-| FWD-B | shortfall hits standing twice | Still present — re-issued as FWD-2026-05. |
-| FWD-C | count-based forward ids | Still present — re-issued as FWD-2026-09 below (Low). |
-| FWD-D | buyback penalty has no cash gate | **Resolved.** `#settleDueForwardContracts` uses `engine/ledger.ts#payOrAccrue`, so cash covers what it can and the remainder becomes an `accounts_payable` obligation. |
-
-## FWD-2026-09 — Low — count-based forward ids remain fragile to pruning
-
-**Where.** `src/farmbench/engine/marketing-contracts.ts#signForwardContract` line 657: `FWD-${yearIndex}-${day}-${String((market.contracts?.length ?? 0)+1).padStart(4,'0')}`. (Prior report FWD-C.)
-
-**Why.** Unique today only because settled/defaulted contracts are retained in `market.contracts`; any future pruning or cross-year cleanup could collide on the same day/count. Low because no current path removes contracts.
-
-**Exact fix.** Persist a high-water sequence (e.g. `market.contractSequence` or a `programsState.funds` marker `fwd_seq:<year>:<day>`) and increment it on every successful signing; reject a duplicate id before posting.
-
-- **Positive regression:** sign → settle → sign on the same day yields two distinct ids.
-- **Negative regression:** a forged duplicate id is refused with `VALIDATION_ERROR` and no second ledger row.
+| FWD-01 | **Not present** — `get_contract_terms` prices each row from `marketPrice(market, contract.cropId)` which routes through `marketCrop` | `quotes.ts#getContractTerms`, `markets.ts#marketPrice` |
+| FWD-02 | **Not present** — `get_contract_terms` / `get_force_majeure` / `claim_force_majeure` read `state.forceMajeure`; caller booleans are `ignoredArgs` | `quotes.ts`, `compliance.ts`, `advanced-systems.ts` |
+| FWD-03 | **Not present** — `namedDeadlines` uses `contract.deliveryYearIndex`, visible in the deadline wall | `observe-alerts.ts#namedDeadlines` |
+| FWD-04 | **Informational** — see FWD-16 | above |

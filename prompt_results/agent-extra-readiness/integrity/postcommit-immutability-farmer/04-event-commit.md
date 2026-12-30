@@ -1,68 +1,46 @@
-# Stage 4 — Event commit
+# 04 — Event commit
 
-**Lens question:** are events, not just ledger postings, written through the same immutable append
-path? Can an event be rewritten or removed after commit?
+Confirm events, not just ledger postings, are written through the same immutable append path.
 
-**Evidence label:** source-verified.
+**Verdict:** Yes. `persistLedgerAndEvents` writes `state.events` into the `events` table with the same watermark, `ON CONFLICT (run_id, event_id) DO NOTHING`, per-row SHA-256 hash, and post-commit collision guard as ledger postings. Reads verify through `parseEventRow` → `parseHashedRow`.
 
-## Contract
+## Docs that define intent
 
-- [[lat.md/persistence-formats.md#Snapshot storage module]]: `persistLedgerAndEvents` appends both
-  ledger and event records and rejects a post-commit edit to either.
-- [[lat.md/persistence.md#Run store]]: `state_hash` and the posting/event watermarks are added in
-  migration v5; v10 adds per-row ledger/event hashes.
-- [[lat.md/events-markets.md#Events]]: event records persist both ends of their window
-  (`startTick`, `expiresAtTick`); staging is derived from the tick, not written back into the event.
+- [[lat.md/persistence-formats.md#Snapshot storage module]]: `persistLedgerAndEvents` "rejects any post-commit edit to a ledger posting or event".
+- [[lat.md/persistence-formats.md#Migrations module]]: v5 adds "posting/event watermarks"; v10 adds per-row hashes.
+- [[lat.md/persistence.md]]: "a changed ledger or event row cannot match its per-row hash".
 
-## Implementation trace
+## Implementation (`source-verified`)
 
-1. Writers: `src/farmbench/engine/events.ts` appends events at line 397
-   (`armCatalogEvent` → `events: [...state.events, event]`) and line 1033
-   (`createEventSystem` → `events: [...state.events, ...triggered]`). A repository search for
-   `events.filter/slice/map` assignments on `state.events` finds only read-side locals; there is no
-   removal or rewrite of a state event.
-2. `persistLedgerAndEvents` event loop (`snapshot-storage.ts:203–221`) mirrors the posting loop:
-   `eventStart` from the watermark, `ON CONFLICT (run_id, event_id) DO NOTHING`, then a payload and
-   row-hash equality check that throws `event <id> changed after commit`.
-3. Reader: `readEventRows` (lines 287–294) → `parseEventRow` → `parseHashedRow`.
-4. Sequenced evidence reader: `run-store.ts#readEventEvidenceWithSeqImpl` (lines 910–942) selects
-   `rowid, payload_json, row_hash` ordered by rowid, verifies each digest, and returns
-   `{ seq, event }`; it feeds `timeline` and the dashboard replay frame view.
-5. Retention: `truncateRunAfterImpl` retains events; no DELETE targets the events table outside
-   rollback of snapshots (which does not touch events).
+In `src/farmbench/persistence/snapshot-storage.ts#persistLedgerAndEvents`:
+- `eventStart = state.events.length < watermarks.eventCount ? 0 : watermarks.eventCount`.
+- `INSERT INTO events (run_id, event_id, start_tick, payload_json, row_hash) VALUES (?, ?, ?, ?, ?) ON CONFLICT (run_id, event_id) DO NOTHING`.
+- On conflict, re-reads `events` and throws `Error('event ${id} changed after commit')` when the payload string or non-null `row_hash` differs.
+- `writeWatermarks` updates both `posting_watermark` and `event_watermark`.
+- `readEventRows` (`snapshot-storage.ts:304`) verifies every row via `parseEventRow` → `parseHashedRow`, throwing `ROW_HASH_MISMATCH`.
 
-## What works
+Events enter `state.events` through the engine (`src/farmbench/engine/events.ts:397,1033`, e.g. `armCatalogEvent` and weather triggering), and are committed by the same `writeSnapshotImpl` call inside `commitPhaseImpl` (`src/farmbench/persistence/run-store.ts:1431`).
 
-- Events use exactly the same insert-only, conflict-checked path as postings. There is no separate
-  weaker event writer.
-- `event_id` is the primary key, so a re-append of the same event id can never overwrite content.
-- The read paths (plain and sequenced) recompute the digest and throw `ROW_HASH_MISMATCH` on
-  mismatch, blocking the read.
-- Event lifecycle (`watch → warning → onset → active → resolved`) is computed from ticks
-  (`events.ts#stageForTick`, lines 1331–1352), so staging needs no mutation of the stored record.
-- The market-rhythm notice writer dedupes by id instead of appending twins
-  (`lat.md/events-markets.md#Market report rhythm`).
+## Live-caller chain (`source-verified`)
 
-## What is broken or missing
+- Event write: `armCatalogEvent` / event tick → `state.events` → `persistLedgerAndEvents` ← `writeSnapshotImpl` ← `commitPhaseImpl` ← `RunStore.commitPhase` ← `commitSessionPhase` ← `advanceInteractivePhase` (`dispatcher.ts`).
+- Event read: `readEventRows` ← `RunStore.readEventEvidence` (`run-store.ts:651`) — current callers are the web route (`src/_elysia/app/src/routes/runs.ts:718,750`) and `listEventEvidenceWithSeq` (`cli/commands/timeline.ts:38`). No agent tool calls it (see `01-orientation.md`).
+- The public event read tool `get_events` (`src/farmbench/tools/registry/events.ts:49`) returns the in-memory `state.events`, not the verified persisted rows.
 
-1. **Same watermark-suffix limitation as postings.** A pre-watermark event rewritten in state is
-   never compared (`snapshot-storage.ts:159–160`, `203–221`). (Finding F3.)
-2. **`start_tick` is outside the row digest.** `row_hash` covers `payload_json` only
-   (`snapshot-storage.ts:205–207`), while the column is written from `event.startTick`
-   (`migrations.ts:195–196`). The `event_id` column is likewise not compared with the payload's
-   `id`. Today `readEventEvidenceWithSeqImpl` does not select `start_tick`, so the column is
-   currently unused on read — which makes it a dormant inconsistency rather than an active
-   misdirection. (Finding F4.)
-3. **No cross-check between event rows and snapshot state.** `readEventRows` proves each row is
-   internally consistent, not that the set equals `state.events` at any snapshot. A missing or
-   extra event row (for example from a retained branch) is invisible. (Finding F3.)
-4. **Post-commit conflict throws a plain `Error`** (line 218), not a typed integrity error.
-   (Finding F8.)
+## Runtime evidence (`runtime-probed`)
+
+`probes/probe-postcommit.seed1.ts` (seed 1):
+- Armed a catalog event through the public tool `arm_disaster_campaign` (`eventId: 'drought'`, `startDay: 3`) → `code: "OK"`, `eventsAfterArm = 1`.
+- After 3 `end_phase` commits: `eventsAfter = 1`, `eventRows = 1` (the event was appended through the same commit path).
+- Tampering the persisted event payload in SQLite → `readEventEvidence` threw `ROW_HASH_MISMATCH` (`blocked: ROW_HASH_MISMATCH`).
+- Replay read returned 1 verified event row.
+
+## What is missing / risky
+
+- Same watermark blind spot as ledger postings (F1): editing an event below `event_watermark` and re-committing is not detected by `persistLedgerAndEvents`.
+- Event tamper evidence is not agent-observable: `get_events` reads live state, not verified rows (F2).
 
 ## Fix
 
-- Apply the F3 fix to both loops (full-prefix comparison or a rolling chain digest, plus a
-  read-side set reconciliation).
-- Include `start_tick`/`event_id` in the digest or verify them against the decoded payload on
-  read.
-- Throw `PersistedDataError('ROW_HASH_MISMATCH', ...)` from the conflict branch.
+- Extend the prefix-consistency check in `persistLedgerAndEvents` to events (see `findings-and-fixes.md` F1).
+- If/when an agent-visible `get_ledger`/`get_integrity_report` is added, include verified event rows from `readEventEvidence` so the agent can observe the same tamper evidence the operator sees.

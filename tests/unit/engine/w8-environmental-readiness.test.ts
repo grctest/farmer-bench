@@ -5,6 +5,7 @@ import {
   binDustFireRisk,
   performBinEntry,
 } from '../../../src/farmbench/engine/bin-entry.ts';
+import { compactionAfterPass } from '../../../src/farmbench/engine/crop-operations.ts';
 import {
   convertFieldToEnergy,
   energyCapacityFactor,
@@ -12,6 +13,7 @@ import {
   energySeasonSolarMjTotal,
   settleEnergyContracts,
 } from '../../../src/farmbench/engine/diversified-enterprises.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   applyFloodAssetExposure,
   applyStructureWeatherDamage,
@@ -19,12 +21,19 @@ import {
   STRUCTURE_DAMAGE_EVENT_IDS,
 } from '../../../src/farmbench/engine/infrastructure-assets.ts';
 import {
+  applyMachineWear,
+  COLD_WEAR_MULTIPLIER,
   coldStartFailureRisk,
+  machineBreakdownProbability,
   machineColdExposureLossPct,
   terrainFuelUplift,
+  trafficRiskUplift,
   weatherWearMultiplier,
 } from '../../../src/farmbench/engine/machinery.ts';
-import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
+import {
+  createMachinerySystem,
+  tillageImplementBreakageHazard,
+} from '../../../src/farmbench/engine/machinery-system.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import {
   advancePowerNight,
@@ -40,8 +49,22 @@ import {
   createWorkOrder,
   reserveWorkOrder,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import {
+  createSoil,
+  isTrafficable,
+  TRAFFICABILITY_MAX_WFPS,
+} from '../../../src/farmbench/engine/soil.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { storageAirForDay } from '../../../src/farmbench/engine/storage-logistics.ts';
+import { fieldWorkable } from '../../../src/farmbench/engine/tile-drainage.ts';
 import { weatherForRunDay } from '../../../src/farmbench/engine/weather.ts';
+import { assessWorkWindow } from '../../../src/farmbench/engine/work-windows.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
+import { COUNTERFACTUAL_LENSES } from '../../../src/farmbench/runner/lifecycle-drivers-environmental.ts';
+import { isDomainRejectionCode } from '../../../src/farmbench/tools/tool-codes.ts';
 
 // @lat: [[unit-engine#Engine unit tests#w8-environmental-readiness]]
 const catalog = await loadCatalogBundle();
@@ -69,12 +92,13 @@ function activeOrder(
           createdTick: Math.max(0, tick - 1),
         }),
         machineId,
-        'W-001',
+        'W-owner',
       ),
       tick,
     ),
     lastProgressTick: tick,
     lastProgressHours: hours,
+    trafficOverride: true,
   };
 }
 
@@ -88,13 +112,25 @@ describe('W8 weather-driven machinery effects', () => {
     expect(terrainFuelUplift(undefined)).toBe(0);
   });
 
-  test('cold-start helper is the single risk source and cold wear doubles', () => {
+  test('cold-start helper is the single risk source and cold wear applies COLD_WEAR_MULTIPLIER', () => {
     expect(coldStartFailureRisk(false, true)).toBe(0.25);
     expect(coldStartFailureRisk(true, true)).toBe(0);
     expect(coldStartFailureRisk(false, false)).toBe(0);
     expect(machineColdExposureLossPct(-5, 0.25)).toBeGreaterThan(
       machineColdExposureLossPct(-1, 0.25),
     );
+    const base = buildStartingState(catalog);
+    const machine = base.machinery.machines[0];
+    if (machine === undefined) throw new Error('missing machine');
+    const warm = applyMachineWear(machine, { hours: 4, wearFactor: 0.5 });
+    const cold = applyMachineWear(machine, {
+      hours: 4,
+      wearFactor: COLD_WEAR_MULTIPLIER,
+    });
+    const warmLoss = machine.condition - warm.condition;
+    const coldLoss = machine.condition - cold.condition;
+    expect(COLD_WEAR_MULTIPLIER).toBe(4);
+    expect(coldLoss / warmLoss).toBeCloseTo(8, 6);
   });
 
   test('a working machine in freezing weather records its cold-start risk', () => {
@@ -147,11 +183,43 @@ describe('W8 weather-driven machinery effects', () => {
         ],
       },
     };
+    const field = base.fields[0];
+    const busyOrder =
+      field === undefined
+        ? undefined
+        : reserveWorkOrder(
+            createWorkOrder({
+              id: 'WO-W8-COLD-SOAK',
+              operation: 'till',
+              fieldId: field.id,
+              acres: field.acres,
+              plan: planOperation(
+                {
+                  acres: field.acres,
+                  widthM: field.widthM,
+                  lengthM: field.lengthM,
+                },
+                { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+              ),
+              createdTick: base.clock.ticks,
+            }),
+            machine.machineId,
+            'W-owner',
+          );
     const nightClock = { ...base.clock, day: 340, phase: 'night' as const };
-    const exposed = createMachinerySystem().run(withFuel, {
-      completedClock: nightClock,
-      seed: 'w8-exposure',
-    });
+    const exposed = createMachinerySystem().run(
+      {
+        ...withFuel,
+        structures: base.structures.filter(
+          (structure) => structure.id !== 'machine_shed',
+        ),
+        ...(busyOrder === undefined ? {} : { workOrders: [busyOrder] }),
+      },
+      {
+        completedClock: nightClock,
+        seed: '1',
+      },
+    );
     const stored = createMachinerySystem().run(
       {
         ...withFuel,
@@ -170,7 +238,7 @@ describe('W8 weather-driven machinery effects', () => {
           ],
         },
       },
-      { completedClock: nightClock, seed: 'w8-exposure' },
+      { completedClock: nightClock, seed: '1' },
     );
     expect(exposed.machinery.machines[0]?.condition).toBeLessThan(
       stored.machinery.machines[0]?.condition ?? 0,
@@ -296,6 +364,14 @@ describe('W8 storage and structure consequences', () => {
             valueCents: 1,
           },
         ],
+        extendedSystems: {
+          ...base.extendedSystems,
+          binEntrySafety: {
+            oxygenPct: 21,
+            harnessLotId: 'L-HARNESS',
+            standbyObserverId: 'W-OBSERVER',
+          },
+        },
         labour: {
           wagesPayableCents: 0,
           workers: [
@@ -349,5 +425,237 @@ describe('W8 storage and structure consequences', () => {
     );
     expect(damaged.damagedIds).toContain(target.machineId);
     expect(protectedDamage.damagedIds).not.toContain(target.machineId);
+  });
+});
+
+describe('mud-trafficability readiness regressions', () => {
+  test('frozen and saturated till bookings are registered domain rejections', async () => {
+    for (const soilPatch of [
+      { temperatureC: 0 },
+      { temperatureC: 15, waterMm: 200 },
+    ]) {
+      const run = await createRun({ seed: '1' });
+      const session = createSession(run);
+      const state = session.run.state as FarmState;
+      session.run = {
+        ...session.run,
+        state: {
+          ...state,
+          fields: state.fields.map((field) =>
+            field.id === 'F-001'
+              ? {
+                  ...field,
+                  trafficable: false,
+                  soil: { ...field.soil, ...soilPatch },
+                }
+              : field,
+          ),
+        },
+      };
+      const res = await invokeTool(session, 'start_work_order', {
+        operation: 'till',
+        fieldId: 'F-001',
+      });
+      expect(res.ok).toBe(false);
+      expect(res.code).toBe('TRAFFICABILITY');
+      expect(isDomainRejectionCode(res.code)).toBe(true);
+      expect((res.data as { enablingTool?: string }).enablingTool).toBeTruthy();
+    }
+  });
+
+  test('spray work window honours trafficability', async () => {
+    const run = await createRun({ seed: '1' });
+    const session = createSession(run);
+    await invokeTool(session, 'manage_work_windows', { action: 'enable' });
+    const state = session.run.state as FarmState;
+    session.run = {
+      ...session.run,
+      state: {
+        ...state,
+        fields: state.fields.map((field) =>
+          field.id === 'F-001'
+            ? {
+                ...field,
+                trafficable: false,
+                soil: { ...field.soil, temperatureC: 0 },
+              }
+            : field,
+        ),
+      },
+    };
+    expect(
+      assessWorkWindow(session.run.state as FarmState, false).spray.code,
+    ).toBe('TRAFFICABILITY');
+    const read = await invokeTool(session, 'manage_work_windows', {
+      action: 'read',
+      fieldId: 'F-001',
+    });
+    const spray = (read.data as { windows: { spray: { code: string } } })
+      .windows.spray;
+    expect(spray.code).toBe('TRAFFICABILITY');
+  });
+
+  test('mud wear shares the trafficability PAW basis and wet compaction is reachable', () => {
+    expect(weatherWearMultiplier({ waterFraction: 0.9 })).toBe(2.5);
+    expect(
+      weatherWearMultiplier({
+        waterFraction: 0.9,
+        plantAvailableWaterFraction: 0.6,
+      }),
+    ).toBe(1);
+    expect(TRAFFICABILITY_MAX_WFPS).toBeLessThanOrEqual(0.58);
+    expect(
+      isTrafficable({ ...createSoil('loam'), waterMm: 200, temperatureC: 15 }),
+    ).toBe(false);
+    const wet = compactionAfterPass({
+      soil: {
+        waterMm: 200,
+        saturation: 0.4,
+        fieldCapacityMm: 200,
+        wiltingPointMm: 80,
+      },
+      compaction: 0.1,
+      physics: {},
+    });
+    expect(wet.wetBase).toBeCloseTo(0.25, 10);
+  });
+
+  test('mud raises breakdown probability and tillage implement breakage', () => {
+    const base = machineBreakdownProbability(0.05, {
+      inRegime: false,
+      neglectUplift: 0,
+      coldRisk: 0,
+    });
+    const wet = machineBreakdownProbability(0.05, {
+      inRegime: false,
+      neglectUplift: 0,
+      coldRisk: 0,
+      trafficRiskUplift: trafficRiskUplift({ waterFraction: 0.9 }),
+    });
+    expect(trafficRiskUplift({ waterFraction: 0.9 })).toBeCloseTo(0.075, 6);
+    expect(wet).toBeGreaterThan(base);
+    expect(
+      tillageImplementBreakageHazard(4, 50, false, { waterFraction: 0.9 }),
+    ).toBeGreaterThan(tillageImplementBreakageHazard(4, 50, false));
+  });
+
+  test('fieldWorkable prefers live soil and respects flood', () => {
+    const base = buildStartingState(catalog);
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const frozen = {
+      ...field,
+      trafficable: true,
+      soil: { ...field.soil, temperatureC: 0 },
+    };
+    expect(fieldWorkable(frozen)).toBe(false);
+    const dry = {
+      ...field,
+      trafficable: false,
+      soil: { ...field.soil, temperatureC: 15, waterMm: 100 },
+    };
+    expect(fieldWorkable(dry)).toBe(true);
+    expect(fieldWorkable(dry, undefined, true)).toBe(false);
+  });
+
+  test('get_field_status publishes pre-work wear and thresholds; machinery status publishes points', async () => {
+    const run = await createRun({ seed: '1' });
+    const session = createSession(run);
+    const fieldStatus = await invokeTool(session, 'get_field_status', {
+      fieldId: 'F-001',
+    });
+    const row = (
+      fieldStatus.data as {
+        fields: {
+          trafficabilityMaxWfps?: number;
+          trafficabilityMaxWaterFraction?: number;
+          workWearMultiplier?: number;
+          terrainFuelUpliftPct?: number;
+          mudRisk?: string;
+        }[];
+      }
+    ).fields[0];
+    expect(row?.trafficabilityMaxWfps).toBe(TRAFFICABILITY_MAX_WFPS);
+    expect(row?.trafficabilityMaxWaterFraction).toBe(0.85);
+    expect(row?.workWearMultiplier).toBe(1);
+    expect(row?.terrainFuelUpliftPct).toBe(0);
+    expect(row?.mudRisk).toBe('firm');
+    const machineryStatus = await invokeTool(
+      session,
+      'get_machinery_status',
+      {},
+    );
+    const machine = (
+      machineryStatus.data as {
+        machines: { weatherWearDeltaPoints?: number }[];
+      }
+    ).machines[0];
+    expect(machine?.weatherWearDeltaPoints).toBe(0);
+  });
+
+  test('mud-trafficability lens is flagged as an opening-state proxy', () => {
+    const lens = COUNTERFACTUAL_LENSES.find(
+      (candidate) => candidate.id === 'mud-trafficability-machine-wear-farmer',
+    );
+    expect(lens?.proxy).toBe(true);
+  });
+
+  test('forcing frozen work can swap a full summer tank for winter grade', async () => {
+    const run = await createRun({ seed: '1' });
+    const session = createSession(run);
+    const state = session.run.state as FarmState;
+    session.run = {
+      ...session.run,
+      state: {
+        ...state,
+        fields: state.fields.map((field) =>
+          field.id === 'F-001'
+            ? {
+                ...field,
+                trafficable: false,
+                soil: { ...field.soil, temperatureC: 0 },
+              }
+            : field,
+        ),
+      },
+    };
+    await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'chisel_plow_12ft',
+      operation: 'till',
+    });
+    await invokeTool(session, 'start_work_order', {
+      operation: 'till',
+      fieldId: 'F-001',
+      machineId: 'row_crop_tractor_150',
+      operator: 'W-owner',
+      trafficOverride: true,
+    });
+    const order = (session.run.state as FarmState).workOrders.at(-1) as {
+      id: string;
+    };
+    const refused = await invokeTool(session, 'activate_work_order', {
+      workOrderId: order.id,
+      machineId: 'row_crop_tractor_150',
+      operator: 'W-owner',
+    });
+    expect(refused.code).toBe('COLD_START_REFUSED');
+    expect(
+      (refused.data as { operationalHint?: string }).operationalHint,
+    ).toContain('drainFirst');
+    const refueled = await invokeTool(session, 'refuel', {
+      machineId: 'row_crop_tractor_150',
+      litres: 120,
+      source: 'pump',
+      grade: 'winter',
+      drainFirst: true,
+    });
+    expect(refueled.code).toBe('OK');
+    const activated = await invokeTool(session, 'activate_work_order', {
+      workOrderId: order.id,
+      machineId: 'row_crop_tractor_150',
+      operator: 'W-owner',
+    });
+    expect(activated.code).toBe('OK');
   });
 });

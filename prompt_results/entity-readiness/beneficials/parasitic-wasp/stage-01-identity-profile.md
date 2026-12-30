@@ -1,39 +1,57 @@
-# Stage 1 - Identity and profile
+# Stage 1 — Identity and profile
 
-**Entity:** `parasitic_wasp` (Parasitic wasps), 0.4 efficacy, 2,600¢/acre, 25-day persistence, targets `corn_rootworm`.
-**Scenario:** seed `wasp-audit-2026`, standard ruleset, 40-acre opening field `F-001`, 365-day horizon. Not run.
-**Verdict:** pass. The profile exists with the prompt's values, the cap/floor constants exist, the target pest is a published corn insect, and the profile is exposed from state through the observation catalogue and scouting/field-status release views.
+**Verdict: Fully functional (source-verified; runtime not re-probed).**
+
+## Audited entity and scenario
+
+`parasitic_wasp` on a planted corn field of `A` acres; seed
+`parasitic-wasp-audit-2026`, ruleset `realism_v1`, opening `standard`, horizon
+365 days.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Exact source symbol |
-|---|---|---|---|
-| Profile row loads with the stated values | pass | source-verified | `src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES.parasitic_wasp` (lines 38-45: `targetPestIds: ['corn_rootworm']`, `efficacy: 0.4`, `costCentsPerAcre: 2600`, `persistenceDays: 25`) |
-| Active-release cap | pass | source-verified | `src/farmbench/engine/beneficials.ts#MAX_BENEFICIAL_RELEASES_PER_FIELD` = 6 (line 60), enforced at `releaseBeneficials` (152-154) and `assertCropAnimalCareState` (`invariants-extra.ts` 485-497) |
-| Suppression floor | pass (inert, see WSP-10) | source-verified | `src/farmbench/engine/beneficials.ts#MIN_SUPPRESSION` = 0.4 (line 63), applied at 298 and 378 |
-| Target pest is a published corn insect | pass | source-verified | `src/farmbench/engine/pests.ts#PEST_PROFILES.corn_rootworm` (340-353: `kind: 'insect'`, `cropIds: ['corn','corn_early']`, `maxYieldLossPct: 0.25`, `susceptibleStages: ['emergence','vegetative']`) |
-| Crop gate resolves the target guild | pass | source-verified | `beneficials.ts#cropRelevantPestIds` (306-310) + `#beneficialTargetsCrop` (315-322) |
-| Purchasable input row exists | pass | source-verified | `src/farmbench/catalog/data/products/bee_supply.json` lines 96-109 (`beneficial:parasitic_wasp`, category `bee_supply`, 2,600¢ per `each`, supplier `coop_standard`); `coop_standard` lists `bee_supply` in `products/manifest.json` |
-| Profile exposed from state | pass | source-verified | `src/farmbench/engine/observe.ts#buildObservation` catalogues (363-374, published at 4601); `src/farmbench/tools/registry/field-work.ts#scout_field` `beneficialReleases` (994); `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` `beneficialReleases` (3900) |
-| Provisional provenance registers | pass | source-verified | `beneficials.ts#beneficialProvenanceId` (232-240) -> `beneficial-parasitic-wasp-release-band`; `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER` (856-864); `src/farmbench/catalog/source-register.ts#SOURCE_REGISTER` (1485-1496, confidence `low`) |
-| One registry entry | pass | source-verified | `field-work.ts` line 1724; only one `name: 'release_beneficials'` in `src/` |
+| Claim | Evidence | Class |
+|---|---|---|
+| Profile exists with the published band | `BENEFICIAL_PROFILES.parasitic_wasp` in `src/farmbench/engine/beneficials.ts:38` ("Parasitic wasps", `targetPestIds:['corn_rootworm']`, `efficacy:0.4`, `costCentsPerAcre:2600`, `persistenceDays:25`) | `source-verified` |
+| Six-active-release cap | `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6` — `src/farmbench/engine/beneficials.ts:60` | `source-verified` |
+| Suppression floor | `MIN_SUPPRESSION = 0.4` exported — `src/farmbench/engine/beneficials.ts:63` | `source-verified` |
+| Target pest exists and covers corn | `PEST_PROFILES.corn_rootworm` — `src/farmbench/engine/pests.ts:340` (`cropIds:['corn','corn_early']`, `kind:'insect'`, `maxYieldLossPct:0.25`, `susceptibleStages:['emergence','vegetative']`) | `source-verified` |
+| Crop/pest compatibility gate | `beneficialTargetsCrop` (`beneficials.ts:448`) uses `cropRelevantPestIds` (`beneficials.ts:435`), which reads `PEST_PROFILES` | `source-verified` |
+| Profile is exposed in the tool catalogue from state | `buildObservation` catalogue `catalogues.beneficials` — `src/farmbench/engine/observe.ts:490` maps every `BENEFICIAL_PROFILES` entry with `targetPestIds`, `targetKind`, `efficacy`, `costCentsPerAcre`, `persistenceDays`, `provenanceId`, `provisional:true`, `enablingTool:'release_beneficials'` | `source-verified` |
+| Provenance row is registered | `beneficialProvenanceId('parasitic_wasp')` = `beneficial-parasitic-wasp-release-band`; rows in `src/farmbench/catalog/provisional.ts:919` and `src/farmbench/catalog/source-register.ts:1492` | `source-verified` |
+| Priced input product row exists | `src/farmbench/catalog/data/products/bee_supply.json:96` (`beneficial:parasitic_wasp`, name "Parasitic wasps (release)", `base_price: {amount_cents: 2600, unit: 'each'}`, confidence `low`) | `committed-artifact` |
+| Scouting exposes the profile from state | `scout_field` returns per-field `beneficialReleases: activeBeneficialReleaseView(field, state.clock)` — `src/farmbench/tools/registry/field-work.ts:1033`; the field observation also carries `beneficialReleases`, `beneficialCap`, `beneficialEligibility`, `strongestBeneficialRelease` via `fieldDecisionProjection` (`src/farmbench/engine/observe-alerts.ts:3856`, wired at `observe.ts:6153`) | `source-verified` |
 
-## Complete trace
+## Registration and identity checks
 
-| Layer | Observed | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Tool/schema | `release_beneficials` (field_work), required alternatives `fieldId/field_id` and `beneficialId/beneficial_id`; `lotId/lot_id` optional | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` (563-566); generated schema via `fallbackArgKeysFor` | source-verified |
-| Registration/availability | phase `M/A/E`, no `available` predicate, no prerequisite, not livestock-only, not external-labor gated | `field-work.ts` 1724-1729; `registry.ts#availableToolsForState` (1054-1088); `registry-types.ts#isToolAvailableInPhase` (152-163) | source-verified |
-| Handler | validates id/field, duplicate guard, calls the engine | `field-work.ts#release_beneficials` (1721-1799) | source-verified |
-| Engine mutation | release record appended to `field.beneficials` | `beneficials.ts#releaseBeneficials` (129-217) | source-verified |
-| Scheduler/Night caller | none needed; the agronomy tick reads the field every tick | `agronomy.ts#createAgronomySystem` field loop (1691-1755) | source-verified |
-| Persisted state/invariants | `FieldState.beneficials?: BeneficialRelease[]`; validated by `assertCropAnimalCareState` | `state/field-state.ts` 217 and 283-289; `invariants-extra.ts` 466-513 | source-verified |
-| Observation | static catalogue + active-release view + expiry alert | `observe.ts` 363-374; `observe-alerts.ts#beneficialExpiryAlerts` (1146-1163) | source-verified |
-| Ledger/NAV | release expense `crop_protection`/`cash`; lot value sits in inventory NAV | `beneficials.ts` 185-197 and 206-215; `scoring.ts#collectRawSums` (771-779) | source-verified |
+- Exactly one registration: `release_beneficials` is one `field_work` entry at
+  `src/farmbench/tools/registry/field-work.ts:1876` (order 24.6, phase `M/A/E`).
+- No placeholder, no `agentSafe: false`, no alias/duplicate registration;
+  `TOOL_REGISTRY` construction keys `TOOL_BY_NAME` and throws on duplicates
+  (`src/farmbench/tools/registry.ts`).
+- Provider schema admits `fieldId`/`field_id` and
+  `beneficialId`/`beneficial_id` as required alternatives
+  (`REQUIRED_TOOL_ARGS.release_beneficials`, `registry.ts:578`), and
+  `lotId`/`lot_id` via `COMMON_TOOL_ARG_KEYS`
+  (`src/farmbench/tools/input-schema-fallbacks.ts:1408-1409`).
 
-## Notes
+## Gaps recorded at this stage
 
-- The profile name in source is "Parasitic wasps" (plural); the prompt's "Parasitic wasp" is descriptive, not a code mismatch.
-- `PEST_PROFILES.corn_rootworm.treatmentCostCentsPerAcre` is also 2,600¢, so the wasp is priced exactly like the chemical rootworm treatment while carrying 0.4 efficacy against that treatment's 0.75. This is an economic identity worth remembering in stage 8, not a registration defect.
-- The profile is a `const` table, not persisted state; releases reference it by id. See WSP-05 for the consequence (no snapshot on the release record).
-- The catalogue row publishes `efficacy` as a bare number with no provisional label even though the band is registered as provisional (WSP-06).
+- `beneficialFieldEligibility` (`beneficials.ts:324`) checks crop guild, cap and
+  same-day duplicate but **not the crop stage**; a corn field outside
+  `corn_rootworm`'s susceptible stages (`emergence`, `vegetative`) is still
+  eligible and charged (finding PW-02).
+- The `cropRelevantPestIds` check is crop-wide, so profile exposure is correct
+  but does not tell the agent whether today's stage is effective.
+
+## Outcome
+
+| Gate | Result |
+|---|---|
+| Exposed | pass |
+| Reachable | pass (requires planted crop + cash; no domain prerequisite) |
+| Executed | pass in source (handler, ledger, record) |
+| Effective | pass with stage caveat (PW-02) |
+| Observable | pass |
+| Settled and durable | pass |
+| Repeatable and economical | partial (PW-03) |

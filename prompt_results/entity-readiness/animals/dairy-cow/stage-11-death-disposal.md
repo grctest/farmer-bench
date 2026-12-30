@@ -1,32 +1,46 @@
-# Stage 11 - Death, disposal and disease failure
+# Stage 11 — Death, disposal and disease failure
 
-**Verdict: partial.** No runtime probe.
+## Scope
 
-## Evidence matrix
-
-| Requirement | Expected | Actual source | Class | Verdict |
-|---|---|---|---|---|
-| Death settles head + value once | yes | `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality` (integer head loss plus fractional mortality debt) and `src/farmbench/engine/livestock-value.ts#applyMortalityWriteDown`/`livestockWriteOffEntries`; the herd tick appends a `death` movement so the disposal clock sees the carcass. | source-verified | met |
-| Mortality hazard is real | yes | Night mortality from health, feed/water shortfall, thermal, disease, within-herd prevalence, grazing overstock, hazard lots; dairy mastitis ≥4 cases adds `0.02/365` daily. | source-verified | met |
-| Dead/withdrawn cow cannot become cash | yes | Sale gate refuses dead individual ids with `DEADSTOCK_NOT_SALEABLE` (registry-livestock deathstock path maps to the registered code), and the processor/auction paths run the same gate. Paid disposal retires the dead rows so the gate clears afterwards. | source-verified | met |
-| Ledger/invariants reject a receivable for a dead, withdrawn or heat-blocked cow | yes | Product sale gates run before `postLedgerEntry`; a refused lot returns the pre-audit state. The ledger balanced-posting invariant and unique-id/head sweeps guard the rest. | source-verified | met |
-| Mastitis surge is durable and observable | yes | cases and SCC persist on the herd; `HERD_ATTRITION` and milk SCC/grade readouts surface it; `manage_dairy action=treat_mastitis` is the paid cure with withdrawal. | source-verified | met |
-| HPAI isolation + 14-day hold is durable and observable | yes | persisted `disease` (quarantine, 14 days) plus `milkHoldUntilTick` tick stamp; `MILK_HOLD` and herd health readouts name it; no caller flag clears it. | source-verified | met (not executed) |
-| Tank full dump is a durable failure | yes | `tankTempC` persists; full dump zeroes product units and emits a `COOLER_FAILURE` notice. The ledger memo is economically neutral (D-F11), so the durable loss is the destroyed product, not the posting. | source-verified | partial |
-| Rollback on a blocked shipment | yes | `sellLivestockProduct` returns `preAuditState` for `MILK_HOLD`, `SCC_DUMPED`, `COOLER_FAILURE`, `WITHDRAWAL_BLOCKED`, `INVALID_SALE` before cash or inventory changes; collect returns the herd with product units decremented on a milk block (the milk is dumped, not kept). | source-visible | met at source |
+A dead, permanently withdrawn or antibiotic-screen-failed cow must not become
+cash or inventory; mortality/disposal cost is real; a mastitis surge, HPAI hold
+or full tank dump must be a durable observable failure; sale/shipment attempts
+must roll back.
 
 ## Trace
 
-- Tools: `manage_livestock` (`dispose`, `depopulate`, `sell`), `manage_dairy` (`treat_mastitis`, `clean_spill`, `repair_fire`), `sell_product`, `report_disease`.
-- Handler: `registry-livestock.ts`, `registry-livestock-sales.ts`, `animal-care.ts`.
-- Engine: `settleMortality`, `removeHeadAndValue`, `livestockWriteOffEntries`, `disposalCompoundCharge`, `livestock-husbandry.ts#disposalCompoundCharge`, `dairy-operations.ts#consumeDairyIncidentTick`.
-- Night: mortality settlement; disposal compounding; reportable disease aging.
-- Persisted: head, value, death movements, `disposalCompoundedMovementIds`, individual statuses.
-- Observation: `HERD_INFECTION`, `HERD_PREVALENCE`, `COOLER_FAILURE`, `WARM_TANK`, `MILK_HOLD`, deadstock alerts.
-- Ledger/NAV: mortality write-off; disposal cost; dump memo.
-- Invariants: balanced ledger, herd value/head consistency, no negative head.
+| Element | Evidence | Class |
+|---|---|---|
+| Nightly mortality | `advanceHerdForTick` → `settleMortality` (health, feed/water sufficiency, thermal, disease, `mastitis>=4 → 0.02/365`, overstock, hazard, neonatal) → integer head loss; value write-off via `livestock-value.ts#livestockWriteOffEntries` / `removeHeadAndValue`, matched ledger posting | source-verified |
+| Dead animals | individual `isDeadAnimal`/`status='dead'`; `livestockSaleGate` → `DEADSTOCK_NOT_SALEABLE`; whole-herd dead stock also refused | source-verified |
+| Clinical sickness | persisted `isClinicallySick` → `CLINICAL_SICK`, checked first, blocks all outlets before any write | source-verified |
+| Disposal | `husbandry_task task=dispose`: renderer 5,000 ¢ or compost 1,500 ¢ (requires fresh bedding pile within 30 d); `disposalClock` fines late disposal | source-verified |
+| Withdrawal / HPAI | `livestockSaleGate` withdrawal/quarantine blocks; HPAI hold blocks milk collect and sale and `quarantined:true` blocks cow sale; `milkHoldStatus` persists absolute tick | source-verified |
+| Antibiotic screen | `HERD.antibioticScreenPositive` rejects collect and sale with `ANTIBIOTIC_SCREEN_POSITIVE`; `sellLivestockProduct` returns `preAuditState` so no receivable/lot is created | source-verified |
+| Full tank dump | `tankDumpShare ≥ 1` → per-head output 0 and sale `COOLER_FAILURE`; notices `WARM_TANK`/`COOLER_FAILURE`; alert emitted | source-verified |
+| Failed sale rollback | handlers return the saved `preAuditState` on gate refusal (e.g. `milkOutletBlock`, lot block, certification) | source-verified |
+| Invariants | `assertStateInvariants` rejects negative reserves, negative SCC, invalid lactation, invalid `milkHoldUntilTick`, invalid `tankTempC` range | source-verified |
 
-## Notes / limits
+## Evidence matrix
 
-- A dead cow still contributes `valueCents` until the mortality write-down runs that Night; a sale in the same phase is blocked by the deadstock gate.
-- No runtime was run, so the 14-day hold clearing and the post-disposal gate clearing are source claims only.
+| Gate | Result | Class |
+|---|---|---|
+| Exposed / schema | pass — `husbandry_task dispose`, `manage_livestock depopulate/report_disease`, `cull_livestock` | source-verified |
+| Reachable | pass — disposal/vet costs; enabling tools name recovery | source-verified |
+| Executed | wired — mortality settles head + value; disposal charges a cost | source-verified |
+| Effective | pass — dead/withdrawn/HPAI/clinical paths refuse sale; screen rejects | source-verified |
+| Observable / recoverable | pass — notices/alerts + specific codes + enabling tools | source-verified |
+| Settled / durable | pass — write-offs/charges post once; holds persist | source-verified |
+| Repeatable / economical | not probed | — |
+
+## Findings
+
+- No additional defect raised here. The collect warm-tank full-dump defect
+  (F-01) is a failure-event issue that lands in this stage too: a milk shipment
+  attempted at 5 °C is lost wholesale rather than graded.
+- Note: a "tank reached full dump" is durable and observable (zero production +
+  notice + alert), but a "permanently withdrawn" cow is represented by the
+  withdrawal clock, not a separate dead/withdrawn status; a cow cannot be sold
+  while the clock runs, which satisfies the guard.
+
+**Stage outcome:** source-verified as implemented; runtime not re-probed.

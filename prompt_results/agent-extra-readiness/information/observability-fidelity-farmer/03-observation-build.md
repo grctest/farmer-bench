@@ -1,27 +1,83 @@
-# Stage 3 — Observation build
+# 03 — Observation build
 
-Question: is `buildObservation` derived from canonical state with fidelity applied only at the presentation layer?
+## Scope
+
+Is `buildObservation` derived from canonical state with fidelity applied only
+at the presentation layer?
+
+## Contract traced
+
+- `src/farmbench/engine/observe.ts#buildObservation(state, options)` has no
+  fidelity parameter. Its `ObservationOptions` carries catalog, seed,
+  transcript and system-name context; fidelity is not an input.
+- `src/farmbench/engine/observe.ts#cachedObservation` caches a canonical view
+  keyed by state identity and observation options; it is called only by
+  `providers/prompt.ts#buildDayPrompt`.
+- `get_observation` (`src/farmbench/tools/registry/observe.ts#observeToolEntries`)
+  calls `buildObservation`, then appends `stateHash`, `navBasis`,
+  `evidenceStatusSummary` and optional `provenanceGapReport`.
+- Fidelity is applied afterwards in three places:
+  1. prompt: `buildDayPrompt` → `applyObservability` (line 554);
+  2. `get_observation` tool payload: `observationWithSessionContext` →
+     `applyObservability` (line 364);
+  3. other read tools: `applyAgentObservability` (line 345).
+- `lat.md/tools.md#Observations` documents the canonical view and the
+  `readiness`/`pendingInputs` slices; `lat.md/runner-internals.md#Turn
+  transcripts` documents the read-only projection seam.
+
+## Runtime evidence (seed 1)
+
+- `probes/probe-01-baseline-and-prompt.seed1.out`: `buildObservation` returns
+  the same 1 field / 1 herd / 18 alerts / 7 deadlines canonical view at every
+  level; the raw JSON stays unchanged after applying all four fidelity
+  levels.
+- `probes/probe-02-tool-payloads.seed1.out`: `get_observation` with
+  `full` includes `stateHash`, `navBasis` and the canonical observation; at
+  noisy/delayed/missing, only the fidelity projection differs.
+- `probes/probe-05-alerts-and-dependent-views.seed1.out`: at `missing`, the
+  `fields` and `herds` arrays are filtered, but dependent slices are not
+  (H2).
+
+## Agent perception check (`input-schema-fallbacks`)
+
+`src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` (line 1594)
+and `toolArgSchema` (line 2034) are live callers of the registry schema
+generator (`tools/registry.ts`, `registry/schema-extras.ts`,
+`registry/inputs.ts`). They derive argument keys from handler reads and are
+independent of fidelity, so the tool schema does not change with the level.
+Observation alerts/opportunities carry `enablingTool`/`tool` hints, so the
+agent sees the remedy before acting. `get_observation` itself is read-only
+and available in every phase (`phase: '*'`).
 
 ## What works
 
-- **`buildObservation` is level-blind.** `src/farmbench/engine/observe.ts#buildObservation` (line 4013 onward) assembles `buildObservationContext`, `buildObservationTail`, `v6ObservationViews(state, options.seed)`, finance/alert/deadline/notice slices, and the settlement basis (line 4693). `ObservationOptions` (lines 3449–3464) contains `includeYesterday`, `transcript`, `navCents`, `rounds`, `seed`, `systemNames` — **no fidelity level**. The `observability?` field on `Observation` (lines 3441–3445) is declared but is only populated by the transform, never by `buildObservation`.
-- **Cache key excludes fidelity.** `observationCacheKey` (`observe.ts` lines 786–813) keys on seed, yesterday flag, system names, NAV, rounds and transcript content — not level. Fidelity is applied to the cached canonical view afterwards, so one canonical build serves all levels.
-- **Advisory/forecast vs persisted basis is explicit.** `ADVISORY_PROJECTION_BASIS` and `FORECAST_BASIS` (`observe.ts` lines 889–898) set `settlementInput: false`; `buildObservation` tags advisory numbers with these (lines 4124, 4185, 4209) and keeps them out of `settlementBasis.persistedIds` (line 4693). No fidelity transform writes into these basis tags.
-- **Enabling-tool references are validated.** `noticeEnablingTool` and `resolveEnablingTool` (`src/farmbench/engine/observe-alerts.ts` lines 4547–4661) run over emitted alerts (lines 1142, 1162), with `isRegisteredToolReference` checking names installed by `installRegisteredToolNames(providerVisibleTools())` (`src/farmbench/tools/registry.ts` line 973). These have live callers (e.g. `src/farmbench/tools/registry/foundation.ts` line 284; `src/farmbench/engine/observe-views.ts` lines 5186, 5441), so they are not dead helpers.
-- **Opportunity levers are live and coverage-checked.** `visibleProfitOpportunities` is called by `buildObservation` and by `src/farmbench/providers/prompt.ts#buildDayPrompt` (line 360); `assertOpportunityRelevanceCoverage()` runs at module load (`src/farmbench/engine/profit-opportunities.ts` lines 1014–1036).
+- The observation builder is strictly canonical-state derived; fidelity is
+  applied only at the prompt/tool presentation boundary.
+- `stateHash` and `navBasis` are attached to the observation and are
+  unaffected by fidelity.
+- The tool surface exposes enabling tools and does not vary with fidelity.
 
 ## What is broken or missing
 
-- **`buildObservation` consumes `options.seed`** for `v6ObservationViews` (line 4020). This is the run seed, not the fidelity level; it is identical across levels for `--seed 1`, so it is not a fidelity leak. It does mean "canonical" includes seed-derived weather/forecast records — consistent with the docs (`prompt.ts` lines 527–531).
-- No fidelity-derived value is written into canonical state by this stage. The suspected "fidelity in observation build" seam is **not confirmed**.
-
-## Evidence
-
-- `src/farmbench/engine/observe.ts#buildObservation` lines 4013–4092, 4693; `#cachedObservation` 822–841; `#observationCacheKey` 786–813; `ObservationBasis`/basis constants 881–898.
-- `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` 4547–4661; `src/farmbench/engine/enabling-tool-integrity.ts#installRegisteredToolNames` 101; `src/farmbench/tools/registry.ts` 973.
-- `src/farmbench/engine/profit-opportunities.ts` 1014–1036; `src/farmbench/providers/prompt.ts` 360.
-- `lat.md/tools.md#Observations` lines 25–42.
+- At `missing`, dependent slices (`weather`, `diversified`, `v6`,
+  `poultryNextActions`, `speciesChoreView`, `welfareCertification`,
+  `settlementBasis`) are not rebuilt from the kept field/herd ids (H2).
+- At `noisy`, `get_observation` and individual read tools apply different
+  noise transforms to the same value (H1); this is a presentation inconsistency
+  introduced after the canonical build, not a state bug.
 
 ## Fix
 
-None required for this stage.
+- Filter dependent slices by the kept `fieldIds`/`herdIds` inside
+  `applyObservability`, and filter alerts referencing omitted records (H2).
+- Use one shared noisy transform for both the observation and read-tool
+  projections (H1).
+
+## Evidence / status
+
+- Anchors: `src/farmbench/engine/observe.ts#buildObservation`,
+  `src/farmbench/engine/observe.ts#cachedObservation`,
+  `src/farmbench/tools/registry/observe.ts#observeToolEntries`,
+  `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`.
+- **Status: PASS for canonical separation; FAIL for presentation consistency
+  (H1, H2).**

@@ -1,33 +1,92 @@
 # Stage 9 — NAV, value and removal
 
-**Result: fully functional; prior PA-02 and PA-03 are resolved in current source.** Evidence class: **source-verified** (no runtime probe).
+## Scope
 
-Gate summary: Exposed pass · Reachable pass · Executed pass · Effective pass · Observable pass (basis labels and haircut disclosed) · Settled pass (single salvage posting) · Repeatable pass (structure removed once; same-year guards).
+Verify `perennialBlockValueCents` =
+`max(1, round(acres × establishmentCostCentsPerAcre × costFactor))`, that the
+block structure contributes to `computeNav`, and that `removeBlock` removes
+exactly that structure and credits `salvageValueCents` once. Check the
+documented-but-false age-based salvage claim.
+
+## Design intent (docs)
+
+`lat.md/crops.md` L144–150: established blocks contribute to NAV and can be
+removed to release capital. `lat.md/scoring.md` L23: structures (including
+perennial blocks) are priced by `fullResaleValueCents` plus the condition
+write-down.
+
+## Trace
+
+- **Value:** `perennialBlockValueCents`
+  (`src/farmbench/engine/perennial-blocks.ts` L278–289) =
+  `max(1, round(field.acres × profile.establishmentCostCentsPerAcre × trainingCostFactor))`.
+  For apple open_center at 1 acre: 1,800,000¢.
+- **Structure at establish:** `id = PERENNIAL-<fieldId>`, `condition: 100`,
+  `resaleValueCents = perennialBlockValueCents(...)` (L480–488).
+- **NAV:** `computeNav` (`src/farmbench/engine/scoring.ts` L884–895) sums
+  `structureNavBasisCents(structure)` (L458–465) across `state.structures`;
+  `structureWriteDownCents` (L467–487) is added through
+  `environmentalQualityBreakdown` (L600–603) and `computeNav` includes
+  `environmentalQuality` (L1022–1060). Because `structuresWearNight`
+  (`finance/structure-wear-night.ts` L15–33) reduces every structure by 0.5
+  condition points every 30th day, the effective holding NAV is the
+  condition-adjusted resale, not the full establishment cost (FY-APP-01).
+- **Removal:** `removeBlock`
+  (`src/farmbench/engine/perennial-blocks.ts` L1324–1461):
+  - `UNKNOWN_FIELD`, `NO_PERENNIAL_BLOCK`, `UNKNOWN_PRODUCT` guards (L1328–1345).
+  - Structure must exist else `UNKNOWN_STRUCTURE` (L1346–1355).
+  - `lienSaleGuard(applications, structureId)` → `SALE_REQUIRES_LIEN_RELEASE`
+    with `enablingTool: 'pay_off_lien'` (L1357–1367).
+  - `salvageValueCents = max(0, structure.resaleValueCents) −
+    sameYearRemovalChargeCents`; the same-year charge applies only for a
+    harvest in the establishment year (L1369–1389).
+  - Removal deletes exactly the `PERENNIAL-<fieldId>` structure via
+    `filter(id !== structureId)`, clears `perennialBlock`, appends a bounded
+    field-history row (`cropId`, `yearIndex`, `yieldPerAcre: 0`,
+    `diseasePressurePct`), and stamps `lastPerennialRemovalYearIndex`
+    (L1390–1441).
+  - One ledger posting when salvage > 0: `cash` debit / `equipment` credit
+    (L1416–1441); cash recomputed.
+  - Return data: `salvageValueCents`, `salvageBasis: 'structure-resale'`,
+    `navBasisCents`, `removalHaircutCents`, `sameYearRemovalChargeCents`.
+- **Age-based salvage claim:** no age term exists in `removeBlock`; the tool
+  description says "(no age adjustment)" (registry L539–542). No current doc
+  claims age-based salvage, so there is no live documentation defect. Salvage
+  does fall with structure wear (condition), not with block age.
+- **Preview:** `perennialBlockRemovalPreview` (L1791–1826) mirrors the same
+  arithmetic for the block card so the agent can see the exit value before
+  committing.
+- **Post-removal stale structure:** `filter` removes the id; invariant checks
+  and status reads tolerate its absence (`UNKNOWN_STRUCTURE` if a later removal
+  is attempted without a structure).
 
 ## Evidence matrix
 
-| Dimension | Current source / exact symbol | Evidence class | Notes |
-|---|---|---|---|
-| Public tool / action + schema | `remove_perennial_block` (`tools/registry/perennial-blocks.ts:505-551`), order 150.7, `field_work`, `M/A/E`, closed schema `fieldId`/`field_id` + `dry_run`; description says "no age adjustment" | source-verified | — |
-| Registration / availability | Single entry; owner-hour gate 2h | source-verified | — |
-| Handler | `removeBlock(state, fieldId, state.clock)`; success charges owner hours | source-verified | Rejection preserves state |
-| Engine mutation | `engine/perennial-blocks.ts#removeBlock` (`:1325-1463`) | source-verified | Removes exactly `PERENNIAL-<fieldId>` |
-| Scheduler / Night caller | `engine/finance/structure-wear-night.ts#structuresWearNight` (monthly) and `engine/infrastructure-assets.ts#applyStructureWeatherDamage` write the condition/resale pair that salvage reads | source-verified | No separate salvage writer |
-| Persisted state / invariants | Structure `{ id: 'PERENNIAL-<fieldId>', condition: 100, resaleValueCents }`; field `fieldHistory` + `lastPerennialRemovalYearIndex`; structure unique-id invariant | source-verified | Removed structure gone from NAV next tick |
-| Observation / alert | `get_perennial_status.salvageValueCents`; result data `salvageBasis`, `navBasisCents`, `removalHaircutCents`, `sameYearRemovalChargeCents`, `removedStructureId`, `removedDiseasePct` | source-verified | Both bases disclosed |
-| Ledger / NAV settlement | Removal: one `cash` debit / `equipment` credit when salvage > 0; NAV: `structures` bucket + `environmentalQuality.structureConditionCents` | source-verified | Single posting; net NAV basis = salvage |
-| Exact source symbols | `engine/perennial-blocks.ts#perennialBlockValueCents`, `#blockStructureId`, `#removeBlock`; `engine/scoring.ts#structureNavBasisCents`, `#structureWriteDownCents`, `#environmentalQualityBreakdown`, `#assembleNav`, `#computeNav`; `engine/machinery.ts#applyStructureConditionWrite` | source-verified | — |
+| Claim | Source | Evidence |
+|---|---|---|
+| Value formula | `perennial-blocks.ts` L278–289 | source-verified |
+| Structure condition 100 + resale at establish | L480–488 | source-verified |
+| Structure contributes to NAV (with condition adjustment) | `scoring.ts` L458–487, L884–895, L1022–1060 | source-verified |
+| Monthly structure wear affects the block | `structure-wear-night.ts` L15–33 | source-verified |
+| Removal deletes exactly one structure and credits once | L1346–1441 | source-verified |
+| Lien block on removal | L1357–1367 | source-verified |
+| No age term; salvageBasis structure-resale | L1356, L1369–1389, L1452–1459 | source-verified |
+| No age-based salvage documentation claim | `rg` across docs/src | source-verified |
 
-## Complete trace
+## Gate checklist
 
-**Value formula** (`:279-292`): `perennialBlockValueCents = max(1, round(acres × establishmentCostCentsPerAcre × costFactor))`. For 1 acre apple `open_center`: 1,800,000¢. `establishBlock` stores this as the structure's initial `resaleValueCents` at condition 100. No age term anywhere in the formula or in `removeBlock` (PA-03 resolved).
+- Exposed: PASS (`remove_perennial_block` M/A/E).
+- Reachable: PASS.
+- Executed: PASS.
+- Effective: PASS — single removal, single cash posting.
+- Settled: PASS — structure removed from NAV, capital released at carried
+  resale.
+- Divergence: NAV is **not** undepreciated once monthly wear runs (FY-APP-01).
 
-**NAV contribution**: `scoring.ts#structureNavBasisCents` returns `fullResaleValueCents` when stamped, else `resaleValueCents`; `#structureWriteDownCents` returns `round(resale) − round(full)` when a full basis is stamped (0 otherwise, with a full write-off at condition 0). `rawNavSums.structures` sums the basis (`:790-796`) and `rawNavSums.environmentalQuality = quality.totalCents` (`:857`); `assembleNav` adds `structures + environmentalQuality` into NAV total (`:949-971`) with `RAW_HAIRCUTS` at par for holding NAV. Therefore the **net** structure contribution is `full + (resale − full) = resaleValueCents`, including after monthly structure wear (`finance/structure-wear-night.ts`) or storm damage (`applyStructureWeatherDamage → applyStructureConditionWrite`, which stamps `fullResaleValueCents` and recomputes `resaleValueCents = basis × condition/100`). `lat.md/scoring.md:19,23` documents exactly this convergence. The `perennialStands` NAV bucket is for valuation-kind `perennial` crop stands; a pure block field has no `CropStand`, so the block is carried only in `structures` (plus the offsetting quality write-down).
+## Outcome
 
-**Removal**: `removeBlock` requires the structure to exist (`UNKNOWN_STRUCTURE` otherwise) and `lienSaleGuard(..., structureId)` to allow the sale (`SALE_REQUIRES_LIEN_RELEASE`, enabling `pay_off_lien`). `carriedSalvageCents = max(0, structure.resaleValueCents)`; `navBasisCents = fullResaleValueCents ?? resaleValueCents`; `sameYearRemovalChargeCents = carriedSalvageCents` only when a block was established and harvested in the same year (impossible for apple). `salvageValueCents = carriedSalvageCents − sameYearRemovalChargeCents`. It posts one `cash` debit / `equipment` credit for that amount when positive, filters out `PERENNIAL-<fieldId>`, appends a bounded field-history row carrying disease pressure for the orchard-replant successor, and sets `lastPerennialRemovalYearIndex`. Result data explicitly reports `removalHaircutCents = navBasisCents − salvageValueCents`.
+**Partially functional** for the NAV description: removal mechanism is correct,
+but the "undepreciated" NAV expectation is not what current source does.
 
-**PA-02 resolution**: net NAV structure contribution (`resaleValueCents`) equals removal salvage (`resaleValueCents`) for an undamaged block; after wear/storm, NAV `structures` bucket (full) + `environmentalQuality` write-down (resale − full) still equals `resaleValueCents`, which is exactly what removal credits. The `structures` bucket alone showing the gross basis is a documented decomposition, not a mismatch. See [findings-and-fixes.md](findings-and-fixes.md#resolved-since-prior-audit).
+Evidence class: `source-verified`. Runtime: not re-probed.
 
-## Failure / recovery
-
-`UNKNOWN_FIELD`, `NO_PERENNIAL_BLOCK`, `UNKNOWN_PRODUCT`, `UNKNOWN_STRUCTURE`, `SALE_REQUIRES_LIEN_RELEASE`, `OWNER_HOURS_EXCEEDED`; all non-destructive. After removal, a second call returns `NO_PERENNIAL_BLOCK`; re-establishment in the same year is refused by `lastPerennialRemovalYearIndex`. A stale structure cannot be double-credited because the structure is removed in the same state transition and the ledger accounts are recomputed from that ledger.

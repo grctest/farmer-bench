@@ -1,37 +1,67 @@
-# Stage 3 — Gate checks (`spray_field` → checker → tool policy)
+# Stage 3 — Gate checks
 
-Evidence basis: seed not drawn (source-only audit; runtime not re-probed) · rulesetId `realism_v1` · opening scenario `standard` · horizon 365 days / 1,460 ticks.
+**Goal:** trace `spray_field` through `createSprayWorkOrder`, `checkApplicationLabel`, `applicationViolationReasons` and `applySprayLabelChecks`; distinguish the pure checker's first refusal from the public booking policy; verify every reason is blocked, booked/priced, or explicitly unsupported.
 
 ## Evidence matrix
 
-| Element | Public tool/action and exact schema | Registration / availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV settlement | Exact source symbol | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Public spray booking | `spray_field`; required alternatives `field_id`/`fieldId`, `product_id`/`productId`, `rate_l_ac`/`rateLPerAc`/`rate`; optional `zones`/`zoneId`/`zoneIds`, `growthStageAtApplication`, `nozzleId`, `pressurePsi` (15–120), `boomHeightM` (0.3–1.5), `waterVolumeLPerAc` (20–400), `tankMixIds` (≤4), `expiredStockOverride`, `operatorId`, `machineId`/`implementId`, `strict`/`strictLabelMode`, ticket fields | order 15, `field_work`, phase M/A/E; `schemaWithExtraArgs('spray_field','field_work',ZONE_SCOPE_PROPERTIES)`; validator uses closed domain key set from `VALIDATION_ARG_KEYS` | `fieldWorkToolEntries` invoke → `createSprayWorkOrder` | gate chain, inventory reservation, work-order append | booking (agent) | work order + `WorkOrderEffectData {kind:'spray_field',...}` | warning codes, block arrays, enabling tools | inventory reserved, no cash yet | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` (370–463); `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` | source-verified |
-| Public pre-gates | same | same | `closedWindowBlock`, `sprayDriftDecision(driftComplaintRisk(...))`, `sprayThresholdBlock`, `labelRateExceeded`, `duplicateSprayForField` | refusals before booking | booking | none | codes `PRECONDITION_FAILED`, `ENABLING_TOOL_REQUIRED`, `LABEL_RATE_EXCEEDED`, `DUPLICATE_SPRAY`, `RESISTANCE_LIMIT` | none | `src/farmbench/tools/registry/field-work.ts` (385–460); `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock` | source-verified |
-| Legal context | same handler arg set including `harvestDay`, `hoursSinceApplication`, `plantBackElapsedDays`, `distanceToSensitiveM`, `bufferMRequired`/`zoneBufferM`/`requiredBufferM`, `strict` | declared in `input-schema-fallbacks.json#tools.spray_field` | `sprayLegalContextWithBuffer` | produces `ZoneSprayLegalContext` | booking and activation | none | none | none | `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer` | source-verified |
-| Pure checker | helper only | n/a | `checkApplicationLabel` first refusal; `applicationViolationReasons` full scan | none | both tool paths | none | `LABEL_VIOLATION` + reason | none | `src/farmbench/engine/application-constraints.ts#checkApplicationLabel`, `#applicationViolationReasons` | source-verified |
-| Tool policy | same | same | `checkStandardSprayBlocks` → `checkZoneSprayBlocks`; `applySprayLabelChecks` | blocks or records violations + warnings | booking and activation | `extendedSystems.compliance.violations` on booking | `blocks[]`, `warnings[]` | violation postings, no ledger entry for a warning | `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`, `#checkZoneSprayBlocks`, `#checkStandardSprayBlocks`, `#BLOCKING_LABEL_REASONS`, `#isBlockingLabelReason`, `#strictLabelPolicy` | source-verified |
+| Check | Result | Evidence |
+|---|---|---|
+| `spray_field` registered once; domain `field_work`; action `spray`; phase `M/A/E` | yes | `source-verified`: `registry/field-work.ts:346-368`; no shadow registration |
+| Provider schema admits required alternatives | yes, but huge | `source-verified`: `REQUIRED_TOOL_ARGS.spray_field` requires `field_id|fieldId`, `product_id|productId`, `rate_l_ac|rateLPerAc` (`registry.ts:503-524`); generated schema has 494 declared properties |
+| Dispatcher validates / normalizes | yes | `source-verified`: `validateToolArgs` → `normalizeToolArgKeys` → `invokeToolCore` (`runner/dispatcher.ts:1300-1450`) |
+| `spray_field` handler runs pre-gates | yes | `source-verified`: work window, drift risk, scout threshold, max rate, duplicate spray (`registry/field-work.ts:368-452`) |
+| `createSprayWorkOrder` requires crop_protection/L stock | yes | `source-verified`: `registry-work-orders.ts:2001-2100, 2190-2245` |
+| Pure checker first refusal | yes | `source-verified`: `checkApplicationLabel` (`application-constraints.ts:538-660`) |
+| Full scan reasons | yes | `source-verified`: `applicationViolationReasons` (`:1500-1577`) |
+| Booking policy (standard vs strict) | yes | `source-verified`: `BLOCKING_LABEL_REASONS` (`work-order-label-checks.ts:278-286`), `STRICT_BLOCKING_LABEL_REASONS` (`:301-312`), `strictLabelPolicy` (`:344-359`) |
+| Priced cuts recorded | yes | `source-verified`: `applySprayLabelChecks` records `recordViolation` per reason (`work-order-label-checks.ts:121-272`) |
+| Public handler blocks vs documented standard pricing | **mismatch** | `source-verified`: `LABEL_RATE_EXCEEDED` (`field-work.ts:404-421`) and drift `PRECONDITION_FAILED` (`:371-391`) block before the booking policy; F-05 |
+| Creation / activation parity | yes (with policy caveat) | `source-verified`: activation re-runs `checkStandardSprayBlocks` (`registry-work-order-activation.ts:775-801`) |
+| `strict` persisted on order | no | `source-verified`: `strict`/`labelPolicy` are not written to `effectData`; activation defaults to standard unless the activation args repeat them; F-02 |
 
-## Trace and current findings
+## Complete trace
 
-1. **Exposed — pass.** `spray_field` is the only spray creation entry; `createSprayWorkOrder` is a helper, not a shadow registration. Aliases are declared (`field_id`, `product_id`, `rate_l_ac`, `rateLPerAc`, `zone*`); schema admits every handler action used below (source-verified).
-2. **Reachable — pass.** Product must exist in the catalog as `crop_protection` priced per `L`, rate must be finite/positive, inventory must cover `rate × acres` or the order queues with `enablingTool: order_input`; growth stage tag must match the stand; operator/sprayer credentials are checked at activation (source-verified).
-3. **Executed — pass with defect.** Booking runs the real pure checker, then the tool policy. `applySprayLabelChecks` evaluates field-weather wind/temperature/inversion/rainfast, crop stage, neighbours, per-product annual applied rate, and records a `recordViolation` per non-blocking reason plus under-rate/streaky-coverage warnings (source-verified).
-4. **First refusal vs public policy — pass.** The pure checker's first refusal is only used to append a missed reason to the full reason list (`work-order-label-checks.ts` lines 160–168); the public refusal comes from `checkStandardSprayBlocks`/`checkZoneSprayBlocks`. This is correctly separated (source-verified).
-5. **Defect LAB-01 (High, still-open L-02) — caller legal values and buffer have no engine floor.** `sprayLegalContextWithBuffer` reads caller `harvestDay`, `hoursSinceApplication`, `plantBackElapsedDays`, `distanceToSensitiveM` and uses them whenever no state stamp exists (lines 450–466, 516–535), and reads caller `bufferMRequired`/`zoneBufferM`/`requiredBufferM` into `legal.bufferM` (line 536). `checkZoneSprayBlocks` then **replaces** the label buffer with `legal.bufferM` (lines 429–431), so `bufferMRequired: 0` disables the `BUFFER` block. The prompt's "still open L-02" is confirmed at its current owners; no runtime probe was run (source-verified).
-6. **Defect LAB-02 (High) — advertised default policy is unreachable.** `strictLabelPolicy` (lines 311–322) now reads `legal?.labelPolicy ?? runConfig.labelPolicy` — **the config-reading aspect of L-01 is resolved and is not re-reported** — but with nothing configured it returns `true`; `sprayLegalContextWithBuffer` never passes `labelPolicy`, and no public setter writes `runConfig.labelPolicy`. `strict: false` is ignored because the function's `true` is ORed with `legal.strict`. Meanwhile `sprayLabelPolicy()` publishes `mode:'standard'`, `labelGateInputs.strict: true` publishes the opposite, and the `spray_field` description promises standard pricing by default. Consequence: pollinator, max-rate, annual-rate, uncertified-RUP, wind, drift, rainfast and inversion cuts hard-block by default instead of booking with a priced violation, so the advertised priced path is dead (source-verified).
-7. **Settled/durable — partial.** Booking only reserves inventory and records violations; cash and field mutations occur at scheduler completion (stage 6). No money is minted at booking (source-verified).
+### Public boundary
 
-## Gate assessment
+- `spray_field` (`domain: field_work`, `action: spray`, `phase: 'M/A/E'`, order 15) is in `fieldWorkToolEntries` and reaches the provider through `TOOL_REGISTRY` → `providerVisibleTools` → `exportToolSchemas`. `availableToolsForState` adds it in M/A/E for every admitted state (no `available()` predicate, no `prerequisite`).
+- Required-argument clause: `['field_id','fieldId']`, `['product_id','productId']`, `['rate_l_ac','rateLPerAc']`. `rateLPerAcre`/`rate` are declarable but rejected by the required clause; the handler would accept them if called below the boundary.
+- `normalizeToolArgKeys` mirrors snake→camel; `validateToolArgs` applies Ajv and the ignored-argument policy.
 
-| Gate | Verdict | Evidence |
-| --- | --- | --- |
-| Exposed | Pass | exact schema, single registration, aliases admitted |
-| Reachable | Pass | catalog/inventory/stage gates disclosed |
-| Executed | Partial | real checker and policy run, but policy defaults diverge (LAB-01, LAB-02) |
-| Effective | Partial | blocks and violations persist, but caller can lower the buffer |
-| Observable and recoverable | Partial | strict/default contradiction not disclosed |
-| Settled and durable | Pass for booking; see stage 6 for completion |
-| Repeatable and economical | Not verified | no persona run |
+### Handler pre-gates (`registry/field-work.ts:368-452`)
 
-No runtime success is claimed; all rows are **source-verified**.
+1. `workWindowBlock(state, fieldId, 'spray')` → `FIELD_NOT_TRAFFICABLE`/window code.
+2. `driftComplaintRisk(state, dailyWeather(seed, day), cropId)` → `sprayDriftDecision`; risk > 0.25 returns `PRECONDITION_FAILED` (`DRIFT_RISK_EXCEEDED`), `enablingTool: 'get_drift_risk'`.
+3. `sprayThresholdBlock(state, fieldId, productId)` → `ENABLING_TOOL_REQUIRED` (`SCOUT_REQUIRED`), `BELOW_ACTION_THRESHOLD`, `RESISTANCE_LIMIT`; requires a fresh (`45 d`) scouting read matching the product guild.
+4. `labelRateExceeded(rate, label.maxRateLPerAcre)` → `LABEL_RATE_EXCEEDED` (this is *not* part of the label-policy classifier; it blocks in standard mode).
+5. `duplicateSprayForField` (7-day same-product) → `DUPLICATE_SPRAY`.
+6. `createSprayWorkOrder`; on `OK`/`QUEUED` → `withRecordedSprayMode`.
+
+### Booking gate (`registry-work-orders.ts:2001-2515`)
+
+- Validation: field, product (`crop_protection`, per `L`), positive finite rate, optional stage must match current stand, owned sprayer/implement, delivered, changeover, zone acres, nozzle/pressure/boom/water bounds, tank-mix cap/conflict, inventory reservation, expired-stock override, ticket `strictPolicy`, funds check.
+- Legal context: `sprayLegalContextWithBuffer(input, state, field, productId)` (`work-order-planning.ts:451-552`).
+- Zoned scope: `checkZoneSprayBlocks` returns `LABEL_VIOLATION` with per-zone `blocks[]` on any blocking reason.
+- Standard scope: `checkStandardSprayBlocks` wraps the same checker with `targetZoneIds: [field.id]`.
+- Non-blocking cuts: `applySprayLabelChecks` calls `checkApplicationLabel` (first refusal), then `applicationViolationReasons` (full scan), records a `recordViolation` for each mapped reason, adds under-rate warning/violation, pollinator-adjacency advisory and setup warnings. Warnings are returned in `data.warnings`.
+- Booking: `createOperationWorkOrder` allocates a persistent `WO-n` id (high-water, no reuse), then `maybeActivateCropWorkOrder(..., { requireRunnable: true })`; the response carries `resistance`, `seedbankPct`, `lateApplication`, etc.
+
+### Policy classification
+
+- `checkApplicationLabel` is the pure first-refusal gate returning `LabelCheck` with `LABEL_VIOLATION_CODE`.
+- `isBlockingLabelReason(reason, strict)` = `BLOCKING_LABEL_REASONS` (PHI, REI, PLANT_BACK, BUFFER, CROP_UNLABELED) ∪ strict extras (`STAGE_CUTOFF`, `POLLINATOR`, `MAX_RATE`, `ANNUAL_RATE`, `RUP_UNCERTIFIED`, `WIND_SPEED`, `DRIFT_OFF_TARGET`, `RAINFAST`, `INVERSION`).
+- `strictLabelPolicy`: `legal.labelPolicy ?? state.runConfig?.labelPolicy`; `'strict'` → true, `'standard'` or absent → **false**. Then `strict = strictLabelPolicy(...) || legal.strict === true`.
+- Priced cuts are not rolled back: `applySprayLabelChecks` returns `flagged` state which becomes the booking base.
+
+### Activation
+
+- `activateOperationWorkOrder` (`registry-work-order-activation.ts:143+`) re-derives capacity, machine capability, operator qualification (sprayer_applicator + WPS for hires; owner exempt from certs), then re-runs `checkStandardSprayBlocks` with a freshly derived legal context (`:775-801`). A block returns `LABEL_VIOLATION` before the order becomes runnable. It then checks `reiEntryBlocked` and requires a supervisor override to proceed (`:805-900`).
+
+### Persistence / invariants / ledger
+
+- Label cuts persist `extendedSystems.compliance.violations[]` (`recordViolation`, `compliance.ts:1122-1158`); the Night `inspectionLotteryNight` draws a 10%-per-night inspection and fines `INSPECTION_FINE_CENTS` (`finance/compliance-night.ts:14-108`).
+- No ledger entry at booking; completion does (unzoned path only — see 06).
+
+## Verdict
+
+**Partially functional.** The pure checker, the full scan and the booking policy are coherent and live, and creation/activation parity exists. Two documented-priced cuts are hard-blocked by the public handler before the policy layer (F-05), the strict policy is not persisted on the order (F-02), and the public schema is bloated and exposes rejected rate aliases (F-13). Related findings: F-02, F-05, F-07, F-08, F-13.
+

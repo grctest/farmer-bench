@@ -1,27 +1,33 @@
-# Configuration, ruleset, and system order
+# Configuration and simulation systems
 
-Docs: `lat.md/architecture.md#Rulesets and comparability`; `lat.md/simulation.md#Tick ordering`; `lat.md/design-decisions.md#Realism behind data presence`, `#Comparability contracts`.
+Covers prompt sections 1 (configuration), 5 (night-tick systems/order) and the tick-ordering part of 7 (comparability).
 
-Source: `src/farmbench/engine/run-config.ts`, `tick.ts`, `systems.ts`, `src/farmbench/engine/facade.ts`.
+## Configuration (`realism_v1` single mode)
 
-## Runtime-probed (seed 1)
+| Check | Evidence | Result |
+|---|---|---|
+| `SPATIAL_DEFAULTS` is `{cellM:1, zonesEnabled:true, gridEnabled:true}` | `source-verified`, [run-config.ts](../../../src/farmbench/engine/run-config.ts#L85) | pass |
+| `resolveSpatialConfig()` returns the defaults | `runtime-probed` | pass |
+| Invalid cell sizes rejected (`3`) | `runtime-probed` (RangeError) | pass |
+| `resolveLivestockDetail()` defaults to `individual`; accepts `herd`/`cohort` | `source-verified` + `runtime-probed`; [run-config.ts](../../../src/farmbench/engine/run-config.ts#L131) | pass |
+| Invalid livestock detail rejected by `resolveLivestockDetail` | `runtime-probed` (RangeError) | pass |
+| `resolveRunConfig` always stamps `rulesetId: 'realism_v1'` | `source-verified`; [run-config.ts](../../../src/farmbench/engine/run-config.ts#L205) | pass |
+| `resolveLivestockDetail` is called by `resolveRunConfig` | `source-verified` | **fail** — line 238 hardcodes `{ detail: 'individual' }`; `selection.livestockDetail` is ignored and invalid values are never validated (`runtime-probed` with `createRun({livestockDetail:'bogus'})`). |
+| Spatial `zonesEnabled`/`gridEnabled` overrides are meaningful | `source-verified` + `runtime-probed` | **fail** — overrides are accepted and stamped, but no engine path reads either flag; `gridTickEnabled` only checks `gridRef` + `zones` ([grid-tick.ts](../../../src/farmbench/engine/spatial/grid-tick.ts#L612)). |
 
-- `SPATIAL_DEFAULTS = { cellM: 1, zonesEnabled: true, gridEnabled: true }`; `resolveSpatialConfig()` returns exactly that.
-- `resolveSpatialConfig({cellM})` accepts 1, 5 and 10 and throws `RangeError: spatial.cellM must be one of 1, 5, 10.` for 2, 0, -1 and 7.5 (`run-config.ts:112-126`).
-- `resolveLivestockDetail()` returns `individual`; it accepts `herd`/`cohort`/`individual` and throws `RangeError` for anything else (`run-config.ts:128-140`).
-- `createRun({seed:'1'})` stamps `runConfig = { rulesetId: 'realism_v1', spatial: {1,true,true}, livestock: { detail: 'individual' }, difficulty: 'standard', observability: 'full', ... }` - one ruleset, no switch.
-- Two `createRun` calls with the same seed produced the same `stateHash` (`c6bca774...`); seed `2` produced a different hash.
-- `assertSameSystemSet` rejects a subset and an extra system with `TypeError: tick systems must match the expected set exactly`, and accepts the exact set (`tick.ts:127-147`).
-- `CANONICAL_SYSTEM_ORDER` has sixteen slots: `clock, climate, events, scheduler, agronomy, livestock, apiary, aquaculture, machinery, labor, markets, supplyShocks, competitors, finance, scoring, observation` (`tick.ts:26-43`). The opening `standardSystemNames()` set is the subset whose state/hooks exist (`climate, scheduler, agronomy, aquaculture, machinery, labor, markets, finance`); `runTick` still validates the assembled set against the exact expected names.
-- Opening field: two zones and a `gridRef` (`{cellM:1, widthCells:200, heightCells:809, chunkCells:64}`).
+Design references: [architecture.md](../../../lat.md/architecture.md#rulesets-and-comparability), [design-decisions.md](../../../lat.md/design-decisions.md#realism-behind-data-presence), [spatial-realism.md](../../../lat.md/spatial-realism.md).
 
-## Source-verified
+## Canonical system order and divergence guard
 
-- `resolveRunConfig` always resolves `rulesetId: 'realism_v1'` and `livestock: { detail: 'individual' }`; there is no ruleset or compounding selection in `RunConfigSelection` (`run-config.ts:202-250`).
-- `runTick` advances the clock first, passes the pre-advance clock as `completedClock`, rejects unknown/duplicate/out-of-order systems through the private order validator, and checks invariants by default (`tick.ts#runTick`; `lat.md/simulation.md#Tick ordering`).
-- `gridTickEnabled` is data-presence based (a field with both `gridRef` and `zones`), so an absent seam returns the state by reference (`spatial/grid-tick.ts`).
-- `applyRunConfigToState` stores the resolved config on `state.runConfig` (`run-config.ts:405-467`), which is why the livestock tick reads `individual` (see [livestock-detail-and-persistence.md](livestock-detail-and-persistence.md)).
+- `CANONICAL_SYSTEM_ORDER` is the 16-slot frozen sequence (`clock → climate → events → scheduler → agronomy → livestock → apiary → aquaculture → machinery → labor → markets → supplyShocks → competitors → finance → scoring → observation`): [tick.ts](../../../src/farmbench/engine/tick.ts#L26).
+- `runTick` advances the clock, validates order/duplicates, runs the systems, runs summary invariants, and then full invariants by default: [tick.ts](../../../src/farmbench/engine/tick.ts#L83).
+- When `expected` is supplied, `assertSameSystemSet` rejects missing or extra system names with a `TypeError`; `endPhase` always supplies `standardSystemNames(...)` for the default run: [facade.ts](../../../src/farmbench/engine/facade.ts#L333), [systems.ts](../../../src/farmbench/engine/systems.ts#L210).
+- Caveat: a direct `runTick(state, systems)` call that omits `expected` only gets order validation, not completeness validation. All default facade/session runs supply `expected`.
 
-## Verdict
+## Night-tick placement
 
-**Guarded:** one ruleset, invalid values rejected, divergent system sets throw, same seed hashes identically.
+`applyGridTickToState` is the tail of the agronomy system (`createAgronomySystem().run`), which sits immediately before `livestock` in canonical order: [agronomy.ts](../../../src/farmbench/engine/agronomy.ts#L2467). Individual/cohort detail advancement (`advanceHerdDetail`) runs inside the livestock Night path: [livestock-detail-tick.ts](../../../src/farmbench/engine/livestock-detail-tick.ts#L219), [livestock.ts](../../../src/farmbench/engine/livestock.ts#L592).
+
+## Status
+
+- Outcome: **conditional pass** for configuration/tick mechanics; see findings F3 (`livestockDetail` ignored), F4 (dead spatial flags) and F7 (optional `expected` guard).

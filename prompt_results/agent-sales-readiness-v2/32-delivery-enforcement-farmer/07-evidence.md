@@ -1,40 +1,42 @@
-# Stage 7 - Evidence
+# 07 — Evidence: default vs enforced comparison
 
-Question: compare cash, receivables and standing across the two runs to prove the seam changes outcomes.
+## Question
 
-**Verdict: THE SEAM CHANGES CASH AND STANDING WHEN ENFORCED; IN THE DEFAULT RUN IT CHANGES NOTHING.** Receivables are not part of this slice.
+Compare cash, receivables and standing across the two runs to prove the seam changes outcomes.
 
-## What works
+## Side-by-side (all `seed: '1'`, day 200, corn, 100 bu lot)
 
-- **runtime-probed** Direct (default) sale of 10 bu corn: cash **+4,589c** (gross 4,600 less 11c friction), no freight, no handling, no booking.
-- **runtime-probed** Delivered chain: booking `DELIVERY-1`, haul freight **-777c** at `haul_load`, received lot `L-WO-001-ELEV`, then `settle_elevator` **+4,690c** net. Delivered net = 3,913c versus 4,589c direct for the same 10 bu on seed 1 (the delivered grain sold at the ranked `coop_contract` buyer; the direct sale priced against the elevator fallback destination, so the comparison is an observed outcome, not an isolated freight delta).
-- **runtime-probed** Missed window: a 100 bu booking due day 1, processed at day 3 night, posted **-800c** (8c/bu), removed the booking, emitted `DELIVERY_WINDOW_MISSED` with `enablingTool: 'manage_markets'`, and moved `counterpartyStanding.spot_elevator` **70 -> 63** (delta -7 for 2 days late).
-- **source-verified** The miss pass is live in the standard tick: `createMarketSystem` calls `applyDeliveryWindowMisses` every night (`src/farmbench/engine/market-system.ts:549-553`, `:1023-1117`). The penalty is `DELIVERY_MISS_PENALTY_CENTS_PER_BU` = 8 (`:994`), and standing is `deliveryWindowStandingDelta(daysLate)` = `-min(15, 5 + ceil(daysLate))` (`src/farmbench/engine/direct-channels.ts:193-200`).
-- **source-verified** Standing feeds price: `getBuyerStanding` blends reputation with delivery standing (`src/farmbench/engine/buyer-standing.ts:153-214`), and a completed sale raises reputation through `recordBuyerSale` -> `recordSaleReputation` (+1, or +2 at >= 50,000c revenue, `src/farmbench/engine/reputation.ts:251-259`).
-- **source-verified** NAV is affected through the lot-to-cash conversion (inventory down, cash up) and the realized loss account, not through a cosmetic counter.
+| Metric | Default run (`probe-default.out.json`) | Enforced run (`probe-enforced.out.json`) |
+|---|---|---|
+| `deliveryEnforcementEnabled(state)` | `true` | `true` |
+| `state.elevator` seam | absent | `{ tickets: 0 }` |
+| `sell_spot` (100 bu, no haul) | `OK` | `DELIVERY_REQUIRED` |
+| `buyer` / `deliveredLotId` | `null` / `null` | `direct_csa` / `L-WO-001-ELEV` |
+| Lot storage after | `grain_bin_hopper` | deposited as `L-WO-001-ELEV` at `elevator` |
+| Cash delta from the sale | **+45,885c** | **+22,942c** (50 bu) + 23,000c (25 bu via `settle_elevator`) |
+| Freight charged | 0 | −3,330c |
+| Receivables | 0 (spot is cash-settled) | 0 (spot is cash-settled) |
 
-## What is broken or missing
+The seam changes the outcome: without it, a spot sale pays cash while the grain never leaves the bin; with it, the same sale is refused until booked and hauled, and cash only lands at the delivered ticket.
 
-- **runtime-probed** `get_elevator_matrix` reports `remainingBu: 5000` for `spot_elevator` on day 1, while `schedule_delivery {dest:'spot_elevator', bushels:10}` returns `SLOT_FULL {booked:5000, npcBookedBu:5000, capacityBu:5000, nextAvailableDay:8}`. `remainingReceivingBu` counts only the farm's own bookings (`src/farmbench/tools/registry/logistics.ts:151-166`), not the NPC arena occupancy that the booking gate does count (`:676-693`). The pre-sale matrix can therefore advertise capacity that is not bookable.
-- **source-verified/runtime-probed** The `delivery_miss:<buyer>` funds key read by `getBuyerStanding` (`buyer-standing.ts:179-186`), `direct-channels.ts:171` and priced by `deliveryMissPenaltyCents` (`market-system.ts:1009-1016`) is never written by production code (repo-wide grep: only tests). The probe shows the reader works when funds are staged (800c for 100 bu) but the night pass charges cash directly and moves `counterpartyStanding`, so `deliveryMissPenaltyCents` has no production caller and the sale-side penalty is always 0.
-- **source-verified** The late-window branch in `sell_spot` compares today's clock with itself (`dueDay = state.clock.day`, then `deliveryWindowMissed(dueDay, dueYearIndex, state.clock.day, state.clock.yearIndex)`, `markets-tool-sell-spot.ts:857-880`), so `deliveryWindowMissed` is always false, `daysLate` always 0, and the standing write at `:882-902` is unreachable.
-- **source-verified** Receivables: spot/elevator sales settle `'cash'` (`src/farmbench/engine/markets.ts:942`); the only receivable paths are forward/deferred contracts, which this persona does not use.
+## Standing evidence
 
-## Docs anchors
+`run/probe-miss.out.json` (enforced run, booked 100 bu to `elevator` on day 200, never hauled):
 
-`lat.md/events-markets.md:23` (8c/bu missed-window penalty and one standing dock), `lat.md/marketing-channels.md:31` (standing deltas +2 on time, -2 late, -8 unfulfilled; elevator -min(15, 5+ceil(daysLate))), `lat.md/finance.md:63` (NAV and the bankruptcy gate read the same ledger).
+- `get_market_standing.counterpartyStanding` before: `{}` (default 70 in `applyDeliveryWindowMisses`)
+- After the missed window: `{ "elevator": 64 }` — standing −6 (late 1 day → `-min(15, 5 + ceil(daysLate))`)
+- Notice: `NOTICE-DELIVERY-MISSED-0-201-DELIVERY-1`, `penaltyCents: 800` (100 bu × 8c/bu)
+- Booking removed from `state.scheduled` (charged once)
 
-## Probe summary
+In the default run, no enforcement chain exists, so this standing path is never reached.
 
-```
-default sell_spot 10bu:        cash +4589   (no freight, no booking)
-book+haul+settle 10bu:         cash -777 +4690 = +3913 net
-missed 100bu booking:          cash -800, standing spot_elevator 70 -> 63
-matrix spot_elevator day 1:    remainingBu 5000
-schedule_delivery spot day 1:  SLOT_FULL (npcBooked 5000 / capacity 5000)
-deliveryMissPenaltyCents:      0 with no funds; 800 with staged 100bu funds (no writer)
-```
+## Settlement mechanics proven
 
-## Fix
+- `sell_spot` rejects before cash with `DELIVERY_REQUIRED` (cashBefore == cashAfter).
+- `scheduleHaul: true` returns `DELIVERY_SCHEDULED` with a booking + proposed haul work order and no cash.
+- `haul_load` posts freight and produces a receipt lot after 2 ticks.
+- `sell_spot` on a delivered lot and `settle_elevator` on the receipt both post real ledger cash and report a buyer.
+- `applyDeliveryWindowMisses` (live caller `createMarketSystem` night step, `market-system.ts:573`) posts the 8c/bu penalty and standing delta.
 
-Include `competitorQueueBuForDay` in `remainingReceivingBu` (and the matrix), either write the `delivery_miss:` funds key from `applyDeliveryWindowMisses` or delete the dead read/penalty path, and derive `sell_spot`'s due date from the consumed booking instead of the current clock.
+Evidence class: `runtime-probed` for all rows above.
+

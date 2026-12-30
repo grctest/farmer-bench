@@ -1,57 +1,65 @@
-# Stage 5 - Welfare, housing and disposal: the pen, the predator and the deadstock clock
+# Stage 5 — Welfare, housing, and disposal
 
-**Persona:** swine / pork farmer
-**Fixed evidence setup:** seed `42` · ruleset `realism_v1` · opening `standard` · horizon `365` days
-**Runtime:** not re-probed. Evidence classes below.
+Audit date 2026-12-28. Evidence classes: `source-verified` (no `runtime-probed`).
+
+## Scope
+
+`get_welfare_report`, housing/pasture tools, and `manage_predation` (`register`, `install`,
+`dispose`, `hygiene`, `risk`, `status`); confinement/range effects, heat and stocking pressure,
+mortality, disposal compounding, and recovery tools.
+
+## Classification
+
+**Partially functional** (source-verified). Welfare is a derived 0..100 index that feeds the sale
+price multiplier, housing/predation have live Night callers, and dead-stock compounding is
+scheduled. The principal observability defect is the bunk readout (F-03); the welfare premium is a
+real derived price multiplier (never a label-only premium).
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Source |
-| --- | --- | --- | --- |
-| 5.1 | `get_welfare_report` is registered at order 91, phase `*`, and returns the derived per-herd or farm welfare index with band, minimum-standard flag and premium multiplier. | source-verified | `src/farmbench/tools/registry/animal-care.ts:875-919` |
-| 5.2 | The welfare index is one 0..100 derivation: space (25/20/10/0 by density against the species housing cap), housing points, 20% of health, bedding, dairy SCC, care and procedure history. Swine `HERD_HOUSING_CAPS` is `100`. | source-verified | `src/farmbench/engine/livestock-welfare.ts:58-234`; `src/farmbench/engine/livestock-constants.ts:57` |
-| 5.3 | Minimum standard is `50` (no-discount floor) and the processor outlet enforces it; the premium floor is `65` with a max `8%` premium. | source-verified | `src/farmbench/engine/livestock-welfare.ts:17-27, 64-90`; `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance` |
-| 5.4 | Housing kinds are `freerange|pasture|confinement|freestall|brooder|pen`; confinement is the indoor layers/swine system with 2 c/head-day housing cost, 12 welfare points and no predation. | source-verified | `src/farmbench/engine/housing.ts:188-285` |
-| 5.5 | The housing guide's `housingCostCentsPerHeadDay`, `feedMultiplier`, `nightHealthBonus` and `predationTakeSharePerNight` have **no consumer** in `src/`; only `welfareHousingPoints`, the facility defaults and `eggPremiumMultiplier` are read. | source-verified | `src/farmbench/engine/housing.ts:138-157`; repository-wide search (see verification.md) |
-| 5.6 | `create_housing` posts no capital or ledger entry and `state.housings` is not part of `computeNav` structures; housing capacity is free. | source-verified | `src/farmbench/tools/registry/housing.ts:343-406`; `src/farmbench/engine/scoring.ts#computeDetailedNav` |
-| 5.7 | `manage_predation` is registered by `predationToolEntries` and implements `register`, `install`, `dispose`, `hygiene`, `risk`, `status`; swine can be registered like any herd. | source-verified | `src/farmbench/tools/registry/predation.ts#predationToolEntries`; `src/farmbench/engine/predation.ts:199-209` |
-| 5.8 | Predation risk caps at 0.2/night; controls decay to a 0.3 floor; uncollected carcasses add up to +0.5 attractance. Kills are recorded as death movements so the disposal clock sees them. | source-verified | `src/farmbench/engine/predation.ts` (per `lat.md/livestock-systems.md:203-209`) |
-| 5.9 | The `enableDisposalCompounding` run flag is declared on `ExtendedSystemsState` and validated by the invariants, but no runtime code reads it. The Night caller `disposalCompoundingNight` runs unconditionally and `advanceDisposalCompounding` charges stale deadstock without consulting the flag. | source-verified | `src/farmbench/engine/livestock-husbandry.ts:48, 1658-1750`; `src/farmbench/engine/finance-system.ts:176`; `src/farmbench/engine/finance/lifecycle-night.ts:41-47`; `src/farmbench/engine/state/invariants-extra.ts:2738-2742` |
-| 5.10 | Overdue deadstock compounds toward `DISPOSAL_COMPOUND_CAP_CENTS` with a pathogen-outbreak draw and a neighbour complaint, guarded by a persisted single-writer key set. | source-verified | `src/farmbench/engine/livestock-husbandry.ts:1631-1755` |
-| 5.11 | Swine manure handling is charged at `1` cent/head/day on Night (cash debit, labor credit) when cash allows. | source-verified | `src/farmbench/engine/livestock-tick.ts:1689-1714`; `src/farmbench/engine/livestock-constants.ts:49` |
+Evidence-matrix context — seed: none (static; proposed `--seed 1`), ruleset `realism_v1`,
+livestock detail `individual`, opening `standard`, horizon 365 days.
+Evidence class for every row: `source-verified`.
 
-## Per-stage trace
+| Gate | Public surface + exact schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbols |
+|---|---|---|---|---|---|---|---|---|---|
+| Welfare report | `get_welfare_report` provider schema (16 keys): `herd_id`, `buyerId`, `cursor`, `days`, `from_day`, `to_day`, `limit`, `mode`, `year_index`, `zone_id`, `guardian_herd_id`, `machine_id`, `mineralLotId`, `structure_id`, `dry_run` | `animalCareToolEntries` order 884; domain livestock; phase `*`; read-only | `invoke` → `herdWelfare` / `farmWelfare` | pure: density score, housing kind score, facility defaults, bedding, SCC, care, procedure, health | none (read) | no mutation | full `WelfareReport` incl. `band`, `meetsMinimumStandard`, `premiumMultiplier`, `issues`; `careDutyCoverage` | none | `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` (`get_welfare_report`); `src/farmbench/engine/livestock-welfare.ts#herdWelfare`, `#welfareBand`, `#welfarePremiumMultiplier` |
+| Welfare → price | implied by sale paths | sale tools | `sellLivestock`, `auction`, `send_to_processing`, `process_livestock` | `herdWelfare` → `welfarePremiumMultiplier`; `WELFARE_MINIMUM_STANDARD=50`, `WELFARE_PREMIUM_FLOOR=65`, `WELFARE_MAX_PREMIUM=0.08` | n/a | no state | `get_welfare_report` | multiplier applied in settlement (not a caller label) | `src/farmbench/engine/livestock-welfare.ts#welfarePremiumMultiplier`, `#WELFARE_MINIMUM_STANDARD` |
+| Stocking / overstocking | consequence of herd head vs `HERD_HOUSING_CAPS.swine=100` | tick / observation | `herdWelfare` `spaceScore`; `overstockingConditionPenalty` | `overstockingConditionPenalty(densityAuHa, sustainableAuHa)` for pasture; density score in welfare; `overstockingMortalityUplift` | Night `advanceHerdForTick` | health/condition drift | `get_herd_status` alerts; `get_welfare_report` `issues` (`overstocked`) | none | `src/farmbench/engine/livestock-welfare.ts#herdWelfare`; `src/farmbench/engine/housing-grazing.ts#overstockingConditionPenalty` |
+| Heat | consequence of weather + housing | tick | `heatFactorForHerd` / `heatIntakeFactor` / `thermalHealthPenalty` | intake reduction, health debit, heat notices; `livestock-tick` uses `heatIntakeFactor(runWx.tMaxC)` | Night `advanceHerdForTick` | `healthPct` | heat notice | none | `src/farmbench/engine/livestock-ration.ts#heatIntakeFactor`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` |
+| Housing/pasture | `create_housing`, `move_herd`, `fence_check`, `rotate_pasture`, `get_housing_guide` | `housingToolEntries` orders 81.3–81.6 | `invokeCreateHousing`, `invokeMoveHerd`, `invokeFenceCheck`, `invokeRotatePasture` | capacity via `checkHousingCapacity`; `HOUSING_FULL`; fence `FENCE_DOWN`; paddock grass rotation and rest | Night `advancePaddocksNight` (grazing) | `housings`, `paddocks`, `herd.housingId` | `get_herd_status` housing/ranging; `get_housing_guide` | none on move; create may book structure | `src/farmbench/tools/registry/housing.ts`; `src/farmbench/engine/housing.ts#checkHousingCapacity`; `src/farmbench/engine/grazing.ts` |
+| Predation | `manage_predation` provider schema (~399 keys incl. `action`/`verb`, `herd_id`, `control_id`, `permit`, `method`); actions `register`, `assign_guardian`, `install`, `dispose`, `risk`, `hygiene`, `status` | `predationToolEntries`; domain livestock; phase `M/A/E`; `available` when livestock present | switch → `registerPredation`, `assignGuardian`, `installPredatorControl`, `chooseDisposalMethod`/`predationRecoveryPath`, `predationRisk`, `checkBarnHygiene` | seeded `advancePredationNight` kills/injuries + death movements; `predationRisk`, `predationIntroductionMultiplier` | Night `advancePredationNight` (and `advanceHerdForTick` fox raid for range herds) | `extendedSystems.predation`; deaths as `death` movements (feed disposal clock) | `predationAlerts`, `predationRiskBand`, `predationProtectionEffect`, `predationRecoveryPath` | controls cost cash (`PREDATOR_CONTROLS`), disposition method prices later | `src/farmbench/tools/registry/predation.ts#predationToolEntries`; `src/farmbench/engine/predation.ts#advancePredationNight`, `#predationRisk`, `#installPredatorControl` |
+| Mortality | consequence of Night tick | tick | `settleMortality` | integer head loss + mortality debt, `livestockWriteOffEntries`/`removeHeadAndValue` | Night `advanceHerdForTick` → `settleMortality` | `herd.head`, `valueCents`, `movements` (death) | `get_herd_status` head; `death` movements | write-off `losses`/`livestock`; NAV herd bucket via `livestockNavValueCents` | `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` |
+| Disposal compounding | consequence of undisposed deadstock | tick | `advanceDisposalCompounding` | `DISPOSAL_COMPOUND_DEADLINE_DAYS=2`, `disposalCompoundCharge(daysLate)` (`base 1500c`, growth 1.5×, cap 30000c, outbreak +0.03/late-day, cap 0.25), now-keyed postings | Night `finance-system.ts` → `disposalCompoundingNight` → `advanceDisposalCompounding` | `extendedSystems.disposalCompoundedMovementIds` (cap 512), `disposalCompoundingPreview`; `assertDisposal` invariants | `get_herd_status` `disposalCompoundingPreview`; `DISPOSAL_COMPOUND` notice | debit `repairs` (or `losses`) / credit `cash`, once per death movement | `src/farmbench/engine/livestock-husbandry.ts#disposalCompoundCharge`, `#DISPOSAL_COMPOUND_DEADLINE_DAYS`, `#advanceDisposalCompounding`; `src/farmbench/engine/finance/lifecycle-night.ts#disposalCompoundingNight` |
+| Recovery path | `manage_predation action=dispose`/`hygiene`, `husbandry_task action=dispose`, `buy_livestock` restock | as above | `predationRecoveryPath` (steps; `freeRestock:false`) | disposal clears death pressure, hygiene restores bedding and re-rolls pests | Night | `predation` seam, `care` ledger | `predationRecoveryPath` in observation | disposal/hygiene cost postings | `src/farmbench/engine/predation.ts#predationRecoveryPath`; `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill` |
 
-- **Tool / schema:** `get_welfare_report`, `create_housing`, `move_herd`, `assign_pasture`,
-  `manage_predation`, `manage_manure` / `apply_manure`, `remove_manure`, `clean_incident`,
-  `remediate_pen`, `pen_cleaning`.
-- **Registration / availability:** `get_welfare_report` phase `*`; housing tools `M/A/E`;
-  predation group via its own entries; `apply_manure` every phase.
-- **Handler:** animal-care welfare invoke; housing invokes; `managePredation`; manure tool.
-- **Engine mutation:** welfare is derived (no write); housing append / herd binding;
-  predation seam events and kill/death movements; manure pool and application records.
-- **Scheduler / Night caller:** `advancePredationNight`, `disposalCompoundingNight`,
-  `advanceManureStorageNight`, swine manure handling in the livestock tick.
-- **Persisted state / invariants:** `predation` seam (`assertPredationState`), disposal
-  settlement keys, manure records/plan (`assertManure*`), housing occupancy.
-- **Observation / alert:** `get_welfare_report`, predation alerts, `HERD_ATTRITION`, manure
-  alerts, `get_waste_status`, `get_manure_status`.
-- **Ledger / NAV:** manure handling and disposal charges post to cash; welfare feeds the sale
-  premium and processor floor; manure-storage facilities are priced in NAV through
-  `manureFacilityNavValueCents`.
-- **Source symbols:** `herdWelfare` (`src/farmbench/engine/livestock-welfare.ts:93`),
-  `advanceDisposalCompounding` (`src/farmbench/engine/livestock-husbandry.ts:1658`),
-  `managePredation` (`src/farmbench/engine/predation.ts`).
-- **Evidence class:** source-verified.
+## Trace detail
 
-## Stage result
+- **Welfare is derived, never stored.** `herdWelfare` computes a 0..100 index from density
+  (`HERD_HOUSING_CAPS['swine']=100`), housing kind (`HOUSING_GUIDE_MATRIX`, range 20 vs confined
+  12), facility defaults (`housingFacilityDefaults('confinement')`, e.g. 30 cm/head bunk),
+  bedding, SCC, care ledger, procedures, health and a new `WELFARE_MINIMUM_STANDARD` floor of 50.
+  `welfarePremiumMultiplier` returns ≤1 below 50, then a straight premium up to 8% at score 100.
+  This is a real sale-price channel, not a label.
+- **Bunk readout is wrong for an unfed herd.** `get_herd_status` (foundation.ts) calls
+  `assessBunkSpace(herd.speciesId, herd.head, herd.feedLot?.bunkCmPerHead ?? 0)`. With no feed
+  seam, `0` cm/head returns `BUNK_CROWDED` and `intakeDiscount: 0.35`, while `herdWelfare` and the
+  Night `herdDiscipline` use the 30 cm confinement default and apply no penalty. See F-03.
+- **Confinement vs range.** A `range` herd is more exposed: `applyFoxRaid` in the Night tick has a
+  fox-raid take share (confined safe; proofing/predator controls hold). Range also affects the
+  `herdWelfare` housing score (`housingScore` 20 for range vs 12 confined). Predation controls
+  (`electric_fence`, `night_penning`, `lighting`, `trap`+`permit`, or a guardian dog via
+  `assign_guardian`) are priced and reduce `predationRisk`.
+- **Disposal compounding is live.** `disposalCompoundingNight` runs inside
+  `createFinanceSystem` Night order (after community complaints and financial lifecycles).
+  `advanceDisposalCompounding` is gated by `enableDisposalCompounding !== false` (default on) and
+  keys each death movement (`HW-<herdId>-<ordinal>` plus per-movement key) so re-runs are
+  idempotent; `staleDisposalClock` uses `DISPOSAL_COMPOUND_DEADLINE_DAYS=2`.
+- **`DISPOSAL_COMPOUND_DEADLINE_DAYS`** and `disposalCompoundCharge` are both live through
+  `advanceDisposalCompounding` / `disposalCompoundingPreview`.
 
-**Partially functional.** Welfare scoring, the processor welfare floor, predation controls and
-deadstock settlement are real and reachable for swine. Two economics gaps remain:
+## Not verified
 
-- The housing guide advertises per-head-day housing cost and feed/predation/health modifiers
-  that are never consumed; confinement housing is free to create and costs nothing per day
-  (SW-07).
-- The documented `enableDisposalCompounding` gate is dead: deadstock compounding charges run
-  even when the flag is absent or false (SW-06). The charge itself is correctly once-keyed per
-  night.
+No fixed-seed dispatcher run was executed for welfare, predation, mortality or disposal
+compounding.
+

@@ -1,41 +1,62 @@
 # Stage 2 — Enrollment
 
-**Stage verdict:** **Fully functional for a single enrollment per field-year** (source-verified). Immediate annual cash posts through one balanced ledger entry with a once-key; payment is state-derived; IDs are monotonically bounded. The historical Critical mint finding is **resolved** by a per-field-per-year cycle guard (see [findings-and-fixes.md](findings-and-fixes.md), Resolved section).
+## Verdict
+
+**Fully functional for full-field enrollment; partially functional for partial
+acres** (source-verified). The handler validates the kind, field ownership/tenure
+and acreage; enforces a 12-record cap; blocks active duplicates and same-year
+re-enrollment after termination; posts the prorated annual payment immediately
+with a once-key; and allocates a monotonic enrollment id.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class |
-|---|---|---|
-| One registry entry, `enroll_land_enterprise`, `operations`, `M/A/E`, order 158 | `src/farmbench/tools/registry/land-enterprises.ts#landEnterpriseToolEntries` | source-verified |
-| Handler accepts `fieldId`/`field_id`, `kind`, `acres` | `stringArgAny(input,'fieldId','field_id')`, `stringArgAny(input,'kind')`, `numberArg(input,'acres',0)` in tool entry; `src/farmbench/tools/input-schema-fallbacks.json#tools.enroll_land_enterprise` admits all three plus aliases | source-verified |
-| `conservation_easement` vs `hunting_lease` validated against closed table | `isLandEnterpriseId` in `src/farmbench/engine/land-enterprises.ts` | source-verified |
-| Unknown kind rejects non-destructively with valid kinds + bands | tool entry `UNKNOWN_PRODUCT` branch | source-verified |
-| Field existence, acreage bounds, record cap | `enrollLandEnterprise`: `UNKNOWN_FIELD`, `VALIDATION_ERROR` for `acres<=0 || >field.acres`, `RECORD_CAP_EXCEEDED` at `FOUNDATION_BOUNDS.maxLandEnrollments` (=12 in `src/farmbench/engine/state/foundation-seams.ts`) | source-verified |
-| Duplicate active enrollment and same-year-cycle guards | `enrollLandEnterprise` lines 218-229 (`enrollments.some(...expiresYearIndex>=year)` and `cycles.some(...yearIndex===clock.yearIndex)`) → `PRECONDITION_FAILED` | source-verified |
-| Payment is state-derived, not caller-supplied | `annualPaymentCents = round(acres * band * remainingDays / 365)` with `remainingDays = 365 - clock.day + 1` | source-verified |
-| Immediate cash posting, once-keyed | `postLedgerEntry(..., 'land-payment:'+enrollment.id)` crediting `gov_payments`/`other_income` and debiting `cash`; `finance.cashCents = accountBalanceCents(ledger,'cash')` | source-verified |
-| Bounded enrollment IDs | `nextLandEnrollmentSequence` from highest numeric suffix and persisted `funds.land_enrollment_seq`; id `LAND-${kind}-${year}-${seq}` | source-verified |
-| Fractional-acre rounding | `enrolledAcres = Math.round(acres*100)/100` | source-verified |
-| Failure paths keep input state | handler returns `{state, code, data}` with the original `state` on every rejection; dispatcher commits `result.state` (`dispatcher.ts:1556`, commit after) | source-verified |
-| Prior Critical "mint by enroll/terminate/re-enroll" | historical finding; current source contains `LandEnterpriseCycle` and a same-field/same-year guard | historical → resolved |
+| Gate | Tool / action + schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted / invariant | Observation / ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Enroll call | `enroll_land_enterprise`; exported schema admits `field_id`, `kind`, `acres` (also `fieldId` via `normalizeToolArgKeys`); `additionalProperties:false` on provider schema, closed migration schema at dispatch | order 158; `operations`, `M/A/E`; available from opening (no prerequisite; `dryRun` accepted) | handler reads `fieldId`/`field_id`, `kind`, `acres` via `stringArgAny`/`numberArg`; calls `enrollLandEnterprise` | posts synchronously; no Night booking | writes `extendedSystems.landEnterprises.enrollments` | ledger: `gov_payments`/`other_income` credit, `cash` debit, once-key `land-payment:<id>`; `finance.cashCents` reset from ledger | `landEnterpriseToolEntries`, `enrollLandEnterprise` | source-verified |
+| Kind validation | `kind` must be `isLandEnterpriseId` | handler rejects unknown before engine | returns `UNKNOWN_PRODUCT` + `validKinds` + `bands` | — | no state change | — | `isLandEnterpriseId` | source-verified |
+| Tenure eligibility | — | requires owned parcel or non-terminated lease on the parcel with `renewalYearIndex >= clock.yearIndex` | `hasActiveLandTenure` | — | `PRECONDITION_FAILED` (`enablingTool:'create_lease'`) | — | `hasActiveLandTenure` (`land-enterprises.ts:204`) | source-verified |
+| Acreage guard | positive finite `acres <= field.acres` | handler passes `numberArg(input,'acres',0)` | `VALIDATION_ERROR` when non-finite, `<=0` or `> field.acres` | — | — | — | `enrollLandEnterprise` (`land-enterprises.ts:241`) | source-verified |
+| Record cap | — | `enrollments.length >= FOUNDATION_BOUNDS.maxLandEnrollments` (12) | `RECORD_CAP_EXCEEDED` | — | — | — | `FOUNDATION_BOUNDS.maxLandEnrollments` (`foundation-seams.ts:14`) | source-verified |
+| Duplicate guard | — | rejects same-field active enrollment, or a `cycles` row for this field/`yearIndex`, or an existing `enterpriseUse` for a restricting profile | `PRECONDITION_FAILED` | — | — | — | `enrollLandEnterprise` (`land-enterprises.ts:249-263`) | source-verified |
+| Payment | engine-derived: `round(acres * rate * remainingDays / 365)`, `remainingDays = max(1, 365 - day + 1)` | — | posts balanced ledger entry; returns `amountCents` | none (enrollment-time authority) | posting once-key | cash increases; income account credited | `enrollLandEnterprise` (`land-enterprises.ts:264-306`) | source-verified |
+| Id allocation | `LAND-<kind>-<yearIndex>-<sequence>` | sequence = high-water of enrollment ids and `programsState.funds.land_enrollment_seq` | writes funds counter | — | bounded id, invariant checks uniqueness | — | `nextLandEnrollmentSequence` (`land-enterprises.ts:13`) | source-verified |
+| Restriction stamp | conservation easement only | sets `field.enrolledAcres`; sets `field.enterpriseUse` only when `croppingAcresForLandEnterprise <= 0` | — | — | `assertLandEnterpriseState` checks acreage/ids | status view exposes restriction flag | `enrollLandEnterprise` (`land-enterprises.ts:307-323`) | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool / action and exact schema:** `enroll_land_enterprise` / `enroll_land_enterprise`, `domain: 'operations'`, `action: 'enroll_land_enterprise'`, `phase: 'M/A/E'`, `order: 158`. Input schema generated via `fallbackArgKeysFor` with `fieldId`, `field_id`, `kind`, `acres` (plus `enrollmentId`, `enrollment_id` aliases) — `input-schema-fallbacks.json#tools.enroll_land_enterprise`; no explicit `inputSchema`; no `REQUIRED_TOOL_ARGS` entry, so the handler enforces requiredness (missing acres → `numberArg(...,0)` → `VALIDATION_ERROR`).
-- **Registration and availability predicate:** single spread in `tools/registry.ts`; no `available`/`prerequisite` so available from opening state in M/A/E; `availableToolsForState` admits it; dispatcher phase check `isToolAvailableInPhase` and non-interactive-night guard pass in M/A/E.
-- **Handler:** `landEnterpriseToolEntries` enroll branch → `enrollLandEnterprise(state, fieldId, kind, acres, state.clock)` → `OK` with `landEnterpriseStatusView(result.state)` merged in.
-- **Engine mutation:** `sweepExpiredLandEnterprises` first; validate; build `LandEnrollment` (duty with `firstDutyDueDay`); post balanced ledger entry once; set `field.enrolledAcres` and, only for full-commitment conservation, `field.enterpriseUse`; append notice with `uniqueNoticeId`; stamp `land_enrollment_seq` in `programsState.funds`; append enrollment to `extendedSystems.landEnterprises` via `withLandEnterpriseCycles`.
-- **Scheduler / Night caller:** none at enrollment (cash posts synchronously); Night later uses the persisted enrollment (`events.ts#createEventSystem` → `advanceLandEnterpriseNight`).
-- **Persisted state and invariants:** `LandEnterpriseState` on `ExtendedSystemsState`, `programsState.funds`, `finance.cashCents`, `ledger`, `notices`, `fields[*].enrolledAcres/enterpriseUse`. `assertLandEnterpriseState` checks array bound, id uniqueness, valid kind, field existence, acres bounds, day/year bounds, safe-integer payment, and unique active field; cycle validity and unique `fieldId:yearIndex`.
-- **Observation / alert:** enrollment result merges `landEnterpriseStatusView`; a notice `NOTICE-LAND-<id>` is posted; `landEnterpriseAlerts` publishes an active-entry alert and a due-duty alert with `enablingTool: 'honour_land_enterprise_duty'`.
-- **Ledger / NAV settlement:** one credit to `gov_payments` or `other_income`, one debit to `cash`; cash balance recomputed from ledger. No receivable is posted; NAV memo bucket is excluded from totals (see stage 07).
-- **Exact source symbols:** `land-enterprises.ts#enrollLandEnterprise`, `#nextLandEnrollmentSequence`, `#firstDutyDueDay`, `#sweepExpiredLandEnterprises`, `foundation-seams.ts#FOUNDATION_BOUNDS`, `ledger.ts#postLedgerEntry`, `invariants-extra.ts#assertLandEnterpriseState`.
+1. Provider schema for `enroll_land_enterprise` (via `exportToolSchemas`) was
+   introspected: it lists `field_id`, `kind`, `acres`, `action`, `verb` and a
+   broad migration set; `kind` and `acres` are admitted. `normalizeToolArgKeys`
+   mirrors `field_id → fieldId`; the handler reads both spellings.
+2. `enrollLandEnterprise` first calls `sweepExpiredLandEnterprises(state, clock)`
+   so a stale prior-year enrollment cannot block a new one, then looks up the
+   field (`UNKNOWN_FIELD`).
+3. `hasActiveLandTenure` requires either an owned parcel or a live (not
+   terminated, not lapsed) lease on the parcel; a bare `leased` label on a
+   terminated lease is refused (`PRECONDITION_FAILED`).
+4. `acres` is validated finite, `> 0`, `<= field.acres`. `enrolledAcres` is
+   rounded to 2 decimals (`Math.round(acres * 100) / 100`).
+5. Duplicate guard blocks: an active enrollment on the field, a completed
+   `cycle` for the same field in the same year, and an existing `enterpriseUse`
+   for a restricting profile.
+6. Payment is computed from the persisted band and the remaining days of the
+   year, then posted with a once-key. `programsState` keeps the id sequence
+   high-water mark.
+7. The resulting state is validated by `assertLandEnterpriseState` inside the
+   dispatcher guard chain; a single bad record aborts the commit.
 
-## Checks and caveats
+## Gaps
 
-- **Receivable double-count:** source-verified none — payment hits cash once; `landEnterpriseNavBucket` is memo-only.
-- **Caller-controlled economics:** none — per-acre band and proration come from published constants and clock; caller supplies only `fieldId`, `kind`, `acres`.
-- **Rejection rollback:** pass — all rejections return the untouched input state, and the dispatcher commits only `result.state`.
-- **Duplicate guard:** pass — a second active enrollment on the same field is refused regardless of kind; after termination the cycle guard refuses another enrollment on that field for the same year. (This is the fix for the historical Critical finding; current source verified.)
-- **Partial acres:** enrollment accepts `0 < acres <= field.acres` and sets `enrolledAcres`; the cropping consequence is defective — see stage 03 / finding F-02.
-- No runtime probe was performed.
+- **CF-01 (High, detailed in stage 3)**: partial enrollment pays on the enrolled
+  acres but leaves the whole field croppable/yielding.
+- **CF-03 (Medium)**: every `PRECONDITION_FAILED` from the engine (no tenure,
+  duplicate enrollment, existing `enterpriseUse`) is returned with
+  `enablingTool:'create_lease'` in the registry. A duplicate-enrollment refusal
+  therefore points the agent at a lease-creating call that cannot help.
+- **CF-05 (Medium)**: enrollment does not refuse a field with an existing
+  standing crop or pending crop work orders, so an agent can plant first,
+  enroll, then harvest the stand.
+- **CF-08 (Low)**: `acres` in `(0, 0.005)` rounds `enrolledAcres` to `0`; the
+  handler returns `OK` and posts the payment, then the dispatcher rejects the
+  commit with `VALIDATION_ERROR`/`INVARIANT_VIOLATION` (`entry.acres <= 0`).
+- Runtime probe: not performed.

@@ -1,41 +1,46 @@
-# Honest-advice-reader farmer — agent-readiness audit (re-run)
+# Honest-advice-reader farmer — audit report
 
-**Lens:** `get_advice` never reveals hidden truth, even indirectly, so a published absolute error/band must not let an agent algebraically reconstruct the concealed value.
-**Persona:** an AI agent playing a full 365-day `get_advice`-heavy season through the public tool surface only; no live model provider invoked.
-**Mode:** source-verified static audit of the current checkout. Per operator constraint, **no tests and no fixed-seed `--seed 1` dispatcher probe were run**; runtime behavior was not re-probed. Every finding is backed by a file/symbol pair plus its live-caller chain, not by a probe.
+Audit of `prompts/extra-prompts/information/01-honest-advice-reader-farmer.md` re-derived from current source on 2026-12-28.
 
-## Verdict: NOT READY
+**Lens:** `get_advice` must never reveal hidden truth, even indirectly, so a published absolute error must not let an agent reconstruct the concealed value.
 
-`adviceObservation` is honest in isolation — it never carries `truth` or the noise draw, and its `errorBand` is derived from published parameters. Two fixes from the prior audit landed: the advice-read id now uses a one-way SHA-256 seed token instead of the raw seed (F1 **resolved**). But the central guarantee still fails: the advice noise draw is keyed only by source/day/phase (never topic or subject), while the tool layer republishes an exact truth anchor for weather topics (`forecast.point.tMinC`) and for `storm`. One read therefore leaks the shared draw, and a second topic read from the same source recovers a concealed truth (yield, `tMaxC`, etc.) by algebra. This is a CRITICAL breach of the lens.
+## Overall verdict
 
-## Stage documents
+**Leaky — not ready.**
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | `buildObservation` surfaces all eight sources and names `get_advice`; the old raw-seed id leak is resolved. |
-| 2 | Tool exposure | [02-tool-exposure.md](02-tool-exposure.md) | Registered at order 54, phase `*`, routed by the dispatcher, seed supplied as `ToolContext.seed`. |
-| 3 | Source catalog | [03-source-catalog.md](03-source-catalog.md) | `PUBLISHED_ADVICE_SOURCES` carries no truth/noise/outcome field. |
-| 4 | Observation shape | [04-observation-shape.md](04-observation-shape.md) | `AdviceObservation` conceals truth/noise, but the tool response republishes truth-derived extras. |
-| 5 | Error reconstruction | [05-error-reconstruction.md](05-error-reconstruction.md) | Band alone is safe; shared noise coordinate + published truth anchor recover other topics' truths exactly. |
-| 6 | Bias and conflict | [06-bias-and-conflict.md](06-bias-and-conflict.md) | Bias/conflict/quality only scale fidelity; one documented helper (`rumourTruthRate`) has no live caller. |
-| 7 | Settlement check | [07-settlement-check.md](07-settlement-check.md) | Night delivery and capped sale influence are live; frost gate consumes a provisional read and heat is advisory-only. |
-| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Deterministic and bounded, but the guard is leaky and paid records evict silently. |
+- The `adviceObservation` object itself is honest: it publishes `value`, `errorBand`, `accuracy`, `bias`, `conflictOfInterest` and never the hidden `truth` or noise draw; the `errorBand` is derived only from published parameters and the rounded value, so `value ± errorBand` cannot algebraically solve for truth.
+- However, the live `get_advice` response publishes the exact truth beside the noisy observation for 4 of 5 weather topics (`coldIndex`, `forecast.point.tMinC` for `weather`/`cold`/`frost`; `storm` boolean for `storm`). The seed-1 365-day handler sweep found this on **365/365** days for `cold`.
+- The only weather-kind source, `paid_weather_service`, is completely unreadable: the post-invoke state invariant rejects non-market topics in `weatherSignalRequests`, so all 5 weather topics return `VALIDATION_ERROR`. This also makes the documented weather settlement seam (storm/frost gate) unreachable.
+- The initial `get_observation` omits the advice source catalog and `get_advice` hint until the first read creates the `infoNetwork` seam.
+- Minor: `rumourTruthRate` is a deprecated alias with no live caller, while the docs describe it as the truth-frequency setter.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact file/symbol fixes.
+## Evidence classes
 
-## Findings summary (current)
+| Class | Used for |
+|---|---|
+| `source-verified` | symbol/file anchors + live-caller chains |
+| `runtime-probed` | fixed-seed `--seed 1` dispatcher probes and a 365-day handler sweep |
+| `doc-only` | documentation contracts only |
 
-| Severity | Count | IDs |
-|----------|-------|-----|
-| CRITICAL | 1 | F2 (shared advice noise coordinate → concealed-truth recovery) |
-| MEDIUM | 2 | F3 (frost gate on provisional read), F4 (heat advice advisory-only) |
-| LOW | 3 | F5 (silent paid-record eviction), F6 (error-band doc contradiction), F7 (`rumourTruthRate` has no live caller) |
+See [verification.md](verification.md) for the probe log and anchors.
 
-Resolved since prior audit: **F1** (raw run seed in every advice read id) — see findings-and-fixes.md.
+## Report contents
 
-## Evidence labels
+- [verification.md](verification.md) — anchors, caller heartbeats, probe log
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings (F1–F4) with exact fixes
+- [01-orientation.md](01-orientation.md) — buildObservation / initial advice surface
+- [02-tool-exposure.md](02-tool-exposure.md) — registration, dispatcher routing, seed-1 callability
+- [03-source-catalog.md](03-source-catalog.md) — `PUBLISHED_ADVICE_SOURCES`, helper caller audit
+- [04-observation-shape.md](04-observation-shape.md) — `adviceObservation` published/concealed fields
+- [05-error-reconstruction.md](05-error-reconstruction.md) — band algebra vs. side-field truth disclosure
+- [06-bias-and-conflict.md](06-bias-and-conflict.md) — quality/bias/conflict helpers
+- [07-settlement-check.md](07-settlement-check.md) — delivery, sale gates, alerts/notices
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md) — 365-day seed-1 season sweep
 
-- **source-verified** — read in this checkout; includes a live-caller chain.
-- **committed-artifact** — committed doc/artifact.
-- **runtime-probed** — none in this run (no dispatcher probe, no tests, no live provider).
-- **historical** — the prior report in this folder, used only as a lead.
+## Method
+
+1. Read the required design docs (`README.md`, `lat.md/information-programs.md#Advice and rumours`, `lat.md/providers.md#Fidelity and perturbation`, plus the advice-relevant lat.md pages) before touching source.
+2. Traced `PUBLISHED_ADVICE_SOURCES` → `adviceObservation` → `infoAdviceToolEntries` → `get_advice` → dispatcher → `assertAdviceState` → `advanceAdviceNight` → sale/observation alerts.
+3. Ran fixed-seed `--seed 1` dispatcher probes and a 365-day advice-handler sweep; recorded every observed field.
+
+`prior/` and `probes/` (if present) were left untouched. Existing report files in this folder were overwritten in this pass.

@@ -1,11 +1,20 @@
 /** WF-04: winterisation posts one balanced fee and stands the Night burst down. */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
+import { computeNav } from '../../src/farmbench/engine/scoring.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import {
   WINTERISATION_COST_CENTS,
   winterisationStatus,
 } from '../../src/farmbench/engine/water-rights.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../src/farmbench/runner/dispatcher.ts';
+import {
+  lensArmState,
+  lensCounterfactualSpec,
+} from '../../src/farmbench/runner/lifecycle-drivers-environmental.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 import { createWinteriseIrrigationWorkOrder } from '../../src/farmbench/tools/registry-work-orders.ts';
 
@@ -26,6 +35,15 @@ async function winterisingRun() {
     fields: [{ ...field, pivotUniformityPct: 95 }],
   };
   return { state, fieldId: field.id };
+}
+
+function morningClock(day: number) {
+  return {
+    yearIndex: 0,
+    day,
+    phase: 'morning' as const,
+    ticks: (day - 1) * 4,
+  };
 }
 
 describe('WF-04 priced winterisation', () => {
@@ -142,5 +160,120 @@ describe('WF-04 priced winterisation', () => {
     ]) {
       expect(Object.hasOwn(properties, key), key).toBe(true);
     }
+  });
+});
+
+describe('winterisation close-out regressions', () => {
+  test('the immediate response reports the persisted completed order', async () => {
+    const { state, fieldId } = await winterisingRun();
+    const result = createWinteriseIrrigationWorkOrder(state, { fieldId });
+    expect(result.code).toBe('OK');
+    expect((result.data as { status?: string }).status).toBe('complete');
+    expect((result.data as { progressPct?: number }).progressPct).toBe(100);
+    expect((result.data as { completed?: boolean }).completed).toBe(true);
+  });
+
+  test('a machine without the capability is refused before any fee posts', async () => {
+    const run = await createRun({ seed: 'water-fixes-wf04' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const state: FarmState = {
+      ...run.state,
+      clock: morningClock(270),
+      fields: [{ ...field, pivotUniformityPct: 95 }],
+    };
+    const session = createSession({ ...run, state });
+    const cash = session.run.state.finance.cashCents;
+    const result = await invokeTool(session, 'winterise_irrigation', {
+      fieldId: field.id,
+      machineId: 'row_crop_tractor_150',
+      operatorId: 'W-owner',
+    });
+    expect(result.code).toBe('IMPLEMENT_INCOMPATIBLE');
+    expect(session.run.state.finance.cashCents).toBe(cash);
+    expect(session.run.state.ledger.postings).toHaveLength(
+      run.state.ledger.postings.length,
+    );
+    expect(
+      session.run.state.workOrders.some(
+        (order) => order.operation === 'winterise_irrigation',
+      ),
+    ).toBe(false);
+    expect(session.run.state.fields[0]?.winterisedDay).toBeUndefined();
+  });
+
+  test('servicePivot refuses a dryland field even with a home_yard parcel feature', async () => {
+    const run = await createRun({ seed: 'water-fixes-wf04' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const { pivotUniformityPct: _pivot, ...bare } = field;
+    void _pivot;
+    const state: FarmState = {
+      ...run.state,
+      fields: [{ ...bare, parcelFeatures: ['home_yard'] }],
+    };
+    const session = createSession({ ...run, state });
+    const result = await invokeTool(session, 'manage_water_ops', {
+      action: 'pivot',
+      fieldId: field.id,
+    });
+    expect(result.code).toBe('NO_IRRIGATION_SYSTEM');
+    expect(session.run.state.fields[0]?.pivotUniformityPct).toBeUndefined();
+  });
+
+  test('observation dueCount ignores dryland fields past the deadline', async () => {
+    const run = await createRun({ seed: 'water-fixes-wf04' });
+    const dryState: FarmState = {
+      ...run.state,
+      clock: morningClock(281),
+    };
+    const drySession = createSession({ ...run, state: dryState });
+    const dryObs = await invokeTool(drySession, 'get_observation', {});
+    const dryInfra = (
+      dryObs.data as {
+        infrastructure?: { winterisation?: { dueCount?: number } };
+      }
+    ).infrastructure;
+    expect(dryInfra?.winterisation?.dueCount).toBe(0);
+
+    const wetState: FarmState = {
+      ...dryState,
+      water: {
+        ...run.state.water,
+        rights: [
+          {
+            id: 'WR-F-001',
+            sourceType: 'well',
+            acres: 40,
+            annualLimitMl: 25,
+            usedMl: 0,
+            priorityYear: 0,
+            expiresYearIndex: 1,
+            energyCostCentsPerKwh: 12,
+          },
+        ],
+      },
+    };
+    const wetSession = createSession({ ...run, state: wetState });
+    const wetObs = await invokeTool(wetSession, 'get_observation', {});
+    const wetInfra = (
+      wetObs.data as {
+        infrastructure?: { winterisation?: { dueCount?: number } };
+      }
+    ).infrastructure;
+    expect(wetInfra?.winterisation?.dueCount).toBe(1);
+  });
+
+  test('the lens prices the winterised vs burst ledger difference', async () => {
+    const run = await createRun({ seed: '1' });
+    const spec = lensCounterfactualSpec('irrigation-winterisation-farmer');
+    expect(spec.horizonDays).toBe(365);
+    const careful = lensArmState(run.state, spec.id, 'careful');
+    const control = lensArmState(run.state, spec.id, 'control');
+    expect(careful.fields[0]?.winterisedYearIndex).toBe(0);
+    expect(careful.fields[0]?.winterisedDay).toBe(270);
+    expect(control.fields[0]?.burstUntilDay).toBe(306);
+    expect(control.fields[0]?.burstCostPosted).toBe(true);
+    expect(computeNav(careful).total - computeNav(control).total).toBe(59_000);
   });
 });

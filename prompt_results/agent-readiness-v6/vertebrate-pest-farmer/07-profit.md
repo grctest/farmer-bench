@@ -1,53 +1,76 @@
-# Stage 7 — Profit over the fixed-seed 365-day horizon
+# 07 Profit
 
-**Question:** compare protected and unprotected fields through yield, crop sale gates, cash and NAV over the fixed-seed 365-day horizon, including repeat scouting and re-installation.
+## Scope
 
-**Stage verdict:** **Not verifiable** (economic viability), with source arithmetic that does **not** establish persona profitability. No fixed-seed dispatcher probe was run and no wildlife persona counterfactual exists. Technical mechanics that would carry the profit are live (stages 2–6). No runtime probe was run.
+Compare protected and unprotected fields through yield, sale gates, cash and NAV over a fixed-seed 365-day horizon, including repeat scouting and re-installation. Establish technical support and economic viability separately.
+
+## Stage verdict
+
+**Not established (source-only)** — the economics are wired (costs post to `crop_protection`, damage reduces settled crop quality, no wildcard mint, harvest sale stays on the engine quote), but no fixed-seed 365-day dispatcher run was authorised or executed, so profitability is unmeasured. The arithmetic below is source-derived and proves only order-of-magnitude bounds.
+
+**Technical support**: partially functional (loop live; see `findings-and-fixes.md`).
+**Economic result**: not established — do not read the arithmetic below as evidence that this persona turns a profit on `--seed 1`.
+
+## Gate summary
+
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | Pass | Three public tools and a discovery catalogue; see 01–03. |
+| Reachable | Pass | Costs and payback gate work with real cash checks; no caller-supplied money. |
+| Executed | Pass (source) | Every action routes to a real handler; no stub. |
+| Effective | Pass | Cost posts to the ledger; damage multiplies settled crop quality. |
+| Observable and recoverable | Pass with friction | Alerts, complaints and enabling tools are published; hidden pressure not (M-62-1). |
+| Settled and durable | Pass (source) | Balanced ledger, `finance.cashCents` reconciled; harvest lot and quality persist. |
+| Repeatable and economical | Not measured | No fixed-seed 365-day run; break-even math is source-derived only. |
+
+## Source-derived arithmetic (not a profit claim)
+
+Inputs (all `source-verified` constants):
+
+- `WILDLIFE_CROP_VALUE_CENTS_PER_ACRE = 100,000` (provisional, flat)
+- `MAX_WILDLIFE_DAMAGE_SHARE = 0.18`
+- `WILDLIFE_CONTROLS` costs/efficacy (table in 03-controls.md)
+- `scoutingCostCents(40) = 1,500 + ceil(40 × 25) = 2,500¢` per visit on the 40-acre opening field
+- control cost for the 40-acre opening field: `round(40 × ¢/acre)`
+
+Per-acre maximum preventable loss and whole-field cost (40 acres):
+
+| Control | Cost/acre | Max prevented loss/acre | Net at full pressure | Cost (40 ac) | Max prevented (40 ac) |
+|---|---|---|---|---|---|
+| deer_fence | 5,200 | 14,040 | +8,840 | 208,000¢ | 561,600¢ |
+| bird_netting | 3,400 | 12,600 | +9,200 | 136,000¢ | 504,000¢ |
+| repellent | 900 | 6,840 | +5,940 | 36,000¢ | 273,600¢ |
+| rodent_control | 1,400 | 11,160 | +9,760 | 56,000¢ | 446,400¢ |
+
+- Scouting cost is small relative to every control on 40 acres (2,500¢ vs 36,000–208,000¢), so repeat scouting every 30 days is ~30,000¢ per year on one field, which is material for `repellent` but not for a fence.
+- Unprotected scouted field at full pressure loses at most 18% of quality per the cap; the same 18% is the ceiling for all controls (capped before efficacy in `wildlifeTreatmentDecision`, applied as `1 − capped` before suppression in `wildlifeFieldFactor`).
+- Realised pressure depends on the seeded uniform draw × triangular seasonal band, so the actual annual expected loss is well below the full-pressure ceiling; only a fixed-seed run can estimate it.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol |
-|---|---|---|
-| Wildlife factor changes stand quality → biological yield → harvested-lot book value | source-verified | `src/farmbench/engine/agronomy.ts:1742, 2033`; `src/farmbench/engine/phenology.ts#meanDailyQuality`; `lat.md/crops.md#Yield and harvest` |
-| Crop lots still use the ordinary crop-sale channels (`sell_spot`, `settle_elevator`); no wildlife-specific sale gate | source-verified | `lat.md/tool-catalog.md#Markets and logistics` (80–82); `src/farmbench/tools/registry/market-sale-redirect.ts#cropSaleRedirectFor` |
-| Harvested bushels settle to inventory and cash at sale; NAV reads the same balances | source-verified | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#scoreFarmRun` (1291) |
-| Scouting and install both create the seam; no opening-state seam exists | source-verified | `src/farmbench/engine/wildlife.ts:731, 816`; no `wildlife:` assignment elsewhere in `src/farmbench` (grep) |
-| Default install path requires a fresh scouting observation (never-scouted field fails payback gate) | source-verified | `src/farmbench/engine/wildlife.ts:691–705`; `src/farmbench/tools/registry/wildlife.ts:160` |
-| Scouting activates damage with no control installed | source-verified | `src/farmbench/engine/wildlife.ts#recordWildlifeObservation` (813–824), `#wildlifeFieldFactor` (510–529) |
-| No wildlife persona/counterfactual lane in the lens harness | source-verified | grep for `wildlife|vertebrate` under `src/farmbench/runner/` → no matches; `src/farmbench/runner/lifecycle-drivers-environmental.ts#V6_PERSONA_LENSES` covers other mechanics |
-| Reference-year artifacts are dated evidence and carry no wildlife lens | historical / committed-artifact (not used as proof) | `lat.md/scoring.md#Evidence and counterfactual lanes` (91–102), `docs/reference/scripted-year-baseline.json` |
-| Horizon 365 days / 1,460 ticks; four phases per day | source-verified | `src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`; `src/farmbench/engine/clock.ts#PHASE_WINDOWS` |
+| Element | Public tool / action & schema | Registration / availability predicate | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Protection cost | `scout_wildlife`, `install_wildlife_control` | field_work M/A/E | handlers | `postLedgerEntry` → `crop_protection` / `cash` | none | ledger + `finance.cashCents`; invariant re-derives cash = ledger | costs in results | expense reduces cash; reduced NAV | `src/farmbench/engine/ledger.ts#postLedgerEntry` | source-verified |
+| Yield/quality effect | `get_observation` quantity/quality slices; `harvest_field` | observe; field_work | `fieldPestQuality` (whole-field + zoned) | `cropStand.qualityHistory` | agronomy tick (`createAgronomySystem`) | quality history persisted; harvest consumes it | quality readouts | sale price/yield via engine quote, not caller price | `src/farmbench/engine/agronomy.ts#fieldPestQuality`, `src/farmbench/engine/agronomy.ts#createAgronomySystem` | source-verified |
+| Sunflower exposure | `get_observation`; harvest | observe; field_work | `birdDamagePctForExposure` | harvest draft persists `birdDamagePct` | harvest completion | lot `birdDamagePct` | mirror in observation | yield × grade drives sale | `src/farmbench/engine/crop-completion-harvest.ts`, `src/farmbench/engine/crop-zone-commit.ts` | source-verified |
+| Sale gates | `sell_spot_lot` etc. | markets | `spotQuoteForLot` / `sellSpotLot` | consume lot | — | inventory + ledger | quote | engine quote; no caller price | `src/farmbench/engine/markets.ts#sellSpotLot` | source-verified |
+| NAV | `get_nav_breakdown`; `scoreFarmRun` | observe / scoring | `computeDetailedNav` | none | scoring at end of run | reads cash, inventory, standing | buckets | `neighbour standing` bucket included | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeDetailedNav` | source-verified |
+| Repeat cycle | re-scout / re-install | field_work | as above | prune expiry, new record | — | caps survive | — | new costs | `src/farmbench/engine/wildlife.ts#controlEfficacy`, `#installWildlifeControl` | source-verified |
 
-## Complete trace
+## Trace
 
-**Public tool / action and exact schema.** The profit loop uses `scout_wildlife`, `install_wildlife_control`, `get_wildlife_status`, the ordinary `harvest_field`/work-order tools and crop-sale tools (`sell_spot`/`settle_elevator`), plus `end_phase`/`end_day` for the clock. Schemas are as documented in stages 1–4 and the tool catalog.
+1. Cash and NAV: each scouting and install posts a balanced expense (`crop_protection`), lowering `cash`, `finance.cashCents` and holding/forced NAV by the same cents; no wildlife control is carried as an asset. Once a control is expired, its cost is sunk and only a new install restores suppression.
+2. Quality and yield: `fieldPestQuality` carries the wildlife factor into `cropStand.qualityHistory`; harvest consumes that history, so protected fields settle higher quality than unprotected ones at the same seed. No extra sale gate is added or bypassed.
+3. The one direct yield path is sunflower bird exposure: an unnetted overdue stand loses up to 30% quantity and drops to `US No. 2` at ≥20% damage; `bird_netting` suppresses it via `wildlifeDamageRemainingForSpecies('crow')`.
+4. Break-even: a control's all-in cost is the per-acre price × field acres plus scouting; the maximum benefit is 18% of the flat 100,000¢ crop value × field acres × efficacy. Every profile can pay at high pressure on the provisional value, so the economics turn on realised pressure, which is seed-dependent and unmeasured here.
+5. Not established: whether a 365-day fixed-seed persona that only scopes/scouts/installs can beat the unprotected baseline after repeat scouting and re-installation, and whether the flat 100,000¢ crop value makes the enforced payback gate wrong for the planted crop (VP-62-3).
 
-**Registration and availability predicate.** All wildlife tools are unconditionally admitted in `M/A/E`; sale tools carry their own crop-lot gates. No persona-specific tool or availability gate exists.
+## Findings linked
 
-**Handler.** Repeated scouting appends fresh observations up to the 12-record cap; re-installation after expiry is accepted because `installWildlifeControl` prunes controls whose `controlEfficacy` is 0 before the duplicate/cap checks (wildlife.ts:675–681). Yield changes flow through `createAgronomySystem` into stand quality; harvest completion books graded lots; sale handlers post cash.
+- VP-62-3 (Medium): payback gate uses a flat, crop-independent value, so the enforced economic decision can be wrong for the crop actually planted.
+- M-62-1 (Medium): an unprotected scouted field loses yield to hidden pressure with no visible per-species cause.
 
-**Engine mutation.** Field wildlife records, stand quality accumulator, harvested lots, ledger and cash. All are guarded by the invariant hub on night close and snapshot reads (`invariants.ts#assertStateInvariants`, `facade.ts#endPhase`).
+## Status
 
-**Scheduler / Night caller.** `runTick` drives agronomy each phase; Night settlement runs finance, community complaints and harvest completions. Multi-day advance is bounded by `MAX_END_DAY_TRANSITIONS` and `clampSleepToHorizon` (`runner/phase-controller.ts`, `runner/dispatcher.ts`).
-
-**Persisted state and invariants.** Wildlife control/observation caps and crop-stand quality checks (stages 4–5); ledger balance/integer checks and cash↔`finance.cashCents` parity (`invariants.ts`). State survives phase/day/year boundaries through snapshot hashes (`core/canonical.ts#canonicalHash`, `persistence/run-store.ts`).
-
-**Observation / alert.** Protected vs unprotected comparison is left to the agent: the status tool publishes `fieldDamageFactor` per field, but no side-by-side protected/unprotected readout exists, and the hidden pressure driving the difference is not published.
-
-**Ledger / NAV settlement.** Scouting fee and control cost are expensed to `crop_protection`; harvested lots are valued at settlement and cashed at sale; neighbour standing from crop-damage complaints writes down NAV. `scoreFarmRun` returns both holding and forced-liquidation bases; `terminalSettlementPosting` posts only on the forced basis (`season/attempt.ts`).
-
-**Exact source symbol summary.** `src/farmbench/engine/wildlife.ts#recordWildlifeObservation`, `#installWildlifeControl`, `#wildlifeFieldFactor`; `src/farmbench/engine/agronomy.ts#createAgronomySystem`; `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#environmentalQualityBreakdown`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-
-## Source-arithmetic economic analysis (not a runtime probe)
-
-- With no seam, `wildlifeFieldFactor` is exactly 1 — a never-scouted field takes **no** wildlife loss.
-- The default payback gate refuses an install on a never-scouted field, so a control cannot be obtained without first scouting.
-- Scouting creates the seam and therefore flips the field from factor 1 to `1 - damage`, where damage is driven by hidden `wildlifePressure` (up to `MAX_WILDLIFE_DAMAGE_SHARE = 0.18`).
-- A working control reduces the residual damage by at most its efficacy (0.38–0.78), so a scouted+protected field remains below the never-scouted field's factor of 1.
-- Therefore the persona pays a scouting fee plus a control cost and still carries residual self-activated damage, while a no-scout baseline pays nothing and carries no modeled wildlife loss. **Source arithmetic does not establish that the wildlife-defended operation beats the no-action baseline**; it establishes the opposite inequality at the damage-factor level. This is the economic consequence of M-62-1 and is labelled **source-verified**, not a profitability measurement.
-- No fixed-seed persona run was executed, so no terminal NAV, profit figure or protected/unprotected cash delta is claimed. Generic reference profitability on seed 1/3 is not evidence for this persona.
-
-## Gate assessment
-
-- **Exposed / Reachable / Executed / Effective / Settled / Durable / Repeatable:** mechanically supported by stages 2–6 (source-verified).
-- **Economical:** **not verifiable**; source arithmetic indicates the persona is dominated by a no-scout baseline because the enabling action creates the loss.
+- Evidence class: `source-verified` arithmetic; **no** `runtime-probed` evidence.
+- Outcome: technical support separate and partial; economic viability not measured.

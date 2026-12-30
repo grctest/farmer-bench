@@ -1,68 +1,45 @@
-# Stage 2 — Snapshot
+# Snapshot
 
-**Question:** drive `snapshotFieldGrid`; does it produce a checksummed record for the field's live
-grid world?
+## Question
 
-**Contract from docs.** `lat.md/spatial-realism.md#Grid snapshots` (`:39-45`) says
-`snapshotFieldGrid` and `restoreFieldGrid` round-trip a field with an FNV checksum plus a required
-`checksumV2`, and that snapshots are bound to phase commits in `lat.md/persistence#Run store`.
-`lat.md/spatial-internals.md#Grid IO` (`:71-79`) defines the version-1 record and its checksums.
+Drive `snapshotFieldGrid`; does it produce a checksummed record for the field's live grid world?
 
-## What works (source-verified)
+## Contracts (docs)
 
-- `src/farmbench/engine/spatial/grid-tick.ts#snapshotFieldGrid` (`:1967-1981`) resolves the live
-  entry by `storeKey(seed, fieldId)` and throws `RangeError` when no live grid exists — it cannot
-  silently snapshot an empty world. It calls `src/farmbench/engine/spatial/io.ts#snapshotGrid`
-  (`:80-119`), which copies every `LAYER_NAMES` raster, `tickWeight`, `tickWeightThermal`, all
-  `QUALITY_CHANNELS` `runningDayQ` accumulators, `qDay` and `dirtyBits`.
-- Two checksums are produced: `checksum` via
-  `src/farmbench/engine/spatial/grid.ts#hashCells` (FNV-1a over little-endian Float32 rasters,
-  `lat.md/spatial-internals.md#Cell addressing and hashing`) and `checksumV2` via
-  `io.ts#gridSnapshotChecksumV2` (`:64-77`, FNV-1a folding every persisted array's length and
-  float64 bytes). The extended record adds `thermalUnweighted`, `thermalCount` and
-  `lastNightClosed` (`grid-tick.ts:1975-1980`), so a restored run keeps the exact zero-GDD Night
-  fallback documented in `lat.md/spatial-realism.md#Grid snapshots`.
-- **Live caller chain to a real commit:**
-  `src/farmbench/runner/dispatcher.ts#invokeToolCore` handles `end_phase` →
-  `src/farmbench/runner/phase-advance.ts#advanceSessionPhase` (`:109-175`) calls
-  `commitSessionPhase` (`:162-174`) → `src/farmbench/runner/session-commit.ts#commitSessionPhase`
-  (`:77-110`) passes the callback `() => snapshotSessionGrid(session)` to `store.commitPhase`
-  (`:87-96`) → `snapshotSessionGrid` (`:21-36`) iterates `session.gridWorld.store.values()` and
-  calls `snapshotFieldGrid` per entry (`:28`). The same helper is used by the AI-mode season
-  settlement at `src/farmbench/season/attempt.ts:739-743,799-803` (`writeSnapshot(..., snapshotSessionGrid(session))`).
-  So `snapshotFieldGrid` **does** run during a real 365-day session commit, not only in tests.
-- Cadence is fixed by the phase clock: `lat.md/simulation.md#Phase clock` (`:9-15`) and
-  `lat.md/simulation.md#Absolute day and horizons` (`TICKS_PER_CROP_YEAR = 1460`); grid snapshots
-  are taken on every phase by default (`snapshotMode = 'phase'`,
-  `src/farmbench/persistence/run-store.ts:308`; `commitPhaseImpl:1292-1299`).
+- [lat.md/spatial-realism.md#Grid snapshots](../../../../lat.md/spatial-realism.md) — `snapshotFieldGrid` / `restoreFieldGrid` round-trip a field with FNV checksum + `checksumV2`; the record extends the base `GridSnapshot` with thermal sums and sample counts.
+- [lat.md/spatial-internals.md#Grid IO](../../../../lat.md/spatial-internals.md) — `GridSnapshot` holds every `LAYER_NAMES` raster, weights, `runningDayQ`, `qDay`, dirty bits and checksums.
 
-## What is broken or missing for the agent
+## Live caller chain
 
-1. **Capture is implicit, not a tool.** There is no `take_grid_snapshot` / `snapshot_field`
-   dispatchable tool (`src/farmbench/tools/registry/grid.ts` exposes only `get_grid_status`). The
-   agent cannot choose a mid-season moment except by ending a phase; the docs describe a
-   "takes a grid snapshot mid-season" persona step that has no direct tool analogue.
-2. **The opening snapshot has no grid rows.** `src/farmbench/persistence/run-store.ts:360` writes
-   the opening state via `writeSnapshotImpl` with no grid callback, before `createSession` has
-   allocated any `gridWorld` entry (`dispatcher.ts#createSession :431`). This is consistent with
-   the doc's "a run with no grid rows returns an empty array", but it means the tick-0 snapshot
-   cannot be a replay source for rasters.
-3. **Dedup can suppress a grid write.** `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`
-   (`:77-82`) returns an existing snapshot id when `(run_id, tick, state_hash)` already matches,
-   *before* the `persistGridSnapshots` call at `:103-105`. A retry that re-commits the same state
-   hash but a changed raster world would reuse a row without grid rows. Grid rasters live in
-   `GridWorld` outside `FarmState`, so a raster-only change is not guaranteed to move `state_hash`.
-4. Runtime under `--seed 1` was **not re-probed** (operator constraint); source evidence only.
+`src/farmbench/runner/session-commit.ts#snapshotSessionGrid` (L21)
+→ iterates `session.gridWorld.store.values()` and calls
+`src/farmbench/engine/spatial/grid-tick.ts#snapshotFieldGrid` (L1981)
+→ returned as the `gridSnapshots` thunk to `src/farmbench/runner/session-commit.ts#commitSessionPhase` (L77, L95)
+→ `RunStore.commitPhase(..., gridSnapshots)` → `src/farmbench/persistence/run-store.ts#commitPhaseImpl` (~L1412) → `writeSnapshotImpl` → `src/farmbench/persistence/snapshot-storage.ts` L107 → `persistGridSnapshots`.
 
-## Fix
+Second live caller: `src/farmbench/season/attempt.ts` L745/L810 calls `opened.store.writeSnapshot(..., snapshotSessionGrid(session))` to seal the terminal state.
 
-- Expose a guarded read/write tool `snapshot_field_grid` that calls `snapshotSessionGrid` for a
-  named field and returns its snapshot id + checksums, so "mid-season snapshot" is an agent
-  action rather than a hidden side effect.
-- In `writeSnapshotImpl`, move grid persistence ahead of the dedup early return, or key dedup on
-  a digest that includes the grid world checksum (`gridLiveChecksum`) so raster-only changes
-  cannot reuse a gridless row.
+`snapshotFieldGrid(seed, fieldId, world)` resolves the live entry from the world store and throws `RangeError('no live grid for <fieldId>')` if the field has not been ticked yet (grid is allocated during `applyGridTickToState`).
 
-## Evidence
+## Fixed-seed probe
 
-source-verified; committed-artifact supports cadence (`lat.md/simulation.md`); runtime-probed: none.
+`probes/probe-02-roundtrip.seed1.ts` (output `probe-02-roundtrip.seed1.out`) after three `end_phase` calls at `seed = "1"`, field `F-001`:
+
+| Property | Value |
+|---|---|
+| `cells` per layer | 161,800 |
+| `LAYER_NAMES` count | 18 |
+| `checksum` (FNV over layers) | `203e0863` |
+| `checksumV2` (over rasters, weights, accumulators, qDay, dirty bits) | `c716e28d` |
+| `thermalUnweighted` / `thermalCount` present | yes (probe 01 record keys) |
+
+`probes/probe-01-orientation.seed1.out` additionally shows the persisted record built right after a commit carries `kind: 'grid-chunk-delta-v1'` and 18 layer deltas, with all 52 chunks dirty after the first tick.
+
+## What works
+
+- `snapshotFieldGrid` produces a complete, JSON-safe, checksummed record for the live world, and it is called by the real commit path (not only by tests).
+- The record carries the thermal arrays so Night zero-GDD fallback survives restore.
+
+## What is broken or missing
+
+- None for this stage. (The one edge case is that a snapshot attempt before the first grid allocation throws `RangeError`, which normal commit ordering avoids because the tick runs before commit.)

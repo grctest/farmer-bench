@@ -1,228 +1,41 @@
-# Findings and fixes — malting barley settlement
+# Findings and fixes
 
-Verdict **READY-WITH-GAPS**: the spec-driven malting premium and feed discount are live
-settled cash, but the agent-facing loop and the committed evidence for this persona have
-real gaps. Findings are severity-ranked. "Probe" means the fixed-seed dispatcher probe
-documented in `07-probe.md` (`createRun({seed:'1'})` + `createSession` + `invokeTool`).
+Executed on 2026-12-29 against the current tree, fixed seed `--seed 1`. Evidence is `source-verified` (file/symbol + live caller) or `runtime-probed` (seed-1 dispatcher probe). Probe scripts and transcript: [probes/malting-probe.ts](probes/malting-probe.ts), [verification.md](verification.md).
 
----
+| Id | Severity | Finding | Evidence | Fix |
+|---|---|---|---|---|
+| F-01 | Critical | A feed-grade, out-of-spec barley lot stamped `malting_barley` by `sample_lot` settles through the generic IP branch with the 150 c/bu malting programme premium and no signed contract; the protein/moisture/germination claim is skipped. | `src/farmbench/tools/registry/markets-specialty.ts:1512-1517` (`ipPremiumCentsPerBu = specialtyProgrammePremiumCentsPerBu(programmeId)`); `:1155-1185` (`programmeId` from lot identity); probe `sampleBypass` (546,000c on a feed 14%/92% lot); probe `noContractOutOfSpec` (546,000c) | In `settle_specialty_contract`, drive `wantsMalting` from the resolved `programmeId === 'malting_barley'` even without a contract, or exclude `malting_barley` from the generic IP premium; re-run `maltingContractClaimStatus` on the lot before paying any malting premium; make `sample_lot` refuse to stamp a malting identity without a spec. |
+| F-02 | Critical | `settle_elevator` pays the malting premium and feed discount on any malting/feed barley lot with no signed contract, no documents, no identity gates and no delivery window. | `src/farmbench/tools/registry/logistics.ts:1956-1994`; probe `ELEVATOR_MALT` (600,000c, `maltingApplied: true`, no contract in state) | Gate the malting increment on a persisted signed contract for the lot's programme (and its delivery window), or make `settle_elevator` feed-only for malting-grade barley and redirect to `settle_specialty_contract`. |
+| F-03 | High | Default certified `seed-barley` has 92% germination, below the 95% malting gate, so no properly managed barley lot reaches malting; `order_input` accepts a caller `germinationPct: 99` that bypasses the seed-quality gate. | `src/farmbench/engine/input-market.ts:544`; `src/farmbench/tools/registry/inputs.ts:286-348`; `src/farmbench/engine/crop-quality.ts:2151`; `src/farmbench/engine/crop-completion.ts:382`; probe `seedGermination` (92 default, 99 caller), `HELPER_QUALITY` (92 → feed) | Raise the certified dealer default to >=96 and reject caller `germinationPct`/`vigor`/`purity` on `order_input` (derive from catalog or a paid germination test). |
+| F-04 | High | On the default 2-zone farm the nitrogen program is never recorded (`field.cropStand` is undefined) and zoned harvest reads only zone soil N, so N rate/timing cannot change protein. | `src/farmbench/engine/crop-operations.ts:621-622`; `src/farmbench/engine/crop-zone-commit.ts:692-699`; `src/farmbench/tools/registry-work-order-planting.ts:863-868`; probe `FIELD_SHAPE` (`zoneCount: 2, fieldCropStand: null`) | Persist per-zone `proteinInputs` from the fertilizer order and read `field.proteinInputs` in `crop-zone-commit` before falling back to zone soil N. |
+| F-05 | High | With no recorded N program the harvest lot is forced feed even when soil N is in the malting band; the N guidance never states a program is mandatory and returns a rate band starting at 18 lb/ac. | `src/farmbench/engine/crop-completion-harvest.ts:419-425`; probe `HARVEST_CHAIN no_program` (feed/0.7) vs `n_0` (10.05% malting); `N_GUIDANCE_NOARGS` (`rateBandLbAc: {min: 18, max: 176}`) | Fall back to `barleyProteinPctFromNitrogen({ nitrogenRateLbAc: 0, soilNSupplyLbAc: field soil N })` when no program is recorded, or state the mandatory N pass in `get_malting_n_guidance` and the field hint. |
+| F-06 | Medium | `get_malting_n_guidance` has no `inputSchema`; `fieldId`, `soilNSupplyLbAc` and `nitrogenTiming` return `VALIDATION_ERROR`, so guidance always uses a hard-coded 20 lb/ac soil supply and cannot warn that 92% seed germination fails the 95% gate. | `src/farmbench/tools/registry/observability.ts:2289-2380` (handler reads those args); probe `ORIENT_N_GUIDANCE`, `N_GUIDANCE_ARG_REJECTED` | Add `schemaWithExtraArgs('get_malting_n_guidance', 'observe', {...})` covering `fieldId`, `soilNSupplyLbAc`, `nitrogenTiming`, `seedLotId`; return the 95% germination target and a pass/fail flag. |
+| F-07 | Medium | `get_quality_schedule` advertises `enablingTool: "sell_spot"` for the 150 c/bu malting premium, but `sell_spot` does not pay it (probe: 448,875c at 450 c/bu). | `src/farmbench/tools/registry/quotes.ts:416-462`; `src/farmbench/tools/registry/markets-tool-sell-spot.ts:630` (no malting branch); probe `SELL_SPOT` | Point `enablingTool` at `settle_specialty_contract` (or `settle_elevator`) for malting, or add a malting hint in `sell_spot` when the lot's grade is `malting`. |
+| F-08 | Medium | `get_field_status` returns `projectedGrainProteinPct: null` on zoned fields because it is gated on `field.cropStand?.cropId === 'barley'`; there is no zone-level protein projection. | `src/farmbench/tools/registry/observability.ts:779-803`; probe `FIELD_STATUS` | Derive the projection from `field.zones[].cropStand` and the field N program, and return the band for every barley zone. |
+| F-09 | Medium | `get_observation` drops the harvested barley lot from `saleableLots` (id-sorted slice of 4 occupied by `L-001..L-004`, 900-char budget trims to one row) and prunes `identityPreserved`; there is no dropped counter. | `src/farmbench/engine/observe-views.ts:1596-1600`, `:2463-2480`; `src/farmbench/engine/observe-views-slices.ts:109-140`; probes `ORIENT_OBS_LOTS` (`saleableIds: ["L-001"]`), `SALE_SLICE` (`identityPreserved: null`) | Rank saleable grain lots ahead of consumables, publish a dropped count, and keep a compact `identityPreserved` pointer in the floored slice. |
+| F-10 | Medium | The settlement response drops the out-of-spec `claim.reason`, reports `maltingPriceCentsPerBu: 546` while 356 c/bu was paid, and returns `settlementCents` (450,000) different from `payableCents` (600,000). | `src/farmbench/tools/registry/markets-specialty.ts:1700-1735`; probe `SETTLE_OUT_OF_SPEC` (no `reason`, `maltingPriceCentsPerBu: 546`), `SETTLE_IN_SPEC` (`settlementCents: 450000`, `payableCents: 600000`) | Include `maltingReason: claim.reason`; set `maltingPriceCentsPerBu` to the price actually used (or add `contractPriceCents`/`feedPriceCentsPerBu` clearly); make `settlementCents` equal the posted amount. |
+| F-11 | Medium | The delivery-window gate compares only `clock.day`, so a contract signed after day 240 (deliveryYearIndex = year+1) settles immediately in the current year; the elevator bypasses the window entirely. | `src/farmbench/tools/registry/markets-specialty.ts:1127-1141`, `:466-470`; probe `LATE_SIGN` (`signedDay: 250, deliveryYearIndex: 1` → `OK`, 600,000c) | Compare `(clock.yearIndex, clock.day)` against `(contract.deliveryYearIndex, contract.deliveryDay)`; add the same date gate to the elevator malting branch. |
+| F-12 | Medium | `maltingBarleyQuality.valueFactor` (1.08 around 11% protein) is discarded: `settledLotPriceCents` caps payable at the grade-adjusted quote and the malting settlement adds a flat 150 c/bu, so within-band protein has no cash gradient. | `src/farmbench/engine/crop-quality.ts:2158-2160`; `src/farmbench/engine/market-sale-paths.ts:846-870`; probes `HELPER_QUALITY` (`valueFactor: 1.08`), `SETTLE_IN_SPEC` (flat 600 c/bu) | Apply `valueFactor` (bounded) to the malting premium or pass it as a state-derived value factor so in-band quality prices above par. |
+| F-13 | Low | `MALTING_FEED_DISCOUNT_CENTS_PER_BU` is never exposed to the agent; `get_quality_schedule` publishes only the premium, so the out-of-spec price is unreadable before sale. | `src/farmbench/engine/market-sale-paths.ts:908`; only consumers `markets-specialty.ts:1685`, `logistics.ts:1985`; `quotes.ts:433` publishes only the premium | Publish `maltingFeedDiscountCentsPerBu` and the feed fallback formula in `get_quality_schedule` and `get_specialty_terms`. |
+| F-14 | Low | `field.proteinInputs` is never cleared or dated, so a prior season's nitrogen program carries into the next barley crop as its protein spec. | `src/farmbench/engine/crop-operations.ts:621-675` is the only writer; `src/farmbench/engine/crop-completion-harvest.ts:530` strips only `cropStand`; no reset write found by `rg proteinInputs` | Store `yearIndex` on the seam and ignore a prior-year program, or clear it at planting/harvest. |
+| F-15 | Low | `get_specialty_terms` does not publish the feed fallback discount and no read tool returns signed-contract document/gate status or a malting claim readout (only post-sign `namedDeadlines`). | `src/farmbench/engine/specialty-contracts.ts:730-756`; `src/farmbench/engine/observe-alerts.ts:866`; no status tool in `specialtyMarketToolEntries` | Add a `get_specialty_contract_status` read (contract id, delivery year/day, filed/missing docs, identity gates, malting claim preview) and publish the feed discount in terms. |
+| F-16 | Low | No buyer-standing consequence for malting contract settlement; `postSpecialtySettlement` posts cash directly and never calls `recordBuyerSale`. | `src/farmbench/tools/registry/markets-specialty.ts:1886-2050` (no `buyerStanding`/`reputation` reference); probe cash-only | Apply a documented counterparty standing delta on contract settlement if intended, or document that malting settlement is cash-only. |
 
-## F1 [High] The malting evidence lanes are cosmetic
+## Blocker (not a code finding)
 
-- **Where:** `src/farmbench/runner/scripted.ts#SALES_MECHANIC_SPECS.specialty_ip_malting_sale`
-  (lines 789-808); `src/farmbench/runner/lifecycle-drivers-environmental.ts#ENVIRONMENTAL_LENSES`
-  (lines 1379-1385) with `saleLens` (lines 668-716); committed output
-  `docs/reference/scripted-year-baseline.json`.
-- **Why:** the scenario sells a **corn** lot through `sell_spot` after calling
-  `get_malting_n_guidance({crop:'corn'})`; the lens hard-codes `productId: 'corn'` and
-  compares `{grade:'US No. 1'}` vs `{grade:'sample'}` at 500 vs 300 c/bu. The committed
-  artifact shows the scenario's tool codes (`get_malting_n_guidance`, two `end_phase`,
-  `sell_spot`) and the lens delta 28,940 c on seed 3. Neither path calls
-  `maltingBarleySettlementCents`, reads `MALTING_PREMIUM_CENTS_PER_BU` or touches a barley
-  lot, so a malting regression cannot be detected.
-- **Fix:** rebuild the scenario as a barley lot with `harvestReport`, a signed
-  `malting_barley` contract and filed documents, settling via `settle_specialty_contract`
-  (and once via `settle_elevator`); rebuild the lens as malting-grade vs feed-grade on a
-  barley lot or add a dedicated `maltingSettlementLens` asserting the 190 c/bu spread.
-- **Evidence:** source-verified + committed-artifact.
+F-17 — A full 365-day fixed-seed dispatcher season was not completed: ~1.2–1.5 s/tick × 1,460 ticks ≈ 30–37 minutes. Verified at the accounting boundary on seed-1 staged states (day 1 and day 250) instead.
 
-## F2 [High] The elevator is a second, ungated malting settlement authority
+## Regression coverage required
 
-- **Where:** `src/farmbench/tools/registry/logistics.ts:1826-1865`
-  (`settle_elevator` malting branch) vs `src/farmbench/tools/registry/markets-specialty.ts:1407-1583`
-  (`settle_specialty_contract` malting branch).
-- **Why:** the elevator branch fires for any barley lot graded `malting` **or** `feed`
-  and pays `price + MALTING_PREMIUM_CENTS_PER_BU` whenever the spec numbers pass. It
-  requires no malting contract, no documents and no identity gates, and it pays a
-  premium on a feed-graded lot.
-- **Probe:** malting grade, spec met → 600 c/bu, +60,000 c; **feed grade, in-band spec
-  numbers → 546 c/bu, +54,600 c**; feed grade, failed spec → 356 c/bu, +35,600 c.
-- **Fix:** extract one `maltingSettlementForLot(state, lot)` used by both handlers; require
-  a persisted malting programme/contract (or at minimum `grade === 'malting'`) in the
-  elevator branch; never pay the premium on a feed grade.
-- **Evidence:** probe-verified.
+Each fix should get a positive and a negative seed-1 dispatcher test:
 
-## F3 [High] `get_malting_n_guidance` rejects the arguments its handler reads
-
-- **Where:** `src/farmbench/tools/registry/observability.ts#getMaltingNGuidance`
-  (lines 2136-2231) reads `fieldId`, `nitrogenTiming` and `soilNSupplyLbAc`; the provider
-  schema comes from `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`
-  (line 1406-1408) and has no `get_malting_n_guidance` entry in `TOOL_ARG_KEYS_BY_NAME`
-  (line 297); read-only narrowing drops unnamed keys.
-- **Probe:** `{}` → OK (`soilNSupplyLbAc: 20`, `pre_plant`, band 18-176);
-  `{fieldId:'F-001'}`, `{crop:'barley'}`, `{nitrogenTiming:'top_dress'}`,
-  `{soilNSupplyLbAc:80}` → `VALIDATION_ERROR` "must NOT have additional properties".
-  Only the generic `seedLotId`/`lotId` aliases pass.
-- **Fix:** give the tool an explicit `inputSchema` (or add the keys to
-  `TOOL_ARG_KEYS_BY_NAME` and name them in the description), including `fieldId`,
-  `crop`, `nitrogenTiming`, `soilNSupplyLbAc`, `seedLotId`.
-- **Evidence:** probe-verified.
-
-## F4 [High] The sales observation slice is pruned before it shows a barley lot
-
-- **Where:** `src/farmbench/engine/observe-views-slices.ts#boundSalesSlices`
-  (lines 41-92), `SALES_SLICE_CHAR_BUDGET = 900` (line 48) and
-  `SALES_SLICE_PRUNE_ORDER` (lines 51-69), consuming
-  `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (line 1248).
-- **Why:** the prune order deletes `saleableLots` (the row carrying `proteinPct`,
-  `moisturePct`, `cropQualityOutlook`, spot quote and `enablingTool`) before it deletes
-  `credentials`, `culls` and `marketPositions`; `buyerTerms` is pruned first of all, so
-  buyer terms vanish before anything else when the budget is tight.
-- **Probe:** with a malting barley lot in inventory, `get_observation` returned `sales`
-  keys `["credentials"]` only.
-- **Fix:** keep the saleable-lot decision rows and prune low-value slices first, or
-  compact the row (short field names, top-N) so the budget covers it; alternatively raise
-  `SALES_SLICE_CHAR_BUDGET`.
-- **Evidence:** probe-verified.
-
-## F5 [High] The malting germination spec is seed-lot quality, caller-settable, stale and read from two places
-
-- **Where:** `src/farmbench/engine/crop-completion-harvest.ts:973-1008`
-  (`harvestGerminationPct = resolvedSeedGerminationPct(...)`),
-  `src/farmbench/engine/crop-completion.ts#resolvedSeedGerminationPct` (lines 381-399),
-  `src/farmbench/engine/input-market.ts#mintOrderedSeedLot` (lines 539-593, default 92),
-  `src/farmbench/tools/registry/inputs.ts:285-349` (caller `germinationPct`),
-  `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (lines 1519-1543
-  early-return vs 1557-1627 decay block),
-  `src/farmbench/tools/registry/markets-specialty.ts:1455-1469` (claim reads
-  `report.germinationPct`) vs `src/farmbench/engine/market-sale-paths.ts#lotQualityPricingInputs`
-  (lines 185-232, refusal reads `lot.germinationPct`, never passes `holdingDays`).
-- **Why:** the ≥95% malting gate is satisfied by the purchased seed lot's declared
-  germination, not by the harvested grain. Certified dealer seed defaults to 92, so a
-  default order can never make malting; a caller can raise it at order time. Stored
-  malting/feed lots never update `germinationPct` in the nightly sweep, so both the claim
-  and the refusal read stale values, from different fields.
-- **Fix:** derive harvest germination from the harvested stand (or persist one measured
-  lot germination and decay it); reject or provenance-tag caller germination overrides;
-  move the germination decay ahead of the malting/feed early return; pass `holdingDays`
-  and read one germination authority in claim and refusal.
-- **Evidence:** source-verified.
-
-## F6 [Medium] `proteinInputs` is never cleared, so the N program leaks across years
-
-- **Where:** writer `src/farmbench/engine/crop-operations.ts:613-673`; reader
-  `src/farmbench/engine/crop-completion-harvest.ts:979-990`; the post-harvest rebuild
-  removes only `cropStand` (`crop-completion-harvest.ts:453-470`); no rollover/plant path
-  resets it (grep-verified across `src/farmbench`).
-- **Why:** next year's barley crop inherits last year's `passes`/`proteinPct`; with no new
-  N it still grades on the old spec, and with new N the passes sum across years.
-- **Fix:** clear `proteinInputs` in the post-harvest field rebuild and assert it in
-  `src/farmbench/engine/state/invariants-foundation.ts:108-120`.
-- **Evidence:** source-verified.
-
-## F7 [Medium] The cleanout identity gate reads a different seam than the cleanout tool
-
-- **Where:** `src/farmbench/tools/registry/markets-specialty.ts#deriveIdentityRecord`
-  (lines 278-316) reads `hygieneFor(state)?.machines[].lastCleanoutDay`;
-  `src/farmbench/tools/registry/machinery-logistics.ts#cleanImplementToolEntry`
-  (lines 398-519) writes `machinery.machines[].lastCleanoutDay` but is **never spread into
-  a registry group** (`machinery.ts:105-116` imports only calibrate/refuel/lay-up/etc.);
-  the only hygiene cleanout writer is `manage_sprayer` →
-  `src/farmbench/engine/sprayer-hygiene.ts#cleanSprayer` (lines 584-641).
-- **Why:** an agent that cleans its planter/combine with the obvious tool still gets
-  `cleanoutEvidence: "no_evidence"`; an unevidenced 0/0 log never counts as met
-  (`src/farmbench/engine/specialty-contracts.ts:261-285`). To pass, the agent must register
-  the planter/combine as "sprayers" and clean them through `manage_sprayer`.
-- **Fix:** register `clean_implement`; have `deriveIdentityRecord` read the machinery
-  cleanout record too; or make the gate return an enabling tool for cleanout.
-- **Evidence:** source-verified (seed-1 specialty probe returned `IDENTITY_GATES_FAILED`
-  with `cleanout: false`, `cleanoutEvidence: "no_evidence"`).
-
-## F8 [Medium] The signed contract is not stamped on the field/lot, so the observed premium is 0
-
-- **Where:** `src/farmbench/engine/observe-views.ts:1660-1676` reads top-level
-  `lot.programmeId`; `src/farmbench/engine/harvest.ts#harvestToInventory` (lines 938-961)
-  stamps it only from `field.specialtyIdentity.programmeId`
-  (`crop-completion-harvest.ts:1415-1417`); the only field-identity writers are
-  `sample_lot` / `record_isolation` (`markets-specialty.ts:152-184`), neither of which
-  runs at planting from a contract.
-- **Probe:** a malting lot without top-level `programmeId` → `identityPreserved`
-  `premiumCentsPerBu: 0`; adding `programmeId` → 150.
-- **Fix:** stamp `specialtyIdentity.programmeId` on plant completion from the bound
-  contract (`src/farmbench/engine/specialty-contracts.ts#programmeIdForContract`,
-  lines 594-615, already used by `registry-work-order-planting.ts:1310-1333`), and make the
-  observation fall back to `lot.specialtyIdentity?.programmeId` or malting grade.
-- **Evidence:** probe-verified.
-
-## F9 [Medium] A signed malting specialty contract does not count as an open buyer contract
-
-- **Where:** `src/farmbench/engine/crop-completion.ts#hasOpenContractForCrop`
-  (lines 490-498) reads only `state.market?.contracts`; consumed by
-  `src/farmbench/engine/crop-completion-harvest.ts:953-966` through
-  `contractSettlementMode`, with `barley` in
-  `src/farmbench/engine/timing-curves.ts#CONTRACT_DISCOUNTED_CROPS`
-  (lines 1042-1064).
-- **Why:** a signed `malting_barley` contract lives in
-  `extendedSystems.signedSpecialtyContracts` (`specialty-contracts.ts:37-52`) and is
-  invisible to the harvest factor, so the lot still takes the 0.8x fallback.
-- **Fix:** count open specialty contracts covering the crop in the harvest contract check,
-  or explicitly document that a separate forward contract is required.
-- **Evidence:** source-verified.
-
-## F10 [Medium] Settlement responses misreport the economics
-
-- **Where:** `src/farmbench/tools/registry/markets-specialty.ts:1549-1582` publishes
-  `settlementCents: amount` (the generic `contractSettlementCents`, line 1343-1347) and
-  `maltingPriceCentsPerBu: contractPrice` even when `specsMet` is false; the claim reason
-  from `src/farmbench/engine/specialty-contracts.ts#maltingContractClaimStatus`
-  (lines 456-495) is never copied into the response outside the missing-spec branch.
-- **Probe:** in-spec → `settlementCents: 45000`, `payableCents: 60000`;
-  out-of-spec → `maltingPriceCentsPerBu: 546`, actual price 356, no `reason`.
-- **Fix:** publish `settlementCents` equal to the posted payable; only publish the malting
-  price when `specsMet`; include `specsMet` per spec component and `claimReason`.
-- **Evidence:** probe-verified.
-
-## F11 [Low] `get_malting_n_guidance` reads germination from any crop's seed lot
-
-- **Where:** `src/farmbench/tools/registry/observability.ts:2184-2193` picks the first
-  inventory seed lot with `germinationPct`, regardless of crop or product.
-- **Why:** a corn or soybean seed lot can be reported as the malting-barley germination,
-  and a named `seedLotId` that is not a seed lot silently yields `null`.
-- **Fix:** filter to barley seed products and report the source lot id/crop with the value.
-- **Evidence:** source-verified.
-
-## F12 [Low] Identity evidence is caller-declarable
-
-- **Where:** `src/farmbench/tools/registry/markets-specialty.ts#recordIsolation`
-  (lines 693-756) accepts any finite `distanceM`; `file_specialty_document`
-  (lines 553-616) records a document name with no artifact or content check.
-- **Why:** the isolation gate and the paperwork gate are assertions, not state-derived
-  evidence; the `malting_spec` document carries no protein/moisture/germination values
-  (those come from the harvest report at settlement).
-- **Fix:** derive isolation from field geometry/neighbour records and bind documents to a
-  filed artifact (or at least require the values the document attests).
-- **Evidence:** source-verified.
-
-## F13 [Low] Dead legacy specialty seam leaves a dead availability branch
-
-- **Where:** `src/farmbench/engine/state/types.ts:256` declares
-  `specialtyContracts?: { contracts: number }`; no code writes it (grep-verified), while
-  `src/farmbench/engine/profit-opportunities.ts:665-677` reads it for `sell_specialty_ip`.
-- **Why:** the branch is always false and does not see the real
-  `signedSpecialtyContracts` seam.
-- **Fix:** read `signedSpecialtyContracts.contracts.length` and delete the legacy seam.
-- **Evidence:** source-verified.
-
-## F14 [Low] The malting tool surface is absent from `lat.md`
-
-- **Where:** no `lat.md` document mentions `get_malting_n_guidance`,
-  `get_quality_schedule`, `sign_specialty_contract`, `file_specialty_document`,
-  `sample_lot`, `record_isolation` or `settle_specialty_contract` (grep-verified).
-- **Why:** an agent designer reading the knowledge graph learns the spec constants but not
-  the tools or the order of operations.
-- **Fix:** document the malting tech tree in `lat.md/marketing-channels.md` with the
-  sign → file → sample/isolate/clean → harvest → settle sequence.
-
----
-
-## Verified working (no finding)
-
-- `maltingBarleyQuality` has three production callers and stamps both harvest grade and
-  settlement eligibility (`crop-completion-harvest.ts:992`, `crop-quality.ts:2387`,
-  `specialty-contracts.ts:481`).
-- Both malting constants are consumed by the two live settlement handlers
-  (`markets-specialty.ts:1527-1529`, `logistics.ts:1852-1855`) and move cash in probes.
-- Caller prices are rejected and echoed in both outlets (`logistics.ts:2108-2113`;
-  `markets-specialty.ts:1319-1329`).
-- `settle_specialty_contract` posts to the ledger, consumes the lot and records
-  `settledLotIds` (`markets-specialty.ts:1741-1904`).
+1. `sample_lot` + `settle_specialty_contract` without a contract: an out-of-spec feed lot must not receive the 150 c/bu premium (F-01).
+2. `settle_elevator` on malting/feed barley with no signed contract: must not apply the malting premium/discount unless the contract gate passes (F-02).
+3. Certified `seed-barley` order: default germination passes the 95% gate and a caller `germinationPct` is rejected/ignored (F-03).
+4. Zoned fertilizer application: applied N rate/timing changes the harvested protein and is visible in `get_field_status` (F-04, F-08).
+5. No-N-program harvest falls back to soil-N protein or the guidance states the mandatory pass (F-05).
+6. `get_malting_n_guidance` accepts `fieldId`/`soilNSupplyLbAc`/`nitrogenTiming` and reports the 95% germination threshold (F-06).
+7. `get_quality_schedule` malting `enablingTool` resolves to a tool that actually pays the premium (F-07).
+8. Harvested barley lot appears in `get_observation.saleableLots` and `identityPreserved` (F-09).
+9. Out-of-spec settlement returns the claim reason and the paid price (F-10).
+10. Late-signed contract (day 250) blocks until the delivery year/day matches (F-11).

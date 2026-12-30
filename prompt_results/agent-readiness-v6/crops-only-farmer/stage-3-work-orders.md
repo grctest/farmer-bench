@@ -1,67 +1,77 @@
-# Stage 3 - Work orders
+# Stage 3 — Work orders
 
-**Verdict: Partially functional.**
+**Scope:** `plant_field`, `spray_field`, `fertilise_field`, `apply_lime`, `irrigate_field`,
+`harvest_field` create proposals; proposal -> `activate_work_order`/queue -> `runScheduler`
+-> completion; `start_work_order`, `pause_work_order`, `resume_work_order`,
+`cancel_work_order`; coverage masks, qualified machine/operator binding; `scout_field` and
+`soil_test` as direct actions.
 
-The work-order lifecycle is real: proposals are persisted with allocated ids,
-activation binds a qualified machine/operator or queues with an actionable
-recovery, the scheduler dispatches against real capacity, and coverage masks and
-zone commits are idempotent. The problem is that the **default** settlement path
-for a zoned field (every opening field now has zones) prices less than the
-whole-field path, and the canonical crops-only driver cannot get past its own
-field split.
+**Frame:** `realism_v1`, `standard`, 365 days, 40-ac opening field (two zones since CRO-03),
+no runtime probe.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| `plant_field`, `spray_field`, `fertilise_field`, `apply_lime`, `irrigate_field`, `harvest_field`, `terminate_crop` are each registered exactly once with zone-scope arguments; `scout_field` and `soil_test` are direct actions | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | source-verified |
-| `TOOL_REGISTRY` sorts one entry per name and asserts name uniqueness at construction | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `TOOL_BY_NAME` (lines ~844-908) | source-verified |
-| Phase gates: `plant_field`/`harvest_field` are `'*'`; spray/fertilize/lime/irrigate/terminate are `M/A/E` | `src/farmbench/tools/registry/field-work.ts` entries; `src/farmbench/tools/registry-types.ts#isToolAvailableInPhase` | source-verified |
-| Required alternatives are declared for plant (`field_id`, `crop`, `seed_units`), spray (`field_id`, `product_id`, `rate_l_ac`), fertilize (`rate_lb_ac`), lime (`tonsPerAcre` family) and irrigation (`mm` family) | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` (lines ~491-524); `#withRequiredArgs` | source-verified |
-| `activate_work_order`, `start_work_order`, `pause_work_order`, `resume_work_order`, `cancel_work_order`, `set_resume_conditions`, `get_work_order_resume`, `get_night_resume_plan` and `get_action_capacity` are registered scheduler tools | `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` | source-verified |
-| `createWorkOrder` persists zones/coverage/zone progress; `advanceWorkOrder` derives an acres-exact mask; `isOrderCoverageComplete` closes; `completeWorkOrder` releases bindings; ids come from a persisted sequence | `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder`, `#advanceWorkOrder`, `#completeWorkOrder`, `#isOrderCoverageComplete`, `#allocateWorkOrderId` | source-verified |
-| `runScheduler` re-checks operator qualification/fatigue, trafficability, capability and stop rules each tick, and paused/overdue orders carry over with bounded auto-cancel | `src/farmbench/engine/scheduler/index.ts#runScheduler`; `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` | source-verified |
-| A manual resume rebinds a qualified operator; invalid transitions return a domain code rather than throwing | `src/farmbench/engine/scheduler/work-orders.ts#assertTransition`; `src/farmbench/tools/registry/scheduler.ts` | source-verified |
-| Activation parity: the tool gate and scheduler dispatch share `machineCapabilityVerdict` | `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`; `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` | source-verified |
-| On a zoned field the scheduler commits each zone through `applyZoneDECommit` and skips the whole-field completion | `src/farmbench/engine/scheduler/index.ts` lines ~1137-1183 and ~2644-2706 | source-verified |
-| Every opening field is zoned (`attachRealismZonesToField`), so the zoned path is the default | `src/farmbench/engine/scenario.ts#buildStartingState` lines ~729-750 | source-verified |
-| The zoned plant prices a subset of the whole-field plant factors | `src/farmbench/engine/crop-zones.ts#plantZone` vs `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` (see COF-03) | source-verified |
-| The spray max-rate precheck reads only `rateLPerAcre` while the schema requires `rate_l_ac`/`rateLPerAc` | `src/farmbench/tools/registry/field-work.ts` line ~422 (see COF-12) | source-verified |
-| The crops-only driver splits the opening field without rebuilding zones/gridRef, so the whole-field plant books 40 zone-acres on a 20-acre field and is refused `CAPACITY_EXCEEDED` | `src/farmbench/runner/lifecycle-drivers.ts#cropsOnlyOpeningState`; `src/farmbench/tools/registry-work-order-zones.ts#resolveZoneRequest` (see COF-06) | source-verified |
+| Capability | Public tool/action & schema | Registration & availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state + invariants | Observation / alert | Ledger / NAV | Exact symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Plant | `plant_field`: `field_id`/`fieldId`, `crop`, `seed_units`/`seedUnits`, `machine_id`, `operator`, zone scope, `varietyId`, seed-lot/refuge/traffic keys | `fieldWorkToolEntries` order 11, phase `*`, domain `field_work`; schema `schemaWithExtraArgs('plant_field','field_work',ZONE_SCOPE_PROPERTIES)` | `fieldWorkToolEntries` -> `createPlantingWorkOrder` (direct: whole-field; zoned fan-out for opening zones) | `createOperationWorkOrder`, `createWorkOrder` -> `proposal`; `maybeActivateCropWorkOrder(... requireRunnable:true)` binds or `QUEUED`; on first bind `consumeSeedInventoryForPlantOrder` + seed ledger | `runScheduler` (scheduler system) advances; completion `applyCropWorkOrderCompletion` -> `applyPlantCompletion` | `state.workOrders` (`status`, `progressPct`, coverage mask/runs, `effectData` seed fields, `seedSettled`), seed consumption high-water | `WORK_ORDER_COMPLETE`, `SEED_INVENTORY_SHORTFALL` with `order_input`, `WORK_ORDER_PAUSED`; state notice | seed expense debited to `seed`, credit `inventory`/`cash`; fuel/wear per tick | `tools/registry/field-work.ts#fieldWorkToolEntries`; `tools/registry-work-order-planting.ts#createPlantingWorkOrder`; `engine/scheduler/work-orders.ts#createWorkOrder`; `engine/crop-completion.ts#applyPlantCompletion` | source-verified |
+| Spray | `spray_field`: `product_id`, `rate_l_ac`/`rateLPerAc`, `machine_id`, `operator`, nozzle/ticket keys, `strictLabelMode`; zone scope | `fieldWorkToolEntries` order 15, phase `M/A/E` | inline gate (work window, drift, threshold, label rate, duplicate) -> `createSprayWorkOrder` -> `maybeActivateCropWorkOrder(requireRunnable)` | `proposal`/`activated`/`QUEUED`; chemistry consumed at completion (`applySprayWorkOrder`) | `runScheduler`; completion `applyCropWorkOrderCompletion` -> `applySprayWorkOrder` | work order effect data (product, rate, ticket/readback, drift), field spray records, weed resistance | `DUPLICATE_SPRAY`, `LABEL_RATE_EXCEEDED`, `SCOUT_REQUIRED`; drift/REI refusal | chemical lot consumption + crop_protection ledger (via `applySprayWorkOrder`) | `field-work.ts`; `registry-work-orders.ts#createSprayWorkOrder`; `engine/crop-operations.ts#applySprayWorkOrder` | source-verified |
+| Fertilise | `fertilise_field`: `product_id`, `rate_lb_ac`, `growth_stage_at_application`, `incorporation_planned`, `machine_id`, `operator`, zone scope | `fieldWorkToolEntries` order 16, phase `M/A/E` | `createFertilizerWorkOrder` | `createOperationWorkOrder` + `maybeActivateCropWorkOrder(requireRunnable)`, product/rate/cutoff/staging checks | scheduler advance; `applyFertilizerWorkOrder` | work-order effect data (`rate`, product, timing, retention), field `prescriptions`; inventory decremented on completion | `CAPACITY_SHORTFALL`, fall-N timing notices, `PRECONDITION_FAILED` (cutoff) | fertilizer inventory + expense on completion | `field-work.ts`; `registry-work-orders.ts#createFertilizerWorkOrder`; `crop-operations.ts#applyFertilizerWorkOrder` | source-verified |
+| Lime | `apply_lime`: `fieldId`, `productId`/`product`, `tonsPerAcre`/`rate_t_ac`, `spreaderId`, zone scope | `fieldWorkToolEntries` order 16.5, phase `M/A/E` | `createLimeWorkOrder` | `createOperationWorkOrder` + `maybeActivateCropWorkOrder(requireRunnable)`; spreader kit + lime inventory gate | scheduler advance; `applyLimeWorkOrder` | work order effect data (`rateTonsPerAcre`, spreader), field.lime stamp; lime inventory consumed | `IMPLEMENT_INCOMPATIBLE` / spreader gate; success notice | lime inventory + expense | `field-work.ts`; `registry-work-order-lime.ts#createLimeWorkOrder`; `crop-operations.ts#applyLimeWorkOrder` | source-verified |
+| Irrigate | `irrigate_field`: `field_id`, `mm`/`depthMm`, machine/operator, zone scope | `fieldWorkToolEntries` order 15.1, phase `M/A/E` | `assertIrrigationOrderGates(createIrrigateWorkOrder)` | water right + well capacity + pump gates; `createOperationWorkOrder` | scheduler advance; `applyIrrigateCompletion` | work order + field `waterMm`/irrigation record; water-right usage | `PRECONDITION_FAILED` with enabling tool on pump failure; irrigation notices | electricity expense on completion; water right debit | `field-work.ts`; `registry-work-orders.ts#createIrrigateWorkOrder`; `crop-operations.ts#applyIrrigateCompletion` | source-verified |
+| Harvest | `harvest_field`: `field_id`, `machine_id`, `operator`, header/combine settings, `frostOverride`, `trafficOverride`, zone scope | `fieldWorkToolEntries` order 17, phase `*` | `createHarvestWorkOrder` (zoned path via `parseZoneScope`/`planHarvestFanout`) | `createOperationWorkOrder` + `maybeActivateCropWorkOrder(requireRunnable)`; maturity/window/header/frost gates | scheduler advance; `applyHarvestCompletion` creates lot + persists `harvestSummaries` | work order effect data (`cropId`, `headerMismatch`, settings), field stand cleared, inventory lot | `CROP_NOT_MATURE`, `FIELD_NOT_TRAFFICABLE`, `IMPLEMENT_INCOMPATIBLE`, `BIN_FULL`, `ELEVATOR_REJECTED` (sale) | harvest cost terms on lot; harvest summary revenue/cost | `field-work.ts`; `registry-work-order-harvest.ts#createHarvestWorkOrder`; `crop-completion-harvest.ts#applyHarvestCompletion` | source-verified |
+| Lifecycle verbs | `activate_work_order`, `start_work_order`, `pause_work_order`, `resume_work_order`, `cancel_work_order`, `get_action_capacity` | `schedulerToolEntries` orders 9/10/12/13/14/45, phases `M/A/E` (capacity `*`) | scheduler.ts handlers | `activateWorkOrder`, `pauseWorkOrder`, `resumeWorkOrder`, `cancelWorkOrder`, `queueWorkOrder`, `completeWorkOrder` | `runScheduler` uses `selectNextQueuedOrder`/`resumeWeatherPausedOrders`; `createSchedulerSystem` night carry-over | `WorkOrderState.status` transitions, `machineId`/`operatorId`, `pausedReason`, `pausedDay`, coverage | `WORK_ORDER_PAUSED`, `STOP_RULE_BREACHED`, `CAPACITY_SHORTFALL`; `get_action_capacity.pausedOrders` | fuel/wear posted per tick via `postWorkOrderCosts`; cancellation releases bindings | `tools/registry/scheduler.ts#schedulerToolEntries`; `engine/scheduler/work-orders.ts`; `engine/scheduler/index.ts#runScheduler` | source-verified |
+| Coverage / zones | zone args on five field verbs | `ZONE_SCOPE_PROPERTIES`; `parseZoneScope` refuses unknown ids | `coverageGridForOrder`, `rasterizeOrderCoverage`, `commitZone` | `advanceWorkOrder` tracks acres + mask; `applyZoneCompletion` (idempotent) | `runScheduler` zone commit loop (`newlyCompletedZones`) | `WorkOrderState.coverage`, `zoneProgress`, `zones`; `assertCoverageInvariants` | `ZONE_NOT_FOUND`, `ZONE_NOT_MATURE`, mixed-field notice | zone commits apply proportional effects; no separate money | `engine/scheduler/work-orders.ts`; `engine/scheduler/zone-commit.ts` | source-verified |
+| Direct scouting | `scout_field`: `fieldId`, optional `zoneId` | `fieldWorkToolEntries` order 17.5, phase `*` | inline | computes `pestPressureComponents`, returns threshold advice; no booking | direct (no scheduler) | no order; writes no seedbank; read-only | threshold / `ZONE_NOT_FOUND` / `NO_CROP`; cost-ordered weed ladder | no cost (owner time) | `field-work.ts#fieldWorkToolEntries`; `application-constraints.ts` | source-verified |
+| Direct soil test | `soil_test`: `field_id`, `sampling_mode`, `zoneId`, optional `workerId`, ignored conditions | `fieldWorkToolEntries` order 18, phase `*` | inline | `createSoilTestRecord`; `availableAt` 1-3 business days; $15/composite; worker hours or free owner time | result availability checked on read (`soilTestResultAvailable`) | `field.soilTests` record with `availableAt`; no work order | `VALIDATION_ERROR`, `ZONE_NOT_FOUND`, `UNKNOWN_WORKER`; record visible via `get_soil_report` | lab fee posted at submission; worker wages/hours if bound | `field-work.ts`; `engine/soil-test`/`field-work` helpers | source-verified |
 
 ## Trace
 
-| Trace field | Result |
-| --- | --- |
-| Public tool / exact schema | Per-verb closed schemas built by `schemaWithExtraArgs`/`withRequiredArgs`: zone scope (`zoneId`, `zones[]`) plus each verb's own keys; required alternatives from `REQUIRED_TOOL_ARGS` |
-| Registration / availability predicate | One entry per verb in `fieldWorkToolEntries`; phase-filtered through `availableToolsForState`; no livestock prerequisite |
-| Handler | `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`, `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder`/`#createFertilizerWorkOrder`, `src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder`, `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder` |
-| Engine mutation | `createOperationWorkOrder` persists a `proposed` order (id from `allocateWorkOrderId`); `activateOperationWorkOrder` re-derives capacity and machine capability, returning `reserved`/`active` or `queued` |
-| Scheduler / Night caller | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` wraps `runScheduler`; Night runs automations, carry-over, then dispatch |
-| Persisted state / invariants | `WorkOrderState` (`coverage`, `zoneProgress`, `committedZones`, `effectData`, pause stamps); invariants cover unique order ids, coverage `doneAcres` within order acres, progress consistency, sorted non-overlapping runs, and zone progress 0..100 (`src/farmbench/engine/scheduler/work-orders.ts#assertCoverageInvariants`) |
-| Observation / alert | `WORK_ORDER_PAUSED`, `WORK_ORDER_COMPLETE`, `WORK_ORDER_REASSIGNED`, `CAPACITY_SHORTFALL`, `STOP_RULE_BREACHED`, `WORK_ORDER_MASK_FALLBACK`; `get_action_capacity` publishes paused orders and predicted clear ticks; `get_work_order_resume` publishes resume conditions |
-| Ledger / NAV settlement | Dispatch posts fuel and wear; seed expense posts once when a queued order binds; completion posts repairs and credits |
-| Exact source symbol | `src/farmbench/engine/scheduler/work-orders.ts#createWorkOrder`, `#advanceWorkOrder`, `#completeWorkOrder`, `#isOrderCoverageComplete`; `src/farmbench/engine/scheduler/index.ts#runScheduler`; `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder` |
-| Evidence class | source-verified |
+1. **Exposed.** Each of the five field verbs is a single registry entry in
+   `fieldWorkToolEntries`; the lifecycle verbs are single entries in `schedulerToolEntries`.
+   `exportToolSchemas` covers every declared key; `REQUIRED_TOOL_ARGS` carries the required
+   alternatives. `fallbackArgKeysFor` merges `COMMON_TOOL_ARG_KEYS` (which includes
+   `machine_id`/`machineId`, `operator_id`/`operatorId`, `field_id`/`fieldId`, `crop`,
+   `product_id`, `zone_id`, `zoneIds`, `seed_units`/`seedUnits`, `rate_lb_ac`, etc.) and the
+   per-tool JSON keys.
+   The earlier claim that a schema lacked a machine/operator path or `action`-only fallback
+   is **not** true in the current tree: the fallback JSON adds those for each verb.
+2. **Reachable.** No `available` predicate hides any crop work-order tool in a crops-only
+   farm. Every verb either auto-binds a qualified machine/operator (`requireRunnable:true`)
+   or stays `QUEUED` with an actionable `enablingTool: 'activate_work_order'`; no
+   caller-forged capacity is accepted (`capacityResourcesForState` derives crew/machines).
+   The operator requires `sprayer_applicator`/`wps_handler` for spray and `FARM_CDL_EXEMPT`
+   logic for haul; a hand who is injured/exhausted is refused.
+3. **Executed.** `createOperationWorkOrder` -> `createWorkOrder` produces a `proposed` order;
+   `maybeActivateCropWorkOrder` runs `activateOperationWorkOrder` (which computes the shared
+   `machineCapabilityVerdict`) and either returns `OK`/`activate_work_order`, `QUEUED`
+   (capacity) or a specific refusal (`IMPLEMENT_INCOMPATIBLE`, `NO_CAPABLE_EQUIPMENT`,
+   `CROP_SCOPE_MISMATCH`). `runScheduler` validates every tick: qualification, fatigue,
+   daylight/work window, stop rules, truck slots, overhead reserve, crew-hours budget, and
+   fuel/wear. `advanceWorkOrder` recomputes `progressPct = doneAcres/acres`, and
+   `isOrderCoverageComplete` closes at 100%. `completeWorkOrder` releases bindings.
+4. **Effective.** Completion handlers mutate persisted state:
+   `applyCropWorkOrderCompletion` dispatches `applyPlantCompletion`, `applySprayWorkOrder`,
+   `applyFertilizerWorkOrder`, `applyLimeWorkOrder`, `applyIrrigateCompletion`,
+   `applyHarvestCompletion`; seed is consumed once on first bind, not at proposal. A failed
+   activation leaves the proposal unchanged (no seed/cash lost). Coverage is acres-exact even
+   when the cell mask hits `WORK_ORDER_MASK_CELL_CAP` (logged fallback).
+5. **Observable and recoverable.** Pauses and queues carry `pausedReason`, `resumeConditions`
+   and `get_action_capacity` predicted clear ticks; `autoResumeDecision` is the single state
+   machine (weather/operator/zone gates; 21-day auto-cancel). `cancel_work_order` releases
+   bindings and restores abandoned transplant markers; `resume_work_order` re-validates the
+   operator with `OPERATOR_EXHAUSTED` refusal.
+6. **Settled and durable.** Each completion posts keyed by order id (no double-charge on
+   replay; `applyFieldOperationCompletion`/`applyCropWorkOrderCompletion` idempotency).
+   `assertStateInvariants` runs every tick; `assertCoverageInvariants` runs on every advance.
+   Fuel/wear are posted per advancing tick via `postWorkOrderCosts`; on-board-tank machines
+   do not double-charge fuel.
+7. **Repeatable.** The lifecycle supports multiple orders, partial zone coverage and resume;
+   a fresh season re-runs the same tool/verb surface.
 
-## Gate classification
+**Defects relevant to this stage:** the crops-only split-field opening state leaves
+oversized zones (CRO-05) so any zoned order on that state throws `RangeError`; the
+`BIN_FULL` notice's `enablingTool: 'sell_grain'` and `reschedule`/`reduce_bushels` hints are
+not registered tools (CRO-08).
 
-| Gate | Verdict | Basis |
-| --- | --- | --- |
-| Exposed | Pass | One entry per verb; schemas carry the required alternatives and zone scope. |
-| Reachable | Pass | Opening fleet/owner satisfy activation; phase locks are explicit; a proposal queues with `activate_work_order`. |
-| Executed | Pass | Real handlers persist orders; scheduler dispatches, advances coverage and commits zones. |
-| Effective | **Fail** | Zoned settlement omits whole-field pricing factors ([COF-03](findings-and-fixes.md#cof-03)). |
-| Observable and recoverable | Partial | Resume/capacity reads are real, but the max-rate precheck misses the documented alias ([COF-12](findings-and-fixes.md#cof-12)). |
-| Settled and durable | Partial | Ledger and order invariants hold; zoned lots can duplicate ids ([COF-04](findings-and-fixes.md#cof-04), stage 5). |
-| Repeatable and economical | **Fail** | The canonical crops-only driver's split field violates zone invariants ([COF-06](findings-and-fixes.md#cof-06)). |
-
-## Stage findings
-
-- [COF-03](findings-and-fixes.md#cof-03) (High): zoned D/E settlement is a
-  reduced re-implementation of whole-field pricing, and it is the default.
-- [COF-06](findings-and-fixes.md#cof-06) (High): the crops-only driver's split
-  fields keep 40-acre zone geometry on 20-acre fields; whole-field planting is
-  refused.
-- [COF-12](findings-and-fixes.md#cof-12) (Low): the spray max-rate precheck does
-  not read the documented rate alias.
+**Stage verdict:** exposed, reachable, executed, effective, durable by source review, subject
+to CRO-05/CRO-08. Evidence: `source-verified`; no runtime probe.

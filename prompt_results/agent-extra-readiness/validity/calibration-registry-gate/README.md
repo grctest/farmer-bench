@@ -1,81 +1,61 @@
-# Calibration registry gate audit
+# Prompt: The calibration-registry-gate farmer
 
-Lens: **do registry claims and band acceptance agree on release status?** This is an
-agentic-readiness audit of FarmBench focused on the two calibration release paths:
+Full audit report for `prompts/extra-prompts/validity/05-calibration-registry-gate-farmer.md`. Re-derived from the current tree and live probes on 2026-12-29.
 
-- the **registry path** in `src/farmbench/engine/calibration-registry.ts`
-  (`CalibrationClaim` → `buildCalibrationReport` → `calibrationReleaseGate`), and
-- the **band-acceptance path** in `src/farmbench/validity/calibration.ts`
-  (`CALIBRATION_BANDS` → `evaluateCalibrationBands` → `calibrationAcceptanceGate` /
-  `calibrationEvidence` → V8).
+## Verdict
 
-The audit was static: source and docs were read and callers traced with grep.
-No season simulation, test suite or benchmark was run (compute constraint), and no
-source file outside this deliverable folder was modified. Where the prompt asks for a
-fixed-seed `--seed 1` probe, this report gives the equivalent file/symbol-level
-live-caller chain.
+**BROKEN at the release seam — both verdicts are produced, but they do not gate anything together, and the release workflow's calibration step now throws.**
 
-## Deliverables
+- Both paths are live and produce independent verdicts. `calibrationReleaseGate` is now reached by a real caller (`scripts/calibration-report.ts#buildCalibrationRelease`); the earlier "zero-caller" note is stale. The band-acceptance path (`evaluateCalibrationBands` → `calibrationAcceptanceGate` → V8 `evaluateCalibration`) is independently live.
+- Agreement is computed (`calibrationGateAgreement`), printed by the CLI, and written into the V8 evidence artifact — then **dropped**. `parseCalibrationEvidence` returns only the metrics array, `ValidityEvidence.v8` has no `registryGate`/`agreement` field, and `evaluateCalibration` never reads it. A synthetic all-in-band observation set makes V8 pass while the registry gate is still `blocked` (592 blockers, 238 hard), so the weaker band path wins.
+- The release workflow is currently **broken**: `scripts/release.ts:137` still passes `--report-only` together with `--evidence-out`, and `runCalibrationReport` now throws on that combination (live exit 1). The V8 artifact is never written. Even if that throw were removed, `--report-only` forces exit 0, so the registry gate would still never block a release.
+- Claim↔band attribution is wrong for 3 claims because the join keys on `band.testId` in a last-write-wins `Map` while 17 testIds are shared by multiple bands (e.g. `stress-threshold-band`). Claims get flagged against the wrong band.
+- `CalibrationClaim.band` / `measuredDeviationPct` are never populated by either collector, so the out-of-band branch of `claimBlockers` is dead in production.
+- The farmer persona has no surface: `listTools()` returns 526 tools, 0 for calibration bands/registry/release; `buildObservation` exposes no band state. A fixed-seed 365-day season emits no calibration evidence (claims come from the on-disk catalog, not from a run).
 
-| Document | Stage (prompt §3) | What it covers |
-| --- | --- | --- |
-| [01-orientation.md](01-orientation.md) | 1. Orientation | What the docs promise, what an agent can see of both release paths, and the two unrelated meanings of "calibration". |
-| [02-claim-inventory.md](02-claim-inventory.md) | 2. Claim inventory | Where `CalibrationClaim`s actually come from; whether a season run produces any. |
-| [03-registry-report.md](03-registry-report.md) | 3. Registry report | `buildCalibrationReport` / `calibrationReleaseGate` and whether they gate a release. |
-| [04-band-report.md](04-band-report.md) | 4. Band report | Band acceptance, V8, and the artifact consumed by `validity:gates`. |
-| [05-agreement-check.md](05-agreement-check.md) | 5. Agreement check | Whether the two verdicts are ever compared, and what happens when they disagree. |
-| [06-skip-probe.md](06-skip-probe.md) | 6. Skip probe | Omitting the artifact one path consumes; whether the other path still publishes. |
-| [07-release-attempt.md](07-release-attempt.md) | 7. Release attempt | `buildCalibrationRelease` under conflict; fail closed or weaker path wins. |
-| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | 8. Evidence and settlement | Whether a fixed-seed 365-day year can produce agreement evidence; in-season calibration settlement. |
-| [findings-and-fixes.md](findings-and-fixes.md) | All | Severity-ranked findings with exact file/symbol fixes. |
+## Evidence classes used
 
-## Verdict in one paragraph
+- `source-verified` — symbol read and live-caller chain traced in the current tree.
+- `runtime-probed` — executed against the current tree on 2026-12-29 (calibration report CLI, function-level registry/band probes, V8 gate probes).
+- `season-probed` — fixed-seed CLI probe (`smoke --seed 1`, season `--days 1` manifest).
+- `doc-verified` — cited `lat.md` path/heading checked.
 
-The two release paths exist, are individually fail-closed, and are conjoined by
-`buildCalibrationRelease`, so a *combined* release cannot pass while either gate is
-red **inside that one script**. But they never validate each other: the registry's
-claim-level band check is unreachable (the catalog schema forbids the fields, the
-source-register claims omit them, and the two modules define incompatible
-`CalibrationBand` types), and the only thing that carries the registry verdict is a
-process exit code. The artifact that the validity gate (V8) actually consumes contains
-only band metrics; V8 re-checks band coverage and the blocker registry, but it trusts
-the artifact's `waived` bits without re-checking waiver scope or expiry, and accepts
-any file with no provenance hash or `asOf`. One path is therefore advisory in the
-persisted evidence, and a stale artifact can publish while the recomputed acceptance
-gate would block. In the current tree the release workflow is also permanently
-dead-ended at the calibration step (three registered blockers), so the downstream
-gates are never exercised.
+## Probe summary
 
-## Findings by severity
+| Probe | Observed result |
+|---|---|
+| `bun run scripts/calibration-report.ts` | exit 1; `status: blocked`, `agreement: both-blocked`, `gate.ok: false`, 600 blockers |
+| `bun run scripts/calibration-report.ts --report-only` | exit 0 (blocked report printed, gate skipped) |
+| `bun run scripts/calibration-report.ts --accept-provisional` | exit 1; 238 hard blockers (221 `estimate-source`, 17 `missing-source`) |
+| `bun run scripts/calibration-report.ts --report-only --evidence-out <p>` (the `release.ts` command) | **exit 1, throws** `--report-only is for console inspection and cannot write --evidence-out evidence`; no artifact written |
+| `collectCalibrationClaims` + `collectSourceRegisterClaims` | 260 + 97 = 357 claims; 354 low / 3 medium / 0 high |
+| `buildCalibrationReport(allClaims)` | `status: blocked`, `publishable: false`, 592 blockers (354 low-confidence, 221 estimate-source, 17 missing-source) |
+| `calibrationReleaseGate(allClaims)` | `ok: false`, `blocked`, `238 hard calibration blocker(s) cannot be provisionally accepted` |
+| `evaluateCalibrationBands(CALIBRATION_BANDS, observations)` | 90 bands: 84 pass, 4 documented, 2 missing-observation |
+| `calibrationAcceptanceGate(results)` | `ok: false`; blockers = 2 missing observations |
+| `calibrationGateAgreement` truth table | `both-pass` / `band-blocked` / `registry-blocked` / `both-blocked` |
+| `parseCalibrationEvidence(<emitted v8 artifact>)` | returns 90 metrics; `registryGate` and `agreement` do not survive |
+| V8 `evaluateValidityGates` (current metrics) | `pass: false`; `open acceptance blockers: waterlogging-onset,market-analyst-accuracy,market-analyst-bias; outside calibration bands: flowering-heat-onset` |
+| V8 with synthetic all-in-band metrics | `pass: true` while `registryStatus: blocked` (weaker path wins) |
+| `listTools()` | 526 tools, 0 calibration band / registry / release tools |
+| `farmbench smoke --seed 1` | 4 ticks, `stateHash e4f7b0…`; no calibration fields |
+| `farmbench season --days 1 --provider mock --seed 1` | manifest has no calibration fields; report build failed on an unrelated score-schema validation error |
 
-| Severity | Count | Ids |
-| --- | --- | --- |
-| Critical | 0 | — |
-| High | 3 | H-1, H-2, H-3 |
-| Medium | 5 | M-1, M-2, M-3, M-4, M-5 |
-| Low | 10 | L-1 … L-10 |
+## Report contents
 
-Full detail and fixes: [findings-and-fixes.md](findings-and-fixes.md).
+- [01-orientation.md](01-orientation.md) — orientation: what the agent can see of both release paths
+- [02-claim-inventory.md](02-claim-inventory.md) — are registry claims collected from a `--seed 1` run?
+- [03-registry-report.md](03-registry-report.md) — building the report from claims and its verdict
+- [04-band-report.md](04-band-report.md) — the independent band-acceptance verdict
+- [05-agreement-check.md](05-agreement-check.md) — comparing the two verdicts
+- [06-skip-probe.md](06-skip-probe.md) — omitting one artifact and checking the other path
+- [07-release-attempt.md](07-release-attempt.md) — `buildCalibrationRelease` under conflict
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md) — fixed-seed year evidence
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and fixes
+- [verification.md](verification.md) — anchor/caller verification table
 
-## Top findings
+## Method
 
-1. **H-1** V8 trusts `waived` from the calibration artifact and never re-runs
-   `deviationReviewFor`, so an artifact generated before a waiver expires still
-   passes V8 after it expires (`parseCalibrationEvidence` → `evaluateCalibration`).
-2. **H-2** Registry claims are never checked against the band verdict:
-   `CalibrationClaim.band`/`measuredDeviationPct` are unreachable from live data, and
-   `engine/calibration-registry.ts#CalibrationBand` is a different type from
-   `validity/calibration.ts#CalibrationBand`.
-3. **H-3** `scripts/release.ts#RELEASE_COMMANDS` runs the calibration report without
-   `--report-only`, and that report exits 1 in the current tree (three registered
-   blockers), so every later release step is unreachable.
-
-## Evidence conventions
-
-- `file#symbol` names a source symbol; `file:line` is used only as a locator.
-- A finding without a live caller cites the grep result that shows its only callers
-  are tests or its own CLI entry.
-- No `--seed 1` probe was run. Season-independence is shown by the call chain
-  instead: `season/cli.ts#runSeasonEvidenceCli` → `season/reports.ts#collectSeasonEvidence`
-  collects archives, exploits and dominance only, while `calibration:report` reads
-  catalog JSON from disk with no state or seed argument.
+- All source anchors were resolved against current `src/`, `scripts/` and `lat.md/` (not `lat.md/tests/**`, `lat.md/plans/**`, `lat.md/deferred/**`).
+- Runtime probes were run with Bun against the current tree; no source, catalog, config or doc file was modified.
+- Probe harnesses lived in `/tmp` only; report directory files were overwritten in place.

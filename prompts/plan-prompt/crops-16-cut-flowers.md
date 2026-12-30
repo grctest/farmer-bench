@@ -8,6 +8,7 @@ Read all non-test Markdown files directly under `lat.md/` (exclude `lat.md/tests
 
 Focus especially on:
 
+- `lat.md/flowers.md` — ornamental flower enterprise: catalog identity and bunch units, repeat-cut lifecycle, quality/storage/postharvest, cooler capacity and enterprise budget, markets and settlement.
 - `lat.md/crops.md` — Soil; Crop development; Yield and harvest; Planting timing and weather losses; Crop quality and rotation memory; Nutrients and fertilizer; Tillage strategy and field plans; the `flowering` stage and per-cut GDD basis.
 - `lat.md/crop-operations.md` — Interventions; Nutrient uptake and settlement; Hauling and storage; Quality grading; Valuation and moisture; Harvest losses and field history; repeat-cut bookkeeping.
 - `lat.md/land-water.md` — Soil texture, field capacity, wilting point, trafficability, drainage, irrigation timing for successive cuts on the same stand.

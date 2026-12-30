@@ -1,33 +1,19 @@
-# Gate 3 — Progressive and bounded (barley)
+# Gate 3 — Progressive and bounded
 
-Verdict: **Partial.** Shatter, storage shrink, bin mixing and DON are progressive and clamped; protein is a one-shot derived value; germination decay does not progress on malting/feed lots.
+**Verdict: Partial** (source-verified)
 
-Run identity: seed `1`, `standard`, `full`, `herd`, `baseline`, `standard`, `pragmatist`, 365 days (730 for rotation/Fusarium), `realism_v1` for zone/weather seams. Runtime **not re-probed**.
+**Bounded progression (working):**
 
-| Trace item | Evidence |
-|---|---|
-| Public tool/action and schema | `harvest_field` (skip), `manage_storage` (`store`, `dry_batch`, `aerate`), `sell_spot`/`settle_elevator` (read the decay). |
-| Registration / availability predicate | Phase-gated only. |
-| Handler | Harvest `createHarvestWorkOrder:233`; storage `src/farmbench/tools/registry/storage.ts:1225-1474`; sale `logistics.ts#settle_elevator:1406`. |
-| Engine mutation | Standing shatter `src/farmbench/engine/phenology.ts:804-817`; harvest shatter `src/farmbench/engine/crop-completion-harvest.ts#harvestShatterFactor:360`; Night shrink `src/farmbench/engine/drying.ts#grainNightShrinkLoss:726`; mixing `src/farmbench/engine/storage-logistics.ts#binMixingSpoilageShare:1217`; mycotoxin `src/farmbench/engine/drying.ts#mycotoxinRiskIndex:1330`. |
-| Scheduler / Night caller | `src/farmbench/engine/market-system.ts:602-775` (every Night); stored-quality `src/farmbench/engine/agronomy.ts:2194-2201`. |
-| Persisted state | `stand.shatterPct`, lot `quantity`/`valueCents`/`grade`/`storageQuality.storageLossPct`, `wetHoldingHours`, `coStoredMateRiskIndexes`. |
-| Observation / alert | Standing-shatter alert `src/farmbench/engine/observe-alerts.ts:1380-1397`; SILO_HEATING notice `market-system.ts:690-699`; storage status `grainTemperatureC` basis. |
-| Recovery action | Cut now; dry/aerate; isolate the wet lot (CO_STORAGE_ISOLATION_COST_CENTS). |
-| Buyer / disposal gate | `settlementGradeCapForLot` (`src/farmbench/engine/crop-quality.ts:2693`) and `settledLotPriceCents:476`. |
-| Ledger / NAV settlement | `postMarketRealizedLoss:143`; inventory value write-down; NAV `computeNav`. |
-| Exact source symbol | `src/farmbench/engine/timing-curves.ts#shatterLossFactor:699`, `#standingShatterPct:727`; `src/farmbench/engine/storage-logistics.ts#binSpoilageLossBu:1245`; `src/farmbench/engine/crop-quality.ts#germinationDecayPctPer30Days:2191`. |
-| Evidence class | **Source-verified**. |
+- **Protein** — `barleyProteinPctFromNitrogen` = `9.5 + (effectiveN − 60) × 0.022`, clamped 7–16 %; top-dress weighs 1.6, side-dress 1.2. Over-band (`> 12.5`) forces `feed` in `maltingBarleyQuality`. Verified values for soil N supply 20: 60 lb/ac → 9.94 %, 100 → 10.82 %, 160 → 12.14 %, 177 → 12.51 % (feed), 110 top-dress → 12.49 %, 120 top-dress → 12.84 % (feed).
+- **Shatter** — `standingShatterPct` (same curve as `shatterLossFactor`) accrues each Night past maturity with `Math.max(stand.shatterPct, ...)` so it is monotone and never resets; harvest `daysDelayed` adds the dryness term.
+- **Bin shrink** — `grainNightShrinkLoss` clamps `binMixingSpoilageShare` to `≤0.25` and `binSpoilageLossBu` to the lot quantity; `storage_sensitive` barley ages at ×1.5 days in `grainGradeAfterStorageDays`.
+- **Heating** — `siloHeatingRisk` requires moisture >15 %, temp >15 °C and >12 h holding; loss is `SILO_HEATING_LOSS_RATE_PER_DAY = 0.002`/day via `siloHeatingLossBu`.
+- **Germination decay** — `germinationDecayPctPer30Days` 12 (wet+overheated), 5 (either), 1 (dry/cool); `decayedGerminationPct` floors at 0; `advanceStoredCropQuality` demotes a malting lot to `feed` as soon as germination <95.
+- **DON** — clamped `0..1` `diseasePressure`; `donAdjustedMycotoxinRisk` clamps 0..100 and takes the max of storage and field risk; `MALTING_DON_REJECT_RISK_PCT = 50`.
+- **Grade aging** — `grainGradeAfterStorageDays`: `malting` → `feed` at 180 effective days, `sample` at 365 (`storage_sensitive` ×1.5 ⇒ 120 and ~243 calendar days).
 
-## Bounds verified
+**Gaps lowering the verdict:**
 
-- Standing shatter is `1 − shatterLossFactor(20%, days)` as a percent, monotone in days and floored at 0 by the factor (`timing-curves.ts:699-737`).
-- Night shrink is integer bushels (`Math.round` in `grainQualityDecayBu:992-1015`), the mixing share is capped at 0.25 (`storage-logistics.ts:1217-1223`), and cumulative storage loss is capped at 0.95 (`crop-quality.ts:1518`).
-- DON/mycotoxin is clamped 0–100 (`crop-quality.ts:1915-1927`), and germination decay is floored at 0 (`:2202-2213`).
-- Barley's `storage_sensitive` identity applies a 1.25× Night spoilage multiplier (`drying.ts:618,750-756`) and 1.5× grade-aging days (`crop-quality.ts:2838-2863`).
-
-## What does not progress
-
-- Protein does not drift over time; it is recomputed when a fertiliser pass completes and frozen in `proteinInputs` (`crop-operations.ts:618-659`).
-- Germination decay never runs for a `malting` or `feed` lot: `advanceStoredCropQuality` returns inside the malting/feed regrade branch (`crop-quality.ts:1522-1543`) before `decayedGerminationPct` (`:1557-1567`). At sale, `cropQualityRefusal` computes decay with `holdingDays` supplied by no caller (`market-sale-paths.ts:203-231`), so the elapsed-days term is always zero (`crop-quality.ts:2374-2394`).
-- The `overheated` input requires `lot.heatDamageApplied`, which needs a drying air temperature above 60 °C; the persisted dryer air temperature has no public setter and defaults to 60 °C (`drying.ts#effectiveDryingAirTempC:1920-1928`), and the helper `dryingHeatShare` has no caller (`tools/registry/infrastructure.ts:117`).
+1. **Early-planting calendar penalty missing (F5).** `calibratedPlantingCropForCrop('barley')` maps to `spring_grain` whose `optimalStartDay` is 91 (Apr 1) and `lateTiers` begin at 122 (May 2); the earlier catalog window end is Apr 25 (115). Planting before day 91 receives no date penalty (only the cold-seedbed `germinationFactor` path applies).
+2. **No unharvested carry-over marker for barley (F4).** `UNHARVESTED_HISTORY_MARKERS` contains only `pumpkin` and `dry_bean`; `withUnharvestedCarryoverMarker` is a no-op for barley, so the next year's `unharvestedCarryoverFitnessFactor` is neutral even after a skipped barley harvest.
+3. **Malting drying heat** — the dryer ceiling is `MAX_DRYING_AIR_TEMP_C = 60` for barley (F7); only dry beans get a lower 35 °C ceiling.

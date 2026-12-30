@@ -1,45 +1,57 @@
-# Stage 2 — Reference close
+# 02 — Reference close (`nightCloseSync`)
 
-## What works (source-verified)
+## Contract from the docs
 
-- `src/farmbench/engine/spatial/parallel/pool.ts#nightCloseSync` (lines 39–50) is the
-  single-threaded reference. Its caller chain for the published verdict is:
-  `scripts/validity-gates.ts:284` (`runProfile`) →
-  `src/farmbench/validity/performance.ts#runPerformanceProfile` (`:548`) →
-  `nightCloseSync(nightCloseInput)`. It is also called by
-  `scripts/bench/parallel-bench.ts:177,234,294`, `scripts/bench/year-proof.ts:131,160`,
-  `scripts/bench/parallel-workers.ts:41,222` (workers 0), the runner notice
-  `grid-tick.ts#shardParityNoticeForEntry:1530`, and the parity tests under `tests/unit/`.
-- It returns `{ value, workers: 0, fallback: true }` and computes `value` by calling exactly one
-  authority: `src/farmbench/engine/spatial/parallel/kernels.ts#referenceNightClose`
-  (`pool.ts:41-46`). `referenceNightClose` (kernels.ts:62–78) sums each raster through
-  `gridShardSum({ raster, layers, start: 0, end: raster.length })`, sums the herd through
-  `herdShardSum`, then divides by `cellsPerField × fields` and adds `herdSum / max(1, herd.length)
-  / 1000`.
-- `gridShardSum` (kernels.ts:27–45) is pure: it strides by `layers` and applies the fixed weights
-  `0.5 / 0.3 / 0.2` to three consecutive floats per cell. No RNG, no wall clock, no state write.
-- On the synthetic input the reference value and its `hashF32` digest are captured once
-  (`performance.ts:548-549`) and reused for every shard count in the sweep.
+- `lat.md/spatial-realism.md#Parallel determinism and caching`: "`nightCloseSync` is the reference path".
+- `lat.md/spatial-internals.md#Shards and reference close`: "`referenceNightClose` is the single-threaded truth, with `hashF32` hashing results for parity checks."
+- `lat.md/validity.md#Performance profile evidence`: the grid case "checks `nightCloseSync` (the `--workers=0` fallback, `workers: 0`, `fallback: true`) against `nightCloseShardedInline`".
 
-## What is broken or missing for an agent
+## Source
 
-- The reference is a *synthetic scalar fold*, not the live Night close. The live engine path is
-  `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState` → `closeDayCell`
-  (`grid-tick.ts:1433`, imported at `:61`), documented in `lat.md/spatial-realism#Grid truth` and
-  `lat.md/validity.md#Performance profile evidence`. An agent cannot call `nightCloseSync` through
-  any tool; it exists only for the harness, the bench and the opt-in notice.
-- The reference's digest is published only through the harness; the similarly-named
-  `pool.ts#verifyNightCloseParity` (lines 164–175) uses `checksumScalar` (6 dp), a different
-  comparison (see finding M1).
+`src/farmbench/engine/spatial/parallel/pool.ts:39`:
 
-## How to fix
+```ts
+export function nightCloseSync(input: NightCloseInput): NightCloseResult {
+  return {
+    value: referenceNightClose(input.rasters, input.layers, input.herd, input.cellsPerField),
+    workers: 0,
+    fallback: true,
+  };
+}
+```
 
-- Keep `referenceNightClose` as the single authority (it already is). If the benchmark wants the
-  published verdict to cover the live close, add a harness case that drives
-  `applyGridTickToState`/`closeDayCell` directly, or explicitly rename the verdict to
-  "synthetic night-close reference parity" so agents do not equate it with engine Night settlement.
+`referenceNightClose` (`src/farmbench/engine/spatial/parallel/kernels.ts:62`) is a plain sequential reduction:
 
-## Evidence
+- for each raster: `acc += gridShardSum({ raster, layers, start: 0, end: raster.length })`
+  (`gridShardSum` reads `raster[i] * 0.5 + raster[i+1] * 0.3 + raster[i+2] * 0.2`, striding by `layers`),
+- then `herdSum += herd[i]`,
+- returns `acc / (cellsPerField * fields) + herdSum / max(1, herd.length) / 1000`.
 
-source-verified (`pool.ts#nightCloseSync` :39-50 → `kernels.ts#referenceNightClose` :62-78 →
-`performance.ts:548-549`; live path `grid-tick.ts:1433`). Runtime not re-probed.
+`hashF32` (`kernels.ts:84`) is FNV-1a over **float64** bytes (`DataView.setFloat64`) — 8 bytes per value, despite the `F32` name. The doc's "float64-byte digest" wording matches the implementation; the symbol name does not.
+
+## Runtime evidence (`--seed 1`, synthetic input identical to `syntheticNightCloseInput` in `performance.ts`)
+
+`probes/probe-01-parity-identity.seed1.ts` → `.out`:
+
+```
+== synthetic performance input (1024 cells, 1 layer, 128 herd) ==
+sync.value=0.8499602575533354 workers=0 fallback=true
+referenceNightClose==sync.value: true
+sync checksumScalar=0.84996 hashF32=1c06dbaa
+```
+
+The parsed detail (`workers: 0`, `fallback: true`, `value: 0.8499602575533354`, digest `1c06dbaa`) matches the `parity` block published by `runPerformanceProfile` in probe 03.
+
+`verifyNightCloseParity({...input, shardCount: 4})` also returns
+`{"syncChecksum":0.84996,"shardedChecksum":0.84996,"identical":true,"workers":4}` — but that helper has **no caller** anywhere in `src/`, `scripts/` or `tests/` (only its declaration; documented as such in `lat.md/spatial-internals.md#Shards and reference close`). It is a dead exported helper.
+
+## What works / what is broken for an AI agent
+
+- **Works:** the reference is a pure, deterministic function of its input; it has no side effects, no RNG, no wall-clock; `nightCloseSync` is exactly `referenceNightClose`; `hashF32` is stable. Both are exercised only by the performance profile, the bench, the opt-in notice, and tests.
+- **Missing for an agent:** nothing on the public tool surface calls or exposes the reference close. An agent cannot run it (no tool), cannot see its digest (no field in `get_grid_status`), and cannot compare it to the sharded path.
+- **Dead helper:** `verifyNightCloseParity` (`pool.ts:164`) is exported but has no live caller — a published helper with no caller.
+
+## Fix
+
+- Either delete `verifyNightCloseParity` or route the performance parity loop through it so the "parity helper" the docs advertise is the one the gate actually executes.
+- Add a read tool (or a read-only field in `get_grid_status`) that returns `{value, digest}` for `nightCloseSync` on a supplied bounds-free summary so an agent can sanity-check the reference; or explicitly document that this seam is operator-only.

@@ -1,0 +1,71 @@
+{
+  "probe": "result-record-schema-drift",
+  "seed": "1",
+  "manifestPath": "/tmp/rps-probe/data365/seasons/~probe-seed1-365/manifest.json",
+  "allowedNavKeys": [
+    "apiary",
+    "automationAssets",
+    "cash",
+    "certificationNavCents",
+    "complianceLiabilityNavCents",
+    "coopEquity",
+    "debt",
+    "ecosystemCredits",
+    "ecosystemCreditsNavCents",
+    "environmentalQuality",
+    "growingCrops",
+    "infrastructureAssetNavCents",
+    "inventory",
+    "land",
+    "landEnterpriseReceivable",
+    "leaseRentLiability",
+    "livestock",
+    "machinery",
+    "manureFacilityNavCents",
+    "margin",
+    "obligations",
+    "perennialStands",
+    "prepaidExpenses",
+    "receivables",
+    "sensors",
+    "structures",
+    "termLoanDebt",
+    "total",
+    "waterRights",
+    "weanedHeadPremium"
+  ],
+  "attempts": {
+    "probe-seed1-365:mock-model:1:1": {
+      "outcome": "agent_failure",
+      "failureClass": "harness_error",
+      "extraOpeningKeys": [
+        "fieldTileNavCents",
+        "npcCapacityAdjustmentCents"
+      ],
+      "extraTerminalKeys": [
+        "fieldTileNavCents",
+        "npcCapacityAdjustmentCents"
+      ],
+      "validation": {
+        "ok": false,
+        "message": "Invalid run result record: /score/opening must NOT have additional properties; /score/opening must NOT have additional properties; /score/terminal must NOT have additional properties; /score/terminal must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties"
+      }
+    },
+    "probe-seed1-365:mock-model:1:1:replacement": {
+      "outcome": "agent_failure",
+      "failureClass": "harness_error",
+      "extraOpeningKeys": [
+        "fieldTileNavCents",
+        "npcCapacityAdjustmentCents"
+      ],
+      "extraTerminalKeys": [
+        "fieldTileNavCents",
+        "npcCapacityAdjustmentCents"
+      ],
+      "validation": {
+        "ok": false,
+        "message": "Invalid run result record: /score/opening must NOT have additional properties; /score/opening must NOT have additional properties; /score/terminal must NOT have additional properties; /score/terminal must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties"
+      }
+    }
+  }
+}

@@ -76,7 +76,7 @@ Write results to `prompt_results/agent-readiness-v6/breeding-genetics-farmer/`, 
 
 ## Current implementation notes (post-remediation)
 
-New/relevant symbols: `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`, `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP`.
+New/relevant symbols: `src/farmbench/engine/livestock-breeding.ts#gestationLossProbability`, `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty`, `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP`.
 Changed files: `src/farmbench/engine/livestock-breeding.ts`, `src/farmbench/engine/livestock-cohorts.ts`, `src/farmbench/engine/livestock-sale-gate.ts`, `src/farmbench/tools/livestock/registry-livestock.ts`.
 Resolved since audit: BG-17 (correct public sale surface), BG-15 `ledgerBreedingCandidates` is the ledger-sourced candidate authority, and BG-16 (`advancedReproductionAlerts` now sets `enablingTool: 'get_advanced_reproduction_status'`).
 Still open (High): F-BG-09 - the embryo-donor stamp (`embryoDonorGenetics`) is set on a successful transfer but never cleared, so every later calf from that herd inherits the donor EPDs, dam id and inbreeding coefficient.

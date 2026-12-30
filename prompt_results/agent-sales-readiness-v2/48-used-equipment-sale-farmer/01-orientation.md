@@ -1,39 +1,60 @@
-# Stage 1 — Orientation: what an agent can see before a used-equipment sale
+# Stage 1 — Orientation
 
-Audit lens: an AI agent running a machinery-trading farm for a 365-day season through tool calls. It buys and repairs a machine, checks condition-scaled resale helpers, lists/sells through the public tool, and reconciles gain or loss against cash and NAV.
+Does `buildObservation` surface machine condition, book value and resale estimate before a sale?
 
-## Design intent
+## What the docs promise
 
-- `lat.md/machinery-labor.md#Machinery wear` states that resale value and repair quotes scale from a stable `fullConditionValueCents` basis rather than from the current resale value, so repairing a low-condition machine cannot compound NAV.
-- `lat.md/machinery-labor.md#Acquisition and auctions` names `buyMachine`/`sellMachine` as the ownership-change pair, `auctionSettlement` as the auction authority, and explicitly notes that the observation auction mark books from `machineBookValueCents` while settlement passes `fullConditionValueCents` into `auctionRealisedGrossCents` — "a displayed mark can differ from the settled hammer even though settlement has one authority".
-- `lat.md/scoring.md#NAV and outcomes` makes `computeNav` the holding mark, with `forcedLiquidationNav` applying `FORCED_LIQUIDATION_HAIRCUTS`; the machinery bucket is a NAV asset.
-- `lat.md/tool-catalog.md#Machinery and labor` places machinery tools at orders 43–72.5 (status 43, buy 44, sell 45, maintenance 47, lease 68, hire contractor 72).
+- `lat.md/machinery-labor.md` (Machinery wear): each machine carries a stable
+  `fullConditionValueCents` basis; resale value scales from that basis.
+- `lat.md/machinery-labor.md` (Acquisition and auctions): `sellMachine` moves
+  ownership.
+- `lat.md/scoring.md` (NAV and outcomes): the machinery NAV bucket reads the
+  persisted `resaleValueCents` through `withRecomputedResale`.
 
-## What is actually surfaced
+## What the code does
 
-| Surface | Fields | Source |
-| --- | --- | --- |
-| Observation sale slice | machines: `machineId`, `quoteCents` (engine quote at the current clock), `bookCents`, `enablingTool: sell_machine` | `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (machine rows at lines 1889–1899), assembled into `farm.sales` in `observe-views.ts` (~5338) and `observe.ts` (~4353) |
-| Observation infrastructure slice | `infrastructure.machines`: `machineId`, `condition`, `grounded`, `available`, `laidUp`, `layUpStructureId`, `readyTick`, `enablingTool` when grounded | `src/farmbench/engine/observe-views.ts#projectInfrastructureView` (2778; machines at ~2802–2822), assembled as `observation.infrastructure` by `observe.ts` (~4622) |
-| `get_machinery_status` | `condition`, `resaleValueCents`, `fullConditionValueCents`, `bookValueCents`, `saleQuoteCents`, `estimatedAgeYears`, `conditionAtResaleCents`, delivered/available day, service hours, leased/lease expiry, laid-up flags, repair resume ids | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, `get_machinery_status` entry (fields at lines ~780–830) |
-| Tool availability | `sell_machine` is registered at order 45, phase `M/A/E`, with no `available(state)` predicate | `src/farmbench/tools/registry/machinery.ts` (entry at 1457–1606) |
+Three pre-sale surfaces exist:
 
-The fixed-seed probe confirms the orientation surface is populated on a real opening state: machinery bucket 5,130,000¢ of NAV 22,511,000¢ across 10 machines, with quote/book pairs readable for every machine.
+1. **`get_observation` → `sales.assetSales.machines`**
+   (`src/farmbench/engine/observe-views.ts:2793-2804`) publishes per machine
+   `machineId`, `quoteCents` (`realisticResaleValueCents`), `bookCents`
+   (`machineBookValueCents(machine)` **without** the equipment ledger balance)
+   and `enablingTool: 'sell_machine'`. It is capped at
+   `SALES_SLICE_LIMIT = 4` (`src/farmbench/engine/observe-views-slices.ts:109`)
+   and carries **no condition**.
+2. **`get_observation` → `infrastructure.machines`**
+   (`src/farmbench/engine/observe-views.ts:4002`) publishes `condition`,
+   `grounded`, `available`, `laidUp`, `readyTick` for **all** machines, no money.
+3. **`get_machinery_status`**
+   (`src/farmbench/tools/registry/machinery.ts:645`) publishes the full
+   money/condition row: `condition`, `engineHours`, `resaleValueCents`,
+   `fullConditionValueCents`, `bookValueCents`, `saleQuoteCents`,
+   `conditionAtResaleCents`, `estimatedAgeYears`.
 
-## What works
+## Live-caller chain
 
-- Before a sale the agent can see machine condition (`observation.infrastructure.machines`), book value and a condition-derived resale estimate (`observation.sales.assetSales.machines`), and a much richer status view on demand.
-- The sale opportunity names its enabling tool (`sell_machine`) and the status view names `repair_machine` when a machine is grounded (`condition < 40` or `outOfService`), so an agent can find the repair→sell path.
-- The tools are phase-gated consistently with `lat.md/simulation.md#Phase clock`: `sell_machine` runs mornings/afternoon/evening, never on the non-interactive Night.
+`get_observation` tool → `buildObservation` → `observe-views` asset-sales slice
+(`observe-views.ts:2793`) → `realisticResaleValueCents` / `machineBookValueCents`
+(`src/farmbench/engine/machinery.ts:569`, `:1996`); and `get_machinery_status`
+tool → `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:645`)
+→ the same helpers.
 
-## What is broken or missing for an AI agent
+## Probe (`--seed 1`, fixed, tick 0)
 
-1. **The sale slice omits `condition`.** `sales.assetSales.machines` publishes quote and book but not the condition that drives the quote; condition lives in a different slice, so an agent must join two views (`observe-views.ts` 1889–1899 vs ~2802–2822) or call `get_machinery_status`.
-2. **Two age bases in one status payload.** `get_machinery_status` publishes `saleQuoteCents: machineSaleQuoteCents(machine)` (hours-proxy age) next to `estimatedAgeYears: machineAgeYearsAt(machine, state.clock)` (calendar age) at machinery.ts:816/819. Settlement uses the clock (`sell_machine`, machinery.ts:1522). See stage 5.
-3. **No buyer-terms or grade outcome exists for used equipment.** The only pre-sale terms are the fixed house settlement (3% commission + 15,000¢ transport, `auctionSettlement`) or the seeded auction. There is no dealer bid, negotiation, or grade outcome for a machine, and `COUNTERPARTY` (`src/farmbench/engine/reputation.ts` 16–40) has no dealer key, so no buyer standing is read or moved. That is a deliberate narrowness, but it means the persona's "buyer terms" stage has nothing to reconcile.
+- `get_observation`: `sales.assetSales.machines` returned **4 of 10** opening
+  machines (`chisel_plow_12ft`, `combine_class7`, `corn_header_8row`,
+  `field_cultivator_15ft`) with `quoteCents`, `bookCents`,
+  `enablingTool: "sell_machine"`; no condition.
+- `get_observation`: `infrastructure.machines` returned all 10 with `condition`
+  (e.g. `utility_tractor_75` condition 65).
+- `get_machinery_status`: all 10 with condition and every quote field.
+- Sale-slice `bookCents` for `combine_class7` was **9,166,667**, but the same
+  machine settles at `bookValueCents = 0` (see stages 3 and 6).
 
-## How to fix
+## Verdict
 
-- Add `condition`, `fullConditionValueCents` and `delivered` to the machine rows in `buildSalesObservationSlices` (`observe-views.ts` ~1889) so one read carries the full quote chain.
-- Pass `state.clock` into the status tool's `machineSaleQuoteCents` call (`machinery.ts:816`) or drop acquisition-date aging from settlement so one age authority is used everywhere.
-- If a buyer market is intended for this persona, add a dealer/auction counterparty with a persisted standing key; otherwise document the house-liquidation-only contract in the prompt and the tool description.
+**Partial.** Condition, book basis and resale quote are observable, but only by
+combining two tools; the sales slice truncates to 4 rows, omits condition, and
+its `bookCents` is a pre-cap basis that `sell_machine` will not use. Evidence:
+`runtime-probed` (seed 1) + `source-verified`. See findings F-03, F-05.
+

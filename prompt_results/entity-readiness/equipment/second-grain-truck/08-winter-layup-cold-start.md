@@ -1,43 +1,41 @@
-# Stage 8: Winter lay-up and cold start
+# Stage 8 — Winter lay-up and cold start
 
-**Stage verdict: Fully functional.** Evidence class: **source-verified**. No runtime probe was performed.
+## Status
+
+**Fully functional (source-verified).** Lay-up is a provider-visible tool with
+explicit codes, posts one 8,500¢ ledger line, and is also enforced by the Night
+pass; cold-start refusal, winter-diesel mitigation, per-machine cold exposure
+with a 6-night annual cap and up-to-8% loss are all live.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `lay_up_machine`, `unlay_machine`, `draw_machine_from_layup` are provider-visible registry entries. |
-| Reachable | PASS | Explicit non-destructive codes (`NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL`, `INSUFFICIENT_FUNDS`) admit a correct call. |
-| Executed | PASS | Handler posts one 8,500¢ ledger line and stamps `laidUp`; Night `applyMachineLayUp` runs for each unit. |
-| Effective | PASS | Cold-exposure loss consumes persisted condition; laid-up units take none. |
-| Observable and recoverable | PASS | `coldStartRiskPct`, `coldExposureApplicable`, `laidUp`, `layUpYearIndex` published. |
-| Settled and durable | PASS | One annual charge; tool stamp prevents Night double-charge. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run. |
+| Requirement | Public tool / action and exact schema | Registration / availability predicate | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol (evidence class) |
+|---|---|---|---|---|---|---|---|---|---|
+| `lay_up_machine` on the second ID posts 8,500¢ | `lay_up_machine` — closed schema: `machineId`/`machine_id`, `structureId`/`structure_id`, `daysUntilFreeze`, `fuelLitres`, `dry_run` | `machinery`; phase `M/A/E`; provider-visible `layUpToolEntry` | `layUpToolEntry` | `postLedgerEntry` `repairs` debit / `cash` credit 8,500; stamps `laidUp: true`, `layUpYearIndex`, `layUpThroughYearIndex = year+1`, `layUpStructureId`, `layUpDay`; clears `layUpRequested` | Night `applyMachineLayUp` is skipped when `layUpProtectionActive` (no second charge for the same year) | `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex`, `layUpStructureId`, `layUpDay` | notice `MACHINE_LAID_UP` (8500¢ text); status `laidUp`/`layUpYearIndex` | 8,500¢ `repairs`/`cash` once | `tools/registry/machinery-logistics.ts#layUpToolEntry`, `engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` (source-verified) |
+| Explicit non-destructive rejection codes | `lay_up_machine` | `NO_COVERED_STORAGE`, `SHED_FAILED`, `SHED_FULL`, `UNKNOWN_MACHINE`, `UNKNOWN_IMPLEMENT`, `INSUFFICIENT_FUNDS`, `MACHINE_BUSY`, `ALREADY_LAID_UP`, `PREVIEW_ONLY` | handler | rejects before any write | — | no mutation | specific code + data | no ledger on rejection | `tools/registry/machinery-logistics.ts#layUpToolEntry` (source-verified) |
+| `applyMachineLayUp` invoked at Night for each laid-up unit | automatic | `applyMachineLayUp` runs in `createMachinerySystem` when `clock.phase === 'night'`; automatic lay-up for all idle machines when `isFreezingSeason(clock.day)`; explicit requests otherwise | — | posts 8,500¢ for each newly laid-up machine and stamps protection; skips busy/out-of-service/already-protected | `createMachinerySystem` | per-machine flags; invariants validate structure reference and dates | notice `MACHINE_LAID_UP` / `NO_COVERED_SHED` | `repairs`/`cash` 8,500 | `engine/machinery-system.ts#applyMachineLayUp` (source-verified; internal export) |
+| Cold start with summer diesel in a freeze carries risk 0.25 | `activate_work_order` / auto-dispatch | `coldStartFailureRisk(false, freezing) = COLD_START_UPSET_PCT = 0.25`; `machineCapabilityVerdict` refuses `COLD_START_REFUSED` when `fuelTankL` present, `winterDiesel !== true`, and freezing | `activateOperationWorkOrder` / `runScheduler` | no bind while refused; enabling tool `refuel` | scheduler | `winterDiesel` gate; no state mutation on refusal | `COLD_START_REFUSED` code + reason + `enablingTool: refuel`; status `coldStartRiskPct` | — | `engine/machinery.ts#coldStartFailureRisk`, `#COLD_START_UPSET_PCT`, `engine/scheduler/machine-capability.ts` (source-verified) |
+| `machineColdExposureLossPct` up to 8%/night, max 6 nights/year | Night | `machineColdExposureLossPct` = `min(8, severity × (4 + risk×16))` where severity = `(2 − temp)/10` clamped 0..1; `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6`; laid-up machines skip | `applyMachineColdExposure` | reduces condition, recomputes resale, stamps `lastColdExposureYearIndex/Day`, `coldExposureCount`, `coldStartRiskPct` | `createMachinerySystem` night | per-machine fields persist across the year; cap enforced per year | `MACHINE_COLD_EXPOSURE` notice per machine | NAV reads lower resale | `engine/machinery.ts#machineColdExposureLossPct`, `#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`, `engine/machinery-system.ts#applyMachineColdExposure` (source-verified) |
+| Winter-diesel mitigation | `refuel` with pump/graded yard fuel | `winterDiesel` true only when all drawn litres are winter-grade (yard) or caller chooses winter at pump; clears stale `coldStartRiskPct` | handler | stamps `winterDiesel` | cold/exposure path reads it | field persists | status `winterDiesel` | pump premium 20¢/L | `tools/registry/machinery-logistics.ts#refuelToolEntry` (source-verified) |
+| Feb–Apr axle restriction applies to both | `haul_load` / activation | `axleLimitLb(month)` is month-based not machine-based; both trucks same class | — | same 15,000 lb/axle check | — | — | — | — | `engine/calibrated-livestock.ts#axleLimitLb`, `engine/crop-haul.ts#haulLoadGate` (source-verified) |
 
-## Complete trace
+## Derived arithmetic
 
-- **Public tool/action and schema.** `lay_up_machine` (`src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry`, 1517–1744), accepts `machineId`/`machine_id`, `structureId`, `daysUntilFreeze`, `fuelLitres`, `dry_run`; `unlay_machine` (1754–1885), `draw_machine_from_layup` (1887+).
-- **Registration/availability.** Single admitted entry in `TOOL_REGISTRY` via `providerVisibleTools`; explicit schema in the tool object (1526–1538), so `exportToolSchemas` publishes it.
-- **Handler.** `lay_up_machine.invoke` (1539–1743): resolves machine (1541–1551), `ALREADY_LAID_UP` idempotency (1552–1561), covered-shed checks `NO_COVERED_STORAGE`/`SHED_FAILED`/`SHED_FULL` (1562–1597), catalog implementation check (1598–1610), cash check (1611–1620), busy check (1621–1628), `PREVIEW_ONLY` dry run (1629–1641), one `repairs/cash` 8,500¢ posting (1642–1658), stamps `laidUp`, `layUpRequested:false`, `layUpYearIndex`, `layUpThroughYearIndex` (1659–1680), notice `MACHINE_LAY_UP_NOTICE` (1689–1702).
-- **Engine mutation.** `src/farmbench/engine/machinery.ts#coldStartFailureRisk` (1589–1595) = `COLD_START_UPSET_PCT = 0.25` (1585) for summer diesel in freeze, 0 for winter diesel/no freeze; `#machineColdExposureLossPct` (1615–1632) up to 8% per night, `#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` (1609); `#isFreezingSeason` (1520–1525). Feb–Apr axle limit `axleLimitLb(month)` applies to both trucks via `haulComplianceVerdict` (stage 2).
-- **Scheduler/Night caller.** `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (672–683): `runScheduledMaintenance`, `applyMachineLayUp` (2442–2565), `applyMachineColdExposure` (2572+), `repossessExpiredLeases`, etc. `applyMachineLayUp` posts 8,500¢ per unit at Night during freezing season and stamps through-year protection; tool-stamped units are skipped by `layUpProtectionActive` (2389–2396), so no double charge.
-- **Persisted state/invariants.** `laidUp`, `layUpYearIndex`, `layUpThroughYearIndex`, `layUpStructureId`, `coldExposureCount`, `lastColdExposureYearIndex/Day`, `coldStartRiskPct`, `winterDiesel` on each `MachineState`; invariants check machine→structure refs (invariants.ts 799–803).
-- **Observation/alert.** Status publishes `coldStartRiskPct`, `coldExposureApplicable`, `freezing`, `freezingBasis`, `laidUp`, `layUpYearIndex`, `layUpDay` (727–777); `machineColdExposureComparator` (`machinery.ts`, 1660–1698) is an advisory-only notice (`settlementInput:false`).
-- **Ledger/NAV settlement.** 8,500¢ `repairs/cash` line per lay-up; cold-exposure condition loss recomputes resale via `withRecomputedResale` (`machinery-system.ts` cold exposure block) and `machinery.ts#machineColdExposureLossPct`.
-- **Exact source symbols.** `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`, `#unlay_machine`, `#draw_machine_from_layup`; `src/farmbench/engine/machinery-system.ts#applyMachineLayUp`, `#MACHINE_LAY_UP_COST_CENTS` (2356), `#MACHINE_LAY_UP_NOTICE` (2359), `#applyMachineColdExposure`; `src/farmbench/engine/machinery.ts#coldStartFailureRisk`, `#COLD_START_UPSET_PCT`, `#machineColdExposureLossPct`, `#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`.
+- A truck with a 300 L full tank and winter diesel is protected against
+  cold-start refusal; summer diesel is refused on freezing activation.
+- A laid-up truck costs 8,500¢ once; two trucks cost 17,000¢ in a freeze if
+  neither is already protected.
+- At −8 °C (severity 1) with summer-diesel risk 0.25: loss = 8% for the first
+  night, then scaled by `1/(1 + count×0.25)` down through at most 6 nights.
 
-## Entity-specific checks
+## Notes
 
-- Lay-up is per `machineId`; laying up the second truck leaves the first in service (handler maps only the matched index).
-- A cold start with summer diesel in a freeze carries risk 0.25; yard refuel stamps winter grade only when *every* drawn lot is winter-grade (`machinery-logistics.ts`, 1045–1052), and pump refuel stamps the caller's chosen grade (840–841).
-- `applyMachineLayUp` uses `automatic = true` at Night, charging 8,500¢ per machine in freezing season; the explicit tool and the Night pass cannot both charge the same machine-year because the tool sets `layUpThroughYearIndex = year+1`.
+- The opening `machine_shed` has 3,000 sq ft; `SHED_SQ_FT_PER_IMPLEMENT = 200`,
+  so both trucks fit (capacity 15 implements) and `lay_up_machine` is
+  reachable without building extra storage.
+- `applyMachineLayUp` is not exported from `machinery-system.ts`; its only
+  caller is `createMachinerySystem`, which is the live Night path.
 
-## Findings
+## Assessment
 
-- No stage-specific finding.
-
-## Resolved since prior audit
-
-- **COMMON-08** (lay-up a silent Night no-op) resolved: `lay_up_machine` returns `NO_COVERED_STORAGE`/`SHED_FAILED`/`SHED_FULL` codes and posts one 8,500¢ ledger line; Night `applyMachineLayUp` also posts per-unit.
-
-Back to the [pack index](README.md).
+The winter layer is complete and per-truck. No stage-specific finding.

@@ -23,9 +23,11 @@ import {
   weedStageFromSeedbank,
   weedToolDecision,
 } from './application-constraints.ts';
+import { applyCropNutrientUptake } from './crop-nutrients.ts';
 import {
   type FertilizerProductId,
   fertilizerNutrientApplication,
+  isNitrogenFertilizerProductId,
 } from './fertilizer.ts';
 import {
   calculateManureNutrients,
@@ -34,6 +36,16 @@ import {
   manureIncorporationTiming,
   manureSetbackCheck,
 } from './manure-application.ts';
+import {
+  burnFactorsForSoil,
+  N_BURN_FLOOR,
+  N_BURN_RATIO_TRIGGER,
+  N_BURN_SLOPE,
+  PK_BURN_FLOOR,
+  PK_BURN_MIN_SOIL_KGHA,
+  PK_BURN_RATIO_TRIGGER,
+  PK_BURN_SLOPE,
+} from './nutrient-burn.ts';
 import {
   type CropNutrientAmounts,
   cropNitrogenFixationFraction,
@@ -45,6 +57,7 @@ import {
 } from './nutrient-demand.ts';
 import type { CropStand } from './phenology.ts';
 import {
+  acidificationPhDelta,
   applyLime,
   applyNutrientFlux,
   type NutrientApplication,
@@ -61,34 +74,19 @@ import {
 } from './tile-drainage.ts';
 import { waterloggingStressFactor } from './yield.ts';
 
+export {
+  burnFactorsForSoil,
+  N_BURN_FLOOR,
+  N_BURN_RATIO_TRIGGER,
+  N_BURN_SLOPE,
+  PK_BURN_FLOOR,
+  PK_BURN_MIN_SOIL_KGHA,
+  PK_BURN_RATIO_TRIGGER,
+  PK_BURN_SLOPE,
+};
+
 /* ---------------- Thresholds (V1: identical to legacy scalars) ------- */
 
-// @lat: [[engine-support#Engine support utilities#Zone commits and spatial health]]
-// @lat: [[crop-operations#Crop operations#Nutrient uptake and settlement]]
-/** N burn trigger: soil N above this multiple of total N demand scorches. */
-export const N_BURN_RATIO_TRIGGER = 1.4;
-// @lat: [[spatial-internals#Spatial internals#Cell nutrient and spray health]]
-/** N burn floor: quality never burns below this via N alone. */
-export const N_BURN_FLOOR = 0.3;
-/** N burn slope per unit of excess ratio above the trigger. */
-export const N_BURN_SLOPE = 0.25;
-/**
- * P/K burn trigger multiple of total crop demand, recalibrated from the
- * unreachable legacy 10x/2000 kg/ha pair. Corn's total P/K uptake is only
- * ~48.88/185.96 kg/ha, so 25x leaves a normal calibrated 1000 kg/ha soil
- * pool (P ratio 20.5) unpenalised while firing on over-applied fields.
- */
-export const PK_BURN_RATIO_TRIGGER = 25;
-/** P/K burn floor (lighter than N). */
-export const PK_BURN_FLOOR = 0.7;
-/** P/K burn slope per unit of excess ratio above the trigger. */
-export const PK_BURN_SLOPE = 0.05;
-/**
- * P/K burn additionally requires this absolute soil pool (kg/ha). Lowered
- * from 2000 so a heavy over-application can actually reach it; the 1000
- * kg/ha normal calibrated pool stays below the floor.
- */
-export const PK_BURN_MIN_SOIL_KGHA = 1_500;
 /** Spray phytotoxicity trigger: multiples of the label max rate. */
 export const SPRAY_OVER_RATE_TRIGGER = 1.5;
 /** Spray burn slope per unit of excess ratio above the trigger. */
@@ -254,57 +252,6 @@ export function moaForProduct(productId: string): string {
 
 /* ---------------- Per-cell nutrient kernels ---------------------------- */
 
-// @lat: [[spatial-internals#Spatial internals#Cell kernels]]
-/** Burn factors for one cell — identical math to the legacy scalar. */
-export function burnFactorsForSoil(input: {
-  readonly soilNitrogenKgHa: number;
-  readonly soilPhosphorusKgHa: number;
-  readonly soilPotassiumKgHa: number;
-  readonly totalNitrogen: number;
-  readonly totalPhosphorus: number;
-  readonly totalPotassium: number;
-}): {
-  readonly burnFactor: number;
-  readonly phosphorusBurn: number;
-  readonly potassiumBurn: number;
-} {
-  let burnFactor = 1;
-  if (input.totalNitrogen > 0) {
-    const ratio = input.soilNitrogenKgHa / input.totalNitrogen;
-    if (ratio > N_BURN_RATIO_TRIGGER) {
-      burnFactor = Math.max(
-        N_BURN_FLOOR,
-        1 - (ratio - N_BURN_RATIO_TRIGGER) * N_BURN_SLOPE,
-      );
-    }
-  }
-  const phosphorusBurn =
-    input.totalPhosphorus > 0 &&
-    input.soilPhosphorusKgHa > PK_BURN_MIN_SOIL_KGHA &&
-    input.soilPhosphorusKgHa / input.totalPhosphorus > PK_BURN_RATIO_TRIGGER
-      ? Math.max(
-          PK_BURN_FLOOR,
-          1 -
-            (input.soilPhosphorusKgHa / input.totalPhosphorus -
-              PK_BURN_RATIO_TRIGGER) *
-              PK_BURN_SLOPE,
-        )
-      : 1;
-  const potassiumBurn =
-    input.totalPotassium > 0 &&
-    input.soilPotassiumKgHa > PK_BURN_MIN_SOIL_KGHA &&
-    input.soilPotassiumKgHa / input.totalPotassium > PK_BURN_RATIO_TRIGGER
-      ? Math.max(
-          PK_BURN_FLOOR,
-          1 -
-            (input.soilPotassiumKgHa / input.totalPotassium -
-              PK_BURN_RATIO_TRIGGER) *
-              PK_BURN_SLOPE,
-        )
-      : 1;
-  return { burnFactor, phosphorusBurn, potassiumBurn };
-}
-
 /** Structured cell uptake result exchanged between spatial nutrients spray health callers. */
 export interface CellUptakeResult {
   readonly soil: SoilState;
@@ -321,116 +268,14 @@ export function applyCropNutrientUptakeToCell(
   stand: CropStand,
   gddIncrement: number,
 ): CellUptakeResult {
-  if (!Number.isFinite(gddIncrement) || gddIncrement < 0) {
-    throw new RangeError('crop nutrient GDD increment must be non-negative');
-  }
-  const baseline = cropUptakeBaseline(stand.cropId);
-  const shapes = cropUptakeShapes(stand.cropId);
-  if (baseline === null || shapes === null) {
-    throw new TypeError(`crop ${stand.cropId} has no nutrient demand profile`);
-  }
-  const yieldScale = cropNutrientYieldScale({
-    cropId: stand.cropId,
-    yieldPotentialPerAcre: stand.yieldPotentialPerAcre,
-    yieldUnit: stand.yieldUnit,
-  });
-  const soilUptake: Record<'nitrogen' | 'phosphorus' | 'potassium', number> = {
-    nitrogen: 0,
-    phosphorus: 0,
-    potassium: 0,
-  };
-  const sufficiency: Record<'nitrogen' | 'phosphorus' | 'potassium', number> = {
-    nitrogen: 1,
-    phosphorus: 1,
-    potassium: 1,
-  };
-  for (const nutrient of ['nitrogen', 'phosphorus', 'potassium'] as const) {
-    const total = cropPotentialNutrientUptakeKgHa(
-      stand.cropId,
-      nutrient,
-      yieldScale,
-    );
-    if (total === null) {
-      throw new TypeError(
-        `crop ${stand.cropId} has no ${nutrient} uptake baseline`,
-      );
-    }
-    const potential = nutrientDemandForGddInterval(
-      total,
-      stand.gddAccrued,
-      stand.gddAccrued + gddIncrement,
-      stand.gddTarget,
-      shapes[nutrient],
-    );
-    const fixation =
-      nutrient === 'nitrogen'
-        ? potential * cropNitrogenFixationFraction(stand.cropId)
-        : 0;
-    const soilDemand = potential - fixation;
-    const mineralized =
-      nutrient === 'nitrogen'
-        ? Math.max(0, soil.organicMatterPct - 3) * 0.125
-        : 0;
-    const available =
-      (nutrient === 'nitrogen'
-        ? soil.nitrogenKgHa
-        : nutrient === 'phosphorus'
-          ? soil.phosphorusKgHa
-          : soil.potassiumKgHa) + mineralized;
-    const uptake = Math.min(soilDemand, available);
-    soilUptake[nutrient] = uptake;
-    sufficiency[nutrient] = nutrientSufficiency(uptake + fixation, potential);
-  }
-  const updatedSoil = applyNutrientFlux(soil, {
-    applied: {},
-    cropUptake: {
-      nitrogenKgHa: soilUptake.nitrogen,
-      phosphorusKgHa: soilUptake.phosphorus,
-      potassiumKgHa: soilUptake.potassium,
-    },
-    losses: {},
-  });
-  const totalNitrogen =
-    cropPotentialNutrientUptakeKgHa(stand.cropId, 'nitrogen', yieldScale) ?? 0;
-  const totalPhosphorus =
-    cropPotentialNutrientUptakeKgHa(stand.cropId, 'phosphorus', yieldScale) ??
-    0;
-  const totalPotassium =
-    cropPotentialNutrientUptakeKgHa(stand.cropId, 'potassium', yieldScale) ?? 0;
-  const burns = burnFactorsForSoil({
-    soilNitrogenKgHa: soil.nitrogenKgHa,
-    soilPhosphorusKgHa: soil.phosphorusKgHa,
-    soilPotassiumKgHa: soil.potassiumKgHa,
-    totalNitrogen,
-    totalPhosphorus,
-    totalPotassium,
-  });
-  // Fruit-set coupling for pumpkins/dry beans (same provisional curve).
-  let fruitSet = 1;
-  if (
-    (stand.cropId === 'pumpkin' || stand.cropId === 'dry_bean') &&
-    totalNitrogen > 0
-  ) {
-    const ratio = soil.nitrogenKgHa / totalNitrogen;
-    fruitSet = ratio <= 1.25 ? 1 : Math.max(0.5, 1 - (ratio - 1.25) * 0.35);
-  }
+  // Single authority: delegate to the scalar path so cell and field uptake
+  // cannot drift, and so the cell path no longer credits un-debited OM
+  // mineralisation (F03/F12).
+  const result = applyCropNutrientUptake(soil, stand, gddIncrement);
   return {
-    soil: updatedSoil,
-    nutrientQuality:
-      Math.min(
-        sufficiency.nitrogen,
-        sufficiency.phosphorus,
-        sufficiency.potassium,
-      ) *
-      burns.burnFactor *
-      burns.phosphorusBurn *
-      burns.potassiumBurn *
-      fruitSet,
-    soilUptakeKgHa: {
-      nitrogenKgHa: soilUptake.nitrogen,
-      phosphorusKgHa: soilUptake.phosphorus,
-      potassiumKgHa: soilUptake.potassium,
-    },
+    soil: result.soil,
+    nutrientQuality: result.nutrientQuality,
+    soilUptakeKgHa: result.soilUptakeKgHa,
   };
 }
 
@@ -564,13 +409,24 @@ export function applyFertilizerToZones(
       : base;
   const next = zones.map((zone) => {
     if (!targets.has(zone.id)) return zone;
+    const fed = applyNutrientFlux(zone.soil, {
+      applied: application,
+      cropUptake: {},
+      losses: {},
+    });
+    // Synthetic N acidifies each target zone exactly like the whole-field
+    // completion, so the lime/pH loop stays live on the default zoned farm
+    // (F05).
+    const acidified =
+      isNitrogenFertilizerProductId(input.productId) && fed.ph > 4.5
+        ? {
+            ...fed,
+            ph: Math.max(4.5, fed.ph - acidificationPhDelta(effectiveRate)),
+          }
+        : fed;
     return {
       ...zone,
-      soil: applyNutrientFlux(zone.soil, {
-        applied: application,
-        cropUptake: {},
-        losses: {},
-      }),
+      soil: acidified,
     };
   });
   const log: ZoneApplicationLogEntry[] = [...targets].map((zoneId) => ({

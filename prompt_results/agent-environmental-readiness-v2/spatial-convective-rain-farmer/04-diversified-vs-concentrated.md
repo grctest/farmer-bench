@@ -1,51 +1,52 @@
-# Stage 4 - Diversified versus concentrated exposure
+# Stage 4 — Diversified versus concentrated exposure
 
-## What works (source-verified)
+Scope: does spreading fields change correlated flood and dry risk at settlement?
 
-- Because every field correlates against the same daily cell, two fields 1 km
-  apart share `exp(-1/8.5) = 0.89` of the convective factor while fields 30 km
-  apart would share 0.03 (the draw is only +/-5 km, so realistic separations
-  top out near 14 km and `exp(-14/8.5) = 0.19`). Spreading acreage across the
-  map really does decorrelate rain exposure, and the effect reaches soil water,
-  ponding, work windows and yield.
-- `get_spatial_exposure` (`src/farmbench/tools/registry/quotes.ts` 947-999,
-  registered at 1215) now gives the agent per-field centroids, every pairwise
-  distance and correlation, and an `averageCorrelation` concentration index.
-  This closes the previous M2 finding, and the committed reference artifact
-  `docs/reference/tools/observe-6.json` documents the tool.
-- The mechanism is symmetric: a field near the cell gets up to `1.8x`
-  convective rain, one far away `0.2x`, so a diversified farm trades flood risk
-  for a mix of wet and dry fields.
+## Promise from the docs
 
-## Gaps for an agent
+`lat.md/weather.md` and `lat.md/spatial-realism.md` — each field resolves weather from its own centroid; `lat.md/tool-catalog.md` — observation exposes the spatial reads. The audit prompt expects the agent to map fields, draw correlated storms, compare a diversified footprint against a concentrated one, and let settlement price the difference.
 
-- **No conservation / no disclosure (S7).** `fieldWeather` multiplies regional
-  precipitation per field; nothing renormalises across fields. The farm-wide
-  factor is `E[0.2 + 1.6 * r(d)]`, which is not 1 and varies with footprint
-  geometry, so changing the footprint changes total water supply as well as
-  risk sharing. (The previous report's claim that the mean falls below 1 is not
-  guaranteed at typical distances; non-conservation is the defensible defect.)
-- **No day-level exposure readout (S12).** The new tool is geometry-only: no
-  storm centroid, no distance/correlation for today, no realized rain. It also
-  silently returns every field for an unknown field id, and its
-  `averageCorrelation` is unweighted by acres.
-- **Geometry is not a farm fact (S6).** Parcels carry no location; a purchased
-  field's centroid is a hash of a post-purchase id; and `set_field_microclimate`
-  can move it arbitrarily at no cost. Diversification is therefore an arbitrary
-  coordinate choice, not a consequence of where the agent actually farms.
-- **The daily cell is i.i.d.** `convectiveCellForDay` depends only on
-  `(seed, day)` (weather.ts 384-396), so each day's storm is independent. Over
-  ~100 wet days the per-field seasonal totals regress toward the mean, and the
-  diversification value is mostly variance reduction on extreme days rather
-  than a durable annual-total edge.
-- Field count is fixed by the opening farm plus land purchases (`buy_land`,
-  leases.ts 768-1040), so diversification is a land-acquisition decision; the
-  previous report's "no in-run way to relocate" is now outdated because
-  `set_field_microclimate` exists (its schema gap is S4).
+## What the code actually does
 
-## Verdict
+- `src/farmbench/tools/registry/quotes.ts#getSpatialExposure` is the comparison tool: it returns `fields[].locationM`, every pair's `distanceKm` and `convectiveRainCorrelation` value, and `averageCorrelation` (1 when fewer than two fields).
+- `src/farmbench/tools/registry/quotes.ts#setFieldMicroclimate` persists a bounded `locationM` (±5,000 m) plus elevation/frost/drydown/hail profile. It writes no ledger entry, although its description says "priced" — it is a free relocation knob.
+- `src/farmbench/engine/observe-views.ts#projectFieldBlocks` publishes per-field `convectiveCorrelation` and `convectiveCellIntensity` in `weatherOutlook`, so a diversified vs concentrated comparison is readable without buying a paid read.
+- `src/farmbench/engine/observe.ts#buildObservation` carries the field blocks; the dispatcher fills `options.seed` from the session seed, so `weatherOutlook` is always populated in a session.
+- There is **no** correlation term in `agg`/yield settlement: `rg` finds no `correlat`-dependent settlement outside `calibrated-weather.ts`/`weather-field.ts`/`weather.ts`. Diversification acts only through the per-field weather values that feed `settleFieldWeatherAndSoil` and the per-cell grid.
 
-**Functional mechanism, improved decision support, still weak evidence.** The
-correlation is real and now partly readable; the attenuation and the
-agent-authored geometry mean an agent cannot yet verify a diversification
-benefit before committing capital.
+## Runtime probe (seed 1, `runtime-probed`)
+
+| Check | Result |
+|---|---|
+| Starting field | `F-001` at `(-1857, -2193)` |
+| After `buy_land(crp_ready_strip_35)` | `F-002` at `(-4238, -515)`, `2.91 km`, `correlation 0.710` |
+| After `set_field_microclimate(F-001, {xM:4000, yM:4000})` | `get_spatial_exposure` returned the new location; `get_field_microclimate` returned the new profile |
+| Seed-1 seasonal rain, 6 candidate fields | totals 207.9–228.8 mm, wet days 76–77, max dry streak 14 for every field |
+| Daily precipitation Pearson r (pairs 2.5–6.2 km apart) | 0.973–0.996 |
+| 120-day fallow soil-water divergence (10 km pair) | max 0.9 mm, mean 0.03 mm |
+
+## What works
+
+- The agent can read locations, pairwise distance and the implemented correlation `r(d)` before settlement, and can see how an edit moves `averageCorrelation`.
+- Field ids hash to different centroids, so a multi-parcel operation already produces a spatially spread footprint (six candidate fields range from 2.5 km to 6.2 km from `F-001`).
+- `weatherOutlook.convectiveCorrelation` is exposed on every field of the observation, with `enablingTool: 'get_weather_forecast'`.
+
+## What is broken or missing
+
+1. **Wet/dry timing is not decorrelated** (F-02, High). Because `dailyWeather` yields one shared `isWetDay`, a dry spell or wet week is identical everywhere; `fieldWeather` only scales amount by the convective share. The observed 14-day dry streak is identical for all six fields, and daily precipitation r is 0.97+. Diversification changes amount, not flood/dry timing — so the later-stage claim that spreading fields changes correlated flood and dry risk is only weakly true.
+2. **Relocation is free and can zero hail** (F-04, Medium). `set_field_microclimate` allows any `locationM` inside ±5,000 m and `hailRiskMultiplier: 0` with no cost or validation against parcel truth; it is documented as "priced" but no ledger call exists. An agent can dial its own correlation exposure and hail exposure.
+3. **No parcel-level spatial choice before purchase** (Low). The parcel catalog exposes no coordinates or expected field id/location; the agent only learns a new field's centroid after paying for it, unless it edits `locationM`.
+4. **No diversification metric** (Low). `get_spatial_exposure` returns `averageCorrelation` but not a labelled diversified-vs-concentrated verdict or pairwise spread summary the agent can act on.
+5. **Location edit does not always reach settlement** (F-04, Medium): with `microclimateGridCouplingEnabled` off (default), `locationM` reaches the scalar field weather but not the grid cell geometry.
+
+## Fixes
+
+- Address F-02 in `weather.ts#fieldWeather`/`dailyWeather`: draw the convective wet/dry component spatially (per field or per cell) and keep only the stratiform share shared; add a far-field diversification test.
+- Price or constrain `set_field_microclimate.locationM` and `hailRiskMultiplier`; validate against the parcel's published geometry; update the description to say whether it is a scenario override or a real decision.
+- Publish the parcel's future field id / location in the parcel catalog or a lease quote so the agent can compare footprints before buying.
+- Add a diversification summary (mean pairwise correlation, min distance, spread) to `get_spatial_exposure`.
+
+## Evidence
+
+- `Runtime-probed`: `get_spatial_exposure` after purchase and relocation; seed-1 seasonal rainfall and Pearson correlation; 120-day soil-water divergence.
+- `Source-verified`: `getSpatialExposure`, `setFieldMicroclimate`, `projectFieldBlocks`, `buildObservation`, search for correlation outside weather modules.

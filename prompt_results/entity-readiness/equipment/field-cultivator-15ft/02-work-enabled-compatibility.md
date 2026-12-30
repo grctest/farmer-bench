@@ -1,40 +1,64 @@
-# Stage 2 — Work enabled and compatibility
+# 2. Work enabled and compatibility
 
-**Stage verdict: Fully functional**
+## Scope
 
-## Claim under test
+A `till` work order must bind the cultivator, a tractor of at least 150 hp, an
+operator and an eligible field. Verify `checkMachineConfigure` enforces the
+horsepower floor with a specific rejection for an underpowered tractor, that
+`machineryToolEntries` exposes the attachment and that attach/switch time
+(0.5 h) is charged. Check there is no second shadow registration for `till`
+and that the 4.6 m implement cannot work unattached or on a field that forbids
+tillage.
 
-A `till` work order binds the cultivator, a ≥150 hp tractor, an operator and an eligible field; `checkMachineConfigure` enforces the horsepower floor with a specific underpowered rejection; `machineryToolEntries` exposes attachment; attach/switch time (0.5 h) is charged; there is no second shadow `till` registration; a 4.6 m implement cannot work unattached or on a no-till field.
+## Verdict
+
+**Fully functional** — binding, power floor, attachment requirement, switch
+time and no-till refusal are all live and non-destructive.
 
 ## Evidence matrix
 
-| Aspect | Finding | Exact source symbol / file | Evidence class |
-|---|---|---|---|
-| Power floor at configure | `checkMachineConfigure` returns `IMPLEMENT_INCOMPATIBLE` with reason ``implement needs ${requiredPowerHp} hp but the power unit offers ${powerHp} hp`` when `powerHp < requiredPowerHp` | `src/farmbench/engine/machinery.ts#checkMachineConfigure` (~L913-927) | source-verified |
-| Power floor at activation/dispatch | `machineCapabilityVerdict` refuses a tractor-mounted implement with no attachment and `required_power_hp` when the power unit has < required hp | `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` (~L590-607, ~L781-799) | source-verified |
-| Capability match | `checkMachineConfigure` refuses when `implementCapabilities` lacks `operation`; `machineCapabilityVerdict` checks attachment capabilities and fleet-wide `fleetCaps` | `machinery.ts#checkMachineConfigure` (~L928-939); `machine-capability.ts#machineCapabilityVerdict` (~L364-370, ~L768-777) | source-verified |
-| Implement cannot self-power | A tractor-mount implement cannot bind its own order without a real power unit | `machine-capability.ts` (~L574-589) | source-verified |
-| Attach/switch time (0.5 h) + 8 kph travel | `ATTACH_SWITCH_HOURS=0.5`, `SWITCH_TRAVEL_KMH=8`, charged on `attachChanged` | `machinery.ts#ATTACH_SWITCH_HOURS`, `#SWITCH_TRAVEL_KMH`, `checkMachineConfigure` switchHours/switchKm (~L777-783, ~L955-974) | source-verified |
-| Binding health gates (out of service, grounded, laid up, lease-expired, undelivered, due service) | `resolveFleetBinding` refuses each with `repair_machine`/`unlay_machine`/`buy_machine`/`schedule_maintenance` enabling tools | `src/farmbench/tools/registry/machinery-configure.ts#resolveFleetBinding` (~L46-135) | source-verified |
-| `machineryToolEntries` exposes attachment/configure | `configureMachineToolEntry` exported as `configureToolEntries` alias | `src/farmbench/tools/registry/machinery.ts#configureToolEntries` (~L98-103); `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry` | source-verified |
-| Bind gate used at activation and auto-resume | one verdict shared by `activate_work_order` and scheduler auto-dispatch | `machine-capability.ts#machineCapabilityVerdict` | source-verified |
-| Single `till` work-order creation path | `start_work_order` (default operation `till`) delegates to `createOperationWorkOrder`; no second direct till tool | `src/farmbench/tools/registry/scheduler.ts#start_work_order` (~L342-388); `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` (~L822) | source-verified |
-| No-till field refuses `till` | `TILLAGE_SYSTEM_CONFLICT` with `reason: NO_TILL_FORBIDS_TILL` | `src/farmbench/tools/registry-work-orders.ts` (~L967-978); `src/farmbench/engine/tillage-policy.ts#TILLAGE_FORBIDDEN_OPERATIONS`, `#tillageConflictReason` | source-verified |
-| Transport/hire contractor also gated | contractor `till` refuses no-till with `set_tillage_system` | `src/farmbench/tools/registry/machinery/hire-contractor.ts` (~L306-316); `src/farmbench/engine/coop-system.ts` (~L1040) | source-verified |
+| Stage element | Surface and schema | Registration / availability predicate | Handler → engine mutation | Persisted state + invariants | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Propose `till` order | `start_work_order {operation:"till", fieldId, acres, depthCm?, passes?, attachmentId?}`; schemaWithExtraArgs admits `depthCm` 0.1–20, `passes` 1–3, snake_case aliases | domain `scheduler`, phase `M/A/E`; single registration in `TOOL_REGISTRY` | `createOperationWorkOrder` → `planTillEffect` validates depth (0 < d ≤ 20) and integer passes (1–3) and, when both omit, leaves `effectData` undefined | `workOrders[]` entry with `status: 'proposed'`; no field, cash or soil mutation | refusal `VALIDATION_ERROR` on `depthCm`/`passes`; order count unchanged | none | `src/farmbench/tools/registry/scheduler.ts:347-392`; `src/farmbench/tools/registry-work-orders.ts:424-465` | `source-verified` |
+| No-till refusal | same `start_work_order` | tillage policy `tillagePolicyFor(field)` | `tillageSystemForbids(field, 'till')` → `TILLAGE_SYSTEM_CONFLICT` with `tillageSystem` and reason; no order appended | no mutation | notice code maps to `enablingTool: 'set_tillage_system'` | none | `src/farmbench/tools/registry-work-orders.ts:991-1001`; `src/farmbench/engine/tillage-policy.ts`; `src/farmbench/engine/observe-alerts.ts:5573` | `source-verified` |
+| Power floor at configure | `configure_machine {machineId, attachmentId, operation?, switchTravelKmh?}` | domain `machinery`, phase `M/A/E`; visible | `checkMachineConfigure({powerHp, requiredPowerHp, implementCapabilities, operation, nextAttachmentId})` compares `powerHp < requiredPowerHp` and returns `IMPLEMENT_INCOMPATIBLE` with reason `"implement needs 150 hp but the power unit offers 75 hp"` | refusal returns input state unchanged (no switch hours, no stamps) | response carries the reason string and engine `IMPLEMENT_INCOMPATIBLE` | none | `src/farmbench/engine/machinery.ts:894-960`; `src/farmbench/tools/registry/machinery-configure.ts:148+` | `source-verified`; committed test FC-01 |
+| Power floor at activation | `activate_work_order {id, machineId, attachmentId?, operatorId, headerId?}` | domain `scheduler`, phase `M/A/E` | `resolveMachineBinding` → shared `machineCapabilityVerdict`: `required_power_hp` 150 vs `power_hp` 75, and attachment capability must include `till` → `IMPLEMENT_INCOMPATIBLE`; a lone cultivator or a bare 150 hp tractor (no mounted `till` implement) is also refused | activation refused before any `workOrders[]`, field or cash mutation | same `IMPLEMENT_INCOMPATIBLE` code, `enablingTool: 'configure_machine'` | none | `src/farmbench/engine/scheduler/machine-capability.ts:143-720`; `src/farmbench/tools/registry-work-order-activation.ts:223+` | `source-verified`; committed test FC-01 |
+| Eligible field | `activate_work_order` (fieldId from order) | order's `fieldId` must exist in `state.fields` | field not trafficable → pause path (`WORK_ORDER_PAUSED`), unknown field → refund/cancel path; implementation-dependent | `workOrders[].status` unchanged on refusal | `reason` names the field problem, `enablingTool: 'manage_work_windows'` / `'advance_one_day'` | none | `src/farmbench/engine/scheduler/index.ts:978-1010` | `source-verified` |
+| Exact binding | `activate_work_order` | as above | `activateOperationWorkOrder` stamps `machineId` (tractor), `powerUnitId` (tractor), `configuredAttachmentId` (cultivator), `operatorId` | `workOrders[].powerUnitId === row_crop_tractor_150`, `configuredAttachmentId === field_cultivator_15ft` | activation response echoes the binding | none | `src/farmbench/engine/scheduler/work-orders.ts`; `src/farmbench/engine/scheduler/machine-capability.ts:143-720` | `source-verified`; committed test FC-14 |
+| Attachment switch hours | `configure_machine` | active order must exist for accrual | when a live (active/reserved) order exists, stamps `switchHoursPending` += `switchHours` (0.5 h) and `switchKm`; preview mode changes no order | order carries `switchHoursPending: 0.5`; scheduler debits pending switch hours before productive work (`scheduler/index.ts:1107-1124`) | response returns `switchHours` and `switchKm` | switch hours consume productive time, therefore operator hours and fuel | `src/farmbench/tools/registry/machinery-configure.ts:760-800`; `src/farmbench/engine/scheduler/index.ts:1107-1124`; `ATTACH_SWITCH_HOURS` in `src/farmbench/engine/machinery.ts` | `source-verified`; committed test FC-12 |
+| No shadow registration | registry | `providerVisibleTools` / `TOOL_REGISTRY` | `rg` finds one `start_work_order` and one `activate_work_order`; `till` is a service accepted by `hire_contractor` (a contractor path, not a second machine registry entry) | n/a | n/a | n/a | `src/farmbench/tools/registry.ts:1006-1240` | `source-verified` |
 
-## Full trace
+## Trace
 
-- **Public tool / action.** `start_work_order {operation:'till', fieldId, depthCm, passes, ...}` creates the proposed order; `configure_machine {attachmentId, machineId, ...}` attaches/validates; `activate_work_order {workOrderId, machineId, operatorId}` binds resources. Schema for `start_work_order` exposes `depthCm` (0.1–20) and `passes` (1–3) via `schemaWithExtraArgs`.
-- **Registration/availability.** `schedulerToolEntries` and `machineryToolEntries` are each spread once into `orderedTools`; names unique; domain `scheduler`/`machinery`; phase `M/A/E` (catalog `availableToolsForState` gates by phase/prerequisite/available).
-- **Handler → engine mutation.** `configure_machine` resolves catalog rows, calls `checkMachineConfigure`, stamps `attachmentId` and switch hours/km on the bound active order; `activate_work_order` calls `activateOperationWorkOrder` → `machineCapabilityVerdict` → binds machine/operator, sets status active, writes `configuredAttachmentId`.
-- **Scheduler/Night.** `machineCapabilityVerdict` is re-run on auto-dispatch and resume; grounded/grossed machines mid-order stop the order in the Night wear pass (`machinery-system.ts` ~L331-347).
-- **Persisted state / invariants.** Work orders must reference known machine and operator ids (`invariants.ts` ~L934-959); `assertTillageSystem` on `till` orders in `invariants-extra.ts` (~L2237). Dispatcher asserts invariants post-invoke.
-- **Observation.** `get_action_capacity` publishes queue/active/paused orders and owner hours; refusal notices map `MACHINE_BREAKDOWN/GROUNDED → repair_machine`, `DUE_SERVICE → schedule_maintenance`, `TILLAGE_SYSTEM_CONFLICT → set_tillage_system`, `FIELD_NOT_TRAFFICABLE → end_day` (`observe-alerts.ts#NOTICE_TOOL_BY_CODE`).
-- **Ledger/NAV.** Switch time and attached implement do not mint NAV; no cash posts at configure/attach.
-- **Recovery.** Underpowered → `IMPLEMENT_INCOMPATIBLE` names `configure_machine`; no-till → `TILLAGE_SYSTEM_CONFLICT` names `set_tillage_system`; broken/grounded → `MACHINE_OUT_OF_SERVICE` names `repair_machine`.
+1. `start_work_order { operation: 'till', fieldId, acres, depthCm, passes }`
+   passes `planTillEffect` (`depthCm` in `(0, 20]`, integer `passes` 1–3),
+   the no-till check (`tillageSystemForbids`) and the horizon check before
+   appending a proposed order. The 4.6 m width comes from the catalog row
+   (`working_width_m`), and any caller `implementWidthM` is ignored and
+   echoed in `ignoredArgs` (committed test FC-05).
+2. `configure_machine { machineId: tractor, attachmentId: cultivator }`
+   validates the 150 hp floor and the `till` capability, records the 0.5 h
+   changeover on a live order, and is a pure preview when no order exists.
+3. `activate_work_order { id, machineId, attachmentId, operatorId }` runs
+   the shared capability gate (power floor, implement capability, mounted
+   implement, nicked `grounded`/service/cold-start/fuel gates), the operator
+   gates (owner wellbeing / hired fatigue / certification) and stamps
+   `powerUnitId` + `configuredAttachmentId`.
+4. A bare tractor, a lone cultivator or a 75 hp tractor is refused with
+   `IMPLEMENT_INCOMPATIBLE` and no state change. The reason string names
+   "150 hp" so the agent can pick the correct power unit.
+5. The scheduler debits any `switchHoursPending` before productive hours,
+   splitting the 0.5 h switch from the field work.
 
-## Rejection codes verified
+## Gaps
 
-`IMPLEMENT_INCOMPATIBLE` (power/capability/header mount), `UNKNOWN_IMPLEMENT`, `UNKNOWN_MACHINE`, `MACHINE_OUT_OF_SERVICE`, `MACHINE_NOT_DELIVERED`, `MACHINE_LAID_UP`, `DUE_SERVICE`, `NO_CAPABLE_EQUIPMENT`, `TILLAGE_SYSTEM_CONFLICT`, `WRONG_ATTACHMENT`, `LOADER_OVERLOAD`. All non-destructive.
+None for this stage.
 
-Back to [index](README.md).
+## Evidence classes
+
+- `source-verified`: tool definitions, capability gate, no-till policy, switch
+  hours, single registration.
+- `committed-artifact`: FC-01, FC-05, FC-12, FC-14 in
+  `tests/unit/entity-readiness/equipment-field-cultivator-15ft.test.ts`.
+- `runtime-probed`: none.
+

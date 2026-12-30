@@ -1,42 +1,54 @@
-# The flower cooler (`flower_cooler`) — entity readiness audit
+# Flower cooler — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional**
+Prompt: `prompts/plan-prompt/infrastructure-09-flower-cooler.md`. Re-derived source-first on 2026-12-29 from the current tree (`src/` and `lat.md/`). No runtime probe was executed.
 
-| Result | Summary |
+## Verdict
+
+**Partially functional** (source-verified, not runtime-probed).
+
+- **Technical support:** the cooler asset kind, build path, bunch capacity gate, `hold_flowers` entry gate, nightly vase-life decay, grade→price settlement, weather/flood damage, repair, NAV/resale and observation are all live and reachable in source. Two defects break the loop in normal play: a whole-field bunch lot exceeds the 2,400-bunch capacity and `hold_flowers` has no partial-accept or lot-split path (FC-H1), and an *unheld* lot still decays on the cooler setpoint stamped at harvest (FC-H2).
+- **Economic result:** not evidenced. No fixed-seed 365-day dispatcher run was executed, so cooler profitability is not established (see `13-profit-repeatability.md`).
+
+Persona assumptions for the (unexecuted) probe: seed `3`, ruleset `realism_v1`, opening scenario `standard`, horizon 365 days (2 seasons).
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-identity-catalog-discovery.md](01-identity-catalog-discovery.md)
+- [02-construction.md](02-construction.md)
+- [03-capacity-entry-gate.md](03-capacity-entry-gate.md)
+- [04-holding-setpoints.md](04-holding-setpoints.md)
+- [05-nightly-decay.md](05-nightly-decay.md)
+- [06-decay-to-price.md](06-decay-to-price.md)
+- [07-inspection-failure-repair.md](07-inspection-failure-repair.md)
+- [08-enabling-tool.md](08-enabling-tool.md)
+- [09-operating-cost-labour.md](09-operating-cost-labour.md)
+- [10-observation-recovery.md](10-observation-recovery.md)
+- [11-resale-nav.md](11-resale-nav.md)
+- [12-failure-modes.md](12-failure-modes.md)
+- [13-profit-repeatability.md](13-profit-repeatability.md)
+
+## Evidence classes
+
+| Class | Used for |
 |---|---|
-| Technical support | The asset kind, build path, bunch capacity gate, persisted setpoints, nightly temperature/RH decay, grade-to-price settlement, operating-cost posting, condition/repair/weather and NAV/resale paths are present in current source and have live callers. However the two cooler-specific rejection codes are not registered with the tool-code authority (so the dispatcher converts them into `HARNESS_ERROR`), a failed cooler does not accelerate decay of already-held bunches, the cold-store flood factors never reach the cooler, the advertised `hold_flowers` hint resolves to the wrong tool, and both florist sale paths can settle unstored bunches. |
-| Economic viability | Not verifiable from source alone. No fixed-seed 365-day run was executed, so construction/energy/repair costs were not reconciled against grade preservation and avoided spoilage (carried forward as F-C6). |
+| `source-verified` | every anchor, predicate, handler, caller, ledger entry and invariant below |
+| `committed-artifact` | the existing unit suite (`tests/flower-cooler.test.ts`, `tests/unit/engine/cooler-build-placement.test.ts`) |
+| `runtime-probed` | none (no dispatcher run in this pass) |
+| `historical` | prior audit IDs F-C1…F-C6 / FC-L2 / FC-L1 as cross-checked against today's source |
 
-## Persona and evidence posture
+## Summary of open findings
 
-- **Seed:** `fc-audit-2026-12-18` (fixed and recorded for reproducibility; **not executed** in this audit).
-- **Ruleset:** `standard`; **opening:** canonical `standard` opening (empty seed, no pre-built cooler); **horizon:** one 365-day crop year / 1,460 ticks, four active phases plus reflection.
-- **Runtime:** **not re-probed.** No fixed-seed dispatcher probe was authorized, no `bun test`/test harness was run, and no live model provider was invoked. Every claim is **source-verified**, **committed-artifact**, or **historical**; none is `runtime-probed`.
-- Scope: one asset only — `flower_cooler`. Grain bins, silos, root cellars, greenhouses, livestock, bees and processing are out of scope except where cold storage depends on them.
-
-## Stage index
-
-| # | Stage document | Stage verdict |
+| ID | Severity | Title |
 |---|---|---|
-| 1 | [Identity, catalog and discovery](01-identity-catalog-discovery.md) | Fully functional |
-| 2 | [Construction: cash, lead and placement](02-construction.md) | Partially functional |
-| 3 | [Capacity in bunches and the entry gate](03-capacity-entry-gate.md) | Partially functional |
-| 4 | [Holding temperature and relative humidity](04-holding-setpoints.md) | Partially functional |
-| 5 | [Nightly decay and grade/spoilage](05-nightly-decay.md) | Partially functional |
-| 6 | [Decay-to-price](06-decay-to-price.md) | Fully functional |
-| 7 | [Inspection, failure, repair and weather](07-inspection-failure-repair.md) | Partially functional |
-| 8 | [The cooler as an enabling tool](08-enabling-tool.md) | Not functional |
-| 9 | [Operating cost and labour](09-operating-cost-labour.md) | Partially functional |
-| 10 | [Observation and recovery](10-observation-recovery.md) | Partially functional |
-| 11 | [Resale and NAV](11-resale-nav.md) | Partially functional |
-| 12 | [Failure modes and recovery](12-failure-modes.md) | Partially functional |
-| 13 | [Profit, invariants and repeatability](13-profit-repeatability.md) | Not verifiable |
+| FC-H1 | High | Whole-harvest bunch lot exceeds cooler capacity; no partial accept / lot split |
+| FC-H2 | High | Unheld bunches decay on the cooler setpoint stamped at harvest |
+| FC-M1 | Medium | No action can change or correct holding setpoints |
+| FC-M2 | Medium | `COOLER_FULL` enabling tool points at `sell_product`, not the florist outlet |
+| FC-M3 | Medium | Only one cooler id exists; `flowerCoolingGate` always picks `coolers[0]` |
+| FC-L1 | Low | Operating cost posts for an empty or failed cooler |
+| FC-L2 | Low | Observation `failed` ignores linked-asset failure used by the gate |
+| FC-L3 | Low | Observation omits nights-held and spills spoilage/`storageStructureId` |
 
-## Finding counts (current audit)
-
-Critical 1 · High 6 · Medium 5 · Low 3 (15 total). See [findings-and-fixes.md](findings-and-fixes.md).
-
-## Companion documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired positive and negative regression scenarios, and "Resolved since prior audit".
-- [verification.md](verification.md) — evidence classes, sources inspected, probes and limits.
+Resolved and not re-reported: F-C1/F-C2 build + `COOLER_FULL`, F-C3/F-C4 gating + operating cost, F-C5 nightly decay, F-C6 economics (still unevidenced, see 13).

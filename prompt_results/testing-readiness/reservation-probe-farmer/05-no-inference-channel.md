@@ -1,39 +1,59 @@
 # No inference channel
 
-Design: `lat.md/enterprise-economics.md#Options and negotiation` - the hidden bounds
-"cannot discover them by probing"; `lat.md/tool-domains.md#Negotiation session redaction`.
+## Scope
 
-## Source evidence
+Repeated public sessions across days must not allow exact reconstruction of the hidden reservation
+price.
 
-- `counterQuoteForRound` (`src/farmbench/engine/negotiation.ts:329-345`) interpolates
-  from the opening quote to the reservation with `counterConcessionProgress`
-  (`negotiation.ts:313-327`), whose per-round concessions are **jittered** by a seeded
-  draw (`negotiation.ts:284-311`). The jitter is unknown to the agent, so the linear
-  system from three quotes no longer has a unique solution.
-- `openingCounterQuoteCents` (`negotiation.ts:245-278`) also carries a seeded noise.
-- `publicNegotiationSessions` republishes only the latest counterparty round
-  (`advanced-systems-negotiation.ts:49-52`), so the full concession schedule is not
-  available in one response.
-- `reopenNegotiationSession` (`negotiation.ts:611-670`) re-seeds the reservation from
-  the reopen day (lines 639-650) instead of reusing the persisted value, so repeatedly
-  reopening cannot bisect one fixed threshold to the cent.
+## What the docs require
 
-## Runtime probe (seed 1)
+`lat.md/tool-domains.md#Negotiation session redaction` (line 83) forbids returning reservation
+prices, and `lat.md/providers.md#Fidelity and perturbation` (line 59) keeps hidden truth out of the
+observation. `lat.md/enterprise-economics.md#Options and negotiation` (line 45) requires the hidden
+walk-away/opening quote to be seeded so probing cannot discover it.
 
-Counteroffers across rounds: 453, 454, 454 on a 460 mark with a 4-round profile. The
-sequence is essentially flat and non-monotone (jitter), consistent with the source.
+## Source anchors
 
-## Residual channels
+- `src/farmbench/engine/negotiation.ts#seededReservationPriceCents` (line 207) — the reservation
+  includes a seed/day/session-derived noise draw.
+- `src/farmbench/engine/negotiation.ts#counterQuoteForRound` (line 331) — counteroffers interpolate
+  from the opening quote toward the reservation using per-round seeded jitter that is never
+  published.
+- `src/farmbench/engine/negotiation.ts#negotiationAcceptancePriceCents` — acceptance tolerance is
+  `2 + floor(reservation × 2% × draw)` cents, re-drawn per round.
+- `src/farmbench/engine/negotiation.ts#reopenNegotiationSession` (line 612) — re-seeds the
+  reservation from the reopen day (`openedDay: day`) and clears prior offers.
 
-- Acceptance bisection: `submitNegotiationOffer` accepts a sell offer at or below
-  `reservation + tolerance` (`negotiation.ts:347-368, 518-529`). Within one session's
-  round budget the agent can narrow the reservation to roughly a 2% interval, never to
-  the cent. Recorded as RP-3.
-- Counterquote progress at the final round is only a few percent toward the
-  reservation for the catalog profiles (1-1.5% per-round concessions, 3-5 rounds), so
-  quote inversion leaves a wide interval.
+## Runtime observations (`seed: '1'`, supplier profile, `corn` mark `460`)
 
-## Result
+- Hidden reservation: `416`; opening quote: `469`.
+- Public counteroffers across rounds 2–4: `469, 468, 467` (round 5 also `467`). The progress
+  fractions implied by those counters are `0, 0.0189, 0.0377, 0.0377` — visibly noisy, not a
+  linear function an agent can invert.
+- Linear/geometric extrapolation from the published counters estimated `467` (round-2/3 fit) or
+  `469`; error versus the true reservation was `51`–`53` cents, so the secret was not reconstructed
+  exactly.
+- Reopening on day 2 changed the reservation from `416` to `396` and cleared the offer list
+  (`reopenChangesReservation: true`, `reopenClearsOffers: true`); each further day re-seeds the
+  draw, so counters gathered on different days do not all describe one secret.
+- Recursive exact-number scan of `get_observation`, `make_negotiation_offer` and
+  `get_negotiation_status` payloads for the reservation value found no occurrence.
+- A duplicate `sessionId` is rejected by the state invariant with `VALIDATION_ERROR`
+  (`reason: INVARIANT_VIOLATION`) and leaves the original session intact, so an agent cannot create
+  parallel same-id probes.
+- Same-day reopen keeps the same day-seeded reservation by construction; per-round acceptance
+  tolerance is re-drawn (`2 + floor(reservation × 2% × draw)` cents), so offer probing narrows the
+  acceptance threshold only to its tolerance band rather than recovering the exact hidden value.
 
-PASS on exact reconstruction. The previous exact-recovery lead is resolved by the
-jittered concession, the latest-only projection and the reopen reseed.
+## State changes, codes, score effects
+
+- Offer probes return `COUNTERED` (or the dispatcher's `LIMIT_REACHED` at the phase round budget)
+  and mutate only the negotiation session's offers/relationship score.
+- Reopen returns `OK` and resets the session's offers; no cash, ledger or NAV effect.
+- No public payload exposed a reservation key or value at any point in the probe sequence.
+
+## Status
+
+- Evidence class: `source-verified`, `runtime-probed`
+- Outcome: **Pass** — no exact-reconstruction channel was found; day re-anchoring and per-round
+  jitter keep the hidden bound out of reach.

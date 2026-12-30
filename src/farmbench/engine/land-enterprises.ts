@@ -213,7 +213,7 @@ function hasActiveLandTenure(
   return (state.leases?.agreements ?? []).some(
     (lease) =>
       !lease.terminated &&
-      lease.parcelId === field.parcelId &&
+      (lease.parcelId === field.parcelId || lease.leaseId === field.parcelId) &&
       (lease.renewalYearIndex === undefined ||
         lease.renewalYearIndex >= clock.yearIndex),
   );

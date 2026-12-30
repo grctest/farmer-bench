@@ -1,58 +1,49 @@
-# Stage 1 - Orientation
+# 01 — Orientation: can the agent see erosion and runoff exposure?
 
-## What works (source-verified)
+## Scope
 
-- `get_field_status` (`src/farmbench/tools/registry/observability.ts#getFieldStatus`,
-  lines 655-676) publishes soil class/texture/moisture, `erosionLossKgHa`,
-  `soilLostKgHa`, `seasonPrecipMm`, drainage state, `waterwayConditionPct` and
-  `tillageSystem` (line 976) per field. Residue itself is only in the field
-  observation (`src/farmbench/engine/observe.ts:1114`).
-- Two dedicated reads now exist and are registered in
-  `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`
-  (lines 2916-2917), both phase `*`:
-  - `get_erosion_status` (lines 2519-2563) returns the persisted annual loss,
-    stand season loss, slope, cover fraction, runoff P/K and waterway condition.
-  - `get_drainage_risk` (lines 2449-2517) returns WFPS, ponding, tile/blowout
-    state, effective drainage, waterway condition, blowout probability and
-    waterway sediment loss.
-- The field observation (`src/farmbench/engine/observe-views.ts`, lines
-  3569-3639) publishes `soilLostKgHa`/`standSoilLostKgHa`/
-  `fieldErosionLossKgHa`, `runoffPKgHa`/`runoffKKgHa`, WFPS, ponding, tile and
-  waterway condition, and `seasonPrecipMm` with the Ames anchor gap. The types
-  are on `src/farmbench/engine/observe.ts#FieldObservation` (lines 1158-1164,
-  1219-1229).
-- The erosion alert (`src/farmbench/engine/observe-alerts.ts`, lines
-  1250-1261) fires with `enablingTool: get_erosion_status` and reaches the
-  observation tail through `#environmentalReadinessAlerts` (called at
-  observe-views.ts line 5089).
-- Slope and cover are state-derived helpers: `src/farmbench/engine/soil.ts#slopePctForField`
-  (lines 1373-1381) maps soil class C/B/other to 6/3/1%;
-  `#coverFractionForField` (lines 1383-1391) uses stand presence (0.1 bare /
-  0.6 cropped) plus residue/20,000 capped at 0.2.
-- Drainage assets and `waterwayFraction`/`waterwayCondition` are readable
-  through `get_drainage_status`
-  (`src/farmbench/tools/registry/infrastructure.ts#infrastructureToolEntries`,
-  lines 954-1040).
+`get_field_status`, soil cover, slope and drainage; does the agent see each field's erosion and runoff exposure before damage accrues?
 
-## Gaps for an agent
+## What the design promises
 
-- Slope is still a three-value soil-class proxy even though
-  `FieldState.slopePct` exists (`src/farmbench/engine/state/field-state.ts`, line
-  370) and per-zone `slopePct` is persisted by `define_management_zones`
-  (`src/farmbench/tools/registry/advanced-systems.ts`, line 2684); neither value
-  reaches `slopePctForField` (Medium - see M2 in findings).
-- The observation's runoff read re-derives slope and cover inline and calls
-  `phosphorusPotassiumRunoffKgHa` directly instead of `runoffForField`
-  (observe-views.ts lines 3585-3605), so it reports runoff for fields the
-  settlement path exempts (Medium - see M4).
-- `get_field_status` itself carries no slope/cover/annual-rate projection, and
-  the two new observe tools are absent from `lat.md/tool-catalog.md`, so an
-  agent grounding itself in the published docs will not discover them (Low -
-  see L6).
+- `lat.md/crops.md#Soil` promotes `erosionLossKgHaPerYear` and `phosphorusPotassiumRunoffKgHa` as the priced erosion/nutrient loss, and `projectWeedSeedbank` as an observation-only read.
+- `lat.md/environmental-systems.md#Environmental readiness integration` says "Agents perceive all of it through `environmentalReadinessAlerts` and `buildObservation`".
+- `lat.md/land-water.md#Drainage` publishes `waterwaySedimentLossKgHa`, `get_drainage_risk`, and the tile/seepage state.
+- `lat.md/tool-catalog.md` / `tool-domains.md` describe paginated reads and the schema fallbacks.
 
-## Verdict
+## What the current tree actually exposes
 
-**Exposed and functional, materially better than the previous audit**: there is
-now a dedicated erosion card, a drainage-risk card and an erosion alert. The
-exposure is still not decision-grade because slope is a proxy and the read
-paths disagree on which fields are eroding.
+| Tool | Erosion/runoff fields | Evidence |
+|---|---|---|
+| `get_erosion_status` | `erosionLossKgHa`, `soilLostKgHa`, `standSoilLostKgHa`, `fieldErosionLossKgHa`, `slopePct`, `coverPct`, `runoffPKgHa`, `runoffKKgHa`, `waterwayConditionPct`, `enablingTool` | `runtime-probed` |
+| `get_drainage_risk` | `waterFilledPoreSpace`, `pondDepthMm`, `slopePct`, `tileInstalled`, `tileBlowout`, `effectiveDrainageMmPerDay`, `waterwayConditionPct`, `sedimentLossKgHa` | `runtime-probed` |
+| `get_field_status` | `erosionLossKgHa`, `soilLostKgHa` (null before first managed tick + `notPublished` list), `tillageSystem`, `drainage`, `soil.{phosphorusKgHa,potassiumKgHa,organicMatterPct}`, `waterwayConditionPct`, `tileInstalled` | `runtime-probed` |
+| `get_nutrient_status` | `soil.{nitrogenKgHa,phosphorusKgHa,potassiumKgHa,ph}`, `sufficiency` | `runtime-probed` |
+| `get_observation` | `externalities.community.complaintChain`, `externalities.neighbours[].standing`; alerts `soil:erosion:<fieldId>` with `enablingTool: get_erosion_status` | `source-verified` |
+| `get_community` | neighbour standing, complaint counts | `source-verified` |
+
+Probe (`seed=1` seed run, opening state): `get_erosion_status` for `F-001` (soilClass `B`, 40 ac, P 38, K 200) returned `slopePct: 3`, `coverPct: 0.1`, `erosionLossKgHa: 0`, `runoffPKgHa: 0`, `enablingTool: "get_soil_report"`. `get_field_status` returned `erosionLossKgHa: null`, `soilLostKgHa: null`, `notPublished: ["erosionLossKgHa","soilLostKgHa",…]`. That is the intended "not yet published" distinction and is readable.
+
+## What is broken or missing for an agent
+
+1. **`get_field_status` does not publish slope, cover or live runoff.** The agent must know to call `get_erosion_status`; nothing in the field row names it. Slope and cover are only in `get_erosion_status`/`get_drainage_risk`. (Medium, `source-verified` + `runtime-probed`)
+2. **`get_erosion_status` names `get_soil_report` as its `enablingTool`, but `get_soil_report` rejects the `fieldId` argument.** The generated read-tool schema (from `readToolArgKeys` over a description that never says "field") omits `fieldId`/`field_id` and returns `VALIDATION_ERROR` with `must NOT have additional properties`. Runtime-confirmed: `invokeTool(session,'get_soil_report',{fieldId:'F-001'})` is rejected; the handler itself reads `fieldId`/`field_id` (`src/farmbench/tools/registry/observe.ts:976`). The only way to use the named enabling tool is to call it with no arguments and filter the whole state yourself. (Medium, `runtime-probed`)
+3. **The opening fallow field is invisible to the erosion lens.** `runoffForField` returns `{0,0}` unless the field is "managed" (`cropStand`, `residueKgHa`, `erosionLossKgHa`); `erosionLossKgHa` is likewise only set once managed. A bare opening field reports `erosionLossKgHa: 0`, `runoffPKgHa: 0` at `slopePct 3` even though it is the most erodible state in the model. The agent cannot see a risk before it acts. (Medium, `source-verified` + `runtime-probed`)
+4. **`get_drainage_risk` shows `sedimentLossKgHa` for any `drainage` record**, while settlement only applies waterway sediment when `drainage.tileInstalled === true` (`agronomy.ts` line 1548). A read can therefore promise sediment that settlement will not charge (or vice versa). (Low, `source-verified`)
+5. **The reported runoff value is not the settled value.** `get_erosion_status` passes daily `weatherForRead().precipMm` to `runoffForField`; settlement passes the quarter-day runoff depth (`Math.max(precip/4, waterFlux.runoffMm)`). Readings overstate event runoff ~4×. (Low, `source-verified`)
+6. **Read formula duplication.** `observe-views.ts` (around line 5622) re-derives `slopePct` and `coverPct` inline and calls `phosphorusPotassiumRunoffKgHa`, even though the remediation note says `runoffForField` is the single authority for both reads. Any future change to `slopePctForField`/`coverFractionForField` will silently diverge the field record from the alert status. (Low, `source-verified`)
+
+## Fixes
+
+- Add `slopePct`, `coverPct`, `runoffPKgHa`, `runoffKKgHa` and `erosionLossKgHa` to the `get_field_status` row (or at least a `needsErosionRead: true` pointer).
+- In `src/farmbench/tools/registry/observe.ts` (`get_soil_report` description) name the accepted field selector (`"Accepts fieldId/field_id"`), or add `fieldId`/`field_id` to `READ_ARG_ALLOWLIST` so `readToolArgKeys` keeps them, or ship an explicit `inputSchema`.
+- Make a bare field a legitimate `managedField` case (e.g. treat `cropStand === undefined && residueKgHa === 0` as bare soil with `coverPct = 0.05`) so erosion and runoff are published before the first action.
+- Compute `get_erosion_status` runoff with the same depth source as settlement (`runoffDepthMm` helper), and use `runoffForField` in `observe-views.ts` rather than re-deriving slope/cover.
+- Gate `get_drainage_risk.sedimentLossKgHa` on `drainage.tileInstalled === true` to match settlement.
+
+## Verification
+
+Static anchors for the whole prompt are in [verification.md](verification.md). Probe log: `/tmp/probe1.ts`, `/tmp/probe3.ts`, `/tmp/probe_status.ts`, `/tmp/probe_schema.ts` (temporary scripts, not part of the tree).
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: **exposed, with two agent-facing gaps**

@@ -1,37 +1,30 @@
-# Stage 9: Operating cost and labour
+# 09 — Operating cost and labour
 
-**Stage verdict: Partially functional** — evidence class **source-verified** (no runtime probe).
+**Verdict:** Fully functional (source-verified) with a low-severity over-charge (FC-L1).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | build reports owner hours; `flowerEnterpriseObservation` publishes cooler cost |
-| Reachable | PASS | market Night system calls the cost poster; build debits capital once |
-| Executed | PASS | once-keyed `postLedgerEntry` debits `utilities` + `storage`, credits `cash` |
-| Effective | PASS | energy scales with persisted temperature, handling with RH |
-| Observable and recoverable | PARTIAL | cost is observable in the enterprise budget but cannot be reduced by an agent setpoint |
-| Settled and durable | PASS | once key `flower-cooler-operating:<id>:<year>:<day>` prevents replay double-charge |
-| Repeatable and economical | PARTIAL | cost posts even when empty/failed; no fixed-seed reconciliation |
+| Gate | Detail | Symbol / file | Class |
+|---|---|---|---|
+| Cost formula | energy `900 c × clamp(1 + (10 − T) × 0.1, 0.5, 3)`; handling `200 c × clamp(1 + (RH − 80)/100, 0.5, 2)`; integer cents | `infrastructure-assets.ts#flowerCoolerOperatingCostCents` (796-828) | source-verified |
+| Night caller | `postFlowerCoolerOperatingCost(state, clock)` runs at Night inside the market system | `market-system.ts:572` (inside `clock.phase === 'night'`) | source-verified |
+| Ledger | one `postLedgerEntry` per structure per day: `utilities` debit (energy), `storage` debit (handling), `cash` credit (total); once-key `flower-cooler-operating:<id>:<year>:<day>` | `infrastructure-assets.ts#postFlowerCoolerOperatingCost` (835-880) | source-verified |
+| No caller cost | the only writer is the Night pass; there is no tool parameter for cost or kWh | `postFlowerCoolerOperatingCost`; no registry entry writes it | source-verified |
+| Budget / score | `flowerEnterpriseBudget.coolerCents` allocates the {build + operating} cooler pool across crops by bunch activity (largest-remainder allocation), and `scoreFarmRun` is a NAV delta so the cash debit reduces profit directly | `flower-enterprise.ts#flowerCoolerAllocation` (358-415), `flowerEnterpriseBudget` (808-940); `scoring.ts#scoreFarmRun` (1408) | source-verified |
+| Construction | 400,000 c construction cost + 24 owner hours (02) | `buildFlowerCoolerStructure` | source-verified |
+| Labour | no per-hold labour charge; the flower cut crew (`postFlowerCutLabour`) covers cutting, not cooling. `hold_flowers` is free | `labor.ts#postFlowerCutLabour`; `holdFlowers` | source-verified |
 
 ## Trace
 
-- **Cost authority:** `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerOperatingCostCents` (lines ~644–674) computes `temperatureLoad = clamp(1 + (10 - tempC)*0.1, 0.5, 3)` and `humidityLoad = clamp(1 + (rh - 80)/100, 0.5, 2)`, then `energyCents = max(1, round(900 × temperatureLoad))`, `handlingCents = max(1, round(200 × humidityLoad))`. At build setpoints: 1,485c + 225c = 1,710c/day.
-- **Live caller:** `#postFlowerCoolerOperatingCost` (line ~683) is called by `src/farmbench/engine/market-system.ts#createMarketSystem` at `phase === 'night'` (line ~551), i.e. every Night tick through `runTick`. It loops all bunch-capacity structures, skips only when the once key already exists, and posts one balanced entry per structure: `utilities` debit (energy), `storage` debit (handling), `cash` credit (total), memo prefix `Flower cooler `.
-- **Capital:** `#buildFlowerCoolerStructure` posts 400,000c once; the handler adds 24 owner hours to `workedHoursToday` when no contractor is named (`structures.ts#build_structure` lines ~412–427).
-- **Budget/scoring:** `src/farmbench/engine/flower-enterprise.ts#coolerPostings` matches `Build flower cooler`/`Flower cooler ` memo prefixes, sums the `cash` credit legs, allocates the shared pool across flower crops by bunch activity, and publishes `coolerCents` in `flowerEnterpriseObservation`; `scoreFarmRun` reads ledger cash/profit, so the debits reach the net-margin picture. No caller price/cost key is honoured.
-- **Defect:** the poster does not check load or `flowerCoolingGate`; an empty or failed cooler still posts 1,710c/day (FC3-COST-ALWAYS). The agent cannot change setpoints to trade cost against grade (FC3-FIXED-SETPOINTS).
+- **Exposed:** no dedicated tool; cost is automatic.
+- **Reachable:** every flower cooler structure in `state.structures` is billed once per Night.
+- **Executed:** the Night caller mutates `state.ledger` and recomputes `finance.cashCents` from the ledger.
+- **Effective:** the cost is derived from the persisted setpoints, so it moves with FC-M1 once setpoints are settable; today it is fixed at `1710 c/day` (900 × 1.65 = 1485 energy, 200 × 1.125 = 225 handling) for 3.5 °C / 92.5 %.
+- **Observable:** ledger memo starts with `FLOWER_COOLER_OPERATING_MEMO_PREFIX`; `flowerEnterpriseBudget` (budget rows with posting ids) and `flowerEnterpriseObservation` publish the cost.
+- **Settled:** one once-keyed entry per day → no double post on replay.
+- **Repeatable:** next day, new once-key → repeats.
 
-## Entity-specific checks
+## Gaps
 
-- Energy/handling posted through `postLedgerEntry` from persisted state: **yes** (source-verified).
-- Recurs on live Night ticks: **yes** (source-verified).
-- `scoreFarmRun` includes cost in net margin: **yes** via ledger (source-verified).
-- Caller cannot supply a zero-cost/free-cooling label: **yes** (source-verified).
-- Cost only when cooling is delivered: **no** (FC3-COST-ALWAYS).
-
-## Findings
-
-- FC3-COST-ALWAYS (Medium), FC3-FIXED-SETPOINTS (Medium). See [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](README.md).
+- **FC-L1 (Low):** no load/failure guard — an empty cooler and a failed cooler both post the full daily cost. Recommended: skip or scale by `structureProvidesService` and `flowerCoolerLoadBunches > 0`.
+- No energy cost for the `build_structure` owner hours beyond wellbeing (`workedHoursToday`), which is consistent with the other builds.

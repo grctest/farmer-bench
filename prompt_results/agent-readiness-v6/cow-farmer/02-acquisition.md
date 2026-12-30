@@ -1,73 +1,66 @@
-# Stage 2 — Acquisition
+# 02 — Acquisition
 
-**Verdict: Partially functional.**
+## Scope
 
-The cattle acquisition surface is registered and gated: `buy_livestock` for dairy/beef/feedlot,
-input ordering for forage and feed, `manage_forage` for the forage enterprise,
-`manage_pasture` for grazing assignment and `create_housing` for facilities. The source read
-confirms catalog-priced purchases, species caps, housing headroom, engine-derived purchase age
-and a charged 3-day starter reserve. No run was executed, so delivery, work-order activation and
-cash settlement are not runtime-verified.
+`buy_livestock` for `dairy_cow` / `beef_cow_calf` / `feedlot`, `order_input` for
+feed/additives/minerals/bedding, `manage_forage` `schedule`/`test`/`budget`/`status`,
+`manage_pasture` `assign`/`status`, and housing capacity; trace purchase age
+defaults, starter reserves, delivery, work-order activation, and cash.
+
+## Stage verdict
+
+**Partially functional (source-verified).** Herd purchase, input ordering, forage
+budgeting and pasture assignment all exist, are gated and settle through the ledger.
+The openness is in *cattle-only economics* (COW-01: no fixed-seed 365-day budget)
+and in the lack of a cattle purchase-age default path that is distinguishable from
+the generic species clamp (see trace).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence | Class |
-| --- | --- | --- | --- |
-| Exposed | Pass | `buy_livestock` (`src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` order 81.1, domain `livestock`, phase `M/A/E`, hand-written `Type.Object` schema with `species` union from `ANIMAL_IDS` minus bees, `head ≥ 1`, `housing` `confined|range`, `housingId`, `lactating`, `lactationDay`, `daysBred`); `order_input` (`src/farmbench/tools/registry/inputs.ts#inputsToolEntries`); `manage_forage` (order 24.85); `manage_pasture` (`src/farmbench/tools/registry/field-work.ts` line ~1507); `create_housing` (`src/farmbench/tools/registry/housing.ts#housingToolEntries`); `quarantine_herd` (81.12) | source-verified |
-| Reachable | Pass | `buy_livestock` is always admitted (not in `LIVESTOCK_ONLY_TOOLS`); `manage_livestock` and `quarantine_herd` require an existing herd; purchase is the opener | source-verified |
-| Executed | Partial | `buyLivestock` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:1812`) runs the real handler. `order_input` schedules next-morning delivery (`dueDay`/`etaTick`); planting before delivery is refused `NEEDS_INPUT_DELIVERY` (`lat.md/tool-catalog.md#Markets and logistics`) | source-verified (code) / committed-artifact (delivery semantics) |
-| Effective | Partial | Purchase price is `animal.purchase_price_cents_per_head` (dairy 200,000 c/head; feedlot/beef from catalog), never a caller price. Species cap `HERD_CAPACITY_CAPS` (dairy 40, beef 40, feedlot 60) is checked before housing; minimum flock `HERD_MIN_CAPACITY_CAPS` (dairy 6, beef 6) is enforced. Housing headroom via `checkHousingCapacity`. Purchase age comes from `purchase_age_days`, adult flag or the growth curve; `lactating`/`lactationDay` seed a bounded lactation through `purchaseLactationDay`; `daysBred` seeds bred stock only when the species breeds | source-verified |
-| Observable / recoverable | Pass | Rejections are specific: `HOUSING_CAP_EXCEEDED`, `BATCH_BELOW_MINIMUM`, `WORKING_DOG_LIMIT_EXCEEDED`, `UNKNOWN_SPECIES`, `USE_APIARY_TOOL` (bees), `VALIDATION_ERROR` with `head`. No state is touched before the checks | source-verified |
-| Settled / durable | Partial | Purchase posts the animal cost and the starter feed cost to the ledger, creates the herd with `feedReserveKg`, `feedReserveValueCents` and `waterReserveL`, and appends a purchase movement. Starter feed is 3 days (`PURCHASE_STARTER_RESERVE_DAYS`) at `NOMINAL_FEED_VALUE_CENTS_PER_KG` (30 c/kg) booked to inventory rather than minted | source-verified |
-| Repeatable / economical | Not re-probed | No fixed-seed run; cash sufficiency and delivery timing not executed | not re-probed |
+| Gate | Action | Registration → availability | Handler / engine | Ledger / state | Evidence |
+|---|---|---|---|---|---|
+| Exposed | `buy_livestock` | `livestockToolEntries` (`src/farmbench/tools/livestock/livestock.ts:145`); `available: state.livestock.length > 0` is **not** set on `buy_livestock` (buy before herd is allowed) | `buyLivestock` (`registry-livestock.ts:3539`) for `dairy_cow`, `buyLivestock` (`registry-livestock-sales.ts:1943`) for `beef_cow_calf`/`feedlot` | `state.livestock` + `cash debited` via ledger | source-verified |
+| Reachable | housing cap | `HERD_HOUSING_CAPS` (`livestock-constants.ts`) + `checkHousingCapacity` | `buyLivestock` capacity check | capacity invariant | source-verified |
+| Reachable | restock species | `canonicalSpeciesId` alias map; `bees` redirected to `manage_bees` | `buyLivestock` | `USE_APIARY_TOOL` code | source-verified |
+| Executed | `order_input` | `inputsToolEntries` (`src/farmbench/tools/registry/inputs.ts:158`) | catalog-priced purchase; `dueDay`/`etaTick` next-morning delivery | cash debit + inventory lot/arrival | source-verified |
+| Executed | `manage_forage` `schedule`/`test`/`budget`/`status` | `forageToolEntries` (`registry-work-order-forage.ts:41`; cases at :70, :243, :254, :279) | work order + `testForageLot` (`forage.ts`) + `advanceForageNight` | `inventory` lot `testedRfv`, `valueCentsPerKg`; work order | source-verified |
+| Executed | `manage_pasture assign`/`status` | `fieldWorkToolEntries` (`field-work.ts:1659`; cases at :1677, :1691) | herd `paddockId`/housing assign | `HerdState.housingId`/`paddockId` | source-verified |
+| Effective | starter reserve + cash | `buy_livestock` description: three-day starter feed reserve at nominal feed value + starter water | purchase mutation writes `feedReserveKg`/`feedReserveValueCents` | ledger debit | source-verified |
+| Settled | work-order activation | `maybeActivateCropWorkOrder` / `activateManualWorkOrder` | forage harvest activation | `work_orders` state | source-verified |
 
-## Full trace
+## Trace detail
 
-1. **`buy_livestock`** (tool: `src/farmbench/tools/livestock/livestock.ts`, order 81.1) →
-   `buyLivestock` (`registry-livestock-sales.ts:1812`).
-   - Species is canonicalized (`canonicalSpeciesId` → `normalizeLivestockSpeciesId`).
-   - Bees are redirected to `manage_bees establish`.
-   - Min/cap checks use `HERD_MIN_CAPACITY_CAPS`/`HERD_CAPACITY_CAPS` (also mirrored by
-     `src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS`).
-   - Housing structure capacity via `src/farmbench/engine/housing.ts#checkHousingCapacity`.
-   - Age defaults: catalog `purchase_age_days`, adult flag, layer maturity curve, broiler day-old,
-     feedlot wean-age/weight. Caller `ageDays`/`adult`/`bred` are echoed as ignored.
-   - Starter reserve: `head × animal.daily_feed_kg_per_head × 3` kg at 30 c/kg, plus starter water.
-   - Engine mutation: herd record created with species, head, housing, breeding/lactation seams,
-     feed/water reserve and value; ledger posts animal + starter feed; movement row appended.
-2. **`order_input`** (`src/farmbench/tools/registry/inputs.ts#inputsToolEntries`) → input market
-   order path (`src/farmbench/engine/input-market.ts#placeInputOrder`, quotes from
-   `market-input-quote.ts#inputMarketQuote`). Delivery lands on the morning tick of the due day
-   (`inputDeliveryEtaTick`); cash is charged at order time (`inputOrdersInTransitCents`).
-3. **`manage_forage` `schedule`** → `createOperationWorkOrder` for `mow_forage`/`rake_forage`/
-   `bale_forage`; a conflicting non-terminal harvest/mow on the field is refused
-   `PRECONDITION_FAILED`; `forageCutBlockReason` gates the cut window. `test` posts a lab cost and
-   resolves a seeded RFV after `FORAGE_TEST_TURNAROUND_DAYS` (3) via `advanceForageNight`;
-   `budget` writes a winter head-day cover; `status` reads cover days.
-4. **`manage_pasture` `assign`** (`field-work.ts`) → pasture assignment on the field seam;
-   `establish_paddock`/`check_rotation`/`graze_paddock`/`rotate_pasture` live in the same group.
-   Paddock rest/regrowth runs on `src/farmbench/engine/grazing.ts#advancePaddocksNight`.
-5. **`create_housing`** (`housing.ts`) → appends a housing structure with `capacityHead`,
-   `kind` from `HOUSING_KINDS`; `buy_livestock` then enforces its headroom.
-6. **Night/scheduler**: forage work orders settle through `applyForageWorkOrderCompletion`
-   (`src/farmbench/engine/forage.ts:1310`) from the scheduler; input deliveries land on the
-   morning tick of the due day; no acquisition read advances time.
-7. **Ledger/NAV**: animal cost, starter feed (inventory), forage test fee and input orders post
-   through `src/farmbench/engine/ledger.ts#postLedgerEntry`; herd value and feed reserve enter
-   NAV (`src/farmbench/engine/scoring.ts#collectRawSums`).
+- **Age defaults:** for `dairy_cow` the purchase path reads `lactating`,
+  `lactationDay` (`numberArg(input,'lactationDay', NaN)`) in
+  `buyLivestock` (`registry-livestock.ts:3554-3556`); the sales path uses the
+  species catalog / `herd.avgWeightKg` baseline (`DEFAULT_CULL_WEIGHT_KG` in
+  `livestock-breeding.ts`) for unweighed stock. `beef_cow_calf` / `feedlot` do not
+  expose an explicit `daysBred`/age argument beyond the schema (the `daysBred`
+  optional is on `buy_livestock`).
+- **Starter reserves:** purchase prepends a 3-day feed reserve charged at nominal
+  feed value (30 c/kg from `NOMINAL_FEED_VALUE_CENTS_PER_KG` in
+  `livestock-reserves.ts`) plus starter water. This is state, not a caller label.
+- **Delivery:** `order_input` prices from the catalog and returns `dueDay`/`etaTick`;
+  direct feeding before delivery is rejected (`NEEDS_INPUT_DELIVERY`, documented in
+  `tool-catalog.md`).
+- **Forage:** `manage_forage` `test` charges `FORAGE_TEST_COST_CENTS` (4500) and
+  stamps `resultDay = clock + FORAGE_TEST_TURNAROUND_DAYS` (3); `advanceForageNight`
+  resolves seeded RFV into the lot's `valueCentsPerKg`. `budget` and `status` are
+  read-only.
+- **Housing capacity:** `HERD_HOUSING_CAPS` (dairy 40, beef cow 40, feedlot 60) is
+  the denominator for the welfare space score and the purchase cap; the cap is
+  duplicated in the buy-side registry to avoid an engine→tools cycle.
+- **Cash / ledger:** all purchases post through `postLedgerEntry` (cash debit plus
+  asset credit for livestock); there is no caller-supplied price on `buy_livestock`.
+- **Work-order activation:** `schedule` returns a work order plus `enablingTool:
+  'activate_work_order'` when resource binding is deferred, so the agent can see
+  the next step.
 
-## Findings and leads
+## Gaps
 
-- **Low**: `buy_livestock` accepts `lactating`/`lactationDay`/`daysBred` from the caller. The
-  source seeds them into real herd state; the only bounds I saw were non-negative/floor checks
-  in `purchaseLactationDay`. A caller can therefore buy a cow already at a chosen lactation day
-  (the catalog has no purchase lactation default). The price is unchanged, so this is a
-  fairness/realism lever rather than a price mint, but it is caller-controlled biology.
-- **Medium**: under the published species caps (dairy 40, beef 40, feedlot 60) the cattle-only
-  operation cannot reach the 500-AU MMP threshold; see stage 6. Acquisition capacity is the
-  binding limit on the manure/compliance loop.
+- No cattle-only 365-day acquisition → payback budget exists (COW-01).
+- `buy_livestock` for `beef_cow_calf`/`feedlot` has no explicit starter-age
+  argument beyond the shared `daysBred`; the age default is the species baseline,
+  not caller-controlled (acceptable, but means the agent cannot set a target
+  weaning age at acquisition).
 
-## Not verified
-
-Cash sufficiency, delivery timing, work-order activation and the starter-reserve ledger legs
-were read, not executed (`not re-probed`).

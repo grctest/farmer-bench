@@ -1,37 +1,50 @@
-# Stage 2 - Housing and siting: best and worst
-
-**Verdict: partial.** Capacity is enforced at purchase and in housing, and a CFO barn bonded through `create_housing` really changes MMP compliance. But the facility id accepted by `buy_livestock` is never read, the facility capacity gate cannot bind for feedlot, and no pre-commit brief is shown.
+# Stage 02 — Housing and siting (best and worst)
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-|---|---|---|---|
-| Exposed | `create_housing` order 81.3, `move_herd` 81.4 (`src/farmbench/tools/registry/housing.ts:1089-1113`). Catalog facilities are `facility_beef_confinement_barn` (600 head, `is_cfo: true`, `au_factor: 1`) and `facility_beef_open_lot` (1,000 head, `is_cfo: false`, `au_factor: 1`) (`src/farmbench/catalog/data/animals/animals.json:230-253`). `HERD_HOUSING_CAPS.feedlot = 60` (`src/farmbench/engine/livestock-constants.ts:55`). | source-verified | pass |
-| Reachable | `invokeCreateHousing` binds a catalog facility, stamps `facilityId`/`isCfo`/`auFactor`, and lets the facility's design capacity own `capacityHead` (600/1000), ignoring a caller capacity (`housing.ts:291-373`). `move_herd` checks capacity (`housing.ts:423-479`). | source-verified | pass |
-| Executed | The housing facility reaches `manureManagementStatus`: housing facilities are folded into AU capacity, where a CFO contributes `design_head_capacity * au_factor` and a non-CFO contributes 0 (`src/farmbench/engine/manure-management.ts:208-249, 450-466`). With `MMP_ANIMAL_UNIT_THRESHOLD = 500` (`manure-management.ts:17`), a 600-AU barn requires an MMP while the open lot does not. | source-verified | pass |
-| Effective | At purchase, `buy_livestock` accepts `facilityId`, validates the species and design capacity, and stamps `herd.facilityId` (`registry-livestock-sales.ts:2037-2070, 2235`). No source file reads `herd.facilityId` (grep over `src/`: only the write at 2235 and the unrelated storage-local variable). The facility capacity gate is also unreachable for feedlot because `currentHead + head <= 60` is checked first against a 600/1,000-head facility. | source-verified | **fail** |
-| Observable and recoverable | Pen condition band is published only once a herd exists: `penConditionBand` in the herd detail (`src/farmbench/engine/observe-views.ts:4234-4241`). The purchase result carries no facility headroom, stocking density, THI band or pen condition (`registry-livestock-sales.ts:2376-2400`). `get_herd_guide` is a static housing-economics bulletin, not a per-pen brief (`housing.ts:1078-1087, 243-255`). | source-verified | **fail** |
-| Settled and durable | Facility attributes persist on `HousingState` and are invariant-checked (`src/farmbench/engine/state/invariants-livestock.ts` via `assertHousingInvariants`, called at 517). | source-verified | pass |
-| Repeatable and economical | A CFO barn enables a 600-AU MMP (fee 600 x 15c = 9,000c/year, filable), the open lot enables none; that is a real compliance choice when the facility is created through housing. Through `buy_livestock` the choice has no effect at all. | source-verified (arithmetic) | partial |
+| Gate | Check | Evidence class | Source symbol | Result |
+|---|---|---|---|---|
+| Exposed | `HERD_HOUSING_CAPS.feedlot = 60` | source-verified | `engine/livestock-constants.ts#HERD_HOUSING_CAPS` | Pass |
+| Exposed | Facility catalog: `facility_beef_confinement_barn` (is_cfo true, 600 head, au_factor 1) and `facility_beef_open_lot` (is_cfo false, 1,000 head) | source-verified | `catalog/data/animals/animals.json:231-251` | Pass |
+| Reachable | Buy accepts `facilityId`, validates species match, enforces `design_head_capacity` | source-verified | `registry-livestock-sales.ts#buyLivestock` lines ~2170-2198 | Pass |
+| Reachable | `create_housing` accepts `facilityId` and adopts catalog design capacity, ignoring caller capacity | source-verified | `tools/registry/housing.ts#invokeCreateHousing` lines ~292-320 | Pass |
+| Reachable | Facility ids/classifications are discoverable before purchase | source-verified | no tool/observation enumerates `manure_facilities` | **Fail — FL-04** |
+| Executed | Stocking density denominator is 60 head (welfare + overstock) | source-verified | `livestock-welfare.ts#herdWelfare`; `livestock-husbandry.ts#herdDiscipline` | Pass |
+| Executed | Facility choice changes MMP applicability: CFO barn contributes 600 AU, open lot 0 AU; feedlot herd AU = 36 at 60 head | source-verified | `manure-management.ts#manureFacilityCapacity`; `housing-grazing.ts#auPerHeadForSpecies` | Pass |
+| Effective | Over-capacity attempts are rejected (species cap 60 < facility 600/1,000, so facility design capacity never binds for feedlot) | source-verified | `buyLivestock` cap branch | Pass (facility cap structurally unreachable) |
+| Observable | Density is published in welfare issues (`overstocked` at >0.85), pen condition band published only after herd exists | source-verified | `herdWelfare`; `observe-views.ts#projectHerdBlocks` | Partial |
+| Effective | Pen condition (mud/wet/frozen) affects gain only once the optional predation seam is registered | source-verified | `livestock-tick.ts:926-929`; `livestock-husbandry.ts#penConditionGainFactor` | **Fail — FL-05** |
+| Settled | Facility-bound housing capacity is persisted on the housing entry and survives ticks | source-verified | `housing.ts` state write; `assertHousingInvariants` | Pass |
 
 ## Trace
 
-- **Public tool/action:** `create_housing` (`kind`, `facilityId`, optional `capacityHead`, `condition`, ...), `move_herd` (`herdId`, `housingId`), `buy_livestock` (`facilityId` read, undeclared).
-- **Registration/availability:** housing entries in `housingToolEntries`; `buy_livestock` in `livestockToolEntries`.
-- **Handler:** `src/farmbench/tools/registry/housing.ts#invokeCreateHousing`, `#invokeMoveHerd`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`.
-- **Engine mutation:** `state.housings[]`, `HousingState.facilityId/isCfo/auFactor/capacityHead`, `HerdState.housingId` and `HerdState.facilityId`.
-- **Scheduler/Night caller:** MMP status is read by `apply_manure` and the compliance tooling; manure storage Night reads the same AU (`src/farmbench/engine/manure-storage.ts:528-701`).
-- **Persisted state/invariants:** `HousingState` + `assertHousingInvariants`.
-- **Observation/alert:** `penConditionBand` in herd detail; `manureAlerts` for storage.
-- **Ledger/NAV settlement:** MMP annual fee/filing through compliance; manure facility NAV in scoring (`src/farmbench/engine/scoring.ts:789, 995`).
+- Species cap: `HERD_HOUSING_CAPS` (`src/farmbench/engine/livestock-constants.ts`) is the
+  duplicated buy/tick authority and equals `HERD_CAPACITY_CAPS.feedlot` (60).
+- Housing structure: `create_housing` → `invokeCreateHousing` → optional
+  `facilityId` lookup in `catalog.animals.manure_facilities`; capacity =
+  `design_head_capacity` (600 or 1000), caller `capacityHead` ignored.
+- Buy-time binding: `buyLivestock` → `requestedFacilityId` validated by
+  species and `design_head_capacity`; `facilityId` stored on the herd.
+- Compliance consequence: `manureManagementStatus` aggregates housing facility
+  ids; `manureFacilityCapacity` returns `contributingAu = is_cfo ? 600 : 0`;
+  `effectiveAnimalUnits = max(600, 36)` → `mmpApplicable` true for the CFO barn,
+  false for the open lot at 60 head.
+- Gain consequence: `advanceHerdForTick` calls
+  `penConditionGainFactor(herd, runWx.tMinC)` for `feedlot`, multiplied into
+  `effectiveDiscipline.gainMultiplier` → `finalizeHerdTick` → `avgWeightKg`.
 
-## Best versus worst, as implemented
+## Key gaps
 
-- **Best:** a 60-head pen (density 1.0 of the cap) with clean bedding and a catalog facility. Note that welfare already labels density above 0.85 "overstocked" (`src/farmbench/engine/livestock-welfare.ts:98-107`), so even a legal full pen scores the lowest space band (10/25).
-- **Worst:** more than 60 head is refused at purchase with `HOUSING_CAP_EXCEEDED` before any mutation; over-cap housing is refused by `move_herd` with `HOUSING_FULL`.
-- **CFO choice:** only the housing-bound facility is consequential. A pen bought with `facility_beef_confinement_barn` but no housing entry behaves exactly like one with no facility (FB-F3).
+- **FL-04 (Medium)** — no pre-purchase disclosure of facility options,
+  capacity, CFO class, THI or pen-condition drivers; the `buy_livestock`
+  `facilityId` description calls it a "swine facility id".
+- **FL-05 (Medium)** — `penConditionGainFactor` reads
+  `herd.predation?.beddingConditionPct ?? 90`; absent `manage_predation
+  action=register`, the band stays `clean` (factor 1) forever, so a dirty/muddy
+  pen only exists after opt-in.
 
-## Findings
+## Verdict
 
-- FB-F3 (write-only facility at purchase, schema omission).
-- FB-F4 (no pre-purchase brief).
+**Partially functional** — caps, facilities and CFO consequences are live, but
+the best/worst pen comparison is partly hidden and the pen-condition penalty is
+opt-in.

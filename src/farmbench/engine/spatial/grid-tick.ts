@@ -10,13 +10,20 @@ import { TICKS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { recordFallbackWarning } from '../../core/fallback-warnings.ts';
 import type { SimClock } from '../clock.ts';
 import { refinedRotationQualityFactor } from '../crop-quality.ts';
-import { fieldRollupCropId, type ZoneWithCrop } from '../crop-zones.ts';
+import {
+  activeEventSeverity,
+  fieldRollupCropId,
+  HAIL_EVENT_INTENSITY,
+  type ZoneWithCrop,
+} from '../crop-zones.ts';
 import { isEventActive } from '../events.ts';
 import { ZONE_ACRES_TOLERANCE } from '../field-zones.ts';
 import {
   cropNitrogenFixationFraction,
   cropNutrientYieldScale,
   cropPotentialNutrientUptakeKgHa,
+  cropUptakeShapes,
+  nutrientDemandForGddInterval,
 } from '../nutrient-demand.ts';
 import { pestQuality } from '../pests.ts';
 import {
@@ -25,6 +32,7 @@ import {
   shardParityCheckEnabledFor,
   strictLODEnforcementEnabledFor,
 } from '../run-config.ts';
+import { drainageRateMmPerHour } from '../soil.ts';
 import {
   burnFactorsForSoil,
   N_BURN_FLOOR,
@@ -43,7 +51,11 @@ import {
   fieldWeatherProfileForField,
   weatherForField,
 } from '../weather.ts';
-import { frostStressFactor, heatStressFactor } from '../yield.ts';
+import {
+  frostStressFactor,
+  hailDamageFactor,
+  heatStressFactor,
+} from '../yield.ts';
 import {
   cellsOfChunk,
   chunkCellRange,
@@ -284,12 +296,21 @@ export function gridQualityFactorFor(
 ): number {
   const fieldQuality = state.gridQuality?.fields[fieldId];
   if (fieldQuality === undefined) return 1;
-  const value =
-    zoneId === undefined
-      ? fieldQuality.qDay
-      : (fieldQuality.qDayByZone[zoneId] ?? fieldQuality.qDay);
-  if (!Number.isFinite(value)) return 1;
-  return Math.max(0, Math.min(1, value));
+  const clamp = (value: number): number =>
+    !Number.isFinite(value) ? 1 : Math.max(0, Math.min(1, value));
+  const fieldQ = clamp(fieldQuality.qDay);
+  if (zoneId === undefined) {
+    // The field qDay is a full 6-channel product whose channels already flow
+    // into the scalar `cumulativeQuality`; applying it again double-counts
+    // them (F04). The field-level residual is 1.
+    return 1;
+  }
+  const zoneQ = clamp(fieldQuality.qDayByZone[zoneId] ?? fieldQ);
+  if (fieldQ <= 0) return 1;
+  // Apply only the zone's residual relative to the field mean, so a
+  // below-average zone takes its heterogeneity penalty while an
+  // above-average zone is not credited twice.
+  return clamp(zoneQ / fieldQ);
 }
 
 /**
@@ -636,7 +657,7 @@ function allocSoilsForField(field: FarmState['fields'][number]): AllocSoils {
  * headland. Throws when zone acreage exceeds field acreage beyond tolerance.
  */
 export function zoneStripsForField(
-  field: FieldGrid,
+  field: { readonly grid: { readonly rows: number; readonly cols: number } },
   fieldAcres: number,
   zones: ReadonlyArray<{ readonly id: string; readonly acres: number }>,
 ): Readonly<Record<string, readonly ZoneStrip[]>> {
@@ -835,8 +856,10 @@ function refreshChecksum(entry: GridFieldEntry): string {
  */
 function activeCropForField(field: FarmState['fields'][number]): {
   readonly cropId: string;
+  readonly stage: string;
   readonly baseTempC: number;
   readonly upperTempC: number;
+  readonly gddTarget: number;
   readonly yieldPotentialPerAcre: number;
   readonly yieldUnit: string;
 } | null {
@@ -844,8 +867,10 @@ function activeCropForField(field: FarmState['fields'][number]): {
   if (stand !== undefined && stand.stage !== 'failed') {
     return {
       cropId: stand.cropId,
+      stage: stand.stage,
       baseTempC: stand.baseTempC,
       upperTempC: stand.upperTempC ?? 32,
+      gddTarget: stand.gddTarget,
       yieldPotentialPerAcre: stand.yieldPotentialPerAcre,
       yieldUnit: stand.yieldUnit,
     };
@@ -856,8 +881,10 @@ function activeCropForField(field: FarmState['fields'][number]): {
     if (zoneStand === undefined || zoneStand.stage === 'failed') continue;
     return {
       cropId: zoneStand.cropId,
+      stage: zoneStand.stage,
       baseTempC: zoneStand.baseTempC ?? 10,
       upperTempC: zoneStand.upperTempC ?? 32,
+      gddTarget: zoneStand.gddTarget ?? 1425,
       yieldPotentialPerAcre: zoneStand.yieldPotentialPerAcre ?? 100,
       yieldUnit: zoneStand.yieldUnit ?? 'bu',
     };
@@ -869,6 +896,7 @@ function activeCropForField(field: FarmState['fields'][number]): {
         cropId: rollupCropId,
         baseTempC: 10,
         upperTempC: 32,
+        gddTarget: 1425,
         yieldPotentialPerAcre: 100,
         yieldUnit: 'bu',
       };
@@ -878,10 +906,6 @@ function activeCropForField(field: FarmState['fields'][number]): {
 function isCroppedField(field: FarmState['fields'][number]): boolean {
   return activeCropForField(field) !== null;
 }
-
-/** OM above this point mineralises this much N per kg/ha per tick (scalar path). */
-const OM_MINERALIZATION_THRESHOLD_PCT = 3;
-const OM_MINERALIZATION_KG_HA_PER_POINT_TICK = 0.125;
 
 /**
  * Per-phase per-cell update over dirty chunks only: water, nutrient, spray and
@@ -902,10 +926,16 @@ function updateDirtyChunks(input: {
   readonly windMs: number;
   readonly windDirectionDeg: number;
   readonly hailActive: boolean;
+  /** Regional hail intensity band from the active event's severity (1 = none). */
+  readonly hailRegionalIntensity?: number;
   readonly fieldId: string;
   readonly cropId: string | null;
+  /** Active crop stage, used for the shared stage-weighted hail factor. */
+  readonly cropStage?: string;
   readonly baseTempC: number;
   readonly upperTempC: number;
+  /** Crop GDD target for the beta-shaped demand curve (F10). */
+  readonly gddTarget: number;
   /** Full-season nutrient totals (null when the crop has no demand profile). */
   readonly totals: {
     readonly nitrogenKgHa: number;
@@ -960,7 +990,7 @@ function updateDirtyChunks(input: {
     drainage.tileInstalled === true &&
     drainage.tile !== null
       ? clampQuality(
-          effectiveDrainageCoefficientMmPerDay(drainage) /
+          effectiveDrainageCoefficientMmPerDay(drainage, input.clock.day) /
             Math.max(1, drainage.tile.drainageCoefficientMmPerDay),
         )
       : 0;
@@ -1054,6 +1084,7 @@ function updateDirtyChunks(input: {
         wiltingPointMm: entry.field.wiltingPointMm,
         tile01,
         compaction01: layers.compaction01[cellIndex] ?? 0,
+        drainageRateMmPerHour: drainageRateMmPerHour(mirrorSoil.texture),
       });
       layers.moistureMm[cellIndex] = water.waterMm;
       etMm += water.evapotranspirationMm;
@@ -1070,6 +1101,13 @@ function updateDirtyChunks(input: {
             ),
           )
         : 1;
+      const gddTick =
+        input.cropId === null
+          ? 0
+          : Math.max(
+              0,
+              (cellInputs.tMinC + cellInputs.tMaxC) / 2 - input.baseTempC,
+            ) / 4;
       let nutrientQuality = 1;
       if (
         totals !== null &&
@@ -1080,27 +1118,42 @@ function updateDirtyChunks(input: {
         const cellNitrogen = layers.nitrogenKgHa[cellIndex] ?? 0;
         const cellPhosphorus = layers.phosphorusKgHa[cellIndex] ?? 0;
         const cellPotassium = layers.potassiumKgHa[cellIndex] ?? 0;
-        const demandN = totals.nitrogenKgHa / GRID_TICKS_PER_YEAR;
-        const mineralizedN =
-          Math.max(
-            0,
-            (layers.organicMatterPct[cellIndex] ?? 0) -
-              OM_MINERALIZATION_THRESHOLD_PCT,
-          ) * OM_MINERALIZATION_KG_HA_PER_POINT_TICK;
+        const gddBefore = layers.gddAccum[cellIndex] ?? 0;
+        const gddAfter = gddBefore + gddTick;
+        const shapes =
+          input.cropId === null ? null : cropUptakeShapes(input.cropId);
+        // Beta-shaped demand over the cell's GDD interval (F10), matching the
+        // scalar `applyCropNutrientUptake` curve instead of a flat 1/1460th.
+        const demandFor = (
+          total: number,
+          nutrient: 'nitrogen' | 'phosphorus' | 'potassium',
+        ): number =>
+          shapes === null
+            ? total / GRID_TICKS_PER_YEAR
+            : nutrientDemandForGddInterval(
+                total,
+                gddBefore,
+                gddAfter,
+                input.gddTarget,
+                shapes[nutrient],
+              );
+        const demandN = demandFor(totals.nitrogenKgHa, 'nitrogen');
         const tick = nutrientCellTick(
           {
             nitrogenKgHa: cellNitrogen,
             phosphorusKgHa: cellPhosphorus,
             potassiumKgHa: cellPotassium,
             demandN,
-            demandP: totals.phosphorusKgHa / GRID_TICKS_PER_YEAR,
-            demandK: totals.potassiumKgHa / GRID_TICKS_PER_YEAR,
+            demandP: demandFor(totals.phosphorusKgHa, 'phosphorus'),
+            demandK: demandFor(totals.potassiumKgHa, 'potassium'),
             fixationN:
               demandN > 0 && input.cropId !== null
                 ? demandN *
                   cropNitrogenFixationFraction(input.cropId, cellNitrogen)
                 : 0,
-            mineralizedN,
+            // No cell-level OM mineralisation credit: the scalar path owns
+            // mineralisation and does not debit OM from the raster (F03).
+            mineralizedN: 0,
           },
           totals.nitrogenKgHa,
           totals.phosphorusKgHa,
@@ -1108,9 +1161,7 @@ function updateDirtyChunks(input: {
         );
         nutrientQuality = tick.nutrientQuality;
         // The rasters are the live pool: uptake debits each nutrient, clamped
-        // at zero so a short pool cannot go negative. (The mineralization
-        // credit has no OM-to-N conversion authority here, so OM mirrors the
-        // scalar field above rather than being spent by an invented rate.)
+        // at zero so a short pool cannot go negative.
         layers.nitrogenKgHa[cellIndex] = Math.max(
           0,
           cellNitrogen - tick.uptakeN,
@@ -1124,13 +1175,6 @@ function updateDirtyChunks(input: {
           cellPotassium - tick.uptakeK,
         );
       }
-      const gddTick =
-        input.cropId === null
-          ? 0
-          : Math.max(
-              0,
-              (cellInputs.tMinC + cellInputs.tMaxC) / 2 - input.baseTempC,
-            ) / 4;
       // The default path advances the thermal layer here; the reserved-kernel
       // path below advances the same layer from this tick value, so only one
       // of the two may write it.
@@ -1160,9 +1204,19 @@ function updateDirtyChunks(input: {
         Math.min(SPRAY_DAMAGE_CAP, damageBefore + spray.damage),
       );
       layers.damage01[cellIndex] = damage01;
-      const physicalQuality = clampQuality(
-        (1 - 0.5 * delta.hailSwath01) * (1 - damage01),
+      const cellHailIntensity = clampQuality(
+        delta.hailSwath01 * (input.hailRegionalIntensity ?? 1),
       );
+      const hailQualityFactor =
+        cellHailIntensity > 0
+          ? hailDamageFactor({
+              intensity: cellHailIntensity,
+              ...(input.cropStage === undefined
+                ? {}
+                : { stage: input.cropStage }),
+            })
+          : 1;
+      const physicalQuality = clampQuality(hailQualityFactor * (1 - damage01));
       accumulateQualityTick(running, weight, {
         waterQuality,
         nutrientQuality,
@@ -1668,6 +1722,12 @@ export function applyGridTickToState(
               activeCrop.yieldPotentialPerAcre,
               activeCrop.yieldUnit,
             );
+      const hailActive = isEventActive(state.events, 'hail', clock.ticks);
+      const hailSeverity = activeEventSeverity(
+        state.events,
+        'hail',
+        clock.ticks,
+      );
       return updateDirtyChunks({
         entry,
         field,
@@ -1680,11 +1740,18 @@ export function applyGridTickToState(
         isWetDay: local.isWetDay === true,
         windMs: local.windMs,
         windDirectionDeg: local.windDirectionDeg,
-        hailActive: isEventActive(state.events, 'hail', clock.ticks),
+        hailActive,
+        ...(hailSeverity === undefined
+          ? {}
+          : { hailRegionalIntensity: HAIL_EVENT_INTENSITY[hailSeverity] ?? 1 }),
         fieldId: field.id,
         cropId: activeCrop?.cropId ?? null,
+        ...(activeCrop?.stage === undefined
+          ? {}
+          : { cropStage: activeCrop.stage }),
         baseTempC: activeCrop?.baseTempC ?? 10,
         upperTempC: activeCrop?.upperTempC ?? 32,
+        gddTarget: activeCrop?.gddTarget ?? 1425,
         totals,
         enableReservedKernels,
         ...(microclimateGridCouplingEnabled

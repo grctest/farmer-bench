@@ -1,47 +1,79 @@
-# Stage 1 — Identity and profile
-
-**Verdict: Fully functional.** One published asset kind carries exactly the prompt's numbers, and every number is profile-derived rather than caller-supplied.
+# 1. Identity and profile
 
 ## Scope
 
-The `robotic_milker` row of the automation catalogue and the reads that expose it. Constants live in `src/farmbench/engine/automation-profiles.ts` and are re-exported by `src/farmbench/engine/automation-assets.ts`; the prompt's reference to `automation-assets.ts#AUTOMATION_ASSET_KINDS` resolves through that re-export.
+`robotic_milker` (Robotic milker): 18,000,000¢ capital, 900,000¢/yr maintenance,
+6 kW, 4 h/day saved, 1.5 h/day still required, 40-head minimum, rule kind
+`set_milking`; `MAX_AUTOMATION_ASSETS = 20`; scale from persisted state; status
+exposure of condition, service due and load.
 
-## Identity
+## Stage verdict
 
-| Property | Published value | Exact source |
-|---|---|---|
-| Kind id | `robotic_milker` (second of 9 kinds) | `automation-profiles.ts#AUTOMATION_ASSET_KINDS` |
-| Label | `Robotic milker` | `automation-profiles.ts#AUTOMATION_ASSET_PROFILES.robotic_milker.label` |
-| Capital | 18,000,000¢ | same profile, `capitalCents` |
-| Annual maintenance | 900,000¢ | same profile, `annualMaintenanceCents` |
-| Power | 6 kW | same profile, `powerKw`; mirrored by `AUTOMATION_POWER_KW` |
-| Hours saved | 4 h/day | same profile, `hoursSavedPerDay` |
-| Hours still required | 1.5 h/day | same profile, `labourHoursStillRequiredPerDay` |
-| Minimum scale | 40 | same profile, `minScale` |
-| Scale basis | `head` | same profile, `scaleBasis` |
-| Target species | `dairy_cow` | same profile, `targetSpeciesIds` |
-| Rule kind | `set_milking` | same profile, `ruleKind` |
-| Effect class | `night_effect` | `automation-assets.ts#AUTOMATION_ASSET_EFFECTS` |
-
-## Trace
-
-- **Exposed.** `buy_automation`, `sell_automation`, `service_automation`, `get_automation_status` and `set_automation` each appear exactly once in `providerVisibleTools()` (checked in-process against `src/farmbench/tools/registry.ts`). `get_automation_status` returns the whole `profiles` table, the per-kind `assetEffects` table, and `ruleAssets` from `automationRuleAssets()`.
-- **Reachable.** `buy_automation` has no phase predicate beyond `M/A/E` and no domain prerequisite, so a correct agent can call it from the opening state (and receive `SCALE_NOT_MET` until 40 dairy head exist).
-- **Profile-derived.** The `buy_automation` handler (`src/farmbench/tools/registry/operations.ts#buy_automation`) reads only `assetKind`/`kind` and `linkedId`; it never reads a caller price, kW or maintenance value. The success payload copies `capitalCents`, `annualMaintenanceCents`, `powerKw`, `hoursSavedPerDay` and `hoursStillRequiredPerDay` from `AUTOMATION_ASSET_PROFILES[kind]`.
-- **Scale from persisted state.** `automation-assets.ts#scaleFor` sums `herd.head` over `state.livestock` (or `field.acres` for acreage kinds) with a non-negative clamp; `#scaleForAsset` narrows by `targetSpeciesIds` (`dairy_cow`) and by `linkedId` when supplied. No caller supplies a scale value.
-- **Cap.** `automation-assets.ts#MAX_AUTOMATION_ASSETS` is `20`; it is enforced in `#buyAutomationAsset`, re-checked by `state/invariants-extra.ts#assertLeverageState`, and published by `projectAutomationView`.
-- **Status surface.** `get_automation_status` exposes per-asset `conditionPct`, `wornOut`, `serviceDue`, `enablingTool`, `milkingEffect`, `totalLoadKw`, `backupCapacityKw`, `loadWithinBackup`, `labour`, `service` and `conditionAlerts` (`operations.ts#get_automation_status`).
+**Pass (source-verified).** The profile row, the 20-asset cap, the head-based
+scale read and the status-only exposure are all present and profile-derived.
 
 ## Evidence matrix
 
-| Claim | Class | Exact source |
-|---|---|---|
-| `robotic_milker` is a published kind with the prompt's nine numbers | source-verified | `automation-profiles.ts#AUTOMATION_ASSET_PROFILES` |
-| 40-head gate counts only dairy head from persisted herds | source-verified | `automation-assets.ts#scaleFor`, `#scaleForAsset` |
-| Cap is 20 and enforced on purchase and invariants | source-verified | `automation-assets.ts#MAX_AUTOMATION_ASSETS`; `invariants-extra.ts#assertLeverageState` |
-| Status tool publishes profile, effect and load | source-verified | `operations.ts#get_automation_status` |
-| Each in-scope tool is provider-visible exactly once | source-verified (static evaluation) | `providerVisibleTools()` from `tools/registry.ts` |
+| Check | Source | Evidence class | Result |
+|---|---|---|---|
+| Asset kind list contains `robotic_milker` | `automation-profiles.ts#AUTOMATION_ASSET_KINDS` | source-verified | Pass |
+| Numbers match the prompt | `automation-profiles.ts#AUTOMATION_ASSET_PROFILES.robotic_milker` | source-verified | Pass (18,000,000 / 900,000 / 6 / 4 / 1.5 / 40 / `head` / `dairy_cow` / `set_milking`) |
+| Cap is 20 | `automation-assets.ts#MAX_AUTOMATION_ASSETS` | source-verified | Pass (also enforced in `invariants-extra.ts#assertLeverageState`) |
+| Scale counts persisted state | `automation-assets.ts#scaleFor`, `#scaleForAsset` | source-verified | Pass |
+| Status exposes condition/service/load | `operations.ts#get_automation_status` | source-verified | Pass |
+| No caller-supplied economics | handler has no cost/scale args | source-verified | Pass |
+
+## Full trace
+
+- **Public tool/action**: `buy_automation` (buy), `service_automation` (service),
+  `sell_automation` (resale), `get_automation_status` (read), `set_automation`
+  (rule bind), `get_power_status` and `report_grid_outage` (power). Registered in
+  `src/farmbench/tools/registry/operations.ts` orders 76, 76.5, 77, 78, 59.5,
+  1051 and 1002.
+- **Exact schema**: generated closed schemas from
+  `src/farmbench/tools/input-schema-fallbacks.json` for the tools without
+  hand-written schemas. `buy_automation` admits `action`, `assetKind`, `kind`,
+  `linkedId`; `service_automation` admits `assetId`; `set_automation` admits the
+  rule fields plus `assetId` (`input-schema-fallbacks.ts` extra at line 295);
+  `sell_automation` declares `assetId` through `schemaWithExtraArgs`;
+  `get_automation_status` admits `action`.
+- **Registration / availability predicate**: `operations` domain; `buy_automation`
+  and `service_automation` phase `M/A/E`; `get_automation_status`,
+  `get_power_status` and `report_grid_outage` phase `*`. `availableToolsForState`
+  filters by phase and agent admission only — there is no hidden prerequisite.
+- **Handler**: `operations.ts` entries read only the declared keys and call the
+  engine helpers. The handler never accepts a price, scale, kW or condition from
+  the caller.
+- **Engine source**: `automation-profiles.ts#AUTOMATION_ASSET_PROFILES.robotic_milker`
+  is the single authority; `AUTOMATION_POWER_KW` is derived from it.
+- **Engine mutation**: none on read; purchase/service/sell mutate as traced in
+  stages 2, 6 and 10.
+- **Scheduler / Night caller**: `runNightAutomations` reads the same profile
+  (`hoursStillRequiredPerDay`, `ruleKind`) through `automationLabourHoursForState`
+  and `AUTOMATION_ASSET_PROFILES`.
+- **Persisted state / invariants**: `AutomationAssetState` lives on
+  `extendedSystems.automationAssets.assets`; `assertLeverageState` checks the
+  20-asset cap, condition bounds, install date and maintenance year.
+- **Observation / alert**: `get_automation_status` publishes `conditionPct`,
+  `serviceDue`, `enablingTool`, `totalLoadKw`, `backupCapacityKw`,
+  `loadWithinBackup`, `backupCoversLoad`, `labour`, `service`,
+  `conditionAlerts` and `profiles`.
+- **Ledger / NAV settlement**: purchase posts `equipment`/`cash`; NAV values
+  condition-scaled capital in `automationAssets` (stage 10).
+- **Exact source symbols**: `automation-profiles.ts#AUTOMATION_ASSET_KINDS`,
+  `#AUTOMATION_ASSET_PROFILES`, `automation-assets.ts#MAX_AUTOMATION_ASSETS`,
+  `#scaleFor`, `#scaleForAsset`, `operations.ts#get_automation_status`.
+- **Evidence class**: `source-verified`.
 
 ## Findings
 
-None. No caller-controlled economics were found on the profile read path.
+None. The profile matches the prompt exactly, and no caller value can change
+the cost, scale or load.
+
+## Regression scenarios
+
+- Positive: a 40-head `dairy_cow` herd buys a `robotic_milker`; status reports
+  `conditionPct: 100`, `powerKw: 6`, `serviceDue: false`, `totalLoadKw: 6`.
+- Negative: a 39-head `dairy_cow` herd (or a 100-head beef herd) is refused with
+  `SCALE_NOT_MET`; the response includes the profile `minScale: 40`,
+  `currentScale` and `scaleBasis: 'head'`.

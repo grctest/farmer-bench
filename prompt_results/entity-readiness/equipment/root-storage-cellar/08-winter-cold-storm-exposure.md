@@ -1,36 +1,33 @@
-# Stage 8 — Winter, cold and storm exposure
+# 8. Winter, cold and storm exposure
 
-**Verdict: Partially functional**
-
-## Claim under test
-
-Frost, warm spells and floods reach the store from persisted weather; `applyStructureWeatherDamage` reduces condition and raises storm damage; `protectAssetsFromFlood` is a reachable mitigation for a low-lying cellar; a frost event without protection raises real tuber loss through the quality path; clamp frost protection is a real timed action; the event is observable and recoverable.
-
-## Complete trace
-
-| Gate | Finding | Evidence class |
-|---|---|---|
-| Exposed | `protect_flood_assets` (operations domain, hand-written schema `assetId`/`payForSandbags`) and `manage_storage` (`protect_clamp` action) are provider-visible (`infrastructure.ts#infrastructureToolEntries:842–951`; `storage.ts#storageToolEntries:2394`). | source-verified |
-| Reachable (flood) | `protect_flood_assets` validates ids against `state.structures`/machines/assets — a `ROOT-STORAGE-n` id is accepted; with no active flood it requires `payForSandbags: true` and returns `NO_FLOOD` with that enabling arg. One `SANDBAGGING_COST_CENTS` ledger line posts; `protectAssetsFromFlood` stamps `floodProtected`/`floodProtectedThroughDay/YIndex` (`infrastructure.ts:877–949`; `infrastructure-assets.ts#protectAssetsFromFlood:1670–1735`). | source-verified |
-| Reachable (clamp frost) | `protectClampPaid` is a paid action: requires a root lot with `storability`, refuses `NON_ROOT_CROP`/`PRECONDITION_FAILED` (already protected), charges `PROTECT_CLAMP_COST_CENTS = 1,200` once (`storage` debit / `cash` credit), and applies `protectClampLot` (+0.1 storability to 0.95 cap, `clampCondition: 'protected'`) (`storage.ts#protectClampPaid:281–376`). | source-verified |
-| Executed (storm) | Storm/structure-damage events call `applyStructureWeatherDamage`, reducing condition ≤40 points and accumulating `stormDamagePct`, writing resale down (`events.ts#createWeatherSystem:1177–1195`; `infrastructure-assets.ts#applyStructureWeatherDamage`). | source-verified |
-| Executed (flood) | At Night, `applyFloodAssetExposure` reduces condition of unprotected structures, stamps flood damage once per event id, and clears a consumed protection stamp (`events.ts:1203+`; `infrastructure-assets.ts#applyFloodAssetExposure:1742–1919`). | source-verified |
-| Executed (frost) | Night `applyRootFrostExposure` uses weather `tMinC` and `active` frost; subtracts real cwt/value, regrades, and emits a `ROOT_FROST_EXPOSURE` notice saying "re-clamp or sell before further loss"; a protected clamp is exempt (`crop-quality.ts#applyRootFrostExposure:483–535`; `agronomy.ts:2202–2209`). | source-verified |
-| Observable | Observation shows `stormDamagePct`, `floodProtected`, `frostProtected`, `clampDays`, `clampHoldDays`, `storageLossPct` and the `ROOT_FROST_EXPOSURE` / `clamp-overrun` notices with enabling tools (`observe.ts#buildObservation:456–511`; `observe-views-slices.ts:149–154`). | source-verified |
-
-## Defects / caveats
-
-- **RC-COLD-FLOOD-FLAG (Low):** `COLD_STORE_FLOOD_DAMAGE_FACTOR` only applies to `coldStore === true` structures; built root cellars do not carry that flag, so the factor never softens their flood damage. The generic `protect_flood_assets` mitigation still works for them.
-- **RC-SCHEMA-CLAMP (Medium, shared with stage 4):** `clampCondition: warm/wet/frozen` and `frostProtection` cannot be submitted through the dispatcher validation schema, so an agent cannot record an observed frozen clamp via `store_root_crop`. Protection is still reachable through the paid `protect_clamp` action, and frost damage is computed from weather regardless of the label.
+## Verdict: Partially functional
 
 ## Evidence matrix
 
-| Symbol | Role | Class |
+| Gate | Result | Evidence (source-verified) |
 |---|---|---|
-| `applyStructureWeatherDamage` | storm condition/stormDamagePct | source-verified |
-| `protectAssetsFromFlood`, `protect_flood_assets` | reachable flood mitigation | source-verified |
-| `applyFloodAssetExposure`, `COLD_STORE_FLOOD_DAMAGE_FACTOR` | flood damage / cold-store factor | source-verified |
-| `protectClampPaid`, `protectClampLot` | paid clamp frost protection | source-verified |
-| `applyRootFrostExposure`, `rootFrostExposureLossPct` | real frost cwt loss + notice | source-verified |
+| Storm damages structure condition + storm damage | PASS | `applyStructureWeatherDamage` (`infrastructure-assets.ts:1495`) called for `STORM_DAMAGE_EVENT_IDS`/`STRUCTURE_DAMAGE_EVENT_IDS` (`events.ts:1189`), targets all structures when no structureIds/fieldId, reduces `condition`, accumulates `stormDamagePct`, writes `resaleValueCents`. |
+| Flood mitigation reachable | PASS | `protectAssetsFromFlood` (`infrastructure-assets.ts:1865`) accepts structure ids (including root store); exposed via `protect_flood_assets` (`registry/infrastructure.ts:1017`) with sandbagging cost when no active flood. Note: during an active flood window protection is free. |
+| Frost without protection loses real cwt | PASS | `applyRootFrostExposure` (`crop-quality.ts:505`) runs at Night (`agronomy.ts:2409`) when the `frost` event is active; `rootFrostExposureLossPct = clamp(-tMinC*0.005, 0, 0.05)` shrinks `quantity` and `valueCents` and regrades via `regradedRootGrade`, emits `ROOT_FROST_EXPOSURE`. |
+| Frost only on active event | PARTIAL | Trigger is `isEventActive(state.events,'frost')` (`agronomy.ts:1313`); a sub-zero night without a frost event causes no root loss. **RC-11** |
+| Frost protection is a real priced action for the 10–30 d clamp | PASS | `manage_storage action=protect_clamp` → `protectClampPaid` (`storage.ts:289`) charges `PROTECT_CLAMP_COST_CENTS = 1200` (storage debit / cash credit), sets `clampCondition: 'protected'`, raises storability by up to 0.1 to 0.95 cap; idempotent (`PRECONDITION_FAILED` when already protected). |
+| Event observable + recoverable path | PASS | `ROOT_FROST_EXPOSURE` notice (`crop-quality.ts:530`) → alert mapping `observe-alerts.ts:5607` names `configure_root_store`; clamp overrun alert names `deliver_to_coop`/`sell_spot`. |
 
-Back to the [pack index](README.md).
+## Complete trace
+
+- Public tools: `manage_storage action=protect_clamp`, `protect_flood_assets`, `configure_root_store`, `sell_spot`.
+- Engine: `applyStructureWeatherDamage` / `applyFloodAssetExposure` / `applyRootFrostExposure` / `protectClampLot` (`crop-quality.ts:2741`).
+- Night caller: `agronomy.ts` Night slot.
+- Persisted: `StructureState.condition`, `stormDamagePct`, `floodProtected`; `InventoryStorageQualityState.clampCondition`, `storability`, `storageLossPct`; `NoticeState`.
+- Ledger: `protect_clamp` posts `storage` debit / `cash` credit; `protect_flood_assets` sandbagging posts `repairs` debit / `cash` credit when no flood.
+
+## Findings
+
+- **RC-11** (Low) — frost exposure requires an active `frost` event.
+- **RC-01** (High) — an agent can set ideal `holdingTempC` during a warm spell.
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: storm/flood/frost channels live; weather-only cold gap

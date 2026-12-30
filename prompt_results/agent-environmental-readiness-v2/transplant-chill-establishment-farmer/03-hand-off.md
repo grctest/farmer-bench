@@ -1,72 +1,38 @@
 # Stage 3 — Hand-off
 
-**Question.** Does `useTransplantBatch` consume one plug batch once and set the field population from
-the persisted factor?
+## Scope
 
-**Intended behavior (docs).** `lat.md/crops.md#Tillage strategy and field plans` says the batch is
-consumed only after a planting order binds, a bound order retains a snapshot and record-cap slot,
-and cancellation before planting restores the same batch. `lat.md/crops.md#Greenhouse climate and
-IPM` says consumed markers are cleared at whole-field planting and partial zoned completion keeps the
-batch because planted zones cannot be undone.
+Does `useTransplantBatch` consume one plug batch once and set the field population from the persisted factor?
 
-## What works (source-verified)
+## What works
 
-- **Bind-before-consume is enforced.** `src/farmbench/tools/registry/crop-animal-expansion.ts#plant_transplants`
-  (lines 939–1010) first calls `createPlantingWorkOrder`; a `QUEUED` result returns
-  `PLANTING_NOT_BOUND` (`enablingTool: get_action_capacity`) without consuming anything, and only
-  `active`/`reserved` orders proceed. `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`
-  routes fields with zones to `createZonedPlantingWorkOrder` (lines 826–840), which is the default for
-  opening fields (`src/farmbench/engine/scenario.ts#buildOpeningStripZonesForField`, lines 731–747).
-- **One-shot consumption with real state mutation.** `src/farmbench/engine/transplants.ts#useTransplantBatch`
-  (lines 440–514) rejects unknown id, not-ready (`TRANSPLANT_NOT_READY`, enabling
-  `manage_greenhouse action=climate`), expired (`TRANSPLANT_EXPIRED`, enabling `raise_transplants`),
-  unknown field and occupied field. On success it filters the batch out of
-  `extendedSystems.transplants.batches` and writes `transplantBonusPct` plus (when cold or unhealthy)
-  `transplantHealthPct` onto the destination field. `raiseTransplants` uses
-  `#nextSequenceAfter`, so consumed ids are never recycled.
-- **Cost is real, the hand-off itself is free.** Raising the batch debits `seed` and credits `cash`
-  via `postLedgerEntry`; `useTransplantBatch` returns `costCents: 0` and charges no second seed lot —
-  matching the doc's "no second seed lot is charged".
-- **Abandoned hand-off is reversible.** `#restoreTransplantBatchAfterAbandonedPlanting`
-  (lines 118–163) checks the `plant_crop` effect snapshot, verifies no stand was planted in the field
-  or targeted zones, re-adds the exact batch and calls `#clearTransplantFieldMarkers`. It is wired
-  from `src/farmbench/tools/registry/scheduler.ts:534`.
-- **The tool result is explicit.** `plant_transplants` returns `seedSource: 'transplant_batch'`,
-  `workOrderId`/`workOrderStatus`, `healthPct`, `establishmentFactorPct` and
-  `establishmentBonusPct`, plus the crop profiles — so the agent can see what was banked.
-- **Zoned hand-off forwards both inputs.** For a zoned field the tool stamps `transplantHealthFactor`
-  and `transplantBonusPct` onto `order.effectData` and then clears the field markers
-  (`crop-animal-expansion.ts:1022–1051`), so settlement reads the snapshot carried by the order.
+- With a planter attached (`configure_machine` on `row_crop_tractor_150` with `planter_8row`), `plant_transplants` creates a bound/active planting order and calls `useTransplantBatch`. `probe-handoff.seed1.out` records:
+  - `plantCode: OK`, `workOrderStatus: active`, `seedSource: transplant_batch`;
+  - batch count drops from `1` to `0` (consumed exactly once);
+  - a second call with the same `batchId` is refused with canonical `NOT_FOUND`/`UNKNOWN_ID`;
+  - the order's effect data receives `transplantHealthFactor: 0.9`, `transplantBonusPct: 0.01`, `populationFactor: 0.004761904761904762`, and `transplantBatchSnapshot`;
+  - for the zoned opening field F-001 the one-shot field markers are cleared and the factors travel in the order's `effectData` (whole-field orders keep `field.transplantHealthPct`/`transplantBonusPct`).
+- `useTransplantBatch` rejects unready (`TRANSPLANT_NOT_READY`) and expired (`TRANSPLANT_EXPIRED`) batches and refuses occupied fields (`FIELD_OCCUPIED`). The batch snapshot is retained on the order and `restoreTransplantBatchAfterAbandonedPlanting` restores a cancelled order's batch.
+- `raise_transplants` charges real cash (dry bean `8` cents/cell → `160,000` cents for 20,000 cells) and applies the crop-specific readiness window (dry bean 21/10 days).
 
-## What is broken or missing for an AI agent
+## What is broken or missing
 
-- **Zoned bonus is 100× too small (High — see F1 in `findings-and-fixes.md`).** The tool stamps
-  `transplantBonusPct` as a *fraction* (e.g. `0.02`, taken from the field marker), but
-  `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` (lines 850–858) consumes it as a
-  *percentage*: `effectiveSeedQuality = seedQuality * (1 + transplantBonusPct / 100)` →
-  `1.0002`, not `1.02`. The whole-field path uses
-  `src/farmbench/engine/yield.ts#establishmentBonusPct` with the same fraction and produces a real
-  2% bonus. Since default fields are zoned, the banked bonus is effectively nil on the main path.
-- **Cold barely reaches the banked bonus (F3).** `#useTransplantBatch` stores
-  `Math.round(profile.establishmentBonusPct * 100 * effectiveHealthFactor) / 100`. For pumpkin
-  (`0.02`) a cold factor of `0.9` gives `Math.round(1.8)/100 = 0.02` — identical to the warm value.
-  The population leg carries the cold, but the "establishment bonus" leg in the lens title does not.
-- **Repeat hand-off can keep a stale warm bonus (F7).** `Math.max(field.transplantBonusPct ?? 0, …)`
-  means a second, cold batch handed off before the first planting settles cannot lower an already
-  banked higher bonus.
-- **Zero-health batch is not refused.** `#transplantHealthPopulationFactor` returns 0 for
-  non-finite/negative health and `useTransplantBatch` has no `healthPct <= 0` guard, so a dead plug
-  still consumes a bound work order and banks a zero population — the agent pays for the plug and
-  the bound labour rather than being told to raise a new batch.
+- **Queued hand-off loses the batch and the chill factor.** On the opening fleet no planter is attached to a tractor. `plant_transplants` then returns `PLANTING_NOT_BOUND` with `workOrderStatus: queued`, `queuedReason: phase_capacity`, and `enablingTool: activate_work_order`. The batch is **not** consumed and no field markers are stamped (probe: batch count stays `1`). This happens because `plant_transplants` only calls `useTransplantBatch` after `workOrderStatus` is `active`/`reserved`.
+- **`activate_work_order` cannot repair the queued order.** Calling it with `machineId` and `operatorId` returns `OK` with `{ alreadyScheduled: true }` and leaves the order `queued`; doing so again after `configure_machine` has attached the planter still returns `alreadyScheduled: true` and remains `queued`. Re-calling `plant_transplants` returns `FIELD_CROP_WORK_PENDING`. The reason is `activateOperationWorkOrder`'s queued-status early return (`src/farmbench/tools/registry-work-order-activation.ts`), while the default fleet has no planter attachment to satisfy `bindRunnableCropWorkOrder`'s generic loop.
+- **The queued order carries no transplant linkage.** If the scheduler later binds the queued order, the order's effect data has no `transplantHealthPct`/`transplantBonusPct` field markers (they were never written), so even after the settlement blockers are fixed it would plant without the chill penalty and leave the batch stranded in the nursery. This is a silent economic leak in addition to the immediate stuck state.
+- **No zone scope and no replant path.** `plant_transplants` has no zone parameter; `plant_transplants`'s schema only requires `batchId` (not `fieldId`). `useTransplantBatch` rejects any `field.cropStand`, including a `failed` stand, so a frost-failed transplant cannot be replanted with a remaining batch.
+- **Batch size is not economically usable on the opening field.** `MAX_TRANSPLANT_CELLS` is `20,000`; a 40-acre dry-bean field needs `4,200,000` cells for a full stand (105,000 seeds/acre × 40), so the maximum batch is 0.48% of target. Even a single 20-acre pumpkin zone needs 105,000 cells (max batch is 19% of the 0.2 zone floor). Full-stand nursery cost ranges from $25,200 (pumpkin) to $336,000 (dry bean), which dwarfs the crop's potential value.
 
-## How to fix
+## Evidence
 
-- `src/farmbench/engine/crop-animal-expansion.ts#plant_transplants` (line 1045) and
-  `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` (line 857): adopt one unit for
-  `transplantBonusPct`. Either pass `marker * 100` at the tool boundary, or change the consumer to
-  `1 + transplantBonusPct` and document the field marker as a fraction; add a whole-field/zoned
-  parity assertion.
-- `src/farmbench/engine/transplants.ts#useTransplantBatch`: round the stored fraction to four
-  decimals, and reject `healthPct <= 0` with a named code and an enabling tool (`raise_transplants`).
-- Same symbol: replace `Math.max` with "latest batch wins" (and clear the prior marker), keyed by the
-  consumed batch id.
+- `probes/probe-handoff.seed1.out`: active-order batchCount `0`, second call `NOT_FOUND`, `order.transplantHealthFactor: 0.9`, `order.transplantBonusPct: 0.01`, `order.populationFactor: 0.0047619`; no-planter path: `PLANTING_NOT_BOUND`, batchCount `1`, `activate_work_order` `OK/alreadyScheduled`, retry `FIELD_CROP_WORK_PENDING`.
+- `probes/probe-settlement-blocker.seed1.out`: both settlement throws (see [04-stage-consequence.md](04-stage-consequence.md)).
+- Source: `src/farmbench/engine/transplants.ts` (`useTransplantBatch`, `MAX_TRANSPLANT_CELLS`, `TRANSPLANT_CROPS`), `src/farmbench/tools/registry/crop-animal-expansion.ts` (`plant_transplants`), `src/farmbench/tools/registry-work-order-planting.ts` (`seedPopulationOutcome`, `createPlantingWorkOrder`, `createZonedPlantingWorkOrder`), `src/farmbench/tools/registry-work-order-zones.ts` (`bindRunnableCropWorkOrder`), `src/farmbench/tools/registry-work-order-activation.ts` (`activateOperationWorkOrder`).
+
+## Fixes
+
+1. In `plant_transplants`, consume/mark the batch when the planting order is created (or store the snapshot and apply the factor at completion if not already applied), so a queued order cannot complete un-chilled or leave the batch stranded.
+2. In `activateOperationWorkOrder`, do not treat a `queued` order as already scheduled when the caller explicitly asks to activate; promote it through the binding path. In `bindRunnableCropWorkOrder`, add a `plant` special case that attaches a free planter to a suitable tractor (or returns `configure_machine`).
+3. Return the actual cause (`configure_machine`) when the fleet lacks an attached planter instead of `phase_capacity`/`activate_work_order`.
+4. Raise `MAX_TRANSPLANT_CELLS` or scale the batch by destination acres, and align the transplant unit with plants/acre so the establishment bonus is reachable on normal fields. Add a small-field/zone-scoped hand-off path.
+5. Add `fieldId` to the `plant_transplants` required schema; accept `replant`/failed stands; carry a zone id for zone-scoped batches.

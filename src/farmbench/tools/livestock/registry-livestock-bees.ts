@@ -9,7 +9,11 @@ import {
   apiaryObservationProjection,
   CHORE_CAP_EXCEEDED_CODE,
 } from '../../engine/apiary-quality.ts';
-import { disposeColony, sellHiveColony } from '../../engine/bees.ts';
+import {
+  COLONY_WATER_DEFAULT_L,
+  disposeColony,
+  sellHiveColony,
+} from '../../engine/bees.ts';
 import { droughtActiveForState } from '../../engine/events.ts';
 import {
   accountBalanceCents,
@@ -19,6 +23,7 @@ import {
 import type { FarmState } from '../../engine/state/types.ts';
 import { droughtSeverityForState } from '../../engine/water-rights.ts';
 import { weatherForStateRead } from '../../engine/weather.ts';
+import { effectiveWorkWindowSmokeIndex } from '../../engine/work-windows.ts';
 import {
   asRecord,
   stringArg,
@@ -176,14 +181,19 @@ function withApiaryChoreCount(
  * projection fell back to a fabricated 10 C / 0 C day while settlement used the
  * real resolved weather, seam-field bloom, smoke and drought. This helper pins
  * one shared, state-derived input set so the published index matches the seam
- * the settlement path reads. Owner: tools/livestock/registry-livestock-bees.ts
- * (partial — the engine-side `forageReadoutFor` in apiary-quality.ts and the
- * `observe-views.ts` / `bees.ts` call sites remain a separate handoff).
+ * the settlement path reads. Owner: tools/livestock/registry-livestock-bees.ts;
+ * the duplicate engine copy was removed so this is the single caller-facing
+ * wrapper around the canonical `apiaryObservationProjection`.
  */
 export function forageReadoutFor(
   state: FarmState,
   entry: FarmState['apiary'][number],
   seed: string | undefined,
+  apiaryRules?: {
+    readonly nectar_season_start_day: number;
+    readonly nectar_season_end_day: number;
+    readonly daily_nectar_flow_kg: number;
+  },
 ): ReturnType<typeof apiaryObservationProjection> {
   const weather = weatherForStateRead({
     seed,
@@ -191,10 +201,11 @@ export function forageReadoutFor(
     yearIndex: state.clock.yearIndex,
     day: state.clock.day,
     ...(state.events === undefined ? {} : { events: state.events }),
+    tick: state.clock.ticks,
   });
   const droughtActive = droughtActiveForState(state, state.clock);
   const droughtSeverity = droughtSeverityForState(state);
-  const smokeIndex = state.extendedSystems?.workWindow?.today?.smokeIndex;
+  const smokeIndex = effectiveWorkWindowSmokeIndex(state, state.clock.ticks);
   const projectionWeather =
     weather === undefined
       ? undefined
@@ -203,13 +214,14 @@ export function forageReadoutFor(
           tMinC: weather.tMinC,
           windMs: weather.windMs,
           precipMm: weather.precipMm,
-          ...(smokeIndex === undefined ? {} : { smokeIndex }),
+          ...(smokeIndex === null ? {} : { smokeIndex }),
         };
   return apiaryObservationProjection({
     entry,
     clock: state.clock,
     fields: state.fields,
-    apiarySeams: state.apiarySeams,
+    apiarySeams: state.apiarySeams ?? [],
+    ...(apiaryRules === undefined ? {} : { nectarSeasonRules: apiaryRules }),
     ...(projectionWeather === undefined ? {} : { weather: projectionWeather }),
     ...(droughtActive ? { droughtActive: true, droughtSeverity } : {}),
   });
@@ -237,7 +249,12 @@ function manageBeesCore(
         ...entry,
         // Live observation projection (not advisory-only): bloom/water/dearth
         // and the settled honey grade for this colony on this state's seams.
-        projection: forageReadoutFor(state, entry, context?.seed),
+        projection: forageReadoutFor(
+          state,
+          entry,
+          context?.seed,
+          context?.catalog?.apiary.colony,
+        ),
         condition: {
           healthPct: entry.colony.healthPct,
           population: entry.colony.population,
@@ -370,6 +387,7 @@ function manageBeesCore(
     population: rules.starting_population,
     honeyKg: 0,
     miteLevel: rules.starting_mite_level,
+    waterL: COLONY_WATER_DEFAULT_L,
   };
   const apiary = {
     colony,

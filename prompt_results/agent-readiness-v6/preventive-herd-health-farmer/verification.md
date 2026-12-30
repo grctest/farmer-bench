@@ -1,44 +1,111 @@
-# Verification — preventive herd-health farmer
+# Verification
 
-## Method
+Static re-verification on **2026-12-29** against the current `src/` and `lat.md/`
+tree. **No runtime probe, `bun test` run, full check chain, or live model
+provider was executed.**
 
-1. Read the full prompt, then the permitted design docs only: root `README.md`, `CHANGELOG.md` (searched for PHH/herd-health terms — no entries found), and non-test Markdown directly under `lat.md/` (focus: `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `livestock-systems.md`, `livestock.md`, `community-welfare.md`, `compliance-trade.md`, `land-water.md`, `lat.md`, `provenance-integrity.md`, plus `cli-and-operations.md` for defaults). Did **not** read `plans/`, `deferred/`, or `lat.md/tests/**`/`.cache/**`.
-2. Worked source-first: read current source for every symbol named in prompt section 4, then searched for callers (`grep`/direct reads) to distinguish live code from dead helpers. Only after forming findings consulted the prompt's "Current implementation notes" as historical leads; no other `agent-readiness*/`/`code-quality*/` report exists for this persona in the repo (verified by `find`/`grep` — no prior folder and no `PHH-` mentions anywhere in `prompt_results/`).
-3. No tests, no check chain, no live model/provider call, and **no fixed-seed dispatcher probe** (operator did not authorize one). Runtime behavior was **not re-probed**. All claims are **source-verified**, **committed-artifact**, or **historical**; none are **runtime-probed**.
+Method:
 
-## Seed / ruleset / opening scenario / horizon (recorded, not re-probed)
+- Read all top-level `lat.md/*.md` (excluding `tests/` and `.cache/`), root
+  `README.md` and `CHANGELOG.md`.
+- Checked every `src/...#symbol` anchor cited by the prompt for file presence,
+  symbol presence and export status; computed the provider-visible schema key
+  lists for the four herd-health/herd-work tools by loading `TOOL_REGISTRY`
+  through `bun -e` (static introspection only — no state evolution).
+- Traced derived behaviour to exact lines using `rg` over `src/`.
 
-| Field | Value | Source / class |
-| --- | --- | --- |
-| Seed | `1` (fixed mode default fallback) | `src/farmbench/settings.ts#resolveSeed` per `lat.md/cli-and-operations.md` — committed-artifact |
-| Ruleset | `full` observability, `baseline` perturbation, `pragmatist` stance | `resolveRunSettings` defaults per `lat.md/cli-and-operations.md` — committed-artifact |
-| Opening scenario | Default seeded farm with ≥1 livestock herd (health tools gated on `hasDomain(state,'livestock')` and `state.livestock.length > 0`) | source-verified (`registry.ts` 1041–1088; `herd-health.ts` 30/60/144) |
-| Horizon | 365 days, 4 phases/day, 1,460 ticks; `absoluteDay = yearIndex*365 + day` | `README.md` — committed-artifact; `herd-health-programme.ts` 102–105 — source-verified |
+## Source symbol anchors
 
-## Seven-gate verification matrix
+All 38 anchors cited by the prompt resolve. Key line references verified in this
+pass:
 
-| Stage | Exposed | Reachable | Executed | Effective | Observable/recoverable | Settled/durable | Repeatable/economical | Verdict |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 Orientation | ✓ one entry each, provider-visible | ✓ livestock gate | ✓ pure reads | ✓ combined reads expose all fields | ✓ alerts + enabling tools | n/a | ✓ read-only | Fully functional (thin health tool — PHH-18) |
-| 2 Scheduling | ✓ order 94.1, unique | ✓ prerequisite + `buy_livestock` hint | ✓ immutable task write | ✓ tasks due/coverage | ✓ `UNKNOWN_TASK`/`RECORD_CAP_EXCEEDED`, due alerts | ✓ cap/invariants | ✓ reschedule identity stable; early runs unreachable (PHH-15) | Partially functional |
-| 3 Diagnostics | ✓ order 94.2 | ✓ gates + cash | ✓ balanced vet/cash post | ✓ SCC/vaccinate only; 3 inert (PHH-14) | ✓ `SKILL_TOO_LOW`/`TASK_NOT_DUE`/`CERT_REQUIRED`, notices | ✓ cash from ledger, invariants | ✓ due gate blocks duplicate charges; SCC trap (PHH-16) | Partially functional |
-| 4 Vaccination routing | ✓ three live routes | ✓ tools gated | ✓ all three charge/write | ✓ risk consumer live but one-pathogen cap (PHH-13); care gap (PHH-11) | ✓ result fields + enabling tools | ✓ 5-record/date/efficacy invariants | ✓ 30-day dup guard; efficacy stamp inconsistency on animal-care route | Partially functional |
-| 5 Cold chain | ✓ `manage_herd_work`/reads | ✓ livestock gate | ✓ Night caller live from `createLaborSystem` | ✓ temp→excursion→efficacy | ✓ high-severity alert with enabling tool | ✓ non-negative counter invariant | ✓ outage creates/warms; no excursion decay; synthetic case (PHH-8) | Partially functional |
-| 6 Coverage | ✓ read in health status | ✓ reads | ✓ per-herd fallback live at Night | ✓ up to 50% hazard reduction; no sale permission | ✓ misleading farm-wide 100 (PHH-12) | ✓ task invariants | ✓ empty vs complete path source-derived | Partially functional |
-| 7 Profit | ✓ tool surface | ✓ gates | ✓ balanced postings | ✓ partial risk reduction vs high fees | ✓ withdrawal/quarantine codes | ✓ ledger/NAV across ticks | ⚠ economics not established (no probe) | Not verifiable (economics) |
+| Anchor | File | Symbol | Exported | Line / evidence |
+|---|---|---|---|---|
+| `tools/registry.ts#TOOL_REGISTRY` | present | yes | yes | 882 |
+| `tools/registry.ts#providerVisibleTools` | present | yes | yes | 1006 |
+| `tools/registry.ts#availableToolsForState` | present | yes | yes | 1092 |
+| `tools/registry.ts#exportToolSchemas` | present | yes | yes | 1208 |
+| `tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | present | yes | yes | 343 |
+| `tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | present | yes | yes | 1594 |
+| `runner/tool-validation.ts#validateToolArgs` | present | yes | yes | 252 |
+| `tools/registry-types.ts#normalizeToolArgKeys` | present | yes | yes | 354 |
+| `runner/dispatcher.ts#invokeTool` | present | yes | yes | 961 |
+| `tools/registry/herd-health.ts#herdHealthToolEntries` | present | yes | yes | 22 (tools at 24/54/137) |
+| `engine/herd-health-programme.ts#scheduleHealthProgramme` | present | yes | yes | 117 |
+| `engine/herd-health-programme.ts#dueHealthTasks` | present | yes | yes | 477 |
+| `engine/herd-health-programme.ts#runHealthDiagnostic` | present | yes | yes | 218 |
+| `engine/herd-health-programme.ts#HEALTH_TASKS` | present | yes | yes | 27 |
+| `engine/livestock-health.ts#healthCoverageRiskFactor` | present | yes | yes | 261 |
+| `engine/livestock-disease.ts#vaccinateHerd` | present | yes | yes | 410 |
+| `engine/livestock-disease.ts#vaccinationCoverageFor` | present | yes | yes | 129 |
+| `engine/vaccine-efficacy.ts#vaccineEfficacy` | present | yes | yes | 7 |
+| `engine/herd-work.ts#advanceHerdWorkNight` | present | yes | yes | 840 |
+| `engine/herd-work.ts#herdWorkAlerts` | present | yes | yes | 856 |
+| `engine/labor-system.ts#runNightDomainPasses` | present | yes | **no** (module-private; called by `createLaborSystem` at line 579) | 551 |
+| `engine/livestock-disease.ts#programmeCoveragePct` | present | yes | yes | 199 |
+| `engine/livestock-disease.ts#advanceHerdDisease` | present | yes | yes | 220 |
+| `engine/livestock.ts#createLivestockSystem` | present | yes | yes | — |
+| `engine/livestock-tick.ts#advanceHerdForTick` | present | yes | yes | 731 (disease call 1142) |
+| `tools/registry/animal-care.ts#animalCareToolEntries` | present | yes | yes | 370 (`husbandry_task`) |
+| `engine/care.ts#recordCareTask` | present | yes | yes | 515 |
+| `engine/care.ts#careStatus` | present | yes | yes | 399 |
+| `engine/care.ts#herdIsNeglected` | present | yes | yes | 453 |
+| `engine/livestock-sale-gate.ts#livestockSaleGate` | present | yes | yes | 494 |
+| `engine/livestock-health.ts#checkLivestockSaleAllowed` | present | yes | yes | — |
+| `tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` | present | yes | yes | 481 |
+| `engine/herd-health-programme.ts#herdHealthAlerts` | present | yes | yes | 497 |
+| `engine/observe.ts#buildObservation` | present | yes | yes | — |
+| `engine/ledger.ts#postLedgerEntry` | present | yes | yes | — |
+| `engine/scoring.ts#scoreFarmRun` | present | yes | yes | 1408 |
+| `engine/state/invariants.ts#assertStateInvariants` | present | yes | yes | — |
+| `engine/livestock-sale-gate.ts#procedureAdjustedSaleCents` | present | yes | yes | 156 |
 
-Legend: ✓ verified by source inspection; ⚠ not established without runtime probe.
+`runNightDomainPasses` being module-private is not a defect: it is the owner of
+the Night sequence and is called by `createLaborSystem` (verified at
+`labor-system.ts:579`).
 
-## What source evidence proves and what it does not
+## Provider schema snapshots (static introspection)
 
-- **Proven (source-verified):** registry uniqueness and visibility predicates; livestock prerequisite and enabling-tool hints; state-derived skill and due gates (PHH-4/PHH-6 resolved); balanced vet/cash posting and cash re-derivation from ledger; Night wiring of `advanceHerdWorkNight`; cold-chain formula and thresholds; per-herd vs farm-wide coverage divergence; sale-gate quarantine/withdrawal blocks with no coverage bypass; invariant caps and date/efficacy bounds; absence of downstream consumers for three diagnostic results; source-derived arithmetic (e.g. ~60% SCC mastitis probability; ≤25% single-pathogen vaccine coverage; ~38,500c/year fee upper bound).
-- **Not proven (no runtime probe):** that any dispatcher path succeeds for a given seed; that a 365-day run reaches terminal state without harness faults; persona profitability; that rejection/retry paths behave as coded under a live session. A source-only audit may establish a defect or an impossibility but must not claim runtime success, so no such claim is made.
-- **Committed-artifact only:** seed/ruleset defaults, horizon narrative, design intent in `lat.md/`. Dated docs are not proof of today's runtime.
+Loaded via `bun -e` against `TOOL_REGISTRY` (no state changes):
 
-## Deliverable checklist
+- `schedule_health_programme` — phase `M/A/E`, readOnly false, generated schema keys include `herd_id, kind, task, operator_id, operatorSkill, ...`; `herdId` accepted via alias validation.
+- `run_herd_diagnostic` — phase `M/A/E`, readOnly false, generated schema keys include `herd_id, kind, task, operator_id, operatorSkill, ...`; **no `allowEarly`**, **no `pathogen`**.
+- `get_herd_health_status` — phase `*`, readOnly true, read schema keys `cursor, days, from_day, guardianHerdId, guardian_herd_id, herd_id, limit, mode, programmeId, to_day, work_order_id, year_index, zone_id`.
+- `manage_herd_work` — phase `M/A/E`, hand-written keys `action, verb, herd_id, kind, task, day, session_id, product, product_id, operator_id, fecEpg, daysSinceFec, skill, dry_run`.
 
-- [x] `README.md` index with verdict, technical/economic separation, evidence classes, seed/ruleset/scenario/horizon
-- [x] One document per section-3 stage (01–07), each with evidence matrix + complete trace
-- [x] `findings-and-fixes.md` — severity ranking, exact file/symbol fixes, positive + negative regression scenarios per finding, "Resolved since prior audit"
-- [x] `verification.md` — this file
-- [x] No tests run; no source/config/catalog/lat.md modifications; no subagents; no live model/provider call; no dispatcher probe
+## Result-code inventory check
+
+`TASK_NOT_DUE` and `CERT_REQUIRED` (returned by
+`herd-health-programme.ts:269` and `:246`) are **absent** from
+`TOOL_RESULT_CODES` (`tools/tool-codes.ts:750`) and from
+`BOUNDARY_RESULT_CODES`/`CANONICAL_TOOL_ERROR_CODES`; `isKnownToolCode` returns
+false for both. `dispatcher.ts:1615` therefore rewrites them into
+`HARNESS_ERROR` (PHH-1).
+
+## `lat.md` references
+
+All required docs resolve: `tool-catalog.md`, `tool-plumbing.md`, `tools.md`,
+`livestock-systems.md`, `livestock.md`, `community-welfare.md`,
+`compliance-trade.md`, `land-water.md`, `lat.md`, `provenance-integrity.md`.
+
+## Runtime behaviour
+
+Not re-probed. No fixed-seed dispatcher run was authorised, so no claim of
+runtime success (or runtime failure) is made. In particular:
+
+- seed `1` was **not** executed;
+- the 365-day complete-programme and deliberate-gap seasons were **not**
+  simulated — their comparison in `07-profit.md` is source arithmetic only;
+- no `bun test`/check chain was run.
+
+## Summary
+
+| Check | Result |
+|---|---|
+| Prompt anchors resolved | 38 / 38 |
+| Missing symbols | 0 |
+| Exported symbols | 37 / 38 (one deliberate module-private Night owner) |
+| Provider schema snapshots | 4 / 4 |
+| Unregistered handler codes found | 2 (`TASK_NOT_DUE`, `CERT_REQUIRED`) |
+| Runtime probes | 0 (not authorised) |
+

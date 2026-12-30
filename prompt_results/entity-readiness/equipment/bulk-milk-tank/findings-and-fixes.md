@@ -1,83 +1,36 @@
-# Findings and fixes — the bulk milk tank (`bulk_tank`)
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Every finding names the exact current source authority to change and a paired positive and negative regression scenario. All findings are **source-verified** from current `src/`; none is runtime-probed.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/plan-prompt/equipment-13-bulk-milk-tank.md`.
+Evidence class `source-verified` only; no runtime probe was performed.
 
-| ID | Severity | Status | Title |
+Severity scale: **Critical** = core-loop blocker / state corruption / harness
+crash / money mint; **High** = advertised capability dead, materially
+misleading, economically exploitable or a major compliance gap; **Medium** =
+partial mechanic, hidden state or material agent friction; **Low** = localized
+schema/document/helper drift.
+
+| Id | Sev | Finding | Fix (file/symbol) |
 |---|---|---|---|
-| BT-HEADROOM-OBS | Medium | Open | Tank fill/headroom absent from the primary observation and `get_dairy_status` |
-| BT-REPAIR-ACCEPTS-MILK | Medium | Open | Collect selects an out-of-service/grounded tank and can still accept milk |
-| BT-USED-NAV | Medium | Open (recomputed) | Used purchase is minted at ~52% of its price (deliberate anti-flip haircut) |
+| F-TANK-01 | High | A freshly delivered/leased `bulk_tank` has no `thermostat` calibration stamp: `deliveredCalibrationDays` (`src/farmbench/tools/registry/machinery.ts:336`) only maps `plant`/`spray`/`harvest` capabilities, and the tank's capability is `construct`. `calibrationOverdue('thermostat', undefined, ordinal)` is therefore true at acquisition, `bulkTankCoolerCapacityCPerTick` (`src/farmbench/engine/dairy-operations.ts:531`) applies `THERMOSTAT_LAPSE_CAPACITY_FACTOR` 0.6, and even an ambient-sized `service_cooler` (2.04 °C/tick at 20 °C) becomes 1.22 °C/tick — below the 2.04 °C/tick passive gain. A new tank drifts to the dump threshold unless the agent discovers and pays for `calibrate_equipment kind=thermostat`; the acquisition response does not disclose it. | In `deliveredCalibrationDays`, stamp `thermostat` (and `milking_parlor`) when the catalog machine is `bulk_tank`/`milking_parlor` (or when `deviceId` belongs to those ids), in addition to capability mapping. Alternatively, treat a missing thermostat stamp on a **new** delivered tank as calibrated until its first interval in `bulkTankCoolerCapacityCPerTick`. Expose `calibrationDays` in the `buy_machine`/`lease_machine` response. |
+| F-TANK-02 | Medium | Tank capacity is not enforced at production. `bulkTankOccupancyLitres` is only checked in `manage_livestock collect` when `usedL > tank.milkCapacityL` (`src/farmbench/tools/livestock/registry-livestock.ts:1565-1585`); production accrues unchecked into `herd.productUnits`, and `finalizeHerdTick` silently truncates `productUnits` to `milkLitresToUnits(tankCapacityL)` (`src/farmbench/engine/livestock-tick.ts:588-594`) with no notice, no `TANK_FULL` code and no ledger loss. With one bound herd `TANK_FULL` can never fire. | Gate production on projected occupancy and emit a real refusal/loss: in `finalizeHerdTick` (or `advanceHerdForTick`) compute `projectedL = bulkTankOccupancyLitres(...) + newMilkLitres`; if over capacity, cap production at the remaining headroom, emit a `TANK_FULL`/`BULK_TANK_OVERFLOW` notice with `enablingTool: 'sell_product'`, and post the discarded volume through `dumpedMilkLossCents` as a loss. Also make the collect gate compare `usedL + milkUnitsToLitres(stockUnits) > capacity`. |
+| F-TANK-03 | Medium | `NOTICE_TOOL_BY_CODE` maps the bulk-tank dump notices to wrong tools: `WARM_TANK → manage_storage`, `COOLER_FAILURE → repair_infrastructure_asset` (`src/farmbench/engine/observe-alerts.ts:5725-5726`). The dairy alert path correctly points at `manage_dairy`, so observation and notice disagree. | Change `observe-alerts.ts` mapping to `WARM_TANK → manage_dairy`, `COOLER_FAILURE → manage_dairy` (or `repair_machine` when a bound tank is grounded/out of service). Add a regression that a `WARM_TANK` notice resolves to `manage_dairy`. |
+| F-TANK-04 | Medium | No unbind path. `bind_tank` (`src/farmbench/tools/registry/animal-care.ts:2013`) only writes `herd.tankMachineId`; `sell_machine` refuses a bound tank with `enablingTool: 'manage_dairy'`, but `manage_dairy` has no unbind action. `repossessExpiredLeases` (`src/farmbench/engine/machinery-system.ts:1704`) removes a leased tank at expiry without clearing `tankMachineId`, so the herd is permanently stuck at `COOLER_UNAVAILABLE` until a replacement is acquired. `invariants-livestock.ts` only checks the id string. | Add `manage_dairy action=unbind_tank` (clear `tankMachineId`, reject unknown herd) and use it from the `sell_machine` `enablingTool` hint. In `repossessExpiredLeases`, clear `tankMachineId`/`milkingParlorMachineId` references for removed machines and emit a notice. Add an invariant that any set `tankMachineId` resolves to an existing machine (or a documented legacy exception). |
+| F-TANK-05 | Medium | Service and breakdown clocks are dead for the tank. It never executes work orders, so `engineHours`/`odometerKm` stay 0; `machineServiceOverdue` is never true and `schedule_maintenance` always returns `SERVICE_NOT_DUE`. `breakdownHazard`/`rollBreakdown` are called only for work orders and the parlor, never for `bulk_tank`. Condition only moves through cold exposure and `repair_machine`. | Add a cooling-hours accumulator on the tank (e.g. increment `engineHours` while a herd is bound and cooling, via the dairy tick) so the 100 h service interval is reachable; and/or roll `breakdownHazard` for a bound tank at Night (using its condition and cooling hours) so a worn cooler can break down. Add a regression that a running bound tank eventually reaches service-due. |
+| F-TANK-06 | Medium | Primary observation (`buildObservation`, `src/farmbench/engine/observe.ts:475-483`, `840-846`; `observe-views.ts:6460-6476`) publishes tank temperature and thresholds but not fill/headroom. `get_machinery_status` reports `herd.bulkTankUsedL`, a snapshot written only at collect (`registry-livestock.ts:1905-1907`) and never refreshed when milk is sold, instead of live `bulkTankOccupancyLitres`. | Add `bulkTankUsedL`, `bulkTankCapacityL`, `headroomL` (derived live from `bulkTankOccupancyLitres`) to the dairy observation block and to `get_dairy_status`; recompute `bulkTankUsedL` in `get_machinery_status` from live state. |
+| F-TANK-07 | Low | The 9 °C dump posts `losses` debit / `livestock_sales` credit (`src/farmbench/engine/livestock-tick.ts:631-655`), so gross revenue and losses both rise equally and P&L is neutral; the "loss" is visible but does not reduce profit. | Decide the intended accounting: if the milk was never capitalised, post a single memo/notice plus a `losses` debit offset to an equity/`inventory` adjustment only when the inventory lot is owned; or document that the loss is a gross presentation with zero net effect. Also add an once-key to the posting. |
+| F-TANK-08 | Low | `nextTankTempC` (`src/farmbench/engine/dairy-operations.ts:134-175`) uses `Math.min(ambient, Math.max(3, …))` with no lower clamp; a sub-zero winter ambient can store a negative `tankTempC`. `tankDumpShare` treats ≤4 °C as safe, so frozen milk has no consequence or notice. | Clamp the result at a published freeze floor (e.g. 0 °C) or add a distinct frozen-tank path (quality loss / thaw notice) for sub-zero ambient. |
+| F-TANK-09 | Low | Two authorities for the 2,000 L capacity: `BULK_TANK_CAPACITY_L` (`dairy-operations.ts:451`) is a hard-coded duplicate of catalog `milk_capacity_l` and is used in `bind_tank` response and `finalizeHerdTick`. | Thread `machine.milkCapacityL` (resolved from the catalog) through `finalizeHerdTick` / `bind_tank`, or assert equality between the constant and catalog row at load-time. |
 
----
+## Positive and negative regression scenarios
 
-## BT-HEADROOM-OBS — Tank fill/headroom absent from the primary observation
-
-**Severity:** Medium  **Status:** Open  **Evidence class:** source-verified
-
-**Claim.** The agent can read temperature, cooler capacity and graded dump share, but neither `buildObservation` nor `manage_dairy action=get_dairy_status` reports the tank's filled litres, capacity or free headroom. The only way to learn occupancy is to attempt `manage_livestock action=collect` and read the `TANK_FULL` rejection (`usedL`, `capacityL`, `requiredL`), which is a reactive rather than a grounding path. Pickup timing therefore cannot be planned from observation alone.
-
-**Source evidence.**
-- `src/farmbench/engine/observe.ts#buildObservation` builds `quality.dairyTanks` at lines 350–356 with only `{herdId, tankTempC}`; `qualityDetail.dairy` at lines 598–606 adds only `sccScore`.
-- `src/farmbench/tools/registry/animal-care.ts#manageDairy` `get_dairy_status` (lines 2301–2340) publishes `tankTempC`, `cooler`, `requiredCapacityCPerTick`, `dumpShare`, hold/SCC/milking state — no occupancy or headroom.
-- The live capacity authority exists but is only consumed on the collect gate: `src/farmbench/engine/dairy-operations.ts#bulkTankOccupancyLitres` (line 550), `BULK_TANK_CAPACITY_L` (line 524), `src/farmbench/tools/livestock/registry-livestock.ts#collect` capacity gate (lines 1559–1583), `src/farmbench/tools/registry/animal-care.ts#bindTank` (line 2005).
-
-**Fix.** `src/farmbench/engine/observe.ts#buildObservation` — in `quality.dairyTanks` and `qualityDetail.dairy`, add `usedL: bulkTankOccupancyLitres({lots: state.inventory, herds: state.livestock})`, `capacityL` from the bound tank's `milkCapacityL` (fall back to `BULK_TANK_CAPACITY_L` when a delivered tank is bound but unmapped), and `headroomL = max(0, capacityL - usedL)`. Mirror the same three fields into `src/farmbench/tools/registry/animal-care.ts#manageDairy` `get_dairy_status`. Import `bulkTankOccupancyLitres` and `BULK_TANK_CAPACITY_L` from `dairy-operations.ts`. No new state is written; this is an observation-only projection over persisted milk lots and herd buckets.
-
-**Regression scenarios.**
-- Positive: With a herd holding 1,000 L and a 2,000 L tank bound, the observation and `get_dairy_status` both report `usedL≈1000`, `capacityL=2000`, `headroomL≈1000`, and the numbers reconcile exactly with the sale-path occupancy from `bulkTankOccupancyLitres`.
-- Negative: An empty tank reports full `headroomL=capacityL`; selling or dumping one litre reduces occupancy once and increases headroom once; an over-full state reports `headroomL=0` without a negative value.
-
----
-
-## BT-REPAIR-ACCEPTS-MILK — Collect selects an out-of-service/grounded tank
-
-**Severity:** Medium  **Status:** Open  **Evidence class:** source-verified
-
-**Claim.** The prompt requires that "a tank under repair cannot accept or cool milk". Cooling is correctly disabled while the tank is `outOfService` (`bulkTankServiceable` returns false → `bulkTankCoolerCapacityCPerTick` returns 0), but the collect path's fallback tank selection requires only `machineDelivered` plus a `milkCapacityL` stamp. A bound tank that has since gone `outOfService` (repair downtime) or below `GROUNDED_CONDITION` is still selected, so a collect can book milk into a tank that cannot cool it. The milk then warms on the next ticks and may dump — a recoverable but avoidable loss the agent is not told about at collect time.
-
-**Source evidence.**
-- `src/farmbench/tools/livestock/registry-livestock.ts#collect` lines 1544–1558: `boundTank` is taken from `herd.tankMachineId` with no serviceability test; the fallback `find` checks only `equipmentId === 'bulk_tank' && machineDelivered(...)`. Lines 1559–1583 gate only on `usedL > tank.milkCapacityL`.
-- Contrast `src/farmbench/tools/registry/animal-care.ts#bindTank` (lines 1979–1991), which correctly calls `bulkTankServiceable` and returns `COOLER_UNAVAILABLE`.
-- `src/farmbench/engine/dairy-operations.ts#bulkTankServiceable` (line 587) and `#bulkTankCoolerCapacityCPerTick` (line 598) are the shared serviceability authorities.
-
-**Fix.** `src/farmbench/tools/livestock/registry-livestock.ts#collect` — after resolving `tank`, require `bulkTankServiceable(tank, state.clock.yearIndex, state.clock.day)` before accepting the collect; otherwise return `COOLER_UNAVAILABLE` with `{herdId, machineId: tank.machineId, enablingTool: 'repair_machine'}` (and, if grounded, an `enablingTool` of `repair_machine`/`schedule_maintenance`). Apply to both the bound and fallback selection branches. This closes the loop with `bind_tank` and with the prompt's "cannot accept or cool milk" requirement.
-
-**Regression scenarios.**
-- Positive: A delivered, serviceable 2,000 L tank accepts a collect and books a saleable milk lot as today.
-- Negative: With the bound tank `outOfService` (readyTick in the future) or condition < 40, `collect` returns `COOLER_UNAVAILABLE`, books no lot, changes no milk inventory and no cash; `repair_machine` clears the state and a retry succeeds without double-posting.
-
----
-
-## BT-USED-NAV — Used purchase is minted at ~52% of its price
-
-**Severity:** Medium  **Status:** Open (recomputed from the prior BT-USED-NAV lead)  **Evidence class:** source-verified arithmetic
-
-**Claim.** A used unit costs 1,100,000¢ but is minted at condition 58 / 2,000 h with `resaleValueCents = realisticResaleValueCents(...)`. With the tank-specific acquisition date stamped, age is 0 at purchase, so the mint is `2,200,000 × 0.58 × (1 − 0.40 hours wear − 0 age) × 0.75 haircut = 574,200¢` — about 52% of the price paid. Buyer NAV drops ~525,800¢ at acquisition. This is a deliberate anti-flip design (`transaction-friction.ts#appraisalResaleCents` comment: "the machine starts underwater, which is what defeats the equipment-flipping attempt"), not state corruption, but it means a used-tank strategy begins with a large immediate NAV discount and economic viability cannot be read off the price tag.
-
-**Source evidence.**
-- `src/farmbench/tools/registry/machinery.ts#buyMachine` handler lines 1162–1196 (used mint calls `realisticResaleValueCents` and stamps `acquisitionYearIndex`/`acquisitionDay` for `bulk_tank`).
-- `src/farmbench/engine/machinery.ts#realisticResaleValueCents` (line 580) → `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents` (line 122): `wear = min(0.6, hours/5000)`, `aging = min(0.4, ageYears×0.05)`, haircut `USED_MACHINE_SALE_HAIRCUT_PCT = 0.25` (machinery.ts line 1897).
-- `src/farmbench/engine/machinery.ts#machineAgeYearsAt` (line 1859) returns 0 for a same-day acquisition date.
-- Prior report estimated ~478,500¢ using a 0.10 age term; current source stamps a date and removes that term, so the recomputed figure is 574,200¢.
-
-**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents` (or the used-mint call site in `src/farmbench/tools/registry/machinery.ts#buyMachine`): if the product is judged misleading, stamp the used unit's opening NAV at the price actually paid (set `fullConditionValueCents`/`resaleValueCents` from `costCents` at acquisition) and let wear/age/haircut accrue from the first resale onward, while keeping the anti-flip floor on immediate resale through `auctionSettlement`/the sale gate. This is a design decision: the present behavior is intentional, so the fix is conditional on accepting a smaller anti-flip penalty.
-
-**Regression scenarios.**
-- Positive: Buying a used unit at 1,100,000¢ and selling it immediately reconciles to NAV once with no double haircut, and a new-vs-used NAV comparison shows a disclosed, explainable discount.
-- Negative: A used purchase followed by an immediate sale must never realize more than the minted NAV (no money mint); the opening NAV delta equals (minted basis − price paid) exactly once and survives the next tick.
-
----
-
-## Resolved since prior audit (do not re-report as open)
-
-Re-derived from current source; these correct earlier leads and the prompt's "Current implementation notes (post-remediation)".
-
-| Prior item | Current status | Source evidence |
-|---|---|---|
-| BT-COLD-CAP — no annual cap on cold-exposure condition loss | **Resolved.** `applyMachineColdExposure` stops charging once `exposureCount >= MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP` (6), and `machineColdExposureLossPct` caps at 8%/night. | `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` lines 2643, 2645; `src/farmbench/engine/machinery.ts#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP` line 1609, `#machineColdExposureLossPct` line 1615. |
-| COMMON-06 — `recommendationId` absent from closed `buy_machine` schema | **Resolved.** `fallbackArgKeysFor` admits it with the snake_case alias normalized. | `src/farmbench/tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` lines 1365–1375. |
-| COMMON-08 — lay-up a silent Night no-op | **Resolved.** `lay_up_machine` is provider-visible with `NO_COVERED_STORAGE`/`SHED_FAILED` codes and one 8,500¢ ledger line; Night `applyMachineLayUp` persists lay-up across the year boundary. | `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` line 1520; `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` line 2442. |
-| "Invariants only at effect/tick boundaries" | **Resolved.** `assertStateInvariants` runs on post-invoke dispatcher state and on every `runTick`. | `src/farmbench/runner/dispatcher.ts` line 1620; `src/farmbench/engine/tick.ts#runTick` line 117. |
-| F-EQ-02 — odometer live only in realism ruleset | **Resolved.** `applyMachineOdometer` runs in the unconditional (every phase) pass. | `src/farmbench/engine/machinery-system.ts` line 671. |
-| Thermostat seam unwired | **Resolved.** `CALIBRATION_KINDS` includes `thermostat` (180 d); `bulkTankCoolerCapacityCPerTick` applies a 0.6 capacity factor when lapsed; `calibrate_equipment` restores it. | `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` line 47, `#CALIBRATION_INTERVAL_DAYS` line 86; `src/farmbench/engine/dairy-operations.ts#THERMOSTAT_LAPSE_CAPACITY_FACTOR` line 584, `#bulkTankCoolerCapacityCPerTick` line 598; `src/farmbench/tools/registry/machinery-logistics.ts` line 85. |
-| BT-USED-NAV exact magnitude | **Revised, not resolved.** Prior 478,500¢ figure is stale: current date stamping yields ~574,200¢; the open finding is retained with the recomputed number. | See BT-USED-NAV above. |
+Each fix should add:
+- **F-TANK-01:** *Positive*: freshly bought `bulk_tank` has `calibrationDays.thermostat` stamped and `bulkTankCoolerCapacityCPerTick` equals base (no 0.6 factor). *Negative*: after 180 days without recalibration the 0.6 factor applies and a 20 °C ambient tick raises the tank above 4 °C.
+- **F-TANK-02:** *Positive*: a collect/production that would exceed 2,000 L is refused with `TANK_FULL`/loss notice and the ledger shows the loss. *Negative*: selling milk frees headroom and the next collect succeeds without a `TANK_FULL`.
+- **F-TANK-03:** *Positive*: `noticeEnablingTool({ code: 'WARM_TANK' })` → `manage_dairy`. *Negative*: `manage_storage` is never returned for a dairy tank notice.
+- **F-TANK-04:** *Positive*: `manage_dairy action=unbind_tank` clears `tankMachineId`, and `sell_machine` then succeeds; lease expiry clears the herd binding. *Negative*: unbinding a nonexistent binding is refused without mutation.
+- **F-TANK-05:** *Positive*: a bound cooling tank accrues hours until `schedule_maintenance` accepts and Night services it. *Negative*: an unbound tank accrues no hours and is never serviced.
+- **F-TANK-06:** *Positive*: `buildObservation` and `get_dairy_status` publish live used/capacity/headroom. *Negative*: after selling, the reported used litres decrease.
+- **F-TANK-07:** *Positive*: a 9 °C dump produces the intended ledger effect and only once. *Negative*: a warm-but-not-full tick posts no dump entry.
+- **F-TANK-08:** *Positive*: a −10 °C ambient tick produces a defined frozen-tank outcome. *Negative*: no negative `tankTempC` is silently sold as safe.
+- **F-TANK-09:** *Positive*: catalog `milk_capacity_l` change moves the gate and observation. *Negative*: the constant cannot diverge from the catalog.

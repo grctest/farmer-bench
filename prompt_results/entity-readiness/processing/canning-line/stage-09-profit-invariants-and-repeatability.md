@@ -1,58 +1,59 @@
 # Stage 9 — Profit, invariants and repeatability
 
-Verdict: **Not verifiable** for a fixed-seed 365-day entity result (no runtime probe authorized). Technical support and source-derived unit economics are reported separately. All arithmetic is **source-verified derivation**, not a seeded run.
+## Verdict
+
+Source-wired, not runtime-probed. The canning line posts capital, labour and energy through the double-entry ledger, its structure and inventory are included once in `computeNav`, and the state survives the tick invariant hub. Source-derived arithmetic shows a positive gross margin on potato and pumpkin at the published constants. No fixed-seed 365-day run was executed, so profitability and second-season persistence are not runtime claims.
+
+## Evidence scenario
+
+Seed `1`, ruleset `realism_v1`, default opening (10,000,000¢ cash), 365-day horizon. All figures below are **source-derived arithmetic**, not runtime observations.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence class | Exact source symbol |
-|---|---|---|---|
-| Invariants on tick | Full hub plus cheap summary tier run each tick; `assertValueAddedState` is in the hub | source-verified | `engine/tick.ts#runTick :109-118`; `state/invariants.ts:158`; `state/invariants-extra.ts:958-1009` |
-| Ledger/NAV | Ledger cash equals `finance.cashCents`; inventory and structure buckets sum once | source-verified | `state/invariants.ts#assertUniqueIds :1356-1377`, finance sweep; `engine/scoring.ts#computeNav :771-803`, `#navAssetTotalCents :1379-1384` |
-| Line/batch persistence | No year reset of `valueAdded`; `batchSequence` high-water retained; capacity keyed by year-day | source-verified | `ValueAddedState :668-678`; `processValueAddedBatch :955-959`, `:1137-1154` |
-| Second season | Line and structure persist; a new batch can be minted in year 1; expiry becomes reachable then (stage 4) | source-verified (arithmetic) | `value-added-processing.ts#advanceProcessingNight :1202-1205`; no `valueAdded` reset writer in `src/farmbench/engine` |
-| Capital | 3,200,000¢ posted once, structure resale basis 3,200,000¢ | source-verified | `buildProcessingLine :759-783` |
-| Processing cost | 14 min/kg × 25¢/min + 310¢/kg energy = 660¢/kg raw input | source-verified | `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE :398`; `PROCESSING_LINES.canning :87-88`; `processValueAddedBatch :1019-1024` |
-| Sale value | 1,200¢/kg from the single engine register | source-verified | `finishedGoodPriceCentsPerKg :206-214`; `PROCESSING_LINES.canning.salePriceCentsPerKg :104` |
-| Fixed-seed 365-day result | **Not re-probed**; no dispatcher run, no NAV/profit artifact generated for this entity | n/a | operator constraint; no runtime claim made |
+| Gate | Public tool / action | Registration / availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence | Result |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Capital | `build_processing_line` | field_work, M/A/E | handler -> `buildProcessingLine` | Structures + lines; `cashCents` reduced | none | `assertValueAddedState` validates lines, sequence, capacity; `computeNav` counts structure | status shows line and resale | structures debit / cash credit 3,200,000¢ | `value-added-processing.ts:785-892`; `scoring.ts:884-894` | source-verified | Source-wired |
+| Processing cost | `process_value_added_batch` | field_work, M/A/E | handler -> `processValueAddedBatch` | Consumes raw, mints kg output, charges cash | Night only ages batches | Output lot and batch persist; invariant bounds capacity ledger | status/observation report output kg and value | inventory debit / cash credit (labour+energy+packaging) | `value-added-processing.ts:945-1245` | source-verified | Source-wired |
+| Sale | `sell_direct`, `sell_product` | Sell product appears once a line/batch exists | sale handlers | Reduce lot, credit cash | n/a | Sale uses persisted lot and batch; gate blocks spoiled/withdrawn/untraceable | alerts and status show register price | cash/crop-sales at 1,200¢/kg (plus direct channel premium where applicable) | `market-channels.ts:499-1510`; `markets.ts:1372-1435` | source-verified | Source-wired |
+| Spoilage | `advanceProcessingNight` | Night job on every farm | Night pass | 60% value write-down on expiry | `labor-system.ts:565` | Batch `spoiled` once; cash unchanged | expiry and pending alerts | losses debit / inventory credit | `value-added-processing.ts:1299-1382`; `observe-alerts.ts:2537-2616` | source-verified | Source-wired (horizon caveat) |
+| Invariants | `assertStateInvariants` | every tick; full hub on validate/Night | invariant hub | Throws on corrupt state | `tick.ts#runTick` | Checks lines <= 6, batches <= 24, sequence monotonic, processed kg <= capacity | none | none | `state/invariants.ts:168,256`; `invariants-extra.ts:1030-1117` | source-verified | Pass by inspection |
+| Repeatability | second year / second cycle | line state and batches are ordinary persisted fields; no reset found | same path | daily capacity key resets on day change; lines persist | Night pass continues | `batchSequence` and `lineHighWater` retained across pruning | status continues | same ledger rules | `value-added-processing.ts:1225-1240, 1299-1382`; no year-boundary reset found | source-verified | Source-wired, not probed |
 
-## Complete trace
+## Source-derived canning arithmetic (per full-capacity day)
 
-- **Public tool/action and exact schema.** The profit loop uses `build_processing_line` → `process_value_added_batch` → `get_value_added_status` → `sell_direct`/`sell_product` → `dispose_expired_finished_good` (stages 2–8), plus read tools `get_nav_breakdown` and `get_observation`. `get_value_added_status` is the only processing status tool; no separate "profit" tool exists for this entity.
-- **Registration / availability predicate.** All five tools are single admitted registry entries with the phase/domain predicates already traced; `get_nav_breakdown` is an observe-domain read (`lat.md/tool-catalog.md#Observation and memory`).
-- **Handler.** Handlers are the stage 2–5 bodies; none accepts a caller price, quantity, grade, capacity or date.
-- **Engine mutation.** Build posts capital; batch posts transformation cost and mints the lot; sale posts cash/crop-sales; Night posts the cash-neutral write-down; disposal posts the costed write-off. Each posting is balanced and single-writer for its event (except the idempotency gap F-03).
-- **Scheduler/Night caller.** `labor-system.ts#runNightDomainPasses :533` (processing) and `:535` (post-harvest); `engine/finance-system.ts#createFinanceSystem` runs the Night finance composer; `tick.ts#runTick :83-119` applies all systems in `CANONICAL_SYSTEM_ORDER` and then invariants.
-- **Persisted state and invariants.** `extendedSystems.valueAdded` (lines, batches, sequence, day counters), `state.inventory`, `state.structures`, `state.ledger`, `finance.cashCents`; the hub check `assertValueAddedState` caps lines/batches and validates ids, sequence and dates (`invariants-extra.ts:958-1009`). Inventory lots are unique (`invariants.ts:1374-1377`).
-- **Observation/alert.** `get_value_added_status` publishes expected revenue and shelf-life remaining; `get_nav_breakdown` reconciles `NavBreakdown` parts; alerts name the next enabling tool (stage 7).
-- **Ledger/NAV settlement.** `computeNav` sums `inventory` lot values and `structures` resale values (`:771-803`), applies `FORCED_LIQUIDATION_HAIRCUTS` for the forced basis (`:1055-1089`), and `reconcileNavBreakdown`/`assertNavBreakdownReconciles` keep parts equal to the whole. `season/attempt.ts#terminalSettlementPosting` posts forced-basis payouts only. The line structure is counted once (cash fell when it was bought); the finished lot value is counted once in inventory; the sale moves inventory to cash with a balanced crop-sales posting.
+Constants from `PROCESSING_LINES.canning`: capital 3,200,000¢; capacity 240 kg/day; yield 0.9; labour 14 min/kg at 25¢/min; energy 310¢/kg; register 1,200¢/kg.
 
-## Source-derived unit economics (not runtime-probed)
-
-Assumptions are all current source values; no seed outcome is claimed.
-
-| Quantity | Derivation | Value |
+| Item | Arithmetic | Value |
 |---|---|---|
-| Raw capacity | `PROCESSING_LINES.canning.capacityKgPerDay` | 240 kg/day |
-| Finished output | `240 × 0.9` yield | 216 kg/day |
-| Gross sale value | `216 × 1,200¢` (engine register, `sell_product` flat path) | 259,200¢/day |
-| Labour | `240 × 14 min × 25¢/min` (no `/60`) | 84,000¢/day |
-| Energy | `240 × 310¢/kg` | 74,400¢/day |
-| Packaging (optional) | `240 × 3¢/kg` | 720¢/day |
-| Raw input value (potato reference) | potato 1,200¢/cwt (`catalog/data/crops/potato.json`), 1 cwt = 45.359 kg → 26.46¢/kg; `240 kg ≈ 5.291 cwt` | ≈ 6,350¢/day |
-| Finished lot book value | raw + labour + energy (packaging excluded) | ≈ 164,750¢ ≈ 762.7¢/kg |
-| Gross margin per full day | 259,200 − 164,750 | ≈ 94,450¢/day |
-| Capital payback | 3,200,000 ÷ 94,450 | ≈ 34 full-capacity days |
-| Opening cash headroom | `STARTING_CASH_CENTS` 10,000,000 (`scenario.ts:82`) − 3,200,000 build | 6,800,000¢ ≈ 43 days of transformation cost before sales |
+| Input raw kg | 240 kg | 240 kg |
+| Output kg | 240 × 0.9 | 216 kg |
+| Processing labour | 240 × 14 × 25¢ | 84,000¢ |
+| Processing energy | 240 × 310¢ | 74,400¢ |
+| Transformation cost (no packaging) | 84,000 + 74,400 | 158,400¢ |
+| Raw potato cost at catalog base (1,200¢/cwt = 26.455¢/kg) | 240 × 26.455 | ≈ 6,349¢ |
+| Total daily cost | 158,400 + 6,349 | ≈ 164,749¢ |
+| Register revenue | 216 × 1,200 | 259,200¢ |
+| Gross margin | 259,200 − 164,749 | ≈ 94,451¢/day |
+| Capital payback at full capacity | 3,200,000 / 94,451 | ≈ 34 full days |
 
-- `sell_direct` may add a channel premium scaled by standing (`market-channels.ts:1192-1196`); the table uses the conservative flat register path.
-- Raw supply is not assumed free: the 5.291 cwt/day needed equals 550 cwt/ac potato yield (`potato.json`) ÷ ~104, so roughly 3.5 acres can supply a year of full-capacity canning. This is catalog-derived, not a seeded supply check.
-- No fixed-seed run was executed, so **economic viability for the entity is not established**; the arithmetic shows the profile is not structurally impossible and that the register price exceeds cost basis by a wide margin under the stated catalog assumptions.
+Pumpkin (catalog base 4¢/lb ≈ 8.82¢/kg) has a similar or slightly higher gross margin. Sugar beet is not computable through the current path because of F-01. Direct-channel premiums (food-hub 8%, direct-CSA 22%, where certified) can raise the realised price over the register, while direct-local has no premium; `sell_product` is the flat-register route. These are gross-margin calculations only: they exclude field production cost, logistics, taxes, interest, capital opportunity cost and any spoilage, and they assume the raw lot is available at its booked catalog value.
 
-## Technical support (separate result)
+## Invariants and durability
 
-Technically the loop is present: build charges capital and creates a NAV-bearing structure; batch consumption, yield, ids, capacity and costs are engine-owned; the register price and gate are caller-proof at every outlet; Night spoilage and notices run; invariants and NAV include the assets. The two High gaps (F-01 grade truth, F-02 phantom recovery) and three Medium gaps (F-03, F-04, F-05) prevent a "fully functional" verdict but do not block the core build→process→sell path.
+- `assertValueAddedState` rejects more than six lines, more than 24 batches, non-monotonic batch sequence, invalid kinds, invalid year/day/shelf life, non-boolean spoiled and capacity-ledger entries above the line's published capacity.
+- `runTick` runs the summary invariant tier on every phase and the full hub on Night/validated ticks.
+- `advanceProcessingNight` filters to batches whose output lot still exists, prunes fully sold batches, and writes each notice by stable id, so a repeated Night does not duplicate it.
+- No code path resets `extendedSystems.valueAdded` at a year boundary. A second season retains the line and batch state.
 
-## Limits
+## Repeatability
 
-- No `bun test`, no full check chain, no dispatcher probe, no live provider. Runtime behavior was not re-probed.
-- The only within-horizon impossible mechanic is 365-day spoilage (stage 4); a second-season continuation is required to observe it.
+- A second processing cycle is source-wired: the daily capacity key changes with the date, the source lot can be consumed in a second call on a later day, and the batch sequence is monotonic across sold-batch pruning.
+- A second season is source-wired because the line structure and inventory are ordinary persisted state. No runtime second-year probe was executed.
+- The 365-day shelf life means an ambient canning batch produced in year 0 expires at year 1 day D; spoilage in the first season requires a >=21°C holding structure. This is a horizon property, not a defect.
+
+## Findings
+
+- F-01 (High) blocks the sugar-beet economics.
+- F-02 (High) makes the realised grade-dependent price outlet-dependent.
+- F-03 (Medium) makes retries spend cash twice.
+- The economic result is **positive under source-derived arithmetic**, subject to the F-01/F-02 caveats and not verified by a runtime probe.

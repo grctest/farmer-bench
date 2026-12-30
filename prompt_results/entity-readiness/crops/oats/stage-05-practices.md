@@ -1,35 +1,46 @@
-# Stage 5 — Management practices: best and worst (oats)
+# Stage 05 — Management practices: best and worst
 
-**Stage result: fully functional.**
-Persona: seed `1`, `realism_v1`, `standard`, 365 d. Source-verified; runtime not re-probed.
+## Scope checked
 
-## Complete trace
-
-| Gate | Current reality | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | Field-work tools (`plant_field`, `spray_field`, `harvest_field`, `fertilise_field`, `irrigate_field`) plus work-order lifecycle verbs are registered once; `scout_field` and label/REI/PHI reads precede spraying. | `tools/registry/field-work.ts#fieldWorkToolEntries`, `tools/registry/scheduler.ts#schedulerToolEntries`; `application-constraints.ts` | source-verified |
-| Reachable | Orders bind a qualified machine/operator or queue with `activate_work_order`; untrafficable/frozen ground pauses with a reason; seed shortage leaves order queued with `order_input` hint. | `scheduler/index.ts#runScheduler`; `tools/registry-work-orders.ts#maybeActivateCropWorkOrder`; `scheduler/capacity.ts` | source-verified |
-| Executed | Seedbed/downforce/population, spray coverage/drift/REI and harvest settings all mutate persisted stand/soil state via completion handlers; replay idempotent by order id. | `crop-interventions.ts#plantingSeedbedFactor/#downForceEstablishmentFactor/#sprayCoverageEfficacy/#reiEntryOutcome`; `crop-operations.ts#applyFieldOperationCompletion`; `crop-completion.ts#applyPlantCompletion` | source-verified |
-| Effective | Best practice: prepared early-spring seedbed, 2.5 bu/ac at 32 lb/bu, 0.85 final stand reaching yield, correct depth/downforce (40–150 psi band), 340 L/ha operation volume; scouting before spraying; label/PHI/REI enforced. | `crop-interventions.ts#SEEDEBED_ESTABLISHMENT_BONUS_PCT=0.08`; `crop-completion.ts` ~1025–1064; `oats.json#fs25_reference_seed_rate`; `work-order-label-checks.ts#BLOCKING_LABEL_REASONS` | source-verified |
-| Effective | Worst practice priced/refused: wet/frozen seedbed, forced untrafficable work (`trafficOverride` adds mud wear/fuel), miscalibrated planter (population error folded into stand) and sprayer, unmatched header (18% loss + 5% dockage), fast combine (cracked/rotor loss). | `soil.ts#isTrafficable`; `scheduler/work-orders.ts#trafficOverride`; `crop-operations.ts#machinePhysicsForOrder`; `machinery.ts#plantingPopulationError`; `harvest.ts#HEADER_MISMATCH_LOSS_PCT`, `#combineLossFromSettings` | source-verified |
-| Effective | Mulch/no-till residue credit reaches state; a `till` order on a no-till field is refused. | `timing-curves.ts#MULCH_BONUS_CROPS` (oats), `crop-completion.ts` 999; `tillage-policy.ts#TILLAGE_FORBIDDEN_OPERATIONS`, `#tillageConflictReason` | source-verified |
-| Effective | Nurse-crop companion changes persisted state: `plant_intercrop` with `oats_nurse` writes a standing-forage record with competition 0.9 and 20 kg/ha N credit on termination; not a catalog label. | `intercropping.ts#INTERCROP_PROFILES.oats_nurse`, `#plantIntercrop`, `#terminateIntercrop`; `tools/registry/intercropping.ts` | source-verified |
-| Observable / recoverable | Blocked work stays recoverable: `paused_operator` / `paused_operator:machine breakdown` alerts name `repair_machine` + `activate_work_order`; spray blocks name `scout_field`. | `observe.ts#buildObservation`; `observe-alerts.ts#noticeEnablingTool`; `field-work-resistance.ts` | source-verified |
-| Settled | Each intervention posts fuel/wear/labour once per order key; cash and inventory reconciled through the ledger. | `scheduler/index.ts#postWorkOrderCosts`; `ledger.ts#postLedgerEntry` | source-verified |
+Prepared seedbed at 2.5 bu/ac with 0.85 final stand, depth/downforce and 340 L/ha
+planting operations; scouting-before-spray label/PHI/REI; nurse crop as a real option;
+wet/frozen seedbed refusal; calibration/population; no-till refusing `till`; sprayer
+calibration; combine settings; mulch/residue credit.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| 2.5 bu/ac × 32 lb/bu and 0.85 stand affect realised yield | source-verified | `seed-populations.ts`, `crop-completion.ts` ~1025 |
-| 340 L/ha operation volume from catalog | source-verified | `oats.json#fs25_reference_seed_rate` |
-| scout-before-spray / label gates | source-verified | `work-order-label-checks.ts`, `application-constraints.ts` |
-| header mismatch / combine settings priced | source-verified | `harvest.ts#combineLossFromSettings`, `#HEADER_MISMATCH_LOSS_PCT` |
-| no-till refuses till | source-verified | `tillage-policy.ts#TILLAGE_FORBIDDEN_OPERATIONS` |
-| nurse crop persists state | source-verified | `intercropping.ts#plantIntercrop` |
+| Gate | Surface | Registration / availability | Handler / mutation | Persisted state | Observation / ledger | Source symbol | Class | Result |
+|---|---|---|---|---|---|---|---|---|
+| Seed rate / stand | `plant_field` | planting phases | population band from 2.5 bu/ac; 0.85 stand fraction | stand `populationFactor`, `targetPlantsPerAcre` | `populationWarning` | `catalog/seed-populations.ts#seedPopulationForCrop`, `crop-completion.ts:1050` | source-verified | Pass |
+| Depth/downforce/340 L/ha | `plant_field` | planting args | `effectData.planterDepthIn`, `downForcePsi`; catalog FS25 340 L/ha reference | stand depth/downforce | order data | `crop-completion.ts:1140` | source-verified | Pass (reference fields) |
+| Wet/frozen seedbed | `plant_field` | planting phases | `soilTrafficabilityReason` blocks frozen/saturated; `COLD_SEEDBED_ZERO_YIELD` | `field.soil` | refusal code + enabling tool | `engine/soil.ts#soilTrafficabilityReason`, `registry-work-order-planting.ts:921` | source-verified | Pass |
+| No-till refuses till | `start_work_order`/till | field-work | `applyFieldOperationCompletion` refuses `till` on no-till field | `field.noTill` etc. | warning/refusal | `engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified | Pass |
+| Spray compliance | `spray_field` | field work | label register (`CROP_PROTECTION_LABELS`), PHI/REI, wind, buffer, stage cutoff; scouting gate | spray records | compliance readouts | `engine/application-constraints.ts#CROP_PROTECTION_LABELS`, `registry/field-work-resistance.ts#sprayThresholdBlock` | source-verified | Partial — scouting gate skipped for oats (F-03) |
+| Nurse crop | `plant_intercrop` | `oats_nurse` | charges cost, persists `field.intercrop`, affects yield via `intercropFactor` and N credit | `field.intercrop`, `forageKgHa` | `intercropAlerts` | `engine/intercropping.ts#INTERCROP_PROFILES`, `plantIntercrop` | source-verified | Pass |
+| Mulch/no-till residue | planting/harvest | — | `MULCH_BONUS_CROPS.has('oats')` + `lastMulch*`/`lastTillage*` | `establishmentBonusPct` | harvest/plant data | `engine/timing-curves.ts#MULCH_BONUS_CROPS`, `crop-completion.ts:1000` | source-verified | Pass |
+| Combine/header/calibration | `harvest_field` / `configure_machine` | active machine | `checkMachineConfigure`, `COMBINE_SETTING_WINDOWS`, `headerCoversCrop` (`grain_header_20ft.crop_scope` includes oats) | machine config/order settings | refusal/readout | `engine/machinery.ts#checkMachineConfigure`, `COMBINE_SETTING_WINDOWS` | source-verified | Pass |
+| Blocked work recoverable | work-order scheduler | — | blocked orders stay queued/return enabling tool; no seed consumption until activation | workOrders | order status | `engine/scheduler/work-orders.ts` | source-verified | Pass (source-level) |
 
-## Notes
+## End-to-end trace
 
-No oat-specific practice defect found. `implementFoulingPct` is advisory-only by design
-(published in `machinery-logistics.ts`, no wear/fuel settlement consumer) and is out of
-scope for oats.
+1. **Exposed** — planting, spraying, fertilising, intercropping and work-order tools are
+   registered once each.
+2. **Reachable** — an agent with seed (2.5 bu/ac), a trafficable fitted seedbed, a
+   calibrated planter/combine or a contractor can execute the season.
+3. **Executed** — validated orders mutate stand/soil; a no-till field refuses a till
+   order; a missed requirement returns `ENABLING_TOOL_REQUIRED`/`SCOUT_REQUIRED` for
+   crops with a pest profile; failed task work stays open for retry.
+4. **Effective** — mulch credit reaches the persisted establishment bonus; the nurse
+   crop changes persisted field state and yield; a mismatched header or wrong combine
+   setting produces loss/dockage.
+5. **Observable** — `get_field_status`, `get_crop_guide`, `manage_work_windows` and
+   work-order reads publish prerequisites and enabling tools.
+6. **Settled/durable** — management state persists across ticks; costs post once per
+   order id.
+7. **Repeatable** — the intercropping profile and rotation state repeat in year two.
+
+## Assessment
+
+Mostly live. The only material gap is disease/scouting for oats (F-03) and the
+advisory harvest window (F-01, stage 08). Seeding/population and nurse-crop practices
+change persisted state.

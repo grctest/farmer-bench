@@ -1,61 +1,65 @@
-# Stage 4 - Tending
+# Stage 4 — Tending
 
-**Verdict: Partially functional.**
+**Scope:** scouting, pest/disease pressure, label and REI gates, weather windows,
+`manage_water_ops`, `set_tillage_system`, `terminate_crop`, cover crops/rotation and soil
+amendments; each accepted operation must change soil/crop state and blocked work must remain
+recoverable.
 
-Scouting, soil testing, spraying, fertilizing, liming, irrigation, tillage,
-termination, cover crops and amendments are all registered and reachable on a
-crops-only farm. The gap is that the zoned settlement of those operations (the
-default) does not carry the whole-field efficacy, resistance and sub-label
-effects, and inter-zone pest spillover compounds when several zones commit in
-one tick.
+**Frame:** `realism_v1`, `standard`, 365 days; no probe.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| `scout_field` is a direct action that persists a bounded scouting history used by the spray gate; it charges no weed-tool cost | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` lines ~903-950; `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock` | source-verified |
-| A spray with no scouting read on a crop with a pest profile is refused with `ENABLING_TOOL_REQUIRED` tagged `SCOUT_REQUIRED` and `enablingTool: scout_field` | `src/farmbench/tools/registry/field-work-resistance.ts#SCOUT_REQUIRED`, `#sprayThresholdBlock` (lines ~118-190) | source-verified |
-| `soil_test` charges 1,500 cents per composite (20 acres per composite, 2.5 under precision grid), binds worker hours, and returns results after a seeded 1-3 business-day turnaround | `src/farmbench/engine/soil-test.ts#SOIL_TEST_COST_CENTS_PER_COMPOSITE`, `#soilTestCompositeCount`, `#soilTestTurnaroundDays`, `#addSoilTestBusinessDays` | source-verified |
-| `set_tillage_system` is registered in field work, and a `till` order on a no-till field is refused | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`; `src/farmbench/engine/tillage-policy.ts#TILLAGE_FORBIDDEN_OPERATIONS`, `#tillageConflictReason` | source-verified |
-| `terminate_crop` is registered; a healthy non-cover stand is refused `NOT_A_COVER`, while failed stands and standless zones can be cleared | `src/farmbench/tools/registry-work-orders.ts#createTerminateWorkOrder`, `#terminationAllowedForStand`; `src/farmbench/engine/scheduler/work-orders.ts` doc | source-verified |
-| `manage_water_ops` is registered and irrigation completion resolves caller moisture/price/permit keys as ignored while settlement derives depth, delivery and cost from persisted rights and soil | `src/farmbench/tools/registry/water-operations.ts`; `src/farmbench/engine/water-rights.ts#resolveIrrigationCallerInputs` | source-verified |
-| `plant_intercrop`, `graze_cover_crop`, `terminate_intercrop`, `get_intercrop_status` and the soil-amendment tools are registered | `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries`; `src/farmbench/tools/registry/soil-amendments.ts#soilAmendmentToolEntries` | source-verified |
-| Cover termination banks catalog N credit and residue; a `ResidueFate` is optional and omitting it keeps the legacy credit | `src/farmbench/engine/soil.ts#coverCropNitrogenCredit`, `#residueFateCreditForBiomass`, `#residueFateNitrogenCreditKgHa` | source-verified |
-| The whole-field spray handler applies sub-label dosing, coverage efficacy and resistance stamps | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` lines ~1002-1221; `#weedResistanceForOrder` | source-verified |
-| The zoned spray commit applies only the spatial kernel and PHI; it does not run the efficacy/resistance/sub-label path and silently skips inventory consumption on a shortfall | `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` lines ~1434-1495; `#consumeSpray` line ~1735 (see COF-03) | source-verified |
-| Spillover runs once per zone commit and `spreadPestZoneToZone` is additive, so multiple commits in one tick compound | `src/farmbench/engine/crop-zone-commit.ts#applySpilloverProducer`; `src/farmbench/engine/spatial-nutrients-spray-health.ts#spreadPestZoneToZone` (see COF-07) | source-verified |
-| The label policy defaults to strict; the `standard` mode is only reachable through an internal legal context or `runConfig.labelPolicy`, which `resolveRunConfig` never sets | `src/farmbench/tools/work-order-label-checks.ts#strictLabelPolicy`; `src/farmbench/engine/run-config.ts#resolveRunConfig`; `lat.md/compliance-trade.md` ("In the single mode label policy is strict") | source-verified |
+| Capability | Public tool/action & schema | Registration & availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state + invariants | Observation / alert | Ledger / NAV | Exact symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Scouting / pest threshold | `scout_field` (`fieldId`, optional `zoneId`) | `fieldWorkToolEntries` order 17.5, phase `*` | inline `invoke` | reads `pestPressureComponents`, zone seedbank/pest levels; returns threshold advice, cost-ordered weed ladder | direct action (no work order) | no mutation; no seedbank write | `NO_CROP`, `ZONE_NOT_FOUND`; advisory threshold and resistance advice | no charge | `tools/registry/field-work.ts#fieldWorkToolEntries`; `engine/agronomy.ts#pestPressureComponents`; `application-constraints.ts` | source-verified |
+| Spray label/REI gates | `spray_field`; `get_crop_protection_label` | `fieldWorkToolEntries` order 15 phase `M/A/E`; `w3ReadToolEntries` phase `*` | `sprayThresholdBlock`, `applySprayLabelChecks` | blocks active PHI/REI/plant-back/buffer; strict mode adds stage/pollinator/wind/drift/rainfast/inversion | scheduler binds; completion `applySprayWorkOrder` | spray record + `field` spray residues; `spray.field` PHI/REI stamps | `PRECONDITION_FAILED`/`LABEL_VIOLATION`, `DUPLICATE_SPRAY`, `SCOUT_REQUIRED` with `enablingTool: scout_field` | crop_protection debit in completion | `tools/work-order-label-checks.ts#applySprayLabelChecks`; `engine/application-constraints.ts`; `engine/crop-operations.ts#applySprayWorkOrder` | source-verified |
+| Weather windows | `spray_field`/`harvest_field`/`plant_field` gates; `get_weather_forecast`; `get_field_microclimate` | phase via tool entries; read tools phase `*` | `workWindowBlock`, `harvestFrostOutcome`, `plantingFrostAssessment` | reads `advanceWorkWindowNight` state + seeded weather; refuses untrafficable/frost/rain | Night `advanceWorkWindowNight` writes cached window; scheduler re-checks at dispatch | `state.extendedSystems.workWindows`, `field.trafficable`, `frostRiskFlag` | `FIELD_NOT_TRAFFICABLE`, `FROST_RISK`, `STOP_RULE_BREACHED` | none (advisory) | `work-windows.ts`; `harvest-gates.ts`; `engine/weather.ts` | source-verified |
+| Water operations | `manage_water_ops` (`action`/`verb`: frost, trough, heater, pivot, winterise, outlet, block/unblock, status) | `waterOpsToolEntries` order 105.1, phase `M/A/E` | `waterOpsToolEntries` switch | `armFrostProtection`, `servicePivot`, winterise, `setDrainageOutlet`; frost resolves at Night | `advanceWaterOpsNight` (shared night pass) | field water-op stamps; `drainageOutletBlocked`; winterise day | alerts from `waterOpsAlerts` | frost arm 18,000c, pivot service 6,000c, etc. | `tools/registry/water-operations.ts#waterOpsToolEntries`; `engine/water-operations.ts` | source-verified |
+| Tillage strategy | `set_tillage_system` (`fieldId`, `tillageSystem`/`system`: no_till, strip_till, reduced, conventional, ridge) | `fieldWorkToolEntries` order 24.5, phase `M/A/E` | inline | writes `field.tillageSystem` only | read by till/planting/fuel settlement | persisted enum on field; validation in `isTillageSystem` | `UNKNOWN_FIELD`, `VALIDATION_ERROR` | none (influences later till fuel/residue) | `field-work.ts#fieldWorkToolEntries` | source-verified |
+| Terminate / cover | `terminate_crop` (`field_id`, machine/operator) | `fieldWorkToolEntries` order 15.2, phase `M/A/E` | `createTerminateWorkOrder` | `createOperationWorkOrder`; `terminationAllowedForStand` refuses healthy non-cover; cover biomass N credit and residue fate | scheduler advance; `applyFieldOperationCompletion`/`applyCropWorkOrderCompletion` clears stand | field stand cleared; `soil` N credit, compaction relief; residue record | `NOT_A_COVER`, `FIELD_CROP_WORK_PENDING`; `applyCropWorkOrderCompletion` terminal branch | no direct charge; N credit persists into soil | `registry-work-orders.ts#createTerminateWorkOrder`; `crop-operations.ts#applyFieldOperationCompletion` | source-verified |
+| Cover crops / rotation | `plant_intercrop`, `terminate_intercrop`, `get_intercrop_status` (optional); harvest history | `intercroppingToolEntries`, phases per entry | engine `plantIntercrop`/`terminateIntercrop` | competition factor, N credit, residue; field-history rotation penalty and legs | agronomy tick reads rotation history | `field.fieldHistory` bounded 4 seasons; `field.intercrop` | rotation advice / rotation penalty at harvest | N credit in soil; `soilServiceCreditCents` in scoring | `engine/intercropping.ts`; `engine/field-history.ts#rotationAcceptance` | source-verified |
+| Soil amendments | `apply_soil_amendment`, `get_amendment_status` | `soilAmendmentToolEntries` order 24.95/24.96, phase `M/A/E`/`*` | `applySoilAmendment` | records dated amendment; slow-release uptake/water/N credit | agronomy reads `amendmentUptakeFactor` | `field.amendments` bounded; ledger | `UNKNOWN_PRODUCT`, `UNKNOWN_FIELD`; `get_amendment_status` readout | `fertilizer` account debit | `tools/registry/soil-amendments.ts#soilAmendmentToolEntries`; `engine/soil-amendments.ts` | source-verified |
+| Nutrient settling | `fertilise_field`/cover termination → soil | as stage 3 | `applyFertilizerWorkOrder`, `settleCropNutrientsAtHarvest` | `applyCropNutrientUptake` (Liebig, burn, fruit-set), `applyNutrientFlux`, `nutrientMassBalance` | agronomy per tick | `field.soil` nutrient pools; `cropStand.soilNutrientUptakeKgHa` | soil test / `get_field_status` readouts | no money; yield effect at harvest | `engine/crop-nutrients.ts`; `engine/soil.ts` | source-verified |
 
 ## Trace
 
-| Trace field | Result |
-| --- | --- |
-| Public tool / exact schema | `scout_field`, `soil_test`, `spray_field`, `fertilise_field`, `apply_lime`, `irrigate_field`, `set_tillage_system`, `terminate_crop`, `manage_water_ops`, `plant_intercrop`, `graze_cover_crop`, `terminate_intercrop`, `get_intercrop_status`, `apply_soil_amendment`, `get_amendment_status`, `manage_manure`-family |
-| Registration / availability predicate | One entry each in their groups; phases `M/A/E` for mutations, `'*'` for reads; no livestock prerequisite; water/amendment tools always admitted on a crops-only farm |
-| Handler | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`; `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`; `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` |
-| Engine mutation | Soil water/nutrients/pH, stand quality and stage, weed seedbank, resistance stamps, PHI stamps, zone plots |
-| Scheduler / Night caller | Work completed by `src/farmbench/engine/scheduler/index.ts#runScheduler`; agronomy advances stands in `src/farmbench/engine/agronomy.ts#createAgronomySystem`; Night settles charges in `src/farmbench/engine/agronomy-charges.ts#settleAgronomyCharges` |
-| Persisted state / invariants | Soil pools (`nitrogen = nitrate + ammonium`), stand history, spray applications, PHI stamps, amendment records; advanced-system invariants for amendments |
-| Observation / alert | `SCOUT_REQUIRED`, resistance/weed alerts from `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`, amendment expiry/stale-waste alerts |
-| Ledger / NAV | Spray product and fertilizer consumption, lime/fertilizer cash postings, irrigation energy, amendment charges booked to fertilizer accounts |
-| Exact source symbol | `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`, `#applySprayWorkOrder`; `src/farmbench/engine/application-constraints.ts#checkApplicationLabel`; `src/farmbench/engine/soil-test.ts#createSoilTestRecord` |
-| Evidence class | source-verified |
+1. **Exposed.** Each tending capability has one registry entry and a closed schema. The
+   water-ops tool is a single switch over seven actions; `scout_field` and `soil_test` are
+   direct (not scheduler) actions. `get_crop_protection_label` publishes the label table
+   (rate, PHI, REI, plant-back, buffer).
+2. **Reachable.** `scout_field` works from any phase and needs only a field with a stand;
+   `spray_field` can be booked without a separate scouting read only when the crop has no
+   pest profile (`sprayThresholdBlock`); otherwise it refuses with `ENABLING_TOOL_REQUIRED`
+   tagged `SCOUT_REQUIRED` and `enablingTool: scout_field`. All gates derive from persisted
+   field state, not caller labels.
+3. **Executed.** `applySprayWorkOrder` validates product ids against the label register and
+   applies efficacy (hygiene, drift, over-application, resistance); `applyFertilizerWorkOrder`
+   applies `splitNitrogenEfficacy`, `ureaIncorporationEfficacy`, fall-anhydrous restrictions
+   and rate ceiling refusal; `applyLimeWorkOrder` applies pH correction and the staleness
+   clock; `applyIrrigateCompletion` applies depth from rights and soil; `terminate`/cover
+   completion clears the stand and credits N.
+4. **Effective.** Nutrient uptake and export settle against persisted soil pools
+   (`settleCropNutrientsAtHarvest` capped by available pool); cover termination banks
+   catalog N credit and residue; rotation history feeds `rotationPenaltyForFieldZone` and
+   `soilMemoryYieldFactor`; `scout_field` returns a provisional threshold and does not write
+   seedbank; amendments change uptake/water/N factors.
+5. **Observable and recoverable.** Blocked work returns structured codes with enabled
+   next tools; a refused spray or fertilizer booking creates no order and consumes no
+   chemistry. `get_field_status` exposes weed risk, prescriptions pending after a precision
+   soil test and `enablingTool` hints; `get_amendment_status` and `get_crop_guide` surface
+   remaining concerns.
+6. **Settled and durable.** Soil nutrient pools and amendments persist across ticks; the
+   nutrient mass-balance invariant is checked in `assertStateInvariants`; rotation history is
+   bounded to four seasons.
+7. **Repeatable.** A second season repeats scouting, spraying, termination and cover
+   credits; `field-history` state is bounded and deduped by crop-year.
 
-## Gate classification
+**Defects relevant to this stage:** `sell_grain`, `sign_forward_contract`, `reschedule` and
+`dry_batch` dead enabling hints appear in adjacent crop/harvest messaging (CRO-08). The
+crops-only driver cannot reach tending because its opening state throws a grid `RangeError`
+(CRO-05). `set_tillage_system` is a persisted strategy label rather than a soil-changing
+operation by itself (it affects later till/plant settlement), which is consistent with the
+documented design but worth noting to an agent.
 
-| Gate | Verdict | Basis |
-| --- | --- | --- |
-| Exposed | Pass | Scout, soil test, spray, fertilize, lime, irrigate, tillage, terminate, water ops, intercrop and amendment tools are registered. |
-| Reachable | Pass | Phases and prerequisites are explicit; a missing scout is refused with an enabling tool rather than hidden state. |
-| Executed | Pass | Handlers mutate soil/stand/weed/resistance/PHI state through the scheduler and direct actions. |
-| Effective | Partial | Whole-field path prices efficacy, resistance and sub-label; zoned spray does not ([COF-03](findings-and-fixes.md#cof-03)). |
-| Observable and recoverable | Partial | Scout/resistance/amendment alerts exist; spillover compounds per zone commit ([COF-07](findings-and-fixes.md#cof-07)). |
-| Settled and durable | Pass | Charges settle at Night (`settleAgronomyCharges`); soil pool invariant holds. |
-| Repeatable and economical | Partial | Deterministic per tick except the multi-commit spillover compounding. |
-
-## Stage findings
-
-- [COF-03](findings-and-fixes.md#cof-03) (High): zoned spray omits efficacy,
-  resistance and sub-label settlement and can skip inventory consumption.
-- [COF-07](findings-and-fixes.md#cof-07) (Medium): pest/disease spillover
-  compounds per zone commit within one tick.
+**Stage verdict:** exposed, reachable, executed, effective, durable by source review, subject
+to CRO-05. Evidence: `source-verified`; no runtime probe.

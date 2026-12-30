@@ -1,39 +1,59 @@
-# Stage 3 — PPE
+# 03 — PPE
 
-**Stage verdict: Fully functional.** `buy_ppe` is registered once, provider-visible, phase M/A/E, and calls the engine `buyPPE` with integer quantity, a closed SKU table, per-line cost, a 12-line cap and once-per-SKU merging. The resulting `ppeHazardFactor` is consumed by the Night injury roll (WSP-4) and by binding gates (generic machine PPE and the spray-specific `applicator_respirator`). No source-level defect found on this stage.
+## Persona intent checked here
+
+Buy the right protective stock with real cash and see it measurably reduce Night worker-injury risk, cover enough hands, and clear the specific spray/harness gates.
+
+## Tool, schema and registration
+
+| Public tool | Provider schema keys | Phase / domain | Handler |
+|---|---|---|---|
+| `buy_ppe` | `PPE`, `ppe`, `ppe_id` (alias family; `ppeId` validates) and `quantity` (plus the shared generated migration vocabulary) | M/A/E / `compliance` | `complianceToolEntries` (`tools/registry/compliance.ts:972`) → `buyPPE` (`engine/labour-compliance.ts:487`) |
+
+The provider schema exposes both the snake `ppe_id` and the camel alias is accepted at the validation boundary (`TOOL_ARG_ALIASES` mirrors `ppeId`), so the persona's `buy_ppe ppeId=...` call validates.
+
+## Item authority and costing
+
+- Catalogue: `PPE_PROFILES` (`engine/labour-compliance.ts:123`): `respirator` (4,500c, 0.5), `gloves` (1,200c, 0.8), `goggles` (900c, 0.85), `hearing` (1,500c, 0.9), `applicator_respirator` (6,500c, 0.35), `cut_gloves` (2,800c, 0.6), `fall_harness` (12,000c, 1.0 — a gate item, not a hazard multiplier).
+- `buyPPE` rejects an unknown `ppeId` or a non-safe-integer/`<1` quantity with `VALIDATION_ERROR`, caps distinct lines at `MAX_PPE_LINES = 12`, and refuses when cash < `costCents`.
+- Units are whole numbers; a merge into an existing line is allowed at the cap (only distinct lines are bounded). Cost is `profile.costCents * quantity`; the balanced posting is `equipment` debit / `cash` credit (`postLedgerEntry`), so cash falls by the full cost and an unbounded safe-integer product is blocked by the cash check first.
+- State persists under `extendedSystems.labourCompliance.ppe` and is validated by `assertLeverageState` (`engine/state/invariants-extra.ts:460`).
+
+## Hazard factor and Night effect
+
+`ppeHazardFactor` (`engine/labour-compliance.ts:185`) picks the **strongest line** (lowest `hazardFactor`), scales it by coverage (`usablePPEQuantity` = `min(quantity, max(1, employed))`, divided by employed head count) and returns `1 - coverage * (1 - bestFactor)`. So a single respirator on a five-hand crew yields 0.9, not 0.5 — the "one respirator does not protect a whole crew" intent.
+
+Night settlement consumes the factor in two places:
+- `rollInjury` (`engine/labor-system.ts:246`) computes `ergonomicInjuryRate(..., ppeFactor, certified)` and `safetyIncidentRate(certified, 0.0002, fatigue, ppeFactor) * heatFactor`, clamped to 0.2–1 inside `safetyIncidentRate` (`engine/safety-system.ts:6`).
+- Machinery breakdown hazard (`engine/machinery-system.ts:433`) is also scaled by `ppeHazardFactor(next)`.
+
+Specific gates also read stock:
+- `sprayPPEStocked` (`labour-compliance.ts:214`) requires `applicator_respirator` with at least one usable unit; enforced at spray activation (`registry-work-order-activation.ts:591`) and contractor spray hire.
+- `resolveBinEntrySafety` (`engine/bin-entry.ts:62`) accepts `fall_harness` PPE stock or a harness inventory lot as the confined-space harness gate.
+
+## Observation and economics
+
+- `get_safety_status` publishes `ppeStock`, `ppe` allocation and `ppeHazardFactor`; `get_labour_compliance_status` publishes the same allocation, factor and per-line allocation.
+- `get_profit_levers` exposes a `buy_ppe` lever only when total stocked units are ≤ 0 (`engine/profit-opportunities.ts:411,710`); the `buy_ppe` description claims "low or empty" stock. This can hide the buying lever once any unrelated item (e.g. one glove) is in stock — agent friction only.
+- The `equipment` ledger account is not included in NAV (NAV reads cash/asset schedules, `engine/scoring.ts`), so a PPE purchase reduces cash and NAV by its full cost and never recovers; this is conservative and consistent with a consumable.
 
 ## Evidence matrix
 
-| Claim | Source symbol / line | Evidence class | Status |
-|---|---|---|---|
-| `buy_ppe` registered at order 97, domain `compliance`, M/A/E, with `ppeId` and `quantity` keys | `src/farmbench/tools/registry/compliance.ts#complianceToolEntries` (line 961); `input-schema-fallbacks.json#tools.buy_ppe` = `['action','ppeId','ppe_id','quantity']` | source-verified | pass |
-| Closed item authority: 7 SKUs with published cost/hazard factor | `src/farmbench/engine/labour-compliance.ts#PPE_PROFILES` (line 133) | source-verified | pass |
-| Integer quantity ≥1, unknown SKU rejected, cash check, 12-line cap, merge by SKU | `labour-compliance.ts#buyPPE` (lines 487–560), `#MAX_PPE_LINES` (line 118) | source-verified | pass |
-| Strongest stocked line scaled by allocated units / employed headcount; clamp to [0.2,1] downstream | `labour-compliance.ts#ppeHazardFactor` (line 185), `#usablePPEQuantity` (line 173) | source-verified | pass |
-| Hazard factor is read by the Night labour injury roll | `src/farmbench/engine/labor-system.ts#rollInjury` line 262 (`ppeStatus(state).factor` → `safetyIncidentRate` / `ergonomicInjuryRate`) | source-verified | pass |
-| Spray binding requires `applicator_respirator` stock; caller `ppe` ignored and echoed | `src/farmbench/tools/registry-work-order-activation.ts` lines 513–532; `labour-compliance.ts#sprayPPEStocked` (line 214) | source-verified | pass |
-| Machine-work binding requires any effective PPE factor < 1 for hired operators | `registry-work-order-activation.ts` lines 490–512 | source-verified | pass |
-| Confined-space harness gate accepts stocked `fall_harness` (or persisted harness lot) | `src/farmbench/engine/bin-entry.ts#resolveBinEntrySafety` lines 80–85; `PPE_PROFILES.fall_harness` (hazard 1) | source-verified | pass |
-| Status readouts disclose PPE stock/allocation/factor and enabling tool | `observe.ts#get_safety_status` lines 1456–1479; `compliance.ts#get_labour_compliance_status` lines 1004–1008 | source-verified | pass |
-| Invariant validates known SKU ids and integer non-negative stock | `src/farmbench/engine/state/invariants-extra.ts` lines 428–437 | source-verified | pass |
-| Purchase posts balanced `equipment` debit / `cash` credit and recomputes cash | `labour-compliance.ts#buyPPE` lines 531–549; `ledger.ts#postLedgerEntry` (line 150) | source-verified | pass |
+| Claim | Exact symbol | Evidence class |
+|---|---|---|
+| Item catalogue, costs and hazard factors | `engine/labour-compliance.ts#PPE_PROFILES` | source-verified |
+| Integer quantity, line cap, cash gate | `engine/labour-compliance.ts#buyPPE` (487) | source-verified |
+| Strongest-stock, coverage-scaled hazard factor | `engine/labour-compliance.ts#ppeHazardFactor` (185) | source-verified |
+| Night injury roll consumes PPE factor | `engine/labor-system.ts#rollInjury` (246) | source-verified |
+| Spray and confined-space gates consume specific PPE | `labour-compliance.ts#sprayPPEStocked` (214); `engine/bin-entry.ts#resolveBinEntrySafety` (62) | source-verified |
+| PPE line state validated | `engine/state/invariants-extra.ts#assertLeverageState` | source-verified |
+| Buying lever only when stock is zero | `engine/profit-opportunities.ts` (704–712) | source-verified |
 
-## Complete trace
+## Stage assessment
 
-**Public tool / action + schema.** `buy_ppe`, `compliance` domain, `action: 'buy_ppe'`, phase `M/A/E`; provider keys `action`, `ppeId`/`ppe_id`, `quantity`. `normalizeToolArgKeys` (`src/farmbench/tools/registry-types.ts` line 354) mirrors declared snake aliases, and the handler independently reads both spellings via `stringArgAny(input,'ppeId','ppe_id')` (`compliance.ts` line 971). Source-verified.
+- **Exposed / reachable**: pass.
+- **Executed / effective**: pass — stock changes the persisted factor and the Night roll reads it.
+- **Observable**: pass for allocation/factor; the per-worker readout heat mismatch is tracked under F-02 and injury visibility under F-03.
+- **Settled**: pass — balanced `equipment`/`cash` posting, and cash cannot go negative through the purchase.
+- **Runtime**: not probed.
 
-**Registration and availability predicate.** `registry.ts#TOOL_REGISTRY` (line 844) builds the generated closed schema from `input-schema-fallbacks.json#tools.buy_ppe` through `fallbackInputSchema` (line 435) and `mutationToolArgKeys` (line 392): `ppeId` survives because "ppe" appears in the description, `quantity` because "quantity" appears. No `available`/`prerequisite` gate; `availableToolsForState` (line 1054) admits it in M/A/E. Source-verified.
-
-**Handler.** `compliance.ts` lines 967–985: reads `ppeId`/`quantity`, calls `buyPPE(state, id, qty, clock)`, returns cost and useful quantity or the engine code with no state change. Source-verified.
-
-**Engine mutation.** `labour-compliance.ts#buyPPE`: merges into `extendedSystems.labourCompliance.ppe`, posts the ledger entry, sets `finance.cashCents` from `accountBalanceCents`. Source-verified.
-
-**Scheduler / Night caller.** `labor-system.ts#rollInjury` line 262 reads `ppeStatus(state).factor`; `scheduler/index.ts#operatorQualifiedForOperation` does not itself price PPE, but `registry-work-order-activation.ts` (lines 490–532) applies the PPE gates at booking. `advanceLabourComplianceNight` (called at `labor-system.ts` line 556) leaves PPE stock untouched. Source-verified.
-
-**Persisted state and invariants.** `extendedSystems.labourCompliance.ppe: PPEStock[]` bounded at 12 lines; `invariants-extra.ts` lines 408–437 validates caps, known ids and integer quantities; hub `invariants.ts#assertStateInvariants` (line 127). Source-verified.
-
-**Observation / alert.** `get_safety_status` publishes `ppe`, `ppeStock`, `ppeFactor` via `ppeStatus`, plus `enablingTool: 'buy_ppe'`; `get_labour_compliance_status` publishes `ppe`, `ppeAllocation`, `ppeHazardFactor`; rejection `PPE_REQUIRED` names `buy_ppe` as enabling tool. Source-verified.
-
-**Ledger / NAV settlement.** Cost posts `equipment` debit / `cash` credit. Scoring (`engine/scoring.ts#scoreFarmRun`, line 1291) reads cash from the ledger; the persona bears the cost (PPE lines are not separately valued in NAV — a deliberate expense, not a mint). Source-verified.
-
-**Exact source symbols (index):** `tools/registry/compliance.ts#complianceToolEntries`; `engine/labour-compliance.ts#buyPPE#ppeHazardFactor#usablePPEQuantity#ppeStatus#sprayPPEStocked#PPE_PROFILES#MAX_PPE_LINES`; `engine/labor-system.ts#rollInjury`; `tools/registry-work-order-activation.ts#activateOperationWorkOrder`; `engine/bin-entry.ts#resolveBinEntrySafety`; `engine/state/invariants-extra.ts`; `engine/ledger.ts#postLedgerEntry`.

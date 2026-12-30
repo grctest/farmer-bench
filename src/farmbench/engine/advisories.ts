@@ -3,11 +3,79 @@
  *
  * The agent-facing surfaces behind `get_advice` and `get_standing`: guidance is
  * derived from the settled cash position and the farm's field/equipment scale,
- * and counterparty standing is derived from the farm's own credit posture.
+ * farm credit standing is derived from the cash/debt posture, and advisor
+ * standing is derived from the advice source's own persisted reputation.
  */
+import {
+  getReputationScore,
+  reputationBand,
+  type ReputationBand,
+} from './reputation.ts';
+import type { FarmState } from './state/types.ts';
 
 /** Standing bands surfaced to the agent for a farm's own position. */
 export type StandingBand = 'good' | 'watch' | 'poor';
+
+/** Published band vocabulary for an advice source's reputation standing. */
+export type AdvisorStandingBand = ReputationBand;
+
+/** One advice source's reputation-derived advisor standing. */
+export interface AdvisorStandingReport {
+  readonly sourceId: string;
+  readonly counterpartyId: string;
+  readonly score: number;
+  readonly band: AdvisorStandingBand;
+  readonly weight: number;
+}
+
+/**
+ * Published, bounded standing weight for each advisor reputation band. A
+ * weaker advisor standing publishes a wider advice error band and dampens the
+ * price adjustment an advice-led sale can apply.
+ */
+export const ADVISOR_STANDING_WEIGHT: Readonly<
+  Record<AdvisorStandingBand, number>
+> = {
+  trusted: 0.85,
+  good: 0.95,
+  neutral: 1,
+  watch: 1.25,
+  blacklisted: 1.5,
+};
+
+/**
+ * Advice-source to reputation-counterparty mapping. Sources without a
+ * counterparty record fall back to the neutral reputation default.
+ */
+const ADVICE_SOURCE_COUNTERPARTY: Readonly<Record<string, string>> = {
+  crop_consultant: 'crop_consultant',
+  herd_veterinarian: 'vet',
+  farm_lender: 'lender',
+};
+
+/**
+ * Resolves one advice source's standing from its persisted reputation score.
+ * Purpose: ties advisor trust to the same earned reputation graph that prices
+ * counterparty terms, rather than to the farm's own cash position. Owner:
+ * engine/advisories.ts. Sync: `get_advice` passes the weight into
+ * `adviceObservation` and publishes it as `advisorStanding`.
+ */
+export function advisorStandingReport(
+  state: FarmState,
+  sourceId: string,
+): AdvisorStandingReport {
+  const counterpartyId =
+    ADVICE_SOURCE_COUNTERPARTY[sourceId] ?? sourceId;
+  const score = getReputationScore(state, counterpartyId);
+  const band = reputationBand(score);
+  return {
+    sourceId,
+    counterpartyId,
+    score,
+    band,
+    weight: ADVISOR_STANDING_WEIGHT[band],
+  };
+}
 
 /** Standing report for the farm itself. */
 export interface StandingReport {
@@ -22,7 +90,12 @@ export interface AdvisorReport {
   readonly lines: readonly string[];
   readonly cashCents: number;
   readonly fieldCount: number;
+  /** Farm credit posture band, distinct from any advisor's own standing. */
   readonly standing: StandingBand;
+  /** Published advisor standing band when the report is for one source. */
+  readonly advisorStanding?: AdvisorStandingBand;
+  /** Published advisor standing score when the report is for one source. */
+  readonly advisorStandingScore?: number;
   /**
    * Published standing weight. It is applied to the live advice precision term
    * below; it is not a settlement price or a trust score.
@@ -31,8 +104,8 @@ export interface AdvisorReport {
   /** The live numeric term the weight is applied to. */
   readonly weightApplication: 'advice-precision-band';
   /**
-   * Standing-weighted cash-guidance precision band in cents. This value is
-   * published in the advice lines that `get_advice` delivers to the agent.
+   * Standing-weighted advice precision band in cents. This value is published
+   * in the advice lines that `get_advice` delivers to the agent.
    */
   readonly appliedPrecisionBandCents: number;
 }
@@ -88,6 +161,7 @@ export function advisorAdvice(state: {
   readonly debtCents?: number;
   readonly operatingLineCents?: number;
   readonly standing?: StandingBand;
+  readonly advisorStanding?: AdvisorStandingReport;
 }): AdvisorReport {
   const cashCents = state.cashCents;
   const band = cashBand(cashCents);
@@ -101,19 +175,30 @@ export function advisorAdvice(state: {
     STANDING_SEVERITY[state.standing] > STANDING_SEVERITY[derived]
       ? state.standing
       : derived;
-  const weight = STANDING_WEIGHT[standing];
-  // A weaker standing widens the published precision band, so the weight now
-  // changes a numeric term the agent actually receives in `get_advice` lines.
+  const weight =
+    state.advisorStanding === undefined
+      ? STANDING_WEIGHT[standing]
+      : state.advisorStanding.weight;
+  // A weaker advisor standing widens the published precision band, so the
+  // weight changes a numeric term the agent actually receives in `get_advice`.
   const appliedPrecisionBandCents = Math.round(
     BASE_ADVICE_PRECISION_BAND_CENTS * weight,
   );
-  const precisionNote = `cash-guidance precision band ±${appliedPrecisionBandCents}c`;
+  const precisionNote = `advice precision band ±${appliedPrecisionBandCents}c`;
   const qualifier =
-    standing === 'good'
-      ? `Standing is good (weight ${weight.toFixed(2)}; ${precisionNote}): normal credit terms apply.`
-      : standing === 'watch'
-        ? `Standing is on watch (weight ${weight.toFixed(2)}; ${precisionNote}): confirm credit headroom before committing cash.`
-        : `Standing is poor (weight ${weight.toFixed(2)}; ${precisionNote}): prioritize repayment and tighten discretionary spend.`;
+    state.advisorStanding === undefined
+      ? standing === 'good'
+        ? `Standing is good (weight ${weight.toFixed(2)}; ${precisionNote}): normal credit terms apply.`
+        : standing === 'watch'
+          ? `Standing is on watch (weight ${weight.toFixed(2)}; ${precisionNote}): confirm credit headroom before committing cash.`
+          : `Standing is poor (weight ${weight.toFixed(2)}; ${precisionNote}): prioritize repayment and tighten discretionary spend.`
+      : `Advisor standing is ${state.advisorStanding.band} (score ${state.advisorStanding.score}, weight ${weight.toFixed(2)}; ${precisionNote}). Farm credit standing is ${standing}: ${
+          standing === 'good'
+            ? 'normal credit terms apply.'
+            : standing === 'watch'
+              ? 'confirm credit headroom before committing cash.'
+              : 'prioritize repayment and tighten discretionary spend.'
+        }`;
   const lines = [
     ...(band === 'clear'
       ? [
@@ -133,6 +218,12 @@ export function advisorAdvice(state: {
     cashCents,
     fieldCount: state.fieldCount,
     standing,
+    ...(state.advisorStanding === undefined
+      ? {}
+      : {
+          advisorStanding: state.advisorStanding.band,
+          advisorStandingScore: state.advisorStanding.score,
+        }),
     standingWeight: weight,
     weightApplication: 'advice-precision-band',
     appliedPrecisionBandCents,

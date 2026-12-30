@@ -1,103 +1,73 @@
-# Stage 3 — Mycotoxin risk
+# Mycotoxin risk
 
-**Question:** find live callers of `mycotoxinRiskIndex`; does wet holding raise a
-risk that reaches grading?
+## Scope
 
-## What the docs say
+Find live callers of `mycotoxinRiskIndex`; does wet holding raise a risk that reaches grading and settlement?
 
-- `lat.md/crops.md` (Hauling and storage): `mycotoxinRiskIndex` prices warm wet
-  storage; at index 50 `effectiveGradeForLot` grades the lot `sample` at every
-  grain outlet, and aeration can only lower the index.
-- `lat.md/crop-operations.md` (Hauling and storage): "Every outlet prices that
-  same lot through `effectiveGradeForLot` and `settledLotPriceCents` instead of
-  re-deriving quality."
-- `lat.md/precision-agronomy.md` (Pest pressure): `donAdjustedMycotoxinRisk` is
-  the single DON-composition authority invoked inside `mycotoxinRiskIndex`.
+## Source chain (`source-verified`)
 
-## Live-caller chains (verified)
-
-`src/farmbench/engine/drying.ts#mycotoxinRiskIndex` is **not** a dead seam:
-
-- `#ownMycotoxinRiskIndexForCoStorage` → `#coStoredMycotoxinRisk` →
-  `drying.ts#effectiveGradeForLot` → `market-sale-paths.ts#settledLotPriceCents`
-  → `markets.ts#spotQuoteForLot` → `markets.ts#sellSpotLot`,
-  `market-system.ts#settleLimitOrdersNight`, `logistics.ts` (`settle_elevator`),
-  `market-channels.ts` (direct sale).
-- `drying.ts#applyCoStoredRiskIndexesNight`, called by
-  `market-system.ts#createMarketSystem` on the Night pass, stamps mates.
-- `drying.ts#advanceWetHoldingClocks`, called by
-  `market-system.ts#createMarketSystem` every phase (6+5+4+9 = 24 h/day), raises
-  `wetHoldingHours` for wet lots.
-- Readouts: `drying.ts#grainStorageRiskReadout` (`get_storage_status`,
-  `observe-views-slices.ts`), `observe-views.ts#buildSalesObservationSlices`,
-  `markets-tool-sell-spot.ts`, `bin-entry.ts#binDustFireRisk`,
-  `crop-quality.ts#settlementGradeCapForLot`.
-
-Wet holding therefore does reach grading: index ≥ 50 ⇒ `sample` ⇒ 15% quote
-haircut when the quote binds (stage 4). Drying is a real remedy because
-`drying.ts#clearWetClockIfDry` clears `wetHoldingHours`/`wetHoldingLimitHours`
-once a moisture-removing batch reaches the catalog safe ceiling
-(`dryGrainLot`, line ~854).
-
-## Verdict
-
-**Works, but there is no single risk authority.** Four surfaces derive the same
-index from different inputs, so the number an agent reads is not the number that settles.
-
-| Surface | Temperature | Catalog profile | Aeration equilibrium | Co-stored mates |
-|---|---|---|---|---|
-| `effectiveGradeForLot` (settlement) | `lotBinTemperatureC` = bin ?? grain ?? **20** | yes | yes | **yes** |
-| `markets-tool-sell-spot` preview | `lotBinTemperatureC` | yes | yes | no |
-| `grainStorageRiskReadout` (`get_storage_status`) | `grainTemperatureC ?? 25` | yes | yes | no |
-| `SaleableLotObservation` (`buildObservation`) | fixed **25** | **no** | **no** | **no** |
-
-Also note `src/farmbench/engine/food-safety.ts#lotBinTemperatureC` reads
-`binTemperatureC`, but no `InventoryLotState` ever carries that field: the only
-producer is a readout object in `quotes.ts` (~643). Settlement's "bin temperature"
-is therefore always `grainTemperatureC ?? 20`.
-
-Fixed-input probes (`bun -e`, pure functions):
+`src/farmbench/engine/drying.ts#mycotoxinRiskIndex` (line 1422) is a bounded 0–100 curve:
 
 ```text
-# observation (25 C, no profile) vs settlement fallback (20 C, flat coefficient;
-# corn's profile coefficient also resolves to 1) at 18% moisture / 48 wet hours
-{"threshold":50,"observationTemp25":57.6,"settlementFallbackTemp20":38.4,
- "observationSaysSample":true,"settlementSaysSample":false}
-
-# own risk 40 in a bin whose wet mate indexes 60
-{"ownRisk":40,"riskWithCoStoredMate60":55,
- "mateUpliftPushesToSample":true}
-
-# oats profile: saleable-lot view (18% / 36 h, flat coefficient)
-# vs settlement (18% / 36 h, catalog coefficient, 20 C)
-{"saleableLotObservation":43.2,"saleSettlement":51.923,
- "observationSaysSample":false,"settlementSaysSample":true}
+wetness = max(0, effectiveMoisturePct - 14)
+warmth  = max(0, grainTemperatureC - 10)
+index   = min(100, wetness * warmth * storageHours * catalogCoefficient)
 ```
 
-So the observation can both **hide** a sample downgrade (oats profile, co-storage)
-and **invent** one (corn at the 25 vs 20 fallback). The settlement side is the
-correct authority; the observation is the defect.
+then composed with `donAdjustedMycotoxinRisk`. `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD = 50` (`drying.ts:1325`).
 
-## Fix
+Live callers / chains:
 
-- `observe-views.ts#buildSalesObservationSlices` and
-  `observe-views-slices.ts#buildStorageObservationSlice`: derive
-  `mycotoxinRiskIndex` from
-  `coStoredMycotoxinRisk(ownMycotoxinRiskIndexForCoStorage(lot) ?? 0, lot.coStoredMateRiskIndexes ?? [])`
-  and publish `effectiveGrade` from `effectiveGradeForLot(lot)` beside it.
-- `get_storage_status`: pass `lotBinTemperatureC(lot)` (not `grainTemperatureC ?? 25`)
-  so the readout uses the same temperature fallback as settlement.
-- Add an invariant or a shared helper so a new outlet cannot re-derive the index
-  (the repo already has the `worstGrade`/canonical-table pattern for grades).
+| Caller | Chain to consequence |
+|---|---|
+| `drying.ts#ownMycotoxinRiskIndexForCoStorage` (line 1653) | `effectiveGradeForLot` (1474) → `spotQuoteForLot` (`markets.ts:860`) / `sellSpotLot` (`markets.ts:951`) → cash |
+| `drying.ts` line 1877 (`grainStorageRiskReadout`) | `get_storage_status` (`observability.ts:247`) and observation `storage` riskSummary |
+| `tools/registry/markets-tool-sell-spot.ts:593` | `settlementGradeCapForLot` (`crop-quality.ts:2877`) → `spotGrade` → `settledLotPriceCents` → sale price |
+| `tools/registry/logistics.ts:1849` | elevator / sale ticket readout and grading |
+| `engine/bin-entry.ts:165` | bin-entry dust/fire risk |
+| `engine/observe-views.ts` (`buildSalesObservationSlices`) | per-lot `mycotoxinRiskIndex` / `sampleGradeSuspected` readout |
 
-## Evidence
+Wet holding is real state, not a synthetic input:
 
-Source-verified: `engine/drying.ts#mycotoxinRiskIndex`,
-`#effectiveGradeForLot`, `#ownMycotoxinRiskIndexForCoStorage`,
-`#coStoredMycotoxinRisk`, `#applyCoStoredRiskIndexesNight`,
-`#advanceWetHoldingClocks`, `#grainStorageRiskReadout`; `engine/market-system.ts`
-(phase wet clock, Night stamp, limit settlement); `engine/observe-views.ts`;
-`engine/observe-views-slices.ts`; `tools/registry/observability.ts`;
-`tools/registry/markets-tool-sell-spot.ts`; `engine/crop-quality.ts#settlementGradeCapForLot`,
-`#donAdjustedMycotoxinRisk`; `engine/food-safety.ts#lotBinTemperatureC`.
-Fixed-input probes: output quoted above.
+- `withWetHoldingClockAtHarvest` (`drying.ts:1795`) is called at harvest (`crop-completion-harvest.ts:1689`) and stamps `wetHoldingHours`/`wetHoldingLimitHours` once moisture exceeds the catalog safe ceiling.
+- `advanceWetHoldingClocks` (`storage-logistics.ts:959`) runs nightly from `market-system.ts:548` and adds elapsed hours.
+
+## Runtime probe (seed 1) — `runtime-probed`
+
+### Live clock tick
+
+A 1,000 bu corn lot with `moisturePct: 20`, `grainTemperatureC: 25`, `wetHoldingHours: 0`, `wetHoldingLimitHours: 24` was placed in `grain_bin_hopper` and `advance_one_day` was invoked through the dispatcher:
+
+```text
+{"ok":true,"code":"OK","ms":17348,"day":2,"beforeHours":0,"afterHours":24,"risk":43.2,"suspect":false,"status":"wet_limit_exceeded"}
+```
+
+So the holding clock advances in a real tick; after 24 hours the index is 43.2 (below the 50 sample threshold). The 48-hour state reaches 86.4 (probe below).
+
+### Risk → grade → cash
+
+Two 1,000 bu corn lots with identical `valueCentsPerUnit: 460`, `grade: 'US No. 1'` and harvest reports, differing only in moisture/temperature/wet hours, were sold with `sell_spot`:
+
+| Case | Moisture / temp / hours | `mycotoxinRiskIndex` | `effectiveGradeForLot` | `settlementGradeCapForLot` | Effective price | Paid qty | Gross | Drying fee | Net cash |
+|---|---|---|---|---|---|---|---|---|---|
+| Dry-held | 13% / 20 °C / 0 h | 0 | US No. 1 | `{US No. 1, 0, false}` | 460 | 1,000 | 460,000 | 0 | 458,850 |
+| Wet-held | 20% / 25 °C / 48 h | 86.4 | `sample` | `{sample, 86, true}` | 391 | 932.5 | 364,608 | 30,000 | 333,757 |
+
+The wet-held sale cost **125,093 c** (≈ $1,250.93) versus dry-held: sample-grade haircut (391 vs 460), 6.75% scale shrink and a 30,000 c drying charge. The risk reaches grading and settlement.
+
+`get_storage_status` on the wet lot returned:
+
+```json
+{"lotId":"A-WET-STORE","moisturePct":20,"wetHoldingHours":48,"wetHoldingLimitHours":24,"mycotoxinRiskIndex":86.4,"siloHeatingRisk":false,"sampleGradeSuspected":true,"status":"wet_limit_exceeded"}
+```
+
+## Verdict for this stage
+
+**Working.**
+
+- `mycotoxinRiskIndex` has live settlement callers, not just readouts.
+- Wet holding accrues in a real tick, crosses the 50 threshold, and produces the `sample` grade and 15% haircut at sale.
+
+## Suggested fix
+
+- No functional fix needed for the core mechanic. Recommended hardening: expose the `mycotoxinSampleGradeThreshold` in `get_observation` (it is already published by `get_storage_status`) so an agent can plan the dry/hold decision without opening the storage tool.

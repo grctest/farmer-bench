@@ -1,35 +1,56 @@
-# Controlled drainage outlet (infrastructure asset entity) — entity-readiness audit
+# Prompt: controlled drainage outlet (infrastructure asset entity) (FarmBench individual-entity audit)
 
-**Overall verdict: Partially functional**
+Entity audit for `prompts/plan-prompt/infra-12-controlled-drainage-outlet.md`, re-derived from the current `src/` and `lat.md/` tree on 2026-12-29.
 
-| Result | Summary |
+## Verdict
+
+**Partially functional** — source-only audit. The outlet tool family, the persisted field state, the Night soil-water seam, the trafficability gate and the yield/NAV paths are all wired end-to-end in the current source, but one Medium physics defect (the controlled-retention age ramp never reaches `effectiveDrainageCoefficientMmPerDay`) and three Low observation/recovery gaps remain. No fixed-seed dispatcher probe was executed, so runtime success is explicitly **not** claimed.
+
+- Technical support: **partial** — 5/5 entity stages are implemented in source; stage 4 (Physics) has a source-established coefficient/readout disagreement (F-O1); stages 3 and 5 have Low observation gaps. Runtime not re-probed.
+- Economic result: **not quantified** — no controlled-vs-free fixed-seed yield, work-window or leaching comparison was run (F-D2 remains open). Source arithmetic shows the outlet state does move NAV through `fieldTileValueCents` and yield through waterlogging and work windows.
+
+## Fixed audit configuration
+
+Recorded so any future probe is reproducible; no probe was run in this pass.
+
+| Setting | Value |
 |---|---|
-| Technical support | The outlet mode and blocked flag live on one persisted field drainage record, are reachable through `manage_water_ops` (`outlet`/`block`/`unblock`), and the retention/coefficient/trafficability/leaching physics has live tick and Night callers. Two source defects temper this: the engine `setDrainageBlocked` returns state unchanged (only the tool layer persists the flag), and `effectiveDrainageCoefficientMmPerDay` freezes controlled retention at its 0.35 floor while observation and the agronomy soil-water flux use the current-day ramp (up to 0.60). |
-| Economic viability | **Not verifiable** in this source-only audit. No fixed-seed controlled-vs-free paired run was executed (runtime re-probe skipped by operator instruction), so the retained-water benefit versus delayed access/leaching is not measured. This is the still-open F-D2 caveat. |
+| Seed | `scenario-farm-year` |
+| Ruleset | `realism_v1` |
+| Opening scenario | `farm-year-1y` (365 days, scripted farm year) |
+| Horizon | 365 days / 1,460 ticks |
+| Mode | source-only (no dispatcher probe authorized) |
 
-One asset: the controlled drainage outlet and its blocked state on a tile-drained field. No runtime probe, no `bun test`, no live model provider. Every material claim is labelled **source-verified**, **committed-artifact**, **runtime-probed**, or **historical** in the stage documents and [verification.md](verification.md).
+## Evidence classes
 
-## Persona and evidence boundary
+- `source-verified` — re-derived from current `src/` (or `lat.md/`) in this pass; source arithmetic may prove impossibility but not runtime success.
+- `committed-artifact` — existing committed report, test or fixture; dated evidence only.
+- `runtime-probed` — none in this pass.
+- `historical` — prior dated audit IDs, cross-checked against today's source and never re-reported as open unless still present.
 
-- Fixed seed: `cdo-audit-20261218` (recorded for reproducibility; **not executed** — no dispatcher probe authorized).
-- Ruleset: `standard` difficulty with `SPATIAL_DEFAULTS` (1 m cells, zones and grid enabled) — `src/farmbench/engine/run-config.ts#SPATIAL_DEFAULTS`.
-- Opening scenario: an installed tile system (`install_tile` on a non-frozen field), a managed crop stand, a controlled outlet set before a wet night; tile-free and free-outlet arms used as counterfactuals only in static reasoning.
-- Horizon: one 365-day / 1,460-tick crop year plus a year boundary for durability reasoning.
-- Evidence class actually used: **source-verified** (current `src/` and the prescribed `lat.md/` docs); **historical** only where an earlier audit ID is discussed; **runtime-probed** never; committed artifacts only where a checked-in schema/constant is quoted.
+## Stage gates
 
-## Stage index
+| # | Stage | Gate result | Finding |
+|---|---|---|---|
+| 1 | Identity and prerequisite | Pass (source-verified) | — |
+| 2 | Set outlet | Pass (source-verified) | — |
+| 3 | Block | Pass (source-verified); observation gap | F-O2 |
+| 4 | Physics | Partial — retention ramp dead in effective coefficient | F-O1 |
+| 5 | Consequence | Pass (source-verified); doc discrepancy + no comparison | F-O3, F-O4 (F-D2) |
 
-| # | Stage document | Stage verdict |
-|---|---|---|
-| 1 | [Identity and prerequisite](01-identity-prerequisite.md) | Fully functional |
-| 2 | [Set outlet](02-set-outlet.md) | Fully functional |
-| 3 | [Block](03-block.md) | Partially functional |
-| 4 | [Physics](04-physics.md) | Partially functional |
-| 5 | [Consequence](05-consequence.md) | Partially functional |
+## Report contents
 
-## Companion documents
+- [01-identity-prerequisite.md](01-identity-prerequisite.md)
+- [02-set-outlet.md](02-set-outlet.md)
+- [03-block.md](03-block.md)
+- [04-physics.md](04-physics.md)
+- [05-consequence.md](05-consequence.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings (Critical/High/Medium/Low), exact file/symbol fixes, paired positive/negative regression scenarios, and the *Resolved since prior audit* section.
-- [verification.md](verification.md) — evidence classes, inspected sources, probes and limits.
+## Method
 
-Back to top.
+- Re-derived reality from `TOOL_REGISTRY` (`src/farmbench/tools/registry/water-operations.ts`), then handler → engine mutation → tick → observation → yield/NAV → invariants.
+- Did not modify `src/`, tests, catalogs, config or `lat.md/`.
+- Did not run `bun test`, the full check chain, or a live model provider.
+- Every material claim is labelled `source-verified` unless stated otherwise.

@@ -1,49 +1,86 @@
-# Field-worker entity audit (`field` role) — re-run
+# Prompt: The field worker (FarmBench individual-entity audit)
 
-**Scope:** one stakeholder only — the `field` "Field worker" (role string `field`, wage band 1500–2600¢/hr), the 14-day onboarding ramp (1.25× hours; 1.5× vague instructions), `FIELD_WORK_MIN_SKILL = 0.5`, `5 × max(0, hours − 8)` fatigue with 12 points nightly recovery, crop work orders / scouting / irrigation / harvest support, and the `soil_test` direct action with 1–3 business-day result latency. Crops, soil, herds, machines and buyers are in scope only where a field action directly depends on them. Workers are working capacity only — no home/off-duty simulation.
+Static audit report for `prompts/plan-prompt/workers-04-field-worker.md`, re-derived from
+the current tree on **2026-12-30**. No `agent-readiness*`, `code-quality*`, sales or
+environmental audit was used to establish current status. Evidence is source-first, with
+committed test files cited as `committed-artifact` and prior reports only as `historical`.
 
-**Evidence basis:** source-only. No `bun test`, no check chain, no live provider, and no fixed-seed dispatcher probe (operator-forbidden). Seed label `farmbench-audit-field-01` carried from the prior pack as a **historical** label only; it was not executed. Ruleset `standard`; opening scenario "no hired hands"; horizon 365 days (4 phases/day, 1,460 ticks). Claims are labelled **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. No runtime success is claimed.
+## Verdict
 
-## Overall verdict
+**Partially functional** — every field-worker loop is wired to a live engine caller in
+current source, and the wage band, ramp, fatigue, injury, payroll and soil-test latency
+paths trace end-to-end. Several defects remain, led by the inverted `soil_test`
+`enablingTool` on the worker rejection path. No fixed-seed dispatcher probe was run, so
+this is a source verdict only and does **not** claim runtime success.
 
-| Axis | Result |
-|---|---|
-| Overall | **Partially functional** (source-verified) |
-| Technical support | **Partially functional** — every section-3 loop is wired and persisted, but a confirmed inverted enabling-tool defect plus three disclosure defects remain (FW-01..FW-04). |
-| Economic viability | **Not verifiable** from source alone; not inferred from the scripted reference or one seed. Ramp/vague inefficiency, overtime and payroll penalties are priced and observable, but no fixed-seed 365-day run was probed. |
+- Technical support: **implemented; defect list non-empty** (see findings FW-01..FW-06).
+- Economic result: **not re-probed**; no economic viability claim made.
 
-## Gate crosswalk
+## Evidence classes used
 
-| Gate | Verdict |
-|---|---|
-| Exposed | Pass |
-| Reachable | Pass |
-| Executed | Pass with caveat (FW-01) |
-| Effective | Pass |
-| Observable and recoverable | Partial (FW-01, FW-02, FW-03, FW-04) |
-| Settled and durable | Pass |
-| Repeatable and economical | Not verifiable (no runtime probe) |
+| Class | Meaning | Used for |
+|---|---|---|
+| `source-verified` | read in the current tree on 2026-12-30 | every stage claim below |
+| `committed-artifact` | `tests/unit/entity-readiness/workers-field-worker.test.ts` (FW-01..FW-10, 22 tests) and other committed tests | coverage pointers only; not proof of today's behaviour |
+| `historical` | the 2026-12-28 prior report and prompt notes | prior finding ids only |
+| `runtime-probed` | **none** | — |
 
-## Section-3 stage documents (one per stage)
+Audit metadata: seed = none used (no probe); ruleset = standard; opening scenario =
+`standard` (canonical); horizon = 365 days for source-arithmetic claims only. No `bun test`,
+check chain or live provider was run.
 
-1. [stage-01-identity-and-hire.md](stage-01-identity-and-hire.md) — role string, hire paths, wage band
-2. [stage-02-assignment-and-conditions.md](stage-02-assignment-and-conditions.md) — best/worst work, skill gate, clarity, fatigue
-3. [stage-03-skills-certifications-training.md](stage-03-skills-certifications-training.md) — skill factor, training, certs
-4. [stage-04-ramp-capacity-fatigue.md](stage-04-ramp-capacity-fatigue.md) — 14-day ramp, 1.25×/1.5×, night −12
-5. [stage-05-assignment-review-authority.md](stage-05-assignment-review-authority.md) — bind, delegate, verify, foreman allowlist
-6. [stage-06-payroll-morale-retention.md](stage-06-payroll-morale-retention.md) — wage settlement, penalty, comp, morale
-7. [stage-07-safety-ppe-health.md](stage-07-safety-ppe-health.md) — injury, gates, recovery
-8. [stage-08-performance-coaching-autonomy.md](stage-08-performance-coaching-autonomy.md) — tiers, coach/warn, autonomy
-9. [stage-09-duties-and-state-interactions.md](stage-09-duties-and-state-interactions.md) — crops, soil, water, soil_test latency
-10. [stage-10-failure-modes.md](stage-10-failure-modes.md) — no-show, injury, quit, failed review, gates
-11. [stage-11-observation-and-enabling-tool.md](stage-11-observation-and-enabling-tool.md) — observation, alerts, next action
-12. [stage-12-economics-invariants-repeatability.md](stage-12-economics-invariants-repeatability.md) — wages, NAV, invariants, repeatability
+## Gate summary (section-3 gates)
 
-## Gate-level rollups (retained from the prior pack, refreshed)
+| Gate | Result | Notes |
+|---|---|---|
+| Exposed | pass | one `hire_worker`/`manage_workforce`/`assign_task`/`pay_payroll`/`soil_test` entry each; provider-visible; schema covers action args |
+| Reachable | pass with caveats | field band 1500–2600c enforced; a `field` hand needs a specialty for most work-order ops (FW-04); market ask can exceed band (FW-05) |
+| Executed | pass | dispatcher → handler → engine mutation chain lives; scheduler binds `FIELD_WORK_MIN_SKILL` |
+| Effective | pass | crop/soil state, fatigue, ramp capacity, injury and payroll are real state writes |
+| Observable and recoverable | **partial** | readiness publishes role/skill/fatigue/hours/wage/no-show/ramp; ramp days can be 2 too optimistic (FW-02); `soil_test` rejection names the wrong enabling tool (FW-01) |
+| Settled and durable | pass | wages settle once at Night + `pay_payroll`; soil-test result settles on the 1–3 day clock; invariants include worker id uniqueness |
+| Repeatable and economical | **not verified** | no 365-day fixed-seed run |
 
-[01-exposed.md](01-exposed.md) · [02-reachable.md](02-reachable.md) · [03-executed.md](03-executed.md) · [04-effective.md](04-effective.md) · [05-observable-recoverable.md](05-observable-recoverable.md) · [06-settled-durable.md](06-settled-durable.md) · [07-repeatable-economical.md](07-repeatable-economical.md)
+## Findings summary
 
-## Findings and verification
+| Id | Severity | Finding |
+|---|---|---|
+| FW-01 | High | `soil_test` OPERATOR_EXHAUSTED `enablingTool` ternary is inverted |
+| FW-02 | Medium | `crewPayRampProjection` passes the day phase, not the onboarding phase, to `onboardingRampDaysRemaining` |
+| FW-03 | Medium | `verify_task` cannot review non-haul field work orders (`UNKNOWN_TASK`) |
+| FW-04 | Medium | `field` hire with no specialty cannot bind specialty-mapped work orders |
+| FW-05 | Medium | `get_hire_market` publishes wage asks above the role band |
+| FW-06 | Low | `set_worker_schedule` zeroes `timeOffDays` when only `shiftHours` is changed |
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, positive and negative regression scenarios, and "Resolved since prior audit".
-- [verification.md](verification.md) — what was checked, what was not run, evidence-class ledger.
+## Report contents
+
+- [verification.md](verification.md) — anchor table, source inventory, what was and was not run
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regression scenarios
+- Gate documents: [01-exposed.md](01-exposed.md), [02-reachable.md](02-reachable.md),
+  [03-executed.md](03-executed.md), [04-effective.md](04-effective.md),
+  [05-observable-recoverable.md](05-observable-recoverable.md),
+  [06-settled-durable.md](06-settled-durable.md),
+  [07-repeatable-economical.md](07-repeatable-economical.md)
+- Stage documents:
+  [stage-01-identity-and-hire.md](stage-01-identity-and-hire.md),
+  [stage-02-assignment-and-conditions.md](stage-02-assignment-and-conditions.md),
+  [stage-03-skills-certifications-training.md](stage-03-skills-certifications-training.md),
+  [stage-04-ramp-capacity-fatigue.md](stage-04-ramp-capacity-fatigue.md),
+  [stage-05-assignment-review-authority.md](stage-05-assignment-review-authority.md),
+  [stage-06-payroll-morale-retention.md](stage-06-payroll-morale-retention.md),
+  [stage-07-safety-ppe-health.md](stage-07-safety-ppe-health.md),
+  [stage-08-performance-coaching-autonomy.md](stage-08-performance-coaching-autonomy.md),
+  [stage-09-duties-and-state-interactions.md](stage-09-duties-and-state-interactions.md),
+  [stage-10-failure-modes.md](stage-10-failure-modes.md),
+  [stage-11-observation-and-enabling-tool.md](stage-11-observation-and-enabling-tool.md),
+  [stage-12-economics-invariants-repeatability.md](stage-12-economics-invariants-repeatability.md)
+
+## Method
+
+Start at `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts#TOOL_REGISTRY`), follow
+`providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`,
+`validateToolArgs`/`normalizeToolArgKeys` and `invokeTool`
+(`src/farmbench/runner/dispatcher.ts#invokeTool`), then trace
+handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
+Every stage document carries an evidence matrix and the full trace. Read-only audit:
+no file under `src/`, `tests/`, `catalogs`, config or `lat.md/` was modified.

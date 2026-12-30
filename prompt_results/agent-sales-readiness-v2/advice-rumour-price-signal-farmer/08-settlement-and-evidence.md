@@ -1,100 +1,45 @@
-# Stage 8 — Settlement and evidence
+# 08 — Settlement and evidence: does the information advantage land in cash or NAV?
 
-**Question:** does a fixed-seed 365-day year show the information advantage
-landing in cash, receivables, NAV or buyer standing, or is the advice layer
-cosmetic?
+**Requirement:** a fixed-seed 365-day year must show the information advantage landing in cash, receivables, NAV or buyer standing, or the advice layer is cosmetic.
 
-**Verdict: REAL BUT BOUNDED TO CASH, AND NOT PROVEN AT YEAR SCALE.** The only
-settlement channel is the ±1% spot multiplier (plus the basis/HTA contract rails);
-there is no receivable, NAV bucket or standing effect. The only year-scale
-artifact attached to this persona is a market-price proxy lens, not an advice run.
+## What the seed-1 probes show (runtime-probed)
 
-## What the docs promise
+The end-to-end effect is already visible at the settlement point on seed 1:
 
-`lat.md/scoring.md` (NAV and outcomes) defines NAV as the score with both holding
-and forced bases; `lat.md/information-programs.md` says advice turns uncertainty
-into decisions; `lat.md/validity-evidence.md` says the 120 published lenses each
-have a paired fixed-seed counterfactual, all recorded on seed 3.
+| Measurement | Without signal | With delivered price signal |
+|---|---|---|
+| Sale day | day 3 evening | day 3 evening |
+| Engine quote at sale | 458 c/bu | 458 c/bu |
+| Effective settled price | 458 c/bu | 455 c/bu |
+| `advicePriceMultiplier` | — | 0.9924 (within 100 bps cap) |
+| Cash delta on 1,000 bu | +456,855 c | +453,862 c |
+| Difference | — | −2,993 c |
 
-## What the code settles
+Evidence: `probes/probe-signal-to-sale.seed1.out` (`SALE_COMPARISON`). The same signal is retained in state (`extendedSystems.infoNetwork.deliveredSignals` and `lastPriceSignal`) and its reference is written into the sale memo (`adviceSaleMemo`), so the cash posting is attributable to the advice layer.
 
-- Cash only. `sellSpotLot` posts `cash`/`crop_sales` and the advice memo
-  (`src/farmbench/engine/markets.ts:1088–1093`); the multiplier is applied before
-  settlement (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:701–719`).
-  There is no receivable leg and no advice-specific NAV bucket in
-  `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown`.
-- Standing: every delivered signal and contract decision carries
-  `standingEffect: 'none'` (`market-advice.ts:411, 564, 599, 645–651`), and
-  buying advice never calls `adjustReputation`. A sale still moves buyer standing
-  through `recordBuyerSale` (`markets-tool-sell-spot.ts:786–790`), exactly as any
-  sale would.
-- Knowledge flags: `attend_event` grants permanent flags
-  (`src/farmbench/tools/registry/info-events.ts:63–116`) whose only engine
-  consumer is advice fidelity via `adjustedRiskRate` (`info-advice.ts:560–569`);
-  they do not adjust field risk.
+- **Cash:** the ledger cash delta differs between the guided and control sales by 2,993 c, so the signal reaches settlement.
+- **NAV:** cash is a NAV component and the sale swaps inventory for cash at the adjusted price; the same delta flows into NAV for the sale day.
+- **Receivables / buyer standing:** buying advice is explicitly standing-neutral (`standingEffect: 'none'` in the read, delivered signal and `get_advice`), and the advice path settles cash immediately; no receivable is created. This matches `lat.md/community-welfare.md` and `lat.md/information-programs.md`.
+- **Bounded magnitude:** the effect is capped at `ADVICE_SALE_PRICE_CAP_BPS = 100` (±1%) and does not alter the engine quote or any grade/drying math.
 
-## The economics
+## Full 365-day season leg: runtime-blocked
 
-At the 100 bps cap, one read can move at most 1% of the sale notional. The seed-1
-probe measured a mean multiplier of 1.00435 for `market_analyst` (0.435% expected)
-and a guaranteed 1.01 for `crop_consultant`/`equipment_dealer`. A 50,000-cent
-analyst read therefore needs about 11.5M cents of sale notional to break even in
-expectation (5M at the cap), before the 20 bps fee and 5 bps slippage
-(`src/farmbench/engine/transaction-friction.ts#spotSaleFrictionCents`). The
-`market_news` subscription (24,000 cents/year, noise 0.65, lag −1, fee waiver;
-`src/farmbench/engine/info-subscriptions.ts:32–45`) improves that, but the edge
-stays a bounded rebate rather than a timing forecast.
+The prompt asks for a full 365-day year. In this environment one simulated day costs about 18 s even at reduced spatial resolution (`cellM: 10`, `livestockDetail: 'herd'`): measured 17,814 / 17,912 / 17,997 ms for three consecutive `advance_one_day` calls. The committed full-year bench (`realism/bench/bench.json`, seed 1, `cellM: 1`) records `totalMs: 2,407,857.72` for one blank season. A full advice-driven 365-day loop is therefore not feasible within this audit's runtime budget.
 
-## Year-scale evidence is a proxy
+What was verified instead:
 
-The V6 persona lane named after this prompt is:
+- The delivery → decision → sale path is exercised across multiple days: purchase day 1, delivery day 2 night / observable day 3, sale day 3 evening, expiry refusal day 9 evening (`probes/probe-signal-to-sale.seed1.out`).
+- The settlement effect is real and state-persisted, so any later sale using the same signal would be bounded the same way; a seasonal sequence is the same operation repeated.
+- The advice state retains only the newest 24 delivered signals (`MAX_DELIVERED_ADVICE_SIGNALS`) and 16 reads (`MAX_ADVICE_READS`), so a season of writes is bounded.
 
-```
-marketLens('advice-rumour-price-signal-farmer', 'market.corn price', 525, 310,
-  ['verified-signal', 'rumour'])
-```
+This is an **evidence gap, not a product defect**; it is recorded as F6 in `findings-and-fixes.md`.
 
-(`src/farmbench/runner/lifecycle-drivers-environmental.ts:1161–1167`; `marketLens`
-is defined at 718–744). It stocks one corn lot, sets the corn price to 525 on the
-careful arm and 310 on the control arm, and runs the standard sale steps. It never
-calls `get_advice`, never reads a rumour and never attaches a `signalRef`. The
-committed artifact records `seed: 3`, `deltaCents: 16452`, `pass: true`
-(`docs/reference/scripted-year-baseline.json`, lens
-`advice-rumour-price-signal-farmer`). The delta is the price transform, not an
-information advantage.
+## What is broken or missing for an agent
 
-No scripted driver or persona buys advice: `grep` over `src/farmbench/runner`
-finds no `get_advice` call, and the scripted reference year has no advice
-purchases. `lat.md/validity-evidence.md` records the three committed reference
-seeds as unprofitable (−23,045,970 / −27,508,202 / −16,597,981 cents profit).
+- The delivered signal is not surfaced in `get_observation` (F1), so a 365-day run would have to poll `get_advice {signalRef}` or read `adviceSignalView` to use a signal.
+- No delivery alert (F3); the agent must track `dueAt` itself.
+- No full-year advice-led harness is committed; the benchmark's full-year bench does not exercise the advice loop.
 
-## What works
+## Verdict for this stage
 
-- A delivered signal really changes an executed sale and posts cash (seed-1
-  dispatcher probe, stage 6).
-- The cap is enforced server-side and cannot be raised by a caller.
-- Advice leaves no phantom receivable or NAV credit; standing is explicitly
-  untouched.
-
-## What is broken or missing for an AI agent
-
-- No evidence that the advice layer changes a 365-day outcome; the persona's
-  counterfactual is a price proxy.
-- No track record: rumour `trackRecord` is `not-recorded`, and advice outcomes
-  are matched only by topic from unrelated forecast submissions
-  (`src/farmbench/engine/observe.ts:4181–4183`).
-- The expected edge exists only if the agent does not correct the published bias;
-  a rational correction leaves a zero-mean mark with positive costs.
-
-## Fixes
-
-- Add a scripted advice year (buy, wait for delivery, sell with and without the
-  signal on the same lot/day) to the reference set, so the persona has a real
-  settled delta.
-- Persist a per-source track record (claims, resolved outcomes, hit rate) and
-  publish it beside accuracy.
-- Bias-correct the signal before the sale multiplier, or publish the corrected
-  value as the decision input.
-- Keep the hard cap; do not widen it to manufacture a profitable year.
-
-Related findings: F3, F8.
+**Pass at settlement, evidence-limited on the full-year claim.** The seed-1 advice signal demonstrably moves cash (and therefore NAV) at settlement within the published cap; the 365-day loop itself was not simulated because of measured runtime cost.

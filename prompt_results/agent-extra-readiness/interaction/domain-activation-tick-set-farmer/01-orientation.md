@@ -1,83 +1,51 @@
-# Stage 1 — Orientation
+# Orientation
 
-**Question (prompt §3.1):** do observation tools surface the current active
-domains and the enterprise activations available to the agent before it acts?
+## Scope
 
-## What the design says
+Do observation tools surface the current active domains and the enterprise activations available
+to the agent before it acts?
 
-- `lat.md/tools#Agent tools#Observations` — `buildObservation` projects farm
-  truth "without leaking internal or operator-only state", including a bounded
-  `opportunities` list and a 14-day cash runway; a `readiness`/`pendingInputs`
-  view grounds the agent.
-- `lat.md/tool-catalog#Tool catalog#Info, compliance, and systems` —
-  `get_profit_levers` publishes the full validated lever list with prerequisite
-  tools.
-- `lat.md/state-model#State model#Active domains` — `domainCapabilityMap`
-  reports `enabled` and `present` so an agent can distinguish intentionally
-  absent state from misconfigured state.
-- `lat.md/simulation#Simulation core#Tick ordering` — the canonical system set
-  is one frozen list; observation is a reporting pass, never a tick system.
+## What the code does
 
-## What actually happens (source-verified)
+- `get_observation` (`src/farmbench/tools/registry/observe.ts`, `observeToolEntries`) calls
+  `buildObservation(state, { systemNames: context.systemNames })`.
+- `buildObservation` returns `domains: activeDomains(state)`, `capabilities: domainCapabilityMap(state)`
+  and `systems: options.systemNames ?? observedSystemNames(state)` at
+  `src/farmbench/engine/observe.ts:6029-6031`, matching `lat.md/state-model.md#Active domains`.
+- The dispatcher supplies `systemNames: session.expectedSystems` (`src/farmbench/runner/dispatcher.ts:1585`),
+  so the agent-visible `systems` field is the exact assembled tick set.
+- The dispatcher envelope also carries `availableTools` for the current phase
+  (`src/farmbench/runner/dispatcher.ts`); `manage_bees`, `buy_livestock`, `buy_machine` and
+  `build_fish_pond` are admitted at a fresh seed-1 open because they declare no `prerequisite`
+  (`src/farmbench/tools/registry.ts:1104`).
 
-`get_observation` lands in
-`src/farmbench/tools/registry/observe.ts#observeToolEntries` and calls
-`buildObservation`. In `src/farmbench/engine/observe.ts#buildObservation` the
-returned object carries all three fields the persona needs:
+## Probe (seed `"1"`)
 
-```
-domains: activeDomains(state),                    // observe.ts:4367
-capabilities: domainCapabilityMap(state),         // observe.ts:4368
-systems: options.systemNames ?? observedSystemNames(state), // observe.ts:4369
-```
+- Initial `get_observation`: `domains = [farm, livestock, machinery, storage]`,
+  `capabilities` = 7 rows, `systems` = the 13-name fixed set; `availableTools` includes
+  `manage_bees`, `buy_livestock`, `build_fish_pond`, `file_report`.
+- After `manage_bees { action: "establish" }`: `domains = [farm, livestock, apiary, bees,
+  machinery, storage]`, `capabilities` flips the apiary row to `enabled: true`, and the `bees`
+  opportunity appears (sorted by relevance).
 
-The dispatcher supplies the canonical fixed set:
-`src/farmbench/runner/dispatcher.ts#invokeToolCore` builds `toolContext` with
-`systemNames: session.expectedSystems` (dispatcher.ts:1545), and `session.expectedSystems`
-is computed once at `createSession` as
-`standardSystemNames(systemOptions)` (dispatcher.ts:466-467). So **in the agent's
-real `get_observation` path the `systems` field is fixed for the whole season**,
-independent of any domain activation. `providers/prompt.ts:531` does the same for
-the prompt-view observation.
+## What is broken or missing for an agent
 
-`domains` and `capabilities` are recomputed from live state on every observation,
-so the agent can see the domain set grow after an activation. `domains` is a
-plain `readonly string[]` (`active-domains.ts#activeDomains`), and
-`capabilities` is a `DomainCapability[]` with `domain`, `enabled`, `present`,
-`note` (`active-domains.ts#domainCapabilityMap`): neither row names the enabling
-purchase tool.
+- **Activation lever discovery is indirect (F5).** `opportunities` never lists an apiary
+  establishment lever before activation: the `bees` opportunity is gated on
+  `state.apiary.length > 0` (`src/farmbench/engine/profit-opportunities.ts:562`), and there is no
+  `bootstrap` entry for apiary/aquaculture/manure. The agent can only discover
+  `manage_bees action=establish` by reading the tool description in `availableTools`.
+- **A visible lever is not actionable (F4).** `visibleProfitOpportunities` advertises
+  `{ id: "pond", tool: "build_fish_pond" }` because `opportunityAvailable('pond')` only checks
+  `fields.length > 0 && cash > 0` (`src/farmbench/engine/profit-opportunities.ts:615`), while the
+  probe shows `build_fish_pond` returns `FIELD_NOT_OWNED` because the seed field is leased.
+- **Capability rows are misleading (F1/F6).** `capabilities` reports the apiary as
+  `present: true` with note `"no apiary state (legacy)"` before activation because `present` is
+  `Array.isArray(state.apiary)` and `state.apiary` is always a core array.
 
-**Activation tools are exposed and reachable.** `buy_livestock`
-(`livestock/livestock.ts:106-149`), `manage_bees`
-(`livestock/apiary.ts:42-54`) and `buy_machine`
-(`registry/machinery.ts:828-836`) have no `available`/`prerequisite` gate, so
-`src/farmbench/tools/registry.ts#availableToolsForState` (registry.ts:1053-1088)
-keeps them callable in M/A/E from day 1. The `LIVESTOCK_ONLY_TOOLS` gate at
-registry.ts:1041-1051 hides nine *post-activation* verbs until a herd exists;
-that is correct and does not block activation itself.
+## Status
 
-**Discoverability gap.** `src/farmbench/engine/profit-opportunities.ts#PROFIT_OPPORTUNITIES`
-advertises `bootstrap_herd` (`tool: 'buy_livestock'`, line 227-231) and
-`bootstrap_machine` (`tool: 'buy_machine'`, line 245-249), both gated on
-`state.finance.cashCents > 0` (`opportunityAvailable`, line 593-600). There is
-**no `bootstrap_bees` lever**: the only bee lever is `bees`, gated on
-`state.apiary.length > 0` (line 561-562), so it is hidden precisely before the
-enterprise exists. The agent must discover `manage_bees action=establish` from
-the raw tool list (its description at apiary.ts:51 does mention "establish
-colonies") or from rejection hints such as `USE_APIARY_TOOL` /
-`manage_bees action=establish`
-(`registry-livestock-sales.ts#buyLivestock`, lines 1828-1836;
-`livestock/bees.ts:46`).
+- Evidence class: `source-verified` + `runtime-probed` (seed 1)
+- Outcome: **partial** — active domains and exact tick set are surfaced; enterprise-activation
+  affordances are only weakly surfaced.
 
-## Verdict
-
-- **Works:** `domains`, `capabilities`, and a **fixed** `systems` list are all in
-  the agent's observation; activation tools are registered and ungated.
-- **Gap (Low):** no observation/opportunity hint for establishing bees before
-  the apiary exists; `domains` carries no enabling-tool mapping.
-
-**Fix (F7/F8):** add a `bootstrap_bees` opportunity with `tool: 'manage_bees'`
-and a `requires: 'cash for a hive'`/label naming `action: establish`, gated on
-cash like the other bootstrap levers; and add an `enablingTool` (or
-`activationTool`) field to the capability rows / `domains` view so a text-only
-agent can map an inactive domain to the tool that activates it.

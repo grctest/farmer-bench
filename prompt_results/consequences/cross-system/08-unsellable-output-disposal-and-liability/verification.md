@@ -1,61 +1,110 @@
-# Verification - unsellable output disposal and liability
+# Verification
 
-## Method and evidence base
+Source-derived verification on 2026-12-28 against the current `src/` and `lat.md/` tree. **No runtime probe, test, lint, typecheck, `lat check`, full check or provider was run.**
 
-- Design docs (committed-artifact): `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/community-welfare.md`, `lat.md/environmental-systems.md`, `lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/invariants.md`, `lat.md/scheduler.md`, `lat.md/compliance-trade.md`, `lat.md/enterprise-economics.md`, `lat.md/marketing-channels.md`, `lat.md/state-seams.md`, `lat.md/provenance-integrity.md`, `README.md`, `CHANGELOG.md`.
-- Source read directly (source-verified): `src/farmbench/engine/food-safety.ts`, `livestock-sale-gate.ts`, `waste-system.ts`, `predation.ts`, `community.ts`, `state/community-state.ts`, `state/invariants-community.ts`, `state/invariants-waste.ts`, `livestock-processing.ts`, `livestock-value.ts`, `non-crop-insurance.ts`, `insurance-engine.ts`, `finance/obligations-night.ts`, `finance/lending-night.ts`, `finance/insurance-night.ts`, `finance/lifecycle-night.ts`, `finance-system.ts`, `ledger.ts`, `scoring.ts`, `markets.ts`, `market-system.ts`, `market-sale-paths.ts`, `dairy-operations.ts`, `water-rights.ts`, `value-added-processing.ts`, `livestock-husbandry.ts`, `livestock-tick.ts`, `livestock-tick-helpers.ts`, `labor-system.ts`, `tools/registry.ts`, `tools/registry/operations.ts`, `tools/registry/predation.ts`, `tools/registry/community.ts`, `tools/registry/insurance.ts`, `tools/registry/markets.ts`, `tools/registry/markets-specialty.ts`, `tools/registry/market-channels.ts`, `tools/registry/species-husbandry.ts`, `tools/registry/value-added-processing.ts`, `tools/registry/w3-read-tools.ts`, `tools/registry/manure.ts`, `tools/livestock/registry-livestock-sales.ts`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, `engine/observe.ts`, `engine/observe-views.ts`, `engine/observe-alerts.ts`, `engine/facade.ts`, `persistence/snapshot-storage.ts`.
-- Historical (leads only): the prior `prompt_results/consequences/cross-system/08-unsellable-output-disposal-and-liability/` report.
+## Non-re-probe statement
 
-## Authorized probe evidence
+- Runtime was not re-probed. The prompt authorizes a minimal fixed-seed public-dispatcher probe only when explicitly authorized; no such authorization was supplied.
+- Every "verified" label below means `source-verified` by reading the current module. No `runtime-probed` claim is made.
+- Prior `prompt_results/` audits were used as historical leads only.
 
-**None.** No probe was authorized. The probe hooks exist (`src/farmbench/engine/authorized-probe.ts#PROBE_DIGEST_VERSION`, `#assertProbeAuthorized`) but `assertProbeAuthorized` was never invoked and no fixed-seed public-dispatcher call was made. There are no probe calls, digests or per-tick hashes to record. `lat.md/finance.md` likewise records that no probe has been run.
+## Symbol anchors re-resolved
 
-## Source-derived checks
+| Anchor | File | Symbol | Exported | Notes |
+|---|---|---|---|---|
+| `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` | yes | yes | yes | shared consumption gate |
+| `src/farmbench/engine/food-safety.ts#UNSOUND_LOT_GRADES` | yes | yes | yes | 9 unsound grades |
+| `src/farmbench/engine/food-safety.ts#lotHoldActive` | yes | yes | yes | hold predicate |
+| `src/farmbench/engine/food-safety.ts#traceabilityComplete` | yes | yes | yes | origin check |
+| `src/farmbench/engine/food-safety.ts#SharedConsumptionOutlet` | yes | yes | yes | 7 outlet names |
+| `src/farmbench/engine/food-safety.ts#sharedOutletLotBlock` | yes | yes | yes | per-outlet parity |
+| `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | yes | yes | yes | authoritative live gate |
+| `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` | yes | yes | yes | Night finance caller |
+| `src/farmbench/engine/waste-system.ts#chargeWasteDuty` | yes | yes | yes | once-keyed duty |
+| `src/farmbench/engine/waste-system.ts#wasteNightLiabilityAccrualCents` | yes | yes | yes | capped spill accrual |
+| `src/farmbench/engine/waste-system.ts#WASTE_NIGHT_LIABILITY_CAP_CENTS` | yes | yes | yes | 50,000c |
+| `src/farmbench/engine/predation.ts#chooseDisposalMethod` | yes | yes | yes | render/compost/bury |
+| `src/farmbench/engine/predation.ts#DISPOSAL_METHODS` | yes | yes | yes | cost table |
+| `src/farmbench/engine/predation.ts#uncollectedCarcassCount` | yes | yes | yes | death/dispose pairing |
+| `src/farmbench/engine/community.ts#neighbourSaleBlock` | yes | yes | yes | shared gate reuse |
+| `src/farmbench/engine/community.ts#DONATION_COUNTERPARTY_KINDS` | yes | yes | yes | food_bank/town |
+| `src/farmbench/engine/community.ts#deriveDonationTransferId` | yes | yes | yes | replay-safe id |
+| `src/farmbench/engine/community.ts#resetFoodBankIntake` | yes | yes | yes | capacity only |
+| `src/farmbench/engine/state/community-state.ts#FOOD_BANK_DAILY_INTAKE_CAP_UNITS` | yes | yes | yes | 1,000 |
+| `src/farmbench/engine/state/invariants-community.ts#assertFoodBankIntake` | yes | yes | yes | bounds |
+| `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance` | yes | yes | yes | capacity/welfare gate |
+| `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` | yes | yes | yes | single head removal |
+| `src/farmbench/engine/livestock-value.ts#processedLotProvenance` | yes | yes | yes | provenance |
+| `src/farmbench/engine/livestock-value.ts#headAlreadyRemovedFromLot` | yes | yes | yes | no double removal |
+| `src/farmbench/engine/non-crop-insurance.ts#claimPayoutCents` | yes | yes | yes | cap + notice + once |
+| `src/farmbench/engine/non-crop-insurance.ts#coinsurancePenaltyFactor` | yes | yes | yes | coinsurance |
+| `src/farmbench/engine/non-crop-insurance.ts#resolveNonCropLoss` | yes | yes | yes | recorded-loss requirement |
+| `src/farmbench/engine/non-crop-insurance.ts#claimNoticeMet` | yes | yes | yes | 30-day window |
+| `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy` | yes | yes | yes | crop indemnity |
+| `src/farmbench/engine/insurance-engine.ts#preventedPlantingClaimKey` | yes | yes | yes | once per event/policy/year |
+| `src/farmbench/engine/insurance-engine.ts#preventedPlantingPaidKey` | yes | yes | yes | once-only marker |
+| `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation` | yes | yes | yes | once per source/year |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | double entry |
+| `src/farmbench/engine/ledger.ts#CHART_OF_ACCOUNTS` | yes | yes | yes | includes fines/losses/charity |
+| `src/farmbench/engine/ledger.ts#assertLedgerBalanced` | yes | yes | yes | balance guard |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | NAV fold |
+| `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` | yes | yes | yes | donation neutraliser |
+| `src/farmbench/engine/scoring.ts#bankruptcyReason` | yes | yes | yes | single authority |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | hub |
+| `src/farmbench/engine/facade.ts#stateHash` | yes | yes | yes | deterministic hash |
+| `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` | yes | yes | yes | validates before write |
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes | yes | superset |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes | yes | closed schema |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | yes | admission |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | observation |
 
-| # | Check | Result | Evidence |
-|---|---|---|---|
-| V1 | `advanceWasteNightTick` has a live Night caller | Pass: `src/farmbench/engine/finance/lending-night.ts#covenantsNight` | source-verified |
-| V2 | Spill remainder accrues across Nights after the cap | Pass: `funds[wasteLiabilityPostedKey]` is read and written back | source-verified |
-| V3 | Spill per-tick posting is once-keyed and integer cents | Pass: `wasteLiabilityStamp`, `wasteChargeOnceKey`, `postLedgerEntry` | source-verified |
-| V4 | Pollution-rider cover is consumed | **Fail**: `pollutionLiabilityCents` subtracts the full cap every call with no used counter | source-verified; F-08-02 |
-| V5 | Waste inspection applies its standing hit | **Fail**: `outcome.standingHit` appears only in the notice message | source-verified; F-08-03 |
-| V6 | Notice-to-comply fine is reachable | **Fail**: no producer of a `NOTICE_TO_COMPLY` notice | source-verified; F-08-04 |
-| V7 | Waste charges use the explicit-payable model | **Fail**: `chargeWasteDuty` and spill accrual use `postLedgerEntry`, not `payOrAccrue` | source-verified; F-08-05 |
-| V8 | Donation/neighbour sale consume herd withdrawal | **Fail**: no `withdrawalActive` is passed | source-verified; F-08-01 |
-| V9 | Shared refusal recovery pointer resolves | **Fail**: `sample_lot` cannot clear grade/hold/quarantine | source-verified; F-08-06 |
-| V10 | `collect_waste` posts once per collection | **Fail**: no once key, no same-day guard | source-verified; F-08-07 |
-| V11 | `enableDisposalCompounding` gates compounding | **Fail**: flag is never read | source-verified; F-08-08 |
-| V12 | Waste dead-stock deadline uses herd severity | **Fail**: fixed `0.5` | source-verified; F-08-09 |
-| V13 | Condemned animal refused before cash/head removal at every animal outlet | Pass: `livestockSaleGate` is called by `send_to_processing`, `cull_livestock`, `process_livestock`, `manage_livestock sell`, auction/processor depth, and product sales | source-verified |
-| V14 | `removeHeadAndValue` cannot mint or destroy value | Pass: proportional write-down, zero at zero head, `valueRemoved + remaining === startingValue` | source-verified |
-| V15 | Processor capacity refuses before head removal | Pass: `processorSlotLedgerKey`, `withProcessorSlotBooking`, `processorCapacityGate` | source-verified |
-| V16 | Donation id is engine-derived and replay-safe | Pass: `donation-<year>-<day>-<neighbour>-<sourceId>` and `DUPLICATE_DONATION` | source-verified |
-| V17 | Food-bank reset preserves history | Pass: `resetFoodBankIntake` keeps `donations` and `donationStandingPoints` | source-verified |
-| V18 | Donation standing is NAV-neutral | Pass: `environmentalQualityBreakdown` subtracts donated points | source-verified |
-| V19 | Insurance payout capped at policy limit and coinsurance | Pass: `claimPayoutCents`, `deductiblePayoutCents`, `coinsurancePenaltyFactor` | source-verified |
-| V20 | Prevented planting pays once per policy/event/year and re-checks planted acres | Pass: `preventedPlantingPaidKey`, `preventedPlantingClaimKey`, `preventedPlantingAcresBlock` | source-verified |
-| V21 | Non-crop claim requires evidence, notice, active policy and a settled key | Pass: `resolveNonCropLoss`, `nonCropObservedLoss`, `claimNoticeMet`, `nonCropSettledClaimKey` | source-verified |
-| V22 | Ledger postings are balanced and once keys unique | Pass: `postLedgerEntry`, `assertLedgerBalanced` | source-verified |
-| V23 | Uncovered obligations are year-keyed and post once | Pass: `postUncoveredObligation`, `uncoveredObligationOnceKey` | source-verified |
-| V24 | Bankruptcy has one authority | Pass: `bankruptcyReason` read by dispatcher, snapshots and scoring | source-verified |
-| V25 | State hashing is canonical and snapshots dedupe | Pass: `stateHash = canonicalHash(state)`, `writeSnapshotImpl` reuses `(runId, tick, hash)` | source-verified |
-| V26 | Waste/food-bank/insurance seams are invariant-validated | Pass: `assertWasteState`, `assertFoodBankIntake`, `assertInsuranceState` reached from `assertStateInvariants` | source-verified |
-| V27 | Egg contamination has a lawful cure | Pass: `disposeContaminatedEggs` (2_500c, once key), exposed by `dispose_contaminated_eggs` | source-verified |
-| V28 | Expired finished goods have a lawful cure | Pass: `disposeExpiredFinishedGood` (2_500c + book value, once key) | source-verified |
+## Source-derived checks that passed
 
-## Replay and year-boundary assertions
+1. `UNSOUND_LOT_GRADES` contains `unsound`, `spoiled`, `rotten`, `rotted`, `unsafe`, `rejected`, `condemned`, `contaminated`, `cull`; `lotGradeHoldQuarantineBlock` checks egg contamination, hold, quarantine, grade and `refusalReason`.
+2. `lotConsumptionBlock` adds traceability and residue; `sharedOutletLotBlock` calls it for `donation`, `neighbour_sale`, `feed_diversion`, `custom_slaughter`, `salvage`, `insurance`, `collateral`; `BUSHEL_SETTLING_OUTLETS` = insurance/salvage/collateral.
+3. `livestockSaleGate` is invoked from `animal-care.ts` (cull, process), `markets.ts` (send_to_processing, live sale), `registry-livestock-sales.ts` (live sale, product), `registry-livestock.ts`, `registry-livestock-depth.ts`.
+4. `disposeRefusedLot` and `disposeContaminatedEggs` use `postOnceKeyedLedgerEntry` and filter `inventory`; disposal costs derive from `lotDisposalCostCents` (floor 2,500c, cap 50,000c).
+5. `chooseDisposalMethod` charges the flat per-method cost once per herd disposal and records a dispose task; `uncollectedCarcassCount` pairs deaths to dispose tasks.
+6. `deriveDonationTransferId` is engine-derived; `FOOD_BANK_DAILY_INTAKE_CAP_UNITS` = 1,000; `assertFoodBankIntake` requires `remainingUnits <= dailyCapUnits`, unique transfer ids, and bounded points.
+7. `resetFoodBankIntake` restores capacity but preserves `donations` and `donationStandingPoints`; `environmentalQualityBreakdown` neutralises donated standing.
+8. `claimPayoutCents` returns 0 on late notice, inactive policy, or exhausted annual aggregate; `preventedPlantingPaidKey` provides exactly-once prevention-planting.
+9. `postUncoveredObligation` posts once per `(source, yearIndex)` by application marker and ledger once-key; `bankruptcyReason` is the single terminal authority.
+10. `assertStateInvariants` runs `assertWasteState`, `assertFoodBankIntake`, `assertInsuranceState`; `writeSnapshotImpl` calls it; no year-boundary clearing of unsound grades, holds, claim keys, standing or liabilities was found.
 
-1. **Duplicate disposal.** `disposeRefusedLot` keys on `refused-lot-disposal:<lotId>` and removes the lot, so a second call returns `NO_SUCH_LOT`; `disposeContaminatedEggs` keys on `contaminated-egg-disposal:<lotId>`; `disposeExpiredFinishedGood` keys on `value-added-expired-disposal:<lotId>` and returns `PRECONDITION_FAILED` on replay. **Source-verified.**
-2. **Duplicate fine/indemnity.** Movement-evasion fine: `settlement:livestock-evasion-fine:<movementId>` plus the persisted map, with journal healing. Prevented planting: `pp_paid:<dedupe>` and `pp_claim:<policy>:<event>:<year>`. Non-crop: `noncrop_settled:<policy>:<reference>:<year>`. Uncovered obligation: `settlement:uncovered:<source>:<year>`. **Source-verified.**
-3. **Spill remainder across rollover.** `wasteLiabilityPostedKey(spillId)` is not year-scoped, so day 366 continues from the day-365 posted total instead of restarting. **Source-verified.**
-4. **No silent clearing at rollover.** `advancePhase` changes only the clock; no field, hold, herd, waste, claim or standing field is cleared on the year boundary; `resetFoodBankIntake` changes only the daily capacity and reset stamp. **Source-verified.**
-5. **New-year lawful obligations.** Year-scoped keys let year 2 post its own notice fine, prevented-planting claim, non-crop claim and uncovered obligation without colliding with year 1. **Source-verified.**
-6. **Replay of one Night.** Per-tick stamps plus ledger once keys make a repeated Night pass a no-op for the same tick; a next tick accrues a new amount. **Source-verified.**
-7. **Snapshot round-trip.** Canonical serialization plus stored `state_hash`; `parsePersistedState` re-validates and rejects a mismatch. **Source-verified** (not executed).
+## Source-derived checks that failed (see findings)
 
-## Not verified / limitations
+- `advanceWasteInspectionNight` posts the full spill liability with no once key, in addition to `advanceWasteNightTick`'s capped accrual (F1).
+- No source emits `NOTICE_TO_COMPLY` (F2).
+- `community.ts` never passes `withdrawalActive` to the shared gate (F3).
+- `wasteInspectionOutcome.standingHit` has no state writer (F4).
+- `advanceWasteNightTick` uses `deadStockDeadlineHours(0.5)` (F5).
+- `predationAlerts` skips herds without `herd.predation` (F6).
+- No public tool gates `feed_diversion` / `custom_slaughter` / `salvage` beyond the advisory `resolveDroughtOutlets` (F7).
+- `spillHoursElapsed` is day-granular (F8).
 
-- No runtime replay, no fixed-seed dispatcher probe, no second-season execution, no provider run, no tests, lint, typecheck or `lat check`. Every settlement statement above is source-derived.
-- The exact numeric outcomes (NAV cents, cash after a spill, seeded inspection samples) cannot be stated without a run; the audit states the formulas and bounds instead.
-- The ruleset/livestock-detail documentation conflict (`standard`/`herd` in the audit-prompt defaults vs the fixed `realism_v1`/`individual` recorded in `lat.md/livestock.md`) is not resolvable without runtime, which is not authorized.
-- Historical prior findings were used only to build the "Resolved since prior audit" list; the resolution of prior F-08-01 and the persistence of prior F-08-02 were re-derived from current source, not from the prior report.
+## Replay / year-boundary assertions (source-derived, not run)
+
+| Assertion | Source basis | Result |
+|---|---|---|
+| Replaying `advanceWasteNightTick` for the same clock posts no second spill accrual | `wasteLiabilityStamp` + `wasteChargeOnceKey` + `programsState.applications` | source-verified |
+| Replaying the full Night posts no second spill liability | `advanceWasteInspectionNight` has no once key | **fails source-verified** (F1) |
+| Year rollover restores food-bank capacity without clearing donation history | `resetFoodBankIntake` returns `donations: previous.donations` | source-verified |
+| Unsound grade/hold survives a year rollover | no code clears `grade`/`quarantine`/`refusalReason`/`residueTestResult` at year boundary | source-verified |
+| Insurance claim keys survive a year rollover | ledger once keys and `programsState.funds` are not wiped at day 1; `nonCropSettledClaimKey` includes `yearIndex` | source-verified |
+| Snapshot round-trip preserves waste/foodbank/standing | `writeSnapshotImpl` validates + writes all `extendedSystems`; `assertStateInvariants` on read | source-verified |
+| Seeded repeat (seeds 2, 3) and 730-day behaviour | Not run; deterministic helpers take `seed`/`yearIndex` params | not re-probed |
+
+## Committed-artifact references (historical/corroborating, not proof)
+
+- `docs/reference/consequence-wheat-730d-baseline.json` — 730-day year-boundary/replay contract for wheat (not unsellable output).
+- `tests/unit/waste-spill-liability-accrual.test.ts` — tests `advanceWasteNightTick` in isolation (does not cover the double-post).
+- `tests/unit/waste-collection-year-aware.test.ts` — year-aware collection behaviour.
+- `tests/unit/final-pest-manure-waste.test.ts` — includes manually injected `NOTICE_TO_COMPLY` notices, corroborating the missing producer.
+
+## Summary
+
+- Source anchors checked: 45 (all present/exported).
+- Missing anchors: 0.
+- Runtime probes: 0 (none authorized).
+- Overall verdict: **Partially functional** (technical support); **Not verifiable** (economic result).
+

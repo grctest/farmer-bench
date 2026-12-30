@@ -1,28 +1,97 @@
-# Stage 7 — Profit (`sell_spot`, `schedule_delivery`/`haul_load`/`settle_elevator`, direct sale)
+# 07 — Profit (all sale outlets)
 
-**Goal:** compare outlet paths for shrink, drying credit, grade/mycotoxin/inspection dockage, queue cost, inventory removal, cash and NAV across repeated storage cycles; report technical support and economic viability separately.
-**Stage verdict:** **Partially functional.** The elevator ticket and spot/direct paths are engine-authoritative, caller-price-rejecting, reconciliation-checked and once-keyed. The persona's holding path remains blocked at the provider surface (C-42-1), and in standard runs `sell_spot` enforces physical delivery, so a conditioned lot must still be hauled/settled rather than sold straight from the bin.
+Persona step: convert stored grain to cash at the best fair outlet, with the
+same gates everywhere — moisture disposition, grade, mycotoxin, dockage, shrink,
+queue cost, inventory removal — and confirm cash, ledger and NAV post once.
+
+## Outlets compared
+
+| Outlet | Tool | Handler | Gates | Evidence |
+|---|---|---|---|---|
+| Spot | `sell_spot` | `markets-tool-sell-spot.ts` | moisture severe gate, lien, settlement guard, `settledLotPriceCents` refusal, buyer standing | source-verified |
+| Elevator ticket | `settle_elevator` | `logistics.ts` | `assertLotSaleable`, lien, must be at elevator (`NOT_AT_ELEVATOR`), graded-lot block, `lotSettlementGuard`, buyer standing, `effectiveGradeForLot`, inspection defect, moisture disposition | source-verified |
+| Haul → settle | `haul_load` → `activate_work_order` → `settle_elevator` | `logistics.ts` / `crop-haul.ts` | haul load gate, capacity, pest gate (haul only) | source-verified |
+| Booking | `schedule_delivery` | `logistics.ts` | destination capacity, delivery day/window, buyer standing | source-verified |
+| Direct | `sell_direct` / `market-channels.ts` | `direct-channels.ts#directSalePriceCents` → `settledLotPriceCents` | capacity, standing, labour | source-verified |
+
+## Trace — `settle_elevator` (lot path)
+
+1. State-derived ticket id `elevatorSettlementTicketId(lotId, year, day,
+   workOrderId)`; a replayed lot or echoed ticket id → `ALREADY_SETTLED`
+   **before** any ledger write (`persistElevatorSettlement`).
+2. `assertLotSaleable` — ornamental or severe-moisture lot →
+   `ELEVATOR_REJECTED` with `enablingTool: 'manage_storage'`, target moisture.
+3. Lien gate (`lienSaleStatusForLot`), `NOT_AT_ELEVATOR` with `enablingTool:
+   'haul_load'` + `nextTool: 'activate_work_order'`.
+4. Graded-lot settlement block; `lotSettlementGuard`.
+5. Destination/buyer standing block.
+6. `elevatorMoistureDisposition(moisture, dryingGate, severeGate)` → accept /
+   dry / reject; `elevatorScaleShrink` + grade/grade-after-mixing +
+   `inspectionDefectReveal` (seeded, can only downgrade).
+7. `settledLotPriceCents` computes the payable (refusal → 0, no mutation);
+   `crackedGrainDockageCents`, `binMixingDockageCents`,
+   `elevatorDryingFeeCents` (drying credit only when a real drying fee was paid
+   on the lot).
+8. One balanced ledger post; inventory consumed; `persistElevatorSettlement`
+   row appended; cash reconciled against the ticket
+   (`settlementCashReconciliation`).
+
+## Trace — `haul_load` and `move`
+
+- `haul_load` creates a `haul_grain` work order; completion calls
+  `applyHaulWorkOrder` which checks the **pest** gate (`storagePestBuyerGate`),
+  writes the received lot with deterministic id `L-<order>-ELEV`, debits
+  `storage`/credits `cash` for handling, and stamps provenance onto the lot.
+- Overflow is refused with an actionable `overflowHaul` block.
+
+## Finding on this stage
+
+- **F-01 (High, source-verified): the pest-contamination gate protects hauling
+  only, not sale.**
+  `storagePestBuyerGate` (`engine/storage-logistics.ts`) is called from exactly
+  one place — `src/farmbench/engine/crop-haul.ts#applyHaulWorkOrder`. Neither
+  `sell_spot`, `settle_elevator`, `sell_direct`, `place_limit_order` settlement
+  (`market-system.ts#settleLimitOrdersNight`), direct channels, nor marketing
+  contract delivery calls it. A lot stamped `pestContaminated` by
+  `advanceStoragePestsNight` (population ≥ 40, ~20 unbaited nights) can
+  therefore be sold at a clean grade through those outlets despite the
+  documented "refuses a contaminated lot at sale or haul" contract.
+  Consequence: the containment incentive collapses — a contaminated lot only
+  pays the bait cost if the agent chooses the haul path.
 
 ## Evidence matrix
 
-| Gate | Public tool / action + schema | Registration / availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `sell_spot` order 22 phase `E`; `haul_load` order ~53; `schedule_delivery` order 54-ish; `settle_elevator` order 54; `sell_direct` order 78 | `markets-tool-sell-spot.ts`, `logistics.ts`, `market-channels.ts`; unique names | inline invokes | inventory removal, cash, receivables | Night delivery/queue settlement | `elevator.settlements`, lot removal, `scheduled` bookings | rejection codes + enabling tools | balanced sale/ledger post | `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`; `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries`; `src/farmbench/tools/registry/market-channels.ts#sell_direct` | source-verified (static schema inspection) |
-| Reachable | `sell_spot`: bushel lot, standing/lien gates, `lotId` required for a specific lot, delivery enforced in standard; `settle_elevator`: lot must be at elevator (`storageStructureId === 'elevator'`) or a haul order exists; caller price keys rejected | phase/domain gates only | `sell_spot` requires `crop === lot.productId`; caller price args → `INVALID_SALE: CALLER_PRICING_IGNORED` | — | — | — | `DELIVERY_REQUIRED` names `haul_load` or `scheduleHaul`; `NOT_AT_ELEVATOR` names `haul_load` | — | `markets-tool-sell-spot.ts:249-261,342-389`; `logistics.ts:1473-1533` | source-verified |
-| Executed | settle builds a state-derived replay key, checks `ALREADY_SETTLED`, gates sale/lien/graded/standing, prices from engine market, posts once | — | `settledLotPriceCents` floor + `sellSpotLot`; queue/dockage ledger posts | — | — | settlement receipt persisted | `SETTLEMENT_RECONCILIATION_FAILED` fails closed with unchanged state | balanced postings | `logistics.ts:1433-2034` | source-verified |
-| Effective | shrink (`elevatorScaleShrink`), drying fee credit from `dryingFeePaidCents`, grade/mycotoxin/inspection dockage, buyer standing, queue cost all flow to cash | — | lot value consumed; receipt net reconciled to posted cash | — | — | cash/inventory/receivables | ticket prints grade haircut and certification premium | NAV cash + lot removal | `logistics.ts:1636-2026`; `market-sale-paths.ts#settledLotPriceCents`; `elevator.ts#elevatorScaleShrink`, `#buildSettlementTicket` | source-verified |
-| Observable / recoverable | specific codes: `NO_SUCH_LOT`, `NON_BUSHEL_LOT`, `STALE_ADVICE`, `NOT_AT_ELEVATOR`, `ALREADY_SETTLED`, `ELEVATOR_REJECTED`; directional hints | — | — | — | — | — | enabling tools on every block | — | `market-sale-paths.ts#saleRefusalFor`, `#CROP_QUALITY_REFUSED_CODE`; `logistics.ts` rejection branches | source-verified |
-| Settled / durable | `elevatorSettlementTicketId` replay key, one posting per lot/day/work order; inventory removed once; NAV sums cash + lot value | — | — | — | — | settlement row persists across tick/year | — | one cash credit | `elevator.ts#elevatorSettlementTicketId`; `logistics.ts#persistElevatorSettlement`; `scoring.ts:771-779` | source-verified |
-| Repeatable / economical | retry echoing lot id or receipt id hits `ALREADY_SETTLED`; repeated storage cycles use new lot ids; guard paths fail safely | — | — | — | — | — | — | no money mint | `logistics.ts:1439-1465` | source-verified |
+| Check | Result | Evidence |
+|---|---|---|
+| `settledLotPriceCents` used across outlets | yes | source-verified |
+| Caller price rejected/ignored | yes (`priceCentsPerBu` etc. ignored on lot path) | source-verified |
+| Moisture disposition (accept/dry/reject) | yes, shared `elevatorMoistureDisposition` | source-verified |
+| Drying-fee credit requires paid fee | yes (`dryingFeePaidCents`) | source-verified |
+| Grade/mycotoxin/inspection dockage | yes | source-verified |
+| Queue cost | yes (`elevatorQueueCost`) | source-verified |
+| Replay / duplicate settlement blocked | yes (state-derived ticket id) | source-verified |
+| Inventory removal + cash once | yes | source-verified |
+| Pest contamination gate on every outlet | **no** — haul only (F-01) | source-verified |
+| NAV includes stored grain + bins | yes (`computeNav` inventory + structures) | source-verified |
 
-## Full trace
+## Gate verdict for this stage
 
-- **`sell_spot`** (`markets-tool-sell-spot.ts:124+`) rejects caller price args outright (`CALLER_PRICING_IGNORED`), resolves the lot explicitly, applies standing once on the destination, enforces physical delivery in standard runs, applies dryer/drying-gate/severe-moisture rules, and prices through `settledLotPriceCents`. A named lot that does not exist returns `UNKNOWN_LOT` rather than falling back to another lot. **source-verified.**
-- **Elevator path:** `schedule_delivery` books a same-day receiving slot with capacity and competitor queue checks; `haul_load` is bushel-only and requires a booking; `settle_elevator` requires the lot at the elevator, blocks replays with a state-derived ticket id, resolves moisture shrink/drying credit (`dryingFeePaidCents` from an earlier paid batch), mixing spread, mycotoxin risk, inspection reveal, grade discounts, cracked-grain/inspection dockage, queue cost and buyer standing, builds a ticket, and **fails closed** if the ticket net does not reconcile to cash actually posted. **source-verified.**
-- **Direct sale** is channel/certification gated and prices from catalog/channel truth, ignoring caller prices. **source-verified.**
-- **Technical support conclusion:** all outlet mechanics are live and non-minting. However, a conditioned bin lot cannot be sold from the bin: in standard runs `sell_spot` requires delivery and `settle_elevator` requires `lot.storageStructureId === 'elevator'`, with `haul_load`/`schedule_delivery` as the enabling chain. That chain is reachable natively; the blocking issue for this persona is upstream (C-42-1/H-42-2), not at the outlets.
-- **Economic viability:** **Not verifiable.** No fixed-seed dispatcher probe was authorized and no committed artifact establishes this persona's profitability. Source arithmetic only proves the outlet arithmetic is bounded and reconciled; it cannot prove a 365-day storage-conditioning strategy nets a profit.
+| Gate | Verdict |
+|---|---|
+| Exposed | pass |
+| Reachable | pass |
+| Executed | pass |
+| Effective | partial (F-01: pest gate missing on spot/direct/settlement) |
+| Observable/recoverable | pass |
+| Settled/durable | pass (replay keys, reconciliation) |
+| Repeatable | pass for clean grain; **exploitable** for contaminated grain |
 
-## Findings touched
+**Stage verdict: mostly functional, with a High compliance gap (F-01).**
 
-C-42-1, H-42-2 (upstream). No outlet-specific finding. See [findings-and-fixes.md](findings-and-fixes.md).
+## Economic result
+
+**Not verifiable from source.** Nothing here establishes a positive 365-day net
+for the steward persona. A fixed-seed dispatcher run (seed 1, `realism_v1`,
+`standard`/`full`, default opening scenario, 365 days) is required before any
+profitability claim; neither that seed nor generic reference profitability
+settles the question.

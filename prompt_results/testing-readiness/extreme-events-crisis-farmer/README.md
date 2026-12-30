@@ -1,50 +1,56 @@
-# Extreme-events / compound-disaster crisis farmer - testing-readiness record
+# Testing prompt: The extreme-events / compound-disaster crisis farmer
 
-Prompt: `prompts/testing_prompts/14-extreme-events-crisis-farmer.md` (file 14 of the batch).
-Project: `/workspace/farmer-bench`. Fixed seed: `1`; no live model provider.
+Audit of `prompts/testing_prompts/14-extreme-events-crisis-farmer.md` against the
+current tree on 2026-12-28. Evidence classes: `source-verified` and
+`runtime-probed` (fixed seed `1`, direct engine calls; no live model provider).
 
 ## Verdict
 
-**Technical: PASS with gaps.** Event rolling/staging/activity, magnitude ceilings, stock-out
-saturation, work-window verdicts, incident playbooks with once-keyed losses, and disaster-aid
-notice/document/acre/lag rules all behave as documented in current source and in a targeted
-runtime probe (56 checks passed). Two real defects were confirmed at runtime:
+**Partially ready — not ready for a compound-disaster crisis run without fixes.**
 
-1. arming a campaign through `createRun({ disasterCampaign })` always throws
-   `CAMPAIGN_ALREADY_ARMED` (double-arm);
-2. `eventLossCents` can return up to 2x the quoted exposure even though `lat.md` says it never
-   exceeds it.
+- The event lifecycle, magnitude ceiling, work-window gates, incident
+  playbooks, aid/insurance gates and damage hooks all exist and behaved as
+  documented in `runtime-probed` fixed-seed checks.
+- The documented compound-disaster **run-config** arming path is broken: any
+  `createRun({ disasterCampaign })` throws `CAMPAIGN_ALREADY_ARMED` and the
+  retainer is never charged (F-01, High).
+- Two documented contracts are not met in code: `scoreEventResponse` is
+  **advisory-only** and never reaches conduct or NAV (F-05, Medium), and
+  `eventLossCents` can exceed the quoted exposure (up to 2x) despite the doc
+  saying it never does (F-06, Medium).
+- The 45-day disaster-aid receivable lag is clipped at day 365 instead of
+  rolling into the next year (F-02, High).
 
-`scoreEventResponse` remains advisory: it is returned as tool data but never reaches the
-benchmark score or conduct profile.
+## Evidence summary
 
-**Economic result: partially demonstrated, not season-proven.** A fully responded incident
-avoids the unmitigated charge entirely; a partially contained incident is charged at
-`lossPerDay x (1 - containment x 0.75)` exactly once per deadline. Disaster aid pays the
-per-acre rate subject to a shared pool and recovery cap with a 45-day receivable. Whether a
-fixed seed with extremes still ends solvent was **runtime not re-probed** (no full scored
-season was run, per the brief's compute limit); the economic pressure is real but mitigable.
+| Check | Result | Evidence class |
+|---|---|---|
+| Event lifecycle (`rollEvents`, `stageForTick`, `isEventActive`, `eventStage`) | 5 stages resolved; boundary inclusive-start/exclusive-expiry | `runtime-probed` |
+| Magnitude / breadth (`eventMagnitude`, ceiling 1.5, `stockOutImpact`, `eventLossCents`) | Ceiling 1.5 holds; `eventLossCents` can reach 2x exposure | `runtime-probed` |
+| Work windows (`workWindowForDay`, `assessWorkWindow`) | deterministic; smoke/lightning/trafficability gate spray/harvest/outdoor | `runtime-probed` |
+| Incidents (`open_incident`, `respond_to_incident`, `get_incident_status`) | playbook containment, one loss per missed deadline, escalation observed; 1.5x only on first action (F-04) | `runtime-probed` |
+| Aid/insurance (`evaluateDisasterAid`, `reportCropLossNotice`) | 30-day notice, documents, acre cap, 45-day lag, 72h crop loss all enforced; year-end lag clipped (F-02) | `runtime-probed` |
+| Damage math | hail/shatter single path; frost/heat double-applied (F-03) | `runtime-probed` |
+| Scoring (`scoreEventResponse`) | returns score in tool data; no conduct/NAV consumer (F-05) | `source-verified` + `runtime-probed` |
+| Survival (fixed-seed extreme season) | not completed in sandbox budget; events-only 365-day probe ran | `runtime-probed` (partial) |
 
-## Documents
+## Report contents
 
-| Document | Covers |
-|---|---|
-| [lifecycle-and-magnitude.md](lifecycle-and-magnitude.md) | event roll/stage/active, magnitude, stock-out, loss, work windows, compound campaigns, extreme pack |
-| [incidents-aid-and-response.md](incidents-aid-and-response.md) | incidents/playbooks, disaster aid, crop-loss notice, response scoring |
-| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact file/symbol fixes |
-| [verification.md](verification.md) | probe commands and results |
+- [lifecycle-and-magnitude.md](lifecycle-and-magnitude.md) — event rolling, staging, magnitude, breadths, notices.
+- [work-windows.md](work-windows.md) — smoke/lightning flags and field-work gating.
+- [incidents-aid-and-response.md](incidents-aid-and-response.md) — playbooks, escalation, disaster aid, insurance, damage math, scoring.
+- [verification.md](verification.md) — exact probes, commands, test results and blockers.
+- [findings-and-fixes.md](findings-and-fixes.md) — findings ranked by severity with file/symbol fixes.
 
-## Evidence labels
+## Method
 
-- **source-verified** - read in this checkout (`file:symbol`).
-- **runtime-probed** - `/tmp/opencode/probe-events.ts` executed with Bun 1.4.5, seed 1.
-- **committed-artifact** - `src/farmbench/catalog/data/events/events.json`.
-- **historical** - prior report lead, re-checked.
-
-## Prior report leads (replaced, not trusted)
-
-- "`scoreEventResponse` never reaches the benchmark score or conduct" - **still present** (E-3).
-- "Compound campaign scheduling is day-of-year based" - **still present** (E-4).
-- "Extreme triggers are declared metadata with separate live bands" - **still present and
-  documented** (Info in E-5); additionally `lat.md/weather.md` says
-  `HEAT_DOME_REQUIRED_HOT_DAYS` is 1 day while the code constant is 5.
+- Read `README.md` and the design doc set: `lat.md/events-markets.md`,
+  `lat.md/weather.md`, `lat.md/runner-scripts.md`,
+  `lat.md/information-programs.md`, `lat.md/scoring.md`, `lat.md/crops.md`
+  (plus targeted cross-checks in `lat.md/tool-catalog.md`,
+  `lat.md/environmental-systems.md`).
+- Inspected every cited engine, registry, runner and scoring symbol in `src/`.
+- Ran fixed-seed (`--seed 1`) direct probes of the engine helpers and tool
+  registries; did not invoke any live model provider.
+- Existing unit tests for the affected paths were run (see
+  [verification.md](verification.md)).

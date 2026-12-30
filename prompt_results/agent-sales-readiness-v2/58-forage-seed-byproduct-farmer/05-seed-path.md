@@ -1,33 +1,42 @@
-# Stage 5 — Seed path
+# Seed path
 
-Question: is seed buy-only, and is there any tool that sells seed?
+## Scope
 
-## What works
+`seedOrderDepositCents`: is seed buy-only, and is there any tool that sells seed?
 
-- Seed is bought through `order_input`; the seed deposit is priced by
-  `seedOrderDepositCents` (`src/farmbench/engine/input-market.ts:314-321`): 10% of the
-  order total for `category === 'seed'`, zero otherwise, with the deposit charged inside
-  the prepaid total and forfeited on cancellation. Its only caller is the order path at
-  `:1011`.
-- Seed is explicitly not a marketable lot: `byproductSaleGate`
-  (`src/farmbench/engine/diversified-enterprises.ts:303-317`) returns `NOT_SELLABLE` with
-  `enablingTool: 'order_input'` for every seed product id, and that gate is enforced on
-  the Night limit path (`src/farmbench/engine/market-system.ts:1550-1560`).
-- `SAVED_SEED_PRICE_SHARE = 0.3` (`input-market.ts:302`) makes farm-saved seed cheaper to
-  order; it is a cost discount, not a sale.
+## Answer: seed is buy-only; no sell path exists (runtime-probed + source-verified)
 
-## Assessment
+- `seedOrderDepositCents` (`src/farmbench/engine/input-market.ts`) is called from
+  exactly one live caller: the `order_input` order path at
+  `input-market.ts:1010` (`depositCents: seedOrderDepositCents(costCents, product.category)`).
+  It returns 10% of a `category === 'seed'` order (`SEED_ORDER_DEPOSIT_PCT`),
+  i.e. a cost inside the prepaid order total — never a revenue leg.
+- No tool sells seed. Registry scan for `*seed*` tools returned only
+  `get_seed_population_guide` and `relicense_seed` (the latter charges a
+  stewardship fine to clear a licence breach, not a sale).
+- Probe seed 1 with a `seed-corn` lot in inventory:
+  - `sell_forage {product: 'seed-corn'}` → `VALIDATION_ERROR`
+    `"product must be hay or silage"`.
+  - `sell_product {product: 'seed-corn'}` → `NOT_FOUND` (catalog category is
+    `seed`, not `livestock`).
+  - `sell_bulk_lot {inventoryLotId: L-SEED}` → `NOT_FOUND` (product not `feed`,
+    unit `seeds` ≠ `kg`).
+  - `byproductSaleGate('seed-corn')` → `NOT_SELLABLE`,
+    reason "seed is an input lot, not a marketable harvest lot",
+    `enablingTool: order_input`. This gate runs in `lotSettlementGuard`
+    (`src/farmbench/tools/settlement-guard.ts`), which every secondary outlet
+    calls (`sell_product`, `sell_forage`, `sell_spot`, `sell_direct`, …).
+- So seed is correctly buy-only: there is no phantom seed revenue path.
 
-No tool in the registry sells seed, and none is documented to. The "no seed revenue path"
-half of the lens is therefore **confirmed by design, not a defect**: seed is an input lot
-with a non-refundable deposit. The only agent-facing gap is discoverability: an agent
-holding seed inventory gets a `NOT_SELLABLE` refusal naming `order_input`, which is the
-right enabling tool but does not explain that the seed can be *planted* instead of sold.
+## Defect
 
-## Fix
+- The `sell_forage_byproduct` profit opportunity
+  (`src/farmbench/engine/profit-opportunities.ts`, label
+  "Sell forage, seed or a marketable byproduct", `tool: sell_forage`) is
+  advertised when a seed lot is present (`lot.seedLotId !== undefined ||
+  lot.productId.startsWith('SEED-')`), and points at `sell_forage`, which
+  rejects seed with `VALIDATION_ERROR`. The label promises a sale the tool
+  cannot settle. Fix: drop seed from the `sell_forage_byproduct` availability
+  condition (or rename the lever) so the agent is not sent to a guaranteed
+  rejection.
 
-- When the refused lot is seed, name both remedies: `order_input` for buying and the
-  planting work order for using it.
-
-Evidence: source-verified (`input-market.ts`, `diversified-enterprises.ts`,
-`market-system.ts`).

@@ -1,19 +1,41 @@
-# Stage 6 — Advice and imagery
+# 6. Advice and imagery
 
-**Question:** are advice and imagery dated and flagged on the same schedule?
+Prompt question: **are advice and imagery dated and flagged on the same schedule?**
 
-## What works (source-verified)
+## Shared schedule
 
-- Both are dated on the shared 365-day algebra in `src/farmbench/engine/info-state.ts`: `orderImagery` stamps `expiry = addInfoDays(infoDate(orderDay), revisitDays)` with a full `validUntilYearIndex` (imagery.ts 195–207); `get_advice` stamps `expiresAt = addInfoDays(current, ADVICE_FRESHNESS_DAYS = 3)` (info-advice.ts 400, 614, 71).
-- Both use a **2-day pre-expiry warning**: `IMAGERY_EXPIRY_WARNING_DAYS = 2` (imagery.ts 84) and `ADVICE_FRESHNESS_WARNING_DAYS = 2` (info-state.ts 263). Both alert families name a refresh tool, both flow into `Observation.alerts`, and both are consulted by the same `infoNotExpired` authority before use.
-- `lat.md/information-programs.md#Information dating` ("every dated artifact shares this fixed 365-day algebra") and `lat.md/crops.md#Precision imagery and decision support` are satisfied at the primitive/warning level. Freshness *duration* legitimately differs (advice 3 days; imagery 7/14-day revisit), so "same schedule" means the same clock and warning offset, not the same lifespan.
+Both seams use the same 365-day dating algebra and the same pre-expiry warning horizon:
 
-## What is broken / missing
+- `lat.md/information-programs.md#Information dating`: "Sensors, subscriptions, consultations and advice reads all reuse this staleness predicate."
+- `info-state.ts#ADVICE_FRESHNESS_WARNING_DAYS = 2` (line 268).
+- `imagery.ts#IMAGERY_EXPIRY_WARNING_DAYS = 2` (line 84).
+- Advice read lifetime: `ADVICE_FRESHNESS_DAYS = 3` (`tools/registry/info-advice.ts:71`), `expiresAt = addInfoDays(current, 3)`.
+- Imagery lifetime: product revisit (`satellite_ndvi` 14 days; drone thermal/RGB 7 days), `expiry = addInfoDays(infoDate(clock), profile.revisitDays)`.
+- Both use `infoNotExpired` (advice via `activeAdviceReads`/`staleRead`, imagery via `imageryFresh`).
+- Both alerts are included in `buildObservation().alerts` (advice via `observe-alerts.ts:3473`; imagery via `observe-views.ts:7618`).
 
-- **F4 (low):** delivered advice signals carry two clocks — `expiresAt` from the read clock (`current + 3`) and `signalExpiry` from the decision clock (`dueAt + 3`, `dueAt = current + lagDays` up to 3). For lag-3 reads the read clock can be at or past expiry at delivery, even though `adviceSignalFresh` correctly keeps the signal live on the decision clock. The gate is right; the readout is misleading.
-- **F3 (low):** `get_imagery_status` publishes `imageryAdvice` for expired orders, while advice reads are filtered by `activeAdviceReads` in observation. The two info families are not flagged symmetrically on their status surfaces.
-- **F2 (medium):** expired advice reads get duplicated stale alerts, unlike imagery (one alert per order).
+## Runtime probe (seed 1)
 
-## How to fix
+Advice:
+- Day 1 read (`extension_bulletin/price`) expires day 4.
+- Day 2 alert `daysToExpiry: 2`; day 3 `1`; day 4 `0`; day 5 `-1` ("expired 1 day(s) ago").
+- After expiry the read is removed from `activeAdviceReads` but remains in `adviceAlerts` (and drives `observe-alerts` stale entries).
 
-Label the two advice clocks explicitly (or derive delivered `expiresAt` from `dueAt`); gate imagery-status advice on `imageryFresh`; de-duplicate expired advice alerts. Exact symbols in [findings-and-fixes.md](findings-and-fixes.md#F4).
+Imagery:
+- Day 1 order expires day 15; alert first appears day 13 (`daysToExpiry: 2`), day 14 `1`, day 15 `0`; day 16 `-1` and `fresh: false`.
+- After refresh, old order still alerts (F1).
+
+## Divergence found
+
+1. **F4 — expired advice produces duplicate alerts.** `info-state.ts#adviceAlerts` has no lower bound (`expiry - now <= 2`), so an expired read still yields `advice:<id>:expiry`; `observe-alerts.ts:3454` separately emits `advice:stale:<id>`; stale delivered signals also yield `advice:stale_signal:<ref>`. On day 13 `buildObservation().alerts` contained three advice alerts for one expired read. The released test `tests/unit/engine/enh-w43-observation-visibility.test.ts > an already-expired read appears once as the stale alert, not as pre-expiry` fails on this.
+2. Imagery has the analogous permanent-stale problem (F1) but via retained orders rather than a missing filter.
+
+## Verdict
+
+**Same underlying predicate and same 2-day warning horizon, so the scheduling contract is consistent.** The consistency is only partial in practice because neither seam retires a superseded/expired record from the alert stream: advice duplicates its stale alert, and imagery never clears it.
+
+## Evidence
+
+- `source-verified`: constants and call sites listed above; `observe-alerts.ts:3454-3492`.
+- `runtime-probed`: seed-1 day 2–5 advice alerts and day 13/15/16 imagery alerts.
+- `test-verified`: the duplicate-alert test fails as described.

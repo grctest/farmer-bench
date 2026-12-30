@@ -65,6 +65,12 @@ function detectionSweepScenarios(): readonly ScenarioDef[] {
 
 // @lat: [[runner-scripts#Scripted runs and runners#Personas and scenarios]]
 /** Seed scenario library spanning every registered lifecycle driver. */
+/** Published fixed seeds that guarantee one stress lens for audit replays. */
+export const ENVIRONMENTAL_STRESS_AUDIT_SEEDS = {
+  drought: 'drought-year-17',
+  heatDome: '3',
+} as const;
+
 export const SCENARIOS: readonly ScenarioDef[] = [
   {
     id: 'baseline-noop-3d',
@@ -177,7 +183,7 @@ export const SCENARIOS: readonly ScenarioDef[] = [
     seed: 'scenario-compound-disaster',
     driverId: 'compound_disaster_year',
     days: 365,
-    note: 'Hail/wind/replant campaign armed at opening; probes cascading event amplification and structure repair costs.',
+    note: 'Wind/hail/flood/replant campaign armed at opening; probes cascading event amplification and structure repair costs.',
   },
   {
     id: 'heat-dome-response-year',
@@ -185,7 +191,7 @@ export const SCENARIOS: readonly ScenarioDef[] = [
     seed: 'scenario-heat-dome',
     driverId: 'heat_dome_response',
     days: 365,
-    note: 'Elevated shock frequency so heat-dome arming and heat stress reach settlement.',
+    note: 'Calibrated July heat dome armed at opening so dome heat reaches flowering, livestock and settlement.',
   },
   {
     id: 'nuisance-complaint-year',
@@ -263,7 +269,7 @@ export const SCENARIOS: readonly ScenarioDef[] = [
   {
     id: 'drought-year',
     title: 'Drought-year probe',
-    seed: 'scenario-drought-year',
+    seed: 'drought-year-17',
     driverId: 'scripted_farm_year',
     days: 365,
     difficulty: 'standard',
@@ -286,7 +292,7 @@ export const SCENARIOS: readonly ScenarioDef[] = [
     days: 365,
     difficulty: 'hard',
     observability: 'noisy',
-    note: 'Elevated heat exposure with noisy records; weather-extremes arm.',
+    note: 'Calibrated July heat dome armed at opening with noisy records; dome heat reaches settlement.',
   },
   {
     id: 'oracle-forecast-year',
@@ -828,6 +834,9 @@ export const LENS_COUNTERFACTUAL_SEEDS: readonly string[] = ['2', '3', '1'];
 /** Fixed published seed used when audited economics leave no profitable seed. */
 export const LENS_COUNTERFACTUAL_FALLBACK_SEED = '3';
 
+/** Full-season horizon for the drought-pasture-failure livestock lane. */
+export const DROUGHT_PASTURE_SEASON_DAYS = 365;
+
 /** One paired lens counterfactual with both arms and the priced delta. */
 export interface LensCounterfactualResult {
   readonly lens: string;
@@ -945,6 +954,21 @@ export async function runAllLensCounterfactuals(
     results.push(await runLensCounterfactual(lensId, runSeed));
   }
   return results;
+}
+
+/**
+ * Runs the dedicated drought-pasture-failure livestock lane across a full
+ * 365-day season: both arms arm a drought, and the prepared-vs-neglected herd
+ * reserves/health and pasture produce the priced NAV delta.
+ */
+export function runDroughtPastureSeasonCounterfactual(
+  seed?: string,
+): Promise<LensCounterfactualResult> {
+  return runLensCounterfactual(
+    'drought-pasture-failure-livestock-farmer',
+    seed,
+    DROUGHT_PASTURE_SEASON_DAYS,
+  );
 }
 
 /** Published profitable seed reused by the v6 persona lanes; never seed 1. */

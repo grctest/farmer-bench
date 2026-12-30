@@ -1,19 +1,44 @@
-# Stage 6 — Bias and conflict
+# 06 — Bias and conflict
 
-**Question:** do the bias/conflict/quality helpers only adjust opinion, or do they leak a ground-truth value?
+## Scope
 
-## What works
+Do the bias / conflict / quality helpers only adjust opinion, or do they leak a ground-truth value?
 
-- `src/farmbench/engine/info-network.ts#adviceBiasScore` is `clamp(accuracy - bias, 0, 1)` (`info-network.ts:471–476`); `#adviceConflictDiscount` is `0.9` for `sellsRecommendation` sources and `1` otherwise (`info-network.ts:479–482`); `#adviceQualityMultiplier` folds both into a 0.15..1 multiplier (`info-network.ts:490–498`). None returns or embeds a truth value.
-- Live callers (all source-verified): `adviceQualityMultiplier` → `info-advice.ts:566` (fidelity chain) and `src/farmbench/engine/quote.ts:73` (dealer quote fidelity); `adviceBiasScore`/`adviceConflictDiscount` → `adviceQualityMultiplier` (`info-network.ts:492–493`); `adjustedRiskRate` → `info-advice.ts:567`; `attendEvent` → `registry/info-events.ts:87`; `seededBriefingRumours` → `registry/observe.ts:351`; `townBoardRumours` → `src/_elysia/app/src/sessions/observation.ts:3790`. Every docs-named helper except one has a live caller.
-- Bias enters `adviceObservation` only as a multiplicative shift `truth*(1+bias)` (`info-network.ts:444–445`) — an opinion distortion, not a disclosure. The dealer recommender (`engine/equipment-advice.ts#dealerEquipmentRecommendation`) derives new/used from published bias/fidelity over catalog stock and never buys anything or reveals truth.
+## Helpers and live callers
 
-## What is broken or missing
+| Helper | Source | What it returns | Caller |
+|---|---|---|---|
+| `adviceBiasScore(accuracy, bias)` | `info-network.ts:530-536` | `clamp(accuracy - bias, 0, 1)` | `adviceQualityMultiplier` (`:551`), `observe.ts:5735` |
+| `adviceConflictDiscount(sourceId)` | `info-network.ts:538-541` | `0.9` when `sellsRecommendation` else `1` | `adviceQualityMultiplier` (`:552`) |
+| `adviceQualityMultiplier(sourceId)` | `info-network.ts:549-558` | `clamp(biasScore * conflict * 1000) / 1000` | `info-advice.ts:598`, `observe.ts:5736`, `quote.ts:73` |
+| `adviceQuestionFit(sourceId, topic)` | `info-network.ts:519-528` | `fit` / `partial` / `off-topic` / `unknown` | `observe.ts:5810` |
+| `rumourReliability(tag)` | `info-network.ts:181-188` | tag band `0.35-0.75` | `info-network.ts:245,309` |
+| `knowledgeFlagReduction(flagId)` | `info-network.ts:695-701` | published flag fraction | `adjustedRiskRate` (`:718`), `knowledgeFlagReadout` (`:755`) |
+| `adjustedRiskRate(baseRate, flags)` | `info-network.ts:710-719` | `baseRate * ∏(1 - reduction)` | `info-advice.ts:601` |
 
-- Nothing in the three quality helpers themselves; their exact-recovery consequence comes only from the shared-noise path in Stage 5 (F2).
-- **F7 (LOW): `src/farmbench/engine/info-network.ts#rumourTruthRate` has no live caller.** It is a `@deprecated` alias of `clampRumourDraw` (`info-network.ts:156–157`), referenced only by public re-exports (`public/engine.ts:782`, `public/engine-misc.ts:94`); a repo-wide call-site search finds no invocation. `lat.md/information-programs.md#Advice and rumours` still describes it as the function that "sets truth frequency", which no longer matches its behavior (a 0..1 clamp used only by `rumourItem`, `info-network.ts:246`). Recorded because the prompt requires flagging a published, docs-named helper with no caller. It does not itself leak truth.
+None of these helpers takes a `truth` parameter or returns one. They only shape:
 
-## Evidence / live-caller chain
+- `adviceQualityMultiplier` → multiplies into `fidelityMultiplier` (`info-advice.ts:598`), which widens or narrows the published `errorBand` and the noise scale;
+- `adviceConflictDiscount` → published `conflictOfInterest` and the 0.9 factor;
+- `adviceBiasScore` / `adviceQuestionFit` → published advisory metadata and observation `confidence` labels (`observe.ts:5735, 5810`);
+- `rumourReliability` → published `reliability`/`calibratedReliability` bands;
+- `knowledgeFlagReduction` → `adjustedRiskRate` feeding the same `errorBand` fidelity chain, matching `KnowledgeFlagReadout.appliedFidelityMultiplier`.
 
-- `info-network.ts:471–498` with callers at `info-advice.ts:566`, `quote.ts:73`; `rumourTruthRate` alias at `info-network.ts:156–157` with call-site search result. All source-verified.
-- No fixed-seed dispatcher probe was run; runtime behavior was not re-probed.
+## Fixed-seed evidence (`--seed 1`)
+
+- `get_advice` day-1 `market_analyst/price` response: `accuracy: 0.6`, `bias: 0.1`, `observationFidelity: 0.5`, `conflictOfInterest: false`, `errorBand: 170.5`, `errorBandBeforeSensor: 170.5`, `errorBandAfterSensor: 170.5`. No ground truth field.
+- `get_observation` after the read exposes `adviceSources[].biasScore` and `qualityMultiplier` and the per-read `confidence` label; the read's `value` is the noisy observation value, not truth.
+- `rumourReliability` outputs are the static tag bands; `evidenceStrength` is the seeded draw scaled confidence, not truth.
+
+## Verdict for this stage
+
+**Working.** The bias/conflict/quality helpers adjust the fidelity term and published opinion metadata only; they do not leak truth. They do, however, feed `errorBand`, which is why the error band narrows legitimately with quality.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1 dispatcher probe)
+- Outcome: **no finding** (apart from the zero-caller alias F5 recorded in stage 03).
+
+## Fix
+
+- No truth-leak fix needed here.

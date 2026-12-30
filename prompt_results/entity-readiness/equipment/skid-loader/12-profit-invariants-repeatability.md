@@ -1,35 +1,65 @@
 # Stage 12 — Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable** (source supports the mechanics; no fixed-seed 365-day dispatcher run was executed, and operator constraints forbid one here).
+**Verdict for this stage: partially functional (source-verified).** The
+mechanics for reconciliation, invariants and persistence exist; the loader is not
+a positive standalone profit centre on source arithmetic, and no fixed-seed
+second-season run was executed.
+
+## Requirement
+
+Reconcile a 365-day year (purchase or lease, fuel, maintenance, repair, lay-up,
+sale/auction) against structure condition/resale preserved; repeat a second
+season to prove hours/condition/service clock persist; prove guard paths fail
+safely; verify `assertStateInvariants` and `scoreFarmRun` include the loader,
+its structures and NAV.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class | Result |
+| Gate | Status | Evidence class | Source symbol | Note |
+|---|---|---|---|---|
+| Fixed-seed 365-day reconciliation | not run | — | — | No runtime probe; arithmetic below is source-derived |
+| Second-season persistence | source-verified (by design) | source-verified | `MachineState` fields; `machineLaidUpForYear`; `machineHoursUntilService` | `engineHours`, `condition`, `lastServiceEngineHours`, `odometerKm`, `calibrationDays`, `layUpYearIndex` persist; lay-up expires by year comparison |
+| Guard paths fail safely | source-verified | source-verified | `machineCapabilityVerdict`; `machinery-system.ts` pauses; `repair_machine` once-key | mud/frost/empty tank/breakdown/cold start/failed structure codes all non-destructive |
+| `assertStateInvariants` includes loader | pass | source-verified | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; called post-invoke in `src/farmbench/runner/dispatcher.ts` | checks machine ids, resale/purchaseCost non-negative, condition bounds, lay-up structure reference |
+| `scoreFarmRun` includes loader + structures | pass | source-verified | `src/farmbench/engine/scoring.ts#scoreFarmRun` | machinery bucket sums `machine.resaleValueCents`; structures bucket sums structure NAV incl. infrastructure |
+| Ledger settlement | pass | source-verified | `src/farmbench/engine/ledger.ts#postLedgerEntry` | acquisition, fuel, service, repair, lay-up, sale/auction post through one ledger |
+
+## Source-derived 365-day reconciliation (not a run result)
+
+Assumptions: 100 engine-hours of construct work in a warm, dry year; diesel at
+the published 120¢/L base; no breakdown; classified from current formulas.
+
+| Path | Cash out | Cash in | Net |
 |---|---|---|---|
-| Invariants run on post-invoke state | `src/farmbench/runner/dispatcher.ts` line 1620 `assertStateInvariants(nextState)` | source-verified | Pass (resolved) |
-| Tick ordering persists loader/structure/NAV state | `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem` night pass (lines 663–688) | source-verified | Pass |
-| Ledger settlement posts once and reconciles | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`, `#hasLedgerOnceKey`, `#postOnceKeyedLedgerEntry` | source-verified | Pass |
-| Scoring includes machinery and structure NAV | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeNav` (machinery bucket line 780–781), `FORCED_LIQUIDATION_HAIRCUTS.machinery = 0.75` (line 1056) | source-verified | Pass |
-| Observation discloses loader/relevant state | `src/farmbench/engine/observe.ts#buildObservation` (`infrastructure.machines/structures`, `fuel`, `assetWatch`) | source-verified | Pass |
-| 100 h / 500 km clocks and condition persist across seasons | persisted `engineHours`, `lastServiceEngineHours`, `odometerKm`, `condition`, `resaleValueCents` read by `machineHoursUntilService`, `machineServiceOverdue`, `withRecomputedResale` | source-verified | Pass |
-| A fixed-seed 365-day year can reach terminal state without harness faults | requires a runtime dispatcher probe | — | **Not re-probed (operator constraint)** |
-| Technical support and economic viability reported separately | this document + README | source-verified | Pass |
+| Buy new then sell after 100 h | 3,000,000 + ~67,500 fuel + ~110,250 service | ~2,123,850 (2,205,000 appraisal × 0.97 − 15,000) | ≈ **−1.05M¢** |
+| Buy used (1,575,000, condition 58/2000 h) then sell | 1,575,000 + ~67,500 fuel + ~54,000 service | ~540,228 | ≈ **−1.16M¢** |
+| Lease 12 × 67,500¢ | 810,000 + ~66,150 fuel + ~142,500 service | 0 (no resale) | ≈ **−1.02M¢** |
 
-## Complete loop trace
+- Fuel figure: 500 L at 5 L/h; 141.75¢/L delivered with no bulk (135¢/L) ⇒
+  67,500¢; at the 500 L tier 132.3¢/L ⇒ 66,150¢.
+- Service: `machineMaintenanceCostCents` prices the condition-gain repair quote,
+  floored at the restored NAV (`machineMaintenanceCostCents`); at 95→100
+  condition the NAV floor dominates.
+- **Structure benefit**: a single construct job restores 10% of the structure's
+  full-condition basis, e.g. the opening `grain_bin_hopper` (800,000¢ basis) is
+  +80,000¢ resale. A failed bin or silo raises Night spoilage by 0.25 (capped at
+  2×), so avoiding that is the real economic case; it is not a resale spread.
 
-- **Exposed.** Terminal-state reasoning uses `scoreFarmRun`, `get_nav_breakdown`, `get_observation`, `get_machinery_status`; none is gated behind loader-specific prerequisites beyond the machinery domain.
-- **Reachable.** A loader season is reachable by the documented path: acquire → configure owned attachment → start/activate a `construct` work order → complete construct (structure condition +10) → repair structure → refuel/service/repair/lay up as needed → sell or auction. Each step has an `enablingTool` on refusal.
-- **Executed.** `runTick` runs the scheduler and machinery system; `applyFieldOperationCompletion` is called from `src/farmbench/engine/scheduler/index.ts` line 2616 on completion; machinery Night pass runs fuel delivery, repair completion, wear/breakdown, calibration consequences, odometer, scheduled maintenance, lay-up, cold exposure and lease repossession in a fixed order. `assertStateInvariants` runs after each successful tool call and at phase boundaries.
-- **Effective.** Cash, receivables, inventory, condition, hours, resale and NAV are all persisted in `FarmState` and read by scoring; structure construct/repair changes flow into the `structures` NAV bucket; sale/auction changes flow into cash and `equipment` ledger accounts.
-- **Observable and recoverable.** `get_observation` publishes alerts/deadlines/opportunities; alerts name enabling tools; refusals are specific and non-destructive (stage 11).
-- **Settled and durable.** Double-entry `postLedgerEntry`, once-keys, idempotent buy/repair/auction status machines and monotonic `POST-` ids survive rollback/replay; `assertLedgerBalanced` guards every state check. Scoring reads only posted balances. Year rollover preserves machine/structure seams (`layUpThroughYearIndex`, `coldExposureCount` year scoping).
-- **Repeatable and economical — separate results.**
-  - **Technical support:** source-verified pass. The full loader loop, its guard paths and persistence seams exist.
-  - **Economic viability:** **not established.** No runtime year was executed; the only source-derived economic fact is the used-mint NAV gap (stage 10 / SKL-USED-NAV). Generic reference profitability (e.g. seed-3 lens baselines in `scoring.md`) is explicitly not evidence for this entity, and seed 1 profitability is not assumed. A fixed-seed construction-year reconciliation remains future work.
-  - **Repeatability:** source-level pass (hours/condition/service clock persist); runtime repeatability is not verified.
+## Guard paths and repeatability
 
-## Fixed-seed probe status
+- `machineLaidUpForYear` compares `layUpYearIndex` to `state.clock.yearIndex`,
+  so a previous-year lay-up no longer blocks the next season and the
+  `layUpThroughYearIndex` cover reaches spring.
+- The 100-hour service clock is `engineHours - lastServiceEngineHours`; both
+  survive the season boundary, so an unserviced loader starts the next year
+  already due, and `runScheduledMaintenance` catches it at Night.
+- `assertStateInvariants` runs after each dispatch (`dispatcher.ts`), so a
+  corrupt machine/structure state fails loudly rather than silently scoring.
 
-Per operator instruction, no fixed-seed dispatcher probe was performed; runtime behavior was **not re-probed**. This stage therefore does not claim that a 365-day loader construction season reaches terminal state without harness faults, nor that it is profitable on the recorded seed `skid-loader-audit-2026`. All claims here derive from current source and published constants.
+## Economic verdict (source-derived)
 
-**Bottom line:** The mechanics needed for a repeatable, invariant-safe loader season are present, but terminal-run success and profitability are unverifiable without the (forbidden) runtime probe.
+Technical support and economic viability are separate: the loop is wired, but
+the skid loader is a cost centre whose value is fixed-asset resilience. No
+fixed seed was run, so profitability is **not claimed**; a run is required to
+confirm the spoilage avoided outweighs the ~1M¢ annual ownership cost.
+

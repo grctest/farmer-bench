@@ -1,23 +1,34 @@
-# Stage 3 — Ownership state
+# 03 — Ownership state
 
-**Question:** does the purchase mark the sensor owned and persist it for later ticks?
+Question: does the purchase mark the sensor as owned and persist that state for later ticks?
 
-## What works (source-verified)
+## Contract
 
-- `src/farmbench/tools/registry/info-economy.ts#buy_sensor` writes the rich record into `extendedSystems.infoNetwork.sensors` via `withInfo(...)` (lines 399–402) using `createInstalledSensor` from `src/farmbench/engine/info-sensors.ts` (lines 147–171). The record carries `id`, `sensorId`, `kind`, `fieldId`, `installedAt`, `expiresYearIndex`, `expiresDay`, `noiseMultiplier`, `coverageAcres` and `costCents`.
-- The same purchase mirrors each device into top-level `state.sensors` via `...installed.map(toSensorState)` (lines 403–410). `src/farmbench/tools/registry/info-records.ts#toSensorState` (lines 28–55) maps `sensorId` unchanged, sets `accuracy: 1 - noiseMultiplier`, `drift: 0`, `active: true` and mirrors expiry. This is the record the irrigation adviser, drift Night pass and NAV read.
-- Both lists are canonical-state fields, so persisted snapshots and later ticks see them. `src/farmbench/engine/info-sensors.ts#activeSensors` (lines 174–187) filters by inclusive `infoNotExpired`; `duplicateActiveSensor` (lines 189–200) prevents a second active unit of the same sensor and scope.
-- Drift persistence is live: `src/farmbench/engine/sensor-irrigation.ts#advanceSensorDriftNight` (lines 101–155) is called by `src/farmbench/engine/machinery-system.ts` line 682 on the Night tick, stamping `lastDriftYearIndex`/`lastDriftDay` once per day. `src/farmbench/tools/registry/machinery-repair.ts#recalibrate_sensor` (order 46.75, lines 649–699) reads `state.sensors` and calls `sensorRecalibrationAction` → `recalibrateSensor`, writing drift and accuracy back down for a posted fee.
+`lat.md/information-programs.md#Sensors and subscriptions` describes a closed catalogue with install dates and lifetimes. `lat.md/tool-plumbing.md:71` says `buy_sensor` writes the installed record and the pure `toSensorState` seam mapper carries `accuracy` as `1 - noiseMultiplier` and `drift: 0`.
 
-## What is broken or missing
+## State written
 
-- **F3 (Medium): two stores, one invariant.** `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertSensors` (line 72, function at line 85) validates only `state.sensors`. Nothing validates `infoNetwork.sensors` or asserts that each active info record has a mirror row with the same `id`/`sensorId`/expiry (and vice versa). Live caller chain for the split: `buy_sensor` writes both stores; `sensorNoiseMultiplier`/`weatherSensorMultiplier`/`marketSensorMultiplier` and `informationNetworkSnapshot` read the info list, while `sensorIrrigationAdvice`, `advanceSensorDriftNight`, `recalibrateSensor` and `sensorCapitalCents` read the mirror. A snapshot transform or future writer that drops one list silently splits advice fidelity from NAV and drift recovery.
-- Note: the two stores are *intentionally* different shapes (rich `InstalledSensor` vs bounded `SensorState`); the defect is the absence of a cross-check, not the duplication itself.
+- `extendedSystems.infoNetwork.sensors` stores the `InstalledSensor` records (`noiseMultiplier`, `installedAt`, `expiresYearIndex`, `expiresDay`, `costCents`, `coverageAcres`).
+- `state.sensors` stores the mirrored `SensorState` records (`accuracy: 1 - noiseMultiplier`, `drift: 0`, `active: true`, expiry mirrored) — `toSensorState` (`src/farmbench/tools/registry/info-records.ts:28-55`), written by `buy_sensor` (`src/farmbench/tools/registry/info-economy.ts:401-414`).
+- `activeSensors` (`src/farmbench/engine/info-sensors.ts:174`) filters by `infoNotExpired`; `sensorIrrigation` additionally checks `active`, catalog expiry, and outage (`src/farmbench/engine/sensor-irrigation.ts:170-196`).
 
-## How to fix
+## Fixed-seed runtime evidence (`--seed 1`)
 
-Add a hub invariant in `src/farmbench/engine/state/invariants-sensing-marketing-water.ts` beside `assertSensors`: for every active `state.extendedSystems?.infoNetwork?.sensors` row require a `state.sensors` row with equal `id`, `sensorId`, `installedYearIndex/installedDay` and expiry, and flag mirror rows with no info counterpart. Alternatively make `sensorIrrigationAdvice` and `sensorCapitalCents` consume `infoNetwork.sensors` as the single authority, deriving the bounded mirror on read.
+`probes/probe-sensor-ab.seed1.ts` buys the probe at day 1, morning, then advances four `end_phase` calls to day 2, morning, and re-reads `get_sensors`:
 
-## Doc cross-reference
+- `persistence.clockAfter`: `{ yearIndex: 0, day: 2, phase: 'morning' }`
+- `persistence.installedCount`: `1`
+- `persistence.firstStillOwned`: `SEN-soil_moisture_probe-0-1-1`, `fieldId: 'F-001'`, `expiresYearIndex: 4`, `expiresDay: 1`, `noiseMultiplier: 0.62`.
+- The following `navSnapshot` still carries the sensor bucket (`persistence.nav.navCents: 22053421`); `sensorCapitalCents` adds the `24000c` (see [07-nav-scoring.md](07-nav-scoring.md)).
 
-`lat.md/information-programs.md#Sensors and subscriptions` states `createInstalledSensor` installs hardware and `sensorNoiseMultiplier` reduces error, and `lat.md/land-water.md#Farm utilities` states `sensorIrrigationAdvice` reads a bounded seeded reading whose error shrinks when an active probe is installed. Both are implemented, but through two state seams; the docs do not mention the split.
+The observation's `info.sensorCoverage` after the purchase shows `installedCount: 1` and the same sensor (`probe-sensor-ab.seed1.out` → `advice.sensorCoverage`).
+
+## Notes
+
+- The `active` flag itself is never cleared on expiry; expiry is derived from the mirrored expiry fields / catalog lifetime. This is intentional per `src/farmbench/engine/scoring.ts:389-404` and `src/farmbench/engine/sensor-irrigation.ts:179-194`. Within the 365-day season the shortest lifetime is `1,460` days, so no device expires in-year.
+- No writer other than `buy_sensor` creates sensor records in `src/` (`rg` shows `state.sensors` mirror only in `info-economy.ts`).
+- Drift is accrued nightly by `advanceSensorDriftNight` (`src/farmbench/engine/sensor-irrigation.ts:106`), called from `src/farmbench/engine/machinery-system.ts:734` on the night phase.
+
+## Verdict
+
+**Works.** Both sensor representations are written at purchase, mirror the same identity/expiry, and survive the phase clock into the next day.

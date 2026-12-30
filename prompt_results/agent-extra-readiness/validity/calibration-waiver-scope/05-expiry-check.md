@@ -1,77 +1,41 @@
-# Stage 5 — Expiry check (re-audit)
+# 05 — Expiry check
 
-Question: does an expired review stop keeping a band green?
+**Loop stage:** does an expired review stop keeping a band green?
 
-**Runtime not re-probed (operator constraint).** The verdict below is a static
-trace of the current expiry comparison.
+## Source answer
 
-## What the docs promise
+- `deviationReviewFor` (calibration.ts:1630): `if (review.expiresOn === undefined || review.expiresOn < asOf) return false;` — fail-closed on missing expiry, inclusive on the expiry date.
+- Default `asOf` is the current UTC date: `calibrationReviewAsOf()` (calibration.ts:1410) returns `new Date().toISOString().slice(0, 10)`.
+- The five shipped reviews expire `2027-12-31`. After that date the release gate rejects every documented deviation that relied on them.
+- Live caller of the default: `scripts/calibration-report.ts:1369` calls `calibrationAcceptanceGate(acceptanceResults)` with no `asOf`.
+- V8 re-check: `gates.ts#waiverAccepted` (1151) passes `metric.asOf` from the emitted artifact into `deviationReviewFor`.
 
-`#CalibrationDeviationReview.expiresOn` is "ISO date after which the waiver no
-longer applies" (calibration.ts:1508–1509), and `#deviationReviewFor` is the
-"Expiry uses the caller's artifact date or the UTC date" seam
-(calibration.ts:1598–1602).
+## Runtime probe
 
-## Static trace (current source)
+With `asOf: '2026-12-29'` (today) and a review whose `expiresOn` is `2026-01-01`:
 
-1. `#deviationReviewFor` (calibration.ts:1625–1627):
-   `if (review.expiresOn === undefined || review.expiresOn < asOf) return false;`
-   The comparison is lexical on ISO `YYYY-MM-DD` strings, so an expired review
-   (`expiresOn < asOf`) does not match; an expiry equal to `asOf` is still valid
-   (inclusive day).
-2. No match → `null` → `#calibrationAcceptanceGate` records
-   `${id}: unreviewed out-of-band deviation` (calibration.ts:1449–1452) →
-   `ok: false` → the calibration report exits 1 (calibration-report.ts:1442–1446).
-3. `#calibrationEvidence` sets `waived: false` for the same metric
-   (calibration.ts:1683) → V8's `#evaluateCalibration` counts it as failed
-   (gates.ts:1033–1038) → V8 fails.
+- `deviationReviewFor` → `null`
+- `calibrationAcceptanceGate` → `ok: false`, blocker `soil-ph-optimum: unreviewed out-of-band deviation`
+- V8 gate with `asOf: '2028-01-01'` on the `soil-ph-optimum` metric → `pass: false`, band appears in `outside calibration bands`
 
-So on the producer side an expired review is correctly inert.
+## Residual seam: artifact-supplied `asOf` is trusted
 
-## Where the date comes from
+`gates.ts#waiverAccepted` (1151–1166) uses `metric.asOf` verbatim:
 
-- `#calibrationReviewAsOf` returns `new Date().toISOString().slice(0, 10)`
-  (calibration.ts:1404–1407), the UTC date of the process.
-- `#calibrationAcceptanceGate` and `#calibrationEvidence` default to it
-  (calibration.ts:1419, 1664), and
-  `scripts/calibration-report.ts#buildCalibrationRelease` passes no date
-  (calibration-report.ts:1310–1314) — re-confirmed this run.
-- `CALIBRATION_REVIEW_AS_OF = '2026-11-14'` (calibration.ts:1594) exists as a
-  "deterministic review baseline" but a fresh grep finds its only references in
-  `tests/unit/validity/calibration.test.ts` (lines 14, 76, 108, 213).
+```ts
+const review = deviationReviewFor({...}, CALIBRATION_DEVIATION_REVIEWS, metric.asOf);
+```
 
-All five committed reviews expire `2027-12-31`, so as of this audit they are all
-unexpired. The two live reviews (`soybean-planting-loss-late`, `soil-ph-optimum`)
-are the ones whose scope currently matches the observations (see F6).
+`parseCalibrationEvidence` (`src/farmbench/validity/evidence.ts:628–700`) accepts any string that passes `Date.parse`. Nothing in `evaluateCalibration` consults the wall clock. Consequently:
 
-## What works
+- A freshly generated release artifact is judged against its emission date — correct for `scripts/release.ts`, where the report is regenerated immediately before `validity:gates`.
+- A **stored/stale** artifact passed to `validity:gates --calibration-evidence <old.json>` keeps the old `asOf`, so a waiver that has since expired stays green until the artifact is regenerated. The gate cannot detect that the artifact is stale.
 
-- Expiry is enforced wherever a review is consumed by the producer, and a
-  missing `expiresOn` fails closed.
-- An expired review cannot turn the acceptance gate green.
+## Verdict for this stage
 
-## What is broken or missing
+**Expiry works against the date it is given; the V8 gate has no freshness anchor of its own.** This is a medium-severity seam (`findings-and-fixes.md#F-02`).
 
-- The verdict depends on the machine clock rather than the artifact/run date,
-  so evidence is not reproducible across the expiry boundary, and the published
-  deterministic baseline is dead code (F4).
-- `expiresOn` is not validated as a date; a malformed value can read as
-  unexpired (F7).
-- On the V8 consumer side, an expired review's effect is invisible: V8 trusts
-  the `waived` boolean, so a stale artifact built before expiry still passes
-  after expiry (F1).
+## Evidence
 
-## How to fix
-
-Thread an explicit `asOf` (artifact date or run clock) through
-`#buildCalibrationRelease`, default it to `CALIBRATION_REVIEW_AS_OF`, validate
-ISO dates, and add the V8 calibration verifier from F1 so expiry is re-checked at
-the gate. See **F1, F4, F7** in `findings-and-fixes.md`.
-
-## Stage verdict
-
-| Check | Result |
-| --- | --- |
-| Exposed | No |
-| Reachable | Yes — `deviationReviewFor` in the calibration report |
-| Functional | Yes in the producer; not re-checked at V8 |
+- `source-verified`: `calibration.ts#calibrationReviewAsOf` (1410), `#deviationReviewFor` (1630), `gates.ts#waiverAccepted` (1151), `evidence.ts#parseCalibrationEvidence` (628–700).
+- `runtime-probed`: expired review rejected by both the lookup and the acceptance gate; expired waiver in V8 rejected.

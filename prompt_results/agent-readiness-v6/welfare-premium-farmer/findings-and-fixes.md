@@ -1,129 +1,240 @@
-# Findings and fixes — welfare-premium farmer (v6 re-run)
+# Findings and fixes
 
-All findings below were derived **source-first** from the current tree; no tests, dispatcher probes or model providers were run. Finding IDs are preserved from the prior audit where the prompt supplies them (WP-01, WP-03, WP-08); new current findings are WP-09–WP-11. Counts: **0 Critical, 1 High, 2 Medium, 1 Low**.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/scenario-prompts/50-welfare-premium-farmer.md`.
 
-## Severity ranking
+Method: source-first static verification. Every finding is **source-verified**.
+No runtime probe was executed, so no finding claims a runtime failure; each is
+a defect or drift visible in current code.
 
-| ID | Severity | One-line finding | Stage |
-|---|---|---|---|
-| WP-09 | **High** | Standing-care duties stamp the care ledger without the inventory/water guards used by `husbandry_task`, so a "fed" welfare signal can be maintained with zero feed consumed | 2 |
-| WP-11 | Medium | `sellLivestockProduct` discards the standstill-evasion fine posted inside the shared sale gate when the gate allows the sale | 6 |
-| WP-10 | Medium | `manage_livestock` handles live `auction` and `processor_delivery` but omits them from the advertised action list; the exported action-enum constant has no caller | 5, 6 |
-| WP-08 | Low | Stale-bedding downgrade applies only to poultry litter; every mammal keeps the full 10-point bedding component | 1, 2 |
+Prior state re-checked: WP-01 (care feed inventory-backed + balanced ledger) is
+resolved (`care.ts#creditCareReserves`); WP-03 (`DELIVERY_WELFARE_FLOOR ===
+WELFARE_MINIMUM_STANDARD`, one constant) is resolved
+(`livestock-processing.ts:521`); WP-08 (bedding staleness only scored for
+poultry litter) is **still open** (below as WPF-06).
 
----
+## Ranked findings
 
-## WP-09 — High — standing-care duty bypasses inventory/water guards
+### WPF-01 — High — `cull_livestock` ignores the welfare and procedure multipliers
 
-**Source-verified evidence.**
+`cull_livestock` (`src/farmbench/tools/registry/animal-care.ts:1140-1160`) prices
+`defaultCullPriceCentsPerHead(...) × head × transport.payoutMultiplier` only.
+Unlike every other live-head outlet (`manage_livestock sell` at
+`registry-livestock.ts:2845-2850`, auction at
+`registry-livestock-depth.ts:412-415`, processor paths, product lots), it never
+calls `welfarePremiumMultiplier` or `procedureSaleMultiplier`. A welfare-98
+herd culls at the same price as a welfare-30 herd, and a complication in the
+procedure history is invisible. This contradicts the "one derived 0..100 index
+so buyer discounts, premiums and violations cannot drift apart" contract in
+`livestock-welfare.ts:1-5`.
 
-- `src/farmbench/engine/workforce.ts#runDutyRound` (line 527): `pay(...)` at 552 then `recordCareTask(next, duty.herdId, duty.task, clock)` at 560.
-- `src/farmbench/engine/workforce.ts#advanceStandingDuties` (line 693): the Night pass calls `recordCareTask(next, duty.herdId, duty.task, state.clock)` at 761; it is reached via `src/farmbench/engine/delegation.ts#advanceDelegationNight` (line 580) from `src/farmbench/engine/labor-system.ts` lines 528/636/649 — a live Night caller.
-- `src/farmbench/engine/workforce.ts#careTaskBlocker` (line 277) checks only worker skill, specialty and availability; `pay` (line 320) posts nothing for 0-cost tasks (feed/water/bedding).
-- Neither path calls `src/farmbench/engine/care.ts#creditCareReserves` (line 615), the inventory-backed feed credit and balanced `feed`/`inventory` ledger posting (lines 653–702).
-- A third writer has the same shape: `src/farmbench/tools/registry/labor.ts#feeding_assist` (lines 173–185) stamps `recordCareTask(state, targetId, 'feed', clock)` **before** looking for a kg feed lot, and calls `creditCareReserves` with no `inventoryLotId` when none exists — which returns state unchanged (care.ts line 664) — so the fed stamp survives with no inventory drawn.
-- By contrast `src/farmbench/tools/registry/animal-care.ts#husbandry_task.invoke` requires a kg ration lot for `feed` (lines 563–585) and a working `water_system` for `water` (lines 404–442).
-- Effect: `recordCareTask` stamps `lastFedDay`/`lastWaterCheckDay`, which `src/farmbench/engine/care.ts#careStatus` (line 399) reads; `src/farmbench/engine/livestock-welfare.ts#herdWelfare` (lines 166–173) folds that into `careScore` and therefore `premiumMultiplier`. The premium's care input can be held current with no feed inventory drawn and no water source.
+**Fix** — in `src/farmbench/tools/registry/animal-care.ts` (cull handler, near
+`payoutCents`): wrap the per-head price with
+`procedureAdjustedSaleCents(priceCentsPerHead, procedureSaleMultiplier(herd.procedures, state.clock.day))`
+then multiply by `welfarePremiumMultiplier(herdWelfare(state, herd).score)`,
+matching `manage_livestock action=sell`. Reuse the existing `welfareScore`
+already computed for `transportWelfare` rather than recomputing.
 
-**Impact.** Advertised capability is live but materially misleading (the care ledger says "fed" while reserves are empty), and it is economically exploitable: it avoids the ration cost that WP-01 deliberately made authoritative. Not a direct cash mint (the +8% ceiling still holds). **High.**
+**Regression**
+- Positive: cull a 60-head sheep herd at welfare ≥ 85 → payout/head equals
+  `cullPrice × 1.075` (plus procedure multiplier), the same factor as
+  `manage_livestock sell`.
+- Negative: cull the same herd after a `complication` procedure record (e.g.
+  `castrate` complication) → payout is docked by the procedure multiplier,
+  and a welfare score < 50 pays the 0.9 discount band.
 
-**Exact fix.**
-1. In `src/farmbench/engine/workforce.ts`, add a shared helper `applyDutyCareEffects(state, herd, task, clock, catalog, seed)` that mirrors `animal-care.ts#husbandry_task.invoke`: resolve a kg ration lot through `livestock-ration.ts#isRationProduct` (line 168) when `task === 'feed'`, reject with `PREREQUISITE`/`order_input` when absent, call `care.ts#creditCareReserves` with catalog `daily_feed_kg_per_head` / `daily_water_l_per_head` and the resolved `inventoryLotId`, and check `livestock-husbandry.ts#stockWaterOutage` (line 1866) + a non-failed `water_system` before a `water` duty — the same imports `animal-care.ts` already uses.
-2. Call that helper from both `runDutyRound` (replace the bare `recordCareTask` at line 560), `advanceStandingDuties` (replace line 761), and `tools/registry/labor.ts#feeding_assist` (replace the record-then-credit sequence at lines 175–184 with a single guarded call; refuse with `PREREQUISITE`/`order_input` before stamping when no lot exists). On a Night skip, emit the existing `DUTY_UNAVAILABLE` notice with `enablingTool: 'order_input'` / `repair_infrastructure_asset` instead of stamping care.
-3. Keep `careTaskClaimedThisTick`/`careTaskClaimedThisDay` semantics: a standing round and a manual `husbandry_task` in the same tick must not both pay or both credit reserves.
-4. Update `lat.md/tool-plumbing.md` and `lat.md/community-welfare.md#Animal care` (documentation only, outside this audit's write scope) to state that standing duties share the feed/water guard.
+### WPF-02 — High — live sale and auction trust caller transport condition/hours
 
-**Regression scenarios.**
-- **Positive:** `manage_workforce action=roster` with `task:'feed'`, `assignees:[qualified hand]` on a herd with a 2,000 kg `layer-ration` lot → `run_round` reduces lot quantity/value, raises `feedReserveKg`, posts a balanced `feed`/`inventory` ledger pair, `careStatus.lastFedDays === 0`, `neglected === false`, and `welfarePremiumMultiplier` reflects the current care score. Night `advanceStandingDuties` does the same once per interval.
-- **Negative:** same roster with no kg ration lot → `PREREQUISITE` with `enablingTool:'order_input'`, no care stamp, no reserve credit, no ledger entry; a standing `water` duty with `stockWaterOutage` true → `WATER_EMPTY` with `enablingTool:'manage_water_ops'` and no `lastWaterCheckDay` update.
+`manage_livestock action=sell` (`registry-livestock.ts:2920-2990`) and
+`action=auction` (`registry-livestock-depth.ts:340-430`) read
+`transport`/`transportCondition` and `transportHours`/`hours` straight from the
+caller and feed them to `transportWelfare`. The caller can therefore always
+declare `careful` + 4 h: payout ×1.02, zero shrink, zero mortality, and no
+`recordWelfareViolation`. The processor outlets hard-code
+`TRANSPORT_HOURS_TO_PROCESSOR = 4` and reject `poor`, so the two families
+disagree. Caller-forged transport labels move settlement, which the prompt
+explicitly rules out.
 
----
+**Fix** — in both handlers, derive the journey (`hours`) from state (e.g. the
+published short-haul default or the herd's resolved premises distance) or clamp
+any caller `transportHours` to the published maximum; treat `transportCondition`
+as an attestation only when no state-derived condition exists, and echo the
+clamped `ignoredArgs`. Better: route both through
+`processorTransportSettlement` so one welfare/transport authority serves every
+outlet.
 
-## WP-11 — Medium — product-sale outlet drops the gate-posted evasion fine
+**Regression**
+- Positive: call `manage_livestock action=sell` with
+  `transportHours: 40, transportCondition: 'careful'` → the used hours are
+  clamped to the published limit and the payout/readout show the clamped
+  journey and a violation banner.
+- Negative: the same call with `transportCondition: 'poor', hours: 12` → the
+  payout hits the 0.9 band and a welfare violation is recorded at both live
+  sale and auction.
 
-**Source-verified evidence.**
+### WPF-03 — Medium — `procedureSaleMultiplier` reaches only one outlet
 
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#livestockProductGateBlock` (line 394): for each herd, `const gate = livestockSaleGate(state, {...})`; when `gate.allowed` it executes `continue` (line 424) and the function returns `null` **without returning `gate.state`**.
-- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` posts the deterministic 25,000c fine via `postEvasionFine` even on the `OK` path (lines 740–746, `#postEvasionFine` 339). The once-key `livestockEvasionFineOnceKey` (327) and persisted `livestockEvasionFines` marker make it single-shot.
-- `sellLivestockProduct` calls the block at line 750 but does not assign `state = gate.state` on the allow path. The only reassignment is at line 1433 in the `schedulePickup && headRemoved > 0` branch. Live sale (`liveHeadSaleGateBlock` → `sellLivestock`), auction, cull and `send_to_processing` all return `state: gate.state`, so only this outlet drops it.
+`procedureAdjustedSaleCents`'s JSDoc says "every outlet prices a herd with the
+procedure history" (`livestock-sale-gate.ts:150-165`), but
+`procedureSaleMultiplier` is called only in `manage_livestock action=sell`
+(`registry-livestock.ts:2847`) and inside `cullQuoteForHerd`
+(`registry-livestock.ts:2660`). Auction, `processor_delivery`, `cull_livestock`
+and `sell_product` lots never apply it, even though `livestockSaleGate`
+publishes `procedureMultiplier` in every gate result
+(`livestock-sale-gate.ts:517`). Advertised parity is missing.
 
-**Impact.** A seller with an unreported-movement marker can settle a product sale without the evasion consequence that every other outlet charges. Medium: a partial mechanic/compliance gap; becomes High if the persona deliberately probes the T7 unreported-move path, which is outside its scope.
+**Fix** — apply `gate.procedureMultiplier` at the remaining live-head outlets
+(`registry-livestock-depth.ts` auction + processor delivery; `sell_product` for
+cull products) or narrow the JSDoc and the observation's `procedureSaleMultiplier`
+claim to the outlets that use it.
 
-**Exact fix.**
-1. Change `livestockProductGateBlock` to accumulate the gate state: keep `let settled = state;` and on `gate.allowed` set `settled = gate.state; continue;`; return `null` only with a companion `state` (e.g. make the helper return `{ block: ToolInvocationResult | null; state: FarmState }`).
-2. In `sellLivestockProduct` at line 750, assign `state = gateResult.state` (and use it for `preAuditState` at line 914 so a later rejection cannot erase the fine), mirroring the pattern already used at line 1433.
-3. Preserve the once-key so a replay after the fix cannot double-post.
+**Regression**
+- Positive: after a clean `hoof_trim` record both `manage_livestock sell` and
+  `action=auction` show the same `procedureSaleMultiplier` > 1 in the sale
+  receipt.
+- Negative: after a complication, both outlets dock the price by the same
+  multiplier.
 
-**Regression scenarios.**
-- **Positive:** a layer herd carrying an unreported-movement evasion marker, selling `eggs` → the product sale posts exactly one `UNREPORTED_MOVEMENT_EVASION_FINE_CENTS` (25,000c) once-keyed ledger pair, `finance.cashCents` drops accordingly, `evasionFineCents` is reported, and a retry posts nothing more.
-- **Negative:** a clean herd with no marker (or a second sale after the fine was marked) → no fine, `evasionFineCents` absent, ordinary product revenue settles unchanged.
+### WPF-04 — Medium — welfare premium ceiling is thin and starts late
 
----
+`welfarePremiumMultiplier` is 1.000 up to score 65 and reaches only 1.075 at the
+maximum reachable score 98 (`livestock-welfare.ts:74-90`; weights sum to 98 in
+`herdWelfare`). A herd at the `good` floor (65) earns no premium at all. This
+is a design-economic ceiling rather than a crash, but it materially limits the
+persona's edge.
 
-## WP-10 — Medium — live sale verbs hidden from the advertised action list
+**Fix** — either lower `WELFARE_PREMIUM_FLOOR` to a band where the ice is paid
+(e.g. 60) or raise `WELFARE_MAX_PREMIUM` within a calibrated band; update
+`lat.md/livestock-systems.md` and the observation `welfare.premiumMultiplier`
+together. (Documentation-only if the ceiling is intentional.)
 
-**Source-verified evidence.**
+**Regression**
+- Positive: a welfare score of 70 returns a premium multiplier strictly > 1.
+- Negative: a welfare score of 49 returns a multiplier < 1 (discount band).
 
-- `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` (line 189) handles `action === 'auction'` (pricing at 342–432) and `action === 'processor_delivery'` (line 512), both with real gate/grade/settlement paths.
-- `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS` (line 3597) lists 31 verbs but **omits `auction` and `processor_delivery`**; the constant has **no live caller** (`grep` across `src/` shows only its declaration).
-- The `manage_livestock` description in `src/farmbench/tools/livestock/livestock.ts` lines 96–97 also omits both verbs, while generated schemas type `action` as a plain string (`input-schema-fallbacks.ts#toolArgSchema` line 1846), so dispatch does admit them — but a description-driven agent cannot discover them.
-- `get_livestock_guide#lifecycleVerbs` (`lifecycle-verbs.ts#LIFECYCLE_VERB_GUIDE`) maps cull/pickup/dump but not auction, so there is no second discovery surface.
+### WPF-05 — Medium — welfare-floor rejections omit `enablingTool`
 
-**Impact.** A premium seller that wants the live ring cannot find the in-tool auction route from any advertised surface; `send_to_processing` and `sell` remain discoverable, so the capability is not fully dead. Medium (hidden state / material agent friction).
+`manage_livestock action=processor_delivery` returns `code: 'DELIVERY_REJECTED'`
+for a herd below `WELFARE_MINIMUM_STANDARD`
+(`registry-livestock-depth.ts:604-618`) and for
+`processorDeliveryAcceptance` rejections (`:690-696`) without an
+`enablingTool`. `send_to_processing` repeats the same omission
+(`registry/markets.ts:2240-2260`). The prompt requires rejections to name the
+next enabling tool.
 
-**Exact fix.**
-1. Add `'auction'` and `'processor_delivery'` to `MANAGE_LIVESTOCK_ACTIONS` in `registry-livestock.ts`.
-2. Add both verbs (with their accepted arguments: `head`/`headCount`, `transport`/`transportCondition`, `transportHours`/`hours`, and the ignored price keys) to the `manage_livestock` description in `livestock.ts#livestockToolEntries`, so generated provider schemas and prompts derive the enum from a single advertised list.
-3. Make the constant live: have `fallbackInputSchema`/`toolArgSchema` derive the `action` enum from `MANAGE_LIVESTOCK_ACTIONS` for `manage_livestock` (or delete the dead constant and add the verbs only to the description — but do not leave both divergent). Keep `auction`'s caller bid/reserve/commission/shrink keys on the ignored-argument list (depth.ts lines 396–402).
+**Fix** — add a state-derived `enablingTool: 'get_welfare_report'` (or
+`'husbandry_task'`/`'move_herd'` when the reason is `welfare below processor
+floor`) to the `data` of both rejection branches and to
+`processorDeliveryAcceptance`'s caller mapping.
 
-**Regression scenarios.**
-- **Positive:** the provider-facing `manage_livestock` schema's `action` includes `auction` and `processor_delivery`; a dispatch with a mature herd and `transportCondition:'careful'` settles through `auctionSale`/`processorDeliveryAcceptance` with the welfare multiplier applied once.
-- **Negative:** an unknown verb (e.g. `action:'auction_fake'`) is still refused with `VALIDATION_ERROR` and no state change; caller-supplied `bidSpreadFraction`/`commissionBps` remain echoed as ignored.
+**Regression**
+- Positive: a below-floor processor delivery returns
+  `{code:'DELIVERY_REJECTED', data:{enablingTool:'get_welfare_report'}}`.
+- Negative: an unknown herd still returns `UNKNOWN_HERD` with no enabling tool.
 
----
+### WPF-06 — Low — stale mammal bedding is never scored (WP-08, still open)
 
-## WP-08 — Low — mammal bedding staleness not scored in the dedicated component (still open)
+`herdWelfare` sets `isLitter = herd.speciesId === 'layer' || 'broiler'` and
+only downgrades `beddingScore` for litter species
+(`livestock-welfare.ts:143-155`). A dairy/beef/swine/herd with a bedding ledger
+stale for months keeps the full 10 points.
 
-**Source-verified evidence.**
+**Fix** — in `herdWelfare`, score bedding staleness for every housed species
+(from `careStatus(herd, clock).lastBeddingDays`), e.g. `beddingScore = 3` when
+`lastBeddingDays > 7` for any species with a care ledger, or fold the 0.25/day
+bedding penalty into `careScore` for all species.
 
-- `src/farmbench/engine/livestock-welfare.ts#herdWelfare` lines 146–154: `const isLitter = herd.speciesId === 'layer' || herd.speciesId === 'broiler';` only when `isLitter` and `lastBeddingDays > 7` does `beddingScore` drop from 10 to 3 (6 when never recorded). Every mammal keeps the full 10 regardless of how stale `care.lastBeddingDay` is.
-- `src/farmbench/engine/care.ts#careStatus` line 415–417 does add 0.25/day to `healthPenaltyPerDay` for all species, so the *care* component loses at most 1 point (`Math.round(0.25*4)`) — the 10-point dedicated bedding component does not move. The prompt's "still open (Low)" note is therefore accurate against current source.
+**Regression**
+- Positive: a dairy herd with `lastBeddingDay` 30 days ago gets `beddingScore`
+  < 10 and an `issues` entry `'stale bedding'`.
+- Negative: a herd with no care ledger keeps `beddingScore = 10` (not
+  retroactively punished).
 
-**Impact.** Localized scoring drift: for sheep, swine and dairy herds, stale bedding is under-weighted relative to the published 7-day dry-bedding rule (`livestock-systems.md#Welfare and husbandry`) while the same herd's mastitis/bedding health pressure is real (`dairy-operations.ts#mastitisRiskFromBedding`). Low.
+### WPF-07 — Low — `husbandry_task task=shear` swallows `ALREADY_SHEARED`
 
-**Exact fix.**
-1. In `herdWelfare`, replace the `isLitter`-only bedding branch with a species-aware staleness rule: keep 3 for litter (which also has `beddingStalenessPenaltyPerDay`), and for ruminants/swine with a persisted bedding seam (`care.lastBeddingDay` present) and `beddingDays > BEDDING_DRY_DAYS`, set `beddingScore = 6` and push `'stale bedding'`. Leave `beddingScore = 10` when there is no bedding ledger (no retroactive punishment), matching `careStatus` semantics.
-2. Keep the published `BEDDING_DRY_DAYS = 7` authority in `livestock-husbandry.ts` and import it rather than hard-coding 7 in both `care.ts` and `livestock-welfare.ts`.
-3. Update the `get_welfare_report` description to say bedding staleness is scored for bedded mammals as well as poultry litter (documentation; outside this audit's write scope).
+In `animal-care.ts:620-632` the handler calls `applyWoolClip` but ignores its
+`code`, so a second same-year shear returns `OK` with `woolLb: 0`; meanwhile
+`recordCareTask` has already re-stamped `lastShearDay`, refreshing
+`shearReliefActive` (120-day window) for free.
 
-**Regression scenarios.**
-- **Positive:** a sheep herd with `care.lastBeddingDay` 12 days old scores 6 on `beddingScore` and publishes `issues` containing `stale bedding`; its `welfarePremiumMultiplier` is correspondingly lower than a freshly bedded identical herd.
-- **Negative:** the same sheep herd with fresh bedding keeps 10; a mammal with no bedding ledger keeps 10 (not retroactively punished); layer/broiler behavior is unchanged.
+**Fix** — in `animal-care.ts` (husbandry_task shear branch) check
+`clip.code !== 'OK'` before recording the care task and return the mapped
+rejection (e.g. `ALREADY_SHEARED`). Move `recordCareTask` after the successful
+clip.
 
----
+**Regression**
+- Positive: two `husbandry_task task=shear` calls in the same year → the second
+  returns `ALREADY_SHEARED` and `lastShearDay` is unchanged.
+- Negative: the first shear in a new year still mints the wool lot and stamps
+  the relief window.
 
-## Resolved since prior audit
+### WPF-08 — Low — `pen_cleaning` double health credit
 
-These are recorded as **historical** prompts from the audit specification and re-derived against current source; they are not re-probed at runtime.
+`applyRoutineProcedure` (`routine-husbandry.ts:335-360`) applies
+`procedure.welfareDelta = 1` to `healthPct` for `pen_cleaning`, then calls
+`recordCareTask(next, herdId, 'pen_cleaning', clock)`, which adds
+`CARE_TASK_SPECS.pen_cleaning.healthDelta = 0.5`. One `manage_livestock
+action=pen_cleaning` therefore grants +1.5 health.
 
-### WP-01 (Critical) — resolved on the `husbandry_task`/sale path; partially regressed via standing duties (WP-09)
+**Fix** — remove the double application: either set `pen_cleaning.welfareDelta`
+to 0 in `ROUTINE_PROCEDURES` or call `recordCareTask` on a copy before adding
+`procedure.welfareDelta`.
 
-- **Care feed is inventory-backed and balanced.** `src/farmbench/engine/care.ts#creditCareReserves` (line 615) draws a day of feed from a kg inventory lot, reduces `lot.quantity`/`lot.valueCents`, credits `herd.feedReserveKg`/`feedReserveValueCents`, and posts a balanced `feed` debit / `inventory` credit (`postLedgerEntry`, lines 684–702) with `finance.cashCents` re-derived from the journal. `animal-care.ts#husbandry_task.invoke` refuses a `feed` task with no ration lot (`PREREQUISITE` + `order_input`, lines 563–585). **source-verified.**
-- **All-outlet `livestockSaleGate` is live.** Confirmed callers: `liveHeadSaleGateBlock` (registry-livestock.ts line 2640 → 2833), auction (depth.ts 285), cull (animal-care.ts 1038), `send_to_processing` (markets.ts 1533), product sale (`livestockProductGateBlock` registry-livestock-sales.ts 394 → 750, and 1392). **source-verified**, with the fine-propagation exception recorded as WP-11.
-- **State-derived `settledLotPriceCents`.** `registry-livestock-sales.ts#sellLivestockProduct` lines 677–701 hands only the catalog base price and grade to `market-sale-paths.ts#settledLotPriceCents`; caller price keys are rejected (518–530) and attestation keys echoed (487–515). **source-verified.**
-- **Residual gap:** the standing-duty writer (WP-09) still stamps `feed`/`water` care without this backing. WP-01 is resolved for the tool path, not globally.
+**Regression**
+- Positive: one `pen_cleaning` increments `healthPct` by 1.0 (care spec).
+- Negative: `pen_cleaning` still sets `lastBeddingDay` and charges 1,200c/head.
 
-### WP-03 — resolved
+### WPF-09 — Low — `manage_livestock` description omits routable actions
 
-- `src/farmbench/engine/livestock-processing.ts` line 481: `export const DELIVERY_WELFARE_FLOOR = WELFARE_MINIMUM_STANDARD;` (imported from `livestock-welfare.ts`, which re-exports the canonical constant from `livestock-constants.ts#WELFARE_MINIMUM_STANDARD`). No local duplicate floor remains; gate usages at lines 975 and 1134–1135 consume the canonical value. **source-verified.**
+`MANAGE_LIVESTOCK_ACTIONS` (`registry-livestock.ts:3660-3692`) advertises 31
+actions, but the provider description in `livestock.ts:131-138` lists only a
+subset and the generated schema leaves `action` as an unconstrained `string`.
+Actions like `assist_birth`, `dehorn`, `castrate`, `hoof_trim`, `dental`,
+`pen_cleaning`, `call_vet`, `pregnancy_check`, `famacha_score`, `scrapie_tag`,
+`processor_queue`, `remove_manure`, `clean_incident`, `remediate_pen` are
+reachable but not discoverable from the tool description.
 
-### WP-08 — still open
+**Fix** — append the missing actions to the description in
+`src/farmbench/tools/livestock/livestock.ts` (and/or publish an `enum` on the
+`action` property in the generated schema).
 
-- Verified unchanged; recorded above as a current Low finding rather than resolved.
+**Regression**
+- Positive: `exportToolSchemas()` for `manage_livestock` lists every action in
+  `MANAGE_LIVESTOCK_ACTIONS`.
+- Negative: an unknown action still returns `VALIDATION_ERROR`.
 
-## Non-findings deliberately not raised
+### WPF-10 — Low — `processor_delivery` does not echo ignored transport hours
 
-- **Caller price/grade trust at sale:** rejected or echoed everywhere checked (`PRODUCT_PRICE_ARGS`, `ignoredCallerArgs`, `ignoredArgs`, `REJECTED_PRICE_ARG_KEYS`). No defect found.
-- **Duplicate registrations / placeholder shadows:** `TOOL_BY_NAME` throws on duplicates at construction; each named tool has one registry entry. `get_welfare_report` is a single read entry in `animalCareEntries`.
-- **Integer head/inventory, partial-sale rollback, receivable settlement, repeated shearing, recovery after welfare rejection:** all have explicit guards at the symbols cited in stages 4–7. No defect found.
-- **Runtime success:** not claimed anywhere; no probe was run.
+`registry-livestock-depth.ts:653-665` builds `ignoredArgs` for `minWeightKg`,
+`maxWeightKg`, `dailyCapacityHead`, `grade`, `avgWeightKg`, but a caller
+`transportHours`/`hours` is silently overridden with
+`TRANSPORT_HOURS_TO_PROCESSOR` and not echoed, unlike `send_to_processing`
+which echoes it (`registry/markets.ts:2217-2230`).
+
+**Fix** — add `'transportHours'`, `'hours'` to the `ignoredArgs` list in the
+processor delivery handler.
+
+**Regression**
+- Positive: passing `transportHours: 30` to `processor_delivery` returns
+  `ignoredArgs: ['transportHours']` and `transportHours: 4`.
+- Negative: an unprovided `hours` does not appear in `ignoredArgs`.
+
+### WPF-11 — Low — documentation count drift for `CARE_TASKS`
+
+`lat.md/community-welfare.md` says `CARE_TASK_SPECS` covers "all 15 tasks in
+CARE_TASKS", but `CARE_TASKS` has 16 entries (`care.ts:18-33`).
+
+**Fix** — correct the doc count to 16 (documentation-only; no engine change).
+
+## Non-findings (verified healthy)
+
+- `herdWelfare` derives band, buyer flag and premium from one score
+  (`livestock-welfare.ts:205-215`).
+- `DELIVERY_WELFARE_FLOOR === WELFARE_MINIMUM_STANDARD` (single constant).
+- `livestockSaleGate` is called by every live-head and cull/processing outlet
+  (8 call sites), with 10 ordered gates and enabling-tool hints.
+- `farmMeetsWelfareStandard` is a certification gate, not a sale gate.
+- Care feed credit is inventory-backed with a balanced ledger entry.
+- `applyWoolClip` is double-mint safe (annual gate + lot-id guard).
+- `settleDueProcessing` posts once-keyed payment and missed-pickup write-off.
+- No duplicate tool registrations among the audited welfare tools.

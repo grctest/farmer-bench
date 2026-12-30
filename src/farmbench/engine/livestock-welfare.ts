@@ -132,8 +132,9 @@ export function herdWelfare(
   const bunkAdequate = bunkCmPerHead >= facilityDefaults.bunkCmPerHead;
   const troughAdequate =
     troughSpacesPerHead >= facilityDefaults.troughSpacesPerHead;
-  const creepAdequate =
-    !facilityDefaults.creepZoneWarmed || herd.creepZoneWarmed !== false;
+  const creepNeeded =
+    facilityDefaults.creepZoneWarmed && herd.speciesId === 'swine';
+  const creepAdequate = !creepNeeded || herd.creepZoneWarmed === true;
   const facilityScore =
     (bunkAdequate ? 4 : 0) + (troughAdequate ? 3 : 0) + (creepAdequate ? 3 : 0);
   if (!bunkAdequate) issues.push('crowded bunk');

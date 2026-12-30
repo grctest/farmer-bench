@@ -1,25 +1,41 @@
-# Stage 6 — Live path versus advisory (`lagoon`)
+# Stage 6 — Live path versus advisory
 
-**Verdict: Pass.** **Evidence class: source-verified** (no runtime probe).
+**Outcome: Fully functional (source-only).** The lagoon's mass, overflow fine and compliance paths are driven by live Night callers, not by uncalled helpers. Two helpers named in the prompt are exported but have no live caller and are honestly advisory/redundant (`CONSTRUCTION_REVIEW_AU_THRESHOLD`, `mmpOverduePenaltyCents`); the live authority in both cases is a different symbol.
 
-## Evidence matrix
+## Live callers (source-verified)
 
-| Gate | Status | Exact evidence |
+| Live path | Caller | Frequency | Effect |
+|---|---|---|---|
+| `advanceManureStorageNight` | `createFinanceSystem` → `run` (`src/farmbench/engine/finance-system.ts:184`), only when `clock.phase === 'night'` | once per crop day | fill from herd-pool delta, capacity clamp, overflow fine/notice, compost cure, windrow labour, mass ledger, `manureStorageLastHerdKg` |
+| `structuresWearNight` | `createFinanceSystem` (`finance-system.ts` order, `structuresWearNight` call) | `day % 30 === 0` at Night | lowers `facility.conditionPct` by 0.5 → NAV basis |
+| `sweepMmpDeadlines` | `settlementSweepsNight` (`src/farmbench/engine/finance/lending-night.ts:173`) | Night | MMP annual-update penalty; construction-review notice/penalty |
+| `advanceWasteNightTick` | `covenantsNight` (`lending-night.ts:237`) | Night | missed collection notice; uncontained spill liability; overdue notice fine |
+| `manureStorageSafe` | `advanceManureStorageNight` freeboard branch (`manure-storage.ts:1193`) and `apply_manure` freeboard gate (`tools/registry/manure.ts:620`) | Night + spread | alert safety + efficacy halving + violation record |
+| `manureReconciliation` | `advanceManureStorageNight` (`:565`), `daysToFull` (`:708`), `manage_manure status` (`tools/registry/manure-storage.ts:222`) | Night + read | generation/draw authority |
+| `removeManureFromPool` / `drawManureFromStorage` | `haulManure`, `buildCompostPile`, `apply_manure`, `advanceManureStorageNight`, `autoScraping` | mutating | single-pool + storage sync |
+| `manureAlerts` | `observe-views.ts` alert fan-in (`:7625`), `manage_manure status` | read | capacity/freeboard/reconciliation/MMP/turn/cured alerts |
+| `mmpCadenceView` | `manureAlerts`, `manage_manure status`, `observe.ts` `manureReadinessObservation` (`:5347`) | read | MMP cadence/penalty readout |
+| `mmpCadenceStatus` | `manureManagementStatus` (`manure-management.ts:269`) → `get_mmp_status`, `apply_manure` | read | P-Index/soil-test/anniversary cadence |
+| `pollutionRiderPremiumCents` | `activate_pollution_rider` (`tools/registry/manure.ts:908`), `manureReadinessObservation` (`observe.ts:5369`) | write + read | price and display the rider |
+| `manureFacilityNavValueCents` | `computeNav` → `structures` bucket (`src/farmbench/engine/scoring.ts:882`) | scoring | NAV basis × condition |
+| `manureStorageAnimalUnits` | `manureManagementStatus` (`manure-management.ts:240`), `applyFinishedCompost` winter gate | read/apply | design capacity → AU |
+| `dailyManureKg` | `manage_manure status` (`tools/registry/manure-storage.ts:220`), `daysToFull` fallback | read | labelled per-head estimator |
+| `deadStockDeadlineHours` / `deadStockCompliance` | `livestock-husbandry.ts` (`:1534`, `:1614`) and `advanceWasteNightTick` (`:689`) | Night / husbandry | 24–72 h dead-stock deadline |
+| `pollutionLiabilityCents` | `wasteNightLiabilityAccrualCents` (`waste-system.ts:342`) and `wasteInspectionOutcome` (`:1106`) | Night | liability net of rider |
+
+## Exported-but-uncalled (advisory/redundant) helpers
+
+| Symbol | Status | Live authority instead |
 |---|---|---|
-| Night path live | Pass | `advanceManureStorageNight` has a real caller: `finance-system.ts:48,186`, inside `createFinanceSystem().run`, night-gated (`:139-142`). |
-| Largest overflow fine state-derived | Pass | `MANURE_STORAGE_KINDS.lagoon.overflowFineCents = 18,000` (`manure-storage.ts:91`) > pit 12,000 > stockpile 8,000; selected by persisted `facility.kind` at `:596`, never from a caller argument. |
-| Guards live | Pass | `manureStorageSafe` has live callers in `apply_manure` (`tools/registry/manure.ts:617-624`), `manureAlerts` (`manure-storage.ts:1199-1204`) and observation; `manureReconciliation` is the single Night generation authority (`:568`). |
-| Single generation authority | Pass | Night fills from `manureReconciliation.fillKg`, not a second per-head estimate; the per-head `dailyManureKg` is labelled `calibrated_per_head` in status while the Night figure is labelled `herd_pool_delta` (`tools/registry/manure-storage.ts:216-222`). |
-| Documented-but-uncalled helpers | Pass (none among audited set) | Every named helper has a live caller: `manureAlerts` → `observe-views.ts:5062`; `mmpCadenceView` → `observe.ts:3857`, `manure-storage.ts:1225,1367`; `wasteCollectionDue` → `tools/registry/operations.ts:144,152`; `deadStockDeadlineHours` → `livestock-husbandry.ts:1572`, `predation.ts:837`, `observe-views.ts:1609`; `pollutionLiabilityCents` → `waste-system.ts:342,1106`; `daysToFull` → `tools/registry/field-work.ts:983`, `manure-storage.ts:1188`, `observe.ts:3897`. |
+| `src/farmbench/engine/compliance.ts#CONSTRUCTION_REVIEW_AU_THRESHOLD` (1,000) | zero callers anywhere in `src/` or tests | `MMP_CALIBRATED_FRAMEWORK.constructionPermitAuThreshold` via `mmpConstructionPermitRequired`; `sweepMmpDeadlines` reads the plan filing's `animalUnitCapacity` |
+| `src/farmbench/engine/manure-storage.ts#mmpOverduePenaltyCents` | zero callers in `src/` (only its declaration) | `mmpCadenceView(...).overduePenaltyCents`, read by `manureAlerts` and observation |
 
-## Complete trace
+Both are faithful wrappers over live values, so they are advisory rather than a second, stale authority. However, the prompt's named constant `CONSTRUCTION_REVIEW_AU_THRESHOLD` is **not** the code that enforces the 1,000 AU threshold: the enforcing authority is the duplicate value in `MMP_CALIBRATED_FRAMEWORK`. That is a duplication/drift risk (LAG-13).
 
-- **Live Night path.** `finance-system.ts:186` calls `advanceManureStorageNight(next, ctx.clock, ctx.seed)` after `advanceConsultationNight`/`advanceAdviceNight` and before `advanceMarketRhythmNight`, inventory carry and `covenantsNight`. Order is hash order (`finance-system.ts:1-4,124-193`). Overflow fines therefore reach cash before the covenant/insolvency check.
-- **Fine authority.** `pay(next, clock, MANURE_STORAGE_KINDS[facility.kind].overflowFineCents, ..., 'fines')` (`manure-storage.ts:592-599`). The value is looked up from the persisted facility kind; the schema's `kind` enum is validated at registration (`:350-352`, `tools/registry/manure-storage.ts:188-190`), so a caller cannot register a fake kind with a chosen fine.
-- **Real mutation.** The Night pass writes `facility.levelKg`, `massLedger`, `manureOverflowMarks`, `manureStorageLastHerdKg`, a stable notice, cash and ledger. `apply_manure` and `applyFinishedCompost` are synchronous real mutations (Stages 3 and 5). No branch merely re-exports a helper without calling it.
-- **Advisory-only surfaces, honestly labelled.** `applicationRules` on `apply_manure` is a "display-only projection" (`tools/registry/manure.ts:720-723`); `daysToFull` is a projection from persisted levels; `MANURE_PROVISIONAL_FREEBOARD_PCT` is labelled estimate/low and used only for alerts/safety (`manure-storage.ts:1155-1161`); `dailyManureKg` vs `nightFillKg` are labelled with distinct estimators (`tools/registry/manure-storage.ts:216-222`).
-- **Exact source symbols.** `createFinanceSystem`, `advanceManureStorageNight`, `MANURE_STORAGE_KINDS`, `manureReconciliation`, `manureStorageSafe`, `noticeEnablingTool`.
+## Caller-controlled economics audit
 
-## Caveat
-
-Static evidence only. Whether a fixed-seed dispatcher run reaches an overflow episode and posts the 18,000¢ fine was **not re-probed** (no runtime probe authorized).
+- Overflow fine: `MANURE_STORAGE_KINDS[facility.kind].overflowFineCents` — state-derived (facility `kind` persisted at registration). No caller argument sets it. `source-verified`.
+- Registration cost: `manureFacilityRegistrationCostCents(kind, capacityKg)` — state-derived from the persisted kind and requested capacity; capacity is bounded by the caller's own choice (standard for design capacity). `source-verified`.
+- Haul price: catalog `manure` price (`2¢/kg`) or `MANURE_PROVISIONAL_CENTS_PER_KG = 1.2`; the handler never reads a caller price. `source-verified`.
+- MMP fee: `manureManagementAnnualFeeCents(effectiveAnimalUnits)` and `MMP_INITIAL_FILING_FEE_CENTS` + `constructionPermitFeeQuoteCents`; no caller fee field exists. `source-verified`.
+- Compost amendment price: catalog price from `soil-amendments`; no caller fee. `source-verified`.

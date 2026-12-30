@@ -1,195 +1,343 @@
-# Findings and fixes — `accountant`
+# Findings and fixes
 
-**Evidence:** source-verified from current source. No tests or probes were run; every regression scenario is proposed, not executed.
-**Fixed context:** seed `contractors-accountant`, ruleset `realism_v1`, canonical opening (`standard`, cash 10,000,000¢, operating line 5,000,000¢), horizon 365 days.
-**Severity counts:** Critical 1 · High 4 · Medium 7 · Low 8.
+Re-derived on 2026-12-28 from the current `src/` and `lat.md/` tree for
+`prompts/plan-prompt/contractors-13-accountant.md`.
+Evidence class for every finding below: **source-verified**. No runtime probe
+was run.
 
----
+Severity ladder: **Critical** (core-loop blocker, state corruption, harness
+crash or money mint) · **High** (advertised capability dead, materially
+misleading, economically exploitable or major compliance gap) · **Medium**
+(partial mechanic, hidden state or material agent friction) · **Low**
+(localized schema/document/helper drift).
 
-## ACC-C1 — Two accountant replies on one Night append duplicate tax markers and fail the Night tick (Critical)
+| ID | Severity | Status | Finding | Evidence |
+|---|---|---|---|---|
+| ACC-01 | Critical | open | Accountant reply writes raw `tax_filed:<year>:` and `tax_election:<year>:` application markers, impersonating `file_tax_return`/`set_tax_election`; this blocks the real filing and tax settlement while `finance.taxLastFiled` stays unset | source-verified |
+| ACC-02 | High | open | Election deliverable is not a real election: it stamps the current/default asset class (machinery) and blocks the farmer's own `set_tax_election`, even when no purchase basis exists | source-verified |
+| ACC-03 | High | open | Loan-package gate accepts an accountant projection regardless of the 90-day `STALE_ADVICE_DAYS` expiry; observation says the advice is expired while `file_lender_package` still accepts it | source-verified |
+| ACC-04 | High | open | Ready-reply observation for a finance advice names the wrong enabling tool: `record_crop_plan` for `change_plan`, `none` for `no_action`; the projection/`file_lender_package` path is never named | source-verified |
+| ACC-05 | Medium | open | No projected cash-flow content is returned or persisted; `buildCashFlowReport` is computed and discarded except for `postingCount`/`netCents`, so the agent cannot read the projection | source-verified |
+| ACC-06 | Medium | open | A low-quality (<0.5) reply can `resolve_second_opinion` to a "cleared" state, but the deliverable `quality` is unchanged and still fails the lender quality gate; re-asking the same brief is blocked for 90 days | source-verified |
+| ACC-07 | Medium | open | The `tax_filed` marker's `prepaidApplied` field is `min(income, deductions)`, not prepaid tax actually applied; `postUnderpaymentPenalty` computes a wrong shortfall | source-verified |
+| ACC-08 | Low | open | `verifiedProjectionDocumentKeys` has no production caller; docs say it lets the lender gate verify, but the live gate uses `resolveProjectionArtifact` | source-verified |
+| ACC-09 | Low | open | `INSUFFICIENT_FUNDS` from `requestConsultation` returns no `enablingTool`/`requiredCents`; the tool envelope strips the handler data to `{specialistId}` | source-verified |
+| ACC-10 | Low | open | `assertConsultationState` validates `deliverable` but not `taxDeliverables`, so malformed tax-deliverable records pass invariants | source-verified |
+| ACC-11 | Low | open | Booking/cancelling a consultation after `close_period` in the same tick throws `TypeError` (`HARNESS_ERROR`) because the handler does not pre-check the ledger watermark | source-verified |
 
-- **Evidence (source-verified).** `src/farmbench/engine/consultation.ts#advanceConsultationNight` builds `taxDeliverables` inside the per-request map from the same pre-resolution `state` (lines 644–686), then collects `taxKeys` from every newly due request (731–733) and filters them only against `existingApplications` and `addedProjectionKeys` (734–738), never against each other. The keys are appended at 739–748. Two accountant requests resolved on the same Night therefore yield `tax_election:<year>:<class>` twice (guaranteed, because both read the same election) and usually `tax_filed:<year>:<income>:<deductions>:<prepaid>` twice. `src/farmbench/engine/state/invariants-extra.ts#assertProgramsState` (1970–2008) rejects duplicate application strings, and `src/farmbench/engine/tick.ts#runTick` (109–118) throws during the Night tick. The throw happens in the dispatcher's phase advance (`src/farmbench/runner/dispatcher.ts#invokeToolCore`, 1651–1691), outside the handler try/catch (1536–1574), and the provider session classifies it as `harness_error` (`src/farmbench/providers/session.ts`, 1209–1260).
-- **Exact fix.** In `advanceConsultationNight`, replace the `taxKeys`/`addedTaxKeys` block with one accumulator seeded from the already-present keys:
-  ```ts
-  const seen = new Set([...existingApplications, ...addedProjectionKeys]);
-  const addedTaxKeys: string[] = [];
-  for (const key of taxKeys) {
-    if (seen.has(key)) continue;
-    seen.add(key);
-    addedTaxKeys.push(key);
-  }
-  ```
-  Equivalently, resolve requests one at a time, folding the returned state so each reply sees the previous reply's markers. If ACC-H1/ACC-H3 are fixed by removing the tax markers, this duplicate source disappears with them; the guard is still the minimal fix.
-- **Positive regression.** Build the opening state, book two accountant consults on day 1 with different briefs, set the clock to Night of day 6, call `advanceConsultationNight` once, then `assertStateInvariants(next)` must not throw and `next.programsState.applications` must contain no duplicates.
-- **Negative regression.** A single accountant consult resolved on Night 6 still writes exactly one election marker and one filing marker and passes `assertStateInvariants`.
+## Previously reported items re-checked
 
----
-
-## ACC-H1 — The accountant's filing marker bypasses the tax settlement loop and permanently blocks `file_tax_return` (High)
-
-- **Evidence (source-verified).** `consultation.ts` (662–686) writes the canonical `${TAX_FILED_PREFIX}<year>:<income>:<deductions>:<prepaidApplied>` marker, where `prepaidApplied` is actually `min(incomeCents, deductionsCents)` (669), not prepaid tax. `src/farmbench/tools/registry/finance-tax.ts#file_tax_return` refuses the year when that marker exists (181–194) but it is the only path that applies prepayments, pays the net tax, writes `finance.taxLastFiled` and marks capital gains assessed (263–355). The Night penalty path parses the marker and can post a real cash penalty (`src/farmbench/engine/tax.ts#postUnderpaymentPenalty`, 816–894, called from `finance/lending-night.ts#settlementSweepsNight`, 127). `get_observation` still reports `filedThisYear:false` because it reads `taxLastFiled` (`src/farmbench/engine/observe-views.ts`, 5827), and `profit-opportunities` keeps recommending a filing (`profit-opportunities.ts`, 725–730, 800–804).
-- **Exact fix.** Do not write `TAX_FILED_PREFIX` from `advanceConsultationNight`. Persist an advisory artifact instead, e.g. `ConsultationDeliverable.kind = 'tax_return_prepared'` with `documentKey = 'tax_prepared:<year>:<consultId>'`, and let `file_tax_return` consume it as evidence (for example to reduce the unsupported-deduction risk or require it for a clean filing). If the accountant is meant to file, extract the settlement body of `file_tax_return` into a shared `settleTaxReturn(state, clock, source)` and call it from both paths, keeping the day-300 window, prepayment application, `taxLastFiled`, capital-gains assessment and insufficient-funds refusal. Delete the `prepaidApplied` mislabel either way.
-- **Positive regression.** Resolve an accountant consult on day 10: `applications` contains no `tax_filed:` marker; `file_tax_return` on day 300 returns `OK`, pays the tax, sets `taxLastFiled` and the observation reports `filedThisYear:true`.
-- **Negative regression.** File a real return first, then resolve an accountant reply: no second tax marker is written, no second tax payment is posted, and the underpayment path does not re-price the year.
-
----
-
-## ACC-H2 — Projection freshness and basis year are not enforced at the lender gate (High)
-
-- **Evidence (source-verified).** `consultation.ts#resolveProjectionArtifact` (1711–1732) checks specialist, topic, resolved suggestion, deliverable kind/key and quality only; it never checks `consultationIsFresh`, `expiresYearIndex/Day`, `basisYearIndex` or reply age. `finance-credit.ts#file_lender_package` (636–667) accepts it and re-stamps the artifact with the current year (672–682). Meanwhile `consultationAlerts` hides stale advice (1481–1500) except the union-rep expired card (1501–1519), so a stale projection disappears from observation while still satisfying the gate.
-- **Exact fix.** In `resolveProjectionArtifact`, require `consultationIsFresh(request, state.clock)` and `request.deliverable.basisYearIndex === state.clock.yearIndex` (or document an explicit carry window), returning a structured reason. In `file_lender_package`, map a stale artifact to `MISSING_DOCUMENT` with `reason:'cash_flow_projection stale'` and `enablingTool:'manage_consultation'`. Apply the same check to `verifiedProjectionDocumentKeys` or delete it (ACC-L8).
-- **Positive regression.** Projection resolved on day 10 (expiry ≈ day 105), file on day 200 → `MISSING_DOCUMENT` with a stale reason and no application marker written.
-- **Negative regression.** Projection resolved on day 10, file on day 50 with the other documents → `OK` and `verifiedProjection:true`.
+- **S-02 resolved:** `cancelConsultation` reverses the booking standing for
+  vet/agronomist/nutritionist (`-1`) on cancellation; accountant has no
+  counterparty standing to reverse (correct).
+- **Fee, lag, reply resolution and lender-artifact settlement are live:** see
+  `01`–`13`; not re-reported as open.
+- **Ready-reply alert existence is not the gap:** `consultationAlerts` emits
+  `replyState: 'ready'` and `buildObservationTail` spreads it. The gap is the
+  *enabling tool* and freshness (ACC-03/ACC-04).
 
 ---
 
-## ACC-H3 — The accountant's election marker pre-empts `set_tax_election` and changes the tax asset class without validation (High)
+## ACC-01 — Critical — Accountant reply forges `tax_filed:`/`tax_election:` markers and blocks the real tax authority
 
-- **Evidence (source-verified).** `consultation.ts` (670–686) appends `tax_election:<year>:<class>` to `applications`; `class` comes from `taxElectionState(state)` and defaults to `machinery` (`tax.ts`, 168–212). `tax.ts#applyTaxElection` refuses any election in a year that already has that prefix (336–344), and `recordedTaxElectionAssetClass` reads the last marker for later computations (168–180). The Night depreciation pass runs earlier in the same Night (`finance-system.ts`, 160 vs 184) and is once per year, so the marker cannot change this year's depreciation, while it can still change later reads. No basis check is performed before writing it.
-- **Exact fix.** Stop writing the authoritative `tax_election:` marker. Persist a recommendation (e.g., `tax_election_advice:<year>:<class>` or a `tax_election_recommendation` deliverable) and let `set_tax_election` optionally consume the consultation id as validated evidence. If an authoritative election is intended, call `applyTaxElection` (which enforces class, basis and once-per-year) instead of appending the raw marker.
-- **Positive regression.** Resolve an accountant reply on day 6: `applications` has no `tax_election:` marker; `set_tax_election({assetClass:'equipment'})` returns `OK` and `recordedTaxElectionAssetClass` is `equipment`.
-- **Negative regression.** Call `set_tax_election` twice in one year: the second returns `ALREADY_ELECTED` as a domain rejection, with no state change and no harness fault.
+**Where:**
+`src/farmbench/engine/consultation.ts#advanceConsultationNight`
+(`taxDeliverables` + the `addedTaxKeys` applications write);
+`src/farmbench/engine/tax.ts#applyTaxElection`, `#postYearEndTaxExtension`,
+`#postUnderpaymentPenalty`, `#TAX_FILED_PREFIX`, `#TAX_ELECTION_PREFIX`;
+`src/farmbench/tools/registry/finance-tax.ts` (`file_tax_return`,
+`set_tax_election`); `src/farmbench/engine/finance/tax-audit-night.ts`.
 
----
+**What current source does (source-verified):**
+When a resolved accountant reply has `quality >= MIN_PROJECTION_QUALITY`, the
+handler builds two `taxDeliverables`:
 
-## ACC-H4 — `set_tax_election` returns unregistered result codes, which the dispatcher reports as `HARNESS_ERROR` (High)
+```ts
+documentKey: `${TAX_ELECTION_PREFIX}${yearIndex}:${election.assetClass}`
+documentKey: `${TAX_FILED_PREFIX}${yearIndex}:${incomeCents}:${deductionsCents}:${prepaidApplied}`
+```
 
-- **Evidence (source-verified).** `tax.ts#applyTaxElection` returns `NO_BASIS`, `INVALID_ASSET_CLASS`, `ALREADY_ELECTED` or `UNSUPPORTED_ELECTION` (290–302, 331–358); `registry/finance-tax.ts#set_tax_election` forwards them verbatim (132–142). None is in `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES` (grep finds no `ELECTED`/`NO_BASIS`/`UNSUPPORTED_ELECTION`), and `dispatcher.ts#invokeToolCore` turns an unregistered handler code into `HARNESS_ERROR` and records a harness fault (1575–1588). ACC-H3 makes `ALREADY_ELECTED` the expected outcome after an accountant reply; `NO_BASIS` is reachable on the first election of a young farm.
-- **Exact fix.** Add the four codes to `TOOL_RESULT_CODES` in `tool-codes.ts` (and `SECOND_OPINION_REQUIRED`, returned by `applyNutritionistAdvice`), or map them in the handlers to registered canonical codes (`VALIDATION_ERROR` with a `reason`, `PRECONDITION_FAILED`). Add a boundary test asserting every code a handler can return is known.
-- **Positive regression.** `set_tax_election` on a farm with no purchase basis returns `NO_BASIS`, `isKnownToolCode(code)` is true and `toolStatusForCode(code)` is a rejection, not a harness error.
-- **Negative regression.** A deliberately unregistered handler code still produces `HARNESS_ERROR`, so the boundary check is not weakened.
+`advanceConsultationNight` appends every `taxDeliverables` key to
+`programsState.applications` (`addedTaxKeys`). Those key shapes are the same
+ones the real tax tools use:
 
----
+- `file_tax_return` rejects with `ALREADY_FILED` when any
+  `tax_filed:<year>:` marker exists
+  (`finance-tax.ts`, the `applications.some` guard).
+- `set_tax_election` rejects with `ALREADY_ELECTED` when any
+  `tax_election:<year>:` marker exists (`tax.ts#applyTaxElection`).
+- `postYearEndTaxExtension` treats the marker as a filed return and skips the
+  extension memo.
+- `postUnderpaymentPenalty` reads `tax_filed:` and posts at most a 500 bps
+  `taxes`/`cash` penalty on a computed shortfall, not the tax due.
+- `taxAuditNight` only audits `state.finance.taxLastFiled`, which the
+  accountant path never sets, so the forged filing is never audited.
 
-## ACC-M1 — Finance advice points the agent at crop tools (Medium)
+Result: booking the accountant (the recommended early engagement for the
+lender package) makes a real year-end return impossible for that crop year,
+never posts the year's income tax (only a penalty), never records
+`finance.taxLastFiled`, and leaves the observation's `filedThisYear` false
+while `file_tax_return` says `ALREADY_FILED`. In year 1 the marker can also
+satisfy `prior_year_tax_return` in `lenderDocumentEvidence` without a real
+filed return.
 
-- **Evidence (source-verified).** `consultation.ts#consultEnablingTool` (1186–1199) maps every non-health topic through the crop-oriented suggestion table: `change_plan → record_crop_plan`, `investigate → scout_field`, `treat → spray_field`. The accountant's suggestion is `change_plan` exactly when the projection shows negative net cash flow (687–692), so the alert tells the agent to record a crop plan.
-- **Exact fix.** Add a topic-aware mapping for `finance` (for example `investigate|treat → get_finance_status`, `change_plan → get_finance_status` or `borrow_operating_line`, `no_action → none`) and keep the crop mapping for `crop`. Validate every returned name against the registry as `noticeEnablingTool` does.
-- **Positive regression.** An accountant reply with negative `cashFlow.netCents` yields `suggestion:'change_plan'` and an `enablingTool` that is a registered finance tool.
-- **Negative regression.** An agronomist crop reply still maps to `spray_field`/`scout_field`/`record_crop_plan`.
+**Why it matters:** state corruption in the tax seam, a multi-hundred-thousand
+cent compliance/economic leak (the only remaining charge is a 5% penalty),
+false tax status, and a dead-end recovery path for the agent.
 
----
+**Fix:** do not use `TAX_FILED_PREFIX` or `TAX_ELECTION_PREFIX` for
+consultation deliverables. Give the accountant deliverables their own
+non-authoritative prefixes (e.g. `accountant_tax_preview:` /
+`accountant_election_recommendation:`), return them on the consultation record
+only, and require the agent to apply them through `file_tax_return` /
+`set_tax_election`. If the intended design is that the accountant *files*,
+then the handler must call the same settlement path as `file_tax_return`
+(apply pending capital gains, apply prepayments, post `taxes`/`cash`, stamp
+`finance.taxLastFiled`, write `CAPITAL_GAINS_TAXED_PREFIX`) and never prevent
+a later statutory filing.
 
-## ACC-M2 — The projection gate sits below the reply's own verification threshold (Medium)
+**Regression scenarios:**
+- Positive: with an accountant reply resolved in year 0, the agent can still
+  call `file_tax_return` on day 300; the return settles tax due and sets
+  `finance.taxLastFiled`.
+- Negative: an `applications` list containing a manually injected
+  `tax_filed:0:...` marker still cannot satisfy the prior-year lender document
+  unless it was produced by the real filing settlement.
 
-- **Evidence (source-verified).** `MIN_PROJECTION_QUALITY` is 0.5 (141) and gates the lender key/tax deliverables (662, 720–727, 1727), while the accountant branch recommends `seek_second_opinion` below quality 0.6 (687–692). A reply with quality 0.55 is therefore flagged for verification yet still satisfies the gate and writes tax markers. With a full brief (≥ 80 chars → briefQuality 1) confidence is always 0.76–0.96, so quality is ≥ 0.5 whenever grounding ≥ 0.658 (opening grounding ≥ 0.85), i.e. the published 0.88 accuracy band has no failure mode at the gate.
-- **Exact fix.** Use one threshold: set `MIN_PROJECTION_QUALITY = 0.6` and also require `request.suggestion !== 'seek_second_opinion'` for projection keys and tax deliverables, or lower the suggestion threshold to match 0.5. If accuracy is meant to bite, widen the draw band.
-- **Positive regression.** A reply with quality 0.55 and `suggestion:'seek_second_opinion'` does not satisfy `resolveProjectionArtifact` and writes no tax deliverables.
-- **Negative regression.** A reply with quality 0.7 satisfies both the suggestion and the gate.
+## ACC-02 — High — Election deliverable is a hollow default and locks the election
 
----
+**Where:** `src/farmbench/engine/consultation.ts#advanceConsultationNight`
+(`tax_election` deliverable), `src/farmbench/engine/tax.ts#taxElectionState`,
+`#applyTaxElection`, `#recordedTaxElectionAssetClass`.
 
-## ACC-M3 — The reply is first actable one day after its published arrival day (Medium)
+**What current source does (source-verified):**
+`taxElectionState(state)` defaults `assetClass` to
+`recordedTaxElectionAssetClass ?? 'machinery'`. The consultation deliverable
+is gated only by `quality >= MIN_PROJECTION_QUALITY`, not by any recorded
+purchase basis. A confident reply on a farm with no basis still emits
+`tax_election:<year>:machinery`, which `applyTaxElection` treats as an
+existing election and rejects the farmer's later `set_tax_election` with
+`ALREADY_ELECTED`. The accountant never makes or validates an election
+choice, and the deliverable has no consumer other than this accidental lock.
 
-- **Evidence (source-verified).** `arrival = addInfoDays(requestDay, 5)` (478–481) and `advanceConsultationNight` resolves only at the Night whose completed clock date is `>= arrival` (607–611, called at `finance-system.ts` 184). A request on day D resolves at Night D+5 and is first readable on morning D+6. `advanceSleepDays` counts mornings (`phase-advance.ts`, 287–372), so sleeping exactly 5 days wakes on D+5 morning with no reply. The request result and alert publish `arrivalDay` (registry 197–203; `consultationAlerts` 1463–1480) without saying this.
-- **Exact fix.** Resolve replies at the start of the arrival day (a morning pass or before the interactive phases), or define `arrivalDay = addInfoDays(requestDay, lagDays - 1)` so the published day is the first readable day; additionally publish `firstActableDay` in the request result and the alert.
-- **Positive regression.** Request on day 1, sleep 5 days: the reply is present on day 6 morning.
-- **Negative regression.** Request on day 1: no reply is present on day 5 morning.
+**Fix:** as ACC-01; additionally require `election.eligibleSpendCents > 0` and
+a validated `assetClass` (through `validateTaxElection`) before recording any
+election recommendation, and keep it distinct from the authoritative marker.
 
----
+**Regression scenarios:**
+- Positive: after an accountant reply with zero purchase basis, the farmer can
+  later `set_tax_election` once machinery is bought.
+- Negative: a consultation with a valid basis still cannot call
+  `recordedTaxElectionAssetClass` to invent a class the farmer never chose.
 
-## ACC-M4 — Second-opinion recovery is a dead end for the accountant (Medium)
+## ACC-03 — High — Advice freshness is not enforced at the lender gate
 
-- **Evidence (source-verified).** `resolveSecondOpinion` (1084–1177) records `secondOpinion` but never updates `suggestion` or `deliverable.quality`; `consultEnablingTool` still returns `resolve_second_opinion` for `seek_second_opinion` (1193–1196); a second call is rejected because `secondOpinion` exists (1096–1101). The only consumers of `secondOpinion` are the nutritionist apply path (879) and the crop spray hold (`field-work-resistance.ts`, 241), so for the accountant it changes no gate.
-- **Exact fix.** After a resolved accountant second opinion, either upgrade the projection from the reconciled confidence (for example `quality = max(quality, secondOpinion.confidence × grounding)` and re-evaluate the suggestion), or make `consultEnablingTool` return `manage_consultation action=request` once `secondOpinion !== undefined` so the agent is pointed at the only working recovery (rebooking).
-- **Positive regression.** A low-quality accountant reply → `resolve_second_opinion` → the enabling tool is a rebook (or the projection quality is ≥ 0.5).
-- **Negative regression.** Calling `resolve_second_opinion` again returns `PRECONDITION_FAILED` without changing state.
+**Where:** `src/farmbench/engine/consultation.ts#resolveProjectionArtifact`,
+`#verifiedProjectionDocumentKeys`, `#consultationIsFresh`;
+`src/farmbench/engine/lender.ts#lenderPackageStatus`; `finance-credit.ts`
+`file_lender_package`.
 
----
+**What current source does (source-verified):**
+`requestConsultation` stamps `expiresYearIndex`/`expiresDay` at
+`arrival + STALE_ADVICE_DAYS(90)`. `consultationAlerts` uses
+`consultationIsFresh` and labels stale advice `expired`. But
+`resolveProjectionArtifact` only checks
+`request.deliverable.basisYearIndex === state.clock.yearIndex`; it never calls
+`consultationIsFresh`. So a day-6 projection still satisfies
+`file_lender_package` on day 300 (same year) while the observation says it
+expired on day 96.
 
-## ACC-M5 — The projection artifact carries no cash-flow figures (Medium)
+**Why it matters:** the spec requires freshness to be enforced rather than
+assumed; the agent gets contradictory guidance and can rely on stale numbers.
 
-- **Evidence (source-verified).** `ConsultationDeliverable` (205–211) holds only kind, basis year/day, document key and quality. `buildCashFlowReport(state.ledger)` is used only for grounding and the suggestion (646–654, 687–692); nothing from `CashFlowReport` is persisted on the record. `action:'status'` returns the deliverable (272), and the lender gate consumes only the key (638).
-- **Exact fix.** Persist a bounded projection summary on the deliverable (`cashInCents`, `cashOutCents`, `netCents`, `postingCount`, basis date) and surface it in `status` and the ready alert; keep the key as the gate token.
-- **Positive regression.** `status` after resolution reports the same `netCents` as `project_cash_flow` at that tick.
-- **Negative regression.** A non-accountant reply still carries no projection figures.
+**Fix:** add `consultationIsFresh(request, state.clock)` to the admission
+condition in `resolveProjectionArtifact` (and defensively in
+`verifiedProjectionDocumentKeys`), returning `null`/false for expired replies.
+Optionally report the expiry in `file_lender_package`'s rejection.
 
----
+**Regression scenarios:**
+- Positive: a projection resolved 91 days ago is refused with a specific
+  `MISSING_DOCUMENT`/`CONSULT_STALE`-style code and the agent can rebook.
+- Negative: a freshly resolved projection (same year, within 90 days) still
+  completes the package.
 
-## ACC-M6 — Request rejections discard the engine's structured reason (Medium)
+## ACC-04 — High — Ready-reply observation names the wrong enabling tool for finance advice
 
-- **Evidence (source-verified).** `registry/consultation.ts` returns `{state: result.state, code: result.code, data:{specialistId}}` for every request failure (205–209), dropping `field/reason` (386–397), `requestKey` (421–426), the duplicate `id/topic` (442–447) and the `arrivalYearIndex` horizon reason (482–494). `INSUFFICIENT_FUNDS` also carries no enabling tool.
-- **Exact fix.** Return `{specialistId, ...(result.data ?? {})}` and add `enablingTool:'borrow_operating_line'` for `INSUFFICIENT_FUNDS` and `enablingTool:'manage_consultation action=status'` for duplicates.
-- **Positive regression.** A request on day 362 returns `VALIDATION_ERROR` with `reason:'reply would fall outside the 365-day run horizon'` and `arrivalYearIndex`.
-- **Negative regression.** An unknown specialist still returns `UNKNOWN_SPECIALIST` with the supplied id.
+**Where:** `src/farmbench/engine/consultation.ts#consultEnablingTool`,
+`#consultationAlerts`; `src/farmbench/engine/observe-views.ts`
+(`consultationAlerts` spread); `src/farmbench/engine/observe-alerts.ts`
+(`CONSULT_REPLY_READY` mapping).
 
----
+**What current source does (source-verified):**
+`consultEnablingTool` has special branches for `health` and `nutrition` only.
+For `finance` the accountant's resolved suggestions fall through the crop
+mapping:
 
-## ACC-M7 — The un-year-stamped projection marker counts in every later year's lender package (Medium)
+- `change_plan` → `record_crop_plan`
+- `no_action` → `none`
+- `seek_second_opinion` → `manage_consultation action=resolve_second_opinion`
 
-- **Evidence (source-verified).** `advanceConsultationNight` appends `lender_doc:cash_flow_projection:<id>` to `applications` (719–748). `lender.ts#lenderFiledDocuments` (592–626) only applies the `yearIndex` filter when the segment after `lender_doc:` starts with digits; this entry's head is `cash_flow_projection`, so it is pushed for any requested year. `file_lender_package` writes year-stamped keys for real filings (672–682), and the doc comment states a prior year's filing cannot satisfy this year's package (588–591). `rolloverOperatingLine` reads the package at day 275 (1269–1274).
-- **Exact fix.** Do not append the deliverable key to `applications`; if a marker is needed, write `${LENDER_FILED_DOC_PREFIX}${basisYearIndex}:cash_flow_projection:${id}` through a helper and make `lenderFiledDocuments` ignore un-year-stamped projection entries (or attribute them to the record's basis year).
-- **Positive regression.** A year-0 projection leaves `lenderFiledDocuments(apps, 1)` without `cash_flow_projection`.
-- **Negative regression.** Filing the artifact in year 0 records a year-stamped key that counts for year 0 only.
+The right next step is to read the deliverable from
+`manage_consultation action=status` and pass
+`projectionArtifactId` to `file_lender_package`; the alert never names
+`file_lender_package`.
 
----
+**Fix:** add a `topic === 'finance'` branch to `consultEnablingTool`:
+pending → `manage_consultation action=status`; resolved with a quality-passing
+deliverable → `file_lender_package`; low quality → `manage_consultation
+action=request` (or a documented recovery) rather than a crop tool.
 
-## ACC-L1 — The `request_consultation` alias schema requires `action`/`verb` (Low)
+**Regression scenarios:**
+- Positive: for every accountant suggestion value, the published enabling
+  tool is one of `manage_consultation`/`file_lender_package`, never
+  `record_crop_plan`/`scout_field`.
+- Negative: a crop consultation keeps its existing crop mapping.
 
-- **Evidence (source-verified).** `consultationAliasToolEntries` spreads the canonical raw schema (`registry/consultation.ts`, 427–444), whose `allOf[0]` requires `action` or `verb` (87–99). The alias injects `action:'request'` only after validation (436–441), so `request_consultation({specialistId,topic,brief})` is rejected at the boundary. The committed alias test passes `action:'request'` at dispatcher level (`tests/consultation-alias.test.ts`, 57–62) and bypasses validation in the direct-invoke test (72–76).
-- **Exact fix.** Give the alias a request-specific schema: no `action`/`verb` property (or `action:{const:'request'}`), with `allOf` requiring `specialistId|specialist_id`, `topic|subject` and `brief|question`.
-- **Positive regression.** Dispatcher-level `request_consultation({specialistId:'accountant', topic:'finance', brief})` returns `OK`.
-- **Negative regression.** The same call without `topic` returns `VALIDATION_ERROR`.
+## ACC-05 — Medium — The projection numbers are computed and discarded
 
----
+**Where:** `src/farmbench/engine/consultation.ts#advanceConsultationNight`
+(`buildCashFlowReport` usage), `ConsultationDeliverable`.
 
-## ACC-L2 — `file_lender_package` required alternatives disagree with its handler (Low)
+**What current source does (source-verified):**
+The handler computes `const cashFlow = buildCashFlowReport(state.ledger)` and
+uses only `cashFlow.postingCount > 0` for `grounding` and
+`cashFlow.netCents >= 0` to choose `no_action`/`change_plan`. Neither the
+report nor any bounded summary is persisted on the deliverable or returned by
+`manage_consultation status`; the agent sees only `documentKey`, `quality`,
+`basisDay`.
 
-- **Evidence (source-verified).** `registry.ts#REQUIRED_TOOL_ARGS` requires one of `documents|doc|documentIds` for `file_lender_package` (line 581), but the handler reads only `input['documents']` (`finance-credit.ts`, 615–617). `projectionArtifactId` is read (624–627) yet a call with only that key fails the required clause.
-- **Exact fix.** Read `documents ?? doc ?? documentIds` in the handler (normalizing a string or array), and add `projectionArtifactId` as an accepted alternative in the required-args clause.
-- **Positive regression.** `file_lender_package({projectionArtifactId:<verified id>})` reaches the handler and records the projection.
-- **Negative regression.** A bare `cash_flow_projection` name still returns `MISSING_DOCUMENT`.
+**Fix:** persist a bounded `projection` field on `ConsultationDeliverable`
+(e.g. beginning/ending cash, net cents, shortfall) derived from the report and
+return it on `status`/`consultationAlerts`. Keep it advisory and labelled
+with its basis day.
 
----
+**Regression scenarios:**
+- Positive: `manage_consultation action=status` returns the projection numbers
+  and the same artifact ID the lender gate resolves.
+- Negative: a caller-supplied projection number cannot override the persisted
+  value.
 
-## ACC-L3 — Consultation ids can be reused after cancel or pruning (Low)
+## ACC-06 — Medium — A low-quality accountant reply is a dead end after `resolve_second_opinion`
 
-- **Evidence (source-verified).** The id suffix starts at `retained.length` (503–506); cancelling removes a record (1579–1583) and pruning removes resolved records (327–364), so the next booking on the same day can recreate a retired id. Lender artifact ids embed the consultation id (`lender_doc:cash_flow_projection:<id>`), so a persisted artifact id can later resolve to a different consultation.
-- **Exact fix.** Persist a monotonic per-day sequence on `ConsultationState` (for example `nextId`) and use it for the suffix, or include the tick/requestKey hash in the id.
-- **Positive regression.** Cancel `CONSULT-0-1-1` and rebook on day 1: the new id differs from the cancelled one.
-- **Negative regression.** Ids remain unique and the retention cap still holds.
+**Where:** `src/farmbench/engine/consultation.ts#advanceConsultationNight`,
+`#resolveSecondOpinion`, `#resolveProjectionArtifact`; `MIN_PROJECTION_QUALITY`.
 
----
+**What current source does (source-verified):**
+`resolveSecondOpinion` supports `accountant: 'finance'` and writes
+`secondOpinion.cleared`, but it does not change the consultation's
+`deliverable.quality`. A reply whose `quality < 0.5` therefore remains
+inadmissible to the lender gate even after a "cleared" second opinion. The
+90-day duplicate-brief window also blocks the agent from re-asking the same
+brief.
 
-## ACC-L4 — Accountant standing-neutrality is undocumented (Low)
+**Fix:** either (a) treat a cleared second opinion as enough to re-derive the
+deliverable at a recalculated quality, or (b) return a specific code pointing
+to rebooking with a new brief and allow a re-request of the same brief after a
+low-quality reply. Document the recovery in `consultEnablingTool`.
 
-- **Evidence (source-verified).** The tool description states the lawyer is no-conflict and standing-neutral (`registry/consultation.ts`, 165) but says nothing for the accountant; `COUNTERPARTY` has no accountant key (`reputation.ts`, 16–40) and no accountant path calls `adjustReputation`.
-- **Exact fix.** Add "Accountant is no-conflict and standing-neutral: its advice changes no reputation band" to the description and to `lat.md/information-programs.md#Professional consultations`.
-- **Positive regression.** A schema/description test asserts the accountant sentence is present.
-- **Negative regression.** No reputation write is added; the counterparty graph is unchanged.
+**Regression scenarios:**
+- Positive: a low-quality reply after a cleared second opinion either becomes
+  usable or returns an explicit, recoverable code naming the next step.
+- Negative: an unresolved low-quality reply remains inadmissible.
 
----
+## ACC-07 — Medium — `prepaidApplied` in the accountant marker is not a prepayment
 
-## ACC-L5 — Ready-reply alerts carry a past deadline and omit the artifact (Low)
+**Where:** `src/farmbench/engine/consultation.ts#advanceConsultationNight`
+(`const prepaidApplied = Math.min(incomeCents, deductionsCents)`);
+`src/farmbench/engine/tax.ts#postUnderpaymentPenalty`.
 
-- **Evidence (source-verified).** `consultationAlerts`' shared fields always set `deadlineDay: request.arrivalDay` (1446), including resolved advice (1481–1500), and the advice card omits `deliverable.documentKey` and `taxDeliverables`. `AlertObservation` (observe.ts 2004–2041) does not declare the extra specialist fields the card returns.
-- **Exact fix.** Set `deadlineDay` only for pending requests; add `deliverableKey`, `taxDeliverableKeys` and `expiresDay` to the advice card; extend `AlertObservation` with the fields the consultation card actually emits.
-- **Positive regression.** A ready accountant card has no past deadline and names the projection artifact id.
-- **Negative regression.** A pending card still publishes the arrival deadline.
+**What current source does (source-verified):**
+`postUnderpaymentPenalty` parses the fifth `tax_filed` component as
+`prepaidAppliedCents` and charges 500 bps on `due - prepaidAppliedCents`. The
+accountant wrote `min(income, deductions)`, not the ledger's applied prepaid
+tax (`taxPrepaidCents` / `prepaidTaxCents`). This makes any penalty computed
+from the marker wrong (often zero).
 
----
+**Fix:** compute from the same prepaid authority `file_tax_return` uses
+(`taxPrepaidCents(state)`), or do not write a `tax_filed` marker at all
+(ACC-01).
 
-## ACC-L6 — Specialist accuracy/bias is not the shared information-source math (Low)
+**Regression scenarios:**
+- Positive: a marker written by the accountant with a known prepayment yields
+  the same shortfall as `file_tax_return`.
+- Negative: a marker with a non-numeric component is ignored/failed rather
+  than silently used.
 
-- **Evidence (source-verified).** `PUBLISHED_ADVICE_SOURCES` (`info-network.ts`, 51–132) lists eight information sources and no specialist. The consultation confidence formula (613–631) is separate from `adviceObservation` (429–468) and `adviceQualityMultiplier` (490–498), so the published specialist accuracy/bias cannot be compared or recomputed from the documented advice maths.
-- **Exact fix.** Document the consultation formula in `lat.md/information-programs.md#Professional consultations` and publish `adviceBiasScore(accuracy,bias)` in `status`, or register specialists as advice sources with their own kinds.
-- **Positive regression.** `status` reports the accountant bias score (0.86) and the formula is documented.
-- **Negative regression.** Existing information-source readouts are unchanged.
+## ACC-08 — Low — `verifiedProjectionDocumentKeys` is production-dead but documented as the lender gate
 
----
+**Where:** `src/farmbench/engine/consultation.ts#verifiedProjectionDocumentKeys`;
+`lat.md/scheduler.md`; `file_lender_package`.
 
-## ACC-L7 — `taxDeliverables` is not validated by the consultation invariant (Low)
+**What current source does (source-verified):**
+`verifiedProjectionDocumentKeys` has no `src/` caller (only tests). The live
+gate calls `resolveProjectionArtifact` inside `file_lender_package`. The doc
+line in `scheduler.md` attributes the gate to the dead helper.
 
-- **Evidence (source-verified).** `assertConsultationState` (1565–1648) validates `deliverable` (kind, lender prefix, quality) but never `taxDeliverables`, so a malformed persisted election/filing key list passes the full invariant hub.
-- **Exact fix.** Extend `assertConsultationState`: each tax deliverable must have a known kind, basis day 1–365, quality 0–1, a document key matching its kind prefix (`tax_election:` / `tax_filed:`), and the list must be bounded (≤ 2).
-- **Positive regression.** A hand-built record with `taxDeliverables:[{kind:'tax_election', documentKey:'lender_doc:…', …}]` is rejected.
-- **Negative regression.** The engine's valid reply passes unchanged.
+**Fix:** either use the helper as the single admission authority or update the
+doc to point at `resolveProjectionArtifact`.
 
----
+**Regression scenarios:**
+- Positive: `verifiedProjectionDocumentKeys(state)` returns the same key set
+  the live `resolveProjectionArtifact` path admits for a resolved reply.
+- Negative: a stale or low-quality reply's key is rejected by both helpers.
 
-## ACC-L8 — Dead projection helper and stale documentation (Low)
+## ACC-09 — Low — Insufficient-funds rejection lacks an enabling tool
 
-- **Evidence (source-verified).** `verifiedProjectionDocumentKeys` (1690–1708) has no production caller (only tests; grep across `src/` finds the definition alone), while `lat.md/scheduler.md` (line 182) cites it as what "lets the lender gate verify". The live gate calls `resolveProjectionArtifact` instead. `lat.md/finance-night.md` (lines 25–49) also omits the consultation Night pass that the composer runs at `finance-system.ts` line 184.
-- **Exact fix.** Either call `verifiedProjectionDocumentKeys` from `file_lender_package` (making it freshness-aware per ACC-H2) or delete it and update `scheduler.md`; add the consultation pass and its ordering to `finance-night.md`.
-- **Positive regression.** A docs/source parity check fails if a cited symbol has no live caller.
-- **Negative regression.** No engine behavior changes from the documentation edit.
+**Where:** `src/farmbench/engine/consultation.ts#requestConsultation` (the
+`INSUFFICIENT_FUNDS` branch); `src/farmbench/tools/registry/consultation.ts`
+(request invoke maps failures to `{ specialistId }`).
+
+**What current source does (source-verified):**
+`requestConsultation` returns
+`{ ok: false, state, code: 'INSUFFICIENT_FUNDS' }` with no data; the handler
+returns `{ specialistId }`. Unlike `pay_estimated_tax` (which names
+`borrow_operating_line` and `requiredCents`), the accountant client cannot see
+the recoverable path from the rejection.
+
+**Fix:** include `requiredCents` and `enablingTool: 'borrow_operating_line'`
+in the rejection data and pass it through the handler.
+
+**Regression scenarios:**
+- Positive: a cash-poor request returns `INSUFFICIENT_FUNDS` with
+  `requiredCents` == 20,000 and `enablingTool == 'borrow_operating_line'`.
+- Negative: a funded request is unchanged.
+
+## ACC-10 — Low — `taxDeliverables` are not validated by the consultation invariant
+
+**Where:** `src/farmbench/engine/state/invariants-extra.ts#assertConsultationState`.
+
+**What current source does (source-verified):**
+The invariant validates `deliverable`, `contractReview`, `secondOpinion`,
+`expires*` and `adviceApplied`, but not the `taxDeliverables` array. A
+malformed entry (wrong kind, bad document key, out-of-range quality) passes
+the invariants, so a corrupted or legacy state is not caught at tick close.
+
+**Fix:** validate each `taxDeliverables` entry's `kind`, `basisYearIndex`,
+`basisDay`, `documentKey` prefix and `quality` range.
+
+**Regression scenarios:**
+- Positive: a malformed `taxDeliverables` entry fails `assertStateInvariants`.
+- Negative: a valid resolved accountant reply passes.
+
+## ACC-11 — Low — Booking after `close_period` in the same tick becomes a harness error
+
+**Where:** `src/farmbench/engine/consultation.ts#requestConsultation` /
+`#cancelConsultation` (`postLedgerEntry`); `src/farmbench/engine/ledger.ts`
+(`closedAtTick` guard); `src/farmbench/runner/dispatcher.ts`
+(`classifyToolError`).
+
+**What current source does (source-verified):**
+`postLedgerEntry` throws `TypeError` when `ledger.closed` and
+`clock.ticks <= ledger.closedAtTick`. `classifyToolError` classifies an
+unexpected `TypeError` as `HARNESS_ERROR`, so a same-tick
+`close_period` → `manage_consultation request` is recorded as a harness fault
+rather than a recoverable domain rejection.
+
+**Fix:** pre-check the ledger watermark in `requestConsultation` /
+`cancelConsultation` and return a specified code naming the next tick, or
+classify the closed-ledger rejection as a domain error in the ledger seam.
+
+**Regression scenarios:**
+- Positive: booking in the same tick after `close_period` returns a
+  non-harness rejection and leaves state unchanged.
+- Negative: booking in the next tick succeeds.

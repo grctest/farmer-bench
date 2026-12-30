@@ -1,20 +1,29 @@
-# Spray-hand stage 4 — Scheduling, capacity and fatigue
+# Stage 4 — Scheduling, capacity and fatigue
 
-**Result: Partial.** Evidence: source-verified.
+## Scope
+
+A standing duty places the worker on the right days; `workerAvailable` respects duties, work hours and fatigue; `runNightDomainPasses` advances rest/availability; a spray order cannot bind a worker already committed; fatigue/overtime changes injury risk; over-capacity queues with an enabling path.
+
+## Stage verdict
+
+**Partially functional** — availability/rest/fatigue/shift-cap and Night advancement are live; the spray standing duty is a dead-end blocker (SPRAY-04).
 
 ## Evidence matrix
 
-| Requirement | Source | Class |
-|---|---|---|
-| `setStandingDuty` places worker on right days with rotation | `workforce.ts#setStandingDuty` :343–413; `#advanceStandingDuties` :693–852 rotates by per-duty completion count | source-verified |
-| Spray duty books certified rotation | `workforce.ts#setSprayStandingDuty` :422–505 (requires skill ≥0.6 and seam specialty `spray_hand`, `workerAvailable`, shift cap) | source-verified |
-| `workerAvailable` respects duty, hours, fatigue | `labor.ts#workerAvailable` :499–509; `#workerWithinDailyShiftCap` :556–567; `workforce.ts#workerCommittedToSprayDuty` :512–524 | source-verified |
-| Night advances rest/availability | `labor-system.ts#createLaborSystem` (fatigue recovery :747, illness/injury decrement :713–727), `runNightDomainPasses` :520,628,1174; `tick.ts#runTick` labor slot | source-verified |
-| Double-booking refused | `operatorQualifiedForOperation` :320–322; `TRUCK_DOUBLE_BOOKING_CODE` analog for machines (`machinery.ts`) | source-verified |
-| Fatigue/overtime changes reliability/injury | `labor-system.ts#dailyLaborCycle` :164–196 (1.5× cap), `safety-system.ts#safetyIncidentRate`, `heatInjuryFactor` | source-verified |
-| Over-capacity queues with activation path | `registry-work-orders.ts#maybeActivateCropWorkOrder`, code `QUEUED` + `enablingTool: activate_work_order` | source-verified |
-| **Spray duty hours/pay booked** | `advanceSprayStandingDuties` :596–691 records no hours; `dutyHoursForWorkerOnDay` :948 reads only care duties; `labor-system.ts:667–681` duty hours from that one function | source-verified — **SPRAY-07b** |
+| Layer | Detail | Source symbol | Evidence class |
+|---|---|---|---|
+| Availability gate | `workerAvailable` (employed, no injury/illness, no time off, fatigue < 90, hours <= 1.5× shift); `workerWithinDailyShiftCap`. | `engine/labor.ts#workerAvailable`, `workerWithinDailyShiftCap` | source-verified |
+| Fatigue | `fatigueGainForHours = 5*(hours-8)` capped 100; `NIGHT_FATIGUE_RECOVERY_POINTS = 12`; `updateWorkerDay` accrues pay/fatigue. | `engine/labor.ts#fatigueGainForHours`, `NIGHT_FATIGUE_RECOVERY_POINTS` | source-verified |
+| Night pass | `createLaborSystem` calls `runNightDomainPasses` (not exported) which runs `advanceDelegationNight` (→ `advanceStandingDuties`/`advanceSprayStandingDuties`), `advanceWorkerPerformanceNight`, `advanceLabourComplianceNight`, work-window, etc. | `engine/labor-system.ts#createLaborSystem`; `engine/delegation.ts#advanceDelegationNight`; `engine/workforce.ts#advanceStandingDuties` | source-verified |
+| Capacity | `capacityResourcesForState` derives crew `1 + employed`, serviceable machines/trucks; overhead reserve includes standing duty hours (`dutyHoursForWorkerOnDay`) and chores; `get_action_capacity` publishes the same budget. | `engine/scheduler/capacity.ts`; `tools/registry/scheduler.ts#get_action_capacity` | source-verified |
+| Spray duty | `setSprayStandingDuty` validates specialty/skill/availability; `advanceSprayStandingDuties` rolls attendance and docks reliability/morale on no-show/late; `workerCommittedToSprayDuty` blocks binding a spray order for the window. No completion path, no hours, no `gaps` row. | `engine/workforce.ts#setSprayStandingDuty`, `advanceSprayStandingDuties`, `workerCommittedToSprayDuty`; `engine/scheduler/index.ts#operatorQualifiedForOperation` | source-verified |
+| Queue / activation | No runnable machine/operator → order stays `QUEUED` with `enablingTool` (e.g. `activate_work_order`, `order_input`, `hire_worker`); `manage_workforce`/`rest_worker`/`advance_one_day` guide recovery. | `tools/registry-work-orders.ts`; `tools/work-order-planning.ts#withActivationView` | source-verified |
+| Injury/attendance | Night `rollInjury` uses `heatInjuryFactor` and `safetyIncidentRate`; `noShowProbFor`/`reliabilityScoreFor` drive duty attendance and task roll. | `engine/labor-system.ts`; `engine/task-assignments.ts#noShowProbFor`, `reliabilityScoreFor` | source-verified |
 
-## Trace
+## Trace summary
 
-`setSprayStandingDuty` → `state.extendedSystems.sprayStandingDuties` → Night `advanceStandingDuties` → `advanceSprayStandingDuties` rotates `roundCount`, rolls attendance via `noShowProbFor`, docks reliability/morale and emits `DUTY_NO_SHOW`/`DUTY_LATE`. Capacity reservation reads `dutyHoursReservedForState` (care duties only) and `workerCommittedToSprayDuty` at dispatch. Residual gap: spray duty completions never reach the day-scoped hour ledger that drives pay and fatigue, so a rostered spray shift is a capacity/payroll phantom.
+Fatigue and shift-cap gates are real and enforced at both booking and every scheduler tick (`operatorQualifiedForOperation` re-checks `workerAvailable` and `workerWithinDailyShiftCap`). Night recovery (`NIGHT_FATIGUE_RECOVERY_POINTS`) and work-window gates advance in `runNightDomainPasses`. The defect is the spray duty: it consumes a hand's spray eligibility for the duty window without producing a spray pass, hours, pay or completion record, and `run_round` cannot resolve a spray duty.
+
+## Findings referenced
+
+- SPRAY-04; SPRAY-10 (non-exported Night pass).

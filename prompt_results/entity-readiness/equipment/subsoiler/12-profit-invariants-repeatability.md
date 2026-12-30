@@ -1,39 +1,59 @@
-# Stage 12: Profit, invariants and repeatability
+# Stage 12 — Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable** — structural persistence and invariant placement are source-verified; no fixed-seed 365-day run was executed, so neither technical repeatability nor economic viability is claimed.
+**Stage verdict: Partially functional** — persistence, invariants and scoring
+hold in source, but technical reachability of the deep-rip effect is broken
+(SUB-01) and no fixed-seed 365-day probe was authorised, so economic viability
+is **not established**.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | full tool surface registered and provider-visible |
-| Reachable | PASS | opening fleet + baseline scenario; acquisition path available |
-| Executed | PASS | handlers → engine writers → scheduler/Night → ledger all have live callers |
-| Effective | PARTIAL | soil/fuel/cash variables change; two mechanic gaps (stages 5, 9) |
-| Observable and recoverable | PASS | observations, alerts, codes and enabling tools present |
-| Settled and durable | PASS | `runTick`, `postLedgerEntry`, `assertStateInvariants` enforce persistence |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed year run; no profitability claim |
+| Gate | Source (exact symbol) | Result | Evidence class |
+|---|---|---|---|
+| Tick wiring | `engine/tick.ts#runTick` (`CANONICAL_SYSTEM_ORDER`) | scheduler runs before agronomy before machinery; all phases execute | source-verified |
+| Ledger | `engine/ledger.ts#postLedgerEntry` + `postOnceKeyedLedgerEntry` | balanced journal; cash is recomputed from the ledger; once-keys protect repair/spill/sale | source-verified |
+| NAV | `engine/scoring.ts#scoreFarmRun` | machine resale + soil-quality `deepCompaction` sub-bucket + receivables; leased machines zero | source-verified |
+| Invariants | `engine/state/invariants.ts#assertStateInvariants` | runs on post-invoke state in `runner/dispatcher.ts`; machine id/binding/shed-reference checks | source-verified |
+| Cross-year carry | `soil-grading.ts#deepCompactionCarryover` | 90 % per crop year at absolute ordinals | source-verified |
+| Year-boundary state | `machine.layUpThroughYearIndex`, `leaseExpiryYearIndex/Day`, `deepCompaction`, `rootingDepthCm` | persisted on the machine/field; read after rollover | source-verified |
+| Second-cycle math | `applyMachineWear`, `machineHoursUntilService`, `machineMaintenanceCostCents` | condition/service reset on service; second pass repeats | source-verified |
+| Guard paths | stage 11 codes | all rejection paths are non-destructive | source-verified |
+| Economic viability | — | **not established**: no dispatcher probe, no seed run | — |
 
-## Trace (structural, source-verified)
+## Source-derived arithmetic (not a runtime claim)
 
-A full season's state transitions are wired: `buy_machine` (or lease) → `configure_machine` → `start_work_order` with validated `deep_till` settings → `activate_work_order` (150 hp floor) → scheduler productive hours and fuel posting → `applyFieldOperationCompletion` → Night machinery system (wear, calibration, odometer, lay-up, cold exposure, scheduled maintenance, lease return) → `sell_machine` / auction settlement → `scoreFarmRun` / `navCore`. `engine/systems.ts` registers `createMachinerySystem` in `createStandardSystems`; `engine/tick.ts#runTick` advances the four-phase clock, runs the canonical ordered system set and calls `assertSummaryInvariants` plus `assertStateInvariants` on the resulting state (lines 102–118). `runner/dispatcher.ts` additionally calls `assertStateInvariants` and `assertNoCatalogReferences` on post-invoke state (line 1620). `postLedgerEntry` (`engine/ledger.ts:150`) refuses unbalanced postings and honours once-keys across replay, so purchases, repairs, lay-up and sales post exactly once. Condition, compaction, rooting depth, fuel, inventory and resale all live in persisted `FarmState` slices that survive a tick, phase and year boundary (`layUpThroughYearIndex`, acquisition stamps, `lastColdExposureYearIndex`).
+- A 40-acre subsoiler pass at 3 m × 5 kph × 0.8 efficiency is ≈ 13.5 h.
+- At the 150 hp tractor's 14 L/h, that is ≈ 189 L, up to ≈ 217 L with the
+  15 % deep-till draft uplift.
+- At 120 ¢/L + 15 ¢/L delivery (no bulk tier at that volume), fuel is
+  ≈ 25,500–29,300¢ for the pass; 500 L and 1,000 L buys would earn 2 %/5 %
+  discount.
+- A 20-point repair on a 900,000¢-basis subsoiler quotes ≈ 180,000¢ dealer
+  (or ≈ 90,000¢ + parts at a qualified yard), before hours/age haircuts.
+- These numbers show the cost scale, not whether one seed's compaction relief
+  and crop response pay for them.
 
-A second-year path exists in principle: field `deepCompaction` / `rootingDepthCm`, machine condition/hours/resale and lay-up stamps are all persisted fields consumed on later reads; no helper in the loop is a one-shot in-memory value. The failure paths in stage 11 return the original state, so guard runs do not corrupt the season.
+## Repeatability and economic conclusion
 
-## Technical support vs economic viability
+1. **Exposed / Reachable** — the life cycle runs through tools except the
+   deep-rip settings (SUB-01).
+2. **Executed** — the scheduler, machinery, agronomy and scoring systems all
+   run in the canonical order each tick.
+3. **Effective** — a deep pass would reduce `deepCompaction` and raise
+   `rootingDepthCm`, changing harvest grading and NAV; a shallow pass would
+   not.
+4. **Observable** — the readouts carry the changed state and the alerts.
+5. **Settled** — cash, inventory, NAV and receivables post once; invariants
+   hold.
+6. **Repeatable** — the state persists across a year boundary and a second
+   cycle repeats.
 
-- **Technical support (source-verified, partial):** every named symbol in the prompt has a live caller; the loop is real rather than record-only. The two open mechanic gaps (condition-blind deep relief, depth-blind capacity) mean the simulated consequence of a deep pass is incomplete, but the loop does not crash or mint cash on rejection.
-- **Economic viability (not verifiable):** no seed was run. Source arithmetic shows the high-draft diesel path (`deepTillFuelUpliftPct`, `tillagePolicyFor.fuelMultiplier`, delivered 120c+15c/L with bulk tiers) is charged against the compaction benefit, and that a used purchase mints NAV far below price paid ([SUB-USED-NAV](../findings-and-fixes.md)). Neither a single seed nor a reference margin was used to declare the subsoiler profitable; the recorded `subsoiler-audit-2026` / `reference` / `baseline` / 365-day decision is bookkeeping only.
+**Economic result: not established.** A fixed-seed 365-day public-dispatcher
+probe was not run (no operator authorisation); generic reference margins are
+not evidence for this entity.
 
-## Resolved since prior audit
+## Open blockers by severity
 
-- Invariants post-invoke from `runner/dispatcher.ts` — **Resolved**.
-- F-EQ-02, lay-up tool, deep-till settings/fuel seam, cold-exposure cap — **Resolved** (see [findings-and-fixes.md](../findings-and-fixes.md)).
-
-## Findings
-
-- [SUB-CONDITION-RELIEF](../findings-and-fixes.md) — High (affects measured relief / repeatability of the agronomic result).
-- [SUB-DRAFT-CAPACITY](../findings-and-fixes.md) — Medium (affects seasonal time and fuel economics).
-- [SUB-USED-NAV](../findings-and-fixes.md) — Medium (affects NAV/economic reconciliation).
-
-Back to the [pack index](../README.md).
+- Critical: SUB-01 (deep-rip settings unreachable from the public tool).
+- Medium: SUB-02 (condition-blind deep relief), SUB-03 (calibration uplift
+  not on the tank draw).
+- Low: SUB-04, SUB-05, SUB-06, SUB-07.

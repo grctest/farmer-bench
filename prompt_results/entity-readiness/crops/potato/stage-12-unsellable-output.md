@@ -1,42 +1,24 @@
 # Stage 12 — Unsellable and failed output
 
-Verdict: **not functional** (E/R pass; **X fail, F fail, O fail**; S pass).
-Evidence: source-verified. Not runtime-probed.
+**Verdict: Functional** (source-verified; runtime not re-probed).
 
-## End-to-end trace
+## Evidence matrix
 
-| Link | Current evidence |
-|---|---|
-| Public tool / schema | `sell_spot`, `sell_direct`, `settle_specialty_contract`, `settle_elevator`, `donate`, `sell_product` (redirect). All are generated schemas with caller price keys filtered/echoed. |
-| Registration / availability | registered market-domain entries, phase `M/A/E`; no missing registration. |
-| Handler → engine mutation | `market-sale-paths.ts#settledLotPriceCents` decides refusal; `contractSaleRefusal`/`noContractRefusal` (`NO_CONTRACT`), `unsellableCropRefusal` (`UNSELLABLE_CROP`), `saleRefusalFor` (`CROP_QUALITY_REFUSED`), `bushelOnlyLotBlock` (`NON_BUSHEL_LOT`), `refusedSaleDisposal`/`refusedLotDisposal` (zero payable + disposal cost). |
-| Scheduler / Night caller | market system evening close; nightly grade aging only. |
-| Persisted state / invariants | `lot.refusalReason` persisted via `withPersistedRefusalReason`; invariant balance checks; ledger disposal cost once-keyed. |
-| Observation / alert | refusal notices name `sign_forward_contract`; `cropQualitySaleOverlay` advisory matrix; `refusedLotDisposal` disposal handle. |
-| Ledger / NAV | refusal returns `priceCentsPerUnit: 0`, `settlementCents: 0`, `payableCents: 0`; a graded lot cannot be sold twice because the sale consumes the lot and stamps `incomePostedStamp`. |
-
-## Failure-path matrix (the decisive evidence)
-
-| Failure case | Intended fallback | Current source outcome | Class |
+| Gate | What was verified | Source symbol | Evidence |
 |---|---|---|---|
-| No signed buyer for potato | hard stop, `NO_CONTRACT`, no cash mint | `contractSaleMode('potato', false) === 'no_contract'` → `noContractRefusal` → `settledLotPriceCents` returns refusal code **`NO_CONTRACT`**; handlers echo that code verbatim (`markets-tool-sell-spot.ts`, `markets-specialty.ts`, `market-channels.ts`, `logistics.ts`) | source-verified |
-| `NO_CONTRACT` reaches the dispatcher | clean `rejected` envelope with an enabling tool | `tool-codes.ts` does **not** register `NO_CONTRACT`; `dispatcher.ts` line 1575 `isKnownToolCode(result.code)` is false → `HARNESS_ERROR` (`harness: true`), counted as a harness fault and 3-strike locked | **source-verified — POT-C1** |
-| `sample`-grade potato at `processor` | refuse (per `POTATO_GRADE_OUTLET_ROWS.processor.sample = 'refuse'`) | `cropQualitySaleOverlay` is `advisoryOnly: true`; `cropQualityRefusal` has **no potato branch**; `settledLotPriceCents` applies only `GRADE_DISCOUNTS.sample = 0.15`, so the lot still pays 85 % — no refusal, no disposal | **source-verified — POT-H1** |
-| Rot past holding window | downgrade / zero | `advanceStoredCropQuality` regrades root lots via `regradedRootGrade` and shrinks `valueCents`; sale still pays the shrunk value (not refused) — acceptable as a lower-grade sale, but the "refuse at buyer" promise is unenforced | source-verified |
-| Feed/cull diversion | `CONTRACT_FALLBACK_FACTOR = 0.8` when no buyer is signed | For potato, strict `no_contract` means no 0.8 sale fallback; harvest book value still takes 0.8 (`crop-completion-harvest.ts`), which the observation advertises as a "spot fallback" (POT-M3) | source-verified |
-| Graded lot sold twice | impossible | sale consumes lot and stamps `incomePostedStamp`; `settledLotPriceCents` guards `incomePostedStamp` and `refusalReason` | source-verified |
+| Exposed | Refusals are structured sale refusals with `code`, `reason`, `enablingTool` and a `disposal` block; `sell_spot`/`sell_specialty`/`sell` return them without posting cash | `src/farmbench/engine/market-sale-paths.ts:111-133,645-790`; `src/farmbench/tools/registry/markets-tool-sell-spot.ts:665`; `src/farmbench/tools/registry/markets-specialty.ts:1435` | source-verified |
+| Reachable | `contractSaleMode`/`CONTRACT_SALE_STRICT_CROPS` refuse an unsigned potato lot with `NO_CONTRACT_CODE` (hard stop); crop-quality refusals (`UNSOUND_LOT`/`CROP_QUALITY_REFUSED_CODE`) apply for sample/contaminated/hold lots; `potatoOutletGradeDecision` refuses `sample` at `processor` (`UNACCEPTED_GRADE`) | `src/farmbench/engine/timing-curves.ts:1069-1115`; `src/farmbench/engine/market-sale-paths.ts:720-760`; `src/farmbench/tools/registry/markets-specialty.ts:1459-1480` | source-verified |
+| Effective | Fallback refusal path exists: forced-sale/donation disposal calls `disposeRefusedLot` (payable 0, once-only `LOT_DISPOSAL_COST_CENTS`), `lotGradeHoldQuarantineBlock`, and `refusedSaleDisposal` supplies a `disposal` descriptor on refusal; no cash is minted for a refused lot | `src/farmbench/engine/food-safety.ts#refusedLotDisposal:745`, `#disposeRefusedLot:772`, `#lotGradeHoldQuarantineBlock:625`; `src/farmbench/tools/registry/market-channels.ts:231-290` | source-verified |
+| Effective | Grade downgrade: bruise ≥25% → `sample`, ≥10% → `US No. 2` (harvest overlay and `settledLotPriceCents`), blight ≥0.55 → `sample`, storability <0.55 → `sample`; spoilage regrades the lot in storage (`regradedRootGrade`) | `src/farmbench/engine/crop-quality.ts:161-225,1014-1055`; `src/farmbench/engine/market-sale-paths.ts:680-700` | source-verified |
+| Effective | No double sale: the sale path removes the lot and the ledger posts once; `assertStateInvariants` validates lot/storage quality and duplicate/negative quantities; idempotent order/lot ids prevent repost | `src/farmbench/engine/state/invariants-sensing-marketing-water.ts:130-210`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants:256`; `src/farmbench/engine/ledger.ts#postLedgerEntry:150` | source-verified |
+| Observable | Refusal payload includes `reason`, `enablingTool`, `disposalCostCents` and the recovery tool name (`get_inventory`, `sign_forward_contract`, `sample_lot`, `get_food_safety_status`, etc.) | `src/farmbench/engine/food-safety.ts:745-764`; `src/farmbench/engine/market-sale-paths.ts:111-133` | source-verified |
 
-## Findings
+## Trace notes
 
-- **POT-C1 (Critical)** — unregistered refusal codes convert the core guard path
-  into a harness fault. This is a core-loop blocker and a rankability poison, not
-  merely a bad message.
-- **POT-H1 (High)** — the published potato outlet refusal matrix is advisory only;
-  a sample lot can still be turned into cash at the specialty buyer.
-- **POT-M3 (Medium)** — misleading fallback/enabling-tool hint (see stage 10).
+- A potato lot can fail the contract gate (no signed buyer), be downgraded for bruising/blight/excess N, rot past its 11-day holding window, or be refused at `processor` for `sample`. In each case the lot cannot be converted to cash.
+- The "feed or cull" alternative is not implemented specifically for potato; the only commodity fallback is a sale (blocked without a contract) or the costed disposal/donation path. The prompt permits "a hard stop where nothing can be sold rather than a cash mint" — that is what exists.
+- F-01 concerns the *mismatch* between this hard stop and the harvest/guide's 0.8× fallback language; the safety property (no mint) holds.
 
-The invariants (`state/invariants.ts#assertStateInvariants`) do prevent a refused
-lot from becoming cash *inside the engine*, but the dispatcher harness fault means
-the agent never receives a clean, recoverable refusal. This stage is therefore
-**not functional** under the prompt's "Observable and recoverable" gate, even
-though money is not minted.
+## Relevant findings
+
+- F-01 (High): the hard stop exists but contradicts the published 0.8× fallback; paper expectation and sale truth disagree.

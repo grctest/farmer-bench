@@ -1,48 +1,23 @@
-# Stage 5: Settlement
+# Stage 5 — Settlement
 
-Verdict: **Partially functional** · Evidence class: **source-verified** (static; no runtime probe)
+## Scope
 
-## Persona / evidence frame
+`buildSettlementTicket` prices the persisted grade and moisture once, and NAV counts the lot once.
 
-Seed 1, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed). No runtime observation is claimed.
+## Trace (evidence class: source-verified)
 
-## Complete trace
+| Element | Detail |
+|---|---|
+| Public tool | `settle_elevator` (`src/farmbench/tools/registry/logistics.ts:1486`); `sell_spot` for the non-elevator spot path (`markets-tool-sell-spot.ts:123`); `get_storage_status` / `get_market` for the readouts |
+| Handler | `settle_elevator` derives `effectiveGrade` from the lot (plus `binGradeAfterMixing` and inspection reveals), computes `wetLotSettlementAdjustment` for shrink and drying, prices with `settledLotPriceCents` (which re-applies the persisted quality dock), then calls `sellSpotLot` with the state-derived price. It then builds one `settlementTicket` (`logistics.ts:2128`) and reconciles `ticket.netCents` against the cash the ledger actually posted; a variance fails closed as `SETTLEMENT_RECONCILIATION_FAILED`. |
+| Engine mutation | `buildSettlementTicket` (`src/farmbench/engine/elevator.ts:884`) is the single ticket authority: quantity × price minus shrink, drying charge, grade discount and dockage; `elevatorSettlementTicketId` (`elevator.ts:1177`) replays one receipt per lot. `wetLotSettlementAdjustment` (`market-sale-paths.ts:495`) computes shrink/drying from the catalog profile and credits `dryingFeePaidCents` capped at the gross fee. `sellSpotLot` consumes the single lot (`consumeInventoryQuantity`, `storage-logistics.ts:1036`) and posts the balanced ledger entry. |
+| Night caller | Night only ages the lot (`advanceStoredCropQuality`); settlement is an action-time mutation, not a Night writer |
+| Observation | The tool returns the itemized `settlementTicket` (gross, shrink, drying, grade discount, dockage, net), `ticketId`, `ignoredArgs`, and a reconciliation check |
+| Ledger effect | Cash/receivables debit, `crop_sales` credit, storage drying fee debit and any pre-paid drying credit net once; the sale removes the lot so it cannot be sold twice |
+| NAV | `computeNav` (`src/farmbench/engine/scoring.ts:1141`) sums `lot.valueCents` once for the inventory bucket (`collectRawSums`, `scoring.ts:852-861`) and applies `refusedLotNavHaircutCents` for refused lots. A sold lot is removed from `state.inventory` by `sellSpotLot`, so it is not counted again. |
+| Source symbols | `src/farmbench/engine/elevator.ts#buildSettlementTicket`, `#elevatorSettlementTicketId`, `#binGradeAfterMixing`; `src/farmbench/engine/market-sale-paths.ts#wetLotSettlementAdjustment`; `src/farmbench/engine/markets.ts#sellSpotLot`; `src/farmbench/engine/scoring.ts#computeNav` |
+| Evidence class | source-verified |
 
-| Aspect | Current-source evidence | Exact source symbol |
-|---|---|---|
-| Public tool | `settle_elevator` (haul → schedule → settle), `sell_spot`, `settle_specialty_contract`, plus co-op / community delivery. | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` (`name: 'settle_elevator'` at `:1406`, `haul_load` at `:946`, `schedule_delivery` at `:1298`); `markets-specialty.ts:807` |
-| Handler | Elevator handler computes grade discount, shrink, moisture disposition and the drying-fee credit from persisted lot state, then builds a line-item ticket and persists a replay-keyed receipt. | `logistics.ts:1636-1682`, `:1741-1765`, `:1930`, `:1995-2001`, `:2114-2116` |
-| Mutation | `buildSettlementTicket` prices the persisted grade/moisture once; `persistElevatorSettlement` writes one receipt row per payment; lot quantity is consumed once. | `src/farmbench/engine/elevator.ts#buildSettlementTicket` (`:922`), `#persistElevatorSettlement` (`:1237`), `#elevatorSettlementTicketId` (`:1215`) |
-| Night caller | No Night sale; settlement is on-demand. Year-boundary durability is via persisted settlement receipts and NAV recalculation. | `logistics.ts:1406`; `src/farmbench/engine/scoring.ts#computeNav` (`:1032`) |
-| Observation | `ScaleTicket` and ticket line items (gross, shrink, drying, grade discount, dockage, freight, handling, net) returned and reconciled. | `src/farmbench/engine/elevator.ts#ScaleTicket`; `#buildSettlementTicket` (`:906-914`) |
-| Ledger effect | Cash/income posted once via the state-derived receipt key; grade discounts are the rate-based `gradeDiscountFromPriceCents`. | `src/farmbench/engine/market-sale-paths.ts#gradeDiscountFromPriceCents` (`:384`); `logistics.ts:2114-2116` |
-| Exact source symbol | NAV counts the inventory lot once through `collectRawSums` (`sum lot.valueCents`); a sale removes the lot and posts cash. | `src/farmbench/engine/scoring.ts:771-779` |
+## Stage verdict
 
-## Gate matrix
-
-| Gate | Status | Evidence | Symbol |
-|---|---|---|---|
-| Exposed | Pass | Elevator and specialty settlement tools are registered | `logistics.ts#logisticsToolEntries`; `markets-specialty.ts:807` |
-| Reachable | Pass | Requires a real load/lot, same-day booking and per-destination receiving capacity | `lat.md/marketing-channels.md#Elevator and freight`; `logistics.ts#remainingReceivingBu` |
-| Executed | Pass | `buildSettlementTicket` prices persisted grade/moisture; receipt replay key derived from lot + day + work order | `elevator.ts:922`, `:1215`, `:1237` |
-| Effective | **Partial** | Grade discounts are rate-based and refused lots fall back through `contaminationDowngrade`; but the specialty ticket is priced without the shared effective-grade/hold gate (F-01), and the already-paid drying credit is elevator-only (F-02). | `market-sale-paths.ts:384`; `markets-specialty.ts:1259-1299`; `logistics.ts:1646-1663` |
-| Observable and recoverable | Pass | Line items reconcile to net; a retry echoing lot or receipt id is refused | `elevator.ts#buildSettlementTicket`; `#elevatorSettlementTicketId` |
-| Settled and durable | Pass | One receipt row per payment, buyer standing moved once; NAV recomputes from persisted state across the year boundary | `elevator.ts:1237-1244`; `scoring.ts:771-779` |
-| Repeatable and economical | **Partial** | Drying fee is charged once per batch (`dryerBatchOnceKey`), but the *credit* of the already-paid fee is applied only at the elevator outlet, so the same dried lot nets differently by channel (F-02). | `drying.ts#dryerBatchOnceKey`; `logistics.ts:1646-1663`; `markets-tool-sell-spot.ts:543-556` |
-
-## Trace notes
-
-- **Source-verified:** `buildSettlementTicket` is a pure line-item builder — gross and every deduction are named and the net is their exact sum; it does not invent a price (`elevator.ts:922-999`).
-- **Source-verified:** the elevator handler computes `dryingFeeAlreadyPaidCents` from `lot.dryingFeePaidCents` and subtracts it from the raw moisture-based fee so a lot dried on-farm is not billed twice at the elevator (`logistics.ts:1643-1663`).
-- **Source-verified (F-02):** `sell_spot` computes its drying fee from moisture above the gate (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:531-556`) and never reads `dryingFeePaidCents`; no credit exists outside `logistics.ts`. A lot dried on-farm but still above the elevator gate therefore pays the moisture fee again at `sell_spot` but not at `settle_elevator` — the same lot prices differently by outlet choice.
-- **Source-verified (F-01 shared):** because the specialty outlet settles without the shared gate, its ticket can exceed the value the other outlets would allow for the same lot.
-- **Source-verified:** NAV's inventory bucket sums each lot's `valueCents` once (`scoring.ts:771-779`); a completed sale consumes the lot and posts cash once, so NAV does not double-count the lot.
-
-## Findings
-
-**F-01 (High, shared)** and **F-02 (Medium, this stage)**. See [findings-and-fixes.md](findings-and-fixes.md).
-
-## Resolved since prior audit
-
-- `elevatorSettlementTicketId` / `persistElevatorSettlement` still stamp one gate-bound receipt — re-verified at `elevator.ts:1215` and `:1237`. Not re-reported as open.
-- No change to the drying-fee credit since the prior audit: the `dryingFeeAlreadyPaidCents` credit still appears only in `logistics.ts`; re-verified by repository-wide search. F-02 is re-reported as open.
+**Fully functional on the elevator path (source-verified); settlement credit is partial across outlets (F2).** The ticket prices the persisted grade/moisture once and reconciles to posted cash; NAV counts the lot once. Prepaid drying credit is only applied at the elevator/spot-with-elevator outlet, and it is not consumed after being credited (F2). Not runtime-probed.

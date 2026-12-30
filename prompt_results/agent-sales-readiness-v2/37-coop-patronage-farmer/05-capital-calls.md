@@ -1,92 +1,85 @@
-# Stage 5 - Capital calls: does `settleDueCoopCapitalCalls` remove real cash on the due date?
+# Stage 5 — Capital calls
 
-**Question:** does `settleDueCoopCapitalCalls` remove real cash on the due date?
+*Does `settleDueCoopCapitalCalls` remove real cash on the due date?*
 
-**Stage verdict: PASS WITH FINDINGS.** A due call really debits cash and credits co-op equity, and
-the ledger and `finance.cashCents` stay reconciled. But the documented "one authoritative call per
-crop year" is not enforced: the same year's call id can be scheduled and paid repeatedly.
+## Design intent
 
-## Authorities
+- `lat.md/community-welfare.md:37`: calls are 10% of equity
+  (`COOP_CAPITAL_CALL_PCT`), issued on day 30 with a 14-day notice window.
+- `lat.md/finance.md:25`: the Night lending pass calls
+  `settleDueCoopCapitalCalls` immediately before `settleOverdueCoopCalls`,
+  `scheduleEngineCoopFailure` and `writeDownCoopFailure`.
+- `lat.md/finance.md:31`: `coop_capital_call` debits `coop_equity` and credits
+  `cash`, so a paid call does not leak value.
 
-- **Doc:** `lat.md/community-welfare.md#Cooperatives` - "calls are 10% of equity per
-  `COOP_CAPITAL_CALL_PCT`, issued on day 30 with a 14-day notice window".
-- **Doc:** `lat.md/finance.md#Credit and debt` - "A co-op capital call has one authoritative id per
-  crop year (`COOPCALL-ENGINE-<year>`), shared by the engine producer and
-  `schedule_coop_capital_call`, so a second call for the year is refused."
-- **Doc:** `lat.md/finance-night.md#Lending and covenants` - `settlementSweepsNight` runs the co-op
-  helpers in order.
+## Source-verified
 
-## Live-caller chain (source-verified)
+- Terms: `src/farmbench/engine/coop-system.ts#coopCapitalCallTerms` (line 102)
+  derives `COOP_CAPITAL_CALL_PCT` (0.1) and `COOP_CAPITAL_CALL_NOTICE_DAYS` (14)
+  from state; callers cannot set size or date.
+- Engine producer: `src/farmbench/engine/coop-system.ts#scheduleEngineCoopCapitalCall`
+  (line 125) issues `COOPCALL-ENGINE-<year>` once per year when day ≥ 30 and
+  equity > 0.
+- Settlement: `src/farmbench/engine/coop-system.ts#settleDueCoopCapitalCalls`
+  (line 536) matches the due item, gates on `coopMembershipActive`, and posts
+  `coop_equity` debit / `cash` credit.
+- Default path: `src/farmbench/engine/coop-system.ts#settleOverdueCoopCalls`
+  (line 423) → `applyCoopCallDefault` (line 212) after the deferral cap; this
+  can escalate to `scheduleEngineCoopFailure` (line 159) on day 365.
+- Night caller chain: `src/farmbench/engine/finance/lending-night.ts` lines
+  162–166 (`settlementSweepsNight`), invoked from
+  `src/farmbench/engine/finance-system.ts` → `settlementSweepsNight`.
+- Agent tools: `src/farmbench/tools/registry/finance.ts#schedule_coop_capital_call`
+  (line 2518), `#coop_capital_call` (line 2354), `#pay_coop_call` (line 2757).
+- Upcoming obligations: `PAYABLE_SCHEDULED_KINDS` in
+  `src/farmbench/engine/finance/obligations-night.ts` (line 52) includes
+  `coop_capital_call`.
 
-- `src/farmbench/engine/finance/lending-night.ts:115-119` in `settlementSweepsNight`:
-  `scheduleEngineCoopCapitalCall -> settleDueCoopCapitalCalls -> settleOverdueCoopCalls ->
-  scheduleEngineCoopFailure -> writeDownCoopFailure`.
-- `src/farmbench/engine/coop-system.ts:119` `scheduleEngineCoopCapitalCall`: on day 30 with
-  `equity > 0`, guarded by application key `coop_call_scheduled:<year>` and scheduled id
-  `COOPCALL-ENGINE-<year>`; terms from `coopCapitalCallTerms` (`:96`, 10% of equity, due +14 days).
-- `coop-system.ts:502` `settleDueCoopCapitalCalls`: matches due-day items, defers 7 days when cash
-  is short (cap `COOP_CALL_DEFERRAL_CAP = 3`), otherwise posts `coop_equity` debit / `cash` credit
-  and updates `finance.cashCents` from the ledger (`:578-624`).
-- `coop-system.ts:417` `settleOverdueCoopCalls` -> `coop-system.ts:206` `applyCoopCallDefault`
-  after the deferral cap.
-- Tools: `coop_capital_call` (`finance.ts:2220`), `schedule_coop_capital_call` (`:2384`),
-  `pay_coop_call` (`:2602`).
+## Runtime-probed (`--seed 1`)
 
-## Probe evidence (runtime-probed, `--seed 1`)
+`run/probe-coop-season.output.txt`:
 
-```
-schedule_coop_capital_call {callPct:0.5, dueDay:1}
-  -> OK {id:"COOPCALL-ENGINE-0", callCents:10000, callPct:0.1, dueDay:15,
-         dueYearIndex:0, ignoredArgs:["callPct","dueDay"]}
-coop_capital_call {}
-  -> OK {callId:"COOPCALL-ENGINE-0", callCents:10000, deferrals:0, deferralCap:3}
-cash 9,900,000 -> 9,890,000 ; equity 100,000 -> 110,000 ; NAV 22,496,000 -> 22,494,500
-```
+- Day-30 Night: scheduled `{ id: "COOPCALL-ENGINE-0", dueDay: 44,
+  dueYearIndex: 0, amountCents: 10000 }`.
+- Day-44 Night: posting
+  `Co-op capital call COOPCALL-ENGINE-0`: **debit `coop_equity` 10,000, credit
+  `cash` 10,000**. Persisted equity 100,000 → 110,000; NAV `coopEquity` 85,000 →
+  93,500; `COOP_CAPITAL_CALL` notice filed; scheduled item removed.
 
-The NAV change is `-1,500`: the 10,000c of cash converted into equity is worth 8,500c at the 15%
-haircut. That is the correct illiquidity cost, not a leak.
+`run/probe-coop-call-tools.output.txt` (agent tool path):
 
-## Findings
+- `schedule_coop_capital_call` ignored caller `callPct:0.5` and `dueDay:2`
+  (reported in `ignoredArgs`), derived `callCents:10000`, `callPct:0.1`,
+  `dueDay:15` (day 1 + 14).
+- A second schedule returned `CALL_ALREADY_SCHEDULED`.
+- `coop_capital_call { defer: true }` shifted the due day 15 → 22, recorded
+  `deferrals: 1`, and moved no cash.
+- `coop_capital_call` (no defer) paid it: **cash −10,000, equity +10,000**.
 
-### C1 [Medium] The "one call per crop year" rule is not enforced
-`schedule_coop_capital_call` refuses only while a call for the year is still outstanding
-(`coop-system.ts` `existing` check in the tool, `finance.ts:2441-2459`). Paying a call removes the
-scheduled item and writes no year marker, so the tool can schedule the same `COOPCALL-ENGINE-<year>`
-again, and the day-30 engine producer can schedule yet another after a tool-scheduled call was paid
-early (it checks only `applications` and the scheduled id, `coop-system.ts:127-132`). Probe: three
-schedule+pay cycles in one crop year all returned OK, moving equity `100,000 -> 110,000 -> 121,000 ->
-133,100` and cash `9,900,000 -> 9,866,900`.
-**Fix:** on settlement, write `coop_call_paid:<year>` (or keep a settled-call record), and have both
-`scheduleEngineCoopCapitalCall` and `schedule_coop_capital_call` refuse when it exists. Add a
-regression test for "pay then reschedule".
+## What works
 
-### C2 [Medium] A call still settles after the member has left or the co-op has failed
-`settleDueCoopCapitalCalls` only checks `coop !== undefined` (`coop-system.ts:514-515`). `leave_coop`
-and `writeDownCoopFailure` keep the co-op object (they zero shares/equity but do not clear scheduled
-calls), so a later due call charges the ex-member and re-creates equity. Probe after a failure:
-`schedule_coop_capital_call -> OK {callCents:25}`, `coop_capital_call -> OK`, equity `0 -> 275`.
-**Fix:** cancel scheduled calls on departure/failure (or gate settlement on `membershipShares > 0`
-and no `failedYearIndex`), and state in the departure result which obligations survive.
+- The engine issues the call on day 30 and settles it on the due date with real
+  cash leaving the ledger.
+- Caller-supplied `callPct` and due dates are rejected/ignored and the
+  engine-derived terms are used.
+- Deferrals are persisted and bounded (cap 3).
+- The default path and failure escalation exist and are wired in the same Night
+  sweep.
 
-### C3 [Low] The engine call depends on being a member on day 30
-`scheduleEngineCoopCapitalCall` runs only when `clock.day === 30` and equity is positive. A member
-who joins later in the year never receives an engine call that year, and a member whose equity is
-zero on day 30 (for example after a failure) never receives one again. The tool path still works,
-so this is a cadence asymmetry rather than a blocker.
-**Fix:** issue on the first Night at or after day 30 that has no call marker for the year, or
-document the day-30-only rule in `lat.md/community-welfare.md`.
+## What is broken or missing for an agent
 
-### C4 [Low] `coop_capital_call` pays any call regardless of due date
-The tool accepts an outstanding call with `dueYearIndex <= current year` and ignores `dueDay`
-(`finance.ts:2249-2255`), so a member can pre-pay. That is convenient and not a leak (cash becomes
-equity at the haircut), but it is another path that bypasses the deferral clock.
-**Fix:** document early payment explicitly, or require `dueDay <= clock.day` unless `prepay:true`.
+1. **`coop_capital_call` and `schedule_coop_capital_call` do not gate on
+   `coopMembershipActive`.** They only check `coop !== undefined`. After a
+   failure or departure a member can schedule a call that
+   `settleDueCoopCapitalCalls` will then refuse to settle (it returns early on
+   `!coopMembershipActive`), leaving a permanently unsettled scheduled item.
+   *Fix:* use `if (!coopMembershipActive(state))` in both handlers and return
+   `PRECONDITION_FAILED` with `enablingTool: join_coop`.
 
-## Verified working
+2. No functional defect on the due-date cash removal itself.
 
-- **runtime-probed** Real cash removal, real equity credit, reconciled ledger and cash, and a NAV
-  move equal to the haircut.
-- **runtime-probed** Caller `callPct`/`dueDay` do not size or date the call; they are echoed in
-  `ignoredArgs`.
-- **source-verified** `get_upcoming_obligations` lists the scheduled call before its due day
-  (`obligations-night.ts:55,126-145`; asserted by `tests/unit/tools/wave-c-coop.test.ts:221-229`).
+## Fix summary
+
+| Severity | Location | Fix |
+|---|---|---|
+| P1 (shared with F1) | `src/farmbench/tools/registry/finance.ts#coop_capital_call`, `#schedule_coop_capital_call` | Gate on `coopMembershipActive(state)` instead of `coop !== undefined` |

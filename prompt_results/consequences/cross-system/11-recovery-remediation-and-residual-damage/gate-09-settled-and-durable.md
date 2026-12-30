@@ -1,31 +1,49 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-**Verdict: PASS**
-
-**Evidence class: source-verified.**
-
-Recovery cash, expense, indemnity and NAV post once per key and survive snapshots, replay and year rollover in the sampled paths.
+**Verdict: Functional (source-verified).** Recovery cash, expense, indemnity and NAV post once and survive snapshots, replay and year rollover. The ledger is balanced on every entry, once-keys persist in the posting journal, and snapshots store canonical state with a hash.
 
 ## Trace tuple
 
-| Settlement | Once authority | Ledger effect | NAV effect | Durability | Source symbol | Evidence |
-|---|---|---|---|---|---|---|
-| Any posting | balanced-posting guard + once keys | `postLedgerEntry` rejects unbalanced entries; `assertLedgerBalanced` re-checks the journal | cash and accounts feed NAV | Ledger rows content-addressed and hash-verified on read | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#assertLedgerBalanced`, `#postOnceKeyedLedgerEntry` | source-verified |
-| Repair | `repairLedgerOnceKey(machineId, jobId)` | `repairs` debit, `cash`/`inventory` credits | machine resale + cash | Once key retained in the ledger | `src/farmbench/engine/ledger.ts#repairLedgerOnceKey`; `#isRepairSettled` | source-verified |
-| Shop | charged at open | repairs/cash | condition + cash | Job record complete flag | `src/farmbench/engine/shop.ts#openRepairJob` | source-verified |
-| Drying fee | `dryerBatchFeeOnceKey(batchId)` | `storage` debit, cash credit | lot quantity/grade + cash | Batch record is immutable history | `src/farmbench/engine/drying.ts#dryerBatchOnceKey` | source-verified |
-| Drying fuel | `dryerBatchOnceKey(batchId)` | fuel expense/cash | cash | same | `src/farmbench/tools/registry/storage.ts` `dryBatch` | source-verified |
-| Custom work | `custom_work_completed:<order>:<machine>` funds marker checked before standing | `custom_work` income | standing + cash | `programsState.funds` persists | `src/farmbench/engine/finance.ts#customWorkCompletionKey`, `#isCustomWorkSettled` | source-verified |
-| Prevented planting | `pp_paid:<policy:event:year>` and acres keys | indemnity `other_income` | cash | funds markers persist | `src/farmbench/engine/insurance-engine.ts#preventedPlantingPaidKey`, `#preventedPlantingClaimKey` | source-verified |
-| Elevator terms | applied once before `buildSettlementTicket`; a second application throws | ticket net reconciled to posted cash | price | Settlement persisted per ticket | `src/farmbench/engine/elevator.ts#elevatorSettlementWithReputation` | source-verified |
-| Residue fine | product:lot:year once key | `fines` debit, cash credit | cash | `residueFinePosted` map + ledger key | `src/farmbench/tools/livestock/registry-livestock-sales.ts` residue branch | source-verified |
-| Replay identity | dispatcher idempotency map (`callId` + content digest of tool/args/phase/round) | cached envelope returned | unchanged | Per session; persisted once keys cover cross-session replay | `src/farmbench/runner/dispatcher.ts#invokeToolCore`, `#idempotencyKey` | source-verified |
-| Snapshot | `(run_id, tick, state_hash)` dedupe | n/a | n/a | `parseSnapshotRow` recomputes the hash and runs invariants | `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`, `#parseSnapshotRow` | source-verified |
-| Canonical identity | `stateHash = canonicalHash(state)` (uncached) | n/a | n/a | Key-order-independent canonical JSON | `src/farmbench/engine/facade.ts#stateHash` | source-verified |
+| Element | Evidence (source-verified) |
+|---|---|
+| Public tool/action and schema | All mutating recovery tools in gates 1–8; `close_period`, `get_balance_sheet`, `get_cash_flow_statement`, `file_tax_return`; `invokeTool` with optional `callId` |
+| Registration/availability predicate | As gate 1; tax/period tools have their own windows and guards |
+| Handler | Handler calls `postLedgerEntry`/`postOnceKeyedLedgerEntry` through `applyEffects` or directly; `invokeTool` returns `stateHash`/`navCents` |
+| Engine mutation | Ledger `postings` append; `finance.cashCents` derives from `accountBalanceCents(ledger,'cash')`; no handler writes cash independently of the ledger |
+| Scheduler/Night caller | `finance/*` Night passes post once-keyed; `waste-system` Night inspection once per day/duty; `insurance-engine.ts#settleDuePreventedPlanting` |
+| Persisted state | `ledger.postings` (`onceKey` field), `ledger.accounts`, `finance.cashCents`, `programsState.funds` markers, `extendedSystems.marketSalePaths.residueFinePosted` |
+| Observation/alert | `get_balance_sheet`, `get_cash_flow_statement`, `get_observation` postings; `assertStateInvariants` after every dispatcher mutation |
+| Recovery action | A replayed recovery returns `ALREADY_*`/`replayed:true`/`posted:false` and does not mutate state or post twice |
+| Buyer/disposal gate | Reputation and standing adjustments are once-keyed; `applyReputationTermsToSettlement` cannot be applied twice (`reputationAlreadyApplied` guard) |
+| Ledger/NAV settlement | `postLedgerEntry` validates balance (`debits === credits`), rejects postings at/before a closed tick, and short-circuits on an existing `onceKey`; `assertLedgerBalanced` checks global balance and unique once keys; `computeNav` reads the resulting state |
+| Exact source symbol(s) | `ledger.ts#postLedgerEntry`, `#postOnceKeyedLedgerEntry`, `#assertLedgerBalanced`, `#hasLedgerOnceKey`, `#repairLedgerOnceKey`; `finance.ts#customWorkCompletionKey`, `#isCustomWorkSettled`; `insurance-engine.ts#preventedPlantingPaidKey`; `facade.ts#stateHash`; `snapshot-storage.ts#writeSnapshotImpl`; `state/invariants.ts#assertStateInvariants`; `runner/dispatcher.ts#invokeTool` |
+| Evidence class | `source-verified` |
 
-## Verdict detail
+## Once-key inventory
 
-- Duplicate settlement is structurally prevented wherever a once key exists; the invariant also rejects duplicate once keys in one ledger (`assertLedgerBalanced`).
-- Year rollover changes only the clock (`src/farmbench/engine/clock.ts#advancePhase`), so once keys and held funds markers remain readable in the new year.
-- Two repeated-call sinks have no once key: sprayer cleanout (L-05) and waste collection (L-04). They are repeat invocations, not replays of an identical call (the dispatcher's idempotency map covers identical calls within a session), so they are recorded under gate 7 rather than as a settlement replay failure.
-- `writeSnapshotImpl` serializes once and uses the same bytes for JSON and SHA-256, so a snapshot cannot store a hash that disagrees with its payload.
+| Claim | Key | Guard |
+|---|---|---|
+| Repair | `repair:<machineId>:<jobId>` | checked before any state write; `REPAIR_ALREADY_PENDING` / `ALREADY_SETTLED` |
+| Drying fee | `dryerBatchFeeOnceKey(batchId)` | ledger once key; replay returns `OK replayed` |
+| Drying fuel | `dryerBatchOnceKey(batchId)` | ledger once key |
+| Cleanout | no keyed post; already-clean returns cost 0 | per-machine state idempotence |
+| Rinsate | `rinsateRecordIdFor(clock, machineId)` in `rinsate` | `ALREADY_CONTAINED` |
+| Residue test fee | one fee per test; retest once | `residueTestRetests < 1` |
+| Residue fine | `productId:lotId:yearIndex` key in `residueFinePosted` | one fine per year |
+| Waste duty | `wasteChargeOnceKey(...)` per day/duty | `chargeWasteDuty` once key |
+| Custom work | `custom_work_settled:<evidenceId>` | `isCustomWorkSettled` + ledger once key |
+| Prevented planting | `pp_paid:<dedupeKey>` | `settleDuePreventedPlanting` skips duplicates |
+| Repeat planting/cover credit | `coverMix` service credit year index | `serviceCreditPostedYearIndex` watermark |
+| Residue NAV bucket | computed each call, clamped ±10,000 | not persisted, so no double posting |
+
+## Snapshot / replay durability
+
+- `writeSnapshotImpl` serializes the whole state with `canonicalStringify`, hashes it with `sha256HexUtf8`, and reuses an existing row for the same `(runId, tick, stateHash)`.
+- `dispatcher.invokeTool` computes a content-addressed idempotency key plus optional `callId` fingerprint and returns the stored envelope for a replay; a conflicting `callId` is rejected with `CALL_ID_CONFLICT`.
+- `assertStateInvariants` runs after each mutation and on snapshot restore (run-store), keeping the persisted state consistent with ledger cash.
+- `stateHash` is deterministic; a refusal (unchanged state) keeps the same hash, which the envelope reports as `stateHashBefore`.
+
+## Caveats
+
+- No runtime replay was executed; these guarantees are proven from source ordering and guard checks.
+- `ledger.ts#closePeriod` closes at a tick watermark rather than a permanent lock; postings at or before the closed tick are rejected, so recovery cannot post into a closed period.

@@ -1,28 +1,72 @@
 # Stage 9 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable.** Mass-balance and cap invariants are source-verified and re-run every tick, and windrow age/ids and the mass ledger are year-boundary-safe by construction. No fixed-seed 365-day run was executed (not authorized), so terminal-state reachability, second-season repeatability and entity economics cannot be claimed. All evidence `source-verified` (static); no `runtime-probed` claim.
+_Evidence as of 2026-12-29. Seed `compost-windrow-audit-2026`, ruleset `standard`, standard opening (60 layers, Home Place 40 ac), horizon 365 days. Source-only; no runtime probe, so this stage is **not runtime-verified**._
+
+## Verdict
+
+**Not runtime-verified.** Invariants, NAV settlement, condition wear and year-rollover persistence are all source-wired, and the mass ledger is consistent. There is no fixed-seed 365-day run, so terminal-state and repeatability behaviour are not claimed. Source-derived arithmetic points to a **negative** economic result for the compost cycle at the opening scale because the amendment path charges 4,200 c/acre regardless of how little compost is returned.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
+| Gate | Status | Evidence (class) |
 |---|---|---|
-| Mass ledger reconciles facilities vs fills/draws | `manure-storage.ts#withMassDelta:234-249`; `state/manure-invariants.ts#assertManureStorageMassConservation:322-375` | source-verified |
-| Caps enforced from imported constants (prior F-04 resolved) | `manure-invariants.ts:7-11,357-363`; `invariants-extra.ts:71-73,1398-1401` | source-verified |
-| Per-tick invariant enforcement | `tick.ts#runTick:109-118` | source-verified |
-| Year-boundary-safe age/id/expiry | `manure-storage.ts:646-649,887-896,910`; `soil-amendments.ts:305-318` | source-verified |
-| Facilities priced in NAV; windrows absent | `scoring-nav-helpers.ts#manureFacilityNavValueCents:46-58`; `scoring.ts:789,995` | source-verified (CW-05) |
-| Cost bands exist | `manure-storage.ts:110,318-324,725`; `soil-amendments.ts:32` | source-verified |
-| No 365-day run / no economics conclusion | audit method + limits | source-verified |
+| Mass invariants enforced on every tool result | Pass | `assertManureStorageMassConservation` (`state/manure-invariants.ts:322-375`) and `assertManureStorageState` (`state/invariants-extra.ts:1500`) registered in `assertStateInvariants` (domain 'manure storage', `state/invariants.ts:205-209`) and called by the dispatcher (`dispatcher.ts:1660`) — source-verified |
+| Facility NAV is carried once | Pass | `manureFacilityNavValueCents` = registration cost × condition/100 (`scoring-nav-helpers.ts:54-66`); included in `structures` and exposed as `manureFacilityNavCents` without double counting (`scoring.ts:882-890`, `:964`, `:1102`) — source-verified |
+| Condition decays across the year | Pass | `structuresWearNight` reduces `conditionPct` by 0.5 on every 30th day (`finance/structure-wear-night.ts:15-45`); NAV follows — source-verified |
+| Ledger posts once per event | Pass | registration, overflow, haul, cure labour and amendment each post once; `manureOverflowMarks`/`saleSettled`/`curedOnYearIndex` guard repeats — source-verified |
+| State survives the year boundary | Pass | `extendedSystems` survives `clock.ts:140`; windrows, ledger and condition persist — source-verified |
+| Second cycle works (source) | Partial | after apply the windrow is removed and a new one can be built; a new farm-year doesn't reset levels. Reachable in source, but unexercised (no probe) and the sheep/dog trap (CW-01) can block the slot for the rest of the run — source-verified |
+| No harness fault on the normal path | Pass (source) | handlers return `{ ok:false, code }` rather than throwing for expected failures; invariant throws are converted to `VALIDATION_ERROR` (`dispatcher.ts:1660-1676`) — source-verified |
+| Fixed-seed 365-day terminal state | Not verified | no probe performed; prompt authorisation not granted |
+| Technical support vs economic viability separated | Pass | below — technical wiring is mostly source-verified; economics is arithmetic only |
+
+## Source-derived economics (not a probe)
+
+Assumptions: standard opening, 60 layers, 40-acre field, no starting storage seam, no new herd purchase.
+
+| Line | Value | Source |
+|---|---|---|
+| Daily manure | 60 × 0.025 = **1.5 kg/day** | `manure-storage.ts:525`; `calibrated-livestock.ts:103` |
+| Annual manure | **547.5 kg/year** | arithmetic |
+| Store registration (1,000 kg stockpile) | 1,000 × 0.4 = **400 c** | `manure-storage.ts:309-316` |
+| Windrow build after ~300 days | 500 kg feedstock → 275 kg finished, 225 kg lost | `COMPOST_FINISHED_SHARE` 0.55 |
+| Turn labour (3 turns) | 4.5 h owner budget at the tool | `COMPOST_TURN_LABOUR_HOURS` 1.5 |
+| Cure cash charge | (4.5 + 2) h × 2,168 c/h = **14,092 c** | `advanceManureStorageNight`, `COMPOST_LABOUR_CENTS_PER_HOUR` |
+| Soil-amendment charge | 40 ac × 4,200 c/ac = **168,000 c** | `applySoilAmendment`; `soil_amendment.json` |
+| Total cycle cost (excl. registration) | **≈ 182,092 c (≈ $1,820.92)** | arithmetic |
+| Amendment N credit | 18 kg/ha × 16.19 ha ≈ **291 kg N** | `AMENDMENT_PROFILES.compost.nitrogenCreditKgHa` |
+| Raw feedstock N/P/K | ≈ 0.36 kg N/ha (negligible) + P/K | `calculateManureNutrients` |
+| Illustrative N value at ~$1.21/kg N | ≈ **35,300 c** | external reference (not engine) |
+| Net on the amendment path | **≈ −147,000 c** | arithmetic |
+| Export alternative (547.5 kg at 2 c/kg) | 1,095 c revenue minus 185 c/km freight; break-even ~5.9 km | `soil_amendment.json`/`livestock.json`; `freight.ts:17` |
+
+The dominant term is the **mass-independent 4,200 c/acre amendment charge** (CW-06): a 1-kg windrow and a 10,000-kg windrow on a 40-acre field both cost 168,000 c. The regulation/overflow side is small in comparison. Therefore the entity is **technically wired but economically negative at opening scale**, and the only positive outlet (haul-sale) requires a 22,680 kg truckload (`MANURE_KG_PER_LOAD`) that the 60-layer opening cannot reach in one season.
+
+## Repeatability caveats
+
+- A windrow built after day ~305 cannot cure within the 365-day horizon (needs 60 days age): the latest safe build day is ~305, and the last viable third turn ~day 283.
+- With the 12-windrow cap active across years and only `apply` able to remove a windrow, a single CW-01 stranded windrow permanently consumes one slot.
+- The 24-haul cap resets per `yearIndex` via `haulsForYear`, so export capacity is repeatable year to year.
 
 ## Complete trace
 
-- **Public tool/action + exact schema:** whole-season loop uses `manage_manure` (register/status/haul/sell/pile/turn/apply) plus `apply_manure`, `sell_bulk_lot`, `get_mmp_status`, `get_waste_status`, `file_report`, `end_day`, as needed. Schemas in stages 1–3 and 8.
-- **Registration and availability predicate:** `manage_manure` always visible in M/A/E; state-derived mutations require the relevant facility/windrow/field/cash. No hidden state needed beyond the persisted seams.
-- **Handler:** engine functions described in stages 2–5 and 8; owner-hour gates at the tool layer for `pile`/`turn` (`manure-storage.ts tool:76-117`).
-- **Engine mutation:** facility registration cost 1.2 / 0.8 / 0.4 c/kg capacity (`manure-storage.ts:318-324`); haul freight via `freightCostCents` with provisional 1.2 c/kg sale price (`:725,747-859`); windrow labour 1.5 h/turn + 2 h cure at `COMPOST_LABOUR_CENTS_PER_HOUR = loadedWageCentsPerHour()` (`:106-110`, posted at cure, CW-01); finished share 0.55 with the remainder as documented shrink (`:921-922`); amendment charge 4,200 c/acre from the catalog (CW-06). Fine bands: pit 12,000 / lagoon 18,000 / stockpile 8,000 c overflow (`:89-93`). These are real cost bands, not a profitability result.
-- **Scheduler/Night caller:** finance Night runs `structuresWearNight` (condition decay), `inspectionLotteryNight` (violation fines) and `advanceManureStorageNight` (fill/cure/overflow) in a fixed hash order (`finance-system.ts:159-193`). Waste Night fines accrue in `advanceWasteNightTick`.
-- **Persisted state and invariants:** `manureStorage` seam persists facilities, windrows, hauls and massLedger; age is `yearIndex*365 + day` so a year 1 pile remains age-consistent in year 2; windrow ids use cumulative feedstock + active suffix to avoid reuse after application (`:887-896,910`). `assertStateInvariants` at every tick (`:322-375`, `tick.ts:109-118`); amendment `untilYearIndex` carries the authored 365-day span across rollover (`soil-amendments.ts:305-318`). Retained hauls are year-scoped, so the 24/year cap resets (`haulManure:733-740,778-781`).
-- **Observation/alert:** `manage_manure status`, `get_mmp_status`, `get_waste_status`, `observation.manureReadiness` and the deadline notices provide the agent's recurring feedback loop (stage 7). No profitability readout exists for the windrow entity specifically.
-- **Ledger/NAV settlement:** one posting per event with once-keys where repeatable (overflow marks, cure `curedOnYearIndex`, haul settled lot, amendment same-day idempotency, MMP penalty marker). `manureFacilityNavCents` is a signed audit bucket inside structures, neutral when absent (`scoring.ts:145,224-229,789,995`); windrow assets and accrued turn-labour liabilities are not carried (CW-05).
-- **Exact source symbol:** `manure-storage.ts#withMassDelta`, `#advanceManureStorageNight`, `#buildCompostPile`, `#applyFinishedCompost`, `#manureFacilityRegistrationCostCents`; `state/manure-invariants.ts#assertManureStorageMassConservation`; `tick.ts#runTick`; `scoring-nav-helpers.ts#manureFacilityNavValueCents`.
-- **Findings:** CW-01 (Med, labour economics), CW-05 (Low, NAV), CW-06 (Low, charge semantics). **Technical support** and **economic viability** are reported separately; neither generic reference profitability nor a single seed establishes entity profitability, and no runtime run was performed.
+- **Public tool / action and exact schema:** `manage_manure` (all actions), `get_mmp_status`, `get_observation`.
+- **Registration and availability predicate:** phase `M/A/E` (mutations); observation always available.
+- **Handler:** `manureStorageToolEntries`.
+- **Engine mutation:** `manure-storage.ts` (all flows); `advanceManureStorageNight` in `finance-system.ts`.
+- **Scheduler / Night caller:** `finance-system.ts:184`; `structuresWearNight`.
+- **Persisted state and invariants:** `extendedSystems.manureStorage` + `massLedger` + `manureStorageLastHerdKg`; `assertManureStorageState`, `assertManureStorageMassConservation`.
+- **Observation / alert:** `manureReadiness`, `manureAlerts`.
+- **Ledger / NAV settlement:** `manureFacilityNavValueCents` → structures; `complianceLiabilityNavValueCents` → obligations.
+- **Exact source symbols:** `manureFacilityNavValueCents`, `structuresWearNight`, `assertManureStorageMassConservation`, `haulsForYear`, `MANURE_KG_PER_LOAD`.
+- **Evidence class:** source-verified; committed tests (`tests/unit/engine/manure-storage.test.ts`, `tests/unit/manure-compliance.test.ts`) assert invariants and the cure path (not executed here). Arithmetic is derived, not probed.
+
+## Findings referenced
+
+- **CW-01 [High]** — stranded windrow consumes the cap permanently.
+- **CW-06 [Medium]** — mass-independent amendment price drives the negative economics.
+- **CW-08 [Medium]** — MMP exposure cannot bite in year 0.
+
+## What would change the verdict
+
+A fixed-seed 365-day dispatcher run (build → 3 turns → cure → apply, repeat) reaching a terminal state with clean invariants would let Stage 9 claim **runtime-verified**; a mass-scaled amendment charge would change the economic conclusion.

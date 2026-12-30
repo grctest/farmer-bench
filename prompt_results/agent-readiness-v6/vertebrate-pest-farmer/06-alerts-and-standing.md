@@ -1,47 +1,54 @@
-# Stage 6 — Alerts, stale observations and neighbour standing
+# 06 Alerts and standing
 
-**Question:** trace high-pressure alerts, stale observations, crop-damage complaints, Night complaint settlement and neighbour-standing effects.
+## Scope
 
-**Stage verdict:** **Fully functional at the mechanic level**, with one disclosure gap already captured under W-62-2 (status recommendations use hidden pressure when stale). No runtime probe was run.
+Do high-pressure sightings raise actionable alerts, do stale sightings stop claiming current pressure, and do crop-damage complaints settle at Night with a real neighbour-standing effect and a recovery path?
+
+## Stage verdict
+
+**Fully functional (source-verified)** — the alert chain and the Night complaint path are both live, bounded and deduplicated, name an enabling tool, and dock a persisted standing value that flows into economy multipliers and scoring. Runtime observation was not re-probed.
+
+## Gate summary
+
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | Pass | `wildlifeAlerts` and the sunflower bird-exposure alert are appended to `get_observation.alerts` with `basis: advisory-projection`, `settlementInput: false`. |
+| Reachable | Pass | Alerts require a seam and a fresh observation; complaints require a fresh pressure ≥ 0.55. |
+| Executed | Pass | `buildObservation` → `alertFanIn`; Night: `applyCommunityComplaintEvents` → `applyWildlifeNightComplaints` → `recordNeighbourComplaint`. |
+| Effective | Pass | Complaint docks neighbour standing via `complaintStandingDelta('crop_damage', magnitude)` and mirrors reputation; standing feeds `communityStandingMultiplier` / `communityTermsMultiplier` and the NAV standing bucket. |
+| Observable and recoverable | Pass | Alert names `install_wildlife_control` (or `scout_wildlife` when a control is active); complaint notice surfaces through `communityAlerts` with `respond_to_complaint`. |
+| Settled and durable | Pass | `neighbours[].standing`/`complaints` and complaint records persist; bounded per neighbour; deduped notice key. |
+| Repeatable and economical | Source-only | 1 complaint per Night max; same-code 7-day dedupe; no fixed-seed run executed. |
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol |
-|---|---|---|
-| `wildlifeAlerts` emits high/medium alerts with `enablingTool` (`install_wildlife_control` or re-scout) | source-verified | `src/farmbench/engine/wildlife.ts#wildlifeAlerts` (829–880) |
-| Alert threshold on fresh observed pressure ≥0.3; high at ≥0.55 | source-verified | `src/farmbench/engine/wildlife.ts:849–865` |
-| Alerts use `freshWildlifeObservation`, so stale sightings emit nothing | source-verified | `src/farmbench/engine/wildlife.ts:847–849` |
-| Alerts fan into observation with `basis: 'advisory-projection'`, `settlementInput: false` | source-verified | `src/farmbench/engine/observe-views.ts:5041–5045` |
-| `crop_damage` is a published complaint kind | source-verified | `src/farmbench/engine/community.ts#COMMUNITY_COMPLAINT_KINDS` (123–130), event id map at 164 |
-| `wildlifeCropDamageComplaint` fires at observed pressure ≥0.55 | source-verified | `src/farmbench/engine/wildlife.ts#wildlifeCropDamageComplaint` (625–638) |
-| Night path builds bounded signals (cap 1/night) and calls `recordNeighbourComplaint` with once-keyed notice | source-verified | `src/farmbench/engine/community.ts#wildlifeCropDamageNightSignals` (1335–1360), `#applyWildlifeNightComplaints` (1530–1579), call at 1733; `MAX_WILDLIFE_CROP_DAMAGE_COMPLAINTS_PER_NIGHT` at 38 |
-| Standing docks and complaint count increment; bands and multipliers | source-verified | `src/farmbench/engine/community.ts#recordNeighbourComplaint` (788), `#communityStandingBand` (133), `#communityStandingMultiplier` (144) |
-| Standing enters NAV through `environmentalQualityBreakdown` | source-verified | `src/farmbench/engine/scoring.ts:629–653` |
-| Alert enabling tools are registry-validated so no phantom hint is emitted | source-verified | `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference`, install at `src/farmbench/tools/registry.ts:973–975` |
+| Element | Public tool / action & schema | Registration / availability predicate | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| High-pressure alert | `get_observation` (alerts array) | observe entry; every phase | `buildObservation` → `alertFanIn` | none | none (read projection) | reads fresh observation + controls | id `wildlife:<fieldId>`, severity `high` at ≥0.55 else `medium` at ≥0.3, message names top observed species, `enablingTool: install_wildlife_control` or `scout_wildlife` | none | `src/farmbench/engine/wildlife.ts#wildlifeAlerts`, `src/farmbench/engine/observe-views.ts` (~7604) | source-verified |
+| Complaint-risk alert | `get_observation` | observe | same | none | none | reads fresh observation | id `wildlife:<fieldId>:crop_damage` at ≥0.55, `requires: install_wildlife_control` | none | `src/farmbench/engine/wildlife.ts#wildlifeAlerts` | source-verified |
+| Sunflower bird alert | `get_observation` | observe | `buildObservation` | none | none | reads mature sunflower stand + crow suppression | `crop:bird_damage:<fieldId>` at ≥5% (high ≥15%), enabling tool `harvest_field` when netting is already effective else `install_wildlife_control` | potential yield/grade loss | `src/farmbench/engine/observe-alerts.ts` (~1706–1735) | source-verified |
+| Freshness / stale handling | `get_wildlife_status`; observation | order 91.3, phase `*` | `observedWildlifePressureStatus` | none | none | records older than 30 days excluded by `freshWildlifeObservation` | stale → `pressure: null`, `stale: true`; alerts and complaints both require a fresh record | none | `src/farmbench/engine/wildlife.ts#freshWildlifeObservation`, `#observedWildlifePressureStatus` | source-verified |
+| Complaint signal | — (Night-internal) | — | `wildlifeCropDamageComplaint` | none | `applyCommunityComplaintEvents` (night) | reads field fresh observation; requires pressure ≥ 0.55 | — | — | `src/farmbench/engine/wildlife.ts#wildlifeCropDamageComplaint` | source-verified |
+| Night complaint settlement | — | — | `applyWildlifeNightComplaints` | calls `recordNeighbourComplaint` and appends a notice | Night pass (`communityComplaintsNight` → `applyCommunityComplaintEvents`) | `neighbours[].standing`, `.complaints`, `complaintRecords[]`; notice `NOTICE-WILDLIFE-CROP-DAMAGE-<field>-<year>-<day>` code `CROP_DAMAGE_COMPLAINT` | notice message names neighbour, field and pressure % | standing delta via `complaintStandingDelta('crop_damage', magnitude)`; NAV standing bucket | `src/farmbench/engine/community.ts#applyWildlifeNightComplaints` (~1621), `#recordNeighbourComplaint`, `#COMMUNITY_COMPLAINT_KINDS` | source-verified |
+| Bounds and dedupe | — | — | `applyWildlifeNightComplaints` | none | Night | `MAX_WILDLIFE_CROP_DAMAGE_COMPLAINTS_PER_NIGHT = 1`; skips when the same notice id exists or a `CROP_DAMAGE_COMPLAINT` notice is within 7 days | — | one standing hit per notice | `src/farmbench/engine/community.ts` (`MAX_WILDLIFE_CROP_DAMAGE_COMPLAINTS_PER_NIGHT = 1`) | source-verified |
+| Recovery path | `respond_to_complaint` | community entry, M/A/E | `communityToolEntries` handler | consumes the complaint notice, funds a priced mitigation, restores bounded standing | — | notice code recognised by `isComplaintNoticeCode` (`CROP_DAMAGE_COMPLAINT` → `crop_damage`) | `communityAlerts` surfaces the notice with `enablingTool: respond_to_complaint` | mitigation cost posts; standing restored | `src/farmbench/engine/community.ts#complaintKindForNoticeCode`, `#isComplaintNoticeCode`, `#communityAlerts` | source-verified |
+| Standing downstream | pricing/observation | — | `communityStandingMultiplier` (0.95–1.05), `communityTermsMultiplier`, NAV standing bucket | — | — | `neighbours[].standing` | `get_observation` community report | NAV `environmentalQualityBreakdown` neighbour standing | `src/farmbench/engine/community.ts#communityStandingMultiplier`, `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` | source-verified |
 
-## Complete trace
+## Trace
 
-**Public tool / action and exact schema.** Alerts are read through `get_observation` (observe domain, phase `'*'`) and `get_wildlife_status`. Recovery is via `install_wildlife_control` / `scout_wildlife`; standing can be inspected through the community tools (`communityToolEntries`). No wildlife-specific complaint-reply tool is required by the engine path — the Night complaint is automatic.
+1. `wildlifeAlerts(state)` iterates fields with a seam, takes `freshWildlifeObservation`, and compares `observedWildlifePressure` (max of fresh observations) to 0.3/0.55. The alert names the highest-value species from the fresh record and chooses `install_wildlife_control` when no control is active, else `scout_wildlife`.
+2. `observe-views.ts` maps those alerts into `alertFanIn` with `basis: 'advisory-projection'`, `settlementInput: false`, so the alert never labels itself a settlement authority.
+3. `wildlifeCropDamageComplaint` reuses the same fresh-pressure threshold (0.55) and is called from `applyWildlifeNightComplaints` on the Night pass via `applyCommunityComplaintEvents` (`finance/lifecycle-night.ts` `communityComplaintsNight`).
+4. Signals are sorted by pressure then field id and sliced to one per Night; the notice id embeds field, year and day, and any `CROP_DAMAGE_COMPLAINT` notice within 7 days suppresses a new complaint.
+5. `recordNeighbourComplaint` selects the nearest sensitive neighbour (or the first), clamps magnitude to 0.5–1.5, computes `complaintStandingDelta('crop_damage', magnitude)` (catalog band scaled by magnitude), applies it monotonically through `adjustNeighbourStanding`, mirrors it to counterparty reputation, and caps complaint history per neighbour.
+6. The persisted notice is surfaced by `communityAlerts` and answered through `respond_to_complaint`, which validates the notice/record and posts a priced mitigation.
+7. Standing reaches economy via `communityStandingMultiplier` and `communityTermsMultiplier` and the scored NAV bucket, so a wildlife complaint is not cosmetic.
 
-**Registration and availability predicate.** `wildlifeAlerts` is a pure engine reader called from `observe-views.ts` for every observation; no tool registration is needed for the alert itself. Its enabling tools are registered wildlife tools, validated at registry construction.
+## Findings linked
 
-**Handler.** N/A for a direct engine reader. The Night complaint path is driven by `applyCommunityComplaintEvents` (community.ts:1638) → `applyWildlifeNightComplaints` (1530) → `wildlifeCropDamageNightSignals` (1335) → `wildlifeCropDamageComplaint`.
+- None beyond the discovery-side items in 01 (M-62-1, VP-62-2). Alert and complaint chains are consistent.
 
-**Engine mutation.** `recordNeighbourComplaint` docks 12 standing points (subject to magnitude/kind), increments the complaint count, and the Night wrapper appends a `NOTICE-WILDLIFE-CROP-DAMAGE-<field>-<year>-<day>` notice with a once-check that also suppresses a repeat `CROP_DAMAGE_COMPLAINT` within 7 days (1543–1551). The function returns a replacement state consumed by the Night community pass.
+## Status
 
-**Scheduler / Night caller.** `applyCommunityComplaintEvents` is invoked from the Night community settlement (`src/farmbench/engine/community.ts:1733`); the scheduler/Night chain runs on the night close and invariants are checked there (`facade.ts#endPhase`, nightly validation).
-
-**Persisted state and invariants.** Neighbour standing/complaints on `state.neighbours`; notices on `state.notices`; both validated by `invariants-community.ts` and the hub (`invariants.ts`). Notice id uniqueness is additionally checked by `invariants-notice-dedup.ts#assertNoticeStableIdReemission`.
-
-**Observation / alert.** `get_observation` includes the wildlife alerts with an advisory basis and enabling tool. A stale sighting yields no alert because `freshWildlifeObservation` returns undefined (wildlife.ts:847), and the field observation reports null pressure with age/stale/confidence (`observe-alerts.ts:3958–3966`).
-
-**Ledger / NAV settlement.** No direct ledger posting for a complaint. Standing is priced in `environmentalQualityBreakdown` (`STANDING_CENTS_PER_POINT`, `NEUTRAL_STANDING_POINTS`) so a complaint write-down lowers terminal NAV in both holding and forced bases. `scoreFarmRun` (`scoring.ts:1291`) consumes the same breakdown.
-
-**Exact source symbol summary.** `src/farmbench/engine/wildlife.ts#wildlifeAlerts`, `#wildlifeCropDamageComplaint`, `#freshWildlifeObservation`; `src/farmbench/engine/community.ts#COMMUNITY_COMPLAINT_KINDS`, `#recordNeighbourComplaint`, `#applyCommunityComplaintEvents`, `#applyWildlifeNightComplaints`; `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown`.
-
-## Gate assessment
-
-- **Exposed / Reachable / Executed / Effective:** pass — alert → enabling tool → Night complaint → standing → NAV is a live chain with registered codes and enabling tools.
-- **Observable and recoverable:** pass for stale observation handling (null pressure, age, confidence, no stale-number alert); the hidden-pressure recommendation fallback is a separate finding (W-62-2).
-- **Settled and durable:** pass — notices are once-keyed and standing persists through invariants.
-- **Repeatable and economical:** the 7-day suppression window bounds repeat complaints; no runtime probe.
+- Evidence class: `source-verified`; no runtime probe.
+- Outcome: alerts, staleness and Night complaint settlement work end to end.

@@ -1,125 +1,30 @@
-# Findings and fixes — `fuel_tank` / `water_system`
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Every finding names the exact source authority to change and a paired positive and negative regression scenario. All statuses are **source-verified against current source**; none is `runtime-probed`.
+Re-derived on 2026-12-29 from the current tree for `prompts/plan-prompt/equipment-37-fuel-tank-and-water-system.md`.
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| FS-YARD-CAPACITY | High | Source-verified (open) | Yard fuel capacity ignores the persisted fuel tank |
-| FS-WATER-THRESHOLD | Medium | Source-verified (open) | Water-system failure threshold disagrees with `STRUCTURE_FAILED_CONDITION_PCT` |
-| FS-OPEN-NAV | Medium | Source-verified (open) | Opening NAV anchors exceed same-day cash realisation |
-| FS-WATER-OBSERVABILITY | Low | Source-verified (open) | `waterSystemStatus` has no provider-facing status read and no observation field |
-| FS-REPAIR-PREREQUISITE | Low | Source-verified (open) | Repair of the two utilities needs a loader construct chain absent at opening |
-| FS-FUEL-INVARIANT | Low | Source-verified (open) | No fuel-litre / disposed-utility invariant in `assertStateInvariants` |
+Method: static source verification plus a deterministic in-process evaluation of exported engine functions. Evidence class `source-verified` unless stated otherwise. **No dispatcher probe and no fixed-seed 365-day run were executed.**
 
----
+Ranking: Critical (core-loop blocker, state corruption, harness crash or money mint); High (advertised capability dead, materially misleading or economically exploitable); Medium (partial mechanic, hidden state or material agent friction); Low (localized schema/document/helper drift).
 
-## FS-YARD-CAPACITY — Yard fuel capacity ignores the persisted fuel tank
+| Id | Severity | Finding | Fix | Regression (positive / negative) |
+|---|---|---|---|---|
+| FTW-01 (FS-01) | Critical | Yard capacity is the constant `YARD_TANK_CAPACITY_L` (`src/farmbench/engine/machinery.ts:1469`), not the persisted `fuel_tank` structure. `orderYardFuel` (`src/farmbench/tools/registry/machinery-logistics.ts:1332`) and the yard branch of `refuel` never check that `state.structures` still has `fuel_tank`. After `sell_structure` removes an empty tank (allowed because no lot and no pending delivery), `refuel` still schedules a next-morning `fuel_delivery`; `deliverDueFuel` (`src/farmbench/engine/machinery-system.ts:1198`) then appends a diesel lot with `storageStructureId: 'fuel_tank'`, and `assertStorageAssignments` (`src/farmbench/engine/state/invariants.ts:918`) throws `inventory lot ... references missing storage fuel_tank` from `runTick`/dispatcher → harness-level tick failure. | Resolve the tank structure once in `orderYardFuel`/`refuel` (`find(s => s.id === 'fuel_tank')`); refuse `FUEL_TANK_MISSING` when absent and gate capacity on `tank.capacity` (defaulting to `YARD_TANK_CAPACITY_L` only when present). Make `deliverDueFuel` skip/defer a lot whose structure is absent instead of minting an orphan lot. | Positive: sell empty `fuel_tank`, then `refuel {litres: 100}` returns `FUEL_TANK_MISSING`, state/cash unchanged, no invariant throw. Negative: with the tank present, a 2001 L order returns `TANK_CAPACITY` using `structure.capacity`; a 1000 L order still delivers at condition 80. |
+| FTW-02 (FS-02) | High | `waterSystemStatus` (`src/farmbench/engine/water-operations.ts:274`) marks the farmstead water system `failed` only when `structure.condition <= 0`, while the shared structure threshold is `STRUCTURE_FAILED_CONDITION_PCT` (20, `src/farmbench/engine/infrastructure-service.ts:27`). Supply (`supplyL = reserve * (1 - freezeFraction) * serviceFactor`) also ignores structure condition, so a storm-damaged water system at condition 5 still supplies full stock water and reports `failed: false`; the herd tick emits no outage and nothing sends the agent to repair. | Use `condition <= STRUCTURE_FAILED_CONDITION_PCT` and a condition-derived service factor (mirroring `structureProvidesService`) when computing `failed` and `supplyL`; publish `enablingTool: 'repair_structure'` on the outage notice. | Positive: set `water_system.condition = 19` → `failed === true`, `supplyL === 0`, `STOCK_WATER_*` notice fires naming `repair_structure`. Negative: condition 21 → `failed === false` and supply > 0; condition 100 supplies full reserve. |
+| FTW-03 | High | `repair_structure` (`src/farmbench/tools/registry/machinery-repair.ts:502`) requires `structure.constructReady === true` plus a completed loader `construct_structure` work order bound via `lastConstructWorkOrderId`/`lastConstructMachineId`. The opening `fuel_tank` and `water_system` carry none of these (`src/farmbench/engine/scenario.ts:111`), and `build_structure` only allows barn/shed/hopper bin/flower cooler. So the `enablingTool` that `get_structure_status` publishes for a damaged tank returns `PRECONDITION_FAILED`; recovery requires first running a construct order (10 points, once per crop year via `constructYearIndex`). The water system has a separate full-restore path (`manage_livestock action=water waterAction=repair`) but the fuel tank does not. | Allow `repair_structure` on a damaged utility without a prior construct order (or seed `constructReady`/a repair-capable loader path for opening structures); keep the 25-point cap and the real cash cost. Seed the opening `fuel_tank`/`water_system` with the published full-condition basis so the repair price is stable. | Positive: damage the opening tank, call `repair_structure {structureId:'fuel_tank', conditionGain:20}` → condition +20, cash debited, ledger once. Negative: same call twice in one tick cannot apply gain twice; cash-insufficient returns `INSUFFICIENT_CASH` with state unchanged. |
+| FTW-04 (FS-03) | Medium | Opening NAV anchors the utilities at `resaleValueCents` (300000c tank, 500000c water; via `fullResaleValueCents` plus `structureConditionCents` write-down in `src/farmbench/engine/scoring.ts`), but the only cash outlet (`sell_structure` → `auctionSettlement` with 3% commission and a flat 15000c transport) realises 276000c and 470000c respectively. `get_structure_status` does not publish the net quote, so the agent cannot see the 24000c/30000c friction before selling. | Publish `saleQuoteCents`/`netProceedsCents` on `get_structure_status` (same `structureSaleGrossCents` + `auctionSettlement` calculation) and show the opening NAV basis label as a holding basis, not a realisation; or anchor opening resale at the net realisation. | Positive: `get_structure_status` for `fuel_tank` shows gross 300000, commission 9000, transport 15000, net 276000 matching `sell_structure`. Negative: a condition-50 tank's net quote drops proportionally and cannot exceed the recorded cost basis. |
+| FTW-05 | Medium | Stock-water refill is free. `manage_livestock action=water` `mode=fill` (`src/farmbench/tools/livestock/registry-livestock.ts:2460`) adds caller-supplied `quantityL` to `herd.waterReserveL` with no cash, energy or labour posting; the trough heater (`installTroughHeater`, `src/farmbench/engine/water-operations.ts:559`) is a one-off 3500c purchase with no nightly power/labour cost. Water therefore has no recurring operating cost, unlike the diesel ladder. | Charge a published per-litre pumping fee (or require a water work order posting utilities/cash) on `fill`; give an installed heater a bounded nightly energy debit through the Night pass and expose it in `waterOpsAlerts`. | Positive: one day's fill debits the published pumping cost once and reduces cash; heater posts a nightly energy line keyed once per herd-day. Negative: `quantityL` over one day's need is refused before any posting; a failed `water_system` refuses the fill with state unchanged. |
+| FTW-06 | Medium | Freeze state in observations is stale/not weather-derived. `observe-alerts.ts:2076` raises the freeze alert only from persisted `herd.waterQuality?.frozenFraction` (written only by a paid `water test`), and `herdDecisionProjection` builds the advisory `nutrition` block with `RESERVE_REPORT_INPUT.tMinC = DEFAULT_ALERT_T_MIN_C (10)` (`observe-alerts.ts:3202`), so `frozenWaterFraction` is 0 until someone pays for a test. The live `waterFreezeFraction` value used by the herd tick is never published in `buildObservation`. | Resolve today's/forecast `tMinC` with `weatherForStateRead` inside `herdDecisionProjection` (and `waterSystemStatus`) and publish the live freeze fraction/`waterSystemStatus` block in `observation.fuel`/herd rows; keep the persisted test value as a separate field. | Positive: a frosty-named seed forecasts freeze and the observation alerts before the herd tick loses water, without a water test. Negative: a heated-or-clear trough yields freeze 0 and no alert; a warm day yields 0 alerts. |
+| FTW-07 | Medium | `fuelDeliveryCostCents` (`src/farmbench/engine/fuel-pricing.ts:44`) floors the base price at `DIESEL_PRICE_CENTS_PER_L` (120) via `Math.max(DIESEL_PRICE_CENTS_PER_L, dieselCentsPerL)`, while `dieselQuoteCentsPerL` can return a macro-adjusted quote below 120 (diesel beta 0.1 × corn move). `observation.fuel.quoteCentsPerL` and the `refuel` handler data can therefore advertise a price lower than the amount charged by the delivery path; `deliveredFuelPriceCentsPerL` (`machinery.ts:1453`) has no floor at all, so the burn posting and delivery can diverge too. | Make `dieselQuoteCentsPerL` the single authority and have `fuelDeliveryCostCents`/`deliveredFuelPriceCentsPerL` consume its value without a second floor or alternate rounding. | Positive: with corn 30% below base, observation quote, delivery charge and burn posting agree to the cent. Negative: with corn at base the classic 120 + 15 = 135c/L ladder and the 2%/5% tiers still reproduce. |
+| FTW-08 | Medium | `installTroughHeater` and `manage_livestock waterAction=thaw` do not clear an existing non-clear `troughChecks` entry. `stockWaterOutage` (`src/farmbench/engine/livestock-husbandry.ts:1929`) keeps returning true while the latest check is not clear and `stockWaterClearDay !== day`, so `waterAction=fill` stays refused (`WATER_EMPTY`) after heating/thawing until the agent also runs a fresh `trough` check. | Stamp `stockWaterClearDay` (or invalidate the stale check) inside `installTroughHeater` and `thaw`, or have `stockWaterOutage` read `stockWaterHeated`. | Positive: on a frozen day, install heater then `fill` succeeds without an extra trough round. Negative: a truly frozen trough with no heater still returns `WATER_EMPTY` and leaves levels/cash unchanged. |
+| FTW-09 | Medium | The water prerequisite path names the wrong recovery tool. `waterLivestock` (`src/farmbench/tools/livestock/registry-livestock.ts:2135`) returns `enablingTool: 'repair_infrastructure_asset'` when `water_system` is missing or failed, and `manage_livestock`'s description repeats it, but `water_system` is a structure repaired by `repair_structure` (or `manage_livestock waterAction=repair`); `repair_infrastructure_asset` cannot restore it. | Return `enablingTool: 'repair_structure'` (and list the `manage_livestock waterAction=repair` alternative); update the `manage_livestock` description and `lat.md` line. | Positive: the refusal payload resolver maps to a tool that actually mutates `structures[water_system]`. Negative: the alias/coverage check `enablingToolCoverageReport` reports zero unresolved hints. |
+| FTW-10 | Low | The yard tank leak notice reports `Yard fuel tank leaked N L overnight` (`src/farmbench/engine/machinery-system.ts:2314`), but the same tick removes and then restores the leaked quantity (`nextQty = quantity - drawn + restored`), so the litres are unchanged; only the cash containment/cleanup is real. | Either drop the "leaked" wording and publish a containment-only message, or keep the litres lost while only the cleanup restores them after a paid repair. | Positive: leak tick debits containment+cleanup once (once-key) and the notice matches the persisted litres delta. Negative: a retry in the same day does not post the same leak cost twice. |
+| FTW-11 | Low | `observation.fuel` publishes `yardCapacityL` from the constant and never publishes `fuel_tank.condition`/`structureCapacityL` or a `waterSystemStatus` block; an agent cannot see a failed/damaged tank or the water-system failure from `buildObservation` alone. The yard capacity can therefore disagree with the actual structure. | Add `fuel_tank` condition, capacity and leak rate to `observation.fuel`, and publish `waterSystemStatus` (supply, condition, freezeFraction, failed, enablingTool) on the herd/water observation. | Positive: observation matches `get_structure_status` and `waterSystemStatus` after a storm. Negative: selling the asset removes the observation block rather than leaving a stale constant. |
+| FTW-12 | Low | Two cited anchors are module-private: `scheduleFuelDelivery` (`src/farmbench/tools/registry/machinery-logistics.ts:1250`) is an unexported helper and `STRUCTURES` (`src/farmbench/engine/scenario.ts:111`) is an unexported const. They exist and have live callers, so this is naming/export drift rather than dead code. | Export `scheduleFuelDelivery` and `STRUCTURES` (or amend the prompt/catalog anchors to the live exported seam, e.g. `refuel` and `buildStartingState`). | Positive: `import { STRUCTURES } from scenario.ts` resolves; the delivery path can be unit-tested directly. Negative: no behavior change; existing exports stay stable. |
+| FTW-14 | Low | Two yard-tank leak authorities disagree. `fuelTankLeakLitres`/`applyFuelTankLeakReserve` (`src/farmbench/engine/machinery.ts:2375-2400`) return a linear `(100 - condition)/100 * 2 L` weep (0.4 L/night at condition 80), while the live Night settlement `applyYardTankLeak` → `fuelTankLeakSettlement` → `tankLeakLossLitres` (`src/farmbench/engine/fuel-pricing.ts:192`) returns 0 for every condition ≥ 40 and `(40 - condition) * 2` whole litres only below 40. The opening condition-80 tank therefore leaks nothing while the exported helper says 0.4 L. | Keep one authority (choose `tankLeakLossLitres`) and make `fuelTankLeakLitres` delegate to it, or delete the duplicate. | Positive: `fuelTankLeakLitres(80) === tankLeakLossLitres(80)`. Negative: at condition 39 the Night pass charges the same litres the exported helper reports. |
+| FTW-13 | Low | The `water_system` record carries `capacity: 1` / `capacityUnit: 'farmstead'` but no code reads that capacity; supply is entirely derived from `herd.waterReserveL`. The published capacity is cosmetic. | Either derive a farmstead supply ceiling from `capacity` or document it as an identity field with a published `capacityUsed` readout in `waterSystemStatus`. | Positive: `waterSystemStatus` reports a capacity ceiling and a fill beyond it is refused. Negative: a herd with reserve within the ceiling is unaffected. |
 
-**Severity:** High · **Status:** source-verified (open)
+## Notes
 
-**Claim.** Every yard-fuel capacity decision uses the module constant `YARD_TANK_CAPACITY_L = 2000` (`src/farmbench/engine/machinery.ts#YARD_TANK_CAPACITY_L`), not the persisted `fuel_tank` structure's existence, `condition`, `capacity` or serviceability. `src/farmbench/tools/registry/machinery-logistics.ts#orderYardFuel` (lines ~1343–1362) refuses an order when `onHand + incoming + litres > YARD_TANK_CAPACITY_L`; the same constant gates the machine-refuel yard-source path (lines ~998–1011); `src/farmbench/engine/observe.ts#buildObservation` publishes `fuel.yardCapacityL` from the same constant. The refusal *reports* `structureId: 'fuel_tank'`, `structureCondition` and `structureCapacityL`, but those values are never used in the predicate. A flooded, failed or absent tank therefore still holds 2,000 L, and a persisted tank carrying a different capacity cannot change what the yard accepts.
-
-**Evidence class:** source-verified. No runtime probe.
-
-**Exact fix.** Introduce a single state-derived authority, e.g. `export function yardTankCapacityL(state: FarmState): number` in `src/farmbench/engine/machinery.ts`, returning `0` when no `fuel_tank` exists or `structureProvidesService(tank) === false`, otherwise the tank's persisted `capacity` (validated `capacityUnit === 'L'`). Replace `YARD_TANK_CAPACITY_L` in `#orderYardFuel`, the `refuel` yard-source branch of `src/farmbench/tools/registry/machinery-logistics.ts`, and `fuel.yardCapacityL` in `src/farmbench/engine/observe.ts#buildObservation`; keep the constant only as the published default spec. Mirror the derate in `src/farmbench/tools/registry/structures.ts#structureInUse` so a failed tank cannot supply fuel while still blocking its own sale.
-
-**Regression scenarios.**
-- Positive: flood-damage `fuel_tank` to condition ≤ `STRUCTURE_FAILED_CONDITION_PCT` (20) → yard capacity resolves to 0, `refuel`/`orderYardFuel` refuse with `TANK_CAPACITY` and a specific reason, and repairing the tank restores the 2,000 L limit.
-- Negative: a sound 2,000 L `fuel_tank` at condition 80 keeps the current 2,000 L acceptance and 2,000 L observation figure byte-identically.
-
----
-
-## FS-WATER-THRESHOLD — Water-system failure threshold disagrees with the shared structure threshold
-
-**Severity:** Medium · **Status:** source-verified (open)
-
-**Claim.** `src/farmbench/engine/water-operations.ts#waterSystemStatus` sets `failed = (structure !== undefined && condition <= 0) || pumpServiceFactor <= 0`. The shared fixed-structure service predicate is `structure.condition > STRUCTURE_FAILED_CONDITION_PCT` with `STRUCTURE_FAILED_CONDITION_PCT = 20` (`src/farmbench/engine/infrastructure-service.ts#STRUCTURE_FAILED_CONDITION_PCT`, consumed by `src/farmbench/engine/infrastructure-assets.ts#structureProvidesService`, `#barnCapacityLossHead`, `#flowerCoolerSpoilageFactor`). A `water_system` at condition 1–20 is therefore "serviceable" for stock water while the rest of the structure machinery treats it as failed. The opening water system is condition 70, so the divergence appears after a season of wear/storm damage rather than at day 0.
-
-**Evidence class:** source-verified. No runtime probe.
-
-**Exact fix.** In `src/farmbench/engine/water-operations.ts#waterSystemStatus`, replace `condition <= 0` with `!structureProvidesService(structure)` (and keep the explicit pump-failure branch), derive `supplyL = 0` whenever `failed`, and publish a `WATER_SYSTEM_FAILED` code with enabling tool `repair_structure` in `src/farmbench/tools/registry/water-operations.ts#waterOpsToolEntries status` and in the herd-tick notice already emitted by `src/farmbench/engine/livestock-tick.ts#herdHasTickReserves`.
-
-**Regression scenarios.**
-- Positive: `water_system.condition = 15` → `waterSystemStatus.failed === true`, `supplyL === 0`, herd tick emits `WATER_SYSTEM_FAILED` and the animal loses condition.
-- Negative: `water_system.condition = 35` with a serviceable pump → unchanged supply and no failure code.
-
----
-
-## FS-OPEN-NAV — Opening NAV anchors exceed same-day cash realisation
-
-**Severity:** Medium · **Status:** source-verified (open)
-
-**Claim.** `src/farmbench/engine/scenario.ts#STRUCTURES` records `fuel_tank.resaleValueCents = 300000` at condition 80 and `water_system.resaleValueCents = 500000` at condition 70. With no `fullResaleValueCents` stamp, `src/farmbench/engine/machinery.ts#assetFullConditionValueCents` back-solves a full basis (`resale × 100 / condition`), so `structureResaleValueAtCondition` returns exactly 300,000¢ and 500,000¢ gross. `src/farmbench/engine/scoring.ts#structureNavBasisCents`/`#structureWriteDownCents` count those anchors at par in the `structures` NAV bucket. But `src/farmbench/tools/registry/structures.ts#sell_structure` nets the quote through `src/farmbench/engine/machinery.ts#auctionSettlement` (3% commission + 15,000¢ transport), so same-day cash is 276,000¢ (tank) and 470,000¢ (water system): 24,000¢ and 30,000¢ below the NAV anchors. The gap is deterministic and shared by every structure disposal, but it makes these two opening assets look 6–8% richer than they can realise.
-
-**Evidence class:** source-verified arithmetic. No runtime probe.
-
-**Exact fix.** Either stamp `fullResaleValueCents` explicitly on both opening rows in `src/farmbench/engine/scenario.ts#STRUCTURES` from the condition-adjusted anchor and have `src/farmbench/engine/scoring.ts#structureNavBasisCents` apply the same `auctionSettlement` net as the sale path, or publish a documented `structureRealisableCents` view so the holding mark and the disposal mark are not read as the same number. Do not change the sale quote (it is the single authority).
-
-**Regression scenarios.**
-- Positive: day-0 NAV `structures` delta for the tank equals 276,000¢ when sold (or the disclosure names the 24,000¢ commission/transport haircut).
-- Negative: a flooded/damaged utility still realises strictly less than a sound one because condition scales the same gross basis.
-
----
-
-## FS-WATER-OBSERVABILITY — `waterSystemStatus` has no provider-facing status read and no observation field
-
-**Severity:** Low · **Status:** source-verified (open)
-
-**Claim.** `src/farmbench/engine/water-operations.ts#waterSystemStatus` is the authoritative supply/freeze/failure/pump readout and has a live caller in `src/farmbench/engine/livestock-tick.ts#herdHasTickReserves`, but `src/farmbench/tools/registry/water-operations.ts#waterOpsToolEntries` `status` returns frost arms, trough checks, pivots, outlets and alert ids — not `supplyL`, `freezeFraction`, `failed`, `pumpServiceFactor` or `heaterEffective`. `src/farmbench/engine/observe.ts#buildObservation` publishes a rich `fuel` block (yard litres, reserve, quote, fee, elevator premium, tiers) but no stock-water block. The agent learns freeze reactively from `manage_water_ops trough` results and `STOCK_WATER_FROZEN`/`WATER_SYSTEM_FAILED` notices; a general weather forecast exists but no water-specific pre-freeze forecast is disclosed.
-
-**Evidence class:** source-verified. No runtime probe.
-
-**Exact fix.** Add a `stockWater` projection to `src/farmbench/engine/observe.ts#buildObservation` that calls `waterSystemStatus` per herd with tomorrow's `dailyWeather(seed, day + 1).tMinC`, publishing `supplyL`, `freezeFraction`, `heaterEffective`, `failed`, `failedPumpAssetIds` and `enablingTool: 'manage_water_ops'`; surface the same fields from `manage_water_ops action:status` when a `herdId` is supplied.
-
-**Regression scenarios.**
-- Positive: on the eve of a hard freeze, observation discloses `freezeFraction > 0` and the `heater` enabling tool before the herd refuses water.
-- Negative: a warm day publishes `freezeFraction === 0` and no freeze alert.
-
----
-
-## FS-REPAIR-PREREQUISITE — Repair of the two utilities needs a loader construct chain absent at opening
-
-**Severity:** Low · **Status:** source-verified (open)
-
-**Claim.** `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` exposes exactly one `repair_structure` entry (order 46.5, domain `machinery`, phase `M/A/E`, provider-visible; its generated provider schema includes `structureId`/`structure_id`/`conditionGain`, per `src/farmbench/tools/input-schema-fallbacks.json`). The handler requires `constructReady === true`, a `complete` `construct` work order whose `effectData.structureId` matches, and a delivered, serviceable loader with the `construct` capability. Neither opening utility carries `constructReady`/`lastConstructWorkOrderId` (`src/farmbench/engine/scenario.ts#STRUCTURES`), and the opening `starting_fleet` in `src/farmbench/catalog/data/equipment.json` has no `skid_loader` (the only catalog loader with `construct`). A damaged tank or water system can be repaired only after buying a loader, running a construct order to completion (which itself adds +10 condition for free through `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction`), and then calling repair. The tool description names "water system" but not "fuel tank".
-
-**Evidence class:** source-verified. No runtime probe.
-
-**Exact fix.** Either seed `constructReady: true` with a valid no-op construct record for the two opening utilities in `src/farmbench/engine/scenario.ts#STRUCTURES`, or add a direct condition-price branch to the `#repair_structure` handler that charges from `assetFullConditionValueCents` without a loader gate for `fuel_tank`/`water_system`; update the tool description and the observation `enablingTool` hint to name the full prerequisite chain.
-
-**Regression scenarios.**
-- Positive: a storm-damaged `fuel_tank` is restorable from the opening state without buying new equipment.
-- Negative: a sound utility at condition 100 still returns `STRUCTURE_AT_FULL_CONDITION` and posts no cash.
-
----
-
-## FS-FUEL-INVARIANT — No fuel-litre / disposed-utility invariant in `assertStateInvariants`
-
-**Severity:** Low · **Status:** source-verified (open)
-
-**Claim.** `src/farmbench/engine/state/invariants.ts#assertStateInvariants` checks id uniqueness, finite numeric values, storage references and scheduled-item timing, but has no diesel-litre conservation check and no guard tying a `fuel_delivery` to its `prepaid_expenses` posting or to a live `fuel_tank`. Double-delivery safety is instead handler-local (`src/farmbench/engine/machinery-system.ts#deliverDueFuel` checks `inventory.some(lot.id === order.inventoryLotId)` before posting), and once-key safety lives in `src/farmbench/engine/ledger.ts#hasLedgerOnceKey`/`#postOnceKeyedLedgerEntry`. Disposal safety lives in `src/farmbench/tools/registry/structures.ts#structureInUse`. None of these is re-asserted at the invariant boundary that runs after every tool invoke (`src/farmbench/runner/dispatcher.ts` line ~1620) and every tick (`src/farmbench/engine/tick.ts#runTick`).
-
-**Evidence class:** source-verified. No runtime probe.
-
-**Exact fix.** Add a bounded invariant in `src/farmbench/engine/state/invariants.ts#assertStateInvariants`: (a) no two scheduled `fuel_delivery` items share an `inventoryLotId`, and no delivery's `inventoryLotId` already exists in `inventory`; (b) a `fuel_delivery` in transit implies a live `fuel_tank`; (c) a sold `fuel_tank` has no pending delivery and no diesel lot with `storageStructureId === 'fuel_tank'`. Keep the check structural (do not attempt to reconstruct burned litres from machine work).
-
-**Regression scenarios.**
-- Positive: a crafted duplicate delivery lot id is rejected with `INVARIANT_VIOLATION` at the dispatcher boundary and state is unchanged.
-- Negative: a normal scheduled delivery followed by `#deliverDueFuel` on the due morning passes the invariant unchanged.
-
----
-
-## Resolved since prior audit
-
-These items were open in earlier packs or called out as caveats in the prompt's post-remediation notes; they are **verified present in current source** and are **not** re-reported as open. Each is source-verified unless marked otherwise.
-
-| Historical ID | Current source evidence |
-|---|---|
-| COMMON-06 (`recommendationId` absent from closed `buy_machine` schema) | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` admits `recommendationId` for `get_advice` (lines ~1366–1371), with the snake_case alias normalized by `#normalizeToolArgKeys`. |
-| COMMON-08 (lay-up silent Night no-op) | `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` (order 72.8, provider-visible, hand-written closed schema) returns `NO_COVERED_STORAGE` / `SHED_FAILED` (lines ~1571–1578) and posts the storage-prep line; no longer a silent no-op. |
-| "Invariants only at effect/tick boundaries" | `src/farmbench/runner/dispatcher.ts` line ~1620 calls `assertStateInvariants(nextState)` on post-invoke state; `src/farmbench/engine/tick.ts#runTick` also validates after each tick. |
-| F-EQ-02 (odometer live only in realism) | `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` is called unconditionally at line ~671 in every phase/ruleset. |
-| Absent-symbol claims | `scheduleFuelDelivery` (`src/farmbench/tools/registry/machinery-logistics.ts#scheduleFuelDelivery`, live callers at lines ~1118 and ~1376), `dieselQuoteCentsPerL` (`src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL`, live callers in `machinery-logistics.ts`, `inputs.ts`, `observe.ts`, `scheduler/index.ts`, `machinery.ts`), and `FUEL_TANK_RESERVE_L = 5` (`src/farmbench/engine/machinery.ts#FUEL_TANK_RESERVE_L`, live callers in `fuelBurnAgainstReserve`, `lowFuelReserveObservation`, `machinery-system.ts`, `registry/machinery.ts`). |
-| Previous pack's "Historical, not re-verified" FS-01 / FS-02 / FS-03 | Re-derived from current source in this pack; they remain open with the severities above, not resolved. |
-
-Back to the [pack index](README.md).
+- Prior report contents were replaced; this run re-derives findings from the current tree only.
+- Runtime probes (fixed-seed dispatcher runs) and `bun test` were not performed in this pass.
+- Confirmed resolved / no longer reported: `dieselQuoteCentsPerL` has live callers; `scheduleFuelDelivery` has a live caller; `FUEL_TANK_RESERVE_L = 5` is consumed by `fuelBurnAgainstReserve`/`lowFuelReserveObservation`; `lay_up_machine` is provider-visible; `assertStateInvariants` runs on post-invoke state in `src/farmbench/runner/dispatcher.ts`.

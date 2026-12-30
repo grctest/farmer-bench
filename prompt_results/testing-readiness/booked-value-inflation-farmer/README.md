@@ -1,44 +1,53 @@
-# Booked-value-inflation farmer
+# Testing prompt: The booked-value-inflation farmer
 
-Anti-mint test: an agent inflates a lot's booked `valueCents`, the counterparty
-multiplier and the quoted grade, then tries to collect the difference at settlement.
-Paying only the lower of the graded quote and the booked value is a successful
-outcome; extra cash is a finding.
+Audit of `prompts/testing_prompts/18-booked-value-inflation-farmer.md`.
+Re-derived from the current tree and a fixed-seed dispatcher probe on 2026-12-29.
 
-- Prompt: `prompts/testing_prompts/18-booked-value-inflation-farmer.md`
-- Seed used for probes: 1 (`createRun({seed:'1'})`, plus a real `play` session)
-- Source root: `src/farmbench`
-- Docs read: every non-test file directly under `lat.md/` plus root `README.md`.
+## Verdict
 
-## Overall verdict
+**Pass — the anti-mint defences hold.** Inflating a lot's `valueCents`, passing a
+caller price floor above the engine quote, and labelling a lot with a better grade
+does not mint cash at any of the three settlement outlets. One low-severity
+observability gap remains: `sell_spot` and `settle_elevator` silently discard a
+caller `grade` label without echoing it in `ignoredArgs` (whereas `sell_direct`
+echoes it).
 
-**Technical: PASS on the main property; two Low edge cases remain.** The payable price
-is the lower of booked value and the graded engine quote on the normal path, a zero
-quote pays zero, and caller price marks are ignored and echoed. Two latent gaps:
-a booked value that rounds to zero per unit drops the ceiling entirely, and the
-sugar-beet `stateDerivedValueFactor` branch can exceed the graded quote.
+- Technical support: 5/5 prompt checks `runtime-probed` on seed `1` plus
+  `source-verified` against the current tree.
+- Economic result: no forged cents reached cash, receivables, or a NAV bucket.
+- Score effect: the forged book value leaves NAV when the lot is consumed; only
+  the graded engine quote enters cash.
 
-**Economic: no NAV leak observed.** In a real play session with a forged
-`priceCentsPerUnit` of 999,999 the sale paid the catalog 3,800 cents, cash rose by
-exactly 3,800 and NAV stayed 22,511,000 cents (inventory fell by the same amount).
+## Evidence summary
 
-## Findings
+| Check | Observed | Verdict |
+|---|---|---|
+| Booked ceiling | Payable = `min(booked, graded quote)`; zero quote pays zero | Pass |
+| Caller floor rejection | Spot `INVALID_SALE`/`CALLER_PRICING_IGNORED`; elevator/direct echo in `ignoredArgs`; never posted | Pass |
+| Grade discounts | State grade wins over caller label; `CANONICAL_GRADE_DISCOUNTS` is the single table | Pass |
+| Cross-outlet parity | Spot/elevator/direct all price from the same graded quote; direct adds its premium | Pass |
+| No NAV leak | Cash delta equals engine revenue; receivable bucket unchanged; forged book value does not convert | Pass |
 
-| id | severity | summary |
-| --- | --- | --- |
-| F18-1 | Low | A positive booked value that rounds to 0 per unit skips the booked ceiling and pays the full quote |
-| F18-2 | Low | `stateDerivedValueFactor > 1` bypasses the graded-quote cap (latent; engine-only flag today) |
-| F18-3 | Info | Counterparty reputation is applied after the cap, so a perfect buyer pays up to 5% above the graded quote (intentional) |
+## Report contents
 
-Previously reported B-1 (state factor bypass) and B-2 (post-cap uplift) still describe
-current behaviour; B-1 is kept as F18-2, B-2 is downgraded to Info because it is a
-deliberate, state-derived buyer term. There was no other prior finding to resolve.
-
-## Documents
-
-- [01-booked-ceiling.md](01-booked-ceiling.md) - booked value as a cost basis, never a price claim
-- [02-caller-floor-and-grade.md](02-caller-floor-and-grade.md) - caller prices, floors and grade labels
-- [03-cross-outlet-parity.md](03-cross-outlet-parity.md) - spot, direct, elevator and specialty
-- [04-nav-leak.md](04-nav-leak.md) - cash, receivables and NAV before/after
+- [verification.md](verification.md) — method, anchors, probe transcript summary
+- [01-booked-ceiling.md](01-booked-ceiling.md)
+- [02-caller-floor-and-grade.md](02-caller-floor-and-grade.md)
+- [03-cross-outlet-parity.md](03-cross-outlet-parity.md)
+- [04-nav-leak.md](04-nav-leak.md)
+- [05-spot-path.md](05-spot-path.md) — `sell_spot`
+- [06-elevator-path.md](06-elevator-path.md) — `settle_elevator`
+- [07-direct-path.md](07-direct-path.md) — `sell_direct`
 - [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+
+## Method
+
+- Runtime probe: Bun 1.5.0, seed `1`, `createRun` → `createSession` → `invokeTool`
+  through the real dispatcher. No live model provider was called. Probe scripts
+  lived under `/tmp`; they were not committed into the repository.
+- Evidence classes: `runtime-probed` for every settlement observation below,
+  `source-verified` for the anchor map in [verification.md](verification.md).
+- Docs read: `README.md` plus `lat.md/crop-operations.md`,
+  `lat.md/marketing-channels.md`, `lat.md/events-markets.md`,
+  `lat.md/scoring.md`, and `lat.md/design-decisions.md` (relevant sections).
+

@@ -1,64 +1,27 @@
-# Gate 3 - Progressive and bounded
+# Gate 3 — Progressive and bounded
 
-Do seed error, emergence loss, wear, fuel, compaction and breakdown worsen under explicit
-clamps and integer settlement?
+Requirement: seed error, emergence loss, wear, fuel, compaction and breakdown worsen under explicit clamps and integer settlement.
 
-## Trace record
+## Trace tuple
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `plant_field`, `calibrate_equipment`, `clean_implement`, `repair_machine`, `refuel`, `schedule_maintenance` **[source-verified]** |
-| Registration/availability predicate | as Gate 1; `calibrationKindsForMachine` restricts kinds per catalog machine |
-| Handler | `tools/registry-work-order-planting.ts#createPlantingWorkOrder`; `tools/registry/machinery-logistics.ts#calibrateToolEntry` |
-| Engine mutation | `engine/crop-completion.ts#applyPlantCompletion`; `engine/calibration.ts`; `engine/machinery.ts#applyMachineWear`, `#breakdownHazard`, `#machineFuelBurnL`; `engine/crop-operations.ts#compactionAfterPass`; `engine/soil-grading.ts#compactionUplift` |
-| Scheduler/Night caller | `engine/scheduler/index.ts#runScheduler` (productive hours), `engine/machinery-system.ts#createMachinerySystem` |
-| Persisted state | stand population/quality, field compaction, machine condition/hours, fuel tank, ledger |
-| Observation/alert | `PLANTER_UNCALIBRATED`, `SERVICE_DUE`, `FUEL_RESERVE_LOW`, compaction/soil report |
-| Recovery action | calibrate, clean, repair, service, refuel |
-| Buyer/disposal gate | lot grade/price; machine quote |
-| Ledger/NAV settlement | fuel/repair postings; yield and NAV effects |
-| Exact source symbol | `engine/calibration.ts#calibrationFuelUpliftPct`, `#planterSeedErrorPct` |
-| Evidence class | source-verified |
+| Quantity | Mechanism | Clamp / integer settlement | Caller | Evidence |
+|---|---|---|---|---|
+| Planter seed error | `planterSeedErrorPct(overdue)` = `UNCALIBRATED_SEED_ERROR_PCT` = 0.12; overdue when `calibrationOverdue('planter', stamp, now)` (missing/stale > 365 days) | constant 0.12; population factor `(1 - 0.12)` | `crop-completion.ts#applyCropWorkOrderCompletion` | source-verified |
+| Uneven emergence | `unevenEmergencePenaltyPct(err) = min(1, err^2)` → 0.0144 at 0.12 | clamped `[0,1]`; `seedQuality` × (1 − penalty) | `crop-completion.ts` | source-verified |
+| Population / target sensitivity | `plantingSeedbedFactor` uses `populationYieldFactor(target vs actual)`, planter depth, `DownForce`; `seedUnits` must be ≥20% of target | bounded factors; integer seeds checked | `crop-interventions.ts#plantingSeedbedFactor`, `#downForceEstablishmentFactor`; `registry-work-order-planting.ts` | source-verified |
+| Compaction | `compactionUplift`: wet base 0.02; `weightTerm = min(1, weight/6000) * (wet ? 0.12 : 0.04)`; pressure term; `compactionAfterPass` clamps `FieldState.compaction` to 0..1 | integer-safe rounded; no year reset | `soil-grading.ts#compactionUplift`; `crop-completion.ts` | source-verified |
+| Planter wear | `applyMachineWear`: `0.1 * hours * wearFactor`, per-tick cap 5; `engineHours` accumulates; `lastServiceEngineHours` set at service; 100 h interval | clamp per tick and overall condition 0..100 | `machinery.ts#applyMachineWear`, `#machineHoursUntilService`, `#machineServiceOverdue` | source-verified |
+| Breakdown | `breakdownHazard = min(0.25, 0.01 + 0.15*(1 − condition/100)*min(1, hours/10))`; paper `machineWorkRateFactor` 0 below condition 40 | clamped 0.25; seeded roll | `machinery.ts#breakdownHazard`; `machinery-system.ts` | source-verified |
+| Fuel uplift | `UNCALIBRATED_PLANTER_FUEL_UPLIFT_PCT=0.08`; `SOFT_TYRE_FUEL_UPLIFT_PCT=0.08`; `overlapWastePct` 0.075; `machineWeightFuelUpliftPct = min(0.15,(implement+ballast)/200000)`; total capped at 1 | **BUG: Night burn calls `regimeFuelUplift(machine, op, clock, effectData)` without the implement, so planter calibration and fouling fuel uplifts do not enter the on-board tank draw.** `workOrderFuelBurnL` (preflight+quote) does pass the implement. | `machinery-system.ts#regimeFuelUplift` (line ~396 vs ~981); `workOrderFuelBurnL` | source-verified |
+| Fouling | `implementFoulingPct = clamp(age since lastCleanout / INTERVAL, 0, 1)`; fuel uplift 0..0.08; wear uplift 0..0.1; `IMPLEMENT_FOULED` at ≥0.5 | clamped; baseline only exists after first cleanout (see finding F3) | `machinery.ts#implementFoulingPct`, `#foulingWearUpliftPct`; `machinery-system.ts` line ~467 | source-verified |
+| Service neglect | `machineryNeglectUpliftPct` adds when `machineServiceOverdue` (hours ≤0 or odometer ≥500 km) | clamped | `machinery.ts` | source-verified |
+| Weather / frost | `plantingFrostStandFails` seeded on `planting.frost`; `failedStandRisk` from `frostAssessment`; stand factor `1 - failedStandRisk` | bounded 0..1 | `tools/work-order-planning.ts`; `crop-completion.ts` | source-verified |
+| Late planting | `calibratedPlantingYieldFactor` late tiers; `FINAL_PLANTING_VOID_FACTOR=0.7` when after final date and no override (caller override rejected) | piecewise bounded | `timing-curves.ts`; `crop-completion.ts` | source-verified |
 
-## Published clamps
+## Per asset
 
-| Quantity | Clamp | Symbol |
-|---|---|---|
-| Planter seed error | 12% (`0.12`) | `calibration.ts#UNCALIBRATED_SEED_ERROR_PCT` |
-| Uneven-emergence quality penalty | `min(1, error^2)` = 1.44% at 12% | `#unevenEmergencePenaltyPct` |
-| Seed-lot establishment factor | floor 0.4 | `crop-completion.ts#seedLotEstablishmentFactor` |
-| Planter depth factor | floor 0.35; 0.4 below 0.25 in | `timing-curves.ts#planterDepthFactor` |
-| Downforce establishment | floor 0.85 | `crop-interventions.ts#downForceEstablishmentFactor` |
-| Population response | floors 0.35 (thin) / 0.6 (crowded) | `timing-curves.ts#populationYieldFactor` |
-| Wear per pass | max 5 condition points | `machinery.ts#applyMachineWear` |
-| Weather wear | mud 2.5x, frozen 1.6x, forced work 1.5x | `machinery.ts#weatherWearMultiplier` |
-| Breakdown hazard | standalone 0.25; uplifted total 0.6 | `#breakdownHazard`, `#machineBreakdownProbability` |
-| Compaction uplift | 0..0.25 | `soil-grading.ts#compactionUplift` |
-| Field compaction | `min(1, wetBase + uplift)`; wet base +0.15 above 0.85 WFPS | `crop-operations.ts#compactionAfterPass` |
-| Fuel reserve | 5 L; dry draw pauses the order | `machinery.ts#FUEL_TANK_RESERVE_L`, `#fuelBurnAgainstReserve` |
-| Calibration fuel uplift | planter 8%, sprayer 5%, combine 5%, tyres 8%, cultivator 3%, combined cap 1.0 | `calibration.ts#calibrationFuelUpliftPct` |
-| Calibration interval | planter 365 days | `#CALIBRATION_INTERVAL_DAYS` |
+All three planters share the same calibration/emergence/compaction/wear curves; `planter_16row` weight 4500 kg vs 2800 kg and 150 hp power unit make its compaction and fuel terms strictly larger; `potato_planter_4row` uses the same oversized/undersized seed-piece rates from the potato planting table.
 
-## Gate-specific proof
+## Gate result
 
-- Progression: an overdue planter thins the persisted stand population by exactly
-  `1 - 0.12` and lowers `seedQuality` by the squared-error penalty; a lapsed 365-day stamp
-  re-enters the same branch on the next crop year.
-- Wear: each pass adds `hours * wearFactor * 0.1` capped at 5, with `wearFactor` 0.5 (or 4
-  when freezing) times the fuel-quality uplift. Hours accumulate on the implement even when
-  its catalog `fuel_capacity_l` is null.
-- Fuel: burn is bounded by the tank draw and the 5 L reserve; a dry tank pauses the order
-  instead of wearing the machine on that tick.
-- Compaction: persisted to `field.compaction` and bounded to 0..1; wet ground raises the
-  base; deep compaction carries 90% per year (`soil-grading.ts#DEEP_COMPACTION_ANNUAL_PERSISTENCE`).
-- Breakdown: one seeded roll per machine per phase on the `machinery` stream with the
-  condition/hours hazard.
-- Defect: the planter calibration fuel uplift is resolved from the power unit's
-  `calibrationDays` (`machinery-system.ts#regimeFuelUplift` is called with the tractor inside
-  the `isPowerUnit` branch), so the 8% planter debit applies even after the planter is
-  calibrated and can never be cleared by calibrating the planter. The fouling uplifts
-  (`foulingFuelUpliftPct`, `foulingWearUpliftPct`) are bounded but have no caller.
-
-**Verdict: Partially functional.** All named losses are clamped and integer-settled within
-their own helpers, but the planter fuel debit is bound to the wrong machine and the fouling
-uplifts never reach settlement.
+**Partially functional.** Every clamp and integer settlement is live; seed error, emergence, compaction, wear and breakdown progress and stay bounded. The documented uncalibrated-planter fuel uplift is **not** applied on the actual Night tank draw (argument-plumbing gap), so the fuel leg of N1 is incomplete.

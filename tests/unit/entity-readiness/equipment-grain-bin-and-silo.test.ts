@@ -279,6 +279,7 @@ describe('GB-04 silo heating prices real bushel loss', () => {
         wetHoldingLimitHours: 48,
         quantity: 10_000,
         valueCents: 1_000_000,
+        grainTemperatureC: 25,
       }),
     );
     const cool = withLot(
@@ -450,6 +451,7 @@ describe('GB-11 storage observation publishes prep and risk', () => {
         moisturePct: 22,
         wetHoldingHours: 60,
         wetHoldingLimitHours: 48,
+        grainTemperatureC: 25,
       }),
     );
     const storage = buildObservation(state).storage;

@@ -1,61 +1,135 @@
-# Verification record — input bulk-buyer re-audit
+# Verification
 
-## Method and constraints honored
+Re-derived from current source on 2026-12-29 against `src/farmbench` and `lat.md/`. No runtime probe was executed.
 
-- **Source-first:** current findings were derived by reading current `src/farmbench` and `lat.md` files before consulting any prior audit. Historical leads were read only afterward (`core_plans/_work/findings_index.jsonl:1543-1551`) and used only to preserve finding IDs / probe ideas.
-- **No tests or test commands** were run (`bun test`, `npm test`, check chains, CI) — operator prohibition.
-- **No subagents or nested helpers** were spawned — operator hard cap.
-- **No live model provider / LLM API** invoked — operator prohibition.
-- **No source, tests, catalogs, config or `lat.md/` files modified** — only the 10 markdown files in this report folder were written.
-- **No fixed-seed dispatcher probe** — not authorized. Runtime behavior was **not re-probed**; all conclusions are static file/symbol evidence.
-- **Evidence labels:** every material claim in the stage docs is tagged **source-verified**, **committed-artifact** (catalog JSON / historical index), **runtime-probed** (none), or **historical** (prior leads). Source-derived arithmetic is used only to establish impossibilities/defects, never runtime success.
-- **Frame recorded (not executed):** seed `--seed 1`, ruleset `standard`, default opening scenario, 365-day / 4-phase / 1,460-tick horizon (`core/calendar.ts:6,10,14`). No seed-1 or reference profitability is claimed.
+## 1. Evidence classes used
 
-## Explicit symbol checklist from prompt §4 (all checked against current source)
+| Class | Count | Meaning in this report |
+|---|---|---|
+| `source-verified` | all current claims | Read directly from `src/farmbench` at the cited symbol, with published constants evaluated arithmetically where noted. |
+| `committed-artifact` | 1 | `docs/reference/scripted-year-baseline.json` (seeds 1–3) is cited as dated evidence only, not as proof of today's behaviour. |
+| `runtime-probed` | 0 | No fixed-seed dispatcher probe was authorized or run. |
+| `historical` | 0 | Prior reports used only for finding-ID leads. |
 
-| # | Required check | Current source result | Class |
+## 2. Evidence gates
+
+| Gate | Status | Notes |
+|---|---|---|
+| Files read | all non-test `lat.md/*.md`, root `README.md`, `CHANGELOG.md` | Treated `tool-catalog.md`, `tool-plumbing.md`, `tools.md` as the current implementation map; did not read `plans/` or `deferred/`. |
+| Source walk | `TOOL_REGISTRY` → `exportToolSchemas` / `providerVisibleTools` → `availableToolsForState` → `normalizeToolArgKeys` / `validateToolArgs` → `invokeTool` / `invokeToolCore` → handler → engine → Night → observation → ledger/NAV → invariants | Completed for all 7 stages. |
+| Prompt anchors | 43 cited symbols + 3 new `finance-system.ts` symbols checked | All present; all exported except private `inventoryCarryChargeNight` (module-internal, wired in `createFinanceSystem`). |
+| `lat.md` references | 15 used | All files and headings exist. |
+| Line numbers | leads only | Where prior reports cited lines, the current symbol was re-located. |
+
+## 3. Source symbol anchors
+
+| Anchor | File present | Symbol present | Exported |
 |---|---|---|---|
-| 1 | `tools/registry/inputs.ts#inputsToolEntries` single, correct phase/domain, no invented `buy_fuel` | `inputs.ts:154` (`order_input` at 155-164, `M/A/E`, domain `inputs`); spread at `registry.ts:197`; grep `buy_fuel` in `src/` = 0 | source-verified |
-| 2 | `tools/registry/markets.ts#marketsToolEntries` `get_input_market` | `markets.ts:2020-2082`, domain `markets`, phase `'*'`, read-only behavior; one entry | source-verified |
-| 3 | `tools/registry/machinery-logistics.ts#refuelToolEntry`; yard restock is `refuel` without `machineId` | `machinery-logistics.ts:796-1165`; no-machine branch `:857-864`; included via `machinery.ts:2038`; no `buy_fuel` | source-verified |
-| 4 | `tools/registry.ts#TOOL_REGISTRY` / `exportToolSchemas` / `providerVisibleTools` / `availableToolsForState` | `registry.ts:844-905` (sort + schema canonicalization), uniqueness `:908-917`, `providerVisibleTools:968-969`, `availableToolsForState:1054-1088`, `exportToolSchemas:1157-1171` | source-verified |
-| 5 | `input-schema-fallbacks.ts#fallbackArgKeysFor`, `registry-types.ts#normalizeToolArgKeys`, `tool-validation.ts#validateToolArgs`, `dispatcher.ts#invokeTool` | `input-schema-fallbacks.ts:1401-1420`; `registry-types.ts:354-380`; `tool-validation.ts:252-327`; `dispatcher.ts:944-966,997-1071` (idempotency key `:922`, call-id conflict `:1012-1038`, `assertSourceDerivedArgs:1061`) | source-verified |
-| 6 | Fuel pricing: `FUEL_BULK_DISCOUNT_TIERS`, `fuelBulkDiscountRate`, `fuelDeliveryCostCents` | `fuel-pricing.ts:16-19,27-35,42-55` — tiers 1,000 L/5%, 500 L/2%, no stacking; **floor `Math.max(120, quote)` at :52 → F-04** | source-verified |
-| 7 | Machinery: `dieselQuoteCentsPerL`, `YARD_TANK_CAPACITY_L`, `FUEL_TANK_RESERVE_L`, `defaultFuelCapacityL`, `refuelTank`, `machineFuelBurnL`, `machineWeightFuelUpliftPct` | `machinery.ts:1424-1455,1394,1400,1534,613,1552,1320-1336`; liters validated as safe integers in refuel (`machinery-logistics.ts:808-811`) and `fuelDeliveryCostCents` (`:46-48`) | source-verified |
-| 8 | Actual burn and quote parity | `fuelConsumptionPosting` (`machinery.ts:1345-1375`) uses `deliveredFuelPriceCentsPerL` (`:1378-1389`); work-order fuel uses `dieselQuoteCentsPerL` (`lat.md/machinery-labor.md:65`) | source-verified |
-| 9 | Input economics: `macroAdjustedUnitPriceCents`, `supplierOrderFill`, `INPUT_STOCK_CAPS`, `bulkDiscountCents`, `placeInputOrder`, `deliverDueInputOrders` | `input-market.ts:118-141,144-172,274-285,259-267,596-1024,1050-1135`; caller `supplierStockUnits` ignored (`:682-683`); **energy leg default 0 → F-03; diesel delivery ungraded → F-01; no yard cap → F-06; `supplierOrderFill` has no live caller → D-01 (live fill inlined at `:691-751`)** | source-verified |
-| 10 | Honest fills / prepaid / one-time delivery | `placeInputOrder` posts prepaid once (`:921-933`); `deliverDueInputOrders` throws on duplicate lot id (`:1073-1077`) and removes the scheduled item (`:1116`); lead-time and forward ETA validated (`:655-660,883-906`) | source-verified |
-| 11 | Shocks: `createSupplyShockSystem`, `supplyShockPriceMultiplier`, `rationedSupplyQuantity`, `adviceObservation`, `createStandardSystems` | `supply-shocks.ts:352,113-124,202-235`; `info-network.ts:429-468`; `systems.ts:152-220`; shocks enabled via `catalogSystemOptions:91,101-108` (IB-01 resolved) | source-verified |
-| 12 | Shocks affect live quotes, not only observations | `market-input-quote.ts:83-95,134-154` and `input-market.ts:728-759` both apply shock multiplier/rationing; `machinery.ts#dieselQuoteCentsPerL:1432-1441` | source-verified |
-| 13 | Cash/capacity: `inputOrdersInTransitCents`, `upcomingObligationItems`, `accrueInterest`, `creditDecision`, `creditRatePct`, `capacityResourcesForState` | `input-market.ts:1142-1146`; `obligations-night.ts:66-` (**`PAYABLE_SCHEDULED_KINDS:52-57` omits `input_delivery` → F-07**); `finance.ts:389-432`; `credit.ts:385-,357-375`; `scheduler/capacity.ts:343-` | source-verified |
-| 14 | Inventory-specific carrying cost exists (not narrative) | `finance-system.ts:59-60,62-108,188,192` — bounded `storage`/`cash` debit under active shocks (IB-02 resolved) | source-verified |
-| 15 | Observation/settlement: `buildObservation`, `postLedgerEntry`, `computeDetailedNav`, `assertStateInvariants`, `assertAdvancedSystemsState` | `observe.ts:4013-` (**`pendingInputs` stale kind at :342 → OBS-01**); `ledger.ts:150,270,418`; `scoring.ts:1922,765-814`; `invariants.ts:127-236,1357-1401`; `invariants-advanced-systems.ts:309-325` | source-verified |
-| 16 | Stock/tank caps, unique delivery IDs, cash/ledger agreement, NAV, repeat cycles | Caps: `INPUT_STOCK_CAPS:274-285`, `YARD_TANK_CAPACITY_L:1394` (no invariant enforcing yard cap → F-06); unique ids `invariants.ts:1374-1401`; cash/ledger `ledger.ts#postLedgerEntry:150,accountBalanceCents:418`; NAV `scoring.ts:765-814,1922` | source-verified |
+| `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` | yes | yes | yes |
+| `src/farmbench/tools/registry/markets.ts#marketsToolEntries` | yes | yes | yes |
+| `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` | yes | yes | yes |
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes | yes |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes |
+| `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | yes |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes | yes |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | yes |
+| `src/farmbench/engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS` | yes | yes | yes |
+| `src/farmbench/engine/fuel-pricing.ts#fuelBulkDiscountRate` | yes | yes | yes |
+| `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents` | yes | yes | yes |
+| `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL` | yes | yes | yes |
+| `src/farmbench/engine/machinery.ts#YARD_TANK_CAPACITY_L` | yes | yes | yes |
+| `src/farmbench/engine/machinery.ts#FUEL_TANK_RESERVE_L` | yes | yes | yes |
+| `src/farmbench/engine/machinery.ts#defaultFuelCapacityL` | yes | yes | yes |
+| `src/farmbench/engine/machinery.ts#refuelTank` | yes | yes | yes |
+| `src/farmbench/engine/machinery.ts#machineFuelBurnL` | yes | yes | yes |
+| `src/farmbench/engine/machinery.ts#machineWeightFuelUpliftPct` | yes | yes | yes |
+| `src/farmbench/engine/input-market.ts#macroAdjustedUnitPriceCents` | yes | yes | yes |
+| `src/farmbench/engine/input-market.ts#supplierOrderFill` | yes | yes | yes |
+| `src/farmbench/engine/input-market.ts#INPUT_STOCK_CAPS` | yes | yes | yes |
+| `src/farmbench/engine/input-market.ts#bulkDiscountCents` | yes | yes | yes |
+| `src/farmbench/engine/input-market.ts#placeInputOrder` | yes | yes | yes |
+| `src/farmbench/engine/input-market.ts#deliverDueInputOrders` | yes | yes | yes |
+| `src/farmbench/engine/supply-shocks.ts#createSupplyShockSystem` | yes | yes | yes |
+| `src/farmbench/engine/supply-shocks.ts#supplyShockPriceMultiplier` | yes | yes | yes |
+| `src/farmbench/engine/supply-shocks.ts#rationedSupplyQuantity` | yes | yes | yes |
+| `src/farmbench/engine/info-network.ts#adviceObservation` | yes | yes | yes |
+| `src/farmbench/engine/systems.ts#createStandardSystems` | yes | yes | yes |
+| `src/farmbench/engine/input-market.ts#inputOrdersInTransitCents` | yes | yes | yes |
+| `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems` | yes | yes | yes |
+| `src/farmbench/engine/finance.ts#accrueInterest` | yes | yes | yes |
+| `src/farmbench/engine/credit.ts#creditDecision` | yes | yes | yes |
+| `src/farmbench/engine/credit.ts#creditRatePct` | yes | yes | yes |
+| `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` | yes | yes | yes |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes |
+| `src/farmbench/engine/scoring.ts#computeDetailedNav` | yes | yes | yes |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes |
+| `src/farmbench/engine/state/invariants-advanced-systems.ts#assertAdvancedSystemsState` | yes | yes | yes |
+| `src/farmbench/engine/finance-system.ts#INVENTORY_CARRY_RATE_PER_DAY` | yes | yes | yes |
+| `src/farmbench/engine/finance-system.ts#INVENTORY_CARRY_MAX_CENTS_PER_NIGHT` | yes | yes | yes |
+| `src/farmbench/engine/finance-system.ts#inventoryCarryChargeNight` | yes | yes | no (module-private, wired) |
 
-## Resolved-since-prior-audit confirmation (checked, not re-reported)
+## 4. Registry / dispatch parity checks (source-verified)
 
-| Item | Current evidence | Status |
+| Check | Result |
+|---|---|
+| `refuel`, `order_input`, `get_input_market` each registered exactly once in `TOOL_REGISTRY` | yes |
+| No `buy_fuel` tool anywhere in `src/` | confirmed |
+| `refuel` schema admits `machineId`, `litres`, `source`, `grade` (and aliases) | confirmed by exporting `exportToolSchemas()` |
+| `order_input` schema admits `product`, `quantity`, `qty`, `supplier`, `deliveryDay`, `supplierStockUnits`, `saved_seed`, `germ_tested`, `refuge_acres`, `total_acres` | confirmed |
+| `get_input_market` schema admits its declared lane filters; unsupported filter keys echoed in `ignoredArgs` | confirmed |
+| `validateToolArgs` runs after `normalizeToolArgKeys`; invalid calls return structured `VALIDATION_ERROR` before any handler | confirmed in `dispatcher.ts#invokeToolCore` |
+| `supplierStockUnits` caller argument ignored and echoed | confirmed in `placeInputOrder` `ignoredArgs` |
+| Yard restock is `refuel` without `machineId` | confirmed (`orderYardFuel`) |
+
+## 5. What passes (source-verified)
+
+- **Prepaid → inventory settlement:** debit prepaid / credit cash, then debit inventory / credit prepaid; `prepaidExpenses` is valued at par in NAV.
+- **Bulk discount tiers:** coop/chemical 10/25/50 → 4/7/10%; fuel 500/1,000 → 2/5%; computed on the fulfilled quantity.
+- **Partial fill codes:** `OK`, `PARTIAL_FILL`, `STOCK_OUT`; insufficient funds refuse before any mutation.
+- **Delivery and idempotency:** next-morning ETA, forward-buy date roll-over, late-delivery notice, duplicate lot guard.
+- **Yard cap (refuel path):** 2,000 L checked against on-hand + incoming + request; `TANK_CAPACITY` refusal.
+- **Machine tank limits:** catalog capacity / `defaultFuelCapacityL`, `TANK_FULL`, implement refusal, 5 L reserve floor.
+- **Shock integration:** supply shocks enabled in standard, price multiplier applied to both read and order, rationing revalidates pending orders with cash refunds, strikes return `STOCK_OUT`.
+- **Cash idioms:** operating-line rate via `operatingLineRateBps` and nightly `accrueInterest`; `creditDecision`/`creditRatePct`; shock-gated inventory carry.
+- **Invariants:** duplicate scheduled/inventory ids, machine hovers check, input-delivery shape check.
+
+## 6. What fails (open findings)
+
+| ID | Severity | Claim |
 |---|---|---|
-| IB-01 supply shocks off in standard | `systems.ts#catalogSystemOptions:91` `shocksEnabled = true`; `:101-108` registers `createSupplyShockSystem`; `createStandardSystems:198-200`, `standardSystemNames:145` | resolved (source-verified) |
-| IB-02 no inventory carrying cost | `finance-system.ts:59-60,62-108,188,192` | resolved (source-verified) |
-| IB-03 no bulk tiers for chemical/fuel suppliers | `catalog/data/products/manifest.json:84-97,117-126` | resolved (committed-artifact) |
-| F-02 full-tank winter swap | `machinery-logistics.ts:903-916` `TANK_FULL` guard | resolved (residual tracked as F-02b) |
-| S9 historical schema-parity lead | `input-schema-fallbacks.json#tools.order_input` lists `item`, `qty`, `supplier`, `variety`, `deliveryDay`, seed-lot keys; `TOOL_ARG_KEYS_BY_NAME = {...raw.tools}` (`input-schema-fallbacks.ts:297-300`) → `fallbackArgKeysFor:1401-1420`. `refuel` keys include `litres`, `source`, `grade`, `machineId`. | no longer reproduces (source-verified) |
+| IB-F01 | High | `order_input` diesel is delivered ungraded and refused by `refuel`. |
+| IB-F02 | High | `fuelDeliveryCostCents` floors the delivered quote at 120 c/L. |
+| IB-F03 | High | `order_input` diesel bypasses the 2,000 L yard cap and the 15 c/L delivery fee. |
+| IB-F04 | Medium | Energy macro beta is dead (`energyMovePct: 0`). |
+| IB-F05 | Medium | `input_delivery` absent from `PAYABLE_SCHEDULED_KINDS`. |
+| IB-F06 | Medium | `observation.logistics.pendingInputs` filters a non-existent `input_order` kind. |
+| IB-F07 | Medium | Neutral-standing orders are always 10% short and emit a misleading rationing notice. |
+| IB-F08 | Medium | No invariant caps total yard diesel at 2,000 L. |
+| IB-F09 | Low | `refuel` ignores `source` when `machineId` is absent. |
+| IB-F10 | Low | `supplierOrderFill` has no production caller. |
+| IB-F11 | Low | Diesel input quote omits the published delivery/pump adjustments. |
+| IB-F12 | Low | `extendedSystems.inputMarket.stock` is read but never written. |
 
-## Still-open confirmation at current owners
+## 7. Resolved items confirmed
 
-| Item | Current owner symbol | Confirmed |
-|---|---|---|
-| F-01 (High) | `input-market.ts#deliverDueInputOrders:1050-1135` (no grade) + `machinery-logistics.ts#persistedFuelGrade:1410-1421` / yard branch `:1029-1044` (fail closed) | yes — source-verified |
-| IB-04/F-03 (Medium) | `input-market.ts#macroAdjustedUnitPriceCents:118-141` (default `energyMovePct=0`) + `#macroCouplingReadout:68-82` + callers (`market-input-quote.ts:91-95`, `input-market.ts:771-775`, `machinery.ts:1450-1454`) | yes — source-verified |
-| IB-05/F-07 (Medium) | `obligations-night.ts#PAYABLE_SCHEDULED_KINDS:52-57` + `#upcomingObligationItems:126-138` | yes — source-verified |
+- **IB-01** — supply shocks enabled in standard (`systems.ts#catalogSystemOptions`).
+- **IB-02** — `inventoryCarryChargeNight` wired into `createFinanceSystem`.
+- **IB-03** — `chemical_dealer` and `fuel_terminal` publish bulk tiers.
 
-## What this audit cannot prove
+## 8. What was not verified
 
-- No **runtime-probed** claim exists: a dispatcher path succeeding, a specific seed reaching terminal state, seasonal NAV, or persona profitability were not exercised.
-- Committed artifacts (catalog JSON, the historical findings index) are dated evidence only; they do not prove today's dispatcher behavior. The current source was re-derived independently.
-- Source arithmetic establishes concrete defects/impossibilities (e.g., `Math.max(120, quote)` discards dips; ungraded lots are refused by the only grade reader) but not economic success.
+- No fixed-seed dispatcher probe was executed. "Source-derived arithmetic" (fill percentages, delivered fuel prices, tier discounts) is not a runtime result.
+- No 365-day run was executed for `--seed 1`; no claim is made that the persona is profitable today.
+- `docs/reference/scripted-year-baseline.json` was only inspected as a committed, dated artifact.
+- `bun test`, the full check chain, and any live model provider were not run.
 
-## Deliverable index
+## 9. Summary
 
-`README.md`, `01-orientation.md`, `02-macro-pricing.md`, `03-bulk-fuel.md`, `04-bulk-inputs.md`, `05-shocks.md`, `06-cash-interplay.md`, `07-profit.md`, `findings-and-fixes.md`, `verification.md` — all under `prompt_results/agent-readiness-v6/input-bulk-buyer-farmer/`. Overwritten/created only there.
+- Prompt anchors checked: 46 (43 original + 3 finance-system)
+- Missing anchors: 0
+- Unexported anchors: 1 (module-private `inventoryCarryChargeNight`, wired)
+- `lat.md` references unresolved: 0
+- Runtime probes: 0
+- No source, test, catalog, configuration, or `lat.md/` file modified.

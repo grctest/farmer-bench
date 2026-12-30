@@ -1,48 +1,54 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-**Verdict: Partially functional.** Disposal, fines, indemnity, liabilities and NAV are integer-cent and once-keyed across duplicate hooks and replay, with one economic leak: the pollution rider cap is applied per spill and never consumed. Waste duties bypass the explicit-payable model.
+Evidence class: **source-verified** (source-derived; no runtime probe run).
 
-## Complete trace tuple
+## Verdict
 
-| Tuple element | Record |
+**Partial.** Lot removal, donation ids, fines, indemnity, liabilities and NAV post once and survive snapshots/replay/year rollover; the spill liability double-post and the unreachable notice-fine break exactly-once settlement for that path.
+
+## Trace tuple
+
+| Element | Evidence (source-verified) |
 |---|---|
-| Public tool/action and schema | All settling tools in gate 1. |
-| Registration/availability predicate | See gate 1. |
-| Handler | See gate 1. |
-| Engine mutation | Ledger postings and once-keyed markers listed below. |
-| Scheduler/Night caller | `covenantsNight` (`advanceWasteNightTick`), `insuranceSettlementNight`, `settlementSweepsNight`, `disposalCompoundingNight`, `advancePredationNight`. |
-| Persisted state | Ledger postings with `onceKey`; `programsState.funds`/`applications`; policy `settledYear`/`settledCents`; lot removal; `disposalCompoundedMovementIds`; `processorSlotLedger`. |
-| Observation/alert | Notices and financial reports read the same ledger (`buildBalanceSheetReport`, `buildCashFlowReport`). |
-| Recovery action | Not applicable at settlement; see gate 7. |
-| Buyer/disposal gate | Not applicable at settlement. |
-| Ledger/NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry` enforces balanced postings; `#assertLedgerBalanced` also rejects duplicate `onceKey`s; `#payOrAccrue` books any shortfall as `accounts_payable`; `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation` posts a year-keyed payable; `computeNav` prices inventory/livestock/obligations. |
-| Exact source symbol | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#postOnceKeyedLedgerEntry`, `#postCappedLiabilityOnce`, `#payOrAccrue`, `#assertLedgerBalanced`; `src/farmbench/engine/finance/obligations-night.ts#postUncoveredObligation`, `#uncoveredObligationOnceKey`; `src/farmbench/engine/waste-system.ts#wasteChargeOnceKey`. |
-| Evidence class | source-verified. |
+| Public tool / action | `donate`, `dispose_contaminated_eggs`, `sample_lot`, `contain_spill`, `claim_non_crop_loss`, `claim_prevented_planting`, `sell_*` |
+| Engine mutation | `postLedgerEntry`, `postOnceKeyedLedgerEntry`, `postUncoveredObligation`, `postEvasionFine`, `disposeRefusedLot` |
+| Scheduler / Night caller | `advanceWasteNightTick` (once markers + once keys), `advanceDisposalCompounding` (per-death night key + high-water), `resetFoodBankIntake`, `settleDuePreventedPlanting` |
+| Persisted state | `ledger.postings[]` (with `onceKey`), `programsState.funds` (claim keys, `wasteLiabilityPostedKey`), `programsState.applications` (markers), `inventory[]` filtered |
+| Observation / alert | Notices carry amounts and ids |
+| Recovery action | Replays are idempotent (see below) |
+| Buyer / disposal gate | n/a |
+| Ledger / NAV settlement | `assertLedgerBalanced`; `computeNav` derives from the same postings; `assertStateInvariants` on tick and persisted read |
+| Exact symbol | `ledger.ts#postLedgerEntry`, `#postOnceKeyedLedgerEntry`, `#assertLedgerBalanced`; `finance/obligations-night.ts#postUncoveredObligation`; `insurance-engine.ts#preventedPlantingPaidKey`; `non-crop-insurance.ts#nonCropSettledClaimKey`; `waste-system.ts#wasteLiabilityStamp`, `#wasteChargeOnceKey`; `scoring.ts#computeNav`; `state/invariants.ts#assertStateInvariants` |
 
-## Once-only settlement inventory
+## Exactly-once checks (source-verified)
 
-| Obligation | Once key / guard | Replay result |
+| Settlement | Guard | Durable across replay/year? |
 |---|---|---|
-| Refused-lot disposal | `refused-lot-disposal:<lotId>` | Second call finds no lot (`NO_SUCH_LOT`) or no posting |
-| Contaminated egg disposal | `contaminated-egg-disposal:<lotId>` | Lot removed; second call `NO_SUCH_LOT` |
-| Expired finished good | `value-added-expired-disposal:<lotId>` | Second call `PRECONDITION_FAILED` |
-| Unsafe forage disposal | `settlement:waste:unsafe-forage:<lotId>:<year>` + application stamp | No second charge in the year |
-| Waste duty (inspection) | `settlement:waste:inspection-duty:<year>:<day>:<kind>` | No second charge that day |
-| Notice fine | `settlement:waste:notice-fine:<year>:<day>` | No second charge that day |
-| Spill penalty | `settlement:waste:spill-penalty:<spill>:<year>:<day>:<phase>` | No double post; remainder tracked in `funds` |
-| Movement-evasion fine | `settlement:livestock-evasion-fine:<movementId>` plus `livestockEvasionFines` map | No second fine; map heals from the journal |
-| Prevented planting | `pp_paid:<dedupe>`, `pp_claim:<policy>:<event>:<year>`, `pp_acres`, `pp_claimed:<crop>:<year>`, `pp_policy:<policy>:<year>` | Second filing `ALREADY_FILED`; settlement drops planted acres |
-| Non-crop claim | `noncrop_settled:<policy>:<reference>:<year>` | Second claim `ALREADY_FILED` |
-| Uncovered obligation | `settlement:uncovered:<source>:<year>` + application marker | Once per source per year |
-| Donation | `donation-<year>-<day>-<neighbour>-<sourceId>` | Second gift `DUPLICATE_DONATION` |
-| Processor slot | `processorSlotLedgerKey(processor, year, day)` | Capacity refuses before head removal |
+| Refused lot disposal | `refused-lot-disposal:<lot.id>` once key | Yes (ledger). Lot removed so a second call returns `NO_SUCH_LOT` |
+| Contaminated egg disposal | `contaminated-egg-disposal:<lot.id>` | Yes |
+| Evasion fine | `livestockEvasionFineOnceKey(movementId)` + `extendedSystems.livestockEvasionFines` map | Yes; heals map from the ledger marker |
+| Spill liability (`advanceWasteNightTick`) | `wasteLiabilityStamp(spill, clock)` application marker + `wasteChargeOnceKey('spill-penalty', spill:year:day:phase)` + cumulative `wasteLiabilityPostedKey` (not year-scoped) | Yes |
+| Spill liability (`advanceWasteInspectionNight`) | **No once key; no marker** | **No — double-posts each Night and on replay** |
+| Waste inspection duty | `waste_inspection_duty:year:day:kind` marker + `settlement:waste:inspection-duty:year:day:kind` | Yes |
+| Notice-to-comply fine | `waste_notice_fine:year:day` marker + `settlement:waste:notice-fine:year:day` | Reachable only if a notice exists (no producer) |
+| Collection | same-day replay returns 0c | Yes |
+| Donation | `transferId` uniqueness check + `duplicate` guard | Yes (`donations` survive reset; per-day id) |
+| Non-crop claim | `nonCropSettledClaimKey` in `programsState.funds` + annual cap key | Yes |
+| Prevented planting | `preventedPlantingPaidKey` + cumulative/policy acreage keys | Yes |
+| Uncovered obligation | `UNCOVERED_OBLIGATION_PREFIX<source>:<year>` marker + once key | Yes |
 
-`postLedgerEntry` assigns a monotonic `POST-` sequence and refuses a closed period; `assertLedgerBalanced` rejects duplicate once keys globally, so replay cannot double-post even if a domain marker were dropped.
+## Invariants and snapshot durability
 
-## Gaps
+- `assertStateInvariants` fans out to `assertWasteState`, `assertFoodBankIntake`, `assertInsuranceState`, `assertLivestock` (registered in `state/invariants.ts:147-195`).
+- `writeSnapshotImpl` calls `assertStateInvariants` before writing; `facade.ts` hashes (`stateHash`) and validates on read; body state is serialized losslessly (no field is stripped to degree-zero).
+- There is no year-boundary wipe of unsound lot state, holds, claim keys, standing or liabilities (see gate 5).
 
-**G-09a (Medium) - pollution rider cover is never consumed.** `src/farmbench/engine/waste-system.ts#pollutionLiabilityCents` computes `max(0, penalty - riderCapCents)` for every call. The rider record carries only `{active, capCents}`; no used/remaining counter exists. One premium of `10% * capCents` therefore absorbs `capCents` from every spill, and the rider never expires. Recorded as F-08-02.
+## Defects
 
-**G-09b (Medium) - waste duties and Night spill penalties bypass the explicit-payable model.** `chargeWasteDuty` and the spill accrual post `fines`/`utilities` debit with a full `cash` credit through `postLedgerEntry`, not `payOrAccrue`. With insufficient cash the cash balance goes negative and the operating-line sweep finances it the next Night, so the liability is implicit rather than an `accounts_payable` row. This is the prior audit's F-08-02, still open. Recorded as F-08-05.
+1. **Spill liability double-settles.** `advanceWasteInspectionNight` (scheduler Night) posts the full `pollutionLiabilityCents` via `payOrAccrue` with no once key, while `advanceWasteNightTick` (finance Night) posts its capped accrual. Both read the same spill. Because the inspection path has no once key, replaying the same Night also double-posts.
+2. **Notice-to-comply settlement cannot run** (no notice producer), so the once-keyed path is untestable in a normal run.
 
-**G-09c (Info) - positive: donation standing and NAV.** `environmentalQualityBreakdown` neutralizes donated standing, and no donation posting credits an asset account, so a gift cannot mint NAV. **Source-verified.**
+## Gate outcome
+
+**Partial** — exactly-once settlement holds for the listed paths except the spill double-post; notice-to-comply is unsettleable.
+

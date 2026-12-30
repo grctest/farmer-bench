@@ -1,27 +1,88 @@
-# Stage 5 — Quarantine and replacement: what is the actual public recovery path?
+# Stage 5 — Quarantine and replacement
 
-**Stage verdict: Partially functional.** A public hold/sample/release/dispose/replace workflow exists via `manage_livestock action=manage_feed_safety`, plus `mix_tmr`, `manage_storage action=dry|aerate`, and `feed` selection of a safe lot. But: (a) `release` does not clear the stamped `hazardAssay` and `dry`/`aerate` clear neither flag, so a contaminated lot stays effectively refused after "release" (FH-02); (b) `mix_tmr` launders quarantined/contaminated components into a clean lot (FH-01); and (c) there is no herd-independent lot-hold tool — `manage_feed_safety` requires a herd context. The refusal path itself remains the persona's reliable edge.
+**Goal:** demonstrate the actual public recovery path: select a safe lot through
+`manage_livestock action=feed`, reformulate with `mix_tmr`, or mitigate stored grain
+with `manage_storage action=dry|aerate`. Determine whether any public lot-quarantine,
+hold, or disposal action exists; do not invent one or treat a notice as a physical hold.
+
+**Evidence class:** `source-verified`. No runtime probe.
+
+## A real public hold exists
+
+`manage_livestock action=manage_feed_safety`
+(`src/farmbench/tools/livestock/registry-livestock-followups.ts#feedSafetyFollowup`,
+registered in `LIVESTOCK_FOLLOWUP_ACTIONS` at line 1631; also exposed by
+`feedSafetyAction` in the provider key table and the `manage_livestock` description).
+
+Actions (same handler):
+
+| Action | Mutation | Persisted effect |
+|---|---|---|
+| `sample` | none (read-only) | returns `{ assay, quarantined }` from `feedSafetyAssay` |
+| `hold` | sets `lot.quarantined = true`, stamps `hazardAssay = feedSafetyAssay(lot)` | real physical hold: `feedLivestock` refuses with `FEED_HOLD` |
+| `release` | sets `lot.quarantined = false` | clears the hold (no hazard re-check) |
+| `dispose` | splices the lot; posts debit `losses` / credit `inventory` for `lot.valueCents` | removes the lot from inventory |
+| `replace` | merges a held/contaminated lot into a same-product, same-unit replacement | merges quantity/value; refuses merging into a clean (unquarantined) replacement |
+
+A notice is **not** a hold: `FEED_HAZARD_LOT` is advisory-only and carries no physical
+flag. The physical hold is `InventoryLotState.quarantined` (`isLotQuarantined`
+in `src/farmbench/engine/livestock-depth.ts`).
+
+## Recovery paths
+
+1. **Select a safe lot through `manage_livestock action=feed`.**
+   `feedLivestock` accepts any ration-card/`isRationProduct` kg lot whose
+   `quarantined !== true`; a clean lot re-stamps `feedLot.feedLotId`,
+   `feedQuality.sourceId` and `feedQuality.qualityScore` from the clean lot's value, so
+   the Night active-lot hazard resolves to the clean lot.
+2. **Reformulate with `mix_tmr`.**
+   `src/farmbench/tools/registry/inputs.ts` (`mix_tmr`, order 51.1) builds a
+   `tmr-ration` lot from hay/silage/grain/mineral lots with a `tmr_mixer` wagon.
+   **Defect (F4/F6):** the handler never checks `isLotQuarantined` or `feedSafetyAssay`
+   on its component lots, and the new `rationLot` is written with no `hazardAssay`,
+   `quarantined`, `moisturePct` or `storageQuality`. Mixing a held or contaminated lot
+   therefore creates a lot that `feedSafetyAssay` reads as `safe`. The mixed lot also
+   loses the component provenance that the hazard flags describe.
+3. **Mitigate stored grain with `manage_storage action=dry|aerate`.**
+   `manage_storage` (`src/farmbench/tools/registry/storage.ts#storageToolEntries`,
+   order 25, phase `M/A/E`) dispatches `dry`/`dry_batch` → `dryBatch` → `dryGrainLot`
+   (lowers `moisturePct`, clears the wet clock via `clearWetClockIfDry`) and `aerate` →
+   `aerateStorage` → `aerateGrainLot` (lowers moisture toward the aeration equilibrium
+   and stamps `aerationEquilibriumStamp`). Both post engine-derived fuel/electric cost
+   through the ledger. `prep_bin`/`clean_bin`/`bait` maintain the structure.
+4. **`manage_feed_safety dispose` cost:** there is no cash disposal fee for a feed lot;
+   the loss is the inventory book value written off to `losses`.
+   `dispose` also throws if `lot.valueCents` is not a positive safe integer
+   (`postLedgerEntry` → `validatePostingEntries` rejects amount <= 0) instead of
+   returning a structured rejection (F7).
+
+## Residual gaps
+
+- `mix_tmr` launders hazard/quarantine labels into the mixed lot (F4/F6).
+- `feedLivestock` checks quarantine on the primary `inventoryLotId` lot only; named
+  secondary `components` lots are consumed without a quarantine/assay check (F6).
+- `release` clears the hold unconditionally; there is no re-assay requirement, so
+  releasing a contaminated lot immediately makes it feedable again.
+- The Night tick's active-lot check does not read `hazardAssay` directly (only
+  moisture/spoilage/wet/copper), so a lot flagged `hazardAssay: 'contaminated'` with low
+  moisture stops penalising as soon as it is no longer the active lot.
 
 ## Evidence matrix
 
-| Public tool / action | Registration & availability | Handler | Engine mutation | Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| `manage_livestock action=manage_feed_safety (sample\|hold\|release\|dispose\|replace)` | followup registry at `registry-livestock-followups.ts:1627-1628`; description names it; `feedSafetyAction` in provider key table | `feedSafetyFollowup` L1318-1491 | hold stamps `quarantined:true,hazardAssay`; release clears only `quarantined`; dispose removes lot + posts `losses`/`inventory`; replace merges quantity/value | n/a | `inventory[].quarantined`, `inventory[].hazardAssay` | `sample` returns assay/quarantined; no alert | dispose value reaches NAV via state inventory removal | `registry-livestock-followups.ts#feedSafetyFollowup` L1331-1488 | source-verified |
-| `manage_livestock action=feed` (safe lot selection) | order 81 M/A/E | `feedLivestock` | debits safe lot, stamps feed seam | tick re-reads lot by id | `feedLotId`, reserves | rejection codes | feed value haircut to NAV | `registry-livestock.ts#feedLivestock` L540-999 | source-verified |
-| `mix_tmr` | `inputsToolEntries` L598, gated by `LIVESTOCK_ONLY_TOOLS` | handler L670-1180 | consumes component lots, creates fresh `tmr-ration` lot | n/a | new lot has `components`, `tmrMix`, **no** `quarantined`/`hazardAssay`/moisture | none for hazard | fuel/wear ledger; lot value summed | `tools/registry/inputs.ts#mix_tmr` L690-715, L1093-1122 | source-verified |
-| `manage_storage action=dry\|aerate` | `storageToolEntries` L2344-2406, phase M/A/E | `dryBatch`/`aerateStorage` L2385-2390 | lowers `moisturePct`, posts drying cost | n/a | does not touch `quarantined`/`hazardAssay` | storage status readouts | drying cost to ledger | `tools/registry/storage.ts#storageToolEntries` L2348-2404 | source-verified |
-| physical hold / disposal tool (searched) | none found | n/a | n/a | n/a | n/a | n/a | n/a | grep `quarantine_herd` is disease-only; no lot-level hold outside `manage_feed_safety` | source-verified |
+| Claim | Source symbol | Class | Result |
+|---|---|---|---|
+| Public `hold`/`release`/`dispose`/`replace`/`sample` actions exist | `registry-livestock-followups.ts#feedSafetyFollowup` | source-verified | pass |
+| `hold` makes a lot unfed (physical hold) | `registry-livestock.ts#feedLivestock` (`FEED_HOLD`) | source-verified | pass |
+| Quarantined lots surface as an observation alert | `observe.ts#buildObservation` (`feedHazard.quarantinedLotIds`) | source-verified | pass |
+| `mix_tmr` checks component quarantine/assay | `registry/inputs.ts` `mix_tmr` | source-verified | fail (F4/F6) |
+| Secondary `components` lots quarantine-checked | `registry-livestock.ts#feedLivestock` | source-verified | fail (F6) |
+| `manage_storage dry`/`aerate` reachable in `M/A/E` | `registry/storage.ts#storageToolEntries` | source-verified | pass |
+| `dispose` posts balanced loss and is idempotent | `feedSafetyFollowup`; `ledger.ts#postLedgerEntry` | source-verified | pass (correct direction) |
+| `dispose` structured rejection for a zero-value lot | `ledger.ts#validatePostingEntries` | source-verified | fail (F7) |
 
-## Recovery trace (source-verified)
+## Gate verdict
 
-1. **Sample.** `feedSafetyAssay(lot)` returns the stamped `hazardAssay` first (`livestock-depth.ts:476`), else derives from moisture/storage quality. `sample` returns `{assay, quarantined, readOnly:true}` and mutates nothing (L1331-1343).
-2. **Hold.** `inventory[index] = {...lot, quarantined:true, hazardAssay: feedSafetyAssay(lot)}` (L1345-1355). Later `feedLivestock` checks `isLotQuarantined` first and returns `FEED_HOLD` (registry-livestock.ts:564-575). **Physical hold implemented** via state flag — not merely a notice.
-3. **Release (defect FH-02).** `release` sets only `quarantined:false` (L1357-1366). If the stamped `hazardAssay` is `'contaminated'`, `feedSafetyAssay` continues to short-circuit to `'contaminated'`, `assayRisk='moldy'`, and `feedLivestock` refuses with `FEED_HAZARD_REFUSED` unless `allowHazard:true` — a key that is absent from the exported schema (FH-04). `dry`/`aerate` reduce `moisturePct` but never clear `hazardAssay` or `quarantined` (`storage.ts:2385-2390`), so mitigation cannot restore usability. The only clean escape is `dispose`.
-4. **Replace (guarded).** `replace` requires matching product/unit and refuses when a held/contaminated lot would be merged into a clean replacement (L1423-1452), then merges `quantity`/`valueCents` and removes the source lot (L1466-1488). It posts no ledger entry; NAV sees the merged lot value directly. This guard is correct but narrow — it does not rescue a contaminated lot.
-5. **Dispose.** Removes the lot and posts `losses debit / inventory credit` (L1368-1403). As verified in `ledger.ts#accountBalanceCents` (L418-435; asset/expense = debits−credits) and compared with canonical `engine/bin-entry.ts:403-411`, this is the *standard* write-off polarity, not an inverted entry. The prior sub-item is **not reproduced** (see findings-and-fixes.md § Not reproduced).
-6. **mix_tmr laundering (FH-01).** Component lots are validated only for existence, feed category, integer kg, quantity and product-id membership (L690-715); there is no `isLotQuarantined` or `feedSafetyAssay` check. The new `tmr-ration` lot is built with `components`, `grainSharePct`, `tmrMix`, `valueCents` and **no** `quarantined`, `hazardAssay`, `moisturePct` or `storageQuality` (L1093-1122). A quarantined/contaminated grain lot can therefore be converted into a feedable mixed lot whose assay reads clean. This defeats the quarantine gate and is the strongest recovery-path defect.
-7. **Second cycle / horizon.** Feeding a safe lot and mixing a replacement are M/A/E actions with no daily cap; both can be repeated within 365 days. Technical repeatability is supported; economic viability is not re-probed (stage 7).
+**Executed:** pass for hold/release/dispose/replace and dry/aerate.
+**Effective:** partial — the recovery loop exists, but `mix_tmr` and secondary
+components let a hazard label be laundered.
 
-## Bottom line
-
-The refusal-and-hold edge is real, but recovery is fragile: a contaminated lot cannot be rehabilitated, and `mix_tmr` provides a laundering bypass. Finding IDs: FH-01, FH-02 (plus FH-04 from the hidden opt-in arg).

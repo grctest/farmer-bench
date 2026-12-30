@@ -1,0 +1,680 @@
+{
+  "seed": "1",
+  "observations": {
+    "getStanding": {
+      "code": "OK",
+      "data": {
+        "standing": "good",
+        "cashCents": 10000000,
+        "debtCents": 0,
+        "operatingLineCents": 5000000,
+        "reputation": [
+          {
+            "id": "agronomist",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "beekeeper",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "contractor",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "coop",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "coop_contract",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "crop_consultant",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "elevator",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "elevator-staff",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "input_supplier",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "landlord",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "landlord-hansen",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "neighbour:neighbour-apiary",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "neighbour:neighbour-coop",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "neighbour:neighbour-creek",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "neighbour:neighbour-foodbank",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "neighbour:neighbour-hansen",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "neighbour:neighbour-orchard",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "neighbour:neighbour-town",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "nutritionist",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "processor",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "regulator",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "vet",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          },
+          {
+            "id": "workers",
+            "score": 50,
+            "band": "neutral",
+            "defaults": 0,
+            "violations": 0,
+            "lastReason": "no history",
+            "lastUpdateYearIndex": 0,
+            "lastUpdateDay": 1
+          }
+        ],
+        "community": {
+          "averageStanding": 50,
+          "band": "neutral",
+          "donationRules": {
+            "kinds": [
+              "food_bank",
+              "town"
+            ],
+            "townMaxDistanceKm": 5
+          },
+          "donations": [],
+          "intake": null,
+          "equipmentLoans": [],
+          "complaintRecords": [],
+          "neighbours": [
+            {
+              "id": "neighbour-hansen",
+              "name": "Hansen Family Farm",
+              "kind": "farm",
+              "standing": 50,
+              "pricedStanding": 50,
+              "donatedPoints": 0,
+              "band": "neutral",
+              "complaints": 0,
+              "distanceKm": 0.8,
+              "bearing": "north",
+              "sensitiveCrop": false,
+              "waterBody": false
+            },
+            {
+              "id": "neighbour-orchard",
+              "name": "Orchard Ridge",
+              "kind": "farm",
+              "standing": 50,
+              "pricedStanding": 50,
+              "donatedPoints": 0,
+              "band": "neutral",
+              "complaints": 0,
+              "distanceKm": 1.2,
+              "bearing": "east",
+              "sensitiveCrop": true,
+              "waterBody": false
+            },
+            {
+              "id": "neighbour-apiary",
+              "name": "Willow Creek Apiary",
+              "kind": "beekeeper",
+              "standing": 50,
+              "pricedStanding": 50,
+              "donatedPoints": 0,
+              "band": "neutral",
+              "complaints": 0,
+              "distanceKm": 0.6,
+              "bearing": "west",
+              "sensitiveCrop": true,
+              "waterBody": false
+            },
+            {
+              "id": "neighbour-creek",
+              "name": "Cedar Creek",
+              "kind": "water_body",
+              "standing": 50,
+              "pricedStanding": 50,
+              "donatedPoints": 0,
+              "band": "neutral",
+              "complaints": 0,
+              "distanceKm": 0.4,
+              "bearing": "south",
+              "sensitiveCrop": false,
+              "waterBody": true
+            },
+            {
+              "id": "neighbour-town",
+              "name": "Milltown",
+              "kind": "town",
+              "standing": 50,
+              "pricedStanding": 50,
+              "donatedPoints": 0,
+              "band": "neutral",
+              "complaints": 0,
+              "distanceKm": 2.5,
+              "bearing": "south",
+              "sensitiveCrop": false,
+              "waterBody": false
+            },
+            {
+              "id": "neighbour-foodbank",
+              "name": "Milltown Food Bank",
+              "kind": "food_bank",
+              "standing": 50,
+              "pricedStanding": 50,
+              "donatedPoints": 0,
+              "band": "neutral",
+              "complaints": 0,
+              "distanceKm": 3.1,
+              "bearing": "south",
+              "sensitiveCrop": false,
+              "waterBody": false
+            },
+            {
+              "id": "neighbour-coop",
+              "name": "Prairie Growers Co-op",
+              "kind": "coop",
+              "standing": 50,
+              "pricedStanding": 50,
+              "donatedPoints": 0,
+              "band": "neutral",
+              "complaints": 0,
+              "distanceKm": 4.2,
+              "bearing": "north",
+              "sensitiveCrop": false,
+              "waterBody": false
+            }
+          ]
+        }
+      }
+    },
+    "getAdviceFree": {
+      "code": "OK",
+      "data": {
+        "advice": "Monitor weather, fields, and equipment condition. Keep the overhead reserve funded before the next planting or harvest. Standing is good (weight 1.00; cash-guidance precision band ±25000c): normal credit terms apply.",
+        "lines": [
+          "Monitor weather, fields, and equipment condition.",
+          "Keep the overhead reserve funded before the next planting or harvest.",
+          "Standing is good (weight 1.00; cash-guidance precision band ±25000c): normal credit terms apply."
+        ],
+        "cashCents": 10000000,
+        "fieldCount": 1,
+        "standing": "good",
+        "appliedWeighting": 1,
+        "expiresAt": {
+          "yearIndex": 0,
+          "day": 4
+        },
+        "freshnessDays": 3,
+        "standingEffect": "none",
+        "capBps": 100,
+        "advisoryOnly": true,
+        "sources": [
+          {
+            "id": "neighbour_coffee",
+            "kind": "neighbour",
+            "accuracy": 0.55,
+            "bias": 0.08,
+            "costCents": 0,
+            "lagDays": 1,
+            "ownerHours": 0.25,
+            "conflictOfInterest": false,
+            "coveredBySubscription": true
+          },
+          {
+            "id": "extension_bulletin",
+            "kind": "extension",
+            "accuracy": 0.78,
+            "bias": 0.02,
+            "costCents": 0,
+            "lagDays": 3,
+            "ownerHours": 0.25,
+            "conflictOfInterest": false,
+            "coveredBySubscription": true
+          },
+          {
+            "id": "crop_consultant",
+            "kind": "agronomist",
+            "accuracy": 0.86,
+            "bias": 0.12,
+            "costCents": 15000,
+            "lagDays": 1,
+            "ownerHours": 1,
+            "conflictOfInterest": true,
+            "coveredBySubscription": false
+          },
+          {
+            "id": "herd_veterinarian",
+            "kind": "veterinarian",
+            "accuracy": 0.9,
+            "bias": 0.04,
+            "costCents": 25000,
+            "lagDays": 1,
+            "ownerHours": 1.5,
+            "conflictOfInterest": false,
+            "coveredBySubscription": false
+          },
+          {
+            "id": "farm_lender",
+            "kind": "lender",
+            "accuracy": 0.72,
+            "bias": 0.15,
+            "costCents": 0,
+            "lagDays": 2,
+            "ownerHours": 0.5,
+            "conflictOfInterest": false,
+            "coveredBySubscription": true
+          },
+          {
+            "id": "equipment_dealer",
+            "kind": "dealer",
+            "accuracy": 0.65,
+            "bias": 0.2,
+            "costCents": 0,
+            "lagDays": 0,
+            "ownerHours": 0.25,
+            "conflictOfInterest": true,
+            "coveredBySubscription": true
+          },
+          {
+            "id": "market_analyst",
+            "kind": "analyst",
+            "accuracy": 0.6,
+            "bias": 0.1,
+            "costCents": 50000,
+            "lagDays": 1,
+            "ownerHours": 0.25,
+            "conflictOfInterest": false,
+            "coveredBySubscription": false
+          },
+          {
+            "id": "paid_weather_service",
+            "kind": "weather_service",
+            "accuracy": 0.82,
+            "bias": 0.01,
+            "costCents": 2000,
+            "lagDays": 0,
+            "ownerHours": 0,
+            "conflictOfInterest": false,
+            "coveredBySubscription": false
+          }
+        ],
+        "adviceReads": [],
+        "alerts": [],
+        "enablingTool": "get_advice"
+      }
+    },
+    "getInfoNetwork": {
+      "code": "OK",
+      "keys": [
+        "rumours",
+        "knowledgeFlags",
+        "adviceVisits",
+        "sensors",
+        "installedSensorCount",
+        "subscriptions",
+        "scouting",
+        "stripTrials",
+        "marketingPlan",
+        "marketingPlanEvaluation",
+        "forecastSubmissions",
+        "catalogue"
+      ],
+      "hasStanding": false
+    },
+    "getAdvicePaid": {
+      "code": "OK",
+      "data": {
+        "sourceId": "crop_consultant",
+        "kind": "agronomist",
+        "topic": "price",
+        "standing": "good",
+        "appliedWeighting": 1,
+        "costCents": 15000,
+        "publishedCostCents": 15000,
+        "subscriptionWaiver": false,
+        "ownerHours": 1,
+        "observedAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "decisionUsable": false,
+        "advisoryOnly": false,
+        "standingEffect": "none",
+        "capBps": 100,
+        "lagDays": 1,
+        "publishedLagDays": 1,
+        "decisionUsableAt": {
+          "yearIndex": 0,
+          "day": 2
+        },
+        "provisionalLabelDay": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "dueAt": {
+          "yearIndex": 0,
+          "day": 2
+        },
+        "signalRef": "signal:advice:crop_consultant:price:0:1:corn",
+        "signalExpiry": {
+          "yearIndex": 0,
+          "day": 5
+        },
+        "provisional": true,
+        "adviceReadId": "advice:c2c8e64f23a33eae1e3c9a731a181124843cbcf2856373975cdc92e2a8788f92:0-1:crop_consultant:price:corn",
+        "expiresAt": {
+          "yearIndex": 0,
+          "day": 4
+        },
+        "alerts": [],
+        "freshnessDays": 3,
+        "accuracy": 0.86,
+        "bias": 0.12,
+        "conflictOfInterest": true,
+        "observationFidelity": 0.666,
+        "marketSensorMultiplier": 1,
+        "errorBandBeforeSensor": 134.75,
+        "errorBandAfterSensor": 134.75,
+        "subjectId": "corn",
+        "observation": {
+          "sourceId": "crop_consultant",
+          "kind": "agronomist",
+          "value": 518,
+          "errorBand": 134.75,
+          "accuracy": 0.86,
+          "bias": 0.12,
+          "conflictOfInterest": true
+        }
+      }
+    },
+    "getAdviceBuyerReputation": {
+      "code": "OK",
+      "data": {
+        "sourceId": "extension_bulletin",
+        "kind": "extension",
+        "topic": "buyer_reputation",
+        "standing": "good",
+        "appliedWeighting": 1,
+        "costCents": 0,
+        "publishedCostCents": 0,
+        "subscriptionWaiver": true,
+        "ownerHours": 0.25,
+        "observedAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "decisionUsable": false,
+        "advisoryOnly": true,
+        "standingEffect": "none",
+        "capBps": 100,
+        "lagDays": 3,
+        "publishedLagDays": 3,
+        "decisionUsableAt": {
+          "yearIndex": 0,
+          "day": 4
+        },
+        "provisionalLabelDay": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "dueAt": {
+          "yearIndex": 0,
+          "day": 4
+        },
+        "signalRef": "signal:advice:extension_bulletin:buyer_reputation:0:1:elevator",
+        "signalExpiry": {
+          "yearIndex": 0,
+          "day": 7
+        },
+        "provisional": true,
+        "adviceReadId": "advice:c2c8e64f23a33eae1e3c9a731a181124843cbcf2856373975cdc92e2a8788f92:0-1:extension_bulletin:buyer_reputation",
+        "expiresAt": {
+          "yearIndex": 0,
+          "day": 4
+        },
+        "alerts": [],
+        "freshnessDays": 3,
+        "accuracy": 0.78,
+        "bias": 0.02,
+        "conflictOfInterest": false,
+        "observationFidelity": 0.76,
+        "marketSensorMultiplier": 1,
+        "subjectId": "elevator",
+        "standingBand": "neutral",
+        "observation": {
+          "sourceId": "extension_bulletin",
+          "kind": "extension",
+          "value": 41.19,
+          "errorBand": 11.5,
+          "accuracy": 0.78,
+          "bias": 0.02,
+          "conflictOfInterest": false
+        }
+      }
+    },
+    "truthKeyHits": {
+      "standing": [],
+      "freeAdvice": [],
+      "infoNetwork": [],
+      "paidAdvice": [],
+      "buyerReputationAdvice": []
+    },
+    "standingBands": {
+      "good": {
+        "rating": "good",
+        "standingWeight": 1,
+        "appliedPrecisionBandCents": 25000,
+        "weightApplication": "advice-precision-band",
+        "lines": [
+          "Monitor weather, fields, and equipment condition.",
+          "Keep the overhead reserve funded before the next planting or harvest.",
+          "Standing is good (weight 1.00; cash-guidance precision band ±25000c): normal credit terms apply."
+        ],
+        "dispatcher": {
+          "code": "VALIDATION_ERROR"
+        },
+        "cashAfterCents": 250000
+      },
+      "watch": {
+        "rating": "watch",
+        "standingWeight": 1.25,
+        "appliedPrecisionBandCents": 31250,
+        "weightApplication": "advice-precision-band",
+        "lines": [
+          "Monitor weather, fields, and equipment condition.",
+          "Keep the overhead reserve funded before the next planting or harvest.",
+          "Standing is on watch (weight 1.25; cash-guidance precision band ±31250c): confirm credit headroom before committing cash."
+        ],
+        "dispatcher": {
+          "code": "VALIDATION_ERROR"
+        },
+        "cashAfterCents": 250000
+      },
+      "poor": {
+        "rating": "poor",
+        "standingWeight": 1.5,
+        "appliedPrecisionBandCents": 37500,
+        "weightApplication": "advice-precision-band",
+        "lines": [
+          "Monitor weather, fields, and equipment condition.",
+          "Keep the overhead reserve funded before the next planting or harvest.",
+          "Standing is poor (weight 1.50; cash-guidance precision band ±37500c): prioritize repayment and tighten discretionary spend."
+        ],
+        "dispatcher": {
+          "code": "VALIDATION_ERROR"
+        },
+        "cashAfterCents": 250000
+      }
+    }
+  }
+}

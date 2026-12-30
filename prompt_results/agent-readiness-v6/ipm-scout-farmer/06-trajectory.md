@@ -1,57 +1,37 @@
-# Stage 6 — Trajectory
+# 6. Trajectory
 
-**Verdict: Partially functional.**
+**Stage verdict: partially functional (source-verified).** `fieldMoaResistance` is a real, live reconstruction from completed work orders with year-boundary streak reset, under-dose and tank-mix increments, and permanent multi-season persistence (the per-mode map carries across years). The gate that consumes it is wrong: it blocks on the field-wide peak rather than the incoming product's mode, so rotating to a fresh chemistry is refused once any mode saturates (IPM-04). `projectResistanceTrajectory` has a live caller but compounds the same-mode streak across seasons without the live reset (IPM-05).
 
-The live resistance trajectory is real and persisted: `fieldMoaResistance` rebuilds per-mode resistance from *completed* spray work orders in completion order, resets the same-mode streak at year boundaries, applies under-dose and tank-mix increments, and lets completed mechanical weed passes relieve accumulated pressure. The same value gates new sprays through `sprayResistanceDecision` (threshold 0.9) and is published in observations. The generic `projectResistanceTrajectory` reproduces the same per-season arithmetic but has no live caller or tool surface, and the published per-pass accrual constant applies only to weed passes, not to the spray trajectory used here.
+## Scope
+
+`fieldMoaResistance` vs `projectResistanceTrajectory`; same-mode streak resets, under-dose / tank-mix increments, gate threshold, multi-season persistence, live callers.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Handler / engine symbol | Evidence class | Result |
-| --- | --- | --- | --- | --- |
-| Live resistance is rebuilt from completed orders | `spray_field` gate, `get_observation` | `agronomy.ts#fieldMoaResistance` over `state.workOrders` status `complete` | source-verified | Pass |
-| Same-mode streak resets on rotation and year boundary | — | `fieldMoaResistance` `lastMode`/`streak`, `priorYearSpraysByMode` per-year reset | source-verified | Pass |
-| Under-dose increments are applied | `spray_field` gate | `sprayResistanceFlags` → `resistanceFactorAfterSpray` (+0.15 under-dose) | source-verified | Pass |
-| Tank-mix conflict increments are applied | `spray_field` gate | `firstTankMixConflict` → `resistanceFactorAfterSpray` (+0.05) | source-verified | Pass |
-| Gate threshold is specific | `spray_field` | `SPRAY_RESISTANCE_GATE = 0.9`, `RESISTANCE_LIMIT` with enabling tool | source-verified | Pass |
-| Mode is state-derived, not caller label | `spray_field` | `withRecordedSprayMode` stores `productMode`; `sprayModeOfAction` reads stored mode then product | source-verified | Pass |
-| Multi-season persistence via work orders | — | `priorYearSpraysByMode` folds all prior-year completed orders, then current-year orders | source-verified | Pass |
-| Mechanical weed passes relieve resistance | `start_work_order operation=weed` | `fieldMoaResistance` subtracts `MECHANICAL_RESISTANCE_RELIEF_PER_PASS = 0.1` per completed weed pass | source-verified | Pass |
-| Resistance is observable with the last spray | `get_observation` | `observe-alerts.ts#sprayResistance` (`sameModeResistance`, `lastSpray`, `basis: persisted-state`) | source-verified | Pass |
-| Advisory alerts use the same live value | `get_field_status` | `observe-alerts.ts#weedManagementAlerts` `fieldMoaResistance`, severity ≥0.5/≥0.9 | source-verified | Pass |
-| Projection has a live caller / tool surface | — | `projectResistanceTrajectory` appears only at its definition in `src/`; no registry entry | source-verified | **Fail** (IPM-08) |
-| Published per-pass accrual applies to sprays | — | `RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS` used only in `resistanceStampAfterPass`, called by `weedResistanceForOrder` (weed passes), not by `fieldMoaResistance` | source-verified | **Fail** (IPM-09) |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `get_field_status` resistance block; `get_work_windows` `resistanceTrajectory`; `spray_field` refusal `RESISTANCE_LIMIT`; `scout_field` returns `resistance` and `resistanceLimit`; `get_observation` `resistanceRisk`. | source-verified |
+| Reachable | Any field with a completed spray; and any field for the trajectory read (computed from `sprayResistanceDecision(state, field.id)`). | source-verified |
+| Executed | `fieldMoaResistanceDetail` reads completed work orders for the field, rebuilds prior years (with `priorYearSpraysByMode`) then current year in completion order, and applies `resistanceFactorAfterSpray`. | source-verified |
+| Effective | `sprayThresholdBlock` blocks on `sprayResistanceDecision(state, fieldId).blocked` = `peak >= 0.9` (`RESISTANCE_SPRAY_GATE`); `fieldPestQuality` downgrades the spray reset by `min(0.5, resistance)`. | source-verified |
+| Observable | `resistanceRisk.sameModeResistance` (0..1), `warn` (>0), `trip` (>=1, unreachable given the 0.9 gate — see note), `scoutingVisibleResistance`. | source-verified |
+| Settled | Recomputed each tick from persisted completed orders (no separate mutable counter to drift); `invariants.ts#assertFieldChemicalState` checks 0..1. | source-verified |
 
-## Full trace
+## Trace
 
-### 1. Exposed
+- **Live calculation.** `engine/agronomy.ts#fieldMoaResistanceDetail(workOrders, fieldId)`:
+  - `priorYearSpraysByMode` finds `currentYear = max(completion years)`; prior-year loops reset `priorStreak` at each year boundary.
+  - Current-year loop: streak increments on same `sprayModeOfAction`, resets on mode change; mechanical (`operation === 'weed'`) passes subtract `MECHANICAL_RESISTANCE_RELIEF_PER_PASS = 0.1` from every mode.
+  - `resistanceFactorAfterSpray(current, {underDosed, sameModeStreak, tankMixConflict})` adds +0.15 under-dose, +0.1×(streak−1) for streak ≥ `RESISTANCE_SAME_MODE_TRIP` (2), +0.05 tank-mix conflict, clamped 0..1.
+  - Per-mode map persists across years (the prior-year orders seed the same map), so a resistant mode stays high in later seasons.
+- **Projection.** `engine/pests.ts#projectResistanceTrajectory({initial, seasons, sameModeUsesPerSeason, underDosed, tankMixConflict})` keeps a single `streak` counter across the whole loop and never resets it at a season boundary, so season 2 begins at streak 3+ and jumps faster than the live model. Live caller: `registry/observability.ts` (order ~`get_work_windows`) publishes `resistanceTrajectory = projectResistanceTrajectory({initial: current resistance, seasons: 3, sameModeUsesPerSeason: 2})`. It is **not** surfaced on `get_field_status` or the pest desk.
+- **Gate.** `sprayResistanceDecision(state, fieldId)` = `{resistance: fieldMoaResistance(...) /* peak */, blocked: peak >= 0.9}`; it is called without a product id from `sprayThresholdBlock`. There is no per-mode check anywhere in creation/activation. Consequence: once any one mode reaches 0.9, **all** sprays are refused with `RESISTANCE_LIMIT`, including the different-mode product the scouting advice tells the agent to use ("rotate mode of action before another spray pass").
+- **Under-dose / tank-mix trust boundary.** Both flags are re-derived from the persisted `effectData.rateLPerAcre`, `productId` label max, and `tankMixIds` in `sprayResistanceFlags`; no caller labels or precomputed flags are trusted.
+- **Persistence / invariants.** Rebuilt from work orders; no persisted aggregate to corrupt. `assertFieldChemicalState` bounds the peak.
+- **Ledger / NAV.** None (resistance is a risk state).
+- **Exact symbols.** `agronomy.ts#fieldMoaResistance`, `agronomy.ts#fieldMoaResistanceDetail`, `application-constraints.ts#resistanceFactorAfterSpray`, `application-constraints.ts#RESISTANCE_SPRAY_GATE`, `pests.ts#projectResistanceTrajectory`, `field-work-resistance.ts#sprayResistanceDecision`, `field-work-resistance.ts#sprayThresholdBlock`, `observability.ts#get_work_windows`.
 
-No trajectory tool exists. The live value is surfaced inside `get_observation` (`sprayResistance` block) and `get_field_status` (`weed:` alerts) rather than as a dedicated action. `projectResistanceTrajectory` is an engine helper only. **source-verified.**
+## Notes
 
-### 2. Reachable
-
-Reachable indirectly: any agent that calls `get_observation` after a completed spray sees the rebuilt resistance and last spray's mode. The gate is reachable at `spray_field` booking; after IPM-01's gap, a queued spray bypasses the gate at activation. **source-verified.**
-
-### 3. Executed / mutation
-
-`fieldMoaResistance` is a pure rebuild over work orders, called from `sprayResistanceDecision` (booking gate), `scout_field`, observation builders, and `agronomy.ts` settlement. The mutation that feeds it is `applySprayWorkOrderCore` stamping `sprayApplications`, `sprayRateByProduct` and `modeOfAction` on the effect; under-dose/tank-mix flags are re-derived at read time from the stored effect via `sprayResistanceFlags`. No separate trajectory state exists. **source-verified.**
-
-### 4. Effective
-
-At a 0.9 peak, `sprayThresholdBlock` returns `RESISTANCE_LIMIT`, refusing further chemistry with an actionable enabling tool. At ≥0.5, observations raise a medium/high resistance alert. Because rotation resets the streak, a farmer alternating modes keeps every mode's factor at 0 (first use of a mode has `sameModeStreak = 1` and `resistanceFactorAfterSpray` adds nothing until streak ≥ 2), so the treadmill is avoidable exactly as advertised. **source-verified.**
-
-### 5. Observable and recoverable
-
-`pipe`: resistance, mode, last spray id/product/day, basis and enabling tool are all in the observation. Mechanical weeding is the documented relief path; `manage_sprayer clean` is named on weed-resistance notices. **source-verified.**
-
-### 6. Settled and durable
-
-Resistance is derived from persisted work orders rather than a mutable counter, so it survives ticks, phases and the year boundary as long as work orders are retained; `priorYearSpraysByMode` explicitly folds prior-year completions. Invariants do not assert a resistance value because none is stored. **source-verified.**
-
-### 7. Repeatable and economical
-
-Both `fieldMoaResistance` and `projectResistanceTrajectory` are pure and deterministic. No fixed-seed multi-season run was executed; the claim that a 365-day season can rotate modes without tripping the gate is **source-derived** (streak logic) but **not runtime-probed**. **source-verified** for determinism.
-
-## Issues
-
-- IPM-08 (Low): `projectResistanceTrajectory` is dead with no tool surface; the agent cannot compare a hypothetical multi-season path with live `fieldMoaResistance`.
-- IPM-09 (Low): `crops.md` advertises a per-pass accrual for sprays that the live spray trajectory does not implement; the accrual helper is scoped to weed passes.
+- `resistanceRisk.trip` (`>= 1`) is never reachable through rotation because `sprayThresholdBlock` refuses at 0.9 before the value can reach 1; the exposure is only via `get_field_status` after legacy states.
+- The projection's `underDosed` / `tankMixConflict` flags are caller inputs (advisory), unlike the live path which derives them.

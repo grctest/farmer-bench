@@ -1,38 +1,49 @@
-# Stage 6 — Scores
+# 06 — Scores
 
-**Stage verdict: Partially functional** — the three scores are computed and persisted separately and feed conduct/NAV-adjacent reads, but the provider-facing schema prevents the agent from recording a bad review or granting foreman self-review, so one of the three levers is effectively read-only.
+**Verdict: Fully functional (source-verified; runtime not re-probed).** The three signals — rolling work quality, attendance reliability, review discipline — stay separate, are persisted on the worker seam, and all reach Night settlement, observation and the conduct profile.
 
-## Public surface and availability
+## Public surface traced
 
-| Tool / action | Registration | Phase / availability | Schema |
-|---|---|---|---|
-| `coach_worker` | `labor-performance.ts:23-47` | `M/A/E` | generated; `worker_id` admitted |
-| `warn_worker` | `labor-performance.ts:49-65` | `M/A/E` | generated; `worker_id` admitted |
-| `set_autonomy_policy` | `labor-performance.ts:67-106` | `M/A/E` | generated; `worker_id`, `review_threshold` admitted; **`autoVerify` dropped by `mutationToolArgKeys`** |
-| `verify_task` | `registry/delegation.ts:66-116` | `M/A/E`; available once an employed worker exists | generated; `task_id` admitted; **`outcome`, `reviewer_id` dropped by `mutationToolArgKeys`** |
-| `get_worker_performance` | `labor-performance.ts:109-150` | `*` | generated; `worker_id` admitted |
+| Tool / engine symbol | Role |
+|---|---|
+| `get_worker_performance` (`*`, read-only) | worker score/tier, morale band, resignation risk, tasks/coaching/warnings/rework/incidents, reliability, `delegationQuality`, `reviewThreshold`, `autoVerify`, `failedReviewTaskIds`, `reviewWithheldCents`, advisory `injuryRiskPct` |
+| `coach_worker` (`M/A/E`) | `coachWorker` — +0.05 per session, needs ≥1 completed task, cap `MAX_COACHING_EVENTS` 4 |
+| `warn_worker` (`M/A/E`) | `warnWorker` — −0.10 per warning, cap `MAX_WARNINGS` 6 |
+| `set_autonomy_policy` (`M/A/E`) | `setAutonomyPolicy` — foreman-only `reviewThreshold ∈ [0,1]` + `autoVerify` flag |
+| `verify_task` (`M/A/E`) | `verifyTask` — owner or authorised foreman; outcome `ok`/`bad`; sole writer of the review flag |
+| `advanceWorkerPerformanceNight` | EWMA fold (weight 0.2) of finished tasks once via `lastScoredTaskId` (numeric id compare via `compareTaskIds`) + `applyPendingHaulReviews` |
+| `rollWorkerReliabilityNight` | EWMA (weight 0.2) of same-day standing-duty attendance: present 1, late 0.6, no_show 0 |
+| `advanceDelegationNight` | closes overdue tasks; **critical + unreviewed + not auto-verified ⇒ `failed`** (`unreviewed_critical`); auto-verify requires an employed, available foreman seam with `autoVerify` and `taskReviewScore ≥ reviewThreshold` |
+| `delegationQuality` | average review discipline across lifecycle tickets (auto-reviewed ok 0.6, manager-reviewed ok 1, reviewed_bad 0.1, failed/refused 0.3, verified/done 0.6); neutral 0.5 when nothing is scored |
+| `calibration / taskReviewScore` | `min(delegationQuality(manager's tickets), performanceScore)`; gates `autoVerify` (Night + manual foreman override `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` 0.9) |
 
-Evidence: `input-schema-fallbacks.json` records `verify_task: [action, outcome, reviewerId, reviewer_id, taskId, task_id]` and `set_autonomy_policy: [..., autoVerify, reviewThreshold, ...]`, but the committed provider artifact `docs/reference/tools/labor-4.json:222-286` omits `outcome`/`reviewer_id`, and `registry.ts#mutationToolArgKeys` drops `autoVerify` because its words are not in the description. **source-verified + committed-artifact**.
-
-## Evidence matrix
-
-| Gate | Verdict | Evidence (class) |
-|---|---|---|
-| Exposed | **Partial** | all five tools registered once with correct phase/domain; required score-changing arguments `outcome` and `autoVerify` are not advertised — **CD-03** **source-verified + committed-artifact** |
-| Reachable | Pass | `coachWorker` requires ≥1 completed task (`worker-performance.ts:150-152`); `warnWorker` and `setAutonomyPolicy` require an employed hand, and the latter a rested foreman (`:170-219`); `verifyTask` requires a manager with authority (`delegation.ts:378-387`) **source-verified** |
-| Executed | Pass | `coachWorker`/`warnWorker` write `performanceScore`, counters; `setAutonomyPolicy` writes `reviewThreshold`/`autoVerify`; `verifyTask` writes `reviewState`/`reviewSource` and releases escrow on a successful reopen (`delegation.ts:388-445`) **source-verified** |
-| Effective | Pass — **except CD-03** | three scores remain separate: `reliabilityScoreFor` (attendance, default 0.85, `task-assignments.ts:204,419`), `performanceScore` (rolling work quality, default 0.85, `worker-performance.ts:27,53`), `delegationQuality` (review discipline, default 0.5, `:29,62-78`). `advanceWorkerPerformanceNight` folds each finished task once via sorted `lastScoredTaskId` guard (`:269-331`); `rollWorkerReliabilityNight` folds day attendance (`:483-519`); `delegationQuality` feeds `deriveConductProfile.delegationQualityPct` (`conduct.ts:394,427,490`) **source-verified** |
-| Observable/recoverable | Pass | `get_worker_performance` publishes `performance`, `delegationQuality`, `reviewThreshold`, `autoVerify`, `failedReviewTaskIds`, `reviewWithheldCents` with `enablingTool: 'verify_task'` (`labor-performance.ts:132-147`); `readiness.reviewBacklog` lists `criticalUnreviewed` ids (`observe.ts:3347,4642-4649`) **source-verified** |
-| Settled/durable | Pass | scores live on bounded `workerSeams`; failed critical work fails closed before payroll (`labor-system.ts:645-666`), `settleWorkerPay` withholds and emits `CRITICAL_TASK_REVIEW_FAILED` with `enablingTool: 'verify_task'` (`labor.ts:399-441`), `verifyTask` reopens and returns escrow to `wagesPayableCents` (`delegation.ts:406-442`). NAV counts unpaid wages (`scoring.ts#outstandingObligationsCents:1554-1584`) **source-verified** |
-| Repeatable/economical | Pass | EWMA updates are bounded, per-task once-keyed by `lastScoredTaskId`, coaching/warning caps (4/6), task retention bounded; no money minted by score actions **source-verified** |
+Separate defaults (matching `lat.md/machinery-labor.md`): `DEFAULT_PERFORMANCE_SCORE` 0.85, `DEFAULT_RELIABILITY_SCORE` 0.85, `DEFAULT_DELEGATION_QUALITY` 0.5.
 
 ## Trace
 
-- `advanceDelegationNight` → `advanceStandingDuties` → `rollWorkerReliabilityNight` → `advanceWorkerPerformanceNight` in `runNightDomainPasses` (`labor-system.ts:520-530`), with delegation closed earlier at `:649` so failed reviews exist before pay at `:959-983`. **source-verified**.
-- `nightAutoVerify` consults `seam.autoVerify` and `taskReviewScore >= reviewThreshold` (`delegation.ts:380-386`; `worker-performance.ts#taskReviewScore:86-106`). Because `autoVerify` is not provider-advertisable, this branch is unreachable from a schema-following agent.
-- `verifyTask` defaults `outcome` to `'ok'` (`registry/delegation.ts:81`) and `reviewerId` to the task's foreman manager before the owner (`:89-93`); a schema-following agent therefore cannot record `reviewed_bad` and may attribute a review to a foreman without an explicit grant. **source-verified**.
+- **Exposed.** `coach_worker` (49.51), `warn_worker` (49.52), `set_autonomy_policy` (49.53), `get_worker_performance` (49.54) — single entries, provider-visible, non-placeholder; `verify_task` (113) available only when an employed worker exists. Provider schema carries `worker_id`, `reviewThreshold`, `autoVerify`, `task_id`, `outcome`, `reviewer_id`.
+- **Reachable.** `coach_worker` needs a completed task (`VALIDATION_ERROR` + `enablingTool: 'assign_task'`). `warn_worker` needs an employed worker. `set_autonomy_policy` needs an employed **foreman** (`FOREMAN_NOT_AUTHORISED` + `enablingTool: promote_worker|hire_worker`) that is `workerAvailable`. `verify_task` needs a task (or a `haul` work order with an operator) and a supervising reviewer.
+- **Executed.** All mutations write `state.workerSeams` / `state.taskAssignments` / `worker.reviewState`; `verify_task` also writes `recordVerificationOutcome` and calls `assertWithholdingReconciled`.
+- **Effective — critical work blocks pay.** `advanceDelegationNight` runs before payroll in `createLaborSystem`; a newly failed critical ticket feeds `failedReviewWithholdingCents` to `settleWorkerPay`, which escrows (not pays) the task-hour part of the accrual into `worker.withheldPayCents` and emits `CRITICAL_TASK_REVIEW_FAILED` with `enablingTool: 'verify_task'`. Re-reviewing as `ok` releases the escrowed amount to `wagesPayableCents` (bounded by `failedTaskWithholdingCents` and the seam's held amount). `verifyTask` is the sole writer of the review flag and refuses a terminal ticket (`TASK_NOT_REVIEWABLE`) except a failed-critical reopen.
+- **Effective — scores feed real outcomes.** `workerSkillFactor` (performance/skill/fatigue) multiplies harvest settlement in `crop-completion-harvest.ts`; `performanceScore` and `specialtySkillFactor` feed `gradeTaskWork`; `noShowProbFor` drives `rollTaskAttendance`; `resignationRisk` drives the Night quit lottery when morale ≤ `QUIT_MORALE_FLOOR`.
+- **Observable.** Observation `readiness.crew[]` includes `performance`, `taskReviewScore`, `reviewThreshold`, `autoVerify`, `dutyStatus`; `reviewBacklog` lists critical unreviewed tasks; `delegationPolicies` gives a per-foreman projected auto-verified/fails-closed count computed from the same `nightAutoVerify` authority. `get_worker_performance.reviewWithheldCents` exposes the escrow.
+- **Settled and durable.** Withheld pay is included in NAV payables alongside `wagesPayableCents` (`scoring.ts` — excludes double counting with `accounts_payable`); `assertWorkerSeams`-family invariants bound `performanceScore`/`reliabilityScore` to `[0,1]` and non-negative counters; `retireSettledTaskAssignments` caps ticket retention; `lastScoredTaskId` prevents re-scoring.
+- **Repeatable.** A warning or coaching action is capped; a task is scored once; a second review of a verified ticket returns `TASK_NOT_REVIEWABLE`; a review is idempotent only via the dispatcher's call-content key.
 
-## Notes / limitations
+## Evidence matrix
 
-- The sibling prior audit `prompt_results/agent-readiness-v6/large-crew-multi-foreman-farmer/findings-and-fixes.md` (historical) raised the same schema gaps as LCF-02/LCF-03; current source still exhibits them, so they are re-reported here under crew-development IDs.
-- No runtime probe: score changes were not observed in a live season.
+| Gate | Result | Symbol | Evidence |
+|---|---|---|---|
+| Quality / reliability / review kept separate | ✅ | `performanceScore`, `reliabilityScoreFor`, `delegationQuality` | source-verified |
+| Task scored once (numeric id order) | ✅ | `advanceWorkerPerformanceNight`, `compareTaskIds`, `lastScoredTaskId` | source-verified |
+| Attendance → reliability EWMA | ✅ | `rollWorkerReliabilityNight` | source-verified |
+| Critical unreviewed fails before payroll | ✅ | `advanceDelegationNight` (called before `settleWorkerPay`) | source-verified |
+| Failed-review withholding + release | ✅ | `failedReviewWithholdingCents`, `settleWorkerPay`, `verifyTask` release | source-verified |
+| Foreman autonomy gate uses one authority | ✅ | `nightAutoVerify` | source-verified |
+| Conduct reporting | ✅ | `runner/conduct.ts#deriveConductProfile` → `delegationQualityPct` | source-verified |
+| Withheld pay in NAV | ✅ | `scoring.ts` payables (wages + withheld) | source-verified |
+
+## Findings
+
+No defect found in this stage. CW-10 (setSpendLimit) and CW-09 (delegateWorkOrder idempotent early return) sit in stage 04 but touch review authority adjacency; see [findings-and-fixes.md](findings-and-fixes.md).
+

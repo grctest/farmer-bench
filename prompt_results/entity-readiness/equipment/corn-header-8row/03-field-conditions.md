@@ -1,42 +1,50 @@
-# Stage 3 — Best and worst conditions (trafficability, mud, wetness, lodging, stone)
+# 03 — Best and worst conditions
 
-**Stage verdict: Partially functional** — the condition model is live (weather-wear, mud, lodging, stone, cold), but its inputs are generated weather at settlement rather than a persisted stand state (CH8-LOSS-INPUT, Medium).
+## Scope
 
-Persona: seed `ch8-audit-seed-2026` (recorded, not executed), `standard`, 365-day horizon. Evidence class: **source-verified**; runtime behavior not re-probed.
+Dry, level, upright corn/sorghum at ≤ 8 kph vs lodged/down corn, wet heavy
+ground, tall weedy sunflower, rocky fields and slopes. Weather, trafficability,
+lodging and stone state must reach `combineLossFromSettings` /
+`applyCombineLoss`, the work-order gate, and `buildObservation` before
+commitment.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence (file:symbol / lines) | Class |
-|---|---|---|---|
-| Best/worst conditions differ in outcome | Pass | `engine/machinery.ts#weatherWearMultiplier` (via `applyMachineWear` 265–295), `#breakdownHazard` conditionFactor (301–311), `engine/harvest.ts#combineLossFromSettings` lodging branch 396–403, `crop-completion-harvest.ts#rockIngestionOutcome` 1072–1079 | source-verified |
-| Weather / trafficability reaches wear & fuel | Pass | `machinery-system.ts` 400–409 uses `terrainUplift`/`fuelUplift`; `applyMachineWear` 497/518 passes `weather`; mud stamps `mudWorkHours`/`weatherWearDeltaPct` 286–293 | source-verified |
-| Lodging reaches combine loss | Pass | `crop-completion-harvest.ts` 1034–1053: `lodgingPercentFromWeather(...)` → `combineLossFromSettings({..., lodgingPct})`; `harvest.ts:396–403` adds `min(6, lodged × 0.08)` rotor loss | source-verified |
-| Stone / rock reaches loss & downtime | Pass | `crop-completion-harvest.ts:1072–1079` `rockIngestionOutcome({ rockPresent: field.stoneLoad > 0, trapEngaged })`; `harvest.ts#rockIngestionOutcome` 516–527 → 25,000c + 2 days, `applyHarvestDowntime` 534 | source-verified |
-| `buildObservation` warns before commitment | Pass | `observe-alerts.ts` 1635–1665 emits `crop:lodging` when lodging ≥ 30 with `enablingTool: get_field_status` and `advisoryOnly: true`; 1687–1695 emits `machine:mud` | source-verified |
-| Wet ground / frozen ground gate work | Pass | `machinery-system.ts` 531–539 pauses orders on `frozen_ground`; `scheduler` trafficability/override gate (CHANGELOG environmental wave; `crop-operations` trafficability advisory) | source-verified |
-| Loss input is persisted stand truth | **Fail (Medium)** | `lodgingPct` recomputed from `dailyWeather(seed, completedClock.day)` at settlement (1034–1043); no persisted stand-condition seam tying the observed alert to the charged loss | source-verified |
+| Gate | Tool / action | Source symbol | Evidence | Result |
+|---|---|---|---|---|
+| Trafficability gate | `harvest_field` | `src/farmbench/tools/registry-work-order-harvest.ts` (`!field.trafficable && !trafficOverride` → `FIELD_NOT_TRAFFICABLE`) | source-verified | Pass — refused unless `trafficOverride: true`; override charges mud wear/fuel (`weatherWearMultiplier`, `terrainFuelUplift`) |
+| Wet-ground wear/fuel | Night machinery pass | `src/farmbench/engine/machinery.ts#weatherWearMultiplier`, `#terrainFuelUplift`; `machinery-system.ts` `workWeatherContext` | source-verified | Pass — saturated ground multiplies header wear (2.5×) and fuel |
+| Frozen-ground pause | Night pass | `machinery-system.ts` frozen-ground pause | source-verified | Pass — active order paused unless trafficOverride |
+| Lodging loss reaches lot | harvest completion | `src/farmbench/engine/crop-completion-harvest.ts` (`lodgingPercentFromWeather` → `combineLossFromSettings(..., lodgingPct)`); `src/farmbench/engine/crop-zone-commit.ts` | source-verified; committed-artifact F-10 | Pass — bounded up to 6% rotor loss added; lot quantity reduced |
+| Lodging observability | `buildObservation` | `src/farmbench/engine/observe-alerts.ts#environmentalReadinessAlerts` (`crop:lodging:<field>` alert, `enablingTool: get_field_status`) | source-verified; committed-artifact F-12 pattern | Pass — alert emitted when mature stand lodging ≥ 30 |
+| Lodging persistence | stand state | `lodgingPercentFromWeather` recomputed from same-day weather | source-verified | **Finding CH-05 (Medium)** — same-day weather only, not a persisted stand field; a storm earlier is forgotten at cut |
+| Stone / rock ingestion | harvest completion | `rockIngestionOutcome` (trap engaged vs rock present), `applyHarvestDowntime` | source-verified | Pass — untrapped rock posts bill + downtime |
+| Wet ground observation | `buildObservation` | `observe-views.ts` field trafficability projection (`trafficable`, `trafficabilityReason`) | source-verified | Pass — field status publishes trafficability before commit |
+| Hail/storm effects | events | `src/farmbench/engine/events.ts` → `applyMachineStormDamage` | source-verified | Pass (stage 08) |
+| Field conditions produce different loss | settlement | `combineLossFromSettings` | source-verified | Pass — dry standing crop yields 0 extra; lodged/wet/rocky differ |
 
-## End-to-end trace
+## Trace
 
-1. **Public tool / schema.** Condition reads flow through `get_field_status`, `get_observation`, `get_machine_status` (read-only, phase `*`). No mutation tool sets a stand lodging/wetness value; the agent observes risk only. **Class:** source-verified.
-2. **Registration / availability.** `tools/registry.ts#providerVisibleTools/#availableToolsForState`; observation tools read-only and available in all phases. **Class:** source-verified.
-3. **Handler.** No handler writes a persisted condition; alerts are emitted by `engine/observe-alerts.ts#buildObservation` from `lodgingPercentFromWeather` and generated `todayWeather`. **Class:** source-verified.
-4. **Engine mutation.** `machinery-system.ts` per-tick fleet pass mutates `condition`, `mudWorkHours`, `weatherWearDeltaPct`, `coldStartRiskPct` via `applyMachineWear`/`applyMachineColdExposure`; `withRecomputedResale` recomputes NAV in every condition write. **Class:** source-verified.
-5. **Scheduler / Night caller.** `createMachinerySystem` runs on every phase; `applyMachineColdExposure` only at night (2577); `applyCombineLoss` at 666; paused orders on frozen ground at 531–539. **Class:** source-verified.
-6. **Invariants.** `state/invariants.ts` finite-aware bounds on machine condition/resale and inventory quantity; mud/cold stamps are optional fields and do not break invariants. **Class:** source-verified.
-7. **Observation / alert.** `crop:lodging`, `machine:mud`, `machine:cold_start`, `machine:condition_service` alerts published before commitment (1635–1711). **Class:** source-verified.
-8. **Ledger / NAV.** Weather damage is condition/NAV via `withRecomputedResale`; no separate cash entry for wear; storm damage posts a write-down notice and the repair path posts cash (stage 7). **Class:** source-verified.
+`harvest_field` reads persisted `field.trafficable` and refuses dry-field
+blocking conditions unless the agent explicitly overrides. `buildObservation`
+publishes the field trafficability and a pre-commit `crop:lodging` alert when
+the matured stand is lodged. At completion, `crop-completion-harvest.ts`
+computes `lodgingPercentFromWeather` from the cut day's seeded weather and
+passes it into `combineLossFromSettings`, which adds a bounded (≤ 6 points)
+rotor loss so the lot is smaller. `weatherWearMultiplier` and
+`terrainFuelUplift` run in the Night machinery pass from `workWeatherContext`
+and raise header wear/fuel on saturated ground.
 
-## Resolved since prior audit
+The lodging input is not persisted on the stand; it is reconstructed from the
+same day's weather at cut. This makes the alert and the settlement consistent
+for same-day conditions but forgetful of a storm, and it is the only path by
+which lodging reaches the header loss.
 
-- **"Lodging unobservable"**: resolved — `observe-alerts.ts` emits a pre-commit `crop:lodging` alert. The remaining gap is provenance (weather-derived vs persisted), not observability (CH8-LOSS-INPUT).
+## Defects
 
-## Findings
+- **CH-05 (Medium)** — lodging is weather-derived at cut, not a persisted
+  stand condition (pre-existing GH-03).
 
-- **CH8-LOSS-INPUT** (Medium, Open) — weather-derived loss input rather than persisted stand condition. Fix: stamp persisted `lodgingPct`/`wetnessPct` at Agronomy/Night booking and read them in `combineLossFromSettings` and the alert.
+## Runtime status
 
-## Verdict rationale
-
-The header genuinely performs differently in perfect and ruined conditions (wear, fuel, loss, breakdown all move), so it is not a cosmetic model. "Reachable/Executed/Effective/Observable" pass; "Effective from persisted truth" fails because the stand condition is regenerated at settlement. Partially functional. No runtime probe performed.
-
-Back to the [pack index](README.md).
+Not re-probed.

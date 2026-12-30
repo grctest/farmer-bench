@@ -1,45 +1,41 @@
-# Stage 7 — Run-state effect
+# 07 — Run-state effect
 
-## What works (source-verified)
+## Contract from the docs
 
-- `src/farmbench/engine/spatial/parallel/pool.ts#nightCloseSync` (`:39-50`) and
-  `nightCloseShardedInline` (`:58-96`) read only `NightCloseInput` arrays and return a plain
-  `{ value, workers, fallback }`. They import only `kernels.ts` and `shards.ts`; neither imports
-  `FarmState`, the dispatcher, the run store, or any system writer. `recombineNightClose`
-  (`:137-155`) is a pure arithmetic fold over the partials. Confirmed by reading every statement in
-  both functions.
-- The kernel layer is likewise pure: `kernels.ts#gridShardSum:27-45`, `#herdShardSum:48-54`,
-  `#referenceNightClose:62-78` only read typed arrays and return numbers. No RNG, no `Date`, no
-  state mutation.
-- The harness calls them on a synthetic input built inside `runPerformanceProfile`
-  (`performance.ts:489-508,547-589`); it does not pass a `FarmState`. The timed `grid_night_close`
-  sample (`:581-588`) times `nightCloseShardedInline(nightCloseInput)` — a benchmark computation,
-  not a settlement step.
-- The **live** Night close is a different function: `grid-tick.ts#applyGridTickToState` (`:1570+`)
-  calls `closeDayCell` (imported `:61`, called `:1433`) inside the agronomy tick. That path writes
-  `state.gridQuality` / `q_day` and is the only close that touches run state. This matches
-  `lat.md/validity.md#Performance profile evidence` ("neither close touches run state") and
-  `lat.md/spatial-realism#Grid truth`.
+`lat.md/validity.md#Performance profile evidence`: "neither close touches run state".
+`lat.md/spatial-realism.md#Parallel determinism and caching` presents both helpers as pure reductions sharing one sorted merge.
 
-## What is broken or missing for an agent
+## Source
 
-- Because neither parity path touches run state, **no state hash can differ across the two paths**
-  — the prompt explicitly says to drop any `stateHash`-across-close-path framing, and the source
-  supports that. There is no observable settlement consequence of parity; the verdict is purely a
-  benchmark/validity artifact (L3/M3).
-- An agent playing a season cannot get a parity result for *its own* grid state through a tool; the
-  only runner hook is the advisory notice on a fixed 4-shard synthetic slice of the live grid
-  (`grid-tick.ts:1522-1534`).
+- `NightCloseInput` (`pool.ts:20`) is a plain object of `rasters`, `layers`, `herd`, `cellsPerField`, optional `fieldIds`/`herdId`/`shardCount`. There is no `FarmState` reference in either function.
+- `nightCloseSync` / `nightCloseShardedInline` only read their inputs; `gridShardSum` and `herdShardSum` (`kernels.ts:27`, `:48`) are pure; `mergeGridPartials` maps into fresh objects and sorts the copy; `recombineNightClose` only computes a number.
+- The **only** state write anywhere on this seam is in `applyGridTickToState`: it pushes the returned `NoticeState` into `state.notices` when the flag is on (`grid-tick.ts:1638`–`1648`). The close functions themselves are pure benchmark computations.
+- The live Night close (`closeDayCell` in `spatial/kernels.ts`, driven from the tick in `grid-tick.ts`) **is** the one that mutates the canonical `qDay`/quality state; it is unrelated to the parity helpers.
 
-## How to fix
+## Runtime evidence (`--seed 1`)
 
-- No fix needed for purity — it is correct and desirable. If the benchmark wants parity to guard
-  live settlement, add a harness case that runs the real `applyGridTickToState` on two cloned
-  states and compares `stateHash`, but label that as a *different* guarantee from the existing
-  scalar-fold parity.
-- Keep the docs' explicit caveat that the parity verdict does not validate the live Night close.
+`probes/probe-06-run-state-effect.seed1.ts` → `.out`:
 
-## Evidence
+```
+sync.value=0.5635697212524245 sharded.value=0.5635697212524247
+stateHash before=779448e90f04d10decbd77c376e4690f19b99fd2740c07cf261ab5923f7b1517
+stateHash after =779448e90f04d10decbd77c376e4690f19b99fd2740c07cf261ab5923f7b1517
+stateHash unchanged=true
+input raster unchanged=true
+input herd unchanged=true
+```
 
-source-verified (full function bodies `pool.ts:39-96,137-155`; `kernels.ts:27-78`;
-`performance.ts:489-508,547-589`; live path `grid-tick.ts:1433,1570+`). Runtime not re-probed.
+(The `get_observation` payload differs only by its appended `transcript` entry for the tool call, not by farm state.)
+
+Also note the value pair in that probe: `…4245` vs `…4247` — the two paths differ in the last bits even on a tiny 256-cell input, reinforcing 03/06.
+
+## What works / what is broken
+
+- **Works:** both close paths are genuinely pure; there is no hidden state mutation, no RNG draw, and no cache-dependent output. A parity comparison cannot corrupt a run and cannot be influenced by run state.
+- **Not applicable / corrected framing:** there is no "stateHash across close paths" to compare (both are given the same input, neither touches state), and no worker-count knob on the public tool surface. The claim in the prompt to "drop" that framing is right: the source cannot support it.
+- **Broken for an agent:** because the helpers are pure benchmark functions, the "parity check" is a property of the *kernel code*, not of the running farm. An agent never sees a state-derived parity result — the only state-touching effect is the optional notice, and that notice's input is the shape-mismatched reduction (01/F4).
+
+## Fix
+
+- Keep the helpers pure (that is correct) but fix the documentation wording: the parity result says nothing about the live run state; describe it as a kernel-level equivalence check over a synthetic raster, not a Night-close guarantee.
+- If the intent is to guarantee the *live* Night close is worker-count independent, the sharded path must actually drive `applyGridTickToState` (or the tick must be made shard-capable) and a state-level hash (`stateHash`) must be captured before/after a sharded tick — currently no code does that.

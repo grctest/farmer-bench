@@ -1,37 +1,50 @@
-# Gate 8 - Valued and refused correctly
+# Gate 8 — Valued and refused correctly
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `sell_structure` (`structureId`), `sell_automation` (`assetId`), `settle_energy_contracts`, `retire_enterprise` (`target`), `sell_power_export`/`settle_power_export`, `pay_off_lien`/`release_lien`, plus dependent outlets (`sell_spot`, `settle_elevator`, `sell_product`, `donate`, `record_collateral_pledge`). |
-| Registration/availability predicate | Sale entries run `M/A/E`; the lien and occupancy gates run in the handler before any price is quoted. |
-| Handler | `tools/registry/structures.ts#structuresToolEntries`; `operations.ts#sell_automation`; `diversification.ts` energy/retire; `markets.ts`/`markets-tool-sell-spot.ts`; `finance-credit.ts` pledge. |
-| Engine mutation | `sell_structure` removes the structure, drops `housingId`/`layUpStructureId`, clears protected seams, posts cash/structures/gain/loss. `sellAutomationAsset` removes the asset and clears generator capacity. `retireDiversifiedEnterprise` removes sites/structures/field seams and discharges the payable. |
-| Scheduler/Night caller | Valuation is read at Night by `computeNav`; sales settle at call time; storage-pest and lot refusals settle at sale/haul. |
-| Persisted state | Structure resale basis and condition; infrastructure assets; automation condition; energy meters and decommission liability; lien/pledge markers. |
-| Observation/alert | `get_nav_breakdown` publishes `infrastructureAssetNavCents` inside `structures`; `structureInUse` and `lienSaleGuard` return named refusals with enabling tools. |
-| Recovery action | Move herd, clear inventory, draw machine from lay-up, decommission line, retire enterprise, release lien. |
-| Buyer/disposal gate | Occupancy and lien gates are real for structures; automation has condition-scaled resale; energy is retire-only; static infrastructure assets have no resale at all. |
-| Ledger/NAV settlement | Sale proceeds go to cash; book value is credited from structures; the excess is `other_income`, a shortfall `losses`. NAV reads `fullResaleValueCents`-conditioned structures plus `infrastructureAssetNavValueCents`. |
-| Exact source symbol | `structures.ts#structureInUse`, `#structureSaleGrossCents`; `infrastructure-assets.ts#STRUCTURE_BUILD_SPECS`, `#FLOWER_COOLER_BUILD_SPEC`; `scoring-nav-helpers.ts#infrastructureAssetNavValueCents`; `scoring.ts#automationCapitalCents`, `#sensorCapitalCents`. |
-| Evidence class | source-verified |
+**Required proof**: every asset and dependent-product outlet consumes the same condition/safety truth; no caller label or weaker outlet launders failed output.
 
-## Same-truth checks
+**Verdict**: Partially functional (source-verified).
 
-- Caller price keys on structure, automation and energy sales are ignored and echoed (`IGNORED_STRUCTURE_PRICE_ARGS`, `IGNORED_STRUCTURE_TRANSPORT_ARGS`); a caller cannot set the gross.
-- Pledged collateral cannot be sold before a recorded lien release (`lender.ts#lienSaleGuard`); the refusal names `pay_off_lien`/`release_lien`.
-- Failed or contaminated *output* keeps its own gate: storage pests refuse a contaminated lot at sale/haul (`storage-logistics.ts#storagePestBuyerGate`), held/unsound lots are refused at every outlet (`food-safety.ts#lotGradeHoldQuarantineBlock`), milk is blocked by `milkOutletBlock`, and drought adds a lot block. Donation and collateral read the same persisted refusal, so switching outlet cannot launder a failed lot.
-- `sell_automation` prices at `capitalCents * conditionPct/100` and selling the generator asset clears generator capacity, fuel and transfer switch, so backup power cannot outlive the asset.
+## Same-authority valuation
 
-## Failure of the valuation half (finding)
+| Asset | NAV / value authority | Consumes condition/failure truth? | Evidence |
+|---|---|---|---|
+| Infrastructure asset | `infrastructureAssetNavValueCents` (`scoring.ts` calls via `infrastructureAssetNavCents` bucket): `max(0, round(basis × condition/100) − (failed ? repairCostCents : 0))` | Yes: condition and failed stamp | source-verified |
+| Structures (barn, cooler, perimeter_fence, energy/digester) | `structureNavBasisCents`; storm/flood via `applyStructureConditionWrite` and `structureRecordedSaleBasisCents` | Yes for condition; energy structures start at 60% capital basis | source-verified |
+| Automation asset | `automationCapitalCents = round(profile.capitalCents × condition/100)` | Yes: condition | source-verified |
+| Sensor | `sensorCapitalCents`: full `definition.costCents` for active non-expired sensors; `sensorResidualCents` fallback | **No for drift/accuracy** (F5); only expiry | source-verified |
+| Energy site | structure resale 60% of capital (condition-linked via structure write), decommission payable at 10% | Condition via structure; no per-kWh asset value | source-verified |
+| Digester | structure resale 60%, decommission payable 10%; NAV delta `digesterNavDeltaCents` | Yes (build posts both) | source-verified |
+| Power availability NAV bucket | `derivePowerAvailabilityFactor` → optional `availabilityFactor`; `uptimeConditionAdjustment` in `scoring.ts` (power × mean automation condition) | Yes | source-verified |
 
-The build basis and the sale basis disagree with the paid cost in the farm's favour:
+## Sale / disposal gates
 
-- `STRUCTURE_BUILD_SPECS.barn` cost 2,000,000 / resale 2,500,000; `machine_shed` 1,600,000 / 2,000,000.
-- `FLOWER_COOLER_BUILD_SPEC` cost 400,000 / resale 500,000.
-- `build_structure grain_bin_hopper` cost = `infrastructureRegistrationCostCents('grain_bin')` = 475,000 per 1,000 bu (midpoint of the 400-550 band), resale = 800,000 per 1,000 bu.
+- **Automation**: `sell_automation` pays `round(capital × condition/100)` to `cash` / credit `equipment`; refuses `PRECONDITION_FAILED` at 0 proceeds; no caller price; `lien` not modelled for automation.
+- **Infrastructure**: no direct sale tool; `dispose_infrastructure_asset` removes with no cash (requires no linked structure). Does not apply derates (F4).
+- **Energy site**: `settleEnergyContracts` runs `lienSaleGuard` before any posting (`SALE_REQUIRES_LIEN_RELEASE`), controls the price from catalog power tariffs, and uses a per-site-year once key.
+- **Power export**: `settle_power_export` accepts no kWh/price; grid down refuses `GRID_DOWN`; once key is `year:creditSequence`.
+- **Sensors**: no resale (capability flag `sensorResale:false`), so no weak-sale outlet.
+- **Digester**: `retire_enterprise` prices disposal.
 
-Building therefore raises NAV by the resale basis, and `sell_structure` pays it out after only a 3% commission and 15,000c transport. A second defect compounds it: the structure sale removes only `state.structures`, never the linked `InfrastructureAssetState` (`grain-bin-hopper`, `flower_cooler_asset`), which `infrastructureAssetNavValueCents` keeps pricing inside `structures` and which makes a rebuild throw on the duplicate asset id. See F-14-04 (Critical) and F-14-05 (High).
+## Anti-laundering checks found
 
-## Verdict
+| Attempt | Result | Evidence |
+|---|---|---|
+| Caller supplies `conditionPct`, `dueDay`, `repairCostCents` to `register_infrastructure_asset` | Ignored and echoed in `ignoredArgs`; engine sets from kind | source-verified |
+| Caller supplies automation sale price | No price arg; proceeds computed | source-verified |
+| Caller claims power export kWh/tariff | `settle_power_export` uses state meter; quote computes tariff | source-verified |
+| Caller asserts water right/permit/grade | `WATER_CALLER_INPUT_HANDLING` refuses or reprices | source-verified |
+| Two repair claims | Second returns `NO_REPAIR_NEEDED` (condition 100, not failed) | source-verified |
+| Failure cleared by `dispose_infrastructure_asset` | Asset removed but field service derate persists (F4) — not a mint, but a stale reference | source-verified |
+| Failure erased by `sell_automation` | Proceeds scale with condition; can't exceed capital | source-verified |
+| Off-farm laundering of flood-damaged crops | Out of scope; crop sale gates live in market-sale-paths and are audited elsewhere | source note |
 
-**FAIL.** Refusal/anti-laundering gates are correct for dependent lots and liened assets, but the structure capital outlet is valued above its paid cost and a sale leaves a priced orphan asset (source-verified; F-14-04, F-14-05).
+## Gaps
+
+- F1: failed fence/gate does not feed livestock escape/predation valuation or refusal.
+- F2: energy shortfall does not feed power/automation.
+- F5: sensor NAV ignores drift/accuracy and has no disposal.
+- F4: disposal leaves stale field derate.
+
+## Evidence
+
+Source-verified. No runtime probe.

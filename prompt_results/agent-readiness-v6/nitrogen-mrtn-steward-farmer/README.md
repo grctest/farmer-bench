@@ -1,46 +1,70 @@
-# Nitrogen-MRTN steward farmer - agentic readiness audit
+# Prompt: The nitrogen-MRTN steward farmer
 
-**Persona:** a nitrogen-efficiency specialist AI agent playing one full 365-day season. It soil-tests, applies MRTN-guided N with legume/nitrate/manure credits, respects fall-anhydrous and wet-spring timing rules, and accounts for harvest nutrient export so pools are not overdrawn. It does not chase varieties, trade grain or run livestock.
-
-**Evidence basis (applies to every artifact in this folder):**
-- `rulesetId`: `realism_v1` (the only ruleset; `src/farmbench/engine/run-config.ts#resolveRunConfig`).
-- Opening scenario: `standard` (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`), opening-pack seed `''`.
-- Run seed: none fixed - this is a **source-only** audit with no dispatcher probe; the run/weather seed is supplied by the session in a real attempt.
-- Horizon: 365 days / 1,460 ticks (`src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`).
-- No `bun test`, no full check chain, no live model provider, and no authorized dispatcher probe were used. Committed artifacts, where cited, are dated evidence - not proof of current runtime behavior.
+Audit report for `prompts/scenario-prompts/29-nitrogen-mrtn-steward-farmer.md`, re-derived from current source on 2026-12-29. `prior/` and `probes/` (if present) were left untouched.
 
 ## Overall verdict
 
-**Partially functional.** The fertility read/inspect/apply plumbing is largely real and source-wired (soil tests, beta-shaped uptake, harvest export capping, manure conversion, one shared credited-N authority), but the persona's rotation-driven MRTN loop cannot be bound in the canonical opening, the fall-plan branch is unreachable, and several timing/credit inputs are caller-trusted or dead constants. Economics are **not verifiable** from source alone; no seed-1 or reference profitability is assumed to transfer to this persona.
+**Partially functional** — the nitrogen-MRTN readout is registered and reachable, and the engine's nutrient math (uptake, timing, export, mass balance) is live. Two advertised fertility-math capabilities are still broken or unreachable end-to-end:
 
-- Technical support: **Partially functional** (source-verified).
-- Economic viability: **Not verifiable** (no runtime probe; structural arithmetic only, see `07-profit.md`).
+1. **High — N29-R1 (fall-adjusted N rate unreachable).** No caller builds a `FallNitrogenPlan`, so `cornNitrogenRecommendation`'s `fallPlan` input and its `fallAdjustedLbNPerAcre` output are dead. The `fallPlan` key is accepted by the `fertilise_field` fallback schema and silently ignored by the handler (not read, not echoed).
+2. **Medium — V29-04 (readout vs. builder nitrate credit mismatch).** `get_corn_mrtn_n_rate_band` calls `soilTestNitrateCredit(..., field.cropStand !== undefined)` (growing-stand aware), while `createFertilizerWorkOrder` calls `soilTestNitrateCredit(..., false)` and then always applies `nitrateCreditDecay`. When no crop stand exists (the pre-plant planning window) the tool reports a higher credit than the order builder uses, so the agent cannot reproduce the credited rate it is held to.
 
-## Stage index
+Additional material gaps: the `SOYBEAN_NITROGEN_CREDIT_BAND` and `ALFALFA_NITROGEN_CREDIT_BANDS` constants are declared only (no callers); cereal-rye immobilization and alfalfa stand-quality credits are only reachable through direct engine calls (no public tool admits the inputs); and the recorded manure credit is summed across all years with no crop-year filter.
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1. Orientation | [01-orientation.md](01-orientation.md) | Fully functional (source-verified) |
-| 2. Guidance | [02-guidance.md](02-guidance.md) | Partially functional |
-| 3. Application | [03-application.md](03-application.md) | Partially functional |
-| 4. Timing | [04-timing.md](04-timing.md) | Partially functional |
-| 5. Uptake and export | [05-uptake-and-export.md](05-uptake-and-export.md) | Fully functional (source-verified; minor reporting finding) |
-| 6. Manure overlap | [06-manure-overlap.md](06-manure-overlap.md) | Partially functional |
-| 7. Profit | [07-profit.md](07-profit.md) | Not verifiable |
+### Technical support
 
-Supporting documents: [findings-and-fixes.md](findings-and-fixes.md) (ranked findings with exact fixes and regression scenarios) and [verification.md](verification.md) (method, evidence classes, limits).
+- **Partially functional** (source-verified). Exposed/reachable: `get_corn_mrtn_n_rate_band`, `get_soybean_nitrogen_guidance`, `soil_test`, `order_input`, `fertilise_field`, `apply_lime`, `harvest_field`, `apply_manure`, and the observation reads are registered, provider-visible and phase-`*` / `M/A/E` gated correctly; fertilizer and lime handlers post double-entry ledger entries and settle through `applyCropNutrientUptake` / `settleCropNutrientsAtHarvest`. Failing gates: Effective (fall rate, public-tool reachability of rye/alfalfa credits, readout/builder credit parity) and Repeatable (unscoped manure credit across cycles). No runtime dispatcher probe was authorized or executed.
 
-## Finding summary
+### Economic result
 
-- **High:** N29-R1 (fall plan accepted but ignored), N29-R2 (MRTN binding unreachable in the canonical one-year opening).
-- **Medium:** V29-04 (MRTN readout vs fertilizer builder nitrate credit), N29-M1..M9.
-- **Low:** N29-L2..L7 (see `findings-and-fixes.md`; the id set has gaps by design).
+- **Not re-probed / not established.** No fixed-seed 365-day dispatcher run was executed (no operator authorization). Source arithmetic can show the fall-rate and credit-parity defects; it cannot establish that a full nitrogen-steward season is profitable. Generic reference profitability is not evidence for this persona.
 
-No Critical finding was established: no core-loop state corruption, harness crash or money mint was proven from source.
+## Fixed persona configuration (recorded for any evidence used)
+
+All findings below are source-verified against the current tree. The scenario library has no dedicated nitrogen-MRTN persona, so the closest fixed-seed opening is recorded for any future authorized probe:
+
+| Parameter | Value |
+|---|---|
+| Seed | `scenario-crops-only` (from `src/farmbench/runner/scenario-library.ts#SCENARIOS`, id `crops-only-year`) |
+| Ruleset | `standard` (no custom rules; difficulty default `standard`) |
+| Opening scenario | `crops-only-year` — two-field corn/soybean calendar without livestock (`driverId: 'crops_only'`, `days: 365`) |
+| Horizon | 365 days = 1,460 ticks (4 phases/day; interactive phases M/A/E/R) |
+| Runtime probe | **not performed** (source-only; no public-dispatcher probe) |
 
 ## Evidence classes used
 
-- **source-verified** - read from current source in this repository, with exact file/symbol cited.
-- **committed-artifact** - a checked-in artifact; not re-run here.
-- **runtime-probed** - not used in this audit.
-- **historical** - prior-audit context only; every status was re-derived from source.
+- `source-verified` — read from current `src/` and `lat.md/` in this pass (all material technical claims).
+- `committed-artifact` — not used as proof of current behaviour.
+- `runtime-probed` — **none** (no probe authorized).
+- `historical` — prior finding IDs (N29-R1, V29-04) retained as leads only; re-derived from source above.
+
+## Stage verdicts
+
+| Stage | Document | Verdict |
+|---|---|---|
+| 1. Orientation | [01-orientation.md](01-orientation.md) | Fully functional (source-verified) — reads expose N/P/K, nitrate, pH, lime, fluxes and test history |
+| 2. Guidance | [02-guidance.md](02-guidance.md) | Partially functional — MRTN live, rye/alfalfa inputs unreachable, credit-parity defect |
+| 3. Application | [03-application.md](03-application.md) | Partially functional — soil test / order / fertilise / lime live; fall plan input ignored |
+| 4. Timing | [04-timing.md](04-timing.md) | Partially functional — fall gate and retention live at order time; fall-adjusted rate dead |
+| 5. Uptake & export | [05-uptake-and-export.md](05-uptake-and-export.md) | Fully functional (source-verified) — beta uptake, N sufficiency → quality, capped export |
+| 6. Manure overlap | [06-manure-overlap.md](06-manure-overlap.md) | Partially functional — herd-gated, live on reachable openings; credit not year-scoped |
+| 7. Profit | [07-profit.md](07-profit.md) | Not verifiable — technical support partial, economics not re-probed |
+
+## Report contents
+
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact file/symbol fixes and positive/negative regression scenarios
+- [verification.md](verification.md) — anchor/symbol verification matrix and method
+- [01-orientation.md](01-orientation.md)
+- [02-guidance.md](02-guidance.md)
+- [03-application.md](03-application.md)
+- [04-timing.md](04-timing.md)
+- [05-uptake-and-export.md](05-uptake-and-export.md)
+- [06-manure-overlap.md](06-manure-overlap.md)
+- [07-profit.md](07-profit.md)
+
+## Method
+
+- Source-first: started at `TOOL_REGISTRY`, followed `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys` and `invokeTool`, then traced handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants.
+- Evidence class `source-verified` for every claim in this pass; runtime behaviour was **not** re-probed.
+- Scope guardrails honoured: no livestock enterprise audit (only the manure overlap reachable from a crop frontier), no tillage/pest/irrigation hardware or marketing audit except where a nutrient decision changes them.
+- No `src/`, tests, catalogs, config or `lat.md/` files were modified.

@@ -1,30 +1,72 @@
-# Stage 5 — Alerts
+# 05 — Alerts
 
-Question: do alerts leak fidelity-derived values or hidden canonical truth?
+## Scope
+
+Do alerts leak fidelity-derived values or hidden canonical truth?
+
+## Runtime evidence (seed 1 and forced-omission seed)
+
+`probes/probe-05-alerts-and-dependent-views.seed1.ts`
+(`probe-05-alerts-and-dependent-views.seed1.out`):
+
+- **Full**: 18 alerts on day 1 (no `expiresAtTick` on the day-1 set).
+- **Noisy**: same 18 alerts; the seed-1 ambiguity draw did not add the
+  optional `observability:ambiguous-alert`; expected on other seeds/days with
+  probability 0.5. No alert message contains `reportKey`/fidelity values.
+- **Delayed**: same 18 alerts; no time-limited future alerts exist on day 1
+  to withhold. The delayed path withholds future alerts and reports the count
+  in its notes (`probes/probe-01` source-verified behavior).
+- **Missing**: 6 of 18 alerts are dropped by the 20% `withoutRecord` draw:
+  `reserve:feed:H-001`, `machine:condition_service:corn_header_8row`,
+  `machine:condition_service:planter_8row`,
+  `species:H-001:check_brooder`, `species:H-001:manage_litter`,
+  `species:H-001:mortality_pickup`.
+- **Harness evidence only**: `window.unobservableCriticalAlerts` contains
+  `{id: "reserve:feed:H-001", severity: "high", enablingTool: "manage_livestock",
+  presentInPrompt: false}`. This is in `PromptWindow`, not the prompt string.
+
+The forced-omission check used seed `probe-seed-3` (its 20% draw omits both
+`F-001` and `H-001`). At that level the view reports `fieldsShown: []` and
+`herdsShown: []` while the alert `reserve:feed:H-001` is still published.
+This is the critical leak: an alert can name a herd that the `missing` level
+has omitted.
 
 ## What works
 
-- **Engine alerts carry no hidden truth.** `adviceObservation` deliberately omits the engine's hidden `truth` field and publishes a coarse band derived from published parameters (`lat.md/information-programs.md#Advice and rumours` lines 13–15); `ADVISORY_PROJECTION_BASIS`/`FORECAST_BASIS` mark advisory numbers `settlementInput: false` (`engine/observe.ts` lines 889–898). No fidelity transform reads or writes those basis tags.
-- **Enabling-tool references are validated, not phantom.** `noticeEnablingTool` → `resolveEnablingTool` → `enablingToolCoverageReport` / `isRegisteredToolReference` (`engine/observe-alerts.ts` lines 4547–4661; `engine/enabling-tool-integrity.ts#isRegisteredToolReference` line 168; names installed by `tools/registry.ts` line 973). Live callers exist in `tools/registry/foundation.ts` line 284 and `engine/observe-views.ts` lines 5186, 5441.
-- **The prompt path discloses dropped critical alerts.** `buildDayPrompt` records `unobservableCriticalAlerts` with id, severity, enabling tool and deadline when a critical alert is hidden by fidelity (`providers/prompt.ts` lines 544–561, 937–939).
-- **`delayed` keeps only expired alerts by design** (`observability.ts` lines 226–230): an alert with `expiresAtTick` greater than the current tick is withheld, matching `lat.md/providers.md#Fidelity and perturbation` line 63.
+- Alert bodies themselves do not carry fidelity metadata (`reportKey`,
+  `level`) or hidden canonical values.
+- The optional ambiguous alert is generic ("Conflicting records: the last
+  field report and sensor reading disagree; re-check before acting.") and does
+  not expose hidden truth.
+- Hidden critical alerts are surfaced to harness evidence with
+  `presentInPrompt: false`, so an accountability gap is not advertised to the
+  agent as a present remedy.
 
 ## What is broken or missing
 
-- **F2 (alert-specific): `missing` drops alerts on generic reads with no disclosure.** `applyAgentObservability`'s `MISSING_RECORD_KEYS` includes `alerts`, `deadlines`, `notices`, `events` (`observability.ts` lines 300–324); the missing branch filters ~20% of those arrays (lines 397–418). The `observability` metadata added at root only says "Omitted records are excluded … sibling totals remain as originally reported" (lines 466–474) — it does not list dropped critical ids, severity, enabling tools or deadlines. The live chain is `dispatcher.ts#invokeTool` line 1048 → `dispatcher-transcript.ts#observationWithSessionContext` line 72 → `applyAgentObservability` → `projectValue` missing branch. A critical alert can therefore disappear from a read payload with no remedy hint, which is worse than the prompt path's explicit disclosure.
-- **F7: `noisy` injects a fabricated alert with no enabling tool.** `ambiguousAlerts` (`observability.ts` lines 162–177) pushes `{ id: 'observability:ambiguous-alert', kind: 'event', message: 'Conflicting records …', severity: 'medium' }` with no `enablingTool`. It reaches both the prompt view (`prompt.ts#buildDayPrompt` line 540) and `get_observation` (`dispatcher-transcript.ts` line 91). Unlike engine alerts it bypasses `noticeEnablingTool`, so a text-only agent cannot follow it to a concrete verification tool even though the message says "re-check before acting."
-- **F5 (alert-adjacent): delayed keeps current-day transcript** while stripping postings/events/notices in `applyObservability` (lines 213–240); `applyAgentObservability` instead treats `transcript`/`activity` as current-day keys (lines 292–298, 440–442). Two delayed contracts on two live paths.
-
-## Evidence
-
-- `src/farmbench/runner/observability.ts#ambiguousAlerts` lines 162–177; `#applyAgentObservability` 351–375; `#projectValue` 397–477; `MISSING_RECORD_KEYS` 300–324; `CURRENT_DAY_KEYS` 291–298.
-- `src/farmbench/providers/prompt.ts` lines 544–561, 937–939.
-- `src/farmbench/runner/dispatcher-transcript.ts` lines 70–94.
-- `src/farmbench/engine/observe-alerts.ts` lines 4547–4661; `src/farmbench/engine/enabling-tool-integrity.ts` line 168.
-- `lat.md/information-programs.md#Advice and rumours` lines 7–15; `lat.md/tools.md#Tool contracts and perception` lines 43–54.
+- **H2 (alert half)**: alert filtering is independent of the field/herd
+  omission draw. At `missing`, an alert for an omitted herd/field can remain
+  (reproduced with `probe-seed-3`).
+- **Minor**: the optional noisy alert id is literally
+  `observability:ambiguous-alert`, which tells the agent the fidelity
+  mechanism exists; this is acceptable if the level is explicit, but it is
+  a fidelity-derived identifier in a prompt alert.
+- **Delayed alert filtering uses `expiresAtTick <= observation.tick`**, so on
+  day 1 there is no difference from `full`; this stage's runtime evidence for
+  delayed withholding is limited to source review (`lat.md/providers.md` and
+  the unit tests `tests/unit/runner/agent-surface.test.ts`).
 
 ## Fix
 
-- For F2, protect alert/deadline arrays (or critical entries) in `applyAgentObservability`, or add a dropped-critical disclosure to its root `observability` metadata.
-- For F7, add `enablingTool: 'scout_field'` (or `get_observation`) to the fabricated alert, or route it through `noticeEnablingTool` so its hint is registry-validated.
-- For F5, strip `activity.transcript` in the `delayed` branch of `applyObservability` to match `applyAgentObservability`.
+- Drop alerts whose ids/data reference an omitted field or herd id (H2).
+- Prefer a neutral alert id (`ambiguous-record`) if the fidelity mechanism
+  should not be advertised; otherwise document it as intended.
+- Add an integration test that forces a missing-draw omission and asserts no
+  surviving alert mentions the omitted object.
+
+## Evidence / status
+
+- Probes: `probes/probe-05-alerts-and-dependent-views.seed1.out`,
+  `probes/probe-01-baseline-and-prompt.seed1.out`.
+- **Status: FAIL (H2 alert/dependent-view leak); alert message content itself
+  is clean.**

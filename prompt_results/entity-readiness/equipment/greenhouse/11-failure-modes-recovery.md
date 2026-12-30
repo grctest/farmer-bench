@@ -1,42 +1,39 @@
-# Stage 11: Failure modes and recovery
+# 11. Failure modes and recovery
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe).
+## Failure matrix
 
-## Evidence matrix
-
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | specific codes emitted by `manage_greenhouse`, `repair_structure`, `sell_structure`, `protect_flood_assets` |
-| Reachable | PASS | every failure has a named enabling tool or retry action |
-| Executed | PASS | rejection branches return the untouched incoming `state` |
-| Effective | PASS | recovery actions mutate the correct seam/asset |
-| Observable and recoverable | PARTIAL | greenhouse transplant recovery hints are wrong (`GH-TRANSPLANT-HINT`) |
-| Settled and durable | PASS | post-invoke invariants; absolute ordinals for fault/service/idempotency |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run executed |
-
-## Complete trace
-
-| Failure | Rejection code | Recovery path | Source |
+| Failure | Rejection code | Non-destructive | Recovery path |
 |---|---|---|---|
-| Duplicate enable | `ALREADY_CONTAINED` | no action needed; `disable` then `enable` if a reset is wanted | `greenhouse-climate.ts#enableGreenhouseClimate` |
-| Out-of-range setpoint | `VALIDATION_ERROR` | correct `setpointC`/`targetHumidityPct`; unknown mode too | `greenhouse-climate.ts#setGreenhouseClimate` |
-| Controller fault | `CONTROLLER_FAULT` from `setGreenhouseClimate`; high alert | `manage_greenhouse action=service` (2,500c) or wait for self-clear + 1,500c residual | `greenhouse-climate.ts#serviceGreenhouseClimate`, `#greenhouseAlerts` |
-| Disease outbreak | humidity/pest alerts; sticky ≥20 → beneficial alert | vent/lower humidity + `action=beneficials` | `greenhouse-climate.ts#greenhouseAlerts` |
-| Invalid beneficial release | `INCOMPATIBLE_BENEFICIAL`, `NO_ACTIVE_CROP`, `ENABLING_TOOL_REQUIRED`, `PRECONDITION_FAILED/DUPLICATE_RELEASE`, `RECORD_CAP_EXCEEDED` | choose a targeting species, enable seam, wait a day or free a cap slot | `greenhouse.ts#greenhouseToolEntries`, `beneficials.ts#beneficialTargetsCrop` |
-| Flood-damaged structure | active-flood/overdue notices | `protect_flood_assets` (sandbags) → `repair_structure` | `infrastructure.ts`, `infrastructure-assets.ts#protectAssetsFromFlood` |
-| Double sale | `UNKNOWN_STRUCTURE` after removal; `PRECONDITION_FAILED`/`SALE_REQUIRES_LIEN_RELEASE` before | re-list/clear lien/in-use first | `structures.ts#structuresToolEntries` |
+| Duplicate enable | `ALREADY_CONTAINED` (`greenhouse-climate.ts:120`) | yes (state unchanged) | use the existing seam, or `action=disable` then `action=enable` |
+| Out-of-range setpoint | `VALIDATION_ERROR` (`:203-219`) | yes | re-issue with 2 ≤ C ≤ 40, 30 ≤ RH ≤ 95 |
+| Controller fault | `CONTROLLER_FAULT` on set (`:196`) | yes | `manage_greenhouse action=service` (2,500 c) → `grow` resumes |
+| Disease outbreak | no rejection; `greenhouseDiseaseFactor > 1` | — | vent, raise target, release beneficials, harvest before quality falls |
+| Invalid beneficial release | `VALIDATION_ERROR` / `UNKNOWN_FIELD` / `NO_ACTIVE_CROP` / `INCOMPATIBLE_BENEFICIAL` / `PRECONDITION_FAILED` (duplicate, `DUPLICATE_RELEASE`) / `RECORD_CAP_EXCEEDED` / `ENABLING_TOOL_REQUIRED` | yes, rejected before `releaseBeneficials` is called | choose a crop-targeting species, enable the seam, wait a day |
+| Flood-damaged structure | structure condition drops (`applyFloodAssetExposure`); `PROTECTED_STRUCTURE_FAILED` notice at ≤20 % | condition drop is destructive by design | `protect_assets_from_flood`, then construct → `repair_structure` |
+| Double sale | `UNKNOWN_STRUCTURE` on the second `sell_structure` | yes | nothing to do |
+| Double service | `ALREADY_SERVICED` | yes | wait for the next ordinal |
+| Unpaid energy | `GREENHOUSE_ENERGY_UNPAID` notice | yes — the energy debit is skipped, not overdrawn | free cash or switch to a cheaper mode |
+| No fault to service | `NO_FAULT` | yes | none |
+| Structure at 100 % | `STRUCTURE_AT_FULL_CONDITION` | yes | none |
+| Structure has no construct order | `PRECONDITION_FAILED` (with `enablingTool: start_work_order`) | yes | `start_work_order(operation=construct)` then `activate_work_order` |
 
-- **Invariants.** `assertGreenhouseState` (`invariants-extra.ts#1132`) rejects a seam without an owning `protectedStructure`, unknown mode, out-of-bounds setpoint/humidity/degree-hours/sticky count/beneficial count/records/fault; the hub `assertStateInvariants` (line 205) calls it and runs post-invoke from `dispatcher.ts#1620`, plus `tick.ts`, `effects.ts`, scheduler, persistence and facade. A climate seam cannot be sold as a structure because `sell_structure` operates on `state.structures` and `clearProtectedStructureSeams` removes the seam when the owning structure is sold.
-- **Energy shortfall.** `GREENHOUSE_ENERGY_UNPAID` notice with `enablingTool: manage_greenhouse action=status`; no free degree-hours credited when unpaid.
-- **Non-destructive rejection.** Every handler failure returns the original `state` object; no partial mutation escapes.
+## Invariants (`assertGreenhouseState`, `invariants-extra.ts:1252`)
 
-## Entity-specific checks
+- rejects a climate seam with no owning `protectedStructure`;
+- bounds `mode`, `setpointC` (2..40), `humidityPct` (0..100),
+  `targetHumidityPct` (30..95), `degreeHours ≥ 0`, `stickyCount` (0..40),
+  `beneficialReleases` (0..6), `beneficialReleaseRecords.length ===
+  beneficialReleases`, `lastServiceOrdinal ≥ 0`, fault kind/`untilDay`;
+- `invariants-extra.ts:215-244` requires unique `protectedStructures` ids,
+  each `id` present in `state.structures`, and 0..100 `conditionPct`;
+- `invariants.ts:213` hooks the check into the hub, which runs on post-invoke
+  state (`dispatcher.ts:1660`) and after every tick (`tick.ts:122`).
 
-- Specific, non-destructive codes and recovery paths for all seven listed failures. **PASS (source),** except the transplant hints noted above.
-- `assertStateInvariants` prevents seam-as-structure sale, double sale and inconsistent crop/energy state across a tick. **PASS (source).**
+## Gaps
 
-## Findings
+- The failure notice's enabling tool is not the actual first step (F-03).
+- A heater fault cannot push a crop into a frost kill (F-04).
 
-- **GH-TRANSPLANT-HINT (Low)** — see [stage 9](09-enterprise-interaction.md) and `findings-and-fixes.md`: `TRANSPLANT_REQUIRES_NURSERY` and `TRANSPLANT_NOT_READY` name enabling tools that cannot satisfy their prerequisites.
+## Result
 
-Back to the [pack index](README.md).
+**Functional with gaps** (source-verified).

@@ -1,0 +1,56 @@
+{
+  "seed": "1",
+  "baseline": {
+    "bundleHash": "052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822",
+    "provenanceHash": "7b4dd9e89c439b16160d70c412924f450d52846043064c4557f52613ff11ed73",
+    "runCatalogHash": "052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822",
+    "bundleProvenanceHash": "7b4dd9e89c439b16160d70c412924f450d52846043064c4557f52613ff11ed73",
+    "catalogHashEqualsBundleHash": true,
+    "registerIdsWrittenAsConstantValues": {
+      "EXCHANGE_FEE_BPS": 1,
+      "AUCTION_COMMISSION_RATE": 0.03,
+      "MALTING_PREMIUM_CENTS_PER_BU": 150
+    }
+  },
+  "catalogValueEdit": {
+    "modifiedBundleHash": "374839bcd5567d25efb05b083eb047fe510ebb1ced2b4d661eb8e79ea4b4e87b",
+    "bundleHashChanged": true,
+    "provenanceHashChanged": false,
+    "provenanceHash": "7b4dd9e89c439b16160d70c412924f450d52846043064c4557f52613ff11ed73"
+  },
+  "catalogProvenanceTagEdit": {
+    "modifiedTagBundleHash": "d84002350eeec17aa2f1e41b8b56a9c8eea01c76491b811985576d0c63c5bc88",
+    "bundleHashChanged": true,
+    "provenanceHashChanged": false
+  },
+  "registerValueEdit": {
+    "registerEditedProvenanceHash": "b772e59e04f653304e386a546662f7c1ee16cc5b6aef4318ca907e43f8a2fdad",
+    "provenanceHashChanged": true,
+    "registerEditedBundleHash": "052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822",
+    "bundleHashChanged": false,
+    "buildStillAccepted": {
+      "threw": false,
+      "hash": "052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822"
+    },
+    "liveEngineConstant": 1,
+    "registerValueEditAcceptedWithMismatchedValue": true
+  },
+  "registerValueEchoes": {
+    "EXCHANGE_FEE_BPS": {
+      "live": 1,
+      "register": "1"
+    },
+    "AUCTION_COMMISSION_RATE": {
+      "live": 0.03,
+      "register": "0.03"
+    },
+    "MALTING_PREMIUM_CENTS_PER_BU": {
+      "live": 150,
+      "register": "150"
+    }
+  },
+  "runHashIndependence": {
+    "provenanceRestored": true,
+    "runCatalogHashStillBase": true
+  }
+}

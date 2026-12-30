@@ -1,38 +1,36 @@
-# Stage 4 — Best and worst field conditions
+# 4. Best and worst field conditions
 
-**Stage verdict: Fully functional.** Evidence: **source-verified**. No runtime probe.
+## Scope
+
+Weather/soil wear and rate multipliers, grounding, trafficability, stone load, frost and compaction — and whether they reach the observation before the agent commits to a slow, expensive or damaging pass.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `buildObservation` publishes trafficability, stone class/ceiling, frost/mud; no dedicated tool needed |
-| Reachable | PASS | conditions are state/weather-derived and read before committing a pass |
-| Executed | PASS | nightly wear/breakdown pass reads weather context; trafficability holds pause orders |
-| Effective | PASS | wear ×2.5 mud / ×1.6 frozen / ×1.5 forced; cold-season wearFactor 4 vs 0.5 in season |
-| Observable and recoverable | PASS | `frozen_ground` / trafficability pauses with enabling tools; notices carry `weatherWearDeltaPct`, `mudWorkHours` |
-| Settled and durable | PASS | condition/hours persisted via `withRecomputedResale`; post-call invariants |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+| Check | Symbol / location | Evidence class | Result |
+|---|---|---|---|
+| Mud ×2.5, frozen ×1.6, forced ×1.5 | `weatherWearMultiplier` (`src/farmbench/engine/machinery.ts` 166) uses `MUD_WEAR_MULTIPLIER = 2.5`, `FROZEN_WEAR_MULTIPLIER = 1.6`, `FORCED_WORK_WEAR_MULTIPLIER = 1.5` | source-verified | Pass |
+| Cold-season wear 4 vs 0.5 in season | `COLD_WEAR_MULTIPLIER = 4` (`machinery.ts` 154); Night wear pass chooses `freezing ? 4 : 0.5` (`machinery-system.ts` 471) | source-verified | Pass |
+| Condition gates work rate | `machineWorkRateFactor` (`machinery.ts` 362): 1 at ≥70, linear 0.8→0.9 in 40–69, 0 below 40 | source-verified | Pass; used in `scheduler/index.ts` 1126 |
+| Grounded below 40 | `GROUNDED_CONDITION = 40` (640), `machineGrounded` (767) | source-verified | Pass — `machineCapabilityVerdict` refuses `MACHINE_OUT_OF_SERVICE`; an active order is paused with `MACHINE_GROUNDED` |
+| Trafficability gate | `createHarvestWorkOrder` `FIELD_NOT_TRAFFICABLE` (unless `trafficOverride`); `soilTrafficabilityReason`; `frozenPaused` in `createMachinerySystem` | source-verified | Pass — frozen non-trafficable ground pauses the order (`FROZEN_GROUND` notice) |
+| Forced work priced | `trafficOverride` adds ×1.5 wear and +10 % fuel (`terrainFuelUplift`) | source-verified | Pass |
+| Stone risk disclosed before lifting | `observe-alerts.ts` ~1816–1855 stone-load alert with `stoneBruiseRiskPct` and `stone-pick` remedy; `harvestQualityOverlay` computes potato bruise from `field.stoneLoad` (`crop-quality.ts` 948–966) | source-verified | Pass |
+| Stone dockage applied at settlement | `stoneDockage` from `stoneBruiseDockagePct(stoneLoad) * stoneDockageSensitivityForCrop` (`crop-completion-harvest.ts` ~991–1002) | source-verified | Pass — reduces quantity and can cap grade |
+| Frost risk reaches the booking | `harvestFrostOutcome` / `harvestFrostRefusal` (`src/farmbench/tools/harvest-gates.ts` 151/199); potato hardiness 2 °C (`weather.ts` 59) | source-verified | Pass — `FROST_RISK` refusal with `requiresOverride: true`; accepted override books `frostQualityRisk` |
+| Trafficability/stone/frost published in `buildObservation` | `FieldObservation` (observe.ts ~1408–1631) `trafficable`, `stoneLoad`, `stoneBruiseRiskPct`, `trafficabilityReason`; `potatoFieldCureForecast` in `observe-views.ts` 5371 | source-verified | Pass |
+| Compaction / water-filled pore space priced | `gradingFactor` `soilGradingQualityFactor({ compaction, deepCompaction, stoneLoad, ... })` (`crop-completion-harvest.ts` ~1004–1030) | source-verified | Pass |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool/action:** no separate field-condition tool; `buildObservation`/`get_observations` plus `get_machinery_status` expose the gates. Weather/soil come from `weatherForRunDay` and the field soil seam.
-- **Registration/availability:** machinery observation tools are phase `*`/`M/A/E`, agent-admitted.
-- **Handler/engine mutation:** `machinery-system.ts#createMachinerySystem` night pass builds `MachineWeatherContext` (water fraction, temperature, trafficability, `trafficOverride`, `freezing`) and calls `applyMachineWear`.
-- **Effective math (symbols):** `machinery.ts#weatherWearMultiplier` → mud `2.5` (`water ≥ 0.85`), frozen `1.6` (`temperature < 2 C` or `freezing`), forced `×1.5`; `COLD_WEAR_MULTIPLIER = 4` vs `0.5` in season at `machinery-system.ts#wearFactor`, multiplied by `(1 + fuelQualityUpliftPct)`; `#applyMachineWear` = `min(5, hours × wearFactor × 0.1 × multiplier × (1+overload))` → `withRecomputedResale(machine, condition)` and `engineHours`.
-- **Scheduler/Night caller:** `machinery-system.ts` map over `state.machinery.machines`; `frozenPaused` orders paused with reason `frozen_ground`; trafficability holds with an enabling tool in `scheduler/activation` resume conditions.
-- **Persisted state/invariants:** `condition`, `engineHours`, `resaleValueCents`, `mudWorkHours`, `weatherWearDeltaPct`, `appliedWearMultiplier`; post-call `assertStateInvariants`.
-- **Observation/alert:** `observe.ts#buildObservation` includes `trafficable`, `trafficabilityReason`, `stoneLoad`, `stoneCeiling`, `stoneBruiseRiskPct`, `freezing`; `observe-views.ts` adds the potato `cureForecast`.
-- **Ledger/NAV:** condition changes recompute resale (NAV) through the single `withRecomputedResale` authority.
-- **Symbols:** `engine/machinery.ts#weatherWearMultiplier`, `#applyMachineWear`, `#COLD_WEAR_MULTIPLIER`, `#GROUNDED_CONDITION`, `#machineGrounded`, `#machineWorkRateFactor`, `#terrainFuelUplift`; `engine/machinery-system.ts#wearFactor` computation.
+- **Public tool/action**: `get_field_status` (FieldObservation), `harvest_field` / `create_harvest_work_order`, `get_machinery_status`.
+- **Schema**: harvest accepts `frostOverride`, `trafficOverride`.
+- **Handler → engine**: `harvestGateOutcome` (harvest-gates.ts 306) runs trafficability, window and frost; `createHarvestWorkOrder` reads `field.stoneLoad` and calls `harvestQualityOverlay` / `harvestToInventory`.
+- **Scheduler/Night**: `createMachinerySystem` computes `workWeatherContext` (waterFraction `waterMm/fieldCapacityMm`, soil temperature), pauses frozen-ground orders and applies the cold-season wear factor.
+- **Persisted state**: `field.trafficable`, `field.stoneLoad`, `field.cropQuality`, `field.soil.temperatureC`; `machine.mudWorkHours`, `machine.weatherWearDeltaPct`, `machine.coldStartRiskPct`, `machine.appliedWearMultiplier`.
+- **Observation/alert**: `buildObservation` field row (`trafficable`, `stoneLoad`, `stoneBruiseRiskPct`, `cureForecast`), stone-over-ceiling alert naming `stone_pick`, `FROZEN_GROUND` / `MACHINE_GROUNDED` notices.
+- **Ledger/NAV**: wear lowers condition → `withRecomputedResale` → NAV; fuel uplift charged at the progressed tick.
+- **Invariants**: condition bounded 0..100; weather multiplier maths covered by unit tests.
 
-## Entity-specific checks
+## Verdict
 
-- Best: trafficable, stone-cleared, frost-free potato field at the curing window with dry soil → multiplier 1, rate factor 1, no forced uplift.
-- Worst: mud (`2.5`), frost (`1.6`), stony field with high stone ceiling, compaction, or a forced untrafficable pass (`×1.5`); stone damage books cash + condition loss at settlement (stage 10).
-- `machineGrounded` (condition < 40) and `machineWorkRateFactor` (0 below 40, 1 at ≥70, 0.8–0.9 at 40–69) read persisted condition.
-- Trafficability, stone class and frost risk reach `buildObservation` before the slow pass is committed; the order pauses with an enabling tool rather than silently completing.
-
-## Findings
-
-No stage-specific finding. Back to the [index](README.md).
+**Fully functional**. Best and worst field conditions are persisted, disclosed and consequential (wear, fuel, quality, quantity, refusal, pause).

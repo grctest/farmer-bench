@@ -1,81 +1,57 @@
-# Stage 3 — Night auto-settlement
+# Night auto-settlement
 
-Question: when the agent advances to Night, do the finance passes settle the same verified record, and can that actually happen in a 365-day season?
+## Scope
 
-## The two Night settlement writers
+Advance to Night and trace `src/farmbench/engine/financial-lifecycle.ts` auto-settlement of the same record.
 
-Both are wrapped by the Night composer `createFinanceSystem` (`src/farmbench/engine/finance-system.ts`), which runs only when `clock.phase === 'night'`.
+## Implementation traced
 
-### A. Lifecycle pass (runs first)
+The Night composer `src/farmbench/engine/finance-system.ts#createFinanceSystem` runs two passes that can auto-settle ecosystem credits:
 
-Caller chain:
+1. `financialLifecyclesNight` (`src/farmbench/engine/finance/lifecycle-night.ts:30`) → `advanceFinancialLifecycles` (`src/farmbench/engine/financial-lifecycle.ts:63`). The ecosystem block begins at `financial-lifecycle.ts:244`.
+2. Later in the Night, `settlementSweepsNight` (`src/farmbench/engine/finance/lending-night.ts:167`) calls `sweepComplianceFilings` (`src/farmbench/engine/compliance.ts:341`), which calls `expireEcosystemRecordsForState` (`src/farmbench/engine/ecosystem-markets.ts:973`).
 
-```
-createStandardSystems (src/farmbench/engine/systems.ts)
-  → createFinanceSystem (src/farmbench/engine/finance-system.ts, line 160)
-    → financialLifecyclesNight (src/farmbench/engine/finance/lifecycle-night.ts)
-      → advanceFinancialLifecycles (src/farmbench/engine/financial-lifecycle.ts)
-        → ecosystem block, lines 246–315
-```
+Both passes act only on records where `ecosystemRecordExpired(record, clock.yearIndex, clock.day)` is true. Each then:
 
-Behaviour per record: if not `ecosystemRecordExpired(record, clock.yearIndex, clock.day)` → untouched. If expired and `verified`:
+- skips the record when `ecosystemCreditsSettled(record)` is true,
+- computes payment via `ecosystemSettlementCents` (program-aware in `financial-lifecycle`, quote-aware in `expireEcosystemRecordsForState`),
+- re-checks CRP conflict and `hasLedgerOnceKey(ledger, ecosystemSettlementOnceKey(record))`,
+- posts `cash` debit / `other_income` credit with the same once key,
+- emits `ECOSYSTEM_CREDITS_SETTLED` with stable id `NOTICE-ECOSYSTEM-SETTLED-<recordId>`,
+- writes `ecosystemSettlementMarker(record, clock)` and marks the record `expired`.
 
-- already `ecosystemCreditsSettled` → mark `expired`, no payment;
-- else resolve `program` from `ctx.ecosystemPrograms`; if found and `ecosystemSettlementCents(record, program) > 0` → `postLedgerEntry(cash debit / other_income credit, ecosystemSettlementOnceKey(record))`, push `ECOSYSTEM_CREDITS_SETTLED`, write `ecosystemSettlementMarker`, mark `expired`;
-- if no programme (or zero payment) → fall through to the generic expiry branch (lines 298–313): mark `expired`, push `ECOSYSTEM_RECORD_EXPIRED`, **no payment**.
+The two passes are therefore independent but share the same marker, once key and notice id. Reaching the second pass after the first must be a no-op.
 
-`ecosystemPrograms` is supplied in every standard/dispatcher run: `catalogSystemOptions` (`src/farmbench/engine/systems.ts`, lines 109–111) returns `catalog.ecosystemMarkets.programs`, the dispatcher passes it (`src/farmbench/runner/dispatcher.ts`, lines 435–441), and the facade does too (`src/farmbench/engine/facade.ts`, line 305).
+## Probe result (forced expiry)
 
-### B. Compliance sweep (runs later)
+The public enrollment path cannot create an in-season expiry, so the probe forced only the record's `endsYearIndex`/`endsDay` to the current clock on dispatcher-produced state.
 
-Caller chain:
-
-```
-createFinanceSystem (src/farmbench/engine/finance-system.ts, line 183)
-  → settlementSweepsNight (src/farmbench/engine/finance/lending-night.ts, line 106)
-    → sweepComplianceFilings (src/farmbench/engine/compliance.ts, line 316)
-      → expireEcosystemRecordsForState (src/farmbench/engine/ecosystem-markets.ts, line 834)
-```
-
-Behaviour: `expireEcosystemRecords` flips enrolled/pending/verified records to `expired` at term end; only records that are **newly** expired and were `verified` before are paid, at `ecosystemSettlementCents(record)` (the frozen `settlementQuoteCents`, no programme), with the same once key and marker. It pre-checks `hasLedgerOnceKey` before posting.
-
-## The reachability defect (F-01, High)
-
-Term end is always in a later crop year:
-
-- `ecosystemEnrollmentRecord` (`src/farmbench/engine/ecosystem-markets.ts`, line 206) computes `ends = addYears(yearIndex, day, contractYears)`; `addYears` (lines 1021–1028) returns `{ yearIndex: yearIndex + years, day }`.
-- `contractYears >= 1` is enforced (`ecosystemEnrollmentRecord`, lines 203–205), including for the one-season helper `ecosystemEnrollmentRecordForSeason` (`ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS = 1`).
-- `ecosystemRecordExpired` (lines 791–803) is true only when `yearIndex > endsYearIndex` or `yearIndex === endsYearIndex && day >= endsDay`.
-
-A record enrolled on year 0, day D therefore expires on year 1, day D at the earliest. The benchmark season starts at `{ yearIndex: 0, day: 1 }` (`src/farmbench/engine/clock.ts#initialClock`) and runs 365 days, days 1–365 (`src/farmbench/runner/scripted-day-loop.ts#runScriptedFarmYearDays`, line 696; default horizon 365 at `src/farmbench/runner/personas.ts#runPersona`, line 761; the `farm-year-1y` scenario is `days: 365` in `src/farmbench/runner/scenario-library.ts`). The clock only reaches year 1 day 1 after the Night of day 365, which the season loop never processes (`advancePhase`, `src/farmbench/engine/clock.ts`, lines 122–130).
-
-Consequence: for every in-season enrollment, neither Night pass can ever see `ecosystemRecordExpired === true` inside a scored 365-day season. The Night auto-settlement path is live code but unreachable in the benchmark. This contradicts:
-
-- `lat.md/marketing-channels.md#Ecosystem markets` line 69 ("so settlement is reachable in a season"),
-- the comment on `ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS` ("makes term-end settlement reachable in 365 days", `src/farmbench/engine/ecosystem-markets.ts`, lines 100–103, 71–72),
-- the comment on `expireEcosystemRecordsForState` ("makes auto-settlement reachable in the default ruleset", lines 828–833).
-
-Only `--days > 365` runs (the season CLI accepts up to 3650) or a loaded multi-year save can reach the Night path.
-
-## The ordering defect (F-02, Medium)
-
-Even in a multi-year run, the lifecycle pass runs before the compliance sweep, and it expires verified records regardless of whether it could pay them. Without `ecosystemPrograms` (a supported configuration: `FinanceSystemOptions.ecosystemPrograms` is optional and `hasEcosystemPrograms` is exposed by the facade), the record is marked `expired` with no marker and no payment; the later quote-based pass only pays records that are **newly** expired and were `verified` in the input state (lines 849–857), which is no longer true. The documented "default ruleset without the optional ecosystem programme" fallback can therefore never pay. The same happens when `creditsIssued` is 0 or the programme was removed from the catalog.
-
-## Other seam problems
-
-- **F-09 (Low): two price sources under one once key.** Lifecycle and explicit tool use `ecosystemSettlementCents(record, program)` (live catalog price); the sweep uses `ecosystemSettlementCents(record)` (frozen `settlementQuoteCents`). Whichever runs first wins.
-- **F-04 (Low): the lifecycle pass does not pre-check the once key.** It calls `postLedgerEntry` with the once key and, even when that call short-circuits (`ledger.ts`, lines 169–174), it still pushes a `ECOSYSTEM_CREDITS_SETTLED` notice, appends the id to `settledEcosystemIds`, and writes the marker. A record with an existing once key but no marker (shared field-year record, migrated save) is reported settled without cash.
-- **No settlement notice for marker-only expiry**: an already-settled record that expires is not announced (no notice in the `ecosystemCreditsSettled` branch).
+| Order | Result |
+|---|---|
+| Auto first | `expireEcosystemRecordsForState` posted `Auto-settle ecosystem credits ECO-0-2-1` for `1,166,400` (`cash` + `other_income`), set `note: 'credits settled'`, `settledYearIndex: 0`, `settledDay: 2`, status `expired`, emitted `NOTICE-ECOSYSTEM-SETTLED-ECO-0-2-1`. The subsequent `advanceFinancialLifecycles` pass added nothing. |
+| Auto first, then explicit tool | Explicit `settle_ecosystem_credits` returned `NOT_VERIFIED` because the Night had already expired the record. No second payment. |
+| Explicit first, then both Night passes | Additional cash Δ `0`; one settlement posting total; marker and `expired` status preserved; ledger balanced. |
 
 ## What works
 
-- Both passes share the record-completion marker check and the one field-year once key, and both write the typed marker after paying.
-- The ledger posting is balanced and `cashCents` is re-derived from the ledger.
-- In a multi-year run, the lifecycle pass settles exactly once per field-year and marks the record expired.
+- The Night auto-settlement logic is genuinely at-most-once when triggered; the marker blocks the second pass and the once key blocks any re-post.
+- The auto path prices from the quote fixed at verification when the program is not supplied, and from the program price when it is.
+- The notice id is stable, so the two passes cannot emit duplicate notices.
 
-## How to fix
+## What is broken or missing
 
-1. Make term end reachable in-season: for one-season enrollments set `endsYearIndex/endsDay` to a day inside the season (for example the enrollment anniversary clamped to day 365, or a fixed settlement day), or run the ecosystem expiry/settlement check on day 365 for every verified record with a due term.
-2. If the design is deliberately settle-at-term-end, stop documenting it as reachable in a season and route the agent to the explicit tool.
-3. Delete the duplicate settlement authority: keep one Night writer (prefer the quote-based, pre-checked `expireEcosystemRecordsForState`) and let `advanceFinancialLifecycles` only expire, or vice versa. Ensure the survivor pays before expiring.
-4. Pre-check `hasLedgerOnceKey` in the lifecycle pass before emitting the settlement notice/marker.
+- **In-season unreachability (high):** every public enrollment sets `endsYearIndex = startedYearIndex + contractYears` and `contractYears >= 1` (`src/farmbench/engine/ecosystem-markets.ts#ecosystemEnrollmentRecord`; `ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS = 1`). `ecosystemRecordExpired` therefore never returns true in crop year 0. No public tool can move the end date or expire a record early. Within the documented 365-day season the Night auto-settlement path is dead code.
+- The documentation claim in `lat.md/marketing-channels.md#Ecosystem markets` that shortening to one year makes “settlement reachable in a season” is incorrect for the 365-day horizon: a one-year contract still ends on the same day of the next crop year.
+- If an agent never calls the explicit tool, the verified credits remain in NAV (via `ecosystemCreditsNavCents`) for the entire season and are never converted to cash.
+
+## Fix
+
+- Decide the in-season rule and implement it consistently. Two viable options:
+  1. Make `ecosystemEnrollmentRecordForSeason` set the contract end to the end of the current crop year (day 365) so `ecosystemRecordExpired` fires on the final Night, or add a `settlementDay` field to the record and accept it in `ecosystemRecordExpired`.
+  2. Add a public `mature_ecosystem_record`/`settle` path that transitions a verified record to its post-contract state on an explicit agent action, and keep the docs as “matures at contract end”.
+- Update `lat.md/marketing-channels.md#Ecosystem markets` and the tool descriptions to match.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (forced-expiry guard)
+- Outcome: **guard passes; in-season trigger is missing**

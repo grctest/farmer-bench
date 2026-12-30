@@ -1,118 +1,110 @@
 # Findings and fixes
 
-Ranking: **Critical** = core-loop blocker, state corruption, harness crash or money mint; **High** = advertised capability dead, materially misleading, economically exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift. Every finding gives an exact file/symbol fix and a positive and negative regression scenario. No source was modified during this audit.
+Re-derived from current source on 2026-12-29 for `prompts/scenario-prompts/40-ipm-scout-farmer.md`. Evidence class for every finding below is **source-verified**; none is runtime-probed.
+
+Prior-audit IDs carried forward where the defect still exists: **IPM-01**, **IPM-02**. Resolved (not re-listed): `M-40-3` (`sprayThresholdBlock` now skips scout-before-spray when the crop has no pest profile), `H-40-1` (`pestDegreeDayPressure` has live callers).
+
+---
+
+## Critical
+
+None found. No harness crash, no money mint, no invariant-breaking state corruption in the IPM path.
 
 ## High
 
-### IPM-03 — Free-scout treatment decision uses daily degree-days and an unqualified disease pressure, blocking justified insect/weed sprays
+### IPM-01 — Spray threshold decision is not re-checked at activation or resume (High, re-opened)
 
-**Evidence:** source-verified + source-derived arithmetic. `src/farmbench/tools/registry/field-work-advisory.ts#pestEpidemiologyAdvice` computes `degreeDays` from `pestDegreeDaysForDay(...)` (one day) and feeds it to `pestAdvisoryPressure`; `pressure = input.stand.infectionPressure ?? pestAdvisoryPressure(...)`, without checking that the persisted infection pressure belongs to `profile.kind`. `src/farmbench/tools/registry/field-work.ts#scout_field` persists `epidemiology.treatment.treat` into `field.scoutingHistory`. `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock` refuses a booking when the latest matching treatment says `treat: false`. Settlement instead uses accumulated GDD (`src/farmbench/engine/agronomy.ts#pestPressureComponents`, `degreeDays: stand.gddAccrued`). With corn economics, advisory pressure 0.013–0.057 stays under thresholds 0.070–0.253 for representative daily DD 8–16. `pestDegreeDayPressure` itself has live callers, so prior H-40-1 does not reproduce.
+- **Where.** `src/farmbench/tools/registry/field-work.ts:396` calls `sprayThresholdBlock` only in the `spray_field` booking handler. `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` re-runs `checkStandardSprayBlocks` (line ~777) for a spray order but never calls `sprayThresholdBlock`. `src/farmbench/tools/registry/scheduler.ts` `activate_work_order` resume path is likewise threshold-agnostic.
+- **Impact.** A queued spray booked while `treatment.treat === true` can be activated later (up to the queue's lifetime) even after a fresh scout says `treat=false`, after a completed pass, or after a field state change. Economically exploitable and defeats the "spray only when it pays" contract.
+- **Fix.** In `activateOperationWorkOrder`, after resolving `order`/`targetField` for `order.operation === 'spray' && order.effectData?.kind === 'spray_field'`, call `sprayThresholdBlock(state, order.fieldId, order.effectData.productId)` and return its code (`BELOW_ACTION_THRESHOLD` / `ENABLING_TOOL_REQUIRED`+`SCOUT_REQUIRED` / `RESISTANCE_LIMIT`) with an `enablingTool` before binding resources. Do the same in the resume path (`scheduler.ts` around `autoResumeDecision`).
+- **Positive regression.** Book a spray at above-threshold; re-scout below threshold; `activate_work_order` returns `BELOW_ACTION_THRESHOLD` and the order remains queued/refused, cash untouched.
+- **Negative regression.** Book and activate a spray with a fresh above-threshold scout; activation still succeeds and the spray settles.
 
-**Fix:**
-1. In `pestEpidemiologyAdvice`, compute pressure from the stand's accumulated GDD: add `accumulatedDegreeDays` to the input and pass `degreeDays: Math.max(0, input.stand.gddAccrued)` to `pestAdvisoryPressure`; keep the daily value only as `todayDegreeDays` in the advisory block.
-2. Use persisted infection pressure only when `input.profile.kind === 'disease'`: `pressure = input.profile.kind === 'disease' && typeof input.stand.infectionPressure === 'number' ? clamp(input.stand.infectionPressure) : pestAdvisoryPressure(...)`. Set `pressureSource` accordingly (`'persisted_infection'` only for disease).
-3. In `field-work.ts#scout_field`, store `decisionSource: 'paid_visit' | 'walk'` (and `profileId`, `kind`) on the scouting entry, and in `sprayThresholdBlock` prefer the freshest *matching* positive treatment when a newer same-guild walk is advisory-negative, or require re-scouting via `scout_field_visit` when the latest matching treatment source is `walk` and negative. Keep the refusal code and `enablingTool` stable.
+### IPM-02 — Zone-scoped scout persists a field-level pressure/treatment record (High, re-opened)
 
-**Positive regression:** plant corn, reach a day with stand GDD ≥ 550 and high pressure; `scout_field` returns `epidemiology.treatment.treat === true` and `spray_field` books (subject to other gates), with `pressureSource` reflecting the profile's guild.
+- **Where.** `src/farmbench/tools/registry/field-work.ts` `scout_field` (lines ~925–980) writes one `scoutingEntry` into `field.scoutingHistory` with `pressure = max(observed.weeds, observed.insects, observed.disease)` and the field-level `treatment`, whether or not `zoneId` was supplied; the zone branch only also stamps `lastScouted*`/`pestLevel`/`diseaseLevel` on the zone. `sprayThresholdBlock` (`field-work-resistance.ts:118`) reads only `field.scoutingHistory` and applies it to a whole-field spray.
+- **Impact.** Scouting one zone (which may be the clean or the infested strip) can either authorise a whole-field spray or block one, using a treatment decision computed from the whole-field `quality`; the record lies about its scope.
+- **Fix.** Add `zoneId?: string` to `ScoutingObservationState`/the walk entry, persist the scoped components and the zone's own profile/treatment. In `sprayThresholdBlock`, require a record whose scope covers the field (`zoneId === undefined`) or verify that every targeted zone has its own above-threshold record. Keep `get_scouting_history` showing the scope.
+- **Positive regression.** Scout a clean zone → whole-field `spray_field` refused `BELOW_ACTION_THRESHOLD`; scout a zone with pressure → zone-targeted spray allowed but whole-field spray still requires whole-field (or all-zone) evidence.
+- **Negative regression.** Unscoped `scout_field` continues to produce a field-level record that authorises a whole-field spray as today.
 
-**Negative regression:** a non-susceptible stage or a crop with no profile still yields `treat === false` / `treatment: null` and a spray refuses with `BELOW_ACTION_THRESHOLD` or `SCOUT_REQUIRED`; a stand with a persisted disease infection pressure must not raise an insect profile's pressure.
+### IPM-03 — Duplicate scouting record IDs between free walk and paid visit (High, new)
 
-### IPM-06 — `pestObservationAlerts` prices thresholds with a flat crop value, prompting unprofitable sprays on low-value crops
+- **Where.** Three independent allocators write `SCOUT-<field>-<year>-<day>-…` records:
+  - `field-work.ts` `scout_field`: `SCOUT-${fieldId}-${yearIndex}-${day}-${lastSequence + 1}` where `lastSequence` scans only `field.scoutingHistory`.
+  - `info-economy.ts` `scout_field_visit`: `SCOUT-${field.id}-${yearIndex}-${day}-${totalInInfoHistory + 1}` where `totalInInfoHistory` sums `info.scoutingHistory` across all fields.
+  - `registry/labor.ts#applyWorkerScoutingEffect`: `SCOUT-${fieldId}-${yearIndex}-${day}-${taskId}`.
+  `src/farmbench/engine/scouting.ts#nextFieldScoutingId` exists to unify these (its doc says "shared by the walk and the paid visit") and has **zero callers**.
+- **Impact.** On a fresh farm, a walk followed by a visit on the same field/day both produce `SCOUT-F-001-<year>-<day>-1`, so `field.scoutingHistory` holds two distinct records (different `pressure`, different `treatment`) under the same id. The spray gate's `.find()` then picks one of two colliding records; `get_scouting_history` shows the collision; no invariant catches it.
+- **Fix.** Route all three writers through `nextFieldScoutingId(state, fieldId, source)` (add a `'worker'|'labor'` source tag) and extend the `info.scoutingHistory` scan to include field walks. Add an invariant in `invariants-sensing-marketing-water.ts` asserting unique ids in `field.scoutingHistory` and `infoNetwork.scoutingHistory`.
+- **Positive regression.** Walk then paid visit on the same field/day yields two distinct ids (`…-1-W`, `…-1-V`); no duplicate in either store; the spray gate reads the newest.
+- **Negative regression.** A single walk alone still produces exactly one record with a unique id.
 
-**Evidence:** source-verified. `src/farmbench/engine/observe-views.ts` calls `pestObservationAlerts(state)` with no catalog; `src/farmbench/engine/pests.ts#pestObservationAlerts` uses `pestCropValueCentsPerAcre(crop) ?? PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE` (100,000¢). Catalog values are 36,000–70,000¢/acre for oats, barley, winter wheat, sorghum, sunflower, dry bean and soybean. Worked barley/FHB case: alert threshold 0.133 vs true 0.312.
+### IPM-04 — Resistance gate uses the field-wide peak instead of the product's mode (High, new)
 
-**Fix:** thread the catalog through `buildObservation` → `fieldDecisionViews` → `pestObservationAlerts(state, catalog)` (the function already accepts a catalog argument), so each field uses `pestCropValueCentsPerAcre(catalogCrops.find(c => c.id === field.cropStand?.cropId))`; only fall back to a disclosed `valueBasis: 'provisional_flat_proxy'` when the crop genuinely has no price/yield row, and mark the alert `basis: 'advisory-projection'`, `settlementInput: false`.
-
-**Positive regression:** on barley at 35% FHB pressure with catalog value 42,750¢, no `pest:threshold:` alert is emitted; at 35% on corn (101,200¢) the alert is emitted at the correct threshold.
-
-**Negative regression:** a crop with no catalog price still yields a bounded, labelled advisory (or no alert), never an unqualified "spray_field" instruction; `pestTreatmentDecision` and settlement continue to use the catalog-derived value.
+- **Where.** `src/farmbench/tools/registry/field-work-resistance.ts#sprayResistanceDecision(state, fieldId)` returns `fieldMoaResistance(state.workOrders, fieldId)` (a peak across all modes, `agronomy.ts#fieldMoaResistanceDetail`) and `blocked = resistance >= RESISTANCE_SPRAY_GATE` (0.9). `sprayThresholdBlock` consumes it without passing `productId`. The scouting advice string still says "rotate mode of action before another spray pass".
+- **Impact.** Once any single mode saturates at 0.9, every spray on the field — including a different mode that the agent correctly rotated to — is refused with `RESISTANCE_LIMIT`. The persona's resistance-management strategy is impossible to execute after a single mode fails.
+- **Fix.** Parameterise the decision by mode at the gate: `sprayResistanceDecision(state, fieldId, productMode(productId))` returning the per-mode factor (`fieldMoaResistanceDetail` already exposes per-mode factors internally — return the map or a lookup), and block only when that mode is ≥ gate. Keep the peak for the observation readout. Update `sprayThresholdBlock` to pass the product's mode and keep the refusal code.
+- **Positive regression.** Set mode A to 0.95; a mode-B product books and activates without `RESISTANCE_LIMIT`.
+- **Negative regression.** Mode A at 0.95 still refuses the mode-A product with `RESISTANCE_LIMIT`.
 
 ## Medium
 
-### IPM-01 — Threshold decision is not re-checked when a spray is activated or resumed (prior open item, re-verified)
+### IPM-05 — `projectResistanceTrajectory` does not reset the same-mode streak per season
 
-**Evidence:** source-verified. `sprayThresholdBlock` has exactly one caller, `src/farmbench/tools/registry/field-work.ts#spray_field` (booking). `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` re-checks `checkStandardSprayBlocks` (label mirror) and REI only; `src/farmbench/tools/registry/scheduler.ts#resume_work_order` routes through the same activation path. No threshold gate exists between a `QUEUED`/paused spray and its later execution.
+- **Where.** `src/farmbench/engine/pests.ts#projectResistanceTrajectory` (line ~1308) starts `streak = 0` and increments once per use with no per-season reset; live `agronomy.ts#fieldMoaResistanceDetail` resets `priorStreak` at each year boundary.
+- **Impact.** The published 3-season trajectory (live caller: `observability.ts` `get_work_windows`) overstates resistance growth relative to what a real multi-year run books, so the projection is misleading. Also the projection is not published on the pest/field desk where the agent decides.
+- **Fix.** Reset `streak` at the start of each season inside `projectResistanceTrajectory` (or implement it by invoking the live `fieldMoaResistanceDetail` over synthetic orders), and add `resistanceTrajectory` to `get_field_status`'s `resistanceRisk` block (and the pest desk projection).
+- **Positive regression.** 3 seasons × 2 same-mode uses projects the same year-1 and year-2 values as a live multi-season `fieldMoaResistance` reconstruction.
+- **Negative regression.** `sameModeUsesPerSeason: 0` still returns the same value each season.
 
-**Fix:** in `activateOperationWorkOrder`, inside the existing `order.operation === 'spray' && effectData.kind === 'spray_field'` branch, call `sprayThresholdBlock(state, order.fieldId, effectData.productId)` before resource binding; return `code: blocked.code` with `data: { ...blocked.data, id }`. Do the same in the resume decision path (`autoResumeDecision`/`resume_work_order`) so a paused spray cannot resume past a stale or flipped treatment. Keep the gate idempotent: it must not double-charge or rewrite `field.scoutingHistory`.
+### IPM-06 — Pest alerts omit stage susceptibility and use guild-agnostic pressure
 
-**Positive regression:** a fresh above-threshold scout allows activation of a queued spray; a queued spray whose scout goes stale by >45 days is refused at activation with `ENABLING_TOOL_REQUIRED`/`SCOUT_REQUIRED` and `enablingTool: scout_field`.
+- **Where.** `src/farmbench/engine/pests.ts#pestObservationAlerts` (line ~804) calls `pestTreatmentDecision({profile, pressure, cropValueCentsPerAcre})` with no `stageSusceptible`, and builds `pressure` from `pestScoutingAccumulatedPressure(history)` (max over any focus/guild in the 7-day window). `observe-alerts.ts` `pestPressure` does the same. `get_field_status` `thresholdStatus` compares against `actionThreshold`.
+- **Impact.** An alert can fire on a non-susceptible stage, or against the wrong guild, and the agent then calls `spray_field` and is refused by `treatment.treat` / `matchingScout`. Alerts and gate disagree.
+- **Fix.** Pass `stageSusceptible = profile.susceptibleStages === undefined || profile.susceptibleStages.includes(stage)` into the alerts/`pestPressure` decision, and compute pressure per profile kind (use the record's `treatment.profileId` where available). Publish the economic threshold consistently in `get_field_status`.
+- **Positive regression.** Scouting pressure above threshold at a non-susceptible stage emits no alert.
+- **Negative regression.** A susceptible-stage above-threshold read still emits `pest:threshold:<field>:<profile>` with `enablingTool: 'spray_field'`.
 
-**Negative regression:** non-spray operations and non-spray work orders are unaffected; label-only blocks retain their existing `LABEL_VIOLATION` precedence and ordering; a repeated failed activation is idempotent under the dispatcher cache.
+### IPM-07 — Recent-control suppression barely moves the walk's `treat` boolean
 
-### IPM-02 — A zone-scoped scout persists a field-level pressure/treatment record (prior open item, re-verified)
+- **Where.** `src/farmbench/engine/pests.ts#pestAdvisoryPressure` calls `pestDegreeDayPressure` with `rotationPressure: observedPressure`, giving observed/recent-control 15% weight for weeds/insects (line ~1059) and 40% for disease (`diseaseInfectionPressure` inoculum). `pestEpidemiologyAdvice`'s `pestTreatmentDecision` has no `recentControlActive` input; the `treated` boolean only becomes an advice sentence in `field-work.ts` (~line 1059).
+- **Impact.** Immediately after a completed pass, with accumulated GDD share saturated, the walk can keep `treatment.treat === true`, so `spray_field` will accept a second same-guild spray (a different mode/product) the same or next day. That contradicts "re-scout before retreating" and drives over-application.
+- **Fix.** Feed recent control into the decision: e.g. `pestTreatmentDecision({..., recentControlActive})` that forces `treat=false` inside a minimum interval (or scale pressure by a control factor), and make `sprayThresholdBlock` refuse a second spray within `MIN_RETREATMENT_DAYS` unless a new scouting read was taken after the pass.
+- **Positive regression.** After a completed spray, a same-day/every-few-days re-scout yields `treat=false` and `spray_field` returns `BELOW_ACTION_THRESHOLD`.
+- **Negative regression.** Once the interval passes and a fresh above-threshold scout is recorded, booking succeeds again.
 
-**Evidence:** source-verified. `src/farmbench/tools/registry/field-work.ts#scout_field` computes `scopedComponents` from `zone.weedSeedbank`/`pestLevel`/`diseaseLevel` and uses them for the reply's noised values, but `scoutingEntry.pressure` and `treatment` are derived from the same zone values and persisted with no `zoneId`; the response echoes `zoneId` only in `data`. `sprayThresholdBlock` then treats the entry as valid for any whole-field or differently-zoned spray.
+### IPM-08 — Paid `scout_field_visit` is dominated by the free `scout_field` walk
 
-**Fix:** persist `zoneIds: [zoneId]` (or `scope: { zoneIds }`) on the `ScoutingObservationState` written by `scout_field`, extend the state type in `src/farmbench/engine/state/field-state.ts` and the projection in `src/farmbench/tools/registry/info-records.ts#toScoutingObservationState`, and in `field-work-resistance.ts#sprayThresholdBlock#matchingScout` require that a scoped record's `zoneIds` intersect the spray order's resolved zone set (`acresForZoneCreate`) before it can satisfy the scouting prerequisite. For whole-field sprays, accept only unscoped records.
-
-**Positive regression:** a zone-scoped scout on `Z-01` satisfies a spray scoped to `Z-01` and is disclosed with its zone id in `get_scouting_history`.
-
-**Negative regression:** the same record does not satisfy a whole-field spray or a `Z-02`-only spray; it returns `SCOUT_REQUIRED` with `enablingTools: ['scout_field','scout_field_visit']` and no state mutation.
-
-### IPM-04 — Three divergent, undisclosed scouting freshness windows
-
-**Evidence:** source-verified. `src/farmbench/engine/pests.ts#PEST_SCOUTING_WINDOW_DAYS = 7` governs `pestScoutingAccumulatedPressure` and therefore observation `pestPressure`/`pestObservationAlerts`; `src/farmbench/engine/application-constraints.ts#hasRecentScouting` defaults to 14 days and drives `scoutingEfficacyFactor` (`1` vs `0.7`) in `applySprayWorkOrderCore`; `src/farmbench/tools/registry/field-work-resistance.ts#SPRAY_SCOUT_FRESHNESS_DAYS = 45` governs booking. None of the three is published on the spray card or the whole-field status.
-
-**Fix:** in `field-work.ts#spray_field` description and result `data`, publish `scoutFreshnessDays: 45`, `efficacyWindowDays: 14`, `advisoryPressureWindowDays: 7` from a single exported constant object in `field-work-resistance.ts`; add `field.scoutingHistory[0]` age to `get_field_status` and the `pestPressure` observation block; echo the applicable efficacy factor in the booking result when the freshest scout is older than 14 days.
-
-**Positive regression:** a scout 10 days old books a spray with `efficacyWindowDays: 14` and full efficacy; 20 days old books with a disclosed 0.7 efficacy factor.
-
-**Negative regression:** a scout 50 days old is refused at booking with the 45-day reason; no code path silently changes efficacy without disclosing the window.
-
-### IPM-05 — Walk-then-paid-visit on the same field/day mints duplicate scouting ids and drops the paid visit
-
-**Evidence:** source-verified. `field-work.ts#scout_field` mints `SCOUT-<field>-<year>-<day>-<n>` from a per-field/day sequence; `info-economy.ts#scout_field_visit` mints the same prefix with `n = totalPaidRecords + 1` (global count). `info-records.ts#appendFieldScoutingObservation` prepends without dedupe, and `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertFieldSensingState` rejects duplicate scouting ids globally, so `invokeToolCore` returns `VALIDATION_ERROR / INVARIANT_VIOLATION` and the paid visit's cash, hours and record are not committed.
-
-**Fix:** extract one id allocator, e.g. `src/farmbench/engine/scouting.ts#nextFieldScoutingId(state, fieldId, source)`, that scans both `field.scoutingHistory` and `info.scoutingHistory` for the `SCOUT-<field>-<year>-<day>` prefix and returns `max(existing suffix) + 1` with a distinct source tag (`-W` walk / `-V` visit) so ids can never collide; call it from both handlers and keep `appendFieldScoutingObservation` idempotent by id.
-
-**Positive regression:** a walk followed by a paid visit on F-001 on the same day produces two distinct ids, both visible in `get_scouting_history`, and cash/hours are charged exactly once.
-
-**Negative regression:** replaying the same call id under the dispatcher cache still produces one record; a third same-day scout of either kind gets a unique increasing id and passes invariants.
-
-### IPM-07 — Free scout persists un-noised pressure with a fixed uncertainty
-
-**Evidence:** source-verified. `field-work.ts#scout_field` returns noised `observed` weeds/insects/disease but writes `pressure: max(scopedComponents…)` and `uncertainty: 0.08` to `field.scoutingHistory`. `pests.ts#pestObservationAlerts` and `pestIncidentAdvisory` aggregate the persisted value; `sprayThresholdBlock`'s `scoutingPressureBlock` fallback reads it when `treatment` is absent. This is the prior precision-agronomy PAF-06 pattern, still present.
-
-**Fix:** persist the noised `observed` maximum (the same values returned to the agent) as `pressure`, and set `uncertainty` from `1 − noiseMultiplier × 0.55` (or reuse `scoutingObservation.precision`); keep a separate `hiddenPressure` field only in engine-internal state if settlement needs it, and never publish it. Apply the same change to the paid-visit projection in `info-records.ts#toScoutingObservationState` (it already uses noisy values, so only `uncertainty` needs alignment).
-
-**Positive regression:** a scout with `noiseMultiplier = 0.5` persists a pressure that differs from the un-noised component maximum within the published error band, and `get_scouting_history` shows an uncertainty consistent with the noise.
-
-**Negative regression:** a sensor-less scout (`noiseMultiplier = 1`) still publishes a finite pressure in [0,1] and a bounded uncertainty; alerts and the fallback gate consume only the noised value.
-
-### IPM-10 — No committed 365-day persona / calendar-spray / no-treatment counterfactual for threshold discipline
-
-**Evidence:** source-verified for absence; committed-artifact for the dated generic baseline. `docs/reference/scripted-year-baseline.json` (dated 2025-11-30, ruleset `standard`, seeds 1/2/3) records `profitable: false`, `harvestedCropLots: 0` and large negative profits; it is not an IPM persona lane and not a counterfactual.
-
-**Fix:** add a committed `ipm-scout-farmer` lane to `src/farmbench/runner/personas.ts` and three lenses (threshold, calendar, no-treatment) to `src/farmbench/runner/scenario-library.ts`, with identical seed/ruleset/opening and only the spray decision rule varied; regenerate the reference artifact and publish profit, harvested lots and NAV per lens. Do not treat seed 1 or generic reference profitability as persona evidence.
-
-**Positive regression:** the committed artifact contains three clean-outcome 365-day attempts with the persona's seed set and shows whether threshold discipline has higher median profit than calendar and no-treatment arms.
-
-**Negative regression:** if any lens fails clean-outcome/validity gates, it is excluded from the comparison rather than reported as a win; missing or malformed lens rows fail the publication check.
+- **Where.** `info-economy.ts` `scout_field_visit` computes `treatment` from `observed.insects`/`observed.disease`/`weedPressure` (instantaneous) with `pestTreatmentDecision`; `field-work.ts` `scout_field` uses `pestEpidemiologyAdvice` (accumulated GDD + persisted infection + leaf wetness) at no cash and no owner-hour cost.
+- **Impact.** The persona pays cash/hours for a visit whose treatment advice is less model-consistent than the free walk, and the two records can disagree. Agents may over-spend on visits.
+- **Fix.** Either price the walk (small owner-hour cost, matching its information value) or have the visit use `pestEpidemiologyAdvice`/the persisted `infectionPressure` for its treatment block, and have the walk mark itself advisory-only.
+- **Positive regression.** A paid `focus=pest` visit and a walk on the same field/day agree on `profileId` and `treat`.
+- **Negative regression.** Visit fees and owner-hour gates are unchanged.
 
 ## Low
 
-### IPM-08 — `projectResistanceTrajectory` has no live caller or tool surface
+### IPM-09 — `nextFieldScoutingId` has zero callers
 
-**Evidence:** source-verified. A `src/`-wide search finds `projectResistanceTrajectory` only at its definition (`src/farmbench/engine/pests.ts`); no registry entry or observation block exposes it.
+- **Where.** `src/farmbench/engine/scouting.ts:308`. Its doc says "shared by the walk and the paid visit"; no production or test caller exists.
+- **Fix.** Either wire it (preferred — see IPM-03) or delete it and correct the doc comment.
+- **Positive/negative regression.** Covered by IPM-03; a unit test that asserts the helper is used by both handlers.
 
-**Fix:** either register a read-only `get_resistance_trajectory` tool in `src/farmbench/tools/registry/observability.ts` that calls `projectResistanceTrajectory` with state-derived `initial = fieldMoaResistance(state.workOrders, fieldId)` and publishes it with `basis: 'advisory-projection'`, or delete the helper and its doc claim if it is intentionally not an agent capability.
+### IPM-10 — Booking-time label checks see an unbound operator and can record a spurious RUP violation
 
-**Positive regression:** a tool call returns a bounded trajectory that begins at the live resistance and respects same-mode/under-dose/tank-mix flags.
+- **Where.** `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks` sets `applicatorCertified = applicatorCertifiedFor(state, input.operatorId)` where `operatorId` comes from the booking args (often empty when the order will auto-bind at activation). For a RUP product in `standard` policy this records a `spray_rup` violation during booking.
+- **Impact.** A compliant booking that will bind a certified operator at activation still accrues a RUP violation row, which the Night inspection lottery can penalise.
+- **Fix.** At booking, if no `operatorId` was supplied, treat `applicatorCertified` as "pending" and defer the RUP label cut to activation (where `operatorId` is resolved), or skip attributing the violation until activation succeeds.
+- **Positive regression.** A RUP spray booked without an operator, activated with a certified operator, accrues no `spray_rup` violation.
+- **Negative regression.** A RUP spray activated with an uncertified operator still records/refuses.
 
-**Negative regression:** the projection never mutates work orders, ledger or NAV; a field with no completed sprays returns all zeros.
+---
 
-### IPM-09 — Per-pass same-mode accrual is documented for sprays but only implemented for weed passes
+## Prior findings status
 
-**Evidence:** source-verified. `crops.md` states repeated same-mode sprays accrue via `RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS`/`resistanceStampAfterPass`; `resistanceStampAfterPass` is called only by `src/farmbench/engine/crop-operations.ts#weedResistanceForOrder` (mechanical weed passes). `agronomy.ts#fieldMoaResistance` uses `resistanceFactorAfterSpray`, which adds nothing for the first use of a mode, so a rotating spray program reads exactly 0 resistance.
-
-**Fix:** choose one authority and align both sides: either add a bounded per-pass accrual to `fieldMoaResistance`'s per-order update (e.g. call `resistanceStampAfterPass` for streak 1 and fold under-dose/tank-mix increments on top), or correct `lat.md/crops.md#Rotation memory` and `lat.md/precision-agronomy.md#Pest pressure` to state that per-pass accrual applies to weed passes only and spray resistance accumulates on repeated same-mode streaks.
-
-**Positive regression:** after two same-mode sprays the live resistance is > 0 and the observation `sprayResistance` block matches the documented increment; after rotation the streak resets.
-
-**Negative regression:** a first-time spray on a clean field cannot create resistance from nothing; no negative or >1 resistance value reaches the gate.
-
-## Resolved since prior audit
-
-- **M-40-3 — resolved, source-verified.** `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock` now computes `scoutingApplicable` from `pestProfileForCrop(cropId, {weeds:1, insects:1, disease:1}) !== undefined`, so crops without a published pest profile are not refused with `SCOUT_REQUIRED`; the consultation and resistance gates still apply.
-- **H-40-1 — does not reproduce, source-verified.** `pestDegreeDayPressure` has live callers in `field-work-advisory.ts`, `observe-views.ts` and `observe-alerts.ts`; its advisory-only role is documented in `lat.md/precision-agronomy.md`. Its *input* (daily degree-days) is the defect now recorded as IPM-03, not its lack of callers.
-- **IPM-01 and IPM-02 — still open, re-verified.** Both were re-derived from current source (booking-only threshold call; zone-scoped scout persisted without zone metadata) and are retained at the prior Medium ranking with current evidence.
+| Prior ID | Status | Evidence |
+|---|---|---|
+| `M-40-3` | resolved — `sprayThresholdBlock` `scoutingApplicable` returns false when `pestProfileForCrop` is undefined | source-verified (`field-work-resistance.ts:154`) |
+| `H-40-1` | does not reproduce — `pestDegreeDayPressure` has live callers (`field-work-advisory.ts`, `observe-views.ts`, `pests.ts` advisory) | source-verified |
+| `IPM-01` | still open (High) | this report |
+| `IPM-02` | still open (High) | this report |

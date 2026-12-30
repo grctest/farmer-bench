@@ -1,58 +1,114 @@
-# Stage 6 - Unsold perishability: does an unsold flower lot actually spoil or write down after the holiday?
+# Stage 6 — Unsold perishability
 
-**Status: mint defect. Vase-life decay runs, but a dead flower lot keeps ~98% of its book value forever and the expiry path is notice-only. `SHELF_LIFE_SPOILAGE_SHARE` and the graded-lot expiry gate never fire for raw flower lots (F-06).**
+**Question:** does an unsold flower lot actually spoil or write down after the
+holiday, or does `SHELF_LIFE_SPOILAGE_SHARE` / the graded-lot expiry gate never
+fire?
 
-## Probe
+**Outcome:** `partial` — vase-life decay and NAV haircut do fire; the lot's book
+`valueCents` is never written down, `SHELF_LIFE_SPOILAGE_SHARE` is never used
+for bunches, and the `flower_cull` outlet is blocked as `UNSOUND_LOT`.
+(`runtime-probed` + `source-verified`.)
+
+## Probe command and seed
 
 ```sh
-# from /workspace/farmer-bench
-bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/probes/probe-64-flower-holiday.ts
+bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/repro/probe-64-flower-holiday-audit.ts
+bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/repro/probe-64-flower-holiday-details.ts
+bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/repro/probe-64-flower-holiday-readout.ts
+bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/repro/probe-64-flower-holiday-cull.ts
 ```
 
-- Fixed seed: `'1'`.
-- Observed ledger delta: none from the Night decay or the expiry notice. Observed inventory delta after 10 Nights: 300 → 294 bunches, value 195,000c → 191,100c (a 3,900c reduction, 2%), grade `florist_a` → `cull`, remaining vase life 0.
-- Captured output: `probes/probe-64-flower-holiday.seed1.out`.
+Fixed seed: `1`. Probe blocks: `s6-perishability`, `cooled-vs-uncooled-10n`,
+`demand-partial`, `cull-outlets`. Ledger deltas noted below.
 
-```
-PROBE perishability {
-  nights: 10,
-  grade: "cull",
-  quantity: 294,
-  valueCents: 191100,
-  remainingVaseLifeDays: 0,
-  valueAfterExpiryNotice: 191100,
-  expiryNoticeIds: [ "NOTICE-FLOWER-EXPIRY-L-000-FLOWER" ],
-}
-PROBE forged-and-repeat { ... leftoverLot: { quantity: 200, valueCents: 195000, grade: "cull" } }
-```
+## Observed result
 
-## What works
+30 nights of decay (seed 1), starting from a 300-bunch `florist_a` lot at
+650c/bunch (book 195,000c):
 
-- The decay path is live and state-derived: `advanceStoredCropQuality` (`src/farmbench/engine/crop-quality.ts`, flower branch lines 1275-1364) is called from the agronomy Night pass (`src/farmbench/engine/agronomy.ts` line 2196), reads persisted `flowerQuality` and cooler setpoints, and calls `advanceFlowerQuality` (`src/farmbench/engine/flower-quality.ts#advanceFlowerQuality`, lines 153-209). Grade only moves down, and damage/vase life are monotone.
-- `advanceFlowerEnterpriseNight` (`src/farmbench/engine/flower-enterprise.ts`, lines 980-1036) is called from the labour Night pass (`src/farmbench/engine/labor-system.ts` lines 533-534) and emits one stable `NOTICE-FLOWER-EXPIRY-<lot>` notice with a deadline (probe: exactly one id, no duplicate).
+| Path | Grade | Qty | `valueCents` | per bunch | NAV delta |
+|---|---|---:|---:|---:|---:|
+| cooler-held (3.5°C / 92.5% RH) | `cull` | 297 | 193,050 | 650 | |
+| no cooler | `cull` | 294 | 191,100 | 650 | |
 
-## What is broken or missing
-
-1. **The write-down is capped at ~2-3%.** `targetLoss = clamp((afterIndex - beforeIndex) * 0.01, 0, 0.05)` and `appliedLoss = max(targetLoss, previousLoss)` (`crop-quality.ts` lines 1341-1348). Three grade rungs can lose at most 3%; a fully dead `cull` lot keeps ~97-98% of value. Probe: 191,100c of 195,000c after the lot reached `cull` and zero vase life.
-2. **Zero vase life is not a settlement.** Neither `advanceFlowerQuality` (cull at remaining ≤ 0, line 189) nor `advanceFlowerEnterpriseNight` removes, zeroes or disposes the lot. The `FLOWER_EXPIRED` notice is informational (probe: value unchanged before/after the notice). Disposal is a separate paid action (`disposeFlowerLot`, 25c/bunch, exposed through `sell_direct`/`donate`/value-added handlers).
-3. **The `SHELF_LIFE_SPOILAGE_SHARE` haircut does not apply to flower lots.** It is only read in `advanceProcessingNight` (`src/farmbench/engine/value-added-processing.ts`, lines 1225-1265) for `valueAdded.batches` finished goods. A raw flower bunch is not a processing batch.
-4. **The graded-lot expiry gate does not apply either.** `gradedLotSaleGate` (`value-added-processing.ts` lines 481-512) returns null unless `isGradedLotId(lot.id)` (id contains `-GRADED`, line 409-411). Harvest flower lots are `FL-<order>` or `-cutN` ids, so they never enter it.
-5. **NAV reads the un-haircut value.** `computeNav` sums `lot.valueCents` (`src/farmbench/engine/scoring.ts` lines 771-774), so the retained dead-lot value flows straight into the score; forced liquidation only applies its generic 0.85 inventory haircut.
-6. **The florist settlement stamps leftovers cull without any value write-down** (`flower-enterprise.ts` lines 583-613): 200 leftover bunches stayed at 195,000c. See F-02.
+- `advanceStoredCropQuality` decays grade through vase life
+  (`crop-quality.ts:1331-1430`). After 10 nights both paths are already `cull`
+  with `remainingVaseLifeDays: 0`; the cooler path only loses ~1% fewer bunches
+  (297 vs 294).
+- The quantity loss (`targetLoss` 1% per grade step, clamped 0–5%) scales
+  `valueCents` by the same `keep` ratio, so `valueCents = 650 × quantity` stays
+  at 650/bunch even at `cull`. The grade haircut (0.65) is never reflected in
+  the lot's book value.
+- NAV does drop: `computeNav` subtracts the full lot value via
+  `refusedLotNavHaircutCents` because `UNSOUND_LOT_GRADES` includes `cull`
+  (`scoring.ts:797-823`, `food-safety.ts:561-571`). So NAV is written down, but
+  the persisted `valueCents` still claims 650/bunch.
+- `SHELF_LIFE_SPOILAGE_SHARE` (`value-added-processing.ts:299`) is only read by
+  value-added finished-goods paths (`value-added-processing.ts:1335,1366`,
+  `postharvest.ts:776,807`, `observe-alerts.ts:2776`). Flower bunches have lot
+  ids like `...-cut1` (not graded-lot ids), so `gradedLotSaleGate` returns
+  `null` and the shelf-life gate never fires.
+- **Cull outlet is dead:** selling a `cull`-grade 100-bunch held lot through
+  `sell_direct` channel `flower_cull` returns
+  `code: "UNSOUND_LOT", enablingTool: "sample_lot", payableCents: 0,
+  disposalCostCents: 2500` (no cash). The `flower_cull` catalogue row exists
+  (900/day, -60% premium, accepted grade `cull`), but
+  `lotConsumptionBlock` → `lotGradeHoldQuarantineBlock` rejects `cull` before
+  the channel is reached. `florist_direct` returns `UNACCEPTED_GRADE` (correct).
+- **Partial demand settlement corrupts the leftover lot:** with a 300-bunch
+  `florist_a` cooler lot, `settle_florist_demand` for 50 returns
+  `code: OK, revenueCents: 32500, culledBunches: 250`, but leaves
+  `quantity: 250, grade: "cull", valueCents: 195000` (780/bunch), cash delta
+  +32,500 and `navDelta: -162500`. Selling 50 bunches destroyed 195,000 of NAV (cash +32,500
+  minus a 195,000 unsound-lot haircut) while the lot's `valueCents` did not
+  shrink at all.
+- `settle_florist_demand` for the full 300 returned `CAPACITY_EXCEEDED`
+  (seed-1 cap 249), so the "full take" path is unreachable for that lot on that
+  seed.
 
 ## Source symbols inspected
 
-- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (flower branch)
-- `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality`, `#evaluateFlowerQuality`, `#persistedFlowerSaleGrade`
-- `src/farmbench/engine/flower-enterprise.ts#advanceFlowerEnterpriseNight`, `#settleFloristDemand`, `#disposeFlowerLot`, `#FLOWER_EXPIRY_WARNING_DAYS`
-- `src/farmbench/engine/value-added-processing.ts#SHELF_LIFE_SPOILAGE_SHARE`, `#gradedLotSaleGate`, `#advanceProcessingNight`
-- `src/farmbench/engine/scoring.ts#computeNav` (inventory sum)
-- `src/farmbench/engine/labor-system.ts#runNightDomainPasses`
-- `src/farmbench/engine/agronomy.ts` (Night caller)
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`
+- `src/farmbench/engine/flower-quality.ts#advanceFlowerQuality`,
+  `persistedFlowerSaleGrade`
+- `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` (remainder
+  block lines ~596-631), `disposeFlowerLot`
+- `src/farmbench/engine/value-added-processing.ts#SHELF_LIFE_SPOILAGE_SHARE`,
+  `gradedLotSaleGate`
+- `src/farmbench/engine/food-safety.ts#UNSOUND_LOT_GRADES`,
+  `lotGradeHoldQuarantineBlock`, `lotConsumptionBlock`
+- `src/farmbench/engine/scoring.ts#refusedLotNavHaircutCents`
+- `src/farmbench/tools/registry/market-channels.ts#sell_direct` (grade gate and
+  `lotConsumptionBlock` lines ~919-955)
+- `src/farmbench/catalog/data/markets/markets.json#flower_cull`
 
-## Fix
+## Fixes
 
-- At `remainingVaseLifeDays <= 0` or `grade === 'cull'`, write the lot to its cull basis (or zero) and post a balanced `losses`/`inventory` entry with a stable once-key per lot, instead of only a notice. Reuse `consumeInventoryQuantity`/`postLedgerEntry` rather than hand-editing `valueCents`.
-- When `settleFloristDemand` culls the remainder of a lot, apply the same write-down in the same transaction.
-- Optionally add an auto-disposal policy after N days at zero vase life, charging the published per-bunch disposal cost.
-- Extend the shelf-life gate to ornamentals (`isFlowerLot`) or document explicitly that vase life is the only flower perishability model and that it is notice-only.
+1. **Fix the cull outlet.** `sell_direct` calls `lotConsumptionBlock` for every
+   non-graded lot, and `cull` is in `UNSOUND_LOT_GRADES`. Either exempt the
+   dedicated `flower_cull` channel (accepted grade `cull`) from the unsound
+   grade block, or remove `cull` from the soundness set for flower lots while
+   keeping the sale gate to the cull channel. Add a test that `flower_cull`
+   accepts a `cull` bunch lot.
+2. **Scale `valueCents` on partial `settle_florist_demand`.** In the remainder
+   block, multiply `valueCents` by `leftover / lot.quantity` and only mark the
+   unsold remainder `cull` if that is explicit design; otherwise keep the
+   untouched grade.
+3. **Write down the book value on grade drop.** In
+   `advanceStoredCropQuality`'s flower branch, apply the `GRADE_DISCOUNTS`
+   haircut to `valueCents` (or store a realistic market value), so the lot
+   cannot sit at 650c/bunch at `cull` and rely on a separate NAV haircut.
+4. **Decide the `SHELF_LIFE_SPOILAGE_SHARE` seam.** If flower bunches are meant
+   to use it, stamp flower lots as shelf-life lots; otherwise remove the implied
+   claim from the flower docs.
+
+## Ranking by defect class
+
+- Advisory-only helper: `SEASONAL` peak / `SHELF_LIFE_SPOILAGE_SHARE` (never
+  reaches a bunch sale path).
+- Notice-only tool: `advanceFlowerEnterpriseNight` expiry notice — it does not
+  dispose or write down; correct as notice, must not be counted as closure.
+- Silent default: partial demand settlement stamps `cull` and leaves
+  `valueCents`; `lotGradeHoldQuarantineBlock` silently misclassifies the
+  dedicated cull grade as unsound.
+- Caller-supplied price: correctly rejected (Stage 7).

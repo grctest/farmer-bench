@@ -1,70 +1,37 @@
-# Stage 3 — Advisory-only separation (the advisory trap)
+# Stage 3 — Advisory-only trap
 
-Verdict: **fully functional**, with one documented advisory-only gap (DBS-05, Low).
+**Stage verdict: Partially functional (separation is mostly honest; one dead helper and one missing advisory limiter).**
+Evidence: source-verified.
 
-Persona: seed `1`, `realism_v1`, canonical opening, 365-day horizon. All evidence
-`source-verified` from current source caller graphs.
+## Caller map (non-test `src/`)
 
-## Gate matrix
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | pass | all five named helpers exported from `pests.ts` |
-| Reachable | pass | advisory tools and observation surfaces call the advisory subset |
-| Executed | pass | advisory helpers run in `field-work-advisory.ts` and `observe-views.ts` |
-| Effective | pass | only the production helpers affect persisted loss; advisory helpers do not |
-| Observable / recoverable | pass | advisory output is explicitly labelled `advisoryOnly: true` / `advisory: true` |
-| Settled / durable | pass | settlement uses `pestSettlementEconomics`, not advisory-only helpers |
-| Repeatable / economical | pass (static) | advisory reads derive from the same state authorities |
-
-## Evidence matrix — production callers (grep of `src/farmbench/**/*.ts`, excluding `pests.ts`)
-
-| Helper | Current callers | Role | Evidence class |
+| Helper | Production callers | Classification | Result |
 |---|---|---|---|
-| `pestDegreeDayPressure` | `observe-alerts.ts:2188`, `observe-views.ts:3295`, `field-work-advisory.ts:232` | observation band / threshold alert / forecast — advisory | source-verified |
-| `pestDailyGrowth` | **none** | advisory-only | source-verified |
-| `pestLossBand` | `pests.ts#pestSettlementEconomics:831` (settlement), `observe-views.ts:3299` (advisory band) | live settlement + advisory | source-verified |
-| `projectResistanceTrajectory` | **none** | advisory-only multi-season calculator | source-verified |
-| `pestTreatmentDecision` | `field-work-advisory.ts:176`, `info-economy.ts:744`, `pests.ts#pestObservationAlerts:785` | advisory + observation alert | source-verified |
-| `pestSettlementEconomics` | `crop-completion-harvest.ts:1392` | **live harvest settlement** | source-verified |
-| `sclerotiniaDiseasePressure` | `crop-completion-harvest.ts:328` (settlement), `observe-alerts.ts:1415/1435`, `observability.ts:699/2884` (observation) | live + observation | source-verified |
+| `pestSettlementEconomics` (`pests.ts:852`) | `crop-completion-harvest.ts:1477` (harvest booking) | live settlement | pass |
+| `pestTreatmentDecision` (`pests.ts:1097`) | `field-work-advisory.ts:184`, `info-economy.ts:825`, `observe-alerts.ts:4620`, `pestObservationAlerts` (`pests.ts:749`) | live decision / alerts | pass |
+| `pestLossBand` (`pests.ts:1256`) | `pestSettlementEconomics`, `pestTreatmentDecision`, `observe-views.ts:4615` (advisory yield limiter) | live + advisory | pass (not sole settlement credit) |
+| `pestDegreeDayPressure` (`pests.ts:1039`) | `field-work-advisory.ts:240` (forecast), `observe-alerts.ts:2499` (`pestForecastAlerts`), `observe-views.ts:4611` (advisory limiter) | advisory only | pass, but see SCL-06 |
+| `pestAdvisoryPressure` (`pests.ts:1059`) | `field-work-advisory.ts:171` (`pestEpidemiologyAdvice`) | advisory | pass |
+| `pestDailyGrowth` (`pests.ts:1186`) | **none** in `src/` and none in tests | dead advisory | SCL-08 (Low) |
+| `projectResistanceTrajectory` (`pests.ts:1308`) | `observability.ts:3031` (`get_spray_stop_status` readout) | advisory | pass |
 
-## Advisory-only separation — verified, not credited as settlement
+No advisory helper is used as the sole settlement authority: the harvested value factor is built from `sclerotiniaHarvestSettlement` (`crop-completion-harvest.ts:1283-1294`, grade/value), and the booked profile economics come from `pestSettlementEconomics` keyed by the persisted `settledPestProfileId`.
 
-- `field-work-advisory.ts#pestEpidemiologyAdvice` returns `advisoryOnly: true`
-  (line 267) and supplies `forecastUnavailableReason` when the forecast horizon
-  exceeds the year (lines 276–285). It is reached only from `scout_field`.
-- `observe-views.ts` degree-day band entries (corn rootworm 550, fusarium head
-  blight 400) are `advisoryOnly: true` and priced with `pestDegreeDayPressure`
-  plus `pestLossBand`; they enter no settlement path. This matches the documented
-  V-03 caveat and is **not** a defect in this entity audit.
-- `projectResistanceTrajectory` remains a hypothetical calculator with no
-  production caller; real resistance is `agronomy.ts#fieldMoaResistance` (Stage 7).
-- `pestDailyGrowth` has no caller at all; it is a published lattice helper only.
+## The documented gap
 
-## Complete trace
+`lat.md/precision-agronomy.md` says "Only `pestDegreeDayPressure` and `pestDailyGrowth` stay advisory" and that `pestEpidemiologyAdvice` is advisory. The first is accurate for `pestDegreeDayPressure`; the second is not: `pestDailyGrowth` has **zero** callers anywhere in `src/` or tests, so it is dead rather than advisory. `projectResistanceTrajectory` is correctly documented as hypothetical. `pestLossBand` now prices settlement through `pestSettlementEconomics` (matches the docs).
 
-- **Public tool / action & schema:** `scout_field` advisory block; `get_observation`
-  / `get_field_status` advisory limiters; no mutation tool consumes `pestDailyGrowth`
-  or `projectResistanceTrajectory`.
-- **Registration & availability:** advisory helpers are engine/tool-module
-  exports; no registry entries of their own.
-- **Handler:** `field-work-advisory.ts#pestEpidemiologyAdvice` lines 116–288.
-- **Engine mutation:** none from advisory helpers.
-- **Scheduler / Night caller:** none.
-- **Persisted state / invariants:** advisory output is not persisted as settlement
-  truth; `pestIncidentAdvisory` (`observe.ts:4412`) is explicitly an observation-only
-  seam and never a `FarmState` member.
-- **Observation / alert:** `pestObservationAlerts` uses `pestTreatmentDecision`
-  with **state-derived** `cost`/`efficacy` (profile defaults) — no caller-forged
-  economics (see Stage 5 and finding DBS-06 for the latent override surface).
-- **Ledger / NAV:** advisory helpers post nothing.
+## Harvest-level advisory explain gap
 
-## Findings referenced
+`observe-views.ts#harvestExplainView` (`observe-views.ts:4528-4562`) computes the advisory disease block and the degree-day band limiter only for `['corn_rootworm', 'fusarium_head_blight']` (hardcoded list at `observe-views.ts:4602`) and only for `cropId === 'corn' | 'corn_early' | 'soybean'` for the `diseasePressure` block. A `dry_bean_sclerotinia` loss is therefore absent from the harvest explain output, even though the real loss is booked. Recorded as SCL-07.
 
-- **DBS-05 (Low)** — degree-day band is advisory-only; keep labelled, do not count
-  as loss. This is the prompt's stated remaining caveat ("V-03").
-- **Resolved since prior audit:** the prompt's post-remediation note holds —
-  `pestSettlementEconomics` reaches harvest and `pestObservationAlerts` publishes;
-  an audit crediting `pestDailyGrowth`/`projectResistanceTrajectory` as settlement
-  would be wrong, and an audit finding the live path missing would also be wrong.
+## Evidence matrix
+
+| Claim | Source symbol | Class | Result |
+|---|---|---|---|
+| `pestSettlementEconomics` reaches harvest | `crop-completion-harvest.ts:1477` | source-verified | pass |
+| `pestObservationAlerts` reaches the observation tail | `observe-views.ts:7640` | source-verified | pass |
+| `pestLossBand` prices settlement | `pests.ts:852-905`, `pests.ts:1256` | source-verified | pass |
+| `pestDailyGrowth` is advisory-only | `pests.ts:1186` (no callers) | source-verified | gap SCL-08 |
+| `projectResistanceTrajectory` unused for settlement | `observability.ts:3031` only | source-verified | pass |
+| dry-bean sclerotinia limiter explained at harvest | `observe-views.ts:4602` excludes it | source-verified | gap SCL-07 |

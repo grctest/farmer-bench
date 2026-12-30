@@ -300,6 +300,7 @@ export function advanceReproductionNight(
       const chance = syncProtocolConception({
         args: {},
         tMaxC: aiWx.tMaxC,
+        rhPct: aiWx.relativeHumidityPct,
         ...(insemination === undefined ? {} : { insemination }),
       }).probability;
       const phase = rngPhaseCoordinate(

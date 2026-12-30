@@ -1,41 +1,66 @@
-# Stage 3 — The acceptance helper
+# 03 Acceptance helper
 
-**Question:** does `processorDeliveryAcceptance` have any live caller, or is the advertised helper unwired?
+## Scope
 
-**Short answer:** it is **live**, with two real call sites, and its verdict is enforced (not advisory). The suspicion is false for this helper. There *is* a different, dead acceptance helper beside it.
+Does `processorDeliveryAcceptance` have any live caller, or is the advertised helper unwired?
 
-## The helper
+## Answer
 
-`src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance` (`livestock-processing.ts:964-1026`) returns:
+**It is wired.** `processorDeliveryAcceptance` (`src/farmbench/engine/livestock-processing.ts:1006`) has two live callers, both on the public dispatcher surface:
 
-```
-{ accepted, priceMultiplier, reasons, nextSlotDay, grade }
-```
-
-It checks clinical sickness, quarantine, withdrawal, the welfare floor (`DELIVERY_WELFARE_FLOOR` = `WELFARE_MINIMUM_STANDARD` = 50), under/overweight bounds, a past slot day, and — when all four are supplied — `bookedHead + requestedHead > dailyCapacityHead`.
-
-## Live callers (verified by grep, then read)
-
-| Caller | File | Enforced? |
+| Caller | Tool | Call site |
 |---|---|---|
-| `send_to_processing` | `src/farmbench/tools/registry/markets.ts:1750-1777` | Yes — `if (!deliveryAcceptance.accepted)` returns `DELIVERY_REJECTED` **before** head or value is removed (removal is at `markets.ts:1871`) |
-| `manage_livestock action=processor_delivery` | `src/farmbench/tools/livestock/registry-livestock-depth.ts:676-691` | Yes — returns `DELIVERY_REJECTED` before mutation |
+| `send_to_processing` | carcass delivery / receivable | `src/farmbench/tools/registry/markets.ts:2233` |
+| `process_livestock` | carcass processing into a saleable inventory lot | `src/farmbench/tools/livestock/registry-livestock-depth.ts:677` |
 
-So the advertised helper is wired into both processing outlets. It is not dead code.
+There is no "dead helper" finding for this symbol. Its sibling constants and helpers (`processorCapacityGate`, `processorCapacityForState`, `processorBookedHead`, `withProcessorSlotBooking`, `processorTransportSettlement`, `processorWeightBounds`) also have live callers.
 
-## Caveats that weaken it in practice
+Docs: `lat.md/livestock.md` (Dairy and processing → `livestock-processing.ts` prices slaughter), `lat.md/livestock-systems.md` (Welfare and husbandry), `lat.md/compliance-trade.md` (food-safety and withdrawal gates), `lat.md/marketing-channels.md`.
 
-1. **Most reasons are pre-empted by the sale gate.** Both outlets call `livestockSaleGate` first (`markets.ts:1533-1565`; `registry-livestock-depth.ts:528-559`), which already blocks quarantine, withdrawal and clinical sickness. The acceptance reasons for those are redundant.
-2. **The capacity branch never fires in the live callers.**
-   - In `send_to_processing`, the slot planner runs *before* acceptance (`markets.ts:1587-1615`) and already guarantees `headCount <= dailyCapacityHead - usedToday`. `bookedHead` falls back to the same legacy usage for the default processor (`livestock-processing.ts:192-219`), so `bookedHead + requestedHead > dailyCapacityHead` cannot be true when acceptance is reached.
-   - In `processor_delivery`, `requestedHead`/`bookedHead`/`dailyCapacityHead` are simply not passed (`registry-livestock-depth.ts:676-684`), so the branch is skipped.
-3. **Ordering.** In `send_to_processing`, a below-welfare herd with no slot returns `NO_DELIVERY_SLOT` rather than the more informative `DELIVERY_REJECTED`.
-4. **`priceMultiplier` is reported but not applied by `send_to_processing`.** It is published as `welfareMultiplier` (`markets.ts:1999`), while the applied welfare term is inside `transportPayoutMultiplier` (`markets.ts:1806-1833`). The two agree except for the (always-zero-when-accepted) weight penalty, but the field name overstates which number priced the sale.
+## What the helper enforces
 
-## The dead sibling
+From `livestock-processing.ts:1006-1075`, a delivery is accepted only when all of the following are true:
 
-`src/farmbench/engine/livestock-depth.ts#processorDeliveryAccepted` (`livestock-depth.ts:393-411`) is a second, unrelated acceptance function taking `(deliveredKg, minKg, maxKg, scc, sccLimit)`. It has no callers: it is only re-exported from `src/farmbench/engine/livestock.ts:788-804`, and `src/farmbench/engine/livestock-tick.ts:2-5` explicitly records it as believed-unused dead code. It is not invoked by any processing outlet.
+- `isClinicallySick(...)` is false;
+- `quarantined !== true`;
+- `withdrawalActive !== true`;
+- `welfareScore >= DELIVERY_WELFARE_FLOOR` (`WELFARE_MINIMUM_STANDARD`);
+- `avgWeightKg` is within `[minWeightKg, maxWeightKg]`;
+- an explicit `slotDay` is not in the past;
+- when `requestedHead`, `bookedHead` and `dailyCapacityHead` are supplied, `bookedHead + requestedHead <= dailyCapacityHead`.
 
-## Verdict
+It also returns `priceMultiplier` (welfare-to-price curve) and the state-derived `carcassGrade`, which the caller feeds into the payout.
 
-**Pass for the advertised helper** — live and enforced. **Fail for hygiene** — a second dead acceptance authority with a confusingly similar name remains exported, and the helper's capacity branch is unreachable in the live paths.
+## Probe evidence
+
+`probes-current/probe-acceptance-weight.seed1.ts` / `.out` (staged broiler pen, disclosed: buy tool used, arrival marker cleared, `daysSinceBirth` 70):
+
+- Heavy pen (5 kg) → `DELIVERY_REJECTED`, `reasons: ["overweight"]`, `welfareScore: 79`.
+- The rejection keys are `[species, herdId, headCount, pickupDay, reasons, welfareScore, avgWeightKg]` — **no `enablingTool`**.
+
+`probes-current/probe-dressing-welfare.seed1.ts` / `.out`:
+
+- Healthy feedlot pen (600 kg, health 95) → `accepted: true`, `priceMultiplier: 1.041`.
+- Welfare 79 pen → `accepted: true`, `priceMultiplier: 1.032`.
+
+`probes-current/probe-send-slots-queue.seed1.ts` / `.out`:
+
+- Same-day capacity overflow is caught *before* the acceptance helper by `processorDeliverySlots` → `NO_DELIVERY_SLOT`.
+
+## What is broken or missing
+
+1. **The capacity branch of `processorDeliveryAcceptance` is effectively shadowed.** In `send_to_processing` the slot plan is evaluated first (`markets.ts:2067`), so an over-capacity batch returns `NO_DELIVERY_SLOT` before `processorDeliveryAcceptance` is reached; the acceptance capacity branch only matters if the two counters disagree.
+2. **`process_livestock` never passes `requestedHead` / `bookedHead` / `dailyCapacityHead`** to `processorDeliveryAcceptance` (`registry-livestock-depth.ts:677-687`), so the capacity leg is inert on that outlet.
+3. **Weight refusals are hard to reach on the feedlot path.** `send_to_processing` exits with `NOT_READY` when `cullClassForHerd` puts weight below 70% of the feedlot market weight (`markets.ts:2048-2064`), so the acceptance helper's `underweight` branch is only reachable through the `process_livestock` outlet or through other species (broilers hit `IMMATURE_BATCH` first). The probe reached only `overweight`.
+4. **No remediation hint** on `DELIVERY_REJECTED` (no `enablingTool`, no waypoint to `get_processor_queue` or the weight tool).
+
+## Fix
+
+- Include `enablingTool` in the `DELIVERY_REJECTED` payload in `markets.ts:2246-2262`: for `overweight`/`underweight` point to `manage_herd_work action:run_weigh_session` (weight is state-derived) or to `manage_livestock action:feed`, and for welfare reasons to `manage_livestock action:inspect`.
+- Pass the slot ledger inputs in `registry-livestock-depth.ts:677` so the helper's capacity branch is reachable.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1).
+- Outcome: **wired and live** — not dead code.
+

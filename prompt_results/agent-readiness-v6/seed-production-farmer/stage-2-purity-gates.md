@@ -1,47 +1,55 @@
-# Stage 2 — Purity gates
+# Stage 2 — Purity gates (isolation, off-type, refuge)
 
-**Question:** Do `IP_ISOLATION_REQUIRED_M` and `REFUGE_REQUIRED_PCT` gate isolation and refuge so a breach downgrades or blocks the lot?
+## Scope and verdict
 
-**Verdict: Partial (source-verified).** The constants and gate helpers are live and consumed by `specialtyIdentityGates`, but the isolation input is a **caller-supplied number** written by `record_isolation` with no spatial derivation (SP-06), and the refuge branch passes vacuously because no programme declares a refuge document (SP-07). Off-type tolerance and cleanout are state-derived and do gate settlement.
+`IP_ISOLATION_REQUIRED_M` (50 m) and `REFUGE_REQUIRED_PCT` (20%) are supposed to gate isolation and refuge so a breach downgrades or blocks the lot; the off-type sample gates the identity-preserved premium.
+
+**Verdict: Partially functional (source-verified).**
+- Exposed: yes (`record_isolation`, `sample_lot`, `sign_specialty_contract`, `file_specialty_document`, `settle_specialty_contract`; `get_specialty_terms`).
+- Reachable: yes.
+- Executed: yes — `specialtyIdentityGates` is called at settlement (`markets-specialty.ts:1256`), and `refugeOrderGate` is called from `order_input` (`inputs.ts:326`).
+- Effective: **no for refuge and off-type; partial for isolation.**
+  - Isolation is state-derived (`isolationDistanceM >= 50`) and blocks settlement, but `record_isolation` accepts any finite distance and silently no-ops on an unknown target (SP-09).
+  - Refuge is effectively dead: no `SPECIALTY_PROGRAMME_TERMS` entry publishes a `refuge` document, so `programmeRequiresRefuge` never returns true, `refugeRequirementForSeedProduct` never returns a requirement, and `refugeOrderGate` always passes. The settlement refuge check only fires when the caller voluntarily supplied `refugeAcres` on the seed order (SP-06).
+  - Off-type is derived from the purchased seed lot's `purity` (1 − purity), and `order_input` accepts caller-authored `purity` (SP-05).
+  - The "breach downgrades" half of the contract is unreachable for gated sales: a failed gate returns `IDENTITY_GATES_FAILED` with zero settlement, never the `failedLotPriceCents` 40¢/bu discount (SP-08).
+- Observable / recoverable: `IDENTITY_GATES_FAILED` carries `failed` names, the full `identityGates` object and `enablingTool: 'sample_lot'`; `REFUGE_REQUIRED`/`REFUGE_SHORTFALL` carry the required share and `enablingTool: 'order_input'`.
+- Settled / durable: the gates are recomputed from persisted state at each settlement; no cached caller boolean is trusted at settlement.
+- Repeatable / economical: the gate can be re-run; the seed enterprise still has no output (SP-C1).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol / line |
+| Loop element | Exact source | Evidence class |
 |---|---|---|
-| `IP_ISOLATION_REQUIRED_M = 50` | source-verified | `specialty-contracts.ts#IP_ISOLATION_REQUIRED_M` 301 |
-| `REFUGE_REQUIRED_PCT = 0.2` | source-verified | `specialty-contracts.ts#REFUGE_REQUIRED_PCT` 408; duplicate literal `input-market.ts#REQUIRED_REFUGE_PCT` 1158 |
-| Isolation gate compares recorded distance to required | source-verified | `specialtyIdentityGates` 1218–1227; `isolationDistanceMet` 288–299 |
-| The recorded distance is written only from caller `distanceM` | source-verified | `markets-specialty.ts#record_isolation` 694–755 (writes `isolationDistanceM: distanceM` at 732); no other writer in `src/farmbench` |
-| `deriveIdentityRecord` reads the stored value back | source-verified | `markets-specialty.ts` 295–297, 330–334 |
-| Off-type tolerance gates from seed purity | source-verified | `offTypePctFromSeedPurity` 303–308; `offTypeToleranceMet` 314–325; gate at 1238–1240 |
-| Cleanout evidence is state-derived from machines/bins | source-verified | `markets-specialty.ts` 264–317; `cleanoutHoursRequired` / `cleanoutEvidenceStatus` |
-| Refuge gate passes when no refuge record/acres exist | source-verified | `specialtyIdentityGates` 1241–1249 |
-| No programme document list contains `refuge_record` | source-verified | `SPECIALTY_PROGRAMME_TERMS` 667–1030; only occurrence of `refuge_record` is the gate itself at 1242 |
-| `refugeOrderGate` returns OK unconditionally when no programme requires refuge | source-verified | `input-market.ts#refugeRequirementForSeedProduct` 1167–1206, `#refugeOrderGate` 1253–1267 |
-| A failed identity lot is downgraded / priced at failed-lot discount | source-verified | `deriveIdentityRecord` / `settle_specialty_contract` identity-failure branch 1155–1196; `failedLotPriceCents` 330–345; `contaminationDowngrade` |
+| Public tools | `record_isolation` `markets-specialty.ts:709`; `sample_lot` `:627`; `settle_specialty_contract` `:820`; `sign_specialty_contract` `:378`; `file_specialty_document` `:540` | source-verified |
+| Constants | `IP_ISOLATION_REQUIRED_M` `specialty-contracts.ts:315`; `REFUGE_REQUIRED_PCT` `specialty-contracts.ts:422`; `REQUIRED_REFUGE_PCT` `input-market.ts:1157`; `OFF_TYPE_TOLERANCE_PCT` `specialty-contracts.ts:323` | source-verified |
+| Gate function | `specialtyIdentityGates` `specialty-contracts.ts:1208` | source-verified |
+| Isolation helper | `isolationDistanceMet` `specialty-contracts.ts:296`; `refugeComplianceMet` `specialty-contracts.ts:425` | source-verified |
+| Refuge order gate | `refugeOrderGate` `input-market.ts:1250`; `refugeRequirementForSeedProduct` `:1167`; `programmeRequiresRefuge` `:1161` | source-verified |
+| Handler (seed order) | `order_input` → `inputs.ts:326` refuge gate; `placeInputOrder` `input-market.ts:594` | source-verified |
+| Handler (settlement) | `settle_specialty_contract` `markets-specialty.ts:1250-1310` → `IDENTITY_GATES_FAILED` | source-verified |
+| Engine mutation (isolation) | `withFieldIdentity`/`withLotIdentity` `markets-specialty.ts:163-193` (no-op if target missing) | source-verified |
+| Persisted state | `SpecialtyIdentityRecord.isolationDistanceM`, `.offTypePct`, `.refugeAcres`, `.refugeTotalAcres` `specialty-contracts.ts:1170` | source-verified |
+| Invariants | `assertInventorySeams` `invariants-foundation.ts:153` (purity 0..1, ids, booleans) | source-verified |
+| Observation / alert | `get_input_market` refund terms (`market-input-read.ts:45` `requiredRefugePct`); `get_field_status` `landRightsAdvisory`; `IDENTITY_GATES_FAILED` data | source-verified |
+| Ledger / NAV | Failed gates post nothing (`settlementCents: 0`); canola feed diversion posts the failed price; NAV carries grain inventory only | source-verified |
 
-## Complete trace
+## Trace details
 
-- **Public tool / exact schema:** `record_isolation` (domain `markets`, action `record_isolation`, phase `M/A/E`), description "Record a measured isolation distance…", reads `fieldId`/`field_id`, `lotId`/`lot_id`, `distanceM`/`distance`, `neighbouringCrop` (`markets-specialty.ts` 691–755). `sample_lot` (action `sample_lot`, phase `M/A/E`) reads `lotId`, `contractId`, `programmeId`/`contractKind` (621–688). `settle_specialty_contract` (action `settle_specialty`, phase `M/A/E`) reads `lotId`, `quantity`, `contractId`, `diversion`, caller price keys echoed as ignored (807–822).
-- **Registration / availability:** one entry per tool in `specialtyMarketToolEntries` (364–); admitted by `providerVisibleTools`; available in `M/A/E`. No domain prerequisite gates these tools.
-- **Handler:** `record_isolation` writes the caller's `distanceM` into `field.specialtyIdentity.isolationDistanceM` and/or `lot.specialtyIdentity.isolationDistanceM` via `withFieldIdentity`/`withLotIdentity` (731–742), then reports `isolationMet = distanceM >= IP_ISOLATION_REQUIRED_M` (743). `sample_lot` re-derives `deriveIdentityRecord` (670) and stores identity on lot and field (673–676).
-- **Engine mutation:** only the `specialtyIdentity` seam changes; no cash posts at `record_isolation`. `settle_specialty_contract` consumes the lot and posts graded market cash when all gates pass; identity failure routes to a failed-lot price or a fail-closed refusal (1155–1196).
-- **Scheduler / Night:** cleanout evidence is derived from completed plant/harvest work orders' machine bindings and hygiene cleanout stamps (264–285). No Night system writes isolation or refuge truth.
-- **Persisted state / invariants:** `SpecialtyIdentityRecord` fields at `specialty-contracts.ts` 1150–1185; stored on lot/field `specialtyIdentity`. Shape validated by `invariants-foundation.ts`; no invariant ties `isolationDistanceM` to spatial geometry.
-- **Observation / alert:** `sample_lot` returns `gates` and `failed` list (`specialtyIdentityFailures`, 1265–1271); `get_specialty_terms` publishes obligations including "Hold the published isolation distance" (681–688). UI seed desk surfaces `isolationMet` to humans only.
-- **Ledger / NAV settlement:** purity gates feed `settle_specialty_contract` payable cents; caller price keys are ignored. Off-type fail → failed-lot discount; refuge fail → gate false but no refuge programme exists to exercise it.
-- **Exact source symbols:** `IP_ISOLATION_REQUIRED_M`, `isolationDistanceMet`, `REFUGE_REQUIRED_PCT`, `refugeComplianceMet`, `specialtyIdentityGates`, `record_isolation`, `sample_lot`, `deriveIdentityRecord`, `refugeOrderGate`, `refugeRequirementForSeedProduct`.
+1. **Isolation gate.** `specialtyIdentityGates` requires `isolationDistanceM >= isolationRequiredM` when the programme's document list includes `isolation_record`. All IP and malting programmes list it (`specialty-contracts.ts:684-830`). `record_isolation` sets the field/lot record with `requiredM = IP_ISOLATION_REQUIRED_M` (50). A short value returns `isolationMet: false`; settlement then returns `IDENTITY_GATES_FAILED`.
+2. **Refuge gate.** `refugeRequirementForSeedProduct` loops signed contracts and calls `programmeRequiresRefuge(terms.documents)` which tests `/refuge/i` over the document ids. No programme lists such a document (`specialty-contracts.ts:684-1040`), so the function never returns a requirement and `refugeOrderGate` returns `{code:'OK', data:{required:false}}` for every seed order. At settlement `specialtyIdentityGates` sets `refugeRequired = has('refuge_record') || record.refugeAcres !== undefined || record.refugeTotalAcres !== undefined`; only caller-supplied `refugeAcres`/`refugeTotalAcres` from `order_input` can make the gate run, and then a shortfall blocks with `IDENTITY_GATES_FAILED`.
+3. **Off-type.** `deriveIdentityRecord` reads `chain.seedLot?.seedLot?.purity` and computes `offTypePct = round((1 - purity) * 10000) / 10000` (`offTypePctFromSeedPurity`, `specialty-contracts.ts:317`). `order_input` accepts `purity` from the caller into `mintOrderedSeedLot` (`input-market.ts:553-586`), so the sample is caller-authored, not sampled.
+4. **Refuge at settlement** also requires `refugeTotalAcres`; when the caller supplied only `refugeAcres`, `refuge` fails closed even if the share is 20%. The engine fills `refugeTotalAcres` from `field.acres` in `deriveIdentityRecord` only when `refugeAcres` is present and the field resolves.
+5. **Breach outcome.** For a signed contract / sampled identity, `usesPersistedGates` is true and `!gates.allMet` returns `IDENTITY_GATES_FAILED` before any price math; the `failedLotPriceCents` path is reached only for `canola_oil` with `diversion: 'feed'` (`markets-specialty.ts:1264-1310`).
 
-## Gate assessment
+## Gate check
 
-| Gate | Status | Note |
-|---|---|---|
-| Exposed | Pass | Tools registered, schemas admit all fields, provider-visible |
-| Reachable | Pass | Available M/A/E; `get_specialty_terms` discloses required documents |
-| Executed | Partial | Off-type/cleanout state-derived; isolation caller-supplied; refuge vacuous |
-| Effective | Partial | Off-type downgrades lots; isolation can be forged; refuge never bites |
-| Observable & recoverable | Pass | `gates`/`failed` returned; `enablingTool` hints point to `sample_lot`/`get_specialty_terms` |
-| Settled & durable | Partial | Failed lots pay failed price; but no certified-seed output to settle (SP-02) |
-| Repeatable & economical | Partial | IP grain lane works; seed lane does not exist |
-
-**Finding links:** SP-06 (High), SP-07 (Medium). See [findings-and-fixes.md](findings-and-fixes.md).
+| Gate | Result |
+|---|---|
+| Exposed | Pass |
+| Reachable | Pass |
+| Executed | Pass |
+| Effective | Fail (refuge SP-06; off-type SP-05; downgrade SP-08; partial SP-09) |
+| Observable / recoverable | Pass (`IDENTITY_GATES_FAILED` lists `failed` gates and `enablingTool`) |
+| Settled / durable | Pass (gates recomputed from persisted state; breach posts zero) |
+| Repeatable / economical | Fail (no seed output) |

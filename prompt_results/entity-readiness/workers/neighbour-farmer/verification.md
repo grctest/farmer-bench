@@ -1,53 +1,90 @@
-# Verification / method — neighbour farmer entity audit
+# Verification
 
-## Persona and constraints
+Source re-verification on 2026-12-30 against the current `src/` and `lat.md/` tree. **No runtime probe was run** (fixed-seed public-dispatcher probes require explicit operator authorization, which this run did not include).
 
-- Fixed seed: `farmbench-audit-neighbour-hansen-01` · ruleset `standard` · opening scenario `default home-place farm` · horizon 365 days. These parameters are recorded with every claim; no seed-1 or generic reference profitability is assumed.
-- **No tests were run** (`bun test`, check chain and CI were explicitly forbidden by the operator). **No fixed-seed dispatcher probe was performed** (no operator authorization), so runtime behavior was not re-probed. **No live model provider / LLM API** was invoked. No subagents were spawned.
-- Only report markdown under `prompt_results/entity-readiness/workers/neighbour-farmer/` was written; source, tests, catalogs, config and `lat.md/` were not modified.
-- Prior files in the target folder were treated as **historical** leads only; the current findings were re-derived from current source/docs.
+## Evidence classes
 
-## Evidence classification used
+| Class | Used |
+|---|---|
+| `source-verified` | All findings and stage results in this report |
+| `committed-artifact` | `lat.md` current-implementation text and catalogs read as documented state |
+| `historical` | Prompt post-remediation note (NF-01..NF-06 remaining caveats) |
+| `runtime-probed` | **None** |
 
-| Label | Meaning | Used here |
+## Probe parameters (recorded, not executed)
+
+- Ruleset: standard
+- Opening scenario: `standard`
+- Horizon: 365 days, 4 phases/day, 1,460 ticks
+- Seed for any future probe: `hansen-audit-01` (fixed)
+
+## Source symbol anchors
+
+All 17 prompt anchors resolved and had identifier occurrences beyond their declaration.
+
+| Anchor | Present | Exported | Occurrences in `src/` |
+|---|---|---|---|
+| `src/farmbench/catalog/community.ts#loadCommunityCatalog` | yes | yes | 3 |
+| `src/farmbench/tools/registry/community.ts#communityToolEntries` | yes | yes | 3 |
+| `src/farmbench/engine/community.ts#adjustNeighbourStanding` | yes | yes | 17 |
+| `src/farmbench/engine/community.ts#recordNeighbourComplaint` | yes | yes | 14 |
+| `src/farmbench/engine/community.ts#driftComplaintRisk` | yes | yes | 12 |
+| `src/farmbench/engine/reputation.ts#COUNTERPARTY` | yes | yes | 127 |
+| `src/farmbench/engine/negotiation.ts#counterpartyKind` | yes | yes | 29 |
+| `src/farmbench/engine/elevator.ts#buildSettlementTicket` | yes | yes | 13 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | 34 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | 8 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | 516 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | 26 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | 30 |
+| `src/farmbench/engine/community.ts#TOWN_DONATION_MAX_DISTANCE_KM` | yes | yes | 6 |
+| `src/farmbench/engine/community.ts#waterSetbackGate` | yes | yes | 3 |
+| `src/farmbench/engine/credit.ts#lenderStandingTermFactor` | yes | yes | 9 |
+| `src/farmbench/engine/reputation.ts#regulatorStandingView` | yes | yes | 3 |
+
+## Additional symbols traced (beyond prompt anchors)
+
+`communityStandingBand`, `communityTermsMultiplier`, `communityStandingMultiplier`, `createNeighbourState`, `findNeighbour`, `communityReport`, `neighbourSaleBlock`, `neighbourIsDriftExposed`, `neighbourReputationKey`, `recordDriftComplaintAtMagnitude`, `communityAlerts`, `communityObservationBlock`, `competitorElevatorQueueUnits`, `elevatorSlots`, `competitorQueueBuForAbsoluteDay`, `withFarmSlotReservation`, `schedule_delivery`, `share_equipment`, `return_equipment`, `donate`, `file_complaint`, `respond_to_complaint`, `get_drift_risk`, `get_reputation`, `get_community`, `get_competitors`, `get_elevator_slots`, `counterpartyKindForNeighbour`, `DONATION_COUNTERPARTY_KINDS`, `TRADE_COUNTERPARTY_KINDS`, `assertCommunity`, `assertCommunityEquipmentLoans`, `assertFoodBankIntake`, `advanceCompetitorDayEconomics`.
+
+## lat.md references
+
+| Reference | Resolved | Notes |
 |---|---|---|
-| **source-verified** | Claim derived from a current file/symbol read in this session | All stage-matrix rows and all findings |
-| **committed-artifact** | Dated evidence in tests/reference artifacts; not proof of today's runtime | Reference-year/test expectations, flagged where relied on |
-| **runtime-probed** | A dispatcher/harness run observed in this session | None |
-| **historical** | Prior report content retained as a lead | Prior folder README/findings (superseded) |
+| `lat.md/community-welfare.md#Community standing` | yes | standing/band/multipliers/complaints |
+| `lat.md/community-welfare.md#Counterparty reputation` | yes | `COUNTERPARTY`, `counterpartyKind`, landlord |
+| `lat.md/enterprise-economics.md#Options and negotiation` | yes | negotiation/`counterpartyKind` |
+| `lat.md/marketing-channels.md#Elevator and freight` | yes | `buildSettlementTicket`, slots |
+| `lat.md/events-markets.md` | yes | supply shocks / competitor arena |
+| `lat.md/finance.md` | yes | ledger/Night settlement |
+| `lat.md/crop-operations.md` | yes | spray/drift duties |
+| `lat.md/tool-catalog.md` | yes | community tool surface |
+| `lat.md/tool-domains.md` | yes | domain/phase map |
+| `lat.md/tool-plumbing.md` | yes | registry flow |
+| `lat.md/tools.md` | yes | agent tools |
+| `README.md`, `CHANGELOG.md` | yes | read |
 
-Source-derived arithmetic was used only where it proves an impossibility (the NF-06 elevator booking contradiction), never to claim a call succeeded.
+## Evidence matrix (section-3 stages)
 
-## Docs read first (as required)
+| Stage | Status | Evidence class | Primary symbols |
+|---|---|---|---|
+| 1 Identity/role/reachability | pass with Low gaps (NF-11, NF-13) | `source-verified` | `loadCommunityCatalog`, `createNeighbourState`, `findNeighbour`, `communityReport`, `competitors.json` |
+| 2 Best/worst relations | partial (NF-04) | `source-verified` | `communityStandingBand`, `communityTermsMultiplier`, `trade_with_neighbour` |
+| 3 Standing credential/reputation | partial (NF-03) | `source-verified` | `COUNTERPARTY`, `counterpartyKind`, `get_reputation`, `adjustNeighbourStanding` |
+| 4 Shared capacity/elevator slots | partial (NF-09, NF-08) | `source-verified` | `competitorElevatorQueueUnits`, `elevatorSlots`, `schedule_delivery` |
+| 5 Assignment/validation/delegation | partial (NF-04) | `source-verified` | `trade_with_neighbour`, `share_equipment`, `return_equipment` |
+| 6 Prices/terms/settlement | pass | `source-verified` | `neighbourPriceCents`, `buildSettlementTicket`, `sellSpotLot`, `postLedgerEntry` |
+| 7 Safety/complaints/health | pass with NF-15 escalation note | `source-verified` | `driftComplaintRisk`, `recordDriftComplaint`, `recordNeighbourComplaint`, `respond_to_complaint` |
+| 8 Performance/coaching/autonomy | partial | `source-verified` | `communityAlerts`, `get_community`, `get_reputation` |
+| 9 Trade/lend-borrow/donation | partial (NF-02, NF-05, NF-07) | `source-verified` | `share_equipment`, `trade_with_neighbour`, `donate` |
+| 10 Elevator/buyer/co-op coupling | partial (no standing coupling) | `source-verified` | `elevator.ts`, `logistics.ts`, `competitor-arena.ts` |
+| 11 Failure modes | partial (hostile refusal and overdue loan missing) | `source-verified` | `sprayDriftDecision`, `SLOT_FULL`, `return_equipment` |
+| 12 Economics/invariants/repeatability | invariants pass; economics unproven | `source-verified` (no run) | `assertStateInvariants`, `scoreFarmRun` |
+| 13 Event-driven durability | pass | `source-verified` | `FarmState.neighbours`, `lifecycle-night.ts`, `invariants-standing-reload.ts` |
 
-`lat.md/` non-test markdown directly under the directory: `community-welfare.md`, `enterprise-economics.md`, `marketing-channels.md`, `events-markets.md`, `finance.md`, `crop-operations.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, plus root `README.md` and `CHANGELOG.md`. `lat.md/tests/**` and `.cache/**` were excluded; `plans/`/`deferred/` were not used to establish status.
+## Summary
 
-## Source trace actually executed (read-only)
+- Anchors checked: 17 — missing: 0, unexported: 0, zero-caller: 0
+- New findings: 15 (4 High, 5 Medium, 6 Low) — of the prompt's post-remediation caveats NF-01..NF-06, all six remain **open** in current source
+- Runtime probes: none
+- Overall verdict: **Partially functional**
 
-1. **Registry surface** — `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#TOOL_BY_NAME` (duplicate throws), `providerVisibleTools`, `#availableToolsForState`; `src/farmbench/tools/input-schema-fallbacks.ts#COMMUNITY_COUNTERPARTY_ARG_KEYS`, `#TOOL_ARG_KEYS_BY_NAME`.
-2. **Catalogue identity** — `src/farmbench/catalog/community.ts#loadCommunityCatalog`, `#assertCommunityReferences`; `src/farmbench/catalog/data/community/neighbours.json`; `src/farmbench/catalog/data/competitors/competitors.json`; `src/farmbench/engine/community.ts#createNeighbourState`, `#findNeighbour`; `src/farmbench/engine/scenario.ts#buildStartingState`.
-3. **Community tools** — `src/farmbench/tools/registry/community.ts`: `get_reputation`, `get_community`, `trade_with_neighbour`, `share_equipment`, `return_equipment`, `donate` + `donationPreconditions`/`commitDonation`, `file_complaint`, `respond_to_complaint`, `get_drift_risk`, `mirrorNeighbourStanding`, `neighbourPriceCents`.
-4. **Engine standing/complaints** — `src/farmbench/engine/community.ts`: `communityStandingBand`, `communityStandingMultiplier`, `communityTermsMultiplier`, `adjustNeighbourStanding`, `recordNeighbourComplaint`, `complaintStandingDelta`, `driftComplaintRisk`, `sprayDriftDecision`, `recordDriftComplaintAtMagnitude`, `waterSetbackGate`, `communityReport`, `communityObservationBlock`, `applyCommunityComplaintEvents`, `resetFoodBankIntake`.
-5. **Reputation/negotiation** — `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `#recordCommunityReputation`, `#regulatorStandingView`; `src/farmbench/engine/negotiation.ts#counterpartyKind`; `src/farmbench/engine/credit.ts#lenderStandingTermFactor` (callers checked).
-6. **Spray drift live callers** — `src/farmbench/tools/registry/field-work.ts` (~392-416); `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints`, `#sprayComplaintMagnitude`; `src/farmbench/engine/crop-operations.ts` and `spray-ticket-terms.ts` call sites; `src/farmbench/engine/application-constraints.ts#sprayDriftDecision`.
-7. **Elevator/slots/settlement** — `src/farmbench/engine/competitor-arena.ts#competitorBookedUnits`, `#elevatorSlots`, `#advanceCompetitorArenaState`; `src/farmbench/tools/registry/foundation.ts#elevatorSlotReport`; `src/farmbench/tools/registry/logistics.ts#competitorQueueBuForDay`, `#withFarmSlotReservation`, `schedule_delivery` gate, `#receivingCapacityBu`; `src/farmbench/catalog/data/grain-handling/receiving.json`; `src/farmbench/engine/elevator.ts#buildSettlementTicket`, `#applyReputationTermsToSettlement`.
-8. **Settlement/observation/invariants/scoring** — `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` (standing overlay ~629-652); `src/farmbench/engine/observe.ts#buildObservation` and `observe-views.ts` community slices; `src/farmbench/engine/state/invariants-community.ts`, `invariants-advanced-systems.ts`; `src/farmbench/engine/finance/lifecycle-night.ts` (Night callers).
-9. **Capacity consumer search** — all `onLoanTo` references in `src/farmbench`; `src/farmbench/engine/scheduler/capacity.ts` machine predicates; all `recordDriftComplaint`/`sprayDriftDecision`/`waterSetbackGate` callers.
-
-## Caller / live-wire search results (key negatives)
-
-- `waterSetbackGate` — only caller `get_drift_risk` (read): advisory-only → `NF2026-07`.
-- `onLoanTo` — written in `share_equipment`, cleared in `return_equipment`, read by invariants and presentation only; **no** capacity/scheduler consumer → `NF2026-02`.
-- `counterpartyKind('neighbour-*')` → `unknown`; no static `COUNTERPARTY` neighbour key → `NF2026-04`.
-- `trade_with_neighbour` — no standing precondition/refusal → `NF2026-05`.
-- `donate` — farm kind rejected by `DONATION_COUNTERPARTY_KINDS` → `NF2026-06`.
-- `get_drift_risk` — no notification writer; `spray_field` has a drift hold but no notice gate → `NF2026-03`.
-
-## Committed-artifact caveats (not runtime proof)
-
-- `tests/unit/entity-readiness/workers-neighbour-farmer.test.ts` **NF-06** (~323-352) expects `schedule_delivery bushels=2500` to return `OK` while its `createCompetitorArenaState` fixture gives 5,000 NPC bu booked against a 5,000-bu `elevator` receiving cap. Current source arithmetic (`competitor-arena.ts#elevatorSlots` pools 6,000 NPC units into every slot, capped 5,000; `logistics.ts#schedule_delivery` gate at ~1349) makes that case `SLOT_FULL`. This is a dated test expectation, not proof of current behavior; no test was run. It is the same arithmetic mismatch recorded as `npc-prairie#NP-11`.
-- The committed acceptance test reuses IDs `NF-01..NF-14` for post-remediation checks (equipment fee/loan, integer quantity, competitor seeding, NPC capacity, NPC occupancy, drift exposure, complaint response, magnitude bounds, grade gates, reputation mirror, observation). These **do not map 1:1** to the original findings-index IDs `NF-01..NF-06` quoted in the prompt's caveat. Where the prompt caveat says those six were open, this audit re-derived each from source: notification (still open, `NF2026-03`), lend/borrow capacity (still open, `NF2026-02`), counterparty classification (still open, `NF2026-04`), trade standing precondition (still open, `NF2026-05`), farm donation (still open, `NF2026-06`), water setback (still open, `NF2026-07`); standing-adjusted terms and named standing authorities were verified resolved.
-
-## Verdict restated
-
-Technical support **Partially functional** (2 High, 1 Medium, 4 Low). Economic outcome **not established from one seed**; no runtime success is claimed. Stage results and evidence are in `01-exposed.md` … `07-repeatable-economical.md`; exact fixes and regression scenarios in `findings-and-fixes.md`.

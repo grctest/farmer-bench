@@ -1,59 +1,56 @@
-# Stage 6 — Spray interplay
+# 06 Spray interplay
 
-**Verdict: Partially functional.** A broad-spectrum insecticide really expires active releases
-and clears the greenhouse counter, so the spray-versus-release substitution is live in engine
-state. The avoided REI/drift/resistance/coverage/fuel costs are real costs of a spray the releaser
-does not call, but they are counterfactual savings, not posted entries, and the expiry itself is
-silent (BI-07). Not runtime-probed.
+## Scope
 
-Context (recorded, not run): seed `'1'`, ruleset `realism_v1`, opening `standard`, horizon 365
-days / 1,460 ticks.
+Verify sprays expire releases as advertised and that avoided REI, drift, resistance, coverage, and fuel costs are real rather than narrative.
+
+## Stage verdict
+
+**Partially functional (source-verified)** — the spray path expires current-year beneficial releases on completion and resets the greenhouse release counter, and the avoidance claims are backed by live spray mechanics (REI gate, drift, resistance, coverage, fuel/machinery costs). The `reiEntryOutcome` helper is exported but has no production caller; production uses `reiEntryBlocked` (BI-08).
+
+## Gate summary
+
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | Pass | `spray_field` booking and completion are public (`fieldWorkToolEntries`, scheduler/activation). |
+| Reachable | Pass | Spray requires product, rate, machine/operator or queue; releases do not need resources. |
+| Executed | Pass | `applySprayWorkOrder` is called from `crop-completion.ts` and the contractor path. |
+| Effective | Pass | Broad-spectrum insecticide removes active current-year releases and clears greenhouse records on completion. |
+| Observable and recoverable | Pass | Release removal is reflected in the next observation; no notice is emitted specifically for the kill (the release just disappears from `beneficialReleases`). |
+| Settled and durable | Pass | Mutated field state is persisted. |
+| Repeatable and economical | Pass | The avoided spray cost set (REI, drift, resistance, coverage, fuel) is implemented on the spray side. |
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-| --- | --- | --- | --- |
-| Spray expires releases as advertised | `applySprayWorkOrderCore` filters `beneficials` when `productId` starts with `insecticide-`, keeping only expired/earlier-year records (`crop-operations.ts:1108-1128`) | source-verified | Pass |
-| Greenhouse counter cleared on spray | same branch zeros `beneficialReleases`/`beneficialReleaseRecords` when a greenhouse seam exists (`crop-operations.ts:1129-1137`) | source-verified | Pass |
-| REI real | `reiHours = 12`, `reiUntilTick` and `reiUntilDay` stamped on the field (`crop-operations.ts:1103-1144`); `reiEntryOutcome` gates entry (`crop-interventions.ts:457+`) | source-verified | Pass |
-| Drift / resistance / coverage real | `driftRecently` 21-day window (`agronomy.ts:864-886`); `fieldMoaResistance` from completed work (`agronomy.ts:1713`); sprayEfficacy/coverage terms in `fieldPestQuality` (`agronomy.ts:1078-1088`) | source-verified | Pass |
-| Label checks real | `checkApplicationLabel` is the single gate (`application-constraints.ts:519+`); return codes registered (`LABEL_VIOLATION_CODE`, `LABEL_RATE_EXCEEDED`, `DUPLICATE_SPRAY`) | source-verified | Pass |
-| Avoided costs actually saved by releaser | the releaser never calls `spray_field`, so it incurs none of these costs; they are counterfactual, not posted as savings | source-verified | Pass (counterfactual) |
-| Expiry observable / recoverable | no notice, alert or code is emitted for the silent deletion; the agent only sees the release disappear from the view | source-verified | **Fail (BI-07)** |
+| Element | Public tool / action & schema | Registration / availability predicate | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Spray completes and kills releases | `spray_field` (M/A/E) | `fieldWorkToolEntries`; phase M/A/E; requires scouting / label gates at booking | work-order completion | `applySprayWorkOrderCore` removes active releases when `productId` starts with `insecticide-`; clears `greenhouseClimate.beneficialReleases`/records | scheduler completes work order → `applyCropWorkOrderCompletion` → `applySprayWorkOrder` | `field.beneficials` filtered to survivors; `field.greenhouseClimate` counters reset | next observation shows no active releases | spray cost posted to `crop_protection` | `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder`, `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | source-verified |
+| Spray cost / REI | `spray_field` | M/A/E | work-order completion | sets `field.rei` (`untilTick`, `untilDay`, `untilYearIndex`) from 12h | work order completion; activation blocks during REI | `field.rei` validated by `assertFoundationSeams` | remaining REI visible in `get_field_status` and observation (`hour` countdown) | ledger `crop_protection`/`cash` | `src/farmbench/engine/crop-operations.ts#applySprayWorkOrderCore`, `src/farmbench/engine/application-constraints.ts#reiUntilTickFromHours` | source-verified |
+| REI enforcement | `activate_work_order` / field work | M/A/E | activation | `reiEntryBlocked` refuses activation while `nowTick < untilTick` | activation path | — | rejection with code + enabling tool | — | `src/farmbench/tools/registry-work-order-activation.ts` (uses `src/farmbench/engine/application-constraints.ts#reiEntryBlocked`) | source-verified |
+| REI advisory helper | none (tests only) | — | — | — | — | — | — | — | `src/farmbench/engine/crop-interventions.ts#reiEntryOutcome` (no src caller; BI-08) | source-verified |
+| Drift, coverage, resistance | `spray_field` | M/A/E | booking (`createSprayWorkOrder`) + completion | label check; `sprayCoverageEfficacy`; `resistanceBump`/`fieldMoaResistance`; drift complaint/standings | completion + night | `sprayApplications`, `sprayRateByProduct`, `field.herbicideCarryover`, compliance violations | `get_field_status` resistance; `get_observation` label/pest state | chemical cost, drift complaint consequences | `src/farmbench/engine/application-constraints.ts#checkApplicationLabel`, `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder`, `src/farmbench/engine/agronomy.ts#fieldMoaResistance` | source-verified |
+| Fuel / machinery cost | `spray_field` / `activate_work_order` | M/A/E | work-order binding | work order binds machine/operator; fuel and labour settle through machinery/labour | machinery night + work order | work order records, machine odometer/fuel | — | `fuel`, `repairs` etc. via ledger | `src/farmbench/engine/machinery-system.ts`, `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` | source-verified |
+| Release needs none of the above | `release_beneficials` / `manage_greenhouse action=beneficials` | M/A/E | handler | cash + record only; no work order, no machine/operator, no REI, no drift, no fuel | none | `field.beneficials` | — | one `crop_protection`/`cash` posting | `src/farmbench/engine/beneficials.ts#releaseBeneficials` | source-verified |
 
-## Complete trace
+## Trace
 
-| Trace element | Reading |
-| --- | --- |
-| Tool / exact schema | `spray_field` (broad generated schema, `field_work`) is the spray tool the persona *skips*; `release_beneficials` is the tool it uses. No new tool in this stage. |
-| Registration / availability predicate | `spray_field` is provider-visible in `M/A/E`; label/refusal codes are registered in `tool-codes.ts`. |
-| Handler | `applySprayWorkOrder` (`crop-operations.ts:1339`) → `applySprayWorkOrderCore` (`:863`). |
-| Engine mutation | on an `insecticide-*` order, active beneficial records are dropped from `field.beneficials` and greenhouse beneficial state is zeroed (`crop-operations.ts:1111-1137`); REI/drift/resistance state is stamped separately. |
-| Scheduler / Night caller | the spray work order completes through the work-order scheduler; settlement then reads the mutated field via `createAgronomySystem` (`agronomy.ts:1691+`). |
-| Persisted state / invariants | `field.beneficials` after the spray contains only retired records; invariants still pass (ids unique, `untilDay ≤ 365`, active cap satisfied). |
-| Observation / alert | no spray-expiry notice or alert exists; `activeBeneficialReleaseView` simply stops listing the release (`beneficials.ts:257-258`). |
-| Ledger / NAV settlement | spraying posts its own chemical/labour/fuel costs; the releaser posts none of them because it does not spray. No "avoided cost" entry exists (by design). |
-| Exact source symbols | `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder`, `#applySprayWorkOrderCore`, `src/farmbench/engine/crop-interventions.ts#reiEntryOutcome`, `src/farmbench/engine/application-constraints.ts#checkApplicationLabel`, `src/farmbench/engine/agronomy.ts#driftRecently`, `#fieldMoaResistance`. |
+1. `applySprayWorkOrder` (`src/farmbench/engine/crop-operations.ts`) calls `applySprayWorkOrderCore`, which builds `survivingBeneficials`: for a product whose lowercased id starts with `insecticide-`, it keeps only releases from a prior year or whose `untilDay < completedClock.day`; all active current-year releases are dropped. For an insecticide on a field with `greenhouseClimate`, it also resets `beneficialReleases` and `beneficialReleaseRecords`.
+2. `applySprayWorkOrder` is reached from `applyCropWorkOrderCompletion` in `crop-completion.ts` (and the hire-contractor path), so the expiry is on the real completion path.
+3. `crop-operations.ts` sets `field.rei` from a 12-hour window. `reiEntryBlocked` (`application-constraints.ts`) refuses work-order activation during that window. `reiEntryOutcome` in `crop-interventions.ts` implements the same blocking/override outcome but is only invoked by tests; production uses `reiEntryBlocked` (BI-08).
+4. Drift, coverage, resistance and fuel all exist on the spray side: label drift checks and complaints (`application-constraints.ts`), coverage efficacy (`sprayCoverageEfficacy`), resistance accrual and `fieldMoaResistance`, and machine fuel/labour via the machinery system. Releases avoid all of these because the release path creates no work order or machine activity.
+5. A release therefore avoids (rather than models) a real cost set. There is no narrative-only claim: the avoided mechanisms are implemented on the spray path, and the release path genuinely has no corresponding cost.
 
-## What source proves
+## Notable gaps
 
-- Expiry is keyed on the product id prefix `insecticide-` (`crop-operations.ts:1108-1110`), so a
-  fungicide or herbicide spray does **not** delete beneficial records. That matches the narrative
-  (broad-spectrum insecticide harms living allies) rather than being a blanket "any spray" rule.
-- The retired records are retained (not rewritten), so uniqueness/date invariants still hold; the
-  next release appends to the active-plus-surviving list (`beneficials.ts:200`).
-- The avoided REI/drift/resistance/coverage/fuel costs are real in the sense that `spray_field`
-  charges and stamps them; the releaser avoids them by omission. This audit does not compute a
-  saved-cents figure because no spray call was probed.
+- A broad-spectrum insecticide kills releases only at work-order **completion**, not at booking/activation. An agent could book/activate an insecticide and release beneficials in between; the release would be killed on completion. This is a scheduling-order effect, not a state corruption.
+- No explicit notice/alert is produced when a spray removes a release; the agent observes the disappearance on the next read.
 
-## Negative / guard checks
+## Findings linked
 
-- A non-insecticide spray leaves `field.beneficials` unchanged (`crop-operations.ts:1111-1117`).
-- An already-expired release is retained by the filter (`release.untilDay < completedClock.day`),
-  so a spray does not destroy history (`crop-operations.ts:1114-1115`).
-- A label-invalid spray is refused by `checkApplicationLabel` before any mutation, so a rejected
-  spray cannot silently expire releases.
+- BI-08 (Low): `reiEntryOutcome` is dead in production (tests only).
 
-## Findings touching this stage
+## Status
 
-BI-07 (Low).
+- Evidence class: `source-verified`; no runtime probe.
+- Outcome: spray expiry and avoided costs are real.
+

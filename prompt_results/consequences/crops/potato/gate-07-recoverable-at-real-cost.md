@@ -1,38 +1,51 @@
-# Gate 7 — Recoverable at real cost (potato)
+# Gate 7 — Recoverable at real cost
 
-Verdict: **Partial** [source-verified; no runtime probe].
+**Verdict: Partially functional (source-verified).** Replant, blight spray,
+stone pick, paid clamp protection, cellar correction, grading, termination and
+cull/refusal exits are reachable and charged. There is no distinct cure action
+(F5) and the grading line can over-restore value (F2).
 
 ## Trace tuple
 
-| Field | Record |
+| Element | Value |
 |---|---|
-| Public tool/action and schema | `plant_field` (replant), `spray_field`, `manage_storage action=protect_clamp`, `configure_root_store`, `process_harvest_lot`, `donate`, `start_work_order` (till), `get_replant_advice` |
-| Registration / availability predicate | phase-gated; `protect_clamp` under M/A/E `manage_storage` |
-| Handler | field/storage/postharvest/community/scheduler handlers |
-| Engine mutation | replant stand, blight pressure reduction, clamp protection, cellar readings, graded lot, donation receipt, plow flag clear |
-| Scheduler/Night caller | completion/settlement paths |
-| Persisted state | stand, lot quality, ledger, structure, history |
-| Observation/alert | replant advice, storage status, plow alert |
-| Recovery action | see table |
-| Buyer/disposal gate | donation accepts sound unsellable lots; refused/held lots exit at a posted disposal cost |
-| Ledger/NAV settlement | each recovery posts once (seed expense, clamp fee, processing cost/premium, disposal) |
-| Exact source symbol | `timing-curves.ts#replantEconomics` (891), `registry-work-order-planting.ts` replant guard (841–854), `storage.ts#protectClampPaid` (281), `postharvest.ts#processHarvestLot` (500), `food-safety.ts#disposeRefusedLot` (739) |
-| Evidence class | source-verified |
+| Public tool/action + schema | `plant_field` (replant) · `spray_field` · `stone_pick` · `manage_storage(protect_clamp)` · `configure_root_store` · `process_harvest_lot` · `terminate_crop` · `sell_spot` / `sell_direct` |
+| Registration/availability predicate | `TOOL_REGISTRY`; `REPLANT_TRIGGERS.potato` exists; `protect_clamp` refuses if already protected |
+| Handler | `createPlantingWorkOrder` (replant gate), `applySprayWorkOrder`, `protectClampPaid`, `configureRootStore`, `processHarvestLot`, `createTerminateWorkOrder`, `sellSpot` |
+| Engine mutation | `replantEconomics` (seed/N/fuel/labour cost), `protectClampLot` (+ storability ≤ .95, `clampCondition: 'protected'`), `processHarvestLot` (grade premium + trim loss, labour `POSTHARVEST_LABOUR_CENTS_PER_MINUTE`), `disposeRefusedLot` (once-keyed disposal cost) |
+| Scheduler/Night caller | `scheduler/index.ts`; `agronomy.ts` Night; `tick.ts#runTick` |
+| Persisted state | `field.cropStand`, `lot.storageQuality`, `lot.grade`, `state.finance.cashCents`, `state.ledger` |
+| Observation/alert | `crop:spray_window`, `crop:handling_risk`, `crop:plow_obligation`, `clamp-overrun`, `contractFallback` |
+| Recovery action | as listed above |
+| Buyer/disposal gate | `settledLotPriceCents`, `potatoOutletGradeDecision`, `refusedSaleDisposal` |
+| Ledger/NAV settlement | `postLedgerEntry`; `computeNav` |
+| Exact source symbol + evidence class | `engine/timing-curves.ts#REPLANT_TRIGGERS`, `#replantEconomics`, `engine/crop-quality.ts#protectClampLot`, `engine/postharvest.ts#processHarvestLot`, `engine/food-safety.ts#disposeRefusedLot`, `tools/registry/storage.ts#protectClampPaid` — **source-verified** |
 
-## Recovery comparison
+## Evidence
 
-| Action | Reachable | Cost | Bounded once | Residual damage |
-|---|---|---|---|---|
-| Replant a failed/thin stand | yes (`replant: true`, population/crust triggers) | full seed + fuel/labour; `replantEconomics` returns net benefit and recommendation | one new stand per order; seed consumed once when bound | prior stand history retained; planting fitness includes prior pressure |
-| Blight spray | yes (`spray_field`, potato-only label, vegetative..flowering) | product + pass | label max 1.2 L/ac, 3.6 L/ac annual | reduces but does not erase pressure; outside the window it earns no protection |
-| Careful lift / rock trap | only machine-setting changes (`rockTrapEngaged`); no distinct "careful re-dig" tool | machine configure | per order | bruise already stamped on the lot is not cleared |
-| Re-cure | **not reachable** — no re-cure action exists; only `configure_root_store` (conditions) and `protect_clamp` (storability +0.1) | clamp fee 1,200¢; cellar correction free to record | once per lot (`PRECONDITION_FAILED` if already protected) | `storageLossPct` never falls; rot share never falls |
-| Sort / grade | yes (`process_harvest_lot`) | labour 30¢/min + energy | one pass per lot (`ALREADY_GRADED`) | can rewrite grade; see F5 |
-| Cull/feed diversion | potato has no feed/cull outlet; `donate` is the lawful zero-value path | donation posts no cash; refused lots post disposal (≥2,500¢, 5¢/unit, cap 50,000¢) | once per transfer id / lot | grade/hold truth preserved |
-| Next-season plow | yes (`start_work_order` till) | till fuel/wear/implement | clears flag once | history marker remains as rotation memory |
+- **Replant** — `REPLANT_TRIGGERS.potato` (threshold 10,560 plants/ac, target
+  17,600, deadline day 125) is evaluated in `plant_field`; `withPlantingHistory
+  Quality` keeps the prior stand's failure on record. **source-verified.**
+- **Spray** — `spray_field` in-window sets the protectant flag that
+  `potatoBlightTimingAdjustment` honours (unsprayed → 0.6 sample at p ≥ 0.55).
+  **source-verified.**
+- **Paid clamp protection** — `protect_clamp` charges
+  `PROTECT_CLAMP_COST_CENTS` once, raises storability by ≤ 0.1 (cap 0.95) and
+  sets `clampCondition: 'protected'`, which skips `applyRootFrostExposure`.
+  Re-request is refused `PRECONDITION_FAILED`. **source-verified.**
+- **Cellar correction** — `configure_root_store` updates holding temp/RH and
+  ventilation, changing future months of decay only. **source-verified.**
+- **Grading** — `process_harvest_lot` charges labour and posts a grade premium;
+  it changes the lot grade to `A`. **source-verified / gap F2.**
+- **Cull/refusal** — `disposeRefusedLot` is once-keyed (2,500 ¢ disposal),
+  used by donation, forced sale and processing; a refused lot leaves no
+  saleable lot. **source-verified.**
+- **Termination** — `terminate_crop` removes the stand and still requires the
+  next-year plow for harvested potato. **source-verified.**
 
-## Findings
+## Gaps
 
-- Recovery is real and charged once, and no recovery restores full value for free (clamp cap 0.95, loss never falls).
-- The only potato recovery that can *raise* the recorded grade is post-harvest grading, and it ignores the source grade (F5) — that is an over-restoration, not a free one, because the line's labour/energy cost exceeds the 18–22% premium at catalog values.
-- There is no re-cure path and no potato cull/feed outlet (F12).
+- **F5:** no cure action; re-curing is only a `configure_root_store` reading.
+- **F2:** grading can upgrade a blighted/sample lot to grade `A` for a premium
+  (over-restoration) rather than a bounded uplift.
+- **F3:** no reachable "careful re-dig" path for a bruised lot.

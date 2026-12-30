@@ -1,35 +1,61 @@
 # Gate 4 — Propagating
 
-**Gate verdict: Partial.** The documented spread paths exist in source, but the +2% rotation legacy does not reach zoned successors and the wet/downgraded hay lot's path to buyers is narrowed by unit and refusal gaps.
+**Verdict: Partially functional.**
+
+The +2% legume rotation credit reaches a follower field, storage spoilage and
+combustion post to the ledger, and a downgraded hay lot prices lower at every
+forage outlet. Propagation into a named buyer channel and propagation of a
+"stand decline" into the follower field do not exist, because neither a buyer
+channel nor a stand-decline state exists.
 
 ## Trace tuple
 
-| Element | Trace |
+| Slot | Evidence |
 |---|---|
-| Public tool/action and schema | `harvest_field`, `manage_forage`/`sell_forage`, `plant_field` (successor), `settle_specialty_contract`, `manage_storage` (bin moves), `sell_spot` |
-| Registration/availability predicate | phase-gated M/A/E |
-| Handler | `applyHarvestCompletion` / `harvestZone`; `sell_forage` handler (`markets.ts:700-859`); `settle_specialty_contract` (`markets-specialty.ts:807`) |
-| Engine mutation | Field/zone history append (`withHarvestHistoryOncePerCropYear`, `appendZoneHistory`); successor `managementQuality` reads `refinedRotationQualityFactor`; hay inventory and lot records; specialty contract settlement |
-| Scheduler/Night caller | `advanceStoredCropQuality` and `applyCoStoredRiskIndexesNight` in `market-system.ts#createMarketSystem` |
-| Persisted state | `field.fieldHistory` (last 4 seasons), `zone.priorCropHistory` (last 4), `inventory` hay lot, `storageQuality`, `extendedSystems.specialtyContracts` |
-| Observation/alert | `forageAlerts` combustion; `namedDeadlines` for signed specialty deliveries (`observe-alerts.ts`); saleable-lot quality slices |
-| Recovery action | terminate and rotate; sell forage; dry/aerate; test |
-| Buyer/disposal gate | `sell_forage` wet-bale + `settledLotPriceCents`; `specialtyIdentityGates`; `contaminationDowngrade` |
-| Ledger/NAV settlement | sale cash; combustion loss; no NAV for zoned stands |
-| Exact source symbols | `src/farmbench/engine/crop-quality.ts#rotationQualityCreditEligibleSuccessor`, `#refinedRotationQualityFactor`; `src/farmbench/engine/field-history.ts#legumePredecessorQualityCredit`; `src/farmbench/engine/forage.ts#advanceForageNight`; `src/farmbench/engine/drying.ts#coStoredContagionUplift` |
+| Public tool / action and schema | `harvest_field` / `terminate_crop` → field history; `plant_field` on the follower; `manage_forage`; `sell_forage` |
+| Registration / availability predicate | `plant_field`/`terminate_crop` phase `M/A/E`; `sell_forage` phase `M/A/E` |
+| Handler | `applyHarvestFieldChanges` and `applyCoverTermination` append `fieldHistory`; `refinedRotationQualityFactor` reads it on the follower's agronomy tick |
+| Engine mutation | `fields[].fieldHistory` entry `{cropId:'alfalfa', yearIndex, yieldPerAcre}`; follower `managementQuality` multiplied by `refinedRotationQualityFactor` |
+| Scheduler / Night caller | `advanceFieldCrop` (`crop-completion.ts`) computes `managementQuality` from `refinedRotationQualityFactor` |
+| Persisted state | `fieldHistory[]`; follower `cropStand.cumulativeQuality`; `extendedSystems.forage.lots`; `inventory[]` grade/value; `ledger` |
+| Observation / alert | `fieldHistory` in field observation; `forageAlerts`; notice wall |
+| Recovery action | none for a follower field (credit is passive); `sell_forage` for the lot |
+| Buyer / disposal gate | `sell_forage` price; `forageLotSaleBlockReason`; `chargeUnsafeForageDisposalOnce` |
+| Ledger / NAV settlement | `losses`/`inventory` spoilage; `crop_sales`/`cash` on sale; `perennialStandValueCents` in NAV |
+| Exact source symbol | `rotationQualityCreditEligibleSuccessor` (`crop-quality.ts:673`), `refinedRotationQualityFactor` (`:680`), `rotationPathogenPressure` (`:1820`), `rotationWeedPressure` (`:1850`), `sale` via `settledLotPriceCents` |
 | Evidence class | source-verified |
 
-## Spread paths
+## Propagation paths
 
-| From → to | Path | Verified result |
-|---|---|---|
-| Alfalfa stand → follower stand (+2% rotation quality) | Harvest history row `alfalfa` → `refinedRotationQualityFactor(history, successor)` at `agronomy.ts:2038-2041`; also `legumePredecessorQualityCredit` in `field-history.ts:72-85` | Whole-field successor: yes, +2% when last crop is alfalfa and successor is not canola. Zoned successor: **no** — `advanceAllZones` passes no `quality`, so `managementQuality` defaults to 1 (`crop-zones.ts:815`). |
-| Wet bale → shared hay storage | `baleForage` mints common `hay` inventory; co-stored lots get `coStoredMateRiskIndexes` from `applyCoStoredRiskIndexesNight`; moving the wet lot out costs `CO_STORAGE_ISOLATION_COST_CENTS` | Yes for grain storage risk stamps; forage barn lots are tracked by `ForageLotRecord`, and `advanceForageNight` spoils each hay lot separately. |
-| Rejected/downgraded lot → buyers and cash | Bale grade cap → `effectiveGradeForLot` → `sell_forage` `settledLotPriceCents` → `cash`; specialty identity gates → `settle_specialty_contract` | Yes, but no alfalfa-specific hard refusal and direct channels' unit defaults to `bu` for a `t` lot. |
-| Stand decline → follower field | `alfalfaStandAgeFactor` prices only the current stand; no persisted stand-health record survives to the successor (the 4-year expiry deletes the stand) | Partial: rotation credit survives; stand *decline* does not carry as stand health. |
+### 1. Follow-up crop rotation credit
+`refinedRotationQualityFactor` multiplies by `1.02` when
+`rotationQualityCreditEligibleSuccessor(cropId)` and the last history crop is
+`soybean`, `alfalfa` or `cover_mix`. `rotationQualityCreditEligibleSuccessor`
+only excludes `canola`. `rotationPathogenPressure` still applies a −8% ×
+pressure penalty and `rotationWeedPressure` −4% × pressure. Alfalfa has
+`ROTATION_INTERVAL_YEARS.alfalfa = 3` but no entry in
+`ROTATION_PATHOGEN_HOST_GROUPS`, so only a repeated alfalfa is treated as a
+host (`isHost` falls back to `id === cropId`), and a tight second alfalfa season
+nets negative. A clean follower (corn after alfalfa) nets the +2%.
 
-## Notes
+### 2. Storage → shared hay inventory → ledger
+`advanceForageNight` consumes inventory and posts a balanced
+`losses`/`inventory` entry for spoilage and combustion; the same quantity reaches
+`availableForageKg` and `forageBudgetClosure`, so a herd's winter budget closure
+prices an emergency feed purchase (`FORAGE_FEED_COVER_SHORTFALL`).
 
-- `rotationQualityCreditEligibleSuccessor` excludes only `canola` (`crop-quality.ts:632-640`), so alfalfa's legacy is a real +2% for most successors.
-- `ROTATION_PATHOGEN_HOST_GROUPS` has no alfalfa entry, so alfalfa-to-alfalfa pressure is same-crop only via `ROTATION_INTERVAL_YEARS.alfalfa = 3` (`crop-quality.ts:1680-1696`).
-- At day 365 night of year 4 the stand is removed by `advanceFieldCrop` (`crop-completion.ts:1871-1879`) with no notice; the field history row remains, so the follower credit survives the stand itself.
+### 3. Grade → price
+`baleForage` stamps the lot `grade` from `harvestQualityOverlay`. `sell_forage`
+reads `effectiveGradeForLot(lot)` and passes it to `settledLotPriceCents`; the
+`GRADE_DISCOUNTS` ladder (`US No. 1` 0, `US No. 2` 0.02, `sample` 0.15) then
+prices all forage outlets from the same truth. Caller `grade` is echoed in
+`ignoredArgs`.
+
+## Gaps
+
+- No buyer channel (`processor`, `feed_mill`, `coop_contract`) receives a hay
+  lot, so refusal does not "reach buyers" — only the spot `sell_forage` (F-10).
+- A stand-decline state does not propagate to a follower field because no
+  stand-decline state exists (F-01, F-04).
+- `sell_forage` prices with `cropId: lot.productId` (`'hay'`), so the
+  alfalfa-specific `CONTRACT_FALLBACK_FACTOR = 0.8` never applies (F-10).

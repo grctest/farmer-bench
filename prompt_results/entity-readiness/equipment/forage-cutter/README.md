@@ -1,52 +1,76 @@
-# The forage cutter/mower (`forage_cutter`) — entity-readiness audit
+# Prompt: The forage cutter/mower (FarmBench individual-entity audit)
 
-**Overall verdict: Partially functional**
+Re-derived from current source on 2026-12-29 for `prompts/plan-prompt/equipment-27-forage-cutter.md`.
 
-| Result | Summary |
+## Verdict
+
+**Partially functional** — source-verified. The core operating loop for the `forage_cutter` (catalog identity → acquisition/lease → work order → mow/rake/bale → curing, rain and early-cut quality → storage → wear/service/breakdown/repair → winter lay-up/cold start → resale/auction/NAV) is wired and reachable, but two Medium gaps remain (mower settings are not writable; storage capacity does not gate mow/rake orders).
+
+- **Technical support:** 13 stages traced: 10 fully functional, 2 partially functional (05 settings/calibration, 06 storage buffer), 1 not economically verifiable (13). 43/43 cited source symbols resolve; 5 Low/Medium findings recorded.
+- **Economic result:** **not established**. No fixed-seed 365-day dispatcher probe was executed (no operator authorization), so neither cutter profitability nor second-season repeatability was measured. Source arithmetic proves mechanics (e.g. used condition 58 → work rate 0.86, hazard 0.073) but not an economic outcome.
+
+## Evidence classes
+
+| Class | Use in this report |
 |---|---|
-| Technical support | **Partially functional.** The catalog identity, four operations, exact `[alfalfa, cover_mix]` scope, buy/lease/lead path, scope-gated work orders, weather-conditioned wear and fuel, service/breakdown/repair, lay-up and cold-start, resale/auction/NAV, and recovery are source-wired. Two open gaps remain: the mower-setting calibration consequence has no public writer and is not disclosed before cutting (High), and full storage blocks bale intake rather than the mow/rake order (Medium). |
-| Economic viability | **Not verifiable.** No fixed-seed 365-day dispatcher run was executed. Source arithmetic confirms the 1.08 early-cut premium, the 0.85 rain haircut and the intentional loss-making used-resale basis, but cannot establish that owning or hiring this cutter is profitable under any seed. |
+| source-verified | All findings, matrices and traces |
+| committed-artifact | none relied on for current status |
+| runtime-probed | not used (no probe run) |
+| historical | prior audit notes only used for finding IDs (FORAGE-01) |
 
-One machine entity: `forage_cutter`, "Forage cutter/mower", tractor-mounted T1 mower; `required_power_hp` 75, `working_width_m` 4.6, `acres_per_hour` 5.5, four capabilities `harvest`/`terminate_cover`/`mow_forage`/`rake_forage`, exact crop scope `[alfalfa, cover_mix]`, purchase 1,200,000¢ / used 630,000¢ / lease 27,000¢ per month, 7-day new lead, absent from the opening fleet. No runtime probe was performed.
+## Reference run (declared, not probed)
 
-## Audit persona (declared, not executed)
+Seed `farmbench` (default), difficulty/ruleset `standard`, canonical opening state from `buildStartingState`, 365-day horizon, four phases per day.
 
-| Field | Value |
-|---|---|
-| Seed | **42** (fixed; deliberately not seed 1) |
-| Ruleset | **standard** (the shipped single-ruleset mode) |
-| Opening scenario | Shipped default farm: `utility_tractor_75` (75 hp, condition 65) plus the opening fleet; **no** `forage_cutter` in the fleet, so acquisition must be exercised. |
-| Horizon | **365 days / one crop year** (four phases/day, 1,460 ticks) |
-| Evidence actually collected | Static source reads and committed catalog literals only. No dispatcher or model call was run under this persona; runtime behaviour is **not re-probed** and no seed-42 profitability claim is made. |
+## Stage summary
 
-## Findings by severity
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 1 (FG-MOWER-SETTINGS) |
-| Medium | 1 (FG-FORAGE-STORAGE) |
-| Low | 1 (FG-WINDROW-WIDTH) |
-
-## Stage index (one document per prompt section-3 stage)
-
-| # | Stage document | Stage verdict |
+| Stage | Verdict | Notes |
 |---|---|---|
-| 1 | [Identity, catalog and discovery](01-identity-catalog-discovery.md) | Fully functional |
-| 2 | [Acquisition: cash, lease, lead time, used condition](02-acquisition-cash-lease-lead-used.md) | Fully functional |
-| 3 | [Work enabled, crop scope and compatibility](03-work-enabled-crop-scope-compatibility.md) | Fully functional |
-| 4 | [Best and worst field conditions](04-field-conditions.md) | Fully functional |
-| 5 | [Settings and calibration: best and worst](05-settings-calibration.md) | **Partially functional** |
-| 6 | [Operation, capacity, buffers and refuel](06-operation-capacity-buffers-refuel.md) | Fully functional |
-| 7 | [Wear, service and breakdown](07-wear-service-breakdown.md) | Fully functional |
-| 8 | [Repair and parts](08-repair-parts.md) | Fully functional |
-| 9 | [Winter lay-up and cold start](09-winter-layup-cold-start.md) | Fully functional |
-| 10 | [Interaction with the crop and enterprise served](10-crop-enterprise-interaction.md) | **Partially functional** |
-| 11 | [Resale, auction and NAV](11-resale-auction-nav.md) | Fully functional |
-| 12 | [Failure modes and recovery](12-failure-modes-recovery.md) | Fully functional |
-| 13 | [Profit, invariants and repeatability](13-profit-invariants-repeatability.md) | Not verifiable |
+| [01 Identity, catalog and discovery](01-identity-catalog-discovery.md) | Fully functional | Exact literals, four operations, crop scope, price triplet |
+| [02 Acquisition](02-acquisition-cash-lease-lead-used.md) | Fully functional | 1,200,000¢ cash / 630,000¢ used / 27,000¢ lease; 7-day lead; used 58 @ 2000 h |
+| [03 Work, scope, compatibility](03-work-enabled-crop-scope-compatibility.md) | Fully functional | `CROP_SCOPE_MISMATCH` gate, 75 hp tractor, 0.5 h attach, 5.5 ac/h; F-04 Low drift |
+| [04 Field conditions](04-field-conditions.md) | Fully functional | ×2.5 mud / ×1.6 frozen / ×1.5 forced; cold wear 4 vs 0.5; rates 1 / 0.8–0.9 / grounded |
+| [05 Settings, calibration](05-settings-calibration.md) | Partially functional | F-01 Medium: mower settings never writable, quality debit always 0; F-03 Low |
+| [06 Operation, capacity, buffers, refuel](06-operation-capacity-buffers-refuel.md) | Partially functional | F-02 Medium: storage capacity gates bale only, not mow/rake |
+| [07 Wear, service, breakdown](07-wear-service-breakdown.md) | Fully functional | `applyMachineWear`, 100 h / 500 km, hazard formula, cap 0.6 |
+| [08 Repair and parts](08-repair-parts.md) | Fully functional | Dealer/express/yard, quote = ledger, non-destructive refusals |
+| [09 Winter lay-up and cold start](09-winter-layup-cold-start.md) | Fully functional | 8,500¢ lay-up, 8%/night cold cap, 0.25 cold-start risk, unlay/refuel |
+| [10 Crop/enterprise interaction](10-crop-enterprise-interaction.md) | Fully functional | 1.08 early-cut, 0.85 rain haircut, windrow curing, cover-mix N |
+| [11 Resale, auction, NAV](11-resale-auction-nav.md) | Fully functional | 3% + 15,000¢, ±10% noise, 7,500¢ relist; F-05 Low legacy constants |
+| [12 Failure modes and recovery](12-failure-modes-recovery.md) | Fully functional | Every guard names a code, enabling tool, and is non-destructive |
+| [13 Profit, invariants, repeatability](13-profit-invariants-repeatability.md) | Not verifiable (economic) | Structure persists; no 365-day probe run |
 
-## Companion documents
+## Findings
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact file/symbol fixes and paired regression scenarios.
-- [verification.md](verification.md) — evidence classes, inspected sources, declared persona, probes, limits, and "Resolved since prior audit".
+See [findings-and-fixes.md](findings-and-fixes.md):
+
+- **F-01 (Medium)** — mower settings never writable; calibration quality debit always 0.
+- **F-02 (Medium)** — full storage blocks bale intake, not the mow/rake order.
+- **F-03 (Low)** — new mower stamped `combine` instead of `mower`.
+- **F-04 (Low)** — two `harvestImplementCoversCrop` helpers disagree on `mower`.
+- **F-05 (Low)** — legacy auction age constants (4%/yr, 0.4 floor) exported but unused.
+
+## Method
+
+- Re-derived reality from `TOOL_REGISTRY` → `exportToolSchemas`/`availableToolsForState` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
+- Read `lat.md/*.md` (excluding tests/cache), `README.md`, `CHANGELOG.md` as current maps; did not read `plans/` or `deferred/`.
+- No source, tests, catalogs, config or `lat.md/` files were modified; only files under this report folder were written.
+- No `bun test`, full check chain, live model provider or dispatcher probe was run.
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-identity-catalog-discovery.md](01-identity-catalog-discovery.md)
+- [02-acquisition-cash-lease-lead-used.md](02-acquisition-cash-lease-lead-used.md)
+- [03-work-enabled-crop-scope-compatibility.md](03-work-enabled-crop-scope-compatibility.md)
+- [04-field-conditions.md](04-field-conditions.md)
+- [05-settings-calibration.md](05-settings-calibration.md)
+- [06-operation-capacity-buffers-refuel.md](06-operation-capacity-buffers-refuel.md)
+- [07-wear-service-breakdown.md](07-wear-service-breakdown.md)
+- [08-repair-parts.md](08-repair-parts.md)
+- [09-winter-layup-cold-start.md](09-winter-layup-cold-start.md)
+- [10-crop-enterprise-interaction.md](10-crop-enterprise-interaction.md)
+- [11-resale-auction-nav.md](11-resale-auction-nav.md)
+- [12-failure-modes-recovery.md](12-failure-modes-recovery.md)
+- [13-profit-invariants-repeatability.md](13-profit-invariants-repeatability.md)

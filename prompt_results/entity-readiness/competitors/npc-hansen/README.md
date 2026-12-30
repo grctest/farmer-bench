@@ -1,41 +1,87 @@
-# `npc-hansen` - FarmBench individual-entity audit
+# FarmBench individual-entity audit — NPC competitor `npc-hansen`
 
-Audit of the catalogued neighbouring competitor **`npc-hansen`** (Hansen Family Farm) as one entity of the shared competitor arena: does it act as a live, priced constraint on elevator slots and contractor capacity, or is it a decorative competitor row?
+Audit prompt: `prompts/plan-prompt/competitor-01-npc-hansen.md`
+Re-derived from current source on 2026-12-28. Prior report contents in this
+folder were replaced; `prior/` and `probes/` (if present) were not touched.
+No source, test, catalog, configuration or `lat.md/` file was modified.
 
-**Fixed context (recorded, not probed):** seed `1`; ruleset `realism_v1` (sole ruleset); opening scenario `standard` (`CANONICAL_OPENING_ID`), standard difficulty, full observability, individual livestock detail, 1 m zones/grid; horizon 365 days / 1 crop year / 1,460 ticks.
+## Recorded probe configuration (definition only; not run)
 
-**Evidence:** source-only audit. No tests, no check chain and no live model provider were run; no runtime probe was authorized. Claims are labelled *source-verified*, *committed-artifact*, *runtime-probed* (none) or *historical*.
+| Setting | Value |
+|---|---|
+| Seed | `npc-hansen-audit-01` |
+| Ruleset | `standard` |
+| Opening scenario | `standard` 365-day farm opening |
+| Horizon | 365 days |
+| Dispatch | public dispatcher (`invokeTool`) |
 
-## Overall verdict: Partially functional
+No fixed-seed dispatcher run was executed in this pass (no operator
+authorization to probe). Every material claim below is labelled
+`source-verified`, `committed-artifact`, or `historical`; none is
+`runtime-probed`.
 
-- **Technical result: Partially functional.** `npc-hansen` is exposed once through the catalog and `get_competitors`, reachable in every phase, advanced by a real `TickSystem` in canonical order with per-day idempotency, and its capacity lever reaches the score. But the shared-capacity allocation is pathological (the NPCs saturate every elevator slot), the farm-slot mirror drifts, and the contractor share never reaches the booking authority.
-- **Economic result: not viable as designed.** The arena imposes a permanent shared-elevator blockade (no same-day booking at the 5,000-bu elevator), a constant -20 bps NAV drag applied to both scoring bases, and uncapped NPC NAV compounding with no cost model; the farm receives no offsetting income or competitive reward.
+## Overall verdict
 
-**Finding counts:** Critical 1, High 3, Medium 4, Low 6.
+**Partially functional** (source-only).
 
-## Three most important findings
+- **Technical support:** the catalog identity, live arena tick, shared elevator
+  queue gating and the NAV scoring adjustment are all present and wired in
+  current source (source-verified). One High-severity contradictory contractor
+  capacity readout, one Medium-severity NAV authority split, and two Low
+  observation/naming gaps remain. Runtime success is **not** claimed.
+- **Economic result:** not re-probed. Source arithmetic shows the shipped
+  4-competitor arena pins pooled elevator occupancy at 4,000 / 5,000 bu
+  (0.80) and prices the farm at −16 bps of terminal NAV once at settlement.
 
-1. **NH-07 (Critical)** - four competitors declare 120% of one elevator day; `elevatorSlots` clamps to 5,000 = the receiver's full capacity, so `schedule_delivery`, `scheduleHaulBooking` (`sell_spot scheduleHaul`) and `haul_load` are refused at the shared elevator every day.
-2. **NH-09 (High)** - the NPC contractor/labour share is applied only in `get_competitors`' display (45.45%); `bookContractor` and `get_shared_market` ignore it, so the advertised shared capacity never binds.
-3. **NH-10 (High)** - `farmBookedUnits` is increment-only and the invariant does not bound `bookedUnits + farmBookedUnits <= capacityUnits`, so slot state can drift into a double-booked window.
+## Entity stages
 
-## Stage documents
+| Stage | Result | Evidence class |
+|---|---|---|
+| [1. Catalog identity](stage-01-catalog-identity.md) | Pass (source) | `source-verified` |
+| [2. Live arena](stage-02-live-arena.md) | Pass (source), 1 Low alert defect | `source-verified` |
+| [3. Public view vs real slots](stage-03-public-view-slots.md) | Pass (source), 1 High, 1 Low | `source-verified` |
+| [4. Scoring effect](stage-04-scoring-effect.md) | Partial: lever live, NAV authority split (Medium) | `source-verified` |
+| [5. Reachability](stage-05-reachability.md) | Pass (source), Low scope caveat | `source-verified` |
 
-| Stage | Document | Verdict | Main findings |
-|---|---|---|---|
-| 1 | [Catalog identity](stage-01-catalog-identity.md) | Fully functional (Low drift) | NH-17, NH-20 |
-| 2 | [Live arena](stage-02-live-arena.md) | Fully functional technically | NH-12, NH-15, NH-18 |
-| 3 | [Public view versus real slots](stage-03-public-view-slots.md) | Not functional | NH-07, NH-08, NH-09, NH-10, NH-13, NH-14, NH-19 |
-| 4 | [Scoring effect](stage-04-scoring-effect.md) | Partially functional | NH-11 |
-| 5 | [Reachability](stage-05-reachability.md) | Partially functional | NH-16, NH-09 |
+## Findings
 
-## Findings and evidence
+See [findings-and-fixes.md](findings-and-fixes.md). Summary:
 
-- [findings-and-fixes.md](findings-and-fixes.md) - all 14 findings ranked, each with the exact file/symbol fix and a positive and negative regression scenario.
-- [verification.md](verification.md) - fixed context, method, evidence classes, verification matrix, and what this audit does **not** establish.
+| Id | Severity | Finding |
+|---|---|---|
+| NH-H1 | High | `get_shared_market` publishes two different `remainingCapacityPct` values for the same service/week (top-level `contractorCapacity` omits the NPC arena share). |
+| NH-M1 | Medium | The pooled-occupancy NAV adjustment is applied in `scoreFarmRun`/`navFor`/`get_nav_breakdown` but not in `computeNav`-based NAV surfaces (`navSnapshot`, credit/covenant, terminal settlement payout). |
+| NH-L1 | Low | The "elevator slot fully booked" alert is unreachable because pooled NPC `bookedUnits` is capped below `capacityUnits` by the farm reservation. |
+| NH-L2 | Low | `get_competitors` is read-only and cannot name a refusal; the `SLOT_FULL` recovery path lives on `schedule_delivery` / `haul_load` only. |
 
-## Entity facts used (seed `1`)
+Historical finding IDs NH-01 … NH-05 (from the pre-remediation reports) were
+used only as hints and are not treated as establishing current status. The
+previously reported "unexported symbol" findings are dismissed: `get_competitors`
+is a registry tool name (not an exported function) and `elevatorSlots` is
+intentionally module-private.
 
-- Catalog row: 640 acres, `starting_nav_cents` 420,000,000, crops corn/soybean/winter wheat, crew 3, 6 machines, contractor capacity 35%, `conservative`, provenance estimate/low.
-- Opening (source-derived arithmetic, not probed): jitter `0.319065`; NAV `422,680,142` cents; standing `52`; cash `92,989,631` cents.
-- Shared elevator: Hansen books `1,750` of a `6,000`-unit NPC total against a `5,000`-unit daily capacity.
+## Method
+
+- Read the design docs directly: `lat.md/events-markets.md`,
+  `lat.md/machinery-labor.md`, `lat.md/marketing-channels.md`,
+  `lat.md/enterprise-economics.md`, `lat.md/runner-scripts.md`,
+  `lat.md/scoring.md`, `lat.md/tools.md`, `lat.md/tool-plumbing.md`,
+  `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, plus root `README.md`
+  and `CHANGELOG.md`. The `plans/` and `deferred/` trees were not consulted.
+- Traced each stage from `TOOL_REGISTRY` → `providerVisibleTools` /
+  `exportToolSchemas` → `availableToolsForState` → `normalizeToolArgKeys` /
+  `validateToolArgs` → `invokeTool` → handler → engine helper → tick system →
+  persisted state / invariants → observation / alert → NAV settlement.
+- Evidence classes: all checks are `source-verified` unless explicitly labelled
+  `committed-artifact` (existing test files, read but not executed) or
+  `historical` (prior report ids). No `runtime-probed` claims were made.
+
+## Report contents
+
+- [stage-01-catalog-identity.md](stage-01-catalog-identity.md)
+- [stage-02-live-arena.md](stage-02-live-arena.md)
+- [stage-03-public-view-slots.md](stage-03-public-view-slots.md)
+- [stage-04-scoring-effect.md](stage-04-scoring-effect.md)
+- [stage-05-reachability.md](stage-05-reachability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

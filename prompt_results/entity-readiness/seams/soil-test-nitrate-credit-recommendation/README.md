@@ -1,39 +1,91 @@
-# Soil test → nitrate credit → N recommendation seam audit
+# Soil-test → nitrate credit → N recommendation → fertiliser → quality
 
-- Prompt: `prompts/plan-prompt/seams-04-soil-test-nitrate-credit-recommendation.md`
-- Scope: the three-entity seam in which a soil test's measured nitrate becomes a freshness-weighted credit, then an authoritative N recommendation, then a fertiliser application and finally crop quality.
-- Evidence frame (recorded, not executed): seed 1, `standard` ruleset, default opening scenario, 365-day horizon. No fixed-seed dispatcher probe was authorized or run; runtime behavior was **not re-probed**.
-- Method: source-first static audit of the current tree. Material claims are labelled **source-verified**; prior-report text is **historical**. No **runtime-probed** or **committed-artifact** claim is made.
+Audit of the three-entity seam named in
+`prompts/plan-prompt/seams-04-soil-test-nitrate-credit-recommendation.md`,
+re-derived from current source on 2026-12-29.
 
-## Overall verdict
+## Audit settings
 
-**Partially functional.**
+| Setting | Value |
+|---|---|
+| Seed | 1 (default reference seed) |
+| Ruleset | standard (engine defaults, `src/farmbench/engine/run-config.ts`) |
+| Opening scenario | `buildStartingState(catalog)` default opening (field `F-001`, soil nitrate 55 kg/ha) |
+| Horizon | 365 days × 4 phases/day (1,460 ticks) |
 
-The public surface is exposed and reachable, the result is state-bound and fails closed while pending, the settlement function stamps a one-shot marker, and the credited N demonstrably reaches sufficiency/quality/grade. But the seam cannot prove the same measured nitrate is not counted multiple times: Night settlement tops the soil pool back up to its own measurement (phantom N) and neither the advice nor the order path checks the settlement stamp, so the same measurement is also subtracted from the N rate. The "authoritative" credit authority is split three ways — advice uses a 30-day, growth-gated freshness factor on the weighted credit; the fertilizer work order uses the raw measured value with a separate 60-day decay and no growth gate; settlement uses the 30-day factor gated on the field stand.
+## Verdict
 
-- **Technical support:** 1 Critical, 2 High, 2 Medium, 1 Low source-verified findings. The one-shot settlement stamp itself works; the consumers of the credit do not honour it.
-- **Economic result:** not established. No 365-day run was executed, so no NAV, profit, or input-cost claim is made. The audit establishes arithmetic defects/impossibilities only, not runtime success.
+**Partially functional** — source-verified only.
 
-## Stage index (one document per prompt §3 stage)
+- **Technical support: Partially functional.** The state-derived
+  measurement (`createSoilTestRecord`), the freshness-weighted credit
+  (`soilTestNitrateCredit`) and the one-shot Night settlement
+  (`settleSoilTestNitrateCredits`) exist and are wired, but the same
+  measured nitrate is credited twice (the settlement tops the soil pool up
+  toward the measured stock *and* the recommendation subtracts the same
+  measurement) and the freshness factor is computed by two different rules
+  in the advice/settlement path and the fertiliser order path.
+- **Economic result: not re-probed.** No fixed-seed dispatcher run was
+  performed, so no NAV, cash, yield or profit claim is made. A
+  source-derived arithmetic illustration of the double count is in the
+  stage-2 and stage-3 documents.
 
-| # | Seam-specific stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Measurement authority | Pass (with caveat) | [stage-1-measurement-authority.md](stage-1-measurement-authority.md) |
-| 2 | One-shot credit | Partial | [stage-2-one-shot-credit.md](stage-2-one-shot-credit.md) |
-| 3 | Recommendation authority | Fail | [stage-3-recommendation-authority.md](stage-3-recommendation-authority.md) |
-| 4 | Application | Partial | [stage-4-application.md](stage-4-application.md) |
-| 5 | Quality and grade | Partial | [stage-5-quality-and-grade.md](stage-5-quality-and-grade.md) |
+## Evidence classes
 
-Supporting documents: [findings-and-fixes.md](findings-and-fixes.md) (severity-ranked findings, exact file/symbol fixes, positive/negative regression scenarios, and "Resolved since prior audit") · [verification.md](verification.md) (what was checked, labels, and limits).
+- `source-verified` — read from the current `src/` and `lat.md/` tree on
+  2026-12-29.
+- `committed-artifact` — committed file read (not executed), e.g. the
+  committed unit-test source or a prior audit report.
+- `runtime-probed` — **none** in this pass.
+- `historical` — carried from a prior audit; used only for context, never
+  to establish current status.
 
-## Applicable-gate summary (prompt §3 gate list)
+A source-only audit can establish a defect or an impossibility; it cannot
+establish that a dispatcher path succeeds at runtime.
 
-| Gate | Status | Basis (source-verified) |
-|---|---|---|
-| Exposed | Pass | `soil_test`, `get_soil_report`, `get_corn_mrtn_n_rate_band`, `fertilise_field` are registered, phase-appropriate, schema-bearing and not `placeholder`/`agentSafe:false`. |
-| Reachable | Pass | Real field + cash; `soilTestTurnaroundDays` → 1/2/3 business days via `addSoilTestBusinessDays` (weekends skipped). |
-| Executed | Partial | Result written to `field.soilTests`; cash + ledger posted. No work order binds sampling labour; labour is optional (F-05). |
-| Effective | Fail | Credit is freshness-weighted but the settlement top-up and the split credit authority break effect correctness (F-01, F-02, F-03). |
-| Observable and recoverable | Pass | Credit disclosed on `get_soil_report`/`soil_test`; pending results fail closed (`soilTestResultAvailable`). |
-| Settled and durable | Partial | `nitrateCreditSettlement` stamp is one-shot per record and invariant-checked, but a second test can re-credit the same nitrate (F-01). |
-| Repeatable and economical | Partial | Work order is idempotent and posts expense once, but repeated tests can re-top-up the pool (F-01); sampling labour skippable (F-05). |
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-1-measurement-authority.md](stage-1-measurement-authority.md)
+- [stage-2-one-shot-credit.md](stage-2-one-shot-credit.md)
+- [stage-3-recommendation-authority.md](stage-3-recommendation-authority.md)
+- [stage-4-application.md](stage-4-application.md)
+- [stage-5-quality-and-grade.md](stage-5-quality-and-grade.md)
+
+## Gate summary
+
+| Stage | Exposed | Reachable | Executed | Effective | Observable | Settled & durable | Repeatable & economical |
+|---|---|---|---|---|---|---|---|
+| 1 Measurement authority | partial (read field filter dropped, STN-06) | yes | yes | yes | yes | yes | n/a |
+| 2 One-shot credit | n/a (engine-only) | yes | yes | **no** (STN-01) | partial (STN-08) | yes | yes |
+| 3 Recommendation authority | yes | yes | n/a (advisory) | **no** (STN-02) | yes | n/a | n/a |
+| 4 Application | yes | yes | yes | partial (STN-02/STN-03) | yes | yes | yes |
+| 5 Quality and grade | yes | yes | yes | yes (via soil pool) | partial | yes | yes |
+
+## Resolved items (not re-reported as open)
+
+Per the current implementation notes, these were checked and are **not**
+open findings in this report:
+
+- `createSoilTestRecord` derives composites from `field.soil` with no
+  caller nitrate input, and freshness weighting (`soilTestNitrateCredit`)
+  is live — source-verified, `src/farmbench/engine/soil-test.ts:355` and
+  `:490`.
+- `stripTrialAlerts` publishes the Night-coupled cadence from
+  `observe-alerts.ts` — source-verified, declared at
+  `src/farmbench/engine/strip-trials.ts:409` and consumed at
+  `src/farmbench/engine/observe-alerts.ts:3428`.
+- `zoneStandPlanterParity` is defined in `crop-zones.ts` with no caller
+  outside its module — source-verified,
+  `src/farmbench/engine/crop-zones.ts:625`.
+
+## Method
+
+- Every cited `src/...ts#symbol` was resolved against the current tree;
+  identifiers were counted across `src/` and `tests/`.
+- `lat.md/precision-agronomy.md`, `lat.md/nutrient-herd-detail.md`,
+  `lat.md/crops.md`, `lat.md/validity-evidence.md`,
+  `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`,
+  `README.md` and `CHANGELOG.md` were read first.
+- No source, test, catalog, config or `lat.md/` file was modified.

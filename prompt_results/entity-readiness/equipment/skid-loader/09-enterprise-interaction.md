@@ -1,27 +1,45 @@
-# Stage 9 — Interaction with the enterprise it serves (structures, storage, contractors)
+# Stage 9 — Interaction with storage and the enterprise it serves
 
-**Stage verdict: Fully functional**
+**Verdict for this stage: partially functional (source-verified).** The
+structure-repair consumer and spoilage link are real; the contractor fallback is
+missing (F-03).
+
+## Requirement
+
+The loader's output is fixed-asset resilience: `construct` restores structures
+that protect stored grain. `repair_structure` must be a real consumer of a
+loader-bound construction job; structure repair restores condition and resale;
+a failed bin/silo raises spoilage by 0.25; `storageCapacityAvailable` and
+`hire_contractor` give the downstream read and a fallback.
 
 ## Evidence matrix
 
-| Claim | Source symbol / location | Evidence class | Result |
-|---|---|---|---|
-| `repair_structure` is a real consumer of a loader-bound construct job | `src/farmbench/tools/registry/machinery-repair.ts#repair_structure` lines 522–560 (`lastConstructWorkOrderId`, `lastConstructMachineId`, `constructReady`) | source-verified | Pass (struct-spread resolved) |
-| Structure repair restores condition and resale | `machinery-repair.ts` lines 588–618; `src/farmbench/engine/infrastructure-assets.ts#applyStructureConditionWrite` (line 540) | source-verified | Pass |
-| Failed bin/silo raises spoilage 0.25 each | `infrastructure-assets.ts#FAILED_BIN_SPOILAGE_STEP = 0.25`, `#failedStorageSpoilageFactor` (lines 1188–1226) | source-verified | Pass |
-| `storageCapacityAvailable` provides the downstream read | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`; used by refuel/unload and storage tools | source-verified | Pass |
-| `hire_contractor` provides the downstream fallback | `src/farmbench/tools/registry/machinery/hire-contractor.ts`; gated by external-labor policy in `availableToolsForState` (registry.ts line 1071) | source-verified | Pass |
-| No structure is repaired by a job the loader never performed | `repair_structure` requires a *complete* construct order whose id equals `structure.lastConstructWorkOrderId` and whose machine has `construct` capability | source-verified | Pass |
-| Storm damage capped at 40% | `infrastructure-assets.ts#MAX_STORM_STRUCTURE_DAMAGE_PCT = 40` (line 123) | source-verified | Pass |
+| Gate | Status | Evidence class | Source symbol | Note |
+|---|---|---|---|---|
+| Construct changes structure condition | pass | source-verified | `infrastructure-assets.ts#applyStructureConstruction` | +10, resale recomputed, `constructReady` true |
+| `repair_structure` consumes loader job | pass | source-verified | `src/farmbench/tools/registry/machinery-repair.ts#repair_structure` | requires a completed construct order as the last construct; machine present, delivered, serviceable, capable of `construct` |
+| Repair restores condition/resale | pass | source-verified | same; `#applyStructureConditionWrite` | condition + gain (≤25), resale from stable full-condition basis |
+| Failed bin/silo spoilage +0.25 | pass | source-verified | `src/farmbench/engine/infrastructure-assets.ts#FAILED_BIN_SPOILAGE_STEP`, `#failedStorageSpoilageFactor` | used in Night shrink (`market-system.ts`) and `crop-quality.ts`; capped at 2× |
+| Storage capacity read | pass | source-verified | `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` | consumed by harvest/storage/forage paths |
+| Failed structure clears on repair | pass | source-verified | `infrastructure-assets.ts#clearLinkedStorageFailure` | only when condition ≥ 100 |
+| Contractor fallback for construct | **missing** | source-verified | `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_SERVICE_FOR_OPERATION`, `#CONTRACTOR_SERVICE_IDS`; `tools/registry/machinery/hire-contractor.ts#hire_contractor` | no construct/construction service; only harvest, spray, haul, till, plant, tiling, baling, trucking |
 
-## Complete loop trace
+## End-to-end trace
 
-- **Exposed.** The loader's "output" is not a sale tool but a state change consumed by `repair_structure` (order 46.5, domain `machinery`) and the storage read `get_inventory`/`get_observation` (`storageCapacityAvailable` downstream). `hire_contractor` (order 72) is the fallback capacity when the loader is unavailable and external labor is allowed.
-- **Reachable.** A structure repair is reachable only after `start_work_order` + `activate_work_order` produce a *complete* `construct` order on that structure, persisted as `structure.lastConstructWorkOrderId` by `applyStructureConstruction`. The bound machine must be delivered, not grounded/out-of-service/laid-up, and catalog-capable of `construct`. Without that chain the tool returns `PRECONDITION_FAILED` naming `start_work_order` and `activate_work_order`.
-- **Executed.** `applyFieldOperationCompletion` (crop-operations.ts line 1605) calls `applyStructureConstruction` on the completed order, which raises `condition` by `CONSTRUCT_CONDITION_GAIN_PCT = 10`, recomputes resale from the stable full-condition basis, and stamps the construct metadata. `repair_structure` then charges from the same basis, applies `applyStructureConditionWrite`, reduces `stormDamagePct` and clears linked storage failure at full condition.
-- **Effective.** A grain bin/silo that was at/below `STRUCTURE_FAILED_CONDITION_PCT` and contributing `FAILED_BIN_SPOILAGE_STEP = 0.25` to Night shrink loses that penalty once restored; `storageCapacityAvailable` then reports usable capacity for stored lots. The structure's condition/resale feed the `structures` NAV bucket.
-- **Observable and recoverable.** `get_observation.infrastructure.structures` publishes each structure's `condition`, `resaleValueCents`, `stormDamagePct`, `floodProtected`, `cause` and `enablingTool`. The unified asset watch (`AssetWatchView`, `projectAssetWatch`) attributes paused orders to durable assets. Refusals are specific and non-destructive.
-- **Settled and durable.** Structure condition/resale writes persist in `state.structures` and registered-infrastructure seams; scoring prices the written-down condition once (`applyStructureWeatherDamage` / `structureResaleValueAtCondition`). No cash posts from the construct work itself; the repair tool posts its own balanced cost. Post-invoke and phase-boundary invariants validate stored-lot/structure compatibility.
-- **Repeatable and economical.** A second construct order on the same structure raises condition again until 100; `lastConstructWorkOrderId` blocks replay of the same order. Storm damage re-accumulates on later storms up to the 40% cap. Contractor fallback is available when the loader is down and external labor is enabled. No runtime probe was performed.
+- Loader `construct` work order completes and applies +10 condition to the
+  target structure; `constructReady` marks the structure "loader-repaired".
+- `repair_structure` then pays cash to restore additional condition up to 25
+  points per call, on the same full-condition basis that NAV uses, and clears
+  the storage-failure link when the structure returns to 100.
+- A failed `grain_bin`/`silo` asset causes Night storage shrink to multiply by
+  1.25 for the affected structure; the harvest/storage paths already read
+  `storageCapacityAvailable` to bound inflow. So the economic consequence of not
+  repairing is higher spoilage and lower fixed-asset NAV.
+- **No fallback**: `hire_contractor` cannot perform construct work, so an
+  agent without a loader (or with a broken one) has no paid alternative to
+  restore a structure; the only path is to buy/repair a loader. This is
+  recorded as F-03 (Medium).
+- **Policy limit**: one construct job per structure per crop year plus the
+  25-point repair cap means a structure at/below the 20% failure threshold
+  requires multi-year recovery (F-05).
 
-**Bottom line:** The loader's construction output is a genuine, persisted structure improvement that gates downstream storage protection and resale; no structure can be repaired by a job the loader did not perform.

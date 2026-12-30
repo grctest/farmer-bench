@@ -1,69 +1,86 @@
-# Stage 2 — Quote and delivery
+# 02 — Quote and delivery
 
-**Verdict: WORKS-WITH-GAPS.**
-**Evidence: source-verified; runtime-probed: none** (fixed-seed dispatcher probe skipped).
+**Stage goal:** `fuelDeliveryCostCents` prices a `refuel` order, posts its cost,
+and lands the fuel on the right day in the right tank.
 
-## Design contract (committed-artifact)
+## What works
 
-`lat.md/machinery-labor.md#Fuel and logistics`: `FUEL_DELIVERY_FEE_CENTS_PER_L`
-(15), two non-stacking tiers (1,000 L → 5%, 500 L → 2%), `fuelDeliveryCostCents`
-prices a delivered quantity, `refuelTank` fills the 2,000 L yard tank, and the
-shared `dieselQuoteCentsPerL` supplies the catalog/shock/macro base.
+`refuel` (`src/farmbench/tools/registry/machinery-logistics.ts:774`) is the one
+tool entry for both the yard order and the machine draw, and both paths use the
+shared quote.
 
-## What works — live caller chains
+1. **Quote = published formula.** For a yard order (`refuel` with no
+   `machineId`, `orderYardFuel` at `machinery-logistics.ts:1318`):
+   - 100 L → `13500 c` (135.00 c/L, no discount) — `probe-02`
+   - 500 L → `66150 c` (132.30 c/L, 2% = 1350 c) — `probe-02`
+   - 1000 L → `128250 c` (128.25 c/L, 5% = 6750 c) — `probe-02`
+   - matches `fuelDeliveryCostCents(litres, 120)`:
+     `litres × (120 + 15) × (1 - tier)` (`fuel-pricing.ts:42`).
+2. **Ledger posting matches the quote exactly.** The yard order debits
+   `prepaid_expenses` and credits `cash` for the same `costCents`
+   (`probe-02`: `POST-000002`, 13500/66150/128250 respectively).
+3. **Arrival lands on the right day.** The scheduled record carries
+   `dueDay = day + 1` (`nextMorning`), and after the morning tick the diesel lot
+   appears with `quantity = ordered` and `valueCents = amountCents`:
+   - `FUEL-LOT-0-YARD` 100 L / 13500 c arrives on day 2 morning,
+   - `FUEL-YARD-0` is removed from `scheduled`,
+   - a `FUEL_DELIVERED` notice is published (`probe-02`).
+   The arrival posting is `inventory` debit / `prepaid_expenses` credit
+   (`machinery-system.ts:1198#deliverDueFuel`, `probe-04` `POST-000009`).
+4. **Right tank.** The lot carries `storageStructureId: 'fuel_tank'` and the
+   yard ceiling is enforced: with 1000 L on hand, a 1000 L order fills to 2000 L
+   (`OK`) and a further 1 L order is refused `TANK_CAPACITY`
+   (`probe-05`; `machinery-logistics.ts:1354`).
+5. **Pump is separate and exact.** `source: 'pump'` charges
+   `quote + 20 c/L` and debits `fuel_expense` / `cash` — 100 L at 140 c/L =
+   14000 c (`probe-02`).
+6. **Machine draw from yard stock** debits `fuel_expense` / `inventory` at the
+   lot's FIFO book value (`probe-03`: 100 L → 12000 c at 120 c/L; `probe-04`:
+   same).
+7. **Fill clamp.** A 300 L request into an empty 250 L tank returns
+   `litres: 250` and `fuelTankL: 250`; the clamp is the shared `refuelTank`
+   helper (`probe-05`, `machinery-logistics.ts:929`).
+8. **Day-365 horizon guard.** A delivery that would fall into year 2 is refused
+   `LIMIT_REACHED` (`deliveryOutsideHorizon`, `machinery-logistics.ts:1214`).
 
-- `engine/fuel-pricing.ts#fuelDeliveryCostCents` (:42–55) computes
-  `litres × (max(120, dieselCentsPerL) + 15) × (1 − fuelBulkDiscountRate(litres))`.
-  Live callers:
-  - `tools/registry/machinery-logistics.ts#refuelToolEntry` — yard shortfall quote
-    at :1013, and via `#scheduleFuelDelivery` at :1263 and `#orderYardFuel` at :1364.
-  - `tools/registry/storage.ts` (:622, :680), `tools/registry/infrastructure.ts` (:788),
-    `engine/drying.ts` (:1051), `engine/power-system.ts` (:375),
-    `engine/automation-effects.ts` (:879).
-- **Quote matches ledger posting.** In `#scheduleFuelDelivery`
-  (`machinery-logistics.ts:1241–1320`) `costCents = fuelDeliveryCostCents(litres, dieselCentsPerL)`
-  (:1263) is posted as `prepaid_expenses` debit / `cash` credit (:1273–1285) and
-  stored as `scheduled[].amountCents` / `quantity`; the same `costCents` is echoed
-  in `data.delivery` and `data.quotedDeliveryCents` (:1135, :1141). No second
-  price is derived for the ledger.
-- **Lands on the right day and tank.** Yard restock without a machine goes through
-  `#orderYardFuel` (:1323–1398) with next-morning `dueDay = day + 1`
-  (`#nextMorning`, :1189–1198) and a `TANK_CAPACITY` guard against
-  `YARD_TANK_CAPACITY_L` (:1345). `engine/machinery-system.ts#deliverDueFuel`
-  (:1124–1207) runs on morning ticks, posts `inventory` debit /
-  `prepaid_expenses` credit and mints an inventory lot with `inventoryLotId`,
-  `quantity`, `valueCents = amountCents` and `fuelGrade: 'summer'`.
-- The base quote is shared: `refuelToolEntry` calls
-  `engine/machinery.ts#dieselQuoteCentsPerL` (:845–853) before any delivery price,
-  matching `lat.md/machinery-labor.md#Fuel and logistics`.
-- `#refuelTank` (`machinery.ts:613–643`) is a live clamp helper, called inline at
-  `machinery-logistics.ts:954` (pump) and `:1064` (yard) as
-  `refuelTank(0, tankBefore + fill, capacity)`; the space/fill computation itself
-  is inline in the tool (:903–917). Not a dead helper, but the fill logic is
-  duplicated at the caller.
+## What is broken or missing
 
-## What is broken or missing for the agent
+- **F2 — a machine `refuel` with an empty yard returns `OK` while delivering
+  0 L.** In `probe-02`, with all diesel lots removed and
+  `row_crop_tractor_150` at 0 L, `refuel {machineId, litres: 100, source:'yard'}`
+  returned `code: 'OK'`, `litres: 0`, `fuelTankL: 0`, `usableL: 0`, and only
+  scheduled a next-morning delivery to the yard. An agent that reads only the
+  code sees success and will be refused `FUEL_EMPTY` on the next `activate`.
+  The data does carry `delivery` and `litres: 0`, so it is recoverable, but the
+  code is misleading; the delivery also does **not** auto-fill the machine, so a
+  second `refuel` is required next day.
+- **F3 / F8 relate to the delivery quote** — see [findings-and-fixes.md](findings-and-fixes.md).
+- The observation quote (`v6.fuel.quoteCentsPerL`) is computed **without** the
+  catalog diesel row (`observe.ts:413`), so the published quote is the 120 c/L
+  fallback even if the catalog base changes. Today the catalog base is 120
+  (`catalog/data/products/fuel.json`), so the written numbers agree.
+- Delivery is prepaid immediately but arrives next morning; there is no
+  "deliver now" or "pending delivery litres" field on `get_machinery_status`
+  (only in `v6.fuel.pendingDeliveries`), so `get_machinery_status` alone cannot
+  explain why a tank remains empty after an `OK` refuel.
 
-- **H1 (cross-reference, stage 6).** The yard draw at `machinery-logistics.ts:1079–1097`
-  posts `fuel_expense` debit / `inventory` credit for `consumedValueCents` after
-  `#consumeDiesel` (:1430–1480) reduces the physical lots; the later work-order
-  burn credits `inventory` again. The quote/delivery seam itself is correct; the
-  book is not.
-- **M5 — fractional shortfall can throw instead of scheduling a delivery.**
-  `litres` is validated as a safe integer (:809), but `space = capacity − tankBefore`
-  (:903) and `tankBefore` is written with hundredth-litre rounding after burn
-  (`machinery.ts#fuelBurnAgainstReserve`, :1506; `machinery-system.ts:515/526`), so
-  `fill = Math.min(litres, space)` (:917) can be fractional. When yard stock is
-  below that fractional fill, `shortfall = fill − fromYard` (:995) is fractional
-  and `fuelDeliveryCostCents(shortfall, …)` (:1013) throws `RangeError`
-  (`fuel-pricing.ts:46` requires a non-negative safe integer). The precondition is
-  reachable once opening 1,000 L is drawn down while a machine tank is partially
-  burned.
-- **M3/M2 (cross-reference).** The burn re-derives a bulk tier on its own quantity
-  rather than conserving the delivered lot price; see stages 3/6.
+## Fixes
 
-## Fix (summary; full fix in findings-and-fixes.md)
+- Return a non-`OK` code (e.g. `FUEL_DELIVERY_SCHEDULED`) or add
+  `pendingDeliveryLitres`/`tankUnchanged: true` to the machine-refuel response
+  when `fromYard === 0` and `shortfall > 0`, and document that the delivery
+  lands in the yard, not the tank (`machinery-logistics.ts` around the shortfall
+  branch, ~line 1140). See F2.
+- Pass the catalog diesel product into `observe.ts:413`
+  (`dieselQuoteCentsPerL`) and into `observe.ts`'s `fuel` block. See F6.
+- Reuse the `pendingDeliveries` list in the `get_machinery_status` machine row
+  (or at least surface a top-level `pendingFuelDeliveries` count) so the two
+  orientation tools agree. See F8/F5.
 
-Round `fill`/`shortfall` to whole litres before pricing (or relax
-`fuelDeliveryCostCents` to integer-cent arithmetic on fractional litres) and keep
-the quoted cents as the single amount posted and echoed.
+## Evidence
+
+- `probes/probe-02-quote-delivery.seed1.out` — quote ladder, ledger, arrival,
+  pump price, empty-yard machine refuel.
+- `probes/probe-04-cost-posting.seed1.out` — prepaid → inventory → fuel_expense
+  chain.
+- `probes/probe-05-economy.seed1.out` — yard capacity and tank clamp.

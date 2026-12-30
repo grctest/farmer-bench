@@ -1,31 +1,86 @@
-# Stage 8 — Failure modes and recovery (term loan)
+# Stage 8 — Failure modes and recovery
 
-Verdict: **Partially functional (findings TL-B, TL-C, TL-D)**. Claims are **source-verified**; runtime not re-probed.
+## Scope
 
-## Evidence matrix
+Enumerate insufficient cash, ineligible collateral, a missed notice, a covenant breach, a
+caller-forged price, a duplicate settlement and a blocked sale. Verify each rejection is
+specific, non-destructive and recoverable without minting cash.
 
-| Failure mode | Rejection / recovery evidence | Result |
-|---|---|---|
-| Insufficient cash (voluntary repay) | `repay_term_loan` returns `INSUFFICIENT_FUNDS` with `cashCents`, `requiredCents`, `shortfallCents`, `enablingTool: 'borrow_operating_line'` (`finance.ts:687-699`); engine `repayTermLoan` throws `FarmBenchError('INSUFFICIENT_FUNDS', ...)` (`finance.ts:872`). State unchanged; no cash minted. | Pass |
-| Insufficient cash (guarantee fee) | `request_credit` returns `INSUFFICIENT_FUNDS` before any ledger write (`finance-credit.ts:455-470`). | Pass |
-| Ineligible collateral | `pledge_collateral` → `INELIGIBLE_COLLATERAL` (needs `record_warehouse_receipt`) and `UNKNOWN_COLLATERAL` (`finance-credit.ts:818-845`). `request_credit`'s `collateralId` path validates only non-blank (`lender.ts:651`) and records the pledge at Night unchecked (`finance.ts:1000`). | **Partial — TL-B** |
-| Missed notice / notice deadline | `request_emergency_micro` cross-year notice (`finance.ts:805-820`); `CREDIT_DISBURSED` notice (`finance.ts:1032`); covenant notices (`lender.ts:1201/:1242`). No notice for Night auto-draw or term-loan default. | **Partial — TL-C, TL-D** |
-| Covenant breach | `checkLenderCovenants` posts `COVENANT_WAIVER` with `cureByDay = 313` (`lender.ts:1204-1209`) and `COVENANT_DEFAULT` after the cure window (`:1242`); `get_lender_status` discloses `nextCovenantCheckDay`. | Pass |
-| Caller-forged price / rate | `CREDIT_RATE_TENOR_ARG_KEYS` echoed (`finance-credit.ts:233-237`); `get_credit_status` echoes unless `whatIf` (`finance.ts:1376`). `premiumRate` silently ignored / `premiumCents` falsely whitelisted. | **Partial — TL-A** |
-| Duplicate settlement | `ALREADY_CLOSED` via `termLoanRepaidKey` (`finance.ts:662-674`, `:832`); `ALREADY_REFINANCED` with `-refi-` guard (`:760-779`); `term_loan_default_settled:<id>` prevents repeat default (`:663-666`); `issueTermLoan` duplicate-id `TypeError` (`:455`). | Pass |
-| Blocked sale | `SALE_REQUIRES_LIEN_RELEASE` with `pay_off_lien`/`release_lien` enabling tool (`lender.ts:844-914`); every consumed-lot outlet calls the shared guard (Stage 5); `pay_off_lien` → `release_lien` → sale is a working recovery chain (`finance-credit.ts:998/:898`). | Pass |
-| Rating-D / underwriting denial | `creditProductAvailable` returns `NO_NEW_CREDIT` (`credit.ts:785`); `request_credit` returns `CREDIT_DENIED` with specific reason and enabling tool (`finance-credit.ts:358-377`). | Pass |
-| Horizon miss | `LEAD_TIME_EXCEEDS_HORIZON` with `nextApplicationDay` (`finance-credit.ts:391-409`), no fee posted. | Pass |
+## Matrix
+
+| Failure | Tool / trigger | Code | State effect | Recovery |
+|---|---|---|---|---|
+| Bad product / non-integer / non-positive amount | `request_credit` | `VALIDATION_ERROR` | none | pass a valid requestable product and integer cents |
+| Duplicate pending disbursement | `hasPendingCreditDisbursement` | `DUPLICATE_CREDIT_REQUEST` | none | wait for or inspect the scheduled item (`get_credit_status`) |
+| Second request in the year | `credit_request:<product>:<year>` | `DUPLICATE_CREDIT_REQUEST` | none | next crop year |
+| Ineligible rating `D` / storage / supplier hold / government gate | `creditProductAvailable` / `creditDecision` | `CREDIT_DENIED` with reason `NO_NEW_CREDIT`, `RATING_TOO_LOW`, `NEW_STORAGE_REQUIRED`, `SUPPLIER_HOLD`, `COMMERCIAL_DENIAL_REQUIRED`, `NO_COMMERCIAL_DENIAL`, `FILING_REQUIRED` | commercial denials write `commercial_denial:<product>` (intentional) | satisfy the named prerequisite |
+| Insufficient cash for down payment / guarantee fee | `request_credit` | `INSUFFICIENT_FUNDS` with `requiredCents`/`shortfallCents`/`enablingTool: borrow_operating_line` | **returns original state** (feeLedger is discarded) | fund cash first |
+| Disbursement beyond horizon | `LEAD_TIME_EXCEEDS_HORIZON` | none (resolved TL-04) | apply earlier in the year |
+| Repayment more than cash / unknown loan | `repay_term_loan` | `INSUFFICIENT_FUNDS` / `UNKNOWN_LOAN` / `ALREADY_CLOSED` | none | `borrow_operating_line`; check `get_credit_status` |
+| Missed maturity | `serviceDueTermLoans` (Night) | `recordLoanDefaultConsequences` + `defaultedLoanId` + `term_loan_default_settled:<id>` | rating +1 tier, lender score −25, loan quarantined; `bankruptcyReason` = `loan_default` | repay before the Night on the due day; after default the run is terminal |
+| Covenant breach | `checkLenderCovenants` at day 306 | `COVENANT_WAIVER` (waiver fee + day-313 cure) → `COVENANT_DEFAULT` if uncured | waiver fee balance post; rating/reputation on default | cure before the cure day (only if the check runs — `TL-08`) |
+| Caller-forged rate / prime / tenor / filing flag | `request_credit`, `get_credit_status` | keys echoed in `ignoredArgs`; `whatIf` is read-only | none | none needed |
+| Duplicate settlement | `settleDueCreditDisbursements` removes the scheduled item; `termLoanRepaidKey`; `term_loan_default_settled` | one loan per id (`issueTermLoan` dedupe) | `offset` | `get_credit_status` |
+| Blocked sale of pledged collateral | `lienSaleGuard` / `lienSaleStatusForLot` at sale outlets | `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool: pay_off_lien` → `release_lien` | none | `pay_off_lien` then `release_lien` |
+
+The down-payment/guarantee shortfall path is non-destructive: the handler builds
+`feeLedger` locally before returning the untouched `state` on refusal, so no partial
+post survives.
+
+## Specific defects
+
+- **TL-14 (Medium) — defaulted-loan refinance escape.** `refinance_loan`
+  (`src/farmbench/tools/registry/finance.ts#financeToolEntries`) refuses only when
+  `state.finance.defaultedLoanId === loan.id`. `serviceDueTermLoans` records every
+  default in `funds['term_loan_default_settled:<loanId>']` but sets `defaultedLoanId`
+  only for the first one. With two loans defaulting on the same Night (possible because
+  the loop continues after a default), the second can be refinanced by the handler,
+  replacing it with a new maturity and escaping the quarantine forever while
+  `termLoanDefaultSettled` still marks it. Fix: replace the check with
+  `termLoanDefaultSettled(state, loan.id)` (export that helper from `finance.ts`) and
+  return `VALIDATION_ERROR` with the same wording.
+  Regression: positive — construct two loans, default both on the same Night, assert
+  `refinance_loan` on the second returns `VALIDATION_ERROR` with unchanged state;
+  negative — a non-defaulted loan still refinances with `OK`.
+
+- **TL-15 (Low) — repayment split always reports principal.** `settleDueCreditDisbursements`
+  calls `issueTermLoan` without setting `principalCents`, and `issueTermLoan` has no
+  parameter for it; `repayTermLoan` falls back to `principalCents ?? balanceCents`, so
+  every cent of every repayment on a credit-product loan is reported as principal and
+  `interestPortionCents` is 0. The interest/principal split therefore cannot distinguish
+  capitalised interest from principal.
+  Fix: add `principalCents?: number` to the `issueTermLoan` argument or set it in
+  `settleDueCreditDisbursements` (initial balance), and carry it through `refinance_loan`
+  with the capitalised fee counted as interest.
+  Regression: positive — after one accrual night, a full repayment reports
+  `interestPortionCents` equal to the accrued interest; negative — a fresh loan whose
+  `principalCents` is set still reports its principal correctly.
 
 ## Complete trace
 
-- **Public tool / action / schema**: `repay_term_loan`, `refinance_loan`, `request_credit`, `request_emergency_micro`, `pay_off_lien`, `release_lien`, `pledge_collateral`, `get_credit_status`, `get_lender_status`.
-- **Registration and availability predicate**: all registered once in finance domain, phase `M/A/E` except the `'*'` reads; no hidden prerequisite.
-- **Handler / engine mutation**: rejection branches return `state` unchanged or marker-only; success branches post balanced entries through `applyEffects`/`postLedgerEntry`.
-- **Scheduler/Night caller**: `serviceDueTermLoans`/`interestAccrualNight` for missed deadlines; all other failures are synchronous tool calls.
-- **Persisted state and invariants**: rejection never breaks `assertFinance` ledger/loan equality; `defaultedLoanId` must name a live loan (`invariants.ts:1292`).
-- **Observation/alert**: rejection codes are registered (`tool-codes.ts`) and classified non-harness (`toolStatusForCode`); missing notices are TL-C/TL-D.
-- **Ledger/NAV settlement**: no mutation on rejection; partial repayment posts `min(requested, balance)` once.
-- **Evidence class**: **source-verified**; no runtime probe.
+| Element | Detail |
+|---|---|
+| Public tools | `request_credit`, `repay_term_loan`, `refinance_loan`, `release_lien`, `pay_off_lien` |
+| Handler | inline handlers; `creditAliasInvoke` for aliases |
+| Engine mutation | `postLedgerEntry`, `issueTermLoan`, `repayTermLoan`, `recordLoanDefaultConsequences` |
+| Night | `serviceDueTermLoans`, `checkLenderCovenants` |
+| Persisted state | `programsState.applications/funds`, `finance.termLoans`, `defaultedLoanId` |
+| Observation / alert | notice-to-tool map routes each notice code; `get_lender_status` |
+| Ledger / NAV | every mutation is a balanced posting or a pure marker; no mint |
+| Evidence class | source-verified |
 
-Findings are detailed in `findings-and-fixes.md`.
+## Evidence matrix
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | pass | failure codes and enabling tools in handlers |
+| Reachable | pass | each refusal is reachable from a standard state |
+| Executed | pass (source) | guards run before state mutation except the intentional denial marker |
+| Effective | pass | specific codes, non-destructive on refusal; `TL-14` is the one escape |
+| Observable | partial | codes are specific; `repay_term_loan` split is wrong (`TL-15`) |
+| Settled / durable | pass | `termLoanRepaidKey`, `term_loan_default_settled`, id dedupe |
+| Repeatable | pass | refusals leave state fit for retry |
+
+## What this stage cannot claim
+
+No failure path was executed; all codes and state effects are read from source.

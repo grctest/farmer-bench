@@ -1,48 +1,61 @@
-# Stage 10: Failure modes and recovery
+# 10. Failure modes and recovery
 
-**Stage verdict: Partially functional** — evidence class **source-verified** (no runtime probe).
+## Scope
 
-## Evidence matrix
+Enumerate overdue inspection, failed asset, blocked field, lost housing/storage capacity, raised
+spoilage, storm damage at the cap and a lien-blocked sale. Verify each rejection is specific and
+non-destructive and leaves an actionable path; verify a rejected repair does not mint condition or
+cash.
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `report_grid_outage` (order 79, `phase:'*'`), `refuel_generator` (order 59.99, `M/A/E`), `get_power_status`, `repair_infrastructure_asset` are registered once |
-| Reachable | PARTIAL | primary `days` argument is reachable; advertised `extend`/`cause` are not in the provider or dispatch schema (GN-01) |
-| Executed | PASS | engine `reportGridOutage`, `advancePowerNight`, `refuel`, `repair` all mutate state |
-| Effective | PASS | grid down stops powered automation; fuel burn and exhaustion notices; repair restores power |
-| Observable and recoverable | PASS | specific codes and enabling tools for each mode |
-| Settled and durable | PASS | ledger fuel/refuel postings, persisted power/asset state, invariants |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+## Failure-mode matrix
 
-## Complete trace (source-verified)
+| Failure | Trigger / gate | Rejection or state effect | Specific / non-destructive | Recovery path | Evidence |
+|---|---|---|---|---|---|
+| Overdue inspection | `infrastructureOverdueDays` > 0 triggers due notice and raises Night/inspection risk | no hard rejection; `INFRASTRUCTURE_INSPECTION_DUE` notice | N/A | `inspect_infrastructure_asset` | source-verified |
+| Failed generator | failed draw or weather drops condition ≤ 20 | `failed:true`, −15 loss; power seam returns 0; automation paused | state mutation, not rejection | `repair_infrastructure_asset` or construct work order | source-verified |
+| Failed generator during outage (opt-in bucket) | repair handler mutates condition, stored `availabilityFactor` stays stale | dispatcher `assertStateInvariants` → `VALIDATION_ERROR / INVARIANT_VIOLATION` | rejection is non-destructive but blocks recovery | would be repair; currently rejected (F-GEN-02) | source-verified |
+| Blocked field work | `infrastructureBlocksField` excludes generator | generator does not block field work (by design) | N/A | use the power gate | source-verified |
+| Pasture assignment with failed generator | `validatePastureAssignment` → `failedInfrastructureKinds` | `PASTURE_ASSET_FAILED`, enabling `repair_infrastructure_asset` | specific; over-broad (F-GEN-12) | repair asset; clears state | source-verified |
+| Lost housing capacity | `barnCapacityLossHead` for failed barn | 20 head per failed barn | specific; unrelated to generator | `repair_infrastructure_asset` | source-verified |
+| Raised spoilage | `failedStorageSpoilageFactor` for bin/silo/cooler | +0.25 spoilage step | specific; unrelated to generator | `repair_structure` / repair asset | source-verified |
+| Storm damage at cap | `applyStructureWeatherDamage` severity 1 | −40 condition max; possible failure | bounded, notice names repair tools | `repair_infrastructure_asset` | source-verified |
+| Flood damage | `applyFloodAssetExposure` | −15 (−25 with runoff) max | bounded | `protect_flood_assets` / repair | source-verified |
+| Lien-blocked sale | generator has no sale outlet | not applicable; `dispose_infrastructure_asset` is the only removal tool and checks linked structure only | N/A | dispose | source-verified |
+| Repair when healthy | `repair_infrastructure_asset` precondition | `PRECONDITION_FAILED / NO_REPAIR_NEEDED` | specific, no state change | none needed | source-verified |
+| Repair without cash | handler cash check | `INSUFFICIENT_CASH` with `borrow_operating_line` | specific, no cash or condition change | raise cash | source-verified |
+| Construct with failed/uncompleted order | handler requires `status === 'complete'`, `operation === 'construct'`, bound `assetId` | `PRECONDITION_FAILED` | specific, no condition gain | complete a valid order | source-verified |
+| Construct repeat | `lastConstructWorkOrderId` / `constructYearIndex` | `PRECONDITION_FAILED / NO_CONSTRUCT_REMAINING` | specific, no condition gain | new year / new order | source-verified |
+| Registration failures | unknown kind/field, insufficient cash, cap, duplicate id | `VALIDATION_ERROR`, `UNKNOWN_FIELD`, `INSUFFICIENT_CASH`, `RECORD_CAP_EXCEEDED` | non-destructive — failed path returns the original `state` | fix input / raise cash / free slot | source-verified |
+| Disposal | `dispose_infrastructure_asset` | removes asset, no cash; leaves 20 kW / 100 L in `power` (F-GEN-04) | mutation is non-destructive but inconsistent | none to unwind capacity | source-verified |
 
-- **Public tool / action + exact schema.** `report_grid_outage` (operations.ts:933–971, `order 79`, `domain 'operations'`, `phase '*'`) has **no explicit `inputSchema`**; its generated provider keys from `input-schema-fallbacks.json#tools.report_grid_outage` are only `['action','days']`. Its handler nevertheless reads `input['days']`, `stringArgAny(input,'cause')` and `input['extend'] === true`. `refuel_generator` (infrastructure.ts:757–840, `domain 'machinery'`, `M/A/E`) declares `inputSchema: {type:'object', additionalProperties:false, properties:{litres:{type:'number'}}}`; handler reads `litres` as a positive safe integer, checks `generatorKw > 0` and cash, posts `fuel_expense`/`cash` and raises `generatorFuelL`.
-- **Registration / availability predicate.** Single entry each; `phase '*'` for outage/status reads, `M/A/E` for refuel/repair; no placeholder.
-- **Handler / engine mutation.** `src/farmbench/engine/power-system.ts#reportGridOutage` (246–325) validates `days` 1..`MAX_OUTAGE_DAYS` (30), rejects a second outage with `ALREADY_OUT` unless `extend`, normalizes `cause`, sets `gridUp:false`, `outageDaysRemaining`, `autoTransfer`, applies the availability bucket. `#advancePowerNight` (361–434) decrements remaining nights, burns `generatorNightFuelLitres` (`0.05 L/kW-night`, cap `generatorBurnForNight`, 1 L floor) when `generatorUsable`, posts utilities/cash fuel cost, emits `OUTAGE_FUEL_EXHAUSTED` with `refuel_generator`, and restores `gridUp` when remaining hits 0. `#repairInfrastructureAsset` (stage 5) restores condition/failed.
-- **Scheduler/Night caller.** `automation.ts:859` calls `advancePowerNight` after rule evaluation; `events.ts:1151–1175` calls `reportStormGridOutage`/`reportGridOutage` for storm events; `get_power_status` and `observe-alerts.ts#namedDeadlines`/alerts publish the outage and fuel state.
-- **Persisted state and invariants.** `extendedSystems.power.*`, `outageDaysRemaining`, `generatorFuelL`, ledger postings; `assertPowerAvailabilityParity` on opt-in runs; full `assertStateInvariants` at night close.
-- **Observation/alert.** `OUTAGE_FUEL_EXHAUSTED` → `refuel_generator`; `generator_refuel` deadline (`observe-alerts.ts:955–962`); `GENERATOR_LOW_RESERVE` alert (`get_power_status`, observation); `POWER_UNAVAILABLE` notice with `get_power_status`.
-- **Ledger/NAV settlement.** Fuel burn posts utilities debit/cash credit; refuel posts fuel_expense debit/cash credit; failed repair paths return `state` unchanged and mint no cash/condition.
+## Repair rollback check
 
-## Failure-mode inventory (source-verified)
+- `repair_infrastructure_asset` validates the asset and cash before calling
+  `repairInfrastructureAsset`. The engine function throws only on unknown id. A failure test that
+  used a random failing draw cannot apply a rejection after the cash entry because the cash entry
+  is posted inside the same state replacement; no partial state is returned.
+- `applyInfrastructureConstruction` is pure and returns the same state object when `applied:false`;
+  no cash is posted.
+- `repair_infrastructure_asset` with a work-order path does not check cash and always reports
+  `costCents:0`; the work order itself is the real job. A failed/unfinished job cannot be passed.
 
-| Mode | Rejection / notice | Enabling tool | Non-destructive? |
-|---|---|---|---|
-| Overdue inspection | `INFRASTRUCTURE_INSPECTION_DUE` | `inspect_infrastructure_asset` | yes (notice + stamp only) |
-| Failed generator | `INFRASTRUCTURE_FAILED` + kind code, ids | `repair_infrastructure_asset` | yes (state change + notice) |
-| Powered automation shed | `POWER_UNAVAILABLE` / `power_unavailable` reason | `get_power_status`, `refuel_generator` | yes, no output |
-| Fuel exhausted | `OUTAGE_FUEL_EXHAUSTED` | `refuel_generator` | yes |
-| Low reserve (<2 nights) | `GENERATOR_LOW_RESERVE` | `refuel_generator` | yes, advisory |
-| Storm damage at 40 cap | `STRUCTURE_STORM_DAMAGE` with ids | `repair_infrastructure_asset` | yes |
-| Rejected repair (no cash / no work order) | `INSUFFICIENT_CASH` / `PRECONDITION_FAILED` / `NO_REPAIR_NEEDED` | `borrow_operating_line` / `start_work_order` | yes, `state` unchanged |
-| Lien-blocked sale | `SALE_REQUIRES_LIEN_RELEASE` (structure sale, not generator) | `pay_off_lien` / `release_lien` | yes |
+## Recovery actionability
 
-## Entity-specific checks / finding
+The actionable path for a failed generator is present in:
+`get_infrastructure_status` (`enablingTool:'repair_infrastructure_asset'`),
+`projectAssetWatch` (same), and the `INFRASTRUCTURE_FAILED`/`INFRASTRUCTURE_FAILED_GENERATOR`
+notices.
 
-- **GN-01 (Medium):** the `report_grid_outage` description (operations.ts:937–938) advertises "`extend=true` keeps the prior outage cause and the larger remaining count", and the handler branches on `extend` and `cause` (941–945). Neither key exists in `input-schema-fallbacks.json#tools.report_grid_outage` (`['action','days']`), in `ALL_TOOL_ARG_KEYS`/`COMMON_TOOL_ARG_KEYS`, nor in `registry.ts#VALIDATION_ARG_KEYS` (638–653). Because generated mutation tools validate against `validationSchemaFor(domain, true)` with `additionalProperties: false` (`registry.ts:259–279, 876–885`), an agent cannot supply `extend` or `cause` through the dispatcher: the provider cannot express them and dispatch rejects them as unknown keys. The advertised outage-extension branch is therefore dead from the public surface. `cause` is additionally echoed in `ignoredArgs` when the engine stores a normalized cause. Fix detail in findings-and-fixes.md.
+The actionable path is wrong in:
+`runNightAutomations`' `POWER_UNAVAILABLE` notice (`enablingTool:'refuel_generator'`),
+`get_power_status` (`enablingTool:'settle_power_export'`), and
+`powerLoadSheddingPolicy` (enablingTools only `get_power_status`, `refuel_generator`). None of these
+clear a failed generator (F-GEN-05).
 
-## Findings
+## Status
 
-- GN-01 (Medium) — see [findings-and-fixes.md](findings-and-fixes.md).
+**Partially functional.** Most rejections are specific, bounded and non-destructive; the opt-in
+bucket parity rejection blocks repair during an outage (F-GEN-02), disposal leaks capacity
+(F-GEN-04), and the power recovery hint is wrong (F-GEN-05).
 
-Back to the [pack index](README.md).
+**Evidence class:** `source-verified`. **Runtime probe:** none.

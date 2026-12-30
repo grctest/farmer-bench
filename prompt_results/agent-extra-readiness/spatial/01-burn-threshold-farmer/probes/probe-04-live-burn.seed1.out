@@ -1,0 +1,201 @@
+{
+  "seed": "1",
+  "setup": {
+    "clockStart": {
+      "yearIndex": 0,
+      "day": 119,
+      "phase": "morning",
+      "ticks": 472
+    }
+  },
+  "orderSeed": "PARTIAL_FILL",
+  "plant": {
+    "code": "OK",
+    "zones": [
+      {
+        "id": "Z-01",
+        "acres": 20
+      },
+      {
+        "id": "Z-02",
+        "acres": 20
+      }
+    ],
+    "acres": 40
+  },
+  "plantPhase1": {
+    "zoneProgress": {
+      "Z-01": 100,
+      "Z-02": 20.296249999999993
+    },
+    "zonesPlanted": [
+      {
+        "id": "Z-01",
+        "crop": "corn"
+      },
+      {
+        "id": "Z-02",
+        "crop": null
+      }
+    ]
+  },
+  "plantPhase2": {
+    "zoneProgress": {
+      "Z-01": 100,
+      "Z-02": 100
+    },
+    "status": "complete"
+  },
+  "spreader": {
+    "code": "OK",
+    "machineId": "M-1",
+    "delivered": true
+  },
+  "configureSpreader": "OK",
+  "orderFertilizer": "PARTIAL_FILL",
+  "beforePass": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 122,
+      "phase": "morning",
+      "ticks": 484
+    },
+    "zoneN": {
+      "Z-01": 95,
+      "Z-02": 95
+    },
+    "fieldSoilN": 117.9
+  },
+  "fertiliseCall": {
+    "code": "OK",
+    "workOrderStatus": "active"
+  },
+  "afterPass": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 122,
+      "phase": "afternoon",
+      "ticks": 485
+    },
+    "zoneN": {
+      "Z-01": 282.7,
+      "Z-02": 95
+    },
+    "fieldSoilN": 119.7,
+    "zoneApplicationLog": {
+      "WO-002:Z-01": [
+        {
+          "zoneId": "Z-01",
+          "fieldId": "F-001",
+          "workOrderId": "WO-002",
+          "productId": "fertilizer-n",
+          "kind": "fertilizer",
+          "ratePerAcre": 250,
+          "rateUnit": "lb/ac",
+          "workedFraction": 1,
+          "yearIndex": 0,
+          "day": 122
+        }
+      ]
+    },
+    "zoneStand": [
+      {
+        "id": "Z-01",
+        "yieldPotentialPerAcre": 86.815,
+        "yieldUnit": "bu"
+      },
+      {
+        "id": "Z-02",
+        "yieldPotentialPerAcre": 66.84,
+        "yieldUnit": "bu"
+      }
+    ]
+  },
+  "nightClose": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 123,
+      "phase": "evening",
+      "ticks": 490
+    },
+    "qDay": 0.9380578777790071,
+    "qDayByZone": {
+      "Z-01": 0.9068,
+      "Z-02": 0.969316
+    },
+    "burn": {
+      "cells": 161800,
+      "burnedCells": 81000,
+      "floorCells": 0,
+      "worstFactor": 0.705792,
+      "byZone": {
+        "Z-01": {
+          "cells": 81000,
+          "burnedCells": 81000,
+          "floorCells": 0,
+          "worstFactor": 0.705792
+        },
+        "Z-02": {
+          "cells": 80800,
+          "burnedCells": 0,
+          "floorCells": 0,
+          "worstFactor": 1
+        }
+      }
+    }
+  },
+  "scalarComparison": {
+    "derivedDemandN": 112,
+    "fieldMeanBurn": {
+      "burnFactor": 1,
+      "phosphorusBurn": 1,
+      "potassiumBurn": 1
+    },
+    "zoneZ01SoilBurn": {
+      "burnFactor": 0.718829448295401,
+      "phosphorusBurn": 1,
+      "potassiumBurn": 1
+    }
+  },
+  "agentVisibleGrid": {
+    "code": "OK",
+    "rowKeys": [
+      "activeOrders",
+      "dirtyZones",
+      "fieldId",
+      "grid",
+      "liveGrid",
+      "snapshotLayers"
+    ],
+    "liveGridKeys": [
+      "cache",
+      "cellM",
+      "checksum",
+      "lastNightClosed",
+      "liveChecksum",
+      "lod",
+      "moistureMm",
+      "strips",
+      "zoneMoistureMm"
+    ],
+    "lodKeys": [
+      "cells",
+      "chunks",
+      "degraded",
+      "dirtyBefore",
+      "dirtyClosed",
+      "estMB",
+      "fieldQDay",
+      "ladder",
+      "phase",
+      "qDayByZone",
+      "tickChecksum",
+      "warning"
+    ],
+    "hasBurnReceipt": false,
+    "hasNutrient": false,
+    "fieldQDay": 1,
+    "qDayByZone": {},
+    "cellM": 1
+  }
+}

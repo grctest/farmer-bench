@@ -1,26 +1,72 @@
-# Stage 5 — Use
+# 05 — Use
 
-**Question:** does `useAutomationAsset` record use and charge wear once per night?
+**Question:** does `useAutomationAsset` record use and charge wear once per
+Night?
 
-**Evidence:** source-verified (contract in `lat.md/scheduler.md#Capital automation`).
+**Result:** **Works for the effect path, with one defect:** the single
+`useAutomationAsset` writer is called at most once per asset per Night, but the
+`generator_auto_transfer` also has a second wear writer
+(`wearGeneratorSwitch`) in the same Night tick.
 
-## What works
+## The writer
 
-- **Single wear writer.** `engine/automation-assets.ts#useAutomationAsset` (`:247-270`) finds the asset by id, returns `undefined` when absent or `conditionPct <= 0`, otherwise returns a new state with `conditionPct - 1`. It is the only mutator of automation condition on the Night path.
-- **At most one call per asset per Night.** Only caller is `automation.ts#executeAutomationAsset` (`:257-260`); `runNightAutomations` executes each asset at most once through the `wornAssets` Set:
-  - irrigation-controller branch (`:573-584`),
-  - non-irrigation rule branch (`:784-802`),
-  - bound-asset sweep (`:809-845`), each checking/adding `wornAssets` so the second loop cannot re-execute an asset already run by a rule.
-- **Wear is conditional on real work.** `executeAutomationAsset` charges only when `didWork` is true — either `effect.state !== state` or a note outside `NO_OP_EFFECT_CODES` fired. An idle feeder (no feed), empty collector, warm-night heater, capped-ventilation herd, or dry pivot returns the same state and produces no wear.
-- **Persisted.** Wear lands in `extendedSystems.automationAssets.assets[].conditionPct`, surfaced by `automationServiceObservation`, `get_automation_status`, and `observation.infrastructure.automation`.
+- `useAutomationAsset` (`src/farmbench/engine/automation-assets.ts:268`) returns
+  `undefined` when the asset is absent or at `conditionPct <= 0`, otherwise
+  returns a new state with `conditionPct - 1`. It is a pure helper.
+- Its **only live caller** is `executeAutomationAsset`
+  (`src/farmbench/engine/automation.ts:228`), which calls it only when
+  `didWork` is true (`automation.ts:259–262`). `executeAutomationAsset` is
+  called only from `runNightAutomations` (`automation.ts:565`).
+- `runNightAutomations` is called only from the scheduler tick system
+  `createSchedulerSystem` (`src/farmbench/engine/scheduler/index.ts:2299`, call
+  at line 2326), gated on `completedClock.phase === 'night'`, once per Night.
 
-## What is broken / missing for an agent
+## Once-per-Night proof
 
-- **Wear rate is a constant**, not a profile field (`conditionPct - 1` at `:259`). No asset can declare a different rate, and a `notice_only` kind cannot declare zero wear.
-- **`wornAssets` records attempts, not wear.** `wornAssets.add(asset.id)` happens after `executeAutomationAsset` even when `outcome.didWork` is false (`:796`, also `:838`, `:577`). A later rule cannot retry an asset that did no work that night, even though no wear was charged. In practice the impact is bounded: `set_automation` rejects a second enabled rule binding the same `assetId` (`:518-530`), and an idle asset would produce the same no-op on a retry.
-- **No auditable usage counter.** `AutomationAssetState` has only `conditionPct` plus `lastMaintenanceYearIndex`; `lastAutomationNight.executions` records `applied`/`reason` but not an explicit wear charge, so "one wear per night" is inferable only by diffing condition between consecutive snapshots.
+Inside `runNightAutomations`, a local `wornAssets: Set<string>` is shared by the
+irrigation branch, the rule loop and the post-rule asset loop
+(`automation.ts:581`). An asset id is added after its first execution; a second
+rule binding the same asset records
+`reason: 'asset_already_executed_tonight:<id>'` (`automation.ts:819–826`) and
+the asset loop skips it (`automation.ts:844`). `wornAssets` is keyed by asset
+id rather than rule id, so two rules on one asset cannot double-charge.
 
-## Fix
+`didWork` (`automation.ts:246–258`) is `effect.state !== state` or a non-no-op
+notice, so an idle feeder / capped ventilation / empty collector does not wear
+the asset. `AUTOMATION_SECURITY_MONITORED` and `AUTOMATION_GENERATOR_READY` are
+in `NO_OP_EFFECT_CODES` and only count as work in their powered/carried-outage
+cases.
 
-- Add `nightsUsed`/`lastWornDay` to `AutomationAssetState`, increment inside `useAutomationAsset` with a `(yearIndex, day)` guard, and expose them on `get_automation_status` and `projectAutomationView`. Keep `wornAssets` as the once-per-Night guard but add to it only when `didWork` is true, using a separate `attemptedAssets` Set if a no-op retry must be suppressed.
-- Move the wear magnitude into `AUTOMATION_ASSET_PROFILES[].wearPerNight` (finding F3).
+## Observed (seed 1)
+
+- `probes/probe-02-buy-bind-night.seed1.out`: three installed assets all move
+  100 → 99 on the first working Night; a Night later they move 99 → 98, never
+  2 points.
+- 30-day engine walk `probes/probe-07-multiday.seed1.out`: 30 observed Nights,
+  30 applied, 30 wear charges, 0 double-wear Nights, 0 unexplained wear;
+  condition 100 → 70 (`100 − 30`), exactly one point per working Night.
+- Two rules sharing one asset cannot be created while enabled: `set_automation`
+  refuses `VALIDATION_ERROR` with `conflictingRuleId`.
+
+## Defect — second wear writer
+
+`generator_auto_transfer` is worn by `wearGeneratorSwitch`
+(`src/farmbench/engine/power-system.ts:401`) inside `advancePowerNight`
+(`power-system.ts:427`, called at the end of `runNightAutomations`,
+`automation.ts:897`). When the same asset is bound to an enabled `security`
+rule, a carried outage also passes `executeAutomationAsset`'s `didWork` test
+because `AUTOMATION_GENERATOR_READY` is treated as work while
+`gridUp === false` (`automation.ts:247–256`). Result: two wear points per
+outage Night.
+
+`probes/probe-05-generator-double-wear.seed1.out`: condition 100 → 98 → 96 over
+two carried outage Nights. See `findings-and-fixes.md` F1 for the fix.
+
+## Other notes
+
+- For a `robotic_milker`, the effect only stamps the milking clock; the `use`
+  wear charge is still applied when the stamp changes. That matches the
+  `night_effect` classification.
+- The Night log records `{ruleId, kind, applied, reason}` and no wear count;
+  single-charge is only observable by diffing condition (F4).
+

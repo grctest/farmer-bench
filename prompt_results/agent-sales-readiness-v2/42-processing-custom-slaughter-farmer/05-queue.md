@@ -1,40 +1,38 @@
-# Stage 5 — Queue
+# 05 Queue
 
-**Question:** is `get_processor_queue` observable, and does queue depth change when a load is sent?
+## Scope
 
-**Short answer:** the tool is observable and state-backed for capacity, but it is not a queue read. It re-plans every current herd as if it were being delivered today, ignores the scheduled processing receivables that actually form the delivery queue, and publishes a `capacityUsed` number that contradicts its own `remainingToday`.
+Is `get_processor_queue` observable and does queue depth change when a load is sent?
 
-## The tool
+## Source map
 
-`get_processor_queue` is registered read-only at order 74.1, phase `*` (`markets.ts:2083-2095`), and delegates to `manageProcessorQueue` (`registry-livestock-depth.ts:98-138`). The same function backs `manage_livestock action=processor_queue` (`registry-livestock.ts:300`), but that action is not named in the `manage_livestock` description (`livestock.ts:96-97`) and is not in `MANAGE_LIVESTOCK_ACTIONS` (`registry-livestock.ts:3596-3629`) — an enum that has no consumer anywhere in `src`.
+- `src/farmbench/tools/registry/markets.ts:2593` — `get_processor_queue` tool definition (`readOnly: true`, phase `*`).
+- `src/farmbench/tools/livestock/registry-livestock-depth.ts:99` — `manageProcessorQueue` handler.
+- `src/farmbench/engine/livestock-processing.ts#processorCapacityForState` (190), `processorCapacityGate` (154), `processorDeliverySlots` (847).
+- Docs: `lat.md/marketing-channels.md`, `lat.md/livestock.md`.
 
-The handler builds `entries` from **every live herd**, with `readyDay = today` and `head = herd.head`, then asks `processorDeliverySlots` for a 7-day plan. It returns `accepted`/`queued`/`capacityUsed`/`overflow` plus `dailyCapacityHead`, `usedToday` and `remainingToday`.
+## What works
 
-## Runtime probe (`--seed 1`, nothing booked)
+- **Observable and state-backed.** `get_processor_queue` is exposed at any phase and returns a live projection over `state.livestock`, `state.clock` and `state.extendedSystems.processorDeliveryUsage`.
+- Read before any action (seed 1): `accepted: [H-001 60 head @ slotDay 1]`, `dailyCapacityHead: 60`, `usedToday: 0`, `remainingToday: 60`, `capacityBasis: 'herd-scale'`.
+- After a 40-head `send_to_processing`: `usedToday: 40`, `remainingToday: 0`, `dailyCapacityHead: 20`, `deferredHead: 20`, `overflow: true`, `overflowCode: 'PROCESSOR_CAPACITY_OVERFLOW'` — the read changes with the send, so it is not static.
+- While `usedToday` is saturated, `get_processor_queue`'s `queued` row advertises a future `slotDay` (8 in one probe, 22 in another) so an agent can discover a next-day retry.
 
-```
-queue code: OK
-{"accepted":[{"id":"H-001","speciesId":"layer","head":60,"slotDay":1,"queuePosition":0}],
- "queued":[],"capacityUsed":60,"dailyCapacity":60,"deferredHead":0,"overflow":false,
- "dailyCapacityHead":60,"usedToday":0,"remainingToday":60,"capacityBasis":"herd-scale"}
-```
+## What is broken or missing
 
-`capacityUsed: 60` is not usage: `usedToday` is `0` and `remainingToday` is `60`. The planner simply assumed the whole herd would be delivered today. Nothing has been booked.
+1. **It is not a queue of booked deliveries.** `manageProcessorQueue` runs `processorDeliverySlots` over *current* herds (`registry-livestock-depth.ts:112-132`) and never reads `state.scheduled` `kind: 'processing'` rows. After a post-sale herd removal the "queue" empties even though a receivable is outstanding and a pickup is due; two deliveries both due day 15 are invisible to a day-2 read (probe `probe-slot-pickup-day.seed1`: `usedToday: 0, remainingToday: 19` while 40 head are already scheduled for day 15).
+2. **The reported capacity collapses on empty state.** `probe-send-slots-queue.seed1` `queueAfter40` reports `dailyCapacityHead: 20` with `usedToday: 40` and `capacityBasis: 'herd-scale'` — the denominator is derived from the *remaining* herd, so the readout is not the capacity the booking was measured against. With zero livestock it reports `dailyCapacityHead: 1, capacityBasis: 'default'`.
+3. **`accepted` entries always carry `slotDay: 1` (today), not the pickup day.** The planner is invoked with `day: state.clock.day` and `readyDay: state.clock.day`, so the "queue" never shows when the delivery would actually be picked up.
+4. **`ignoredArgs` handling exists** (`registry-livestock-depth.ts:110-112`) for `dailyCapacityHead` / `usedToday`, so a caller cannot spoof capacity — good; but the missing state-backed queue means the read has less information than its name promises.
 
-## Why it is not queue depth
+## Fix
 
-1. **No persisted queue is read.** The real outstanding deliveries are `scheduled` items with `kind: 'processing'` (`markets.ts:1890-1901`; `registry-livestock-depth.ts:830-841`; `livestock-processing.ts:489-521`). The handler never looks at them. Bookings already made for future days do not appear.
-2. **It re-plans herds, not deliveries.** A herd that cannot legally be sent (withdrawal, quarantine, immature, clinical sickness) still occupies the plan; a herd with three booked loads appears once.
-3. **`queuePosition` is an array index**, not a position in any persisted queue (`livestock-processing.ts:852,863`).
-4. **Horizon is unreachable from the public read.** The handler reads `horizonDays` (`registry-livestock-depth.ts:124`), but a runtime probe of `get_processor_queue` shows `horizonDays` is in neither the provider schema nor the closed dispatch schema; the declared `days` key is never read and is not echoed either.
-5. **No cancellation surface.** Once booked, a processing delivery cannot be cancelled or rescheduled by the agent; only the seeded pickup-miss path reschedules it (`livestock.ts:689-745`).
+- Build `manageProcessorQueue`'s queue from `state.scheduled.filter(i => i.kind === 'processing')` grouped by pickup day, and add that to the payload as `bookedByPickupDay`.
+- Invoke `processorDeliverySlots` with `readyDay: state.clock.day` but report `slotDay` as the resolved pickup day (or omit `slotDay` from a planning preview). 
+- Use the persisted `processorCapacityForState` capacity (not the post-removal capacity) in the response so `dailyCapacityHead`, `usedToday` and `remainingToday` are mutually consistent.
 
-## Where the real queue *is* visible
+## Status
 
-Every scheduled item is projected to the deadline wall by `observe-views.ts:5120-5128` through `scheduledDeadline` (`observe-alerts.ts:546-572`). A processing receivable therefore appears as a generic deadline with `kind: 'processing'` and a positive `amountCents` only when it is within `NEAR_TERM_DEADLINE_DAYS = 3` (`observe-views.ts:33,5128`). It is indistinguishable from a payable, carries no `enablingTool`, and the default 14-day pickup means it is invisible for the first 11 days. `dueYesterday` (`observe-alerts.ts:498-511`) shows it the day after.
+- Evidence class: `source-verified` + `runtime-probed` (`probe-send-slots-queue.seed1`, `probe-slot-pickup-day.seed1`).
+- Outcome: **observable**, but it is a planner snapshot rather than a delivery queue.
 
-`get_herd_status` publishes `processorPickupRisk` from the next scheduled pickup (`foundation.ts:331-371`) — that is the one read that genuinely reflects the persisted queue.
-
-## Verdict
-
-**Observable but not state-backed as a queue.** The capacity side is state-backed; the queue side is a hypothetical same-day plan. An agent cannot use it to see what is already booked, what is in front of it, or when its truck will actually go.

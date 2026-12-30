@@ -1,37 +1,56 @@
-# Stage 5 — Transport (careful hauling vs quick exits)
+# Stage 5 — Transport
 
-**Stage verdict: fully functional (technical support), source-verified.** Caller transport values are honored on the live-sale, auction and processor outlets and deliberately ignored on `cull_livestock`. Shrink, mortality, price effect and a buyer-visible welfare violation all derive from one state-owned `transportWelfare` model. No runtime probe was performed.
+Goal: every outlet's transport condition/hours, shrink, mortality, welfare
+violation and price effect are verified — and caller values that are ignored
+are actually ignored.
+
+Seed / ruleset / opening / horizon as in the README (seed 1 intended,
+`realism_v1`, layer herd `H-001`, 365 days). No runtime probe.
 
 ## Evidence matrix
 
-| Requirement | Evidence (exact source) | Class |
-|---|---|---|
-| Public tools / actions | `manage_livestock action=sell` (`tools/livestock/livestock.ts` order 81, `M/A/E`), `manage_livestock action=auction` and `action=processor_delivery` (`tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` lines 189, 285, 512), `cull_livestock` (`tools/registry/animal-care.ts` order 92, `M/A/E`, `available: livestock.length>0`, `prerequisite:'livestock'`), `send_to_processing` (`tools/registry/markets.ts#marketsToolEntries` order 73, `M/A/E`). | source-verified |
-| Handler | `registry-livestock.ts#sellLivestock` (transport block lines 2876–2929); `registry-livestock-depth.ts#manageLivestockDepth` auction lines 347–370; `animal-care.ts#cull_livestock.invoke` lines 1041–1052; `markets.ts#send_to_processing.invoke` lines 1778–1825. | source-verified |
-| Engine mutation | `livestock-welfare.ts#transportWelfare` (328), `#recordWelfareViolation` (294); `livestock-processing.ts#processorTransportSettlement` (1120), `#processorDeliveryAcceptance` (966), `#auctionSale`; `livestock-value.ts#removeHeadAndValue`. | source-verified |
-| Scheduler / Night caller | `send_to_processing` books a `kind:'processing'` scheduled receivable; `market-system.ts#settleDueProcessing` (1124, called at line 550) cashes it at Night with a balanced `cash`/`receivables` posting. | source-verified |
-| Persisted state & invariants | `herd.head`, `herd.individuals[]`, `herd.movements[]`, welfare violations via `recordViolation`, `state.scheduled[]`, `extendedSystems.processorSlotLedger`, `processorDeliveryUsage`; ledger journal; `invariants.ts` cash/ledger parity. | source-verified |
-| Observation / alert | Result data publishes `transportCondition`, `transportHours`, `transportScore`, `transportShrinkPct`, `transportMortalityHead`, `welfareDelta`, `welfareViolation` (`animal-care.ts` lines 1141–1147); processor path publishes `transportCondition/Score/effectiveHead/payoutMultiplier` (markets.ts lines 2007–2010). | source-verified |
-| Ledger / NAV | `sellLivestock` posts `livestockSaleBookValueEntries` with proceeds to `cash` and a mortality write-off (lines 2956–2972); `send_to_processing` posts proceeds to `receivables` (lines 1902–1913). | source-verified |
+| # | Outlet | Condition / hours used | Price / welfare effect | Evidence | Class |
+|---|---|---|---|---|---|
+| 5.1 | `manage_livestock action=sell` | **caller**: `transport`/`transportCondition`, `transportHours`/`hours` (default `standard`/4) | `transportWelfare` payout multiplier (careful ×1.02; poor ×0.9), shrink folded in, mortality head removed, `recordWelfareViolation` when violation | `registry-livestock.ts:2920-2990` | source-verified |
+| 5.2 | `manage_livestock action=auction` | **caller**: `transport`/`transportCondition`, `transportHours`/`hours` | `auctionSale` receives `transportPayoutMultiplier`; mortality not removed separately (auction ladder × transport) | `registry-livestock-depth.ts:340-430` | source-verified |
+| 5.3 | `manage_livestock action=processor_delivery` | **engine**: `TRANSPORT_HOURS_TO_PROCESSOR = 4`; condition from caller (`standard`/`careful`/`poor`), hours not caller-controllable | `processorTransportSettlement` → welfare floor + payout multiplier; rejects `poor` (score 40 < 50) | `registry-livestock-depth.ts:705-780`; `livestock-processing.ts:88`, `:1160-1195` | source-verified |
+| 5.4 | `send_to_processing` | **engine**: `TRANSPORT_HOURS_TO_PROCESSOR = 4`; condition from caller; `hours`/`transportHours` echoed as ignored | `processorTransportSettlement` once; `processorStanding.priceMultiplier`, certification premium afterwards | `registry/markets.ts:2265-2335` | source-verified |
+| 5.5 | `cull_livestock` | **engine-ish**: always `standard` / 4 h; all caller transport args echoed as ignored | `transportWelfare` multiplier only on `payoutCents`; **no** `welfarePremiumMultiplier` or procedure multiplier | `registry/animal-care.ts:1070-1100`, `:1145-1160` | source-verified |
+| 5.6 | `process_livestock` (carcass minting) | n/a (no transport; produces an inventory lot) | grade/welfare stamped into `processingQuality`; sale applies `welfarePremiumMultiplier` later | `registry/animal-care.ts:1171-1550` | source-verified |
+| 5.7 | `transportWelfare` base scores: careful 100, standard 75, poor 40; journey penalty 2.5/h beyond 4 h | shrink = (100−score)·0.12 + max(0,h−8)·0.4; mortality banded; violation when score < 30 or poor & hours > 8 | `livestock-welfare.ts:328-374` | source-verified |
+| 5.8 | Mortality removed from herd on live sale (`removeHeadAndValue(..., {status:'dead'})`) and counted in `netHeadRemoved` | `registry-livestock.ts:2970-2995` | source-verified |
+| 5.9 | `transport`/`hours` are not in `IGNORED` lists for live sale or auction — they are honoured | `registry-livestock.ts`, `registry-livestock-depth.ts` | source-verified |
 
-## Complete trace
+## End-to-end trace (live sale)
 
-**One transport model.** `transportWelfare({condition, hours, head, welfareScore})` (livestock-welfare.ts line 328) uses `baseScore` 100 careful / 75 standard / 40 poor, a `journeyPenalty` of `2.5 * max(0, hours-4)`, issues for long journeys, `shrinkPct = clamp((100-transportScore)*0.12 + max(0,hours-8)*0.4)`, tiered `mortalityPct`, `conditionMultiplier` 1.02/1/0.9, and a `payoutMultiplier` folding condition × shrink × mortality (lines 334–373). `violation = transportScore < 30 || (poor && hours > 8)`; violations call `recordWelfareViolation(state, herdId)`. **Source-verified:** buyer-visible welfare finding and payout use the same score.
+1. **Exposed** — `manage_livestock` order 81, phase `M/A/E`, available with a
+   livestock domain; generated schema admits `transport`, `transportCondition`,
+   `transportHours`, `hours` (from the JSON key table + common keys).
+2. **Reachable** — state-derived cull price via `cullQuoteForHerd`; caller
+   `priceCentsPerHead` / `priceCentsPerKg` ignored; head validated as a safe
+   integer ≤ herd head.
+3. **Executed** — `liveHeadSaleGateBlock` → `transportWelfare` →
+   `removeHeadAndValue` → `appendHerdMovement` → `livestockSaleBookValueEntries`
+   → `postLedgerEntry` (cash).
+4. **Effective** — `netRevenueCents = (revenue − commission) ×
+   transport.payoutMultiplier`; `mortalityHead` removed as dead head; a
+   violation stamps `recordWelfareViolation`.
+5. **Observable** — response includes `transportCondition`, `transportHours`,
+   `transportScore`, `transportShrinkPct`, `transportMortalityHead`,
+   `welfareDelta`, `welfareViolation`.
+6. **Settled/durable** — cash posted once, book value removed and posted to
+   the sale loss/gain legs; head and movement persisted.
+7. **Repeatable** — `livestockSaleGate` re-runs on each retry; standstill,
+   quarantine, withdrawal, certificate gates apply before transport.
 
-**Outlet comparison (source-verified).**
+## Notes / defects
 
-| Outlet | `transport`/`transportCondition` | `transportHours`/`hours` | Effect |
-|---|---|---|---|
-| `manage_livestock action=sell` | honored (`stringArgAny`, validated careful/standard/poor, lines 2876–2891) | honored (`numberArg`, default 4, lines 2892–2903) | `payoutMultiplier` applied to commission-net revenue; `mortalityHead` removed as a `death` movement with write-off; violation posts a welfare violation (lines 2904–2972) |
-| `manage_livestock action=auction` | honored (depth.ts lines 347–359) | honored (lines 360–364) | `transport.payoutMultiplier` passed into `auctionSale` (line 431); caller `bidSpreadFraction`/`reserve`/`commission`/`shrink` echoed as ignored (lines 396–402) |
-| `send_to_processing` | honored (`transportCondition`/`transport` alias, validated, lines 1778–1793) | honored (default 4, lines 1794–1805) | routed through `processorTransportSettlement`, which also enforces the welfare floor on journey score; rejected load returns zero head/payout (lines 1806–1825) |
-| `cull_livestock` | **ignored** — always `condition:'standard', hours:4` (animal-care.ts lines 1041–1052) | **ignored** | `transport.payoutMultiplier` applied to the state-derived cull price (line 1084); caller keys returned in `ignoredArgs` (line 1126); a `standard`/4h transport can never earn the careful +2% or incur a poor-haul violation here |
-
-**Processor floor parity.** `processorTransportSettlement` (livestock-processing.ts line 1120) requires both `welfareScore >= DELIVERY_WELFARE_FLOOR` and `transport.transportScore >= DELIVERY_WELFARE_FLOOR` (lines 1133–1135), with `DELIVERY_WELFARE_FLOOR = WELFARE_MINIMUM_STANDARD = 50` (line 481). Its `payoutMultiplier = welfarePremiumMultiplier(welfareScore) * transport.payoutMultiplier` (lines 1138–1143) — the welfare premium is applied **once**, and only after acceptance. Live/cull/auction outlets can settle a below-50 herd at a discount without this floor (`welfarePremiumMultiplier` returns 0.9–1.0 below 50), as documented in `lat.md/livestock-systems.md#Movement, processing, and reportables`.
-
-**Mortality and shrink.** Live sale caps `mortalityHead` at remaining herd head (lines 2910–2913) and explicitly avoids a second shrink subtraction (`shrinkCents = 0`, line 2917) because shrink is already in `payoutMultiplier`. Processor delivery uses `effectiveHead = head - transport.mortalityHead` (livestock-processing.ts line 1148–1150). Auction passes `shrinkPct` to `auctionSale` as the single shrink authority.
-
-## Stage findings
-
-- No transport defect found. The deliberate "cull ignores caller transport" behavior is consistent with the design and is published in `ignoredArgs`, so it is honest rather than a silent ignore.
-- WP-10 (Medium): `auction` and `processor_delivery` are live depth-layer verbs of `manage_livestock` but are absent from the advertised action list; a schema-driven agent following the description can reach a premium live-sale ring only through `send_to_processing`/`sell` unless it guesses `auction`. See `findings-and-fixes.md`.
+- **WP-10 (Medium)** — live sale and auction take the caller's word for
+  `transportCondition` and `transportHours`. A caller can always declare
+  `careful` + 4 h for ×1.02 with zero shrink/mortality, and thereby avoid the
+  `recordWelfareViolation` banner. The processor outlets hard-code 4 h, so the
+  two families disagree. See findings.
+- **WP-12 (Low)** — `processor_delivery` ignores caller `transportHours` /
+  `hours` but does not echo them in `ignoredArgs` (unlike `send_to_processing`).
+- `cull_livestock` is the only outlet that also drops the welfare multiplier;
+  see WP-14.

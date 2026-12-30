@@ -1,0 +1,60 @@
+{
+  "seed": "1",
+  "degreeHourPressureScale": 600,
+  "weatherContext": {
+    "day1": {
+      "tMinC": -1.8,
+      "tMaxC": 9.6
+    },
+    "day200": {
+      "tMinC": 13.4,
+      "tMaxC": 25.3
+    }
+  },
+  "settlementFactors": [
+    {
+      "label": "heatColdNightDay1",
+      "humidityFactor": 1,
+      "settlementFactor": 1.00417,
+      "qualityWith": 0.8115186721991701,
+      "qualityBaseline": 0.8149,
+      "qualityDelta": -0.003381327800829892
+    },
+    {
+      "label": "closedColdNightDay1",
+      "humidityFactor": 1,
+      "settlementFactor": 1,
+      "qualityWith": 0.8149,
+      "qualityBaseline": 0.8149,
+      "qualityDelta": 0
+    },
+    {
+      "label": "heatWarmNightDay200",
+      "humidityFactor": 1,
+      "settlementFactor": 1.00027,
+      "qualityWith": 0.7997833919980005,
+      "qualityBaseline": 0.8,
+      "qualityDelta": -0.00021660800199951868
+    },
+    {
+      "label": "heatColdHighSetpoint",
+      "humidityFactor": 1,
+      "settlementFactor": 1.0125,
+      "qualityWith": 0.8048395061728395,
+      "qualityBaseline": 0.8149,
+      "qualityDelta": -0.010060493827160455
+    },
+    {
+      "label": "heatHumid",
+      "humidityFactor": 1.5562,
+      "settlementFactor": 1.5687,
+      "qualityWith": 0.5194747242940014,
+      "qualityBaseline": 0.8149,
+      "qualityDelta": -0.2954252757059985
+    }
+  ],
+  "maxTheoreticalDegreeBump": {
+    "degreePressure": 0.05,
+    "bump": 0.0125
+  }
+}

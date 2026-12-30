@@ -1,46 +1,42 @@
-# Stage 11 — Failure modes and recovery
+# 11. Failure modes and recovery.
 
-**Stage verdict: Fully functional** (all seven named failures have specific non-destructive codes and a recovery tool; the one structural invariant gap is FS-FUEL-INVARIANT, Low).
+## Scope
 
-## Public tool / action and schema
-
-`refuel` (`source:'pump'|'yard'`), `manage_water_ops` (`trough`/`heater`/`frost`/`status`), `repair_structure`, `repair_infrastructure_asset`, `protect_assets`, `sell_structure`/`build_structure`, `borrow_operating_line`. All provider-visible via `src/farmbench/tools/registry.ts#providerVisibleTools`/`#availableToolsForState`.
-
-## Handler → engine mutation → persisted state
-
-| Failure | Specific code | Recovery | Non-destructive evidence |
-|---|---|---|---|
-| Below 5 L reserve | `FUEL_RESERVE_LOW` / `FUEL_EMPTY` | `refuel` in bulk | `#fuelBurnAgainstReserve` clamps; `machine-capability.ts#machineCapabilityVerdict` refuses binding; refusal returns original `state` |
-| Overpriced elevator fill | `INSUFFICIENT_FUNDS` with `requiredCents`, premium shown in observation | `refuel source:'yard'` in bulk, `borrow_operating_line` | `machinery-logistics.ts#refuel` pump branch returns original `state` |
-| Unclaimed next-morning delivery | `LIMIT_REACHED` on day 365; otherwise `delivery` with `dueDay`/`dueYearIndex` | place before day 365 | `#orderYardFuel` horizon check returns original `state`; `#deliverDueFuel` idempotent by lot id |
-| Frozen stock water | `STOCK_WATER_FROZEN` (ice-breaking charged only if funds) | `manage_water_ops heater`, `manage_livestock thaw` | `#checkStockWater` always publishes the freeze even on a cashless round |
-| Flooded pump/tank | `STOCK_WATER_PUMP_FAILED`, storm write-down | `protect_assets`, `repair_infrastructure_asset`, `repair_structure` | `waterSystemStatus` returns `supplyL = 0` on pump failure; damage path writes condition once per event |
-| Double delivery claim | refused by `#deliverDueFuel` lot-id check; no second `inventory`/`prepaid_expenses` posting | n/a | handler-local guard, once-keyed ledger |
-| Double sale | `UNKNOWN_STRUCTURE` (row removed), `PRECONDITION_FAILED` if in use | re-list/build replacement | `structures.ts#sell_structure` removes the row and checks `structureInUse`/`lienSaleGuard` |
-
-- `src/farmbench/engine/ledger.ts#hasLedgerOnceKey`/`#postOnceKeyedLedgerEntry` and `#postLedgerEntry` guarantee balanced, once-keyed postings; `src/farmbench/engine/fuel-pricing.ts#postFuelTankLeakCostOnce` keys leak cost by tank/year/day.
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants` checks id uniqueness, finite values and storage references; it does **not** assert fuel-litre conservation or a disposed-utility guard (FS-FUEL-INVARIANT, Low), so those guarantees are handler-local rather than boundary-level. The dispatcher runs `#assertStateInvariants` on post-invoke state (`src/farmbench/runner/dispatcher.ts` ~1620), and `src/farmbench/engine/tick.ts#runTick` runs it after each tick.
-
-## Scheduler / Night caller
-
-`src/farmbench/engine/machinery-system.ts#deliverDueFuel` (morning), `src/farmbench/engine/livestock-tick.ts#herdHasTickReserves` (night freeze), `src/farmbench/engine/events.ts` (storm/flood), `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight` (wear).
-
-## Observation / alert / ledger / NAV
-
-Each refusal names an `enablingTool`; notices dedupe by `uniqueNoticeId`; water/fuel failure codes are surfaced through `checkStockWater` result, `buildObservation.fuel` and herd notices. Rejected operations leave levels, cash and inventory unchanged (handlers return the original `state` reference).
-
-## Exact source symbol
-
-`src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve` · `src/farmbench/tools/registry/machinery-logistics.ts#refuel`/`#orderYardFuel`/`#scheduleFuelDelivery` · `src/farmbench/engine/water-operations.ts#checkStockWater`/`#waterSystemStatus` · `src/farmbench/engine/machinery-system.ts#deliverDueFuel` · `src/farmbench/tools/registry/structures.ts#structureInUse` · `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
+Distinct failures: below the 5 L reserve, an overpriced elevator fill, an unclaimed next-morning delivery, frozen stock water, a flooded pump, a double delivery claim, a double sale. Verify each has a specific non-destructive rejection code and a recovery path. Verify `assertStateInvariants` conserves litres, prevents a delivery from posting cash twice, and prevents a disposed utility from still supplying fuel/water; a rejected operation must leave levels, cash and inventory unchanged.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
-|---|---|---|---|
-| Seven distinct failures have specific non-destructive codes | source-verified | codes and early returns above | Pass |
-| Recovery paths exist and are reachable | source-verified | enablingTool hints and tools above | Pass |
-| No delivery posts cash twice | source-verified | `#deliverDueFuel` + once-keys | Pass |
-| Disposed utility cannot still supply fuel/water | source-verified | row removal + `structureInUse` | Pass |
-| Invariant boundary conserves litres / guards disposal | source-verified | `assertStateInvariants` lacks those checks | Partial — FS-FUEL-INVARIANT (Low) |
+| Failure | Code / guard | Source | Recovery | Result |
+|---|---|---|---|---|
+| Below 5 L reserve | `dry` pause + `FUEL_RESERVE_LOW` alert; burn clamped at 5 L | `fuelBurnAgainstReserve`, `lowFuelReserveObservation` | `refuel` from yard/pump | Passes: a caller cannot consume the reserve |
+| Overpriced elevator fill (+20c) | `source='pump'` price = quote+20 | `refuel` | use yard delivery (bulk tiers) | Passes; the premium is disclosed in observation |
+| Unclaimed next-morning delivery | `fuel_delivery` scheduled with `dueDay`; delivered in the next morning phase | `scheduleFuelDelivery`, `deliverDueFuel` | tick to morning | Passes |
+| Day-365 delivery | `LIMIT_REACHED` (would land in year 2) | `deliveryOutsideHorizon` | order earlier | Passes |
+| Frozen stock water | `STOCK_WATER_FROZEN` notice; `WATER_EMPTY` on fill | `waterSystemStatus`, `stockWaterOutage` | heater / thaw / trough round (`manage_water_ops`) | Passes at source; thaw/heater does not clear a stale frozen check (FTW-08) |
+| Flooded pump | pump infra `failed` → `STOCK_WATER_PUMP_FAILED`; `protect_flood_assets` pre-emptive | `infrastructureKindFactor`, `applyFloodAssetExposure` | `repair_infrastructure_asset`, or protect before the night | Passes for infra pump; the `water_system` structure is not failed until 0 (FTW-02) |
+| Double delivery claim | `deliverDueFuel` removes the item and skips an existing `inventoryLotId` | `machinery-system.ts:1198` | automatic | Passes |
+| Double sale | Asset removed from `state.structures`; second call = `UNKNOWN_STRUCTURE` | `sell_structure` | none needed | Passes |
+| Disposed utility must not supply | After sale, `waterSystemStatus` supply = 0 (structure absent); yard refuel still delivers to a missing tank | `water-operations.ts`, `orderYardFuel` | none | **Fails for fuel** — FTW-01 |
+| Invariants conserve litres / capacity | `assertStorageAssignments` checks lot units/capacity and missing storage; `assertStructures` checks ids/values | `invariants.ts` | fail-fast | Passes at the cost of crashing when the tank is missing (FTW-01) |
+| Rejected op leaves state unchanged | Early returns pass `state` through; dispatcher post-invoke invariant proves structure | handlers; `dispatcher.ts:1660` | retry | Passes on inspected paths |
+| Ledger post once | `postLedgerEntry` balanced; `hasLedgerOnceKey`/`postOnceKeyedLedgerEntry` for leaks/repairs; `prepaid_expenses` settling once | `ledger.ts` | retry | Passes |
 
-Back to the [pack index](README.md).
+## End-to-end trace
+
+- **Exposed**: `refuel`, `manage_water_ops`, `manage_livestock water`, `protect_flood_assets`, `repair_structure`, `repair_infrastructure_asset`, `sell_structure`.
+- **Reachable**: all `M/A/E` (status `*`); flood protection requires a window or payment; water actions require a herd.
+- **Executed**: each rejection returns `{ state, code, data }` before mutation; post-invoke `assertStateInvariants` runs in the dispatcher.
+- **Effective**: refuses and returns state unchanged; recovery paths exist (heater/thaw, repair, re-list).
+- **Observable**: codes are specific and include `enablingTool` hints on most paths; the water prerequisite hint is wrong (FTW-09).
+- **Settled**: no partial cash/inventory on rejection; once-keyed leak/repair postings.
+- **Repeatable**: all failure gates re-apply every tick/phase.
+
+## Findings
+
+- FTW-01 (Critical), FTW-02 (High), FTW-03 (High), FTW-08 (Medium), FTW-09 (Medium), FTW-10 (Low).
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: **partially functional** — codes/recovery exist; the missing-tank path violates the disposed-utility invariant.

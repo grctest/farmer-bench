@@ -1,20 +1,36 @@
-# Stage 2 — Tool exposure
+# 02 — Tool exposure
 
-**Question:** is `get_advice` registered, routed by the dispatcher and callable from a fixed-seed `--seed 1` run?
+## Scope
 
-## What works
+Is `get_advice` registered, routed by the dispatcher, and callable from a fixed-seed `--seed 1` run?
 
-- `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` registers exactly one tool, `get_advice`: `order: 54`, `domain: 'observe'`, `action: 'get_advice'`, `phase: '*'`, `readOnly: false`, with an explicit closed `inputSchema` (`info-advice.ts:235–271`). The alias keys in the schema (`adviceReadId`, `read_id`, `signalRef`) are echoed by `input-schema-fallbacks.ts:189` (`get_advice: ['adviceReadId','read_id','signalRef']`) and the generated JSON table, so both spelling families reach the handler.
-- Assembly and routing are live: `src/farmbench/tools/registry.ts#orderedTools` spreads `infoAdviceToolEntries` at `registry.ts:144`; `INFORMATION_DOMAIN_TOOL_NAMES` includes `get_advice` at `registry.ts:221–223`; `src/farmbench/runner/dispatcher.ts#invokeToolCore` resolves tools via `findTool(name)` (`dispatcher.ts:1146`) and calls `tool.invoke(...)` at `dispatcher.ts:1556`.
-- The raw run seed is supplied to the handler as `ToolContext.seed = session.run.seed` (`dispatcher.ts:1537–1556`, seed line 1543), which is what `info-advice.ts:511–512` reads to address the `advice` RNG stream. No live provider is required: the handler is deterministic state → state.
-- `readOnly: false` is deliberate (a paid read charges cash and owner hours). The zero-cost guard is `visitCostCents > 0 && cashCents < visitCostCents` (`info-advice.ts:488–498`), so a free/waived read is not blocked by negative cash, matching `lat.md/information-programs.md#Advice and rumours`.
+## Source chain
 
-## What is broken or missing
+- Definition: `infoAdviceToolEntries` (`src/farmbench/tools/registry/info-advice.ts:267`) declares `name: 'get_advice'`, `phase: '*'`, `readOnly: false` (`:271-276`).
+- Registration: imported at `src/farmbench/tools/registry.ts:58`, spread into the registry at `:145`, and added to `INFORMATION_DOMAIN_TOOL_NAMES` at `:223`.
+- Dispatcher route: `invokeTool(session, 'get_advice', args)` resolves through the registry and tool schema validation; argument aliases (`source`/`sourceId`/`source_id`, `adviceReadId`/`read_id`, `signalRef`) are declared in the schema at `info-advice.ts:279-303` and in `src/farmbench/tools/input-schema-fallbacks.ts:190,1559`.
+- Description (`info-advice.ts:304-305`) advertises all supported topics: market (`price, yield, basis, hta, options, supply_shock, buyer_reputation`), weather (`weather, heat, cold, storm, frost`) and `equipment`.
 
-- Tool exposure itself is complete; no registration, schema or routing defect. The only prior issue on this seam was the seed-bearing read id (F1), now resolved (see Stage 1).
-- The reachable handler contains the F2 noise-draw defect (Stage 5), so *callable* does not mean *safe*.
+## Fixed-seed evidence (`--seed 1`, dispatcher)
 
-## Evidence / live-caller chain
+Probe: `bun /tmp/probe-advice-seed1.ts` and `bun /tmp/probe-advice-seed1b.ts`.
 
-- `dispatcher.ts#invokeTool` → `invokeToolInternal` → `invokeToolCore` → `findTool` → `get_advice.invoke` → `adviceObservation`. `phase: '*'` plus the per-phase round budget (`dispatcher.ts:1091–1106`) means multiple topic reads can be issued in one phase, which is the precondition for F2.
-- No fixed-seed dispatcher probe was run; runtime behavior was not re-probed.
+- `availableTools(session).includes('get_advice') === true` at day 1.
+- `invokeTool(session, 'get_advice', {})` returns `code: "OK"`, 8 sources, `enablingTool: "get_advice"`.
+- `invokeTool(session, 'get_advice', {source:'market_analyst', topic:'price', crop_id:'corn'})` returns `OK` with `observation` and `signalRef`.
+- `invokeTool(session, 'get_advice', {source:'extension_bulletin', topic:'weather'})` returns `OK`.
+- A second identical `extension_bulletin/weather` call returns `DUPLICATE_ADVICE_REQUEST` with `requestKey: "advice:extension_bulletin:weather:0:1"`.
+- `invokeTool(session, 'get_advice', {source:'paid_weather_service', topic:'cold'})` returns `VALIDATION_ERROR` / `INVARIANT_VIOLATION` (`"weather advice request is invalid"`) — see F2.
+
+## Verdict for this stage
+
+**Working for registration and routing; broken for the only weather-kind source.** `get_advice` is exposed and callable at seed 1 for market topics and non-paid weather sources. The paid weather source fails the post-invoke invariant on every weather topic.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1 dispatcher probe)
+- Outcome: **partial finding** (F2).
+
+## Fix
+
+- Fix the invariant mismatch described in F2; the tool itself is correctly registered and routed.

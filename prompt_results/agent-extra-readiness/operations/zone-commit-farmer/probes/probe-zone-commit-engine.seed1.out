@@ -1,0 +1,63 @@
+{
+  "zoneFactorComposition": {
+    "halfByHalf": {
+      "product": 0.8999999999999999,
+      "legacy": 0.9
+    },
+    "quarterByQuarter": {
+      "product": 0.7000000000000001,
+      "legacy": 0.7
+    },
+    "zeroLegacy": 0
+  },
+  "partialCoverage": {
+    "zoneProgress": {
+      "Z-01": 100,
+      "Z-02": 0
+    },
+    "refused": "TypeError: cannot commit incomplete zone Z-02"
+  },
+  "firstCommit": {
+    "committed": true,
+    "event": "ZONE_COMPLETE",
+    "committedZones": [
+      "Z-01"
+    ],
+    "residueKgHa": 0,
+    "weedSeedbank": 0.14230249470757705,
+    "phosphorusStratification": 0.16733200530681513,
+    "ph": 6.5
+  },
+  "idempotentReplay": {
+    "committed": false,
+    "event": null,
+    "stateSameReference": true,
+    "orderSameReference": true,
+    "commitZoneReturnsSameReference": true
+  },
+  "composition": {
+    "residueKgHa": 0,
+    "weedSeedbank": 0.13499999999999998,
+    "weedLegacyExpectation": 0.135,
+    "phosphorusStratification": 0.14,
+    "phosphorusLegacyExpectation": 0.13999999999999999
+  },
+  "limePhComposition": {
+    "phAfterFirst": 6.532,
+    "phExpectedAfterFirst": 6.532,
+    "limeStatusAfterFirst": "applied_pending_incorporation",
+    "phAfterBoth": 6.56,
+    "phExpectedAfterBoth": 6.56,
+    "limeStatusAfterBoth": "incorporated"
+  },
+  "stonePickFinalZoneOnly": {
+    "afterFirstZone": 2,
+    "afterFinalZone": 1
+  },
+  "headlandNormalisation": {
+    "orderAcres": 40,
+    "zoneAcres": 30,
+    "weedAfterBoth": 0.13499999999999998,
+    "legacyWholeFieldExpectation": 0.135
+  }
+}

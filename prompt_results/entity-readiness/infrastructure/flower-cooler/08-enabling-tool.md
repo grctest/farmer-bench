@@ -1,37 +1,32 @@
-# Stage 8: The cooler as an enabling tool
+# 08 — The cooler as an enabling tool
 
-**Stage verdict: Not functional** — evidence class **source-verified** (no runtime probe).
+**Verdict:** Partially functional (source-verified). The cooler gates harvest, hold and every sale outlet; the decay path and the over-capacity hint leak around it.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `build_structure`, `manage_storage action=hold_flowers`, `sell_direct`, `settle_florist_demand` are provider-visible |
-| Reachable | FAIL | the advertised `hold_flowers` hint resolves to `hold_produce`, which rejects flower lots |
-| Executed | PARTIAL | `holdFlowers` runs when called directly with the right action, but the hint cannot lead there |
-| Effective | FAIL | both florist sale paths can settle unstored warm bunches; `sell_direct` checks only that a cooler exists |
-| Observable and recoverable | FAIL | the two cooler refusal codes are unregistered, so the dispatcher reports `HARNESS_ERROR` |
-| Settled and durable | PASS | cash/inventory post once when a sale is admitted |
-| Repeatable and economical | NOT VERIFIED | no seeded agent loop executed |
+| Gate | Detail | Symbol / file | Class |
+|---|---|---|---|
+| Harvest gate | flower completion (`crop-completion.ts` 1464) and zoned completion (`crop-zone-commit.ts` 1425) call `flowerCoolingGate(state)`; on refusal the order is re-queued (`pausedReason: COOLING_REQUIRED`), the stand is left intact and a notice names `build_structure` or `repair_structure` | source-verified |
+| Hold gate | `holdFlowers` requires `flowerCoolingGate.ok`; refusal names `build_structure` (none) or `repair_structure` (failed) | `storage.ts` (1905-1914) | source-verified |
+| Sale gate | `sell_direct` per-lot `flowerLotCoolingGate`; `settle_florist_demand` requires at least one held lot then filters saleable lots by the per-lot gate; `settle_specialty_contract` `flowerCoolingGate` | `market-channels.ts:839`, `flower-enterprise.ts:531-546`, `markets-specialty.ts:1026` | source-verified |
+| Observation disclosure | `observation.flowerCooler[]`: id, assetId, conditionPct, failed, capacityBunches, heldBunches, remainingBunches, holdingTempC, holdingRhPct, spoilageFactor, enablingTool; `get_storage_status.flowerLots` + `flowerEnablingTools` | `observe.ts` (5554-5575), `observability.ts` (344-380) | source-verified |
+| Alerts | `flowerCoolingGate` failed → `flower_cooler:<id>:COOLING_REQUIRED`; full → `flower_capacity:<id>:COOLER_FULL` | `observe-alerts.ts#flowerCoolerAlerts` (3011-3046) | source-verified |
+| Available tools | `availableToolsForState` contains `settle_florist_demand`, `sell_direct`, `build_structure`, `manage_storage` (phase- and state-filtered); `sell_product` is livestock-gated | `registry.ts#availableToolsForState` (1092), `LIVESTOCK_ONLY_TOOLS` (1079) | source-verified |
+| Next enabling tool | `flowerCoolingGate` refusal names `build_structure` / `repair_structure`; `flowerLotCoolingGate` names `manage_storage action=hold_flowers` | `infrastructure-assets.ts` (493-560) | source-verified |
+| Unsold/cull exit | `QUALITY_REFUSED` names `sell_direct`; cull is disposed at 25 c/bunch | `flower-enterprise.ts` (547-552) | source-verified |
+| Downstream refusal | Warmed/failed/unheld lots are refused at the outlet regardless of other state; no outlet accepts an unheld bunch lot | `market-channels.ts` (839-855) | source-verified |
 
 ## Trace
 
-- **Discovery:** `src/farmbench/tools/registry.ts#availableToolsForState` admits the build/storage/market tools in `M/A/E`; `TOOL_BY_NAME` guarantees unique names; `providerVisibleTools` hides placeholders. The tools exist (source-verified).
-- **Broken hint chain:** `src/farmbench/engine/enabling-tool-aliases.ts#ENABLING_TOOL_NAME_ALIASES` maps `hold_flowers → hold_produce`. `observe-alerts.ts#flowerCoolerAlerts` (line ~2676) and `#NOTICE_TOOL_BY_CODE#FLOWER_COOLER_READOUT` (line ~4525) run through `resolveEnablingTool`, producing `hold_produce`. `src/farmbench/tools/registry/observability.ts#getStorageStatus` also emits bare `hold_flowers`. `hold_produce` (`storage.ts#holdProduce`, line ~3143) requires a catalog `handling_class: 'produce'` profile via `crop-quality.ts#produceHoldingProfileForCrop`; flower ids are `ornamental`, so it returns `NON_PRODUCE_CROP`. The real handler `holdFlowers` is only reachable as `manage_storage action=hold_flowers`. `flowerEnterpriseObservation#enablingTools` uses the correct parsed reference, but observation/notice surfaces do not (FC3-HOLD-FLOWERS-ALIAS).
-- **Sale gate is not a holding gate:** `src/farmbench/tools/registry/market-channels.ts` line ~799 calls `flowerCoolingGate(state)` with no `structureId` — it checks only that *some* serviceable bunch-capacity cooler exists, not that the sold lot is stored in it. `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` (exposed as `tools/registry/diversification.ts#settle_florist_demand`) has no cooler check at all; `flowerLotHoldingFailed` returns false for a lot with no `storageStructureId`, so its harvest grade settles. An agent can bypass cold storage entirely (FC3-UNHELD-BUNCH-SALE).
-- **Wrong next step on refusal:** `holdFlowers` overwrites the gate's precise `build_structure`/`repair_structure` hint with `hold_flowers` (FC3-HINT-OVERRIDE); `flowerCoolerCapacityGate`'s over-capacity hint is `sell_product`.
-- **Dispatcher fault:** `COOLER_FULL` and `COOLING_REQUIRED` are emitted by these handlers but absent from `tool-codes.ts`, so `dispatcher.ts#invokeToolCore` line ~1575 converts every legitimate refusal into `HARNESS_ERROR` and records a harness fault (FC3-COOLER-CODES-UNREGISTERED).
-- **Observation disclosure:** `buildObservation` has no consolidated cooler view; `flowerCoolerAlerts` only reports failed/full states and `get_storage_status` reports lot-level setpoints (FC3-OBSERVATION-GAP, stage 10).
+- **Exposed:** aforementioned tools and the `flowerCooler` observation slice.
+- **Reachable:** a correct agent builds the cooler, harvests (gate passes), then must hold before selling (the harvest and sale gates are both on the same `flowerCoolingGate`).
+- **Executed:** the gate is evaluated per call against persisted state.
+- **Effective:** a failed or missing cooler blocks harvest, hold and sale; grade decay is affected through the same gate (05).
+- **Observable / Recoverable:** refusal codes are specific (`COOLING_REQUIRED`, `COOLER_FULL`) and non-destructive; the enabling tool is disclosed with each.
+- **Settled / Durable:** state is unchanged on refusal.
 
-## Entity-specific checks
+## Gaps
 
-- `availableToolsForState` and `buildObservation` disclose cooler/capacity/setpoints/load/next tool: **partial** (alerts + lot readout only).
-- Downstream grade/sale tools require a working cooler: **partial** (`sell_direct` requires existence only; demand path none).
-- Warm, over-capacity or failed store refused: **handler yes / dispatcher no** (unregistered codes).
-- A cooler that can be built but never gates a sale: **effectively yes for the demand outlet and for unstored lots** (High).
-
-## Findings
-
-- FC3-HOLD-FLOWERS-ALIAS (High), FC3-UNHELD-BUNCH-SALE (High), FC3-COOLER-CODES-UNREGISTERED (Critical), FC3-HINT-OVERRIDE (Medium), FC3-OBSERVATION-GAP (Medium). See [findings-and-fixes.md](findings-and-fixes.md).
-
-Back to the [pack index](README.md).
+- **FC-H2 (High):** the decay path does not consult the gate for unheld lots — it treats them as cooled, so the gate does not force bunches into the cooler.
+- **FC-M2 (Medium):** `COOLER_FULL` discloses `sell_product`, not the florist outlet.
+- Observation `failed` ignores `asset.failed` (FC-L2); no nights-held readout (FC-L3).

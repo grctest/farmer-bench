@@ -1,33 +1,56 @@
-# Stage 4 — Settings, hygiene and calibration
+# Settings, hygiene and calibration
 
-**Stage verdict: Fully functional**
+## Scope
+
+Verify cadence is 2–3 milkings/day consuming the published 2–3 h/day per 40
+cows, that the engine enforces the chosen cadence in mastitis risk (.004/day at
+2×, .008/day at 3×), that frequency is persisted rather than a caller label,
+whether `CALIBRATION_KINDS` / `CALIBRATION_INTERVAL_DAYS` /
+`applyCalibrationConsequences` give the parlor a live calibration seam, and that
+withdrawal gates read real treatment state.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Result |
-|---|---|---|---|
-| Cadence 2–3/day is persisted on `herd.milkingsPerDay`, not a caller label | `collectLivestock` uses `herd.milkingsPerDay ?? 2`; `livestock-tick.ts#advanceHerdForTick` line 1049; `capacity.ts` uses `herd.milkingsPerDay ?? 2` | source-verified | Pass |
-| Mastitis pressure .004/day at 2× and .008/day at 3× is live | `livestock-tick.ts` line 1099; `livestock-cohorts.ts#advanceDairyCows` line 1209 | source-verified | Pass |
-| Calibration kinds/intervals include a real parlor seam (`milking_parlor`, 180 d, 1.5 h) | `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#CALIBRATION_WORKER_HOURS` | source-verified | Pass |
-| Overdue parlor calibration changes components/SCC and raises an actionable notice | `collectLivestock` lines 1461–1465, 1666, 1749–1755, 1962–1977 | source-verified | Pass |
-| `calibrate_equipment kind=milking_parlor` is provider-visible and stamps vacuum/liner state | `tools/registry/machinery-logistics.ts#calibrateToolEntry`, `#calibrationKindsForMachine` | source-verified | Pass |
-| Withdrawal is read from real treatment state; treated cow milk cannot ship early | `collectLivestock` lines 1624–1665; `livestock-health.ts#checkLivestockSaleAllowed`, `#withdrawalTicksRemaining`; `livestock-cohorts.ts#checkAnimalSaleAllowed`, `#saleGateForHerd` | source-verified | Pass |
-| `applyCalibrationConsequences` is a work-order pass with no parlor branch | `machinery-system.ts#applyCalibrationConsequences` (lines 1215–1299) | source-verified | Pass with note: parlor consequence is implemented at collect, not Night |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | `set_milking` is a `manage_livestock` action; the schema types `times_per_day` as integer 2–3 (`input-schema-fallbacks.ts`, `TYPED_TOOL_ARGS`). `calibrate_equipment` includes `milking_parlor` in its description and `CALIBRATION_KINDS`. Evidence: source-verified. |
+| Reachable | Pass | `setMilkingLivestock` persists `milkingsPerDay` on the herd (validates 2|3). `calibrate_equipment { kind: 'milking_parlor', machineId }` checks the machine is a parlor and charges worker/owner hours. Evidence: source-verified. |
+| Executed | Pass | `dailyMilkKg(cow, milkingsPerDay)` applies the 1.15× factor for 3×; `livestock-tick.ts` uses `(milkings === 3 ? 0.008 : 0.004)` as the seeded mastitis draw threshold. `collect` reads `parlor.calibrationDays?.['milking_parlor']` through `calibrationDue` and raises `sccApplied = (herd.scc ?? 100) + 120`, multiplies `componentMultiplier`/`netMultiplier` by 0.9, and posts a `CALIBRATION_STATUS` notice. Evidence: source-verified. |
+| Effective | Partial | Mastitis risk, frequency yield and the calibration penalty are real; `set_milking` persists the cadence. But the cadence is not a session cap, and the fresh-parlor default (`?? 0`) makes a year-1+ purchase immediately overdue. `linerHours` accumulates without a consumer. Evidence: source-verified. |
+| Observable & recoverable | Pass | `parlourCrew`/machine observation exposes `calibrationDays` and projected calibration due/overdue state; the `CALIBRATION_STATUS` notice names `calibrate_equipment kind=milking_parlor`. Withdrawal is disclosed by `withdrawalCauseView` and `get_herd_status`. Evidence: source-verified. |
+| Settled & durable | Pass | `milkingsPerDay`, `calibrationDays`, `vacuumKpa`, `linerHours` persist; `invariants-livestock.ts` rejects out-of-range cadence. Evidence: source-verified. |
+| Repeatable | Pass (source) | `calibrate_equipment` resets `calibrationDays.milking_parlor` and `linerHours`. Evidence: source-verified. |
 
-## Complete trace
+## Trace
 
-- **Tool/action/schema.** `calibrate_equipment` (`machinery`, `calibrate`, `M/A/E`) requires `kind`; `machining_parlor` kind admitted only for `equipmentId === 'milking_parlor'` (`calibrationKindsForMachine` by-id map and the explicit check at lines 263–276); aliases `workerId/worker_id/operatorId/operator`.
-- **Registration/availability.** Single `calibrateToolEntry`; `TOOL_REGISTRY` uniqueness; refused when laid up (`MACHINE_LAID_UP`) or freezing (`FROZEN_GROUND`) with a retry hint.
-- **Handler/mutation.** Stamps `calibrationDays[kind] = dayOrdinal`, `vacuumKpa: 42`, `linerHours: 0` for a parlor; consumes `CALIBRATION_WORKER_HOURS.milking_parlor = 1.5` through `updateWorkerDay`, accruing pay rather than posting a separate repairs/cash line.
-- **Engine mutation.** Collect reads `calibrationDue('milking_parlor', parlor.calibrationDays?.['milking_parlor'] ?? 0, ordinal)`: overdue adds `+120` SCC and multiplies `componentMultiplier`/`netMultiplier` by `0.9`; same collect emits `CALIBRATION_STATUS` notice naming `calibrate_equipment kind=milking_parlor`. Bulk tank uses the separate `thermostat` kind (180 d) via `dairy-operations.ts#bulkTankCoolerCapacityCPerTick` and `THERMOSTAT_LAPSE_CAPACITY_FACTOR = 0.6`.
-- **Scheduler/Night.** Mastitis and SCC accrue in `advanceHerdForTick` at Night: `(milkings === 3 ? 0.008 : 0.004) × beddingPressureMultiplier`, plus missed-session and bedding helpers (`mastitisRiskFromMissedMilking`, `mastitisRiskFromBedding`). Per-head `advanceDairyCows` uses the same 0.004/0.008 rate on the `herd.individual` stream; `perHeadDairyAuthority` folds worst-SCC/clinical count into the lot.
-- **Persisted state/invariants.** `MachineState.calibrationDays`, `linerHours`, `vacuumKpa`; `HerdState.milkingsPerDay`, `scc`, `mastitis`, `missedMilkings`, `treatments`; `AnimalState.scc`, `lactationDay`. Dispatcher invokes `assertStateInvariants` after invoke.
-- **Observation/alert.** `CALIBRATION_STATUS` notice; `get_machinery_status` publishes `calibrationDays` and `linerHours`/`vacuumKpa`; `machineryServiceDiagnostics` publishes `staleCoolerStamp` for a parlor with a lapsed thermostat; `get_dairy_status` publishes SCC/mastitis/withdrawal.
-- **Ledger/NAV.** Calibration itself posts no cash; the worker-hour pay accrues through the labour seam. Its component/SCC effect changes the milk lot's settled value once at collect and the Night yield, hence NAV/receivables indirectly.
-- **Repeat/economical.** A second calibration before 180 days stamps a new ordinal and clears the debit; guard paths (laid-up, frozen, wrong kind) fail without writing. No runtime probe.
+Cadence: `manage_livestock action=set_milking` →
+`setMilkingLivestock` (`registry-livestock-husbandry.ts`) → `herd.milkingsPerDay`
+→ `livestock-tick.ts` mastitis draw and frequency yield → observation
+`milkingsDue/Done/Missed`.
 
-## Resolved since prior audit
+Calibration: `collect` → `calibrationDue('milking_parlor', stamp, ordinal)` →
+`sccApplied` (`+120`) → `deriveMilkComponents`/`milkComponentPricing`
+(×0.9) → `CALIBRATION_STATUS` notice; `calibrate_equipment` →
+`machine.calibrationDays.milking_parlor = ordinal`, `vacuumKpa = 42`,
+`linerHours = 0` → `updateWorkerDay` + owner hours.
 
-- `no-calibration-seam` finding is resolved: `milking_parlor` is a first-class `CALIBRATION_KINDS` entry with interval 180 d, a provider-visible tool, a live collect consequence and a notice with the enabling tool.
+Withdrawal: `collect` → `checkLivestockSaleAllowed` (herd treatments) and
+`saleGateForHerd(herd, treatments, ticks, animalIds)` → `WITHDRAWAL_BLOCKED`,
+`WITHDRAWAL_ACTIVE` or `COHORT_MIXED_WITHDRAWAL`; a blocked milk draw is
+decremented from the bucket with no ledger posting.
 
-Back to [pack index](README.md).
+## Verdict
+
+**Partially functional** (source-verified): cadence, mastitis risk and the
+calibration/withdrawal seams are live; the calibration default and liner/vacuum
+wiring are partial.
+
+## Findings
+
+- **MP-F06 (Medium)**: fresh parlor default `0` makes a parlor purchased in
+  year ≥1 immediately calibration-overdue.
+- **MP-F09 (Low)**: `linerHours`/`vacuumKpa` have no consumer beyond display.
+- **MP-F10 (Low)**: `applyCalibrationConsequences` has no `milking_parlor`
+  branch; the penalty is inline in collect.
+- **MP-F04 (Medium)**: the 2–3× cadence is not enforced as a daily cap.
+

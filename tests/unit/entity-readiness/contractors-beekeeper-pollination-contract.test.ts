@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { canonicalPollinationFactor } from '../../../src/farmbench/engine/agronomy-field-weather.ts';
+import { pollinationDepositRefundOnceKey } from '../../../src/farmbench/engine/apiary-booking-fee.ts';
 import {
   type ApiaryPollinationContract,
   activePollinationContractColonyIds,
@@ -10,24 +11,23 @@ import {
   rentedHivesForField,
 } from '../../../src/farmbench/engine/bees.ts';
 import { PHASES } from '../../../src/farmbench/engine/clock.ts';
-import { pollinationDepositRefundOnceKey } from '../../../src/farmbench/engine/apiary-booking-fee.ts';
 import {
   accountBalanceCents,
   assertLedgerBalanced,
   postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
+import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildObservationContext } from '../../../src/farmbench/engine/observe-views.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { visibleProfitOpportunities } from '../../../src/farmbench/engine/profit-opportunities.ts';
 import { COUNTERPARTY } from '../../../src/farmbench/engine/reputation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { derivedApiaryBuyerStanding } from '../../../src/farmbench/engine/specialty-contracts.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { manageApiaryContracts } from '../../../src/farmbench/tools/livestock/registry-apiary-contracts.ts';
 import { toolStatusForCode } from '../../../src/farmbench/tools/registry-types.ts';
 import { isKnownToolCode } from '../../../src/farmbench/tools/tool-codes.ts';
-import { derivedApiaryBuyerStanding } from '../../../src/farmbench/engine/specialty-contracts.ts';
-import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#contractors-beekeeper-pollination-contract]]
 const catalog = await loadCatalogBundle();
@@ -432,11 +432,13 @@ describe('beekeeper pollination contract fixes', () => {
     if (open === undefined) throw new Error('missing apiary observation');
     expect(open.contractDaysRemaining ?? 0).toBeGreaterThan(0);
     expect(open.contractSettlementDue ?? null).toBe(false);
-    expect(open.contractSettlementNotice).toBeUndefined();
+    expect(open.contractSettlementNotice).toContain('no flowering overlap');
     const past = buildObservation(contractState({ endDay: 99 })).apiary?.[0];
     if (past === undefined) throw new Error('missing apiary observation');
     expect(past.contractSettlementDue ?? null).toBe(true);
-    expect(past.contractSettlementNotice ?? '').toContain('awaits Night settlement');
+    expect(past.contractSettlementNotice ?? '').toContain(
+      'awaits Night settlement',
+    );
   });
 
   test('BP-08 an empty offer list names the blocker', () => {
@@ -525,9 +527,7 @@ describe('beekeeper pollination contract fixes', () => {
     const contract = settled.apiaryContracts?.[0];
     expect(contract?.settlementKind).toBe('delivery');
     const bookingCents = Math.round(7_750 * 1 * 0.25);
-    expect(contract?.settlementCents ?? 0).toBeGreaterThanOrEqual(
-      bookingCents,
-    );
+    expect(contract?.settlementCents ?? 0).toBeGreaterThanOrEqual(bookingCents);
     expect(() => assertStateInvariants(settled)).not.toThrow();
   });
 
@@ -825,7 +825,7 @@ describe('beekeeper pollination contract fixes', () => {
     expect(isKnownToolCode('STALE_OFFER')).toBe(true);
   });
 
-  test('BEE-C1: accepting on the farm\'s own field posts no deposit or fee', () => {
+  test("BEE-C1: accepting on the farm's own field posts no deposit or fee", () => {
     const state = pumpkinState(30);
     const offer = offersOf(state)[0] as Offer;
     const accepted = acceptOf(state, offer);

@@ -1,30 +1,50 @@
-# 69 - The prevented-planting-indemnity farmer
+# The prevented-planting-indemnity farmer
 
-Audit of the prevented-planting lens of FarmBench: APH yield history, premium subsidy shares, and prevented-planting notice/dedupe rules settling one honest indemnity after a weather-caused planting failure.
+Audit of prompt 69 (`prompts/sales-prompts/69-prevented-planting-indemnity-farmer.md`):
+can APH history, premium subsidy shares, and prevented-planting notice/dedupe rules
+settle one honest indemnity that is authority-bound and cannot be inflated by the caller?
 
-- Prompt: `prompts/sales-prompts/69-prevented-planting-indemnity-farmer.md`
-- Codebase: `/workspace/farmer-bench`
-- Probe convention (no probe executed): `--seed 1`
-- Evidence labels: **source-verified** (this run), **committed-artifact** (existing reference docs), **runtime-probed** (none in this run).
-
-The operator forbade running the test suite for compute reasons, so every claim below is source-verified from live callers, constants and settlement code; no test or benchmark was executed and no source file was changed. Where a runtime probe would normally be cited, this audit cites the live-caller chain instead.
+Re-derived from the current tree on 2026-12-30 (source + fixed-seed `--seed 1` probes).
 
 ## Verdict
 
-**Partial - the per-acre maths is authority-bound, but the indemnity is not.** The APH-per-acre, coverage level and prevented-planting factor all come from engine state, and a filed claim settles through a real balanced `cash`/`other_income` posting that is deduped per policy/event/year. However the *acreage multiplier* is caller-asserted at both `file_acreage_report` and `enroll_insurance`, the prevented-planting payment settles on the same Night it is filed with no later reconciliation, and the premium/subsidy numbers disagree across three published surfaces. A caller can therefore inflate the indemnity by orders of magnitude even though it cannot inflate the per-acre rate.
+**Conditionally ready — the core coverage math is engine-derived and caller-proof, but three
+medium defects distort the observation surface and one free caller-controlled event seam remains.**
 
-## Stage documents
+- Coverage math (APH, guarantee, 55/60% factor, acre caps, one-claim-per-policy/event/year): **source-verified + runtime-probed**.
+- Premium split: the payable wall under-reports the billed premium by the subsidy share (48% at 80% coverage) — **runtime-probed**.
+- Year-end settlement flags a legitimate prevented-planting year as `INSURANCE_FRAUD` — **runtime-probed**.
+- `arm_disaster_campaign` (eventId branch) lets a caller manufacture a qualifying peril for free — **source-verified**.
+- Settlement-time indemnity recompute is dead for default `POL-<n>` ids — **source-verified**.
 
-| Stage | Document | Status | Headline |
-|---|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | partial | Status exists, but APH provenance is hardcoded and three acreage/premium deadline authorities disagree |
-| 2 APH authority | [stage-2-aph-authority.md](stage-2-aph-authority.md) | partial | `aphYieldFromHistory` is correct, but the 4-year gate makes it unreachable in a 365-day scored run |
-| 3 Premium split | [stage-3-premium-split.md](stage-3-premium-split.md) | broken | `insurancePremium` has no caller; the live premium is a different number and is subsidised twice |
-| 4 Dedupe | [stage-4-dedupe.md](stage-4-dedupe.md) | mostly works | Policy/event/year key and acre pools hold; event identity is type-level, not instance-level |
-| 5 Outcome | [stage-5-outcome.md](stage-5-outcome.md) | broken | One real posting, but caller acreage mints it and the same-night payout is never reconciled against later planting |
+## Evidence classes
 
-Full severity-ranked list with exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
+| Class | Meaning |
+|---|---|
+| `doc-verified` | Matched against `lat.md/` and `README.md`. |
+| `source-verified` | Read in the current `src/` tree. |
+| `runtime-probed` | Reproduced on a fixed seed via the public dispatcher. |
+| `not-probed` | Not exercised in this pass (blocker stated). |
 
-## Scope guardrails honoured
+## Report contents
 
-The audit stays on the farming-operations loop. Owner home life and succession are out of scope; no unrelated tech tree was audited except where the insurance loop depends on it (programs acreage filing, compliance filings, event staging, finance Night order, ledger).
+- [stage-1-orientation.md](stage-1-orientation.md) — status exposes APH history, coverage ladder, subsidy split and filing deadline.
+- [stage-2-aph-authority.md](stage-2-aph-authority.md) — `aphYieldFromHistory`, history averaging, backfill, caller-yield resistance.
+- [stage-3-premium-split.md](stage-3-premium-split.md) — `insurancePremium` / `insuranceSubsidyCents` and the live premium authority.
+- [stage-4-dedupe.md](stage-4-dedupe.md) — `preventedPlantingClaimKey` and multi-day event dedupe.
+- [stage-5-outcome.md](stage-5-outcome.md) — one real cash posting vs unfiled/duplicate paying nothing.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact file/symbol fixes.
+- [verification.md](verification.md) — symbol/anchor checks and probe evidence.
+
+## Probes
+
+- `probes/probe-prevented-planting.seed1.ts` (+ `.out`) — enroll, file, claim, settle, duplicate, bill.
+- `probes/probe-yearend-audit.seed1.ts` (+ `.out`) — day-365 crop-insurance settlement on a PP year.
+- `probes/probe-event-roll.seed1.ts` (+ `.out`) — event roll before corn final planting day 92.
+
+## Method
+
+- Read only the non-test `lat.md/` docs plus the repo `README.md` (no `plans/`, `deferred/`, `lat.md/tests/**` or `.cache`).
+- Anchors verified against `src/`: `insurance-engine` symbols, tool entries, and night passes.
+- Fixed-seed probes run with `bun` against `createRun({ seed: '1' })` and the public tool registry.
+- No model provider was invoked.

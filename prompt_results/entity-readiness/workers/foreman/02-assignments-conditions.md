@@ -1,32 +1,30 @@
-# Stage 2 — Best and worst assignments and working conditions
+# 02 — Best and worst assignment and working conditions
 
-**Gates assessed:** Exposed, Executed, Effective. **Result: Pass with caveat (F-M2, F-H3).** Evidence class: **source-verified**.
+**Stage verdict: Fully functional (source-verified), with one disclosure gap (FOR-02).**
+
+## Trace
+
+| Surface | Gate / behaviour | Symbol |
+|---|---|---|
+| `assign_task` (chore) → foreman as issuers | Only `FOREMAN_TASK_ALLOWLIST` kinds may be issued by a non-owner manager; anything else returns `FOREMAN_NOT_AUTHORISED`. | `tools/registry/labor.ts:1235`, `delegation.ts#foremanCanAssign` (682-699) |
+| Allowlist content | `water_round`, `water_rounds`, `records_filing`, `parts_run`, `forage_cut_check`, `feeding_assist`, `fence_patrol`, `ditch_mowing`, `lane_culvert_check`. | `delegation.ts#FOREMAN_TASK_ALLOWLIST` |
+| `delegate_work_order` (operation) | A non-owner manager may not delegate `spray`/`harvest`; returns `FOREMAN_NOT_AUTHORISED` and leaves the order `queued` with `operatorId: null`. | `delegation.ts#delegateWorkOrder:887`, `#FOREMAN_BLOCKED_OPERATIONS:700` |
+| Scheduler binding | `operatorQualifiedForOperation` refuses to bind a foreman to any operation for which `foremanCanAssignOrder` is false, even with sprayer/WPS certs and the right specialty. | `scheduler/index.ts:303` (function at 275) |
+| Alternate path | `delegate_work_order` qualifies the target through the same `operatorQualifiedForOperation`, so an owner cannot work around the blocklist by targeting a foreman. | `tools/registry/delegation.ts:294-305` |
+| Cost of assignment | `assign_task` accrues `plan.payCents` into `payAccruedCents`, adds `plan.fatigueGain` to `fatigue`, and records the task ticket. | `tools/registry/labor.ts:1431-1447` |
+| Fatigue / hours at Night | `updateWorkerDay` (`labor.ts:178`) caps fatigue at 100 and applies the shift-hours/overtime rule to work-order hours. | `labor-system.ts` WorkerStatus loop |
 
 ## Evidence matrix
 
-| Check | Evidence (file:symbol) | Class |
-|---|---|---|
-| Chore allowlist is the published "best" set | `engine/delegation.ts#FOREMAN_TASK_ALLOWLIST` :660-670 (water_round/water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check); `foremanCanAssign` :673-675 | source-verified |
-| Spray/harvest are blocked operations | `FOREMAN_BLOCKED_OPERATIONS` :678; `foremanCanAssignOrder` :686-688 | source-verified |
-| Allowlist enforced, not just noticed | `tools/registry/labor.ts#assign_task` :1201-1207 returns `FOREMAN_NOT_AUTHORISED` for a non-allowlisted chore under a foreman manager | source-verified |
-| Blocklist enforced on both binding paths | `delegateWorkOrder` :859-861 and `scheduler/index.ts#operatorQualifiedForOperation` :303-305 both call `foremanCanAssignOrder` | source-verified |
-| Blocked assignment rejects specifically | `FOREMAN_NOT_AUTHORISED` at :860; registered `tools/tool-codes.ts:504`; no state mutation on refusal | source-verified (code quality caveat F-H3) |
-| Hours/fatigue still apply | `engine/labor.ts#updateWorkerDay` :178-199 with `fatigueGainForHours` :170-175; `planChore` :953-965 books hours; Night recovery `NIGHT_FATIGUE_RECOVERY_POINTS` :371 | source-verified |
-| Certification cannot bypass blocklist | `operatorQualifiedForOperation` checks role block **before** certs (:303 before :330-371); `attemptCertification` is seeded (`workforce.ts:1032-1177`) | source-verified |
+| Claim | Evidence class |
+|---|---|
+| Foreman chore allowlist is enforced in `assign_task` (not a notice) | source-verified |
+| Foreman operation blocklist is enforced in both `delegate_work_order` and the scheduler, and cannot be bypassed by certification | source-verified |
+| Rejection leaves state unchanged and the order queued | source-verified |
+| Hours/fatigue/pay accrue on every accepted chore; work orders settle through `updateWorkerDay` | source-verified |
+| Runtime blocked assignment round trip | not re-probed |
 
-## Complete trace
+## Gaps
 
-- **Public tool/action + schema:** `assign_task` (labor, M/A/E, order 48.5) with `kind`, `workerId`, `hours`/`duration`, `targetId`, `instructionText`/`instruction`, `stopRule`, `managerId`/`manager_id`; `delegate_work_order` (order 120) with `workOrderId`, `workerId`, `managerId` (schema gap F-H2).
-- **Registration/availability:** `laborToolEntries` and `delegationToolEntries` each spread once (`tools/registry.ts:190,194`); `assign_task` and `delegate_work_order` gate on an employed worker (`labor.ts:321-...`, `delegation tool :280-282`).
-- **Handler:** `assign_task` checks exhaustion/injury (:1171-1195), manager supervision (:1196-1200), allowlist (:1201-1207), then calls `planChore`; `delegate_work_order` checks manager, worker, exhaustion, blocklist, spend authority and qualification before binding.
-- **Engine mutation:** chore ticket via `planChore`/`taskAssignments`; work order `operatorId` set on the queued order (`delegation.ts:875-895`).
-- **Scheduler/Night caller:** `scheduler/index.ts#operatorQualifiedForOperation` re-applies the blocklist at bind and every tick; Night `advanceDelegationNight` closes overdue chores.
-- **Persisted state/invariants:** `taskAssignments`, `workOrders`, `workerSeams`; `assertStateInvariants` → `assertDelegationState`.
-- **Observation/alert:** `foremanAllowlist`, `foremanBlockedOperations`, `taskKindMinSkill` in `observe-views.ts:4884-4891`; `crew:foreman_blocked_order` alert with `enablingTool:'delegate_work_order'` (:5007-5033).
-- **Ledger/NAV:** worked hours accrue pay (`labor.ts#updateWorkerDay`), settled once at Night and paid through `pay_payroll`.
-- **Exact source symbols:** `FOREMAN_TASK_ALLOWLIST`, `FOREMAN_BLOCKED_OPERATIONS`, `foremanCanAssign`, `foremanCanAssignOrder`, `planChore`, `updateWorkerDay`, `operatorQualifiedForOperation`.
-- **Evidence class:** source-verified.
-
-## Assessment
-
-The best/worst assignment distinction is enforced on the real chore and work-order paths. Caveats: (1) the allowlist applies only to chores while the work-order side uses only a blocklist, which is broader than the published "allowed tasks" (F-M2); (2) a blocked work-order delegation returns an overloaded code without an enabling tool (F-H3); (3) specialty requirements for `ditch_mowing` are published but not bound (F-M4, stage 3). No money mint or crash path found.
+- **FOR-02 (Medium):** the allowlist covers chore kinds only and the blocklist covers operations only; there is no foreman *operation* allowlist, and the observation publishes the two lists without stating which tool each governs. A foreman may therefore direct any work-order operation except spray/harvest.
+- **FOR-09 (Low):** `FOREMAN_NOT_AUTHORISED` is returned with no `enablingTool`/retry hint (unlike `OPERATOR_EXHAUSTED`, `APPROVAL_REQUIRED`, etc.).

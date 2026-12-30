@@ -1,50 +1,50 @@
 # Stage 2 — Shock
 
-**Claim under test:** `rationedSupplyQuantity` caps the delivered amount and `supplyShockPriceMultiplier` prices it from active shock state.
+**Question:** do `rationedSupplyQuantity` and `supplyShockPriceMultiplier` cap delivered
+amount and price it from active shock state?
 
-**Verdict: Fully functional.** All seven gates pass in current source.
+## Verdict
+
+**Partial pass.** The price multiplier is live on the quote and order paths and expires
+correctly; rationing is live for substitute-free shocks (e.g. fuel) but is neutralised for
+any shock that lists substitutes (SSH-01). Runtime was not re-probed.
 
 ## Evidence matrix
 
-| Gate | Evidence (current symbol) | Class |
-|---|---|---|
-| Exposed | `get_supply_shocks` (domain `supply_shocks`, action `get_status`, phase `*`, readOnly, order 118) → `supplyShockReadContext`; `get_input_market` exposes `priceMultiplier`, `rationingPct`, `shockIds`, `available`, `substitutes` | source-verified |
-| Reachable | Standard runs wire the shock system; `order_input` is phase `M/A/E` with cash check; neutral supplier fills 90% of a requested lot | source-verified |
-| Executed | `placeInputOrder` posts one `prepaid_expenses`/`cash` pair for the rationed `fulfillable`, not the caller quantity | source-verified |
-| Effective | `supplyShockPriceMultiplier` and `rationedSupplyQuantity` are called in both quote and order paths from `activeSupplyShocks` | source-verified |
-| Observable/recoverable | `SUPPLY_SHOCK_STARTED`/`SUPPLY_SHOCK_EXPIRED` notices, `INPUT_ETA_REVISED` notice with `shockId`, `SUPPLY_SHOCK_ORDER_RATIONED` revalidation notice | source-verified |
-| Settled/durable | Shock records persisted in `FarmState.supplyShocks.records` and validated by `assertSupplyShocks`; refunds ledger-posted once per order | source-verified |
-| Repeatable/economical | `expireSupplyShocks` + status filter stop expired records affecting quotes; annual roll keyed by `lastUpdateYearIndex` | source-verified |
+| Gate | Status | Tool / symbol | Evidence class | Notes |
+|---|---|---|---|---|
+| Exposed | Pass | `get_input_market` returns per-product `priceMultiplier`, `rationingPct`, `available`, `substitutes`, `shockIds` and top-level `activeShocks` (`markets.ts:2530-2600`) | source-verified | Active shock record includes `expiresYearIndex/Day`, `priceMultiplier`, `rationingPct`, `substitutes`. |
+| Reachable | Pass | `order_input` resolves supplier and product from the catalog; `placeInputOrder` (`input-market.ts:595`) applies the current shock set | source-verified | Cash gate (`INSUFFICIENT_FUNDS`) is the only state gate beyond valid ids. |
+| Executed | Pass | `placeInputOrder` reads `activeSupplyShocks` (`:727-733`), calls `rationedSupplyQuantity` (`:734`) and `supplyShockPriceMultiplier` (`:751`) | source-verified | `fulfillable = floor(rationed.availableQuantity)` caps the scheduled quantity and the charged cost. |
+| Effective | **Partial (SSH-01)** | `supplyShockPriceMultiplier` (`supply-shocks.ts:113`) prices quote + order; `rationedSupplyQuantity` (`:202`) caps only when no substitute recovery cancels it | source-verified | Price: `base_price * product of active multipliers`. Ration: see SSH-01 for `shock-fertilizer-spike` (75% + `["manure"]`). |
+| Observable and recoverable | Pass | `get_input_market` board + `get_input_market` top-level `activeShocks`; `SUPPLY_SHOCK_STARTED`/`SUPPLY_SHOCK_EXPIRED` notices map to `get_input_market` (`observe-alerts.ts:5603`) | source-verified | The shock record is returned directly, so the window and rationing are disclosed. |
+| Settled and durable | Pass | `placeInputOrder` posts one ledger expense (`prepaid_expenses`/cash) for the filled cost; `deliverDueInputOrders` (`:1049`) posts inventory at the amount charged | source-verified | `state.supplyShocks` is persisted and invariant-checked (`state/invariants-advanced-systems.ts:1185-1223`). |
+| Repeatable and economical | Pass | `activeSupplyShocks` filters `status === 'active'` and `!supplyShockExpired(record, clock)` (`supply-shocks.ts:88`) | source-verified | A past shock is excluded from quote and order even before the tick marks it expired. |
 
-## Complete end-to-end trace
+## Complete trace
 
-**Public tool / action + schema.**
-- `get_supply_shocks` — `tools/registry/advanced-systems.ts#supplyShocksTool`: order 118, domain `supply_shocks`, action `get_status`, phase `*`, `readOnly: true`, no declared schema (generated read-tool schema). Handler accepts `category`, `productId`.
-- `get_input_market` — order 74, phase `*`, readOnly; read filters are echoed in `ignoredArgs` rather than silently applied.
-- `order_input` — order 51, phase `M/A/E`, schema `inputActionSchema('order_input')`.
+| Layer | Exact source symbol | Detail | Evidence class |
+|---|---|---|---|
+| Public tool / action | `get_input_market` (`markets.ts:2530`), `order_input` (`inputs.ts:158`) | Read board and order path. | source-verified |
+| Exact schema | `get_input_market` read schema (paged/filter args echoed as `ignoredArgs`); `inputActionSchema('order_input')` | Closed provider schemas; `world` args ignored and echoed. | source-verified |
+| Registration & availability predicate | `TOOL_REGISTRY` (`registry.ts:882`), `providerVisibleTools` (`:1006`), `availableToolsForState` (`:1092`) | `get_input_market` phase `*`; `order_input` phase `M/A/E`; both admitted. | source-verified |
+| Handler | `marketsToolEntries` `get_input_market.invoke` → `inputMarketQuote` (`market-input-quote.ts:65`); `inputsToolEntries` `order_input.invoke` → `placeInputOrder` (`input-market.ts:595`) | Both paths use the same active shock helpers. | source-verified |
+| Engine mutation | `advanceSupplyShocks` (`supply-shocks.ts:279`) rolled by `createSupplyShockSystem` (`:352`); installed in `catalogSystemOptions` (`systems.ts:85`) and `createStandardSystems` (`:231`); `revalidateSupplyShockExposure` (`:392`) adjusts scheduled deliveries when a shock starts. | Shock system runs in the `supplyShocks` tick slot after `markets`, before `competitors`/`finance`. | source-verified |
+| Scheduler / Night caller | Tick system `supplyShocks`; `createMarketSystem`'s `deliverDueInputOrders` (`market-system.ts:1008`) settles delivery. | No separate Night pass; the tick system is the scheduler caller. | source-verified |
+| Persisted state & invariants | `state.supplyShocks.records[].{id, shockId, category, status, started* , expires*, severity, priceMultiplier, rationingPct, substitutes, affectedProductCategories, affectedProductIds}` | `assertSupplyShocks` (`invariants-advanced-systems.ts:1185`) bounds fields and forbids active records whose expiry is before the clock. | source-verified |
+| Observation / alert | `activeShocks` in `get_input_market` data; `SUPPLY_SHOCK_STARTED` / `SUPPLY_SHOCK_EXPIRED` notices (`supply-shocks.ts:619-655`); `dieselQuoteCentsPerL` in observation (`observe.ts:411`) uses the same multiplier | The notice names the shock and category; full details come from `get_input_market`. | source-verified |
+| Ledger / NAV settlement | `placeInputOrder` posts `prepaid_expenses` debit / cash credit for `costCents`; delivery posts `inventory` debit / `prepaid_expenses` credit; `computeNav` (`scoring.ts:1141`) counts prepaid and inventory at par | Quote, order and delivery agree on one charged cost. | source-verified |
 
-**Registration / availability predicate.** All three are in `TOOL_REGISTRY` via the advanced-systems, markets and inputs groups. `providerVisibleTools()` admits them (no `placeholder`/`agentSafe:false`). `availableToolsForState` keeps them in every applicable phase; `get_supply_shocks` has no domain prerequisite; `order_input` has no state predicate beyond phase and dispatcher guards.
+## Findings touching this stage
 
-**Handler.**
-- `get_supply_shocks.invoke` → `supplyShockReadContext(state.supplyShocks?.records, {yearIndex, day}, category, productId)` (`engine/market-rhythm.ts#supplyShockReadContext`), which projects `active`, `expired`, `rationingPct`, `priceMultiplier`, `severity`, `context: 'input-cost'`, `salePriceEffect: 'none'`.
-- `get_input_market.invoke` → `activeSupplyShocks` then `inputMarketQuote` per product.
-- `order_input.invoke` → `placeInputOrder` with `seed: context.seed`.
+- **SSH-01 (High)** — substitute recovery adds percentage points instead of a shortfall fraction, cancelling rationing for substitute-bearing shocks.
+- **SSH-05 (Low)** — `supplyShockRationingPct` and `supplyShockSubstitutes` ignore `affectedProductIds`.
+- **SSH-06 (Low)** — supply-shock frequency ignores the difficulty tier multiplier.
 
-**Engine mutation.**
-- `engine/supply-shocks.ts#supplyShockPriceMultiplier(records, category, productId?)` multiplies `priceMultiplier` of every record passing `supplyShockAffectsProduct` and floors at 1 (`Math.max(1, …)`).
-- `#supplyShockRationingPct` takes the tightest active cap in `[0,100]`.
-- `#rationedSupplyQuantity({desiredQuantity, rationingPct, substitutes?, substituteRecoveryPct?})` returns `availableQuantity = desired × min(1, rationingPct/100 + recovery/100)`, `shortfallQuantity`, `substituteUsed`.
-- `#createSupplyShockSystem` builds the tick hook; `#advanceSupplyShocks` expires finished records, rolls annual definitions once per year, revalidates pending orders/contracts, and appends once-keyed notices.
-- `placeInputOrder` computes `fulfillable = floor(rationed.availableQuantity)`, then prices from `supplyShockPriceMultiplier`, macro coupling and the standing multiplier, and posts the ledger at the **bounded** quantity.
+## Fixed-seed probe plan (not executed)
 
-**Scheduler / Night caller.** `createSupplyShockSystem` is created in `engine/systems.ts#catalogSystemOptions` (`shocksEnabled = true`) and pushed into `createStandardSystems` (order after `markets`, before `finance`); `standardSystemNames` includes `supplyShocks` when the option is present. `runner/dispatcher.ts#createSession` passes `catalogSystemOptions(sessionRun.catalog, 'realism_v1', sessionRun.state.runConfig)` and builds `createStandardSystems(systemOptions)`, so provider-driven runs tick shocks. `advanceSupplyShocks` uses `state.runConfig?.shockFrequencyMultiplier ?? 1`; `standard` resolves to `FALLBACK_SHOCK_MULTIPLIER.standard = 1` (`engine/run-config.ts`), so catalog annual probabilities (committed-artifact: `catalog/data/supply-shocks/shocks.json`, e.g. fertilizer 0.08, fuel 0.05) are live — no opt-in required.
-
-**Persisted state / invariants.** `FarmState.supplyShocks.records`, `lastUpdateYearIndex`, `lastUpdateDay`; `assertSupplyShocks`/`assertSupplyShockRecord` enforce unique ids, valid dates, `status ∈ SHOCK_STATUSES`, and reject an `active` record whose expiry has passed state clock. Records survive save/load via the state seam.
-
-**Observation / alert.** `SUPPLY_SHOCK_STARTED`/`SUPPLY_SHOCK_EXPIRED` (keyed by record id), `SUPPLY_SHOCK_ORDER_RATIONED` / `FUEL_RATIONED`, and `INPUT_ETA_REVISED` naming the `shockId` from `activeRationingShock`.
-
-**Ledger / NAV settlement.** When a shock starts, `revalidateSupplyShockExposure` refunds the rationed-away prepaid amount via a balanced `cash` debit / `prepaid_expenses` credit and resyncs `finance.cashCents` from `accountBalanceCents(ledger,'cash')`; delivered inventory and NAV follow `deliverDueInputOrders`. `computeNav` reads the same ledger/inventory state; no separate shock NAV counter exists.
-
-**Exact source symbols.** `engine/supply-shocks.ts#createSupplyShockSystem`, `#advanceSupplyShocks`, `#activeSupplyShocks`, `#supplyShockPriceMultiplier`, `#supplyShockRationingPct`, `#rationedSupplyQuantity`, `#supplyShockAffectsProduct`, `#activeRationingShock`, `#expireSupplyShocks`, `#supplyShockExpired`, `#revalidateSupplyShockExposure`, `#appendShockNotices`; `engine/market-rhythm.ts#supplyShockReadContext`; `engine/systems.ts#catalogSystemOptions`; `engine/run-config.ts#FALLBACK_SHOCK_MULTIPLIER`, `#shockFrequencyMultiplierFor`; `tools/registry/advanced-systems.ts#supplyShocksTool`; `tools/registry/market-input-quote.ts#inputMarketQuote`.
-
-**Evidence class:** source-verified (catalog probabilities are committed-artifact; no runtime re-probe).
+- Seed `shock-hedger-1` (and the known shock-rolling seeds from prior committed artifacts as
+  leads only), ruleset `realism_v1`, standard opening farm, 365 days / 1,460 ticks.
+- Would check: `shock-fertilizer-spike` request yields a non-zero shortfall; `shock-fuel-rationing`
+  caps a fill; a shock's expiry day reprices `get_input_market` to `priceMultiplier: 1`.
+- **Not run** — no operator authorization for a dispatcher probe.

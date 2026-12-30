@@ -1,26 +1,33 @@
-# Stage 8 — Evidence and settlement
+# 8. Evidence and settlement
 
 **Question:** does a fixed-seed 365-day year produce observable evidence that the lifecycle holds, or is it cosmetic?
 
-**Probe status:** per the operator constraint, no fixed-seed dispatcher probe, no `bun test`, and no CI check were run. Runtime behaviour was **not re-probed**; this stage is static/committed-artifact evidence only.
+## What exists
 
-## What works (source-verified / committed-artifact)
+- **Committed 365-day reference artifact** — `docs/reference/scripted-year-baseline.json`:
+  - `days: 365`, `years: 1`, `allFields: true`, driver `scripted_farm_year`, seeds `1, 2, 3`.
+  - Seed 1: `outcome: "completed"`, `openingNavCents: 35110638`, `terminalNavCents: 12064668`, `profitCents: -23045970`, `finalHash: "362bcd64…"`.
+  - The driver (`src/farmbench/runner/lifecycle-drivers.ts:1490-1500`) calls `activate_work_order` and the crop-work tools through the dispatcher on every day loop, so it does exercise the lifecycle at year scale.
+- **Repo lifecycle tests** — `tests/unit/engine/work-order-lifecycle-property.test.ts` (command-stream and tick-effect properties) and `tests/unit/engine/work-orders.test.ts` both pass in this audit.
+- **Committed deterministic golden** — `tests/golden/noop-run.test.ts` (24 ticks, seed `'1'`). On this tree it **fails** (expected `b4a67a86…`, received `052868c4…`) — a pre-existing drift, not caused by this audit and unrelated to the work-order lifecycle.
+- **No committed per-order lifecycle artifact** — the reference artifact records outcome/NAV/hash only; it contains no work-order status counts, transition log or illegal-transition attempt evidence.
 
-- **Observable state:** orders persist in `state.workOrders`; `get_work_orders` (`registry/observe.ts:450`) exposes the full history, and `buildObservation` projects status/progress/gates per round (`observe.ts:1949/4013`, `observe-views.ts:4820`). Terminal immutability is therefore inspectable through the public tool surface, not merely internal.
-- **Invariant evidence:** `assertWorkOrders` (`invariants.ts:903–924`) validates status, operation, progress 0..100, field/machine/operator references and effect-kind pairing; it runs at night close and on snapshot reads (`lat.md/simulation.md`, `lat.md/invariants.md`). A corrupted transition value fails closed at a phase boundary rather than drifting silently.
-- **Settlement evidence:** `recordCompletedWorkOrder` is deduped by `workOrderId` (`operations-log.ts:159–164`) and called once per completed scheduler order (`scheduler/index.ts:2538–2542`); `missingRecordFindings`/`priceMissingRecord` (`tools/registry/scheduler-verification.ts`) price unpapered work, documented in `lat.md/scheduler.md#Missing-record findings`.
-- **Season evidence:** `docs/reference/scripted-year-baseline.json` records deterministic 365-day runs for three fixed seeds with opening/terminal NAVs, profit and final hashes; `scripts/check-reference-year.ts` recomputes them (per `lat.md/validity-evidence.md:11`). This confirms the year is replayable, though not lifecycle-specific.
+## What the live probes add (`--seed 1`, short horizon)
 
-## What is broken / missing
+- `probe-lifecycle.seed1.ts` walks `proposed → active → paused_operator → active → complete`, then attacks the terminal order; every refusal is a domain code with `stateUnchanged: true` and `harnessErrorsRecorded: 0`.
+- `probe-vocabulary.seed1.ts` re-derives the whole transition matrix from the exported helpers and proves the `TypeError → HARNESS_ERROR` seam.
+- `probe-settlement.seed1.ts` proves exactly-once settlement across four further phase transitions and that terminal orders are filtered from `get_observation` but still in `get_work_orders`.
 
-- **No lifecycle-specific fixed-seed evidence.** The reference-year artifact records outcomes and hashes but no work-order transition sequence, no terminal-state snapshot and no illegal-transition/rebinding probe. `lat.md/validity-evidence.md` and `lat.md/scoring.md` document nightly harness and lens counterfactuals but no work-order lifecycle lens. A bug that made `completeWorkOrder` cosmetic (e.g. a status flip with no settlement) would not be caught by the committed year artifact.
-- **No invariant on transition legality or terminal immutability.** `assertWorkOrders` checks vocabulary and references only; it does not verify that a persisted order reached its status via an `ALLOWED` edge or that a terminal order released bindings. Combined with the direct terminal writers (F6), immutability is a convention, not an enforced invariant.
-- **No legal-transition readout in observation (F8)** means the agent cannot self-audit the lifecycle from its own view; it must call `get_work_orders` and know the hidden table.
+## Year-scale limitation
 
-## How to fix
+A live 365-day dispatcher year costs ≈10 s per simulated day in this environment (≈1 h per seed before tool rounds), so it was **not** run. The seed-1 probe horizon is one simulated day plus a few phases. Year-scale evidence is therefore the committed reference artifact above, which is indirect: it proves the loop runs a year without a harness fault, not that every transition edge held or that terminal orders were never rebound over that year.
 
-- Add a fixed-seed `--seed 1` scripted probe (separate from this audit) that: creates an order, activates it, advances to 100%, calls `completeWorkOrder`, asserts `status === 'complete'` and a single operations-log row, then attempts `cancel`, `pause`, `resume`, `activate` and `delegate` on it and asserts each returns a domain rejection with a known code and `harness: false`; commit its transcript digest as lifecycle evidence.
-- Extend `assertWorkOrders` with a replayable check: for terminal statuses require released bindings (or an explicit `recordedOnly` exemption), and require a `settlementId`/`settledTick` when an operations-log entry exists.
-- Publish `legalTransitions` in `WorkOrderObservation` (F8) so the agent's own reasoning can be checked against the engine's table.
+## Verdict
 
-**Evidence:** source-verified (observe.ts:1949/4013, observe-views.ts:4820, registry/observe.ts:450, invariants.ts:903, operations-log.ts:153, scheduler/index.ts:2538, scheduler-verification.ts); committed-artifact (`docs/reference/scripted-year-baseline.json`, `lat.md/validity-evidence.md:11`). No runtime probe.
+**Evidence exists but is coarse.** The 365-day artifact proves a real year-scale lifecycle ran to `completed`; the fixed-seed probes prove the narrow transition/immutability contract at day scale; neither produces per-order lifecycle telemetry from which an auditor can confirm the contract held across the whole year. The lifecycle is live, not cosmetic — but the year-scale evidence is narrower than the claim.
+
+## Fixes
+
+- Add bounded work-order lifecycle counters to the reference runner/report (orders completed, cancelled, failed, illegal transitions refused, terminal rebinding refused) so the committed artifact carries the lifecycle evidence itself.
+- Re-baseline or investigate the stale `tests/golden/noop-run.test.ts` hash so committed deterministic replay can be trusted as an evidence class again.
+

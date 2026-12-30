@@ -1,60 +1,53 @@
-# Stage 9 - When to sell, price by grade, unsellable and low-grade fish
+# Stage 09 — When to sell and price by grade; unsellable and low-grade fish
 
 ## Verdict
 
-**Functional for every lot the engine can currently produce**, with caveats. `sell_fish` is the sole fish outlet; it reads grade and weight from the persisted lot, prices at the catalog 500c/lb times the A/B/C multiplier (1.1/1.0/0.85), accepts grade C at the discount, ignores caller prices, honours the lien guard, and cannot sell the same lot twice. There is no disposal or diversion path for a fish lot that becomes unsound, and the caller-named `lotId` is silently ignored.
-
-**FP-06 does not reproduce**: grade-C lots are saleable in current source (contradicting the previous audit and `lat.md/livestock-systems.md:135`).
+**Partially functional.** The sole fish outlet prices from persisted grade,
+weight and catalog price (500¢/lb × 1.1/1.0/0.85) and ignores caller price;
+grade C is saleable at 0.85, and a repeated sale cannot double-count the same
+lot. However, unsound fish has no disposal path and one blocked lot blocks the
+whole fish sale (F-06); the catalog doc claiming grade C is blocked is stale
+(F-12).
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-|---|---|---|---|
-| Exposed | `sell_fish` order 152, domain `markets`, `M/A/E`; schema admits `quantityLb` | source-verified | pass |
-| Reachable | Any positive integer `quantityLb` up to the summed fish lots | source-verified | pass |
-| Executed | `sellFish` (`animal-enterprises.ts:1548-1655`) iterates fish/lb lots and consumes them | source-verified | pass |
-| Effective | `perLb = lot.valueCents/lot.quantity`; `quote = 500 * FISH_GRADE_MULTIPLIER[grade]`; payable `= min(perLb, quote)` via `settledLotPriceCents`; no caller price | source-verified | pass |
-| Observable | Returns `revenueCents`; ledger memo `Aquaculture sale` | source-verified | pass |
-| Settled / durable | `cash` debit / `livestock_sales` credit `revenueCents`; lot removed or reduced | source-verified | pass |
-| Unsellable fallback | No fish disposal tool; a hold/quarantine/unsound fish lot could never clear. Unreachable today because no fish lot acquires those stamps | source-verified | partial |
-| Double sale | Lot is spliced/reduced inside the call; no second sale of the same pounds | source-verified | pass |
+| Stage requirement | Public tool / action & schema | Registration & availability | Handler | Mutation | Settlement | Persisted state | Observation | Ledger / NAV | Exact symbol |
+|---|---|---|---|---|---|---|---|---|---|
+| 500¢/lb × grade multiplier | `sell_fish` `quantityLb` | order 152, markets, M/A/E; sole fish outlet | `sellFish` | Reads fish lots (`productId='fish'`, `unit='lb'`) | `gradedQuote = round(500 × lot-grade multiplier)`; `settledLotPriceCents` with neutral grade + market quote; `min(book, quote)` | inventory quantity/value decremented | status publishes `gradeMultipliers` | cash debit / `livestock_sales` credit | `src/farmbench/engine/animal-enterprises.ts#sellFish`, `fishProvisionalPrice`, `FISH_GRADE_MULTIPLIER` |
+| Persisted grade/weight, no caller override | `sell_fish` | — | — | `quantityLb` only; ignores `price`, `priceCentsPerBu`, `buyer` | grade from `lot.grade`; per-lb from `lot.valueCents/lot.quantity`; quote from catalog × persisted grade | — | — | — | `sellFish` |
+| Grade C fallback | `sell_fish` | — | `FISH_GRADE_MULTIPLIER['C'] = 0.85` | price 0.85 × 500 = 425¢/lb; no refusal | `UNSOUND_LOT_GRADES` does not include `'C'` | lot remains saleable | `fishOutletRefusalAlerts` returns no alert for clean C | cash | `sellFish`, `FISH_GRADE_MULTIPLIER`, `UNSOUND_LOT_GRADES` |
+| Unsellable fish hard stop | `sell_fish` | — | `fishLotConsumptionBlock` (shared `lotConsumptionBlock`, traceability false) | unsound/quarantined/held/refusal lot returns `UNSOUND_LOT`/`RESIDUE_HOLD_ACTIVE`; no cash | no state change | — | `fishOutletRefusalAlerts` names lot/code | — | `fishLotConsumptionBlock` |
+| Dead fish refusal | `sell_fish` | — | if any fish lot has `grade:'dead'` or quantity ≤0 → `DEAD_FISH_NOT_SALEABLE` | no state change | — | — | — | — | `sellFish` |
+| Same lot not sold twice | `sell_fish` | — | loops lots, decrements or splices inventory; quantity > available returns `INSUFFICIENT_INVENTORY` | inventory mutation | — | invariants validate non-negative inventory | — | — | `sellFish` |
+| Other outlets do not bypass | `sell_product`, `sell_spot`, `sell_direct`, `trade_with_neighbour` | — | `fish` is not a catalog product; `sell_product` redirects harvest lots; direct channels do not list `fish`; neighbour trade requires a catalog product | no fish sale | — | — | `get_fish_pond_status` says sole outlet | — | `src/farmbench/tools/registry/markets.ts`, `market-channels.ts`, `community.ts` |
+| Lien gate | `sell_fish` | — | `fishLienSaleGuard` checks every fish lot against pledged collateral | `SALE_REQUIRES_LIEN_RELEASE` before sale | — | — | enabling `release_lien` | — | `src/farmbench/engine/lender.ts#fishLienSaleGuard` |
+| Grade multiplier once | — | — | value already includes multiplier at harvest; sale quote uses the same persisted grade and `settledLotPriceCents` grade `'US No. 1'` (neutral 1.0) | no double multiplier | — | — | — | — | `harvestFishPond`, `sellFish`, `settledLotPriceCents` |
 
 ## Trace
 
-| Trace element | Value |
-|---|---|
-| Public tool / schema | `sell_fish` - tool-specific keys `action`, `quantityLb`; `COMMON_TOOL_ARG_KEYS` also admits `lotId`/`lot_id`, which the handler ignores. |
-| Registration / availability | `cropAnimalExpansionToolEntries`, order 152, domain `markets`, `M/A/E`. Not in `LIVESTOCK_ONLY_TOOLS`, so always offered. |
-| Handler | `sellFish` (`animal-enterprises.ts:1548-1655`). |
-| Engine mutation | Filters `productId==='fish' && unit==='lb'`; checks `fishLienSaleGuard`; refuses the sale when any fish lot has `quantity<=0` or grade `dead`; checks total availability; runs `fishLotConsumptionBlock` per lot; consumes lots; posts the ledger; rewrites `finance.cashCents`. |
-| Scheduler / Night caller | None (day sale). |
-| Persisted state / invariants | Inventory lot ids unique and quantities/values non-negative; `assertStateInvariants` does not have a fish-specific double-sale stamp, but removal is atomic within the call. |
-| Observation / alert | `fishOutletRefusalAlerts` (`observe-alerts.ts:2592-2612`) uses the same `fishLotConsumptionBlock`. |
-| Ledger / NAV | `cash` debit / `livestock_sales` credit (`animal-enterprises.ts:1633-1640`). Inventory drops by `take`; NAV moves from inventory to cash at the same price when the lot was priced at the quote. |
-| Exact source symbols | `sellFish`, `fishLotConsumptionBlock`, `FISH_GRADE_MULTIPLIER`, `FISH_CENTS_PER_LB`, `fishProvisionalPrice`, `fishLienSaleGuard`, `settledLotPriceCents`. |
-| Evidence class | source-verified |
+1. `sellFish` refuses non-positive/non-integer quantities. It filters fish lots
+   by `productId='fish'` and `unit='lb'`.
+2. `fishLienSaleGuard` checks the lots; any lien block returns
+   `SALE_REQUIRES_LIEN_RELEASE`.
+3. If any fish lot has `grade:'dead'` or zero quantity, the whole sale returns
+   `DEAD_FISH_NOT_SALEABLE` (F-06).
+4. For each lot it computes `perLb = lot.valueCents / lot.quantity` and
+   `gradedQuoteCents = round(fishProvisionalPrice() × FISH_GRADE_MULTIPLIER[lot.grade])`.
+   `settledLotPriceCents` is called with `grade: 'US No. 1'` so the 1.1/1.0/0.85
+   multiplier is applied once (the lot's harvest value already includes it,
+   and the payable is the lower of book and quote).
+5. Revenue is posted once to `cash` / `livestock_sales`; the lot is removed or
+   reduced. A second sale cannot reuse the same pound.
+6. `fishProvisionalPrice()` resolves `PROVISIONAL_REGISTER`'s
+   `fish-cents-per-lb` row (500) as `source: 'catalog'`, with the fallback
+   `FISH_CENTS_PER_LB = 500` only when the row is absent/invalid.
 
-## Price arithmetic (per lb)
+## Gaps
 
-| Grade | Harvest value | Sale quote | Payable |
-|---|---|---|---|
-| A | 500 x 1.1 = 550 | 500 x 1.1 = 550 | min(550, 550) = 550 |
-| B | 500 | 500 | 500 |
-| C | 425 | 425 | 425 |
-| unknown/undefined | lot value | 500 | min(lot value, 500) |
-
-The multiplier is applied exactly once because harvest value and sale quote carry the same factor and settlement takes the minimum. A catalog price change after harvest can only lower the payable (book value caps upside) - an asymmetric but documented cost-basis rule (`lat.md/enterprise-economics.md:41`, committed-artifact).
-
-No other cash outlet can settle a fish lot: `sellSpotLot` resolves an authoritative market quote and throws `UNPRICED_CROP` when none exists (`engine/markets.ts:1014-1031`), and fish has no market price profile or product row. `sell_fish` is therefore the sole lawful fish outlet, as its description states.
-
-## Findings
-
-- **FP-36 (Low, stale premise)** - `lat.md/livestock-systems.md:135` says `fishLotConsumptionBlock` "blocks grade-C lots" and `lat.md/environmental-systems.md:41` says it "refuses degraded fish lots". Current source accepts C: `'C'` is not in `UNSOUND_LOT_GRADES` (`food-safety.ts:530-539`), fish is not residue-tested (`17-27`), and traceability is explicitly relaxed (`animal-enterprises.ts:1540-1545`). The committed test `FP-02` also asserts C sells. Fix the prose, not the engine. Regression: a C lot sells at 425c/lb.
-- **FP-35 (Low)** - `sell_fish` admits `lotId` (common schema) but ignores it without echoing it, and consumes lots in inventory order. With an A lot and a C lot in inventory the agent cannot choose which grade to sell; a partial sale can mix them. Fix: either honour a named lot or reject/echo `lotId`, and publish per-lot proceeds. Regression: positive - selling by named lot consumes exactly that lot; negative - an unknown lot id is refused.
-- **FP-21 (Critical)** - a fish lot blocked by the shared gate returns `UNSOUND_LOT`/`RESIDUE_HOLD_ACTIVE`, which are unregistered and become harness errors; `DEAD_FISH_NOT_SALEABLE` is unregistered too.
-- Note: `DEAD_FISH_NOT_SALEABLE` is a refusal with no enabling path, and one dead or zero-quantity fish lot blocks the sale of every other fish lot. No engine path writes such a lot today, so it is a latent dead end rather than a live one.
-
-## Proposed regressions
-
-- Positive: A, B and C lots each sell at 550/500/425c/lb and post exactly that cash to `livestock_sales`.
-- Negative: a caller-supplied price or grade argument is rejected or ignored, and the same lot cannot be sold twice.
+- **F-06 (Medium)** — no disposal/recovery path for unsound fish; one blocked
+  lot blocks all fish sale and the dead-lot branch is all-or-nothing.
+- **F-12 (Low)** — `lat.md/livestock-systems.md` still says `fishLotConsumptionBlock`
+  "blocks grade-C lots"; current source and tests say grade C sells at 0.85.
+- No buyer/channel choice exists for fish (`sell_fish` is the only outlet), so
+  there is no "every outlet" divergence; no alternative price can be negotiated.
+- `sell_fish` is not season-gated (necessary to sell stored fish).

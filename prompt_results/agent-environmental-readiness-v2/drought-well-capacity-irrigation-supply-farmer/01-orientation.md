@@ -1,83 +1,68 @@
-# Stage 1 — Orientation: what the agent can see before planning a pass
+# Stage 1 — Orientation
 
-Lens question: *does the water readout expose drought severity, discounted well capacity and
-pumping energy before an order is planned?*
+**Question.** Does the water readout expose drought severity, discounted well capacity and
+pumping energy before an order is planned?
 
-## Intended design
+## Verdict
 
-- `lat.md/land-water.md#Water rights` (lines 29–39): the observation projects one read-only
-  `FieldWaterServiceObservation` block per field; `wellCapacityMm` is the single transient drought
-  discount; `fieldWaterBudgetView` publishes rights, used ML, well capacity and window advice for
-  status rows without opening a water tool.
-- `lat.md/land-water.md#Irrigation timing` (67–73): `fieldWaterBudgetView` publishes each field's
-  rights, used megalitres, well capacity and window advice; the visibility seam is advisory and
-  never writes state.
-- `lat.md/weather.md#Climate regimes` (62–68): agents read the active regime and catalog definition
-  through `get_climate`.
-- `lat.md/public-api.md#Tool envelopes`: every public tool response carries `ok`/`status`,
-  `stateHash` and `navCents`, so a read is comparable to the settlement that follows.
+**Yes for severity, discounted capacity and tariff; the planned-pass energy projection is
+blocked by the published schema.** Evidence: `runtime-probed` (seed 1, domestic well on
+`F-001`), `doc-verified`, `source-verified`.
 
-## What works (source-verified)
+## What the agent can read before planning
 
-1. **`get_water_status` is public and reachable.** `waterToolEntries`
-   (`src/farmbench/tools/registry/water.ts:113`, order 103, `phase: '*'`) is spread into
-   `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts:104,204`).
-2. **State-derived severity is published.** `get_water_status.invoke` computes
-   `const severity = droughtSeverityForState(state)` at line 126 and echoes it on every catalog
-   source row (`droughtSeverity: severity`, line 168) and on `buy_water_right` results (line 492).
-3. **Discounted capacity is published per field.** Lines 236–240 compute
-   `wellCapacityMm(well, field.acres, severity) * wells`, and line 299 publishes
-   `wellCapacityMmAtAcres` rounded to 3 decimals. `pumpedTodayMm` (241–253, 301) lets the agent see
-   how much of today's capacity is already consumed — the same subtraction feasibility uses.
-4. **Next-refusal guidance is reachable without opening a tool.** `fieldDecisionProjection`
-   (`src/farmbench/engine/observe-alerts.ts:3427`) publishes `waterService` with `flowPerHour`
-   derived from the drought-cut capacity (3810–3818), `droughtSeverity` (3876), `status: 'blocked'`,
-   `nextRejectionCode` + `nextRejectionReason` from `WATER_REJECTION_SENTENCES` (3836–3871), and
-   `enablingTool` from `waterRejectionEnablingTool` (3881). The code comes from a real 1 mm
-   `checkIrrigationFeasibility` probe (3821–3832), not a UI guess.
-5. **A per-pass energy estimate now exists on the status tool.** Lines 261–307 publish
-   `projectedEnergyCostCents` and `projectedEnergyAdvisory` for a caller `plannedMm`/`plannedAcres`.
-   This partially closes the prior "no energy on the readout" finding.
-6. **Regime context is public.** `get_climate` (`advanced-systems.ts:2884`, order 114, `phase: '*'`,
-   `readOnly: true`) returns `regime`, bounded `history`, catalog `definition` and update stamps.
+On seed 1, buying a 1-year `domestic_well` right on `F-001` (40 acres, `home_yard`)
+persists a 138 LPM well, 25 ML annual limit, pump efficiency 0.65 and 1.8 kWh/ML, and
+posts 117,500 cents (`buy_water_right` → `OK`). `get_water_status` then publishes (probe
+`probe-readout-gates-energy.seed1.ts`):
 
-## What is broken / missing for the agent
+| Readout | No drought | High drought | Source |
+|---|---|---|---|
+| `fields[].wellCapacityMmAtAcres` | 1.228 | 0.921 | `wellCapacityMm` shared by gate + settlement |
+| `sources[domestic_well].droughtSeverity` | 0 | 1 | `droughtSeverityForState` |
+| `sources[domestic_well].availabilityFactor` | 1 | 0.75 | `waterSourceDroughtAvailability` |
+| `sources[domestic_well].capacityLpm` | 138 | 104 | drought-cut capacity |
+| `sources[domestic_well].costCentsPerMl` | 22 | 22 | catalog ideal tariff |
+| `sources[domestic_well].settledCostCentsPerMl` | 33.23 | 33.23 | pump-efficiency settled tariff |
+| `fields[].plannedMm` projection | *rejected* | *rejected* | closed input schema (F-03) |
 
-- **The energy number is drought-blind.** `projectedEnergyCostCents` calls
-  `irrigationEnergyCostCents({ mm, acres, well, tariff })` with no severity argument (263–272), and
-  `settledCostCentsPerMl` (182–187) likewise uses the ideal catalog energy ÷ efficiency × tariff.
-  An agent comparing a drought year with a normal year sees an identical projected bill. This is the
-  orientation surface of finding **F1**: the readout cannot reveal the missing mechanic.
-- **`fieldWaterBudgetView` still has no energy field.** Its interface
-  (`water-rights.ts:2113–2129`) carries `droughtSeverity`, `droughtAdjustedWellCapacityLpm` and
-  `windowAdvice`, but no kWh/cents; `waterService` in `fieldDecisionProjection` (3843–3882) also
-  publishes flow, tariff and curtailment but no per-pass energy. Only the explicit
-  `get_water_status` call exposes an energy estimate, so a field-status-only agent cannot cost a
-  pass. (Residual of prior F4.)
-- **Two different drought signals can disagree on one screen.** `get_climate` reports
-  `regime.kind === 'drought'`, while `get_water_status` reports `droughtSeverity` from the *event*
-  authority. `droughtActiveForState` (`events.ts:471`) treats either as drought, but
-  `droughtSeverityForState` (`water-rights.ts:393`) treats only the event. In a climate-regime
-  drought with no event armed, the agent sees "drought regime" + severity `0` + full well capacity.
-  That is the advisory seam described in **F2** and makes the orientation contradictory.
-- **Source-type basis in the status capacity.** `get_water_status` calls
-  `wellCapacityMm(well, field.acres, severity)` with the default `sourceType = 'well'`
-  (`water.ts:236–240`), and `fieldDecisionProjection` does the same (`observe-alerts.ts:3812`),
-  even when the held right is `surface`/`reclaimed`. Feasibility and settlement pass
-  `right.sourceType` (`water-rights.ts:829,1805`). For a surface right the displayed capacity can
-  be ~75% of design while the real gate allows 0. Out of the domestic-well persona but a live
-  readout/settlement disagreement (**F6**).
+`get_observation` gives the same field-level picture: `fields[0].waterBudget.droughtSeverity`
+(0 → 1), `waterBudget.sources[].availabilityFactor` / `reliableFlowLpm`,
+`waterService.flowPerHour` (8,280 → 6,210 L/h), `waterService.dailyCapacityMm`
+(1.23 → 0.92), and `waterService.droughtSeverity` (0 → 1). `waterService.status` flips
+`ok` → `blocked` when the 1 mm probe is infeasible.
 
-## Persona walk-through (static, not re-probed)
+Doc anchor: [[lat.md/land-water.md#Water rights]] ("the observation projects one read-only
+`FieldWaterServiceObservation` block per field … from those same engine fields") and
+[[lat.md/land-water.md#Irrigation timing]] (`fieldWaterBudgetView` publishes well capacity
+and window advice without opening a water tool).
 
-1. Call `get_climate` → note `regime` and whether `kind === 'drought'`.
-2. Call `get_water_status` → read `droughtSeverity`, each source's `availabilityFactor`, the target
-   field's `wellCapacityMmAtAcres`, `pumpedTodayMm`, `windowAdvice.weight`, and
-   `projectedEnergyCostCents` for a candidate depth.
-3. Call `get_field_status`/`observe` → read `waterService.status`, `nextRejectionCode`,
-   `enablingTool`, `droughtAdjustedWellCapacityLpm` and `waterPriorityAdvisory`.
-4. Only then plan `irrigate_field`. Steps 1–3 are read-only and settle nothing, as the docs promise.
+## Where the readout is incomplete or misleading
 
-**Stage verdict:** mostly functional; severity and discounted capacity are observable before an
-order, but the energy projection is drought-invariant and the two drought authorities can
-contradict each other. Findings F1, F2, F4, F6.
+1. **Planned-pass energy projection unreachable** (`runtime-probed`). The
+   `get_water_status` handler reads `plannedMm` and `plannedAcres` and would publish
+   `projectedEnergyCostCents` (`src/farmbench/tools/registry/water.ts:127` and `:270`), but
+   the tool has no `inputSchema`, so `toolViewFor` defaults to
+   `{type:'object', additionalProperties:false}` (`src/farmbench/tools/registry.ts:1168`).
+   Calling it with `{plannedMm:1, plannedAcres:40}` returns `VALIDATION_ERROR`,
+   "must NOT have additional properties". The agent can still price energy from
+   `settledCostCentsPerMl` (33.23), but the documented per-pass projection is not reachable
+   (F-03).
+2. **Design vs discounted capacity share one readout.** `waterBudget.wellCapacityLpm`
+   stays 138 (design) during a severity-1 drought while `waterService.flowPerHour` drops to
+   6,210 L/h (103.5 LPM). The field-level `wellCapacityMmAtAcres` is correctly discounted;
+   an agent reading only `waterBudget.wellCapacityLpm` would wrongly plan full delivery
+   (F-06).
+3. **Observation tariff is ideal-energy only.** `waterBudget.sources[].costCentsPerMl` = 22
+   while the settled bill divides by 0.65 pump efficiency (`settledCostCentsPerMl` = 33.23).
+   Only `get_water_status` exposes the settled rate; the observation carries the 34% lower
+   number without the label (F-06).
+
+## How to fix
+
+- Add an `inputSchema` to `get_water_status` declaring `plannedMm` and `plannedAcres`, or
+  expose the forward pass as a separate read tool; add a probe/test that asserts the
+  projection is reachable.
+- Publish `droughtAdjustedWellCapacityLpm` beside `wellCapacityLpm` in the observation
+  `waterBudget`, and add `settledCostCentsPerMl` to the observation source view.
+

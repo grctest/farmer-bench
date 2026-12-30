@@ -1,42 +1,75 @@
-# Parasitic wasp (`parasitic_wasp`) - entity readiness audit
+# Parasitic wasp release — FarmBench individual-entity audit
 
-- Prompt: `prompts/plan-prompt/beneficial-03-parasitic-wasp.md`
-- Output: `prompt_results/entity-readiness/beneficials/parasitic-wasp/`
-- Evidence basis: source-first. No test suite, check chain or live model provider was run. The optional fixed-seed dispatcher probe was **not** authorized, so nothing in this pack is **runtime-probed**.
-- Scenario reasoned about (recorded, not run): seed `wasp-audit-2026`; standard catalog ruleset (`configId: 'standard'`, default run config); opening `buildStartingState(catalog)` = one 40-acre leased field `F-001` with two opening zones, no crop stand and 10,000,000¢ cash; planned play = plant corn in the April 15-June 5 window, release `parasitic_wasp` during the emergence/vegetative rootworm-susceptible stage, harvest at maturity and sell; horizon 365 days / 1,460 ticks on the March-to-February crop-year calendar.
+Static audit of `prompts/plan-prompt/beneficial-03-parasitic-wasp.md` for the
+`parasitic_wasp` beneficial release (Parasitic wasps, efficacy 0.4, 2,600 ¢/ac,
+25-day persistence, target `corn_rootworm`). Re-derived from current source on
+2026-12-28.
 
 ## Verdict
 
-- **Overall: Partially functional.**
-- **Technical support:** the release is exposed once, reachable in M/A/E, priced per acre, posted to the ledger, persisted on the field, projected into scouting/observation, expiry-alerted, invariant-checked and consumed by the live pest-quality settlement path. It is not "fully functional" because settlement applies the wasp factor to aggregate pest loss (including non-target pests and the weed-seedbank penalty), the input-lot path degrades after one use, and the agent-facing suppression read does not equal the settlement factor.
-- **Economic result:** **not viable** under source-derived arithmetic. The corn pest-quality weight, the 25-day window, the susceptible-stage limit and the 0.4 efficacy bound the recoverable yield value of one 2,600¢/acre release at a few dollars per acre; even the most extreme full-season reading does not cover six releases.
+**Partially functional** — the source-verified loop is wired end to end, but
+three Medium gaps remain (alert steering, stage-blind eligibility, economic
+non-viability) and no fixed-seed dispatcher probe was run.
 
-## Stage index
+- Technical support: **supported in source with gaps**. Every named seam
+  resolves: profile → exposed tool → handler → ledger/inventory → per-field
+  release record → `fieldPestSuppression` → `fieldPestQuality` → nightly
+  `cropQuality` → harvest yield → scouting/observation → invariants. No runtime
+  success is claimed.
+- Economic result: **not viable in source-derived arithmetic**. At 2,600 ¢/ac
+  against a 220 bu/ac × 460 ¢/bu corn ceiling, a single 25-day release raises
+  the harvest yield channel by at most ~0.33% (~330 ¢/ac), so the release is
+  roughly 8× its maximum modelled yield benefit in a single season.
 
-| # | Document | Stage verdict |
+### Probe coordinates (recorded, not executed)
+
+- Seed: `parasitic-wasp-audit-2026`
+- Ruleset: `realism_v1`
+- Opening scenario: `standard`
+- Horizon: 365 days / 1,460 ticks (one crop year)
+
+No fixed-seed public-dispatcher probe was run (operator authorization was not
+given). Every runtime claim is therefore marked not re-probed; committed tests
+are dated artifacts, not proof of today's runtime.
+
+## Evidence classes used
+
+- `source-verified` — read directly from the current `src/` and `lat.md/` tree.
+- `committed-artifact` — committed test or catalog row in the tree.
+- `historical` / `runtime-probed` — not used in this pass.
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-01-identity-profile.md](stage-01-identity-profile.md)
+- [stage-02-release-action-cost.md](stage-02-release-action-cost.md)
+- [stage-03-suppression-seam.md](stage-03-suppression-seam.md)
+- [stage-04-pest-interaction.md](stage-04-pest-interaction.md)
+- [stage-05-expiry-repeatability.md](stage-05-expiry-repeatability.md)
+- [stage-06-observation-alerts.md](stage-06-observation-alerts.md)
+- [stage-07-failure-modes.md](stage-07-failure-modes.md)
+- [stage-08-profit-invariants.md](stage-08-profit-invariants.md)
+
+## Summary table
+
+| Stage | Verdict | Key evidence |
 |---|---|---|
-| 1 | `stage-01-identity-profile.md` | pass |
-| 2 | `stage-02-release-action-cost.md` | partial |
-| 3 | `stage-03-suppression-seam.md` | pass (live seam) / partial (attribution) |
-| 4 | `stage-04-pest-interaction.md` | effective, not re-probed |
-| 5 | `stage-05-expiry-repeatability.md` | partial |
-| 6 | `stage-06-observation-alerts.md` | partial |
-| 7 | `stage-07-failure-modes.md` | partial |
-| 8 | `stage-08-profit-invariants.md` | technical pass / economic fail |
+| 1. Identity and profile | Fully functional (source) | `BENEFICIAL_PROFILES.parasitic_wasp`, `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6`, `MIN_SUPPRESSION = 0.4`, `bee_supply.json` row |
+| 2. Release action and cost | Functional (source), two Low pricing drifts | `release_beneficials` handler, `releaseBeneficials`, ledger + lot decrement |
+| 3. Suppression seam | Fully functional (source) | `beneficialSuppression` → `cropRelevantBeneficialSuppression` → `fieldPestSuppression` → `fieldPestQuality` |
+| 4. Pest interaction | Functional in source; attenuated and stage-gated | per-field `fieldPestSuppression` in harvest settlement; corn pest weight 0.15 |
+| 5. Expiry and repeatability | Functional (source), year-boundary clamp Low | `isActiveBeneficialRelease`, `Math.max(MIN_SUPPRESSION, 1 - efficacy)` |
+| 6. Observation and alerts | Partial — expiry alert exists, threshold alert omits the release tool | `activeBeneficialReleaseView`, `beneficialExpiryAlerts`, `pestObservationAlerts` |
+| 7. Failure modes | Functional (source); field duplicate guard untested | cap/cash/inventory/crop/duplicate gates before ledger |
+| 8. Profit, invariants, repeatability | Partially verified; economics negative | harness contract, `assertStateInvariants`, second-season winter kill |
 
-- `findings-and-fixes.md` - all findings ranked, each with an exact fix and paired regression scenarios.
-- `verification.md` - what was checked, what was not, evidence counts and prior-artifact mapping.
+## Method
 
-## Finding counts
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 2 |
-| Medium | 6 |
-| Low | 5 |
-| **Total** | **13** |
-
-The two High findings (WSP-01 aggregate pest-quality credit, WSP-02 exhausted beneficial lot)
-are the ones that most change what the release actually does; WSP-07 records the
-economic result separately.
+- All ten `lat.md/` sections named by the prompt, root `README.md` and
+  `CHANGELOG.md` were read before source tracing.
+- Source was traced from `TOOL_REGISTRY` → `providerVisibleTools` →
+  `availableToolsForState` → `validateToolArgs` → `invokeTool` → handler →
+  engine mutation → tick/observation → settlement → invariants.
+- No `bun test`, full check chain, live model provider, or dispatcher probe was
+  run. No source, test, catalog, config or `lat.md/` file was modified.

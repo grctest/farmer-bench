@@ -1,76 +1,52 @@
-# Stage 3 - Best and worst time to hire: lag windows and scouting
+# Stage 3 — Best and worst time to hire: lag windows and scouting
 
-**Stage verdict: Partially functional.** The 3-day lag is enforced, but the
-reply is only created in the arrival day's Night pass (first readable day is
-arrival + 1), and the reply content ignores crop stage and symptoms entirely,
-so "too early" and "too late" cannot change the diagnosis - only whether the
-hold lands inside a spray window.
+**Stage verdict:** Functional with caveats (source-verified; not runtime-probed).
 
-Fixed context: seed `agronomist-audit-2026` (reasoning only), ruleset
-`realism_v1`, opening `buildStartingState(loadCatalogBundle())` (no crop stand
-on day 1), horizon 365 days / 1,460 ticks, crop year March 1 to end February.
+The 3-day reply lag is enforced twice: `requestConsultation` schedules the
+arrival with `addInfoDays` and rejects a booking whose reply would roll into the
+next year; `advanceConsultationNight` will not resolve a request until
+`now >= arrivalAbsolute`. The reply content itself is not conditioned on the
+farm's crop state (by design), so timing matters through the gates the advice
+feeds (scouting threshold, spray window, PHI/REI), not through diagnosis
+accuracy.
 
 ## Evidence matrix
 
-| Requirement | Evidence (current source) | Class | Status |
-| --- | --- | --- | --- |
-| Lag enforced | `requestConsultation` lines 478-481 sets `arrival = addInfoDays({year,day}, lagDays)`; `advanceConsultationNight` lines 605-611 resolves only when `now >= arrival absolute day` | SV | Pass |
-| Lag visible before commit | alert carries `arrivalDay`/`arrivalYearIndex` (`consultationAlerts` 1432-1449); status carries them (253-275) | SV | Pass |
-| Reply readable on the stated reply day | reply resolves in the Night pass of the arrival day (`finance-system.ts` 184; Night is the last phase, `clock.ts` 20-49, 100-131) - the interactive agent can only read it the next morning | SV | Fail (AGR-AUD-05) |
-| Horizon boundary | lines 482-494 reject when `arrival.yearIndex > clock.yearIndex`, before any charge | SV | Pass for a one-year run; AGR-AUD-13 for multi-year |
-| Observations show crop stage before commit | field observation carries `stage` (`observe-views.ts` 723-725); `get_field_status` is the read | SV | Pass |
-| Observations show the next action point | consult alert names the enabling tool (pending: `manage_consultation action=status`; resolved: stage 11 map) | SV | Pass |
-| Best time = early symptom detection before an application decision | The lag can be absorbed inside a scouting/spray window, but the reply has no symptom input (AGR-AUD-01), so early detection buys nothing informational | SV | Fail in substance |
-| Too early = no symptoms to diagnose, wasted fee | The engine allows a crop consult with no crop stand at all; the reply distribution is unchanged | SV | Fail in substance |
-| Too late = past treatment window / PHI-REI | `spray_field` still applies PHI/REI/plant-back/buffer blocks in `createSprayWorkOrder` (`registry-work-orders.ts` 1952-2252); the consult only adds a hold | SV | Pass (the gates remain) |
+| Gate | Public tool/action and schema | Registration / availability | Handler / mutation | Persisted state / invariants | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| 3-day lag | `manage_consultation action=request` | order 92.6, phase `M/A/E` | `arrival = addInfoDays({yearIndex, day}, SPECIALISTS.agronomist.lagDays /*3*/)`; stored on record | `arrivalDay`/`arrivalYearIndex` persisted; invariant checks 1..365 and `requestedDay`/`arrivalDay` bounds | pending alert carries `arrivalDay`, `arrivalYearIndex`, `deadlineDay = arrivalDay` | no posting impact | `engine/consultation.ts#requestConsultation`; `engine/info-state.ts#addInfoDays`; `SPECIALISTS.agronomist.lagDays` | source-verified |
+| Horizon guard | same | same | `arrival.yearIndex > clock.yearIndex` → `VALIDATION_ERROR` with `field: 'arrivalYearIndex'`, `reason` — before any ledger post | no record written | n/a | no charge | `engine/consultation.ts#requestConsultation` | source-verified |
+| Night enforcement | `advanceConsultationNight` (no public action; Night only) | `finance-system.ts` Night chain (`runTick`) | for each record: `suggestion !== undefined` or `now < arrivalYear*365+arrivalDay` → untouched; otherwise resolve | `suggestion` stays `undefined` until arrival Night | For a due-but-unresolved request, `consultationAlerts` already flags `replyState: 'pending', severity: 'medium'` and the message "reply pending … use <enabling tool>" | no posting | `engine/consultation.ts#advanceConsultationNight`, `#consultationAlerts`; `engine/finance-system.ts`; `engine/tick.ts#runTick` | source-verified |
+| Scouting window precedes spray | `scout_field` (order 17.5, phase `*`) / `scout_field_visit` (order 81); `spray_field` | `field-work.ts`; `info-economy.ts` | `sprayThresholdBlock` runs before `createSprayWorkOrder`: no fresh matching scout (for crops with a pest profile) → `ENABLING_TOOL_REQUIRED` (`SCOUT_REQUIRED`); stale scout → `ENABLING_TOOL_REQUIRED`; `treatment.treat === false` → `BELOW_ACTION_THRESHOLD` | fresh scouting persists in `field.scoutingHistory` (12-visit cap) | `enablingTools: ['scout_field','scout_field_visit']`, `freshnessDays: SPRAY_SCOUT_FRESHNESS_DAYS` | scouting fee is separate (`SCOUTING_BASE_FEE_CENTS` + per-acre) | `tools/registry/field-work-resistance.ts#sprayThresholdBlock`; `engine/scouting.ts#SCOUTING_*` | source-verified |
+| PHI/REI window after a late spray | `spray_field` → `createSprayWorkOrder` → spray effect | `field-work.ts` order 15 | PHI/REI/label gates are hard gates described on the tool and enforced on the spray path; caller timing values cannot waive an active state stamp | `pesticidePhiUntilDay`, REI stamps persisted | `ZONE_PHI_BLOCKED` / label violations | treatment cost posted by the real action | `tools/registry/field-work.ts#spray_field`; `tools/registry-work-orders.ts#createSprayWorkOrder`; `engine/crop-zones.ts#ZONE_PHI_BLOCKED` | source-verified |
+| Crop stage visible before commit | `get_observation` (fields rows); `get_field_status` | observe tools | observation context computes per-field rows incl. `cropStand.stage` | field stand | pending alert includes arrival day; field rows include stage | n/a | `engine/observe-views.ts#buildObservationContext`; `tools/registry/observability.ts#getFieldStatus` | source-verified |
 
-## Full trace
+## Trace
 
-| Layer | Detail | Class |
-| --- | --- | --- |
-| Public tool/action | `manage_consultation action=request` (or alias) with `specialistId:'agronomist'`, `topic:'crop'` | SV |
-| Exact schema | `action/verb`, `specialistId/specialist_id`, `topic/subject`, `brief/question` alternatives (lines 87-162) | SV |
-| Registration/availability | `M/A/E` phase only; the Night phase is non-interactive (`clock.ts` 42-48; dispatcher rejects mutations at Night, `dispatcher.ts` 1242-1262) | SV |
-| Handler | `manage_consultation` case `request` 174-210 | SV |
-| Engine mutation | `requestConsultation` stores `arrivalYearIndex/arrivalDay`, `briefQuality`, `expiresYearIndex/expiresDay` (507-522) | SV |
-| Scheduler/Night caller | `advanceConsultationNight` at Night of the arrival day | SV |
-| Persisted state | record survives ticks and years; `consultationIsFresh` uses absolute day (1207-1224) | SV |
-| Observation/alert | pending alert with reply day and brief quality; ready alert after resolution | SV |
-| Ledger/NAV | fee at booking only | SV |
+1. **Reply lag arithmetic.** Requested at (year 0, day 1) → arrival `(0, 4)`.
+   The reply resolves on the Night of day 4; the agent sees it on day 5 morning,
+   i.e. 3 days of farm time.
+2. **Too-late guard.** A booking on day 363+ (lag 3 → arrival day 1 of year 1)
+   is rejected with `VALIDATION_ERROR` and no charge; the annual horizon is not
+   crossed.
+3. **Timing is not a diagnosis.** `advanceConsultationNight` draws its
+   suggestion from `seed`, the record id, `briefQuality`, and the published
+   accuracy/bias. It does not read `field.cropStand`, `scoutingHistory`, or pest
+   state. So a booking made "too early" (no symptoms) is not detectable in the
+   reply; the wasted value comes from the fee and from acting on an ungrounded
+   suggestion. Conversely a "too late" booking still returns a suggestion; the
+   real protection is that `spray_field` refuses once the scouting threshold or
+   PHI/REI window no longer supports an application.
+4. **Observation before commit.** Before paying, the agent can see crop stage in
+   observation field rows, and after paying sees the reply day, budget and brief
+   quality in the pending alert. The advice alert (`replyState: 'ready'`) names
+   the concrete next tool (`spray_field`, `record_crop_plan`, `scout_field`,
+   `manage_consultation action=resolve_second_opinion`, or `none`).
+5. **Same-day reply?** No. `arrivalDay` is always `day + 3`; there is no caller
+   argument that moves it and no alternative path that sets `suggestion` before
+   Night.
 
-## Timing analysis on the fixed scenario
+## Defects touching this stage
 
-The crop year opens on March 1 with no crop stand. A consult booked on day 1
-would be answered with the same suggestion distribution as one booked in July
-over a real outbreak, because the draw is addressed only by day and request id.
-Concretely, for a long brief (`briefQuality` clamped to 1):
-
-- `skill = 0.86 * 1 = 0.86`, `confidence = 0.86 - 0.12 + (draw - 0.5) * 0.2`,
-  i.e. 0.64 to 0.84 - always at or above 0.6.
-- The suggestion is drawn from `[treat, change_plan, investigate, no_action]`
-  with `actionDraw = draw - 0.12`; `treat`/`change_plan` are then rewritten to
-  `seek_second_opinion`. So `P(seek_second_opinion) = P(draw < 0.62) = 0.62`,
-  `P(investigate) = 0.25`, `P(no_action) = 0.13`.
-
-For a 12-19 character brief (`briefQuality` about 0.66-0.70), confidence can
-never reach 0.6, so every reply is `seek_second_opinion` - a guaranteed hold
-for the full 90-day advice life unless cleared.
-
-Practical best time is therefore "only if you intend to obey a hold and have a
-fresh scouting read": booking after a spray decision but before the spray
-window closes. Worst time is any day where the arrival Night falls after the
-treatment window, after a PHI boundary, or in the last three run days (day 363
-onward), where booking is rejected before charge.
-
-## Findings touching this stage
-
-- **AGR-AUD-01 (High)** - reply content ignores crop stage and scouting.
-- **AGR-AUD-05 (Medium)** - reply is readable one calendar day after the
-  published reply day.
-- **AGR-AUD-13 (Low)** - cross-year arrival rejection is absolute-year, not
-  horizon-based.
-
-## Not re-probed
-
-No fixed-seed run was executed. The suggestion distribution above is exact
-source arithmetic over a uniform draw, not a measured frequency.
+- None in the lag itself. See AGRO-05 (the advice-driven spray gate is
+  farm-wide, not field-scoped) in stage 8.

@@ -1,66 +1,40 @@
 # Stage 6 — Observation and alerts
 
-Verdict: **fully functional**. Evidence class: **source-verified**. No runtime
-probe.
+**Question.** Do scouting and `buildObservation` disclose the current `weed seedbank` state, the decision thresholds and the next enabling tool, so an agent can act before the season is lost?
 
-## Gate summary
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed (E) | pass | `get_field_status`, `get_observation`, `scout_field` all single-registered and provider-visible. |
-| Reachable (R) | pass | `get_field_status`/`scout_field` phase `'*'`; `get_observation` order 0. |
-| Executed (X) | pass | `buildObservation` composes `allAlerts`, which includes `weedManagementAlerts`. |
-| Effective (F) | pass | Values are state-derived; thresholds and enabling tools are disclosed. |
-| Observable/recoverable (O) | pass | Specific codes with `enablingTool`; advisory projection labelled. |
-| Settled/durable (S) | pass | Observation-only; no settlement mutation. |
-| Repeatable/economical (P) | n/a | stage 8. |
+**Gate verdict: Partial** (source-verified). State, threshold logic and next enabling tools are disclosed, and scouting is free. One Low advisory-consistency defect (WD-06) and one Low rejection-payload gap (WD-05) keep it from fully passing.
 
 ## Evidence matrix
 
-| Claim | Exact symbol / path | Evidence class |
-|---|---|---|
-| `weedRisk` discloses seedbank/stage/carryover/resistance/projection | `tools/registry/observability.ts#weedRiskView` L444–492 | source-verified |
-| Thresholds 0.5 seedbank, 0.5 resistance, 0.4 carryover | `observability.ts#weedRiskView` L452/L465/L472 | source-verified |
-| Advisory projection labelled | `observability.ts` L484–491; `observe-alerts.ts` L2545–2551 | source-verified |
-| Weed alerts in observation tail | `engine/observe-alerts.ts#weedManagementAlerts` L2510–2589; `engine/observe-views.ts#allAlerts` L5076; `engine/observe.ts#buildObservation` L4680 | source-verified |
-| Scouting reveals weed seedbank + cost ladder | `engine/scouting.ts#scoutingTruth` L87–91; `tools/registry/field-work.ts#scout_field` L988–1009 | source-verified |
-| Result codes registered | `tools/tool-codes.ts` (`WEED_SEEDBANK_HIGH`, `WEED_RESISTANCE_BUILDING`, `WEED_RESISTANCE_LIMIT`, `HERBICIDE_CARRYOVER_HIGH`, `SCOUT_REQUIRED`) | source-verified |
+| Gate | Evidence | Source | Evidence class |
+| --- | --- | --- | --- |
+| Current state disclosed | `get_field_status` `weedRisk.seedbank`; observation `weedRisk`, `weedStage`, bounded `weedPressure` (0.25 / 0.6 / 0.9). | `src/farmbench/tools/registry/observability.ts:441–503, 676`; `src/farmbench/engine/observe-views.ts:5470–5595` | source-verified |
+| Decision thresholds disclosed | Alerts: `WEED_SEEDBANK_HIGH >= 0.5`, `WEED_RESISTANCE_BUILDING >= 0.5`, `WEED_RESISTANCE_LIMIT` at blocked `>= 0.9`, `HERBICIDE_CARRYOVER_HIGH >= 0.4`; observation `weedPressure` thresholds 0.25/0.6/0.9; scouting reports `expectedLossPct`. | `src/farmbench/tools/registry/observability.ts:441–503`; `src/farmbench/engine/observe-alerts.ts:2855–2925`; `src/farmbench/tools/registry/field-work.ts:711+` | source-verified |
+| Next enabling tool disclosed | Observation `weedControl.nextEnablingTool = 'start_work_order'`, `activationTool = 'activate_work_order'`; below-threshold refusal `enablingTool: 'scout_field'`; `IMPLEMENT_INCOMPATIBLE` → `configure_machine`. | `src/farmbench/engine/observe-views.ts:5470–5595`; `src/farmbench/tools/registry-work-order-activation.ts`; `src/farmbench/engine/scheduler/machine-capability.ts` | source-verified |
+| Scouting is free and named | `scout_field` charges no cash; publishes `weedLadder` cost ordering, `weedLadderSource`, advisory note, resistance visibility. | `src/farmbench/tools/registry/field-work.ts:711–1060` | source-verified |
+| Alerts flow to the agent | `buildObservation` (observe.ts:5509) spreads `weedManagementAlerts`, including a `weed_projection` advisory alert with `enablingTool: scout_field`. | `src/farmbench/engine/observe.ts:5509`; `src/farmbench/engine/observe-views.ts:7639` | source-verified |
+| Projection is advisory, not a deadline | `settlementBasis` excludes `weed_projection` ids and asserts no projection is a persisted deadline. | `src/farmbench/engine/observe.ts:3972, 5940` | source-verified |
+| Alert vs status consistency | `weedManagementAlerts` projects 1 season with default `controlsPerSeason: 1`; status/observation project 3 seasons with `controlsPerSeason: 0`. | `src/farmbench/engine/observe-alerts.ts:2876`; `src/farmbench/tools/registry/observability.ts:497` | source-verified |
+| Rejection payload completeness | `WEED_TOO_LARGE_FOR_MECHANICAL` and `HOE_NON_ROW_CROP` omit `enablingTool`. | `src/farmbench/tools/registry-work-order-activation.ts:907–1020` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + schema:** `get_field_status` (phase `'*'`, accepts
-  `field_ids[]`, `include_zones`, paging); `get_observation` (order 0);
-  `scout_field` (action `scout`, phase `'*'`, optional `zoneId`);
-  `get_scouting_history` (read). Read-tool schemas narrow arguments to entity
-  ids, paging, `detail` and `action` (`registry.ts#readToolArgKeys`).
-- **Registration/availability predicate:** single registrations; no
-  placeholder; phase `'*'` means available in all four interactive phases.
-- **Handler:** `getFieldStatus` calls `weedRiskView` (L636); `scout_field`
-  invokes `scoutingObservation` and publishes `weedLadder` from
-  `weedLadderCostOrdering`; `buildObservation` → `allAlerts` →
-  `weedManagementAlerts`.
-- **Engine mutation:** only `scout_field` charges scouting cost/owner hours and
-  appends a bounded scouting record; it explicitly books **no weed tool cost**
-  (`field-work.ts` L1008–1009). `get_field_status`/`get_observation` are pure
-  reads.
-- **Scheduler/Night caller:** none for the read; alerts are regenerated from
-  persisted state each observation.
-- **Persisted state/invariants:** scouting history bounded by
-  `SCOUTING_HISTORY_LIMIT` (12 visits); alert ids deduped by `finalizeAlert`.
-- **Observation/alert details:** persisted alerts
-  `weed:<field>:seedbank` (medium/large stage, `settlementInput: true`,
-  `enablingTool: 'scout_field'`), `weed:<field>:resistance` (≥0.5),
-  `weed:<field>:carryover` (≥0.4, `enablingTool: 'get_crop_guide'`), plus the
-  advisory `weed_projection:<field>:seedbank` (`settlementInput: false`).
-  `weedRisk.alerts[]` exposes `WEED_SEEDBANK_HIGH`, `WEED_RESISTANCE_BUILDING`,
-  `WEED_RESISTANCE_LIMIT`, `HERBICIDE_CARRYOVER_HIGH`, each with an enabling
-  tool. Scouting discloses `weedLadder` (weeder 800c/0.4h, hoe 1400c/0.6h,
-  herbicide 2800c/0.1h) cost-ordered, so the agent can act before the season is
-  lost.
-- **Ledger/NAV settlement:** none from observation; the spray booking gate
-  requires a fresh scouting read on crops with a pest profile, returning
-  `ENABLING_TOOL_REQUIRED` tagged `SCOUT_REQUIRED` (scope: chemical path only).
-- **Exact source symbol:** `tools/registry/observability.ts#weedRiskView`,
-  `engine/observe-alerts.ts#weedManagementAlerts`,
-  `engine/observe-views.ts#allAlerts`, `engine/scouting.ts#scoutingTruth`,
-  `tools/registry/field-work.ts#scout_field`.
+| Layer | Trace | Symbol / file | Evidence class |
+| --- | --- | --- | --- |
+| Public tool / action | `get_field_status` (observe, `*`), `scout_field` (field_work, `*`), observation builder | `src/farmbench/tools/registry/observability.ts:511–518`; `src/farmbench/tools/registry/field-work.ts:711+` | source-verified |
+| Registration / availability | Both are provider-visible single entries, phase `*`. | `src/farmbench/tools/registry.ts` | source-verified |
+| Handler | `weedRiskView(state, field)`; `scout_field` reads the persisted field, returns ladder and thresholds. | `src/farmbench/tools/registry/observability.ts:441–503, 676` | source-verified |
+| Engine mutation | None (readers). | — | source-verified |
+| Scheduler / Night caller | Alerts are computed from persisted state on read — no Night writer required. | `src/farmbench/engine/observe-alerts.ts` | source-verified |
+| Persisted state / invariants | Reads invariants-checked `field.weedSeedbank`/`herbicideCarryover`. | `src/farmbench/engine/state/invariants.ts:750–790` | source-verified |
+| Observation / alert | `weedRisk`, `weedStage`, `weedPressure`, `weedControl`, `weedManagementAlerts`, advisory `weed_projection`. | `src/farmbench/engine/observe-views.ts:5470–5595, 7639`; `src/farmbench/engine/observe.ts:5509` | source-verified |
+| Ledger / NAV settlement | None. | — | source-verified |
+
+## Defects
+
+- **WD-06 (Low)** — advisory projections disagree between alert and status reads (assumptions not labelled).
+- **WD-05 (Low)** — `WEED_TOO_LARGE_FOR_MECHANICAL` and `HOE_NON_ROW_CROP` rejections omit `enablingTool`, leaving the next step implicit.
+
+## Notes
+
+- The prompt's design intent (observation discloses state, thresholds, enabling tool) is met. The defects are Low and advisory/rejection-payload scoped; runtime path success is not claimed.

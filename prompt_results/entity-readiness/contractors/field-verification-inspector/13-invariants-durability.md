@@ -1,33 +1,34 @@
-# Stage 13 — Invariants, guard paths and 365-day durability
+# 13 — Invariants, guard paths and 365-day durability
 
-**Verdict: Pass with findings.** Verification state is structurally validated on every checked tick and persists across ticks and the year boundary; the remaining risk is the dead rework-clearing path (VER-H2), not a harness crash. No fixed-seed 365-day run was executed.
+**Stage verdict: Partial.** Most guard paths fail safely before mutation and the verification state is validated by `assertVerificationState`; the year boundary does not corrupt or reset the verification ledger. However the `stand_count` issue path produces state that fails `assertStateInvariants` after the handler (FVI-02), and the clean-audit credit gate is permanently false (FVI-01/FVI-06). No fixed-seed 365-day run was executed.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Hub calls verification invariant | `invariants.ts#assertStateInvariants:160` → `invariants-extra.ts#assertVerificationState:2185-2224` | source-verified |
-| Outcome bounds, kinds, integer rework, day/year validity, key uniqueness | `invariants-extra.ts:2192-2213` | source-verified |
-| Credit/gate parity invariant | `invariants-extra.ts:2217-2223` | source-verified |
-| `runTick` does not rewrite verification state | `tick.ts` (no verification references) | source-verified |
-| Ledger balance after credit/corrections | `ledger.ts#postLedgerEntry` (balanced postings), `verification.ts:805-817`, `scheduler.ts:1031-1047` | source-verified |
-| Year boundary keeps once-only marker | `verification.ts:672-674, 796-798, 829` | source-verified |
-| Guard paths fail safely (low condition, low skill, wet bin, missing evidence, wrong phase) | `verification.ts:293-577`; `scheduler.ts:669-791`; `ecosystem-markets.ts:657-662` | source-verified |
-| Fixed-seed 365-day terminal run | not probed | not re-probed |
+| Gate | Result | Evidence (source symbol) | Class |
+|---|---|---|---|
+| Exposed | Pass | Registry/schema as above | source-verified |
+| Reachable | Pass | Guards for phase, work order complete, machine, operator, capacity, zone | source-verified |
+| Executed | Partial | Guards execute; stand_count issue state fails invariant post-check | source-verified (no runtime probe) |
+| Effective | Partial | Invariants validate verification shape and credit/gate agreement; the credit gate never opens | source-verified |
+| Observable and recoverable | Partial | Specific codes; dispatcher returns `INVARIANT_VIOLATION` for the stand_count issue state and discards it | source-verified |
+| Settled and durable | Partial | Outcomes/credit marker persist across ticks/years; replacement replant order never persists | source-verified |
+| Repeatable and economical | Partial | 365-day terminal-state claim not probed; source-derived gate blocks credit | source-verified |
 
-## Complete trace
+## Trace
 
-- **Tool/action & schema:** `verify_field`, `verify_ecosystem_credits` (stages 1–2).
-- **Registration/availability:** as stage 1; phase `M/A/E` / `*`, so wrong-phase calls are rejected by the phase index (`registry.ts#toolsForPhase:1037-1039`).
-- **Handler:** all guard paths return the original or activated state with a specific code (stage 8).
-- **Engine mutation:** balanced ledger entries; `finance.cashCents` recomputed; no money minting path found — the credit is guarded by `cleanAuditCreditCents(state) === 0` and `creditSettlementYearIndex` (`verification.ts:800-804`).
-- **Scheduler/Night:** no Night verification pass; verification state is carried forward by immutable spreads.
-- **Persistence/invariants:** `assertVerificationState` is one delegate of the single hub; the book-credit parity check is conditional on an outcomes array, so lens-supplied credit buckets without outcomes are tolerated (`invariants-extra.ts:2214-2223`).
-- **Observation/alert:** status tool and notices; no harness crash on the listed guards.
-- **Ledger/NAV:** once-only posting; scoring bucket neutralized after settlement (`scoring.ts:689-707`).
-- **Evidence class:** source-verified for structure; runtime 365-day behavior NOT re-probed.
-
-## Findings
-
-- VER-H2 (High): an ISSUE remains open across ticks and years because no producer stamps `reworkComplete`; durability of the *lock* is correct, but the advertised recovery is absent.
-- VER-C1 (Critical): durability of the once-only marker is correct but no credit is ever settled, so the year-boundary settlement path is unexercised.
+- **Invariant hub.** `assertStateInvariants` (invariants.ts:256) runs domain checks including `assertOperationsLogState` and `assertVerificationState`; it is called after each tick in `runTick` (`tick.ts`) and after each mutating tool by `dispatcher.ts`. `assertVerificationState` validates check kinds, integer `reworkHours`, year/day bounds, finding enum, non-empty keys, unique records, and that `traceabilityCreditCents === cleanAuditCreditCents(state)` when outcomes exist.
+- **State-shape test for provided fixtures.** Verification state is optional in `ExtendedSystemsState`; `assertVerificationState` treats an absent `outcomes` as an empty ledger for counterfactual patches, and skips the credit/gate check if outcomes are not an array.
+- **Guard paths.**
+  - wrong phase: `verify_field` is phase M/A/E only (`isToolAvailableInPhase`); not registered at night/reflection.
+  - incomplete work: `WORK_ORDER_NOT_COMPLETE`; unknown id: `UNKNOWN_WORK_ORDER`; bad check kind: `VALIDATION_ERROR` + `validCheckKinds`.
+  - low condition: does not reject; yields `worn_machine` on the outcome (by design, with rework hours).
+  - low skill: yields `low_skill_setup` on `dig_check`/`stand_count` (but effect is from verifier, FVI-03).
+  - wet bin: yields `high_moisture_storage` if persisted lot moisture > 15 (but lot not field-scoped, FVI-07).
+  - missing evidence: `NO_MOISTURE_READING` / `NO_RATION_RECORD` / `missing_record:*`; ecosystem missing evidence → `REJECTED`.
+  - machine out of service → `MACHINE_OUT_OF_SERVICE`; fatigue → `OPERATOR_EXHAUSTED`; capacity → `OVER_CAPACITY`.
+- **Year boundary.** `clock.yearIndex` drives verification key and `yearMissingRecords`; verification records persist across the boundary. `creditSettlementYearIndex` is not reset; the credit is one-per-run. Because `currentVerificationOutcomes` spans all years while `openIssue` is year-scoped, an old-year issue can still suppress `auditReady` via the `outcomes.every(PASS)` clause (FVI-06/FVI-12).
+- **Fixed-seed 365-day run.** Declared coordinates only: seed `audit-fvi-2026-12-28`, ruleset `realism_v1`, opening `standard`, horizon 365 days. No runtime probe was performed; no claim of terminal-state success is made. Source-derived conclusion: the clean-audit credit cannot be reached because `chainAuditReport.traceable` is permanently false; a `stand_count` issue would be rejected by the invariant gate, which could manifest as a `VALIDATION_ERROR/INVARIANT_VIOLATION` envelope rather than a clean outcome.
+- **Money minting.** No path can mint the clean-audit credit twice (`creditSettlementYearIndex` guard, single writer) and the branch is currently unreachable; no caller-settable credit. Ecosystem credits are protected by settlement once-keys; not a clean-audit mint.
+- **Harness faults.** `stand_count` issue → invalid `plant_crop` (`seedUnits: 0`) → `assertStateInvariants` throws in the dispatcher post-tool guard; the tool result is rejected, not committed. No other verification path was found that returns an invalid state; not runtime-probed.
+- **Findings.** FVI-01, FVI-02, FVI-03, FVI-04, FVI-06, FVI-12.
+- **Runtime status.** Not re-probed.

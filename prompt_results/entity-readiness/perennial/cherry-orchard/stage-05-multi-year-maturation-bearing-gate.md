@@ -1,67 +1,61 @@
-# Stage 5 — Multi-year maturation and the bearing gate
+# Stage 05 — Multi-year maturation and the bearing gate
 
-**Result: partially functional (PC-01). Gates:** Exposed ✓ · Reachable ✓ ·
-Executed ✓ · Effective ✓ · Observable ✓ · Settled/durable partial (block state
-persists across a tick/year boundary, but no cherry sale can settle inside one
-run) · Repeatable partial (the second cycle is a multi-year path outside the
-365-day attempt).
+**Stage verdict:** correct by design; single-season monetization impossible and
+honestly disclosed (CH-01 caveat). Source-verified; runtime not probed.
 
-**Evidence class:** source-verified arithmetic; **no runtime probe**.
+## Gate arithmetic
+
+`harvestBlock` (`src/farmbench/engine/perennial-blocks.ts`) computes
+
+```
+age = clock.yearIndex - block.establishedYearIndex + 1
+if (age < profile.bearingAgeYears) return { ok: false, code: 'NOT_BEARING' }
+```
+
+For cherry (`bearingAgeYears = 5`):
+
+- Establishment in crop year 0 → `yearIndex = 0` for the whole 365-day run →
+  `age = 1 < 5` at every tick → **`harvest_perennial_block` always returns
+  `NOT_BEARING` inside a single 365-day run**.
+- First admissible harvest is `yearIndex = 4` → crop day 1,461 onward
+  (five crop years after the establishment year).
+- The establishment-day guard in `harvestBlock`
+  (`yearIndex === establishedYearIndex && day <= establishedDay`) is unreachable
+  for cherry because the age gate already fails, but is required for the
+  one-year-bearing strawberry profile.
+
+## Horizon honesty
+
+| Surface | Field | Value for a fresh cherry block |
+|---|---|---|
+| `perennialBlockView` | `yearsToBearing` | 4 (after age 1) |
+| `perennialBlockView` | `horizonYears` (`PERENNIAL_RUN_HORIZON_YEARS`) | 1 |
+| `perennialBlockView` | `bearsWithinHorizon` | false |
+| `perennialBlockView` | `paybackYears` / `paybackBeyondHorizon` | 3 / true |
+| `perennialBlockView` | `nextHarvestYearIndex` | establishedYearIndex + 4 |
+| `get_perennial_status` | `paybackBeyondHorizon` + `warning` | true / "Not bearing … cannot repay within the 365-day scored year" |
+| `get_perennial_profiles` | `noMonetizationPath` / `inHorizonSaleOutlet` | true / null |
+| `perennialPaybackAlerts` | `perennial:<fieldId>:payback` | medium, `basis: 'advisory-projection'` |
+
+`PERENNIAL_RUN_HORIZON_YEARS = Math.ceil(DAYS_PER_CROP_YEAR / 365)` is 1.
+The horizon is a fixed 365-day product decision (CHANGELOG line 185), not a
+per-run configuration; a 730-day run still reports a one-year horizon (CH-14
+family, Low).
 
 ## Evidence matrix
 
-| Material claim | Source symbol / evidence | Class | Result |
+| Aspect | Source symbol | Detail | Evidence |
 |---|---|---|---|
-| `NOT_BEARING` while age < bearing age | `perennial-blocks.ts#harvestBlock` lines 980–987: `age = clock.yearIndex − block.establishedYearIndex + 1`; `if (age < profile.bearingAgeYears) return NOT_BEARING`; cherry = 5 | source-verified | pass |
-| Establishment-day guard | `#harvestBlock`: same year and `clock.day <= establishedDay` → `NOT_BEARING` | source-verified | pass |
-| Scored horizon is one crop year | `#PERENNIAL_RUN_HORIZON_YEARS = Math.ceil(DAYS_PER_CROP_YEAR / 365) = 1`; `core/calendar.ts#DAYS_PER_CROP_YEAR = 365` | source-verified | pass |
-| Cherry cannot bear inside one run | within a single 365-day run `clock.yearIndex − establishedYearIndex + 1 ≤ 1 < 5`; source-derived impossibility, not a runtime claim | source-verified | pass (impossibility) |
-| Horizon honesty is published | `get_perennial_profiles` marks cherry `noMonetizationPath: true`, `inHorizonSaleOutlet: null`; `perennialBlockView.bearsWithinHorizon = yearsToBearing <= horizonYears` (4 ≤ 1 → false); `observe-alerts.ts#perennialPaybackAlerts` | source-verified | pass |
-| Block state persists across tick/year boundary | care stamps and `yieldHistory` are fields on `field.perennialBlock`; `invariants-extra.ts:530-546` validates them on every validated tick | source-verified | pass statically |
+| Bearing gate | `harvestBlock` | `NOT_BEARING` while `yearIndex − establishedYearIndex + 1 < 5` | source-verified |
+| Establishment-day guard | `harvestBlock` | refuses same-day harvest (irrelevant for cherry) | source-verified |
+| Horizon constant | `PERENNIAL_RUN_HORIZON_YEARS` | `ceil(365/365) = 1` | source-verified |
+| Block view | `perennialBlockView` | `yearsToBearing`, `horizonYears`, `bearsWithinHorizon`, `paybackBeyondHorizon` | source-verified |
+| Status tool | `get_perennial_status` | `paybackBeyondHorizon` and warning | source-verified |
+| Profiles tool | `get_perennial_profiles` | `noMonetizationPath: true`, `inHorizonSaleOutlet: null` | source-verified |
+| Payback alert | `perennialPaybackAlerts` | advisory alert survives observation | source-verified |
 
-## Complete trace
+## Caveat CH-01
 
-- **Public tool / exact schema:** `harvest_perennial_block` (order 150.5, phase
-  `M/A/E`, `fieldId`/`field_id`, `dry_run`); `get_perennial_profiles` (order
-  150.85, phase `'*'`, read-only). Required-argument alternatives for harvest:
-  `[['fieldId','field_id']]`.
-- **Registration and availability:** both single entries in
-  `#perennialBlockToolEntries`, no `available`/`prerequisite`, no placeholder.
-- **Handler:** harvest invoke applies `perennialCapacityGate(state,'harvest')`,
-  passes `context.seed` (always supplied by `dispatcher.ts:1543`) to
-  `harvestBlock`, and forwards engine codes (`NOT_BEARING`, `ALREADY_HARVESTED`,
-  etc.) unchanged; `DUPLICATE_LOT` is normalized to `PRECONDITION_FAILED`.
-- **Engine mutation:** on success `harvestBlock` records a real yield history
-  row, backfills skipped bearing years, stamps
-  `field.lastPerennialHarvestYearIndex`, and appends a fruit lot. On the
-  juvenile gate it returns `{ ok: false, code: 'NOT_BEARING' }` and mutates
-  nothing.
-- **Scheduler / Night caller:** none for the harvest gate itself. Night passes
-  advance the clock; the five-year gate is evaluated against the new
-  `clock.yearIndex`, so a multi-year attempt would mature in year 4
-  (0-based `establishedYearIndex + 4`).
-- **Persisted state and invariants:** `block.establishedYearIndex`,
-  `establishedDay`, `yieldHistory`, `field.lastPerennialHarvestYearIndex`;
-  validated by `invariants-extra.ts#assertCropAnimalCareState` and the field/id
-  checks in the hub.
-- **Observation / alert:** `perennialBlockView` publishes `ageYears`,
-  `yearsToBearing`, `horizonYears`, `bearsWithinHorizon`, `nextHarvestYearIndex`
-  and a `nextTool` of `end_day` while juvenile; the payback alert states
-  "horizon ends before bearing" for cherry.
-- **Ledger / NAV settlement:** no harvest posting while `NOT_BEARING`; the
-  block's NAV structure persists (stage 9).
-- **Exact source symbols:** `perennial-blocks.ts#harvestBlock`,
-  `#PERENNIAL_RUN_HORIZON_YEARS`, `#perennialBlockView`,
-  `#PERENNIAL_PROFILES.cherry.bearingAgeYears`;
-  `tools/registry/perennial-blocks.ts#get_perennial_profiles`;
-  `observe-alerts.ts#perennialPaybackAlerts`.
-
-## Finding PC-01 / CH-01 (High) — tracked product decision
-
-The gate and its disclosure are correct and honest, but they make every cherry
-harvest and sale unreachable in the only scored horizon. Report technical
-support (gate works) separately from economic viability (no cherry revenue path
-exists in a single run). `CHANGELOG.md` records this as an unresolved product
-decision ("perennial bearing horizon"). Exact fix and regression scenarios in
-[findings-and-fixes.md](findings-and-fixes.md). This conclusion is
-**source-verified arithmetic**, not a runtime probe.
+The five-year gate is the longest bearing horizon in the ridge and guarantees
+that no cherry sale can occur in a single 365-day run. The system reports that
+honestly rather than manufacturing a fake harvest. No code defect is recorded.

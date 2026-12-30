@@ -1,86 +1,69 @@
-# Stage 8 - Evidence and settlement
+# 08 — Evidence and settlement
 
-**Question:** does a fixed-seed 365-day year produce observable evidence that
-readiness drives correct chores, or is the mechanic cosmetic?
+**Verdict: the mechanic is live and settles; over a fixed-seed season it does not keep a herd healthy, and the readiness blind spot is the cause.**
 
-**Verdict: UNPROVEN / COSMETIC-ADJACENT.** The underlying care status settles real
-health and welfare outcomes, but no committed probe or scripted year exercises
-the readiness row as a decision input (M8, M7, H4).
+## What was run
 
-## Design-doc expectations
+`probes/probe-04-short-season-loop.seed1.ts` plays 10 simulated days on `seed = "1"` strictly through
+the dispatcher (`get_observation`, `husbandry_task`, `end_phase`, `end_day`):
 
-- `lat.md/architecture.md` (Run lifecycle): a run is 365 days, four phases,
-  1,460 ticks; scoring closes on settled state.
-- `lat.md/tools.md` (Observations): readiness exists so "delegation and daily
-  chores do not need hidden-state lookups".
-- `lat.md/community-welfare.md#Animal care`: care feeds welfare scoring and
-  livestock health.
-- `lat.md/testing.md`: unit/integration/property/golden suites plus reference
-  artifacts pin behaviour; reference artifacts are regenerated only after
-  correctness fixes.
+- every morning it reads `readiness.herdCare` and applies a hand-written oracle mapping
+  `reason → CARE_TASKS id` (the mapping the engine does not publish — `06-action.md`);
+- performs the named chore for every due reason;
+- re-reads the observation to confirm `due` cleared;
+- advances the clock (`end_phase` × 3 → reflection window → `end_day`).
 
-## Evidence
+The day boundary is worth recording: after `evening`, `end_phase` lands the run in the reflection
+window while the clock already reads next-day morning; a fourth `end_phase` is `PHASE_NOT_ALLOWED`
+until `end_day` clears it (manual check, same dispatcher).
 
-### What settles
+## Observed settlement (seed 1, 10 days)
 
-- `careStatus(...).healthPenaltyPerDay` is applied on the Night herd tick
-  (`src/farmbench/engine/livestock-tick.ts:573`) and feeds the welfare index
-  (`src/farmbench/engine/livestock-welfare.ts:147,166`), which prices buyer
-  premiums. Care is therefore settlement-adjacent, not purely decorative.
+```
+daysPlayed: 10
+chore attempts: 16   OK: 15   failures: 1  (day 9, task "feed", PRECONDITION_FAILED)
+cashCents: 10,000,000 → 9,846,168
+H-001.healthPct: 100 → 19.92
+```
 
-### What is not exercised
+| Day | due before | due after |
+|---|---|---|
+| 1 | `feed_reserve_empty`, `water_reserve_empty` | `[]` |
+| 2 | `feed_reserve_empty` | `[]` |
+| 3 | `water`, `feed_reserve_empty` (dueDay 2) | `[]` |
+| 4 | `feed_reserve_empty`, `water_reserve_empty` | `[]` |
+| 5 | `feed_reserve_empty` | `[]` |
+| 6 | `water`, `feed_reserve_empty` (dueDay 5) | `[]` |
+| 7 | `feed_reserve_empty` | `[]` |
+| 8 | `water` (dueDay 7) | `[]` |
+| 9 | `feed`, `feed_reserve_empty`, `water_reserve_empty` (dueDay 8) | `[]` |
+| 10 | `feed_reserve_empty` | `[]` |
 
-- The fixed-seed scripted year (`src/farmbench/runner/scripted-day-loop.ts`)
-  feeds and waters via `manage_livestock` (34-56, 149-160) and never reads
-  `observation.readiness`; its only `husbandry_task` call is deadstock disposal
-  (546-551).
-- The only committed readiness assertions are:
-  `tests/unit/engine/p0-observation-pipeline.test.ts:66-77` (reserve reason
-  strings present, `neglected` false) and
-  `tests/unit/engine/enh-slice-12.test.ts:67-95` (herd-care due day one-based
-  and rollover). Neither maps a reason to an accepted task, an enabling tool or
-  a blocked-capability alternative.
-- No golden or reference artifact records readiness; the economic anchor
-  `docs/reference/scripted-year-baseline.json` is NAV-only (`lat.md/testing.md`).
-- The committed tool order `docs/reference/tools.json` shows the named care
-  tool at index 351 of 517, outside the 200-name text prompt slice
-  (`src/farmbench/providers/prompt.ts:217`).
+Reading the table:
 
-### Probe substitution
+- Readiness is **live** (it changes every day, with state-derived reasons).
+- It settles: chores return `OK`, the reason clears, the clock advances.
+- But the herd's health collapses while a readiness-following agent waters/feeds every day the row
+  asks. The cause is the reactive signal shown in `07-feedback.md`: the row says `feed_reserve_empty`
+  only when the reserve is *already zero* (i.e. after the night that failed its feed/water need), and
+  a successful single-day `feed` credit is below the night tick's cold-adjusted need.
+- The one failure is structural: day 9's row listed both `feed` and `feed_reserve_empty`; the loop
+  attempted the chore twice in one tick, and the second is rejected by `careTaskClaimedThisTick`
+  (`animal-care.ts:544-550`).
 
-The prompt asks for a fixed-seed `--seed 1` probe. Under the operator
-constraint (no tests or season simulations) the substitute is the static
-caller chain:
+## Is the mechanic cosmetic?
 
-`--seed` (`src/farmbench/cli/commands/run.ts:25`) -> `createRun` ->
-`createSession` -> `invokeTool('get_observation')` -> `buildObservation` ->
-`readiness.herdCare` (`observe.ts:4625-4635`) -> `husbandry_task` ->
-`isCareTask` -> `VALIDATION_ERROR` for `pen_cleaning_due`/`inspection`/
-`feed_reserve_empty`/`water_reserve_empty` (animal-care.ts:396-404).
+No — the state mutation is real (`recentTasks` stamped, reserves credited, cost posted, the reason
+clears, health and cash move). The problem is that **the readiness row is not the thing the agent
+needs**: it does not carry the task id, it collapses the per-reason schedule, and its reserve flags
+arrive after the loss.
 
-That chain is reproducible without execution and shows the row's reason cannot
-drive the named action.
+## Year-scale coverage
 
-## What works
-
-- Care status has real consequences on the Night path, so the mechanic is not
-  purely cosmetic once the agent manages to act.
-- Determinism and bounded records are in place (`MAX_CARE_TASK_RECORDS`,
-  phase idempotency).
-
-## What is broken or missing
-
-- No evidence that readiness drives correct chores; the only drivers bypass it.
-- No mapping test, no alternative test, no crew/herd mirror test.
-- Readiness can be truncated out of the prompt/tool result before the agent
-  sees it (M7).
-- The named tool is outside the text-prompt tool slice (H4).
-
-## Fix
-
-Add a scripted-year scenario that reads `readiness.herdCare` each phase and
-performs the published chore through the published tool, asserting the reason
-clears next round; add a unit test that every `careStatus` reason maps to at
-least one `CARE_TASKS` entry and that the mapped task clears it. Regenerate the
-reference artifact only after those pass. See
-[findings-and-fixes.md](findings-and-fixes.md) M8.
+`--seed 1` full-year runs are not practical here (~10 s+ per simulated day). There is also no
+committed seed-1 365-day reference artifact in the tree (`verification.md#Limitations`). The
+evidence above is therefore a fixed-seed 10-day probe plus the source trace; the observations that
+fail the lens (vocabulary mismatch, due-day collapse, reactive reserve flags, dead alternative
+fields) are all present on day 1–2 and are not season-dependent. `careStatus`'s ages and the clock
+are year-relative (`care.ts#clockOrdinal`, `core/calendar.ts#absoluteRunDay`), so the same failure
+shape carries across a year.

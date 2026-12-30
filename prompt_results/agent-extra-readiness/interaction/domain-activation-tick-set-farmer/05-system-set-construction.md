@@ -1,81 +1,47 @@
-# Stage 5 — System-set construction
+# System-set construction
 
-**Question (prompt §3.5, §4):** trace `createStandardSystems` and
-`standardSystemNames`; is the tick system list fixed regardless of how many
-domains are active?
+## Scope
 
-## What the design says
+Trace `createStandardSystems` and `standardSystemNames`; is the tick system list fixed regardless
+of how many domains are active?
 
-- `lat.md/simulation#Simulation core#Tick ordering` — callers assemble systems
-  via `createStandardSystems` and assert completeness with `standardSystemNames`;
-  the `clock`, `scoring` and `observation` slots are reserved (no factory).
-- `lat.md/architecture#Architecture#Rulesets and comparability` — `RunConfigSelection`
-  has no ruleset switch; `resolveRunConfig` always resolves `realism_v1`;
-  `CANONICAL_SYSTEM_ORDER` fixes the single frozen set and `assertSameSystemSet`
-  rejects added/dropped systems.
-- `lat.md/design-decisions#Design decisions#Comparability contracts` —
-  `standardSystemNames` is the single expected-set contract.
+## What the code does
 
-## Source-verified construction
+- `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` is the fixed 16-slot order
+  (`clock, climate, events, scheduler, agronomy, livestock, apiary, aquaculture, machinery,
+  labor, markets, supplyShocks, competitors, finance, scoring, observation`).
+- `src/farmbench/engine/systems.ts#standardSystemNames(options)` and
+  `createStandardSystems(options)` are **option-driven**, not domain-driven. Conditional slots
+  are keyed on option presence: `events`, `animals` (livestock), `apiary`, `supplyShocks`,
+  `competitors`. They never call `activeDomains`.
+- The facade (`facade.ts:307-319`) and dispatcher (`dispatcher.ts:447-480`) pass a fixed option
+  set that always includes `animals: run.catalog.animals`, `apiary: run.catalog.apiary`,
+  `events: run.catalog.events`, plus `catalogSystemOptions(...)` (equipment, diesel, supplyShocks,
+  ecosystem programs, certifications, climate) and `competitors` when the catalog has them.
+  Therefore the assembled set is identical before and after domain growth.
 
-`src/farmbench/engine/systems.ts#standardSystemNames` (131-149) returns:
+## Probe (seed `"1"`)
 
-```
-climate, [events], scheduler, agronomy, [livestock], [apiary], aquaculture,
-machinery, labor, markets, [supplyShocks], [competitors], finance
-```
+- Dispatcher `session.systems` and `session.expectedSystems` both contain the same 13 names
+  (`climate, events, scheduler, agronomy, livestock, apiary, aquaculture, machinery, labor,
+  markets, supplyShocks, competitors, finance`) before and after `manage_bees establish` and
+  after two `end_phase` ticks (probe A).
+- Engine probe B: `standardSystemNames(options)` equal for base and grown states
+  (`namesEqual = true`), `createStandardSystems` equal (`builtEqual = true`), and the built set
+  matches the names (`buildMatchesNames = true`).
 
-The bracketed slots depend **only** on whether the corresponding option key is
-present in `StandardSystemOptions` — `events`, `animals`, `apiary`,
-`supplyShocks`, `competitors`. None of them reads `activeDomains`,
-`state.livestock`, `state.apiary`, or any other state field. The function takes
-`StandardSystemOptions`, not `FarmState`.
+## Drift risk: the observation fallback (F2)
 
-`src/farmbench/engine/systems.ts#createStandardSystems` (152-220) pushes systems
-in exactly that order (climate → optional events → scheduler → agronomy →
-optional livestock → optional apiary → unconditional aquaculture → machinery →
-labor → markets → optional supplyShocks → optional competitors → finance). It
-never imports `active-domains.ts` and never reads `FarmState`. **The tick system
-set is invariant to domain activation by construction.**
+`src/farmbench/engine/observe.ts#observedSystemNames` (lines 5198-5211) rebuilds an
+`options` object from live state — adding `animals` only when `state.livestock.length > 0` and
+`apiary` only when `state.apiary.length > 0`, and omitting `competitors` entirely. Any
+`buildObservation(state)` call that does not pass `systemNames` (the dashboard, play, Elysia turn
+context and replay paths) therefore publishes a **domain-dependent** `systems` list that is also
+incomplete relative to the real tick set. This does not change what `runTick` runs, but it makes
+the observation disagree with the contract a reader expects.
 
-Where the options come from:
+## Status
 
-- `src/farmbench/engine/facade.ts#endPhase` builds `defaultOptions` from
-  `catalogSystemOptions(run.catalog, 'realism_v1', run.state.runConfig)` plus
-  `animals: run.catalog.animals`, `apiary: run.catalog.apiary`,
-  `events: run.catalog.events`, `grainHandling`, and optional `competitors`
-  (facade.ts:304-314). `catalogSystemOptions` (systems.ts:75-114) adds
-  `equipment`, `dieselProduct`, `climateCatalog`, `ecosystemPrograms`,
-  `certificationDefinitions` and `supplyShocks` — all from the **catalog**,
-  never from state.
-- `src/farmbench/runner/dispatcher.ts#createSession` builds the same
-  `systemOptions` from `sessionRun.catalog` (dispatcher.ts:435-456) and freezes
-  `systems`/`expectedSystems` for the session (466-467).
-- `src/farmbench/catalog/loader.ts#LoadedCatalogBundle` declares `animals`,
-  `apiary`, `events` as **required** (loader.ts:94-103), so a shipped bundle
-  always supplies the option-gated `livestock`, `apiary`, `events` systems.
-  `supplyShocks` is optional (loader.ts:120) but `shocksEnabled = true` in
-  `catalogSystemOptions`, so when the catalog has shocks the system is always
-  present.
+- Evidence class: `source-verified` + `runtime-probed` (seed 1)
+- Outcome: **fixed for the tick path**; **drifts in the non-dispatcher observation fallback**.
 
-`src/farmbench/engine/observe.ts#observedSystemNames` (3739-3747) is the one
-place that derives a *display* list from state presence (`state.livestock`,
-`state.apiary`, `state.supplyShocks`). It is used only when `buildObservation`
-receives no `systemNames` (observe.ts:4369). The dispatcher/provider paths always
-pass the fixed `session.expectedSystems` (dispatcher.ts:1545, providers/prompt.ts:531,
-tools/registry/observe.ts:343-345), so the agent's `systems` field is fixed —
-but operator/direct paths (`runner/play.ts:176`, `_elysia/.../observation.ts:5475`,
-`routes/runs.ts:583`, `validity/performance.ts:176`) call `buildObservation(state)`
-without it and will see a state-derived, varying list.
-
-## Verdict
-
-- **Works (core lens):** `createStandardSystems` and `standardSystemNames` are
-  catalog-driven and domain-agnostic; the tick system set does not change when
-  the agent activates an enterprise.
-- **Gap (Medium, F4):** the `observedSystemNames` fallback advertises a
-  state-derived "systems" list outside agent sessions, contradicting the fixed-set
-  guarantee on those surfaces.
-- **Gap (Medium, F5):** the expected set is computed from the *same* options that
-  build the actual set, so `assertSameSystemSet` cannot detect a catalog that
-  omits a system an active domain needs.

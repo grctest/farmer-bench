@@ -1,45 +1,95 @@
-# Verification record: collateral → lien → rating → solvency
+# Verification
 
-## What was checked and how
+Re-derived from the current `src/` and `lat.md/` tree on **2026-12-29**.
+Evidence class for every row: **source-verified**. No fixed-seed dispatcher
+probe was executed (`runtime-probed` absent).
 
-- **Method:** source-first static audit. Read the design docs first (`lat.md/*.md` excluding `tests/**` and `.cache/**`, with `tool-catalog.md`/`tool-plumbing.md`/`tools.md` as the implementation map, plus root `README.md` and `CHANGELOG.md`), then traced `TOOL_REGISTRY` → handler → engine mutation → Night settlement → observation → ledger/scoring → invariants.
-- **Evidence frame (recorded, not executed):** seed `1`, `standard` ruleset, default opening scenario, 365-day horizon. No fixed-seed dispatcher probe was authorized or run; **runtime behavior was not re-probed**. No `bun test`, no check chain, no live model provider.
-- **Labels:** **source-verified** for all current statements. Prior report content in this folder is **historical** only and was used solely as a lead. No **runtime-probed** or **committed-artifact** claim. Committed artifacts are dated evidence and were not treated as proof of today's behavior.
+## Probe design recorded (not executed)
 
-## Source files inspected (with the symbols that decided each finding)
+- Seed: `3`
+- Ruleset: `realism_v1`
+- Opening scenario: `standard`
+- Horizon: 365 days (day 1 → day 365)
+- Catalog: default run bundle
 
-- `src/farmbench/engine/lender.ts`
-  - `hasWarehouseReceipt` (`:169`), `resolveCollateralValueCents` (`:706`), `deriveCollateralFunds` (`:773`), `recordCollateralPledge` (`:637`), `recordLienRelease` (`:794`), `hasLienRelease` (`:819`), `lienSaleGuard` (`:844`), `lienSaleDecision` (`:856`), `lienSaleStatusForLot` (`:893`), `fishLienSaleGuard` (`:924`), `pledgedSaleAllowed` (`:945`), `LENDER_BAND_TERMS` (`:366`), `operatingLineLimit` (`:384`), `lenderStandingBand` (`:1305`), `lenderReadoutExtras` (`:1418`).
-  - Constants: `COLLATERAL_PLEDGE_PREFIX = 'collateral_pledge:'` (`:570`), `LIEN_RELEASE_PREFIX = 'lien_release:'` (`:576`), `LIEN_PAYOFF_PREFIX = 'lender_payoff:'` (`:579`).
-- `src/farmbench/engine/credit.ts`
-  - `creditRatingFromApplications` (`:583`), `applyRatingEvent` (`:604`), `applyCreditRatingEvent` (`:637`), `recordLoanDefaultConsequences` (`:667`), `applyOverdraftDistress` (`:706`), `creditProductAvailable` (`:779`), `lenderStandingTermFactor` (`:902`), `pledgedCollateralValueCents` (`:962`), `pledgedCollateralHeadroomCents` (`:992`), `CREDIT_LIEN_RELEASE_PREFIX = 'lien_release:'` (`:577`), `COLLATERAL_ADVANCE_PCT = 60` (`:958`), `OVERDRAFT_DISTRESS_FEE_CENTS = 10000` (`:568`), `OVERDRAFT_DISTRESS_DAYS = 3` (`:571`).
-- `src/farmbench/engine/finance.ts` — `borrowOperatingLine` (`:274-312`), `lenderStandingTermFactor` use (`:458`), default consequence caller (`:683`).
-- `src/farmbench/engine/finance/lending-night.ts` — `applyOverdraftDistress` (`:167`), `borrowOperatingLine` rollover (`:96`), `lenderStandingTermFactor` (`:77`).
-- `src/farmbench/engine/community.ts` — `donationOutletDecision` (`:278`), `neighbourSaleBlock` (`:372`) — no lien check.
-- `src/farmbench/engine/markets.ts` — `sellSpotLot` (`:932`) — no lien check.
-- `src/farmbench/engine/scoring.ts` — `computeNav` (`:1032`), `isBankrupt` (`:1041`), `forcedLiquidationNav` (`:1242`), `terminalSettlementPayout` (`:1702`), `bankruptcyReason` (`:1788`), `forcedWindowDeadline` (`:1831`).
-- `src/farmbench/engine/transaction-friction.ts` — `LIEN_LOCK_MODE = memo_only` (`:359-374`).
-- `src/farmbench/tools/registry/finance.ts` — `borrow_operating_line` (`:367-484`), `get_credit_status` (`:1262`), `get_lender_status` (`:1500`), `get_insolvency_status` (`:1778`).
-- `src/farmbench/tools/registry/finance-credit.ts` — `request_credit` (`:174`), rating denial (`:316-318`), `pledge_collateral` (`:781-892`), `release_lien` (`:898`), `pay_off_lien` (`:998`), `file_lender_package` band use (`:690-702`).
-- `src/farmbench/tools/registry/community.ts` — `deliver_to_coop` (`:511`), `trade_with_neighbour` (`:881`), `donate` (`:1386`).
-- `src/farmbench/tools/registry/market-channels.ts` — `lienSaleStatusForLot` call sites (`:715`, `:766`, `:818`, `:1010`).
-- Additional outlet call-sites checked: `structures.ts:230`, `machinery.ts:1489`, `machinery-auction.ts:192/456`, `manure.ts:90`, `diversification.ts:88`, `leases.ts:1059`, `markets-specialty.ts:947`, `logistics.ts:1484`, `perennial-blocks.ts:1182/1353`, `animal-enterprises.ts:1559`, `crop-animal-expansion.ts:672`, `market-system.ts:1561`, `engine/marketing-contracts.ts:1187`.
-- `src/farmbench/tools/registry.ts` — registry assembly (`financeToolEntries` `:168`, `communityToolEntries` `:202`), `providerVisibleTools` (`:968`), `availableToolsForState` (`:1054`); `finance.ts:323-324` wraps `financeCreditToolEntries`, so the pledge/credit tools are provider-visible.
+## Prompt-cited symbol anchors
 
-## Re-verification of the three carried caveats
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/**/*.ts` |
+|---|---|---|---|---|
+| `src/farmbench/engine/lender.ts#lienSaleGuard` | yes | yes | yes | 41 |
+| `src/farmbench/engine/credit.ts#pledgedCollateralValueCents` | yes | yes | yes | 4 |
+| `src/farmbench/engine/credit.ts#applyCreditRatingEvent` | yes | yes | yes | 4 |
+| `src/farmbench/engine/credit.ts#applyOverdraftDistress` | yes | yes | yes | 3 |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | 43 |
+| `src/farmbench/engine/credit.ts#lenderStandingTermFactor` | yes | yes | yes | 9 |
+| `src/farmbench/engine/reputation.ts#regulatorStandingView` | yes | yes | yes | 3 |
+| `src/farmbench/engine/lender.ts#hasWarehouseReceipt` | yes | yes | yes | 8 |
 
-| Caveat | Current source result |
+## Additional symbols traced this pass
+
+| Symbol | File:line | Role |
+|---|---|---|
+| `resolveCollateralValueCents` | `engine/lender.ts:774` | state-derived pledge value |
+| `deriveCollateralFunds` | `engine/lender.ts:841` | rebuild `collateral_value:` from live pledges |
+| `lienSaleDecision` | `engine/lender.ts:924` | shared guard/query decision |
+| `lienSaleStatusForLot` | `engine/lender.ts:961` | lot badge / refusal parity |
+| `fishLienSaleGuard` | `engine/lender.ts:992` | fish lot guard |
+| `pledgedCollateralHeadroomCents` | `engine/credit.ts:1009` | 60% draw headroom |
+| `lenderStandingBand` | `engine/lender.ts:1469` | band from breaches/package/rating |
+| `LENDER_BAND_TERMS` | `engine/lender.ts:393` | band → limit/spread |
+| `operatingLineLimit` | `engine/lender.ts:411` | lesser-of ceiling + band haircut |
+| `lenderLineLimitCents` | `engine/lender.ts:456` | persisted year ceiling |
+| `borrowOperatingLine` | `engine/finance.ts:291` | draw posting |
+| `operatingLineRateBps` | `engine/finance/lending-night.ts:72` | charged line rate |
+| `bankruptcyReason` | `engine/scoring.ts:1911` | terminal failure authority |
+| `terminalSettlementPayout` | `engine/scoring.ts:1825` | forced-basis payout cap |
+| `lotSettlementGuard` | `tools/settlement-guard.ts:56` | tool-layer shared outlet guard |
+
+## Files cited
+
+- `src/farmbench/engine/lender.ts` — present
+- `src/farmbench/engine/credit.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/finance.ts` — present
+- `src/farmbench/engine/finance/lending-night.ts` — present
+- `src/farmbench/engine/reputation.ts` — present
+- `src/farmbench/engine/fsa.ts` — present
+- `src/farmbench/tools/registry/finance-credit.ts` — present
+- `src/farmbench/tools/registry/finance.ts` — present
+- `src/farmbench/tools/registry/community.ts` — present
+- `src/farmbench/tools/settlement-guard.ts` — present
+
+## lat.md references
+
+| Reference | Resolved |
 |---|---|
-| F1 — `deliver_to_coop` / `donate` dispose of pledged lots without the lien guard | **Still open**, and broadened: `trade_with_neighbour action:sell` is a third bypass. All three consume inventory without `lienSaleGuard`; see Stage 2. |
-| F2 — operating-line draws ignore the credit rating | **Still open**: `borrowOperatingLine` (`:282-289`) never reads the rating; the handler's `D` check (`:443`) gates only optional `consent:true`. |
-| F3 — `lenderStandingBand` gives C/D the same terms as A/B | **Still open**: `D → STABLE` (`:1315-1316`) and `STABLE === STRONG` in `LENDER_BAND_TERMS` (`:372-373`); the band is a live limit authority through `operatingLineLimit` → `file_lender_package`. |
+| `lat.md/finance.md#Credit and debt` | yes |
+| `lat.md/finance.md#Lender covenants and collateral` | yes |
+| `lat.md/enterprise-economics.md#Upkeep, insurance, and lending` | yes |
+| `lat.md/scoring.md#NAV and outcomes` | yes |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
 
-## Resolved items re-checked (not re-reported)
+## Checks performed
 
-Pledge value asset-derived / caller values ignored; `lienSaleGuard` shared by the listed grain, equipment, contract, perennial, machinery, fish and disposal outlets; `lenderStandingTermFactor` and `hasWarehouseReceipt` live; distress fee balanced and once per year; rating events live from persisted defaults. Details in the README "Resolved since prior audit" section.
+- Read `lat.md/` non-test docs plus root `README.md` and `CHANGELOG.md` first.
+- Verified each prompt-cited symbol exists, is exported, and has callers.
+- Traced handler → engine mutation → Night caller → observation → ledger /
+  scoring for each of the five stages.
+- Cross-checked every sale outlet that consumes a collateralizable asset for a
+  `lienSaleGuard` / `lienSaleStatusForLot` / `lotSettlementGuard` call.
+- Re-checked the three prior caveats: F1 closed; F2 and F3 still open; added
+  F4 (Low).
+- Confirmed no free-cash path in `applyOverdraftDistress` or
+  `terminalSettlementPayout`.
 
-## Limits
+## Summary
 
-- No 365-day run, dispatcher probe, or test command was executed, so repeatability and economics are not runtime-proven; all findings are source-derived (a defect or impossibility can be established; dispatcher success cannot).
-- The outlet bypasses were established by reading the handlers and their gate helpers, not by dispatching a delivery/donation/trade.
-- Line numbers are from the source at audit time and may drift with later edits; symbols are the stable references.
+- Prompt anchors checked: 8; missing: 0; zero-caller: 0; unexported: 0.
+- `lat.md` references unresolved: 0.
+- Open findings: F2 (High), F3 (Medium), F4 (Low).
+- Closed finding re-verified: F1.
+- Runtime probe: not authorized, not run.
+- Files modified by this audit: none outside the report directory.
+

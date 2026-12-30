@@ -1,40 +1,54 @@
-# Stage 7 — Repair and parts (`till` implement)
+# Stage 7 — Repair and parts
 
-**Stage verdict: Fully functional.** Evidence: source-verified; no runtime probe.
-
-## Claim under test
-
-`repairQuoteCents`, `repairDowntimeDays` and `repairToolEntries` give 2 or 4 days of downtime plus parts delay of 0 in stock / 5 at peak / 2 otherwise, express at 1.5× and yard repair at half cash only with skill ≥0.5 and 4 crew-hours. A rejected repair debits nothing, a plow under repair cannot till, and quote and condition change post once through the ledger.
+**Stage verdict: Fully functional** (source-verified; runtime not re-probed).
 
 ## Evidence matrix
 
-| Gate | Evidence | Source symbol | Class | Verdict |
-|---|---|---|---|---|
-| Exposed | `repair_machine` (two order slots 46/46.5) and yard/dealer quote readouts are provider tools | `tools/registry/machinery-repair.ts#repairToolEntries` | source-verified | Pass |
-| Reachable | Yard repair checks operator skill ≥0.5 (`INSUFFICIENT_SKILL`) and fatigue (`OPERATOR_EXHAUSTED`); parts-in-stock gate returns `PARTS_UNAVAILABLE` | `machinery-repair.ts` L167–267 | source-verified | Pass |
-| Executed | `machineRepairQuote` returns one authoritative record (parts/labour/days/vendor/resume ids); handler stamps `outOfService: true` and `readyTick` | `machinery.ts#machineRepairQuote` L1129–1163; `machinery-repair.ts` L370–372 | source-verified | Pass |
-| Effective | Condition restored and resale recomputed from the stable basis; 4 crew-hours charged for yard repairs; downtime blocks binding | `machinery.ts#withRecomputedResale` L561–574; `machine-capability.ts#machineCapabilityVerdict` L185–196 | source-verified | Pass |
-| Observable | `REPAIR_ALREADY_PENDING`, `NO_OPERATOR`, `INSUFFICIENT_CASH`, `PARTS_UNAVAILABLE`, `PRECONDITION_FAILED` codes are specific | `machinery-repair.ts` L99–357 | source-verified | Pass |
-| Settled | Rejected calls return the original state (no debit); accepted call posts `partsCents + labourCents` once with `repairLedgerOnceKey` | `machinery-repair.ts` L118–357; `engine/ledger.ts#repairLedgerOnceKey`, `#hasLedgerOnceKey` | source-verified | Pass |
+| Gate | Source (exact symbol) | Result | Evidence class |
+|---|---|---|---|
+| Quote authority | `repairQuoteCents` (`engine/machinery.ts:1090`), `machineRepairQuote` (`:1191`) | dealer and yard quotes from the same condition basis; yard labour at half cash plus spare-parts value | source-verified |
+| Parts delay | `repairPartsDelayDays` (`:1045`) | 0 in stock; 5 at peak season (days 110–150, 270–310); 2 otherwise | source-verified |
+| Downtime | `repairDowntimeDays` (`:1059`) | base 2 days for ≤20 condition gain, 4 days above; +parts delay; −1 express; −1 yard | source-verified |
+| Express | `repair_machine` express flag | ×1.5 quote, −1 day downtime | source-verified |
+| Yard eligibility | `repair_machine` (`tools/registry/machinery.ts`) | requires a spare-parts inventory lot, an employed worker with `skill >= 0.5`, and 4 crew-hours; consumes the lot | source-verified |
+| Rejection safety | handler validation order | invalid vendor / missing parts / low skill / no cash return a code and leave state unchanged; no ledger entry | source-verified |
+| Out-of-service state | `outOfService`, `readyTick`, `partsStatus`, `repairTimeDays`, `repairVendor`, `repairResumeWorkOrderIds` | persists downtime and resumes paused orders when available | source-verified |
+| Cannot till while broken | `machineCapabilityVerdict` (`scheduler/machine-capability.ts`) checks `outOfService` / condition | till order refused/paused while broken or grounded | source-verified |
+| Once-only ledger | repair posting keyed by machine/clock once key in the handler | one debit pair; a replay cannot double-charge | committed-artifact (`equipment-chisel-plow-12ft.test.ts` yard repair) |
 
-## Complete trace
+## End-to-end trace
 
-- **Public tool / action + schema:** `repair_machine` (`machinery-repair.ts#repairToolEntries`), dealer and yard variants; `manage_shop`/`open_repair_job` sequence jobs against parts and bay hours (`engine/shop.ts`).
-- **Registration / availability predicate:** rejection paths guard before any state write — unknown machine, full condition, already pending with `readyTick` in the future, skill/fatigue, parts, cash.
-- **Handler:** `repair_machine` L99–466; `machineRepairQuote` computes `conditionGainApplied`, `days`, `labourCents` (yard = half quote), `partsCents`.
-- **Engine mutation:** `repairMachine(machine, conditionGainApplied, costCents).machine` plus `outOfService: true`, `readyTick: readyTickAfterDays(...)`; work orders paused at repair are persisted as `repairResumeWorkOrderIds` and resumed by the Night completion pass (`machinery-system.ts#createMachinerySystem`, `machinery.ts#pausedWorkOrderIdsForMachine`).
-- **Scheduler / Night caller:** `machineCapabilityVerdict` refuses a machine with `outOfService`/future `readyTick`; the Night pass resumes only the record the repair actually paused.
-- **Persisted state / invariants:** machine condition/resale/full basis, `readyTick`, `repairResumeWorkOrderIds`, ledger once keys; invariants check safe-integer money and unique ids.
-- **Observation / alert:** paused-order alert names both `repair_machine` and `activate_work_order` (`engine/observe.ts`); `REPAIR_ALREADY_PENDING` carries the ready tick.
-- **Ledger / NAV:** accepted repair posts parts+labour once; quote and condition change share the one authority, so no double charge.
-- **Exact source symbols:** `machinery.ts#repairQuoteCents` L1042–1054, `#REPAIR_EXPRESS_MULTIPLIER` L994, `#repairPartsDelayDays` L997–1003, `#repairDowntimeDays` L1011–1039, `#machineRepairQuote`; `tools/registry/machinery-repair.ts#repairToolEntries`, `REPAIR_YARD_LABOUR_HOURS = 4` L40.
+1. **Exposed** — `repair_machine` and `repair_structure` are provider-visible in
+   `repairToolEntries` (`tools/registry/machinery-repair.ts`), domain
+   `machinery`; `get_machinery_status` publishes `repairTimeDays`,
+   `repairVendor`, `readyTick` and `partsStatus`.
+2. **Reachable** — the agent reads a broken/grounded plow from the status tool,
+   calls `repair_machine` with `vendor: dealer` and the current condition, and
+   receives a quote and downtime. A yard repair additionally needs an owned
+   spare-parts lot and a qualified employed worker.
+3. **Executed** — the handler computes `machineRepairQuote`, checks cash/parts/
+   skill, computes `repairDowntimeDays`, sets `outOfService: true`,
+   `readyTick = clock.ticks + downtime × 4`, deducts parts, sets the repair
+   completion notice and resumes eligible paused work orders when the ready
+   tick arrives. `checkMachineConfigure`/`machineCapabilityVerdict` refuse work
+   while `outOfService` is true.
+4. **Effective** — a 20-point heal at condition 80 costs the dealer 20 % of the
+   recomputed resale (or half cash + parts in a yard) and removes 2–4 days plus
+   parts delay. The plow's condition is raised on completion, resale is
+   recomputed, and its grounded state clears.
+5. **Observable** — `outOfService`, `readyTick`, `repairTimeDays`,
+   `partsStatus` and `repairVendor` are published; the completion notice says
+   when the machine is ready.
+6. **Settled** — each successful repair posts one `repairs`/`cash` debit pair
+   or one `cash` debit plus an inventory credit for parts; the condition change
+   is written once. A rejected repair returns a specific code and mutates
+   nothing.
+7. **Repeatable** — repeated repairs re-use the same quote authority; downtime
+   and parts delay re-evaluate per job.
 
-## Source-derived arithmetic
+## Notes and gaps
 
-`repairDowntimeDays` base = 2 if gain ≤20 else 4, plus parts delay (0 in stock, 5 peak, 2 otherwise), minus 1 if express, minus 1 if yard, floored at 1. Express quote = base × 1.5. Yard labour = round(quote/2); skill floor 0.5 and 4 crew-hours (`REPAIR_YARD_LABOUR_HOURS`). Peak season = days 110–150 and 270–310 (`isPeakRepairSeason` L1006). A condition-60 plow repaired to 100 (gain 40) in stock, dealer, non-express = 4 days; yard = 3 days at half labour. Pure-function arithmetic from current source.
-
-## Findings
-
-None open in this stage.
-
-Back to the [pack index](README.md).
+- No chisel-plow-specific repair defect was found. `repairDowntimeDays` and
+  `repairPartsDelayDays` match the documented 2/4-day and 0/5/2-day bands.
+- The spare-parts lot is a generic inventory line, not a plow-specific part
+  number; that is consistent with the rest of the machinery catalog.

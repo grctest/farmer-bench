@@ -1,39 +1,35 @@
-# Coinsurance - indemnity reduced to the documented share
+# 04 — Coinsurance
 
-## Intent (lat.md)
+## Intent (docs)
 
-`lat.md/enterprise-economics.md#Upkeep, insurance, and lending`:
-`COINSURANCE_REQUIRED_PCT` sets the coverage share and
-`coinsurancePenaltyFactor` pays `sumInsured / (replacement x 0.8)`, so a bin
-carried at 50% of the 80% requirement recovers 62.5%.
+`lat.md/enterprise-economics.md#Upkeep, insurance, and lending`: non-crop cover is punitive when underinsured — `coinsurancePenaltyFactor` pays `sumInsured / (replacement × 0.8)`, so a bin carried at 50% of the 80% requirement recovers 62.5%; `COINSURANCE_REQUIRED_PCT` sets the coverage share.
 
-## Source
+## Source path
 
-- `src/farmbench/engine/non-crop-insurance.ts#COINSURANCE_REQUIRED_PCT` = 0.8
-  (58).
-- `#coinsurancePenaltyFactor` (65-78): validates replacement value and required
-  share, returns `min(1, max(0, sumInsured / (replacement * requiredPct)))`.
-- `#coinsurancePayoutCents` (around 40-54): computes the same share inline and
-  applies it to the loss, then clamps to `maxRecoveryCents`.
-- `#deductiblePayoutCents` (81-95) composes the payout and the deductible.
-- `#nonCropPolicyStatus` (874-911) exposes `coinsurancePct` and
-  `penaltyFactor` from the same inputs.
+- `COINSURANCE_REQUIRED_PCT` — `src/farmbench/engine/non-crop-insurance.ts:58` = `0.8`.
+- `coinsurancePenaltyFactor` — `src/farmbench/engine/non-crop-insurance.ts:65` — returns `min(1, max(0, sumInsuredCents / (replacementValueCents × requiredPct)))`.
+- `coinsurancePayoutCents` — `...:32` — multiplies the loss by `carriedCents / requiredCents`, capped by `maxRecoveryCents`.
+- `deductiblePayoutCents` — `...:81` — applies coinsurance then subtracts the deductible.
+- `claimPayoutCents` — `...:118` — calls the payout helper with state-derived annual cap and carry values; `claim_non_crop_loss` — `src/farmbench/tools/registry/insurance.ts:1696` — supplies `nonCropRequiredCents` (asset replacement value × 0.8 where the asset is known, `...:678`).
 
-## Observed
+## Observed runtime behaviour (seed `1`)
 
-Runtime probe:
+| Check | Result |
+|---|---|
+| `coinsurancePenaltyFactor(50000, 100000)` | `0.625` |
+| `coinsurancePayoutCents(100000, 50000, 80000, 50000)` | `50000` |
+| `BIN-COINSURE` policy (100,000c machine, 50,000c sum insured and carried, 0 deductible, 80% requirement = 80,000c) | `enroll_non_crop_policy` `OK` |
+| `claim_non_crop_loss` on an active `hail` event (loss 50,000c after the sum-insured cap) | `OK`; `documentedLossCents:50000`, `payoutCents:31250` (50,000 × 0.625), `noticeMet:true`, `lossDaySource:'event'` |
 
-- `coinsurancePenaltyFactor(50_000, 100_000)` -> `0.625` (matches the documented
-  example);
-- `(80_000, 100_000)` -> `1` (meets the requirement);
-- `(120_000, 100_000)` -> `1` (capped, no over-recovery).
+The runtime payout is 31,250c, i.e. 62.5% of the 50,000c documented loss, matching the published 50/80 ratio. A full 100,000c loss with a 50,000c maximum recovery would pay the 50,000c cap after coinsurance (`coinsurancePayoutCents` result), so the factor reduces the loss rather than allowing the sum insured to be paid in full.
 
-## Findings
+## State changes, rejection codes and score effect
 
-**F4 (Info).** `coinsurancePayoutCents` re-implements the share formula instead
-of calling `coinsurancePenaltyCents`/`coinsurancePenaltyFactor`; the two agree
-today but can drift. Fix: have the payout call the factor.
+- Accepted claim: one balanced `cash`/`other_income` posting of 31,250c; annual paid marker advances to 31,250c of the 50,000c annual cap; NAV +31,250c.
+- No caller amount can raise the payout: a supplied `lossCents` above the sum insured is rejected as `INVALID_AMOUNT` (observed earlier in the probe when the hint exceeded the 50,000c sum insured).
+- A late notice pays nothing (see [02-notice-window.md](02-notice-window.md)), so coinsurance only applies to an otherwise valid claim.
 
-## Verdict
+## Status
 
-Holds; the share is enforced in the payout path.
+- Evidence class: `runtime-probed` (seed `1`) + `source-verified`
+- Outcome: **pass** — `coinsurancePenaltyFactor` reduces the indemnity to the documented 62.5% share.

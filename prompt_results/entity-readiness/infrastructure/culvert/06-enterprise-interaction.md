@@ -1,40 +1,61 @@
-# Stage 6: Interaction with the enterprise it serves
+# 6. Interaction with the enterprise it serves
 
-**Stage verdict: Partially functional** - evidence class **source-verified** (no runtime probe was performed in this audit).
+## Scope
+
+Search for a live consumer of this culvert's condition: `structureProvidesService`
+is called only for barn/shed and `failedStorageSpoilageFactor` only for a linked
+bin, silo or flower cooler. If no live read consumes the `culvert` condition,
+record that as the finding rather than assuming the interaction exists; if one
+does, require it to change persisted service state and not only publish a
+notice.
+
+## Verdict
+
+**Partially functional.** A failed culvert *does* have live, persisted effects:
+it blocks field work through `infrastructureBlocksField`, derates tiled
+drainage through `field.drainage.assetServiceFactor`, and adds flood-runoff
+exposure through persisted runoff stamps. `structureProvidesService` and
+`failedStorageSpoilageFactor` do not consume a culvert. The persisted general
+field derate (`field.infrastructureServiceFactor`) has no reader, and the culvert
+has no *positive* service when healthy (CULVERT-05 / CULVERT-06).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Consumer | Reads culvert condition? | Live? | Evidence class | Source |
+|---|---|---|---|---|
+| `structureProvidesService` | no — structures only | n/a | source-verified | `infrastructure-assets.ts` 1365–1371 (`structure.condition > 20`); housing/lay-up gates read structures |
+| `failedStorageSpoilageFactor` | no — grain_bin / silo / flower_cooler only | n/a | source-verified | `infrastructure-assets.ts` 1387–1423; Night shrink (`crop-quality.ts` 1401), market (`market-system.ts` 652), `store_grain` gate (`registry/storage.ts` 2686) |
+| `infrastructureBlocksField` | yes (failed only) | yes | source-verified | `infrastructure-assets.ts` 1438–1448; consumed by scheduler (4 gates), field status, fuel-layer gates |
+| `drainageAssetServiceFactor` → `field.drainage.assetServiceFactor` | yes (failed → 0.55) | yes, only for tiled fields | source-verified | `infrastructure-service.ts` 215–227; `tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` line 275 |
+| `fieldInfrastructureServiceFactor` → `field.infrastructureServiceFactor` | yes (failed → 0.55) | **no reader** | source-verified | written by `applyInfrastructureServiceDerates` (262–289); only its own equality check reads it (CULVERT-05) |
+| Runoff stamps → `floodRunoffExposureBonusPct` | yes (new failure only) | yes | source-verified | `stampDrainageRunoff` called from `advanceInfrastructureNight`; `floodRunoffExposureBonusPct` called by `applyFloodAssetExposure` |
+| `failedInfrastructureKinds` | yes (any failed kind) | yes | source-verified | irrigation gate (`field-work-irrigation-gates.ts` 40) and pasture gate (`housing.ts` 589) |
+| `failedInfrastructureCount` | no culvert branch | n/a | source-verified | `failedInfrastructureCount(state, 'barn')` only (`housing.ts` 470) |
+
+## Complete trace (live culvert service path)
+
+| Link | Current implementation | Evidence class |
 |---|---|---|
-| Exposed | PASS | service factor is published by `get_infrastructure_status` and the asset watch |
-| Reachable | PASS | every inventory mutation calls `applyInfrastructureServiceDerates` |
-| Executed | PASS | failed culvert → `infrastructureKindFactor('culvert') = 0.55` → persisted `field.drainage.assetServiceFactor` |
-| Effective | PARTIAL | drainage factor reaches tile coefficient → soil/yield; the parallel `field.infrastructureServiceFactor` has no live consumer (CU-GENERAL-SERVICE-DEAD-FIELD) |
-| Observable and recoverable | PASS | factors and service availability published; repair restores 1 |
-| Settled and durable | PASS | field factors persist in `FarmState.fields` and survive ticks |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed |
+| Public tool/action | `get_infrastructure_status`, `get_drainage_status`, `start_work_order` (pauses) | source-verified |
+| Availability predicate | all phase-compatible; `get_drainage_status` returns per-field tile rows | source-verified |
+| Handler / engine | `infrastructureKindFactor` (culvert derate 0.55) → `drainageAssetServiceFactor` → `applyInfrastructureServiceDerates` | source-verified |
+| Scheduler/Night caller | `scheduler/index.ts` field gate; `advanceInfrastructureNight` failure roll | source-verified |
+| Persisted state & invariants | `field.drainage.assetServiceFactor` (0.55 on failure, 1 on repair), `field.infrastructureServiceFactor`, `extendedSystems.infrastructure.runoffStamps`; `assertInfrastructureState` bounds the stamps | source-verified |
+| Observation | `field.drainage` object in observation; `get_drainage_status` row includes `infrastructureServiceFactor: drainage.assetServiceFactor ?? 1`; `assetWatch` row affects `field_access`, `drainage` | source-verified |
+| Ledger/NAV | `field.drainage.assetServiceFactor` scales the tile effective coefficient and therefore tile NAV via `fieldTileValueCents` (scoring.ts ~825–850) | source-verified |
+| Exact source symbols | `infrastructureKindFactor`, `drainageAssetServiceFactor`, `applyInfrastructureServiceDerates`, `effectiveDrainageCoefficientMmPerDay`, `fieldTileValueCents` | source-verified |
 
-## Complete trace
+## Notes
 
-- **Public tool / action and exact schema.** No dedicated "service" action; the interaction is a persisted field read. `get_infrastructure_status` publishes `serviceFactor: infrastructureKindFactor(state, kind, fieldId)` and `serviceAvailable`.
-- **Registration and availability predicate.** `applyInfrastructureServiceDerates` is called by every inventory writer: registration, inspection, night failure, repair, construct, storm and flood damage, protection.
-- **Handler.** `infrastructureKindFactor` combines `infrastructureServiceFactor` (0 for failed / condition ≤ 20) with `INFRASTRUCTURE_SERVICE_DERATES.culvert = 0.55`: `factor = 0.55 + 0.45 × service`, so a healthy culvert yields 1 and a failed one 0.55.
-- **Engine mutation.** `applyInfrastructureServiceDerates` writes two field-level values: `field.drainage.assetServiceFactor = drainageAssetServiceFactor(...)` (product over the four `DRAINAGE_ASSET_KINDS`, culvert included) and `field.infrastructureServiceFactor = fieldInfrastructureServiceFactor(...)` (product over every asset kind present on the field).
-- **Scheduler/Night caller.** `effectiveDrainageCoefficientMmPerDay` (`tile-drainage.ts#effectiveDrainageCoefficientMmPerDay`) multiplies its design coefficient by the persisted `field.assetServiceFactor`; `drainedWaterloggingFactor` and `drainageTrafficabilityGain` consume the effective coefficient; `agronomy.ts:1823` uses `drainedWaterloggingFactor` in physical crop quality, and `soil.ts` uses the daily drainage capacity. The general `field.infrastructureServiceFactor` is written and read only for change detection.
-- **Persisted state and invariants.** Both factors live on `FarmState.fields`; `assertInfrastructureState` validates the asset side, and water/field invariants validate the drainage seam.
-- **Observation/alert.** `get_infrastructure_status` and `projectAssetWatch` show condition, service state and enabling tool; a failed culvert also produces the field-block notice from stage 4.
-- **Ledger/NAV settlement.** No direct posting; the economic consequence is the quality/yield delta through the agronomy path plus the NAV write-down (stage 9).
-- **Exact symbols.** `fieldInfrastructureServiceFactor`, `drainageAssetServiceFactor`, `infrastructureKindFactor`, `INFRASTRUCTURE_SERVICE_DERATES`, `applyInfrastructureServiceDerates`, `effectiveDrainageCoefficientMmPerDay`, `drainedWaterloggingFactor`, `applyFieldOperationCompletion`.
-
-## Entity-specific checks
-
-- `structureProvidesService` is called only for barn/shed reads (`housing.ts#...`, `machinery-logistics.ts:1512`); `failedStorageSpoilageFactor` is bounded to a linked bin/silo/flower cooler (`infrastructure-assets.ts:1203-1231`, consumed in `storage.ts:2435` and `market-system.ts:631`). Neither is the culvert's service path. **source-verified**
-- A live read does consume the culvert condition: `drainageAssetServiceFactor` → persisted `field.drainage.assetServiceFactor` → `effectiveDrainageCoefficientMmPerDay` → `drainedWaterloggingFactor` → `agronomy.ts#...` crop quality; it changes persisted state, not just a notice. **source-verified**
-- The 0.55 failure derate is published in `INFRASTRUCTURE_SERVICE_DERATES.culvert` (`infrastructure-service.ts:149`). **source-verified**
-- The derate only changes settlement for fields that have tile installed (`effectiveDrainageCoefficientMmPerDay` returns 0 without tile); for a non-tiled field the persisted general factor is the only record and has no consumer (CU-GENERAL-SERVICE-DEAD-FIELD). **source-verified**
-
-## Findings
-
-- [CU-GENERAL-SERVICE-DEAD-FIELD](findings-and-fixes.md#cu-general-service-dead-field) (Low).
-
-Back to the [pack index](README.md).
+- A culvert on a field **without** tile drainage has no persisted service
+  derate: `applyInfrastructureServiceDerates` only writes
+  `field.drainage.assetServiceFactor` when `field.drainage !== undefined`, and
+  the general `field.infrastructureServiceFactor` is unread (CULVERT-05). The
+  only untiled consequence is the coarse `failed` block (which is still
+  material: no field work orders dispatch).
+- `fieldTileValueCents` uses the persisted effective drainage coefficient, so
+  the culvert derate also lowers the tile NAV on a tiled field — one more
+  effective path.
+- `structureProvidesService` and `failedStorageSpoilageFactor` were not changed
+  for culvert and do not read it; no finding is raised for that absence because
+  they are barn/storage authorities.

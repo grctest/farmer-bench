@@ -1,51 +1,51 @@
-# Price-forecast farmer — agent sales readiness audit (v2)
+# Price-forecast farmer — agentic readiness audit
 
-Lens: documented price forecasts with intervals and forecast-driven selling versus
-weather-only forecast variables. Persona: an AI agent running one fixed-seed
-(`--seed 1`) 365-day season through the public tool surface, with no live model
-provider. Source prompt: `prompts/sales-prompts/07-price-forecast-farmer.md`.
+Audit of `prompts/sales-prompts/07-price-forecast-farmer.md` against the current
+FarmBench tree and fixed-seed `--seed 1` dispatcher probes. Re-derived on
+2026-12-28.
 
 ## Verdict
 
-**NOT READY for forecast-driven selling.** The forecast half of the loop is live and
-honestly labelled: `price` is a first-class `ForecastVariable`, a submission validates a
-crop subject and interval, persists through `submit_forecast`, and calibrates against the
-recorded evening market close. The selling half does not exist: no sale, contract,
-limit-order, NAV, cash, receivable or buyer-standing path consumes a submitted forecast.
-The forecast is a scored journal entry. The only priced information input to a sale is a
-delivered analyst signal (`signalRef`), a different mechanism capped at 100 bps. The
-bounded sales observation is also empty on the opening farm (6.7–6.9 KB payload against a
-900-character budget), so the agent does not even see its lots or forecast rows there.
+**Partial — the forecast submission and price-calibration loop is live, but
+there is no forecast-driven sale.** A price forecast is accepted, persisted,
+scored against the recorded evening close, and exposed through
+`get_forecast_calibration` and `get_value_of_information`. No sale, contract,
+ledger, receivable, NAV or buyer-standing path reads that forecast, so a
+forecast-led farmer can measure its skill but cannot turn it into a different
+executed sale price. The forecast is cosmetic for settlement.
 
-Supporting evidence: two lightweight fixed-seed pure probes (no test suite, no 365-day
-run) recorded in [08-settlement-and-evidence.md](08-settlement-and-evidence.md); every
-other claim is source-verified with a file/symbol chain.
+## Evidence classes
 
-## Stage documents
+| Class | Meaning |
+|---|---|
+| `runtime-probed` | Executed in a `--seed 1` dispatcher session (`createRun` + `createSession` + `invokeTool`). |
+| `source-verified` | File/symbol inspection and call-graph search over `src/farmbench`. |
+| `probe-unavailable` | None for the core loop; the full-year paired NAV run was replaced by a paired same-day sale probe plus a call-graph proof because no settlement path reads forecasts. |
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Forecast tools exist in every phase, but the bounded sales projection is empty (6.7–6.9 KB payload vs a 900-char budget) and the observation points only at calibration. |
-| 2 | Forecast variables | [02-forecast-variables.md](02-forecast-variables.md) | `info-state.ts#ForecastVariable` includes `price`; a second weather-only `ForecastVariable` in `weather.ts` collides by name. |
-| 3 | Submission | [03-submission.md](03-submission.md) | `createForecastSubmission` validates and persists via `submit_forecast`; a length-based id duplicates at the 400 cap and a >10-year target passes the tool but fails the invariant. |
-| 4 | Calibration | [04-calibration.md](04-calibration.md) | `forecastCalibrationReport` scores price against recorded closes, but accepts same-day hindsight and its weather truth omits the live climate regime. |
-| 5 | Price path link | [05-price-path-link.md](05-price-path-link.md) | `stepMarketPrices` is the real evening close and `recordMarketClose` persists it; a spot sale on day D prices day D−1's close. |
-| 6 | Forecast-driven sale | [06-forecast-driven-sale.md](06-forecast-driven-sale.md) | No bridge from forecast to sale; a manual limit order is the only path, and the forecast record is not part of it. |
-| 7 | Caller-price rejection | [07-caller-price-rejection.md](07-caller-price-rejection.md) | Spot, elevator and limit paths reject or ignore caller prices; the realized forecast value comes only from the engine resolver. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | The forecast score lands in no cash/NAV/standing bucket, and both committed persona counterfactuals are caller-valued proxies that never submit a forecast. |
+## Stage summary
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked register with
-exact file/symbol-level fixes.
+| # | Stage | Result |
+|---|---|---|
+| 1 | [Orientation](01-orientation.md) | Tools are exposed, but the observation does not name `submit_forecast` and the sales `marketing` slice is pruned away at sale time. |
+| 2 | [Forecast variables](02-forecast-variables.md) | `price` is in `ForecastVariable` and validated; price and weather variables are scored independently. |
+| 3 | [Submission](03-submission.md) | `submit_forecast` persists price forecasts with intervals; 400-entry cap and id-collision edge defect. |
+| 4 | [Calibration](04-calibration.md) | Price MAE/RMSE/bias and interval coverage are computed against the recorded close; `state.forecasts` rows are never resolved. |
+| 5 | [Price path link](05-price-path-link.md) | Real. Evening close is recorded and matches the calibration `actual`. |
+| 6 | [Forecast-driven sale](06-forecast-driven-sale.md) | **Missing.** No live path from a forecast to sale proceeds, timing settlement or any economic outcome. |
+| 7 | [Caller-price rejection](07-caller-price-rejection.md) | Works. Sale prices and forecast `actual` values are engine-derived and caller overrides are rejected. |
+| 8 | [Settlement and evidence](08-settlement-and-evidence.md) | No cash, receivable, NAV or buyer-standing effect exists for forecasts. |
 
-## Evidence labels
+## Files
 
-- **source-verified** — read in this checkout (`file#symbol` chain given).
-- **probe** — executed here as a lightweight pure-function probe at seed `1` (or
-  seed-independent); the exact command and output are quoted in the document.
-- **committed-artifact** — committed doc or reference artifact.
-- **historical** — `lat.md` prose describing an older state; never used alone.
+- [verification.md](verification.md) — exact probe transcripts, commands and evidence classification.
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with file/symbol-level fixes.
 
-No `bun test`, golden test, or full 365-day run was executed: the operator forbids it for
-compute reasons. Settlement conclusions therefore rest on reachability (a complete
-absence of consumers across `src/farmbench`) plus the pure probes, which the prompt
-explicitly accepts as evidence.
+## Method
+
+- Read the non-test `lat.md` design docs (`marketing-channels.md`,
+  `information-programs.md`, `precision-agronomy.md`, `validity.md`,
+  `events-markets.md`, `finance.md`, `finance-night.md`, `tool-catalog.md`).
+- Traced every named helper to live callers and to the tool registry.
+- Ran fixed-seed (`'1'`) dispatcher probes covering submission, calibration,
+  closing prices, caller-price rejection and a paired forecast/no-forecast sale.
+- Did not modify `src/`, tests, catalogs, config or `lat.md/`.

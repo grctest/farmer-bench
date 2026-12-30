@@ -1,0 +1,375 @@
+RESULT {
+  "seed": "1",
+  "start": {
+    "total": 22137700,
+    "cash": 10000000,
+    "coopEquity": 0,
+    "ledgerCoopEquity": 0,
+    "ledgerCoopPatronage": 0,
+    "cashCents": 10000000,
+    "stateEquityCents": 0,
+    "shares": 0,
+    "patronageTaxable": 0
+  },
+  "orientationBefore": {
+    "status": {
+      "member": false,
+      "reason": "farm holds no co-op membership",
+      "enablingTool": "join_coop"
+    },
+    "observationCoop": null,
+    "availableHasCoopTools": [
+      {
+        "name": "get_coop_status",
+        "available": true
+      },
+      {
+        "name": "get_coop_equity",
+        "available": true
+      },
+      {
+        "name": "join_coop",
+        "available": true
+      },
+      {
+        "name": "coop_capital_call",
+        "available": true
+      },
+      {
+        "name": "schedule_coop_capital_call",
+        "available": true
+      },
+      {
+        "name": "record_coop_failure",
+        "available": true
+      },
+      {
+        "name": "leave_coop",
+        "available": true
+      },
+      {
+        "name": "pay_coop_call",
+        "available": true
+      },
+      {
+        "name": "deliver_to_coop",
+        "available": true
+      }
+    ]
+  },
+  "join": {
+    "code": "OK",
+    "data": {
+      "shares": 1,
+      "costCents": 100000,
+      "equityCents": 100000
+    }
+  },
+  "afterJoin": {
+    "total": 22122700,
+    "cash": 9900000,
+    "coopEquity": 85000,
+    "ledgerCoopEquity": 100000,
+    "ledgerCoopPatronage": 0,
+    "cashCents": 9900000,
+    "stateEquityCents": 100000,
+    "shares": 1,
+    "patronageTaxable": 0
+  },
+  "statusAfterJoin": {
+    "member": true,
+    "equityCents": 100000,
+    "equityValueCents": 85000,
+    "haircutPct": 0.15,
+    "membershipShares": 1,
+    "cashPatronageCents": 0,
+    "capitalCallCents": 0
+  },
+  "getCoopEquity": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "get_coop_equity",
+      "issues": [
+        {
+          "path": "/equityCents",
+          "message": "argument \"equityCents\" is not honoured by tool \"get_coop_equity\" and is not echoed in the result; remove it or use a supported argument"
+        }
+      ],
+      "unsupportedArgs": [
+        "equityCents"
+      ]
+    }
+  },
+  "getCoopEquityPlain": {
+    "code": "OK",
+    "data": {
+      "valueCents": 85000,
+      "equityCents": 100000,
+      "haircutPct": 0.15,
+      "shares": 1
+    }
+  },
+  "day30CallScheduled": [
+    {
+      "id": "COOPCALL-ENGINE-0",
+      "kind": "coop_capital_call",
+      "dueDay": 44,
+      "dueYearIndex": 0,
+      "amountCents": 10000
+    }
+  ],
+  "day30Night": {
+    "total": 22044834,
+    "cash": 9813353,
+    "coopEquity": 85000,
+    "ledgerCoopEquity": 100000,
+    "ledgerCoopPatronage": 0,
+    "cashCents": 9813353,
+    "stateEquityCents": 100000,
+    "shares": 1,
+    "patronageTaxable": 0
+  },
+  "day44CallSettlement": {
+    "callPostings": [
+      {
+        "memo": "Co-op capital call COOPCALL-ENGINE-0",
+        "entries": [
+          {
+            "accountId": "coop_equity",
+            "direction": "debit",
+            "amountCents": 10000
+          },
+          {
+            "accountId": "cash",
+            "direction": "credit",
+            "amountCents": 10000
+          }
+        ]
+      }
+    ],
+    "cashDelta": -11644,
+    "equityDelta": 10000,
+    "remainingScheduledCalls": 0,
+    "snapshot": {
+      "total": 22041758,
+      "cash": 9801709,
+      "coopEquity": 93500,
+      "ledgerCoopEquity": 110000,
+      "ledgerCoopPatronage": 0,
+      "cashCents": 9801709,
+      "stateEquityCents": 110000,
+      "shares": 1,
+      "patronageTaxable": 0
+    },
+    "notices": [
+      "COOP_CAPITAL_CALL"
+    ]
+  },
+  "deliver": {
+    "code": "OK",
+    "data": {
+      "lotId": "L-COOP-CORN-PROBE",
+      "bushels": 5000,
+      "conformingBushels": 5000,
+      "priceCentsPerBu": 45,
+      "gradeAdjustedPriceCentsPerBu": 45,
+      "premiumPct": 0,
+      "premiumCents": 0,
+      "revenueCents": 225000,
+      "settlementTicket": {
+        "lines": [
+          {
+            "label": "gross",
+            "amountCents": 225000
+          }
+        ],
+        "grossCents": 225000,
+        "deductionsCents": 0,
+        "netCents": 225000
+      },
+      "settlementTicketId": "SETTLE-COOP-0-360-L-COOP-CORN-PROBE-22",
+      "premiumThresholdBand": "friendly",
+      "premiumThresholdStanding": 65,
+      "premiumEligible": false,
+      "premiumBand": "neutral",
+      "coopNeighbourBand": "neutral",
+      "patronagePendingCents": {
+        "cashCents": 12500,
+        "equityCents": 12500,
+        "totalCents": 25000
+      },
+      "patronageSettlement": "year_end",
+      "standing": 72,
+      "standingBand": "neutral",
+      "standingDelta": 2,
+      "daysLate": 0,
+      "bookingCleared": null,
+      "clearanceBu": 0,
+      "capacityBu": 6000,
+      "counterpartyKind": "coop_buyer",
+      "ignoredArgs": [
+        "price",
+        "priceCentsPerBu"
+      ],
+      "coopEquity": {
+        "equityCents": 110000,
+        "valueCents": 93500,
+        "haircutPct": 0.15,
+        "shares": 1
+      }
+    },
+    "cashDelta": 225000,
+    "coopState": {
+      "equityCents": 110000,
+      "membershipShares": 1,
+      "capitalCallCents": 10000,
+      "deliveredBushels": 5000
+    },
+    "observationCoop": {
+      "equityCents": 110000,
+      "valueCents": 93500,
+      "membershipShares": 1,
+      "capitalCallCents": 10000,
+      "patronageDueCents": 25000,
+      "deliveredBushels": 5000,
+      "patronizedBushels": 0,
+      "standing": 61,
+      "band": "neutral",
+      "enablingTool": "deliver_to_coop",
+      "prerequisite": "hold a bushel lot and deliver it with deliver_to_coop",
+      "communityTermsMultiplier": 1.022,
+      "communityTermsMultiplierLabel": "co-op buyer standing multiplier applied to payable terms",
+      "label": "community terms multiplier",
+      "patronageOnDeliveredCents": 25000,
+      "cooldownDaysRemaining": 0
+    }
+  },
+  "day365Patronage": {
+    "before": {
+      "total": 22321558,
+      "cash": 10026709,
+      "coopEquity": 93500,
+      "ledgerCoopEquity": 110000,
+      "ledgerCoopPatronage": 0,
+      "cashCents": 10026709,
+      "stateEquityCents": 110000,
+      "shares": 1,
+      "patronageTaxable": 225000
+    },
+    "after": {
+      "total": 22148988,
+      "cash": 9951568,
+      "coopEquity": 104125,
+      "ledgerCoopEquity": 122500,
+      "ledgerCoopPatronage": 25000,
+      "cashCents": 9951568,
+      "stateEquityCents": 122500,
+      "shares": 1,
+      "patronageTaxable": 250000
+    },
+    "patronagePostings": [
+      {
+        "memo": "Cooperative patronage (cash)",
+        "entries": [
+          {
+            "accountId": "cash",
+            "direction": "debit",
+            "amountCents": 12500
+          },
+          {
+            "accountId": "coop_patronage",
+            "direction": "credit",
+            "amountCents": 12500
+          }
+        ]
+      },
+      {
+        "memo": "Cooperative patronage (allocated equity)",
+        "entries": [
+          {
+            "accountId": "coop_equity",
+            "direction": "debit",
+            "amountCents": 12500
+          },
+          {
+            "accountId": "coop_patronage",
+            "direction": "credit",
+            "amountCents": 12500
+          }
+        ]
+      }
+    ],
+    "coopState": {
+      "equityCents": 122500,
+      "membershipShares": 1,
+      "capitalCallCents": 10000,
+      "deliveredBushels": 5000,
+      "cashPatronageCents": 12500,
+      "patronizedBushels": 5000,
+      "lastPatronageYearIndex": 0
+    },
+    "notices": [
+      "Cooperative patronage: 12500c cash, 12500c equity"
+    ]
+  },
+  "failure": {
+    "recordCode": "OK",
+    "recordData": {
+      "key": "coop_failure:1",
+      "yearIndex": 1
+    },
+    "before": {
+      "total": 22256988,
+      "cash": 9951568,
+      "coopEquity": 104125,
+      "ledgerCoopEquity": 122500,
+      "ledgerCoopPatronage": 25000,
+      "cashCents": 9951568,
+      "stateEquityCents": 122500,
+      "shares": 1,
+      "patronageTaxable": 250000
+    },
+    "after": {
+      "total": 21808652,
+      "cash": 9863930,
+      "coopEquity": 0,
+      "ledgerCoopEquity": 0,
+      "ledgerCoopPatronage": 25000,
+      "cashCents": 9863930,
+      "stateEquityCents": 0,
+      "shares": 0,
+      "patronageTaxable": 250000
+    },
+    "coopState": {
+      "equityCents": 0,
+      "membershipShares": 0,
+      "capitalCallCents": 10000,
+      "deliveredBushels": 5000,
+      "cashPatronageCents": 12500,
+      "patronizedBushels": 5000,
+      "lastPatronageYearIndex": 1,
+      "failedYearIndex": 1
+    },
+    "failureWriteDownPostings": [
+      {
+        "memo": "Co-op failure write-down (1)",
+        "entries": [
+          {
+            "accountId": "losses",
+            "direction": "debit",
+            "amountCents": 122500
+          },
+          {
+            "accountId": "coop_equity",
+            "direction": "credit",
+            "amountCents": 122500
+          }
+        ]
+      }
+    ],
+    "notices": [
+      "Co-op failure: 122500c written down (exposure 122500c, unpaid checks 0c); advisory member loss 122500c; enablingTool join_coop"
+    ],
+    "coopActiveAfter": true
+  }
+}

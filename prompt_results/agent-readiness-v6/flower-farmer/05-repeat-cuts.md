@@ -1,30 +1,29 @@
 # Stage 5 — Repeat cuts
 
-**Audit config (all rows below):** seed `1` (recorded, **not executed**), ruleset `realism_v1`, opening scenario `standard`, horizon 365 days / 1,460 ticks. Runtime behavior **not re-probed**.
+Audit context: seed `--seed 1` (recorded; not probed), ruleset `realism_v1`, opening scenario `standard`, 40-acre `F-001` (two 20-acre zones), horizon 365 days / 1,460 ticks. Evidence class: `source-verified`.
 
-**Stage verdict: Fully functional (source-verified technical support).** The same stand is cut up to `expectedCutsPerYear` times: each non-final cut increments a persisted counter, resets GDD/quality for regrowth, charges its own labour posting, and mints a distinct `-cutN`/work-order lot. The first cut does not terminate the stand as a grain harvest would; the year boundary resets the counter from persisted cycle state.
+Scope: schedule a second and third cut from the same stand; verify regrowth, per-cut labour/energy charges, cut counts, unique lot IDs, and that a first cut does not terminate the stand as a grain harvest would.
+
+## Verdict
+
+**Functional (mechanics).** The cut cycle, regrowth, per-cut labour and unique lot ids are all persisted and replay-safe. The capacity blocker from stage 4 (FF-06) still prevents the repeat cuts reaching a sale at opening scale, and the flying hot-day counter (FF-07) carries across cuts.
 
 ## Evidence matrix
 
-| Claim | Public tool / action | Registration & availability | Handler / engine mutation | Scheduler / Night caller | Persisted state & invariant | Source symbol | Class |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Second/third/fourth cut from same stand | `harvest_field` (repeat) | same single registration; phase `M/A/E` | each completion re-checks `flowerStandHarvestReady`, requires a fresh window and `cutsThisYear < expectedCutsPerYear` | scheduler completion per work order | `stand.flowerCutting.cutsThisYear` | `engine/phenology.ts#flowerStandHarvestReady` (402); `engine/crop-completion.ts:1422-1428` | source-verified |
-| Regrowth after a cut | (completion reset) | — | non-final cut resets `stage: 'planted'`, `gddAccrued: 0`, `qualityHistory: []`, `cumulativeQuality: 1`, `biologicalYieldPerAcre: 0`; next window re-accumulates GDD to `flowering` | Night `advanceStandDay` | stand GDD/stage fields | `engine/crop-completion.ts:1626-1644`; `engine/phenology.ts#stageForStandGdd` (650) | source-verified |
-| Per-cut labour / energy charged | (completion posting) | — | `postFlowerCutLabour` key is `${yearIndex}:${cropId}:${cut}` field/zone-scoped, so two cuts cannot dedupe into one posting | Night labour system | `extendedSystems.flowerCutLabour.postings` with `cut` | `engine/labor.ts#postFlowerCutLabour` (253), `#flowerCutPostingKey` (217); `engine/crop-completion.ts:1497-1504` | source-verified |
-| Distinct lot ids / cut counts | `get_inventory` | phase `*` | whole-field lot id `FL-${order.id}` (unique per order); zoned lot id appends `-cutN` with `cutNumber`; one history row per cut | — | inventory ids unique; four cuts → four lots/four rows | `engine/crop-completion.ts:1592`; `engine/crop-zones.ts#harvestZone` (cut id + cutNumber), `flowers.md:25` | source-verified |
-| Year-boundary rollover | Night / `end_day` | — | `flowerCutCycleForYear` resets `cutsThisYear: 0` and cycle start when `yearIndex > cycleStartYearIndex`; invariants pin day-365/730 replay | Night advance | `cycleStartYearIndex`, `cutsThisYear` | `engine/phenology.ts#flowerCutCycleForYear` (381); `engine/crop-zones.ts#assertFlowerCutRolloverReplay` (1148-1175); `engine/flower-enterprise.ts#flowerDemandRolloverSnapshot` (765) | source-verified |
-| Final cut clears stand + history | (completion) | — | `finalCut = cutsThisYear >= expectedCutsPerYear`; clears stand and writes cumulative bunch yield once per crop year via `withFieldHistoryOncePerCropYear` | — | field history row | `engine/crop-completion.ts:1427-1428,1614-1625` | source-verified |
+| Gate | Required | Public tool/action + schema | Registration / availability | Handler / engine mutation | Scheduler / Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Exact symbol | Evidence | Result |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Regrowth | stand re-blooms for the next cut | `get_field_status` | — | non-final cut resets `stage:'planted'`, `gddAccrued:0`, `cumulativeQuality:1`, `qualityHistory:[]`; `stageForStandGdd` needs 0.5×650 = 325 GDD to re-enter `flowering` | `createAgronomySystem` each tick | `CropStand` | `flowerCutting.gddToNextCut` | — | `crop-completion.ts` lines 1626–1650; `phenology.ts#stageForStandGdd` | source-verified | Pass |
+| Cut count | `cutsThisYear` increments, capped at 4 | `get_field_status` | — | `cutsThisYear = cutting.cutsThisYear + 1`; final cut clears stand; `flowerCutCycleForYear` normalises year boundary | — | `flowerCutting.cutsThisYear`; invariant `flowerCutLedgerError` | `expectedCutsPerYear` exposed | — | `engine/phenology.ts#flowerCutCycleForYear` (line 385), `crop-completion.ts` line 1427 | source-verified | Pass |
+| Unique lot per cut | new id each cut | `get_inventory` | — | `FL-${order.id}` mints a fresh lot each completion; no id reuse | — | unique ids; invariants reject duplicates | — | new book value | `crop-completion.ts` line 1599 | source-verified | Pass |
+| Per-cut labour | charged once per crop-year-cut | — | — | `postFlowerCutLabour` keyed `field:zone` scope; zoned path appends zone scope; owner/crew cash fallback | scheduler | `extendedSystems.flowerCutLabour.postings` | `get_flower_enterprise_budget` labour/cost stack | labour debit, cash credit | `engine/labor.ts#postFlowerCutLabour`; `engine/crop-zone-commit.ts` line 944 | source-verified | Pass |
+| Zoned parity | zone harvest mirrors counters/unit | `harvest_field zoneId` | — | `harvestZone` mints `-cutN` lot, `cutNumber`, appends per-cut history; `assertFlowerCutRolloverReplay` pins the rollover | scheduler | `zone.cropStand.flowerCutting` | `get_field_status` per zone | zone cut labour | `engine/crop-zones.ts#harvestZone` (line 1304), `assertFlowerCutRolloverReplay` (1218) | source-verified | Pass |
+| Window cadence | 4 cuts reachable in Jun–Sep | `harvest_field` | — | cut window check; stand re-blooms ~27 days; cut-window pairs allow 4 cuts when cut early in each 20-day window | — | windows `Jun1–20/Jul1–20/Aug1–20/Sep1–20` | `CROP_NOT_MATURE` if out of window | — | `catalog/data/crops/cut_flowers.json` `cutting.windows` | source-verified | Pass (timing-dependent) |
+| Hot-day carryover across cuts | counter resets with new cut cycle | — | — | non-final reset spreads the old `stand` (including `floweringHotDays`) | — | stale `floweringHotDays` | heat alert | — | `crop-completion.ts` non-final reset block; `agronomy.ts` line 2006 | source-verified | **Fail — FF-07** |
+| Stand not terminated | does not clear the stand like grain | `get_field_status` | — | only the final cut clears; non-final leaves `cropStand` | — | — | — | — | `crop-completion.ts` line 1625 | source-verified | Pass |
 
-## Complete trace
+## Trace notes
 
-- **Exposed:** no new tool — repeat cuts reuse the single `harvest_field` registration, keeping the public surface stable.
-- **Reachable:** each cut must land inside a distinct catalog window. For `cut_flowers` the windows are Jun 1–20, Jul 1–20, Aug 1–20, Sep 1–20 (run days 93–112, 123–142, 154–173, 185–204), so four cuts fit inside the 365-day horizon. Static timing note (not a finding): a non-final cut resets GDD to 0, and reaching `flowering` again needs `0.5 × 650 = 325` GDD, so an agent should cut early in each 20-day window; the windows are 30 days apart at their starts, which is enough at typical summer GDD rates. This is source-derived arithmetic, **not** a runtime-probed success claim.
-- **Executed:** each completion calls `applyFlowerHarvestCompletion` through `crop-completion-harvest.ts:637`; `flowerCutCycleForYear` normalizes the counter at a year boundary before the readiness gate; the labour posting key includes the cut number and field/zone scope, so per-cut costs post once.
-- **Effective:** cutsThisYear advances 1→2→3→4; the stand stays `planted`→`flowering` between cuts; each cut mints a unique bunch lot with its own grade and value; the final cut clears the stand and writes cumulative yield.
-- **Observable/recoverable:** `get_flower_enterprise_budget` publishes `cutCount`, `bunchesOnHand`, `cullSharePct`, demand headroom and provenance ids; notices are id-keyed. (Provider schema caveat: FF-06 affects the crop selector on that read.)
-- **Settled/durable:** `flowerDemandRolloverSnapshot` pins settlement keys/cull totals across a season boundary; invariants reject duplicate settlement keys, unknown crop ids, invalid cut counters (`invariants-extra.ts:3215-3275`, `invariants.ts:1141-1174`).
-- **Repeatable:** a second planting-to-sale cycle repeats stages 2–7; the cut counter is per crop-year and resets at rollover.
+- With the calibrated 12 GDD/day and a 325 GDD re-bloom requirement, a cut taken in the first ~13 days of a 20-day window re-blooms before the next window opens; a cut taken on day 20 of a window cannot reach the next one. The mechanic is coherent, but no tool publishes the windows (FF-10) so an agent has to discover this by refusal.
+- `flowerCutCycleForYear` and `assertFlowerCutRolloverReplay` are the single authority shared by both paths; the year-boundary normalizer resets `cutsThisYear` at day 365 / night (`crop-completion.ts` line 1885).
+- No per-cut energy charge exists beyond the cooler Night operating memo (`FLOWER_COOLER_OPERATING_MEMO_PREFIX`), which is accounted in `flowerEnterpriseBudget`; cut labour is the recurring per-cut cost.
 
-## Fix pointer
-
-None — no repeat-cut finding in this pass.

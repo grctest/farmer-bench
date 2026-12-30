@@ -1,49 +1,43 @@
-# Stage 5 — Count reconciliation
+# 05 — Count reconciliation
 
-**Stage question:** does the doc's stated number of opportunities match the number the source actually shows?
+**Question:** does the doc's stated number of opportunities match the number the source shows?
 
-## Documented contract
+**Outcome:** **The cap matches (doc "up to eight" = `MAX_OBSERVED_OPPORTUNITIES = 8` = 8 observed).** What is missing is any count of what was dropped: the observation exposes no `opportunityCount`/`opportunitiesDropped`, while `get_profit_levers` returns 42 visible levers and a 63-row catalog report on seed 1.
 
-`lat.md/tools.md#Observations`: "A bounded `opportunities` list (up to eight, capped by `MAX_OBSERVED_OPPORTUNITIES`) … `get_profit_levers` publishes the full validated lever list … rather than this truncated observation slice."
+## Contract (documented)
 
-## The counts that exist
+- `lat.md/tools.md#Observations` — "A bounded `opportunities` list (up to eight, capped by `MAX_OBSERVED_OPPORTUNITIES`) … The `get_profit_levers` tool publishes the full validated lever list, optionally narrowed by `focus`, rather than this truncated observation slice."
+- `lat.md/tools.md#Observations` — "Every published lever id has an explicit relevance case enforced by `assertOpportunityRelevanceCoverage`, so no lever is permanently starved."
+- `lat.md/enterprise-economics.md:65` — "`opportunityAvailabilityReport` explains why each is or is not available on the current farm."
 
-| Surface | Count | Source |
-| --- | --- | --- |
-| Catalog of levers | **63** | `profit-opportunities.ts#PROFIT_OPPORTUNITIES` (25–416) |
-| Available on a state | N (state-dependent) | `#visibleProfitOpportunities` (1036–1061) |
-| Observation slice | **≤ 8** (1 critical + ≤7 rest) | `observe.ts#MAX_OBSERVED_OPPORTUNITIES` 131, `#selectObservedOpportunities` 726–746 |
-| Prompt after trimming | **≤ 8**, or **0** when the `opportunities` trim step fires | `prompt.ts` 475–478, 840–846 |
-| `get_profit_levers.levers` | N (full available list) | `profit-levers.ts` 31–33 |
-| `get_profit_levers.opportunityReport` | **63 rows** | `profit-levers.ts` 34, `observe.ts#fullOpportunityReport` 759–779 |
-| Dashboard turn view | `opportunityCandidates` = N, `opportunityCatalog` = 63, `opportunities` = ≤8 | `src/_elysia/app/src/sessions/observation.ts` 6019–6044, 6143–6144 |
+## Source trace (with live callers)
 
-## What works
+- `MAX_OBSERVED_OPPORTUNITIES = 8` — `src/farmbench/engine/observe.ts:197`; applied in `selectObservedOpportunities` (`:982`, `:986`).
+- `Observation.opportunities?: readonly OpportunityObservation[]` — `src/farmbench/engine/observe.ts:3867`; element shape `{id, tool, label, requires, enablingTool?}` at `:3197-3204`. There is no count/dropped/truncated field anywhere in the type.
+- `buildObservation` writes the slice at `observe.ts:5999`; it does not publish `visibleOpportunities.length` or `slice.length`.
+- `assertOpportunityRelevanceCoverage` — `profit-opportunities.ts:1023`; executed at module load (`:1042`). It asserts the published lever id set equals the relevance case set; it does not assert slice membership.
+- `opportunityAvailabilityReport` — `profit-opportunities.ts:749`, returns `{id, available}` rows only (no reason / enabling tool), contradicting the "explains why" wording.
+- `get_profit_levers` — `profit-levers.ts:42-45`: `levers = visibleValidatedProfitOpportunities(state)` (visible list), plus `opportunityReport = fullOpportunityReport(state)` (63 rows).
 
-- The documented **eight** matches the source cap exactly (`MAX_OBSERVED_OPPORTUNITIES = 8`). This part of the doc is accurate.
-- The dashboard reconciles the observed slice against the full candidate and catalog counts for a human reader.
-- `get_profit_levers` exposes the full available list and the 63-row report for a native agent.
+## Observed evidence (`seed 1`)
 
-## What is broken or missing
+- `get_observation`: `opportunities.length === 8` (matches the doc's "eight").
+- `get_profit_levers`: `levers.length === 42`, `opportunityReport.length === 63`.
+- Observation has no count/dropped field, so an agent cannot tell whether 8 means "8 total" or "8 of 42".
+- Relevance coverage assertion passes; all 63 ids have a case (`test-verified`).
+- Availability-row shape is `{ id, available }` with no reason; the only explanation is the static `requires` string. On day 1, `pond` and `energy` read `available: true` even though the advertised tool fails (`FIELD_NOT_OWNED` / `INSUFFICIENT_CASH`).
 
-### ORF-09 (Medium) — the Observation publishes no opportunity count or dropped count
+## Findings
 
-`Observation.opportunities` (`observe.ts` 2682) has no sibling `opportunityCount`, `opportunityCandidates` or `opportunitiesDropped`, unlike notices (`noticeCount`, `noticesDropped`, `actionableNotices`) and work orders (`workOrderCount`). An agent receiving eight entries cannot tell whether eight is the whole set or a truncated view of 63. The dashboard adds those counts only in the human session projection (`_elysia/app/src/sessions/observation.ts` 6143–6144), so the model never sees the denominator. This is exactly the reconciliation the audit prompt asks for, and it exists only on the human side.
+- **What works:** the stated 8-cap is exact and matches source and probe; `get_profit_levers` gives the complete visible list and the complete 63-row catalog, so the information is discoverable if the tool is called.
+- **Broken / missing:**
+  1. No observation count reconciliation; the sliced list is silent about the 34 visible levers that were dropped.
+  2. "No lever is permanently starved" does not follow from relevance-case coverage; the 8-slot cap + catalog tie-break still starves tail levers (see 04).
+  3. `opportunityAvailabilityReport` does not "explain why" — it is a bare boolean.
+- **Evidence class:** `source-verified`, `runtime-probed (seed 1)`.
 
-**Fix:** add `opportunityCount` (available candidates), `opportunityCatalogCount` and `opportunityDropped` to `Observation` beside `opportunities`, populate them in `buildObservation` from `visibleOpportunities.length` and `PROFIT_OPPORTUNITIES.length`, and render them in the prompt. Assert in `tests/unit/w3-observation.test.ts` that `len(opportunities) + dropped == count`.
+## Fix pointers
 
-### ORF-10 (Medium) — the opportunity section is the first decision section dropped under prompt pressure, and the opt-out has no caller
+- **F-04** in [findings-and-fixes.md](findings-and-fixes.md): add `opportunityCount` and `opportunitiesDropped` to `Observation` (computed at `observe.ts:5999`), and add the `get_profit_levers` hint when `opportunitiesDropped > 0`.
+- **F-03**: extend `opportunityAvailabilityReport` rows with `reason` and `enablingTool` (and make `available` mirror the handler preflight).
 
-`src/farmbench/providers/prompt.ts` trims in this order when the prompt exceeds its budget (701–872): notices → alerts → transcript → postings → events → infrastructure → externalities → activity → tool-transcript → **opportunities** → weather → reputation → yesterday. The opportunity step (836–846) replaces the list with `[]` unless `options.preserveDecisionSections === true`; no caller anywhere sets that option (only the declaration at line 123 and the two reads at 836/894 exist). The floor-truncation path likewise preserves opportunities only under that flag (883–900), so `preserved.opportunities.slice(0, 8)` at line 478 is dead in the live path.
-
-**Fix:** keep opportunities in the trimmed set (move the step after weather/reputation or preserve the top few), or set `preserveDecisionSections: true` in the provider session, and add a prompt-budget test that asserts the opportunity ids survive trimming on a canonical busy state.
-
-### ORF-14 (Low) — the cap is a private constant duplicated as a literal
-
-See `04-slice-selection.md#ORF-14`. The doc cites `MAX_OBSERVED_OPPORTUNITIES`, but it is not exported from `observe.ts`, and the prompt re-hard-codes `8`.
-
-**Fix:** export the constant from a shared module and import it in `prompt.ts` and tests.
-
-## Count verdict
-
-The doc's stated **eight matches the observation cap**. The reconciliation fails on the *other* counts: the agent sees no denominator, the prompt may show zero, and the tool/dashboard show 63 and N. The doc should state "up to eight of the currently available levers (63 in the catalog); call `get_profit_levers` for the full list" rather than implying eight is the opportunity set.

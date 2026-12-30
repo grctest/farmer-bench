@@ -8,9 +8,9 @@ import grainHandlingCatalogData from '../catalog/data/grain-handling.json' with 
   type: 'json',
 };
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
+import type { CropCatalog } from '../catalog/schemas.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import type { CropCatalog } from '../catalog/schemas.ts';
 import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
 import { calibrationOverdue } from './calibration.ts';
 import type { SimClock } from './clock.ts';
@@ -25,6 +25,7 @@ import {
   harvestDelayDays,
   harvestTestWeightLbPerBu,
   hasOpenContractForCrop,
+  potatoBlightProtectantWindow,
   residueKgHaForHarvest,
   resolvedSeedGerminationPct,
   STRAW_HARVEST_RECOVERY_FRACTION,
@@ -53,6 +54,8 @@ import {
   grainTestWeightBand,
   harvestQualityOverlay,
   oilseedLbPerBushel,
+  potatoBlightTimingAdjustment,
+  solanaceousSuccessorPressure,
 } from './crop-quality.ts';
 import {
   abandonZone,
@@ -77,16 +80,12 @@ import {
 } from './field-history.ts';
 import { flowerBunchesToPounds, isFlowerCropId } from './flower-contract.ts';
 import { worstGrade } from './grade-discounts.ts';
-import {
-  COOLING_REQUIRED_CODE,
-  flowerCoolingGate,
-} from './infrastructure-assets.ts';
 import { type PenSpreadPlan, penManureZoneSpread } from './grazing.ts';
 import {
   applyHarvestDowntime,
   type CombineSettingsInput,
-  effectHeaderMismatch,
   combineLossFromSettings,
+  effectHeaderMismatch,
   isCombineHarvestCrop,
   rockIngestionOutcome,
   SPROUT_NO3_GRADE_PCT,
@@ -94,6 +93,11 @@ import {
   sproutDamagePctForHarvest,
 } from './harvest.ts';
 import { moistureCoupledHarvestLossPct } from './harvest-moisture.ts';
+import { upsertHarvestSummary } from './harvest-summary.ts';
+import {
+  COOLING_REQUIRED_CODE,
+  flowerCoolingGate,
+} from './infrastructure-assets.ts';
 import {
   flowerCutHoursForAcres,
   flowerCutHoursValueFactor,
@@ -114,12 +118,18 @@ import {
 import { handHarvestLabourRequirementForCrop } from './scheduler/capacity.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import {
+  applyNutrientFlux,
   applyNutrients,
   isStoneSensitiveCrop,
+  limeStaleStatus,
+  type NutrientApplication,
+  plantAvailableWaterFraction,
   stoneBruiseDockagePct,
   stoneDamageProbability,
   stoneDockageSensitivityForCrop,
 } from './soil.ts';
+import { soilGradingQualityFactor } from './soil-grading.ts';
+import { latestAvailableSoilTest } from './soil-test.ts';
 import { queueZoneCommitDelta } from './spatial/grid-tick.ts';
 import {
   applyFertilizerToZones,
@@ -428,6 +438,7 @@ export function settleZonedHarvest(input: {
     input.seed,
     drydownRateOverride,
     state.climate,
+    field,
   );
   const overN = excessNitrogenHarvestOverlay({
     cropId,
@@ -458,9 +469,8 @@ export function settleZonedHarvest(input: {
   const rockOutcome = rockIngestionOutcome({
     trapEngaged:
       order.machineId === 'CONTRACTOR' ||
-      ((effectData as
-        | { readonly rockTrapEngaged?: boolean }
-        | undefined)?.rockTrapEngaged ??
+      ((effectData as { readonly rockTrapEngaged?: boolean } | undefined)
+        ?.rockTrapEngaged ??
         harvestMachine?.rockTrap?.engaged ??
         false),
     rockPresent: (field.stoneLoad ?? 0) > 0,
@@ -521,10 +531,36 @@ export function settleZonedHarvest(input: {
           return dailyWeather(input.seed ?? 'farmbench', day).tMinC;
         }).filter((tMinC) => tMinC < -1).length
       : 0;
+  const zonedBlightPressure =
+    cropId === 'potato'
+      ? Math.max(
+          0,
+          Math.min(
+            1,
+            Math.max(
+              stand.blightPressure ??
+                field.cropQuality?.blightPressure ??
+                Math.max(0, 1 - stand.cumulativeQuality),
+              solanaceousSuccessorPressure(field.fieldHistory) * 0.5,
+            ),
+          ),
+        )
+      : undefined;
+  const overlayField =
+    zonedBlightPressure === undefined
+      ? field
+      : {
+          ...field,
+          cropQuality: {
+            ...(field.cropQuality ?? {}),
+            cropId: 'potato',
+            blightPressure: zonedBlightPressure,
+          },
+        };
   const quality = harvestQualityOverlay({
     cropId,
     stand,
-    field,
+    field: overlayField,
     daysDelayed,
     yearIndex: clock.yearIndex,
     day: clock.day,
@@ -615,6 +651,32 @@ export function settleZonedHarvest(input: {
     donRiskPct =
       diseasePressure > 0 ? Math.round(diseasePressure * 100) : undefined;
     if (cropId === 'barley') fusariumRejected = timing.grade === 'sample';
+  } else if (cropId === 'potato') {
+    const blightPressure =
+      zonedBlightPressure ?? field.cropQuality?.blightPressure ?? 0;
+    const blightTiming = potatoBlightProtectantWindow({
+      sprays: harvestSprays,
+      ...(stand.predictedFloweringDay === undefined
+        ? {}
+        : {
+            floweringOrdinal:
+              stand.plantingYear * 365 + stand.predictedFloweringDay,
+          }),
+      blightPressure,
+    });
+    sprayedProtectant = blightTiming.sprayedProtectant;
+    diseasePressure = blightPressure;
+    const timing = potatoBlightTimingAdjustment({
+      sprayedProtectant,
+      blightPressure,
+      sprayDayOrdinal: blightTiming.sprayDayOrdinal,
+      pressureWindowStartDay: blightTiming.pressureWindowStartDay,
+      pressureWindowEndDay: blightTiming.pressureWindowEndDay,
+    });
+    diseaseValueFactor = timing.valueFactor;
+    if (timing.grade === 'sample' || timing.grade === 'US No. 2') {
+      diseaseGrade = timing.grade;
+    }
   } else if (cropId === 'dry_bean' || cropId === 'sunflower') {
     // Sclerotinia settles on the zoned path exactly as on the whole field:
     // same profile band, same protectant window, same grade ceiling.
@@ -658,6 +720,7 @@ export function settleZonedHarvest(input: {
     state,
     sprays: harvestSprays,
     clock,
+    fieldId: field.id,
   });
   const beeHazardLoss = beeHazard.beeHazardLoss;
   diseaseValueFactor *= beeHazard.factor;
@@ -778,6 +841,47 @@ export function settleZonedHarvest(input: {
     clock,
     weather: pollinationWeather,
   });
+  const latestSoilTest = latestAvailableSoilTest(
+    field.soilTests,
+    clock,
+  )?.availableAt;
+  // Same grading fold the whole-field harvest uses, so stone dockage,
+  // compaction and stale lime settle once on both paths.
+  const gradingFactor = soilGradingQualityFactor({
+    soilClass: undefined,
+    compaction: field.compaction ?? 0,
+    ...(field.deepCompaction === undefined
+      ? {}
+      : { deepCompaction: field.deepCompaction }),
+    ...(field.rootingDepthCm === undefined
+      ? {}
+      : { rootingDepthCm: field.rootingDepthCm }),
+    stoneLoad: stoneLoadForZone,
+    cropId,
+    ...(field.lime?.status === undefined
+      ? {}
+      : {
+          lime: limeStaleStatus({
+            status: field.lime.status,
+            ...(field.lime.appliedYearIndex === undefined
+              ? {}
+              : { appliedYearIndex: field.lime.appliedYearIndex }),
+            ...(field.lime.appliedDay === undefined
+              ? {}
+              : { appliedDay: field.lime.appliedDay }),
+            ...(latestSoilTest === undefined
+              ? {}
+              : {
+                  lastSoilTestYearIndex: latestSoilTest.yearIndex,
+                  lastSoilTestDay: latestSoilTest.day,
+                }),
+            clockYearIndex: clock.yearIndex,
+            clockDay: clock.day,
+          }),
+        }),
+    waterFilledPoreSpace: plantAvailableWaterFraction(field.soil),
+    saturation: field.soil.saturation,
+  });
   const valueFactor =
     quality.valueFactor *
     diseaseValueFactor *
@@ -787,7 +891,8 @@ export function settleZonedHarvest(input: {
     pollinationFactor *
     pestValueFactor *
     maltingFactor *
-    forageFeedFactor;
+    forageFeedFactor *
+    gradingFactor;
   const gradeCeiling = worstGrade([
     quality.grade,
     diseaseGrade,
@@ -845,6 +950,9 @@ export function settleZonedHarvest(input: {
     daysDelayed,
     biologicalYieldPerAcre,
     isProduceHarvest: profile?.handling_class === 'produce',
+    ...(stand.shatterPct === undefined
+      ? {}
+      : { standingShatterPct: stand.shatterPct }),
   });
   const fieldLossPct =
     100 *
@@ -1070,7 +1178,11 @@ function settleZonedRockIngestion(
           direction: 'debit',
           amountCents: outcome.damageCostCents,
         },
-        { accountId: 'cash', direction: 'credit', amountCents: outcome.damageCostCents },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: outcome.damageCostCents,
+        },
       ],
     );
   }
@@ -1117,12 +1229,15 @@ export function applyZoneDECommit(
       const cropId = effectData['cropId'] as string;
       const zone = zones.find((zoneRow) => zoneRow.id === zoneId);
       if (zone === undefined) return state;
-      // Idempotent: an active stand means this zone already committed.
+      const replant = (effectData['replant'] as boolean | undefined) === true;
+      // Idempotent: an active stand means this zone already committed, unless
+      // it is a recommended replant replacing a crust-thinned stand.
       if (
         zone.cropStand !== undefined &&
         zone.standStatus !== 'failed' &&
         zone.standStatus !== 'fallow' &&
-        zone.standStatus !== 'terminated'
+        zone.standStatus !== 'terminated' &&
+        !(replant && zone.cropStand.replantRecommended === true)
       ) {
         return state;
       }
@@ -1178,7 +1293,6 @@ export function applyZoneDECommit(
       const zoneAcres =
         order.zones?.find((zoneRow) => zoneRow.id === zoneId)?.acres ??
         zone.acres;
-      const replant = (effectData['replant'] as boolean | undefined) === true;
       const seedLot =
         typeof effectData['seedLotId'] === 'string'
           ? state.inventory.find((lot) => lot.id === effectData['seedLotId'])
@@ -1404,9 +1518,7 @@ export function applyZoneDECommit(
       // than its booked labour supports.
       const flowerValueFactor = isFlowerCropId(cropId)
         ? (flowerHarvest?.valueFactor ?? 1) *
-          flowerCutHoursValueFactor(
-            flowerCutHoursForAcres(cropId, zone.acres),
-          )
+          flowerCutHoursValueFactor(flowerCutHoursForAcres(cropId, zone.acres))
         : undefined;
       if (
         flowerHarvest !== undefined &&
@@ -1453,7 +1565,7 @@ export function applyZoneDECommit(
                 message:
                   `Harvest ${order.id} on ${field.id} zone ${zoneId} needs a ` +
                   `serviceable flower cooler; ${cooling.data.reason}; ` +
-                  `order queued with the zone stand intact`,
+                  'order queued with the zone stand intact',
                 enablingTool: cooling.data.enablingTool,
               },
             ],
@@ -1498,10 +1610,8 @@ export function applyZoneDECommit(
                 combineLossPct: settlement.combineLossPct,
                 crackedGrainPct: settlement.crackedGrainPct,
                 fieldLossPct: settlement.fieldLossPct,
-                ...(settlement.stoneDockage <= 0
-                  ? {}
-                  : { stoneDockage: settlement.stoneDockage }),
-                daysDelayed: settlement.daysDelayed,                gradeCeilingPct: settlement.gradeCeilingPct,
+                daysDelayed: settlement.daysDelayed,
+                gradeCeilingPct: settlement.gradeCeilingPct,
                 minTestWeightLbPerBu: settlement.minTestWeightLbPerBu,
                 topGradeFloorLbPerBu: settlement.topGradeFloorLbPerBu,
                 gradeCeiling: settlement.gradeCeiling,
@@ -1695,6 +1805,37 @@ export function applyZoneDECommit(
           ],
         };
         next = withResidue;
+        const zoneCrustingShare =
+          zone.cropStand?.crustLossPct === undefined
+            ? undefined
+            : Math.min(1, Math.max(0, zone.cropStand.crustLossPct / 100));
+        next = {
+          ...next,
+          harvestSummaries: upsertHarvestSummary(next.harvestSummaries ?? [], {
+            fieldId: field.id,
+            cropId,
+            yearIndex: completedClock.yearIndex,
+            day: completedClock.day,
+            orderId: `${order.id}:${zoneId}`,
+            acres: zoneAcres,
+            bushels: lotUnit === 'bu' ? lotQuantity : 0,
+            quantity: lotQuantity,
+            unit: lotUnit,
+            moisturePct: lot.moisturePct ?? null,
+            grade: lot.grade ?? null,
+            ...(lot.testWeight === undefined || lot.testWeight === null
+              ? {}
+              : { testWeightLbPerBu: lot.testWeight }),
+            revenueCents: lot.valueCents,
+            costCents: Math.round(
+              lotQuantity *
+                (zone.cropStand?.valuation?.harvestCostCentsPerUnit ?? 0),
+            ),
+            ...(zoneCrustingShare === undefined
+              ? {}
+              : { crustingLossShare: zoneCrustingShare }),
+          }),
+        };
         if (settlement !== undefined) {
           next = settleZonedRockIngestion(
             next,
@@ -2091,6 +2232,53 @@ function writeZonePlots(
     zoneSoils[plot.id] = plot.soil;
   }
   const zoneApplicationLogs = field.zoneApplicationLogs ?? {};
+  const appliedDelta: {
+    nitrogenKgHa?: number;
+    phosphorusKgHa?: number;
+    potassiumKgHa?: number;
+  } = {};
+  let phosphorusDelta = 0;
+  let potassiumDelta = 0;
+  let phDelta = 0;
+  const plotById = new Map(plots.map((plot) => [plot.id, plot]));
+  for (const zone of zones) {
+    const plot = plotById.get(zone.id);
+    const before = field.zoneSoils?.[zone.id];
+    if (plot === undefined || before === undefined) continue;
+    const share = field.acres > 0 ? zone.acres / field.acres : 0;
+    if (share <= 0) continue;
+    appliedDelta.nitrogenKgHa =
+      (appliedDelta.nitrogenKgHa ?? 0) +
+      (plot.soil.nitrogenKgHa - before.nitrogenKgHa) * share;
+    phosphorusDelta +=
+      (plot.soil.phosphorusKgHa - before.phosphorusKgHa) * share;
+    potassiumDelta += (plot.soil.potassiumKgHa - before.potassiumKgHa) * share;
+    phDelta += (plot.soil.ph - before.ph) * share;
+  }
+  // Keep the field-level pool consistent with the zone commits so every
+  // whole-field read (get_nutrient_status, get_field_status, observation)
+  // sees the same applied nutrients instead of mineralisation drift (F02).
+  const nitrogenDelta = appliedDelta.nitrogenKgHa ?? 0;
+  const appliedPositive: NutrientApplication = {
+    ...(nitrogenDelta > 0 ? { nitrogenKgHa: nitrogenDelta } : {}),
+    ...(phosphorusDelta > 0 ? { phosphorusKgHa: phosphorusDelta } : {}),
+    ...(potassiumDelta > 0 ? { potassiumKgHa: potassiumDelta } : {}),
+  };
+  const syncedSoil =
+    Object.keys(appliedPositive).length === 0
+      ? field.soil
+      : applyNutrientFlux(field.soil, {
+          applied: appliedPositive,
+          cropUptake: {},
+          losses: {},
+        });
+  const fieldSoil =
+    Math.abs(phDelta) > 1e-9
+      ? {
+          ...syncedSoil,
+          ph: Math.max(4.5, Math.min(8.5, syncedSoil.ph + phDelta)),
+        }
+      : syncedSoil;
   const appended: Record<string, readonly never[]> = {};
   void appended;
   next = {
@@ -2099,6 +2287,7 @@ function writeZonePlots(
       candidate.id === fieldId
         ? {
             ...candidate,
+            soil: fieldSoil,
             zoneSoils,
             zoneApplicationLogs: {
               ...zoneApplicationLogs,

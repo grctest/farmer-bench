@@ -1,27 +1,57 @@
-# Stage 3 — Capital lines (`build_postharvest_line`, `build_processing_line`)
+# Stage 3 — Capital lines
 
-**Header:** seed `--seed 1` (no dispatcher probe); ruleset `realism_v1`; opening `scenario.ts#buildStartingState` (10,000,000c cash, 40-acre base field, two opening zones, fleet/structures/herds); active domains `farm, livestock, machinery, storage`; horizon 365 days / 4 phases / 1,460 ticks. Claims are `[source-verified]` unless otherwise tagged.
+## Scope
 
-**Stage verdict: Partially functional (source-verified; runtime not re-probed).** Both line builders are exposed, registered once, phase `M/A/E`, validate the kind against an in-code profile table, post capital to the ledger, append a NAV-bearing structure, enforce unique ids and cash prerequisites, and publish daily capacity. Recovery is incomplete: the enabling tool that `sell_structure` advertises for releasing a line (`decommission_processing_line`) is not registered — finding VA-09.
+`build_postharvest_line` and `build_processing_line`; trace `POSTHARVEST_LINES`,
+`PROCESSING_LINES`, catalog kind validation, capital postings, NAV-bearing structures, unique
+line ids, daily capacity and cash prerequisites.
+
+## Audit record
+
+- Seed: `1` (not executed) · Ruleset: `realism_v1` · Opening: `standard` ·
+  Active domains: `farm`, `livestock`, `machinery`, `storage` · Horizon: 365 d × 4 phases
+- Evidence class: `source-verified` only · runtime: not re-probed
 
 ## Evidence matrix
 
-| Gate | Public tool / exact schema | Registration & availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger/NAV settlement | Exact source symbol | Evidence class | Status |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `build_postharvest_line` (`lineKind`/`kind`); `build_processing_line` (`kind`/`lineKind`); `get_postharvest_status`, `get_value_added_status` (reads) | `cropAnimalExpansionToolEntries` order 141; `valueAddedToolEntries` order 144.2; phase `M/A/E`; no `available`/`prerequisite`; provider-visible | Tool handlers call engine builders with `state.clock` | `buildPostharvestLine` / `buildProcessingLine` post a balanced ledger entry and append a `StructureState` | none (synchronous mutation) | `PostharvestLineState` in `PostharvestState`; `ProcessingLineState{id,kind,installedYearIndex,installedDay}` in `ValueAddedState.lines`; `assertValueAddedState` checks caps, unique ids, known `kind`, sequence high-water | `get_value_added_status.lines` publishes label, `capacityKgPerDay`, `usedTodayKg`, `resaleValueCents`, `auctionSettlement(resaleValueCents)` | Debit `equipment` / credit `cash` for `capitalCents`; structure counted in NAV `structures` bucket; `finance.cashCents` synced from ledger | `postharvest.ts#buildPostharvestLine` (367); `value-added-processing.ts#buildProcessingLine` (739), `#MAX_PROCESSING_LINES` (288), `#PROCESSING_LINES` (56), `#valueAddedLineForStructure` (567) | source-verified | Pass |
-| Reachable | Flower-related kinds `bouquet`/`wreath`/`dried_flowers` and post-harvest kinds including `flower_grading`; opening cash 10,000,000c ≥ bouquet 1,800,000c, wreath 1,500,000c, dried 1,200,000c, cooler 400,000c | `isProcessingLineId(kind)` / `isPostharvestLineId(kind)` validate against in-code profile tables; no domain gate; cash check `state.finance.cashCents < capitalCents` → `INSUFFICIENT_FUNDS` | n/a | n/a | n/a | n/a | n/a | n/a | `value-added-processing.ts#buildProcessingLine` (744–757); `registry/value-added-processing.ts:96–105`; `infrastructure-assets.ts#FLOWER_COOLER_BUILD_SPEC` (370) | source-verified | Pass |
-| Executed | Unique line id `VAL-${kind}-${year}-${day}-${lines.length+1}`; one line per kind guard `ALREADY_INSTALLED` precedes the ledger posting; six-line cap `RECORD_CAP_EXCEEDED` | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `value-added-processing.ts#buildProcessingLine` (746–758); `postharvest.ts#buildPostharvestLine` | source-verified | Pass with caveat (VA-09) |
-| Effective | A line is recorded in both `valueAdded.lines` and `structures` under one id; `valueAddedLineForStructure` is the shared occupancy reader used by `sell_structure` | n/a | n/a | n/a | n/a | `assertValueAddedState` requires unique line ids and known kinds; structure uniqueness enforced by the invariant hub | n/a | Structure resale is engine-quoted (`auctionSettlement`, `structureResaleValueAtCondition`), never caller price | `value-added-processing.ts#valueAddedLineForStructure` (567–574); `registry/structures.ts#structureInUse` (73–91) | source-verified | Pass |
-| Observable / recoverable | `get_value_added_status` discloses lines and capacity; `sell_structure` refuses a line-backed structure with `PRECONDITION_FAILED` | **Defect:** the refusal's `enablingTool: 'decommission_processing_line'` has no registered tool; `decommissionProcessingLine` is an engine helper with no caller. Same for `decommission_postharvest_line` | n/a | n/a | n/a | n/a | n/a | n/a | `registry/structures.ts#structureInUse` (77–91); `value-added-processing.ts#decommissionProcessingLine` (836); `runner/dispatcher.ts#invokeTool` | source-verified | **Fail (VA-09)** |
-| Settled / durable | Capital posts once behind the per-kind guard; cash and NAV move together; a replay of the same build is refused `ALREADY_INSTALLED` | n/a | n/a | n/a | n/a | n/a | n/a | n/a | `value-added-processing.ts#buildProcessingLine` (749–812) | source-verified | Pass |
-| Repeatable / economical | One line per kind is enough for repeat batches; six-line cap cannot be reached by this persona | n/a | n/a | n/a | n/a | n/a | n/a | Capital is recoverable only through `sell_structure`, which is currently blocked by the dead decommission hint (VA-09) | `registry/structures.ts#structureInUse` | source-verified | Fail with caveat (VA-09) |
+| Step | Public tool / action | Schema / registration | Availability | Handler → engine | Persisted state + invariant | Observation | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Processing line | `build_processing_line` (order 144.2, `field_work`, phase `M/A/E`) | closed schema with `kind`/`lineKind` (both accepted) | no availability predicate | handler validates `isProcessingLineId` → `buildProcessingLine` | `extendedSystems.valueAdded.lines` + a `structures` row sharing the id (`capacityKgPerDay`, `capacityUnit: 'kg/day'`, condition 100, `resaleValueCents = capitalCents`); id `VAL-<kind>-<year>-<day>-<seq>` with `lineHighWater` | `get_value_added_status.lines` | `postLedgerEntry` debit `structures` / credit `cash` for `capitalCents` | `src/farmbench/engine/value-added-processing.ts:785` `buildProcessingLine`, `:61` `PROCESSING_LINES` | `source-verified` |
+| Post-harvest line | `build_postharvest_line` (order 141, `field_work`, `M/A/E`) | closed schema `kind`/`lineKind` | no availability predicate | `isPostharvestLineId` → `buildPostharvestLine` | `extendedSystems.postharvest.lines` + `structures` row sharing id; id `POST-<year>-<n>` | `get_postharvest_status.lines` | `postLedgerEntry` debit `equipment` / credit `cash` for `capitalCents` | `src/farmbench/engine/postharvest.ts:368` `buildPostharvestLine`, `:47` `POSTHARVEST_LINES` | `source-verified` |
+| Kind validation | both builders | `isProcessingLineId` / `isPostharvestLineId` use `Object.hasOwn` | — | unknown kinds return `UNKNOWN_PRODUCT` before any ledger change | no state mutation on refusal | `get_*_status.profiles` publishes the closed profile table | none | `:553` / `:343` | `source-verified` |
+| Duplicate guard | both builders | — | — | `ALREADY_INSTALLED` before the ledger posting | one owned line per kind | status list shows one row | no second posting | `value-added-processing.ts:796-800`, `postharvest.ts:376-378` | `source-verified` |
+| Record cap | both builders | — | — | `RECORD_CAP_EXCEEDED` (`MAX_PROCESSING_LINES = 6`, `MAX_POSTHARVEST_LINES = 8`) | line array bounded; invariant asserts caps | — | none | `value-added-processing.ts:293`, `postharvest.ts:178`, `invariants-extra.ts:1033` | `source-verified` |
+| Cash prerequisite | both builders | — | — | `state.finance.cashCents < profile.capitalCents` → `INSUFFICIENT_FUNDS` before mutation | no state change | refusal echoes kind | no posting | `value-added-processing.ts:801`, `postharvest.ts:381` | `source-verified` |
+| NAV | scoring structures bucket | — | — | `collectRawSums` sums `structures[].resaleValueCents`; forced-liquidation applies `structures` haircut 0.5 | resale value condition-scaled | `get_nav_breakdown` | holding NAV carries the line at `capitalCents` | `src/farmbench/engine/scoring.ts:852-890`, `:1164` `structures: 0.5` | `source-verified` |
+| Decommission | `decommission_processing_line` (146.5) / `decommission_postharvest_line` (146.4) | `lineId` | owned line | refuses while live batches exist (`PRECONDITION_FAILED`), then removes the line so `sell_structure` can release the structure | layer retains its `structures` row until sold | `get_value_added_status` | none at decommission | `value-added-processing.ts:893`, `postharvest.ts:472` | `source-verified` |
 
-## Complete trace (symbol level)
+## Flower-specific line profiles (source-verified, `PROCESSING_LINES`)
 
-`buildProcessingLine` (`engine/value-added-processing.ts:739–813`) resolves `PROCESSING_LINES[kind]`, refuses a repeat kind with `ALREADY_INSTALLED` before any posting (749–751), refuses a seventh line with `RECORD_CAP_EXCEEDED` (752–754), refuses when `cashCents < capitalCents` with `INSUFFICIENT_FUNDS` (755–757), posts a balanced `equipment`/`cash` ledger pair (759–775), appends a `StructureState` with `capacity = capacityKgPerDay`, `capacityUnit: 'kg/day'`, `condition: 100` and `resaleValueCents = capitalCents` (776–783), then records the line under the same id and syncs cash from `accountBalanceCents(ledger,'cash')` (784–812) `[source-verified]`. `PROCESSING_LINES` publishes bouquet (1,800,000c; 160 kg/day), wreath (1,500,000c; 120 kg/day) and dried_flowers (1,200,000c; 200 kg/day) with `inputProductId: 'flower'` and aliases `['cut_flowers','sunflower_flowers']` (lines 157–195) `[source-verified]`.
+| Kind | Capital | Capacity kg/day | Yield | Shelf life (d) | Labour min/kg | Energy c/kg | Register c/kg |
+|---|---|---|---|---|---|---|---|
+| `bouquet` | 1,800,000 c | 160 | 0.92 | 10 | 40 | 60 | 4,200 |
+| `wreath` | 1,500,000 c | 120 | 0.85 | 14 | 55 | 40 | 3,600 |
+| `dried_flowers` | 1,200,000 c | 200 | 0.35 | 365 | 18 | 320 | 5,800 |
 
-`buildPostharvestLine` and `POSTHARVEST_LINES` follow the same capital/NAV pattern; `lotQuantityKg` accepts bunches so a grading line can process a raw stem lot (postharvest.ts:229–262, 500–731) `[source-verified]`.
+Opening cash is `STARTING_CASH_CENTS = 10_000_000` (`src/farmbench/engine/scenario.ts:80`), so the
+three flower lines together cost 4.5M and are reachable at the opening.
 
-The line structure and the line share one id, and `valueAddedLineForStructure` (567–574) is the occupancy reader behind `structureInUse`. `sell_structure` therefore refuses to salvage a live line and names `decommission_processing_line` (structures.ts:77–83), but no tool with that name is present in `TOOL_REGISTRY` (grep over `src/farmbench/tools/**/*.ts`: only `engine/value-added-processing.ts#decommissionProcessingLine` and the hint literal exist). The same holds for `decommission_postharvest_line` `[source-verified]`. This is finding VA-09; the fix includes registering the decommission tools and replacing the `lines.length + 1` id suffix with a monotonic sequence so a decommission/rebuild cannot reuse a retained structure id.
+## Notes and gaps
 
-**Not re-probed:** whether the capital postings survive a real tick/invariant sweep was not executed; the invariant call sites are source-verified (`engine/state/invariants.ts:158` → `assertValueAddedState`).
+- `MAX_PROCESSING_LINES = 6` caps the whole processing portfolio (not flower-specific); a farm
+  running bouquet + wreath + dried_flowers uses three of the six slots.
+- `PROCESSING_LINES` includes 3 food lines (cheese/butter/canning/freezing/curing) sharing the
+  same cap; out of scope here except as the shared owner.
+- Register prices are in-code with no catalog `processed_*` products (VA-06).
+
+## Gate assessment
+
+| Gate | Outcome |
+|---|---|
+| Exposed | Pass |
+| Reachable | Pass — cash check, ids and capacity are state-derived; opening cash covers a flower line |
+| Executed | Not runtime-probed |
+| Effective | Pass — line id is the daily-capacity authority and the NAV-bearing structure shares it |
+| Observable & recoverable | Pass — `ALREADY_INSTALLED`/`INSUFFICIENT_FUNDS`/`RECORD_CAP_EXCEEDED` and the status readout disclose lines |
+| Settled & durable | Pass — capital posts once, structure survives ticks, NAV includes it |
+| Repeatable & economical | Not assessed — no run |

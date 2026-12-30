@@ -1,45 +1,32 @@
-# Stage 2 — Advice shaping
+# 02 — Advice shaping
 
-**Question:** does `advisorAdvice` weight advice by the standing band without exposing hidden truth?
+## Documented contract
 
-**Verdict: BROKEN for the lens — a weight is computed, but it only selects qualifier prose.**
+`lat.md/information-programs.md#Advice and rumours`: `adviceObservation` pulls the reported value toward source bias with noise scaled by `1 - accuracy`, rounds to two decimals, and publishes a coarse band from published parameters only, never the realized noise draw. The prompt expects `advisorAdvice` to weight advice by standing **without exposing hidden truth**.
 
-## Documented intent
+## What the code does
 
-- `lat.md/information-programs.md#Advice and rumours` (13–15): individual advice is shaped by `adviceSource`, `adviceObservation`, `adviceConflictDiscount`, `adviceQualityMultiplier`; the published form omits hidden `truth`; precision improves with sensors/subscriptions and knowledge flags.
-- `lat.md/engine-support.md#Advisories and evidence` (25): `advisorAdvice` "uses the same threshold to split short/tight/clear cash into two concrete lines" — i.e. read-only cash guidance.
+- `src/farmbench/engine/advisories.ts#advisorAdvice` (line 85) is the only consumer of `STANDING_WEIGHT`.
+  - It computes `appliedPrecisionBandCents = round(25000 * weight)` (`advisories.ts:107`) and interpolates it into a single prose sentence (`advisories.ts:110-121`).
+  - It returns `standingWeight`, `weightApplication: 'advice-precision-band'`, `appliedPrecisionBandCents` (`advisories.ts:130-139`).
+- Live caller: `src/farmbench/tools/registry/info-advice.ts:416` in the `get_advice` handler.
+  - Free path emits `lines`, `standing`, `appliedWeighting: report.standingWeight` (line 431) and `standingEffect: 'none'` (line 434).
+  - Paid path re-publishes only `standing` and `appliedWeighting` (line 788), plus `standingEffect: 'none'` (line 799).
+  - Neither path passes the weight into `adviceObservation` (called at `info-advice.ts:636` with `fidelityMultiplier`) or into `advisorAdvice`'s recommendation path.
+- `AdviceObservation` (`src/farmbench/engine/info-network.ts:412`, built by `adviceObservation` at `:432`) has no standing/weight input.
 
-## Source reality (source-verified)
+## Findings
 
-`src/farmbench/engine/advisories.ts#advisorAdvice` (66–113):
+1. The weight is **not applied to any numeric advice field**. It changes only the prose sentence "cash-guidance precision band ±…" (free path) and the echoed `appliedWeighting` scalar.
+2. `appliedPrecisionBandCents` and `weightApplication` are not themselves in the `get_advice` JSON payload (free keys are `advice`, `lines`, `standing`, `appliedWeighting`, …); a machine caller must parse English text to read the scaled number.
+3. The paid path publishes `appliedWeighting` without the scaled term it describes, so the paid payload shows a multiplier with no visible target.
 
-1. `band = cashBand(state.cashCents)` (74; thresholds at 30–34: `short` < −200,000, `tight` < 0, `clear` ≥ 0).
-2. `derived = standingRating({...}).standing` (75–79); `standing` is the more severe of `state.standing` and `derived` via `STANDING_SEVERITY` (80–84).
-3. `weight = STANDING_WEIGHT[standing]` (85; 53–57: good 1, watch 1.25, poor 1.5).
-4. `qualifier` (86–91) is the **only** place weight appears: a sentence containing `weight.toFixed(2)`.
-5. `lines` (92–105) are two cash-based sentences plus `qualifier`; they do not depend on `weight`.
-6. Returns `AdvisorReport {lines, cashCents, fieldCount, standing, standingWeight: weight}` (106–112).
+## Runtime evidence
 
-Paid-advice fidelity in `src/farmbench/tools/registry/info-advice.ts` (560–603) uses `sensorMultiplier * subscriptionMultiplier * adviceQualityMultiplier(source.id) * adjustedRiskRate(1, knowledgeFlags)` — **standing/weight is not a factor**. `adviceQualityMultiplier` (`info-network.ts:490–494`) folds `adviceBiasScore` and `adviceConflictDiscount`, not the band.
+`runtime-probed` (`probes/probe-standing-advice.seed1.out`): free `get_advice` under good standing returns `appliedWeighting: 1` and the line "Standing is good (weight 1.00; cash-guidance precision band ±25000c)…". Under the synthetic watch/poor states the same call returns `1.25` / `±31250c` and `1.5` / `±37500c`. Nothing else in the advice payload changes.
 
-## Live-caller chain (including callers)
+`runtime-probed` (`probes/probe-weighting-effect.seed1.out`): the paid `crop_consultant` price read returns an identical `observation` object (`value: 556.7`, `errorBand: 144.75`, `accuracy: 0.86`, `bias: 0.12`) at `standing: good, appliedWeighting: 1` and at `standing: poor, appliedWeighting: 1.5`.
 
-- `advisorAdvice` ← `get_advice.invoke` at `src/farmbench/tools/registry/info-advice.ts:384`; free-advice payload uses `report.lines.join(' ')` at 394 and echoes `standingWeight` as `appliedWeighting` at 399; paid payload echoes it again at 735.
-- No other live caller. `advisorAdvice` is also published (`public/engine-core.ts:8`, `engine.ts:276`, `api-manifest.json:269`).
+## Fix
 
-## What works
-
-- The band is derived deterministically and the numeric weight is returned; the qualifier text varies with the band (1.00 / 1.25 / 1.50).
-- No hidden truth enters the free guidance lines (they discuss cash, fields, credit).
-
-## What is broken or missing for an AI agent
-
-- Changing the band does not change any advice **content**, threshold, confidence band, or decision term — only one sentence and an echoed number.
-- An agent cannot consume the weighting: there is no tool that takes `adviceReadId`/`appliedWeighting` and acts on it.
-- The doc's own "read models only" stance (`engine-support.md:9,25`) means the benchmark does not deliver a live weighted signal under this lens.
-
-## How to fix
-
-Apply `weight` to a numeric decision term inside `advisorAdvice` (e.g. an advice-led rate/price cap, spray/frost threshold, or order priority), return it on the decision, and wire a consuming tool. Alternatively rename `standingWeight`→`standingQualifier` and remove the "weighting" claim from `get_advice`'s description (`info-advice.ts:273`).
-
-See [F1](../findings-and-fixes.md#f1--high-standing-weight-never-changes-advice-a-decision-or-a-settlement).
+Feed the standing weight into the observation fidelity/error-band term in `src/farmbench/tools/registry/info-advice.ts` before `adviceObservation` (e.g. divide `fidelityMultiplier` by `report.standingWeight` so lower trust widens the published band), and publish `appliedPrecisionBandCents` in both payloads. See `findings-and-fixes.md` F1 and F4.

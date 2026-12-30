@@ -1,54 +1,80 @@
-# Stage 5 — Cache independence
+# 05 — Cache independence
 
-**Question (prompt §3.5 / §4):** warm a zone mean in A; does B compute its own value rather than
-hitting A's entry? Is `cachedZoneMean` keyed field/zone/layer/version only, with no world id, and are
-there any live readers?
+## Question
 
-## Intended design (committed-doc)
+Warm a zone mean in A; does B compute its own value rather than hitting A's
+entry?
 
-- `lat.md/spatial-realism.md#Parallel determinism and caching`: `cachedZoneMean` and
-  `cachedFieldRollup` keyed by cache scope, field, zone, layer and dirty version; cache hits are
-  memo-only and cannot change engine math.
-- `lat.md/design-decisions#Resource discipline`: `createRollupCache` assigns `world-N` scope so two
-  sessions cannot share stale zone means; `notifyZoneCommits` bumps dirty version on committed zones.
+## Design docs
 
-## Source-verified behavior
+- `lat.md/spatial-realism.md#Parallel determinism and caching` — "sharded Night
+  close must be bit-identical... Cache hits are memo-only and cannot change
+  engine math or hashes"; `cachedZoneMean` and `cachedFieldRollup` are keyed by
+  cache scope, field, zone, layer and dirty version; `notifyZoneCommits` bumps
+  live world-scoped caches.
 
-- **Fresh cache per world:** `createGridWorld`'s default `createRollupCache()` gives a unique scope
-  and empty `Map` (`rollup-cache.ts:44-57`). Live caller chain verified in Stage 2.
-- **Key contains world id:** `rollup-cache.ts#zoneKeyFor` joins `[cache.scope, gridKey, zoneId,
-  layer, stripKey, v${version}]` (`rollup-cache.ts:125-145`, scope at :142). `gridKey` includes a
-  per-`FieldGrid` object identity via `gridIdentityFor` (`rollup-cache.ts:39, 111-117`), `fieldId`
-  and geometry. So an entry warmed in A cannot be hit by B even with identical field/zone/layer/
-  version. The suspected "field/zone/layer/version only, no world id" seam is **not present**.
-- **Live reader exists:** `tools/registry/grid.ts#liveGridSummary` calls `cachedZoneMean(cache,
-  entry.field, 'moistureMm', zone.id, strips[zone.id])` (`grid.ts:69-80`). The cache passed is the
-  session's `context.rollupCache` supplied by `dispatcher.ts:1547`. This is a real agent-visible
-  reader, not a dead helper.
-- `markRollupDirty(cache, reason)` bumps only the passed cache's `version`/`bumps`, records
-  `lastBumpReason`, and clears only its `entries` (`rollup-cache.ts:79-85`).
-- Test source (not run): `tests/unit/parallel-rollup-cache.test.ts:145-153` asserts a
-  `markRollupDirty` on A does not bump B — consistent with the scoped implementation.
+## Source trace
+
+- `createRollupCache(scope?)`
+  (`src/farmbench/engine/spatial/parallel/rollup-cache.ts:49–63`) creates a
+  fresh cache per call with a unique `world-N` scope. `createGridWorld`
+  supplies one per world (`grid-tick.ts:355–362`).
+- `zoneKeyFor` (`rollup-cache.ts:146–169`) builds:
+  `cache.scope | grid identity + field id + geometry | zoneId | layer | strips | v<version>`.
+  The grid identity is per-`FieldGrid` via a `WeakMap`
+  (`gridIdentityFor`, lines 132–139).
+- `cachedZoneMean` (`rollup-cache.ts:174–190`) recomputes via `zoneMean` on a
+  miss and stores `{value, version}`.
+- Live production reader: `tools/registry/grid.ts:73` in `liveGridSummary` for
+  `get_grid_status` (zone moisture means).
+- `cachedFieldRollup` (`rollup-cache.ts:227–247`) and `staleZoneMean`
+  (`rollup-cache.ts:198–218`) are exported but have no production caller
+  (tests only) — see F-06.
+
+## Probe (seed 1)
+
+After A's raster was mutated (moisture `+10`):
+
+```text
+directA: 138.1965549727075
+warmA1:  138.1965549727075
+warmA2:  138.1965549727075
+warmB1:  138.19643151591737
+warmB2:  138.19643151591737
+cacheA: {version:4, entries:1, hits:1, misses:1, bumps:4}
+cacheB: {version:4, entries:1, hits:1, misses:1, bumps:4}
+separateCaches: true
+```
+
+B computed its own original-world mean rather than reusing A's post-mutation
+entry; each cache recorded its own miss then hit.
+
+## What works
+
+- Each world owns a separate cache object, so normal session reads cannot hit
+  another world's entries by construction.
+- Even if a cache object were shared, the key includes scope and field-grid
+  identity, so equal `seed::fieldId` grids in different worlds cannot collide.
+- `markRollupDirty` only touches the passed cache and clears its entries while
+  keeping one stale generation (`rollup-cache.ts:88–103`).
 
 ## What is broken or missing
 
-- **`cachedFieldRollup` has no live caller in `src/`.** Defined at `rollup-cache.ts:177-194`, its
-  only references are in the unit test (`:90-110`) and its own doc comment. The lat.md doc says it
-  is a cache seam; per the prompt's rule, a published helper with no live caller is a defect to
-  record (F7).
-- **`rollupCacheVersion` has no live caller in `src/`** (definition at `:70-72`; only tests use it).
-- **Cross-world bump via `notifyZoneCommits`:** this hook is live (Stage 6) and bumps every live
-  cache, so B's version changes when A commits a zone. Values stay correct (memo-only) but the
-  version/bumps telemetry is not session-private (F4).
-- `liveRollupCaches()` iterates a `WeakRef[]` that is never pruned (`rollup-cache.ts:34-39, 60-67`);
-  dead refs are skipped but the array grows with every cache ever made (F5).
+- **F-04 (Low):** the scheduler's zone-commit hook (`notifyZoneCommits`,
+  `rollup-cache.ts:260–265`, called at `scheduler/index.ts:1197` with only a
+  count) bumps **every** live world cache, not just the committing world. No
+  stale values are served, but this is cross-session cache churn.
+- **F-06 (Low):** `cachedFieldRollup` and `staleZoneMean` have no live caller;
+  the docs name `cachedFieldRollup` as a reader path, so the promised field
+  rollup memo is not actually wired.
+- **F-08 (Low):** `get_grid_status` only exposes `cache.scope`, `version` and
+  `bumps`; hits/misses/entries/staleEntries are not visible to the agent,
+  reducing the observability of cache independence.
 
-## How to fix
+## Fix
 
-- Wire `cachedFieldRollup` into a live reader (e.g. whole-field rollup in `get_grid_status`) or mark
-  it explicitly as a test-only/private helper; same for `rollupCacheVersion`.
-- Apply F4 (scope `notifyZoneCommits` to the owning cache) and prune dead `WeakRef`s during
-  `liveRollupCaches()`.
-
-**Findings:** F4, F5, F7. (Suspected seam "no world id in key" is **resolved** — see
-[findings-and-fixes.md](findings-and-fixes.md#suspected-seams-that-are-not-present-in-this-checkout).)
+- Pass the committing `GridWorld` through `notifyZoneCommits` and invalidate
+  only that world's cache (F-04).
+- Either wire `cachedFieldRollup` into a real field readout/scoring consumer or
+  stop documenting it as live; delete or document `staleZoneMean` (F-06).
+- Include full `rollupCacheStats(cache)` in the `liveGrid.cache` payload (F-08).

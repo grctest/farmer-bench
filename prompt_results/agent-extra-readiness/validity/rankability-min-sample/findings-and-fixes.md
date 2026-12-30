@@ -1,226 +1,270 @@
 # Findings and fixes
 
-Severity-ranked. Every finding cites a file/symbol pair and its live-caller
-chain (or the documented absence of one). No test suite or season was run;
-see `README.md` for the method.
+Severity-ranked findings for the rankability and minimum-sample lens.
+Re-derived on 2026-12-29 from the current tree and fixed-seed `--seed 1`
+probes. Evidence classes: `source-verified`, `runtime-probed`, `docs-verified`.
 
-Counts: **Critical 0, High 4, Medium 8, Low 7.**
+## F1 — P0: every real score card fails validation (no run can rank)
 
----
+**Where**
+- `src/farmbench/engine/scoring.ts:105,107` declares
+  `fieldTileNavCents` and `npcCapacityAdjustmentCents` on `NavBreakdown`, and
+  `scoreFarmRun` emits them (`scoring.ts:883-891,1049-1104`).
+- `src/farmbench/runner/results.ts:94-127` `NavBreakdownSchema`
+  (`additionalProperties: false`) omits both fields.
 
-## High
+**Live-caller chain**
+`season/attempt.ts:executeAttempt` → `persistence/run-manager.ts:finishManagedRun`
+→ `persistManagedRunResult` → `createRunResultRecord` (`results.ts:422`) →
+`validateRunResultRecord` (`results.ts:469`) → `validateRunResultSchema` fails
+→ attempt is recorded via `recordHarnessFailure` as
+`outcome: agent_failure`, `failureClass: harness_error`,
+`excludedFromRanking: true`. The same failure hits
+`season/reports.ts#manifestsToResultRecords` → `buildSeasonLeaderboard`.
 
-### RB-01 - Harness-failure replacement loop is unwired
-- `src/farmbench/season/manager.ts#replaceHarnessFailedAttempt` (280-338)
-  has no production caller: grep finds only `public/ops-season.ts` (re-export)
-  and `tests/unit/season/manager.test.ts`.
-- `#assertSeasonCloseable` (374-431) is called only from
-  `src/farmbench/season/orchestration.ts#closeSeasonArchiveContent` (578),
-  which runs only when `OrchestrationOptions.archiveContentReader`
-  (orchestration.ts:176) is supplied; no caller sets it and `season/cli.ts`
-  never does.
-- `lat.md/season-workflows.md#Cost and closure reporting` promises the
-  close-time replacement requirement.
-- Fix: declare a same-seed replacement for archived harness errors inside
-  `orchestrateSeason` (or add `farmbench season replace`), run
-  `assertSeasonCloseable(live)` unconditionally before writing the manifest,
-  and keep the archive-content seal as an optional extra.
+**Evidence**
+- `probes/probe-result-card-schema.seed1.out`: `createRun({seed:'1'})` →
+  `scoreFarmRun` → `createRunResultRecord` throws
+  `Invalid run result record: /score/opening must NOT have additional
+  properties; ...` (12 occurrences across opening/terminal/openingBases/
+  terminalBases).
+- `probes/probe-season-cli.seed1.out` and
+  `probes/probe-season-year.seed1.out`: every attempt (original and
+  `:replacement`) is `harness_error`, `simulatedDays: null`, zero transcript
+  rounds; the season report build fails with the same message.
 
-### RB-02 - V2 keys harness replacement on status, not failure class
-- `src/farmbench/validity/gates.ts#evaluateOutcomes` (838-878) calls
-  `requiresSameSeedReplacement(outcome.status)` and never reads
-  `OutcomeHandlingEvidence.failureClass` (declared gates.ts:108).
-- `src/farmbench/season/attempt.ts#recordHarnessFailure` (236-294) writes
-  `outcome: 'agent_failure'` with `failureClass: 'harness_error'`;
-  `#DAY_OUTCOME_TO_FARM_OUTCOME` (162-170) has no `harness_error` value. A
-  manifest-derived V2 row therefore never triggers the replacement check.
-- Fix: `requiresSameSeedReplacement(outcome.failureClass ?? outcome.status)`;
-  compute `shouldExclude` from `{ outcome: status, failureClass }`; add a
-  verifier that re-reads the sealed manifest instead of trusting
-  `replacementSeedSame`.
+**Fix**
+Add the two optional buckets to `NavBreakdownSchema` in
+`src/farmbench/runner/results.ts` (matching the engine type):
 
-### RB-03 - V10 count is not bound to the season
-- `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` (63-114)
-  reads `--board` once (`#rankedCountFromBoard`, 186-191) and uses it both as
-  the submitted count and as the "independent" verifier
-  (`verifyRankedAttemptCount: () => rankedAttemptCount ?? null`, line 89).
-- `#readRankedAttemptCount` (194-209) accepts arbitrary JSON, silently skips
-  entries without a safe-integer `runCount`, and takes the minimum of the
-  rest. Nothing checks the board's season or run ids against `--attempts`.
-- `lat.md/validity.md#Publication gates` claims the count is "verified rather
-  than trusted".
-- Fix: derive per-model rankable counts from the sealed `--attempts` manifest
-  with `rankability.ts#isRankable`; if `--board` stays, require
-  `board.seasonId === manifest.seasonId`, cross-check run ids, and reject
-  entries missing `runCount`.
+```ts
+fieldTileNavCents: Type.Optional(MoneySchema),
+npcCapacityAdjustmentCents: Type.Optional(MoneySchema),
+```
 
-### RB-04 - Official export board can mix valuation bases and skips publication
-- `src/farmbench/runner/results.ts#exportLeaderboard` (1419-1435) calls
-  `buildLeaderboard(records)` with no options; `buildLeaderboard` defaults to
-  `basis: 'terminal'` (1225), which is holding for completed attempts and
-  forced for all others, and skips the `publication` check (1216-1223).
-- Live caller: `src/farmbench/cli/commands/leaderboard.ts#runLeaderboard`
-  (73) when no season manifest exists; it then `writeLeaderboard`s the board.
-- `src/farmbench/season/reports.ts#buildSeasonLeaderboard` deliberately
-  defaults to `basis: 'forced'` (266) for the same data.
-- Fix: `buildLeaderboard(records, { basis: 'forced', publication: true })`
-  (or thread caller options), and only write after the minimum-sample
-  decision.
+Add a unit regression in `tests/unit/runner/` that builds a score with
+`scoreFarmRun(createRun({seed:'1'}).state, ...)` and asserts
+`createRunResultRecord` succeeds. Do not filter the fields before validation —
+the schema must match the engine's published `NavBreakdown`.
 
 ---
 
-## Medium
+## F2 — P1: season evidence aborts with ENOENT when `results/` is absent
 
-### RB-05 - Minimum sample is an annotation outside two paths, and the UI drops it
-- `src/farmbench/runner/results.ts#buildLeaderboard` annotates
-  `smallSample` at 1274-1276 and blocks only at 1216-1223 with
-  `publication: true`.
-- Only `src/farmbench/season/cli.ts#runSeasonCli` (289) passes it; the
-  `leaderboard` CLI (`cli/commands/leaderboard.ts:65-75`) writes the board
-  after a stderr warning only.
-- `_elysia/app/src/redact.ts#leaderboardView` (272) carries the flag into
-  `protocol.ts#LeaderboardEntryView` (710), but no module under `src/_astro`
-  reads `smallSample`.
-- Fix: make the block the default (explicit `allowSmallSample` opt-out),
-  refuse `writeLeaderboard` on flagged entries by default, and render the
-  badge in the season leaderboard UI.
+**Where**
+- `src/farmbench/runner/results.ts#loadRunResultRecords` (line 997) calls
+  `readdir(root, { withFileTypes: true })` at line 1005 with no ENOENT guard.
+- `src/farmbench/season/cli.ts:298` calls it unconditionally before building
+  validity evidence.
+- `src/farmbench/season/cli.ts:536` calls it in the `season evidence` command too.
 
-### RB-06 - Default season run count contradicts the publication gate
-- `src/farmbench/season/cli.ts#parseSeasonOptions` defaults `--runs` to 1
-  (725, 861); `src/farmbench/season/manager.ts#resolveSeasonRunCount` (26-40)
-  only warns. The report path defaults to `publication: true`
-  (`season/cli.ts:283-290`), so a default season executes fully and then
-  throws in `buildSeasonLeaderboard`/`buildLeaderboard`.
-- Fix: default to `PILOT_OFFICIAL_N` (5) or refuse to start when publication
-  is required and the planned ranked count is below the minimum.
+**Live-caller chain**
+`cli.ts#runSeasonCli` → `loadRunResultRecords(dataDir, seasonId)`. If the data
+dir is fresh (or every attempt failed before writing a card, as F1 causes),
+`results/` does not exist and the whole season command aborts with
+`Season validity evidence failed: ENOENT: no such file or directory, scandir
+'<data>/results'` before writing `report.json` or `validity.json`.
 
-### RB-07 - Rankability predicate fails open on a missing outcome
-- `src/farmbench/runner/rankability.ts#shouldExcludeFromRanking` (71-85):
-  `outcome !== undefined && !RANKABLE_OUTCOMES.has(outcome)` returns `false`
-  when both `record.outcome` and `record.score?.outcome` are absent, so
-  `isRankable({})` is `true`. `scoreFarmRun` also defaults an unknown day
-  outcome to `completed` (`src/farmbench/engine/scoring.ts:1300`).
-- Fix: treat an undefined outcome as excluded (or require an explicit
-  `allowUnclassified`), and reject an unmapped `DayOutcome` in
-  `scoreFarmRun` instead of defaulting.
+**Evidence**
+- `probes/probe-season-cli.seed1.out` (first season on a fresh
+  `FARMBENCH_DATA_DIR`): exit 1 with the ENOENT message.
+- `probes/probe-season-year.seed1.out`: with `--allow-small-sample` the
+  evidence step is skipped, and the failure moves to `buildSeasonReport` (F1).
 
-### RB-08 - `RANKABLE_OUTCOMES` is a mutable exported Set
-- `src/farmbench/runner/rankability.ts:12` exports `new Set([...])`, read by
-  `#shouldExcludeFromRanking` (84) and re-exported through
-  `src/farmbench/public/ops-runner.ts`. Any consumer can `.add`/`.delete` and
-  change the canonical policy process-wide.
-- Fix: export a `readonly` array plus a private frozen set (or
-  `isRankableOutcome(value)`), never the mutable set.
+**Fix**
+In `loadRunResultRecords`, catch ENOENT from `readdir(root)` and return `[]`
+(or wrap the season CLI call so an absent results directory is treated as "no
+saved cards", letting V3 fail closed with a gate message). Add a unit test for
+a missing `results/` directory.
 
-### RB-09 - Delegated-review exclusion is unreachable
-- `rankability.ts#RankabilityRecord.delegatedReview`/`verification`
-  (38-45) and `#verificationRankabilityConsequence` (58-68) implement
+---
+
+## F3 — P1: replicates on one committed seed collapse to one sample
+
+**Where**
+- `src/farmbench/season/manager.ts#planSeasonAttempts` (line 124) sets
+  `baseSeed: seed` for every replicate while `seed` is
+  `effectiveSeedFor(seed, runNumber)` (`1`, `1:replicate:2`, ...).
+- `src/farmbench/runner/results.ts#buildLeaderboard` computes
+  `rankedSampleCount` as
+  `new Set(group.map((record) => record.baseSeed ?? record.runId)).size`
+  (lines 1270-1272).
+- `src/farmbench/season/manager.ts#resolveSeasonRunCount` (line 40) tells the
+  operator "pass --runs 5 for a publishable season".
+
+**Evidence**
+`probes/probe-leaderboard-min-sample.seed1.out` → `fiveRunsOneSeed`:
+`planSeasonAttempts({seeds:['1'], runCount:5})` yields
+`plannedBaseSeeds: ["1","1","1","1","1"]` and distinct effective seeds; the
+board reports `runCount: 5` but `smallSample: true` and publication throws
+`Cannot publish a leaderboard with fewer than 5 ranked attempts per model`.
+With five distinct base seeds the same board publishes.
+
+**Fix**
+Choose one sample identity:
+- carry the effective `seed` onto `RunResultRecord` (it exists on
+  `AttemptManifest`) and compute `rankedSampleCount` from
+  `record.seed ?? record.runId`; a same-seed replacement still shares `seed`
+  with its original (collapsed), while a replicate has a distinct effective
+  seed (counted); or
+- keep `baseSeed` as the dedupe key only for replacement runs (dedupe by
+  `replacementOfRunId`/suffix rather than `baseSeed`).
+
+Update `resolveSeasonRunCount`'s guidance and `docs`/`lat.md` to state the unit
+of a sample. Add a test: one seed × 5 replicates publishes; one seed × 1 run +
+4 same-seed replacement retries does not.
+
+---
+
+## F4 — P1: season release report never evaluates V10
+
+**Where**
+- `src/farmbench/validity/gates.ts:669` only emits the V10 gate when
+  `evidence.v10 !== undefined`.
+- `src/farmbench/season/cli.ts:297-350` calls
+  `validityReleaseReport({ ...supplied, v3, v6, v7 }, production.verifiers)`
+  and never sets `v10`; `season/reports.ts#collectSeasonEvidence` returns only
+  archives/exploits/dominance.
+
+**Evidence**
+`probes/probe-leaderboard-min-sample.seed1.out` → `v10Gate.absentFromSeasonReleaseEvidence: null`
+(no V10 result when `evaluateValidityGates` is called with the same evidence
+shape the season CLI supplies). The small-sample block in the season CLI comes
+from `buildSeasonReport(... publication:true)` throwing, which emits
+`kind: season_report_failed` rather than a gate verdict.
+
+**Fix**
+Compute the minimum ranked sample per model from `result.manifests` (distinct
+effective seeds, F3) and pass `v10: { rankedAttemptCount }` plus
+`verifyRankedAttemptCount` into `validityReleaseReport` in
+`season/cli.ts`. Then a small season writes a structured `validity.json` with
+`V10 pass: false` and the season CLI returns the gate message.
+
+---
+
+## F5 — P2: delegated-review exclusion is unreachable in production
+
+**Where**
+- `src/farmbench/runner/rankability.ts#shouldExcludeFromRanking` reads
+  `record.delegatedReview ?? record.verification` and excludes with
   `UNVERIFIED_DELEGATED_WORK`.
-- No carrier exists: `season/orchestration.ts#AttemptManifest` (70-148) and
-  `runner/results.ts#RunResultRecordSchema` (259-315) have no such field.
-  `src/farmbench/engine/verification.ts#verificationFieldsFor` (841-898)
-  computes `delegatedReview` only for a field-report read model.
-- Fix: thread the telemetry into the manifest/result card and its seal, or
-  remove the branch so the documented exclusion is not implied.
+- `src/farmbench/engine/verification.ts#verificationFieldsFor` computes
+  `delegatedReview` (line 898) for `get_verification_status` and scoring only.
+- Neither `AttemptManifest` (`season/orchestration.ts`) nor `RunResultRecord`
+  (`runner/results.ts`) carries the field; no production caller passes it to
+  `isRankable` (only `tests/verification-telemetry.test.ts`).
 
-### RB-10 - Least-loss signal has no minimum-sample disclosure
-- `src/farmbench/runner/rankability.ts#leastLossRanking` (119-136) filters
-  only through `isRankable`; `#leastLossSummary` (138-155) publishes
-  best/worst/median for a single row.
-- `src/farmbench/season/reports.ts#buildSeasonReport` attaches it
-  unconditionally (346-382), and `lat.md/scoring.md#Rankability and validity
-  gates` calls it the evaluation signal when nothing profits.
-- Fix: include `attempts`, `minimumRankedSamples` and `smallSample` in the
-  summary and omit or mark `leastLoss` below five rankable attempts.
+**Evidence**
+`rg "delegatedReview" src` yields only `verification.ts`, `rankability.ts` and
+the provider/telemetry tests; no manifest or record producer.
 
-### RB-11 - Agent-facing rankability readout is raw, seed-bearing and cannot address a season
-- `src/farmbench/tools/registry/foundation.ts` entry 257-265 with handler
-  `invokeE2` 1044-1060; available in every phase (`foundation.ts:1315-1323`).
-  Chain: `foundationToolEntries` -> `tools/registry.ts#TOOL_REGISTRY` ->
-  `availableToolsForState` -> `runner/dispatcher.ts#invokeTool`.
-- It returns the raw `SeasonManifestBundle` including `seed`/`baseSeed`
-  (`season/orchestration.ts#AttemptManifest`), while
-  `runner/results.ts#assertPublicArtifactDisclosesNoSeed` guards other public
-  artifacts.
-- `TOOL_ARG_KEYS_BY_NAME` has no `get_season_manifest` entry and `seasonId`
-  is absent from `COMMON_TOOL_ARG_KEYS`, so
-  `input-schema-fallbacks.ts#fallbackArgKeysFor` never offers `seasonId`;
-  `tools/registry.ts#readToolArgKeys` reduces the provider schema to
-  `action`.
-- Fix: add `get_season_manifest: ['seasonId']`, redact seeds, and publish a
-  rankability summary (`rankable`, `excluded`, `minRankedAttempts`).
-
-### RB-12 - Per-model median is published without a small-sample marker
-- `src/farmbench/season/orchestration.ts#medianNavByModel` (677-695) filters
-  rankable runs but not sample size; the result is
-  `OrchestrationResult.medianNavCentsByModel` (197) and is printed by
-  `src/farmbench/season/cli.ts` (346).
-- Fix: publish `{ value, runCount, smallSample }` using
-  `rankability.ts#isSmallRankedSample`.
+**Fix**
+Add an optional `delegatedReview` field to `RunResultRecord` and
+`AttemptManifest`, populate it in `season/attempt.ts` from
+`verificationFieldsFor(session.run.state).delegatedReview`, and let
+`shouldExcludeFromRanking` consume it (the logic already exists). Add an
+attempt-level test that an unreviewed delegated outcome is excluded.
 
 ---
 
-## Low
+## F6 — P2: `RANKABLE_OUTCOMES` is a published view with no live consumer
 
-### RB-13 - Replacement-chain helper receives season equality as `sameSeed`
-- `src/farmbench/validity/retention.ts#assertReplacementChain` (99-110)
-  passes `sameSeed: failed.seasonId === replacement.seasonId` into
-  `#assertReplacementOnlyForHarnessError` (74-97), whose error says
-  "harness replacement must reuse the original seed".
-- `src/farmbench/season/reports.ts#assertReplacementEvidence` (712-714)
-  compensates with a real seed comparison, but the exported helper alone
-  cannot prove it.
-- Fix: add `seed` to `RetainedEvidenceRecord` and compare seeds inside the
-  helper.
+**Where**
+- `src/farmbench/runner/rankability.ts:22` exports `RANKABLE_OUTCOMES` as a
+  copy of `RANKABLE_OUTCOME_LIST`; `isRankableOutcome` (line 27) reads the
+  separate private `RANKABLE_OUTCOME_SET`.
+- Only re-export (`src/farmbench/public/ops-runner.ts`) and one unit test
+  consume it.
 
-### RB-14 - Minimum-sample constants are duplicated without a cross-check
-- `src/farmbench/runner/rankability.ts#MIN_RANKED_ATTEMPTS` (9) and
-  `src/farmbench/season/pilot.ts#PILOT_OFFICIAL_N` (14) both encode 5;
-  `season/manager.ts#resolveSeasonRunCount` uses the pilot constant while V10
-  and the board use the rankability constant.
-- Fix: have `pilot.ts` import `MIN_RANKED_ATTEMPTS` (or assert equality at
-  module load).
+**Evidence**
+`rg -n "RANKABLE_OUTCOMES" src` → declaration + `ops-runner.ts` re-export only.
+The live allowlist consulted by `shouldExcludeFromRanking` is
+`RANKABLE_OUTCOME_SET`.
 
-### RB-15 - Release workflow can never satisfy V10
-- `scripts/release.ts#RELEASE_COMMANDS` (158-170) runs
-  `farmbench publish --evidence <artifact> --collect-harness` with no
-  `--board`; `src/farmbench/validity/publish-gate.ts:89` then supplies a
-  verifier returning `null`, so V10 always fails under the CLI's strict
-  default profile (`src/farmbench/cli.ts:275-286`).
-- Fix: generate the season board in the release step and pass
-  `--board seasons/~<id>/leaderboard.json` (or derive the count from the
-  sealed attempts manifest).
+**Fix**
+Have `isRankableOutcome` read `RANKABLE_OUTCOMES` directly (and keep the list
+literal as its construction source), or remove the published `RANKABLE_OUTCOMES`
+and update `lat.md/scoring.md#Rankability and validity gates` to name
+`RANKABLE_OUTCOME_LIST`. One object should be both published and consulted.
 
-### RB-16 - Audit board is tagged `official`
-- `src/farmbench/season/reports.ts#buildSeasonReport` (362-368) tags both
-  `rankedLeaderboard` and `allAttemptsLeaderboard` with `'official'` via
-  `#tagBoardRows`.
-- Fix: extend the board source union with `'audit'` and tag the all-attempts
-  board accordingly.
+---
 
-### RB-17 - Unknown day outcome defaults to `completed`
-- `src/farmbench/season/attempt.ts#DAY_OUTCOME_TO_FARM_OUTCOME` (162-170) is
-  exhaustive at compile time, but a runtime value outside the union yields
-  `undefined`, and `src/farmbench/engine/scoring.ts#scoreFarmRun` (1300) does
-  `outcome ?? 'completed'`, which is rankable.
-- Fix: throw or map to `agent_failure` when the lookup is undefined before
-  scoring.
+## F7 — P2: agent-facing orientation omits the rankability rules
 
-### RB-18 - Minimum sample counts rows, not distinct seeds
-- `src/farmbench/runner/results.ts#buildLeaderboard` checks `group.length`
-  (1218) and V10 counts `runCount` from the board (`publish-gate.ts:194-209`).
-  A same-seed harness replacement is a new row with the same seed
-  (`manager.ts#replaceHarnessFailedAttempt` copies `seed`), so five rows can be
-  four environments.
-- Fix: count unique `baseSeed`/effective seeds per group (keeping the
-  replacement as a retry of its seed, not a new sample).
+**Where**
+- `src/farmbench/engine/observe.ts#buildObservation` has no rankability block
+  (probe: `observationMentionsRankability: false`).
+- `src/farmbench/tools/registry/foundation.ts:1126-1156` `get_season_manifest`
+  returns `rankability: { rankable, excluded, minRankedAttempts }` but not the
+  allowlist, and its description does not mention the readout.
+- `src/farmbench/providers/*` prompt assembly never mentions rankability.
 
-### RB-19 - Human result cards can join an AI export board
-- `src/farmbench/runner/results.ts#loadRunResultRecords` reads every provider
-  directory and `#exportLeaderboard` filters only rankability; human sessions
-  are `provider: 'human'` under season `human-play`
-  (`_elysia/app/src/sessions/manager.ts:77,1253,1365`).
-- `_elysia/app/src/routes/seasons.ts:131` filters humans, but the CLI fallback
-  `cli/commands/leaderboard.ts:73` does not.
-- Fix: enforce the provider split inside `buildSeasonLeaderboard`/
-  `exportLeaderboard` (or make the human season id non-colliding).
+**Evidence**
+`probes/probe-rankability-surface.seed1.out` → `orientation`.
+
+**Fix**
+Add `rankableOutcomes: ['completed','bankrupt']` to the `rankability` object in
+`get_season_manifest`, mention the readout in the tool description, and (if the
+benchmark wants pre-play orientation) add a static policy block to
+`buildObservation`. No hidden state is needed — these are constant policy
+values.
+
+---
+
+## F8 — P3: V10 is self-referential when only a board file is supplied
+
+**Where**
+- `src/farmbench/validity/publish-gate.ts:101` reads the count from `--board`;
+  lines 118-128 set
+  `verifyRankedAttemptCount: () => attemptsRankedCount ?? rankedAttemptCount ?? null`.
+- `readRankedAttemptCount` (line 376) requires `runCount === runs.length`, so a
+  fabricated board with 5 rows and evidence `rankedAttemptCount: 5` satisfies
+  both sides.
+
+**Evidence**
+`probes/probe-publish-small-board.seed1.out` shows V10 failing when the board
+has 4 rows (recomputed mismatch), but the same verifier returns the board's own
+count when `--attempts` is absent.
+
+**Fix**
+Require the sealed attempts manifest (`--attempts`) for a positive V10, or
+return `null` from `verifyRankedAttemptCount` when only `--board` is present so
+the gate fails closed (`verifier missing`). Update the V10 comment/doc claim
+that a board is never an authority.
+
+---
+
+## F9 — P3: `NavBreakdownSchema` marks `coopEquity` optional while the reconciler requires it
+
+**Where**
+- `src/farmbench/runner/results.ts:107` `coopEquity: Type.Optional(MoneySchema)`.
+- `src/farmbench/engine/scoring.ts:1495-1518` `navAssetTotalCents` adds
+  `breakdown.coopEquity` with no `?? 0`.
+- `validateNavBreakdown` (`results.ts:1706`) calls
+  `assertNavBreakdownReconciles`.
+
+**Evidence**
+A hand-built record omitting `coopEquity` passes the schema then fails with
+`score.opening.total is inconsistent` (NaN reconciliation) — observed while
+building the probe fixtures. Existing `scoreFarmRun` cards always include it.
+
+**Fix**
+Make `coopEquity` required in `NavBreakdownSchema` (matching the engine
+`NavBreakdown` type) or add `?? 0` in `navAssetTotalCents`.
+
+---
+
+## Summary
+
+| ID | Severity | Title |
+|---|---|---|
+| F1 | P0 | Every real score card fails schema validation |
+| F2 | P1 | Season evidence aborts on absent `results/` directory |
+| F3 | P1 | Replicates collapse to one sample; `--runs 5` is not publishable |
+| F4 | P1 | Season release report never evaluates V10 |
+| F5 | P2 | Delegated-review exclusion unreachable in production |
+| F6 | P2 | `RANKABLE_OUTCOMES` has no live consumer |
+| F7 | P2 | Agent-facing orientation omits rankability rules |
+| F8 | P3 | V10 is self-referential for `--board`-only publication |
+| F9 | P3 | `coopEquity` optional in schema, required by reconciler |
+

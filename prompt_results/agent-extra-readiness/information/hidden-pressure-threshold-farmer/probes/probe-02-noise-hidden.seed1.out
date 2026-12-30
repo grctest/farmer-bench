@@ -1,0 +1,105 @@
+{
+  "seed": "1",
+  "noiseScan": {
+    "daysScanned": "100..300",
+    "nonZeroTruthSamples": 456,
+    "samplesWhereObservationDiffersFromTruth": 450,
+    "samplesWhereObservationEqualsTruth": 6,
+    "maxAbsNoise": 0.25,
+    "zeroTruthAlwaysZero": true,
+    "observedRange": [
+      0,
+      1
+    ]
+  },
+  "day110": {
+    "truth": {
+      "deer": 0.22,
+      "goose": 0.22,
+      "crow": 0.06,
+      "vole": 0.22,
+      "rabbit": 0
+    },
+    "observation": {
+      "deer": 0.01,
+      "goose": 0.3,
+      "crow": 0.03,
+      "vole": 0.2,
+      "rabbit": 0
+    }
+  },
+  "dispatcher": {
+    "scoutCode": "OK",
+    "scoutCostCents": 2500,
+    "scoutValues": {
+      "deer": 0.01,
+      "goose": 0.3,
+      "crow": 0.03,
+      "vole": 0.2,
+      "rabbit": 0
+    },
+    "scoutDamageModelActivated": true,
+    "statusCode": "OK",
+    "statusObservedPressure": 0.3,
+    "statusObservationAgeDays": 0,
+    "statusStale": false,
+    "statusLastObservation": {
+      "deer": 0.01,
+      "goose": 0.3,
+      "crow": 0.03,
+      "vole": 0.2,
+      "rabbit": 0
+    },
+    "statusFieldDamageFactor": 0.973,
+    "statusRecommendations": [
+      {
+        "controlId": "deer_fence",
+        "treat": false,
+        "economicThreshold": 0.37,
+        "netBenefitCentsPerAcre": -988,
+        "preventableLossCents": 168480,
+        "netBenefitCents": -39520
+      },
+      {
+        "controlId": "bird_netting",
+        "treat": true,
+        "economicThreshold": 0.27,
+        "netBenefitCentsPerAcre": 9200,
+        "preventableLossCents": 504000,
+        "netBenefitCents": 368000
+      },
+      {
+        "controlId": "repellent",
+        "treat": true,
+        "economicThreshold": 0.132,
+        "netBenefitCentsPerAcre": 5940,
+        "preventableLossCents": 273600,
+        "netBenefitCents": 237600
+      },
+      {
+        "controlId": "rodent_control",
+        "treat": true,
+        "economicThreshold": 0.125,
+        "netBenefitCentsPerAcre": 9760,
+        "preventableLossCents": 446400,
+        "netBenefitCents": 390400
+      }
+    ],
+    "hiddenTruthAtDay110": {
+      "deer": 0.22,
+      "goose": 0.22,
+      "crow": 0.06,
+      "vole": 0.22,
+      "rabbit": 0
+    },
+    "releasedHiddenDrawInStatus": false,
+    "recordedObservation": {
+      "deer": 0.01,
+      "goose": 0.3,
+      "crow": 0.03,
+      "vole": 0.2,
+      "rabbit": 0
+    },
+    "recordedSeamActive": true
+  }
+}

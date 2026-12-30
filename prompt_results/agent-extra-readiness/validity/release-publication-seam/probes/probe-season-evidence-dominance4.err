@@ -1,0 +1,3 @@
+$ bun src/farmbench/cli.ts season evidence --season "probe-seed1-365" --data-dir "/tmp/rps-probe/data365" --dominance-seeds "4" --out /tmp/rps-probe/season-evidence.json
+ENOENT: no such file or directory, scandir '/tmp/rps-probe/data365/results'
+error: script "farmbench" exited with code 1

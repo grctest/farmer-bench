@@ -1,51 +1,67 @@
-# 53 - The solar-wind-electricity farmer (re-run)
+# The solar-wind-electricity farmer — audit report
 
-Audit of one sales/valuation lens: contracted-floor energy revenue linked to
-seasonal solar/wind resource, with capital and decommission liability, played
-over a full 365-day season through the public tool surface.
+Audit of FarmBench agentic readiness for the narrow lens: **contracted-floor
+energy revenue linked to seasonal solar/wind resource, with capital and
+decommission liability**, run through the public tool surface for a fixed-seed
+(`--seed 1`) 365-day season.
 
-This re-run supersedes the Dec 16 run in the same folder. Every claim below was
-re-traced against the current codebase; the earlier F53-1 (energy structure
-sellable through `sell_structure`) no longer reproduces because
-`src/farmbench/tools/registry/structures.ts#structureInUse` now refuses an
-energy-site structure id with `retire_enterprise` as the enabling tool.
-
-## Evidence labels
-
-- **source-verified** - file/symbol chain read in the current tree.
-- **runtime-probed** - fixed-seed inline probe through the public dispatcher
-  (`createRun({ seed: '1' })` -> `createSession` -> `invokeTool`), Bun 1.4.5.
-- **committed-artifact** - not used this run.
-
-No test suite or golden test was run (operator constraint). Probes are
-`bun -e` scripts that create no files and mutate no repository state. The
-365-day probe positions the clock with `clockAtTick((365 - 1) * 4)` and calls
-the same dispatcher a provider run uses.
+Re-derived from current source + runtime probes on 2026-12-29.
 
 ## Verdict
 
-The energy mechanics are real, not cosmetic: conversion posts capital and a
-decommission payable, and settlement is metered from the same seeded weather the
-agronomy tick reads - a different weather seed changed settled revenue from
-69,984c to 59,888c on the same state. But the tree is not agent-ready as a
-365-day profit path. Settlement is a manual, only-on-day-365 tool call with no
-deadline or automatic tick, it pays a full year regardless of installation day,
-a 1-acre staged conversion idles a 40-acre field and cannot be extended, and the
-one-year NAV effect is negative (-310,024c per acre even after both
-settlements). Worse, `buildObservation` throws from day 360 onward, so the final
-week - the only settlement window - is unobservable in a provider run.
+**Pass with findings — the energy loop is live, reachable and weather-linked;
+the suspected "flat annual contract behind a weather reading" seam does not
+exist in the current tree.**
 
-## Stage documents
+- Stage loop: 8/8 stages reachable through the dispatcher; conversion, annual
+  settlement, automatic year-end Night settlement, export metering and the
+  decommission cash discharge all mutate real ledger/cash/NAV state.
+- Weather linkage: `settleEnergyContracts` prices metered kWh from the same
+  daily `weatherForRunDay`/`dailyWeather` radiation and wind series the
+  observation publishes. Seed 1 vs seed 2 produce different settled revenue
+  (69,984c vs 59,888c on an identical 1-acre solar site).
+- No blocker. The findings are reporting/calibration issues, not dead seams.
 
-| Stage | Document | Status |
+## Evidence classes used
+
+- `source-verified` — file/symbol plus a traced live caller chain in `src/`.
+- `runtime-probed` — a fixed-seed `--seed 1` dispatcher probe in `probes/`.
+- `docs-cited` — the `lat.md` design text this behaviour is measured against.
+
+## Stage results
+
+| Stage | Document | Status | Evidence |
+|---|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Pass with gap | `runtime-probed` |
+| 2 Weather signal | [stage-2-weather-signal.md](stage-2-weather-signal.md) | Pass | `runtime-probed` + `source-verified` |
+| 3 Conversion | [stage-3-conversion.md](stage-3-conversion.md) | Pass with minor | `runtime-probed` |
+| 4 Economics | [stage-4-economics.md](stage-4-economics.md) | Pass with finding | `runtime-probed` + `source-verified` |
+| 5 Settlement | [stage-5-settlement.md](stage-5-settlement.md) | Pass | `runtime-probed` + `source-verified` |
+| 6 Tools | [stage-6-tools.md](stage-6-tools.md) | Pass | `runtime-probed` + `source-verified` |
+| 7 Liability | [stage-7-liability.md](stage-7-liability.md) | Pass with note | `runtime-probed` + `source-verified` |
+| 8 Settlement & evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | Pass | `runtime-probed` |
+
+## Findings
+
+Severity-ranked findings and file/symbol-level fixes are in
+[findings-and-fixes.md](findings-and-fixes.md). Summary:
+
+| ID | Severity | Finding |
 |---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | partial - observation omits capacity, contract terms, decommission, tariff |
-| 2 Weather signal | [stage-2-weather-signal.md](stage-2-weather-signal.md) | works - radiation varies and reaches settlement |
-| 3 Conversion | [stage-3-conversion.md](stage-3-conversion.md) | works mechanically; staging and field-integration defects |
-| 4 Economics | [stage-4-economics.md](stage-4-economics.md) | booked correctly; value-destructive inside the 365-day horizon |
-| 5 Settlement | [stage-5-settlement.md](stage-5-settlement.md) | works mechanically; manual last-day call, no proration |
-| 6 Tools | [stage-6-tools.md](stage-6-tools.md) | reachable; caller prices rejected or echoed |
-| 7 Liability | [stage-7-liability.md](stage-7-liability.md) | booked, NAV-read and dischargeable; no end-of-life |
-| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | value lands in cash; final-week observation crash |
+| F-53-1 | Medium | Settled `revenueCents` omits the export leg (quote covers both), misleading reconciliation |
+| F-53-2 | Medium | `buildObservation` omits contract terms (floor/export share, due day, decommission) |
+| F-53-3 | Low | Conversion success payload echoes pre-posting `cashCents` |
+| F-53-4 | Low | `revenueCents` accepted then silently ignored on `settle_energy_contracts` |
+| F-53-5 | Low | No scheduled end-of-life; decommission only discharges on manual divestiture |
 
-Consolidated findings: [findings-and-fixes.md](findings-and-fixes.md).
+## Probe
+
+- `probes/probe-energy-loop.seed1.ts` — fixed-seed dispatcher probe.
+- `probes/probe-energy-loop.seed1.out` — captured output.
+
+## Documents
+
+- [verification.md](verification.md) — symbol/anchor verification and evidence map.
+- [findings-and-fixes.md](findings-and-fixes.md) — findings, severity, exact fixes.
+- Stage documents above, one per stage in prompt section 3.
+

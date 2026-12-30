@@ -1,55 +1,76 @@
-# The bulk milk tank (`bulk_tank`) — entity readiness audit
+# The bulk milk tank (FarmBench individual-entity audit)
 
-**Overall verdict: Partially functional**
+Static, source-first audit of the `bulk_tank` machine ("Bulk milk tank (2000 L)")
+against `prompts/plan-prompt/equipment-13-bulk-milk-tank.md`.
+Re-derived on 2026-12-29 from the current tree; no source, test, catalog, config
+or `lat.md/` file was modified.
 
-| Result | Summary |
-|---|---|
-| Technical support | The tank is source-wired end to end: catalog identity/prices/14-day lead; one cash-accurate buy and one lease activation; a live 2,000 L collect gate; a persisted 3 °C / 4 °C / 9 °C cooling model driven by real tick and weather, a live `cooler_failure` event, `tankDumpNotice`, graded dump share, a real sale refusal and a posted dumped-milk loss; wear, service, breakdown, repair-as-time, lay-up, cold exposure, cold start, thermostat calibration, auction/relist and NAV. Two material gaps remain (below). |
-| Economic viability | **Not established.** No fixed-seed 365-day run was executed (runtime probe forbidden), and a used unit is minted at roughly 52% of its 1,100,000¢ purchase price. Neither one seed nor a generic dairy margin is claimed to prove entity profitability. |
+## Verdict
 
-One machine entity only: `bulk_tank`, display name "Bulk milk tank (2000 L)", specialist T1, `construct`, 2,000 L, 14-day lead. Milk, cooling and pickup are audited only where the tank participates; the dairy enterprise, parlor as a separate asset, feed formulation and milk marketing are out of scope.
+**Partially functional**
 
-## Audit persona, seed and horizon (recorded per prompt §2)
+- **Technical support:** the construct-capable specialist asset exists, can be
+  bought or leased with the published costs and 14-day lead, can be bound to a
+  dairy herd, runs live cooling physics with real ambient/temperature state, can
+  dump milk at 9 °C with a ledger loss, can be repaired, laid up and sold, and
+  its resale value and temperature persist in NAV and state. Six gaps stop the
+  loop from being fully closed: a fresh tank starts thermostatically "lapsed"
+  (60% cooler capacity), capacity over-run is silently truncated instead of
+  refused, the warm-tank notices point at the wrong enabling tools, there is no
+  way to unbind a tank and a lease return strands the herd, the tank never
+  accrues hours so its 100 h/500 km service and breakdown clocks are dead, and
+  tank headroom is absent from the primary observation and stale in
+  `get_machinery_status`.
+- **Economic result:** **not re-probed**. No fixed-seed 365-day dispatcher run
+  was executed (the prompt does not authorise runtime probing without explicit
+  operator approval). No profitability claim is made.
 
-| Field | Value |
-|---|---|
-| Persona | An agent shipping saleable milk profitably with one 2,000 L bulk tank over a full season, verifying every cooling tick and failure changes real milk, quality and cash state. |
-| Fixed seed | `audit-bulk-tank-2026` (chosen for this audit; deterministic, **not executed**). |
-| Ruleset | `realism_v1`, the single fixed mode in current source/docs (`lat.md/livestock.md`; `resolveRunConfig`). |
-| Opening scenario | `standard` (canonical opening, `CANONICAL_OPENING_ID`). |
-| Horizon | Day 1–365 inclusive, four phases/day (1,460 ticks). |
-| Runtime probe | **Skipped** by operator instruction. No dispatcher path was re-probed; all dynamic findings are source-verified static evidence only. |
+## Evidence classes used
 
-## Findings summary
+- `source-verified` — read from current `src/` and `lat.md/` on 2026-12-29.
+- `committed-artifact` — the committed test in
+  `tests/unit/entity-readiness/equipment-bulk-milk-tank.test.ts` and
+  `tests/unit/engine/livestock-tank-gate.test.ts` (dated evidence, not proof).
+- `historical` — prior reports in this folder were replaced; only their finding
+  IDs where re-confirmed are mentioned.
+- `runtime-probed` — none.
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| BT-HEADROOM-OBS | Medium | Open | Tank fill/headroom absent from the primary observation and `get_dairy_status` |
-| BT-REPAIR-ACCEPTS-MILK | Medium | Open | Collect selects an out-of-service/grounded tank and can still accept milk |
-| BT-USED-NAV | Medium | Open (recomputed) | Used purchase is minted at ~52% of its price (deliberate anti-flip haircut) |
+## Recorded scenario (for evidence only)
 
-Counts by severity: **Critical 0 · High 0 · Medium 3 · Low 0**.
+- Seed: none fixed (no probe executed).
+- Ruleset: `realism_v1` (the only ruleset, `resolveRunConfig`).
+- Opening scenario: `buildStartingState` (no bulk tank; 40-acre starting lease).
+- Horizon: 365 days / 4 phase ticks per day (source-only).
 
-## Stage index
+## Key findings
 
-| # | Stage document | Stage verdict |
+| Id | Severity | Summary |
 |---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
-| 2 | [Work enabled and compatibility](02-work-enabled-compatibility.md) | Fully functional |
-| 3 | [Best and worst conditions](03-field-conditions.md) | Fully functional |
-| 4 | [Settings, temperature targets and calibration](04-settings-calibration.md) | Fully functional |
-| 5 | [Operation, capacity, buffers and energy](05-operation-capacity-refuel.md) | Fully functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Partially functional |
-| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Fully functional |
-| 9 | [Interaction with the dairy enterprise it serves](09-enterprise-interaction.md) | Fully functional |
-| 10 | [Resale, auction and NAV](10-resale-auction-nav.md) | Fully functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
+| F-TANK-01 | High | Freshly delivered/leased bulk tank has no `thermostat` calibration stamp, so it starts at 60% cooler capacity and dumps milk unless the agent discovers and pays for `calibrate_equipment kind=thermostat`. |
+| F-TANK-02 | Medium | Tank capacity over-run is silently truncated in `finalizeHerdTick`; `TANK_FULL` only fires when existing occupancy is already above capacity, so a single bound herd can never see the refusal. |
+| F-TANK-03 | Medium | `NOTICE_TOOL_BY_CODE` maps `WARM_TANK` to `manage_storage` and `COOLER_FAILURE` to `repair_infrastructure_asset`, contradicting the dairy alert's `manage_dairy`. |
+| F-TANK-04 | Medium | No unbind path; lease expiry removes the tank and leaves `tankMachineId` dangling, permanently blocking collection (`COOLER_UNAVAILABLE`). |
+| F-TANK-05 | Medium | Tank never accrues engine hours or odometer; `schedule_maintenance` always returns `SERVICE_NOT_DUE` and `breakdownHazard`/`rollBreakdown` never fire for the tank. |
+| F-TANK-06 | Medium | Tank fill/headroom is missing from `buildObservation`; `get_machinery_status` reports the stale collect-time `herd.bulkTankUsedL` instead of live `bulkTankOccupancyLitres`. |
+| F-TANK-07 | Low | Dumped-milk ledger entry debits `losses` and credits `livestock_sales`, netting to zero P&L. |
+| F-TANK-08 | Low | `nextTankTempC` can drive the tank below 0 °C in winter ambient with no freeze consequence. |
+| F-TANK-09 | Low | Two authorities for the 2,000 L capacity (`tank.milkCapacityL` and hard-coded `BULK_TANK_CAPACITY_L`) can drift. |
 
-## Companion documents
+Full detail, fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regression scenarios, and "Resolved since prior audit".
-- [verification.md](verification.md) — evidence classes, sources inspected, probes (none), limits, and resolved-since-prior-audit ledger.
+## Report index
 
-Back to top.
+- [01-identity-catalog-acquisition.md](01-identity-catalog-acquisition.md)
+- [02-work-enabled-compatibility.md](02-work-enabled-compatibility.md)
+- [03-field-conditions.md](03-field-conditions.md)
+- [04-settings-calibration.md](04-settings-calibration.md)
+- [05-operation-capacity-refuel.md](05-operation-capacity-refuel.md)
+- [06-wear-service-breakdown.md](06-wear-service-breakdown.md)
+- [07-repair-parts.md](07-repair-parts.md)
+- [08-winter-layup-cold-start.md](08-winter-layup-cold-start.md)
+- [09-enterprise-interaction.md](09-enterprise-interaction.md)
+- [10-resale-auction-nav.md](10-resale-auction-nav.md)
+- [11-failure-modes-recovery.md](11-failure-modes-recovery.md)
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

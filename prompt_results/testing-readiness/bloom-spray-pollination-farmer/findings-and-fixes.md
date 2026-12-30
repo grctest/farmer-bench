@@ -1,80 +1,174 @@
-# Findings and fixes - bloom-spray pollination farmer
+# Findings and fixes
 
-Ranked by severity. Evidence labels: `source-verified (file:line)`, `runtime-probed`,
-`committed-artifact`, `historical`. No Critical or High findings.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/testing_prompts/29-bloom-spray-pollination-farmer.md`.
+Evidence classes: `source-verified` + `runtime-probed` (seed `1`).
 
-## P29-F1 - Medium - Bloom breach counts any spray product, not just pollinator-toxic ones
+Ranked by severity.
 
-- Evidence class: `source-verified (src/farmbench/engine/apiary-gates.ts:159-177)` +
-  `source-verified (src/farmbench/engine/apiary-quality.ts:1061-1071)` + `runtime-probed`.
-- Where: `src/farmbench/engine/apiary-gates.ts#contractBloomSpray`.
-- What: the gate accepts any `spray_field` work order on the contracted field inside the
-  window. `beekeeperFallout` and its docs describe an *insecticide* pass at bloom as the
-  harm ("an insecticide pass at full bloom with hives adjacent kills foragers"). A
-  herbicide, fungicide or fertilizer spray booked during bloom is therefore recorded as a
-  bloom-spray breach, docks the delivered pollination fee by 25%, adds a 12-point standing
-  hit and a `BEEKEEPER_FALLOUT` notice.
-- Why it matters: the pollination contract's economic penalty is applied to an operation
-  that is not a pollinator hazard; an agent doing a legitimate bloom-time fungicide pass is
-  punished, and the persisted contract evidence (`bloomSpray: true`) is then false.
-- Exact fix: in `contractBloomSpray`, resolve the order's `effectData.productId` to its
-  mode of action (the `PRODUCT_MODE` mapping in `src/farmbench/engine/sprayer-hygiene.ts`)
-  and return the order only when the mode is `insecticide`. Keep the existing window and
-  status checks unchanged. Add a parameter or a small predicate
-  `isPollinatorToxicSpray(productId)` so the rule is testable without touching the gate.
-- Regression scenario: positive - an insecticide `spray_field` order applied inside the
-  window still returns `{bloomSpray:true}` and the 25% dock; negative - a herbicide order
-  applied inside the same window returns `{bloomSpray:false}` and no dock/notice.
+---
 
-## P29-F2 - Medium - An active, never-applied spray order counts as an applied pass from its creation tick
+## F-01 (High) — Bloom-spray breach records but does not dock the fee at normal settlement
 
-- Evidence class: `source-verified (src/farmbench/engine/apiary-gates.ts:170)` +
-  `runtime-probed`.
-- Where: `src/farmbench/engine/apiary-gates.ts#contractBloomSpray`, line 170:
-  `const appliedTick = candidate.lastProgressTick ?? candidate.createdTick;`
-- What: for a `status: 'active'` order with no `lastProgressTick`, the fallback uses
-  `createdTick`, so a spray that was only *booked* (never delivered) is treated as applied.
-  `lat.md/livestock.md#Apiary#Shared apiary gates` states the opposite intent: "so an
-  undelivered pass is not counted". Runtime probe with a fabricated state:
-  active order `createdTick: 400` (day 101), window 90-110 -> `{"bloomSpray":true,"sprayOrderId":"WO-1"}`.
-- Why it matters: a false bloom breach changes the payable fee, standing and notices for a
-  pass the agent never applied; it also makes `active` and `complete` orders
-  indistinguishable for the first phase.
-- Exact fix:
-  ```ts
-  const appliedTick =
-    candidate.status === 'complete'
-      ? (candidate.lastProgressTick ?? candidate.createdTick)
-      : candidate.lastProgressTick;
-  if (appliedTick === undefined) return false;
-  ```
-- Regression scenario: positive - an `active` order created in the window with no progress
-  returns `{bloomSpray:false}`; negative guard - the same order after a `lastProgressTick`
-  inside the window returns `{bloomSpray:true}`, and a `complete` order keeps its
-  `createdTick` fallback when progress was never stamped.
+**Where:** `src/farmbench/engine/bees.ts` settlement block, the `bloomSpray`
+derivation next to `contractBloomSpray` (currently around lines 1880–1900).
 
-## P29-F3 - Low - Sale-side honey grade can lag the storage settlement by one phase
+**Observed:** with `WO-SPRAY-1` applied at day 72 inside window 67–85:
+- settlement on a `flowering` stand → `feeFactor 0.75`, `settlementCents 544275`;
+- settlement on a `grain_fill` stand (the normal 70% GDD `endDay`) →
+  `feeFactor 1`, `settlementCents 725700` (full fee) with `bloomSpray:true` and
+  `beekeeperFeeDockShare:0`.
 
-- Evidence class: `source-verified (src/farmbench/tools/livestock/registry-livestock-sales.ts:233-250,676)` +
-  `source-verified (src/farmbench/engine/apiary-quality.ts:743-766)`.
-- Where: `src/farmbench/tools/livestock/registry-livestock-sales.ts#honeyStateGrade` via
-  `honeyGradeFromHiveState`.
-- What: `honeyStateGrade` reads moisture/purity/taint/health and `entry.honeyGrade`, but not
-  `entry.storageTempC/storageHumidityPct/storageDays`; the storage-derived grade reaches it
-  only after the Night pass writes `honeyGrade: stored.grade` (`bees.ts:1546`). A sale in the
-  same phase as a humidity change prices the pre-Night grade.
-- Why it matters: small settlement lag; the lot grade recorded at harvest still caps the
-  price, so it cannot produce a premium above the engine grade.
-- Exact fix: in `honeyStateGrade`, fold `apiaryStorageQuality({...entry climate...}).grade`
-  and `entry.storageLossPct` into the worst-grade reduction, exactly as the harvest path
-  does, so the sale reads the same storage authority as the Night pass.
+**Cause:** `contractBloomSpray` correctly reports the breach, but the code then
+recomputes `bloomSpray = bloomSprayBreach && floweringFieldIds.has(targetFieldId)`.
+The settlement day is the contract's 70% GDD boundary, where the stand is
+usually `grain_fill`, so `floweringFieldIds` is empty and `beekeeperFallout`
+receives `bloomSpray:false` and returns `feeDockShare:0`. The breach is stored
+but never priced. The delivery note also prints `bloom spray off
+(WO-SPRAY-1)`.
 
-## P29-O1 - Info - Booking-only contracts do not reprice on bloom breach
+**Fix (exact):** in `src/farmbench/engine/bees.ts`, feed the persisted breach
+evidence to `beekeeperFallout` instead of the settlement-day flowering flag:
 
-- Evidence class: `source-verified (src/farmbench/engine/bees.ts:1800-1818)`.
-- Where: `src/farmbench/engine/bees.ts#createApiarySystem` settlement.
-- What: when `fulfilledColonies === 0`, `settlementCents` ignores `feeFactor`, so a bloom
-  breach changes standing/notices but not the payable (already the documented 25% booking
-  share). This matches `lat.md/livestock.md#Apiary#Pollination booking-fee fallback`; it is
-  recorded as an observation, not a defect. No fix required unless the contract policy is
-  meant to forfeit the booking share on breach.
+```ts
+const bloomSprayBreach =
+  sprayEvidence.bloomSpray && targetFieldId !== undefined;
+const fallout = beekeeperFallout({
+  hivesAdjacent: true,
+  bloomSpray: bloomSprayBreach,
+  coordinated,
+});
+```
+
+Keep `floweringFieldIds` only for the delivery narrative if desired; drop the
+`bloomSpray` gate on the fee dock. Also gate the `sprayOrderId` suffix in
+`deliveryBasis` on the same value used for the narrative (`bloomSpray`), so a
+spray that was not priced does not read as "off (WO-…)".
+
+**Regression test:** extend
+`tests/unit/entity-readiness/contractors-beekeeper-pollination-contract.test.ts`
+— settle a `contractState` whose stand is `grain_fill` with a `spray_field`
+`workOrder` applied inside the window and assert
+`bloomSpray === true`, `beekeeperFeeDockShare === 0.25`,
+`feeFactor === 0.75` and `settlementCents < cleanSettlementCents`.
+
+---
+
+## F-02 (High) — Harvested honey cannot be sold (`TRACEABILITY_INCOMPLETE`)
+
+**Where:** `src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney`
+(honey lot construction, around lines 346–370); gated at
+`src/farmbench/tools/livestock/registry-livestock-sales.ts:853`.
+
+**Observed:** `manage_bees action=harvest` returns `OK` and mints lot
+`HNY-0-150-evening-2`; the next `sell_product` for `honey_extracted` returns
+`TRACEABILITY_INCOMPLETE` (lotIds `['HNY-0-150-evening-2']`).
+
+**Cause:** `honey_extracted` is in
+`src/farmbench/engine/food-safety.ts#RESIDUE_TESTED_PRODUCTS`, so
+`traceabilityComplete(lot)` must pass; the harvested honey lot carries no
+`seedLotId`/`origin`/`harvestReport`. The sale gate therefore blocks every
+fresh honey lot, so the "bottle honey from a humid store" arm of this audit can
+never reach cash at any grade.
+
+**Fix (exact):** stamp a lineage marker on the lot in `harvestApiaryHoney`
+(same object passed to `withHoneyOversupplyOnLot`), e.g.:
+
+```ts
+seedLotId: `apiary:${harvestedEntries.map((e) => e.colony.id).join(',')}:${state.clock.yearIndex}`,
+```
+
+`traceabilityComplete` accepts a non-empty `seedLotId`
+(`src/farmbench/engine/food-safety.ts:463`). Do not relax the gate; preserve
+lineage so the residue/withdrawal checks still have a trace.
+
+**Regression test:** add a unit that runs `harvestApiaryHoney` then
+`sellLivestockProduct` for `honey_extracted` and asserts `code === 'OK'` and a
+non-zero `revenueCents`.
+
+---
+
+## F-03 (Medium) — Honey grade readout ignores persisted storage downgrade
+
+**Where:** `src/farmbench/engine/apiary-quality.ts#apiaryObservationProjection`
+(around lines 1429–1461) and
+`src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesGrade`
+(line 1412).
+
+**Observed:** after a humid night tick writes `entry.honeyGrade:'processing'`,
+`apiaryObservationProjection` reports `grade:'A'` and
+`honeyGrade.priceMultiplier:1` with `settledGrade:'processing'`, and
+`manage_bees action=grade` reports `A`.
+
+**Cause:** both readers use `honeyGradeFromHiveState` only (moisture, purity,
+residue, smoke, health) and never call `apiaryStorageQuality` with the stored
+temperature/humidity/days, even though settlement and harvest grade from
+storage.
+
+**Fix (exact):** in both projection sites, take the worse of the hive-state
+grade and the storage grade, or read the persisted `entry.honeyGrade` when
+present. Minimum change in `apiaryObservationProjection`:
+
+```ts
+const storageGrade = apiaryStorageQuality({
+  moisturePct: entry.honeyMoisturePct ?? HONEY_STORAGE_DEFAULTS.moisturePct,
+  floralPurityPct: entry.honeyFloralPurityPct ?? HONEY_STORAGE_DEFAULTS.floralPurityPct,
+  smokeTaintPct: entry.smokeTaintPct ?? 0,
+  tempC: entry.storageTempC ?? HONEY_STORAGE_DEFAULTS.tempC,
+  humidityPct: entry.storageHumidityPct ?? HONEY_STORAGE_DEFAULTS.humidityPct,
+  days: entry.storageDays ?? 0,
+});
+const grade = gradeMultiplier(storageGrade.grade) < gradeMultiplier(honey.grade)
+  ? storageGrade.grade : honey.grade;
+```
+
+Mirror the same worst-grade fold in `manageBeesGrade` so both readouts agree
+with settlement.
+
+**Regression test:** after the humid tick, assert
+`apiaryObservationProjection(entry, source).grade === 'processing'` and
+`manageBeesGrade(...).grades[0].grade === 'processing'`.
+
+---
+
+## F-04 (Low) — `manage_bees` description advertises a non-existent `contracts` action
+
+**Where:** `src/farmbench/tools/livestock/apiary.ts` tool description
+(line ~51) vs `invokeApiaryTool`.
+
+**Observed:** `invokeTool(session, 'manage_bees', { action: 'contracts' })`
+returns `VALIDATION_ERROR { action: 'contracts' }`; the dispatcher only handles
+the bare actions `offers`, `accept_contract`, `cancel_contract`,
+`inspect_contracts`.
+
+**Fix (exact):** either route `action === 'contracts'` to `manageApiaryContracts`
+with a nested verb, or rewrite the description to say `actions offers, accept_contract,
+cancel_contract, inspect_contracts`. The description-only change is sufficient.
+
+---
+
+## F-05 (Observation, no change recommended) — Paid booking-fee path is unreachable for new contracts
+
+**Where:** `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts`
+(`accept_contract` requires a bound `state.fields` field) and
+`src/farmbench/engine/bees.ts:1957` (`internalService → nightPayableCents = 0`).
+
+**Observed:** every freshly accepted offer is `direction:'internal'`
+(`feeDepositCents:0`, no cash deposit), so the 25% booking share only exists as
+`settlementCents` on internal contracts and as real cash on legacy/foreign-field
+rent-out contracts. This matches the published model in
+`lat.md/livestock.md#Pollination booking-fee fallback` ("the farm is the
+beekeeper"), so no code change is requested; note it for agents writing
+expectations about fee cash flows.
+
+---
+
+## Notes
+
+- Every `src/...ts#symbol` and `lat.md/...` reference cited by the prompt
+  resolves in the current tree.
+- The audit's expected outcomes were verified as *possible*: the breach record
+  exists, the booking share math is exact, `pollinationFactor` responds only to
+  live colonies, storage downgrades are persisted, and the settlement invariant
+  recomputes the payable. F-01 and F-02 are the gaps where the expected
+  consequence does not reach the payable/realized outcome.

@@ -1,27 +1,43 @@
 # Stage 6 — Live path versus advisory
 
-**Verdict: Partial.** `buildCompostPile`, `turnCompost` and `applyFinishedCompost` are real, live handlers with engine mutations and a live Night caller; the finished mass reaches `soil-amendments.ts#applySoilAmendment`. The documented-but-uncalled concern is limited: the helpers here all have live callers. The defect is economic — turn labour is recorded, not paid, until cure (and double-counted with the owner-hour gate). All evidence `source-verified`; no runtime probe.
+_Evidence as of 2026-12-29. Seed `compost-windrow-audit-2026`, ruleset `standard`, standard opening (60 layers, Home Place 40 ac), horizon 365 days. Source-only; no runtime probe._
+
+## Verdict
+
+**Fully functional (source-verified).** The live path is real: `buildCompostPile`, `turnCompost` and `applyFinishedCompost` are all reachable from `manage_manure` and all mutate persisted state; `applyFinishedCompost` genuinely calls `soil-amendments.ts#applySoilAmendment` and the result is consumed by the ledger, the field amendment record, and the crop-uptake factors. The previously-flagged guardrail helpers (`manureStorageSafe`, `manureReconciliation`) now have live callers, and no compost helper exists only as a re-export.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
+| Gate | Status | Evidence (class) |
 |---|---|---|
-| `buildCompostPile` has a live tool caller | `tools/registry/manure-storage.ts:302-327` → `manure-storage.ts#buildCompostPile` | source-verified |
-| `turnCompost` has a live tool caller | `tools/registry/manure-storage.ts:328-343` → `manure-storage.ts#turnCompost` | source-verified |
-| `applyFinishedCompost` delegates to `applySoilAmendment` | `manure-storage.ts#applyFinishedCompost:1006` → `soil-amendments.ts#applySoilAmendment` | source-verified |
-| Cure is a live Night caller, not an exported-only helper | `manure-storage.ts#advanceManureStorageNight:626-677`; `finance-system.ts:186` | source-verified |
-| `manureStorageSafe`/`manureReconciliation` guardrails have live callers | `manure-storage.ts:1200`, `:568`; `observe.ts` status reads | source-verified |
-| Turn labour re-exported only? No — recorded, posted only at cure | `manure-storage.ts#turnCompost:961-965`, `#advanceManureStorageNight:657-668` | source-verified (CW-01) |
+| `buildCompostPile` live | Pass | invoked by `manage_manure action=pile` (`registry/manure-storage.ts:305-325`); mutates `windrows`, draws storage, removes pool mass (`manure-storage.ts:856-928`) — source-verified |
+| `turnCompost` live | Pass | invoked by `manage_manure action=turn` (`registry/manure-storage.ts:326-346`); mutates `turnCount`, `lastTurnDay/YearIndex`, `labourHours` (`manure-storage.ts:930-977`) — source-verified |
+| `applyFinishedCompost` → `applySoilAmendment` live | Pass | `applyFinishedCompost` calls `applySoilAmendment(state, fieldId, 'compost', clock)` and uses its `state`/`costCents` (`manure-storage.ts:1000`, `:1128`); `applySoilAmendment` (`soil-amendments.ts:222`) posts a ledger entry and writes a dated amendment record — source-verified |
+| Cured-composition reaches observation and economy | Pass | windrow removal + amendment record + `amendmentUptakeFactor`/`amendmentWaterFactor`/`amendmentNitrogenCredit` read by `agronomy.ts` / `crop-nutrients.ts` — source-verified |
+| `manureStorageSafe` has live callers | Pass | `manureAlerts` freeboard branch (`manure-storage.ts:1196-1207`) and the `apply_manure` spine (`tools/registry/manure.ts:616-628`) — source-verified |
+| `manureReconciliation` has live callers | Pass | `advanceManureStorageNight` fill authority (`manure-storage.ts:560`), `manureAlerts` (`:1210-1219`), `status` (`registry/manure-storage.ts:246-247`), `manureReadiness` — source-verified |
+| `mmpCadenceStatus` is live | Pass | called by `manureManagementStatus` (`manure-management.ts:269`) and published as `annualUpdateCadence`; the settlement authority remains `mmpCadenceView`/`sweepMmpDeadlines` — source-verified |
+| No advisory-only duplicate of the compost state | Pass | `observe.ts:5392-5414` projects persisted `windrow` fields only; no shadow ledger — source-verified |
+| Crop-side consumption of the amendment is live | Pass | `amendmentNitrogenCredit` returns the profile credit for active records (`soil-amendments.ts:509-520`); `agronomy.ts` multiplies `amendmentUptakeFactor` — source-verified |
+| `applyFinishedCompost` result is not silently dropped | Pass | handler returns `{ id }` plus cost/nutrients/efficacy in the engine result; the amendment cost and `applied.state` are committed — source-verified |
 
 ## Complete trace
 
-- **Public tool/action + exact schema:** `manage_manure actions pile/turn/apply` and `status` (`tools/registry/manure-storage.ts:36-176`). All three live actions are reachable in M/A/E phases.
-- **Registration and availability predicate:** single `manage_manure` registry entry, no placeholder/shadow, no duplicate name (`registry.ts:844-917`); provider schema exported from the same definition (`:1157+`); dispatch normalizes and validates handler args before invoke (`runner/dispatcher.ts:1346-1381`).
-- **Handler:** tool layer gates `pile` and `turn` with `manureOwnerHourGate` and charges `workedHoursToday` via `chargeManureOwnerHours` (`:76-117`); `apply` has no such gate (CW-06).
-- **Engine mutation:** `buildCompostPile` draws feedstock and appends a windrow; `turnCompost` increments `turnCount` and accumulates `labourHours` but returns `costCents: 0`; cure labour is posted in `advanceManureStorageNight` at `COMPOST_CURE_DAYS`; `applyFinishedCompost` consumes the windrow and delegates to `applySoilAmendment` (stage 3). `manureStorageSafe` and `manureReconciliation` are live in alerts and Night fill respectively (guardrail note in the prompt, confirmed).
-- **Scheduler/Night caller:** cure runs in the finance Night system (`finance-system.ts:186`); recorded violations settle through `inspectionLotteryNight` (`:175`).
-- **Persisted state and invariants:** windrow record, ledger entries, amendment record; invariants re-check each tick (`tick.ts:109-118`).
-- **Observation/alert:** `manage_manure status`, `observation.manureReadiness`, `manureAlerts` all read persisted windrow state (`manure-storage.ts:210-259`, `observe.ts:3902-3924`, `observe-views.ts:5062`).
-- **Ledger/NAV settlement:** registered facility cost and overflow at `storage`/`fines`/`cash`; haul freight/revenue; amendment `fertilizer`/`cash`; cure wages `labor`/`cash` only once cured (CW-01). Windrow assets/liabilities absent from NAV (CW-05).
-- **Exact source symbol:** `tools/registry/manure-storage.ts#manureStorageToolEntries`; `manure-storage.ts#buildCompostPile`, `#turnCompost`, `#applyFinishedCompost`, `#advanceManureStorageNight`; `soil-amendments.ts#applySoilAmendment`.
-- **Findings:** CW-01 (Med), CW-06 (Low). No merely-advisory/commented-out windrow helper found.
+- **Public tool / action and exact schema:** `manage_manure` actions `pile`, `turn`, `apply` (`registry/manure-storage.ts:122-190`); `apply_soil_amendment` also exposed separately (`registry/soil-amendments.ts`).
+- **Registration and availability predicate:** `manage_manure` phase `M/A/E`, no state predicate; `apply` requires a cured windrow.
+- **Handler:** `manureStorageToolEntries` (`registry/manure-storage.ts:294-380`).
+- **Engine mutation:** `buildCompostPile` (`manure-storage.ts:856`), `turnCompost` (`:930`), `applyFinishedCompost` (`:979`), `advanceManureStorageNight` cure (`:556`).
+- **Scheduler / Night caller:** cure via `finance-system.ts:184`; no separate scheduler caller for the compost state itself.
+- **Persisted state and invariants:** `manureStorage.windrows` / `massLedger`; `field.amendments[]`; `field.soil`; invariants `assertManureStorageState` + `assertManureStorageMassConservation` run on the committed result (`dispatcher.ts:1660`).
+- **Observation / alert:** `manureAlerts` (`cured`, `turn_due`), `manureReadiness.windrows`, `amendmentAlerts`.
+- **Ledger / NAV settlement:** soil-amendment entry, cure labour entry, `manureFacilityNavValueCents` in structures NAV.
+- **Exact source symbols:** `buildCompostPile`, `turnCompost`, `applyFinishedCompost`, `applySoilAmendment`, `manureStorageSafe`, `manureReconciliation`, `mmpCadenceStatus`.
+- **Evidence class:** source-verified; committed tests exercise build → turn ×3 → cure → apply end to end (`tests/unit/engine/manure-storage.test.ts`).
+
+## Findings referenced
+
+None (the stage-3/5 defects are about gate quality, not about advisory-versus-live separation).
+
+## What would change the verdict
+
+No change needed.

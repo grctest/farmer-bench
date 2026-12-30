@@ -1,0 +1,493 @@
+{
+  "seed": "1",
+  "year": {
+    "openingStateHash": "05f4e207cc50c37cb50d3d7670b796df3d6a253896de6602945275403f490c29",
+    "openingNav": {
+      "navCents": 22137700,
+      "navBasis": "holding"
+    },
+    "openingClock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0
+    },
+    "saturatedPhases": [
+      {
+        "expectedPhase": "morning",
+        "startedAt": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "morning",
+          "ticks": 0
+        },
+        "endedClock": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "afternoon",
+          "ticks": 1
+        },
+        "calls": [
+          {
+            "call": 1,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 1,
+            "roundsLeft": 9,
+            "phaseClosed": null
+          },
+          {
+            "call": 2,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 2,
+            "roundsLeft": 8,
+            "phaseClosed": null
+          },
+          {
+            "call": 3,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 3,
+            "roundsLeft": 7,
+            "phaseClosed": null
+          },
+          {
+            "call": 4,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 4,
+            "roundsLeft": 6,
+            "phaseClosed": null
+          },
+          {
+            "call": 5,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 5,
+            "roundsLeft": 5,
+            "phaseClosed": null
+          },
+          {
+            "call": 6,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 6,
+            "roundsLeft": 4,
+            "phaseClosed": null
+          },
+          {
+            "call": 7,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 7,
+            "roundsLeft": 3,
+            "phaseClosed": null
+          },
+          {
+            "call": 8,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 8,
+            "roundsLeft": 2,
+            "phaseClosed": null
+          },
+          {
+            "call": 9,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 9,
+            "roundsLeft": 1,
+            "phaseClosed": null
+          },
+          {
+            "call": 10,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 10,
+            "roundsLeft": 0,
+            "phaseClosed": {
+              "reason": "round_budget_exhausted",
+              "phase": "morning",
+              "nextPhase": "afternoon",
+              "queuedWorkOrderIds": [],
+              "unfinishedWorkOrderIds": []
+            }
+          }
+        ]
+      },
+      {
+        "expectedPhase": "afternoon",
+        "startedAt": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "afternoon",
+          "ticks": 1
+        },
+        "endedClock": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "evening",
+          "ticks": 2
+        },
+        "calls": [
+          {
+            "call": 1,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 1,
+            "roundsLeft": 9,
+            "phaseClosed": null
+          },
+          {
+            "call": 2,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 2,
+            "roundsLeft": 8,
+            "phaseClosed": null
+          },
+          {
+            "call": 3,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 3,
+            "roundsLeft": 7,
+            "phaseClosed": null
+          },
+          {
+            "call": 4,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 4,
+            "roundsLeft": 6,
+            "phaseClosed": null
+          },
+          {
+            "call": 5,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 5,
+            "roundsLeft": 5,
+            "phaseClosed": null
+          },
+          {
+            "call": 6,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 6,
+            "roundsLeft": 4,
+            "phaseClosed": null
+          },
+          {
+            "call": 7,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 7,
+            "roundsLeft": 3,
+            "phaseClosed": null
+          },
+          {
+            "call": 8,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 8,
+            "roundsLeft": 2,
+            "phaseClosed": null
+          },
+          {
+            "call": 9,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 9,
+            "roundsLeft": 1,
+            "phaseClosed": null
+          },
+          {
+            "call": 10,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 10,
+            "roundsLeft": 0,
+            "phaseClosed": {
+              "reason": "round_budget_exhausted",
+              "phase": "afternoon",
+              "nextPhase": "evening",
+              "queuedWorkOrderIds": [],
+              "unfinishedWorkOrderIds": []
+            }
+          }
+        ]
+      },
+      {
+        "expectedPhase": "evening",
+        "startedAt": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "evening",
+          "ticks": 2
+        },
+        "endedClock": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "morning",
+          "ticks": 4
+        },
+        "calls": [
+          {
+            "call": 1,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 1,
+            "roundsLeft": 9,
+            "phaseClosed": null
+          },
+          {
+            "call": 2,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 2,
+            "roundsLeft": 8,
+            "phaseClosed": null
+          },
+          {
+            "call": 3,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 3,
+            "roundsLeft": 7,
+            "phaseClosed": null
+          },
+          {
+            "call": 4,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 4,
+            "roundsLeft": 6,
+            "phaseClosed": null
+          },
+          {
+            "call": 5,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 5,
+            "roundsLeft": 5,
+            "phaseClosed": null
+          },
+          {
+            "call": 6,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 6,
+            "roundsLeft": 4,
+            "phaseClosed": null
+          },
+          {
+            "call": 7,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 7,
+            "roundsLeft": 3,
+            "phaseClosed": null
+          },
+          {
+            "call": 8,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 8,
+            "roundsLeft": 2,
+            "phaseClosed": null
+          },
+          {
+            "call": 9,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 9,
+            "roundsLeft": 1,
+            "phaseClosed": null
+          },
+          {
+            "call": 10,
+            "code": "OK",
+            "status": "ok",
+            "roundsUsed": 10,
+            "roundsLeft": 0,
+            "phaseClosed": {
+              "reason": "round_budget_exhausted",
+              "phase": "evening",
+              "nextPhase": "morning",
+              "queuedWorkOrderIds": [],
+              "unfinishedWorkOrderIds": []
+            }
+          }
+        ]
+      }
+    ],
+    "workOrder": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "roundsUsed": 1,
+      "roundsLeft": 9,
+      "phaseClosed": null,
+      "stateHash": "65062840b893dac5684a87076e3d96a260fa404f1931ecee66d1fc843eb4bcea",
+      "data": {
+        "id": "WO-001",
+        "operation": "till",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "machineId": null,
+        "operatorId": null,
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 4,
+        "status": "proposed",
+        "progressPct": 0,
+        "totalDistanceKm": 28.166,
+        "remainingDistanceKm": 28.166,
+        "areaRateAcH": 7.116634986335999,
+        "startedTick": null,
+        "lastProgressTick": null,
+        "lastProgressHours": 0,
+        "pausedReason": null,
+        "pausedDay": null,
+        "pausedYearIndex": null
+      }
+    },
+    "workOrderId": "WO-001",
+    "workOrderStatus": "proposed",
+    "workOrdersAfterProposal": 1,
+    "totalSimulatedDaysFromSleeps": 360,
+    "sleepWaypoints": [
+      {
+        "index": 0,
+        "code": "OK",
+        "clock": {
+          "yearIndex": 0,
+          "day": 32,
+          "phase": "morning",
+          "ticks": 124
+        },
+        "simulatedDays": 30,
+        "wakeReason": {
+          "reason": "completed"
+        }
+      },
+      {
+        "index": 5,
+        "code": "OK",
+        "clock": {
+          "yearIndex": 0,
+          "day": 182,
+          "phase": "morning",
+          "ticks": 724
+        },
+        "simulatedDays": 30,
+        "wakeReason": {
+          "reason": "completed"
+        }
+      },
+      {
+        "index": 11,
+        "code": "OK",
+        "clock": {
+          "yearIndex": 0,
+          "day": 362,
+          "phase": "morning",
+          "ticks": 1444
+        },
+        "simulatedDays": 30,
+        "wakeReason": {
+          "reason": "completed"
+        }
+      }
+    ],
+    "fourDaySleep": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "roundsUsed": 0,
+      "roundsLeft": 10,
+      "phaseClosed": null,
+      "stateHash": "3ef20deefff4949a1cd72b91ab089be8edc2a98c6900e0174911ca82c8cb5b09",
+      "sleep": {
+        "days": 4,
+        "interrupt": "none",
+        "wouldWakeNow": false,
+        "wakeTriggers": [],
+        "requestedDays": 4,
+        "simulatedDays": 4,
+        "reflectionsSkipped": 0,
+        "wakeReason": {
+          "reason": "completed"
+        },
+        "quietDay": false
+      }
+    },
+    "clockBeforeFinalPhases": {
+      "yearIndex": 1,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 1460
+    },
+    "finalPhases": [
+      {
+        "index": 0,
+        "code": "OK",
+        "clock": {
+          "yearIndex": 1,
+          "day": 1,
+          "phase": "afternoon",
+          "ticks": 1461
+        }
+      },
+      {
+        "index": 1,
+        "code": "OK",
+        "clock": {
+          "yearIndex": 1,
+          "day": 1,
+          "phase": "evening",
+          "ticks": 1462
+        }
+      },
+      {
+        "index": 2,
+        "code": "OK",
+        "clock": {
+          "yearIndex": 1,
+          "day": 2,
+          "phase": "morning",
+          "ticks": 1464
+        }
+      }
+    ],
+    "finalClock": {
+      "yearIndex": 1,
+      "day": 2,
+      "phase": "morning",
+      "ticks": 1464
+    },
+    "finalStateHash": "3eb7b385b8d84d71da6c0353a5ecef2db2daf890466b054080b708766b4a41d1",
+    "finalNav": {
+      "navCents": 22191700,
+      "navBasis": "holding"
+    },
+    "invariantsPassed": true,
+    "persisted": {
+      "snapshotCount": 1465,
+      "lastSnapshotTick": 1464,
+      "transcriptEntryCount": 46,
+      "dayLogCount": 1464
+    },
+    "finalWorkOrders": [
+      {
+        "id": "WO-001",
+        "status": "proposed",
+        "operation": "till"
+      }
+    ]
+  }
+}

@@ -1,32 +1,88 @@
-# Stage 4 — Timeliness
+# 04 — Timeliness
 
-**Question:** do `advisedLagDays` and `advisedVisitCostCents` reflect a real, paid-for reduction in lag (and fee)?
+Question: do `advisedLagDays` and `advisedVisitCostCents` reflect a real, paid-for reduction in lag and visit cost?
 
-## Documented contract
+## Contract
 
-`lat.md/information-programs.md#Sensors and subscriptions`: "`advisedVisitCostCents` waives a covered source's fee, `advisedLagDays` takes the largest covered lag reduction"; subscriptions are prepaid 365-day services. `lat.md/information-programs.md#Information dating`: all artifacts share the inclusive 365-day `infoNotExpired` predicate.
+`lat.md/information-programs.md#Sensors and subscriptions` says
+`[[src/farmbench/engine/info-subscriptions.ts#advisedLagDays]]` plus
+`[[src/farmbench/engine/info-subscriptions.ts#advisedVisitCostCents]]` charge
+for timeliness; `advisedVisitCostCents` waives a covered source's fee and
+`advisedLagDays` takes the largest covered lag reduction. Both are scoped to
+subscriptions whose `coveredSourceIds` include the source.
 
-## Traced live chain
+## Live caller chain
 
-- `src/farmbench/engine/info-subscriptions.ts#advisedLagDays` (lines 194–208) filters active subscriptions by `coveredSourceIds.includes(sourceId)`, takes the **maximum** `lagReductionDays` (documented as "largest covered lag reduction"), and returns `max(0, lagDays - reduction)`.
-- `src/farmbench/engine/info-subscriptions.ts#advisedVisitCostCents` (lines 176–186) returns 0 when any active subscription covers `sourceId`, else the published fee.
-- Both are called only from `src/farmbench/tools/registry/info-advice.ts#get_advice`:
-  - `advisedVisitCostCents` at line 446 → `visitCostCents`; feeds the `INSUFFICIENT_FUNDS` gate (488), the ledger posting (628–647), and the reported `costCents` / `subscriptionWaiver` (736–738).
-  - `advisedLagDays` at line 539 → `lagDays`; feeds `stalenessMultiplier = 1 + lagDays*0.15` (580) and `makePendingAdviceRequest({ lagDays })` (649–679), which sets `dueAt = addInfoDays(current, lagDays)` (`src/farmbench/engine/market-advice.ts#makePendingAdviceRequest`, line 328).
-- Concrete effects at `--seed 1` source values: `market_analyst` published `lagDays=1` (`info-network.ts` line 118), covered by `market_news` (`lagReductionDays=1`) → effective lag **0**, signal due the same day; `crop_consultant` `lagDays=1`, covered by `agronomy_service` (`lagReductionDays=1`) → **0**. `paid_weather_service` `lagDays=0` and weather_premium `lagReductionDays=0` → unchanged (fidelity + fee waiver only). `farm_lender` `lagDays=2`, advisory_desk `lagReductionDays=0` → unchanged.
-- Fee waiver is real: `market_analyst` 50,000¢ → 0 under `market_news`; `crop_consultant` 15,000¢ → 0 under `agronomy_service`; `paid_weather_service` 2,000¢ → 0 under `weather_premium`. `advisory_desk` covers only `farm_lender` and `equipment_dealer`, whose published fees are already 0 (info-network.ts lines 93–111), so its waiver is vacuous (see F5).
-- Delivery is live: `advanceAdviceNight` (`src/farmbench/engine/market-advice.ts#advanceAdviceNight`, lines 355–479) resolves requests whose `dueAt <= current` and stores decision-usable `deliveredSignals`. It is invoked on every Night by `src/farmbench/engine/finance-system.ts` line 185, inside the canonical night subsystem chain.
+- `advisedLagDays` — `info-advice.ts:571` (the `get_advice` request path) →
+  `makePendingAdviceRequest` (`market-advice.ts:346`) computes
+  `dueAt = addInfoDays(current, lagDays)` (`market-advice.ts:361`) →
+  `advanceAdviceNight` (`finance-system.ts:183` → `market-advice.ts:394`)
+  resolves requests whose `dueAt <= current`. It is also reported per read in
+  `observe.ts:5789`.
+- `advisedVisitCostCents` — `info-advice.ts:478` (the cash gate and ledger
+  posting amount), `info-advice.ts:404` (the `sources[].coveredBySubscription`
+  flag), and `observe.ts:5795` (the retained-read display).
 
-## What works
+## Runtime probe (seed 1)
 
-Lag reduction changes the actual delivery date (`dueAt`) of a staged, decision-usable signal and the staleness term of its noise; the covered-source fee waiver changes the amount actually posted to the ledger. Both are derived from persisted subscription records and the closed catalog, never caller-supplied.
+`probes/probe-subscription-loop.seed1.out`:
 
-## What is broken / missing
+| Case | `lagDays` | `dueAt` | delivered after one night | `costCents` |
+|---|---|---|---|---|
+| `market_analyst` price, no subscription | `1` | day 2 | no | `50,000` |
+| same, with `market_news` | `0` | day 1 | yes, signal `476.92 ± 116.25` | `0` (`subscriptionWaiver: true`) |
 
-- **F2 (LOW):** lag reduction is invisible on the main orientation surface: `observe.ts#buildObservation.availableSubscriptions` (lines 4145–4152) and `info-value.ts#pricing.subscriptions` (180–186) omit `lagReductionDays`; the `subscribe` tool description (info-economy.ts lines 473–474) says only "reduce observation noise, may waive covered advice visit fees, and cost cash plus setup time" — it never mentions lag. Only `get_subscriptions` exposes the full catalog (info-economy.ts line 603). The mechanic is live but under-advertised to the agent.
-- **F5 (INFO):** `advisory_desk`'s documented fee waiver has no economic effect because both of its covered sources already cost 0; its value is fidelity only.
-- Prior "lag reductions do not stack" concern is **not** a defect: the doc explicitly says "largest covered lag reduction" and the code implements the maximum. See "Resolved since prior audit" in findings-and-fixes.md.
+The `dueAt` difference is honored by the night sweep: the subscribed signal is
+persisted on day 1, the unsubscribed one waits for day 2 (the second-day
+snapshot in `adviceWithoutSubscription.chosenDeliveredSignal` shows
+`observedAt: day 2`).
 
-## How to fix
+`crop_consultant` yield visit (`probes/probe-subscription-loop.seed1.out` →
+`costSettlement`): uncovered `costCents: 15000`, `subscriptionWaiver: false`;
+with `agronomy_service` `costCents: 0`, `subscriptionWaiver: true`,
+`publishedCostCents: 15000`.
 
-Add `lagReductionDays` and state-derived `waivedVisitCostCents` to the observation/pricing surfaces and to the `subscribe` tool description. If tier differentiation matters, either give `advisory_desk` a covered source with a nonzero fee or reword its description to "fidelity bundle" rather than implying a fee waiver.
+Catalog truth (source):
+
+| Offer | Cost | Covered sources | `lagReductionDays` | Source lag |
+|---|---|---|---|---|
+| `market_news` | 24,000c | `market_analyst` | 1 | 1 |
+| `weather_premium` | 18,000c | `paid_weather_service` | 0 | 0 |
+| `agronomy_service` | 42,000c | `crop_consultant` | 1 | 1 |
+| `advisory_desk` | 60,000c | `farm_lender`, `equipment_dealer` | 0 | 2 / 0 |
+
+## What works and what is missing
+
+Works: for the two offers that declare a lag reduction, the reduction is real,
+delivered on the correct night, and is correctly withheld from uncovered
+sources (the existing test at
+`tests/unit/entity-readiness/contractors-paid-weather-service.test.ts:322–333`
+asserts `agronomy_service` reduces `crop_consultant` lag and `weather_premium`
+does not reduce `market_analyst` lag).
+
+Missing / bounded:
+
+- **F-07 (Low)** — Timeliness is offered by only 2 of the 4 subscriptions.
+  `advisory_desk` covers `farm_lender` (source lag 2) with
+  `lagReductionDays: 0`, so the paid "timeliness" claim is partial.
+- **F-05 (Medium)** — `advisory_desk` also charges 60,000c to waive fees on two
+  sources that are already `0c` per visit, so its fee-waiver benefit is nil.
+- `weather_premium` has `lagReductionDays: 0` because the weather source lag is
+  already 0; its timeliness promise is not applicable, and its advice path is
+  blocked by F-01.
+
+## Verdict
+
+**Works for covered sources, with catalog gaps.** The lag and fee machinery is
+live and produces an observable, paid-for difference. It does not apply to two
+of the four offers and the `advisory_desk` fee waiver is vacuous.
+
+## Evidence class
+
+- `doc-verified` — `lat.md/information-programs.md#Sensors and subscriptions`.
+- `source-verified` — `info-subscriptions.ts#advisedLagDays`,
+  `#advisedVisitCostCents`, `src/farmbench/engine/market-advice.ts:346–375`,
+  `finance-system.ts:183`, `info-advice.ts:478,571`.
+- `runtime-probed` — `probes/probe-subscription-loop.seed1.ts`,
+  `probes/probe-subscription-variants.seed1.ts` (seed 1).
+

@@ -1,60 +1,53 @@
-# Stage 3 — Pivot A: add an enterprise
+# 03 — Pivot A: add an enterprise
 
-**Header:** seed `1` (declared, not executed) · ruleset `realism_v1` · opening `standard` · horizon 365 days / 1,460 ticks · source-only audit, runtime not re-probed.
+## Evidence header
 
-**Stage verdict: Functional (source-verified).** All three named entry points are
-registered once, are reachable without hidden state, mutate real state, activate
-the right domain, and are advanced by a system that is always present in the
-session system set. The exit half of the apiary pivot is a different story and
-is audited in Stage 5 (AS-01).
+- Seed `--seed 1` (planned), ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks.
+- Evidence class: `source-verified` (no runtime probe).
 
-## Evidence matrix
+## Scope
 
-| Gate | Public tool / action | Schema & registration | Handler (source symbol) | Engine mutation / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Evidence class | Verdict |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Exposed | `manage_bees action=establish` | `apiaryToolEntries` (`tools/livestock/apiary.ts`), order 82, apiary domain, phase `M/A/E` | `manageBees` → `manageBeesCore` (`tools/livestock/registry-livestock-bees.ts`) | Appends a colony, allocates `B-<n>` from `allocateColonyId`, stores `apiaryColonyHighWater` | Invariant `assertApiaryContracts` + livestock validators; `miteLevel` 0..1, `placementFactor` 0..2 | `get_apiary_quality`, `manage_bees action=inspect`, observation gains `apiary` domain | Debit `apiary`, credit `cash` for `hive_value_cents` | source-verified | Exposed / Executed |
-| Reachable | `manage_bees establish` | No `prerequisite`, no `available` predicate, no dry-run-only gate | `manageBeesCore` checks catalog apiary rules, `max_colonies`, cash | No herd or apiary required first | Opening `apiary: []`; first establish passes | `INSUFFICIENT_FUNDS` names `borrow_operating_line`; `CAPACITY_EXCEEDED` names `maxColonies` | Cash ≥ hive value | source-verified | Reachable |
-| Effective | `manage_bees establish` | — | `createApiarySystem` (`engine/bees.ts`) is in the apiary tick slot whenever the catalog apiary option exists | Apiary system runs each phase in its canonical slot (`CANONICAL_SYSTEM_ORDER` has `apiary` between `livestock` and `aquaculture`) | `activeDomains` adds `apiary` and `bees` as soon as `state.apiary.length > 0` | Observation `domains`/`capabilities` update on the next read | Colony value enters the apiary NAV bucket | source-verified | Effective |
-| Exposed / Reachable | `buy_livestock` | `livestockToolEntries` (`tools/livestock/livestock.ts`), order 81.1, livestock domain, `M/A/E`; hand-written TypeBox schema with species enum excluding `bees` | `buyLivestock` (`tools/livestock/registry-livestock-sales.ts`) | Adds/merges herd records, stamps `herdIdHighWater`, posts cash and livestock value, adds 3-day starter feed/water | `assertLivestock` (non-negative reserves, health 0..100, sow cap), `HERD_HOUSING_CAPS`/`HERD_CAPACITY_CAPS`, housing occupancy | `get_herd_status`, observation herd rows | Balanced ledger entry; herd value enters livestock NAV | source-verified | Effective |
-| Reachable | `buy_livestock` | Not in `LIVESTOCK_ONLY_TOOLS` (`tools/registry.ts`) | `buyLivestock` | Opening already has `H-001` (60 layers), so the livestock domain is active anyway | Species cap checked before any ledger write | `HOUSING_CAP_EXCEEDED` / `WORKING_DOG_LIMIT_EXCEEDED` | Cash gate | source-verified | Reachable |
-| Exposed / Reachable | `manage_poultry action=register` | `poultryToolEntries` (`tools/registry/poultry.ts`), livestock domain, `M/A/E`; closed schema with action-specific `allOf` branches | `registerPoultryCycle` (`engine/poultry.ts`) | Writes the optional `poultryCycle` seam on a layer/broiler herd | `assertPoultryState`; incubator batches capped at 12, pipeline-only cap | `poultryNextActions` merged into observation | No direct cash | source-verified | Effective with an existing flock |
-| Observable / Recoverable | all three | Envelope carries `stateHash`, `navCents`, `roundsUsed/Left` | Dispatcher commits only the returned state | Rejection leaves state unchanged | `assertDomainCapabilities` runs at `createRun`, not per tick | Codes are specific (`UNKNOWN_SPECIES`, `VALIDATION_ERROR`, `CAPACITY_EXCEEDED`) | No silent mint | source-verified | Functional |
+`manage_bees action=establish`, `manage_poultry` with a registered action, or `buy_livestock`;
+verify new state presence activates the correct domain and that the next tick simulates it. Do not
+assume all enterprise tools are un-gated.
 
-## Trace
+## End-to-end trace
 
-1. **Bee pivot.** From the standard opening `state.apiary` is empty, so
-   `activeDomains` does not include `apiary`/`bees`. `manage_bees` has no
-   prerequisite, so `establish` is callable immediately. The handler requires
-   the apiary catalog (present in every session through
-   `createSession → catalogSystemOptions`/`apiary`), checks colony capacity and
-   cash, allocates a monotonic colony id, posts `apiary`/`cash`, and returns a
-   state with one colony. On the next `get_observation`, `domains` contains
-   `apiary` and `bees`; on the next tick, `createApiarySystem` (assembled in
-   `createStandardSystems` whenever the apiary catalog option exists) advances
-   the colony.
-2. **Livestock pivot.** `buy_livestock` has no domain prerequisite and is not in
-   the livestock-only gate, so it can create the first herd even on a farm with
-   none. It validates the species, minimum batch, species cap and optional
-   housing headroom before any cash moves, then adds the herd and starter
-   reserves. Because the livestock system is always assembled, a new species is
-   simulated on the next phase.
-3. **Poultry lifecycle.** `manage_poultry register` needs an existing layer or
-   broiler herd (the opening has layers). It opts that flock into the hatchery
-   seam without changing head-count purchasing; the Night hatchery and layer
-   programs are part of the livestock tick.
-4. **System set stays fixed.** `standardSystemNames` and `CANONICAL_SYSTEM_ORDER`
-   do not change when an enterprise is added: `livestock`, `apiary` and
-   `aquaculture` slots are present for the whole run because the catalog supplies
-   their options. `assertSameSystemSet` therefore still compares the same set;
-   a new domain advances inside its fixed slot, exactly as required.
-5. **Recovery.** Every rejection is a domain code with unchanged state. The
-   apiary can be re-established after disposal because the high-water mark
-   prevents id reuse; livestock can be re-bought.
+| Tool / action | Exact schema and registration | Availability predicate | Handler → engine mutation | Domain activation | Tick caller | Persisted state & invariants | Observation / alert | Ledger / NAV |
+|---|---|---|---|---|---|---|---|---|
+| `manage_bees action=establish` (M/A/E) | `src/farmbench/tools/livestock/apiary.ts#apiaryToolEntries` order 82; hand-written action handling via `invokeApiaryTool` → `manageBees` (`registry-livestock-bees.ts`) | no `available`/`prerequisite`; always exposed | `manageBeesCore` (`action === 'establish'`): reads catalog `apiary.colony`, checks `max_colonies`, checks cash against `hive_value_cents`, allocates colony id (`allocateColonyId`), debits `apiary` / credits `cash` via `postLedgerEntry`, stamps `apiaryColonyHighWater` | `activeDomains` adds `apiary` and `bees` when `state.apiary.length > 0` | `createStandardSystems` always includes `createApiarySystem(options.apiary)` (catalog-derived); `standardSystemNames` includes `apiary`; `endPhase` builds the same set | `state.apiary`, `extendedSystems.apiaryColonyHighWater`; invariant hub `assertApiaryDepth` + high-water check | `manage_bees action=inspect` returning colony condition; `get_observation.domains`; `opportunity` `bees` | ledger debit `apiary`, credit `cash`; NAV `apiary` component in `scoreFarmRun` |
+| `buy_livestock` (M/A/E) | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` order 81.1; TypeBox schema `species`, `head`, optional `housing`, `housingId`, `facilityId`, `lactating`, `lactationDay`, `daysBred` | always exposed (no prerequisite) | `buyLivestock` → `buyLivestockFromSales` for non-dairy; catalog price, starter feed reserve, housing caps, cash gate | `activeDomains` adds `livestock` when `state.livestock.length > 0` | `createStandardSystems` always includes `createLivestockSystem(options.animals)`; `standardSystemNames` includes `livestock` | `state.livestock` (`HerdState`) invariant-checked; `herdIdHighWater` invariant | `get_herd_status` / `get_livestock_guide`; `get_observation.domains`; opportunity `bootstrap_herd`, `herd` | ledger stock purchase; NAV `livestock` component and `totalWeanedHeadPremiumCents` |
+| `manage_poultry` (M/A/E) | `src/farmbench/tools/registry/poultry.ts` order 27; actions `register`, `set_eggs`, `place`, `light`, `molt`, `status` | no prerequisite; visible at all times | `register: registerPoultryCycle(state, herdId)`; other actions mutate poultry cycle seam | requires an existing herd (poultry is an attribute of a herd, not a new domain) | chicken lifecycle runs in livestock system | poultry seam checked in invariant hub | `manage_poultry action=status` | no separate enterprise; eggs/meat via `sell_product` |
+| Domain activation / capability | `src/farmbench/engine/active-domains.ts#activeDomains` | derived from state | `domainCapabilityMap` reports `enabled`/`present`; `assertDomainCapabilities` fails if a domain is enabled without state proof | — | `facade.ts#endPhase` and `createRun` call `assertDomainCapabilities` on validated ticks | `state.extendedSystems` optional seams omitted when absent | `get_observation.capabilities` | — |
 
-## Stage findings
+## Stage assessment
 
-None in the add direction. Two downstream defects matter to this pivot and are
-filed elsewhere:
+- **Exposed** — pass: all three tools have a single registry entry; `manage_bees` and
+  `buy_livestock` are exposed day 0; `manage_poultry` is registered and action-validated.
+- **Reachable** — pass with caveat: `manage_bees action=establish` and `buy_livestock` require cash
+  (and, for bees, the catalog `apiary.colony` seam); both return explicit `INSUFFICIENT_FUNDS`
+  with `enablingTool: 'borrow_operating_line'`. `manage_poultry register` requires an existing
+  `herdId` and returns `UNKNOWN_HERD` otherwise.
+- **Executed** — pass: hand-written actions reach real engine helpers; mutation is posted through
+  `postLedgerEntry` on bees.
+- **Effective** — pass: new apiary/livestock presence is exactly the predicate `activeDomains`
+  reads; systems are part of the fixed canonical set and run on the next tick in their slot.
+- **Observable and recoverable** — pass: `domainCapabilityMap`, `get_observation.domains` and
+  `get_bootstrap_*` levers expose the newly active line; `manage_bees action=inspect` shows
+  colony state.
+- **Settled and durable** — pass: ledger + inventory/state persisted; NAV components include
+  apiary/livestock; invariants catch malformed state.
+- **Repeatable and economical** — source-verified path is repeatable; no fixed-seed economic proof.
 
-- **AS-01 (Critical)** retiring the apiary corrupts contracts (Stage 5).
-- **AS-03 (High)** removing the last herd removes the product outlets (Stage 5).
+## Notes
+
+- `activeDomains` deliberately activates `apiary` **and** `bees` together from `state.apiary`, so
+  there is no independent `bees` flag to get out of sync.
+- `buy_livestock` for `bees` redirects to `manage_bees action=establish` with
+  `USE_APIARY_TOOL` and an enabling tool, so the bee path is not duplicated.
+
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: pivot A supported in source; economic result unverified

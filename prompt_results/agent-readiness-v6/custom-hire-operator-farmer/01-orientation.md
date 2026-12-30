@@ -1,56 +1,75 @@
-# Stage 1 — Orientation
+# 01 Orientation
 
-> **Audit configuration.** `rulesetId = realism_v1` · opening scenario `standard` (`CANONICAL_OPENING_ID`) · horizon 365 days / 1,460 ticks · **seed: none executed** in this source-only audit (fixed settings fallback `'1'`). No tests, full check chain, dispatcher probe or live model provider were run.
+Stage tools: `get_contractor_market` (`*`), `quote_custom_job` (`M/A/E`), `get_reputation` (`*`), `get_community` (`*`), `get_machinery_status` (`*`), `get_profit_levers` (`*`).
 
-Persona: the custom-hire operator discovering published neighbour offers, owner-hour requirements, deadlines, regional contractor capacity, fleet state and standing before spending anything.
+## Context record
 
-## Gate verdicts
+- Evidence re-derived: 2026-12-28 (source-only).
+- Seed: not re-probed. Code default seed is `farmbench` (`customJobFieldEffect` fallback and every `context?.seed ?? 'farmbench'` caller); the shipped persona scenario uses seed `scenario-custom-hire-operator`.
+- Ruleset: `realism_v1` — the only value of `RulesetId` (`src/farmbench/engine/state/advanced-systems-state.ts:18`).
+- Opening scenario: `custom-hire-operator-year` (`src/farmbench/runner/scenario-library.ts:93-101`, driver `custom_hire_year`, days 365, difficulty `standard`).
+- Horizon: 365 days × 4 phases (`morning`/`afternoon`/`evening`/`night`).
+- Evidence classes: all statements in this file are **source-verified** unless marked `runtime-probed` (none) or `committed-artifact` (none).
 
-| Gate | Verdict | Basis |
-| --- | --- | --- |
-| Exposed | **Pass** | All six stage tools are registered exactly once in the immutable registry; no placeholder, no shadow registration (verified by per-name `grep` over `src/farmbench/tools/**`). |
-| Reachable | **Pass** | All are phase-available from the opening state with no prerequisite domain, cash or certification gate. |
-| Executed | **Pass** (read-only) | Each handler is a real engine read; none is a notice-only stub. |
-| Effective | **Partial** | Offers, owner hours, capacity and standing are real; offer deadlines are decorative and `buyerStanding` is display-only. |
-| Observable / recoverable | **Partial** | Every read names its state, but neighbour custom-job offers never appear in observation, and nothing surfaces an accepted job after acceptance. |
-| Settled / durable | **n/a** | Read-only stage; no settlement. |
-| Repeatable / economical | **Pass** for reads; **Fail** for repeatable *supply* (see Stages 3/7). |
+## Exposure trace
+
+| Tool | phase | domain | registry | availability predicate | schema admission |
+|---|---|---|---|---|---|
+| `get_contractor_market` | `*` | `machinery` | `tools/registry/machinery.ts:2081` (`getContractorMarketToolEntry`) | none (always admitted to the phase) | generated fallback; 8 props; read-only |
+| `quote_custom_job` | `M/A/E` | `markets` | `tools/registry/market-channels.ts:1517` | none | generated fallback (`input-schema-fallbacks.json`); 28 props incl. `offer_id`/`id`; no `inputSchema` declared, no `readOnly` flag |
+| `get_reputation` | `*` | `community` | `tools/registry/community.ts:428` | none | generated fallback; 13 props |
+| `get_community` | `*` | `community` | `tools/registry/community.ts:497` | none | generated fallback; 9 props |
+| `get_machinery_status` | `*` | `machinery` | `tools/registry/machinery.ts:645` | none | generated fallback; 10 props |
+| `get_profit_levers` | `*` | `finance` | `tools/registry/profit-levers.ts:21` | none | hand-written closed schema (`focus`); `readOnly: true` |
+
+`TOOL_REGISTRY` module evaluation on 2026-12-28 (source-verified, no dispatcher probe): 526 registered tools, 0 duplicate names; all six tools are non-placeholder and `agentSafe !== false`, so `providerVisibleTools()` admits them. `availableToolsForState` applies only phase + `available`/`prerequisite`/`LIVESTOCK_ONLY` gates (`src/farmbench/tools/registry.ts:1092-1139`); none of these six carry an `available` or `prerequisite` gate, and none is in `LIVESTOCK_ONLY_TOOLS`, so all six are reachable from the opening state in every declared phase (a fresh farm has zero machinery and zero crops, which does not remove any of them).
+
+Validation path: `invokeTool` (`runner/dispatcher.ts:961`) → phase check (`isToolAvailableInPhase`, `tools/registry-types.ts:152`) → `validateToolArgs` (`runner/tool-validation.ts:252`) → `normalizeToolArgKeys` (`tools/registry-types.ts:354`). Evaluated directly (source-verified): `quote_custom_job` accepts `{offerId}`, `{offer_id}` and `{id}`; the provider-visible schema exposes `offer_id` and `id` (the provider schema is canonicalised to snake_case; camelCase aliases are mirrored by the validation schema).
+
+## Behaviour trace
+
+### `quote_custom_job`
+
+`invoke` (`tools/registry/market-channels.ts:1524`) → `quoteCustomJob(state, offerId)` (`engine/custom-job-market.ts:458`) → `publishedCustomJobOffers(state)` (`engine/custom-job-market.ts:375`).
+
+- Neighbour offers: for each neighbour with `kind` `farm` or `coop` (the catalog ships 3: `neighbour-hansen`, `neighbour-orchard`, `neighbour-coop`), one offer per week for `[currentWeek-1, currentWeek]`; service alternates `custom_harvest`/`custom_tillage`, `rateCents = 4000 + (index % 4) * 500`, `units = 2 + (index % 3)`, deadline = end of that absolute week, `licenceRequired: false`, `source: 'neighbour'`.
+- Posted offers: `programsState.applications` entries shaped `custom_offer:<key>:<rate>:<units>:<licence>` validated as positive safe integers; `service: 'custom_work'`, deadline `publishedDeadlineDay(day)` (end of current week), `source: 'posted_offer'`.
+- The work site `fieldId` is resolved by `targetFieldForService` (`engine/custom-job-market.ts:351`) from **`state.fields` — the operator's own fields** (first field with a standing crop for `custom_harvest`, else `state.fields[0]`).
+- `ownerHours` = `customJobOwnerHours` (`:338`) = `round(units * hoursPerUnit + max(0, offFarmHours))`; published per-unit map `CUSTOM_JOB_HOURS_PER_UNIT` (`:41`).
+- No state mutation: handler returns the same `state`, so a quote/read cannot post.
+
+### `get_contractor_market` / `get_machinery_status`
+
+Both use one authority, `contractorMarketView` (`tools/registry/machinery.ts:446`), which builds 8 weekly rows per service from `contractorWeekQuote` (`engine/contractor-capacity.ts:342`) — seeded pool `contractorPoolCrewDays`, seeded NPC demand `contractorBookedShare`, reputation/booking-adjusted capacity `contractorAdjustedRemainingPct`, and physically-capped `contractorAvailableCrewDays`. The farm's own drawdowns come from `bookedCrewDaysForWeek` (`tools/registry/machinery/hire-contractor.ts:119`), which reads both `contractor_booking` scheduled rows and the persisted `hire_contractor_crew:` and `custom_job_crew:` fund markers. The same numbers are also published in `buildObservation`'s `contractor.quotes` block (`engine/observe.ts:~4692`).
+
+### `get_reputation` / `get_community`
+
+`get_reputation` (`tools/registry/community.ts:434-492`) returns the per-counterparty reputation graph, or one counterparty. For `neighbour:<id>` it returns the neighbour record with `score`/`standing` overwritten by `neighbour.standing` (`community.ts:447-466`), so the two tools cannot disagree. `get_community` returns neighbours, bands and complaint counts.
+
+### `get_profit_levers`
+
+`profitLeversToolEntries` → `opportunityAvailabilityReport` → `PROFIT_OPPORTUNITIES` (`engine/profit-opportunities.ts`). The custom-work lever is `id: 'custom_work'` and its `tool` is **`record_ancillary_income`** (`engine/profit-opportunities.ts:305-311`); `quote_custom_job`/`accept_custom_job` never appear in the lever catalog.
+
+## Observations / alerts
+
+- `buildObservation` exposes `contractor.quotes` (spraying, combineHarvest, till, drill), `contractor.contractorScore`, `contractor.npcContractorCapacityPct`, and `externalities.neighbours[].standing`.
+- `buildObservation` does **not** expose `publishedCustomJobOffers`, offer deadlines, or accepted custom-job staleness. Grep across `engine/observe.ts`, `observe-views.ts`, `observe-alerts.ts` finds no `custom_job`/`CUSTOM_JOB` surface at all. Discovery depends entirely on the agent calling `quote_custom_job`.
 
 ## Evidence matrix
 
-| Tool / action | Exact schema | Registration & availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `get_contractor_market` | No hand-written schema; generated fallback, handler reads no args. | `machineryToolEntries` order 71.9, `machinery` domain, phase `*`, no `available`/`prerequisite`. | Inline `invoke` → `contractorMarketView(state, seed, 8)`. | None (pure read). | None. | Reads `scheduled` items of kind `contractor_booking` through `contractorContext` → `bookContractor` per service/week; no writes. | Read-only; no alert. | None. | `src/farmbench/tools/registry/machinery.ts#contractorMarketView`, `#get_contractor_market` (line 1949); `src/farmbench/engine/contractor-capacity.ts#contractorWeekQuote`. | source-verified |
-| `quote_custom_job` | No hand-written schema; fallback from COMMON union (`offerId`, `id`; `hours`/`completed`/`daysLate` also present but unused by the read). | `marketChannelsToolEntries` order 78.5, `markets` domain, phase `M/A/E`, no gate. | Inline `invoke` → `quoteCustomJob(state, offerId)` (lines 1390–1401). | None. | None. | Reads neighbours + `programsState.applications` (`custom_offer:` rows) + `extendedSystems.customJobMarket.acceptedOfferIds`; writes nothing. | Read-only; no alert. | None. | `src/farmbench/engine/custom-job-market.ts#quoteCustomJob` (285–318), `#publishedCustomJobOffers`, `#customJobOwnerHours`. | source-verified |
-| `get_reputation` | Generated fallback; handler reads `counterpartyId`/`counterparty_id`/`id`. | `communityToolEntries` order 83, `community` domain, phase `*`, no gate. | Inline `invoke` → `getCounterpartyReputation` / `findNeighbour` + `communityTermsMultiplier`. | None. | None. | Reads `state.reputation.counterparties` and neighbour standing. | Read-only. | None. | `src/farmbench/tools/registry/community.ts#get_reputation`; `src/farmbench/engine/reputation.ts#adjustReputation` (196). | source-verified |
-| `get_community` | Generated fallback; handler reads no args. | `communityToolEntries` order 84, phase `*`, no gate. | Inline `invoke` → `communityReport(state)`. | None. | None. | Reads neighbours, complaint records, food-bank intake, equipment loans. | Read-only. | None. | `src/farmbench/tools/registry/community.ts#get_community`; `src/farmbench/engine/community.ts#communityReport`. | source-verified |
-| `get_machinery_status` | Generated fallback; handler reads no args. | `machineryToolEntries` order 43, phase `*`, no gate. | Inline `invoke` → fleet rows, `contractorMarketView`, equipment catalog, weather/cold state. | None. | None. | Reads `machinery.machines`, lease stamps, maintenance/service clocks, `scheduled` contractor bookings. | Read-only; publishes cold/service state. | None. | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (order 43). | source-verified |
-| `get_profit_levers` | Generated fallback; `focus` is in the common key set. | `profitLeversToolEntries` order 151.5, `finance` domain, phase `*`, `readOnly: true`, no gate. | Inline `invoke` → `visibleValidatedProfitOpportunities(state)` + `fullOpportunityReport(state)`. | None. | None. | Reads `PROFIT_OPPORTUNITIES` availability; `custom_work` lever points at `record_ancillary_income`, not the neighbour-job sell path (lines 306–317). | Read-only. | None. | `src/farmbench/tools/registry/profit-levers.ts#profitLeversToolEntries`; `src/farmbench/engine/profit-opportunities.ts#opportunityAvailabilityReport`. | source-verified |
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | partial | all six registered once and provider-visible, but `quote_custom_job` has no hand-written schema and no `readOnly: true`; F26-02 reclassified Low (see findings) |
+| Reachable | pass | no availability/prerequisite gates; opening state does not remove any of them |
+| Executed | pass (read-only paths) | handlers resolve engine authorities; quote does not mutate state |
+| Effective | partial | offer terms are state-derived (never caller-priced) **but** the offers point at the operator's own fields and are not published in the observation |
+| Observable and recoverable | partial | contractor quotes/reputation visible; custom offers/deadlines invisible except by `quote_custom_job`; no alerts for offers or expiring deadlines |
+| Settled and durable | n/a | read-only stage |
+| Repeatable and economical | not established | no runtime probe; the shipped `custom_hire_year` driver calls only `get_financial_report` (`runner/lifecycle-drivers.ts:1119`) |
 
-## Complete trace
+## Stage findings
 
-1. **Registry → provider surface.** `TOOL_REGISTRY` is assembled from the ordered domain arrays (`src/farmbench/tools/registry.ts#TOOL_REGISTRY`, lines 844–905) and `TOOL_BY_NAME` throws at module load on any duplicate. `providerVisibleTools()` (968–970) filters on `placeholder`/`agentSafe`; none of these six sets either. `exportToolSchemas()` (1157+) projects the same admission set, so each appears exactly once.
-2. **Availability.** `availableToolsForState` (registry.ts 1054+) applies `isAgentAdmitted`, each `available(state)` predicate, `prerequisite` domains, the `hire_contractor` external-labour gate and the livestock-only set. None of the six declares a gate, so all are available every phase (the `M/A/E` entries are absent only at Night/reflection).
-3. **Dispatch.** `invokeToolCore` (dispatcher.ts 1084+) applies guards, then `normalizeToolArgKeys` and `validateToolArgs` (tool-validation.ts 252–327), then the handler. Every tool here is a read, so no state can be mutated.
-4. **Effect.** Each handler returns the input state unchanged. Engine reads:
-   - `publishedCustomJobOffers` (custom-job-market.ts 218–272): one offer per `farm`/`coop` neighbour (alternating `custom_harvest`/`custom_tillage`, rate `4,000 + (index % 4) × 500`¢, units `2 + (index % 3)`, `deadlineDay = min(365, day + 7 + index % 5)`), plus `custom_offer:<key>:<rate>:<units>:<licence>` rows.
-   - `customJobOwnerHours` (205–211) = `round(units × hoursPerUnit + max(0, offFarmHours))`, hours/unit harvest 2 / tillage 1.5 / spraying 1 / hauling 0.5 / custom_work 1, against a 12-hour daily budget.
-   - `contractorWeekQuote` for 9 services × 8 weeks, adjusted by persisted bookings and contractor reputation.
-   - reputation/community readers and the profit-opportunity report.
-5. **Observation/alert.** `buildObservation` publishes the `customHire` slice only from `publishedCustomWorkOffers` (posted offers, `observe-views.ts` 1833–1854), not from `publishedCustomJobOffers`. No alert names `quote_custom_job` or `accept_custom_job`.
-6. **Ledger/NAV.** Nothing posts.
+- **F26-03 (Medium)** — `get_observation` omits the published custom-job offers; `get_profit_levers` points the agent at `record_ancillary_income`, never at `quote_custom_job`/`accept_custom_job`. An agent following only the briefing and lever list never discovers the neighbour-authored market.
+- **F26-04 (Medium)** — the shipped `custom-hire-operator-year` scenario's driver (`custom_hire_year`, `runner/lifecycle-drivers.ts:1119-1124`) runs `get_financial_report` only; it never probes any orientation tool, so the scenario cannot establish persona reachability or discoverability.
+- **F26-05 (Low)** — `quote_custom_job` is declared `M/A/E`; a read-only offer read is blocked at Night (`PHASE_NOT_ALLOWED`). `accept_custom_job` staying `M/A/E` is reasonable; the quote read is not.
 
-## Source-derived facts the persona must know
-
-- The opening publishes **three** sell-side offers: `neighbour-hansen` (harvest, 4,000¢ × 2 = 8,000), `neighbour-orchard` (tillage, 4,500¢ × 3 = 13,500) and `neighbour-coop` (harvest, 5,000¢ × 4 = 20,000). Gross potential 41,500¢. The beekeeper, water body, town and food bank are not `farm`/`coop` (`catalog/data/community/neighbours.json`), so they author nothing.
-- Each offer needs 4 / 4.5 / 8 owner hours, all under the 12-hour per-job budget.
-- `deadlineDay` is recomputed from the current clock on every read and is never read by `acceptCustomJob` (the only reads in `src/farmbench/**` are the writes at lines 232 and 265). Lateness exists only if the caller passes `daysLate > 0`.
-- `quote_custom_job` reports contractor `buyerStanding` (line 303), but the accepted rate is `4,000 + (index % 4) × 500` regardless of standing.
-
-## Findings
-
-- **CH-06** (High) — static one-shot neighbour supply, rolling unenforced deadlines.
-- **CH-07** (Medium) — standing is reported but not priced into offers.
-- **CH-11** (Medium) — observation does not expose the neighbour offer board or accepted jobs.
-- **CH-14 / F26-02** (Low) — no per-tool schema/fallback entry for quote/accept.
-- **CH-15** (Low) — `nextAvailableWeek` semantics.

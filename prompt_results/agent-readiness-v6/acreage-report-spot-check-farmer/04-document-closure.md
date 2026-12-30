@@ -1,37 +1,39 @@
-# Stage 4 — Document closure (known programId, transitive closure, missing docs, payment release)
+# 04 — Document closure
 
-**Stage verdict: Partially functional.** The FSA closure gate is live, state-backed and actually read before payment. The advertised transitive-closure input `references` is accepted by the handler but absent from the exported provider schema, so that capability is unreachable from the public surface (ACR-04).
+## Scope
 
-Evidence basis: source-only; seed `1`, standard ruleset, canonical opening, 365-day horizon recorded for reference. No runtime probe.
+`close_program_documents` accepts a known `programId` or explicit `requiredDocuments`, plus `documents` and `references`. Trace transitive closure, missing-document rejection, filed/closed markers, duplicate IDs, and whether any settlement path actually requires the closure marker before releasing payment.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence | Evidence class |
+| Gate | Detail | Source symbol | Evidence |
 |---|---|---|---|
-| Exposed | ✔ except `references` | `close_program_documents` registered once (`programs registry:1842-1845`, finance domain, phase `M/A/E`, order 27.4). Static export admits `programId`, `documents`, `requiredDocuments` and aliases; **`references` is absent**, although the handler reads `input['references']` (`:1879-1891`). | source-verified |
-| Reachable | ✔ | No `available`/`prerequisite` gate; phase M/A/E; no cash precondition. `requiredDocuments` may be caller-supplied when no known `programId` is given (`:1855-1877`). | source-verified |
-| Executed | ✔ | `programDocumentClosure` (`programs.ts:788-803`) computes a visited-set BFS over `requiredDocuments` + `references`; cycles terminate; `programDocumentClosureStatus` (`:861-878`) computes required/missing/complete. `unbackedCropProofs` (`programs registry:474-497`) rejects `proof_of_loss:` names without a current-year field event + acreage report. | source-verified |
-| Effective | ✔ | A current-year `acreage_report:` marker is required for the FSA path (`:1903-1906, 1926-1936, 1955-1977`); `program_doc:` and `program_docs_closed:<programId>` markers are written (`:1978-1990`). Caller document names alone cannot satisfy `acreage_report`, but other named documents are self-attested by `documents` (source-verified, bounded by scope). | source-verified |
-| Observable / recoverable | ✔ / partial | Rejections are `MISSING_DOCUMENT` with `required`/`missing`/`filedDocuments` (`:1942-1953`) or `NO_LOSS_RECORD` (`:1915-1925`); success returns `marker`, `closed: true`, `required`, `filedDocuments` (`:1991-2007`). No enablingTool on the FSA-doc notice (`programs.ts:1616-1629`). | source-verified |
-| Settled / durable | ✔ / none | Closure writes markers only; no fee or cash posting. Payment release is separately enforced by `fsaDocumentClosureReady` (`programs.ts:826-840`) inside `postFsaArcPlc` (`:1615-1631`), so an election or bare acreage key cannot release payment. Marker is checked before the cash posting. | source-verified |
-| Repeatable / economical | ✔ / not verifiable | Re-closing the same program does not duplicate the marker (`applications.includes(marker)` guard at `:1989`); `assertProgramsState` rejects duplicate application strings (`invariants-extra.ts:1976-1988`). | source-verified / not re-probed |
+| Exposed | one registry entry, domain `finance`, action `close_program_documents`, phase `M/A/E`, generated fallback schema | `src/farmbench/tools/registry/programs.ts:1836` | `source-verified` |
+| Inputs | `programId`; `requiredDocuments`; `documents`; `references`; all in schema via `COMMON_TOOL_ARG_KEYS` (`programId`, `requiredDocuments`, `documents`, `references`) | `input-schema-fallbacks.ts` lines 1111–1259, 1392+ | `source-verified` |
+| Known-definition lookup | `DISASTER_PROGRAMS[programId] ?? COST_SHARE_DEFINITIONS[programId] ?? FSA_PROGRAM_DEFINITION[programId]`; `arc_plc` requires `['acreage_report']` | `programs.ts:1845–1856`; `FSA_PROGRAM_DEFINITION` line 172 | `source-verified` |
+| Transitive closure | `programDocumentClosure` walks `references` breadth-first with a `visited` set → acyclic-safe | `src/farmbench/engine/programs.ts:788` | `source-verified` |
+| Reference size bound | no cap on supplied reference graph size/shape (other than the 64 KiB arg boundary) | `programs.ts:786–803` | `source-verified` (F-17, Low) |
+| Missing-document rejection | `programDocumentClosureStatus` computes `missing`; returns `MISSING_DOCUMENT` with `required/missing/filedDocuments` | `programs.ts:861`; registry `programs.ts:1885–1903` | `source-verified` |
+| Acreage-report evidence | `hasCurrentYearAcreageReport` gates the `acreage_report` document; FSA markers (`fsa`, `arc_plc`, `arc_plc:*`) additionally require a current-year report | registry `programs.ts:1877–1945` | `source-verified` |
+| Fabricated documents (F-05) | caller-supplied `documents` strings are persisted directly as `program_doc:<string>` with no state backing; only `proof_of_loss*` has a coarse `unbackedCropProofs` check (any field event + filed acreage for that crop) | registry `programs.ts:1867–1875`, `1972–1985` | `source-verified` |
+| Marker writer | `programDocsClosedKey(programId)` appended only if not already present | registry `programs.ts:1972–1980`; engine `programs.ts:806` | `source-verified` |
+| Marker bypass (F-04) | `fsaDocumentClosureReady` accepts `program_docs_closed:<anything>:<crop>` (suffix branch) and any `arc_plc*` marker regardless of crop; markers are **not year-scoped** | engine `programs.ts:826–839` | `source-verified` |
+| Payment gate consumer | `postFsaArcPlc` withholds payment with `FSA_DOCUMENTS_INCOMPLETE` when `!fsaDocumentClosureReady(apps, crop)`, so the marker *is* read before release | engine `programs.ts:1615–1630` | `source-verified` |
+| Repeat call (F-06) | `docsToPersist` is appended again on a retry; duplicate `program_doc:` strings trip `assertProgramsState`'s unique-application rule | registry `programs.ts:1973–1982`; `invariants-extra.ts:2280`; dispatcher commits through `assertStateInvariants` (`dispatcher.ts:1660`) | `source-verified` |
+| Marker uniqueness | closure marker itself is deduped (`applications.includes(marker)`), but `program_doc:` entries are not | registry `programs.ts:1976–1981` | `source-verified` |
+| Ledger / NAV | closure writes no ledger entry | n/a | `source-verified` |
 
-## Complete trace
+## Verdict for this stage
 
-- **Public tool and exact schema:** `close_program_documents` / finance / M-A-E. Handler keys: `programId`, `requiredDocuments[]`, `documents[]`, `references` map<string, string[]>. Provider schema: all except `references` (ACR-04). No hand-written `inputSchema`; generated via `fallbackInputSchema` (`registry.ts:435-465`) with `mutationToolArgKeys` (`:392-413`). `REQUIRED_TOOL_ARGS` has no entry, so an empty call reaches the handler's `VALIDATION_ERROR` rather than a named path.
-- **Registration / availability:** `programsToolEntries` → `TOOL_REGISTRY`; `providerVisibleTools` admits it; no domain prerequisite.
-- **Handler → engine mutation:** `programs registry:1848-2009` → `programs.ts#programDocumentClosure`, `#programDocumentClosureStatus`, `#programDocFiledKey`, `#programDocsClosedKey`, `#filedProgramDocuments`, `#unbackedCropProofs`; `compliance.ts#complianceFiledDay` for year scoping.
-- **Scheduler / Night caller:** the marker is consumed at Night by `postFsaArcPlc` (`programs.ts:1615`) via `fsaDocumentClosureReady` (`:826-840`), reached from `settlementSweepsNight` (`lending-night.ts:129`). A withheld FSA payment for missing docs posts one `FSA_DOCUMENTS_INCOMPLETE` notice (`:1616-1629`).
-- **Persisted state / invariants:** `programsState.applications` gains `program_doc:<doc>` and `program_docs_closed:<programId>`. `fsaDocumentClosureReady` accepts `fsa`, `arc_plc`, `arc_plc:*` or any `<x>:<crop>` ending in the crop (`:834-838`) — a permissive suffix match, but the marker is still only written by this handler.
-- **Observation / alert:** `get_programs` publishes `documentsComplete` via `fsaPaymentReadout` (`observe.ts:1336-1342`; `fsa.ts:97, 127`), enabling an agent to see the gate before day 215.
-- **Ledger / NAV:** none at closure; no receivable created.
-- **Exact source symbols:** `src/farmbench/tools/registry/programs.ts#programsToolEntries` (`close_program_documents` at 1842), `src/farmbench/engine/programs.ts#programDocumentClosure`, `#programDocumentClosureStatus`, `#fsaDocumentClosureReady`, `#programDocsClosedKey`, `#programDocFiledKey`, `#filedProgramDocuments`.
+**Partially functional.** The transitive closure, missing-document rejection, and payment-gate read all work. Three defects undermine the gate:
 
-## Scope notes
+- **F-04 (High):** `fsaDocumentClosureReady` accepts `program_docs_closed:<anything>:<crop>` and any `arc_plc*` marker without checking crop or year, so an unrelated closure marker releases the FSA document gate — and a marker written in year 0 satisfies the year-1 gate forever, because the marker has no year component.
+- **F-05 (Medium):** a caller can fabricate arbitrary filed-document evidence by passing `documents:['x']` and `requiredDocuments:['x']`; the handler persists those exact strings. Only the `acreage_report` and `proof_of_loss*` names are cross-checked (and the proof check is coarse).
+- **F-06 (Medium):** `close_program_documents` is not idempotent. Calling it twice (or closing two document sets that share a document) appends duplicate `program_doc:` entries; the dispatcher's invariant check then rejects the commit with `VALIDATION_ERROR / INVARIANT_VIOLATION` instead of a clean idempotent or `MISSING_DOCUMENT`/`ALREADY_FILED` response.
 
-- Caller-supplied `documents` can self-attest arbitrary non-FSA document names; for FSA specifically, `acreage_report` is counter-checked against a persisted current-year report (`:1926-1936`), and crop proof-of-loss names are counter-checked by `unbackedCropProofs` (`:1911-1925`). This matches the design intent that caller names alone cannot fabricate FSA evidence (source-verified).
-- `references` has no explicit size/depth cap in `programDocumentClosure`, but the visited set makes cycles terminate. Because the argument is not advertised, the practical risk is low; the finding is the unreachable capability, not a crash.
+## Trace notes
 
-## Findings and fixes
+- `fsaDocumentClosureReady` also accepts the plain `fsa` / `arc_plc` markers; those paths do require a current-year acreage report, so the loophole is specifically the `:crop` suffix branch and the year-blind marker.
+- The FSA payment notice code (`FSA_DOCUMENTS_INCOMPLETE`) is not in `NOTICE_TOOL_BY_CODE`, so the alert has no structured enabling tool even though the message text names `close_program_documents` (F-09).
+- Evidence class: `source-verified`; runtime path not re-probed.
 
-See [findings-and-fixes.md](findings-and-fixes.md): ACR-04.

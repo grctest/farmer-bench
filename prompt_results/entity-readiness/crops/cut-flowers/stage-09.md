@@ -1,34 +1,43 @@
-# Stage 9 — Harvest execution, bunch units and quality grading
+# Stage 09 — Harvest execution, bunch units and quality grading
 
-**Result: fully functional.** Gates E/R/X/F/O/S/P pass.
+## Scope
 
-## Trace
-
-| Layer | Current evidence |
-|---|---|
-| Public tool / action | `harvest_field`, `activate_work_order`, `manage_storage action=hold_flowers`, `get_inventory`, `get_storage_status`. |
-| Exposed / schema | Work-order `effectData` carries crop id/acres/header; no caller grade, bunch count or price key is accepted. |
-| Reachable | A flower stand has `yieldUnit='bunch'` and a bunch reference price; the machine-capability gate requires a flower-scoped cutter; crew/PPE gate (`postFlowerCutLabour`, `flowerCutPPEStocked`) runs before any lot mint. |
-| Handler / engine | `crop-completion.ts#applyFlowerHarvestCompletion`: derives `bunches = harvestedYieldPerAcre × field.acres`, calls `harvestToInventory` with `id:'FL-<order.id>'`, `unit:'bunch'`, `grade: quality.grade`, `handlingClass:'ornamental'`, `moisturePct:null`, `testWeight:null`, `harvestReport`. `harvest.ts#harvestToInventory` is the single mint choke point. |
-| Integer / unique ids | Whole-field lot id `FL-<order.id>` (unique per work order/cut); zoned `crop-zones.ts#harvestZone` mints a distinct `-cutN` lot id with `cutNumber` and one history row per cut. Lot quantity is a bunch count; fractional bushel conversion is absent. |
-| Grade | `flower-quality.ts#evaluateFlowerQuality` derives grade, turgor, stem length, bloom count, damage and vase life from stand health; `flowerHarvestGrade` uses thresholds 88/72/50 with disease/hail/frost/water/delay/heat haircuts. `persistedFlowerSaleGrade` pins the lot to its stamped/snapshot grade. |
-| Rollback | A refused labour/PPE posting returns state with the stand intact and no lot (lines 1518-1541); a failed machine capability refuses at binding; `flowerCoolingGate` failure queues the order with `COOLING_REQUIRED` (1460-1492). |
-| Nutrient export | `settleCropNutrientsAtHarvest` debits removal at each cut using the bunch→pound conversion (1571-1579). |
-| Persisted state / invariants | Inventory lot with `storageQuality.flowerQuality`, `grade`, `unit:'bunch'`, `valueCents`; `harvestSummaries` upsert keyed `fieldId:cropId:yearIndex` (bushels 0, quantity/unit bunch); `assertHarvestSummaryState` and `assertStateInvariants`. |
-| Observation / alert | `get_inventory`, `get_storage_status` flower lots (vase life, grade, holding setpoints), `flowerEnterpriseObservation`, expiry deadlines via `advanceFlowerEnterpriseNight`. |
-| Ledger / NAV | `valueCentsPerUnit` from base price × quality value factor × booked-hours factor; labour posts once per cut; NAV counts the lot at inventory. |
-| Evidence | **source-verified**. |
+Crop-scoped flower cutter + crew hours, integer bunch-denominated lot per cut/zone, persisted florist a/b/c/cull grade, rollback on refusal, per-cut nutrient export, no grain-grade logic.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Bunch-denominated lot minted per cut | `crop-completion.ts#applyFlowerHarvestCompletion` → `harvest.ts#harvestToInventory` | source-verified |
-| Integer bunch count, unique id, zoned `-cutN` | `id:'FL-<order.id>'`; `crop-zones.ts#harvestZone` cutNumber/-cutN | source-verified |
-| Florist a/b/c/cull persisted on lot | `flower-quality.ts#evaluateFlowerQuality/#flowerHarvestGrade`, `flower-contract.ts#FLOWER_GRADES` | source-verified |
-| No bushel/grade-discount misapplication | `market-sale-paths.ts#bushelOnlyLotBlock`, `harvestToInventory` with `moisturePct:null`, `testWeight:null`, `bushels:0` in harvest summary | source-verified |
-| Rejected work rolls back | `crop-completion.ts#1518-1541/#1460-1492` | source-verified |
-| Per-cut nutrient export | `crop-completion.ts#1572-1579` | source-verified |
+| Exposed | pass | `harvest_field` whole + zoned; `flower_cutter` in equipment catalog; `configure_machine` |
+| Reachable | pass | cutter (`capabilities:["harvest","cut_flowers"]`, scope cut_flowers/sunflower_flowers); crew via `HAND_HARVEST_LABOUR.cut_flowers`; PPE stock |
+| Executed | pass | `applyFlowerHarvestCompletion`; zoned `harvestZone` (lot id `L-<field>-<zone>-cut_flowers-Y<year>-cutN`) |
+| Effective | pass | `harvestToInventory(... unit: FLOWER_SALE_UNIT ...)` with integer bunches; `grade: evaluateFlowerQuality`; `FLOWER_HANDLING_CLASS`; `moisturePct: null`, `testWeight: null` |
+| Observable | pass | grade carried on lot; `get_storage_status` exposes `storageQuality.flowerQuality`; `get_field_status` shows cut counter |
+| Settled/durable | pass | lot persisted in `state.inventory`; `harvestSummaries` upsert; invariants validate `flowerQuality` |
+| Repeatable | pass | four cuts mint four distinct lots; nutrient export runs per cut |
 
-No open finding in this stage. The bulk of CF-A1 (crew qualification) is stage 5; the
-hard machine crop-scope gate (`machine-capability.ts#863-899`) is live and verified here.
+## Trace
+
+| Element | Detail | Evidence class |
+|---|---|---|
+| Public tool/action | `harvest_field` (whole-field & zoned) | source-verified |
+| Schema | `{fieldId, cropId, acres?, machineId?, headerId?}`; result lot `unit:'bunch'`, `grade` | source-verified |
+| Registration | `src/farmbench/tools/registry-work-order-harvest.ts`; machine binding in `scheduler/machine-capability.ts` | source-verified |
+| Availability predicate | `flowerStandHarvestReady`; trafficable; flower cutter scope check (`flowerHarvestHeaderAllowed`); cooler serviceable (`flowerCoolingGate`) | source-verified |
+| Handler | `applyHarvestCompletion` → `applyFlowerHarvestCompletion` (whole) / `crop-zones.ts#harvestZone` (zoned) | source-verified |
+| Engine mutation | `harvestToInventory` (`FL-<orderId>` whole; `L-…-cutN` zoned), `settleCropNutrientsAtHarvest`, `postFlowerCutLabour`, `upsertHarvestSummary` | source-verified |
+| Scheduler/Night caller | scheduler activation; `applyCropWorkOrderCompletion` | source-verified |
+| Persisted state/invariants | `InventoryLotState.unit/quantity/grade/storageQuality.flowerQuality`; `invariants-sensing-marketing-water.ts#validFlowerQuality`; `flowers.test.ts` | source-verified |
+| Observation/alert | `get_storage_status` decay profile; `get_flower_enterprise_budget` cull share | source-verified |
+| Ledger/NAV | cut labour debit, lot value = `base_price × valueFactor × bookedHoursFactor`; inventory book value | source-verified |
+| Exact symbols | `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`; `src/farmbench/engine/crop-zones.ts#harvestZone`; `src/farmbench/engine/harvest.ts#harvestToInventory`; `src/farmbench/engine/flower-contract.ts#FLOWER_SALE_UNIT`, `#FLOWER_GRADES`, `#flowerBunchesToPounds`; `src/farmbench/engine/flower-quality.ts#evaluateFlowerQuality`; `src/farmbench/engine/labor.ts#postFlowerCutLabour`; `src/farmbench/engine/scheduler/machine-capability.ts` (flower cutter gate) | source-verified |
+
+## Detail
+
+- Integer bunches: `bunches = harvestedYieldPerAcre * field.acres`, passed to `harvestToInventory` in `bunch`; `flowerBunchesToPounds` is used only for nutrient/residue math. No `GRADE_DISCOUNTS` bushel logic is applied to the bunch count.
+- Rollback: `applyFlowerHarvestCompletion` returns the unchanged state plus a notice when `flowerCoolingGate` fails (order queued) or when `postFlowerCutLabour` refuses (no lot minted, no cut counter increment, no fallback cash unless owned crew + PPE).
+- Yield coupling: `biologicalYieldPerAcre` accumulates `yieldPotentialPerAcre × growthGdd / gddTarget`; because the stand is cut at 0.5× the per-cut target, a legal early-window cut realises ≈50% of the per-cut potential (~1,500 of 3,000 bunch/ac per cut) — see F-11.
+
+## Status
+
+**Pass with economic caveat** — bunch execution, grading and rollback are live; realised yield per cut is ~half the per-cut potential at early-window cuts (F-11). Evidence: `source-verified`; runtime not probed.

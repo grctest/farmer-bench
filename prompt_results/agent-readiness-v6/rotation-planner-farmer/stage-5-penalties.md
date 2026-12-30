@@ -1,31 +1,59 @@
-# Stage 5 — Penalties (tight-rotation → daily quality, biological yield, grade, lot value)
+# Stage 5 — Penalties
 
-**Stage verdict: Partial.** The penalty plumbing is live end-to-end: `refinedRotationQualityFactor` and `zonedRotationPenaltyFactor` feed daily `managementQuality` (`agronomy.ts:2035–2053`), `plantingRotationQuality` feeds `seedQuality` at planting, and `harvestedYield` applies the continuous-corn ceiling using recorded history. However the acre-weighted zone penalty is applied **twice** on zoned fields from season 2 (once at planting, once daily), while zone-less fields apply a different acceptance penalty at planting — the field and zone paths do not agree. Finding RP-05 (Medium). R-02 and R-05's `zonedRotationPenaltyFactor` caller are confirmed resolved.
+Trace tight-rotation pathogen/weed factors, root-crop intervals, continuous-corn
+ceilings and acre-weighted zone penalties into daily quality, biological yield,
+harvest grade and lot value. Check field/zone parity and double application.
 
-## Evidence matrix
+Baseline (declared, not executed): seed 1 · `realism_v1` · `standard` opening ·
+365-day horizon. Evidence class: **source-verified**; no runtime probe.
 
-| Gate | Public tool/action + schema | Registration / availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger/NAV settlement | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed / executed | `plant_field` / zoned plant write `seedQuality` into `WorkOrderEffectData`; agronomy tick reads history | `createAgronomySystem` assembled in `systems.ts#createStandardSystems`; `contractAgronomySystem` runs per tick | `registry-work-order-planting.ts:1537`, `2112`; `agronomy.ts:2038–2046` | `initialQuality`/`cumulativeQuality` product, `yieldPotentialPerAcre`, harvested lot quantity/grade/value | `runScheduler` binds orders; Night closes quality (`applyGridTickToState` fourth slice) | `field.fieldHistory`, `field.zoneHistories`, stand `qualityHistory`/`cumulativeQuality`, `cropQuality` | `rotationPathogenPressure` readout at `observability.ts:689`; `harvestExplainView` (observe-views.ts:3110) uses `harvestedYield` | Harvest lot `valueCents`; sale paths price persisted lot | `crop-quality.ts#refinedRotationQualityFactor` (643), `#rotationPathogenPressure` (1722), `#rotationWeedPressure` (1752), `#ROTATION_INTERVAL_YEARS` (1680); `field-history.ts#zonedRotationPenaltyFactor` (538), `#plantingRotationQuality` (638); `yield.ts#harvestedYield` (76), `#continuousCornFactorForHistory` (63) | source-verified |
-| Effective (daily) | `managementQuality = refinedRotationQualityFactor(fieldHistory,cropId) × zonedRotationPenaltyFactor(field,cropId,year) × alfalfaFactor` | — | `agronomy.ts:2035` | Multiplies the daily quality product folded by `dailyQualityProduct` into `cumulativeQuality` | Every tick, Night included | — | — | — | `agronomy.ts:2035–2053` | source-verified |
-| Effective (planting) | Whole-field: `rotationAcceptance(...).penaltyFactor × legumeCredit`. Zoned (from season 2): `zonedRotationPenaltyFactor(field,...)` | — | `plantingRotationQuality` (638) | `seedQuality = min(1, predictedSeedQuality × rotationQuality)` at 1570/2123 → `yieldPotential` at `crop-completion.ts:1053` → `yieldPotentialPerAcre` | — | — | — | — | `field-history.ts#plantingRotationQuality`, `crop-completion.ts#yieldPotential` | source-verified |
-| Effective (harvest) | `harvestedYield(bio, eff, delay, {fieldHistory, cropId})` applies continuous-corn factor after base | — | `crop-completion-harvest.ts:824–829` | Quantity and graded lot value derive from the penalty-adjusted yield | — | History row written by `withHarvestHistoryOncePerCropYear` (391) | `harvestExplainView` mirrors the same helper | Lot value → sale cash/NAV | `yield.ts#harvestedYield` (76), `crop-completion-harvest.ts:824`, `observe-views.ts:3110` | source-verified |
-| No double-apply | Pathogen/weed factors are inside `refinedRotationQualityFactor` only; continuous-corn is applied only in `harvestedYield` with rotation context | — | — | **Zone penalty Z is applied twice on zoned fields from season 2** (seedQuality + daily managementQuality) | — | — | — | — | `field-history.ts#zonedRotationPenaltyFactor` callers: `agronomy.ts:2042`, `field-history.ts:647` via `plantingRotationQuality` at `registry-work-order-planting.ts:1537/2112` | source-verified |
+## Trace
 
-## Complete trace
+| Mechanic | Symbol | Live consumer | Channel | Evidence |
+|---|---|---|---|---|
+| Rotation intervals | `crop-quality.ts#ROTATION_INTERVAL_YEARS` (potato 3, sugar_beet 3, canola 2, dry_bean 3, sunflower 2, alfalfa 3, corn/corn_early 1, soybean 1, winter_wheat 1, barley 1, oats 1, sorghum 1, pumpkin 2, cover_mix 0) | `rotationAcceptance`, `refinedRotationQualityFactor` → pathogen/weed pressure, `diseaseIntervalInoculum` | Feeds the acceptance factor and the daily-quality factor | `source-verified` |
+| Pathogen host groups | `ROTATION_PATHOGEN_HOST_GROUPS` (solanaceae; corn row; sorghum/small grain; sclerotinia incl. cut flowers; orchard_replant) | `rotationPathogenPressure` → `refinedRotationQualityFactor` → daily `managementQuality`; also `fieldDiseasePressureFromState` | Daily quality | `source-verified` |
+| Pathogen pressure | `rotationPathogenPressure` | `refinedRotationQualityFactor`, `solanaceousSuccessorPressure`, `observability.ts:730` (get_field_status readout) | `factor *= 1 − 0.08 × pressure` | `source-verified` |
+| Weed pressure | `rotationWeedPressure` (sort by year; streak ×0.1; corn row +0.08; legume −0.05) | `refinedRotationQualityFactor` | `factor *= 1 − 0.04 × pressure` | `source-verified` |
+| Consecutive/root penalties | `refinedRotationQualityFactor` (consecutive 0.03/season down to 0.86; same crop ≥3 ×0.98; potato/sugar-beet repeat ×0.96; legume successor ×1.02; clamp 0.72–1.05) | `agronomy.ts:2071` (whole field) and `:2321` (zone) into `managementQuality` | Daily quality → `seasonQualityIndex` → `cumulativeQuality` → `grainTestWeightBand` → `harvestGrade` → lot grade → `settledLotPriceCents` (grade discount) | `source-verified` |
+| Acceptance penalty | `rotationAcceptance(...).penaltyFactor` (interval ≤0.12 + consecutive ≤0.15, floor 0.7) | `plantingRotationQuality` → `seedQuality` at `registry-work-order-planting.ts:1598,2173`; `zonedRotationPenaltyFactor` in daily quality | `yieldPotential = catalogMax × soil × plantingFitness × seedQuality × population` → `biologicalYield` → `harvestedYield` | `source-verified` |
+| Continuous-corn ceiling | `continuousCornFactorForHistory` / `continuousCornYieldFactor` (5%/10%/15%) | `harvestedYield(..., {fieldHistory, cropId})` at `crop-completion-harvest.ts:901` and the harvest preview `observe-views.ts:4406` | Harvest yield ceiling only on the **whole-field** path | `source-verified` |
+| Zone acre-weighted penalty | `field-history.ts#zonedRotationPenaltyFactor` | `agronomy.ts:2075` (whole-field quality), `plantingRotationQuality` | Daily quality (and seed quality) | `source-verified` |
+| Zone harvest yield | `crop-zones.ts#zoneHarvestYieldPerAcre` | `crop-zone-commit.ts:852` | Biological yield × efficiency × combine/field loss − spoilage — **no continuous-corn factor** (R-04) | `source-verified` |
 
-1. **Interval and root crops.** `ROTATION_INTERVAL_YEARS` sets 3 years for potato/sugar-beet/dry-bean/alfalfa, 2 for canola/sunflower/pumpkin, 1 for corn/soybean/small grains, 0 for cover mix (`crop-quality.ts:1680–1696`). `refinedRotationQualityFactor` charges consecutive-crop down to 0.86, root-crop repeats ×0.96, three-same-crop ×0.98, legume predecessor +2% (except canola), then pathogen (≤0.08) and weed (≤0.04) pressure, clamped 0.72–1.05 (`crop-quality.ts:643–678`). This is the **live daily quality** caller via `agronomy.ts:2038` — R-05's `zonedRotationPenaltyFactor` remedy is confirmed live at `agronomy.ts:2042`. **PASS.**
-2. **Host-group/weed factors.** `ROTATION_PATHOGEN_HOST_GROUPS` (`crop-quality.ts:1652`) makes sorghum/small-grain and sunflower/dry-bean/cut-flower share inoculum; `rotationPathogenPressure`/`rotationWeedPressure` each have a live caller inside `refinedRotationQualityFactor` (675–676) and a read-only caller in `observability.ts:689`. No duplicate application outside that one factor. **PASS.**
-3. **Planting-time path.** `plantingRotationQuality` (`field-history.ts:638`) is live at both planting handlers (`registry-work-order-planting.ts:1537`, `:2112`); it stamps `seedQuality` into the effect data, which `crop-completion.ts#yieldPotential` uses. This is a real yield effect, not advisory — a correction to the prior note that characterized it as "advisory-only" (recorded here as source-verified fact; R-05 is not re-opened). **PASS with correction.**
-4. **Harvest path (R-02 resolved).** `harvestedYield` (`yield.ts:76`) multiplies by `continuousCornFactorForHistory(rotation.fieldHistory, rotation.cropId)` only when rotation context is supplied; the live harvest call at `crop-completion-harvest.ts:824–829` supplies it, so consecutive corn (2 yr −5%, 3 yr −10%, 4+ yr −15%) reaches quantity and graded lot value. `observe-views.ts:3110` uses the same helper for the advisory `harvestExplainView`, so the readout cannot drift. **PASS — R-02 confirmed resolved.**
-5. **Zone path and double application (RP-05).** On a zoned field, once `field.zoneHistories` is populated (from harvest via `crop-zone-commit.ts#mirrorHarvestZoneHistories:251`, or seeded by `field-zones.ts#createFieldZones:502`), `plantingRotationQuality` returns `zonedRotationPenaltyFactor(field, cropId, year)` (Z) into `seedQuality`; during the same season `agronomy.ts:2042` multiplies Z again into daily `managementQuality`. Since `biologicalYield = yieldPotential(×Z) × dailyQualityProduct(×Z×refined)`, Z is squared. A zone-less field instead applies the interval/consecutive `rotationAcceptance.penaltyFactor` at planting and `refinedRotationQualityFactor` (Z=1) daily — a different pair of factors. **PARTIAL — RP-05.** This is source-derived arithmetic; runtime not re-probed.
-6. **Grade/lot value.** Penalties reach lot value through `biologicalYieldPerAcre → harvestedYieldPerAcre → harvestToInventory` (quantity) and `harvestQualityOverlay`/grade (`crop-completion-harvest.ts`), then `settledLotPriceCents` at every outlet. No second path re-applies the same factor at sale. **PASS.**
+## Double-application and parity findings
 
-## Finding references
+1. **Field vs zone — continuous corn (R-04):** `zoneHarvestYieldPerAcre` does not
+   accept a rotation context, so zoned continuous corn pays the whole-field
+   quality pressure (`refinedRotationQualityFactor(zone.priorCropHistory)`) but
+   never the 5/10/15% harvest ceiling that the identical whole-field stand pays.
+2. **Acceptance penalty twice (R-05):** the same `rotationAcceptance` penalty
+   enters `seedQuality` (yield potential) at planting and, separately,
+   `managementQuality` (quality) every daily tick through
+   `zonedRotationPenaltyFactor`/`rotationPenaltyForFieldZone`. Source arithmetic
+   for 2-year continuous corn in year 2: yield potential ×0.80, daily
+   `managementQuality ≈ 0.855` (before other categories). The `+2%` legume
+   credit in `plantingRotationQuality` is clipped away by `Math.min(1, …)` for a
+   clean seedbed.
+3. **Zone repeats count cuts (R-06):** `appendZoneHistory` has no
+   once-per-crop-year guard, so a repeat-cut zone (flowers) accumulates several
+   `(cropId, yearIndex)` records per year in `priorCropHistory`, inflating
+   `refinedRotationQualityFactor` while the merged `field.zoneHistories` is
+   deduped.
+4. **No penalty outside these channels:** `soilMemoryYieldFactor` is a
+   seedbank/carryover/phosphorus/erosion factor (`yield.ts:384`); there is no
+   additional diversity penalty.
 
-- RP-05 (Medium) — acre-weighted zone rotation penalty applied twice from season 2 on zoned fields; field/zone paths disagree.
-- R-02 / R-05 resolutions confirmed (see stage 3 and `verification.md`).
+## Gate assessment
 
-## Limits
+- **Exposed / Reachable / Executed:** the penalty paths are live in the daily
+  agronomy system and harvest settlement; no caller-supplied labels are read.
+- **Effective:** rotation pressure reaches daily quality, the test-weight band,
+  harvest grade and the settled lot discount; the acceptance penalty reaches
+  yield potential; the continuous-corn ceiling reaches whole-field yield.
+- **Observable:** `get_field_status` publishes `rotationPathogenPressure` and
+  `cropQuality`; the strict-only acceptance verdict is not reachable (R-01).
+- **Field/zone parity:** incomplete (R-04, R-06).
 
-Runtime not re-probed. The Z² and field/zone asymmetry are source-derived from the live call sites; no fixed-seed dispatcher probe was authorized.
+**Stage verdict:** partially functional (source-verified). No runtime claim.
+

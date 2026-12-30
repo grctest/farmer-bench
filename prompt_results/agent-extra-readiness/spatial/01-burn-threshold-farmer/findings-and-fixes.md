@@ -1,176 +1,152 @@
-# Findings and fixes — burn-threshold farmer
+# Findings and fixes
 
-Verdict **READY-WITH-GAPS**: the burn math is one shared, per-cell authority and never mean-dilutes
-unworked cells, but the agent cannot observe the burn, the partial-coverage cap is inert, and the
-realized zoned harvest ignores the per-cell quality debit.
-
-Every finding cites a file/symbol pair and its live-caller chain. Per operator instruction the
-fixed-seed dispatcher probe and all tests were **not** run; no runtime behavior was re-probed.
-Severity counts: **1 High, 2 Medium, 4 Low** (L4 informational).
+Severity ranking for the "burn-threshold farmer" lens (`realism_v1`, seed 1).
+Every finding cites a file/symbol and either a live-caller chain or a fixed-seed probe result.
 
 ---
 
-## H1 [High] Zoned harvest settlement ignores closed per-cell quality
+## F1 — HIGH — The burn-threshold table is not reachable by the agent
 
-- **Where:** `src/farmbench/engine/crop-zone-commit.ts#settleZonedHarvest` (lines 307+) and the
-  harvest case of `#applyZoneDECommit` (lines 1061-1076). No `gridQualityFactorFor` call exists in
-  this module; `agronomy.ts#createAgronomySystem` calls `crop-zones.ts#advanceAllZones` (line 2124)
-  with no `quality` input, so `#advanceZoneTick` defaults `nutrientQuality: 1` (crop-zones.ts:802).
-- **Live-caller chain:** `spray_field`/`fertilise_field` → `scheduler/index.ts#advanceWorkOrder`
-  D/E commit → `crop-zone-commit.ts#applyZoneDECommit` → `settleZonedHarvest` → `harvestZone`
-  → zone `CommodityLot` → NAV. The grid quality (`state.gridQuality.fields[].qDayByZone`) is
-  written by `spatial/grid-tick.ts#closeNightChunks` (line 1482) but never read on this chain.
-- **Effect:** a burned cell lowers `qDayByZone` and therefore the growing-book NAV
-  (`engine/realism/zone-nav.ts#zoneCropValues`, lines 34-64), but the harvested lot's
-  `cumulativeQuality`/`biologicalYieldPerAcre`/grade are unchanged. Whole-field paths
-  (`crop-completion-harvest.ts:658`, `crop-completion.ts:1429`) *do* apply `gridQualityFactorFor`,
-  so realism and scalar rulesets disagree at settlement. The persona's profit edge from correct burn
-  thresholds is invisible in realized revenue.
-- **Fix:** in `settleZonedHarvest`, compute
-  `const gridFactor = gridQualityFactorFor(state, field.id, zone.id)` and scale the stand used by
-  `harvestQualityOverlay`/`harvestZone` exactly as `crop-completion-harvest.ts:658-674` does
-  (`cumulativeQuality`, `biologicalYieldPerAcre`). Alternatively pass each zone's closed
-  `nutrientQuality` through the `quality` input of `advanceAllZones` so zone stands accumulate the
-  burn in-season. Add a fixed-seed regression comparing burned vs unburned zone lot value.
-- **Evidence:** source-verified (symbols + live chain above).
+**Evidence**
+
+- `spatialNutrientSprayThresholdTable` (`src/farmbench/engine/spatial-nutrients-spray-health.ts:117`) is called only from `src/_elysia/app/src/sessions/observation.ts:8100` (local dashboard).
+- No tool in `src/farmbench/tools/` imports the module's functions (only type-only imports at `work-order-label-checks.ts:21` and `observability-variable-rate.ts:2`).
+- Probe 1 (`probes/probe-01-orientation.seed1.out`): across all 526 tools there is no threshold tool; the only tool text containing "burn" is `get_supply_shocks` (fuel burn). The nearest statement is one advisory line without numbers at `tools/registry/observability.ts:2438`.
+- `lat.md/spatial-internals.md#Cell nutrient and spray health` documents the numbers, but the agent cannot read them.
+
+**Fix**
+
+Add a read-only observation entry (order ~7.6, phase `*`) in `src/farmbench/tools/registry/observability.ts` that returns `{ table: spatialNutrientSprayThresholdTable(), crops: [...] }` and link it from the `get_crop_guide` description. Optionally include the per-crop N/P/K demand in the same payload so the agent can compute its own burn threshold (`cropPotentialNutrientUptakeKgHa`).
 
 ---
 
-## M1 [Medium] No agent-visible per-cell burn/nutrient/spray/qDay readout
+## F2 — HIGH — Zoned harvest settlement ignores the grid quality factor
 
-- **Where:** `src/farmbench/tools/registry/observability.ts#get_zone_detail` (lines 1322-1329)
-  fabricates `cells = Array.from({length: totalCells}, (_, i) => ({cellIdx: i, zoneId}))` over the
-  whole field; `#get_field_status` (lines 549-599) exposes only whole-field soil scalars + zone
-  summaries; `src/farmbench/tools/registry/grid.ts#gridToolEntries` (lines 98-131) exposes cellM,
-  strips and `fieldQDay`/`qDayByZone` but no `burn`.
-- **Live-caller chain:** `observeToolEntries` / `gridToolEntries` → dispatcher → agent. `buildObservation`
-  (`engine/observe.ts#buildObservation`, line 4013) has no spatial cell projection. The burn receipt
-  `grid-tick.ts#GridBurnReceipt` has **zero** readers under `src/farmbench/tools/`. The only burn/
-  application view is the human dashboard `_elysia/app/src/sessions/observation.ts#applicationReceipts`
-  (lines 4843-4884), not an agent tool.
-- **Effect:** stage 1 and 8 of the persona ("watch for burn flags", "produce evidence") cannot be
-  done through the public tool surface; the guarantee is unobservable to the agent.
-- **Fix:** extend `#get_zone_detail` to paginate the zone's real cells (from
-  `spatial/grid-tick.ts#zoneStripsForField` / `spatial/coverage.ts#coverageMetadata`) with per-cell
-  `nitrogenKgHa/phosphorusKgHa/potassiumKgHa`, `sprayDeposit`, `damage01`, `qDay`, and add a per-zone
-  `burn` block (`burnedCells`, `floorCells`, `worstFactor`) from `state.gridQuality` to
-  `#get_grid_status`. Add `enablingTool: 'get_zone_detail'/'get_grid_status'` hints.
-- **Evidence:** source-verified; partially resolves prior F1/F2, which remain open.
+**Evidence**
+
+- `gridQualityFactorFor` (`src/farmbench/engine/spatial/grid-tick.ts:280`) is consumed at harvest only by `crop-completion-harvest.ts:735` (whole-field harvest).
+- In `realism_v1` every field is zoned, so `scheduler/index.ts:2694` (`deGated && deZoned`) skips `applyCropWorkOrderCompletion`; harvest is settled by `settleZonedHarvest` (`crop-zone-commit.ts:395`) / the `harvest` branch of `applyZoneDECommit` (`crop-zone-commit.ts:1360`).
+- `rg gridQuality src/farmbench/engine/crop-zone-commit.ts` returns nothing. The zone harvest quality comes from `zone.cropStand.cumulativeQuality`, fed per zone from `phQualityFactor(zoneSoil.ph)` only (`agronomy.ts:2343`).
+- Probe 4: Z-01 burned 81,000/81,000 cells and `qDayByZone` fell 0.970 → 0.907; that `qDay` marks the growing book (`realism/zone-nav.ts:34`, used by `scoring.ts:1586`) but never reaches the harvested lot.
+
+**Fix**
+
+In `settleZonedHarvest` (`crop-zone-commit.ts:395`), apply `gridQualityFactorFor(state, field.id, zoneId)` to `zone.cropStand.cumulativeQuality` (and `biologicalYieldPerAcre`) exactly as `crop-completion-harvest.ts:735` does for the whole-field path. Add a unit test mirroring probe 4: burn one zone, harvest both, assert the burned zone's lot quantity/grade is below the clean zone.
 
 ---
 
-## M2 [Medium] Partial-coverage rate cap is inert in tool-driven work orders
+## F3 — HIGH — `workedFraction` partial-coverage cap is inert on every live path
 
-- **Where:** `src/farmbench/engine/crop-zone-commit.ts#zoneWorkedFraction` (lines 167-174) returns
-  `order.zoneProgress[zoneId]/100`; the D/E commit fires only from `scheduler/index.ts:1140` over
-  `work-orders.ts#newlyCompletedZones` (line 1363), i.e. at 100% progress, so the fraction is always 1.
-- **Live-caller chain:** work order → `scheduler/index.ts#advanceWorkOrder` → `#applyZoneDECommit`
-  (`applyFertilizerToZones:1413`, `applySprayToZones:1445`, `applyManureToZones:195`) →
-  `coverageCappedRate` (`spatial-nutrients-spray-health.ts:488`, line 540/820/1031), which receives 1.
-  The mask-based `spatial/coverage.ts#workedFraction` (line 156) is used only for
-  `work-orders.ts:1272` coverage invariants, not for the application rate.
-- **Effect:** the documented "2× rate over half a field is capped at full-rate equivalent on the
-  covered half" never fires in production. No-dilution still holds via `targetZoneIds: [zoneId]`
-  isolation and neutral qDay=1 on unworked cells (`spatial/layers.ts:189`), so the outcome is safe,
-  but the persona cannot reproduce a half-field high-rate pass through tools. The dashboard parity
-  view (`_elysia/.../observation.ts:4858-4880`) always reports `parity: 'match'`.
-- **Fix:** derive `workedFraction` from `coverageMetadata(order.coverage.mask).workedFraction`
-  instead of `zoneProgress/100` in `#applyZoneDECommit`, or document that zone-complete commit makes
-  `#coverageCappedRate` a no-op and add a live partial-application tool path if the guarantee is
-  intended to be exercised. Add a fixed-seed dispatcher-level parity assertion.
-- **Evidence:** source-verified.
+**Evidence**
+
+- `zoneWorkedFraction(order, zoneId)` (`crop-zone-commit.ts:203`) returns `order.zoneProgress[zoneId] / 100`.
+- Zone commits only fire from `newlyCompletedZones` (`scheduler/index.ts:1155`) after `isZoneComplete` (`work-orders.ts:1383`, `>= 100`); `commitZone` (`work-orders.ts:1416`) throws `cannot commit incomplete zone` otherwise.
+- Probe 4's audit log records `workedFraction: 1` for the zone application.
+- `effectData.workedFraction` is read at `crop-zone-commit.ts:1791` (pen manure) but no live writer sets it (`rg 'workedFraction:'` finds readers only).
+- The agent cannot request a sub-zone area: `resolveZoneRequest` (`tools/registry-work-order-zones.ts:41`) echoes differing explicit acres in `ignoredArgs` and rejects totals above `field.acres`.
+
+**Fix**
+
+Either (a) document in `lat.md/spatial-internals.md#Coverage masks` that partial passes are zone-granular and `coverageCappedRate` is a guard for direct/engine callers only, or (b) feed a real worked fraction from the coverage mask (`rasterizeOrderCoverage` / `workedFraction(mask)`) into the zone commit for orders whose `doneAcres` is below `order.acres`, so a mid-pass pause resumes with a true fraction. Whichever is chosen, add a dispatcher test in which a zone is committed at `< 100%` progress to lock the behaviour.
 
 ---
 
-## L1 [Low] Doc-named helpers have no live caller (dead duplicates)
+## F4 — MEDIUM — Spray damage curves diverge between the zone helper and the per-cell kernel
 
-- **Where:** `spatial-nutrients-spray-health.ts#qDayForCell` (line 1169), `#applyCropNutrientUptakeToCell`
-  (line 310), `#nutrientQualityByZone` (line 429). Whole-`src` grep shows only definitions;
-  `qDayForCell` is called only in tests (`spatial-nutrients-spray-health.test.ts:435`,
-  `p1-spatial-realism.test.ts:277`). The live Night close uses `spatial/kernels.ts#closeDayCell`
-  (grid-tick.ts:1433), not `qDayForCell`.
-- **Effect:** `lat.md/spatial-internals.md#Cell nutrient and spray health` presents these as live
-  ("drawing demand", "aggregate cell quality"), so a source-reading agent could rely on a seam that
-  never runs. No numeric divergence today because the live kernel uses the same constants, but it is
-  dead surface.
-- **Fix:** wire `qDayForCell` into the close or delete it and its doc line; delete or give callers to
-  `applyCropNutrientUptakeToCell` and `nutrientQualityByZone`.
-- **Evidence:** source-verified (grep of `src/**`).
+**Evidence**
+
+- `SPRAY_DAMAGE_CAP = ZONE_STRESS_CRITICAL_LEVEL = 0.7` (`spatial-nutrients-spray-health.ts:101-104`); `spatialNutrientSprayThresholdTable` prints `min(0.7, …)`.
+- `sprayDepositCell` (`src/farmbench/engine/spatial/kernels.ts:206`) hard-codes `Math.min(0.5, (deposit - 1.5) * 0.4)` and does not import the constants.
+- Probe 2: at 3× label `sprayDamageForDeposit` = 0.60, `sprayDepositCell` = 0.50 (`equal: false`). `lat.md/spatial-internals.md` still says "caps at 0.5".
+
+**Fix**
+
+In `spatial/kernels.ts`, import `SPRAY_OVER_RATE_TRIGGER`, `SPRAY_BURN_SLOPE`, `SPRAY_DAMAGE_CAP` from `../spatial-nutrients-spray-health.ts` and use them in `sprayDepositCell`. Pick one cap (0.5 per the prose, or update the prose to 0.7) and add a parity test asserting `sprayDepositCell(...).damage === sprayDamageForDeposit(...)` at 2× and 3× label.
 
 ---
 
-## L2 [Low] `spatialNutrientSprayThresholdTable` is dashboard-only
+## F5 — MEDIUM — The agent cannot observe burn or settled `qDay`; `get_grid_status` shows placeholder quality on M/A/E ticks
 
-- **Where:** `spatial-nutrients-spray-health.ts#spatialNutrientSprayThresholdTable` (lines 110-185);
-  sole caller `_elysia/app/src/sessions/observation.ts:5166`. No caller in `engine/` or `tools/`.
-- **Effect:** the authoritative burn/spray threshold table is not on the agent tool surface; the
-  agent can only learn the thresholds from `lat.md` or the human dashboard. The `legacySource`
-  strings name `crop-nutrients.ts phosphorusBurn/potassiumBurn`, which no longer exist (the scalar
-  path delegates to `burnFactorsForSoil` at `crop-nutrients.ts:284`) — stale provenance prose.
-- **Fix:** publish the table through an `observe` tool (or `get_grid_status`); rebuild `legacySource`
-  strings from the constants and flag P/K as recalibrated.
-- **Evidence:** source-verified (whole-repo grep).
+**Evidence**
 
----
+- Probe 1: `buildObservation` contains no `qDay`, `cellM` or `burn`; `get_field_status` zone rows carry no soil; `get_zone_detail` `cells` are `{cellIdx, zoneId}` only.
+- `get_grid_status` (`tools/registry/grid.ts:139`) builds `liveGrid` from `lastGridTickStats()`; on any M/A/E tick `grid-tick.ts:1861` pushes `fieldQDay: 1, qDayByZone: {}`.
+- Probe 4 (`agentVisibleGrid`): after a Night close that settled `qDayByZone {Z-01: 0.9068, Z-02: 0.9693}`, the tool returns `fieldQDay: 1`, `qDayByZone: {}`, and has no `burn` and no `nitrogenKgHa`.
+- The burn receipt `state.gridQuality.fields[fieldId].burn` is projected only in the dashboard view (`src/_elysia/.../observation.ts:8013`, `burnSummaryView`).
 
-## L3 [Low] Agent-facing docs omit the grid-ref+zones gate; internals doc is stale
+**Fix**
 
-- **Where:** `tools/registry/field-work.ts#spray_field` (description lines 374-376) and
-  `#fertilise_field` (lines 593-595) / `#ZONE_WORK_HINT` (280-281) never state that per-cell burn
-  thresholds require a field carrying both a grid ref and zones, or that LOD can downgrade cellM.
-  The gate is `spatial/grid-tick.ts#gridTickEnabled` (lines 606-610), documented only in
-  `lat.md/spatial-realism.md:5`, `spatial-internals.md:5`, `crops.md:21`.
-  Separately, `lat.md/spatial-internals.md:15` claims `sprayDepositCell` is "advisory-only — no live
-  engine system calls it", but `grid-tick.ts:1146` calls it and `crop-zone-commit.ts:1599` seeds the
-  deposit raster from spray work orders. **Resolved since prior audit** for the call claim; the doc
-  text is now wrong.
-- **Effect:** agent cannot tell from tool descriptions when the cell guarantee applies; a
-  source-reading agent is misled about spray deposit liveness.
-- **Fix:** append the gate/LOD sentence to `ZONE_WORK_HINT` and `get_zone_detail` description; update
-  `lat.md/spatial-internals.md:15` to describe the live grid-tick call and zone-commit deposit writer.
-- **Evidence:** source-verified + committed-artifact (`lat.md`).
+- In `tools/registry/grid.ts`, read the settled seam: `state.gridQuality?.fields[field.id]` and return `qDay`, `qDayByZone` and a bounded `burn` summary (`cells`, `burnedCells`, `floorCells`, `worstFactor` per zone). Pass `context.gridWorld` to `lastGridTickStats(context.gridWorld)` at `grid.ts:97`.
+- In `get_field_status` (`tools/registry/observability.ts:504`), add per-zone `qDay` and `burn` rows and the zone soil (`field.zoneSoils[zoneId]`), plus `gridRef.cellM`/`gridEnabled` on the field row.
+- Add a probe assertion: after a burn, `get_field_status`/`get_grid_status` report `burnedCells > 0` for Z-01.
 
 ---
 
-## L4 [Low / informational] P/K constants are recalibrated, not legacy-identical
+## F6 — MEDIUM — Grid+zone gating is undocumented agent-side; `get_grid_status` description misstates its payload
 
-- **Where:** `spatial-nutrients-spray-health.ts#PK_BURN_RATIO_TRIGGER` (25) and
-  `#PK_BURN_MIN_SOIL_KGHA` (1500) vs the historical whole-field `10x / 2000 kg/ha` pair stated in the
-  constant comment (lines 75-79). N (1.4/0.25/0.3) and spray (1.5/0.4/0.5) match the legacy
-  magnitudes exactly (`lat.md/spatial-internals.md#Cell nutrient and spray health`).
-- **Effect:** no drift — both scalar (`crop-nutrients.ts:284`) and cell (`kernels.ts:160`) paths now
-  call the same `burnFactorsForSoil`, and `calibration.json` registers the recalibrated values — but
-  a literal "matches legacy scalars exactly" claim is false for P/K. The header's calibration-review
-  flag is not enforced anywhere (`validity/authority-map.ts` does not register these constants).
-- **Fix:** label the P/K row "recalibrated" in the threshold table and docs; add authority-map /
-  calibration-review enforcement if retune governance is required.
-- **Evidence:** source-verified + committed-artifact (`calibration.json`).
+**Evidence**
+
+- `gridTickEnabled` (`spatial/grid-tick.ts:612`) requires `gridRef !== undefined && zones !== undefined`.
+- The requirement is documented only in `lat.md/spatial-realism.md` and `lat.md/spatial-internals.md`; the agent-facing tool text never states it.
+- `get_grid_status`'s description (`tools/registry/grid.ts:145`) says "cells page at 25 with dirty-zone highlights", but the handler returns no cells array (probe 1 rowKeys: `activeOrders, dirtyZones, fieldId, grid, liveGrid, snapshotLayers`).
+
+**Fix**
+
+- Add a `spatial` block to `get_field_status` rows: `{ gridEnabled, cellM, zones, perCellBurn: <bool> }` so the agent knows whether per-cell burn applies.
+- Correct the `get_grid_status` description (drop the cells claim or add the paged cells).
 
 ---
 
-## Verified working (no finding)
+## F7 — MEDIUM — Only the last Night's `qDay` is retained, so a transient burn is invisible at harvest
 
-- **source-verified** one burn authority: `crop-nutrients.ts#applyCropNutrientUptake:284`,
-  `spatial/kernels.ts#nutrientCellTick:160`, `spatial/grid-tick.ts#burnReceiptForZones:1277` all call
-  `burnFactorsForSoil`; magnitudes pinned by constants and `calibration.json`.
-- **source-verified** tool-reachable cell path: work order → `scheduler/index.ts#advanceWorkOrder` →
-  `crop-zone-commit.ts#applyZoneDECommit` → zone application → `queueZoneCommitDelta` → grid tick →
-  per-cell burn → `qDayRollup` (`grid-tick.ts:1482`).
-- **source-verified** no mean-dilution: target zones only; unworked cells keep `qDay = 1`
-  (`spatial/layers.ts#allocFieldGrid:189`). Committed half-field test
-  (`tests/unit/engine/zone-commit-grid-delta.test.ts:187`) pins burn on the worked strip and neutral
-  untouched zone.
-- **source-verified** `sprayDamageForDeposit` (`spatial-nutrients-spray-health.ts:671`) is live via
-  `crop-operations.ts:1177` and `sprayOutcomeForCell` → `applySprayToZones` (line 1445), with deposit
-  written to cell rasters via `crop-zone-commit.ts:1599`.
-- **source-verified** default seed 1 fields carry zones + gridRef (`scenario.ts:729-750`), so the
-  grid gate is satisfied without opt-in.
+**Evidence**
 
-## Resolved since prior audit
+- `grid-tick.ts:1741` replaces `state.gridQuality.fields[field.id]` at each Night close; there is no season accumulator.
+- `gridQualityFactorFor` returns that single latest value.
+- The scalar path integrates quality daily into `cropStand.cumulativeQuality` (`agronomy.ts:2050`).
 
-- Prior **F5** (no half-field parity test) — resolved: `zone-commit-grid-delta.test.ts` added.
-- Prior **F3** (threshold table test only checks presence) — resolved/strengthened:
-  `spatial-nutrients-spray-health.test.ts:84-104` pins constants and table values.
-- Prior suspected dead seam (zone/cell overloads never reach a tool-driven application) — resolved:
-  zone helpers are live via the scheduler D/E commit and write cell rasters.
-- Prior **F1/F2/F4** remain open and are re-verified above as M1/L3.
+**Fix**
+
+Accumulate a GDD- or days-weighted seasonal mean in `closeNightChunks` (e.g. `gridQuality.fields[id].seasonQDay` and `closedDays`), and have `gridQualityFactorFor` return the seasonal mean (or a blend) at harvest. Keep the per-day `qDay` for the receipt.
+
+---
+
+## F8 — LOW — `qDayForCell` has zero live callers and a divergent default weighting
+
+**Evidence**
+
+- `rg qDayForCell` over `src/` finds only its declaration (`spatial-nutrients-spray-health.ts:1182`); callers are tests only.
+- Its default weights are uniform 1/6, while the live `closeDayCell` uses `DEFAULT_SENSITIVITIES` (`spatial/kernels.ts:324`: water 0.25, nutrient 0.2, thermal 0.2, pest 0.15, physical 0.1, management 0.1).
+
+**Fix**
+
+Either delete `qDayForCell` (and its test/type assertions) or make its default reference `DEFAULT_SENSITIVITIES` and have `closeDayCell` delegate to it, so there is one implementation.
+
+---
+
+## F9 — LOW — `get_field_status` description promises per-zone soil it does not return
+
+**Evidence**
+
+- `tools/registry/observability.ts:508`: "Paginated field status with per-zone soil/stand/prescription summary".
+- Probe 1: zone row keys are `acres, cropId, stage, yieldPotentialPct, zoneId` — no soil.
+
+**Fix**
+
+Echo `zoneSoils[zoneId]` (`nitrogenKgHa`, `phosphorusKgHa`, `potassiumKgHa`, `ph`, `organicMatterPct`) on the zone row, or narrow the description.
+
+---
+
+## Summary table
+
+| ID | Severity | Area | Runtime evidence |
+|---|---|---|---|
+| F1 | High | threshold table not on tool surface | probe 1 / `rg` |
+| F2 | High | zoned harvest ignores grid qDay | probe 4 + source |
+| F3 | High | workedFraction cap inert | probe 4 audit log + source |
+| F4 | Medium | spray cap 0.7 vs 0.5 | probe 2 |
+| F5 | Medium | agent cannot see burn/qDay | probe 1, probe 4 |
+| F6 | Medium | gate/description not agent-facing | probe 1 + source |
+| F7 | Medium | only last-night qDay kept | source |
+| F8 | Low | qDayForCell zero callers, divergent default | `rg` |
+| F9 | Low | field-status zone soil promise | probe 1 |

@@ -1,46 +1,34 @@
-# Stage 8: Interaction with the enterprise it serves
+# 08 — Interaction with the enterprise it serves
 
-**Stage verdict: Partially functional** - evidence class **source-verified** (no runtime probe was performed).
+## Verdict
+
+**Fully functional** for the control Night, the downstream consumption of the persisted delta, and the honest unpowered/unbound state. The collector stays scoped to layer herds and never leaves the enterprise silently unserved.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | The collector reads the same layer herd state and inventory seams as the manual `perform_species_chore chore=collect_eggs` path. |
-| Reachable | PASS | Any layer herd with head > 0 is in scope when the collector is unlinked; a linked herd narrows it. |
-| Executed | PASS | The Night effect mutates herd units and inventory; the control Night with no asset/rule/power/infrastructure is a strict no-op in source. |
-| Effective | PARTIAL | The persisted delta is consumed by the sale, cold-chain and herd reads, but a collector with no layer herd (or a linked herd that is gone) is a silent no-op with no diagnostic. |
-| Observable and recoverable | PARTIAL | Unpowered/worn paths warn; the "no herd" path does not, and there is no reassignment verb (`automationAssetReassignment: false`). |
-| Settled and durable | PASS | Inventory lot, herd units and ledger persist; a failed collector leaves the eggs in the herd pool for the manual chore. |
-| Repeatable and economical | NOT VERIFIED | No run executed. |
+| Check | Source | Result | Evidence |
+|---|---|---|---|
+| Target scope | `autoEggCollection` → `scopedHerds(..., herd.speciesId === 'layer' && herd.head > 0)` | only layer heads contribute; a beef herd is untouched | source-verified |
+| Housing competition | the effect does not create capacity; head is gated by existing `checkHousingCapacity` at buy/place time | no housing bypass | source-verified |
+| Labour competition | `automation.ts#chargeAutomationLabourNight` books 0.5 h/day × 1,800¢/h = 900¢/night `labor` debit / `cash` credit (one idempotent entry per farm day) | human hours still required are priced | source-verified |
+| Egg grading competition | the lot is `grade:'A'` or contaminated; sale applies `shellQualityMultiplier` + `eggHousingPremium` from the persisted origin herd | persisted, not caller-labelled (grade-label drift is EC-F3) | source-verified |
+| Control Night | `runNightAutomations` with no rules/assets and no power seam: infra/drainage/waste passes return `state` unchanged when their seams are absent; `chargeAutomation*` returns state when no assets; `advancePowerNight` returns state when no power seam | no automation mutation on the control Night | source-verified |
+| Downstream read of the delta | the `AUTO-EGG-*` lot appears in `state.inventory`, `buildObservation.inventory`, `get_inventory` (paginated), and is consumed by `sell_product` → `sellLivestockProduct` (`productId:'eggs'`, 12 per dozen, origin-driven premium) | a named read consumes the persisted delta | source-verified |
+| No double production | the collector draws the same `productUnits` the manual `manage_livestock collect` would draw | manual/auto cannot both claim the same eggs | source-verified |
+| Unpowered / unbound not silent | `POWER_UNAVAILABLE` notice (`enablingTool: refuel_generator`), `AUTOMATION_RULE_ADVISORY` notice, and `get_automation_status` all disclose why the asset did not run; the manual `manage_livestock collect` path stays available | not silently unserved | source-verified |
+| Scope guardrail | the collector never touches fields, water, manure or other species | bounded scope | source-verified |
 
 ## Trace
 
-| Element | Record |
-|---|---|
-| Tool/schema | Night effect plus downstream reads `get_inventory`, `sell_product` (`product: 'eggs'`), `get_species_status`, `dispose_contaminated_eggs`. |
-| Registration/availability | `applyAutomationEffect` case `egg_collector`; manual counterpart `perform_species_chore` (species-husbandry group, order 94.7) with `collect_eggs`. |
-| Handler | `automation-effects.ts#autoEggCollection`; manual `engine/species-husbandry.ts#performSpeciesChore` -> `collect_eggs` branch. |
-| Engine mutation | Collector: `productUnits -= take`, floor-egg clear, egg lot appended, ledger posted. Manual: whole-dozen draw capped by `layingHead × 0.08`, requires an active laying batch and `checkLivestockSaleAllowed`, charges the 700c chore cost, stamps `lastEggCollect*`. |
-| Scheduler/Night caller | Scheduler Night slot for the collector; interactive phase for the chore. |
-| Persisted state/invariants | Same herd/inventory seams; the collector leaves `productUnitsByProductId.eggs` untouched while the chore updates it (latent because the live accrual does not write that bucket). |
-| Observation | `AUTOMATION_EGGS_COLLECTED` notice, `get_inventory`, herd detail, `FLOOR_EGG_DEGRADED` notice from the species Night pass when uncollected eggs degrade (names `perform_species_chore chore=collect_eggs`), `projectAutomationView.lastRun`. |
-| Ledger/NAV settlement | Collector posts `inventory`/`livestock_sales`; manual chore posts only the 700c chore expense (`labor` debit / `cash` credit in `performSpeciesChore`). Both lots carry the same catalog-based value and the same inventory NAV. |
-| Exact source symbol | `src/farmbench/engine/automation-effects.ts#autoEggCollection`; `src/farmbench/engine/species-husbandry.ts#performSpeciesChore`, `#floorEggNightPatch`, `#advanceSpeciesChoresNight`; `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`. |
-| Evidence class | **source-verified**. |
+- **Engine mutation:** `autoEggCollection` writes only `livestock[]` (targeted layer herd(s)), `inventory[]`, `ledger`.
+- **Scheduler/Night caller:** `runNightAutomations` → `executeAutomationAsset` → `applyAutomationEffect`.
+- **Persisted state:** `state.livestock[].productUnits`, `state.inventory[]`, `extendedSystems.lastAutomationNight`, `notices`, `ledger`, `finance.cashCents`.
+- **Observation:** `buildObservation` inventory slice; `get_inventory`; `manage_livestock action=collect` (manual fallback); `get_automation_status`.
+- **Exact symbols:** `autoEggCollection`, `scopedHerds`, `collectableEggUnits`, `chargeAutomationLabourNight`, `sellLivestockProduct`.
+- **Evidence class:** source-verified.
 
-## Entity-specific checks
+## Notes
 
-- **Control Night.** With no automation rules, no automation assets, no power seam, no infrastructure assets, no drainage fields and no waste seam, every preamble of `runNightAutomations` returns the input: `advanceInfrastructureNight` has nothing to roll, `advanceDrainageNight` returns when no field carries drainage, `advanceWasteInspectionNight` returns without waste state, both maintenance workers return for an empty asset list, the rule and asset loops are empty, `advanceProtectedNight` is skipped, and `advancePowerNight` returns `applyPowerAvailabilityBucket(state)` which is the same state with no power seam. The Night is a strict no-op (same reference for the power step; the returned object is the input).
-- **Downstream read of the delta.** `sell_product` consumes the AUTO-EGG lot (unit `egg`, 12 units per price unit), applies shell/housing/welfare/certification multipliers, and posts the settlement; the egg cold-chain pass ages the same lot by its `storageQuality`; `get_inventory` lists it. The herd's `productUnits` reduction is consumed by the next day's accrual and by the floor-egg pass.
-- **Not silently unserved.** An unpowered collector leaves `productUnits` intact (the effect never runs) and the floor-egg pass continues to age the pool, emitting `FLOOR_EGG_DEGRADED` with the manual chore as the enabling action once losses begin. The `POWER_UNAVAILABLE` notice names the power tools. A worn-out collector is alerted with `service_automation`.
-- **Silent case.** If there is no layer herd, or the collector's `linkedId` points at a herd that was sold, `autoEggCollection` returns `{ state, notes: [] }`; the execution log records `applied: false` with a generic `asset_executed:egg_collector` reason, no notice is emitted, and the asset cannot be re-linked (no reassignment seam; only `sell_automation`). The agent is not told why nothing happened (EC-F4).
-- **Capacity side.** `automationLabourHoursForState` credits 1.25 h/day and charges 0.5 h/day for every installed asset regardless of rule binding or condition, so the 0.75 h/day net reach `overheadReserveHoursForState` even when the collector never executes (EC-F3).
+- The prompt's feeder/milker examples (feed reserve +2 kg/head; `missedMilkings:0`/`lastMilkDay`) are the analogous shape: for the egg collector the downstream read is `state.inventory` (real `AUTO-EGG-*` lot) and the sale path that consumes it.
+- The collector's incremental cash cost is in [12-profit-repeatability.md](12-profit-repeatability.md): the egg value itself is not new revenue, because manual collection already yields it.
 
-## Findings
-
-- [EC-F4 (Medium)](findings-and-fixes.md#ec-f4).
-- [EC-F3 (Medium)](findings-and-fixes.md#ec-f3).
-- [EC-F9 (Low)](findings-and-fixes.md#ec-f9).
-
-Back to the [pack index](README.md).

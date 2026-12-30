@@ -1,44 +1,45 @@
-# Stage 7 — Observation rebuild (`buildObservation`)
+# 7. Observation rebuild — deadlines and lock state after each call
 
 **Question:** does `buildObservation` reflect deadline/lock state after each call?
 
-**Answer: deadlines yes (typed, settlement-backed, rebuilt per observation); locks only via a
-dispatcher-added field on the `get_observation` tool result, not from `buildObservation` itself
-and not in the provider prompt.**
+**Verdict:** deadlines yes, locks no (they are attached only by the dispatcher's `get_observation` decoration). The observation is rebuilt on every `get_observation` call and reflects state mutations.
 
-## Deadline state is rebuilt and decision-relevant (working)
+## Documented contract
 
-`src/farmbench/engine/observe.ts#buildObservation`:
+- `lat.md/tools.md#Observations` (line 33) — `buildObservation` projects deadlines into the `Observation`; "Phase-lock rejections report `lockedUntilPhase`"; the provider loop rebuilds the view per round.
+- `lat.md/tool-domains.md#Dry run` — a preview returns a `previewDigest` and `previewChanges`, not a mutated live observation.
 
-- `DeadlineObservation` (`:2071–2093`) is the typed contract; `buildObservation` publishes
-  `deadlines: publishedDeadlines` (`:4688`) with `publishedDeadlines = [...deadlines,
-  ...forcedDeadline]` (`:4287–4310`). `forcedWindowDeadline` comes from `engine/scoring.ts` and
-  its enabling tool is validated by `validateRegisteredToolReference` (`:4292–4302`).
-- Every published deadline id enters `settlementBasis.persistedIds` (`:4308–4310`, `:4693–4696`),
-  so deadlines are persisted settlement inputs, not advisory projections; advisory/forecast ids
-  are kept disjoint (`:4690–4699`).
-- `observationDelta` includes `deadlines` changes (`:4776`), so a rebuilt view after each call
-  can show newly due or cleared deadlines. `lat.md/tools.md#Observations` (`:27–33`) corroborates
-  the 60-day state-backed horizon and advice-expiry alerts.
-- The provider loop rebuilds this through `cachedObservation` with a bounded, state-identity-keyed
-  cache and a key covering rounds/transcript (`runner-internals.md:87–93`), then
-  `applyObservability` (`providers/prompt.ts:523–543`).
+## Source trace (live callers)
 
-## Lock state attach path
+- `buildObservation` (`src/farmbench/engine/observe.ts:5509-5520`) delegates to `buildObservationContext` + `buildObservationTail` (`observe-views.ts:7459`) and publishes `deadlines: publishedDeadlines` (`observe.ts:6563`).
+- Deadline rows are built in `buildObservationTail` (`observe-views.ts:7683-7715`) from `state.obligations`, `state.scheduled`, `namedDeadlines` and the RMA Dec-10 cutoff row, filtered by `NEAR_TERM_DEADLINE_DAYS = 3` (`observe-views.ts:141`) and `NAMED_DEADLINE_HORIZON_DAYS = 60` (`observe-alerts.ts:362`).
+- Lock state is *not* an argument to `buildObservation`; it is attached at `invokeToolCore` (`dispatcher.ts:1685-1691`) using `sessionOperatorTelemetry` (`dispatcher.ts:624`) and `withObservationRounds` (`tool-codes.ts:113-133`) for `get_observation` only.
+- Other live `buildObservation` callers that therefore cannot see locks: `src/farmbench/runner/play.ts:176`, `src/farmbench/runner/delegation.ts:123`, `src/farmbench/validity/performance.ts:188`.
 
-`buildObservation` itself has no lock field (grep confirms). Locks reach the agent only when it
-calls `get_observation`: dispatcher `dispatcher.ts:1644–1649` calls
-`withObservationRounds(data, sessionOperatorTelemetry(session), phase)`;
-`tool-codes.ts#withObservationRounds` (`:110–132`) adds `phaseLocks` (`PhaseLockView[]`,
-`:102–108`) alongside `rounds`. `applyObservability` spreads all keys, so `phaseLocks` survive
-projection. The provider prompt path (`providers/prompt.ts:523–543`) passes `rounds` but never
-calls `withObservationRounds`, so `phaseLocks` are absent from the always-present prompt.
-This is **F1 [Medium]** (see stage 1).
+## Runtime evidence (`seed: "1"`)
 
-Committed test inventory: `tests/unit/runner/dry-run-safety.test.ts` (immutability),
-`m6-hardening.test.ts:20–26` and `dispatcher.test.ts:899–914` (lock firing). No committed test
-asserts that `phaseLocks` reach `get_observation` or diffs observation deadlines — **F8 [Low]**.
+From `probes/probe-observation.seed1.out`:
 
-**Evidence:** source-verified (`observe.ts:2071–2093,4287–4310,4688,4693–4699,4776`,
-`dispatcher.ts:1644–1649`, `tool-codes.ts:102–132`, `providers/prompt.ts:523–543`);
-committed-artifact for tests. No runtime probe run.
+- `buildObservation(state)` directly: `hasDeadlines: true`, `deadlineCount: 7`, `hasPhaseLocks: false`, `hasRounds: false`.
+- `get_observation` via dispatcher: `hasPhaseLocks: true`, `rounds: {used:0,left:10,max:10,phase:"morning"}`, `deadlineCount: 7`.
+- After a lock: `observationPhaseLocks` = `[{tool:"unlay_machine", failureCount:2, clearingPhase:"afternoon", expectedRecoveryTick:1}]`, equal to telemetry.
+- After a real `hire_worker`: `crewBefore: 0`, `crewAfter: 1`, `observationRebuilt: true` — the next `get_observation` reflects the new state.
+- After `end_phase`: `phaseLocks: []` — the view reflects the cleared lock.
+
+## What works
+
+- `get_observation` is rebuilt per round and reflects both deadline rows and (dispatcher-attached) lock state.
+- Deadline rows are sorted by `daysUntil` (ties by id) and carry the enabling tool; every tool in the seed-1 rows is registered.
+
+## What is broken or missing
+
+- **F4:** lock state is invisible to any observation built through `buildObservation` directly (play, delegation, validity). The lock is session-scoped state, so it needs an explicit `ObservationOptions` seam rather than being farm state; today only the dispatcher Wraps it onto `get_observation`.
+
+## Fixes
+
+- Add `phaseLocks?: readonly PhaseLockView[]` to `ObservationOptions` and include it in `Observation` when provided; have `invokeToolCore` pass `sessionOperatorTelemetry(session).phaseLocks` when rebuilding `get_observation`, replacing the string-keyed `withObservationRounds` spread for lock data (or keep both).
+- Add a regression test that `buildObservation(state, { phaseLocks: [...] })` projects the lock view.
+
+## Evidence classes
+
+- `docs-verified`, `source-verified`, `runtime-probed` (`probes/probe-observation.seed1.out`).

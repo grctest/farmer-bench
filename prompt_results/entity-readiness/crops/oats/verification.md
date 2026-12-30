@@ -1,91 +1,110 @@
-# Verification — oats entity-readiness audit
+# Verification
 
-## Method and constraints
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+No runtime probe was run. Every row is `source-verified`.
 
-- **Source-first.** Current design docs (`lat.md/crops.md`, `crop-operations.md`,
-  `catalog.md`, `catalog-domains.md`, `land-water.md`, `weather.md`,
-  `nutrient-herd-detail.md`, `scheduler.md`, `machinery-labor.md`,
-  `marketing-channels.md`, `events-markets.md`, `finance.md`, `tool-catalog.md`,
-  `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `architecture.md`, `state-model.md`,
-  `season-workflows.md`), root `README.md` and `CHANGELOG.md` were read first. `plans/`
-  and `deferred/` were not used to establish current status. No `lat.md/tests/**` was
-  used for status.
-- **No tests**, no test harness, no CI check, and no live model-provider call were run.
-- **No fixed-seed dispatcher probe.** Runtime behaviour was **not re-probed** as
-  instructed; all loop claims are static file/symbol evidence only. No claim of runtime
-  success is made.
-- **Prior report** in the target folder was read as a historical lead only and is
-  reconciled in `findings-and-fixes.md` under "Resolved since prior audit".
-- **Persona:** seed `1`, ruleset `realism_v1`, opening `standard`, 365-day horizon.
-  Seed `1` / generic reference profitability is not used as evidence of oats profitability.
+## Prompt-named source anchors
 
-## Evidence classes used
+| Anchor | File | Symbol | Live caller / note |
+|---|---|---|---|
+| `catalog/crops.ts#loadCropCatalog` | present | exported | called by `catalog/loader.ts#loadCatalogBundle` |
+| `catalog/schemas.ts#CROP_IDS` | present | exported | `oats` included; drives `findCropDefinition` |
+| `catalog/seed-populations.ts#seedPopulationForCrop` | present | exported | `oats` 2.5 bu/ac × 32 lb/bu × 15,500 seeds/lb = 1,240,000 planted; 0.85 final stand; accepted |
+| `engine/varieties.ts#VARIETIES` | present | exported | `oats-1100gdd` row; `varietiesForCrop` called by planting |
+| `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` | present | exported | `food_grade_oats` row; consumed by observability and market-specialty |
+| `engine/phenology.ts#createCropStand` | present | exported | called from `crop-completion.ts#applyPlantCompletion` |
+| `engine/phenology.ts#stageForGdd` | present | exported | called by `stageForStandGdd`/`advanceCropStandTick` |
+| `engine/timing-curves.ts#PLANTING_SLOPES` | present | exported | `oats` optimalDay 100, 4 °C gate |
+| `engine/timing-curves.ts#plantingDateYieldFactor` | present | exported | fallback path in `crop-completion.ts` |
+| `engine/timing-curves.ts#soilTemperatureGate` | present | exported | used by crop-zones and seeding paths |
+| `engine/timing-curves.ts#FINAL_PLANTING_DAYS` | present | exported | `oats: 120` |
+| `engine/yield.ts#WATER_STRESS_KY` | present | exported | `small_grain` overall 1.0 / boot_anthesis 1.3 |
+| `engine/yield.ts#waterStressFactor` | present | exported | advisory legacy calculator (documented); live path is `etDeficitYieldFactor` |
+| `engine/yield.ts#nitrogenStressFactor` | present | exported | consumed by `crop-nutrients.ts` |
+| `engine/timing-curves.ts#floweringHeatYieldFactor` | present | exported | called by `crop-kill-gates.ts` |
+| `engine/crop-nutrients.ts#applyCropNutrientUptake` | present | exported | called from `agronomy.ts` per tick |
+| `engine/nutrient-demand.ts#cumulativeBetaUptake` | present | exported | called by `nutrientDemandForGddInterval` |
+| `engine/crop-quality.ts#rotationPathogenPressure` | present | exported | called by `refinedRotationQualityFactor` |
+| `engine/harvest.ts#harvestToInventory` | present | exported | called from harvest completion/zone commit |
+| `engine/harvest.ts#combineLossFromSettings` | present | exported | called by harvest completion and zone commit |
+| `engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` | present | exported | called from crop completion / observe-views |
+| `engine/crop-quality.ts#grainGradeAfterDrying` | present | exported | used by storage dry path |
+| `engine/drying.ts#safeStorageMoisture` | present | exported | used by `drying.ts` gate |
+| `engine/drying.ts#estimateDrying` | present | exported | used by storage tool and Night path |
+| `engine/drying.ts#mycotoxinRiskIndex` | present | exported | used by storage, bin-entry, sale readouts |
+| `engine/crop-quality.ts#grainGradeAfterStorageDays` | present | exported | used by `advanceStoredCropQuality` |
+| `engine/storage-logistics.ts#binMixingSpoilageShare` | present | exported | used by `grainNightShrinkLoss` |
+| `engine/storage-logistics.ts#siloHeatingRisk` | present | exported | used by Night market-system and bins |
+| `engine/storage-logistics.ts#advanceWetHoldingClocks` | present | exported | called by `market-system.ts` Night pass |
+| `engine/market-sale-paths.ts#settledLotPriceCents` | present | exported | called by `markets.ts#spotQuoteForLot` and other outlets |
+| `engine/elevator.ts#buildSettlementTicket` | present | exported | called by elevator settlement |
+| `tools/registry.ts#exportToolSchemas` | present | exported | provider schema export; duplicate tool names refused |
+| `engine/observe.ts#buildObservation` | present | exported | observation payload for field status |
+| `engine/tick.ts#runTick` | present | exported | phase loop; invokes systems in order |
+| `engine/ledger.ts#postLedgerEntry` | present | exported | every cash posting |
+| `engine/scoring.ts#scoreFarmRun` | present | exported | terminal/opening NAV scoring |
+| `engine/state/invariants.ts#assertStateInvariants` | present | exported | called from dispatcher, tick, persistence |
+| `engine/agronomy.ts#waterStressKyDiagnostics` | present | exported | live in observe-alerts, observe-views, observability |
+| `engine/agronomy.ts#etWaterQualityCounterfactual` | present | exported | called by `etWaterQualityFactor` (same module) |
+| `engine/weather.ts#cropCoefficient` | present | exported | called from `agronomy.ts` |
+| `engine/weather.ts#CROP_COEFFICIENT_STAGE_BANDS` | present | exported | read by `cropCoefficient` |
+| `engine/weather.ts#dailyWeather` | present | exported | broad live caller set |
+| `engine/weather.ts#weatherYearFor` | present | exported | zero production caller in `src/` (F-07) |
+| `engine/phenology.ts#stageForStandGdd` | present | exported | called by `advanceCropStandTick` |
+| `engine/phenology.ts#solarGddModifier` | present | exported | called in `phenology.ts` stand advance |
+| `engine/phenology.ts#advanceCropStandTick` | present | exported | live per-day stand authority |
+| `engine/phenology.ts#advanceStandDayWithClimate` | present | exported | test-only (F-08); replaces the prompt's live-path citation |
 
-| Class | Meaning | Applied to |
-|---|---|---|
-| source-verified | Derived directly from current `src/` or current design docs | all stage matrices, all findings |
-| historical | Prior report only, not proof of current state | "Resolved since prior audit" |
-| committed-artifact | Dated committed evidence, not proof of current behaviour | none relied on |
-| runtime-probed | A live dispatcher run | none — prohibited |
-| not re-probed | Runtime behaviour explicitly not re-tested | every dispatcher/phase path |
+## Additional live paths checked in this pass
 
-## Trace checks performed (source-verified)
-
-| Check | Result |
+| Path | Result |
 |---|---|
-| `CROP_IDS` contains `oats`; catalog file `crops/oats.json` valid and loaded | passed |
-| `loadCropCatalog`/`findCropDefinition` resolve `oats` | passed (catalog loader + `crops.ts`) |
-| 2.5 bu/ac seed converts at 32 lb/bu, not 56/60 default | passed (`SEED_BUSHEL_CROP.oats`, `BUSHEL_WEIGHT_POUNDS.oats = 32`, `seedRateSeedsPerAcre`) |
-| `typical_final_stand_fraction = 0.85` reaches yield (whole-field + zone) | passed (`crop-completion.ts` ~1025, `crop-zone-commit.ts`, `crop-zones.ts#plantZone`) |
-| `MULCH_BONUS_CROPS` includes oats and is consumed at harvest | passed (`timing-curves.ts` 1141, `crop-completion.ts` 999) |
-| `straw_yielding` mints a `straw-bedding` byproduct lot with own quantity | passed (`crop-completion-harvest.ts` 574–584, 1629) |
-| Nurse-crop option is a persisted companion, not a label | passed (`intercropping.ts#INTERCROP_PROFILES.oats_nurse`, `plant_intercrop`) |
-| GDD 4.4/29/1100, no vernalization, day-neutral | passed (`crops/oats.json`, `crop-completion.ts#baseTempC`, `phenology.ts#stageForStandGdd`, `agronomy.ts#photoperiodResponseClassForStand`) |
-| Fahrenheit degree-days scale ×1.8, no ±32 | passed (`core/units.ts#fahrenheitDaysToCelsiusDays`, `GDD_FAHRENHEIT_PER_CELSIUS_DAY = 1.8`) |
-| GDD phase authority and live per-day stand tick | passed (`advanceCropStandTick` called in `crop-completion.ts` 1896 and `crop-zones.ts` 821; `advanceStandDayWithClimate` has no production caller, per prompt note) |
-| `PLANTING_SLOPES.oats`, `spring_grain` calibrated window, day-120 final planting, 0.7 void, 0.8 contract fallback | passed (`timing-curves.ts` 68, 341, 962, 1033, 1111) |
-| Soil-temperature gate allows early but not frozen seedbed | passed (`calibratedPlantingSoilTempGate` 4 °C for spring_grain; planting frost gates in `water-rights.ts`) |
-| Small-grain Ky (overall 1.0, boot–anthesis 1.3) consumed live | passed (`yield.ts#WATER_STRESS_KY`, `etDeficitYieldFactor` in `agronomy.ts`, `waterStressKyDiagnostics` in observe/view/tool) |
-| `nitrogenStressFactor` live in uptake | passed (`crop-nutrients.ts` 260) |
-| 60 lb/ac N guidance is catalog-sourced, not generic MRTN | passed (`nutrient-recommendations.ts#smallGrainNitrogenRecommendation`, callers in observability + work-order tools) |
-| Nutrient export scaled per bushel, capped by soil pool | passed (`crop-nutrients.ts#settleCropNutrientsAtHarvest`, `nutrient-demand.ts#cropNutrientRemovalKgHa.oats`) |
-| Grain-handling profile: 14–18% / 12.5–13% / 16% / 12–13% / 32 lb/bu / mould note | passed (`grain-handling.json` oats profile) |
-| Harvest moisture forecast available pre-combine in `get_field_status` | passed (`predictedHarvestMoistureFor` in `w3-read-tools.ts`, called unconditionally at `observability.ts` ~1190) |
-| Combine settings, header scope, rock/crack/loss settlement wired | passed (`machinery.ts#checkMachineConfigure`, `headerCoversCrop`, `harvest.ts#combineLossFromSettings`, `crop-completion-harvest.ts` callers; `grain_header_20ft.crop_scope` includes oats) |
-| Grade ladder covers emitted oat grades | passed (`grade-discounts.ts#GRADE_DISCOUNTS`: US No.1/2, high moisture, light test weight, feed, sample, sprout_damaged, heat_damaged) |
-| 16% severe-moisture gate enforced at sale | passed (`markets-tool-sell-spot.ts` ~505 → `ELEVATOR_REJECTED` + `dry_batch`) |
-| One price authority at every outlet; no caller price | passed (`market-sale-paths.ts#settledLotPriceCents` callers in spot, specialty, direct, logistics, contract, livestock paths) |
-| Night storage rot: wet clocks, bin prep, heating, mixing, shrink, regrade, co-stored risk | passed (`market-system.ts` 528, 622–683, 755; `drying.ts#grainNightShrinkLoss`, `mycotoxinRiskIndex`, `effectiveGradeForLot`; `crop-quality.ts#grainGradeAfterStorageDays`) |
-| 32 lb/bu drives mould/spoilage math | passed (`drying.ts#mycotoxinCoefficientForProfile` test-weight factor 1.6 cap; `grainHandlingCropIdFor`) |
-| Bin-entry safety gate distinct from intake capacity | passed (`drying.ts#binEntryAllowed`, `storage-logistics.ts#storageCapacityAvailable`, `storageIntakeRuleReadout`) |
-| Refused lot pays zero / disposal path / fallback 0.8 | passed (`settledLotPriceCents` refusal branch, `refusedSaleDisposal`, `contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR = 0.8`) |
-| Ledger, tick, scoring, invariants live | passed (`ledger.ts#postLedgerEntry`, `tick.ts#runTick`, `scoring.ts#scoreFarmRun`, `assertStateInvariants` callers in facade/tick/dispatcher/persistence) |
-| Tool registry single registration, provider schemas, phase gating | passed (`TOOL_BY_NAME` duplicate throw, `get_crop_guide`/`get_field_status` registered once, phase `'*'`) |
-| `get_field_status` discloses stand/soil/stress/next tools | passed (`observability.ts` 588–940, `establishmentBlockFor`) |
+| `catalog/data/crops/oats.json` | `id: oats`, `name: Oats`, GDD 4.4/29/1100, Mar 20–Apr 25 window, optimum Apr 1–15, seed 2.5 bu/ac, stand 0.85, harvest Jul 5–25, ceiling 90 bu/ac, N ref 60 lb/ac, price 400¢/bu, flags `stubble_crop`, `storage_sensitive`, `straw_yielding` |
+| `catalog/data/grain-handling.json` | oats profile: typical 14–18%, ideal 12.5–13%, drying gate 13%, severe gate 16%, safe 12–13%, test weight 32/32 lb/bu, limited-hull/high-mould note |
+| `core/units.ts#BUSHEL_WEIGHT_POUNDS` | `oats: 32` (no 56/60 default leak) |
+| `catalog/data/markets/markets.json` | oats in `spot_elevator` and `food_hub` only; not in `coop_contract`/`direct_csa` (F-04) |
+| `catalog/data/products/seed.json` | `seed-oats` at 45¢/bu |
+| `engine/intercropping.ts#INTERCROP_PROFILES` | `oats_nurse` companion profile with cost, competition and N credit |
+| `engine/pests.ts#PEST_PROFILES` | no oats entry (F-03) |
+| `engine/weather.ts#FROST_CROP_HARDINESS_C` | oats −5 °C |
+| `engine/timing-curves.ts#MULCH_BONUS_CROPS` | includes `oats`, consumed at harvest `crop-completion.ts:1000` |
+| `engine/crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` | oats shares `sorghum_small_grain`; interval 1 |
+| `engine/crop-quality.ts#grainTestWeightBand` | published 32 lb/bu drives realized test weight, min 30, top floor 32 |
+| `engine/crop-quality.ts#grainMoistureBandsForCrop` | oats grade ceiling 13%, safe max 13%, drying gate 13% |
+| `engine/drying.ts#mycotoxinCoefficientForProfile` | oats' low 32 TW + 12–13% safe band raises mould coefficient |
+| `engine/specialty-contracts.ts#specialtyIdentityGates` | no moisture/test-weight gate for `food_grade_oats` (F-02) |
+| `engine/timing-curves.ts#CONTRACT_FALLBACK_FACTOR` | 0.8; oats is in `CONTRACT_DISCOUNTED_CROPS` |
+| `engine/market-sale-paths.ts#GRADE_DISCOUNTS` | `US No. 1` 0, `US No. 2` 0.02, `feed` 0.12, `sample` 0.15 |
+| `engine/storage-logistics.ts#BIN_PREP_FRESH_DAYS` | 180 days |
+| `engine/drying.ts#MAX_DRYING_AIR_TEMP_C` | 60 °C; only dry_bean overrides (F-09) |
+| `engine/tools/registry-work-order-planting.ts` | cold seedbed warns, `COLD_SEEDBED_ZERO_YIELD` blocks only a frozen seedbed |
+| `engine/tools/registry-work-order-harvest.ts` | harvest window gate called; exempts oats (F-01) |
 
-## Open items (source-verified)
+## `lat.md/` references
 
-- **OA-01 High** — food-grade oats paperwork gates inert at specialty settlement.
-- **OA-02 Medium** — no co-op / CSA oats channel in `markets.json`.
-- **OA-03 Medium** — Jul 5–25 harvest window advisory only.
-- **OA-04..OA-07 Low** — uptake baseline 100 vs 90 ceiling; named moisture helper drift;
-  dead straw-income once-key guards; provenance confidence not in crop guide.
+| Reference | Resolved |
+|---|---|
+| `lat.md/crops.md` | yes |
+| `lat.md/crop-operations.md` | yes |
+| `lat.md/catalog.md` | yes |
+| `lat.md/catalog-domains.md` | yes |
+| `lat.md/land-water.md` | yes |
+| `lat.md/weather.md` | yes |
+| `lat.md/nutrient-herd-detail.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/machinery-labor.md` | yes |
+| `lat.md/marketing-channels.md` | yes |
+| `lat.md/events-markets.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `README.md` / `CHANGELOG.md` | yes |
 
-## Severity counts
+## Summary
 
-| Severity | Count | IDs |
-|---|---|---|
-| Critical | 0 | — |
-| High | 1 | OA-01 |
-| Medium | 2 | OA-02, OA-03 |
-| Low | 4 | OA-04, OA-05, OA-06, OA-07 |
-| **Total** | **7** | |
-
-## Verdict rationale
-
-**Partially functional.** No source-verified core-loop blocker, state corruption,
-harness crash or money mint was found for oats; the technical loop is broadly live.
-However one High compliance gap and two Medium advertised-capability/window gaps
-prevent "fully functional", and the absence of a fixed-seed oats economics lane plus
-the no-probe constraint make economic viability **not verifiable**. A second-season
-rotation/repeatability path is not demonstrated by source alone and was not probed.
+- Named anchors checked: 48; missing: 0; unexported: 0.
+- Zero-production-caller exports: `weatherYearFor` (F-07); test-only helper:
+  `advanceStandDayWithClimate` (F-08).
+- Live-path assertions are `source-verified` only; runtime dispatcher behaviour was not
+  re-probed.

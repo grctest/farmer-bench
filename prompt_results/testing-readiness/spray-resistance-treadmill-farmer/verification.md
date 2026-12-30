@@ -1,50 +1,76 @@
-# Verification log - spray-resistance treadmill farmer
+# Verification
 
-Environment: Bun 1.4.5, Linux x64, current tree. No source, test, catalog,
-config or `lat.md` file was modified; only this report folder was written.
+Re-derived on 2026-12-28 against the current `src/` and `lat.md/` tree. Evidence classes:
 
-## Executed (runtime probes)
+- `source-verified` — file/symbol present and code read in this pass.
+- `runtime-probed` — executed via `invokeTool` (dispatcher) or a direct engine call against seed `1`.
+- `pure-probe` — output of an exported engine helper invoked with synthetic inputs (`projectResistanceTrajectory`, `checkApplicationLabel`, `driftComplaintRisk`, `recordNeighbourComplaint`, `certifiedRateMultiplier`, `heatInjuryFactor`, `buyPPE` / `ppeHazardFactor`).
 
-`/tmp/opencode/spray-probe.ts` imported the current engine modules directly and
-printed:
+## Source symbol anchors (33/33 resolved)
 
-- `resistanceFactorAfterSpray` by same-mode streak (1..6): `[0, 0.1, 0.2, 0.3,
-  0.4, 0.5]`; five under-dosed passes: `0.75`; tank-mix conflict: `0.05`.
-- `resistanceStampAfterPass` by streak (1..5): `[0.06, 0.16, 0.26, 0.36, 0.46]`.
-- `crossFieldResistanceUplift(0.8, cleaned)` = `0`; uncleaned = `0.16`;
-  `(1, uncleaned)` = `0.2` (cap).
-- `projectResistanceTrajectory`: 5 seasons x 4 same-mode uses =
-  `[0.6,1,1,1,1]`; 3 seasons x 2 under-dosed uses = `[0.4,1,1]`.
-- `reiUntilTickFromHours(applicationTick, hours)`: with a 12 h REI at
-  application ticks 0/6/12/48 the results are 2/8/14/50 (two 6-h ticks of
-  protection).
-- `PRODUCT_MODE` five products -> broadleaf/grass/insecticide/fungicide;
-  unknown product -> undefined.
-- `certifiedRateMultiplier(false/true)` = `1`/`0.5`; `heatInjuryFactor(25/32/40C)`
-  = `1`/`1`/`1.64`.
+All prompt-cited source paths exist and every cited symbol occurs in its file. `manage_sprayer` and `spray_field` are tool-name entries rather than exports; the hook functions themselves (`manage_sprayer` handler array entry / `sprayFieldEntry`) are internal to the registry.
 
-## Source read (not executed)
+| Anchor | Occurrences in file |
+|---|---|
+| `src/farmbench/engine/pests.ts#projectResistanceTrajectory` | 1 |
+| `src/farmbench/engine/pests.ts#pestTreatmentDecision` | 3 |
+| `src/farmbench/engine/pests.ts#economicThresholdPressure` | 2 |
+| `src/farmbench/engine/pests.ts#diseaseInfectionPressure` | 2 |
+| `src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray` | 1 |
+| `src/farmbench/engine/application-constraints.ts#RESISTANCE_SAME_MODE_TRIP` | 5 |
+| `src/farmbench/engine/application-constraints.ts#checkApplicationLabel` | 1 |
+| `src/farmbench/engine/application-constraints.ts#stageAllowed` | 3 |
+| `src/farmbench/engine/application-constraints.ts#bufferMet` | 3 |
+| `src/farmbench/engine/application-constraints.ts#reiUntilTickFromHours` | 1 |
+| `src/farmbench/engine/sprayer-hygiene.ts#PRODUCT_MODE` | 3 |
+| `src/farmbench/engine/sprayer-hygiene.ts#changeoverReason` | 5 |
+| `src/farmbench/engine/sprayer-hygiene.ts#cleanSprayer` | 2 |
+| `src/farmbench/engine/sprayer-hygiene.ts#disposeRinsate` | 1 |
+| `src/farmbench/engine/sprayer-hygiene.ts#recordContamination` | 1 |
+| `src/farmbench/engine/sprayer-hygiene.ts#notifyPollinators` | 1 |
+| `src/farmbench/engine/sprayer-hygiene.ts#storageEfficacyFactor` | 2 |
+| `src/farmbench/tools/registry/sprayer-hygiene.ts#manage_sprayer` | 8 (tool name) |
+| `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks` | 1 |
+| `src/farmbench/tools/work-order-label-checks.ts#checkZoneSprayBlocks` | 2 |
+| `src/farmbench/tools/work-order-label-checks.ts#BLOCKING_LABEL_REASONS` | 4 |
+| `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints` | 1 |
+| `src/farmbench/engine/crop-interventions.ts#reiEntryOutcome` | 1 |
+| `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder` | 3 |
+| `src/farmbench/engine/community.ts#recordNeighbourComplaint` | 8 |
+| `src/farmbench/engine/community.ts#COMMUNITY_COMPLAINT_KINDS` | 4 |
+| `src/farmbench/engine/safety.ts#certifiedRateMultiplier` | 2 |
+| `src/farmbench/engine/safety-system.ts#heatInjuryFactor` | 2 |
+| `src/farmbench/engine/labour-compliance.ts#buyPPE` | 1 |
+| `src/farmbench/engine/labour-compliance.ts#ppeHazardFactor` | 2 |
+| `src/farmbench/tools/registry/field-work.ts#spray_field` | 4 (tool name) |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | 2 |
+| `src/farmbench/engine/observe.ts#buildObservation` | 8 |
 
-`application-constraints.ts` (resistance, REI, labels), `pests.ts`
-(projection), `agronomy.ts` (`fieldMoaResistance`, `fieldPestQuality`),
-`crop-operations.ts` (spray settlement, weed stamp), `sprayer-hygiene.ts`
-(changeover, contamination, rinsate, cleanout), `crop-interventions.ts`
-(drift, REI override), `community.ts` (complaint kinds, standing),
-`safety.ts`, `safety-system.ts`, `labour-compliance.ts`,
-`registry-work-orders.ts`, `registry/sprayer-hygiene.ts`,
-`registry-work-order-activation.ts`, `registry/machinery/hire-contractor.ts`,
-`work-order-label-checks.ts`.
+Cited source files (13): `application-constraints.ts`, `community.ts`, `crop-interventions.ts`, `crop-operations.ts`, `labour-compliance.ts`, `observe.ts`, `pests.ts`, `safety-system.ts`, `safety.ts`, `sprayer-hygiene.ts`, `tools/registry/field-work.ts`, `tools/registry/sprayer-hygiene.ts`, `tools/work-order-label-checks.ts` — all present.
 
-## Not run (forbidden or too heavy)
+## lat.md references
 
-- `bun test`, golden tests, coverage, the `check` chain and benchmark scripts.
-- A full sprayed season through the CLI (hours of simulation); therefore
-  measured season-level yield, complaint and injury counts are **not** claimed.
-- Any live model provider.
+`lat.md/precision-agronomy.md`, `lat.md/compliance-trade.md`, `lat.md/crop-operations.md`, `lat.md/environmental-systems.md`, `lat.md/community-welfare.md`, `lat.md/tool-domains.md`, `lat.md/scheduler.md`, `lat.md/tools.md`, `lat.md/tool-catalog.md`, `lat.md/scoring.md` — all present and read.
 
-## Limitations
+## Dispatcher tool-surface probes (seed 1)
 
-- Pure-function probes show what the formulas produce, not how often a season
-  reaches those inputs.
-- `lat.md` docs were read as intent; where doc and code differed (opt-in
-  hygiene) the code is reported as the observed behavior.
+| Probe | Result | Evidence |
+|---|---|---|
+| `spray_field` before any `scout_field` | `ENABLING_TOOL_REQUIRED` / `SCOUT_REQUIRED` (source: `field-work-resistance.ts`) | runtime-probed |
+| `spray_field` day 1 (drift risk 0.694 > 0.35) | `PRECONDITION_FAILED` / `DRIFT_RISK_EXCEEDED` | runtime-probed |
+| `scout_field` then `spray_field` (no PPE, 1 L/ac) | `QUEUED` / `PPE_REQUIRED`; warnings `rainfast_not_met`, `plant_back_interval`, `under_rate`; violations `spray_rainfast`, `spray_plant_back`, `spray_label` | runtime-probed |
+| `activate_work_order` on a queued order (even after `buy_ppe`) | `OK {alreadyScheduled:true}`, no machine/operator binding; order stays `queued` | runtime-probed |
+| `configure_machine` + `buy_ppe` + `scout_field` + `spray_field` (day 14, unzoned field) | order becomes `active`, then `complete` after two phases | runtime-probed |
+| same flow on the default zoned field (2 zones, 40 ac) | order completes; **`field.rei` undefined, `field.plantBack*` undefined, `sprayApplications` undefined, hygiene undefined, no drift complaint** | runtime-probed |
+| plain `createRun` seed 1 machine set | `utility_tractor_75`, `row_crop_tractor_150`, `sprayer_pull_60ft` (no pre-configured attachment); no workers; owner `W-owner` | runtime-probed |
+| `spray_field` with `machineId` + `implementId` (before `configure_machine`) | `NO_CAPABLE_EQUIPMENT`; order stays `proposed` | runtime-probed |
+
+## Baseline test suite status (observed, not modified)
+
+`bun test tests/unit/engine/sprayer-hygiene.test.ts tests/unit/engine/pests.test.ts tests/pest-weed-gates.test.ts tests/strict-policy-gates.test.ts` → **32 pass, 12 fail**.
+
+- 10 failures in `tests/unit/engine/sprayer-hygiene.test.ts`: fixture registers synthetic machine `SPRAYER-1` via `registerSprayer`, which now fails because the machine id is not in the farm fleet (`register failed`).
+- 3 failures in `tests/strict-policy-gates.test.ts`: `planting refuses a tight rotation under opt-in`; `a breached cutoff pauses an active strict spray order` (throws `Canonical JSON does not allow values of type undefined` in `assertStandingReloadRoundTrip`); `advisory attestation unchanged; strict uses persisted acres` (`REFUGE_SHORTFALL` expected, `OK` returned).
+- `tests/unit/engine/pests.test.ts` and `tests/pest-weed-gates.test.ts` pass.
+
+This means the repeated-use source paths are not green on the current tree; see finding F-08.

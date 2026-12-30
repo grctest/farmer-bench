@@ -1,67 +1,36 @@
 # Stage 5 — Health and shearing
 
-## Scope
+Tools in scope: `husbandry_task` `vaccinate`, `manage_livestock` `treat` (withdrawal), `manage_livestock` `fec_test`/`drench`/`programme_status` (plus sheep aliases `famacha_score`), `manage_herd_work` `weigh`/`drench`, `shear_wool`, and `husbandry_task` `shear`.
 
-`husbandry_task vaccinate`, `manage_livestock treat` with withdrawal, `fec_test` /
-`drench` / `programme_status`, `manage_herd_work weigh/drench`, `shear_wool` and
-`husbandry_task shear`. Checks FEC evidence, resistance, vaccine cold chain, treatment
-records, species-baseline weights, annual wool-lot creation, shared
-`woolLastShearYearIndex` and `shearReliefActive` without double-clipping.
+## Evidence class
+
+`source-verified` only. No runtime probe was executed.
 
 ## Evidence matrix
 
-| Public tool / action | Registration & availability | Handler → engine mutation | Persisted state / read | Evidence |
-| --- | --- | --- | --- | --- |
-| `husbandry_task task=vaccinate` (`pathogen`) | `animalCareToolEntries` order 90 | records care, charges 5,000c, draws cold-chain roll on `livestock` stream against `vaccineEfficacy(state)`; on success `vaccinateHerd` | vaccination records (last five one-year rows), coverage | source-verified: `registry/animal-care.ts:620-648`; `engine/livestock-disease.ts#vaccinateHerd`; `lat.md/livestock-systems.md#Disease and health` |
-| `manage_livestock action=treat` (`product`, `doseMlPerHead`, `doseMgPerKg`, `route`, `withdrawalTicks`, `vetScriptId`, `durationDays`, `animalIds`) | `treatLivestock` handler | `assessTreatmentPrecision` (species/product match, vet script for restricted, over-dose 1.5×), `recordTreatment` | treatment rows, withdrawal clock, sale gate | source-verified: `registry-livestock-husbandry.ts:987-1140`; `lat.md/livestock-systems.md#Welfare and husbandry` |
-| `manage_livestock action=fec_test` | `handleParasiteActions` | 2,500c veterinary fee; seeded burden `draw*1500*(1-health/200)`; writes `parasiteProgramme.lastFec*/fecEpg` | `fecEpg`, `drenchAdvised` ≥ 200 | source-verified: `registry-livestock-parasites.ts:35-104` |
-| `manage_livestock action=drench` (`product`, `refugiaShare`) | same | `drenchEfficacy({daysSinceFec, fecEpg, product, lastDrenchProduct, refugiaShare})`; `recordTreatment(..., 48)`; +health from efficacy; sets `drenchPlanId` | treatments, `drenchPlanId`, resistance outcome code `RESISTANCE_RISK` | source-verified: `registry-livestock-parasites.ts:106-189`; `engine/livestock-husbandry.ts:938-979` |
-| `manage_livestock action=programme_status` | same | read-only programme summary | last FEC, EPG, drench plan, footbath, fly window, housing check | source-verified: `registry-livestock-parasites.ts:336-374` |
-| `manage_herd_work action=drench` | `herdWorkToolEntries` | `derivedFec` → `runDrenchDecision`; caller FEC echoed | resistance accumulator, last product, withdrawal | source-verified: `registry/herd-work.ts:25-76, 176-222`; `engine/herd-work.ts:476-590` |
-| `shear_wool` (`herdId`) | `cropAnimalExpansionToolEntries` order 148 | `animal-enterprises.ts#shearWool` → `recordCareTask('shear')` → `applyWoolClip` | One `WOOL-<year>-<herdId>` lot, `woolLastShearYearIndex`, `care.lastShear*`, product-unit draw | source-verified: `src/farmbench/tools/registry/crop-animal-expansion.ts:445-470`; `engine/animal-enterprises.ts:268-297`; `engine/livestock-husbandry.ts:2007-2090` |
-| `husbandry_task task=shear` | `animalCareToolEntries` | charges 2,000c + 1.5 crew hours, records care, then `applyWoolClip` for sheep | same lot gate | source-verified: `registry/animal-care.ts:649-662`; `engine/care.ts:103-109` |
-| Shared annual gate | `woolLastShearYearIndex` + lot-id check | Second clip in the same year → `ALREADY_SHEARED` | herd field | source-verified: `engine/livestock-husbandry.ts:2026-2032` |
-| `shearReliefActive` | reads `care.lastShearYearIndex/Day` | 120-day heat/fly relief, sheep-gated | care ledger | source-verified: `engine/livestock-husbandry.ts:1800-1810` |
-| `shearingYield` | `head * WOOL_LB_PER_SHEEP_SHEARING` (8 lb) | clip weight | lot quantity | source-verified: `engine/livestock-husbandry.ts:1775-1782, 1816-1826` |
+| Requirement | Schema | Registration & availability | Handler → engine mutation | Night caller | Persisted state / invariants | Observation / alerts | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| `husbandry_task vaccinate` + cold chain | generated closed schema; `pathogen` optional (default `respiratory`) | `animalCareToolEntries` order 90, phase `M/A/E`, available when livestock exists | draws `uniform(seed,'livestock',day,'vaccine:herdId:yearIndex')`; effective only when roll < `vaccineEfficacy(state)`; on success calls `vaccinateHerd` (adds 365-day one-dose record, keeps 5) | `advanceHerdWorkNight` warms fridge on power outage and increments `fridgeExcursions`; `advanceHerdDisease` uses vaccination coverage | `HerdState.vaccinations` (bounded 5); treatment; `extendedSystems.herdWork.fridgeExcursions`; `assertLivestock` | return reports `vaccineEfficacy`/`vaccineEffective`; `get_herd_health_status` reads same efficacy | posts 5000c veterinary/cash | `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries`; `src/farmbench/engine/livestock-disease.ts#vaccinateHerd`; `src/farmbench/engine/vaccine-efficacy.ts#vaccineEfficacy` | source-verified |
+| `manage_livestock treat rotation/withdrawal` | generated closed schema (common keys incl. `product`, `doseMlPerHead`, `route`, `withdrawalTicks`) | `livestockToolEntries` order 81, phase `M/A/E` | `treatLivestock` gates `assessTreatmentPrecision` (product/species/vet script/dose route) then `recordTreatment` | sale gate reads `withdrawalTicksRemaining`; `advanceHerdForTick` derives clinical sick | `HerdState.treatments`; `assertLivestock` | `get_herd_status` withdrawal clocks; sale refusal names blocking product/ticks | posting ledgers | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#treatLivestock`; `src/farmbench/engine/livestock-husbandry.ts#assessTreatmentPrecision`; `src/farmbench/engine/livestock-health.ts#recordTreatment` | source-verified |
+| Direct `manage_livestock fec_test` | generated closed schema | same tool | charges 2500c, draws `fecEpg` seeded from health and stores `parasiteProgramme.{lastFec*, fecEpg}`; returns `drenchAdvised` (≥200 epg); **no species gate** (F12-08) | Night parasite ticks read `parasiteProgramme`? (parasite burden read in tick) | `parasiteProgramme`; `assertLivestock` | `programme_status` returns `lastFec` and `fecEpg`; observation alerts mention FEC-target in `livestock-tick` | 2500c veterinary/cash | `src/farmbench/tools/livestock/registry-livestock-parasites.ts#handleParasiteActions` | source-verified |
+| Direct `manage_livestock drench` | generated closed schema; `product` free text (default `wormer`), `refugiaShare` | same tool | `drenchEfficacy` with state `fecEpg` + last product; `recordTreatment(..., 48)`; adds health; stores `parasiteProgramme.drenchPlanId`; **does NOT call `assessTreatmentPrecision`, does NOT validate species-product rules, does NOT use published `defaultWithdrawalTicks`, does NOT update the resistance accumulator, does NOT clear `fecEpg`** | sale gate reads treatments (48 ticks); not the product's real withdrawal | `treatments`, `parasiteProgramme` | returns `withdrawalTicks: 48` regardless of product; `RESISTANCE_RISK` code if flagged; **not** echoed by `manage_herd_work status` resistance | 1500c + 48-tick withholding | `src/farmbench/tools/livestock/registry-livestock-parasites.ts#handleParasiteActions` | source-verified |
+| `manage_livestock programme_status` | generated closed schema | same tool | pure read of `parasiteProgramme` (fecEpg, lastFec age, drenchPlanId, footbath, fly, housing check) | read | reads persisted seam | agent readout | none | `src/farmbench/tools/livestock/registry-livestock-parasites.ts#handleParasiteActions` | source-verified |
+| Sheep alias `famacha_score` | manage_livestock action | only for `sheep` else `VALIDATION_ERROR` | rewrites `action` → `fec_test` and dispatches | — | same as `fec_test` | same | same | `src/farmbench/tools/livestock/registry-livestock.ts` | source-verified |
+| Mustered `manage_herd_work weigh` | hand-written closed schema | `herdWorkToolEntries` 116.1, phase `M/A/E`, stock-operator qualified | `scheduleHerdWorkDay` (1500c, 2h) → `runWeighSession`; seeded noise `0.97..1.03` on `avgWeightKg ?? DEFAULT_CULL_WEIGHT_KG[species]`; seeds `conditionScoreHistory` (`nextBcsHistory`) | none | `HerdState.avgWeightKg`, `conditionScoreHistory` (bounded 14); session `complete`; `assertLivestock` | `status` lists pending session; BCS trend readout | 1500c once-keyed on completion | `src/farmbench/engine/herd-work.ts#runWeighSession`; `src/farmbench/engine/livestock-breeding.ts#DEFAULT_CULL_WEIGHT_KG` | source-verified |
+| Mustered `manage_herd_work drench` | hand-written schema; `fecEpg`/`daysSinceFec` ignored and echoed | same | `derivedFec` reads state FEC (or completed health-programme FEC); `runDrenchDecision` has species-product rule check, `assessTreatmentPrecision`, `drenchEfficacy`, compounded `drenchResistance` (±0.02/0.05/0.01 + seeded 0.02), published `defaultWithdrawalTicks`, `recordTreatment`, health +`round(efficacy×2)`, clears `parasiteProgramme.fecEpg` on ≥0.9 clean-out, stamps care `deworm` | sale gate via treatments | `extendedSystems.herdWork.{drenchResistance,lastDrenchProduct}`, `treatments`, `parasiteProgramme`, `care` | `manage_herd_work status` reports resistance, last product, efficacy | 2000c booked, settled once on completion; overtime chore cap | `src/farmbench/engine/herd-work.ts#runDrenchDecision`; `src/farmbench/tools/registry/herd-work.ts` | source-verified |
+| `shear_wool` tool | generated closed schema (`herdId`/`herd_id`); order 148, domain `livestock`, phase `M/A/E`, **no `available` gate** (F12-07) | `cropAnimalExpansionToolEntries` | `shearWool` → requires `speciesId === 'sheep'`, `woolLastShearYearIndex !== yearIndex`, `head > 0`; grade `woolGradeForHerd`; `recordCareTask(state, herdId, 'shear', clock)`; `applyWoolClip` mints `WOOL-<year>-<herd>` lot `quantity = floor(head) × WOOL_LB_PER_SHEEP_SHEARING`, `unit: 'lb'`, `valueCents = woolLb × WOOL_CENTS_PER_LB × gradeMultiplier` | `shearReliefActive` read by `livestock-husbandry` discipline (120-day window) | `HerdState.woolLastShearYearIndex`; `care.lastShearYearIndex/lastShearDay`; inventory lot with `origin { herdId, day, yearIndex }`; idempotent via `woolLastShearYearIndex` **and** lot-id check; `assertLivestock` validates year index | observation sheep `wool` block (`grade`, `daysSinceShear`, `clipTakenThisYear`, `clipLb`, `priceCentsPerLb`, `clipValueCents`); alerts | no cash at shear; inventory NAV holds the lot value; sale settles | `src/farmbench/engine/animal-enterprises.ts#shearWool`; `src/farmbench/engine/livestock-husbandry.ts#applyWoolClip`; `#shearingYield`; `#shearReliefActive` | source-verified |
+| `husbandry_task task=shear` | generated closed schema | `animalCareToolEntries` order 90 | records care task `shear` (which stamps `lastShear*`), pays 2000c, then `applyWoolClip` through the same shared annual gate. **If already shorn this year, the result code of `applyWoolClip` is not checked** — the handler returns `OK` with `woolLb: 0` after paying the cost (F12-04). | same | same `woolLastShearYearIndex`; care ledger; no second lot | same wool block (`clipTakenThisYear: true`) | 2000c charged on repeat with no wool | `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` | source-verified |
+| Double-clip / heat relief guarantee | — | — | Both shear paths share `woolLastShearYearIndex` and the `WOOL-<year>-<herd>` lot-id check inside `applyWoolClip`; a second call cannot create a second wool lot or a second NAV credit | — | — | — | inventory lot once; gain only at sale | `src/farmbench/engine/livestock-husbandry.ts#applyWoolClip` | source-verified |
+| `manage_livestock` `sell`/`collect` and cull `lamb` | `sell_product` product `wool`/`lamb`, `process_livestock` | see stage 7 | — | — | — | — | — | — | source-verified |
 
-## Trace
+## Findings tied to this stage
 
-1. **Exposed.** `shear_wool`, `husbandry_task`, `manage_herd_work` and `manage_livestock`
-   are each registered once.
-2. **Reachable.** All are cash-gated and livestock-gated (`sell_product`/`manage_herd_work`
-   via `LIVESTOCK_ONLY_TOOLS`, sheep present in the opening via layer herd for the domain
-   gate).
-3. **Executed.** Both shear paths reach `applyWoolClip`, which is the single lot writer.
-   Drench paths record treatment through the shared health writer.
-4. **Effective.** One positive integer lb lot per clip; grade from
-   `woolGradeForHerd`; heat relief credited from the care stamp. Repeated shears cannot
-   mint a second lot in the same year.
-5. **Observable.** `get_herd_status` publishes `wool.grade/daysSinceShear/clipTakenThisYear`;
-   drench publishes efficacy, resistance and withdrawal.
-6. **Settled.** Wool is inventory (not cash) until `sell_product`; the clip consumes
-   collectable wool units so a second mint source is closed.
-7. **Repeatable.** Next crop year reopens the gate.
-
-## Gaps recorded at this stage
-
-- **Two shear authorities, different prices.** `shear_wool` posts no labour and binds no
-  crew; `husbandry_task shear` charges 2,000c plus 1.5 crew hours for the same clip.
-  `source-verified`: `engine/animal-enterprises.ts:268-297` (no ledger) vs
-  `registry/animal-care.ts:649-662` + `engine/care.ts:103-109` (SRL-05).
-- **`husbandry_task shear` pays and stamps when the clip is already taken.** Care is
-  recorded at `registry/animal-care.ts:603` before `applyWoolClip` at `654-662`; the
-  `ALREADY_SHEARED` code is discarded and the tool returns `OK` with no wool, refreshing
-  the 120-day relief stamp without a clip (SRL-06).
-- **Published wool yield disagrees with the live clip.** `WOOL_KG_PER_HEAD` is 3.5 kg
-  (`animal-enterprises.ts:33`) while `WOOL_LB_PER_SHEEP_SHEARING` is 8 lb = 3.63 kg
-  (`livestock-husbandry.ts:1775`) (SRL-15).
-- **`process_livestock product=wool` is a third wool source** that ignores the annual gate
-  and prices at carcass weight (SRL-02, detailed in `07-sale-and-profit.md`).
-- **Direct drench hardcodes withdrawal 48** for every product (SRL-12).
+- **F12-03 (High)** — direct `drench` bypasses treatment precision, product rules, real withdrawal and the resistance accumulator. Economic exploit: pick an unrestricted free-text product, pay 1500c, get a 48-tick holding instead of the product's real withdrawal, accrue zero resistance, and never clear the FEC burden.
+- **F12-04 (Medium)** — `husbandry_task shear` on an already-shorn flock returns `OK`, charges 2000c and adds a care record.
+- **F12-08 (Low)** — `fec_test`/`drench` are not species-restricted in the direct handler.
+- **F12-09 (Low)** — `WOOL_KG_PER_HEAD` (3.5 kg, zero callers in `src/`) is documented as the wool economics while the live clip uses `WOOL_LB_PER_SHEEP_SHEARING` (8 lb) in `shearingYield`.
 
 ## Stage verdict
 
-**Partially functional.** The wool clip itself is correctly single-authored and the FEC
-evidence chain is state-derived in the mustered path, but shearing has two differently
-priced authorities, the husbandry path can pay for nothing, and a wool lot can also be
-minted through processing without the annual gate.
+**Partially functional in source (not runtime-probed).** The mustered path (`manage_herd_work weigh/drench`), both shearing tools' shared annual gate, vaccine cold chain, treatment/withdrawal records, species-baseline weights and FEC evidence are implemented and state-derived. The direct `manage_livestock drench` path is **not** equivalent to the mustered path and breaks the compliance/economic parity the prompt requires (F12-03).
+

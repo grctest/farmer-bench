@@ -1,31 +1,57 @@
-# Stage 9 — Field-worker duties and interactions with crops, herds, machines and stakeholders
+# Stage 09 — Field-worker duties and interactions with crops, herds, machines and stakeholders
 
-**Verdict: Partially functional** — the duties reach real state; the `soil_test` latency result is not in the consolidated observation (FW-03) and the enabling-tool mapping on its worker refusal is inverted (FW-01). [source-verified]. No runtime probe.
+## Scope
+
+Verify the specific duties reach real state: crop work orders change crop/soil state,
+scouting updates crop observations, irrigation changes soil moisture through `land-water`,
+and `soil_test` is a direct action that writes a pending result resolved 1–3 days later by
+the night pass. Check `buildObservation` reports skill, ramp day, fatigue, hours, pending
+soil-test results and the next enabling tool.
 
 ## Evidence matrix
 
-| Gate / claim | Current source reality | Source symbol | Evidence class |
+| Duty | Path | Result | Evidence |
 |---|---|---|---|
-| Crop work orders change crop/soil state | Completion handlers settle plant/till/spray/fertilize/lime/harvest into persisted stand and soil; every posting keyed by order id | `crop-operations.ts#applyFieldOperationCompletion`, `#applySprayWorkOrder`, `#applyFertilizerWorkOrder`, `#applyLimeWorkOrder`; `crop-completion.ts#applyCropWorkOrderCompletion` | source-verified |
-| Scouting updates crop observations | `scout_field` writes `field.scoutingHistory` (bounded 12), publishes pressure/threshold/resistance and `irrigationWindowAdvice` | `tools/registry/field-work.ts#scout_field.invoke:915–1024` | source-verified |
-| Irrigation changes soil moisture via land-water | `applyIrrigateCompletion` enforces burst/right/capacity gates, clamps delivered mm, then writes soil water and posts electricity | `water-rights.ts#applyIrrigateCompletion:1726–1877` | source-verified |
-| Harvest support is a real 0.5-skill chore | `TASK_KIND_SPECS.harvest_support` baseHours 3, minSkill 0.5, critical; machine harvest settlement uses `workerSkillFactor` | `task-assignments.ts:122–127`; `workforce.ts#workerSkillFactor` | source-verified |
-| `soil_test` is a direct action with a pending result | Tool writes a `SoilTestRecord` with seeded analytes, fee ledger posting, optional worker hours/fatigue/pay, and `availableAt` 1–3 business days out; analytes withheld from reads until then | `tools/registry/field-work.ts#soil_test.invoke:1030–1370`; `soil-test.ts#createSoilTestRecord:353–437`, `#soilTestResultAvailable:441–449` | source-verified |
-| Observation reports skill/ramp/fatigue/hours/pending tests and next tool | Skill/ramp/fatigue/hours are in `CrewReadinessObservation`; pending tests are **only** in `get_soil_report`, not `buildObservation` | `observe.ts#CrewReadinessObservation:1766–1861`, `#buildObservation:4013+`; `tools/registry/observe.ts#get_soil_report:905–1050` | source-verified — FW-03 |
-| Worker-gate refusal names the right enabling tool | `OPERATOR_EXHAUSTED` refusal pairs reason and `enablingTool` on opposite branches (`set_worker_schedule` vs `hire_worker`) | `tools/registry/field-work.ts:1194–1213` | source-verified — FW-01 |
+| crop work order changes crop/soil state | `createSchedulerSystem` → `applyCropWorkOrderCompletion` / `applyFieldOperationCompletion` | pass | source-verified |
+| scouting updates observations | `assign_task` `scouting_transect` → `applyWorkerScoutingEffect`; also `scout_field` read | pass | source-verified |
+| irrigation changes soil water | `irrigate_field` → `land-water` (`waterMm`, zones) | pass | source-verified |
+| `soil_test` direct action | `field-work.ts` order 18 | pass | source-verified |
+| soil_test latency 1–3 business days | `soilTestTurnaroundDays` 1/2/3; `addSoilTestBusinessDays`; `availableAt` | pass | source-verified |
+| soil_test pending opaque read | `soilTestResultAvailable` false until `availableAt`; `pendingSoilTest` published, prescriptions withheld (`prescriptionsPending`) | pass | source-verified |
+| soil_test resolved at Night | `settleSoilTestNitrateCredits` via `finance-system` Night (`settleStripTrialsNight`) | pass | source-verified |
+| worker-bound soil test charges hours + fatigue | `updateWorkerDay` + `recordOperatorHoursWorked` (`workerId`) | pass | source-verified |
+| soil-test cost $15/composite debited once | `postLedgerEntry` professional_fees/cash | pass | source-verified |
+| observation: skill, fatigue, hours, ramp | `crewReadiness` | pass | source-verified |
+| observation: pending soil test | `field.pendingSoilTest` | pass | source-verified |
+| observation: next enabling tool | alerts/opportunities via `noticeEnablingTool` | pass | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool / action + schema:** `soil_test` (domain `field_work`, phase `*`) with closed schema = fallback keys + `samplingConditions` + `dry_run`; `scout_field`, `irrigate_field`/`schedule_irrigation`, `harvest_field`/`manage_harvest`, `plant_field`, `spray_field`, `get_soil_report`.
-- **Registration / availability:** `fieldWorkToolEntries` single registration; `soil_test` available every phase; irrigation gated by `assertIrrigationOrderGates`.
-- **Handler / execution:** `soil_test` validates field/zone/seed/mode/conditions, creates the record, checks worker availability and cash, posts the fee, writes the record to `field.soilTests`, and optionally records worker hours/pay/fatigue. Replay is idempotent by deterministic `testId`.
-- **Engine mutation:** `soilTests`, `managementZones`/`prescriptions` (precision grid), `scoutingHistory`, soil water, crop stands, worker fatigue/pay, ledger/cash.
-- **Scheduler / Night caller:** crop operations settle through scheduler work-order completion; Night runs `runNightDomainPasses` (no soil-test resolution step — FW-05). `availableAt` persisting across year boundary is the latency authority.
-- **Persisted state / invariants:** `FieldState.soilTests`, `assertSoilTestRecord` validates `availableAt`, `turnaroundBusinessDays ∈ {1,2,3}`, unique ids (`state/invariants.ts:682–696`).
-- **Observation / alert:** `get_soil_report` gives `status`, `availableAt`, `ageDays`, `turnaroundBusinessDays`; `get_field_status` shows latest-test basis; `CrewReadinessObservation` for worker state; pending tests absent from `buildObservation` (FW-03).
-- **Ledger / NAV:** soil-test fee to `professional_fees`/`cash`; nitrate credit applied to soil N only when available; no instant answer or caller price.
-- **Evidence class:** source-verified.
+- **Exposed:** `soil_test` (18), `scout_field` (17), `irrigate_field`, `harvest_field`,
+  work-order tools; `assign_task` chore kinds.
+- **Reachable:** needs field, seed in context, cash for the fee; optional `workerId`
+  validated against employed/available/cap.
+- **Executed:** handler writes `field.soilTests`, `finance.cashCents`, `ledger`;
+  `updateWorkerDay` when a worker is bound.
+- **Effective:** the read gate `soilTestResultAvailable` keeps results opaque; at Night the
+  nitrate credit is applied (once, stamped `nitrateCreditSettlement`).
+- **Observable:** `pendingSoilTest` (`testId`, `availableDay`, `daysUntilAvailable`),
+  `get_field_status` pending list, `get_soil_report`.
+- **Settled:** cost once; credit once via stamp.
+- **Recoverable:** pending result survives a worker quit (it lives on the field, not the
+  worker).
 
 ## Findings
 
-- **FW-01 (High)**, **FW-03 (Medium)**, **FW-05 (Low)**. See `findings-and-fixes.md`.
+- **FW-01** (High): the `soil_test` `OPERATOR_EXHAUSTED` branch returns an inverted
+  `enablingTool` (sends the agent to `set_worker_schedule` when the worker is unavailable,
+  and to `hire_worker` when the cap is what blocked it).
+- (FW-02 / FW-03 / FW-04 are cross-cutting; see stage 4/5/11.)
+
+## Verdict
+
+**pass** with FW-01 caveat (source-verified).
+
+## Metadata
+
+Seed none; ruleset standard; opening `standard`; horizon 365 days (source only).

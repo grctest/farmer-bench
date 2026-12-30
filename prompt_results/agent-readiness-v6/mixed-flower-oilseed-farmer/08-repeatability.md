@@ -1,40 +1,34 @@
-# Stage 8 — Repeatability
+# 08 — Repeatability
 
-> **Audit config:** seed `1` (recorded, not executed); ruleset `realism_v1`; opening scenario `standard`; horizon 365 days / 1,460 ticks. Runtime **not re-probed**. Evidence: **source-verified** unless marked otherwise.
+## Scope
 
-**Stage verdict: Fully functional (source-level).** A second flower cutting cycle, a second oilseed harvest, a year boundary, and terminal settlement all share single-writer/dedup mechanisms and are guarded by invariants. No runtime season was executed, so no claim of a completed 365-day persona run is made. No stage-specific finding.
+Repeat a flower cutting cycle and an oilseed harvest cycle in the same year, cross a year boundary, and verify invariants and terminal settlement without assuming profitability.
+
+## Context
+
+Seed `--seed 1` (not run); ruleset `standard`; opening `F-001` zones; horizon 365 days (1,460 ticks). Evidence class: `source-verified`; runtime not re-probed.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source symbol / location | Result |
-| --- | --- | --- | --- |
-| Repeat-cut cycles counted by a persisted counter across resets | source-verified | `engine/flower-contract.ts#FlowerCuttingState:150`, `#flowerHarvestReady:130`; `engine/crop-completion.ts` non-final cut resets stand to `planted` with zero GDD and increments `cutsThisYear` | Pass |
-| Zoned cuts mint `-cutN` lots and append one history row per cut; dedup by `(cropId, yearIndex)` | source-verified | `engine/crop-zones.ts#harvestZone`; `engine/crop-zone-commit.ts` | Pass |
-| Day-365/730 cut-cycle replay pinned | source-verified | `engine/crop-zones.ts#assertFlowerCutRolloverReplay` (per `lat.md/crops.md`) | Pass |
-| Oilseed harvest summarization dedup by `fieldId:cropId:yearIndex` | source-verified | `engine/harvest-summary.ts#upsertHarvestSummary`, `#assertHarvestSummaryState`; `engine/state/invariants.ts#assertStateInvariants` | Pass |
-| Cut labour posts once per crop-year-cut key (zone-scoped) | source-verified | `engine/labor.ts#postFlowerCutLabour`; `flower-cut-labour-gate` test (committed artifact) | Pass |
-| Sale settlement once per lot/order; caller retry replay-safe | source-verified | `runner/dispatcher.ts#idempotencyKey:922`, content hash of tool/args/phase/round; `engine/ledger.ts#hasLedgerOnceKey`, `#postOnceKeyedLedgerEntry` | Pass |
-| Ledger/NAV survive next tick, phase and year boundary | source-verified | `assertStateInvariants` (`invariants.ts:127`) runs on every validated tick and persisted read; `engine/scoring.ts#scoreFarmRun:1291` | Pass |
-| Terminal settlement posts only on forced basis | source-verified | `season/attempt.ts#terminalSettlementPosting` | Pass |
-| Guard paths fail safely (rejections non-destructive) | source-verified | `market-channels.ts` coded rejections; `dispatcher.ts#invokeToolCore` three-strike lock with `lockedUntilPhase`; no batch rollback (`restoreSessionMutable` unused) | Pass |
-| 365-day terminal state reachable without harness faults | **not verified** | No runtime probe permitted; source shows the systems run but does not prove a full persona season | Not verifiable |
+| Check | Tool / action & schema | Registration & availability | Handler | Engine mutation | Scheduler / Night | Persisted state & invariants | Observation / alerts | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Repeat-cut counter | `harvest_field` (one per cut window) | `flowerHarvestReady` gate; max 4/3 cuts | `applyFlowerHarvestCompletion` / `harvestZone` | non-final cut resets stand (`stage: planted`, GDD 0, quality 1) and increments `cutsThisYear`; no new stand | scheduler | `flowerCutting` persists expected cuts, windows, cutsThisYear, cycle start | `get_field_status` exposes `cutsThisYear`/`expectedCutsPerYear` | cut labour ledger per cut | `src/farmbench/engine/flower-contract.ts#createFlowerCuttingState`, `#flowerHarvestReady`; `src/farmbench/engine/crop-zones.ts#flowerCutCycleForYear` | source-verified |
+| Multi-cut lots | `harvest_field` zoned | `harvestZone` | distinct `-cutN` lot ids; one lot per cut | zoned lot unique per cut | scheduler | `cutNumber` persisted; invariants uniqueness | inventory shows each cut | each cut has own cut-labour posting (`scope: field:zone`) | `src/farmbench/engine/crop-zones.ts#harvestZone` (line ~1460 `cutSuffix`) | source-verified |
+| Final cut clears stand and writes history | `harvest_field` | readiness requires cuts remaining | `applyFlowerHarvestCompletion` / zone commit | clears stand, `withFieldHistoryOncePerCropYear` writes cumulative yield; zoned writes final zone history | scheduler | `fieldHistory` year-key dedupe; bounded 4 seasons | `get_field_status` history; harvest summary | none on clearing | `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion`; `src/farmbench/engine/field-history.ts#withFieldHistoryOncePerCropYear` | source-verified |
+| Harvest summary | `manage_harvest` `status` | `harvestLogisticsToolEntries` | `upsertHarvestSummary` | stores `{fieldId, cropId, yearIndex, quantity, unit, …}`; 4-year retention | completion | `assertHarvestSummaryState` | readout `harvestSummaries` | revenue/cost/net reconciled | `src/farmbench/engine/harvest-summary.ts#upsertHarvestSummary`; `src/farmbench/engine/crop-completion.ts` | source-verified |
+| Year-boundary replay guard | `end_day` / `advance_one_day` (dispatcher) | clock registry | `flowerCutCycleForYear` | resets cut count across year with `cycleStartYearIndex`; pinned by `assertFlowerCutRolloverReplay` | Night rollover | persisted cycle state | rollover day 365→1 | none | `src/farmbench/engine/crop-zones.ts#flowerCutCycleForYear`, `#assertFlowerCutRolloverReplay` | source-verified |
+| Oilseed second harvest cycle | `harvest_field` next year | same harvest path | `applyHarvestCompletion` | new stand, lot unit lb | scheduler | `fieldHistory` year rows | `get_field_status` | grading/drying | `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` | source-verified |
+| Invariants after tick | every validated tick | `assertStateInvariants` | invariants hub | validates ledger, ids, history, harvest summary, flower quality | tick boundary | all state | failures surface as TypeError | passes | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/engine/state/invariants-extra.ts#assertHistoryAndGradedLots` | source-verified |
+| Terminal settlement | `scoreFarmRun` / `terminalNavCents` | `scoring#scoreFarmRun` | dual-basis NAV | read-only | year end | opening and terminal snapshots | result summary | holding + forced basis | `src/farmbench/engine/scoring.ts#scoreFarmRun` | source-verified |
 
-## Complete trace
+## Findings
 
-- **Public tool / action and schema.** `end_phase` / `end_day` / `reflect` (`tools/registry/clock.ts#clockToolEntries`, orders 78/79/80); `harvest_field` (`field-work.ts:646`); `sell_direct` (`market-channels.ts:466`); `get_observation` (`observe.ts:316`). Clock handlers are previews; the dispatcher owns the actual advance (`tools.md#Dispatcher sessions`, **committed-artifact**).
-- **Registration and availability predicate.** `TOOL_REGISTRY:844`; clock tools phase-gated (`reflect` only in `R`); dispatcher reflection admits only memory, `end_day`, `reflect` and read-only tools.
-- **Handler.** `applyFlowerHarvestCompletion` (`crop-completion.ts`), `applyHarvestCompletion` (`crop-completion-harvest.ts`), `runScheduler` (`scheduler/index.ts:655`), `createFinanceSystem` (`finance-system.ts`), `buildObservation` (`observe.ts:4013`).
-- **Engine mutation.** Cut counters and lot ids persist into the next crop-year; field history bounded to four seasons; harvest summaries retained four years; ledger `POST-` sequence monotonic and rollback/replay-safe; NAV recomputed from persisted state.
-- **Scheduler / Night caller.** `createSchedulerSystem` and `createFinanceSystem` run on every tick; `advanceFlowerEnterpriseNight` and `advanceFlowerQuality` run at Night; `end_phase`/`end_day` dispatcher transitions clamp sleeps to the attempt horizon (`dispatcher.ts#clampSleepToHorizon`).
-- **Persisted state and invariants.** `assertStateInvariants` (`invariants.ts:127`), `assertHarvestSummaryState` (`harvest-summary.ts`), `assertHistoryAndGradedLots` (`invariants-extra.ts:2318`), `assertFlowerCutRolloverReplay` (`crop-zones.ts`), `assertLedgerBalanced` (`ledger.ts`).
-- **Observation / alert.** Flower expiry/deadline notices mirrored onto the deadline wall (`flower-enterprise.ts` + `value-added-processing.ts#recordNightNotice` + `observe-alerts.ts#scheduledDeadline`); stale paused orders and missed windows emit enabling-tool alerts.
-- **Ledger / NAV settlement.** Sale postings once per lot; terminal forced-basis payout only for forced outcomes; holding attempts post nothing (golden artifacts unchanged).
-- **Exact source symbols.** `engine/flower-contract.ts#flowerHarvestReady`, `#FlowerCuttingState`; `engine/crop-zones.ts#assertFlowerCutRolloverReplay`; `engine/harvest-summary.ts#upsertHarvestSummary`, `#assertHarvestSummaryState`; `runner/dispatcher.ts#idempotencyKey`, `#invokeToolCore`; `engine/state/invariants.ts#assertStateInvariants`; `season/attempt.ts#terminalSettlementPosting`.
-- **Evidence class.** **source-verified** for all dedup/idempotency/invariant claims; the 1,460-tick clock framing is **committed-artifact** (README.md, `lat.md/simulation.md`).
+- Repeating cuts is supported by the persisted counter and the `flowerCutCycleForYear` rollover; there is no harness fault visible in source.
+- The second-cycle lot namespace issue (MXF-03), the zoned yield parity difference (MXF-08) and the missing flower NAV line (MXF-01) affect repeatability accounting but not the cut cycle itself.
+- Profitability is **not** asserted: no fixed-seed run was executed.
 
-## Guard checks
+## Status
 
-- **Exposed / reachable / executed / effective / observable / settled / durable / repeatable** — all pass at the source level. Rejections are coded and non-destructive; replays are content-addressed; guard paths (cull lot, cooler full, suspended buyer, over-capacity) fail closed without mutating cash.
-- **Economical** — not established. No persona-level 365-day run was executed, and the open economic findings (MX-FF-07, MX-07) are not resolved by repeatability mechanics.
+- **Fully functional** at source level for repeatability mechanics; economic outcome unverified.
+- Evidence class: `source-verified` only. Runtime probe: not performed.
 
-No findings filed against this stage. The absence of a runtime re-probe is recorded in the header and in `verification.md`, not treated as a defect.

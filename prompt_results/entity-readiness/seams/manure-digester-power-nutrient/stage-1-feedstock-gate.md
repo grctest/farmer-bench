@@ -1,42 +1,89 @@
-# Stage 1 — Feedstock gate (`buildDigester`)
+# Stage 1 — Feedstock gate
 
-**Verdict: fully functional** (exposed, reachable, executed, effective, observable, settled/durable, repeatable as a single build).
+## Scope
 
-## Complete trace
+`buildDigester` refuses a herd below `DIGESTER_MIN_HEAD` and builds at most one digester
+with a unique id and capital posted once.
 
-| Gate | Current reality | Exact source symbol | Evidence class |
-|------|-----------------|---------------------|----------------|
-| Public tool / action | `build_digester`, domain `markets`, action `build_digester`, phase `M/A/E`, no handler args. Description: "Build an on-farm anaerobic digester once the herd is large enough to feed it; the structure carries NAV value." | `src/farmbench/tools/registry/diversification.ts:325-345` (`diversificationToolEntries`) | source-verified |
-| Schema | Generated closed schema; no required args; alias table has no digester-specific key. `exportToolSchemas` projects the admitted tool once. | `src/farmbench/tools/registry.ts:844-905`, `:1157-1200`; `diversification.ts:325-345` | source-verified |
-| Registration / availability | Single registry entry; `TOOL_BY_NAME` throws on duplicate names; `providerVisibleTools()` admits it (no `placeholder`/`agentSafe` flag); `availableToolsForState` returns it in all `M/A/E` phases with no hidden `available`/`prerequisite` predicate. No shadow registration. | `registry.ts:844-917`, `:962-970`, `:1037-1088` | source-verified |
-| Dispatcher admission | `invokeToolCore` checks round budget, JSON/size, canonical failure key, tool admission, phase (`PHASE_NOT_ALLOWED` otherwise) and closed-schema validation before the handler. | `src/farmbench/runner/dispatcher.ts:1084-1203`; `tool-validation.ts:252` | source-verified |
-| Handler | Invokes `buildDigester(state, state.clock)`; forwards `result.code` and `result.data` unchanged. | `diversification.ts:331-344` | source-verified |
-| Engine mutation / gates | `head = Σ herd.head`; refuse `SCALE_NOT_MET` if `head < DIGESTER_MIN_HEAD` (100) with `requiredHead`, `currentHead`, `navDeltaCents`, `enablingTool: 'buy_livestock'`; refuse `PRECONDITION_FAILED` if `!powerAvailable` with `buy_automation`/`refuel_generator`; refuse `ALREADY_BUILT` if any digester exists; refuse `INSUFFICIENT_FUNDS` if cash < 2,000,000c. | `src/farmbench/engine/diversified-enterprises.ts:1123-1166`; constants `:260`, `:286`, `:287`; `power-system.ts:233` | source-verified |
-| Id / capital once-key | `id = nextDiversifiedAssetId('DIGESTER', year, digesters)` = `DIGESTER-<year>-1` from an empty collection. Replay guard on `digester-capital:${diversifiedLifecycleKey}` and `decommission-book:${...}`; `diversifiedLifecycleKey = id:installYear-installDay:capitalCents`. Capital posts `equipment` debit / `cash` credit 2,000,000c once; decommission liability posts `losses` debit / `accounts_payable` credit 200,000c once. | `diversified-enterprises.ts:491-542`, `:1178-1214` | source-verified |
-| Persisted state | Structure `{ id, name 'Anaerobic digester', capacity=head, capacityUnit 'head', condition 100, resaleValueCents=1,200,000 }` plus `extendedSystems.diversified.digesters[]`; `finance.cashCents` from ledger. | `diversified-enterprises.ts:1215-1240` | source-verified |
-| Scheduler / Night caller | None for build: it is an explicit synchronous tool action. This is consistent with the design docs (`lat.md/enterprise-economics.md` "Diversified enterprises"); no Night auto-build is advertised. | `diversified-enterprises.ts` (only caller `diversification.ts:332`) | source-verified |
-| Observation / alert | `get_enterprise_status` publishes `digesterStatus`: `installed`, `digesterId`, `herdHead`, `requiredHead=100`, `headShortfall`, `gateMet`, `flatRevenue`, `annualRevenueCents`, `decommissionLiabilityCents`, `condition`, `settlementDueDay`, `lastSettledYearIndex`, `digestateLots`, `enablingTool`. `profit-opportunities.ts` lists a `digester` lever with prerequisite tool `build_digester`. | `diversification.ts:505-543`; `profit-opportunities.ts:209-213` | source-verified |
-| Ledger / NAV | Build is cash-neutral to NAV except the 200,000c decommission liability: equipment asset +2,000,000, cash −2,000,000, payable liability +200,000, losses −200,000. `computeNav` prices the structure through `structureNavBasisCents` (resale basis) and the payable through `outstandingObligationsCents`. | `diversified-enterprises.ts:1187-1214`; `scoring.ts:431-437`, `:790-796`, `:836-837` | source-verified |
-| Invariants | Dispatcher calls `assertStateInvariants(nextState)` after every mutating tool; structure id uniqueness, money finiteness and ledger/cash reconciliation are checked. | `dispatcher.ts:1618-1638`; `state/invariants.ts:127-132`, `:1357-1377`, `:247-251` | source-verified |
-| Recovery / refusal codes | `SCALE_NOT_MET`, `PRECONDITION_FAILED(power_unavailable)`, `ALREADY_BUILT`, `INSUFFICIENT_FUNDS`, all state-preserving (handler returns original `state` on failure). | `diversified-enterprises.ts:1128-1166`; `diversification.ts:339-344` | source-verified |
+## Public surface and registration
 
-## Evidence matrix
+| Item | Value | Source |
+|---|---|---|
+| Tool | `build_digester` | `tools/registry/diversification.ts:359-383` |
+| Domain / phase | `markets` / `M/A/E` | `diversification.ts:363-365` |
+| Provider-visible | yes (no placeholder, `isAgentAdmitted`) | `tools/registry.ts:1000-1007` |
+| Input schema | `{ action }` (fallback-generated, no required args) | `input-schema-fallbacks.json` |
+| Availability predicate | none (`available`/`prerequisite` unset); reachable when the `markets` domain is active | `registry.ts:1092-1129` |
 
-| Claim | Verdict | Evidence |
-|-------|---------|----------|
-| Exactly one registry entry, correct phase/domain, provider-visible | Pass | `registry.ts:908-917` uniqueness throw; `diversification.ts:325-328`; `providerVisibleTools` `:968-970` |
-| Schema admits the action and aliases | Pass (no args required) | `diversification.ts:331`; `registry.ts:844-905` |
-| Reachable without hidden state | Pass (all gates are state-derived and disclosed) | `diversified-enterprises.ts:1127-1166`; `diversification.ts:519-542` |
-| Unique id, capital posted once | Pass for a single build | `diversified-enterprises.ts:491-542`, `:1178-1196` |
-| Observable and recoverable | Pass | `get_enterprise_status` digester status; `SCALE_NOT_MET` names `buy_livestock` |
-| Settled and durable | Pass | ledger once keys + `computeNav` structure/obligation buckets |
-| Repeatable | Pass for one build; see Stage 6 for retire/rebuild caveat | `diversified-enterprises.ts:1152-1154` |
+## Handler and engine trace
 
-## Resolved since prior audit
+- Handler: `diversification.ts:366-381` calls `buildDigester(state, state.clock)` and
+  returns the engine code and data.
+- Engine: `diversified-enterprises.ts#buildDigester` (`:1331-1464`).
+- Feedstock gate: `head = sum(state.livestock[].head)`; if `head < DIGESTER_MIN_HEAD`
+  (`100`, `:289`) → `SCALE_NOT_MET` with `requiredHead/currentHead/navDeltaCents` and
+  `enablingTool: 'buy_livestock'` (`:1335-1346`). Opening scenario has 60 head, so the
+  agent must buy herd first.
+- Power gate: `powerAvailable(state)` → `PRECONDITION_FAILED` with
+  `reason: 'power_unavailable'` and `buy_automation`/`refuel_generator` (`:1347-1358`).
+  Default scenario has no power seam, so `powerAvailable` returns true
+  (`power-system.ts:268-277`).
+- Single live digester: `current.digesters.length > 0` → `ALREADY_BUILT` (`:1360-1362`).
+- Funds gate: `state.finance.cashCents < 2,000,000` → `INSUFFICIENT_FUNDS` with
+  `requiredCents/cashCents/annualRevenueCents` (`:1364-1373`). Opening cash is 10,000,000c.
+- Id: `nextDiversifiedAssetId('DIGESTER', clock.yearIndex, current.digesters)`
+  (`:1379`), giving `DIGESTER-<year>-1` while the live collection is empty.
+- Capital is posted once behind two once keys bound to the lifecycle stamp
+  (`digester-capital:<id>:<year>-<day>:<capital>` and
+  `decommission-book:<same>`, `:1386-1425`).
 
-- `DIGESTER_MIN_HEAD` gate, single-digester rule (`current.digesters.length > 0` → `ALREADY_BUILT`), one-time capital and decommission booking behind ledger once keys are live in current source (`diversified-enterprises.ts:1128-1196`). The prompt's "Current implementation notes" mark these resolved; confirmed, not re-reported as open.
-- New in current source: an additional `powerAvailable` prerequisite (`diversified-enterprises.ts:1140-1150`) with explicit enabling tools. Historical lead did not mention it; it is a reachable, disclosed gate, not a defect.
+## Persisted state, ledger and NAV
 
-## Findings
+- `ledger`: equipment debit / cash credit `2,000,000`; losses debit / accounts_payable
+  credit `200,000` (`10%` decommission) — `:1398-1425`.
+- `structures[]`: new `{ id: digester.id, name: 'Anaerobic digester', capacity: head,
+  capacityUnit: 'head', condition: 100, resaleValueCents: 1,200,000 }` (`:1430-1442`).
+- `extendedSystems.diversified.digesters = [digester]` (`:1445-1448`).
+- `finance.cashCents` is recomputed from the ledger (`:1429`).
+- NAV: `computeNav` reads the structure resale (`1,200,000`) in the structures bucket
+  (`scoring.ts:884-897`), cash from state, and the payable in obligations
+  (`scoring.ts:1676`). Build alone is NAV −1,000,000. The returned
+  `navDeltaCents` is `0` (`digesterNavDeltaCents`, `:1297-1306`), which is a known
+  readout defect (F8).
 
-No open finding originates in Stage 1. See [findings-and-fixes.md](findings-and-fixes.md) F-02 (id reuse on retire/rebuild) which manifests at Stage 6.
+## Observation
+
+- `get_enterprise_status` (`diversification.ts:460-620`) publishes `digesterStatus` with
+  `installed`, `digesterId`, `herdHead`, `requiredHead`, `headShortfall`, `gateMet`,
+  `flatRevenue`, `annualRevenueCents`, `decommissionLiabilityCents`, `condition`,
+  `settlementDueDay: 365`, `lastSettledYearIndex`, `digestateLots`, and `enablingTool`.
+- `enablingTool` is `buy_livestock` whenever no digester exists, including when the herd
+  gate is already met (F5).
+- `observe-views.ts:2633-2678` surfaces the digester in the `energyExport` slice with
+  `annualRevenueCents`, `settledThisYear`, and `enablingTool: settle_biogas_revenue`.
+
+## Invariants and durability
+
+- `assertDiversifiedState` (`state/invariants-extra.ts:355-390`) bounds digester count
+  (`MAX_ENERGY_SITES`), unique live ids, installed year/day `1..365`, non-negative
+  capital/revenue, and `lastSettledYearIndex >= installedYearIndex`.
+- No invariant covers inventory lot id uniqueness, which matters for the retire+rebuild
+  duplicate described in F1.
+
+## Stage evidence matrix
+
+| Gate | Expected | Observed in source | Evidence |
+|---|---|---|---|
+| Exposed | one registry entry, `markets`, `M/A/E` | yes | source-verified |
+| Reachable | herd ≥ 100, cash ≥ 2M, no live digester | yes; opening needs `buy_livestock` first | source-verified |
+| Executed | handler validates and mutates | yes; synchronous, no work order (no fail-closed) | source-verified |
+| Effective | capital + liability posted once, structure/NAV created | yes for a single install | source-verified |
+| Observable | status names next tool | `enablingTool` wrong when gate met (F5) | source-verified |
+| Settled/durable | once-key survives replays | yes for same install; retire+rebuild bypasses (F1) | source-verified |
+| Repeatable | second year | build is a one-time asset | source-verified |
+
+## Stage outcome
+
+**Fully functional** for the single-install path (`source-verified`); the
+retire+rebuild once-key hole is tracked under stage 2 / F1. Runtime probe not performed.
+

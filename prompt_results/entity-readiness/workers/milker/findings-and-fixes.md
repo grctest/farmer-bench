@@ -1,80 +1,308 @@
-# Findings and fixes — `milker` specialty (`minSkill 0.5`)
+# Findings and fixes — milker
 
-All findings are **source-verified** against the current tree. Severity: Critical (core-loop blocker/state corruption/money mint/harness crash), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/document/helper drift). No runtime probe was run, so no finding claims runtime success.
+Re-derived from the current tree on 2026-12-30. Every finding below is
+**source-verified** unless marked. No runtime probe was run.
 
----
+Severity: **Critical** (core-loop blocker, state corruption, harness crash,
+money mint) · **High** (advertised capability dead, materially misleading,
+economically exploitable, major compliance gap) · **Medium** (partial mechanic,
+hidden state, material agent friction) · **Low** (localized schema/doc/helper
+drift).
 
-## MILK-01 — Milker specialty lives only on the worker seam; no invariant ties it to an employed, skilled worker (Medium)
-
-- **Evidence (source-verified):** `WORKER_SPECIALTIES.milker` is defined at `src/farmbench/engine/workforce.ts:39-46`; `setWorkerSpecialty` (`workforce.ts:991-1011`) writes `specialty` through `upsertWorkerSeam(state, { workerId, ...seam, specialty })`. `WorkerState` (`src/farmbench/engine/labor.ts:80-131`) has **no** `specialty` field; `WorkerSeamState` documents "WorkerState itself is untouched" (`src/farmbench/engine/state/foundation-seams.ts:374-419`). The only invariant on the seam checks that the id is a known specialty (`src/farmbench/engine/state/invariants-extra.ts:1792-1799`); it does **not** check that `seam.workerId` names an employed worker or that the worker's `skill >= WORKER_SPECIALTIES[specialty].minSkill`. A quit (`labor-system.ts:881-909`) sets `employed = false` but leaves the seam specialty stamped, so a stale `milker` label survives on the roster seam.
-- **Why it matters:** the seam is part of `FarmState`, so snapshot/replay does preserve the assignment (no durability loss), and the use sites re-check the floor (`registry-livestock.ts:1365-1366`, `scheduler/index.ts:350-355`), so no yield/cash is minted. But any consumer reading only `WorkerState` cannot see the specialty, and a forged/stale seam is not caught at the fail-fast boundary — hidden state plus a partial mechanic (Medium, carried forward from prior MILK-A1 as a current source observation, not a runtime claim).
-- **Exact fix:** in `src/farmbench/engine/labor.ts#WorkerState`, add `readonly specialty?: WorkerSpecialtyId | undefined` as the authority; in `src/farmbench/engine/workforce.ts#setWorkerSpecialty`, write the specialty onto the matching `labour.workers[]` record in the same returned state (and keep the seam for reliability/performance), rejecting a non-employed worker as today. In `src/farmbench/engine/state/invariants-extra.ts#assertStandingDutiesState` (or the worker-seam loop at `:1792`), require every `workerSeams[].specialty` (and every `WorkerState.specialty`) to resolve to an employed worker with `skill >= WORKER_SPECIALTIES[specialty].minSkill`, and clear the seam specialty on resignation in `src/farmbench/engine/labor-system.ts#createLaborSystem`'s quit branch.
-- **Positive regression:** hire a `livestock` hand at skill 0.6, assign `milker` via `manage_workforce action=specialty`, snapshot/replay, and assert both `WorkerState.specialty` and the seam read `milker` and a parlor `collect` binds the hand.
-- **Negative regression:** inject a worker seam `{workerId: 'W-999', specialty: 'milker'}` (or a resigned worker's stale seam) and assert `assertStateInvariants` throws before the next tick; inject skill 0.4 with `specialty: 'milker'` and assert `SKILL_TOO_LOW` at assignment.
-
-## MILK-02 — Parlor observation's next-tool hint points at a dead path (`delegate_work_order`) (Medium)
-
-- **Evidence (source-verified):** `src/farmbench/engine/observe-views.ts:5347-5379` builds `parlourCrew`; when `qualifiedCrew.length === 0` it sets `enablingTool: 'delegate_work_order'`. But no tool creates a `milking` work order: `createOperationWorkOrder` in `src/farmbench/tools/registry-work-orders.ts:907-910` requires a real `fieldId` and the only generic creator (`src/farmbench/tools/registry/scheduler.ts#start_work_order`, `:368-382`) is field-oriented; a search of `src/farmbench/tools/**` finds `milking` only at `registry-livestock.ts:1376` and `animal-care.ts:2338` (read/qualification), never as an order-creation action. Actual binding happens synchronously in `src/farmbench/tools/livestock/registry-livestock.ts#collect` via `workerId`/`readyIds` (`:1357-1434`), and the enabling tool for an unqualified specialty is `manage_workforce action=specialty` (`:1393`). `verifyTask` can only review `state.taskAssignments` entries (`src/farmbench/engine/delegation.ts:266-465`), which a collect never creates.
-- **Why it matters:** a text-only agent that follows the published hint repeatedly calls `delegate_work_order` on a nonexistent `milking` order, gets `UNKNOWN_WORK_ORDER`/`OPERATOR_NOT_QUALIFIED`, and accrues missed milkings while believing recovery is available (materially misleading, Medium).
-- **Exact fix:** in `src/farmbench/engine/observe-views.ts#parlourCrew` block, change the `qualifiedCrew.length === 0` branch to `enablingTool: 'manage_workforce'` with `enablingArgs: { action: 'specialty', specialty: 'milker' }`; validate the reference with the existing `validateRegisteredToolReference` helper as `animal-care.ts:2351` already does. Separately, if work-order binding is desired, add a `create_milking_work_order` handler that stamps a herd-scoped effect consumed by `src/farmbench/engine/scheduler/index.ts#runScheduler`, or delete `milking` from `WORKER_SPECIALTIES`-mapped operations that have no scheduler effect.
-- **Positive regression:** on a dairy herd with zero qualified crew, `buildObservation().parlourCrew[].enablingTool` resolves as a registered tool and a `manage_workforce action=specialty` call makes `qualifiedCrew` rise on the next observation.
-- **Negative regression:** with no `milking` work order in state, no observation or notice emits a `delegate_work_order` hint for parlor work; `delegate_work_order` on a fabricated milking order returns `UNKNOWN_WORK_ORDER` without mutating worker hours or milk inventory.
-
-## MILK-03 — Collect silently falls back to the owner, bypassing the specialty and fatigue gates (Medium)
-
-- **Evidence (source-verified):** `src/farmbench/tools/livestock/registry-livestock.ts:1379-1434`: only an **explicit** `workerId` that lacks the specialty produces the specific `SPECIALTY_REQUIRED` rejection (`:1383-1395`). When no `workerId` is supplied and any hand is employed, the code uses `chosenWorkerId = readyIds[0] ?? 'W-owner'` (`:1426-1430`) with no `operatorQualifiedForOperation(state, 'W-owner', 'milking')` call; `workerAvailable`/`workerWithinDailyShiftCap` are applied only to named/seam-specialty hands (`:1370-1378`). `operatorQualifiedForOperation` itself applies an owner-fatigue gate (`src/farmbench/engine/scheduler/index.ts:282-298`) but is not invoked on this branch. `get_dairy_status.parlorQualified` (`src/farmbench/tools/registry/animal-care.ts:2335-2339`) checks only employed hired hands, so it can report `false` while an unqualified-specialty collect succeeds via the owner.
-- **Why it matters:** the documented promise that "a missing specialty blocks the parlour operation with a specific rejection rather than a silent default" holds only when the caller names a worker. An agent that omits `workerId` gets an un-gated owner milking, and an exhausted owner is not stopped by the collect path even though the scheduler would stop them (material agent friction / hidden default, Medium).
-- **Exact fix:** in `src/farmbench/tools/livestock/registry-livestock.ts#collect`, route the chosen id (including `'W-owner'` and `null`) through `operatorQualifiedForOperation(state, chosenWorkerId, 'milking')` before binding; when employed hands exist but `readyIds` is empty, return a specific `MILKER_UNAVAILABLE` rejection (or a once-per-day notice) with `enablingTool: 'manage_workforce action=specialty'` instead of the silent owner fallback. Align `src/farmbench/tools/registry/animal-care.ts#get_dairy_status.parlorQualified` with the same authority (owner included).
-- **Positive regression:** a rested, skilled milker with the assigned specialty is bound by a no-`workerId` collect and pays/hours accrue to that hand.
-- **Negative regression:** with a fatigued owner (>=90) and no qualified milker, a no-`workerId` collect returns `MILKER_UNAVAILABLE`, leaves milk inventory, worker fatigue and cash unchanged, and names `manage_workforce action=specialty`.
-
-## MILK-04 — `TASK_KIND_SPECS.milking` and the `milking` work-order specialty map are dead for parlour work (Medium)
-
-- **Evidence (source-verified):** `src/farmbench/engine/task-assignments.ts:146-151` defines `TASK_KIND_SPECS.milking = { baseHours: 1.5, minSkill: 0.5, critical: false }` and `:447-459` defines `SPECIALTY_TASK_REQUIREMENTS.milking = 'milker'`. But `assign_task` in `src/farmbench/tools/registry/labor.ts:1124-1152` publishes `validKinds` without `milking` and rejects it with `UNKNOWN_TASK`; `src/farmbench/engine/task-assignments.ts#planChore` is reached only from that tool. `SPECIALTY_FOR_OPERATION.milking = 'milker'` (`src/farmbench/engine/scheduler/index.ts:268`) is enforced by `operatorQualifiedForOperation` (`:327-355`), but no tool creates a `milking` work order and `runScheduler` has no milking effect (search of `src/farmbench/engine/scheduler/**` shows `milking` only in the specialty map). The live binding site is the synchronous `collect` path (`registry-livestock.ts:1357-1378`), which creates no `TaskAssignmentState`, so `verifyTask`/`nightAutoVerify` cannot review parlor results.
-- **Why it matters:** the advertised stage-5 behavior — parlour work binds through `TASK_KIND_SPECS`/`delegateWorkOrder` and health-sensitive results go through `verifyTask` — is not the implemented path. A delegated `milking` ticket cannot be created and a failed parlor review cannot be stamped, so the review/withholding machinery never touches milking (partial/dead mechanic, Medium).
-- **Exact fix:** either (a) add `milking` to `assign_task`'s `validKinds` and to `planChore` so it creates a herd-scoped `TaskAssignmentState` whose completion calls `manage_livestock action=collect`, making `SPECIALTY_TASK_REQUIREMENTS.milking` and `verifyTask` live; or (b) remove the dead `milking` entries from `TASK_KIND_SPECS` and `SPECIALTY_TASK_REQUIREMENTS` and update `lat.md/machinery-labor.md`/`lat.md/task-assignments` prose to state that parlor binding is owned by `collect` + `operatorQualifiedForOperation`. Do not leave both authorities published.
-- **Positive regression:** an `assign_task` call with `kind: 'milking'` binds only to a hand with the `milker` specialty and skill >=0.5, creates a reviewable task, and `verify_task action=bad` stamps `reviewed_bad` and withholds pay under `settleWorkerPay`.
-- **Negative regression:** a hand without the specialty is refused with `OPERATOR_NOT_QUALIFIED`/`SPECIALTY_REQUIRED`, consumes no `TASK_KIND_SPECS.milking` hours and produces no milk lot or wage accrual.
-
-## MILK-05 — Provider schema/description never publishes the `milker` vocabulary or its 0.5 floor (Low)
-
-- **Evidence (source-verified):** `src/farmbench/tools/registry/workforce.ts:41-42` describes `manage_workforce` with "specialty spray_hand … or machine_operator …" but omits `milker`, `stockperson`, `flower_cutter` and any way to list `WORKER_SPECIALTIES`. The generated schema key set does include `specialty` (`src/farmbench/tools/input-schema-fallbacks.json`, `manage_workforce` entry), so the id is *expressible* but not *discoverable*; the success payload returns `minSkill` only **after** an assignment succeeds (`registry/workforce.ts:224-227`, `:253-256`). `lat.md/machinery-labor.md:101` claims "`specialty` and `status` publish skill floors from `WORKER_SPECIALTIES`", but no read/list action exists.
-- **Why it matters:** a source-blind agent cannot learn that `milker` exists, that its floor is 0.5, or that the worker's underlying role remains `livestock` (localized doc/schema drift, Low).
-- **Exact fix:** add `case 'list_specialties'` to `src/farmbench/tools/registry/workforce.ts#manage_workforce.invoke` returning `Object.entries(WORKER_SPECIALTIES)` with label/minSkill; add the action name to the description; add `list_specialties` to the `manage_workforce` key set in `src/farmbench/tools/input-schema-fallbacks.json` if a dedicated argument is needed; correct the claim in `lat.md/machinery-labor.md` (documentation only — this audit does not edit lat.md).
-- **Positive regression:** `manage_workforce action=list_specialties` returns `milker → {label:'Milking and parlor care', minSkill:0.5}` and the agent assigns it without reading source.
-- **Negative regression:** an unknown specialty string still returns `VALIDATION_ERROR` and a skill-0.4 hand still returns `SKILL_TOO_LOW`.
-
-## MILK-06 — Missed milkings are persisted and priced but emit no alert naming the closing gate (Low)
-
-- **Evidence (source-verified):** `src/farmbench/engine/livestock-tick.ts:1048-1080` computes `missed` each Night from `milkingsToday`/`lastMilkingOrdinal` and folds it into `mastitisRiskFromMissedMilking`, writing `missedMilkings` at `:1806`. `src/farmbench/engine/dairy-operations.ts#mastitisRiskFromMissedMilking` (`:1022-1057`) applies the SCC uplift. The only agent-facing disclosure is `parlourCrew[].milkingsMissed` (`src/farmbench/engine/observe-views.ts:5363`); a search of `src/farmbench/engine/**` finds no `MISSED_MILKING` notice code. `noShowProbFor` is live for standing duties and work orders (`workforce.ts:616,758`; `scheduler/index.ts:912`) but not consulted by the synchronous `collect` path.
-- **Why it matters:** the hidden drift appears as a sudden SCC/mastitis bill with no prior alert naming the gate or the enabling tool; a high no-show-risk hand still attends `collect` (Low — observable in aggregate, but no actionable next tool).
-- **Exact fix:** in `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, emit a once-per-day notice when `missed > 0` naming `missedMilkings`, the SCC/mastitis consequence and `enablingTool: 'manage_livestock action=collect'`; optionally fold `noShowProbFor` into `src/farmbench/tools/livestock/registry-livestock.ts#collect` as a recorded attendance risk (or document that collect is a capacity-only synchronous action).
-- **Positive regression:** skipping a session raises a `MISSED_MILKING` notice with `manage_livestock action=collect` and the next observation shows `milkingsMissed > 0` plus the SCC delta.
-- **Negative regression:** a fully milked day emits no such notice and `missedMilkings` stays 0; the notice is deduplicated across repeated Night passes.
-
-## MILK-07 — Injured/quit/no-show failure modes are non-destructive, but runtime reachability is not re-probed (Low)
-
-- **Evidence (source-verified):** `workerAvailable` (`src/farmbench/engine/labor.ts:499-510`) gates injury, illness, time-off, fatigue and shift cap; `rollInjury` is private to `src/farmbench/engine/labor-system.ts:245` with its sole caller at `:828`; resignation at `:881-909` sets `employed=false` and leaves accrued wages payable; `collect` returns specific codes `SPECIALTY_REQUIRED`, `WORKER_UNAVAILABLE`, `MACHINE_OUT_OF_SERVICE`, `MILK_HOLD`, `ANTIBIOTIC_SCREEN_POSITIVE`, `WITHDRAWAL_BLOCKED`, `SCC_DUMPED`, `COOLER_FAILURE`, `TANK_FULL`, `PARLOR_BUSY`, `PARLOR_OVER_CAPACITY` without minting cash (e.g. `registry-livestock.ts:1288-1297, 1327-1355, 1435-1450, 1503-1531, 1629-1714`).
-- **Why it matters:** the guard paths are specific and state-preserving in source, but whether a fixed-seed 365-day run reaches terminal state with a dairy herd, a parlor, a bulk tank and a milker was **not** probed; no runtime-success claim is made (Low: verification gap, not a source defect).
-- **Exact fix:** with operator authorization, add a fixed-seed dispatcher probe that (a) hires/assigns a milker, (b) runs 365 days, (c) forces no-show, injury, quit, failed review and each gate rejection, and (d) asserts post-only cash and no harness error; publish the probe digest via `src/farmbench/engine/authorized-probe.ts#assertProbeAuthorized`.
-- **Positive regression:** the probe reaches terminal state with receipts/ledger reconciled and all guard codes observed.
-- **Negative regression:** each forced rejection leaves cash, inventory, fatigue and milk yield unchanged and produces no `HARNESS_ERROR`.
-
-## MILK-08 — Two published parlor-hour authorities (1.5 h chore vs 2.5 h/40 cows collect) (Low)
-
-- **Evidence (source-verified):** `src/farmbench/engine/task-assignments.ts:146-151` publishes `TASK_KIND_SPECS.milking.baseHours = 1.5`, while `src/farmbench/engine/machinery.ts:391-423` publishes `PARLOR_HOURS_PER_40_COWS = 2.5` with `milkingSessionHours(head) = ceil(head*2.5/40)` and `parlorMilkingHours(head, sessions) = ceil(head*2.5*sessions/40)`, consumed by `collect` (`registry-livestock.ts:1320-1325`) and `capacityResourcesForState`/`parlorHoursForState` (`src/farmbench/engine/scheduler/capacity.ts:415-434`). For a 40-cow herd one collect charges 2.5 h; a `milking` chore would charge 1.5 h if it were reachable (MILK-04 says it is not), so no double-charge occurs today.
-- **Why it matters:** the published cadence used for capacity budgeting and the chore spec disagree, which will bite if MILK-04 is fixed by exposing the chore (localized helper drift, Low).
-- **Exact fix:** make `TASK_KIND_SPECS.milking.baseHours` a derived view of `milkingSessionHours(40)` (2.5) or delete the `milking` chore spec once MILK-04 is resolved; keep `PARLOR_HOURS_PER_40_COWS` as the single authority and re-export it from `machinery.ts` to `task-assignments.ts`.
-- **Positive regression:** a 40-cow collect and the published chore spec both report 2.5 h and `capacityResourcesForState` reserves 5.0 h for a 2× day.
-- **Negative regression:** no agent argument can change hours; an 80-cow herd reports 5.0 h/session and 10.0 h for 2×.
+| Id | Sev | Summary |
+|---|---|---|
+| MILK-01 | Medium | Parlor stall capacity and `animalIds` do not bound the collected milk volume |
+| MILK-02 | Medium | Specialty lives only on `WorkerSeamState`, not `WorkerState` (prior open caveat MILK-01) |
+| MILK-03 | Medium | No reachable work-order/delegation/review path for milking; dead task-kind map; phantom `start_work_order` milking order |
+| MILK-04 | Medium | Standing-duty `milking` care task bypasses specialty + 0.5 skill floor |
+| MILK-05 | Medium | Observation `parlourCrew.enablingTool` names `delegate_work_order` for an unstaffed parlour |
+| MILK-06 | Medium | `milkingQueued` has no consumer or alert |
+| MILK-07 | Medium | Performance/coaching loop inert for a pure milker |
+| MILK-08 | Medium | Fatigue and injury inert at the published 2×/3× parlour load |
+| MILK-09 | Medium | `PARLOR_BUSY` unreachable (`parlorSessionCows` always written 0) |
+| MILK-10 | Low | Owner milking bypasses owner hours and gets the maximum quality factor |
+| MILK-11 | Low | Full-day wage charged on the first session; overtime never applied to milking |
+| MILK-12 | Low | `runNightDomainPasses` and `rollInjury` unexported |
 
 ---
 
-## Resolved since prior audit
+## MILK-01 (Medium) — stall capacity does not bound collected milk volume
 
-The prior folder held `MILK-A1` (specialty on the seam, not `WorkerState`) and `MILK-A2` (injury roll not observable before assignment). Re-derived from current source:
+**Finding.** In `tools/livestock/registry-livestock.ts#collectLivestock` the
+stall check uses `requestedCows` (`animalIds.length`, or 1 when the herd has no
+`individuals`), but the lot is drawn from the whole herd bucket via
+`resolveProductUnitDraw(herd, productId)` → `stockUnits = bucket`. A 40-cow herd
+with a 6-stall parlor therefore *must* pass a `≤6`-cow subset to pass
+`PARLOR_OVER_CAPACITY`, yet that single `collect` drains all 40 cows' accrued
+milk; the per-cow `milkLbDay` stamp is then spread over the id count
+(`perCowLb = stockUnits * 4 / ids.size`). A caller can also omit `animalIds`
+on a herd with no `individuals` array and collect the whole bucket under
+`requestedCows = 1`.
 
-- **MILK-A1 is re-confirmed as current MILK-01** (Medium), not resolved: `setWorkerSpecialty` still writes only `WorkerSeamState`, `WorkerState` still has no specialty field, and the invariant still validates only id legitimacy. It is not a runtime claim.
-- **MILK-A2 is not re-reported as open:** `rollInjury` is still private (`labor-system.ts:245`), but the current source publishes readiness fields including `noShowProb`, `injury`, `illness`, `parlorQualified` and `resignationRisk` through `buildObservation`/`get_worker_performance` (`observe-views.ts:4698-4746`; `worker-performance.ts:368-392`), so the "not observable before assignment" framing no longer holds as a core-loop finding. Any remaining opacity is covered as Low MILK-06.
-- Post-remediation items listed in the prompt are verified live and **not** re-reported: per-role wage bands and the overtime multiplier (`labour-management.ts#ROLE_WAGE_BAND`, `labor-system.ts#dailyLaborCycle`), `orderHours = 0` at Night, named-lessor standing in NAV, supplier/buyer standing, certification gates (`attemptCertification`), `SPECIALTY_FOR_OPERATION.milking = 'milker'` and `PARLOR_HOURS_PER_40_COWS = 2.5`, `MAX_SPEND_AUTHORITY_CENTS` (`workforce.ts:68`), and `regulatorStandingView` on the observation path (`observe-views.ts:420,6055`).
-- `workWindowGateForOrder` (`work-windows.ts:340`) and `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` (`delegation.ts:41`) are live at their call sites (`work-orders.ts:1058`, `scheduler/index.ts:605`, `labor-system.ts:578`, `delegation.ts:343`).
+**Fix.** In `engine/` add a session-share helper (e.g.
+`milkSessionShareUnits(bucketUnits, milkingsPerDay)`), and in
+`collectLivestock` cap `stockUnits` at `min(bucket, share * requestedCows /
+head)` or require `requestedCows` to cover the herd (`head ≤ stalls` else
+`PARLOR_OVER_CAPACITY` before any draw). Persist the per-cow draw so
+`milkLbDay` matches the lot.
+
+**Regression scenarios.**
+- *Positive:* six-stall parlor, 40-cow herd, `animalIds` of 6 cows → lot ≈
+  `6/40` of the accrued bucket (or `PARLOR_OVER_CAPACITY` if the herd exceeds
+  stalls with no selection).
+- *Negative:* a 1-cow `animalIds` subset cannot drain the other 34 cows' milk;
+  the bucket retains the uncollected share.
+
+---
+
+## MILK-02 (Medium) — specialty lives only on the seam (prior MILK-01 caveat)
+
+**Finding.** `WorkerState` (`src/farmbench/engine/labor.ts#WorkerState`) has no
+`specialty`; it lives only on `workerSeams[].specialty`
+(`engine/state/foundation-seams.ts#WorkerSeamState`). Every consumer resolves the
+seam by `workerId` (`setWorkerSpecialty`, `operatorQualifiedForOperation`,
+`collectLivestock`, `specialtySkillFactor`, `careTaskBlocker`, observation).
+Any state assembly that carries workers without seams reports an unqualified
+hand even when `worker.skill >= 0.5`.
+
+**Fix.** Add `specialty?: WorkerSpecialtyId` to `WorkerState`, write it in
+`engine/workforce.ts#setWorkerSpecialty` (and mirror on the seam, or make
+`workerSpecialtyFor(state, workerId)` the single accessor that reads both),
+and assert one-source-of-truth in `engine/state/invariants-extra.ts`.
+
+**Regression scenarios.**
+- *Positive:* assign `milker` then run a round-trip through any writer that
+  rebuilds the worker list (`updateWorkerDay`, `rollWorkerReliabilityNight`);
+  `operatorQualifiedForOperation(..., 'milking')` stays true.
+- *Negative:* a worker with skill 0.6 and no specialty still returns
+  `SPECIALTY_REQUIRED`; nothing silently defaults to `milker`.
+
+---
+
+## MILK-03 (Medium) — no reachable work-order / delegation / review path
+
+**Finding.**
+- `engine/task-assignments.ts#planChore` rejects `kind === 'milking'` with
+  `USE_MANAGE_LIVESTOCK` before the specialty branch, so
+  `TASK_KIND_SPECS.milking` and `SPECIALTY_TASK_REQUIREMENTS.milking` are dead.
+- No public tool creates a `milking` work order, so
+  `SPECIALTY_FOR_OPERATION.milking` is unreachable through delegation.
+- `start_work_order` (`tools/registry/scheduler.ts`) reads a caller `operation`
+  and calls `createOperationWorkOrder`, which accepts any `WORK_ORDER_OPERATIONS`
+  member — including `'milking'` — given a `fieldId`. The scheduler has no
+  milking effect, so it creates a phantom field order that binds a `milker`,
+  books hours and settles as a field job that never touches a herd.
+- `verifyTask` only reviews `taskAssignments` tickets or `haul` orders, so no
+  owner/foreman review applies to a milking result.
+
+**Fix.** Pick one: (a) implement a real `milking` work order that dispatches to
+`collectLivestock` and delete the phantom path; or (b) delete `'milking'` from
+`WORK_ORDER_OPERATIONS` and `SPECIALTY_FOR_OPERATION`, delete the dead
+`TASK_KIND_SPECS.milking` / `SPECIALTY_TASK_REQUIREMENTS.milking` entries, and
+document `manage_livestock collect` as the only milking entry point. In both
+cases add a `start_work_order` guard rejecting herd-only operations without a
+`herdId`.
+
+**Regression scenarios.**
+- *Positive:* `start_work_order { operation: 'milking', fieldId, acres }`
+  returns `VALIDATION_ERROR` and mints no work order (option b), or creates a
+  herd-scoped order that calls the collect path (option a).
+- *Negative:* `assign_task { kind: 'milking', ... }` still returns
+  `USE_MANAGE_LIVESTOCK` with the `manage_livestock` enabling tool.
+
+---
+
+## MILK-04 (Medium) — standing-duty `milking` bypasses specialty and skill floor
+
+**Finding.** `engine/workforce.ts#careTaskBlocker` uses
+`SKILL_REQUIRED_FOR_CARE_TASK[task] ?? GENERAL_CARE_MIN_SKILL` and
+`SPECIALTY_FOR_CARE_TASK[task]`. Neither map contains `milking`, so
+`manage_workforce action=roster task=milking` accepts a non-specialist worker at
+skill 0.3 and books 1 h against the `wages` account
+(`engine/care.ts#CARE_TASK_SPECS.milking`), bypassing the 0.5 `milker` gate.
+
+**Fix.** Add `milking: 'milker'` to `SPECIALTY_FOR_CARE_TASK` and
+`milking: 0.5` to `SKILL_REQUIRED_FOR_CARE_TASK` in
+`src/farmbench/engine/workforce.ts`.
+
+**Regression scenarios.**
+- *Positive:* `manage_workforce roster task=milking` with an employed
+  non-specialist returns `SPECIALTY_REQUIRED` (`enablingTool: manage_workforce`)
+  and no duty is written.
+- *Negative:* a skill-0.4 worker with the seam specialty still returns
+  `SKILL_TOO_LOW`; a skill-0.6 `milker` succeeds.
+
+---
+
+## MILK-05 (Medium) — wrong next enabling tool for an unstaffed parlour
+
+**Finding.** `engine/observe-views.ts` (parlourCrew) sets
+`enablingTool: qualifiedCrew.length === 0 ? 'delegate_work_order' : …`.
+`delegate_work_order` cannot assign the specialty and no milking work order
+exists (MILK-03), so the pointer is a dead end. `manage_dairy get_dairy_status`
+already returns `manage_workforce action=specialty`.
+
+**Fix.** In the parlour-crew projection choose
+`manage_workforce action=specialty` when an employed worker exists with skill ≥
+0.5 but no `milker` seam, `hire_worker` when no worker exists, and
+`train_worker` when the best worker is below 0.5.
+
+**Regression scenarios.**
+- *Positive:* dairy herd, one non-specialist worker → observation
+  `parlourCrew[0].enablingTool === 'manage_workforce action=specialty'`.
+- *Negative:* it is not `delegate_work_order`, and with a qualified milker the
+  pointer moves to `manage_livestock action=collect` (done < due) or
+  `sell_direct`.
+
+---
+
+## MILK-06 (Medium) — `milkingQueued` has no consumer or alert
+
+**Finding.** `tools/livestock/registry-livestock.ts#queuedMilkingRejection`
+stamps `milkingQueued: true` on the herd. No scheduler, Night pass or alert
+consumes it; it is only visible in the herd detail projection
+(`tools/registry/animal-care.ts` `manage_dairy status`) and is cleared only by a
+later successful `collect`.
+
+**Fix.** Add an `observe-alerts.ts` alert keyed on `milkingQueued` (severity
+medium) with the same enabling tool as the rejection, and clear the flag in
+`setWorkerSpecialty` when the named worker becomes qualified (or at Night).
+
+**Regression scenarios.**
+- *Positive:* a rejected collect sets `milkingQueued`; the next
+  `buildObservation` contains an alert naming `manage_workforce` and the herd
+  id; assigning the specialty then collecting clears the flag and the alert.
+- *Negative:* a successful collect on a previously queued herd sets
+  `milkingQueued: false` and the alert disappears.
+
+---
+
+## MILK-07 (Medium) — performance/coaching loop inert for a pure milker
+
+**Finding.** `engine/worker-performance.ts#coachWorker` requires
+`seam.tasksCompleted >= 1`; `#advanceWorkerPerformanceNight` only scores
+`taskAssignments`; `collectLivestock` never creates a task. So a milker who only
+milks never gets a performance score change, and `workerSkillFactor`'s
+performance term stays at the 0.85 default.
+
+**Fix.** Fold milking outcomes into the seam in
+`tools/livestock/registry-livestock.ts#collectLivestock` (e.g. via
+`upsertWorkerSeam` with a bounded EWMA over the settled `netPriceMultiplier`
+band, plus an incident count on gate rejections), and allow
+`coachWorker`/`warnWorker` when `tasksCompleted + milkingSessions >= 1` (add a
+`milkingSessions` counter to the seam).
+
+**Regression scenarios.**
+- *Positive:* three clean milking sessions raise `performanceScore` measured by
+  `get_worker_performance` and `workerSkillFactor`.
+- *Negative:* a dumped/blocked session does not credit `tasksCompleted` or mint
+  a quality bonus; `warn_worker` lowers the score.
+
+---
+
+## MILK-08 (Medium) — fatigue and injury inert at the published parlour load
+
+**Finding.** `engine/labor.ts#fatigueGainForHours` is `5*max(0,hours-8)` → 0 for
+a 2× 40-cow day (5 h) and a 3× day (7.5 h). `rollInjury` requires
+`hoursWorked >= 6`, so a 2× day can never injure the milker and the fatigue
+debit in `workerSkillFactor` never fires from parlour work.
+
+**Fix.** Charge a milking-specific fatigue increment per session in
+`collectLivestock` (e.g. via `updateWorkerDay` with a `fatigueGain` override or
+a small published rate per parlour hour), and lower the animal-handling injury
+threshold/draw so a 2× day has a non-zero hazard.
+
+**Regression scenarios.**
+- *Positive:* a 3× 40-cow day raises worker fatigue and can roll an injury at
+  Night; the fatigue debit reduces `workerSkillFactor`.
+- *Negative:* a single 2.5 h session adds no more fatigue than a published
+  per-hour rate and never crosses the 90-point availability cutoff.
+
+---
+
+## MILK-09 (Medium) — `PARLOR_BUSY` unreachable
+
+**Finding.** `tools/livestock/registry-livestock.ts#collectLivestock` reads
+`parlor.parlorSessionCows` for the `PARLOR_BUSY` check, then writes
+`parlorSessionCows: 0` into `parlorMachine` (line ~1479). No other writer
+increments it (`parlorSessionCows` appears only there and in the machinery
+readout), so the session counter never accumulates and the published
+`PARLOR_BUSY` code can never fire.
+
+**Fix.** Write the cumulative count:
+`parlorSessionCows: (sameSession ? (parlor.parlorSessionCows ?? 0) : 0) + requestedCows`
+after the stall check, and validate it in the machinery invariants.
+
+**Regression scenarios.**
+- *Positive:* six-stall parlor; collect 4 cows then 3 more in the same day →
+  the second call returns `PARLOR_BUSY` with `cowsInSession: 4`, `enablingTool:
+  end_day`.
+- *Negative:* a fresh day (or `end_day`) admits up to the stall count.
+
+---
+
+## MILK-10 (Low) — owner milking bypasses owner hours and maxes quality
+
+**Finding.** In `collectLivestock`, `recordOperatorHoursWorked` is only called
+for `boundMilker`; when the owner milks (`chosenWorkerId === 'W-owner'`),
+`workerSkillFactor(state, null)` returns 1 (higher than any hired hand's
+0.9–1.0 band). Owner hours never enter `ownerHoursForState`’s 10 h/12 h budget.
+
+**Fix.** Record owner hours for the milking session and use the same
+skill/performance term — or the owner’s published factor — so owner milking is
+not strictly superior to a trained milker.
+
+**Regression scenarios.**
+- *Positive:* owner-only milking increments the owner's worked hours in
+  `get_action_capacity`.
+- *Negative:* `netPriceMultiplier` for an owner-milked lot is not greater than
+  for a fully trained (skill 1.0, performance 1.0) milker.
+
+---
+
+## MILK-11 (Low) — full-day wage on the first session; no overtime
+
+**Finding.** `collectLivestock` sets
+`milkingWageHours = parlorMilkingHours(herd.head, scheduledMilkings)` and
+`updateWorkerDay({ paidHours: milkingWageHours, overtimeAllowed: false })`, so
+the whole-day wage is settled on the first session (even if later sessions never
+run) and the overtime multiplier is never applied to a milking hand, while
+`workerWithinDailyShiftCap` still limits actual worked hours to 1.5× shift.
+
+**Fix.** Settle `milkingSessionHours(head) * milker.hourlyWageCents` per session
+or keep the day wage but gate posts on `milkingsToday`; pass the published
+`TASK_OVERTIME_MULTIPLIER` consistent with the other worker-bound paths when the
+day exceeds the shift.
+
+**Regression scenarios.**
+- *Positive:* a herd that runs 1 of 2 sessions pays 2.5 h × rate, not 5 h.
+- *Negative:* a 2× day pays the same total as two single sessions and cannot
+  double-post via `milkingWagePaidOrdinal`.
+
+---
+
+## MILK-12 (Low) — unexported anchors
+
+**Finding.** `src/farmbench/engine/labor-system.ts#runNightDomainPasses` and
+`#rollInjury` are module-private while the audit surface names them as inspection
+anchors (prior F-01/F-02).
+
+**Fix.** Export both (pure-enough helpers), or correct the anchor list in
+`lat.md/machinery-labor.md` so the documented `[[...#…]]` links resolve to real
+exports.
+
+**Regression scenarios.**
+- *Positive:* a unit test imports `rollInjury` and runs a seeded injury roll.
+- *Negative:* no behaviour change if the export is added; unexported symbols
+  remain unreferenced by tests.
+
+---
+
+## Out of scope / not reported
+
+- Separate milker wage band: does not exist and is not expected (pay flows from
+  the hired role's band). Not a finding.
+- `SPECIALTY_FOR_OPERATION.milking = 'milker'`,
+  `PARLOR_HOURS_PER_40_COWS = 2.5`, `MAX_SPEND_AUTHORITY_CENTS` and
+  `regulatorStandingView` are confirmed live in current source (historical
+  remediation notes).

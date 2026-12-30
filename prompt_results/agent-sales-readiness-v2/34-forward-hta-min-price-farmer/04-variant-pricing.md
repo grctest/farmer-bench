@@ -1,78 +1,51 @@
-# Stage 4 — Variant pricing
+# Variant pricing
 
-Question: do `priceHtaContract` and `contractPricingType` drive locked, spot, spread and floor
-outcomes at settlement?
+## Scope
 
-## What the docs promise
+Do `priceHtaContract` and `contractPricingType` drive locked, spot, spread and floor outcomes?
 
-`lat.md/events-markets.md` (`Contracts and futures`): `price_hta` locks a bounded, advice-weighted
-HTA price one-shot; unpriced HTAs settle at the delivery-day reference. `lat.md/marketing-channels.md`
-describes forward floors and basis spreads as clamped engine values.
+## Live caller chain
 
-## What the code does
+- `priceHtaContract` — `src/farmbench/engine/marketing-contracts.ts:822`; live caller is the `price_hta` tool (`src/farmbench/tools/registry/markets.ts:1106`). It sets `htaPriced = true` and `priceCentsPerUnit = delivery spot` (or an advice-adjusted value) and charges the HTA lock fee.
+- `contractPricingType` — `src/farmbench/engine/markets.ts:248`; called by `settleDueForwardContracts` at line 1287.
+- `settleDueForwardContracts` — `src/farmbench/engine/marketing-contracts.ts:973`; live caller `src/farmbench/engine/market-system.ts:569` inside `createMarketSystem`, which is part of `createStandardSystems` (`src/farmbench/engine/systems.ts:278`). It runs every phase.
+- Effective price branch (`marketing-contracts.ts:1288-1295`):
+  - unpriced `hta` → `deliverySpot`
+  - `basis` → `deliverySpot + basisCentsPerUnit`
+  - `min_price` → `max(contract.priceCentsPerUnit, deliverySpot)`
+  - everything else (forward / priced hta / deferred_pay) → `contract.priceCentsPerUnit`
 
-`src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` computes, per due contract
-(lines 1136–1152):
+## Probe evidence (`--seed 1`)
 
-```ts
-effectiveType = contractPricingType(contract)
-effectiveBasePrice =
-  hta && !htaPriced   ? deliverySpot
-  : basis             ? deliverySpot + (basisCentsPerUnit ?? 0)
-  : min_price         ? Math.max(contract.priceCentsPerUnit, deliverySpot)
-  : contract.priceCentsPerUnit
-```
+| Contract | Variant | Signed | Locked via `price_hta` | Spot at delivery | Settled per bu | Settlement cash |
+|---|---|---|---|---|---|---|
+| `FWD-0-120-0001` | forward | 517 | — | 455 | 517 | 206,800 |
+| `FWD-0-120-0002` | hta | 495 | 474 (day 130) | 459 | 475 | 190,000 |
+| `FWD-0-120-0003` | basis (+20) | 495 | — | 447 | 469 | 187,600 |
+| `FWD-0-120-0004` | min_price floor 467 | 467 | — | 453 | 470 | 188,000 |
+| `FWD-0-120-0007` | deferred_pay | 495 | — | 465 | 408 (after drying/shrink) | 152,226 receivable |
 
-then multiplies by `getBuyerStanding(...).priceMultiplier`, applies
-`qualityAdjustedPriceCents(price, lot.grade)`, and settles through `sellSpotLot` with
-`priceIsStateDerived = true` (markets.ts lines 932–1138). `#priceHtaContract` (lines 726–829) is the
-one-shot lock: it refuses a non-HTA, non-open or already-priced contract and writes
-`priceCentsPerUnit = lockedPrice` plus `htaPriced: true`.
+Readings:
 
-## Runtime probe (seed 1, engine-level, market moved 460 → 600 after signing)
+- **Locked (forward):** the 450 bps premium is preserved even though spot fell from 495 to 455 (517 vs 455 = +13.6%).
+- **Spot (HTA):** `price_hta` locked 474 at day 130; the unpriced delivery spot at day 152 was 459. The lock was really used (`htaPriced: true`, settlement 190,000 not 400×459 = 183,600).
+- **Spread (basis):** 447 spot + 20 basis = 467; settlement 469/unit.
+- **Floor (min_price):** the 467 floor bound even though spot had fallen to 453 (`effectiveBasePrice = max(467, 453)`).
+- `contractPricingType` returned the correct variant for every contract in `get_contract_settlement`.
 
-| Variant | Signed price | Settled price | Cash posted | Invariant |
-|---|---|---|---|---|
-| `forward` | 481 | 481 (locked) | +48,100c | PASS |
-| `hta` unpriced | 460 (unused) | 600 (delivery spot) | +60,000c | PASS |
-| `hta` priced via `price_hta` | 460 locked | 460 | +46,000c | PASS |
-| `basis` (+10) | 460 | 610 (600 + 10) | +61,000c | PASS |
-| `min_price` (floor 500) | 500 | 600 (max(500, 600)) | +60,000c gross, +59,250c net of the 750c fee | PASS |
+## Findings
 
-Play-CLI probe additionally showed `price_hta` on `FWD-0-1-0002` returns `htaPriced: true`, and a
-second call returns `VALIDATION_ERROR` "HTA contract is already priced". So the four pricing
-behaviours are real and distinct, and the one-shot lock holds.
+### F-05 (Medium) — a "locked" contract price is still adjusted by buyer standing and grade at settlement
 
-## Gaps (source-verified)
+`settleDueForwardContracts` computes `reputationBasePrice = round(effectiveBasePrice × standing.priceMultiplier)` (line 1302) before `qualityAdjustedPriceCents` (grade). In the probe, `price_hta` locked **474** on day 130, but the HTA settled at **475**: the earlier forward delivery had raised the elevator's reputation score by 2, so `reputationPriceMultiplier(52) = 1.002` and `round(474 × 1.002) = 475`. A locked contract therefore does not pay the exact locked number. This is consistent with the buyer-standing design, but the docs' "forward offers lock price" and the settlement readout do not disclose the applied multiplier.
 
-1. **The unpriced HTA's stored price is misleading.** At signing `priceCentsPerUnit` is today's spot
-   (460 on the probe) even though settlement ignores it while `htaPriced` is false.
-   `get_contract_terms` spreads it without a "reference only" label, so an agent can believe it
-   locked 460 when it will float.
-2. **The formula is duplicated.** `priceHtaContract` locks `spot`/advice value; settlement
-   re-implements the variant branch. They agree today for the plain HTA but are two authorities.
-3. **HTA advice is unreachable from the provider schema** (`signalRef` absent on `price_hta`, stage
-   2), even though `lat.md/events-markets.md` documents it.
-4. **HTA lock fee not charged** (stage 3).
-5. **`roll_forward_contract` re-prices the contract to spot** (`advanced-systems.ts` lines
-   1478–1486, 1550–1555): it pays only the roll fee (lines 1502–1533), reports the price delta as
-   `unrealizedSpreadCents`/`spreadSettled: false` (lines 1569–1580), yet persists the new price. The
-   old-price buyback is never settled, so rolling when spot > locked price mints the spread at
-   delivery. For min_price/basis/priced HTA the price is preserved; for forward, deferred pay and
-   unpriced HTA it is replaced by spot.
+**Fix:** freeze the standing multiplier at signing for the locked variants (compute the payable price once when the contract is written), or add `standingMultiplier` and `standingAdjustedPriceCents` to `ForwardSettlementReceipt` and `get_contract_settlement` so the difference is explicit.
 
-## How to fix
+### F-04 (Medium, fees cross-ref)
 
-- Rename/label the stored price for unpriced HTA (`referencePriceCentsPerUnit`, `locked: false`) and
-  have `get_contract_terms` show the effective settlement basis per variant.
-- Extract one `contractDeliveryPriceCents(contract, deliverySpot)` used by both
-  `priceHtaContract` and settlement.
-- Make a roll settle the old contract's spread (like `contractCancelOutcome`) instead of silently
-  re-basing the price, or preserve the price for every variant.
-- Advertise `signalRef` on `price_hta`.
+See [03-fees.md](03-fees.md) for the min-price fee-band mismatch.
 
-## Evidence
+## Status
 
-- `runtime-probed`: engine probe `/tmp/opencode/probe-settlement.ts` (reproduced in stage 8),
-  play probe `/tmp/opencode/probe-contracts.txt`.
-- `source-verified`: marketing-contracts.ts, markets.ts, advanced-systems.ts as cited.
+- Evidence class: `runtime-probed` + `source-verified`.
+- Outcome: **pass** — all four pricing types resolve to distinct, real settlement cash; the "locked" semantics are softer than the doc wording (F-05).

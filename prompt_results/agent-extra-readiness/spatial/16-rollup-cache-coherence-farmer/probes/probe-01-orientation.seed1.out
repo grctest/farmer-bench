@@ -1,0 +1,69 @@
+{
+  "seed": "1",
+  "ruleset": {
+    "rulesetId": "realism_v1",
+    "gridTickEnabled": true
+  },
+  "zones": [
+    {
+      "id": "Z-01",
+      "acres": 20,
+      "yieldPotentialPct": 113
+    },
+    {
+      "id": "Z-02",
+      "acres": 20,
+      "yieldPotentialPct": 87
+    }
+  ],
+  "cacheBeforeActing": {
+    "version": 0,
+    "entries": 0,
+    "hits": 0,
+    "misses": 0,
+    "bumps": 0,
+    "lastBumpReason": null,
+    "staleEntries": 0
+  },
+  "observation": {
+    "mentionsZones": true,
+    "mentionsZoneAcres": true,
+    "mentionsQDay": false,
+    "mentionsGridQuality": false,
+    "mentionsCacheVersion": false
+  },
+  "fieldStatus": {
+    "code": "OK",
+    "mentionsQDay": false,
+    "mentionsQuality": true,
+    "mentionsCache": false
+  },
+  "managementZones": {
+    "code": "OK",
+    "mentionsQDay": false
+  },
+  "gridStatus": {
+    "code": "OK",
+    "gridRef": {
+      "fieldId": "F-001",
+      "cellM": 1,
+      "originEastingM": 0,
+      "originNorthingM": 0,
+      "widthCells": 200,
+      "heightCells": 809,
+      "chunkCells": 64
+    },
+    "liveGridIsNull": true,
+    "liveGridCache": null,
+    "zoneMoistureMm": null,
+    "lodFieldQDay": null,
+    "qDayByZone": null,
+    "mentionsQDay": false,
+    "mentionsCacheVersion": false
+  },
+  "nav": {
+    "code": "OK",
+    "totalCents": 22102280,
+    "growingCrops": 0
+  }
+}

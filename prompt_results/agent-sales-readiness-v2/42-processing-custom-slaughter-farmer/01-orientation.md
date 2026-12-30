@@ -1,35 +1,52 @@
-# Stage 1 — Orientation
+# 01 Orientation
 
-**Question:** do observation and livestock reads expose processor slots, queue depth and dressed-value terms before the agent commits an animal?
+## Scope
 
-**Short answer:** partly. Processor *standing* is observable, the next pickup's weather risk is observable, and a slot plan is readable through `get_processor_queue`. Processor *slots*, *queue depth* and *dressed-value terms* are not in the main observation, and there is no pre-sale processor payout/grade quote at all.
+Do observation and livestock reads expose processor slots, queue depth and dressed-value terms?
 
-## What an agent can see at the opening
+## Source map
 
-| Read | Where | What it publishes |
-|---|---|---|
-| `get_observation` → `sales.buyerTerms` | `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (`observe-views.ts:2015-2035`) | `processorStandingKey`, `processorPriceMultiplier`, `processorTermsMultiplier`, `processorReputationScore`, `processorDeliveryStanding`, `enablingTool: 'get_market_standing'` |
-| `get_herd_status` | `src/farmbench/tools/registry/foundation.ts` (`foundation.ts:331-371`) | `processorPickupRisk` (`low`/`medium`/`high`) for the next scheduled `processing` item of that species, from scheduled state + seeded weather; `pickupMisses` (`foundation.ts:589`) |
-| `get_processor_queue` | `src/farmbench/tools/registry/markets.ts:2083-2095` → `manageProcessorQueue` (`registry-livestock-depth.ts:98-138`) | A hypothetical 7-day slot plan over every herd, plus `dailyCapacityHead`, `usedToday`, `remainingToday` |
-| `manage_livestock action=processor_queue` | `registry-livestock.ts:300` | Same function as `get_processor_queue` |
-| `get_cull_quote` | `src/farmbench/tools/registry/quotes.ts:424-482` | Live cull price per head; `enablingTool: 'cull_livestock'` |
-| `get_calf_quote` | `quotes.ts:484+` | Calf grade and per-head quote |
-| `get_auction_quote` | `quotes.ts:532+` | Pre-listing auction estimate |
+- `src/farmbench/engine/observe.ts#buildObservation` (line 5509) — the single observation payload.
+- `src/farmbench/engine/observe-views.ts` — `processorPickupRisk` (around line 6560) and the `buyerTerms` slice (around line 2966).
+- `src/farmbench/engine/profit-opportunities.ts:170,395` — `send_to_processing` opportunity entries.
+- `src/farmbench/tools/registry/foundation.ts:148` — `get_herd_status`.
+- `src/farmbench/tools/registry/markets.ts:2593` — `get_processor_queue`, invoked through `manageProcessorQueue` in `src/farmbench/tools/livestock/registry-livestock-depth.ts:99`.
+- Docs: `lat.md/livestock.md` (Dairy and processing), `lat.md/marketing-channels.md`, `lat.md/compliance-trade.md`.
 
-The herd detail projection (`src/farmbench/engine/observe-views.ts#herdDetailView`, `observe-views.ts:4042-4079`) carries health, feed, welfare band, withdrawal, housing capacity and similar fields, but nothing about processor readiness, dressed value or expected carcass grade.
+## What is exposed
 
-## What is missing
+| Read | Processor slots | Queue depth | Dressed-value terms |
+|---|---|---|---|
+| `get_observation` | no | no | no |
+| `get_herd_status` | no | no (only `processorPickupRisk` after scheduling) | `avgWeightKg`, `weightEstimated` only |
+| `get_processor_queue` | yes — `dailyCapacityHead`, `usedToday`, `remainingToday`, `accepted`, `queued`, `overflowCode`, `capacityBasis` | yes — planner snapshot | no |
 
-1. **No processor slots/queue in the main observation.** `buildObservation` never mentions the processor except through the buyer-terms slice above. The `Observation` type has no processor-slot or delivery-queue field. An agent must know to call `get_processor_queue` (or the hidden `manage_livestock action=processor_queue`).
-2. **No dressed-value terms before the sale.** The only place the agent sees dressing share, carcass grade, grade multiplier or payout basis is the *result* of `send_to_processing` (`markets.ts:1954-2015`). `get_cull_quote` is a cull-price read that names `cull_livestock` as its enabling tool, not the processor. There is no processor quote tool anywhere in `src/farmbench/tools`.
-3. **`pickupMisses` on the herd is a read with no writer.** `foundation.ts:589` publishes it, `src/farmbench/engine/state/herd-state.ts:185` declares it and `invariants-sensing-marketing-water.ts:555-559` validates it, but the Night pickup pass only keeps a local counter (`livestock.ts:684,721,776-783`). The field is therefore always `null`.
-4. **The pickup lifecycle guide points elsewhere.** `src/farmbench/tools/livestock/lifecycle-verbs.ts:75-84` maps the `pickup` verb to `sell_product` with `scheduledItemKind: 'processing'`; `send_to_processing` is not named.
+`get_observation` does advertise the capability: the probe found two `opportunities` rows with `tool: 'send_to_processing'` (`profit-opportunities.ts`). It also exposes processor standing inside `reputation` and, once a processing pickup exists, a `processorPickupRisk` band on the herd record.
 
-## Evidence basis
+## Probe evidence
 
-- **source-verified:** observation projections, herd detail, lifecycle verb table, quote tools.
-- **runtime-probed:** in a `--seed 1` dispatcher session, `get_processor_queue` returned `accepted: [H-001 60 head @ day 1]`, `dailyCapacity: 60`, `capacityUsed: 60`, `usedToday: 0`, `remainingToday: 60`.
+`probes-current/probe-orientation.seed1.ts` / `.out`:
 
-## Verdict
+- `observation.processorPaths` = `opportunities.0.requires`, `opportunities.3.requires`, `welfareCertification.activationNote`, `reputation.19.counterpartyId` — no slot, queue or dressing fields.
+- `observation.dressingPaths` = `[]`.
+- `observation.salesKeys` = `saleableLots`, `gradeDiscountLadder`, `assetSales`, `elevator` — no processor slice.
+- `get_processor_queue` seed-1: `{"accepted":[{"id":"H-001","speciesId":"layer","head":60,"slotDay":1,"queuePosition":0}],"dailyCapacityHead":60,"usedToday":0,"remainingToday":60,"capacityBasis":"herd-scale"}`.
+- `get_herd_status` publishes `avgWeightKg` and `weightEstimated`, but no dressing share or expected carcass value.
 
-**Partially exposed.** The agent can discover buyer standing and pickup weather risk, but slots, actual queue depth and dressed-value terms are either only behind a read tool it must already know about, or disclosed only after the animal is gone.
+## What is broken / missing for an agent
+
+1. **Slots and queue are not in observation.** The agent must know to call `get_processor_queue`; nothing in the observation payload echoes the daily capacity or the remaining head. The `send_to_processing` opportunity only names the tool and a prose requirement.
+2. **No pre-sale dressed-value terms.** `MEAT_DRESSING_SHARE` / `carcassWeightLb` (`livestock-processing.ts:50-85`) and the state-derived grade are only rendered in the `payoutBasis` string of a completed `send_to_processing` response. A herd record has live weight but no expected carcass value, so an agent cannot compare processing against a live sale before committing.
+3. **`processorPickupRisk` is conditional.** It appears only when a `processing` item already exists for that species, so it cannot inform the first delivery.
+4. **`buyerTerms` is gated on an elevator score.** In `observe-views.ts:2966-2985` the processor standing block is only added when `elevatorScore !== undefined && counterparties.length > 0`. At seed 1 the observation did not include `sales.buyerTerms`, so processor standing/terms multipliers were not surfaced through that slice (they are visible only through the raw `reputation` list and in the `send_to_processing` response).
+
+## Fix
+
+- Add a `processing` observation slice built from `processorCapacityForState(state)` and `processorDeliverySlots`, and from a new purity helper `processorQuoteForHerd(state, herd, catalog)` that computes `carcassWeightLb(herd.avgWeightKg, dressingShareFor(species))`, `gradeMultiplier(carcassGrade)`, `welfarePremiumMultiplier(herdWelfare(...).score)` and `transportWelfare(...)`. That gives slots, queue depth and dressed value in one pre-sale read.
+- Publish the processor standing block from `getBuyerStanding(state, processorReputationKey(...))` independently of the elevator score.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1 `probe-orientation.seed1.ts`).
+- Outcome: **partial** — queue/slots are reachable only through the dedicated read tool; dressed-value terms surface only after a sale.
+

@@ -1,29 +1,30 @@
-# Gate 5 - Persistent
+# Gate 05 — Persistent
 
-**Verdict: PARTIAL.** Ages, overdue stamps, wear hours, missed sessions, debt and grade are persisted on the herd, machine, order and funds seams and survive snapshots. The notice-to-comply fine clock is year-scoped and loses its debt at rollover (`F-02-05`); the missed-milking counter is persisted but overwritten by the next collect (`F-02-06`).
+**Gate result: Functional for the live clocks; the missed-collection marker persists but does not advance to new due events, and notice-to-comply has no state to persist.**
 
-Run identity: seed 1, `standard`, `full`, `herd`, `baseline`, `standard`, pragmatist, 365 days; 730-day reasoning is from absolute-ordinal code, not executed. No runtime probe.
+**Complete trace tuple:** public action/schema, availability predicate, handler, engine mutation, scheduler/Night caller, persisted state, observation/alert, recovery action, buyer/disposal gate, ledger/NAV settlement and source symbol are recorded for every surface in [Gate 01](gate-01-triggerable-and-reachable.md); this gate records the persistence-specific slice.
 
-## Persistence by clock
+## Persistence and rollover assertions
 
-| Clock | Stored field | Rollover behaviour | Silent reset / re-age | Exact symbol | Evidence |
-|---|---|---|---|---|---|
-| Care ages | `care.lastFed/Water/Bedding/Vet/Inspection/Shear{YearIndex,Day}` | `daysSince = yearIndex*365+day - stamp`; keeps ageing across the year line | none found; a chore resets only its own stamp, health already lost stays | `care.ts#clockOrdinal`, `#daysSince` | source-verified |
-| Care history | `care.recentTasks` bounded to 20 | keeps year/day/phase | oldest rows roll off; disposal pairing can undercount after 20 (see `F-02-07`) | `care.ts#MAX_CARE_TASK_RECORDS` | source-verified |
-| Health episode | `HealthEpisodeState.startedYearIndex` | preserved on herd seam | none | `state/foundation-seams.ts#HealthEpisodeState` | source-verified |
-| Missed milkings | `HerdState.missedMilkings` | persisted through rollover and dry-off; reset at calving | **`collect` writes 0**; Night recomputes from the day's sessions | `herd-state.ts#HerdState.missedMilkings`, `registry-livestock.ts` collect | source-verified; gap `F-02-06` |
-| SCC / mastitis | `HerdState.scc`, `mastitis` | persisted; SCC decays at Night but floors at 80 | treatment clears cases; calving resets | `dairy-operations.ts#mastitisSccUplift` | source-verified |
-| Tank temperature | `HerdState.tankTempC` | persisted | service/cooling recovers temperature, not dumped-milk loss | `dairy-operations.ts#nextTankTempC` | source-verified |
-| Work order pause | `pausedDay`, `pausedYearIndex`, `dueDay`, `dueYearIndex`, `overdueBumps` | `pausedDays` and `overdueDays` use absolute run days | none found; cap of exactly 21 days cancels on both paths | `carry-over.ts#pausedDays`, `#isPastAutoCancelThreshold` | source-verified |
-| Machine hours | `engineHours`, `lastServiceEngineHours`, `odometerKm`, `condition` | persisted | service resets interval stamps and odometer, never engine hours; repair never rewinds | `machinery.ts#machineHoursUntilService` | source-verified |
-| Calibration | `calibrationDays[kind]` | persisted ordinal | re-calibration overwrites one kind only | `calibration.ts#calibrationOverdue` | source-verified |
-| Waste collection marker | `programsState.applications` `waste_collection_missed:<dueOrdinal>` | absolute due ordinal (prior year-boundary defect fixed) | no re-age because no new due ordinal is ever derived without a pickup | `waste-system.ts#advanceWasteNightTick` | source-verified; gap `F-02-04` |
-| Spill liability | `programsState.funds[waste_liability_posted:<spillId>]` | **not year-scoped**, remainder survives rollover | none | `waste-system.ts#wasteLiabilityPostedKey` | source-verified |
-| Notice-to-comply fine | none persisted per notice; marker `waste_notice_fine:<year>:<day>` | reader filters `candidate.yearIndex === clock.yearIndex` | **debt is dropped at rollover**; only the first current-year notice is read | `waste-system.ts#advanceWasteNightTick` notice branch | source-verified; gap `F-02-05` |
-| Owner workload | `wellbeing.fatigue/sleepDebt/stress/consecutiveWorkDays` | persisted on `extendedSystems` | rest reduces fatigue and resets consecutive days; incident history is not stored | `wellbeing-system.ts#advanceOwnerWellbeing` | source-verified |
-| Field history | `FieldState.fieldHistory` | carried by field state | none found | `field-history.ts` | source-verified |
-| Dead-stock pairing | death movements + `care.recentTasks` dispose rows + `disposalCompoundedMovementIds` | movement cap 256; care cap 20 | pairing undercounts after the care cap | `livestock-husbandry.ts#disposalCompoundCharge` | source-verified; gap `F-02-07` |
+All entries are `source-verified`; no 365-day dispatcher run was executed.
 
-## Snapshot / replay notes
-- `assertStateInvariants` runs after every validated tick and on persisted reads (`tick.ts`, `dispatcher.ts`, `run-store.ts`, `run-manifest.ts`, `snapshot-storage.ts`), so a malformed clock field fails at the boundary rather than surviving as silent debt.
-- Ledger once-keys are enforced in `postLedgerEntry`: a replayed posting with the same `onceKey` returns the ledger unchanged. No duplicate settlement was found in the traced clocks.
+| Clock | Persisted field and boundary treatment | Day-365 / year-boundary assertion | Silent-reset check | Exact symbols |
+|---|---|---|---|---|
+| Herd care | `herd.care.last*YearIndex/Day` and `recentTasks`; `daysSince` uses `yearIndex*365 + day` | Day 365 year 0 to day 1 year 1 yields a one-day difference, not a reset; care ages and `clinicalSick` continue | No hard reset in phase advance or year rollover; no `care` deletion found | `care.ts:315-370,608-622`, `state/invariants-community.ts:234-278` |
+| Reserves/mortality | `feedReserveKg/waterReserveL`, `conditionScore`, `healthPct`, `tickMortalityDebt` | Debt and condition are not cleared by `yearIndex` change; feed/water are consumed from stored reserves; condition stays within 1..5 | Outside `feedReserveKg` drawdown, no rollover code resets these values; the debt is clamped but carried | `livestock-reserves.ts#conditionDrift/#dailyMortality`, `livestock-tick-helpers.ts#settleMortality` |
+| Milking | `missedMilkings`, `lastMilkingOrdinal`, `lactationDay`, `scc`, `mastitis`, `tankTempC`; `productUnits` | `missedMilkings` is not reset at year boundary; only calving resets lactation/SCC/missed and collect resets missed after a real session. `tankTempC` remains stored across the year line | Milk grade on an already-collected lot is stored on the lot and not regraded by the next herd tick; tank temperature remains until paid cool-down/cooldown | `livestock-tick.ts:1040-1098,1820-1830`, `dairy-operations.ts#milkGrade`, `observe-alerts.ts/observe-views.ts` |
+| Harvest/order | `pausedDay/pausedYearIndex`, `dueDay/dueYearIndex`, `overdueBumps`, `fieldHistory`, coverage commits | `pausedDays(..., currentYearIndex)` and `overdueDays(...)` use absolute run days; day/year anchors allow crossing 365; `resumeWindowOpen` compares absolute days | Cancelled status is terminal; no rollover completion code; `fieldHistory` residue markers are carried | `scheduler/carry-over.ts#pausedDays/#overdueDays/#resumeWindowOpen`, `scheduler/index.ts:2375-2440` |
+| Maintenance | `engineHours`, `lastServiceEngineHours`, `odometerKm`, `condition`, `calibrationDays`, `outOfService`, `readyTick` | `dayOrdinal` is used for calibration; service hour/odometer values are ordinary persisted numbers and are not rewound by year change | `repairMachine` leaves engineHours/odometer unchanged; only the paid service resets the stamp and odometer | `machinery.ts#machineHoursUntilService/#machineServiceOverdue/#repairMachine`, `calibration.ts#calibrationOverdue` |
+| Waste/deadstock | `waste.lastCollectionYearIndex/Day`, `spills[].containedAt`, `programsState.applications`, `programsState.funds`, `livestock.movements[death]` | `wasteDayOrdinal` and `spillHoursElapsed` use absolute days; the spill posted key is not year-scoped; collection due is absolute | The `waste_collection_missed:<dueOrdinal>` marker survives rollover, but because `lastCollection` does not advance, the same due ordinal is never re-issued for later weeks | `waste-system.ts:123-145,168-182,283-350,487-600`; `state/invariants-waste.ts:8-55` |
+| Owner workload | `fatigue`, `sleepDebt`, `stress`, `consecutiveWorkDays`, `workedHoursToday` | No year-index reset; rest is a bounded per-day reduction; consecutive days continue across day 365 | `advanceOwnerWellbeing` clamps but does not erase history; restarting work continues fatigue/debt | `wellbeing-system.ts:66-105`, `state/invariants-extra.ts:3171-3173` |
+| Spill collections and violation keys | `wasteLiabilityPostedKey` without year scope; `wasteChargeOnceKey` coordinates; `programsState.applications` markers | A spill remainder across rollover is not lost or recharged; notice-to-comply (if present) is year-scoped by its notice year and only logged per night | Collection-miss marker avoids duplicates at same dueOrdinal, but this masks the absence of later accrual rather than proving progress | `waste-system.ts:283-317,556-620`, `ledger.ts#postLedgerEntry` |
+
+## Boundary risks
+
+1. `NOTICE_TO_COMPLY` has no live writer, so there is no persisted notice state to survive the boundary; the claim in the documentation is not demonstrated by current source.
+2. `advanceWasteNightTick` derives `dueOrdinal` from `lastCollection`, which is frozen on omission. A 730-day run will repeat the same marker and not generate a second pickup due event; this is a persistence failure of the *progression*, not a reset of a persisted counter.
+3. Care, mortality debt, missed milkings, order due-year anchors, machine hours and fatigue are all absolute/persisted and show no source-level rollover reset.
+4. The spill liability cap (`50_000c/tick`) and the year-crossing cost marker are consistent with a durable partial posting; no duplicate-charge path was found in `postLedgerEntry` once-key handling.
+
+**Positive/negative boundary assertion:** feed/water care ages, `missedMilkings`, `tankTempC`, machine hours/odometer, paused/overdue order dates and fatigue are not reset by year 365; only the documented paid/service/calving/rest transitions clear them. By contrast, the missed waste pickup does not progress at day 365 or 730 because its due event is anchored to an unchanged last pickup.
+

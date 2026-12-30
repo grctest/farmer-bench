@@ -1,0 +1,13 @@
+{
+  "seed": "1",
+  "boundedPreviewChars": 2000,
+  "conversationMessageChars": 2043,
+  "containsDigest": true,
+  "containsCriticalHeader": false,
+  "containsEnablingTool": true,
+  "containsAllCriticalAlertIds": true,
+  "containsTruncatedMarker": true,
+  "endsWith": "ineDay\":11},{\"id\":\"alert-7\",\"severity\":\"critical\",\"message\":\"critica…[truncated]",
+  "previewCutMidToken": false,
+  "conversationCap": 2000
+}

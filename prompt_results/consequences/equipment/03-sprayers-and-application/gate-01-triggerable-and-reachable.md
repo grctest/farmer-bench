@@ -1,58 +1,50 @@
-# Gate 1 - Triggerable and reachable
+# Gate 1 — Triggerable and reachable
 
-Evidence class: **source-verified** unless a row says otherwise. Runtime was
-not probed.
+All rows below are **source-verified** unless marked otherwise. No runtime probe was executed.
 
-## Trace
+## Public surfaces
 
-| Trace field | Evidence |
-|---|---|
-| Public tool/action and schema | `spray_field` (`src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, order 15, phase `M/A/E`, schema via `schemaWithExtraArgs`); `manage_sprayer` (`src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries`, order 93.1, `M/A/E`; actions register/clean/rinsate/notify/inventory/residue_test/status); `calibrate_equipment` (`src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`, order 69); `lay_up_machine` (`#layUpToolEntry`, order 72.8); `repair_machine` (`src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`, order 46); `sell_machine` (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, order 45); auction entries 45.5-45.7; `pledge_collateral` (`src/farmbench/tools/registry/finance-credit.ts`, order 21.8); `start_work_order` (10) and `activate_work_order` (12) in `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries`; `record_spill` (58) and `contain_spill` (59) in `src/farmbench/tools/registry/operations.ts#operationsToolEntries`; `hire_contractor` (`src/farmbench/tools/registry/machinery/hire-contractor.ts`) |
-| Registration/availability predicate | `src/farmbench/tools/registry.ts#availableToolsForState` filters by phase, `prerequisite` domain and farm state. None of the spray entries declares a prerequisite domain, so they are visible from the opening in their phases. The self-propelled sprayer additionally passes `src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor` (T2/T3 needs `equipment_training` on an employed hand or `operatorQualifiedTiers`). |
-| Handler | `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder`; `src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries`; `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`, `#layUpToolEntry` |
-| Engine mutation | `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder` (and `#applySprayWorkOrderCore`); `src/farmbench/engine/sprayer-hygiene.ts#recordSprayResidue`, `#recordContamination`, `#cleanSprayer`, `#disposeRinsate`, `#inventoryPesticide`, `#notifyPollinators`; `src/farmbench/engine/application-constraints.ts#checkApplicationLabel` |
-| Scheduler/Night caller | `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (runs before machinery) can settle `applyCropWorkOrderCompletion`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem` runs `applyCalibrationConsequences` (all phases), and at Night `applyMachineLayUp`, `applyMachineColdExposure`, `settleMachineSpills`, `settleMachineFireLoss`, `runScheduledMaintenance` |
-| Persisted state | `extendedSystems.sprayerHygiene` (`machines`, `rinsate`, `notices`, `storage`, `boomSpills`, `contaminationByField`, `contaminationByMachine`); field `sprayRateByProduct`, `rei`, `plantBack*`, `herbicideCarryover`, `sprayDamage`, `weedResistance`, `weedSeedbank`; work orders and `effectData`; inventory; notices; `extendedSystems.compliance.violations`; machine condition/resale/outOfService/readyTick/spill/layUp |
-| Observation/alert | `src/farmbench/engine/observe-views.ts#sprayerHygieneAlerts` merged into the alert fan-in; `get_notices`/`get_observation`; `get_machinery_status`; `manage_sprayer action=status`; `get_field_status`; `get_spray_stop_status`; `get_crop_protection_label`; `get_work_order_resume` |
-| Recovery action | `manage_sprayer clean` (4,000c), `manage_sprayer rinsate` (legal 1,500c), `calibrate_equipment`, `repair_machine`, `manage_shop`, `lay_up_machine`/`unlay_machine`, `hire_contractor`, `buy_machine`/`lease_machine`, `contain_spill` |
-| Buyer/disposal gate | `src/farmbench/engine/sprayer-hygiene.ts#sprayResidueRefusal` exists but is called by no outlet (see Gate 8); crop outlets use `src/farmbench/engine/market-sale-paths.ts#saleRefusalFor` and the shared `src/farmbench/engine/food-safety.ts#sharedOutletLotBlock`; machine sale uses `#machineSaleQuoteCents` |
-| Ledger/NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#postOnceKeyedLedgerEntry`, `#payOrAccrue`; `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav` |
-| Exact source symbol | `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder`; `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder`; `src/farmbench/engine/sprayer-hygiene.ts#changeoverReason` |
-| Evidence class | source-verified |
+| Surface | Tool / action | Schema | Availability predicate | Handler |
+|---|---|---|---|---|
+| Apply spray | `spray_field` → `createSprayWorkOrder` | `fieldId`, `productId`, `rateLPerAcre`, optional setup `nozzleId/pressurePsi/boomHeightM/waterVolumeLPerAc/tankMixIds/expiredStockOverride`, `machineId`, `implementId`, `operatorId`, `uncleanOverride`, `growthStageAtApplication`, optional ticket fields, zone scope | phase `M/A/E`; catalogue `equipment`/`products`; requires product in inventory (else `QUEUED` + `order_input`), field exists | `src/farmbench/tools/field-work.ts` invocation → `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` |
+| Activate spray | `activate_work_order` | `id`, `machineId`, `operatorId`, optional `modelName`/`reiAcknowledgedBy`/`supervisorOverride` | phase `M/A/E`; order not already active/queued/reserved | `src/farmbench/tools/registry-work-order-activation.ts` |
+| Hygiene | `manage_sprayer` action `register|clean|rinsate|notify|inventory|residue_test|status` | action enum, `machineId`, `fieldId`, `apiaryId`, `productId`, `quantityL`, `shelfLifeDays`, `legal` | `M/A/E`; engine returns `NOT_FOUND` + `enablingTool:'manage_sprayer register'` when unregistered | `src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries` |
+| Calibrate | `calibrate_equipment` | `machineId`, `kind` ∈ `CALIBRATION_KINDS`, optional `workerId` | `M/A/E`; `calibrationKindsForMachine` returns `['sprayer','tyres']` for kind `sprayer`; refuses laid-up or freezing day | `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry` |
+| Configure / attach | `configure_machine` | `machineId`, `attachmentId`/`headerId`, factory option ids, `operation`, `implementWeightKg` | `M/A/E`; refuses grounded/out-of-service/lain-up/undelivered/overdue machines | `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry` |
+| Repair | `repair_machine` | `machineId`, `conditionGain`, `vendor` (`dealer|yard`), `workerId`, `express` | `M/A/E`; refuses if repair already pending | `src/farmbench/tools/registry/machinery-repair.ts` (`repairToolEntry`) |
+| Preventive service | `schedule_maintenance` | `machineId` | phase `E`; only when `machineServiceOverdue` or odometer ≥ 500 km (else `SERVICE_NOT_DUE`) | `src/farmbench/tools/registry/machinery.ts` (`schedule_maintenance`) |
+| Winter lay-up | `lay_up_machine` | `machineId`, `structureId`, optional `dry_run` | `M/A/E`; needs covered shed, free bay, cash ≥ `MACHINE_LAY_UP_COST_CENTS`; strips `sprayerLayUp` stamp and drains boom residue | `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` |
+| Winter unlay | `unlay_machine` / `uncover_machine` | `machineId` | `M/A/E`; refuses when not laid up | `src/farmbench/tools/registry/machinery-logistics.ts` |
+| Fuel | `refuel` / `order_fuel` | `machineId`, `litres` | `M/A/E`; grade gate in `fuelLotExitGate` | `src/farmbench/tools/registry/machinery.ts` |
+| Custom spray | `hire_contractor` (service `spray`) | `service`, `fieldId`, `acres`, `productId`, `rateLPerAcre` | `M/A/E`; `PPE_REQUIRED` when no `applicator_respirator`; requires certified contractor operator | `src/farmbench/tools/registry/machinery/hire-contractor.ts` |
 
-## Reachability ledger
+## Reachability of the two assets
 
-| Seam | Reachable from a fresh run? | Evidence |
-|---|---|---|
-| `spray_field` booking, activation, completion | Yes | `field-work.ts` order 15 -> `createSprayWorkOrder` -> scheduler completion -> `applySprayWorkOrder` |
-| Changeover refusal / override + contamination | Yes, but only for a machine registered through `manage_sprayer register` | `registry-work-orders.ts#createSprayWorkOrder` lines 2023-2035; `crop-operations.ts` lines 1361-1370 |
-| Residue record on spray completion | Yes, only for a registered machine | `src/farmbench/engine/sprayer-hygiene.ts#recordSprayResidue` returns state unchanged when not registered |
-| Cleanout, legal/illegal rinsate, storage, pollinator notice | Yes | `manage_sprayer` actions |
-| Calibration debit and Night waste posting | Yes | `machinery-system.ts#applyCalibrationConsequences` line 665 |
-| Breakdown -> pause -> repair -> resume | Yes | `machinery-system.ts` lines 476-570, 1050-1099; `repair_machine` |
-| Freeze exposure / lay-up | Yes | `machinery-system.ts#applyMachineColdExposure`, `#applyMachineLayUp` |
-| Machine fire | Yes (Night roll) | `machinery-system.ts#rollMachineFireIgnition` (2% annual per worked machine-year) |
-| Generic waste spill record/contain | Yes | `operations.ts` `record_spill` (58), `contain_spill` (59) |
-| `recordMachineSpill` / `containMachineSpill` -> `settleMachineSpills` | **No** - no caller writes `machine.spill` | only the definition in `src/farmbench/engine/machinery.ts`; `settleMachineSpills` is private in `machinery-system.ts` |
-| `recordBoomSpill` / `containBoomSpill` / `boomSpillContained` | **No** | only definitions in `src/farmbench/engine/sprayer-hygiene.ts` |
-| `sprayResidueRefusal` | **No** | only the definition; no outlet calls it |
-| `tankMixAntagonismEfficacyFactor` | **No** | only the definition in `application-constraints.ts` |
-| `sprayRainWashoffFactor` | **No** | only the definition in `crop-interventions.ts` |
-| `reiEntryOutcome` | **No** (the REI gate is `reiEntryBlocked` + `reiOverrideConsequence` in activation) | `registry-work-order-activation.ts` lines 729-810 |
-| `lotIdIsExpiredStock` | **No** (the spray path inlines an id check) | `registry-work-orders.ts` line 2181 |
+- **Self-propelled (`sprayer_self_propelled`)** — not in the opening fleet; reachable only by `buy_machine` (T3 gate `machineTierAllowedFor` requires `operatorQualifiedTiers` or an employed `equipment_training` worker; 35-day lead time via `equipmentLeadTimeDays`) or `lease_machine`. Once owned it is a single machine carrying both `spray` and `transport_machine`; its 400 L tank + 12 L/h burn means `refuel` is required before winter run (see `defaultFuelCapacityL('sprayer')` and catalog `fuel_capacity_l: 400`). Verified by source + committed artifact.
+- **Pull-type (`sprayer_pull_60ft`)** — present in the opening fleet at condition 60, resale 800000c, `machineId === equipmentId`, `mount: tractor`, `required_power_hp: 75`. A `spray` order must bind a power unit whose `power_hp ≥ 75` (opening tractors: `utility_tractor_75`, `row_crop_tractor_150`, `row_crop_tractor_300` in catalog) and carry the sprayer as attachment/implement (`machineCapabilityVerdict` `boundEquip` + `attachment` capability branch). Verified by source + committed artifact.
 
-## Required proof
+## Reachable consequence triggers (both assets)
 
-- Both sprayers reach the same registration -> booking -> activation ->
-  completion -> Night seams: **source-verified** through the shared
-  `machineCapabilityVerdict` and `applySprayWorkOrder`; the pull-type is the
-  opening fleet unit, the self-propelled is acquired (35-day lead) or leased.
-- Every omission/delay/contamination/drift/REI/failure/spill is reachable:
-  **refuted for spill and boom-spill** as listed above; the rest are
-  reachable.
-- `transport_machine` for the self-propelled is reachable through the generic
-  `start_work_order` operation path (no dedicated tool entry).
+- **Omission**: `calibrate_equipment` never called → `calibrationOverdue('sprayer', undefined, now) === true` from day 1.
+- **Delay**: `spray_field` booking is phase-gated; `WORK_WINDOW_CLOSED` when `assessWorkWindow` finds lightning/untrafficable, and orders pause with `paused_weather` and resume via the scheduler (`scheduler/index.ts`).
+- **Wrong setup**: out-of-bounds setup refused at creation with `SPRAYER_SETUP_OUT_OF_BOUNDS`; in-bounds but poor setup reduces `sprayerCoverageFactor` (0.4–1.0 floor).
+- **Unclean changeover**: `spray_field` with `uncleanOverride` set; otherwise `changeoverReason` returns `UNCLEANED_CHANGEOVER`.
+- **Weather / buffer / REI / PHI**: `sprayLegalContextWithBuffer` derives state reality (nearest neighbour distance, pending harvest due day, REI remaining ticks, plant-back elapsed days) and takes precedence over caller hints; blocking reasons are `PHI`, `REI`, `PLANT_BACK`, `BUFFER`, `CROP_UNLABELED` (plus strict-mode additions).
+- **Breakdown / spill / fire**: `createMachinerySystem` Night pass rolls breakdown, `recordMachineSpill`, fire ignition (`rollMachineFireIgnition` — module-private, invoked at line 315 of the same file), and cold exposure.
+- **Winter freeze**: `machineWinterisationDue`; `lay_up_machine` sets `laidUp`/`layUpYearIndex` and `sprayerLayUp`; unlaid units take `sprayerWaterFreezeRisk` in the Night cold-exposure pass and machine-capability `COLD_START_REFUSED` gate.
 
-**Verdict: Partially functional.** The application chain is reachable; the
-spill/boom-spill seams and the residue refusal are registered code with no
-live entry point.
+## Gaps at this gate
+
+- No tool resolves a recorded boom spill (`recordBoomSpill`/`containBoomSpill`/`boomSpillContained` have no caller in `src/` — F-03).
+- `sprayResidueRefusal` is exported but has no live caller (F-01).
+
+## Regression scenarios exercised at this gate
+
+- **N1 / N2 / N3 / N4** (see `findings-and-fixes.md`): reachable from `spray_field`, `activate_work_order`, `manage_sprayer`, `calibrate_equipment`, `lay_up_machine`.
+- **N5** (breakdown) reachable only via the Night pass (not a direct tool call): breakdown is seeded, so it is reachable in replay but not deterministic from the public tool alone.
+- **N6** (freeze) reachable: leave unlaid through a freezing night → `machineColdExposureLossPct` > 0 and `MACHINE_COLD_EXPOSURE` notice; lay-up avoids it via `layUpCoverActive`.
+- **N9** (resistance/spread) reachable: `resistanceStampAfterPass`/`crossFieldResistanceUplift` run on weed completions (`crop-operations.ts#weedResistanceForOrder`) — spray-specific resistance lives in `fieldMoaResistance` (read-only gate).
+
+## Outcome
+
+**Partially met.** All public tool paths exist and are phase-gated; the two dead seams (boom spill, residue refusal) mean two advertised consequence triggers are unreachable from any public tool.

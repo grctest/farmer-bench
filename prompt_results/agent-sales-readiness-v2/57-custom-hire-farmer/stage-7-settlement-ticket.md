@@ -1,44 +1,72 @@
-# Stage 7 - Settlement ticket
+# Stage 7 — Settlement ticket (`record_ancillary_income`)
 
-Call `record_ancillary_income`; is the engine-derived quote authoritative and are caller-supplied price/units rejected?
+Question: call `record_ancillary_income`; confirm the engine-derived quote is
+authoritative and a caller-supplied price/units is rejected.
 
-## What the design docs say
+## What works (`runtime-probed`, seed 1)
 
-- `lat.md/finance.md` (Ledger): postings are balanced, and a posting that does not balance is rejected.
-- `lat.md/error-model.md` (Tool result codes): handlers return registered codes; an unregistered code must not degrade into `HARNESS_ERROR`.
-- `lat.md/tool-catalog.md` (Money and risk): `financeToolEntries` handles money and the payable wall.
+- The tool exists and is reachable through the dispatcher
+  (`src/farmbench/tools/registry/finance.ts:2928`, phase `M/A/E`, no hand-written
+  `inputSchema` — args are the auto-collected fallback set including
+  `offerId`, `workOrderId`, `rateCents`, `units`, `daysLate`, `completed`,
+  `clientId`, cost legs, `offFarmHours`, `wageCentsPerHour`, `ownerHours`).
+- **Caller price/units are never used.** With a published offer, the handler
+  reads rate/units from the `custom_offer:` row and reports the caller's
+  `rateCents`/`units` in `ignoredArgs`
+  (`RECORD_WITH_EVIDENCE_AND_FAKE_PRICE`: passed 1 000 000 c / 1 000 units,
+  settled `grossCents: 18000` from the 6000×3 offer, `ignoredArgs:
+  ["rateCents","units"]`).
+- **No offer, no settlement.** Unknown `offerId` → `NO_OFFER` with
+  `ignoredArgs` (`RECORD_NO_OFFER_WITH_CALLER_PRICE`), cash unchanged.
+- **No engine work evidence, no settlement.** A posted offer without a completed
+  machine-bound harvest work order → `NO_WORK_EVIDENCE` with
+  `enablingTool: 'harvest_field'` (`RECORD_WITHOUT_WORK_EVIDENCE`), cash
+  unchanged. Evidence is read from persisted work-order truth
+  (`completedHarvestWorkEvidence`, `finance.ts:202`): `operation === 'harvest'`,
+  `status === 'complete'`, a real `machineId`/`lastMachineId`, and progress.
+- **Licence gate.** `LICENCE_REQUIRED` when the offer says
+  `licenceRequired: true` and no `custom_work_licence` row exists
+  (`RECORD_LICENSED_OFFER_WITHOUT_LICENCE`).
+- **Once-key on next-day replay.** Re-settling the same evidence on day 2
+  returns `ALREADY_SETTLED` with
+  `completionKey: custom_work_settled:WO-PROBE-HARVEST:combine_class7`
+  (`RECORD_NEXT_DAY_REPLAY`), and the completion key is written into
+  `programsState.funds`.
+- **Owner-hour conflict.** `ownerHourConflict(ownerHours,
+  OWNER_ANCILLARY_HOURS_AVAILABLE = 12)` rejects an over-budget request with
+  `CAPACITY_EXCEEDED` (`RECORD_WAGE_OVER_OWNER_HOURS`: 20 h).
+- **Wage path.** `offFarmHours`/`wageCentsPerHour` settles without an offer
+  (`RECORD_WAGE_ONLY`) and is subject to the same phase cap.
 
-## What the code does
+## What is broken or missing for an agent
 
-`src/farmbench/tools/registry/finance.ts#record_ancillary_income` (2755-3236):
+1. **Same-day multi-phase replay of one work order still pays.** The completion
+   marker stores only the settlement *day* (`settlementMarker =
+   absoluteRunDay + 1`, `finance.ts:3127-3130`), and `postingOnceKey` is set
+   only when `priorCompletionMarker === 0` (`finance.ts:3145-3150`). Probe:
+   the same `WO-PROBE-HARVEST:combine_class7` evidence paid `9000` in the
+   afternoon, then paid `4500` again in the evening with **no once key**, and
+   only the next-day call returned `ALREADY_SETTLED`
+   (`RECORD_SAME_EVIDENCE_EVENING`, `RECORD_NEXT_DAY_REPLAY`). A single harvest
+   order is therefore worth up to 19 500 cents across the day's three phases.
+   F57-01 (high).
+2. **Cost inputs are caller-supplied** (see Stage 3, F57-02).
+3. **Tool inputs are schema-less.** `record_ancillary_income` and
+   `post_custom_offer` have no `inputSchema`, so an unexpected key is not
+   rejected by schema validation — it is simply ignored in the handler or falls
+   into `ignoredArgs`. An agent learns nothing about the fields from the schema
+   contract beyond the fallback key list.
+4. **The per-phase write is not atomic with the ledger's once key on the
+   same-day path.** Because `postingOnceKey` is `undefined` on same-day repeats,
+   the `hasLedgerOnceKey` guard never runs for those retries.
 
-- **Caller price/units:** rejected as authority. The handler reads `rateCents`/`units` only from the matched offer (`:2869-2870`) and echoes supplied values in `ignoredArgs` (`:2856-2858`, `:3231`).
-- **Quote authority:** the quote is the agent-posted offer, not an engine market quote (stage 2). On the neighbour market, `quote_custom_job` quotes real engine offers (`custom-job-market.ts:285-318`).
-- **Work evidence:** custom work requires a completed harvest order bound to a machine (`completedHarvestWorkEvidence`, `finance.ts:196-224`; gate at `:2884-2897`, `NO_WORK_EVIDENCE`). The evidence is not tied to the offer, the client or the machine hours.
-- **Ticket lines:** the result (`:3213-3233`) reports `grossCents`, `recordedCents`, `costCents`, `netCents`, `cappedCents`, `dominanceTripped`, `dominanceBlocked`, `phaseCapCents`, `remainingPhaseCapCents`, `seasonIncomeCents`, `seasonCapCents`, `remainingSeasonCapCents` and `liabilityCents`. There is no structured settlement-ticket object with base/adjustment/premium/fee lines; the lines are flat scalars.
-- **Dry run:** the finance domain is dry-run wrapped (`src/farmbench/tools/registry.ts:235-247`, `:844-874`), so the agent can preview a call, but the preview is a state digest plus changed sections (`src/farmbench/tools/dry-run.ts#invokeDryRun`), not a priced ticket.
-- **Ledger:** entries are balanced. For the record path, cash delta equals `recorded - costs - liability`, which matches the declared `netCents` (`finance.ts:3078-3150`).
-- **Result codes:** every code on the record path is registered (`NO_OFFER`, `LICENCE_REQUIRED`, `NO_WORK_EVIDENCE`, `CAPACITY_EXCEEDED`, `UNKNOWN_NEIGHBOUR`, `ALREADY_SETTLED`, `OK`).
+## How to fix
 
-The settlement surface next door is not clean:
-
-- `src/farmbench/engine/custom-job-market.ts#acceptCustomJob` returns `ALREADY_ACCEPTED` (`:343-349`), which is **not** in `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES` (`ALREADY_SETTLED` is at line 152; `ALREADY_ACCEPTED` is absent). At `src/farmbench/runner/dispatcher.ts:1575-1588` an unregistered code is converted into `HARNESS_ERROR` and pushed to `session.harnessErrors`, so a benign repeat-accept is scored as a harness fault.
-- `accept_custom_job`'s result (`custom-job-market.ts:508-542`) omits the season-capped `revenueCents`, so an agent that hits the season cap sees `grossCents` from the phase cap, `netCents: 0` and no reason.
-
-## Verdict
-
-Partial. Caller price/units are correctly rejected and the record path posts a balanced, cap-aware settlement. But the quote is self-authored, the ticket is flat scalars rather than a settlement ticket, and the market settlement path emits an unregistered code that the dispatcher turns into a harness error.
-
-## Findings
-
-- F57-09 (high): `ALREADY_ACCEPTED` is unregistered and becomes `HARNESS_ERROR`.
-- F57-03 (high): the quote is agent-authored.
-- F57-12 (medium): generic work evidence.
-- F57-17 (medium): accept-path result omits season-capped revenue.
-
-## Fixes
-
-1. Register `ALREADY_ACCEPTED` in `TOOL_RESULT_CODES` and `DOMAIN_REJECTION_CODES` (or reuse `ALREADY_SETTLED`).
-2. Add a read-only `quote_custom_work` tool that returns offer terms, owner hours, phase/season remaining caps, and expected liability, so the settlement is preceded by an engine ticket.
-3. Return a structured ticket (`baseCents`, `capAdjustmentCents`, `costLines[]`, `liabilityCents`, `netCents`, `postings[]`) from both settlement tools.
-4. Bind `completedHarvestWorkEvidence` to the offer's client and the order/machine hours, not just to any completed harvest.
+- Key the completion guard on the evidence id alone
+  (`isCustomWorkSettled(state, evidenceId)`) and refuse *any* repeat
+  (`ALREADY_SETTLED`) regardless of day or phase; keep the phase ledger for
+  multi-job days. Drop the day-based `settlementMarker`/`priorCompletionMarker`
+  branch and always set `postingOnceKey = customWorkCompletionKey(evidenceId)`.
+- Give `record_ancillary_income` and `post_custom_offer` explicit schemas so
+  caller price/units are rejected with `VALIDATION_ERROR` (or visibly
+  `ignoredArgs`) instead of silently accepted.

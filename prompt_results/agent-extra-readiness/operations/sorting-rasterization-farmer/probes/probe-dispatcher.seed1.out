@@ -1,0 +1,191 @@
+{
+  "startWorkOrderPriorityArg": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "start_work_order",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ]
+    }
+  },
+  "startWorkOrderDueDayArg": {
+    "code": "OK",
+    "dueDay": null,
+    "status": "proposed",
+    "cellM": 1
+  },
+  "orientation": {
+    "observationWorkOrderKeys": [
+      "acres",
+      "areaRateAcH",
+      "automation",
+      "basePriority",
+      "bumpCap",
+      "bumpsRemaining",
+      "coverageNote",
+      "createdDay",
+      "createdTick",
+      "createdYearIndex",
+      "daylightLegal",
+      "domain",
+      "doneAcres",
+      "dueDay",
+      "enterpriseId",
+      "fieldId",
+      "id",
+      "lastProgressHours",
+      "lastProgressTick",
+      "machineId",
+      "nextBumpPriority",
+      "operation",
+      "operatorId",
+      "overdueBumps",
+      "pausedDay",
+      "pausedReason",
+      "pausedYearIndex",
+      "priority",
+      "progressPct",
+      "remainingDistanceKm",
+      "startedTick",
+      "status",
+      "totalDistanceKm",
+      "zoneProgress"
+    ],
+    "observationExposesPriority": true,
+    "observationExposesZoneProgress": true,
+    "observationExposesCellM": false,
+    "observationExposesCoverageNote": true,
+    "rawWorkOrderCoverageKeys": [
+      "cellM",
+      "doneAcres",
+      "doneRuns"
+    ],
+    "rawExposesCellM": true,
+    "rawExposesZoneProgress": true
+  },
+  "liveDispatch": {
+    "cellCapWholeField": {
+      "label": "40ac-cellM1-win",
+      "createdStatus": "proposed",
+      "createCellM": 1,
+      "activationCode": "OK",
+      "endCode": "OK",
+      "status": "paused_operator",
+      "pausedReason": "machine breakdown",
+      "progressPct": 65.4984754773707,
+      "doneAcres": 26.19939019094828,
+      "maskDetail": "cell-cap",
+      "runCount": 2,
+      "zoneProgress": {
+        "Z-01": 100,
+        "Z-02": 30.996950954741394
+      },
+      "observationCoverageNote": {
+        "mapState": "unavailable",
+        "reason": "cell-cap",
+        "capValue": 100000
+      },
+      "maskNoticeCount": 1,
+      "lastMaskNotice": "[work-orders] mask cap exceeded; falling back to permille bands: WO-001 (161874 cells over cap)"
+    },
+    "singleZoneFullMask": {
+      "label": "20ac-cellM1-full",
+      "createdStatus": "proposed",
+      "createCellM": 1,
+      "activationCode": "OK",
+      "endCode": "OK",
+      "status": "complete",
+      "pausedReason": null,
+      "progressPct": 100,
+      "doneAcres": 20,
+      "maskDetail": "full",
+      "runCount": 1,
+      "zoneProgress": {
+        "Z-01": 100
+      },
+      "observationCoverageNote": null,
+      "maskNoticeCount": 0,
+      "lastMaskNotice": null
+    },
+    "coarseWholeField": {
+      "label": "40ac-cellM5-full",
+      "createdStatus": "proposed",
+      "createCellM": 5,
+      "activationCode": "OK",
+      "endCode": "OK",
+      "status": "paused_operator",
+      "pausedReason": "machine breakdown",
+      "progressPct": 65.4984754773707,
+      "doneAcres": 26.19939019094828,
+      "maskDetail": "full",
+      "runCount": 2,
+      "zoneProgress": {
+        "Z-01": 100,
+        "Z-02": 30.996950954741394
+      },
+      "observationCoverageNote": {
+        "mapState": "full"
+      },
+      "maskNoticeCount": 0,
+      "lastMaskNotice": null
+    }
+  },
+  "liveSortDispatch": {
+    "activeAfterTick": [
+      {
+        "id": "WO-Q-HIGH",
+        "priority": 9,
+        "machineId": "chisel_plow_12ft",
+        "operatorId": "W-owner"
+      }
+    ],
+    "queuedRemaining": [
+      {
+        "id": "WO-Q-LOW",
+        "priority": 1
+      },
+      {
+        "id": "WO-Q-MID",
+        "priority": 5
+      }
+    ]
+  },
+  "livePreemption": {
+    "highOrder": {
+      "status": "active",
+      "machineId": "chisel_plow_12ft",
+      "operatorId": "W-owner"
+    },
+    "lowOrder": {
+      "status": "queued",
+      "machineId": null,
+      "operatorId": null,
+      "stale": true,
+      "pausedReason": "preempted by higher-priority order WO-PR-HIGH (day 0:1)",
+      "doneAcres": 12.572721809193599,
+      "progressPct": 62.86360904596799
+    }
+  },
+  "liveMaskTrace": [
+    {
+      "tick": 0,
+      "status": "complete",
+      "progressPct": 100,
+      "doneAcres": 20,
+      "runCount": 1,
+      "maskDetail": "full",
+      "zoneProgress": {
+        "Z-01": 100
+      }
+    }
+  ],
+  "invariantsAfterLiveTicks": {
+    "zoneProgress": {
+      "Z-01": 100
+    }
+  },
+  "finalSeed1StateHash": "779448e90f04d10decbd77c376e4690f19b99fd2740c07cf261ab5923f7b1517"
+}

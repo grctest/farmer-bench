@@ -1,0 +1,65 @@
+{
+  "seed": "1",
+  "field": {
+    "id": "F-001",
+    "acres": 40,
+    "widthM": 200,
+    "lengthM": 809,
+    "cellM": 1,
+    "cells1m": 161800,
+    "chunks": 52,
+    "estimateMB1m": 17.9,
+    "defaultMaxGridMB": 256,
+    "withinCap": true
+  },
+  "toolSurface": {
+    "gridToolNames": [
+      "get_grid_status",
+      "report_grid_outage"
+    ],
+    "toolsAcceptingMaxGridMB": [],
+    "toolsAcceptingCellM": []
+  },
+  "observationMentions": {
+    "cellM": false,
+    "lod": false,
+    "maxGridMB": false,
+    "gridRef": false,
+    "noticeCount": 0
+  },
+  "getGridStatus": {
+    "code": "OK",
+    "endPhase": {
+      "ok": true,
+      "code": "OK",
+      "tick": 1
+    },
+    "gridRef": {
+      "fieldId": "F-001",
+      "cellM": 1,
+      "originEastingM": 0,
+      "originNorthingM": 0,
+      "widthCells": 200,
+      "heightCells": 809,
+      "chunkCells": 64
+    },
+    "lod": {
+      "ladder": [
+        1,
+        5,
+        10
+      ],
+      "degraded": false,
+      "warning": null,
+      "phase": "morning",
+      "estMB": 17.899322509765625,
+      "cells": 161800,
+      "chunks": 52,
+      "dirtyBefore": 52,
+      "dirtyClosed": 0,
+      "fieldQDay": 1,
+      "qDayByZone": {},
+      "tickChecksum": "6764c273"
+    }
+  }
+}

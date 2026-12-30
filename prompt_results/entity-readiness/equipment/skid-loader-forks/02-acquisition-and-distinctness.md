@@ -1,31 +1,67 @@
 # Stage 2 — Acquisition and distinctness
 
-**Stage verdict: Fully functional** (with an economic caveat tracked as FRK-USED-NAV in `findings-and-fixes.md`). Evidence class: **source-verified**. No runtime probe.
+Question: can an agent buy (new or used), lease, and resell
+`skid_loader_forks` at the published prices, with a used mint of 58/2,000 h,
+without acquiring it as a free label on the base loader?
 
-Public tools/actions: `buy_machine` (order 44, `machinery`, phase `M/A/E`), `lease_machine` (order 68, `machinery`, `M/A/E`), `sell_machine` (order 45, `machinery`, `M/A/E`). All are single entries in `machineryToolEntries` and provider-visible (no placeholder/agentSafe gate). Schemas are generated closed fallbacks; `input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` (line 1365–1375) merges handler keys into `fallbackArgKeysFor` (line 1401–1410), so `used`, `options`/`optionIds`/`option_ids` and `recommendationId` are admitted (COMMON-06 resolved). Availability: `M/A/E`, cash-dependent inside the handler, no `available` predicate hiding the tools.
+## Verdict gate
 
-Handlers:
-- `buy_machine` invoke (`machinery.ts:837–1220`). It looks up the catalog row by caller `equipmentId` (line 839–852) — the prices come from the catalog, never a caller label. `used = input['used'] === true`; used price from `equipment.used_price_cents` (line 866–876). `costCents = used ? usedPrice : purchase_price_cents` plus factory-option price (line 890–892). `leadTimeDays = used ? 0 : equipmentLeadTimeDays(equipment)` (line 893), so forks' published 0-day lead is honored and used/leaded purchases are yard-immediate. Machine id is issued from `nextMachineId(state)`; a caller `machineId` is echoed in `ignoredArgs` (line 902–915). Tier gate `machineTierAllowedFor` (line 853) is permissive for T1. Duplicate acquisition per equipment id is refused `DUPLICATE_EQUIPMENT` (line 963–969). New order past horizon refused `LEAD_TIME_EXCEEDS_HORIZON` (line 970–985). Insufficient cash → `INSUFFICIENT_CASH` with `borrow_operating_line` (line 1146–1156). `recommendationId` validated against a persisted, unexpired, matching `get_advice` read (line 999–1045).
-- Distinct mint (line 1162–1196): `fullConditionBasisCents = used ? equipment.purchase_price_cents : costCents`; used machine stamps `condition: USED_MACHINE_CONDITION` (58, `machinery.ts#USED_MACHINE_CONDITION` line 654), `engineHours: 2000`, `lastServiceEngineHours: 2000`, `winterExposureEligible: true`, `fullConditionValueCents: fullConditionBasisCents`, and `resaleValueCents: used ? realisticResaleValueCents(...) : costCents`. New unit stamps condition 100, hours 0, resale = price. Loader-family fuel seam via `loaderFuelStamp(equipment)` (line 136–151) gives the forks a 70 L tank (`defaultFuelCapacityL('loader')`, `machinery.ts#defaultFuelCapacityL` line 1534–1549) because its catalog `fuel_capacity_l` is null.
-- `lease_machine` invoke (`machinery.ts:1687–1940`): monthly from `equipment.lease_cents_per_month` (4,400), `leaseMachineCostCents` is the single authority (line 1742–1745, `equipment-acquisition.ts#leaseMachineCostCents` line 102), month 1 posted, months 2–12 scheduled (line 1832–1852), expiry stamped, `leased: true`, `resaleValueCents: 0`, `fullConditionValueCents = 12 × monthly`. Leased kit cannot be sold/auctioned (`sell_machine` line 1478, `list_machine_auction` line 50).
-- Engine ownership helpers `src/farmbench/engine/equipment-acquisition.ts#buyMachine` (line 48), `#sellMachine` (line 78) and `#leaseMachineCostCents` (line 102) mutate machine arrays and cash; `buyMachine` checks cash unless `cashAlreadyPosted` and calls `recordPurchaseBasis`; `sellMachine` filters by `machineId` (no label forgery possible — only owned records are removed).
-
-Caller-proof: prices are catalog-derived; caller `priceCents`/`machineId` labels are ignored/echoed; used condition/hours are constants, not arguments; there is no path that adds `skid_loader_forks` to state without paying (or leasing) through these handlers.
+**Fully functional** (source-verified). No runtime probe.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | buy/lease/sell single registrations, provider-visible, handler keys admitted by schema fallback |
-| Reachable | PASS | `M/A/E`; no hidden prerequisites; T1 allowed from opening |
-| Executed | PASS | catalog lookup → cost/lead computation → `buyMachine`/`leaseMachineCostCents`/`sellMachine` → owned machine array |
-| Effective | PASS | distinct `machineId`/`equipmentId`; new 100/0 h, used 58/2000 h, lease `leased: true` |
-| Observable and recoverable | PASS | `UNKNOWN_EQUIPMENT`, `USED_UNAVAILABLE`, `INSUFFICIENT_CASH`+`borrow_operating_line`, `DUPLICATE_EQUIPMENT`+`sell_machine`, `TIER_NOT_QUALIFIED`+`manage_workforce` |
-| Settled and durable | PASS | ledger purchase basis, lease schedule, equipment account; invariants at dispatcher (line 1620); NAV sums each machine separately (stage 8) |
-| Repeatable and economical | NOT VERIFIED | source-only; used NAV caveat FRK-USED-NAV; no 365-day run |
+| Gate | Fact | Source symbol | Evidence |
+|---|---|---|---|
+| Exposed — buy | `buy_machine` (domain `machinery`, phase `M/A/E`) reads `equipmentId`, `used`, `financed`, `optionIds`; `used` is admitted by the provider schema | `src/farmbench/tools/registry/machinery.ts` (`name: 'buy_machine'`) | source-verified |
+| Exposed — lease | `lease_machine` (domain `machinery`, phase `M/A/E`) reads `equipmentId`, `optionIds` | `src/farmbench/tools/registry/machinery.ts` (`name: 'lease_machine'`) | source-verified |
+| Registration / availability | Both are in `machineryToolEntries`; `providerVisibleTools` admits them; `availableToolsForState` applies no `available`/`prerequisite` filter; phase is `M/A/E` | `registry.ts#providerVisibleTools`, `#availableToolsForState`; `registry-types.ts#isToolAvailableInPhase` | source-verified |
+| New price | `purchase_price_cents: 165000` → `buy_machine` `costCents = equipment.purchase_price_cents` | `equipment.json`; `machinery.ts#buy_machine` | source-verified |
+| Used price / mint | `used_price_cents: 82500`; used sets `condition: USED_MACHINE_CONDITION` (58), `engineHours: USED_MACHINE_ENGINE_HOURS` (2000), `lastServiceEngineHours: 2000`, `fullConditionValueCents: purchase_price_cents`, `resaleValueCents` from `realisticResaleValueCents` | `src/farmbench/engine/machinery.ts#USED_MACHINE_CONDITION`, `#USED_MACHINE_ENGINE_HOURS`; `machinery.ts#buy_machine` | source-verified |
+| Lease price | `lease_cents_per_month: 4400`; `leaseMachineCostCents(baseMonthly + optionShare, 1)` → month 1 posts; months 2–12 scheduled at 30-day intervals; `MACHINE_LEASE_MONTHS = 12`; expiry stored on machine | `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents`; `machinery.ts#lease_machine`; `machinery.ts#MACHINE_LEASE_MONTHS` | source-verified |
+| Tier gate | `machineTierAllowedFor` returns true for T1 without certification | `src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor` | source-verified |
+| Lead time | `lead_time_days: 0` → `leadTimeDays = 0`, `availableOrdinal` is today; no `LEAD_TIME_EXCEEDS_HORIZON` refusal | `machinery.ts#equipmentLeadTimeDays`; `buy_machine` | source-verified |
+| Owner time | `EQUIPMENT_ACQUISITION_OWNER_HOURS.buy/lease = 0.25`; daily owner cap 16 h | `equipment-acquisition.ts#EQUIPMENT_ACQUISITION_OWNER_HOURS` | source-verified |
+| Cash gate | `costCents > fundedState.finance.cashCents` → `INSUFFICIENT_CASH` with `enablingTool: borrow_operating_line` | `machinery.ts#buy_machine` | source-verified |
+| Ledger post | Purchase posts `equipment` debit / `cash` credit once; `buyMachine` called with `cashAlreadyPosted: true` so cash is not debited twice | `machinery.ts#buy_machine`; `equipment-acquisition.ts#buyMachine` | source-verified |
+| Idempotency | Same-day identical order finds the `equipment_order:<key>:` replay marker and returns `idempotentReplay: true` without a second machine or second post | `machinery.ts#buy_machine` (`orderKey`, `replayMarker`) | source-verified |
+| Duplicate prevention | `duplicateEquipmentAcquisition` refuses a second owned row of the same `equipmentId` (`DUPLICATE_EQUIPMENT`, enabling `sell_machine`) | `machinery.ts#duplicateEquipmentAcquisition` | source-verified |
+| Caller-proof identity | Caller-supplied `machineId` is ignored (echoed in `ignoredArgs`); id comes from `nextMachineId(state)`; machine id uniqueness invariant covers machines | `machinery.ts#buy_machine`; `core/ids.ts#nextMachineId`; `invariants.ts#assertUniqueIds` | source-verified |
+| Distinctness — no free label | Acquisition only creates the catalog row named by `equipmentId`; there is no argument that stamps an attachment or changes the base loader's capabilities. Attachment binding requires a separately owned machine resolved by `resolveFleetBinding` (stage 3). | `machinery.ts#buy_machine`; `machinery-configure.ts#resolveFleetBinding` | source-verified |
+| Catalog membership | `buy_machine` looks up `context.catalog.equipment.machines.find(id === equipmentId)`; unknown id → `UNKNOWN_EQUIPMENT` (or `CATALOG_UNAVAILABLE` when catalog absent) | `machinery.ts#buy_machine` | source-verified |
+| Persistence | Machine appended to `state.machinery.machines` inside `buyMachine`; survives ticks | `equipment-acquisition.ts#buyMachine` | source-verified |
 
-## Trace
+## Complete trace (buy new, e.g.)
 
-`TOOL_REGISTRY` → `availableToolsForState` (`M/A/E`, domain machinery present) → `invokeTool` → `buy_machine`/`lease_machine` handler → `equipment.json` catalog lookup → `buyMachine`/`leaseMachineCostCents` → `state.machinery.machines` + ledger/scheduled → dispatcher `assertStateInvariants` → `get_machinery_status` and `computeNav` read persisted records. No scheduler/Night caller for acquisition itself; lease payments and expiry run at Night via the machinery/finance systems. Evidence class: **source-verified**.
+- **Public tool**: `buy_machine` (`action: buy`, `phase: M/A/E`), args
+  `{ equipmentId: 'skid_loader_forks', used: false }` (or `true`).
+- **Registration**: `machineryToolEntries`; provider-visible and admitted in
+  M/A/E by phase.
+- **Handler**: `machinery.ts#buy_machine` — validates catalog row, tier, options,
+  lead, horizon, cash; builds `MachineState`; posts ledger via `applyEffects`;
+  calls `buyMachine(..., { cashAlreadyPosted: true })`; stamps the purchase
+  basis via `recordPurchaseBasis` into `state.programsState.funds` (keyed by
+  `taxBasisKey(machineId)`).
+- **Engine mutation**: appends machine; decrements cash through the ledger.
+- **Scheduler/Night caller**: none required for acquisition; delivered
+  immediately (`lead_time_days: 0`).
+- **Persisted state / invariants**: new `machineId` unique; `machineId` and
+  `equipmentId` persisted; `fullConditionValueCents` stamped.
+- **Observation / alert**: `get_machinery_status` lists the new machine and
+  catalog row; NAV machinery bucket increases immediately (stage 8).
+- **Ledger / NAV settlement**: ledger `equipment` debit and `cash` credit; NAV
+  includes `machine.resaleValueCents`.
+- **Evidence class**: source-verified.
 
-Back to the [pack index](README.md).
+## Distinctness proof
+
+`skid_loader_forks` cannot be acquired "as a free label" on the base loader:
+
+1. `buy_machine` creates exactly one machine per catalog `equipmentId`, and
+   `duplicateEquipmentAcquisition` blocks a second one.
+2. The base `skid_loader`'s own catalog row lists all construct sub-tasks; the
+   forks row has its own equipment id and rating. The forks is only usable as a
+   separate machine row.
+3. `configure_machine` resolves the attachment argument through
+   `resolveFleetBinding`, which searches `state.machinery.machines` by
+   `machineId` or `equipmentId` and returns `UNKNOWN_MACHINE` with
+   `enablingTool: 'buy_machine'` if no owned record exists.

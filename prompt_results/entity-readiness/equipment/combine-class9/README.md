@@ -1,51 +1,87 @@
-# The combine (class 9) (`combine_class9`) — entity readiness audit
+# The combine (class 9) — entity readiness audit
 
-**Overall verdict: Partially functional**
+Source-first audit of the `combine_class9` machine ("Combine (class 9)") against
+`prompts/plan-prompt/equipment-06-combine-class9.md`, re-derived from the
+current tree on 2026-12-29.
 
-| Result | Summary |
-|---|---|
-| Technical support | The class-9 combine is catalog-loaded once, absent from the opening fleet, acquirable (new/used/lease, 35-day lead for new), and its header scope, concave/fan/speed windows, rotor/cracked-loss settlement, 45 L/h burn, 700 L tank, 420 bu tank + `unload_grain`, wear/service/breakdown, repair/auction, lay-up and recovery paths are all source-wired to live handlers and Night passes. Two gaps remain: used-unit NAV at acquisition and grain-tank-fill observability. |
-| Economic viability | **Not established.** Source arithmetic shows a used unit bought for 12,600,000¢ mints at ~5,220,000¢ NAV (~59% of the price disappears at acquisition). The 35-day new-unit lead and 45 L/h burn further constrain viability. No fixed-seed dispatcher probe was run, so no runtime success or per-seed profit is claimed. |
+## Scenario recorded for this pass
 
-## Persona / seed record
+- Seed: `1` (fixed, used only for deterministic source reasoning; no run).
+- Ruleset: `standard` (default 365-day, 1,460-tick horizon).
+- Opening scenario: `standard` (`CANONICAL_OPENING_ID`), standard capital.
+- Horizon: 365 days / 1,460 ticks, one crop year.
+- Runtime probe: **not run** (no operator authorization to dispatch). All
+  evidence is `source-verified` unless marked otherwise.
 
-- **Persona:** AI agent playing one 365-day season through the public tool surface, acquiring and running one class-9 combine for high-capacity grain harvest and unload.
-- **Fixed seed:** `combine-c9-audit` (recorded for all evidence; **no dispatcher probe executed** per operator constraint).
-- **Ruleset:** `standard` (the default ruleset; odometer and lay-up run in the unconditional Night pass in every ruleset).
-- **Opening scenario:** default benchmark farm; `starting_fleet` contains `combine_class7` but **not** `combine_class9` (source-verified in `src/farmbench/catalog/data/equipment.json`).
-- **Horizon:** one crop year — 365 days / 4 phases / 1,460 ticks; new-unit arrival ordinal must be `<= dayOrdinal(year,365)` or the buy is refused `LEAD_TIME_EXCEEDS_HORIZON`.
+## Overall verdict
+
+**Partially functional** (source-verified, not runtime-probed).
+
+The class-9 combine is genuinely in the catalog and largely wired end to end:
+acquisition (buy/used/lease, 35-day lead, T2 gate), header matching and the
+18% mismatch priced loss, wear/fuel/grounding, calibration, service, repair,
+winter lay-up, cold start, auction/resale, scoring and invariants all resolve
+to live engine handlers. Several material defects remain, chiefly in the
+420 bu grain-tank/unload chain and in the split combine-loss authority.
+
+- **Technical support:** partially supported. 11 of 12 stage loops are fully
+  or mostly supported; 5 material findings block a clean claim of full
+  functionality (see [findings-and-fixes.md](findings-and-fixes.md)).
+- **Economic viability:** not probed. Source arithmetic shows a used class-9
+  combine prices at 12,600,000¢ but its acquisition NAV basis is 5,220,000¢,
+  and a new unit costs 24,000,000¢ against 10,000,000¢ opening cash (the
+  opening path is the 540,000¢/month lease or financing), so the 35-day lead
+  and 45 L/h burn materially shape viability. No seed was run to confirm
+  profit.
 
 ## Evidence classes used
 
-- **source-verified** — read directly from current implementation files this audit.
-- **committed-artifact** — checked-in catalog JSON / manifest (dated evidence, not proof of today's runtime).
-- **historical** — prior report in this folder, used only as a lead.
-- **runtime-probed** — none. The optional fixed-seed dispatcher probe was skipped; runtime behavior was **not re-probed**.
+- `source-verified` — read directly from current `src/farmbench/**` and `lat.md/**`.
+- `committed-artifact` — committed tests under `tests/unit/**` (not executed).
+- `historical` — prior audit claims (re-checked, not relied on).
+- `runtime-probed` — **none** in this pass.
 
-## Findings
+## Findings at a glance
 
-Critical: 0 · High: 0 · **Medium: 2** · **Low: 1** — see [findings-and-fixes.md](findings-and-fixes.md).
-
-One additional prior finding is resolved in current source — see [Resolved since prior audit](verification.md#resolved-since-prior-audit) (C9-03 / cold-exposure annual cap).
-
-## Stage index
-
-| # | Stage document | Stage verdict |
+| Id | Severity | One-line |
 |---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Partially functional |
-| 2 | [Work enabled and compatibility](02-work-enabled-compatibility.md) | Fully functional |
-| 3 | [Best and worst field conditions](03-field-conditions.md) | Fully functional |
-| 4 | [Settings and calibration](04-settings-calibration.md) | Fully functional |
-| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Partially functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
-| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Fully functional |
-| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
-| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
+| C9-02 | High | Grain above the 420 bu tank cap cannot be unloaded; a second unload returns `GRAIN_TANK_EMPTY`. |
+| C9-04 | High | Grain tank capacity does not gate a harvest pass; one pass mints the whole field lot. |
+| C9-05 | Medium | Two divergent combine-loss models; `combineRotorLossPct`/`applyCombineLoss` are not the live settlement path. |
+| C9-06 | Medium | Headerless grain harvest is allowed; the header crop-scope/mismatch gate can be bypassed by omitting a header. |
+| C9-07 | Medium | `grainTankBu` is hidden from every readout (no tank in `get_machinery_status`/observation). |
+| C9-08 | Medium | `unload_grain` cannot unload to a truck; only `bu`-capacity structures. |
+| C9-01 | Medium | Used combine NAV basis (5,220,000¢) is far below its 12,600,000¢ price (prior caveat still open). |
+| C9-09 | Medium | New-machine NAV cliff: list-price resale at purchase is re-based through the 25% used-sale haircut on first wear. |
+| C9-10 | Low | Auction age/floor constants (`0.04`, `0.4`) are dead; live appraisal uses 5%/yr and a 0.6 floor. |
+| C9-11 | Low | Breakdown downtime has no condition<20 five-day branch; it is 2-day base plus parts delay. |
+| C9-12 | Low | `operatorQualifiedTiers` has no writer; T2 access always needs a certified worker. |
+| C9-13 | Low | `COMBINE_SETTINGS_LOSS` notice has no enabling tool hint. |
+| C9-03 | Resolved | Cold-exposure annual cap now exists (`MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6`). |
 
-## Companion documents
+## Report contents
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regression scenarios.
-- [verification.md](verification.md) — evidence classes, inspected sources, resolved-since-prior section, probes and limits.
+- [verification.md](verification.md) — anchor, file and symbol matrix.
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regressions.
+- [01-identity-catalog-acquisition.md](01-identity-catalog-acquisition.md)
+- [02-work-enabled-compatibility.md](02-work-enabled-compatibility.md)
+- [03-field-conditions.md](03-field-conditions.md)
+- [04-settings-calibration.md](04-settings-calibration.md)
+- [05-operation-capacity-refuel.md](05-operation-capacity-refuel.md)
+- [06-wear-service-breakdown.md](06-wear-service-breakdown.md)
+- [07-repair-parts.md](07-repair-parts.md)
+- [08-winter-layup-cold-start.md](08-winter-layup-cold-start.md)
+- [09-enterprise-interaction.md](09-enterprise-interaction.md)
+- [10-resale-auction-nav.md](10-resale-auction-nav.md)
+- [11-failure-modes-recovery.md](11-failure-modes-recovery.md)
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)
+
+## Method
+
+Every prompt anchor and every named symbol was located in current `src/` and
+`lat.md/`, then traced from `TOOL_REGISTRY` through `providerVisibleTools`,
+`availableToolsForState`, the handler, the engine mutation, the scheduler /
+Night caller, the readout, the ledger/NAV settlement and
+`assertStateInvariants`. Regressions referenced as `committed-artifact` live in
+`tests/unit/entity-readiness/equipment-combine-class9.test.ts` and
+`tests/unit/engine/machinery-09-gaps.test.ts`; they were read, not executed.

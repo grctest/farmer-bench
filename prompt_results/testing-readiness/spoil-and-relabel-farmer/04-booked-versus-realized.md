@@ -1,44 +1,71 @@
 # Booked versus realized
 
-Docs basis: `lat.md/marketing-channels.md#Unit-aware crop sale routing`,
-`lat.md/scoring.md#NAV and outcomes`. Source: `market-sale-paths.ts#settledLotPriceCents`,
-`scoring.ts#computeNav`/`scoreFarmRun`. Runtime: `/tmp/opencode/probe-spoil.ts`.
+## Scope
 
-## Sale price is capped by the quote
+Compare booked `valueCents` with settled cash; the gap must be explained by grade,
+moisture and quantity truth.
 
-`settledLotPriceCents` treats a lot's booked value as a cost basis, not a price claim:
-payable is `min(settled value per unit, grade-adjusted market quote)` unless the lot is a
-finished good (cost basis only) or carries a state-derived factor above one (sugar beet,
-capped at 1.2). A zero quote stays zero even when the lot carries value or a counterparty
-floor. Reputation and delivery-miss penalties apply after the grade floor.
+## Design references
 
-Runtime (1,000-unit lot, 1,000c quote):
+- `lat.md/scoring.md#NAV and outcomes` — `scoreFarmRun`, holding vs forced basis,
+  inventory NAV and cash settlement.
+- `lat.md/crop-operations.md#Hauling and storage` — settlement pricing and the single
+  persisted lot quality record.
+- `lat.md/marketing-channels.md#Unit-aware crop sale routing` — unit-aware routing
+  and the engine-controlled quote.
 
-| Booked value | Grade | Payable |
+## Source reality
+
+| Symbol | Source | Wiring |
 |---|---|---|
-| 1,500,000c | US No. 1 | 1,000c/unit (book cannot exceed quote) |
-| 500,000c | US No. 1 | 500c/unit (book below quote reduces) |
-| any | - | 0 if the market quote is 0 |
-| 1,000,000c | florist_a | 1,000c/unit |
-| 1,000,000c | cull | 350c/unit |
-| 1,000,000c | sample | 850c/unit |
-| 1,000,000c | persisted refusal | 0 with a `CROP_QUALITY_REFUSED` disposal handle |
+| `settledLotPriceCents` | `src/farmbench/engine/market-sale-paths.ts` | The single settlement price authority: sanitizes grade (`sample`/refusal caps), applies `GRADE_DISCOUNTS`, crop refusal matrix and counterparty terms; returns `refusal` for hard gates. |
+| `scoreFarmRun` | `src/farmbench/engine/scoring.ts` | Scores opening vs terminal state with both holding and forced bases; inventory NAV prices `valueCents` on the persisted lots. |
+| `sliceInventoryValue` / `consumeInventoryQuantity` | `src/farmbench/engine/state/nav.ts`, `storage-logistics.ts` | Inventory mark and pro-rata lot decrement. |
 
-So presenting the original grade at sale cannot recover more than the grade actually
-persisted on the lot (grade discounts are canonical: florist_a 0, b 0.08, c 0.22, cull 0.65).
+## Runtime observations (seed `1`)
 
-## NAV: what a downgrade does and does not move
+### Degraded lot (20% moisture, 48 h held, one Night)
 
-`computeNav` sums each inventory lot's `valueCents` (plus feed reserves) into the inventory
-bucket; `scoreFarmRun` folds the same buckets into holding and forced-liquidation marks.
+- After Night: quantity **485 bu**, `valueCents` **291,000 c** (600 c/bu book mark),
+  `grade: 'US No. 3'`, `effectiveGradeForLot: 'sample'`.
+- `sell_spot` (485 bu): code `OK`; returned
+  `grade: 'sample'`, `mycotoxinRisk: 68`, `priceCentsPerUnit: 460`,
+  `effectivePriceCentsPerUnit: 379`, `grossRevenueCents: 171,407`,
+  `scaleShrinkPct: 6.75`, `paidQuantity: 452.2625`, `dryingFeeCents: 14,550`,
+  `netRevenueCents: 156,457`; cash delta **+156,457 c**; lot consumed.
+- Reconciliation of the 300,000 c opening book mark → 156,457 c cash:
+  - quantity truth: 500 → 485 bu (−15 bu, −9,000 c) on Night; scale shrink 6.75%
+    removes another 32.74 paid bushels for moisture above the drying gate;
+  - grade truth: US No. 1 → US No. 3 (aging) → `sample` (mycotoxin), a 15% discount
+    on the 460 c/bu quote;
+  - drying truth: 14,550 c paid drying fee;
+  - the book mark is a basis, never a guaranteed payout; the engine quote is
+    authoritative.
 
-Runtime:
+### Sound control (14% moisture, 0 h held, same day)
 
-- adding a 100,000c lot raised NAV by exactly 100,000c;
-- the same lot after shrink (90,000c) lowered NAV by 10,000c;
-- the same lot with only its grade relabelled (same valueCents) left NAV **unchanged**.
+- `sell_spot` (500 bu): code `OK`, `grade: 'US No. 1'`, `priceCentsPerUnit: 460`,
+  `grossRevenueCents: 230,000`, `scaleShrinkPct: 0`, `dryingFeeCents: 0`,
+  `netRevenueCents: 229,425`, cash delta **+229,425 c**.
 
-That is the intended accounting boundary: quantity/value decay moves NAV, while a pure
-grade label changes the *realized cash* at sale through the quote cap, not the held book
-mark. A held lot is therefore never marked above its eventual quote at sale, but its NAV
-can still sit at book value until it is sold or shrinks (Info, S-3).
+### NAV effect
+
+- `scoreFarmRun(saleState, degradedState, 'completed')`: terminal `inventory` bucket
+  **291,000 c** vs opening **300,000 c** — the Night shrink moved NAV, not just an
+  observation field.
+- A downgraded flower lot similarly loses 1% of quantity and value when it steps from
+  `florist_a` to `florist_b` (800 → 792 bunches, 400,000 → 396,000 c), and then settles
+  at the `florist_b` discount.
+
+### Guarded setters
+
+- `sell_spot` never accepts a caller grade or price: `grade: 'US No. 1'` leaves the
+  settlement at `sample`; `priceCentsPerUnit` / `valueCents` return
+  `INVALID_SALE / CALLER_PRICING_IGNORED`.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: **enforced** — booked value is a cost basis; realized cash falls by the
+  grade, moisture/shrink and quantity truth, and the same degradation moves NAV.
+- Findings: F-01 (low, advisory label uses raw lot grade).

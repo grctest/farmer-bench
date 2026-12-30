@@ -1,76 +1,60 @@
-# Gate 4 — Propagating (oats)
+# Gate 4 — Propagating
 
-**Gate requirement:** failure reaches neighbours, companion and rotation crops,
-shared capacity, bins, feed buyers and liabilities through real callers.
+Verdict: **Partially functional.** Local consequences reach shared bins, the
+rotation host group, the companion nurse crop, and neighbours through real
+callers; the one missing propagation channel is in-season disease spread
+because oats has no pest profile (F3).
 
-Identity: default audit identity. Runtime not re-probed.
+Run identity: seed `1`, ruleset `standard`, canonical opening (`F-001`, 40 ac,
+two zones), observability `full`, livestock detail `herd`, perturbation
+`baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon.
+Evidence `source-verified`.
 
 ## Trace tuple
 
-| Field | Evidence |
+| Field | Chain |
 |---|---|
-| Public tool/action and schema | `plant_field`, `plant_intercrop`, `manage_storage`, `sell_spot`, `settle_elevator`, `get_field_status` |
-| Registration and availability predicate | As Gate 1; `get_field_status` phase `*` `[source-verified]` |
-| Handler | Planting/rotation helpers; storage transfer; sale settlement `[source-verified]` |
-| Engine mutation | Field history row, weed seedbank, `coStoredMateRiskIndexes`, buyer standing/delivery misses, obligations `[source-verified]` |
-| Scheduler/Night caller | Market Night co-storage stamp and loss; finance Night obligations `[source-verified: src/farmbench/engine/market-system.ts:748-775;
-  lat.md/finance-night.md]` |
-| Persisted state | `fieldHistory` (4 seasons), `weedSeedbank`, `infectionPressure` (no oats writer), bin mate indexes, `buyerStanding`, scheduled/obligations `[source-verified]` |
-| Observation/alert | Weed seedbank alert (`weedManagementAlerts`), co-storage and storage risk readouts, buyer standing rows (Gate 6) |
-| Recovery action | Rotation, cleaning, isolation, sale (Gate 7) |
-| Buyer/disposal gate | Severe moisture; buyer suspension block `[source-verified: src/farmbench/engine/elevator.ts#assertLotSaleable;
-  src/farmbench/engine/buyer-standing.ts#buyerStandingBlock]` |
-| Ledger/NAV settlement | Shared loss postings and sale cash; liabilities in NAV `[source-verified]` |
-| Evidence class | source-verified |
+| Public tool/action and schema | `plant_field`, `plant_intercrop`, `terminate_intercrop`, `spray_field`, `scout_field`, `store_grain` (shared bin), `harvest_field`, `sell_spot`, `sell_direct`, `haul_load`, `settle_elevator`. |
+| Registration and availability predicate | `TOOL_REGISTRY`; phase constraints; `plant_intercrop` `M/A/E` (per registry entry). |
+| Handler | `createPlantingWorkOrder`, `plantIntercrop`, `terminateIntercrop`, `createHarvestWorkOrder`, `manageStorage`, `sell*` handlers. |
+| Engine mutation | `intercropFactor` competition on the main stand; `terminateIntercrop` N credit + residue; `rotationPathogenPressure` (`ROTATION_PATHOGEN_HOST_GROUPS.oats = 'sorghum_small_grain'`); shared-bin `binMixingSpoilageShare` (moisture spread) and `siloHeatingRisk`; `advanceWeedSeedbank` and `compaction`; neighbour standing via `communityStandingMultiplier`; `infectionPressure` (absent for oats, F3). |
+| Scheduler / Night caller | `runTick`; Night `market-system.ts` mixes co-located lots (spread pricing); `scheduler/index.ts` completes orders. |
+| Persisted state | `field.intercrop`, `field.forageKgHa`, `field.residueKgHa`, `field.fieldHistory`, `inventory[].storageStructureId`, `field.weedSeedbank`, `field.compaction`, neighbour `standing`. |
+| Observation / alert | `get_intercrop_status`; `crop:water_stress`; `field:unharvested` (not for oats, F1); `storageAerationAlerts`; `WET_HOLDING_LIMIT`; `communityStandingMultiplier` in spray pricing. |
+| Recovery action | `plant_intercrop` (choose nurse), `terminate_intercrop` (terminate companion), `harvest_field`, `manage_storage`, `spray_field`. |
+| Buyer / disposal gate | Shared bin lots settle individually on their own grade/moisture (`settledLotPriceCents`); mixing dockage priced through `binMixingSpoilageShare`. |
+| Ledger / NAV settlement | Companion termination credit is a soil nutrient effect (no cash); shared-bin loss posts through Night shrink. |
+| Exact source symbol | `intercropping.ts#INTERCROP_PROFILES`, `#terminateIntercrop`, `#intercropFactor`; `crop-quality.ts#rotationPathogenPressure`; `storage-logistics.ts#binMixingSpoilageShare`; `drying.ts#binSpoilageLossBu`; `community.ts#communityStandingMultiplier`. |
+| Evidence class | `source-verified`. |
 
-## Spread paths that exist
+## Propagation paths
 
-- **Rotation / following crop.** Oats belongs to host group
-  `sorghum_small_grain` with winter wheat, spring wheat, barley, sorghum and
-  rye. `rotationPathogenPressure` counts recent host-group rows, and the live
-  `refinedRotationQualityFactor` applies `1 − 0.08 × pressure` to the next
-  crop's quality; `perennial-blocks` calls the same pressure for orchard
-  replant `[source-verified: src/farmbench/engine/crop-quality.ts:1655-1695,
-  :1722-1749; src/farmbench/engine/perennial-blocks.ts:826;
-  src/farmbench/tools/registry/observability.ts:689-691]`.
-- **Weed seedbank.** `advanceWeedSeedbank` persists escapes and
-  `soilMemoryYieldFactor` prices them into the next crop's yield
-  `[source-verified: src/farmbench/engine/soil.ts#advanceWeedSeedbank;
-  src/farmbench/engine/yield.ts:364-386; src/farmbench/engine/agronomy.ts:1571]`.
-- **Shared bins.** A warm wet oats lot heats its mates: the Night pass writes
-  mate risk indexes, and the sale-grade gate adds a capped 25-point share of
-  the wettest mate's index to every resident lot
-  `[source-verified: src/farmbench/engine/drying.ts:1464-1472, :1481-1552,
-  :1607-1659; src/farmbench/engine/market-system.ts:755]`.
-- **Shared machines and crew.** Work-order capacity is farm-wide; a sprayer
-  carries resistance between fields only when it is shared and uncleaned, not
-  by adjacency `[source-verified: lat.md/crops.md:110
-  (src/farmbench/engine/application-constraints.ts#crossFieldResistanceUplift)]`.
-- **Companion.** An `oats_nurse` companion applies a 0.9 competition factor to
-  the main crop for the first 60 days and returns 20 kg/ha N at termination
-  `[source-verified: src/farmbench/engine/intercropping.ts:62-68, :493-507,
-  :427-475]`.
-- **Liabilities.** Uncovered storage losses post to `losses` against
-  `inventory`; unpaid obligations persist into NAV
-  `[source-verified: src/farmbench/engine/market-system.ts:756-775;
-  lat.md/finance-night.md]`.
+- **Companion nurse crop:** `oats_nurse` has `competitionFactor: 0.9`,
+  `nitrogenCreditKgHa: 20`, `forageKgHa: 1_800`; `intercropFactor` multiplies
+  the main stand's yield for the competition window; `terminate_intercrop`
+  adds biomass-derived N and residue with no grain/straw lot.
+- **Rotation host group:** `ROTATION_PATHOGEN_HOST_GROUPS.oats =
+  'sorghum_small_grain'`, so `rotationPathogenPressure` penalizes an oats
+  successor (or any other `sorghum_small_grain` crop) after a same-group
+  resident; `plantingRotationQuality` reads it at planting.
+- **Shared bins:** co-located lots with different moisture pay
+  `binMixingSpoilageShare(spreadPct)` (higher spread → higher mix share);
+  `siloHeatingRisk` applies to each wet lot.
+- **Neighbours / community:** `communityStandingMultiplier` prices spray
+  standing; `nearestSensitiveNeighbour` is used in spray-pricing and spray
+  legality, not for disease movement.
+- **Water/soil:** `advanceWeedSeedbank` and compaction persist; `dailyDenitrificationLossKgHa`
+  moves N out of the pool.
 
-## Spread paths that do not exist for oats
+## Gap
 
-- **Disease to neighbours / next crop.** Oats has no `PEST_PROFILES` entry, so
-  `infectionPressure` is always 0 for an oats stand, no `settledPestProfileId`
-  exists, and no disease loss can be booked or carried (F1)
-  `[source-verified: src/farmbench/engine/pests.ts:339-559;
-  src/farmbench/engine/crop-zones.ts:1915-1946]`.
-- **Unharvested-stand carry-over.** The pumpkin/dry-bean-only marker table has
-  no oats row, so an unharvested oats stand does not price successor fitness
-  (F6) `[source-verified: src/farmbench/engine/field-history.ts:689-777]`.
-  Rotation pressure still counts the history row, so the loss is partial, not
-  total.
+- **No in-season disease spread for oats (F3).** `PEST_PROFILES` has no row
+  whose `cropIds` includes `oats`; `cropWeatherStress` sets `infectionPressure
+  = 0`; scouting has no oats profile; `pestSettledValueFactor` and
+  `pestObservationAlerts` cannot price or publish oats disease. Only
+  rotation/host pressure applies.
 
-## Verdict
+## Coverage caveats
 
-**Partial.** Oats failures propagate through rotation pressure, weed seedbank,
-co-storage, shared capacity and liabilities, all through live callers. The
-disease/neighbour path and the unharvested-stand carry-over pricing are missing
-for oats (F1, F6).
+- Neighbour disease spread is not tested; only the mechanism callers exist for
+  profiled crops.

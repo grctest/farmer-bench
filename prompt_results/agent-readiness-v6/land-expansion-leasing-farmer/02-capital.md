@@ -1,80 +1,71 @@
 # Stage 2 — Capital
 
-**Verdict: Partially functional.**
+## Verdict
 
-The credit path is real and mostly state-derived: the rating comes from persisted
-application markers (default `B`), caller-supplied rating/rate/tenor arguments
-are echoed as ignored, product caps apply, approved requests schedule a
-`credit_disbursement` that the Night pass turns into a term loan, and interest
-capitalizes nightly. What is partial is the lender-compliance envelope around
-new debt: the capex covenant is only fed by machinery purchases, and the
-new-debt covenant only by operating-line draws, so land, structures,
-automation and water capital move outside them (LAND-04).
+**Partially functional** (source-verified). Credit products, operating-line draws,
+emergency micro-loans and lender packages are wired end-to-end; caller-supplied
+rate/rating values are rejected or echoed as `ignoredArgs`. Two gaps: the
+commercial underwriting screen ignores term debt (LAND-06), and the
+`no_collateral_sale_without_consent` covenant has no writer (LAND-04).
 
 ## Evidence matrix
 
-| Public tool / action | Registration | Availability predicate | Handler | Engine mutation | Scheduler / Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV settlement | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `request_credit` (`action: borrow_credit`) | `src/farmbench/tools/registry/finance-credit.ts` order 21.6, domain `finance`, phase `M/A/E` | phase + agent-admitted | `financeCreditToolEntries`; `creditDecision`, `creditProductCapCents`, `hasPendingCreditDisbursement` | schedules `credit_disbursement`; no immediate cash | `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` → `settleDueCreditDisbursements` (`src/farmbench/engine/finance.ts`) | `TermLoanState` appended to `finance.termLoans`; `term_loan` ledger must equal loans (invariant hub) | `CREDIT_DISBURSED` notice; `get_credit_status` reads pending disbursements | `issueTermLoan` debits cash / credits `term_loan`; interest debited to `interest` and capitalized | source-verified |
-| `borrow_operating_line` (`action: borrow`) | `src/farmbench/tools/registry/finance.ts` order 20 | phase | `financeToolEntries`; `borrowOperatingLine`, `lenderLineLimitCents`, `pledgedCollateralHeadroomCents` | draws the line and raises `finance.debtCents` | `interestAccrualNight` (interest and negative-cash cover) | `operating_loan` + `accrued_interest`; `debtCents` bounded by line + collateral | returns `limitCents`, consent flags; `LOAN_LIMIT_EXCEEDED` names `get_lender_status` | cash debit / operating-loan credit | source-verified |
-| `request_emergency_micro` (`action: borrow_emergency`) | `src/farmbench/tools/registry/finance.ts` order 21.5 | phase | `financeToolEntries`; `emergencyMicroLoanDrawCents`, `requestEmergencyMicro`, `openEmergencyMicroLoan`, `emergencyMicroDistressReason` | opens one term loan capped at 500,000 cents | `accrueEmergencyMicroInterest` every 10-day period | one open micro loan; `microInterestChargedThroughDay` | `NOT_ELIGIBLE` names `get_insolvency_status`; `PRECONDITION_FAILED` names `repay_term_loan` | cash debit / `term_loan` credit; 8 % per 10 days | source-verified |
-| `pledge_collateral` (`action: pledge`) | `src/farmbench/tools/registry/finance-credit.ts` order 21.8 | phase | `financeCreditToolEntries`; `resolveCollateralValueCents`, `recordCollateralPledge` | writes `collateral_pledge:<id>` and the value key | none (state read by `borrow_operating_line`) | caller `collateralValueCents` ignored; stored grain needs a warehouse receipt | `COLLATERAL_PLEDGED` notice; `INELIGIBLE_COLLATERAL` names `record_warehouse_receipt` | no posting; raises line headroom at 60 % | source-verified |
-| `release_lien` (`action: release_lien`) | `src/farmbench/tools/registry/finance-credit.ts` order 21.9 | phase | `financeCreditToolEntries`; `recordLienRelease` | writes `lien_release:<id>` after a payoff artifact | none | refuses `NOT_PLEDGED` / `PAYOFF_REQUIRED` | `LIEN_RELEASED` notice | no posting | source-verified |
-| `file_lender_package` (`action: file_lender_package`) | `src/farmbench/tools/registry/finance-credit.ts` order 21.65 | phase | `financeCreditToolEntries`; `lenderPackageStatus`, `operatingLineLimit`, `borrowingBaseFromState` | persists year-stamped doc markers plus a line limit/spread | none (covenant check is a separate Night pass) | prior-year markers cannot satisfy this year; cash-flow projection needs a verified accountant artifact | returns recomputed `lineLimit` | no posting | source-verified |
+| Gate | Tool / action | Registration & schema | Availability | Handler → engine mutation | Night caller | Persisted / invariant | Observation / ledger | Symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Term credit application | `request_credit` (`finance`, `borrow_credit`) | `finance-credit.ts:239` | always; one pending per product/year | `creditDecision`, `creditRateBps`, schedules `credit_disbursement` | `interestAccrualNight` settles disbursements → `issueTermLoan` | `finance.termLoans`, ledger `term_loan` | `CREDIT_DENIED` + `enablingTool`, `LEAD_TIME_EXCEEDS_HORIZON` | `creditDecision`, `creditRateBps`, `issueTermLoan` | source-verified |
+| Operating line | `borrow_operating_line` (`finance`) | `finance.ts:377`, schema includes `consent` | always | `borrowOperatingLine`; caps at `operatingLineCents + collateralHeadroom` | `interestAccrualNight` accrues | `debtCents` == operating line + accrued interest | `LOAN_LIMIT_EXCEEDED` with `enablingTool:'get_lender_status'` | `borrowOperatingLine` | source-verified |
+| Emergency micro | `request_emergency_micro` (`finance`) | `finance.ts:590` | requires `emergencyMicroDistressReason(state) != null` | `requestEmergencyMicro` | `interestAccrualNight` | `termLoans` (micro) | `NOT_ELIGIBLE` / `OPEN_EMERGENCY_LOAN` with enabling tool | `emergencyMicroDistressReason` | source-verified |
+| Pledge collateral | `pledge_collateral` (`finance`) | `finance-credit.ts:957` | resolves machine/structure/lot only | records application key + funds | read by `borrowingBaseFromState` | `programsState.applications` | `borrowingHeadroomCents`, notice | `lienSaleGuard` | source-verified |
+| Release lien | `release_lien` (`finance`) | `finance-credit.ts:1088` | requires pledge + payoff (or no secured loan) | `recordLienRelease` | — | applications | `PAYOFF_REQUIRED` → `pay_off_lien` | `lienSaleGuard` | source-verified |
+| Lender package | `file_lender_package` (`finance`) | `finance-credit.ts:747` | always | `lenderPackageStatus`/`lenderFiledDocuments` | read by `checkLenderCovenants` | applications | `packageComplete` | `checkLenderCovenants` | source-verified |
+| Night debt service | — | — | — | `serviceDueTermLoans` (borrows line, then defaults) | `interestAccrualNight` | one default per loan id | payment-failure `paymentFailureCandidate` | `serviceDueTermLoans` | source-verified |
+| Covenant check | — | — | — | `covenantResults`, `covenantRemedy` | `covenantsNight` | breach markers, waiver fees, default finalize | `get_lender_status` | `checkLenderCovenants` | source-verified |
+| Borrowing base | — | — | — | `eligibleCollateralFromState` (grain w/ receipt, land equity, livestock, prepaid, insured crop) | draw ceiling | — | `borrowingBaseFromState` | `borrowingBaseFromState` | source-verified |
 
-## Traced end to end
+## Trace
 
-1. **Underwriting.** `request_credit` derives `ratingRaw` from
-   `src/farmbench/engine/credit.ts#creditRatingFromApplications` (persisted
-   `credit_rating:` marker, default `B`) and passes it to
-   `src/farmbench/engine/credit.ts#creditDecision`. An `A` rating shortens the
-   lag to 3 days; product caps come from `creditProductCapCents`. The caller's
-   `rating`, `rateBps`, `primePct`, `tenorDays`, `lagDays`,
-   `cashFlowProjectionFiled`, `farmPlanFiled`, `newStorage`,
-   `promotionalRateOffered`, `downPaymentPct` and `guaranteePct` are all placed
-   in `ignoredArgs`.
-2. **Denial recovery.** A failed commercial request records
-   `commercial_denial:<product>` and returns `CREDIT_DENIED` with an
-   `enablingTool` and, where the ratios warrant it, `fsaFallbackProduct`. The
-   government-direct product then requires that recorded denial, a live
-   commercial screen, a filed projection and a farm plan.
-3. **Scheduling and disbursement.** An approved request schedules
-   `credit_disbursement` after the published lag; `interestAccrualNight` runs
-   `settleDueCreditDisbursements`, which issues `CREDIT-<product>-<scheduledId>`
-   at the stored rate and maturity, pledges any pending collateral, and clears
-   the disbursement funds keys. A request whose lag would cross day 365 is
-   refused with `LEAD_TIME_EXCEEDS_HORIZON`.
-4. **Interest and debt sync.** `accrueInterest` prices the operating line from
-   prime plus the rating/step-up/package spread and the standing factor;
-   `accrueTermLoanInterest` capitalizes each term loan's daily interest. The
-   `term_loan` account and `finance.termLoans` are reconciled by the invariant
-   hub.
-5. **Collateral / lien sale guard.** `pledge_collateral` accepts only a real
-   machine, structure or lot; stored grain additionally needs a warehouse
-   receipt; the value is resolved from state and the caller's number is
-   ignored. `lienSaleGuard` refuses a sale of a pledged id until
-   `pay_off_lien` posts the payoff and `release_lien` records the release.
+1. `request_credit` validates the product against `REQUESTABLE_CREDIT_PRODUCTS`,
+   derives `rating` from applications (`creditRatingFromApplications`), rejects
+   caller-supplied `rating`/rate keys into `ignoredArgs`, computes a state
+   `creditDecision`, and on approval schedules a `credit_disbursement` at
+   `state.clock.day + lagDays` (rejects if the lag crosses the 365-day cutoff via
+   `LEAD_TIME_EXCEEDS_HORIZON`).
+2. `interestAccrualNight` calls `settleDisbursements` → `issueTermLoan` (term-loan
+   record + ledger `term_loan`), then `accrueMicro`, `serviceDueTermLoans`.
+3. `borrowingBaseFromState` → `eligibleCollateralFromState` values owned-land
+   equity as `max(0, marketValue - mortgage)` (no double count with the mortgage
+   line), receipted grain, ID-tagged livestock, prepaid inputs and insured crops.
+4. `lienSaleGuard` (`lender.ts:912`) returns `SALE_REQUIRES_LIEN_RELEASE` with
+   `enablingTool: 'release_lien'` or `'pay_off_lien'`. The release path requires
+   the secured loan to be fully repaid (`PAYOFF_REQUIRED`).
+5. `covenantsNight` → `checkLenderCovenants` evaluates `covenantResults`
+   (min working capital, max debt-to-NAV, min current ratio, capex cap,
+   no new debt, insurance maintained, no collateral sale) and applies remedies.
 
-## Caller-controlled values checked
+## Caller-controlled economics checks
 
-| Argument family | Tool | Disposition | Evidence class |
-| --- | --- | --- | --- |
-| `rating`, `rateBps`, `primePct`, `tenorDays`, `lagDays` | `request_credit` | ignored and echoed | source-verified |
-| `cashFlowProjectionFiled`, `farmPlanFiled`, `newStorage`, `promotionalRateOffered`, `downPaymentPct`, `guaranteePct` | `request_credit` | ignored; state-derived | source-verified |
-| `collateralValueCents` | `pledge_collateral` | ignored; `resolveCollateralValueCents` | source-verified |
-| `debtCents`, `ebitdaCents`, `maxRatio`, `day`, `filedDocuments`, `openBreaches`, `tierCapCents`, `rating` | `get_lender_status` | accepted as explicit what-if overrides on a **read-only** readout | source-verified |
+- Caller `rating`/`rate`/`premium` keys are listed in `ignoredArgs` and never used.
+- `request_credit` computes the down payment from product terms
+  (`STORAGE_FACILITY_DOWN_PAYMENT_PCT` / `CALIBRATED_LENDERS.equipmentTerm.downPaymentPct`),
+  not from caller input.
+- `get_lender_status` `whatIf` overrides are returned separately from recorded
+  values, so a caller cannot persist a forged rating.
 
-## Defects
+## Gaps
 
-- **LAND-04 (Medium)** — land purchases bypass the capex and new-debt covenant
-  bookkeeping, and auction purchases record no tax basis. See
-  [findings-and-fixes.md](findings-and-fixes.md#LAND-04).
-- **LAND-05 (Medium)** — the owner-only lease binding authority is not applied
-  to the land-purchase verbs. See
-  [findings-and-fixes.md](findings-and-fixes.md#LAND-05).
-
-## Limits
-
-No runtime probe. The credit decision is proven from source, not from a
-dispatched call. The committed reference year does not exercise a land
-purchase or a credit disbursement, so it is not evidence for this stage.
+- **LAND-06 (Medium)**: `request_credit` (and the same calculation in
+  `get_credit_status`) sets `debtToAsset = state.finance.debtCents / navCents`,
+  `workingCapitalRatio = cashCents / max(1, state.finance.debtCents)` and
+  `dscr = cashCents / navCents`. `finance.debtCents` is the operating line only;
+  term-loan balances (including land mortgages) never enter the screen, so a farm
+  already levered by a mortgage still reads `debtToAsset = 0` and can unlock
+  `government_direct` only on the cash/NAV proxy.
+- **LAND-04 (Medium)**: `COVENANT_COLLATERAL_SALE_MARKER` is read by
+  `covenantInputsFromState` and listed in `covenantResults`, but no tool ever
+  calls `withCovenantMarker(..., COVENANT_COLLATERAL_SALE_MARKER)`. The covenant
+  is status-only and can never breach.
+- **LAND-05 (Low)**: `sell_land` calls `lienSaleGuard(applications, parcelId)`, but
+  `resolveCollateralValueCents` only resolves machines, structures and inventory
+  lots, so a parcel can never be pledged. Land-mortgage debt is instead handled by
+  `landMortgageLoans` netting inside `sell_land`.
+- Runtime probe: not performed.

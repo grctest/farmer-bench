@@ -1,44 +1,97 @@
-# Stage 2 - Acquisition
+# Stage 2 — Acquisition
 
-**Verdict: Fully functional**
+Question: can the agent obtain a layer or broiler flock and feed/bedding, see
+the cash and housing consequences, and trust the returned herd id and reserves?
 
-The agent can buy canonical `layer`/`broiler` stock (and the accepted aliases), order feed and bedding, see pending deliveries, and is bounded by cash and housing caps. The purchase returns the herd id and starter reserves. One integration defect is recorded: purchased head never joins an existing poultry programme (CHK-04).
+## Stage verdict
 
-## Evidence matrix
+**Fully functional (source-verified)** for acquisition; the schema does not
+admit the handler's species aliases (Low, F-09), and no runtime probe was run.
 
-| Claim | Evidence class | Source |
+## Gate matrix
+
+| Gate | Result | Evidence |
 |---|---|---|
-| `buy_livestock` is registered once, phase `M/A/E`, with a typed schema (`species`, `head`, `housing`, `housingId`, `lactating`, `lactationDay`, `daysBred`) | source-verified | `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` (order 81.1) |
-| Species aliases resolve (`hen`/`layers` -> `layer`; `chicken`/`meat_chicken` -> `broiler`) | source-verified | `src/farmbench/engine/calibrated-livestock.ts` alias map (lines 143-155), consumed by `src/farmbench/tools/livestock/registry-livestock-sales.ts#canonicalSpeciesId` |
-| Species cap is enforced first, then structure headroom | source-verified | `#buyLivestock` (`HERD_CAPACITY_CAPS`: layer 1500, broiler 2500; `src/farmbench/engine/housing.ts#checkHousingCapacity`) |
-| Minimum flock sizes are enforced on the buy path | source-verified | `HERD_MIN_CAPACITY_CAPS`: broiler 300; `BATCH_BELOW_MINIMUM` |
-| Each purchase adds a three-day starter feed and water reserve; feed is charged at nominal value and booked to inventory | source-verified | `#buyLivestock` (`PURCHASE_STARTER_RESERVE_DAYS = 3`, `NOMINAL_FEED_VALUE_CENTS_PER_KG`) |
-| The result returns `herdId`, `speciesId`, `head`, `costCents`, `starterFeedKg`, `starterFeedCostCents`, `starterWaterL`, `totalCostCents`, `pricePerHead`, `housing`, `ageDays`, `lactationDay` | source-verified | `#buyLivestock` return payload |
-| A bought layer starts at point of lay (age = 126) and a bought broiler at day 0 | source-verified | `#buyLivestock` (`curveMaturityDays` from `SPECIES_GROWTH_CURVES`) |
-| `order_input` is registered once, phase `M/A/E`, with a hand-written action schema; delivery is next morning and visible as `pendingInputs` | source-verified | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` (order 51); `src/farmbench/engine/observe-views.ts#pendingInputs` (via `lat.md/tools.md#Observations`) |
-| Feed (`layer-ration` 38c/kg, `broiler-starter/grower/finisher`) and bedding (`straw-bedding`) are catalog products | source-verified | `src/farmbench/catalog/data/products/feed.json`, `.../bedding.json` |
-| Purchased head does **not** enter `poultryCycle` batches | source-verified (defect) | `#buyLivestock` never writes `poultryCycle`; only `manage_poultry action=register` and `#placeChicks` do |
+| Exposed | yes — one `buy_livestock` entry; `order_input` exists for feed/bedding | `tools/livestock/livestock.ts:143` |
+| Reachable | yes — `buy_livestock` has no `available` predicate, so it works on an empty farm | `livestock.ts:143-205` |
+| Executed | yes — `buyLivestock` validates species/head, posts the purchase, writes a herd | `registry-livestock-sales.ts:1944` |
+| Effective | yes — cash debited at catalog price, starter feed/water applied, housing caps enforced | see below |
+| Observable & recoverable | yes — rejects with `UNKNOWN_SPECIES`, `HOUSING_FULL`, `INSUFFICIENT_FUNDS` and returns the new `herdId` | `buyLivestock` |
+| Settled & durable | yes — ledger + herd value post once and survive the tick | `postLedgerEntry` |
+| Repeatable & economical | yes — repeatable; see F-03 for broiler margin and F-05 for free housing | stage 8 |
 
-## Trace
+## Trace — `buy_livestock`
 
-| Trace element | Detail |
+| Field | Value |
 |---|---|
-| Public tool / action / schema | `buy_livestock` - species union of catalog animals minus bees; `head` integer >= 1; `housing` `confined|range`; optional `housingId`. `order_input` - `inputActionSchema('order_input')` (product/item, quantity/qty, supplier, variety, ...). |
-| Registration / availability predicate | `buy_livestock` has no `available` predicate and no `prerequisite`; visible every `M/A/E` phase (no herd needed). `order_input` likewise always visible in `M/A/E`. |
-| Handler | `buyLivestock` (`src/farmbench/tools/livestock/registry-livestock-sales.ts`), `order_input` invoke in `inputs.ts`. |
-| Engine mutation | `buyLivestock` appends or merges a `HerdState`, appends a `purchase` movement, writes a genetics record per head, allocates a monotonic herd id from `extendedSystems.herdIdHighWater`, and posts the ledger. `order_input` schedules an `input_delivery`. |
-| Scheduler / Night caller | Input delivery is settled by the morning delivery tick (`scheduledInputEta` / `inputDeliveryEtaTick`, `src/farmbench/engine/input-market.ts`); the livestock tick consumes reserves afterwards. |
-| Persisted state and invariants | `FarmState.livestock`, `HerdState.feedReserveKg/feedReserveValueCents/waterReserveL`, `extendedSystems.herdIdHighWater`, `genetics.records`; `assertLivestock` and the herd-id uniqueness invariant run after the commit. |
-| Observation / alert | Herd appears in `get_herd_status` and the observation; `pendingInputs` lists paid-but-undelivered orders with due day. |
-| Ledger / NAV settlement | Debit `livestock` (animal cost), debit `inventory` (starter feed), credit `cash` (`totalCostCents`). Feed reserve value is counted in the feed NAV bucket (`src/farmbench/engine/scoring.ts`, line 777), so the inventory debit is not double-counted. |
-| Evidence class | **source-verified**; no purchase was executed at runtime. |
+| Tool / action | `buy_livestock` (action `buy`), domain `livestock`, phase `M/A/E`, no `available` predicate |
+| Schema | `{species: enum ANIMAL_IDS (filtered), head: integer ≥1, housing?: 'confined'|'range', housingId?, facilityId?, lactating?, lactationDay?, daysBred?}` `additionalProperties:false` — `livestock.ts:161-207` |
+| Registration | `livestockToolEntries` (`tools/livestock/livestock.ts:126-205`), merged in `TOOL_REGISTRY` |
+| Handler | `buyLivestock` (`registry-livestock-sales.ts:1944`) |
+| Engine mutation | `canonicalSpeciesId(requestedSpecies)` (`:1951`) → `normalizeLivestockSpeciesId` (`calibrated-livestock.ts:167`); head validated ≥1 and against `HERD_CAPACITY_CAPS` (`:2001`, `:2026` → `HOUSING_FULL`); cash debited via ledger; herd appended with `speciesId`, `head`, `housing` (default `confined`), `feedReserveKg`, `feedReserveValueCents`, `waterReserveL`, `valueCents`, purchase movement (no certificate id) | 
+| Starter reserves | three-day starter feed at nominal feed value + starter water; `feedReserveValueCents` capitalised |
+| Scheduler / Night caller | none (direct); the herd is then consumed by `createLivestockSystem` → `runLivestockTick` each tick |
+| Persisted state / invariants | `state.livestock[].id`, `valueCents`, `feedReserveKg`, `feedReserveValueCents`, `waterReserveL`, `movements[]`; invariants `validateHousingState`, `assertLivestockState` |
+| Observation / alert | success returns `herdId`, head, cost; `get_herd_status` / `get_observation` then show the herd |
+| Ledger / NAV | debit `livestock` + credit `cash` (purchase), feed starter priced at `NOMINAL_FEED_VALUE_CENTS_PER_KG` (30 c/kg); herd `valueCents` is the NAV livestock bucket (`scoring.ts:892`) |
+| Source symbol | `buyLivestock`, `canonicalSpeciesId`, `normalizeLivestockSpeciesId`, `HERD_CAPACITY_CAPS` |
+| Evidence class | source-verified |
 
-## Acquisition arithmetic (source-derived, not runtime)
+### Species and aliases (layer / broiler)
 
-- Layer: 350c/head catalog price + 3 days of feed (0.11 kg/head/day x 3 x 38c = 12.54c/head) + water. A 60-head purchase is ~21,752c.
-- Broiler: 400c/head, minimum 300 head (~120,000c + feed), capped at 2,500.
-- Housing: buying without a structure is bounded by the species cap (1,500 layers / 2,500 broilers); a bound structure adds its own headroom check. `range` housing is allowed and affects health/fox exposure.
+| Input | Resolves to | Admitted by exported schema? |
+|---|---|---|
+| `layer` | `layer` | yes |
+| `broiler` | `broiler` | yes |
+| `hen` | `layer` | **no** (schema enum is canonical ids only) |
+| `layers` | `layer` | no |
+| `chicken` | `broiler` | no (and semantically surprising: "chicken" → broiler, not layer) |
+| `meat_chicken` | `broiler` | no |
 
-## Findings touching this stage
+Alias table: `SPECIES_ID_ALIASES`, `src/farmbench/engine/calibrated-livestock.ts:127`.
+The handler accepts aliases but the exported `inputSchema` only enumerates
+canonical `ANIMAL_IDS`; `validateToolArgs` rejects unknown enum values before
+the handler runs. This is a schema/handler parity defect (Low, F-09).
 
-- **CHK-04 (High)** - `buy_livestock` does not enroll purchased head into the poultry cycle; on a registered layer flock the extra birds consume feed but contribute no egg units. See [findings-and-fixes.md](findings-and-fixes.md).
+### Purchase economics (catalog)
+
+| Item | Value | Source |
+|---|---|---|
+| layer purchase | 350 c/head | `catalog/data/animals/animals.json` |
+| broiler purchase | 400 c/head | same |
+| layer daily feed | 0.11 kg/head/day | `animal.daily_feed_kg_per_head` |
+| layer daily water | 0.25 L/head/day | `animal.daily_water_l_per_head` |
+| broiler daily feed | 0.11 kg/head/day | same |
+| feed catalog prices | 38 c/kg (layer ration), 50 c/kg (broiler grower, 45–55 band) | `catalog/data/products/feed.json` |
+| layer egg base price | 320 c/dozen | `catalog/data/products/livestock.json` |
+| spent-hens base price | 150 c/head | same |
+| meat-chicken base price | 130 c/lb | same |
+
+### Housing caps (`HERD_HOUSING_CAPS` / `HERD_CAPACITY_CAPS`)
+
+- layer: cap **1500** head; broiler: cap **2500** head (`livestock-systems` map;
+  enforced in `buyLivestock` at `:2026` and in `checkHousingCapacity`,
+  `src/farmbench/engine/housing.ts`).
+- `buy_livestock` does not require an existing housing structure; a herd can be
+  bought and kept with no `housingId`, and its own cap is the species cap.
+- F-05: `create_housing` (`tools/registry/housing.ts`, `invokeCreateHousing`)
+  charges no cash for capacity, and `HOUSING_GUIDE_MATRIX[*].housingCostCentsPerHeadDay`
+  (2 c/head/day confinement) has **no live caller** — an agent can hold the
+  full 1500-layer cap with no housing capital cost.
+
+## Trace — `order_input` (feed and bedding)
+
+| Field | Value |
+|---|---|
+| Tool / action | `order_input` (input catalog order), phase `M/A/E` |
+| Handler | input ordering path; creates a pending delivery (cash or payable at settlement) |
+| Engine mutation | delivery arrives at the next tick boundary; becomes an inventory lot (`feed`, `bedding`) |
+| Persisted state | `state.deliveries` pending lots, inventory `feed`/`bedding` lots |
+| Observation | inventory lots visible in `get_observation` / inventory status; pending deliveries listed |
+| Ledger / NAV | cash debited on settlement (or payable), inventory capitalised |
+| Source symbol | `order_input` registry entry + input-order engine |
+| Evidence class | source-verified |
+
+Feed is the single largest layer cost (91,542 c/yr for 60 hens at catalog
+prices) and the difference between a profitable and a loss-making broiler
+batch (F-03).

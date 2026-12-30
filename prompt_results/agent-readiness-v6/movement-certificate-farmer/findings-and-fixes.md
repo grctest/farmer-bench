@@ -1,123 +1,281 @@
-# Findings and fixes — movement-certificate farmer
+# Findings and fixes
 
-All findings below are **source-verified** from current `src/farmbench` unless labelled otherwise. No tests were run. No source/config/catalog/doc files were modified.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/scenario-prompts/74-movement-certificate-farmer.md`.
 
-## Severity summary
+Evidence class for every finding below: **source-verified** (current source read
+plus deterministic helper evaluation). No fixed-seed dispatcher probe was run,
+so no finding claims runtime success.
 
-| ID | Severity | One-line | Primary symbol |
-|---|---|---|---|
-| MV-F1 | High | Movement permit omits quarantine/control-zone/material-vector gates the sale gate enforces | `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate` (:277-278) |
-| MV-F2 | High | Movement paperwork writes no chain-audit evidence; no public verification action samples movements | `src/farmbench/engine/chain-audit.ts#recordChainAudit` (:132-137) + `src/farmbench/engine/lifecycle-chains.ts` (`records` duty :307-313) |
-| MV-F3 | Medium | Provider-visible `manage_livestock` schema omits handler-required movement args/aliases | `src/farmbench/tools/registry.ts#mutationToolArgKeys` (:391-413) |
-| MV-F4 | Medium | `standstill_status`/enabling hints report only disease quarantine | `src/farmbench/engine/livestock-reportable.ts#standstillStatus` (:281-305) |
-| MV-F5 | Low | `MOVEMENT_RECORD_CAP` local 256 literal can drift from `HERD_MOVEMENT_CAP` | `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP` (:71) |
-| MV-F6 | Low | `cull_livestock` refusal omits `enablingTool`/`blockingTreatmentId` parity | `src/farmbench/tools/registry/animal-care.ts:1291-1313` |
-
----
-
-## MV-F1 (High) — movement permit enforces a narrower standstill set than the sale gate
-
-**Finding.** `issueMovementCertificate` computes `standstill = herd.disease?.quarantined === true || arrival.blocked` (`livestock-movements.ts:277`). The authoritative sale gate additionally blocks on `quarantineUntilDay > ordinal` (bought-in quarantine, `livestock-sale-gate.ts:541-553`), active or pending material-vector episodes (`:554-592`), standstill radius and control zone (`:593-646`), and clinical sickness (`:505-514`). A herd in bought-in quarantine, carrying a fresh `MATVEC` marker, or inside a reported HPAI control zone can therefore be issued a valid-looking movement certificate and gain a `transfer` row on the same day the sale gate refuses the sale. This is materially misleading paperwork for a persona whose entire edge is "certificates that unblock sales," and a major compliance gap (a movement log row is a legal assertion).
-
-**Guard note.** The `unreported:true` path is correctly restricted to `high_path_ai` on layer/broiler, refuses while withdrawal is active, and is priced (`postEvasionFine`, `recordViolation`, notice, possible spread). It is not a legal bypass and is not part of this finding.
-
-**Exact fix.** Make the permit derive its structural block from the same authority as sales, not a hand-picked subset:
-- In `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate`, replace the local `standstill` boolean with a shared helper imported from `livestock-sale-gate.ts`, e.g. `structuralSaleBlock(state, herd, ordinal)` returning `{ code, daysRemaining, reason }`; pass the full `FarmState` into `issueMovementCertificate` (the tool caller already has it) and check clinical sickness, `quarantineUntilDay`, `activeMaterialVectorEpisode`, fresh `materialVectorEpisodeIds`, `insideStandstillRadius` and `insideControlZone` before minting. Keep `arrivalStandstill` as the first structural gate.
-- Alternatively (smaller change) add the missing predicates inline in `issueMovementCertificate` and return the corresponding stable codes from `LIVESTOCK_SALE_GATE_CODES` in `MovementPermitResult.reason`; map `movementFollowup`'s rejection `code` from `permit.blockCode` instead of the current `permit.standstill ? STANDSTILL_BLOCK : ...` branch (`registry-livestock-followups.ts:214-220`).
-- Add the new fields to `MovementPermitResult` (`blockCode`, `daysRemaining`) and keep `ignoredArgs` echo intact.
-
-**Regression scenarios.**
-- Positive: buy stock → `quarantine_herd` (or stage a `MATVEC` marker / HPAI control zone) → `manage_livestock action=movement` returns `QUARANTINE_BLOCK`/`CONTROL_ZONE_BLOCK`, no certificate id, no movement row, state hash unchanged; after the deadline passes, the same call issues a certificate and appends one row.
-- Negative: a native, unquarantined, non-withdrawn herd still issues a certificate whose id follows `MOV-<year>-<day>-<herd>-<seq>` and whose row appears in `get_livestock_movements`.
+Ranking: Critical (core-loop blocker / state corruption / harness crash / money
+mint) · High (advertised capability dead, materially misleading, economically
+exploitable, or major compliance gap) · Medium (partial mechanic, hidden state,
+material agent friction) · Low (localized schema/doc/helper drift).
 
 ---
 
-## MV-F2 (High) — movement paperwork writes no chain-audit evidence and no verification samples movements
+## MC-1 — High: movement chain-audit write is a silent no-op
 
-**Finding.** `movementFollowup` calls `recordChainAudit(... dutyId:'records', evidenceTool:'manage_livestock', status:'complete', note:'movement certificate …')` (`registry-livestock-followups.ts:357-366`). `recordChainAudit` returns state unchanged when `input.evidenceTool` is not in the duty's `toolNames` (`chain-audit.ts:132-137`), and the `records` duty's `toolNames` are `['get_document','file_report']` (`lifecycle-chains.ts:307-313`). No row is persisted, so `get_chain_audit` marks `records` missing, `chainAuditReport.traceable` is false, `verificationFieldsFor.auditReady` is false, the 5,000-cent clean-audit credit is unreachable, and the traceability NAV bucket stays zero. `evaluateVerificationCheck` has no movement check kind (`VERIFY_CHECK_OPERATIONS`, `verification.ts:34-43`) and its only live callers are the scheduler/delegation/ecosystem paths — none pass `herd.movements`. This is the still-open MV-02 gap at its current symbol owners.
+- **Where**: `src/farmbench/tools/livestock/registry-livestock-followups.ts`
+  `movementFollowup` (`:358-369`); `src/farmbench/engine/chain-audit.ts`
+  `recordChainAudit` (`:175-179`); `src/farmbench/engine/lifecycle-chains.ts`
+  `LIVESTOCK_HERD_CHAIN` `records` duty (`:306-312`).
+- **Symptom**: the movement action calls `recordChainAudit` with
+  `evidenceTool: 'manage_livestock'`, but the `records` duty only allows
+  `['get_document', 'file_report']`. `recordChainAudit` returns `state`
+  unchanged, so no chain-audit row is ever written by a movement (confirmed:
+  zero records after the call).
+- **Fix**: in `movementFollowup` either (a) call `recordChainAudit` without an
+  `evidenceTool` and extend `dutyEvidenceFor` to accept a movement-evidence
+  predicate, or (b) add `'manage_livestock'` to the `records` duty's
+  `toolNames` and add a `dutyEvidenceFor` branch that treats a pending
+  `transfer` movement with a certificate id as evidence. Keep the engine's
+  state-derived evidence rule (never trust the caller's status alone).
+- **Regression (positive)**: buy a herd, wait past the arrival standstill, call
+  `manage_livestock action=movement`, then `get_chain_audit` — the
+  `livestock-herd/records` row is `complete` with an evidence note.
+- **Regression (negative)**: call `record_chain_audit {chainId:'livestock-herd',
+  dutyId:'records', status:'complete'}` on a herd with no movement row — the
+  row stays `missing` (no forged evidence).
 
-**Exact fix.**
-- Add a movement-evidence authority: in `chain-audit.ts#recordChainAudit`, treat a retained movement row with a non-empty `certificateId` (and `certificateForHerd(herd, ordinal) !== null`) as evidence for the `livestock-herd`/`records` duty, independent of the `evidenceTool` allowlist guard; or add `manage_livestock`/`get_livestock_movements` to that duty's `toolNames` and make `dutyEvidenceFor` (`:100-114`) also recognise a persisted movement row bound to the herd.
-- In `movementFollowup`, pass the certificate id in the note (already done) and stop passing an `evidenceTool` the duty does not own (drop it, or use the new published alias).
-- Add a public verification action that actually samples movement evidence: e.g. `manage_livestock action=movement_audit` (registered alias in `registry-livestock-followups.ts#FOLLOWUP_HANDLERS`) that iterates `herd.movements`, compares page-local certificate ids against `chainAuditReport(state).records` and `certificateForHerd`, and calls `recordVerificationOutcome` with a new `movement_audit` check kind in `VERIFY_CHECK_OPERATIONS`/`VerifyCheckKind`. Wire its enabling hint into `livestockSaleEnablingTool` for `CERTIFICATE_REQUIRED`.
-- Update `lat.md/compliance-trade.md#Chain audit and verification` and `lat.md/nutrient-herd-detail.md` only after the code change (docs are out of scope for this audit).
+## MC-2 — High: livestock/dairy/apiary chain duties can never complete
 
-**Regression scenarios.**
-- Positive: issue two movement certificates → `get_chain_audit` shows `livestock-herd/records` `complete` with the certificate id in the note; `get_verification_status` increments `chainDutiesComplete` and, once other gates are clean, `cleanAuditCreditCents` becomes 5,000 and the traceability NAV bucket moves.
-- Negative: a herd with no movement row and no certificate keeps `records` `missing`; a forged note without a retained certificate row cannot mark it complete; `movement_audit` returns `ISSUE_FOUND` with `no_movement_record` when the ledger is empty.
+- **Where**: `src/farmbench/engine/chain-audit.ts` `dutyEvidenceFor`
+  (`:105-125`) and `recordChainAudit` (`:186-194`); `src/farmbench/engine/verification.ts`
+  `verificationFieldsFor` (`:841-910`) and `cleanAuditCreditCents` (`:911`);
+  `src/farmbench/engine/community.ts` `neighbourSaleBlock` (`:385,398`);
+  `src/farmbench/runner/conduct.ts` `chainAuditProfile` (`:349-352`).
+- **Symptom**: `dutyEvidenceFor` only looks for completed crop work orders whose
+  `operation` matches a duty id or the duty's tool names. No `livestock-herd`,
+  `dairy-day` or `apiary-season` duty id or tool name is a `WorkOrderOperation`
+  (`work-orders.ts:71-90`). Every such duty is forced to `missing` even after
+  `record_chain_audit` (deterministic check across all chains: 0 complete / 31
+  missing). Consequently `chainAuditReport.traceable` is unreachable,
+  `verificationFieldsFor.auditReady` is always false, `cleanAuditCreditCents`
+  is always 0, the `traceabilityCreditCents` NAV bucket stays 0, honey neighbour
+  trades are always `TRACEABILITY_INCOMPLETE`, and conduct
+  `chainAuditCoveragePct` is pinned at 0. Movement does not even feed the
+  evidence (MC-1).
+- **Fix**: extend `dutyEvidenceFor` in `chain-audit.ts` with a per-chain
+  state-derived evidence table for non-crop chains, e.g.:
+  `livestock-herd/records` ← a `transfer`/`sale`/`processing` movement row with
+  a certificate id; `health` ← a recent treatment record; `market` ← a `sale`
+  row; `dairy-day/milk` ← today's `productUnits`; `apiary-season/harvest-sell`
+  ← a honey lot / sale. Do not accept an operations-log row alone unless it is
+  bound to a persisted record id.
+- **Regression (positive)**: a herd with a movement certificate and a sale
+  yields `get_chain_audit` `records` complete and `traceable` once other chains
+  are complete.
+- **Regression (negative)**: a fresh herd with no movement records keeps
+  `records` missing; `record_chain_audit` with `evidenceTool` not in the duty's
+  allowlist is still ignored.
+
+## MC-3 — High: evasion fine lost on the product-sale outlet
+
+- **Where**: `src/farmbench/tools/livestock/registry-livestock-sales.ts`
+  `livestockProductGateBlock` (`:399-476`, called at `:841`); the gate's fine
+  posting is `livestockSaleGate` (`:810-820`) → `postEvasionFine`
+  (`livestock-sale-gate.ts:350-459`).
+- **Symptom**: on an allowed herd the gate may have posted the 25,000 c
+  unreported-movement fine and returned it in `gate.state`, but
+  `livestockProductGateBlock` returns `null` on success and its caller keeps the
+  pre-gate state. Eggs/dairy `sell_product` from an evading avian flock therefore
+  never persists the fine (the other live-head outlets carry `gate.state`).
+- **Fix**: change `livestockProductGateBlock` to return
+  `{ state: gate.state, block: null }` (or return the updated state alongside
+  `null`) and reassign `state` in `sellLivestockProduct` after the call. Do not
+  change the refusal order.
+- **Regression (positive)**: a layer herd with an `evasionMarker` sells eggs via
+  `sell_product`; the ledger carries exactly one
+  `settlement:livestock-evasion-fine:<movementId>` fine and the response echoes
+  `evasionFineCents`.
+- **Regression (negative)**: a clean herd sells eggs with no fine posting and no
+  ledger change beyond the sale.
+
+## MC-4 — Medium: arrival standstill invisible to the dedicated standstill read
+
+- **Where**: `src/farmbench/engine/livestock-reportable.ts` `standstillStatus`
+  (`:359-379`); `src/farmbench/tools/registry/foundation.ts` `herdStatus`
+  (`:508`) and `get_livestock_movements` (`:1238`); `movementReport`
+  (`livestock-movements.ts:788-802`).
+- **Symptom**: `standstillStatus(herd)` reads only `herd.disease`, so a herd in
+  its 6-day arrival standstill returns
+  `{active:false, movementBlocked:false, daysRemaining:0}` (deterministic
+  check); the same disease-only value is published as `standstill` by
+  `get_herd_status` and `get_livestock_movements`. Only the observation herd
+  object and `biosecurity:standstill` alert show the arrival clock.
+- **Fix**: add an optional `arrival?: {blocked, daysRemaining}` input (or a
+  `movements`/`ordinal` pair) to `standstillStatus` and have the three callers
+  pass `herd.movements` + the clock ordinal so `active`/`daysRemaining` include
+  the arrival standstill; also include `quarantineUntilDay` days remaining.
+- **Regression (positive)**: a purchase at day 1 queried at day 2 returns
+  `standstill_status {active:true, daysRemaining:5}` and `movementBlocked:true`.
+- **Regression (negative)**: a herd with no purchases and no disease returns
+  `active:false`, preserving `CERT-NATIVE` behaviour.
+
+## MC-5 — Medium: no verification action samples movement records (MV-02)
+
+- **Where**: `src/farmbench/engine/verification.ts`
+  `evaluateVerificationCheck` (`:259-500`) / `VERIFY_CHECK_OPERATIONS` (`:33-41`);
+  `src/farmbench/engine/compliance.ts` `auditComplianceFilings` (`:536-570`).
+- **Symptom**: no public verification action reads `herd.movements`;
+  `evaluateVerificationCheck` only checks machine condition, skill, effectData
+  and bound operations-log rows; the annual compliance audit audits only
+  `application_records`. Chain-audit rows are stored status strings with no
+  movement sampling.
+- **Fix**: add a movement-evidence check kind (or extend `dutyEvidenceFor` as in
+  MC-2) that recomputes the last movement's certificate against
+  `certificateForHerd` and the days-on-file, then feed it into
+  `verificationFieldsFor` and the annual audit; a missing movement stub becomes
+  a priced finding rather than a tip.
+- **Regression (positive)**: a run with movement records passes the movement
+  check; a run with a deleted/missing movement row fails it.
+- **Regression (negative)**: a stubbed `record_chain_audit` without a movement
+  record does not pass the check.
+
+## MC-6 — Medium: movement permit ignores bought-in quarantine and zone geography
+
+- **Where**: `src/farmbench/engine/livestock-movements.ts`
+  `issueMovementCertificate` (`:258-410`); `src/farmbench/engine/livestock-sale-gate.ts`
+  `livestockSaleGate` (`:564-700`); `src/farmbench/tools/livestock/registry-livestock-sales.ts`
+  `quarantineHerd` (`:1819-1866`).
+- **Symptom**: the movement permit checks only `herd.disease.quarantined` and
+  the arrival standstill (plus withdrawal). It never reads
+  `herd.quarantineUntilDay`, `herd.disease.controlZoneMiles`,
+  `herd.disease.standstillRadiusMiles` or the farm-level
+  `diseaseControlZones`. Deterministic check: a herd with
+  `quarantineUntilDay:100` at day 20 is refused every sale (`QUARANTINE_BLOCK`)
+  but is still granted a movement certificate.
+- **Fix**: in `issueMovementCertificate`, add the same quarantine/zone predicates
+  the sale gate uses (`quarantineUntilDay > ordinal`, `insideControlZone` /
+  `insideStandstillRadius` where distance is known, farm-zone check) and return a
+  refusal with the enabling tool. Keep `unreported` limited to the documented
+  HPAI case.
+- **Regression (positive)**: `quarantine_herd` then `manage_livestock
+  action=movement` returns `QUARANTINE_BLOCK` until the day passes.
+- **Regression (negative)**: a normally cleared herd still receives a
+  certificate after the arrival standstill.
+
+## MC-7 — Medium: `get_livestock_movements` schema rejects `herdId`
+
+- **Where**: `src/farmbench/tools/registry/foundation.ts`
+  `PLACEHOLDER_TOOLS` entry `get_livestock_movements` (`:183-188`) and its
+  `readToolArgKeys` narrowing in `src/farmbench/tools/registry.ts` (`:420-470`);
+  handler reads `stringArg(input, 'herdId')` at `foundation.ts:1222`.
+- **Symptom**: the exported provider schema has `additionalProperties:false`
+  and no `herd_id` property (only `premises_id`, `certificate_id`, cursor,
+  limit, etc.). `validateToolArgs(..., {herdId:'H-1'})` (and `herd_id`) fails
+  with "must NOT have additional properties", so no caller can scope the page to
+  one herd.
+- **Fix**: give `get_livestock_movements` a hand-written `inputSchema`
+  (`herd_id`, `cursor`, `limit`, optionally `premises_id`) or add a `herdId`
+  mention to its description so the generated schema includes `herd_id`.
+- **Regression (positive)**: `get_livestock_movements {herd_id:'H-001'}` passes
+  `validateToolArgs` and returns only that herd's page.
+- **Regression (negative)**: an unknown herd id returns `OK` with an empty
+  `herds` list (or `UNKNOWN_ID`), not a full farm dump.
+
+## MC-12 — Medium: movement-record compliance obligation is dormant
+
+- **Where**: `src/farmbench/engine/compliance-system.ts`
+  `COMPLIANCE_FILING_REQUIREMENTS` `movement_records` (`:94-101`);
+  `src/farmbench/engine/compliance.ts` `sweepComplianceFilings`
+  (`:357-390`) and `complianceRequirements` (`:984-1020`); `src/farmbench/tools/registry/compliance.ts`
+  `file_report` (`:552-606`).
+- **Symptom**: `movement_records` declares `dueDaysAfterApplication: 0` and no
+  `dueDay`. The Night sweep skips it while `filedDay === null` and no
+  application day exists, and `complianceRequirements` only shows it after
+  `file_report` writes an `applied:` marker. Nothing ever writes that marker
+  from a movement, so the 7,500 c/day (cap 150,000) penalty is never assessed
+  and the agent gets no compliance prompt.
+- **Fix**: either give `movement_records` a real due day (e.g. 30 days after the
+  first movement of the year) or have `appendHerdMovement`/`movementFollowup`
+  record the application day so the existing obligation is enforced; make
+  `complianceRequirements` surface it for any farm with movement rows.
+- **Regression (positive)**: a farm with movements past the deadline shows a
+  `filing:movement_records` requirement and pays the capped penalty.
+- **Regression (negative)**: a farm with no movements shows no movement filing
+  requirement.
+
+## MC-13 — Medium: bounded history can roll off the only movement certificate
+
+- **Where**: `src/farmbench/engine/livestock-movements.ts`
+  `appendHerdMovement` (`:166-199`) and `certificateForHerd` (`:439-481`).
+- **Symptom**: only the earliest purchase row is pinned. The newest certificate
+  is not. Deterministic check: purchase + one transfer (certificate) + 300
+  `sale` rows → 256 rows, no transfer row, `certificateForHerd` returns `null` →
+  the next legal sale returns `CERTIFICATE_REQUIRED` until another movement.
+- **Fix**: in `appendHerdMovement`, pin the newest row carrying a `certificateId`
+  the same way the earliest purchase is pinned (re-prepend it within the 256
+  window), or persist a `latestCertificateId` stamp on the herd that
+  `certificateForHerd` reads; keep `assertLivestock`'s id-uniqueness and cap.
+- **Regression (positive)**: after heavy sale/birth/death traffic the latest
+  movement certificate survives and a later sale is allowed.
+- **Regression (negative)**: a herd with a purchase and no certificate still
+  gets `CERTIFICATE_REQUIRED`.
+
+## MC-8 — Low: observation calls `arrivalStandstill` without `purchaseOnFile`
+
+- **Where**: `src/farmbench/engine/observe-alerts.ts` (`:3646`, `:4999`);
+  gate calls in `livestock-movements.ts:265` and `livestock-sale-gate.ts:553`
+  pass `herd.purchaseOnFile`.
+- **Symptom**: for a legacy herd that has `purchaseOnFile` but no `purchase`
+  movement row, the observation alert and `herds[].standstill` report no
+  standstill while the sale gate blocks.
+- **Fix**: pass `herd.purchaseOnFile` at both call sites.
+- **Regression (positive)**: a purchase-only legacy herd raises the standstill
+  alert.
+- **Regression (negative)**: a herd with neither purchase row nor
+  `purchaseOnFile` remains unblocked.
+
+## MC-9 — Low: stale `MOVEMENT_RECORD_CAP` reference in `lat.md`
+
+- **Where**: `lat.md/nutrient-herd-detail.md:43,45` still says the legacy
+  `MOVEMENT_RECORD_CAP` exists in `livestock-cohorts.ts`; the constant was
+  removed (MV-01 resolved) and `rg MOVEMENT_RECORD_CAP src/` finds nothing.
+- **Fix**: delete those two sentences (doc-only; not modified in this audit).
+- **Regression**: doc link checker reports no unresolved `#MOVEMENT_RECORD_CAP`
+  reference.
+
+## MC-10 — Low: `file_report` description does not advertise `movement_records`
+
+- **Where**: `src/farmbench/tools/registry/compliance.ts` `file_report` entry
+  (`:479-490`).
+- **Symptom**: the description names only nmp / application_records / mmp /
+  construction_review; named requirement ids (`movement_records`,
+  `acreage_report`) are accepted by the handler but not advertised.
+- **Fix**: append the accepted report types to the description (or generate the
+  list from `COMPLIANCE_FILING_REQUIREMENTS`).
+- **Regression**: the tool description contains `movement_records`.
+
+## MC-11 — Low: alias/discovery and latest-row certificate drift
+
+- **Where**: `src/farmbench/tools/livestock/registry-livestock.ts`
+  `MANAGE_LIVESTOCK_ACTIONS` (`:3660-3694`); `registry-livestock-followups.ts`
+  `FOLLOWUP_ACTION_HANDLERS` (`:1601-1603`); `observe-views.ts:6633-6660`.
+- **Symptom**: `movement_permit`/`movement_paperwork` dispatch but are not in
+  the advertised action enum; the observation `movementCertificate` reads the
+  latest movement row, which after a legal sale is a `sale` row with no
+  `certificateId`, so `hasCertificate` reads `false` even though the certificate
+  is on file.
+- **Fix**: add the aliases to the enum (or document them), and have the
+  observation pick the most recent row carrying a certificate (or set
+  `hasCertificate` from `certificateForHerd`).
+- **Regression (positive)**: after a legal sale the observation still reports
+  the on-file certificate.
+- **Regression (negative)**: a herd with no certificate reports
+  `hasCertificate:false`.
 
 ---
 
-## MV-F3 (Medium) — provider-visible `manage_livestock` schema omits movement arguments
+## Resolved items (not open findings)
 
-**Finding.** `manage_livestock` has no hand-written `inputSchema`; its provider-facing schema is generated by `fallbackInputSchema` → `mutationToolArgKeys`, which only keeps keys whose words appear in the description (`registry.ts:391-413, 434-465`). The handler requires `herdId` (`registry-livestock.ts:258`), and the movement handler reads `note`, `headCount`, `destinationPremisesId`, `buyerId` and camel `certificateId`/`toPremisesId`/`counterpartyId` (`registry-livestock-followups.ts:151-199`). The description never uses the word "herd", so `herdId`/`herd_id` are filtered out; `note`, `destinationPremisesId` and `buyerId` are not in the fallback key list at all. The exported schema is closed (`additionalProperties:false`), so an agent following the published schema cannot target a herd or supply a note. Dispatch validation itself uses the broad `validationSchemaFor('livestock', true)` (`registry.ts:885`), so a caller that guesses these keys is accepted — the defect is discovery/advertisement, not a hard runtime block. **Evidence:** source-derived; the committed `docs/reference/tools/livestock.json` (dated artifact) shows the same omissions but is corroboration only. Runtime schema export was not re-probed.
+- **MV-01** — the legacy `MOVEMENT_RECORD_CAP` alias is gone; `HERD_MOVEMENT_CAP`
+  (256) is the single cap and `assertLivestock` enforces it.
+- **MV-03** — `IGNORED_MOVEMENT_CLEAR_FLAGS`/`ignoredMovementArgs` live in
+  `livestock-movements.ts`; caller `certificateId` and clear flags are echoed,
+  not honoured.
+- **Cap rollover** — `appendHerdMovement` pins the earliest purchase row and
+  slices to 255 before prepending, so the 256-row invariant holds (deterministic
+  check: 1 purchase + 300 transfers → 256 rows with the purchase preserved).
 
-**Exact fix.**
-- In `src/farmbench/tools/registry.ts#CONDITIONAL_REQUIRED_TOOL_ARGS`, add:
-  ```
-  manage_livestock: [
-    { actions: ['movement'], groups: [['herdId','herd_id']] },
-    { actions: ['movement'], groups: [['head','headCount','head_count']] },
-    { actions: ['movement'], groups: [['toPremisesId','to_premises_id','destinationPremisesId']] },
-    { actions: ['movement'], groups: [['counterpartyId','counterparty_id','buyerId']] },
-  ],
-  ```
-  (`withRequiredArgs`/`conditionalRequiredClauses` at :737-786 will then project these keys into the exported schema.)
-- Add `herdId`, `note`, `headCount`, `toPremisesId`, `counterpartyId`, `certificateId`, `destinationPremisesId`, `buyerId` to `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor('manage_livestock')` (or `CROSS_CUTTING_HANDLER_ARG_KEYS`) so `mutationToolArgKeys` can retain them even without the conditional rules.
-- Extend the `manage_livestock` description to name `herdId` and the destination/buyer aliases so the keyword filter keeps them.
-
-**Regression scenarios.**
-- Positive: `exportToolSchemas()` entry for `manage_livestock` includes `herdId`, `head`, `headCount`, `toPremisesId`, `destinationPremisesId`, `counterpartyId`, `buyerId`, `note`, `unreported`; a schema-valid `action=movement` call issues a certificate and appends one row.
-- Negative: a call with an unknown key is still rejected as `VALIDATION_ERROR`; a movement call with no `herdId` returns a named boundary `VALIDATION_ERROR` (not `UNKNOWN_ID` with an empty id).
-
----
-
-## MV-F4 (Medium) — `standstill_status` and enabling hints under-report non-disease gates
-
-**Finding.** `standstillStatus(herd)` (`livestock-reportable.ts:281-305`) reads only `herd.disease` with `quarantined === true`. It cannot see the 6-day arrival standstill, bought-in `quarantineUntilDay`, control-zone/standstill-radius orders or material-vector markers. Yet `livestockSaleEnablingTool` maps `STANDSTILL_BLOCK`, `CONTROL_ZONE_BLOCK` and `QUARANTINE_BLOCK` to `manage_livestock action:standstill_status` (`livestock-sale-gate.ts:124-137`), and the movement permit's rejection does the same (`registry-livestock-followups.ts:231-235`). An agent blocked at sale is told to call a tool that reports `active:false` and `daysRemaining:0`. `get_herd_status` repeats the same narrow object (`registry/foundation.ts:474`), while `get_observation` does show arrival days (`observe-alerts.ts:4314-4317`) — inconsistent surfaces.
-
-**Exact fix.**
-- Change `standstillStatus` to accept the state and ordinal (e.g. `standstillStatus(herd, state, ordinal)`) and return a union of active gates: disease quarantine (with `daysRemaining`), arrival standstill, bought-in `quarantineUntilDay`, material-vector pending/episode, `controlZoneMiles`/`standstillRadiusMiles`, each with a `code` from `LIVESTOCK_SALE_GATE_CODES`. Keep the no-state overload for existing callers by having it read only the herd-local fields and label them `source:'herd-only'`.
-- Update `standstillFollowup` (`registry-livestock-followups.ts:537-549`) to pass the full state/clock and update `get_herd_status` (`foundation.ts:474`) and its description.
-- Replace the blanket `standstill_status` enabling hint with gate-specific recovery tools: arrival → time-based "wait N days" hint; bought-in quarantine → `quarantine_herd` status text; clinical sick → `manage_livestock action:treat`; material vector → the cleanup/remediation tool named by the gate reason; disease control zone → `manage_livestock action:report_disease` status.
-
-**Regression scenarios.**
-- Positive: after buy + `quarantine_herd`, `manage_livestock action=standstill_status` returns `active:true`, `code:'QUARANTINE_BLOCK'`, correct `daysRemaining`, and a tool/wait hint; after arrival standstill, it returns `code:'STANDSTILL_BLOCK'`.
-- Negative: a clean native herd returns `active:false` with no codes; the object still validates `HerdObservation.standstill` shape in `observe-views.ts#herdDetailView`.
-
----
-
-## MV-F5 (Low) — `MOVEMENT_RECORD_CAP` is a local literal that can drift
-
-**Finding.** `src/farmbench/engine/livestock-cohorts.ts#MOVEMENT_RECORD_CAP` (:71) is `export const MOVEMENT_RECORD_CAP = 256` with **no live callers** (grep of `src/` finds only its declaration). `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP` (:57) is the live cap used by `appendHerdMovement`. The two can silently diverge; the docs already label the cohorts constant legacy. This is the "nominally resolved MV-01" item from the prompt's implementation notes. Note: the cohort module does not import `livestock-movements.ts`, and neither do that module's direct dependencies (`livestock-husbandry`, `livestock-health`), so the stated cycle rationale was not found in current source.
-
-**Exact fix.** Either:
-- re-export the authority: replace the literal with `export { HERD_MOVEMENT_CAP as MOVEMENT_RECORD_CAP } from './livestock-movements.ts';` in `livestock-cohorts.ts` (verify with the repo's cycle checker before landing), or
-- keep it local but add a compile-time assertion mirroring `divergentHerdCapacitySpecies` (`livestock-constants.ts`), e.g. `export const assertMovementCapParity = (a: typeof MOVEMENT_RECORD_CAP, b: typeof HERD_MOVEMENT_CAP) => a === b ? true : never;` referenced by a type-level check, so drift fails the build.
-
-**Regression scenarios.**
-- Positive: a build-time check passes while both constants equal 256; changing `HERD_MOVEMENT_CAP` to 300 makes the check (or re-export consumer) fail until the mirror is updated.
-- Negative: no runtime behavior change — `appendHerdMovement` still trims to 256 and `assertLivestock` still bounds 256.
-
----
-
-## MV-F6 (Low) — `cull_livestock` refusal omits recovery hint parity
-
-**Finding.** `animal-care.ts:1291-1313` returns `gate.code`, `reason`, `daysRemaining`/`pathogen`/`certificateId`, `withdrawalTicksRemaining`, `blockedIds`, and `evasionFineCents`, but no `enablingTool` and no `blockingTreatmentId`/`withdrawalCause`. The other outlets (`liveHeadSaleGateBlock` at `registry-livestock.ts:2665-2688`, depth :298-317/:540-558, sales :434-445) forward both. A cull blocked by withdrawal or standstill therefore gives the agent less recovery information than a sale blocked for the same reason.
-
-**Exact fix.** In `src/farmbench/tools/registry/animal-care.ts:1291-1313`, add `enablingTool: gate.enablingTool`, `blockingTreatmentId: gate.blockingTreatmentId`, and the same `withdrawalCauseView(...)` conditional used by `liveHeadSaleGateBlock`; keep `state: gate.state` and the existing code mapping.
-
-**Regression scenarios.**
-- Positive: a standstill-blocked cull returns `code:'STANDSTILL_BLOCK'`, `daysRemaining`, and `enablingTool:'manage_livestock action:standstill_status'`; a withdrawal-blocked cull names the blocking treatment and cause.
-- Negative: an allowed cull still settles normally with no extra fields.
-
----
-
-## Resolved since prior audit (do not re-report as open)
-
-All checks below are **source-verified** against current `src/farmbench`; prior line numbers were used only as leads.
-
-1. **Critical — 257-row cap overflow (prior "still open").** Prior note claimed `appendHerdMovement` pins the earliest purchase and slices to `-(HERD_MOVEMENT_CAP + 1)`, allowing 257 rows against the 256-row invariant. Current source (`livestock-movements.ts:165-182`) first slices to `rows.slice(-HERD_MOVEMENT_CAP)` (≤256) and, when re-pinning, uses `movements.slice(-(HERD_MOVEMENT_CAP - 1))` (≤255) plus the one pinned row = **≤256**. `assertLivestock` bounds 256 (`invariants-livestock.ts:340`). **Resolved.**
-2. **MV-03 — caller clear flags / certificate id echo.** `IGNORED_MOVEMENT_CLEAR_FLAGS` and `ignoredMovementArgs` live in `livestock-movements.ts:85-106`; `movementFollowup` drops caller `certificateId` and echoes it in `ignoredArgs` (`:159-160, :236-241`); `issueMovementCertificate` mints the certificate from state (`:108-124`). **Resolved.**
-3. **Rollover-earliest-row concern.** `rowOrdinal = yearIndex*365 + day` (`livestock-movements.ts:77-83`) correctly orders purchase rows across the year boundary; the earliest purchase is retained and `purchaseOnFile` refreshed from it (`:167-192`). **Refuted** (no open defect).
-4. **Prior `unreported-movement-farmer` audit leads (historical).** UM-1/UM-2/UM-3/UM-4 were disease-evasion angles; current source keeps the T7 escape guarded and priced (`issueMovementCertificate:303-363`, `postEvasionFine`, `recordViolation`, HPAI evidence gate at `followups.ts:410-445`). UM-4's movement-permit/control-zone parity concern is re-derived from current source and reported once as MV-F1; it is not double-counted.

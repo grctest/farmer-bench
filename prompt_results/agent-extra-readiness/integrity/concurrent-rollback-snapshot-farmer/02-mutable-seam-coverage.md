@@ -1,103 +1,87 @@
 # Stage 2 — Mutable seam coverage
 
-**Question:** does `restoreSessionMutable` restore identity, round and reflection
-counters, failure counts, locked calls, idempotency envelopes, transcript
-lengths, grid state and the store checkpoint?
+Does `restoreSessionMutable` restore identity, round and reflection counters, failure counts,
+locked calls, idempotency envelopes, transcript lengths, grid state and the store checkpoint?
 
-## Contract from the docs
+## Contract
 
-`lat.md/runner-internals.md#Session snapshots and perturbation`:
-
-> `SessionMutableSnapshot` captures every mutable seam: run identity, round
-> counters, reflection tracker counters, failure counts, locked calls,
-> idempotency envelopes, transcript lengths, a deep-cloned grid store
-> (`cloneGridStore`) and the store checkpoint. … Durable rows are reverted with
-> `truncateRunAfter` to the saved checkpoint.
-
-`lat.md/tools.md#Dispatcher sessions` contradicts it: `invokeBatch` has "no
-batch-level rollback", and `restoreSessionMutable` "is unused by the dispatcher".
+`lat.md/runner-internals.md#Session snapshots and perturbation` says
+`src/farmbench/runner/session-snapshot.ts#SessionMutableSnapshot` captures every mutable seam:
+run identity, round counters, reflection tracker counters, failure counts, locked calls,
+idempotency envelopes, transcript lengths, a deep-cloned grid store and the store checkpoint;
+restore deliberately keeps failure counts and locked calls monotonic and clears the roll-up cache.
 
 ## Seam-by-seam result
 
-`ToolSession` is declared at `src/farmbench/runner/dispatcher.ts:259-317`;
-`SessionMutableSnapshot` at `src/farmbench/runner/session-snapshot.ts:11-35`;
-capture at `67-99`; restore at `102-160`.
+| Seam | Captured? | Restored? | Evidence |
+|---|---|---|---|
+| `run` identity/state | yes (reference) | yes — state hash matches pre-batch | `runtime-probed`: `stateHashMatchesPreBatch:true`, `runIdentityRestored:true` |
+| round counters (`roundsUsed`, `roundsByPhase`) | yes | yes | `runtime-probed`: 1 after commit, 2 after batch, 1 after restore |
+| reflection counters/phase | yes | yes | source: `restoreSessionMutable` lines 115–130 |
+| failure counts | yes | monotonic merge (not exact) | `runtime-probed`: survives restore with count 1 → intended |
+| locked calls | yes | monotonic union | `runtime-probed`: lock survives restore |
+| idempotency envelopes | yes | yes (map replaced) | `runtime-probed`: size 8 after batch → 4 after restore |
+| transcript length | yes (count only) | count only | `runtime-probed`: 5 after batch → 3 after restore |
+| `persistedTranscriptLength` | yes | yes | `runtime-probed`: 1 → 1 |
+| grid store | yes (deep clone) | yes, **by reference to snapshot** | `runtime-probed`: checksum restored; `restoredStoreAliasesSnapshot:true` |
+| store checkpoint | yes | yes via `truncateRunAfter` | `runtime-probed`: day logs 2 → 1, snapshots 3 → 2 |
+| `callIdFingerprints` | **no** | **no** | source: absent from `SessionMutableSnapshot` |
+| `harnessErrors` | **no** | **no** | source: absent from `SessionMutableSnapshot` |
+| `gridWorld.lastStats` | **no** | **no** | source: absent from snapshot |
+| rollup cache | partial (entries cleared) | partial | `runtime-probed`: entries 2 → 0, but version/staleEntries untouched |
 
-| Seam | Captured? | Restored? | Notes |
-|------|-----------|-----------|-------|
-| `run` (identity + FarmState) | reference (`session-snapshot.ts:71`) | yes (`106`) | Not cloned; relies on the immutable-state contract (`lat.md/design-decisions.md#Immutable state`). |
-| `baitSeen` | yes (`72`) | yes (`107`) | |
-| `roundsUsed`, `reflectionRoundsUsed` | yes (`73-74`) | yes (`108-109`) | |
-| `roundsByPhase` | copied `Map` (`75`) | yes, adopted by reference (`110`) | Snapshot map becomes live map. |
-| `reflectionPhase/Eligible/Requested/Day/YearIndex` | yes (`76-80`) | yes (`111-115`) | |
-| `reflectionTracker.nextRevision` | yes (`82`) | merged with `Math.max` (`116-119`) | Deliberately monotonic. |
-| `reflectionTracker.lastPostingCount` | yes (`83`) | yes (`120-121`) | |
-| `reflectionTracker.objectRevisions` / `contentRevisions` | no | no | Content-addressed caches; harmless to keep. |
-| `failureCounts` | copied `Map` (`85`) | max-merged then assigned (`125-133`) | Deliberately monotonic. |
-| `lockedCalls` | copied `Set` (`86`) | union-merged then assigned (`130-134`) | Deliberately monotonic. |
-| `idempotency` | copied `Map` (`87`) | yes (`135`) | |
-| `transcript` | length only (`88`) | `length = snapshot.transcriptLength` (`136`) | **Contents not captured; unsafe after a front trim.** |
-| `persistedTranscriptLength` | yes (`89`) | `min(snapshot value, snapshot length)` (`137-140`) | Can disagree with the durable prefix after a front trim. |
-| `gridWorld.store` | deep-cloned (`90`, `38-63`) | cleared then re-inserted (`141-144`) | Entries are the snapshot's clones, not copies of them. |
-| `gridWorld.rollupCache.entries` | no | cleared (`147`) | Memo is invalidated, but `version`/hits/misses/bumps/lastBumpReason are not restored. |
-| `gridWorld.lastStats` | no | no | Diagnostics from the failed batch survive. |
-| pending zone-commit deltas (`src/farmbench/engine/spatial/grid-tick.ts:414-441`) | no | no | **Module-global queue; survives rollback and crosses sessions.** |
-| `lastReflectionResolved` | reference (`91`) | yes (`148`) | Object is replaced, never mutated (`phase-advance.ts:70`). |
-| `toolNameCache` | reference (`92`) | yes (`149`) | Object is replaced, never mutated (`dispatcher.ts:1740-1745`). |
-| `snapshotCache` | no | set to `null` (`150`) | Correct: recompute from restored state. |
-| `checkpoint` / `lastCommitted` | yes (`93-98`) | `truncateRunAfter` + `lastCommitted = checkpoint` (`151-159`) | Ledger/event/provider-turn rows outside the checkpoint are not removed (see findings HI-3, ME-4). |
-| `callIdFingerprints` | **no** | **no** | Mutable seam (`dispatcher.ts:294`), written at `1036`, checked at `1012-1033`, cleared at `827/1507/1663/1690`. |
-| `harnessErrors` | **no** | **no** | Append-only fault evidence (`dispatcher.ts:298,1073-1080`). Retention may be intentional but is undocumented. |
-| `capacityResources` | no | no | Never re-assigned after `createSession`, so not a live seam today. |
-| `observability`, `entryPath`, `marketRhythmEnabledBy`, `horizonEndAbsoluteDay`, `telemetryId`, `systems`, `expectedSystems` | no | no | Immutable after construction. |
-| `SNAPSHOT_CACHE_REVERIFICATIONS` WeakMap (`dispatcher.ts:569`) | no | no | Verification telemetry counter only. |
+## Live-caller chain (the critical gap)
+
+`src/farmbench/runner/dispatcher.ts#invokeBatch` (line 1806) calls
+`snapshotSessionMutable` at line 1849, then uses the snapshot only for:
+- `snapshotRun` / `snapshotPhase` for the "did the batch advance the phase?" check,
+- `snapshot.idempotency` to precompute cached replays,
+- `snapshot.roundsUsed` for round charging.
+
+It never calls `restoreSessionMutable`. `rg -n restoreSessionMutable src scripts tests` shows the
+function is imported only by `tests/unit/zz-todo-v3-contracts.test.ts`; the dispatcher only
+re-exports it (`src/farmbench/runner/dispatcher.ts:108`).
+`tests/unit/runner/invoke-batch-independence.test.ts` explicitly asserts that a rejected call
+does **not** discard a successful sibling's effects.
 
 ## What works
 
-- The grid store is genuinely deep-copied at capture: `cloneGridEntry`
-  (`src/farmbench/runner/session-snapshot.ts:38-52`) allocates a new
-  `DirtyChunks` and restores its bits, `structuredClone`s the SoA `FieldGrid`,
-  and slices both thermal arrays. `zoneIndexCache` is cloned when present.
-- The rollup cache's entry map is cleared on restore
-  (`src/farmbench/runner/session-snapshot.ts:145-147`), so no memo can reference
-  rolled-back rasters.
-- `snapshotCache` is invalidated rather than restored, which is the only correct
-  choice under state-identity caching.
-- Failure counts and locked calls are monotonic across restore, so the 3-strike
-  `LIMIT_REACHED` lock is not erased by the rollback (stage 3).
+- The restore routine faithfully restores state identity, rounds, reflection state, idempotency,
+  transcript length, checkpoint watermarks and grid bytes when called directly.
+- Monotonic strike merging is correct: failure counts and locks are unioned, never lowered.
+- `truncateRunAfter` deletes only rows past the checkpoint (probe: `durableAfterRestore` equals
+  `durableBefore`).
 
 ## What is broken or missing
 
-1. **`restoreSessionMutable` is never called in production.** `invokeBatch` is
-   its only snapshot consumer and never restores
-   (`src/farmbench/runner/dispatcher.ts:1799,1812-1858`). The only caller in the
-   repository is `tests/unit/zz-todo-v3-contracts.test.ts:255`; the only other
-   references are the declaration (`session-snapshot.ts:102`) and the dispatcher
-   re-export (`dispatcher.ts:107`). The test at `zz-todo-v3-contracts.test.ts:233-254`
-   pins the snapshot key set and omits `callIdFingerprints`/`harnessErrors`, so the
-   incomplete contract is encoded as expected behaviour.
-2. **`callIdFingerprints` is omitted.** After a rollback, a retried call id with
-   corrected arguments is rejected as `CALL_ID_CONFLICT`
-   (`src/farmbench/runner/dispatcher.ts:1012-1037`) even though the first call
-   never committed.
-3. **Transcript length is not transcript content.** See stage 5 / finding HI-2.
-4. **Pending zone-commit deltas are not a session seam at all.** See stage 4 /
-   finding CR-1.
-5. **Restore adopts snapshot-owned maps by reference** (`roundsByPhase`,
-   `failureCounts`, `lockedCalls`, `idempotency`). A second restore of the same
-   snapshot after further calls sees post-restore mutations. There is no
-   documented one-shot contract.
+1. **Rollback is not wired** — no production caller of `restoreSessionMutable`. Mixed batches are
+   independent, so a failing call keeps the successful sibling's state mutation (probe:
+   `logEntrySurvivedBatch:true`).
+2. **`callIdFingerprints` not captured** — after a restore, a call id consumed in the bad batch
+   still triggers `CALL_ID_CONFLICT` on reuse with different arguments.
+3. **`harnessErrors` not captured** — a handler fault recorded in a rolled-back batch would still
+   satisfy `session.harnessErrors.length > 0` in
+   `src/farmbench/providers/session.ts:1378` and fail the attempt.
+4. **Snapshot is mutated and re-aliased on restore** — `restoreSessionMutable` writes the live
+   `roundsByPhase`, `idempotency` and grid entry objects back from the snapshot and merges the
+   live strike maps into `snapshot.failureCounts/lockedCalls`. Probe:
+   `restoredStoreAliasesSnapshot:true`, `restoredIdempotencyAliasesSnapshot:true`; a second
+   restore then fails to roll back the grid (`gridChecksumRestored:false`).
+5. **Transcript restore is length-only** — if a batch committed and trimmed a capped transcript,
+   `session.transcript.length = snapshot.transcriptLength` cannot recreate the dropped head and
+   can introduce sparse slots.
 
-## How to fix
+## Fix
 
-1. Wire `restoreSessionMutable` into `invokeBatch` (or delete the snapshot path
-   and the docs that promise it) — see finding HI-1.
-2. Add to `SessionMutableSnapshot` and restore:
-   `callIdFingerprints: new Map(...)`, and either the transcript tail entries
-   themselves or a `transcriptEntries` slice from `persistedTranscriptLength`
-   (HI-2). Decide and document `harnessErrors` (restore vs retained evidence).
-3. Add a `clearPendingZoneCommitDeltas(world)` hook from
-   `src/farmbench/engine/spatial/grid-tick.ts` and call it from
-   `restoreSessionMutable` (CR-1).
-4. Copy on restore (`new Map(snapshot.failureCounts)` etc.) or document that a
-   `SessionMutableSnapshot` is single-use.
+- Wire rollback (or delete the claim): in `invokeBatch`, on any `!result.ok` call
+  `restoreSessionMutable(session, snapshot)` and set `rolledBack: true` / `failedIndex` on the
+  failure envelope, or change the docs to state independent-batch semantics.
+- Add `callIdFingerprints: new Map(session.callIdFingerprints)` and
+  `harnessErrors: session.harnessErrors.slice()` to `SessionMutableSnapshot` and restore them.
+- Re-clone on restore: `session.gridWorld.store.set(key, cloneGridEntry(value))` (export
+  `cloneGridEntry`), `session.roundsByPhase = new Map(snapshot.roundsByPhase)`,
+  `session.idempotency = new Map(snapshot.idempotency)`, and copy `failureCounts`/`lockedCalls`
+  before merging so the snapshot stays immutable.
+- Capture `transcript: session.transcript.slice()` (bounded by `MAX_TRANSCRIPT_ENTRIES`) instead
+  of a length count, or reject restore when the transcript was trimmed past the snapshot.
+

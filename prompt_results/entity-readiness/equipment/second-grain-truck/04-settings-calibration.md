@@ -1,43 +1,41 @@
-# Stage 4: Settings and calibration: best and worst
+# Stage 4 — Settings and calibration
 
-**Stage verdict: Partially functional.** Evidence class: **source-verified**. No runtime probe was performed.
+## Status
+
+**Partially functional.** Tyre calibration and per-unit configure stamps exist.
+There is no trailer configuration or load-securement mechanic on the truck
+(SGT-F-06), and `configure_machine` is not the operation gate the prompt
+assumes (SGT-F-09).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `calibrate_equipment` and `configure_machine` are single admitted registry entries. |
-| Reachable | PASS | Catalog applicability admits `tyres` for any `kind: 'truck'`. |
-| Executed | PASS | Handler stamps `calibrationDays[kind]` and persisted `configure` on the named `machineId`. |
-| Effective | PARTIAL | Calibration clock lives and is priced at Night, but a purchased truck is not stamped with a tyre clock at acquisition (TR2-CALIBRATION-STAMP). |
-| Observable and recoverable | PASS | Status publishes `calibrationDays`, `configure`, `installedOptions`; misapplied kind returns `CALIBRATION_NOT_APPLICABLE`. |
-| Settled and durable | PASS | Stamp persists on `MachineState`; Night `applyCalibrationConsequences` prices overdue units. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run. |
+| Requirement | Public tool / action and exact schema | Registration / availability predicate | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol (evidence class) |
+|---|---|---|---|---|---|---|---|---|---|
+| `calibrate_equipment` with closed kinds and per-kind interval | `calibrate_equipment` (`machineId`, `kind`, optional `workerId`) — generated schema | `machinery` domain; phase `M/A/E`; handler validates `kind` in `CALIBRATION_KINDS` and `calibrationKindsForMachine` (truck kind → `['tyres']`) | `calibrateToolEntry` | stamps `calibrationDays[kind] = dayOrdinal`; accrues worker hours (0.5 h for tyres); rejects laid-up machine and freezing day | `createMachinerySystem#applyCalibrationConsequences` reads stamps; `regimeFuelUplift` adds `SOFT_TYRE_FUEL_UPLIFT_PCT` 8% when tyres overdue | `machine.calibrationDays`; invariants validate; `get_machinery_status` projects due/overdue | status exposes `calibration.overdueKinds` with due day | no cash/ledger line for calibration (worker time accrues pay) | `engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS` (`tyres: 365`), `tools/registry/machinery-logistics.ts#calibrateToolEntry` (source-verified) |
+| Calibration resets the clock on the second truck only | `calibrate_equipment` | uses `machineId` index | same | mutates `machines[index]` | same | per-machine stamp | `get_machinery_status` per row | — | `tools/registry/machinery-logistics.ts#calibrateToolEntry` (source-verified) |
+| Tyre pressure recorded per unit | `configure_machine` (`machineId`, `tyrePressureKpa`) | `machinery`; phase `M/A/E`; bounds validated against `MACHINE_PHYSICS_BOUNDS` | `configureMachineToolEntry` | stores `configure.tyrePressureKpa` on the machine; `configure` params validated in invariants | `fuelConsumptionPosting`/`machineWeightFuelUpliftPct` read configured weight; tyre pressure is a persisted seam | `MachineState.configure` per machine; invariants check bounds | status publishes `configure` | no direct ledger | `tools/registry/machinery-configure.ts`, `engine/machinery.ts#checkMachineConfigure` (source-verified) |
+| Trailer configuration per unit | — | **no field / no tool argument** | — | none | — | no trailer seam exists on `MachineState` | — | — | `engine/state/types.ts` / `tools/registry/machinery-configure.ts` (source-verified) — SGT-F-06 |
+| Load securement | — | **no gate** in `haulLoadGate` / `haulComplianceVerdict` | — | none | — | — | — | — | `engine/crop-haul.ts#haulLoadGate` (source-verified) — SGT-F-06 |
+| Misconfigured second truck refused with actionable correction | `configure_machine` | power/capability/header checks → `IMPLEMENT_INCOMPATIBLE`; unknown option → `VALIDATION_ERROR`; too-light/high load is not a configure concept | `configureMachineToolEntry` | rejects before write | — | no write on rejection | code + reason + `enablingTool` | no ledger | `engine/machinery.ts#checkMachineConfigure`, `tools/registry/machinery-configure.ts` (source-verified) |
+| Overweight axle / over-payload | `haul_load`; `activate_work_order` | `PAYLOAD_EXCEEDED`, `GVW_BREACH`, `SPRING_FROST_AXLE_LIMIT` | see stage 2 | refused before order creation / activation | same | no mutation | specific code + limits | none | `engine/crop-haul.ts#haulLoadGate` (source-verified) |
+| Stale tyre calibration consequence | — | `tyresOverdue` reads `calibrationDays.tyres` with 365-day interval | `regimeFuelUplift` | adds 8% to fuel burn in work-order burn and Night tank draw | `createMachinerySystem` | `calibrationDays` persisted | status `overdueKinds` | none | `engine/calibration.ts#tyreFuelUpliftPct` (source-verified) |
 
-## Complete trace
+## Observations
 
-- **Public tool/action and schema.** `calibrate_equipment` (`src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`, order 69, phase M/A/E) with `kind` drawn from `CALIBRATION_KINDS`; `configure_machine` (`src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`).
-- **Registration/availability.** Both in `TOOL_REGISTRY` via `orderedTools`; `providerVisibleTools` admits them; `validateToolArgs` checks the kind enum from the declared schema.
-- **Handler.** `calibrate_equipment.invoke` (machinery-logistics.ts 118–311): resolves `machineId`, validates `kind` (132–146), checks catalog applicability via `calibrationKindsForMachine` (148–163), enforces lay-up/frozen gates (164–203), charges worker hours (204–276), stamps `calibrationDays[kind] = dayOrdinal(...)` (277–286), returns `nextDueDay` from `CALIBRATION_INTERVAL_DAYS[kind]` (287–310). `configure_machine` writes `machine.configure` keyed by the exact `machineId`.
-- **Engine mutation.** `src/farmbench/engine/calibration.ts#calibrationDue` (157), `#calibrationOverdue` (293) and `#calibrationFuelUpliftPct` (375) read the stamped `calibrationDays` map; constants `CALIBRATION_KINDS` (39–52, includes `tyres`), `CALIBRATION_INTERVAL_DAYS` (76–88, `tyres: 365`), `CALIBRATION_WORKER_HOURS` (58–73, `tyres: 0.5`), `SOFT_TYRE_FUEL_UPLIFT_PCT = 0.08` (277–278). `src/farmbench/engine/machinery.ts#checkMachineConfigure` (849–981) prices attachment/header switch hours at 0.5/1 h and 8 kph.
-- **Scheduler/Night caller.** `applyCalibrationConsequences` invoked unconditionally in `createMachinerySystem` (`src/farmbench/engine/machinery-system.ts`, 665) so an overdue tyre clock changes burn/quality at Night, not merely a notice.
-- **Persisted state/invariants.** `MachineState.calibrationDays` keyed by kind; `MachineState.configure`/`installedOptions` per truck; invariants allow the optional map.
-- **Observation/alert.** `get_machinery_status` publishes `calibrationDays`, `configure`, `installedOptions` (781–796) — config-obs caveat resolved.
-- **Ledger/NAV settlement.** Calibration charges worker pay through the labour path (machinery-logistics.ts 248–261) and no separate repairs/cash line (per tool description, 117); overdue calibration consequences are engine debits from Night.
-- **Exact source symbols.** `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`, `#calibrationKindsForMachine`; `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#calibrationOverdue`; `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences`; `src/farmbench/tools/registry/machinery.ts#deliveredCalibrationDays`.
-
-## Entity-specific checks
-
-- `calibrationKindsForMachine` maps `kind: 'truck' → ['tyres']` (machinery-logistics.ts 95), so `calibrate_equipment {machineId, kind:'tyres'}` on the second truck is admitted and resets the 365-day clock on that ID alone. A wrong kind (e.g. `combine`) is rejected with `CALIBRATION_NOT_APPLICABLE` naming the valid kinds.
-- **TR2-CALIBRATION-STAMP (Low):** `deliveredCalibrationDays` (machinery.ts tools 324–339) stamps only `plant→planter`, `spray→sprayer`, `harvest→combine`. The truck's capabilities (`haul`/`unload_grain`/`transport_machine`) map to nothing, so a newly bought second truck has **no** `calibrationDays.tyres` until the agent discovers and calls `calibrate_equipment`. The mechanic is live and callable, but the clock is not primed at acquisition — a real agent-friction gap.
-- Overweight axle / stale calibration / beyond-payload worst cases are handled by `haulComplianceVerdict` (stage 2) and `checkMachineConfigure` overload gates, not by a truck-specific "settings" tool; a misconfigured second truck is rejected with an actionable correction (`IMPLEMENT_INCOMPATIBLE`, `LOADER_OVERLOAD`, or `PAYLOAD_EXCEEDED`).
+- `configure_machine` on a truck can stamp tyre pressure and factory options,
+  but there is no trailer/hitch/axle configuration or securement state, so the
+  "misconfigured second truck" concept reduces to the load gates of stage 2.
+- Calibration of tyres is bounded to 0.5 worker-hours and cannot run while the
+  truck is laid up or on a freezing day.
 
 ## Findings
 
-- **TR2-CALIBRATION-STAMP (Low)** — truck purchase does not prime the 365-day tyre calibration clock.
+- **SGT-F-06 (Medium):** no per-unit trailer configuration or load-securement
+  mechanic.
+- **SGT-F-09 (Low):** `checkMachineConfigure` is attachment/power only.
 
-## Resolved since prior audit
+## Assessment
 
-- **config-obs** resolved: status publishes `configure`/`installedOptions` (machinery.ts tools 795–796).
-
-Back to the [pack index](README.md).
+Tyre calibration, tyre pressure and per-unit stamped configuration are live.
+Trailer configuration and securement are absent; the stage is partially
+implemented.

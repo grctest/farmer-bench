@@ -1,36 +1,28 @@
-# Stage 5: Operation and capacity
-
-**Stage verdict: Partially functional** — evidence class **source-verified** (no runtime probe).
+# 5. Operation and capacity
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `scout` and `beneficials` actions on `manage_greenhouse` |
-| Reachable | PASS | seam + crop + cooldown/species/cap gates |
-| Executed | PASS | scouting writes sticky count; releases persist on field and seam |
-| Effective | PARTIAL | sticky count and beneficial suppression are real, but scouting/beneficial work is cash-only with no owner-hour/work-order binding |
-| Observable and recoverable | PASS | `PREREQUISITE` (scout cooldown), `DUPLICATE_RELEASE`, `RECORD_CAP_EXCEEDED`, alerts |
-| Settled and durable | PASS | one ledger posting per action; release cap counts active records only |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run executed |
+| Mechanic | Source symbol | Evidence | Result |
+|---|---|---|---|
+| One night pass per climate field | `runNightDomainPasses` (`labor-system.ts:551`) → `advanceGreenhouseNight` (`:576`) | loops `next.fields` once, patches in place | pass |
+| Growth not duplicated | crop growth is `agronomy.ts` (once per tick); the greenhouse pass only mutates the climate record | pass |
+| Energy debited through the ledger | `chargeGreenhouseEnergy` (`greenhouse-climate.ts:319`) → `postLedgerEntry` utilities/cash | pass |
+| Water use | none added by the seam; field irrigation is the shared `irrigate_field` / `waterSystemStatus` path | pass (no dedicated greenhouse water draw) |
+| Scouting idempotency | `sinceScout < 3` → `PREREQUISITE` (`:650`) | pass |
+| Beneficial idempotency | `beneficialReleasedToday` → `PRECONDITION_FAILED` `DUPLICATE_RELEASE` | pass |
+| Scouting / beneficials bind labour | neither takes hours or a work order; `scoutGreenhouse` debit is a flat 1,000 c to `utilities` | **gap F-06** |
+| Beneficial cost scale | `releaseBeneficials` charges `field.acres × costCentsPerAcre` (`beneficials.ts:171`) → 40× on the opening field for a 1-acre cover | **gap F-06** |
+| Transplant capacity | `raiseTransplants` caps cells at `MAX_TRANSPLANT_CELLS = 20_000`, batches at 12; no link to `protectedCoverAcres` | **gap F-07** |
+| Rejected action rolls back | every failure branch returns the original `state` (`greenhouse.ts` cases) | pass |
 
-## Complete trace
+## Source-derived capacity arithmetic
 
-- **Scouting.** `scoutGreenhouse` requires the seam and `sinceScout >= 3` absolute days (else `PREREQUISITE`); draws a seeded `imagery`-stream noise value and a sticky count `min(40, floor(noise * 40 * (0.5 + degreeHours/600)))`; charges `GREENHOUSE_SCOUT_COST_CENTS = 1_000` through `chargeGreenhouseEnergy` (`utilities`/`cash`); stamps `lastScoutYearIndex/lastScoutDay`. A count ≥ `STICKY_PEST_ALERT_THRESHOLD (20)` raises a beneficial-release alert.
-- **Beneficial release.** `greenhouse.ts#beneficials` validates crop/species/duplicate/cap/cash before `releaseBeneficials` (`beneficials.ts`) posts `crop_protection`/`cash` (`acres × costCentsPerAcre`, 1,800–2,600c/acre) and optionally consumes a persisted `beneficial:<id>` lot; then `releaseGreenhouseBeneficials` appends a dated 28-day seam record and updates `beneficialReleases`. `beneficialFieldFactor`/`cropRelevantBeneficialSuppression` feed `agronomy.ts#fieldPestQuality`.
-- **Night advance.** `advanceGreenhouseNight` advances *every* field with a seam in one pass (no duplicate growth): one humidity/fault/energy write per field; protected structures without a seam get the flat `advanceProtectedNight` energy instead (`climateFieldIds` de-dup).
-- **Energy/water.** Energy debits through `postLedgerEntry`; greenhouse irrigation is field irrigation governed by water rights and `waterSystemStatus` (stock water), not by a separate seam water meter. The seam itself consumes no water.
-- **Capacity.** `MAX_PROTECTED_STRUCTURES = 20`, `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6`, `MAX_STICKY_COUNT = 40`; `raiseTransplants` caps cells and batches. A rejected action returns the original `state` unchanged (`{ state, code, ... }` branches).
-- **Idempotency.** Releasing the same species twice in a day is refused; a second `scout` inside 3 days is refused; a repeated release at cap is refused without charge.
+- Opening field `F-001` is 40 ac (`scenario.ts:704`), so a 1-acre greenhouse
+  covers 2.5 % (yield lift 1.00875, frost buffer 0.1 °C, season extension
+  round(2.25) = 2 days).
+- `seed-populations.ts` gives 3,500 seeds/ac for pumpkin and dry bean → a
+  40-acre stand needs 140,000 plants; a full 20,000-cell batch reaches ~14 %.
 
-## Entity-specific checks
+## Result
 
-- Each night advances every active crop seam without duplicating growth. **PASS (source).**
-- A rejected action rolls back (handlers return the incoming `state`). **PASS (source).**
-- Scouting and beneficial releases bind work orders or owner hours. **NOT MET** — both are direct synchronous cash debits: `scoutGreenhouse` books 1,000c to `utilities`, `releaseBeneficials` books to `crop_protection`; neither consumes owner hours nor creates a scheduler work order. Throughput is therefore not gated by labour capacity (see `GH-GREENHOUSE-LABOUR`).
-
-## Findings
-
-- **GH-GREENHOUSE-LABOUR (Medium):** the advertised labour/capacity governor for greenhouse IPM is absent. Fix options: introduce `GREENHOUSE_SCOUT_OWNER_HOURS`/release hours charged through the shared owner-hour cap, or route both through `start_work_order`/`activate_work_order` with an actionable queue path.
-
-Back to the [pack index](README.md).
+**Partially functional** (source-verified).

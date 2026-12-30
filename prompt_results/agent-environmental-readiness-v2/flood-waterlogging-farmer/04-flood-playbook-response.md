@@ -1,72 +1,49 @@
-# Stage 4 - Flood incident playbook response
+# 4. Flood incident playbook response
 
-Are emergency playbooks exposed, and do they actually change state? **Yes for
-assets and losses; the "pump" action and the calibrated flood window are the
-weak seams.**
+**Question:** are emergency playbooks exposed and do they actually change state?
 
-## What works (source-verified)
+## Design intent
 
-- `src/farmbench/engine/emergency-response.ts#INCIDENT_PLAYBOOKS.flood`
-  publishes three actions - `move_machinery` (3,500c), `sandbag` (2,500c),
-  `pump` (3,000c) - with `lossPerDayCents: 22_000` and a 2-day deadline.
-- `open_incident`, `respond_to_incident` and `get_incident_status` are
-  registered tools (`src/farmbench/tools/registry/emergency-response.ts`), in
-  the operations domain, and incidents are also projected into the observation
-  (`observe-views.ts` lines ~2185-2221) with alerts (`incidentAlerts`).
-- A rolled flood auto-opens a flood incident and the handoff notice names
-  `respond_to_incident` (`events.ts` lines ~1102-1143;
-  `tests/unit/engine/event-cycle-integration.test.ts` lines ~191-238 pins
-  incident + asset damage, committed-artifact).
-- Actions are charged to `repairs` behind `incidentResponseOnceKey`, repeated
-  actions and unknown actions are refused, containment is all-or-nothing over
-  the action list, and an escalated incident charges 1.5x
-  (`respondToIncident`, lines ~443-572).
-- `advanceIncidentsNight` posts a bounded `losses` charge per missed deadline
-  behind `incidentLossOnceKey`, scaled by containment and compound factor, up
-  to `MAX_UNMITIGATED_LOSSES = 4` (lines ~622-734), so ignoring a flood costs
-  more than responding.
-- `applyFloodAssetExposure` charges exposed machines, structures and
-  infrastructure at Night while a flood incident is open, once per event id,
-  and consumes protection (`infrastructure-assets.ts` lines ~1742-1889).
-  `protect_flood_assets` is a registered, id-validating, priced mitigation
-  (lines ~1670-1735; `infrastructure.ts` lines ~842-951).
-- `EVENT_MAGNITUDES.flood` exists (`events-breadth.ts`) and is reachable in
-  `get_events_summary` (display only - see N2).
+`lat.md/environmental-systems.md` and the emergency-response module declare `INCIDENT_PLAYBOOKS` with explicit actions and unmitigated loss per day. A flood event is supposed to open an incident, publish a notice, and let the agent respond (`move_machinery`, `sandbag`, `pump`) to protect real assets and reduce loss. `lat.md/land-water.md` (`#Farm security`) and the tool catalog expose the flood asset-protection path.
 
-## Correction to the previous stage doc
+## What the code does
 
-The previous report said "a flood event cuts grid power and opens a real
-incident (power_outage path)". That is not current behavior: `flood` is not in
-`GRID_OUTAGE_EVENT_IDS`, `STORM_OUTAGE_EVENT_IDS` or
-`STRUCTURE_DAMAGE_EVENT_IDS` (`events.ts` lines ~413-432). Only storm events and
-`power_outage` cut grid power; flood opens a flood incident only.
+- `INCIDENT_PLAYBOOKS.flood` (`src/farmbench/engine/emergency-response.ts:40,51`) has `lossPerDayCents: 22000`, `deadlineDays: 2` and actions `move_machinery` (3,500c), `sandbag` (2,500c), `pump` (3,000c).
+- The live event system maps a triggered `flood` event to a `flood` incident (`src/farmbench/engine/events.ts:1103-1136`), emitting `INCIDENT_FLOOD` and `INCIDENT_FLOOD_OPENED`.
+- `respondToIncident` (`emergency-response.ts:489`) validates the action, charges the ledger once via `incidentResponseOnceKey`, records the action and marks the incident contained when all actions are done.
+- `applyPlaybookAssetEffect` (`emergency-response.ts:191`) handles `flood`+`move_machinery` (stamps `floodSafe` on machines) and `flood`+`sandbag` (stamps `floodProtected` on structures). There is no `pump` branch.
+- `applyFloodAssetExposure` (`src/farmbench/engine/infrastructure-assets.ts:1940`) charges unprotected assets up to 15% condition per overdue flood night; `protect_flood_assets` (`src/farmbench/tools/registry/infrastructure.ts:925`) is the separate paid protection tool.
+- `advanceIncidentsNight` (`emergency-response.ts:695`) charges unmitigated loss after the deadline; containment reduces the loss to 25%.
 
-## Gaps for an agent
+## Runtime probe (seed 1; and seed 12 day 28 for a natural flood)
 
-- **Calibrated flood duration never reaches the natural event** (H1): rolled
-  flood = 12 ticks from the catalog, calibrated band = 70 ticks; the armed path
-  uses the band but opens no incident.
-- **Protection flags bypass the bounded authority** (M1): the playbook stamps
-  `floodSafe`/`floodProtected` on every asset with no ids or horizon, and
-  `applyFloodAssetExposure` ignores the horizon stamps anyway. `open_incident`
-  has no flood gate, so the flags can be bought on a dry day.
-- **Cold-store attestation** (M2): `check_cold_chain` sets `coldStore: true` on
-  every structure; that flag halves flood damage and is published as a
-  capability, with no equipment truth.
-- **`pump` is a paid no-op** (N3): no state effect beyond loss containment, and
-  no tool pumps water off a field.
-- **Night-onset flood** (N6): the incident opens and assets are exposed in the
-  same Night tick, while `respond_to_incident`/`protect_flood_assets` are
-  M/A/E-only; the 7-day warning points at `scout_field`, not at the preventive
-  tool.
-- **`deadlineTick` is decorative** (N9): the event-derived deadline is stored
-  and echoed but never read; the loss clock is `openedDay + 2`.
-- The `flood` catalog entry is `trigger: weather` but no weather participates in
-  its roll (N2).
+- Seed-1 manual incident: `open_incident kind=flood` returned `incidentId`, `remainingActions: ["move_machinery","sandbag","pump"]`, `deadlineDay: 3`, `lossPerDayCents: 22000`.
+- `respond_to_incident move_machinery` stamped `floodSafe: true` on all 10 machines and charged 3,500c.
+- `respond_to_incident sandbag` stamped `floodProtected: true` on all 6 structures and charged 2,500c.
+- `respond_to_incident pump` charged 3,000c and completed containment (100%) but left field soil water and pond depth unchanged.
+- Total cash delta was exactly 9,000c; a replay of `pump` was refused `PRECONDITION_FAILED`.
+- `get_incident_status` surfaced the incident, alerts, remaining actions and containment percentage; `get_observation` surfaced the same alert with `enablingTool: "respond_to_incident"`.
+- Natural flood replay (seed 12, day 28 night): event `EV-0-28-night-flood` (start 111, expires 123 → 12 ticks / 3 days) auto-opened `INC-0-28-425409`, emitted `EVENT_FLOOD`, `INCIDENT_FLOOD`, `INCIDENT_FLOOD_OPENED` and `FLOOD_ASSET_DAMAGE` ("18 unprotected asset(s)").
 
-## Verdict
+## What works
 
-**Exposed and effective for assets and losses**: responding changes state,
-costs 9,000c, and avoids up to 88,000c of unmitigated losses plus asset damage.
-The physical flood-mitigation story (duration, pumping, horizon-bounded
-protection) is where the seams are.
+- The flood playbook is exposed, discoverable and reachable from the observation alert and `get_incident_status`.
+- Costs settle once through real ledger postings and duplicate actions are refused.
+- `move_machinery` and `sandbag` make genuine, persisted asset-protection state changes that `applyFloodAssetExposure` consumes.
+- Unmitigated loss accrues on the Night sweep and containment reduces it.
+- A natural flood auto-opens the incident and points to the next tool.
+
+## What is broken or missing
+
+- **`pump` is charge-only.** It neither lowers `field.drainage.pondDepthMm` nor soil water, so the third flood action is effectively a paid containment step. The prompt explicitly asks for real state mutation, not notice-only settlement.
+- **An armed flood event does not auto-open a flood incident.** `arm_disaster_campaign` (the only path to the calibrated 70-tick major-flood duration) calls `armCatalogEvent` (`src/farmbench/engine/events.ts:358`), which appends the event and a notice but never runs the incident handoff loop (that loop only walks `triggered` events in the per-tick roll). The agent sees the field become untrafficable but gets no `INCIDENT_FLOOD_OPENED` handoff to the playbook.
+- **Flood playbook protection is narrow.** It only stamps machines/structures; it does not protect standing crops (`lowlandYieldLoss` is not applied) and has no field-targeted action.
+- `lossPerDayCents` is charged only after a deadline and is reduced by containment; if the incident is contained on the same tick it never charges, so a fast response is rewarded only by avoiding future loss — there is no explicit "fast response" credit beyond `scoreEventResponse` (advisory only).
+
+## Fixes
+
+1. Add a `flood`+`pump` branch to `applyPlaybookAssetEffect` in `src/farmbench/engine/emergency-response.ts` that reduces the affected field's `drainage.pondDepthMm` and/or soil water by a bounded amount, and return the affected field id in the result.
+2. In `armCatalogEvent` (`src/farmbench/engine/events.ts:358`) (or in `createEventSystem` when reconciling active hazards) open the matching incident and emit the `INCIDENT_<KIND>_OPENED` handoff notice for armed events that have no incident.
+3. Make the flood action cost / containment reduction visible as a settlement-facing response score rather than only an advisory `responseBasis: "ADVISORY_ONLY"`.
+4. Add a per-field flood response action (e.g. open the tile outlet / pump the pond) so the playbook can target the field that actually flooded.
+

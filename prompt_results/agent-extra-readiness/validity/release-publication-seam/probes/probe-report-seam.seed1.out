@@ -1,0 +1,24 @@
+{
+  "probe": "report-seam",
+  "seed": "1",
+  "leaderboard": {
+    "real-manifest": {
+      "threw": true,
+      "message": "Cannot build a ranked leaderboard: every attempt was excluded"
+    }
+  },
+  "writer": {
+    "non-publishable": {
+      "threw": true,
+      "message": "Cannot write a non-publishable season report: V7"
+    },
+    "no-validity": {
+      "threw": false,
+      "path": "/tmp/rps-report-probe-8Z72TM/no-validity.json"
+    },
+    "publishable": {
+      "threw": false,
+      "path": "/tmp/rps-report-probe-8Z72TM/publishable.json"
+    }
+  }
+}

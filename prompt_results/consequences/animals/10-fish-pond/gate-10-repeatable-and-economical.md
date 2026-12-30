@@ -1,70 +1,58 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-A second pond cycle must reach a terminal state without harness faults; guard
-paths must fail safely; support cost must stay separate from economic
-viability.
+**Verdict: partially functional.** A second pond cycle reaches a terminal state without harness faults, and refusal codes are registered. The published economics, however, are strongly negative once structure wear is priced, and several refusal paths are dead or misdirected.
 
 ## Trace tuple
 
-| Field | Evidence |
+| Field | Value |
 |---|---|
-| Public tool/action and schema | `build_fish_pond`, `stock_fish_pond`, `manage_fish_pond`, `create_fish_harvest_work_order`, `harvest_fish_pond`, `sell_fish`. |
-| Registration and availability predicate | Unconditional in phase; no cap on cycles beyond `MAX_FISH_PONDS` (20). |
-| Handler | Pond handlers; harvest clears the pond so it can be restocked. |
-| Engine mutation | Restock writes new `stockedYearIndex/Day`, resets growth/health/survival; lot ids get a unique suffix through `uniqueNoticeId`. |
-| Scheduler/Night caller | `advanceAquacultureNight` each Night. |
-| Persisted state | Pond record, structure, inventory lots, ledger. |
-| Observation/alert | Season, mortality, oxygen, disease, harvest-ready notices. |
-| Recovery action | Repair, care, ration; no pond retirement. |
-| Buyer/disposal gate | `sell_fish` + lien guard. |
-| Ledger/NAV settlement | Each cycle posts stock/care/repair/disposal/sale. |
-| Exact source symbols | `stockFishPond` (1202-1284), `harvestFishPond` (1287-1449), `advanceAquacultureNight` (811-1095), `FISH_CENTS_PER_LB` comment (58-65), `POND_REPAIR_CENTS_PER_POINT` (126), `POND_CAPITAL_CENTS_PER_ACRE` (52); committed two-cycle test `tests/unit/engine/crop-animal-expansion.test.ts:586-651`. |
-| Evidence class | source-verified; committed-artifact for the engine two-cycle test; no runtime probe. |
+| Public tool/action and schema | all fish tools; `sell_structure`; `manage_pasture` |
+| Registration and availability predicate | `TOOL_REGISTRY`; phase-gated |
+| Handler | `crop-animal-expansion.ts`, `structures.ts`, `housing.ts` |
+| Engine mutation | build/stock/care/night/harvest/sell |
+| Scheduler/Night caller | `systems.ts#createAquacultureSystem` |
+| Persisted state | `ponds[]`, `structures[]`, `inventory`, `ledger`, `notices` |
+| Observation/alert | status; `POND_*` notices; grade alert |
+| Recovery action | repair (full capital), rebuild, restock |
+| Buyer/disposal gate | `sell_fish`; disposal |
+| Ledger/NAV settlement | see gate 9 |
+| Exact source symbol | `animal-enterprises.ts`; `scoring.ts`; `tool-codes.ts` |
+| Evidence class | `source-verified` |
 
-## Repeatability
+## Second-cycle reachability
 
-- **Engine level: yes.** The committed test harvests, restocks the same pond,
-  grows again, harvests again and asserts two distinct fish lot ids and no
-  invariant failure (`crop-animal-expansion.test.ts:586-651`). Pond ids are
-  generated from persisted state and lot ids are deduplicated.
-- **Public tool level: no.** The first harvest cannot be completed because the
-  harvest work order cannot be activated (FB-FISH-01). A second cycle is
-  therefore unreachable through the agent surface.
-- **Guard paths fail safely.** Overstock (`FINGERLING_CAP_EXCEEDED`),
-  out-of-season (`OUT_OF_SEASON`), already stocked (`ALREADY_STOCKED`) and
-  insufficient funds (`INSUFFICIENT_FUNDS`) all return without mutating state
-  (1208-1241). Their codes are partly unregistered, so the dispatcher reports
-  them as harness errors instead of clean refusals (FB-FISH-03).
-- **No pond retirement.** `MAX_FISH_PONDS` and the field reservation are
-  permanent for the run (FB-FISH-09), and the pond structure can be sold
-  separately while the pond keeps running (FB-FISH-02).
+1. Harvest completes (active order required) -> pond cleared, `residueLb` set, lot minted, order `complete`.
+2. Sale empties the lot via `sell_fish`.
+3. Restock: `stockFishPond` accepts (in season) unless `ALREADY_STOCKED`; `stockedYearIndex` is overwritten.
+4. Build another pond: up to `MAX_FISH_PONDS = 20`; `POND_LIMIT_REACHED` at the cap; `FIELD_ALREADY_PONDED` on the same field.
+5. No harness fault path: every fish refusal code in `animal-enterprises.ts` is registered in `tool-codes.ts#DOMAIN_REJECTION_CODES` (verified names include `ALREADY_AERATED`, `ALREADY_CARED`, `ALREADY_TREATED`, `DEAD_FISH_NOT_SALEABLE`, `FIELD_ALREADY_PONDED`, `FIELD_NOT_OWNED`, `FINGERLING_CAP_EXCEEDED`, `NO_SURVIVORS`, `NOTHING_TO_REPAIR`, `POND_CARE`, `POND_LIMIT_REACHED`, `WORK_ORDER_NOT_ACTIVE`, `WORK_ORDER_REQUIRED`).
 
-## Support cost vs economic viability (source-derived arithmetic, per acre at the 500-fingerling cap)
+## Economics (source-derived, 1 acre, year 0)
 
-| Item | Cents | Basis |
-|---|---|---|
-| Pond capital | 400,000 | `POND_CAPITAL_CENTS_PER_ACRE`, structure asset |
-| Stocking (fingerling + feed) | 150,000 | 500 x (200 + 100) |
-| Care, every 4th day for 120 days | ~15,000 | 30 x 500 (daily care would be 60,000) |
-| Useful structure repair per cycle | 40,000 | 100 points x 400 (wear is >= 240 points/cycle) |
-| Harvest, 45-55% survival, 1.5 lb/fingerling | 337-412 lb | 225-275 survivors x 1.5 |
-| Revenue at B (500c/lb) | 168,750-206,250 | 337-412 x 500 |
-| Revenue at A (550c/lb) | 185,625-226,875 | x 1.1 |
-| Revenue at C (425c/lb) | 143,437-175,312 | x 0.85 |
+| Line | Cents |
+|---|---|
+| Pond capital (cash out; structure asset initially 400,000) | -400,000 |
+| Fingerlings + feed (500 x 300) | -150,000 |
+| Care (120 x 500) | -60,000 |
+| Mortality disposal (~226 x 5) | -1,130 |
+| Harvest revenue (411 lb x 500 x 1.1) | +226,050 |
+| **Operating margin** | **+14,920** |
+| Structure wear (condition 100 -> 0 after 50 Nights) | -400,000 |
+| **Net NAV result of the cycle** | **~-385,080** |
 
-Net before capital: at 45% survival and B grade,
-`168,750 - 205,000 = -36,250`; at 55% and B, `+1,250`; at 55% and A,
-`+21,875`. The published comment at `animal-enterprises.ts:58-65` claims a
-positive margin from `1.5 lb x 500c x 1.1` over the 300c fingerling+feed
-charge at ~45% mortality, but it does not include care or the structure wear
-that a full grow-out always incurs. The capital is not lost if repaired, but
-the forced-liquidation basis halves the structure (`structures: 0.5`,
-`scoring.ts:1054-1080`) and the holding basis swings by the full 400,000c when
-condition reaches 0 (FB-FISH-06).
+- `FISH_CENTS_PER_LB` comment and the FP-01 positive test assume a positive margin; with current wear the source-derived NAV is negative (F-02).
+- `ration:'under'` halves growth and forces grade B/C; `ration:'over'` reaches maturity earlier but degrades health to the 30 floor and grade C.
+- Repairs restore NAV exactly (no mint) but cost the full basis after a normal cycle.
 
-## Gate verdict
+## Guard paths and failures
 
-**Partially functional.** The engine cycle repeats cleanly and guards fail
-closed, but the public cycle cannot reach its first terminal state, the
-support-cost arithmetic is marginal-to-negative at typical survival, and pond
-assets are neither retirable nor safely saleable.
+- Overstock cap, season gate, duplicate pond/field, insufficient funds, harvest order gates, lien gate and unsold-lot hold all fail closed with registered codes.
+- Two guard holes: a stocked pond can be sold via `sell_structure` (F-01) and pasture double-assignment (F-13).
+- `sell_product('fish')` misdirects to `sell_spot` (F-14).
+- Dead-stock lot is not minters-reachable and not caught by the shared `UNSOUND_LOT_GRADES` (F-21).
+- `POND_MASS_MORTALITY_SHARE` notice is unreachable (F-05).
+
+## Support cost vs economic viability
+
+- Technical support cost is low: the chain is wired and refusal codes are registered; the main defects are semantic/calibration and two guard holes.
+- Economic viability is the opposite: the well-cared cycle loses ~385,000c of NAV at current wear, so the enterprise is not economically repeatable without repair spending that equals its capital.

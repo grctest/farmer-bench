@@ -1,45 +1,55 @@
-# Stage 3 — Active-domain trigger
+# 03 — Active-domain trigger
 
-**Stage question:** do newly active domains generate new opportunities as the pivot season progresses?
+**Question:** do newly active domains generate new opportunities as the pivot season progresses?
 
-## Documented contract
+**Outcome:** **Yes for domains whose lever has high relevance (apiary → `bees`); not reliably for 25-relevance entries (aquaculture → `pond`, custom work, risk, land enterprise).** The trigger is real state presence, not a time schedule, and one new active domain on seed 1 (`apiary`) is reachable through an actual public tool.
 
-`lat.md/state-model.md#Active domains`: "Optional enterprises activate from state presence, not from configuration flags. Capability reports distinguish intentionally absent state from misconfigured state. … `farm` is always active. Livestock activates on a non-empty herd, apiary and `bees` on colonies, machinery on the machine list, storage on structures, manure on a filed MMP's `initialFiledAt`, and aquaculture on pond count."
+## Contract (documented)
 
-## Source trace
+- `lat.md/state-model.md#Active domains` — "Optional enterprises activate from state presence, not from configuration flags": `livestock` on a non-empty herd, `apiary`/`bees` on colonies, `machinery` on the machine list, `storage` on structures, `manure` on a filed MMP, `aquaculture` on pond count.
+- `lat.md/tools.md#Observations` — "so newly active domains rotate into view".
+- `lat.md/simulation.md#Phase clock` — actions advance the clock only via the four-phase clock/phase-advance tools; state changes drive the next observation.
 
-- `src/farmbench/engine/active-domains.ts#activeDomains` (lines 11–35) returns `farm` plus `livestock`, `apiary`/`bees`, `machinery`, `storage`, `manure`, `aquaculture` from state presence.
-- `#hasDomain` (6–8) delegates to it; `src/farmbench/tools/registry.ts#availableToolsForState` (1054–1088) uses it for `prerequisite` gates and the nine `LIVESTOCK_ONLY_TOOLS`; `src/farmbench/runner/dispatcher.ts#invokeToolCore` (1264–1283) rejects with `TOOL_NOT_AVAILABLE` and publishes `activeDomains`.
-- `src/farmbench/engine/observe.ts#buildObservation` publishes `domains: activeDomains(state)` (line 4367).
-- Pivot mutations are real registered handlers: `buy_livestock` (`src/farmbench/tools/livestock/livestock.ts` line 106 → `registry-livestock-sales.ts#buyLivestock`), `manage_bees establish` (`registry-livestock-bees.ts` lines 273–354, posts a balanced apiary/cash ledger entry and appends a colony), `build_fish_pond` (`crop-animal-expansion.ts` line 474 → `animal-enterprises.ts#buildFishPond` 1098, pond append at 1195), `build_structure` and `buy_machine`.
+## Source trace (with live callers)
 
-## What works
+- `activeDomains` — `src/farmbench/engine/active-domains.ts:11`; pushes `'apiary','bees'` when `state.apiary.length > 0` and `'aquaculture'` when `state.extendedSystems.aquaculture.ponds.length > 0`. Emitted in the observation at `src/farmbench/engine/observe.ts:6029`.
+- `opportunityRelevance` — `src/farmbench/engine/profit-opportunities.ts:760` re-derives its own state predicates instead of reading `activeDomains`:
+  - `bees`: `state.apiary.length > 0 ? 35 : 0`
+  - `pond`: `pondCount > 0 ? 25 : 0`
+  - `agritourism`/`energy`/`digester`: `extended.diversified !== undefined ? 25 : 0`
+  - `custom_work`/`custom_capacity`: `extended.ancillary !== undefined ? 25 : 0`
+  - `risk_*`: policies or non-crop application ? 25 : 0
+  - `land_enterprise`: enrollments > 0 ? 25 : 0
+- The observation `domains` array comes from `activeDomains` (`observe.ts:6029`), **not** from the relevance predicate. The `aquaculture` domain and the `pond` lever therefore use different gating.
 
-1. **The activation seam has real consumers.** `hasDomain` gates tools at both the registry and dispatcher boundaries, so buying a first herd genuinely unlocks `schedule_health_programme`, `run_herd_diagnostic`, `get_herd_health_status`, `manage_herd_work`, `mix_tmr`, `sell_product` and `send_to_processing` (the nine names in `registry.ts` lines 1041–1051). This is a real pivot mechanic, not a notice.
-2. **Establishing an apiary activates the `bees` opportunity.** `manage_bees establish` adds a colony and posts the ledger entry; the next `buildObservation` sees `apiary.length > 0`, so `activeDomains` includes `apiary`/`bees`, and `opportunityRelevance('bees')` returns 35 (`profit-opportunities.ts` lines 837–838), which outranks every other lever and enters the eight-slot slice. This is the one rotation path with test evidence (`tests/unit/agent-readiness-wave-h.test.ts` lines 63–87).
-3. **Capability reporting distinguishes absent from misconfigured.** `#domainCapabilityMap` (49–107) publishes `enabled` and `present`, and `#assertDomainCapabilities` (155–163) fails when an enabled domain lacks proving state.
+## Observed evidence (`seed 1`)
 
-## What is broken or missing
+1. **Public-tool activation that works — apiary.**
+   - Baseline day 1 domains: `farm, livestock, machinery, storage`.
+   - `manage_bees { action: 'establish' }` → `OK` (colony `B-001`).
+   - Domains: `farm, livestock, apiary, bees, machinery, storage`.
+   - Observation slice: `sell_cull, bees, poultry, crop, livestock_processing, herd, health, bootstrap_herd` — `bees` enters at slot 2 (relevance 35).
+2. **Public-tool activation that works — ancillary income.**
+   - `record_ancillary_income { offFarmHours: 10, wageCentsPerHour: 2000 }` → `OK`, `recordedCents: 6000`.
+   - Observation slice now ends with `custom_work`; `domains` is unchanged (custom work is not an active-domain concept).
+3. **Pivot state with aquaculture — fails the guarantee.**
+   - Synthetic seed-1 state with apiary + aquaculture pond + diversified + ancillary + postharvest active.
+   - `domains` includes `aquaculture`.
+   - Observation slice: `sell_power_export, bees, poultry, crop, livestock_processing, postharvest_line, herd, health`.
+   - `pond` (relevance 25, catalog index 48) is **not in the slice**; `custom_work` (25, index 46) is also out. They are only visible via `get_profit_levers` (44 visible levers).
+4. **Seed-1 reachability limitation.**
+   - `build_fish_pond` on `F-001` → `FIELD_NOT_OWNED` (`enablingTool: buy_land`); after `buy_land` (7,344,000 cents) → `INSUFFICIENT_CASH` (16,000,000 required vs ~2,660,000 cash; `borrow_operating_line` ceiling 5,000,000).
+   - `convert_field_to_energy { technology: 'solar' }` → `INSUFFICIENT_CASH` (36,000,000 required vs 10,000,000 cash).
+   - So the default seed-1 farm cannot demonstrate an aquaculture/diversified pivot through public tools without selling assets or a different seed.
 
-### ORF-05 (Medium) — `activeDomains` is not the opportunity activation model, so most pivots rotate nothing
+## Findings
 
-The opportunity source never reads `activeDomains`. It re-derives its own activation flags inside `opportunityRelevance` (`profit-opportunities.ts` lines 756–775: `apiaryActive`, `herdActive`, `diversifiedActive`, `pondCount`, `coopActive`, `riskActive`, `valueAddedActive`, `customActive`). The two models disagree in both directions:
+- **What works:** the trigger is genuine state presence; establishing an apiary changes `domains` and rotates `bees` into the observation; `record_ancillary_income` produces a new `custom_work` lever; state gates are honest in the tool results (they name the enabling tool).
+- **Missing / broken:** the active-domain classification (`domains`) and the opportunity relevance scorer disagree on what counts as a domain; `aquaculture` appears active while its only lever is starved from the slice. Most enterprise seams (`diversified`, `ancillary`, `unextended risk`, `landEnterprise`, `postharvest`) never appear in `domains` at all. Seed 1 has no affordable aquaculture/diversified path, so the benchmark's own reference seed cannot exercise those pivots.
+- **Evidence class:** `source-verified`, `runtime-probed (seed 1)`.
 
-| Pivot (new state) | `activeDomains` change | Opportunity effect |
-| --- | --- | --- |
-| Establish apiary | `apiary`, `bees` | `bees` 35 → enters slice (works) |
-| Buy dairy herd | `livestock` | `dairy` 31 → enters (works) |
-| Build fish pond | `aquaculture` | `pond` 0 → 25, but ties with `herd`/`health`/`bootstrap_herd` at 25 and loses on catalog index; plus 31/30/26/24 levers ahead → **does not enter** |
-| Build storage structure | `storage` | `storage` relevance is keyed to `inventory.length`, not structures; no change (it is 23 and below the cut either way) |
-| Buy a machine | `machinery` | **no lever maps to machinery** |
-| File an MMP | `manure` | **no lever maps to manure** |
-| Market seam / report days | none | `market_rhythm` is 5 unless a co-op/contract/sale path exists → never enters |
-| Diversified site | none | `agritourism`/`energy`/`digester` 25 only if `extendedSystems.diversified` exists; `activeDomains` has no such domain |
+## Fix pointers
 
-Consequently "newly active domains rotate into view" holds only for the domains whose lever happens to carry a very high static weight (apiary 35, dairy/poultry 31, value-added 30, greenhouse 30, cover crop 30). It fails for the aquaculture domain that the doc itself names, and machinery/manure have no opportunity at all. `#activeEnterpriseDomains` (`active-domains.ts` line 38) is a documented compatibility alias with zero callers anywhere in the repo.
+- **F-01 / F-06** in [findings-and-fixes.md](findings-and-fixes.md): derive relevance from the shared active-domain map (or add the enterprise domains to `activeDomains`), and give an active domain at least one guaranteed slot in the slice.
+- **F-07**: a reachability note for the seed-1 pivot; consider a scenario/seed where a mid-year domain pivot is affordable.
 
-**Fix:** introduce one activation authority (e.g. extend `activeDomains` with every enterprise seam, or have `opportunityRelevance` consume `activeDomains`) and a rotation rule that boosts domains that became active since the previous observation tick. At minimum, make `aquaculture`'s `pond` lever outrank the generic 25s (or reserve a per-domain slot), add levers for machinery/manure or state explicitly that they have none, and delete or call `activeEnterpriseDomains`.
-
-## Verdict
-
-**Partial (ORF-05).** Domain activation is real and does gate tools, and apiary/dairy pivots rotate into the observation. But the opportunity trigger is a separate, incomplete model; several documented domains produce no lever, and a real aquaculture pivot cannot enter the eight-slot slice.

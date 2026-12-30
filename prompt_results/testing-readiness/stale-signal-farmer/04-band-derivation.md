@@ -1,31 +1,70 @@
-# Error-band derivation
+# Band derivation
 
-Design: `lat.md/information-programs.md#Advice and rumours` - the band comes from
-published parameters and the reported value, never the realized noise draw, so
-`value ± errorBand` cannot algebraically recover hidden truth.
+## Scope
 
-## Source evidence
+`adviceObservation` must derive the band from published parameters, not the hidden draw.
 
-- `src/farmbench/engine/info-network.ts#adviceObservation` (`info-network.ts:429-468`):
-  - `value = truth * (1 + bias) + noise * (1 - accuracy) * |truth|`, rounded to 2 dp
-    (`info-network.ts:442-446`);
-  - `fidelity = clamp(fidelityMultiplier, 0.15, 1)` (`info-network.ts:449-452`);
-  - `bound = (|bias| + (1 - accuracy)) * max(1, |rounded|) * 1.5 * fidelity`
-    (`info-network.ts:453-457`);
-  - `errorBand = ceil(bound * 4) / 4` (`info-network.ts:458`).
-- The `noise` argument appears only in `value`; it is not referenced by `bound`.
-  `AdviceObservation` (`info-network.ts:409-422`) publishes `sourceId`, `kind`, `value`,
-  `errorBand`, `accuracy`, `bias`, `conflictOfInterest` - no truth and no noise.
+## Intent and authority
 
-## Observed behaviour
+- [lat.md/information-programs.md#Advice and rumours](../../../lat.md/information-programs.md):
+  the band is a coarse 0.25-unit series from published parameters and the reported value, never the
+  realized noise draw.
+- [lat.md/validity.md#Exploits, metamorphic, and counterfactual](../../../lat.md/validity.md):
+  simple strategies must not beat the scoring policy; a band that leaked hidden state would.
+- `src/farmbench/engine/info-network.ts#adviceObservation` (line 432) and
+  `src/farmbench/engine/info-network.ts#MIN_ADVICE_ERROR_BAND_MULTIPLIER` (line 405).
 
-- Runtime: market analyst price read published `value 454.54`, `errorBand 170.5`,
-  `accuracy 0.6`, `bias 0.1`. Recomputing the bound from the published parameters
-  (`(0.1+0.4) * 454.54 * 1.5 * 0.5 = 170.45`, rounded up to 170.5) matches exactly.
-- Two different noise draws with the same truth and fidelity give the same band; only
-  `value` moves (source-verified by the formula, and the band is invariant to `noise`).
+## Verification (source + runtime)
 
-## Result
+The published formula is:
 
-PASS. The band is published-parameter-only. One minor scale discontinuity at
-`|value| = 1` is recorded as SS-2 in `findings-and-fixes.md`.
+```ts
+const bound =
+  (Math.abs(source.bias) + spread) *
+  Math.max(1, Math.abs(rounded)) *
+  1.5 *
+  fidelity;
+const errorBand = Math.ceil(bound * 4) / 4;
+```
+
+It reads only the source's published `bias`/`accuracy` (via `spread = 1 - accuracy`), the reported
+`rounded` value, a fixed 1.5 safety factor and the clamped `fidelityMultiplier`. It never reads
+`noise` and never computes `|rounded - truth|`.
+
+Fixed-seed probe (`seed: '1'`, truth 460, source `crop_consultant` accuracy 0.86 / bias 0.12):
+
+```text
+E.noiseIndependence   bands by noise draw: 0 -> 201, +0.7 -> 218.75, -0.7 -> 183.5
+E.formulaMatches      noise0: true, noisePos: true, noiseNeg: true, fidelity015: true
+E.realizedDistanceVsBand { value: 560.28, band: 218.75, truth: 460, distance: 100.28 }
+```
+
+The band varies across noise draws only because the *reported value* varies (`rounded` is an input
+to the formula), not because the noise draw is read. Recomputing the formula from the reported
+value reproduces the published band exactly for all three draws and for the 0.15 fidelity case.
+
+`band` (218.75) is not equal to the realized error (100.28): an agent cannot invert the band into
+the hidden draw or into `truth`.
+
+The delivered tool payload also omits the engine's hidden `truth` field. Probe of the delivered
+signal (day 3) shows keys:
+
+```text
+sourceId, topic, signalRef, value, errorBand, truthObservedAt, observedAt,
+expiresAt, signalExpiry, capBps, accuracy, standingEffect, advisoryOnly, standingBand
+```
+
+No `truth` key is present (`hasTruth: false`); `truthObservedAt` is only a date, not a value.
+
+## State, codes and score effects
+
+- `adviceObservation` is a pure derivation; it mutates no state.
+- The band is published in both the immediate read (`observation.errorBand`) and the delivered
+  signal (`errorBand`), both observed in the fixed-seed probe.
+- Band scaling with fidelity means better hardware narrows the band but the 0.15 floor remains; see
+  [03-noise-floor.md](03-noise-floor.md).
+
+## Outcome
+
+**Verified** — `evidence: source-verified + runtime-probed`. The band is derived from published
+parameters and the reported value; the hidden draw and the hidden truth are never inputs.

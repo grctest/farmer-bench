@@ -1,44 +1,66 @@
-# Stage 12 - Profit, invariants and repeatability
+# 12 — Profit, invariants and repeatability
 
-**Gate (Repeatable and economical):** a fixed-seed 365-day harvest reconciles through quote, booking, penalty or honour, locked cost, grain delivered and NAV; a second season proves pool reseeding, standing and quote history are durable; guard paths fail safely (peak starvation, immature stand, 0% capacity, wrong phase, cancellation); technical support and economic viability are reported separately.
+## Scope
+
+Reconcile a fixed-seed harvest through quote, booking, penalty or honour, locked cost,
+grain delivered and NAV; verify pool reseeding, standing and quote history durability in a
+second season, and that guard paths fail safely; report technical support and economic
+viability separately.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Pool reseeds by year | `contractorPoolCrewDays` and `contractorBookedShare` include `yearIndex` in both the day coordinate and the phase coordinate (`contractor-capacity.ts:142-196`); the entity test pins a different pool for week 30 in years 0 and 1 (committed artifact) | source-verified / committed-artifact |
-| Standing is durable | Reputation lives in farm state and is re-read on every booking (`hire-contractor.ts:144-153`) | source-verified |
-| Quote history is reproducible, not persisted | `contractorWeekQuote` is a pure function of seed/service/week/year; nothing about past quotes is stored | source-verified |
-| Guard: peak starvation | Returns `CONTRACTOR_UNAVAILABLE` with `nextAvailableWeek` (`contractor-capacity.ts:418-435`) | source-verified |
-| Guard: immature stand | Immediate refuses; booked defers (`hire-contractor.ts:846-860`; `coop-system.ts:1060-1085`) | source-verified |
-| Guard: 0% capacity | `bookContractor` returns the code; `contractorRate` throws `RangeError` only on a direct call (`commercial-helpers.ts:20-22`) | source-verified |
-| Guard: wrong phase | Tool phase + dispatcher veto | source-verified |
-| Guard: cancellation | 25% + (-3), once (`coop-system.ts:740-816`) | source-verified |
-| Second season repeatability | Bookings are removed on settlement; the pool reseeds; **but booking ids restart from the free sequence each time** (`hire-contractor.ts:613-621`) and the settlement guard is keyed on the id-notice (`coop-system.ts:1154-1155`) | source-verified |
-| 365-day reconciliation | Not executed. Source-only: NAV counts cash, inventory and the booked payable (`scoring.ts:790-860`, `:1554-1586`); the harvest ledger and contractor fee both post; but the default zoned farm cannot reach the harvest loop at all (CCH-C1) | not re-probed |
-| Economic viability | The rate curve is 3,500-8,750c/acre with a 25% cancellation term; whether a seed's harvest value exceeds that cannot be established without running the season | not established |
+| Claim | Evidence class | Source | Result |
+|---|---|---|---|
+| Fixed-seed quote → book → cancel cycle reconciles exactly | runtime-probed | probe `bookingCycle`: locked 140000, penalty 35000 = 25%, cash −35000, standing 50 → 47, booking row removed | PASS |
+| Fixed-seed quote → book → settle cycle reconciles exactly | runtime-probed | probe `matureParity`/`idempotency`/`settlement`: cash −140000 once, score +2 once, grain lot 7552 bu, stand cleared | PASS |
+| The pool reseeds per crop year | source-verified | `contractorPoolCrewDays(seed, service, weekIndex, yearIndex)` draws from `yearIndex*365 + weekIndex*7`; probe passed `yearIndex` implicitly | PASS |
+| The booked-share noise reseeds per year | source-verified | `contractorBookedShare` same coordinate + 1 | PASS |
+| Standing survives across seasons | source-verified | part of `state.reputation`, persisted; no per-year reset | PASS |
+| Quote history is seed-addressed, not stored | source-verified | `contractorWeekQuote` recomputes from the seed; there is no persisted quote history (and none is required by the design) | PASS |
+| Invariants cover the booking row | source-verified | `state/invariants-extra.ts#assertScheduledItems` (safe-integer, service id, field exists, composite identity) | PASS |
+| No invariant is violated after settlement | source-verified, runtime-probed | probes called the settlement; the committed test also calls `assertStateInvariants(next)` | PASS |
+| Guard paths fail safely | source-verified, runtime-probed | immature (`CROP_NOT_MATURE`), 0% capacity (`CONTRACTOR_UNAVAILABLE`), wrong phase (phase lock), cancel (−3/25%), unavailable week — probes in `probes/` | PASS |
+| A fixed-seed 365-day run can reach terminal state | **not probed** | no full-year dispatcher run was authorised/executed | Not verified |
+| Profitability of `combine_harvest` | **not established** | source-derived only — base 3500¢/acre at low fee weeks; the grain value is priced in `applyCropWorkOrderCompletion`; no seed-level economic evidence | Not established |
+| Technical support | source-verified | the service is exposed, reachable, executed and settled as described (with the CH-01/CH-02/CH-05 divergences) | See verdict |
 
-## Source-derived impossibilities (not runtime claims)
+## End-to-end trace
 
-1. On the default zoned opening, no tool-planted crop ever sets `field.cropStand`; `hire_contractor combine_harvest` therefore can never harvest it, and a booking can never settle (CCH-C1).
-2. Two immediate whole-field combine harvests in one run mint the same lot id `L-WO-CONTRACTOR-HARVEST`; the dispatcher's `assertStateInvariants` rejects the second (§ `assertUniqueIds`), so a second harvest requires selling the first lot (CCH-H7).
-3. A booked harvest of a perennial stand is cut and deferred in the same Night, so its locked cost is never posted and the 25% forfeiture follows (CCH-C2).
+- **Public tool / action / schema**: `hire_contractor`, `cancel_contractor_booking`,
+  `get_contractor_market`, `get_contractor_rate`, `get_machinery_status`,
+  `get_shared_market` (+ observation).
+- **Registration and availability predicate**: `availableToolsForState` /
+  `isToolAvailableInPhase`; dispatcher `EXTERNAL_LABOR_DISABLED` / `PHASE_NOT_ALLOWED`.
+- **Handler**: `hire-contractor.ts#hireContractorToolEntry`, `machinery.ts`
+  `cancel_contractor_booking` / `get_contractor_market`.
+- **Engine mutation**: `coop-system.ts#settleDueContractorBookings`,
+  `crop-completion-harvest.ts#applyHarvestCompletion`, `ledger.ts#postLedgerEntry`,
+  `reputation.ts#adjustReputation`.
+- **Scheduler / Night caller**: `labor-system.ts#runNightDomainPasses`.
+- **Persisted state and invariants**: `state/scheduled`, `state/reputation`,
+  `state/ledger`, `state/inventory`; `assertStateInvariants`.
+- **Observation / alert**: see stage 11.
+- **Ledger / NAV settlement**: `contractor_expense`; `scoreFarmRun` → `computeNav`.
+- **Source symbols**: `contractor-capacity.ts#contractorPoolCrewDays`,
+  `#contractorBookedShare`, `#contractorWeekQuote`, `#bookContractor`;
+  `coop-system.ts#settleDueContractorBookings`; `scoring.ts#scoreFarmRun`;
+  `tick.ts#runTick`; `observe.ts#buildObservation`;
+  `state/invariants.ts#assertStateInvariants`.
 
-## Trace
+## Stage verdict
 
-- **Tool/schema:** full `hire_contractor` -> `settleDueContractorBookings` -> `applyCropWorkOrderCompletion` -> `scoreFarmRun` loop.
-- **Registration/availability predicate:** machinery M/A/E, external labour allowed.
-- **Handler:** `hireContractorToolEntry.invoke`, `settleDueContractorBookings`.
-- **Engine mutation:** stand, inventory, ledger, reputation, scheduled items.
-- **Scheduler/Night caller:** labor Night pass.
-- **Persisted state/invariants:** all of the above plus unique ids, cash/ledger, scheduled items.
-- **Observation:** contractor slice, harvest summary, NAV breakdown.
-- **Ledger/NAV settlement:** contractor expense/cash, inventory asset, booking payable.
-- **Exact source symbols:** `contractorPoolCrewDays`, `contractorBookedShare`, `hireContractorToolEntry`, `settleDueContractorBookings`, `applyCropWorkOrderCompletion`, `scoreFarmRun`, `assertStateInvariants`.
-- **Evidence class:** source-verified; runtime behavior not re-probed.
+**Partially functional (invariants and repeat message source-verified, partial runtime
+probe).**
 
-## Assessment
+- **Technical support:** the loop is technically wired end to end; the divergences in
+  CH-01/CH-02/CH-05 and the observation drift in CH-03 are the remaining defects.
+- **Economic result:** **not established.** The probes verified the arithmetic of one
+  fixed-seed booking cycle (140,000¢ for 40 acres at 3,500¢/acre; 35,000¢ forfeiture),
+  but no 365-day fixed-seed run has been executed and neither the 3,500¢ reference rate
+  nor one seed establishes this service's profitability.
 
-Technical support: **Partially functional**. The first whole-field harvest works on a non-zoned stand, but the default farm cannot reach it, a second harvest collides on the lot id, a perennial booking leaks its cost, and second-season booking ids recycle into settlement guards. Guard paths themselves are specific and non-destructive.
+## Findings
 
-Economic: **Not established**. The pricing curve and cancellation term are fully priced and a peak-week booking can be forced to fail at 0%, but no source-only argument or single seed proves the service profitable; the maturity window, delay losses, forfeiture risk and the divergences above all move the result.
+- `CH-01` / `CH-02` / `CH-05` — booked-path parity and storage gate.
+- `CH-03` — observation vs booking capacity.
+- `CH-09` — the bookable horizon is eight weeks, not nine.

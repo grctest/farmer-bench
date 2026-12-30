@@ -1,34 +1,84 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-- **Status: broken.** The sales observation slice is pruned to nothing at opening and after buying land, and `sell_land` is missing from the text prompt's 200-name tool slice.
-- Evidence: **source** + **probe** (`--seed 1`).
+## Scope
 
-## Symbols and paths
+Does `buildObservation` surface parcels, structures, growing crops and any sale
+tool before a decision?
 
-- `src/farmbench/engine/observe.ts#buildObservation` -> `src/farmbench/engine/observe-views.ts#buildObservationTail` (`salesView` at observe-views.ts:5338, returned at :6047).
-- `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (parcels :1856-1879, structures :1880-1888).
-- `src/farmbench/engine/observe-views-slices.ts#boundSalesSlices` (:82-92), `#SALES_SLICE_CHAR_BUDGET` = 900 (:48), `#SALES_SLICE_PRUNE_ORDER` (:51-69).
-- `src/farmbench/engine/observe.ts#buildObservation` opportunity slice (:726-746 `selectObservedOpportunities`, `#MAX_OBSERVED_OPPORTUNITIES` = 8 at :131, `#PERSONA_CRITICAL_OPPORTUNITY_IDS` at :134-147).
-- `src/farmbench/providers/prompt.ts#visibleToolNames` (:321-371), `#MAX_PROMPT_TOOL_NAMES` = 200 (:217).
-- `src/farmbench/engine/profit-opportunities.ts#PROFIT_OPPORTUNITIES` (`sell_structure` lever :348-352, relevance :918-921).
+## What the product is supposed to do
+
+`lat.md/land-water.md` says land value flows through `buy_land` and `sell_land`
+with closing costs and capital gains; `lat.md/tool-plumbing.md` ("Structure sale
+and build tools") says `sell_structure` is the single engine-quoted structure
+sale path; `lat.md/scoring.md` says the NAV `structures` bucket is reconciled
+through the same valuation. An agent playing this persona should be able to see
+its saleable structures and parcels (and any block on them) in the opening
+observation.
+
+## What actually happens (seed 1 dispatcher probe)
+
+`get_observation` → `data.sales.assetSales` is built in
+`src/farmbench/engine/observe-views.ts` (`slices.assetSales = { parcels, structures, machines }`).
+
+Observed on the seed-1 opening state:
+
+- `sales.assetSales.structures` returns **4 of the 6** opening structures —
+  `["barn","fuel_tank","grain_bin_hopper","machine_shed"]`. `water_system`
+  and `perimeter_fence` are dropped by `SALES_SLICE_LIMIT = 4`
+  (`src/farmbench/engine/observe-views-slices.ts`).
+- Every structure row carries `enablingTool: "get_structure_status"`, not
+  `sell_structure`. `get_structure_status` itself reports
+  `enablingTool: "repair_structure"` whenever `condition < 100`
+  (`src/farmbench/tools/registry/infrastructure.ts`, order 59.95).
+- `sales.assetSales.parcels` is **empty**: the opening farm holds only the leased
+  `home_place_40` parcel. `sell_land` is not named anywhere in the opening
+  observation (`JSON.stringify(observation).includes("sell_land") === false`).
+- `data.opportunities` has 8 levers and **none is `sell_structure`**:
+  `["sell_cull","poultry","crop","livestock_processing","herd","health","bootstrap_herd","buy_ppe"]`.
+  `sell_structure` is in `PERSONA_CRITICAL_OPPORTUNITY_IDS`
+  (`src/farmbench/engine/observe.ts`) but only `PERSONA_CRITICAL_OPPORTUNITY_SLOTS = 1`
+  slot is reserved, and `sell_cull` outranks it by relevance, so the structure
+  sale lever is crowded out of the slice.
+- Growing crops are shown on `fields`, but the parcel sale row has no
+  `blocked` / `blockReason` field, so the agent cannot see that a growing stand
+  will refuse `sell_land`.
+
+Meanwhile the structures NAV bucket is `9,659,882c`, with an
+`environmentalQuality` write-down of `-2,900,182c` for condition.
 
 ## What works
 
-- `get_observation` is available in every phase, and `get_fields`/`get_field_status` expose fields, stands and zones.
-- `get_nav_breakdown` publishes the structures bucket and both bases; probe showed `structures: 9,992,382`, `environmentalQuality: -2,859,382`, holding NAV `22,511,000`.
-- The opportunity selector reserves one persona-critical slot, so a sell-side lever is never fully starved (:726-746).
+- `sales.assetSales` still advertises the *existence* of saleable structures and
+  (once owned) parcels with `quoteCents`, `basisCents` and `netCashCents`.
+- The tool catalogue itself contains both `sell_structure` and `sell_land`, and
+  the dispatcher serves them (Stages 2 and 3).
 
-## What is broken or missing
+## What is broken or missing for an AI agent
 
-1. **The whole `sales` slice is pruned at opening.** `boundSalesSlices` deletes slices in `SALES_SLICE_PRUNE_ORDER` until the JSON is under the 900-character budget, then returns `undefined` when nothing is left. Probe on `--seed 1`: `obs.sales === undefined` at opening, even though the state has 6 structures and 4 inventory lots. The same probe after `buy_land` still returns `undefined`. So `assetSales.parcels` (the only observation that ever names `sell_land`, observe-views.ts:1877) never reaches the agent.
-2. **`sell_land` is not in the text prompt tool slice.** Probe: `Available tools:` had exactly 200 names; `sell_land` was absent, `get_profit_levers` was absent, `get_structure_status` was absent; `sell_structure` was present at index 28 and `buy_land` at 21. `visibleToolNames` front-loads alert/deadline tools and expansion/info tools; `sell_land` is neither, so it falls past the cap. A text-only agent is never told the tool exists.
-3. **The structure-sale lever is crowded out at opening and mislabelled later.** Opening probe opportunities: `[sell_cull, poultry, crop, livestock_processing, herd, health, bootstrap_herd, buy_ppe]` - `sell_structure` is not shown because `sell_cull` (relevance 23) beats it (22) for the single reserved slot. After `buy_land`, the lever does appear - but its label is "Sell owned land or a fixed asset at the engine basis quote" while its `tool` is `sell_structure` (profit-opportunities.ts:348-352). Following it with a parcel id returns `UNKNOWN_STRUCTURE`; the land tool is `sell_land`.
-4. **Structures point at the wrong enabling tool.** `assetSales.structures` rows use `enablingTool: 'get_structure_status'` (observe-views.ts:1887), and every row of `get_structure_status` says `enablingTool: 'repair_structure'` even at full condition (infrastructure.ts:499; probe confirmed all rows after a barn sale). Neither ever names `sell_structure`.
-5. **`get_profit_levers` cannot be narrowed.** The handler reads `focus` (profit-levers.ts:30), but no schema key declares it; probe `{"focus":"sell_structure"}` returned `VALIDATION_ERROR ... must NOT have additional properties`. The docs promise the focus filter, so the discovery tool's main query is unreachable.
+- The sale tools are not surfaced at the moment the decision is made: no
+  `sell_structure` in `opportunities`, no `sell_land` anywhere at opening.
+- Two of six structures are silently truncated from the observation.
+- `assetSales.structures[].enablingTool` points at a status tool whose own
+  `enablingTool` points at `repair_structure` for worn structures.
+- The parcel quote is the book quote (`parcelSaleQuoteCents`), while
+  `sell_land` quotes `revaluedLandQuoteCents` (+3%/yr); the observation
+  understates sale proceeds after year 0 and ignores the mortgage payoff and
+  outstanding rent.
+- No growing-crop block indicator on the parcel row.
 
-## Fix
+## How to fix
 
-- In `boundSalesSlices`, reserve a floor for `assetSales` (and `saleableLots`) before pruning, or split the budget per slice; a sale view that is always empty is not a bounded view.
-- Add `sell_land` to the prompt's priority set (or add a `sell_land` profit opportunity) so the text slice names it once a parcel is owned; alternatively make `sell_land` an action of a tool already in the slice.
-- Point structure rows and `get_structure_status` rows at `sell_structure` when the structure is idle (keep `repair_structure` for damaged/in-use rows), and fix the `sell_structure` lever label so it does not promise land.
-- Declare `focus` in `get_profit_levers`' schema (or delete the handler branch and the doc claim).
+1. `src/farmbench/engine/observe-views.ts` (`slices.assetSales.structures`):
+   change `enablingTool` to `sell_structure` (or add `saleEnablingTool`) and stop
+   slicing to 4 (or publish `structureCount` and paginate).
+2. `src/farmbench/engine/observe.ts` (`selectObservedOpportunities`,
+   `PERSONA_CRITICAL_OPPORTUNITY_SLOTS`): reserve more than one slot, or order
+   persona-critical levers by the scenario being audited, so `sell_structure`
+   is not crowded out by `sell_cull`.
+3. `src/farmbench/engine/observe-views.ts` (parcels block): price with
+   `revaluedLandQuoteCents` and add `blocked`/`blockReason` derived from
+   `standBlocksLandSale`, plus `mortgagePayoffCents` and
+   `outstandingRentCents`.
+4. `src/farmbench/engine/profit-opportunities.ts` (`sell_structure` entry):
+   correct `requires` (structures need no recorded cost basis to sell).
+

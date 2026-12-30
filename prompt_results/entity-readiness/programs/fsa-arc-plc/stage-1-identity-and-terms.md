@@ -1,43 +1,51 @@
-# Stage 1 — Identity and terms (`arc_plc`)
+# Stage 1 — Identity and terms
 
-**Verdict: Partially functional.** The program is `arc_plc` and all published constants are state-derived in the engine, but the agent-facing `get_programs` does not publish them (FA-03) and the ARC price authority is caller-supplied (FA-01). Evidence: **source-verified**; no runtime probe.
+**Scope.** `arc_plc` is the ARC/PLC price/revenue support payment on base acres. Verify the published constants (AGI ceiling 90,000,000¢, payment limit 12,500,000¢, base-acre factor 85%) are state-derived and exposed by `get_programs`.
 
-## Persona frame
+**Stage result: Partially functional** (constants live and state-derived; numeric terms not exposed by any readout — FA-08).
 
-Seed `1`, `standard` ruleset, default opening scenario, 365-day horizon. Recorded for comparability; no run executed.
+## Evidence matrix
 
-## Claim / evidence matrix
-
-| Claim | Source symbol | Evidence class | Gate |
+| Claim | Source symbol / file | Evidence class | Result |
 |---|---|---|---|
-| Program id is `arc_plc`; election key is `arc_plc:<ARC\|PLC>:<crop>` | `engine/programs.ts#arcPlcElection:66-75`, `#fsaEligibilityForState:1058-1061`; `tools/registry/programs.ts#apply_grant:1275` | source-verified | Exposed, Executed |
-| AGI ceiling = 90,000,000c is a live gate | `programs.ts#FSA_AGI_CEILING_CENTS:321`, `#fsaEligibility:375-377` | source-verified | Effective (basis proxy: FA-07) |
-| Payment limit = 12,500,000c is a live cap | `programs.ts#FSA_PAYMENT_LIMIT_CENTS:319`, `#plcPaymentCents:399,411`, `#arcPaymentCents:430,442` | source-verified | Effective but per-crop (FA-02) |
-| Base-acre factor = 85% is applied to both ARC and PLC | `programs.ts#FSA_BASE_ACRE_FACTOR_PCT:327`, `#plcPaymentCents:405-410`, `#arcPaymentCents:439-441` | source-verified | Effective |
-| Enrolment deadline day 30 (or day 345 in the Sep 16–Dec 11 signup window) | `programs.ts#FSA_ENROLMENT_DEADLINE_DAY:123` = `calibrated-finance.ts#FSA_DEADLINE_BASIS_DAY:320`; `fsaSignupOpen:298-306`; `fsaElectionDayFor:146-185` | source-verified | Effective |
-| Published reference prices are state-derived | `calibrated-finance.ts#FSA_CALIBRATED_REFERENCE_CENTS:278-283`; `programs.ts#FSA_PLC_REFERENCE_CENTS:307-308`; `tools/registry/programs.ts#ARC_PLC_REFERENCE_CENTS:192-193` | source-verified | Effective for PLC/readout |
-| Constants are **not** disclosed by `get_programs` | `tools/registry/observe.ts#get_programs:1378-1410` (no `agiCeilingCents`/`paymentLimitCents`/`baseAcreFactorPct`) | source-verified | **fail (FA-03)** |
-| ARC price has no state authority | `tools/registry/finance-filings.ts#record_arc_benchmark:243-245`; `programs.ts#recordArcBenchmark:1457-1475` | source-verified | **fail (FA-01)** |
+| Program identity and canonical crop key | `src/farmbench/engine/programs.ts#fsaCropKey` | source-verified | wheat→winter_wheat; corn/soybean pass through |
+| AGI ceiling = 90,000,000¢ | `src/farmbench/engine/programs.ts#FSA_AGI_CEILING_CENTS`, `#fsaEligibility` | source-verified | live gate in `fsaEligibilityForState` |
+| Payment limit = 12,500,000¢ | `src/farmbench/engine/programs.ts#FSA_PAYMENT_LIMIT_CENTS`, `#arcPaymentCents`, `#plcPaymentCents` | source-verified | applied per crop (FA-02) |
+| Base-acre factor = 85% | `src/farmbench/engine/programs.ts#FSA_BASE_ACRE_FACTOR_PCT` | source-verified | used in both payment formulas |
+| ARC guarantee 86% / max payment 10% | `#ARC_REVENUE_GUARANTEE_PCT`, `#ARC_MAX_PAYMENT_PCT` | source-verified | used in `arcPaymentCents` |
+| Enrolment day 30 | `#FSA_ENROLMENT_DEADLINE_DAY` (= `FSA_DEADLINE_BASIS_DAY` = 30) | source-verified | enforced by `apply_grant` |
+| Acreage-report day 137 | `#FSA_ACREAGE_REPORT_DEADLINE_DAY` | source-verified | enforced by `file_acreage_report` and `postFsaArcPlc` |
+| Payment day 215 | `#FSA_PAYMENT_DAY` | source-verified | `postFsaArcPlc` gate |
+| Spot-check tolerance 5% | `#FSA_ACREAGE_SPOT_TOLERANCE_PCT` | source-verified | used by `postFsaArcPlc`; readout hardcodes 5 (FA-06) |
+| Duplicate calibrated table | `src/farmbench/engine/calibrated-finance.ts#FSA_CALIBRATED_RULES` | source-verified | same values, unused → drift risk (FA-07) |
+| Constants exposed by `get_programs` | `src/farmbench/tools/registry/observe.ts` (`get_programs`) | source-verified | **not exposed** (FA-08) |
 
 ## Complete trace
 
-- **Public tool / action & exact schema.** `get_programs` (`observe.ts:1304`, domain `observe`, action `get_programs`, phase `*`, generated/read-only schema; description at `:1308-1309`) is the identity/terms read. `record_arc_benchmark` (`finance-filings.ts:207`, domain `finance`, action `record_arc_benchmark`, phase `M/A/E`, generated schema; committed-artifact key set includes `crop`, `yields`, `yieldsBuPerAcre`, `price`, `priceCentsPerBu`). `apply_grant` (`programs.ts:506`, domain `programs`, action `apply`, phase `M/A/E`, hand-written `schemaWithExtraArgs('apply_grant','programs',{approved,strict})` at `:512-515`, which merges generated keys plus the two extras).
-- **Registration / availability predicate.** All three are single-registered (name grep); `registry.ts#TOOL_REGISTRY:844-905` builds the immutable catalog and `TOOL_BY_NAME:908-917` throws on duplicate names. `providerVisibleTools:968-970` admits them (`placeholder !== true`, `agentSafe !== false`); `availableToolsForState:1054-1088` exposes them with no additional predicate beyond phase (`M/A/E` mutations, `*` read).
-- **Handler.** `get_programs.invoke` (`observe.ts:1310-1411`) derives `fsaPrograms` from applications that start with `arc_plc:` (`:1316-1329`), calls `fsaEligibilityForState` and `fsaPaymentReadout` per crop (`:1331-1333`), and emits deadlines (`:1346-1362`). It publishes **no named constants** (`:1378-1410`).
-- **Engine mutation.** None at this stage. `recordArcBenchmark` (referenced for the price authority) writes `programsState.funds['fsa_arc_benchmark_<crop>']` and `arc_base:` application keys (`programs.ts:1480-1493`).
-- **Scheduler / Night caller.** Not applicable at Stage 1; payment runs at Night (Stage 5).
-- **Persisted state & invariants.** Constants are module-level values in `programs.ts` and `calibrated-finance.ts`; no per-run state. `programsState.funds`/`applications` carry benchmark state; `ledger.ts` generic posting/once-key invariants (`:470-479`) are the only structural guards found — there is no FSA-specific invariant.
-- **Observation / alert.** `get_programs` is the only program read; `buildObservation` (`observe.ts:4013+`) has no FSA identity/terms slice (FA-06).
-- **Ledger / NAV settlement.** None at this stage.
-- **Exact source symbols.** `programs.ts#arcPlcElection`, `#FSA_AGI_CEILING_CENTS`, `#FSA_PAYMENT_LIMIT_CENTS`, `#FSA_BASE_ACRE_FACTOR_PCT`, `#FSA_ENROLMENT_DEADLINE_DAY`; `calibrated-finance.ts#FSA_CALIBRATED_REFERENCE_CENTS`, `#FSA_DEADLINE_BASIS_DAY`, `#fsaSignupOpen`; `observe.ts#get_programs`; `finance-filings.ts#record_arc_benchmark`.
-- **Evidence class.** Source-verified for all rows; committed-artifact only for the declared provider key set.
+- **Public tool / action:** `get_programs` (`domain: observe`, `action: get_programs`, `phase: '*'`) — always provider-visible, no `available` predicate; reads `state.programsState.applications` and derives `fsaPrograms` only for crops with an `arc_plc:` entry (`fsaCropKey` of the entry's third segment).
+- **Schema:** `get_programs` takes no economic input; returns `{...programsState, programs:[...]}` including per-crop `eligible`, `eligibilityReasons`, `baseAcres`, `filedAcreage`, `payment` (from `fsaPaymentReadout`), `deadlines` (election/acreage/payment with `enablingTool`), `signupWindow`, `enablingTools`.
+- **Registration / availability:** single registry entry in `observeToolEntries`; `phase: '*'`; no placeholder; no state predicate, so reachable in every phase.
+- **Handler → engine:** `observe.ts` `get_programs.invoke` → `fsaEligibilityForState(state, crop, fsaYearIndex)` and `fsaPaymentReadout(state,{crop})`.
+- **Scheduler/Night caller:** none for the read path.
+- **Persisted state / invariants:** read-only; `assertProgramsState` (`src/farmbench/engine/state/invariants-extra.ts`) validates unique application keys and finite non-negative funds.
+- **Observation / alert:** deadlines published only when an election exists (see stage 7).
+- **Ledger / NAV:** none; payment settles at Night (stage 5).
+- **Evidence class:** `source-verified`.
 
-## Gates
+## Constants — exact source
 
-- **Exposed / Reachable:** pass — tools are single-registered, phase-visible and predicate-free.
-- **Executed / Effective:** partial — constants are live in engine computation, but terms are hidden from the agent (FA-03) and the ARC price is caller-controlled (FA-01).
-- **Observable / recoverable:** fail for terms disclosure (FA-03).
-- **Settled / durable:** not applicable.
-- **Repeatable / economical:** not verifiable (no run; see Stage 8).
+- `FSA_AGI_CEILING_CENTS = 90_000_000` (`programs.ts`); mirrored by `FSA_CALIBRATED_RULES.agiLimitCents = 90_000_000` (`calibrated-finance.ts`).
+- `FSA_PAYMENT_LIMIT_CENTS = 12_500_000`; mirrored by `FSA_CALIBRATED_RULES.paymentCapCents = 12_500_000`.
+- `FSA_BASE_ACRE_FACTOR_PCT = 85`; mirrored by `FSA_CALIBRATED_RULES.baseAcreFactorPct = 85`.
+- `ARC_REVENUE_GUARANTEE_PCT = 86`, `ARC_MAX_PAYMENT_PCT = 10`; mirrored in `FSA_CALIBRATED_RULES`.
+- `FSA_ENROLMENT_DEADLINE_DAY = FSA_DEADLINE_BASIS_DAY = 30`; `FSA_ACREAGE_REPORT_DEADLINE_DAY = 137`; `FSA_PAYMENT_DAY = 215`; `FSA_ACREAGE_SPOT_TOLERANCE_PCT = 5`.
+- Signup window: `FSA_CALIBRATED_RULES.signupStartDay = 259` (Sep 16), `signupEndDay = 345` (Dec 11); `fsaSignupOpen(day)` is the predicate and `fsaElectionDeadlineFor(day)` returns 345 inside the window, else 30.
 
-Open findings on this stage: FA-01 (High), FA-02 (High), FA-03 (Medium), FA-07 (Low). Fixes and regressions in `findings-and-fixes.md`.
+## Exposure gap
+
+`get_programs` returns no numeric terms: no `agiCeilingCents`, `paymentLimitCents`, `baseAcreFactorPct`, `arcRevenueGuaranteePct` or `arcMaxPaymentPct`. A grep for these symbols across `src/farmbench/tools/` yields zero hits, so no tool publishes them (FA-08). An agent can observe `eligible:false` with `AGI_CEILING_EXCEEDED` in `reasons` but cannot read the threshold.
+
+## Terminology / doc check
+
+`lat.md/information-programs.md` describes the eligibility rules and calibrated tables accurately at the level of "checked by `fsaEligibility`" and lists the calibrated constants; it does not promise a numeric terms block in `get_programs`, so the code/doc match, but the audit expectation of exposure fails.
+

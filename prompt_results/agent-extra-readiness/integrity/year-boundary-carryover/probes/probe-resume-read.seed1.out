@@ -1,0 +1,45 @@
+{
+  "seed": "1",
+  "orientation": {
+    "pauseCode": "OK",
+    "pausedOrder": {
+      "id": "WO-001",
+      "status": "paused_operator",
+      "pausedDay": 360,
+      "pausedYearIndex": 0,
+      "machineId": "row_crop_tractor_150"
+    },
+    "clockAfterJump": {
+      "yearIndex": 1,
+      "day": 16,
+      "phase": "evening"
+    }
+  },
+  "readBack": {
+    "workOrderId": "WO-001",
+    "allowed": false,
+    "action": "cancel",
+    "decisionCode": "WEATHER_WINDOW_CLOSED",
+    "reason": "paused 21 days, past the 21-day cap",
+    "sunkCostCents": 0,
+    "autoCancelPausedDays": 21
+  },
+  "nightPlan": {
+    "tool": "get_night_resume_plan",
+    "phase": "evening",
+    "declaredPhase": "N",
+    "enablingTool": "advance_one_day"
+  },
+  "resumeAttempt": {
+    "code": "WEATHER_WINDOW_CLOSED",
+    "data": {
+      "workOrderId": "WO-001",
+      "action": "cancel",
+      "reason": "paused 21 days, past the 21-day cap",
+      "sunkCostCents": 0
+    },
+    "orderStatus": "cancelled",
+    "orderPausedReason": "paused 21 days, past the 21-day cap",
+    "orderMachineId": null
+  }
+}

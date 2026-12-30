@@ -1,51 +1,49 @@
-# Stage 5 — Published constants
+# Constants
 
-Question: are `AUCTION_BASE_COMMISSION_BPS` and `AUCTION_RESERVE_FRACTION` actually consumed by the
-sale path?
+## Scope
 
-| Constant | Value | Definition site | Live consumer | Verdict |
-|---|---|---|---|---|
-| `AUCTION_BASE_COMMISSION_BPS` | 200 | `src/farmbench/engine/livestock-processing.ts:45` | `auctionFeeSchedule` (`:549`) → auction branch `feeSchedule` (`registry-livestock-depth.ts:388`) and sell path (`registry-livestock.ts:2816`) | **Consumed.** Commission 11c on the 538c probe = `round(538×200/10000)`. |
-| `AUCTION_YARDAGE_CENTS_PER_HEAD` | 150 | `livestock-processing.ts:48` | `auctionFeeSchedule` (`:555`) → same two callers | **Consumed.** Probe yardage 150c/head. |
-| `AUCTION_BID_SPREAD_FRACTION` | 0.16 | `livestock-processing.ts:42` | `auctionSpreadFractionForState` (`:466`, live ring) and `auctionBidsFromPrice` (`:1186`, quote) | **Consumed.** Probe `appliedBidSpreadFraction` 0.136 at standing 70. |
-| `AUCTION_RESERVE_FRACTION` | 0.85 | `src/farmbench/tools/livestock/registry-livestock-depth.ts:89` (**module-private, not exported**) | reserve computation (`registry-livestock-depth.ts:421-423`) | **Consumed but self-defeating** (see below). |
-| `AUCTION_SHRINK_PCT` | 2.5 | `registry-livestock-depth.ts:88` (module-private) | `auctionSale({shrinkPct})` (`:430`) | **Consumed.** Probe shrink 13c = `round(538×2.5%)`. |
-
-## The reserve fraction
-
-`AUCTION_RESERVE_FRACTION` is consumed:
-
-```ts
-const reserveCentsPerHead = Math.round(
-  welfareAdjustedAuctionBaseCentsPerHead * AUCTION_RESERVE_FRACTION,
-);
-```
-
-but the same `welfareAdjustedAuctionBaseCentsPerHead` centres the bid ladder
-(`auctionBidsForState` → `auctionBidsAtSpread`). With `AUCTION_BID_SPREAD_FRACTION = 0.16` and
-`auctionSpreadFractionForState ≤ 0.16`, the lowest possible bid is `base × (1 − 0.5×0.16) = 0.92 × base`,
-which is always above `0.85 × base`. The reserve therefore cannot reject any ladder the ring produces.
-That is documented further in [06-reserve-failure.md](06-reserve-failure.md).
-
-Two further mismatches:
-
-- The docs (`lat.md/tool-plumbing.md`) call `AUCTION_RESERVE_FRACTION` "0.85 of book value" and
-  "engine-owned". It is neither: it is a private local in the tool registry, and it is 0.85 of the
-  catalog-derived *bid centre*, not of the herd's ledger book value. Probe: herd book is 800c/head,
-  winning bid 538c, reserve ≈ 457c → the reserve clears at 57% of book.
-- Because it is not exported, no quote, observation or lens can show the same reserve without
-  re-deriving it, which is how orientation ended up with no reserve guidance.
+Are `AUCTION_BASE_COMMISSION_BPS` and `AUCTION_RESERVE_FRACTION` actually consumed by the sale path?
 
 ## Verdict
 
-Commission, yardage, shrink and spread constants are genuinely consumed. The reserve fraction is
-consumed but is defined in the wrong layer, described inaccurately, and set so low relative to the
-ladder that it can never fail.
+**Yes for the mechanics, with one doc-anchor problem.** Both constants reach the live
+settlement and change the result. `AUCTION_RESERVE_FRACTION` is, however, a module-private
+`const` in `registry-livestock-depth.ts`, even though `lat.md` references it as a published
+symbol (`tool-plumbing#AUCTION_RESERVE_FRACTION`).
 
-## Fix
+## Source trace (source-verified)
 
-- Move `AUCTION_RESERVE_FRACTION` and `AUCTION_SHRINK_PCT` beside the other auction constants in
-  `src/farmbench/engine/livestock-processing.ts` and export them.
-- Base the reserve on the persisted book basis (`herd.valueCents / herd.head`) or accept an
-  agent reserve bounded by a published band; return the applied reserve in `AuctionResult`.
-- Update `lat.md/tool-plumbing.md` so "book value" is not claimed when the code uses the bid centre.
+| Constant | Definition | Consumer | Effective |
+|---|---|---|---|
+| `AUCTION_BASE_COMMISSION_BPS` | `src/farmbench/engine/livestock-processing.ts:91` = 200 | `auctionFeeSchedule` (`:581-590`) → `registry-livestock-depth.ts:389` → `auctionSale` `commissionBps` → `cullSettlementCents` | yes — probe commission 11¢ on 538¢ = 200 bps |
+| `AUCTION_RESERVE_FRACTION` | `src/farmbench/tools/livestock/registry-livestock-depth.ts:90` = 0.85 (module-private) | `registry-livestock-depth.ts:422-423` → `reserveCentsPerHead` | yes, but unreachable as a miss (see stage 6) |
+| `AUCTION_SHRINK_PCT` | `registry-livestock-depth.ts:89` = 2.5 (module-private) | `registry-livestock-depth.ts:431` → `auctionSale shrinkPct` | yes — probe shrink 13¢ on 538¢ = 2.4 % |
+| `AUCTION_YARDAGE_CENTS_PER_HEAD` | `engine/livestock-processing.ts:94` = 150 | `auctionFeeSchedule` → `registry-livestock-depth.ts:389` | yes — 150¢/head |
+| `AUCTION_BID_SPREAD_FRACTION` | `engine/livestock-processing.ts:43` = 0.16 | `auctionBidsFromPrice`, `auctionSpreadFractionForState` | yes — live spread 0.136 (standing 70) |
+
+Documented claims that match the code:
+
+- `lat.md/livestock-systems.md` (`Movement, processing, and reportables`) — "`AUCTION_BASE_COMMISSION_BPS`
+  is `200` with `150` cents/head yardage". Matches.
+- `lat.md/tool-plumbing.md` (`Livestock sales and processing`) — "`AUCTION_RESERVE_FRACTION`
+  (0.85 of book value) and `AUCTION_SHRINK_PCT` (2.5) are engine-owned while caller
+  bid/reserve/commission/shrink values are echoed as ignored". Matches behaviour.
+
+## Defects
+
+- `AUCTION_RESERVE_FRACTION` is not exported, so the `lat.md` anchor
+  `[[src/farmbench/tools/livestock/registry-livestock-depth.ts#AUCTION_RESERVE_FRACTION]]`
+  names a private symbol.
+- `AUCTION_SHRINK_PCT` is defined in the tool module instead of the engine; the engine
+  constant `AUCTION_BASE_COMMISSION_BPS` is in `engine/livestock-processing.ts`, so fee
+  constants are split across layers.
+- The reserve constant is never surfaced to the agent (see stage 1).
+
+## Fixes
+
+- Export `AUCTION_RESERVE_FRACTION` and `AUCTION_SHRINK_PCT` from
+  `src/farmbench/tools/livestock/registry-livestock-depth.ts` (or better, move all four
+  auction constants to `engine/livestock-processing.ts` and export them).
+- Add a `reserveCentsPerHead`/`reserveBasis` echo on the auction result so the applied
+  `0.85 × book` is observable.
+- Add a unit test that pins `AUCTION_RESERVE_FRACTION` against the live handler result.

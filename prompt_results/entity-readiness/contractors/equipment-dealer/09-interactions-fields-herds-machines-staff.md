@@ -1,49 +1,48 @@
-# Stage 9 - Interaction with fields, herds, machines and staff
+# Stage 9 — Interaction with fields, herds, machines and staff
 
-Fixed evidence parameters: seed `farmbench-audit-equipment-dealer-01`, ruleset `realism_v1` (difficulty `standard`, observability `full`), opening `buildStartingState`, horizon 365 days / 1,460 ticks. Source-only; runtime **not re-probed**. Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+**Stage verdict:** Fully functional (source-verified; not runtime-probed).
 
-## Scope
-
-Do dealer advice and purchases touch only machine inventory, cash and work-order capacity (not field or herd biology)? Does a delivered machine become a usable asset bound to work orders? Is there a hidden labour gate, and is the conflict flag visible at the point of choice?
+The dealer path touches the machine fleet, cash and work-order capacity. It
+never touches field or herd biology. A delivered machine is counted in
+`capacityResourcesForState` and may be bound to work orders; an undelivered one
+is not. The T2/T3 purchase gate requires `equipment_training` on the operator
+record (or a persisted `operatorQualifiedTiers` entry) and names
+`manage_workforce` `certify` in the refusal; there is no other hidden labour
+gate. The seller-conflict flag is visible in `get_machinery_status`, in every
+`get_advice` response, and in the provider declarations before the buy call.
+Herd-referenced machines cannot be sold or auctioned through any dealer outlet.
 
 ## Evidence matrix
 
-| Seam | Public tool/action and exact schema | Registration and availability predicate | Handler and engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV settlement | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| Purchase touches machines and money only | `buy_machine` | phase `M/A/E` | appends one `MachineState`, posts the purchase, writes the order marker and purchase sequence, adds owner hours, records covenant capex | none directly | `machinery.machines`, `ledger`, `finance`, `programsState.applications/funds`, `extendedSystems.wellbeing`; no fields/herds/livestock writes | result includes machine and financing | balanced posting | `src/farmbench/tools/registry/machinery.ts#buy_machine` (1250-1310) | source-verified |
-| Delivered asset usable | work-order create/activate/dispatch | scheduler domain | `machineCapabilityVerdict` requires `machineDelivered`, not laid up, lease current, grain tank not full; `configure_machine` requires delivered | `src/farmbench/engine/scheduler/index.ts#runScheduler` | work order binds `machineId`; machine can be bound | capacity readout | work costs post | `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` (112, 234, 681), `src/farmbench/tools/registry/machinery-configure.ts#configure_machine` (116) | source-verified |
-| Labour gate | `buy_machine`, `get_advice` | phase gates | 0.25 owner-hours each, capped at 16 worked hours/day; refusal `NO_OPERATOR` names worked/requested/limit; buy result returns `ownerHours` | wellbeing advances at Night | `extendedSystems.wellbeing.workedHoursToday`; no invariant asserts the cap | result field | hours are unpriced for the owner (`OWNER_LABOR_COST_CENTS_PER_HOUR` 0) | `src/farmbench/tools/registry/machinery.ts#buy_machine` (1046-1057), `src/farmbench/tools/registry/info-advice.ts` (499-510), `src/farmbench/engine/equipment-acquisition.ts#EQUIPMENT_ACQUISITION_OWNER_HOURS` (23-28) | source-verified |
-| Options reach field work | `buy_machine { options }` | declared | option weight stamps `configure.implementWeightKg`, read by the planting compaction path; installed ids persist | planting work orders | `machine.configure`; invariants bound weight | status `installedOptions` | option price in purchase | `src/farmbench/engine/machinery.ts#machineWeightFuelUpliftPct` (1320-1337), `src/farmbench/tools/registry/machinery.ts#buy_machine` (1211-1222) | source-verified |
-| Calibration reaches work orders | `calibrate_equipment`, purchase kit | `M/A/E` | `calibrationDays` feeds verification findings and fuel uplift | verification + Night machinery | machine stamp | `calibrationDays`, `nextDueDay` | fuel cost | `src/farmbench/engine/verification.ts#verificationResourcesForOrder` (166-210), `src/farmbench/engine/machinery-system.ts#regimeFuelUplift` (978-1018) | source-verified |
-| Repair touches staff and orders | `repair_machine` | `M/A/E` | consumes yard labour or worker pay, posts repair, pauses/resumes orders via `repairResumeWorkOrderIds` | Night completion resumes exactly the stamped ids | machine `repairResumeWorkOrderIds`; once-key | `repairQuote`, `labour` | repairs debit / cash + inventory credit | `src/farmbench/tools/registry/machinery-repair.ts#repair_machine` (303-330, 415-456), `src/farmbench/engine/machinery-system.ts#completeReadyRepairs` (1049-1109) | source-verified |
-| Conflict at point of choice | `get_machinery_status` | phase `*` | returns `sellerConflict: true`; prompt cheat-sheet line 155 repeats it at `buy_machine` | none | none | visible before purchase | none | `src/farmbench/tools/registry/machinery.ts#get_machinery_status` (671-673), `src/farmbench/providers/prompt.ts` (155) | source-verified (committed-artifact: ED-09) |
+| Gate | Public tool/action and exact schema | Registration and availability predicate | Handler | Engine mutation / persisted state | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Delivered machine is usable | `buy_machine` returns `delivered`; `get_machinery_status` returns `delivered`, `availableDay`; work-order tools accept `machineId` | `buy_machine` M/A/E; work orders phase-gated | `capacityResourcesForState` filters `machineDelivered`; work-order activation also checks it | Machine persisted; serviceable count changes when it arrives | `MACHINE_DELIVERED` notice; status delivered flag | The asset is counted in NAV from purchase (resaleValueCents) | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`; `src/farmbench/tools/registry-work-order-activation.ts` | source-verified |
+| Tier qualification gate | `buy_machine` returns `TIER_NOT_QUALIFIED` with `enablingTool: 'manage_workforce'`, action `certify`, certification `equipment_training` | `machineTierAllowedFor` reads `state.machinery.operatorQualifiedTiers` and employed workers' `certifications` | T2/T3 refused without a trained operator; no other labour gate | No mutation on refusal | Explicit enabling path | No charge | `src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor`; `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | source-verified |
+| No hidden field/herd mutation | `buy_machine` / `get_advice` / `repair_machine` / auction tools | n/a | These handlers do not read or write `state.fields` biology, crops, or `state.livestock` health; herd references are read only to block selling a bound machine | Handled by other domains | n/a | n/a | `src/farmbench/tools/registry/machinery.ts`, `src/farmbench/tools/registry/machinery-auction.ts`, `src/farmbench/tools/registry/info-advice.ts` | source-verified |
+| Herd binding gates | `sell_machine`, `list_machine_auction`, `relist_machine_auction` | Same tools | `herdsReferencingMachine` → `MACHINE_IN_USE` with `enablingTool: 'manage_dairy'` | None | Specific code and roles | No sale cash | `src/farmbench/engine/machinery.ts#herdsReferencingMachine`; `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries` | source-verified |
+| Conflict visible at point of choice | `get_machinery_status` returns `sellerConflict`; `get_advice` returns `conflictOfInterest`; prompt declarations include `sellerConflict` | `get_machinery_status` phase `*` | Reads `adviceSource('equipment_dealer').sellsRecommendation` | None | `sellerConflict`, `conflictOfInterest`, `sources[].conflictOfInterest` | n/a | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/engine/info-network.ts#PUBLISHED_ADVICE_SOURCES`; `src/farmbench/providers/prompt.ts#buildDayPrompt` | source-verified |
+| Work-order capacity reflects fleet | `get_action_capacity` | Phase-gated read | `capacityResourcesForState` uses the delivered, serviceable fleet | Capacity readout changes after delivery | `get_action_capacity` | n/a | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` | source-verified |
 
-## Full trace
+## Trace
 
-1. A dealer purchase writes only the machine array, the ledger/finance projection, the order marker/funds, owner hours and covenant capex. No field, crop stand or herd is touched - the dealer is a machinery-and-money counterparty.
-2. Once delivered, the machine participates in work orders through the scheduler's capability verdict, and its options and calibration feed the planting and verification paths.
-3. Owner hours (0.25 per advice read and per purchase) are a real labour gate at 16h/day; it is named in the refusal and in the buy result, though not in the tool description. It is not hidden state.
-4. The conflict flag is returned by `get_machinery_status` in every phase and repeated in the prompt at the buy choice.
-5. Repair pauses and resumes exactly the persisted order ids; yard repair consumes a stocked part and crew hours.
+1. `buy_machine` acquires the machine (applying tier and option gates) and
+   persists the availability date. The machine enters `state.machinery.machines`.
+2. `capacityResourcesForState` counts only machines that are delivered,
+   serviceable, not out of service and not laid up; `machineTierAllowedFor`
+   does not consume worker labour.
+3. Work-order activation and dispatch refuse to bind undelivered machines; once
+   delivered, the same machine can be bound.
+4. Herd-bound machines are read-only to the dealer sale/auction paths, and the
+   dealer's `sellerConflict` is exposed before any purchase.
+5. The dealer does not write to field/crop biology or herd health.
 
-## Gate verdicts
+## Defects touching this stage
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | **Pass** | Machine, option and labour fields are all returned. |
-| Reachable | **Pass** | No hidden prerequisite. |
-| Executed | **Pass (source-verified)** | Real state writes and resume list. |
-| Effective | **Pass** | Delivered machines bind; options and calibration change work outcomes. |
-| Observable/recoverable | **Pass** | Status, notices and enabling tools; one gap: undelivered machines can still be repaired (EQD-14). |
-| Settled/durable | **Pass (source-verified)** | Machine and resume list persist. |
-| Repeatable/economical | **Partial** | Repeat purchase after sale works; economics are stage 12. |
+- None. No hidden labour gate blocks a correct purchase once the operator is
+  trained; the tier refusal names the enabling tool and certification.
 
-## Findings touched
+## Evidence class
 
-- EQD-14 (Low): undelivered machines accepted by repair/calibration/sale.
-- EQD-05 (Medium): calibration kit path.
-- EQD-07 (Medium): recommendation not contextual.
+`source-verified`. The existing ED-09 conflict-visibility test is a
+`committed-artifact`; not executed.
 
-## Verdict
-
-**Pass with caveats** (source-verified). The dealer touches machines, cash, work-order capacity and staff hours only, a delivered machine is usable, the labour gate is explicit, and the conflict is visible. No runtime claim is made.

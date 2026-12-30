@@ -1,50 +1,70 @@
-# Stage 6 - Pricing and reputation
+# Stage 6 — Pricing and reputation
 
-Fixed evidence parameters: seed `farmbench-audit-equipment-dealer-01`, ruleset `realism_v1` (difficulty `standard`, observability `full`), opening `buildStartingState`, horizon 365 days / 1,460 ticks. Source-only; runtime **not re-probed**. Labels: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+**Stage verdict:** Partially functional (source-verified; not runtime-probed).
 
-## Scope
-
-Do quote amounts come from `equipmentDealerQuote` and `dealerRepairQuoteCents` rather than the caller? Are auction and relist fees charged exactly? Is the dealer-financing equipment loan 800 bps prime plus rating spread over 1,095 days? Can the seller conflict override price, or standing mint a discount?
+Caller-supplied prices are ignored everywhere they could touch economics:
+`equipmentDealerQuote` lists and echoes them in `ignoredArgs`, `sell_machine`
+re-echoes them, `repair_machine` has no price argument at all, and auction
+reserve is the only caller price but only gates settlement. Purchase prices come
+from the catalog row plus `MACHINE_FACTORY_OPTIONS`; repair prices come from
+`machineRepairQuote` → `dealerRepairQuoteCents` → `repairQuoteCents`; auction
+and failed-sale fees come from `auctionSettlement` and
+`AUCTION_RELIST_COST_CENTS`; financing comes from
+`dealerFinancingTerms` → `creditRateBps('dealer_financing', rating,
+DEFAULT_PRIME_PCT)` over `CREDIT_PRODUCT_TERM_DAYS.dealer_financing = 1095`.
+The created `equipmentDealerQuote` is *not* the actual purchase/repair charge
+authority and its recommendation can disagree with the purchase (EQD-01); a
+D-rated farm sees a C-rated financing quote that underwriting would refuse
+(EQD-04).
 
 ## Evidence matrix
 
-| Seam | Public tool/action and exact schema | Registration and availability predicate | Handler and engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation/alert | Ledger/NAV settlement | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| New/used purchase price | `buy_machine` | phase `M/A/E` | `costCents = (used ? used_price_cents : purchase_price_cents) + factoryOptionsAdjustments(ids).priceCents`; nine price-like caller keys are echoed, never read | none | `purchaseCostCents` on the machine; ledger debit `equipment` = cost | `purchasePriceCents` returned | one balanced `equipment`/`cash` posting (or loan-funded) | `src/farmbench/tools/registry/machinery.ts#buy_machine` (866-878, 890-892, 1250-1267) | source-verified (committed-artifact: `tests/dealer-quote.test.ts`) |
-| Dealer quote authority | `equipmentDealerQuote` | exported engine helper | returns catalog new/used price, `dealerRepairQuoteCents`, relist constant and financing; ignores caller price keys | none | none | echoed as `dealerQuote` | **not settled by any caller** - the purchase posts its own price | `src/farmbench/engine/quote.ts#equipmentDealerQuote` (57-120) | source-verified (EQD-01) |
-| Repair price | `repair_machine` | phase `M/A/E` | `machineRepairQuote` -> `dealerRepairQuoteCents(machine, gain, express)` for the dealer labour leg; yard is half plus stocked part | machinery Night pass resumes paused orders on repair completion | `repairQuote` record on the machine; once-key `repairLedgerOnceKey`; invariants after | `chargedQuoteCents`, `publishedQuoteCents`, `quoteNote` | `repairs` debit = parts + labour; cash credit = labour; inventory credit = parts | `src/farmbench/engine/machinery.ts#dealerRepairQuoteCents` (1062-1072), `#machineRepairQuote` (1129-1172), `src/farmbench/tools/registry/machinery-repair.ts#repair_machine` (57) | source-verified |
-| Auction sale/fees | `settle_machine_auction` | phase `M/A/E` | hammer from `auctionRealisedGrossCents`; on success `auctionSettlement` nets 3% commission and 15,000c transport; on reserve failure posts 7,500c once and stamps `relistCostCents`; relist posts nothing | none | `machineAuctions[]`; `assertAuctionSeams` bounds ids and cents | result publishes gross, commission, transport, proceeds, gain/loss, `relistFeeCents` | cash proceeds; equipment credit; gain/loss balancing entry | `src/farmbench/engine/machinery.ts#auctionSettlement` (2106-2125), `#AUCTION_RELIST_COST_CENTS` (1829), `src/farmbench/tools/registry/machinery-auction.ts#settle_machine_auction` (130-386), `#relist_machine_auction` (388-512) | source-verified (committed-artifact: `tests/dealer-quote.test.ts`) |
-| Dealer-financing rate/term | `buy_machine { financed:true }` and `request_credit { product:'dealer_financing' }` | `M/A/E` / `M/A/E` | rate `creditRateBps('dealer_financing', rating, DEFAULT_PRIME_PCT)` = `800 bps +` A 250 / B 400 / C 600; term `CREDIT_PRODUCT_TERM_DAYS.dealer_financing = 1095`; `issueTermLoan` then applies `lenderStandingTermFactor` | Night `interestAccrualNight` capitalizes daily; `serviceDueTermLoans` repays at maturity | `TermLoanState` persisted; ledger `term_loan` must equal loan balances | loan id, rate, term, due date returned | interest debit/term_loan credit nightly; repayment debit/credit | `src/farmbench/engine/credit.ts#creditRateBps` (893-899), `#RATING_SPREAD_PCT` (81-85), `#DEFAULT_PRIME_PCT` (909), `#CREDIT_PRODUCT_TERM_DAYS` (817-828), `src/farmbench/engine/finance.ts#issueTermLoan` (435-496), `#accrueTermLoanInterest` (513-569) | source-verified (committed-artifact: ED-05 rate test) |
-| Caller cannot set price | `buy_machine`, auction, repair | closed schemas | price keys are echoed in `ignoredArgs`; `validateToolArgs` admits only echoed known keys | none | none | `ignoredArgs` | none | `src/farmbench/runner/tool-validation.ts#ECHOED_SOURCE_ARG_KEYS` (112-116), `#CALLER_ATTESTATION_ARG_KEYS` (77-95) | source-verified |
-| Seller conflict and standing | purchase terms | dealer not in `COUNTERPARTY` | conflict changes advice quality only; catalog price is not standing-scaled; financing rate is standing-scaled by the lender factor at issue | none | neutral dealer score 50 | conflict flag | no price override | `src/farmbench/engine/info-network.ts#adviceConflictDiscount` (479-482), `src/farmbench/engine/credit.ts#lenderStandingTermFactor` (902-905) | source-verified (EQD-04, EQD-15) |
+| Gate | Public tool/action and exact schema | Registration and availability predicate | Handler | Engine mutation / persisted state | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Caller price rejection | `buy_machine`, `sell_machine`, `list_machine_auction` accept price-like keys in schema fallback; `equipmentDealerQuote` ignores `priceCents`, `price_cents`, `price`, `rateBps`, `rate_bps`, `rate`, `newPriceCents`, `usedPriceCents`, `relistFeeCents`, `repairQuoteCents` | Phase `M/A/E` for the mutating tools | `ignoredArgs = IGNORED_PRICE_KEYS.filter(...)`; `buy_machine` adds forged `machineId`; `sell_machine` uses `IGNORED_SELL_MACHINE_PRICE_KEYS` | No caller price enters state | Ignored keys returned in `ignoredArgs` | No effect | `src/farmbench/engine/quote.ts#equipmentDealerQuote`; `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries` | source-verified |
+| Purchase price | `buy_machine` | Tier gate; cash/financing checks; horizon gate | `costCents = (used ? used_price : purchase_price) + factoryOptionsAdjustments.priceCents`; posting `equipment` debit / `cash` credit | Machine persists `purchaseCostCents`, `fullConditionValueCents`, `resaleValueCents`, options, calibration | `purchasePriceCents`, `optionsPriceCents`, `dealerQuote`, `ignoredArgs` | One balanced posting; loan proceeds credit cash then the purchase debits it back | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/engine/machinery.ts#MACHINE_FACTORY_OPTIONS`, `#factoryOptionsAdjustments` | source-verified |
+| Repair price | `repair_machine` (`machineId`, `conditionGain`, `vendor: dealer|yard`, `workerId`, `express`; Typed closed schema) | Phase `M/A/E`; yard needs worker skill ≥ 0.5 and stocked `spare-parts` | `machineRepairQuote` → `dealerRepairQuoteCents` (NAV-consistent basis) → `repairQuoteCents`; yard halves the quote plus parts; express ×1.5 | `repairMachine` condition write, `readyTick`, `repairVendor`, `repairResumeWorkOrderIds`; once-keyed ledger | `repairQuote` record in response; `REPAIR_ALREADY_PENDING`/`ALREADY_SETTLED` refusal | Labour leg posts to cash/repairs, parts leg to inventory credit | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`; `src/farmbench/engine/machinery.ts#dealerRepairQuoteCents`, `#machineRepairQuote`, `#repairQuoteCents` | source-verified |
+| Auction/relist fees | `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction`; reserve optional integer | Phase `M/A/E`; lien/herd/work-order gates | `auctionSettlement` applies 3% commission + 15,000c transport; failed reserve posts 7,500c once (`auction-failed-fee:<listingId>`, `relistCostCents`); relist charges 0 | Listing status `open`/`sold`/`not_sold`/`relisted`/`withdrawn`; `relistCostCents` stamp | `MACHINE_AUCTION_UNSOLD` / `MACHINE_AUCTION_SOLD`; codes `NEEDS_RELIST`, `AUCTION_STATE`, `AUCTION_CLOSED`, `AUCTION_LIMIT_EXCEEDED` | Failed fee debits `contractor_expense` credits `cash`, once; sale proceeds post net via `applyEffects` | `src/farmbench/engine/machinery.ts#AUCTION_RELIST_COST_CENTS`, `#AUCTION_COMMISSION_RATE`, `#AUCTION_TRANSPORT_CENTS`, `#auctionSettlement`; `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries` | source-verified |
+| Dealer financing | `buy_machine` with `financed: true`; `request_credit(product: 'dealer_financing')` | Requires non-D rating, approved decision, cap and available cash for the posted price | `dealerFinancingTerms` returns `rateBps = creditRateBps('dealer_financing', rating, 8.0)`, `termDays = 1095`, `lagDays = decision.lagDays`; loan id `equipment-loan-<machineId>-<seq>`; `issueTermLoan` | Term loan persists with `annualInterestBps`, `balanceCents`, `dueYearIndex/Day`; `equipment_purchase_seq` increments; a duplicate loan id → `DUPLICATE_FINANCING` | `financing` block; `NO_NEW_CREDIT`, `LOAN_LIMIT_EXCEEDED`, `DUPLICATE_FINANCING` | `issueTermLoan` posts cash debit/term_loan credit; purchase posts equipment debit/cash credit; Night `accrueTermLoanInterest` capitalizes daily interest | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`; `src/farmbench/engine/credit.ts#creditRateBps`, `#DEFAULT_PRIME_PCT`, `#CREDIT_PRODUCT_TERM_DAYS`, `#RATING_SPREAD_PCT`; `src/farmbench/engine/finance.ts#issueTermLoan`, `#accrueTermLoanInterest` | source-verified |
+| Conflict cannot override price | Dealer conflict flag in `get_advice`/`get_machinery_status` | n/a | No price formula reads `sellsRecommendation`; it only enters the source-quality multiplier | n/a | `conflictOfInterest`/`sellerConflict` disclosed | No price change | `src/farmbench/engine/info-network.ts#adviceQualityMultiplier`, `#adviceConflictDiscount`; `src/farmbench/engine/quote.ts#equipmentDealerQuote` | source-verified |
+| Standing cannot mint a discount | n/a | n/a | No `reputationPriceMultiplier` or `counterpartyReputationMultipliers` call exists in the dealer/machinery/quote paths; catalog prices are fixed | n/a | n/a | No discount | `src/farmbench/tools/registry/machinery.ts`, `src/farmbench/engine/machinery.ts`, `src/farmbench/engine/quote.ts` (no reputation callers) | source-verified |
+| Quote authority mismatch | `buy_machine` returns `dealerQuote`; `equipmentDealerQuote` computes an independent recommendation | `equipmentDealerQuote` not called by `get_advice` or `repair_machine`; called by `buy_machine` and the three auction tools only as response context | `equipmentDealerQuote` derives a random recommended `equipmentId`/`newOrUsed` from the catalog, ignoring the requested `equipmentId`; the purchase uses the catalog/options price directly | n/a | `dealerQuote.equipmentId` can differ from the purchased machine | No effect on charge | `src/farmbench/engine/quote.ts#equipmentDealerQuote`; `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | source-verified |
+| D-rated financing quote | `equipmentDealerQuote.financing` | Read-only quote computed inside `buy_machine` and auctions | `quoteRating = rating === 'D' ? 'C' : rating`, so a D farm sees 1,400 bps terms; `dealerFinancingTerms` would return `NO_NEW_CREDIT` | n/a | Misleading financing preview on a D-rated farm | No charge | `src/farmbench/engine/quote.ts#equipmentDealerQuote`; `src/farmbench/tools/registry/machinery.ts#dealerFinancingTerms` | source-verified |
 
-## Full trace
+## Trace
 
-1. The purchase price is read from the catalog row plus option prices; every price-like caller argument is discarded and echoed. The repair charge comes from `machineRepairQuote`, whose dealer leg is exactly `dealerRepairQuoteCents`, and the auction fee path is fixed constants.
-2. `equipmentDealerQuote` exists and ignores caller prices, but it is a readout: `buy_machine` uses it only for `ignoredArgs`, the auction tools use its relist constant, and no handler settles its new/used/repair/financing values. Its recommendation is independent of the `used` flag the purchase uses (EQD-01).
-3. Dealer financing is priced from prime 8.0% plus the rating spread over a 1,095-day term, both in `buy_machine` and in `request_credit`. The two entry points do not share a cap (EQD-03), and the quoted rate omits the lender-standing adjustment applied when the loan is persisted (EQD-04).
-4. The seller conflict cannot override price: it only discounts advice fidelity and shifts the new/used draw. The dealer has no standing identity; the only standing-scaled term is the lender factor on the loan, not a dealer discount on the machine.
+1. **Purchase.** `buy_machine` computes `costCents` from the catalog row and
+   factory option deltas, ignores every caller price key (echoing
+   `ignoredArgs`), and posts one balanced `equipment`/`cash` entry via
+   `applyEffects` → `postLedgerEntry`. If `financed`, it first calls
+   `dealerFinancingTerms` and `issueTermLoan`.
+2. **Financing math.** For the default B rating: `creditRatePct` = prime 8.0% +
+   spread 4.0% = 12.0% → 1,200 bps; term = 1,095 days; due date is computed by
+   integer day arithmetic from the order clock + `lagDays` + `termDays`.
+3. **Repair.** `repair_machine` creates one `machineRepairQuote` record from
+   `machineRepairQuote`, which calls `dealerRepairQuoteCents` on the realistic
+   resale basis; the same record's `labourCents` is posted. `express` applies
+   the published multiplier, `vendor: 'yard'` halves the quote and requires a
+   stocked part and a skilled worker.
+4. **Auction.** `list_machine_auction` stores the listing; settlement draws the
+   seeded hammer from `machineryAuctionQuoteFor` (capped by the persisted NAV
+   mark plus ±10% noise) and, on a failed reserve, posts the flat
+   `AUCTION_RELIST_COST_CENTS` once, stamping `relistCostCents`. Relisting only
+   reopens the listing.
+5. **Quote.** `equipmentDealerQuote` ignores caller price keys and produces an
+   independent advice-driven `dealerQuote`; it is not used to compute the
+   purchase or repair charge.
 
-## Gate verdicts
+## Defects touching this stage
 
-| Gate | Verdict | Basis |
-|---|---|---|
-| Exposed | **Pass** | Price, financing, fees and ignored args are returned. |
-| Reachable | **Pass** | No gate. |
-| Executed | **Pass (source-verified)** | Real postings through `applyEffects`/`postLedgerEntry`. |
-| Effective | **Partial** | Prices settle, but the quote authority is not the charge authority; financing quote and charge can differ. |
-| Observable/recoverable | **Pass** | Every refusal names amounts and enabling tool. |
-| Settled/durable | **Pass (source-verified)** | Balanced entries; once-keyed repair and failed fee. |
-| Repeatable/economical | **Partial** | Used economics are adverse (stage 12). |
+- **EQD-01 (Medium):** the quote authority is advice-driven and not the charge
+  authority; `equipmentDealerQuote` is only response context in `buy_machine`
+  and the auction tools, and is unused by `get_advice` and `repair_machine`.
+- **EQD-04 (Low):** `equipmentDealerQuote.financing` fabricates C-rated terms
+  for a D-rated farm that underwriting will refuse.
 
-## Findings touched
+## Evidence class
 
-- EQD-01 (Medium): quote not charge authority.
-- EQD-03 (Medium): two dealer-financing caps.
-- EQD-04 (Medium): quoted rate differs from persisted loan rate.
-- EQD-13 (Low): failed-sale fee account classification.
-- EQD-15 (Low): no dealer counterparty identity.
+`source-verified`. The existing ED-01/ED-05/ED-06 test expectations (loan rate,
+term, duplicate financing refusal) are `committed-artifact`; not executed.
 
-## Verdict
-
-**Partial** (source-verified). Prices and fees are state-derived and caller-proof, and the financing constants match 800 bps + spread / 1,095 days; the quote is not the settlement authority, and the financing surface is inconsistent between entry points and between quote and charge. No runtime claim is made.

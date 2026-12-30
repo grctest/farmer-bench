@@ -97,9 +97,17 @@ function qualified(state: FarmState, workerId: string): FarmState {
 }
 
 function withFloweringStand(state: FarmState): FarmState {
+  const firstField = state.fields[0];
   return {
     ...state,
-    apiary: [{}] as unknown as FarmState['apiary'],
+    apiary: [
+      {
+        colony: { id: 'B-001', population: 20000, healthPct: 80 },
+      },
+    ] as unknown as FarmState['apiary'],
+    ...(firstField === undefined
+      ? {}
+      : { apiarySeams: [{ colonyId: 'B-001', fieldId: firstField.id }] }),
     fields: state.fields.map((field) => ({
       ...field,
       cropStand: {

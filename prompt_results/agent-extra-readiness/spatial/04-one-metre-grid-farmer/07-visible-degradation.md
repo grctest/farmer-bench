@@ -1,54 +1,48 @@
-# Stage 7 — Visible degradation
+# 07 — Visible degradation
 
-**Question:** is the cap fallback observable to the agent through state or observation, not only in an
-internal log?
+**Question:** is the cap fallback observable to the agent through state or
+observation, not only in an internal log?
 
-## What works (source-verified)
+## Source
 
-- `work-orders.ts#WorkOrderCoverage.maskDetail` (:413–425, written at :1315) persists the cap reason on the
-  work order itself. `#workOrderCoverageNote` (:1426–1452) projects it to
-  `{mapState:'full'|'simplified'|'unavailable'|'unknown', reason?: 'run-cap'|'cell-cap'|
-  'unsupported-resolution', capValue?}`.
-- **Projection chain:** `observe-views.ts#workOrderCoverageSlice` (:2077–2082) attaches `coverageNote` to
-  each `WorkOrderObservation` (:4856); `engine/observe.ts#WorkOrderObservation` declares the field
-  (:1983–1988). `tools/registry/scheduler.ts#get_work_order_resume` also publishes
-  `coverage: workOrderCoverageView(prior)` (:1156). So an agent reading `get_observation` or
-  `get_work_orders` sees `mapState`/`reason` rather than a silent "full cover".
-- **Notice chain:** `scheduler/index.ts:1124–1130` → `effects.ts#applyEffects:165–182` → `state.notices`
-  with code `WORK_ORDER_MASK_FALLBACK` → `observe#buildObservation` notice slice. `lat.md/scheduler.md#Coverage
-  encoding and zone commits` explicitly requires the stable fallback note through a caller-supplied sink.
-- LOD degradation is separately visible: `grid-tick#applyGridTickToState` emits `GRID_LOD_DOWNGRADE`
-  notices (:1614–1629) and `get_grid_status.lod.degraded/warning` reports it; `lat.md/spatial-internals.md#Level
-  of detail` says a downgrade can never be silent.
+- The fallback note is emitted as a state effect
+  (`src/farmbench/engine/scheduler/index.ts:1136-1146`), and
+  `applyEffects` turns an `emit` effect into a `state.notices` entry
+  (`src/farmbench/engine/effects.ts`, case `'emit'`) with
+  `code: 'WORK_ORDER_MASK_FALLBACK'`.
+- `buildObservation` (`src/farmbench/engine/observe.ts`) carries the notices
+  and per-order `coverageNote`:
+  `workOrderCoverageSlice` (`src/farmbench/engine/observe-views.ts:3027`) →
+  `workOrderCoverageNote` (`work-orders.ts:1462`).
+- `get_grid_status` also reports each field's `activeOrders` (id/operation/
+  status/progressPct) and `dirtyZones`.
+- `get_work_orders` returns the raw `WorkOrderState` rows, so
+  `coverage.maskDetail` and `coverage.doneRuns` are readable there too.
 
-## What is broken / missing for an AI agent
+## Runtime evidence (`--seed 1`)
 
-- **Two unrelated "degradation" channels with no combined view (prior F5, unchanged).** The mask-cap
-  fallback surfaces on the *work order* (`coverageNote`, `WORK_ORDER_MASK_FALLBACK` notice) while grid
-  fidelity loss surfaces in the *grid status/briefing* (`GRID_LOD_DOWNGRADE`, `lod.degraded`). An agent
-  under the 1 m lens must query both and correlate them; `get_grid_status` rows include `dirtyZones` but not
-  `maskDetail`, and `get_observation` work orders do not include a grid LOD flag. The two fidelity losses
-  have different vocabularies (`mapState: 'unavailable'` vs `lod.degraded: true`).
-- **Neither channel fires in the canonical 1 m season through the tool surface.** As shown in
-  `06-coverage-cap.md`, `cellM` is unpassable and the 40-acre field at 10 m is far below both caps; at the
-  default 256 MB LOD cap `lat.md/validity.md:39` says a 1 m grid fits, so `lod.degraded` stays false. The
-  agent can *see* the fields that would report degradation, but the benchmark never produces an observation
-  demonstrating it. This is the central gap for the "degrades visibly past the mask cap" lens.
-- `lat.md/spatial-internals.md#Level of detail` notes `resampleFieldGridToCellM` has no live caller; that is
-  an engine helper gap, outside the agent surface.
+From `probes/probe-03-coverage-cap.seed1.out`, whole-field 1 m case:
 
-## How to fix
+| Surface | Observed |
+|---|---|
+| `state.notices` (`code: WORK_ORDER_MASK_FALLBACK`) | 1, message names order + `161874 cells over cap` |
+| `buildObservation().workOrders[].coverageNote` | `{mapState:'unavailable', reason:'cell-cap', capValue:100000}` |
+| observation notices contain `WORK_ORDER_MASK_FALLBACK` | true |
+| `state.workOrders[].coverage.maskDetail` | `cell-cap` |
+| `state.workOrders[].coverage.doneRuns.length` | 2 (permille bands) |
+| order status / progress | `paused_operator` / 72.05% (acres-exact) |
 
-- Add a single `degradation` block to `get_grid_status` rows summarising both `lod.degraded` and any
-  active work-order `coverageNote` (`reason`, `mapState`, `capValue`) for that field, so the agent sees one
-  combined fidelity statement.
-- Once `cellM` is exposed (fix in `06-coverage-cap.md`), ensure the resulting
-  `WORK_ORDER_MASK_FALLBACK` notice survives the bounded notice cap in `buildObservation` (it is a normal
-  notice with a generated id; no special dedupe), and add a briefing alert naming `get_grid_status`.
-- Keep the LOD notice and mask notice codes distinct but document both under one "fidelity loss" section in
-  `lat.md/scheduler.md` / `lat.md/tool-plumbing.md`.
+The 5 m, 10 m and one-zone cases show `coverageNote: {mapState:'full'}` with
+zero fallback notices, so the degradation signal is specific to the capped 1 m
+pass.
 
-## Evidence chain
+## Verdict
 
-`work-orders.ts#workOrderCoverageNote:1426` → `observe-views.ts:2080/4856` → `observe.ts#WorkOrderObservation`;
-`scheduler/index.ts:1124` → `effects.ts:165` → `state.notices`. **source-verified**.
+**Pass.** The mask-cap degradation is visible to the agent in two independent
+places — a state notice and the per-order coverage note in the observation —
+not only in an internal log.
+
+Residual nit (part of finding F4): the note's `mapState` for `cell-cap` is
+`'unavailable'`, while the mask in fact degraded to the same permille bands
+reported as `'simplified'` under `run-cap`. An agent that treats `'unavailable'`
+as "no map at all" will misread the fallback.

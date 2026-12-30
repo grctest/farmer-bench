@@ -40,9 +40,15 @@ async function verifiedRecord(seed: string): Promise<{
 }> {
   const run = await createRun({ seed });
   const context = { catalog: run.catalog, seed: run.seed };
+  const logged = fileOperationsLog(run.state, {
+    action: 'plant',
+    targetId: 'F-001',
+    note: 'cover crop established',
+  });
+  if (!logged.ok) throw new TypeError('failed to file evidence');
   const enrolled = tool(
     'enroll_ecosystem_market',
-    run.state,
+    logged.state,
     {
       programId: 'eco-carbon-cover',
       fieldId: 'F-001',
@@ -58,15 +64,9 @@ async function verifiedRecord(seed: string): Promise<{
     enrolled.data?.['record'] as { readonly id?: string } | undefined
   )?.id;
   if (recordId === undefined) throw new TypeError('missing ecosystem record');
-  const logged = fileOperationsLog(enrolled.state, {
-    action: 'plant',
-    targetId: 'F-001',
-    note: 'cover crop established',
-  });
-  if (!logged.ok) throw new TypeError('failed to file evidence');
   const verified = tool(
     'verify_ecosystem_credits',
-    logged.state,
+    enrolled.state,
     {
       recordId,
       fieldId: 'F-001',

@@ -1,48 +1,91 @@
-# Stage 1 - Orientation
+# 01 — Orientation
 
-## What works (source-verified)
+## Scope
 
-- Daily weather carries tMin/tMax, wind, humidity and precipitation
-  (`src/farmbench/engine/weather.ts#DailyWeather`), and `get_weather_forecast`
-  publishes 1-7 day point forecasts with p10/p50/p90 bands
-  (`src/farmbench/tools/registry/observe.ts`:540-570).
-- `get_herd_status` now publishes a thermal block from the day's regime-aware
-  weather: `thi`, `windChillC`, `heatDanger`, `coldDanger`, `coldThreshold`
-  (-12 C) and `shelterKind`
-  (`src/farmbench/tools/registry/foundation.ts#herdStatus`:590-613), plus
-  water state (`frozenFraction`, `drinkableWaterL`, `heaterEffective`) from
-  `waterSystemStatus` (foundation.ts:615-637) and reserve cover days from
-  `reserveQualityReport` at the day's real `tMinC` (foundation.ts:384-393).
-- `get_winter_ration` reports hay, silage, bedding and frozen-water ration per
-  head with `waterHeated` and the enabling tools `manage_livestock`,
-  `manage_water_ops` and `move_herd`
-  (`src/farmbench/tools/registry/field-work.ts`:1840-1904).
-- `get_climate` exposes the active regime and history
-  (`src/farmbench/tools/registry/advanced-systems.ts`:2884), and the herd
-  detail view publishes bedding dryness/staleness and cold-wet flags
-  (`src/farmbench/engine/observe-views.ts`:4200-4232).
+Cold forecast, wind-chill, herd status, feed and bedding reserves, housing
+capacity: can an agent see winter pressure versus supply before losses?
 
-## Gaps for an agent
+## What the design says
 
-- **Reserve cover days ignore winter demand.** Both `get_herd_status`
-  (foundation.ts:384-393) and the alert feed (`reserveAlerts(state)`,
-  `src/farmbench/engine/observe-alerts.ts`:3009 with defaults at
-  2857-2861 / `src/farmbench/engine/livestock-reserves.ts`:747-749) use the
-  catalog summer need, and the alert path assumes +10 C, so feed days are
-  overstated by 50-67% in winter and frozen-water/short-cover alerts are
-  suppressed (Medium, N4).
-- **The 7-day forecast is regime-blind.** `get_weather_forecast` does not pass
-  the climate to `forecastWeatherWithConfidence` (observe.ts:552-560), and
-  `forecastWeather` only applies the regime when a field id or catalog is
-  supplied (weather.ts:635-656), so in a cool regime the forecast runs ~2 C
-  warm versus the herd card (Medium, N10).
-- **No single winter pressure-vs-supply card.** Feed, bedding, water, shelter
-  and heater state are spread across `get_herd_status`, `get_winter_ration`
-  and several alerts; there is no "winter readiness" roll-up (Low).
+- `lat.md/weather.md#Daily weather` and `#Forecasts`: seeded daily weather
+  (tMaxC, tMinC, windMs, humidity) with skill-limited p10/p50/p90 forecasts.
+- `lat.md/livestock-systems.md#Housing and grazing` and
+  `lat.md/community-welfare.md#Housing and pasture`: housing capacity
+  (`checkHousingCapacity`, `HOUSING_FULL`) and the free-range vs confinement
+  trade-offs.
+- `lat.md/nutrient-herd-detail.md#Reserves and mortality`: reserves and cover
+  days, and cold/heat warnings aligned with the tick bands.
+- `lat.md/tool-domains.md#Registry groups` / `lat.md/tool-catalog.md`:
+  observation tools return state-derived reads, not hidden oracles.
 
-## Verdict
+## What works
 
-**Exposed and functional** for raw state, and improved since the last audit:
-the herd card is now regime-aware and publishes the numeric wind chill. The
-winter decision view is still scattered, and its cover-day numbers are
-summer-calibrated.
+- `get_observation` publishes `weather` (tMinC, tMaxC, windMs, precipMm,
+  humidity, work windows), a p10/p50/p90 forecast band, and per-herd
+  `windChillC`, `coldDanger`, `thi`, `heatDanger` via
+  `src/farmbench/engine/observe-views.ts#herdClimateProjection` and
+  `src/farmbench/engine/observe.ts#buildObservation`.
+- `get_herd_status` publishes `thermal` with `windChillC`, `coldDanger`,
+  `coldThreshold` (−12), `shelterKind`; `water` with `frozenFraction`,
+  `heaterEffective`; `reserves` with feed/water cover days; and housing
+  capacity (`src/farmbench/tools/registry/foundation.ts`).
+- `get_winter_ration` (`src/farmbench/tools/registry/field-work.ts:1995`) is a
+  read-only per-herd winter readout: hay/silage/bedding per head, frozen-water
+  fraction, ice-breaking hours, and the enabling tools
+  (`manage_livestock`, `manage_water_ops`, `move_herd`).
+- `get_weather_forecast` and `get_climate` expose the seeded outlook; housing
+  capacity is in `herds[].capacityHead` and `create_housing`/`move_herd` are
+  available.
+- Determinism and read-consistency: the same weather resolver drives the tick
+  and the read paths (no caller-supplied `tMinC` is trusted).
+
+## What is broken or missing for an agent
+
+- **No cold-warning alert.** On seed-1 day 276 (`windChillC: −16`,
+  `coldDanger: true`), `get_observation.alerts` has no entry for the herd;
+  `observe-alerts.ts` has heat-window alerts for layer/feedlot and cold-wet
+  newborn alerts, but no cold-danger or forecast-freeze alert. The only cold
+  signal is a per-herd field plus a Night notice (`COLD_STRESS_DANGER`).
+- **Cover days are climate- and species-blind.** `observe-alerts.ts#RESERVE_REPORT_INPUT`
+  hard-codes `tMinC: 10`, `dailyFeedKg: 5`, `dailyWaterL: 30`;
+  `reserveAlerts(state)` uses the same defaults. At day 276 with 560 kg feed
+  and 10 beef head, `get_observation.herds[].nutrition.feedDaysRemaining` is
+  **9.6 days** while the winter ration (22.4 kg/head/day) gives **2.5 days**.
+  `get_herd_status` uses the 12 kg baseline and reports **4 days**.
+- **`frozenFraction` is only visible after a tick, and not at all for opening
+  herds.** `thermalReserveForHerd` writes `frozenFraction` only when
+  `herd.waterQuality` already exists; a Herd with no waterQuality shows
+  `frozenFraction: 0` even at a 75% frozen day. The `water:freeze` alert
+  (`>= 0.5`) therefore never fires; only `STOCK_WATER_FROZEN` notices do.
+- **No bedding orientation.** `get_observation` contains no straw-bedding
+  stock, bedding age, or bedding need; the only signal is a
+  `WINTER_BEDDING_SHORT` notice after a night shortfall.
+- **No housing list in the default observation.** `get_observation` has no
+  housing entries and the flattened herd block does not carry `housingId` or
+  `shelterKind` unless the herd already has one. The agent can read
+  `capacityHead` but not which building holds it.
+- **Wind-chill forecast is not derived.** The forecast gives tMinC and windMs
+  but no `windChillC`/danger band, so the agent must reimplement the NWS
+  formula to plan shelter ahead of a dangerous night.
+
+## How to fix
+
+- Add a cold forecast alert in `src/farmbench/engine/observe-alerts.ts`
+  (mirror the 1–5 day feedlot heat window): compute
+  `coldStressIndex(tMinC, windMs)`, emit
+  `herd:cold_window:<id>:<day>` with `enablingTool: 'manage_livestock'`
+  (shelter) and `manage_water_ops` for a freeze.
+- Replace the `RESERVE_REPORT_INPUT`/`reserveAlerts` defaults with the resolved
+  day `tMinC` and the winter-ration daily need (see [02-cold-uplift.md](02-cold-uplift.md)).
+- Publish `frozenFraction` from the current day's `waterFreezeFraction` in the
+  read projection (not only the persisted value), and publish a
+  `beddingDaysRemaining`/`beddingNeedKg` from straw-bedding inventory.
+- Publish `shelterKind` (and `housingId`) unconditionally on each herd block,
+  and add `windChillC` to the forecast band.
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed`
+- Outcome: **orientation is partially live** — the pressure (wind chill,
+  cold band) is visible per herd, the supply side (winter cover, bedding,
+  water freeze) is not; no actionable cold alert fires. F-02, F-03, F-05, F-07.

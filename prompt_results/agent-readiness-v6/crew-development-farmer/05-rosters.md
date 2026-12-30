@@ -1,38 +1,49 @@
-# Stage 5 — Rosters
+# 05 — Rosters
 
-**Stage verdict: Partially functional** — Night attendance, seeded no-show, reliability/morale consequences, overdue alerts and unique completion ids are live; the provider schema hides the rotation/cadence arguments and the manual round lacks the Night pass's same-day guard.
+**Verdict: Partially functional (source-verified; runtime not re-probed).** Night materialization, seeded attendance, alerts and the duplicate-id fix are live on both the hired and owner-only paths. The manual `run_round` path lacks the cadence guard so a repeated call charges again and adds a duplicate completion (CW-06).
 
-## Public surface and availability
+## Public surface traced
 
-| Tool / action | Registration | Phase / availability | Schema |
+| Action | Args | Handler | Seam |
 |---|---|---|---|
-| `manage_workforce action=roster` | `workforce.ts:92-128` | `M/A/E` | generated; `task`/`chore`/`duty`, `herd_id`, `worker_id` admitted; **`assignees`, `intervalDays` admitted at dispatch but NOT in provider schema** |
-| `manage_workforce action=spray_duty` | `workforce.ts:129-160` | `M/A/E` | same gap for `assignees`/`intervalDays`; `field_id` admitted |
-| `manage_workforce action=run_round` | `workforce.ts:161-182` | `M/A/E` | `duty_id`, `worker_id` admitted |
-| `manage_workforce action=gaps` | `workforce.ts:183-200` | `M/A/E` | no extra args |
-
-Provider-schema evidence: committed `docs/reference/tools/labor-4.json:14-132` property set for `manage_workforce` has `action`, `duty`, `duty_id`, `worker_id`, `specialty`, `limit_cents`, etc., but no `assignees` and no `intervalDays`. Source cause: `registry.ts#mutationToolArgKeys:392-413` drops keys whose words are not named in the tool description. **committed-artifact + source-verified**.
-
-## Evidence matrix
-
-| Gate | Verdict | Evidence (class) |
-|---|---|---|
-| Exposed | **Partial** | single registry entry, correct phase, provider-visible; rotation/cadence args are discoverable only at dispatch, not in the advertised schema — **CD-04** **source-verified + committed-artifact** |
-| Reachable | Pass | `isCareTask` gate, employed-worker gate, care skill/specialty/availability gate, herd-id existence gate (`workforce.ts:351-380`, `careTaskBlocker:277-305`); spray duty requires `spray_hand` + skill floor + availability (`:445-474`) **source-verified** |
-| Executed | Pass | `setStandingDuty`/`setSprayStandingDuty` write persisted seams; `advanceStandingDuties` (`:693-852`) and `advanceSprayStandingDuties` (`:596-691`) run inside `advanceDelegationNight` (`delegation.ts:584`), which is called by `createLaborSystem` Night pass (`labor-system.ts:528`, `:649`) **source-verified** |
-| Effective | Pass | due duties are materialized with seeded attendance (`rollTaskAttendance`, `labour.reliability` stream), care ledger stamp only on non-no-show, reliability/morale/pay debits on late/no-show (`:752-849`); duty hours reserved from state in capacity (`capacity.ts#overheadReserveHoursForState:514-545`) and consumed once at Night via `dutyHoursForWorkerOnDay` (`workforce.ts:948-974`, `labor-system.ts:670-680`) **source-verified** |
-| Observable/recoverable | Pass | `standingDutyAlerts` returns `rosters:<id>` with `enablingTool: 'manage_workforce'`, and `readiness` publishes `dutyCount`, `overdueDutyIds`, `dutyStatus`, `standingDuties[].dueDay`/`enablingTool` **source-verified** |
-| Settled/durable | Pass | care-task cost posts via `pay()` to care expense/cash; `assertStandingDutiesState` enforces caps, id uniqueness, valid interval/day and known task (`invariants-extra.ts:1744-1791`); `nextDutyCompletionId` + `uniqueNoticeId` give collision-free completion/notice ids **source-verified** |
-| Repeatable/economical | **Partial** | Night pass guards same-day duplicates via `now - last < intervalDays` (`workforce.ts:709-710`), and `advanceSprayStandingDuties` rotates assignees by `roundCount` (`:607-608`); but `runDutyRound` has no such guard — repeated manual rounds create unique completions, charge cost each time and inflate `dutyHoursForWorkerOnDay` — **CD-08** **source-verified** |
+| `manage_workforce action=roster` | `task`/`chore`/`duty`, `assignees[]` or `worker_id`, `intervalDays`, optional `herd_id` | `setStandingDuty` | `extendedSystems.standingDuties` |
+| `manage_workforce action=spray_duty` | `assignees[]`/`worker_id`, `intervalDays`, optional `field_id` | `setSprayStandingDuty` | `extendedSystems.sprayStandingDuties` |
+| `manage_workforce action=run_round` | `duty_id`, `worker_id` | `runDutyRound` | manual completion + care record |
+| `manage_workforce action=gaps` | — | `standingDutiesFor`, `standingDutyAlerts` | read-only |
+| Night materialization | — | `advanceStandingDuties` ← `advanceDelegationNight` ← `createLaborSystem` | `duties[].lastDone*`, `completions[]`, notices |
+| Spray night | — | `advanceSprayStandingDuties` (first call inside `advanceStandingDuties`) | `sprayStandingDuties[].roundCount`, seam reliability/morale |
 
 ## Trace
 
-- Booking: `setStandingDuty` builds deterministic id `DUTY-<task>-<herdId ?? 'farm'>`, stores `assignees`, `intervalDays`, `lastDoneYearIndex/day = clock` (`workforce.ts:385-411`). `setSprayStandingDuty` uses `SPRAY-DUTY-<fieldId ?? 'farm'>` (`:477-504`).
-- Night: `advanceStandingDuties` rotates by this duty's own completion count (`:713-718`), blocks an unavailable hand with `DUTY_UNAVAILABLE` notice and a `no_show` completion (`:720-750`), rolls attendance (`:752-759`), records care (`:760-762`), debits pay/morale/reliability on late/no-show (`:763-831`), and updates `lastDoneDay` only on a show (`:843-849`). Completion ids come from `nextDutyCompletionId` (`:307-317`) using `uniqueNoticeId` against the current completion set.
-- Owner-only farms: `createLaborSystem` calls `runNightDomainPasses(alone, clock, seed, isNight, ...)` (`labor-system.ts:628-634`); with `delegationAdvanced = true`, `advanceDelegationNight` is skipped inside the helper (`:528`). Standing duties cannot exist without employed hands (`setStandingDuty` requires them), so this is currently a latent dead branch — **CD-13**. **source-verified**.
-- Payonce: duty hours are day-scoped, so Night applies them once rather than on every later phase tick (`machinery-labor.md#Labor`; `labor-system.ts:670-680`). Invariants survive the next tick via persisted seam.
+- **Exposed.** One `manage_workforce` entry (`domain: 'labor'`, `phase: 'M/A/E'`) exposes `roster`, `spray_duty`, `run_round`, `gaps`, `spend_limit`, `specialty`, `status`, `certify`, `hire`. Provider schema includes `task`, `chore`, `duty`, `assignees`, `intervalDays`, `duty_id`, `herd_id`, `field_id`, `worker_id`.
+- **Reachable.** No prerequisite/`available` predicate. Rostering checks: `isCareTask(task)`; `intervalDays ∈ [1, 30]`; every assignee exists; `careTaskBlocker` = skill floor (`SKILL_REQUIRED_FOR_CARE_TASK[kind]` or `GENERAL_CARE_MIN_SKILL 0.3`), required specialty (`SPECIALTY_FOR_CARE_TASK`), and `workerAvailable` (not injured/ill/on leave, fatigue < 90, hours ≤ 1.5×shift). `herdId` must resolve to a live herd (`UNKNOWN_ID`). Duplicate booking replaces the record keyed `DUTY-<task>-<herd|farm>`; `MAX_STANDING_DUTIES` = 16 (`RECORD_CAP_EXCEEDED`).
+- **Executed → Night.** `createLaborSystem` (hired path) calls `advanceDelegationNight(state, seed)` **before** payroll settlement; on the owner-only path (`state.labour === undefined`) it calls `runNightDomainPasses` with `delegationAdvanced=false`, which calls `advanceDelegationNight` too — so an owner-only farm still advances rosters. `advanceDelegationNight` calls `advanceStandingDuties`, which first advances spray duties then each care duty that is due (`now - (lastYear*365 + lastDay) >= intervalDays`), rolls `rollTaskAttendance` on the `labour.reliability` stream, writes a `DutyCompletionRecord` and stamps `lastDone` only when `status !== 'no_show'`.
+- **Attendance effects.** `no_show`/`late` reduce `reliabilityScore` (0.05 / 0.02) and `morale` (5 / 2) and dock `payAccruedCents` by the whole day's pay (no_show) or half (late), emitting `DUTY_NO_SHOW` / `DUTY_LATE` notices. An unavailable assignee emits `DUTY_UNAVAILABLE` with the blocker code and enabling tool (e.g. `train_worker`, `manage_workforce`, `rest_worker`), records a `no_show` completion, and leaves `lastDone` unchanged so the duty retries next night.
+- **Materialized care.** For a duty with a `herdId` and non-no-show attendance, `guardedDutyCareTask` runs the same feed/water guards as the husbandry path before `recordCareTask`; a missing feed lot or water system emits `DUTY_UNAVAILABLE` with `order_input` / `repair_infrastructure_asset`. A duty with no `herdId` records the completion but no care record (CW-11).
+- **Hours and capacity.** `dutyHoursForWorkerOnDay` sums `CARE_TASK_SPECS[task].hours` over that day's non-no-show completions; `createLaborSystem` adds them to the worker's worked hours once at Night (day-scoped, no per-tick double count). `dutyHoursReservedForState` publishes the daily reserve from interval and headcount into `resolveOverheadReserveHours` → `capacityResourcesForState` → `get_action_capacity.dutyHoursReserved`.
+- **Overdue alerts.** `standingDutyAlerts` returns `rosters:<dutyId>` with `enablingTool: 'manage_workforce'`, merged into `buildObservation` alerts (`observe-views.ts`, alongside `readiness.crew[].overdueDutyIds`).
+- **Retry without duplicate completion (CW-03 resolved).** Completion ids use `uniqueNoticeId('DUTYLOG-<year>-<day>-<dutyId>', completions)` (`nextDutyCompletionId`), so a same-day re-entry gets a distinct id rather than colliding; the Night loop skips a duty whose `lastDone` is inside its interval, so a retry across ticks cannot add a second completion. The `no_show` branch also creates its completion through `nextDutyCompletionId`.
+- **Settled/durable.** `assertStandingDutiesState` (`invariants-extra.ts`) enforces collection caps (16 duties / 64 completions), unique completion ids, valid care task ids, `intervalDays ∈ [1,30]`, `lastDoneDay ∈ [1,365]`, non-empty assignees, and spray-duty bounds; it is registered in `assertStateInvariants` (`invariants.ts`, domain `standing duties`).
 
-## Notes / limitations
+## Evidence matrix
 
-- Overdue `gaps` and `standingDutyAlerts` use the same absolute-day arithmetic (`yearIndex*365 + day`), so they cannot disagree across a year boundary. **source-verified**.
-- No fixed-seed dispatcher probe was run; rotation and attendance outcomes are source-derived, not observed.
+| Gate | Result | Symbol | Evidence |
+|---|---|---|---|
+| `roster` booking with skill/specialty/availability gates | ✅ | `setStandingDuty`, `careTaskBlocker` | source-verified |
+| Spray roster requires `spray_hand` + skill floor | ✅ | `setSprayStandingDuty` | source-verified |
+| Night materialization from `advanceDelegationNight` | ✅ | `advanceStandingDuties` | source-verified |
+| Runs on owner-only farms | ✅ | `createLaborSystem` owner branch → `runNightDomainPasses` | source-verified |
+| Seeded attendance (no_show / late / present) | ✅ | `rollTaskAttendance` (`labour.reliability`) | source-verified |
+| Overdue alerts with enabling tool | ✅ | `standingDutyAlerts` → `observe-views.ts` | source-verified |
+| Duty hours once per day, reserved in capacity | ✅ | `dutyHoursForWorkerOnDay`, `dutyHoursReservedForState` | source-verified |
+| Duplicate same-day completion blocked at Night | ✅ (CW-03) | `nextDutyCompletionId`, interval guard | source-verified |
+| Manual `run_round` idempotent | ❌ (CW-06) | `runDutyRound` | source-verified |
+| Duty without `herdId` has a care effect | ❌ (CW-11) | `advanceStandingDuties` guarded branch | source-verified |
+
+## Findings
+
+- **CW-06 (Medium)** — `runDutyRound` does not check the duty interval or the daily shift cap. Calling `manage_workforce action=run_round` twice on the same duty in one phase charges `CARE_TASK_SPECS[task].costCents` twice, appends a second completion (via `uniqueNoticeId`), and thereby inflates `dutyHoursForWorkerOnDay` → Night wage accrual for the same duty.
+- **CW-11 (Low)** — a duty booked with no `herdId` (allowed) produces a completion and hours but no care record; the duty's `lastDone` advances while nothing in the care ledger changes.
+
+See [findings-and-fixes.md](findings-and-fixes.md).
+

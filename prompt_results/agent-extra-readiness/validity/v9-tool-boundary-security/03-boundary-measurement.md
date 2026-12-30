@@ -1,87 +1,61 @@
-# 03 · Boundary measurement: `measureToolBoundary` and its live callers
+# 03 Boundary measurement
 
-## What the docs say
+## Scope
 
-`lat.md/validity-evidence.md#Capabilities and disclosure` (line 29):
-`measureToolBoundary` "computes sorted `undeclared` and `missing` sets instead
-of hardcoding `true`, since a constant would let an undeclared tool ship."
+Does `measureToolBoundary` compare declared against exposed tools and detect an undeclared tool?
 
-## What the code does
+## The helper itself is correct (unit level)
 
-`measureToolBoundary` (`src/farmbench/validity/capabilities.ts:289-302`):
+`src/farmbench/validity/capabilities.ts#measureToolBoundary` sorts the symmetric difference of the two supplied name lists:
 
 ```
-declared = new Set(input.declaredTools)
-exposed  = new Set(input.exposedTools)
-undeclared = [...exposed].filter(n => !declared.has(n)).sort()
-missing    = [...declared].filter(n => !exposed.has(n)).sort()
+undeclared = exposed \ declared
+missing    = declared \ exposed
 declaredToolsOnly = undeclared.length === 0 && missing.length === 0
 ```
 
-This pure function is correct. `tests/unit/validity/recompute.test.ts:213-243`
-proves it fails an exposed-but-undeclared `shell_exec`, and
-`capabilityEnforcementReport` drops to `declaredToolsOnly = false` when only one
-of the two lists is supplied (`capabilities.ts:352-359`).
+`probes/probe-03-boundary-measurement.seed1.ts` confirms it behaves as documented:
 
-## Live callers
+| Case | `declaredToolsOnly` | detail |
+|---|---|---|
+| declared = live, exposed = live + `shell_exec` | `false` | `undeclared: ["shell_exec"]` |
+| declared = live + `ghost_tool`, exposed = live | `false` | `missing: ["ghost_tool"]` |
+| clean lists | `true` | — |
+| `capabilityEnforcementReport` with an undeclared exposed tool | `pass: false` | — |
 
-| Caller | Declared source | Exposed source |
-| --- | --- | --- |
-| `src/farmbench/validity/evidence.ts:488-489` (`collectAutomatedValidityEvidence`) | `providerVisibleTools()` | `exportToolSchemas()` |
-| `src/farmbench/validity/production-verifiers.ts:113-114` (`createProductionVerifiers`) | `providerVisibleTools()` | `exportToolSchemas()` |
-| `src/farmbench/validity/capabilities.ts:313-314` (`measureLiveToolBoundary`) | `providerVisibleTools()` | `exportToolSchemas()` |
+## Weakness — both sides are the same derivation on every live call
 
-`measureLiveToolBoundary` is consumed by the dashboard
-(`src/_elysia/app/src/routes/runs.ts:189`) and tests
-(`src/_elysia/app/tests/security-summary.test.ts:107`,
-`tests/unit/tools/tool-name-surface.test.ts:66`). `measureToolBoundary` itself
-is only reached through those wrappers and tests.
+Two live callers feed the real evidence and the production verifier:
 
-Because `exportToolSchemas()` maps over `providerVisibleTools()`
-(`src/farmbench/tools/registry.ts:1171`), every row above compares a list with
-itself. `undeclared` and `missing` are always empty; `declaredToolsOnly` is
-always `true`.
+1. `src/farmbench/validity/evidence.ts#collectAutomatedValidityEvidence` (line ~512):
+   ```ts
+   const declaredTools = providerVisibleTools().map((tool) => tool.name);
+   const exposedTools = exportToolSchemas().map((schema) => schema.name);
+   ```
+2. `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers` (lines ~128–133):
+   ```ts
+   declaredTools: providerVisibleTools().map((tool) => tool.name),
+   exposedTools: exportToolSchemas().map((schema) => schema.name),
+   ```
 
-## What works
+`exportToolSchemas()` is built from `providerVisibleTools()` (`src/farmbench/tools/registry.ts`, `SCHEMA_CACHE = providerVisibleTools().map(...)`), so with no code change these two lists are identical by construction. Probe `probe-03` records `identicalLists: true` at seed 1 (534 == 534). That makes `declaredToolsOnly` a **constant true on the live path**, exactly the outcome `lat.md/validity-evidence.md#Capabilities and disclosure` says the helper was written to prevent ("a constant would let an undeclared tool ship").
 
-- The pure measurement is correct and negative-tested for arbitrary lists.
-- `capabilityEnforcementReport` fails closed (false) when either list is
-  missing, so the boolean alone cannot pass the report builder.
-- `measureLiveToolBoundary` returns the two name lists, so the dashboard can
-  display them (though they can never differ).
+The unit test `tests/unit/tools/tool-name-surface.test.ts` ("V9 boundary evidence is consistent") pins the tautology: it only asserts `measureLiveToolBoundary()` is clean, never injects an undeclared tool.
 
-## What is broken or missing
+## Works
 
-1. **No live divergence is possible** (H-2). The boundary check proves that
-   `exportToolSchemas` equals `providerVisibleTools`, which is a code
-   restatement, not a security measurement. It cannot detect:
-   - a tool injected by an adapter into `ProviderTool[]`;
-   - a name admitted by `findTool`/aliasing but absent from the registry;
-   - a phase/state-gated tool that dispatch admits outside its declared phase;
-   - an alias whose phase differs from its canonical tool (latent: today
-     `availableToolsForState` adds an alias whenever the canonical is admitted
-     without checking the alias's own phase, `registry.ts:1080-1087`; aliases
-     currently copy their canonical's phase, so this does not fire yet).
-2. **The V9 evidence record is lossy** (M-2): `capabilityEnforcementReport`
-   keeps only `declaredToolsOnly` and discards `undeclared`/`missing`
-   (`capabilities.ts:352-361`), and `SecurityGateEvidence`
-   (`src/farmbench/validity/gates.ts:225-229`) has no field to carry them. A
-   boundary failure would be reported as `declaredToolsOnly=false` with no
-   tool name, even though the measurement produced sorted name lists.
-3. The dashboard's `toolBoundaryRow`
-   (`src/_elysia/app/src/validity-summary.ts:288-310`) renders the lists and
-   caps names at 12, but the data it receives is always clean.
+- The symmetric-difference logic is real, sorted, and deterministic.
+- A naive future edit that adds a tool to the schema export without the registry would be caught — but no such path exists today because the export is a projection of the registry.
 
-## Fixes
+## Broken or missing for an AI agent
 
-- Feed independent sources into `measureToolBoundary` (see 02-declared-surface.md
-  for the options).
-- Extend `SecurityGateEvidence` (and `CapabilityEnforcementReport`) with
-  `undeclaredTools: readonly string[]` and `missingTools: readonly string[]`;
-  include them in `evaluateSecurity`'s `clean()` predicate and in the evidence
-  string so a blocked V9 names the offending tools.
-- Add a unit test that monkey-patches one projection (or calls
-  `evaluateSecurity` with a dirty verifier) and asserts V9 fails with the tool
-  name visible; today the V9 tests only use stub verifiers
-  (`tests/unit/validity/release-verifiers.test.ts:116-120`,
-  `tests/unit/validity/mandatory-gates-fail-closed.test.ts:114-128,168-177`).
+1. **No independent declared authority.** The measurement cannot detect an undeclared tool being exposed, because both sides come from the same function. The `undeclared`/`missing` fields are always `[]`.
+2. **No negative test on the live path.** `tests/unit/tools/tool-name-surface.test.ts` asserts the tautology; nothing asserts that the live measurement would go red if a tool were added to the schema export or admitted outside the registry.
+3. **Verifier adds no independence.** `createProductionVerifiers` re-runs the same `providerVisibleTools()`/`exportToolSchemas()` pair and hands it to `verifySecurity`; the V9 gate compares the evidence report to the verifier report, but both are produced by the same call in the same process.
+
+## Fix
+
+- Give V9 a genuinely independent declared list: a committed allowlist file (or the existing `docs/reference/tools.json` name set) that `measureToolBoundary` compares against the live `exportToolSchemas()`; fail closed if the manifest cannot be read.
+- In `production-verifiers.ts#createProductionVerifiers`, make `verifySecurity` cross-check the dispatched tool set (`availableToolsForState` / the dispatcher admission authority) against the manifest as well as the schema export.
+- Add a negative live test that monkey-patches or registers an extra tool and asserts V9 fails; do not pin `measureLiveToolBoundary()` as always `true`.
+

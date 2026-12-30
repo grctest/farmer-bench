@@ -1,42 +1,77 @@
-# Stage 4 - Guard invocation
+# 04 — Guard invocation
 
 **Question:** trace `assertNoCatalogReferences`; is it actually called on commit and reload?
 
-## What works
+**Evidence class:** `runtime-probed` (`seed 1`) + `source-verified`.
 
-`src/farmbench/engine/state/catalog-reference.ts#assertNoCatalogReferences` (lines 225-235) is the reachability guard: it calls `sharedCatalogReferences`, which intersects the object graph of the state with the graph of the loaded bundle.
+## Live-caller chain (every call site in `src/`)
 
-Live callers (static-trace over `src/`):
-
-| Boundary | Caller |
+| Site | When it runs |
 |---|---|
-| Run creation | `src/farmbench/engine/facade.ts#createRun` line 219 |
-| Run restore (before clone) | `facade.ts#restoreRun` line 269 |
-| Run restore (after clone + soil migration) | `facade.ts#restoreRun` line 279 |
-| Phase advance (pre-tick) | `facade.ts#endPhase` line 303 |
-| Phase advance (post-tick, after detach) | `facade.ts#endPhase` lines 339-345 |
-| Field-zone commit | `facade.ts#applyFieldZones` line 383 |
-| Session boot | `src/farmbench/runner/dispatcher.ts#createSession` line 417 |
-| Tool commit | `dispatcher.ts` line 1625 (when the returned state differs) |
+| `src/farmbench/runner/dispatcher.ts:424` | `createSession` — session boot for a new, restored or resumed run |
+| `src/farmbench/runner/dispatcher.ts:1665` | `invokeToolCore` — before any state-changing tool commit (`!isReadOnlyTool || nextState !== run.state`) |
+| `src/farmbench/engine/facade.ts:222` | `createRun` — opening state |
+| `src/farmbench/engine/facade.ts:272` | `restoreRun` — before the `structuredClone` (so a shared alias cannot be hidden by cloning) |
+| `src/farmbench/engine/facade.ts:282` | `restoreRun` — after the clone, before returning the run |
+| `src/farmbench/engine/facade.ts:306` | `endPhase` — entry check on the input run |
+| `src/farmbench/engine/facade.ts:349` | `endPhase` — after `detachCatalogReferences(runTick(...))` |
+| `src/farmbench/engine/facade.ts:387` | `applyFieldZones` — the zone writer boundary |
 
-`detachCatalogReferences` is called at the phase boundary (`facade.ts` line 339) and by the two livestock EPD writers. `collectObjectReferences` is used by `catalogGraph` (line 197); `sharedCatalogReferences` is used by the guard (line 229).
+`assertNoCatalogReferences` (`src/farmbench/engine/state/catalog-reference.ts`)
+calls `sharedCatalogReferences`, which walks state with
+`collectObjectReferences` and compares object identity against a `WeakMap`-cached
+catalog object graph, plus a row-fingerprint/content-hash backstop for shallow
+copies. It throws `TypeError: farm state embeds N catalog object reference(s)`.
 
-## What is broken or missing for an AI agent
+## Does anything bypass the commit guard?
 
-- **`restoreRun` has no production caller (F3).** The reload guard documented in `lat.md/design-decisions.md` line 35 and `lat.md/catalog.md` line 15 is exported but never invoked; the live reopen paths (`sessions/manager.ts#restore` -> `attach` -> `createSession`, `replay.ts` -> `createSession`) call `createSession` instead. They still get the catalog-hash check and the no-reference assert, but not the clone isolation or legacy soil migration.
-- **Detachment proof is lost on restart (F2).** `createSession` asserts on a reloaded state before any `detachCatalogReferences` call can rebuild the in-memory markers, so a state containing detached catalog leaves is rejected in a fresh process.
-- **The commit guard is conditional on state identity.** `dispatcher.ts` lines 1618-1625 skip the guard when `nextState === session.run.state` and the tool is read-only. No in-place state writer was found in `tools/` or `engine/` (grep for `state.<field> =` and in-place array methods returns nothing), but the shortcut relies on that convention; a handler that mutates and returns the same object would bypass the check.
-- **The error is a count only (F6).** `assertNoCatalogReferences` does not say which object or path matched.
-- **Snapshot reads do not (and cannot) call it.** `snapshot-storage.ts#parseSnapshotRow` has no catalog; the caller owns that check. That is structurally sound because JSON decoding destroys identity, but see F2 for the content-heuristic consequence.
+- `invokeTool` (`dispatcher.ts:1665`) is the single public execution core; the
+  scripted `invokeDirectTool` (`runner/scripted.ts:1006`) delegates to
+  `invokeToolCore`, so it shares the same guard.
+- Read-only tools that return the *same* state object skip the guard by design;
+  a read-only tool that returns a *new* state object is still checked
+  (`nextState !== session.run.state`).
+- `restoreRun` and `createSession` cover the two reload paths. `replay --resume`
+  rebuilds sessions via `createSession` (`src/farmbench/cli/commands/replay.ts:259`,
+  `:368`, `:510`) and therefore gets both `assertCatalogHashMatches` and
+  `assertNoCatalogReferences`.
+- Observable gap: `writeSnapshotImpl` (`src/farmbench/persistence/snapshot-storage.ts:62`)
+  serializes state without calling the guard itself; it relies on the state
+  having passed the dispatcher boundary. Recorded as LOW in
+  `findings-and-fixes.md`.
 
-## How to fix
+## Seed-1 probe — rejection behaviour
 
-- Wire `restoreRun` into the reopen paths, or delete it and move soil migration into `parseSnapshotRow`/`createSession`; update the docs either way (F3).
-- Persist detachment evidence or detach before asserting on reopen (F2).
-- Make the commit guard unconditional for mutating tools, or snapshot the state hash and compare it rather than relying on object identity.
-- Add path/record detail to the thrown error (F6).
+```
+bun /tmp/catprobe/probe5.ts
+```
 
-## Evidence
+| Contamination | Result |
+|---|---|
+| live catalog object attached to a copy of a day-4 state | `TypeError: farm state embeds 22 catalog object reference(s)` |
+| shallow copy `{...cropRow}` attached | `TypeError: farm state embeds 22 catalog object reference(s)` |
+| same contamination after `detachCatalogReferences` | no throw |
+| same contamination after a JSON reload of the run | still rejected |
 
-- Source-verified: `catalog-reference.ts` lines 6-33, 197, 212-235; `facade.ts` lines 219, 269, 279, 303, 339-345, 383; `dispatcher.ts` lines 399-405, 409-417, 1618-1639.
-- Docs-verified: `lat.md/state-seams.md#Catalog references`; `lat.md/design-decisions.md` line 35; `lat.md/catalog.md` line 15.
+The 22-count is the crop definition's nested object subtree (one catalog row),
+not 22 independent rows.
+
+## Suite check
+
+```
+bun test tests/unit/runner/commit-catalog-guard.test.ts \
+  tests/unit/engine/catalog-reference-detach-durability.test.ts \
+  tests/unit/livestock-purchase-catalog-detach.test.ts \
+  tests/unit/livestock-breed-catalog-detach.test.ts \
+  tests/property/engine/state-canonical.test.ts
+→ 22 pass, 0 fail (14.1 s)
+```
+
+Notable cases: a stub handler returning a catalog leaf is rejected and nothing
+commits; `applyFieldZones` rejects a zone carrying a catalog object; a detached
+clone stays clean after a JSON reload.
+
+## Status
+
+- Runtime probe: performed (seed 1)
+- Outcome: **works** — guard is live on every commit and reload boundary

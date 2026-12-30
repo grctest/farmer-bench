@@ -1930,6 +1930,9 @@ export const logisticsToolEntries: readonly OrderedToolDefinition[] = [
               reason: settledPricing.refusal.reason,
               payableCents: 0,
               settlementCents: 0,
+              ...(settledPricing.refusal.enablingTool === undefined
+                ? {}
+                : { enablingTool: settledPricing.refusal.enablingTool }),
               ...(settledPricing.disposal === undefined
                 ? {}
                 : { disposal: settledPricing.disposal }),

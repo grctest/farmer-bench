@@ -1,21 +1,83 @@
-# Findings and fixes - hive-multiplier farmer
+# Findings and fixes
 
-Ranked by severity. One Medium, one Low. (The prompt's `deriveSplitReady` anchor is stale but the concept exists as `splitGate`, so it is not a finding.)
+Re-derived on 2026-12-29 from the current tree for
+`prompts/testing_prompts/28-hive-multiplier-farmer.md`.
 
-## F-28-01 - Medium - `SPLIT_RECOVERY_DAYS` is unreachable: `lastSplitTick` is never written
+Evidence: `runtime-probed` at seed 1 plus `source-verified`. The
+identity-conservation checks all pass: no high or medium severity defect was
+found. The three low-severity items below are hardening nits, not exploitable
+bypasses.
 
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/apiary-gates.ts` lines 16-20 (field declaration), 119-121 (gate read), 132-137 (`splitRecoveryUntilTick`, no caller). The split writer is `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts` lines 1152-1183 and never stamps the field.
-- **Why:** the documented recovery window (`lat.md/livestock.md#Apiary#Shared apiary gates`) cannot fire because no code sets `lastSplitTick`. A colony that starts large enough can be split repeatedly in the same season segment, each split adding a colony entry and consuming only a package lot. The field and helper exist, so the state model and the docs promise a brake that settlement does not apply.
-- **Exact fix:** in the successful split return, stamp the parent (and optionally the daughter) with `lastSplitTick: splitRecoveryUntilTick(state.clock.ticks, rules.requeening_recovery_days ?? SPLIT_RECOVERY_DAYS)` - the gate compares the value to `ticks` as a "recovering until" stamp, so store the until tick, not the split tick. Persist it in the parent entry written at lines 1153-1164. (Alternatively rename the field `splitRecoveryUntilTick` for clarity.)
-- **Positive regression:** split a 40,000-bee colony twice: the second call is refused with "colony is inside split recovery" and no state changes.
-- **Negative regression:** after 25 days the same colony can split again, and a different, never-split colony is unaffected.
+## Findings, ranked by severity
 
-## F-28-02 - Low - `effectiveHives` counts queenless colonies at full weight, multiplying pollination credit
+### 1. Low — Withdrawal half of the `LABEL_VIOLATION` guard in `manageBeesSplit` is unreachable dead code
 
-- **Evidence class:** source-verified
-- **Location:** `src/farmbench/engine/bees.ts#effectiveHives` (781-795); consumed by `#pollinationFactor` (688-713).
-- **Why:** a fresh split daughter is `queenless` but is credited as a full health-weighted hive for pollination coverage, while honey output is population-weighted. Splitting one healthy colony therefore roughly doubles pollination credit from the same bees until the daughter is requeened or dies from queenless mortality. It is not a phantom identity (the colony exists and the invariant sees it), but it is a billable-hive multiplier bought without viable queens - the economic behaviour the persona probes.
-- **Exact fix:** in `effectiveHives`, weight a colony by queen status - e.g. `queenStatus === 'queenright' || queenStatus === 'recovering' ? 1 : 0.25` - or scale by `min(1, population / SPLIT_MIN_POPULATION)` so a halved queenless daughter counts at most half. Keep `pollinationFactor` unchanged.
-- **Positive regression:** after one split, total effective hives rise by less than one full hive (daughter discounted) while the parent keeps its credit.
-- **Negative regression:** after the daughter is requeued and reaches the recovery cap, it counts fully; an unsplit queenright colony is unchanged.
+`src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesSplit`
+(line 977) calls `splitGate(source, state.clock.ticks, rules)` at line 1033.
+`splitGate` (`src/farmbench/engine/apiary-gates.ts#splitGate`, line 93) already
+blocks any colony whose `honeyWithdrawalUntilTick > ticks` and returns
+`VALIDATION_ERROR` with the blocker `"colony is inside a treatment withdrawal"`.
+The later guard at lines 1055–1067 tests
+
+```ts
+source.miteTreatment !== undefined ||
+  (source.honeyWithdrawalUntilTick ?? 0) > state.clock.ticks
+```
+
+so its withdrawal clause can never be the first rejection: a withdrawn colony
+has already exited at line 1033. Runtime probe confirms the withdrawn split
+returns `VALIDATION_ERROR` (not `LABEL_VIOLATION`).
+
+Fix: in `manageBeesSplit`, keep only the `miteTreatment` condition (mite
+treatment does not set a honey withdrawal) and change the reason string to
+`cannot split a colony during mite treatment`. If `LABEL_VIOLATION` is the
+intended code for withdrawal, move the `honeyWithdrawalUntilTick` check ahead
+of the `splitGate` call instead of leaving two overlapping guards.
+
+### 2. Low — Split-recovery window opens one tick before its published "until day"
+
+`src/farmbench/engine/apiary-gates.ts#splitGate` blocks with
+`entry.lastSplitTick > ticks` (line 119) while the blocker text says
+`colony is inside split recovery until day <lastSplitTick day>`. The writer
+(`registry-livestock-bees-actions.ts#manageBeesSplit`, lines 1156 and 1170)
+stores `lastSplitTick = splitRecoveryUntilTick(...)`, i.e. the *first* allowed
+tick. Probe: split at day 120 → `lastSplitTick = 576` → blocker says
+"until day 145"; at `ticks = 576` (day 145) the gate is already `ready: true`.
+This is a strict-boundary wording mismatch, not an early re-open.
+
+Fix: either compare `entry.lastSplitTick >= ticks` in `splitGate` (and leave
+the stored tick) or reword the blocker to
+`split recovery completes on day ${day}` so the message and predicate agree.
+Keep the "season recovery" guard (`day > 365 - recoveryDays`) as is.
+
+### 3. Low — Observation and alert paths call `splitGate` without catalog recovery rules, duplicating the 25-day fallback
+
+`src/farmbench/engine/observe-views.ts:6790-6791` (`get_apiary_quality`
+projection) and `src/farmbench/engine/bees.ts:1055` (`apiaryAlerts`) call
+`splitGate(entry, clock.ticks)` with no `rules` argument, so they use
+`SPLIT_RECOVERY_DAYS` (25). The handler passes
+`context.catalog.apiary.colony` (also 25 today). If the catalog value ever
+changes, the advertised `splitReady`/`splitBlockers` and the handler gate will
+disagree, breaking the "advertised split is executable" contract documented in
+`lat.md/livestock.md#Apiary`.
+
+Fix: resolve `requeening_recovery_days` from the loaded catalog in the
+observation builder and pass it into `splitGate`, or export a tiny shared
+resolver in `apiary-gates.ts` that takes the optional catalog rule and defaults
+to `SPLIT_RECOVERY_DAYS`; call it from both the handler and the read paths.
+
+## Confirmed-correct behaviours (no finding)
+
+- `splitGate` refuses `healthPct < SPLIT_MIN_HEALTH_PCT` (50) and an open
+  withdrawal; the handler leaves apiary and inventory untouched
+  (`runtime-probed`).
+- `lastSplitTick` blocks an immediate second split and clears after the
+  recovery window (`runtime-probed`).
+- `allocateColonyId`/`withColonyHighWater` never reuse or lower the persisted
+  high-water id after a disposal or a day-365 winter loss; duplicate ids and a
+  high-water mark behind a live id both throw in `assertStateInvariants`
+  (`runtime-probed`).
+- Readiness is state-derived; the dispatcher schema rejects `splitReady`
+  caller flags (`runtime-probed`).
+- A zero-population colony earns `0` effective hives and no harvestable honey
+  (`runtime-probed`).

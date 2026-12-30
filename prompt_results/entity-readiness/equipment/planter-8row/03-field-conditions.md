@@ -1,31 +1,65 @@
-# Stage 3 — Best and worst field conditions (`planter_8row`)
+# Stage 3 — Best and worst field conditions
 
-**Stage verdict: Fully functional.**
+**Stage verdict: Partially functional** (source-verified).
 
-## Complete trace
-
-| Layer | What the source does | Exact symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `plant_field` accepts `trafficOverride` to force work; `get_field_status`/`get_observation` publish soil water, temperature, trafficability and a field weather outlook with an advisory forecast band. | `src/farmbench/tools/registry/field-work.ts#plant_field` (description line 296); `src/farmbench/engine/observe.ts#FieldObservation` (lines 1036–1069); `src/farmbench/tools/registry/observability.ts#getFieldStatus` | source-verified |
-| Reachable | The agent can read conditions before committing: `soilWaterMm`, `soilTemperatureC`, `trafficable`, `trafficabilityReason`, weatherOutlook with `basis: 'advisory-forecast'` and `settlementInput: false`. | `src/farmbench/engine/observe.ts#FieldObservation`, `#buildObservation` | source-verified |
-| Executed | Plant booking refuses an untrafficable field with `FIELD_NOT_TRAFFICABLE` unless `trafficOverride` is set; frozen-season work is paused at the machinery tick (`FROZEN_GROUND` notice); trafficability gates GDD advance. | `src/farmbench/tools/registry-work-order-planting.ts:886–896` (both legacy and zoned paths at 1840); `src/farmbench/engine/soil.ts#soilTrafficabilityReason`, `#isTrafficable` (call sites); `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (lines 295–304, 531–539) | source-verified |
-| Effective | `weatherWearMultiplier` = mud ×2.5, frozen ×1.6, forced ×1.5 (`FORCED_WORK_WEAR_MULTIPLIER`), applied via `applyMachineWear`. `terrainFuelUplift` charges mud +15% / frozen +5% / forced +10% on the power unit. Cold-season wear factor 4 (`COLD_WEAR_MULTIPLIER`) vs 0.5 mild. | `src/farmbench/engine/machinery.ts#weatherWearMultiplier`, `#terrainFuelUplift`, `#applyMachineWear`, `#COLD_WEAR_MULTIPLIER`, `#MUD_WEAR_MULTIPLIER`, `#FROZEN_WEAR_MULTIPLIER`, `#FORCED_WORK_WEAR_MULTIPLIER`; `src/farmbench/engine/machinery-system.ts:438–440` | source-verified |
-| Observable | `weatherWearDeltaPct`, `mudWorkHours`, `appliedWearMultiplier`, `freezingBasis` published on machine/observation; `FROZEN_GROUND` notice names `get_field_status`. | `src/farmbench/engine/machinery.ts#applyMachineWear`; `src/farmbench/tools/registry/machinery.ts#get_machinery_status` (lines 778–779, 748–750); `src/farmbench/engine/machinery-system.ts:626–637` | source-verified |
-| Settled | Extra wear reduces condition and recomputes resale through `withRecomputedResale`; fuel uplift posts through work-order fuel costs; no free stand on a refused order. | `src/farmbench/engine/machinery.ts#withRecomputedResale`; `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts` (call site) | source-verified |
-| Durable | Condition/resale/hours persisted across ticks; invariants bound condition 0..100 and ledger cash. | `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/engine/tick.ts#runTick` | source-verified |
+The trafficability and cold-seedbed gates are real and refuse a `plant` order;
+the agent sees soil temperature, saturation/water-filled pore space and
+trafficability before committing. The mud/frozen/forced wear multipliers are
+live. Two gaps: the direct `FIELD_NOT_TRAFFICABLE` rejection does not name an
+enabling tool (F-10), and forcing work is allowed (documented "free will") with a
+priced wear/fuel uplift rather than a hard refuse — which matches the prompt's
+"applied when an agent forces work".
 
 ## Evidence matrix
 
-| Claim | Source | Class | Result |
+| Check | Source symbol | Evidence | Result |
 |---|---|---|---|
-| `machineGrounded`/`GROUNDED_CONDITION` and trafficability refuse untrafficable `plant` | `machinery.ts#machineGrounded`, `GROUNDED_CONDITION=40`; `registry-work-order-planting.ts:886` | source-verified | Pass (`FIELD_NOT_TRAFFICABLE`) |
-| `weatherWearMultiplier` mud 2.5, frozen 1.6, forced 1.5 | `machinery.ts#weatherWearMultiplier` | source-verified | Pass |
-| Cold wear 4 vs mild 0.5 | `COLD_WEAR_MULTIPLIER`; `machinery-system.ts:438–440` | source-verified | Pass |
-| Agent sees soil temperature, moisture, trafficability before committing | `observe.ts#FieldObservation` | source-verified | Pass |
-| 6.1 m / 5 ac/h translate into a real work window | `equipment.json`; `registry-work-orders.ts:696–707` (published rate used as `areaRateAcH`) | committed-artifact + source-verified | Pass |
+| `soilTrafficabilityReason` gate on `plant` (whole and zoned) | `registry-work-order-planting.ts` (~921, ~1901) | source-verified | Pass |
+| refusal code `FIELD_NOT_TRAFFICABLE` | same | source-verified | Pass |
+| `trafficOverride` free-will override | same | source-verified | Pass (documented) |
+| frozen field paused at Night | `machinery-system.ts` `frozenPaused` / `pauseWorkOrder` | source-verified | Pass |
+| `weatherWearMultiplier` mud 2.5 / frozen 1.6 / forced 1.5 | `machinery.ts#weatherWearMultiplier` (line 166) | source-verified | Pass |
+| weather context is field soil-based | `machinery-system.ts#workWeatherContext` | source-verified | Pass |
+| soil temperature/moisture visible before commit | `observe-views.ts` (`trafficable`, `soilTemperatureC`, `waterFilledPoreSpace`, `saturation`) | source-verified | Pass |
+| cold-seedbed zero-yield block | `COLD_SEEDBED_ZERO_YIELD` | source-verified | Pass |
+| frost gate / `FROST_RISK` | `plantingFrostAssessment` | source-verified | Pass |
+| 6.1 m / 5 ac/h drives the real window | `planOperationCapacity` (`acres_per_hour`) | source-verified | Pass |
+| working width/speed in observation | `get_machinery_status` `workingWidthM`, `workingSpeedKph`, `acresPerHour` | source-verified | Pass |
+| promotion `FIELD_NOT_TRAFFICABLE` notice has enabling tool | `observe-alerts.ts#NOTICE_TOOL_BY_CODE` (`end_day`) | source-verified | Pass |
 
-## Stage findings
+## Complete trace
 
-- No open defect in this stage. The fact that the default zoned fields carry separate per-zone soils is handled by the zoned plant path (see stage 9 for the calibration/compaction caveat, which is not a field-condition gate failure).
+- **Public tool / schema:** `plant_field` with `fieldId`, `trafficOverride`
+  (free-will), `acres`, `seedUnits`, population/depth args; read tools
+  `get_field_status`, `get_weather_forecast`, `get_observation`.
+- **Registration / availability:** field-work registry, phase `M/A/E`; field
+  read tools always available (`*`).
+- **Handler:** `soilTrafficabilityReason(field.soil)` computed from
+  `field.soil`; blocked unless `field.trafficable` and reason is
+  `trafficable` or `trafficOverride`. `plantingSeedbedAssessment` cold gate:
+  `predictedSeedQuality <= 0` → `COLD_SEEDBED_ZERO_YIELD`. `plantingFrostAssessment`
+  → `FROST_RISK`/`requiresOverride`.
+- **Engine mutation:** order carries `trafficOverride` (when set) into
+  `effectData.trafficOverride`; `workWeatherContext(..., trafficOverride)`
+  yields `trafficOverride: true` for `weatherWearMultiplier` (base × 1.5) and
+  `terrainFuelUplift` (+0.10).
+- **Scheduler / Night:** Night pass scans active progressed orders; a field
+  whose soil is `frozen` (and no override) is paused with `FROZEN_GROUND`
+  notice (`addNoticeOnce`, enabling tool `end_day`); forced work continues and
+  takes the +1.5 wear / +10% fuel.
+- **Persisted state:** `fields[].soil.{temperatureC,waterMm,fieldCapacityMm,saturation}`,
+  `field.trafficable`, `workOrders[].trafficOverride`,
+  `machine.mudWorkHours`, `machine.weatherWearDeltaPct`.
+- **Observation / alert:** field read publishes `trafficable`,
+  `soilTemperatureC`, `waterFilledPoreSpace`, `saturation`; `FROZEN_GROUND`,
+  `FIELD_NOT_TRAFFICABLE`, `COLD_SEEDBED_*` notices carry enabling tools.
+- **Ledger / NAV:** forced/mud work raises wear → lower resale/NAV at Night;
+  terrain fuel uplift reaches the tank draw via `terrainFuelUplift` (yes, it is
+  added in the live call).
+- **Invariants:** invariants check machine condition bounds and work-order
+  bounds after each invoke.
 
-Runtime behavior not re-probed.
+## Findings touching this stage
+
+- F-10 (Low): the direct `FIELD_NOT_TRAFFICABLE` refusal payload lacks
+  `enablingTool` (the notice path does supply one).

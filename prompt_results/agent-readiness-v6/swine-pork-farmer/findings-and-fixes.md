@@ -1,275 +1,269 @@
-# Findings and fixes - swine / pork farmer audit
+# Findings and fixes
 
-**Fixed evidence setup:** seed `42` · ruleset `realism_v1` · opening `standard` · horizon `365` days
-**Evidence classes:** source-verified · committed-artifact · runtime-probed (none) · historical.
-No source was modified. Each finding names the exact owner and a positive/negative regression
-scenario.
+Re-derived on 2026-12-28 from the current tree for
+`prompts/scenario-prompts/13-swine-pork-farmer.md`. Evidence class: **source-verified** only —
+no runtime probe was executed.
 
-**Counts:** Critical 2 · High 2 · Medium 6 · Low 2.
+Severity scale: **Critical** (core-loop blocker, state corruption, harness crash, money mint),
+**High** (advertised capability dead, materially misleading, economically exploitable, major
+compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low**
+(localised schema/document/helper drift).
 
----
-
-## SW-01 - Farrowing can overfill housing and deadlock the Night phase
-
-- **Severity:** Critical (harness crash / loop blocker).
-- **Evidence class:** source-verified.
-- **File / symbol:** `src/farmbench/engine/livestock-tick.ts:1829-1833` (Night birth head),
-  `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1540-1553` (manual
-  parturition), `src/farmbench/engine/housing.ts:787-795` (`assertHousingInvariants`
-  occupancy check), `src/farmbench/engine/tick.ts:109-118` (invariant run per tick),
-  `src/farmbench/engine/facade.ts:329-335` (Night always validates),
-  `src/farmbench/tools/tool-codes.ts:1017-1031` (`TypeError` → `HARNESS_ERROR`),
-  `src/farmbench/tools/registry/housing.ts:1102-1113` (`move_herd` is `M/A/E` only).
-- **Why:** A herd bound to a housing at `capacityHead` farrows. Both birth paths add the
-  litter to `herd.head` with no headroom check. On the next Night tick `assertHousingInvariants`
-  throws `housing <id> over capacity`. `runTick` does not catch it, the dispatcher classifies a
-  raw `TypeError` as `HARNESS_ERROR`, and the thrown state is never committed - so the agent
-  retries the same Night forever. `move_herd`/`create_housing` are `M/A/E`, so they cannot be
-  called at Night to repair the pen.
-- **Exact fix:** introduce one shared helper, e.g. `housingHeadroomForHerd(state, herd)` in
-  `src/farmbench/engine/housing.ts`, and use it in both birth paths before adding head. If the
-  litter does not fit, add only the fitting head and persist the remainder as
-  `pendingNewbornHead` with a `HOUSING_FULL` notice naming `create_housing`/`move_herd` for the
-  next `M/A` phase (or auto-place the litter into a nursery housing). Do not relax the
-  invariant.
-- **Positive regression:** a 95/100 housed sow herd farrows a 10-pig litter → the Night tick
-  completes, head is 100 with 5 pending newborns, and a notice names `move_herd`; the next
-  morning the agent moves the herd to a 200-head barn and the 5 newborns are placed.
-- **Negative regression:** an unhoused herd farrows normally and gains the full litter; a
-  housed herd at exactly capacity does not exceed `capacityHead` after any tick.
+Each finding names the exact file/symbol, the caller chain, the persisted effect, a proposed fix,
+and positive + negative regression scenarios.
 
 ---
 
-## SW-02 - Newborn head inherits the adult herd average weight (money mint)
+## F-01 — `manage_livestock action=collect product=pork unit=kg` is unreachable
 
-- **Severity:** Critical (money mint / state corruption).
-- **Evidence class:** source-verified, with source-derived arithmetic.
-- **File / symbol:** `src/farmbench/engine/livestock-tick.ts:1829-1833` (birth adds head only),
-  `src/farmbench/engine/livestock-detail-tick.ts:637-662` (cohort weights not written back to
-  `herd.avgWeightKg`), `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1540-1553`
-  (manual parturition), `src/farmbench/tools/registry/animal-care.ts:1332-1359`
-  (`process_livestock` prices at `herd.avgWeightKg`), `src/farmbench/engine/animal-enterprises.ts:160-195`
-  (`livestockProductLotAmounts`), `src/farmbench/tools/livestock/registry-livestock.ts:2531-2580`
-  (live sale prices at the herd average).
-- **Why:** A farrowing sow herd at `avgWeightKg = 140` gains 10 piglets but keeps the 140 kg
-  average. The very next `process_livestock` call mints `10 × 140 kg ≈ 3,086 lb` of pork at
-  75 c/lb ≈ `231,450` c of inventory and P&L, or sells the same 10 head live for ~`231,000` c.
-  The sow herd cost `30,000` c. The detail table does create individual newborns at birth
-  weight, but its roll-up never rewrites the herd aggregate that settlement reads.
-- **Exact fix:** add one helper (e.g. `herdAfterBirth(herd, litter, speciesId)` in
-  `src/farmbench/engine/livestock-nutrition.ts`) that recomputes
-  `avgWeightKg = (oldHead × oldAvg + litter × SPECIES_GROWTH_CURVES[speciesId].birthWeightKg) / (oldHead + litter)`
-  (and leaves `valueCents` to the existing book-value settlement), and call it from both the
-  Night birth branch and `parturitionLivestock`.
-- **Positive regression:** a 1-head, 140 kg sow herd farrows 10 → `avgWeightKg ≈ 14.1 kg`;
-  processing the 10 piglets mints ≈ `2,475` c, not `231,450` c.
-- **Negative regression:** a tick with no birth leaves `avgWeightKg` bit-identical; a herd
-  whose average was already newborn-weighted is not double-discounted.
+**Severity: High** (advertised capability dead). **Evidence: source-verified.**
 
----
-
-## SW-03 - Raw-meat `collect product=pork unit=kg` can never succeed
-
-- **Severity:** High (advertised capability dead; misleading rejection).
-- **Evidence class:** source-verified.
-- **File / symbol:** `src/farmbench/tools/livestock/registry-livestock.ts:455-482`
-  (`resolveProductUnitDraw` `explicitOnly`), `:1234-1251` (`isRawMeatCollect`), `:1532-1543`
-  (`INSUFFICIENT_INVENTORY`), writers `src/farmbench/engine/species-husbandry.ts:411-414`
-  (eggs) and `src/farmbench/engine/livestock-husbandry.ts:2041-2061` (wool), description
-  `src/farmbench/tools/registry/value-added-processing.ts:108-117`.
-- **Why:** For `unit: 'kg'` the handler takes the `explicitOnly` branch, which reads
-  `herd.productUnitsByProductId[productId]`. No code anywhere writes a `pork` (or any meat)
-  bucket, so the draw is always zero and the call always returns `INSUFFICIENT_INVENTORY` -
-  with no `enablingTool`. The value-added tool description nevertheless tells agents to
-  produce the raw lot this way instead of with `process_livestock`.
-- **Exact fix:** in `resolveProductUnitDraw`, either derive the raw-meat draw from persisted
-  live weight (head × `avgWeightKg` × published dressing) and write the bucket when the herd is
-  processed, or delete the raw-meat collect branch and return
-  `{ code: 'VALIDATION_ERROR', data: { enablingTool: 'process_livestock' } }` (the same
-  redirect style already used for crop lots).
-- **Positive regression:** `collect product=pork unit=kg` on a 140 kg hog either mints a
-  processing-ready kg lot or returns a redirect naming `process_livestock`; the value-added
-  line can consume the resulting lot.
-- **Negative regression:** `collect product=pork unit=kg` on a herd with no persisted weight
-  still refuses without minting anything, and eggs/wool/milk collect behavior is unchanged.
+- **Symbols:** `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock`,
+  `#resolveProductUnitDraw`, `#RAW_MEAT_COLLECT_PRODUCTS` (`swine: 'pork'`),
+  `src/farmbench/engine/livestock-tick-helpers.ts#productUnitsPerHead`, catalog
+  `swine.daily_product_units_per_head = 0`.
+- **Caller chain:** `manage_livestock action=collect` → `collectLivestock` → `isRawMeatCollect`
+  is true (unit `kg`, product `pork`), but `resolveProductUnitDraw(herd, 'pork', true)` returns
+  `stockUnits = 0` because it requires `herd.productUnitsByProductId['pork']`. Nothing in
+  `src/` writes a `pork` bucket: the only `productUnitsByProductId` writers are the layer egg
+  path (`species-husbandry.ts`) and the collect decrement, and `productUnitsPerHead` for swine
+  returns `daily_product_units_per_head = 0`. So the action always returns
+  `INSUFFICIENT_INVENTORY`.
+- **Persisted effect:** none (no lot minted). The advertised raw-lot path for the curing line
+  (`process_value_added_batch` description: "Produce an accepted raw lot with manage_livestock
+  collect … unit=kg") is dead for swine.
+- **Alternative live source:** `process_livestock` mints a `pork` lb lot that
+  `processValueAddedBatch` accepts (`PROCESSING_LINES.curing.inputAliases` includes `pork`;
+  `rawLotQuantityKg` converts lb→kg). So the curing loop still has a route, but the advertised
+  `collect` route does not.
+- **Fix:** either (a) remove `collect`'s raw-meat advertisement and the `RAW_MEAT_COLLECT_PRODUCTS`
+  promise from the tool description, or (b) make `collect` for a `RAW_MEAT_COLLECT_PRODUCTS`
+  species derive the draw from a state-owned source (e.g. a `herd.rawMeatKg` / `productUnits`
+  bucket written by the relevant production step, or a documented `productUnitsByProductId`
+  producer). If the collect path is intended, add the producer at the same writer that updates
+  the herd; if not, delete the claim from `process_value_added_batch`'s description.
+- **Negative regression:** fresh swine herd, `collect {product:'pork', unit:'kg'}` must return a
+  specific non-`INSUFFICIENT_INVENTORY` reason (e.g. `NO_RAW_MEAT_ON_HAND` with an enabling
+  tool) once fixed; today it returns `INSUFFICIENT_INVENTORY`.
+- **Positive regression:** after a `process_livestock` run mints a `pork` lot, `collect` either
+  reports it must come from `process_livestock` (chosen fix) or mints the kg processing lot
+  (chosen fix) without double-counting head.
 
 ---
 
-## SW-04 - Stage-scoped swine roles have no live caller
+## F-02 — Unweighed swine weight authorities disagree (grade C, 100 kg payout, refused advice)
 
-- **Severity:** High (advertised capability dead; materially misleading documentation).
-- **Evidence class:** source-verified.
-- **File / symbol:** `src/farmbench/engine/calibrated-livestock.ts:224-267`
-  (`livestockRoleForHerd`, `resolveLivestockRoleForHerd`, `housingCapForLivestockRole`),
-  `src/farmbench/engine/livestock-growth.ts:269-284, 352-366`,
-  `src/farmbench/engine/state/herd-state.ts:328` (comment claiming callers).
-- **Why:** A repository-wide search finds no call site of the role derivation outside its own module.
-  Herds never carry `swine_nursery`/`swine_sow`; `resolveLivestockRoleBaseline('swine')` always
-  resolves `swine_finish`. The nursery/sow FCR (1.8/6), weights and cull products are
-  unreachable, and the documented "callers consult the role for housing caps and sale gates"
-  is false.
-- **Exact fix:** either wire the role into the readers that need it - `buy_livestock` cap,
-  the FCR selection in `src/farmbench/engine/livestock-tick.ts:1525-1529`, the cull product in
-  the sale outlets - using `resolveLivestockRoleForHerd({ speciesId, sowHead, avgWeightKg,
-  daysSinceBirth })`, or remove the role tree and the claims in `livestock-growth.ts` /
-  `herd-state.ts`.
-- **Positive regression:** a herd with `sowHead > 0` resolves `swine_sow` (FCR 6, pork cull),
-  and a 10 kg herd resolves `swine_nursery` (FCR 1.8, piglet cull).
-- **Negative regression:** a 140 kg herd with no sows still resolves `swine_finish` (FCR 3).
+**Severity: Medium** (material agent friction + economically misleading). **Evidence:
+source-verified.**
 
----
-
-## SW-05 - Every swine purchase is stamped as a sow herd; litter is per herd, not per sow
-
-- **Severity:** Medium (partial mechanic / hidden state).
-- **Evidence class:** source-verified.
-- **File / symbol:** `src/farmbench/tools/livestock/registry-livestock-sales.ts:1942-1946`
-  (`sowHeadForPurchase`), `src/farmbench/engine/livestock-growth.ts:434-439`
-  (`REPRODUCTION_CURVES.sow.litterSize = 10`), `src/farmbench/engine/livestock-breeding.ts:309-337`
-  (litter applied once per herd).
-- **Why:** `buy_livestock` stamps `sowHead = min(8, head)` on *every* swine purchase, even a
-  finisher purchase, and a 1-head purchase yields the same 10-piglet litter as an 8-sow herd.
-  The "0-8 sows" catalog band is therefore not a real population model.
-- **Exact fix:** stamp `sowHead` only on an explicit breeding purchase (a catalog purpose or a
-  separate `swine_sow` purchase), and derive the expected litter from the sow count, e.g.
-  `litterSize × sowHead` with a cap, in `advanceHerdGestation`.
-- **Positive regression:** buying 10 finisher pigs leaves `sowHead` absent and no farrowing
-  occurs; buying 1 bred sow stamps 1 and farrows one 10-pig litter.
-- **Negative regression:** `sowHead` never exceeds 8 and a non-breeding herd cannot be
-  force-bred by a caller `sows` argument (still ignored).
+- **Symbols:** `src/farmbench/tools/registry/animal-care.ts` (`process_livestock` →
+  `avgWeightKg = cohortMeanWeightKg ?? herd.avgWeightKg ?? DEFAULT_CULL_WEIGHT_KG[herd.speciesId]`);
+  `src/farmbench/engine/livestock-processing.ts#swineCarcassGradeForHerd`
+  (`herd.avgWeightKg ?? 0`); `src/farmbench/tools/registry/markets.ts` (`send_to_processing`
+  requires `avgWeightKg > 0` for swine); `src/farmbench/engine/herd-work.ts#runWeighSession`
+  (`weighed.avgWeightKg ?? DEFAULT_CULL_WEIGHT_KG[...]`, i.e. 100 kg); `foundation.ts#herdStatus`
+  reports `herd.avgWeightKg ?? DEFAULT_CULL_WEIGHT_KG`.
+- **Caller chain:** `buy_livestock` for `swine` sets `daysSinceBirth=180` but no
+  `avgWeightKg`; `weightAtAgeKg('swine', 180)` ≈ 146 kg (the growth curve, capped to 140 kg on
+  the first tick). `swineCarcassGrade` gives `weight <= 0` two demerits → grade C. Meanwhile the
+  same outlet pays `livestockProductLotAmounts` on the 100 kg default.
+- **Persisted effect:** no state corruption; the same herd gets a grade computed from 0 kg and
+  a lot value computed from 100 kg; `manage_markets action=weight` refuses to advise; a weigh
+  session pins ~100 kg rather than the ~146 kg curve weight.
+- **Fix:** one weight authority. Add a shared helper that resolves a herd's live weight
+  `herd.avgWeightKg ?? weightAtAgeKg(herd.speciesId, herd.daysSinceBirth ?? 0)` and pass that same
+  number to `swineCarcassGradeForHerd`, `livestockProductLotAmounts`, `send_to_processing`,
+  `runWeighSession` (default) and `herdStatus`. Keep `send_to_processing`'s explicit weigh gate
+  only if that is intentional (then also gate `process_livestock` on the same rule).
+- **Negative regression:** unweighed healthy swine herd — `process_livestock` and
+  `send_to_processing` must produce the same grade and kg basis (or both refuse on the same
+  `weightUnknown` reason).
+- **Positive regression:** weighed 130 kg healthy swine herd — both outlets return the same A/B
+  grade and the same price per kg.
 
 ---
 
-## SW-06 - `enableDisposalCompounding` run flag has no live reader
+## F-03 — Swine stage roles and `housingCapForLivestockRole` have no live caller
 
-- **Severity:** Medium (hidden/unconditional charge; documented gate missing).
-- **Evidence class:** source-verified.
-- **File / symbol:** `src/farmbench/engine/livestock-husbandry.ts:48` (declaration),
-  `:1658-1750` (`advanceDisposalCompounding` never reads it),
-  `src/farmbench/engine/finance-system.ts:176` (unconditional Night caller),
-  `src/farmbench/engine/finance/lifecycle-night.ts:41-47`,
-  `src/farmbench/engine/state/invariants-extra.ts:2738-2742` (validates a flag nobody reads).
-- **Why:** `lat.md/livestock-systems.md:79` says compounding is gated by the run flag and that
-  "off uses the flat dispose path", but the charge runs for every run. A farm with no deadstock
-  is unaffected; a farm with a death is charged even when the flag is false.
-- **Exact fix:** in `advanceDisposalCompounding`, return `state` unless
-  `state.extendedSystems?.enableDisposalCompounding === true` (or resolve it from
-  `runConfig`); alternatively delete the flag, its invariant and the doc claim if always-on is
-  intended.
-- **Positive regression:** flag absent/false + an overdue carcass → no compounding charge and
-  the preview still reports the would-be charge.
-- **Negative regression:** flag true + an overdue carcass → exactly one charge per night,
-  replay-idempotent.
+**Severity: Low** (published helper drift / partial mechanic). **Evidence: source-verified.**
 
----
-
-## SW-07 - Housing-guide economics are published but not consumed
-
-- **Severity:** Medium (advertised economics dead).
-- **Evidence class:** source-verified.
-- **File / symbol:** `src/farmbench/engine/housing.ts:138-157, 188-285`
-  (`housingCostCentsPerHeadDay`, `feedMultiplier`, `nightHealthBonus`,
-  `predationTakeSharePerNight`), `src/farmbench/tools/registry/housing.ts:258-407`
-  (`create_housing` posts no ledger entry).
-- **Why:** Only `welfareHousingPoints`, the facility defaults and `eggPremiumMultiplier` are
-  read elsewhere. Confinement housing is created for free and costs nothing per head-day, and
-  the advertised feed/predation/health modifiers never reach the tick. A swine farmer's housing
-  choice therefore has no operating cost.
-- **Exact fix:** charge `housingCostCentsPerHeadDay × head` for bound herds in the Night
-  finance composer, and apply `feedMultiplier`/`nightHealthBonus`/`predationTakeSharePerNight`
-  in the livestock tick (or remove them from the published guide).
-- **Positive regression:** a 100-head confinement herd posts 200 c/night of housing cost and
-  the guide's number reconciles to cash.
-- **Negative regression:** a herd with no bound housing posts no housing charge.
+- **Symbols:** `src/farmbench/engine/calibrated-livestock.ts#livestockRoleForHerd`,
+  `#resolveLivestockRoleForHerd`, `#housingCapForLivestockRole`, `#baseLivestockSpeciesId`.
+- **Caller chain:** the exported role resolver is called only by unit tests
+  (`tests/unit/entity-readiness/animals-swine.test.ts`); nothing in `src/` calls it. Housing and
+  sale gates use `HERD_HOUSING_CAPS[herd.speciesId]` directly, and `buy_livestock`'s species union
+  is `ANIMAL_IDS` (`swine` only — no `swine_nursery`, `swine_sow`, `swine_finish`).
+- **Persisted effect:** every swine herd is modelled against the collapsed `swine_finish`
+  baseline (FCR 3, 120-day target, 140 kg) and the 100-head cap; the published stage-scoped
+  nursery (FCR 1.8, 42 days) and sow (FCR 6, 160 days) baselines are unreachable through the
+  public surface. `buy_livestock` does stamp `sowHead`, but no live code consults the derived
+  role.
+- **Fix:** either (a) route `buy_livestock`'s species/role handling through
+  `livestockRoleForHerd`/`housingCapForLivestockRole` and allow `swine_nursery`/`swine_sow` as
+  documented role purchases (with a role-invariant), or (b) delete the published role helpers and
+  stop documenting stage-scoped swine roles as if they were live.
+- **Negative regression:** purchase `species:'swine'` — assert `sowHead <= 8` and herd species
+  stays `swine`; assert no hidden role-specific cap is applied.
+- **Positive regression:** (if option a) purchase a nursery role and assert FCR 1.8 and 42-day
+  target; a sow role and assert FCR 6 and 160-day interval.
 
 ---
 
-## SW-08 - Four-component swine ration is debited in equal kilogram shares
+## F-04 — `get_herd_status` bunk readout returns false `BUNK_CROWDED`; `manage_markets weight` disagrees with status
 
-- **Severity:** Medium (economically misleading; no biological basis).
-- **Evidence class:** source-verified.
-- **File / symbol:** `src/farmbench/tools/livestock/registry-livestock.ts:843-891`
-  (`share = Math.floor(quantityKg / components.length)`).
-- **Why:** A complete swine ration debits 25% of every kilogram from `mineral-mix` at
-  200 c/kg. For 100 head at 2.5 kg/head/day that is 62.5 kg/day of mineral ($125/day) versus a
-  plausible 2-5% inclusion. No component-share table exists in `livestock-ration.ts`.
-- **Exact fix:** publish per-species component shares next to `SPECIES_RATIONS` (e.g.
-  `RATION_COMPONENT_SHARES.swine = { 'cattle-grain': 0.55, 'soy-meal': 0.25,
-  'fodder-roots': 0.15, 'mineral-mix': 0.05 }`) and debit each lot by its share, keeping the
-  remainder on the primary lot.
-- **Positive regression:** feeding 100 kg of a complete swine card debits 55/25/15/5 kg and
-  the mineral bill is 5% of the ration.
-- **Negative regression:** a declared component with no backed lot still returns
-  `INSUFFICIENT_INVENTORY` before any inventory changes.
+**Severity: Low** (observability friction). **Evidence: source-verified.**
 
----
-
-## SW-09 - Manual `parturition` bypasses the farrowing-interval stamp and gestation-loss roll
-
-- **Severity:** Medium (gate bypass; compounds SW-02).
-- **Evidence class:** source-verified.
-- **File / symbol:** `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1468-1584`
-  versus `src/farmbench/engine/livestock-tick.ts:1829-1833` and
-  `src/farmbench/engine/livestock-breeding.ts:290-337`; interval guard
-  `registry-livestock-husbandry.ts:295-322`.
-- **Why:** The Night path rolls `gestationLossProbability` and stamps
-  `lastFarrowingYearIndex/Day` for swine. The manual action is deterministic
-  (`daysBred >= gestationDays` always calves) and leaves `lastFarrowing*` unset, so the
-  160-day farrowing-interval guard on the next `breed` does not fire.
-- **Exact fix:** have `parturitionLivestock` call the same `advanceHerdGestation` settlement
-  (loss roll, `lastFarrowing*` stamp) instead of its own `advanceGestation` call.
-- **Positive regression:** a manual term parturition can lose the litter at the published
-  probability and stamps `lastFarrowing`; an immediate re-breed is refused `REBREEDING_TOO_SOON`.
-- **Negative regression:** a herd less than 114 days bred still returns `NOT_DUE` from both paths.
+- **Symbols:** `src/farmbench/tools/registry/foundation.ts#herdStatus`:
+  `assessBunkSpace(herd.speciesId, herd.head, herd.feedLot?.bunkCmPerHead ?? 0)`; supplied default
+  in `src/farmbench/engine/housing.ts#housingFacilityDefaults` and used by
+  `src/farmbench/engine/livestock-welfare.ts#herdWelfare`; `src/farmbench/tools/registry/market-rhythm.ts`
+  (`manage_markets action=weight` refuses when `herd.avgWeightKg` is undefined).
+- **Caller chain:** `get_herd_status` → `assessBunkSpace`; `assessBunkSpace` with `0` returns
+  `adequate:false`, `code:'BUNK_CROWDED'`, `intakeDiscount:0.35`; the Night `herdDiscipline`
+  applies the penalty only when `feedLot.bunkCmPerHead` is a recorded number (and the welfare
+  read uses `housingFacilityDefaults('confinement').bunkCmPerHead = 30`).
+- **Persisted effect:** none; the readout is misleading and can funnel an agent into buying feed
+  / modifying bunk arguments for no gain. `weight` advice also disagrees with the status read for
+  an unweighed swine herd (`get_herd_status` gives 100 with `weightEstimated:true`, `weight`
+  refuses).
+- **Fix:** use `housingFacilityDefaults(housingKind).bunkCmPerHead` as the status fallback
+  (only compute `BUNK_CROWDED` from a real seam), and resolve the weight advice through the same
+  F-02 helper.
+- **Negative regression:** fresh swine herd with no `feedLot` — `get_herd_status.bunk.code` must
+  be `BUNK_OK` and match the night basis.
+- **Positive regression:** herd fed with `bunkCmPerHead: 10` — assert `BUNK_CROWDED` and
+  `intakeDiscount` rise, and the Night `gainMultiplier` drops.
 
 ---
 
-## SW-12 - Purchased swine arrives past its own market age and weight
+## F-05 — `manage_livestock action=sell` ignores the advertised `headCount`/`head_count`
 
-- **Severity:** Medium (core grow-out stage unexercisable for purchased stock).
-- **Evidence class:** source-verified, with source-derived arithmetic.
-- **File / symbol:** `src/farmbench/catalog/data/animals/animals.json:112`
-  (`purchase_age_days: 180`), `src/farmbench/engine/livestock-growth.ts:74-85, 178-203`,
-  `src/farmbench/engine/livestock.ts:81-84` (cap = 140 kg).
-- **Why:** The swine curve reaches market weight at 120 days; at 180 days it is ~146 kg, which
-  the 140 kg cap truncates. A bought herd is therefore at the cap after its first tick, so the
-  feed-conversion stage only ever runs for farm-born animals - whose weight basis is SW-02.
-- **Exact fix:** align the catalog purchase contract with the curve (e.g. `purchase_age_days`
-  in the nursery/finisher entry range, or publish a purchase weight and start the herd from it
-  with matching `daysSinceBirth`), keeping one cap authority.
-- **Positive regression:** a bought hog starts near nursery/finisher entry weight and gains
-  toward 140 kg over a plausible grow-out.
-- **Negative regression:** buying at 180 days still clamps at 140 kg and never exceeds the cap.
+**Severity: Low** (schema/alias parity). **Evidence: source-verified.**
 
----
-
-## SW-10 - `MANAGE_LIVESTOCK_ACTIONS` does not list dispatchable actions
-
-- **Severity:** Low (schema/document drift).
-- **Evidence class:** source-verified.
-- **File / symbol:** `src/farmbench/tools/livestock/registry-livestock.ts:3597-3629` versus
-  `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1602-1607`.
-- **Why:** `castrate`, `tag_id`, `hoof_trim`, `dental` and `dehorn` dispatch through the
-  husbandry table but are absent from the published action list and from the tool description.
-  The list has no consumer in `src/` (only a unit test), so it documents rather than validates.
-- **Exact fix:** derive the published list from the union of the handler tables (or add the
-  missing actions), and add a test asserting every handler key is advertised.
-- **Positive regression:** the description and list include `castrate` for swine and the call
-  still requires skill 0.5 plus the stockperson specialty.
-- **Negative regression:** an action with no handler still returns `VALIDATION_ERROR`.
+- **Symbols:** `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock`
+  (`const head = input['head'] === undefined && rawIds !== undefined ? rawIds.length : numberArg(input, 'head', 0)`);
+  `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES` (`head` and `head_count` both map to
+  `headCount`, not back to `head`); `src/farmbench/tools/registry/market-rhythm.ts`
+  (`manage_markets action=weight` recommendation for `manage_livestock action:sell` omits `head`).
+- **Caller chain:** the provider schema for `manage_livestock` advertises `head` and
+  `head_count`; normalized args copy `head`/`head_count` into `headCount`. `sellLivestock` reads
+  only `head`, so a call passing `headCount`/`head_count` (or the `manage_markets` sell hint)
+  lands at `head = 0` and returns `VALIDATION_ERROR {head: 0}`.
+- **Persisted effect:** none (rejection). Agent friction: the most natural argument name for a
+  head count is reliably accepted by `send_to_processing`, `process_livestock`, `depopulate` and
+  `auction` but not by `sell`.
+- **Fix:** read `numberArg(input, 'head', numberArg(input, 'headCount', 0))` in
+  `sellLivestock` (and add `head: herd.head` to the `manage_markets` sell recommendation), or
+  add a camel→snake alias for `headCount → head`.
+- **Negative regression:** `manage_livestock {action:'sell', herdId, headCount:5}` must sell 5
+  head (or return the same refusal as `head:5`), never `VALIDATION_ERROR head:0`.
+- **Positive regression:** `manage_markets action=weight` recommendation can be executed verbatim
+  once `head` is included.
 
 ---
 
-## F13-01 - `feedForGainKg` has no live caller (carried open)
+## F-06 — `feedForGainKg` published helper has no live caller (still open F13-01)
 
-- **Severity:** Low (dead published helper).
-- **Evidence class:** source-verified.
-- **File / symbol:** `src/farmbench/engine/calibrated-livestock.ts:281-288`; unused import
-  `src/farmbench/engine/livestock.ts:6`.
-- **Why:** The only reference outside its definition is the unused import; Night growth uses
-  `feedConversionGainKg` instead. Prior reports listed this as open Low and it is unchanged.
-- **Exact fix:** remove the unused import (or wire the helper into `finalizeHerdTick` if it is
-  meant to be the FCR authority).
-- **Positive regression:** no behavior change, no unused-import lint.
-- **Negative regression:** the helper stays exported for API consumers and its unit tests still
-  pass.
+**Severity: Low** (documentation/helper drift). **Evidence: source-verified.**
+
+- **Symbols:** `src/farmbench/engine/calibrated-livestock.ts#feedForGainKg` (re-exported from
+  `src/farmbench/engine/livestock.ts`).
+- **Caller chain:** live grep shows only its own definition, the re-export and unit tests. The
+  live growth path uses `feedConversionGainKg` (livestock-breeding) and
+  `calibratedFeedConversionRatio` (livestock-tick). The `droughtActiveForState` live-consumer path
+  still does not call `feedForGainKg` (re-verified non-closure).
+- **Persisted effect:** none.
+- **Fix:** either wire `feedForGainKg` into the growth/settlement path (e.g. an advisory
+  forecast that consumes it), or delete the re-export and its `lat.md` claims so the published
+  surface stops implying a live FCR calculator.
+- **Negative regression:** assert no code path treats a published-but-uncalled helper as
+  settlement authority.
+- **Positive regression:** if wired, assert `feedForGainKg('swine_finish', 1) === 3` and that
+  the growth tick reads the same FCR.
+
+---
+
+## F-07 — `manage_livestock action=treat` posts no cost
+
+**Severity: Medium** (economically material / partial mechanic). **Evidence: source-verified.**
+
+- **Symbols:** `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#treatLivestock`
+  (`recordTreatment` result stored; **no** `postLedgerEntry`), `src/farmbench/engine/livestock-health.ts#recordTreatment`.
+- **Caller chain:** `manage_livestock action=treat` → `assessTreatmentPrecision` (validates
+  species, dose, withdrawal) → `recordTreatment` → herd state update. Only `call_vet`, AI
+  insemination and copper-toxicity treatment post a `veterinary` ledger entry; the actual drug
+  is free. Unrestricted products (`antibiotic-la`, `wormer`, …) need no vet script.
+- **Persisted effect:** treatment record and withdrawal clock are persisted; cash is unchanged.
+  An agent can repeatedly treat a herd for free (subject only to the withdrawal clock blocking
+  sale).
+- **Fix:** price the treatment in `treatLivestock` from a published product cost (add
+  `costCents` to `TREATMENT_PRODUCT_RULES` and post a `veterinary`/`cash` ledger entry, using
+  `postLedgerEntry` and the herd head, before mutating the treatment list).
+- **Negative regression:** an under-funded farm cannot treat without cash (or the treatment is
+  posted only on successful treatment, not on rejection).
+- **Positive regression:** a valid treatment debits exactly `cost × head` once and records the
+  treatment; a retry does not double-post.
+
+---
+
+## F-08 — Explicit `parturition` bypasses the published sow farrowing interval
+
+**Severity: Medium** (partial mechanic / parity gap). **Evidence: source-verified.**
+
+- **Symbols:** `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#parturitionLivestock`
+  (calls `recordHerdBirth`; does not set `lastFarrowingYearIndex`/`lastFarrowingDay`);
+  `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` (the only writer of those
+  fields, lines ~340); `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#breedLivestock`
+  (reads `lastFarrowing*` for the 160-day interval gate).
+- **Caller chain:** `manage_livestock action=breed` → `breedLivestock` → after the tool path
+  completes the pregnancy with `action=parturition`, `breeding.status` is `'open'` but
+  `lastFarrowing*` remains undefined, so the 160-day `REPRODUCTION_CURVES.sow.targetCalvingIntervalDays`
+  check is skipped. `rebreedingStatus` only enforces the 5-day `voluntaryWaitDays`.
+- **Persisted effect:** the manual `parturition` path permits re-breeding after ~5 days instead
+  of the published 160-day interval that the Night path enforces.
+- **Fix:** in `parturitionLivestock`, stamp `lastFarrowingYearIndex: state.clock.yearIndex` and
+  `lastFarrowingDay: state.clock.day` on the herd (mirroring `advanceHerdGestation`), or remove
+  the explicit `parturition` action once the Night path owns birth.
+- **Negative regression:** complete a pregnancy via `action=parturition`, then call `breed` two
+  days later — assert `REBREEDING_TOO_SOON` with `minIntervalDays:160`.
+- **Positive regression:** after 160 days, `breed` is allowed again.
+
+---
+
+## F-09 — `MANAGE_LIVESTOCK_ACTIONS` omits reachable skill-gated actions
+
+**Severity: Low** (document/schema drift). **Evidence: source-verified.**
+
+- **Symbols:** `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS`
+  (31 entries; used only by `tests/unit/husbandry-pen-cleaning.test.ts`),
+  `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#HUSBANDRY_ACTION_HANDLERS`
+  (includes `castrate`, `tag_id`, `dehorn`, `hoof_trim`, `dental`, `dry_off`, `cohort`,
+  `set_milking`, `tank_service`, ...).
+- **Caller chain:** `manage_livestock` has no provider action enum (generated closed schema
+  treats `action` as a string), so `castrate`/`tag_id` are callable and skill-gated, but the
+  exported action list omits them, so list-driven documentation/evals do not advertise them.
+- **Persisted effect:** none.
+- **Fix:** add the reachable routine-procedure actions (`castrate`, `tag_id`, `dehorn`,
+  `hoof_trim`, `dental`) and other real handler actions to `MANAGE_LIVESTOCK_ACTIONS`, or generate
+  the list from `HUSBANDRY_ACTION_HANDLERS`/`FOLLOWUP_ACTION_HANDLERS`/`DEEP` action branches so it
+  cannot drift.
+- **Negative regression:** assert every advertised action resolves to a handler and every
+  handler action is advertised.
+- **Positive regression:** `castrate` appears in the list and remains skill-gated
+  (`SKILL_TOO_LOW` / `OPERATOR_NOT_QUALIFIED`).
+
+---
+
+## Notes (not findings)
+
+- **F-01 (prior sense) economic anchor:** the `swine` purchase price (30000c/head) vs `pork`
+  (75c/lb; ~17,100c dressed per 140 kg head) and the four-way equal-split feed mix
+  (~30,400c/head at the catalog prices) make a buy-in grow-out arithmetically loss-making. This
+  is a calibration/economics observation (not a code defect) and is documented in
+  [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md).
+- **`droughtActiveForState`:** re-verified as a non-closure of F13-01; it does not call
+  `feedForGainKg`. Not cited as a fix.
+- **Prior report:** the previous `agent-readiness-v6/swine-pork-farmer/` content was a static
+  anchor-resolution stub; it did not contain substantive findings beyond symbol presence. Its
+  data was not carried forward as evidence.
+

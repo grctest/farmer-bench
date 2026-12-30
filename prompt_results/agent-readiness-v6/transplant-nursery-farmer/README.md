@@ -1,57 +1,51 @@
-# Audit index — The plug-and-transplant nursery farmer (plug as the product)
+# Prompt: The plug-and-transplant nursery farmer (plug as the product)
 
-**Audit target:** `prompt_results/agent-readiness-v6/transplant-nursery-farmer/`
-**Prompt:** `prompts/scenario-prompts/102-transplant-nursery-farmer.md`
-**Method:** source-verified re-audit of the current `src/farmbench` tree; no tests, no live model/provider, no dispatcher probe. Prior reports and `core_plans/_work` indexes were treated as **historical leads only**.
+Audit of FarmBench's agentic readiness for one narrow production strategy: the limiting enterprise is raising plugs and transplants that establish every field. Re-derived from current source on 2026-12-28 for `prompts/scenario-prompts/102-transplant-nursery-farmer.md`.
 
-## Persona and evidence frame
+## Fixed audit parameters
 
-| Parameter | Recorded value | Basis |
+- Seed (declared reference only, not executed): `transplant-nursery-seed-1`
+- Ruleset: `standard` (the single spatial mode; `SPATIAL_DEFAULTS.cellM = 1`, `zonesEnabled = true`, `gridEnabled = true`)
+- Opening scenario: default 365-day standard opening (`createRun` default; 40-acre `F-001` with two 20-acre zones, 10,000,000 cents cash, no transplant seam)
+- Horizon: 365 days / 1,460 ticks (4 phases per day)
+- Runtime probe: **not performed** (optional fixed-seed dispatcher probe was not operator-authorized; all conclusions are `source-verified` or source-derived arithmetic)
+
+## Overall verdict
+
+**Blocked — critical source-verified defect in the default zoned transplant hand-off; not runtime-probed.**
+
+- Technical support: the exposure, batch identity and alert surfaces exist, but the default 40-acre zoned field cannot complete any transplant planting. The zoned commit enforces a `populationFactor >= 0.2` floor (`crop-zones.ts#validateZonePlant`, `invariants-advanced-systems.ts`) while `MAX_TRANSPLANT_CELLS` (20,000) makes every published transplant crop's batch population factor at most roughly 0.02–0.19 of the booked acreage. Completion throws inside the tick (`HARNESS_ERROR` candidate).
+- Economic viability: source-derived arithmetic over the six published crops shows the plug cost exceeds the establishment-bonus value for five of six crops (only `sunflower_flowers` is positive at full stand), and the zoned completion path additionally cuts the bonus by 100x (`transplantBonusPct / 100`).
+- Not re-probed: no dispatcher run, no `bun test`, no full check chain, no live provider.
+
+## Evidence classes used
+
+- `source-verified` — read directly from the current source tree with file and symbol anchors.
+- `source-verified arithmetic` — arithmetic over source constants (proves impossibility or valuation only; does not prove a dispatcher path succeeds).
+- `historical` — prior reports were consulted only for finding ids; current status was re-derived from source.
+
+## Report contents
+
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-1-batch-identity.md](stage-1-batch-identity.md)
+- [stage-2-planting-hand-off.md](stage-2-planting-hand-off.md)
+- [stage-3-weather-survival.md](stage-3-weather-survival.md)
+- [stage-4-alerts-and-windows.md](stage-4-alerts-and-windows.md)
+- [stage-5-economics.md](stage-5-economics.md)
+- [verification.md](verification.md)
+
+## Finding summary
+
+| Id | Severity | One-line finding |
 |---|---|---|
-| Seed | `farmer-bench-audit-102` (recorded; **not exercised**) | Persona requires a fixed seed; runtime probing was not authorized, so no seed-specific outcome is claimed. All decisive arithmetic is seed-independent. |
-| Ruleset | `realism_v1`, spatial `1 m` cells with zones + grid enabled | `src/farmbench/engine/run-config.ts#rulesetDefaults` (`rulesetId: 'realism_v1'`); `lat.md/crops.md` states the single spatial mode. |
-| Opening scenario | Default opening: one owned field `F-001`, **40 acres**, two ~20-acre strip zones, starting cash `10_000_000` cents | `src/farmbench/engine/scenario.ts#buildOpeningFarm` (`acres: 40`), `#buildOpeningStripZonesForField`, `STARTING_CASH_CENTS`. |
-| Horizon | 365 days / one scored crop year | `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`, `lat.md/scoring.md`. |
-| Probe status | **Runtime behavior not re-probed.** No fixed-seed dispatcher probe, no `bun test`, no live model. | Operator constraint; all findings are **source-verified** or **historical**. Committed artifacts dated before today are evidence of intent, not of current behavior. |
+| F102-02 | Low | `useTransplantBatch` has no zero-health gate; weather factor spans only 0.9–1.0 so weather cannot kill a batch (still open) |
+| F102-03 | Critical | Zoned transplant completion violates the `populationFactor >= 0.2` floor on the default 40-acre field (tick throw / HARNESS_ERROR) |
+| F102-04 | Medium | Zoned transplant bonus is divided by 100 (`1 + transplantBonusPct / 100`), 100x weaker than whole-field |
+| F102-05 | Medium | Queued transplant hand-off never consumes the batch or banks health/bonus on later activation; batch can be re-used |
+| F102-06 | High | Plug economics are negative for 5 of 6 crops at full stand; catalog `plug-*` products are unused |
+| F102-07 | Low | `zoneStandPlanterParity` is exported with no production caller |
+| F102-08 | Low | `applyReplantFieldCompletion` / `replantFieldWorkOrderAlias` have no production caller (duplicate of playbook replant) |
+| F102-09 | Low | `transplantAlerts` are not merged into top-level observation `alerts` |
+| F102-10 | Low | Transplant tool schemas omit required `fieldId` / `raise_transplants` required list |
+| F102-11 | Low | `transplantWeatherFactor` duplicates the private weather helper and has no production caller |
 
-## Verdict
-
-**Not agentically playable as a full-season narrow strategy on the recorded opening.** The batch lifecycle, Night health drift, alerts, observation, and the work-order hand-off are all live and source-verified, but the hand-off is gated by a population floor that a legal batch cannot satisfy on the 40-acre opening field (`F102-03`, Critical). No plug batch can be planted on the default opening, so the strategy cannot reach a saleable established crop and the economic stage is unreachable.
-
-| Stage | Verdict | Decisive reason |
-|---|---|---|
-| 1 — Batch identity | **Fully functional** | Bounded, unique, idempotent-safe batches; cash charged once. |
-| 2 — Planting hand-off | **Reachable but ineffective on the recorded opening** (`F102-03`) | Real work order is created, but `VALIDATION_ERROR` on population floor refuses every legal batch on 40 acres. |
-| 3 — Weather survival | **Partially functional** (`F102-02`, `F102-05`, `F102-06`) | Health reaches stand population; weather factor bounded 0.9–1.0; zero-health batch accepted; two exported helpers have no live caller. |
-| 4 — Alerts and windows | **Fully functional** | Readiness/health/expiry alerts with enabling tools; non-destructive missed-window path. |
-| 5 — Economics | **Unreachable / not demonstrated** | Downstream of `F102-03`; two-cycle reconciliation cannot be executed on the recorded opening. |
-
-## Findings by severity
-
-| Severity | Count | IDs |
-|---|---|---|
-| Critical | 1 | `F102-03` |
-| High | 0 | — |
-| Medium | 0 | — |
-| Low | 4 | `F102-02`, `F102-04`, `F102-05`, `F102-06` |
-
-Full fixes and regression scenarios: [`findings-and-fixes.md`](findings-and-fixes.md). Source checks and label audit: [`verification.md`](verification.md).
-
-## Stage documents
-
-1. [`stage-1-batch-identity.md`](stage-1-batch-identity.md)
-2. [`stage-2-planting-hand-off.md`](stage-2-planting-hand-off.md)
-3. [`stage-3-weather-survival.md`](stage-3-weather-survival.md)
-4. [`stage-4-alerts-and-windows.md`](stage-4-alerts-and-windows.md)
-5. [`stage-5-economics.md`](stage-5-economics.md)
-
-## Resolved since prior audit (not open)
-
-These were checked against current source and **must not be re-reported as open**:
-
-- **Planting hand-off is live** through `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`; a consumed batch becomes a real `plant_crop` work order with `seedSource: 'transplant_batch'`, `seedCostCents: 0`, `seedSettlementRequired: false`, `seedInventoryRequired: false` — no direct-seed substitution and no second seed lot.
-- **`replantRecommended` counts as a failed stand**: `registry-work-order-planting.ts#createPlantingWorkOrder` treats `stage === 'failed' || replantRecommended === true` as `failedStand`.
-- **`TRANSPLANT_CROPS` gained flower crops**: `cut_flowers` and `sunflower_flowers` are published.
-- **`F102-01` (prior High) is resolved**: `TransplantBatchState.healthPct` exists; `src/farmbench/engine/transplants.ts#advanceTransplantNight` updates it each Night from greenhouse disease pressure; `#useTransplantBatch` banks `transplantHealthPct = effectiveFactor × 100`; `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` multiplies `planterPopulationFactor` (and therefore yield) by that factor. The prompt's "no health field" / "only scales a bonus" description is stale.
-
-The single item the prompt marks still open — `F102-02` — was confirmed at its current owner (`src/farmbench/engine/transplants.ts#useTransplantBatch`, `#weatherFactorForNightMin`).

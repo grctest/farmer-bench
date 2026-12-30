@@ -1,37 +1,31 @@
-# Moisture, shrink and drying — agent-readiness audit (re-run)
+# Prompt: The moisture-shrink-drying farmer
 
-Lens: **shrink and drying fees take the wet-grain money while the published moisture-discount helpers may be dead.** Persona: an AI agent playing one fixed-seed (`--seed 1`) 365-day season through the public tool surface, deciding per lot whether to dry or sell wet and reconciling the ticket against cash. No live model provider was invoked.
+Runtime + source audit for `prompts/sales-prompts/14-moisture-shrink-drying-farmer.md`, executed on 2026-12-28 against the current tree with fixed seed `--seed 1`.
 
-**Verdict: READY-WITH-GAPS.** The core money path is real: `elevatorScaleShrink` and `elevatorDryingFeeCents` reach paid bushels and cash on `settle_elevator`, `dry_batch` mutates moisture/grade/quantity and posts costs, and the ticket reconciles to the posted cash or fails closed. The gaps are material for an AI agent: `moistureDiscountCents` and `drydownMoisture` never reach a settlement (their only caller is the preview), the **same wet lot is charged different drying fees by different outlets** (8 c/bu/point at `settle_elevator` vs the catalog midpoint, 6 for corn, at `sell_spot`/night fill/forward), and `get_elevator_matrix` prints a ticket that omits scale shrink and the high-moisture grade haircut while showing an uncharged moisture discount as a "grade discount".
+## Overall verdict
 
-## Stage documents
+**Partially working — wet-grain settlement is real and lands in cash/NAV, but the published moisture-discount and drydown helpers are advisory-only and the pre-sale orientation is misleading.**
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Moisture and the uncharged discount preview are visible; shrink and drying fee are not. |
-| 2 | Harvest moisture | [02-harvest-moisture.md](02-harvest-moisture.md) | `estimateHarvestMoisture` stamps the lot and is observable; `drydownMoisture` is a no-op preview. |
-| 3 | Published discount helpers | [03-published-discount-helpers.md](03-published-discount-helpers.md) | `moistureDiscountCents` has no settlement caller; its buyer-terms seam has no writer. |
-| 4 | Drying decision | [04-drying-decision.md](04-drying-decision.md) | `estimateDrying` is reachable; `grainGradeAfterDrying` really regrades a lot. Estimate omits fuel cents. |
-| 5 | Shrink and fees | [05-shrink-and-fees.md](05-shrink-and-fees.md) | Both reach net cash at the elevator; the drying rate is not one authority. |
-| 6 | Ticket reconciliation | [06-ticket-reconciliation.md](06-ticket-reconciliation.md) | Ticket lines sum to posted cash or the call fails closed. |
-| 7 | Dry-versus-wet choice | [07-dry-versus-wet-choice.md](07-dry-versus-wet-choice.md) | Both routes post real cash on seed 1; drying won by 29,563c on the probe. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Committed settlement scenario reconciles; no committed 365-day grain harvest. |
+- **Works:** harvest moisture is modeled from field weather and stored on the lot; `estimateDrying`, `dry_batch`, `grainGradeAfterDrying`, `estimateHarvestMoisture`, `elevatorScaleShrink` and `elevatorDryingFeeCents` all have live callers; `settle_elevator` and `sell_spot` deduct scale shrink and drying fees from real cash; the settlement ticket reconciles to posted cash; drying mutates quantity, moisture, grade and value; the `--seed 1` `grade_moisture_settlement` scenario completes with a balanced ledger.
+- **Broken / misleading:** `moistureDiscountCents` is never charged by any settlement path and `drydownMoisture` is called only with zero days; `get_observation` drops the harvested grain lot behind a four-id sales slice; `get_elevator_matrix` advertises a wet settlement **82,337c–83,877c higher** than `settle_elevator` actually pays (probe: 430,000/439,000 vs 347,663/355,123); `settle_elevator`'s ticket omits the `moisture_shrink` line although the bushels are shrunken; `grainGradeAfterDrying` fails to pass the safe-moisture band for corn, so dried corn lands on US No. 2 rather than US No. 1; and the observation's default 13% drying target is value-destroying while 15% is profitable.
+- **Blocker:** a full 1,460-phase fixed-seed 365-day dispatcher season was not completed — one `end_phase` call measured 5,998 ms (~2.4 h per year) — so the year-long evidence is targeted settlement/NAV probes plus the existing one-day `grade_moisture_settlement` scenario.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked findings and file/symbol-level fixes.
+## Report contents
 
-## Evidence labels
+- [01-orientation.md](01-orientation.md)
+- [02-harvest-moisture.md](02-harvest-moisture.md)
+- [03-published-discount-helpers.md](03-published-discount-helpers.md)
+- [04-drying-decision.md](04-drying-decision.md)
+- [05-shrink-and-fees.md](05-shrink-and-fees.md)
+- [06-ticket-reconciliation.md](06-ticket-reconciliation.md)
+- [07-dry-versus-wet-choice.md](07-dry-versus-wet-choice.md)
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-- **source-verified** = read in this checkout.
-- **committed-artifact** = committed doc or reference artifact.
-- **runtime-probed** = executed here through the real dispatcher on seed `1` with inline `bun -e` (no repo file written, no test suite run).
-- **historical** = CHANGELOG / lat.md record of a past change.
+## Evidence classes
 
-## What was executed
+- `source-verified` — file/symbol existence and live-caller trace in the current tree.
+- `runtime-probed` — fixed-seed `--seed 1` engine/dispatcher probes recorded in [verification.md](verification.md).
 
-Three inline fixed-seed probes (all on `createRun({ seed: '1' })`):
-
-1. A 1,000 bu corn lot at 20% moisture, `grade: 'high moisture'`, sold wet via `settle_elevator`, dried then sold, previewed via `get_elevator_matrix`, and sold via `sell_spot` in the evening phase.
-2. A lot dried to 16% then sold at the elevator versus at spot, to test the `dryingFeePaidCents` credit.
-3. `settle_elevator` with absurd caller marks to confirm they are echoed and ignored.
-
-No test suite (`bun test`, golden, property) was run. The committed `docs/reference/scripted-year-baseline.json` supplies the 365-day and fixed-seed settlement evidence cited in stages 7–8.
+No `src/`, test, catalog, config or `lat.md/` files were modified. The `prior/` and `probes/` paths were left untouched.

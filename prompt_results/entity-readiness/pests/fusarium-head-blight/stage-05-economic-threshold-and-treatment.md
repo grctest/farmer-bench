@@ -1,70 +1,42 @@
 # Stage 5 — Economic threshold and treatment
 
-**Verdict: partially functional.** Evidence: **source-verified**.
-Findings: FH-05 (Low), FH-06 (Medium).
+## Scope
+
+Verify `economicThresholdPressure = clamp(cost / (cropValue × maxLoss × efficacy))` is live (it sets the vertebrate pressure floor) and that a treatment through a spray work order respects label, PHI/REI/buffer and calibration gates and charges 2,400¢/acre from state. A caller-supplied efficacy or cost is a finding.
+
+## Verdict: Fully functional (source-verified; one compliance-trap finding)
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
-|---|---|---|
-| E | `spray_field` order 15, `field_work`, phase `M/A/E`, generated schema | source-verified |
-| R | No hidden prerequisite; scouting gate refuses spray without a fresh read (`field-work-resistance.ts#sprayThresholdBlock`) | source-verified |
-| X | `spray_field` handler → `createSprayWorkOrder` → scheduler → `applySprayWorkOrder`/`applyFieldOperationCompletion` | source-verified |
-| F | Completed fungicide priced at `treatmentProfileForGuild('disease').treatmentCostCentsPerAcre = 2400` via `weedCompletionCharges` | source-verified |
-| O | `LABEL_RATE_EXCEEDED`, `DUPLICATE_SPRAY`, `SCOUT_REQUIRED`, `PRECONDITION_FAILED`, `WORK_WINDOW_CLOSED` with enabling tools | source-verified |
-| S | Ledger pair posted once per completed order; `withWeedOrderTags` dedupes | source-verified |
+| Check | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Threshold formula | `pests.ts#economicThresholdPressure` (1146) | source-verified | pass — `clamp(cost / (cropValue × maxLoss × efficacy), 0, 1)`; returns 1 when preventable ≤ 0; validates finite/non-negative inputs |
+| Threshold live | `pests.ts#pestTreatmentDecision` (1097) | source-verified | pass — publishes `economicThreshold`, `preventableLossPct`, `netBenefitCentsPerAcre`, `treat = pressure ≥ threshold && preventable > cost`; used by scouting, alerts and `info-economy` |
+| Threshold gates the booking | `tools/registry/field-work-resistance.ts#sprayThresholdBlock` (118) | source-verified | pass — refuses when `treatment.treat === false` (`BELOW_ACTION_THRESHOLD`) or scouting is missing/stale (`ENABLING_TOOL_REQUIRED` / `SCOUT_REQUIRED`) |
+| Vertebrate pressure floor | `wildlife.ts:419` | source-verified | pass — `wildlifeFieldFactor` calls `economicThresholdPressure` |
+| Treatment cost from state (2,400¢/acre) | `pests.ts#pestTreatmentChargeCents` (295) → `agronomy.ts#settleSprayCharges` (852/861) | source-verified | pass — `round(profile.treatmentCostCentsPerAcre * acres)`; fusarium = 2400; charged by the Night spray settlement, not from the caller |
+| Booking affordability gate | `tools/registry-work-orders.ts:2374–2395` | source-verified | pass — `INSUFFICIENT_FUNDS` with `requiredCents`, `cashCents`, `availableCreditCents`, `enablingTool:'borrow_operating_line'` before the order is created |
+| Caller-supplied efficacy/cost rejected | `registry-work-orders.ts#createSprayWorkOrder` (2001), provider schema | source-verified | pass — no `efficacy`, `costCentsPerAcre` or profile id arg is admitted; `spray_field` schema requires `field_id`, `product_id`, `rate_l_ac`; extra keys fail `validateToolArgs` |
+| Label rate cap | `field-work.ts:398–409` + `application-constraints.ts#labelRateExceeded` | source-verified | pass — `LABEL_RATE_EXCEEDED` above `maxRateLPerAcre` |
+| Label / PHI / REI / buffer | `work-order-label-checks.ts` → `application-constraints.ts#checkApplicationLabel` | source-verified | pass — `fungicide-generic` has `phiDays:14`, `bufferM:10`, `maxWindMs:6.0`, `stageCutoffStage:'grain_fill'`, `annualMaxRateLPerAcre:2.0`; legal-mirror codes (PHI/REI/plant-back/setback) refuse at booking |
+| Duplicate spray | `application-constraints.ts#DUPLICATE_SPRAY` (1157) + `duplicateSprayForField` | source-verified | pass — same product within 7 days refused with `DUPLICATE_SPRAY` |
+| Stage at application recorded from state | `registry-work-orders.ts:2001–2062` | source-verified | pass — caller `growthStageAtApplication` must equal the stand stage; the state stage is stamped |
+| Calibration gate | `work-order-label-checks.ts` / `application-constraints.ts` | source-verified | pass — calibration/expired-stock flags are derived from state; `expiredStockOverride` is explicit |
+| **Compliance trap:** `fungicide-generic.bloomRestricted: true` | `application-constraints.ts:769`, `work-order-label-checks.ts:181` | source-verified | **finding F-05** — `bloomActive` is true exactly at `stage==='flowering'`; on a farm with an apiary this flags the one effective head-blight window as `POLLINATOR` (violation/efficacy cut in standard; refused in strict) |
 
-## Complete trace
+## Operational trace
 
-- **Public tool/action and schema:** `spray_field` (`field-work.ts:367-465`)
-  admits `field_id`/`fieldId`, `product_id`/`productId`, `rate_l_ac`,
-  `rateLPerAcre`, aliases normalized by `normalizeToolArgKeys`
-  (`registry-types.ts#TOOL_ARG_ALIASES`); `strict`/`strictLabelMode` for strict
-  label mode; `dry_run` is *not* admitted for field_work (DRY_RUN_DOMAINS list).
-- **Registration/availability:** registered once at order 15; `phase: 'M/A/E'`;
-  `availableToolsForState` applies no enterprise prerequisite, so a correct
-  agent with a stand, inventory product and cash can reach it.
-- **Handler sequence** (`field-work.ts:382-463`):
-  1. `closedWindowBlock(...,'spray')` → `WORK_WINDOW_CLOSED` with `manage_work_windows`;
-  2. `sprayDriftDecision({risk: driftComplaintRisk(...), tolerance: 0.25 via community.ts})` → `PRECONDITION_FAILED` with `get_drift_risk`;
-  3. `sprayThresholdBlock(state, fieldId, productId)` → `SCOUT_REQUIRED`/threshold refusal with `scout_field`;
-  4. `labelRateExceeded(rate, label.maxRateLPerAcre)` → `LABEL_RATE_EXCEEDED`;
-  5. `duplicateSprayForField(..., 7 days)` → `DUPLICATE_SPRAY`;
-  6. `createSprayWorkOrder` (label PHI/REI/plant-back/buffer, machine/operator,
-     stage tag from stand, changeover) → `OK` or `QUEUED` (+ `activate_work_order`).
-- **Engine mutation:** `agronomy.ts#weedCompletionCharges:776-842` resolves the
-  controlled guild with `treatmentProfileForGuild` and charges
-  `pestTreatmentChargeCents(profile, acres)` = `round(2400 × acres)` for FHB.
-  `settleAgronomyCharges` posts the ledger pairs; `withWeedOrderTags` stamps a
-  once-key. The completed spray also sets `sprayControlRecently` (21 ticks) and
-  the head-stage tag used by `fungicideSprayedAtHead`.
-- **Scheduler/Night caller:** `runScheduler` binds/activates orders; completion
-  settles in the agronomy slot before finance/scoring (`tick.ts#CANONICAL_SYSTEM_ORDER`).
-- **Persisted state/invariants:** work order `status`, `effectData.kind:'spray_field'`,
-  `growthStageAtApplication`, `lastProgressTick`; `assertFieldChemicalState`
-  checks resistance 0..1 (`state/invariants.ts:714-717`).
-- **Observation/alert:** `get_spray_stop_status`, work-order alerts naming
-  `activate_work_order`, and `cropSprayWindowAlert` (barley only) with a
-  deadline day.
-- **Ledger/NAV settlement:** debit `crop_protection`, credit `cash`; FHB spray
-  cost is never taken from caller input. `pestTreatmentDecision` accepts
-  optional `treatmentCostCentsPerAcre`/`efficacy` overrides (`pests.ts:1069-1070`)
-  but **no production caller supplies them** (FH-05, latent surface).
+- **Public tool/action + schema:** `spray_field` (`field_work`, action `spray`, phase `M/A/E`); required alternatives `[field_id|fieldId]`, `[product_id|productId]`, `[rate_l_ac|rateLPerAc]`; optional aliases (`rateLPerAc`, `strict`, `strictLabelMode`, `tankMixIds`, `nozzleId`, …) via `normalizeToolArgKeys`.
+- **Registration / availability:** `TOOL_REGISTRY` order 15; `isAgentAdmitted` true; phase `M/A/E`; no state predicate — a `spray_field` call is available when the phase allows.
+- **Handler:** `field-work.ts:348` → `sprayThresholdBlock` → `createSprayWorkOrder` → `withRecordedSprayMode`.
+- **Engine mutation:** creates a `WorkOrderState` (`kind:'spray_field'`, product, rate, stage, mode of action); the spray charge is booked on completion by `agronomy.ts#settleSprayCharges` (2,400¢ × acres for fusarium).
+- **Scheduler / Night caller:** `scheduler` completion + agronomy Night `settleSprayCharges`; type gate `settledPestProfileId` stamps the profile on Night.
+- **Persisted state / invariants:** `state.workOrders`, `field.cropQuality.settledPestProfileId`, `state.finance.cashCents` / ledger entries; `assertStateInvariants`.
+- **Observation / alert:** `spray_field` returns the created order / `QUEUED` with `requiredCents`; `get_spray_stop_status` reads the label gate; alert `crop:infection` tells the agent to call it.
+- **Ledger / NAV / scoring:** `pestTreatmentChargeCents` posts operating expense via the ledger (2,400¢/acre); reduces cash and NAV.
+- **Exact source symbol:** `src/farmbench/engine/pests.ts#economicThresholdPressure`, `#pestTreatmentDecision`, `#pestTreatmentChargeCents`; `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock`.
+- **Evidence class:** `source-verified`.
 
-## Threshold math (source-verified)
+## Caller-forged economics
 
-`economicThresholdPressure = clamp(cost / (cropValue × maxLoss × efficacy), 0, 1)`
-(`pests.ts:1124-1161`), called live by `pestTreatmentDecision:1098` and by
-`wildlife.ts:328` for the vertebrate pressure floor. For FHB,
-`cost=2400`, `maxLoss=0.3`, `efficacy=0.6`.
-
-## Gaps
-
-- **FH-05 (Low):** the optional cost/efficacy override parameters on
-  `pestTreatmentDecision` are a caller-forged-economics surface even though
-  today's advisory callers do not use them. Fix: remove the overrides or move
-  them to an explicitly named research helper.
-- **FH-06 (Medium):** `createSprayWorkOrder` performs no cash preflight; the
-  2,400¢/acre charge posts at completion and can drive `cashCents` negative into
-  the operating line. This is recoverable but not the specific, non-destructive
-  "insufficient cash for treatment" refusal the prompt asks for.
+`spray_field`'s schema admits no cost, efficacy, threshold or profile id. A caller cannot set a cheaper treatment or a higher efficacy; cost and efficacy always come from `PEST_PROFILES['fusarium_head_blight']`. This part of the gate is correct.

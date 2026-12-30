@@ -1,62 +1,45 @@
-# Stage 4 — Hash neutrality
+# 4. Hash neutrality
 
-Question: compare `stateHash` with and without an explicit spatial override equal to the defaults;
-does the override alone change the hash?
+Goal: compare `stateHash` with and without an explicit spatial override equal
+to the defaults; does the override alone change the hash?
 
-## Verdict
+## Result: PASS for the equality claim
 
-**Equal-to-default override is hash-neutral by construction; non-default overrides are
-hash-affecting but physically inert.** The neutrality is structural, not test-pinned.
+Seed 1, same catalog, same seed, explicit override
+`spatial: { cellM: 1, zonesEnabled: true, gridEnabled: true }`:
 
-## What works (source-verified)
+| Point | Default hash | Explicit-equal hash | Equal? |
+|---|---|---|---|
+| Opening | `779448e9…b1517` | `779448e9…b1517` | yes |
+| After 16 phases | `d15a5da6…12a58` | `d15a5da6…12a58` | yes |
+| After 40 phases | `54cd5724…01746` | `54cd5724…01746` | yes |
 
-- Stage 3 shows the equal-to-default override produces an identical `RunConfigState`.
-  `src/farmbench/engine/run-config.ts#applyRunConfigToState` (lines 405–468) stamps that config
-  into `FarmState.runConfig` at line 466; there is no "was explicit" bit in state.
-- `src/farmbench/engine/facade.ts#stateHash` (lines 443–445) is
-  `canonicalHash(state)`; `src/farmbench/core/canonical.ts#canonicalHash` sorts keys by UTF-16
-  code units and omits absent keys, so identical state content hashes identically. Same content
-  in → same hash out.
-- `src/farmbench/engine/facade.ts#snapshot` (lines 431–439) publishes
-  `{ clock, stateHash, navCents, navBasis }`; tool envelopes also carry `stateHash`. So the agent
-  can compare hashes between two seeded runs.
-- Session nuance (documented, not a defect): `src/farmbench/runner/dispatcher.ts#createSession`
-  (lines 418–426) calls `enableMarketRhythm`, so a session-backed standard state hashes differently
-  from a raw `createRun` state. Both legs of an implicit-vs-explicit comparison go through the
-  session, so the delta is still only the `runConfig` stamp. `lat.md/design-decisions.md#Immutable
-  state` discloses this seam.
+The opening NAV was `22137700` in both runs; the 40-phase NAV was `22055442`
+in both. Every state field and the config stamp are byte-identical, because
+`resolveSpatialConfig` produces the same object when the override equals the
+defaults and `state.runConfig` serializes in the same key order.
 
-## What is broken or missing
+## What this does and does not prove
 
-- **No committed test hashes two runs with implicit defaults vs explicit-default spatial config
-  and asserts equality.** `tests/unit/consequence-single-mode-determinism.test.ts:85–110` asserts
-  replay identity across the same seed and cross-seed divergence, and pins the default config
-  content, but never drives `createRun({ spatial: SPATIAL_DEFAULTS, seed })`.
-- **The converse is the real defect:** any non-default spatial value is written into hashed state
-  (`applyRunConfigToState:466`) even though it never changes the physical state (Stage 5). A
-  `gridEnabled: false` run therefore has a different `stateHash` from the default run with the
-  same seed and identical NAV — hash drift with no physical cause. See
-  `findings-and-fixes.md#F1` and `#F2`.
-- **Other explicit flags are hash-affecting by design.** `src/farmbench/cli/commands/run.ts:182–196`
-  builds a `strictFlags` object; `createRun` forwards it (`cli/commands/run.ts:124`) into
-  `resolveRunConfig`, which emits those keys (`run-config.ts:266–281`), and the CLI additionally
-  stamps them via `transformState` (`cli/commands/run.ts:282–294`). Those flags change hashed
-  config and are documented opt-ins — so "explicit flags are hash-neutral" is only true for the
-  spatial selection equal to defaults, not for every explicit flag. The agent should not conclude
-  that all flags are neutral.
+- It proves the harness's "pass the defaults explicitly" path is a true
+  no-op: `createRun` → `resolveRunConfig` → `applyRunConfigToState` does not
+  reorder keys, add metadata, or spawn extra systems.
+- It does **not** prove that explicit *flags* are neutral in general. Any
+  non-default spatial override changes `state.runConfig` and therefore changes
+  `stateHash` even though physics does not change:
+  - `gridEnabled:false` at 40 phases:
+    `c771b8e1…85ed9` vs default `54cd5724…01746`, NAV both `22055442`.
+  - `cellM:5` at 16 phases: `0bcd6e62…7594`, NAV equal.
+  - `zonesEnabled:false` at 16 phases: `ea4374c1…ae60d`, NAV equal.
+- So "explicit standard flags do not change stateHash" holds only when the
+  flags equal the defaults; the code has no mechanism making a *changed* flag
+  hash-neutral, and more importantly the changed flag is not physically live
+  (see stage 5).
 
 ## Fix
 
-- Add a fixed-seed (e.g. `--seed 1`) two-run test:
-  `createRun({ seed: '1' })` vs `createRun({ seed: '1', spatial: SPATIAL_DEFAULTS })`, assert
-  `stateHash(after equal number of `endPhase` ticks)` equality and NAV equality.
-- Remove the inert spatial flags from hashed state OR make them live (Stage 5), so a differing
-  hash always corresponds to a differing physical truth.
-- Document in `lat.md/design-decisions.md` that neutral flags are only those whose explicit value
-  equals `SPATIAL_DEFAULTS`; strict/opt-in flags are intentionally hash-affecting.
-
-## Evidence
-
-**source-verified** — `facade.ts#stateHash`/`#snapshot`, `core/canonical.ts#canonicalHash`,
-`run-config.ts#applyRunConfigToState`, `dispatcher.ts#createSession`, CLI strict-flag chain. No
-runtime probe was run; equality is inferred from canonical serialization of identical content.
+- The hash equality for equal-default overrides needs no fix.
+- To make "flags are hash-neutral only when they are no-ops" a real guarantee,
+  either force `resolveSpatialConfig` to `SPATIAL_DEFAULTS` or delete the
+  config surface. Storing arbitrary flags in the hashed state is what creates
+  hash drift with zero physical effect.

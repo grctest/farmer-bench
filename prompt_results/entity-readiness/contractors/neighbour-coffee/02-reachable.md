@@ -1,19 +1,18 @@
-# Stage 2 - Reachable
+# Gate — Reachable
 
-**Gate:** `availableToolsForState`, active-domain/opening-state prerequisites, phase locks, capacity, inventory, cash, certifications and enabling tools let a correct agent arrive without hidden state or caller-forged values.
+Evidence class: **source-verified**. No runtime probe.
 
-## Evidence matrix
+## Result
 
-| Check | Evidence | Class |
+**Pass.**
+
+| Check | Result | Evidence |
 |---|---|---|
-| Reachable without caller forgery | preconditions are engine state (standing, documents, records, inventory), not caller booleans | source-verified |
-| Enabling tools named | refusals carry enabling-tool data where the handler sets it | source-verified |
+| `availableToolsForState` | pass | `phase: '*'` so `toolsForPhase` includes it in every phase; no `available` predicate; no `prerequisite`; not in `EMPLOYED_GATED_TOOLS`/`EXTERNAL_LABOR_GATED_TOOLS` |
+| Opening state prerequisites | pass | `neighbour_coffee` costs 0¢ so no cash requirement; no certification/inventory/enabling tool needed; market price profiles exist (default `corn`) |
+| Phase lock | pass | interactive morning/afternoon/evening; night is non-interactive but the tool is phase `'*'` (dispatch still blocks night for non-reads) |
+| No caller-forged values | pass | `sourceId` and `topic` are resolved server-side; costs/lag/accuracy come from `PUBLISHED_ADVICE_SOURCES` |
+| Discovery | partial | `get_advice` with no `source` returns the catalogue; the opening observation omits the `info` slice until `infoNetwork` exists (`NC-10`) |
 
-## Trace
+See [02-zero-fee-access-and-real-cost.md](02-zero-fee-access-and-real-cost.md).
 
-- Availability: phase/domain predicates
-- Class: source-verified
-
-## Assessment
-
-Pass.

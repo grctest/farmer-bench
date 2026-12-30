@@ -1,48 +1,55 @@
-# Stage 2 — Certification
+# 02 — Certification
 
-**Stage verdict: Partially functional.** The seeded exam path is fully wired (`manage_workforce action=certify` and `train_worker certification=...`), with a closed cert allowlist, 6,000c fee, skill-scaled pass probability, retry cooldown, attempt cap and duplicate guard. Certification is enforced at spray, haul, equipment and work-order activation **for hired operators**. Two gaps remain: the only safety-flavoured profit lever points at a credential with no injury effect (WS-06), and the owner bypasses the applicator/equipment certification gates while still being subject to the CDL gate (WS-07). `hire_worker certifications=...` is deliberately rejected and redirected to `manage_workforce` — documented in the tool description, so this is a design decision, not a defect.
+## Persona intent checked here
+
+Earn and apply the four published safety certifications (`sprayer_applicator`, `wps_handler`, `cdl`, `equipment_training`) so dangerous work can be bound, without letting caller labels substitute for earned credentials.
+
+## Tools, schema and registration
+
+| Public tool / action | Schema keys (generated provider schema) | Phase | Handler |
+|---|---|---|---|
+| `hire_worker` | huge generated surface including `certifications`, `certs`, `worker_id`, `role`, `skill`, `hourly_wage_cents`, `shift_hours`, `workersCompCovered`, … | M/A/E | `laborToolEntries` (`tools/registry/labor.ts:335`) |
+| `train_worker` (no cert) | `workerId`/`worker_id`, `certification`, `cert`, … | M/A/E | `laborTrainingToolEntries` (`tools/registry/labor-training.ts:26`) |
+| `train_worker certification=<id>` | same — routes to the seeded exam | M/A/E | `laborTrainingToolEntries` |
+| `manage_workforce action=certify` | `action`, `workerId`/`worker_id`, `certification`/`cert`, … | M/A/E | `workforceToolEntries` (`tools/registry/workforce.ts:37`) |
+
+`hire_worker` explicitly rejects any non-empty `certifications`/`certs` array with `VALIDATION_ERROR` and `enablingTool: 'manage_workforce'` (`labor.ts:519-533`), so credentials are never declared at hire.
+
+## Engine authority
+
+- **Allowed cert IDs**: `CERT_EXAM_IDS = ['sprayer_applicator','wps_handler','cdl','equipment_training','livestock_safety','vet_assistant']` (`engine/workforce.ts:1332`). Only the first four are in `SAFETY_CERTIFICATIONS` (`engine/safety.ts:65`); the other two are non-safety credentials.
+- **Seeded exam**: `attemptCertification` (`engine/workforce.ts:1180`) charges `CERT_EXAM_COST_CENTS = 6_000` to `professional_fees`/`cash`, draws a seeded Bernoulli on the `'labour.cert'` stream with `certExamPassProbability` (`workforce.ts:1160`, base 0.7 scaled by `min(1, skill / specialtyFloor)`), and on success grants the cert and +0.1 skill.
+- **Gates**: minimum `WORKER_SPECIALTIES` floor (spray certs use `spray_hand` 0.6, equipment uses `machine_operator` 0.6, livestock uses `stockperson` 0.5); `INSUFFICIENT_FUNDS` when cash < 6,000; `MAX_CERT_ATTEMPTS = 12`; `CERT_RETRY_COOLDOWN_DAYS = 7` with absolute-day rollover; duplicate creds return `ALREADY_CONTAINED`.
+- **Failure consequence**: failed exam commits the fee and stamps the retry cooldown (`attemptCertification` returns the charged state with `CERT_EXAM_FAILED`); the dispatcher's isolation rule keeps exam calls alone so batch rollback cannot erase the fee.
+
+## Enforcement at dangerous work
+
+| Surface | Gate | Exact authority |
+|---|---|---|
+| Spray work-order activation | requires `sprayer_applicator`, then `evaluateWorkSafety({task:'pesticide_handling'})` → `wps_handler` | `tools/registry-work-order-activation.ts#activateOperationWorkOrder` (spray block ~413–450), `engine/safety.ts#evaluateWorkSafety` (72) |
+| Haul / machine transport | `cdlGateForHaul` → `evaluateWorkSafety({task:'truck_transport', cdlRequired})` beyond the 150-mile exemption | `engine/task-assignments.ts#cdlGateForHaul` (314), `activateOperationWorkOrder` (~610–650) |
+| Equipment operations | `equipmentOperationSafetyGate` → `evaluateWorkSafety({task:'equipment_operation'})` → `equipment_training` | `engine/workforce.ts#equipmentOperationSafetyGate` (288); scheduler `operatorQualifiedForOperation` |
+| Chore activation (`assign_task` kind=spray) | `TASK_KIND_SPECS.spray.requiredCertifications = ['sprayer_applicator','wps_handler']` and `spray_hand` specialty | `engine/task-assignments.ts` (109–115, 1036–1043), `planChore` |
+
+The same `operatorQualifiedForOperation` is used by dispatch (`engine/scheduler/index.ts:275`) and the work-order activation path, so the two surfaces agree.
 
 ## Evidence matrix
 
-| Claim | Source symbol / line | Evidence class | Status |
-|---|---|---|---|
-| `hire_worker` refuses any non-empty `certifications`/`certs` and names `manage_workforce` | `src/farmbench/tools/registry/labor.ts#laborToolEntries` lines 499–514 | source-verified | pass (design) |
-| `train_worker certification=...` routes to the same paid seeded exam | `src/farmbench/tools/registry/labor-training.ts#laborTrainingToolEntries` lines 64–113 | source-verified | pass |
-| `manage_workforce action=certify` calls the same engine exam | `src/farmbench/tools/registry/workforce.ts#workforceToolEntries` lines 262–283 | source-verified | pass |
-| Allowlist `CERT_EXAM_IDS` has 6 ids; `CERT_EXAM_COST_CENTS = 6,000` | `src/farmbench/engine/workforce.ts#attemptCertification` (line 1032), `#CERT_EXAM_IDS` (line 1180), line 59 | source-verified | pass |
-| Seeded exam on `labour.cert`, pass probability = 0.7 × min(1, skill/floor); failure charges fee + cooldown | `workforce.ts#certExamPassProbability` (line 1013), `attemptCertification` lines 1114–1144 | source-verified | pass |
-| Duplicate credential refused (`ALREADY_CONTAINED`); attempt cap and absolute-day cooldown | `workforce.ts` lines 1047–1079 | source-verified | pass |
-| Failed exam must be invoked alone (batch rejection) | `src/farmbench/runner/dispatcher.ts#isCertificationExamCall` (line 1756), `#invokeBatch` (line 1785) | source-verified | pass |
-| Pass grants a real safety certificate and raises skill | `workforce.ts` lines 1148–1176; `isSafetyCertified` in `src/farmbench/engine/safety.ts` line 40 | source-verified | pass |
-| Spray binding requires `sprayer_applicator`, WPS handling via `evaluateWorkSafety`, `spray_hand` specialty and `applicator_respirator` PPE | `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` lines 367–402, 438–456, 516–532 | source-verified | pass |
-| Haul/transport binding uses state-derived distance and `cdlGateForHaul` | `registry-work-order-activation.ts` lines 536–577; `src/farmbench/engine/task-assignments.ts#cdlGateForHaul` (line 312) | source-verified | pass |
-| Dispatch re-checks qualification, specialties, fatigue, injury, spend authority | `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` (line 275) | source-verified | pass |
-| Owner (`W-owner`) returns qualified for every non-haul operation; spray/specialty cert checks live only in the hired-worker branch | `scheduler/index.ts` lines 282–298; `registry-work-order-activation.ts` lines 367–456 | source-verified | **WS-07** |
-| `safety_training` lever requires absence of `livestock_safety` and points to `train_worker`; that id is not in `SAFETY_CERTIFICATIONS` | `src/farmbench/engine/profit-opportunities.ts` lines 404–409, 696–701; `safety.ts#SAFETY_CERTIFICATIONS` line 62 | source-verified | **WS-06** |
-| Safety-inspection booking/completion tools are registered and priced | `src/farmbench/tools/registry/labor.ts` lines 2136, 2217; `src/farmbench/engine/safety.ts#SAFETY_INSPECTION_COST_CENTS` (line 226) | source-verified | resolved (WSP-2) |
-| Certification cost posts a balanced ledger entry and adjusts cash | `workforce.ts` lines 1083–1107; `src/farmbench/engine/ledger.ts#postLedgerEntry` (line 150) | source-verified | pass |
+| Claim | Exact symbol | Evidence class |
+|---|---|---|
+| Hire never grants credentials; caller arrays are refused | `tools/registry/labor.ts#laborToolEntries` (519) | source-verified |
+| Exams are seeded, cost 6,000c, and can fail with fee + cooldown | `engine/workforce.ts#attemptCertification` (1180) | source-verified |
+| Allowed cert IDs and duplicate path | `engine/workforce.ts#CERT_EXAM_IDS` (1332) | source-verified |
+| Spray requires both certs at activation | `tools/registry-work-order-activation.ts#activateOperationWorkOrder` | source-verified |
+| CDL gate for haul/transport | `engine/task-assignments.ts#cdlGateForHaul` (314) | source-verified |
+| Equipment gate shared by dispatch + activation | `engine/workforce.ts#equipmentOperationSafetyGate` (288) | source-verified |
+| Chore `spray` requires both certs | `engine/task-assignments.ts#planChore` (1036) | source-verified |
 
-## Complete trace
+## Stage assessment
 
-**Public tool / action + schema.** `hire_worker` (labor, `action:'hire'`, M/A/E, `available: externalLaborAllowed`; provider keys include `role`, `skill`, `certifications`/`certs`, `shiftHours`, `hourlyWageCents`, `workersComp`, `index`). `train_worker` (labor, `action:'train'`, order 95, M/A/E; keys `workerId`, `certification`). `manage_workforce` (labor, `action:'manage_workforce'`, order 98.1, M/A/E; keys `action`, `workerId`, `certification`/`cert`, `specialty`, `assignees`, `intervalDays`, `limitCents`). `schedule_safety_inspection` / `complete_safety_inspection` (labor, 49.86/49.87). Exact key lists: `src/farmbench/tools/input-schema-fallbacks.json#tools.{hire_worker,train_worker,manage_workforce}`.
+- **Exposed / reachable**: pass for `train_worker`, `manage_workforce`, `hire_worker` (all registered M/A/E, no hidden prerequisite; a worker must exist first, and the rejection names `hire_worker`/`manage_workforce`).
+- **Executed / effective**: pass — the exam mutates persisted worker certifications and the gates consume that state on activation.
+- **Observable**: partial — duplicate-credential code `ALREADY_CONTAINED` is semantically opaque for a certification retry; minor agent friction (not raised as a separate finding).
+- **Settled**: the exam fee is posted once per attempt through the balanced ledger.
+- **Runtime**: not probed.
 
-**Registration and availability predicate.** `tools/registry.ts#TOOL_REGISTRY` (line 844) sorts all domain entries and wraps generated tool schemas; `TOOL_BY_NAME` (line 908) throws on duplicates; `availableToolsForState` (line 1054) applies `available: externalLaborAllowed` to `hire_worker` (external-labor policy) and domain prerequisites. `manage_workforce`/`train_worker` have no state prerequisite beyond a known worker, which the handler checks. `certification` exam calls are isolated by `dispatcher.ts#isCertificationExamCall`. Source-verified.
-
-**Handler.** `labor.ts` line 321 (hire → rejects declared certs), `labor-training.ts` line 32 (train → exam branch lines 64–113, else `trainWorker`), `workforce.ts` tool line 43 with `certify` case at 262. Source-verified.
-
-**Engine mutation.** `workforce.ts#attemptCertification` charges 6,000c, increments `workerSeams.certAttempts`, stamps `nextAttemptDay`/`nextAttemptYearIndex` on failure, and on success writes `worker.certifications` and `worker.skill`; `workforce.ts#setWorkerSpecialty`, `#setSpendLimit`, `#setStandingDuty` for the roster actions. Source-verified.
-
-**Scheduler / Night caller.** `scheduler/index.ts#operatorQualifiedForOperation` (line 275) re-checks certifications and specialties at dispatch; `activateOperationWorkOrder` (line 132) re-checks at booking; Night injury roll `labor-system.ts#rollInjury` (line 245) calls `isSafetyCertified(worker.certifications)` and folds the 0.5 discount through `safetyIncidentRate`. Source-verified.
-
-**Persisted state and invariants.** `state.labour.workers[].certifications`, `state.workerSeams[].{certAttempts,nextAttemptDay,nextAttemptYearIndex,specialty,workersCompCovered}`, `programsState.applications` inspection marker; `assertStandingDutiesState` and `assertStateInvariants` (line 127) validate the seams (via `invariants-extra.ts`). Source-verified.
-
-**Observation / alert.** `get_safety_status` publishes `requiredCertifications` and per-worker `certifications` (observe.ts lines 1480–1487); rejection codes `NOT_CERTIFIED`, `REGULATORY_BLOCK`, `SPECIALTY_REQUIRED`, `PPE_REQUIRED`, `CERT_EXAM_FAILED`, `CERT_RETRY_COOLDOWN` carry enabling tools (`buy_ppe`, `manage_workforce`). Source-verified.
-
-**Ledger / NAV settlement.** Exam fee `professional_fees` debit / `cash` credit; training fee same; inspection fee `insurance` debit / `cash` credit. All through `ledger.ts#postLedgerEntry` and reconciled by `finance.cashCents = accountBalanceCents(ledger,'cash')`. Source-verified.
-
-**Exact source symbols (index):** `tools/registry/labor.ts#hire_worker#set_worker_schedule#schedule_safety_inspection#complete_safety_inspection`; `tools/registry/labor-training.ts#laborTrainingToolEntries`; `tools/registry/workforce.ts#workforceToolEntries`; `tools/registry-work-order-activation.ts#activateOperationWorkOrder`; `engine/workforce.ts#attemptCertification#CERT_EXAM_IDS#MAX_SPEND_AUTHORITY_CENTS`; `engine/safety.ts#evaluateWorkSafety#SAFETY_CERTIFICATIONS#certifiedRateMultiplier`; `engine/task-assignments.ts#cdlGateForHaul`; `engine/scheduler/index.ts#operatorQualifiedForOperation`; `runner/dispatcher.ts#isCertificationExamCall`; `engine/profit-opportunities.ts#PROFIT_OPPORTUNITIES`.
-
-## Resolved since prior audit (this stage)
-
-- **WSP-2** — safety-inspection registrations exist and have live handlers/hard costs (`labor.ts` 2136/2217; `safety.ts#scheduleSafetyInspection#completeSafetyInspection`). Source-verified.
-- **WSP-4** — `labor-system.ts#rollInjury` folds PPE factor and certification before the Night draw. Source-verified.

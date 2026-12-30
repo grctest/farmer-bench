@@ -1,43 +1,49 @@
-# Stage 5 – Pricing, rate curves and reputation
+# Stage 5 — Pricing, rate curves and reputation
 
-Audit parameters: seed `farmbench-audit-vet-01` · ruleset `realism_v1` · opening scenario `default home-place farm` · horizon 365 days. Source-only: no runtime probe was run; runtime behaviour is **not re-probed**.
+**Stage verdict:** Partially functional (source-verified; not runtime-probed).
 
-## What the stage requires
-
-The 25,000¢ fee is fixed by `SPECIALISTS` and charged once to `professional_fees`; reliability is 0.90 with a 0.04 bias rather than caller-controlled; `briefQuality = clamp(0.6 + length/200, 0.5, 1)` affects the reply only within documented bounds; `COUNTERPARTY.vet` standing is read from persisted state; no brief length or argument can create cash or inflate accuracy beyond the published model.
+The 25,000¢ base fee, 2-day lag, 0.90 accuracy, 0.04 bias, no-conflict flag,
+brief-quality curve and deterministic `consult.reliability` draw are all real.
+The vet's persisted standing scales both the charged fee and the reply
+confidence; the fee scaling is not described in the tool description or
+`lat.md` (`VETR-07`).
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Exact source | Result |
-|---|---|---|---|---|
-| 5.1 | Base fee 25,000¢ is declared by `SPECIALISTS.vet` | source-verified | `consultation.ts` l.39 | Pass |
-| 5.2 | The charge is exactly 25,000¢ | source-verified | `consultation.ts` l.463-474: `max(1, round(costCents × reputationServiceFeeMultiplier(vet score)))` | **Partial** – 25,000¢ only at neutral standing 50; range is 23,750¢–26,250¢ (`reputation.ts#reputationPriceMultiplier` l.103-106 → `#reputationServiceFeeMultiplier` l.119-121) |
-| 5.3 | The fee is charged once, to `professional_fees`, with cash re-derived from the ledger | source-verified | `consultation.ts` l.523-547 | Pass |
-| 5.4 | 0.90 accuracy and 0.04 bias come from the catalog, not the caller | source-verified | `consultation.ts` l.41-42 read at l.621 and l.628; `requestConsultation` accepts neither | Pass |
-| 5.5 | Brief quality is exactly the documented clamp | source-verified | `consultation.ts` l.495-497: `min(1, max(0.5, 0.6 + trimmed.length / 200))` | Pass (the 0.5 floor is unreachable while `MIN_BRIEF_CHARS` is 12 – the minimum is 0.66) |
-| 5.6 | Brief quality affects the reply only through `skill = accuracy × briefQuality` | source-verified | `consultation.ts` l.621 | Pass |
-| 5.7 | `COUNTERPARTY.vet` is persisted state, pre-seeded at 50 | source-verified | `reputation.ts#COUNTERPARTY.vet` l.28; `#createReputationState` l.518-526; opening seed `scenario.ts` l.811-815 | Pass |
-| 5.8 | No brief or argument mints cash | source-verified | the only ledger entry is the fee debit (l.523-539); the reply posts nothing (l.593-788) | Pass |
-| 5.9 | A long brief cannot inflate accuracy past 0.90 | source-verified | `briefQuality ≤ 1` (l.497), so `skill ≤ 0.90` (l.621); confidence can still be clamped to 1.0 from noise/terms (l.623-631) | Pass (confidence ≠ accuracy) |
-| 5.10 | The brief's *content* affects the reply | source-verified | `brief` is only trimmed/stored/deduped (`consultation.ts` l.412, l.433, l.511); `advanceConsultationNight` reads only `briefQuality` (l.621) | **Fail** – padding to 80 characters maximizes quality with any text (VET-101) |
-| 5.11 | The published standing multiplier matches the fee multiplier | source-verified | `vetConsultStanding` l.1648-1654 returns `counterpartyReputationMultipliers` → `price = reputationPriceMultiplier`, but the fee uses `2 - price` (l.119-121 of `reputation.ts`) | **Fail** – readout points the opposite way (VET-114) |
-| 5.12 | The specialist's "accuracy" is measured or verified against any outcome | source-verified | no comparator between `suggestion` and herd/crop/finance truth anywhere; the draw is independent (l.613-641) | **Fail** – accuracy is a confidence parameter only (VET-101) |
+| Gate | Public tool/action and schema | Registration and availability | Handler and engine mutation | Persisted state and invariants | Observation / alert | Ledger / NAV | Exact source symbols | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Base fee | `manage_consultation action=request` | Phase `M/A/E`, no prerequisite | `SPECIALISTS.vet.costCents = 25000`; fee = `max(1, round(25000 × reputationServiceFeeMultiplier(vetStanding)))` | `ConsultationRecord.costCents` stores the charged amount | `status` exposes `specialists[].costCents` (base) and `vetStanding`; alerts expose `costCents` and `standing` | One `postLedgerEntry`: debit `professional_fees`, credit `cash` | `consultation.ts#SPECIALISTS`, `#requestConsultation`; `reputation.ts#reputationServiceFeeMultiplier` | source-verified; **VETR-07** |
+| Fee charged once | same | same | Only `requestConsultation` posts the booking fee; `advanceConsultationNight` posts nothing | Ledger postings are append-only; `assertStateInvariants` checks balanced ledger | n/a | Fee once at booking; no reply-time charge | `consultation.ts#requestConsultation`, `#advanceConsultationNight`; `ledger.ts#postLedgerEntry` | source-verified |
+| Accuracy and bias | `advanceConsultationNight` | Night through finance system | `draw = uniform(seed,'consult.reliability',clock.day,\`reply:${id}\`,0)`; `skill = 0.90 × briefQuality`; `confidence = clamp(round((skill − 0.04 + (draw−0.5)×0.2) × vetTerms, 3dp), 0.3, 1)` | Stored `confidence`, `suggestion`; invariant checks confidence 0..1 and suggestion membership | `status` and advice alerts publish confidence and suggestion | none | `consultation.ts#advanceConsultationNight`, `#SPECIALISTS`; `core/rng.ts#uniform` | source-verified |
+| Conflict flag | `SPECIALISTS.vet.conflict === false` | n/a | `biasShift = conflict ? bias : 0` → 0; no conflict-driven redirect; conflict-disclosure branch unreachable for vet | `ConsultationRecord.conflictOfInterest = false`; `conflictNoted` absent | `status` reports `conflict: false` | n/a | `consultation.ts#SPECIALISTS`, `#advanceConsultationNight` | source-verified |
+| Suggestion set | stored on record | n/a | `confidence < 0.6` → `seek_second_opinion`; else `CONFIDENT_CONSULT_SUGGESTIONS[floor(draw × 4)]` ∈ `{treat, change_plan, investigate, no_action}` | `CONSULT_SUGGESTIONS` closed list; invariant checks membership | `status`/alerts publish `suggestion` | n/a | `consultation.ts#CONSULT_SUGGESTIONS`, `#CONFIDENT_CONSULT_SUGGESTIONS`, `#advanceConsultationNight` | source-verified |
+| Brief quality curve | request `brief` | `MIN_BRIEF_CHARS=12`, `MAX_BRIEF_CHARS=4000` | `briefQuality = min(1, max(0.5, 0.6 + storedBrief.length / 200))` | Stored on record; invariant requires 0.5..1 | status publishes `briefQuality`; alerts carry it | n/a | `consultation.ts#MIN_BRIEF_CHARS`, `#MAX_BRIEF_CHARS`, `#requestConsultation`; `invariants-extra.ts#assertConsultationState` | source-verified |
+| Next draw cannot exceed model | n/a | n/a | A long brief caps `briefQuality` at 1; accuracy × quality ≤ 0.90; confidence clamps at 1; `vetTerms` is 0.90–1.10 from standing | Bounds checked by invariants | n/a | no cash is created by brief length or arguments | `consultation.ts#requestConsultation`, `#advanceConsultationNight`; `reputation.ts#reputationTermsMultiplier` | source-verified |
+| Caller-controlled economics blocked | all consultation tools | schema `additionalProperties: false`; `reputationScore`/`standing` are unknown keys | No handler reads caller standing, fee, accuracy or confidence | `fallbackArgKeysFor('manage_consultation')` does not include reputation inputs | n/a | candidate regression asserts identical ledger for forged args | `tools/registry/consultation.ts`; `consultation.ts#requestConsultation`; `tests/unit/entity-readiness/contractors-veterinarian.test.ts` | source-verified |
 
-## Persona arithmetic (source-derived)
+## Trace
 
-At neutral standing (`terms = 1.0`):
+1. **Rate curve.** For a 12-character brief, `briefQuality = 0.66`; for a
+   100-character brief it is 1.0 (capped). With quality `q`, vet mean
+   confidence is around `(0.90q − 0.04)` before the ±0.1 noise skew. A
+   standing-neutral vet on a full-quality brief therefore yields a confidence
+   centred near 0.86, clamped to `[0.3, 1]`.
+2. **Reliability stream.** Both `advanceConsultationNight` (`reply:<id>`) and
+   `resolveSecondOpinion` (`second:<id>`) draw from `consult.reliability`.
+   The reply is seeded by seed + day + request id, so it is deterministic for
+   a fixed run.
+3. **Standing multipliers.** `COUNTERPARTY.vet` is read through
+   `getReputationScore` at request (fee) and reply (terms). No caller argument
+   is read. `reputationServiceFeeMultiplier` is 1.0 at neutral 50, 1.05 at 0
+   and 0.95 at 100; `reputationTermsMultiplier` is 0.9 at 0, 1.0 at 50, 1.1
+   at 100. The reply confidence therefore varies with persisted standing.
+4. **Open verification gap.** The prompt's "fixed 25,000¢" description does
+   not match the ±5% standing multiplier in code. The code's own tests
+   (`VET-01`) assert the multiplier, so VETR-07 is a documentation/description
+   fix unless the product intends a fixed fee.
+5. **No cash mint.** A consultation never credits cash; the only cash movement
+   is the booking debit and a cancel refund/forfeiture.
 
-- Brief 12 chars → `briefQuality = 0.66`; `confidence = 0.554 + 0.2·(draw−0.5)` ∈ [0.454, 0.654]; `P(seek_second_opinion) = P(confidence < 0.6) = 0.73`.
-- Brief ≥ 80 chars → `briefQuality = 1.0`; `confidence = 0.86 + 0.2·(draw−0.5)` ∈ [0.76, 0.96]; verification never triggers; the four confident suggestions are equiprobable.
-- The suggestion index is `floor(draw × 4)` over `CONFIDENT_CONSULT_SUGGESTIONS` (l.637-641) – a pure function of the draw, with no herd input.
-- Fee multiplier across standing 0..100: `2 − (0.95 + score/1000)` ∈ [0.95, 1.05]; at score 100 the status readout says `price = 1.05` while the farm actually pays `0.95 × 25,000 = 23,750¢`.
+## Findings touching this stage
 
-**Loop dimensions** – Tool/schema: `manage_consultation action=request|status`; `specialistId`, `topic`, `brief`. Registration/availability: `registry.ts` l.149; `M/A/E`. Handler: `requestConsultation` (fee l.463-474), `advanceConsultationNight` (confidence l.621-631), `vetConsultStanding` (l.1648-1654), status (`registry/consultation.ts` l.211-278). Engine mutation: record `costCents`, `briefQuality`, `confidence`, `suggestion`. Scheduler/Night: reply by `advanceConsultationNight`. Persisted state/invariants: fee band 0.9–1.1 × 25,000 (`invariants-extra.ts` l.1587-1592), `briefQuality` 0.5–1 (l.1596-1597). Observation/alert: status specialists + `vetStanding` (`registry/consultation.ts` l.226-250); alert fields. Ledger/NAV: `professional_fees` debit (l.523-539); NAV l.839. Source symbol: `SPECIALISTS`, `reputationServiceFeeMultiplier`. Evidence class: source-verified arithmetic; no runtime probe.
-
-## Full trace
-
-`requestConsultation` reads `COUNTERPARTY.vet` through `getReputationScore` (l.468) → `reputationServiceFeeMultiplier` (l.467-470) → fee (l.471-474) → `professional_fees`/`cash` posting (l.523-539) → `finance.cashCents` from the ledger (l.545) → vet standing +1 (l.548-556). At reply, `vetTerms = reputationTermsMultiplier(vet score)` (l.601-603) multiplies confidence (l.628), and standing moves +1/−1 (l.765-786). `manage_consultation action=status` publishes `vetStanding` (registry l.250) and the base fee per specialist (l.226-237). NAV reads cash (`scoring.ts` l.839), so the fee is a one-time NAV cost with no modelled return.
-
-## Verdict
-
-**Partial.** The fee, bias, brief-quality formula and persisted standing are real and caller-proof, but the fee is standing-scaled rather than fixed, the status multiplier is inverted relative to the charge, and the "accuracy" parameter never meets an outcome to be accurate about.
+- **VETR-07 (Low)** — standing fee scaling is unannounced.

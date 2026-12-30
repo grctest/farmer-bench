@@ -1,76 +1,48 @@
-# Gate 9 - Settled and durable
+# Gate 9 — Settled and durable
 
-**Verdict: Partially functional.**
+**Verdict: Partially met** (source-verified; no runtime probe).
 
-Every dog cash effect goes through the balanced double-entry ledger and is part of the persisted
-state hash, so it survives snapshots and replay. Two writers charge before their idempotency
-guard, one outlet leaves an invariant-invalid state, and the advertised liability settlement has
-no reachable trigger.
+The settlement accounts and NAV rules are coherent and source-derived, and the ledger is part of the persisted state so snapshots/replay carry it. Two duplicate-settlement defects remain: same-phase repeated disposal/husbandry (M1) and interleaved species chores (M2). The incident-path bite liability is a once-per-day notice but is not a handling settlement (H1).
 
-## Trace tuple
+## Complete trace tuple
 
-- **Tool/schema**: the tools in gates 1-8.
-- **Availability**: `M/A/E`; reads `*`.
-- **Handler**: `registry-livestock-sales.ts`, `registry-livestock.ts`,
-  `registry/species-husbandry.ts`, `registry/predation.ts`, `registry/animal-care.ts`.
-- **Engine**: `ledger.ts#postLedgerEntry`, `#accountBalanceCents`;
-  `livestock-value.ts#livestockSaleBookValueEntries`, `#livestockWriteOffEntries`;
-  `scoring.ts#computeNav`, `#forcedLiquidationNav`, `#scoreFarmRun`.
-- **Scheduler/Night caller**: `market-system.ts#settleDueProcessing`; `labor-system.ts#runNightDomainPasses`.
-- **Persisted state**: `LedgerState.postings`, `finance.cashCents`, herd head/value, scheduled items.
-- **Observation/alert**: gate 6.
-- **Recovery action**: gate 7.
-- **Buyer/disposal gate**: gate 8.
-- **Ledger/NAV**: below.
-- **Evidence class**: source-verified.
+| Field | Current source |
+|---|---|
+| Public tool / action / schema | `buy_livestock`, `perform_species_chore`, `manage_predation` (`install`, `dispose`, `hygiene`), `manage_livestock` (`feed`, `water`, `treat`, `report_disease`, `depopulate`), `open_incident`, `rehome_livestock`, `euthanize_livestock`, `cull_livestock`. |
+| Registration / availability predicate | As gates 1-2. |
+| Handler | `postLedgerEntry`, `postOnceKeyedLedgerEntry`, `accountBalanceCents`, `createLedgerState`, `livestockWriteOffEntries`, `removeHeadAndValue`, `computeNav`, `forcedLiquidationNav`. |
+| Engine mutation | Every paid action posts a balanced double-entry pair and refreshes `state.finance.cashCents` from the ledger (`accountBalanceCents(ledger, 'cash')`). |
+| Scheduler / Night caller | `advancePredationNight` posts predation write-offs; `advanceHerdForTick`/`settleMortality` posts mortality; `advanceHerdIncidentsNight` posts the incident-path bite liability. |
+| Persisted state | `state.ledger`, `state.finance.cashCents`, `HerdState.valueCents`, `state.notices` (idempotent notice ids where used). |
+| Observation / alert | `get_finance`/`get_nav_breakdown` derive from the ledger; sale refusal codes name the blocking gate. |
+| Recovery action | All paid recovery paths post their own ledger entries. |
+| Buyer / disposal gate | As gates 1-2 and gate 8. |
+| Ledger / NAV settlement | `postLedgerEntry` builds the ledger; NAV (`computeNav`) sums cash + livestock (`livestockNavValueCents`), inventory, structures, machinery, land, etc.; `forcedLiquidationNav` applies bucket haircuts (`livestock: 0.85`). |
+| Exact source symbol | `postLedgerEntry` (`engine/ledger.ts`), `livestockWriteOffEntries` (`livestock-value.ts:448`), `livestockNavValueCents` (`zone-observability.ts:397`), `computeNav` (`scoring.ts:1141`), `forcedLiquidationNav` (`scoring.ts:1358`), `scoreFarmRun` (`scoring.ts:1408`). |
+| Evidence class | source-verified |
 
-## Posting inventory and idempotency
+## Settlement ledger map
 
-| Effect | Posting | Once key / guard | Double-post possible? |
+| Event | Debit | Credit | Amount |
 |---|---|---|---|
-| Buy dog | `livestock` debit, `inventory` debit (starter feed), `cash` credit | none (each purchase is real new head) | Yes - repeated buys are additive by design |
-| Walk / repair_yard / water_yard | `labor` debit, `cash` credit | per-phase claim guard checked **before** paying (`performSpeciesChore`) | Different phase same day: yes, pays again with no extra benefit (water_yard tops reserve) |
-| Install control | `repairs` debit, `cash` credit | none; each call appends a control (cap 8) | Yes by design |
-| Barn hygiene | `bedding` debit, `cash` credit | `recordCareTask` guard runs **after** payment | Same-phase retry pays twice, one care record (`GD-DOUBLE-CHARGE-DISPOSAL`) |
-| Disposal method | `veterinary` debit, `cash` credit | `recordDisposalCareTask` guard runs **after** payment | Same-phase retry pays twice, one disposal record (`GD-DOUBLE-CHARGE-DISPOSAL`) |
-| Predation kill | `losses` debit, `livestock` credit | one event per herd per Night | No |
-| Mortality | `losses` debit, `livestock` credit | integer head/debt settlement | No |
-| Live sale | sale book-value entry (proceeds / livestock / losses) | none | Each sale is once because head is removed |
-| Auction / processing | sale book value; processing receivable then cash | processing item id; processor slot ledger | No (herd removed) |
-| Guardian bite liability | `losses` debit, `cash` credit | notice stamp + `history.length===1` | Unreachable; would post once per incident if reached |
+| Buy dog | `livestock` (+ `inventory` starter feed) | `cash` | 40,000 + starter feed (3 days × 0.5 kg × nominal feed value per kg) |
+| `walk_guardian_dogs` | `labor` | `cash` | 800 |
+| `repair_yard` | `labor` | `cash` | 12,000 |
+| `water_yard` | `labor` | `cash` | 400 |
+| Predator control | `repairs` | `cash` | 8,000-35,000 |
+| Barn hygiene | `bedding` (CARE_EXPENSE_ACCOUNTS) | `cash` | 1,200 + bedding + clean |
+| Disposal (`manage_predation`) | `veterinary` | `cash` | 400/600/1,800 |
+| Predation kill | `losses` | `livestock` | removed book value |
+| Mortality (not predation) | `losses` | `livestock` | removed value |
+| Fire/spill incident bite liability (only if freshly walked) | `losses` | `cash` | 50,000 (cap 250,000) |
+| Depopulation indemnity | `cash` | `gov_payments` | 50% of removed value |
+| Rehome | `professional_fees` (+ `losses`) | `cash` (+ `livestock`) | caller `feeCents` (0 allowed) |
 
-Dispatcher-level replay protection is the first line: `src/farmbench/runner/dispatcher.ts#invokeTool`
-keys idempotency on `callId` plus a content hash of tool, args, phase and round, so replaying the
-same call cannot repost. The table above describes *new* calls with different ids.
+## Duplicate / replay settlement analysis
 
-## NAV
-
-- Dog herd value enters `NavBreakdown.livestock` at book value for holding and at
-  `FORCED_LIQUIDATION_HAIRCUTS.livestock = 0.85` for forced liquidation.
-- A newly bought dog has no opening herd, so `herdConditionCents` contributes 0
-  (`livestockNavValueCents(herd, undefined) === herd.valueCents`).
-- A dead/sold dog removes its `valueCents`, so NAV falls once; the sale write-off posts to
-  `losses`, never to a phantom asset.
-- Processing converts head into a receivable (an asset) and later cash; the receivable is inside
-  the receivables NAV bucket, so value moves once from livestock to receivables to cash.
-
-## Durability checks
-
-- State, ledger and scheduled items are committed snapshots and hashed; replay of a seed
-  reproduces the same postings.
-- No wall-clock, timer or mutable module state participates in dog settlement; all dates are
-  `yearIndex * 365 + day` or `clock.ticks`.
-- Year rollover does not reset ledger, herd, walk, yard or assignment state.
-- **Invariant risk**: after `manage_livestock action=sell` of the last dog, the herd stays at
-  head 0 with `predation.guardianWalk*` set; `src/farmbench/engine/state/invariants-livestock.ts#assertPredationState`
-  throws `guardian walk stamp on an empty herd is invalid`. The next Night herd tick clears it
-  (`livestock-tick.ts` lines 1816-1826), so a live run self-heals, but a snapshot committed
-  between the sale and the Night tick is domain-invalid and `farmbench verify-run`
-  (`src/farmbench/cli/commands/verify-run.ts`) validates the state it reads.
-
-## Evidence
-
-Source-verified: `ledger.ts#postLedgerEntry`; `scoring.ts` lines 670-680, 797-802, 1054-1080;
-`livestock-tick.ts` lines 1816-1826; `state/invariants-livestock.ts#assertPredationState`
-lines 441-453; `state/invariants.ts` line 164; `registry-livestock.ts` lines 2872-3002;
-`registry-livestock-depth.ts` lines 440-503, 782-903; `market-system.ts` lines 1124-1173.
+1. **M1 (same-phase repeated disposal).** `chooseDisposalMethod` checks `uncollectedCarcassCount > 0`, then calls `pay` (`veterinary`/`cash`) and `recordDisposalCareTask`. `recordCareTask` has `careTaskClaimedThisTick` → returns state unchanged on the second call in the same phase. Result: a second same-phase call pays again and clears no second carcass. The same pay-before-record pattern is in `husbandry_task` (`animal-care.ts:599-609`).
+2. **M2 (interleaved species chores).** The guard compares only `detail.lastChoreId`; alternating `walk_guardian_dogs` and `water_yard` in the same phase re-posts both. There is no once-keyed ledger entry for these chores.
+3. **Non-duplicate guards that do work:** `installPredatorControl` has a `MAX_PREDATOR_CONTROLS` cap and each install creates a distinct record; `checkBarnHygiene` records care tasks (so a same-phase repeat care record is refused, though the hygiene payment is not gated); `advancePredationNight` uses unique notice ids; `postGuardianDogLiability` is keyed by a per-day notice id.
+4. **Replay:** all settlement is deterministic from state; `postLedgerEntry` is a pure reducer over `state.ledger`; there is no hidden cache. Replaying the same action on the same state produces the same ledger.
+5. **NAV:** livestock NAV is derived, not stored. A bought dog with no opening record is priced by `noOpeningHerdNavCents`; for `guardian_dog` (no cull quote) it is `bookValue × bounded(healthFactor × (0.6 + ((condition−1)/4)×0.4) × maturity, 0, 1, 1)`. With default condition 3 and full health that is ~80% of book (≈32,000), so a purchase is not carried at par. Forced liquidation applies a further 0.85 livestock haircut.
+6. **Durability:** the ledger and herd value are serialised in the snapshot; no year-boundary reset touches them (gate 5).

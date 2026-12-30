@@ -1,82 +1,57 @@
-# Findings and fixes — The forage cutter/mower (`forage_cutter`)
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Every finding names the exact file/symbol to change and a paired positive and negative regression scenario. All findings are **source-verified**; no runtime probe was performed.
+Re-derived on 2026-12-29 from the current tree for `prompts/plan-prompt/equipment-27-forage-cutter.md`.
+Method: static source verification. Evidence class `source-verified` only — runtime behaviour was not re-probed.
 
-| ID | Severity | Status | Title |
+| Id | Severity | Finding | Evidence class |
 |---|---|---|---|
-| FG-MOWER-SETTINGS | High | Open | Mower cutting-height/conditioner consequence is unreachable and undisclosed before cutting |
-| FG-FORAGE-STORAGE | Medium | Open (carried forward) | Full storage blocks bale intake, not the mow/rake order |
-| FG-WINDROW-WIDTH | Low | Open | `windrowWidthM` is declared but never consumed |
+| F-01 | Medium | Mower cutting-height/conditioner/windrow settings are never writable, so the mower calibration quality debit is always 0 | source-verified |
+| F-02 | Medium | Full forage storage does not block the `mow_forage`/`rake_forage` order; only bale intake refuses | source-verified |
+| F-03 | Low | New `forage_cutter` gets a `combine` calibration stamp and no `mower` stamp (`deliveredCalibrationDays`) | source-verified |
+| F-04 | Low | Two `harvestImplementCoversCrop` helpers disagree: activation rejects a `mower` passed as `headerId` | source-verified |
+| F-05 | Low | Legacy auction age constants (4%/yr, 0.4 floor) are exported but unused; live hammer uses the shared 5%/yr appraisal | source-verified |
 
----
+## F-01 (Medium) — Mower settings are never written
 
-## FG-MOWER-SETTINGS (High)
+- **Where:** `src/farmbench/engine/calibration.ts#MowerSettings` / `#mowerCutQualityLossPct`, read by `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (`order.operation === 'mow_forage' && overdue('mower')`).
+- **Why it is a defect:** grep for `mowerSettings` across `src/` finds only the type declaration and the single read in `applyCalibrationConsequences`. No tool (`calibrate_equipment`, `configure_machine`) and no engine path writes `machine.mowerSettings`, and `deliveredCalibrationDays` does not stamp it. With the default `{}` settings, `mowerCutQualityLossPct({})` returns 0, so the `MOWER_UNCALIBRATED` notice fires but `windrow.qualityPct` is never reduced and no cutting-height/conditioner/windrow configuration is reachable by an agent.
+- **Fix:** add a closed-schema setup path for mowers, e.g. extend `calibrate_equipment` in `src/farmbench/tools/registry/machinery-logistics.ts` to accept `cuttingHeightMm`, `conditionerEngaged`, `windrowWidthM` (validated against `MOWER_CUTTING_HEIGHT_TARGET_MM`/`MOWER_CUTTING_HEIGHT_TOLERANCE_MM`), stamp `machine.mowerSettings` on the calibration record, and expose the current settings in `get_machinery_status`. In `machinery-system.ts#applyCalibrationConsequences`, disclose the out-of-tolerance setting before the cut (e.g. on order activation) in addition to the post-cut quality debit.
+- **Positive regression:** `calibrate_equipment { machineId, kind: 'mower', cuttingHeightMm: 120 }` stamps `mowerSettings`; a subsequent `mow_forage` completion reduces `windrow.qualityPct` by the computed loss and emits `MOWER_UNCALIBRATED`.
+- **Negative regression:** `cuttingHeightMm: 80` (inside 70 ± 20) and `conditionerEngaged: true` → `mowerCutQualityLossPct` = 0, windrow quality unchanged.
 
-**Status:** Open. **Evidence class:** source-verified.
+## F-02 (Medium) — Storage capacity does not gate mow/rake
 
-**Claim.** The mower calibration/settlement seam is dead from every public action and is not disclosed before acreage is cut. `MowerSettings` is declared with `cuttingHeightMm`, `conditionerEngaged` and settlement constants (`MOWER_CUTTING_HEIGHT_TARGET_MM = 70`, `TOLERANCE_MM = 20`, `MOWER_MAX_QUALITY_LOSS_PCT = 8`), and `applyCalibrationConsequences` calls `mowerCutQualityLossPct(machine.mowerSettings)` at Night to deduct windrow quality and emit `MOWER_UNCALIBRATED`. But a whole-source search finds **no writer of `machine.mowerSettings`** in `src/` (`calibrate_equipment {kind:'mower'}` only stamps `calibrationDays.mower`; `configure_machine` binds an attachment/header but does not set settings). Therefore `mowerCutQualityLossPct(undefined)` always returns 0: no public path can create a genuine tolerance breach, and the only disclosed consequence is a nightly notice after the cut whose loss is always zero. A bad setting is never shown to the agent before the machine cuts acreage.
+- **Where:** `src/farmbench/engine/forage.ts#forageCutBlockReason` and `src/farmbench/tools/registry-work-order-forage.ts` (`manage_forage` `schedule` for `mow_forage`/`rake_forage`); capacity is only checked in `forage.ts#baleForage` (`STORAGE_FULL`).
+- **Why it is a defect:** the prompt requires a full store to block the order with a next step. Currently an agent can commit a mow order against a full barn and only learns of the capacity problem at bailing, leaving a windrow that must be salvaged or sold.
+- **Fix:** in `manage_forage` `schedule` (or `forageCutBlockReason`), compute the projected bale quantity (same `acresToHectares(cutAcres) × cutYieldKgHa × 0.85` formula) and compare with `storageCapacityAvailable(occupiedKgFor(storageId), FORAGE_STORAGE_CAPACITY_KG[storageId])`. On shortfall return `code: 'STORAGE_FULL'` with `nextStorage` (or `enablingTool: manage_forage`, `action: 'sell_forage'`) before creating the order.
+- **Positive regression:** fill `FORAGE_STORAGE_CAPACITY_KG.barn`, schedule `mow_forage` for an alfalfa field with `< projectedKg` headroom → order refused `STORAGE_FULL`, no work order created.
+- **Negative regression:** clear headroom → order accepted and completes, windrow created.
 
-**Source evidence.**
-- `src/farmbench/engine/calibration.ts#MowerSettings` (line 98), `#MOWER_CUTTING_HEIGHT_TARGET_MM` (111), `#mowerCutQualityLossPct` (118).
-- `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (line 1215, mower branch 1367–1405).
-- `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry` (line 109; stamp at 277–284 — no `mowerSettings` write).
-- `src/farmbench/engine/observe.ts#buildObservation` ( forage block 568–595 — no pre-cut mower-setting projection).
+## F-03 (Low) — New mower receives a `combine` calibration stamp
 
-**Exact fix.**
-1. `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`: accept and validate `cuttingHeightMm`, `conditionerEngaged` and `windrowWidthM` (bounded, state-derived target from `MOWER_CUTTING_HEIGHT_TARGET_MM`), and persist them to `machine.mowerSettings` for a `kind: 'mower'` calibration (or add the same write to `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`). Disclose the accepted settings in the result.
-2. `src/farmbench/engine/observe.ts#buildObservation`: publish a pre-cut mower-setting readout (current height/conditioner/windrow, projected `mowerCutQualityLossPct`, and `enablingTool: 'calibrate_equipment'`) so a bad setting is visible before acreage is cut, not only as a post-cut quality loss.
-3. Keep the Night deduction in `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` as the single settlement site; it becomes effective once (1) writes the seam.
+- **Where:** `src/farmbench/tools/registry/machinery.ts#deliveredCalibrationDays` (maps `harvest → combine`); `src/farmbench/tools/registry/machinery-logistics.ts#calibrationKindsForMachine` (`mower → ['mower','tyres']`).
+- **Why it is a defect:** a purchased `forage_cutter` declares capability `harvest`, so it is stamped with `combine` calibration (not an applicable kind) and never with `mower`. Its `mower` calibration therefore reads overdue from day 0 and the first mow always emits `MOWER_UNCALIBRATED`.
+- **Fix:** resolve the delivery stamp from the catalog `kind` (mower → `mower`, combine → `combine`, etc.) rather than the `harvest` capability alone, so a new mower is stamped `mower` and not `combine`.
+- **Positive regression:** after `buy_machine { equipmentId: 'forage_cutter' }`, `get_machinery_status` calibration rows for the machine do not include `overdue: true` for `mower` on day 0.
+- **Negative regression:** after 365 days without recalibration, `mower` shows `overdue: true`.
 
-**Regression scenarios.**
-- **Positive:** calibrate a mower with `cuttingHeightMm: 120` (50 mm from target, 30 mm beyond tolerance) and `conditionerEngaged: false`, observe a projected quality loss of 7% (6 from height + 1 from conditioner, under the 8% cap) before any mow order; run a mow + bale and confirm the windrow/lot quality and value drop exactly that published amount once, with a `MOWER_UNCALIBRATED` notice.
-- **Negative:** calibrate to target (70 mm, conditioner on) and confirm zero loss; a caller-supplied raw quality/price number or an out-of-range settings argument is refused by validation and cannot inflate forage value; re-running the same calibration id is idempotent.
+## F-04 (Low) — Divergent `harvestImplementCoversCrop` helpers
 
----
+- **Where:** `src/farmbench/engine/scheduler/machine-capability.ts#harvestImplementCoversCrop` (accepts `header`, `specialist`, `mower`) vs `src/farmbench/tools/registry-work-order-activation.ts#harvestImplementCoversCrop` (accepts only `header`, `specialist`).
+- **Why it is a defect:** a `harvest` order that passes a `forage_cutter` as `headerId` (the natural field name for a harvest implement) is refused with `IMPLEMENT_INCOMPATIBLE` ("not a header"), even though the mower carries the `harvest` capability and `crop_scope: [alfalfa, cover_mix]`; the same implement works when mounted as an attachment. The two helpers share a name and disagree.
+- **Fix:** make the activation helper match the capability helper (accept `kind === 'mower'` when it publishes `harvest` and the crop is in scope), or add an explicit refusal `data.enablingTool: 'configure_machine'` naming the attachment mount so the agent can recover.
+- **Positive regression:** `harvest` order for alfalfa with `headerId: 'forage_cutter'` (or as attachment) activates instead of failing.
+- **Negative regression:** `harvest` order for corn with `forage_cutter` still fails `CROP_SCOPE_MISMATCH`/`IMPLEMENT_INCOMPATIBLE`.
 
-## FG-FORAGE-STORAGE (Medium)
+## F-05 (Low) — Dead legacy auction constants vs prompt wording
 
-**Status:** Open (carried forward from the prior audit; source re-verified, not re-probed). **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/machinery.ts#AUCTION_AGE_DEPRECIATION_PER_YEAR` (0.04), `#AUCTION_MIN_AGE_FACTOR` (0.4), `#AUCTION_HOURS_SCALE` (4000) — exported and documented as legacy/unused; live `#auctionRealisedGrossCents` calls `#appraisalResaleCents` (`src/farmbench/engine/transaction-friction.ts`: aging `min(0.4, age×0.05)`, wear `min(0.6, hours/5000)`, 25% haircut).
+- **Why it is a defect:** the prompt asks to verify the 4%/year and 0.4 floor, and those constants still exist as exported names but no longer drive the hammer, creating a misleading surface.
+- **Fix:** delete or explicitly deprecate the unused constants in `src/farmbench/engine/machinery.ts` and state in `lat.md/events-markets.md`/`lat.md/machinery-labor.md` that auction value uses `appraisalResaleCents`.
+- **Positive regression:** `auctionRealisedGrossCents` for a 1000 h, 2-year-old machine equals `appraisalResaleCents` × (1 ± 0.10) and never exceeds the persisted NAV × 1.1 ceiling.
+- **Negative regression:** a freshly acquired machine at condition 100 / 0 h realises at most full condition value × 0.75 × 1.10.
 
-**Claim.** An agent can mow and rake forage into a full store because `storageCapacityAvailable` gates bale intake in `baleForage`, while mow/rake orders carry no storage gate. Hours and fuel can be spent cutting forage that cannot be stored. The refusal is specific and non-destructive (`STORAGE_FULL` with a next-storage or `sell_forage` enabling tool, windrow left intact), so the blast radius is bounded — but the order is not blocked up front.
+## Cross-cutting verification
 
-**Source evidence.**
-- `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` (line 762).
-- `src/farmbench/engine/forage.ts#baleForage` capacity gate (lines 1080–1117) and `#applyForageWorkOrderCompletion` (line 1310).
-- `src/farmbench/tools/registry/storage.ts#storageIntakeRuleReadout` — explicitly discloses bale/grain intake is capacity-gated while mow/rake are not.
-- `src/farmbench/tools/registry-work-order-forage.ts` mow scheduling (lines 66–123) has no storage check.
-
-**Exact fix.**
-- `src/farmbench/tools/registry-work-order-forage.ts` `schedule`/mow branch: project the cut quantity (`acres × FORAGE_CROPS[crop].yieldKgHa × 0.85` scaled by stand fitness) against `storageCapacityAvailable` summed over non-depleted forage lots for the intended storage before creating the mow order; return `STORAGE_FULL` with `nextStorage`/`enablingTool: 'manage_forage'` and no work-order id when there is no headroom. Mirror the check for `rake_forage` in the follow-up branch, using the windrow's recorded `cutAcres`.
-- Keep `src/farmbench/engine/forage.ts#baleForage` as the settlement-side backstop so a later store-full still leaves the windrow intact.
-
-**Regression scenarios.**
-- **Positive:** with a full barn and no alternate store, `manage_forage {operation:'mow_forage'}` returns `STORAGE_FULL`, creates no work order, and spends no fuel/operator hours; with a free bunker it schedules the cut and the later bale succeeds.
-- **Negative:** a store with room accepts both mow and rake; a full store mid-season still refuses bale intake with the windrow intact and no inventory/ledger half-apply; `assertStateInvariants` holds across both failures and the retry.
-
----
-
-## FG-WINDROW-WIDTH (Low)
-
-**Status:** Open. **Evidence class:** source-verified.
-
-**Claim.** `MowerSettings.windrowWidthM` is declared in the public engine shape and module augmentation, but no settlement or observation code reads it (`mowerCutQualityLossPct` ignores it; no other `src/` reference exists). It is a localized schema/helper drift: a provider/agent can hold a windrow-width value that changes nothing, misleading the agent about a controlled setting.
-
-**Source evidence.**
-- `src/farmbench/engine/calibration.ts#MowerSettings.windrowWidthM` (line 101) with zero consumers.
-
-**Exact fix.**
-- `src/farmbench/engine/calibration.ts#mowerCutQualityLossPct`: consume `windrowWidthM` with a published target/tolerance (e.g. a bounded deviation penalty folded into the existing 8% cap), and expose the projected value through the stage-5 pre-cut readout from FG-MOWER-SETTINGS; if the simulation deliberately does not model windrow width, remove the field from `MowerSettings` and any tool schema that advertises it instead.
-
-**Regression scenarios.**
-- **Positive:** a windrow width outside the published band lowers projected forage quality loss; a within-band width does not; the readout shows the width and its effect before cutting.
-- **Negative:** a caller cannot set an arbitrary width to raise forage value; an omitted width stays neutral and preserves existing no-op behaviour.
-
----
-
-## Resolved since prior audit (not open)
-
-- **FG-COLD-CAP** — resolved: `src/farmbench/engine/machinery.ts#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` and the early-return at `machinery-system.ts#applyMachineColdExposure` (line 2643) cap charged cold-exposure nights per machine-year; `machineColdExposureLossPct` still caps 8%/night.
-- **FG-USED-NAV** — resolved: `buy_machine` now stamps `resaleValueCents` with `realisticResaleValueCents` at mint (machinery.ts lines 1175–1195), so the used unit's NAV does not fall after acquisition; the remaining haircut is intentional.
-- **COMMON-06 / COMMON-08 / post-invoke invariants / F-EQ-02 / COMMON-03 / lead-window / CROP_SCOPE_MISMATCH** — resolved as recorded in `verification.md#Resolved since prior audit`.
-
-Back to the [pack index](README.md).
+- All five findings are `source-verified`. No runtime probe was executed, so runtime success/failure for the above fixes remains unverified.
+- Positive/negative regressions belong in the existing engine test suite (new cases, not modifications of unrelated tests).

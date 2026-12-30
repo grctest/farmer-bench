@@ -1,0 +1,30 @@
+determinism 0/1/2/4/8 identical: true (hash 02766485, value 0.846968)
+workers=0: p50=1.219ms p95=1.219ms mean=1.159ms max=1.219ms
+workers=1: p50=1.377ms p95=1.377ms mean=1.000ms max=1.377ms
+workers=2: p50=45.655ms p95=45.655ms mean=42.454ms max=45.655ms
+workers=4: p50=51.121ms p95=51.121ms mean=49.113ms max=51.121ms
+workers=8: p50=62.408ms p95=62.408ms mean=61.755ms max=62.408ms
+profile top (ms share of instrumented sections):
+  hash-f32: 20.812ms (74.4%)
+  delta-encode+decode: 3.354ms (12%)
+  delta-compute-dirty: 1.662ms (5.9%)
+  lod-decide: 0.634ms (2.3%)
+  sorted-merge: 0.499ms (1.8%)
+  plan-herd-shards: 0.406ms (1.5%)
+  grid-shard-sum: 0.326ms (1.2%)
+  plan-grid-shards: 0.222ms (0.8%)
+  herd-shard-sum: 0.048ms (0.2%)
+  build-rasters-already-done: 0.019ms (0.1%)
+scaling (cells x heads x cellM -> ms/tick):
+  10000cells x60head cellM=1: 0.0202ms/tick est0.92MB
+  40500cells x300head cellM=1: 0.0593ms/tick est3.71MB
+  162000cells x1500head cellM=1: 0.2394ms/tick est14.83MB
+  10000cells x60head cellM=5: 0.0008ms/tick est0.04MB
+  40500cells x300head cellM=5: 0.0031ms/tick est0.15MB
+  162000cells x1500head cellM=5: 0.014ms/tick est0.59MB
+  10000cells x60head cellM=10: 0.0003ms/tick est0.01MB
+  40500cells x300head cellM=10: 0.0015ms/tick est0.04MB
+  162000cells x1500head cellM=10: 0.0062ms/tick est0.15MB
+budgets: realism p95 1.219ms <= 500: true; determinism: true
+wrote /tmp/realism/bench/bench-seed1.json
+wrote realism/bench/H-profile-top10.json + realism/bench/H-scaling-table.md

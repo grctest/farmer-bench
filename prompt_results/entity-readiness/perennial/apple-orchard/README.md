@@ -1,56 +1,68 @@
-# Apple orchard block — FarmBench individual-entity readiness audit
+# Apple orchard block — FarmBench individual-entity audit
 
-Entity: the `apple` perennial block (Apple orchard; 900 chill hours; dormancy 350–70 wrap; thinning 100–160; bearing at 4 years; 1,800,000¢/acre establishment; 20,000 lb/acre at 45¢/lb; target load 65; biennial strength 0.18).
-Prompt: `prompts/plan-prompt/perennial-01-apple-orchard.md`.
-Audit mode: **source-only**. No tests, no check chain, no live model provider, no fixed-seed dispatcher probe (operator authorization not given). Runtime behavior was **not re-probed**.
+Audit of the `apple` perennial block (Apple orchard, 900 chill hours, dormant
+window 350–70 wrap, thinning window 100–160, bearing age 4 years,
+1,800,000¢/acre establishment, 20,000 lb/acre at 45¢/lb) against
+`prompts/plan-prompt/perennial-01-apple-orchard.md`.
 
-## Persona / configuration record (declared, not probed)
-
-| Field | Value |
-|---|---|
-| Seed | `1` (fixed; declared for this audit, not executed) |
-| Ruleset | `realism_v1` (catalog-backed id at `src/farmbench/engine/run-config.ts:233`) |
-| Opening scenario | canonical `standard` (365-day farm) |
-| Horizon | 365 days / 1 crop year / 4 phases per day (1,460 ticks) |
-| Agent stance | Establish one apple block as a NAV-bearing capital asset; train/prune/thin; check bearing gate; record advisory yields; track block NAV; be told honestly that no apple fruit can be sold in one run. |
+Audit date: 2026-12-29. Reference commit: working tree at audit time
+(source-first re-derivation; no prior report text reused).
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional**
 
-- **Technical support — fully functional for the reachable 365-day portion.** Stages 1–4, 6, 10 and 11 pass all applicable gates (source-verified). Stage 5's bearing gate is correct and honest. Stage 7 (harvest/grade) and stage 8 (sale/outlet) are fully implemented but not reachable for `apple` inside one scored run. Stage 9 (NAV/value/removal) is consistent in current source: the net structure contribution to `computeNav` equals the removal salvage basis.
-- **Economic viability — not verifiable.** A 4-year bearing horizon against a 1-year horizon means **no apple fruit sale inside a single 365-day run**; the block is a capital/NAV play. The source discloses this through `get_perennial_profiles` (`noMonetizationPath`, `inHorizonSaleOutlet: null`), `get_perennial_status` (`paybackBeyondHorizon`, `horizonWarning`) and `perennialBlockView` (`bearsWithinHorizon: false`). No fixed-seed multi-year orchard lane was executed, so no profitability claim is made.
+- **Technical support:** the apple block is fully exposed and its mechanics are
+  implemented in source: catalogue exclusion, establishment with a NAV-bearing
+  structure, training-system yield/cost factors, windowed and annual
+  prune/thin work, a four-year bearing gate, layered yield factor, grading,
+  book-value fruit settlement, lien and refusal gates, NAV/removal, and
+  actionable prune/thin alerts. Source derivation also shows the honest
+  horizon behaviour: apple cannot bear inside a single 365-day run.
+- **Economic result:** not runtime-probed. Source arithmetic shows an apple
+  block is a capital/NAV play at the scored horizon: establishment 1,800,000¢
+  per acre against a borne gross of about 800,000–825,000¢ per acre (after the
+  first bearing year's age factor), with no sale possible in one 365-day run.
+  One seed would not establish profitability in any case.
 
-## Evidence classes used
+**Runtime status:** not re-probed (no operator authorization for a fixed-seed
+public-dispatcher probe was requested). Every claim in this report is
+`source-verified` unless marked otherwise.
 
-- **source-verified** — derived directly from current source/docs in this session.
-- **committed-artifact** — a dated committed artifact/doc, not proof of today's behavior.
-- **runtime-probed** — none in this audit (no probe authorized).
-- **historical** — prior `prompt_results/` report claims, treated as leads only.
+## Probe configuration selected (not executed)
 
-## Stage index (one document per section-3 stage)
+| Item | Value |
+|---|---|
+| Seed | `scenario-farm-year` (scenario id `farm-year-1y`) |
+| Ruleset | `realism_v1` |
+| Opening scenario | default opening farm from the `farm-year-1y` scenario library entry |
+| Horizon | 365 crop-year days (1 crop year; `PERENNIAL_RUN_HORIZON_YEARS = 1`) |
+| Subject | one 1-acre field established to `apple` / `open_center`, then pruned, thinned, aged, harvested and sold |
 
-| # | Stage | Result | Document |
-|---|---|---|---|
-| 1 | Identity, catalog exclusion and discovery | fully functional | [stage-01](stage-01-identity-catalog-discovery.md) |
-| 2 | Establishment and block creation | fully functional | [stage-02](stage-02-establishment-block-creation.md) |
-| 3 | Training system and crop load | fully functional | [stage-03](stage-03-training-system-crop-load.md) |
-| 4 | Dormant pruning and annual work | fully functional | [stage-04](stage-04-dormant-pruning-annual-work.md) |
-| 5 | Multi-year maturation and bearing gate | fully functional (gate); economic caveat PA-01 | [stage-05](stage-05-multi-year-maturation-bearing-gate.md) |
-| 6 | Yield factor mechanics | fully functional | [stage-06](stage-06-yield-factor-mechanics.md) |
-| 7 | Harvest and grade | implemented; not reachable for apple in 365 days | [stage-07](stage-07-harvest-and-grade.md) |
-| 8 | Sale and outlet gates | implemented; not reachable for apple in 365 days | [stage-08](stage-08-sale-and-outlet-gates.md) |
-| 9 | NAV, value and removal | fully functional (PA-02 resolved) | [stage-09](stage-09-nav-value-removal.md) |
-| 10 | Alerts and observation | fully functional | [stage-10](stage-10-alerts-and-observation.md) |
-| 11 | Failure modes and recovery | fully functional | [stage-11](stage-11-failure-modes-recovery.md) |
-| 12 | Profit, invariants and repeatability | not verifiable (no runtime probe) | [stage-12](stage-12-profit-invariants-repeatability.md) |
+## Report contents
 
-Other deliverables: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md). (`stages.md` is a legacy index stub pointing here.)
+- [verification.md](verification.md) — method, evidence classes, anchor and method checks
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regressions
+- [stages.md](stages.md) — stage verdict table
+- [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md)
+- [stage-02-establishment-block-creation.md](stage-02-establishment-block-creation.md)
+- [stage-03-training-system-crop-load.md](stage-03-training-system-crop-load.md)
+- [stage-04-dormant-pruning-annual-work.md](stage-04-dormant-pruning-annual-work.md)
+- [stage-05-multi-year-maturation-bearing-gate.md](stage-05-multi-year-maturation-bearing-gate.md)
+- [stage-06-yield-factor-mechanics.md](stage-06-yield-factor-mechanics.md)
+- [stage-07-harvest-and-grade.md](stage-07-harvest-and-grade.md)
+- [stage-08-sale-and-outlet-gates.md](stage-08-sale-and-outlet-gates.md)
+- [stage-09-nav-value-removal.md](stage-09-nav-value-removal.md)
+- [stage-10-alerts-and-observation.md](stage-10-alerts-and-observation.md)
+- [stage-11-failure-modes-recovery.md](stage-11-failure-modes-recovery.md)
+- [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
 
-## Findings at a glance
+## Method summary
 
-- **PA-01 — High (open):** the 4-year bearing gate forbids any apple harvest/sale inside the 365-day scored horizon. Disclosure is honest; this is a product/economic limitation, not a settlement defect.
-- **PA-04 — Low (open):** no fixed-seed multi-year orchard economics lane, so economic viability cannot be verified from source alone.
-- **PA-02 — Resolved since prior audit:** NAV structure basis and removal salvage now converge (net NAV structure contribution = `resaleValueCents` = salvage).
-- **PA-03 — Resolved since prior audit:** no age-based salvage claim exists in current `lat.md` or source; the tool description explicitly says "(no age adjustment)".
-- Earlier P-01/P-02/P-03/P-04 and frost/chilling authority items are verified resolved; see [findings-and-fixes.md](findings-and-fixes.md#resolved-since-prior-audit).
+- Source-first: `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` →
+  `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` →
+  handler → engine mutation → ledger/scoring → observation/alerts → invariants.
+- Design intent read from the non-test `lat.md/` docs plus root `README.md` and
+  `CHANGELOG.md`.
+- No test run, no full check chain, no live model provider, no source edits.
+

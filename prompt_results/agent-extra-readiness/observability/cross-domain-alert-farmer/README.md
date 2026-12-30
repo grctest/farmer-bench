@@ -1,59 +1,70 @@
-# The cross-domain-alert-farmer - agent-readiness audit
+# Prompt: The cross-domain-alert-farmer
 
-**Lens:** the alert fan-in preserves severity order, uniqueness and
-late-activating seams.
+Audit of FarmBench for the narrow observability lens: **alert fan-in preserves
+severity order, uniqueness and late-activating seams**. Target prompt:
+`prompts/extra-prompts/observability/06-cross-domain-alert-farmer.md`.
+Re-derived from current source and fixed-seed probes on 2026-12-29.
 
-**Persona:** an AI agent playing a full 365-day season (`SEASON_HORIZON_DAYS`
-= 365, `lat.md/season-workflows.md`) through the public tool surface with a
-fixed seed. Each phase it reads the merged `Observation.alerts`, reconciles
-them against the individual `*Alerts` feeds, and checks that a critical alert
-from a domain that only activates late in the season still reaches it.
+## Verdict
 
-**Operator constraints in force:** read-only audit; no tests, benchmarks or
-season simulations were run; every claim below is static evidence from the
-checkout (source, docs, committed tests read but not executed). No
-`--seed 1` probe is reported - where the prompt asks for one, the
-file/symbol-level live-caller chain is given instead, which the prompt allows.
+**Works — the alert fan-in is live, severity-ordered, de-duplicated, and a
+critical alert raised by a mid-run (late-activated) livestock entity reaches
+the merged alert list and ranks first.**
 
-## Verdict: READY-WITH-GAPS
+The prompt's listed *suspected* seam is not present in the current tree: the
+fan-in now de-duplicates by id before returning, `AlertObservation.severity`
+accepts `critical`, and `zoneBriefingAlerts` no longer downgrades a critical
+zone alert to `high`. Three minor residual items are recorded in
+[findings-and-fixes.md](findings-and-fixes.md) (one published alert helper with
+no live caller, an uncapped observation alert payload, and a sort-before-merge
+ordering nuance that the final re-sort repairs).
 
-The fan-in is live and genuinely merges the whole farm into one list. It now
-sorts by one comparator and collapses duplicate ids, and a critical zone alert
-does keep its `critical` value. But the merged alert list is not a fully
-trustworthy attention index yet:
+- Technical support: alert fan-in live, ordered, unique — verified by
+  `source-verified` anchors and six fixed-seed `--seed 1` dispatcher probes.
+- Economic result: not re-probed over a full 365-day dispatcher year (see
+  limitation below); the committed scripted seed-1 reference artifact has no
+  alert-fan-in telemetry.
 
-- one merged work-order alert names a tool that does not exist
-  (`get_zone_status`) and the fan-in performs no enabling-tool validation;
-- the published severity type cannot express `critical`, the only value the
-  zone feed emits for a top-rank alert;
-- work-order and automation alerts carry no severity and therefore sort below
-  `low`;
-- the same herd withdrawal is published twice under different ids, and several
-  late-activating domain alerts never enter the merged list at all;
-- the observation has no alert cap or overflow marker, and the seed that
-  drives several alert feeds is not threaded to every observation caller.
+## Evidence summary
 
-**Findings:** Critical 0 - High 1 - Medium 6 - Low 6.
-See [findings-and-fixes.md](findings-and-fixes.md).
+| Check | Result | Evidence class |
+|---|---|---|
+| `get_observation` registered, admitted and callable for seed 1 | pass | runtime-probed |
+| `*Alerts` feeds into the observation | 47 fan-in contributions (44 direct + 3 appended, including nested `domainObservationAlerts`) | source-verified |
+| Fan-in order (`alertPriority` then id) | pass — 36/36 alerts sorted | runtime-probed |
+| Duplicate-id collapse | pass — 0 duplicate ids; injected duplicate event collapsed to highest severity | runtime-probed |
+| Critical from a late-activated entity outranks earlier warnings | pass — `WITHDRAWAL_ACTIVE:H-002` at index 0 on day 3 | runtime-probed |
+| `AlertObservation.severity` accepts `critical` | pass | source-verified |
+| `zoneBriefingAlerts` preserves zone `critical` | pass | source-verified |
+| Every alert `enablingTool` resolves to a registered tool | pass — 0 invalid references | runtime-probed |
+| Alert clears/settles after the mechanic elapses | pass — withdrawal cleared after 48 ticks | runtime-probed |
 
-## Stage documents
+## Report contents
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Tool exposure | [01-tool-exposure.md](01-tool-exposure.md) | `get_observation` is registered, phase-`*`, dispatcher-routed and provider-visible; `mode: delta` is expressible. |
-| 2 | Alert sources | [02-alert-sources.md](02-alert-sources.md) | 44 entries in the tail fan-in + 3 at final assembly = about 65 leaf alert sources; only zone briefings can emit `critical`. |
-| 3 | Fan-in | [03-fan-in.md](03-fan-in.md) | `buildObservationTail` concatenates, infers enabling tools, sorts and merges; the final assembly merges and re-sorts again - with no cap. |
-| 4 | Severity order | [04-severity-order.md](04-severity-order.md) | `alertPriority` is critical < high < medium < low < unknown; unknown is a hidden fifth rank and `critical` is outside the published type. |
-| 5 | Uniqueness | [05-uniqueness.md](05-uniqueness.md) | `mergeAlertsById` keeps the highest severity per id; it cannot see semantic duplicates that use different ids. |
-| 6 | Late-activating seams | [06-late-activating-seams.md](06-late-activating-seams.md) | Feeds are state-derived and rebuilt every read; late criticals come from zone/pen/withdrawal and are merged - but the seed and some sub-view feeds are not. |
-| 7 | Action | [07-action.md](07-action.md) | Critical zone alerts name real tools; a blocked-order alert names a phantom one, and several feeds name no tool at all. |
-| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Unit tests pin merge and critical preservation; there is no 365-day alert-order evidence and no alert count in the observation. |
+- [verification.md](verification.md) — method, probe transcripts, limitation
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact fixes
+- [01-tool-exposure.md](01-tool-exposure.md)
+- [02-alert-sources.md](02-alert-sources.md)
+- [03-fan-in.md](03-fan-in.md)
+- [04-severity-order.md](04-severity-order.md)
+- [05-uniqueness.md](05-uniqueness.md)
+- [06-late-activating-seams.md](06-late-activating-seams.md)
+- [07-action.md](07-action.md)
+- [08-evidence-and-settlement.md](08-evidence-and-settlement.md)
 
-## Evidence labels
+## Method
 
-- **source-verified** - read directly in this checkout (path + symbol given).
-- **doc-verified** - stated in the named `lat.md` document.
-- **committed-test (read, not run)** - a committed test asserts the behavior;
-  it was inspected statically, never executed.
-- **runtime-probed** - none. No probe or season was run under the operator
-  constraints.
+- Docs read first: all non-test `lat.md` docs (headline/section scan), with
+  detailed reading of `lat.md/tools.md#Observations`,
+  `lat.md/engine-support.md#Zones and spatial readers`,
+  `lat.md/simulation.md#Phase clock`, `lat.md/state-model.md#Active domains`,
+  `lat.md/tool-plumbing.md`, and the root `README.md`.
+- Evidence classes used: `source-verified` (file/symbol + live-caller chain),
+  `runtime-probed` (fixed-seed `--seed 1` dispatcher probe), `test-backed`
+  (existing unit test pins the behaviour).
+- **Known limitation:** a full 365-day live dispatcher year is impractical
+  here (~15 s per simulated day, ~81 s per 12 simulated days). Year-scale
+  evidence is drawn from the committed seed-1 reference artifact
+  (`docs/reference/scripted-year-baseline.json`), which is produced by the
+  scripted driver, not by the live dispatcher, and carries no alert-fan-in
+  telemetry. See [verification.md](verification.md#limitations).

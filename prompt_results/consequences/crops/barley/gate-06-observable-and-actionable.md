@@ -1,34 +1,30 @@
-# Gate 6 — Observable and actionable (barley)
+# Gate 6 — Observable and actionable
 
-Verdict: **Partial.** Bin-heat, wet-holding, lot-quality and planting-deadline disclosures exist, but in the canonical zoned opening the crop-level alerts and projected protein read `field.cropStand`, which is never populated, so the barley-specific cause/severity/deadline/enabling-tool chain is missing exactly where it matters.
+**Verdict: Partial** (source-verified)
 
-Run identity: seed `1`, `standard`, `full`, `herd`, `baseline`, `standard`, `pragmatist`, 365 days (730 for rotation/Fusarium), `realism_v1` for zone/weather seams. Runtime **not re-probed**.
+**Disclosed actionably today:**
 
-| Trace item | Evidence |
-|---|---|
-| Public tool/action and schema | `get_field_status`, `get_zone_detail`, `get_crop_guide`, `get_malting_n_guidance`, `get_storage_status`, `get_inventory`, `get_notices`, `get_profit_levers`. |
-| Registration / availability predicate | Observability tools are phase `*` and read-only (`src/farmbench/tools/registry/observability.ts#observabilityToolEntries`). |
-| Handler | `src/farmbench/tools/registry/observability.ts:686-764` (field status), `:2140-2231` (malting N guidance), `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-alerts.ts#buildAlerts`. |
-| Engine mutation | None (read-only). |
-| Scheduler / Night caller | Night notices are persisted by `market-system.ts:690-699, 770-775` and read back by observation. |
-| Persisted state | Stand stage/GDD/quality, `proteinInputs`, lot moisture/grade/don/germination, wet-holding hours, bin temperature. |
-| Observation / alert | `predictedFloweringDay` + advisory basis (`observability.ts:713-722`); projected protein + 9–12.5% hint (`:743-764`); spray-window alert (`observe-alerts.ts:1444-1451`); infection alert (`:1398-1406`); standing-shatter alert (`:1380-1397`); SILO_HEATING notice; planting deadlines (`work-order-planning.ts:306-338`). |
-| Recovery action | Each alert names an enabling tool (`spray_field`, `harvest_field`, `manage_storage`, `plant_field`, `get_replant_advice`). |
-| Buyer / disposal gate | Not applicable (observation). |
-| Ledger / NAV settlement | None; advisory projections are labelled `advisory-projection`/`advisory-forecast` and excluded from settlement (`src/farmbench/engine/observe.ts#ADVISORY_PROJECTION_BASIS`). |
-| Exact source symbol | `src/farmbench/engine/pests.ts#cropSprayWindowAlert:1395`; `src/farmbench/engine/observe-alerts.ts:1444`; `src/farmbench/tools/registry/observability.ts:743`. |
-| Evidence class | **Source-verified**. |
+| Need | Read / alert | Symbol | Notes |
+|---|---|---|---|
+| Projected protein | `get_field_status` → `projectedGrainProteinPct` and band `[9, 12.5]` | `tools/registry/observability.ts` (lines ~783–800), `barleyProteinPctFromNitrogen`, `MALTING_PROTEIN_BAND_PCT` | read-only projection; not an alert |
+| Heading date | `predictedFloweringDay` / `projectedAnthesisDayPercentiles` | `phenology.ts` | advisory forecast |
+| Fusarium / DON risk | `get_field_status` → `donRiskPct` in `FieldObservation` and `harvestExplain` | `observe-views.ts` (~4600) | read-only |
+| Harvest moisture & drydown | `get_field_status` drydown series + safe band | `observe-views.ts` | read-only |
+| Standing shatter | observation alert `crop:standing_shatter:<fieldId>` naming `harvest_field` | `observe-alerts.ts` (~1641–1656) | actionable |
+| Replant advice | thin-stand / replant alert naming `plant_field` (barley has a published `REPLANT_TRIGGERS` row) | `observe-alerts.ts` (~1576–1586) | actionable |
+| Wet holding | `WET_HOLDING_LIMIT` notice naming `manage_storage` | `market-system.ts` (~563) | actionable |
+| Silo heating | `SILO_HEATING` notice with realized bushel loss and `enablingTool: manage_storage` | `market-system.ts` (~716) | actionable |
+| Aeration cue | `storage:aeration:<lot>` alert naming `manage_storage` | `observe-views-slices.ts` | actionable |
+| Crop guide | `get_crop_guide` publishes `finalPlantingDay` and the barley note | `registry/observability.ts` (~2099, ~2116) | read-only |
+| N guidance | `get_nitrogen_guidance` (advisory, no rate applied) | `registry/observability.ts` (~2298) | read-only |
 
-## What is disclosed
+**Missing alerts (F6):** there are no observation alerts for
+- projected barley protein outside 9–12.5 %,
+- Fusarium/DON risk (`donRiskPct`) or a missed heading fungicide window on barley,
+- approaching final planting day (barley 125),
+- a cold barley seedbed (soil temperature below 4 °C),
+- harvest moisture above the 15 % severe gate (the sale-side refusal exists, but no pre-harvest alert).
 
-- Heading date is projected from planting day and GDD target, with the assumed GDD/day and `advisory: true` basis.
-- Malting guidance (`get_malting_n_guidance`) publishes the response surface, the rate band that lands in 9–12.5% and timing uplifts; it is read-only and never applies a rate.
-- The barley fungicide window (7 days before to 7 days after projected flowering) raises a `spray_field` alert at the profile action pressure, with a deadline day.
-- Night storage notices name the lot, the realized heating loss and `manage_storage`.
+The read surfaces exist, so the agent can inspect; but the "alert before irreversible loss" leg of the gate is absent for these consequences.
 
-## What is missing or unreachable
-
-- `field.cropStand` is never set in the zoned opening (`src/farmbench/engine/crop-zone-commit.ts#writeZones:211-240` writes only `zones`), so the field-level barley alerts (`observe-alerts.ts:1398-1451`), projected protein (`observability.ts:743-764`) and projected flowering (`:713`) are null in a standard run. Zone observation publishes only stage, GDD and status (`observe.ts:4418-4438`).
-- `plantingWindowDeadlines` derives candidate crops from zone `cropId` and the last history crop (`work-order-planning.ts:291-303`); the opening zones carry no crop id and the first season has no history row, so the first barley planting deadline is not surfaced.
-- The standing-shatter alert exists, but only for `field.cropStand`, so it too is unreachable in the zoned opening.
-- There is no next-season alert for an unharvested barley year (marker absent, Gate 5).
+`enablingTool` values referenced above resolve to live registry tools (`harvest_field`, `plant_field`, `manage_storage`) through `noticeEnablingTool` / `resolveEnablingTool`.

@@ -1,63 +1,48 @@
-# Stage 12 — Profit, invariants and repeatability
+# 12. Profit, invariants and repeatability.
 
-**Stage verdict: Not verifiable** (source-wired and invariant-bounded, but no fixed-seed 365-day run was executed; the operator skipped the optional dispatcher probe).
+## Scope
 
-## Public tool / action and schema
-
-Full public surface used by a utility-focused season: `refuel`, `manage_water_ops`, `manage_livestock action:'water'`, work-order create/activate/start, `sell_structure`, `repair_structure`, `get_observation`, `get_inventory`, `postLedgerEntry`-backed tools, `scoreFarmRun` via `get_nav_breakdown`. All registered once via `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, admitted by `#providerVisibleTools`, phase/domain filtered by `#availableToolsForState`.
-
-## Handler → engine mutation → persisted state (reconciliation ledger)
-
-Source-derived reconciliation items (arithmetic on published constants, **not** a run result):
-
-| Item | Authority | Source-verified behaviour |
-|---|---|---|
-| Diesel base | `machinery.ts#dieselQuoteCentsPerL` | catalog base or 120¢/L fallback, supply shock, macro coupling |
-| Delivery fee | `fuel-pricing.ts#FUEL_DELIVERY_FEE_CENTS_PER_L` | +15¢/L on delivered quantity |
-| Bulk tiers | `fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS` | 2% at 500 L, 5% at 1000 L, no stacking |
-| Elevator premium | `machinery.ts#ELEVATOR_PUMP_PREMIUM_CENTS_PER_L` | +20¢/L on pump fills only |
-| Reserve | `machinery.ts#FUEL_TANK_RESERVE_L` | 5 L floor; burn clamps above it |
-| Burn | `machinery.ts#machineFuelBurnL` + `machinery-system.ts#createMachinerySystem` | debits persisted machine tank each work pass |
-| Heater / ice-breaking | `water-operations.ts#installTroughHeater` / `#checkStockWater` | priced `repairs`/`utilities` postings |
-| Wear / storm / flood | `structure-wear-night.ts#structuresWearNight`, `infrastructure-assets.ts#applyStructureWeatherDamage`/`#applyFloodAssetExposure` | −0.5/30 days plus event condition loss, resale recomputed |
-| Repair | `machinery-repair.ts#repair_structure` | priced `repairs`/`cash` posting once |
-| Resale | `structures.ts#sell_structure` + `machinery.ts#auctionSettlement` | condition-scaled gross less 3% and 15,000¢ |
-| NAV | `scoring.ts#structureNavBasisCents`/`#scoreFarmRun` | both utilities in `structures` bucket at book basis |
-
-## Scheduler / Night caller
-
-`src/farmbench/engine/tick.ts#runTick` runs the 16-system canonical order, advancing the four-phase clock and validating invariants after each tick; `src/farmbench/engine/scoring.ts#scoreFarmRun` produces terminal holding and forced-liquidation NAV marks; `src/farmbench/engine/ledger.ts#closePeriod` closes a year once.
-
-## Observation / alert / ledger / NAV durability
-
-`src/farmbench/engine/observe.ts#buildObservation` regenerates fuel/water observations from persisted state each phase; `src/farmbench/engine/ledger.ts#postLedgerEntry` keeps all cash/NAV deltas as balanced journal rows surviving reload; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on post-invoke state in `src/farmbench/runner/dispatcher.ts` (~1620) and after `runTick`. The two utilities' persisted rows (`scenario.ts#STRUCTURES`) survive the year boundary because state is carried forward, not regenerated (FS-FUEL-INVARIANT notes no utility-specific conserved-litre assertion).
-
-## Repeatability and guard paths
-
-- Source evidence supports a second cycle: scheduled deliveries are idempotent by lot id, wear/repair/damage write condition through one recompute authority, and quote constants are re-derived from state each call. A day-365 delivery is a **source-derived impossibility**, not a runtime result (`machinery-logistics.ts#nextMorning`/`#deliveryOutsideHorizon` → `LIMIT_REACHED`).
-- Guard paths fail safely in source (Stage 11), but no fixed-seed run was executed to confirm a 365-day run reaches terminal state without harness faults.
-
-## Economic result
-
-**Not established.** Source arithmetic shows the mechanics are priced, but:
-
-1. No fixed-seed dispatcher run was performed, so neither technical season completion nor utility profitability is claimed.
-2. Opening NAV anchors (300,000¢ / 500,000¢) exceed same-day cash realisation (276,000¢ / 470,000¢) by commission and transport — FS-OPEN-NAV.
-3. Reference-year or scripted-driver profitability (`CHANGELOG.md` "only seed 3 remains profitable", and later rebalancing notes) is a committed artifact about a whole-farm script, **not** proof that these two utilities are profitable across seeds.
-
-## Exact source symbol
-
-`src/farmbench/engine/tick.ts#runTick`/`#CANONICAL_SYSTEM_ORDER` · `src/farmbench/engine/observe.ts#buildObservation` · `src/farmbench/engine/ledger.ts#postLedgerEntry`/`#closePeriod` · `src/farmbench/engine/scoring.ts#scoreFarmRun` · `src/farmbench/engine/state/invariants.ts#assertStateInvariants` · `src/farmbench/runner/dispatcher.ts` post-invoke validation.
+Reconcile a fixed-seed 365-day year through diesel purchases at the quoted tiers and delivery fees, bulk discounts, elevator premium, fuel burn by machine, heated-trough energy and water maintenance, storm/flood damage and repair, and condition-driven resale. Repeat a second year to prove price, freeze, condition and reserve memory are durable, and prove guard paths fail safely (empty tank, frozen water, flood, broken pump). Do not infer utility profitability from the scripted reference or one seed.
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source | Result |
+| Claim | Source | Evidence class | Result |
 |---|---|---|---|
-| Prices, tiers, fee, premium, reserve from persisted state | source-verified | quote/delivery helpers | Pass |
-| Condition/damage/resale survive tick and year boundary | source-verified | `runTick`, `scoring.ts`, ledger | Pass |
-| `postLedgerEntry`/`scoreFarmRun`/`buildObservation` called | source-verified | named symbols with live callers | Pass |
-| Invariants cover fuel/water specifics | source-verified | `assertStateInvariants` general only | Partial — FS-FUEL-INVARIANT (Low) |
-| Fixed-seed 365-day utility run reaches terminal state | not re-probed | no dispatcher probe authorized | Not verifiable |
-| Second-year fueling/watering profitable | not re-probed / committed-artifact only | whole-farm reference artifact | Not verifiable |
+| Fuel burn posts once (on-tank: at refuel; no-tank: per order) | `postWorkOrderCosts` (`scheduler/index.ts:2160`) skips fuel for on-tank machines; `refuel` posts `fuel_expense` | source-verified | Passes |
+| Diesel purchase pricing is the live ladder | `dieselQuoteCentsPerL` + `fuelDeliveryCostCents` + `refuel` pump | source-verified | Passes (with the FTW-07 floor caveat) |
+| Heated-trough energy + water maintenance | heater 3500c one-off; `trough` 600c ice-breaking; water test fee; treatment per head; thaw per hour | source-verified | Partial — no recurring water power/harvest cost (FTW-05) |
+| Storm/flood damage + repair | `applyStructureWeatherDamage`, `applyFloodAssetExposure`, `repair_structure` | source-verified | Passes at source; repair reachability gap (FTW-03) |
+| Condition-driven resale | `resaleValueAtCondition` / `structureResaleValueAtCondition` | source-verified | Passes |
+| Price/freeze/condition/reserve memory across year boundary | Durable on `state`: diesel lots, `scheduled` (`dueYearIndex`), `structures.condition`, `waterQuality`, `waterOps.heatedTroughs`, `machine.fuelTankL` | source-verified | Passes by state shape; no reset between years |
+| Guards fail safely (empty tank, frozen water, flood, broken pump) | `dry` pause, `STOCK_WATER_FROZEN`, `protect_flood_assets`, `failedAssetStamp` | source-verified | Passes at source, except missing-tank crash (FTW-01) |
+| `assertStateInvariants` after each tool | `dispatcher.ts:1660` and `runTick` (`tick.ts:122`) | source-verified | Passes |
+| `scoreFarmRun` includes both utilities | `computeNav` structures bucket + `environmentalQuality.structureConditionCents` | source-verified | Passes |
+| Fixed-seed 365-day profitability | Not run | — | **Not verifiable** in this pass |
 
-Back to the [pack index](README.md).
+## Source-only 365-day reconciliation sketch (not a probe)
+
+- The opening 1000 L of diesel (`L-001`, 120000c value) is consumed at the burn rates of the machines actually used; a 60-head layer flock plus field work needs an unknown number of litres, so the purchase count cannot be derived without a run.
+- At the published ladder, 1000 L delivered costs `1000 × (120 + 15) × 0.95 = 128250c` (5% tier, 112.5c/L net of discount after fee), i.e. the opening lot's book value of 120000c is below replacement. The 5% tier is only reachable for a 1000 L order on a tank that has ≥1000 L free (the opening tank has 1000 L, so the first 1000 L order fills it exactly, `1000 + 1000 = 2000`).
+- The live leak settlement (`tankLeakLossLitres`) returns 0 for any condition ≥ 40, so the opening condition-80 tank has no nightly leak cost; below 40 it loses `(40 - condition) * 2` L per night and posts 850c/L containment + 1200c/L cleanup, while the litres are net-restored in the same tick (FTW-10/FTW-14). A damaged tank therefore carries a real cash cost, but not a fuel-loss cost.
+- The utilities carry NAV of 800000c combined at opening and can never be rebuilt; selling them realises 746000c net (276000 + 470000) after commission/transport.
+
+## End-to-end trace
+
+- **Exposed**: the full tool surface above.
+- **Reachable**: all utilities are present at opening; the herd and fleet are present.
+- **Executed**: tick system order (weather → events → machinery → scheduler → livestock) carries the fuel/water state each phase.
+- **Effective**: the burn/reserve/freeze/resale logic is source-live.
+- **Observable**: `buildObservation` covers fuel; herd detail covers water partially (FTW-06).
+- **Settled**: ledger balanced; NAV buckets include both structures.
+- **Repeatable**: state persists across the year boundary; no reset path was found.
+
+## Findings
+
+- FTW-01 (Critical), FTW-02 (High), FTW-03 (High), FTW-04 (Medium), FTW-05 (Medium), FTW-06 (Medium), FTW-07 (Medium).
+
+## Status
+
+- Evidence class: `source-verified` (+ limited in-process arithmetic)
+- Runtime probe: not performed
+- Economic result: **not re-probed**; no fixed-seed 365-day run was simulated, so utility profitability is not established.
+- Outcome: **partially functional** technically; **not verifiable** economically.

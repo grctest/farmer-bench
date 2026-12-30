@@ -63,6 +63,8 @@ export interface HarvestLotInput {
   readonly harvestedQuantity: number;
   readonly unit: string;
   readonly moisturePct?: number | null;
+  /** Harvest-day air temperature stamped onto the lot for mycotoxin scoring. */
+  readonly grainTemperatureC?: number;
   readonly testWeight?: number | null;
   readonly grade?: string | null;
   readonly valueCentsPerUnit: number;
@@ -158,6 +160,10 @@ export interface CropHarvestReport {
    * field's stone load, absent for crops that are not stone sensitive.
    */
   readonly stoneLoad?: number;
+  /** Stone bruise dockage share applied once through the value factor. */
+  readonly stoneDockage?: number;
+  /** Soil-class yield multiplier carried by the harvested stand. */
+  readonly soilClassMultiplier?: number;
   /** Cracked-grain dockage charged against the graded per-bushel value. */
   readonly dockageCentsPerBu?: number;
   /** Forage maturity wiring (06): feed factor at cut. */
@@ -939,6 +945,9 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
     testWeight,
     grade,
     valueCents,
+    ...(input.grainTemperatureC === undefined
+      ? {}
+      : { grainTemperatureC: input.grainTemperatureC }),
     ...(input.storageQuality === undefined
       ? {}
       : { storageQuality: input.storageQuality }),

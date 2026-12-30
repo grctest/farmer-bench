@@ -1,95 +1,51 @@
-# Futures margin and liquidation — agent-readiness audit
+# Prompt: The futures-margin-liquidation farmer
 
-Lens: initial and maintenance margin, mark-to-market P&L and forced liquidation must
-post balanced cash. Persona: an AI agent playing one fixed-seed 365-day season through
-the public tool surface, holding a hedged farm and trying to survive a maintenance call.
-No live model provider was invoked.
+Audit of `prompts/sales-prompts/09-futures-margin-liquidation-farmer.md` under the narrow sales/valuation lens: initial and maintenance margin, mark-to-market P&L and forced liquidation must post balanced cash.
 
-**Verdict: NOT AGENT-READY.** The engine-side settlement loop is real and balanced, but
-the public tool surface cannot express the calls the loop needs, position ids can collide,
-and NAV ignores unrealized futures P&L entirely. The persona-level evidence in the repo
-for this exact lens is cosmetic.
+- Audit date: 2026-12-28
+- Seed: `1` (fixed-seed dispatcher probe, no live model provider)
+- Evidence classes: `source-verified`, `runtime-dispatcher-probed`
+- Probe: [probes/probe-futures-margin.seed1.ts](probes/probe-futures-margin.seed1.ts) (captured output: [probes/probe-futures-margin.seed1.out](probes/probe-futures-margin.seed1.out))
 
-## What works
+## Verdict
 
-- `buy_futures` debits the `margin` ledger account and credits `cash` for 8% of the
-  engine-quoted notional plus a once-keyed exchange fee
-  (`src/farmbench/engine/markets.ts#FUTURES_INITIAL_MARGIN_RATE`,
-  `src/farmbench/tools/registry/markets.ts#buy_futures`).
-- The Night market system marks every position and enforces a 6% maintenance floor with a
-  3-day cure window and forced liquidation
-  (`src/farmbench/engine/market-system.ts#createMarketSystem`,
-  `#enforceFuturesMaintenance`).
-- `futuresSettlementEntries` is balanced for gains, small losses and losses beyond posted
-  margin; the uncovered remainder becomes `accounts_payable`, never negative cash
-  (`src/farmbench/engine/market-system.ts#futuresSettlementEntries`). A fixed-seed probe
-  liquidated a position with margin 4,016c → 0 and AP 41,184c on a balanced ledger.
-- Entry, mark and exit prices are engine term-structure quotes; no caller price settles
-  (`src/farmbench/engine/markets.ts#futuresQuoteCents`,
-  `#futuresMarkPriceCents`).
+**Partially ready — the futures margin loop is live, observable and settles balanced cash, but maintenance enforcement has a high-severity stale-deadline defect and the agent-facing discovery surface is incomplete.**
 
-## What is broken
+- The core path works end-to-end through public tools: `buy_futures` debits 8% initial margin and the exchange fee, `markFuturesToMarket` persists the nightly mark, `enforceFuturesMaintenance` opens a margin call and liquidates at the deadline, and `futuresSettlementEntries` posts balanced P&L across cash, margin, marketing and accounts payable.
+- A full 365-day seed-1 season moved cash, margin, accounts payable and NAV for real: 21 futures ledger postings, 4 margin calls, 3 forced liquidations, 1 expiry settlement, final accounts payable 1,463,260c and final NAV 10,071,676c (opening 22,137,700c).
+- It is not fully agentic-ready: a position that recovers above maintenance keeps its old margin-call deadline and is liquidated immediately on a later dip with no new call (F-01), the cure window is truncated across the year boundary (F-02), and the `sales.marketPositions` observation slice is pruned from the default observation by the 900-char budget (F-03).
 
-- The advertised `buy_futures` schema omits `crop` and `qty`, the advertised
-  `deposit_futures_margin` schema omits `amountCents`, and `buy_futures` advertises a
-  caller price `priceCentsPerBu` that the handler silently discards. A schema-conforming
-  dispatcher call to `buy_futures` returns `INVALID_HEDGE`; a schema-conforming
-  `deposit_futures_margin` call returns `HARNESS_ERROR` because `INVALID_DEPOSIT` is not a
-  registered tool code.
-- Futures position ids are `FUT-<year>-<day>-<positions.length + 1>`, so closing one
-  position and opening another yields two live positions with the same id. A seed-1
-  dispatcher probe produced `FUT-0-1-002,FUT-0-1-002`; the second open paid no exchange
-  fee because the fee once-key was already used.
-- NAV counts the `margin` account at par and never counts unrealized futures P&L.
-  A seed-1 probe crashed corn from 502c to 50c under a 1,000 bu long and left NAV at
-  22,564,950c with equity at −411,840c. The forced-liquidation basis also carries
-  `margin: 1` (`src/farmbench/engine/scoring.ts#FORCED_LIQUIDATION_HAIRCUTS`).
-- A margin call that is cured by a price recovery is never cleared; a later dip after the
-  original deadline liquidates immediately with no fresh call.
-- The `futures-margin-liquidation-farmer` counterfactual lens never opens a futures
-  position. It is a generic `marketLens` that only changes the corn price and sells a lot,
-  yet the committed artifact records `pass: true`.
+## Stage results
 
-Full ranked list: [findings-and-fixes.md](findings-and-fixes.md).
+| Stage | Result | Evidence |
+|---|---|---|
+| [01 Orientation](01-orientation.md) | Partially working — tools discoverable, futures slice pruned from observation | probe `OPENING`, `OBSERVATION_*`, `FUTURES_CURVE*` |
+| [02 Position shape](02-position-shape.md) | Works — quantity, entry and margin fields drive settlement | `FuturesPosition`, probe `OPEN_MORE_POSITIONS` |
+| [03 Initial margin](03-initial-margin.md) | Works — 8% margin + fee debit cash and credit the margin asset | probe `BUY_FUTURES_SHORT_WITH_FORGED_PRICE` |
+| [04 Mark-to-market](04-mark-to-market.md) | Works as documented — nightly mark persists, NAV carries unrealized | probe day snapshots, `markFuturesToMarket` |
+| [05 Maintenance](05-maintenance.md) | Works with defects — call, cure and liquidation live; stale/rollover deadlines | probe `MARGIN_CALL*`, `FORCED_LIQUIDATION`, F-01/F-02 |
+| [06 Cash balance](06-cash-balance.md) | Works — every posting balances; ledger and cash mirror agree | probe `*POSTING`, `LEDGER_AFTER_EARLY_WINDOW` |
+| [07 Caller-price rejection](07-caller-price-rejection.md) | Works — engine quote/mark wins; minor schema/echo gaps | probe forged-price calls |
+| [08 Settlement and evidence](08-settlement-and-evidence.md) | Works — full season lands in cash, AP and NAV | probe `YEAR_END` |
 
-## Stage documents
+## Report contents
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Futures tools are phase-exposed and the margin book is readable; the curve's only selector is unreachable while ignored filters are advertised. |
-| 2 | Position shape | [02-position-shape.md](02-position-shape.md) | `FuturesPosition` carries what settlement reads, but has no unit, dead mark fields and no invariant. |
-| 3 | Initial margin | [03-initial-margin.md](03-initial-margin.md) | 8% is a real cash debit; the advertised schema cannot request the trade. |
-| 4 | Mark-to-market | [04-mark-to-market.md](04-mark-to-market.md) | The nightly mark is state-only and never reaches NAV; its report helper has no caller. |
-| 5 | Maintenance | [05-maintenance.md](05-maintenance.md) | Call and forced liquidation are live and balanced, but calls are never cleared on self-cure and can be cured against a stale mark. |
-| 6 | Cash balance | [06-cash-balance.md](06-cash-balance.md) | `futuresSettlementEntries` always balances; fees are asymmetric and id collisions suppress them. |
-| 7 | Caller-price rejection | [07-caller-price-rejection.md](07-caller-price-rejection.md) | Settlement is engine-quoted, but a caller price is advertised and silently ignored rather than rejected or echoed. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Cash settlement is real; the persona lens and committed evidence are not. |
+- [01-orientation.md](01-orientation.md)
+- [02-position-shape.md](02-position-shape.md)
+- [03-initial-margin.md](03-initial-margin.md)
+- [04-mark-to-market.md](04-mark-to-market.md)
+- [05-maintenance.md](05-maintenance.md)
+- [06-cash-balance.md](06-cash-balance.md)
+- [07-caller-price-rejection.md](07-caller-price-rejection.md)
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-## Method and evidence labels
+## Method
 
-- **source-verified** = read in this checkout (`src/farmbench/**`, `lat.md/*.md`).
-- **committed-artifact** = committed JSON/Markdown in `docs/reference/`.
-- **runtime-probed** = executed in this session with `bun` against seed `1`, no test
-  suite and no model provider: schema inspection, `validateToolArgs`, and direct
-  dispatcher/engine probes of open, mark, call, deposit, close, expiry and liquidation.
-  Probe outputs are quoted verbatim in the stage docs.
-- **not-run** = the operator forbade the test suite; existing tests are cited by file
-  name only, never as passed evidence.
+- Read the non-test `lat.md` design docs (`marketing-channels.md`, `finance.md`, `finance-night.md`, `compliance-trade.md`, `events-markets.md`) and the root `README.md`.
+- Traced live callers from the public tool registry through the Night market funnel and the ledger.
+- Ran a fixed-seed dispatcher probe (`probe-futures-margin.seed1.ts`) through `createRun({ seed: '1' })`, `createSession` and `invokeTool`.
+- Wall-clock note: the standard 1m raster kernel takes ~14s on every second day in this container and does not touch futures margin or market prices. The probe advances the 365-day season with `endPhase` using the standard `markets`, `finance`, `climate` and `events` systems; all agent actions (open, close, deposit, observe) use the public tool surface.
+- No model provider was invoked; no source, test, catalog, config or `lat.md` file was modified.
 
-Scope guardrails from the prompt were kept: no crop-marketing, fertility or livestock
-audit beyond the futures unit leak; no home-life or succession material.
-
-## Files
-
-```
-README.md                     this index
-01-orientation.md             stage 1
-02-position-shape.md          stage 2
-03-initial-margin.md          stage 3
-04-mark-to-market.md          stage 4
-05-maintenance.md             stage 5
-06-cash-balance.md            stage 6
-07-caller-price-rejection.md  stage 7
-08-settlement-and-evidence.md stage 8
-findings-and-fixes.md         severity-ranked findings with file/symbol fixes
-```

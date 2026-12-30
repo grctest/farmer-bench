@@ -1,0 +1,187 @@
+{
+  "seed": "1",
+  "beforeRaise": {
+    "observationHasTransplants": false,
+    "cashCents": 10000000
+  },
+  "build": {
+    "code": "OK",
+    "data": {
+      "costCents": 6000000
+    }
+  },
+  "raise": {
+    "code": "OK",
+    "data": {
+      "batchId": "TRANS-0-1",
+      "costCents": 160000,
+      "healthPct": 100,
+      "readyYearIndex": 0,
+      "readyDay": 22
+    }
+  },
+  "afterRaise": {
+    "cardPresent": true,
+    "batchCount": 1,
+    "readyBatches": 0,
+    "nightMinC": -1.3,
+    "weatherFactor": 0.9,
+    "establishmentBasis": "seeded night minimum times batch health; an estimate, never a settlement input",
+    "batch": {
+      "batchId": "TRANS-0-1",
+      "cropId": "dry_bean",
+      "nurseryFieldId": "F-001",
+      "cells": 20000,
+      "healthPct": 100,
+      "readyYearIndex": 0,
+      "readyDay": 22,
+      "readyThroughYearIndex": 0,
+      "readyThroughDay": 32,
+      "readyNow": false,
+      "daysToReady": 21,
+      "windowDaysRemaining": 31,
+      "nightMinC": -1.3,
+      "nightWeatherFactor": 0.9,
+      "expectedEstablishmentPct": 90,
+      "frostGated": true,
+      "frostRequiresOverride": true,
+      "frostFailedStandRisk": 0.65,
+      "frostWarnings": [
+        "frost_gate:freeze_forecast_requires_explicit_override"
+      ],
+      "frostBasis": "open-ground planting gate at the seeded night low; a protected destination field adds its own frost buffer at hand-off",
+      "windowForecast": [
+        {
+          "dayOffset": 0,
+          "yearIndex": 0,
+          "day": 1,
+          "nightMinC": -1.3,
+          "weatherFactor": 0.9,
+          "expectedEstablishmentPct": 90,
+          "frostGated": true,
+          "frostRequiresOverride": true,
+          "frostFailedStandRisk": 0.65
+        },
+        {
+          "dayOffset": 1,
+          "yearIndex": 0,
+          "day": 2,
+          "nightMinC": 0.4,
+          "weatherFactor": 0.95,
+          "expectedEstablishmentPct": 95,
+          "frostGated": true,
+          "frostRequiresOverride": true,
+          "frostFailedStandRisk": 0.3
+        },
+        {
+          "dayOffset": 2,
+          "yearIndex": 0,
+          "day": 3,
+          "nightMinC": 1.1,
+          "weatherFactor": 0.95,
+          "expectedEstablishmentPct": 95,
+          "frostGated": true,
+          "frostRequiresOverride": true,
+          "frostFailedStandRisk": 0.3
+        },
+        {
+          "dayOffset": 3,
+          "yearIndex": 0,
+          "day": 4,
+          "nightMinC": -0.8,
+          "weatherFactor": 0.9,
+          "expectedEstablishmentPct": 90,
+          "frostGated": true,
+          "frostRequiresOverride": true,
+          "frostFailedStandRisk": 0.65
+        },
+        {
+          "dayOffset": 4,
+          "yearIndex": 0,
+          "day": 5,
+          "nightMinC": -1.2,
+          "weatherFactor": 0.9,
+          "expectedEstablishmentPct": 90,
+          "frostGated": true,
+          "frostRequiresOverride": true,
+          "frostFailedStandRisk": 0.65
+        },
+        {
+          "dayOffset": 5,
+          "yearIndex": 0,
+          "day": 6,
+          "nightMinC": -0.3,
+          "weatherFactor": 0.9,
+          "expectedEstablishmentPct": 90,
+          "frostGated": true,
+          "frostRequiresOverride": true,
+          "frostFailedStandRisk": 0.65
+        },
+        {
+          "dayOffset": 6,
+          "yearIndex": 0,
+          "day": 7,
+          "nightMinC": -1.2,
+          "weatherFactor": 0.9,
+          "expectedEstablishmentPct": 90,
+          "frostGated": true,
+          "frostRequiresOverride": true,
+          "frostFailedStandRisk": 0.65
+        }
+      ]
+    },
+    "alertCount": 0
+  },
+  "whenReady": {
+    "batchCount": 1,
+    "readyBatches": 1,
+    "nightMinC": -1.3,
+    "weatherFactor": 0.9,
+    "readyNow": true,
+    "daysToReady": 0,
+    "windowDaysRemaining": 10,
+    "nightMinC_Batch": -1.3,
+    "nightWeatherFactor": 0.9,
+    "expectedEstablishmentPct": 90,
+    "frostGated": true,
+    "frostRequiresOverride": true,
+    "windowForecastLength": 7,
+    "windowForecastDays": [
+      {
+        "dayOffset": 0,
+        "nightMinC": -1.3,
+        "weatherFactor": 0.9
+      },
+      {
+        "dayOffset": 1,
+        "nightMinC": 0.4,
+        "weatherFactor": 0.95
+      },
+      {
+        "dayOffset": 2,
+        "nightMinC": 1.1,
+        "weatherFactor": 0.95
+      },
+      {
+        "dayOffset": 3,
+        "nightMinC": -0.8,
+        "weatherFactor": 0.9
+      },
+      {
+        "dayOffset": 4,
+        "nightMinC": -1.2,
+        "weatherFactor": 0.9
+      },
+      {
+        "dayOffset": 5,
+        "nightMinC": -0.3,
+        "weatherFactor": 0.9
+      },
+      {
+        "dayOffset": 6,
+        "nightMinC": -1.2,
+        "weatherFactor": 0.9
+      }
+    ]
+  }
+}

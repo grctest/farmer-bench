@@ -1,53 +1,54 @@
-# 02 - Replay and exactly-once
+# 02 — Replay and exactly-once posting
 
-Prompt criteria 2-3: replay must not re-post an already committed ledger entry,
-indemnity, wage or upkeep charge, and a pass interrupted before commit must be
-applied once on replay, not skipped.
+**Evidence class:** `runtime-probed`
 
-## Recovery granularity
+Covers prompt requirements 2 (exactly-once) and 3 (no lost pass) across
+interruption points A and C (see the per-point docs for raw observations).
 
-Because there is no per-pass journal, the recovery unit is the phase. A crash
-before the phase transaction commits re-runs the whole Night from the last
-committed snapshot; a crash after it resumes from the committed Night. The
-engine is deterministic (`src/farmbench/core/rng.ts#uniform` is stateless), so
-re-running produces the same postings exactly once. Nothing partial is ever
-visible, so there is no "lost pass" to skip.
+## Exactly-once posting
 
-This satisfies the intent of criteria 2-3 but not their literal wording
-("journal entry before it mutates committed state").
+The Night pass settlement posts ledger entries in `lat.md/finance-night.md`
+order (interest accrual, obligations, transfers, lending tail …). Three
+mechanisms protect against replay duplication:
 
-## Double-commit probe
+1. **Atomic phase commit** — `src/farmbench/persistence/run-store.ts#commitPhaseImpl`
+   (L1408) writes day log, snapshot, ledger/events and transcript in one
+   transaction, so a crash cannot leave ledger rows without the matching
+   snapshot (verified in [03-crash-mid-commit-transaction.md](03-crash-mid-commit-transaction.md)).
+2. **Snapshot dedupe** — `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`
+   (L62) reuses an existing `(run_id, tick, state_hash)` row.
+3. **Content-addressed ledger/event rows** — `persistLedgerAndEvents` (L159)
+   inserts with `ON CONFLICT (run_id, posting_id) DO NOTHING` and throws
+   `ledger posting … changed after commit` if a conflicting payload appears
+   (`lat.md/persistence.md#Canonical state and persistence`).
 
-`/tmp/opencode/probe55.ts` committed the same phase twice with the same state
-and the same transcript slice, simulating a replay after a crash between the
-SQLite commit and the in-memory watermark update.
+### Observed
 
-| Table | Rows after two commits | Behaviour |
-|---|---|---|
-| `day_log` | 1 | deduped by `(run_id, day, phase, tick, payload_json)` |
-| `state_snapshot` | 1 | deduped by `(run_id, tick, state_hash)` |
-| `ledger` | 1 | content-addressed `ON CONFLICT (run_id, posting_id) DO NOTHING` |
-| `events` | - | same content-addressed rule |
-| `transcript_entry` | **2** | plain `INSERT`, no dedupe key |
+- Recovered run (scenario A, after resume to tick 4): **19** postings,
+  ids `POST-000001` … `POST-000019`, all unique, equal to the clean run's ids.
+- Pre-Night state had 3 postings; the replayed Night added 16
+  (`POST-000004` … `POST-000019`) — applied once, not twice, not skipped.
+- Recovered DB ledger row count 19 == `state.ledger.postings.length` == clean
+  run's 19.
+- **Idempotent re-commit probe**: calling `commitPhase` again with the terminal
+  state kept snapshots at 5 and ledger rows at 19 (`snapshotCountUnchanged`,
+  `ledgerRowCountUnchanged` both true), confirming dedupe on retry.
 
-`src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` reuses an
-existing snapshot row, and `#persistLedgerAndEvents` (142-...) inserts ledger
-and event rows with `DO NOTHING` plus a payload-equality guard. By contrast
-`run-store.ts#appendTranscriptEntriesImpl` (1114-1136) always inserts.
+## No lost pass
 
-## Checkpoint and truncate
+- Scenario A: the interrupted Night tick was re-run from the tick-2 snapshot;
+  the recovered tick-4 state hash (`23f7d9e4…`) is identical to the clean run —
+  the Night effects are present, so the pass was not silently skipped.
+- Scenario C: the committed Night snapshot (tick 3) was read back and
+  continued; its 16 postings were not re-issued.
 
-`#checkpointRunImpl` (1139-1170) records the max ids of day log, snapshot and
-transcript. `#truncateRunAfterImpl` (1173-1220) deletes rows past the checkpoint
-(including memory/task/grid rows tied to the snapshot) and resets
-`posting_watermark`/`event_watermark` to 0 so the next commit rescans the
-possibly shorter arrays; ledger/event rows are intentionally retained because
-they are content-addressed.
+## Score effects
 
-## Manifest and archive
+`scoreFarmRun(opening, terminal, 'completed')` gives terminal NAV
+`22,056,774` cents for both the recovered and the clean run — `scoresEqual:
+true`. No double-post could inflate NAV because no duplicate posting exists.
 
-`run-manifest.ts#verifyRunManifest` (107-165) recomputes `canonicalHash(state)`
-and compares the catalog hash and run-mode provenance; missing/malformed files
-return false while `STATE_HASH_MISMATCH` and I/O errors surface.
-`archive.ts#verifyRunArchive` (252-259) rebuilds the tree and compares canonical
-hashes instead of trusting the stored manifest.
+## Residual gap
+
+The guarantee is delivered by *deterministic re-tick + dedupe*, not by a
+write-ahead journal. See [findings-and-fixes.md](findings-and-fixes.md) F1/F2.

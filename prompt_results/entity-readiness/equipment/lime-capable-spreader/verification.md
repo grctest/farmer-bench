@@ -1,49 +1,100 @@
-# Verification — lime-capable spreader (`lime_capable_spreader`)
+# Verification
 
-## Evidence classes
+Pass date: **2026-12-29**. Audited tree at `/workspace/farmer-bench`, working
+tree read-only for this pass (no `src/`, tests, catalogs, config or `lat.md/`
+modified).
 
-| Class | Used in this pack for |
+## Method
+
+1. Read the design docs first: `lat.md/machinery-labor.md`,
+   `lat.md/scheduler.md`, `lat.md/nutrient-herd-detail.md`, `lat.md/crops.md`,
+   `lat.md/crop-operations.md`, `lat.md/land-water.md`, `lat.md/weather.md`,
+   `lat.md/finance.md`, `lat.md/events-markets.md`, `lat.md/tool-catalog.md`,
+   `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, plus root `README.md`
+   and `CHANGELOG.md`. No `plans/` or `deferred/` were used for current status.
+2. Re-derived each stage from current source, following
+   `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
+   `availableToolsForState` → handler → engine mutation → scheduler/Night →
+   `buildObservation` → ledger/scoring → `assertStateInvariants`.
+3. Recorded evidence class for every material claim. No runtime probe was run
+   (not authorized in this task); no claim of runtime success is made.
+
+## Evidence-class distribution
+
+| Class | Count / use |
 |---|---|
-| **source-verified** | Registry entries, handlers, engine mutation helpers, constants, gates, schemas, arithmetic, dispatcher/registry plumbing, scheduler/Night call sites |
-| **committed-artifact** | `src/farmbench/catalog/data/equipment.json` lime row (and `starting_fleet`), checked-in `CHANGELOG.md` statements |
-| **runtime-probed** | **Nothing** — no probe was authorized or executed |
-| **historical** | Finding IDs LM-USED-NAV, LIME-01/LM-HOPPER, LIME-02/LM-STALE-GATE, COMMON-06/08, F-EQ-02, LM-COLD-CAP carried from prior packs/prompt notes |
+| `source-verified` | all stage checks and all six findings |
+| `source-derived arithmetic` | two resale round-trip figures (Stage 11) and the cost table (Stage 13) |
+| `runtime-probed` | **none** |
+| `committed-artifact` / `historical` | none used to establish status |
 
-## Persona and scope recorded
+## Anchor resolution check
 
-- **Seed:** 3 (fixed; used only to fix the audit lens, never as profitability proof — no seed outcome was executed).
-- **Ruleset:** `standard` (the default; no opt-in realism flags assumed).
-- **Opening scenario:** default 365-day crop-year farm; an acidic silt-loam field with a shipped soil test; opening fleet contains `utility_tractor_75` (75 hp) but **not** `lime_capable_spreader`; opening diesel lot is summer-grade.
-- **Horizon:** 365 days × 4 phases = 1,460 ticks; end-of-year NAV settlement.
-- **Agent loop examined:** read `get_observation` pH / `limeAdvice`; plan around the 7-day lead; buy or lease the 12.2 m spreader with/without `lime_spreader_kit`; check tractor and operator; respect trafficability/staleness; book tonnage; account for diesel/engine hours; service at 100 h / 500 km; repair; lay up; decide keep / relist / auction.
+A scripted grep over the cited `src/...ts#symbol` anchors returned **60/60
+distinct anchors resolved** and **0 missing files** (one duplicated typo entry
+excluded from the count). Every cited `lat.md/...` document exists. Zero-caller
+anchor check: the cited engine helpers named in the prompt are called by a live
+handler or tick path, except where this report records an intentional advisory
+(`partsLeadDays` / `winterisationDue` are advisory-only by design, and are noted
+as such in `lat.md/machinery-labor.md`).
 
-## What was inspected
+## Fixed-seed probe parameters (recorded, not executed)
 
-Shared design corpus: all non-test Markdown directly under `lat.md/` (priority read of `machinery-labor`, `scheduler`, `nutrient-herd-detail`, `crops`, `crop-operations`, `land-water`, `weather`, `finance`, `events-markets`, `tool-catalog`, `tool-domains`, `tool-plumbing`, `tools`; also `scoring`, `invariants`, `enterprise-economics`, `simulation`, `architecture`, `state-model`, `design-decisions`, `error-model`, `glossary`, `validity*`, `finance-night`, `environmental-systems`, `information-programs`, `spatial-realism`, `precision-agronomy`, `season-workflows`, `catalog*`, `providers`, `runner-internals`, `persistence*`), plus root `README.md` and `CHANGELOG.md`.
+- seed: `farmbench-spreader-2026`
+- ruleset: default (`runConfig` realism defaults)
+- opening scenario: standard 365-day crop farm, at least one acidic field
+  (pH ~5.6) with a soil test available, one tractor with ≥75 hp, lime inventory
+- horizon: 365 days / 4 phases a day
+- authorization: **none received**; so runtime behavior is marked
+  *not re-probed*.
 
-Pack-specific source inspected (all current `src/`):
+## Per-stage status summary
 
-- Catalog: `catalog/data/equipment.json` (lime row 636–661; `starting_fleet` 1001–1062), `catalog/equipment.ts#EQUIPMENT_OPERATIONS`/`#parseEquipmentCatalog`.
-- Registry surface: `tools/registry.ts#TOOL_REGISTRY`/`#TOOL_BY_NAME`/`#providerVisibleTools`/`#availableToolsForState`/`#exportToolSchemas`, `tools/registry-types.ts#normalizeToolArgKeys`/`#TOOL_ARG_ALIASES`, `tools/tool-codes.ts`, `tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS`, `runner/dispatcher.ts#invokeToolCore`/`#validateToolArgs`/`assertStateInvariants` call.
-- Acquisition: `engine/equipment-acquisition.ts#buyMachine`/`#sellMachine`/`#leaseMachineCostCents`, `tools/registry/machinery.ts#machineryToolEntries` (status 43, buy 44, cancel 44.5, sell 45, maintenance 47, lease 68).
-- Configuration: `engine/machinery.ts#checkMachineConfigure`/`#MACHINE_FACTORY_OPTIONS`/`#factoryOptionCapabilityMismatch`, `tools/registry/machinery-configure.ts#configureMachineToolEntry`.
-- Lime booking and execution: `tools/registry-work-order-lime.ts#createLimeWorkOrder`/`#createLimeVraWorkOrders`, `tools/registry/field-work.ts#apply_lime`, `tools/registry-work-orders.ts#createOperationWorkOrder`/`#maybeActivateCropWorkOrder`, `tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder`, `tools/registry-work-order-activation.ts#activateOperationWorkOrder`, `engine/scheduler/machine-capability.ts#machineCapabilityVerdict`, `engine/scheduler/index.ts#createSchedulerSystem`, `engine/crop-completion.ts#applyCropWorkOrderCompletion`, `engine/crop-operations.ts#applyLimeWorkOrder`/`#applyFieldOperationCompletion`, `engine/crop-zone-commit.ts`, `engine/soil.ts#applyLime`/`#phQualityFactor`/`#isTrafficable`, `engine/soil-grading.ts#limeStaleStatus`/`#soilGradingQualityFactor`, `engine/observe.ts#FieldObservation`, `engine/observe-alerts.ts#fieldDecisionProjection`.
-- Machinery lifecycle: `engine/machinery.ts` wear/rate/hazard/fuel/cold/auction helpers, `engine/machinery-system.ts#createMachinerySystem`/`#applyMachineColdExposure`/`#runScheduledMaintenance`/`#applyMachineLayUp`/`#applyMachineOdometer`, `engine/calibration.ts#CALIBRATION_KINDS`/`#CALIBRATION_INTERVAL_DAYS`, `engine/fuel-pricing.ts`, `engine/transaction-friction.ts#appraisalResaleCents`, `tools/registry/machinery-logistics.ts#layUpToolEntry`/`#draw_machine_from_layup`, `tools/registry/machinery-repair.ts#repairToolEntries`, `tools/registry/machinery-auction.ts#auctionToolEntries`, `engine/scoring.ts` machinery NAV sum.
+| Stage | Verdict | Evidence class |
+|---|---|---|
+| 1 Identity/catalog/discovery | Fully functional | source-verified |
+| 2 Acquisition cash/lease/lead/used | Fully functional | source-verified |
+| 3 Factory option & compatibility | Partially functional (F04) | source-verified |
+| 4 Field conditions | Partially functional (F03/F05/F06) | source-verified |
+| 5 Settings/calibration | Partially functional (F01) | source-verified |
+| 6 Operation/capacity/refuel | Partially functional (F02/F05) | source-verified |
+| 7 Wear/service/breakdown | Fully functional | source-verified |
+| 8 Repair/parts | Fully functional | source-verified |
+| 9 Winter lay-up/cold start | Fully functional | source-verified |
+| 10 Crop/enterprise interaction | Partially functional (F03) | source-verified |
+| 11 Resale/auction/NAV | Fully functional | source-verified |
+| 12 Failure modes/recovery | Partially functional (F04) | source-verified |
+| 13 Profit/invariants/repeatability | Not verified (runtime) | source-verified structure; no run |
 
-## Probes
+## Key literals verified
 
-**None.** The operator forbids tests and a fixed-seed dispatcher probe was not authorized. Every dynamic claim is therefore marked *not re-probed*; no statement in this pack asserts that a dispatcher path succeeds at runtime. Static file/symbol evidence only.
+| Literal | Value | Where |
+|---|---|---|
+| catalog price | 2,400,000¢ (used 1,260,000¢) | `catalog/data/equipment.json` |
+| lease | 54,000¢/month (12 months) | `equipment.json`; `lease_machine` |
+| lead time | 7 days (used: 0) | `equipment.json`; `equipmentLeadTimeDays` |
+| tier / power / width / op | T1 / 75 hp / 12.2 m / `fertilize` | `equipment.json` |
+| kit | 60,000¢, 400 kg, requires `fertilize` | `MACHINE_FACTORY_OPTIONS` |
+| attach/travel | 0.5 h / 8 kph | `ATTACH_SWITCH_HOURS`, `SWITCH_TRAVEL_KMH` |
+| weather wear | mud ×2.5, frozen ×1.6, forced ×1.5 | `weatherWearMultiplier` |
+| cold wear | 4.0 vs 0.5 | `COLD_WEAR_MULTIPLIER`, `machinery-system` |
+| service interval | 100 h / 500 km | `MACHINE_SERVICE_INTERVAL_HOURS`, `MACHINE_SERVICE_DISTANCE_KM` |
+| grounding | condition < 40 | `GROUNDED_CONDITION` |
+| fuel | 120¢/L + 15¢, 2% ≥500 L, 5% ≥1,000 L, 5 L reserve | `fuel-pricing.ts`, `FUEL_TANK_RESERVE_L` |
+| repair | parts 0/5/2, downtime 2/4, express ×1.5, yard half cash | `repairPartsDelayDays`, `repairDowntimeDays`, `repairQuoteCents` |
+| lay-up | 8,500¢ | `MACHINE_LAY_UP_COST_CENTS` |
+| cold exposure cap | 8%/night | `machineColdExposureLossPct` |
+| cold-start risk | 0.25 summer diesel in freeze | `COLD_START_UPSET_PCT`, `coldStartFailureRisk` |
+| pH band / neutral | [6, 7] / 6.8 | `PH_OPTIMAL_BAND`, `LIME_NEUTRAL_PH` |
+| auction fees | 3% + 15,000¢; ±10% noise; 7,500¢ relist | `AUCTION_*` constants |
+| breakdown | min(0.25, 0.01 + 0.15 × cond × hours), cap 0.6 | `breakdownHazard`, `machineBreakdownProbability` |
 
-## Limits
+## What would prove runtime success
 
-- Source inspection proves registration, wiring, formula shape and single-writer guards; it cannot prove a seeded 365-day run reaches terminal state without harness faults.
-- Numeric outcomes (used-unit NAV 522,000¢, wear/hazard multipliers, bulk fuel tiers, auction fees) are arithmetic on published constants, not simulation results.
-- Economic viability of this machine is **not established**; neither the scripted reference nor seed 3 is treated as proof of profitability.
-- Historical artifact dates are not proof that today's source behaves identically; all current findings were re-derived from current source.
-
-## Verdict reconstruction
-
-- Technical support: **partially functional** (see README stage index; 9 of 13 stages fully functional, 3 partially functional, 1 not verifiable).
-- Economic viability: **not established**.
-
-Back to the [pack index](README.md).
+A minimal fixed-seed public-dispatcher probe (explicit operator authorization
+required): create the fixture, call `apply_lime` and advance four phases,
+assert `field.soil.ph` rose, one `fertilizer` ledger line, `field.lime.status`
+persisted, and `assertStateInvariants` holds; then `lay_up_machine` in winter,
+`unlay_machine`, and `sell_machine` / `settle_machine_auction`; assert NAV counts
+the asset or proceeds once. A second probe should assert a `HOPPER_EMPTY` /
+refill path after F02 is fixed.

@@ -11,13 +11,15 @@ import {
   createCompetitorArenaState,
   createCompetitorSystem,
 } from './competitor-arena.ts';
-import { armDisasterCampaign } from './events.ts';
+import { armCatalogEvent, armDisasterCampaign } from './events.ts';
 import { createFieldZones } from './field-zones.ts';
 import {
   applyRunConfigToState,
+  heatSpikeEnabledFor,
   publishWeatherSeed,
   type RunConfigSelection,
   resolveRunConfig,
+  variableRegimeEnabledFor,
 } from './run-config.ts';
 import { buildStartingState } from './scenario.ts';
 import { computeNav, forcedLiquidationNav, isBankrupt } from './scoring.ts';
@@ -37,6 +39,8 @@ import {
 } from './systems.ts';
 import type { RunTickOptions, TickSystem, TickSystemName } from './tick.ts';
 import { runTick } from './tick.ts';
+import { advanceClimateState } from './weather.ts';
+import { enableWorkWindows } from './work-windows.ts';
 
 /** Cached stateless system sets keyed by catalog identity + assembly options. */
 const SYSTEM_SET_CACHE = new Map<string, readonly TickSystem[]>();
@@ -169,6 +173,9 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
       ...(options.disasterCampaign === undefined
         ? {}
         : { disasterCampaign: options.disasterCampaign }),
+      ...(options.floodScenario === undefined
+        ? {}
+        : { floodScenario: options.floodScenario }),
       ...(options.sprayStandingPricingEnabled === true
         ? { sprayStandingPricingEnabled: true }
         : {}),
@@ -187,6 +194,9 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
       ...(options.enableVariableRegime === true
         ? { enableVariableRegime: true }
         : {}),
+      ...(options.enablePowerAvailabilityBucket === true
+        ? { enablePowerAvailabilityBucket: true }
+        : {}),
     }),
     options.runConfig,
   );
@@ -197,6 +207,24 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
       : { cellM: config.spatial.cellM }),
   });
   state = applyRunConfigToState(state, config, catalog);
+  // Year zero draws a real catalog-backed regime; seed it at run creation so
+  // day-1 get_climate, the opening agronomy tick and every forecast agree
+  // before the first climate Night runs.
+  state = {
+    ...state,
+    climate: {
+      ...advanceClimateState(
+        state.climate,
+        state.clock,
+        options.seed,
+        catalog.climate,
+        variableRegimeEnabledFor(state.runConfig),
+      ),
+      ...(heatSpikeEnabledFor(state.runConfig)
+        ? {}
+        : { heatSpikeEnabled: false }),
+    },
+  };
   if (catalog.competitors !== undefined && options.competitors !== false) {
     state = {
       ...state,
@@ -206,7 +234,10 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
       ),
     };
   }
-  if (config?.activeDisasterCampaign !== undefined) {
+  if (
+    config?.activeDisasterCampaign !== undefined &&
+    state.runConfig?.activeDisasterCampaign === undefined
+  ) {
     const armed = armDisasterCampaign(
       state,
       config.activeDisasterCampaign.campaignId,
@@ -217,7 +248,22 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
     }
     state = armed.state;
   }
+  if (config?.activeFloodScenario !== undefined) {
+    const floodDefinition = catalog.events.events.find(
+      (definition) => definition.id === 'flood',
+    );
+    if (floodDefinition !== undefined) {
+      state = armCatalogEvent(
+        state,
+        floodDefinition,
+        config.activeFloodScenario.startDay,
+      );
+    }
+  }
   state = publishWeatherSeed(state, options.seed);
+  // Seed the work-window seam at run creation so day-1 morning reads see the
+  // seed's actual smoke/lightning flags instead of a neutral open window.
+  state = enableWorkWindows(state, options.seed);
   assertStateInvariants(state);
   assertNoCatalogReferences(state, catalog);
   assertDomainCapabilities(state);

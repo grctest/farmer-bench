@@ -1,50 +1,86 @@
-# Stage 1: Identity and profile
+# 1. Identity and profile
 
-**Stage verdict: Fully functional** - evidence class **source-verified** (no runtime probe was performed).
+## Scope
 
-Declared replay context (not executed): seed `auto-scraper-audit-01`, ruleset `realism_v1`, opening `standard`, horizon 365 days.
+`auto_scraper` is the single entity under audit. Verify the published profile,
+the 20-asset cap, state-derived scale and `get_automation_status` disclosure.
+
+## Source trace
+
+- `AUTOMATION_ASSET_KINDS` (`src/farmbench/engine/automation-profiles.ts:6`)
+  includes `auto_scraper`; `AUTOMATION_ASSET_PROFILES.auto_scraper`
+  (`automation-profiles.ts:84`) is:
+  `{ label: 'Automatic manure scraper', capitalCents: 4_000_000,
+  annualMaintenanceCents: 240_000, powerKw: 2, hoursSavedPerDay: 1,
+  labourHoursStillRequiredPerDay: 0.25, minScale: 60, scaleBasis: 'head',
+  ruleKind: 'overnight_work_continuation' }`. Every number matches the audit
+  brief and is read from the profile, not from any tool argument.
+- `AUTOMATION_POWER_KW` (`automation-profiles.ts`) is generated from the same
+  profile rows, so `automationLoadKw`, `pausedAutomationAssetsForState` and
+  `get_automation_status` cannot disagree with the 2 kW profile value.
+- `MAX_AUTOMATION_ASSETS = 20` (`src/farmbench/engine/automation-assets.ts:63`);
+  `assertLeverageState` (`src/farmbench/engine/state/invariants-extra.ts:393`,
+  registered as the `leverage` domain in
+  `src/farmbench/engine/state/invariants.ts:156`) throws when
+  `assets.length > MAX_AUTOMATION_ASSETS`.
+- `scaleFor` (`automation-assets.ts:83`) sums persisted `herd.head` (or
+  `field.acres`); `scaleForAsset` (`automation-assets.ts:121`) applies the
+  profile's `scaleBasis`, optional `targetSpeciesIds`, optional `needsPivot` and
+  an optional `onlyId`. `auto_scraper` has `scaleBasis: 'head'` and no species
+  or pivot filter, so the gate counts real livestock head from state.
+- `get_automation_status` (`src/farmbench/tools/registry/operations.ts:940`,
+  order 78, phase `*`, domain `operations`) publishes `rules`, `ruleAssets`,
+  `assetEffects`, `exchange`, `assets` (conditionPct, wornOut, serviceDue,
+  enablingTool), `profiles`, `totalLoadKw`, `backupCapacityKw`,
+  `loadWithinBackup`, `backupCoversLoad`, `labour`, `service`
+  (`automationServiceObservation`), `conditionAlerts`
+  (`automationAssetConditionAlerts`) and `security`.
+- Registration and reachability: exactly one `get_automation_status` entry in
+  `operationsToolEntries`; no placeholder; admitted by `isAgentAdmitted`
+  (`src/farmbench/tools/registry.ts:1000`); `availableToolsForState` applies no
+  `available`/`prerequisite` filter to it (phase `*`).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Evidence | Anchor |
 |---|---|---|
-| Exposed | PASS | `auto_scraper` is one of nine kinds in `AUTOMATION_ASSET_KINDS` and has exactly one profile row; the profile is re-exported through `automation-assets.ts`. |
-| Reachable | PASS | The status and purchase tools are registered in the `operations` domain with no `available` predicate or prerequisite domain; `farm` is always an active domain. |
-| Executed | PASS | `scaleFor`, `buyAutomationAsset`, `assetForRule` and `applyAutomationEffect` all dispatch on the same kind string. |
-| Effective | PASS | Profile numbers drive purchase cost, maintenance, power load and labour; nothing in the purchase path accepts a caller number. |
-| Observable and recoverable | PASS | `get_automation_status` publishes every asset with condition, service-due state, enabling tool, service quote and total load, plus `profiles`, `service` and `conditionAlerts`. |
-| Settled and durable | PASS | Asset records persist on `extendedSystems.automationAssets.assets` and are validated by `assertLeverageState`. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run was executed. |
+| `auto_scraper` is a published asset kind and rule kind | source-verified | `automation-profiles.ts#AUTOMATION_ASSET_KINDS`, `AUTOMATION_ASSET_PROFILES.auto_scraper` |
+| Capital 4,000,000¢, maintenance 240,000¢, 2 kW, 1 h saved, 0.25 h required, 60-head minimum, `overnight_work_continuation` | source-verified | `automation-profiles.ts:84` |
+| Load is profile-derived (2 kW) | source-verified | `automation-profiles.ts#AUTOMATION_POWER_KW`, `power-system.ts#installedAutomationLoadKw` |
+| Asset cap is 20 and invariant-backed | source-verified | `automation-assets.ts#MAX_AUTOMATION_ASSETS`, `invariants-extra.ts#assertLeverageState` |
+| Purchase scale is read from persisted herds/fields | source-verified | `automation-assets.ts#scaleFor`, `#scaleForAsset` |
+| Status exposes condition, service due, load, rule assets and alerts | source-verified | `operations.ts` `get_automation_status` |
+| No caller-supplied economics | source-verified | `buy_automation` generated schema (`assetKind`/`kind`/`linkedId`) and handler |
 
-## Trace
+## Trace: tool → handler → state
 
-| Field | Value |
-|---|---|
-| Public surface | `get_automation_status` (read, phase `*`, order 78); `buy_automation` (mutation, `M/A/E`, order 76); `set_automation` (mutation, `M/A/E`, order 59.5); `service_automation` (`M/A/E`, order 77); `sell_automation` (`M/A/E`, order 76.5). |
-| Registration | `src/farmbench/tools/registry/operations.ts#operationsToolEntries` entries at lines 417, 703, 766, 817, 875; `availableToolsForState` applies no tool-specific predicate. |
-| Identity constant | `src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_KINDS` (line 9); profile at `#AUTOMATION_ASSET_PROFILES` lines 84-94. |
-| Engine symbols | `src/farmbench/engine/automation-assets.ts#AUTOMATION_ASSET_PROFILES` (re-export), `#MAX_AUTOMATION_ASSETS` (line 58), `#scaleFor` (78-108), `#scaleForAsset` (116-138), `#automationServiceObservation` (647-689), `#automationAssetConditionAlerts` (766-793). |
-| Handler | `operations.ts#get_automation_status.invoke` lines 884-928. |
-| Persisted state | `src/farmbench/engine/automation-assets.ts#AutomationAssetState` (36-50) on `ExtendedSystemsState.automationAssets`; validated by `src/farmbench/engine/state/invariants-extra.ts#assertLeverageState` (351-366) from the invariant hub. |
-| Ledger / NAV | Capital posts once at purchase (stage 2); the NAV read is `src/farmbench/engine/scoring.ts#automationCapitalCents` (349-359) through the `automationAssets` bucket. |
-| Observation | `src/farmbench/engine/observe-views.ts#projectAutomationView` (2706-2776) and the alert fan-in at 5080-5083. |
-| Evidence class | source-verified (profiles, registry, handler); committed-artifact for the exported operation schema files. |
+- **Public tool/action:** `get_automation_status` (`action: get_automation_status`),
+  read-only; generated closed schema (`action` only). No caller economics.
+- **Handler:** `operationsToolEntries` entry at order 78 in
+  `src/farmbench/tools/registry/operations.ts`.
+- **Engine reads:** `automationLoadKw`, `automationLoadWithinBackup`,
+  `automationBackupCoversLoad`, `automationLabourHoursForState`,
+  `automationServiceObservation`, `automationAssetConditionAlerts`,
+  `installedSecurityCameras`, `theftDeterrenceFactor`, `automationRuleAssets`,
+  `AUTOMATION_ASSET_PROFILES`, `AUTOMATION_ASSET_EFFECTS`,
+  `AUTOMATION_EXCHANGE_CAPABILITIES`.
+- **Persisted state:** reads `extendedSystems.automationAssets.assets` and
+  `state.automation.rules`; mutates nothing (returns the input `state`).
+- **Observation/alert:** the same helpers feed `projectInfrastructureView` →
+  `buildObservation`, so card and tool read one authority.
 
-## Entity-specific checks
+## Judgement
 
-- Every brief number matches the source row exactly: capital 4,000,000c, annual maintenance 240,000c, 2 kW, 1 h/day saved, 0.25 h/day still required, minimum scale 60 head, `scaleBasis: 'head'`, `ruleKind: 'overnight_work_continuation'` (`automation-profiles.ts` 84-94).
-- `MAX_AUTOMATION_ASSETS` is 20 (`automation-assets.ts` line 58) and is enforced at purchase (stage 2) and published by the desk as `maxAssets` (`observe-views.ts` 2761).
-- `scaleFor` sums `herd.head` or `field.acres` from persisted `FarmState` only, optionally narrowed by a herd/field predicate and one id (`automation-assets.ts` 78-108). `scaleForAsset` derives the species and pivot predicates from the same profile row (116-138).
-- `get_automation_status` publishes per asset `conditionPct`, `wornOut`, `serviceDue`, `enablingTool`, plus the aggregate `service` observation (condition, service cost, optimistic deadline) and `totalLoadKw` (`operations.ts` 899-918).
-- `AUTOMATION_POWER_KW` is derived from the profiles rather than a second literal table (`automation-profiles.ts` 189-198), so a profile edit moves load everywhere.
+**Pass for identity and profile.** The profile is fully data-driven, the cap is
+enforced by a state invariant and the status surface is live. One Low invariant
+gap remains: `assertLeverageState` validates kind, condition, install dates and
+maintenance stamp, but does not validate automation asset id uniqueness or that
+a supplied `linkedId` still resolves to a live herd (AS-L4). The 60-head gate
+counts all livestock species because the profile intentionally scopes the
+scraper to any manure-producing herd.
 
-## Notes carried forward
+## Validation status
 
-- The 60-head gate has no species filter for `auto_scraper` (unlike `robotic_milker` or `egg_collector`), so any 60 head of livestock - the opening is exactly 60 layer hens (`src/farmbench/engine/scenario.ts` 223-237) - qualifies a manure scraper. This is recorded as a scope note rather than a defect in stage 2.
-- `AutomationAssetState` carries `lastMaintenanceYearIndex`; its stamping behaviour is examined in stage 12 / AS-F14.
-
-## Findings
-
-- None specific to identity. See [findings-and-fixes.md](findings-and-fixes.md) for cross-stage findings.
-
-Back to the [pack index](README.md).
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Stage verdict: functional (profile + exposure); Low invariant gap recorded

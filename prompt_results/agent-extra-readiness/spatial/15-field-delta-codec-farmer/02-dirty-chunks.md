@@ -1,51 +1,39 @@
-# Stage 2 — Dirty chunks
+# 02 — Dirty chunks
 
-**Question (prompt §3.2):** does a tick mark the correct 2-D grid chunks dirty for
-each layer?
+**Stage question:** does a tick mark the correct 2D grid chunks dirty for each layer?
 
-## Docs consulted
+**Outcome: pass, with a caveat.** The tick does mark a correct, bounded 2-D chunk bitset, and every layer delta is built from it — but the bitset is one field-global mask shared by all 18 layers, not a per-layer mask, and Night clears it before the snapshot that is persisted.
 
-- `lat.md/spatial-internals.md#Cell addressing and hashing` — `chunkOfCell`,
-  `cellOffsetInChunk`, `DirtyChunks` bitset, `hashCells` in chunk order.
-- `lat.md/spatial-realism.md#Grid truth` — dirty chunks on work/rain/hail, four
-  kernel slices per phase, `gridLiveChecksum` over live bytes.
-- `lat.md/spatial-internals.md#Coverage masks` — `rasterizePasses` marks
-  `chunkOfCell` per worked cell and bridges work-order progress to dirty chunks.
+## Evidence
 
-## What works
+### Probe 02 — per-phase dirty chunks on seed 1 (`runtime-probed`)
 
-- `src/farmbench/engine/spatial/grid.ts#chunkCellRange` (:163-185) derives row/col
-  strips from one `GridRef`; `cellsOfChunk` (:188-199) yields linear indices in
-  row-major order; short edge chunks at 5/10 m are handled by `min(64, dims-start)`.
-- `DirtyChunks` (:205-273) is the live authority: `mark`/`clear`/`isDirty`,
-  `markAll`, sorted `dirtyList()` (:251-257), `snapshot`/`restore`. `chunkOfCell`
-  (:108-122) maps a cell to its 2-D chunk id.
-- `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState` merges every
-  dirty source over the union (:1789-1815): work orders' `coverage.dirtyChunks`,
-  `precipMm > 0` and active hail (`markAll`), plus zone-commit deltas
-  (`applyZoneCommitDeltas(..., markDirty: true)`, :1818-1830). No order's coverage
-  replaces the rest. The kernel slice then visits `entry.dirty.dirtyList()`
-  (:916-1000); Night closes and clears chunks (:1348-1471).
-- `coverage.ts#rasterizePasses` marks chunks via `chunkOfCell` on each worked cell,
-  so work-order progress and dirty bits stay aligned.
+Command: `bun /tmp/probe-dirty.ts` (advance `end_phase` / `end_day` and print `gridSnapshotStatus` + the newest persisted record after each transition).
 
-## What is broken or missing
+```
+STEP0(OK) {"clock":{"tick":1,"day":1,"phase":"afternoon"},"snapshotId":2,
+  "layersWithDirty":[18 layers, each {"chunks":[0,1,2,3,4],"lens":[4096,4096,4096]}],
+  "dirtyLayerCount":18,"totalDeltaCells":2912400,"liveChecksum":"b657016d"}
+STEP1(OK) {"clock":{"tick":2,"day":1,"phase":"evening"},"snapshotId":3,
+  "dirtyLayerCount":18,"totalDeltaCells":2912400,"liveChecksum":"162aaada"}
+STEP2(OK) {"clock":{"tick":4,"day":2,"phase":"morning"},"snapshotId":5,
+  "layersWithDirty":[],"dirtyLayerCount":0,"totalDeltaCells":0,"liveChecksum":"c0730ab2"}
+```
 
-- **`computeDirtyChunks` has no live caller (L1).** The generic diff helper in
-  `src/farmbench/engine/spatial/parallel/snapshot-delta.ts#computeDirtyChunks:16-40`
-  is referenced only by `tests/unit/parallel-determinism.test.ts:91,101`,
-  `tests/unit/engine/grid-audit-fixes.test.ts:50,563`, and
-  `scripts/bench/parallel-bench.ts:31,198,201`. `lat.md/spatial-internals.md:49-51`
-  presents it as the way dirty chunks are found for snapshots/replay, but the
-  live snapshot path never calls it — it reads `DirtyChunks.dirtyList()` via
-  `grid-tick.ts#encodeFieldDelta:2123` / `#encodeRecordFieldDelta:2145-2147`.
-  Two dirty-chunk implementations exist and only one is live.
+- At tick 1 the grid is 200 m × 809 m at 1 m = 161,800 cells = 936 chunks; the delta reports `layers=18`, `chunks=936`, `cells=2,912,400` (18 × 161,800), matching the whole grid when every chunk is dirty. `chunkLens` is 4096 = 64×64 per full chunk.
+- At tick 4 (Night closed), `dirtyLayerCount: 0` and `totalDeltaCells: 0`: `applyGridTickToState` calls `entry.dirty.clearAll()` in the fallow branch and the Night close clears the bitset for working fields, so the persisted snapshot attached to the Night commit carries **an empty delta for every layer**.
 
-## Fix
+### Source trace (`source-verified`)
 
-- Either make `computeDirtyChunks` the single authority by calling it from
-  `encodeRecordFieldDelta` (diffing the record's base raster against the current
-  raster), or delete it from `snapshot-delta.ts` and remove its `lat.md` claim,
-  leaving `DirtyChunks.dirtyList()` as the documented single source.
+- `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState` unions dirty sources into a single `entry.dirty` (`markAll()` on precipitation/hail, `mark(chunkId)` for each worked order's `coverage.dirtyChunks`, plus `markDirty: true` from zone commit deltas). One `DirtyChunks` bitset lives on `GridFieldEntry`, not per layer.
+- `src/farmbench/engine/spatial/grid-tick.ts#encodeRecordFieldDelta` reconstructs `DirtyChunks` from `record.dirtyBits` and uses that same `dirtyList()` for whichever `layer` it is asked to encode.
+- `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState` clears the bitset (`entry.dirty.clearAll()`) at Night close; `getGridStatus` therefore reports the same post-Night empty list for all 18 layers.
+- `src/farmbench/engine/spatial/grid.ts#DirtyChunks` is a per-field bitset; there is no layer index.
 
-**Evidence label:** source-verified + committed-artifact (test/bench inventory).
+## Works / broken / fix
+
+- **Works:** chunk ids are exact 2-D chunk ids (`row * chunkCols + col`), travel with the snapshot, and use the same `gridGeometryFor` authority as allocation.
+- **Caveat (F-06):** per-layer dirty lists in `get_grid_status` are identical copies of the field mask; a layer-specific write cannot be attributed to a chunk.
+- **Broken for the persisted contract (F-03):** the Night commit is the checkpoint an operator inspects, and its delta is empty because Night ages the dirty bits out before the snapshot is taken (snapshot is taken in `commitSessionPhase` after the tick). A delta-aware consumer cannot tell which chunks were written on the day that just closed.
+- **Fix:** snapshot the dirty set *before* Night clears it (e.g. keep `dirtyClosed` in the record) or persist the close-time chunk list in `GridTickSnapshot`; optionally add a per-layer dirty mask to `GridFieldEntry` if layer-attributed deltas are intended.
+

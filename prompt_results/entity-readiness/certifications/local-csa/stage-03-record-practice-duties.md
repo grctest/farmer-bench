@@ -1,43 +1,39 @@
-# Stage 3 - Record and practice duties
+# Stage 03 — Record and practice duties
 
-- Persona: seed `1`, ruleset `realism_v1`, `standard` canonical opening, horizon 365 days / 1,460 ticks.
-- Runtime: **not re-probed**. Verdict: **Partial**.
+**Verdict: Partially functional (source-verified).** `log_certification_record` now refuses evidence-free calls and requires corroborated, dated field/herd work; `certificationRecordsComplete` gates the premium and observation. However, a second live writer (`assign_task(kind='records_filing')`) still increments the bare counter without evidence (LC-05), and the withheld-premium notice points at the wrong next tool (LC-04).
 
-## Question
+## Scope
 
-Do records survive audit through `certificationRecordsComplete`, and does a missing record produce a specific, non-destructive consequence with an actionable next tool?
+Record evidence creation, corroboration, survival across the audit, and the consequence of a missing record.
+
+## Trace
+
+| Step | Detail | Symbol — evidence |
+|---|---|---|
+| Tool | `log_certification_record`, order 76, domain `certification`, phase `M/A/E`; props `applicationId`/`application_id`/`id`, `fieldId`/`field_id`, `herdId`/`herd_id`, `kind`/`recordKind`/`record_kind`, `day` 1..365, `yearIndex`/`year_index` | `tools/registry/certification.ts` (line 248) — source-verified |
+| Evidence gate | handler builds `evidence` only when a field or herd id and a kind are supplied; otherwise returns `VALIDATION_ERROR` naming the required evidence | same, lines 281–300 — source-verified |
+| Existence gate | fieldId must exist in `state.fields`; herdId must exist in `state.livestock`; else `VALIDATION_ERROR` | same, lines 302–315 — source-verified |
+| Corroboration | `certificationEvidenceCorroborated` refuses a future day, requires an existing field with a `complete` work order whose `dueDay`/`dueYearIndex` equal the evidence date, or an existing herd with a procedure on that day/year; else `VALIDATION_ERROR` | `engine/certifications.ts#certificationEvidenceCorroborated` (line 557) — source-verified |
+| Persisted record | `recordCertificationPractice` appends the evidence row and increments `recordCount` | `engine/certifications.ts#recordCertificationPractice` (line 985) — source-verified |
+| Complete rule | `certificationRecordsComplete` requires a `certified` status, positive annual requirement (1 for `local_csa`), and at least one evidence-bearing record for **every** crop year from `startedAt.yearIndex` to the current year | `engine/certifications.ts#certificationRecordsComplete` (line 614) — source-verified |
+| Sale consequence | `resolveCertificationSale` computes `premiumPct` with `requireRecords: true`, so incomplete records ⇒ 0%; it returns `premiumWithheldReason`, `recordsIncompleteApplicationIds`, and a `CERTIFICATION_PREMIUM_WITHHELD` notice; `sell_direct` returns `enablingTool: 'log_certification_record'` | `engine/certifications.ts#resolveCertificationSale` (lines 1226–1310); `tools/registry/market-channels.ts` (line 1469) — source-verified |
+| Audit consequence | incomplete records feed `certificationAuditDecision` → on a fired draw `suspendCertification` (365 days) + `recordViolation('certification_fraud')` + 50,000c fine; ran from Night (`auditCertificationsNight`) and from the sale resolver | `engine/certifications.ts#auditCertificationsNight` (line 839), `#resolveCertificationSale` (line 1256) — source-verified |
+| Observation | `get_certifications` and `buildSalesObservationSlices` publish `recordsComplete`, `recordCount`, `expectedRecords`, `cropIds`, and an enabling tool | `tools/registry/certification.ts` lines 448–490; `engine/observe-views.ts` lines 2410–2465 — source-verified |
+| Invariants | `assertCertifications` accepts bounded dated record rows; a record must carry `day`, `yearIndex`, `kind` and a field or herd id | `state/invariants-extra.ts` lines 999–1022 — source-verified |
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Exact symbol | Result |
-|---|---|---|---|---|
-| 3.1 | A record needs dated field/herd evidence; bare counters are refused | source-verified | `src/farmbench/engine/certifications.ts#certificationRecordHasEvidence`; `log_certification_record` handler (`VALIDATION_ERROR` when no fieldId/herdId/kind) | holds |
-| 3.2 | Evidence must be corroborated by completed farm work on or before the declared day | source-verified | `src/farmbench/engine/certifications.ts#certificationEvidenceCorroborated` | holds (field history, completed order `dueDay`/`dueYearIndex`, herd procedures) |
-| 3.3 | A filed record is persisted on the application and validated by the invariant hub | source-verified | `recordCertificationPractice`; `extendedSystems.certifications.applications[].records`; `assertCertifications` | holds (bounded at 2,000) |
-| 3.4 | Completeness requires the certified status, a positive annual requirement and at least `annual` shape-valid records in **every** year from enrolment through the current year | source-verified | `src/farmbench/engine/certifications.ts#certificationRecordsComplete` | holds (1 record/year for `local_csa`) |
-| 3.5 | The published expected-record count agrees with the enforced completeness rule | source-verified | `certificationExpectedRecords` vs `certificationRecordsComplete` | **does not** at the year boundary (LCSA-07) |
-| 3.6 | Records must be unique or program-relevant | source-verified | `certificationRecordsComplete` filter (shape only) | **no** - duplicates and unrelated field work count (LCSA-05) |
-| 3.7 | The seeded Night audit runs on incomplete records, suspends a caught application, records a violation and posts the fraud fine | source-verified | `auditCertificationsNight`; `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight`; `suspendCertification`; `settleCertificationFraudFines` | holds |
-| 3.8 | A missed draw is recorded as a skip, not a pass | source-verified | `skippedAuditApplicationIds`, `cert_audit_skipped:<id>:<year>:<day>` marker; `lastAuditPassed: false` | holds for the Night path |
-| 3.9 | A suspension is announced to the agent and is recoverable in-run | source-verified | suspension writes no notice/alert; `reinstate_certification` is the paid cure | **partial** (LCSA-02) |
-| 3.10 | Records survive recovery | source-verified | `reinstateCertification` rebuilds the application from named fields | **no** - `records` is dropped while `recordCount` is kept (LCSA-01) |
+| Concern | Tool / action | Predicate | Engine | Persisted | Observation | Symbol | Evidence |
+|---|---|---|---|---|---|---|---|
+| File evidence | `log_certification_record` | existing field/herd + kind + day/year + corroborated completed work | `certificationEvidenceCorroborated` → `recordCertificationPractice` | `application.records[]`, `recordCount` | returns `recordsComplete`, `recordCount`, `evidenceFiled` | `certifications.ts#recordCertificationPractice` (line 985) | source-verified |
+| Survive audit | `resolveCertificationSale`, `get_certifications`, `compile_audit_packet`, observation | `certificationRecordsComplete` true | same predicate everywhere | `records` retained (except LC-01 on reinstatement) | `recordsComplete` | `certifications.ts#certificationRecordsComplete` (line 614) | source-verified |
+| Missing record | `sell_direct`/`sell_spot` | records incomplete | premium 0 (`requireRecords: true`) | `CERTIFICATION_PREMIUM_WITHHELD` notice | `premiumWithheldReason`, `recordsIncompleteApplicationIds`, `enablingTool: log_certification_record` | `certifications.ts#resolveCertificationSale` | source-verified |
+| Audit | Night / sale | seeded `audit_probability_pct = 10` | `certificationAuditDecision` → `suspendCertification` + violation + fine | suspension fields, violation, ledger | `suspendedApplicationIds`, `certificationFraudCaught` | `certifications.ts#certificationAuditFires` (line 654) | source-verified |
+| Evidence-free write | `assign_task(kind='records_filing')` | attendance ≠ no_show and target is an application id | `recordCertificationPractice(state, id)` with no evidence | increments `recordCount` only | `recordCount` can exceed evidence rows (**LC-05**) | `tools/registry/labor.ts` line 1484 | source-verified |
 
-## Full trace
+## Issues
 
-- **Public tool/action.** `log_certification_record` (`certificationToolEntries`, order 76, phase `M/A/E`); recovery `reinstate_certification` (`complianceToolEntries`, order 77.5).
-- **Schema.** `applicationId`/`application_id`/`id`, `fieldId`/`field_id`, `herdId`/`herd_id`, `kind`/`recordKind`/`record_kind`, `day` 1..365, `yearIndex`/`year_index` ≥ 0. No `required` block; the handler enforces the evidence combination (LCSA-11).
-- **Registration and availability predicate.** No `available` gate or prerequisite domain; callable in `M/A/E` from the opening farm.
-- **Handler.** Resolves aliases; defaults `day`/`yearIndex` to the clock; builds `CertificationRecord` only when field/herd and kind are present; checks the field/herd exists; calls `certificationEvidenceCorroborated`; then `recordCertificationPractice`; returns `recordCount`, `recordsComplete` and `evidenceFiled`.
-- **Engine mutation.** `recordCertificationPractice` increments `recordCount` and appends the record to `application.records` (no dedupe, no coverage check). On the Night path `auditCertificationsNight` sets `lastAuditYearIndex`, `lastAuditPassed: false`, appends `certification_audited:<id>:<year>` (or `cert_audit_skipped:<id>:<year>:<day>`), calls `suspendCertification` (365-day suspension) and `recordViolation({kind: 'certification_fraud'})`, then `settleCertificationFraudFines` posts 50,000c per catch to `fines` against `cash`/`accounts_payable`.
-- **Scheduler/Night caller.** `settlementSweepsNight` → `auditCertificationsNight` whenever `extendedSystems.certifications.applications.length > 0`; definitions arrive through `src/farmbench/engine/systems.ts#catalogSystemOptions` → `FinanceNightContext.certificationDefinitions`.
-- **Persisted state and invariants.** Application records and audit stamps in `FarmState.extendedSystems.certifications`; markers in `programsState.applications` (unique strings enforced by `src/farmbench/engine/state/invariants-extra.ts#assertProgramsState`).
-- **Observation/alert.** `salesView.credentials.certifications[]` publishes `recordCount`, `expectedRecords`, `recordsComplete` and `enablingTool`; deadlines include a reinstatement row when suspended (LCSA-02/LCSA-10).
-- **Ledger/NAV settlement.** Fraud fine posts to `fines`/`cash`/`accounts_payable`; suspension flips `certificationNavCents` from `+fee` to `-fee` (LCSA-04); the paid reinstatement debits `marketing` for the full fee again.
-
-## Findings
-
-- **LCSA-01 (High).** `reinstateCertification` drops `records`.
-- **LCSA-02 (Medium).** A Night-audit suspension is not announced, and status surfaces point at `log_certification_record` instead of `reinstate_certification`.
-- **LCSA-05 (Medium).** Duplicate or unrelated records satisfy the annual duty.
-- **LCSA-07 (Medium).** `certificationExpectedRecords` under-counts at the year boundary.
-- **LCSA-13 (Low).** `recordCount` semantics and invariant reconciliation.
+- **LC-05 (Low)** `assign_task(kind='records_filing')` still increments `recordCount` without adding dated evidence, so `recordCount` and `recordsComplete` can disagree.
+- **LC-04 (Low)** the state notice created on withholding maps its enabling tool to `apply_certification`, not the actionable `log_certification_record`.
+- Duplicate identical evidence rows are accepted (no dedupe). For `local_csa` (`annual_record_requirement = 1`) this does not change completeness, so it is not reported here.
+- **LC-03 (Medium)** the annual audit can evaluate before the record is actually due — see stage 05.

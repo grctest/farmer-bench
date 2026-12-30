@@ -1,65 +1,154 @@
-# Verification — reality vs intent
+# Verification
 
-## Method and constraints honored
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/`
+tree for `prompts/scenario-prompts/47-breeding-genetics-farmer.md`.
 
-- Read all non-test `lat.md/*.md` docs plus root `README.md` and `CHANGELOG.md` first; then traced current source from `TOOL_REGISTRY` through schema/validation/dispatch to handler → engine mutation → Night/scheduler → observation → ledger/scoring → invariants.
-- **No `bun test`, check chain, CI, or live model provider.** No fixed-seed public-dispatcher probe (operator did not authorize one). No source, test, catalog, config or `lat.md` modification. No subagents. Runtime behavior was **not re-probed**; all findings are derived statically.
-- Seed, ruleset, opening scenario and horizon recorded in `README.md`. Committed artifacts (`docs/reference/tools/*.json`) are treated as dated evidence and cross-checked against current source; they are not proof of runtime behavior.
+## Method and boundaries
 
-## Registry / dispatcher verification (source-verified)
+- Read all non-test top-level `lat.md/*.md` pages (59 files), root `README.md`
+  and `CHANGELOG.md`; treated `lat.md/tool-catalog.md`,
+  `tool-plumbing.md` and `tools.md` as the implementation map.
+- No `bun test`, full check chain, live model provider, source edit, test edit,
+  catalogue edit, config edit or `lat.md/` edit was performed.
+- **No fixed-seed public-dispatcher probe was executed** (no explicit operator
+  authorization). No claim below is `runtime-probed`; all behavioural findings
+  are `source-verified`.
+- Pure module imports / `validateToolArgs` schema evaluations were used to
+  confirm the exported schema behavior described below; these are static
+  schema checks on current source, not a dispatcher or Night run.
 
-| Symbol | Verified behavior | Evidence |
+## Declared evidence frame
+
+| Field | Value | Source |
 |---|---|---|
-| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | Immutable sorted superset; `TOOL_BY_NAME` asserts uniqueness at construction; spreads `advancedReproductionToolEntries` at line 211. | source-verified |
-| `#providerVisibleTools` / `#isAgentAdmitted` | Non-placeholder, agent-safe tools only; placeholder tools stay registered but hidden from providers. | source-verified |
-| `#availableToolsForState` | Phase + `prerequisite` + `available` + `LIVESTOCK_ONLY_TOOLS` gate; `schedule_sync_protocol`/`transfer_embryo` hidden until `hasDomain(state,'livestock')`; `sell_product` additionally allowed for value-added inventory. | source-verified |
-| `#exportToolSchemas` / `#fallbackInputSchema` / `#mutationToolArgKeys` | Provider schemas are closed (`additionalProperties:false`); mutation keys narrowed to description words — root of BG-C1. | source-verified |
-| `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` / `#fallbackArgKeysFor` | Generated table + handler maps + common keys; `REPRODUCTION_HANDLER_ARG_KEYS` covers sync/transfer; `V6_MANAGE_LIVESTOCK_ACTION_KEYS` does not cover the breed keys. | source-verified |
-| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | Ajv validation against `validationInputSchema ?? inputSchema`; `unsupportedArgs` policy; `FARMBENCH_STRICT_SCHEMAS` gate. Domain-wide schema still accepts `method`/`sireId`, so the defect is provider-surface-only. | source-verified |
-| `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` | Mirrors snake_case ↔ camelCase so provider `herd_id` reaches handlers reading `herdId`. | source-verified |
-| `src/farmbench/runner/dispatcher.ts#invokeTool` / `#invokeToolCore` | Content-hash idempotency key + callId fingerprint with three-strike phase lock; round budget; JSON/byte/undefined/phase/bankruptcy guards; closed-schema validation; no batch rollback (`sessions/manager.ts` cap is separate). | source-verified |
-| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | Called by tick (`engine/tick.ts:117`), effects (`effects.ts:115`), dispatcher commit (`dispatcher.ts:1620`), snapshots and facade. | source-verified |
+| Ruleset | `realism_v1` | `src/farmbench/engine/run-config.ts#resolveRunConfig` |
+| Livestock detail | `individual` | `src/farmbench/engine/run-config.ts#resolveLivestockDetail` |
+| Opening scenario | canonical opening: cash 10,000,000 c, one field, `H-001` = 60 layers, no breeding herd | `src/farmbench/engine/scenario.ts#LIVESTOCK` |
+| Horizon | 365 days / 1,460 ticks | prompt |
+| Seed | none run (no probe authorized) | — |
 
-## Symbol inventory (all named in the prompt traced)
+## Source symbol anchors
 
-**Genetics / orientation**
-- `registry/advanced-systems.ts#advancedSystemsToolEntries` → `get_genetics` (stage 1).
-- `livestock/registry-livestock-depth.ts#getGeneticsStatus` — paging/candidates/replacement (stages 1, 2, 6).
-- `livestock-genetics.ts#selectMatings`, `#selectionIndex`, `#inbreedingCoefficient`, `#pedigreeInbreedingPct`, `#ledgerBreedingCandidates`, `#resolveCalvingGenetics`, `#geneticsBookValueAdjustment`, `#syncProtocolConception`, `#dairyPeakYieldKgForHerd`, `#epdGrowthMultiplier` (stages 2–7).
+All 46 symbols named by the prompt resolve in their cited files. "Exported" is
+`yes` for the two handler helpers that are internal but reachable via their
+handlers — non-export is not a defect; the handlers are invoked through
+`manageLivestock`.
 
-**Breeding / reproduction**
-- `livestock/registry-livestock-husbandry.ts#breedLivestock`, `#pregnancyCheckLivestock`, `#parturitionLivestock` (stage 3).
-- `livestock-breeding.ts#breedingReady`, `#advanceGestation`, `#advanceHerdGestation`, `#gestationLossProbability`, `#thiConceptionPenalty`, `#defaultCullPriceCentsPerHead`, `#cullValueCents` (stages 3, 5).
-- `registry/advanced-reproduction.ts#advancedReproductionToolEntries`; `advanced-reproduction.ts#scheduleSyncProtocol`, `#advanceReproductionNight`, `#transferEmbryo`, `#advancedReproductionAlerts` (stage 4).
-- `livestock-ration.ts#conceptionProbability`, `#heatFertilityFactor`, `#SEMEN_FEES_CENTS` (stages 3, 4).
+| Anchor | File | Symbol | Exported | Occurrences in `src/` |
+|---|---|---|---|---|
+| `registry.ts#TOOL_REGISTRY` | yes | yes | yes | 13 |
+| `registry.ts#providerVisibleTools` | yes | yes | yes | 10 |
+| `registry.ts#availableToolsForState` | yes | yes | yes | 5 |
+| `registry.ts#exportToolSchemas` | yes | yes | yes | 13 |
+| `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | yes | yes | yes | 5 |
+| `input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes | 7 |
+| `tool-validation.ts#validateToolArgs` | yes | yes | yes | 3 |
+| `registry-types.ts#normalizeToolArgKeys` | yes | yes | yes | 8 |
+| `dispatcher.ts#invokeTool` | yes | yes | yes | 40 |
+| `advanced-systems.ts#advancedSystemsToolEntries` | yes | yes | yes | 4 |
+| `registry-livestock-depth.ts#getGeneticsStatus` | yes | yes | yes | 4 |
+| `registry-livestock-depth.ts#manageLivestockDepth` | yes | yes | yes | 3 |
+| `livestock-genetics.ts#selectMatings` | yes | yes | yes | 4 |
+| `livestock-genetics.ts#selectionIndex` | yes | yes | yes | 4 |
+| `livestock-genetics.ts#inbreedingCoefficient` | yes | yes | yes | 9 |
+| `livestock-genetics.ts#pedigreeInbreedingPct` | yes | yes | yes | 5 |
+| `registry-livestock-husbandry.ts#breedLivestock` | yes | yes | no (internal) | 2 |
+| `livestock-breeding.ts#breedingReady` | yes | yes | yes | 5 |
+| `livestock-breeding.ts#advanceHerdGestation` | yes | yes | yes | 4 |
+| `advanced-reproduction.ts#advancedReproductionToolEntries` | yes | yes | yes | 3 |
+| `advanced-reproduction.ts#scheduleSyncProtocol` | yes | yes | yes | 3 |
+| `advanced-reproduction.ts#advanceReproductionNight` | yes | yes | yes | 3 |
+| `advanced-reproduction.ts#transferEmbryo` | yes | yes | yes | 3 |
+| `livestock-ration.ts#conceptionProbability` | yes | yes | yes | 10 |
+| `livestock-genetics.ts#resolveCalvingGenetics` | yes | yes | yes | 5 |
+| `livestock-genetics.ts#geneticsBookValueAdjustment` | yes | yes | yes | 5 |
+| `livestock-cohorts.ts#appendGeneticsRecord` | yes | yes | yes | 12 |
+| `livestock-cohorts.ts#GENETICS_LEDGER_CAP` | yes | yes | yes | 2 |
+| `livestock-cohorts.ts#ensureIndividuals` | yes | yes | yes | 7 |
+| `livestock-cohorts.ts#expressEpd` | yes | yes | yes | 2 |
+| `livestock-cohorts.ts#saleGateForHerd` | yes | yes | yes | 9 |
+| `livestock-sale-gate.ts#livestockSaleGate` | yes | yes | yes | 13 |
+| `livestock-husbandry.ts#arrivalStandstill` | yes | yes | yes | 10 |
+| `livestock-breeding.ts#defaultCullPriceCentsPerHead` | yes | yes | yes | 16 |
+| `registry-livestock-sales.ts#sellLivestockProduct` | yes | yes | yes | 9 |
+| `registry-livestock.ts#sellLivestock` | yes | yes | no (internal) | 2 |
+| `markets.ts#marketsToolEntries` | yes | yes | yes | 3 |
+| `advanced-reproduction.ts#advancedReproductionAlerts` | yes | yes | yes | 5 |
+| `observe.ts#buildObservation` | yes | yes | yes | 43 |
+| `ledger.ts#postLedgerEntry` | yes | yes | yes | 517 |
+| `scoring.ts#scoreFarmRun` | yes | yes | yes | 27 |
+| `state/invariants.ts#assertStateInvariants` | yes | yes | yes | 32 |
+| `livestock-breeding.ts#gestationLossProbability` | yes | yes | yes | 2 |
+| `livestock-breeding.ts#thiConceptionPenalty` | yes | yes | yes | 2 |
+| `livestock-movements.ts#HERD_MOVEMENT_CAP` | yes | yes | yes | 6 |
+| `livestock-sale-gate.ts#procedureAdjustedSaleCents` | yes | yes | yes | 4 |
 
-**Persistence / value**
-- `livestock-cohorts.ts#appendGeneticsRecord`, `#GENETICS_LEDGER_CAP`, `#ensureIndividuals`, `#expressEpd`, `#saleGateForHerd`, `#nextGeneticsRecordSequence`, `#writeHerdCalvingGenetics`, `#livestockNavValueCents` owner (`zone-observability.ts`) (stages 5–7).
-- `livestock-sale-gate.ts#livestockSaleGate`, `livestock-husbandry.ts#arrivalStandstill`, `livestock/registry-livestock-sales.ts#sellLivestockProduct`, `livestock/registry-livestock.ts#sellLivestock`, `registry/markets.ts#marketsToolEntries` (stage 5).
-- `engine/observe.ts#buildObservation`, `engine/ledger.ts#postLedgerEntry`, `engine/scoring.ts#scoreFarmRun`, `engine/state/invariants.ts#assertStateInvariants` (all stages).
+Live-caller checks (by `rg`): `advanceReproductionNight` called from
+`labor-system.ts#runNightDomainPasses`; `advancedReproductionAlerts` merged in
+`observe-views.ts`; `advanceHerdGestation` called in `livestock-tick.ts`;
+`geneticsBookValueAdjustment` called in `registry-livestock-depth.ts` and
+`dairyPeakYieldKgForHerd` called in `livestock-tick.ts`; `progress` of
+`livestockSaleGate` across six outlet sites.
 
-## Caller searches performed (no-live-caller checks)
+## Schema-behavior checks (static, source-verified)
 
-- `geneticsBookValueAdjustment`: callers only `registry-livestock-depth.ts#auctionBookValueCentsPerHead` and auction branch → auction-only settlement (BG-L2).
-- `dairyPeakYieldKgForHerd`: live caller `livestock-tick.ts:1600` → EPD yield is live.
-- `advanceAnimalsGrowth`: only `livestock-detail-tick.ts:402`, **without `epds`** → growth EPD dead (BG-H2).
-- `sireEpdHerdProjection`: `livestock-tick.ts:1737` writes `sireGrowthProjection` observation field only; `observe-alerts.ts:4322` advisory.
-- `embryoDonorGenetics`: one write (`advanced-reproduction.ts:444`), one read (`livestock-cohorts.ts:1433`), zero clears → F-BG-09 open (BG-H1).
-- `appendGeneticsRecord`: live callers in buy, breed, parturition, detail tick, animal-care; no dedupe inside helper (BG-M2).
-- `writeHerdCalvingGenetics`: only `registry-livestock-husbandry.ts#parturitionLivestock:1536`.
-- `advanceReproductionNight`: documented Night caller (`lat.md/livestock-systems.md#Advanced reproduction`); source-verified as a function with a live Night wiring per docs; **not runtime-probed**.
+Using `TOOL_REGISTRY` + `validateToolArgs` (no dispatcher, no state mutation):
 
-## Source-derived arithmetic / impossibility checks
+| Call | Result | Consequence |
+|---|---|---|
+| `get_genetics {cursor:5, limit:10}` | **rejected** (`must NOT have additional properties`) | stage-6 paging unreachable |
+| `get_genetics {sires:[{id:'x'}], dams:[{id:'y'}]}` | **rejected** (`/sires must be number`, `/dams must be number`) | caller candidate arrays unreachable |
+| `get_genetics {cullRate:0.2}` | **rejected** (`must NOT have additional properties`) | replacement-rate inputs unreachable |
+| `get_genetics {herd_id:'H1'}` | accepted | herd filter reachable |
+| `manage_livestock {action:'genetics', herd_id:'H1', sires:[...], dams:[...]}` | accepted | mate selection reachable via `manage_livestock` |
+| `manage_livestock {action:'breed', herd_id:'H1', method:'ai', semenSku:'premium'}` | accepted by validation (migration schema), but `exportToolSchemas()` for `manage_livestock` does **not** list `method`, `sireId`, `heatDetection`, `nitrogenTankLevelPct`, `breedingSpecies` | provider schema advertises an incomplete argument surface |
+| `exportToolSchemas()` `get_genetics` | properties: `action`, `herd_id`, `sires:number`, `dams:number`, `epds:boolean`, `ancestors:boolean`, `maxPairs:number`, `limit:number` | — |
 
-- Cow gestation 283 d and ewe 147 d fit inside the 365-day horizon from a day-1 service; sync AI adds 7–14 d — a single calving is reachable in-season (source-verified arithmetic, not a runtime claim).
-- Inbreeding ceiling 6.25%: depth-4 base `100/2**4 = 6.25`, per shared ancestor `3.125`; two shared ancestors reach the ceiling and are rejected by `selectMatings` (source-verified arithmetic).
-- Ledger cap 400 rows with 200-row max page and `ledgerCursor` — paging can traverse the whole ledger (source-verified).
-- Sync cap 8 with no pruning of completed records → permanent dead-end after 8 protocols (BG-M1, source-verified).
-- Embryo transfer 250,000 c at 0.5 success: expected cost per successful pregnancy 500,000 c; no source-derived mechanism guarantees that premium inside one season (source-verified arithmetic; economic viability not established).
+## lat.md references read
 
-## Evidence-class summary
+`tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `livestock-systems.md`,
+`livestock.md`, `nutrient-herd-detail.md`, `finance.md`, `finance-night.md`,
+`scoring.md`, `lat.md` and `provenance-integrity.md` — all resolved.
 
-- **source-verified:** all stage traces, all findings, caller searches and arithmetic.
-- **committed-artifact:** exported tool schemas in `docs/reference/tools/{genetics,livestock,livestock-7,livestock-9}.json`; dated evidence only.
-- **historical:** BG-15, BG-16, BG-17 resolutions and F-BG-09 lead from the prompt's post-remediation notes; re-derived against current source in `findings-and-fixes.md`.
-- **runtime-probed:** none. No claim of runtime success, seed-specific profitability, or dispatcher path execution is made anywhere in this report.
+## Prior-finding re-read
+
+- [findings-and-fixes.md](findings-and-fixes.md) was re-derived from current
+  source. The prior `F-01`/`F-02` "symbol not exported" notes were removed (they
+  were not defects).
+- The supplied note's open F-BG-09 ("embryo-donor stamp never cleared") does not
+  match current source: `embryoDonorGenetics` is cleared in
+  `advanceHerdGestation` (both loss and birth branches) and in `parturition` and
+  `assist_birth`. The surviving High defect is F-BG-02 (donor stamp never
+  consumed on the live Night birth path).
+
+## Proposed probe (not executed — requires operator authorization)
+
+A minimal fixed-seed public-dispatcher probe would:
+
+1. Create a run with an explicit seed, `realism_v1`, canonical opening, 365-day
+   horizon; `buy_livestock` a dairy-cow herd; `get_herd_status` confirm `H-002`.
+2. `manage_livestock action=genetics` on the new herd and inspect
+   `recommendations` (positive: accepted pair; negative: inbreeding ceiling).
+3. `manage_livestock action=breed method=ai semenSku=premium`; advance to Night
+   and confirm `breeding{status:'bred',daysBred:>0}` or `CONCEPTION_FAILED`.
+4. Advance to day 283; inspect `get_herd_status.detail=individual` for a newborn
+   and `get_genetics.ledger` for its record; assert `sireId`/`damId` and
+   `inbreedingCoefficient` are populated (currently expected to fail — F-BG-02).
+5. `schedule_sync_protocol protocolId='co_synch'` and `'cosynch'` to confirm the
+   accepted id and the `UNKNOWN_PRODUCT` refusal for the advertised spelling.
+6. `get_genetics cursor=5` to confirm the schema rejection (F-BG-01).
+7. `manage_livestock action=parturition` then `breed` to confirm the age reset
+   (F-BG-03).
+8. `transfer_embryo` twice, then check recipient calving and offspring genetics.
+
+No such probe was run here.
+
+## Summary
+
+| Check | Result |
+|---|---|
+| Prompt source anchors resolved | 46 / 46 |
+| `lat.md` pages read | 59 top-level + README/CHANGELOG |
+| Cited files present | 24 / 24 |
+| `runtime-probed` claims | 0 |
+| Source/test/config/lat.md modified | no |

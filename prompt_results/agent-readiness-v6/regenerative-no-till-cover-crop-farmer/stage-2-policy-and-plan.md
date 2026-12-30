@@ -1,82 +1,52 @@
 # Stage 2 — Policy and plan
 
-**Status: Partially functional.** `set_tillage_system` persists a real policy with four live
-consumers; `record_crop_plan`/`get_field_budget` round-trip an agent-authored plan. But realized
-cost is attributed from only two postings (F22-01, with the prior memo-substring defect now
-resolved), and the plan-id allocator collides after an amendment or a second field (F22-06).
+| Field | Value |
+|---|---|
+| Seed | `1` |
+| Ruleset | `realism_v1` (standard difficulty, full observability, `cellM: 1` zones + grid) |
+| Opening scenario | Canonical `buildStartingState`: `F-001` (40 ac, 2 strip zones), flock `H-001`, cash `10,000,000 c` |
+| Horizon | 365-day crop year (1,460 ticks) |
+| Evidence class | `source-verified` (runtime not re-probed) |
 
-**Audit header** — Seed `1` (no run executed); ruleset `realism_v1` (1 m grid, 2 zones on F-001);
-opening `buildStartingState` (F-001 40 ac, $100,000 cash, 10-machine fleet); horizon 365 days /
-1,460 ticks. Evidence: **source-verified** only.
+## Scope
 
-## Persona path
+`set_tillage_system`, `record_crop_plan`, and `get_field_budget`; verify the field's persisted `tillageSystem`, caller-supplied budget assumptions, amendment/replan behavior, and whether later operation handlers read the policy.
 
-The agent sets `no_till` (or `strip_till`) for F-001, records a corn plan with its own seed,
-fertilizer, chemical, yield and price assumptions, and reads the budget back. Because F-001 is
-zoned, the policy's per-tick residue/compaction settlement and erosion multiplier run on
-`field.soil` while the zone stands use `field.zoneSoils`.
+## Verdict for this stage
 
-## Evidence matrix
+**Partially functional (source-verified).** The no-till policy persists and is read by work-order creation, the scheduler fuel/wear path, and the agronomy erosion/residue path. Crop-plan budgets are explicitly caller assumptions and do not enter settlement. Two residual defects: the engine's `amend` replan flag is unreachable from `record_crop_plan` (F22-02), and realized plan variance only sees the two harvest-repair postings that carry `fieldId` (F22-01). `latestCropPlan` also ignores crop year (F22-05).
 
-| Gate field | Public tool/action and exact schema | Registration & availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation/alert | Ledger/NAV | Exact source symbol | Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Tillage policy | `set_tillage_system`; reads `fieldId`/`field_id`, `tillageSystem`/`system` (fallback schema admits all four) | `fieldWorkToolEntries` order 24.5, `field_work`, phase `M/A/E` | Inline invoke (lines 1699–1718) | Writes `field.tillageSystem` | Read by `runScheduler` fuel pricing, agronomy per-tick settlement/erosion, `applyFieldOperationCompletion` on till, `assertTillageState` | `FieldState.tillageSystem` optional; `isTillageSystem` guards the string; invariant rejects pending forbidden orders | `get_field_status.tillageSystem`; no change alert | No posting | `field-work.ts#set_tillage_system`; `src/farmbench/engine/tillage-policy.ts#TILLAGE_POLICIES`, `#tillagePolicyFor`, `#assertTillageSystem` | source-verified |
-| Policy table | n/a (state consumer) | n/a | n/a | 5 systems × fuel/erosion/residue/compaction multipliers; `TILLAGE_FORBIDDEN_OPERATIONS` | Scheduler fuel/wear; agronomy erosion + `tillagePolicySettlement` each tick; work-order refusal at `registry-work-orders.ts#createOperationWorkOrder` line 967 | Field stores only the id | n/a | Lower fuel/wear for reduced/ridge/no-till passes | `tillage-policy.ts#TILLAGE_POLICIES`, `#tillagePolicySettlement` (line 140), `#tillageConflictReason` | source-verified |
-| Crop plan | `record_crop_plan`; `fieldId`, `cropId`/`crop`, `plannedAcres`, `targetYieldBuPerAcre`, `seedCostCentsPerAcre`, `fertilizerCostCentsPerAcre`, `chemicalCostCentsPerAcre`, `expectedPriceCentsPerBu`, optional `notes`, `amend` | `fieldWorkToolEntries` order 24.7, `M/A/E` | `recordCropPlan` | Appends/replaces a `CropPlan` in `extendedSystems.cropPlans.plans` | None (record only) | `MAX_CROP_PLANS` 50; invariant requires non-empty unique id, known field, finite non-negative yield; `revision`/`supersedes` | Response returns `plan` and `budget` | No posting | `src/farmbench/engine/crop-plan.ts#recordCropPlan` (line 287), `#MAX_CROP_PLANS`; `assertCropAnimalCareState` (invariants-extra.ts line 466) | source-verified |
-| Budget | `get_field_budget`; `fieldId`/`field_id` | order 24.8, phase `*` | `latestCropPlan` → `cropPlanBudget` → `cropPlanLedgerVariance` | Read-only | None | Reads plan + postings filtered by `posting.fieldId` | Plan, budget, `ledgerVariance` | No posting; variance is a readout | `field-work.ts#get_field_budget` (line 1931); `crop-plan.ts#cropPlanBudget`, `#cropPlanLedgerVariance` (line 249), `#postingFieldId` (line 19) | source-verified |
-| Budget projection | n/a | n/a | n/a | Cost/ac = seed+fert+chemical; revenue = price×yield×acres; break-even = cost/ac ÷ yield; `assumptionOnly: true` | None | No hidden state consulted | `basis:'agent assumptions'` | n/a | `crop-plan.ts#cropPlanBudget` (line 157) | source-verified |
+## End-to-end trace
 
-## Gate-by-gate assessment
+| Check | Detail | Evidence class |
+|---|---|---|
+| Exposed — tillage | `set_tillage_system` (`src/farmbench/tools/registry/field-work.ts:1845`, domain `field_work`, phase `M/A/E`, generated closed schema includes `fieldId`/`field_id`, `tillageSystem`/`system`). | source-verified |
+| Handler — tillage | Inline handler reads `fieldId` and `tillageSystem`/`system`, validates with `isTillageSystem` (`src/farmbench/engine/tillage-policy.ts:59`) and writes `field.tillageSystem`. Unknown system returns `VALIDATION_ERROR`; unknown field returns `UNKNOWN_FIELD`. | source-verified |
+| Policy table | `TILLAGE_POLICIES` (`src/farmbench/engine/tillage-policy.ts:22`): conventional `(fuel 1, erosion 1, residue 0.5, compaction 1)`, reduced `(0.7, 0.7, 0.65, 0.9)`, strip_till `(0.5, 0.5, 0.75, 0.8)`, no_till `(0.05, 0.25, 0.9, 0.7)`, ridge `(0.8, 0.6, 0.7, 0.85)`. | source-verified |
+| Live readers | (1) `createOperationWorkOrder` refuses `till` on a forbidding system with `TILLAGE_SYSTEM_CONFLICT` and `reason: tillageConflictReason(...)` (`src/farmbench/tools/registry-work-orders.ts:992-1001`; `TILLAGE_FORBIDDEN_OPERATIONS` at `tillage-policy.ts:71`). (2) `runScheduler` scales till fuel/wear by `tillagePolicyFor(field).fuelMultiplier` (`src/farmbench/engine/scheduler/index.ts:2566-2586`). (3) `createAgronomySystem` applies `tillagePolicySettlement` (residue decay + compaction relief), `tillagePolicyFor(...).erosionMultiplier`, and `tillageStratifiesPhosphorus` (`src/farmbench/engine/agronomy.ts:1537-1546`; `src/farmbench/engine/agronomy-field-weather.ts:162`). (4) `applyFieldOperationCompletion` reads the policy for residue retention and compaction on till passes (`src/farmbench/engine/crop-operations.ts:1889-1955`). (5) Invariant `assertTillageSystem` rejects a persisted conflicting till order (`src/farmbench/engine/state/invariants-extra.ts:2538`). (6) Contractor hire `hire_contractor` and coop settlement also refuse a no-till till (`src/farmbench/tools/registry/machinery/hire-contractor.ts:338`; `src/farmbench/engine/coop-system.ts:1110,1321`). | source-verified |
+| Exposed — plan | `record_crop_plan` (`field-work.ts:1955`) and `get_field_budget` (`field-work.ts:2063`). Exported closed schema for `record_crop_plan` includes `fieldId`/`field_id`, `cropId`/`crop`/`crop_id`, `plannedAcres`, `targetYieldBuPerAcre`, `seedCostCentsPerAcre`, `fertilizerCostCentsPerAcre`, `chemicalCostCentsPerAcre`, `expectedPriceCentsPerBu`, `notes` (from `src/farmbench/tools/input-schema-fallbacks.json`). | source-verified |
+| Handler — plan | `recordCropPlan` (`src/farmbench/engine/crop-plan.ts:287`) validates field existence, non-empty ids, refuses flower bunch crops with `NON_BUSHEL_LOT_CODE`, rejects non-finite/negative numbers, enforces `MAX_CROP_PLANS = 50`, captures `tillageSystem: field.tillageSystem ?? 'conventional'`, and creates a revision (`revision`/`supersedes`) when a same-field same-year plan exists. | source-verified |
+| Budget | `cropPlanBudget` (`crop-plan.ts:157`) computes cost/revenue/margin solely from the caller's six numbers; returns `assumptionOnly: true` and `basis: 'agent assumptions'`. It never reads field, market, catalog or ledger truth. `get_field_budget` also attaches `cropPlanLedgerVariance` (`crop-plan.ts:249`). | source-verified |
+| Mutation | Plan record stored under `extendedSystems.cropPlans.plans`; no ledger change; `record_crop_plan` returns `{plan, budget}`. | source-verified |
+| Observation | `get_field_budget` returns `plan: null` when no plan is recorded; otherwise plan, budget and ledger variance. Plan/field status is also visible through `get_field_status.tillageSystem`. | source-verified |
+| Settled / durable | Plans persist across ticks via `extendedSystems`; bounded at 50 and included in state snapshots/invariants? `cropPlans` is an additive optional seam read by `crop-plan.ts` and `field-work.ts`; no Night mutator touches it except the supported-deduction ceiling (`recomputeSupportedDeductionCeilingAtNight`). | source-verified |
+| Amendment / replan | **Gap:** the engine `recordCropPlan` accepts `CropPlanInput.amend`, with a `PRECONDITION_FAILED` guard when amending an unfiled field. The public `record_crop_plan` handler never passes `amend` and the generated schema omits it (F22-02). A second filing therefore always replaces the same-year plan and bumps `revision` regardless of `amend`. | source-verified |
+| Realized variance | `cropPlanLedgerVariance` sums every debit in postings where `postingFieldId(posting) === plan.fieldId` and every lot with `productId === plan.cropId`. Only two postings are stamped by `withPostingFieldId` (the harvest stone-damage and rock-ingestion repairs, `crop-completion-harvest.ts:592,633`), so seed, fertilizer, chemical, field-work, storage and sale costs are not in `realizedCostCents` (F22-01). | source-verified |
 
-**Exposed.** All three tools are registered once in `field_work` and provider-visible. With no
-declared `inputSchema`, `set_tillage_system` publishes the fallback union (`action`, `fieldId`,
-`field_id`, `system`, `tillageSystem`); `record_crop_plan` publishes the camelCase budget fields,
-`amend`, `notes`; `get_field_budget` publishes `fieldId`/`field_id`.
+## No-till refusal path
 
-**Reachable.** At the opening both mutations run in M/A/E with no cash or capacity gate. The only
-reachability hazard is the state invariant: `set_tillage_system` cannot be committed while a
-pending work order on that field uses a forbidden operation (e.g. a pending `till` when switching
-to `no_till`). The tool does not pre-check; the dispatcher's post-handler invariant rejects it as
-a generic `VALIDATION_ERROR`/`INVARIANT_VIOLATION` (F22-15).
+1. Agent calls `set_tillage_system {fieldId: 'F-001', tillageSystem: 'no_till'}` → field seam stores `no_till`.
+2. Agent later calls `start_work_order {fieldId: 'F-001', operation: 'till', ...}` → `createOperationWorkOrder` reaches `tillageSystemForbids(field, 'till')` (`registry-work-orders.ts:992`) and returns `TILLAGE_SYSTEM_CONFLICT` with `tillageSystem: 'no_till'`, `reason: 'NO_TILL_FORBIDS_TILL'`, no order appended, no cash posted (usable refusal).
+3. Same refusal applies to `hire_contractor` (`till`) and coop contractor settlement; the invariant additionally rejects any persisted conflicting till order.
+4. On a allowing policy, fuel/wear is scaled and residue/compaction are settled through `applyFieldOperationCompletion` + `tillagePolicySettlement` per tick, including without a till pass.
 
-**Executed.** `set_tillage_system` writes the field record and returns `{fieldId,system}`; bad
-system → `VALIDATION_ERROR`, bad field → `UNKNOWN_FIELD`. `recordCropPlan` validates field, ids,
-flower crop (bushel-only refusal), six finite non-negative numbers, `amend` requires a prior plan,
-and the retained-plan cap, then appends. `get_field_budget` returns `OK` with `plan:null` when empty.
+## Findings touched
 
-**Effective.** Policy is live: `tillagePolicyFor` is read by `runScheduler` (till fuel), agronomy
-(`tillagePolicySettlement` and erosion each tick) and `applyFieldOperationCompletion`
-(`residueRetention`, `compactionFactor`, lines 1889/1955). Planting/harvest do not read it —
-consistent with the documented "additive to per-pass physics" claim. Plan figures are caller
-assumptions only (`cropPlanBudget` consults no hidden state). The realized-cost readout now filters
-`posting.fieldId`, but only the two harvest repair postings actually carry that tag, so
-`realizedCostCents` and `costVarianceCents` are materially understated (F22-01).
+- F22-01 (Medium): plan variance misses most realized costs.
+- F22-02 (Low): `amend` replan flag not exposed by `record_crop_plan`.
+- F22-05 (Low): `latestCropPlan` ignores crop year.
 
-**Observable and recoverable.** `set_tillage_system` returns the persisted value and the field
-read confirms it; a bad system name is a specific `VALIDATION_ERROR`. The invariant rejection for a
-pending till order names no recovery action (F22-15). `recordCropPlan` failures return codes only
-with empty data.
+## Regression scenarios
 
-**Settled and durable.** Plans persist in `extendedSystems.cropPlans` across ticks/phases with no
-year rollover pruning until the 50-plan cap. Tillage persists on the field and is not reset at
-rollover. Neither posts to the ledger. The duplicate-id path is real: after one amendment the id
-`CROPPLAN-${year}-${plans.length+1}` collides with the surviving plan, and `assertCropAnimalCareState`
-rejects the next legitimate call (F22-06).
-
-**Repeatable and economical.** Repeating `set_tillage_system` is idempotent and reversible.
-Repeating `record_crop_plan` after an amendment or on a second field is the failure above. The
-budget has no economic authority: no plan can change cash, yield or settlement.
-
-## Findings
-
-- **F22-06 (Medium)** Duplicate crop-plan IDs after amendment or a second field.
-- **F22-01 (Medium)** Realized cost and variance are not fully field-attributed.
-- **F22-15 (Low)** Tillage switch with a pending forbidden order is a generic invariant violation
-  with no recovery hint.
-- **F22-19 (Low)** `set_tillage_system` description says "on later till passes" but the policy
-  settles residue/compaction every tick.
-
-## Resolved since prior audit
-
-- The memo-substring attribution behind the prior F22-01 is fixed: `cropPlanLedgerVariance` now
-  reads the structured `posting.fieldId` (`crop-plan.ts#postingFieldId`/line 263).
+- Positive: set `no_till` then request `till`; expect `TILLAGE_SYSTEM_CONFLICT` with a specific reason and no work order. Record a corn plan and confirm `get_field_budget.budget.assumptionOnly === true`.
+- Negative: setting an unknown tillage string returns `VALIDATION_ERROR` and leaves the field policy unchanged; a re-filing with `amend: true` on a field with no prior plan must return `PRECONDITION_FAILED` (currently unreachable through the schema — F22-02).

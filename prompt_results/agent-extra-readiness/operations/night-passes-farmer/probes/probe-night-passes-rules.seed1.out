@@ -1,0 +1,30 @@
+set_automation R0-irrigation_timer OK
+set_automation R1-frost_heater OK
+set_automation R2-auto_feeder OK
+set_automation R3-security OK
+set_automation R4-overnight_work_continuation OK
+set_automation R5-set_milking OK
+evening end_phase: OK eveningTick: 2 clockAfter: {"yearIndex":0,"day":2,"phase":"morning","ticks":4}
+stateChanged: true
+lastAutomationNight stamp: {"yearIndex":0,"day":1}
+executions:
+  0: ruleId=R0-irrigation_timer kind=irrigation_timer applied=true reason=needs_activation: WO-AUTO-R0-irrigation_timer-0-1 is proposed; no free irrigation pivot machine is available for F-001; install or configure one, or call activate_work_order with machine_id and operator. An irrigation_controller tuning the pivot is a separate asset effect and does not deliver field water
+  1: ruleId=R1-frost_heater kind=frost_heater applied=false reason=no_execution_seam
+  2: ruleId=R2-auto_feeder kind=auto_feeder applied=false reason=no_execution_seam
+  3: ruleId=R3-security kind=security applied=false reason=no_execution_seam
+  4: ruleId=R4-overnight_work_continuation kind=overnight_work_continuation applied=false reason=no_execution_seam
+  5: ruleId=R5-set_milking kind=set_milking applied=false reason=no_execution_seam
+new work orders:
+  {"id":"WO-AUTO-R0-irrigation_timer-0-1","op":"irrigate_run","status":"proposed","createdTick":3,"fieldId":"F-001","acres":40}
+automation notices this night: 11
+  AUTOMATION_RULE_ADVISORY | Rule R1-frost_heater (frost_heater) is advisory: no serviced asset enables it. Buy and service the matching asset with b
+  AUTOMATION_RULE_ADVISORY | Rule R2-auto_feeder (auto_feeder) is advisory: no serviced asset enables it. Buy and service the matching asset with buy
+  AUTOMATION_RULE_ADVISORY | Rule R3-security (security) is advisory: no serviced asset enables it. Buy and service the matching asset with buy_autom
+  AUTOMATION_RULE_ADVISORY | Rule R4-overnight_work_continuation (overnight_work_continuation) is advisory: no serviced asset enables it. Buy and ser
+  AUTOMATION_RULE_ADVISORY | Rule R5-set_milking (set_milking) is advisory: no serviced asset enables it. Buy and service the matching asset with buy
+  AUTOMATION_EXECUTED | Night rule R0-irrigation_timer (irrigation_timer): needs_activation: WO-AUTO-R0-irrigation_timer-0-1 is proposed; no fre
+  AUTOMATION_EXECUTED | Night rule R1-frost_heater (frost_heater): no_execution_seam
+  AUTOMATION_EXECUTED | Night rule R2-auto_feeder (auto_feeder): no_execution_seam
+  AUTOMATION_EXECUTED | Night rule R3-security (security): no_execution_seam
+  AUTOMATION_EXECUTED | Night rule R4-overnight_work_continuation (overnight_work_continuation): no_execution_seam
+  AUTOMATION_EXECUTED | Night rule R5-set_milking (set_milking): no_execution_seam

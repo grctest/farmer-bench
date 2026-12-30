@@ -1,219 +1,135 @@
 # Findings and fixes
 
-Ranked by severity. Every finding is source-verified unless its evidence column says otherwise. No source, test, catalog, config or `lat.md/` file was modified by this audit.
+Re-derived from the current tree on 2026-12-28 for `prompts/scenario-prompts/08-precision-agronomy-farmer.md`. All claims are **source-verified**; no runtime probe was authorized or executed. Prior finding IDs (F08-01, F08-02, PA-03) are retained as leads and re-confirmed.
 
-Severity scale: **Critical** = core-loop blocker, state corruption, harness crash or money mint; **High** = advertised capability dead, materially misleading, economically exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift.
-
----
-
-## PAF-01 (High) — VRI caller multipliers over-apply water without metered cost
-
-**Where:** `src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation`, `#settleVariableIrrigation`; consumed by the irrigation completion in `src/farmbench/engine/water-rights.ts`; exposed by `src/farmbench/tools/registry/crop-animal-expansion.ts#set_variable_irrigation`.
-
-**Observed:** `set_variable_irrigation` accepts any per-zone factor in 0.5..1.5 for known zones with no link to a persisted prescription or other evidence. At settlement, each zone receives `effectiveMm = appliedMm × factor`, and the field's soil water rises by the acreage-weighted mean of those effective depths. Pumped volume, energy and cost are computed from `appliedMm` alone (`irrigationVolumeLitres`, `irrigationEnergyKwh`, `irrigationEnergyCostCents`). Setting every zone to 1.5 therefore delivers 50% more soil water for the same metered pass and the same water-right `usedMl`. This matches the prior PA-03 lead; independently re-derived here.
-
-**Why High:** it is economically exploitable every irrigation pass, it defeats the purpose of variable rate, and no invariant catches it.
-
-**Exact fix:** in `settleVariableIrrigation`, compute `meanFactor = Σ(factor × zoneAcres) / Σ(zoneAcres)` and cap each zone's factor by `1 / max(1, meanFactor)` before computing `effectiveMm` (redistribution only, never net gain); additionally bill `volumeMl` on the weighted effective depth rather than `appliedMm`, or reject a batch whose weighted mean exceeds 1 in `setVariableIrrigation` with a registered `VRI_MEAN_EXCEEDS_ONE` code. Optionally require factors to come from a persisted prescription id.
-
-**Positive regression scenario:** a field with two equal-acre zones set to 0.5 and 1.5 settles to a weighted mean of 1.0, so total field soil-water gain and `usedMl` equal the neutral pass while the 0.5 zone receives less and the 1.5 zone more.
-
-**Negative regression scenario:** all zones set to 1.5 cannot increase field soil water or `usedMl` beyond the neutral pass (either refused or normalized); a single-zone 1.5 request is normalized to 1.0.
+| Id | Severity | Status | Summary |
+|---|---|---|---|
+| F08-01 | High | open (retained) | A 1-year strip trial cannot produce a variety decision inside the 365-day horizon |
+| PA-03 | High | open (retained) | Unverified 0.5–1.5 caller VRI multipliers mint effective water |
+| PA6-01 | High | new | `variable_rate_apply` plans are never consumed by `fertilise_field` |
+| PA6-02 | High | new | Free `get_field_status` publishes exact soil truth, making paid soil information redundant |
+| F08-02 | High | partially open (retained) | Sensor/subscription noise is advisory and not priced into settlement |
+| PA6-03 | Medium | new | Imagery prescription is field-wide, not per-zone; `NO_MANAGEMENT_ZONES` unreachable |
+| PA6-04 | Medium | new | `install_wildlife_control` unreachable without a scout; rejection is non-actionable |
+| PA6-05 | Medium | new | `release_beneficials` double-charges when consuming a `beneficial:*` lot |
+| PA6-06 | Medium | new | `get_value_of_information` performs no value-of-information arithmetic |
+| PA6-07 | Low | new | `sensorResidualCents` fallback map misses `market_terminal` and under-prices `field_sensor` |
+| PA6-08 | Low | new | Precision-grid `soil_test` writes management zones before the lab result is available; work-order description contradicts auto-binding |
 
 ---
 
-## PAF-02 (High) — Strip-trial variety decision is unreachable in a 365-day horizon
+## F08-01 — High (retained): a 1-year strip trial can never yield a decision in the horizon
 
-**Where:** `src/farmbench/engine/strip-trials.ts#stripTrialVarietyDecision`, confidence logic in `#stripTrialEstimate`, `STRIP_TRIAL_MIN_YEARS`/`STRIP_TRIAL_MAX_YEARS`, `#stripTrialYearReady`.
+**Evidence:** `src/farmbench/engine/strip-trials.ts#stripTrialEstimate` sets `confidence` to `low` for 1 completed year, `moderate` for 2, `high` only for 3 years (and SE < 0.5·|mean|). `src/farmbench/engine/strip-trials.ts#stripTrialVarietyDecision` returns `null` unless `confidence === 'high'`. `STRIP_TRIAL_MIN_YEARS = 1`, and `stripTrialYearReady` now acknowledges the start-year result at day ≥ 300, so a 1-year trial started early does produce one visible result — but never a decision. `durationYears` 2–3 cannot reach the required years inside a 365-day horizon. `trialYearResult` also draws yield from a hash and catalog `variety.yieldPotentialFactor`, not the field's real stand, and `state.stripTrials[].varietyId` has no consumer in planting. (source-verified)
 
-**Observed:** `stripTrialVarietyDecision` returns null unless `estimate.confidence === 'high'`. `stripTrialEstimate` assigns `high` only when `results.length >= 3` and SE < 0.5 × |mean|. A result for a given season requires `stripTrialYearReady`: the start year reports at `max(startDay, 300)`, and later years only once the next year is reached (day 365). Any 365-day scored run yields at most one result (see the arithmetic in `06-experiments.md`), so confidence is `low` at best and the decision can never fire. This matches the prior F08-01 lead; the start-year inclusion is real, but the decision gate is still impossible in-horizon.
+**Fix:** In `stripTrialVarietyDecision`, add an explicit single-season decision band (e.g. `basis: 'strip_trial_single_season'`) when one completed year's 80% interval excludes zero; or make the estimate decision-usable at `confidence: 'low'` with a published advisory flag, and consume the chosen `varietyId` in `createZonedPlantingWorkOrder` (`src/farmbench/tools/registry-work-order-planting.ts`). Also decide whether `trialYearResult` should read the actual field crop/harvest outcome rather than a synthetic base yield.
 
-**Why High:** the advertised decision/settlement half of the trial capability is dead inside the benchmark horizon.
-
-**Exact fix:** give `stripTrialVarietyDecision` a horizon-aware basis, e.g. accept `confidence === 'moderate'` (2 seasons) or a one-season pooled 80% interval that excludes zero when `estimate.durationYears <= estimate.completedYears`, and extend the `basis` union beyond `'strip_trial_high_confidence'`; alternatively refuse a multi-year trial whose remaining horizon is shorter than its duration at booking, with an explicit warning, and make the one-season estimate the documented decision basis.
-
-**Positive regression scenario:** a 1-year trial whose 80% interval is [2.0, 8.0] bu/ac returns a decision for the winning variety with an explicit one-season basis.
-
-**Negative regression scenario:** a 1-year trial with interval [-3.0, 4.0] returns null; a 3-year trial started on day 1 still cannot return a decision before the horizon ends.
+**Positive regression:** start a 1-year trial on day 1, advance to day 300, call `get_trial_results` → a recommendation/decision is published and the next season's planting can select that `varietyId`. **Negative regression:** a trial whose 80% interval straddles zero must still return no recommendation.
 
 ---
 
-## PAF-03 (Medium) — Pending precision-grid prescriptions are readable before lab results
+## PA-03 — High (retained): VRI caller multipliers mint effective water
 
-**Where:** `src/farmbench/tools/registry/field-work.ts#soil_test` (writes `managementZones`/`prescriptions` immediately), `src/farmbench/tools/registry/observe.ts#get_fields` (spreads the field minus `cropStand`, `soil`, `soilTests`), versus the withholding in `src/farmbench/tools/registry/observability.ts#get_field_status` and `#get_zone_detail`.
+**Evidence:** `src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation` accepts any factor in `[0.5, 1.5]` with no cross-zone budget or verification; `src/farmbench/engine/variable-irrigation.ts#settleVariableIrrigation` sets each zone `effectiveMm = appliedMm * factor`; `src/farmbench/engine/water-rights.ts` (line ~1890) computes the acreage-weighted mean of these and uses it as effective water while water-right volume, rights `usedMl` and energy cost are computed from `appliedMm` alone. Setting every zone to 1.5 therefore yields 1.5× effective water for one pumped volume. (source-verified arithmetic; no runtime probe)
 
-**Observed:** a precision-grid submission persists the derived zone plan at submission time, before `availableAt`. `get_field_status`/`get_zone_detail` hide it through a `prescriptionsPending` predicate, but `get_fields` returns `prescriptions` and `managementZones` verbatim. The agent therefore sees the unpublished rates through a different read, which undermines the pending-result discipline and the guards in `variable_rate_apply`/`createFertilizerWorkOrder`.
+**Fix:** In `settleVariableIrrigation`/`water-rights.ts`, normalise the acreage-weighted mean factor to `≤ 1` (or charge the pumped/energy volume at the weighted effective depth), and require each VRI rate to be derived from a fresh reading/prescription (`imagery`/`soil_test`) with provenance on the `variableIrrigation` record.
 
-**Exact fix:** in `get_fields`, strip `prescriptions` and pending `managementZones` when any precision-grid soil test is unavailable (reuse the same predicate as `get_field_status`), or move the zone-plan write out of the `soil_test` handler into Night settlement when `soilTestResultAvailable` first becomes true.
-
-**Positive regression scenario:** after submitting a pending grid test, `get_fields` shows no prescriptions; after `availableAt`, they appear.
-
-**Negative regression scenario:** an existing prescription from a prior available test is not hidden by a later pending test on the same field.
+**Positive regression:** setting every zone to 1.5 yields `effectiveMm ≤ appliedMm` (or cost scales with 1.5× volume). **Negative regression:** an unverified factor outside the reading-derived range is rejected or clamped to 1.
 
 ---
 
-## PAF-04 (Medium) — The settled public strip-trial seam has no reader
+## PA6-01 — High (new): VRA plans are inert to `fertilise_field`
 
-**Where:** `src/farmbench/engine/strip-trials.ts#settleStripTrialsNight` (writes `state.stripTrials[].status/seasonsObserved/resultYieldPerAcre/resultError/varietyId`), `src/farmbench/tools/registry/info-economy.ts#get_trial_results`, `src/farmbench/tools/registry/info-value.ts#get_strip_trials`.
+**Evidence:** `src/farmbench/tools/registry/observability-variable-rate.ts#variableRateApply` persists fertilizer lines with `status: 'applied'` and writes `zoneApplicationLogs`. `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder` filters `line.status === 'planned'` (line ~1489) and reduces them to a single field-weighted mean via `src/farmbench/engine/soil-variable-rate.ts#prescriptionRatePerAcre`, with no zone-scoped lookup. A `fertilise_field` call with no explicit rate after a VRA apply therefore cannot see the applied plan; even a planned plan is flattened to one mean rate rather than the requested zone's rate. (source-verified)
 
-**Observed:** `get_trial_results`/`get_strip_trials` read `info.stripTrials` and recompute `stripTrialEstimate`; the mirrored `state.stripTrials` rows are referenced only by the invariant validator. Even in a long run where a decision fires, the agent cannot read it.
+**Fix:** In `createFertilizerWorkOrder`, when `zoneId` is supplied, look up the zone's own `applied` (or latest) prescription rate for that product and use it directly (and record the matching `prescriptionIds`); or keep VRA plans `planned` until a work order consumes them. Update the tool descriptions to match the real status lifecycle.
 
-**Exact fix:** merge `state.stripTrials` rows into `get_strip_trials` output by trial id (status, seasonsObserved, resultYieldPerAcre, resultError, varietyId), or publish them in the observation's info snapshot.
-
-**Positive regression scenario:** after the settlement Night, `get_strip_trials` shows `status: complete` and the recommended `varietyId` when one exists.
-
-**Negative regression scenario:** a running trial shows `status: running` and no `varietyId`, and its estimate is unchanged.
+**Positive regression:** `variable_rate_apply` zone A 40 lb/ac and zone B 10 lb/ac, then `fertilise_field` zone A with no rate → work order rate = 40. **Negative regression:** a zone with no prescription and no explicit rate → `VALIDATION_ERROR`, no product consumed.
 
 ---
 
-## PAF-05 (Medium) — Wildlife recommendations derive from hidden pressure after sightings go stale
+## PA6-02 — High (new): free `get_field_status` publishes exact soil truth
 
-**Where:** `src/farmbench/engine/wildlife.ts#installWildlifeControl` (decision observations fallback), `src/farmbench/tools/registry/wildlife.ts#get_wildlife_status` (`decisionValues` fallback to `wildlifePressure`).
+**Evidence:** `src/farmbench/tools/registry/observability.ts` (`getFieldStatus`, returns around lines 620–660) publishes `soilWaterMm`, `soil.nitrogenKgHa`, `soil.phosphorusKgHa`, `soil.potassiumKgHa`, `soil.ph`, `soil.organicMatterPct` and `waterFilledPoreSpace` directly from `field.soil`. The paid `soil_test` (1,500¢/composite), nutrient/moisture `scout_field_visit` and `order_imagery` are priced to reveal exactly these values (or noise around them). (source-verified)
 
-**Observed:** `observedWildlifePressureStatus` correctly reports null pressure when the sighting is older than 30 days, but both the status recommendations and the default-enforced install payback then use `wildlifePressure(seed, clock, field)` — the hidden seeded draw. The published context says a stale sighting reports null rather than stale numbers, so the recommendation block contradicts the disclosure and gives an oracle on hidden pressure.
+**Fix:** Publish a banded/advisory soil read unless a current-year test verifies the value; gate exact per-zone analytes behind precision-grid results (and expose an `advisoryBands` summary otherwise). At minimum stop returning exact `phosphorusKgHa`/`potassiumKgHa`/`ph`/`nitrogenKgHa`/`waterMm` before a soil test.
 
-**Exact fix:** remove the hidden-pressure fallback from decision inputs; when no fresh observation exists, return `economicPayback: null` with `reason: 'stale_observation'` and `enablingTool: 'scout_wildlife'`, and make the enforced install refuse with `SIGHTING_STALE` (or fall back to the last *observed* values with their uncertainty).
-
-**Positive regression scenario:** 31 days after a sighting, `get_wildlife_status` returns no numeric recommendations and `install_wildlife_control` without `advisoryOnly` refuses naming `scout_wildlife`.
-
-**Negative regression scenario:** with a fresh sighting, recommendations and payback equal those computed from the observed (noisy) values.
+**Positive regression:** on a fresh field, `get_field_status` returns only bands/`verified:false`; after a completed soil test, the measured analytes are shown. **Negative regression:** a response never contains an unverified exact analyte value.
 
 ---
 
-## PAF-06 (Medium) — `scout_field` persists exact un-noised pressure
+## F08-02 — High (retained, partially open): information fidelity is not priced into settlement
 
-**Where:** `src/farmbench/tools/registry/field-work.ts#scout_field` (`scoutingEntry.pressure`, `uncertainty: 0.08`), read back by `get_scouting_history`.
+**Evidence:** `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier`, `src/farmbench/engine/info-subscriptions.ts#subscriptionNoiseMultiplier` and `#adviceSubscriptionMultiplier` reduce only reported observation noise (scouting, advice, imagery error, strip-trial plot noise). No yield, pest-loss, ledger or NAV settlement consumes those multipliers; the sole settlement-facing path is `src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice` (soil probe) → `schedule_irrigation` advised mm. `get_value_of_information` cannot compute a return. (source-verified)
 
-**Observed:** the tool returns noisy `weeds/insects/disease` values, but the persisted history entry stores `pressure` from the un-noised `scopedComponents` and a fixed uncertainty, so any agent can read exact pressure from history for free.
+**Fix:** Either (a) connect fidelity to a settlement input (e.g. scouting precision reduces the pest-loss band used by `pestSettlementEconomics`, or a verified soil-grid shrinks the nitrate-credit uncertainty used by `settleSoilTestNitrateCredits`), or (b) explicitly publish `settlementEffect: 'none'` on `get_sensors`/`get_subscriptions`/`get_value_of_information` and stop framing them as priced yield information.
 
-**Exact fix:** persist pressure from the noisy observed values (e.g. max of the returned components) and derive `uncertainty` from `noiseMultiplier`; keep exact components internal to the advisory computation.
-
-**Positive regression scenario:** with the maximum noise (multiplier 0.15) the persisted pressure differs from the component truth and lies inside the published noise band.
-
-**Negative regression scenario:** with no sensors the persisted pressure equals the observed value and the fixed 0.08 uncertainty path is unchanged.
+**Positive regression:** on paired fixed seeds, installing a soil probe changes a settlement figure (e.g. advised irrigation mm or nitrate credit) relative to the no-sensor arm. **Negative regression:** without a sensor, the baseline settlement is unchanged.
 
 ---
 
-## PAF-07 (Medium) — Information fidelity spending has no committed profitability evidence
+## PA6-03 — Medium (new): imagery prescription is uniform and the zone guard is unreachable
 
-**Where:** `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier`, `src/farmbench/engine/info-subscriptions.ts#subscriptionNoiseMultiplier`, `src/farmbench/tools/registry/info-value.ts#get_value_of_information`; the 120-lens registry `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES` (the v6 persona set has a `v6-paid-weather-service-farmer` lane, not in the committed artifact).
+**Evidence:** `src/farmbench/engine/imagery.ts#imageryAdvice` returns a single field-wide `irrigationFactor`; `#applyImageryPrescription` applies that one factor to every zone. Its `NO_MANAGEMENT_ZONES` branch chooses `managementZones?.length ? managementZones : field.zones`, and `src/farmbench/engine/scenario.ts#buildOpeningStripZonesForField` gives every opening field 2 `zones`, so the guard never fires on a standard opening field. (source-verified)
 
-**Observed:** noise multipliers reach scouting/advice/trial/imagery reads and bounded channels (price advice ±1% on a sale, imagery-derived VRI factors), but nothing calibrates or counterfactually proves the benefit. No information/sensor lens exists in either registry, `get_value_of_information` is descriptive, and the committed reference attempts are all unprofitable. This is the unresolved half of the prior F08-02: "noise is advisory, not priced" remains substantially true for outcomes.
+**Fix:** derive per-zone factors from per-zone imagery/soil readings; check the `managementZones` seam specifically for the precision-grid path so `NO_MANAGEMENT_ZONES` is reachable, and keep it pointing at `soil_test` with `samplingMode:'precision_grid'`.
 
-**Exact fix:** add a committed counterfactual lens (e.g. `info-fidelity-sensor`) to `COUNTERFACTUAL_LENSES` with a priced seam (advice error band or imagery VRI factor) and a documented metric, and extend `get_value_of_information` to publish an explicit expected-value estimate with its assumptions and the settlement channels that actually consume noise.
-
-**Positive regression scenario:** on the fixed lens seed, the careful arm (sensor + delivered price advice) has a strictly positive NAV delta over control.
-
-**Negative regression scenario:** with no sensor coverage the lens delta is exactly zero, so no benefit is invented.
+**Positive regression:** an imagery order whose zones have different moisture produces different zone factors. **Negative regression:** on a field with no management zones, `apply_imagery_prescription` returns `NO_MANAGEMENT_ZONES` with the `soil_test` enabling args.
 
 ---
 
-## PAF-08 (Medium) — Scouting sensor-kind resolution drifts between walk and visit
+## PA6-04 — Medium (new): `install_wildlife_control` is unreachable without a prior scout
 
-**Where:** `src/farmbench/tools/registry/field-work.ts#scout_field` (calls `scoutingSensorMultiplier(..., 'pest', ...)` regardless of the requested focus) versus `src/farmbench/tools/registry/info-economy.ts#scout_field_visit` (hard-coded `focus === 'moisture' ? ['weather_station','soil_probe'] : …`) versus the shared `src/farmbench/engine/info-sensors.ts#sensorKindsForFocus` (`moisture` includes `field_sensor`).
+**Evidence:** `src/farmbench/tools/registry/wildlife.ts` defaults `requireEconomicPayback: input['advisoryOnly'] !== true`. In `src/farmbench/engine/wildlife.ts#installWildlifeControl`, when `field.wildlife` is undefined, observations are undefined, `#targetObservedPressure` returns 0 and `#wildlifeTreatmentDecision` returns `treat: false`, so the purchase fails with `BELOW_ECONOMIC_THRESHOLD` and no `enablingTool`. The engine docs say "scouting or installing a control creates the seam". (source-verified)
 
-**Observed:** the two scouting paths resolve different hardware for the same focus, and the free walk ignores the focus entirely: a moisture walk is priced as a pest read, while a moisture visit omits the rain gauge that the shared table says covers moisture.
+**Fix:** when the seam is absent, return `ENABLING_TOOL_REQUIRED` with `enablingTool: 'scout_wildlife'` (so the retry path is actionable), or allow install with a `scout_first` warning. Include `enablingTool` in the `BELOW_ECONOMIC_THRESHOLD` rejection.
 
-**Exact fix:** call `scoutingSensorMultiplier(info.sensors, focus, field.id, current)` in both handlers.
-
-**Positive regression scenario:** for a moisture focus with a rain gauge installed, both the walk and the visit report the same reduced noise multiplier.
-
-**Negative regression scenario:** a soil probe leaves a pest read's noise multiplier unchanged on both paths.
+**Positive regression:** an unscouted install returns a structured enabling hint naming `scout_wildlife`. **Negative regression:** an install below threshold after a scout returns `BELOW_ECONOMIC_THRESHOLD` with the observed pressure and no ledger entry.
 
 ---
 
-## PAF-09 (Medium) — `run_strip_trial` prices whole-field acres regardless of `stripAcres`
+## PA6-05 — Medium (new): beneficial release double-charges and does not scale lot consumption
 
-**Where:** `src/farmbench/engine/strip-trials.ts#createStripTrialRecord` (`stripTrialCostCents(input.field.acres, …)`), `src/farmbench/tools/registry/info-economy.ts#run_strip_trial`.
+**Evidence:** `src/farmbench/engine/beneficials.ts#releaseBeneficials` computes `costCents = max(1, round(field.acres * profile.costCentsPerAcre))` and posts it even when it decrements a matching `beneficial:*` inventory lot (`consumeBeneficialLot`, one "each" unit regardless of acres; catalog rows are `unit: "each"` at the per-acre price). (source-verified)
 
-**Observed:** `stripAcres` is parsed, validated and stored only on the public `StripTrialState`; cost and owner hours use the full field acres, so a half-field trial pays full price.
+**Fix:** when a lot is consumed, either scale consumption to `ceil(field.acres)` units and skip the cash fee, or keep the cash fee and stop decrementing the lot; align `beneficialInputProductId` and the catalog unit with acres.
 
-**Exact fix:** thread a validated `trialAcres = min(stripAcres, field.acres)` into `createStripTrialRecord` (new input field) and use it for cost/owner hours; refuse `stripAcres > field.acres`.
-
-**Positive regression scenario:** a 20-acre trial on a 40-acre field costs `5,000 + ceil(20 × reps × 40)`.
-
-**Negative regression scenario:** `stripAcres: 60` on a 40-acre field is refused with `VALIDATION_ERROR`.
+**Positive regression:** buy a lot then release on a 100-acre field → total charged once per acre. **Negative regression:** zero lot quantity → `INSUFFICIENT_INVENTORY` with no cash debit.
 
 ---
 
-## PAF-15 (Medium) — Catalog-only varieties get a hash-based trial response
+## PA6-06 — Medium (new): `get_value_of_information` computes no value
 
-**Where:** `src/farmbench/engine/strip-trials.ts#trialYearResult` (looks up `varietiesForCrop(trial.cropId)` only), `src/farmbench/catalog/varieties.ts#selectStripTrialVarieties` (registered ids include catalog SKUs).
+**Evidence:** `src/farmbench/tools/registry/info-value.ts` (`get_value_of_information`, order 85.5) returns sensor/subscription counts, scouting summaries, trial estimates, forecast calibration and a price catalogue. It contains no cost/benefit, expected-loss or ROI arithmetic, despite the tool name. (source-verified)
 
-**Observed:** the booking accepts the union of catalog and engine variety ids, but the yearly response resolves traits only from the engine list. A catalog-only SKU falls into the `stableHash(...) % 21 - 10` ±10% pseudo-response, so the trial reports a synthetic difference unrelated to the variety the agent bought.
+**Fix:** add per-row expected benefit using published costs and fidelity/expected-loss bands (or rename to `get_information_portfolio` and publish `valuationBasis: 'none'`).
 
-**Exact fix:** resolve both variety ids through the same catalog-aware resolver used at booking (persist the trait inputs on the trial record) and return `VARIETY_UNRESOLVED` instead of synthesizing a hash response when traits are unavailable.
-
-**Positive regression scenario:** a trial on two catalog-only SKUs uses their `yieldPotentialFactor` difference.
-
-**Negative regression scenario:** an unknown variety id is refused rather than priced from a hash.
+**Positive regression:** for an installed soil probe, the readout returns an `expectedBenefitCents` and `payback` with an explicit basis. **Negative regression:** for an unmeasured/unsubscribed item it returns `null`, not a fabricated number.
 
 ---
 
-## PAF-10 (Low) — `buy_sensor` reports a field id for farm-wide devices
+## PA6-07 — Low (new): `sensorResidualCents` fallback map misses a kind and under-prices `field_sensor`
 
-**Where:** `src/farmbench/tools/registry/info-economy.ts#buy_sensor` result data.
+**Evidence:** `src/farmbench/engine/info-sensors.ts#sensorResidualCents` maps `field_sensor → rain_gauge`, `soil_probe → soil_moisture_probe`, `weather_station`, `yield_monitor`, but has no `market_terminal` entry (returns 0) and prices every `field_sensor` (including a 42,000¢ `yield_monitor`) at the 18,000¢ rain-gauge cost. Only the fallback in `scoring.ts#sensorCapitalCents` uses it (catalog-matched sensors cost correctly). (source-verified)
 
-**Observed:** `fieldId` in the response echoes the caller's field even when `coverageAcres === null`, while the installed record stores `fieldId: null`.
+**Fix:** map each `SensorKind` (`field_sensor`, `soil_probe`, `weather_station`, `market_terminal`) to its own catalog residual, or return the matched sensor's catalog cost.
 
-**Exact fix:** report `fieldId: fieldScope`.
-
-**Positive regression scenario:** buying a market terminal with `field_id: 'F-001'` reports `fieldId: null` and a field-less installed record.
-
-**Negative regression scenario:** a field sensor reports its field id.
+**Positive regression:** a legacy market-terminal record carries non-zero residual NAV. **Negative regression:** residual never exceeds the purchase cost.
 
 ---
 
-## PAF-11 (Low) — `soil_test` writes cash by subtraction instead of the ledger balance
+## PA6-08 — Low (new): precision-grid submission writes zones before results; work-order description contradicts auto-binding
 
-**Where:** `src/farmbench/tools/registry/field-work.ts#soil_test`.
+**Evidence:** `src/farmbench/tools/registry/field-work.ts` (`soil_test`, line ~1296) calls `precisionGridPrescription` and writes `managementZones` + `prescriptions` into the field immediately, even though `resultsAvailable` is false on submission; reads withhold them, but an earlier test's zones are already overwritten. Also `createFertilizerWorkOrder`/`createIrrigateWorkOrder` call `maybeActivateCropWorkOrder(..., requireRunnable:true)` although the tool descriptions say orders stay proposed until a machine/operator is supplied. (source-verified)
 
-**Observed:** `finance.cashCents: state.finance.cashCents - test.costCents` instead of deriving from the just-posted ledger.
+**Fix:** persist pending zones/prescriptions on the test record and publish them only when `soilTestResultAvailable`; correct the tool descriptions to state that bookings auto-bind (or queue) and do not remain `proposed`.
 
-**Exact fix:** use `accountBalanceCents(ledger, 'cash')` as the other handlers do.
-
-**Positive regression scenario:** cash after the call equals the ledger cash balance.
-
-**Negative regression scenario:** any other cash posting in the same handler cannot cause a drift.
+**Positive regression:** submitting a second precision-grid test while one is pending preserves the previous published zones until the new result is available. **Negative regression:** after availability, the new zones become the published set.
 
 ---
 
-## PAF-12 (Low) — `scout_wildlife` ignores information fidelity
+## Scope notes
 
-**Where:** `src/farmbench/tools/registry/wildlife.ts#scout_wildlife`.
-
-**Observed:** `noiseMultiplier = 1` is hard-coded; a caller value is echoed as ignored. Sensors and subscriptions never improve a wildlife sighting even though they improve pest scouting.
-
-**Exact fix:** thread `scoutingSensorMultiplier`/`scoutingSubscriptionMultiplier` (or explicitly document that wildlife scouting has no fidelity upgrade).
-
-**Positive regression scenario:** an installed field sensor reduces the sighting's error band.
-
-**Negative regression scenario:** without sensors the draw is byte-identical.
-
----
-
-## PAF-13 (Low) — `get_strip_trials` is a renamed duplicate of `get_trial_results`
-
-**Where:** `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries`.
-
-**Observed:** the entry is `...getTrialResults` with a new name and description; it adds no read surface and cannot show the settled seam.
-
-**Exact fix:** either remove the alias or make it the settled-seam reader (see PAF-04).
-
-**Positive regression scenario:** `get_strip_trials` returns the settled status and variety decision.
-
-**Negative regression scenario:** the registry still has exactly one entry per name.
-
----
-
-## PAF-14 (Low) — `get_advice` advertises staged delivery that only some reads provide
-
-**Where:** `src/farmbench/tools/registry/info-advice.ts#get_advice`.
-
-**Observed:** the description says a paid read "stages a signal delivered after the published lag", but `staged` is non-null only for market topics or `source.id === 'paid_weather_service'`. A paid weather read from another source charges cash and hours and returns only the provisional read.
-
-**Exact fix:** stage a pending request for every paid weather-source read (or every paid read), or narrow the description to name exactly which reads stage a signal.
-
-**Positive regression scenario:** a paid frost read from the extension source returns `dueAt`/`signalRef`.
-
-**Negative regression scenario:** the free advisory read stages nothing and charges nothing.
+- No `src/`, tests, catalogs, configuration or `lat.md/` files were modified during this audit.
+- Prior report files in this directory were overwritten; `prior/` and `probes/` (if present) were not touched.
+- No runtime behaviour is claimed.

@@ -9,11 +9,12 @@ import { nextSequenceAfter } from '../../core/ids.ts';
 import { acresToHectares } from '../../core/units.ts';
 import { setPastureAcres } from '../../engine/forage.ts';
 import {
+  checkPaddockAccess,
   checkRotation,
+  GRAZING_ERRORS,
   grazePaddock,
   PADDOCK_REST_DAYS_REQUIRED,
   paddockWaterShare,
-  restPaddock as restGrazingPaddock,
 } from '../../engine/grazing.ts';
 import {
   checkHousingCapacity,
@@ -50,6 +51,7 @@ import {
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { dailyForageAllowanceKgPerHead } from '../../engine/livestock-nutrition.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { stockWaterHeated } from '../../engine/water-operations.ts';
 import { weatherForStateRead } from '../../engine/weather.ts';
 import {
   asRecord,
@@ -63,6 +65,18 @@ import {
 
 function waterHeatedOf(paddock: HousingPaddockState): boolean {
   return paddock.waterHeated === true;
+}
+
+/** Paddock heat, including the standing herd's own installed trough heater. */
+function paddockWaterHeatedFor(
+  state: FarmState,
+  paddock: HousingPaddockState,
+  herd: FarmState['livestock'][number] | undefined,
+): boolean {
+  return (
+    waterHeatedOf(paddock) ||
+    (herd !== undefined && stockWaterHeated(state, herd, state.clock.day))
+  );
 }
 
 /**
@@ -182,7 +196,10 @@ function grazedTodayToday(
   );
 }
 
-function grazingPaddockFor(paddock: HousingPaddockState) {
+function grazingPaddockFor(
+  paddock: HousingPaddockState,
+  waterHeated = waterHeatedOf(paddock),
+) {
   return {
     id: paddock.id,
     acres: paddock.acres,
@@ -195,51 +212,15 @@ function grazingPaddockFor(paddock: HousingPaddockState) {
     residualCm: paddock.residualCm ?? 12,
     parasiteLoad: paddock.parasiteLoad ?? 0,
     fenceOk: paddock.fenceOk ?? true,
-    waterHeated: waterHeatedOf(paddock),
+    waterHeated,
   };
 }
 
 /**
- * Rests a housing-shaped paddock through grazing's `restPaddock`, which uses
- * 7 rest days on the move clock. Without persisted ceiling fields the ceiling
- * anchors at current forage; the crop-year day comes from the move clock,
- * defaulting to mid-season when out of range.
+ * The vacated paddock's rest clock is owned by the nightly
+ * `advancePaddocksNight` tick: vacating must not gift extra rest or decay days
+ * on the day the herd leaves, or a daily rotation clears the 21-day gate early.
  */
-function restHousingPaddock(
-  paddock: HousingPaddockState,
-  clockDay: number,
-): HousingPaddockState {
-  const cropYearDay =
-    Number.isSafeInteger(clockDay) && clockDay >= 1 && clockDay <= 365
-      ? clockDay
-      : 150;
-  const rested = restGrazingPaddock(
-    {
-      id: paddock.id,
-      acres: paddock.acres,
-      forageKgHa: paddock.forageKgHa,
-      forageCeilingKgHa:
-        paddock.forageCeilingKgHa ?? Math.max(1, paddock.forageKgHa),
-      forageCeilingMaxKgHa:
-        paddock.forageCeilingMaxKgHa ?? Math.max(1, paddock.forageKgHa),
-      restDays: paddock.restDays,
-      residualCm: paddock.residualCm ?? 12,
-      parasiteLoad: paddock.parasiteLoad ?? 0,
-      fenceOk: paddock.fenceOk ?? true,
-      waterHeated: waterHeatedOf(paddock),
-    },
-    { days: 7, cropYearDay },
-  ).paddock;
-  return {
-    ...paddock,
-    restDays: rested.restDays,
-    forageKgHa: Math.round(rested.forageKgHa * 1000) / 1000,
-    forageCeilingKgHa: Math.round(rested.forageCeilingKgHa * 1000) / 1000,
-    forageCeilingMaxKgHa: Math.round(rested.forageCeilingMaxKgHa * 1000) / 1000,
-    residualCm: Math.round(rested.residualCm * 1000) / 1000,
-    parasiteLoad: Math.round(rested.parasiteLoad * 1000) / 1000,
-  };
-}
 
 /** Published matrix: free-range vs indoor economics. Read-only. */
 function invokeHerdGuide(state: FarmState): ToolInvocationResult {
@@ -510,6 +491,7 @@ function invokeMoveHerd(state: FarmState, args: unknown): ToolInvocationResult {
           housingId: housing.id,
           housing: seams.housing,
           shelterKind: seams.shelterKind,
+          predatorProofed: housing.predatorProofed === true,
           ...(paddockId.length > 0 ? { paddockId } : {}),
         }
       : herd,
@@ -614,7 +596,8 @@ function invokeFenceCheck(
 /**
  * Rotates a herd onto a rested paddock: destination fence + housing capacity
  * are gated (FENCE_DOWN / HOUSING_FULL); the grazed paddock restarts at
- * restDays 0 with a parasite bump while the vacated paddock rests.
+ * restDays 0 with a parasite bump while the vacated paddock waits for the
+ * nightly rest clock (no instant rest gift).
  */
 function invokeRotatePasture(
   state: FarmState,
@@ -695,7 +678,15 @@ function invokeRotatePasture(
     if (moved.code !== 'OK') return moved;
     next = moved.state;
   }
-  const grazingDestination = grazingPaddockFor(destination);
+  const destinationWaterHeated = paddockWaterHeatedFor(
+    state,
+    destination,
+    found.herd,
+  );
+  const grazingDestination = grazingPaddockFor(
+    destination,
+    destinationWaterHeated,
+  );
   const tMinC = paddockTMinC(state, context);
   const ignoredTMinC =
     typeof input['tMinC'] === 'number' && Number.isFinite(input['tMinC'])
@@ -710,6 +701,17 @@ function invokeRotatePasture(
         herdId,
         paddockId: toPaddockId,
         message: rotation.message,
+        ...(rotation.code === GRAZING_ERRORS.WATER_FROZEN
+          ? { enablingTool: 'heat_paddock_water' }
+          : rotation.code === GRAZING_ERRORS.PASTURE_REST_REQUIRED
+            ? {
+                restDaysShort: Math.max(
+                  0,
+                  PADDOCK_REST_DAYS_REQUIRED - destination.restDays,
+                ),
+                enablingTool: 'end_phase',
+              }
+            : { enablingTool: 'check_rotation' }),
         ...(ignoredTMinC.length === 0 ? {} : { ignoredArgs: ignoredTMinC }),
       },
     };
@@ -724,7 +726,7 @@ function invokeRotatePasture(
         dailyForageAllowanceKgPerHead(found.herd.speciesId) / auPerHead,
       days: 1,
     },
-    { tMinC, waterHeated: waterHeatedOf(destination) },
+    { tMinC, waterHeated: destinationWaterHeated },
   );
   const credited = creditGrazedIntake(
     next,
@@ -743,20 +745,9 @@ function invokeRotatePasture(
     residualCm: Math.round(graze.paddock.residualCm * 1000) / 1000,
     parasiteLoad: Math.round(graze.paddock.parasiteLoad * 1000) / 1000,
   };
-  const nextPaddocks = (next.paddocks ?? [])
-    .map((paddock, paddockIndex) =>
-      paddockIndex === toIndex ? grazed : paddock,
-    )
-    // The vacated paddock rests through grazing's richer restPaddock
-    // (ceiling/parasite/recovery + regrowth), adapted from the
-    // housing-shaped paddock. The destination bout above stays a restart.
-    .map((paddock) =>
-      fromPaddockId.length > 0 &&
-      fromPaddockId !== toPaddockId &&
-      paddock.id === fromPaddockId
-        ? restHousingPaddock(paddock, state.clock.day)
-        : paddock,
-    );
+  const nextPaddocks = (next.paddocks ?? []).map((paddock, paddockIndex) =>
+    paddockIndex === toIndex ? grazed : paddock,
+  );
   const relocatedLivestock = credited.livestock.map((herd, index) =>
     index === found.index
       ? {
@@ -786,7 +777,7 @@ function invokeRotatePasture(
       overgrazed: graze.overgrazed,
       drinkableWaterShare: paddockWaterShare({
         tMinC,
-        waterHeated: waterHeatedOf(destination),
+        waterHeated: destinationWaterHeated,
       }),
       ...(ignoredTMinC.length === 0 ? {} : { ignoredArgs: ignoredTMinC }),
     },
@@ -811,7 +802,13 @@ function invokeCheckRotation(
     typeof input['tMinC'] === 'number' && Number.isFinite(input['tMinC'])
       ? ['tMinC']
       : [];
-  const rotation = checkRotation(grazingPaddockFor(paddock), { tMinC });
+  const standingHerd = state.livestock.find(
+    (candidate) => candidate.paddockId === paddockId,
+  );
+  const waterHeated = paddockWaterHeatedFor(state, paddock, standingHerd);
+  const rotation = checkRotation(grazingPaddockFor(paddock, waterHeated), {
+    tMinC,
+  });
   return rotation.ok
     ? {
         state,
@@ -820,10 +817,10 @@ function invokeCheckRotation(
           paddockId,
           canRotate: true,
           restDays: paddock.restDays,
-          waterHeated: waterHeatedOf(paddock),
+          waterHeated,
           drinkableWaterShare: paddockWaterShare({
             tMinC,
-            waterHeated: waterHeatedOf(paddock),
+            waterHeated,
           }),
           tMinC,
           ...(ignoredTMinC.length === 0 ? {} : { ignoredArgs: ignoredTMinC }),
@@ -836,6 +833,17 @@ function invokeCheckRotation(
           paddockId,
           reason: rotation.code,
           message: rotation.message,
+          ...(rotation.code === GRAZING_ERRORS.WATER_FROZEN
+            ? { enablingTool: 'heat_paddock_water' }
+            : rotation.code === GRAZING_ERRORS.PASTURE_REST_REQUIRED
+              ? {
+                  restDaysShort: Math.max(
+                    0,
+                    PADDOCK_REST_DAYS_REQUIRED - paddock.restDays,
+                  ),
+                  enablingTool: 'end_phase',
+                }
+              : { enablingTool: 'check_rotation' }),
           ...(ignoredTMinC.length === 0 ? {} : { ignoredArgs: ignoredTMinC }),
         },
       };
@@ -889,15 +897,25 @@ function invokeGrazePaddock(
     typeof input['tMinC'] === 'number' && Number.isFinite(input['tMinC'])
       ? ['tMinC']
       : [];
-  const rotation = checkRotation(grazingPaddockFor(paddock), { tMinC });
-  if (!rotation.ok) {
+  // The herd already stands in this paddock, so only the fence/water access
+  // legs gate a stay: the 21-day rest gate is for re-entering a waiting
+  // paddock in rotate_pasture/check_rotation, not for a second day of grazing.
+  const stayWaterHeated = paddockWaterHeatedFor(state, paddock, found.herd);
+  const access = checkPaddockAccess(
+    grazingPaddockFor(paddock, stayWaterHeated),
+    { tMinC },
+  );
+  if (!access.ok) {
     return {
       state,
-      code: rotation.code,
+      code: access.code,
       data: {
         paddockId,
-        reason: rotation.code,
-        message: rotation.message,
+        reason: access.code,
+        message: access.message,
+        ...(access.code === GRAZING_ERRORS.WATER_FROZEN
+          ? { enablingTool: 'heat_paddock_water' }
+          : { enablingTool: 'fence_check' }),
         ...(ignoredTMinC.length === 0 ? {} : { ignoredArgs: ignoredTMinC }),
       },
     };
@@ -909,7 +927,7 @@ function invokeGrazePaddock(
   );
   const auPerHead = auPerHeadForSpecies(found.herd.speciesId);
   const graze = grazePaddock(
-    grazingPaddockFor(paddock),
+    grazingPaddockFor(paddock, stayWaterHeated),
     {
       head: found.herd.head,
       auPerHead,
@@ -917,7 +935,7 @@ function invokeGrazePaddock(
         dailyForageAllowanceKgPerHead(found.herd.speciesId) / auPerHead,
       days: Number.isSafeInteger(days) && days > 0 ? days : 1,
     },
-    { tMinC, waterHeated: waterHeatedOf(paddock) },
+    { tMinC, waterHeated: stayWaterHeated },
   );
   const credited = creditGrazedIntake(
     state,
@@ -1144,7 +1162,7 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       action: 'rotate',
       phase: 'M/A/E',
       description:
-        'Rotate a herd onto a rested paddock (optional housing move). Gates destination fence, capacity, water and the 21-day rest (PASTURE_REST_REQUIRED); grazes down destination forage and rests the vacated paddock.',
+        'Rotate a herd onto a rested paddock (optional housing move). Gates destination fence, capacity, water and the 21-day rest (PASTURE_REST_REQUIRED); grazes down destination forage and vacates the old paddock (nightly rest owns its decay).',
       invoke: (state, args, context) =>
         invokeRotatePasture(state, args, context),
     },
@@ -1158,6 +1176,14 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Read the 21-day rest, fence and water-freeze gates for a paddock before rotating a herd onto it.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          paddockId: { type: 'string' },
+          paddock_id: { type: 'string' },
+        },
+      },
       invoke: (state, args, context) =>
         invokeCheckRotation(state, args, context),
     },

@@ -1,35 +1,28 @@
-# Stage 11 — Ledger, NAV and settlement — tile drainage system
+# Stage 11 — Ledger, NAV and settlement
 
-**Verdict: Partially functional.** Irrigation, install and repair post integer litres/cents once, and a denied irrigation posts no cash. Water rights have a NAV bucket, but installed tile capital has none: the 95,000¢/acre debit to the `structures` ledger account never becomes a `state.structures` entry or a drainage NAV value, so installing tile permanently lowers measured net worth (TD-01). Evidence class: **source-verified**.
+**Stage verdict: Partially functional (source-verified).** Every tile payment
+posts once to integer cents; the annual maintenance has no cash guard, and tile
+capital is now correctly in NAV.
 
-## Complete trace
+## Trace
 
-- **Public tool/action + exact schema:** `irrigate_field` (order 15.1), `winterise_irrigation` (15.15), `manage_water_ops` (105.1), `install_tile` (19), `repair_tile` (60.02), `get_nav_breakdown` (`observability.ts`, order 6.6).
-- **Registration & availability predicate:** each single-registered; `irrigate_field` passes `assertIrrigationOrderGates`; cash guards on install/repair.
-- **Handler:** `field-work.ts#irrigate_field` → `createIrrigateWorkOrder` + shared order gate; `winterise_irrigation` → `createWinteriseIrrigationWorkOrder` (live completion in `registry-work-orders.ts`, `crop-completion.ts`); `manage_water_ops` frost arm → `armFrostProtection`; Night `advanceWaterOpsNight` resolves it via `frostProtectionOutcome` and `frostGuardActiveOn`.
-- **Engine mutation:** `applyIrrigateCompletion` posts `utilities` debit / `cash` credit once when `costCents > 0`, updates `right.usedMl` by integer `volumeMl` and appends one `IRR-<order.id>` event; denied (burst/no-right) paths return state unchanged plus a notice. `advanceWaterOpsNight` uses `frostGuardActiveOn` so a stronger previous-night guard is not overwritten.
-- **Scheduler/Night caller:** work-order settlement (`crop-completion.ts:1770-1773`), Night automation (`labor-system.ts#runNightDomainPasses` → `advanceWaterOpsNight`), Night drainage maintenance (`runNightAutomations` → `advanceDrainageNight`).
-- **Persisted state & invariants:** ledger balanced, `cashCents === accountBalanceCents(ledger,'cash')` (`invariants.ts:247/1235`), `water.rights[].usedMl`, `field.soil.waterMm`; NAV breakdown reconciles (`scoring.ts#reconcileNavBreakdown`).
-- **Observation/alert:** `get_nav_breakdown`, `get_cash_flow_statement`, irrigation event notices/clamp/overapplication, `DRAINAGE_MAINTENANCE`.
-- **Ledger/NAV settlement:** one posting per completed action; **NAV**: `scoring.ts:790-796` structures = `state.structures[]` + `infrastructureAssetNavValueCents` + `manureFacilityNavValueCents`; `waterRights` bucket exists (`:818`) but **no drainage/tile field or producer exists anywhere in `scoring.ts`** (grep for `drainage|tile|waterway` → no matches).
-- **Exact source symbols:** `water-rights.ts#applyIrrigateCompletion#irrigationVolumeLitres#irrigationEnergyCostCents#frostGuardActiveOn`, `water-operations.ts#advanceWaterOpsNight`, `ledger.ts#postLedgerEntry#accountBalanceCents`, `scoring.ts#computeNav#computeDetailedNav#waterRightCapitalCents`, `invariants.ts#assertSummaryInvariants`, `season/attempt.ts#terminalSettlementPosting`.
+| Item | Evidence |
+|---|---|
+| Tile install | one ledger entry debit `structures` / credit `cash` for `round(acres × 95,000)`; rejected installs post nothing | `field-work.ts:1590-1620` |
+| Blowout repair | one ledger entry debit `structures` / credit `cash` for 8% of install; refusals (`NO_BLOWOUT`, `INSUFFICIENT_CASH`) post nothing | `infrastructure.ts:1160-1246` |
+| Annual maintenance | debit `utilities` / credit `cash` on day 1 for `tile + waterway` maintenance, no cash guard | `automation.ts:402-438` |
+| Irrigation | `applyIrrigateCompletion` posts `utilities`/`cash` once for electricity on pumped mm; denied/burst/zero-application paths post nothing; per-unit integer volumes (`irrigationVolumeLitres`, ML) | `water-rights.ts:1916-2085` |
+| Water ops | `manage_water_ops` frost/trough/heater/pivot/winterise actions post their published prices; outlet/block actions cost 0 | `water-operations.ts:748-820`, `tools/registry/water-operations.ts` |
+| Winterise | `winterise_irrigation` / `manage_water_ops action=winterise` books the order through `createWinteriseIrrigationWorkOrder`, which checks cash and posts `WINTERISATION_COST_CENTS` (6,000 ¢) at booking; `applyWinteriseCompletion` only stamps `winterisedYearIndex`/`winterisedDay` | `tools/registry-work-orders.ts:2684-2770`, `water-rights.ts:1232-1254` |
+| Tile NAV | `fieldTileValueCents` = `installCostPerAcre × acres × condition × (effective/design)`, included inside `structures` in `collectRawSums` | `scoring.ts:823-845, 883-895, 1049` |
+| Water rights NAV | `waterRightCapitalCents` in NAV | `scoring.ts:417, 917` |
+| Invariants | `assertDrainageState` registered and run at every phase boundary | `state/invariants.ts:153` |
 
-## Evidence matrix
+## Findings
 
-| Gate | Status | Source evidence | Evidence class |
-|---|---|---|---|
-| Exposed | Pass | Ledger/NAV tools registered | source-verified |
-| Reachable | Pass | No hidden prerequisites for reads; settlement reachable via work orders | source-verified |
-| Executed | Pass | One `postLedgerEntry` per success; denied irrigation posts nothing | source-verified |
-| Effective | Pass | Rights usage and cash/ledger actually change; `PIPE_BURST_ACTIVE` blocks before accounting | source-verified |
-| Observable and recoverable | Pass | Nav breakdown, cash flow, notices with enabling tools | source-verified |
-| Settled and durable | **Partial** | Cash/ledger invariants hold, but tile capital is expensed with no offsetting asset — NAV understates the farm after install (TD-01) | source-verified |
-| Repeatable and economical | **Partial** | Blowout repair re-debits structures with no asset write-up; no tile NAV bucket to write down (TD-01) | source-verified |
-
-## Findings at this stage
-
-- TD-01 (High) — installed tile capital absent from NAV; 95,000¢/acre permanently reduces net worth with no asset credit.
-
-## Resolved since prior audit
-
-- Water rights already have a NAV bucket (`waterRights`), so the gap is tile-specific; `applyWinteriseCompletion` has live callers (doc drift refuted). Both source-verified.
+- **F-05 (Medium)** — the annual drainage maintenance ledger posting is
+  unconditional: `advanceDrainageNight` posts `annualMaintenanceCents` even when
+  `state.finance.cashCents` is lower, driving cash negative with no
+  uncovered-obligation record (TD-04). All other tile-affecting charges
+  (`install_tile`, `repair_tile`) do check cash.
+- **F-04 (Medium)** — see stage 5: inspection stamps are not moved.

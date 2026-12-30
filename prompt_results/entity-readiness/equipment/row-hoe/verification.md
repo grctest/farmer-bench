@@ -1,55 +1,132 @@
-# Verification — The row hoe (`row_hoe`)
+# Verification
 
-## Evidence classes used
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/`
+tree. No runtime probe was run; no `bun test` and no live provider call.
 
-Every material claim in this pack is labelled with one class:
+## Recorded probe configuration (not executed)
 
-| Class | Used for here |
+| Field | Value |
 |---|---|
-| **source-verified** | Registry entries, handlers, engine math, gates, constants, Night callers, ledger/scoring/invariants — read directly from current `src/`. |
-| **committed-artifact** | `equipment.json` `row_hoe` row and published constants with a checked-in basis. |
-| **runtime-probed** | **Nothing.** No dispatcher run was executed. |
-| **historical** | Prior report IDs and prompt-note caveats (HOE-01, WEED-01, RH-COLD-CAP, COMMON-*), treated as leads only. |
+| Fixed seed | `row-hoe-audit-1` (planned only, not run) |
+| Ruleset | `standard` (`configId: 'standard'`) |
+| Opening scenario | `src/farmbench/engine/scenario.ts`: 40-acre field `F-001`, opening fleet, 10,000,000¢ cash |
+| Horizon | 365 crop days (1,460 phase ticks) |
 
-## Persona and non-probe declaration
+## Source symbol anchors (42)
 
-- **Seed:** `row-hoe-audit-seed-2026` (recorded for the persona; not executed).
-- **Ruleset:** `realism_v1` (`engine/run-config.ts#rulesetId`).
-- **Opening scenario:** standard 365-day farm with no `row_hoe` in the opening fleet; buy/lease one and run inter-row weed passes on a row crop.
-- **Horizon:** 365 days / 1,460 phase ticks / four phases per day.
+| Anchor | File | Symbol | Exported |
+|---|---|---|---|
+| `catalog/equipment.ts#parseEquipmentCatalog` | yes | yes | yes |
+| `catalog/equipment.ts#EQUIPMENT_OPERATIONS` | yes | yes | yes |
+| `tools/registry/machinery.ts#machineryToolEntries` | yes | yes | yes |
+| `engine/equipment-acquisition.ts#buyMachine` | yes | yes | yes |
+| `engine/equipment-acquisition.ts#leaseMachineCostCents` | yes | yes | yes |
+| `engine/machinery.ts#checkMachineConfigure` | yes | yes | yes |
+| `engine/machinery.ts#applyMachineWear` | yes | yes | yes |
+| `engine/machinery.ts#weatherWearMultiplier` | yes | yes | yes |
+| `engine/machinery.ts#breakdownHazard` | yes | yes | yes |
+| `engine/machinery.ts#machineWorkRateFactor` | yes | yes | yes |
+| `engine/machinery.ts#machineGrounded` | yes | yes | yes |
+| `engine/machinery.ts#machineFuelBurnL` | yes | yes | yes |
+| `engine/machinery.ts#machineHoursUntilService` | yes | yes | yes |
+| `engine/machinery.ts#repairDowntimeDays` | yes | yes | yes |
+| `engine/machinery.ts#repairQuoteCents` | yes | yes | yes |
+| `tools/registry/machinery-repair.ts#repairToolEntries` | yes | yes | yes |
+| `engine/machinery.ts#resaleValueAtCondition` | yes | yes | yes |
+| `engine/machinery.ts#auctionRealisedGrossCents` | yes | yes | yes |
+| `engine/machinery.ts#coldStartFailureRisk` | yes | yes | yes |
+| `engine/machinery.ts#machineColdExposureLossPct` | yes | yes | yes |
+| `engine/machinery-system.ts#applyMachineLayUp` | yes | yes | internal helper (called by Night) |
+| `engine/machinery-system.ts#createMachinerySystem` | yes | yes | yes |
+| `engine/machinery-system.ts#runScheduledMaintenance` | yes | yes | internal helper (called by Night) |
+| `engine/machinery-system.ts#applyCalibrationConsequences` | yes | yes | internal helper (called by Night) |
+| `engine/calibration.ts#CALIBRATION_KINDS` | yes | yes | yes |
+| `engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` | yes | yes | yes |
+| `engine/crop-operations.ts#applyFieldOperationCompletion` | yes | yes | yes |
+| `engine/crop-completion.ts#applyCropWorkOrderCompletion` | yes | yes | yes |
+| `tools/registry/machinery-configure.ts#configureMachineToolEntry` | yes | yes | yes |
+| `tools/registry.ts#exportToolSchemas` | yes | yes | yes |
+| `engine/observe.ts#buildObservation` | yes | yes | yes |
+| `engine/tick.ts#runTick` | yes | yes | yes |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | yes |
+| `engine/scoring.ts#scoreFarmRun` | yes | yes | yes |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes |
+| `engine/machinery.ts#COLD_START_UPSET_PCT` | yes | yes | yes |
+| `engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | yes | yes |
+| `tools/registry/machinery-logistics.ts#lay_up_machine` | yes | yes | provider-visible tool name (not a top-level function) |
+| `engine/pests.ts#pestTreatmentChargeCents` | yes | yes | yes |
+| `tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes |
+| `engine/machinery-system.ts#applyMachineOdometer` | yes | yes | internal helper (called every phase) |
+| `tools/registry/machinery-auction.ts#auctionToolEntries` | yes | yes | yes |
 
-The operator forbade tests and live model calls, and the optional fixed-seed public-dispatcher probe was **skipped**. No `bun test`, no full check chain, no CI check and no live model provider were run. **Runtime behavior was not re-probed**; source-derived arithmetic can establish a defect or an impossibility, but this pack never claims a dispatcher path succeeds.
+Summary: 42/42 anchors resolve to a present file and symbol; 5 are intentionally
+internal helpers wrapped by the public tools/Night pass.
 
-## Sources inspected (source-first)
+## Source files cited
 
-Design corpus (non-test Markdown directly under `lat.md/`, excluding `tests/**` and `.cache/**`), plus root `README.md` and `CHANGELOG.md`. Emphasis: `machinery-labor.md`, `scheduler.md`, `crops.md`, `crop-operations.md`, `land-water.md`, `weather.md`, `finance.md`, `events-markets.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `catalog-*.md`, `scoring.md`, `invariants.md`, `state-model.md`, `state-seams.md`, `simulation.md`, `design-decisions.md`, `error-model.md`, `runner-internals.md`, `season-workflows.md`, `engine-support.md`, `finance-night.md`. `plans/` and `deferred/` were not used to establish status.
+- `src/farmbench/catalog/equipment.ts`
+- `src/farmbench/catalog/data/equipment.json`
+- `src/farmbench/engine/application-constraints.ts`
+- `src/farmbench/engine/calibration.ts`
+- `src/farmbench/engine/crop-completion.ts`
+- `src/farmbench/engine/crop-operations.ts`
+- `src/farmbench/engine/equipment-acquisition.ts`
+- `src/farmbench/engine/fuel-pricing.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/machinery-system.ts`
+- `src/farmbench/engine/machinery.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/pests.ts`
+- `src/farmbench/engine/scheduler/index.ts`
+- `src/farmbench/engine/scheduler/machine-capability.ts`
+- `src/farmbench/engine/scheduler/work-orders.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/soil.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/workforce.ts`
+- `src/farmbench/runner/dispatcher.ts`
+- `src/farmbench/tools/input-schema-fallbacks.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/registry/machinery.ts`
+- `src/farmbench/tools/registry/machinery-auction.ts`
+- `src/farmbench/tools/registry/machinery-configure.ts`
+- `src/farmbench/tools/registry/machinery-logistics.ts`
+- `src/farmbench/tools/registry/machinery-repair.ts`
+- `src/farmbench/tools/registry-work-order-activation.ts`
+- `src/farmbench/tools/registry-work-orders.ts`
 
-Code traced, in dispatcher order:
+## `lat.md` references
 
-- `catalog/equipment.ts#parseEquipmentCatalog`, `#EQUIPMENT_OPERATIONS`, `catalog/data/equipment.json` (`row_hoe` row).
-- `tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#exportToolSchemas`, `#fallbackInputSchema`; `tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `#handlerArgSurfaceFor`; `tools/registry-types.ts#TOOL_ARG_ALIASES`.
-- `runner/dispatcher.ts#invokeToolCore` (`normalizeToolArgKeys`, `validateToolArgs`, post-call `assertStateInvariants`); `runner/tool-validation.ts`.
-- `tools/registry/machinery.ts#machineryToolEntries` (`buy_machine`, `lease_machine`, `sell_machine`, `get_machinery_status`); `engine/equipment-acquisition.ts#buyMachine`, `#leaseMachineCostCents`.
-- `engine/machinery.ts` wear/rate/hazard/grounding/fuel/cold/resale/auction helpers and `#checkMachineConfigure`, `#applyMachineWear`, `#weatherWearMultiplier`, `#breakdownHazard`, `#machineBreakdownProbability`, `#machineWorkRateFactor`, `#machineGrounded`, `#machineFuelBurnL`, `#fuelBurnAgainstReserve`, `#dieselQuoteCentsPerL`, `#repairQuoteCents`, `#repairDowntimeDays`, `#machineRepairQuote`, `#resaleValueAtCondition`, `#realisticResaleValueCents`, `#auctionRealisedGrossCents`, `#auctionSettlement`, `#coldStartFailureRisk`, `#machineColdExposureLossPct`, `#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`.
-- `engine/machinery-system.ts#createMachinerySystem` and its Night passes (`applyCalibrationConsequences`, `applyMachineOdometer`, `runScheduledMaintenance`, `applyMachineLayUp`, `applyMachineColdExposure`, `applyFuelReserveNotices`).
-- `tools/registry/machinery-configure.ts`, `machinery-repair.ts`, `machinery-logistics.ts#lay_up_machine/#refuel`, `machinery-auction.ts#auctionToolEntries`.
-- `engine/scheduler/work-orders.ts#activateWorkOrder`, `#WORK_ORDER_OPERATIONS`; `engine/scheduler/machine-capability.ts#machineCapabilityVerdict`; `engine/scheduler/capacity.ts#capacityResourcesForState`; `engine/scheduler/index.ts#runScheduler`, `#operatorQualifiedForOperation`; `tools/registry-work-order-activation.ts#activateOperationWorkOrder`; `tools/registry-work-orders.ts#createOperationWorkOrder`, `#resolveOperationSeams`.
-- `engine/application-constraints.ts#weedToolDecision`, `#weedToolForOrder`, `#weedPassTimingOutcome`, `#mechanicalSeedbankAfter`, `#weedPassChargeCents`, `#resistanceStampAfterPass`; `engine/crop-operations.ts#applyFieldOperationCompletion`, `#weedResistanceForOrder`, `#applySprayWorkOrder`; `engine/crop-completion.ts#applyCropWorkOrderCompletion`; `engine/agronomy.ts`, `engine/agronomy-charges.ts`, `engine/pests.ts#pestTreatmentChargeCents`.
-- `engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`; `engine/soil.ts#isTrafficable`, `#soilTrafficabilityReason`; `engine/observe.ts#buildObservation`, `engine/observe-views.ts` (weed/trafficability readouts).
-- `engine/tick.ts#runTick`; `engine/ledger.ts#postLedgerEntry`; `engine/scoring.ts#scoreFarmRun`; `engine/state/invariants.ts#assertStateInvariants`; `engine/transaction-friction.ts#appraisalResaleCents`.
+| Reference | Resolved |
+|---|---|
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/machinery-labor.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/crops.md` | yes |
+| `lat.md/crop-operations.md` | yes |
+| `lat.md/land-water.md` | yes |
+| `lat.md/weather.md` | yes |
+| `lat.md/finance.md` | yes |
+| `lat.md/events-markets.md` | yes |
+| `lat.md/tool-domains.md` | yes |
 
-## Probes
+## Runtime claims
 
-None. No seeded dispatcher probe, no test command and no live model provider. The optional fixed-seed probe called for in the prompt was skipped per the operator instruction; all dynamic judgments are `not re-probed`.
+- No `runtime-probed` claim appears anywhere in this report.
+- Every behavioural assertion is `source-verified`; the arithmetic derivations
+  (for example `machineWorkRateFactor(58) = 0.86`) are source-derived from the
+  published formulas.
 
-## Limits
+## Summary
 
-- Source inspection proves registration, wiring, arithmetic and single-authority settlement; it cannot prove that a seeded 365-day dispatcher path reaches terminal state without harness faults.
-- Economic figures are arithmetic on current catalog/engine constants (used-unit NAV, prices, fees, multipliers), not a measured profitable season.
-- Prior report files and prompt-note caveats were read only as historical leads; current status was re-derived from `src/` and `lat.md/` as instructed.
+- Anchors checked: 42
+- Missing anchors: 0
+- `lat.md` references unresolved: 0
+- Runtime probes: not performed
+- Overall verdict: **Partially functional** (technical support), economic
+  result not verified.
 
-## Outcome of this verification
-
-Open: **Medium 3** (RH-USED-NAV, HOE-01, WEED-01), **Low 1** (RH-DRY-ENABLER). Critical/High: none. Overall verdict **Partially functional**; technical support source-proven, economic viability not established. See [findings-and-fixes.md](findings-and-fixes.md) for exact fixes and regression scenarios, including the resolved-since-prior-audit ledger.
-
-Back to the [pack index](README.md).

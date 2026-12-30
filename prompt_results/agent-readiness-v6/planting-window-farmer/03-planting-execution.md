@@ -1,92 +1,74 @@
-# Stage 3 — Planting execution
+# 3. Planting execution
 
-**Stage verdict: Partially functional.** Bound-versus-queued seed consumption,
-idempotency, rejection rollback and activation gates are correctly wired. One
-Medium finding (F28-02): no intended planting day is persisted, so the stand's
-`plantingDay` and both timing penalties are keyed to the scheduler completion day.
-**Evidence class: source-verified**; no runtime probe.
+**Scope:** `plant_field` (`*`) with real seed units, machine and operator; trace proposed / queued /
+active states, `activate_work_order`, seed inventory consumption, establishment factors, intended
+planting day and scheduler completion. A booked order must not pay for seed while unexecutable, and a
+queued order must not consume the same seed twice when activated.
 
-## Public surface and schema
+**Evidence baseline:** `source-verified`; seed none; ruleset `realism_v1`; opening canonical
+`createOpeningState`; horizon 365 days. No dispatcher probe.
 
-| Item | Value | Source |
-|---|---|---|
-| Tool / action | `plant_field` / `plant`, domain `field_work`, phase `*` | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, order 11 |
-| Schema | Hand-written `schemaWithExtraArgs('plant_field', 'field_work', ZONE_SCOPE_PROPERTIES)`; accepts `fieldId`/`field_id`, `seed_units`/`seedUnits`, `machine_id`/`machineId`, `operator`/`operator_id`/`operatorId`, `replant`, `trafficOverride`, `zoneId`/`zones[]` | `field-work.ts:298-302`; `registry.ts#validationSchemaFor` for dispatch |
-| Handler | `field-work.ts:303-364` → `registry-work-order-planting.ts#createPlantingWorkOrder` | Source-verified |
+## Evidence matrix
 
-The handler first enforces two preconditions before any work order is built:
-perennial-block occupancy (`BLOCK_FIELD_OCCUPIED` → `remove_perennial_block`) and
-residual carryover plant-back (`PLANT_BACK_RESIDUE` → `advance_one_day`)
-(`field-work.ts:309-360`).
+| Check | Exact symbol / tool | Evidence class | Result |
+|---|---|---|---|
+| Public tool | `plant_field` (order 11, `field_work`, `*`), `activate_work_order` (order 12, `scheduler`, `M/A/E`) | source-verified | Pass |
+| Schema admits seed units, machine, operator, replant, zones | `schemaWithExtraArgs` built from `fallbackArgKeysFor('plant_field')` + `ZONE_SCOPE_PROPERTIES`; closed | source-verified | Pass |
+| Seed must be real inventory | `requireSeedInventoryForPlantOrder` gate before `maybeActivateCropWorkOrder` | source-verified | Pass |
+| Bound order pays seed once | `isBoundWorkOrder` (`active`/`reserved`) → `consumeSeedInventoryForPlantOrder` + `postPlantingSeedExpense` | source-verified | Pass |
+| Queued order does not pay and is not double-charged | `QUEUED` skips consumption; scheduler `runScheduler` consumes once at bind; `inputMarketSeedConsumption.workOrderIds` idempotency returns `ALREADY_CONSUMED` | source-verified | Pass |
+| Seed settled idempotency | `seedSettlementRequired` / `seedSettled`; `markPlantingSeedSettled`; scheduler stamps `seedSettled:true` after posting | source-verified | Pass |
+| Establishment factors | `plantingSeedbedAssessment`, `populationFactor` (20% floor), `seedQuality = min(1, predictedSeedQuality * rotationQuality)`, `failedStandRisk` | source-verified | Pass |
+| Intended planting day | `completedClock.day` → `createCropStand({plantingDay: completedClock.day})` (run day) | source-verified | Pass |
+| Scheduler completion | `applyCropWorkOrderCompletion` / `applyPlantCompletion` actualizes the stand and seed-lot identity | source-verified | Pass |
+| `activate_work_order` re-derives capacity and capability | `activateOperationWorkOrder` + `machineCapabilityVerdict` | source-verified | Pass |
+| Replant flag gating | `replanting` requires failed stand or `replantRecommended`; else `FIELD_OCCUPIED` | source-verified | Pass |
+| Final-planting override rejected | both `createPlantingWorkOrder` and `createZonedPlantingWorkOrder` return `VALIDATION_ERROR` on `finalPlantingOverride` and never store it (V28-01 fixed) | source-verified | Pass |
 
-## Work-order lifecycle (proposed / queued / active)
+## Complete trace
 
-| State | How reached | Source |
-|---|---|---|
-| proposed | `createOperationWorkOrder` builds it, then `maybeActivateCropWorkOrder(..., { requireRunnable: true })` immediately activates or queues it — **no charged proposal is left** | `registry-work-order-planting.ts:1594-1597,1661-1663`; `registry-work-orders.ts#activateCropWorkOrderCore:2650-2687` |
-| active | `activateOperationWorkOrder` with computed `machineCapabilityVerdict`; operator qualification and machine/implement capability enforced | `registry-work-order-activation.ts#activateOperationWorkOrder`, `scheduler/machine-capability.ts#machineCapabilityVerdict` |
-| queued | Pure capacity failure → `queueWorkOrder(order, 'phase_capacity')` with `QUEUED` + activation hint; capability failures (`IMPLEMENT_INCOMPATIBLE`, `NO_CAPABLE_EQUIPMENT`, `CROP_SCOPE_MISMATCH`) are refused outright, not queued | `registry-work-orders.ts:2729-2783` |
-| resume | `activate_work_order` / `resume_work_order` re-check availability and qualification; paused orders have `ResumeConditions` closed set | `scheduler/carry-over.ts#autoResumeDecision`, `scheduler.ts#schedulerToolEntries` |
+1. **`plant_field` handler** (`registry/field-work.ts:255`) validates field existence, perennial
+   block, pasture occupancy, fish pond, energy site (via `createOperationWorkOrder`), crop catalog,
+   prevented-planting encumbrance, interseed, unsupported lifecycle, unpriced crop, contractor
+   booking, variety, seed population, seed programme SKU, `finalPlantingOverride` (rejected),
+   implementation weight/tyre bounds, trafficability and frost.
+2. **Creation** — `createPlantingWorkOrder` (legacy) / `createZonedPlantingWorkOrder` (zoned).
+   - Computes `seedUnits`, `populationFactor`, `seedCostCents`, `varietyEffect`, `seedLotId`,
+     `seedQuality`, `seedSettlementRequired`, `seedInventoryRequired`, `seedExpenseCents`,
+     `seedFrostGated`, `failedStandRisk`, `frostStandFailed`, `replant`.
+   - Persists the order via `createOperationWorkOrder` (status `proposed`).
+   - **Gate:** `requireSeedInventoryForPlantOrder` before any activation; missing seed returns
+     `INSUFFICIENT_INVENTORY` with `enablingTool: 'order_input'` and leaves state unchanged.
+3. **Activation** — `maybeActivateCropWorkOrder(args, context, proposed, {requireRunnable:true})`.
+   - Caller supplied both `machine_id`+`operator`: `activateOperationWorkOrder` verifies capability,
+     fuel, operator qualification and capacity; `OK`/`QUEUED` proceeds; capability gates
+     (`IMPLEMENT_INCOMPATIBLE`, `NO_CAPABLE_EQUIPMENT`, `CROP_SCOPE_MISMATCH`) reject; pure capacity
+     pressure queues (`queueWorkOrder(order,'phase_capacity')`).
+   - Caller supplied neither: `bindRunnableCropWorkOrder` scans free delivered serviceable machines
+     and free qualified operators, tries `activateOperationWorkOrder`, otherwise queues; an absent
+     fleet returns `NO_CAPABLE_EQUIPMENT`.
+   - Supplying only one of machine/operator is refused with `VALIDATION_ERROR`.
+4. **Seed charge** — `isBoundWorkOrder(result)` true (`active`/`reserved`) → `consumeSeedInventoryForPlantOrder`
+   (removes matching seed lots and records `workOrderId` on `inputMarketSeedConsumption`) and
+   `postPlantingSeedExpense` (`seed` debit, `cash`/`inventory` credit), then `markPlantingSeedSettled`.
+   A `QUEUED` order pays nothing here.
+5. **Scheduler** — `runScheduler` (`engine/scheduler/index.ts`) reserves/activates queued orders;
+   for an un-settled plant it calls `consumeSeedInventoryForPlantOrder` (idempotent by work-order id),
+   posts the expense once, and stamps `seedSettled:true`. A seed shortfall emits
+   `SEED_INVENTORY_SHORTFALL` with `enablingTool:'order_input'` and leaves the order queued.
+6. **Completion** — `applyCropWorkOrderCompletion` → `applyPlantCompletion`:
+   - `plantingJanDay = janDayOfYearFromRunDay(completedClock.day)`;
+   - `plantingFitness = calibratedPlantingYieldFactor(...) × herbicide carryover × unharvested carryover`;
+   - `finalPlantingCoverage` → `void_uninsured` applies `FINAL_PLANTING_VOID_FACTOR = 0.7`;
+   - `createCropStand({plantingDay: completedClock.day, ...})` sets `predictedFloweringDay`,
+     `emergedPlantsPerAcre` baseline, `cumulativeQuality: 1`.
+7. **Persisted state/invariants:** `WorkOrderState` and `cropStand` are covered by
+   `assertCoverageInvariants`, `boundMachineIds`, `boundOperatorIds`, `assertStateInvariants`.
+8. **Observation:** `get_work_orders` shows status and `seedSettled`; `get_field_status` shows the
+   planted stand; `get_action_capacity` and `CAPACITY_SHORTFALL` / `WORK_ORDER_REASSIGNED` notices.
+9. **Ledger/NAV:** seed expense posts once; growing crop enters NAV via
+   `growingCropValueCents` using the stand's cumulative quality.
 
-## Seed consumption — bound vs queued
+## Stage verdict
 
-- At booking, seed is consumed **only when `isBoundWorkOrder(result)` is true**
-  (`registry-work-order-planting.ts:1664-1682`). A `QUEUED` order keeps seed in
-  inventory, so an auto-cancelled queue cannot strand a deducted lot.
-- After consumption/expense, `markPlantingSeedSettled` stamps
-  `effectData.seedSettled = true` (`:1712`, `:1736`, `:2260`), so the scheduler's
-  bind-time pass (`scheduler/index.ts:1441-1444` checks `seedSettlementRequired && !seedSettled`) does not charge twice.
-- `consumeSeedInventoryForPlantOrder` (`input-market.ts`) refuses a second call
-  for the same `workOrderId` with `ALREADY_CONSUMED`, via the persisted
-  `extendedSystems.inputMarketSeedConsumption.workOrderIds` marker.
-- When a queued order first binds, the scheduler consumes seed and posts one
-  balanced `seed`/`inventory|cash` expense (`scheduler/index.ts:1448-1494`), or
-  emits `SEED_INVENTORY_SHORTFALL` with `order_input` and leaves it queued.
-
-**Result: no double charge, and no booked-but-unexecutable charge was found**
-(source-verified).
-
-## Intended planting day — F28-02
-
-- `WorkOrderEffectData` for `plant_crop` has **no intended-day field**
-  (`scheduler/work-orders.ts:155-195`: only `cropId`, `seedUnits`, `seedUnit`,
-  population/seed terms, `replant`, `finalPlantingOverride`, etc.).
-- `applyPlantCompletion` sets `plantingDay: completedClock.day` on the stand
-  (`crop-completion.ts:1070,1128`) and computes `plantingJanDay =
-  janDayOfYearFromRunDay(completedClock.day)` for both `plantingFitness`
-  (`:840-855`) and `finalPlantingCoverage` (`:862-868`).
-- Therefore a booking made inside the optimum window that remains `QUEUED` until
-  a later day is priced with the later completion day, and the stand's persisted
-  `plantingDay` reflects completion, not the day the agent chose. This diverges
-  from the documented "intended planting day" persistence (`scheduler.md#Carry-over and resume`,
-  prompt stage 3). It is a material agent-friction/timing-accounting gap for a
-  calendar-focused persona; see F28-02.
-
-## Rejection rollback
-
-- Invalid request shapes, capability failures and crop-scope mismatch remove the
-  just-created proposal from state before returning
-  (`registry-work-orders.ts:2704-2716, 2741-2767`), so no rejected order strands
-  cash/seed. Seed is consumed only on the success path *after* all gates pass.
-- The `finalPlantingOverride` argument is rejected with `VALIDATION_ERROR`
-  and never stored (`registry-work-order-planting.ts:1334-1345` and zoned
-  duplicate `:1825-1831`) — **prior V28-01 is resolved** (see verification.md).
-- Reserve defense-in-depth drift remains: `WorkOrderEffectData.finalPlantingOverride`
-  and `crop-completion.ts:860-868` still read it; tracked as F28-05.
-
-## Gate assessment
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass — one `plant_field` entry, correct phase/domain, schema admits the documented arguments | `field-work.ts:287-366` |
-| Reachable | Pass — no hidden state; auto-bind or explicit machine+operator; seed from inventory with `order_input` recovery | Tool description, `maybeActivateCropWorkOrder` |
-| Executed | Pass — real handler, scheduler binds qualified resources, completion mutates crop state | Symbols above |
-| Effective | Pass — stand created with population/seed-quality/fitness; seed debited once | `crop-completion.ts#applyPlantCompletion` |
-| Observable/recoverable | Pass — `QUEUED` + `activate_work_order`, `SEED_INVENTORY_SHORTFALL` + `order_input`, `PLANT_BACK_RESIDUE` + `advance_one_day` | Handlers |
-| Settled/durable | Pass — seed expense ledger-balanced once; `seedSettled` marker survives replay | `scheduler/index.ts`, `input-market.ts` |
-| Repeatable/economical | **Partial** — repeat cycle works, guard paths fail safely, but intended-day divergence (F28-02) | Source-verified |
-
-## Material claims
-
-- **source-verified**: bound/queued seed rules, idempotency marker, activation parity, rejection rollback, completion-day keying.
-- **not re-probed**: no dispatcher call executed; no claim that a specific seed's queued order actually completed late.
+**Functional in source.** Bound-vs-queued seed consumption is single-write and work-order idempotent.

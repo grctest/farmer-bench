@@ -1,56 +1,28 @@
 # Stage 5 — Task assignment, review and delegation
 
-Persona/seed: co-op representative, `farmbench-audit-coop-01`, `standard`, default opening farm, 365-day/4-phase horizon. Method: source-only; no runtime probe.
+**Verdict:** Partially functional · **Evidence class:** source-verified · **Runtime probe:** not performed
 
-## Requirement
+## Scope
 
-Verify a `coop_contract` delivery validates counterparty, commodity, quantity and standing before mutating state; `ORG_OWNER_ID` governs who may commit the farm; a rejected delivery rolls back without moving inventory or minting a premium; alias keys normalise; no caller-supplied premium overrides contract truth.
-
-## Gate assessment
-
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | source-verified |
-| Reachable | Pass | source-verified |
-| Executed | Pass (validation) | source-verified |
-| Effective | Partial | source-verified (COOP-M6, COOP-M7) |
-| Observable and recoverable | Pass | source-verified |
-| Settled and durable | Pass (structure) | source-verified |
-| Repeatable and economical | Partial | source-verified |
-
-## End-to-end trace
-
-- **Public tool/action and schema.** `deliver_to_coop` (`domain: 'community'`, `action: 'deliver_to_coop'`, `phase: 'M/A/E'`, generated schema admits `lotId`/`lot_id`, `bushels`/`quantity` through description-derived keys and alias expansion). `normalizeToolArgKeys`/`aliasExpandedSchema` admit snake/camel spellings; dispatcher `validateToolArgs` runs on normalized args.
-- **Registration and availability predicate.** `communityToolEntries` order 84.5; no hidden state predicate. Membership is a handler-level precondition (`PRECONDITION_FAILED` + `enablingTool: 'join_coop'` when `state.extendedSystems.coop === undefined`).
-- **Handler validation order** (`community.ts#deliver_to_coop` lines 518–747): lot lookup / `UNKNOWN_LOT`; `unit === 'bu'` / `VALIDATION_ERROR`; `bushels` finite, >0, ≤ lot.quantity / `INSUFFICIENT_INVENTORY`; membership / `PRECONDITION_FAILED`; `counterpartyKind(COOP_DELIVERY_BUYER_ID) === 'coop_buyer'` / `WRONG_COUNTERPARTY`; `#buyerStandingBlock` / `BUYER_SUSPENDED`; `#neighbourSaleBlock` / food-safety codes; severe-moisture gate / `ELEVATOR_REJECTED`; capacity / `SLOT_FULL`; positive quote / `INVALID_SALE`. Caller `standing`/`premium`/`price`/`priceCentsPerBu` → `ignoredArgs`.
-- **Engine mutation.** Only after all gates: `sellSpotLot` consumes the lot and posts cash; `postLedgerEntry` posts patronage cash + equity; `mirrorNeighbourStanding` moves neighbour standing/reputation; `coop.deliveredBushels`/`patronizedBushels`/equity increment; booking removed.
-- **Scheduler/Night caller.** None for the delivery action itself (synchronous); Night `applyDeliveryWindowMisses` handles unfulfilled bookings.
-- **Persisted state and invariants.** Dispatcher commits `result.state` only after `assertStateInvariants` and `assertNoCatalogReferences`; rejection envelopes keep `state` unchanged and expose `stateHashBefore` when no mutation occurred.
-- **Observation/alert.** Result data includes `counterpartyKind`, `standingBand`, `premiumEligible`, `ignoredArgs`, `coopEquity`, `enablingTool` hints on refusals.
-- **Ledger/NAV settlement.** `buildSettlementTicket` + `sellSpotLot` + two patronage postings, all balanced; `postLedgerEntry` rejects unbalanced entries; cash recomputed from `accountBalanceCents`.
-- **Exact source symbols.** `community.ts#deliver_to_coop`, `#mirrorNeighbourStanding`, `#neighbourSaleBlock`; `dispatcher.ts#invokeToolCore` (validation, invariants, rejection), `#assertSourceDerivedArgs`; `registry-types.ts#normalizeToolArgKeys`; `negotiation.ts#counterpartyKind`; `delegation.ts#ORG_OWNER_ID`, `#canSupervise` (only used by `#donate`); `lender.ts#lienSaleGuard`, `#lienSaleStatusForLot` (absent from `deliver_to_coop`).
+Verify a `coop_contract` delivery validates counterparty, commodity, quantity and standing before mutating state; that `ORG_OWNER_ID` governs who may commit the farm; rejected deliveries roll back; aliases normalize; caller premium cannot override contract truth.
 
 ## Evidence matrix
 
-| Claim | Class | Source | Result |
-|---|---|---|---|
-| Counterparty validated before mutation | source-verified | `counterpartyKind(...) !== 'coop_buyer'` → `WRONG_COUNTERPARTY` | Confirmed |
-| Commodity validated | source-verified | `unit === 'bu'`, positive quote; but channel `crop_ids` not checked | Partial (COOP-M6) |
-| Quantity validated | source-verified | finite, >0, ≤ inventory, ≤ capacity | Confirmed |
-| Standing validated | source-verified | `#buyerStandingBlock`; premium band gate | Confirmed (COOP-H1 for authority) |
-| `ORG_OWNER_ID` governs farm commitment | source-verified | applied in `#donate` only; co-op tools have no `actingAs` gate | Refuted (COOP-N2, low impact) |
-| Rejection rolls back | source-verified | all gates return early with unchanged state; dispatcher invariant gate | Confirmed |
-| Alias keys normalise | source-verified | `stringArgAny(lotId, lot_id)`, `numberArg(bushels, quantity)`, `normalizeToolArgKeys` | Confirmed |
-| Caller premium cannot override truth | source-verified | `ignoredArgs`; quote from `spotQuoteForLot` + catalog premium | Confirmed |
-| Lien-aware gate applied | source-verified | absent from `deliver_to_coop`, present in spot/direct/contract outlets | Refuted (COOP-M7) |
+| Gate | Public tool / action | Registration / schema | Handler | Engine mutation | Night / scheduler | Persisted state / invariants | Observation / alert | Ledger / NAV / scoring | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Counterparty | `deliver_to_coop` | phase `M/A/E` | `counterpartyKind(COOP_DELIVERY_BUYER_ID) === 'coop_buyer'`, `buyerStandingBlock` (`registry/community.ts:575-593`) | none before gates | - | - | refusal echoed | none | source-verified |
+| Membership | `deliver_to_coop` | as above | **only `coop === undefined`** (`:561-569`) | - | - | - | `PRECONDITION_FAILED { enablingTool: join_coop }` | - | source-verified |
+| Commodity | `deliver_to_coop` | as above | **no `crop_ids` check**; `spotQuoteForLot` prices any lot with a quote | - | - | - | - | - | source-verified |
+| Unit / quantity | `deliver_to_coop` | schema `lotId, lot_id, bushels, quantity` | unit must be `bu` (`:544-553`); quantity bounded by lot | `sellSpotLot` consumes inventory | - | `inventory` | `INSUFFICIENT_INVENTORY` / `VALIDATION_ERROR` | ledger | source-verified |
+| Standing / premium | `deliver_to_coop` | as above | premium from neighbour band; caller `standing/premium/price/priceCentsPerBu` listed in `ignoredArgs` (`:571-574`) | price derived by engine | - | - | `ignoredArgs` echoed | cash | source-verified |
+| Authority | `deliver_to_coop` | as above | **no actingAs check**; `donationPreconditions` (`:250-270`) does require `ORG_OWNER_ID`/`canSupervise` | - | - | - | - | - | source-verified |
+| Rollback on reject | `deliver_to_coop` | as above | every gate returns `{ state }` unchanged before `sellSpotLot` | none on reject | - | inventory/ledger unchanged | specific codes | none | source-verified |
+| Alias normalisation | `deliver_to_coop` | `normalizeToolArgKeys` (`registry-types.ts:354-402`) | `lot_id`→lotId; `stringArgAny(input,'lotId','lot_id')`, `numberArg('bushels', numberArg('quantity', ...))` | - | - | - | - | - | source-verified |
+| Booking binding | `schedule_delivery` | phase `M/A/E`, `deliveryWithinHours` | optional in `deliver_to_coop` (COOP-M1) | consumes booking if present | - | `scheduled` | `bookingCleared` | - | source-verified |
 
 ## Findings
 
-- COOP-M6 (Medium) — crop list and delivery slot ignored.
-- COOP-M7 (Medium) — lien sale gate skipped.
-- COOP-M1 (Medium) — same-day booking not required.
-- COOP-N2 (Low) — owner-authority gate absent on co-op commitment (single-operator benchmark limits impact).
-
-## Verdict
-
-**Partially functional.** Validation and rollback are real and caller economics are ignored, but commodity/slot and lien gates are missing and the advertised booking requirement is unenforced.
+- Rejections are non-destructive: every guard returns the unmodified `state` before any inventory or ledger write, with specific codes (`UNKNOWN_LOT`, `INSUFFICIENT_INVENTORY`, `PRECONDITION_FAILED`, `BUYER_SUSPENDED`, `SLOT_FULL`, `ELEVATOR_REJECTED`, `SALE_REQUIRES_LIEN_RELEASE`, etc.).
+- Caller-supplied premium/standing/price are recorded in `ignoredArgs` and never applied; the settlement price is engine-derived and `priceIsStateDerived=true`.
+- **Defects:** missing active-membership gate (COOP-C2), missing `crop_ids` check (COOP-H5), no acting-as authority (COOP-L2), and no required booking (COOP-M1).
+- No work-order or scheduler assignment is created by a co-op delivery; `deliver_to_coop` is a synchronous sale. That matches the prompt's "synchronous actions mutate state" branch.

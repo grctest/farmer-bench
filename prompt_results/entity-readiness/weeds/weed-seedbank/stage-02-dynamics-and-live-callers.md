@@ -1,66 +1,41 @@
 # Stage 2 — Dynamics and live callers
 
-Verdict: **fully functional** (with drift caveat WS-02, Low). Evidence class:
-**source-verified**. No runtime probe.
+**Question.** Does `advanceWeedSeedbank` (growth `(escaped ? 0.06 : 0.01) × days`, control `−0.18`, cover `−0.05 × days`, clamped 0..1) have a live caller in `agronomy.ts` and change persisted soil state?
 
-## Gate summary
-
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed (E) | pass | Helper exported via `public/engine.ts`, `public/engine-production.ts`, `api-manifest.json`. |
-| Reachable (R) | pass | Night system runs on every field carrying soil state. |
-| Executed (X) | pass | `agronomy.ts#createAgronomySystem` is a live TickSystem in `engine/systems.ts`. |
-| Effective (F) | pass | `field.weedSeedbank` and `herbicideCarryover` mutate persisted state; yield reads it. |
-| Observable/recoverable (O) | pass | `weedRisk`, `weedManagementAlerts`. |
-| Settled/durable (S) | pass | 0..1 clamp in helper + invariant on tick. |
-| Repeatable/economical (P) | n/a | stage 8. |
+**Gate verdict: Partial** (source-verified). The formula and live caller are real and the persisted field state changes every tick. Two source-verified defects make the dynamics wrong at the margins: cover crops do not stop the escaped-growth term (WD-02) and recent chemical control does not stop it either (WD-03).
 
 ## Evidence matrix
 
-| Claim | Exact symbol / path | Evidence class |
-|---|---|---|
-| Growth `(escaped ? 0.06 : 0.01)×days` | `engine/soil.ts#advanceWeedSeedbank` L1276 | source-verified |
-| Control `−0.18` term exists | `engine/soil.ts#advanceWeedSeedbank` L1277 | source-verified |
-| Cover `−0.05×days` | `engine/soil.ts#advanceWeedSeedbank` L1278 | source-verified |
-| Clamp 0..1, days validation | `engine/soil.ts#advanceWeedSeedbank` L1272–1279 | source-verified |
-| Live Night writer | `engine/agronomy.ts#createAgronomySystem` L1481–1492, persist L1571–1572 | source-verified |
-| Cadence 4 ticks/day → 1 day/tick-equivalent | `engine/agronomy.ts#AGRONOMY_TICKS_PER_DAY = 4` L444; `days: 1 / 4` L1491/L1496 | source-verified |
-| Escape suppressed after control for 21 days | `engine/agronomy.ts#weededRecently` L451–474, `#WEED_CONTROL_FRESHNESS_DAYS = 21` L442; used L1473–1486 | source-verified |
-| `controlled: true` only in advisory projection | `engine/soil.ts#projectWeedSeedbank` L1325–1331; grep: no other `controlled: true` caller | source-verified |
-| Live control settlement path | `engine/crop-operations.ts#applyFieldOperationCompletion` L1800/L1816 via `application-constraints.ts#mechanicalSeedbankAfter` L1072–1084; `engine/spatial-nutrients-spray-health.ts#applySprayToZones` L872 | source-verified |
-| Carryover decay live writer | `engine/agronomy.ts#createAgronomySystem` L1493–1497 via `soil.ts#decayHerbicideCarryover` L1338–1354 | source-verified |
-| Public export | `public/engine.ts#advanceWeedSeedbank` L270; `public/engine-production.ts` L67; `api-manifest.json` L263 | source-verified |
+| Gate | Evidence | Source | Evidence class |
+| --- | --- | --- | --- |
+| Formula matches the documented mechanics | `advanceWeedSeedbank`: `growth = (escaped ? 0.06 : 0.01) * days`; `control = controlled ? 0.18 : 0`; `cover = coverCrop ? 0.05 * days : 0`; returns `clamp01(current + growth − control − cover)`. `days` defaults to 1; the live tick passes `days = 1/4`. | `src/farmbench/engine/soil.ts:1263–1285`; `src/farmbench/engine/agronomy.ts:1513–1522` | source-verified |
+| Live caller in `agronomy.ts` | Night agronomy calls it every tick with `current = field.weedSeedbank ?? DEFAULT_WEED_SEEDBANK`, `escaped`, `controlled: false`, `coverCrop`, `days = 1/4` (`AGRONOMY_TICKS_PER_DAY = 4`). | `src/farmbench/engine/agronomy.ts:1505–1526` | source-verified |
+| Result is persisted | `weedSeedbank` written back into the field object that is spread into the next state (`...field, weedSeedbank`). | `src/farmbench/engine/agronomy.ts:1606` | source-verified |
+| Bounds | Clamped 0..1 inside the kernel and re-checked by the tick invariant. | `src/farmbench/engine/soil.ts:1263`; `src/farmbench/engine/state/invariants.ts:750–790` | source-verified |
+| `escaped` derivation | `escaped = cropStand !== undefined && !weedControl && cropStand.stage !== 'failed'`. `weedControl = weededRecently(state.workOrders, field.id, completedClock)` counts only completed `operation === 'weed'` orders within 21 days. | `src/farmbench/engine/agronomy.ts:455–478, 1505–1512` | source-verified |
+| Cover term | `coverCrop = cropId === 'cover_mix' \|\| cropId === 'alfalfa'`; adds `−0.05 × days` (`−0.0125`/tick) on top of growth. | `src/farmbench/engine/agronomy.ts:1517–1522`; `src/farmbench/engine/soil.ts:1263` | source-verified |
+| Adjacent spatial kernel | A separate opt-in `advanceReservedCell` path applies a caller-supplied seedbank growth/control (`RESERVED_SEEDBANK_GROWTH_PER_TICK`) when `enableReservedKernels` is on; not the authoritative field scalar. | `src/farmbench/engine/spatial/reserved-kernels.ts:114–160`; `src/farmbench/engine/spatial/grid-tick.ts:1183–1200` | source-verified |
+| Other live writers | Planting adds `+0.05` when `tenderCleanoutVerified` is false; tillage multiplies by the tillage weed factor; cover termination multiplies by `0.85`; whole-field herbicide uses `applySprayWorkOrder`'s seedbank branch. | `src/farmbench/engine/crop-completion.ts:1235–1251`; `src/farmbench/engine/crop-operations.ts:1566, 2029, 2068, 1236–1258` | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool/action + schema:** no single "advance seedbank" agent tool — the
-  dynamic is a system effect, not an action. The agent-facing surface is
-  `get_field_status` / `get_observation` (reads) and `start_work_order` plus
-  `activate_work_order` (control trigger, stage 4). Helper schemas are exported
-  through `public/engine.ts`.
-- **Registration/availability predicate:** `createAgronomySystem` is assembled
-  by `engine/systems.ts#createStandardSystems`; runs on all fields.
-- **Handler / engine mutation:** per field/tick,
-  `current = field.weedSeedbank ?? 0.15`; `escaped = cropStand exists && !weededRecently && stage !== 'failed'`;
-  `coverCrop = cropId in {cover_mix, alfalfa}`; `days = 1/4`; result written to
-  `fields[i].weedSeedbank` at L1571. `herbicideCarryover` decayed on the same
-  cadence and persisted at L1572. The comment at L1478–1480 states dynamics run
-  on every field including unmanaged stands.
-- **Scheduler/Night caller:** the agronomy system's `run` is invoked by
-  `engine/tick.ts#runTick` (L102–104) through the standard system set;
-  `context.completedClock` supplies day/phase.
-- **Persisted state/invariants:** `assertFieldChemicalState` validates 0..1 on
-  every tick (stage 1).
-- **Observation/alert:** `stage`, `seedbank` and the advisory projection are in
-  `weedRisk` (stage 6).
-- **Ledger/NAV settlement:** none for the growth term; the resulting seedbank
-  feeds `engine/yield.ts#soilMemoryYieldFactor` (L380–381) at harvest, so an
-  unmanaged escape has a real yield consequence.
-- **Drift caveat (WS-02, source-verified):** the `−0.18` control term is not
-  applied by the Night writer — that call passes `controlled: false`. Control is
-  realised as the one-shot `mechanicalSeedbankAfter` reduction at work-order
-  completion plus the 21-day escape suppression. Do not report this as a dead
-  helper: growth, cover, clamp and carryover decay are live.
-- **Exact source symbol:** `engine/soil.ts#advanceWeedSeedbank`,
-  `engine/agronomy.ts#createAgronomySystem`, `#weededRecently`,
-  `engine/crop-operations.ts#applyFieldOperationCompletion`.
+| Layer | Trace | Symbol / file | Evidence class |
+| --- | --- | --- | --- |
+| Public tool / action | No direct seedbank tool. Indirectly `start_work_order` (`operation: 'weed'`), `spray_field`, `scout_field`, `get_field_status`. | `src/farmbench/tools/registry/field-work.ts`; `src/farmbench/tools/registry-work-orders.ts` | source-verified |
+| Registration / availability | Handled by the containing tools; no seedbank-specific registration. | `src/farmbench/tools/registry.ts` | source-verified |
+| Handler | Agronomy runs inside the tick, not in a handler. | `src/farmbench/engine/agronomy.ts` | source-verified |
+| Engine mutation | `advanceWeedSeedbank` on every tick for fields with a stand. | `src/farmbench/engine/soil.ts:1263`; `src/farmbench/engine/agronomy.ts:1513` | source-verified |
+| Scheduler / Night caller | Night agronomy phase (after day's work-order completion). | `src/farmbench/engine/agronomy.ts:1505–1526` | source-verified |
+| Persisted state / invariants | Persisted field scalar, clamped 0..1, validated per tick. | `src/farmbench/engine/agronomy.ts:1606`; `src/farmbench/engine/tick.ts:84–125` | source-verified |
+| Observation / alert | Next tick's `get_field_status`/observation reads the new value. | `src/farmbench/tools/registry/observability.ts:441` | source-verified |
+| Ledger / NAV settlement | None (seedbank changes no cash); it feeds `soilMemoryYieldFactor`'s `1 − 0.15·seedbank` yield term. | `src/farmbench/engine/yield.ts:384–393`; `src/farmbench/engine/agronomy.ts:1869` | source-verified |
+
+## Defects (details in [findings-and-fixes.md](findings-and-fixes.md))
+
+- **WD-02 (Medium)** — cover crops: `escaped` ignores `coverCrop`, so a cover stand gets `+0.06 − 0.05 = +0.01/day` (net growth). Source arithmetic: over one day the kernel gives `0.06 − 0.05 = 0.01`, never a decline. Cover therefore does not suppress.
+- **WD-03 (Medium)** — chemical control: `weedControl` is `weededRecently` (mechanical only), so after a successful herbicide pass the daily escape growth resumes immediately. The spray does not satisfy the escape gate for its freshness window.
+
+## Notes
+
+- The formula and live caller asked about in the prompt are correctly present. The defects are in the `escaped` predicate inputs, not in the kernel arithmetic.
+- Runtime behavior was not probed (no authorized fixed-seed dispatcher run); the +0.01/day figure is source-derived arithmetic proving the sign of the change, not a runtime observation.

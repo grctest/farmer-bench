@@ -1,39 +1,61 @@
-# Verification - hive-multiplier farmer
+# Verification
 
-## What was verified
+Re-verified on 2026-12-29 against the current `src/` and `lat.md/` tree with
+fixed-seed (`seed = 1`) runtime probes plus static symbol and anchor checks.
+No live model provider was invoked.
 
-- `splitGate` and its constants, and that the live `manage_bees split` handler calls it before any state change, with additional mite-treatment, cap and inventory gates.
-- That `lastSplitTick` has no writer and `splitRecoveryUntilTick` has no caller, making the recovery branch unreachable.
-- `allocateColonyId` monotonicity over live ids and the persisted mark, both writers persisting it, and the invariant that rejects a mark behind a live id.
-- That establish and split are the only colony-creating writers.
-- `effectiveHives` weighting (health and placement, no queenright filter) and its use in `pollinationFactor`.
-- The absence of `deriveSplitReady` and the current owner of the concept.
+## Source symbol anchors
 
-## What was not verified
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/engine/apiary-gates.ts#splitGate` | yes | yes | yes | 10 |
+| `src/farmbench/engine/apiary-gates.ts#SPLIT_MIN_HEALTH_PCT` | yes | yes | yes | 2 |
+| `src/farmbench/engine/apiary-gates.ts#SPLIT_RECOVERY_DAYS` | yes | yes | yes | 3 |
+| `src/farmbench/engine/apiary-gates.ts#allocateColonyId` | yes | yes | yes | 5 |
+| `src/farmbench/engine/apiary-gates.ts#withColonyHighWater` | yes | yes | yes | 3 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 30 |
 
-- No tests, no check chain, no dispatcher probe, no live provider. All claims are `source-verified`.
-- The apiary catalog's `requeening_recovery_days`, `max_colonies` and starting colony values were not read from catalog data; the report refers to them by symbol.
-- Queenless population decay rates were located but not numerically traced over a season.
+## Source files cited
 
-## Queries used
+- `src/farmbench/engine/apiary-gates.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/state/invariants-livestock.ts` — present
+- `src/farmbench/engine/bees.ts` — present
+- `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts` — present
+- `src/farmbench/tools/livestock/registry-livestock-bees.ts` — present
+- `src/farmbench/tools/livestock/registry-apiary-contracts.ts` — present
+- `src/farmbench/engine/observe-views.ts` — present
 
-- `grep deriveSplitReady|allocateColonyId|withColonyHighWater|splitRecoveryUntilTick`
-- `grep lastSplitTick`
-- `grep 'apiary: [...'|apiary.push|apiary.concat`
-- `grep highWater|colony|apiary` in `state/invariants-livestock.ts`
-- `grep export function effectiveHives|export function pollinationFactor|export function updateColony|queenless|queenStatus` in `bees.ts`
-- Reads: `apiary-gates.ts` (full), `registry-livestock-bees-actions.ts` (1020-1239), `registry-livestock-bees.ts` (280-369), `bees.ts` (405-474, 660-839, 1360-1449), `invariants-livestock.ts` (apiary section).
-- Design docs: `lat.md/livestock.md`, `lat.md/enterprise-economics.md`, `lat.md/tool-domains.md`, `lat.md/invariants.md`, `lat.md/state-model.md`, root `README.md`.
+## lat.md references
 
-## Evidence summary
+| Reference | Resolved |
+|---|---|
+| `lat.md/livestock.md#Apiary` | yes |
+| `lat.md/enterprise-economics.md#Apiary quality` | yes |
+| `lat.md/tool-domains.md#Bee and apiary actions` | yes |
+| `lat.md/invariants.md#Livestock and community` | yes |
+| `lat.md/state-model.md#Core and extensions` | yes |
 
-| Evidence class | Material claims |
-| --- | --- |
-| source-verified | all stage claims with file:line |
-| committed-artifact | none |
-| runtime-probed | 0 (not authorized) |
-| historical | none |
+## Runtime probe matrix (seed = 1)
 
-## Fixed setup
+| Probe | Input | Observed |
+|---|---|---|
+| Unhealthy split | `healthPct = 40`, day 120 | `VALIDATION_ERROR`, blockers `["colony health is below 50%"]`, apiary 1→1, inventory qty unchanged |
+| Withdrawn split | `honeyWithdrawalUntilTick = ticks + 40` | `VALIDATION_ERROR`, blockers `["colony is inside a treatment withdrawal"]` |
+| Immediate re-split | second split same day on parent | `VALIDATION_ERROR`, blockers `["colony is inside split recovery until day 145"]`, apiary 2→2 |
+| Recovery expiry | day 200 parent | `splitGate` ready `true` |
+| Dispose then allocate | dispose `B-003` from `B-001..B-003`, high-water 3 | allocate → `B-004`; high-water 3→4 |
+| Winter loss | 10 colonies, starved, day 365 Night, seed 1 | removed `B-003/004/007/009`; high-water stays 10; establish → `B-011` |
+| Forged readiness | dispatcher `manage_bees action=split splitReady:true` | schema rejects (`must NOT have additional properties`), state unchanged |
+| Phantom hive | `population = 0`, `honeyKg = 500`, evening | `effectiveHives = 0`; harvest `INSUFFICIENT_INVENTORY` (0 kg); `updateColony` adds 0 honey |
+| Duplicate id | two `B-001` entries | `TypeError: state contains duplicate apiary colony IDs` |
+| High-water behind live | `apiaryColonyHighWater = 0` with `B-001` | `TypeError: apiary colony high-water mark is behind live ids` |
 
-Seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+## Summary
+
+- Anchors checked: 6
+- Missing anchors: 0
+- Zero-caller anchors: 0
+- Unexported anchors: 0
+- lat.md references unresolved: 0
+- Runtime probe items: 10, all behaving as intended (expected refusals + conserved identity)

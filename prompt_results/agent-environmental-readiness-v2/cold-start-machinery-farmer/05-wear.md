@@ -1,43 +1,90 @@
-# Stage 5 — Wear
+# 05 — Wear: is cold-season wear really higher, and is it reachable?
 
-Question: is cold-season wear genuinely doubled rather than flat?
+**Stage question:** is cold-season wear genuinely higher than warm-season wear, and does a
+machine working in the cold actually pay it?
 
-## What works
+**Evidence classes:** `source-verified` (`src/farmbench/engine/machinery.ts`,
+`src/farmbench/engine/machinery-system.ts`), `runtime-probed`
+(`probes/probe-cold-start.seed1.out` → `wear`, `coldWear`).
 
-- **source-verified** `COLD_WEAR_MULTIPLIER` is exported as `4` (`machinery.ts:167`) and applied in
-  the Night pass as `wearFactor = (freezing ? COLD_WEAR_MULTIPLIER : 0.5) *
-  (1 + fuelQualityUpliftPct(machine))` before `applyMachineWear`
-  (`machinery-system.ts:438-440,518`).
-- **source-verified** `applyMachineWear` (`machinery.ts:265-295`) computes
-  `baseWear = hours * wearFactor * 0.1`, multiplies by `weatherWearMultiplier` and the loader
-  overload uplift, caps the tick at 5 condition points, and recomputes resale through
-  `withRecomputedResale`, so the wear is priced in NAV and in later repair quotes.
-- **source-verified** the uncommitted remediation adds no change to this ratio; the constant is
-  present in HEAD (`git show HEAD:src/farmbench/engine/machinery.ts`, line 164).
+## The mechanics as written
 
-## Gaps
+`applyMachineWear(machine, {hours, wearFactor, weather})`
+(`src/farmbench/engine/machinery.ts:252`):
 
-- **source-verified** the advertised 4× is really 8×: the warm branch is a bare `0.5`, so
-  freezing/warm = 4 / 0.5. No `WARM_WEAR_MULTIPLIER` exists. (Previous finding F2 still present.)
-- **source-verified** the same unnamed `(freezing ? COLD_WEAR_MULTIPLIER : 0.5)` is duplicated in
-  three settlement paths: machinery Night (`machinery-system.ts:439`), TMR mixing
-  (`tools/registry/inputs.ts:997`) and dairy milking (`tools/livestock/registry-livestock.ts:1840`).
-- **source-verified** cold wear stacks with frozen-ground wear: `applyMachineWear` multiplies by
-  `weatherWearMultiplier`, which returns `FROZEN_WEAR_MULTIPLIER` (1.6) below 2 °C
-  (`machinery.ts:161-201`). A freezing pass is therefore `4 × 1.6 = 6.4` against a warm `0.5 × 1`,
-  i.e. up to **12.8×**, for the same physical cold condition counted twice.
-- **source-verified** neither 4 nor 0.5 has a calibration entry or a stated rationale; the constant's
-  doc comment only says "Extra wear multiplier applied to cold-season work".
-- **source-verified** the multiplier is not conditioned on `winterDiesel`: winter fuel protects
-  starts and cold-soak but not the 4× work wear. That may be intended, but it is undocumented.
-- Idle machines in the cold take only the separate cold-soak loss, not the work multiplier, because
-  the wear branch requires a bound order with hours.
+```
+baseWear   = hours * wearFactor * 0.1
+wearPoints = min(5, baseWear * weatherWearMultiplier(weather) * (1 + overloadUplift))
+condition  = max(0, condition - wearPoints)
+```
 
-## Fix
+`weatherWearMultiplier` (`machinery.ts:166`) gives 2.5 for muddy ground, 1.6 for frozen
+ground, ×1.5 for `trafficOverride`.
 
-- `src/farmbench/engine/machinery.ts`: publish `WARM_WEAR_MULTIPLIER = 0.5` (or change it to 1 if
-  warm work should be the baseline) and use it in all three call sites; rename
-  `COLD_WEAR_MULTIPLIER` to the actual relative factor (8) or correct the warm branch to 1.
-- Decide one cold-wear authority: either the season multiplier or the frozen-ground
-  `weatherWearMultiplier`, not both; if both are intended, document the composition and cap it.
-- Register calibration claims for the cold and warm wear factors.
+`createMachinerySystem` (`machinery-system.ts:471`) builds the wear factor:
+
+```
+wearFactor = (freezing ? COLD_WEAR_MULTIPLIER : 0.5) * (1 + fuelQualityUplift) * (1 + foulingUplift)
+```
+
+with `COLD_WEAR_MULTIPLIER = 4` (`machinery.ts:154`). `appliedWearMultiplier` is stamped on the
+machine after a cold tick (line 551/574) and is visible in `get_machinery_status`.
+
+## Measured effect (runtime)
+
+`applyMachineWear` on `row_crop_tractor_150` (condition 55) with 4 hours:
+
+| Context | wearFactor | Condition loss | Relative to warm |
+|---|---|---|---|
+| warm, `weather` omitted | 0.5 | 0.20 | 1× |
+| −1 °C (frozen), no override | 4 | 2.56 | **12.8×** |
+| −1 °C (frozen) + `trafficOverride` | 4 | 3.84 | **19.2×** |
+| −1 °C, factor 0.5 (flat counterfactual) | 0.5 | 0.32 | 1.6× |
+
+Through the dispatcher (`coldWear`): winter diesel, `trafficOverride: true`, till order
+active at day 300, soil −1 °C. After the afternoon tick:
+
+- `lastProgressHours = 4.472951`, `engineHours 5800 → 5804.47`,
+- `condition 55 → 50.70597` (**4.294 points**), `appliedWearMultiplier = 4`,
+- per hour = 0.96 = `4 × 0.1 × 1.6 (frozen) × 1.5 (override)`.
+
+So the cold multiplier *is* applied and *is* visible — `COLD_WEAR_MULTIPLIER` is not dead
+code, it is a live value.
+
+## What is broken or missing
+
+1. **Reachability: cold wear only happens under `trafficOverride`.** A freezing field has
+   `soilTrafficabilityReason === 'frozen'`, so `createMachinerySystem` puts the order in
+   `frozenPaused` (`machinery-system.ts:284-309`) and **skips** the wear pass whenever
+   `trafficOverride` is false. `machineCapabilityVerdict` also refuses `COLD_START_REFUSED`
+   when summer diesel is aboard. Therefore the only way an agent can actually pay
+   `COLD_WEAR_MULTIPLIER` is to create the order with `trafficOverride: true` *and* carry
+   winter grade. The "doubled wear on machines worked in the cold" the prompt describes is a
+   corner path, not a routine consequence.
+
+2. **Effective multiplier vs the language.** For a given worked hour, cold is **8×** the warm
+   `0.5` factor, not double. Once the frozen-ground multiplier (1.6) is applied it is
+   **12.8×**, and **19.2×** under `trafficOverride`. The docs (`lat.md/machinery-labor.md`)
+   and the test name ("cold wear doubles") still describe a doubling. Tiered constants —
+   `FROZEN_WEAR_MULTIPLIER = 1.6`, `MUD_WEAR_MULTIPLIER = 2.5`, `COLD_WEAR_MULTIPLIER = 4`,
+   `FORCED_WORK_WEAR_MULTIPLIER = 1.5` — stack multiplicatively and are easy to miss.
+
+3. **Saturation.** `min(5, ...)` caps one tick's loss at 5 points. At 0.96 points/hour a
+   5-hour cold pass already hits the cap; longer passes stop costing more.
+
+4. **Stale test coverage.** `tests/unit/engine/w8-environmental-readiness.test.ts`
+   "cold-start helper is the single risk source and cold wear doubles" only asserts
+   `coldStartFailureRisk` and the ordering of `machineColdExposureLossPct`; it does not assert
+   the multiplier at all. There is no test pinning `COLD_WEAR_MULTIPLIER = 4` or the 8× ratio.
+
+## Fixes
+
+- Decide the intended magnitude and record it once: e.g. keep `COLD_WEAR_MULTIPLIER` as the
+  single cold multiplier, remove the frozen 1.6 from `weatherWearMultiplier` for the
+  `isFreezingSeason` case (so cold wear is `COLD_WEAR_MULTIPLIER`, not
+  `COLD_WEAR_MULTIPLIER × 1.6`), and update `lat.md/machinery-labor.md` to the chosen number.
+- Note in `get_machinery_status` when a statement applies: `/appliedWearMultiplier` is only
+  written on a cold tick, so a machine that never worked in the cold reports `null` — an
+  observation of "4" is the proof, but there is no per-work-order preview of the extra wear.
+- Add a regression test asserting the warm-vs-cold ratio, and a dispatcher-level test that a
+  traffic-overridden cold pass records `appliedWearMultiplier > 1` and a condition drop.

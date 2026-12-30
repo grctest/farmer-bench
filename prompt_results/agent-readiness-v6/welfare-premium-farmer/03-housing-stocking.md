@@ -1,33 +1,63 @@
 # Stage 3 — Housing and stocking
 
-**Stage verdict: fully functional (technical support), source-verified.** Housing and grazing tools are registered with real handlers; capacity, fence, water and 21-day rest gates are live; both the housing-kind input and the stocking-density penalty feed `herdWelfare`/the Night tick. No runtime probe was performed, so a fresh-opening rotation path is supported statically but not demonstrated at runtime.
+Goal: housing kind, capacity, stocking density, failed barns, fence/water
+gates, 21-day paddock rest and residual limits are live and feed the welfare
+score.
+
+Seed / ruleset / opening / horizon as in the README (seed 1 intended,
+`realism_v1`, layer herd `H-001` 60 head, 365 days). No runtime probe.
 
 ## Evidence matrix
 
-| Requirement | Evidence (exact source) | Class |
-|---|---|---|
-| Public tools / schema | `get_herd_guide` (order 7.6, domain `observe`, phase `'*'`), `create_housing` (81.3), `move_herd` (81.4), `fence_check` (81.5), `rotate_pasture` (81.6), `check_rotation` (81.7), `establish_paddock` (81.75), `graze_paddock` (1295 in `tools/registry/housing.ts#housingToolEntries`), `assign_pasture` (1320). All `domain:'livestock'`, `phase:'M/A/E'` except the guide. | source-verified |
-| Registration & availability | Single `housingToolEntries` array spread into `TOOL_REGISTRY`; no duplicate (`TOOL_BY_NAME` throws on duplicates). Housing mutation entries carry no `available`/`prerequisite`, so they are provider-visible even before a herd exists; handler-level validation applies. `get_herd_guide` is phase `'*'`. | source-verified |
-| Handler | `housing.ts#invokeHerdGuide`, `#invokeCreateHousing`, `#invokeMoveHerd`, `#invokeFenceCheck`, `#invokeRotatePasture`, `#invokeCheckRotation`, and the paddock/graze/assign invokers in `tools/registry/housing.ts`. | source-verified |
-| Engine mutation | `engine/housing.ts#HOUSING_KINDS` (line 29), `#HOUSING_FULL` (66), `#HOUSING_GUIDE_MATRIX` (188), `#checkHousingCapacity` (668), `#isFenceDown` (688), `#housingFacilityDefaults`; `engine/grazing.ts#checkRotation`, `#grazePaddock`, `#advancePaddocksNight`, `#PADDOCK_REST_DAYS_REQUIRED = 21`, `#RESIDUAL_MIN_CM = 8`, `#PARASITE_DECAY_PER_REST_DAY = 0.95`; `engine/housing-grazing.ts#AU_PER_HEAD_BY_SPECIES` (38), `#stockingDensityAuHa` (142), `#overstockingConditionPenalty` (157), `#overstockingMortalityUplift` (174), `#grazingDaysAvailable` (75), `#PASTURE_FORAGE_CEILING_KG_HA = 4000` (6). | source-verified |
-| Scheduler / Night caller | `engine/grazing.ts#advancePaddocksNight` is the nightly rest/regrowth clock; `engine/livestock-tick.ts#advanceHerdForTick` applies overstocking penalties and pasture intake, and publishes `HERD_ATTRITION`. | source-verified |
-| Persisted state & invariants | `HerdState.housingId`, `paddockId`, `housing`, `feedLot`, `waterQuality`, `creepZoneWarmed`; `FarmState.housings[]`, `state.paddocks[]`, `assignment fields`. `state/invariants.ts`, `invariants-livestock.ts`, `invariants-extra.ts`. | source-verified |
-| Observation / alert | `get_herd_guide` publishes the live matrix; `check_rotation` publishes rest/fence/water-freeze gates; `herdDecisionProjection` publishes `welfare.components.space/housing/facility` and `welfare.issues` (`overstocked`, `confined`, `crowded bunk`, `too few trough spaces`, `unheated creep zone`). | source-verified |
-| Ledger / NAV | `create_housing` and `establish_paddock` price from catalog/state (caller `forageKgHa`/price keys echoed as ignored per the handler description); housing condition/resale feeds `scoring.ts#computeNav` structures bucket. | source-verified |
+| # | Claim | Evidence | Class |
+|---|---|---|---|
+| 3.1 | `HOUSING_KINDS` = freerange, pasture, confinement, freestall, brooder, pen | `src/farmbench/engine/housing.ts:29-37` | source-verified |
+| 3.2 | `HOUSING_GUIDE_MATRIX` carries per-kind disease, predation, feed multiplier, egg premium, cost and `welfareHousingPoints` (20 range/pasture, 12 indoor, 10 pen) | `housing.ts:188-286` | source-verified |
+| 3.3 | `welfareHousingPoints` is a direct input to `herdWelfare`'s `housingScore`; an unassigned herd falls back to `herd.housing === 'range' ? 20 : 12` | `livestock-welfare.ts:107-117` | source-verified |
+| 3.4 | Space score uses `HERD_HOUSING_CAPS` density and charges 0/10/20/25 points at ≤1.0/0.85/0.6 thresholds; overstocked also adds an `overstocked` issue | `livestock-welfare.ts:98-106` | source-verified |
+| 3.5 | `checkHousingCapacity` returns `HOUSING_FULL` when `assigned + incoming > capacityHead` | `housing.ts:668-685` | source-verified |
+| 3.6 | `move_herd` subtracts failed-barn capacity loss (20 head per failed barn) and reports the reduced `capacityHead` on refusal | `src/farmbench/tools/registry/housing.ts:463-500` | source-verified |
+| 3.7 | `move_herd` refuses a broken paddock fence with `FENCE_DOWN` | `registry/housing.ts:441-460` | source-verified |
+| 3.8 | `AU_PER_HEAD_BY_SPECIES`, `stockingDensityAuHa`, `overstockingConditionPenalty` (cap 2 pts), `overstockingMortalityUplift` (cap 0.05) | `src/farmbench/engine/housing-grazing.ts:38-200` | source-verified |
+| 3.9 | Night livestock tick applies the overstocking condition penalty and mortality uplift from `stockingDensityAuHa` over the assigned pasture acres | `src/farmbench/engine/livestock-tick.ts:1326-1345` | source-verified |
+| 3.10 | 21-day rest (`PADDOCK_REST_DAYS_REQUIRED = 21`), 8 cm residual (`RESIDUAL_MIN_CM = 8`), rotation gate and Night rest clock | `src/farmbench/engine/grazing.ts:68-70`, `:256`, `:512`, `:388` | source-verified |
+| 3.11 | `create_housing` caps caller capacity to a catalog facility or barn floor area; a failed barn returns `HOUSING_FULL` at capacity 0 | `registry/housing.ts:259-340` | source-verified |
+| 3.12 | Tool registrations: `create_housing` 81.3, `move_herd` 81.4, `fence_check` 81.5, `rotate_pasture` 81.6, `check_rotation` 81.7, `establish_paddock` 81.75, `graze_paddock` 81.8, `heat_paddock_water` 81.9, `assign_pasture` 82, `get_herd_guide` 7.6 (`observe`, `*`) | `registry/housing.ts:1078-1342` | source-verified |
+| 3.13 | `grazingDaysAvailable` is a pure read used by `grazingReserveView` (observation tail), not a settlement authority | `housing-grazing.ts:75-99`, `:239` | source-verified |
+| 3.14 | Housing invariants validate housing/paddock shapes | `housing.ts:312`, `:361`, `:727` | source-verified |
 
-## Complete trace
+## End-to-end trace
 
-**Housing guide.** `HOUSING_GUIDE_MATRIX` (`engine/housing.ts#188`) is the published live trade-off: `freerange` 1.08× feed, 1.12× egg premium, 20 welfare points, half confined outbreak mortality, fox raids; `pasture` 0.9× feed, `0.008/365` daily disease mortality, 20 welfare points; `confinement` 1× feed, 2¢/head/day, no predation, 12 welfare points. The `get_herd_guide` handler only reads this matrix (and weather/forecast context) — it is a bulletin, not authority.
+1. **Exposed** — all housing/paddock actions are one registry entry each in
+   `housingToolEntries` (`registry/housing.ts:1078-1342`), domain `livestock`,
+   phase `M/A/E` (except `get_herd_guide`, domain `observe`, phase `*`).
+   `get_herd_guide` returns `HOUSING_GUIDE_MATRIX` rows + provenance via
+   `getHousingGuide`.
+2. **Reachable** — available with a livestock domain; `move_herd` finds the
+   housing and herd from real state ids; `rotate_pasture`/`graze_paddock` need
+   `state.paddocks`.
+3. **Executed** — `invokeMoveHerd` → occupancy via `housingOccupancy` →
+   `checkHousingCapacity` (failed-barn adjusted) → writes `herd.housingId`,
+   `housing`, `shelterKind`, `paddockId`. `invokeRotatePasture` →
+   `checkRotation` (rest/fence/water) → `restPaddockGrowth`.
+4. **Effective** — `herdWelfare` reads the housing kind to score 20/12/10
+   housing points and the herd head/cap ratio for space; the Night tick reads
+   paddock density for condition penalty and mortality uplift.
+5. **Observable** — observation `welfare.components.space/housing` and
+   `issues`; farming alerts for overstocked/confined; `check_rotation` for the
+   21-day rest; `get_herd_guide` publishes the matrix.
+6. **Settled/durable** — no direct cash in move/rotate; housing/paddock state
+   persists and is validated by `assertHousingInvariants`; failed barn repair
+   is a separate `repair_structure`/`repair_infrastructure_asset` cash path.
+7. **Repeatable** — rest clock resets on rotation; repeated moves re-run the
+   same gates.
 
-**Capacity and movement.** `checkHousingCapacity(housing, assignedHead, incomingHead)` (`housing.ts#668`) returns `HOUSING_FULL` when `assigned + incoming > capacityHead` and `VALIDATION_ERROR` for non-integer incoming or negative assigned. `move_herd` calls it; a broken paddock fence returns `FENCE_DOWN` (`isFenceDown`, line 688). `create_housing` records a `HousingState` with kind/capacity/condition, which `herdWelfare` resolves through `housingId` (livestock-welfare.ts lines 109–117). **Source-verified nuance:** the welfare *space* denominator is `HERD_HOUSING_CAPS[speciesId]` (`livestock-constants.ts`; layer 1500, broiler 2500, beef 40, feedlot 60, sheep 80, swine 100, dairy 40, dog 4), **not** the assigned housing's `capacityHead`. Thus a 60-layer opening herd has density `60/1500 = 0.04` → full 25 space points even with zero feed/water reserves. The duplicated table is intentional (engine↔tool cycle-free) and `divergentHerdCapacitySpecies` is a build-time assertion with no live gameplay caller.
+## Notes / defects
 
-**Pasture / rotation.** `checkRotation` refuses a paddock that has not completed `PADDOCK_REST_DAYS_REQUIRED = 21` days, is fence-down, or fails the water-freeze gate; caller `tMinC` is echoed as ignored and the seeded day minimum comes from `weather.ts#weatherForStateRead` (per `livestock-systems.md#Housing and grazing`). `graze_paddock` refuses a herd standing in a different paddock (`HerdState.paddockId` is persisted by `move_herd`/`rotate_pasture`) and caps a bout at seven days with at most one graze per herd per day. `establish_paddock` transfers standing forage capped at `PASTURE_FORAGE_CEILING_KG_HA = 4000` and starts the paddock rested. `advancePaddocksNight` increments rest and regrows forage, so a fresh opening does not deadlock at `restDays: 0` (static support only — not re-probed).
-
-**Stocking pressure.** `stockingDensityAuHa` (`housing-grazing.ts#142`) divides `AU_PER_HEAD_BY_SPECIES` head shares by grazeable hectares (1 acre = 0.404686 ha); `grazingDaysAvailable` (line 75) bounds a rotation from standing forage and utilization; `overstockingConditionPenalty` (157) and `overstockingMortalityUplift` (174) price over-capacity pressure through condition loss and nightly mortality rather than a flat fee. The livestock Night tick applies these and raises `HERD_ATTRITION` notices. Overstocking is additionally visible as an `overstocked` welfare issue and a lower space score (livestock-welfare.ts lines 102–108) — intentionally charged twice, per `lat.md/livestock-systems.md#Housing and grazing`.
-
-**Housing inputs to `herdWelfare`.** `housingKind` → `HOUSING_GUIDE_MATRIX[...].welfareHousingPoints` (12 or 20) or `herd.housing === 'range'` fallback (20); `housingFacilityDefaults(kind)` supplies bunk/trough/creep thresholds, and the persisted `feedLot.bunkCmPerHead`, `waterQuality.troughSpaces/head`, `creepZoneWarmed` can only satisfy, not inflate beyond, the 4+3+3 facility maximum (livestock-welfare.ts lines 121–141). A working-dog `yardSiting` deducts up to 5 care points (lines 180–193).
-
-## Stage findings
-
-- No housing/stocking-specific defect found. `get_herd_guide` has no `prerequisite:'livestock'`, which is harmless for a read-only bulletin.
-- The premium-relevant dependency is `HOUSING_GUIDE_MATRIX.freerange.welfareHousingPoints = 20` versus `confinement = 12`; the 8-point gap is what moves a herd between the `good` and `excellent` premium bands. This is source-verified, not probed.
+- **WP-08 (Low, still open)** — `herdWelfare` scores bedding staleness only for
+  `layer`/`broiler` (`isLitter`); every housed mammal keeps the full 10-point
+  bedding score however stale `care.lastBeddingDay` is. Confirmed at
+  `livestock-welfare.ts:143-155`.
+- `herdWelfare` falls back to the `herd.housing` string when no housing entry
+  matches, which cannot distinguish freestall from confinement (both 12
+  points) — acceptable, not a defect.

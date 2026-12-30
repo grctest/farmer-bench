@@ -1,39 +1,35 @@
 # Stage 7 — Observation and alerts
 
-**Stage verdict: Partially functional.** `get_contract_terms`/`get_contract_settlement` disclose positions, terms, next payment and enabling tools, and `namedDeadlines` gives cross-year delivery/payment deadlines. The `buildObservation` `contracts` slice mislabels elevator receipts as contract settlement receipts and omits positions/terms/collateral (FWD-2026-04).
-
-Persona/seed: seed `1`, default ruleset, standard opening, 365-day horizon. Runtime not re-probed.
+Scope from section 3.7: `get_contract_terms` and `buildObservation` disclose the position, its terms, next payment/deadline, collateral status and the next enabling tool.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Status |
+| Surface | Trace (exact symbol) | What it discloses | Evidence class |
 |---|---|---|---|
-| `get_contract_terms` discloses positions, terms, next payment/deadline and enabling tool | `quotes.ts#getContractTerms` (contract rows, enabling `roll_forward_contract`/`cancel_forward_contract`) | source-verified | present |
-| `get_contract_settlement` discloses priced lines | `quotes.ts#getContractSettlement:778-813` | source-verified | present |
-| Cross-year delivery/payment deadlines are observable | `observe-alerts.ts#namedDeadlines:626-653`, `#daysUntilYearDay:575-582` | source-verified | present |
-| `buildObservation` discloses the contract position and collateral status | `observe-views.ts:1922-1938`, `observe.ts:2460-2470` | source-verified | **fails** → FWD-2026-04 |
-| Buyer blacklist / appeal readiness is observable | `observe-views.ts:1904-1937`, `observe-alerts.ts:3258` | source-verified | present |
-| Enabling-tool references are validated | `enabling-tool-integrity.ts#validateRegisteredToolReference`, `registry.ts:973` | source-verified | present |
-| Deadline wall uses authoritative registry names | `namedDeadlines.push` calls `validateRegisteredToolReference` | source-verified | present |
+| `get_contract_terms` | `src/farmbench/tools/registry/quotes.ts#getContractTerms`, phase `*`, read-only | full persisted contract (status, quantities, delivery/payment dates and slot, basis/floor variant, capacity, moisture spec, settlement), live `spotCents`, `offerCents`, `feeBands`, force-majeure `claim`, top-level `enablingTool: 'cancel_forward_contract'`, per-row `enablingTool: 'roll_forward_contract'` | source-verified |
+| `get_contract_settlement` | `quotes.ts#getContractSettlement`, phase `*` | per-contract settlement lines, status, `receivableCents`, `enablingTool: 'get_contract_terms'` | source-verified |
+| Deadline wall (`buildObservation.deadlines`) | `observe-alerts.ts#namedDeadlines` → `observe-views.ts` (60-day horizon, overdue clamped to −7) | `contract_delivery` for open contracts with undelivered quantity; `contract_payment` for `pending_payment` with `receivableCents`; `severity`, `enablingTool` | source-verified |
+| `buildObservation` slices | `observe-views.ts#buildSalesObservationSlices` | `slices.contracts` (fee bands, defaults, blacklist, appeal evidence) only when `marketSalePaths.contracts > 0` or a default marker/evidence exists; `slices.lender` via `observe.ts#lenderObservation` (open covenant breaches, pledged ids, payoff/release readiness) | source-verified |
+| Alerts | `observe-alerts.ts` blacklist alert loop (`contract:blacklist:<buyer>`, `get_market_standing`); `CONTRACT_DEFAULT` notices surface in the inbox (only actionable when lien-blocked) | blacklisted buyer + enabling tool | source-verified |
+| `get_market_standing` | `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries` (`get_market_standing` entry) | defaults, blacklist, counterparty standing, direct sales | source-verified |
+| `get_lender_status` / covenant readout | `observe.ts#lenderObservation`; `finance-credit.ts` | open covenant breaches and pledged collateral | source-verified |
 
-## Complete trace
+## Full trace
 
-- **Public tool / action / schema.** Reads: `get_observation` (`observeToolEntries`, order 0, phase `*`), `get_upcoming_obligations` (`finance.ts`), `get_contract_terms`/`get_contract_settlement` (`quotes.ts`, order 75.1/75.2, phase `*`), `get_market_standing`, `get_lender_status`, `get_force_majeure`. Their generated schemas admit the `contractId`/`contract_id` filter through `COMMON_TOOL_ARG_KEYS`.
-- **Registration / availability.** `observeToolEntries` starts at order 0 and all observation tools are phase `*` (`tool-catalog.md#Observation and memory`); no prerequisite gate. `namedDeadlines` reads `state.market.contracts` without a phase filter.
-- **Dispatcher boundary.** Read-only tools are not dry-run wrapped (observe domain excluded); `invokeToolCore` returns `state` unchanged, so no invariant mutation rejection path.
-- **Handler.** `getContractTerms` returns each persisted contract plus per-crop spot, offer price, fee bands and enabling tools; `getContractSettlement` returns price, grade-relevant shrink/drying, shortfall, settlement and status. `buildObservation` merges `namedDeadlines` into `Observation.deadlines` and `buildSalesObservationSlices` into `Observation.contracts`.
-- **Engine mutation.** None.
-- **Scheduler / Night caller.** `namedDeadlines` is called from the observation projection; `get_upcoming_obligations` builds the same payable wall from `finance.ts:260-306` and `upcomingObligationItems`. No Night mutation.
-- **Persisted state / invariants.** All rows derive from `state.market.contracts`, `state.extendedSystems.marketSalePaths`, `state.programsState.applications`, `state.forceMajeure`, `state.notices`; `invariants.ts:1752-1854` guarantees the shape.
-- **Observation / alert.** Deadlines: `contract_delivery` (enabling `schedule_delivery`) and `contract_payment` (enabling `get_contract_settlement`, amount = receivable). Alerts: `CONTRACT_DEFAULT` (enabling `pay_off_lien` when lien-blocked), `BUYER_DEFAULT`, `contract:blacklist:<buyer>` (enabling `appeal_contract_default`). The `contracts` slice publishes `feeBands`, `settlementReceiptsCents`, `defaultMarkers`, `blacklistedBuyers`, `appealEvidenceReady`, `enablingTool: 'get_market_standing'`.
-- **Ledger / NAV settlement.** The `settlementReceiptsCents` figure is currently summed from elevator settlements (FWD-2026-04) rather than contract receipts; no posting is caused by the read.
-- **Economics.** `spotCents`/`offerCents` come from `marketPrice`/`forwardOfferPriceCents`; fee bands from `contractFeeBandMenu`; no caller-supplied economics.
+1. **Position + terms.** `get_contract_terms` is the full readout; every value comes from `state.market.contracts` plus live `marketPrice`/`forwardOfferPriceCents` and `contractFeeBandMenu()`. It is available in every phase.
+2. **Next deadline.** `namedDeadlines` emits `contract_delivery:<id>` with `dueYearIndex/dueDay` from the contract, severity by proximity, and `enablingTool`. `contract_payment:<id>` adds `receivableCents` as `amountCents` and points at `get_contract_settlement`. Both enter `buildObservation.deadlines` within 60 days; a missed due day is flagged `overdue` (clamped at −7).
+3. **Collateral status.** There is no contract-level "collateral status" field. Pledged lots are published separately by `observe.ts#lenderObservation` (`pledgedCollateralIds`, `payoffReadyIds`, `releasedLienIds`, `pledgedLots`) and by `get_lender_status`; the agent must join lot ids to contracts itself. This is a disclosure gap, not a hidden gate: `lienSaleGuard` blocks a pledged lot at delivery regardless.
+4. **Next enabling tool.** `get_contract_terms` gives `cancel_forward_contract` at top level and `roll_forward_contract` per row (always, even for closed contracts). `get_contract_settlement` gives `get_contract_terms`. The finance deadline list gives `get_contract_terms` for `contract_delivery`; the authoritative `namedDeadlines` wall gives `schedule_delivery`.
+5. **Observation slice reachability.** `slices.contracts` is gated on `state.extendedSystems.marketSalePaths.contracts > 0` (or defaults/appeal evidence). Nothing in current source increments `marketSalePaths.contracts`, so after signing a forward contract the compact contracts slice is not emitted; the position is visible through `deadlines` and `get_contract_terms`.
+6. **Hidden covenant breach?** Not hidden: `lenderObservation` and `get_lender_status` publish open breaches. There is no margin call for a forward contract (no margin concept).
 
-## Findings
+## Gate result
 
-- FWD-2026-04 (Medium): `Observation.contracts.settlementReceiptsCents` is sourced from `state.elevator?.settlements`, not forward-contract settlement; open positions, terms, next payment and lien status are absent from the slice, and its enabling tool is `get_market_standing`.
+**Partially functional (source-verified).** Terms, dates and standing are disclosed from state; deadlines exist cross-year. Agent friction remains: wrong enabling tool on the authoritative wall (FWD-10), dead-end appeal deadline (FWD-08), no contract-level collateral join (noted), and the observation contracts slice is not populated after signing (FWD-14).
 
-## Resolved since prior audit
+## Findings touching this stage
 
-- **FWD-03:** next-year delivery now appears in the authoritative `namedDeadlines` wall with `daysUntilYearDay` cross-year arithmetic; do not re-report.
-- **FWD-01/FWD-02:** the contract terms readout uses per-contract crops and state-derived force-majeure evidence; both caveats are not reproduced in current source.
+- **FWD-14 (Low):** `marketSalePaths.contracts` is never incremented, so `slices.contracts` does not appear after signing a forward contract.
+- **FWD-15 (Low):** `get_contract_terms` always advertises `roll_forward_contract` per row, even where roll would fail (`PRECONDITION_FAILED` for settled/defaulted).
+- **FWD-10 (Medium, shared):** `namedDeadlines` contract delivery points at `schedule_delivery`.
+- **FWD-08 (Medium, shared):** `contract_appeal` deadline is un-actionable for seller-shortfall defaults.

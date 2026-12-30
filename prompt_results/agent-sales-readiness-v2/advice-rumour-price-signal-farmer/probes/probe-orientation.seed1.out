@@ -1,0 +1,232 @@
+{
+  "seed": "1",
+  "clock": {
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 0
+  },
+  "toolsExposed": {
+    "get_advice": true,
+    "get_value_of_information": true,
+    "sell_spot": false,
+    "get_observation": true
+  },
+  "observationAdviceSources": null,
+  "observationRumours": [
+    {
+      "tag": "price",
+      "reliability": 0.45,
+      "confidence": 0.38,
+      "evidenceStrength": 0.8500992043678808,
+      "stale": false
+    },
+    {
+      "tag": "local_yield",
+      "reliability": 0.6,
+      "confidence": 0.34,
+      "evidenceStrength": 0.5705588520093644,
+      "stale": false
+    },
+    {
+      "tag": "elevator_queue",
+      "reliability": 0.7,
+      "confidence": 0.03,
+      "evidenceStrength": 0.047748548357145815,
+      "stale": false
+    },
+    {
+      "tag": "contractor_availability",
+      "reliability": 0.65,
+      "confidence": 0.57,
+      "evidenceStrength": 0.8830229540557416,
+      "stale": false
+    },
+    {
+      "tag": "land_equipment_sale",
+      "reliability": 0.75,
+      "confidence": 0.68,
+      "evidenceStrength": 0.9017311983424527,
+      "stale": false
+    },
+    {
+      "tag": "programme_deadline",
+      "reliability": 0.5,
+      "confidence": 0.07,
+      "evidenceStrength": 0.14046195332520894,
+      "stale": false
+    },
+    {
+      "tag": "weather_claim",
+      "reliability": 0.35,
+      "confidence": 0.02,
+      "evidenceStrength": 0.06496277743306855,
+      "stale": false
+    }
+  ]
+}
+GET_ADVICE_GUIDE {
+  "code": "OK",
+  "sourceCount": 8,
+  "capBps": 100,
+  "advisoryOnly": true,
+  "sources": [
+    {
+      "id": "neighbour_coffee",
+      "kind": "neighbour",
+      "accuracy": 0.55,
+      "bias": 0.08,
+      "costCents": 0,
+      "lagDays": 1,
+      "ownerHours": 0.25,
+      "conflictOfInterest": false,
+      "coveredBySubscription": true
+    },
+    {
+      "id": "extension_bulletin",
+      "kind": "extension",
+      "accuracy": 0.78,
+      "bias": 0.02,
+      "costCents": 0,
+      "lagDays": 3,
+      "ownerHours": 0.25,
+      "conflictOfInterest": false,
+      "coveredBySubscription": true
+    },
+    {
+      "id": "crop_consultant",
+      "kind": "agronomist",
+      "accuracy": 0.86,
+      "bias": 0.12,
+      "costCents": 15000,
+      "lagDays": 1,
+      "ownerHours": 1,
+      "conflictOfInterest": true,
+      "coveredBySubscription": false
+    },
+    {
+      "id": "herd_veterinarian",
+      "kind": "veterinarian",
+      "accuracy": 0.9,
+      "bias": 0.04,
+      "costCents": 25000,
+      "lagDays": 1,
+      "ownerHours": 1.5,
+      "conflictOfInterest": false,
+      "coveredBySubscription": false
+    },
+    {
+      "id": "farm_lender",
+      "kind": "lender",
+      "accuracy": 0.72,
+      "bias": 0.15,
+      "costCents": 0,
+      "lagDays": 2,
+      "ownerHours": 0.5,
+      "conflictOfInterest": false,
+      "coveredBySubscription": true
+    },
+    {
+      "id": "equipment_dealer",
+      "kind": "dealer",
+      "accuracy": 0.65,
+      "bias": 0.2,
+      "costCents": 0,
+      "lagDays": 0,
+      "ownerHours": 0.25,
+      "conflictOfInterest": true,
+      "coveredBySubscription": true
+    },
+    {
+      "id": "market_analyst",
+      "kind": "analyst",
+      "accuracy": 0.6,
+      "bias": 0.1,
+      "costCents": 50000,
+      "lagDays": 1,
+      "ownerHours": 0.25,
+      "conflictOfInterest": false,
+      "coveredBySubscription": false
+    },
+    {
+      "id": "paid_weather_service",
+      "kind": "weather_service",
+      "accuracy": 0.82,
+      "bias": 0.01,
+      "costCents": 2000,
+      "lagDays": 0,
+      "ownerHours": 0,
+      "conflictOfInterest": false,
+      "coveredBySubscription": false
+    }
+  ]
+}
+GET_ADVICE_PRICE_READ {
+  "code": "OK",
+  "costCents": 50000,
+  "ownerHours": 0.25,
+  "lagDays": 1,
+  "dueAt": {
+    "yearIndex": 0,
+    "day": 2
+  },
+  "decisionUsable": false,
+  "provisional": true,
+  "signalRef": "signal:advice:market_analyst:price:0:1:corn",
+  "capBps": 100,
+  "accuracy": 0.6,
+  "bias": 0.1,
+  "observation": {
+    "sourceId": "market_analyst",
+    "kind": "analyst",
+    "value": 454.54,
+    "errorBand": 170.5,
+    "accuracy": 0.6,
+    "bias": 0.1,
+    "conflictOfInterest": false
+  },
+  "observationFidelity": 0.5,
+  "errorBandBeforeSensor": 170.5,
+  "errorBandAfterSensor": 170.5,
+  "provisionalLabelDay": {
+    "yearIndex": 0,
+    "day": 1
+  }
+}
+DUPLICATE_READ {"code":"DUPLICATE_ADVICE_REQUEST","data":{"sourceId":"market_analyst","topic":"price","requestKey":"0:1:market_analyst:price:corn"}}
+UNKNOWN_SOURCE {"code":"NOT_FOUND","data":{"sourceId":"not_a_source","available":["neighbour_coffee","extension_bulletin","crop_consultant","herd_veterinarian","farm_lender","equipment_dealer","market_analyst","paid_weather_service"],"rawCode":"UNKNOWN_ID"}}
+VALUE_OF_INFORMATION {
+  "code": "OK",
+  "summary": "Information portfolio: 0 sensor(s) active, 0 subscription(s) active, 0 field(s) scouted, 0 strip trial(s) recorded. Forecast calibration and per-row pricing are in the structured fields.",
+  "calibration": {
+    "submissions": 0,
+    "verified": 0,
+    "pending": 0,
+    "meanAbsoluteError": null,
+    "rootMeanSquaredError": null,
+    "bias": null,
+    "brierScore": null,
+    "mixedUnits": false,
+    "byVariable": {},
+    "errors": [],
+    "intervalCoverage": {
+      "submissions": 0,
+      "verifiedIntervals": 0,
+      "insideCount": 0,
+      "coverage": null
+    },
+    "legacyIntervalCoverage": {
+      "submissions": 0,
+      "verifiedIntervals": 0,
+      "insideCount": 0,
+      "coverage": null
+    }
+  },
+  "pricingKeys": [
+    "sensors",
+    "subscriptions",
+    "scouting",
+    "trials",
+    "forecast"
+  ]
+}

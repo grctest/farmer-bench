@@ -1,0 +1,241 @@
+{
+  "seed": "1",
+  "field": {
+    "id": "F-001",
+    "acres": 40
+  },
+  "orientation": {
+    "programs": [
+      {
+        "id": "eco-carbon-cover",
+        "kind": "carbon",
+        "practice": "cover_crop",
+        "contractYears": 5,
+        "creditRatePerAcreYear": 0.35,
+        "creditPriceCents": 1800,
+        "registryFeeCentsPerAcre": 350,
+        "enablingTool": "enroll_ecosystem_market"
+      },
+      {
+        "id": "eco-water-quality",
+        "kind": "water_quality",
+        "practice": "nutrient_management",
+        "contractYears": 3,
+        "creditRatePerAcreYear": 12,
+        "creditPriceCents": 900,
+        "registryFeeCentsPerAcre": 250,
+        "enablingTool": "enroll_ecosystem_market"
+      },
+      {
+        "id": "eco-biodiversity",
+        "kind": "biodiversity",
+        "practice": "habitat_strip",
+        "contractYears": 5,
+        "creditRatePerAcreYear": 1,
+        "creditPriceCents": 2200,
+        "registryFeeCentsPerAcre": 400,
+        "enablingTool": "enroll_ecosystem_market"
+      }
+    ],
+    "externalitiesEcosystemCredits": 0,
+    "salesEcosystemSlice": null,
+    "ecosystemMarketsTool": {
+      "records": [],
+      "totalNavCents": 0,
+      "totalPendingClawbackCents": 0
+    }
+  },
+  "enrollmentBeforePractice": {
+    "code": "FIELD_PRACTICE_INELIGIBLE",
+    "data": {
+      "fieldId": "F-001",
+      "reasons": [
+        "no_filed_practice:cover_crop",
+        "missing_practice_action:plant"
+      ]
+    }
+  },
+  "landEnterpriseEnrollment": {
+    "code": "PRECONDITION_FAILED",
+    "data": {
+      "fieldId": "F-001",
+      "kind": "hunting_lease",
+      "enablingTool": "create_lease"
+    }
+  },
+  "landEnterpriseEasement": {
+    "code": "PRECONDITION_FAILED",
+    "data": {
+      "fieldId": "F-001",
+      "kind": "conservation_easement",
+      "enablingTool": "create_lease"
+    }
+  },
+  "practiceWork": {
+    "configure": "OK",
+    "plant": "OK",
+    "ticks": 2,
+    "workOrder": {
+      "id": "WO-001",
+      "status": "complete",
+      "operation": "plant"
+    },
+    "operationsLogAfterComplete": [
+      {
+        "id": "LOG-0-120-WO-001",
+        "action": "plant",
+        "targetId": "F-001",
+        "workOrderId": "WO-001",
+        "filedByAgent": false
+      }
+    ]
+  },
+  "fileBoundEvidence": {
+    "code": "ALREADY_FILED",
+    "data": {
+      "action": "plant"
+    }
+  },
+  "fileUnboundEvidence": {
+    "code": "NO_WORK_EVIDENCE",
+    "data": {
+      "action": "plant"
+    }
+  },
+  "seasonEnrollmentAfterPractice": {
+    "code": "FIELD_PRACTICE_INELIGIBLE",
+    "data": {
+      "fieldId": "F-001",
+      "reasons": [
+        "no_filed_practice:cover_crop",
+        "missing_practice_action:plant"
+      ]
+    }
+  },
+  "annualEnrollment": {
+    "code": "OK",
+    "record": {
+      "id": "ECO-0-120-1",
+      "programId": "eco-carbon-cover",
+      "contractYears": 5,
+      "termYears": 5,
+      "fieldId": "F-001",
+      "practice": "cover_crop",
+      "creditUnit": "tCO2e",
+      "status": "enrolled",
+      "acres": 40,
+      "startedYearIndex": 0,
+      "startedDay": 120,
+      "endsYearIndex": 5,
+      "endsDay": 120,
+      "registryFeeCents": 14000,
+      "permanenceYears": 5
+    },
+    "feeCents": 14000,
+    "pendingEvidence": [
+      "no_filed_practice:cover_crop",
+      "missing_practice_action:plant"
+    ]
+  },
+  "verificationAsShipped": {
+    "code": "REJECTED",
+    "data": {
+      "record": {
+        "id": "ECO-0-120-1",
+        "programId": "eco-carbon-cover",
+        "contractYears": 5,
+        "termYears": 5,
+        "fieldId": "F-001",
+        "practice": "cover_crop",
+        "creditUnit": "tCO2e",
+        "status": "rejected",
+        "acres": 40,
+        "startedYearIndex": 0,
+        "startedDay": 120,
+        "endsYearIndex": 5,
+        "endsDay": 120,
+        "registryFeeCents": 14000,
+        "permanenceYears": 5,
+        "creditsIssued": 0
+      },
+      "accepted": false,
+      "reasons": [
+        "no_filed_practice:cover_crop",
+        "missing_practice_action:plant"
+      ]
+    }
+  },
+  "downstreamWithAcceptedEvidence": {
+    "enrollment": {
+      "code": "OK",
+      "recordId": "ECO-0-120-1",
+      "feeCents": 14000,
+      "termYears": 1
+    },
+    "verify": {
+      "code": "OK",
+      "record": {
+        "status": "verified",
+        "creditsIssued": 14,
+        "settlementQuoteCents": 25200,
+        "lastVerificationYearIndex": 0
+      },
+      "reasons": []
+    },
+    "nav": {
+      "beforeVerify": 22149715,
+      "afterVerify": 22174915,
+      "deltaAfterVerify": 25200,
+      "afterSettle": 22174915,
+      "deltaAfterSettle": 0,
+      "netBeforeSettle": 11200
+    },
+    "statusTool": {
+      "totalNavCents": 25200,
+      "totalPendingClawbackCents": 50400,
+      "recordNavCents": 25200,
+      "recordPendingClawbackCents": 50400
+    },
+    "settle": {
+      "code": "OK",
+      "paymentCents": 25200,
+      "cashAfterSettleCents": 9995643
+    },
+    "doubleSettle": "ALREADY_SETTLED",
+    "navAfterSettleAgain": 22174915
+  },
+  "permanenceClawback": {
+    "code": "OK",
+    "clawbackCents": 50400,
+    "recordStatus": null,
+    "cashBefore": 9995643,
+    "cashAfter": 9945243,
+    "rawData": {
+      "recordId": "ECO-0-120-1",
+      "programId": "eco-carbon-cover",
+      "cancelled": true,
+      "recordStatus": "cancelled",
+      "yearsHeld": 0,
+      "clawbackCents": 50400,
+      "reason": "permanence_breach",
+      "buyerStandingBefore": 50,
+      "buyerStandingAfter": 45
+    }
+  },
+  "expiryAutoSettlement": {
+    "recordBefore": {
+      "status": "verified",
+      "endsYearIndex": 1,
+      "endsDay": 120,
+      "quote": 25200
+    },
+    "recordAfter": {
+      "status": "verified"
+    },
+    "cashDeltaCents": 0,
+    "navAfter": 25200
+  },
+  "seasonBoundary": {
+    "note": "expiry triggers only once the clock reaches year 1; a record enrolled on day D ends at year 1 day D"
+  }
+}

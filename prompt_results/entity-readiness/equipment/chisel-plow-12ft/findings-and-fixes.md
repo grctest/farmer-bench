@@ -1,103 +1,149 @@
-# Findings and fixes — The chisel plow (12 ft) (`chisel_plow_12ft`)
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired positive and negative regression scenario. All findings are source-verified; none was runtime-probed.
+Audit date: 2026-12-29. Evidence classes: source-verified, committed-artifact
+(tests), historical (prior reports). No runtime probe was performed.
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| CH-NOTILL-TIMING | Medium | Open | No-till refusal is enforced only at booking, not at activation/dispatch/completion |
-| CH-USED-NAV | Medium | Open | Used purchase mints NAV ~58.6% below its price |
-| CH-LAYUP-AUTO-CASH | Low | Open | Night auto-lay-up posts 8,500¢ with no cash guard the public tool enforces |
-| CH-TRAFFIC-DOC | Low | Open | `lat.md/weather.md` trafficability wet threshold drifted from code constants |
+## Open findings
 
-Counts: Critical 0, High 0, Medium 2, Low 2.
+### CH12-001 — Implement calibration fuel uplift is missing from the tractor tank draw — Medium
 
----
+- **File / symbol**: `src/farmbench/engine/machinery-system.ts` `regimeFuelUplift`
+  call inside the machinery tick (`:409-417`); compare
+  `src/farmbench/engine/scheduler/index.ts:2574` `workOrderFuelBurnL` which does
+  pass the bound implement.
+- **What happens**: `regimeFuelUplift` resolves `stampFor(kind)` from
+  `implement?.calibrationDays?.[kind] ?? machine.calibrationDays?.[kind]`. The
+  machinery tick calls it without the implement, so an overdue
+  `cultivator_depth` stamp on the chisel plow (or `tyres` on an implement) adds
+  no 3 % / 8 % fuel uplift to the 250 L tractor tank. Only `fuelCents` for
+  tankless power units sees the uplift.
+- **Fix**: resolve the working implement once in the tick loop (already done
+  for wear via `workingMachineId`) and pass it to `regimeFuelUplift`, matching
+  the scheduler call.
+- **Positive regression**: stamp a plow `calibrationDays.cultivator_depth` 400
+  days old, run a till tick, assert the tractor's tank draw is 3 % higher than
+  the calibrated baseline and equals the scheduler's `workOrderFuelBurnL`
+  figure.
+- **Negative regression**: a freshly calibrated plow burns the baseline and
+  no uplift is double-counted between the tick draw and `postWorkOrderCosts`
+  (which must remain 0 fuel cash for the on-board tank).
 
-## CH-NOTILL-TIMING — No-till refusal is enforced only at booking
+### CH12-002 — `get_machinery_status` publishes `acresPerHour: null` for the plow — Low
 
-**Severity:** Medium  
-**Status:** Open  
-**Stage:** 9 (also touches 2 and 11)
+- **File / symbol**: `src/farmbench/tools/registry/machinery.ts:692-694`
+  (equipment catalog projection).
+- **What happens**: the projection forwards `item.acres_per_hour ?? null`, which
+  is null for `chisel_plow_12ft`. The engine derives 4.39 ac/h from
+  `3.7 m × 6 kph ÷ 10 × 0.8` in `planOperationCapacity`.
+- **Fix**: in the projection, if the row has `working_width_m` but no
+  `acres_per_hour`, compute `widthM × (working_speed_kph ?? 6) ÷ 10 × 0.8` using
+  the same shared authority as the capacity plan (export a helper rather than
+  duplicating the constant).
+- **Positive regression**: status read for `chisel_plow_12ft` returns a
+  numeric `acresPerHour` equal to the `start_work_order` capacity plan's
+  `areaRateAcH`.
+- **Negative regression**: a header or sprayer with a published
+  `acres_per_hour` still returns its catalog figure unchanged.
 
-**Claim.** `createOperationWorkOrder` refuses `operation === 'till'` on a no-till field with `TILLAGE_SYSTEM_CONFLICT` (`tools/registry-work-orders.ts` L967–977). No other till path re-checks `tillageSystemForbids`: `tools/registry-work-order-activation.ts#activateOperationWorkOrder`, `engine/scheduler/machine-capability.ts#machineCapabilityVerdict` and `engine/crop-operations.ts#applyFieldOperationCompletion` all omit it. Because `set_tillage_system` (`tools/registry/field-work.ts` L1702) can change the field after an order is booked, a till order booked on a conventional field and then executed after switching to `no_till` still settles full residue/compaction/seedbed/failed-stand effects and posts fuel/wear — a silent compliance-gate bypass. The prompt requires a no-till field to refuse the till order rather than silently accept it.
+### CH12-003 — The chisel plow carries no implement weight in the catalog — Low
 
-**Evidence.** Source-verified: `tillageSystemForbids` callers are only `registry-work-orders.ts` L967, `engine/coop-system.ts` L1040/L1251, `tools/registry/machinery/hire-contractor.ts` L306. `applyFieldOperationCompletion` L1833–2039 reads `effectData`/depth/calibration but never `field.tillageSystem`. `machineCapabilityVerdict` L565–610 checks mount/hp/capability, not tillage policy.
+- **File / symbol**: `src/farmbench/catalog/data/equipment.json:304-330`;
+  `compactionUplift` (`src/farmbench/engine/soil-grading.ts:97`).
+- **What happens**: the chisel has no `implement_weight_kg`, so the plow's own
+  weight never contributes to the wet-compaction uplift. Only
+  `configure.implementWeightKg` (caller-supplied, minimum 0) contributes.
+- **Fix**: add a published `implement_weight_kg` to the chisel row and let
+  `machinePhysicsForOrder` fall back to the catalog weight (currently only
+  `configure` weight is read). Also clamp/replace the caller-supplied value so
+  a farmer cannot zero out a real implement's weight to avoid compaction.
+- **Positive regression**: a wet till pass with the catalog-weighted chisel
+  uses the published weight and produces a higher compaction uplift than a
+  zero-weight implement.
+- **Negative regression**: an explicit configure weight still overrides the
+  catalog weight and remains bounded by `MACHINE_PHYSICS_BOUNDS`.
 
-**Fix.** `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` — add `TILLAGE_FORBIDDEN_OPERATIONS` / `tillageSystemForbids(field, order.operation)` against the still-current `FieldState` and return `TILLAGE_SYSTEM_CONFLICT` (same code as booking, with `enablingTool: 'set_tillage_system'`). Mirror the guard in `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` at the head of the `order.operation === 'till'` branch as a last-writer defence, returning `state` unchanged when the field is now no-till, so a stale booked order cannot settle soil. Keep the single code and reason string from `engine/tillage-policy.ts#tillageConflictReason` so all three surfaces agree.
+### CH12-004 — Engine `buyMachine` has no duplicate equipment guard — Low
 
-**Regression scenarios.**
+- **File / symbol**: `src/farmbench/engine/equipment-acquisition.ts`
+  `buyMachine`; guard exists only at `tools/registry/machinery.ts:600`
+  (`duplicateEquipmentAcquisition`).
+- **What happens**: the provider-visible `buy_machine` / `lease_machine` tools
+  refuse a second `chisel_plow_12ft` with `DUPLICATE_EQUIPMENT` (so the
+  prompt's "COMMON-01 remains open" caveat is **not** true on the tool
+  surface). A direct engine caller can still append a duplicate.
+- **Fix**: move `duplicateEquipmentAcquisition` into the engine/domain layer
+  (or add a guard flag to `buyMachine`) and have the handlers reuse it.
+- **Positive regression**: calling `buyMachine` with an already-owned
+  `chisel_plow_12ft` throws/returns the domain duplicate code and does not
+  append or debit.
+- **Negative regression**: buying a different implement id, or buying after
+  the first was sold, still succeeds.
 
-- Positive: Book a `till` order on a conventional field, switch the field to `no_till` before activation, then attempt activation/dispatch. The order is refused with `TILLAGE_SYSTEM_CONFLICT` naming `set_tillage_system`, no fuel is burned, no cash/soil changes, and the agent can cancel or revert the system.
-- Negative: A `till` order booked and executed on a conventional or reduced-till field still activates and produces residue/compaction/seedbed changes; a field already no-till is still refused at booking with the identical code and reason.
+### CH12-005 — Till completion has no per-order idempotency key — Low
 
----
+- **File / symbol**: `src/farmbench/engine/crop-operations.ts`
+  `applyFieldOperationCompletion` till branch (`:1878`).
+- **What happens**: the scheduler only calls completion for orders that reach
+  `complete`, which prevents the normal double-run. A direct replay of the
+  engine function for the same order re-applies residue, compaction and the
+  failed-stand clearing.
+- **Fix**: stamp `lastTillageOrderId` / a completion key on the order (or into
+  the field) and no-op when the same order id is seen twice.
+- **Positive regression**: calling `applyFieldOperationCompletion` twice with
+  the same till order leaves residue/compaction/stand identical after the
+  second call.
+- **Negative regression**: a second distinct till order still applies a second
+  pass.
 
-## CH-USED-NAV — Used purchase mints NAV ~58.6% below its price
+### CH12-006 — Tillage does not append a `fieldHistory` record — Low
 
-**Severity:** Medium  
-**Status:** Open  
-**Stage:** 10 (USED-BASIS caveat in the prompt)
+- **File / symbol**: `engine/crop-operations.ts` till branch; compare
+  `withFieldHistoryOncePerCropYear` usage at `:1544-1549`.
+- **What happens**: residue, compaction and `lastTillage*` persist and are
+  observable, but there is no tillage history row.
+- **Fix**: append a bounded `fieldHistory` entry with `{operation: 'till',
+  depthCm, passes, yearIndex, day, seedbedQuality}` once per completed order.
+- **Positive regression**: after a till, `field.fieldHistory` contains one new
+  record with the depth/pass settings.
+- **Negative regression**: a refused/no-till till creates no history record.
 
-**Claim.** A used unit costs 735,000¢ but is minted with `fullConditionValueCents = equipment.purchase_price_cents` (1,400,000¢), condition 58 and 2,000 h. `realisticResaleValueCents` then applies condition, 40% hours wear, 10% age depreciation and the 25% used haircut, so NAV at acquisition is 304,500¢ — 430,500¢ (58.6%) below the cash paid and about half the 600,000¢ opening-fleet resale anchor. The catalog row and `get_machinery_status` show the used price and resale but not the minted haircut basis, so an agent cannot reconcile cash paid against NAV gained from published readouts. This is the USED-BASIS caveat and is reported rather than declared a correctness bug; the haircut is an intentional flip-prevention design in `appraisalResaleCents`.
+### CH12-007 — Chisel working speed falls back to the generic 6 kph constant — Low
 
-**Evidence.** Source-verified arithmetic: `tools/registry/machinery.ts` L1162–1196; `machinery.ts#realisticResaleValueCents` L580–595; `engine/transaction-friction.ts#appraisalResaleCents` L122–137; `scoring.ts` L780–783 (NAV = sum of `resaleValueCents`). `lat.md/scoring.md` L23 acknowledges the machinery-NAV-vs-sale-quote split for the opening fleet.
+- **File / symbol**: `src/farmbench/catalog/data/equipment.json:312`
+  (`working_speed_kph: null`); `PUBLISHED_WORK_SPEED_KMH = 6` in
+  `tools/registry-work-orders.ts:382`.
+- **What happens**: the catalog gives no implement-specific speed, so the
+  capacity plan uses the generic constant.
+- **Fix**: publish a `working_speed_kph` for the chisel (e.g. 8 kph) or express
+  the fallback explicitly in the status projection so the farmer can see why
+  the number is 6.
+- **Positive regression**: `planOperationCapacity` for `chisel_plow_12ft`
+  uses the catalog speed once published.
+- **Negative regression**: other implements without a speed still use the 6 kph
+  fallback.
 
-**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents` (or expose a dedicated used-basis helper): publish the minted used NAV and the price-to-NAV delta in `get_machinery_status` after purchase (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, status branch L638–830) so the loss is observable at the moment of acquisition; optionally stamp a `usedBasisCents`/`acquisitionNavCents` on the minted `MachineState` and label it in `get_nav_breakdown` as a `basis`-tagged machinery line. Do not remove the haircut: keep flip-prevention intact.
+## Claimed-open items verified resolved in current source
 
-**Regression scenarios.**
-
-- Positive: Buying the used chisel plow and immediately reading `get_machinery_status` shows the 304,500¢ minted resale and an explicit `acquisitionNavDeltaCents = -430,500`; a subsequent `sell_machine`/auction reconciles to the same minted basis with no second haircut.
-- Negative: Buying a new unit at 1,400,000¢ still books full resale value at day 0 (no haircut until wear), and a used→immediate-sale flip never realizes more than the published condition/hours basis; the opening fleet's 600,000¢ resale anchor is unchanged.
-
----
-
-## CH-LAYUP-AUTO-CASH — Night auto-lay-up posts 8,500¢ with no cash guard
-
-**Severity:** Low  
-**Status:** Open  
-**Stage:** 8
-
-**Claim.** `machinery-system.ts#applyMachineLayUp` sets `const automatic = true` and, for every idle machine during freezing season with a covered shed, posts an 8,500¢ `repairs`/`cash` ledger line (L2442–2512) without the `state.finance.cashCents >= MACHINE_LAY_UP_COST_CENTS` check that the provider-visible `lay_up_machine` tool enforces (`machinery-logistics.ts#layUpToolEntry` L1611–1620, `INSUFFICIENT_FUNDS`). A cash-constrained farm can therefore be charged by the unsolicited Night path while an explicit identical request is refused, which is material agent friction and an inconsistent guard.
-
-**Evidence.** Source-verified: `machinery-system.ts` L2442–2512 vs `machinery-logistics.ts` L1611–1620; both use `MACHINE_LAY_UP_COST_CENTS = 8_500` (`machinery-system.ts` L2356).
-
-**Fix.** `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` — add the same cash guard before `applyEffects`: when `next.finance.cashCents < MACHINE_LAY_UP_COST_CENTS`, skip the posting and emit a once-keyed `LAY_UP_DEFERRED` notice naming `borrow_operating_line`; do not stamp `laidUp`/`layUpThroughYearIndex` so the unit can be retried after funds arrive. Factor the cash check into a shared helper used by both the tool and the Night path so they cannot drift again.
-
-**Regression scenarios.**
-
-- Positive: With cash ≥ 8,500¢ and a covered shed, both the explicit `lay_up_machine` tool and the Night auto path lay up the plow exactly once, post one 8,500¢ line, and protect it from cold exposure across the year boundary.
-- Negative: With cash < 8,500¢, both paths refuse with `INSUFFICIENT_FUNDS`/`LAY_UP_DEFERRED` and no ledger line, no `laidUp` stamp, and cold exposure still applies; refunding and retrying succeeds once.
-
----
-
-## CH-TRAFFIC-DOC — `lat.md/weather.md` wet trafficability threshold drifted
-
-**Severity:** Low  
-**Status:** Open  
-**Stage:** 3
-
-**Claim.** `lat.md/weather.md` L80 says trafficability has "a ~95% field-capacity wet threshold", but current `engine/soil.ts` uses `TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION = 0.85` and `TRAFFICABILITY_MAX_WFPS = 0.75` (L404, L412), with `soilTrafficabilityReason` returning `saturated` at either bound (L466–476). The live gate is correct and source-wired; only the design-doc number is stale, which can mislead an agent reasoning about the worst till window. This audit does not modify `lat.md/`.
-
-**Evidence.** Source-verified (`soil.ts` L404/L412/L466) versus design doc (`lat.md/weather.md` L80).
-
-**Fix.** `lat.md/weather.md#Work windows` — replace "~95% field-capacity wet threshold" with "an 85% plant-available-water or 0.75 water-filled-pore-space ceiling (`engine/soil.ts#TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION`, `#TRAFFICABILITY_MAX_WFPS`)". Owner of `lat.md/` applies the doc edit; no code change.
-
-**Regression scenarios.**
-
-- Positive: An agent reading the updated weather doc predicts the same wet refusal as `soilTrafficabilityReason` on a saturated field and defers the till pass.
-- Negative: A dry, workable field remains `trafficable` and a frozen (<2 °C) field remains refused; the doc change does not alter any runtime gate or hash.
-
----
-
-## Resolved since prior audit (verified in current source; not re-reported as open)
-
-- **CH-DUP-BUY (prior Medium):** `tools/registry/machinery.ts#duplicateEquipmentAcquisition` L593–600 now scans all owned machines with no starting-fleet exemption, so a second `buy_machine`/`lease_machine` of `chisel_plow_12ft` is refused. (Newer than the prompt's caveat list.)
-- **CH-COLD-CAP (prior Medium):** `machinery.ts#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` (L1609) is enforced by `machinery-system.ts#applyMachineColdExposure` L2643, with per-year `coldExposureCount`. (Newer than the prompt's "cap absent" caveat.)
-- **COMMON-06:** `recommendationId` admitted for `buy_machine` with snake_case alias in `input-schema-fallbacks.ts` L1366–1375.
-- **COMMON-08:** `lay_up_machine` is provider-visible with explicit `NO_COVERED_STORAGE`/`SHED_FAILED` codes and one 8,500¢ ledger line (`machinery-logistics.ts` L1517–1693).
-- **"Invariants only at effect/tick boundaries":** `runner/dispatcher.ts` L1618–1625 calls `assertStateInvariants` on post-invoke state.
-- **F-EQ-02:** `applyMachineOdometer` runs in the unconditional Night pass in every ruleset (`machinery-system.ts` L671).
-- **Depth-calibration / failed-stand seam:** `crop-operations.ts#applyFieldOperationCompletion` reads `calibrationOverdue('cultivator_depth')` and applies `CULTIVATOR_DEPTH_SEEDBED_FACTOR` (L1864–1878); failed stands are actually removed (L1972–1997).
-- **CAP-OBS:** `get_machinery_status` publishes `workingWidthM`, `workingSpeedKph` and `acresPerHour` (`machinery.ts` L685–687).
-
-Back to the [pack index](README.md).
+- **COMMON-06** (recommendationId absent from the closed `buy_machine` schema):
+  `fallbackArgKeysFor` in `tools/input-schema-fallbacks.ts` admits it and
+  normalizes the snake_case alias — resolved.
+- **COMMON-08** (lay-up silent Night no-op): `lay_up_machine` is provider-visible
+  with `NO_COVERED_STORAGE` / `SHED_FAILED` / `SHED_FULL` codes and posts one
+  8,500¢ ledger line — resolved.
+- **Invariants only at effect/tick boundaries**: `assertStateInvariants` runs on
+  post-invoke state from `runner/dispatcher.ts` — resolved.
+- **F-EQ-02** (odometer only in the realism ruleset): `applyMachineOdometer` runs
+  in the unconditional Night pass in `machinery-system.ts` — resolved.
+- **Depth calibration + failed-stand seam**: `applyFieldOperationCompletion`
+  reads `calibrationOverdue('cultivator_depth')`, applies
+  `CULTIVATOR_DEPTH_SEEDBED_FACTOR`, and clears a failed stand — resolved.
+- **CAP-OBS** (working width / acres-per-hour absent): the projection now
+  publishes `workingWidthM`, `workingSpeedKph` and `acresPerHour` — resolved by
+  presence, but **CH12-002** remains for the null `acresPerHour` value.
+- **Six-night cold-exposure cap**: `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6`
+  is exported at `engine/machinery.ts:1684` and enforced in
+  `applyMachineColdExposure` at `engine/machinery-system.ts:2792` — resolved
+  (the prompt caveat is stale).
+- **COMMON-01** (second buy not refused): the tool handlers now refuse with
+  `DUPLICATE_EQUIPMENT` (`tools/registry/machinery.ts:1006,1880`) — resolved at
+  the provider surface; **CH12-004** records the remaining engine gap.

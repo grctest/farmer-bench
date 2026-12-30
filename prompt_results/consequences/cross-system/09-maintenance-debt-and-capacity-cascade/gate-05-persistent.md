@@ -1,42 +1,28 @@
-# Gate 05 - Persistent
+# Gate 5 — Persistent
 
-**Gate goal:** hours, condition, debt, repair jobs, contamination and capacity loss survive documented ticks, phases and crop years.
+## Required proof
 
-## Trace tuple
+Hours, condition, debt, repair jobs, contamination and capacity loss survive documented ticks, phases and crop years.
 
-| Field | Value |
-|---|---|
-| Public tool/action and schema | Any work-order tool, `repair_machine`, `manage_shop`, `defer_upkeep`, `lay_up_machine`, `draw_machine_from_layup` |
-| Registration / availability predicate | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` |
-| Handler | See gate 01 |
-| Engine mutation | Machine writes in `src/farmbench/engine/machinery.ts`/`machinery-system.ts`; shop records in `src/farmbench/engine/shop.ts`; upkeep rows in `src/farmbench/engine/upkeep.ts` |
-| Scheduler / Night caller | `src/farmbench/engine/clock.ts#advancePhase` (`:99-131`) rolls `day 365 -> yearIndex+1, day 1` with no machinery reset; scheduler carry-over (`carry-over.ts`) uses absolute run days |
-| Persisted state | Full `FarmState` serialized by `src/farmbench/engine/facade.ts#stateHash` -> `canonicalHash(state)` (`facade.ts:443-445`) and stored by `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` (`:62-107`) |
-| Observation / alert | Year-index stamps compared against `state.clock.yearIndex` (`layUpYearIndex`, `lastColdExposureYearIndex`, `calibrationDays`, lease expiry) |
-| Recovery action | `draw_machine_from_layup` clears lay-up stamps; `repair_machine`/`schedule_maintenance` clear condition/service debt |
-| Buyer / disposal gate | Auction/lease expiry reads use `dayOrdinal` so they survive the boundary (`machinery.ts:688-718`; `machinery-system.ts:1618-1656`) |
-| Ledger / NAV settlement | Ledger and machine resale are part of the hashed state; snapshot rows dedupe on `(run_id, tick, state_hash)` (`snapshot-storage.ts:74-82`) |
-| Exact source symbol | `src/farmbench/engine/clock.ts#advancePhase`; `src/farmbench/engine/facade.ts#stateHash`; `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` |
-| Evidence class | source-verified |
+## Year-boundary trace tuple (day 365 → next crop-year day 1)
 
-## What survives (source-verified)
+| Fact | Persisted field | Rollover behaviour | Reader in new year | Source symbol | Evidence class |
+|---|---|---|---|---|---|
+| Condition / resale | `machinery.machines[].condition`, `resaleValueCents`, `fullConditionValueCents` | no reset; no year-gated heal | `computeNav` sums `resaleValueCents`; `get_machinery_status`; sale quote | `scoring.ts#computeNav`, `machinery.ts#machineSaleQuoteCents` | source-verified |
+| Engine hours / odometer | `engineHours`, `lastServiceEngineHours`, `odometerKm` | no reset; only paid service writes `lastServiceEngineHours`/`odometerKm = 0` | `machineHoursUntilService`, `machineServiceOverdue`, `maintenanceDue` | `machinery.ts#machineHoursUntilService`, `shop.ts#maintenanceDue` | source-verified |
+| Service flags | `maintenanceScheduled` | persists; cleared by a successful (cost-affordable) service or short-cash branch | `runScheduledMaintenance` | `machinery-system.ts#runScheduledMaintenance` | source-verified |
+| Repair jobs / parts | `extendedSystems.shop.jobs`, `.parts`, `.bayHours` | persist; `arrivesDay` compared via absolute ordinals (`yearIndex*365 + day`); job `readyYearIndex/readyDay` persists | `completeRepairJob`, `onHandParts`, `shopAlerts` | `shop.ts#completeRepairJob`, `#onHandParts` | source-verified |
+| Repair downtime fields | `outOfService`, `readyTick`, `repairTimeDays`, `partsStatus`, `workshopJobId`, `repairResumeWorkOrderIds` | persist; `readyTick` is absolute ticks (not per-year) | `completeReadyRepairs` | `machinery-system.ts#completeReadyRepairs` | source-verified |
+| Work orders | `status`, `pausedDay`, `pausedYearIndex`, `progressPct`, coverage runs | pause age uses absolute run days when `pausedYearIndex` present; auto-cancel at 21 days; never silently completes | `pausedDays`, `autoResumeDecision`, `isPastAutoCancelThreshold` | `carry-over.ts#pausedDays`, `#autoResumeDecision`; `scheduler/index.ts` carryover | source-verified |
+| Capacity loss | derived from machine status each tick | same derivation next year; `machineLaidUpForYear` only excludes the lay-up year; a failed/grounded unit stays lost | `capacityResourcesForState` | `scheduler/capacity.ts#capacityResourcesForState` | source-verified |
+| Cold exposure | `coldExposureCount`, `lastColdExposureYearIndex/Day`, `coldStartRiskPct` | per-machine-year cap resets by design; risk cleared on warm night | `applyMachineColdExposure` | `machinery-system.ts#applyMachineColdExposure` | source-verified |
+| Upkeep debt | `upkeep.items[].status/deferredFromDay`, `programsState.funds` tick/total/cap | flat accrual keeps posting; per-year cap key is new each year; **time-weighted accrual** computes `max(0, day - deferredFromDay)` and resets to 0 across the rollover because `deferredFromDay` is a crop-year day with no year stamp (F3) | `applyUpkeepDeferredAccrual`, `postUpkeepTimeWeightedAccrual` | `upkeep.ts#upkeepTimeWeightedDebtPoints` | source-verified |
+| State identity | `stateHash = canonicalHash(state)`; `writeSnapshotImpl` stores raw sha256 of `canonicalStringify(state)` and dedupes on `(run_id, tick, state_hash)` | snapshot read recomputes digest; `assertStateInvariants` rejects invalid rows | snapshot read / replay | `facade.ts#stateHash`; `snapshot-storage.ts#writeSnapshotImpl` | source-verified |
 
-| Fact | Persistence mechanism | Verdict |
-|---|---|---|
-| Condition, engine hours, odometer, resale | Stored on `MachineState`, never reset at rollover (no rollover code writes machinery) | Survives |
-| Service clocks | `engineHours - lastServiceEngineHours` and `odometerKm`; both persist; service resets them | Survives |
-| Repair jobs, parts, bay hours | `extendedSystems.shop`, bounded to 12 jobs / 12 parts lines (`shop.ts:34-38`, `:107-119`) | Survives (bounded) |
-| Pending downtime | `readyTick` is an absolute tick counter, not a day-of-year | Survives |
-| Paused-order age and window | `pausedDays` and `absoluteDueDay` use absolute run days (`carry-over.ts:366-385`, `work-orders.ts:1618-1621`) | Survives |
-| Lay-up stamps | `layUpYearIndex` compared to current year; `layUpThroughYearIndex` protects the following year | Survives, with the authority mismatch in gate 06 |
-| Cold exposure | `lastColdExposureYearIndex/Day`; `coldExposureCount` intentionally re-bases per year (`machinery-system.ts:2639-2643`) | Survives; annual cap re-bases by design |
-| Fire / contamination / spills | Stamped on the machine; fire cash loss once-keyed (`machinery-system.ts:1747-1813`) | Survives |
-| Upkeep rows and debt points | `state.upkeep.items` | Survives |
-| Upkeep **time-weighted deferral age** | `deferredFromDay` holds only a day-of-year (1..365); `#upkeepTimeWeightedDebtPoints` subtracts `clock.day - deferredFromDay` and clamps at 0 (`upkeep.ts:354-369`) | **Does NOT survive the year boundary** - at day 10 of the next year an item deferred on day 350 yields `max(0, 10-350)=0`, so the weighted clock restarts from zero |
-| Capacity loss | Derived every tick from persisted machines (`capacity.ts:343-408`) | Survives |
+## Persistence verdict
 
-The year-boundary defect is under-accrual (the old deferral time is forgotten), not a silent heal of the debt points themselves: `debtPoints` stay on the item and the flat accrual keeps posting.
-
-## Verdict
-
-**PASS with one defect.** All machinery, shop, work-order and liability state survives ticks, phases and the crop-year rollover; the deferred-upkeep time-weighted clock does not, because it stores a day-of-year rather than an absolute day.
+- **Persistent: Functional** for machine condition/hours/odometer, repair jobs, parts, work orders, capacity loss and ledger.
+- **Defect F3** breaks the time-weighted component of deferred-upkeep debt at the crop-year boundary: the item stays deferred and its flat accrual continues, but `deferredFromDay` has no year index so the time-weighted "weeks deferred" term becomes `max(0, newDay - oldDay)`, returning to zero for most of the new year.
+- **Defect F1** (time-weighted posting) means the debt that does persist also re-posts nightly.
+- No reset of condition, hours, odometer or repair debt was found at day 365; `capacityResourcesForState`, `autoResumeDecision`, `computeNav` and `assertStateInvariants` read the same persisted fields in the new year.
+- Evidence class: source-verified (no runtime probe).

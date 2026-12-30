@@ -1,0 +1,163 @@
+{
+  "seed": "1",
+  "initialPlant": {
+    "code": "OK"
+  },
+  "afterInitialPlanting": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 230,
+      "phase": "evening",
+      "ticks": 918
+    },
+    "zones": [
+      {
+        "zoneId": "Z-01",
+        "cropId": "winter_wheat",
+        "stage": "planted"
+      },
+      {
+        "zoneId": "Z-02",
+        "cropId": "winter_wheat",
+        "stage": "planted"
+      }
+    ]
+  },
+  "terminateStalledStand": {
+    "code": "NOT_A_COVER",
+    "data": {
+      "fieldId": "F-001",
+      "zoneId": "Z-01",
+      "cropId": "winter_wheat",
+      "reason": "termination requires a failed stand or a bankable cover crop"
+    }
+  },
+  "replantAfterFailure": {
+    "withoutReplantFlag": {
+      "code": "OK",
+      "data": {
+        "id": "WO-002",
+        "operation": "plant",
+        "fieldId": "F-001",
+        "acres": 40,
+        "enterpriseId": "F-001",
+        "domain": "crop",
+        "zones": [
+          {
+            "id": "Z-01",
+            "acres": 20
+          },
+          {
+            "id": "Z-02",
+            "acres": 20
+          }
+        ],
+        "coverage": {
+          "cellM": 10,
+          "doneRuns": [],
+          "doneAcres": 0
+        },
+        "zoneProgress": {
+          "Z-01": 0,
+          "Z-02": 0
+        },
+        "machineId": "row_crop_tractor_150",
+        "operatorId": "W-owner",
+        "priority": 0,
+        "dueDay": null,
+        "createdTick": 918,
+        "status": "active",
+        "progressPct": 0,
+        "totalDistanceKm": 28.146,
+        "remainingDistanceKm": 28.146,
+        "areaRateAcH": 5,
+        "startedTick": 918,
+        "lastProgressTick": 918,
+        "lastProgressHours": 0,
+        "pausedReason": null,
+        "pausedDay": null,
+        "pausedYearIndex": null,
+        "effectData": {
+          "kind": "plant_crop",
+          "cropId": "winter_wheat",
+          "seedUnits": 54000000,
+          "seedUnit": "seeds/ac",
+          "populationFactor": 1,
+          "seedQuality": 1,
+          "seedSettlementRequired": true,
+          "seedInventoryRequired": true,
+          "seedExpenseCents": 192000,
+          "seedFrostGated": false,
+          "trafficOverride": true
+        },
+        "trafficOverride": true,
+        "configuredAttachmentId": "planter_8row",
+        "powerUnitId": "row_crop_tractor_150",
+        "workOrderId": "WO-002",
+        "workOrderStatus": "active",
+        "seedCostCents": 192000,
+        "predictedSeedQuality": 1,
+        "forecastMinC": 7.4,
+        "effectiveForecastMinC": 7.4,
+        "requiredHorizonDays": 730,
+        "horizonDays": 730,
+        "harvestYearOffset": 1,
+        "requiresMultiYear": true,
+        "zoneResults": [
+          {
+            "zoneId": "Z-01",
+            "ok": true
+          },
+          {
+            "zoneId": "Z-02",
+            "ok": true
+          }
+        ]
+      }
+    },
+    "withReplantFlag": {
+      "code": "FIELD_CROP_WORK_PENDING",
+      "workOrderId": null
+    }
+  },
+  "switchToSpringCorn": {
+    "code": "OK",
+    "data": {
+      "id": "WO-002",
+      "status": "active"
+    }
+  },
+  "cornHarvest": {
+    "lots": [
+      {
+        "id": "L-F-001-Z-01-corn-Y0",
+        "productId": "corn",
+        "quantity": 1603,
+        "unit": "bu",
+        "grade": "US No. 1",
+        "moisturePct": null,
+        "valueCents": 641200
+      },
+      {
+        "id": "L-F-001-Z-02-corn-Y0",
+        "productId": "corn",
+        "quantity": 1234,
+        "unit": "bu",
+        "grade": "US No. 1",
+        "moisturePct": null,
+        "valueCents": 493600
+      }
+    ]
+  },
+  "sale": {
+    "code": "OK",
+    "cashBefore": 10000000,
+    "cashAfter": 10639597,
+    "cashDeltaCents": 639597,
+    "data": {
+      "revenueCents": 641200,
+      "netCents": null,
+      "quantity": null
+    }
+  }
+}

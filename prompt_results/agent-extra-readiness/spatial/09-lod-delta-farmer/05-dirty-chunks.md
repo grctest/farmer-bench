@@ -1,40 +1,43 @@
-# Stage 5 — Dirty chunks
+# 5. Dirty chunks — changed chunk ids sorted and complete
 
-**Question:** drive `computeDirtyChunks`; are changed chunk ids sorted and complete so a delayed
-replay knows what changed?
+## What the design says
 
-## What works (source-verified)
+`lat.md/spatial-internals.md#Delta encoding`: chunks are sorted ascending and `computeDirtyChunks` flags a chunk on exact Float32 inequality (no epsilon), so a single changed cell dirties its whole chunk. The grid tick tracks per-chunk dirty state and work-order coverage marks chunks dirty through `chunkOfCell`.
 
-- `src/farmbench/engine/spatial/parallel/snapshot-delta.ts#computeDirtyChunks` (`:16-40`) compares
-  `prev`/`curr` with **exact Float32 inequality** (no epsilon), marks a chunk when any cell in it
-  changed, and returns chunk ids in ascending order (`:27,37`). It rejects length mismatch and
-  non-positive `chunkCells`. One changed cell dirties its whole chunk, as documented in
-  `lat.md/spatial-internals.md#Delta encoding`.
-- The live dirty authority is consistent and sorted: `src/farmbench/engine/spatial/grid.ts#DirtyChunks`
-  (`:205-267`) with `dirtyList()` (`:251-257`) returning sorted ids; `markAll()` at
-  `grid-tick.ts:777`; restore from `record.dirtyBits` at `grid-tick.ts:2145-2147`.
-- `get_grid_status` surfaces per-layer `dirtyChunkIds` from persisted deltas to the agent
-  (`tools/registry/grid.ts:231-240`; `src/farmbench/persistence/grid-snapshots.ts#gridSnapshotStatus:133-158`).
+## Source check
 
-## What is broken or missing for the AI agent
+- `snapshot-delta.ts#computeDirtyChunks` walks every chunk (`Math.ceil(curr.length / chunkCells)`), compares `prev[i] !== curr[i]`, breaks on the first changed cell in a chunk, and pushes `chunkIndex` in ascending order. It throws on length mismatch or non-positive/non-integer `chunkCells`.
+- **Live path is different:** `grid-tick.ts` does not call `computeDirtyChunks`. Live dirty tracking is `grid.ts#DirtyChunks` (a bitset): `ensureFieldGrid` marks all, coverage rasterizers mark `chunkOfCell`, rain/hail mark all, and persistence encodes chunks from `record.dirtyBits` (`encodeRecordFieldDelta`). `computeDirtyChunks` appears only in `scripts/bench/parallel-bench.ts` and unit tests.
+- `coverage.ts#rasterizePasses` / `#rasterizePolygon` mark chunks via `chunkOfCell`; this is how a work-order pass reaches the dirty set.
+- `DirtyChunks.dirtyList()` returns ascending ids used by `encodeFieldDelta` and `GridFieldStats.dirtyChunkIds`.
 
-- **`computeDirtyChunks` has no live caller (M1).** Grep shows references only in its own module,
-  `tests/unit/parallel-determinism.test.ts:91`, `tests/unit/engine/grid-audit-fixes.test.ts:563`,
-  and `scripts/bench/parallel-bench.ts:198-201`. The live paths use `DirtyChunks.dirtyList()`:
-  `grid-tick.ts#encodeFieldDelta:2123` and `#encodeRecordFieldDelta:2145-2147`. So the published
-  helper is a parallel reimplementation of dirty detection, not the authority; the two can drift
-  (one uses exact diff of two rasters, the other a maintained bitset updated by kernels/coverage).
-- The agent has no control to "drive" `computeDirtyChunks` at replay time; the only observable
-  dirty list is the already-persisted `dirtyChunkIds` read, so a delayed replay cannot compute
-  *what changed between two arbitrary points* through the tool surface — it only sees the chunks
-  recorded at the last snapshot.
+## Probe evidence (seed 1)
 
-## Fix
+`probe-04-dirty-delta.seed1.ts`:
 
-- Make `computeDirtyChunks` the single authority by using it in `encodeRecordFieldDelta`
-  (diff the record's base raster against the current raster) or in `encodeFieldDelta`; otherwise
-  delete it and document `DirtyChunks` as the sole dirty source.
-- If the persona needs arbitrary delayed-point diffs, add a read-only tool that computes dirty
-  chunk ids for two persisted layers.
+- 40 cells, `chunkCells=8`, changes at cells 3, 17 and 39 → `computeDirtyChunks` returns `[0, 2, 4]` (edge chunk 4 included), sorted ascending and complete.
+- Reversed inputs produce the same `[0, 2, 4]` (symmetric comparison).
+- Length mismatch throws `"prev/curr length mismatch"`.
+- Live 2-D delta: after two `end_phase` calls, the session's `encodeFieldDelta('1', fieldId, 'moistureMm')` reports all 52 chunks dirty with a `chunkLens` array aligned to `gridChunks`, and the chunk count matches `grid.chunks`.
 
-*Evidence: source-verified (grep for callers); no dispatcher probe was run.*
+## Works
+
+- The helper is sorted, complete and exact-float (`!==`), which is what a delayed replay needs.
+- The live bitset path produces the same sorted ascending chunk list for encoding, including short edge chunks at 5/10 m (handled by `encodeChunkSlices` + `chunkLens`).
+
+## Defects
+
+- **F-03 (medium) `computeDirtyChunks` has no live caller.** The published helper named by the docs is used only in `scripts/bench/parallel-bench.ts` and tests; a reader could assume live replay computes dirty chunks with it. Either call it in the replay/verification seam or document that live dirty state is the `DirtyChunks` bitset.
+- **F-01 (high) reachability:** the live dirty-chunk path is only exercised for gridded fields; newly leased/auctioned fields have no `gridRef` and never enter the grid tick.
+
+## Fix directions
+
+1. Add a live consumer for `computeDirtyChunks` (e.g. replay-side verification that the persisted bitset equals the recomputed diff) or mark it clearly as a test/bench helper in `lat.md/spatial-internals.md#Delta encoding`.
+2. Keep the exact-inequality contract; do not add an epsilon without revisiting the checksum contract.
+
+## Evidence
+
+- `probes/probe-04-dirty-delta.seed1.ts` / `.out`
+- `src/farmbench/engine/spatial/parallel/snapshot-delta.ts#computeDirtyChunks`
+- `src/farmbench/engine/spatial/grid.ts#DirtyChunks`, `#chunkOfCell`
+- `src/farmbench/engine/spatial/grid-tick.ts#encodeFieldDelta`, `#encodeRecordFieldDelta`

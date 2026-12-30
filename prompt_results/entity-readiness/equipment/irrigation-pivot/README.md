@@ -1,55 +1,65 @@
-# The irrigation pivot (`irrigation_pivot`) — entity readiness audit
+# Irrigation pivot (`irrigation_pivot`) — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional**
+Audit of `prompts/plan-prompt/equipment-10-irrigation-pivot.md`. Re-derived from current source on 2026-12-29.
 
-This is a **source-only audit of the current codebase**. No `bun test`, no fixed-seed dispatcher probe, and no live model provider were used. Runtime behavior was **not re-probed**; every material claim is labelled **source-verified**, **committed-artifact** or **historical**, and no claim of runtime success is made.
+## Verdict
 
-| Result | Summary |
+**Partially functional** — technical support is broad and the loop is wired end to end in source, but six Medium gaps remain (no contractor fallback, optional installed-field binding, odometer-driven effective 50 h service cadence, unbound winterisation, breakdown downtime that is not billed, and a binary yield branch) and the economics cannot be established from source alone.
+
+- **Technical support: Partially functional.** Every named anchor resolves; catalog identity, acquisition lead/used/lease refusals, irrigation water-balance settlement, winterisation + burst pipe, wear/breakdown/repair, lay-up and auction economics are all `source-verified` live paths. Six Medium gaps (no contractor fallback, optional installed-field binding, odometer-halved service cadence, unbound winterisation, free breakdown downtime, binary yield branch) and three Low doc/source drifts remain — see [findings-and-fixes.md](findings-and-fixes.md).
+- **Economic result: not verifiable from source; source-derived arithmetic is marginal.** The pivot costs 12,000,000¢ new against 10,000,000¢ opening cash, has no used or lease path, and loses roughly 30–35% of basis on a first-year sale/auction (25% haircut + hours/age wear + 3% commission + 15,000¢ transport). It needs a large water-stress yield recovery to be profitable; that must be shown with a fixed-seed 365-day probe.
+
+## Audit scenario recorded
+
+Not executed (no runtime probe authorised). Recorded for any future probe:
+
+| Item | Value |
 |---|---|
-| Technical support | **Partially functional.** The catalog identity, T2/12,000,000¢/28-day acquisition, `USED_UNAVAILABLE`/`LEASE_UNAVAILABLE` refusals, field binding, irrigation water-balance settlement, water-stress yield channel, wear/service/breakdown, repair/parts, auction/resale/NAV, winter burst-pipe state and once-only ledger settlement are source-wired. Two High gaps remain: the configured application rate is never consumed by irrigation settlement, and `hire_contractor` offers no irrigation service as a fallback when the pivot is out of service. |
-| Economic viability | **Not verifiable.** A 12,000,000¢ capital outlay with no used and no lease path, a 28-day lead, financing/qualification prerequisites, and no executed fixed-seed irrigation season mean neither entity profitability nor a 365-day terminal state is established by static evidence. |
+| Seed | `7` |
+| Ruleset | `standard` |
+| Opening scenario | default `buildStartingState` (Story County, `irrigated_120` parcel, 120 acres) |
+| Horizon | 365 days (1 crop year) |
+| Evidence classes used | `source-verified` only |
 
-## Persona and evidence scope (recorded, not probed)
+## Stage summary
 
-- **Seed:** `1` (recorded persona seed only; not executed in this audit).
-- **Ruleset / config:** `standard`, default observability, no opt-in live-hazard or settlement flags.
-- **Opening scenario:** `src/farmbench/engine/scenario.ts#buildStartingState` — the single 40-acre starting lease on parcel `home_place_40` (features `home_yard`, `shed`, `hopper`); opening cash 10,000,000¢; no opening worker; no pivot in the opening fleet.
-- **Horizon:** 365 crop-year days / 1,460 ticks.
-- **Runtime:** no dispatcher probe; no test command; no live model call. Findings are derived from current source and docs.
+| # | Stage | Outcome (source-verified) | Key finding |
+|---|---|---|---|
+| 01 | Identity, catalog and acquisition | Fully functional | financial gate: 12.0M vs 10.0M opening cash |
+| 02 | Work enabled and compatibility | Partially functional | F-02 installed-field binding optional; F-04 |
+| 03 | Best and worst field conditions | Fully functional | saturated field is refused, not merely wasteful |
+| 04 | Settings and calibration | Fully functional | application rate is informational; depth `mm` settles |
+| 05 | Operation, capacity, buffers and refuel | Fully functional | — |
+| 06 | Wear, service and breakdown | Partially functional | F-03 odometer halves service cadence; F-08 free breakdown |
+| 07 | Repair and parts | Fully functional | — |
+| 08 | Winter lay-up and cold start | Partially functional | F-04, F-03, F-07 |
+| 09 | Interaction with the enterprise | Partially functional | F-01 no contractor fallback; F-05; F-09 |
+| 10 | Resale, auction and NAV | Fully functional | F-06 depreciation arithmetic drift |
+| 11 | Failure modes and recovery | Partially functional | F-01, F-02 |
+| 12 | Profit, invariants and repeatability | Partially functional | economy unproven; F-09 binary yield branch |
 
-Everything about the one `irrigation_pivot` asset is in scope; fields, soils, weather, crops and contractors are examined only where a pivot action depends on them. The absence of used/lease paths is verified as a deliberate constraint, not treated as a gap.
+## Report contents
 
-## Stage index
+- [verification.md](verification.md) — anchor and reference verification, evidence ledger
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and regression scenarios
+- [01-identity-catalog-acquisition.md](01-identity-catalog-acquisition.md)
+- [02-work-enabled-compatibility.md](02-work-enabled-compatibility.md)
+- [03-field-conditions.md](03-field-conditions.md)
+- [04-settings-calibration.md](04-settings-calibration.md)
+- [05-operation-capacity-refuel.md](05-operation-capacity-refuel.md)
+- [06-wear-service-breakdown.md](06-wear-service-breakdown.md)
+- [07-repair-parts.md](07-repair-parts.md)
+- [08-winter-layup-cold-start.md](08-winter-layup-cold-start.md)
+- [09-enterprise-interaction.md](09-enterprise-interaction.md)
+- [10-resale-auction-nav.md](10-resale-auction-nav.md)
+- [11-failure-modes-recovery.md](11-failure-modes-recovery.md)
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)
 
-| # | Stage document | Stage verdict |
-|---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Partially functional |
-| 2 | [Work enabled and compatibility](02-work-enabled-compatibility.md) | Partially functional |
-| 3 | [Best and worst field conditions](03-field-conditions.md) | Fully functional |
-| 4 | [Settings and calibration](04-settings-calibration.md) | Partially functional |
-| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
-| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
-| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Partially functional |
-| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Fully functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
+## Method
 
-## Companion documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes, paired regression scenarios, and items resolved since the prior audit.
-- [verification.md](verification.md) — evidence classes, inspected sources, probe limits and scope guardrails.
-
-## Finding counts
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 2 |
-| Medium | 3 |
-| Low | 2 |
-
-Top findings: **PV-01** (configured irrigation application rate is a dead setting), **PV-02** (no irrigation contractor fallback), **PV-03** (winter lay-up fee/cold exposure not gated on delivery and lay-up does not stand down burst).
-
-Back to the [pack index](../../README.md).
+- Design docs read: every non-test Markdown file directly under `lat.md/` plus `README.md` and `CHANGELOG.md`.
+- Source-first trace from `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine mutation → Night/scheduler → observation → ledger/NAV → invariants.
+- No source, test, catalog, config or `lat.md/` file was modified. `prior/` and `probes/` (absent) were not touched.
+- No `bun test`, full check chain or live model provider was run.
+- Every material claim is labelled: `source-verified`, `committed-artifact`, `runtime-probed`, or `historical`. This pass contains only `source-verified` claims; `runtime-probed` is explicitly **none**.
+- Resolved items named in the prompt (COMMON-06, COMMON-08, per-invoke invariants, unconditional odometer pass, irrigation calibration seam) were re-verified in current source and are not re-reported as open.

@@ -1,66 +1,39 @@
-# Stage 6 — Reserves and condition
-
-**Persona:** grass renter.
-**Evidence parameters:** seed `3` (declared, not executed), ruleset `realism_v1`,
-opening `standard`, horizon 365 days / 1,460 ticks.
-**Evidence classes used:** source-verified; no runtime probe.
+# Reserves and condition
 
 ## Scope
 
-Verify grazed feed reaches feed sufficiency, reserve cover, condition and
-product outcomes where relevant, and that winter stored-forage fallback works
-without double-counting pasture intake. Confirm the current owner/behaviour of
-the named reserve helpers.
+Verify grazed feed reaches feed sufficiency, reserve cover and condition; verify milk/wool/meat outcomes where relevant and the winter stored-forage fallback without double counting pasture intake.
 
-## Tool surface and schema
-
-Reserve/condition state is read through `get_herd_status` (foundation.ts:137,
-hand-written schema `herd_id`/`detail`/`cursor`/`limit`) and fed by
-`manage_livestock` feed/water actions and `manage_pasture`/`assign_pasture`
-(pasture). There is no `set_condition` action: condition and cover days are
-state-derived. **Source-verified.**
-
-## Trace
-
-| Gate | Evidence | Class | Result |
-| --- | --- | --- | --- |
-| Exposed | Read tools and livestock mutation tools registered as before; no reserve label tool | source-verified | Pass |
-| Reachable | `pastureIntake` runs inside `advanceHerdForTick` for ruminant species (`beef_cow_calf`, `feedlot`, `sheep`, `dairy_cow`) | source-verified | Pass with PG-01 |
-| Executed | `herdSufficiency` combines `pastureFeedKgPerHead` with `reserveIntakePerHead = min(usableReserve, max(0, need − pasture) × head)/head`; `settleMortality` applies feed/water shortfalls; `conditionDrift` and `reserveCoverageDays` are folded through `updateLivestock`/`finalizeHerdTick` | source-verified | Pass |
-| Effective | `updateLivestock` scales product output once by the lower of feed and water sufficiency; condition and mortality move with adequacy; winter top-up covers only the ration left after pasture and existing reserves, and unconsumed top-ups stay in reserve | source-verified | Pass |
-| Observable / recoverable | `get_herd_status` publishes cover days, BCS trend, feed/water reserves, frozen waterers and care-due reasons; `reserveQualityReport` emits low-quality/frozen/<1-day-cover alerts with enabling tools | source-verified | Pass |
-| Settled / durable | Only consumed stored feed is charged (`topUpWinterReserve` debits inventory by taken quantity and value); `creditGrazedIntake` caps credited value at `NOMINAL_FEED_VALUE_CENTS_PER_KG` | source-verified | Pass |
-| Repeatable / economical | Same state → same sufficiency; no double count because reserves are asked only for the shortfall after pasture | source-verified | Pass |
+**Stage status: Partial — pasture intake, feed sufficiency, condition drift and winter stored-forage top-up are wired; the paddock water heater is not wired to the live tick, and field-level intake bypasses paddock rotation.**
 
 ## Evidence matrix
 
-| Material claim | Exact source symbol | Class |
-| --- | --- | --- |
-| Pasture feed drawn into the ration | `engine/livestock-tick-helpers.ts#pastureIntake` 129–168; live call `engine/livestock-tick.ts:1311–1318` | source-verified |
-| Sufficiency combines pasture + reserve shortfall only | `engine/livestock-tick-helpers.ts#herdSufficiency` 335–353 (`reserveIntakePerHead` uses `need − pasture`) | source-verified |
-| Single production scaling by lower sufficiency | `engine/livestock.ts#updateLivestock` with `herdSufficiency` (`livestock-tick-helpers.ts#herdSufficiency` 259–384) | source-verified |
-| Winter stored-forage fallback | `engine/livestock-tick.ts#topUpWinterReserve` call 1357–1401; `winterRationForHousing` | source-verified |
-| Coverage days / sentinel | `engine/livestock-reserves.ts#reserveCoverageDays` 272–291, `#UNBOUNDED_DAYS_SENTINEL` (999) | source-verified |
-| Condition drift | `engine/livestock-reserves.ts#conditionDrift` 136–179; live caller `engine/livestock.ts:305` | source-verified |
-| Named sequential-share symbol is a deprecated alias | `engine/livestock-reserves.ts#allocateSequentialShares` 575 = `allocateProportionalShares` (540); live caller at 706 | source-verified |
-| Mortality settlement | `engine/livestock-tick-helpers.ts#settleMortality` 387+; `engine/livestock-tick.ts#advanceHerdForTick` 727 | source-verified |
-| Grazed feed value cap | `engine/housing.ts#creditGrazedIntake` 612–637 | source-verified |
-| Cover fraction (erosion/runoff advisory) | `engine/soil.ts#coverFractionForField` 1383–1391; caller `agronomy-field-weather.ts:300`, `tools/registry/observability.ts:2552` | source-verified |
+Evidence classes: `SV` = source-verified; `CA` = committed-artifact lead; no `RP` claim is made. Baseline for all evidence: seed `scenario-farm-year` (canonical `farm-year-1y`; no persona seed exists), ruleset `realism_v1`, opening `buildStartingState` (`home_place_40`, 40 leased acres, 60 layers, no paddocks), horizon 365 days.
 
-`allocateSequentialShares` at `livestock-reserves.ts:575` is
-`export const allocateSequentialShares = allocateProportionalShares;` with a
-`@deprecated` comment (573). A caller search over `src/farmbench` found no live
-caller of the alias; the tick uses `allocateProportionalShares` directly at line
-706, matching `lat.md/nutrient-herd-detail.md#Reserves and mortality` and
-`lat.md/livestock-systems.md#Nutrition and growth`. This is a naming lead, not a
-defect: the proportional behaviour is the live one and no agent-visible verb
-depends on the alias. No finding is raised.
+| Gate | Tool / action and relevant provider schema | Registration / availability | Handler → engine mutation | Scheduler / Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbol / class |
+|---|---|---|---|---|---|---|---|---|
+| Pasture feed intake | `graze_paddock` / `rotate_pasture` for paddocks; automatic field intake every tick | Housing tools live in `M/A/E`; field intake is tick-driven | `pastureIntake` draws standing forage from fields; `creditGrazedIntake` adds paddock intake to herd feed reserve | Every `advanceHerdForTick`; paddock intake direct | `FieldState.forageKgHa`, `HerdState.feedReserveKg`, `feedReserveValueCents` | `get_herd_status.reserves` and `grazingReserve` | Feed consumed posts `feed`/`inventory`; paddock credits are non-ledger reserve moves | `src/farmbench/engine/livestock-tick-helpers.ts#pastureIntake`; `src/farmbench/engine/housing.ts#creditGrazedIntake` — SV |
+| Feed sufficiency / reserve cover | No direct caller input; read via `get_herd_status` (`feedDaysRemaining`) | `reserveQualityReport`, `herdSufficiency` | `feedSufficiency = (pastureFeedKgPerHead + reserveIntakePerHead) / feedNeedPerHead`, reserveIntake limited to remaining need; `reserveCoverageDays` reports stored feed cover | Tick and readout | `feedReserveKg`, `waterReserveL`; no separate pasture reserve | `get_herd_status` shows `feedDaysRemaining`, `waterDaysRemaining`, alerts for <1 day cover, low feed quality, frozen water | Feed consumed posts inventory/feed; mortality write-off if starvation | `src/farmbench/engine/livestock-tick-helpers.ts#herdSufficiency`; `src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays` — SV |
+| Condition drift | No direct caller input; state-derived from `feedSufficiency`, `waterSufficiency`, `healthPct`, thermal/disease | `conditionDrift`, `herdSufficiency`, `updateLivestock` | `updateLivestock` applies `conditionDrift` (+0.02/day baseline, up to −0.25 feed, −0.35 water, disease/thermal); exports `conditionScore` and `healthDelta` | Every tick / Night | `HerdState.conditionScore`, `conditionScoreHistory` | `get_herd_status` shows current condition and `bcsTrend` | No direct posting; terminal NAV `livestock` bucket reads live herd condition | `src/farmbench/engine/livestock-reserves.ts#conditionDrift`; `src/farmbench/engine/livestock.ts#updateLivestock` — SV |
+| Winter stored-forage fallback | No direct calling tool for the fallback; `get_winter_ration` is a readout | Tick-driven, seasons day 246–365 | `winterRationForHousing` computes hay/silage need; `topUpWinterReserve` debits inventory into reserve only for remaining need after pasture and reserves; `feedSufficiency` does not add pasture twice | Night tick | `inventory`, `HerdState.feedReserveKg/ValueCents`, `winterTopUpKg`; top-up never sets `feedLot` | `get_herd_status.reserves` / `get_winter_ration`; ration-incomplete notices | Only consumed inventory value posts `feed`/`inventory`; top-up not counted twice in gain | `src/farmbench/engine/grazing.ts#winterRationForHousing`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` — SV |
+| Water sufficiency | `heat_paddock_water` sets paddock flag; `waterSystemStatus` is read-only | `heat_paddock_water` `M/A/E` | `waterAvailabilityForHerd` uses `herd.waterQuality?.heated` and `tick.heatedTroughs` only; paddock `waterHeated` is not included in live tick; `stockWaterHeated` (status) treats any paddock as heated | Night tick (water reserve fraction) | `HerdState.waterReserveL`, `waterQuality`; `PaddockState.waterHeated` | `get_herd_status` uses `waterSystemStatus` (different authority); `get_observation.graze` shows heater flag | Heater purchase posts `utilities`/cash 2,500c; no additional post from tick | `src/farmbench/engine/livestock-tick-helpers.ts#waterAvailabilityForHerd`; `src/farmbench/engine/water-operations.ts#stockWaterHeated` — SV |
+| Milk/wool/meat outcomes | `sell_product` etc. read herd state; not a grazing tool | Existing livestock tools | Herd production scales by feed/water sufficiency; no direct pasture label | Night production ticks | `HerdState.productUnits`, wool/meat valuation via livestock value | `get_herd_status`/production readouts | Sales and processing paths use ledger and NAV livestock values | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`; `src/farmbench/engine/livestock.ts#updateLivestock` — SV |
 
-`coverFractionForField` (`engine/soil.ts#coverFractionForField`) is an
-erosion/runoff advisory input (`runoffForField` 1394–1427, `agronomy-field-weather.ts:300`,
-`observability.ts:2552`); it reads crop stand/residue, not `pastureAcres` or
-`forageKgHa`, and does not settle grazing. Out of scope for a defect.
+## Complete trace
 
-No findings unique to this stage. Note that PG-01 (stage 5) also changes which
-fields' forage is available to a herd, so it propagates here; it is not
-duplicated as a separate finding.
+1. On each tick, `pastureIntake` draws up to 60% of daily feed need from pasture fields (ruminant species only). The result is passed as `pastureFeedKgPerHead` into `herdSufficiency`.
+2. `herdSufficiency` computes the stored-reserve gap after pasture and winter top-up, avoiding double counting: `reserveIntakePerHead` is capped at `max(0, feedNeed - pastureFeed)`, and `feedSufficiency` is the capped ratio of pasture + reserve to need.
+3. `updateLivestock` applies `conditionDrift` from feed/water sufficiency and health; `finalizeHerdTick` uses the same consumed feed for gain and production. The live tick's `conditionScore` and `conditionScoreHistory` are recomputed and persisted.
+4. In winter (outside days 1–245), `winterRationForHousing` replaces the baseline need with stored hay/silage; `topUpWinterReserve` draws only the remaining shortage from inventory and does not double count pasture.
+5. `reserveQualityReport` publishes `feedDaysRemaining`/`waterDaysRemaining` and alerts, but these cover stored reserves, not standing pasture; `grazingReserve.coverDays` is the pasture-specific readout in `get_observation`.
+6. `heat_paddock_water` writes a paddock heater and posts 2,500c, but the live tick's `waterAvailabilityForHerd` does not read it; only `rotationGate`/`grazePaddock` and `waterSystemStatus` see the flag. The `waterSufficiency` consequence in the tick can therefore still penalize the herd (F8).
+7. There is no direct ledger posting for pasture consumption; only consumed stored inventory posts `feed`/`inventory`. Terminal livestock NAV reads health, condition and surviving head, so the grazing economics flow through herd state and mortality.
+
+## Findings touched
+
+- **F8 (High):** paid paddock heater is ignored by live `waterAvailabilityForHerd`; status helper also applies any paddock heater globally.
+- **F9 (High):** field pasture intake and paddock grazing can both supply feed, and field intake bypasses rotation.
+- **F1 (Medium):** sequential field consumption with aggregate density.
+
+Runtime behaviour was not re-probed; all statements are source-verified.
+

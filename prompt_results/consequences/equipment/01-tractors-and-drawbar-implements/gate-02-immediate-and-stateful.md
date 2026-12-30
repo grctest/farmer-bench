@@ -1,43 +1,33 @@
-# Gate 2 - Immediate and stateful
+# Gate 2 — Immediate and stateful
 
-Run identity: seed `1`, `standard`, `full`, `herd`, `baseline`, `standard`,
-`pragmatist`, 365 days. Seeds `2`/`3` not executed. No probe authorized.
+**Verdict: Fully functional.**
 
-| Trace field | Evidence |
+## Trace tuple
+
+| Element | Evidence |
 |---|---|
-| Public tool/action and schema | `start_work_order` (till / transport_machine), `activate_work_order`, `configure_machine`, `calibrate_equipment`, `clean_implement`, `refuel`, `lay_up_machine`, `repair_machine`, `schedule_maintenance`, `manage_shop`, auction/sale tools. |
-| Registration/availability predicate | Registered machinery/scheduler entries; phase `M/A/E` (status `*`); binding gated by `machineCapabilityVerdict`. |
-| Handler | `tools/registry/machinery*.ts`, `registry/scheduler.ts`, `registry-work-orders.ts`, `registry-work-order-activation.ts`. |
-| Engine mutation | `machinery-system.ts#createMachinerySystem`: `applyMachineWear` (condition, engineHours), `fuelBurnAgainstReserve` (fuelTankL), breakdown write (outOfService, readyTick, partsStatus, workshopJobId), `applyMachineFireDamage`, `applyMachineColdExposure`; `crop-operations.ts#applyFieldOperationCompletion` (field compaction, residue, seedbed, deepCompaction, rootingDepth, lastTillageDay); `scheduler/work-orders.ts#pauseWorkOrder` (status, pausedReason, pausedDay/YearIndex); `machinery-logistics.ts#calibrateToolEntry` (calibrationDays). |
-| Scheduler/Night caller | `scheduler/index.ts#createSchedulerSystem`; `machinery-system.ts#createMachinerySystem` runs every phase and its Night sub-passes. |
-| Persisted state | Machine condition/fuel/outOfService/readyTick/calibrationDays/layUp*; field tillage seams; work-order status/reason; ledger account balances. |
-| Observation/alert | `get_machinery_status` + notices (`MACHINE_GROUNDED`, `IMPLEMENT_STRUCTURAL_BREAK`, `FUEL_RESERVE_LOW`, `MACHINE_FIRE`, `MACHINE_COLD_EXPOSURE`, calibration notices); work-order tail alerts. |
-| Recovery action | `repair_machine`, `schedule_maintenance`, `calibrate_equipment`, `refuel`, `resume_work_order`. |
-| Buyer/disposal gate | Sale/auction reads post-mutation condition and hours. |
-| Ledger/NAV settlement | `postLedgerEntry`/`postOnceKeyedLedgerEntry`; `computeNav` prices the mutated `resaleValueCents`. |
-| Exact source symbol | `machinery-system.ts#createMachinerySystem`; `crop-operations.ts#applyFieldOperationCompletion`; `scheduler/work-orders.ts#pauseWorkOrder`. |
-| Evidence class | source-verified |
+| Public tool / action | `start_work_order` / `configure_machine` / `refuel` / `calibrate_equipment` / `schedule_maintenance` / `repair_machine` / `clean_implement` / `lay_up_machine`; Night handlers (`createMachinerySystem`, `createSchedulerSystem`, `advanceIncidentsNight`). |
+| Registration / availability predicate | Each tool is a registered entry with an input schema; binding runs `machineCapabilityVerdict` before an order activates (`DUE_SERVICE`, `FUEL_EMPTY`, `MACHINE_GROUNDED`, `IMPLEMENT_INCOMPATIBLE`, `COLD_START_REFUSED`, …). |
+| Handler | Tool entry invokes a `FarmState` reducer which returns the new state and a code; `refuel` writes `fuelTankL`/`winterDiesel`; `configure_machine` writes `configure` (attachment, ballast, tyre, implement weight); Night writes wear, fuel, condition, `outOfService`, `readyTick`. |
+| Engine mutation | `applyMachineWear` (+`condition`), `fuelBurnAgainstReserve` (`fuelTankL`), `applyFieldOperationCompletion` (`compaction`, `deepCompaction`, `rootingDepthCm`, `residueKgHa`, `weedSeedbank`, `seedbedQuality`, `lastTillage*`), `recordMachineSpill`, `applyMachineFireDamage`, `repairMachine`, `stampMachineFuelQuality` (unreachable). |
+| Scheduler / Night caller | `advanceWorkOrder` sets `lastProgressTick/Hours`; `completeWorkOrder` calls `applyFieldOperationCompletion`; Night pumps the machinery system and incident system. |
+| Persisted state | `MachineState` (`condition`, `engineHours`, `odometerKm`, `fuelTankL`, `outOfService`, `readyTick`, `attachmentId`, `calibrationDays`, `lastService*`), `WorkOrderState` (`status`, `pausedReason`, `lastProgressTick`), `FieldState` (`compaction`, `seedbedQuality`, `...`), `ledger`. |
+| Observation / alert | Every mutation returns a `code`; `get_machinery_status` and `get_notices` read the persisted records. |
+| Recovery action | `repair_machine`, `schedule_maintenance`, `calibrate_equipment`, `clean_implement`, `refuel`, `lay_up_machine`. |
+| Buyer / disposal gate | `sell_machine` reads `condition`, `leased`, liens and in-use state — all persisted. |
+| Ledger / NAV settlement | `postLedgerEntry` on the same reducer tick; NAV re-derives from `resaleValueCents` on the next `computeNav`. |
+| Exact symbols | `src/farmbench/engine/machinery.ts#applyMachineWear`, `#fuelBurnAgainstReserve`; `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem`. |
+| Evidence class | source-verified. |
 
-## Required proof
+## First material mutation per asset
 
-First material effects are state writes, not notices:
-
-- Wear: `applyMachineWear` returns `{...withRecomputedResale(machine, condition), engineHours}` plus `mudWorkHours`/`weatherWearDeltaPct` when weather multiplies. `withRecomputedResale` is the single condition writer that also re-prices resale, so NAV moves with the same write.
-- Fuel: the Night pass writes `fuelTankL: fuelDraw.tankAfterL`; a dry draw writes the drained tank and pauses the order with reason `machine refuel - tank dry`.
-- Breakdown: sets `outOfService: true`, `readyTick`, `repairTimeDays`, `partsStatus`, `workshopJobId`, and pauses the order (`machine breakdown`).
-- Structural implement break: adds `IMPLEMENT_STRUCTURAL_BREAK` and pauses the order; the implement is the one that took the roll (`tillageKind` `till_soil`/`deep_till`, `!isPowerUnit`).
-- Fire: `applyMachineFireDamage` writes condition loss, `outOfService`, `readyTick`, `workshopJobId`, `lastFireEventId`; `settleMachineFireLoss` posts the loss once.
-- Tillage soil: the till branch of `applyFieldOperationCompletion` writes `compaction`, `deepCompaction`, `rootingDepthCm`, `residueKgHa`, `weedSeedbank`, `phosphorusStratification`, `lastTillageYearIndex`, `lastTillageDay` and the seedbed stamp.
-- Calibration: `calibrationDays[kind] = dayOrdinal(...)`.
-- Service: `runScheduledMaintenance` heals to condition 100, writes `lastServiceEngineHours`, `odometerKm: 0`, `maintenanceScheduled: false`, and posts `repairs`/`cash`.
-
-Negative check: a helper/constant alone is not counted. `foulingFuelUpliftPct`
-and `foulingWearUpliftPct` never reach this list because no caller consumes
-them (F-01-09); `MACHINE_SPILL_ALERT_CODE` never fires because no caller writes
-`machine.spill` (F-01-05).
-
-## Verdict: PASS (source-verified)
-
-Every audited trigger that is reachable produces a persisted state write before
-(or with) its notice. The unreachable seams are recorded under gate 1, not
-counted here.
+- **Tractors**: first wear tick lowers `condition` (bounded, integer 0..100);
+  dry tank clamps at the 5 L floor and pauses the order (`dry: true`); service
+  due flags `DUE_SERVICE` and blocks rebinding; breakdown writes `outOfService`
+  and `readyTick`.
+- **Tillers**: till completion writes `seedbedQuality`, `compaction`,
+  `deepCompaction`, `rootingDepthCm`, `residueKgHa` and the `lastTillage*`
+  stamps; a missing `cultivator_depth` calibration multiplies seedbed quality
+  by 0.8 and adds 0.03 draft.
+- **A miss** (any asset) always leaves a persisted change: there is no
+  "advisory only" mutation in these chains.

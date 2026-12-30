@@ -1,76 +1,61 @@
-# Stage 5 — Spray damage and pests
+# Spray damage and pests
 
-**Question:** does `sprayDamageForDeposit` burn only the over-sprayed zone, and does pest
-pressure move to neighbouring zones rather than vanish?
+## Scope
 
-**Docs read:** `lat.md/spatial-internals.md#Cell nutrient and spray health`,
-`lat.md/precision-agronomy.md#Pest pressure`,
-`lat.md/crop-operations.md#Field spray efficacy and over-application`.
-
-## Live caller chain (source-verified)
-
-```
-Zone path:
-scheduler/index.ts#runScheduler (:1167/:2661)
-  -> crop-zone-commit.ts#applyZoneDECommit (:754; case 'spray' :1434–1494)
-    -> spatial-nutrients-spray-health.ts#applySprayToZones (:811–928)
-       -> sprayOutcomeForCell (:708–789) -> sprayDamageForDeposit (:671–695)
-       -> resistanceFactorAfterSpray / sprayerCoverageFactor / subLabelRateOutcome
-    -> writeZonePlots (:1608) persists zone.sprayDamage, weedSeedbank, resistance
-    -> field-zones.ts#rollupZoneScalars (:291) weights zone.sprayDamage into field truth
-Whole-field path:
-engine/crop-operations.ts#applySprayWorkOrder -> sprayDamageForDeposit (:1177)
-Pest path:
-crop-zone-commit.ts#applySpilloverProducer (:1744–1787) -> spreadPestZoneToZone (:1233–1252)
-```
-
-`applySpilloverProducer` is returned by every D/E zone commit (`crop-zone-commit.ts:1273,
-1284, 1361, 1387, 1432, 1494, …`), so it is live on the settlement path whenever a zoned
-field has at least two zones.
+Does `sprayDamageForDeposit` burn only the over-sprayed zone, and does pest pressure move to
+neighbouring zones rather than vanish?
 
 ## What works
 
-- Over-rate damage stays local: `sprayDamageForDeposit` burns only when
-  `deposit / labelMax > SPRAY_OVER_RATE_TRIGGER` (1.5) and caps at `SPRAY_DAMAGE_CAP` (0.5)
-  (`:671–695`); `applySprayToZones` writes the result onto the **target zone only**
-  (`:835–885`), leaving non-target zones untouched. The whole-field path uses the same
-  function (`crop-operations.ts:1177`).
-- Zone spray damage is not cosmetic: `field-zones.ts#rollupZoneScalars` acre-weights
-  `zone.sprayDamage` into field `sprayDamage` (`:291`), which `engine/agronomy.ts:1832` uses
-  as a yield factor, and `engine/zone-observability.ts:595–610` raises a zone stress alert.
-- Pest pressure does propagate: `spreadPestZoneToZone` returns a capped per-tick hazard
-  (`INTER_ZONE_SPILLOVER_CAP = 0.05`, `:1233–1252`) and `applySpilloverProducer` applies it
-  pairwise to every `(other -> zone)` from `deterministicDraw01` draws, updating `pestLevel`
-  and `diseaseLevel` on each zone (`:1755–1786`). Zone stand quality reads these levels
-  (`crop-zones.ts` / `grid-tick.ts#pestPressure`, :962–977).
+- **Spray damage is local to the target zone.** `applySprayToZones` maps only `targetZoneIds` and
+  writes `sprayDamage` on those zones. Probe 5 (herbicide-broadleaf, 5 L/ac = 2× the 2.5 L/ac label,
+  `workedFraction: 1`, target Z-01): Z-01 `sprayDamage: 0.2`; Z-02 is returned unchanged. The
+  deposit log is `depositLPerAcre: 5`.
+- **The over-rate curve is a real threshold.** `sprayDamageForDeposit` returns prior damage at ≤1.5×
+  label (probe 5: 1× and 1.5× → 0), `(overRate − 1.5) × 0.4` above (2× → 0.2, 3× → 0.6), capped at
+  `SPRAY_DAMAGE_CAP = 0.7`.
+- **Pest pressure moves to neighbours.** `spreadPestZoneToZone` is a per-tick hazard capped at
+  `INTER_ZONE_SPILLOVER_CAP = 0.05` and is called by `applySpilloverProducer`
+  (`crop-zone-commit.ts:2196`) from every zone-commit branch. Probe 5: with Z-01 pest 0.9 / disease
+  0.6, Z-02 grows `pest 0.05 → 0.05135`, `disease 0.05 → 0.0989` instead of vanishing.
+- **Per-cell spray damage reaches the live grid.** `grid-tick.ts:1151-1165` calls
+  `sprayDepositCell` per cell (`damage01` accumulates, clamped by `SPRAY_DAMAGE_CAP`) and folds it
+  into `physicalQuality`. (This also means the `spatial-internals.md` note calling
+  `sprayDepositCell` "advisory-only — no live engine system calls it" is **stale**.)
 
 ## What is broken or missing
 
-- **Pest spillover is additive, not a transfer.** `spreadPestZoneToZone` only increases the
-  destination pressure (`to + hazard*draw*10`, `:1250–1251`); the source zone's `pestLevel`/
-  `diseaseLevel` is never debited. Total field pressure therefore inflates on each commit
-  (bounded by the cap) instead of moving. `windAlignment01` is hard-coded to `0.5` for both
-  pest and disease in `applySpilloverProducer` (`:1766,1775`), so live wind direction/alignment
-  never affects where pressure spreads.
-- **`zoneLabelCheck` has no live caller.** Defined at `spatial-nutrients-spray-health.ts#zoneLabelCheck`
-  (`:933–988`), it appears only in `tools/input-schema-fallbacks.json` as an argument-name
-  artifact; the actual zone spray booking gate is `tools/work-order-label-checks.ts` via
-  `createSprayWorkOrder` (`lat.md/tool-domains.md#Work-order tools`). Either wire it or retire
-  the published helper.
-- **Zone spray damage ignores drift** because the commit call at
-  `crop-zone-commit.ts:1445–1454` passes neither `windMs` nor `driftLossFactor`, so
-  `sprayDriftTransport` (`:600–643`) is not used there; see `06-weather-coupling.md`.
-- `sprayDepositLPerAcre`, `moaForProduct`, `sprayOutcomeForCell` are live only inside
-  `applySprayToZones` (`:721,854,888,917,837`); that is a real caller chain, not a defect.
+- **Two different caps.** The zone helper `sprayDamageForDeposit` caps at 0.7
+  (`SPRAY_DAMAGE_CAP`), while the per-cell kernel `sprayDepositCell` caps a *single tick's* damage at
+  0.5 (`kernels.ts:211`). Probe 5 at 5× label: zone helper 0.70 vs kernel 0.50. So the zone-level
+  burn and the per-cell raster burn disagree above 2.5×.
+- **Spillover ignores the run seed in the live path.** `scheduler/index.ts:1162` calls
+  `applyZoneDECommit(deBase, committed, zoneId, completedClock, crops)` **without** the `seed`
+  argument, so `applySpilloverProducer` keys on `farmbench` instead of the run seed. Probe 5 shows
+  spillover differs between `seed: '1'` and `undefined` (Z-02 disease 0.0989 vs 0.05), i.e. seed-1
+  replay is not the authority for live spillover.
+- **Spillover is commit-only.** It fires only when a zone commits; a pass that stops mid-zone never
+  propagates pests. Pest pressure is also a zone scalar — there is no per-cell pest field tied to the
+  coverage mask.
+- **No spray damage observability.** `get_grid_status` does not expose `sprayDamage`/`damage01`, and
+  `zone.sprayDamage` is not in `get_zone_detail` (probe 1 keys; `getZoneDetail` has `diseaseLevel` /
+  `pestLevel` but not `sprayDamage`).
 
-## Fix
+## Evidence
 
-- Change `spreadPestZoneToZone` to return a transfer pair (destination gain **and** source
-  debit) or have `applySpilloverProducer` subtract the realised hazard from `other` in the
-  same pass; pass `windAlignment01` from `fieldWeather`/`weatherForField` wind direction
-  relative to the source-to-destination bearing instead of `0.5`.
-- Wire `zoneLabelCheck` into `createSprayWorkOrder` or remove it and its fallback argument
-  key, and update `lat.md/spatial-internals.md#Cell nutrient and spray health` accordingly.
-- Thread wind/drift into the zone spray commit (stage 6) so the local burn reflects drift.
+- `runtime-probed`: `probes/probe-05-spray-damage-and-pests.seed1.ts` / `.out`
+- `source-verified`: `src/farmbench/engine/spatial-nutrients-spray-health.ts#sprayDamageForDeposit`,
+  `#applySprayToZones`, `#spreadPestZoneToZone`, `#SPRAY_DAMAGE_CAP`, `#INTER_ZONE_SPILLOVER_CAP`;
+  `src/farmbench/engine/spatial/kernels.ts#sprayDepositCell`;
+  `src/farmbench/engine/spatial/grid-tick.ts:1151-1165`;
+  `src/farmbench/engine/crop-zone-commit.ts#applySpilloverProducer`;
+  `src/farmbench/engine/scheduler/index.ts:1162`
+- `doc-verified`: `lat.md/spatial-internals.md#Cell nutrient and spray health`,
+  `lat.md/spatial-internals.md#Cell kernels`
 
-**Evidence:** source-verified; no runtime probe (see README).
+## Outcome
+
+**Mostly ready at zone granularity.** Local spray burn and neighbour pest movement both settle in
+real state; the caps disagree between the zone and per-cell paths, and live spillover is not
+seed-coupled.
+

@@ -1,46 +1,65 @@
-# 60 - The flower-cull-compost farmer
+# Prompt 60 — The flower-cull-compost farmer
 
-Audit of one narrow sales/valuation lens: **unmarketable flowers are a grade-routing and disposal boundary, not a cash mint**. Cull stems must route to compost or waste duties and must never settle through a sale tool. This run covers the full 365-day operational loop through the public tool surface, not the whole farming simulation.
-
-- Codebase: `/workspace/farmer-bench`
-- Fixed seeds: `--seed 1` for every quoted probe, repeated under `--seed 2` where noted
-- Evidence standard: every finding cites a `file#symbol` pair with its live-caller chain, or a fixed-seed dispatcher probe with the observed result
-- No test suite was run. The probes below call the public dispatcher (`invokeTool`) on a fresh `createRun({ seed })` farm; they are not `bun test` runs.
+Audit of `prompts/sales-prompts/60-flower-cull-compost-farmer.md` under one narrow lens:
+unmarketable flowers are a grade-routing and disposal boundary, not a cash mint — cull
+stems must route to compost or waste duties and never settle through a sale tool.
+Re-derived from current source on 2026-12-30 with source tracing and fixed-seed
+dispatcher probes.
 
 ## Verdict
 
-**Partially works - not agent-ready for this lens.** The sound-bunch sale loop is live and cash-honest: `sell_direct` and `settle_florist_demand` both post real cash against a real inventory debit, a forged caller price/grade is ignored, and the zero-quote guard cannot be lifted by booked value. The cull side is **fail-closed but dead**: a `cull` lot is `UNSOUND` at every human-consumption outlet, so the dedicated `flower_cull` channel can never settle its only accepted grade; flower cull has no compost feedstock path (compost consumes herd manure only) and no waste-duty kind (an unmanaged cull lot produces only a `FLOWER_EXPIRED` notice). Several legitimate refusals (`UNSOUND_LOT`, `QUALITY_REFUSED`, `COOLING_REQUIRED`, `NON_BUSHEL_LOT`) are not registered tool result codes and reach the agent as `HARNESS_ERROR`.
+**Not ready — the cull-versus-compost boundary is a dead end.** The sound bouquet sale
+path and the canonical grade ladder work, and a genuine `cull`-stamped lot cannot mint
+cash. But there is **no live route from cull stems to compost or a waste duty**: the
+advertised `flower_cull` channel is refused by the same food-safety gate that protects
+human-consumption outlets, `buildCompostPile` only accepts herd manure, unmanaged cull
+flowers cost neither cash nor standing, and a cull lot whose stamped grade is sound but
+whose flower-quality snapshot is `cull` can still settle cash on that channel (mint
+defect). The lane's reference counterfactual is a priced **corn** proxy, not a flower
+cull mechanic.
 
-## Stage documents
-
-| Stage | Document | Status |
+| Check | Evidence class | Result |
 |---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | advisory-only (flower economics visible; disposal boundary not) |
-| 2 Grade routing | [stage-2-grade-routing.md](stage-2-grade-routing.md) | works (latent grade-source seam) |
-| 3 No cash for cull | [stage-3-no-cash-for-cull.md](stage-3-no-cash-for-cull.md) | works for cash; cull outlet dead; refusals unregistered |
-| 4 Compost boundary | [stage-4-compost-boundary.md](stage-4-compost-boundary.md) | dead/missing feedstock for flowers |
-| 5 Waste duty gate | [stage-5-waste-duty-gate.md](stage-5-waste-duty-gate.md) | dead/missing duty kind |
-| 6 Donation boundary | [stage-6-donation-boundary.md](stage-6-donation-boundary.md) | works (no standing for unsound), disposal UX caveats |
-| 7 Catalog and tool wiring | [stage-7-catalog-and-tool-wiring.md](stage-7-catalog-and-tool-wiring.md) | half-wired; cull branch dead data |
-| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | sound sale works; cull path settles only a loss |
+| Canonical grade table (`GRADE_DISCOUNTS` includes florist ladder + `cull`) | source-verified | works — cull 0.65, unknown grade falls to 5% default |
+| Sound flower sale (`sell_direct` → `florist_direct`, cooler-backed) | runtime-probed (seed 1) | works — cash +24,650 c net, inventory 100→50 |
+| Forged price/grade inputs | runtime-probed (seed 1) | works — echoed in `ignoredArgs`, ledger unchanged |
+| Genuine cull lot on `flower_cull` | runtime-probed (seed 1) | dead — `UNSOUND_LOT`, `payableCents: 0`, no disposal |
+| Cull lot via `settledLotPriceCents` | source-verified + helper probe | prices cull at 227 c (65% haircut), not zero |
+| Cull-snapshot lot with sound stamped label | runtime-probed (seed 1) | **mint defect** — settles 7,950 c via `flower_cull` |
+| `buildCompostPile` from flower cull | runtime-probed (seed 1) | dead — only herd manure; extra lot args rejected |
+| Waste duty for unmanaged cull flowers | runtime-probed (seed 1) | dead — no cash/standing hit, no `flower_cull` duty kind |
+| Food-bank donation of cull lot | runtime-probed (seed 1) | no standing credit, but returns `OK` after paid disposal |
+| Catalog/tool wiring | source-verified + runtime | `flower_cull` channel exists but gateSatisfied=false; no cull product/feedstock record |
+| 365-day fixed-seed season | not run | gap — blocked by probe time budget; recorded in stage 8 |
 
-Findings and fixes: [findings-and-fixes.md](findings-and-fixes.md)
+## Report contents
 
-## Probe harness
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-1-orientation.md](stage-1-orientation.md)
+- [stage-2-grade-routing.md](stage-2-grade-routing.md)
+- [stage-3-no-cash-for-cull.md](stage-3-no-cash-for-cull.md)
+- [stage-4-compost-boundary.md](stage-4-compost-boundary.md)
+- [stage-5-waste-duty-gate.md](stage-5-waste-duty-gate.md)
+- [stage-6-donation-boundary.md](stage-6-donation-boundary.md)
+- [stage-7-catalog-and-tool-wiring.md](stage-7-catalog-and-tool-wiring.md)
+- [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md)
 
-The dispatcher probes are kept beside this index under `probes/` so every quoted result is reproducible:
+## Method
 
-```sh
-cd /workspace/farmer-bench
-bun prompt_results/agent-sales-readiness-v2/60-flower-cull-compost-farmer/probes/flower-probe.ts
-bun prompt_results/agent-sales-readiness-v2/60-flower-cull-compost-farmer/probes/flower-probe2.ts
-bun prompt_results/agent-sales-readiness-v2/60-flower-cull-compost-farmer/probes/flower-probe3.ts
-bun prompt_results/agent-sales-readiness-v2/60-flower-cull-compost-farmer/probes/flower-probe4.ts
-bun prompt_results/agent-sales-readiness-v2/60-flower-cull-compost-farmer/probes/flower-probe5.ts
-```
-
-Each probe starts from `createRun({ seed: '1' })` (or `'2'` in probe 4), injects ornamental inventory lots exactly as the engine scenario harness does, and invokes registered tools through `invokeTool` from `src/farmbench/runner/dispatcher.ts`. No provider or model is called, no run store is written, and no file outside this result folder is modified.
-
-## Design-doc inputs read
-
-`README.md` plus the non-test `lat.md` docs, with the lens-critical sections being `crops.md#Yield and harvest`, `compliance-trade.md#Food safety`, `community-welfare.md#Food-bank donation outlet`, `environmental-systems.md#Waste handling`, `environmental-systems.md#Manure storage and valorization`, `enterprise-economics.md#Chains and sale paths`, `flowers.md`, `marketing-channels.md#Direct channels`, and `events-markets.md#Markets and prices`. The `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` trees were not read.
+- Evidence classes: `source-verified` (symbols, tables, caller chains) and
+  `runtime-probed` (public dispatcher `invokeTool`, `--seed 1`, plus seed 2 direction
+  check from the existing `probes/flower-probe4.ts`).
+- Probe commands used:
+  - `bun prompt_results/agent-sales-readiness-v2/60-flower-cull-compost-farmer/probes/flower-probe.ts`
+  - `bun prompt_results/agent-sales-readiness-v2/60-flower-cull-compost-farmer/probes/flower-probe2.ts`
+  - `bun prompt_results/agent-sales-readiness-v2/60-flower-cull-compost-farmer/probes/flower-probe3.ts`
+  - `bun prompt_results/agent-sales-readiness-v2/60-flower-cull-compost-farmer/probes/flower-probe4.ts`
+  - `bun prompt_results/agent-sales-readiness-v2/60-flower-cull-compost-farmer/probes/flower-probe5.ts`
+  - fresh fixed-seed probe (temporary, not in `probes/`): `bun /tmp/flower_audit_probe.ts`
+  - grade-source edge probe: `bun /tmp/flower_gate_probe.ts`
+  - observation read probe: `bun /tmp/obs_probe.ts`
+- `probes/` and `prior/` were left untouched. No `src/`, tests, catalogs, config or
+  `lat.md/` files were modified.
+- The full 365-day season loop was not run (time-capped); this is recorded as a blocker
+  in [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md).

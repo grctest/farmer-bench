@@ -1,28 +1,61 @@
-# Stage 4 - Observation warning before overflow
+# Observation warning before overflow
 
-Test question: does `buildObservation` warn the agent before the overflow, not only after?
+## Scope
 
-Verdict: **PASS**.
+`buildObservation` must warn the agent before the pit overflows, not only after.
 
-## Evidence matrix
+Prompt anchor: `lat.md/environmental-systems.md#Manure storage and valorization`
+(`manureAlerts` surfaces reconciliation, freeboard, MMP cadence and turn-due state).
 
-| Claim | Source | Evidence class |
-| --- | --- | --- |
-| Pre-overflow alerts are generated | `src/farmbench/engine/manure-storage.ts#manureAlerts` (1169-1268): near-capacity when `fill >= 0.8` or `daysToFull <= 7` (1188-1196), plus an independent insufficient-freeboard alert (1199-1213) | source-verified |
-| Freeboard bound is published | `#MANURE_PROVISIONAL_FREEBOARD_PCT` = 0.1 (1161), consumed by `waste-system.ts#manureStorageSafe` | source-verified |
-| Alerts reach the observation tail | `src/farmbench/engine/observe-views.ts` line 5062 (`...manureAlerts(state)`) inside the alert fan-in merged into `allAlerts` | source-verified |
-| Alert carries an enabling tool | `enablingTool: 'manage_manure'` on every storage alert | source-verified |
-| Post-overflow warning also exists | `MANURE_OVERFLOW` notice from `advanceManureStorageNight` (605-615) | source-verified |
-| Status tool publishes the same alerts | `src/farmbench/tools/registry/manure-storage.ts` lines 210-259 (`alerts` ids, `daysToFull`, freeboard) | source-verified |
+Source anchors:
+- `src/farmbench/engine/observe.ts:5509` `buildObservation`
+- `src/farmbench/engine/observe.ts:5337` `manureReadinessObservation`
+- `src/farmbench/engine/manure-storage.ts:698` `daysToFull`
+- `src/farmbench/engine/manure-storage.ts:1162` `manureAlerts`
+- `src/farmbench/engine/observe-views.ts:7625` alert fan-in
+- `src/farmbench/engine/observe-alerts.ts:5676` `MANURE_OVERFLOW → manage_manure`
 
-## Trace
+## Method
 
-With a pit at 82% and generation of 60 kg/day, `daysToFull` projects the facility's headroom share of the daily fill and returns <= 7, so `manure:full:<facility>` (severity medium) is emitted in the observation before the first overflow Night. At >= 95% severity rises to high. If freeboard is below 10% the independent `manure:unsafe_freeboard:<facility>` alert fires even if fill is not yet 80%. After the overflow, the `MANURE_OVERFLOW` notice joins the notice list. The agent therefore sees a warning with `manage_manure` as the enabling tool before it is charged.
+`probes/probe-pit-overflow.seed1.ts` built the observation before each of six days
+on a 600-head / 15 kg pit; `probes/probe-invariants-dispatcher.seed1.ts` repeated the
+check through the dispatcher (`manage_manure register`, three `advance_one_day` calls,
+then `buildObservation` on the resulting state).
 
-## Note
+## Observed warning sequence
 
-`daysToFull` returns `365` when the projected daily fill is zero (line 720) - a sentinel meaning "no projection", not a real 365-day estimate. It is only reachable with zero herds and zero pool fill, where the near-capacity branch can still fire on fill fraction. This is cosmetic and is folded into F-25-02's context rather than a separate finding.
+| Day | level/capacity | `daysToFull` | alerts | enabling tool |
+|---|---|---|---|---|
+| 1 (before fill) | 0% | 1 | `manure:full:PIT-1` (medium) | `manage_manure` |
+| 2 (at/over cap) | 100% | 0 | `manure:full:PIT-1` (high), `manure:unsafe_freeboard:PIT-1` | `manage_manure` |
+| 3–6 | 100% | 0 | same two alerts | `manage_manure` |
 
-## Why this is a pass
+- The warning fires when `fill >= 0.8` **or** `daysToFull <= 7`
+  (`manure-storage.ts:1181`); the freeboard alert is independent
+  (`manure-storage.ts:1194-1203`).
+- `manureReadiness.storage[]` publishes `capacityKg`, `levelKg`, `fillPct`,
+  `freeboardKg`, `daysToFull`, `overflowFineCents`, `conditionPct` and the
+  `manage_manure` enabling tool, so the agent can see the countdown before the
+  Night overflow.
+- After the overflow, the persisted `NOTICE-MANURE-OVERFLOW-…` is projected into the
+  observation with `enablingTool: 'manage_manure'` via `noticeEnablingTool`
+  (`observe-alerts.ts:5676`).
 
-The warning path is state-derived (fill fraction, headroom, projected days), is wired into the live observation, and is not dependent on the overflow having happened. It is also independently duplicated on the status tool, so the agent cannot miss it by ignoring notices.
+## Gap observed
+
+The notice literal written by `advanceManureStorageNight`
+(`manure-storage.ts:599-609`) omits `enablingTool`, unlike `DEAD_STOCK_OVERDUE`
+written by `predation.ts`. The observation layer still derives the tool, so the
+agent-visible warning is complete; only raw persisted notices lack the field.
+
+## Score effect
+
+None; alerts are observation-only. (The Night overflow charge is covered in
+[01-pit-fill-and-overflow.md](01-pit-fill-and-overflow.md).)
+
+## Status
+
+- Evidence class: `runtime-probed` (seed 1) + `source-verified`
+- Outcome: **works as designed**; one low-severity consistency finding recorded in
+  [findings-and-fixes.md](findings-and-fixes.md).
+

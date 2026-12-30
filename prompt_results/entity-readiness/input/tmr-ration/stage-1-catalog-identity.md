@@ -1,48 +1,60 @@
 # Stage 1 — Catalog identity
 
-**Stage result: Partially functional.**
-Price identity is catalog-authoritative; the prompt's "components and species scope
-from catalog authority" clause is **not** literally satisfied in current source —
-those are engine constants, not catalog fields (finding TMR-08).
+## Claimed reality
 
-## Gate classification
+The `tmr-ration` row loads with price, components and species scope from catalog
+authority; a caller price is rejected.
 
-| Gate | Result | Evidence |
+## Trace
+
+| Link | Where | Evidence class |
 |---|---|---|
-| Exposed — exactly one catalog row + one purchase/feed action, complete schemas | pass | one `tmr-ration` row in `feed.json`; `InputProductSchema` closed; `order_input` / `mix_tmr` / `manage_livestock action=feed` registered |
-| Reachable — cash/herd/storage | pass | catalog price 45 c/kg; dairy feed list names `tmr-ration`; kg feed lots are not storage-capacity gated |
-| Executed — one expense / unique lot | pass | see [stage 2](stage-2-purchase-and-lot.md) |
-| Effective — live ration evaluation | pass | see [stages 3–4](stage-3-component-gate.md) |
-| Observable / recoverable | pass | catalog row + tool readouts |
-| Settled / durable | pass | ledger-derived |
-| Repeatable / economical | pass (mechanics) / not evidenced (economics) | TMR-07 |
-
-## Complete trace
-
-| Public tool | Handler | Mutation | Night caller | Observation | Ledger effect | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|
-| `order_input` | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` (`order_input`, order 51) | schedules `input_delivery`, posts prepaid/cash | `src/farmbench/engine/input-market.ts#deliverDueInputOrders` mints `L-PO-…` lot | `get_observation` / `market_input_quote` shows pending order | debit `prepaid_expenses`, credit `cash` at order; inventory/prepaid at delivery | `src/farmbench/catalog/data/products/feed.json#tmr-ration`, `src/farmbench/catalog/products.ts#InputProductSchema`, `#placeInputOrder` | source-verified / committed-artifact |
-| `mix_tmr` | `inputs.ts#inputsToolEntries` (`mix_tmr`, order 51.1) | creates `TMR-<year>-<day>-<n>` lot with persisted `components` | none at mix time; night reads the lot when fed | `get_observation.tmrMixing` (`observe.ts#tmrMixing`) | fuel + wear posting | `inputs.ts#TMR_HAY_SPEC`…`#TMR_MINERAL_SPEC`, `#rationLot` | source-verified |
-| `manage_livestock action=feed` | `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` → feed handler | debits inventory lot, stamps `herd.feedLot` | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` → `herdDiscipline` | `herdRationProjection`, `get_herd_status` | feed expense at consumption | `registry-livestock.ts#evaluateRation` call (l.640), `#feedLot` stamp (l.970) | source-verified |
+| Public tool (purchase) | `order_input` — `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` (order 51, schema `inputActionSchema('order_input')`) | source-verified |
+| Public tool (mix) | `mix_tmr` — `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` (order 51.1, closed `inputSchema`, `additionalProperties: false`) | source-verified |
+| Public tool (feed) | `manage_livestock action=feed` — `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` (order 81, `available: state.livestock.length > 0`, `prerequisite: 'livestock'`) | source-verified |
+| Catalog row | `src/farmbench/catalog/data/products/feed.json` `tmr-ration`: `category: feed`, `base_price.amount_cents: 45`, `unit: kg`, `price_index: null`, `supplier_id: null`, notes "Made on-farm with mix_tmr" | source-verified |
+| Catalog schema | `src/farmbench/catalog/products.ts#ProductCatalogSchema` (`supplier_id` is `string \| null`, line 86); `parseProductCatalog` validates; bundle assembly rejects dangling non-null supplier refs (`src/farmbench/catalog/loader.ts:647`) | source-verified |
+| Species scope | `src/farmbench/catalog/data/animals/animals.json` `dairy_cow.feed` includes `tmr-ration`; `src/farmbench/engine/livestock-ration.ts#SPECIES_RATIONS.dairy_cow` (`required: ['tmr-ration']`, `substitutes: ['hay','silage','cattle-grain','mineral-mix']`) | source-verified |
+| Required components | `src/farmbench/engine/livestock-ration.ts#TMR_COMPONENTS` = `['hay','silage','cattle-grain','mineral-mix']` | source-verified |
+| Caller price authority | `order_input` handler never reads a price argument; `placeInputOrder` prices from `product.base_price.amount_cents` + catalog quote (`src/farmbench/engine/input-market.ts#placeInputOrder`) | source-verified |
+| Availability | `mix_tmr` is in `LIVESTOCK_ONLY_TOOLS` (`src/farmbench/tools/registry.ts:1086`) and is hidden until `hasDomain(state, 'livestock')`; `manage_livestock` requires a live herd; `order_input` is phase `M/A/E` and always registered | source-verified |
 
 ## Evidence matrix
 
-| Claim | Class | Source symbol | Result |
+| Gate | Result | Evidence | Evidence class |
 |---|---|---|---|
-| Exactly one `tmr-ration` catalog row | committed-artifact | `catalog/data/products/feed.json` l.101 (single occurrence across `catalog/data/`) | **supports** |
-| Catalog price authority; caller price cannot set it | source-verified | `feed.json#tmr-ration.base_price.amount_cents=45`, `products.ts#InputProductSchema` (`additionalProperties:false`), `input-market.ts#placeInputOrder` (l.662, 757–775) | **supports** |
-| Closed schemas for the feed product and feed actions | source-verified | `products.ts#InputProductSchema`; `inputs.ts#mix_tmr.inputSchema` (`additionalProperties:false`); `registry-livestock.ts#manageLivestock` action table | **supports** |
-| Row carries **components** and **species scope** | source-verified | `products.ts#InputProductSchema` has no such fields; `feed.json#tmr-ration` has only `id/name/category/base_price/price_index/supplier_id/notes/provenance` | **contradicts** (TMR-08) |
-| Components are engine-owned | source-verified | `livestock-ration.ts#TMR_COMPONENTS` (l.92), `#SPECIES_RATIONS.dairy_cow` (l.84) | **supports** |
-| Dairy species may eat the SKU | committed-artifact / source-verified | `catalog/data/animals/animals.json#dairy_cow.feed` includes `tmr-ration`; `registry-livestock.ts` l.554–556 rationAllowed | **supports** |
-| `supplier_id` null on a priced row needs an explicit supplier | source-verified | `feed.json#tmr-ration.supplier_id=null`; `inputs.ts` l.179–186 (undefined supplier → `UNKNOWN_ID`) | **supports** (TMR-10) |
+| Exactly one catalog row | yes — one `tmr-ration` row in `feed.json` | `catalog/data/products/feed.json:101` | source-verified |
+| Catalog price present | yes — 45 cents/kg, provenance `estimate`/`low` | `feed.json:105-112` | source-verified |
+| Components published | yes — `TMR_COMPONENTS` (engine constant, not catalog) | `livestock-ration.ts:92-98` | source-verified |
+| Species scope published | yes — `animals.json` `dairy_cow.feed`; `SPECIES_RATIONS.dairy_cow` | `animals.json:119`, `livestock-ration.ts:84-89` | source-verified |
+| Default supplier resolves | **no** — `supplier_id: null`; `order_input` with no `supplier` returns `UNKNOWN_ID` | `inputs.ts:179-188`, `feed.json:110` | source-verified |
+| Caller price ignored | yes (handler reads no price key); price-like args are schema-admitted but not echoed in `ignoredArgs` | `inputs.ts:166-461` | source-verified |
+| Schema completeness for `mix_tmr` | yes — all lot/kg keys + pad/weather keys declared and closed | `inputs.ts:606-648` | source-verified |
+| `order_input` schema completeness | yes — generated fallback keys include `product`, `quantity`, `supplier` | `input-schema-fallbacks.ts#fallbackArgKeysFor`, `schema-extras.ts#schemaWithExtraArgs` | source-verified |
 
-## Resolved since prior audit
+## Observation and observability
 
-- Prior "catalog price authority, closed schemas" remains source-verified.
-- Prior claim that components/species scope came from the feed catalog is **corrected**:
-  they are engine constants (`TMR_COMPONENTS`, `SPECIES_RATIONS`).
+- `get_observation` exposes `tmrMixing.lots[]` (lotId, components, grainSharePct,
+  calibrationDebitPct, pad/weather flags) when a `tmr-ration` lot with `tmrMix`
+  exists — `src/farmbench/engine/observe.ts:5527-5552`, included at `observe.ts:6049`.
+- `get_inventory` reads the lot catalog product id as `tmr-ration`.
 
-## Findings touching this stage
+## Ledger effect
 
-TMR-08 (Low), TMR-10 (Low). See [findings-and-fixes.md](findings-and-fixes.md).
+None at catalog load. A purchase posts `prepaid_expenses`/`cash`
+(`src/farmbench/engine/input-market.ts:919-931`); a mix posts fuel/wear
+(`inputs.ts:1008-1039`).
+
+## Verdict
+
+**Partially functional.** The row is single, priced, scoped to dairy and the
+component list is published by the engine; but the row is not purchasable by
+product id alone (`supplier_id: null`) and the component list is engine-side
+rather than catalog data. See TMR-03 in
+[findings-and-fixes.md](findings-and-fixes.md).
+
+## Next enabling tool
+
+`mix_tmr` (complete path) or `order_input` with an explicit feed supplier such
+as `feed_mill`/`coop_standard` (catalog purchase path).
+

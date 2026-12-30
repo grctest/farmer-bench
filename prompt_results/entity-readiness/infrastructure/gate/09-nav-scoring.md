@@ -1,37 +1,65 @@
-# Stage 9: NAV, write-down and scoring
+# 9. NAV, write-down and scoring
 
-**Stage verdict: Fully functional** — evidence class **source-verified** (no runtime probe).
+## Scope
 
-Persona: seed `gate-audit-140`, ruleset `standard`, opening `standard`, horizon 365 days.
+Verify `computeNav`/`computeDetailedNav` apply the single-authority structure
+write-down owned by `applyStructureWeatherDamage`, that
+`FAILED_BIN_SPOILAGE_STEP = 0.25` and `failedStorageSpoilageFactor` reach the
+sale side, and that a failed gate reduces NAV once and is restored on repair.
+
+## Verdict
+
+**Functional for NAV (partial only in that the gate has no production value).**
+Registered infrastructure is priced once inside the `structures` bucket by the
+single pricer `infrastructureAssetNavValueCents`: `registration basis ×
+condition/100` minus one repair-cost write-down when `failed`. A failed gate at
+condition 85 values at `85,000 − 15,000 = 70,000c`; repairing it restores
+`100,000c` for 15,000c cash. The audit bucket `infrastructureAssetNavCents`
+repeats the same number but is excluded from the totals (no double count).
+`FAILED_BIN_SPOILAGE_STEP = 0.25` / `failedStorageSpoilageFactor` do reach the
+Night spoilage and flower-decay/sale side, but are scoped to bin/silo/cooler
+and correctly return 1.0 for a gate.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | NAV bucket published in `NavBreakdown` and `get_nav_breakdown` |
-| Reachable | PASS | `computeNav`/`computeDetailedNav` run every tick and at terminal scoring |
-| Executed | PASS | `scoring-nav-helpers.ts#infrastructureAssetNavValueCents` is the single pricer |
-| Effective | PASS | condition and failed stamp write NAV down once; repair restores it |
-| Observable and recoverable | PASS | `infrastructureAssetNavCents` audit sub-bucket plus `get_infrastructure_status` |
-| Settled and durable | PASS | reconciliation keeps bucket sums; invariants hold after the tick |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Single pricing authority inside `structures` | pass | source-verified | `computeRawNavSums` computes `unlinkedInfrastructureAssetNavCents` via `infrastructureAssetNavValueCents(state, linkedIds)` and adds it to `structures` (`scoring.ts` 867–892) |
+| Audit bucket not double-counted | pass | source-verified | `infrastructureAssetNavCents` is set as a named audit sub-bucket and excluded from `total` sums (comment at `scoring.ts` 867–876; totals 1060–1120) |
+| Condition-scaled write-down | pass | source-verified | `infrastructureAssetNavValueCents` (`scoring-nav-helpers.ts` 27–48): `basis × condition/100`, minus `repairCostCents` if `failed` |
+| Failed gate reduces NAV once | pass | source-verified | 100,000c at condition 100 → failed at 85: `round(100000×0.85) − 15000 = 70,000c`; no other price path writes the asset NAV |
+| Repair restores NAV | pass | source-verified | `repairInfrastructureAsset` returns condition 100 + `failed:false`; NAV reprices to 100,000c (cash −15,000c) |
+| Weather write-down single authority | pass | source-verified | `applyStructureWeatherDamage` writes structure condition/resale (`machinery.ts#applyStructureConditionWrite`) and asset `conditionPct`; scoring prices `fullResaleValueCents`/condition once (stage 7) |
+| `applyStructureWeatherDamage` also returns a direct write-down | pass (structures only) | source-verified | `writeDownCents` sums structure resale deltas only; infrastructure asset damage is priced by the NAV read (no double write) |
+| `FAILED_BIN_SPOILAGE_STEP = 0.25` | pass | source-verified | constant at `infrastructure-assets.ts:1372` |
+| `failedStorageSpoilageFactor` reaches sale side | pass | source-verified | `crop-quality.ts:1401` (flower decay), `market-system.ts:652` (night stored-grain spoilage), `storage.ts:2686`, `observe-views-slices.ts:375` |
+| Gate spoilage effect | none (correct) | source-verified | `failedStorageSpoilageFactor` returns 1 unless asset kind is `grain_bin`/`silo`/`flower_cooler` (`infrastructure-assets.ts` 1387–1422) |
+| `structureProvidesService` gate effect | none (correct) | source-verified | only barn/shed callers (`registry/housing.ts:320`, `registry/machinery-logistics.ts:1521`) |
+| Environmental quality bucket / power continuity | not gate | source-verified | `environmentalQualityBreakdown` power bucket reads `extendedSystems.power.availabilityFactor` written only by opt-in `applyPowerAvailabilityBucket` (`derivePowerAvailabilityFactor` 228–250); no gate credit |
+| Score survival across tick/year | pass | source-verified | `infrastructureAssetNavCents` is recomputed from persisted asset state; `assertStateInvariants` runs at Night close and on snapshot read |
 
 ## Complete trace
 
-- **Single pricer.** `src/farmbench/engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents` reduces all registered assets: `basis = infrastructureRegistrationCostCents(kind)` (100,000c for gate), `condition = bounded(conditionPct, 0, 100, 100)/100`, `writeDown = failed ? repairCostCents : 0` (15,000c for gate), value `max(0, round(basis×condition) − round(writeDown))`. At registration (condition 100, not failed) this is 100,000c — exactly the `structures` debit posted by the register handler, so no cash/NAV asymmetry (resolved prior item).
-- **Aggregation.** `src/farmbench/engine/scoring.ts#computeDetailedNav` lines 788–796 adds `infrastructureAssetNavCents` once into `structures` and also exposes it as the named sub-bucket (line 858); `reconcileNavBreakdown`/`assertNavBreakdownReconciles` keep the parts summing to the whole. `src/farmbench/engine/infrastructure-service.ts#infrastructureAssetNavCents` (336) delegates to the same pricer (resolved prior item).
-- **Write-down authority.** For fixed *structures*, `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` writes condition and resale together (single-authority write-down, per `lat.md/scoring.md#Single-authority valuation adjustments`). For registered infrastructure assets such as gate, condition is owned by inspection/Night/flood damage and flood/storm helpers; NAV reads that persisted condition exactly once through the pricer above. No second `assetNavCents` wrapper exists.
-- **Failure step.** A newly failed gate at condition 85 (100−15) gives `100,000×0.85 − 15,000 = 70,000c`, a 30,000c write-down from 100,000c, restored to 100,000c by repair. This is source-derived arithmetic, not a runtime observation.
-- **Spoilage seam.** `FAILED_BIN_SPOILAGE_STEP = 0.25` and `failedStorageSpoilageFactor` reach the sale/night-shrink side through `src/farmbench/engine/market-system.ts#createMarketSystem` (631) and `src/farmbench/tools/registry/storage.ts#storageToolEntries` (2435) for linked bin/silo/cooler only; a gate is not a storage asset, so no spoilage is credited to it (scope guardrail).
-- **Invariants.** `src/farmbench/engine/state/invariants.ts#assertStateInvariants` calls `assertInfrastructureState` and the NAV reconciliation; `src/farmbench/engine/state/nav.ts#navFor` tags bases and asserts safe integers.
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tool/action | `get_nav_breakdown` / `get_infrastructure_status`; no gate-specific NAV tool | source-verified |
+| Exact schema | read-only | source-verified |
+| Availability predicate | `phase '*'` | source-verified |
+| Dispatcher | read-only | source-verified |
+| Handler | `scoring.ts#computeNav` (1141) / `computeDetailedNav` (2045) → `computeRawNavSums` (867–972) → `infrastructureAssetNavValueCents` | source-verified |
+| Engine mutation | none (NAV is computed from persisted condition/failed) | source-verified |
+| Scheduler/Night caller | NAV is read each snapshot/result, not a tick mutation; condition is mutated by inspect/Night/weather | source-verified |
+| Persisted state & invariants | `extendedSystems.infrastructure.assets[i].conditionPct` + `failed`; `assertInfrastructureState` bounds; `assertNavBreakdownReconciles` keeps buckets summing | source-verified |
+| Observation/alert | `get_infrastructure_status.serviceAvailable`; NAV breakdown exposes `infrastructureAssetNavCents` inside `structures` | source-verified |
+| Ledger/NAV settlement | registration 100,000c `structures`/`cash`; repair 15,000c `repairs`/`cash`; NAV tracks condition/failed | source-verified |
+| Exact source symbols | `computeNav`, `computeDetailedNav`, `infrastructureAssetNavValueCents`, `infrastructureAssetNavCents`, `failedStorageSpoilageFactor`, `FAILED_BIN_SPOILAGE_STEP` | source-verified |
 
-## Entity-specific checks
+## Notes
 
-- Failed gate reduces NAV exactly once (condition term plus one failure write-down) and is restored on repair — source-verified.
-- Structure write-down authority is `applyStructureWeatherDamage`; the gate's own condition changes are priced once by the shared pricer — source-verified.
-- Both NAV bases carry the sub-bucket; no double count — source-verified.
-- No fixed-seed 365-day run was executed, so the terminal NAV delta for gate is arithmetic only.
+- `infrastructureAssetNavCents` (the audit field) equals the sum over all
+  assets, while the `structures` bucket uses only unlinked assets; a linked
+  bin/cooler is priced once via its structure. For a gate (never linked) the
+  two numbers agree.
+- The power-continuity bucket is opt-in and generator-driven; it does not
+  credit a gate.
 
-## Findings
-
-- No stage-specific finding. Back to the [pack index](README.md).

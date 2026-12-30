@@ -1,56 +1,55 @@
-# Stage 4 - Incident response
+# Stage 4 — Incident response
 
-Open, respond to and inspect emergencies: `open_incident`, `respond_to_incident`,
-`get_incident_status`, with the Night charge `advanceIncidentsNight` and the alert surface
-`incidentAlerts`.
+## Scope
 
-Header: seed `--seed 1` (probe convention), ruleset `realism_v1`, opening `standard`,
-horizon 365 days / 1,460 ticks. Probe status: **not re-probed** (source-only audit).
+`open_incident`, `respond_to_incident`, and `get_incident_status`; verify exact playbook actions, cash costs, deadlines, containment, asset effects, one unmitigated-loss charge per missed deadline, and recovery after escalation.
 
-## Trace
+## Run frame
 
-| Public tool/action | Registration and availability | Handler and engine mutation | Night/scheduler caller | Persisted state and invariant | Observation/alert | Ledger/NAV |
-|---|---|---|---|---|---|---|
-| `open_incident` | `src/farmbench/tools/registry/emergency-response.ts#emergencyResponseToolEntries` order 95.1, domain `operations`, phase `M/A/E`. No `available` predicate. | `emergency-response.ts:29-42` → `engine/emergency-response.ts#openIncident` (`:364-429`). Validates the playbook, caps at `MAX_INCIDENTS` 12, derives `INC-<year>-<day>-<draw>` from the `events` stream, appends the incident and a high-severity notice. | Event auto-open at `src/farmbench/engine/events.ts:1123` calls the same `openIncident` with a descriptor. | `extendedSystems.incidents`; `invariants-extra.ts#assertIncidentState` bounds records. | `incidentAlerts` merges into observation alerts (`observe-views.ts:5048`). | No posting. |
-| `respond_to_incident` | `emergency-response.ts#emergencyResponseToolEntries` order 95.2, phase `M/A/E`, hand-written closed `inputSchema` (`incidentId`, `incident_id`, `action`). | `emergency-response.ts:70-111` → `respondToIncident` (`:443-572`). Requires an open/escalated incident, a playbook action, no repeat action, ≤ 8 actions, sufficient cash. Charges cost (1.5× once escalated) to `repairs` behind `incidentResponseOnceKey`; applies `applyPlaybookAssetEffect`; marks contained when all playbook actions are done. | `advanceIncidentsNight` runs in `src/farmbench/engine/labor-system.ts:531`. | Incident `actions`, `status`, `respondedByTick`; ledger once key per incident/action heals a dropped record. | Result returns `remainingActions`, `deadlineDay`, `lossPerDayCents`, `enablingTool: respond_to_incident`, optional event response score. | Debits `repairs`, credits `cash`; asset effects are non-cash. |
-| `get_incident_status` | `emergency-response.ts#emergencyResponseToolEntries` order 95.3, phase `*`, `readOnly: true`. | `:124-132` returns incidents, `incidentAlerts`, containment percentage. No mutation. | None. | Reads the incident seam. | Alerts name the enabling tool and remaining actions. | No posting. |
-| Night loss pass | engine | `advanceIncidentsNight` (`:621-734`): fire cleanup first; for each open/escalated incident past its deadline, one charge per missed deadline behind `incidentLossOnceKey(incidentId, deadlineKey)`, throttled by `lastLossAbsoluteDay`, capped at `MAX_UNMITIGATED_LOSSES` 4, reduced by containment (`1 - 0.75 × containment`), multiplied by an active compound factor ≤ 2, escalating the incident. | Night labour pass. | `lossCount`, `lossDeadlineKeys` (last 4), `lastLossAbsoluteDay`; ledger once key is authoritative. | Charge notice via ledger and escalation status. | Debits `losses`, credits `cash`. |
-| Ambient asset protection | engine | `applyPlaybookAssetEffect` (`:191-287`): flood `move_machinery` stamps `floodSafe` on machines, `sandbag` stamps `floodProtected` on structures, outage `check_cold_chain` stamps `coldStore`; `replant_squeeze` mints a seed lot and revives a failed stand. | `src/farmbench/engine/infrastructure-assets.ts:1685-1911` consumes the flood/cold flags when externalities damage assets. | Fields on machine/structure records. | Asset watch rows. | Seed lot mint is not posted to the ledger. |
-| Machine-fire cleanup | engine | `settleMachineFireCleanupsAtNight` (`:591-608`) → `settleMachineFireCleanup` (`:823-898`): flat 4,500c cleanup once per fire id, separately from condition repair. | Night. | Machine `lastFireEventId`; ledger once key. | Notice names `repair_machine`. | Debits `losses`, credits `cash`. |
+Seed `1` (target), ruleset `standard`, opening scenario `createRun` (year 0, day 1, morning), horizon 365 days. Source-only; no dispatcher probe.
 
-## Incident lifecycle facts (source-verified)
+## Verdict
 
-- Playbooks: fire 45,000c/day, 1-day deadline, actions 4,000/2,000/1,500; flood 22,000/day,
-  2 days; escape 8,000/day; spill 18,000/day; outage 12,000/day. All costs are charged.
-- Containment is all-or-nothing over the playbook action list
-  (`incidentContainmentFraction`).
-- A contained incident is never charged again, but it also remains in `incidents`
-  forever (it is only skipped by the Night loop), so it can back a later insurance claim.
+**Fully functional** as a wired loop (source-verified). All three tools are registered and callable, playbook action ids, costs and deadlines are published, actions settle once per incident behind a ledger once-key, containment is all-or-nothing, and `advanceIncidentsNight` posts a capped per-deadline unmitigated loss from the live Night pass. One Low defect exists in the deadline-key arithmetic (F-RF-09).
+
+## Playbook table (`INCIDENT_PLAYBOOKS`)
+
+| Kind | Deadline days | Loss / day (cents) | Actions (cost cents) |
+|---|---|---|---|
+| `barn_fire` | 1 | 45,000 | evacuate 4,000; call_fire_service 2,000; isolate_power 1,500 |
+| `flood` | 2 | 22,000 | move_machinery 3,500; sandbag 2,500; pump 3,000 |
+| `animal_escape` | 1 | 8,000 | check_fence 1,200; recover 2,200 |
+| `chemical_spill` | 1 | 18,000 | contain 2,800; notify 600; clean_up 3,600 |
+| `power_outage` | 1 | 12,000 | start_generator 1,800; check_cold_chain 1,400 |
+| `hail` | 1 | 16,000 | scout_stand 900; file_claim 1,200; prepare_replant 1,500 |
+| `wind` | 1 | 14,000 | scout_stand 900; secure_structures 1,600; file_claim 1,200 |
+| `replant_squeeze` | 3 | 10,000 | get_replant_advice 600; order_seed 2,200; replant_field 3,200 |
+
+Escalated incidents charge actions at `INCIDENT_LATE_COST_MULTIPLIER` (1.5×); maximum `MAX_INCIDENTS = 12`, `MAX_INCIDENT_ACTIONS = 8`, `MAX_UNMITIGATED_LOSSES = 4`.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| Every action is registered once and reachable in M/A/E | `emergency-response.ts` entries; `TOOL_BY_NAME` duplicate guard | source-verified |
-| Repeating an action cannot charge twice | `respondToIncident:460-462`; `incidentResponseOnceKey`; `hasLedgerOnceKey` heal path `:470-483` | source-verified |
-| Per-missed-deadline loss is charged, capped and once-keyed | `advanceIncidentsNight:644-722`; `incidentLossOnceKey:611-619`; `MAX_UNMITIGATED_LOSSES` | source-verified |
-| Flood/cold-store protections reach real damage settlement | `infrastructure-assets.ts:1685-1911` reads `floodSafe`, `floodProtected`, `coldStore` | source-verified |
-| A contained incident can still be the basis of a non-crop loss claim at full elapsed-day value | `non-crop-insurance.ts#deriveNonCropLossCents:626-694` (no status/containment check) | source-verified |
-| `replant_field` requires the ordered replacement seed | contradicted: `emergency-response.ts:219-255` maps lots but never requires one | source-verified contradiction |
-| Incident alerts handle a year boundary | contradicted: `incidentAlerts:760` uses `openedDay + deadlineDays` | source-verified contradiction |
-| A multi-day incident sequence completes in a 365-day run | not run | not re-probed |
+| Gate | Public tool (schema) | Registration / availability | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV settlement | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `open_incident` (generated schema; `kind`/`incidentKind` from the 8 playbook ids) | `operations`, order 95.1, phase `M/A/E`; no prerequisite | `emergencyResponseToolEntries` | `openIncident` appends a bounded `IncidentState` and `INCIDENT_<KIND>` notice; id `INC-<year>-<day>-<seeded draw>`; cap `MAX_INCIDENTS` → `RECORD_CAP_EXCEEDED` | events engine auto-opens incidents from qualifying events with `{eventId, severity, deadlineTick}` | `extendedSystems.incidents[]`; `assertIncidentState` bounds length/ids/actions | `get_incident_status` lists incidents; `incidentAlerts` feeds observation alerts | none | `src/farmbench/engine/emergency-response.ts#openIncident`, `INCIDENT_PLAYBOOKS` | source-verified |
+| Exposed | `respond_to_incident` (declared schema: `incidentId`/`incident_id`, `action`, `assetIds`/`asset_ids`) | `operations`, order 95.2, phase `M/A/E` | `emergencyResponseToolEntries` | `respondToIncident` charges action to `repairs`/`cash`, appends an action record, marks `contained` when all playbook actions are done; refuses repeats, unknown actions, and insufficient cash | — | `incident.actions[]`, `status`, `respondedByTick`; `MAX_INCIDENT_ACTIONS`; ledger once-key `settlement:incident-response:<id>:<action>` | result publishes remaining actions, deadline day, loss/day; alert names `respond_to_incident` | `repairs` debit / `cash` credit, once per action (prior posting reused if record dropped) | `src/farmbench/engine/emergency-response.ts#respondToIncident`, `incidentResponseOnceKey` | source-verified |
+| Effective | Asset effects of playbook actions | — | — | `applyPlaybookAssetEffect`: `order_seed` adds 100 kg seed lot; `replant_field` resets a failed stand at `REPLANT_YIELD_FACTOR` (0.85) and needs the seed lot (`REPLANT_SEED_REQUIRED` otherwise); flood `move_machinery`/`sandbag` stamp `floodSafe`/`floodProtected` through next day | machinery/flood Night consumers read those stamps | `fields[].cropStand`, `inventory` seed lot, `machinery[].floodSafe`, `structures[].floodProtected` | REPLANT_SEED_REQUIRED notice names `order_input` | condition value flows to NAV | `src/farmbench/engine/emergency-response.ts#applyPlaybookAssetEffect` | source-verified |
+| Settled | `advanceIncidentsNight` | Night pass inside `runNightDomainPasses` (`src/farmbench/engine/labor-system.ts`) | — | for each open/escalated incident with `elapsed > deadlineDays`, posts loss `lossPerDay × (1 − 0.75 × containment) × compoundFactor` (≤2) to `losses`/`cash`; sets `escalated`; caps at `MAX_UNMITIGATED_LOSSES` | `labor-system.ts#runNightDomainPasses` (night tick) | `lossCount`, `lossDeadlineKeys[]`, `lastLossAbsoluteDay`, `lossPosted`; `incidentLossOnceKey` prevents double-pay; `lossKeysDropped` disclosed | `INCIDENT` alerts from `incidentAlerts` publish deadline year/day and remaining actions | `losses` debit / `cash` credit once per deadline key | `src/farmbench/engine/emergency-response.ts#advanceIncidentsNight` | source-verified |
+| Observable | `get_incident_status` (generated read schema) | `operations`, order 95.3, phase `*`, `readOnly: true` | `emergencyResponseToolEntries` | none | — | reads incidents | returns `incidents`, `alerts` (via `incidentAlerts`), `containmentPct`, `enablingTool: respond_to_incident` | none | `src/farmbench/engine/emergency-response.ts#incidentAlerts` | source-verified |
+| Recoverable | `respond_to_incident` after escalation | `status === 'escalated'` is admitted; 1.5× cost | `respondToIncident` | any remaining playbook action can still be run (cost ×1.5); containment ends the loss accrual | next Night sees `contained` and stops losses | `status`, `actions`, `respondedByTick` | alert still shows remaining actions | postings as above | `INCIDENT_LATE_COST_MULTIPLIER` | source-verified |
 
-## Findings
+## Trace notes
 
-- **F16-06** (High): contained incidents remain a full-value basis for repeated non-crop
-  claims.
-- **F16-12** (Medium): `replant_field` does not require or consume replacement seed.
-- **F16-14** (Low): deadline day ignores the year.
+- **Auto-open from events.** `createEventSystem` maps triggered catalog events to incident kinds (`flood`, `fire`→`barn_fire`, `hail`, `wind`/`derecho`→`wind`, `replant_squeeze`, `power_outage`/storm outages) with `{eventId, severity, deadlineTick}` and a handoff notice (`src/farmbench/engine/events.ts`). That is the only producer of `severity`/`deadlineTick`; incidents opened through the tool have no descriptor.
+- **One unmitigated loss per missed deadline.** `advanceIncidentsNight` uses a deadline-keyed once-key (`incidentLossOnceKey`) and heals a missing marker from the ledger if the record lost it; it stops after `MAX_UNMITIGATED_LOSSES` (4). Confirmed in source; no runtime probe.
+- **Invariant bounds.** `assertIncidentState` (`src/farmbench/engine/state/invariants-extra.ts`) rejects > `MAX_INCIDENTS` records, empty/duplicate ids, unknown kinds, out-of-range `openedDay`, `actions.length > MAX_INCIDENT_ACTIONS` and non-boolean `lossPosted`.
+- **Low defect.** The deadline key is `opened + deadlineDays × deadlineIndex` with `deadlineIndex = floor((elapsed − 1)/deadlineDays) + 1`, which for the first overdue Night is already index 2, so the key labels the *next* deadline rather than the missed one. It is unique per charge, so it does not double-pay or skip charges (F-RF-09).
 
-## Stage verdict
+## Findings touched
 
-**Partially functional.** Opening, responding, alerting and the once-keyed unmitigated-loss
-charge are real and durable (the previously noted per-deadline charge is now implemented
-correctly). The asset-protection effects that are consumed by infrastructure damage work.
-The problems are that incident records remain a claim basis after containment, one
-playbook action mints a replant without its seed, and the alert deadline loses the year.
+- F-RF-09 (Low).
+
+## Not verified at runtime
+
+- No probe exercised `open_incident` → `respond_to_incident` → Night loss on a fixed seed.
+

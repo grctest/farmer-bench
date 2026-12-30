@@ -1,47 +1,43 @@
-# Stage 2 — Memory estimate
+# 2. Memory estimate — driving `estimateGridMB` past `DEFAULT_MAX_GRID_MB`
 
-**Question:** driving `estimateGridMB` past `DEFAULT_MAX_GRID_MB`, is the projection correct and
-bounded?
+## What the design says
 
-## What works (source-verified)
+`lat.md/spatial-internals.md#Level of detail`: the default cap is 256 MB, `LAYER_BYTES` is 4 (Float32), and `estimateGridMB = cells × layers × 4 / 1,048,576`. The grid tick supplies 18 SoA layers + 6 accumulators + 3 weight/quality arrays (plus two entry-local thermal arrays) as `GRID_ESTIMATE_LAYERS`. `gridGeometryFor` is the single geometry authority so estimate and allocation cannot round differently.
 
-- `src/farmbench/engine/spatial/parallel/lod.ts#estimateGridMB` (`:44-50`) validates
-  non-negative safe integers for `cells` and `layers` (throws `RangeError` otherwise) and returns
-  `cells × layers × LAYER_BYTES / 1,048,576` with `LAYER_BYTES = 4` (`:37`), exactly the formula in
-  `lat.md/spatial-internals.md#Level of detail` and `lat.md/design-decisions.md#Resource discipline`.
-- `DEFAULT_MAX_GRID_MB = 256` (`lod.ts:40`) is the cap used by the allocation path
-  (`src/farmbench/engine/spatial/grid-tick.ts:741`, `:1592`) and by the ladder walk
-  (`lod.ts:96-98` validates the cap is positive and finite).
-- The estimate uses exact allocation geometry when dimensions are supplied: `lod.ts#cellsAt`
-  (`:52-57`) delegates to `gridGeometryFor`, and `ensureFieldGrid` passes `widthM`/`heightM`
-  (`grid-tick.ts:745-754`), so the estimate cannot round differently from `allocFieldGrid`.
-- Live caller chain: `lod.ts#estimateGridMB` ← `decideLOD` (`:110`, warning text `:120,122`) ←
-  `lodEstimateParityNote` (`:153-154`) ← `src/farmbench/engine/spatial/layers.ts:404`; and
-  `grid-tick.ts#gridMemoryMBForEstimate` (`:1936`) ← `tools/registry/grid.ts:110` (agent-visible
-  `lod.estMB`). `decideLOD` is wired into scenario allocation, not just benches/tests
-  (`grid-tick.ts:755-758`; see Stage 3).
+## Source check
 
-## What is broken or missing for the AI agent
+- `lod.ts#estimateGridMB` validates non-negative safe integers and returns the projection; `lod.ts#LAYER_BYTES = 4`; `lod.ts#DEFAULT_MAX_GRID_MB = 256`.
+- `grid-tick.ts#GRID_ESTIMATE_LAYERS` = `LAYER_NAMES.length (18) + QUALITY_CHANNELS.length (6) + 3 + 2` = **29**, matching `allocFieldGrid` (18 layers + `tickWeight` + `tickWeightThermal` + 6 `runningDayQ` + `qDay`) plus the two `GridFieldEntry` thermal arrays.
+- `ensureFieldGrid` builds `LodInput` with `widthM`/`heightM`, so `cellsAt` calls `gridGeometryFor` rather than the `base1mCells / m²` floor approximation; the estimate therefore matches allocation.
 
-- **The cap is not agent-drivable (H1).** `maxGridMB` exists only as an optional argument to
-  `ensureFieldGrid` (`:736`) and `applyGridTickToState` (`:1575`); the only production caller
-  (`src/farmbench/engine/agronomy.ts:2261-2265`) passes only `world`. It is absent from
-  `src/farmbench/engine/run-config.ts`, from the CLI (`src/farmbench/cli/args.ts:149` only wires
-  `--strict-lod`, i.e. the enforcement boolean), and from any tool schema. The agent cannot
-  "size a grid past `DEFAULT_MAX_GRID_MB`" through the public surface.
-- **The estimate is a lower bound, not a strict cap (L4).** `GRID_ESTIMATE_LAYERS`
-  (`grid-tick.ts:125-126`) is `LAYER_NAMES.length + QUALITY_CHANNELS.length + 3 + 2 = 18 + 6 + 3 + 2 = 29`,
-  while actual grid storage (`layers.ts#gridMemoryBytes:419-430`, count at `:406`) uses 27 arrays;
-  `lat.md/spatial-internals.md:41` documents 27 (18+6+3) and omits the two entry-local thermal
-  arrays. Dirty-bit and rollup-cache overhead are not counted. At tight caps the decision can
-  under-reserve; at the 256 MB default this is harmless, but the doc/code mismatch is real.
+## Probe evidence (seed 1)
 
-## Fix
+`probe-02-memory-lod.seed1.ts`:
 
-- Expose `spatial.maxGridMB` through run-config and a CLI flag (and, if the persona needs it, a
-  read-only tool that reports the active cap), plus a >571-acre scenario fixture so the estimate
-  crosses 256 MB and the ladder is exercised (~2.31 M cells × 29 × 4 / 1,048,576 MB).
-- Either include dirty bits/cache overhead in `GRID_ESTIMATE_LAYERS` or document it explicitly as
-  a lower bound and reconcile `spatial-internals.md:41` with the `:125-126` code.
+| Check | Observed |
+|---|---|
+| Layers used for the live guard | 29 |
+| Cap | 256 MB |
+| Largest 1 m grid that fits | 2,314,098 cells → 255.999916 MB (`decideLOD` keeps cellM 1, `degraded=false`) |
+| One cell more | 2,314,099 cells → 256.000026 MB → `cellM=5`, `estCells=92563`, `estMB=10.24`, `degraded=true`, non-null warning |
+| Negative cells / non-integer layers | `RangeError` with named message |
+| Live estimate on default seed-1 field | 161,800 × 29 × 4 / 1,048,576 = **17.90 MB** |
 
-*Evidence: source-verified; no dispatcher probe was run.*
+The projection is correct and bounded. The boundary is exact to the byte: the guard triggers on the first cell over 256 MB.
+
+## What is broken/missing for an agent
+
+- The helper is not exposed to the agent; the estimate only reaches the agent as `get_grid_status.liveGrid.lod.estMB` (computed by `grid-tick.ts#gridMemoryMBForEstimate` from the allocated grid).
+- There is no public way to request a larger grid, so the agent cannot observe the projection crossing the cap during seed 1 (see `01-orientation.md` F-01).
+- `lodEstimateParityNote` (`lod.ts#lodEstimateParityNote`) is called only from `layers.ts` (allocation-time scratch helper), not on any public surface; its `deltaCells` is therefore internal-only.
+
+## Fix directions
+
+1. Surface the estimate in `get_grid_status` (already done for the allocated grid) and accept an optional preview input (e.g. `estimateForAcres`) so an agent can plan before a field is acquired.
+2. Make the guard reachable (F-01 fix) so the cap boundary is part of the playable season rather than only an engine unit test.
+
+## Evidence
+
+- `probes/probe-02-memory-lod.seed1.ts` / `.out`
+- `src/farmbench/engine/spatial/parallel/lod.ts#estimateGridMB`, `#LAYER_BYTES`, `#DEFAULT_MAX_GRID_MB`
+- `src/farmbench/engine/spatial/grid-tick.ts#GRID_ESTIMATE_LAYERS`, `#ensureFieldGrid`, `#gridMemoryMBForEstimate`

@@ -1,63 +1,53 @@
-# 03 — Diagnostic truth and downstream cost
+# Diagnostic truth and downstream disease cost
 
-Grounding: `lat.md/livestock-systems.md#Disease and health`,
-`lat.md/livestock-systems.md#Preventive herd health`,
-`lat.md/tool-catalog.md#Field and animals`.
+## Scope
 
-## Diagnostic truth
+1. `runHealthDiagnostic` must report the degraded coverage from persisted state.
+2. An unprotected herd must take the real disease hit at the next tick, with observable loss.
 
-`run_herd_diagnostic` returns, for a vaccination, both `vaccineEfficacy` and
-`vaccineEffective` in its result data (`herd-health-programme.ts:344-345, 401-409`). The
-probe after 10 excursions returned `vaccineEfficacy: 0`, `vaccineEffective: false`. That part
-is truthful and state-derived.
+## Source trace
 
-What is not truthful:
+- `runHealthDiagnostic` calls `vaccineEfficacy(nextState)` (line 350) where `nextState` is the persisted state (with a materialized herd-work seam if absent), so the reported efficacy is read from `extendedSystems.herdWork.fridgeExcursions`, not from a caller value.
+- `advanceHerdDisease` (`src/farmbench/engine/livestock-disease.ts`, lines 220–340) computes `annualRisk = 0.02 × housingRisk × (0.5 + density) × (1 - vaccinationCoverage) × programmeMultiplier × max(1, introductionMultiplier)`, with `programmeMultiplier = healthCoverageRiskFactor(coveragePct)` (line 315–318).
+- The live Night tick (`src/farmbench/engine/livestock-tick.ts:1142`) calls `advanceHerdDisease` without passing `coveragePct` or `vaccineEfficacy`; `programmeCoveragePct` derives coverage from completed programme tasks, and vaccination coverage is read from stored records. `vaccineEfficacy` is therefore frozen at dose time and later fridge excursions do not re-degrade existing records through the tick.
+- `healthCoverageRiskFactor` (`src/farmbench/engine/livestock-health.ts:261`) halves risk at 100% programme coverage (`1 - share × 0.5`).
 
-- The persisted task `result` is the independent 85% draw, not the cold-chain outcome. The
-  probe persisted `result: 1` alongside `vaccineEffective: false` (finding CC-2).
-- `get_herd_health_status` (`src/farmbench/tools/registry/herd-health.ts#herdHealthToolEntries`,
-  146-163) publishes only `tasks`, `due` and a farm-wide `coveragePct`. It does not publish the
-  fridge state, efficacy or whether the last vaccination was effective.
-- `coveragePct` comes from `healthProgrammeCoverage`
-  (`herd-health-programme.ts:486-497`), which returns **100 for an empty programme** and is
-  farm-wide, while the disease path uses the per-herd `programmeCoveragePct`
-  (`livestock-disease.ts:167-180`), which returns `null` for an empty programme. A readout of
-  100 is therefore a free coverage claim (finding CC-3).
+## Diagnostic truth observed (seed 1)
 
-## Downstream disease path
+With 10 persisted excursions:
 
-`advanceHerdDisease` (`src/farmbench/engine/livestock-disease.ts#advanceHerdDisease`, 188-358):
+| Readout | Value |
+|---|---|
+| `runHealthDiagnostic` → `vaccineEfficacy` | 0 |
+| `runHealthDiagnostic` → `vaccineEffective` | false |
+| `runHealthDiagnostic` → `enablingTool` | `manage_herd_work` |
+| `manage_herd_work action.status` → `fridgeExcursions` | 10 |
+| `manage_herd_work action.status` → `vaccineEfficacy` | 0 |
+| `get_herd_health_status` → `coveragePct` | 100 |
+| `get_herd_health_status` → `tasks` | `vaccinate: complete`, `result: 0` |
+| `get_herd_health_status` → `due` | `[]` |
 
-```
-annualRisk = 0.02 * housingRisk * (0.5 + density)
-           * (1 - vaccinationCoverage)
-           * programmeMultiplier
-           * max(1, introductionMultiplier)
-```
+`runHealthDiagnostic` itself reports the degraded state truthfully from persisted state. The gap is the agent-facing `get_herd_health_status` readout: it shows `coveragePct: 100` and no `vaccineEfficacy` field, so an agent that relies on it sees a fully covered herd.
 
-- `vaccinationCoverage` counts live, unexpired vaccination records
-  (`vaccinationCoverageFor`, 97-123). A failed dose contributes nothing here.
-- `programmeMultiplier = healthCoverageRiskFactor(coveragePct)` = `1 - coverage/2`
-  (`livestock-health.ts:252-256`). A completed - even failed - vaccinate task gives
-  `coveragePct = 100` and therefore a 0.5 multiplier.
-- The live call site (`src/farmbench/engine/livestock-tick.ts`, 1139-1169) passes neither
-  `coveragePct` nor `vaccineEfficacy`; the fridge number reaches the disease model only through
-  the efficacy stored on successful vaccination records.
+## Downstream risk and observed hit (seed 1)
 
-So an unprotected herd does take the disease hit, but at half the base hazard for a year
-because the failed dose marked the programme complete. Observable loss on infection:
-`HERD_PREVALENCE` and `HERD_ATTRITION` notices, health/condition decline and mortality
-settlement through the herd tick.
+Deterministic risk at density 1, confined (annual risk; daily risk):
 
-## Runtime probe (seed 1)
+| State | Annual risk | Daily risk |
+|---|---|---|
+| No programme, no vaccine | 0.030 | 0.00008345 |
+| Failed vaccination with completed programme task (coverage 100) | 0.015 | 0.00004141 |
+| One full dose (vaccination coverage 0.25) | 0.0225 | 0.00006235 |
 
-The 11-day probe did not produce an infection, so the actual disease loss is runtime not
-re-probed. The coverage multiplier is source-verified, and the persisted task state
-(`complete`, `result 1`, `coveragePct 100`) was observed at runtime.
+The failed-vaccination herd has `vaccinationCoverageFor` = 0 but still receives the 0.5 programme multiplier, halving annual risk to 0.015 without any record — the free coverage flag.
 
-## Assessment
+Running `advanceHerdDisease` for up to 25 years with seed 1:
 
-Item 3 (diagnostic truth) is partially met: the live tool result reports the degraded
-coverage, but the persisted readouts do not. Item 5 (downstream cost) is partially met: the
-record-based coverage is correctly lost, while the programme-based half-risk reduction
-survives the failed dose.
+- Control (no programme): first infection at **year 4, day 39** — pathogen `respiratory`, severity `0.3`, `daysRemaining: 14`, `quarantined: true`, `withinHerdPrevalencePct: 1.667`.
+- Failed-vaccination herd with programme flag: the same real hit at **year 4, day 39** with identical disease state.
+
+The unprotected herd still takes the real disease hit with observable loss (quarantine, severity, prevalence), confirming the failed vaccination does not protect it. The only benefit is the unintended programme-coverage discount.
+
+## Verdict
+
+**Pass with finding.** Diagnostic truth from persisted state is correct; the disease model produces a real, observable hit. The finding is that the completed-task coverage flag still discounts risk even though the vaccination record is absent, and the live tick does not pass the live `vaccineEfficacy` value into the disease calculation.

@@ -1,85 +1,40 @@
-# Stage 7 — Profit and boundary
+# 07 — Profit and boundary
 
-> Seed `1` (declared, not executed) · Ruleset `realism_v1` · Opening `standard` · Horizon 365 days / 1,460 ticks
-> Evidence: source-verified only; no fixed-seed dispatcher probe was authorized.
+**Audit context:** seed 1 (declared), standard ruleset, standard opening (field `F-001`, 40 ac, cash 10,000,000c, line 5,000,000c), 365-day horizon. Runtime not re-probed.
 
-## Stage verdict
+## Scope
 
-**Not viable for the named persona within the horizon.** The bearing-age arithmetic proves that
-apple, grape, peach and cherry blocks cannot produce a saleable crop inside a 365-day run. The
-block is a NAV-bearing capital asset, not a realizable harvest: holding it keeps its resale value
-on the books while cash only falls (care, and a 6% annual wear), and the forced-liquidation basis
-carries exactly half of that resale. The only in-horizon bearing profile is the provisional
-strawberry, whose harvest can be profitable but whose retained structure makes its holding-basis
-return far larger than the harvest's own margin.
+Reconcile establishment/care/harvest/sale/exit costs and both NAV bases through day 365. Prove any bearing-age impossibility arithmetically; do not claim dispatcher success from source alone and do not change the horizon.
 
-## Evidence matrix
+## Boundary proof (source arithmetic)
 
-| Gate | Authority (exact symbol) | What current source shows | Evidence class |
-| --- | --- | --- | --- |
-| Exposed / reachable | stages 1-6 | All block tools are registered, provider-visible and reachable; no gated placeholder | source-verified |
-| Executed | `harvestBlock`, `sellPerennialFruitLot`, `removeBlock`, `applyBlockWork` | Each has a live handler and persisted effect | source-verified |
-| Effective | `perennialBlockFactor`; `PERENNIAL_PROFILES`; `structuresWearNight` | Yield impossible for the four crops; wear reduces structure resale monthly | source-verified |
-| Observable | `perennialPaybackAlerts`, `get_perennial_status.paybackBeyondHorizon` | Horizon warning disclosed; no harvest can occur | source-verified |
-| Settled / durable | `scoreFarmRun`, `computeDetailedNav`, `state/nav.ts#detailedNavSync` | Block NAV counted once in `structures` (holding) and at 0.5 (forced); no perennial-stand bucket entry for a block | source-verified |
-| Repeatable / economical | `PERENNIAL_RUN_HORIZON_YEARS = 1` | One-year horizon; the four crops need 3-5 years to bear | source-verified |
+- `PERENNIAL_RUN_HORIZON_YEARS = ceil(DAYS_PER_CROP_YEAR / 365) = 1` (`engine/perennial-blocks.ts`).
+- Opening clock is `{ yearIndex: 0, day: 1, phase: 'morning' }` (`engine/clock.ts:81`); a 365-day attempt ends before any year rollover.
+- A block established in year 0 has `age = yearIndex − establishedYearIndex + 1 = 1` for the whole run.
+- `harvestBlock` rejects `age < profile.bearingAgeYears` with `NOT_BEARING`:
+  - apple (4), grape (3), peach (3), cherry (5) → **never bearing inside the horizon** (first bearing year index 3/2/2/4 = days 731–1461). This is the open **F-01** finding (deliberately documented long-payback design; not fixed by moving the horizon).
+  - strawberry (1) → bearing age met on day 1; harvest admitted from day 2.
+- Pre-commitment disclosure agrees: `get_perennial_profiles.noMonetizationPath = bearingAgeYears > 1`; `perennialBlockView.paybackBeyondHorizon` and `perennialPaybackAlerts` fire for the four long profiles. **Caveat (F-05)**: profiles report `yearsToBearing = bearingAgeYears` while status/view report `bearingAgeYears − ageYears`, overstating remaining years by 1.
 
-## NAV reconciliation (source-derived)
+## Financial reconciliation (40-acre block, source arithmetic)
 
-The block is not an annual crop stand. `harvestBlock` never touches the structure, and
-`cropAssetValues` (`scoring.ts` lines 1462-1503) values only crop stands
-(`perennialStandValueCents` for `valuation.kind === 'perennial'`, i.e. alfalfa-style stands),
-so a block is counted exactly once, in the `structures` bucket
-(`collectRawSums`, lines 790-796), with its condition write-down in
-`environmentalQuality` (`structureWriteDownCents`, lines 440-458):
+| Line | Apple | Grape | Peach | Cherry | Strawberry (open_center) | Strawberry (`spur_pruned`) |
+|---|---|---|---|---|---|---|
+| Establishment (40 ac, cost factor) | 72,000,000 | 88,000,000 | 60,000,000 | 80,000,000 | 24,000,000 | 22,080,000 |
+| Care (40 ac, only if performed) | prune 960,000 / thin 1,280,000 | prune 1,120,000 / thin 1,040,000 | prune 880,000 / thin 1,200,000 | prune 1,040,000 / thin 1,120,000 | prune 480,000 / thin 720,000 | prune 480,000 / thin 720,000 |
+| Harvest revenue in horizon | 0 (`NOT_BEARING`) | 0 | 0 | 0 | ~27.4M–28.2M | ~26.3M–27.1M |
+| Same-year harvest → salvage | n/a | n/a | n/a | n/a | 0 (charge = carried salvage) | 0 |
+| Standalone 365-day result (no care) | **−4,320,000** (6% wear) | **−5,280,000** | **−3,600,000** | **−4,800,000** | **≈ +2.9M to +3.8M** (pruned) | **≈ +4.2M** (pruned) |
 
-| Basis | Structure term | Condition write-down | Net block mark |
-| --- | --- | --- | --- |
-| Holding | `fullResaleValueCents` (or resale) | `resale − full` | `resale` |
-| Forced | `0.5 × full` | `+0.5 × (full − resale)` | `0.5 × resale` |
+- Wear: `structuresWearNight` subtracts 0.5 condition on each day divisible by 30 (12 times/year) → 94% of basis at day 360; `removeBlock` returns `floor(basis × 94%)` (removal is the only recovery, subject to the same-year harvest charge).
+- `get_perennial_status` reports `costVsRealizableValue = realizable − salvage` (mislabeled, F-09) and `realizableValueMinusEstablishmentCostCents = gross realizable − establishment` (gross, before the 50% provisional haircut, quality factor and training yield factor).
+- **Both NAV bases**: holding NAV = cash + structures (block at `resaleValueCents` or full basis minus condition write-down); forced NAV applies `FORCED_LIQUIDATION_HAIRCUTS.structures = 0.5` to structures (`scoring.ts:1166`), so a block’s forced-liquidation mark is half the holding structure mark. `PERENNIAL-<field>` is in the `structures` bucket only — no duplicate `perennial` crop NAV (blocks are not `CropStand`s; `perennialStandValueCents` serves `CropStand.valuation.kind === 'perennial'`, i.e. alfalfa).
+- **Funding reality (F-02)**: the standard opening has 15,000,000c available (cash 10M + line 5M) against a minimum 22,080,000c block (strawberry, spur_pruned). The agent must liquidate the opening fleet (catalog anchors sum 17,800,000c; realistic resale applies `USED_MACHINE_SALE_HAIRCUT_PCT = 0.25` plus depreciation) to reach a strawberry block. Without that, every establishment attempt is `INSUFFICIENT_FUNDS`.
+- `profit` cannot be claimed for the long payback profiles: the horizon is 1 crop year and the design explicitly documents the dead end instead of shortening the bearing ages.
 
-No duplicate and no missing NAV was found: the block structure is not also priced as infrastructure,
-automation, sensor, water-right or perennial-stand capital. The one ambiguity is the ledger side
-(PO-08: establishment posts to `equipment`, while NAV scores `structures`).
+## Status
 
-## One-year results for a 40-acre opening field (source-derived, not run)
-
-`structuresWearNight` removes 0.5 condition points every 30th day → 12 writes → condition 94,
-resale 94% of establishment. Care is optional; thin has no quality effect (PO-03).
-
-| Profile | Establishment | Wear-only NAV change if held | First bearing year | Harvest inside run? |
-| --- | --- | --- | --- | --- |
-| Apple | 72,000,000c | −4,320,000c | year index 3 | No |
-| Grape | 88,000,000c | −5,280,000c | year index 2 | No |
-| Peach | 60,000,000c | −3,600,000c | year index 2 | No |
-| Cherry | 80,000,000c | −4,800,000c | year index 4 | No |
-| Strawberry | 24,000,000c | −1,440,000c | year index 0 | Yes (day > establishment day) |
-
-- **Holding-basis outcome for the four named crops:** establishment is NAV-neutral, no revenue can
-  occur, and the terminal mark is the worn resale plus/minus care. Best case (no care, exit before
-  the first wear day): zero. Held one year: −6% of establishment plus any care.
-- **Forced-basis outcome:** if the run goes bankrupt, the structure contributes `0.5 × resale`
-  instead of `resale`; on a 72,000,000c apple block that is a 33,840,000c swing versus holding.
-- **Strawberry boundary (40 acres, day-1 prune, day-2 harvest):** factor ≈ 0.889–0.917 →
-  `US No. 1`; harvest value ≈ 27,381,200c (range from the seeded noise) against 480,000c
-  prune. Held to day 365 the structure is still ≈ 22,560,000c, so terminal holding NAV rises
-  by roughly 25,460,000c over opening; removing after harvest forfeits the salvage and leaves
-  roughly +2,900,000c. Without the day-1 prune: factor ≈ 0.756–0.779 → `US No. 2`, harvest
-  ≈ 19,792,000c, i.e. a loss against the 24,000,000c establishment if removed.
-- **PO-16 (High, economic boundary).** The one-year-bearing profile's structure is never
-  amortized at harvest, so a single strawberry harvest both pays ~27M cash and keeps ~24M of
-  structure NAV. That makes the in-horizon holding-basis return ≈ 2.5× the harvest's own net
-  cash and can dominate a 365-day score once the 24M can be financed. Either the fast-bearing
-  structure should be consumed/zeroed on its single bearing year, or its terminal NAV should
-  be bounded by the provisional economics.
-
-## Boundary conclusions
-
-1. **Technical support vs economic result.** Technically the block subsystem is present and wired:
-   establishment, care, yield recording, harvest, sale and exit all have live handlers. Economically
-   the persona's core loop is impossible for four of the five profiles within 365 days, and the fifth
-   is a provisional boundary case that is not the persona.
-2. **Do not change the horizon to make the persona profitable.** The 365-day horizon is the frozen
-   benchmark contract; the long-payback dead end is the finding.
-3. **No runtime claim.** This audit did not execute a dispatcher probe or a 365-day run, so it proves
-   the impossibility and the wiring from source, never that a path succeeds at runtime.
+- Technical support: **pass** (all 7 stage traces wired; runtime not probed)
+- Economic viability: **negative for apple/grape/peach/cherry in one season (impossible by design); strawberry positive on source arithmetic but blocked by opening liquidity unless the fleet is liquidated**
+- Overall verdict: **Partially functional** (source-verified, runtime not re-probed)
+- Open issues: F-01, F-02, F-05, F-09, F-12.
